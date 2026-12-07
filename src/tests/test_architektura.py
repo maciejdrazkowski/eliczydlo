@@ -2908,19 +2908,18 @@ def _zapis_nazwy(wezel: ast.expr) -> str | None:
     return None
 
 
-def _nazwy_modulu_polecenia(drzewo: ast.Module) -> set[str]:
-    """Nazwy, pod którymi moduł sięga do `klienci.polecenia`: `polecenia`, pełna
+def _nazwy_modulu(drzewo: ast.Module, nazwa: str) -> set[str]:
+    """Nazwy, pod którymi moduł sięga do `klienci.<nazwa>`: sama nazwa, pełna
     ścieżka oraz aliasy importu (`from eliczydlo.klienci import polecenia as p`,
     `import eliczydlo.klienci.polecenia as p`)."""
-    nazwy = {"polecenia", "eliczydlo.klienci.polecenia"}
+    pelna = f"eliczydlo.klienci.{nazwa}"
+    nazwy = {nazwa, pelna}
     for node in ast.walk(drzewo):
         if isinstance(node, ast.ImportFrom) and node.level == 0:
             if node.module == "eliczydlo.klienci":
-                nazwy.update(a.asname for a in node.names if a.name == "polecenia" and a.asname)
+                nazwy.update(a.asname for a in node.names if a.name == nazwa and a.asname)
         elif isinstance(node, ast.Import):
-            nazwy.update(
-                a.asname for a in node.names if a.name == "eliczydlo.klienci.polecenia" and a.asname
-            )
+            nazwy.update(a.asname for a in node.names if a.name == pelna and a.asname)
     return nazwy
 
 
@@ -2929,7 +2928,7 @@ def _naruszenia_atrybutow_polecenia(drzewo: ast.Module, odczyty: frozenset[str])
     (także pod aliasem), `getattr(polecenia, "X")` ze stałym napisem, `from
     eliczydlo.klienci.polecenia import X`. `getattr` z nazwą ze zmiennej nie jest
     naruszeniem: nazwę sprawdza runtime w `_adapter_odczytu`."""
-    nazwy = _nazwy_modulu_polecenia(drzewo)
+    nazwy = _nazwy_modulu(drzewo, "polecenia")
     naruszenia: list[str] = []
     for node in ast.walk(drzewo):
         if isinstance(node, ast.Attribute):
@@ -2958,6 +2957,53 @@ def _naruszenia_atrybutow_polecenia(drzewo: ast.Module, odczyty: frozenset[str])
     return naruszenia
 
 
+#: Z `klienci.sesja` serwer bierze wyłącznie otwarcie do odczytu. `otworz_baze`
+#: migruje i zakłada plik, `migruj_z_zrzutem` zmienia bazę, więc moduł nie wchodzi
+#: w całości jak `polecenia` w przykładzie z regułą 21.
+_MCP_SESJA_DOZWOLONE: frozenset[str] = frozenset({"otworz_baze_do_odczytu"})
+
+
+def _naruszenia_atrybutow_sesji(drzewo: ast.Module) -> list[str]:
+    """Funkcja `klienci.sesja` spoza `_MCP_SESJA_DOZWOLONE`: atrybut (także pod
+    aliasem), `getattr(sesja, "X")` ze stałym napisem albo `from
+    eliczydlo.klienci.sesja import X`."""
+    nazwy = _nazwy_modulu(drzewo, "sesja")
+    naruszenia: list[str] = []
+    for node in ast.walk(drzewo):
+        if isinstance(node, ast.Attribute):
+            if node.attr not in _MCP_SESJA_DOZWOLONE and _zapis_nazwy(node.value) in nazwy:
+                naruszenia.append(f"linia {node.lineno}: sesja.{node.attr}")
+        elif isinstance(node, ast.Call):
+            if (
+                isinstance(node.func, ast.Name)
+                and node.func.id == "getattr"
+                and len(node.args) >= 2
+                and _zapis_nazwy(node.args[0]) in nazwy
+                and isinstance(node.args[1], ast.Constant)
+                and isinstance(node.args[1].value, str)
+                and node.args[1].value not in _MCP_SESJA_DOZWOLONE
+            ):
+                naruszenia.append(f"linia {node.lineno}: getattr(sesja, {node.args[1].value!r})")
+        elif isinstance(node, ast.ImportFrom) and node.level == 0:
+            if node.module == "eliczydlo.klienci.sesja":
+                naruszenia.extend(
+                    f"linia {node.lineno}: from eliczydlo.klienci.sesja import {a.name}"
+                    for a in node.names
+                    if a.name not in _MCP_SESJA_DOZWOLONE
+                )
+    return naruszenia
+
+
+def _naruszenia_serwera(drzewo: ast.Module, odczyty: frozenset[str]) -> list[str]:
+    """Wszystko, czego reguła 21 pilnuje w `mcp/serwer.py`: importy, adaptery
+    `polecenia` i funkcje `sesja`."""
+    return (
+        _naruszenia_importow_mcp(drzewo)
+        + _naruszenia_atrybutow_polecenia(drzewo, odczyty)
+        + _naruszenia_atrybutow_sesji(drzewo)
+    )
+
+
 def _naruszenia_rejestru_mcp(narzedzia, odczyty, zapisy) -> list[str]:
     nazwy = [narzedzie.nazwa for narzedzie in narzedzia]
     naruszenia = [
@@ -2982,9 +3028,7 @@ def test_regula_21_serwer_importuje_tylko_odczyty():
     from eliczydlo.klienci import zdalne
 
     drzewo = _parsuj(_MCP_SERWER)
-    naruszenia = _naruszenia_importow_mcp(drzewo) + _naruszenia_atrybutow_polecenia(
-        drzewo, zdalne.ODCZYTY_LOKALNE
-    )
+    naruszenia = _naruszenia_serwera(drzewo, zdalne.ODCZYTY_LOKALNE)
     assert not naruszenia, "Serwer MCP sięga poza odczyty:\n  " + "\n  ".join(naruszenia)
 
 
@@ -3011,15 +3055,17 @@ def test_regula_21_rejestr_narzedzi_tylko_odczyty_lokalne():
         "import eliczydlo.klienci.polecenia as p\n\n\ndef zapisz():\n    return p.dodaj_rachunek\n",
         "from eliczydlo.klienci import polecenia\n\n\ndef zapisz():\n    return getattr(polecenia, 'dodaj_rachunek')\n",
         "from eliczydlo.klienci.polecenia import dodaj_rachunek\n",
+        "from eliczydlo.klienci import sesja\n\n\ndef zapisz(cfg):\n    return sesja.otworz_baze(cfg, zrodlo='cli', tryb_migracji='migruj')\n",
+        "from eliczydlo.klienci import sesja as s\n\n\ndef zapisz(cfg):\n    return s.migruj_z_zrzutem(cfg, zrodlo='cli')\n",
+        "import eliczydlo.klienci.sesja as s\n\n\ndef zapisz(cfg):\n    return getattr(s, 'otworz_baze')\n",
+        "from eliczydlo.klienci.sesja import otworz_baze\n",
     ],
 )
 def test_regula_21_mutacja_czerwieni(tresc):
     from eliczydlo.klienci import zdalne
 
     drzewo = ast.parse(tresc)
-    naruszenia = _naruszenia_importow_mcp(drzewo) + _naruszenia_atrybutow_polecenia(
-        drzewo, zdalne.ODCZYTY_LOKALNE
-    )
+    naruszenia = _naruszenia_serwera(drzewo, zdalne.ODCZYTY_LOKALNE)
     assert naruszenia, tresc
 
 
@@ -3043,3 +3089,9 @@ def test_regula_21_przepuszcza_odczyty():
     )
     assert _naruszenia_importow_mcp(drzewo) == []
     assert _naruszenia_atrybutow_polecenia(drzewo, zdalne.ODCZYTY_LOKALNE) == []
+    assert _naruszenia_atrybutow_sesji(
+        ast.parse(
+            "from eliczydlo.klienci import sesja\n\n\ndef czytaj(cfg):\n"
+            "    return sesja.otworz_baze_do_odczytu(cfg)\n"
+        )
+    ) == []

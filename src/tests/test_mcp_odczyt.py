@@ -53,12 +53,12 @@ ARGUMENTY = {
 }
 
 
-def _zapisz_config(katalog: Path) -> Path:
-    (katalog / "dane").mkdir()
-    (katalog / "biezace").mkdir()
+def _zapisz_config(katalog: Path, *, nip: str = NIP_TESTOWY, dodatek: str = "") -> Path:
+    (katalog / "dane").mkdir(exist_ok=True)
+    (katalog / "biezace").mkdir(exist_ok=True)
     config = katalog / "config.toml"
     config.write_text(
-        f'[firma]\nnip = "{NIP_TESTOWY}"\nnazwa = "Testowa"\nforma_prawna = "jdg"\n'
+        f'[firma]\nnip = "{nip}"\nnazwa = "Testowa"\nforma_prawna = "jdg"\n'
         "[podatnik]\n"
         'imie = "Jan"\nnazwisko = "Kowalski"\n'
         'data_urodzenia = "1990-01-01"\nemail = "test@example.com"\n'
@@ -69,7 +69,7 @@ def _zapisz_config(katalog: Path) -> Path:
         '[jpk]\nkod_urzedu_skarbowego = "0202"\n'
         "[baza]\nmigracja_przy_starcie = true\n"
         '[sekrety]\nzrodlo = "dpapi"\n'
-        '[harmonogram]\nsystem = "schtasks"\n',
+        '[harmonogram]\nsystem = "schtasks"\n' + dodatek,
         encoding="utf-8",
         newline="\n",
     )
@@ -101,6 +101,17 @@ def _dane_fikcyjne(conn: sqlite3.Connection, katalog: Path) -> None:
         (NIP_TESTOWY_SPOLKA, NIP_TESTOWY, str(katalog / "xml" / "ZK-1.xml")),
     )
     zasiej_zbieg_tytulow(conn)
+
+
+def _dopisz_fakture(conn: sqlite3.Connection, numer: str, nr_w_roku: int, pdf: Path) -> None:
+    """Faktura sprzedaży o tej samej postaci co w `_dane_fikcyjne`, z innym numerem."""
+    conn.execute(
+        "INSERT INTO faktura_sprzedazy (numer, rok, nr_w_roku, status, "
+        "data_wystawienia, sprzedawca_nip, nabywca_nip, nabywca_nazwa, brutto, "
+        "sciezka_pdf) VALUES (?, ?, ?, 'przyjeta', '2026-03-10', ?, ?, "
+        "'Fikcyjny Odbiorca', '123.00', ?)",
+        (numer, ROK, nr_w_roku, NIP_TESTOWY, NIP_TESTOWY_SPOLKA, str(pdf)),
+    )
 
 
 def _zaloz_baze(cfg: Konfiguracja, *, z_danymi: bool) -> Path:
@@ -185,16 +196,54 @@ def test_wynik_niesie_nazwe_pliku_a_nie_sciezke():
     assert wynik["numer"] == "FV/2026/1"
 
 
-def test_komunikat_odmowy_nie_niesie_sciezek():
+def test_komunikat_odmowy_nie_niesie_sciezek(tmp_path):
+    cfg = core_config.wczytaj(sciezka_config=_zapisz_config(tmp_path))
     odmowa = BazaError(
         "Plik bazy nie ma: /srv/ksiegi/dane/k.db. Sprawdź C:\\Ksiegi\\config.toml.",
         kod="baza.baza_nieprzygotowana",
     )
-    tekst = serwer._komunikat_odmowy(odmowa)
+    tekst = serwer._komunikat_odmowy(odmowa, serwer._korzenie(cfg))
     assert tekst.startswith("baza.baza_nieprzygotowana: ")
     assert "/srv" not in tekst
     assert "C:" not in tekst
     assert tekst.count("<ścieżka>") == 2
+
+
+@pytest.mark.parametrize(
+    ("wejscie", "oczekiwane"),
+    [
+        (
+            "Plik C:\\Users\\Jan Kowalski\\Ksiegi\\dane\\k.db nie istnieje",
+            "Plik <ścieżka> nie istnieje",
+        ),
+        ("Brak /home/jan kowalski/k.db", "Brak <ścieżka>"),
+        ("Plik .\\dane\\k.db nie istnieje", "Plik <ścieżka> nie istnieje"),
+        ("Plik ./dane/k.db nie istnieje", "Plik <ścieżka> nie istnieje"),
+        ("Plik ~/ksiegi/k.db nie istnieje", "Plik <ścieżka> nie istnieje"),
+        (
+            "Plik \\\\serwer\\udział\\k.db nie istnieje",
+            "Plik <ścieżka> nie istnieje",
+        ),
+    ],
+)
+def test_sciezka_ze_spacja_wzgledna_i_unc_znika_bez_znanego_korzenia(wejscie, oczekiwane):
+    assert serwer._bez_sciezek(wejscie) == oczekiwane
+
+
+def test_sciezka_z_katalogiem_ze_spacja_znika_razem_z_korzeniem(tmp_path):
+    """Nazwa konta w katalogu configu (`Jan Kowalski`) nie wychodzi do komunikatu:
+    korzeń z configu zjada całą ścieżkę z ogonem, a reguła kształtu nie zostawia
+    nazwiska w ogonie."""
+    katalog = tmp_path / "Jan Kowalski" / "Ksiegi"
+    katalog.mkdir(parents=True)
+    cfg = core_config.wczytaj(sciezka_config=_zapisz_config(katalog))
+    tekst = serwer._bez_sciezek(
+        f"Plik bazy nie ma: {katalog / 'dane' / 'k.db'} nie istnieje.",
+        serwer._korzenie(cfg),
+    )
+    assert tekst == "Plik bazy nie ma: <ścieżka> nie istnieje."
+    assert "Kowalski" not in tekst
+    assert str(tmp_path) not in tekst
 
 
 def test_numer_faktury_z_ukosnikiem_nie_jest_sciezka():
@@ -205,6 +254,8 @@ def test_numer_faktury_z_ukosnikiem_nie_jest_sciezka():
 
 
 def test_odmowa_domenowa_wychodzi_z_kodem_i_bez_sciezki(tmp_path, monkeypatch):
+    cfg = core_config.wczytaj(sciezka_config=_zapisz_config(tmp_path))
+
     def odmowa(cfg, nazwa, argumenty):
         raise BazaError(
             f"Plik {tmp_path / 'k.db'} nie jest bazą programu.",
@@ -213,7 +264,7 @@ def test_odmowa_domenowa_wychodzi_z_kodem_i_bez_sciezki(tmp_path, monkeypatch):
 
     monkeypatch.setattr(serwer, "_wykonaj_narzedzie", odmowa)
     with pytest.raises(ValueError) as blad:
-        anyio.run(serwer._odczyt_dla_klienta, None, "pulpit", {"rok": ROK})
+        anyio.run(serwer._odczyt_dla_klienta, cfg, "pulpit", {"rok": ROK})
     assert str(blad.value).startswith("baza.nieczytelna: ")
     assert str(tmp_path) not in str(blad.value)
 
@@ -283,8 +334,23 @@ def test_polaczenie_serwera_odrzuca_zapis_nawet_po_zdjeciu_query_only(tmp_path):
         conn.close()
 
 
+#: Oczekiwany wynik każdego narzędzia na danych `_dane_fikcyjne` (rok 2026,
+#: miesiąc 2026-03): `"wynik"` albo kod odmowy programu. Narzędzie, które nie
+#: daje ani wyniku, ani oczekiwanej odmowy, nie przechodzi testu.
+OCZEKIWANE_WYNIKI: dict[str, str] = {
+    "pulpit": "wynik",
+    "kpir_wiersze": "wynik",
+    "vat_sprzedaz": "wynik",
+    "vat_zakup": "wynik",
+    "podatki_zaliczka": "wynik",
+    "podatki_platnosci": "wynik",
+    "skrzynka_pracy": "wynik",
+    "kontrahenci": "wynik",
+}
+
+
 @pytest.mark.parametrize("narzedzie", serwer.NARZEDZIA, ids=lambda n: n.nazwa)
-def test_kazde_narzedzie_daje_wynik_jak_wywolanie_bezposrednie(tmp_path, narzedzie):
+def test_kazde_narzedzie_daje_oczekiwany_wynik_jak_wywolanie_bezposrednie(tmp_path, narzedzie):
     cfg = _cfg_z_baza(tmp_path, z_danymi=True)
     sciezka = cfg.sciezka("baza_danych")
     wartosci = ARGUMENTY[narzedzie.nazwa]
@@ -292,6 +358,8 @@ def test_kazde_narzedzie_daje_wynik_jak_wywolanie_bezposrednie(tmp_path, narzedz
         argument.nazwa: wartosc
         for argument, wartosc in zip(narzedzie.argumenty, wartosci, strict=True)
     }
+    oczekiwany = OCZEKIWANE_WYNIKI[narzedzie.nazwa]
+    korzenie = serwer._korzenie(cfg)
 
     przed = _skrot(sciezka)
     tekst: str | None = None
@@ -301,6 +369,17 @@ def test_kazde_narzedzie_daje_wynik_jak_wywolanie_bezposrednie(tmp_path, narzedz
     except BladProgramuError as odmowa:
         odmowa_serwera = odmowa
     assert _skrot(sciezka) == przed, "wywołanie narzędzia zmieniło plik bazy"
+
+    if oczekiwany == "wynik":
+        assert odmowa_serwera is None, (
+            f"oczekiwano wyniku, narzędzie odmawia: {odmowa_serwera.kod}"
+        )
+        assert tekst is not None
+        assert str(tmp_path) not in tekst
+    else:
+        assert odmowa_serwera is not None, "oczekiwano odmowy, narzędzie dało wynik"
+        assert odmowa_serwera.kod == oczekiwany
+        assert str(tmp_path) not in serwer._komunikat_odmowy(odmowa_serwera, korzenie)
 
     conn = sesja.otworz_baze(cfg, zrodlo="cli", tryb_migracji="wedlug_configu")
     try:
@@ -329,6 +408,125 @@ def test_rejestr_vat_wypuszcza_nazwe_pliku_bez_katalogu(tmp_path, narzedzie, pli
     tekst = serwer._wykonaj_narzedzie(cfg, narzedzie, {"rok": ROK})
     assert plik in tekst
     assert str(tmp_path) not in tekst
+
+
+def test_odczyt_ro_przy_otwartym_pisarzu_wal_widzi_zapis_i_pisarz_pisze_dalej(tmp_path):
+    """Pisarz (jak okno) trzyma bazy w WAL, a serwer czyta obok. Czytelnik widzi
+    zatwierdzone zapisy, nie widzi niezatwierdzonej transakcji pisarza, a po jego
+    zamknięciu pisarz dalej pisze. Puste `-wal` i `-shm` obok bazy to zapisany
+    skutek, opisany w docs/MCP-ODCZYT.md; test pilnuje, że nie blokują pisarza."""
+    cfg = _cfg_z_baza(tmp_path, z_danymi=True)
+    sciezka = cfg.sciezka("baza_danych")
+    pdf = tmp_path / "pdf" / "FV.pdf"
+
+    pisarz = db.polacz(sciezka)
+    try:
+        _dopisz_fakture(pisarz, "FV/2026/2", 2, pdf)
+        tekst = serwer._wykonaj_narzedzie(cfg, "vat_sprzedaz", {"rok": ROK})
+        assert "FV/2026/2" in tekst
+
+        pisarz.execute("BEGIN IMMEDIATE")
+        _dopisz_fakture(pisarz, "FV/2026/3", 3, pdf)
+        tekst = serwer._wykonaj_narzedzie(cfg, "vat_sprzedaz", {"rok": ROK})
+        assert "FV/2026/3" not in tekst, "czytelnik zobaczył niezatwierdzoną transakcję"
+        pisarz.execute("COMMIT")
+
+        tekst = serwer._wykonaj_narzedzie(cfg, "vat_sprzedaz", {"rok": ROK})
+        assert "FV/2026/3" in tekst
+    finally:
+        pisarz.close()
+
+    pisarz = db.polacz(sciezka)
+    try:
+        _dopisz_fakture(pisarz, "FV/2026/4", 4, pdf)
+        zapisane = {
+            wiersz[0]
+            for wiersz in pisarz.execute("SELECT numer FROM faktura_sprzedazy")
+        }
+    finally:
+        pisarz.close()
+    assert {"FV/2026/2", "FV/2026/3", "FV/2026/4"} <= zapisane
+
+
+@pytest.mark.parametrize(
+    ("przygotuj", "kod"),
+    [
+        ("przeniesiono", "baza.baza_przeniesiona"),
+        ("nieczytelna", "baza.nieczytelna"),
+        ("brak_podmiotu", "baza.brak_podmiotu"),
+        ("niezgodny_podmiot", "baza.niezgodny_podmiot"),
+    ],
+)
+def test_odmowa_bazy_na_prawdziwym_pliku_ma_kod_i_nie_zaklada_pliku(tmp_path, przygotuj, kod):
+    """Każda gałąź odmowy z dokumentu działa na prawdziwym pliku bazy (albo na jego braku
+    w configu), nie na atrapie, i nie zmienia pliku bazy."""
+    if przygotuj == "przeniesiono":
+        cfg = core_config.wczytaj(
+            sciezka_config=_zapisz_config(
+                tmp_path, dodatek='\n[tryb]\nprzeniesiono_na = "https://eliczydlo.example"\n'
+            )
+        )
+        sciezka = cfg.sciezka("baza_danych")
+        _zaloz_baze(cfg, z_danymi=False)
+    elif przygotuj == "nieczytelna":
+        cfg = core_config.wczytaj(sciezka_config=_zapisz_config(tmp_path))
+        sciezka = cfg.sciezka("baza_danych")
+        sciezka.write_text("to nie jest baza programu\n", encoding="utf-8")
+    elif przygotuj == "brak_podmiotu":
+        cfg = _cfg_z_baza(tmp_path)
+        sciezka = cfg.sciezka("baza_danych")
+        conn = db.polacz(sciezka)
+        try:
+            conn.execute("DELETE FROM podmiot")
+        finally:
+            conn.close()
+    else:
+        # Baza należy do NIP-u testowego, config opisuje inną firmę.
+        cfg = _cfg_z_baza(tmp_path)
+        sciezka = cfg.sciezka("baza_danych")
+        cfg = core_config.wczytaj(
+            sciezka_config=_zapisz_config(tmp_path, nip=NIP_TESTOWY_SPOLKA)
+        )
+    przed = _skrot(sciezka)
+
+    with pytest.raises(BazaError) as odmowa:
+        serwer._wykonaj_narzedzie(cfg, "pulpit", {"rok": ROK})
+    assert odmowa.value.kod == kod
+    assert _skrot(sciezka) == przed
+
+
+def test_brak_pakietu_mcp_daje_komunikat_o_dodatku(tmp_path, monkeypatch, capsys):
+    _zapisz_config(tmp_path)
+    for nazwa in [n for n in sys.modules if n == "mcp" or n.startswith("mcp.")]:
+        monkeypatch.setitem(sys.modules, nazwa, None)
+    monkeypatch.setitem(sys.modules, "mcp", None)
+
+    kod = serwer.uruchom(str(tmp_path / "config.toml"))
+
+    assert kod == 1
+    blad = capsys.readouterr().err
+    assert "wymaga pakietu `mcp`" in blad
+    assert "uszkodzona" not in blad and "nie daje się" not in blad
+
+
+def test_uszkodzona_instalacja_mcp_nie_jest_brakiem_pakietu(tmp_path, monkeypatch, capsys):
+    """Pakiet na miejscu, ale bez oczekiwanego elementu: błąd importu z `from ... import`,
+    nie `ModuleNotFoundError`. Komunikat ma mówić o zepsutej instalacji, nie o dodatku."""
+    import types
+
+    _zapisz_config(tmp_path)
+    monkeypatch.setitem(sys.modules, "mcp", types.ModuleType("mcp"))
+    monkeypatch.setitem(sys.modules, "mcp.types", types.ModuleType("mcp.types"))
+    monkeypatch.setitem(
+        sys.modules, "mcp.server.lowlevel", types.ModuleType("mcp.server.lowlevel")
+    )
+
+    kod = serwer.uruchom(str(tmp_path / "config.toml"))
+
+    assert kod == 1
+    blad = capsys.readouterr().err
+    assert "nie daje się z niego wczytać" in blad
+    assert "wymaga pakietu" not in blad
 
 
 def _mcp_wymagany():

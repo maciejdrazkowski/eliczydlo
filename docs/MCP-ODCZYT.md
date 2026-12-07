@@ -14,6 +14,23 @@ pilnuje tego przy każdej zmianie. Test `src/tests/test_mcp_odczyt.py` sprawdza,
 że próba zapisu przez połączenie serwera się nie udaje i że plik bazy ma ten
 sam skrót przed i po każdym narzędziu.
 
+## Baza współdzielona z oknem
+
+Okno i harmonogram zapisują bazę w trybie WAL, a serwer czyta ją obok nich.
+Połączenie tylko do odczytu przy WAL zakłada pliki `k.db-wal` i `k.db-shm`
+obok bazy i po zamknięciu zostawia je puste. Serwer nie zakłada pliku bazy, ale
+te dwa pliki zakłada. Stąd trzy zasady:
+
+- serwer uruchamia się na tym komputerze, na którym pracuje okno, i jako ten
+  sam użytkownik co okno oraz harmonogram. Plik `-shm` założony przez inne
+  konto blokuje zapis pisarza (`attempt to write a readonly database`), aż
+  plik zostanie usunięty;
+- wariant, w którym serwer działa na serwerze przez grupę `eliczydlo`, nie jest
+  objęty tym dokumentem;
+- test `test_odczyt_ro_przy_otwartym_pisarzu_wal_widzi_zapis_i_pisarz_pisze_dalej`
+  sprawdza, że czytnik widzi zatwierdzone zapisy, nie widzi niezatwierdzonej
+  transakcji pisarza i po zamknięciu nie blokuje pisarza.
+
 Uwaga: wyniki narzędzi trafiają do klienta MCP, a przez niego do modelu AI.
 Podłączaj tylko klienta, któremu ufasz. Wyniki zawierają dane firmy: kwoty,
 NIP-y, numery faktur i rachunki. Rejestry VAT zawierają też teksty z faktur
@@ -24,10 +41,11 @@ zwracają cały rok jednym napisem.
 
 ## Instalacja
 
-Pakiet `mcp` (oficjalny SDK protokołu) jest dodatkiem opcjonalnym. Instalator
-Windows go nie zawiera, więc serwer działa z kodu źródłowego, w środowisku
-wirtualnym. Kroki są takie same jak w `CONTRIBUTING.md`, z jednym dodatkiem na
-końcu. Polecenia uruchamia się z katalogu `src`:
+Pakiet `mcp` (oficjalny SDK protokołu) jest dodatkiem opcjonalnym dla kodu
+źródłowego. Zbudowany instalator Windows zawiera go, więc tam `eliczydlo mcp`
+nie wymaga żadnego kroku. Z kodu źródłowego kroki są takie same jak w
+`CONTRIBUTING.md`, z jednym dodatkiem na końcu. Polecenia uruchamia się z
+katalogu `src`:
 
 ```bash
 python -m venv .venv
@@ -64,8 +82,8 @@ hasła nie zwraca.
 
 ## Podłączenie
 
-Klient MCP musi uruchomić serwer z tego środowiska wirtualnego, bo tam leży
-pakiet `mcp`. Plik konfiguracji klienta z kluczem `mcpServers`:
+Z kodu źródłowego klient MCP uruchamia serwer z tego środowiska wirtualnego,
+bo tam leży pakiet `mcp`. Plik konfiguracji klienta z kluczem `mcpServers`:
 
 ```json
 {
@@ -73,6 +91,22 @@ pakiet `mcp`. Plik konfiguracji klienta z kluczem `mcpServers`:
     "eliczydlo": {
       "command": "C:\\Ksiegi\\eliczydlo\\src\\.venv\\Scripts\\python.exe",
       "args": ["-m", "eliczydlo", "--config", "C:\\Ksiegi\\eliczydlo\\config.toml", "mcp"]
+    }
+  }
+}
+```
+
+Z zbudowanego instalatora Windows klient uruchamia program zainstalowany w
+`%LOCALAPPDATA%\Programs\eLiczydło\eliczydlo.exe`. Instalator ustawia dla
+użytkownika zmienną `ELICZYDLO_CONFIG` z configiem; klient musi zostać uruchomiony
+po instalacji, żeby ją zobaczyć. Można też podać config w `args`:
+
+```json
+{
+  "mcpServers": {
+    "eliczydlo": {
+      "command": "C:\\Users\\<użytkownik>\\AppData\\Local\\Programs\\eLiczydło\\eliczydlo.exe",
+      "args": ["--config", "C:\\Users\\<użytkownik>\\AppData\\Local\\eLiczydło\\config.toml", "mcp"]
     }
   }
 }
@@ -101,7 +135,12 @@ samą parą `command` i `args`.
 - Pola ścieżek plików wychodzą jako sama nazwa pliku, bez katalogu.
 - Odmowa programu wraca jako błąd narzędzia z kodem, na przykład
   `baza.baza_nieprzygotowana: ...`. Ścieżki w komunikacie zastępuje znacznik
-  `<ścieżka>`.
+  `<ścieżka>`. Najpierw zamieniane są ścieżki znane z configu (katalog configu,
+  wpisy `[sciezki]`, katalog domowy i tymczasowy), także te ze spacją w nazwie
+  konta. Potem zamieniane są ścieżki rozpoznane po kształcie: bezwzględne, z dyskiem,
+  sieciowe (UNC), zaczynające się od `.\`, `./` albo `~/`. Ścieżka względna bez
+  takiego prefiksu (`dane/k.db`) nie jest rozpoznawana po kształcie, a ścieżka
+  spoza configu ze spacją w segmencie ma co najwyżej dwa słowa w tym segmencie.
 - Nieoczekiwany błąd wraca ogólnym komunikatem. Szczegóły są na standardowym
   wyjściu błędów serwera.
 - Nieznane narzędzie albo błędny argument wraca jako błąd. Żadne narzędzie nie
@@ -119,7 +158,8 @@ samą parą `command` i `args`.
 ## Platformy
 
 Test protokołu (`test_mcp_odczyt.py`) biegnie w CI tylko na Ubuntu, z pakietem
-`mcp==1.30.0`. Serwer nie był w CI uruchamiany na Windows. Instalator Windows
-(PyInstaller) nie zawiera `mcp`, więc `eliczydlo mcp` z instalatora kończy się
-komunikatem o brakującym pakiecie. Na Windows uruchamia się go z kodu źródłowego,
-tak jak w sekcji „Instalacja”.
+`mcp==1.30.0`. Instalator Windows (PyInstaller) pakuje ten sam pakiet. Bieg budowy
+instalatora uruchamia zbudowany program: `eliczydlo mcp --help`, a potem serwer,
+któremu podaje wiadomości `initialize` i `tools/list`. Serwer musi zwrócić
+listę narzędzi z `pulpit` i zakończyć się kodem 0. Narzędzi na prawdziwej bazie
+na Windows CI nie uruchamia.
