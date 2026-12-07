@@ -1,0 +1,644 @@
+"""Podsumowanie miesiąca dla właściciela prostym językiem.
+
+## Skąd liczby i czego tu NIE ma
+
+Ten moduł nie liczy NICZEGO podatkowego od nowa. Każda kwota pochodzi
+z funkcji, które program ma:
+
+| wielkość | źródło |
+|---|---|
+| przychód, koszty miesiąca | `kpir.stan.stan_ksiegi` (te same sumy, które widzi Pulpit i `kpir status`) |
+| dochód | różnica powyższych — dokładnie ta para kolumn, którą `kpir.kolumny.koszty_do_dochodu` nazywa kosztami do dochodu |
+| kwoty narastająco | suma miesięcznych sum `stan_ksiegi` od stycznia do `okres` (ta sama arytmetyka prezentacyjna co w tabeli „Podsumowanie miesięczne" wydruku księgi, `kpir.wydruk`) |
+| podatki i składki z terminami i rachunkami | `uslugi.rozliczenie.platnosci_miesiaca` (krok 6 — ta sama pozycja co ekran Płatności) |
+| porównanie z poprzednim miesiącem | te same funkcje dla miesiąca poprzedniego |
+| otwarte sprawy | `uslugi.skrzynka.skrzynka_pracy` |
+| czy miesiąc jest zamknięty | `kpir.zamkniecie.czy_zamkniety` — miesiąc otwarty dostaje oznaczenie „wstępne" |
+
+Tekst składa się z szablonów zdań (`tekst_podsumowania`) z liczb, które
+dały powyższe funkcje. Żadnego modelu językowego tu nie ma i być nie
+może: zdania muszą być identyczne przy każdym wywołaniu, bo porównuje je
+złoty wzorzec w teście. Gdzie liczby nie ma, zdanie mówi dlaczego —
+albo samą nazwą pozycji kroku 6 (odmowa wyliczenia jest częścią jej
+nazwy), albo zdaniem w `DanePodsumowania.uwagi`.
+
+## Jedno wejście
+
+Jak `rozliczenie.stan_miesiaca`: funkcja `dane_podsumowania` odpowiada
+jednemu podmiotowi i odmawia spółce bramą `uslugi.kpir.wymagaj_kpir`
+(podsumowanie mówi o przychodzie, kosztach i dochodzie KPiR oraz
+zaliczce PIT przedsiębiorcy — spółka nie ma żadnej z tych wielkości w
+swoich księgach). Wersja dla ksiąg handlowych to osobna praca.
+
+PDF idzie tym samym mechanizmem co inne wydruki programu (ReportLab,
+te same czcionki co wydruk księgi, zapis atomowy i wpis w dzienniku
+zdarzeń wzorem `uslugi.przelew_qr`). E-mail idzie maszyną SMTP z
+`uslugi.mail` — przez kolejkę `uslugi.kolejka.zlec` ze strony, wprost z
+okna i z wiersza poleceń, dokładnie jak `faktura_email`.
+"""
+
+from __future__ import annotations
+
+import contextlib
+import hashlib
+import io
+import os
+import re
+import sqlite3
+from dataclasses import dataclass, replace
+from datetime import date
+from decimal import Decimal
+from pathlib import Path
+from xml.sax.saxutils import escape
+from eliczydlo.bledy import KpirError, NieprawidloweDaneError, nazwa_bledu
+from eliczydlo.core import dziennik
+from eliczydlo.core.config import Konfiguracja
+from eliczydlo.core.kontekst import Kontekst
+from eliczydlo.core.kwoty import formatuj_kwote, formatuj_procent
+from eliczydlo.core.transakcja import po_zatwierdzeniu, transakcja
+from eliczydlo.kpir import zamkniecie as kpir_zamkniecie
+from eliczydlo.kpir.stan import StanKsiegi, stan_ksiegi
+from eliczydlo.uslugi import kpir as uslugi_kpir
+from eliczydlo.uslugi import mail as uslugi_mail
+from eliczydlo.uslugi import okres_dzialalnosci
+from eliczydlo.uslugi import rozliczenie as uslugi_rozliczenie
+from eliczydlo.uslugi import skrzynka as uslugi_skrzynka
+from eliczydlo.uslugi.rozliczenie import ZobowiazanieDoZaplaty, _liczebnik
+from eliczydlo.uslugi.wejscie import operacja
+
+__all__ = [
+    "DanePodsumowania",
+    "KwotyKsiegi",
+    "Porownanie",
+    "dane_podsumowania",
+    "opis_wysylki",
+    "sciezka_pdf",
+    "tekst_podsumowania",
+    "wyslij_email",
+    "zapisz_pdf",
+]
+
+#: Okres to wyłącznie RRRR-MM — te same reguły co w `platnosci_miesiaca`.
+_OKRES = re.compile(r"\d{4}-(0[1-9]|1[0-2])")
+
+_MIESIACE = (
+    "styczeń", "luty", "marzec", "kwiecień", "maj", "czerwiec",
+    "lipiec", "sierpień", "wrzesień", "październik", "listopad", "grudzień",
+)
+
+#: Zdanie porównania jest gatunkowo neutralne („więcej/mniej/tyle
+#: samo"), więc żadnej odmiany przymiotnika w szablonie nie ma.
+_FORMY_ZMIANY = ("więcej", "mniej")
+
+_CZCIONKI = Path(__file__).resolve().parent.parent / "faktury" / "czcionki"
+_ZWYKLA = "IBMPlexSans-Regular"
+_POGRUBIONA = "IBMPlexSans-SemiBold"
+
+
+@dataclass(frozen=True)
+class KwotyKsiegi:
+    """Kwoty księgi miesiąca i narastająco od początku roku.
+
+    `None` znaczy „wpisów nie ma", nie zero: miesiąc bez wpisu w księdze
+    nie ma przychodu, którego suma dałaby 0,00 zł twierdzeniem o
+    obrocie — zdanie w tekście mówi, że wpisu nie ma."""
+
+    przychod: Decimal | None
+    koszty: Decimal | None
+    dochod: Decimal | None
+    przychod_narastajaco: Decimal | None
+    koszty_narastajaco: Decimal | None
+    dochod_narastajaco: Decimal | None
+
+
+@dataclass(frozen=True)
+class Porownanie:
+    """Jedna wielkość teraz i w poprzednim miesiącu — wejście zdania
+    „co się zmieniło". Powstaje TYLKO gdy obie strony są znane; brak
+    porównania opisuje zdanie w `uwagi`."""
+
+    nazwa: str
+    teraz: Decimal
+    wczesniej: Decimal
+
+
+@dataclass(frozen=True)
+class DanePodsumowania:
+    """Komplet podsumowania jednego miesiąca + gotowy tekst."""
+
+    okres: str
+    #: `True` = miesiąc otwarty albo trwa — liczby są WSTĘPNE.
+    wstepne: bool
+    ksiega: KwotyKsiegi
+    #: Pozycje kroku 6 (Płatności) — kwoty, terminy, odbiorcy i rachunki
+    #: są w nich gotowe; pozycja z niepoliczoną kwotą niesie powód w
+    #: nazwie (`rozliczenie._zobowiazanie_cit`).
+    zobowiazania: tuple[ZobowiazanieDoZaplaty, ...]
+    #: „Razem do zapłaty" kroku 6 — albo „—", gdy suma jest nieznana.
+    razem_tekst: str
+    porownania: tuple[Porownanie, ...]
+    porownania_zobowiazan: tuple[Porownanie, ...]
+    #: Otwarte sprawy skrzynki pracy w kolejności `skrzynka_pracy`.
+    sprawy: tuple[uslugi_skrzynka.PozycjaSkrzynki, ...]
+    #: (źródło, komunikat) — źródła skrzynki, które się nie policzyły.
+    bledy_zrodel: tuple[tuple[str, str], ...]
+    #: Zdania o tym, CZEGO w podsumowaniu nie ma i dlaczego (porównania
+    #: bez poprzednika, wyliczenia miesiąca, które się nie powtórzyły).
+    uwagi: tuple[str, ...]
+    #: Gotowy tekst (`tekst_podsumowania`) — ten sam dla CLI, okna,
+    #: strony, PDF i listu.
+    tekst: str
+
+
+def nazwa_miesiaca(okres: str) -> str:
+    """`2026-09` -> `wrzesień 2026`. Własna tabela: warstwa domenowa nie
+    importuje klientów (`web.okres_miesiaca` ma swoją kopię dla strony),
+    a napis miesiąca wchodzi do TEKSTU podsumowania, więc należy do
+    szablonu zdań."""
+    return f"{_MIESIACE[int(okres[5:7]) - 1]} {okres[:4]}"
+
+
+def _poprzedni(okres: str) -> str:
+    rok = int(okres[:4])
+    miesiac = int(okres[5:7])
+    if miesiac == 1:
+        return f"{rok - 1:04d}-12"
+    return f"{rok:04d}-{miesiac - 1:02d}"
+
+
+def _wpis_miesiaca(
+    stan: StanKsiegi, okres: str
+) -> tuple[Decimal, Decimal] | None:
+    """`(przychód, koszty)` miesiąca z `stan_ksiegi` albo `None`, gdy
+    miesiąc nie ma wpisu. Przychodzi z krotki `stan.miesiace` bez
+    liczenia czegokolwiek."""
+    for m in stan.miesiace:
+        if m.miesiac == okres:
+            return (m.przychod, m.koszty)
+    return None
+
+
+def _kwoty_do_okresu(
+    conn: sqlite3.Connection, okres: str
+) -> tuple[Decimal | None, Decimal | None]:
+    """`(przychód, koszty)` narastająco od stycznia roku `okres` do jego
+    końca; `None`, gdy roku nie ma ani jednego wpisu. Suma miesięcznych
+    sum — te same kwoty, które tabela „Podsumowanie miesięczne" wydruku
+    księgi (`kpir.wydruk`) pokazuje w wierszu „narastająco"."""
+    rok = int(okres[:4])
+    stan = stan_ksiegi(conn, rok)
+    przychod = Decimal("0")
+    koszty = Decimal("0")
+    znaleziono = False
+    for m in stan.miesiace:
+        if m.miesiac <= okres:
+            przychod += m.przychod
+            koszty += m.koszty
+            znaleziono = True
+    return (przychod, koszty) if znaleziono else (None, None)
+
+
+def _porownanie(
+    nazwa: str, teraz: Decimal | None, wczesniej: Decimal | None
+) -> Porownanie | None:
+    if teraz is None or wczesniej is None:
+        return None
+    return Porownanie(nazwa=nazwa, teraz=teraz, wczesniej=wczesniej)
+
+
+def _porownania_zobowiazan(
+    teraz: tuple[ZobowiazanieDoZaplaty, ...],
+    wczesniej: tuple[ZobowiazanieDoZaplaty, ...],
+) -> tuple[Porownanie, ...]:
+    """Kwoty „do zapłaty" tego samego rodzaju zobowiązania w dwóch
+    miesiącach. Rodzaj bez pary albo z niepoliczoną kwotą którejkolwiek
+    strony nie dostaje porównania — brak opisuje zdanie w `uwagi`
+    („program nie zgaduje", nigdy różnica z połowy danych)."""
+    klucze_wczesniej = {p.rodzaj: p for p in wczesniej}
+    wynik: list[Porownanie] = []
+    for pozycja in teraz:
+        poprzednia = klucze_wczesniej.get(pozycja.rodzaj)
+        if poprzednia is None or pozycja.kwota is None or poprzednia.kwota is None:
+            continue
+        wynik.append(
+            Porownanie(
+                nazwa=pozycja.nazwa, teraz=pozycja.kwota, wczesniej=poprzednia.kwota
+            )
+        )
+    return tuple(wynik)
+
+
+def _sprawdz_okres(cfg: Konfiguracja, okres: str, dzisiaj: date) -> None:
+    """Odmowy PRZED jakimkolwiek liczeniem: zły napis, miesiąc sprzed
+    rozpoczęcia działalności, miesiąc przyszły."""
+    if not _OKRES.fullmatch(okres):
+        raise NieprawidloweDaneError(
+            f"Okres „{okres}” nie ma formatu RRRR-MM.",
+            kod="podsumowanie.okres_format",
+        )
+    # Odmowa sprzed działalności — ta sama co w torze ZUS i wyliczeń.
+    okres_dzialalnosci.sprawdz_okres_w_zakresie_dzialalnosci(cfg, okres)
+    if okres > dzisiaj.strftime("%Y-%m"):
+        raise KpirError(
+            f"Miesiąc {okres} jeszcze się nie zaczął — podsumowania przyszłego "
+            "miesiąca nie ma z czego złożyć.",
+            kod="podsumowanie.okres_przyszly",
+        )
+
+
+def dane_podsumowania(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    okres: str,
+    *,
+    dzisiaj: date | None = None,
+) -> DanePodsumowania:
+    """Komplet podsumowania miesiąca `okres` ('RRRR-MM') — czysty ODCZYT
+    składający istniejące funkcje. Miesiąc otwarty dostaje `wstepne=True`
+    i odpowiednie zdanie w tekście; spółka dostaje odmowę od bramy
+    `wymagaj_kpir`, nie pół podsumowania.
+
+    `dzisiaj` jest datą wytworzenia (testy podają własną; domyślnie
+    zegar komputera). Awaria JEDNEGO źródła nie gasi podsumowania:
+    wyliczenia kroku 6 i porównania z poprzednim miesiącem lecą do
+    `uwagi` ze zdaniem dlaczego, jak awarie źródeł w `skrzynka_pracy`."""
+    uslugi_kpir.wymagaj_kpir(cfg)
+    dzisiaj = dzisiaj or date.today()
+    _sprawdz_okres(cfg, okres, dzisiaj)
+
+    zamkniety = kpir_zamkniecie.czy_zamkniety(conn, okres)
+    rok = int(okres[:4])
+    stan = stan_ksiegi(conn, rok)
+    teraz = _wpis_miesiaca(stan, okres)
+    przychod_narastajaco, koszty_narastajaco = _kwoty_do_okresu(conn, okres)
+
+    uwagi: list[str] = []
+    if teraz is None:
+        uwagi.append(
+            "Księga nie ma żadnego wpisu w tym miesiącu — przychodu, kosztów "
+            "i dochodu tego miesiąca nie ma czego podać."
+        )
+    dochod = teraz[0] - teraz[1] if teraz is not None else None
+    dochod_narastajaco = (
+        przychod_narastajaco - koszty_narastajaco
+        if przychod_narastajaco is not None
+        else None
+    )
+
+    # Krok 6 (podatki i składki z terminami i rachunkami). Awaria wyliczeń
+    # NIE gasi podsumowania — kwoty księgi są niezależne od stawek.
+    try:
+        platnosci = uslugi_rozliczenie.platnosci_miesiaca(
+            cfg, conn, okres, dzisiaj=dzisiaj
+        )
+        zobowiazania = platnosci.pozycje
+        razem_tekst = platnosci.razem_tekst
+    except Exception as blad:  # noqa: BLE001 — izolacja awarii jak w Skrzynce
+        zobowiazania = ()
+        razem_tekst = "—"
+        uwagi.append(
+            f"Podatków i składek do zapłaty nie wypisano, bo wyliczenia miesiąca "
+            f"się nie powiodły: {nazwa_bledu(blad)}: {blad}"
+        )
+
+    # Porównanie z poprzednim miesiącem — te same funkcje dla miesiąca
+    # poprzedniego, więc porównanie pokazuje DOKŁADNIE te kwoty, które
+    # podsumowanie tamtego miesiąca by pokazało.
+    poprzedni = _poprzedni(okres)
+    stan_poprzedni = stan_ksiegi(conn, int(poprzedni[:4]))
+    wpisy_poprzednie = _wpis_miesiaca(stan_poprzedni, poprzedni)
+    porownania_ksiegi: list[Porownanie | None] = []
+    if teraz is None or wpisy_poprzednie is None:
+        if cfg.data_rozpoczecia.strftime("%Y-%m") == okres:
+            uwagi.append(
+                "Porównania z poprzednim miesiącem nie ma — to pierwszy miesiąc "
+                "działalności."
+            )
+        elif wpisy_poprzednie is None:
+            uwagi.append(
+                f"Porównania z poprzednim miesiącem nie ma, bo księga nie ma "
+                f"wpisów w {poprzedni}."
+            )
+        else:
+            uwagi.append(
+                f"Porównania z poprzednim miesiącem nie ma, bo księga nie ma "
+                f"wpisów w {okres}."
+            )
+    else:
+        porownania_ksiegi.append(_porownanie("Przychód", teraz[0], wpisy_poprzednie[0]))
+        porownania_ksiegi.append(_porownanie("Koszty", teraz[1], wpisy_poprzednie[1]))
+        porownania_ksiegi.append(
+            _porownanie("Dochód", dochod, wpisy_poprzednie[0] - wpisy_poprzednie[1])
+        )
+    porownania = tuple(p for p in porownania_ksiegi if p is not None)
+
+    try:
+        platnosci_poprzednie = uslugi_rozliczenie.platnosci_miesiaca(
+            cfg, conn, poprzedni, dzisiaj=dzisiaj
+        )
+        porownania_zobowiazan = _porownania_zobowiazan(
+            zobowiazania, platnosci_poprzednie.pozycje
+        )
+    except Exception as blad:  # noqa: BLE001 — jw.
+        porownania_zobowiazan = ()
+        uwagi.append(
+            f"Porównania zobowiązań z poprzednim miesiącem nie ma, bo wyliczenia "
+            f"za {poprzedni} się nie powiodły: {nazwa_bledu(blad)}: {blad}"
+        )
+
+    skrzynka = uslugi_skrzynka.skrzynka_pracy(
+        cfg, conn, okres=okres, rok=rok, dzisiaj=dzisiaj
+    )
+
+    szkielet = DanePodsumowania(
+        okres=okres,
+        wstepne=not zamkniety,
+        ksiega=KwotyKsiegi(
+            przychod=teraz[0] if teraz is not None else None,
+            koszty=teraz[1] if teraz is not None else None,
+            dochod=dochod,
+            przychod_narastajaco=przychod_narastajaco,
+            koszty_narastajaco=koszty_narastajaco,
+            dochod_narastajaco=dochod_narastajaco,
+        ),
+        zobowiazania=zobowiazania,
+        razem_tekst=razem_tekst,
+        porownania=porownania,
+        porownania_zobowiazan=porownania_zobowiazan,
+        sprawy=skrzynka.pozycje,
+        bledy_zrodel=skrzynka.bledy_zrodel,
+        uwagi=tuple(uwagi),
+        tekst="",
+    )
+    return replace(szkielet, tekst=tekst_podsumowania(szkielet))
+
+
+def _zdanie_zmiany(porownanie: Porownanie) -> str:
+    """Jedno zdanie porównania: kwotowo, a przy niezerowej podstawie też
+    procentowo (format z `core.kwoty.formatuj_procent`)."""
+    roznica = porownanie.teraz - porownanie.wczesniej
+    if roznica == 0:
+        return (
+            f"{porownanie.nazwa}: tyle samo co w poprzednim miesiącu "
+            f"({formatuj_kwote(porownanie.teraz)} zł)."
+        )
+    kierunek = _FORMY_ZMIANY[0 if roznica > 0 else 1]
+    procent = (
+        f" (o {formatuj_procent(abs(roznica / porownanie.wczesniej))})"
+        if porownanie.wczesniej > 0
+        else ""
+    )
+    return (
+        f"{porownanie.nazwa}: o {formatuj_kwote(abs(roznica))} zł {kierunek} niż "
+        f"w poprzednim miesiącu ({formatuj_kwote(porownanie.wczesniej)} zł -> "
+        f"{formatuj_kwote(porownanie.teraz)} zł){procent}."
+    )
+
+
+def _zdanie_zobowiazania(pozycja: ZobowiazanieDoZaplaty) -> str:
+    """Jedno zdanie pozycji kroku 6: kwota, termin, rachunek, tytuł
+    przelewu i stan wpłat. Pozycja z niepoliczoną kwotą nie dostaje ani
+    terminu, ani rachunku (`rozliczenie._zobowiazanie_cit` nie podaje ich
+    przy nieznanej kwocie), więc zdanie kończy się na nazwie z powodem."""
+    if pozycja.kwota is None:
+        return f"{pozycja.nazwa}: kwoty nie policzono, więc nie ma ani terminu, ani przelewu."
+    czesci = [f"{pozycja.nazwa}: {pozycja.kwota_tekst}"]
+    czesci.append(
+        f"termin {pozycja.termin}" if pozycja.termin else "termin nieustalony"
+    )
+    zdanie = ", ".join(czesci) + "."
+    if pozycja.rachunek:
+        odbiorca = f" ({pozycja.odbiorca})" if pozycja.odbiorca else ""
+        zdanie += f" Przelew na {pozycja.rachunek}{odbiorca}"
+        if pozycja.tytul_przelewu:
+            zdanie += f", tytuł: „{pozycja.tytul_przelewu}”"
+        zdanie += "."
+    if pozycja.status == "oplacone":
+        zdanie += f" Zapłacono: {pozycja.zaplacono_tekst} — wpłaty pokrywają całość."
+    elif pozycja.status == "czesciowo":
+        zdanie += f" Zapłacono: {pozycja.zaplacono_tekst} — wpłaty pokrywają część."
+    else:
+        zdanie += f" Zapłacono: {pozycja.zaplacono_tekst}."
+    return zdanie
+
+
+def tekst_podsumowania(dane: DanePodsumowania) -> str:
+    """Tekst z szablonów zdań — CZYSTA funkcja danych, bez zegara, bazy
+    i sieci. Każda liczba w nim pochodzi z `DanePodsumowania`, czyli z
+    funkcji domenowych wymienionych w nagłówku modułu; złoty wzorzec w
+    teście porównuje wynik bajt w bajt."""
+    nazwa = nazwa_miesiaca(dane.okres)
+    akapity: list[str] = []
+    stan = (
+        "Liczby są wstępne — miesiąc nie jest zamknięty i może się jeszcze zmienić."
+        if dane.wstepne
+        else "Miesiąc jest zamknięty, liczby są ostateczne."
+    )
+    akapity.append(f"Podsumowanie miesiąca {nazwa}. {stan}")
+
+    ksiega = dane.ksiega
+    if ksiega.przychod is None:
+        akapity.append(
+            "Przychodu, kosztów i dochodu tego miesiąca nie podano, bo księga "
+            "nie ma żadnego wpisu w tym miesiącu."
+        )
+    else:
+        akapity.append(
+            f"Przychód: {formatuj_kwote(ksiega.przychod)} zł, koszty: "
+            f"{formatuj_kwote(ksiega.koszty)} zł, dochód: "
+            f"{formatuj_kwote(ksiega.dochod)} zł."
+        )
+    if ksiega.przychod_narastajaco is None:
+        akapity.append("Od początku roku księga nie ma żadnych kwot.")
+    else:
+        akapity.append(
+            f"Od początku roku do końca miesiąca: przychód "
+            f"{formatuj_kwote(ksiega.przychod_narastajaco)} zł, koszty "
+            f"{formatuj_kwote(ksiega.koszty_narastajaco)} zł, dochód "
+            f"{formatuj_kwote(ksiega.dochod_narastajaco)} zł."
+        )
+
+    for porownanie in dane.porownania:
+        akapity.append(_zdanie_zmiany(porownanie))
+    for porownanie in dane.porownania_zobowiazan:
+        akapity.append(_zdanie_zmiany(porownanie))
+
+    if dane.zobowiazania:
+        akapity.append(f"Do zapłaty: razem {dane.razem_tekst}.")
+        for pozycja in dane.zobowiazania:
+            akapity.append(_zdanie_zobowiazania(pozycja))
+
+    if dane.sprawy:
+        akapity.append(
+            f"Skrzynka pracy ma {_liczebnik(len(dane.sprawy), 'otwartą sprawę', 'otwarte sprawy', 'otwartych spraw')}:"
+        )
+        for sprawa in dane.sprawy:
+            termin = f" Termin: {sprawa.termin_tekst}." if sprawa.termin_tekst else ""
+            akapity.append(f"- {sprawa.tytul}: {sprawa.zdanie}{termin}")
+    else:
+        akapity.append("Skrzynka pracy: nic nie czeka.")
+    for zrodlo, komunikat in dane.bledy_zrodel:
+        akapity.append(
+            f"Skrzynki nie sprawdzono do końca — źródło „{zrodlo}” zgłosiło "
+            f"błąd: {komunikat}"
+        )
+
+    akapity.extend(dane.uwagi)
+    return "\n\n".join(akapity)
+
+
+def sciezka_pdf(cfg: Konfiguracja, okres: str) -> Path:
+    """Miejsce pliku: `20_BIEZACE/<rok>/podsumowania/<okres>-podsumowanie.pdf`
+    — jeden wzorzec nazwy co `uslugi.przelew_qr.sciezka_pliku` i wydruki
+    `uslugi.podatki` (katalog dokumentów bieżącego roku)."""
+    return cfg.sciezka("biezace") / okres[:4] / "podsumowania" / f"{okres}-podsumowanie.pdf"
+
+
+def _zapisz(sciezka: Path, zawartosc: bytes) -> None:
+    """Zapis atomowy: plik tymczasowy obok celu, potem `os.replace` —
+    ten sam mechanizm co `uslugi.przelew_qr._zapisz` (cel zajęty przez
+    otwartą przeglądarkę PDF nie niszczy starego pliku)."""
+    sciezka.parent.mkdir(parents=True, exist_ok=True)
+    tymczasowa = sciezka.with_name(sciezka.name + ".tmp")
+    try:
+        with open(tymczasowa, "wb") as strumien:
+            strumien.write(zawartosc)
+        os.replace(tymczasowa, sciezka)
+    except BaseException:
+        with contextlib.suppress(OSError):
+            os.unlink(tymczasowa)
+        raise
+
+
+def _buduj_pdf(dane: DanePodsumowania) -> bytes:
+    """PDF A4 pionowo — ten sam mechanizm co wydruk księgi (`kpir.wydruk`):
+    ReportLab, te same pliki czcionek IBM Plex z `faktury/czcionki`,
+    akapity zamiast tabel, bo treścią jest tekst zdań."""
+    from reportlab.lib.enums import TA_CENTER, TA_LEFT
+    from reportlab.lib.pagesizes import A4
+    from reportlab.lib.styles import ParagraphStyle
+    from reportlab.pdfbase import pdfmetrics
+    from reportlab.pdfbase.ttfonts import TTFont
+    from reportlab.platypus import Paragraph, SimpleDocTemplate, Spacer
+
+    for nazwa in (_ZWYKLA, _POGRUBIONA):
+        if nazwa not in pdfmetrics.getRegisteredFontNames():
+            pdfmetrics.registerFont(TTFont(nazwa, str(_CZCIONKI / f"{nazwa}.ttf")))
+    tytul = ParagraphStyle(
+        "podsumowanie-tytul", fontName=_POGRUBIONA, fontSize=14, leading=18, alignment=TA_CENTER, spaceAfter=8
+    )
+    tresc = ParagraphStyle(
+        "podsumowanie-tresc", fontName=_ZWYKLA, fontSize=10, leading=15, alignment=TA_LEFT, spaceAfter=4
+    )
+
+    bufor = io.BytesIO()
+    dokument = SimpleDocTemplate(
+        bufor,
+        pagesize=A4,
+        title=f"Podsumowanie miesiąca {dane.okres}",
+        author="eliczydlo",
+    )
+    elementy: list[object] = [
+        Paragraph(escape(nazwa_miesiaca(dane.okres)), tytul),
+        Spacer(1, 4),
+    ]
+    for akapit in dane.tekst.split("\n\n"):
+        elementy.append(Paragraph(escape(akapit).replace("\n", "<br/>"), tresc))
+    dokument.build(elementy)  # type: ignore[arg-type]
+    return bufor.getvalue()
+
+
+def zapisz_pdf(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    okres: str,
+    *,
+    kontekst: Kontekst,
+    dzisiaj: date | None = None,
+) -> Path:
+    """Zapisuje PDF podsumowania pod `sciezka_pdf` i zostawia wpis
+    `podsumowanie_pdf_zapisane` w dzienniku zdarzeń — plik jest dowodem,
+    wpis mówi kiedy i po co go zapisano (wzór `uslugi.przelew_qr.generuj`).
+    Zapis idzie po zatwierdzeniu transakcji, więc plik powstaje tylko przy
+    wpisie."""
+    dane = dane_podsumowania(cfg, conn, okres, dzisiaj=dzisiaj)
+    zawartosc = _buduj_pdf(dane)
+    sciezka = sciezka_pdf(cfg, okres)
+    with operacja(conn, kontekst):
+        with transakcja(conn):
+            dziennik.zapisz(
+                conn,
+                "podsumowanie_pdf_zapisane",
+                "podsumowanie",
+                dane_po={
+                    "okres": okres,
+                    "wstepne": dane.wstepne,
+                    "sciezka": str(sciezka),
+                    "sha256": hashlib.sha256(zawartosc).hexdigest(),
+                },
+            )
+            po_zatwierdzeniu(conn, lambda: _zapisz(sciezka, zawartosc))
+    return sciezka
+
+
+def wyslij_email(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    okres: str,
+    *,
+    odbiorcy: tuple[str, ...],
+    kontekst: Kontekst,
+    tresc: str | None = None,
+    klient: uslugi_mail.KlientSMTP | None = None,
+    dzisiaj: date | None = None,
+) -> uslugi_mail.WynikWysylkiWiadomosci:
+    """Podsumowanie mailem: PDF (ten sam co `zapisz_pdf`) jako załącznik,
+    tekst podsumowania w treści listu. Maszyna SMTP jest wspólna z toru
+    faktur e-mailem (`uslugi.mail.wyslij_wiadomosc`), połączenie powstaje
+    wyłącznie na polecenie właściciela — okno i CLI wołają tę funkcję
+    wprost, strona zleca ją rodzajem `podsumowanie_email` przez kolejkę."""
+    dane = dane_podsumowania(cfg, conn, okres, dzisiaj=dzisiaj)
+    zawartosc = _buduj_pdf(dane)
+    sciezka = sciezka_pdf(cfg, okres)
+    with operacja(conn, kontekst):
+        with transakcja(conn):
+            dziennik.zapisz(
+                conn,
+                "podsumowanie_pdf_zapisane",
+                "podsumowanie",
+                dane_po={
+                    "okres": okres,
+                    "wstepne": dane.wstepne,
+                    "sciezka": str(sciezka),
+                    "sha256": hashlib.sha256(zawartosc).hexdigest(),
+                    "powod": "załącznik wysyłki e-mail",
+                },
+            )
+            po_zatwierdzeniu(conn, lambda: _zapisz(sciezka, zawartosc))
+    tresc_listu = dane.tekst
+    if tresc:
+        tresc_listu = tresc.rstrip() + "\n\n" + tresc_listu
+    return uslugi_mail.wyslij_wiadomosc(
+        cfg,
+        conn,
+        temat=f"Podsumowanie miesiąca {nazwa_miesiaca(okres)}",
+        tresc=tresc_listu,
+        zalacznik_nazwa=f"{okres}-podsumowanie.pdf",
+        zalacznik_bajty=zawartosc,
+        zalacznik_typ=("application", "pdf"),
+        odbiorcy=odbiorcy,
+        kontekst=kontekst,
+        rodzaj_wpisu="podsumowanie_email_wyslane",
+        klient=klient,
+    )
+
+
+def opis_wysylki(wynik: uslugi_mail.WynikWysylkiWiadomosci) -> str:
+    """Tekst po wysyłce — ten sam dla konsoli, okna i strony."""
+    linie = [
+        f"Wysłano: {wynik.temat}",
+        f"Odbiorcy: {', '.join(wynik.odbiorcy)}",
+        f"Załącznik: {wynik.zalaczniki[0]}",
+        "Dowód: wpis podsumowanie_email_wyslane w dziennik_zdarzen.",
+    ]
+    return "\n".join(linie)
