@@ -239,8 +239,8 @@ def _odmowa_niepelnego_miesiaca(
             f"Okres ubezpieczenia od {okres.obowiazuje_od.isoformat()} zaczyna "
             f"się w trakcie miesiąca {miesiac}, a składek społecznych za część "
             "miesiąca program nie liczy (art. 18 ust. 9 u.s.u.s. zmniejsza "
-            "najniższą podstawę proporcjonalnie do dni). Miesiąc rozlicz w "
-            "e-Płatniku.", kod="podatki.zakres_skladek_nieobslugiwany"
+            "najniższą podstawę proporcjonalnie do dni). Składkę za ten "
+            "miesiąc rozlicz w e-Płatniku albo w PUE ZUS.", kod="podatki.zakres_skladek_nieobslugiwany"
         )
 
 
