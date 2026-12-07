@@ -7872,8 +7872,7 @@ def _polecenie_faktury_podobna(args: argparse.Namespace) -> int:
 
 
 def _polecenie_faktury_wystaw_z_planu(args: argparse.Namespace) -> int:
-    from eliczydlo.bledy import FakturyError
-    from eliczydlo.core import stop_9a
+    from eliczydlo.bledy import FakturyError, PodatkiError
     from eliczydlo.faktury import wystaw as faktury_wystaw
     from eliczydlo.klienci import formularze_faktury
     from eliczydlo.klienci import polecenia as klienci_polecenia
@@ -7902,7 +7901,9 @@ def _polecenie_faktury_wystaw_z_planu(args: argparse.Namespace) -> int:
             tryb=args.tryb,
             data_wystawienia_nadpisana=data_nadpisana,
         )
-    except stop_9a.RyzykoUtratyLiniowegoError as e:
+    except PodatkiError as e:
+        if e.kod != "podatki.ryzyko_utraty_liniowego":
+            raise
         print(f"ZABLOKOWANE (art. 9a ust. 3 ustawy o PIT): {e}")
         print(
             "Jeśli zakres usług NIE pokrywa się z obowiązkami pracowniczymi, "
@@ -7926,7 +7927,6 @@ def _polecenie_faktury_wystaw_z_planu(args: argparse.Namespace) -> int:
     except (
         FakturyError,
         formularze_faktury.BladFormularzaFakturyError,
-        faktury_wystaw.WystawFakturyError,
     ) as e:
         print(f"BŁĄD: {e}")
         conn.close()

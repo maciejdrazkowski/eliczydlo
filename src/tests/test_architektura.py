@@ -1800,7 +1800,7 @@ def test_regula_10_wyjatki_gui_naprawde_pytaja_o_rodzaj_ksiegi():
 # ---------------------------------------------------------------------
 
 #: Adaptery `klienci/polecenia.py`, którym WOLNO wybrać tor księgowy —
-#: nagłówek tamtego modułu wymienia dokładnie te pięć, z numerami.
+#: nagłówek tamtego modułu wymienia dokładnie te sześć, z numerami.
 # zmierzyła, że nagłówek mówił „DWA", gdy
 #: rozgałęzień było cztery, a dwie funkcje nazywały się „DRUGI wyjątek";
 #: ta asercja pilnuje, żeby lista i kod nie rozjechały się po cichu.
@@ -1811,6 +1811,7 @@ _POLECENIA_Z_ROZGALEZIENIEM_TORU: frozenset[str] = frozenset(
         "wystaw_fakture",
         "zaksieguj_odpis",
         "domknij_miesiac",
+        "wystaw_fakture_z_planu",
     }
 )
 

@@ -763,6 +763,27 @@ def test_wystaw_z_planu_odmawia_zamknietego_miesiaca_przed_numerem(repo, capsys)
     assert _zapytaj(repo, "SELECT status FROM plan_faktury")[0]["status"] == "czeka"
 
 
+def test_wystaw_z_planu_zablokowany_art_9a_przed_numerem(repo, capsys):
+    """Art. 9a: nabywca z listy pracodawców blokuje plan PRZED rezerwacją
+    numeru i PRZED oznaczeniem planu. Plan zostaje `czeka` (nie `wystawiana`
+    bez wyniku) i nie powstaje wiersz faktury; ponowienie wymaga
+    `--potwierdz-9a`, jak przy `faktury wystaw`."""
+    _baza_do_wystawienia(repo, capsys)
+    assert _uruchom(
+        repo, "faktury", "podobna", "--faktura", "FV/2026/1", "--data", date.today().isoformat(),
+    ) == 0
+    capsys.readouterr()
+    with (repo / "config.toml").open("a", encoding="utf-8") as plik:
+        plik.write(f'\n[podatki]\nnip_pracodawcow = ["{NIP_NABYWCY}"]\n')
+
+    assert _uruchom(
+        repo, "faktury", "wystaw-z-planu", "--plan", "1", "--tryb", "offline",
+    ) == 1
+    assert "ZABLOKOWANE" in capsys.readouterr().out
+    assert _zapytaj(repo, "SELECT status FROM plan_faktury")[0]["status"] == "czeka"
+    assert len(_zapytaj(repo, "SELECT id FROM faktura_sprzedazy")) == 1
+
+
 def test_plan_w_trakcie_blokuje_a_odrzuc_rozstrzyga(repo, capsys):
     _baza_do_wystawienia(repo, capsys)
     assert _uruchom(

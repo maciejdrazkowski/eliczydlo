@@ -97,7 +97,7 @@ router = APIRouter()
 EKRAN = Ekran(
     klucz="faktury_sprzedaz",
     sciezka="/faktury-sprzedaz",
-    pokrywa=("kreator_faktury", "dialogi_faktury", "dialogi_ksef", "dialogi_proby_ksef", "dialogi_wezwanie"),
+    pokrywa=("kreator_faktury", "dialogi_faktury", "dialogi_plany_faktur", "dialogi_ksef", "dialogi_proby_ksef", "dialogi_wezwanie"),
 )
 
 KOLUMNY = (

@@ -8,7 +8,7 @@ WYŁĄCZNIE przełożenie argumentów na wywołanie funkcji domenowej — zero
 logiki, zero decyzji, żeby kolejka wątku roboczego mogła wołać wszystko
 jednym, jednolitym protokołem.
 
-PIĘĆ wyjątków, nazwanych i POLICZONYCH (— nagłówek
+SZEŚĆ wyjątków, nazwanych i POLICZONYCH (— nagłówek
 mówił „DWA", a rozgałęzień było cztery, i dwie funkcje nazywały się
 „DRUGI wyjątek"):
 
@@ -19,6 +19,9 @@ mówił „DWA", a rozgałęzień było cztery, i dwie funkcje nazywały się
 4. `zaksieguj_odpis` — kolumna 15 KPiR albo dekret Wn 400 / Ma 070.
 5. `domknij_miesiac` — pieczęć miesiąca KPiR albo miękkie domknięcie
    miesiąca spółki.
+6. `wystaw_fakture_z_planu` — odmowa planu na księgach handlowych przed
+   numerem (kod `kartoteka.plan_ksiegi_handlowe`), bo zamknięty okres spółki
+   sprawdza się dopiero po numerze i KSeF.
 
 Każdy z nich wybiera kompozycję toru księgowego po `cfg`, bo tor KPiR i
 tor ksiąg rachunkowych mają dla tych czynności DWIE różne kompozycje w
@@ -26,7 +29,7 @@ warstwie usług, a żadna z nich nie ma prawa zawołać drugiej —
 uzasadnienie w docstringach tamtych funkcji. Wybór jest tam, gdzie w
 wierszu poleceń: w powłoce, nie w module domenowym. Pytanie o tor idzie
 w KAŻDYM z nich przez `uslugi.ksiegi_dokumenty.prowadzi_ksiegi_handlowe`
-— jeden predykat, nie `cfg.rodzaj_ksiegi`. Poza tymi pięcioma
+— jeden predykat, nie `cfg.rodzaj_ksiegi`. Poza tymi sześcioma
 miejscami zasada „zero decyzji" obowiązuje bez wyjątku, a zupełności tej
 listy pilnuje `test_architektura.py`.
 
@@ -252,7 +255,7 @@ def eksportuj_ksiege(
 def pobierz_faktury_sprzedazy(
     cfg: Konfiguracja, conn: sqlite3.Connection, rok: int, *, kontekst: Kontekst
 ) -> tuple[WierszFaktury, ...]:
-    """WYJĄTEK 1 z pięciu od zasady „zero decyzji" tego pliku (lista
+    """WYJĄTEK 1 z sześciu od zasady „zero decyzji" tego pliku (lista
     w nagłówku modułu), z tego samego
     powodu co `wystaw_fakture` niżej: dwa tory księgowe mają DWIE różne
     funkcje usługowe liczące, czego fakturze brakuje, i żadna nie ma
@@ -279,7 +282,7 @@ def dokoncz_ksiegowanie(
     kontekst: Kontekst,
     termin: date | None = None,
 ) -> WynikDokonczenia | WynikDokonczeniaDekretacji:
-    """WYJĄTEK 2 z pięciu od zasady „zero decyzji" tego pliku (lista
+    """WYJĄTEK 2 z sześciu od zasady „zero decyzji" tego pliku (lista
     w nagłówku modułu).
 
     Te same dwie funkcje usługowe, co `faktury dokoncz-ksiegowanie`
@@ -455,7 +458,7 @@ def wystaw_fakture(
     tp: bool = False,
     http: httpx.Client | None = None,
 ) -> WynikWystawieniaIZaksiegowania | WynikWystawieniaIZadekretowania:
-    """WYJĄTEK 3 z pięciu od zasady „zero decyzji" tego pliku (lista
+    """WYJĄTEK 3 z sześciu od zasady „zero decyzji" tego pliku (lista
     w nagłówku modułu).
 
     Wystawienie faktury to jedyne miejsce, gdzie dwa tory księgowe mają
@@ -724,6 +727,11 @@ def wystaw_fakture_z_planu(
     4. cały formularz i GTU (`_przygotuj_dane_z_formularza`), art. 9a
        i rachunek własny — w `wystaw_fakture`.
 
+    Przed numerem sprawdza się też tor ksiąg handlowych (odmowa planu, kod
+    `kartoteka.plan_ksiegi_handlowe`) i art. 9a (`core.stop_9a`): oba przed
+    oznaczeniem planu jako `wystawiana`, bo blokada po oznaczeniu zostawiałaby
+    plan zablokowany zamiast czekającego.
+
     Termin płatności liczy się TUTAJ: liczba dni planu od daty
     wystawienia, która faktycznie idzie na fakturę. Potem plan przechodzi
     `wystawiana` i biegnie TA SAMA ścieżka co `faktury wystaw` (numer,
@@ -797,6 +805,7 @@ def wystaw_fakture_z_planu(
         pozycje=list(plan.pozycje),
         termin=termin,
     )
+    stop_9a_sprawdz(plan.nabywca_nip, cfg.nip_pracodawcow, potwierdzono=potwierdzono_9a)
     uslugi_kartoteka.oznacz_wystawiana(conn, plan_id, kontekst=kontekst)
     try:
         wynik = wystaw_fakture(
@@ -1410,7 +1419,7 @@ def zaksieguj_odpis(
     *,
     kontekst: Kontekst,
 ) -> WynikOdpisu | uslugi_ksiegi.WynikOdpisu:
-    """WYJĄTEK 4 z pięciu od zasady „zero decyzji" tego pliku (lista
+    """WYJĄTEK 4 z sześciu od zasady „zero decyzji" tego pliku (lista
     w nagłówku modułu;) — ten sam kształt co
     `wystaw_fakture` wyżej.
 
@@ -3201,7 +3210,7 @@ def domknij_miesiac(
     kontekst: Kontekst,
     okres: str,
 ) -> WynikDomknieciaMiesiaca:
-    """WYJĄTEK 5 z pięciu od zasady „zero decyzji" tego pliku (lista
+    """WYJĄTEK 5 z sześciu od zasady „zero decyzji" tego pliku (lista
     w nagłówku modułu;, /).
 
     Krok 7 z siedmiu ma DWIE różne czynności pod jednym przyciskiem:

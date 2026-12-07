@@ -38,7 +38,8 @@ CREATE TABLE pozycja_kartoteki (
     zalacznik_15 INTEGER NOT NULL DEFAULT 0 CHECK (zalacznik_15 IN (0, 1)),
     aktywna INTEGER NOT NULL DEFAULT 1 CHECK (aktywna IN (0, 1)),
     utworzono_ts TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
-    zaktualizowano_ts TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
+    zaktualizowano_ts TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+    entity_id TEXT NOT NULL DEFAULT ''
 );
 
 CREATE INDEX IF NOT EXISTS idx_pozycja_kartoteki_aktywna
@@ -74,7 +75,8 @@ CREATE TABLE szablon_cykliczny (
     od TEXT NOT NULL,
     aktywny INTEGER NOT NULL DEFAULT 1 CHECK (aktywny IN (0, 1)),
     utworzono_ts TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
-    zaktualizowano_ts TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
+    zaktualizowano_ts TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+    entity_id TEXT NOT NULL DEFAULT ''
 );
 
 CREATE TABLE plan_faktury (
@@ -112,8 +114,38 @@ CREATE TABLE plan_faktury (
     numer TEXT,
     utworzono_ts TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
     zaktualizowano_ts TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+    entity_id TEXT NOT NULL DEFAULT '',
     UNIQUE (szablon_id, termin)
 );
 
 CREATE INDEX IF NOT EXISTS idx_plan_faktury_status
     ON plan_faktury (status);
+
+-- Znacznik podmiotu: wiersz dostaje `entity_id` z tabeli `podmiot` zaraz po
+-- wstawieniu, tak jak w pozostałych tabelach biznesowych (wzór: migracja 0055).
+CREATE TRIGGER trg_pozycja_kartoteki_entity_id
+AFTER INSERT ON pozycja_kartoteki
+WHEN NEW.entity_id = '' AND EXISTS (SELECT 1 FROM podmiot)
+BEGIN
+    UPDATE pozycja_kartoteki
+       SET entity_id = (SELECT entity_id FROM podmiot)
+     WHERE rowid = NEW.rowid;
+END;
+
+CREATE TRIGGER trg_szablon_cykliczny_entity_id
+AFTER INSERT ON szablon_cykliczny
+WHEN NEW.entity_id = '' AND EXISTS (SELECT 1 FROM podmiot)
+BEGIN
+    UPDATE szablon_cykliczny
+       SET entity_id = (SELECT entity_id FROM podmiot)
+     WHERE rowid = NEW.rowid;
+END;
+
+CREATE TRIGGER trg_plan_faktury_entity_id
+AFTER INSERT ON plan_faktury
+WHEN NEW.entity_id = '' AND EXISTS (SELECT 1 FROM podmiot)
+BEGIN
+    UPDATE plan_faktury
+       SET entity_id = (SELECT entity_id FROM podmiot)
+     WHERE rowid = NEW.rowid;
+END;

@@ -73,11 +73,6 @@ _HISTORIA = (
 )
 _TYLKO_OKNO: dict[Klucz, str] = {
     ("eliczydlo.core.kwoty", "formatuj_procent"): _POMOCNIK,
-    ("eliczydlo.core.stop_9a", "sprawdz"): (
-        "ostrzeżenie art. 9a w ekranie potwierdzenia faktury; `faktury wystaw` "
-        "woła ten sam test przy wystawieniu (`uslugi.faktury`) i odmawia bez "
-        "`--potwierdz-9a`"
-    ),
     ("eliczydlo.faktury.model", "podsumuj_pozycje"): (
         "sumy na ekranie potwierdzenia faktury przed wysyłką; CLI wystawia "
         "fakturę od razu, a te same sumy liczy `faktury.model` przy budowie XML"
@@ -430,11 +425,30 @@ def _moduly_handlerow_cli() -> list[Path]:
     return pliki
 
 
+_MODUL_ADAPTERA = "eliczydlo.klienci.polecenia"
+
+
 def _wolane_w_cli() -> dict[Klucz, int]:
+    """Funkcje domenowe, do których prowadzi droga z wiersza poleceń.
+
+    Adapter `klienci/polecenia.py` jest jedyną drogą okna, strony i CLI
+    (reguła 4). CLI woła go wprost (np. `wystaw_fakture_z_planu`), a ten
+    adapter sam woła funkcje stanu i odmowy, więc przechodnio domykamy
+    wywołania samego adaptera. Funkcje spoza adaptera nie są rozwijane,
+    żeby parytet nie przeszedł na logikę usług."""
     z_cli = _wolane_w_pliku(CLI)
     for sciezka in _moduly_handlerow_cli():
         for klucz, linia in _wolane_w_pliku(sciezka).items():
             z_cli.setdefault(klucz, linia)
+    kolejka = [k for k in z_cli if k[0] == _MODUL_ADAPTERA]
+    odwiedzone = set(kolejka)
+    while kolejka:
+        biezacy = kolejka.pop()
+        for wolana in _wolane_w_funkcji(biezacy):
+            z_cli.setdefault(wolana, z_cli[biezacy])
+            if wolana[0] == _MODUL_ADAPTERA and wolana not in odwiedzone:
+                odwiedzone.add(wolana)
+                kolejka.append(wolana)
     return z_cli
 
 
@@ -468,6 +482,19 @@ def test_modul_handlerow_cli_liczy_sie_jako_droga_z_cli():
     assert ("eliczydlo.uslugi.edeklaracje", "wyslij_zeznanie") in z_cli
     assert ("eliczydlo.uslugi.edeklaracje", "sprawdz_status_zeznania") in z_cli
     assert ("eliczydlo.uslugi.edeklaracje", "wyslij_zeznanie") not in _wolane_w_pliku(CLI)
+
+
+def test_wystawienie_z_planu_domyka_droge_z_cli_przez_adapter():
+    """`faktury wystaw-z-planu` woła tylko adapter, a ten przechodzi stan
+    planu i zamknięcie miesiąca. CLI sam tych funkcji nie woła, więc bez
+    domknięcia po adapterze parytet byłby fałszywie czerwony. Anchor
+    negatywny: `podsumuj_pozycje` to ekran potwierdzenia, którego CLI nie
+    woła, więc nie może wejść do drogi z CLI."""
+    z_cli = _wolane_w_cli()
+    for nazwa in ("oznacz_wystawiana", "oznacz_wystawiona", "oznacz_odrzucona", "wymagaj_otwartego_miesiaca_przychodu"):
+        assert ("eliczydlo.uslugi.kartoteka", nazwa) in z_cli, nazwa
+    assert ("eliczydlo.uslugi.kartoteka", "oznacz_wystawiana") not in _wolane_w_pliku(CLI)
+    assert ("eliczydlo.faktury.model", "podsumuj_pozycje") not in z_cli
 
 
 def test_kazda_funkcja_domenowa_adaptera_ma_droge_z_cli():
