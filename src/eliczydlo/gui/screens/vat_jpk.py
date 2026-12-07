@@ -681,7 +681,7 @@ class EkranVatJpk(QWidget):
         swojej stronie i przesyła bajty: w trybie zdalnym serwer nie ma
         dostępu do lokalnego dysku, w trybie lokalnym działa identycznie."""
         sciezka, _ = QFileDialog.getOpenFileName(
-            self, "Wybierz plik JPK_V7M", "", "Pliki XML (*.xml)"
+            self, "Wybierz plik JPK", "", "Pliki XML (*.xml)"
         )
         if not sciezka:
             return
