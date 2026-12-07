@@ -1841,6 +1841,86 @@ def _pozycje_bialej_listy(conn: sqlite3.Connection) -> tuple[PozycjaSkrzynki, ..
     return tuple(pozycje)
 
 
+def _pozycje_zaplat_zakupow(
+    conn: sqlite3.Connection, dzisiaj: date
+) -> tuple[PozycjaSkrzynki, ...]:
+    """Ostrzeżenia PRZED zapłatą faktur zakupu (usługa
+    `uslugi.kontrahenci.ostrzezenia_przed_zaplata_zakupow`): rachunek
+    z dokumentu sprzedawcy ma odmowne sprawdzenie w wykazie MF albo różni
+    się od rachunku ostatniej płatności temu samemu sprzedawcy. Zapłata
+    jest krokiem nieodwracalnym (reguła twarda 8), a przelew na cudzy
+    rachunek kosztuje pieniądze niezależnie od progu 15 000 zł, więc ta
+    karta nie zna progu — próg kosztu z art. 22p ma swoją kartę
+    (`_pozycje_bialej_listy`) dla faktury bez POTWIERDZENIA; ta mówi
+    wprost, że sprawdzenie dało wynik ODMOWNY albo że rachunek się
+    zmienił."""
+    pozycje: list[PozycjaSkrzynki] = []
+    for o in uslugi_kontrahenci.ostrzezenia_przed_zaplata_zakupow(conn, dzisiaj):
+        wspolne = (
+            f"Faktura zakupu {o.numer_faktury} ({o.sprzedawca_nazwa}, "
+            f"NIP {o.sprzedawca_nip}, {o.brutto} zł brutto) jest "
+            "nieopłacona, a rachunek z jej dokumentu "
+            f"{o.rachunek}"
+        )
+        if o.rodzaj == "spoza_wykazu":
+            pozycje.append(
+                PozycjaSkrzynki(
+                    identyfikator=f"kontrola:zaplata-spoza-wykazu:{o.faktura_zakupu_id}",
+                    kategoria="Do decyzji",
+                    waga="Wysoki",
+                    tytul="Rachunek dostawcy SPOZA wykazem MF",
+                    zdanie=(
+                        f"{wspolne} NIE jest w wykazie podatników VAT — "
+                        "najświeższe sprawdzenie na białej liście dało wynik "
+                        "odmowny. Zapłata na rachunek spoza wykazu oznacza "
+                        "brak kosztu (art. 22p ust. 1 ustawy o PIT, art. 15d "
+                        "ustawy o CIT) przy transakcji powyżej 15 000 zł, a "
+                        "przede wszystkim może być przelewem na fałszywy "
+                        "rachunek. Zapłać dopiero po wyjaśnieniu rachunku z "
+                        "dostawcą."
+                    ),
+                    termin=None,
+                    termin_tekst="",
+                    zrodlo="Zapłaty zakupów",
+                    cel_nawigacji="Faktury zakupu",
+                    naprawa=(
+                        "python -m eliczydlo kontrahenci sprawdz-rachunek "
+                        f"--nip {o.sprzedawca_nip} --rachunek {o.rachunek} "
+                        f"--faktura {o.faktura_zakupu_id} --kwota {o.brutto}"
+                    ),
+                )
+            )
+        else:
+            pozycje.append(
+                PozycjaSkrzynki(
+                    identyfikator=f"kontrola:zaplata-inny-rachunek:{o.faktura_zakupu_id}",
+                    kategoria="Do decyzji",
+                    waga="Wysoki",
+                    tytul="Rachunek dostawcy inny niż przy ostatniej płatności",
+                    zdanie=(
+                        f"{wspolne} różni się od rachunku "
+                        f"{o.rachunek_poprzedni}, na który ostatnio szła "
+                        "płatność temu samemu sprzedawcy. Zmiana rachunku "
+                        "bywa prawdziwa (nowe konto), ale to także typowy "
+                        "sposób oszustwa na faktury. Potwierdź numer z "
+                        "dostawcą inną drogą, niż przyszła faktura."
+                    ),
+                    termin=None,
+                    termin_tekst="",
+                    zrodlo="Zapłaty zakupów",
+                    cel_nawigacji="Faktury zakupu",
+                    naprawa=(
+                        "Potwierdź rachunek z dostawcą, potem sprawdź go "
+                        "w wykazie MF: python -m eliczydlo kontrahenci "
+                        f"sprawdz-rachunek --nip {o.sprzedawca_nip} "
+                        f"--rachunek {o.rachunek} "
+                        f"--faktura {o.faktura_zakupu_id} --kwota {o.brutto}"
+                    ),
+                )
+            )
+    return tuple(pozycje)
+
+
 def _pozycje_ulgi_90_dni(
     cfg: Konfiguracja, conn: sqlite3.Connection, dzisiaj: date
 ) -> tuple[PozycjaSkrzynki, ...]:
@@ -2217,6 +2297,7 @@ def skrzynka_pracy(
         ("Limit zwolnienia VAT", lambda: _pozycje_limitu_vat(cfg, conn, rok, dzisiaj)),
         ("KSeF od 2027", lambda: _pozycje_zmian_ksef(conn, dzisiaj)),
         ("Biała lista", lambda: _pozycje_bialej_listy(conn)),
+        ("Zapłaty zakupów", lambda: _pozycje_zaplat_zakupow(conn, dzisiaj)),
         ("Ulga 90 dni", lambda: _pozycje_ulgi_90_dni(cfg, conn, dzisiaj)),
         ("Próg skali", lambda: _pozycje_progu_skali(cfg, conn, dzisiaj)),
         ("Forma opodatkowania", lambda: _pozycje_formy_opodatkowania(cfg, conn, dzisiaj)),

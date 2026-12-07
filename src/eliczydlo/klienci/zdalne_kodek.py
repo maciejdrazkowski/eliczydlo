@@ -107,6 +107,8 @@ _DANE: tuple[str, ...] = (
     "eliczydlo.faktury.model:DaneKorekty",
     "eliczydlo.faktury.model:Podmiot",
     "eliczydlo.faktury.model:PozycjaFaktury",
+    "eliczydlo.faktury.wezwanie:Odsetki",
+    "eliczydlo.faktury.wezwanie:OkresOdsetek",
     "eliczydlo.faktury.wystaw:WynikWystawienia",
     "eliczydlo.jpk.bramka:WynikWysylkiJPK",
     "eliczydlo.jpk.dane:DaneOkresuJPK",
@@ -194,6 +196,8 @@ _DANE: tuple[str, ...] = (
     "eliczydlo.uslugi.ustawienia:WynikZapisu",
     "eliczydlo.uslugi.ustawienia:ZmianaUstawienia",
     "eliczydlo.uslugi.zakupy_zagraniczne:WynikZakupuZagranicznego",
+    "eliczydlo.uslugi.wezwania:PropozycjaWezwania",
+    "eliczydlo.uslugi.wezwania:WynikWezwania",
     "eliczydlo.uslugi.zus:PlikDraKedu",
 )
 

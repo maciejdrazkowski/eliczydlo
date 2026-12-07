@@ -157,6 +157,7 @@ from eliczydlo.uslugi import przelew_qr as uslugi_przelew_qr
 from eliczydlo.uslugi import rejestr_podmiotow as uslugi_rejestr_podmiotow
 from eliczydlo.uslugi import rozliczenie as uslugi_rozliczenie
 from eliczydlo.uslugi import zakupy_zagraniczne as uslugi_zakupy_zagraniczne
+from eliczydlo.uslugi import wezwania as uslugi_wezwania
 from eliczydlo.uslugi import zlozenia as uslugi_zlozenia
 from eliczydlo.uslugi import ustawienia as uslugi_ustawienia
 from eliczydlo.uslugi import wydruk_pit36l_xml as uslugi_wydruk_pit36l_xml
@@ -321,6 +322,64 @@ def wyslij_fakture_email(
         kontekst=kontekst,
         tresc=tresc,
         klient=klient,
+    )
+
+
+def przygotuj_wezwanie_do_zaplaty(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    faktura_id: int,
+    na_dzien: date | None,
+    *,
+    kontekst: Kontekst,
+) -> uslugi_wezwania.PropozycjaWezwania:
+    """Wyliczenie wezwania do zapłaty BEZ żadnego zapisu: odsetki
+    ustawowe za opóźnienie w transakcjach handlowych, próg rekompensaty
+    i dzień, którego kurs euro trzeba pobrać modułem kursów NBP
+    (`pobierz_kurs_nbp` wyżej). Kurs sam nie jest tu pobierany: sieć
+    działa tylko na polecenie, a zatwierdzenie zostaje po stronie
+    człowieka — tak jak przy `wystaw_wezwanie_do_zaplaty` niżej.
+    Bez `na_dzien` liczy na dziś."""
+    return uslugi_wezwania.przygotuj(
+        cfg, conn, faktura_id, na_dzien, kontekst=kontekst
+    )
+
+
+def wystaw_wezwanie_do_zaplaty(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    faktura_id: int,
+    *,
+    na_dzien: date,
+    z_rekompensata: bool = False,
+    kurs_tekst: str = "",
+    tabela: str = "",
+    data_kursu_tekst: str = "",
+    termin_dni: int = uslugi_wezwania.TERMIN_DNI_DOMYSLNE,
+    zalozenia_potwierdzone: bool = False,
+    kontekst: Kontekst,
+) -> uslugi_wezwania.WynikWezwania:
+    """Wystawienie wezwania do zapłaty (PDF) dla nieopłaconej faktury
+    sprzedaży — wspólna droga CLI (`faktury wezwanie-wystaw`), okna
+    i strony. Rekompensata 40/70/100 euro (art. 10 ustawy o
+    przeciwdziałaniu nadmiernym opóźnieniom w transakcjach handlowych)
+    wymaga ZATWIERDZONEGO kursu euro: wartości, numeru tabeli i dnia
+    publikacji z tabeli A NBP. Te trzy pola przychodzą tu tylko z
+    człowieka; funkcja sam ich nie pobiera ani nie wpisuje. Założenia
+    wezwania (`uslugi_wezwania.ZALOZENIA_WEZWANIA`) człowiek potwierdza
+    przy każdym wystawieniu."""
+    return uslugi_wezwania.wystaw(
+        cfg,
+        conn,
+        faktura_id,
+        na_dzien=na_dzien,
+        z_rekompensata=z_rekompensata,
+        kurs_tekst=kurs_tekst,
+        tabela=tabela,
+        data_kursu_tekst=data_kursu_tekst,
+        termin_dni=termin_dni,
+        zalozenia_potwierdzone=zalozenia_potwierdzone,
+        kontekst=kontekst,
     )
 
 

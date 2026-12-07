@@ -3383,6 +3383,103 @@ def _polecenie_faktury_email(args: argparse.Namespace) -> int:
     return 0
 
 
+def _polecenie_faktury_wezwanie(args: argparse.Namespace) -> int:
+    """`faktury wezwanie` — wyliczenie wezwania do zapłaty dla
+    nieopłaconej faktury sprzedaży: odsetki ustawowe za opóźnienie
+    w transakcjach handlowych (stopa z obwieszczenia w M.P., rejestr
+    reguł), próg rekompensaty 40/70/100 euro i dzień pobrania kursu
+    NBP dla art. 10 ust. 1a. Niczego nie zapisuje i sieci nie rusza:
+    kurs pobiera osobne polecenie `kurs nbp`, tylko na polecenie."""
+    from eliczydlo.bledy import FakturyError, PodatkiError
+    from eliczydlo.uslugi import faktury as uslugi_faktury
+    from eliczydlo.uslugi import wezwania as uslugi_wezwania
+
+    cfg, conn = _otworz_baze(args)
+    try:
+        try:
+            na_dzien = (
+                date.fromisoformat(args.na_dzien) if args.na_dzien else None
+            )
+        except ValueError:
+            print(f"BŁĄD: --na-dzien {args.na_dzien!r} nie jest datą w zapisie RRRR-MM-DD.")
+            return 1
+        try:
+            faktura_id = uslugi_faktury.faktura_po_numerze(conn, args.faktura)
+            if faktura_id is None:
+                print(f"BŁĄD: Nie ma faktury o numerze {args.faktura}.")
+                return 1
+            propozycja = uslugi_wezwania.przygotuj(
+                cfg,
+                conn,
+                faktura_id,
+                na_dzien,
+                kontekst=_kontekst(cfg, f"faktury wezwanie {args.faktura}"),
+            )
+        # ValueError: odtworzenie XML z bazy (brak pliku, zły XML) to zwykły ValueError.
+        except (FakturyError, PodatkiError, ValueError) as e:
+            print(f"BŁĄD: {e}")
+            return 1
+    finally:
+        conn.close()
+    print(uslugi_wezwania.opis_propozycji(propozycja))
+    return 0
+
+
+def _polecenie_faktury_wezwanie_wystaw(args: argparse.Namespace) -> int:
+    """`faktury wezwanie-wystaw` — zapis wezwania do zapłaty (PDF) i
+    wpis `wezwanie_wystawiono` w dzienniku zdarzeń. Rekompensata
+    (art. 10 ustawy o przeciwdziałaniu nadmiernym opóźnieniom) idzie
+    tylko z kursem zatwierdzonym przez człowieka: wartość, numer
+    tabeli i dzień publikacji z tabeli A NBP — polecenie niczego nie
+    pobiera z sieci i niczego nie wymyśla."""
+    from eliczydlo.bledy import FakturyError, PodatkiError
+    from eliczydlo.uslugi import faktury as uslugi_faktury
+    from eliczydlo.uslugi import wezwania as uslugi_wezwania
+
+    if args.rekompensata and not (args.kurs and args.tabela and args.data_kursu):
+        print(
+            "BŁĄD: rekompensata wymaga trzech zatwierdzonych pól kursu: "
+            "--kurs, --tabela i --data-kursu (pobierz je `kurs nbp EUR` "
+            "i zatwierdź wartości, albo wpisz z tabeli A NBP ręcznie)."
+        )
+        return 1
+    cfg, conn = _otworz_baze(args)
+    try:
+        try:
+            na_dzien = (
+                date.fromisoformat(args.na_dzien) if args.na_dzien else date.today()
+            )
+        except ValueError:
+            print(f"BŁĄD: --na-dzien {args.na_dzien!r} nie jest datą w zapisie RRRR-MM-DD.")
+            return 1
+        try:
+            faktura_id = uslugi_faktury.faktura_po_numerze(conn, args.faktura)
+            if faktura_id is None:
+                print(f"BŁĄD: Nie ma faktury o numerze {args.faktura}.")
+                return 1
+            wynik = uslugi_wezwania.wystaw(
+                cfg,
+                conn,
+                faktura_id,
+                na_dzien=na_dzien,
+                z_rekompensata=args.rekompensata,
+                kurs_tekst=args.kurs or "",
+                tabela=args.tabela or "",
+                data_kursu_tekst=args.data_kursu or "",
+                termin_dni=args.termin_dni,
+                zalozenia_potwierdzone=args.potwierdzam_zalozenia,
+                kontekst=_kontekst(cfg, f"faktury wezwanie-wystaw {args.faktura}"),
+            )
+        # ValueError: odtworzenie XML z bazy i NieprawidloweDaneError (też ValueError).
+        except (FakturyError, PodatkiError, ValueError) as e:
+            print(f"BŁĄD: {e}")
+            return 1
+    finally:
+        conn.close()
+    print(uslugi_wezwania.opis_wyniku(wynik))
+    return 0
+
+
 def _polecenie_faktury_teka(args: argparse.Namespace) -> int:
     """`faktury teka` — ZIP miesiąca dla księgowej (faktury, rejestry
     VAT, JPK_V7M) plus spis z sumami SHA-256. Teka niczego nie generuje
@@ -9200,6 +9297,76 @@ def _uruchom(argv: list[str] | None = None) -> int:
         "--miesiac", type=int, required=True, metavar="1-12", help="miesiąc okresu, 1-12"
     )
 
+    wezwanie_parser = faktury_sub.add_parser(
+        "wezwanie",
+        help=(
+            "wylicz wezwanie do zapłaty dla nieopłaconej faktury sprzedaży "
+            "(odsetki handlowe i rekompensata); niczego nie zapisuje"
+        ),
+    )
+    wezwanie_parser.add_argument(
+        "--faktura", required=True, metavar="NUMER", help="numer faktury, np. FV/2026/2"
+    )
+    wezwanie_parser.add_argument(
+        "--na-dzien",
+        default=None,
+        metavar="RRRR-MM-DD",
+        help="dzień naliczenia odsetek (bez niego dziś)",
+    )
+    wezwanie_wystaw_parser = faktury_sub.add_parser(
+        "wezwanie-wystaw",
+        help="zapisz wezwanie do zapłaty (PDF) z wpisem w dzienniku zdarzeń",
+    )
+    wezwanie_wystaw_parser.add_argument(
+        "--faktura", required=True, metavar="NUMER", help="numer faktury, np. FV/2026/2"
+    )
+    wezwanie_wystaw_parser.add_argument(
+        "--na-dzien",
+        default=None,
+        metavar="RRRR-MM-DD",
+        help=(
+            "dzień naliczenia odsetek (bez niego dziś); datą wezwania i "
+            "początkiem terminu jest dzień wystawienia"
+        ),
+    )
+    wezwanie_wystaw_parser.add_argument(
+        "--rekompensata",
+        action="store_true",
+        help=(
+            "dolicz rekompensatę za koszty odzyskiwania należności "
+            "(40/70/100 euro wg progu z art. 10); wymaga --kurs, --tabela "
+            "i --data-kursu"
+        ),
+    )
+    wezwanie_wystaw_parser.add_argument(
+        "--kurs", default=None, help="zatwierdzony kurs euro NBP, np. 4,3200"
+    )
+    wezwanie_wystaw_parser.add_argument(
+        "--tabela", default=None, help="numer tabeli NBP, np. 041/A/NBP/2026"
+    )
+    wezwanie_wystaw_parser.add_argument(
+        "--data-kursu",
+        default=None,
+        metavar="RRRR-MM-DD",
+        help="dzień publikacji tabeli NBP",
+    )
+    wezwanie_wystaw_parser.add_argument(
+        "--termin-dni",
+        type=int,
+        default=7,
+        metavar="DNI",
+        help="termin zapłaty z wezwania, w dniach od wystawienia (domyślnie 7)",
+    )
+    wezwanie_wystaw_parser.add_argument(
+        "--potwierdzam-zalozenia",
+        action="store_true",
+        help=(
+            "potwierdzam założenia wezwania: dłużnik jest przedsiębiorcą, nie "
+            "jest podmiotem publicznym ani leczniczym, a wierzyciel spełnił "
+            "świadczenie (wymagane przy każdym wystawieniu)"
+        ),
+    )
+
     # --- dokumenty ---
     dokumenty_parser = subparsers.add_parser(
         "dokumenty", help="rejestr dokumentów: rejestracja, duplikaty, wersje"
@@ -10569,6 +10736,16 @@ def _uruchom(argv: list[str] | None = None) -> int:
 
     if args.polecenie == "faktury" and getattr(args, "faktury_polecenie", None) == "teka":
         return _polecenie_faktury_teka(args)
+
+    if args.polecenie == "faktury" and (
+        getattr(args, "faktury_polecenie", None) == "wezwanie"
+    ):
+        return _polecenie_faktury_wezwanie(args)
+
+    if args.polecenie == "faktury" and (
+        getattr(args, "faktury_polecenie", None) == "wezwanie-wystaw"
+    ):
+        return _polecenie_faktury_wezwanie_wystaw(args)
 
     if args.polecenie == "zlozenia":
         if getattr(args, "zlozenia_polecenie", None) == "dodaj":

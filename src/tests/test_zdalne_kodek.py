@@ -74,6 +74,7 @@ ADAPTERY_ZDALNE = (
     "zamknij_rok", "zarejestruj_zalacznik_roczny", "zarejestruj_zalacznik_roczny_z_bajtow",
     "eksportuj_sprawozdanie", "przyjmij_srodek_trwaly", "zaksieguj_odpis",
     "uzupelnij_dane_jpk_st", "zamknij_miesiac", "domknij_miesiac",
+    "wystaw_wezwanie_do_zaplaty",
     "pobierz_stan_kopii", "pobierz_diagnostyke", "pobierz_opis_srodowiska",
     "pobierz_dane_firmy", "pobierz_podmioty_rejestru",
 )

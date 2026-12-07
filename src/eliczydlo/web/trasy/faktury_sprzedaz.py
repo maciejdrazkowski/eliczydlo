@@ -46,7 +46,10 @@ from fastapi import APIRouter, Depends, Form, HTTPException, Query, Request
 from fastapi.responses import Response
 from markupsafe import Markup
 
-from eliczydlo.bledy import BladFormularzaFakturyError, KolejkaError
+from eliczydlo.bledy import (
+    BladFormularzaFakturyError,
+    KolejkaError,
+)
 from eliczydlo.faktury.model import STAWKI_DOPUSZCZONE
 from eliczydlo.klienci import polecenia
 from eliczydlo.rejestr_vat.model import OPISY_GTU
@@ -81,7 +84,7 @@ from eliczydlo.web.formularz_faktury import (
     FormularzFaktury,
     formularz_faktury,
 )
-from eliczydlo.web.formaty import kwota, tekst
+from eliczydlo.web.formaty import ODMOWY_DOMENOWE, kwota, opis_odmowy, tekst
 from eliczydlo.web.pobieranie import dozwolone_korzenie, odpowiedz_plikiem
 from eliczydlo.web.srodowisko_ksef import srodowisko_ksef
 from eliczydlo.web.strony import SZABLONY
@@ -92,7 +95,7 @@ router = APIRouter()
 EKRAN = Ekran(
     klucz="faktury_sprzedaz",
     sciezka="/faktury-sprzedaz",
-    pokrywa=("kreator_faktury", "dialogi_faktury", "dialogi_ksef", "dialogi_proby_ksef"),
+    pokrywa=("kreator_faktury", "dialogi_faktury", "dialogi_ksef", "dialogi_proby_ksef", "dialogi_wezwanie"),
 )
 
 KOLUMNY = (
@@ -677,6 +680,152 @@ def pobierz_pdf(request: Request, faktura_id: int) -> Response:
         if not w.sciezka_pdf:
             raise HTTPException(status_code=404, detail="Ta faktura nie ma pliku PDF.")
         return odpowiedz_plikiem(Path(w.sciezka_pdf), korzenie=dozwolone_korzenie(kon.cfg))
+
+
+def _widok_okresow(propozycja: Any) -> list[dict[str, str]]:
+    """Okresy odsetek do tabeli na stronie: jedna stawka w wierszu."""
+    return [
+        {
+            "od": okres.od.isoformat(),
+            "do": okres.do.isoformat(),
+            "dni": str(okres.dni),
+            "stopa": okres.stopa_procent,
+            "kwota": kwota(okres.kwota),
+        }
+        for okres in propozycja.odsetki.okresy
+    ]
+
+
+@router.get("/faktury-sprzedaz/{faktura_id}/wezwanie")
+def wezwanie_propozycja(request: Request, faktura_id: int, na_dzien: str = Query("")) -> Response:
+    """Wyliczenie wezwania do zapłaty (odsetki ustawowe za opóźnienie
+    w transakcjach handlowych, próg rekompensaty i dzień pobrania kursu
+    NBP) — niczego nie zapisuje. Kurs NIE jest tu pobierany: sieć idzie
+    tylko na polecenie (`kurs nbp`), a do wystawienia trafia kurs
+    zatwierdzony przez człowieka."""
+    with otworz(request, EKRAN) as kon:
+        w = _wiersz_faktury(kon, faktura_id)
+        dzien: date | None = None
+        if na_dzien.strip():
+            dzien = date.fromisoformat(data_iso(na_dzien, "dzień naliczenia"))
+        blad = ""
+        okresy: list[dict[str, str]] = []
+        suma_odsetek = zaleglosc = ""
+        prog = dzien_kursu = ""
+        ostrzezenia: list[str] = []
+        zalozenia: list[str] = []
+        try:
+            propozycja = polecenia.przygotuj_wezwanie_do_zaplaty(
+                kon.cfg,
+                kon.conn,
+                faktura_id,
+                dzien,
+                kontekst=kon.kontekst(f"strona: wyliczenie wezwania do zapłaty {w.numer}"),
+            )
+        except ODMOWY_DOMENOWE as e:
+            # Odmowa domeny to wynik strony, nie 500: PodatkiError (brak stawki w
+            # rejestrze) i ValueError z odtworzenia XML idą tą samą drogą co POST.
+            blad = opis_odmowy(e)
+        else:
+            okresy = _widok_okresow(propozycja)
+            suma_odsetek = kwota(propozycja.odsetki.suma)
+            zaleglosc = kwota(propozycja.zaleglosc)
+            prog = (
+                f"{int(propozycja.rekompensata_euro)} euro "
+                f"({propozycja.rekompensata_prog})"
+            )
+            dzien_kursu = propozycja.dzien_pobrania_kursu.isoformat()
+            ostrzezenia = list(propozycja.ostrzezenia)
+            zalozenia = list(propozycja.zalozenia)
+    return strona_ekranu(
+        request,
+        kon,
+        "faktury/wezwanie.html",
+        {
+            "f": {"id": str(w.id), "numer": w.numer},
+            "blad": blad,
+            "okresy": okresy,
+            "zaleglosc": zaleglosc,
+            "suma_odsetek": suma_odsetek,
+            "prog": prog,
+            "dzien_kursu": dzien_kursu,
+            "ostrzezenia": ostrzezenia,
+            "zalozenia": zalozenia,
+            "na_dzien": na_dzien.strip(),
+            "token_wystaw": operacje.nowy_token(),
+        },
+    )
+
+
+def _opis_wezwania(wynik: Any) -> str:
+    return (
+        f"Zapisano {wynik.sciezka} (zaległość {kwota(wynik.zaleglosc)}, "
+        f"odsetki {kwota(wynik.odsetki)}, razem {kwota(wynik.razem)}, "
+        f"termin zapłaty {wynik.termin_zaplaty.isoformat()}). Dowód: wpis "
+        "wezwanie_wystawiono w dzienniku zdarzeń."
+    )
+
+
+@router.post("/faktury-sprzedaz/{faktura_id}/wezwanie/wystaw")
+def wystaw_wezwanie(
+    request: Request,
+    faktura_id: int,
+    token_operacji: str = Form(""),
+    na_dzien: str = Form(""),
+    rekompensata: str = Form(""),
+    kurs: str = Form(""),
+    tabela: str = Form(""),
+    data_kursu: str = Form(""),
+    termin_dni: str = Form(""),
+    zalozenia: str = Form(""),
+) -> Response:
+    """Wystawienie wezwania do zapłaty (PDF + wpis w dzienniku). Kurs
+    rekompensaty przychodzi z formularza jako ZATWIERDZONE trzy pola
+    (wartość, tabela, dzień publikacji); trasa sam niczego z sieci nie
+    pobiera. Założenia wezwania potwierdza się polem `zalozenia`."""
+    with otworz(request, EKRAN) as kon:
+        w = _wiersz_faktury(kon, faktura_id)
+        dzien = date.fromisoformat(data_iso(na_dzien, "dzień naliczenia"))
+        try:
+            dni = int(termin_dni) if termin_dni.strip() else 7
+        except ValueError:
+            raise HTTPException(
+                status_code=400,
+                detail="Termin zapłaty z wezwania to liczba pełnych dni, np. 7.",
+            )
+        if dni < 1:
+            raise HTTPException(
+                status_code=400,
+                detail="Termin zapłaty z wezwania liczy się w pełnych dniach i nie może być mniejszy niż 1.",
+            )
+        z_rekompensata = bool(rekompensata)
+        if z_rekompensata and not (kurs.strip() and tabela.strip() and data_kursu.strip()):
+            raise HTTPException(
+                status_code=400,
+                detail=(
+                    "Rekompensata wymaga trzech zatwierdzonych pól kursu: "
+                    "wartości, numeru tabeli NBP i dnia publikacji."
+                ),
+            )
+
+        def wykonaj() -> dict[str, Any]:
+            wynik = polecenia.wystaw_wezwanie_do_zaplaty(
+                kon.cfg,
+                kon.conn,
+                faktura_id,
+                na_dzien=dzien,
+                z_rekompensata=z_rekompensata,
+                kurs_tekst=kurs.strip(),
+                tabela=tabela.strip(),
+                data_kursu_tekst=data_kursu.strip(),
+                termin_dni=dni,
+                zalozenia_potwierdzone=bool(zalozenia),
+                kontekst=kon.kontekst(f"strona: wystawienie wezwania do zapłaty {w.numer}"),
+            )
+            return {"wynik": _opis_wezwania(wynik)}
+
+        wynik, stan = operacje.jednorazowo(kon.ust, "sprzedaz_wezwanie", token_operacji, wykonaj)
+    return odpowiedz_operacji(request, "Wystawienie wezwania do zapłaty", wynik, stan)
 
 
 def _opis_dokonczenia(wynik: Any) -> str:

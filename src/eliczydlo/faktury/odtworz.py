@@ -116,11 +116,21 @@ def _kod_stawki_z_linii(kod: str) -> str:
     return "0" if kod == "0 KR" else kod
 
 
-def _podmiot(element: etree._Element) -> Podmiot:
+def _podmiot(element: etree._Element, nip_opcjonalny: bool = False) -> Podmiot:
+    """Strona dokumentu. `nip_opcjonalny` dotyczy wyłącznie nabywcy: w FA(3)
+    nabywca bez NIP ma zamiast elementu `NIP` jeden z wyborów `BrakID`,
+    `NrID` albo `KodUE`+`NrVatUE`, więc brak elementu oznacza pusty NIP,
+    a nie uszkodzony dokument. Pusty element `<NIP/>` zostaje błędem.
+    Sprzedawca zawsze musi mieć NIP."""
     dane_id = _wymagany(element.find("f:DaneIdentyfikacyjne", _NS), "DaneIdentyfikacyjne")
     adres = _wymagany(element.find("f:Adres", _NS), "Adres")
+    nip = (
+        ""
+        if nip_opcjonalny and dane_id.find("f:NIP", _NS) is None
+        else _tekst(dane_id, "f:NIP")
+    )
     return Podmiot(
-        nip=_tekst(dane_id, "f:NIP"),
+        nip=nip,
         nazwa=_tekst(dane_id, "f:Nazwa"),
         adres_l1=_tekst(adres, "f:AdresL1"),
         adres_l2=_tekst(adres, "f:AdresL2"),
@@ -225,7 +235,7 @@ def dane_z_fa3(
         data_sprzedazy=data_sprzedazy,
         miejsce_wystawienia=_tekst(fa, "f:P_1M"),
         sprzedawca=_podmiot(podmiot1),
-        nabywca=_podmiot(podmiot2),
+        nabywca=_podmiot(podmiot2, nip_opcjonalny=True),
         tryb_vat=tryb_vat,
         pozycje=pozycje,
         termin_platnosci=termin_platnosci,
@@ -262,7 +272,13 @@ def odtworz_z_bazy(conn: sqlite3.Connection, faktura_id: int) -> DaneFaktury:
     ).fetchall()
     zalacznik_15_wierszy = tuple(bool(w["zalacznik_15"]) for w in wiersze_pozycji)
 
-    xml_bytes = Path(naglowek["sciezka_xml"]).read_bytes()
+    sciezka = Path(naglowek["sciezka_xml"])
+    if not sciezka.is_file():
+        raise ValueError(
+            f"Plik XML faktury sprzedaży #{faktura_id} ({sciezka}) nie istnieje, "
+            "więc nie ma z czego jej odtworzyć."
+        )
+    xml_bytes = sciezka.read_bytes()
     return dane_z_fa3(
         xml_bytes,
         zalacznik_15_wierszy=zalacznik_15_wierszy,

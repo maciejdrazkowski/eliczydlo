@@ -21,18 +21,22 @@ from decimal import Decimal
 
 import httpx
 import pytest
-from PySide6.QtCore import Qt
+from PySide6.QtCore import QDate, Qt
 from PySide6.QtWidgets import QDialog, QDialogButtonBox, QLabel, QMessageBox
 
 from eliczydlo.core import db
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.faktury import numeracja
-from eliczydlo.faktury.model import Sumy
+from eliczydlo.faktury import wezwanie as faktury_wezwanie
+from eliczydlo.faktury.model import DaneFaktury, Podmiot, PozycjaFaktury, Sumy
+from eliczydlo.faktury.odtworz import buduj_fa3
 from eliczydlo.gui import kreator_faktury as kreator_modul
 from eliczydlo.gui import polecenia
 from eliczydlo.gui.screens import faktury_sprzedaz as ekran_modul
 from eliczydlo.uslugi.mail import WynikWysylkiMaila
+from eliczydlo.uslugi.wezwania import PropozycjaWezwania
 from eliczydlo.gui.dialogi_faktury import Modal9aDialog, PotwierdzenieWysylkiDialog
+from eliczydlo.gui.dialogi_wezwanie import WezwanieDoZaplatyDialog
 from eliczydlo.gui.kreator_faktury import KreatorFakturyDialog
 from eliczydlo.gui.screens.faktury_sprzedaz import EkranFakturySprzedazy
 from eliczydlo.gui.stan_aplikacji import StanAplikacji
@@ -690,6 +694,69 @@ def _zasiej_fakture_bez_ksiag(conn) -> int:
     conn.commit()
     return int(szkic.id)
 
+def _zasiej_fakture_do_wezwania(conn, cfg) -> int:
+    """Nieopłacona faktura sprzedaży po terminie (status przyjęta, XML
+    FA(3) z terminem płatności i rachunkiem) — dane pod wezwanie do
+    zapłaty. Zasiana wprost w bazie, bo testowany jest ekran i adaptery,
+    nie ścieżka wystawiania faktury."""
+    numer_w_roku = int(
+        conn.execute(
+            "SELECT COALESCE(MAX(nr_w_roku), 0) + 1 FROM faktura_sprzedazy WHERE rok = 2026"
+        ).fetchone()[0]
+    )
+    numer = f"FV/{numer_w_roku}/2026"
+    dane = DaneFaktury(
+        numer=numer,
+        data_wystawienia=date(2026, 6, 10),
+        data_sprzedazy=date(2026, 6, 10),
+        miejsce_wystawienia="Warszawa",
+        sprzedawca=Podmiot(
+            nip="1122003017",
+            nazwa="Testowa",
+            adres_l1="ul. Testowa 1",
+            adres_l2="00-001 Testowo",
+        ),
+        nabywca=Podmiot(
+            nip=_NABYWCA_NIP,
+            nazwa="Gmina Testowa",
+            adres_l1="ul. Urzędowa 5",
+            adres_l2="00-002 Testowo",
+        ),
+        tryb_vat="zwolniony_113",
+        pozycje=(
+            PozycjaFaktury(
+                nazwa="Usługa",
+                ilosc=Decimal("1"),
+                jm="szt",
+                cena_netto=Decimal("1000.00"),
+                stawka_vat="zw",
+            ),
+        ),
+        termin_platnosci=date(2026, 6, 30),
+    )
+    sciezka_xml = cfg.katalog_glowny / f"{numer.replace('/', '_')}.xml"
+    sciezka_xml.write_bytes(buduj_fa3(dane, data_wytworzenia=date(2026, 6, 10)))
+    kursor = conn.execute(
+        "INSERT INTO faktura_sprzedazy (numer, rok, nr_w_roku, data_wystawienia, "
+        "sprzedawca_nip, nabywca_nip, nabywca_nazwa, nabywca_adres, tryb_vat, "
+        "netto, vat, brutto, status, sciezka_xml, rachunek_bankowy_iban) "
+        "VALUES (?, 2026, ?, '2026-06-10', '1122003017', ?, 'Gmina Testowa', "
+        "'ul. Urzędowa 5, 00-002 Testowo', 'zwolniony_113', '1000.00', '0.00', "
+        "'1000.00', 'przyjeta', ?, 'PL61109010140000071219812874')",
+        (numer, numer_w_roku, _NABYWCA_NIP, str(sciezka_xml)),
+    )
+    faktura_id = int(kursor.lastrowid or 0)
+    conn.execute(
+        "INSERT INTO pozycja_faktury_sprzedazy (faktura_id, lp, nazwa, ilosc, "
+        "jm, cena_netto, wartosc_netto, stawka_vat, kwota_vat, wartosc_brutto) "
+        "VALUES (?, 1, 'Usługa', '1', 'szt', '1000.00', '1000.00', 'zw', "
+        "'0.00', '1000.00')",
+        (faktura_id,),
+    )
+    conn.commit()
+    return faktura_id
+
+
 def test_lista_pokazuje_brak_w_ksiegach_i_odblokowuje_przycisk(
     qtbot, watek_gotowy, pomost_zadan
 ):
@@ -1263,3 +1330,175 @@ def test_anulowanie_dialogu_emaila_nie_zleca_niczego(
     ekran._przycisk_email.click()
 
     assert zlecenia == []
+
+def test_anulowanie_dialogu_wezwania_nie_zleca_niczego(
+    qtbot, watek_gotowy, pomost_zadan, monkeypatch
+):
+    cfg, watek = watek_gotowy
+    conn = watek.conn
+    conn.row_factory = sqlite3.Row
+    _zasiej_fakture_do_wezwania(conn, cfg)
+
+    stan = StanAplikacji(rok_domyslny=2026, srodowisko_domyslne="test")
+    ekran = EkranFakturySprzedazy(cfg, watek, stan)
+    qtbot.addWidget(ekran)
+    _odswiez_i_poczekaj(qtbot, pomost_zadan, ekran)
+    ekran._tabela.selectRow(0)
+
+    monkeypatch.setattr(
+        ekran_modul.WezwanieDoZaplatyDialog,
+        "exec",
+        lambda self: QDialog.DialogCode.Rejected,
+    )
+    wystawienia: list[object] = []
+    monkeypatch.setattr(
+        polecenia,
+        "wystaw_wezwanie_do_zaplaty",
+        lambda *a, **k: wystawienia.append((a, k)),
+    )
+
+    with pomost_zadan.czekaj_na(qtbot, "faktury_sprzedazy_wezwanie_przygotuj"):
+        ekran._przycisk_wezwanie.click()
+
+    assert wystawienia == []
+    assert not (cfg.sciezka("biezace") / "2026" / "wezwania").exists()
+
+
+def test_wezwanie_z_okna_zapisuje_pdf_i_wpis_dziennika(
+    qtbot, watek_gotowy, pomost_zadan, monkeypatch
+):
+    cfg, watek = watek_gotowy
+    conn = watek.conn
+    conn.row_factory = sqlite3.Row
+    _zasiej_fakture_do_wezwania(conn, cfg)
+
+    stan = StanAplikacji(rok_domyslny=2026, srodowisko_domyslne="test")
+    ekran = EkranFakturySprzedazy(cfg, watek, stan)
+    qtbot.addWidget(ekran)
+    _odswiez_i_poczekaj(qtbot, pomost_zadan, ekran)
+    ekran._tabela.selectRow(0)
+
+    zaznaczenie_przy_exec: list[object] = []
+
+    def _exec_zapamietaj_zaznaczenie(self):
+        # Diagnostyka: czy zaznaczenie przeżyło do otwarcia dialogu.
+        zaznaczenie_przy_exec.append(ekran._zaznaczony_wiersz())
+        return QDialog.DialogCode.Accepted
+
+    monkeypatch.setattr(
+        ekran_modul.WezwanieDoZaplatyDialog,
+        "exec",
+        _exec_zapamietaj_zaznaczenie,
+    )
+    monkeypatch.setattr(
+        ekran_modul.WezwanieDoZaplatyDialog,
+        "wartosci",
+        lambda self: {
+            "na_dzien": date(2026, 7, 19),
+            "z_rekompensata": True,
+            "kurs_tekst": "4,32",
+            "tabela": "041/A/NBP/2026",
+            "data_kursu_tekst": "2026-06-30",
+            "termin_dni": 7,
+            "zalozenia_potwierdzone": True,
+        },
+    )
+    komunikaty: list[tuple[str, str]] = []
+    monkeypatch.setattr(
+        ekran_modul.QMessageBox,
+        "information",
+        lambda parent, tytul, tekst: komunikaty.append((tytul, tekst)),
+    )
+
+    bledy_watku: list[object] = []
+    pomost_zadan.blad.connect(lambda id_zadania, wyjatek: bledy_watku.append((id_zadania, wyjatek)))
+    try:
+        with pomost_zadan.czekaj_na(qtbot, "faktury_sprzedazy_wezwanie_wystaw"):
+            ekran._przycisk_wezwanie.click()
+    except Exception as blad:
+        raise AssertionError(
+            "DIAG wezwanie: exec=%s zaznaczenie=%r bledy_watku=%r blad=%s"
+            % (bool(zaznaczenie_przy_exec), zaznaczenie_przy_exec[:1], bledy_watku, blad)
+        ) from blad
+    assert zaznaczenie_przy_exec[0] is not None
+
+    katalog = cfg.sciezka("biezace") / "2026" / "wezwania"
+    # Dokument nosi dzień wystawienia (dziś), nie dzień naliczenia odsetek.
+    pliki = list(katalog.glob(f"*wezwanie-{date.today().isoformat()}.pdf"))
+    assert len(pliki) == 1
+    assert pliki[0].read_bytes().startswith(b"%PDF-")
+    assert len(komunikaty) == 1
+    assert "wezwanie_wystawiono" in komunikaty[0][1]
+    wpisy = conn.execute(
+        "SELECT id FROM dziennik_zdarzen WHERE operacja = 'wezwanie_wystawiono'"
+    ).fetchall()
+    assert len(wpisy) == 1
+    assert ekran._przycisk_wezwanie.isEnabled() is True
+
+
+def _propozycja_wezwania() -> PropozycjaWezwania:
+    odsetki = faktury_wezwanie.odsetki_handlowe(
+        Decimal("1000.00"), date(2026, 6, 29), date(2026, 7, 19)
+    )
+    return PropozycjaWezwania(
+        faktura_id=1,
+        numer="FV/1/2026",
+        nabywca_nazwa="Gmina Testowa",
+        nabywca_nip=_NABYWCA_NIP,
+        zaleglosc=Decimal("1000.00"),
+        termin_platnosci=date(2026, 6, 29),
+        na_dzien=date(2026, 7, 19),
+        odsetki=odsetki,
+        rekompensata_euro=Decimal("40"),
+        rekompensata_prog="wartość świadczenia nie przekracza 5 000 zł",
+        dzien_pobrania_kursu=date(2026, 6, 1),
+        rachunek="PL61109010140000071219812874",
+        rachunek_bank=None,
+    )
+
+
+def test_dialog_wezwania_nie_przyjmuje_bez_potwierdzenia_zalozen(qtbot, watek_gotowy):
+    """Bez potwierdzenia założeń okno nie zamyka się
+    akceptacją, a komunikat mówi, czego brakuje."""
+    cfg, watek = watek_gotowy
+    dialog = WezwanieDoZaplatyDialog(cfg, watek, _propozycja_wezwania())
+    qtbot.addWidget(dialog)
+
+    dialog._zatwierdz()
+
+    assert dialog.result() != int(QDialog.DialogCode.Accepted)
+    assert "potwierdzenia założeń" in dialog._etykieta_nbp.text()
+
+    dialog._zalozenia.setChecked(True)
+    dialog._zatwierdz()
+
+    assert dialog.result() == int(QDialog.DialogCode.Accepted)
+    assert dialog.wartosci()["zalozenia_potwierdzone"] is True
+
+
+def test_dialog_wezwania_wymaga_dnia_publikacji_i_przekazuje_kurs(qtbot, watek_gotowy):
+    """Rekompensata bez dnia publikacji tabeli to
+    odmowa okna. Zatwierdzone pola (kurs, tabela, dzień) idą do wystawienia
+    bez zmian."""
+    cfg, watek = watek_gotowy
+    dialog = WezwanieDoZaplatyDialog(cfg, watek, _propozycja_wezwania())
+    qtbot.addWidget(dialog)
+    dialog._zalozenia.setChecked(True)
+    dialog._rekompensata.setChecked(True)
+    dialog._kurs.setText("4,2322")
+    dialog._tabela.setText("103/A/NBP/2026")
+
+    dialog._zatwierdz()
+
+    assert dialog.result() != int(QDialog.DialogCode.Accepted)
+    assert "dnia publikacji" in dialog._etykieta_nbp.text()
+
+    dialog._data_kursu.setDate(QDate(2026, 5, 29))
+    dialog._zatwierdz()
+
+    assert dialog.result() == int(QDialog.DialogCode.Accepted)
+    wartosci = dialog.wartosci()
+    assert wartosci["z_rekompensata"] is True
+    assert wartosci["kurs_tekst"] == "4,2322"
+    assert wartosci["tabela"] == "103/A/NBP/2026"
+    assert wartosci["data_kursu_tekst"] == "2026-05-29"

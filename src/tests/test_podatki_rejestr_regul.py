@@ -278,3 +278,65 @@ def test_minimalne_wynagrodzenie_nie_wchodzi_do_zadnego_stempla(
     }
     assert rejestr_regul.wersja_regul(dzien) == stempel_miesieczny
     assert rejestr_regul.wersja_regul_cit(dzien) == stempel_cit
+
+
+def test_odsetki_wezwania_poza_gotowoscia_roku_a_odmowa_zostaje():
+    """Odsetki (zakres WEZWANIA) nie wchodzą do inwentarza gotowości, więc nie
+    zgłaszają braku na 2027 i 2028. Wezwanie na dzień bez obwieszczenia dalej
+    dostaje odmowę `podatki.brak_reguly` z `obowiazujaca`."""
+    klucz = rejestr_regul.ODSETEKI_HANDLOWE_STOPA
+    for dzien in (date(2027, 1, 1), date(2027, 7, 1), date(2028, 2, 1)):
+        assert klucz not in rejestr_regul.brakujace(dzien)
+        assert klucz not in rejestr_regul.nieznane_przepisy(dzien)
+    # 2099, nie 2027: gdy ktoś dopisze obwieszczenie na 2027, ten test ma dalej
+    # pilnować odmowy po ostatnim oknie, a nie konkretnego roku.
+    with pytest.raises(PodatkiError) as blad:
+        rejestr_regul.obowiazujaca(klucz, date(2099, 1, 1))
+    assert blad.value.kod == "podatki.brak_reguly"
+    assert rejestr_regul.obowiazujaca(klucz, date(2026, 7, 1)).wartosc == Decimal("0.1375")
+
+
+def test_odsetki_wezwania_nie_wchodza_do_stempla(monkeypatch: pytest.MonkeyPatch):
+    """Stempel miesiąca i CIT nie zależy od odsetek za opóźnienie: bez nich
+    ta sama wartość (dowód przez usunięcie, jak przy regule informacyjnej)."""
+    dzien = date(2026, 7, 1)
+    bez_wezwan = tuple(
+        r for r in rejestr_regul.REGULY if r.zakres != rejestr_regul.ZAKRES_WEZWANIA
+    )
+    assert len(bez_wezwan) < len(rejestr_regul.REGULY)
+    stempel_miesieczny = rejestr_regul.wersja_regul(dzien)
+    stempel_cit = rejestr_regul.wersja_regul_cit(dzien)
+
+    monkeypatch.setattr(rejestr_regul, "REGULY", bez_wezwan)
+
+    assert rejestr_regul.wersja_regul(dzien) == stempel_miesieczny
+    assert rejestr_regul.wersja_regul_cit(dzien) == stempel_cit
+
+
+#: Obwieszczenia o odsetkach ogłaszane co pół roku: M.P. 2023 poz. 1465,
+#: M.P. 2024 poz. 546 i 1106, M.P. 2025 poz. 602 i 1257, M.P. 2026 poz. 642. Okno
+#: następne zaczyna się 1.01 albo 1.07, więc obwieszczenie musi być w rejestrze
+#: najpóźniej 29.12 i 29.06, z zapasem przed startem okna.
+_KANAREK_ODSETEK = (date(2026, 12, 29), date(2027, 6, 29), date(2027, 12, 29))
+
+
+def test_kanarek_odsetek_wezwania_wymaga_wpisu_przed_startem_okna():
+    """Od 29.12 i 29.06 każdego półrocza rejestr ma obejmować
+    początek następnego okna odsetek. Przed tą datą test przechodzi, bo
+    obwieszczenia jeszcze nie ma do wpisania; po niej brak wpisu to czerwony
+    CI, zanim wezwania zaczną odmawiać z 1.01 albo 1.07 bez ostrzeżenia."""
+    klucz = rejestr_regul.ODSETEKI_HANDLOWE_STOPA
+    dzisiaj = date.today()
+    for kontrolny in _KANAREK_ODSETEK:
+        if dzisiaj < kontrolny:
+            continue
+        start_okna = date(kontrolny.year + 1, 1, 1) if kontrolny.month == 12 else date(kontrolny.year, 7, 1)
+        try:
+            rejestr_regul.obowiazujaca(klucz, start_okna)
+        except PodatkiError as blad:
+            raise AssertionError(
+                f"Odsetki wezwania: brak wpisu na {start_okna.isoformat()} "
+                f"po dacie kontrolnej {kontrolny.isoformat()}. Dopisz obwieszczenie "
+                f"z M.P. do rejestr_regul.py ({blad.kod})."
+            ) from blad
+

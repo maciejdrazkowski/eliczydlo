@@ -33,6 +33,7 @@ from eliczydlo.gui.dialogi_ksef import (
     ZadekretujFaktureSprzedazyDialog,
 )
 from eliczydlo.gui.dialogi_proby_ksef import PrzerwaneWysylkiDialog
+from eliczydlo.gui.dialogi_wezwanie import WezwanieDoZaplatyDialog
 from eliczydlo.gui.watek_zdalny import potwierdzone_w_dialogu
 from eliczydlo.gui.kreator_faktury import KreatorFakturyDialog
 from eliczydlo.gui.model_faktur import ModelFaktur
@@ -47,12 +48,15 @@ from eliczydlo.gui.powloka import (
 from eliczydlo.gui.stan_aplikacji import StanAplikacji
 from eliczydlo.gui.watek_bazy import WatekBazy
 from eliczydlo.uslugi.ksiegi_dokumenty import prowadzi_ksiegi_handlowe
+from eliczydlo.uslugi.wezwania import opis_wyniku
 
 _POL_LISTA = "faktury_sprzedazy_lista"
 _POL_DOKONCZ = "faktury_sprzedazy_dokoncz_ksiegowanie"
 _POL_PROBY_KSEF = "faktury_sprzedazy_otwarte_proby_ksef"
 _POL_ZADEKRETUJ = "faktury_sprzedazy_zadekretuj"
 _POL_EMAIL = "faktury_sprzedazy_email"
+_POL_WEZWANIE_PRZYGOTUJ = "faktury_sprzedazy_wezwanie_przygotuj"
+_POL_WEZWANIE_WYSTAW = "faktury_sprzedazy_wezwanie_wystaw"
 
 
 class EkranFakturySprzedazy(QWidget):
@@ -132,6 +136,17 @@ class EkranFakturySprzedazy(QWidget):
             "faktura już tam jest."
         )
         self._przycisk_odswiez = QPushButton("Odśwież")
+        self._przycisk_wezwanie = QPushButton("Wezwanie do zapłaty…")
+        self._przycisk_wezwanie.setEnabled(False)
+        self._przycisk_wezwanie.setToolTip(
+            "Wystawia wezwanie do zapłaty dla nieopłaconej faktury po terminie: "
+            "odsetki ustawowe za opóźnienie w transakcjach handlowych i (po "
+            "zatwierdzeniu) rekompensata 40/70/100 euro z art. 10 ustawy o "
+            "przeciwdziałaniu nadmiernym opóźnieniom. Pobranie kursu euro NBP "
+            "działa wyłącznie na kliknięcie w dialogu i zawsze zostaje "
+            "propozycją do zatwierdzenia. Dowód: wpis wezwanie_wystawiono "
+            "w dzienniku zdarzeń."
+        )
         self._przycisk_przerwane_wysylki = QPushButton("Przerwane wysyłki")
         self._przycisk_przerwane_wysylki.setEnabled(False)
         self._przycisk_przerwane_wysylki.setToolTip(
@@ -163,6 +178,7 @@ class EkranFakturySprzedazy(QWidget):
         pasek.addWidget(self._przycisk_nowa)
         pasek.addWidget(self._przycisk_pdf)
         pasek.addWidget(self._przycisk_email)
+        pasek.addWidget(self._przycisk_wezwanie)
         pasek.addWidget(self._przycisk_dokoncz)
         pasek.addWidget(self._przycisk_zadekretuj)
         pasek.addWidget(self._przycisk_przerwane_wysylki)
@@ -209,6 +225,7 @@ class EkranFakturySprzedazy(QWidget):
         self._przycisk_nowa.clicked.connect(self._otworz_kreator)
         self._przycisk_pdf.clicked.connect(self._otworz_pdf)
         self._przycisk_email.clicked.connect(self._wyslij_email)
+        self._przycisk_wezwanie.clicked.connect(self._wyslij_wezwanie)
         self._przycisk_dokoncz.clicked.connect(self._dokoncz_ksiegowanie)
         self._przycisk_zadekretuj.clicked.connect(self._zadekretuj)
         self._przycisk_odswiez.clicked.connect(self.odswiez)
@@ -226,6 +243,8 @@ class EkranFakturySprzedazy(QWidget):
         self._watek.router_bledow.zarejestruj(_POL_PROBY_KSEF, self._blad)
         self._watek.router_bledow.zarejestruj(_POL_EMAIL, self._blad)
         self._watek.router_bledow.zarejestruj(_POL_ZADEKRETUJ, self._blad)
+        self._watek.router_bledow.zarejestruj(_POL_WEZWANIE_PRZYGOTUJ, self._blad)
+        self._watek.router_bledow.zarejestruj(_POL_WEZWANIE_WYSTAW, self._blad)
 
     @property
     def przycisk_nowa(self) -> QPushButton:
@@ -287,6 +306,13 @@ class EkranFakturySprzedazy(QWidget):
         if id_polecenia == _POL_ZADEKRETUJ:
             self._pokaz_wynik_zadekretowania(wynik)
             self.odswiez()
+        if id_polecenia == _POL_WEZWANIE_PRZYGOTUJ:
+            self._pokaz_wezwanie(wynik)
+        if id_polecenia == _POL_WEZWANIE_WYSTAW:
+            self._pokaz_wynik_wezwania(wynik)
+            # Wystawienie zostawia ślad w dzienniku, księgi zostawia w
+            # spokoju — lista faktur się nie zmienia, odświeżanie tylko
+            # męczy (ta sama zasada co przy liście).
         if id_polecenia == _POL_EMAIL:
             # Wysyłka niczego nie zmienia w księgach — odświeżanie listy
             # po liście tylko męczy; komunikat sam podaje dowód w dzienniku.
@@ -377,6 +403,7 @@ class EkranFakturySprzedazy(QWidget):
         # Plików XML/PDF okno nie sprawdza (model ich nie niesie) — braki
         # i szkic odmawiają z usługi, która to wie (`uslugi.mail`).
         self._przycisk_email.setEnabled(not self._zajety and wiersz is not None)
+        self._przycisk_wezwanie.setEnabled(not self._zajety and wiersz is not None)
 
     def _zaznaczony_wiersz(self):
         indeksy = self._tabela.selectionModel().selectedRows()
@@ -424,6 +451,65 @@ class EkranFakturySprzedazy(QWidget):
             opis=f"Wysyłka faktury sprzedaży {wiersz.numer} e-mailem",
             odbiorcy=odbiorcy,
             tresc=dialog.tresc(),
+        )
+
+    def _wyslij_wezwanie(self) -> None:
+        """Krok 1 dwuetapowej akcji: Adapter okna przygotowuje wyliczenie
+        (odczyt, nic nie zapisuje) — dialog otwiera się już z gotowymi
+        odsetkami; wystawienie idzie drugim zleceniem dopiero po
+        zatwierdzeniu (stan 1 jak w `_wyslij_email`)."""
+        wiersz = self._zaznaczony_wiersz()
+        if wiersz is None:
+            return
+        self._zlecenia_w_locie += 1
+        self._ustaw_zajety(True)
+        self._kontekst.wyslij(
+            self._watek,
+            _POL_WEZWANIE_PRZYGOTUJ,
+            polecenia.przygotuj_wezwanie_do_zaplaty,
+            wiersz.id,
+            None,
+            opis=f"Przygotowanie wezwania do zapłaty (faktura id {wiersz.id})",
+        )
+
+    def _pokaz_wezwanie(self, propozycja) -> None:
+        """Krok 2: dialog zbiera decyzje (rekompensata, kurs euro,
+        termin); wystawienie idzie przez wątek roboczy dopiero po
+        `Accepted`, jak każde zlecenie ekranu."""
+        dialog = WezwanieDoZaplatyDialog(
+            self._cfg,
+            self._watek,
+            propozycja,
+            parent=self,
+            client_testowy=self._http_klient_testowy,
+        )
+        kod = dialog.exec()
+        if kod != WezwanieDoZaplatyDialog.DialogCode.Accepted:
+            dialog.deleteLater()
+            return
+        wartosci = dialog.wartosci()
+        dialog.deleteLater()
+        wiersz = self._zaznaczony_wiersz()
+        if wiersz is None:
+            return
+        self._zlecenia_w_locie += 1
+        self._ustaw_zajety(True)
+        self._kontekst.wyslij(
+            self._watek,
+            _POL_WEZWANIE_WYSTAW,
+            polecenia.wystaw_wezwanie_do_zaplaty,
+            wiersz.id,
+            opis=(
+                f"Wystawienie wezwania do zapłaty dla faktury {propozycja.numer}"
+            ),
+            **wartosci,
+        )
+
+    def _pokaz_wynik_wezwania(self, wynik) -> None:
+        QMessageBox.information(
+            self,
+            "Wezwanie do zapłaty",
+            opis_wyniku(wynik),
         )
 
     def _pokaz_wynik_emaila(self, wynik) -> None:

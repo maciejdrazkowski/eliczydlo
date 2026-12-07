@@ -130,6 +130,7 @@ ELEMENTY: tuple[ElementGui, ...] = (
     ElementGui("dialogi_faktury", "dialogi", "gui/dialogi_faktury.py", "Dialogi faktur sprzedaży", "2"),
     ElementGui("dialogi_ksef", "dialogi", "gui/dialogi_ksef.py", "Dialogi KSeF (pobranie, księgowanie, środowisko)", "2"),
     ElementGui("dialogi_proby_ksef", "dialogi", "gui/dialogi_proby_ksef.py", "Rozstrzyganie prób wysyłki do KSeF", "2"),
+    ElementGui("dialogi_wezwanie", "dialogi", "gui/dialogi_wezwanie.py", "Wezwanie do zapłaty (odsetki, rekompensata)", "2"),
     ElementGui("dialogi_jpk", "dialogi", "gui/dialogi_jpk.py", "Dialogi JPK", "4"),
     ElementGui(
         "dialogi_edeklaracje", "dialogi", "gui/dialogi_edeklaracje.py", "Wysyłka zeznania do bramki testowej e-Deklaracji", "w3"
