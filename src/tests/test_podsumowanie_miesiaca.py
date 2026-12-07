@@ -1,0 +1,801 @@
+"""Podsumowanie miesiąca (`uslugi.podsumowanie`) — tekst dla właściciela.
+
+Liczby w teście zamkniętego miesiąca są POLICZONE RĘCZNIE z zasiewu
+(700 + 800 = 1500 przychodu sierpnia, 200 kosztów, różnice i procenty
+porównań), nie wyliczone funkcją, którą test sprawdzam. Tekst porównuję
+ze złotym wzorcem: pełny tekst czystej funkcji `tekst_podsumowania`
+bajt w bajt, a akapity z bazy zdanie po zdaniu. Kwoty PIT i składki
+zdrowotnej pochodzą z rejestru reguł na 2026 r., więc ich wartości
+test bierze z niezależnego wołania `uslugi.podatki.dane_zaliczki`
+(ten sam kontrakt co `test_uslugi_rozliczenie_procesy`) — reszta zdań
+wokół nich jest wpisana wprost.
+
+Wysyłka e-mail jedzie na wstrzykniętej atrapie SMTP (zero sieci);
+dowodem jest załącznik na liście atrapy i wpisy w `dziennik_zdarzen`.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import sqlite3
+from datetime import date
+from decimal import Decimal
+from email.message import EmailMessage
+from pathlib import Path
+
+import pytest
+
+from eliczydlo.__main__ import main as main_cli
+from eliczydlo.bledy import KonfiguracjaError, KpirError, NieprawidloweDaneError
+from eliczydlo.core import config as core_config, db, dziennik
+from eliczydlo.core.kwoty import formatuj_kwote
+from eliczydlo.podatki import mikrorachunek as podatki_mikrorachunek
+from eliczydlo.uslugi import kpir as uslugi_kpir
+from eliczydlo.uslugi import podatki as uslugi_podatki
+from eliczydlo.uslugi import podsumowanie
+from eliczydlo.uslugi import skrzynka as uslugi_skrzynka
+from eliczydlo.uslugi.podsumowanie import (
+    DanePodsumowania,
+    KwotyKsiegi,
+    Porownanie,
+    tekst_podsumowania,
+)
+from eliczydlo.uslugi.rozliczenie import ZobowiazanieDoZaplaty
+from eliczydlo.uslugi.skrzynka import PozycjaSkrzynki
+from tests.conftest import (
+    NIP_TESTOWY,
+    kontekst_testowy,
+    oznacz_podmiot,
+    zasiej_zbieg_tytulow,
+)
+
+ROK = 2026
+OKRES = "2026-08"
+LIPCIE = "2026-07"
+MIKRO = podatki_mikrorachunek.numer_z_odstepami(NIP_TESTOWY)
+
+#: Ten sam szkielet configu co `test_uslugi_rozliczenie_procesy`
+#: (`[jpk] kod_urzedu_skarbowego = "0202"` = URZĄD SKARBOWY W BOLESŁAWCU,
+#: data rozpoczęcia w połowie lipca — miesiąc `2026-06` jest PRZED
+#: działalnością i odmawia, co testuje pierwszy miesiąc porównań).
+_CONFIG = (
+    "[baza]\nmigracja_przy_starcie = true\n\n[harmonogram]\nsystem = \"schtasks\"\n\n"
+    f'[firma]\nnip = "{NIP_TESTOWY}"\nnazwa = "Testowa"\nforma_prawna = "jdg"\n'
+    "[podatnik]\n"
+    'imie = "Jan"\nnazwisko = "Kowalski"\n'
+    'data_urodzenia = "1990-01-01"\nemail = "test@example.com"\n'
+    "[dzialalnosc]\ndata_rozpoczecia = 2026-07-14\n"
+    '[sciezki]\nbaza_danych = "dane/k.db"\neksport = "dane/eksport"\n'
+    'biezace = "biezace"\n'
+    '[jpk]\nkod_urzedu_skarbowego = "0202"\n'
+)
+
+
+def _ustaw_config(tmp_path: Path, *, tresc: str = _CONFIG) -> None:
+    (tmp_path / "dane").mkdir()
+    (tmp_path / "config.toml").write_text(tresc, encoding="utf-8", newline="\n")
+
+
+@pytest.fixture
+def cfg_conn(tmp_path: Path):
+    _ustaw_config(tmp_path)
+    cfg = core_config.wczytaj(sciezka_config=str(tmp_path / "config.toml"))
+    conn = db.polacz(tmp_path / "dane" / "k.db")
+    db.migruj(conn)
+    zasiej_zbieg_tytulow(conn)
+    oznacz_podmiot(conn)
+    yield cfg, conn
+    conn.close()
+
+
+def _wpis(
+    conn: sqlite3.Connection, *, okres: str, przychod: str = "0", koszt: str = "0"
+) -> None:
+    """Wpis KPiR o RĘCZnie policzonych kwotach: przychód idzie w
+    `kol11_razem_przychod`, koszt w `kol13` — suma miesiąca to dokładnie
+    te napisy, bo `suma_przychodu`/`suma_kosztow_do_dochodu` czytają te
+    kolumny wprost."""
+    rok = int(okres[:4])
+    lp = conn.execute(
+        "SELECT COALESCE(MAX(lp), 0) + 1 FROM kpir_wpis WHERE rok = ?", (rok,)
+    ).fetchone()[0]
+    conn.execute(
+        """
+        INSERT INTO kpir_wpis (
+            rok, lp, miesiac, data_zdarzenia, kol4_nr_dowodu, kol6_nazwa,
+            kol7_adres, kol8_opis, kol9_wartosc_sprzedanych_towarow,
+            kol10_pozostale_przychody, kol11_razem_przychod,
+            kol12_zakup_towarow, kol13_koszty_uboczne_zakupu,
+            kol14_wynagrodzenia, kol15_pozostale_wydatki,
+            kol16_razem_wydatki, kol17_wolna, kol18_koszty_br, kol19_uwagi,
+            zrodlo_typ, miesiac_zamkniety
+        ) VALUES (?, ?, ?, ?, 'TEST/1', 'Klient', 'ul. Testowa 1',
+                  'Usługa', 0, ?, ?, 0, ?, 0, 0, 0, 0, 0, '',
+                  'dowod_wewnetrzny', 0)
+        """,
+        (rok, lp, okres, f"{okres}-15", przychod, przychod, koszt),
+    )
+    conn.commit()
+
+
+def _operacje_dziennika(conn: sqlite3.Connection) -> list[str]:
+    return [
+        str(w["operacja"])
+        for w in conn.execute(
+            "SELECT operacja FROM dziennik_zdarzen ORDER BY id"
+        ).fetchall()
+    ]
+
+
+# --- złoty wzorzec czystej funkcji ---------------------------------------
+
+
+def _zobowiazanie(
+    rodzaj: str,
+    nazwa: str,
+    *,
+    kwota_tekst: str,
+    termin: str,
+    odbiorca: str,
+    rachunek: str,
+    tytul: str,
+    zaplacono_tekst: str,
+    status: str,
+    kwota: str | None,
+) -> ZobowiazanieDoZaplaty:
+    return ZobowiazanieDoZaplaty(
+        rodzaj=rodzaj,
+        nazwa=nazwa,
+        kwota_tekst=kwota_tekst,
+        termin=termin,
+        odbiorca=odbiorca,
+        rachunek=rachunek,
+        tytul_przelewu=tytul,
+        zaplacono_tekst=zaplacono_tekst,
+        status=status,  # type: ignore[arg-type]
+        kwota=Decimal(kwota) if kwota is not None else None,
+        zaplacono=Decimal("0.00"),
+    )
+
+
+def test_tekst_podsumowania_zloty_wzorzec_calego_tekstu():
+    """Pełny tekst z ręką liczonych danych: przychód urosł z 1000 do 2500
+    (o 1500, czyli o 150,00%), koszty stoją w miejscu (300 -> 300), dochód
+    urosł o 1200 (o 120,00%), PIT spadł z 300 do 264 (o 36,00%). Pozycja
+    bez kwoty kończy się na nazwie z powodem — bez terminu i przelewu."""
+    sprawy = (
+        PozycjaSkrzynki(
+            identyfikator="termin:2026-09-30:abcd1234",
+            kategoria="Terminy",
+            waga="Wysoki",
+            tytul="VAT-UE za sierpień",
+            zdanie="Termin 30.09.2026: VAT-UE za sierpień.",
+            termin=date(2026, 9, 30),
+            termin_tekst="12 dni",
+            zrodlo="Terminarz",
+            cel_nawigacji="Podatki i deklaracje",
+            naprawa="Przygotuj VAT-UE.",
+        ),
+        PozycjaSkrzynki(
+            identyfikator="bank:abc:abcd1234",
+            kategoria="Do decyzji",
+            waga="Średni",
+            tytul="Wyciąg bez dopasowania",
+            zdanie="2 pozycje wyciągu bez faktury czekają na decyzję.",
+            termin=None,
+            termin_tekst="",
+            zrodlo="Bank",
+            cel_nawigacji="Bank",
+            naprawa="Dopasuj pozycje.",
+        ),
+    )
+    dane = DanePodsumowania(
+        okres=OKRES,
+        wstepne=False,
+        ksiega=KwotyKsiegi(
+            przychod=Decimal("2500.00"),
+            koszty=Decimal("300.00"),
+            dochod=Decimal("2200.00"),
+            przychod_narastajaco=Decimal("6000.00"),
+            koszty_narastajaco=Decimal("500.00"),
+            dochod_narastajaco=Decimal("5500.00"),
+        ),
+        zobowiazania=(
+            _zobowiazanie(
+                "zaliczka_pit",
+                "PIT-36L",
+                kwota_tekst="264,00 zł",
+                termin="2026-09-21",
+                odbiorca="Urząd Skarbowy Bolesławiec",
+                rachunek="PL61 1010 0000 1122 3333 4444 5555",
+                tytul="PPL 26M08 / NIP 1122003017",
+                zaplacono_tekst="0,00 zł",
+                status="nieoplacone",
+                kwota="264.00",
+            ),
+            _zobowiazanie(
+                "skladka_zdrowotna",
+                "Składka zdrowotna",
+                kwota_tekst="314,96 zł",
+                termin="2026-09-15",
+                odbiorca="",
+                rachunek="PL84 1010 0000 5566 7777 8888 9999",
+                tytul="",
+                zaplacono_tekst="100,00 zł",
+                status="czesciowo",
+                kwota="314.96",
+            ),
+            _zobowiazanie(
+                "vat",
+                "VAT na mikrorachunek",
+                kwota_tekst="—",
+                termin="",
+                odbiorca="",
+                rachunek="",
+                tytul="",
+                zaplacono_tekst="0,00 zł",
+                status="nieoplacone",
+                kwota=None,
+            ),
+        ),
+        razem_tekst="—",
+        porownania=(
+            Porownanie("Przychód", Decimal("2500.00"), Decimal("1000.00")),
+            Porownanie("Koszty", Decimal("300.00"), Decimal("300.00")),
+            Porownanie("Dochód", Decimal("2200.00"), Decimal("1000.00")),
+        ),
+        porownania_zobowiazan=(
+            Porownanie("PIT-36L", Decimal("264.00"), Decimal("300.00")),
+        ),
+        sprawy=sprawy,
+        bledy_zrodel=(("Bank", "nie udało się otworzyć wyciągu"),),
+        uwagi=(
+            "Składki zdrowotnej na wrzesień nie policzono: brak stawek na 2026 r.",
+        ),
+        tekst="",
+    )
+
+    oczekiwane_akapity = [
+        "Podsumowanie miesiąca sierpień 2026. "
+        "Miesiąc jest zamknięty, liczby są ostateczne.",
+        "Przychód: 2500,00 zł, koszty: 300,00 zł, dochód: 2200,00 zł.",
+        "Od początku roku do końca miesiąca: przychód 6000,00 zł, "
+        "koszty 500,00 zł, dochód 5500,00 zł.",
+        "Przychód: o 1500,00 zł więcej niż w poprzednim miesiącu "
+        "(1000,00 zł -> 2500,00 zł) (o 150,00%).",
+        "Koszty: tyle samo co w poprzednim miesiącu (300,00 zł).",
+        "Dochód: o 1200,00 zł więcej niż w poprzednim miesiącu "
+        "(1000,00 zł -> 2200,00 zł) (o 120,00%).",
+        "PIT-36L: o 36,00 zł mniej niż w poprzednim miesiącu "
+        "(300,00 zł -> 264,00 zł) (o 12,00%).",
+        "Do zapłaty: razem —.",
+        "PIT-36L: 264,00 zł, termin 2026-09-21. Przelew na "
+        "PL61 1010 0000 1122 3333 4444 5555 (Urząd Skarbowy Bolesławiec), "
+        "tytuł: „PPL 26M08 / NIP 1122003017”. Zapłacono: 0,00 zł.",
+        "Składka zdrowotna: 314,96 zł, termin 2026-09-15. Przelew na "
+        "PL84 1010 0000 5566 7777 8888 9999. "
+        "Zapłacono: 100,00 zł — wpłaty pokrywają część.",
+        "VAT na mikrorachunek: kwoty nie policzono, więc nie ma ani "
+        "terminu, ani przelewu.",
+        "Skrzynka pracy ma 2 otwarte sprawy:",
+        "- VAT-UE za sierpień: Termin 30.09.2026: VAT-UE za sierpień. "
+        "Termin: 12 dni.",
+        "- Wyciąg bez dopasowania: 2 pozycje wyciągu bez faktury czekają "
+        "na decyzję.",
+        "Skrzynki nie sprawdzono do końca — źródło „Bank” zgłosiło "
+        "błąd: nie udało się otworzyć wyciągu",
+        "Składki zdrowotnej na wrzesień nie policzono: brak stawek na 2026 r.",
+    ]
+
+    assert podsumowanie.tekst_podsumowania(dane) == "\n\n".join(oczekiwane_akapity)
+    assert podsumowanie.nazwa_miesiaca(OKRES) == "sierpień 2026"
+
+
+def test_tekst_podsumowania_miesiac_wstepny_i_pusty():
+    """Miesiąc otwarty dostaje dopisek „wstępne”, brak wpisów — zdanie
+    o tym, CZEGO nie ma, a pusta skrzynka — swoje własne zdanie."""
+    dane = DanePodsumowania(
+        okres="2026-09",
+        wstepne=True,
+        ksiega=KwotyKsiegi(
+            przychod=None,
+            koszty=None,
+            dochod=None,
+            przychod_narastajaco=None,
+            koszty_narastajaco=None,
+            dochod_narastajaco=None,
+        ),
+        zobowiazania=(),
+        razem_tekst="—",
+        porownania=(),
+        porownania_zobowiazan=(),
+        sprawy=(),
+        bledy_zrodel=(),
+        uwagi=(),
+        tekst="",
+    )
+    oczekiwane = "\n\n".join(
+        [
+            "Podsumowanie miesiąca wrzesień 2026. "
+            "Liczby są wstępne — miesiąc nie jest zamknięty i może się "
+            "jeszcze zmienić.",
+            "Przychodu, kosztów i dochodu tego miesiąca nie podano, bo "
+            "księga nie ma żadnego wpisu w tym miesiącu.",
+            "Od początku roku księga nie ma żadnych kwot.",
+            "Skrzynka pracy: nic nie czeka.",
+        ]
+    )
+    assert tekst_podsumowania(dane) == oczekiwane
+
+
+# --- pełny przebieg na bazie ---------------------------------------------
+
+
+def test_zamkniety_miesiac_akapity_z_recznie_policzonymi_kwotami(cfg_conn):
+    """Sierpień zamknięty: przychód 700 + 800 = 1500, koszty 200, dochód
+    1300; narastająco z lipcem (1000) = 2500 / 200 / 2300. Porównania
+    liczone z tych samych liczb: +500 (50,00%), +200 (procent nie ma
+    podstawy — poprzedni miesiąc miał 0 kosztów), +300 (30,00%)."""
+    cfg, conn = cfg_conn
+    _wpis(conn, okres=LIPCIE, przychod="1000.00")
+    _wpis(conn, okres=OKRES, przychod="700.00")
+    _wpis(conn, okres=OKRES, przychod="800.00", koszt="200.00")
+    uslugi_kpir.zamknij_miesiac_i_eksportuj(
+        cfg, conn, OKRES, kontekst=kontekst_testowy("test podsumowania")
+    )
+
+    dane = podsumowanie.dane_podsumowania(cfg, conn, OKRES, dzisiaj=date(2026, 9, 1))
+    akapity = dane.tekst.split("\n\n")
+
+    assert dane.wstepne is False
+    assert akapity[0] == (
+        "Podsumowanie miesiąca sierpień 2026. "
+        "Miesiąc jest zamknięty, liczby są ostateczne."
+    )
+    assert akapity[1] == (
+        "Przychód: 1500,00 zł, koszty: 200,00 zł, dochód: 1300,00 zł."
+    )
+    assert akapity[2] == (
+        "Od początku roku do końca miesiąca: przychód 2500,00 zł, "
+        "koszty 200,00 zł, dochód 2300,00 zł."
+    )
+    assert akapity[3] == (
+        "Przychód: o 500,00 zł więcej niż w poprzednim miesiącu "
+        "(1000,00 zł -> 1500,00 zł) (o 50,00%)."
+    )
+    assert akapity[4] == (
+        "Koszty: o 200,00 zł więcej niż w poprzednim miesiącu "
+        "(0,00 zł -> 200,00 zł)."
+    )
+    assert akapity[5] == (
+        "Dochód: o 300,00 zł więcej niż w poprzednim miesiącu "
+        "(1000,00 zł -> 1300,00 zł) (o 30,00%)."
+    )
+    assert [(p.nazwa, p.teraz, p.wczesniej) for p in dane.porownania] == [
+        ("Przychód", Decimal("1500.00"), Decimal("1000.00")),
+        ("Koszty", Decimal("200.00"), Decimal("0.00")),
+        ("Dochód", Decimal("1300.00"), Decimal("1000.00")),
+    ]
+
+
+def test_zamkniety_miesiac_zobowiazania_z_terminami_i_rachunkami(cfg_conn):
+    """Krok 6: kwoty PIT i składki biorę z NIEZALEŻNEGO wołania
+    `dane_zaliczki` (stawki 2026 z rejestru reguł), VAT = 0,00 zł z
+    pustego rejestru — prawdziwe zero, nie brak danych. Terminy, rachunki,
+    tytuły i odbiorcy są wpisane wprost: 20.09.2026 to niedziela, więc PIT
+    i składka idą 21.09, VAT 25.09 (piątek); rachunek PIT i VAT to
+    mikrorachunek podatkowy z NIP-u, składka nie ma go w zasiewie."""
+    cfg, conn = cfg_conn
+    _wpis(conn, okres=LIPCIE, przychod="1000.00")
+    _wpis(conn, okres=OKRES, przychod="700.00")
+    _wpis(conn, okres=OKRES, przychod="800.00", koszt="200.00")
+    uslugi_kpir.zamknij_miesiac_i_eksportuj(
+        cfg, conn, OKRES, kontekst=kontekst_testowy("test podsumowania")
+    )
+
+    dane = podsumowanie.dane_podsumowania(cfg, conn, OKRES, dzisiaj=date(2026, 9, 1))
+    akapity = dane.tekst.split("\n\n")
+    wynik = uslugi_podatki.dane_zaliczki(cfg, conn, OKRES).wynik
+    razem = wynik.zaliczka_biezaca + wynik.skladka_zdrowotna + Decimal("0")
+
+    assert len(dane.zobowiazania) == 3
+    assert len(dane.zobowiazania) == 3
+    assert [p.nazwa for p in dane.zobowiazania] == [
+        "PIT-36L",
+        "Składka zdrowotna",
+        "VAT",
+    ]
+    assert f"Do zapłaty: razem {formatuj_kwote(razem)} zł." in akapity
+    assert (
+        f"PIT-36L: {formatuj_kwote(wynik.zaliczka_biezaca)} zł, "
+        "termin 2026-09-21. "
+        f"Przelew na {MIKRO} (URZĄD SKARBOWY W BOLESŁAWCU), "
+        f"tytuł: „PPL 26M08 / NIP {NIP_TESTOWY}”. Zapłacono: 0,00 zł."
+    ) in akapity
+    assert (
+        f"Składka zdrowotna: {formatuj_kwote(wynik.skladka_zdrowotna)} zł, "
+        "termin 2026-09-21. Zapłacono: 0,00 zł."
+    ) in akapity
+    assert (
+        "VAT: 0,00 zł, termin 2026-09-25. "
+        f"Przelew na {MIKRO} (URZĄD SKARBOWY W BOLESŁAWCU), "
+        f"tytuł: „JPK-V7M 26M08 / NIP {NIP_TESTOWY}”. Zapłacono: 0,00 zł."
+    ) in akapity
+    assert dane.razem_tekst == f"{formatuj_kwote(razem)} zł"
+    assert dane.uwagi == ()
+
+
+def test_porownania_zobowiazan_liczone_tymi_samymi_wywolaniami(cfg_conn):
+    """Porównanie „do zapłaty” sierpnia z lipcem: pary (teraz, wcześniej)
+    z dwóch niezależnych wołań `dane_zaliczki` — podsumowanie nie może
+    dorabiać różnicy z połowy danych."""
+    cfg, conn = cfg_conn
+    _wpis(conn, okres=LIPCIE, przychod="1000.00")
+    _wpis(conn, okres=OKRES, przychod="700.00")
+    _wpis(conn, okres=OKRES, przychod="800.00", koszt="200.00")
+
+    dane = podsumowanie.dane_podsumowania(cfg, conn, OKRES, dzisiaj=date(2026, 9, 1))
+    lipiec = uslugi_podatki.dane_zaliczki(cfg, conn, LIPCIE).wynik
+    sierpien = uslugi_podatki.dane_zaliczki(cfg, conn, OKRES).wynik
+
+    oczekiwane = {
+        "PIT-36L": (sierpien.zaliczka_biezaca, lipiec.zaliczka_biezaca),
+        "Składka zdrowotna": (sierpien.skladka_zdrowotna, lipiec.skladka_zdrowotna),
+        "VAT": (Decimal("0"), Decimal("0")),
+    }
+    zebrane = {p.nazwa: (p.teraz, p.wczesniej) for p in dane.porownania_zobowiazan}
+    assert zebrane == oczekiwane
+
+
+def test_otwarty_miesiac_jest_wstepny_i_pierwszy_miesiac_bez_porownania(cfg_conn):
+    """Lipiec (otwarty, pierwszy miesiąc działalności) jest „wstępny”,
+    a porównania z czerwaniem 2026-06 nie ma — działanie nie istniało.
+    Wyliczenia tamtego miesiąca odmawiają, więc zdanie o tym ląduje
+    w uwagach, zamiast gasić podsumowanie."""
+    cfg, conn = cfg_conn
+    _wpis(conn, okres=LIPCIE, przychod="1000.00")
+
+    dane = podsumowanie.dane_podsumowania(cfg, conn, LIPCIE, dzisiaj=date(2026, 9, 1))
+    akapity = dane.tekst.split("\n\n")
+
+    assert dane.wstepne is True
+    assert akapity[0] == (
+        "Podsumowanie miesiąca lipiec 2026. "
+        "Liczby są wstępne — miesiąc nie jest zamknięty i może się "
+        "jeszcze zmienić."
+    )
+    assert akapity[1] == (
+        "Przychód: 1000,00 zł, koszty: 0,00 zł, dochód: 1000,00 zł."
+    )
+    assert dane.porownania == ()
+    assert (
+        "Porównania z poprzednim miesiącem nie ma — to pierwszy miesiąc "
+        "działalności."
+    ) in dane.uwagi
+
+
+def test_miesiac_bez_wpisow_mowi_co_jest_nieznane(cfg_conn):
+    """Wrzesień bez wpisów: miesiąc otwarty („wstępne”), kwoty miesiąca
+    nie istnieją (nie są zerem), narastająco liczy się z sierpnia, a każde
+    zdanie o braku mówi DLACZEGO."""
+    cfg, conn = cfg_conn
+    _wpis(conn, okres=OKRES, przychod="400.00")
+
+    dane = podsumowanie.dane_podsumowania(
+        cfg, conn, "2026-09", dzisiaj=date(2026, 9, 30)
+    )
+
+    assert dane.wstepne is True
+    assert dane.ksiega.przychod is None
+    assert dane.ksiega.dochod is None
+    assert dane.ksiega.przychod_narastajaco == Decimal("400.00")
+    assert dane.ksiega.dochod_narastajaco == Decimal("400.00")
+    akapity = dane.tekst.split("\n\n")
+    assert akapity[0] == (
+        "Podsumowanie miesiąca wrzesień 2026. "
+        "Liczby są wstępne — miesiąc nie jest zamknięty i może się "
+        "jeszcze zmienić."
+    )
+    assert (
+        "Przychodu, kosztów i dochodu tego miesiąca nie podano, bo księga "
+        "nie ma żadnego wpisu w tym miesiącu." in akapity
+    )
+    assert (
+        "Od początku roku do końca miesiąca: przychód 400,00 zł, "
+        "koszty 0,00 zł, dochód 400,00 zł." in akapity
+    )
+    assert (
+        "Księga nie ma żadnego wpisu w tym miesiącu — przychodu, kosztów "
+        "i dochodu tego miesiąca nie ma czego podać." in dane.uwagi
+    )
+    assert (
+        "Porównania z poprzednim miesiącem nie ma, bo księga nie ma "
+        "wpisów w 2026-09." in dane.uwagi
+    )
+    assert dane.porownania == ()
+
+
+def test_skrzynka_pracy_wchodzi_do_tekstu_i_nie_przerabiana(cfg_conn):
+    """Otwarte sprawy w podsumowaniu to DOKŁADNIE pozycje
+    `skrzynka_pracy` (ta sama kolejność, te same zdania) — puste skrzynka
+    dostaje zdanie „nic nie czeka”, nie ciszę."""
+    cfg, conn = cfg_conn
+    _wpis(conn, okres=LIPCIE, przychod="1000.00")
+
+    dane = podsumowanie.dane_podsumowania(cfg, conn, LIPCIE, dzisiaj=date(2026, 9, 1))
+    skrzynka = uslugi_skrzynka.skrzynka_pracy(
+        cfg, conn, okres=LIPCIE, rok=ROK, dzisiaj=date(2026, 9, 1)
+    )
+
+    assert dane.sprawy == skrzynka.pozycje
+    akapity = dane.tekst.split("\n\n")
+    if dane.sprawy:
+        assert any(a.startswith("Skrzynka pracy ma ") for a in akapity)
+        for sprawa in dane.sprawy:
+            assert f"- {sprawa.tytul}: {sprawa.zdanie}" in akapity
+    else:
+        assert "Skrzynka pracy: nic nie czeka." in akapity
+
+
+def test_odmowy_przed_liczeniem(cfg_conn):
+    """Zły napis, miesiąc przyszły i miesiąc sprzed działalności odmawiają
+    z kodem PRZED jakimkolwiek liczeniem."""
+    cfg, conn = cfg_conn
+    with pytest.raises(NieprawidloweDaneError, match="RRRR-MM"):
+        podsumowanie.dane_podsumowania(cfg, conn, "sierpień")
+    with pytest.raises(KpirError, match="jeszcze się nie zaczął"):
+        podsumowanie.dane_podsumowania(cfg, conn, "2027-01", dzisiaj=date(2026, 9, 1))
+    with pytest.raises(KonfiguracjaError, match="nie istniała"):
+        podsumowanie.dane_podsumowania(cfg, conn, "2026-06", dzisiaj=date(2026, 9, 1))
+
+
+def test_spolka_dostaje_odmowe_bez_polowy_podsumowania(tmp_path: Path):
+    """Spółka nie ma KPiR — brama `wymagaj_kpir` odmawia, zanim cokolwiek
+    policzy się albo otworzy."""
+    _ustaw_config(
+        tmp_path,
+        tresc=_CONFIG.replace('forma_prawna = "jdg"', 'forma_prawna = "sp_zoo"'),
+    )
+    cfg = core_config.wczytaj(sciezka_config=str(tmp_path / "config.toml"))
+    conn = db.polacz(tmp_path / "dane" / "k.db")
+    db.migruj(conn)
+    oznacz_podmiot(conn)
+    try:
+        with pytest.raises(KonfiguracjaError, match="forma_prawna"):
+            podsumowanie.dane_podsumowania(cfg, conn, OKRES, dzisiaj=date(2026, 9, 1))
+    finally:
+        conn.close()
+
+
+# --- PDF -----------------------------------------------------------------
+
+
+def test_pdf_ten_sam_mechanizm_wpis_dziennika_sha256(cfg_conn):
+    """PDF w `20_BIEZACE/<rok>/podsumowania/`, wpis
+    `podsumowanie_pdf_zapisane` z sha256 zawartości — plik jest dowodem,
+    wpis mówi kiedy i po co."""
+    cfg, conn = cfg_conn
+    _wpis(conn, okres=LIPCIE, przychod="1000.00")
+
+    sciezka = podsumowanie.zapisz_pdf(
+        cfg,
+        conn,
+        LIPCIE,
+        kontekst=kontekst_testowy("test PDF podsumowania"),
+        dzisiaj=date(2026, 9, 1),
+    )
+
+    assert sciezka == (
+        cfg.sciezka("biezace") / "2026" / "podsumowania" / "2026-07-podsumowanie.pdf"
+    )
+    zawartosc = sciezka.read_bytes()
+    assert zawartosc.startswith(b"%PDF")
+    (wpis,) = dziennik.wpisy(conn, encja="podsumowanie")
+    assert wpis["operacja"] == "podsumowanie_pdf_zapisane"
+    dane_po = json.loads(str(wpis["dane_po"]))
+    assert dane_po["okres"] == LIPCIE
+    assert dane_po["wstepne"] is True
+    assert dane_po["sha256"] == hashlib.sha256(zawartosc).hexdigest()
+
+
+# --- e-mail --------------------------------------------------------------
+
+
+class AtrapaSMTP:
+    """Transport wstrzyknięty (test) — zero sieci, wzorem `test_mail`."""
+
+    def __init__(self) -> None:
+        self.zalogowano: tuple[str, str] | None = None
+        self.wyslane: list[EmailMessage] = []
+
+    def login(self, user: str, password: str) -> None:
+        self.zalogowano = (user, password)
+
+    def send_message(self, msg: EmailMessage) -> dict[str, object]:
+        self.wyslane.append(msg)
+        return {}
+
+    def quit(self) -> tuple[int, bytes]:
+        return (221, b"bye")
+
+
+@pytest.fixture
+def cfg_mail(tmp_path: Path, cfg_conn, monkeypatch: pytest.MonkeyPatch):
+    """Sekcja [mail] + hasło z poświadczenia systemd — ścieżka sekretów
+    czytelna bez Windows, wzorem `test_mail`."""
+    cfg, conn = cfg_conn
+    kredy = tmp_path / "creds"
+    kredy.mkdir()
+    (kredy / f"{NIP_TESTOWY}.haslo_smtp").write_bytes(b"SEKRET-SMTP-123")
+    monkeypatch.setenv("CREDENTIALS_DIRECTORY", str(kredy))
+    with_dane = dict(cfg.dane_surowe)
+    with_dane["sekrety"] = {"zrodlo": "systemd-credentials"}
+    with_dane["mail"] = {
+        "host": "smtp.test.example",
+        "port": 587,
+        "nadawca": "firma@test.example",
+        "uzytkownik": "firma@test.example",
+        "bezpieczenstwo": "starttls",
+    }
+    from eliczydlo.core.config import Konfiguracja
+
+    cfg_mail = Konfiguracja(katalog_glowny=cfg.katalog_glowny, dane_surowe=with_dane)
+    yield cfg_mail, conn
+
+
+def test_email_pdf_w_zalaczniku_i_wpisy_dziennika(cfg_mail):
+    """List niesie PDF w załączniku i tekst podsumowania w treści; dowody:
+    załącznik na liście atrapy, plik w dokumentach bieżącego roku, wpis
+    `podsumowanie_email_wyslane` w dzienniku zdarzen."""
+    cfg, conn = cfg_mail
+    _wpis(conn, okres=LIPCIE, przychod="1000.00")
+    atrapa = AtrapaSMTP()
+
+    wynik = podsumowanie.wyslij_email(
+        cfg,
+        conn,
+        LIPCIE,
+        odbiorcy=("wlasciciel@example.test",),
+        kontekst=kontekst_testowy("test wysyłki podsumowania"),
+        tresc="Proszę o rzut oka.",
+        klient=atrapa,
+        dzisiaj=date(2026, 9, 1),
+    )
+
+    (list_,) = atrapa.wyslane
+    assert list_["Subject"] == "Podsumowanie miesiąca lipiec 2026"
+    assert list_["To"] == "wlasciciel@example.test"
+    zalaczniki = {
+        czesc.get_filename(): czesc.get_payload(decode=True)
+        for czesc in list_.walk()
+        if czesc.get_content_disposition() == "attachment"
+    }
+    sciezka = cfg.sciezka("biezace") / "2026" / "podsumowania" / "2026-07-podsumowanie.pdf"
+    assert zalaczniki == {"2026-07-podsumowanie.pdf": sciezka.read_bytes()}
+    assert list_.get_content().startswith("Proszę o rzut oka.")
+    assert "Przychód: 1000,00 zł" in list_.get_content()
+
+    assert wynik.temat == "Podsumowanie miesiąca lipiec 2026"
+    assert wynik.odbiorcy == ("wlasciciel@example.test",)
+    assert wynik.zalaczniki == ("2026-07-podsumowanie.pdf",)
+
+    operacje = _operacje_dziennika(conn)
+    assert operacje.count("podsumowanie_pdf_zapisane") == 1
+    assert operacje.count("podsumowanie_email_wyslane") == 1
+
+    opis = podsumowanie.opis_wysylki(wynik)
+    assert "Wysłano: Podsumowanie miesiąca lipiec 2026" in opis
+    assert "podsumowanie_email_wyslane" in opis
+
+
+# --- wiersz poleceń ------------------------------------------------------
+
+
+@pytest.fixture
+def repo(tmp_path: Path) -> Path:
+    _ustaw_config(tmp_path)
+    return tmp_path
+
+
+def test_cli_wypisuje_ten_sam_tekst_co_usluga(repo: Path, capsys):
+    """`podsumowanie miesiac` woła tę samą funkcję domenową, co okno i
+    strona — wyjście jest dokładnie tekstem `DanePodsumowania.tekst`."""
+    cfg = core_config.wczytaj(sciezka_config=repo / "config.toml")
+    conn = db.polacz(cfg.sciezka("baza_danych"))
+    try:
+        db.migruj(conn)
+        zasiej_zbieg_tytulow(conn)
+        _wpis(conn, okres=LIPCIE, przychod="1000.00")
+        _wpis(conn, okres=OKRES, przychod="700.00")
+        # Bez `dzisiaj`: obie strony biegną na tym samym zegarze CI (w
+        # tekście siedzą napisy typu „Po terminie od N dni”).
+        dane = podsumowanie.dane_podsumowania(cfg, conn, OKRES)
+    finally:
+        conn.close()
+
+    kod = main_cli(
+        ["--config", str(repo / "config.toml"), "podsumowanie", "miesiac", "--okres", OKRES]
+    )
+
+    assert kod == 0
+    assert capsys.readouterr().out == dane.tekst + "\n"
+
+
+def test_cli_pdf_zostawia_plik_i_wpis(repo: Path, capsys):
+    cfg = core_config.wczytaj(sciezka_config=repo / "config.toml")
+    conn = db.polacz(cfg.sciezka("baza_danych"))
+    try:
+        db.migruj(conn)
+        zasiej_zbieg_tytulow(conn)
+        _wpis(conn, okres=LIPCIE, przychod="1000.00")
+    finally:
+        conn.close()
+
+    kod = main_cli(
+        ["--config", str(repo / "config.toml"), "podsumowanie", "pdf", "--okres", LIPCIE]
+    )
+
+    assert kod == 0
+    wydruk = capsys.readouterr().out
+    assert "Zapisano:" in wydruk
+    sciezka = (
+        cfg.sciezka("biezace") / "2026" / "podsumowania" / "2026-07-podsumowanie.pdf"
+    )
+    assert sciezka.is_file()
+    conn = db.polacz(cfg.sciezka("baza_danych"))
+    try:
+        assert _operacje_dziennika(conn).count("podsumowanie_pdf_zapisane") == 1
+    finally:
+        conn.close()
+
+
+def test_cli_spolka_odmowa_przed_otwarciem_bazy(tmp_path: Path, capsys):
+    """Brama KPiR czyta sam config: spółka dostaje BŁĄD i kod 1, a plik
+    bazy w ogóle nie powstaje."""
+    _ustaw_config(
+        tmp_path,
+        tresc=_CONFIG.replace('forma_prawna = "jdg"', 'forma_prawna = "sp_zoo"'),
+    )
+
+    kod = main_cli(
+        ["--config", str(tmp_path / "config.toml"), "podsumowanie", "miesiac", "--okres", OKRES]
+    )
+
+    assert kod == 1
+    assert "BŁĄD:" in capsys.readouterr().out
+    assert not (tmp_path / "dane" / "k.db").exists()
+
+
+def test_cli_email_bez_smtp_odmowa_przed_polaczeniem(repo: Path, capsys):
+    """Bez sekcji [mail] odmowa pada PRZED połączeniem SMTP (i przed
+    wpisem o wysyłce) — zero sieci, zero śladu wysłania."""
+    cfg = core_config.wczytaj(sciezka_config=repo / "config.toml")
+    conn = db.polacz(cfg.sciezka("baza_danych"))
+    try:
+        db.migruj(conn)
+        zasiej_zbieg_tytulow(conn)
+        _wpis(conn, okres=LIPCIE, przychod="1000.00")
+    finally:
+        conn.close()
+
+    kod = main_cli(
+        [
+            "--config",
+            str(repo / "config.toml"),
+            "podsumowanie",
+            "email",
+            "--okres",
+            LIPCIE,
+            "--do",
+            "wlasciciel@example.test",
+        ]
+    )
+
+    assert kod == 1
+    assert "BŁĄD:" in capsys.readouterr().out
+    conn = db.polacz(cfg.sciezka("baza_danych"))
+    try:
+        assert _operacje_dziennika(conn).count("podsumowanie_email_wyslane") == 0
+    finally:
+        conn.close()
