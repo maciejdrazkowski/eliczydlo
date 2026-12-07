@@ -752,6 +752,59 @@ def test_rozstrzygniecie_pozycji_juz_rozstrzygnietej_pokazuje_komunikat_a_nie_wy
         watek.wait()
 
 
+def test_rozstrzygniecie_rozjazdu_sald_z_ekranu_zapisuje_decyzje(qtbot, tmp_path, pomost_zadan, monkeypatch):
+    """Uwaga 6: rozjazd sald rozstrzygnięty z ekranu zapisuje decyzję dla pary wyciągów.
+    Pozycje nie są przepinane, więc decyzja jest jedynym zapisem."""
+    from eliczydlo.gui.screens import bank as ekran_bank
+    from tests.test_bank_salda import _zaladuj_wyciag
+
+    def przygotuj(conn: sqlite3.Connection) -> None:
+        _zaladuj_wyciag(
+            conn,
+            numer="STMT1",
+            data_zamkniecia="2026-08-31",
+            saldo_otwarcia=Decimal("500.00"),
+            saldo_zamkniecia=Decimal("870.00"),
+            kwoty=(Decimal("370.00"),),
+        )
+        _zaladuj_wyciag(
+            conn,
+            numer="STMT2",
+            data_zamkniecia="2026-09-30",
+            saldo_otwarcia=Decimal("900.00"),  # zgodne byłoby 870,00
+            saldo_zamkniecia=Decimal("950.00"),
+            kwoty=(Decimal("50.00"),),
+        )
+
+    class _Uzasadnienie:
+        @staticmethod
+        def getText(*_args, **_kwargs):
+            return ("Przelew na konto oszczędnościowe", True)
+
+    cfg, watek, sciezka_bazy = _uruchom_watek(qtbot, pomost_zadan, tmp_path, przygotuj)
+    _nie_pokazuj_okien(monkeypatch)
+    monkeypatch.setattr(ekran_bank, "QInputDialog", _Uzasadnienie)
+
+    def _decyzje_salda() -> int:
+        polaczenie = db.polacz(sciezka_bazy)
+        try:
+            return polaczenie.execute("SELECT COUNT(*) FROM bank_rozjazd_decyzja").fetchone()[0]
+        finally:
+            polaczenie.close()
+
+    try:
+        ekran = EkranBank(cfg, watek)
+        qtbot.addWidget(ekran)
+        _pokaz_i_czekaj(qtbot, ekran)
+        qtbot.waitUntil(lambda: ekran._tabela_sald.rowCount() == 1, timeout=5000)
+        ekran._tabela_sald.selectRow(0)
+        ekran._rozstrzygnij_salde()
+        qtbot.waitUntil(lambda: _decyzje_salda() == 1, timeout=5000)
+    finally:
+        watek.zatrzymaj()
+        watek.wait()
+
+
 def test_propozycje_wpisow_widoczne_na_ekranie_i_niczego_nie_ksieguja_sam(
     qtbot, tmp_path, pomost_zadan
 ):

@@ -18,6 +18,8 @@ from typing import Any
 
 import pytest
 
+from eliczydlo.bank import model as bank_model
+from eliczydlo.bank import mt940
 from eliczydlo.bank import reguly as bank_reguly
 from eliczydlo.bledy import NieprawidloweDaneError
 from eliczydlo.core import db
@@ -26,6 +28,7 @@ from eliczydlo.bledy import BankError
 from eliczydlo.podatki import mikrorachunek, wplaty
 from eliczydlo.uslugi import bank as uslugi_bank
 from tests.conftest import NIP_TESTOWY, kontekst_testowy, oznacz_podmiot
+from tests.test_bank_mt940 import PRZYKLAD_PROSTY
 from tests.test_bank_dopasowanie import _dodaj_fakture_sprzedazy, _dodaj_pozycje
 
 #: Rachunek składkowy ZUS configu testowego (cyfry z fixture ekranu
@@ -460,6 +463,22 @@ def test_zus_kwota_zdrowotnej_daje_wplate_na_te_kwote_a_nie_na_caly_przelew(cfg,
     assert wiersz.kwota == Decimal("200.00")
 
 
+def test_zus_kwota_zdrowotnej_rowna_przelewowi_daje_wplate_na_cala_kwote(cfg, conn):
+    """Granica uwagi 11: składka zdrowotna równa całemu przelewowi jest dopuszczalna;
+    odmowa zaczyna się dopiero od kwoty większej."""
+    pozycja_id = _pozycja(conn, kwota=Decimal("-314.96"), opis="ZUS składki za 11.2026", rachunek=NRS_CYFRY, data_waluty="2026-12-07")
+    uslugi_bank.zatwierdz_propozycje(
+        cfg,
+        conn,
+        pozycja_id,
+        kontekst=kontekst_testowy("zdrowotna równa przelewowi"),
+        okres="2026-11",
+        kwota_zdrowotnej="314,96",
+    )
+    wiersz = wplaty.lista(conn, rodzaj=wplaty.RODZAJ_SKLADKA_ZDROWOTNA)[0]
+    assert wiersz.kwota == Decimal("314.96")
+
+
 def test_zus_kwota_zdrowotnej_wieksza_od_przelewu_odmawia(cfg, conn):
     pozycja_id = _pozycja(conn, kwota=Decimal("-314.96"), opis="ZUS składki za 11.2026", rachunek=NRS_CYFRY, data_waluty="2026-12-07")
     with pytest.raises(BankError):
@@ -718,6 +737,18 @@ def test_tytul_z_okresem_rocznym_lub_kwartalnym_nie_daje_rodzaju_wplaty():
     assert bank_reguly._z_tytulu("PIT-36L 26M11", podatek=True)[0] == "zaliczka_pit"
 
 
+def test_plik_mt940_z_mikrorachunkiem_w_polu_86_daje_propozycje(cfg, conn):
+    """Uwaga 10: ścieżka od pliku do propozycji. Parser czyta pole :86: z `~38`
+    przyklejonym do `PL`, pozycja trafia do bazy i `zbadaj` daje propozycję podatku.
+    Plik jest syntetyczny; realnego formatu banku nadal nie sprawdzono."""
+    plik = PRZYKLAD_PROSTY.replace("Czynsz za biuro wrzesien", f"PPL 26M11 ~38{MIKRO}")
+    bank_model.zapisz_wyciagi(conn, mt940.parsuj_wyciagi(plik, "test.sta"))
+    pozycja_id = conn.execute("SELECT id FROM wyciag_pozycja WHERE opis LIKE '%~38%'").fetchone()[0]
+    propozycja = bank_reguly.zbadaj(cfg, _wiersz(conn, pozycja_id), bank_reguly.reguly(conn))
+    assert propozycja is not None and propozycja.rodzaj == "podatek"
+    assert "mikrorachunkiem" in propozycja.uzasadnienie
+
+
 def test_rachunek_z_przyklejonym_pl_po_podpolu_86_rozpoznany(cfg, conn):
     """Uwaga 10: w `:86:` podpole `~38` przykleja się do `PL`, `~38PL61…`. Granica
     cyfr przed `PL` odrzucała taką pozycję, więc propozycji nie było."""
@@ -725,6 +756,33 @@ def test_rachunek_z_przyklejonym_pl_po_podpolu_86_rozpoznany(cfg, conn):
     propozycja = bank_reguly.zbadaj(cfg, _wiersz(conn, pozycja_id), bank_reguly.reguly(conn))
     assert propozycja is not None and propozycja.rodzaj == "podatek"
     assert "mikrorachunkiem" in propozycja.uzasadnienie
+
+
+def test_reczna_skladka_innego_okresu_przy_zgodnej_kwocie_i_dacie_odmawia(cfg, conn):
+    """Uwaga 2, wariant ZUS: składka wpisana ręcznie za ten przelew z innym okresem to
+    odmowa `bank.wplata_bliska`, a nie druga składka zdrowotna."""
+    reczna = wplaty.zapisz(
+        conn,
+        rodzaj=wplaty.RODZAJ_SKLADKA_ZDROWOTNA,
+        data_wplaty=date(2026, 12, 7),
+        okres="2026-10",
+        kwota=Decimal("200.00"),
+    )
+    pozycja_id = _pozycja(
+        conn, kwota=Decimal("-314.96"), opis="ZUS składki za 11.2026", rachunek=NRS_CYFRY, data_waluty="2026-12-07"
+    )
+    with pytest.raises(BankError) as wyjatek:
+        uslugi_bank.zatwierdz_propozycje(
+            cfg,
+            conn,
+            pozycja_id,
+            kontekst=_kontekst("składka inny okres"),
+            okres="2026-11",
+            kwota_zdrowotnej="200,00",
+        )
+    assert wyjatek.value.kod == "bank.wplata_bliska"
+    assert [w.id for w in wplaty.lista(conn, rodzaj=wplaty.RODZAJ_SKLADKA_ZDROWOTNA)] == [reczna]
+    assert bank_reguly.decyzja_pozycji(conn, pozycja_id) is None
 
 
 def test_reczna_wplata_innego_okresu_przy_zgodnej_kwocie_i_dacie_odmawia(cfg, conn):

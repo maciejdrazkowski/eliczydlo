@@ -501,8 +501,8 @@ def test_skladka_zus_na_stronie_wymaga_kwoty_zdrowotnej_i_zapisuje_tylko_ja(klie
     pozycja_id = _dodaj_pozycje(
         baza_ksiegowa,
         kwota=Decimal("-314.96"),
-        opis="skladka zdrowotna DRA 26M11",
-        data_waluty="2026-11-07",
+        opis="skladka zdrowotna za 11.2026",
+        data_waluty="2026-12-07",
     )
     dane = {
         "csrf": csrf_sesji,
