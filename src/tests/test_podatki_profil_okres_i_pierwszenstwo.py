@@ -253,6 +253,29 @@ def test_jpk_kwartalny_zmiana_metody_w_trakcie_miesiaca_daje_none(conn):
     assert profil.jpk_kwartalny(conn, "2026-09", _OD_DZIALALNOSCI) is False
 
 
+def test_rejestracja_vat_w_srodku_kwartalu_nie_jest_zmiana_metody(conn):
+    # Profil niezarejestrowany ma częstotliwość tylko jako wypełniacz pola wymaganego.
+    # Rejestracja czynnym profilem w środku kwartału nie zmienia metody, więc przechodzi.
+    _zapisz(
+        conn,
+        obowiazuje_od=date(2026, 1, 1),
+        status_vat="niezarejestrowany",
+        czestotliwosc_jpk="kwartalna",
+    )
+
+    profil.zaplanuj_zmiane(
+        conn,
+        obowiazuje_od=date(2026, 8, 15),
+        forma_opodatkowania="liniowy",
+        status_vat="czynny",
+        czestotliwosc_jpk="miesieczna",
+        kod_urzedu_skarbowego="1435",
+        nazwa_urzedu="Urząd Skarbowy Warszawa-Śródmieście",
+        adres_urzedu="ul. Marszałkowska 100/102",
+    )
+    assert [p.status_vat for p in profil.lista(conn)] == ["czynny", "niezarejestrowany"]
+
+
 def test_zaplanuj_zmiane_metody_w_srodku_kwartalu_odmawia(conn):
     """Zmiana metody 15.08 (w trakcie kwartału) odrzucana przy zapisie: art. 99 ust. 3
     zmienia metodę tylko od początku kwartału. Profil zostaje bez zmian."""

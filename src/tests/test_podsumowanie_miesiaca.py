@@ -527,7 +527,8 @@ def test_zamkniety_miesiac_zobowiazania_z_terminami_i_rachunkami(cfg_conn):
     mikrorachunek podatkowy z NIP-u, składka nie ma go w zasiewie."""
     cfg, conn = cfg_conn
     # Metoda VAT z profilu (art. 99 ust. 2 i 3): bez wiersza krok 6 nie rozstrzyga VAT.
-    oznacz_profil_vat(conn)
+    # Urząd z profilu to ten sam, co w oczekiwanym przelewie PIT (kod 0202, Bolesławiec).
+    oznacz_profil_vat(conn, kod_urzedu_skarbowego="0202", nazwa_urzedu="Urząd Skarbowy w Bolesławcu")
     _wpis(conn, okres=LIPCIE, przychod="1000.00")
     _wpis(conn, okres=OKRES, przychod="700.00")
     _wpis(conn, okres=OKRES, przychod="800.00", koszt="200.00")

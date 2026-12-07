@@ -242,13 +242,23 @@ def zapisz(
         )
 
 
-def _sprawdz_granice_zmiany_metody(*, poprzednia: str, nowa: str, obowiazuje_od: date) -> None:
-    """Zmiana metody JPK (miesięczna ↔ kwartalna) wchodzi tylko od pierwszego dnia
-    kwartału. Art. 99 ust. 3 ustawy o VAT: przejście na kwartalne składa się po
-    zawiadomieniu do 25. dnia drugiego miesiąca kwartału, a metoda miesięczna wraca
-    od początku kwartału. Start w środku kwartału dałby miesiąc z dniami obu
-    metod, więc zmianę odrzucamy przy zapisie, a nie przy wyliczaniu wpłaty."""
-    if poprzednia == nowa:
+def _sprawdz_granice_zmiany_metody(
+    *,
+    poprzedni_status: str,
+    nowy_status: str,
+    poprzednia: str,
+    nowa: str,
+    obowiazuje_od: date,
+) -> None:
+    """Zmiana metody JPK (miesięczna ↔ kwartalna) między dwoma profilami czynnymi
+    wchodzi tylko od pierwszego dnia kwartału. Art. 99 ust. 3 ustawy o VAT: przejście na
+    kwartalne składa się po zawiadomieniu do 25. dnia drugiego miesiąca kwartału, za
+    który złożona będzie pierwsza deklaracja kwartalna. Powrót na miesięczne od
+    pierwszego miesiąca kwartału wynika z art. 99 ust. 3c–3e i ust. 4. Start w środku
+    kwartału dałby miesiąc z dniami obu metod, więc zmianę odrzucamy przy zapisie.
+    Profil zwolniony albo niezarejestrowany nie ma metody, więc rejestracja w środku
+    kwartału przechodzi."""
+    if poprzedni_status != "czynny" or nowy_status != "czynny" or poprzednia == nowa:
         return
     if obowiazuje_od.month not in (1, 4, 7, 10) or obowiazuje_od.day != 1:
         raise NieprawidloweDaneError(
@@ -287,7 +297,7 @@ def zaplanuj_zmiane(
     with transakcja(conn):
         conn.row_factory = sqlite3.Row
         otwarty = conn.execute(
-            "SELECT id, obowiazuje_od, czestotliwosc_jpk FROM profil_podatkowy "
+            "SELECT id, obowiazuje_od, status_vat, czestotliwosc_jpk FROM profil_podatkowy "
             "WHERE obowiazuje_do IS NULL"
         ).fetchone()
         if otwarty is not None:
@@ -301,6 +311,8 @@ def zaplanuj_zmiane(
                     "musi być późniejsza.", kod="podatki.profil"
                 )
             _sprawdz_granice_zmiany_metody(
+                poprzedni_status=otwarty["status_vat"],
+                nowy_status=status_vat,
                 poprzednia=otwarty["czestotliwosc_jpk"],
                 nowa=czestotliwosc_jpk,
                 obowiazuje_od=obowiazuje_od,
