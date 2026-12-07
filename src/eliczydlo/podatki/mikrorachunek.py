@@ -182,9 +182,10 @@ def tytul_przelewu(
     Jedna funkcja dla krok 6, płatności, zaległości i kodu QR: nie ma drugiego
     składania tytułu w innym formacie. Podanie obu albo żadnego okresu to błąd
     wołającego, nie wartość do zgadywania."""
-    if (miesiac is None) == (kwartal is None):
+    if miesiac is not None and kwartal is None:
+        okres = okres_przelewu(rok, miesiac)
+    elif kwartal is not None and miesiac is None:
+        okres = okres_przelewu_kwartalny(rok, kwartal)
+    else:
         raise ValueError("Tytuł przelewu wymaga dokładnie jednego okresu: miesiąca albo kwartału.")
-    okres = (
-        okres_przelewu(rok, miesiac) if miesiac is not None else okres_przelewu_kwartalny(rok, kwartal)
-    )
     return f"{symbol} {okres} / NIP {nip}"
