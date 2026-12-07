@@ -8,9 +8,10 @@ implementacji tej samej sklejki."""
 
 from __future__ import annotations
 
+import calendar
 import sqlite3
 from dataclasses import dataclass
-from datetime import date, timedelta
+from datetime import date
 from decimal import Decimal
 
 import httpx
@@ -657,6 +658,16 @@ def _rachunki_poprzedniej_platnosci(
     return frozenset(rachunki_faktury_zakupu(conn, wiersz["id"]))
 
 
+def _od_miesiecy_wstecz(dzisiaj: date, miesiace: int) -> date:
+    """Dzień sprzed `miesiace` pełnych miesięcy kalendarzowych. Dzień obcinany
+    do długości miesiąca docelowego (29 lutego w roku bez tego dnia → 28),
+    więc okno to dokładnie 12 miesięcy, a nie 12 razy 31 dni."""
+    rok, miesiac = divmod(dzisiaj.year * 12 + dzisiaj.month - 1 - miesiace, 12)
+    miesiac += 1
+    ostatni = calendar.monthrange(rok, miesiac)[1]
+    return date(rok, miesiac, min(dzisiaj.day, ostatni))
+
+
 def ostrzezenia_przed_zaplata_zakupow(
     conn: sqlite3.Connection, dzisiaj: date | None = None
 ) -> tuple[OstrzezenieZaplaty, ...]:
@@ -668,7 +679,7 @@ def ostrzezenia_przed_zaplata_zakupow(
     także poniżej progu kosztu z art. 22p."""
     if dzisiaj is None:
         dzisiaj = date.today()
-    od = (dzisiaj - timedelta(days=OKNO_ZAKUPOW_MIESIACE * 31)).isoformat()
+    od = _od_miesiecy_wstecz(dzisiaj, OKNO_ZAKUPOW_MIESIACE).isoformat()
     poprzednie = conn.row_factory
     conn.row_factory = sqlite3.Row
     try:

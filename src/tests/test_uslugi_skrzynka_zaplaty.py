@@ -271,6 +271,17 @@ def test_bez_sprawdzenia_i_bez_poprzedniej_platnosci_nie_ma_karty(conn, cfg, tmp
     assert uslugi_kontrahenci.ostrzezenia_przed_zaplata_zakupow(conn) == ()
 
 
+def test_granica_okna_to_dwanascie_miesiecy_kalendarzowo():
+    """Okno liczy 12 pełnych miesięcy kalendarzowo, nie 12 razy 31 dni (to dawało
+    372 dni, czyli ponad rok). Dzień obcinany do długości miesiąca docelowego."""
+    od = uslugi_kontrahenci._od_miesiecy_wstecz
+    assert od(date(2026, 12, 7), 12) == date(2025, 12, 7)
+    assert od(date(2026, 1, 15), 12) == date(2025, 1, 15)
+    assert od(date(2028, 2, 29), 12) == date(2027, 2, 28)
+    assert od(date(2028, 2, 29), 24) == date(2026, 2, 28)
+    assert od(date(2026, 3, 31), 1) == date(2026, 2, 28)
+
+
 def test_starsza_niz_dwanascie_miesiecy_nie_daje_karty(conn, cfg, tmp_path):
     """Recenzja 07.12, MEDIUM: skrzynka skanowała całą historię nieopłaconych
     faktur. Zakres to faktury z ostatnich 12 miesięcy od dzisiaj."""
