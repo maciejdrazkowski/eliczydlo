@@ -199,7 +199,7 @@ def test_korekta_zmniejsza_zuzycie(conn, tmp_path: Path):
 
 
 def test_proporcja_od_rozpoczecia_w_trakcie_roku(conn, tmp_path: Path):
-    # Start 1.07 roku 2026 → 184/365 × 240 000 = 120 986,30 zł (rachunek w docstringu).
+    # Start w połowie roku: 184 dni od 1 lipca do końca roku, 240 000 × 184/365 = 120 986,30 zł.
     _profil_zwolniony(conn)
     licznik = zwolnienie_vat.licznik(
         _cfg(tmp_path, data_rozpoczecia=date(2026, 7, 1)),

@@ -122,8 +122,8 @@ class Przekroczenie:
     limit: Decimal
 
     def zdanie(self) -> str:
-        """Czynność jednym zdaniem, np. „Sprzedaż FV/2026/9 z dnia 2026-09-15 (20 000,00 zł
-        netto) przekroczyła limit: suma narastająco 240 000,01 z 240 000,00 zł”."""
+        """Czynność jednym zdaniem, np. „Sprzedaż FV/2026/9 z dnia wskazanego w rejestrze
+        (20 000,00 zł netto) przekroczyła limit: suma narastająco 240 000,01 z 240 000,00 zł”."""
         return (
             f"Sprzedaż {self.numer} z dnia {self.data.isoformat()} "
             f"({formatuj_kwote(self.netto)} zł netto) przekroczyła limit: suma narastająco "
