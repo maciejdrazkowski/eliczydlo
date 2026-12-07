@@ -150,11 +150,11 @@ def test_oś_pokazuje_cztery_pozycje_z_prognoza_i_terminami(
 
         skala = _teksty_wiersza(ekran, 0)
         assert skala[0] == "Próg skali podatkowej"
-        assert skala[1] == "przed progiem"
+        assert skala[1] == "przed progiem wg księgi"
         assert "60000,00 z 120000,00 zł" == skala[2]
         assert "60000,00 zł" == skala[3]
         assert "2026-07" in skala[4]
-        assert skala[5] == ""
+        assert skala[5].startswith("Dolne oszacowanie")
 
         # Założenie równego tempa i terminarz mają treść po odpowiedzi.
         assert "RÓWNEGO tempa" in ekran._etykieta_os_zalozenie.text()

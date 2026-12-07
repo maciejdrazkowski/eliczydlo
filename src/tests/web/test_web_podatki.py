@@ -115,7 +115,10 @@ def test_karta_progi_pokazuje_os_i_terminy(klient, csrf_sesji, ustawienia, baza_
     assert kwota(Decimal("14100")) in tekst  # limit odliczenia składki (M.P. 2025 poz. 1274)
     assert kwota(Decimal("240000")) in tekst  # limit zwolnienia z VAT (art. 113 ust. 1)
     assert "przed progiem" in tekst
-    assert "nie dotyczy" in tekst  # skala (liniowy) albo zdrowotna (skala z profilu)
+    # Scenariusz nie zakłada profilu podatkowego na 1.12.2026: forma jest NIEZNANA
+    # (dawniej po cichu „liniowy”), więc pozycje formy mają powód, nie zgadniętą kwotę.
+    assert "forma nieznana" in tekst
+    assert "Brak profilu podatkowego obejmującego 1.12.2026" in tekst
     assert "RÓWNEGO tempa" in tekst  # założenie prognozy wprost
     # Zastrzeżenie dochodu z księgi w widocznej komórce tabeli, nie w atrybucie.
     assert "Dolne oszacowanie" in tekst

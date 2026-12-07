@@ -108,7 +108,7 @@ def test_os_progi_pokazuje_progi_i_terminy(repo, capsys):
     assert kod == 0
     wydruk = capsys.readouterr().out
     assert "Oś podatków i progów na 2026-04-10" in wydruk
-    assert "forma opodatkowania: skala; zamknięte miesiące księgi: 3" in wydruk
+    assert "forma opodatkowania (wg profilu na 1.12.2026): skala; zamknięte miesiące księgi: 3" in wydruk
     assert "Próg skali podatkowej — przed progiem" in wydruk
     assert "60000,00 z 120000,00 zł" in wydruk
     assert "tempo: 20000,00 zł na zamknięty miesiąc" in wydruk
