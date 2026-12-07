@@ -167,8 +167,9 @@ def zasilanie_sprzedaz(
                 vat + znak * _dec(p["kwota_vat"]),
             )
 
-        # Faktura w walucie obcej: podstawa w złotych po kursie VAT z faktury,
-        # tym samym wzorem co `faktury.model.DaneFaktury.netto_pln_per_stawka`.
+        # Faktura w walucie obcej: podstawa i VAT w złotych po kursie VAT z faktury,
+        # tym samym wzorem co `faktury.model.DaneFaktury.netto_pln_per_stawka` i
+        # `vat_pln_per_stawka` (art. 106e ust. 11 ustawy o VAT).
         kurs = None if faktura["kurs_nbp"] is None else _dec(faktura["kurs_nbp"])
         wartosci_kolumn_dec: dict[str, Decimal] = {}
         for stawka, (netto, vat) in sumy.items():
@@ -179,7 +180,9 @@ def zasilanie_sprzedaz(
                     wartosci_kolumn_dec.get(kol_podstawa, Decimal("0")) + podstawa
                 )
             if kol_podatek is not None:
-                wartosci_kolumn_dec[kol_podatek] = _zaokr(vat)
+                wartosci_kolumn_dec[kol_podatek] = (
+                    _zaokr(vat) if kurs is None else przelicz_na_pln(vat, kurs)
+                )
         wartosci_kolumn: dict[str, str] = {
             kol: str(wartosc) for kol, wartosc in wartosci_kolumn_dec.items()
         }

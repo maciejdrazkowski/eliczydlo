@@ -8,6 +8,7 @@ objaśnień MF, których w repo nie ma.
 
 from __future__ import annotations
 
+from dataclasses import replace
 from decimal import Decimal
 
 from lxml import etree
@@ -96,6 +97,27 @@ def test_wdt_i_eksport_ida_do_p21_i_p22():
     assert pola["P_21"] == "4250"
     assert pola["P_22"] == "800"
     assert pola["P_37"] == "5050"
+
+
+def test_nabywca_z_vat_ue_ma_kod_kraju_nadania_tin_przed_nrkontrahenta():
+    # XSD SprzedazWiersz: KodKrajuNadaniaTIN (opcjonalny) idzie przed NrKontrahenta,
+    # a NrKontrahenta to sam numer bez prefiksu kraju.
+    parent = etree.Element("Ewidencja")
+    v7m._wiersz_sprzedazy(parent, replace(_wiersz({"k_21": Decimal("4250.00")}), kod_kraju_tin="DE"))
+    wiersz = parent.find("SprzedazWiersz")
+    assert wiersz is not None
+    kolejnosc = [e.tag for e in wiersz]
+    assert kolejnosc.index("KodKrajuNadaniaTIN") + 1 == kolejnosc.index("NrKontrahenta")
+    assert wiersz.find("KodKrajuNadaniaTIN").text == "DE"
+    assert wiersz.find("NrKontrahenta").text == "123456789"
+
+
+def test_kod_kraju_tin_sprzedazy_tylko_dla_numeru_vat_ue():
+    # Grecja: prefiks VAT UE to EL, bo schema wyklucza kod GR w KodKrajuNadaniaTIN.
+    assert jpk_dane._kod_kraju_tin_sprzedaz("vat_ue", "DE") == "DE"
+    assert jpk_dane._kod_kraju_tin_sprzedaz("vat_ue", "GR") == "EL"
+    assert jpk_dane._kod_kraju_tin_sprzedaz("nr_id", "US") is None
+    assert jpk_dane._kod_kraju_tin_sprzedaz("nip", "PL") is None
 
 
 def test_ewidencja_wiersza_ma_k11_k12_k21_w_kolejnosci_schemy():

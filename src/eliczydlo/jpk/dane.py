@@ -17,6 +17,8 @@ import sqlite3
 from dataclasses import dataclass
 from decimal import ROUND_HALF_UP, Decimal
 
+from eliczydlo.faktury.model import prefiks_vat_ue
+
 _ZERO = Decimal("0")
 _ZLOTY = Decimal("1")
 
@@ -274,6 +276,16 @@ def _poprzedni_okres(okres: str) -> str:
     return f"{rok}-{miesiac - 1:02d}"
 
 
+def _kod_kraju_tin_sprzedaz(rodzaj_id: str, kod_kraju: str) -> str | None:
+    """`KodKrajuNadaniaTIN` nabywcy sprzedaży. Tylko numer VAT UE niesie kod kraju
+    nadania (prefiks VAT UE, czyli EL dla Grecji, bo schema wyklucza GR). Nabywca
+    krajowy ma NIP bez kodu, a numer spoza UE nie ma kodu kraju w konwencji
+    zakupu (`rejestr_vat.import_uslug`), więc element się pomija."""
+    if rodzaj_id != "vat_ue":
+        return None
+    return prefiks_vat_ue(kod_kraju)
+
+
 def zbierz(conn: sqlite3.Connection, okres: str) -> DaneOkresuJPK:
     """Zbiera wszystkie wiersze `rejestr_vat_sprzedaz`/`rejestr_vat_zakup`
     danego okresu ('YYYY-MM') i P_39 (nadwyżka z poprzedniej deklaracji —
@@ -281,8 +293,12 @@ def zbierz(conn: sqlite3.Connection, okres: str) -> DaneOkresuJPK:
     brak wcześniejszej deklaracji)."""
     conn.row_factory = sqlite3.Row
 
+    # Kod kraju nabywcy i rodzaj identyfikatora są na fakturze, nie w rejestrze.
     wiersze_sprzedaz = conn.execute(
-        "SELECT * FROM rejestr_vat_sprzedaz WHERE okres = ? ORDER BY faktura_sprzedazy_id",
+        "SELECT w.*, f.nabywca_kod_kraju, f.nabywca_rodzaj_id "
+        "FROM rejestr_vat_sprzedaz w "
+        "LEFT JOIN faktura_sprzedazy f ON f.id = w.faktura_sprzedazy_id "
+        "WHERE w.okres = ? ORDER BY w.faktura_sprzedazy_id",
         (okres,),
     ).fetchall()
     sprzedaz = []
@@ -302,6 +318,9 @@ def zbierz(conn: sqlite3.Connection, okres: str) -> DaneOkresuJPK:
                 gtu=gtu,
                 tp=bool(w["tp"]),
                 kwoty=kwoty,
+                kod_kraju_tin=_kod_kraju_tin_sprzedaz(
+                    w["nabywca_rodzaj_id"], w["nabywca_kod_kraju"]
+                ),
             )
         )
 

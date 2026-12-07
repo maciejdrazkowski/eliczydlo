@@ -95,8 +95,8 @@ from eliczydlo.faktury.model import (
     STAWKI_DOPUSZCZONE,
     DaneFaktury,
     PozycjaFaktury,
-    dzien_kursu_pit,
-    dzien_kursu_vat,
+    dzien_powstania_kursu_pit,
+    dzien_powstania_kursu_vat,
     podsumuj_pozycje,
 )
 from eliczydlo.gui import polecenia, powloka, styl
@@ -835,7 +835,7 @@ class KreatorFakturyDialog(QDialog):
 
     def _pobierz_kurs(self, tryb: str) -> None:
         """Kurs NBP na kliknięcie użytkownika (`tryb` "vat" albo "pit"). Dzień szukania
-        wyznacza domena (`dzien_kursu_vat` / `dzien_kursu_pit`), nie okno. Wynik to
+        wyznacza domena (`dzien_powstania_kursu_vat` / `dzien_powstania_kursu_pit`), nie okno. Wynik to
         propozycja wpisana w pola kursu: wystawienie jest zatwierdzeniem."""
         waluta = self._pole_waluta.text().strip()
         if not waluta or waluta == "PLN":
@@ -846,10 +846,14 @@ class KreatorFakturyDialog(QDialog):
         data_wystawienia = _data_z_pola(self._data_wystawienia)
         data_sprzedazy = _data_z_pola(self._data_sprzedazy)
         if tryb == "vat":
-            dzien = dzien_kursu_vat(data_sprzedazy, data_wystawienia)
+            dzien = dzien_powstania_kursu_vat(
+                data_sprzedazy,
+                data_wystawienia,
+                usluga_budowlana=self._checkbox_usluga_budowlana.isChecked(),
+            )
             id_polecenia = _POL_KURS_VAT
         else:
-            dzien = dzien_kursu_pit(data_sprzedazy, data_wystawienia)
+            dzien = dzien_powstania_kursu_pit(data_sprzedazy, data_wystawienia)
             id_polecenia = _POL_KURS_PIT
         self._kontekst.wyslij(
             self._watek,

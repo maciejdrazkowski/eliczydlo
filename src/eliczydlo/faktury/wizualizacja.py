@@ -57,8 +57,10 @@ from eliczydlo.faktury.model import (
 
     STAWKI_DOPUSZCZONE,
     DaneFaktury,
+    Podmiot,
     PozycjaFaktury,
     podsumuj_pozycje,
+    prefiks_vat_ue,
 )
 
 _ROZMIAR_QR_MM = 32.0
@@ -237,6 +239,21 @@ def _stawka(stawka: str) -> str:
     return f"{stawka}%" if stawka.isdigit() else stawka
 
 
+def _identyfikator(podmiot: Podmiot) -> tuple[str, str]:
+    """Etykieta i wartość identyfikatora na PDF. Nabywca z UE ma numer VAT UE z
+    prefiksem kraju (jak `KodUE`), spoza UE identyfikator podatkowy bez prefiksu."""
+    if podmiot.rodzaj_id == "nip":
+        return "NIP", podmiot.nip
+    if podmiot.rodzaj_id == "vat_ue":
+        return "NR VAT UE", f"{prefiks_vat_ue(podmiot.kod_kraju)}{podmiot.nip}"
+    return "NR ID", podmiot.nip
+
+
+def _z_waluta(nazwa: str, waluta: str) -> str:
+    """Nagłówek kwoty z kodem waluty; dla PLN bez kodu, jak dotąd."""
+    return nazwa if waluta == "PLN" else f"{nazwa} {waluta}"
+
+
 def _przyciemnij(kolor: Color, o: float = 0.18) -> Color:
     """Barwa marki na drobny tekst: czysta barwa marki ma na bieli
     niższy kontrast niż barwa ciemniejsza o 18%."""
@@ -397,7 +414,7 @@ class _Uklad:
         return y - 11 * mm
 
     def _podmiot(self, x: float, y: float, etykieta: str, kolor: Color, podmiot_nazwa: str,
-                 adres: tuple[str, str], nip: str) -> float:
+                 adres: tuple[str, str], identyfikator: tuple[str, str]) -> float:
         c = self.c
         szer = 80 * mm
         self._etykieta(c, x, y, etykieta)
@@ -408,18 +425,19 @@ class _Uklad:
         y = self._akapit(c, x, y - 8 * mm, podmiot_nazwa, _POGRUBIONA, 10, szer, 4.6 * mm)
         for wiersz in adres:
             y = self._akapit(c, x, y, wiersz, _ZWYKLA, 9, szer, 4.3 * mm)
+        etykieta_id, wartosc_id = identyfikator
         c.setFillColor(_SZARY)
-        c.drawString(x, y, "NIP")
+        c.drawString(x, y, etykieta_id)
         c.setFillColor(_ATRAMENT)
-        c.drawString(x + c.stringWidth("NIP ", _ZWYKLA, 9), y, nip)
+        c.drawString(x + c.stringWidth(f"{etykieta_id} ", _ZWYKLA, 9), y, wartosc_id)
         return y
 
     def _podmioty(self, y: float) -> float:
         s, n = self.dane.sprzedawca, self.dane.nabywca
         dol_s = self._podmiot(_LEWY, y, "SPRZEDAWCA", self.kolory[0], s.nazwa,
-                              (s.adres_l1, s.adres_l2), s.nip)
+                              (s.adres_l1, s.adres_l2), _identyfikator(s))
         dol_n = self._podmiot(_LEWY + 90 * mm, y, "NABYWCA", self.kolory[-1], n.nazwa,
-                              (n.adres_l1, n.adres_l2), n.nip)
+                              (n.adres_l1, n.adres_l2), _identyfikator(n))
         return min(dol_s, dol_n)
 
     def _dane_korekty(self, y: float) -> float:
@@ -476,6 +494,8 @@ class _Uklad:
         c = self.c
         for linie, krawedz, wyrownanie in _KOLUMNY:
             x = _LEWY + krawedz * mm
+            if linie[-1] in ("NETTO", "BRUTTO"):
+                linie = (*linie[:-1], _z_waluta(linie[-1], self.dane.waluta))
             for i, linia in enumerate(linie):
                 yy = y - (2.4 if len(linie) == 2 and i == 0 else 5.2) * mm
                 self._etykieta(c, x, yy, linia, prawa=wyrownanie == "P", rozmiar=6)
@@ -648,19 +668,25 @@ class _Uklad:
         d = self.dane
         x0 = _LEWY + 92 * mm
         krawedzie = (x0, _LEWY + 128 * mm, _LEWY + 150 * mm, _PRAWY)
-        for etykieta, x in zip(("STAWKA", "NETTO", "VAT", "BRUTTO"), krawedzie):
+        pln = d.waluta == "PLN"
+        etykiety = ("STAWKA", _z_waluta("NETTO", d.waluta), "VAT" if pln else "VAT PLN",
+                    _z_waluta("BRUTTO", d.waluta))
+        for etykieta, x in zip(etykiety, krawedzie):
             self._etykieta(c, x, y, etykieta, prawa=x != x0)
         c.setStrokeColor(_LINIA)
         c.setLineWidth(0.5)
         c.line(x0, y - 2.2 * mm, _PRAWY, y - 2.2 * mm)
         y -= 7 * mm
 
+        # Netto i brutto w walucie faktury, VAT w złotych (art. 106e ust. 11 ustawy o VAT).
         per_stawka = podsumuj_pozycje(d.pozycje).per_stawka
+        vat_pln = d.vat_pln_per_stawka()
         wiersze = [
-            (_stawka(s), *per_stawka[s]) for s in STAWKI_DOPUSZCZONE if s in per_stawka
+            (_stawka(s), per_stawka[s][0], vat_pln[s], per_stawka[s][2])
+            for s in STAWKI_DOPUSZCZONE if s in per_stawka
         ]
         if len(wiersze) > 1:
-            wiersze.append(("Razem", d.netto, d.vat, d.brutto))
+            wiersze.append(("Razem", d.netto, d.vat_pln, d.brutto))
         for i, (stawka, netto, vat, brutto) in enumerate(wiersze):
             razem = i == len(wiersze) - 1 and len(wiersze) > 1
             if razem:
@@ -686,11 +712,14 @@ class _Uklad:
         self._etykieta(c, x0 + 5 * mm, dol + wys - 6.5 * mm, etykieta_kwoty, kolor=white, rozmiar=7)
         c.setFillColor(white)
         c.setFont(_POGRUBIONA, 9)
-        c.drawRightString(_PRAWY - 5 * mm, dol + 5.2 * mm, "PLN")
+        c.drawRightString(_PRAWY - 5 * mm, dol + 5.2 * mm, d.waluta)
         c.setFont(_POGRUBIONA, 20)
-        c.drawRightString(_PRAWY - 5 * mm - c.stringWidth(" PLN", _POGRUBIONA, 9) - 0.5 * mm,
+        c.drawRightString(_PRAWY - 5 * mm - c.stringWidth(f" {d.waluta}", _POGRUBIONA, 9) - 0.5 * mm,
                           dol + 5.2 * mm, _kwota(kwota))
         c.setFillColor(_SZARY)
+        if not pln:
+            # `kwota_slownie` zna tylko złotych; kwota w walucie obcej bez słownie.
+            return dol - 4.5 * mm
         return self._akapit(c, x0, dol - 4.5 * mm, f"słownie: {kwota_slownie(kwota)}",
                             _POCHYLA, 8, _PRAWY - x0, 3.7 * mm)
 

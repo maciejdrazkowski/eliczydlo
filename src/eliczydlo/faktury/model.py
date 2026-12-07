@@ -16,7 +16,8 @@ from datetime import date
 from decimal import ROUND_HALF_UP, Decimal
 from typing import Literal
 
-from eliczydlo.podatki.momenty import data_przychodu_pit
+from eliczydlo.podatki.momenty import data_obowiazku_vat, data_przychodu_pit
+from eliczydlo.terminarz.swieta import ostatni_dzien_roboczy_przed
 
 TrybVAT = Literal["vat", "zwolniony_113"]
 
@@ -228,18 +229,42 @@ def podsumuj_pozycje(pozycje: tuple["PozycjaFaktury", ...]) -> Sumy:
     )
 
 
-def dzien_kursu_vat(data_sprzedazy: date, data_wystawienia: date) -> date:
-    """Dzień, przed którym ma być opublikowana tabela kursu VAT (art. 31a ust. 1
-    ustawy o VAT). Program nie zna dnia powstania obowiązku z pewnością, więc
-    bierze wcześniejszą z dat: odmowa jest zachowawcza. Propozycję kursu w
-    formularzu liczy z tego samego dnia."""
-    return min(data_sprzedazy, data_wystawienia)
+def dzien_powstania_kursu_vat(
+    data_sprzedazy: date, data_wystawienia: date, *, usluga_budowlana: bool
+) -> date:
+    """Dzień, przed którym liczy się kurs VAT (art. 31a ust. 1 i 2 ustawy o VAT):
+    wcześniejszy z dnia powstania obowiązku podatkowego (`momenty.data_obowiazku_vat`)
+    i dnia wystawienia faktury. Tabela kursu pochodzi z dnia roboczego PRZED tym
+    dniem (`dzien_kursu_vat`). To ten dzień przekazuje się do `kursy.nbp.pobierz`,
+    który sam cofa się o dzień roboczy."""
+    obowiazek = data_obowiazku_vat(
+        data_sprzedazy, data_wystawienia, usluga_budowlana=usluga_budowlana
+    )
+    return min(obowiazek, data_wystawienia)
+
+
+def dzien_kursu_vat(
+    data_sprzedazy: date, data_wystawienia: date, *, usluga_budowlana: bool
+) -> date:
+    """Data tabeli NBP, z której musi pochodzić kurs VAT: ostatni dzień roboczy przed
+    `dzien_powstania_kursu_vat` (art. 31a ust. 1 i 2 ustawy o VAT)."""
+    return ostatni_dzien_roboczy_przed(
+        dzien_powstania_kursu_vat(
+            data_sprzedazy, data_wystawienia, usluga_budowlana=usluga_budowlana
+        )
+    )
+
+
+def dzien_powstania_kursu_pit(data_sprzedazy: date, data_wystawienia: date) -> date:
+    """Dzień uzyskania przychodu w PIT (`momenty.data_przychodu_pit`), przed którym
+    liczy się kurs KPiR. Tak jak przy VAT, kurs pochodzi z dnia roboczego przed nim."""
+    return data_przychodu_pit(data_sprzedazy, data_wystawienia)
 
 
 def dzien_kursu_pit(data_sprzedazy: date, data_wystawienia: date) -> date:
-    """Dzień uzyskania przychodu, przed którym ma być opublikowana tabela kursu do
-    KPiR (art. 11a ust. 1 ustawy o PIT). Dzień wyznacza ta sama reguła, którą liczy KPiR."""
-    return data_przychodu_pit(data_sprzedazy, data_wystawienia)
+    """Data tabeli NBP dla KPiR: ostatni dzień roboczy przed dniem uzyskania przychodu
+    (art. 11a ust. 1 ustawy o PIT)."""
+    return ostatni_dzien_roboczy_przed(dzien_powstania_kursu_pit(data_sprzedazy, data_wystawienia))
 
 
 @dataclass(frozen=True)
@@ -437,22 +462,26 @@ class DaneFaktury:
                 raise ValueError(
                     f"Kurs dotyczy waluty {kurs.waluta}, a faktura jest w {self.waluta}."
                 )
-        # Kurs VAT: z ostatniego dnia roboczego przed dniem powstania obowiązku
-        # podatkowego (art. 31a ust. 1). Program nie zna tego dnia z pewnością,
-        # więc bierze wcześniejszą z dat faktury i sprzedaży.
-        dzien_obowiazku = dzien_kursu_vat(self.data_sprzedazy, self.data_wystawienia)
-        if self.kurs.data_publikacji >= dzien_obowiazku:
+        # Kurs VAT: tabela z ostatniego dnia roboczego przed dniem powstania
+        # obowiązku podatkowego albo wystawienia faktury (art. 31a ust. 1 i 2).
+        oczekiwany_vat = dzien_kursu_vat(
+            self.data_sprzedazy, self.data_wystawienia, usluga_budowlana=self.usluga_budowlana
+        )
+        if self.kurs.data_publikacji != oczekiwany_vat:
             raise ValueError(
-                "Kurs VAT musi pochodzić z tabeli opublikowanej przed dniem powstania "
-                "obowiązku podatkowego (art. 31a ust. 1 ustawy o VAT)."
+                f"Kurs VAT musi pochodzić z tabeli NBP z dnia {oczekiwany_vat.isoformat()} "
+                "(ostatni dzień roboczy przed dniem powstania obowiązku podatkowego albo "
+                "wystawienia faktury, art. 31a ust. 1 i 2 ustawy o VAT), a podano tabelę "
+                f"z dnia {self.kurs.data_publikacji.isoformat()}."
             )
-        # Kurs KPiR: z dnia poprzedzającego dzień uzyskania przychodu (art. 11a
-        # ust. 1 ustawy o PIT). Dzień przychodu wyznacza ta sama reguła co KPiR.
-        dzien_przychodu = dzien_kursu_pit(self.data_sprzedazy, self.data_wystawienia)
-        if self.kurs_pit.data_publikacji >= dzien_przychodu:
+        # Kurs KPiR: tabela z ostatniego dnia roboczego przed dniem uzyskania
+        # przychodu (art. 11a ust. 1 ustawy o PIT).
+        oczekiwany_pit = dzien_kursu_pit(self.data_sprzedazy, self.data_wystawienia)
+        if self.kurs_pit.data_publikacji != oczekiwany_pit:
             raise ValueError(
-                "Kurs KPiR musi pochodzić z tabeli opublikowanej przed dniem uzyskania "
-                "przychodu (art. 11a ust. 1 ustawy o PIT)."
+                f"Kurs KPiR musi pochodzić z tabeli NBP z dnia {oczekiwany_pit.isoformat()} "
+                "(ostatni dzień roboczy przed dniem uzyskania przychodu, art. 11a ust. 1 "
+                f"ustawy o PIT), a podano tabelę z dnia {self.kurs_pit.data_publikacji.isoformat()}."
             )
         if self.korekta is not None:
             raise ValueError("Korekta faktury w walucie obcej nie jest jeszcze obsługiwana.")
@@ -503,6 +532,22 @@ class DaneFaktury:
     def netto_pln(self) -> Decimal:
         """Podstawa w złotych po kursie VAT (rejestr sprzedaży)."""
         return sum(self.netto_pln_per_stawka().values(), Decimal("0.00"))
+
+    def vat_pln_per_stawka(self) -> dict[str, Decimal]:
+        """Podatek per stawka w złotych po kursie VAT. Art. 106e ust. 11 ustawy o VAT:
+        kwoty podatku w walucie obcej wykazuje się w złotych po zasadach przeliczania
+        podstawy. Ten sam wzór liczy rejestr VAT. Dla PLN to kwoty faktury."""
+        vat = {stawka: v for stawka, (_netto, v) in self.sumy_per_stawka().items()}
+        if self.kurs is None:
+            return vat
+        return {stawka: przelicz_na_pln(v, self.kurs.kurs) for stawka, v in vat.items()}
+
+    @property
+    def vat_pln(self) -> Decimal:
+        """Podatek w złotych (suma per stawka); dla PLN równy `vat`."""
+        if self.kurs is None:
+            return self.vat
+        return sum(self.vat_pln_per_stawka().values(), Decimal("0.00"))
 
     @property
     def netto_pln_kpir(self) -> Decimal:

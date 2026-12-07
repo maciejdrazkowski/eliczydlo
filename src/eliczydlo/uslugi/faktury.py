@@ -673,7 +673,9 @@ def wystaw_i_zaksieguj(
                         data_wystawienia=dane.data_wystawienia,
                         nabywca_nip=dane.nabywca.nip,
                         nabywca_nazwa=dane.nabywca.nazwa,
-                        netto=dane.netto,
+                        # KPiR jest w złotych: dla faktury w walucie to przychód po kursie
+                        # art. 11a ustawy o PIT, nie netto w walucie faktury.
+                        netto=dane.netto_pln_kpir,
                         slad_dziennika="faktura_zaksiegowanie",
                     ), kod="faktury.w_zamknietym_miesiacu") from zamkniety
 

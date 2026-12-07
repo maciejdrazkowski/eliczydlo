@@ -143,7 +143,7 @@ def _faktura_z_korekta(conn: sqlite3.Connection, faktura_id: int) -> list[sqlite
 
 
 def _podpowiedz_z_numeru(
-    conn: sqlite3.Connection, kwota_abs: Decimal, numery_w_opisie: list[str]
+    conn: sqlite3.Connection, kwota_abs: Decimal, numery_w_opisie: list[str], waluta: str
 ) -> Kandydat | None:
     """Podpowiedź `niepewne` z numeru w opisie, gdy żadna faktura z opisu
     nie pasuje kwotą. Idzie PRZED podpowiedzią samą kwotą: wpłata z
@@ -160,10 +160,12 @@ def _podpowiedz_z_numeru(
     # trafny: kwota faktycznie inna, ALBO faktura już przypisana gdzie
     # indziej (a to jest istotna informacja, nie szum).
     for numer in numery_w_opisie:
+        # Faktura w innej walucie niż wyciąg nie jest podpowiedzią: jej brutto
+        # nie da się porównać z kwotą wyciągu bez kursu, a program nie zgaduje.
         wiersz = conn.execute(
             f"SELECT id, numer, brutto FROM faktura_sprzedazy "
-            f"WHERE numer = ? AND status IN ({placeholders})",
-            (numer, *_STATUSY_FAKTURY_WYSTAWIONEJ),
+            f"WHERE numer = ? AND waluta = ? AND status IN ({placeholders})",
+            (numer, waluta, *_STATUSY_FAKTURY_WYSTAWIONEJ),
         ).fetchone()
         if wiersz is None:
             continue
@@ -198,7 +200,9 @@ def _podpowiedz_z_numeru(
     return None
 
 
-def _dopasuj_sprzedaz(conn: sqlite3.Connection, kwota_abs: Decimal, opis: str) -> Kandydat | None:
+def _dopasuj_sprzedaz(
+    conn: sqlite3.Connection, kwota_abs: Decimal, opis: str, waluta: str
+) -> Kandydat | None:
     conn.row_factory = sqlite3.Row
     placeholders = ",".join("?" for _ in _STATUSY_FAKTURY_WYSTAWIONEJ)
     # Faktura już przypisana do INNEJ pozycji wyciągu (`faktura_sprzedazy_id
@@ -209,9 +213,9 @@ def _dopasuj_sprzedaz(conn: sqlite3.Connection, kwota_abs: Decimal, opis: str) -
     # przejrzenia, nie zniknąć jako rzekomo rozstrzygnięty.
     kandydaci_kwota = conn.execute(
         f"SELECT id, numer, brutto FROM faktura_sprzedazy "
-        f"WHERE status IN ({placeholders}) AND brutto = ? "
+        f"WHERE status IN ({placeholders}) AND brutto = ? AND waluta = ? "
         f"AND id NOT IN (SELECT faktura_sprzedazy_id FROM wyciag_pozycja WHERE faktura_sprzedazy_id IS NOT NULL)",
-        (*_STATUSY_FAKTURY_WYSTAWIONEJ, str(_zaokr(kwota_abs))),
+        (*_STATUSY_FAKTURY_WYSTAWIONEJ, str(_zaokr(kwota_abs)), waluta),
     ).fetchall()
 
     numery_w_opisie = _numery_faktur_sprzedazy_w_opisie(opis)
@@ -239,7 +243,7 @@ def _dopasuj_sprzedaz(conn: sqlite3.Connection, kwota_abs: Decimal, opis: str) -
         )
 
     if numery_w_opisie:
-        z_numeru = _podpowiedz_z_numeru(conn, kwota_abs, numery_w_opisie)
+        z_numeru = _podpowiedz_z_numeru(conn, kwota_abs, numery_w_opisie, waluta)
         if z_numeru is not None:
             return z_numeru
 
@@ -315,7 +319,7 @@ def _uwaga_o_tytule(wiersz: sqlite3.Row, opis: str, data_waluty: date) -> str:
 
 
 def _dopasuj_zakup(
-    conn: sqlite3.Connection, kwota_abs: Decimal, opis: str, data_waluty: date
+    conn: sqlite3.Connection, kwota_abs: Decimal, opis: str, data_waluty: date, waluta: str
 ) -> Kandydat | None:
     conn.row_factory = sqlite3.Row
     # faktura_zakupu.brutto to TEXT (Decimal, migracja 0009 — wcześniej
@@ -329,9 +333,9 @@ def _dopasuj_zakup(
     # trafić do ręcznego przejrzenia, nie zaklaimować tę samą fakturę ponownie).
     surowi = conn.execute(
         "SELECT id, numer_faktury, sprzedawca_nip, sprzedawca_nazwa, brutto, nr_ksef "
-        "FROM faktura_zakupu WHERE ABS(CAST(brutto AS REAL) - ?) < 0.005 "
+        "FROM faktura_zakupu WHERE ABS(CAST(brutto AS REAL) - ?) < 0.005 AND waluta = ? "
         "AND id NOT IN (SELECT faktura_zakupu_id FROM wyciag_pozycja WHERE faktura_zakupu_id IS NOT NULL)",
-        (float(kwota_abs),),
+        (float(kwota_abs), waluta),
     ).fetchall()
     kandydaci = [w for w in surowi if _zaokr(_dec(w["brutto"])) == _zaokr(kwota_abs)]
     if not kandydaci:
@@ -411,10 +415,33 @@ def _dopasuj_zakup(
     )
 
 
+def _klucz_iban(rachunek: str) -> str:
+    """Ten sam klucz co kolumna `rachunek_bankowy.iban_znormalizowany`
+    (migracja 0026): bez spacji, myślników i kropek, wielkimi, bez prefiksu PL."""
+    bez_znakow = rachunek.replace(" ", "").replace("-", "").replace(".", "").upper()
+    return bez_znakow[2:] if bez_znakow.startswith("PL") else bez_znakow
+
+
+def _waluta_wyciagu(conn: sqlite3.Connection, rachunek_wlasny: str) -> str | None:
+    """Waluta, w jakiej wyciąg podaje kwoty: waluta rachunku własnego z kartoteki.
+    `None` = rachunku nie ma w kartotece albo waluta nieznana. NULL to nie PLN,
+    więc takiej pozycji program nie dopasowuje."""
+    if not rachunek_wlasny.strip():
+        return None
+    wiersz = conn.execute(
+        "SELECT waluta FROM rachunek_bankowy WHERE iban_znormalizowany = ?",
+        (_klucz_iban(rachunek_wlasny),),
+    ).fetchone()
+    return None if wiersz is None else wiersz["waluta"]
+
+
 def dopasuj_pozycje(conn: sqlite3.Connection, pozycja_id: int) -> Kandydat | None:
     """Zwraca propozycję dopasowania dla jednej pozycji wyciągu — albo
     `None`, gdy program nie ma żadnego kandydata. NIE zapisuje niczego do
-    bazy (patrz `dopasuj_wszystkie` dla wersji zapisującej "pewne")."""
+    bazy (patrz `dopasuj_wszystkie` dla wersji zapisującej "pewne").
+
+    Kwota wyciągu porownywana jest tylko z fakturą w TEJ SAMEJ walucie co
+    rachunek własny. Brak waluty rachunku to odmowa: nie zgadujemy PLN."""
     conn.row_factory = sqlite3.Row
     pozycja = conn.execute("SELECT * FROM wyciag_pozycja WHERE id = ?", (pozycja_id,)).fetchone()
     if pozycja is None:
@@ -423,13 +450,16 @@ def dopasuj_pozycje(conn: sqlite3.Connection, pozycja_id: int) -> Kandydat | Non
         )
 
     kwota = _dec(pozycja["kwota"])
+    if kwota == 0:
+        return None  # nic do dopasowania (patrz README, sekcja idempotencji)
+    waluta = _waluta_wyciagu(conn, pozycja["rachunek_wlasny"])
+    if waluta is None:
+        return None
     opis = pozycja["opis"] or ""
     data_waluty = date.fromisoformat(pozycja["data_waluty"])
     if kwota > 0:
-        return _dopasuj_sprzedaz(conn, kwota, opis)
-    if kwota < 0:
-        return _dopasuj_zakup(conn, -kwota, opis, data_waluty)
-    return None  # kwota == 0 — nic do dopasowania (patrz README, sekcja idempotencji)
+        return _dopasuj_sprzedaz(conn, kwota, opis, waluta)
+    return _dopasuj_zakup(conn, -kwota, opis, data_waluty, waluta)
 
 
 def _wiersze_nierozliczone(conn: sqlite3.Connection, *, okres: str | None = None) -> list[sqlite3.Row]:

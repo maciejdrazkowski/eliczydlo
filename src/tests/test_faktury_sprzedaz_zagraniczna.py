@@ -15,8 +15,17 @@ from lxml import etree
 
 from eliczydlo.bledy import BladFormularzaFakturyError
 from eliczydlo.core.xsd import WalidatorXSD
+from eliczydlo.faktury import wizualizacja
 from eliczydlo.faktury.fa3 import buduj_fa3
-from eliczydlo.faktury.model import DaneFaktury, KursNbp, Podmiot, PozycjaFaktury, dzien_kursu_vat
+from eliczydlo.faktury.model import (
+    DaneFaktury,
+    KursNbp,
+    Podmiot,
+    PozycjaFaktury,
+    dzien_kursu_pit,
+    dzien_kursu_vat,
+)
+from eliczydlo.faktury.wizualizacja import generuj_pdf
 from eliczydlo.klienci.formularze_faktury import (
     PolaFaktury,
     WierszPozycji,
@@ -50,11 +59,12 @@ _NABYWCA_SPOZA_UE = Podmiot(
     kod_kraju="US",
     rodzaj_id="nr_id",
 )
+# Wystawienie 25.08.2026 (wtorek): kurs z ostatniego dnia roboczego przed nim, czyli 24.08.
 _KURS_VAT = KursNbp(
-    waluta="EUR", kurs=Decimal("4.2500"), tabela="171/A/NBP/2026", data_publikacji=date(2026, 8, 20)
+    waluta="EUR", kurs=Decimal("4.2500"), tabela="171/A/NBP/2026", data_publikacji=date(2026, 8, 24)
 )
 _KURS_PIT = KursNbp(
-    waluta="EUR", kurs=Decimal("4.2600"), tabela="172/A/NBP/2026", data_publikacji=date(2026, 8, 20)
+    waluta="EUR", kurs=Decimal("4.2600"), tabela="172/A/NBP/2026", data_publikacji=date(2026, 8, 24)
 )
 
 
@@ -98,6 +108,43 @@ def walidator() -> WalidatorXSD:
     return WalidatorXSD(_XSD_SCIEZKA)
 
 
+def test_identyfikator_na_pdf_nabywcy_z_ue_to_numer_vat_ue_z_prefiksem():
+    assert wizualizacja._identyfikator(_NABYWCA_UE) == (
+        "NR VAT UE",
+        f"{_NABYWCA_UE.kod_kraju}{_NABYWCA_UE.nip}",
+    )
+    assert wizualizacja._identyfikator(_NABYWCA_SPOZA_UE) == ("NR ID", _NABYWCA_SPOZA_UE.nip)
+    assert wizualizacja._identyfikator(_SPRZEDAWCA) == ("NIP", _SPRZEDAWCA.nip)
+
+
+def test_naglowek_kwoty_w_walucie_ma_kod_a_dla_pln_zostaje_bez_zmian():
+    assert wizualizacja._z_waluta("NETTO", "EUR") == "NETTO EUR"
+    assert wizualizacja._z_waluta("NETTO", "PLN") == "NETTO"
+
+
+def test_wdt_nie_ma_vat_w_zlotych_a_kwoty_zostaja_w_walucie():
+    dane = _faktura(pozycje=(_poz("0 WDT", "1000.00"),))
+
+    assert dane.netto == Decimal("1000.00")
+    assert dane.brutto == Decimal("1000.00")
+    assert dane.vat_pln == Decimal("0")
+
+
+def test_pdf_faktury_wdt_w_eur_powstaje_z_numerem_vat_ue(tmp_path):
+    sciezka = generuj_pdf(
+        _faktura(pozycje=(_poz("0 WDT", "1000.00"),)),
+        b"<Faktura>tresc</Faktura>",
+        srodowisko="test",
+        nr_ksef=None,
+        sciezka_wyjsciowa=tmp_path / "FV_2026_1.pdf",
+    )
+
+    tresc = sciezka.read_bytes()
+    assert tresc[:5] == b"%PDF-"
+    assert tresc.rstrip().endswith(b"%%EOF")
+    assert sciezka.stat().st_size > 1000
+
+
 def test_kurs_nbp_odrzuca_pln_i_zly_numer_tabeli():
     with pytest.raises(ValueError, match="waluty obcej"):
         KursNbp(waluta="PLN", kurs=Decimal("1"), tabela="171/A/NBP/2026", data_publikacji=date(2026, 8, 20))
@@ -135,6 +182,48 @@ def test_kurs_vat_opublikowany_w_dniu_obowiazku_to_odmowa():
     )
     with pytest.raises(ValueError, match="art. 31a"):
         _faktura(pozycje=(_poz("0 WDT", "100.00"),), kurs=z_dnia_obowiazku)
+
+
+def test_dzien_kursu_vat_to_ostatni_dzien_roboczy_przed_obowiazkiem():
+    # art. 31a ust. 1: 7.12.2026 to poniedziałek, dzień roboczy przed nim to piątek 4.12.
+    assert dzien_kursu_vat(date(2026, 12, 7), date(2026, 12, 7), usluga_budowlana=False) == date(2026, 12, 4)
+    # Dostawa 1.12 (wtorek), faktura 10.12: obowiązek 1.12, kurs z poniedziałku 30.11.
+    assert dzien_kursu_vat(date(2026, 12, 1), date(2026, 12, 10), usluga_budowlana=False) == date(2026, 11, 30)
+    # Usługa budowlana: obowiązek z wystawieniem faktury (art. 19a ust. 5 pkt 3 lit. a), 10.12 -> kurs 9.12.
+    assert dzien_kursu_vat(date(2026, 12, 1), date(2026, 12, 10), usluga_budowlana=True) == date(2026, 12, 9)
+    # art. 31a ust. 2: faktura 3.12 wystawiona przed dostawą 10.12 -> kurs z dnia roboczego przed 3.12, czyli 2.12.
+    assert dzien_kursu_vat(date(2026, 12, 10), date(2026, 12, 3), usluga_budowlana=False) == date(2026, 12, 2)
+
+
+def test_dzien_kursu_pomija_swieta_ustawowe():
+    # 6.01.2027 (Trzech Króli) to święto: dzień roboczy przed 7.01.2027 (czwartek) to wtorek 5.01.
+    assert dzien_kursu_vat(date(2027, 1, 7), date(2027, 1, 7), usluga_budowlana=False) == date(2027, 1, 5)
+    assert dzien_kursu_pit(date(2027, 1, 7), date(2027, 1, 7)) == date(2027, 1, 5)
+
+
+def test_kurs_musi_pochodzic_z_ostatniego_dnia_roboczego_vat_i_kpir():
+    z_piatku = KursNbp(
+        waluta="EUR", kurs=Decimal("4.2500"), tabela="235/A/NBP/2026", data_publikacji=date(2026, 12, 4)
+    )
+    z_czwartku = KursNbp(
+        waluta="EUR", kurs=Decimal("4.2500"), tabela="234/A/NBP/2026", data_publikacji=date(2026, 12, 3)
+    )
+    poz = (_poz("0 WDT", "100.00"),)
+    dane = _faktura(
+        pozycje=poz, kurs=z_piatku, kurs_pit=z_piatku,
+        data=date(2026, 12, 7), data_sprzedazy=date(2026, 12, 7),
+    )
+    assert dane.netto_pln == Decimal("425.00")
+    with pytest.raises(ValueError, match="art. 31a"):
+        _faktura(
+            pozycje=poz, kurs=z_czwartku, kurs_pit=z_piatku,
+            data=date(2026, 12, 7), data_sprzedazy=date(2026, 12, 7),
+        )
+    with pytest.raises(ValueError, match="art. 11a"):
+        _faktura(
+            pozycje=poz, kurs=z_piatku, kurs_pit=z_czwartku,
+            data=date(2026, 12, 7), data_sprzedazy=date(2026, 12, 7),
+        )
 
 
 def test_wdt_wymaga_nabywcy_z_vat_ue():
@@ -207,10 +296,10 @@ def _pola(**nadpisania: Any) -> PolaFaktury:
         nabywca_rodzaj_id="vat_ue",
         kurs_vat="4.2500",
         tabela_vat="171/A/NBP/2026",
-        data_publikacji_vat="2026-08-20",
+        data_publikacji_vat="2026-08-24",
         kurs_pit="4.2600",
         tabela_pit="172/A/NBP/2026",
-        data_publikacji_pit="2026-08-20",
+        data_publikacji_pit="2026-08-24",
     )
     domyslne.update(nadpisania)
     return PolaFaktury(**domyslne)
@@ -256,9 +345,9 @@ def test_numer_vat_ue_z_prefiksem_kraju_to_odmowa():
 
 
 def test_kurs_vat_z_dnia_sprzedazy_przy_pozniejszej_fakturze_to_odmowa():
-    # Sprzedaż 20.08, faktura 25.08: dzień kursu VAT to 20.08 (wcześniejsza data),
-    # więc tabela opublikowana 20.08 jest odrzucona, a tabela z 19.08 przechodzi.
-    assert dzien_kursu_vat(date(2026, 8, 20), date(2026, 8, 25)) == date(2026, 8, 20)
+    # Sprzedaż 20.08, faktura 25.08: obowiązek powstaje 20.08 (art. 19a ust. 1), więc
+    # kurs pochodzi z dnia roboczego przed 20.08, czyli 19.08. Tabela z 20.08 jest odrzucona.
+    assert dzien_kursu_vat(date(2026, 8, 20), date(2026, 8, 25), usluga_budowlana=False) == date(2026, 8, 19)
     z_dnia_sprzedazy = KursNbp(
         waluta="EUR", kurs=Decimal("4.2500"), tabela="161/A/NBP/2026", data_publikacji=date(2026, 8, 20)
     )

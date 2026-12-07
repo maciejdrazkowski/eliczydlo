@@ -46,11 +46,12 @@ from fastapi import APIRouter, Depends, Form, HTTPException, Query, Request
 from fastapi.responses import Response
 from markupsafe import Markup
 
-from eliczydlo.bledy import (
-    BladFormularzaFakturyError,
-    KolejkaError,
+from eliczydlo.bledy import BladFormularzaFakturyError, KolejkaError
+from eliczydlo.faktury.model import (
+    STAWKI_DOPUSZCZONE,
+    dzien_powstania_kursu_pit,
+    dzien_powstania_kursu_vat,
 )
-from eliczydlo.faktury.model import STAWKI_DOPUSZCZONE, dzien_kursu_pit, dzien_kursu_vat
 from eliczydlo.klienci import polecenia
 from eliczydlo.rejestr_vat.model import OPISY_GTU
 from eliczydlo.uslugi import kolejka
@@ -244,11 +245,12 @@ def pobierz_kurs_nbp(
     waluta: str = Form(""),
     data_wystawienia: str = Form(""),
     data_sprzedazy: str = Form(""),
+    usluga_budowlana: str = Form("nie"),
 ) -> Response:
     """Kurs NBP do kursu VAT albo KPiR: ZLECENIE workerowi (strona nie ma sieci).
-    Dzień szukania wyznacza domena, tak samo jak w oknie: `dzien_kursu_vat` dla VAT
-    (art. 31a ust. 1 ustawy o VAT) i `dzien_kursu_pit` dla KPiR (art. 11a ust. 1 ustawy
-    o PIT). Wynik to propozycja do RĘCZNEGO przepisania w polach kursu: trasa nie
+    Dzień szukania wyznacza domena, tak samo jak w oknie: `dzien_powstania_kursu_vat`
+    dla VAT (art. 31a ust. 1 i 2 ustawy o VAT) i `dzien_powstania_kursu_pit` dla KPiR
+    (art. 11a ust. 1 ustawy o PIT). Usługa budowlana przesuwa obowiązek na datę wystawienia. Wynik to propozycja do RĘCZNEGO przepisania w polach kursu: trasa nie
     dotyka plól formularza."""
     token = operacje.sprawdz_token(token_kurs_nbp)
     kod = waluta.strip().upper()
@@ -268,10 +270,16 @@ def pobierz_kurs_nbp(
             blad="Podaj datę wystawienia i datę sprzedaży, żeby wyznaczyć dzień kursu.",
             status=400,
         )
+    if usluga_budowlana not in ("tak", "nie"):
+        return fragment_zadania(
+            request, None, blad="Pole „usługa budowlana” ma wartość tak albo nie.", status=400
+        )
     if rodzaj == "vat":
-        dzien = dzien_kursu_vat(sprzedaz, wystawienie)
+        dzien = dzien_powstania_kursu_vat(
+            sprzedaz, wystawienie, usluga_budowlana=usluga_budowlana == "tak"
+        )
     else:
-        dzien = dzien_kursu_pit(sprzedaz, wystawienie)
+        dzien = dzien_powstania_kursu_pit(sprzedaz, wystawienie)
     with otworz(request, EKRAN) as kon:
         try:
             zadanie = kolejka.zlec(
