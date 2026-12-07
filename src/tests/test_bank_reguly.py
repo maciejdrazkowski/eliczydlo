@@ -829,22 +829,21 @@ def test_zus_kwota_zdrowotnej_rowna_przelewowi_jest_dozwolona(cfg, conn):
 
 
 def test_stala_skladka_zdrowotna_w_trzech_miesiacach_daje_trzy_wplaty(cfg, conn):
-    """HIGH 1 recenzji 3: ta sama kwota składki zdrowotnej co miesiąc to osobne wpłaty za
-    różne okresy. Bliskość wymaga tego samego okresu albo kwoty i daty naraz, więc zgodna
-    kwota z poprzedniego miesiąca nie odmawia zatwierdzenia. Przed poprawką drugie
-    zatwierdzenie odmawiało `bank.wplata_bliska`."""
-    for okres, data_waluty, opis in (
-        ("2026-09", "2026-10-07", "ZUS składki za 09.2026"),
-        ("2026-10", "2026-11-07", "ZUS składki za 10.2026"),
-        ("2026-11", "2026-12-07", "ZUS składki za 11.2026"),
-    ):
-        pozycja_id = _pozycja(
-            conn, kwota=Decimal("-314.96"), opis=opis, rachunek=NRS_CYFRY, data_waluty=data_waluty
+    """HIGH 1 recenzji 3: składka zdrowotna jest stała co miesiąc. Wpłaty wpisane ręcznie za
+    poprzednie miesiące (niepowiązane z wyciągiem) mają tę samą kwotę, ale inne daty i okresy,
+    więc nie są bliskie przelewowi za kolejny miesiąc. Przed poprawką zatwierdzenie odmawiało
+    `bank.wplata_bliska`. Zatwierdzone wpłaty są dowiązane do pozycji, więc tej sytuacji nie odtwarzają."""
+    for okres, data in (("2026-09", date(2026, 10, 7)), ("2026-10", date(2026, 11, 7))):
+        wplaty.zapisz(
+            conn, rodzaj=wplaty.RODZAJ_SKLADKA_ZDROWOTNA, data_wplaty=data, okres=okres, kwota=Decimal("200.00")
         )
-        wynik = uslugi_bank.zatwierdz_propozycje(
-            cfg, conn, pozycja_id, kontekst=_kontekst(f"zdrowotna {okres}"), okres=okres, kwota_zdrowotnej="200,00"
-        )
-        assert wynik.wplata_id is not None and wynik.okres == okres
+    pozycja_id = _pozycja(
+        conn, kwota=Decimal("-314.96"), opis="ZUS składki za 11.2026", rachunek=NRS_CYFRY, data_waluty="2026-12-07"
+    )
+    wynik = uslugi_bank.zatwierdz_propozycje(
+        cfg, conn, pozycja_id, kontekst=_kontekst("zdrowotna listopad"), okres="2026-11", kwota_zdrowotnej="200,00"
+    )
+    assert wynik.wplata_id is not None and wynik.okres == "2026-11" and wynik.dowiazana is False
     wiersze = wplaty.lista(conn, rodzaj=wplaty.RODZAJ_SKLADKA_ZDROWOTNA)
     assert sorted(w.okres for w in wiersze) == ["2026-09", "2026-10", "2026-11"]
     assert all(w.kwota == Decimal("200.00") for w in wiersze)
@@ -924,8 +923,9 @@ def test_cofniecie_usuwa_wplate_utworzona_i_ponowne_zatwierdzenie_daje_dwadziesc
     assert len(wiersze) == 1
     assert wiersze[0].kwota == Decimal("20.00")
     assert ponowne.wplata_id == wiersze[0].id
+    # Wpłata ma datę 2026-12-07 (waluta pozycji), więc mieści się w sumie do grudnia, nie do listopada.
     assert wplaty.suma_zaplacona_do_miesiaca(
-        conn, rodzaj=wplaty.RODZAJ_SKLADKA_ZDROWOTNA, rok=2026, do_miesiaca="2026-11"
+        conn, rodzaj=wplaty.RODZAJ_SKLADKA_ZDROWOTNA, rok=2026, do_miesiaca="2026-12"
     ) == Decimal("20.00")
 
 
