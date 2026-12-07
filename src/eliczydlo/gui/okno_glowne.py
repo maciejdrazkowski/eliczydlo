@@ -49,6 +49,7 @@ from eliczydlo.gui.screens.jpk_kr_pd import EkranJpkKrPd
 from eliczydlo.gui.screens.dokumenty import EkranDokumenty
 from eliczydlo.gui.screens.faktury_sprzedaz import EkranFakturySprzedazy
 from eliczydlo.gui.screens.faktury_zakup import EkranFakturyZakupu
+from eliczydlo.gui.screens.faktury_zaliczkowe import EkranFakturyZaliczkowej
 from eliczydlo.gui.screens.historia import EkranHistoria
 from eliczydlo.gui.screens.import_historii import EkranImportHistorii
 from eliczydlo.gui.screens.kartoteka_placowa import EkranKartotekaPlacowa
@@ -214,6 +215,7 @@ _GRUPY: tuple[Grupa, ...] = (
             Pozycja("Dokumenty miesiąca", "dokumenty", "dokumenty"),
             Pozycja("Faktury sprzedaży", "wysylki", "faktury_sprzedaz"),
             Pozycja("Faktury zakupu", "platnosci", "faktury_zakup"),
+            Pozycja("Faktura zaliczkowa i rozliczeniowa", "platnosci", "faktury_zaliczkowe", TYLKO_KPIR),
         ),
     ),
     Grupa("Bank", "bank", "bank"),
@@ -376,6 +378,7 @@ _CELE_SKRZYNKI: dict[str, str] = {
     "Dokumenty": "dokumenty",
     "Faktury sprzedaży": "faktury_sprzedaz",
     "Faktury zakupu": "faktury_zakup",
+    "Faktura zaliczkowa i rozliczeniowa": "faktury_zaliczkowe",
     "Historia": "historia",
     "Podatki i deklaracje": "podatki",
     "VAT i JPK": "vat_jpk",
@@ -632,6 +635,7 @@ class OknoGlowne(QMainWindow):
         )
         self._ekran_faktury = EkranFakturySprzedazy(cfg, watek, stan)
         self._ekran_faktury_zakupu = EkranFakturyZakupu(cfg, watek, stan)
+        self._ekran_faktury_zaliczkowe = EkranFakturyZaliczkowej(cfg, watek, stan) if kpir else None
         self._ekran_kontrahenci = EkranKontrahenci(cfg, watek)
         self._ekran_import_historii = EkranImportHistorii(cfg, watek)
         self._ekran_srodki_trwale = EkranSrodkiTrwale(cfg, watek)
@@ -701,6 +705,7 @@ class OknoGlowne(QMainWindow):
             "rozliczenie_roczne": self._ekran_rozliczenie_roczne,
             "faktury_sprzedaz": self._ekran_faktury,
             "faktury_zakup": self._ekran_faktury_zakupu,
+            "faktury_zaliczkowe": self._ekran_faktury_zaliczkowe,
             "kontrahenci": self._ekran_kontrahenci,
             "import_historii": self._ekran_import_historii,
             "srodki_trwale": self._ekran_srodki_trwale,

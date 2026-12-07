@@ -299,6 +299,8 @@ _ZAPISY_Z_OPISEM: dict[str, OpisZapisu] = {
     # Odpowiednik `wystaw_fakture` z napisami formularza (ta sama droga co
     # rodzaj kolejki `faktura_wystaw`); klienta KSeF dokłada serwer.
     "wystaw_fakture_z_formularza": OpisZapisu(dokladane_na_serwerze=("http",)),
+    # ZAL i ROZ: odpowiednik z napisami formularza (`faktura_zaliczkowa`); klienta KSeF dokłada serwer.
+    "wystaw_zaliczke_z_formularza": OpisZapisu(dokladane_na_serwerze=("http",)),
     # SMTP: transportu okno nie przesyła (`klient` jest wstrzykiwany w
     # testach, na serwerze połączenie buduje sama usługa), a list wychodzi
     # poza księgę — potwierdzenie na liście niżej.
@@ -358,6 +360,7 @@ WYMAGAJA_POTWIERDZENIA: frozenset[str] = frozenset(
         "wystaw_fakture_z_planu",
         "wznow_plan_faktury",
         "wyslij_jpk_v7k",
+        "wystaw_zaliczke_z_formularza",
         "wyslij_jpk_v7m",
         "zamknij_miesiac",
         "zamknij_rok",
@@ -376,6 +379,8 @@ ZASTEPOWANE_ZDALNIE: Mapping[str, str] = MappingProxyType(
         # `zbuduj_dane` to funkcja (`Callable`): zdalnie idą napisy formularza,
         # a odmowa przed rezerwacją numeru zostaje po stronie usługi.
         "wystaw_fakture": "wystaw_fakture_z_formularza",
+        # ZAL/ROZ: `zbuduj_dane` to `Callable`, zdalnie idą napisy formularza (ta sama droga).
+        "wystaw_zaliczke_lub_rozliczenie": "wystaw_zaliczke_z_formularza",
     }
 )
 

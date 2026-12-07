@@ -1319,6 +1319,10 @@ _R8_FAKTURY_BEZ_BRAMY: dict[str, str] = {
         "krok WEWNĘTRZNY kompozycji `wystaw_i_zaksieguj`, która bramę ma; "
         "osobna brama tutaj byłaby drugą odmową o tym samym"
     ),
+    "zaliczka_z_napisow": (
+        "parsowanie kwoty, stawki i daty zaliczki z napisów formularza (bez zapisu); "
+        "brama toru stoi przy wystawieniu ZAL (`wystaw_zaliczke_lub_rozliczenie`)"
+    ),
     "zaliczki_do_rozliczenia": (
         "odczyt zaliczek ZAL do rozliczenia fakturą ROZ, bez zapisu i bez wpływu "
         "na KPiR; brama stoi przy wystawieniu ROZ (`wystaw`)"
