@@ -242,6 +242,23 @@ def zapisz(
         )
 
 
+def _sprawdz_granice_zmiany_metody(*, poprzednia: str, nowa: str, obowiazuje_od: date) -> None:
+    """Zmiana metody JPK (miesięczna ↔ kwartalna) wchodzi tylko od pierwszego dnia
+    kwartału. Art. 99 ust. 3 ustawy o VAT: przejście na kwartalne składa się po
+    zawiadomieniu do 25. dnia drugiego miesiąca kwartału, a metoda miesięczna wraca
+    od początku kwartału. Start w środku kwartału dałby miesiąc z dniami obu
+    metod, więc zmianę odrzucamy przy zapisie, a nie przy wyliczaniu wpłaty."""
+    if poprzednia == nowa:
+        return
+    if obowiazuje_od.month not in (1, 4, 7, 10) or obowiazuje_od.day != 1:
+        raise NieprawidloweDaneError(
+            f"Zmiana metody JPK ({poprzednia} → {nowa}) od {obowiazuje_od.isoformat()} "
+            "jest możliwa tylko od pierwszego dnia kwartału (1 stycznia, 1 kwietnia, "
+            "1 lipca albo 1 października), bo art. 99 ust. 3 ustawy o VAT zmienia metodę "
+            "od początku kwartału.", kod="podatki.profil"
+        )
+
+
 def zaplanuj_zmiane(
     conn: sqlite3.Connection,
     *,
@@ -270,7 +287,8 @@ def zaplanuj_zmiane(
     with transakcja(conn):
         conn.row_factory = sqlite3.Row
         otwarty = conn.execute(
-            "SELECT id, obowiazuje_od FROM profil_podatkowy WHERE obowiazuje_do IS NULL"
+            "SELECT id, obowiazuje_od, czestotliwosc_jpk FROM profil_podatkowy "
+            "WHERE obowiazuje_do IS NULL"
         ).fetchone()
         if otwarty is not None:
             dzien_domkniecia = obowiazuje_od - timedelta(days=1)
@@ -282,6 +300,11 @@ def zaplanuj_zmiane(
                     f"({poczatek_otwartego.isoformat()}) — data początku nowego profilu "
                     "musi być późniejsza.", kod="podatki.profil"
                 )
+            _sprawdz_granice_zmiany_metody(
+                poprzednia=otwarty["czestotliwosc_jpk"],
+                nowa=czestotliwosc_jpk,
+                obowiazuje_od=obowiazuje_od,
+            )
             conn.execute(
                 "UPDATE profil_podatkowy SET obowiazuje_do = ? WHERE id = ?",
                 (dzien_domkniecia.isoformat(), otwarty["id"]),

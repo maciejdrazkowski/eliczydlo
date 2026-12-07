@@ -14,7 +14,7 @@ from datetime import date
 
 import pytest
 
-from eliczydlo.bledy import KonfiguracjaError, PodatkiError
+from eliczydlo.bledy import KonfiguracjaError, NieprawidloweDaneError, PodatkiError
 from eliczydlo.core import db
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.podatki import profil
@@ -222,6 +222,90 @@ def test_kod_urzedu_dla_okresu_config_pusty_i_brak_profilu_rzuca_konfiguracjaerr
             data_wytworzenia=date(2026, 2, 20),
         )
 
+
+# --- jpk_kwartalny: metoda z dni czynnych, tri-stan, brak zgadywania ---
+
+_OD_DZIALALNOSCI = date(2026, 1, 1)
+
+
+def test_jpk_kwartalny_caly_miesiac_kwartalny_daje_true(conn):
+    _zapisz(conn, obowiazuje_od=date(2026, 1, 1), obowiazuje_do=None, czestotliwosc_jpk="kwartalna")
+
+    assert profil.jpk_kwartalny(conn, "2026-08", _OD_DZIALALNOSCI) is True
+
+
+def test_jpk_kwartalny_caly_miesiac_miesieczny_daje_false(conn):
+    _zapisz(conn, czestotliwosc_jpk="miesieczna")
+
+    assert profil.jpk_kwartalny(conn, "2026-08", _OD_DZIALALNOSCI) is False
+
+
+def test_jpk_kwartalny_zmiana_metody_w_trakcie_miesiaca_daje_none(conn):
+    """Kwartalna do 14.08, miesięczna od 15.08: sierpień ma dni obu metod, więc
+    program nie zgaduje (`None`). Stara reguła `kwartalna wygrywa` gubiła wpłatę
+    cicho; teraz wołający odmawia z komunikatem."""
+    _zapisz(conn, obowiazuje_od=date(2026, 1, 1), obowiazuje_do=date(2026, 8, 14),
+            czestotliwosc_jpk="kwartalna")
+    _zapisz(conn, obowiazuje_od=date(2026, 8, 15), czestotliwosc_jpk="miesieczna")
+
+    assert profil.jpk_kwartalny(conn, "2026-08", _OD_DZIALALNOSCI) is None
+    # Wrzesień jest już w całości miesięczny: metoda jednoznaczna.
+    assert profil.jpk_kwartalny(conn, "2026-09", _OD_DZIALALNOSCI) is False
+
+
+def test_zaplanuj_zmiane_metody_w_srodku_kwartalu_odmawia(conn):
+    """Zmiana metody 15.08 (w trakcie kwartału) odrzucana przy zapisie: art. 99 ust. 3
+    zmienia metodę tylko od początku kwartału. Profil zostaje bez zmian."""
+    _zapisz(conn, obowiazuje_od=date(2026, 1, 1), czestotliwosc_jpk="kwartalna")
+
+    with pytest.raises(NieprawidloweDaneError, match="od pierwszego dnia kwartału"):
+        profil.zaplanuj_zmiane(
+            conn,
+            obowiazuje_od=date(2026, 8, 15),
+            forma_opodatkowania="liniowy",
+            status_vat="czynny",
+            czestotliwosc_jpk="miesieczna",
+            kod_urzedu_skarbowego="1435",
+            nazwa_urzedu="Urząd Skarbowy Warszawa-Śródmieście",
+            adres_urzedu="ul. Marszałkowska 100/102",
+        )
+    assert [p.czestotliwosc_jpk for p in profil.lista(conn)] == ["kwartalna"]
+
+
+def test_zaplanuj_zmiane_metody_od_poczatku_kwartalu_przechodzi(conn):
+    _zapisz(conn, obowiazuje_od=date(2026, 1, 1), czestotliwosc_jpk="kwartalna")
+
+    profil.zaplanuj_zmiane(
+        conn,
+        obowiazuje_od=date(2026, 7, 1),
+        forma_opodatkowania="liniowy",
+        status_vat="czynny",
+        czestotliwosc_jpk="miesieczna",
+        kod_urzedu_skarbowego="1435",
+        nazwa_urzedu="Urząd Skarbowy Warszawa-Śródmieście",
+        adres_urzedu="ul. Marszałkowska 100/102",
+    )
+
+    assert profil.jpk_kwartalny(conn, "2026-08", _OD_DZIALALNOSCI) is False
+
+
+def test_jpk_kwartalny_dzien_bez_profilu_daje_none(conn):
+    """Profil od 15.08 bez wcześniejszego: dni 1–14.08 nie mają profilu, więc
+    metody nie da się rozstrzygnąć (`None`), nie zakłada się miesięcznej."""
+    _zapisz(conn, obowiazuje_od=date(2026, 8, 15), czestotliwosc_jpk="kwartalna")
+
+    assert profil.jpk_kwartalny(conn, "2026-08", _OD_DZIALALNOSCI) is None
+
+
+def test_jpk_kwartalny_dzien_nieczynny_nie_dokleda_metody(conn):
+    """Zwolniony dzień nie ma metody: nie zmienia wyniku. Zwolniony od 15.08 przy
+    kwartalnej przed nim daje `True` (metoda z dni czynnych), a nie `None`."""
+    _zapisz(conn, obowiazuje_od=date(2026, 1, 1), obowiazuje_do=date(2026, 8, 14),
+            czestotliwosc_jpk="kwartalna")
+    _zapisz(conn, obowiazuje_od=date(2026, 8, 15), status_vat="zwolniony",
+            czestotliwosc_jpk="miesieczna")
+
+    assert profil.jpk_kwartalny(conn, "2026-08", _OD_DZIALALNOSCI) is True
 
 # --- czynny_w_okresie: granice okresu, pierwszy i ostatni dzień włącznie ---
 
