@@ -306,7 +306,7 @@ def test_zus_kanaly_bez_falszywych_trafien_a_trafienie_syntetyczne() -> None:
 def test_rss_w_zlym_ukladzie_daje_ostrzezenie() -> None:
     raport = _czujka.Raport()
     zrodla = FikcyjneZrodla()
-    zrodla.dodaj(sprawdz_przepisy.ADRES_RSS_GUS, b"<html><body>nie kanał</body></html>")
+    zrodla.dodaj(sprawdz_przepisy.ADRES_RSS_GUS, "<html><body>nie kanał</body></html>".encode())
     sprawdz_przepisy.sprawdz_rss(raport, zrodla, adres=sprawdz_przepisy.ADRES_RSS_GUS, nazwa="GUS", frazy=sprawdz_przepisy.SLOWA_GUS)
     assert raport.zmiany == []
     assert len(raport.ostrzezenia) == 1 and "nie jest poprawnym XML" in raport.ostrzezenia[0]
