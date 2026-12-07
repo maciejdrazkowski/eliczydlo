@@ -4,7 +4,7 @@ Salda zapisuje import MT940 (`bank_wyciag`).
 `rozjazdy` liczy nad bazą czysty odczyt: otwarcie wyciągu musi być równe
 zamknięciu poprzedniego wyciągu tego samego rachunku. Zgodności salda
 zamknięcia z pozycjami wyciągu nie liczy tu nic: niezgodny plik odrzuca
-parser, zanim cokolwiek trafi do bazy (decyzja właściciela 5). Pozycje CSV
+parser, zanim cokolwiek trafi do bazy (zasada importu, który odrzuca cały plik). Pozycje CSV
 nie mają wyciągu i nie biorą udziału w saldach. Rozstrzygnięta para
 (migracja 0060) nie wraca na listę rozjazdów.
 """

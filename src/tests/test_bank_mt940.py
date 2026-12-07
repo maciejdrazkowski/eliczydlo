@@ -74,7 +74,7 @@ def test_nierozpoznana_pozycja_61_rzuca_wyjatek_z_numerem_linii_i_cytatem():
 
 
 def test_niezgodnosc_salda_zamkniecia_odrzuca_caly_plik():
-    """Decyzja właściciela 5: saldo zamknięcia niezgodne z saldem otwarcia
+    """Saldo zamknięcia niezgodne z saldem otwarcia
     powiększonym o sumę pozycji to błąd PLIKU. Parser rzuca wyjątek przed
     zwróceniem jakiegokolwiek wyciągu, więc import nie zapisze żadnego wiersza."""
     zly = PRZYKLAD_PROSTY.replace("C260930PLN10730,00", "C260930PLN99999,00")

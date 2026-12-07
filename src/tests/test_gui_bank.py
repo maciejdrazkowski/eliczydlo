@@ -838,7 +838,7 @@ def test_propozycje_wpisow_widoczne_na_ekranie_i_niczego_nie_ksieguja_sam(
         assert wiersz.okres == "2026-11"
         assert "mikrorachunkiem" in wiersz.uzasadnienie
         assert "podatek" in ekran._tabela_propozycji.item(0, 3).text()
-        # Bez decyzji właściciela program niczego nie księguje.
+        # Bez zatwierdzenia przez właściciela program niczego nie księguje.
         assert not ekran._przycisk_zatwierdz.isEnabled()
         assert not ekran._przycisk_odrzucz.isEnabled()
         polaczenie = db.polacz(sciezka_bazy)

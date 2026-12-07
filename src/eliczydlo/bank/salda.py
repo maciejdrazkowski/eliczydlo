@@ -66,8 +66,8 @@ class WyciagZBazy:
 
     @property
     def etykieta(self) -> str:
-        """Skrót wyciągu do zdań: `#12`, `#12 (STMT1)` albo
-        `#12 (STMT1, 2026-09-30)`."""
+        """Skrót wyciągu do zdań: numer, numer z identyfikatorem wyciągu albo
+        numer z identyfikatorem i datą zamknięcia."""
         kawalki = [k for k in (self.numer, self.data_zamkniecia) if k]
         if not kawalki:
             return f"#{self.wyciag_id}"

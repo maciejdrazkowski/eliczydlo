@@ -601,8 +601,7 @@ def test_symbole_innych_formularzy_nie_daja_zaliczki(cfg, conn):
 
 
 def test_pozycja_z_decyzja_znika_z_listy_nierozliczonych(cfg, conn):
-    """Decyzja właściciela 3 / uwaga 4: pozycja z decyzją nie zostaje na liście
-    nierozliczonych kroku Bank."""
+    """Pozycja z decyzją nie zostaje na liście nierozliczonych kroku Bank."""
     pozycja_id = _pozycja(conn, kwota=Decimal("-1073.00"), opis="PPL 26M11 / NIP 1122003017", rachunek=MIKRO)
     assert len(uslugi_bank.nierozliczone_pozycje(conn, "2026-11")) == 1
     uslugi_bank.odrzuc_propozycje(cfg, conn, pozycja_id, kontekst=kontekst_testowy("odrzucenie listy"))
@@ -682,7 +681,7 @@ def test_wyciag_bez_pozycji_z_niezgodnym_saldem_jest_odrzucany(cfg, conn, tmp_pa
     assert conn.execute("SELECT COUNT(*) FROM bank_wyciag").fetchone()[0] == 0
 
 
-# --- uwagi 2, 3, 5, 10, 11, 13, 14 i cofnięcie decyzji (decyzja właściciela 1) ---
+# --- uwagi o bliskim dopasowaniu, cofnięcie decyzji i wpłaty dowiązane ---
 
 
 def _wiersz(conn: sqlite3.Connection, pozycja_id: int) -> sqlite3.Row:
@@ -846,10 +845,10 @@ def test_zus_kwota_zdrowotnej_rowna_przelewowi_jest_dozwolona(cfg, conn):
 
 
 def test_stala_skladka_zdrowotna_w_trzech_miesiacach_daje_trzy_wplaty(cfg, conn):
-    """HIGH 1 recenzji 3: składka zdrowotna jest stała co miesiąc. Wpłaty wpisane ręcznie za
-    poprzednie miesiące (niepowiązane z wyciągiem) mają tę samą kwotę, ale inne daty i okresy,
-    więc nie są bliskie przelewowi za kolejny miesiąc. Przed poprawką zatwierdzenie odmawiało
-    `bank.wplata_bliska`. Zatwierdzone wpłaty są dowiązane do pozycji, więc tej sytuacji nie odtwarzają."""
+    """Składka zdrowotna jest stała co miesiąc. Wpłaty wpisane ręcznie za poprzednie miesiące
+    (niepowiązane z wyciągiem) mają tę samą kwotę, ale inne daty i okresy, więc nie są bliskie
+    przelewowi za kolejny miesiąc. Zatwierdzone wpłaty są dowiązane do pozycji, więc tej sytuacji nie
+    odtwarzają (test ma działać na wpłatach ręcznych)."""
     for okres, data in (("2026-09", date(2026, 10, 7)), ("2026-10", date(2026, 11, 7))):
         wplaty.zapisz(
             conn, rodzaj=wplaty.RODZAJ_SKLADKA_ZDROWOTNA, data_wplaty=data, okres=okres, kwota=Decimal("200.00")
@@ -885,9 +884,9 @@ def test_dowiazanie_odmawia_nieprawidlowej_daty_z_formularza(cfg, conn):
 
 
 def test_zatwierdzona_prowizja_nie_daje_problemu_kroku_bank(cfg, conn):
-    """MEDIUM 4 (recenzja 3): zatwierdzona prowizja to klasyfikacja (decyzja właściciela), a nie
-    robota do wykonania. Problem bez obejścia trzymałby status kroku Bank „Wymaga uwagi” na stałe,
-    więc go nie ma. Ślad zostaje w rozstrzygniętych propozycjach jako rodzaj „prowizja”."""
+    """Zatwierdzona prowizja to klasyfikacja, a nie robota do wykonania. Problem bez obejścia trzymałby
+    status kroku Bank „Wymaga uwagi” na stałe, więc go nie ma. Ślad zostaje w rozstrzygniętych
+    propozycjach jako rodzaj „prowizja”."""
     from eliczydlo.uslugi import rozliczenie as uslugi_rozliczenie
 
     bank_reguly.wstaw_regule(conn, wzorzec="prowizja bankowa", rodzaj="prowizja", etykieta="")
@@ -910,12 +909,12 @@ def test_zatwierdz_dopasowanie_pozycji_z_decyzja_odmawia(cfg, conn):
     assert wyjatek.value.kod == "bank.propozycja_rozstrzygnieta"
 
 
-# --- cofnięcie decyzji (decyzja właściciela 1, uwaga 1 i 4) ---
+# --- cofnięcie decyzji ---
 
 
 def test_cofniecie_usuwa_wplate_utworzona_i_ponowne_zatwierdzenie_daje_dwadziescia(cfg, conn):
-    """Skutek z decyzji właściciela: zatwierdzenie 200,00, cofnięcie, ponowne zatwierdzenie 20,00.
-    W ewidencji zostaje wyłącznie wpłata 20,00, nie 200,00 i nie suma obu."""
+    """Zatwierdzenie 200,00, cofnięcie, ponowne zatwierdzenie 20,00. W ewidencji zostaje wyłącznie
+    wpłata 20,00, nie 200,00 i nie suma obu."""
     pozycja_id = _pozycja(
         conn, kwota=Decimal("-314.96"), opis="ZUS składki za 11.2026", rachunek=NRS_CYFRY, data_waluty="2026-12-07"
     )
@@ -940,7 +939,7 @@ def test_cofniecie_usuwa_wplate_utworzona_i_ponowne_zatwierdzenie_daje_dwadziesc
     assert len(wiersze) == 1
     assert wiersze[0].kwota == Decimal("20.00")
     assert ponowne.wplata_id == wiersze[0].id
-    # Wpłata ma datę 2026-12-07 (waluta pozycji), więc mieści się w sumie do grudnia, nie do listopada.
+    # Wpłata ma datę wpłaty z dnia waluty pozycji, więc mieści się w sumie do grudnia, nie do listopada.
     assert wplaty.suma_zaplacona_do_miesiaca(
         conn, rodzaj=wplaty.RODZAJ_SKLADKA_ZDROWOTNA, rok=2026, do_miesiaca="2026-12"
     ) == Decimal("20.00")
@@ -989,7 +988,7 @@ def test_wplata_z_decyzja_nie_da_sie_usunac_zwyklym_usunieciem(cfg, conn):
     assert bank_reguly.decyzja_pozycji(conn, pozycja_id) is not None
 
 
-# --- bramka usunięcia wpłaty: zamknięty miesiąc i złożone zeznanie (HIGH 2, recenzja 3) ---
+# --- bramka usunięcia wpłaty: złożone zeznanie i potwierdzenie ---
 
 
 def _zloz(conn: sqlite3.Connection, *, kanal: str, rodzaj: str, okres: str, status: str = "przyjete") -> None:
@@ -1169,7 +1168,7 @@ def test_zeznanie_pit28_blokuje_zaliczke_pit_przy_usunieciu_i_zapisie(cfg, conn)
 
 def test_skladka_przy_zlozonym_pit36_skalowym_da_sie_usunac(cfg, conn):
     """Zeznanie skalowe PIT-36 nie odlicza składki zdrowotnej, więc jego złożenie nie blokuje składki.
-    Blokuje ją wyłącznie PIT-36L (LOW 3 recenzji 4)."""
+    Blokuje ją wyłącznie PIT-36L."""
     wplata_id = wplaty.zapisz(
         conn, rodzaj=wplaty.RODZAJ_SKLADKA_ZDROWOTNA, data_wplaty=date(2026, 3, 10), okres="2026-02", kwota=Decimal("200.00")
     )

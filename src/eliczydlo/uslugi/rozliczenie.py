@@ -822,10 +822,9 @@ def _problemy_bank(conn: sqlite3.Connection, okres: str) -> list[Problem]:
 
     Nie blokują — uzasadnienie w docstringu `Problem`.
 
-    Zatwierdzona PROWIZJA znika z tej listy i NIE daje problemu kroku: decyzja
-    właściciela zostawia ją jako klasyfikację bez wpisu KPiR, a problem bez obejścia
-    zawieszałby status kroku Bank na stałe (MEDIUM 4, recenzja 3). Ślad zostaje w
-    rozstrzygniętych propozycjach (rodzaj „prowizja”)."""
+    Zatwierdzona PROWIZJA znika z tej listy i NIE daje problemu kroku: zostaje
+    jako klasyfikacja bez wpisu KPiR, a problem bez obejścia zawieszałby status
+    kroku Bank na stałe. Ślad zostaje w rozstrzygniętych propozycjach (rodzaj „prowizja”)."""
     problemy = [
         Problem(
             kod="bank_nierozliczona_pozycja",
