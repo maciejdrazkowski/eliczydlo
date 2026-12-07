@@ -237,6 +237,9 @@ def spolka_jpk(tmp_path: Path):
         ("400", "RPBVII"),
         ("700", "RPAI_RKAI_POZ"),
         ("860", "BPAVI"),
+        # 800 (kapitał, bilans otwarcia) ma obroty BO, więc musi mieć znacznik. BPBI1 to kapitał
+        # podstawowy w pasywach. Wartość testowa, nie domyślne mapowanie programu.
+        ("800", "BPBI1"),
     ):
         ksiegi.ustaw_znacznik_jpk_kr(conn, kontekst=kontekst, numer=numer, znacznik=znacznik)
     yield cfg, conn, okres_id
@@ -615,7 +618,7 @@ def test_plik_juz_istnieje_odmawia_bez_nadpisz_i_nie_rusza_pliku(spolka_jpk):
     with pytest.raises(KsiegiError) as blad:
         uslugi_jpk_kr_pd.generuj(
             cfg, conn, okres_id, kontekst=kontekst_testowy(_KONTEKST_TESTU),
-            data_wytworzenia=datetime(2026, 3, 1, 9, 0, 0),
+            data_wytworzenia=datetime(2026, 3, 1, 9, 0, 0, tzinfo=UTC),
         )
 
     assert blad.value.kod == "ksiegi.jpk_kr_pd_plik_istnieje"
