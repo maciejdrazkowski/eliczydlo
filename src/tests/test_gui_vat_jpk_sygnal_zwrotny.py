@@ -29,6 +29,7 @@ from pathlib import Path
 import pytest
 from PySide6.QtWidgets import QMessageBox, QWidget
 
+from eliczydlo.core import db
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.gui.kontekst_powloki import KontekstPowloki
 from eliczydlo.gui.screens.vat_jpk import (
@@ -42,6 +43,7 @@ from eliczydlo.gui.screens.vat_jpk import (
 from eliczydlo.gui.stan_aplikacji import StanAplikacji
 from eliczydlo.gui.watek_bazy import WatekBazy
 from eliczydlo.jpk.pkpir import DaneRokuPKPIR, WynikGeneracjiPKPIR
+from tests.conftest import oznacz_profil_vat
 
 NIP_A = "1111111111"
 NIP_B = "9999999999"
@@ -67,8 +69,16 @@ def cfg(tmp_path) -> Konfiguracja:
 def watek(cfg, tmp_path, qapp) -> WatekBazy:
     """Wątek ZBUDOWANY, nieuruchomiony — `run` nigdy nie startuje, więc
     nie ma czego zatrzymywać, a `router_bledow` i sygnał `wynik_gotowy`
-    są gotowe już po konstruktorze."""
-    return WatekBazy(cfg, tmp_path / "test.db")
+    są gotowe już po konstruktorze.
+
+    Baza ma zmigrowany profil VAT (firma miesięczna), bo bez wiersza profilu
+    metoda JPK jest nieznana (reguła 5) i generowanie nie rusza."""
+    sciezka = tmp_path / "test.db"
+    polaczenie = db.polacz(sciezka)
+    db.migruj(polaczenie)
+    oznacz_profil_vat(polaczenie)
+    polaczenie.close()
+    return WatekBazy(cfg, sciezka)
 
 
 @pytest.fixture

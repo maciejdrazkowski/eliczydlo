@@ -35,7 +35,13 @@ from eliczydlo.gui.screens.platnosci_miesiaca import (
     EkranPlatnosciMiesiaca,
 )
 from eliczydlo.gui.watek_bazy import WatekBazy
-from tests.conftest import NIP_TESTOWY, kontekst_testowy, oznacz_podmiot, zasiej_zbieg_tytulow
+from tests.conftest import (
+    NIP_TESTOWY,
+    kontekst_testowy,
+    oznacz_podmiot,
+    oznacz_profil_vat,
+    zasiej_zbieg_tytulow,
+)
 
 ROK = 2026
 OKRES = f"{ROK}-08"
@@ -81,6 +87,7 @@ def conn(tmp_path):
     db.migruj(polaczenie)
     zasiej_zbieg_tytulow(polaczenie)
     oznacz_podmiot(polaczenie)
+    oznacz_profil_vat(polaczenie)
     yield polaczenie
     polaczenie.close()
 
@@ -112,6 +119,7 @@ def _uruchom_watek(qtbot, pomost_zadan, tmp_path, *, kod_urzedu_skarbowego=KOD_U
     db.migruj(conn_setup)
     zasiej_zbieg_tytulow(conn_setup)
     oznacz_podmiot(conn_setup)
+    oznacz_profil_vat(conn_setup)
     conn_setup.close()
 
     watek = WatekBazy(cfg, sciezka_bazy)

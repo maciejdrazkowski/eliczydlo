@@ -31,7 +31,7 @@ from eliczydlo.gui.stan_aplikacji import StanAplikacji
 from eliczydlo.gui.watek_bazy import WatekBazy
 from eliczydlo.kpir import model as kpir_model
 from eliczydlo.rejestr_vat import model as rv
-from tests.conftest import REPO_ROOT, XSD_DIR
+from tests.conftest import REPO_ROOT, XSD_DIR, oznacz_profil_vat
 from tests.test_rejestr_vat_model import _dodaj_fakture_sprzedazy, _dodaj_fakture_zakupu
 from tests.test_jpk_podglad import (
     _UPO as _UPO_TESTOWE,
@@ -111,10 +111,23 @@ def _cfg(tmp_path, **kwargs):
 
 @pytest.fixture
 def watek_gotowy(qtbot, tmp_path, pomost_zadan):
+    yield from _zbuduj_watek_gotowy(qtbot, tmp_path, pomost_zadan, z_profilem=False)
+
+
+@pytest.fixture
+def watek_z_profilem(qtbot, tmp_path, pomost_zadan):
+    """Jak `watek_gotowy`, ale z profilem VAT (miesięczna). Bez profilu metoda
+    JPK jest nieznana i generowanie odmawia, więc testy generacji go biorą."""
+    yield from _zbuduj_watek_gotowy(qtbot, tmp_path, pomost_zadan, z_profilem=True)
+
+
+def _zbuduj_watek_gotowy(qtbot, tmp_path, pomost_zadan, *, z_profilem: bool):
     cfg = _cfg(tmp_path)
     sciezka_bazy = tmp_path / "test.db"
     conn_setup = db.polacz(sciezka_bazy)
     db.migruj(conn_setup)
+    if z_profilem:
+        oznacz_profil_vat(conn_setup)
     conn_setup.close()
 
     watek = WatekBazy(cfg, sciezka_bazy)
@@ -302,9 +315,9 @@ def test_baner_czyta_profil_gdy_istnieje_mimo_innej_wartosci_w_config_toml(
 
 
 def test_generowanie_jpk_v7m_i_wysylka_z_potwierdzeniem(
-    qtbot, tmp_path, watek_gotowy, pomost_zadan, monkeypatch
+    qtbot, tmp_path, watek_z_profilem, pomost_zadan, monkeypatch
 ):
-    cfg, watek = watek_gotowy
+    cfg, watek = watek_z_profilem
     stan = StanAplikacji(rok_domyslny=2026, srodowisko_domyslne="test")
 
     f_sprzedaz = _dodaj_fakture_sprzedazy(
@@ -411,7 +424,7 @@ def _mock_handler_polaczenie_zerwane(request: httpx.Request) -> httpx.Response:
 
 
 def test_wysylka_bez_odpowiedzi_bramki_pokazuje_stan_nierozstrzygniety_i_blokuje_ponowna_probe(
-    qtbot, tmp_path, watek_gotowy, pomost_zadan, monkeypatch
+    qtbot, tmp_path, watek_z_profilem, pomost_zadan, monkeypatch
 ):
     """Stan 6: bramka JPK
     nie odpowiada. `uslugi.jpk.wyslij_v7m_i_zapisz` zostawia
@@ -425,7 +438,7 @@ def test_wysylka_bez_odpowiedzi_bramki_pokazuje_stan_nierozstrzygniety_i_blokuje
     wyłączony, z tooltipem tłumaczącym dlaczego; (4) rejestry VAT
     wygenerowane wcześniej zostają na ekranie bez zmian — dane lokalne
     nie znikają, bo bramka nie odpowiedziała."""
-    cfg, watek = watek_gotowy
+    cfg, watek = watek_z_profilem
     stan = StanAplikacji(rok_domyslny=2026, srodowisko_domyslne="test")
 
     f_sprzedaz = _dodaj_fakture_sprzedazy(
@@ -587,6 +600,7 @@ base_url = "https://api-test.ksef.mf.gov.pl/api/v2"
     sciezka_bazy = tmp_path / "test.db"
     conn_setup = db.polacz(sciezka_bazy)
     db.migruj(conn_setup)
+    oznacz_profil_vat(conn_setup)
     conn_setup.close()
 
     watek = WatekBazy(cfg, sciezka_bazy)
@@ -693,13 +707,13 @@ def test_generowanie_jpk_st_pisze_plik(qtbot, watek_gotowy, pomost_zadan):
 
 
 def test_podglad_jpk_pokazuje_kontrole_p_wobec_k(
-    qtbot, watek_gotowy, pomost_zadan, monkeypatch
+    qtbot, watek_z_profilem, pomost_zadan, monkeypatch
 ):
     """Podgląd czyta PLIK wygenerowany przez program (`jpk_v7m_deklaracja`
     -> sciezka_xml), nie stan bazy: to, co pokaże, jest tym, co pójdzie
     do urzędu. Kontrola zgodności jest częścią tekstu, nie osobnym
     komunikatem."""
-    cfg, watek = watek_gotowy
+    cfg, watek = watek_z_profilem
     stan = StanAplikacji(rok_domyslny=2026, srodowisko_domyslne="test")
 
     f_sprzedaz = _dodaj_fakture_sprzedazy(
