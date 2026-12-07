@@ -571,6 +571,8 @@ def _polecenie_kpir_zaksieguj_zakup(args: argparse.Namespace) -> int:
         return 0
 
     print(f"Zaksięgowano fakturę zakupu id={args.faktura_id} jako kpir_wpis id={wynik.wpis_id}.")
+    if wynik.opis_kosztu:
+        print(f"  {wynik.opis_kosztu}")
     if wynik.rejestr_vat_id is not None:
         print(f"  zasilono rejestr VAT (zakup): rejestr_vat_zakup id={wynik.rejestr_vat_id}")
 
@@ -619,6 +621,7 @@ def _polecenie_kpir_zaksieguj_zakup_zagraniczny(args: argparse.Namespace) -> int
         f"kpir_wpis id={wynik.kpir_wpis_id}, koszt {wynik.koszt_pln} zł "
         f"(netto {wynik.netto_pln} zł)."
     )
+    print(f"  {wynik.opis_kosztu}")
     print(
         f"  import usług w rejestrze VAT {wynik.okres}: {wynik.pola_jpk}, "
         f"VAT należny = naliczony {wynik.podatek_import_pln} zł "

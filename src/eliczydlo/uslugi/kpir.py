@@ -139,6 +139,104 @@ class WynikZaksiegowaniaZakupu:
     wpis_id: int | None
     rejestr_vat_id: int | None
     eksport: list[Path]
+    #: Koszt w KPiR (kol. 12–15); zero dla środka powyżej progu.
+    koszt_w_kpir: Decimal | None
+    #: Netto plus VAT nieodliczony, gdy zakup oznaczono jako środek trwały.
+    wartosc_poczatkowa: Decimal | None
+    wartosc_powyzej_progu: bool
+    #: Jedyny tekst o koszcie dla CLI, okna i strony; `None` przy odfiltrowaniu.
+    opis_kosztu: str | None
+
+
+def opis_kosztu_zakupu(wynik: kpir_model.WynikKsiegowaniaFaktury) -> str:
+    """Zdanie o koszcie zakupu dla CLI, okna i strony (reguła 4: jeden
+    tekst, nie trzy). Ponad próg mówi, co zrobić, i nie obiecuje
+    cofnięcia księgowania, bo program takiej operacji nie ma."""
+    prog = f"{kpir_model.PROG_SRODKA_TRWALEGO:.0f}"
+    koszt = f"Koszt w KPiR: {wynik.koszt_w_kpir:.2f} zł."
+    if not wynik.wartosc_powyzej_progu:
+        return koszt
+    if wynik.wartosc_poczatkowa is not None:
+        wartosc = f"{wynik.wartosc_poczatkowa:.2f}"
+        return (
+            f"{koszt} Wartość początkowa środka {wartosc} zł przekracza {prog} zł "
+            "(art. 22d ust. 1 ustawy o PIT): koszt powstanie odpisami, gdy środek "
+            "zostanie przyjęty w ewidencji środków trwałych "
+            f"(kpir srodek-trwaly przyjmij --wartosc {wartosc}). Do tego czasu "
+            "pozycja zostaje w skrzynce pracy."
+        )
+    return (
+        f"{koszt} Zakup powyżej {prog} zł zaksięgowano w całości, bez oznaczenia "
+        "środka trwałego. Jeśli to środek trwały (art. 22a–22b ustawy o PIT), koszt "
+        "jest zawyżony. Program nie cofa zaksięgowanej faktury; korektę trzeba "
+        "zrobić ręcznie."
+    )
+
+
+@dataclass(frozen=True)
+class ZakupSrodkaDoPrzyjecia:
+    faktura_zakupu_id: int
+    numer_faktury: str
+    sprzedawca_nazwa: str | None
+    data_wystawienia: str
+    #: Netto plus VAT nieodliczony: ta sama liczba, którą zapisano w KPiR.
+    wartosc: Decimal
+
+
+def zakupy_bez_przyjetego_srodka(conn: sqlite3.Connection) -> tuple[ZakupSrodkaDoPrzyjecia, ...]:
+    """Zakupy oznaczone jako środek trwały, których wartość przekracza próg,
+    a w ewidencji nie ma jeszcze środka o dokładnie tej wartości.
+
+    Funkcja tylko czyta stan bazy (skrzynka nic nie mutuje). Zakup ma w KPiR
+    koszt zerowy, bo wszystkie kolumny kosztów są zerami, a wartość liczy się
+    z `rejestr_vat_zakup` (prawo odliczenia i proporcja z chwili księgowania).
+    Każdy środek zamyka co najwyżej jeden zakup, w kolejności dat, a środek
+    przyjęty przed datą faktury nie zamyka go wcale."""
+    wiersze = conn.execute(
+        """
+        SELECT f.id, f.numer_faktury, f.sprzedawca_nazwa, f.data_wystawienia,
+               f.netto, f.vat, r.prawo_do_odliczenia, r.proporcja_odliczenia
+          FROM faktura_zakupu f
+          JOIN rejestr_vat_zakup r ON r.faktura_zakupu_id = f.id
+          JOIN kpir_wpis k ON k.zrodlo_typ = 'faktura_zakupu' AND k.zrodlo_id = f.id
+         WHERE r.srodek_trwaly = 1
+           AND f.zrodlo = 'ksef'
+           AND CAST(f.netto AS REAL) > 0
+           AND CAST(k.kol12_zakup_towarow AS REAL) = 0
+           AND CAST(k.kol13_koszty_uboczne_zakupu AS REAL) = 0
+           AND CAST(k.kol14_wynagrodzenia AS REAL) = 0
+           AND CAST(k.kol15_pozostale_wydatki AS REAL) = 0
+         ORDER BY f.data_wystawienia, f.id
+        """
+    ).fetchall()
+    wolne = [
+        (Decimal(wartosc), data_przyjecia)
+        for wartosc, data_przyjecia in conn.execute(
+            "SELECT wartosc_poczatkowa, data_przyjecia FROM srodek_trwaly ORDER BY data_przyjecia, id"
+        ).fetchall()
+    ]
+    otwarte: list[ZakupSrodkaDoPrzyjecia] = []
+    for faktura_id, numer, sprzedawca, data_wystawienia, netto, vat, prawo, proporcja in wiersze:
+        wartosc = Decimal(netto) + rv_model.vat_nieodliczony(
+            Decimal(vat),
+            prawo,
+            Decimal(proporcja) if proporcja is not None else None,
+        )
+        for indeks, (wartosc_srodka, data_przyjecia) in enumerate(wolne):
+            if wartosc_srodka == wartosc and data_przyjecia >= data_wystawienia:
+                del wolne[indeks]
+                break
+        else:
+            otwarte.append(
+                ZakupSrodkaDoPrzyjecia(
+                    faktura_zakupu_id=faktura_id,
+                    numer_faktury=numer,
+                    sprzedawca_nazwa=sprzedawca,
+                    data_wystawienia=data_wystawienia,
+                    wartosc=wartosc,
+                )
+            )
+    return tuple(otwarte)
 
 
 def _vat_nieodliczony_z_faktury(
@@ -157,12 +255,19 @@ def _vat_nieodliczony_z_faktury(
     if not srodek_trwaly:
         return Decimal("0")
     wiersz = conn.execute(
-        "SELECT zrodlo, vat FROM faktura_zakupu WHERE id = ?", (faktura_zakupu_id,)
+        "SELECT zrodlo, netto, vat FROM faktura_zakupu WHERE id = ?", (faktura_zakupu_id,)
     ).fetchone()
     if wiersz is None or wiersz[0] != "ksef":
         return Decimal("0")
+    if Decimal(wiersz[1]) < 0 or Decimal(wiersz[2]) < 0:
+        raise NieprawidloweDaneError(
+            "Faktura korygująca (ujemna kwota) nie może być oznaczona jako środek "
+            "trwały: program nie liczy wartości początkowej korekty zakupu środka. "
+            "Korektę rozstrzyga się ręcznie.",
+            kod="kpir.korekta_srodka_trwalego",
+        )
     try:
-        return rv_model.vat_nieodliczony(Decimal(wiersz[1]), odliczenie, proporcja)
+        return rv_model.vat_nieodliczony(Decimal(wiersz[2]), odliczenie, proporcja)
     except ValueError as e:
         raise NieprawidloweDaneError(str(e), kod="kpir.blad_rejestru_vat") from e
 
@@ -196,7 +301,7 @@ def zaksieguj_zakup_i_eksportuj(
                 odliczenie=odliczenie,
                 proporcja=proporcja,
             )
-            wpis_id = kpir_model.zaksieguj_fakture_zakupu(
+            ksiegowanie = kpir_model.zaksieguj_fakture_zakupu(
                 conn,
                 faktura_zakupu_id,
                 miesiac=miesiac,
@@ -204,9 +309,15 @@ def zaksieguj_zakup_i_eksportuj(
                 srodek_trwaly=srodek_trwaly,
                 vat_nieodliczony=vat_nieodliczony,
             )
-            if wpis_id is None:
+            if ksiegowanie is None:
                 return WynikZaksiegowaniaZakupu(
-                    wpis_id=None, rejestr_vat_id=None, eksport=[]
+                    wpis_id=None,
+                    rejestr_vat_id=None,
+                    eksport=[],
+                    koszt_w_kpir=None,
+                    wartosc_poczatkowa=None,
+                    wartosc_powyzej_progu=False,
+                    opis_kosztu=None,
                 )
 
             # Zasilenie rejestru VAT — rejestr_vat CZYTA
@@ -224,7 +335,13 @@ def zaksieguj_zakup_i_eksportuj(
 
         eksport = eksportuj_po_zmianie(cfg, conn, int(miesiac[:4]))
         return WynikZaksiegowaniaZakupu(
-            wpis_id=wpis_id, rejestr_vat_id=rv_id, eksport=eksport
+            wpis_id=ksiegowanie.wpis_id,
+            rejestr_vat_id=rv_id,
+            eksport=eksport,
+            koszt_w_kpir=ksiegowanie.koszt_w_kpir,
+            wartosc_poczatkowa=ksiegowanie.wartosc_poczatkowa,
+            wartosc_powyzej_progu=ksiegowanie.wartosc_powyzej_progu,
+            opis_kosztu=opis_kosztu_zakupu(ksiegowanie),
         )
 
 

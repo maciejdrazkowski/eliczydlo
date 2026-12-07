@@ -37,7 +37,7 @@ def _dodaj_wpis_zakupu(conn: sqlite3.Connection, miesiac: str, nr_ksef: str) -> 
     )
     conn.commit()
     faktura_id = db.wymagany_lastrowid(cur)
-    wpis_id = kpir_model.zaksieguj_fakture_zakupu(conn, faktura_id, miesiac=miesiac)
+    wpis_id = kpir_model.zaksieguj_fakture_zakupu(conn, faktura_id, miesiac=miesiac).wpis_id
     assert wpis_id is not None  # sprzedawca "Dostawca" != faktura testowa, nie filtrowana
     return wpis_id
 

@@ -290,7 +290,8 @@ def dodaj_zagraniczna(
                 "wynik": (
                     f"Zaksięgowano jako kpir_wpis id={wynik.kpir_wpis_id}, koszt {wynik.koszt_pln} zł. "
                     f"Import usług w rejestrze VAT {wynik.okres}: {wynik.pola_jpk}, "
-                    f"VAT należny i naliczony {wynik.podatek_import_pln} zł."
+                    f"VAT należny i naliczony {wynik.podatek_import_pln} zł. "
+                    f"{wynik.opis_kosztu}"
                 )
             }
 
@@ -389,7 +390,7 @@ def _opis_zaksiegowania(wynik: Any) -> str:
     zdanie = f"Zaksięgowano jako kpir_wpis id={wynik.wpis_id}."
     if wynik.rejestr_vat_id is not None:
         zdanie += f" Zasilono rejestr VAT (zakup): id={wynik.rejestr_vat_id}."
-    return zdanie
+    return f"{zdanie} {wynik.opis_kosztu}"
 
 
 @router.post("/faktury-zakup/{faktura_id}/zaksieguj")

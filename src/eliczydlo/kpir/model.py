@@ -40,12 +40,14 @@ _KOLUMNY_KOSZTU = {"12", "13", "14", "15"}
 #: netto takiego zakupu nie wchodzi do kolumn kosztów KPiR.
 PROG_SRODKA_TRWALEGO = Decimal("10000")
 
-#: Dopisek do opisu wpisu KPiR, gdy środek jest powyżej progu. Bez przyjęcia
-#: środka do ewidencji koszt nie powstaje wcale, więc dopisek mówi to wprost.
-_OPIS_SRODKA_POWYZEJ_PROGU = (
-    " — środek trwały powyżej progu (art. 22d ust. 1 PIT): koszt tylko odpisami, "
-    "przyjmij go w ewidencji środków trwałych"
-)
+#: Długość pól K_5A i K_6 w JPK_PKPiR(3) (`TZnakowyJPK`, maxLength 256). Opis
+#: wpisu idzie do obu, więc skracana jest nazwa kontrahenta, a nie opis.
+MAKS_OPIS_KPIR = 256
+
+#: Dopisek do opisu wpisu KPiR, gdy środek jest powyżej progu. To fakt bez
+#: polecenia: polecenie dla użytkownika idzie w wyniku operacji
+#: (`uslugi.kpir.opis_kosztu_zakupu`), nie do pliku JPK.
+_OPIS_SRODKA_POWYZEJ_PROGU = " — środek trwały powyżej progu: koszt odpisami"
 
 
 def _dec(wartosc: Any) -> Decimal:
@@ -440,6 +442,35 @@ def zapisz_remanent_poczatkowy(
     return wpis_id
 
 
+@dataclass(frozen=True)
+class WynikKsiegowaniaFaktury:
+    """Co zapisano w KPiR dla jednej faktury zakupu."""
+
+    wpis_id: int
+    #: Kwota w kolumnach kosztów (kol. 12–15). Zero dla środka powyżej progu.
+    koszt_w_kpir: Decimal
+    #: Netto plus VAT nieodliczony, czyli wartość początkowa środka. `None`,
+    #: gdy zakup nie jest oznaczony jako środek trwały.
+    wartosc_poczatkowa: Decimal | None
+    #: Czy wartość przekracza `PROG_SRODKA_TRWALEGO`. Bez oznaczenia środka
+    #: liczone jest samo netto, bo VAT nieodliczony wtedy nie jest znany.
+    wartosc_powyzej_progu: bool
+
+
+def _nazwa_sprzedawcy(row: sqlite3.Row) -> str:
+    return row["sprzedawca_nazwa"] or row["sprzedawca_nip"] or "nieznany"
+
+
+def _opis_zakupu(prefiks: str, nazwa: str, ogon: str) -> str:
+    """Opis wpisu KPiR mieści się w `MAKS_OPIS_KPIR` znakach: skracana jest
+    tylko nazwa kontrahenta. Prefiks i ogon (dopisek o progu, przeliczenie
+    kursu) zostają w całości."""
+    wolne = MAKS_OPIS_KPIR - len(prefiks) - len(ogon)
+    if len(nazwa) > wolne:
+        nazwa = nazwa[: max(wolne - 1, 0)] + "…"
+    return prefiks + nazwa + ogon
+
+
 def zaksieguj_fakture_zakupu(
     conn: sqlite3.Connection,
     faktura_zakupu_id: int,
@@ -448,7 +479,7 @@ def zaksieguj_fakture_zakupu(
     kolumna_kosztu: str = "15",
     srodek_trwaly: bool = False,
     vat_nieodliczony: Decimal = Decimal("0"),
-) -> int | None:
+) -> WynikKsiegowaniaFaktury | None:
     """Księguje jedną fakturę zakupu jako
     wpis KPIR — wpis per faktura, bez zestawień zbiorczych.
 
@@ -534,10 +565,10 @@ def zaksieguj_fakture_zakupu(
                 kwota_netto += _dec(row["vat_obcy_pln"])
         else:
             kwota_netto = _dec(row["netto"])
-        koszt_w_kpir = not (
-            srodek_trwaly and kwota_netto + vat_nieodliczony > PROG_SRODKA_TRWALEGO
-        )
         zero = Decimal("0")
+        wartosc_do_progu = kwota_netto + (vat_nieodliczony if srodek_trwaly else zero)
+        wartosc_powyzej_progu = wartosc_do_progu > PROG_SRODKA_TRWALEGO
+        koszt_w_kpir = not (srodek_trwaly and wartosc_powyzej_progu)
         kwota_kosztu = kwota_netto if koszt_w_kpir else zero
         kol12 = kwota_kosztu if kolumna_kosztu == "12" else zero
         kol13 = kwota_kosztu if kolumna_kosztu == "13" else zero
@@ -546,6 +577,7 @@ def zaksieguj_fakture_zakupu(
         kol16 = kol14 + kol15
         kolumny.waliduj_razem_wydatki(kol14, kol15, kol16)
 
+        ogon_progu = "" if koszt_w_kpir else _OPIS_SRODKA_POWYZEJ_PROGU
         if poza_ksef:
             kol3 = None
             kol5 = row["dostawca_nr_vat"]
@@ -556,18 +588,15 @@ def zaksieguj_fakture_zakupu(
                     f"{_fmt(_dec(row['netto']))} {row['waluta']} × {row['kurs_nbp']} "
                     f"(tabela {row['tabela_nbp']})"
                 )
-            opis_zdarzenia = (
-                f"Import usług — {row['sprzedawca_nazwa']}, faktura {row['numer_faktury']}: "
-                f"{opis_przeliczenia}"
+            opis_zdarzenia = _opis_zakupu(
+                "Import usług — ",
+                _nazwa_sprzedawcy(row),
+                f", faktura {row['numer_faktury']}: {opis_przeliczenia}{ogon_progu}",
             )
         else:
             kol3 = row["nr_ksef"]
             kol5 = f"PL{row['sprzedawca_nip']}" if row["sprzedawca_nip"] else None
-            opis_zdarzenia = (
-                f"Zakup — {row['sprzedawca_nazwa'] or row['sprzedawca_nip'] or 'nieznany'}"
-            )
-        if not koszt_w_kpir:
-            opis_zdarzenia += _OPIS_SRODKA_POWYZEJ_PROGU
+            opis_zdarzenia = _opis_zakupu("Zakup — ", _nazwa_sprzedawcy(row), ogon_progu)
         kolumny.waliduj_regule_5_do_7(kol5, None, None)
 
         lp = _nastepny_lp(conn, rok)
@@ -618,12 +647,17 @@ def zaksieguj_fakture_zakupu(
                 "kpir_wpis_id": wpis_id,
                 "faktura_zakupu_id": faktura_zakupu_id,
                 "kolumna_kosztu": kolumna_kosztu,
-                "kwota_netto": _fmt(kwota_netto),
-                "kwota": _fmt(kwota_kosztu),
+                "kwota": _fmt(kwota_netto),
+                "koszt_w_kpir": _fmt(kwota_kosztu),
                 "srodek_trwaly": srodek_trwaly,
             },
         )
-    return wpis_id
+    return WynikKsiegowaniaFaktury(
+        wpis_id=wpis_id,
+        koszt_w_kpir=kwota_kosztu,
+        wartosc_poczatkowa=wartosc_do_progu if srodek_trwaly else None,
+        wartosc_powyzej_progu=wartosc_powyzej_progu,
+    )
 
 
 def zaksieguj_przychod(
