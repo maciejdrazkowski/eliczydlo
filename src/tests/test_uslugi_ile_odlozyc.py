@@ -49,6 +49,7 @@ from eliczydlo.uslugi import podatki as uslugi_podatki
 from tests.conftest import NIP_TESTOWY, oznacz_podmiot, zasiej_zbieg_tytulow
 from tests.pomocnicze_ile_odlozyc import (
     START_SPOLKI,
+    faktura_z_vatem,
     ustal_kartoteke_cit,
     wplata_klienta,
     zapisz_profil,
@@ -392,6 +393,24 @@ def test_wyplyw_oznaczony_brak_dopasowania_nie_wchodzi_do_rezerwy(tmp_path, conn
     assert any("brak dopasowania" in uwaga and "1 na kwotę 500,00 zł" in uwaga for uwaga in dane.uwagi)
 
 
+def test_faktura_w_walucie_obcej_nie_daje_pewnego_vat(tmp_path, conn):
+    """Faktura w EUR z wpłatą liczbowo równą brutto: kwota VAT jest w walucie faktury,
+    wpłata z wyciągu w złotych, więc zrównanie liczb nic nie dowodzi. VAT ma być
+    „nieznana” z powodem, a nie 230,00 zł."""
+    cfg = _cfg(tmp_path)
+    zapisz_profil(conn)
+    zaksieguj_marzec(conn)
+    conn.execute("UPDATE faktura_sprzedazy SET waluta = 'EUR' WHERE id = 1")
+    wplata_klienta(conn, faktura_id=1)
+    conn.commit()
+
+    dane = uslugi_ile_odlozyc.ile_odlozyc(cfg, conn, "2026-03", dzisiaj=_DZISIAJ)
+
+    assert dane.vat.status == "nieznana"
+    assert "walucie EUR" in dane.vat.powod
+    assert dane.razem.status == "nieznana"
+
+
 def test_wplyw_dopasowany_do_faktury_zakupu_nie_zgasza_razem(tmp_path, conn):
     """Zwrot od dostawcy dopasowany do FAKTURY ZAKUPU (`faktura_zakupu_id`) nie jest
     wpłatą klienta. Bez wyłączenia dałby wiersz bez faktury sprzedaży i
@@ -609,6 +628,21 @@ def test_cit_okres_dluzszy_niz_rok_wplaty_z_tego_samego_okresu_odejmuja_sie(tmp_
         assert cit.roznica_tekst == "brakuje 600,00 zł"
     finally:
         conn.close()
+
+
+def test_rezerwa_spolki_razem_to_vat_bo_pit_i_skladka_nie_dotycza(tmp_path, spolka):
+    """Rezerwa miesiąca społki (ekran `ile_odlozyc`, nie zestawienie): PIT i składka
+    „nie dotyczą”, więc „Odłóż razem” to sam VAT z wpłaty klienta, 230,00 zł. „nie dotyczy”
+    to prawdziwe zero, a nie „nieznana”, więc razem nie gaśnie."""
+    cfg = _cfg_spolki(tmp_path / "spolka")
+    faktura_id = faktura_z_vatem(spolka, numer="FV/2027/1", data="2027-03-10", rok=2027)
+    wplata_klienta(spolka, faktura_id=faktura_id, data="2027-03-20")
+
+    dane = uslugi_ile_odlozyc.ile_odlozyc(cfg, spolka, "2027-03", dzisiaj=date(2027, 3, 25))
+
+    assert dane.vat.kwota == Decimal("230.00")
+    assert dane.pit.status == "nie_dotyczy" and dane.zdrowotna.status == "nie_dotyczy"
+    assert dane.razem.status == "kwota" and dane.razem.kwota == Decimal("230.00")
 
 
 def test_cit_spolki_bez_kartoteki_to_nieznana_nie_zero(tmp_path, spolka):

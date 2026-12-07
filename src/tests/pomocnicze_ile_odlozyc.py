@@ -48,7 +48,13 @@ def zapisz_profil(
     )
 
 
-def faktura_z_vatem(conn: Connection, *, numer: str = "FV/2026/1", data: str = "2026-03-10") -> int:
+def faktura_z_vatem(
+    conn: Connection,
+    *,
+    numer: str = "FV/2026/1",
+    data: str = "2026-03-10",
+    rok: int = 2026,
+) -> int:
     """Faktura netto 1000 zł + VAT 230 zł (23%), z nagłówkową sumą VAT
     wpisaną jak robi to `faktury.wystaw` — rezerwa czyta tę kolumnę."""
     cur = conn.execute(
@@ -57,11 +63,11 @@ def faktura_z_vatem(conn: Connection, *, numer: str = "FV/2026/1", data: str = "
             numer, rok, nr_w_roku, data_wystawienia, data_sprzedazy,
             sprzedawca_nip, nabywca_nip, nabywca_nazwa, nabywca_adres,
             tryb_vat, netto, vat, brutto, status
-        ) VALUES (?, 2026, 1, ?, ?, '1122003017', '1111111111',
+        ) VALUES (?, ?, 1, ?, ?, '1122003017', '1111111111',
                   'Gmina Testowa', 'ul. Testowa 1', 'vat',
                   '1000.00', '230.00', '1230.00', 'przyjeta')
         """,
-        (numer, data, data),
+        (numer, rok, data, data),
     )
     faktura_id = int(cur.lastrowid)
     conn.execute(

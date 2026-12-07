@@ -211,7 +211,12 @@ def _wiersz_faktury(wplaty: list[sqlite3.Row]) -> WierszWplatyKlienta:
     numer = str(pierwsza["numer"]) if pierwsza["numer"] else ""
     vat: Decimal | None
     powod = ""
-    if pierwsza["vat"] in (None, "") or pierwsza["brutto"] in (None, ""):
+    if pierwsza["waluta"] not in (None, "", "PLN"):
+        # Kwota VAT jest w walucie faktury, a wpłata z wyciągu w złotych: ich
+        # zrównanie liczbowe nic nie dowodzi, więc VAT nie jest pewny.
+        vat = None
+        powod = f"faktura {numer} jest w walucie {pierwsza['waluta']}, nie w złotych"
+    elif pierwsza["vat"] in (None, "") or pierwsza["brutto"] in (None, ""):
         vat = None
         powod = "dopasowana faktura nie ma kwoty VAT"
     elif Decimal(str(pierwsza["brutto"])) != suma:
@@ -262,7 +267,7 @@ def _wplaty_klientow(
         """
         SELECT w.id, w.data_waluty, w.kwota, w.faktura_sprzedazy_id,
                w.faktura_zakupu_id,
-               f.numer, f.vat, f.brutto,
+               f.numer, f.vat, f.brutto, f.waluta,
                EXISTS (SELECT 1 FROM wyciag_pozycja_bez_dopasowania AS b
                         WHERE b.pozycja_id = w.id) AS brak_dopasowania
           FROM wyciag_pozycja AS w
@@ -432,6 +437,12 @@ def ile_odlozyc(
             f"{pominiete.oznaczone} na kwotę "
             f"{formatuj_kwote(pominiete.oznaczone_kwota)} zł. Nie są wpłatami "
             "klientów i nie wchodzą do rezerwy."
+        )
+    if not wplaty_klientow:
+        uwagi.append(
+            "Brak wpłat klientów w tym miesiącu: sprawdź, czy wyciąg za ten "
+            "miesiąc został zaimportowany. Zero VAT-u z wyciągów to wynik tylko wtedy, "
+            "gdy wyciąg pokrywa cały miesiąc."
         )
     if pominiete.zakupowe:
         uwagi.append(

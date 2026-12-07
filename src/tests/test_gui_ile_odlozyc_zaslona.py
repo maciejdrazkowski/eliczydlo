@@ -20,6 +20,7 @@ pytest.importorskip("PySide6", reason="test GUI wymaga PySide6 (extras `gui`)")
 pytestmark = pytest.mark.gui
 
 from datetime import date
+from decimal import Decimal
 
 from PySide6.QtWidgets import QMessageBox, QWidget
 
@@ -31,6 +32,12 @@ from eliczydlo.gui.screens.ile_odlozyc import (
     EkranIleOdlozyc,
 )
 from eliczydlo.gui.watek_bazy import WatekBazy
+from eliczydlo.uslugi.ile_odlozyc import (
+    DaneIleOdlozyc,
+    DaneZestawieniaRocznego,
+    Skladnik,
+    WierszZestawienia,
+)
 
 NIP = "1111111111"
 
@@ -116,6 +123,68 @@ def test_blad_jednego_odczytu_nie_zostawia_zaslony_po_obu_bledach(ekran, okna):
     assert ekran._przycisk_pokaz.isEnabled()
     assert ekran._pole_okres.isEnabled()
     assert ekran._zajetosc.isHidden(), "zasłona nie zeszła po obu błędach"
+
+
+def _dane_wplat_marzec() -> DaneIleOdlozyc:
+    """Wynik odczytu wpłat z napisami, które ekran ma pokazać 1:1."""
+    kwota = Skladnik.kwota_z(Decimal("230.00"))
+    zero = Skladnik.kwota_z(Decimal("0"))
+    return DaneIleOdlozyc(
+        okres="2026-03",
+        wplaty=(),
+        vat=kwota,
+        pit=zero,
+        zdrowotna=zero,
+        razem=Skladnik.kwota_z(Decimal("230.00")),
+        uwagi=(),
+    )
+
+
+def _dane_zestawienia() -> DaneZestawieniaRocznego:
+    nie = Skladnik.nie_dotyczy("spółka nie płaci zaliczek PIT")
+    wiersz = WierszZestawienia(
+        nazwa="VAT",
+        nalezne=Skladnik.kwota_z(Decimal("1180.04")),
+        wplacone=Decimal("0"),
+        roznica_tekst="brakuje 1180,04 zł",
+        roznica=Decimal("1180.04"),
+    )
+    return DaneZestawieniaRocznego(
+        rok=2026,
+        do_miesiaca="2026-03",
+        wiersze=(wiersz, wiersz, wiersz, wiersz),
+        uwagi=(),
+    )
+
+
+def test_wynik_wplat_i_blad_zestawienia_zdejmuja_zaslone(ekran, okna):
+    """Wynik wpłat (`_wynik_gotowy`) i błąd zestawienia: po obu zasłona schodzi,
+    a etykieta VAT pokazuje kwotę z wyniku, nie napis z atrapy."""
+    ekran._pole_okres.setText("2026-03")
+    ekran._pokaz()
+
+    ekran._wynik_gotowy(_POL_WPLATY, _dane_wplat_marzec())
+    assert not ekran._zajetosc.isHidden(), "zasłona zeszła po samym wyniku wpłat"
+    assert "230,00 zł" in ekran._etykieta_vat.text()
+
+    ekran._blad_zestawienia(_POL_ZESTAWIENIE, RuntimeError("zestawienie nieobliczalne"))
+    assert ekran._zajetosc.isHidden(), "zasłona nie zeszła po wyniku wpłat i błędzie zestawienia"
+    assert ekran._przycisk_pokaz.isEnabled()
+
+
+def test_blad_wplat_i_wynik_zestawienia_zdejmuja_zaslone(ekran, okna):
+    """Odwrotna kolejność: błąd wpłat, potem wynik zestawienia. Zasłona schodzi
+    po drugim odczycie, wynik zestawienia trafia do etykiety."""
+    ekran._pole_okres.setText("2026-03")
+    ekran._pokaz()
+
+    ekran._blad_wplat(_POL_WPLATY, RuntimeError("okres przed rozpoczęciem działalności"))
+    assert not ekran._zajetosc.isHidden(), "zasłona zeszła przed wynikiem zestawienia"
+
+    ekran._wynik_gotowy(_POL_ZESTAWIENIE, _dane_zestawienia())
+    assert ekran._zajetosc.isHidden(), "zasłona nie zeszła po błędzie wpłat i wyniku zestawienia"
+    assert ekran._przycisk_pokaz.isEnabled()
+    assert ekran._pole_okres.isEnabled()
 
 
 def test_zly_okres_nie_zaklada_zaslony_i_pokazuje_powod(ekran, okna):

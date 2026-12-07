@@ -7,6 +7,9 @@ tu chodzi o to, że strona działa i nic po drodze się nie rozjeżdża.
 
 from __future__ import annotations
 
+import html as html_modul
+import re
+
 import pytest
 
 from eliczydlo.klienci import polecenia
@@ -69,12 +72,55 @@ def test_strona_cli_i_usluga_pokazuja_te_same_kwoty_z_profilem_i_wplata(
     odp = klient.get(f"/ile-odlozyc?okres={OKRES_Z_KWOTAMI}")
 
     assert odp.status_code == 200, odp.text
-    tekst = tekst_strony(odp)
-    for napis in KWOTY_MARCA:
-        assert napis in tekst
+    html_strony = odp.text
+    # Kwota musi stać w swoim kafelku, obok właściwego podpisu. Sam podciąg nie
+    # wystarcza: "230,00 zł" jest też w "1230,00 zł" z tabeli wpłat.
+    for podpis, napis in (
+        ("VAT z dopasowanych wpłat", "230,00 zł"),
+        ("PIT — zaliczka miesiąca", "190,00 zł"),
+        ("Składka zdrowotna", "432,54 zł"),
+        ("Odłóż razem", "852,54 zł"),
+    ):
+        assert _kafelek_z_podpisem(html_strony, podpis) == napis, podpis
+    # Zestawienie roku: wiersz VAT z należnym, wpłaconym i różnicą. Kwoty te same co
+    # w `test_uslugi_ile_odlozyc` (VAT „brakuje 230,00 zł”), tu sprawdzone w tabeli.
+    wiersz_vat = _wiersz_tabeli_zestawienia(html_strony, "VAT")
+    assert wiersz_vat == ["VAT", "230,00 zł", "0,00 zł", "brakuje 230,00 zł"], wiersz_vat
 
     kod, wyjscie = uruchom_cli(podmiot_web, capsys, "podatki", "ile-odlozyc", "--okres", OKRES_Z_KWOTAMI)
 
     assert kod == 0, wyjscie
-    for napis in KWOTY_MARCA:
-        assert napis in wyjscie
+    # CLI: każdy składnik w swoim wierszu, z etykietą w tej samej linii.
+    for etykieta, napis in (
+        ("VAT z dopasowanych wpłat:", "230,00 zł"),
+        ("PIT — zaliczka miesiąca:", "190,00 zł"),
+        ("Składka zdrowotna:", "432,54 zł"),
+        ("Odłóż razem:", "852,54 zł"),
+    ):
+        linia = next(w for w in wyjscie.splitlines() if etykieta in w)
+        assert napis in linia, linia
+    linia_vat = next(w for w in wyjscie.splitlines() if w.lstrip().startswith("VAT ") and "brakuje" in w)
+    assert "230,00 zł" in linia_vat and "brakuje 230,00 zł" in linia_vat, linia_vat
+
+
+def _wiersz_tabeli_zestawienia(html_strony: str, nazwa: str) -> list[str]:
+    """Komórki wiersza tabeli zestawienia, którego pierwsza komórka to `nazwa`."""
+    wiersz = re.search(
+        rf'<tr>\s*<td data-label="Podatek / składka">{re.escape(nazwa)}</td>(.*?)</tr>',
+        html_strony,
+        re.S,
+    )
+    assert wiersz is not None, f"brak wiersza {nazwa!r} w zestawieniu"
+    komorki = re.findall(r"<td[^>]*>(.*?)</td>", wiersz.group(0), re.S)
+    return [html_modul.unescape(re.sub(r"<[^>]+>", "", k)).strip() for k in komorki]
+
+
+def _kafelek_z_podpisem(html_strony: str, podpis: str) -> str:
+    """Tekst `div.wartosc` z kafelka, którego `div.podpis` zaczyna się od `podpis`."""
+    blok = re.search(
+        rf'<div class="podpis">{re.escape(podpis)}.*?<div class="wartosc">(.*?)</div>',
+        html_strony,
+        re.S,
+    )
+    assert blok is not None, f"brak kafelka z podpisem {podpis!r}"
+    return html_modul.unescape(re.sub(r"<[^>]+>", "", blok.group(1))).strip()
