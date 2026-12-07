@@ -325,8 +325,8 @@ def ewidencja(root: etree._Element, dane: DaneOkresuJPK) -> None:
     element(ctrl, "LiczbaWierszySprzedazy", str(len(dane.sprzedaz)))
     element(ctrl, "PodatekNalezny", str(dane.podatek_nalezny))
 
-    for wiersz in dane.zakup:
-        wiersz_zakupu(ewidencja, wiersz)
+    for wiersz_z in dane.zakup:
+        wiersz_zakupu(ewidencja, wiersz_z)
     ctrl_z = etree.SubElement(ewidencja, "ZakupCtrl")
     element(ctrl_z, "LiczbaWierszyZakupow", str(len(dane.zakup)))
     element(ctrl_z, "PodatekNaliczony", str(dane.podatek_naliczony))

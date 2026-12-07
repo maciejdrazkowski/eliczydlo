@@ -785,14 +785,15 @@ class EkranWysylkiMiesiaca(QWidget):
         kwartalna = nazwa_pozycji == "JPK_V7K"
         if kwartalna and self._dane_kwartalu is None:
             return
+        dane_kwartalu = self._dane_kwartalu
         dialog = PotwierdzenieWysylkiJPKDialog(
             okres,
-            self._dane_kwartalu.kwartal_dane if kwartalna else self._dane_jpk,
+            (dane_kwartalu.kwartal_dane if kwartalna and dane_kwartalu is not None else self._dane_jpk),
             srodowisko,
             parent=self,
             forma_prawna=self._cfg.forma_prawna,
             rodzaj="JPK_V7K" if kwartalna else "JPK_V7M",
-            z_deklaracja=(self._dane_kwartalu.z_deklaracja if kwartalna else True),
+            z_deklaracja=(dane_kwartalu.z_deklaracja if kwartalna and dane_kwartalu is not None else True),
         )
         if dialog.exec() != QDialog.DialogCode.Accepted:
             return

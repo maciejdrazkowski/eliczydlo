@@ -1159,7 +1159,7 @@ class EkranVatJpk(QWidget):
     def _wyczysc_stan_wysylki(self) -> None:
         self._etykieta_stan_wysylki.setVisible(False)
         self._etykieta_stan_wysylki.setText("")
-        rodzaj = {True: "JPK_V7K", False: "JPK_V7M"}.get(self._kwartalna, "JPK")
+        rodzaj = "JPK" if self._kwartalna is None else ("JPK_V7K" if self._kwartalna else "JPK_V7M")
         self._przycisk_wyslij.setToolTip(
             f"Wymaga najpierw wygenerowania {rodzaj} dla tego samego okresu."
         )

@@ -70,6 +70,19 @@ def _dane(csrf, **reszta):
 
 def test_widok_okresu_zgadza_sie_z_adapterem_a_wysylka_nie_dotyczy(klient, konto, zegar, ustawienia, baza_ksiegowa):
     zaloguj(klient, zegar)
+    # Wiersz profilu rozstrzyga okres (`jpk_dotyczy_okresu`): bez niego metoda
+    # i wysyłka byłyby nieznane, a nie „nie dotyczy”. Test sprawdza zgodność
+    # widoku z adapterem dla firmy niezarejestrowanej w profilu.
+    podatki_profil.zapisz(
+        baza_ksiegowa,
+        obowiazuje_od=date(2026, 1, 1),
+        status_vat="niezarejestrowany",
+        forma_opodatkowania="liniowy",
+        czestotliwosc_jpk="miesieczna",
+        kod_urzedu_skarbowego="0202",
+        nazwa_urzedu="Urząd Skarbowy Testowy",
+        adres_urzedu="ul. Testowa 1, 00-001 Warszawa",
+    )
     status = polecenia.pobierz_status_vat_biezacy(ustawienia.cfg, baza_ksiegowa, kontekst=_kontekst(ustawienia))
     assert status == "niezarejestrowany"
     odp = klient.get(f"/vat-jpk?okres={OKRES}")

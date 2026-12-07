@@ -90,6 +90,11 @@ _TYLKO_OKNO: dict[Klucz, str] = {
         "wznowienie szkicu faktury w formularzu okna; CLI wystawia fakturę "
         "od razu z argumentów (`faktury wystaw`)"
     ),
+    ("eliczydlo.podatki.profil", "jpk_dotyczy_okresu"): (
+        "stan VAT okresu na ekranie VAT i JPK (`polecenia.stan_metody_jpk`); CLI "
+        "dochodzi do tej samej funkcji przez `rozliczenie` (`uslugi.rozliczenie` "
+        "woła ją wprost przy kroku VAT)"
+    ),
     ("eliczydlo.jpk.dane", "zbierz"): (
         "podgląd danych JPK przed generacją; `jpk v7m` zbiera je sam w "
         "funkcji generującej"

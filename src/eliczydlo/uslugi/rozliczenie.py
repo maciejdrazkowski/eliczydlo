@@ -1204,10 +1204,11 @@ def _problemy_wysylki(conn: sqlite3.Connection, okres: str) -> list[Problem]:
     # nie zmieniał — próba bez wyniku znaczy „wyszliśmy i nie wiemy”, i ta
     # niewiedza blokuje pieczęć niezależnie od tego, jakiego rodzaju plik
     # poszedł (decyzja kroku 5 jak przy V7M).
-    for rodzaj, tabela in (
+    proby: tuple[tuple[str, uslugi_jpk.TabelaProby], ...] = (
         ("JPK_V7M", "proba_wysylki_jpk"),
         ("JPK_V7K", "proba_wysylki_jpk_v7k"),
-    ):
+    )
+    for rodzaj, tabela in proby:
         if uslugi_jpk.nierozstrzygnieta_proba(conn, okres, "prod", tabela=tabela) is None:
             continue
         problemy.append(
@@ -2181,7 +2182,9 @@ def _pozycja_jpk_vat(
     rodzaj = "JPK_V7K" if kwartalna else "JPK_V7M"
     tabela_deklaracji = "jpk_v7k_deklaracja" if kwartalna else "jpk_v7m_deklaracja"
     tabela_wysylki = "jpk_v7k_wysylka" if kwartalna else "jpk_v7m_wysylka"
-    tabela_proby = "proba_wysylki_jpk_v7k" if kwartalna else "proba_wysylki_jpk"
+    tabela_proby: uslugi_jpk.TabelaProby = (
+        "proba_wysylki_jpk_v7k" if kwartalna else "proba_wysylki_jpk"
+    )
     deklaracja = conn.execute(
         f"SELECT sciezka_xml FROM {tabela_deklaracji} WHERE okres = ?", (okres,)
     ).fetchone()
@@ -2785,7 +2788,6 @@ def _platnosci_miesiaca_ksiegi(
     # zero, bo zobowiązania nie ma; kwota „nieznana” natomiast unieważnia
     # całą sumę (myślnik), nie tylko swój wiersz.
     kwota_vat = vat.kwota if vat is not None else Decimal("0")
-    vat_nieznana = vat is not None and vat.kwota is None
 
     # Trzy różne stany, trzy różne sumy:
     # * kwota VAT NIEZNANA — suma z nieznanym składnikiem nie jest sumą,
@@ -2799,7 +2801,7 @@ def _platnosci_miesiaca_ksiegi(
     wplacono_cit_w_sumie = wplacono_cit if cit is not None else Decimal("0")
     razem_ksiegi: Decimal | None = None
     pozostalo_ksiegi: Decimal | None = None
-    if vat_nieznana:
+    if kwota_vat is None:
         razem_tekst = _KWOTA_NIEZNANA
         pozostalo_tekst = _KWOTA_NIEZNANA
     elif cit is None:
@@ -2990,11 +2992,11 @@ def platnosci_miesiaca(
     # kroku 6 spółki.
     razem: Decimal | None = None
     pozostalo: Decimal | None = None
-    if vat is not None and vat.kwota is None:
+    kwota_vat = vat.kwota if vat is not None else Decimal("0")
+    if kwota_vat is None:
         razem_tekst = _KWOTA_NIEZNANA
         pozostalo_tekst = _KWOTA_NIEZNANA
     else:
-        kwota_vat = vat.kwota if vat is not None else Decimal("0")
         razem = wynik.zaliczka_biezaca + wynik.skladka_zdrowotna + kwota_vat
         pozostalo = (
             max(wynik.zaliczka_biezaca - wplacono_pit, Decimal("0"))

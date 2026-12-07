@@ -260,12 +260,17 @@ def _wymagaj_metody_kwartalnej(
         )
 
 
+#: Tabela próby wysyłki: jedna dla JPK_V7M, druga dla JPK_V7K. Nazwa trafia
+#: do SQL, więc zbiór jest zamknięty w typie, a nie w ciągu znaków.
+TabelaProby = Literal["proba_wysylki_jpk", "proba_wysylki_jpk_v7k"]
+
+
 def nierozstrzygnieta_proba(
     conn: sqlite3.Connection,
     okres: str,
     srodowisko: str,
     *,
-    tabela: Literal["proba_wysylki_jpk", "proba_wysylki_jpk_v7k"] = "proba_wysylki_jpk",
+    tabela: TabelaProby = "proba_wysylki_jpk",
 ) -> sqlite3.Row | None:
     """Zwraca ostatnią próbę wysyłki bez zapisanego wyniku na bramce
     `srodowisko` ('test' albo 'prod'), albo `None`.

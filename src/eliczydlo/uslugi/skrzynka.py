@@ -782,11 +782,12 @@ def _reguly_jpk(
         return ()
     metoda = podatki_profil.jpk_kwartalny(conn, okres, cfg.data_rozpoczecia)
     if dotyczy and metoda is True:
-        return (
+        regula = (
             terminarz_model.REGULA_JPK_V7K_KWARTAL
             if int(okres[5:7]) % 3 == 0
             else terminarz_model.REGULA_JPK_V7K_EWIDENCJA
         )
+        return (regula,)
     return (terminarz_model.REGULA_JPK_VAT,)
 
 
