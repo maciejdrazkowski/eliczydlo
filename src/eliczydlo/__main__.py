@@ -5498,6 +5498,34 @@ def _polecenie_bank_propozycje_cofnij(args: argparse.Namespace) -> int:
     return 0
 
 
+def _polecenie_bank_propozycje_decyzje(args: argparse.Namespace) -> int:
+    """`bank propozycje decyzje` — czysty odczyt rozstrzygniętych propozycji;
+    podaje numery pozycji dla `propozycje cofnij`."""
+    from eliczydlo.core.kwoty import formatuj_kwote
+    from eliczydlo.uslugi import bank as uslugi_bank
+
+    cfg, conn = _otworz_baze(args)
+    decyzje = uslugi_bank.decyzje_propozycji(conn, okres=args.okres)
+    if not decyzje:
+        print("Brak rozstrzygniętych propozycji.")
+    for d in decyzje:
+        okres = d.okres if d.okres is not None else "nieznany"
+        rodzaj_wplaty = d.rodzaj_wplaty if d.rodzaj_wplaty is not None else "brak"
+        if d.wplata_id is None:
+            wplata = "bez wpłaty"
+        elif d.wplata_utworzona:
+            wplata = f"wpłata #{d.wplata_id} utworzona"
+        else:
+            wplata = f"wpłata #{d.wplata_id} dowiązana"
+        print(
+            f"pozycja #{d.pozycja_id} z {d.data} — {d.decyzja}, {formatuj_kwote(d.kwota)} zł, "
+            f"okres {okres}, rodzaj wpłaty: {rodzaj_wplaty}, {wplata}"
+        )
+        print(f"  tytuł: {d.opis}")
+    conn.close()
+    return 0
+
+
 def _polecenie_bank_regula_lista(args: argparse.Namespace) -> int:
     from eliczydlo.uslugi import bank as uslugi_bank
 
@@ -10049,6 +10077,13 @@ def _uruchom(argv: list[str] | None = None) -> int:
         "--pozycja", type=int, required=True, help="id pozycji wyciągu"
     )
 
+    bank_propozycje_decyzje_parser = bank_propozycje_sub.add_parser(
+        "decyzje", help="wypisz rozstrzygnięte propozycje (numer pozycji do „propozycje cofnij”)"
+    )
+    bank_propozycje_decyzje_parser.add_argument(
+        "--okres", default=None, metavar="RRRR-MM", help="tylko pozycje z miesiąca daty waluty"
+    )
+
     bank_regula_parser = bank_sub.add_parser(
         "regula", help="reguły tytułów dla pozycji wyciągu bez faktury"
     )
@@ -11298,6 +11333,8 @@ def _uruchom(argv: list[str] | None = None) -> int:
                 return _polecenie_bank_propozycje_odrzuc(args)
             if args.propozycje_polecenie == "cofnij":
                 return _polecenie_bank_propozycje_cofnij(args)
+            if args.propozycje_polecenie == "decyzje":
+                return _polecenie_bank_propozycje_decyzje(args)
         if args.bank_polecenie == "regula":
             if args.regula_polecenie == "lista":
                 return _polecenie_bank_regula_lista(args)

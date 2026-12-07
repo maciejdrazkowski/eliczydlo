@@ -281,6 +281,10 @@ python -m eliczydlo bank propozycje cofnij --pozycja ID
     wpłata tylko dowiązana zostaje w ewidencji, odpięta od pozycji. Ten sam
     skutek daje przycisk „Cofnij decyzję” w oknie i na stronie Banku.
 
+python -m eliczydlo bank propozycje decyzje [--okres RRRR-MM]
+    Wypisuje rozstrzygnięte propozycje (zatwierdzone i odrzucone) z numerem pozycji
+    potrzebnym do `propozycje cofnij`. Czysty odczyt, tak jak ekran Banku.
+
 python -m eliczydlo bank regula lista|dodaj|usun
     Reguły tytułów (`bank_regula`): fragment tytułu -> rodzaj propozycji.
 

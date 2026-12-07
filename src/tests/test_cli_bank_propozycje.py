@@ -168,6 +168,35 @@ def test_cofnij_zatwierdzenie_zus_usuwa_wplate_i_zwraca_pozycje(repo, capsys):
     assert _nierozliczone(repo, "2026-12") == [pozycja_id]
 
 
+def test_decyzje_pokazuje_numer_pozycji_do_cofniecia_i_znika_po_cofnieciu(repo, capsys):
+    pozycja_id = _przygotuj_zus(repo)
+    capsys.readouterr()
+    assert (
+        _uruchom(
+            repo,
+            "bank",
+            "propozycje",
+            "zatwierdz",
+            "--pozycja",
+            str(pozycja_id),
+            "--okres",
+            "2026-11",
+            "--kwota-zdrowotnej",
+            "200,00",
+        )
+        == 0
+    )
+    capsys.readouterr()
+    assert _uruchom(repo, "bank", "propozycje", "decyzje", "--okres", "2026-12") == 0
+    wyjscie = capsys.readouterr().out
+    assert f"pozycja #{pozycja_id} z 2026-12" in wyjscie
+    assert "zatwierdzona" in wyjscie and "utworzona" in wyjscie
+    assert _uruchom(repo, "bank", "propozycje", "cofnij", "--pozycja", str(pozycja_id)) == 0
+    capsys.readouterr()
+    assert _uruchom(repo, "bank", "propozycje", "decyzje", "--okres", "2026-12") == 0
+    assert "Brak rozstrzygniętych propozycji." in capsys.readouterr().out
+
+
 def test_cofnij_bez_decyzji_konczy_sie_bledem(repo, capsys):
     pozycja_id = _przygotuj_podatek(repo)
     capsys.readouterr()
