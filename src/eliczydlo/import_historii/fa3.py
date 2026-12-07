@@ -175,7 +175,7 @@ def czytaj_fa3(zawartosc: bytes, *, sciezka_xsd: Path) -> FakturaZImportu:
             "nie trafiają do rejestru."
         )
 
-    sprzedawca_nip = _tekst(root.find("f:Podmiot1", _NS), "f:DaneIdentyfikacyjne/f:NIP")  # type: ignore[arg-type]
+    sprzedawca_nip = _tekst(root.find("f:Podmiot1", _NS), "f:DaneIdentyfikacyjne/f:NIP")
     nabywca_nip, nabywca_nazwa, nabywca_adres = _podmiot2(root)
 
     netto = _suma_pola(fa, "P_13_")

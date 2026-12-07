@@ -948,6 +948,51 @@ def test_prog_skali_przekroczenie_pokazuje_miesiac_stawki_wyzszej(
     polaczenie.close()
 
 
+def test_prog_skali_zmiana_formy_w_srodku_okresu_daje_brak_pozycji(
+    cfg_jdg: Konfiguracja, tmp_path: Path
+):
+    """Liniowy do maja, skala od czerwca: silnik nie liczy okresu przez dwie
+    formy i zgłasza `PodatkiError` (kod `forma_opodatkowania_nieobslugiwana`).
+    Kontrola ma wtedy zwrócić brak pozycji; wcześniej łapała nieistniejący
+    wyjątek i padała na `AttributeError`."""
+    polaczenie = db.polacz(tmp_path / "zmiana-formy.db")
+    db.migruj(polaczenie)
+    oznacz_podmiot(polaczenie)
+    zasiej_zbieg_tytulow(polaczenie)
+    podatki_profil.zapisz(
+        polaczenie,
+        obowiazuje_od=date(2026, 1, 1),
+        obowiazuje_do=date(2026, 5, 31),
+        forma_opodatkowania="liniowy",
+        status_vat="czynny",
+        czestotliwosc_jpk="miesieczna",
+        kod_urzedu_skarbowego="1435",
+        nazwa_urzedu="Urząd Skarbowy Warszawa-Śródmieście",
+        adres_urzedu="ul. Marszałkowska 100/102",
+    )
+    podatki_profil.zapisz(
+        polaczenie,
+        obowiazuje_od=date(2026, 6, 1),
+        obowiazuje_do=None,
+        forma_opodatkowania="skala",
+        status_vat="czynny",
+        czestotliwosc_jpk="miesieczna",
+        kod_urzedu_skarbowego="1435",
+        nazwa_urzedu="Urząd Skarbowy Warszawa-Śródmieście",
+        adres_urzedu="ul. Marszałkowska 100/102",
+    )
+
+    wynik = kontrole.prog_skali(
+        polaczenie,
+        dzisiaj=date(2026, 7, 20),
+        miesiac_startowy="2026-01",
+        miesiac_docelowy="2026-07",
+    )
+
+    assert wynik is None
+    polaczenie.close()
+
+
 def test_forma_opodatkowania_pierwszy_przychod_w_listopadzie(
     cfg_jdg: Konfiguracja, conn: sqlite3.Connection
 ):

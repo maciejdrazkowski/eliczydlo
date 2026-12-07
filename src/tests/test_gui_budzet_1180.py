@@ -43,7 +43,7 @@ from datetime import date
 from decimal import Decimal
 
 import pytest
-from PySide6.QtWidgets import QWidget
+from PySide6.QtWidgets import QScrollArea, QWidget
 
 from eliczydlo.core import db
 from eliczydlo.core.config import Konfiguracja
@@ -382,4 +382,33 @@ def test_remanenty_tabela_bez_scrolla_poziomego(qtbot, watek_gotowy, pomost_zada
             f"że jego WŁASNY tekst potrzebuje {potrzebne} px — renderowałby "
             f"się ucięty albo pusty"
         )
+    del ramka
+
+
+def test_vat_jpk_tresc_bez_scrolla_poziomego(qtbot, watek_gotowy, arkusz):
+    """Pionowe przewijanie całego ekranu VAT jest dopuszczalne, poziome nie:
+    `minimumSizeHint` ekranu nie mierzy szerokości treści (robi to
+    `QScrollArea` wokół niego), więc mierzymy scroll poziomy tej przewijanki
+    przy realnym budżecie stosu. Pasek okresu z czterema przyciskami podglądu
+    był szerszy niż 928 px, a przewijanie poziome chowałoby „Wyślij do e-bramki”."""
+    cfg, watek, _ = watek_gotowy
+    ekran = EkranVatJpk(cfg, watek, _stan())
+    ramka = _zamkniety_w_ramce(
+        qtbot, ekran, _SZEROKOSC_STOSU_EKRANOW, _BUDZET_WYSOKOSCI_STOSU
+    )
+
+    przewijanie = ekran.findChild(QScrollArea, "vat_jpk_przewijanie")
+    assert przewijanie is not None, "EkranVatJpk nie ma przewijanki całego ekranu"
+    sb = przewijanie.horizontalScrollBar()
+    assert sb.maximum() == 0, (
+        f"ekran VAT i JPK ma scroll poziomy o {sb.maximum()} px przy realnej "
+        f"szerokości stosu ({_SZEROKOSC_STOSU_EKRANOW} px)"
+    )
+    # Treść ma wypełniać przewijankę w poziomie (`widgetResizable`), a nie
+    # zostać przy swoim sizeHint: węższa treść zostawiłaby pusty pas z prawej.
+    tresc = przewijanie.widget()
+    assert tresc.width() >= przewijanie.viewport().width(), (
+        f"treść ekranu VAT ma {tresc.width()} px, a obszar przewijanki "
+        f"{przewijanie.viewport().width()} px: treść nie wypełnia szerokości"
+    )
     del ramka

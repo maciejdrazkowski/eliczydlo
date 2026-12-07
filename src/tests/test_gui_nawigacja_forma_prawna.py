@@ -66,6 +66,7 @@ from eliczydlo.gui.okno_glowne import (
     grupy_nawigacji,
     klucze_ekranow,
     _GRUPY_DOLNE,
+    _KLUCZ_AKTUALIZACJA,
     _KLUCZ_O_PROGRAMIE,
 )
 from eliczydlo.gui.przelaczanie import PrzelacznikPodmiotu
@@ -477,7 +478,7 @@ def test_menu_pod_awatarem_prowadzi_do_istniejacych_ekranow_dla_obu_form(rodzaj)
         pozycja[0]
         for pozycja in _MENU_UZYTKOWNIKA
         if pozycja is not None
-        and pozycja[0] != _KLUCZ_O_PROGRAMIE
+        and pozycja[0] not in (_KLUCZ_O_PROGRAMIE, _KLUCZ_AKTUALIZACJA)
         and pozycja[0] not in klucze
     ]
     assert bez_ekranu == [], (

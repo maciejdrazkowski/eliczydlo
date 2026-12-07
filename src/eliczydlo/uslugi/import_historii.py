@@ -17,6 +17,7 @@ rozstrzyga), ale podgląd go oznacza, żeby właściciel widział, co wchodzi.
 
 from __future__ import annotations
 
+import functools
 import sqlite3
 from collections.abc import Sequence
 from dataclasses import dataclass
@@ -309,7 +310,9 @@ def zatwierdz_faktury_fa3(
                 importowane.append(_wiersz_rejestru(id_wiersza, faktura, sciezka_xml))
                 # Kopia PO zatwierdzeniu: wycofanie transakcji nie zostawia
                 # pliku bez wiersza (ten sam rytm co `faktury.wystaw`).
-                po_zatwierdzeniu(conn, lambda b=zawartosci[wiersz.nazwa_pliku], s=sciezka_xml: _zapisz_kopie(b, s))
+                po_zatwierdzeniu(
+                    conn, functools.partial(_zapisz_kopie, zawartosci[wiersz.nazwa_pliku], sciezka_xml)
+                )
     return WynikZatwierdzenia(importowane=tuple(importowane), pominiete_duplikaty=tuple(pominiete))
 
 
