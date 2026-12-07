@@ -251,9 +251,7 @@ def skrot_rejestru() -> str:
     stronie znaczy dwie różne kompilacje programu i jest odmową rozjazdu
     wersji, nie tolerancją."""
     skrot = hashlib.sha256()
-    for wpis in sorted(
-        (*_DANE, *(f"{modul}:{klasa}|{tryb}" for modul, tryb in _WYJATKI))
-    ):
+    for wpis in sorted((*_DANE, *(f"{opis}|{tryb}" for opis, tryb in _WYJATKI))):
         skrot.update(wpis.encode("utf-8"))
         skrot.update(b"\n")
     return skrot.hexdigest()[:12]
