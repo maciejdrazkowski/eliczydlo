@@ -162,9 +162,9 @@ def tytul_przelewu(symbol: str, okres: str, nip: str) -> str:
     przelewu podatkowego (rodzaj formularza, okres, kwota — kwotę niesie
     osobne pole kodu), w układzie `symbol MM.RRRR NIP nip`: okres
     liczbowy jak w polu „Okres" formularzy bankowych, a nie jak w tytule
-    kroku 6 („VAT-7 za sierpień 2026 / NIP ...", ponad 40 znaków —
-    ucięty do 32 wyglądałby na pomyłkę, przy NIP-ie kończyłby się w
-    połowie numeru). Dłuższy napis to błąd wołającego, nie materiał do
+    kroku 6 („JPK-V7M 26M08 / NIP ..."), który niesie okres w zapisie
+    formularza JPK; ten kod zostaje przy MM.RRRR, jak w polu „Okres”
+    formularzy bankowych. Dłuższy napis to błąd wołającego, nie materiał do
     cięcia."""
     rok, miesiac = okres.split("-")
     return tytul_z_okresem(symbol, f"{miesiac}.{rok}", nip)

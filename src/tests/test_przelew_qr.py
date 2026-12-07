@@ -127,11 +127,11 @@ def test_lancuch_vat_policzony_recznie():
         rachunek=MIKRORACHUNEK,
         kwota=Decimal("230.00"),
         nazwa_odbiorcy="URZĄD SKARBOWY W BOLESŁAWCU",
-        tytul=przelew_qr.tytul_przelewu("VAT-7", "2026-08", NIP_TESTOWY),
+        tytul=przelew_qr.tytul_przelewu("JPK-V7M", "2026-08", NIP_TESTOWY),
     )
     assert lancuch == (
         "|PL|79101000712222112200301700|023000|URZĄD SKARBOWY W"
-        "|VAT-7 08.2026 NIP 1122003017|||"
+        "|JPK-V7M 08.2026 NIP 1122003017|||"
     )
 
 
@@ -265,7 +265,7 @@ def test_png_dekoduje_do_tego_samego_ciagu():
         rachunek=MIKRORACHUNEK,
         kwota=Decimal("230.00"),
         nazwa_odbiorcy="URZĄD SKARBOWY W BOLESŁAWCU",
-        tytul=przelew_qr.tytul_przelewu("VAT-7", "2026-08", NIP_TESTOWY),
+        tytul=przelew_qr.tytul_przelewu("JPK-V7M", "2026-08", NIP_TESTOWY),
     )
     bajty = przelew_qr.png(lancuch)
     assert bajty.startswith(b"\x89PNG\r\n\x1a\n")
