@@ -170,14 +170,16 @@ def _widok(
         # miesiąca, deklaracja kwartalna w pliku za ostatni miesiąc kwartału).
         # Jedno miejsce wiedzy: `podatki.profil.jpk_kwartalny` (tri-stan:
         # True kwartalna, False miesięczna, None — profil nie rozstrzyga).
-        kwartalna = polecenia.czy_metoda_kwartalna(
+        stan = polecenia.stan_metody_jpk(
             kon.cfg, kon.conn, okres, kontekst=kon.kontekst(f"VAT i JPK: metoda za {okres}")
         )
+        kwartalna = {"kwartalna": True, "miesieczna": False}.get(stan)
         widok["kwartalna"] = kwartalna
+        # VAT nie dotyczy za ten okres (profil zwolniony albo niezarejestrowany):
+        # wysyłka wyłączona zdaniem o profilu, nie komunikatem o braku profilu.
+        widok["wysylka_dotyczy"] = stan != "nie_dotyczy"
         if kwartalna:
-            widok["ostrzezenie_v7k"] = polecenia.ostrzezenie_jpk_v7k(
-                kon.cfg, kon.conn, okres, kontekst=kontekst
-            )
+            widok["ostrzezenie_v7k"] = polecenia.ostrzezenie_jpk_v7k(kon.cfg, kon.conn, okres)
             widok["wykluczenia_v7k"] = polecenia.wykluczenia_jpk_v7k()
         widok["ostatni_miesiac_kwartalu"] = int(okres[5:7]) % 3 == 0
         widok["fraza_wysylki"] = f"WYSLIJ JPK {okres}"

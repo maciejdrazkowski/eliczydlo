@@ -327,7 +327,7 @@ def test_generuj_vat_zapisuje_png_i_wpis_dziennika(tmp_path):
         assert wynik.kwota == Decimal("230.00")
         assert wynik.rachunek == MIKRORACHUNEK
         assert wynik.odbiorca == "URZĄD SKARBOWY W"
-        assert wynik.tytul == "VAT-7 08.2026 NIP 1122003017"
+        assert wynik.tytul == "JPK-V7M 08.2026 NIP 1122003017"
         assert wynik.lancuch.startswith("|PL|")
         assert wynik.ostrzezenie == ""  # mikrorachunek wylicza program z NIP-u
         assert wynik.sciezka == (

@@ -61,16 +61,15 @@ ZDANIE_ZATWIERDZENIA = (
 
 #: Symbol formularza w tytule płatności kodu (pole 11, limit 32 znaków),
 #: dla każdego rodzaju wpłaty, którego zobowiązanie umie wyliczyć
-#: `uslugi.rozliczenie.platnosci_miesiaca`. VAT MIESIĘCZNY idzie jako VAT-7
-#: (pinuje test); krok 6 pisze dla tego samego VAT JPK-V7M, więc to rozjazd
-#: do decyzji właściciela, nie zmieniany tutaj. VAT KWARTALNY idzie pod
-#: JPK-V7K, zob. `_tytul_kodu`. PIT-36L i CIT-8 to symbole bankowe z tych
+#: `uslugi.rozliczenie.platnosci_miesiaca`. VAT MIESIĘCZNY idzie pod symbolem
+#: JPK-V7M z `podatki.mikrorachunek` (ten sam, co tytuł kroku 6); VAT KWARTALNY
+#: idzie pod JPK-V7K, zob. `_tytul_kodu`. PIT-36L i CIT-8 to symbole bankowe z tych
 #: samych tytułów kroku 6. Składka zdrowotna
 #: idzie jako „DRA”, jak `symbol_formularza` pozycji składki: ZUS
 #: księguje wpłatę po rachunku składkowym, tytuł jest opisowy.
 _SYMBOLE_RODZAJOW = {
     wplaty.RODZAJ_ZALICZKA_PIT: "PIT-36L",
-    wplaty.RODZAJ_VAT: "VAT-7",
+    wplaty.RODZAJ_VAT: podatki_mikrorachunek.SYMBOL_VAT_MIESIECZNY,
     wplaty.RODZAJ_ZALICZKA_CIT: "CIT-8",
     wplaty.RODZAJ_SKLADKA_ZDROWOTNA: "DRA",
 }
@@ -169,7 +168,7 @@ def _tytul_kodu(
 ) -> str:
     """Tytuł pola 11. Kwartalnik płaci VAT jedną wpłatą za kwartał (art. 103 ust. 2
     ustawy o VAT), więc kod za ostatni miesiąc kwartału niesie symbol JPK-V7K i okres
-    RRKk jak tytuł kroku 6. Bez tego pod VAT-7 za miesiąc urząd księgowałby
+    RRKk jak tytuł kroku 6. Bez tego pod JPK-V7M za miesiąc urząd księgowałby
     wpłatę na inne zobowiązanie."""
     rok, miesiac = int(okres[:4]), int(okres[5:7])
     if rodzaj == wplaty.RODZAJ_VAT and (
@@ -268,6 +267,15 @@ def generuj(
             kod="przelew_qr.okres",
         )
 
+    if (
+        rodzaj == wplaty.RODZAJ_VAT
+        and podatki_profil.jpk_dotyczy_okresu(conn, okres, cfg.data_rozpoczecia) is False
+    ):
+        raise PodatkiError(
+            f"{podatki_profil.TEKST_VAT_NIE_DOTYCZY} Za {okres} nie ma czego "
+            "przelewać — kod QR nie powstanie.",
+            kod="przelew_qr.vat_nie_dotyczy",
+        )
     pozycja = _pozycja(cfg, conn, okres, rodzaj, dzisiaj=dzisiaj)
     if pozycja.kwota is None or pozycja.zaplacono is None:
         raise PodatkiError(

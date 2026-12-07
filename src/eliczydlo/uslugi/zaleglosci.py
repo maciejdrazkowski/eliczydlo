@@ -72,9 +72,9 @@ Rozliczenie kwartalne (profil „czynny” z częstotliwością JPK „kwartalna
 JPK_V7K): plik JPK_V7K jest obowiązkowy za KAŻDY miesiąc kwartału
 (ewidencja; deklaracja kwartalna siedzi w pliku za ostatni miesiąc),
 więc złożenie sprawdza się miesiąc po miesiącu jak przy V7M, tylko po
-rodzaju `JPK_V7K` (art. 99 ust. 2 ustawy o VAT; termin 25. dnia
-kwartału). Wpłata VAT jest JEDNA za cały kwartał, do 25. dnia miesiąca po
-kwartale (art. 103 ust. 2 ustawy o VAT, Dz.U. 2026 poz. 1263): kwota z
+rodzaju `JPK_V7K` (art. 109 ust. 3c ustawy o VAT; termin ewidencji: 25. dnia
+miesiąca NASTĘPUJĄCEGO po każdym miesiącu kwartału). Wpłata VAT jest JEDNA za
+cały kwartał, do 25. dnia miesiąca po kwartale (art. 103 ust. 2 ustawy o VAT, Dz.U. 2026 poz. 1263): kwota z
 P_51 deklaracji kwartalnej (`jpk.dane.zbierz_kwartal`) sprawdzana jest
 za ostatni miesiąc kwartału; miesiące 1 i 2 wpłaty nie mają.
 
@@ -109,7 +109,6 @@ __all__ = [
     "OBOWIAZEK_SKLADKA_ZDROWOTNA",
     "Zaleglosc",
     "Zaleglosci",
-    "jpk_dotyczy_okresu",
     "zaleglosci",
 ]
 
@@ -160,27 +159,6 @@ class Zaleglosci:
     #: istnieje. Ekran MUSI to pokazać.
     nie_sprawdzono: tuple[Nieustalone, ...]
 
-
-
-def jpk_dotyczy_okresu(
-    conn: sqlite3.Connection, okres: str, od_dzialalnosci: date
-) -> bool | None:
-    """Czy za `okres` trzeba złożyć JPK_V7M: `True`, gdy profil podatkowy
-    mówi „czynny” w pierwszym (od początku działalności) albo w ostatnim
-    dniu okresu — rejestracja w trakcie miesiąca obejmuje cały miesiąc.
-    `None`, gdy profilu brak i statusu nie da się ustalić; wołający NIE
-    zamienia tego na `False` (reguła twarda 5)."""
-    statusy: list[str | None] = []
-    for dzien in podatki_profil.dni_okresu(okres, od_dzialalnosci):
-        try:
-            statusy.append(podatki_profil.obowiazujacy(conn, dzien).status_vat)
-        except PodatkiError:
-            statusy.append(None)
-    if "czynny" in statusy:
-        return True
-    if None in statusy:
-        return None
-    return False
 
 
 
@@ -458,7 +436,7 @@ def zaleglosci(
     for okres, termin in terminarz_model.wystapienia(
         start, wczoraj, terminarz_model.REGULA_JPK_VAT
     ):
-        dotyczy = jpk_dotyczy_okresu(conn, okres, start)
+        dotyczy = podatki_profil.jpk_dotyczy_okresu(conn, okres, start)
         if dotyczy is None:
             nie_sprawdzono.append(
                 Nieustalone(

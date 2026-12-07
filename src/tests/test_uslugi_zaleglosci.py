@@ -232,8 +232,8 @@ def test_przed_wrzesniem_brak_jpk_v7m(tmp_path, conn):
     wynik = uslugi_zaleglosci.zaleglosci(cfg, conn, dzisiaj=date(2026, 9, 30))
 
     assert all(z.obowiazek != "JPK_V7M" for z in wynik.pozycje)
-    assert uslugi_zaleglosci.jpk_dotyczy_okresu(conn, "2026-08", date(2026, 7, 14)) is False
-    assert uslugi_zaleglosci.jpk_dotyczy_okresu(conn, "2026-09", date(2026, 7, 14)) is True
+    assert podatki_profil.jpk_dotyczy_okresu(conn, "2026-08", date(2026, 7, 14)) is False
+    assert podatki_profil.jpk_dotyczy_okresu(conn, "2026-09", date(2026, 7, 14)) is True
 
 
 def test_brak_profilu_to_nie_sprawdzono_a_nie_brak_obowiazku(tmp_path, conn):
@@ -356,7 +356,7 @@ def test_data_rozpoczecia_w_polowie_miesiaca_jpk_dotyczy_pierwszego_okresu(tmp_p
     cfg = _cfg(tmp_path)  # działalność od 2026-07-14
     _profil_vat(conn, od=date(2026, 7, 14), do=None, status_vat="czynny")
 
-    assert uslugi_zaleglosci.jpk_dotyczy_okresu(conn, "2026-07", date(2026, 7, 14)) is True
+    assert podatki_profil.jpk_dotyczy_okresu(conn, "2026-07", date(2026, 7, 14)) is True
 
     wynik = uslugi_zaleglosci.zaleglosci(cfg, conn, dzisiaj=date(2026, 8, 26))
 
@@ -372,10 +372,10 @@ def test_profil_zmieniony_w_trakcie_miesiaca_liczy_sie_po_pierwszym_i_ostatnim_d
     # Wyrejestrowanie 15.10: pierwszy dzień października czynny, ostatni nie.
     _profil_vat(conn, od=date(2026, 10, 15), do=None, status_vat="niezarejestrowany")
 
-    assert uslugi_zaleglosci.jpk_dotyczy_okresu(conn, "2026-08", start) is False
-    assert uslugi_zaleglosci.jpk_dotyczy_okresu(conn, "2026-09", start) is True
-    assert uslugi_zaleglosci.jpk_dotyczy_okresu(conn, "2026-10", start) is True
-    assert uslugi_zaleglosci.jpk_dotyczy_okresu(conn, "2026-11", start) is False
+    assert podatki_profil.jpk_dotyczy_okresu(conn, "2026-08", start) is False
+    assert podatki_profil.jpk_dotyczy_okresu(conn, "2026-09", start) is True
+    assert podatki_profil.jpk_dotyczy_okresu(conn, "2026-10", start) is True
+    assert podatki_profil.jpk_dotyczy_okresu(conn, "2026-11", start) is False
 
 
 def test_vat_nalezny_bez_wplaty_to_zaleglosc_z_kwota_a_wplata_ja_zdejmuje(tmp_path, conn, monkeypatch
@@ -658,15 +658,39 @@ def _profil_kwartalny(conn: sqlite3.Connection) -> None:
     )
 
 
-def test_profil_kwartalny_vat_i_jpk_to_nie_sprawdzono_a_nie_zaleglosc(tmp_path, conn):
+def _rejestr_z_vat_miesiecznym_i_kwartalnym(monkeypatch) -> None:
+    """Miesięczny P_51 (230) i kwartalny P_51 (500) sytuują się tak, że
+    liczenie VAT miesięcznie dałoby INNE pozycje niż kwartalne: wpłata
+    500 za kwartał zamyka zaległość tylko przy liczeniu kwartalnym."""
+    monkeypatch.setattr(
+        uslugi_zaleglosci.jpk_dane,
+        "zbierz",
+        lambda conn, okres: SimpleNamespace(p_51_do_zaplaty=Decimal("230")),
+    )
+    monkeypatch.setattr(
+        uslugi_zaleglosci.jpk_dane,
+        "zbierz_kwartal",
+        lambda conn, okres: SimpleNamespace(
+            kwartal_dane=SimpleNamespace(p_51_do_zaplaty=Decimal("500"))
+        ),
+    )
+
+
+def test_profil_kwartalny_vat_i_jpk_to_nie_sprawdzono_a_nie_zaleglosc(tmp_path, conn, monkeypatch):
     cfg = _cfg(tmp_path)
     _profil_kwartalny(conn)
+    _rejestr_z_vat_miesiecznym_i_kwartalnym(monkeypatch)
     for okres in ("2026-07", "2026-08", "2026-09"):
         _dra(conn, okres)
         # Złożenie JPK_V7K miesiąc po miesiącu jest sprawdzane jako pozycja,
         # więc bez zasiania test widziałby zaległość złożenia, nie wpłatę.
         _jpk_v7k_zlozony(conn, okres)
     _oplac_wszystko(cfg, conn, ["2026-07", "2026-08", "2026-09"])
+    # Jedyna wpłata VAT za kwartał (500), do 25.10, na okres września.
+    wplaty.zapisz(
+        conn, rodzaj=wplaty.RODZAJ_VAT, data_wplaty=date(2026, 10, 1),
+        okres="2026-09", kwota=Decimal("500"),
+    )
 
     wynik = uslugi_zaleglosci.zaleglosci(cfg, conn, dzisiaj=DZIS)
 

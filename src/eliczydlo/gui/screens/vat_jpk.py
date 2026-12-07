@@ -74,6 +74,7 @@ from PySide6.QtWidgets import (
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core.kwoty import formatuj_kwote
 from eliczydlo.gui import polecenia
+from eliczydlo.podatki import profil as podatki_profil
 from eliczydlo.gui.dialogi import PowlokaEkranu, pokaz_blad_domenowy
 from eliczydlo.gui.dialogi_jpk import PodgladJPKDialog, PotwierdzenieWysylkiJPKDialog
 from eliczydlo.gui.pliki_zdalne import PanelPlikowSerwera, opis_pliku
@@ -122,6 +123,13 @@ _BRAK_METODY_HTML = (
     "o VAT, Dz.U. 2026 poz. 1263). Generowanie, podgląd i wysyłka JPK są "
     "wyłączone. CO UZUPEŁNIĆ: ekran kartoteki „Profile podatkowe” — dodaj "
     "profil czynnego podatnika obejmujący ten okres."
+)
+
+#: Dodatek na etykietę statusu VAT, gdy profil mówi zwolniony albo
+#: niezarejestrowany: to samo zdanie co Płatności i Wyliczenia, bez prośby o profil.
+_NIE_DOTYCZY_HTML = (
+    "<br>" + podatki_profil.TEKST_VAT_NIE_DOTYCZY + " Generowanie, podgląd i "
+    "wysyłka JPK są wyłączone."
 )
 
 #: Dodatek na etykietę statusu VAT przy metodyce kwartalnej: wyłączenia z
@@ -551,10 +559,10 @@ class EkranVatJpk(QWidget):
         # i wysyłka nie mogły być opisane innym rodzajem pliku niż ten, który
         # faktycznie powstanie.
         self._kontekst.wyslij(
-            self._watek, _POL_METODA, polecenia.czy_metoda_kwartalna, okres
+            self._watek, _POL_METODA, polecenia.stan_metody_jpk, okres
         )
 
-    def _ustaw_metode(self, kwartalna: bool | None) -> None:
+    def _ustaw_metode(self, stan: str | None) -> None:
         """Jedno miejsce opisujące ekran metodą podatnika: przyciski, tooltip
         wysyłki i tytuł grupy mówią zawsze o tym rodzaju pliku, który
         rzeczywiście powstanie (JPK_V7M albo kwartalny JPK_V7K, art. 99
@@ -565,23 +573,30 @@ class EkranVatJpk(QWidget):
         formularza, nie ciche założenie miesięczne). Przy kwartalnej
         etykieta niesie też zdanie o wyłączeniach z metody (art. 99
         ust. 3a-3e), których program nie ma jak sprawdzić."""
+        kwartalna = {"kwartalna": True, "miesieczna": False}.get(stan or "")
         self._kwartalna = kwartalna
         if kwartalna is not True:
             self._ostatni_wynik_v7k = None
         if kwartalna is None:
-            self._dodatek_metody = _BRAK_METODY_HTML
+            nie_dotyczy = stan == "nie_dotyczy"
+            powod = (
+                "Wyłączony: VAT za ten okres nie dotyczy podatnika."
+                if nie_dotyczy
+                else "Wyłączony, dopóki profil podatkowy nie rozstrzygnie metody JPK."
+            )
+            self._dodatek_metody = _NIE_DOTYCZY_HTML if nie_dotyczy else _BRAK_METODY_HTML
             self._przycisk_generuj_v7m.setText("Generuj JPK")
             self._przycisk_podglad_jpk.setText("Podgląd JPK")
             self._przycisk_generuj_v7m.setEnabled(False)
             self._przycisk_podglad_jpk.setEnabled(False)
             self._przycisk_wyslij.setEnabled(False)
-            self._przycisk_generuj_v7m.setToolTip(
-                "Wyłączony, dopóki profil podatkowy nie rozstrzygnie metody JPK."
+            self._przycisk_generuj_v7m.setToolTip(powod)
+            self._przycisk_wyslij.setToolTip(powod)
+            self._grupa_okres.setTitle(
+                "Rejestry VAT za okres (VAT nie dotyczy)"
+                if nie_dotyczy
+                else "Rejestry VAT za okres (metoda JPK nieznana)"
             )
-            self._przycisk_wyslij.setToolTip(
-                "Wyłączony, dopóki profil podatkowy nie rozstrzygnie metody JPK."
-            )
-            self._grupa_okres.setTitle("Rejestry VAT za okres (metoda JPK nieznana)")
         else:
             rodzaj = "JPK_V7K" if kwartalna else "JPK_V7M"
             self._dodatek_metody = _WYKLUCZENIA_HTML if kwartalna else ""
@@ -918,7 +933,7 @@ class EkranVatJpk(QWidget):
                 return
             self._pokaz_dane_okresu(wynik)
         elif id_polecenia == _POL_METODA:
-            if wynik is not None and not isinstance(wynik, bool):
+            if wynik is not None and not isinstance(wynik, str):
                 return
             self._ustaw_metode(wynik)
         elif id_polecenia == _POL_GENERUJ_V7M:

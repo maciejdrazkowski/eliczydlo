@@ -22,7 +22,13 @@ from eliczydlo.uslugi import rozliczenie as uslugi_rozliczenie
 from tests.conftest import kontekst_testowy, NIP_TESTOWY, oznacz_podmiot, zasiej_zbieg_tytulow
 from eliczydlo.podatki import profil as podatki_profil
 
-def _zasiej_podmiot(tmp_path: Path, czestotliwosc_jpk: str):
+def _zasiej_podmiot(
+    tmp_path: Path,
+    czestotliwosc_jpk: str,
+    *,
+    status_vat: str = "czynny",
+    od: date = date(2026, 7, 14),
+):
     (tmp_path / "dane").mkdir()
     (tmp_path / "config.toml").write_text(
         f'[baza]\nmigracja_przy_starcie = true\n\n[harmonogram]\nsystem = "schtasks"\n\n[firma]\nnip = "{NIP_TESTOWY}"\nnazwa = "Testowa"\nforma_prawna = "jdg"\n'
@@ -45,9 +51,9 @@ def _zasiej_podmiot(tmp_path: Path, czestotliwosc_jpk: str):
     # więc testy seją profil z jawną częstotliwością, a nie milczą o założeniu.
     podatki_profil.zapisz(
         conn,
-        obowiazuje_od=date(2026, 7, 14),
+        obowiazuje_od=od,
         forma_opodatkowania="liniowy",
-        status_vat="czynny",
+        status_vat=status_vat,
         czestotliwosc_jpk=czestotliwosc_jpk,
         kod_urzedu_skarbowego="0202",
         # Nazwa z wykazu urzędów dla kodu 0202: profil ma pierwszeństwo
@@ -399,13 +405,21 @@ def test_kwartalnik_we_wrzesniu_pozycja_vat_z_terminem_i_tytulem_v7k(cfg_conn_kw
     deklaracji kwartalnej, termin 26.10.2026 i tytuł z symbolem JPK-V7K oraz
     okresem RRKk. Tytuł JPK-V7M za wrzesień (`26M09`) byłby innym zobowiązaniem."""
     cfg, conn = cfg_conn_kwartalny
+    # Jedna faktura we wrześniu: 1000,00 netto i 230,00 VAT, więc P_51 kwartału
+    # (jedynej wpłaty III kwartału) jest znane z ręcznego rachunku, nie z tej
+    # samej funkcji, którą test sprawdza.
+    from eliczydlo.rejestr_vat import model as rejestr_vat_model
+    from tests.test_rejestr_vat_model import _dodaj_fakture_sprzedazy
+
+    faktura_id = _dodaj_fakture_sprzedazy(conn, numer="FV/2026/9", data="2026-09-05")
+    rejestr_vat_model.zasilanie_sprzedaz(conn, faktura_id)
     wynik = uslugi_rozliczenie.platnosci_miesiaca(cfg, conn, "2026-09")
     pit, skladka, vat = wynik.pozycje
 
     assert vat.nazwa == "VAT"
     assert vat.termin == "2026-10-26"
     assert vat.tytul_przelewu == f"JPK-V7K 26K03 / NIP {NIP_TESTOWY}"
-    assert vat.kwota == jpk_dane.zbierz_kwartal(conn, "2026-09").kwartal_dane.p_51_do_zaplaty
+    assert vat.kwota == Decimal("230.00")
     assert wynik.informacje == ()
 
 

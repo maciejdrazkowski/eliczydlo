@@ -1904,6 +1904,13 @@ def _kwoty_vat_wg_metody(
       o wpłacie kwartalnej;
     - `None` (metody nie wolno wybrać): kwota `None` z powodem, co
       uzupełnić — nigdy miesięczna liczba wpisana kwartalnikowi."""
+    if podatki_profil.jpk_dotyczy_okresu(conn, okres, cfg.data_rozpoczecia) is False:
+        return (
+            Decimal("0"),
+            Decimal("0"),
+            Decimal("0"),
+            podatki_profil.TEKST_VAT_NIE_DOTYCZY,
+        )
     metoda = podatki_profil.jpk_kwartalny(conn, okres, cfg.data_rozpoczecia)
     if metoda is None:
         dane_miesiaca = jpk_dane.zbierz(conn, okres)
@@ -2286,7 +2293,21 @@ def _pozycja_jpk(
     V7M, a metody nieustalonej (`None` tri-stanu) nie wolno prezentować
     jako żadnej z nich — wiersz jest odmowny z komunikatem, co uzupełnić
     (reguła twarda 5: nie zgadujemy, że miesięczna)."""
+    dotyczy = podatki_profil.jpk_dotyczy_okresu(conn, okres, cfg.data_rozpoczecia)
     metoda = podatki_profil.jpk_kwartalny(conn, okres, cfg.data_rozpoczecia)
+    if dotyczy is False:
+        return PozycjaWysylki(
+            nazwa="JPK",
+            podpis="VAT nie dotyczy",
+            etapy=(
+                EtapWysylki("Walidacja", "oczekuje", ""),
+                EtapWysylki("Zatwierdzenie", "oczekuje", ""),
+                EtapWysylki("Wysłanie", "oczekuje", ""),
+                EtapWysylki("UPO / poświadczenie", "oczekuje", ""),
+            ),
+            mozna_wyslac=False,
+            powod_odmowy=podatki_profil.TEKST_VAT_NIE_DOTYCZY,
+        )
     if metoda is None:
         return PozycjaWysylki(
             nazwa="JPK",
@@ -2450,16 +2471,21 @@ def _termin_wplaty_vat_kwartalnej(rok: int, koniec_kwartalu: int) -> date:
     return _termin_kolejnego_miesiaca(rok, koniec_kwartalu, 25)
 
 
-def _informacja_vat_kwartalnej(
+def _informacja_vat(
     conn: sqlite3.Connection, cfg: Konfiguracja, okres: str
 ) -> tuple[str, ...]:
-    """Wiersz informacyjny kwartalnika w miesiącu 1 i 2 kwartału: NIE jest
-    zobowiązaniem tego miesiąca (kwoty i statusu nie ma, do sum nie wchodzi),
-    tylko mówi, kiedy i z jakim tytułem przyjdzie wpłata za cały kwartał.
+    """Zdania informacyjne VAT Płatności, które NIE są zobowiązaniem okresu.
+    Dla VAT NIE DOTYCZY — zdanie, że wpłaty i deklaracji nie ma (zamiast
+    wiersza, który wyglądałby na zaległość). Dla kwartalnika w miesiącu 1 i 2
+    kwartału wiersz informacyjny NIE jest zobowiązaniem tego miesiąca (kwoty i
+    statusu nie ma, do sum nie wchodzi), tylko mówi, kiedy i z jakim tytułem
+    przyjdzie wpłata za cały kwartał.
     Kwota przyjdzie w deklaracji za ostatni miesiąc kwartału, więc ta pozycja
     w miesiącu 3 jest zobowiązaniem, a nie wierszem. Miesięczny płatnik i
     nieustalona metoda nie dostają nic: metoda `None` ma własną pozycję VAT
     z powodem."""
+    if podatki_profil.jpk_dotyczy_okresu(conn, okres, cfg.data_rozpoczecia) is False:
+        return (podatki_profil.TEKST_VAT_NIE_DOTYCZY,)
     rok = int(okres[:4])
     miesiac = int(okres[5:7])
     if miesiac % 3 == 0:
@@ -2620,7 +2646,9 @@ def _zobowiazanie_vat(
     + `_tytul_przelewu_vat`), kształt `ZobowiazanieDoZaplaty` — jeden dla
     obu form prawnych.
 
-    `None` tylko dla KWARTALNIKA poza miesiącem 3 kwartału: wpłata VAT w
+    `None` dla VAT NIE DOTYCZY (profil zwolniony albo niezarejestrowany): nie
+    ma wiersza ani kwoty, a zdanie o tym niesie `_informacja_vat` Płatności.
+    `None` także dla KWARTALNIKA poza miesiącem 3 kwartału: wpłata VAT w
     tych miesiącach NIE istnieje (art. 103 ust. 2 ustawy o VAT, t.j.
     Dz.U. 2026 poz. 1263), więc pozycji nie ma w ogóle — jak zaliczka CIT
     poza miesiącami okresu obrotowego; wiersz z kwotą 0 i statusem
@@ -2628,6 +2656,8 @@ def _zobowiazanie_vat(
     (metody nie wolno wybrać) dostaje `_KWOTA_NIEZNANA` i tytuł-zdanie o
     tym, co uzupełnić — nigdy miesięczną liczbę ani tytuł „JPK-V7M
     RRmm" sklejony z założenia."""
+    if podatki_profil.jpk_dotyczy_okresu(conn, okres, cfg.data_rozpoczecia) is False:
+        return None
     kwota = _kwoty_vat_wg_metody(conn, cfg, okres)[0]
     metoda = podatki_profil.jpk_kwartalny(conn, okres, cfg.data_rozpoczecia)
     if metoda is True:
@@ -2794,7 +2824,7 @@ def _platnosci_miesiaca_ksiegi(
         razem=razem_ksiegi,
         zarejestrowano=wplacono_cit_w_sumie + wplacono_vat,
         pozostalo=pozostalo_ksiegi,
-        informacje=_informacja_vat_kwartalnej(conn, cfg, okres),
+        informacje=_informacja_vat(conn, cfg, okres),
     )
 
 
@@ -2983,7 +3013,7 @@ def platnosci_miesiaca(
         razem=razem,
         zarejestrowano=zarejestrowano,
         pozostalo=pozostalo,
-        informacje=_informacja_vat_kwartalnej(conn, cfg, okres),
+        informacje=_informacja_vat(conn, cfg, okres),
     )
 
 

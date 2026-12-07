@@ -230,6 +230,11 @@ def _wymagaj_metody_kwartalnej(
     Komunikat o braku profilu nazywa to, co uzupełnić (reguła twarda 5),
     a odmowa przy metodyce miesięcznej wskazuje tor V7M — obie idą PRZED
     odczytem pliku i wierszem próby, bo nic jeszcze nie wyszło."""
+    if podatki_profil.jpk_dotyczy_okresu(conn, okres, cfg.data_rozpoczecia) is False:
+        raise VatJpkError(
+            f"{podatki_profil.TEKST_VAT_NIE_DOTYCZY} JPK_V7K za {okres} nie powstaje.",
+            kod="jpk.v7k_vat_nie_dotyczy",
+        )
     metoda = podatki_profil.jpk_kwartalny(conn, okres, cfg.data_rozpoczecia)
     if metoda is None:
         raise VatJpkError(

@@ -160,7 +160,7 @@ ODCZYTY_LOKALNE: frozenset[str] = frozenset(
 
 ODCZYTY_SERWERA: frozenset[str] = frozenset(
     {
-        "czy_metoda_kwartalna",
+        "stan_metody_jpk",
         "pobierz_dane_firmy",
         "pobierz_diagnostyke",
         "pobierz_opis_srodowiska",

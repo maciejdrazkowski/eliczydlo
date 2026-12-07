@@ -218,7 +218,7 @@ def test_odczyty_serwera_to_znany_zbior():
         "pobierz_podmioty_rejestru",
         # Metoda podatnika (kwartalna albo miesięczna) leży w profilu z bazy
         # serwera; ekran czyta ją zawsze razem z rejestrami okresu.
-        "czy_metoda_kwartalna",
+        "stan_metody_jpk",
         # Podgląd JPK/UPO czyta pliki ZAPISANE NA SERWERZE (ścieżki z wierszy
         # `jpk_v7m_*`/`jpk_v7k_*`); podgląd pliku użytkownika idzie po
         # ODCZYTY_LOKALNE, bo plik czyta maszyna okna.

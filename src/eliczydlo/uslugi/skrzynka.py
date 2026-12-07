@@ -777,7 +777,7 @@ def _reguly_jpk(
     )[0]
     pierwszy = termin.data_ustawowa.replace(day=1)
     okres = _okres_z_daty(pierwszy - timedelta(days=1))
-    dotyczy = uslugi_zaleglosci.jpk_dotyczy_okresu(conn, okres, cfg.data_rozpoczecia)
+    dotyczy = podatki_profil.jpk_dotyczy_okresu(conn, okres, cfg.data_rozpoczecia)
     if dotyczy is False:
         return ()
     metoda = podatki_profil.jpk_kwartalny(conn, okres, cfg.data_rozpoczecia)

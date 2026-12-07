@@ -61,6 +61,7 @@ from eliczydlo.podatki import (
     wplaty,
 )
 from eliczydlo.podatki import kody_tytulu as podatki_kody_tytulu
+from eliczydlo.podatki import mikrorachunek as podatki_mikrorachunek
 from eliczydlo.podatki import profil as podatki_profil
 from eliczydlo.podatki import ubezpieczenie as podatki_ubezpieczenie
 from eliczydlo.podatki import urzedy as podatki_urzedy
@@ -1183,6 +1184,7 @@ def dane_platnosci(
     # kwartału). `None` = metody z profilu wybrać się nie da — kwota
     # zostaje nieznana z powodem (reguła twarda 5), nigdy miesięczną liczbą
     # wpisaną kwartalnikowi.
+    dotyczy = podatki_profil.jpk_dotyczy_okresu(conn, okres, cfg.data_rozpoczecia)
     metoda = podatki_profil.jpk_kwartalny(conn, okres, cfg.data_rozpoczecia)
     miesiac_3_kwartalu = metoda is True and int(okres[5:7]) % 3 == 0
 
@@ -1210,7 +1212,13 @@ def dane_platnosci(
     kwota_vat: Decimal | None
     symbol_vat: str
     instrukcja_vat: str
-    if metoda is None:
+    if dotyczy is False:
+        # VAT nie dotyczy: kwota ZNANE zero (nie „—”), wiersz niesie zdanie,
+        # że wpłaty nie ma. `_pozycja_kwotowa` pokaże status „Nie dotyczy”.
+        kwota_vat = Decimal("0")
+        symbol_vat = "—"
+        instrukcja_vat = podatki_profil.TEKST_VAT_NIE_DOTYCZY
+    elif metoda is None:
         # Metody nie wolno wybrać — kwota zostaje nieznana, wiersz niesie
         # powód i to, co uzupełnić; miesięczna liczba byłaby zgadywaniem.
         kwota_vat = None
@@ -1229,7 +1237,7 @@ def dane_platnosci(
         # urzędu), nie miesięczną P_51 z `zbierz`.
         if not miesiac_3_kwartalu:
             kwota_vat = Decimal("0")
-            symbol_vat = "JPK_V7K"
+            symbol_vat = podatki_mikrorachunek.SYMBOL_VAT_KWARTALNY
             instrukcja_vat = (
                 "Bez wpłaty VAT w tym miesiącu: podatnik kwartalny płaci VAT raz za "
                 "kwartał, do 25. dnia miesiąca następującego po kwartale (art. 103 "
@@ -1238,7 +1246,7 @@ def dane_platnosci(
             )
         else:
             kwota_vat = jpk_dane.zbierz_kwartal(conn, okres).kwartal_dane.p_51_do_zaplaty
-            symbol_vat = "JPK_V7K"
+            symbol_vat = podatki_mikrorachunek.SYMBOL_VAT_KWARTALNY
             instrukcja_vat = (
                 "Jedyna wpłata VAT za kwartał — kwota z pola P_51 deklaracji kwartalnej "
                 "JPK_V7K za ostatni miesiąc kwartału, termin do 25. dnia miesiąca "
@@ -1247,7 +1255,7 @@ def dane_platnosci(
             )
     else:
         kwota_vat = jpk_dane.zbierz(conn, okres).p_51_do_zaplaty
-        symbol_vat = "JPK_V7M"
+        symbol_vat = podatki_mikrorachunek.SYMBOL_VAT_MIESIECZNY
         instrukcja_vat = _INSTRUKCJA_MIKRORACHUNEK.format(nip=nip)
 
     kwota_pit_str, wplac_pit_str, do_pit_str, termin_pit_str, status_pit = _pozycja_kwotowa(

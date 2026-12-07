@@ -2126,22 +2126,25 @@ def generuj_jpk_v7m(
     return uslugi_jpk.generuj_v7m(cfg, conn, okres, kontekst=kontekst)
 
 
-def czy_metoda_kwartalna(
-    cfg: Konfiguracja, conn: sqlite3.Connection, okres: str, *, kontekst: Kontekst
-) -> bool | None:
-    """Czy profil podatnika w `okres` rozlicza VAT kwartalnie (JPK_V7K):
-    czyta `podatki.profil.jpk_kwartalny` — jedno miejsce wiedzy o metodzie.
-    TRI-STAN: `True` kwartalna, `False` miesięczna, `None` — metody nie
-    wolno wybrać (żaden profil czynny obejmujący cały okres nie mówi,
-    jaką częstotliwość podatnik wybrał); okno i strona przy `None`
-    ODMAWAJĄ wyboru formularza z komunikatem, co uzupełnić. Odczyt,
-    niczego nie zapisuje."""
-    return podatki_profil.jpk_kwartalny(conn, okres, cfg.data_rozpoczecia)
-
-
-def ostrzezenie_jpk_v7k(
+def stan_metody_jpk(
     cfg: Konfiguracja, conn: sqlite3.Connection, okres: str, *, kontekst: Kontekst
 ) -> str:
+    """Stan VAT i JPK podatnika za `okres`, jedno miejsce dla okna i strony:
+    `"kwartalna"` (JPK_V7K), `"miesieczna"` (JPK_V7M), `"nieznana"` (profil nie
+    rozstrzyga metody: okno i strona ODMAWIAJĄ wyboru formularza z komunikatem,
+    co uzupełnić) albo `"nie_dotyczy"` (profil zwolniony albo niezarejestrowany:
+    nie ma JPK ani wpłaty VAT i ekran mówi to wprost, bez prośby o profil).
+    Czyta `podatki.profil.jpk_dotyczy_okresu` i `jpk_kwartalny`. Odczyt, niczego
+    nie zapisuje."""
+    if podatki_profil.jpk_dotyczy_okresu(conn, okres, cfg.data_rozpoczecia) is False:
+        return "nie_dotyczy"
+    metoda = podatki_profil.jpk_kwartalny(conn, okres, cfg.data_rozpoczecia)
+    if metoda is None:
+        return "nieznana"
+    return "kwartalna" if metoda else "miesieczna"
+
+
+def ostrzezenie_jpk_v7k(cfg: Konfiguracja, conn: sqlite3.Connection, okres: str) -> str:
     """Zdanie o art. 99 ust. 3a pkt 1 (12 miesięcy od rejestracji) dla JPK_V7K
     za `okres`, albo napis pusty. Strona pokazuje je na ekranie, bo plik idzie
     do pobrania jako załącznik i zdanie by w nim nie dotarło. Odczyt,
