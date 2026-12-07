@@ -631,7 +631,11 @@ def test_strata_z_lat_wpisana_w_poz_38_i_39_dla_wzoru_21():
         zaliczki_zaplacone_rocznie=_D("0"),
         kwota_do_doplaty=_D("5700"),
     )
-    zaliczki = [pit36l_xml.ZaliczkaMiesiaca(m, _D("0"), _D("0")) for m in range(8, 13)]
+    # Zaliczka należna za rok (5 700 zł) z jednej pozycji miesięcznej: niezmiennik
+    # sumy zaliczek miesięcznych i narastająco za grudzień musi się zgadzać.
+    zaliczki = [pit36l_xml.ZaliczkaMiesiaca(8, _D("5700"), _D("0"))] + [
+        pit36l_xml.ZaliczkaMiesiaca(m, _D("0"), _D("0")) for m in range(9, 13)
+    ]
     poz = pit36l_xml.pozycje(dane, zaliczki, stawka_pit=_D("0.19"))
     xml = pit36l_xml.buduj_xml(poz, _PODATNIK, wzor_dla_roku(2026), katalog_xsd=SCHEMATY_XSD_DOMYSLNE)
 

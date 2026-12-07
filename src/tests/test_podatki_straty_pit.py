@@ -9,6 +9,10 @@ from __future__ import annotations
 
 from decimal import Decimal
 
+import pytest
+
+from eliczydlo.bledy import PodatkiError
+from eliczydlo.kpir import model as kpir_model
 from eliczydlo.podatki import danina_solidarnosciowa, deklaracja, pit36_roczny, pit36l_roczny, straty
 from tests.test_podatki_danina_solidarnosciowa import (  # noqa: F401 — fixtura `conn` i zapisy roku z tamtego modułu
     _profil,
@@ -166,10 +170,10 @@ def _rok_ze_strata(conn, rok: int, koszt: str) -> None:
             kol9_wartosc_sprzedanych_towarow, kol10_pozostale_przychody, kol11_razem_przychod,
             kol12_zakup_towarow, kol13_koszty_uboczne_zakupu, kol14_wynagrodzenia, kol15_pozostale_wydatki,
             kol16_razem_wydatki, kol17_wolna, kol18_koszty_br, kol19_uwagi, zrodlo_typ, miesiac_zamkniety
-        ) VALUES (?, 1, ?, ?, 'RECZNY/1', 'Dostawca', 'ul. Testowa 1', 'koszt', 0, 0, 0, ?, 0, 0, 0, 0,
+        ) VALUES (?, ?, ?, ?, 'RECZNY/1', 'Dostawca', 'ul. Testowa 1', 'koszt', 0, 0, 0, ?, 0, 0, 0, 0,
                   0, 0, '', 'dowod_wewnetrzny', 0)
         """,
-        (rok, f"{rok}-01", f"{rok}-01-15", koszt),
+        (rok, kpir_model._nastepny_lp(conn, rok), f"{rok}-01", f"{rok}-01-15", koszt),
     )
     conn.commit()
     _zamknij_rok(conn, rok)
