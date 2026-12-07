@@ -472,6 +472,17 @@ def _profile_rosnaco(conn: sqlite3.Connection) -> tuple[podatki_profil.ProfilPod
     return tuple(sorted(podatki_profil.lista(conn), key=lambda p: p.obowiazuje_od))
 
 
+def _limit_roku_poprzedniego(cfg: Konfiguracja, rok: int) -> Decimal:
+    """Próg roku `rok` przy sprawdzaniu roku poprzedniego. Rok 2025 ma próg
+    przejściowy z art. 2 ust. 1 i 2 Dz.U. 2025 poz. 896 (240 000 zł, w proporcji
+    dla startu w 2025 r.). Ten próg jest w ustawie, więc nie czyta modułu
+    stawek 2025: takiego modułu nie ma, a przy `brak_stawek` sprawdzenie po cichu
+    by się nie odbyło."""
+    if rok == 2025:
+        return _limit_w_proporcji(_LIMIT_2025_PRZEJSCIOWY, cfg.data_rozpoczecia, rok)
+    return _limit_w_proporcji(limit_roku(rok), cfg.data_rozpoczecia, rok)
+
+
 def licznik(
     cfg: Konfiguracja, conn: sqlite3.Connection, *, rok: int, dzisiaj: date
 ) -> LicznikZwolnienia | UtrataPrawaWRoku | NieustalonaUtrata | None:
@@ -489,20 +500,12 @@ def licznik(
     czynny = status == "czynny"
     if not czynny and cfg.data_rozpoczecia.year <= rok - 1:
         try:
-            limit_poprzedni = _limit_w_proporcji(
-                limit_roku(rok - 1), cfg.data_rozpoczecia, rok - 1
-            )
+            limit_poprzedni = _limit_roku_poprzedniego(cfg, rok - 1)
             suma_poprzednia = _suma(_wiersze_roku(conn, rok - 1))
         except PodatkiError as blad:
             if blad.kod != _KOD_BRAK_STAWEK:
                 raise
         else:
-            if rok - 1 == 2025:
-                # Art. 2 ust. 1 i 2 Dz.U. 2025 poz. 896: dla rozpoczynających w 2025 r.
-                # próg 240 000 zł jest w proporcji do okresu działalności.
-                limit_poprzedni = _limit_w_proporcji(
-                    _LIMIT_2025_PRZEJSCIOWY, cfg.data_rozpoczecia, rok - 1
-                )
             if suma_poprzednia > limit_poprzedni:
                 return UtrataPrawaWRoku(
                     rok=rok,

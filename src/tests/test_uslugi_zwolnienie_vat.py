@@ -604,23 +604,14 @@ def test_skrzynka_utrata_limit_osobno_w_kazdym_roku(conn, tmp_path: Path):
     assert "łącznie" not in utrata.zdanie
 
 
-def test_przejscie_2025_bez_startu_w_2025_ma_pelny_prog_240(
-    conn, tmp_path: Path, monkeypatch
-):
+def test_przejscie_2025_bez_startu_w_2025_ma_pelny_prog_240(conn, tmp_path: Path):
     # Art. 2 ust. 1 Dz.U. 2025 poz. 896: podatnik rozpoczęty przed 2025 r. ma
     # pełny próg 240 000,00 zł. Suma 2025 r. 220 000,00 zł (powyżej starego
-    # limitu 200 000 zł, do 240 000 zł) zachowuje zwolnienie w 2026 r. Gdyby
-    # moduł stawek 2025 doszedł ze starą kwotą 200 000 zł, porównanie z nim
-    # ogłaszałoby fałszywą utratę prawa.
+    # limitu 200 000 zł, do 240 000 zł) zachowuje zwolnienie w 2026 r. Modułu
+    # stawek 2025 nie ma: próg przejściowy to stała z ustawy.
     _profil_zwolniony(conn)
     cfg = _cfg(tmp_path, data_rozpoczecia=date(2024, 1, 1))
     _sprzedaz(conn, "23", "220000.00", numer="FV/2025/1", data="2025-09-05")
-    oryginalny = zwolnienie_vat.limit_roku
-    monkeypatch.setattr(
-        zwolnienie_vat,
-        "limit_roku",
-        lambda rok: Decimal("200000.00") if rok == 2025 else oryginalny(rok),
-    )
     licznik = zwolnienie_vat.licznik(cfg, conn, rok=2026, dzisiaj=DZISIAJ)
     assert isinstance(licznik, zwolnienie_vat.LicznikZwolnienia)
     # Nad 240 000 zł przejście już nie ratuje: utrata z progiem 240 000 zł,

@@ -1965,6 +1965,27 @@ def _polecenie_podatki_profil_pokaz(args: argparse.Namespace) -> int:
     return 0
 
 
+def _polecenie_podatki_profil_status(args: argparse.Namespace) -> int:
+    """`podatki profil status [--na-dzien]` — status VAT na dzień: ta sama funkcja
+    co okno VAT i JPK i strona (`uslugi.zwolnienie_vat.status_vat_na_dzien`).
+    Zwolniony do dnia utraty zwolnienia (art. 113 ust. 5), potem czynny albo utrata."""
+    from datetime import date as _date
+
+    from eliczydlo.uslugi import zwolnienie_vat as uslugi_zwolnienie_vat
+
+    cfg, conn = _otworz_baze(args)
+    na_dzien = _date.fromisoformat(args.na_dzien) if args.na_dzien else _date.today()
+    try:
+        status = uslugi_zwolnienie_vat.status_vat_na_dzien(cfg, conn, na_dzien)
+    except PodatkiError as e:
+        conn.close()
+        print(f"BŁĄD: {e}")
+        return 1
+    conn.close()
+    print(f"Status VAT na {na_dzien.isoformat()}: {status}")
+    return 0
+
+
 def _polecenie_podatki_profil_historia(args: argparse.Namespace) -> int:
     """`podatki profil historia --id ID` — dziennik zdarzeń jednego
     profilu (`uslugi.podatki.pobierz_historie_profili`)."""
@@ -10547,6 +10568,14 @@ def _uruchom(argv: list[str] | None = None) -> int:
     profil_historia = profil_sub.add_parser("historia", help="dziennik zdarzeń jednego profilu")
     profil_historia.add_argument("--id", type=int, required=True)
 
+    profil_status = profil_sub.add_parser(
+        "status",
+        help="status VAT na dzień: zwolniony, czynny, niezarejestrowany, utrata, nieustalony",
+    )
+    profil_status.add_argument(
+        "--na-dzien", default=None, dest="na_dzien", metavar="RRRR-MM-DD", help="domyślnie dzisiaj"
+    )
+
     pit36l_parser = podatki_sub.add_parser(
         "pit36l",
         help="dane roczne do PIT-36L i PIT/B — do ręcznego przepisania w e-US",
@@ -13141,6 +13170,8 @@ def _uruchom(argv: list[str] | None = None) -> int:
                 return _polecenie_podatki_profil_pokaz(args)
             if args.profil_polecenie == "historia":
                 return _polecenie_podatki_profil_historia(args)
+            if args.profil_polecenie == "status":
+                return _polecenie_podatki_profil_status(args)
 
     if args.polecenie == "rozliczenie":
         # BEZ `_brama_kpir`: to świadome zdjęcie odmowy, nie jej przeoczenie.
