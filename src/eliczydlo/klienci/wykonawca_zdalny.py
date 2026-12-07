@@ -13,7 +13,10 @@ Protokół
 w całości ze stdin, z limitem rozmiaru (`LIMIT_ZADANIA`) i limitem czasu
 (`CZAS_ODCZYTU_S`). Niczego nie bierze się z argumentów wiersza poleceń ani
 ze zmiennej `SSH_ORIGINAL_COMMAND`, więc nic nie przechodzi przez powłokę.
-Klucze żądania są zamknięte (`_KLUCZE`): nieznany klucz to odmowa.
+Klucze żądania są zamknięte (`_KLUCZE`): nieznany klucz to odmowa. Stare
+okno, które nie podaje `skrot_rejestru` (dokładnie zestaw sprzed tego pola),
+dostaje odmowę rozjazdu wersji; każdy inny brak albo nadmiar klucza to zwykła
+odmowa żądania.
 
 Odpowiedź to jedna linia JSON (kodek) i, tylko dla `kopia` i `plik`, dalej
 `rozmiar` surowych bajtów o SHA-256 podanym w nagłówku. Nagłówek ma
@@ -358,13 +361,15 @@ def _wczytaj_zadanie(wejscie: BinaryIO) -> dict[str, Any]:
     klucze = _KLUCZE.get(op) if isinstance(op, str) else None
     if klucze is None:
         raise OdmowaWykonawcyError(KOD_ZLE_ZADANIE, "Nieznana albo brakująca operacja żądania.")
-    if op in _OPERACJE_ZGODNOSCI and "skrot_rejestru" not in zadanie:
-        raise OdmowaWykonawcyError(
-            KOD_ROZJAZD_WERSJI,
-            "Okno nie podaje skrótu rejestru odmów, więc działa na kompilacji programu sprzed tego pola: "
-            f"zaktualizuj program na obu stronach do tego samego wydania ({__version__}).",
-        )
     if set(zadanie) != klucze:
+        # Stare okno ma dokładnie zestaw sprzed pola skrótu: to rozjazd wersji z prośbą
+        # o aktualizację. Każdy inny brak kluczy to zwykłe złe żądanie.
+        if op in _OPERACJE_ZGODNOSCI and set(zadanie) == klucze - {"skrot_rejestru"}:
+            raise OdmowaWykonawcyError(
+                KOD_ROZJAZD_WERSJI,
+                "Okno nie podaje skrótu rejestru odmów, więc działa na kompilacji programu sprzed tego pola: "
+                f"zaktualizuj program na obu stronach do tego samego wydania ({__version__}).",
+            )
         raise OdmowaWykonawcyError(
             KOD_ZLE_ZADANIE, f"Operacja „{op}” wymaga dokładnie kluczy {sorted(klucze)}."
         )
