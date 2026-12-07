@@ -42,7 +42,7 @@ class WynikWeryfikacji:
     blad: str | None = None  # ustawiony wyłącznie przy błędzie zapytania (sieć, 5xx, JSON)
     #: Identyfikator zapytania zwrócony przez API Ministerstwa
     #: Finansów. To NIE jest dana techniczna do logów: przy zapłacie
-    #: ≥ 15 000 zł jest dowodem sprawdzenia rachunku w wykazie, czyli
+    #: powyżej 15 000 zł jest dowodem sprawdzenia rachunku w wykazie, czyli
     #: tym, co chroni koszt przed wykluczeniem z KPiR. Bez zapisanego
     #: `request_id` sprawdzenie formalnie się nie odbyło.
     request_id: str | None = None
@@ -129,10 +129,11 @@ def sprawdz(
 
 
 #: Próg z art. 22p ust. 1 ustawy o PIT i art. 19 Prawa przedsiębiorców:
-#: płatność za jednorazową transakcję o wartości ≥ 15 000 zł musi iść na
-#: rachunek z wykazu MF, inaczej koszt WYPADA z kosztów uzyskania
-#: przychodu. Nie jest to kara umowna ani ryzyko — to podatek do
-#: dopłaty, liczony od pełnej kwoty faktury.
+#: płatność za jednorazową transakcję o wartości PRZEKRACZAJĄCĄ 15 000 zł
+#: (dokładnie 15 000 zł progu nie przekracza) musi iść na rachunek z
+#: wykazu MF, inaczej koszt WYPADA z kosztów uzyskania przychodu. Nie
+#: jest to kara umowna ani ryzyko — to podatek do dopłaty, liczony od
+#: pełnej kwoty faktury.
 PROG_WERYFIKACJI_RACHUNKU = Decimal("15000")
 
 
@@ -154,7 +155,7 @@ class WynikRachunku:
 
     @property
     def wolno_placic(self) -> bool:
-        """Czy zapłata ≥ 15 000 zł na ten rachunek jest bezpieczna
+        """Czy zapłata powyżej 15 000 zł na ten rachunek jest bezpieczna
         podatkowo. Niepewność (`None`) liczy się jako NIE — bo skutkiem
         pomyłki jest wykluczenie kosztu, a nie ostrzeżenie."""
         return self.przypisany is True
@@ -165,7 +166,7 @@ class WynikRachunku:
             return (
                 f"NIE UDAŁO SIĘ sprawdzić rachunku {self.rachunek} dla NIP "
                 f"{self.nip} w wykazie MF: {self.blad}\n"
-                "Zapłata ≥ 15 000 zł BEZ sprawdzenia wyklucza koszt z KPiR "
+                "Zapłata powyżej 15 000 zł BEZ sprawdzenia wyklucza koszt z KPiR "
                 "(art. 22p ust. 1 ustawy o PIT). Ponów sprawdzenie przed "
                 "zleceniem przelewu."
             )
@@ -178,17 +179,21 @@ class WynikRachunku:
         return (
             f"Rachunek {self.rachunek} NIE figuruje w wykazie MF dla NIP "
             f"{self.nip} na dzień {self.data_sprawdzenia.isoformat()}.\n"
-            "SKUTEK zapłaty ≥ 15 000 zł na ten rachunek: koszt wypada z KPiR "
+            "SKUTEK zapłaty powyżej 15 000 zł na ten rachunek: koszt wypada z KPiR "
             "(art. 22p ust. 1 ustawy o PIT), a przy transakcji z VAT dochodzi "
-            "odpowiedzialność solidarna za podatek dostawcy (art. 117ba "
+            "odpowiedzialność solidarna za podatek dostawcy (art. 117ba § 1 "
             "Ordynacji podatkowej).\n"
             "CO ZROBIĆ — jedno z dwóch:\n"
             "  1. Zapłacić na rachunek, który JEST w wykazie (poproś "
             "kontrahenta o właściwy numer), albo\n"
-            "  2. zapłacić na ten rachunek i w ciągu 7 dni od dnia zlecenia "
-            "przelewu złożyć zawiadomienie ZAW-NR do naczelnika urzędu "
-            "skarbowego właściwego dla WYSTAWCY faktury. Zawiadomienie "
-            "przywraca koszt i zdejmuje odpowiedzialność solidarną.\n"
+            "  2. zapłacić na ten rachunek i złożyć zawiadomienie ZAW-NR "
+            "(art. 117ba § 3 pkt 2 Ordynacji podatkowej) w ciągu 7 dni "
+            "od dnia zlecenia przelewu — przy pierwszej "
+            "zapłacie na ten rachunek — do naczelnika urzędu "
+            "skarbowego właściwego dla podatnika, który dokonał "
+            "zapłaty należności (nabywcy, nie wystawcy faktury). "
+            "Zawiadomienie przywraca koszt i zdejmuje odpowiedzialność "
+            "solidarną.\n"
             f"Identyfikator zapytania (dowód sprawdzenia): {self.request_id}"
         )
 

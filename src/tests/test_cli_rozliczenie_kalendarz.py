@@ -68,7 +68,7 @@ def test_kalendarz_jdg_zapisuje_plik_i_wypisuje_sciezke(
     assert plik.read_bytes().startswith(b"BEGIN:VCALENDAR\r\n")
     assert "Zapisano:" in wyjscie and str(plik) in wyjscie
     assert "SHA-256:" in wyjscie
-    assert "13 wydarzeń" in wyjscie
+    assert "14 wydarzeń" in wyjscie
 
 
 def test_kalendarz_odmawia_gdy_od_jest_po_do_bez_pliku(

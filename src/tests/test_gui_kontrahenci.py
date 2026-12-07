@@ -537,7 +537,7 @@ def _odswiez_i_poczekaj(qtbot, pomost_zadan, ekran) -> None:
 
 
 def test_sekcja_do_zaplaty_pokazuje_fakture_od_progu(qtbot, watek_gotowy, pomost_zadan):
-    """Faktura od 15 000 zł bez sprawdzonego rachunku ma być widoczna bez
+    """Faktura powyżej 15 000 zł bez sprawdzonego rachunku ma być widoczna bez
     szukania — pominięta kosztuje podatek, nie wygodę."""
     cfg, watek = watek_gotowy
     _zasiej_fakture_zakupu(watek.conn)

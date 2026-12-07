@@ -28,7 +28,7 @@ odhaczenie.
 
 ## Skąd biorą się pozycje
 
-Dwanaście źródeł, każde już istniejące — ten moduł niczego nie liczy sam,
+Osiemnaście źródeł, każde już istniejące — ten moduł niczego nie liczy sam,
 tylko AGREGUJE (wzorzec: `uslugi.diagnostyka.stan_systemu`):
 
 | źródło | funkcja | co wnosi |
@@ -45,6 +45,12 @@ tylko AGREGUJE (wzorzec: `uslugi.diagnostyka.stan_systemu`):
 | Umowy i polisy | `uslugi.umowy.wygasajace` | umowy i polisy wygasające w progu z `config.toml` albo wygasłe i niezamknięte |
 | Stawki na nowy rok | `podatki.stawki.gotowosc_roku` | od 1 grudnia: brak modułu stawek albo reguł rejestru na rok następny, z aktami, z których wartość wziąć |
 | Limit zwolnienia VAT | `uslugi.zwolnienie_vat.licznik` | zużycie rocznego limitu zwolnienia podmiotowego z VAT (art. 113): ostrzeżenie przy 80%, alarm przy 95%, odmowa stawek roku płynie do błędów źródeł |
+| KSeF od 2027 | `uslugi.kontrole` | grudzień 2026: koniec wyjątku faktur poza KSeF (liczby offline24; limitu 10 000 zł z art. 145m program nie liczy, bo przepis liczy tylko sprzedaż udokumentowaną fakturami poza KSeF, których program nie wystawia), stan prawny kar z art. 106ni, numer KSeF w tytule przelewu (art. 108g) — każda każe sprawdzić Dz.U. przed 1.01.2027, bo program nowelizacji nie śledzi |
+| Biała lista | `uslugi.kontrahenci.faktury_wymagajace_sprawdzenia` | faktury zakupu powyżej 15 000 zł bez potwierdzonego rachunku w wykazie MF |
+| Ulga 90 dni | `uslugi.kontrole.rozrachunki_po_terminie` | rozrachunki ksiąg niezapłacone 90 dni po terminie: dłużnik (zwiększenie przychodu, korekta odliczonego VAT) i wierzyciel (obniżenie przychodu albo podstawy opodatkowania, korekta podatku należnego) |
+| Próg skali | `uslugi.kontrole.prog_skali` | dochód narastająco wobec progu 120 000 zł (80 i 95 procent udziału); pozycja tylko przy formie wg skali |
+| Forma opodatkowania | `uslugi.kontrole.termin_wyboru_formy_opodatkowania` | miesiąc pierwszego przychodu z ksiąg wyznacza termin oświadczenia o formie (art. 9a ust. 2 ustawy o PIT: 20. dzień miesiąca następnego, pierwszy przychód w grudniu — koniec roku) |
+| CIT na nowy rok | `uslugi.kontrole.profil_cit_pokrywa_rok` | grudzień: kartoteka podatkowa spółki nie obejmuje roku następnego |
 
 Awaria JEDNEGO źródła nie gasi skrzynki — każde jest w osobnym
 `try/except`, a powód trafia do `Skrzynka.bledy_zrodel` (ten sam wzorzec
@@ -85,6 +91,8 @@ from eliczydlo.ksef.dosylka import (
     termin_dosylki_niedostepnosci,
     termin_dosylki_offline24,
 )
+from eliczydlo.podatki import deklaracja as podatki_deklaracja
+from eliczydlo.podatki import rejestr_regul
 from eliczydlo.podatki import stawki as podatki_stawki
 from eliczydlo.terminarz import model as terminarz_model
 from eliczydlo.terminarz.model import najblizsze
@@ -93,6 +101,8 @@ from eliczydlo.uslugi import diagnostyka as uslugi_diagnostyka
 from eliczydlo.uslugi import harmonogram as uslugi_harmonogram
 from eliczydlo.uslugi import kpir as uslugi_kpir
 from eliczydlo.uslugi import ksef as uslugi_ksef
+from eliczydlo.uslugi import kontrahenci as uslugi_kontrahenci
+from eliczydlo.uslugi import kontrole as uslugi_kontrole
 from eliczydlo.uslugi import ksiegi as uslugi_ksiegi
 from eliczydlo.uslugi import ksiegi_dokumenty as uslugi_ksiegi_dokumenty
 from eliczydlo.uslugi import podatki as uslugi_podatki
@@ -758,6 +768,38 @@ def _reguly_jpk(
     return () if dotyczy is False else (terminarz_model.REGULA_JPK_VAT,)
 
 
+def _terminy_zmian_ksef(dzisiaj: date) -> tuple[terminarz_model.Termin, ...]:
+    """Terminy pakietu „KSeF od 2027" (grudzień 2026) jako jednorazowe
+    NIEPRZESUWANE daty ustawowe — te same daty, które niosą pozycje
+    Skrzynki z `_pozycje_zmian_ksef`. `terminy_podmiotu` jest JEDNYM
+    źródłem terminów dla Skrzynki i Pulpitu, więc koniec wyjątku
+    offline24 i wejście kar wchodzą też na Pulpit — inaczej ekrany
+    rozjeżdżają się co do tego, kiedy kończą się terminy (ogniwo 9
+    odbioru porównuje daty obu ekranów). Daty nieprzesuwane, bo pozycje
+    pokazują je bez przesunięcia na dzień roboczy."""
+    if dzisiaj.month != 12 or dzisiaj.year != ROK_ZMIAN_KSEF:
+        return ()
+    termin_roku = date(ROK_ZMIAN_KSEF, 12, 31)
+    nowy_rok = date(ROK_ZMIAN_KSEF + 1, 1, 1)
+    return (
+        terminarz_model.Termin(
+            termin_roku,
+            "Koniec wyjątku faktur poza KSeF (art. 145m ustawy o VAT)",
+            termin_roku,
+        ),
+        terminarz_model.Termin(
+            nowy_rok,
+            "Kary za faktury poza KSeF (art. 106ni ustawy o VAT)",
+            nowy_rok,
+        ),
+        terminarz_model.Termin(
+            nowy_rok,
+            "Numer KSeF w tytule przelewu (art. 108g ustawy o VAT)",
+            nowy_rok,
+        ),
+    )
+
+
 def terminy_podmiotu(
     cfg: Konfiguracja, conn: sqlite3.Connection, dzisiaj: date
 ) -> list[terminarz_model.Termin]:
@@ -769,23 +811,32 @@ def terminy_podmiotu(
     `uwaga_terminow` niżej: sama lista dat milczy o tym, czego na niej
     brakuje i dlaczego."""
     if uslugi_ksiegi_dokumenty.prowadzi_ksiegi_handlowe(cfg):
-        return _terminy_spolki(cfg, conn, dzisiaj)[0]
+        return sorted(
+            [*_terminy_spolki(cfg, conn, dzisiaj)[0], *_terminy_zmian_ksef(dzisiaj)],
+            key=lambda t: (t.data, t.opis),
+        )
     # Tor KPiR: DRA i zaliczka PIT-36L jako OSOBNE pozycje, JPK tylko gdy
     # dotyczy okresu, plus roczne terminy z `terminarz.model.roczne_kpir`.
     przesuwane, nieprzesuwane = terminarz_model.roczne_kpir(dzisiaj)
-    return najblizsze(
-        dzisiaj,
-        reguly_cykliczne=(
-            terminarz_model.REGULA_DRA,
-            terminarz_model.REGULA_ZALICZKA_PIT,
-            *_reguly_jpk(cfg, conn, dzisiaj),
-        ),
-        terminy_jednorazowe=(
-            terminarz_model.TERMIN_JPK_PKPIR_2026,
-            *przesuwane,
-            *uslugi_tpr.terminy_tpr(cfg, conn),
-        ),
-        terminy_jednorazowe_nieprzesuwane=tuple(nieprzesuwane),
+    return sorted(
+        [
+            *najblizsze(
+                dzisiaj,
+                reguly_cykliczne=(
+                    terminarz_model.REGULA_DRA,
+                    terminarz_model.REGULA_ZALICZKA_PIT,
+                    *_reguly_jpk(cfg, conn, dzisiaj),
+                ),
+                terminy_jednorazowe=(
+                    terminarz_model.TERMIN_JPK_PKPIR_2026,
+                    *przesuwane,
+                    *uslugi_tpr.terminy_tpr(cfg, conn),
+                ),
+                terminy_jednorazowe_nieprzesuwane=tuple(nieprzesuwane),
+            ),
+            *_terminy_zmian_ksef(dzisiaj),
+        ],
+        key=lambda t: (t.data, t.opis),
     )
 
 
@@ -839,7 +890,7 @@ def _pozycja_konca_poza_ksef(dzisiaj: date) -> tuple[PozycjaSkrzynki, ...]:
     """Karta tylko GRUDNIA 2026: ostatni dzień faktur poza KSeF bez
     obowiązku dosyłki przy sprzedaży do 10 000 zł w miesiącu (art. 145m
     ustawy o VAT). Od 1.01.2027 faktura krajowa B2B musi być
-    ustrukturyzowana (art. 106na ustawy o VAT), a poza systemem idzie
+    ustrukturyzowana (art. 106ga ust. 1 ustawy o VAT), a poza systemem idzie
     tylko: offline24 z dosyłką do następnego dnia roboczego po
     wystawieniu (art. 106nda), stan awarii albo niedostępności z dosyłką
     po ustaniu przyczyny (art. 106nf, 106nh) albo awaria ogłoszona
@@ -1036,8 +1087,20 @@ def _pozycje_terminow(
     funkcji niżej. Do warunek toru stał tu drugi raz i dwa ekrany
     pytały o formę prawną osobno."""
     terminy = terminy_podmiotu(cfg, conn, dzisiaj)
+    # Terminy pakietu „KSeF od 2027" (grudzień 2026) pomijane: Skrzynka
+    # ma dla tych samych dat pełniejsze pozycje ze źródła
+    # `_pozycje_zmian_ksef`, a kopia z Terminarza pokazywała je drugi
+    # raz — z uboższym zdaniem i naprawą odsyłającą do ekranu, na którym
+    # tych terminów nie ma. Pulpit bierze te daty nadal z
+    # `terminy_podmiotu` (ogniwo 9 porównuje daty obu ekranów), więc
+    # jedno źródło zostaje.
+    opisy_zmian_ksef = {t.opis for t in _terminy_zmian_ksef(dzisiaj)}
     return (
-        tuple(_pozycja_terminu(t, dzisiaj) for t in terminy)
+        tuple(
+            _pozycja_terminu(t, dzisiaj)
+            for t in terminy
+            if t.opis not in opisy_zmian_ksef
+        )
         + _pozycje_towarzyszace(cfg, conn, dzisiaj)
         + _pozycja_konca_poza_ksef(dzisiaj)
     )
@@ -1605,6 +1668,437 @@ def _pozycje_limitu_vat(
         ),
     )
 
+# --- źródła 12-17: kontrole końca miesiąca ----------------------------------
+
+#: Grudzień 2026 jest ostatnim miesiącem wyjątków „poza KSeF" i decyzji
+#: o podatkach na 2027 r.; roku 2027 program jeszcze nie zna (stawki mają
+#: własne źródło wyżej). Stała zamiast `dzisiaj.year + 1` w kilku miejscach,
+#: bo każda z tych kontrolek jest o KONKRETNE zmiany prawa 2027, nie o
+#: „kolejny rok": w grudniu 2027 mają już być cicho.
+ROK_ZMIAN_KSEF = 2026
+
+#: Dzień odczytu źródeł dla zdania o karach KSeF — stała, nie dzisiejsza
+#: data: pozycja twierdzi „sprawdzono wtedy", więc data musi być DNEM
+#: rzeczywistego sprawdzenia, a nie dniem otwarcia okna.
+USLUGI_KONTROLE_SPRAWDZONO = date(2026, 12, 6)
+
+
+def _pozycje_zmian_ksef(conn: sqlite3.Connection, dzisiaj: date) -> tuple[PozycjaSkrzynki, ...]:
+    """Trzy kontrolki pakietu „1.01.2027" (grudzień 2026): koniec wyjątku
+    faktur poza KSeF, stan prawny kar z art. 106ni ustawy o VAT i numer
+    KSeF w tytule przelewu.
+
+    Wszystkie trzy mają termin, wszystkie trzy cytują potwierdzone
+    numery przepisów (art. 145m, 106ni i 108g ustawy o VAT, Dz.U. 2026
+    poz. 1263) i wszystkie trzy każą sprawdzić Dz.U. przed datą:
+    program nowelizacji nie śledzi (reguła twarda 5)."""
+    if dzisiaj.month != 12 or dzisiaj.year != ROK_ZMIAN_KSEF:
+        return ()
+    pozycje: list[PozycjaSkrzynki] = []
+    termin_roku = date(dzisiaj.year, 12, 31)
+    nowy_rok = date(dzisiaj.year + 1, 1, 1)
+
+    # Kontrola 5: koniec wyjątku „faktury poza KSeF".
+    offline = uslugi_kontrole.faktury_offline24(conn, rok=dzisiaj.year)
+    pozycje.append(
+        PozycjaSkrzynki(
+            identyfikator=f"kontrola:offline24-koniec:{dzisiaj.year}",
+            kategoria="Terminy",
+            waga="Wysoki" if (termin_roku - dzisiaj).days <= DNI_TERMIN_PILNY else "Średni",
+            tytul="Koniec wyjątku faktur poza KSeF 31.12.2026 r.",
+            zdanie=(
+                "Art. 145m ustawy o VAT (Dz.U. 2026 poz. 1263) pozwala "
+                "do 31.12.2026 r. wystawiać faktury "
+                "elektroniczne lub papierowe, jeżeli łączna wartość "
+                "sprzedaży wraz z kwotą podatku udokumentowana TYMI "
+                "fakturami wystawionymi w danym miesiącu jest mniejsza "
+                "lub równa 10 000 zł; obowiązek KSeF obejmuje fakturę, "
+                f"którą tę wartość przekroczono. Od "
+                f"{nowy_rok.strftime('%d.%m.%Y')} r. kończy się też "
+                "wyjątek z art. 145n ustawy o VAT (od tego dnia faktury "
+                "z kas rejestrujących i paragony z NIP wystawiane "
+                "podatnikom muszą być ustrukturyzowane). Przed "
+                "1.01.2027 sprawdź Dz.U., program nowelizacji nie "
+                "śledzi. W tym roku program wystawił "
+                f"{offline.wystawiono} faktur w trybie offline24 (poza KSeF w "
+                f"chwili wystawienia), z tego {offline.niedoslane} wciąż bez "
+                "dosyłki. Limitu 10 000 zł program nie liczy: przepis "
+                "liczy tylko sprzedaż udokumentowaną fakturami poza "
+                "KSeF, a program wystawia wyłącznie faktury "
+                "ustrukturyzowane; faktur wystawionych poza programem "
+                "program nie widzi."
+            ),
+            termin=termin_roku,
+            termin_tekst=_termin_tekst(termin_roku, dzisiaj),
+            zrodlo="KSeF od 2027",
+            cel_nawigacji="Faktury sprzedaży",
+            naprawa=(
+                "Faktury wystawiaj przez KSeF online; niedosłane offline24 "
+                "domyka polecenie python -m eliczydlo ksef dosylka."
+            ),
+        )
+    )
+
+    # Kontrola 6: stan prawny kar.
+    kary = uslugi_kontrole.stan_prawny_kar_ksef(
+        sprawdzono=USLUGI_KONTROLE_SPRAWDZONO
+    )
+    pozycje.append(
+        PozycjaSkrzynki(
+            identyfikator=f"kontrola:kary-ksef:{kary.termin.year}",
+            kategoria="Terminy",
+            waga="Średni",
+            tytul="Kary za faktury poza KSeF od 1.01.2027 r. — sprawdź stan prawny",
+            zdanie=kary.zdanie,
+            termin=kary.termin,
+            termin_tekst=_termin_tekst(kary.termin, dzisiaj),
+            zrodlo="KSeF od 2027",
+            cel_nawigacji="",
+            naprawa=(
+                "Sprawdź Dz.U. przed 1.01.2027 r., czy kary z art. 106ni "
+                "ustawy o VAT weszły w życie w tym terminie; program "
+                "nowelizacji nie śledzi."
+            ),
+        )
+    )
+
+    # Kontrola 11: numer KSeF w tytule przelewu.
+    pozycje.append(
+        PozycjaSkrzynki(
+            identyfikator=f"kontrola:ksef-w-tytule-przelewu:{nowy_rok.year}",
+            kategoria="Terminy",
+            waga="Średni",
+            tytul="Numer KSeF w tytule przelewu od 1.01.2027 r.",
+            zdanie=(
+                "Art. 108g ustawy o VAT (Dz.U. 2026 poz. 1263) wprowadza "
+                "obowiązek podawania numeru KSeF w tytule przelewu za "
+                "fakturę z KSeF — płatności od 1.01.2027 r., wyjątek w "
+                "art. 108g ust. 4. Program nie generuje plików przelewów: "
+                "przy zapłacie faktur zakupu z KSeF dopisz numer KSeF w "
+                "tytule samodzielnie, a przed tą datą sprawdź Dz.U. "
+                "(program nowelizacji nie śledzi)."
+            ),
+            termin=nowy_rok,
+            termin_tekst=_termin_tekst(nowy_rok, dzisiaj),
+            zrodlo="KSeF od 2027",
+            cel_nawigacji="Faktury zakupu",
+            naprawa=(
+                "Od 1.01.2027 r. wpisuj numer KSeF w tytule przelewu za "
+                "każdą fakturę zakupu z numerem KSeF."
+            ),
+        )
+    )
+    return tuple(pozycje)
+
+
+def _pozycje_bialej_listy(conn: sqlite3.Connection) -> tuple[PozycjaSkrzynki, ...]:
+    """Faktury zakupu powyżej 15 000 zł bez potwierdzonego rachunku w
+    wykazie MF — ta sama lista co polecenie `kontrahenci do-zaplaty` i
+    kafel „Biała lista VAT", po raz pierwszy w skrzynce: zapłata jest
+    krokiem nieodwracalnym (koszt przepada), więc ostrzeżenie musi
+    przyjść PRZED przelewem (reguła twarda 8), a nie dopiero przy
+    rozliczeniu miesiąca."""
+    pozycje: list[PozycjaSkrzynki] = []
+    for f in uslugi_kontrahenci.faktury_wymagajace_sprawdzenia(conn):
+        pozycje.append(
+            PozycjaSkrzynki(
+                identyfikator=f"kontrola:biala-lista:{f.faktura_zakupu_id}",
+                kategoria="Do decyzji",
+                waga="Średni",
+                tytul=(
+                    f"Zapłata {f.brutto} zł — rachunek dostawcy "
+                    "niesprawdzony na białej liście"
+                ),
+                zdanie=(
+                    f"Faktura zakupu {f.numer_faktury} ({f.sprzedawca_nazwa}, "
+                    f"NIP {f.sprzedawca_nip}, {f.brutto} zł brutto, z "
+                    f"{f.data_wystawienia}) nie ma potwierdzenia rachunku w "
+                    "wykazie MF. Zapłata powyżej 15 000 zł na rachunek "
+                    "spoza wykazu oznacza brak kosztu (art. 22p ust. 1 "
+                    "ustawy o PIT, art. 15d ustawy o CIT), a ZAW-NR składa "
+                    "się w 7 dni od dnia zlecenia przelewu, przy pierwszej "
+                    "zapłacie na ten rachunek (art. 117ba § 3 pkt 2 "
+                    "Ordynacji podatkowej, na którą odsyła art. 22p ust. 4 "
+                    "pkt 1 ustawy o PIT)."
+                ),
+                termin=None,
+                termin_tekst="",
+                zrodlo="Biała lista",
+                cel_nawigacji="Faktury zakupu",
+                naprawa=(
+                    "python -m eliczydlo kontrahenci sprawdz-rachunek "
+                    f"--nip {f.sprzedawca_nip} --rachunek <numer rachunku "
+                    f"z faktury> --faktura {f.faktura_zakupu_id} --kwota "
+                    f"{f.brutto}"
+                ),
+            )
+        )
+    return tuple(pozycje)
+
+
+def _pozycje_ulgi_90_dni(
+    cfg: Konfiguracja, conn: sqlite3.Connection, dzisiaj: date
+) -> tuple[PozycjaSkrzynki, ...]:
+    """Rozrachunki ksiąg niezapłacone 90 dni po terminie — kontrolka 12
+    (dłużnik: zobowiązanie) i 13 (wierzyciel: należność).
+
+    Zawsze `Do decyzji`, nigdy „zrób to": obie ulgi mają wyjątki
+    (podmioty powiązane, decyzje doradcy), których program nie
+    rozstrzyga. Tor KPiR nie ma pozycji, bo jego faktury nie mają pola
+    terminu płatności — program nie liczy 90 dni z domysłu."""
+    if not uslugi_ksiegi_dokumenty.prowadzi_ksiegi_handlowe(cfg):
+        return ()
+    pozycje: list[PozycjaSkrzynki] = []
+    for r in uslugi_kontrole.rozrachunki_po_terminie(conn, dzisiaj):
+        dni = r.dni_po_terminie(dzisiaj)
+        wspolne = (
+            f"{r.opis or 'rozrachunek'} ({r.pozostalo} zł, kontrahent "
+            f"NIP {r.kontrahent_nip}) jest niezapłacone {dni} dni po "
+            f"terminie ({r.termin.isoformat()})."
+        )
+        if r.rodzaj == "zobowiazanie":
+            pozycje.append(
+                PozycjaSkrzynki(
+                    identyfikator=f"kontrola:dluznik-90:{r.id}",
+                    kategoria="Do decyzji",
+                    waga="Wysoki",
+                    tytul="Zobowiązanie niezapłacone 90 dni po terminie",
+                    zdanie=(
+                        f"{wspolne} Po 90 dniach od terminu zwiększasz "
+                        "przychód (a przez to dochód) w zaliczce (art. 26i "
+                        "ustawy o PIT, art. 18f ustawy o CIT), a odliczony "
+                        "VAT podlega korekcie (art. 89b ustawy o VAT). "
+                        "Wyjątki (np. podmioty powiązane) i decyzja — po "
+                        "stronie właściciela."
+                    ),
+                    termin=None,
+                    termin_tekst="",
+                    zrodlo="Ulga 90 dni",
+                    cel_nawigacji="Księgi",
+                    naprawa=(
+                        "Zwiększ przychód w zaliczce albo udokumentuj "
+                        "wyjątek; korektę VAT pokaż w deklaracji za "
+                        "miesiąc, w którym upłynął 90. dzień od terminu "
+                        "płatności (art. 89b ustawy o VAT)."
+                    ),
+                )
+            )
+        else:
+            pozycje.append(
+                PozycjaSkrzynki(
+                    identyfikator=f"kontrola:wierzyciel-90:{r.id}",
+                    kategoria="Do decyzji",
+                    waga="Średni",
+                    tytul="Należność niezapłacona 90 dni po terminie",
+                    zdanie=(
+                        f"{wspolne} Po 90 dniach możesz obniżyć przychód "
+                        "(art. 26i ustawy o PIT) albo podstawę "
+                        "opodatkowania (art. 18f ustawy o CIT) i "
+                        "skorygować podatek należny o VAT od "
+                        "wierzytelności (art. 89a ustawy o VAT). Od "
+                        "1.01.2027 r. dochodzi art. 89a ust. 3a (Dz.U. "
+                        "2026 poz. 1270): mały podatnik rozliczający się "
+                        "metodą kasową skoryguje nie wcześniej niż w "
+                        "rozliczeniu za okres, w którym powstał "
+                        "obowiązek podatkowy; zasada 90 dni się nie "
+                        "zmienia. Warunki ulgi sprawdź z doradcą "
+                        "podatkowym."
+                    ),
+                    termin=None,
+                    termin_tekst="",
+                    zrodlo="Ulga 90 dni",
+                    cel_nawigacji="Księgi",
+                    naprawa=(
+                        "Skoryguj podatek należny i przychód albo "
+                        "podstawę opodatkowania dopiero po decyzji z "
+                        "doradcą podatkowym; program pokazuje fakt "
+                        "niezapłacenia, nie rekomendację."
+                    ),
+                )
+            )
+    return tuple(pozycje)
+
+
+def _pozycje_progu_skali(
+    cfg: Konfiguracja, conn: sqlite3.Connection, dzisiaj: date
+) -> tuple[PozycjaSkrzynki, ...]:
+    """Zbliżanie do progu skali podatkowej — kontrolka 14.
+
+    Pozycja jest TYLKO z faktami: dochód narastająco, próg z rejestru
+    reguł, ile zostało. Progi powiadomienia (80 i 95 procent) to decyzja
+    programu, nie przepis — i pozycja to mówi wprost. Prognozy miesiąca
+    przekroczenia program NIE liczy: wymagałaby założenia o przyszłych
+    dochodach, a to jest otwarta decyzja właściciela (reguła twarda 5)."""
+    if uslugi_ksiegi_dokumenty.prowadzi_ksiegi_handlowe(cfg):
+        return ()
+    prog = uslugi_kontrole.prog_skali(
+        conn, dzisiaj=dzisiaj, miesiac_startowy=_okres_z_daty(cfg.data_rozpoczecia)
+    )
+    if prog is None:
+        return ()
+    stan = uslugi_kontrole.stan_progu_skali(prog.dochod_narastajaco, prog.prog)
+    if stan == "brak":
+        return ()
+    kwoty = (
+        f"Dochód narastająco {prog.dochod_narastajaco} zł, próg skali "
+        f"{prog.prog} zł (art. 27 ust. 1 ustawy o PIT, wartość z rejestru "
+        f"reguł): do progu zostało {prog.pozostalo} zł. Progi powiadomienia "
+        "(80 i 95 procent) to decyzja programu, nie przepis."
+    )
+    stawka_ii = rejestr_regul.wartosc(rejestr_regul.PIT_SKALA_STAWKA_II, dzisiaj)
+    stawka_ii_procent = f"{(stawka_ii * 100).normalize():f}"
+    if stan == "przekroczony" and prog.miesiac_przekroczenia is not None:
+        m = prog.miesiac_przekroczenia
+        tytul = "Próg skali podatkowej przekroczony"
+        zdanie = (
+            f"{kwoty} Próg przekroczony w {m[5:7]}.{m[:4]} r.: w zaliczce "
+            "za ten miesiąc i w zeznaniu rocznym nadwyżka ponad "
+            f"{prog.prog} zł liczy się stawką {stawka_ii_procent} procent "
+            "(art. 27 ust. 1 ustawy o PIT). Program nie prognozuje "
+            "miesiąca przekroczenia."
+        )
+    else:
+        tytul = "Zbliżanie do progu skali podatkowej"
+        zdanie = f"{kwoty} Program nie prognozuje miesiąca przekroczenia."
+    return (
+        PozycjaSkrzynki(
+            identyfikator=f"kontrola:prog-skali:{dzisiaj.year}",
+            kategoria="Do decyzji",
+            waga="Wysoki" if stan in ("pilne", "przekroczony") else "Średni",
+            tytul=tytul,
+            zdanie=zdanie,
+            termin=None,
+            termin_tekst="",
+            zrodlo="Próg skali",
+            cel_nawigacji="Podatki i deklaracje",
+            naprawa=(
+                "python -m eliczydlo podatki zaliczka --miesiac "
+                f"{prog.miesiac} — wyliczenie zaliczki; decyzję (tempo "
+                "przychodów, zmiana formy) podejmij z doradcą podatkowym."
+            ),
+        ),
+    )
+
+
+def _pozycje_formy_opodatkowania(
+    cfg: Konfiguracja, conn: sqlite3.Connection, dzisiaj: date
+) -> tuple[PozycjaSkrzynki, ...]:
+    """Termin oświadczenia o formie opodatkowania — kontrolka 17.
+
+    Art. 9a ust. 2 ustawy o PIT liczy termin od miesiąca PIERWSZEGO
+    przychodu w roku podatkowym, więc miesiąc ten program czyta z ksiąg
+    (`uslugi.kontrole.miesiac_pierwszego_przychodu`); bez przychodu w
+    księgach terminu nie da się wyznaczyć i kontrolka milczy (reguła
+    twarda 5). Pozycja znika z upływem terminu EFEKTYWNEGO (po
+    przesunięciu na dzień roboczy), tak jak liczy terminarz. Spółka nie
+    dostaje pozycji — jej decyzją jest kartoteka CIT (źródło niżej)."""
+    if uslugi_ksiegi_dokumenty.prowadzi_ksiegi_handlowe(cfg):
+        return ()
+    miesiac = uslugi_kontrole.miesiac_pierwszego_przychodu(conn, rok=dzisiaj.year)
+    if miesiac is None:
+        return ()
+    ustawowy = uslugi_kontrole.termin_wyboru_formy_opodatkowania(miesiac)
+    termin = terminarz_model.przesun_na_dzien_roboczy(ustawowy)
+    if termin < dzisiaj:
+        return ()
+    try:
+        forma = podatki_deklaracja.forma_na_dzien(conn, dzisiaj)
+    except Exception:
+        # Profil nieczytelny to dany przypadek tego podmiotu, nie awaria
+        # źródła: bez formy pozycja mówi to samo o terminie, tylko bez
+        # zdania „obecna forma".
+        forma = ""
+    dopisek_formy = f" Obecna forma wg profilu: {forma}." if forma else ""
+    miesiac_przychodu = (
+        f"{uslugi_kontrole.MIESIAC_DOPELNIK[int(miesiac[5:7]) - 1]} {miesiac[:4]} r."
+    )
+    return (
+        PozycjaSkrzynki(
+            identyfikator=f"kontrola:forma-opodatkowania:{ustawowy.year}",
+            kategoria="Do decyzji",
+            waga="Średni",
+            tytul="Termin oświadczenia o wyborze formy liniowej (art. 30c)",
+            zdanie=(
+                "Art. 9a ust. 2 ustawy o PIT: oświadczenie o wyborze "
+                "opodatkowania na zasadach art. 30c (formy liniowej) "
+                "składa się do 20. dnia miesiąca następującego po "
+                "miesiącu pierwszego przychodu w roku podatkowym, albo "
+                "do końca roku podatkowego, gdy pierwszy przychód "
+                "przypada w grudniu; w tym samym terminie można też "
+                "zrezygnować z liniowego (art. 9a ust. 2a). Pierwszy "
+                "przychód z ksiąg: "
+                f"{miesiac_przychodu}, więc termin ustawowy to "
+                f"{ustawowy.strftime('%d.%m.%Y')}"
+                + (
+                    f", przesunięty na {termin.strftime('%d.%m.%Y')}, bo "
+                    "termin ustawowy przypadał w dzień wolny"
+                    if termin != ustawowy
+                    else ""
+                )
+                + ". Program liczy zaliczki wg zaimplementowanych form "
+                "(skala i liniowy), ryczałtu nie liczy, oświadczeń nie "
+                f"składa.{dopisek_formy}"
+            ),
+            termin=termin,
+            termin_tekst=_termin_tekst(termin, dzisiaj),
+            zrodlo="Forma opodatkowania",
+            cel_nawigacji="Podatki i deklaracje",
+            naprawa=(
+                "python -m eliczydlo podatki zaliczka --miesiac "
+                f"{_okres_z_daty(dzisiaj)} — wyliczenie w bieżącej formie; "
+                "oświadczenie złóż w urzędzie poza programem."
+            ),
+        ),
+    )
+
+
+def _pozycje_profilu_cit(
+    cfg: Konfiguracja, conn: sqlite3.Connection, dzisiaj: date
+) -> tuple[PozycjaSkrzynki, ...]:
+    """Kartoteka podatkowa CIT spółki a rok następny — kontrolka 23.
+
+    Grudzień, tylko spółka. Program statusu małego podatnika NIE liczy:
+    przyjmuje go od człowieka, bo próg z art. 4a pkt 10 ustawy o CIT
+    jest w euro i przeliczany kursem NBP z października, którego program
+    nie pobiera (ta sama decyzja, co brak limitu w rejestrze reguł).
+    Kontrola pyta więc tylko o kompletność kartoteki na rok następny."""
+    if dzisiaj.month != 12:
+        return ()
+    if not uslugi_ksiegi_dokumenty.prowadzi_ksiegi_handlowe(cfg):
+        return ()
+    rok = dzisiaj.year + 1
+    pokrywa, powod = uslugi_kontrole.profil_cit_pokrywa_rok(conn, rok=rok)
+    if pokrywa or powod is None:
+        return ()
+    return (
+        PozycjaSkrzynki(
+            identyfikator=f"kontrola:profil-cit:{rok}",
+            kategoria="Do decyzji",
+            waga="Średni",
+            tytul=f"Kartoteka podatkowa CIT na {rok} r. niekompletna",
+            zdanie=(
+                f"{powod[0].upper()}{powod[1:]}. Status małego podatnika "
+                "(art. 19 ust. 1 pkt 2 i art. 4a pkt 10 ustawy o CIT: "
+                "przychód ze sprzedaży wraz z VAT nieprzekraczający w "
+                "poprzednim roku podatkowym 2 mln euro po przeliczeniu po "
+                "średnim kursie NBP z pierwszego dnia roboczego "
+                "października poprzedniego roku podatkowego, w "
+                "zaokrągleniu do 1000 zł) program przyjmuje od człowieka "
+                "i nie wybiera stawki sam."
+            ),
+            termin=None,
+            termin_tekst="",
+            zrodlo="CIT na nowy rok",
+            cel_nawigacji="",
+            naprawa=(
+                f"python -m eliczydlo cit profil ustal --od {rok}-01-01 "
+                "--status <maly|rozpoczynajacy|pozostaly> "
+                "--zaliczki <miesieczna|kwartalna> --podstawa '<skąd wiadomo>'"
+            ),
+        ),
+    )
+
+
 # --- agregat ---------------------------------------------------------------
 
 
@@ -1669,6 +2163,12 @@ def skrzynka_pracy(
         ("Umowy i polisy", lambda: _pozycje_umow(cfg, conn, dzisiaj)),
         ("Stawki na nowy rok", lambda: _pozycje_stawek(dzisiaj)),
         ("Limit zwolnienia VAT", lambda: _pozycje_limitu_vat(cfg, conn, rok, dzisiaj)),
+        ("KSeF od 2027", lambda: _pozycje_zmian_ksef(conn, dzisiaj)),
+        ("Biała lista", lambda: _pozycje_bialej_listy(conn)),
+        ("Ulga 90 dni", lambda: _pozycje_ulgi_90_dni(cfg, conn, dzisiaj)),
+        ("Próg skali", lambda: _pozycje_progu_skali(cfg, conn, dzisiaj)),
+        ("Forma opodatkowania", lambda: _pozycje_formy_opodatkowania(cfg, conn, dzisiaj)),
+        ("CIT na nowy rok", lambda: _pozycje_profilu_cit(cfg, conn, dzisiaj)),
     )
 
     for nazwa, policz in zrodla:
