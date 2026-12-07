@@ -119,6 +119,17 @@ zapisem (`core/schematy_xsd/JPK_EWP(4)_schemat.xsd`, kopia MF).
   miesięczne), od 2027 r. każdy podatnik ryczałtu. `--pierwsze-zlozenie` (CelZlozenia 1)
   odmawia, gdy okres nie jest pełnym zakończonym rokiem albo podatnik nie ma obowiązku.
   Bez tej flagi plik ma CelZlozenia 0 (na żądanie). Program niczego nie wysyła.
+- Założenie: obowiązek ocenia się wg profilu obowiązującego na koniec roku, bo przepis
+  nie rozstrzyga, kiedy oceniać „obowiązany przesyłać” w trakcie roku (zmiana VAT albo
+  częstotliwości w maju nie jest brana pod uwagę przed 31 grudnia).
+- Korekta (wiersz z kwotą ujemną) ma datę uzyskania, która może być w roku następnym.
+  Wtedy trafia do pliku roku tej daty, a plik roku wpisu jej nie zawiera. Po złożeniu
+  pliku za rok nie ma CelZlozenia 2 (korekta pliku), więc korekta zbyt późna dla pliku
+  już złożonego wymaga decyzji podatnika poza programem.
+- Pola K_5 (numer KSeF), K_6-K_7 (kraj i identyfikator kontrahenta) i K_10 (uwagi) są
+  opcjonalne w schemacie i nie są wypełniane: program ich nie prowadzi.
+- Plik nazywa się `JPK_EWP_<od>_<do>_cel<0|1>.xml`, więc plik z innym celem za ten sam
+  okres nie nadpisuje poprzedniego.
 
 ### Podgląd pliku i UPO — `jpk.podglad`
 
