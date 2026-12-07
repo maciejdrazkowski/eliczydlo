@@ -588,7 +588,10 @@ def _przygotuj_dane_z_formularza(
         raise BladFormularzaFakturyError(
             "faktura", f"nieznane pola nagłówka: {', '.join(nieznane)}."
         )
-    brak = sorted(pole for pole in _POLA_NAGLOWKA_FAKTURY - {"usluga_budowlana"} if pole not in pola)
+    # Waluta, kod kraju i rodzaj identyfikatora nabywcy są wymagane jawnie: brak to
+    # odmowa, a nie faktura krajowa w PLN (reguła 5). Kursy są opcjonalne (patrz niżej).
+    wymagane = (_POLA_NAGLOWKA_FAKTURY | {"waluta", "nabywca_kod_kraju", "nabywca_rodzaj_id"}) - {"usluga_budowlana"}
+    brak = sorted(pole for pole in wymagane if pole not in pola)
     if brak:
         raise BladFormularzaFakturyError(
             "faktura", f"brakuje pól nagłówka: {', '.join(brak)}."
@@ -613,9 +616,9 @@ def _przygotuj_dane_z_formularza(
             tryb_vat=str(pola["tryb_vat"]),
             usluga_budowlana=bool(pola.get("usluga_budowlana", False)),
             termin_platnosci=termin,
-            waluta=str(pola.get("waluta", "PLN")),
-            nabywca_kod_kraju=str(pola.get("nabywca_kod_kraju", "PL")),
-            nabywca_rodzaj_id=str(pola.get("nabywca_rodzaj_id", "nip")),
+            waluta=str(pola["waluta"]),
+            nabywca_kod_kraju=str(pola["nabywca_kod_kraju"]),
+            nabywca_rodzaj_id=str(pola["nabywca_rodzaj_id"]),
             kurs_vat=_napis_opcjonalny(pola.get("kurs_vat")),
             tabela_vat=_napis_opcjonalny(pola.get("tabela_vat")),
             data_publikacji_vat=_napis_opcjonalny(pola.get("data_publikacji_vat")),

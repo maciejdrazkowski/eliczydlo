@@ -31,6 +31,7 @@ ALTER TABLE faktura_sprzedazy ADD COLUMN nabywca_rodzaj_id TEXT NOT NULL DEFAULT
 -- Podstawy rejestru sprzedaży dla stawek zagranicznych, nazwy wprost wg K_xx
 -- z `SprzedazWiersz` w JPK_V7M(3): K_11 poza terytorium kraju (np I i np II),
 -- K_12 świadczenie z art. 100 ust. 1 pkt 4 (np II), K_21 WDT, K_22 eksport.
+-- Że K_12 jest „w tym” względem K_11, wynika z sumy P_37, a nie z tekstu XSD.
 -- Kwoty w złotych (po przeliczeniu kursem VAT z faktury).
 ALTER TABLE rejestr_vat_sprzedaz ADD COLUMN k_11 TEXT;
 ALTER TABLE rejestr_vat_sprzedaz ADD COLUMN k_12 TEXT;

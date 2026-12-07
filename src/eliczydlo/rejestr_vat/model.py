@@ -37,8 +37,9 @@ _GROSZ = Decimal("0.01")
 #: tylko kolumnę podstawy (podatek zawsze 0, schema nie przewiduje dla
 #: nich osobnego pola podatku).
 #: Stawki zagraniczne (migracja 0065): "np II" (usługi z art. 100 ust. 1 pkt 4)
-#: wpisuje się w K_11 i w K_12 jednocześnie: K_12 jest pozycją „w tym” względem
-#: K_11 (XSD: P_37 sumuje K_11, nie K_12).
+#: wpisuje się w K_11 i w K_12 jednocześnie. Że K_12 jest pozycją „w tym” względem
+#: K_11, to wniosek z sumy P_37 (XSD nie mówi tego wprost), do potwierdzenia
+#: objaśnieniami MF do JPK_V7M(3).
 _KOLUMNY_STAWKI: dict[str, tuple[tuple[str, ...], str | None]] = {
     "23": (("k_19",), "k_20"),
     "8": (("k_17",), "k_18"),

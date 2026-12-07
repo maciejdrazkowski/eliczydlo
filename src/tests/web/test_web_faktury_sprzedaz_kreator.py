@@ -60,6 +60,15 @@ def _formularz(csrf: str, **zmiany) -> dict:
         "usluga_budowlana": "nie",
         "sprzedawca_adres_l1": "ul. Testowa 1",
         "sprzedawca_adres_l2": "00-001 Warszawa",
+        "waluta": "PLN",
+        "nabywca_kraj": "PL",
+        "nabywca_rodzaj_id": "nip",
+        "kurs_vat": "",
+        "tabela_vat": "",
+        "data_publikacji_vat": "",
+        "kurs_pit": "",
+        "tabela_pit": "",
+        "data_publikacji_pit": "",
         "poz_nazwa": ["Usługa testowa", ""],
         "poz_ilosc": ["2", "1"],
         "poz_jm": ["szt", "szt"],
@@ -513,6 +522,50 @@ def test_bez_wyboru_tp_i_gtu_zlecenie_ma_tp_false_i_bez_gtu(klient, csrf_sesji, 
 def test_nieznany_kod_gtu_albo_tp_bez_tak_nie_to_400_bez_zlecenia(klient, csrf_sesji, ustawienia, forma_prawna):
     html = _podsumowanie(klient, csrf_sesji)
     for zle in ({"gtu": ["14"]}, {"tp": "moze"}):
+        odp = klient.post("/faktury-sprzedaz/nowa/wystaw", data=_dane_wystawienia(csrf_sesji, html, **zle))
+        assert odp.status_code == 400, zle
+    assert liczba(ustawienia, "SELECT count(*) FROM kolejka_zadan") == 0
+
+
+@pokrywa_mutacje("wystaw_fakture", "wystaw_fakture_z_formularza")
+@DWA_TORY
+def test_faktura_w_walucie_idzie_do_zlecenia_z_dziewiecioma_polami_walutowymi(
+    klient, csrf_sesji, ustawienia, forma_prawna
+):
+    # Kurs i tabela wpisane tak, jak przepisuje je użytkownik po pobraniu z NBP.
+    # Zlecenie ma nieść wszystkie dziewięć pól, bo okno i strona nie zakładają
+    # wartości domyślnych po stronie serwera.
+    dane = _dane_wystawienia(
+        csrf_sesji,
+        _podsumowanie(klient, csrf_sesji),
+        waluta="EUR",
+        nabywca_kraj="DE",
+        nabywca_rodzaj_id="vat_ue",
+        nip="DE123456789",
+        kurs_vat="4,2500",
+        tabela_vat="172/A/NBP/2026",
+        data_publikacji_vat="2026-09-30",
+        kurs_pit="4,2600",
+        tabela_pit="172/A/NBP/2026",
+        data_publikacji_pit="2026-09-30",
+    )
+    assert klient.post("/faktury-sprzedaz/nowa/wystaw", data=dane).status_code == 200
+    (zadanie,) = wiersze(ustawienia, "SELECT parametry FROM kolejka_zadan")
+    pola = json.loads(zadanie[0])["pola"]
+    assert pola["waluta"] == "EUR"
+    assert pola["nabywca_kod_kraju"] == "DE"
+    assert pola["nabywca_rodzaj_id"] == "vat_ue"
+    assert pola["kurs_vat"] == "4,2500" and pola["tabela_vat"] == "172/A/NBP/2026"
+    assert pola["data_publikacji_vat"] == "2026-09-30"
+    assert pola["kurs_pit"] == "4,2600" and pola["tabela_pit"] == "172/A/NBP/2026"
+    assert pola["data_publikacji_pit"] == "2026-09-30"
+
+
+@DWA_TORY
+def test_brak_waluty_albo_rodzaju_identyfikatora_to_400_bez_zlecenia(klient, csrf_sesji, ustawienia, forma_prawna):
+    # Brak pola to odmowa, nie cicha faktura w PLN (reguła 5 w AGENTS).
+    html = _podsumowanie(klient, csrf_sesji)
+    for zle in ({"waluta": ""}, {"nabywca_rodzaj_id": "cokolwiek"}):
         odp = klient.post("/faktury-sprzedaz/nowa/wystaw", data=_dane_wystawienia(csrf_sesji, html, **zle))
         assert odp.status_code == 400, zle
     assert liczba(ustawienia, "SELECT count(*) FROM kolejka_zadan") == 0
