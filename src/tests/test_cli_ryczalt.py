@@ -108,3 +108,57 @@ def test_jpk_ewp_z_cli_niesie_czas_utc_przy_strefie_warszawskiej(repo, monkeypat
     tekst = etree.parse(str(plik)).getroot().findtext(f"{{{_NS}}}Naglowek/{{{_NS}}}DataWytworzeniaJPK")
     wytworzono = datetime.strptime(tekst, "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=UTC)
     assert przed <= wytworzono <= po
+
+
+def test_zla_data_wpisu_daje_zdanie_zamiast_sladu_stosu(repo, capsys):
+    assert (
+        _uruchom(
+            repo,
+            "ryczalt",
+            "przychod",
+            "dodaj",
+            "--data",
+            "2026-02-30",
+            "--kwota",
+            "10",
+            "--punkt",
+            "1",
+            "--dowod",
+            "FV/1",
+        )
+        == 1
+    )
+    assert "nie jest datą w zapisie RRRR-MM-DD" in capsys.readouterr().out
+
+
+def test_zla_kwota_odmawia_zdaniem_i_nie_zapisuje(repo, capsys):
+    assert (
+        _uruchom(
+            repo,
+            "ryczalt",
+            "przychod",
+            "dodaj",
+            "--data",
+            "2026-03-01",
+            "--kwota",
+            "dużo",
+            "--punkt",
+            "1",
+            "--dowod",
+            "FV/1",
+        )
+        == 1
+    )
+    assert "BŁĄD:" in capsys.readouterr().out
+    assert _wiersze_w_bazie(repo) == 0
+
+
+def test_ewidencja_odmawia_roku_spoza_zakresu(repo, capsys):
+    assert _uruchom(repo, "ryczalt", "ewidencja", "--rok", "0") == 1
+    assert "poza zakresem 1-9999" in capsys.readouterr().out
+
+
+def test_jpk_ewp_zla_data_odmawia_bez_pliku(repo, capsys):
+    assert _uruchom(repo, "ryczalt", "jpk-ewp", "--od", "2026-01-01", "--do", "31.12.2026") == 1
+    assert "nie jest datą w zapisie RRRR-MM-DD" in capsys.readouterr().out
+    assert not list((repo / "biezace").rglob("JPK_EWP_*"))

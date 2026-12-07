@@ -6911,23 +6911,28 @@ def _polecenie_web_konto_zmien_haslo(args: argparse.Namespace) -> int:
 
 
 def _polecenie_ryczalt_dodaj(args: argparse.Namespace) -> int:
-    """`ryczalt przychod dodaj` — wpis przychodu do ewidencji ryczałtowca.
-    Ta sama funkcja co okno i strona (`klienci.polecenia.dodaj_przychod_ryczalt`)."""
-    from datetime import date as _date
-
+    """`ryczalt przychod dodaj`: wpis przychodu do ewidencji ryczałtowca.
+    Ta sama usługa co okno i strona (`uslugi.ryczalt.dodaj_przychod`, adapter
+    `klienci.polecenia.dodaj_przychod_ryczalt`)."""
     from eliczydlo.bledy import BladProgramuError
-    from eliczydlo.klienci import polecenia as klienci_polecenia
+    from eliczydlo.core.kwoty import parsuj_kwote
+    from eliczydlo.uslugi import ryczalt as uslugi_ryczalt
 
+    try:
+        data_uzyskania = date.fromisoformat(args.data)
+    except ValueError:
+        print(f"BŁĄD: --data {args.data!r} nie jest datą w zapisie RRRR-MM-DD.")
+        return 1
     cfg, conn = _otworz_baze(args)
     try:
-        wpis = klienci_polecenia.dodaj_przychod_ryczalt(
-            cfg,
+        wpis = uslugi_ryczalt.dodaj_przychod(
             conn,
-            data_uzyskania=_date.fromisoformat(args.data),
-            kwota=args.kwota,
+            kontekst=_kontekst(cfg, f"ryczalt: wpis przychodu punkt {args.punkt}"),
+            data_uzyskania=data_uzyskania,
+            kwota=parsuj_kwote(args.kwota),
             punkt=args.punkt,
             numer_dowodu=args.dowod,
-            kontekst=_kontekst(cfg, f"ryczalt: wpis przychodu punkt {args.punkt}"),
+            data_wpisu=date.today(),
         )
     except BladProgramuError as blad:
         print(f"BŁĄD: {blad}")
@@ -6942,15 +6947,17 @@ def _polecenie_ryczalt_dodaj(args: argparse.Namespace) -> int:
 
 
 def _polecenie_ryczalt_ewidencja(args: argparse.Namespace) -> int:
-    """`ryczalt ewidencja --rok` — przychody roku, od najstarszego.
-    Ta sama funkcja co okno i strona (`klienci.polecenia.pobierz_ewidencje_ryczalt`)."""
-    from eliczydlo.klienci import polecenia as klienci_polecenia
+    """`ryczalt ewidencja --rok`: przychody roku, od najstarszego.
+    Ta sama usługa co okno i strona (`uslugi.ryczalt.ewidencja`, adapter
+    `klienci.polecenia.pobierz_ewidencje_ryczalt`)."""
+    from eliczydlo.uslugi import ryczalt as uslugi_ryczalt
 
-    cfg, conn = _otworz_baze(args)
+    if not 1 <= args.rok <= 9999:
+        print(f"BŁĄD: --rok {args.rok} jest poza zakresem 1-9999.")
+        return 1
+    _cfg, conn = _otworz_baze(args)
     try:
-        ewidencja = klienci_polecenia.pobierz_ewidencje_ryczalt(
-            cfg, conn, args.rok, kontekst=_kontekst(cfg, f"ryczalt: ewidencja {args.rok}")
-        )
+        ewidencja = uslugi_ryczalt.ewidencja(conn, args.rok)
     finally:
         conn.close()
     if not ewidencja.wiersze:
@@ -6966,21 +6973,29 @@ def _polecenie_ryczalt_ewidencja(args: argparse.Namespace) -> int:
 
 
 def _polecenie_ryczalt_jpk_ewp(args: argparse.Namespace) -> int:
-    """`ryczalt jpk-ewp --od --do` — JPK_EWP(4) za okres, z walidacją XSD przed zapisem.
-    Ta sama funkcja co okno i strona (`klienci.polecenia.zapisz_jpk_ewp`)."""
-    from datetime import date as _date
+    """`ryczalt jpk-ewp --od --do`: JPK_EWP(4) za okres, z walidacją XSD przed zapisem.
+    Ta sama usługa co okno i strona (`uslugi.ryczalt.zapisz_jpk_ewp`, adapter
+    `klienci.polecenia.zapisz_jpk_ewp`). Czas wytworzenia idzie w UTC, bo nagłówek ma literę Z."""
+    from datetime import UTC, datetime
 
     from eliczydlo.bledy import BladProgramuError
-    from eliczydlo.klienci import polecenia as klienci_polecenia
+    from eliczydlo.uslugi import ryczalt as uslugi_ryczalt
 
+    try:
+        od = date.fromisoformat(args.od)
+        do = date.fromisoformat(args.do)
+    except ValueError:
+        print(f"BŁĄD: --od {args.od!r} albo --do {args.do!r} nie jest datą w zapisie RRRR-MM-DD.")
+        return 1
     cfg, conn = _otworz_baze(args)
     try:
-        wynik = klienci_polecenia.zapisz_jpk_ewp(
+        wynik = uslugi_ryczalt.zapisz_jpk_ewp(
             cfg,
             conn,
-            od=_date.fromisoformat(args.od),
-            do=_date.fromisoformat(args.do),
             kontekst=_kontekst(cfg, "ryczalt: JPK_EWP(4)"),
+            od=od,
+            do=do,
+            data_wytworzenia=datetime.now(UTC),
         )
     except BladProgramuError as blad:
         print(f"BŁĄD: {blad}")
