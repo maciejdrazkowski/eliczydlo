@@ -11,7 +11,7 @@ z kodu (AST), nie przepisywanych ręcznie:
 - sygnatury adapterów: opis argumentów dokładanych na serwerze i plikowych
   zgadza się z parametrami (`httpx.Client`, `Path`, `Callable`).
 
-Golden `ZAPISY_OKNA` to zapisy okna z inwentarza wiersz po wierszu (67 adapterów
+Golden `ZAPISY_OKNA` to zapisy okna z inwentarza wiersz po wierszu (69 adapterów
 w oknie z `gui/**`), przepisane jako dane niezależne od klasyfikatora.
 """
 
@@ -42,7 +42,7 @@ from tests.test_architektura import PACKAGE_ROOT, _parsuj
 MODULY_POLECEN = {"eliczydlo.gui.polecenia", "eliczydlo.klienci.polecenia"}
 BAJTOWE = {BAJTY_PRZEZ_ZAPIS, BAJTY_ZASTEPUJA_WYWOLANIE}
 
-#: Zapisy okna z inwentarza (tabela wywołań okna, 67 wierszy). Odnotowanie
+#: Zapisy okna z inwentarza (tabela wywołań okna, 69 wierszy). Odnotowanie
 #: złożenia DRA w KEDU (`odnotuj_zlozenie_dra_kedu`) ma w wierszu poleceń tylko
 #: przybliżenie `zlozenia dodaj`, patrz `test_odnotowanie_dra_kedu_ma_swoje_wywolanie_w_cli`.
 ZAPISY_OKNA = frozenset(
@@ -83,6 +83,7 @@ ZAPISY_OKNA = frozenset(
         "uzupelnij_dane_jpk_st",
         "wniosek_certyfikat_ksef",
         "wyslij_jpk_v7m",
+        "wyslij_podsumowanie_email",
         "wyslij_kopie_do_celow",
         "wyslij_zeznanie_testowo_edeklaracje",
         "wykonaj_ksef_pull",
@@ -97,6 +98,7 @@ ZAPISY_OKNA = frozenset(
         "zapisz_kod_qr_przelewu",
         "zapisz_okres_ubezpieczenia",
         "zapisz_profil_podatkowy",
+        "zapisz_podsumowanie_pdf",
         "zapisz_profil_ubezpieczonego",
         "zapisz_remanent_koncowy",
         "zapisz_remanent_poczatkowy",
@@ -254,7 +256,7 @@ def test_zapisy_nie_obejmuja_funkcji_niemutujacych():
 
 
 def test_zapisy_okna_z_inwentarza_sa_zapisami_albo_maja_zastepce():
-    assert len(ZAPISY_OKNA) == 67
+    assert len(ZAPISY_OKNA) == 69
     assert ZAPISY_OKNA <= MUTUJACE
     assert ZAPISY_OKNA <= set(UZYCIA)
     assert not sorted(ZAPISY_OKNA - set(ZAPISY) - set(ZASTEPOWANE_ZDALNIE))
