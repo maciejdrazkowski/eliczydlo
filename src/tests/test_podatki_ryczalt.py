@@ -90,7 +90,7 @@ def test_stawka_procent_tekst_bez_notacji_naukowej(wartosc, tekst):
         (Decimal("60000"), Decimal("498.35")),
         (Decimal("60000.01"), Decimal("830.58")),
         (Decimal("300000"), Decimal("830.58")),
-        (Decimal("300000.01"), Decimal("1494.94")),
+        (Decimal("300000.01"), Decimal("1495.04")),
     ],
 )
 def test_skladka_miesieczna_ryczaltu_2026_na_progach(przychody, skladka):

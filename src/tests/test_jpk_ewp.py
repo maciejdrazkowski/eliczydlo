@@ -122,17 +122,19 @@ def test_naglowek_niesie_czas_utc_niezaleznie_od_strefy():
 
 
 def test_cel_zlozenia_trafia_do_naglowka_i_przechodzi_schemat():
-    """HIGH 1: CelZlozenia 0 (na żądanie) i 1 (po raz pierwszy) idą do nagłówka i przechodzą XSD."""
-    for cel in (0, 1):
+    """HIGH 1: CelZlozenia 0 (na żądanie), 1 (po raz pierwszy) i 2 (korekta) idą do nagłówka i
+    przechodzą XSD. Schemat MF dopuszcza 0, 1 i 2 w TCelZlozenia."""
+    for cel in (0, 1, 2):
         assert etree.fromstring(_xml(cel_zlozenia=cel)).findtext(
             "jpk:Naglowek/jpk:CelZlozenia", namespaces=_NS
         ) == str(cel)
         ewp.waliduj(_xml(cel_zlozenia=cel), _XSD)
 
 
-def test_cel_spoza_obslugiwanych_odrzucony_przed_xml():
+def test_cel_spoza_schematu_odrzucony_przed_xml():
+    """Wartość spoza TCelZlozenia (0, 1, 2) nie dochodzi do XML."""
     with pytest.raises(ValueError):
-        _xml(cel_zlozenia=2)
+        _xml(cel_zlozenia=3)
 
 
 def test_ujemna_korekta_k_8_przechodzi_schemat_i_pomniejsza_sume():
