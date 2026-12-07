@@ -718,7 +718,7 @@ class _Uklad:
                           dol + 5.2 * mm, _kwota(kwota))
         c.setFillColor(_SZARY)
         if not pln:
-            # `kwota_slownie` zna tylko złotych; kwota w walucie obcej bez słownie.
+            # `kwota_slownie` zna tylko złote; kwota w walucie obcej bez słownie.
             return dol - 4.5 * mm
         return self._akapit(c, x0, dol - 4.5 * mm, f"słownie: {kwota_slownie(kwota)}",
                             _POCHYLA, 8, _PRAWY - x0, 3.7 * mm)
