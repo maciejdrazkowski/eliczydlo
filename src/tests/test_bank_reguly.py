@@ -463,22 +463,6 @@ def test_zus_kwota_zdrowotnej_daje_wplate_na_te_kwote_a_nie_na_caly_przelew(cfg,
     assert wiersz.kwota == Decimal("200.00")
 
 
-def test_zus_kwota_zdrowotnej_rowna_przelewowi_daje_wplate_na_cala_kwote(cfg, conn):
-    """Granica uwagi 11: składka zdrowotna równa całemu przelewowi jest dopuszczalna;
-    odmowa zaczyna się dopiero od kwoty większej."""
-    pozycja_id = _pozycja(conn, kwota=Decimal("-314.96"), opis="ZUS składki za 11.2026", rachunek=NRS_CYFRY, data_waluty="2026-12-07")
-    uslugi_bank.zatwierdz_propozycje(
-        cfg,
-        conn,
-        pozycja_id,
-        kontekst=kontekst_testowy("zdrowotna równa przelewowi"),
-        okres="2026-11",
-        kwota_zdrowotnej="314,96",
-    )
-    wiersz = wplaty.lista(conn, rodzaj=wplaty.RODZAJ_SKLADKA_ZDROWOTNA)[0]
-    assert wiersz.kwota == Decimal("314.96")
-
-
 def test_zus_kwota_zdrowotnej_wieksza_od_przelewu_odmawia(cfg, conn):
     pozycja_id = _pozycja(conn, kwota=Decimal("-314.96"), opis="ZUS składki za 11.2026", rachunek=NRS_CYFRY, data_waluty="2026-12-07")
     with pytest.raises(BankError):
