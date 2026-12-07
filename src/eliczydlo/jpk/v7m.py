@@ -51,11 +51,12 @@ _NS_MAIN = "http://crd.gov.pl/wzor/2025/12/19/14090/"
 #: Zweryfikowane wprost przez walidację XSD (najpierw źle, potem dobrze).
 _NS_ETD = "http://crd.gov.pl/xml/schematy/dziedzinowe/mf/2022/09/13/eD/DefinicjeTypy/"
 
-#: Kolejność K_xx w `SprzedazWiersz` — wprost jak w schemie (K_10, K_11..
-#: K_14 pominięte — poza zakresem, patrz `jpk.dane` — potem K_15/16,
-#: K_17/18, K_19/20 w tej kolejności).
+#: Kolejność K_xx w `SprzedazWiersz` — wprost jak w schemie (K_10, K_11, K_12,
+#: K_13, K_15/16, K_17/18, K_19/20, K_21, K_22, potem K_27..K_30). K_14 pominięte
+#: — poza zakresem, patrz `jpk.dane`.
 _KOLEJNOSC_K_SPRZEDAZ = (
-    "k_10", "k_13", "k_15", "k_16", "k_17", "k_18", "k_19", "k_20", "k_27", "k_28", "k_29", "k_30",
+    "k_10", "k_11", "k_12", "k_13", "k_15", "k_16", "k_17", "k_18", "k_19", "k_20",
+    "k_21", "k_22", "k_27", "k_28", "k_29", "k_30",
 )
 
 #: USTALENIE (nie z pamięci — wykryte walidacją XSD: `etd:TKwotaC`
@@ -161,6 +162,13 @@ def _deklaracja(root: etree._Element, dane: DaneOkresuJPK) -> None:
     pozycje = etree.SubElement(deklaracja, "PozycjeSzczegolowe")
     if dane.k_10:
         _el(pozycje, "P_10", _zaokr_pln(dane.k_10))
+    # P_11 i P_12 to jedna sekwencja schemy: P_12 (np II) występuje tylko razem z P_11.
+    # K_12 jest pozycją „w tym” względem K_11, a zapis wiersza (`rejestr_vat.model`)
+    # wpisuje np II do obu kolumn naraz, więc K_12 ≠ 0 zawsze idzie z K_11 ≠ 0.
+    if dane.k_11:
+        _el(pozycje, "P_11", _zaokr_pln(dane.k_11))
+        if dane.k_12:
+            _el(pozycje, "P_12", _zaokr_pln(dane.k_12))
     if dane.k_13:
         _el(pozycje, "P_13", _zaokr_pln(dane.k_13))
     if dane.k_15 or dane.k_16:
@@ -172,6 +180,11 @@ def _deklaracja(root: etree._Element, dane: DaneOkresuJPK) -> None:
     if dane.k_19 or dane.k_20:
         _el(pozycje, "P_19", _zaokr_pln(dane.k_19))
         _el(pozycje, "P_20", _zaokr_pln(dane.k_20))
+    # P_21 (WDT) i P_22 (eksport) to pojedyncze pola opcjonalne po P_20, przed P_23.
+    if dane.k_21:
+        _el(pozycje, "P_21", _zaokr_pln(dane.k_21))
+    if dane.k_22:
+        _el(pozycje, "P_22", _zaokr_pln(dane.k_22))
     # Import usług: P_27/P_28 (usługodawca spoza UE) i P_29/P_30 (podatnik VAT
     # z UE, art. 28b) — kolejność ze schemy: po P_20, przed P_37.
     if dane.k_27 or dane.k_28:

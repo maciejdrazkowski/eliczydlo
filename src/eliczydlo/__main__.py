@@ -2261,6 +2261,15 @@ def _polecenie_faktury_wystaw(args: argparse.Namespace) -> int:
                 tryb_vat=args.tryb_vat,
                 usluga_budowlana=bool(getattr(args, "usluga_budowlana", False)),
                 termin_platnosci=args.termin,
+                waluta=args.waluta,
+                nabywca_kod_kraju=args.nabywca_kraj,
+                nabywca_rodzaj_id=args.nabywca_rodzaj_id,
+                kurs_vat=args.kurs_vat,
+                tabela_vat=args.tabela_vat,
+                data_publikacji_vat=args.data_kursu_vat,
+                kurs_pit=args.kurs_pit,
+                tabela_pit=args.tabela_pit,
+                data_publikacji_pit=args.data_kursu_pit,
             ),
             pozycje,
         )
@@ -9213,6 +9222,48 @@ def _uruchom(argv: list[str] | None = None) -> int:
             "numer faktury ODRZUCONEJ przez KSeF, w miejsce której powstaje ta. "
             "Numer odrzuconej nie wraca do puli — zastępcza dostaje kolejny"
         ),
+    )
+    wystaw_parser.add_argument(
+        "--waluta",
+        default="PLN",
+        metavar="KOD_ISO",
+        help="waluta faktury (domyślnie PLN); inna waluta wymaga kursów NBP i stawek 0 WDT, 0 EX, np I, np II",
+    )
+    wystaw_parser.add_argument(
+        "--nabywca-kraj",
+        default="PL",
+        metavar="KOD_KRAJU",
+        help="dwuliterowy kod kraju nabywcy (domyślnie PL)",
+    )
+    wystaw_parser.add_argument(
+        "--nabywca-rodzaj-id",
+        default="nip",
+        choices=["nip", "vat_ue", "nr_id"],
+        help="nip: krajowy NIP; vat_ue: numer VAT UE nabywcy z UE; nr_id: identyfikator spoza UE",
+    )
+    wystaw_parser.add_argument(
+        "--kurs-vat", default=None, metavar="KURS",
+        help="kurs NBP do VAT (art. 31a), zatwierdzony przez wystawiającego",
+    )
+    wystaw_parser.add_argument(
+        "--tabela-vat", default=None, metavar="NR/A/NBP/RRRR",
+        help="numer tabeli NBP dla kursu VAT",
+    )
+    wystaw_parser.add_argument(
+        "--data-kursu-vat", default=None, metavar="YYYY-MM-DD",
+        help="data publikacji tabeli dla kursu VAT",
+    )
+    wystaw_parser.add_argument(
+        "--kurs-pit", default=None, metavar="KURS",
+        help="kurs NBP do KPiR (art. 11a PIT), zatwierdzony przez wystawiającego",
+    )
+    wystaw_parser.add_argument(
+        "--tabela-pit", default=None, metavar="NR/A/NBP/RRRR",
+        help="numer tabeli NBP dla kursu KPiR",
+    )
+    wystaw_parser.add_argument(
+        "--data-kursu-pit", default=None, metavar="YYYY-MM-DD",
+        help="data publikacji tabeli dla kursu KPiR",
     )
     wystaw_parser.add_argument(
         "--usluga-budowlana",

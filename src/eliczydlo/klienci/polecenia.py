@@ -519,6 +519,22 @@ _POLA_NAGLOWKA_FAKTURY = frozenset(
         "usluga_budowlana",
     }
 )
+#: Pola walutowe (faktura w walucie obcej, art. 31a VAT i art. 11a PIT). Brak
+#: wpisu znaczy fakturę krajową w PLN, nabywcę z Polski z NIP — to jest jedyna
+#: wartość domyślna tej warstwy, a kurs bez wszystkich trzech pól jest odmową.
+_POLA_WALUTOWE_FAKTURY = frozenset(
+    {
+        "waluta",
+        "nabywca_kod_kraju",
+        "nabywca_rodzaj_id",
+        "kurs_vat",
+        "tabela_vat",
+        "data_publikacji_vat",
+        "kurs_pit",
+        "tabela_pit",
+        "data_publikacji_pit",
+    }
+)
 _POLA_POZYCJI_FAKTURY = frozenset({"nazwa", "ilosc", "jm", "cena_netto", "stawka_vat", "zalacznik_15"})
 
 
@@ -560,7 +576,7 @@ def _przygotuj_dane_z_formularza(
     ten adapter tylko układa jej argumenty. Nieznane albo
     brakujące pole to odmowa (`BladFormularzaFakturyError`), nie wartość
     domyślna (reguła 5)."""
-    nieznane = sorted(set(pola) - _POLA_NAGLOWKA_FAKTURY)
+    nieznane = sorted(set(pola) - _POLA_NAGLOWKA_FAKTURY - _POLA_WALUTOWE_FAKTURY)
     if nieznane:
         raise BladFormularzaFakturyError(
             "faktura", f"nieznane pola nagłówka: {', '.join(nieznane)}."
@@ -590,10 +606,25 @@ def _przygotuj_dane_z_formularza(
             tryb_vat=str(pola["tryb_vat"]),
             usluga_budowlana=bool(pola.get("usluga_budowlana", False)),
             termin_platnosci=termin,
+            waluta=str(pola.get("waluta", "PLN")),
+            nabywca_kod_kraju=str(pola.get("nabywca_kod_kraju", "PL")),
+            nabywca_rodzaj_id=str(pola.get("nabywca_rodzaj_id", "nip")),
+            kurs_vat=_napis_opcjonalny(pola.get("kurs_vat")),
+            tabela_vat=_napis_opcjonalny(pola.get("tabela_vat")),
+            data_publikacji_vat=_napis_opcjonalny(pola.get("data_publikacji_vat")),
+            kurs_pit=_napis_opcjonalny(pola.get("kurs_pit")),
+            tabela_pit=_napis_opcjonalny(pola.get("tabela_pit")),
+            data_publikacji_pit=_napis_opcjonalny(pola.get("data_publikacji_pit")),
         ),
         pozycje_faktury,
     )
     return zbuduj_dane, pozycje_faktury
+
+
+def _napis_opcjonalny(wartosc: Any) -> str | None:
+    """Pole opcjonalne z napisów: `None` albo napis (liczby z JSON-u też
+    przechodzą przez `str`, a odczyt kwoty robi `formularze_faktury`)."""
+    return None if wartosc is None else str(wartosc)
 
 
 def wystaw_fakture_z_formularza(

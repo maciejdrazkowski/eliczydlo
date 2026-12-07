@@ -15,7 +15,8 @@ _POLA_SPRZEDAZ: tuple[str, ...] = (
     "typ_dokumentu",
     "gtu_01", "gtu_02", "gtu_03", "gtu_04", "gtu_05", "gtu_06", "gtu_07",
     "gtu_08", "gtu_09", "gtu_10", "gtu_11", "gtu_12", "gtu_13", "tp",
-    "k_10", "k_13", "k_15", "k_16", "k_17", "k_18", "k_19", "k_20",
+    "k_10", "k_11", "k_12", "k_13", "k_15", "k_16", "k_17", "k_18", "k_19", "k_20",
+    "k_21", "k_22",
 )
 
 _POLA_ZAKUP: tuple[str, ...] = (
