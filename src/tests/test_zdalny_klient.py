@@ -125,10 +125,10 @@ wynik = subprocess.run(
     check=False,
 ).stdout
 if tryb == "wersja_bez_skrotu":
-    linia, _, reszta = wynik.partition(b"\n")
+    linia, _, reszta = wynik.partition(b"\\n")
     naglowek = json.loads(linia)
     naglowek.pop("skrot_rejestru", None)
-    wynik = json.dumps(naglowek).encode() + b"\n" + reszta
+    wynik = json.dumps(naglowek).encode() + b"\\n" + reszta
 
 if tryb == "ok":
     sys.stdout.buffer.write(wynik)
