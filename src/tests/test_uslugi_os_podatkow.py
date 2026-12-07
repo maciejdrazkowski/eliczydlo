@@ -379,6 +379,7 @@ def test_brak_zbiegu_tytulow_odmawia_dochodu(tmp_path, conn):
     )
     _wpis(conn, miesiac="2026-01", przychod="20000.00", koszty="0.00")
     zamkniecie.zamknij_miesiac(conn, "2026-01")
+    conn.execute("DELETE FROM okres_ubezpieczenia")
     conn.execute("DELETE FROM ubezpieczony")
     conn.commit()
 

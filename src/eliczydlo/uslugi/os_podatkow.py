@@ -103,8 +103,8 @@ class PozycjaProgu:
     wynik. `miesiac_przekroczenia` to 'RRRR-MM' pierwszego miesiąca, w
     którym przy równym tempie zużycie PRZEKRACZA próg — przy dosięgnięciu
     progu dokładnie („na progu") przekroczenie wypada w miesiącu
-    następnym; numer 13 znaczy „poza tym rokiem" i wtedy `prognoza_opis`
-    mówi o braku przekroczenia do 31 grudnia."""
+    następnym. Gdy nawet 12 równych miesięcy nie sięga progu, pole jest
+    None, a `prognoza_opis` mówi o braku przekroczenia do 31 grudnia."""
 
     nazwa: str
     klucz_reguly: str
@@ -194,13 +194,15 @@ def _granica_wplat_zdrowotnych(rok: int, dzisiaj: date) -> str | None:
     return None
 
 
-def _miesiac_przekroczenia(prog: Decimal, tempo: Decimal, rok: int) -> str:
-    """Pierwszy miesiąc 'RRRR-MM', w którym tempo narastająco PRZEKRACZA
+def _numer_miesiaca_przekroczenia(prog: Decimal, tempo: Decimal) -> int:
+    """Numer pierwszego miesiąca, w którym tempo narastająco PRZEKRACZA
     próg. Przy dosięgnięciu progu dokładnie (tempo × n == próg) miesiąc n
     jest jeszcze „na progu", więc przekroczenie to n+1: podłoga z
-    `prog/tempo` plus jeden daje to samo w obu przypadkach."""
+    `prog/tempo` plus jeden daje to samo w obu przypadkach. Numer może
+    wyjść poza rok (>12) — wtedy prognoza mówi o braku przekroczenia do
+    31 grudnia, a 'RRRR-MM' wcale nie powstaje."""
     n = int((prog / tempo).to_integral_value(rounding=ROUND_FLOOR))
-    return f"{rok}-{n + 1:02d}"
+    return n + 1
 
 
 def _prognoza(
@@ -224,13 +226,14 @@ def _prognoza(
             None,
             "przy obecnym tempie (zero na zamknięty miesiąc) próg nie zostanie przekroczony",
         )
-    miesiac = _miesiac_przekroczenia(prog, tempo, rok)
-    if int(miesiac[5:7]) > 12:
+    numer = _numer_miesiaca_przekroczenia(prog, tempo)
+    if numer > 12:
         return (
             prognoza_konca,
             None,
             "do 31 grudnia przy równym tempie próg nie zostanie przekroczony",
         )
+    miesiac = f"{rok}-{numer:02d}"
     if status == STATUS_PRZED_PROGIEM:
         opis = f"przy równym tempie próg zostanie przekroczony w miesiącu {miesiac}"
     else:

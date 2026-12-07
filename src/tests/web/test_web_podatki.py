@@ -100,7 +100,7 @@ def test_karta_progi_pokazuje_os_i_terminy(klient, csrf_sesji, ustawienia, baza_
     Asercje trzymają się rejestru reguł (limity znane na 2026) i statusów
     stabilnych wobec zegara maszyny, na której biegnie test — dzień odczytu
     adaptera jest `date.today()`."""
-    zasiej_przychod(ustawienia.cfg, baza_ksiegowa, okres="2026-09", kwota="1234.56", rok_kompletny=True, z_remanentem_poczatkowym=False)
+    zasiej_przychod(ustawienia.cfg, baza_ksiegowa, okres="2026-09", kwota="1234.56", rok_kompletny=True)
     odp = klient.get("/podatki?okres=2026-09&rok=2026&karta=progi")
     assert odp.status_code == 200
     tekst = tekst_strony(odp)

@@ -104,6 +104,7 @@ ODCZYTY_LOKALNE: frozenset[str] = frozenset(
         "pobierz_nierozstrzygniete_duplikaty_okresu",
         "pobierz_obroty_i_salda",
         "pobierz_okresy_obrotowe",
+        "pobierz_os_podatkow",
         "pobierz_otwarte_proby_ksef",
         "pobierz_plan_kont",
         "pobierz_plan_odpisow",
