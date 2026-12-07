@@ -42,7 +42,7 @@ Katalog nowego podmiotu musi być pusty. Wyjątkiem jest sam log okna (`dane\log
 
 ## Praca z księgą na serwerze
 
-Okno może pracować z księgą na własnym serwerze postawionym według [`INSTALACJA-SERWERA.md`](INSTALACJA-SERWERA.md). Księga zostaje jedna, na serwerze: okno pobiera jej kopię i czyta ją tylko do odczytu, a każdy zapis wykonuje serwer. Jak to działa i co serwer sprawdza, opisuje punkt 10 tamtej instrukcji; tu jest strona komputera. Okno i serwer muszą mieć tę samą wersję programu.
+Okno może pracować z księgą na własnym serwerze postawionym według [`INSTALACJA-SERWERA.md`](INSTALACJA-SERWERA.md). Księga zostaje jedna, na serwerze: okno pobiera jej kopię i czyta ją tylko do odczytu, a każdy zapis wykonuje serwer. Jak to działa i co serwer sprawdza, opisuje punkt 10 tamtej instrukcji; tu jest strona komputera. Okno i serwer muszą mieć tę samą kompilację programu (to samo wydanie).
 
 ### 1. Para kluczy ssh
 

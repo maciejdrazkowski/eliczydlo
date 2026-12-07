@@ -240,8 +240,15 @@ Księga zostaje jedna, na serwerze:
   i bez zapisanej kopii okno nie wstaje (ekran z przyczyną). Gdy zapis poszedł, a odpowiedź nie
   wróciła, okno nie ponawia go samo: kreator faktury pokazuje „NIE WIADOMO, czy serwer wystawił tę
   fakturę” i przycisk „Sprawdź stan polecenia”.
-- **Ta sama wersja.** Serwer odmawia zleceń okna w innej wersji programu albo z innym zestawem migracji
-  bazy. Po aktualizacji serwera zainstaluj okno w tej samej wersji (`eliczydlo --version`).
+- **Ta sama kompilacja.** Serwer odmawia zleceń okna z innej kompilacji programu: innej wersji, innego
+  zestawu migracji bazy albo innego rejestru odmów (skrót `skrot_rejestru` w odpowiedzi `wersja`).
+  Numer z `eliczydlo --version` tego nie rozstrzyga, bo pokazuje numer wydania, a nie kompilację.
+  Przy aktualizacji zainstaluj nowe okno obok, wdróż serwer i od razu przełącz okno: okno z innej
+  kompilacji nie wstaje. Pokazuje wtedy ekran awaryjny z przyczyną (odmowa rozjazdu), a nie tryb
+  tylko do odczytu, bo tryb tylko do odczytu jest wyłącznie przy braku sieci. Stare okno przy nowym
+  serwerze dostaje odmowę z prośbą o aktualizację obu stron. Nowe okno przy starym serwerze dostaje
+  odmowę `zle_zadanie` z komunikatem o kluczach żądania, a nie o wersji, bo stary serwer nie zna
+  pola `skrot_rejestru`.
 
 Okno łączy się osobnym kluczem ssh Ed25519 z hasłem, który nie otwiera powłoki. Parę kluczy zakłada
 się na komputerze z Windows, klucz prywatny go nie opuszcza, a hasło klucza jest obowiązkowe; drogę po
@@ -331,7 +338,8 @@ systemctl start eliczydlo-proxy.socket eliczydlo-worker.service eliczydlo-web.se
 
 Trzy ostatnie wersje zostają w `/usr/local/lib/eliczydlo` (`venv-<commit>`); powrót do poprzedniej to
 `git checkout` starszego commita w `/usr/local/src/eliczydlo` i ponowne `instaluj.sh`. Okno na Windows
-pracujące z tym serwerem (punkt 10) trzeba potem zaktualizować do tej samej wersji programu.
+pracujące z tym serwerem (punkt 10) trzeba potem zainstalować z tego samego wydania co serwer, bo okno
+z innej kompilacji nie wstaje (punkt 10, „Ta sama kompilacja”).
 Gdy nowa wersja zdążyła już zmigrować bazę, starszej wersji nie otworzy jej (odmowa `baza.nowsza_niz_program`)
 i sam powrót venva nie wystarczy: bazę trzeba odtworzyć ze zrzutu sprzed migracji. `eliczydlo serwis
 migruj` robi zrzut `VACUUM INTO` przed migracją, wypisuje jego ścieżkę i zapisuje ją w dzienniku
