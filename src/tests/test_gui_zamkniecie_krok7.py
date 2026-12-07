@@ -46,7 +46,9 @@ from tests.conftest import NIP_TESTOWY, kontekst_testowy, oznacz_podmiot, zasiej
 
 ROK = 2026
 OKRES = f"{ROK}-08"
-ROK_BEZ_STAWEK = 2027
+# Rok bez modułu stawek: 2027 ma już `podatki/stawki_2027.py`, więc pas stanu 9
+# tam nie wystąpi. Ten sam rok co w teście usługi `test_uslugi_podsumowanie_zamkniecia`.
+ROK_BEZ_STAWEK = 2028
 OKRES_BEZ_STAWEK = f"{ROK_BEZ_STAWEK}-08"
 
 _POL_PODSUMOWANIE = modul_ekranu._POL_PODSUMOWANIE

@@ -2984,7 +2984,7 @@ def _kwoty_zamkniecia(
 
     Wyjątek `podatki.brak_stawek_dla_roku` jest łapany MIMO sprawdzenia
     predykatem — nie na wszelki wypadek, tylko dlatego, że zostało
-    ZMIERZONE: `wyliczenia_miesiaca` dla 2027 r. podnosi go z wnętrza
+    ZMIERZONE: `wyliczenia_miesiaca` dla roku bez modułu stawek (2028 r.) podnosi go z wnętrza
     `uslugi.podatki.dane_zaliczki`. Predykat i wyjątek pytają o to samo,
     ale predykat pyta o rok okresu, a wyliczenie narastające sięga też
     innych miesięcy — więc jedna droga bez drugiej zostawia ekran bez
