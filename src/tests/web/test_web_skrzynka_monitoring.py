@@ -28,9 +28,12 @@ class _DzienPoOknieRozporzadzenia2027(date):
 
 
 @pokrywa_mutacje("potwierdz_monitoring")
-def test_potwierdzenie_pozycji_zostawia_slad_w_dzienniku(klient, csrf_sesji, ustawienia, monkeypatch):
+def test_potwierdzenie_pozycji_zostawia_slad_w_dzienniku(
+    klient, csrf_sesji, ustawienia, monkeypatch, rejestr_do_konca_2027
+):
     """POST z identyfikatorem pozycji kalendarza przekierowuje na skrzynkę
     (303) i zapisuje dokładnie jeden wpis `monitoring_potwierdzony`."""
+    rejestr_do_konca_2027()
     monkeypatch.setattr(uslugi_monitoring, "date", _DzienPoOknieRozporzadzenia2027)
     przed = liczba_dziennika(ustawienia, "monitoring_potwierdzony")
 
