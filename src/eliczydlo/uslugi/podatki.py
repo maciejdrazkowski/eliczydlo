@@ -460,6 +460,7 @@ def _zeznanie_obejmujace_wplate(
     obrotowego i wchodzi do CIT-8. VAT i DRA nie wchodzą do żadnego zeznania rocznego.
     `okres` musi być już sprawdzony przez `wplaty.sprawdz_okres`.
     """
+    kandydaci: tuple[tuple[str, str], ...]
     if rodzaj == wplaty.RODZAJ_SKLADKA_ZDROWOTNA:
         rok = data_wplaty.year
         kandydaci = ((zlozenia_model.WARUNEK_PIT36L, "PIT-36L"),)
