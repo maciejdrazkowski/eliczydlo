@@ -2553,7 +2553,9 @@ def _polecenie_jpk_wyslij(args: argparse.Namespace) -> int:
         elif e.kod in ("jpk.brak_wygenerowanego", "jpk.nierozstrzygnieta_wysylka"):
             print(f"BŁĄD: {e}")
         else:
-            raise
+            # Pozostałe odmowy JPK (`jpk.szyfrowanie.*`, `jpk.metadane.*`):
+            # każda VatJpkError jest odmową z treścią dla człowieka.
+            print(f"BŁĄD (JPK): {e}")
         conn.close()
         return 1
     except KonfiguracjaError as e:
@@ -6225,7 +6227,6 @@ def _polecenie_podatki_qr_przelew(args: argparse.Namespace) -> int:
     wychodzi jako BŁĄD KONFIGURACJI, pozostałe odmowy jako ODMOWA — oba
     kończą polecenie kodem 1 i pliku nie zostawiają."""
     from eliczydlo.bledy import KonfiguracjaError, PodatkiError
-    from eliczydlo.podatki import stawki as podatki_stawki
     from eliczydlo.uslugi import przelew_qr as uslugi_przelew_qr
 
     cfg, conn = _otworz_baze(args)
@@ -6241,7 +6242,7 @@ def _polecenie_podatki_qr_przelew(args: argparse.Namespace) -> int:
         print(f"BŁĄD KONFIGURACJI: {blad}")
         print("Plik NIE powstał.")
         return 1
-    except (PodatkiError, podatki_stawki.BrakStawekDlaRokuError) as blad:
+    except PodatkiError as blad:
         print(f"ODMOWA: {blad}")
         print("Plik NIE powstał.")
         return 1
