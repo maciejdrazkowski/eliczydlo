@@ -713,29 +713,30 @@ def test_granice_okien_zakupu_z_terminem_z_xml(tmp_path, conn):
 
 
 def test_granica_terminu_wplaty_w_dniu_terminu_wchodzi_do_okna_30(tmp_path, conn):
-    """Składka zdrowotna za listopad (zamknięty) ma termin 2026-12-20. W dniu
-    terminu wchodzi do okna 30. Dzień później nie ma jej w oknie 30; jak
-    wtedy stoi jako zaległość, ten test nie pinuje."""
+    """Składka zdrowotna za listopad (zamknięty) ma termin ustawowy 2026-12-20,
+    czyli niedzielę. `platnosci_miesiaca` przesuwa go na dzień roboczy
+    (`terminarz.model.przesun_na_dzien_roboczy`): 2026-12-21. W dniu terminu
+    stoi w oknie 30 z tym terminem; dzień później nie stoi w oknie 30 (jak
+    wtedy wygląda jako zaległość, ten test nie pinuje)."""
     cfg = _cfg(tmp_path)
     _zapisz_profil(conn)
     _zarejestruj_wplaty_zdrowotnej(conn)
     _zaksieguj_listopad(conn)
     kpir_zamkniecie.zamknij_miesiac(conn, "2026-11")
 
-    w_dniu = uslugi_prognoza.prognoza_gotowki(cfg, conn, dzisiaj=date(2026, 12, 20))
-    assert [
-        w.okno
-        for w in w_dniu.wplaty
-        if w.okres == "2026-11" and "zdrowotn" in w.nazwa.lower()
-    ] == ["30"]
+    def skladka(dzisiaj: date) -> list[tuple[str, date]]:
+        return [
+            (w.okno, w.termin)
+            for w in uslugi_prognoza.prognoza_gotowki(cfg, conn, dzisiaj=dzisiaj).wplaty
+            if w.okres == "2026-11" and "zdrowotn" in w.nazwa.lower()
+        ]
 
-    dzien_pozniej = uslugi_prognoza.prognoza_gotowki(
-        cfg, conn, dzisiaj=date(2026, 12, 21)
-    )
-    assert not any(
-        w.okno == "30" and "zdrowotn" in w.nazwa.lower() and w.okres == "2026-11"
-        for w in dzien_pozniej.wplaty
-    )
+    # Dzień przed terminem: w oknie 30, termin efektywny 21.12.
+    assert skladka(date(2026, 12, 20)) == [("30", date(2026, 12, 21))]
+    # Dzień terminu: nadal w oknie 30.
+    assert skladka(date(2026, 12, 21)) == [("30", date(2026, 12, 21))]
+    # Dzień po terminie: nie ma jej w oknie 30 (zaległość idzie inną drogą).
+    assert not any(okno == "30" for okno, _ in skladka(date(2026, 12, 22)))
 
 
 def test_naleznosc_w_walucie_obcej_stoi_poza_suma_w_zlotych(tmp_path, conn):
