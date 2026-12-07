@@ -285,6 +285,8 @@ class _Uklad:
         self.akcent = _przyciemnij(self.kolory[0])
         if dane.korekta is not None:
             self.tytul = "Faktura korygująca"
+        elif dane.rozliczone_zaliczki:
+            self.tytul = "Faktura rozliczeniowa"
         elif dane.zaliczka is not None:
             self.tytul = "Faktura zaliczkowa"
         else:
@@ -548,6 +550,21 @@ class _Uklad:
         c.line(_LEWY, dol, _PRAWY, dol)
         return dol
 
+    def _zaliczki_rozliczone(self, y: float) -> float:
+        """Zaliczki odliczone fakturą ROZ (art. 106f ust. 3): numer, data otrzymania i
+        kwota brutto każdej, żeby nabywca widział, skąd biorą się sumy pozostałe."""
+        c = self.c
+        self._etykieta(c, _LEWY, y, "ODLICZONE ZALICZKI", kolor=self.akcent, rozmiar=7)
+        y -= 5 * mm
+        for rozliczana in self.dane.rozliczone_zaliczki:
+            zaliczka = rozliczana.zaliczka
+            c.setFont(_ZWYKLA, 9)
+            c.setFillColor(_ATRAMENT)
+            c.drawString(_LEWY, y, f"{rozliczana.numer} z dnia {_data(zaliczka.data_otrzymania)}")
+            c.drawRightString(_PRAWY, y, f"{_kwota(zaliczka.kwota_zaplaty)} PLN")
+            y -= 4.5 * mm
+        return y
+
     def _tabela(self, y: float) -> float:
         y = self._naglowek_tabeli(y)
         # Wiersze tabeli: (komórki, nazwa, podpis pod nazwą). Faktura
@@ -771,6 +788,8 @@ class _Uklad:
         y = self._podmioty(y - 14 * mm)
         if self.dane.korekta is not None:
             y = self._dane_korekty(y - 10 * mm)
+        if self.dane.rozliczone_zaliczki:
+            y = self._zaliczki_rozliczone(y - 10 * mm)
         y = self._tabela(y - 11 * mm) - 10 * mm
         robocze = canvas.Canvas(BytesIO(), pagesize=A4, initialFontName=_ZWYKLA)
         if self._podsumowanie(robocze, y) < _GORA_STREFY_KSEF:
