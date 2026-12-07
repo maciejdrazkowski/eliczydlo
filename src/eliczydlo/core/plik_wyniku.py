@@ -35,7 +35,9 @@ class PlikWynikuError(BazaError):
 
     kod = "dziennik.plik_niezapisany"
 
-    def __init__(self, *, wpis_id: int, sciezka: Path, przyczyna: OSError) -> None:
+    def __init__(self, *, wpis_id: int, sciezka: Path, przyczyna: str) -> None:
+        # Przyczyna jako tekst: wyjątek idzie łączem zdalnym (`klienci.zdalne_kodek`),
+        # a zagnieżdżony `OSError` nie przeżyłby tej drogi jako obiekt.
         self.wpis_id = wpis_id
         self.sciezka = sciezka
         self.przyczyna = przyczyna
@@ -69,8 +71,8 @@ def zapisz_wpis_z_plikiem(
     with transakcja(conn):
         wpis_id = dziennik.zapisz(
             conn,
-            operacja,
-            encja,
+            operacja=operacja,
+            encja=encja,
             dane_przed=dane_przed,
             dane_po={**(dane_po or {}), "plik_wynikowy": opis_pliku},
             encja_id=encja_id,
@@ -101,7 +103,7 @@ def _zapisz_i_zwolnij(
     try:
         zapisz_atomowo(sciezka, bajty)
     except OSError as blad:
-        raise PlikWynikuError(wpis_id=wpis_id, sciezka=sciezka, przyczyna=blad) from blad
+        raise PlikWynikuError(wpis_id=wpis_id, sciezka=sciezka, przyczyna=str(blad)) from blad
     with transakcja(conn):
         conn.execute("DELETE FROM plik_oczekujacy WHERE id = ?", (oczekujacy_id,))
 

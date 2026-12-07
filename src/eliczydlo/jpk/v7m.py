@@ -346,7 +346,7 @@ def buduj_xml(
     nie ma — i przesuwałaby wykrycie błędu z sygnatury na walidację XSD.
 
     `data_wytworzenia`: WSTRZYKIWANA, nie brana z zegara wewnątrz tej
-    funkcji domyślnie z `datetime.now` gdy `None` — do testów
+    funkcji domyślnie z `zegar.teraz()` gdy `None` — do testów
     determinizmu (i do generacji "na sucho" spójnej między uruchomieniami)
     wołający MUSI podać wartość jawnie."""
     return _zbuduj_dokument(

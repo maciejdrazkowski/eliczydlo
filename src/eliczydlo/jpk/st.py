@@ -437,7 +437,7 @@ def buduj_xml(
     """Zwraca gotowe do walidacji/wysyłki bajty XML (UTF-8, z deklaracją).
 
     `data_wytworzenia`: WSTRZYKIWANA — do testów determinizmu wołający
-    MUSI podać wartość jawnie (domyślnie `datetime.now` tylko gdy
+    MUSI podać wartość jawnie (domyślnie `zegar.teraz()` tylko gdy
     `None`, tak jak w `jpk.pkpir.buduj_xml`)."""
     wytworzenie = data_wytworzenia or zegar.teraz()
 
