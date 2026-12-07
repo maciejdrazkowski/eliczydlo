@@ -267,7 +267,7 @@ def test_sciezka_z_baza_generuje_plik_zgodny_z_xsd_i_podgladem(spolka_jpk):
     wynik_xsd = WalidatorXSD(SCHEMAT).waliduj(wynik.xml_bytes)
     assert wynik_xsd.ok, wynik_xsd.bledy
     # Konto 860 po zamknięciu okresu ma obroty przeksięgowania, więc wchodzi do
-    # ZOiS ze znacznikiem z planu, a nie zostaje wycięte (zob. doradca, zamknięcie).
+    # ZOiS ze znacznikiem przypisanym w planie kont i nie zostaje pominięte.
     from lxml import etree
 
     zois = {}

@@ -40,12 +40,12 @@ Moduł składa się z trzech kroków, każdy w osobnej funkcji:
 * D_2 to stała „Dziennik”. D_9 to `[firma] osoba_odpowiedzialna`.
 * D_3 i Kontrahent (T_1..T_3) to NIP kontrahenta z dokumentu źródłowego.
 * D_4, D_5, D_7 dla dekretu bez dokumentu: numer wewnętrzny „DW-<numer>”,
-  rodzaj „Dowód wewnętrzny” i data operacji. Decyzja właściciela (dekrety
-  wewnętrzne). Dekret z dokumentem wymaga numeru i daty dokumentu.
+  rodzaj „Dówod wewnętrzny” i data operacji (dekrety wewnętrzne bez
+  dokumentu źródłowego). Dekret z dokumentem wymaga numeru i daty dokumentu.
 * D_12 (numer KSeF): wymagany dla dokumentu `zrodlo` `ksef` albo
   `wystawienie`, odmowa, gdy go brak. Dla `import` i `recznie` pomijany.
 * RPD: K_2 z przychodu niepodatkowego, K_4 z kosztu niestanowiącego
-  kosztu (`nkup`, decyzja właściciela; ewidencja nie rozróżnia różnic
+  kosztu (`nkup`; ewidencja nie rozróżnia różnic
   trwałych od czasowych, więc to ostrzeżenie), K_7 z przychodu spoza ksiąg,
   K_8 z kosztu spoza ksiąg, K_5 z amortyzacji zwiększającej dochód, K_8
   z amortyzacji zmniejszającej dochód (`_pole_korekty`). K_1, K_3, K_6
@@ -53,12 +53,12 @@ Moduł składa się z trzech kroków, każdy w osobnej funkcji:
 * Każde zero w RPD wymaga potwierdzenia w dzienniku zdarzeń per okres i
   per pole (sprawdza usługa).
 * Grupa VAT: program nie zna trybu rozliczeń VAT spółki. Stałe ostrzeżenie
-  w wyniku, nie odmowa (decyzja właściciela).
+  w wyniku, nie odmowa.
 
 ## Obowiązek i termin
 
 Podstawa: art. 9 ust. 1c ustawy o CIT w brzmieniu z Dz.U. 2026 poz. 779
-(art. 2 pkt 1 lit. a, wejście w życie 1.07.2026, art. 5): do końca siódmego
+(art. 2 pkt 1 lit. a i art. 5 nowelizacji): do końca siódmego
 miesiąca po zakończeniu roku podatkowego. Dla roku kalendarzowego 2026 to
 31.07.2027. Struktura i zakres danych: rozporządzenie MF z 16.08.2024
 (Dz.U. 2024 poz. 1314). Pełne źródła: `zrodla-jpk-kr-pd/ZRODLA.md`.
@@ -120,13 +120,13 @@ OSTRZEZENIE_VAT_KWARTALNY = (
 )
 OSTRZEZENIE_NKUP = (
     "K_4 zawiera koszty niestanowiące kosztu uzyskania przychodu bez "
-    "rozróżnienia różnic trwałych i czasowych (decyzja właściciela: nkup "
+    "rozróżnienia różnic trwałych i czasowych (przyjęte mapowanie: nkup "
     "→ K_4). Sprawdź klasyfikację przed wysyłką."
 )
 OSTRZEZENIE_AMORTYZACJA = (
     "K_5 i K_8 zawierają różnice amortyzacji bilansowej i podatkowej z "
     "kartoteki środków trwałych. Mapowanie zwiększającej na K_5 i "
-    "zmniejszającej na K_8 wybrała decyzja właściciela."
+    "zmniejszającej na K_8 jest przyjęte w programie."
 )
 
 _MAX_OPIS_DEKRETU = 512
