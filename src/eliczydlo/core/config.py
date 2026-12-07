@@ -434,6 +434,27 @@ class Konfiguracja:
             )
         return wartosc
 
+    @property
+    def jpk_srodowisko_domyslne(self) -> str:
+        """Bramka JPK, na którą idzie wysyłka bez jawnego `--srodowisko`: `test`
+        albo `prod`, z `config.toml [jpk] srodowisko_domyslne`. Osobny klucz od
+        `[ksef]`: bramka e-Dokumenty MF to nie KSeF, a JPK nie dziedziczy środowiska
+        KSeF. Brak klucza to odmowa z jego nazwą; program nie zgaduje bramki, na którą
+        idzie deklaracja."""
+        wartosc: str = self.dane_surowe.get("jpk", {}).get("srodowisko_domyslne", "")
+        if not wartosc:
+            raise KonfiguracjaError(
+                "config.toml [jpk] srodowisko_domyslne nie jest ustawiony. Wpisz \"test\" "
+                "albo \"prod\": na tę bramkę MF pójdzie wysyłka JPK_V7M bez jawnego "
+                "--srodowisko.", kod="konfiguracja.jpk_srodowisko_domyslne"
+            )
+        if wartosc not in ("test", "prod"):
+            raise KonfiguracjaError(
+                f"config.toml [jpk] srodowisko_domyslne = {wartosc!r}: dozwolone test, prod.",
+                kod="konfiguracja.jpk_srodowisko_domyslne",
+            )
+        return wartosc
+
     def _odmowa_podatnik(self, pole: str) -> KonfiguracjaError:
         """Wspólny komunikat dla pól sekcji `[podatnik]`.
 

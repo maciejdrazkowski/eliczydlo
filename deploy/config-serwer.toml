@@ -161,6 +161,9 @@ rachunek_skladkowy = ""
 # poświadczenie <NIP>.secrets.toml, nie ten plik.
 kwota_przychodu_2024 = ""
 kod_urzedu_skarbowego = ""
+# Bramka MF, na którą idzie wysyłka JPK_V7M bez jawnego --srodowisko: "test" albo "prod".
+# Osobno od [ksef]: JPK nie dziedziczy środowiska KSeF. Serwer startuje w teście.
+srodowisko_domyslne = "test"
 
 [jpk.bramka]
 # Hosty usługi e-Dokumenty MF (klient dopisuje ścieżki /api/Storage/...).

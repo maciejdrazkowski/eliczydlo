@@ -250,7 +250,7 @@ def _zmiana_srodowiska_cli(cfg, args: argparse.Namespace, *, dla_jpk: bool = Fal
         # Bramka JPK to e-Dokumenty MF, nie KSeF: tekst ostrzeżenia mówi o bramce.
         from eliczydlo.uslugi.jpk import ostrzezenie_zmiany_srodowiska_jpk
 
-        return ostrzezenie_zmiany_srodowiska_jpk(cfg.ksef_srodowisko_domyslne, args.srodowisko)
+        return ostrzezenie_zmiany_srodowiska_jpk(cfg.jpk_srodowisko_domyslne, args.srodowisko)
 
     from eliczydlo.uslugi.ustawienia import ostrzezenie_zmiany_srodowiska
 
@@ -280,11 +280,12 @@ def _wymus_potwierdzenie_srodowiska(
     if ostrzezenie is None:
         return None
 
+    punkt_odniesienia = cfg.jpk_srodowisko_domyslne if dla_jpk else cfg.ksef_srodowisko_domyslne
     print(f"OSTRZEŻENIE: {ostrzezenie}")
     if not args.potwierdzam_srodowisko:
         print(
             "ODMOWA: podaj --potwierdzam-srodowisko, żeby jawnie potwierdzić "
-            f"przejście {cfg.ksef_srodowisko_domyslne} -> {args.srodowisko}."
+            f"przejście {punkt_odniesienia} -> {args.srodowisko}."
         )
         return 1
     return None
@@ -2563,7 +2564,16 @@ def _polecenie_jpk_v7m(args: argparse.Namespace) -> int:
 
 def _polecenie_jpk_wyslij(args: argparse.Namespace) -> int:
     from eliczydlo.core import config as core_config
+    from eliczydlo.jpk import bramka as jpk_bramka
     from eliczydlo.uslugi import jpk as uslugi_jpk
+
+    # Odmowy bramki JPK (treść z bramki albo z proxy) to błąd e-bramki.
+    kody_bramki = {
+        jpk_bramka.KOD_BRAMKA,
+        jpk_bramka.KOD_ODRZUCENIE,
+        jpk_bramka.KOD_PROXY_ODMOWA,
+        jpk_bramka.KOD_PROXY_NIEROZSTRZYGNIETE,
+    }
 
     cfg, conn = _otworz_baze(args)
 
@@ -2577,7 +2587,7 @@ def _polecenie_jpk_wyslij(args: argparse.Namespace) -> int:
         conn.close()
         return kod_odmowy
 
-    srodowisko = args.srodowisko or cfg.ksef_srodowisko_domyslne
+    srodowisko = args.srodowisko or cfg.jpk_srodowisko_domyslne
     try:
         wynik = uslugi_jpk.wyslij_v7m_i_zapisz(
             cfg,
@@ -2588,7 +2598,7 @@ def _polecenie_jpk_wyslij(args: argparse.Namespace) -> int:
             tryb_autoryzacji=args.tryb_autoryzacji,
         )
     except VatJpkError as e:
-        if e.kod == "jpk.bramka":
+        if e.kod in kody_bramki:
             print(f"BŁĄD (e-bramka): {e}")
         elif e.kod == "jpk.wysylka_plik_poza_schematem":
             # Plik deklaracji nie przechodzi schemy w chwili wysyłki
@@ -2608,10 +2618,6 @@ def _polecenie_jpk_wyslij(args: argparse.Namespace) -> int:
         print(f"BŁĄD KONFIGURACJI: {e}")
         conn.close()
         return 1
-
-    _zapisz_slad_srodowiska_cli(
-        cfg, args, opis="jpk wyślij — jednorazowe środowisko", conn=conn
-    )
 
     print(
         f"Wysłano JPK_V7M za {args.okres} — numer referencyjny: "
@@ -2698,6 +2704,58 @@ def _polecenie_jpk_podglad_upo(args: argparse.Namespace) -> int:
         return 1
     finally:
         conn.close()
+    return 0
+
+
+def _polecenie_jpk_przenies_upo(args: argparse.Namespace) -> int:
+    """`jpk przenies-upo` — serwis: UPO z wysyłki testowej zapisane przed poprawką nazwy
+    przenosi na `...-TEST-UPO.xml`. Bezpieczne do ponownego uruchomienia."""
+    from eliczydlo.klienci import polecenia as klienci_polecenia
+    from eliczydlo.uslugi import jpk as uslugi_jpk
+
+    cfg, conn = _otworz_baze(args)
+    try:
+        wynik = klienci_polecenia.przenies_stare_upo_testowe(
+            cfg, conn, kontekst=_kontekst(cfg, "jpk przenies-upo")
+        )
+    except VatJpkError as e:
+        print(f"BŁĄD (JPK): {e}")
+        return 1
+    finally:
+        conn.close()
+    for id_wiersza, stara, nowa in wynik.przeniesione:
+        print(f"przeniesiono (wiersz {id_wiersza}): {stara} -> {nowa}")
+    print(
+        f"Przeniesiono {len(wynik.przeniesione)} plik(i) UPO testowego; "
+        f"już przeniesionych wcześniej: {wynik.juz_przeniesione}."
+    )
+    return 0
+
+
+def _polecenie_jpk_zamknij_probe(args: argparse.Namespace) -> int:
+    """`jpk zamknij-probe` — zamyka nierozstrzygniętą próbę wysyłki jako odrzuconą.
+    Wymaga `--potwierdzam-odrzucenie`: operator sprawdził w e-Urzędzie Skarbowym, że
+    deklaracja nie jest zarejestrowana. Bez tego nie zamyka, bo otwarta próba blokuje
+    kolejną wysyłkę, a zamknięcie bez sprawdzenia mogłoby dać drugą deklarację."""
+    if not args.potwierdzam_odrzucenie:
+        print(
+            "ODMOWA: zamknięcie próby wymaga --potwierdzam-odrzucenie — najpierw sprawdź w "
+            "e-Urzędzie Skarbowym, czy deklaracja za ten okres jest zarejestrowana."
+        )
+        return 1
+    from eliczydlo.klienci import polecenia as klienci_polecenia
+
+    cfg, conn = _otworz_baze(args)
+    try:
+        proba_id = klienci_polecenia.zamknij_probe_wysylki_jpk(
+            conn, args.okres, args.srodowisko, kontekst=_kontekst(cfg, "jpk zamknij-probe")
+        )
+    except VatJpkError as e:
+        print(f"BŁĄD (JPK): {e}")
+        return 1
+    finally:
+        conn.close()
+    print(f"Próba wysyłki id={proba_id} za {args.okres} ({args.srodowisko}) zamknięta jako odrzucona.")
     return 0
 
 
@@ -10000,6 +10058,24 @@ def _uruchom(argv: list[str] | None = None) -> int:
         "(bez mocy złożenia, z napisem o środowisku)",
     )
 
+    jpk_przenies_upo_parser = jpk_sub.add_parser(
+        "przenies-upo",
+        help="serwis: przenieś UPO z wysyłki testowej na nazwę z -TEST- (bezpieczne do ponowienia)",
+    )
+
+    jpk_zamknij_probe_parser = jpk_sub.add_parser(
+        "zamknij-probe",
+        help="zamknij nierozstrzygniętą próbę wysyłki jako odrzuconą (po sprawdzeniu w e-Urzędzie)",
+    )
+    jpk_zamknij_probe_parser.add_argument("--okres", required=True, metavar="YYYY-MM")
+    jpk_zamknij_probe_parser.add_argument("--srodowisko", choices=["test", "prod"], required=True)
+    jpk_zamknij_probe_parser.add_argument(
+        "--potwierdzam-odrzucenie",
+        dest="potwierdzam_odrzucenie",
+        action="store_true",
+        help="wymagane: sprawdziłeś w e-Urzędzie Skarbowym, że deklaracja nie jest zarejestrowana",
+    )
+
     jpk_pkpir_parser = jpk_sub.add_parser(
         "pkpir", help="wygeneruj JPK_PKPiR(3) za rok podatkowy z tabeli kpir_wpis"
     )
@@ -11433,6 +11509,10 @@ def _uruchom(argv: list[str] | None = None) -> int:
             return _polecenie_jpk_pkpir(args)
         if args.jpk_polecenie == "st":
             return _polecenie_jpk_st(args)
+        if args.jpk_polecenie == "przenies-upo":
+            return _polecenie_jpk_przenies_upo(args)
+        if args.jpk_polecenie == "zamknij-probe":
+            return _polecenie_jpk_zamknij_probe(args)
 
     if args.polecenie == "bank":
         if args.bank_polecenie in ("import-mt940", "import-csv"):

@@ -1,6 +1,6 @@
 {% from "wspolne/makra.html" import formularz_wgrywania with context %}
 {#- Wysyłka JPK_V7M: tylko dla czynnego podatnika VAT. Zlecenie trafia do kolejki, sieć ma worker. -#}
-<p>Środowisko KSeF tej sesji: <strong>{{ srodowisko }}</strong>. Wysyłka jest NIEODWRACALNA i idzie przez kolejkę workera.</p>
+<p>Bramka JPK (e-Dokumenty MF): <strong>{{ srodowisko }}</strong>. Wysyłka jest NIEODWRACALNA i idzie przez kolejkę workera.</p>
 <form method="post" action="/vat-jpk/wyslij" hx-post="/vat-jpk/wyslij" hx-target="#zadanie-wysylki" class="nieodwracalne">
   <input type="hidden" name="csrf" value="{{ csrf }}">
   <input type="hidden" name="token_operacji" value="{{ token_wysylki }}">

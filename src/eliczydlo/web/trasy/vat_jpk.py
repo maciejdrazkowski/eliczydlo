@@ -44,7 +44,7 @@ from eliczydlo.web.formaty import kwota, opis_odmowy
 from eliczydlo.web.okres import okres_z_napisu
 from eliczydlo.web.okres_miesiaca import nawigacja_okresu, nazwa_miesiaca, poprzedni_miesiac
 from eliczydlo.web.pobieranie import dozwolone_korzenie, odpowiedz_plikiem
-from eliczydlo.web.srodowisko_ksef import srodowisko_ksef
+from eliczydlo.uslugi.jpk import srodowisko_wysylki_jpk
 from eliczydlo.web.trasy.zadania import fragment_zadania
 
 router = APIRouter()
@@ -164,7 +164,7 @@ def _widok(
         ]
         widok["fraza_wysylki"] = f"WYSLIJ JPK {okres}"
         if widok["wysylka_dotyczy"]:
-            widok["srodowisko"] = srodowisko_ksef(kon.sesja, kon.cfg)
+            widok["srodowisko"] = srodowisko_wysylki_jpk(kon.cfg)
         if uzgodnienie:
             raport = polecenia.uzgodnij_kpir_jpk(kon.cfg, kon.conn, okres, kontekst=kontekst)
             widok["raport"] = raport.tekst_raportu()
@@ -293,7 +293,7 @@ def wyslij(
                 kon.conn,
                 token,
                 "jpk_wyslij_v7m",
-                {"okres": napis, "srodowisko": srodowisko_ksef(kon.sesja, kon.cfg), "tryb_autoryzacji": tryb},
+                {"okres": napis, "srodowisko": srodowisko_wysylki_jpk(kon.cfg), "tryb_autoryzacji": tryb},
                 kontekst=kon.kontekst(f"strona: wysyłka JPK_V7M za {napis}"),
             )
         except KolejkaError as blad:

@@ -60,6 +60,7 @@ def _repo(tmp_path: Path, *, srodowisko_domyslne: str) -> Path:
         '[sciezki]\nbaza_danych = "dane/k.db"\neksport = "dane/eksport"\n'
         'biezace = "biezace"\n'
         '[jpk]\nkod_urzedu_skarbowego = "0202"\n'
+        f'srodowisko_domyslne = "{srodowisko_domyslne}"\n'
         f'[ksef]\nsrodowisko_domyslne = "{srodowisko_domyslne}"\n',
         encoding="utf-8",
     )

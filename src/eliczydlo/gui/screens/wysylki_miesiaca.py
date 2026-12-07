@@ -70,6 +70,7 @@ from eliczydlo.gui.stan_aplikacji import StanAplikacji
 from eliczydlo.gui.watek_bazy import WatekBazy
 from eliczydlo.gui.watek_zdalny import potwierdzone_w_dialogu
 from eliczydlo.jpk.dane import DaneOkresuJPK
+from eliczydlo.uslugi.jpk import srodowisko_wysylki_jpk
 from eliczydlo.uslugi.rozliczenie import PozycjaWysylki, Problem, StanRozliczenia, WysylkiMiesiaca
 from eliczydlo.uslugi.zlozenia import KANALY, STATUSY, Zlozenie
 
@@ -731,7 +732,7 @@ class EkranWysylkiMiesiaca(QWidget):
         if self._stan is None or self._dane_jpk is None:
             return
         okres = self._stan.okres
-        srodowisko = self._stan_aplikacji.ksef_srodowisko
+        srodowisko = srodowisko_wysylki_jpk(self._cfg)
         dialog = PotwierdzenieWysylkiJPKDialog(
             okres,
             self._dane_jpk,

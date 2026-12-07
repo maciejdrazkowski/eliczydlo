@@ -87,7 +87,7 @@ from eliczydlo.jpk.pkpir import WynikGeneracjiPKPIR
 from eliczydlo.jpk.st import WynikGeneracjiST
 from eliczydlo.jpk.uzgodnienie import RaportUzgodnienia
 from eliczydlo.jpk.v7m import WynikGeneracji
-from eliczydlo.uslugi.jpk import UWAGA_SRODOWISKO_TEST, WynikWysylkiIZapisu
+from eliczydlo.uslugi.jpk import UWAGA_SRODOWISKO_TEST, WynikWysylkiIZapisu, srodowisko_wysylki_jpk
 
 _POL_STATUS_VAT = "vat_jpk_status_vat"
 _POL_REJESTRY = "vat_jpk_rejestry"
@@ -595,7 +595,7 @@ class EkranVatJpk(QWidget):
         if self._ostatni_wynik_v7m is None:
             return
         okres = self._ostatni_wynik_v7m.okres
-        srodowisko = self._stan.ksef_srodowisko
+        srodowisko = srodowisko_wysylki_jpk(self._cfg)
         dialog = PotwierdzenieWysylkiJPKDialog(
             okres,
             self._ostatni_wynik_v7m.dane,
