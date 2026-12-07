@@ -141,6 +141,32 @@ class WynikZaksiegowaniaZakupu:
     eksport: list[Path]
 
 
+def _vat_nieodliczony_z_faktury(
+    conn: sqlite3.Connection,
+    faktura_zakupu_id: int,
+    *,
+    srodek_trwaly: bool,
+    odliczenie: PrawoDoOdliczenia,
+    proporcja: Decimal | None,
+) -> Decimal:
+    """VAT z faktury KSeF, którego nie odlicza się, wchodzi do wartości początkowej
+    środka (art. 22g ust. 3 ustawy o PIT), więc liczy się do progu art. 22d ust. 1
+    tylko dla środka. Zakup spoza KSeF nie ma tu VAT do wliczenia: jego kwotę do
+    kosztu wybiera model KPiR (`vat_obcy_do_kosztow`). Błąd walidacji odliczenia
+    wychodzi jak błąd rejestru VAT, przed zapisem wpisu."""
+    if not srodek_trwaly:
+        return Decimal("0")
+    wiersz = conn.execute(
+        "SELECT zrodlo, vat FROM faktura_zakupu WHERE id = ?", (faktura_zakupu_id,)
+    ).fetchone()
+    if wiersz is None or wiersz[0] != "ksef":
+        return Decimal("0")
+    try:
+        return rv_model.vat_nieodliczony(Decimal(wiersz[1]), odliczenie, proporcja)
+    except ValueError as e:
+        raise NieprawidloweDaneError(str(e), kod="kpir.blad_rejestru_vat") from e
+
+
 def zaksieguj_zakup_i_eksportuj(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,
@@ -163,8 +189,20 @@ def zaksieguj_zakup_i_eksportuj(
     wymagaj_kpir(cfg)
     with operacja(conn, kontekst):
         with transakcja(conn):
+            vat_nieodliczony = _vat_nieodliczony_z_faktury(
+                conn,
+                faktura_zakupu_id,
+                srodek_trwaly=srodek_trwaly,
+                odliczenie=odliczenie,
+                proporcja=proporcja,
+            )
             wpis_id = kpir_model.zaksieguj_fakture_zakupu(
-                conn, faktura_zakupu_id, miesiac=miesiac, kolumna_kosztu=kolumna_kosztu
+                conn,
+                faktura_zakupu_id,
+                miesiac=miesiac,
+                kolumna_kosztu=kolumna_kosztu,
+                srodek_trwaly=srodek_trwaly,
+                vat_nieodliczony=vat_nieodliczony,
             )
             if wpis_id is None:
                 return WynikZaksiegowaniaZakupu(

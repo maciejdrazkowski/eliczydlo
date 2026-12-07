@@ -73,5 +73,7 @@ wprost z WYSOKOŚCI kwoty w `K_41`/`K_43` względem netto zakupu w `K_40`/`K_42`
   bez prawa do odliczenia nie ma podstawy do wykazania żadnej z tych kwot.
 
 `K_40`/`K_41` (środek trwały) vs `K_42`/`K_43` (pozostałe towary/usługi)
-wybiera parametr `srodek_trwaly` — ta sama zasada co osobna ewidencja ŚT w
-`kpir` (środki trwałe nigdy nie idą do zwykłych kolumn kosztowych).
+wybiera parametr `srodek_trwaly`. Koszt KPiR środka o wartości początkowej
+powyżej 10 000 zł (netto + VAT nieodliczony) nie idzie do kolumn kosztowych:
+liczą go odpisy z ewidencji ŚT w `kpir` (art. 22d ust. 1 PIT). Do progu
+włącznie koszt wchodzi jak dotąd.

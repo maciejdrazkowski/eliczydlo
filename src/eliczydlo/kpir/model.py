@@ -34,6 +34,19 @@ NAZWA_SPRZEDAWCY_TESTOWEGO = "Seed Test Sprzedawca"
 
 _KOLUMNY_KOSZTU = {"12", "13", "14", "15"}
 
+#: Próg art. 22d ust. 1 ustawy o PIT. Składnik o wartości początkowej (art. 22g,
+#: z VAT nieodliczonym) powyżej tej kwoty nie jest kosztem w miesiącu zakupu:
+#: jego koszt idzie wyłącznie odpisami amortyzacyjnymi (art. 22 ust. 8), więc
+#: netto takiego zakupu nie wchodzi do kolumn kosztów KPiR.
+PROG_SRODKA_TRWALEGO = Decimal("10000")
+
+#: Dopisek do opisu wpisu KPiR, gdy środek jest powyżej progu. Bez przyjęcia
+#: środka do ewidencji koszt nie powstaje wcale, więc dopisek mówi to wprost.
+_OPIS_SRODKA_POWYZEJ_PROGU = (
+    " — środek trwały powyżej progu (art. 22d ust. 1 PIT): koszt tylko odpisami, "
+    "przyjmij go w ewidencji środków trwałych"
+)
+
 
 def _dec(wartosc: Any) -> Decimal:
     if isinstance(wartosc, Decimal):
@@ -433,9 +446,17 @@ def zaksieguj_fakture_zakupu(
     *,
     miesiac: str,
     kolumna_kosztu: str = "15",
+    srodek_trwaly: bool = False,
+    vat_nieodliczony: Decimal = Decimal("0"),
 ) -> int | None:
     """Księguje jedną fakturę zakupu jako
     wpis KPIR — wpis per faktura, bez zestawień zbiorczych.
+
+    `srodek_trwaly` i `vat_nieodliczony`: gdy faktura dotyczy środka trwałego,
+    którego wartość początkowa (netto + `vat_nieodliczony`, art. 22g ust. 3
+    ustawy o PIT) przekracza `PROG_SRODKA_TRWALEGO`, wpis zostaje z zerowymi
+    kolumnami kosztów, a koszt liczą odpisy z ewidencji środków trwałych. Do
+    progu włącznie koszt wchodzi jak dotąd.
 
     Zwraca `None` (i NIE księguje nic), jeśli sprzedawcą jest
     `NAZWA_SPRZEDAWCY_TESTOWEGO` — syntetyczna faktura testowa trwale
@@ -458,6 +479,8 @@ def zaksieguj_fakture_zakupu(
     """
     if kolumna_kosztu not in _KOLUMNY_KOSZTU:
         raise ValueError(f"Nieprawidłowa kolumna kosztu: {kolumna_kosztu!r}")
+    if vat_nieodliczony < 0:
+        raise ValueError(f"VAT nieodliczony nie może być ujemny: {vat_nieodliczony}")
 
     # Odczyt faktury, kontrola `status_ksiegowania`, remanent i otwartość
     # miesiąca czytają stan bazy — poza transakcją dwa równoległe wywołania
@@ -511,11 +534,15 @@ def zaksieguj_fakture_zakupu(
                 kwota_netto += _dec(row["vat_obcy_pln"])
         else:
             kwota_netto = _dec(row["netto"])
+        koszt_w_kpir = not (
+            srodek_trwaly and kwota_netto + vat_nieodliczony > PROG_SRODKA_TRWALEGO
+        )
         zero = Decimal("0")
-        kol12 = kwota_netto if kolumna_kosztu == "12" else zero
-        kol13 = kwota_netto if kolumna_kosztu == "13" else zero
-        kol14 = kwota_netto if kolumna_kosztu == "14" else zero
-        kol15 = kwota_netto if kolumna_kosztu == "15" else zero
+        kwota_kosztu = kwota_netto if koszt_w_kpir else zero
+        kol12 = kwota_kosztu if kolumna_kosztu == "12" else zero
+        kol13 = kwota_kosztu if kolumna_kosztu == "13" else zero
+        kol14 = kwota_kosztu if kolumna_kosztu == "14" else zero
+        kol15 = kwota_kosztu if kolumna_kosztu == "15" else zero
         kol16 = kol14 + kol15
         kolumny.waliduj_razem_wydatki(kol14, kol15, kol16)
 
@@ -539,6 +566,8 @@ def zaksieguj_fakture_zakupu(
             opis_zdarzenia = (
                 f"Zakup — {row['sprzedawca_nazwa'] or row['sprzedawca_nip'] or 'nieznany'}"
             )
+        if not koszt_w_kpir:
+            opis_zdarzenia += _OPIS_SRODKA_POWYZEJ_PROGU
         kolumny.waliduj_regule_5_do_7(kol5, None, None)
 
         lp = _nastepny_lp(conn, rok)
@@ -589,7 +618,9 @@ def zaksieguj_fakture_zakupu(
                 "kpir_wpis_id": wpis_id,
                 "faktura_zakupu_id": faktura_zakupu_id,
                 "kolumna_kosztu": kolumna_kosztu,
-                "kwota": _fmt(kwota_netto),
+                "kwota_netto": _fmt(kwota_netto),
+                "kwota": _fmt(kwota_kosztu),
+                "srodek_trwaly": srodek_trwaly,
             },
         )
     return wpis_id

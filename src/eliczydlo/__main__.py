@@ -9609,7 +9609,11 @@ def _uruchom(argv: list[str] | None = None) -> int:
     zakup_parser.add_argument(
         "--srodek-trwaly",
         action="store_true",
-        help="zakup dotyczy środka trwałego (rejestr VAT: K_40/K_41 zamiast K_42/K_43)",
+        help=(
+            "zakup dotyczy środka trwałego (rejestr VAT: K_40/K_41 zamiast K_42/K_43); "
+            "powyżej 10 000 zł wartości początkowej (z VAT nieodliczonym) koszt nie idzie "
+            "do KPiR, tylko odpisami z ewidencji (art. 22d ust. 1 PIT)"
+        ),
     )
 
     zagraniczny_parser = zaksieguj_sub.add_parser(
