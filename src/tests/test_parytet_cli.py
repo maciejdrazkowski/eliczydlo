@@ -77,6 +77,10 @@ _TYLKO_OKNO: dict[Klucz, str] = {
         "zestawienie wierszy strat dla okna i strony, złożone z `lista_strat` i "
         "`maks_dla_roku`; tylko odczyt, bez skutku"
     ),
+    ("eliczydlo.uslugi.kpir", "zakupy_bez_przyjetego_srodka"): (
+        "odczyt listy zakupów do wyboru przy przyjęciu środka w oknie i na stronie; "
+        "CLI wskazuje zakup wprost przez `--faktura-id` podany w pozycji skrzynki"
+    ),
     ("eliczydlo.core.stop_9a", "sprawdz"): (
         "ostrzeżenie art. 9a na podglądzie planu i formularza, w oknie i na stronie "
         "(`_ostrzezenie_9a`); sprawdzenie tylko czyta nabywcę, a wystawienie z CLI sprawdza art. 9a samo "
