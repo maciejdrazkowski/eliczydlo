@@ -38,6 +38,7 @@ from eliczydlo.uslugi.wejscie import operacja
 __all__ = [
     "PropozycjaWezwania",
     "WynikWezwania",
+    "opis_propozycji",
     "opis_wyniku",
     "przygotuj",
     "sciezka_pliku",
@@ -422,4 +423,49 @@ def opis_wyniku(wynik: WynikWezwania) -> str:
         f"Zapisano: {wynik.sciezka}",
         "Dowód: wpis wezwanie_wystawiono w dzienniku zdarzeń.",
     ]
+    return "\n".join(linie)
+
+
+def opis_propozycji(propozycja: PropozycjaWezwania) -> str:
+    """Tekst wyliczenia dla człowieka: konsola go wypisuje, okno i
+    strona pokazują w dialogu/na karcie przed wystawieniem dokumentu.
+    Ostatnie dwie linie mówią, JAK dokończyć: polecenie pobrania kursu
+    (sieć tylko na polecenie) i polecenie wystawienia."""
+    linie = [
+        f"Wezwanie do zapłaty za fakturę {propozycja.numer} "
+        f"({propozycja.nabywca_nazwa}, NIP {propozycja.nabywca_nip}).",
+        f"Zaległość główna: {formatuj_kwote(propozycja.zaleglosc)} zł, "
+        f"termin płatności {propozycja.termin_platnosci.isoformat()}, "
+        f"naliczenie na {propozycja.na_dzien.isoformat()}.",
+        f"Odsetki ustawowe za opóźnienie w transakcjach handlowych: "
+        f"{formatuj_kwote(propozycja.odsetki.suma)} zł "
+        f"({propozycja.odsetki.dni} dni):",
+    ]
+    for okres in propozycja.odsetki.okresy:
+        linie.append(
+            f"  {okres.od.isoformat()} do {okres.do.isoformat()} "
+            f"({okres.dni} dni, stopa {formatuj_kwote(okres.stopa * 100)}% "
+            f"rocznie): {formatuj_kwote(okres.kwota)} zł"
+        )
+    linie.append(
+        f"Rekompensata za koszty odzyskiwania należności (art. 10): "
+        f"{int(propozycja.rekompensata_euro)} euro "
+        f"({propozycja.rekompensata_prog}); kwota w złotych powstanie "
+        "po przeliczeniu kursem NBP z ostatniego dnia roboczego miesiąca "
+        "poprzedzającego miesiąc wymagalności (art. 10 ust. 1a)."
+    )
+    linie.append(
+        f"Kurs do pobrania: dzień {propozycja.dzien_pobrania_kursu.isoformat()} "
+        "— `python -m eliczydlo kurs nbp EUR "
+        f"--data {propozycja.dzien_pobrania_kursu.isoformat()}` "
+        "(pobranie tylko na polecenie; kurs zostaje propozycją do "
+        "zatwierdzenia)."
+    )
+    linie.append(
+        f"Wystawienie: `python -m eliczydlo faktury wezwanie-wystaw "
+        f"--faktura {propozycja.numer} --na-dzien "
+        f"{propozycja.na_dzien.isoformat()}` "
+        "(+ --rekompensata --kurs --tabela --data-kursu, gdy rekompensata "
+        "ma być w wezwaniu)."
+    )
     return "\n".join(linie)
