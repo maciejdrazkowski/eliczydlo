@@ -360,13 +360,63 @@ def test_rachunek_spoza_zestawu_poprzednich_daje_karte(conn, cfg, tmp_path):
     assert RACHUNEK_NOWY in ostrzezenia[0].rachunek_poprzedni
 
 
+def test_granica_okna_wlacznie_z_dniem_granicznym(conn, cfg, tmp_path):
+    """Okno obejmuje dzień graniczny, a dzień wcześniej już nie: granicą jest
+    dokładnie dwanaście miesięcy wstecz od dzisiaj. Karta jest przy fakturze z tego
+    dnia, a przy fakturze z dnia wcześniej jej nie ma."""
+    graniczna = _dodaj_fakture_zakupu(
+        conn, tmp_path, numer="FZ/GRANICA", nip="7250001018", rachunek=RACHUNEK_NOWY,
+        data="2025-12-07",
+    )
+    _dodaj_fakture_zakupu(
+        conn, tmp_path, numer="FZ/PRZED", nip="7250001018", rachunek=RACHUNEK_NOWY,
+        data="2025-12-06",
+    )
+    _dodaj_sprawdzenie(
+        conn, nip="7250001018", rachunek_znormalizowany=RACHUNEK_NOWY, przypisany=0
+    )
+
+    ostrzezenia = uslugi_kontrahenci.ostrzezenia_przed_zaplata_zakupow(
+        conn, date(2026, 12, 7)
+    )
+
+    assert [o.faktura_zakupu_id for o in ostrzezenia] == [graniczna]
+
+
+def test_okno_z_dnia_przestepnego_obcina_do_konca_lutego(conn, cfg, tmp_path):
+    """Dzień obcinany do długości miesiąca docelowego: w roku przestępnym granica
+    okna wypada na ostatnim dniu lutego roku poprzedzającego, włącznie. Dzień
+    wcześniej karty już nie ma."""
+    graniczna = _dodaj_fakture_zakupu(
+        conn, tmp_path, numer="FZ/GRANICA", nip="7250001018", rachunek=RACHUNEK_NOWY,
+        data="2027-02-28",
+    )
+    _dodaj_fakture_zakupu(
+        conn, tmp_path, numer="FZ/PRZED", nip="7250001018", rachunek=RACHUNEK_NOWY,
+        data="2027-02-27",
+    )
+    _dodaj_sprawdzenie(
+        conn, nip="7250001018", rachunek_znormalizowany=RACHUNEK_NOWY, przypisany=0
+    )
+
+    ostrzezenia = uslugi_kontrahenci.ostrzezenia_przed_zaplata_zakupow(
+        conn, date(2028, 2, 29)
+    )
+
+    assert [o.faktura_zakupu_id for o in ostrzezenia] == [graniczna]
+
+
 def test_xml_z_encja_zewnetrzna_nie_jest_rozwijany(conn, cfg, tmp_path):
     """Dokument dostawcy czytany bezpiecznym parserem.
     Encja zewnętrzna nie może wstrzyknąć treści do odczytanego rachunku."""
+    # Encja wskazuje na plik z cyframi rachunku: domyślny parser rozwinąłby ją
+    # do rachunku, bezpieczny zostawia węzeł pusty.
+    ext = tmp_path / "encja.txt"
+    ext.write_text("61109010140000071219812874", encoding="utf-8")
     plik = tmp_path / "ZLO.xml"
     plik.write_text(
         '<?xml version="1.0" encoding="UTF-8"?>\n'
-        '<!DOCTYPE Fa [<!ENTITY ext SYSTEM "file:///etc/hostname">]>\n'
+        f'<!DOCTYPE Fa [<!ENTITY ext SYSTEM "{ext.as_uri()}">]>\n'
         '<Fa xmlns="http://crd.gov.pl/wzor/2023/06/29/12648/">'
         "<Platnosc><RachunekBankowy><NrRB>&ext;</NrRB></RachunekBankowy></Platnosc>"
         "</Fa>\n",

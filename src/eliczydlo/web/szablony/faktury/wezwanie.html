@@ -26,7 +26,7 @@
       <tr><th>Razem odsetki</th><th></th><th></th><th>{{ suma_odsetek }}</th></tr>
     </tfoot>
   </table>
-  <p>Zaległość główna: {{ zaleglosc }}. Rekompensata za koszty odzyskiwania należności (art. 10): {{ prog }}. Kurs euro do rekompensaty pochodzi z tabeli A NBP z ostatniego dnia roboczego miesiąca poprzedzającego wymagalność (art. 10 ust. 1a) — dzień do pobrania: {{ dzien_kursu }} (`kurs nbp EUR --data {{ dzien_kursu }}`). Pobranie działa tylko na Twoje polecenie, a kurs wchodzi do dokumentu jako zatwierdzona wartość.</p>
+  <p>Zaległość główna: {{ zaleglosc }}. Rekompensata za koszty odzyskiwania należności (art. 10): {{ prog }}. Kurs euro do rekompensaty pochodzi z tabeli A NBP z ostatniego dnia roboczego miesiąca poprzedzającego wymagalność (art. 10 ust. 1a) — dzień do pobrania: {{ dzien_kursu }} (`kurs nbp EUR --data {{ dzien_kursu }}`). Tabela, z której pochodzi kurs, ma dzień publikacji {{ dzien_publikacji }}: ten dzień wpisz w polu „Dzień publikacji tabeli” poniżej. Pobranie działa tylko na Twoje polecenie, a kurs wchodzi do dokumentu jako zatwierdzona wartość.</p>
   <form method="post" action="/faktury-sprzedaz/{{ f.id }}/wezwanie/wystaw" hx-post="/faktury-sprzedaz/{{ f.id }}/wezwanie/wystaw" hx-target="#wynik-wezwanie">
     <input type="hidden" name="csrf" value="{{ csrf }}">
     <input type="hidden" name="token_operacji" value="{{ token_wystaw }}">
@@ -47,7 +47,7 @@
     <input type="text" id="kurs_wezwanie" name="kurs" placeholder="np. 4,3200" autocomplete="off">
     <label for="tabela_wezwanie">Numer tabeli NBP</label>
     <input type="text" id="tabela_wezwanie" name="tabela" placeholder="np. 041/A/NBP/2026" autocomplete="off">
-    <label for="data_kursu_wezwanie">Dzień publikacji tabeli (dzień z art. 10 ust. 1a)</label>
+    <label for="data_kursu_wezwanie">Dzień publikacji tabeli (art. 10 ust. 1a): {{ dzien_publikacji }}</label>
     <input type="date" id="data_kursu_wezwanie" name="data_kursu">
     <label for="termin_dni_wezwanie">Termin zapłaty z wezwania (dni od wystawienia)</label>
     <input type="number" id="termin_dni_wezwanie" name="termin_dni" min="1" value="7">

@@ -115,8 +115,8 @@ def test_wystawienie_zapisuje_pdf_i_wpis_dziennika_jeden_raz_na_token(
         zalozenia="tak",
         na_dzien=NA_DZIEN,
         rekompensata="tak",
-        kurs="4,32",
-        tabela="041/A/NBP/2026",
+        kurs="4,2322",
+        tabela="103/A/NBP/2026",
         data_kursu="2026-05-29",
         termin_dni="7",
     )
@@ -138,7 +138,7 @@ def test_wystawienie_zapisuje_pdf_i_wpis_dziennika_jeden_raz_na_token(
         "SELECT dane_po FROM dziennik_zdarzen WHERE operacja = 'wezwanie_wystawiono' "
         "ORDER BY id DESC LIMIT 1"
     ).fetchone()[0]
-    assert '"kurs_tabela": "041/A/NBP/2026"' in wpis
+    assert '"kurs_tabela": "103/A/NBP/2026"' in wpis
 
     # Powtórka tego samego tokena NIE wystawia drugiego dokumentu.
     powtorka = _post(
@@ -148,8 +148,8 @@ def test_wystawienie_zapisuje_pdf_i_wpis_dziennika_jeden_raz_na_token(
         zalozenia="tak",
         na_dzien=NA_DZIEN,
         rekompensata="tak",
-        kurs="4,32",
-        tabela="041/A/NBP/2026",
+        kurs="4,2322",
+        tabela="103/A/NBP/2026",
         data_kursu="2026-05-29",
         termin_dni="7",
     )
@@ -172,6 +172,7 @@ def test_propozycja_pokazuje_odsetki_okresami_i_dzien_kursu(
     assert "7,54 zł" in odp.text
     assert "40 euro" in odp.text
     assert "2026-06-01" in odp.text
+    assert "2026-05-29" in odp.text
     assert 'action="/faktury-sprzedaz/' + str(faktura_id) + '/wezwanie/wystaw"' in odp.text
 
 

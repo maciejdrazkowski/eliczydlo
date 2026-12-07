@@ -98,6 +98,9 @@ class PropozycjaWezwania:
     #: Pierwszy dzień miesiąca wymagalności — `na_dzien` dla modułu
     #: kursów NBP (patrz docstring modułu).
     dzien_pobrania_kursu: date
+    #: Dzień publikacji tabeli NBP, z której ma pochodzić kurs (art. 10 ust. 1a);
+    #: wystawiający podaje go przy wystawieniu.
+    dzien_publikacji_kursu: date
     rachunek: str | None
     rachunek_bank: str | None
     #: Uwagi o fakturze, które człowiek widzi przed wystawieniem (np.
@@ -287,6 +290,7 @@ def _propozycja(
         rekompensata_euro=euro,
         rekompensata_prog=prog,
         dzien_pobrania_kursu=wezwanie.dzien_pobrania_kursu(dane.termin_platnosci),
+        dzien_publikacji_kursu=wezwanie.dzien_kursu_wezwania(dane.termin_platnosci),
         rachunek=rachunek,
         rachunek_bank=rachunek_bank,
         ostrzezenia=tuple(ostrzezenia),
@@ -580,13 +584,16 @@ def opis_propozycji(propozycja: PropozycjaWezwania) -> str:
         "— `python -m eliczydlo kurs nbp EUR "
         f"--data {propozycja.dzien_pobrania_kursu.isoformat()}` "
         "(pobranie tylko na polecenie; kurs zostaje propozycją do "
-        "zatwierdzenia)."
+        "zatwierdzenia). Tabela, z której pochodzi kurs, ma dzień publikacji "
+        f"{propozycja.dzien_publikacji_kursu.isoformat()}; ten dzień podaje "
+        "się przy wystawieniu jako --data-kursu."
     )
     linie.append(
         f"Wystawienie: `python -m eliczydlo faktury wezwanie-wystaw "
         f"--faktura {propozycja.numer} --na-dzien "
-        f"{propozycja.na_dzien.isoformat()} --potwierdzam-zalozenia` "
+        f"{propozycja.na_dzien.isoformat()}` "
         "(+ --rekompensata --kurs --tabela --data-kursu, gdy rekompensata "
-        "ma być w wezwaniu)."
+        "ma być w wezwaniu). Flagę --potwierdzam-zalozenia dodaje człowiek "
+        "po przeczytaniu założeń powyżej; samo polecenie jej nie zawiera."
     )
     return "\n".join(linie)
