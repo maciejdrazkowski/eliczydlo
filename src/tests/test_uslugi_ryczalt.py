@@ -17,6 +17,7 @@ from lxml import etree
 from eliczydlo.bledy import NieprawidloweDaneError, PodatkiError
 from eliczydlo.core import db
 from eliczydlo.core.config import Konfiguracja
+from eliczydlo.core.plik_wyniku import ponow_oczekujace
 from eliczydlo.podatki import profil as podatki_profil
 from eliczydlo.podatki import rejestr_regul as rr
 from eliczydlo.uslugi import ryczalt as uslugi_ryczalt
@@ -599,17 +600,30 @@ def test_numer_dowodu_ze_znakiem_sterujacym_odmawia_przed_zapisem(baza):
     assert _liczba(conn, "SELECT count(*) FROM ryczalt_przychod") == 0
 
 
-def test_blad_zapisu_pliku_daje_kod_bez_wpisu_w_dzienniku(baza):
-    """Na miejscu katalogu roku leży zwykły plik, więc `mkdir` rzuca `OSError`. Program ma
-    odpowiedzieć `PodatkiError` z kodem, bez wpisu w dzienniku dla pliku, którego nie ma."""
+def test_blad_zapisu_pliku_zostawia_wpis_i_bajty_do_ponowienia(baza):
+    """Na miejscu katalogu roku leży zwykły plik, więc zapis na dysk nie wychodzi. Wpis
+    i bajty JPK są już w bazie (jedna transakcja), więc usługa odpowiada `PodatkiError`
+    z kodem, a wpis czeka na ponowienie. Po usunięciu przeszkody ponowienie zapisuje plik
+    z bazy i nie dopisuje drugiego wpisu."""
     cfg, conn = baza
     _dodaj(conn)
     cfg.sciezka("biezace").mkdir(parents=True, exist_ok=True)
-    (cfg.sciezka("biezace") / "2026").write_text("nie katalog", encoding="utf-8")
+    przeszkoda = cfg.sciezka("biezace") / "2026"
+    przeszkoda.write_text("nie katalog", encoding="utf-8")
     with pytest.raises(PodatkiError) as blad:
         _zapisz(cfg, conn)
     assert blad.value.kod == "ryczalt.jpk_ewp_zapis"
-    assert _liczba(conn, "SELECT count(*) FROM dziennik_zdarzen WHERE operacja = 'ryczalt_jpk_ewp_zapisz'") == 0
+    assert _liczba(conn, "SELECT count(*) FROM dziennik_zdarzen WHERE operacja = 'ryczalt_jpk_ewp_zapisz'") == 1
+    assert _liczba(conn, "SELECT count(*) FROM plik_oczekujacy") == 1
+
+    przeszkoda.unlink()
+    zapisane, bledy = ponow_oczekujace(conn)
+
+    assert bledy == []
+    assert len(zapisane) == 1
+    assert zapisane[0].is_file()
+    assert _liczba(conn, "SELECT count(*) FROM plik_oczekujacy") == 0
+    assert _liczba(conn, "SELECT count(*) FROM dziennik_zdarzen WHERE operacja = 'ryczalt_jpk_ewp_zapisz'") == 1
 
 
 def test_lista_roku_wybiera_po_dacie_uzyskania_nie_wpisu(baza):
