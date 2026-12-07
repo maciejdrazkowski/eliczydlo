@@ -93,6 +93,7 @@ from eliczydlo.uslugi import ksiegi_dokumenty as uslugi_ksiegi_dokumenty
 from eliczydlo.uslugi import podatki as uslugi_podatki
 
 __all__ = [
+    "OBOWIAZEK_SKLADKA_ZDROWOTNA",
     "Zaleglosc",
     "Zaleglosci",
     "jpk_dotyczy_okresu",
@@ -204,6 +205,10 @@ def _zlozono(conn: sqlite3.Connection, warunek: str, okres: str) -> bool:
 #: 592) — różnica do 1000 zł włącznie nie musi
 #: być wpłacona, powyżej wpłacie podlega cała różnica.
 _PROG_ZALICZKI_PIT = Decimal("1000")
+
+#: Nazwa obowiązku składki zdrowotnej w `Zaleglosc.obowiazek`. Prognoza
+#: rozpoznaje po niej zaległą składkę: stoi poza sumą, z własną linią.
+OBOWIAZEK_SKLADKA_ZDROWOTNA = "Składka zdrowotna"
 
 _WARUNEK_DRA = "kanal = 'zus_dra'"
 _WARUNEK_JPK = "kanal = 'jpk_v7m' OR rodzaj = 'JPK_V7M'"
@@ -367,7 +372,7 @@ def zaleglosci(
             if wynik.skladka_zdrowotna > 0 and brakuje_skladki > 0:
                 pozycje.append(
                     _pozycja(
-                        "Składka zdrowotna",
+                        OBOWIAZEK_SKLADKA_ZDROWOTNA,
                         "wpłata",
                         okres,
                         termin,

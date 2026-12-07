@@ -40,20 +40,21 @@ from eliczydlo.podatki import wplaty
 from eliczydlo.rejestr_vat import model as rv
 from eliczydlo.uslugi import prognoza_gotowki as uslugi_prognoza
 from eliczydlo.uslugi import podatki as uslugi_podatki
-from tests.conftest import oznacz_podmiot, zasiej_zbieg_tytulow
+from tests.conftest import NIP_TESTOWY_SPOLKA, oznacz_podmiot, zasiej_zbieg_tytulow
 from tests.test_bank_dopasowanie import _dodaj_fakture_sprzedazy
 
 _NA_DZIEN = date(2026, 12, 7)
 
 
-def _zarejestruj_wplaty_zdrowotnej(conn) -> None:
+def _zarejestruj_wplaty_zdrowotnej(conn, *, do_miesiaca: int = 10) -> None:
     """Zarejestrowane wpłaty składki zdrowotnej za miesiące, których
     terminy już minęły (minimum: 314,96 zł za styczeń, 432,54 zł od
     lutego) — bez tego zaległość zdrowotnej każdego z tych miesięcy
-    legalnie wchodzi do wydatków prognozy i zaciemnia asercje."""
+    legalnie wchodzi do wydatków prognozy i zaciemnia asercje. `do_miesiaca`
+    kończy ciąg wpłat; test zaległej składki podaje mniej, żeby została dziura."""
     for okres, kwota in (
         ("2026-01", "314.96"),
-        *[(f"2026-{m:02d}", "432.54") for m in range(2, 11)],
+        *[(f"2026-{m:02d}", "432.54") for m in range(2, do_miesiaca + 1)],
     ):
         wplaty.zapisz(
             conn,
@@ -468,6 +469,82 @@ def test_zaleglosc_vat_wlicza_sie_do_wydatkow_okna_30(tmp_path, conn):
         Decimal("0"),
     )
     assert dane.okno_30.wydatki - bez_zaleglosci == Decimal("230.00")
+
+
+def _cfg_spolki(tmp_path) -> Konfiguracja:
+    return Konfiguracja(
+        katalog_glowny=tmp_path,
+        dane_surowe={
+            "baza": {"migracja_przy_starcie": True},
+            "harmonogram": {"system": "schtasks"},
+            "firma": {
+                "nazwa": "Testowa Spółka",
+                "nip": NIP_TESTOWY_SPOLKA,
+                "forma_prawna": "sp_zoo",
+            },
+            "dzialalnosc": {"data_rozpoczecia": date(2026, 1, 1)},
+            "sciezki": {"eksport": "eksport", "biezace": "biezace"},
+            "jpk": {},
+        },
+    )
+
+
+def test_zaleglosc_skladki_zdrowotnej_stoi_poza_suma_z_wlasna_linia(tmp_path, conn):
+    """Składka zdrowotna za październik (termin 20.11.2026, przed datą prognozy)
+    bez wpłaty w ewidencji: zaległość 432,54 zł. Stoi w liście wpłat z
+    flagą `poza_suma`, poza sumami obu okien, z własną linią w uzupelnieniach,
+    tak jak zaległe zakupy. RĘCZNIE: wydatki okna 30 = składka za listopad
+    432,54 + VAT za listopad 230,00 = 662,54 zł (PIT za listopad 0,00); bez
+    zaległej składki te same 662,54 zł, więc zaległość nie zmienia sumy.
+    Okno 90 = 3 × 662,54 zł (szacunek z listopada dla grudnia i stycznia)."""
+    cfg = _cfg(tmp_path)
+    _zapisz_profil(conn)
+    _zarejestruj_wplaty_zdrowotnej(conn, do_miesiaca=9)
+    _zaksieguj_listopad(conn)
+    kpir_zamkniecie.zamknij_miesiac(conn, "2026-11")
+    _pozycja(conn, rachunek="PLAAAA", data="2026-12-01", kwota="100.00", saldo="1000.00")
+
+    dane = uslugi_prognoza.prognoza_gotowki(cfg, conn, dzisiaj=_NA_DZIEN)
+
+    skladki = [w for w in dane.wplaty if w.poza_suma]
+    assert [(w.nazwa, w.okres, w.termin, w.pozostalo) for w in skladki] == [
+        ("Składka zdrowotna (po terminie)", "2026-10", date(2026, 11, 20), Decimal("432.54"))
+    ]
+    assert dane.okno_30.zaleglosci_skladek == Decimal("432.54")
+    assert dane.okno_90.zaleglosci_skladek == Decimal("432.54")
+    assert dane.okno_30.zaleglosci_skladek_liczba == 1
+    assert any(
+        u.startswith("zaległa składka zdrowotna: 432,54 zł ") for u in dane.okno_30.uzupelnienia
+    )
+    assert any(
+        u.startswith("zaległa składka zdrowotna: 432,54 zł ") for u in dane.okno_90.uzupelnienia
+    )
+    # Skutek na liczbach: zaległa składka nie wchodzi ani do wydatków, ani do prognozy.
+    assert dane.okno_30.wydatki == Decimal("662.54")
+    assert dane.okno_90.wydatki == Decimal("1987.62")
+    assert dane.okno_30.prognoza == Decimal("337.46")
+    assert dane.okno_90.prognoza == Decimal("-987.62")
+
+
+def test_prognoza_spolki_nie_niesie_skladki_zdrowotnej_wlasciciela(tmp_path):
+    """Spółka z o.o. nie płaci składki zdrowotnej za siebie (ZUS właściciela jej nie
+    dotyczy): prognoza nie wymienia jej ani w wpłatach, ani w pozycjach bez kwoty,
+    ani w zaległościach. Pusta księga spółki: wydatki obu okien to zero, a usługa
+    dla spółki odpowiada bez odmowy."""
+    cfg = _cfg_spolki(tmp_path)
+    polaczenie = db.polacz(tmp_path / "spolka.db")
+    db.migruj(polaczenie)
+    oznacz_podmiot(polaczenie, nip=NIP_TESTOWY_SPOLKA, nazwa="Testowa Spółka")
+    try:
+        dane = uslugi_prognoza.prognoza_gotowki(cfg, polaczenie, dzisiaj=_NA_DZIEN)
+    finally:
+        polaczenie.close()
+
+    nazwy = [w.nazwa for w in dane.wplaty] + [p.opis for p in dane.bez_kwoty]
+    assert not any("Składka zdrowotna" in n or "PIT-36L" in n for n in nazwy)
+    assert dane.okno_30.zaleglosci_skladek == Decimal("0")
+    assert dane.okno_90.zaleglosci_skladek == Decimal("0")
+    assert dane.okno_30.wydatki == Decimal("0")
 
 
 # --- zakupy i pozycje bez kwoty ------------------------------------------------

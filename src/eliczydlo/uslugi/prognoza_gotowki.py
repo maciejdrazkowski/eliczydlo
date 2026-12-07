@@ -22,7 +22,10 @@ terminów Skrzynki i Pulpitu), zaległości z `uslugi.zaleglosci
   `rachunek_bankowy` saldo nie przechowuje.
 - Zaległości z `uslugi.zaleglosci` są już po terminie, więc płatne
   natychmiast: ich brakujące kwoty wliczają się do wydatków okna 30
-  dni. Pozycje „złożenie" kwoty nie mają i do sum nie wchodzą.
+  dni, z jednym wyjątkiem. Zaległa składka zdrowotna stoi POZA sumami
+  obu okien, z własną linią i kwotą, tak jak zaległe zakupy: jej brak w
+  ewidencji wpłat może oznaczać wpłatę zrobioną poza programem. Pozycje
+  „złożenie" kwoty nie mają i do sum nie wchodzą.
 - Należności po terminie NIE wliczają się do wpływów okien: przyjście
   przeterminowanej faktury nie jest pewne. Stoją osobno, z sumą w
   uwadze pod prognozą.
@@ -151,6 +154,9 @@ class WplataPrognozy:
     okres_zrodla: str = ""
     #: Napis przy szacunku, ten sam dla ekranu, wydruku i strony.
     szacunek_tekst: str = ""
+    #: Zaległa składka zdrowotna z `uslugi.zaleglosci`: stoi poza sumami obu
+    #: okien, z własną linią w `uzupelnienia` (jak zaległe zakupy).
+    poza_suma: bool = False
 
 
 @dataclass(frozen=True)
@@ -220,6 +226,11 @@ class OknoPrognozy:
     zaleglosci_ksiegi: Decimal
     zaleglosci_ksiegi_liczba: int
     zaleglosci_ksiegi_tekst: str
+    #: Zaległa składka zdrowotna (`WplataPrognozy.poza_suma`): poza sumą obu
+    #: okien, ta sama kwota w oknie 30 i 90, osobna linia.
+    zaleglosci_skladek: Decimal
+    zaleglosci_skladek_liczba: int
+    zaleglosci_skladek_tekst: str
     uzupelnienia: tuple[str, ...]
 
 
@@ -682,6 +693,7 @@ def _zaleglosci_prognozy(
                 tytul_przelewu="",
                 kwota_tekst=f"{formatuj_kwote(z.brakuje)} zł",
                 pozostalo_tekst=f"{formatuj_kwote(z.brakuje)} zł",
+                poza_suma=z.obowiazek == uslugi_zaleglosci.OBOWIAZEK_SKLADKA_ZDROWOTNA,
             )
         )
     return (
@@ -839,12 +851,16 @@ def _okno(
     oknie, wydatki z wpłat (`pozostalo`, także szacunków i zaległości
     „po terminie"). Wszystko poza sumami wymienia się w `uzupelnienia`."""
     if etykieta == "30 dni":
-        wplaty_okna = [w for w in wplaty if w.okno in ("30", "po terminie")]
+        wplaty_okna = [
+            w for w in wplaty if w.okno in ("30", "po terminie") and not w.poza_suma
+        ]
         naleznosci_okna = [n for n in naleznosci if n.okno == "30"]
         zakupy_sumy: tuple[OknoTerminu, ...] = ("30",)
         zakupy_obce: tuple[OknoTerminu, ...] = ("30", "po terminie")
     else:
-        wplaty_okna = [w for w in wplaty if w.okno in ("30", "90", "po terminie")]
+        wplaty_okna = [
+            w for w in wplaty if w.okno in ("30", "90", "po terminie") and not w.poza_suma
+        ]
         naleznosci_okna = [n for n in naleznosci if n.okno in ("30", "90")]
         zakupy_sumy = ("30", "90")
         zakupy_obce = ("30", "90", "po terminie")
@@ -853,6 +869,12 @@ def _okno(
     zakupy_okna = [z for z in zakupy if z.waluta == "PLN" and z.okno in zakupy_sumy]
     zaleglosci = [z for z in zakupy if z.waluta == "PLN" and z.okno == "po terminie"]
     zaleglosci_ksiegi = sum((z.brutto for z in zaleglosci), Decimal("0"))
+    # Zaległa składka zdrowotna: poza sumami obu okien, ta sama kwota w obu.
+    zaleglosci_skladek_lista = [w for w in wplaty if w.poza_suma]
+    zaleglosci_skladek = sum(
+        (w.pozostalo for w in zaleglosci_skladek_lista if w.pozostalo is not None),
+        Decimal("0"),
+    )
     wplywy = sum(
         (n.brutto for n in naleznosci_okna if n.waluta == "PLN"), Decimal("0")
     )
@@ -888,6 +910,11 @@ def _okno(
         f"(liczba faktur: {len(zaleglosci)}) poza sumą — faktury zakupu z terminem przed "
         "dniem prognozy bez dopasowanej pozycji wyciągu; mogły być opłacone "
         "poza wyciągiem"
+    )
+    uzupelnienia.append(
+        f"zaległa składka zdrowotna: {formatuj_kwote(zaleglosci_skladek)} zł "
+        f"(liczba okresów: {len(zaleglosci_skladek_lista)}) poza sumą: składka "
+        "po terminie bez wpłaty w ewidencji; mogła być opłacona poza programem"
     )
     obce_nalezn = [n for n in naleznosci_okna if n.waluta != "PLN"]
     if obce_nalezn:
@@ -948,6 +975,9 @@ def _okno(
         zaleglosci_ksiegi=zaleglosci_ksiegi,
         zaleglosci_ksiegi_liczba=len(zaleglosci),
         zaleglosci_ksiegi_tekst=f"{formatuj_kwote(zaleglosci_ksiegi)} zł",
+        zaleglosci_skladek=zaleglosci_skladek,
+        zaleglosci_skladek_liczba=len(zaleglosci_skladek_lista),
+        zaleglosci_skladek_tekst=f"{formatuj_kwote(zaleglosci_skladek)} zł",
         uzupelnienia=tuple(uzupelnienia),
     )
 
