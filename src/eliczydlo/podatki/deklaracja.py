@@ -145,7 +145,7 @@ class WynikMiesiaca:
     #: .skladki_spoleczne.tryb_skladek_w_miesiacu` (kod tytułu okresu +
     #: rejestr reguł), nie stała z modułu stawek. Odliczenie PIT = suma
     #: emerytalne + rentowe + chorobowe + wypadkowa (art. 26 ust. 1 pkt 2
-    #: lit. a ustawy o PIT, t.j. Dz.U. 2026 poz. 592, str. 44: „zapłaconych
+    #: lit. a ustawy o PIT, t.j. Dz.U. 2026 poz. 592: „zapłaconych
     #: w roku podatkowym bezpośrednio na własne ubezpieczenia emerytalne,
     #: rentowe, chorobowe oraz wypadkowe”).
     skladki_spoleczne_miesiac: Decimal

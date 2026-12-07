@@ -135,7 +135,8 @@ class SkladkiSpoleczne:
 
     @property
     def suma_do_zaplaty(self) -> Decimal:
-        """IX.02 DRA: IV.37 + VII.03 (FP i FS; FGŚP = 0,00)."""
+        """Składki społeczne i FP/FS w IX.02 DRA: IV.37 + VII.03 (FGŚP = 0,00);
+        zdrowotna dochodzi w `uslugi.zus`."""
         return self.suma + self.fp_fs + self.fgsp
 
 
@@ -223,6 +224,24 @@ def _okresy_w_miesiacu(
             f"{podatki_ubezpieczenie.CO_UZUPELNIC}", kod="podatki.brak_okresu_ubezpieczenia"
         )
     return tuple(okresy)
+
+
+def _odmowa_niepelnego_miesiaca(
+    okres: podatki_ubezpieczenie.OkresUbezpieczenia, poczatek: date, miesiac: str
+) -> None:
+    """Okres ze składkami społecznymi, który zaczyna się w trakcie miesiąca:
+    art. 18 ust. 9 u.s.u.s. zmniejsza najniższą podstawę za taki miesiąc
+    proporcjonalnie do dni podlegania ubezpieczeniu, a zadeklarowanej
+    podstawy za część miesiąca program nie ustala. Pełna podstawa za cały
+    miesiąc byłaby zgadywaniem, więc odmowa."""
+    if okres.obowiazuje_od > poczatek:
+        raise PodatkiError(
+            f"Okres ubezpieczenia od {okres.obowiazuje_od.isoformat()} zaczyna "
+            f"się w trakcie miesiąca {miesiac}, a składek społecznych za część "
+            "miesiąca program nie liczy (art. 18 ust. 9 u.s.u.s. zmniejsza "
+            "najniższą podstawę proporcjonalnie do dni). Miesiąc rozlicz w "
+            "e-Płatniku.", kod="podatki.zakres_skladek_nieobslugiwany"
+        )
 
 
 def _ulga_nadajaca(
@@ -569,7 +588,8 @@ def tryb_skladek_w_miesiacu(conn: sqlite3.Connection, miesiac: str) -> SkladkiSp
     .ubezpieczony` (kilka właścicieli, zły PESEL), `podatki
     .zakres_skladek_nieobslugiwany`
     (tytuł poza zakresem, mieszane tryby w miesiącu, ulga bez zapisu,
-    podstawa bez zapisu albo poza granicami, limit 36/60 MZP)."""
+    podstawa bez zapisu albo poza granicami, limit 36/60 MZP, okres
+    zaczynający się w trakcie miesiąca przy składkach społecznych)."""
 
     rok, mies = int(miesiac[:4]), int(miesiac[5:7])
     poczatek = date(rok, mies, 1)
@@ -623,6 +643,7 @@ def tryb_skladek_w_miesiacu(conn: sqlite3.Connection, miesiac: str) -> SkladkiSp
                     "zdrowotnej, jeśli społeczne idą z innego tytułu.", kod="podatki.zakres_skladek_nieobslugiwany"
                 )
             return _zlote_bez_skladki(okres.kod_tytulu)
+        _odmowa_niepelnego_miesiaca(okres, poczatek, miesiac)
         # Dolna granica pełnego ZUS to 60% prognozowanego przeciętnego
         # wynagrodzenia (art. 18 ust. 8 u.s.u.s.), NIE minimalne
         # wynagrodzenie: 5 652,00 zł w 2026 r. i 6 019,80 zł w 2027 r.
@@ -706,6 +727,7 @@ def tryb_skladek_w_miesiacu(conn: sqlite3.Connection, miesiac: str) -> SkladkiSp
                 "zadeklarowane podstawy — DRA potrzebuje jednej podstawy na "
                 "miesiąc; miesiąc ze zmianą podstawy złóż w e-Płatniku.", kod="podatki.zakres_skladek_nieobslugiwany"
             )
+        _odmowa_niepelnego_miesiaca(okres, poczatek, miesiac)
         return replace(
             _kwoty_preferencyjne(okres, poczatek),
             fp_fs=_skladka_fp_fs(
@@ -740,6 +762,7 @@ def tryb_skladek_w_miesiacu(conn: sqlite3.Connection, miesiac: str) -> SkladkiSp
                 "--podstawa-deklarowana`). Program nie zgadnie dochodu za "
                 "poprzedni rok.", kod="podatki.zakres_skladek_nieobslugiwany"
             )
+        _odmowa_niepelnego_miesiaca(okres, poczatek, miesiac)
         podstawa = Decimal(str(okres.podstawa_deklarowana))
         minimum = rejestr_regul.wartosc(rejestr_regul.MINIMALNE_WYNAGRODZENIE, poczatek)
         dolna = (minimum * Decimal("0.3")).quantize(_GROSZ, rounding=ROUND_HALF_UP)

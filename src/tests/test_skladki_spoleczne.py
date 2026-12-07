@@ -327,6 +327,32 @@ def test_dwa_okresy_0510_rozne_podstawy_odmowa(tmp_path: Path):
     conn.close()
 
 
+def test_pierwszy_miesiac_niepelny_pelny_zus_odmowa(tmp_path: Path):
+    """Pełny ZUS od 13.07.2026: składki za lipiec, który okres pokrywa tylko
+    od połowy, to odmowa. Art. 18 ust. 9 u.s.u.s. zmniejsza najniższą podstawę
+    za część miesiąca proporcjonalnie do dni; program nie liczy tego pełną
+    podstawą po cichu."""
+    conn, uid = _baza(tmp_path)
+    _okres(conn, uid, "05 10 00", od=date(2026, 7, 13), podstawa="5652.00")
+
+    with pytest.raises(PodatkiError, match="w trakcie miesiąca"):
+        skladki_spoleczne.tryb_skladek_w_miesiacu(conn, "2026-07")
+    conn.close()
+
+
+def test_pierwszy_miesiac_zbieg_bez_odmowy(tmp_path: Path):
+    """Zbieg tytułów od 13.07.2026 (zakres wyłącznie zdrowotny, bez podstawy)
+    za lipiec: składki społeczne zerowe, bez odmowy. Kwoty właściciela się nie
+    zmieniają."""
+    conn, uid = _baza(tmp_path)
+    _okres(conn, uid, "05 10 00", od=date(2026, 7, 13), zakres=("zdrowotne",))
+
+    wynik = skladki_spoleczne.tryb_skladek_w_miesiacu(conn, "2026-07")
+    conn.close()
+
+    assert wynik.suma_do_zaplaty == Decimal("0.00")
+
+
 def test_mzp_podstawa_ponad_gorna_granica_widelok_odmowa(tmp_path: Path):
     """Widełki art. 18c ust. 2 wiążą też podstawę zadeklarowaną wyżej niż
     wzór (ust. 8): ponad 60% prognozy (5 652,00 zł w 2026 r.) Mały ZUS
