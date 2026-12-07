@@ -801,6 +801,7 @@ class EkranBank(QWidget):
             self._ustaw_reguly(wynik)  # type: ignore[arg-type]
         elif id_polecenia == _POL_ZATWIERDZ:
             self._ustaw_zajety(False)
+            assert isinstance(wynik, WynikZatwierdzeniaPropozycji)
             self._po_decyzji_propozycji(wynik)
         elif id_polecenia == _POL_ODRZUC:
             self._ustaw_zajety(False)
