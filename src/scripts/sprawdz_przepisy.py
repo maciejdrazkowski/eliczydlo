@@ -544,7 +544,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--zglos", action="store_true", help="tworzy zgłoszenia zmian bez otwartego zgłoszenia o tym tytule")
     parser.add_argument("--od", default=None, help="znacznik czasu `since` dla zmian ELI (domyślnie 9 dni wstecz)")
     argumenty = parser.parse_args(argv)
-    raport = sprawdz(od=argumenty.od)
+    # `pobierz` czytany z modułu w chwili wywołania, żeby testy mogły go podstawiać.
+    raport = sprawdz(pobierz, od=argumenty.od)
     if argumenty.zglos:
         zglos(raport, etykieta="przepisy")
     wypisz(raport)

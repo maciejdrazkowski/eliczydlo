@@ -306,7 +306,7 @@ def test_zus_kanaly_bez_falszywych_trafien_a_trafienie_syntetyczne() -> None:
 def test_rss_w_zlym_ukladzie_daje_ostrzezenie() -> None:
     raport = _czujka.Raport()
     zrodla = FikcyjneZrodla()
-    zrodla.dodaj(sprawdz_przepisy.ADRES_RSS_GUS, "<html><body>nie kanał</body></html>".encode())
+    zrodla.dodaj(sprawdz_przepisy.ADRES_RSS_GUS, b"<rss version=\"2.0\"><channel><title>t</title><item><title>x</title></rss>")
     sprawdz_przepisy.sprawdz_rss(raport, zrodla, adres=sprawdz_przepisy.ADRES_RSS_GUS, nazwa="GUS", frazy=sprawdz_przepisy.SLOWA_GUS)
     assert raport.zmiany == []
     assert len(raport.ostrzezenia) == 1 and "nie jest poprawnym XML" in raport.ostrzezenia[0]
@@ -347,7 +347,8 @@ def test_token_github_idzie_w_naglowku_wydani(monkeypatch: pytest.MonkeyPatch) -
     zrodla.dodaj(sprawdz_przepisy.ADRES_RELEASEY_KSEF, _zloty("ksef-api-releases.json"))
     raport = _czujka.Raport()
     sprawdz_przepisy.sprawdz_releases_ksef(raport, zrodla)
-    assert raport.zmiany == [] and raport.ostrzezenia == []
+    # Próbka wydań ma nowe 2.11.0, więc przy poprawnym nagłówku jest jedno zgłoszenie.
+    assert len(raport.zmiany) == 1 and raport.ostrzezenia == []
     assert zrodla.naglowki[0] is not None and zrodla.naglowki[0]["Authorization"] == "Bearer fikcyjny-token"
 
 
