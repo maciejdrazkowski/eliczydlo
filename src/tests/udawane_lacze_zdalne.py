@@ -117,7 +117,7 @@ class UdawaneLacze:
         self._cfg_laptopa = cfg_laptopa
         self.sciezka_bazy = sciezka_bazy
         self.rozlaczone = False
-        self.wywolania: list[tuple[str, str, tuple[Any, ...], dict[str, Any], bool]] = []
+        self.wywolania: list[tuple[str, str, tuple[Any, ...], Mapping[str, Any], bool]] = []
         self.pobrania_kopii = 0
         #: Klient HTTP testu (atrapa KSeF, bramki, białej listy), którego serwer
         #: testowy używa za klienta z poświadczeniami serwera; ustawiany przez
