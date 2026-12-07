@@ -29,7 +29,7 @@ from eliczydlo.podatki import deklaracja, pit36l_roczny, wplaty
 from eliczydlo.podatki import profil as podatki_profil
 from eliczydlo.uslugi import podatki as uslugi_podatki
 from eliczydlo.uslugi import zaleglosci as uslugi_zaleglosci
-from tests.conftest import zasiej_zbieg_tytulow
+from tests.conftest import zasiej_koszt_kpir, zasiej_zbieg_tytulow
 
 NIP = "1122003017"
 ZDANIE_O_LATACH = "Zaległości z lat przed 2027 nie są liczone na tym wydruku"
@@ -78,29 +78,6 @@ def _przychod(conn: sqlite3.Connection, miesiac: str, kwota: str) -> None:
         kwota_netto=Decimal(kwota),
         nip_pracodawcow=[],
     )
-
-
-def _koszt(conn: sqlite3.Connection, miesiac: str, kwota: int) -> None:
-    rok = int(miesiac[:4])
-    lp = conn.execute(
-        "SELECT COALESCE(MAX(lp), 0) + 1 FROM kpir_wpis WHERE rok = ?", (rok,)
-    ).fetchone()[0]
-    conn.execute(
-        """
-        INSERT INTO kpir_wpis (
-            rok, lp, miesiac, data_zdarzenia, kol4_nr_dowodu, kol6_nazwa,
-            kol7_adres, kol8_opis, kol9_wartosc_sprzedanych_towarow,
-            kol10_pozostale_przychody, kol11_razem_przychod,
-            kol12_zakup_towarow, kol13_koszty_uboczne_zakupu,
-            kol14_wynagrodzenia, kol15_pozostale_wydatki,
-            kol16_razem_wydatki, kol17_wolna, kol18_koszty_br, kol19_uwagi,
-            zrodlo_typ, miesiac_zamkniety
-        ) VALUES (?, ?, ?, ?, 'RECZNY/1', 'Dostawca', 'ul. Testowa 1', 'koszt',
-                  0, 0, 0, 0, 0, 0, ?, ?, 0, 0, '', 'dowod_wewnetrzny', 0)
-        """,
-        (rok, lp, miesiac, f"{miesiac}-15", str(kwota), str(kwota)),
-    )
-    conn.commit()
 
 
 def _profil(conn: sqlite3.Connection, forma: str, od: date) -> None:
@@ -234,7 +211,7 @@ def test_a2_zaliczka_narastajaco_grudnia_rowna_zaliczkom_naleznym_rocznie(
         # -3000, podatek 0, różnica -950 nie bywa zaliczką: 0); październik +5000
         # (dochód narastająco 2000 -> podatek 380, różnica 380 - 950 < 0: 0).
         # Należne razem 950 (art. 44 ust. 3f), nadpłata 570 zostaje do zeznania.
-        _koszt(conn, "2026-09", 8000)
+        zasiej_koszt_kpir(conn, "2026-09", 8000)
         _przychod(conn, "2026-10", "5000")
     for m in range(1, 13):
         zamkniecie.zamknij_miesiac(conn, f"2026-{m:02d}")
@@ -305,7 +282,7 @@ def test_a4_miesiac_ze_strata_nie_daje_ujemnej_zaliczki_i_zostaje_w_sumie_nalezn
     # Suma należnych zaliczek do grudnia = 950 + 570 = 1520 = podatek narastająco.
     _remanenty(conn, 2026)
     _przychod(conn, "2026-08", "5000")
-    _koszt(conn, "2026-09", 8000)
+    zasiej_koszt_kpir(conn, "2026-09", 8000)
     _przychod(conn, "2026-10", "5000")
     _przychod(conn, "2026-11", "1000")
     _przychod(conn, "2026-12", "5000")
@@ -335,7 +312,7 @@ def test_a4_miesiac_ze_strata_skala_suma_naleznych_rowna_podatkowi_narastajaco(
     _profil(conn, "skala", date(2026, 7, 14))
     _remanenty(conn, 2026)
     _przychod(conn, "2026-08", "40000")
-    _koszt(conn, "2026-09", 50000)
+    zasiej_koszt_kpir(conn, "2026-09", 50000)
     _przychod(conn, "2026-10", "40000")
     _przychod(conn, "2026-11", "20000")
     _przychod(conn, "2026-12", "10000")
