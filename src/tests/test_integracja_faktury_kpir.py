@@ -35,6 +35,7 @@ from eliczydlo.core.transakcja import transakcja
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.faktury import wystaw as faktury_wystaw
 from eliczydlo.faktury.model import DaneFaktury, DaneZaliczki, Podmiot, PozycjaFaktury
+from eliczydlo.klienci import polecenia as klienci_polecenia
 from eliczydlo.kpir import eksport as kpir_eksport
 from eliczydlo.kpir import zamkniecie as kpir_zamkniecie
 from eliczydlo.uslugi import faktury as uslugi_faktury
@@ -929,3 +930,76 @@ def test_korekta_rozliczenia_przez_usluge_zmienia_kpir_i_rejestr_o_roznice_zamow
     tresc_pdf = _tekst_widoczny_w_pdf(kor.sciezka_pdf)
     assert b"107,00" in tresc_pdf  # pozostało przed korektą (P_15ZK)
     assert b"861,00" in tresc_pdf  # pozostało po korekcie
+
+
+# --- adapter ZAL i ROZ: jedyna droga dla okna, strony i CLI -------------------------
+
+
+def _zbuduj_zamowienie(numer: str) -> DaneFaktury:
+    """Zam\u00f3wienie bez zaliczki: adapter do\u0142\u0105cza kwot\u0119 zaliczki (ZAL) albo list\u0119 zaliczek (ROZ)."""
+    return replace(_zbuduj_zaliczke(numer), zaliczka=None)
+
+
+def test_adapter_wystawia_zal_i_roz_jak_dwa_wywolania_uslugi_w_kpir_jdg(conn, cfg, kontekst):
+    """`klienci.polecenia.wystaw_zaliczke_lub_rozliczenie` daje ten sam skutek co `wystaw_i_zaksieguj`:
+    ZAL bez wpisu KPiR, ROZ z pe\u0142nym netto zam\u00f3wienia 1000,00 w KPiR i reszt\u0105 900,00 / 207,00 w rejestrze."""
+    with httpx.Client(transport=httpx.MockTransport(_mock_handler)) as client:
+        zal = klienci_polecenia.wystaw_zaliczke_lub_rozliczenie(
+            cfg,
+            conn,
+            _zbuduj_zamowienie,
+            kontekst=kontekst,
+            rodzaj="ZAL",
+            rok=2026,
+            nabywca_nip="1111111111",
+            srodowisko="test",
+            zaliczka=DaneZaliczki(kwota_zaplaty=Decimal("123.00"), stawka="23", data_otrzymania=date(2026, 8, 25)),
+            http=client,
+        )
+        roz = klienci_polecenia.wystaw_zaliczke_lub_rozliczenie(
+            cfg,
+            conn,
+            _zbuduj_zamowienie,
+            kontekst=kontekst,
+            rodzaj="ROZ",
+            rok=2026,
+            nabywca_nip="1111111111",
+            srodowisko="test",
+            zaliczki_ids=(zal.wystawienie.faktura_id,),
+            http=client,
+        )
+
+    assert zal.dane.numer == "ZAL/2026/1"
+    assert zal.kpir_wpis_id is None
+    assert roz.dane.numer == "ROZ/2026/1"
+    assert roz.dane.netto == Decimal("900.00")
+    assert roz.dane.vat == Decimal("207.00")
+    assert roz.kpir_wpis_id is not None
+
+
+def test_adapter_odmawia_zlego_zestawu_przed_numeracja(conn, cfg, kontekst):
+    """ZAL bez kwoty zaliczki i ROZ bez listy zaliczek odmawiaj\u0105 PRZED rezerwacj\u0105 numeru:
+    po odmowie w bazie nie ma \u017cadnej faktury sprzeda\u017cy."""
+    with pytest.raises(FakturyError, match="kwoty zaliczki"):
+        klienci_polecenia.wystaw_zaliczke_lub_rozliczenie(
+            cfg,
+            conn,
+            _zbuduj_zamowienie,
+            kontekst=kontekst,
+            rodzaj="ZAL",
+            rok=2026,
+            nabywca_nip="1111111111",
+            srodowisko="test",
+        )
+    with pytest.raises(FakturyError, match="listy zaliczek"):
+        klienci_polecenia.wystaw_zaliczke_lub_rozliczenie(
+            cfg,
+            conn,
+            _zbuduj_zamowienie,
+            kontekst=kontekst,
+            rodzaj="ROZ",
+            rok=2026,
+            nabywca_nip="1111111111",
+            srodowisko="test",
+        )
+    assert conn.execute("SELECT COUNT(*) FROM faktura_sprzedazy").fetchone()[0] == 0

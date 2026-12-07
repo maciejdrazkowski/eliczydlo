@@ -54,7 +54,7 @@ from glob import escape as glob_escape
 from pathlib import Path
 from collections.abc import Sequence
 from dataclasses import dataclass, replace
-from typing import TYPE_CHECKING, Any, Callable
+from typing import TYPE_CHECKING, Any, Callable, Literal
 
 # `Decimal`, `httpx` i wiersz sprawozdania domeny TYLKO dla adnotacji
 # Import pod `TYPE_CHECKING` nie istnieje w
@@ -82,11 +82,12 @@ from eliczydlo.bledy import FakturyError, KpirError, KsiegiError
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core.kontekst import Kontekst
 from eliczydlo.core.kwoty import formatuj_kwote, formatuj_procent, parsuj_kwote
-from eliczydlo.bledy import BladFormularzaFakturyError, PodatkiError, RozliczenieError
+from eliczydlo.bledy import BladFormularzaFakturyError, FakturyError, PodatkiError, RozliczenieError
 from eliczydlo.core.stop_9a import sprawdz as stop_9a_sprawdz
 from eliczydlo.dokumenty.model import Dokument
 from eliczydlo.edeklaracje.bramka import rok_kwoty_autoryzujacej
 from eliczydlo.faktury.model import DaneFaktury, PozycjaFaktury, podsumuj_pozycje
+from eliczydlo.faktury.model import DaneZaliczki as DaneZaliczkiFaktury
 from eliczydlo.faktury.widok import (
 
     SzkicDoWznowienia,
@@ -677,6 +678,72 @@ def _napis_opcjonalny(wartosc: Any) -> str | None:
     """Pole opcjonalne z napisów: `None` albo napis (liczby z JSON-u też
     przechodzą przez `str`, a odczyt kwoty robi `formularze_faktury`)."""
     return None if wartosc is None else str(wartosc)
+
+
+def wystaw_zaliczke_lub_rozliczenie(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    zbuduj_dane: Callable[[str], DaneFaktury],
+    *,
+    kontekst: Kontekst,
+    rodzaj: Literal["ZAL", "ROZ"],
+    rok: int,
+    nabywca_nip: str,
+    srodowisko: str | None = None,
+    zaliczka: DaneZaliczkiFaktury | None = None,
+    zaliczki_ids: tuple[int, ...] = (),
+    tryb: TrybWystawienia = "online",
+    http: httpx.Client | None = None,
+) -> WynikWystawieniaIZaksiegowania:
+    """Faktura zaliczkowa (ZAL) albo rozliczeniowa (ROZ) w podmiocie prowadzącym KPiR.
+
+    Jedyne miejsce, przez które okno, strona i CLI wystawiają ZAL i ROZ. Odmowa dla
+    spółki pada PRZED rezerwacją numeru i wysyłką: tor ksiąg handlowych nie ma
+    dekretacji zaliczek, a `wystaw_zadekretuj_i_zasil_rejestr` nie zna serii ZAL i ROZ.
+    ZAL niesie kwotę zapłaty (`zaliczka`), ROZ listę zaliczek (`zaliczki_ids`); żadnego
+    z nich nie wolno podać w złym zestawie."""
+    if uslugi_ksiegi_dokumenty.prowadzi_ksiegi_handlowe(cfg):
+        raise FakturyError(
+            "Faktury zaliczkowe i rozliczeniowe są obsługiwane tylko w KPiR (JDG). "
+            "Dla spółki dekretacja zaliczek nie jest jeszcze zrobiona, więc dokument nie zostaje wystawiony.",
+            kod="faktury.zaliczka_tylko_kpir",
+        )
+    if rodzaj == "ZAL":
+        if zaliczka is None or zaliczki_ids:
+            raise FakturyError(
+                "Faktura ZAL wymaga kwoty zaliczki i nie przyjmuje faktur do rozliczenia.",
+                kod="faktury.zaliczka_zly_zestaw",
+            )
+
+        def dolacz(dane: DaneFaktury) -> DaneFaktury:
+            return replace(dane, zaliczka=zaliczka)
+    else:
+        if zaliczka is not None or not zaliczki_ids:
+            raise FakturyError(
+                "Faktura ROZ wymaga listy zaliczek do rozliczenia i nie przyjmuje kwoty zaliczki.",
+                kod="faktury.rozliczenie_zly_zestaw",
+            )
+        rozliczane = uslugi_faktury.zaliczki_do_rozliczenia(conn, zaliczki_ids)
+
+        def dolacz(dane: DaneFaktury) -> DaneFaktury:
+            return replace(dane, rozliczone_zaliczki=rozliczane)
+
+    def zbuduj(numer: str) -> DaneFaktury:
+        return dolacz(zbuduj_dane(numer))
+
+    return uslugi_faktury.wystaw_i_zaksieguj(
+        cfg,
+        conn,
+        zbuduj,
+        kontekst=kontekst,
+        rok=rok,
+        nabywca_nip=nabywca_nip,
+        tryb=tryb,
+        srodowisko=srodowisko,
+        seria=rodzaj,
+        zaliczki_ids=zaliczki_ids,
+        http=http,
+    )
 
 
 def wystaw_fakture_z_formularza(
