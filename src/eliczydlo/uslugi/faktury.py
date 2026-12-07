@@ -585,7 +585,8 @@ class WynikWystawieniaIZaksiegowania:
     wystawienie: WynikWystawienia
     dane: DaneFaktury
     sciezka_pdf: Path
-    kpir_wpis_id: int
+    #: `None` dla zaliczki (seria ZAL): zaliczka nie jest przychodem w KPiR.
+    kpir_wpis_id: int | None
     rejestr_vat_id: int
     eksport: list[Path]
 
