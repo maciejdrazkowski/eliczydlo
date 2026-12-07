@@ -13,9 +13,10 @@ uruchamiane ręcznie — patrz uwaga na końcu).
 | `JPK_PKPiR(3).xsd` | JPK_PKPiR(3) v1-0 | 01.01.2026 | 25.08.2026 | [gov.pl/attachment/70b78fa0-9183-400d-a967-eeacdcb87e57](https://www.gov.pl/attachment/70b78fa0-9183-400d-a967-eeacdcb87e57) — strona źródłowa: [gov.pl/web/kas/struktury-jpk-w-podatkach-dochodowych](https://www.gov.pl/web/kas/struktury-jpk-w-podatkach-dochodowych) |
 | `JPK_ST(1)_v1-2.xsd` | JPK_ST(1) v1-2, `kodSystemowy="JPK_ST (1)"`, `wersjaSchemy="1-2"` | 01.01.2026 | 27.08.2026 | [gov.pl/attachment/aa2ea22c-afdf-42bb-a607-8907afd321a6](https://www.gov.pl/attachment/aa2ea22c-afdf-42bb-a607-8907afd321a6) — strona źródłowa: [gov.pl/web/kas/struktury-jpk-w-podatkach-dochodowych](https://www.gov.pl/web/kas/struktury-jpk-w-podatkach-dochodowych) |
 
-## Czujka nowych wzorów i OpenAPI KSeF
+## Czujki źródeł zewnętrznych
 
-O zmianach u źródła powiadamiają dwa workflow w `.github/workflows/`, oba opisują zgłoszenia etykietą `wzory-mf`:
+O zmianach u źródła powiadamiają trzy workflow w `.github/workflows/`: dwa pierwsze opisują
+zgłoszenia etykietą `wzory-mf`, trzeci etykietą `przepisy`:
 
 - `czujka-wzory.yml`: w poniedziałki (04:37 UTC) i na żądanie. Porównuje każdy plik `*.xsd` z tego
   katalogu z oficjalnym adresem (adres wychodzi z `targetNamespace` albo z tablic źródeł w
@@ -30,6 +31,12 @@ O zmianach u źródła powiadamiają dwa workflow w `.github/workflows/`, oba op
   `properties` są nazwami pól schematu (wiele schematów KSeF ma pole o nazwie `description`) i
   wchodzą do skrótu razem z `required`, `enum`, `pattern`, `nullable` i innymi ograniczeniami,
   więc zgłoszenie znaczy zmianę kontraktu: ścieżki, operacje, schematy i granice ich pól.
+- `czujka-przepisy.yml`: dwa razy w tygodniu (poniedziałek i czwartek 04:52 UTC) i na żądanie. Czyta
+  rejestr zmian i wyszukiwarkę ELI Sejmu (nowelizacje aktów bazowych, teksty jednolite, frazy
+  tytułów: obwieszczenie o kwocie składki zdrowotnej, minimalne wynagrodzenie, odsetki za zwłokę),
+  kanały RSS GUS i ZUS oraz wydania API KSeF. Listy aktów bazowych, fraz i znanych wydań trzyma
+  `src/scripts/sprawdz_przepisy.py`; po zmianie dopisuje się identyfikator ELI do `znane` frazy albo
+  tag wydania do `ZNANE_RELEASEY_KSEF` w tym skrypcie, podobnie jak identyfikatory CRD wyżej.
 
 Zgłoszenie znaczy zmianę wzoru albo API po stronie MF lub ZUS, nie błąd programu. Czujka niczego
 sama nie pobiera do repozytorium i nie zmienia programu; błąd sieci to ostrzeżenie w logu biegu,

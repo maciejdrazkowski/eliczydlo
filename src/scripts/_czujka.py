@@ -13,7 +13,8 @@ Zasady, których pilnują testy:
   i nie tworzy zgłoszenia, bo „nie udało się pobrać” nie jest zmianą wzoru;
 * zgłoszenie o tej samej zmianie ma ten sam tytuł, więc otwarte zgłoszenie o
   tym tytule blokuje duplikat;
-* zgłoszenia mają stałą etykietę `wzory-mf`, żeby dało się je odfiltrować;
+* zgłoszenia mają etykietę podaną przez czujkę (`wzory-mf` albo `przepisy`),
+  żeby dało się je odfiltrować;
 * kod wyjścia 0 także przy zmianach: zgłoszenie jest sygnałem, czerwony bieg
   oznaczałby usterkę samej czujki;
 * kod wyjścia 1 przy ostrzeżeniach: bieg, w którym część źródeł się nie
@@ -44,8 +45,9 @@ Wykonaj = Callable[..., subprocess.CompletedProcess[str]]
 
 #: Maksymalna długość fragmentu komunikatu błędu w ostrzeżeniu.
 GRANICA_KOMUNIKATU = 300
-#: Stała etykieta zgłoszeń obu czujek, żeby dało się je odfiltrować; czy się
-#: powtarza, rozstrzyga tytuł, nie etykieta.
+#: Domyślna etykieta zgłoszeń czujek; czy się powtarza, rozstrzyga tytuł,
+#: nie etykieta. Czujki podają własną przez `zglos(..., etykieta=...)`
+#: (wzory MF i ZUS zostają przy `wzory-mf`, czujka przepisów używa `przepisy`).
 ETYKIETA = "wzory-mf"
 
 
@@ -154,8 +156,8 @@ def otwarte_tytuly(wykonaj: Wykonaj) -> list[str]:
         raise BladZrodla(f"gh issue list: niezrozumiała odpowiedź: {blad}") from blad
 
 
-def zglos(raport: Raport, wykonaj: Wykonaj = _gh) -> list[str]:
-    """Tworzy zgłoszenia ze stałą etykietą, bez otwartego zgłoszenia o tym tytule.
+def zglos(raport: Raport, wykonaj: Wykonaj = _gh, etykieta: str = ETYKIETA) -> list[str]:
+    """Tworzy zgłoszenia z etykietą `etykieta`, bez otwartego zgłoszenia o tym tytule.
 
     Zwraca tytuły utworzonych zgłoszeń. Błąd listy albo tworzenia trafia do
     ostrzeżeń raportu i nie przerywa pozostałych zmian.
@@ -170,7 +172,7 @@ def zglos(raport: Raport, wykonaj: Wykonaj = _gh) -> list[str]:
         if zmiana.tytul in otwarte:
             raport.sprawdzone.append(f"zgłoszenie już otwarte: {zmiana.tytul}")
             continue
-        wynik = wykonaj("issue", "create", "--label", ETYKIETA, "--title", zmiana.tytul, "--body", zmiana.tresc)
+        wynik = wykonaj("issue", "create", "--label", etykieta, "--title", zmiana.tytul, "--body", zmiana.tresc)
         if wynik.returncode != 0:
             raport.ostrzezenia.append(f"nie utworzono zgłoszenia {zmiana.tytul!r}: {skroc(wynik.stderr or wynik.stdout)}")
             continue

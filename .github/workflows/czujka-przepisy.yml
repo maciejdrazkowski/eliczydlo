@@ -1,0 +1,62 @@
+# Czujka zmian przepisów ważnych dla programu: ELI Sejmu (nowelizacje aktów
+# bazowych, rozporządzenia i obwieszczenia z listy fraz), kanały RSS GUS i ZUS
+# oraz wydania API KSeF.
+#
+# Biegnie dwa razy w tygodniu i ręcznie. Skrypt src/scripts/sprawdz_przepisy.py
+# czyta JSON z API Sejmu, kanały RSS i wydania z GitHuba, porównuje z listami
+# aktów bazowych, fraz tytułów i znanych wydań trzymanymi w skrypcie i zakłada
+# zgłoszenie na każde trafienie. Błąd sieci daje ostrzeżenie w logu, nie
+# zgłoszenie, a kod wyjścia 1: bieg z ostrzeżeniem jest czerwony, bo nie
+# wszystkie źródła zostały sprawdzone. Skrypt używa tylko biblioteki
+# standardowej, więc Python bierze się z obrazu runnera.
+name: Czujka przepisów
+
+on:
+  schedule:
+    - cron: "52 4 * * 1" # poniedziałek 04:52 UTC
+    - cron: "52 4 * * 4" # czwartek 04:52 UTC, drugi bieg tygodnia
+  workflow_dispatch:
+    inputs:
+      zglos:
+        description: "Zakładaj zgłoszenia zmian (odznacz, żeby tylko sprawdzić)"
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+  issues: write
+
+concurrency:
+  group: czujka-przepisy
+  cancel-in-progress: false
+
+jobs:
+  sprawdz:
+    name: Przepisy (ELI, GUS, ZUS, KSeF)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Pobranie repozytorium
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+
+      - name: Etykieta zgłoszeń
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: gh label create przepisy --color D93F0B --description "Czujka zmian przepisów (ELI, GUS, ZUS, KSeF)" --force
+
+      - name: Sprawdzenie przepisów
+        env:
+          # Token workflow: zgłoszenia w tym repozytorium i podniesiony limit
+          # GitHub API przy listowaniu wydań KSeF.
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          if [ "${{ inputs.zglos }}" = "false" ]; then
+            python3 src/scripts/sprawdz_przepisy.py
+          else
+            python3 src/scripts/sprawdz_przepisy.py --zglos
+          fi
