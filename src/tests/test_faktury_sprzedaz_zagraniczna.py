@@ -16,7 +16,7 @@ from lxml import etree
 from eliczydlo.bledy import BladFormularzaFakturyError
 from eliczydlo.core.xsd import WalidatorXSD
 from eliczydlo.faktury.fa3 import buduj_fa3
-from eliczydlo.faktury.model import DaneFaktury, KursNbp, Podmiot, PozycjaFaktury
+from eliczydlo.faktury.model import DaneFaktury, KursNbp, Podmiot, PozycjaFaktury, dzien_kursu_vat
 from eliczydlo.klienci.formularze_faktury import (
     PolaFaktury,
     WierszPozycji,
@@ -76,11 +76,12 @@ def _faktura(
     kurs: KursNbp | None = _KURS_VAT,
     kurs_pit: KursNbp | None = _KURS_PIT,
     data: date = date(2026, 8, 25),
+    data_sprzedazy: date | None = None,
 ) -> DaneFaktury:
     return DaneFaktury(
         numer="FV/2026/1",
         data_wystawienia=data,
-        data_sprzedazy=data,
+        data_sprzedazy=data if data_sprzedazy is None else data_sprzedazy,
         miejsce_wystawienia="Warszawa",
         sprzedawca=_SPRZEDAWCA,
         nabywca=nabywca,
@@ -231,3 +232,40 @@ def test_formularz_kurs_bez_tabeli_to_odmowa():
 def test_formularz_nieznany_rodzaj_identyfikatora_to_odmowa():
     with pytest.raises(BladFormularzaFakturyError, match="rodzaj identyfikatora"):
         przygotuj_dane_faktury(_pola(nabywca_rodzaj_id="PESEL"), _pozycje_wdt())
+
+
+def test_kurs_nbp_nieskonczony_albo_nan_to_odmowa_z_komunikatem():
+    # NaN i nieskończoność nie mogą wyjść jako InvalidOperation z porównania.
+    for zly in (Decimal("NaN"), Decimal("Infinity")):
+        with pytest.raises(ValueError, match="skończoną"):
+            KursNbp(waluta="EUR", kurs=zly, tabela="172/A/NBP/2026", data_publikacji=date(2026, 8, 20))
+
+
+def test_numer_vat_ue_z_prefiksem_kraju_to_odmowa():
+    # Prefiks kraju jest w KodUE, w NrVatUE go nie ma (XSD: wzorzec NrVatUE).
+    with pytest.raises(ValueError, match="bez prefiksu"):
+        Podmiot(nip="DE123456789", nazwa="x", adres_l1="a", adres_l2="b", kod_kraju="DE", rodzaj_id="vat_ue")
+    with pytest.raises(ValueError, match="1-12"):
+        Podmiot(nip="12 34", nazwa="x", adres_l1="a", adres_l2="b", kod_kraju="DE", rodzaj_id="vat_ue")
+
+
+def test_kurs_vat_z_dnia_sprzedazy_przy_pozniejszej_fakturze_to_odmowa():
+    # Sprzedaż 20.08, faktura 25.08: dzień kursu VAT to 20.08 (wcześniejsza data),
+    # więc tabela opublikowana 20.08 jest odrzucona, a tabela z 19.08 przechodzi.
+    assert dzien_kursu_vat(date(2026, 8, 20), date(2026, 8, 25)) == date(2026, 8, 20)
+    z_dnia_sprzedazy = KursNbp(
+        waluta="EUR", kurs=Decimal("4.2500"), tabela="161/A/NBP/2026", data_publikacji=date(2026, 8, 20)
+    )
+    with pytest.raises(ValueError, match="art. 31a"):
+        _faktura(
+            pozycje=(_poz("0 WDT", "100.00"),), kurs=z_dnia_sprzedazy,
+            data=date(2026, 8, 25), data_sprzedazy=date(2026, 8, 20),
+        )
+    z_wczoraj = KursNbp(
+        waluta="EUR", kurs=Decimal("4.2500"), tabela="161/A/NBP/2026", data_publikacji=date(2026, 8, 19)
+    )
+    dane = _faktura(
+        pozycje=(_poz("0 WDT", "100.00"),), kurs=z_wczoraj,
+        data=date(2026, 8, 25), data_sprzedazy=date(2026, 8, 20),
+    )
+    assert dane.netto_pln == Decimal("425.00")
