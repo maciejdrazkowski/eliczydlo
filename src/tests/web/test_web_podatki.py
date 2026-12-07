@@ -117,7 +117,9 @@ def test_karta_progi_pokazuje_os_i_terminy(klient, csrf_sesji, ustawienia, baza_
     assert "przed progiem" in tekst
     assert "nie dotyczy" in tekst  # skala (liniowy) albo zdrowotna (skala z profilu)
     assert "RÓWNEGO tempa" in tekst  # założenie prognozy wprost
-    assert "Terminy podatkowe do 31.12.2026" in tekst
+    # Zastrzeżenie dochodu z księgi w widocznej komórce tabeli, nie w atrybucie.
+    assert "Dolne oszacowanie" in tekst
+    assert "Terminy z terminarza programu do 31.12.2026" in tekst
 
 
 def test_karta_progi_rok_bez_wartosci_to_nieznane_z_powodem(klient, csrf_sesji):

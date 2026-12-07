@@ -113,8 +113,9 @@ def test_os_progi_pokazuje_progi_i_terminy(repo, capsys):
     assert "60000,00 z 120000,00 zł" in wydruk
     assert "tempo: 20000,00 zł na zamknięty miesiąc" in wydruk
     assert "2026-07" in wydruk  # miesiąc przekroczenia przy równym tempie
-    assert "Danina solidarnościowa — przed progiem" in wydruk
-    assert "Terminy podatkowe do 31.12.2026 (terminarz programu)" in wydruk
+    assert "Danina solidarnościowa — przed progiem wg księgi" in wydruk
+    assert "zastrzeżenie: Dolne oszacowanie" in wydruk
+    assert "Terminy z terminarza programu do 31.12.2026:" in wydruk
     assert "RÓWNEGO tempa" in wydruk  # założenie pokazane wprost
 
 

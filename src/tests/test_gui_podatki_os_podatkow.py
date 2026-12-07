@@ -158,7 +158,7 @@ def test_oś_pokazuje_cztery_pozycje_z_prognoza_i_terminami(
 
         # Założenie równego tempa i terminarz mają treść po odpowiedzi.
         assert "RÓWNEGO tempa" in ekran._etykieta_os_zalozenie.text()
-        assert ekran._etykieta_os_terminy.text().startswith("Terminy podatkowe do 31.12.2026")
+        assert ekran._etykieta_os_terminy.text().startswith("Terminy z terminarza programu do 31.12.2026")
     finally:
         watek.zatrzymaj()
         watek.wait()

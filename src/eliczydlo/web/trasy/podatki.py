@@ -250,8 +250,8 @@ def _widok_progi(dane: Any) -> dict[str, Any]:
             czesci = []
             if p.tempo is not None:
                 czesci.append(
-                    f"tempo {kwota(p.tempo)} na zamknięty miesiąc "
-                    f"(rok: {kwota(p.prognoza_konca_roku)})"
+                    f"tempo {kwota(p.tempo)} na zamknięty miesiąc; "
+                    f"prognoza końca roku {kwota(p.prognoza_konca_roku)}"
                 )
             # Miesiąc przekroczenia już jest w opisie — bez powtarzania.
             if p.prognoza_opis is not None:
@@ -265,7 +265,7 @@ def _widok_progi(dane: Any) -> dict[str, Any]:
                     ),
                     "zapas": kwota_lub_tekst(p.zapas_do_progu, "—"),
                     "prognoza": "; ".join(czesci),
-                    "powod": "",
+                    "powod": p.zastrzezenie or "",
                     "opis": p.uzycie_opis,
                 }
             )
@@ -298,7 +298,7 @@ def _widok_progi(dane: Any) -> dict[str, Any]:
         "zalozenie": dane.zalozenie_tempa,
         "terminy": terminy,
         "terminy_brak": (
-            f"Terminy podatkowe do 31.12.{dane.rok}: brak pozycji w terminarzu."
+            f"Terminy z terminarza programu do 31.12.{dane.rok}: brak pozycji w terminarzu."
             if not terminy
             else ""
         ),

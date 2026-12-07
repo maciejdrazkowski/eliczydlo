@@ -1,47 +1,52 @@
 """Oś podatków i progów do końca roku — jeden widok „gdzie jestem wobec
 progów roku i kiedy je przekroczę przy obecnym tempie".
 
-Cztery progi jednego roku podatkowego:
+Cztery progi roku podatkowego:
 
 - próg skali podatkowej (`rejestr_regul.PIT_SKALA_PROG`, art. 27 ust. 1
-  ustawy o PIT) — dla formy „skala";
-- roczny limit odliczenia składki zdrowotnej dla liniowca
-  (`rejestr_regul.SKLADKA_ZDROWOTNA_LIMIT_ODLICZENIA_ROCZNY`,
-  art. 30c ust. 2c ustawy o PIT) — dla formy „liniowy";
+  ustawy o PIT) — forma „skala";
+- roczny limit odliczenia składki zdrowotnej (`rejestr_regul
+  .SKLADKA_ZDROWOTNA_LIMIT_ODLICZENIA_ROCZNY`: kwota z obwieszczenia z
+  art. 30c ust. 2c ustawy o PIT, samo odliczenie z art. 30c ust. 2 pkt 2) —
+  forma „liniowy";
 - próg daniny solidarnościowej (`rejestr_regul
-  .PIT_DANINA_SOLIDARNOSCIOWA_PROG`, art. 30h ustawy o PIT);
-- limit zwolnienia podmiotowego z VAT (`LIMIT_ZWOLNIENIA_VAT_ART113`,
-  art. 113 ust. 1 ustawy o VAT) — wyłącznie, gdy podatnik ze zwolnienia
-  korzysta (odczyt przez `uslugi.zwolnienie_vat.licznik`, który sam czyta
-  moduł `podatki.stawki_*` zbudowany z rejestru reguł).
+  .PIT_DANINA_SOLIDARNOSCIOWA_PROG`, art. 30h ust. 2 ustawy o PIT) — formy
+  „skala" i „liniowy";
+- limit zwolnienia podmiotowego z VAT (`LIMIT_ZWOLNIENIA_VAT_ART113`, art. 113
+  ust. 1 ustawy o VAT) — dla podatnika ze zwolnieniem, licznik z
+  `uslugi.zwolnienie_vat.licznik`.
 
 Kwoty progów pochodzą WYŁĄCZNIE z rejestru reguł i modułów stawek. Brak
-wartości na rok to pozycja „nieznana" z powodem (skąd wziąć liczbę), nigdy
-kwota domyślna. Funkcja jest czystym ODCZYTEM: nie zapisuje, nie wysyła,
-nie woła sieci.
+wartości na rok to pozycja „nieznany" z powodem, nigdy kwota domyślna.
+Funkcja jest czystym ODCZYTEM: nie zapisuje, nie wysyła, nie woła sieci.
 
-Tempo i prognoza: dotychczasową kwotę pozycji (dochód, sprzedaż, wpłaty
-składki — każda pozycja mówi samą w `uzycie_opis`) dzieli przez liczbę
-ZAMKNIĘTYCH miesięcy księgi i przyjmuje to tempo bez zmiany do 31 grudnia.
-Założenie równego tempa jest decyzją opisową, nie przepisem, i idzie do
-widoku jawnie (`DaneOsiPodatkow.zalozenie_tempa`), żeby nigdzie nie
-przeczytać prognozy jako obietnicy.
+Czas. Rejestr reguł i forma opodatkowania są wielkościami ROCZNYMI, więc
+czytane są na 1 grudnia roku osi (konwencja `podatki.pit36_roczny` i
+`podatki.danina_solidarnosciowa`), a nie na dzień odczytu. Brak profilu tego
+dnia to forma „nieznana". Status VAT jest stanem NA DZIEŃ: czytany na dzień
+odczytu obcięty do roku osi.
 
-Dochód ma tu JEDNĄ definicję z silnikiem zaliczki (`podatki.deklaracja`):
-przychód (kol. 11) minus koszty (kol. 12 + 13 + 16) minus składki
-społeczne z działalności wg modułu stawek roku. Podobnie jak silnik, wolno
-tę ostatnią kwotę uznać za znaną tylko przy potwierdzonym zbiegu tytułów
-(`wymagaj_zbiegu_tytulow`) — bez zbiegu widok odmawia pozycji dochodowych,
-bo dochód byłby zgadnięty. Sumy idą po ZAMKNIĘTYCH miesiącach (nie po
-wszystkich wpisach), żeby mianownik tempa liczył dokładnie te miesiące co
-licznik."""
+Dochód dla skali i daniny ma JEDNĄ definicję z silnikiem zaliczki: przychód
+minus koszty (kol. 12, 13, 16) minus składki społeczne z modułu stawek (kwota
+miesięczna, mnożona przez liczbę zamkniętych miesięcy), po ZAMKNIĘTYCH
+miesiącach. Bez potwierdzonego zbiegu tytułów (`wymagaj_zbiegu_tytulow`)
+dochodu nie ma. Dochód z księgi to dolne oszacowanie: danina sumuje dochody
+ze wszystkich źródeł, a program zna tylko księgę (zastrzeżenie w
+`PozycjaProgu.zastrzezenie`, widoczne w każdym wyjściu).
+
+Dwie wielkości, nie jedna. Status pozycji idzie z PEŁNEGO zużycia do dnia
+odczytu (VAT: cały rok rejestru; składka: wpłaty do dnia odczytu). Tempo idzie
+z ZAMKNIĘTYCH miesięcy: suma z tych miesięcy dzielona przez ich liczbę (VAT
+po okresach rejestru, składka po dacie wpłaty). Założenie równego tempa do
+31 grudnia to opis, nie przepis: idzie do widoku jawnie (`ZALOZENIE_TEMPA`).
+"""
 
 from __future__ import annotations
 
 import sqlite3
 from dataclasses import dataclass
 from datetime import date
-from decimal import Decimal, ROUND_FLOOR
+from decimal import ROUND_HALF_UP, Decimal
 
 from eliczydlo.bledy import PodatkiError
 from eliczydlo.core.config import Konfiguracja
@@ -60,13 +65,17 @@ from eliczydlo.uslugi import zwolnienie_vat as uslugi_zwolnienie_vat
 
 __all__ = [
     "DaneOsiPodatkow",
+    "FORMA_NIEZNANA",
     "PozycjaProgu",
     "STATUS_NA_PROGU",
+    "STATUS_NA_PROGU_WG_KSIEGI",
+    "STATUS_NIE_DOTYCZY",
     "STATUS_NIEZNANY",
-    "STATUS_PO_PROGIEM",
+    "STATUS_PO_PROGU",
+    "STATUS_PO_PROGU_WG_KSIEGI",
     "STATUS_PRAWO_UTRACONE",
     "STATUS_PRZED_PROGIEM",
-    "STATUS_NIE_DOTYCZY",
+    "STATUS_PRZED_PROGIEM_WG_KSIEGI",
     "ZALOZENIE_TEMPA",
     "os_podatkow",
 ]
@@ -76,11 +85,50 @@ _ZERO = Decimal("0.00")
 _ZLOTY = Decimal("1")
 
 KOD_BRAK_PROFILU = "podatki.brak_profilu"
+KOD_BRAK_REGULY = "podatki.brak_reguly"
 KOD_BRAK_STAWEK_DLA_ROKU = "podatki.brak_stawek_dla_roku"
 
 #: Forma, gdy profil nie obejmuje 1 grudnia roku osi. Napis, nie None, bo
 #: wynik idzie wprost do okna, strony i wydruku.
 FORMA_NIEZNANA = "nieznana"
+
+#: Formy, dla których silnik liczy dochód z księgi. Ryczałt ma przychód poza
+#: tym wyliczeniem, więc dochodu dla niego nie liczymy.
+_FORMY_Z_DOCHODEM = ("skala", "liniowy")
+
+#: Założenie prognozy, pokazywane wprost obok wyniku w oknie, na stronie i w
+#: CLI. Opisuje metodę; okresy i daty każdej pozycji są w jej `uzycie_opis`.
+ZALOZENIE_TEMPA = (
+    "Prognoza przy założeniu RÓWNEGO tempa: suma z zamkniętych miesięcy księgi "
+    "podzielona przez ich liczbę, dalej bez zmiany do 31 grudnia. Dla VAT to "
+    "okresy rejestru sprzedaży z zamkniętych miesięcy (okres obowiązku "
+    "podatkowego przybliża miesiąc KPiR), dla składki zdrowotnej wpłaty z dat "
+    "zamkniętych miesięcy. Zużycie do dnia odczytu jest pełne, więc prognoza "
+    "nie spada poniżej tego, co już wpisane. To opis tego, co już wpisałeś do "
+    "księgi, nie obietnica."
+)
+
+#: Statusy pozycji. Napisy, nie Enum — przechodzą do komórek tabeli okna i
+#: wprost do szablonu strony. Dochód z księgi (skala, danina) ma statusy
+#: „wg księgi": status mówi wprost, że to dolne oszacowanie.
+STATUS_PRZED_PROGIEM = "przed progiem"
+STATUS_NA_PROGU = "na progu"
+STATUS_PO_PROGU = "po progu"
+STATUS_PRZED_PROGIEM_WG_KSIEGI = "przed progiem wg księgi"
+STATUS_NA_PROGU_WG_KSIEGI = "na progu wg księgi"
+STATUS_PO_PROGU_WG_KSIEGI = "po progu wg księgi"
+STATUS_NIEZNANY = "nieznany"
+STATUS_NIE_DOTYCZY = "nie dotyczy"
+STATUS_PRAWO_UTRACONE = "prawo utracone w poprzednim roku"
+
+_STATUSY_PO = (STATUS_PO_PROGU, STATUS_PO_PROGU_WG_KSIEGI)
+_STATUSY_NA = (STATUS_NA_PROGU, STATUS_NA_PROGU_WG_KSIEGI)
+
+_ZASTRZEZENIE_KSIEGA = (
+    "Dolne oszacowanie: liczony jest tylko dochód z księgi. Dochody spoza księgi "
+    "(np. etat, najem) mogą ten wynik zwiększyć, a program ich nie zna. Program "
+    "nie uwzględnia też ulg, odliczeń ani straty z lat ubiegłych."
+)
 
 _POWOD_BRAK_PROFILU = (
     "Brak profilu podatkowego obejmującego 1.12.{rok}: program nie zna formy "
@@ -88,38 +136,23 @@ _POWOD_BRAK_PROFILU = (
     "podatkowy obejmujący ten dzień."
 )
 
-#: Założenie prognozy, pokazywane wprost obok wyniku w oknie, na stronie i
-#: w CLI. Jedno zdanie dla całej osi: każda pozycja ma własny opis licznika
-#: (`PozycjaProgu.uzycie_opis`), więc to zdanie mówi tylko o metodzie.
-ZALOZENIE_TEMPA = (
-    "Prognoza przy założeniu RÓWNEGO tempa: dotychczasowa kwota podzielona "
-    "przez liczbę zamkniętych miesięcy księgi, dalej bez zmiany do 31 grudnia. "
-    "To opis tego, co już wpisałeś do księgi, nie obietnica."
-)
-
-#: Statusy pozycji. Napisy, nie Enum — przechodzą do komórek tabeli okna
-#: i wprost do szablonu strony (ten sam argument co w `uslugi.podatki`
-#: przy statusach listy kontrolnej rocznej).
-STATUS_PRZED_PROGIEM = "przed progiem"
-STATUS_NA_PROGU = "na progu"
-STATUS_PO_PROGIEM = "po progiem"
-STATUS_NIEZNANY = "nieznany"
-STATUS_NIE_DOTYCZY = "nie dotyczy"
-STATUS_PRAWO_UTRACONE = "prawo utracone w poprzednim roku"
-
 
 @dataclass(frozen=True)
 class PozycjaProgu:
     """Jedna pozycja osi: próg, zużycie, zapas i prognoza.
 
     Pola liczbowe są wypełnione TYLKO dla statusów liczbowych (przed/na/po
-    progiem); „nieznany", „nie dotyczy" i „prawo utracone" mówią zdaniem
-    w `powod` i celowo nie mają kwot, żeby nikt nie przeczytał zera jako
-    wynik. `miesiac_przekroczenia` to 'RRRR-MM' pierwszego miesiąca, w
-    którym przy równym tempie zużycie PRZEKRACZA próg — przy dosięgnięciu
-    progu dokładnie („na progu") przekroczenie wypada w miesiącu
-    następnym. Gdy nawet 12 równych miesięcy nie sięga progu, pole jest
-    None, a `prognoza_opis` mówi o braku przekroczenia do 31 grudnia."""
+    progiem); „nieznany", „nie dotyczy" i „prawo utracone" mówią zdaniem w
+    `powod` i nie mają kwot, żeby nikt nie przeczytał zera jako wynik.
+
+    `miesiac_przekroczenia` to 'RRRR-MM' pierwszego miesiąca, w którym przy
+    równym tempie zużycie PRZEKRACZA próg. Przy dosięgnięciu progu dokładnie
+    („na progu") przekroczenie wypada w miesiącu następnym. Gdy nawet do
+    grudnia tempo nie sięga progu, pole jest None.
+
+    `zastrzezenie` to ostrzeżenie o zakresie liczby (dolne oszacowanie dochodu
+    z księgi dla skali i daniny). Okno, strona i CLI pokazują je w tekście
+    widocznym, nie w podpowiedzi."""
 
     nazwa: str
     klucz_reguly: str
@@ -135,13 +168,15 @@ class PozycjaProgu:
     miesiac_przekroczenia: str | None
     prognoza_opis: str | None
     powod: str | None
+    zastrzezenie: str | None
 
 
 @dataclass(frozen=True)
 class DaneOsiPodatkow:
-    """Komplet ekranu osi: rok, dzień odczytu, forma opodatkowania,
-    zamknięte miesiące, pozycje progów i terminy podatkowe do końca roku
-    z terminarza programu."""
+    """Komplet ekranu osi: rok, dzień odczytu, forma opodatkowania (wg profilu
+    na 1 grudnia roku albo `FORMA_NIEZNANA`), zamknięte miesiące, pozycje
+    progów, terminy podatkowe do końca roku z terminarza programu i założenie
+    prognozy."""
 
     rok: int
     na_dzien: date
@@ -153,12 +188,10 @@ class DaneOsiPodatkow:
 
 
 def _forma_na_1_grudnia(conn: sqlite3.Connection, rok: int) -> str:
-    """Forma opodatkowania z profilu obowiazujacego 1 grudnia roku osi.
+    """Forma opodatkowania z profilu obowiązującego 1 grudnia roku osi.
 
-    Wielkosci roczne czyta sie na tym dniu (konwencja `podatki.pit36_roczny`
-    i `podatki.danina_solidarnosciowa`), a nie na dzien odczytu. Brak profilu
-    na ten dzien zwraca FORMA_NIEZNANA: `deklaracja.forma_na_dzien` po cichu
-    zaklada "liniowy", a osi nie wolno zgadnac formy."""
+    `deklaracja.forma_na_dzien` po cichu zakłada „liniowy" przy braku profilu.
+    Oś tej formy nie zgaduje: brak profilu to `FORMA_NIEZNANA`."""
     try:
         return podatki_profil.obowiazujacy(conn, date(rok, 12, 1)).forma_opodatkowania
     except PodatkiError as blad:
@@ -168,9 +201,8 @@ def _forma_na_1_grudnia(conn: sqlite3.Connection, rok: int) -> str:
 
 
 def _miesiace_zamkniete(conn: sqlite3.Connection, rok: int, dzisiaj: date) -> tuple[str, ...]:
-    """Zamknięte miesiące `rok` nie późniejsze niż miesiąc `dzisiaj`:
-    miesiąc zamknięty PO dniu odczytu nie jest „dotychczasowym" i nie
-    należy ani do licznika dochodu, ani do mianownika tempa."""
+    """Zamknięte miesiące `rok` nie późniejsze niż miesiąc `dzisiaj`: miesiąc
+    zamknięty PO dniu odczytu nie należy ani do dochodu, ani do tempa."""
     zamkniete: list[str] = []
     for numer in range(1, 13):
         if (rok, numer) > (dzisiaj.year, dzisiaj.month):
@@ -182,13 +214,11 @@ def _miesiace_zamkniete(conn: sqlite3.Connection, rok: int, dzisiaj: date) -> tu
 
 
 def _sumy_miesiaca(conn: sqlite3.Connection, miesiac: str) -> tuple[Decimal, Decimal]:
-    """(przychód, koszty) wpisów KPiR za `miesiac` — te same kolumny co
-    `podatki.deklaracja._suma_przychodu_miesiaca`/`_suma_kosztow_miesiaca`,
-    tu na jednym SELECT-ie. Suma idzie przez `Decimal` w Pythonie, nie przez
-    SQLite `SUM`: kwoty w wierszach są tekstem, a `SUM` nad tekstem liczyłby
-    na floatach, gdzie dwie dziesiąte grosza rozstrzygają status progu.
-    `sqlite3.Row` ustawiany lokalnie i przywracany — wątek bazy trzyma
-    własną fabrykę wierszy, której tu nie ruszamy."""
+    """(przychód, koszty) wpisów KPiR za `miesiac`: kol. 11 oraz kol. 12 + 13 + 16.
+
+    Suma idzie przez `Decimal` w Pythonie, nie przez SQLite `SUM`: kwoty w
+    wierszach są tekstem, a `SUM` nad tekstem liczyłby na floatach. Fabryka
+    wierszy połączenia jest ustawiana lokalnie i przywracana."""
     stara_fabryka = conn.row_factory
     conn.row_factory = sqlite3.Row
     try:
@@ -214,9 +244,9 @@ def _sumy_miesiaca(conn: sqlite3.Connection, miesiac: str) -> tuple[Decimal, Dec
 
 
 def _granica_wplat_zdrowotnych(rok: int, dzisiaj: date) -> str | None:
-    """Miesiąc graniczny wpłat składki liczonej KASEM do dnia: rok bieżący
-    — bieżący miesiąc (data przelewu nie może być z przyszłości), rok
-    miniony — cały rok, rok przyszły — wpłat nie ma (None)."""
+    """Miesiąc graniczny wpłat składki zdrowotnej do dnia odczytu: rok bieżący
+    — bieżący miesiąc (ziarnisto, miesiącami), rok miniony — cały rok, rok
+    przyszły — wpłat jeszcze nie ma (None)."""
     if rok < dzisiaj.year:
         return f"{rok}-12"
     if rok == dzisiaj.year:
@@ -224,67 +254,136 @@ def _granica_wplat_zdrowotnych(rok: int, dzisiaj: date) -> str | None:
     return None
 
 
-def _numer_miesiaca_przekroczenia(prog: Decimal, tempo: Decimal) -> int:
-    """Numer pierwszego miesiąca, w którym tempo narastająco PRZEKRACZA
-    próg. Przy dosięgnięciu progu dokładnie (tempo × n == próg) miesiąc n
-    jest jeszcze „na progu", więc przekroczenie to n+1: podłoga z
-    `prog/tempo` plus jeden daje to samo w obu przypadkach. Numer może
-    wyjść poza rok (>12) — wtedy prognoza mówi o braku przekroczenia do
-    31 grudnia, a 'RRRR-MM' wcale nie powstaje."""
-    n = int((prog / tempo).to_integral_value(rounding=ROUND_FLOOR))
-    return n + 1
+def _dzien_statusu_vat(rok: int, dzisiaj: date) -> date:
+    """Dzień, na który czytany jest status VAT: dzień odczytu obcięty do roku
+    osi. Rok miniony ocenia się na 31 grudnia, rok przyszły na 1 stycznia.
+    Status to stan na dzień, więc nie czyta się go na dzień odczytu poza rokiem."""
+    return min(max(dzisiaj, date(rok, 1, 1)), date(rok, 12, 31))
+
+
+def _prog_z_rejestru(klucz: str, rok: int) -> tuple[Decimal | None, str | None]:
+    """Wartość rocznego progu z rejestru na 1 grudnia roku albo powód, czemu
+    jej nie ma (skąd wziąć liczbę)."""
+    try:
+        return rejestr_regul.wartosc(klucz, date(rok, 12, 1)), None
+    except PodatkiError as blad:
+        if blad.kod != KOD_BRAK_REGULY:
+            raise
+        return None, f"Brak wartości w rejestrze reguł na 1.12.{rok}: {blad}"
+
+
+def _suma_wplat_zamknietych(
+    conn: sqlite3.Connection, rok: int, zamkniete: tuple[str, ...]
+) -> Decimal:
+    """Suma wpłat składki zdrowotnej, których DZIEŃ WPŁATY należy do zamkniętych
+    miesięcy roku. Każdy miesiąc to różnica wpłat skumulowanych do niego i do
+    poprzedniego miesiąca kalendarzowego, więc otwarty miesiąc w środku roku
+    (luka) nie wchodzi do sumy, a sumę dzieli się przez liczbę zamkniętych."""
+    suma = _ZERO
+    for okres in zamkniete:
+        rok_m, miesiac_m = int(okres[:4]), int(okres[5:7])
+        poprzedni = f"{rok_m - 1:04d}-12" if miesiac_m == 1 else f"{rok_m:04d}-{miesiac_m - 1:02d}"
+        do_teraz = wplaty.suma_zaplacona_do_miesiaca(
+            conn, rodzaj=wplaty.RODZAJ_SKLADKA_ZDROWOTNA, rok=rok, do_miesiaca=okres
+        )
+        do_poprzedni = wplaty.suma_zaplacona_do_miesiaca(
+            conn, rodzaj=wplaty.RODZAJ_SKLADKA_ZDROWOTNA, rok=rok, do_miesiaca=poprzedni
+        )
+        suma += do_teraz - do_poprzedni
+    return suma.quantize(_GROSZ)
+
+
+def _tempo(baza: Decimal, miesiace: int) -> Decimal | None:
+    """Kwota na jeden zamknięty miesiąc; None, gdy zamkniętych miesięcy nie ma
+    — dzielenie przez zero byłoby wymyśloną prognozą."""
+    if miesiace == 0:
+        return None
+    return baza / Decimal(miesiace)
+
+
+def _numer_miesiaca_przekroczenia(prog: Decimal, baza: Decimal, miesiace: int) -> int:
+    """Numer pierwszego miesiąca roku (od 1), w którym tempo narastająco
+    PRZEKRACZA próg. Wywołujący gwarantuje `baza > 0`.
+
+    Tempo = baza / miesiace, więc tempo × n > prog wtedy i tylko wtedy, gdy
+    n > prog × miesiace / baza. Najmniejsze takie n to floor(...) + 1, liczone
+    w Decimal bez dzielenia po zaokrąglonym tempie. Wynik nie wskazuje miesiąca
+    już zamkniętego, więc jest nie mniejszy niż miesiace + 1."""
+    pelne = int((prog * Decimal(miesiace)) // baza)
+    return max(pelne + 1, miesiace + 1)
 
 
 def _prognoza(
-    *, status: str, prog: Decimal, tempo: Decimal | None, rok: int
+    *,
+    status: str,
+    prog: Decimal,
+    uzycie: Decimal,
+    baza: Decimal,
+    miesiace: int,
+    rok: int,
+    z_ksiegi: bool,
 ) -> tuple[Decimal | None, str | None, str | None]:
-    """(prognoza_konca_roku, miesiac_przekroczenia, opis) — zawsze spójne
-    ze statusem: „po progiem" nie prognozuje przekroczenia (już je ma),
-    a brak tempa (zero zamkniętych miesięcy) to brak prognozy, nie zero."""
-    if tempo is None:
-        return None, None, None
-    prognoza_konca = (tempo * Decimal("12")).quantize(_GROSZ)
-    if status == STATUS_PO_PROGIEM:
-        return (
-            prognoza_konca,
-            None,
-            "próg już przekroczony; przy równym tempie przekroczenie utrzyma się do końca roku",
-        )
-    if tempo == _ZERO:
-        return (
-            prognoza_konca,
-            None,
-            "przy obecnym tempie (zero na zamknięty miesiąc) próg nie zostanie przekroczony",
-        )
-    numer = _numer_miesiaca_przekroczenia(prog, tempo)
-    if numer > 12:
-        return (
-            prognoza_konca,
-            None,
-            "do 31 grudnia przy równym tempie próg nie zostanie przekroczony",
-        )
-    miesiac = f"{rok}-{numer:02d}"
-    if status == STATUS_PRZED_PROGIEM:
-        opis = f"przy równym tempie próg zostanie przekroczony w miesiącu {miesiac}"
-    else:
-        opis = f'jest „na progu"; przy równym tempie przekroczenie wypada w miesiącu {miesiac}'
-    return prognoza_konca, miesiac, opis
+    """(prognoza_konca_roku, miesiac_przekroczenia, opis), zawsze spójne ze
+    statusem. Bez zamkniętych miesięcy tempa nie ma, więc nie ma prognozy.
 
-
-def _tempo(uzycie: Decimal, miesiace: int) -> Decimal | None:
-    """Kwota na jeden zamknięty miesiąc; None, gdy miesięcy nie ma —
-    dzielenie przez zero byłoby wymyśloną prognozą."""
+    Dla liczników narastających (VAT, składka) prognoza końca roku nie spada
+    poniżej zużycia już wpisanego. Dla dochodu z księgi (`z_ksiegi`) nie ma
+    takiej podłogi, bo dochód może być ujemny, a zdania mówią „przy tempie z
+    księgi" i „nie wiadomo bez innych dochodów"."""
     if miesiace == 0:
-        return None
-    return uzycie / Decimal(miesiace)
+        return None, None, None
+    tempo = _tempo(baza, miesiace)
+    projekcja = (tempo * Decimal("12")) if tempo is not None else _ZERO
+    prognoza_konca = (projekcja if z_ksiegi else max(projekcja, uzycie)).quantize(_GROSZ)
+    tempo_slowo = "przy tempie z księgi" if z_ksiegi else "przy równym tempie"
+
+    if status in _STATUSY_PO:
+        if z_ksiegi:
+            opis = (
+                "próg już przekroczony wg księgi; przy tempie z księgi przekroczenie "
+                "utrzyma się do końca roku, nie wiadomo bez innych dochodów"
+            )
+        else:
+            opis = "próg już przekroczony; przy równym tempie przekroczenie utrzyma się do końca roku"
+        return prognoza_konca, None, opis
+
+    numer = _numer_miesiaca_przekroczenia(prog, baza, miesiace) if baza > 0 else None
+    if numer is not None and numer > 12:
+        numer = None
+
+    if status in _STATUSY_NA:
+        if numer is None:
+            return prognoza_konca, None, "próg dosięgnięty; każda dalsza kwota go przekroczy"
+        miesiac = f"{rok}-{numer:02d}"
+        opis = (
+            f"próg dosięgnięty; każda dalsza kwota go przekroczy, {tempo_slowo} "
+            f"przekroczenie wypada w miesiącu {miesiac}"
+        )
+        if z_ksiegi:
+            opis += "; nie wiadomo bez innych dochodów"
+        return prognoza_konca, miesiac, opis
+
+    if numer is None:
+        if z_ksiegi:
+            opis = "przy tempie z księgi nie wiadomo, czy próg zostanie przekroczony: nie wiadomo bez innych dochodów"
+        elif baza <= 0:
+            opis = "przy obecnym tempie (zero albo strata na zamknięte miesiące) próg nie zostanie przekroczony"
+        else:
+            opis = "do 31 grudnia przy równym tempie próg nie zostanie przekroczony"
+        return prognoza_konca, None, opis
+
+    miesiac = f"{rok}-{numer:02d}"
+    opis = f"{tempo_slowo} próg zostanie przekroczony w miesiącu {miesiac}"
+    if z_ksiegi:
+        opis += "; nie wiadomo bez innych dochodów"
+    return prognoza_konca, miesiac, opis
 
 
 def _pozycja_bez_liczb(
     *, status: str, nazwa: str, klucz: str, przepis: str, miesiace: int, powod: str
 ) -> PozycjaProgu:
-    """Pozycja bez kwot: „nieznany" (brak wartości na rok), „nie dotyczy"
-    (inna forma/status VAT) albo „prawo utracone" — liczby tej pozycji
-    żyją w `powod` jako zdanie, nie jako rubryki do przepisania."""
+    """Pozycja bez kwot: „nieznany", „nie dotyczy" albo „prawo utracone".
+    Jej liczby żyją w `powod` jako zdanie, nie jako rubryki."""
     return PozycjaProgu(
         nazwa=nazwa,
         klucz_reguly=klucz,
@@ -300,6 +399,7 @@ def _pozycja_bez_liczb(
         miesiac_przekroczenia=None,
         prognoza_opis=None,
         powod=powod,
+        zastrzezenie=None,
     )
 
 
@@ -310,38 +410,64 @@ def _pozycja_z_prog(
     przepis: str,
     uzycie_opis: str,
     uzycie: Decimal,
+    baza: Decimal,
     prog: Decimal,
     miesiace: int,
     rok: int,
+    z_ksiegi: bool,
+    zastrzezenie: str | None,
 ) -> PozycjaProgu:
-    """Pozycja liczbowa: status z porównania zużycia z progiem, zapas i
-    prognoza. Porównanie jest ścisłe w obie strony: równość to „na progu"
-    — art. 113 ust. 1 ustawy o VAT czyta „nie przekroczyła", więc równość
-    prawa do zwolnienia nie odbiera, a to samo rozróżnienie przy skali i
-    daninie jest zgodne z ich treścią; przekroczenie to „po progiem"."""
-    if uzycie > prog:
-        status = STATUS_PO_PROGIEM
-    elif uzycie == prog:
-        status = STATUS_NA_PROGU
+    """Pozycja liczbowa: status z porównania PEŁNEGO zużycia z progiem, zapas i
+    prognoza z tempa (`baza` z zamkniętych miesięcy).
+
+    Porównanie jest ścisłe: równość to „na progu", a przekroczenie to „po
+    progu". Dla dochodu z księgi (`z_ksiegi`, skala i danina) porównuje się po
+    zaokrągleniu do pełnych złotych ROUND_HALF_UP, jak podstawę w rocznym
+    silniku PIT, a statusy mają końcówkę „wg księgi". VAT i składka porównują
+    się co do grosza."""
+    if z_ksiegi:
+        porownywane = uzycie.quantize(_ZLOTY, rounding=ROUND_HALF_UP)
+        if porownywane > prog:
+            status = STATUS_PO_PROGU_WG_KSIEGI
+        elif porownywane == prog:
+            status = STATUS_NA_PROGU_WG_KSIEGI
+        else:
+            status = STATUS_PRZED_PROGIEM_WG_KSIEGI
     else:
-        status = STATUS_PRZED_PROGIEM
-    tempo = _tempo(uzycie, miesiace)
-    prognoza_konca, miesiac, opis = _prognoza(status=status, prog=prog, tempo=tempo, rok=rok)
+        porownywane = uzycie.quantize(_GROSZ)
+        if porownywane > prog:
+            status = STATUS_PO_PROGU
+        elif porownywane == prog:
+            status = STATUS_NA_PROGU
+        else:
+            status = STATUS_PRZED_PROGIEM
+
+    tempo = _tempo(baza, miesiace)
+    prognoza_konca, miesiac, opis = _prognoza(
+        status=status,
+        prog=prog,
+        uzycie=porownywane,
+        baza=baza,
+        miesiace=miesiace,
+        rok=rok,
+        z_ksiegi=z_ksiegi,
+    )
     return PozycjaProgu(
         nazwa=nazwa,
         klucz_reguly=klucz,
         przepis=przepis,
         status=status,
         uzycie_opis=uzycie_opis,
-        uzycie=uzycie.quantize(_GROSZ),
+        uzycie=porownywane.quantize(_GROSZ),
         prog=prog.quantize(_GROSZ),
-        zapas_do_progu=(prog - uzycie).quantize(_GROSZ),
+        zapas_do_progu=(prog - porownywane).quantize(_GROSZ),
         miesiace_zamkniete=miesiace,
         tempo=None if tempo is None else tempo.quantize(_GROSZ),
         prognoza_konca_roku=prognoza_konca,
         miesiac_przekroczenia=miesiac,
         prognoza_opis=opis,
         powod=None,
+        zastrzezenie=zastrzezenie,
     )
 
 
@@ -352,7 +478,6 @@ def _pozycja_prog_skaly(
     powod_dochodu: str | None,
     miesiace: int,
     rok: int,
-    dzisiaj: date,
 ) -> PozycjaProgu:
     nazwa = "Próg skali podatkowej"
     klucz = rejestr_regul.PIT_SKALA_PROG
@@ -374,25 +499,22 @@ def _pozycja_prog_skaly(
             przepis=przepis,
             miesiace=miesiace,
             powod=(
-                f"Forma opodatkowania na 1.12.{rok} to {forma} — progresja "
-                "12%/32% powyżej progu dotyczy wyłącznie skali; podatek liniowy "
-                "(19% bez progu) jej nie rozstrzyga."
+                f"Forma opodatkowania na 1.12.{rok} to {forma} — progresja 12%/32% "
+                "powyżej progu dotyczy wyłącznie skali; podatek liniowy (19% bez progu) "
+                "jej nie rozstrzyga."
             ),
         )
-    try:
-        prog = rejestr_regul.wartosc(klucz, date(rok, 12, 1))
-    except PodatkiError as blad:
-        if blad.kod != "podatki.brak_reguly":
-            raise
+    prog, powod_progu = _prog_z_rejestru(klucz, rok)
+    if prog is None:
         return _pozycja_bez_liczb(
             status=STATUS_NIEZNANY,
             nazwa=nazwa,
             klucz=klucz,
             przepis=przepis,
             miesiace=miesiace,
-            powod=f"Brak wartości w rejestrze reguł na 1.12.{rok}: {blad}",
+            powod=powod_progu or "—",
         )
-    if dochod is None or powod_dochodu is not None:
+    if dochod is None:
         return _pozycja_bez_liczb(
             status=STATUS_NIEZNANY,
             nazwa=nazwa,
@@ -406,22 +528,31 @@ def _pozycja_prog_skaly(
         klucz=klucz,
         przepis=przepis,
         uzycie_opis=(
-            "dochód narastająco za zamknięte miesiące księgi "
-            "(kol. 11 − kol. 12/13/16 − składki społeczne)"
+            "dochód narastająco za zamknięte miesiące księgi (kol. 11 − kol. 12/13/16 "
+            "− składki społeczne), zaokrąglony do pełnych złotych jak w rocznym silniku PIT"
         ),
         uzycie=dochod,
+        baza=dochod,
         prog=prog,
         miesiace=miesiace,
         rok=rok,
+        z_ksiegi=True,
+        zastrzezenie=_ZASTRZEZENIE_KSIEGA,
     )
 
 
 def _pozycja_limit_zdrowotnej(
-    *, conn: sqlite3.Connection, forma: str, rok: int, dzisiaj: date, miesiace: int
+    *,
+    conn: sqlite3.Connection,
+    forma: str,
+    rok: int,
+    dzisiaj: date,
+    zamkniete: tuple[str, ...],
 ) -> PozycjaProgu:
     nazwa = "Limit odliczenia składki zdrowotnej (liniowy)"
     klucz = rejestr_regul.SKLADKA_ZDROWOTNA_LIMIT_ODLICZENIA_ROCZNY
     przepis = rejestr_regul.gdzie_szukac(klucz)
+    miesiace = len(zamkniete)
     if forma == FORMA_NIEZNANA:
         return _pozycja_bez_liczb(
             status=STATUS_NIEZNANY,
@@ -439,23 +570,20 @@ def _pozycja_limit_zdrowotnej(
             przepis=przepis,
             miesiace=miesiace,
             powod=(
-                f"Forma opodatkowania na 1.12.{rok} to {forma} — odliczenie "
-                "składki zdrowotnej od dochodu przysługuje wyłącznie na liniowym "
-                "(art. 30c ust. 2c ustawy o PIT); na skali składka nie jest odliczana."
+                f"Forma opodatkowania na 1.12.{rok} to {forma} — odliczenie składki "
+                "zdrowotnej od dochodu przysługuje wyłącznie na liniowym (art. 30c ust. 2 "
+                "pkt 2 ustawy o PIT); na skali składka nie jest odliczana."
             ),
         )
-    try:
-        prog = rejestr_regul.wartosc(klucz, date(rok, 12, 1))
-    except PodatkiError as blad:
-        if blad.kod != "podatki.brak_reguly":
-            raise
+    prog, powod_progu = _prog_z_rejestru(klucz, rok)
+    if prog is None:
         return _pozycja_bez_liczb(
             status=STATUS_NIEZNANY,
             nazwa=nazwa,
             klucz=klucz,
             przepis=przepis,
             miesiace=miesiace,
-            powod=f"Brak wartości w rejestrze reguł na 1.12.{rok}: {blad}",
+            powod=powod_progu or "—",
         )
     granica = _granica_wplat_zdrowotnych(rok, dzisiaj)
     uzycie = (
@@ -463,20 +591,25 @@ def _pozycja_limit_zdrowotnej(
             conn, rodzaj=wplaty.RODZAJ_SKLADKA_ZDROWOTNA, rok=rok, do_miesiaca=granica
         )
         if granica is not None
-        else Decimal("0.00")
+        else _ZERO
     )
+    baza = _suma_wplat_zamknietych(conn, rok, zamkniete)
     return _pozycja_z_prog(
         nazwa=nazwa,
         klucz=klucz,
         przepis=przepis,
         uzycie_opis=(
-            "składka zdrowotna ZAPŁACONA w roku (ewidencja wpłat, kasem do dnia) — "
-            "odliczeniu podlega zapłacona, nie należna (art. 30c ust. 2 ustawy o PIT)"
+            "składka zdrowotna ZAPŁACONA w roku (ewidencja wpłat, do dnia odczytu z "
+            "dokładnością do miesiąca) — odliczeniu podlega zapłacona, nie należna "
+            "(art. 30c ust. 2 pkt 2 ustawy o PIT)"
         ),
         uzycie=uzycie,
+        baza=baza,
         prog=prog,
         miesiace=miesiace,
         rok=rok,
+        z_ksiegi=False,
+        zastrzezenie=None,
     )
 
 
@@ -487,7 +620,6 @@ def _pozycja_danina(
     powod_dochodu: str | None,
     miesiace: int,
     rok: int,
-    dzisiaj: date,
 ) -> PozycjaProgu:
     nazwa = "Danina solidarnościowa"
     klucz = rejestr_regul.PIT_DANINA_SOLIDARNOSCIOWA_PROG
@@ -501,7 +633,7 @@ def _pozycja_danina(
             miesiace=miesiace,
             powod=_POWOD_BRAK_PROFILU.format(rok=rok),
         )
-    if forma not in ("skala", "liniowy"):
+    if forma not in _FORMY_Z_DOCHODEM:
         return _pozycja_bez_liczb(
             status=STATUS_NIEZNANY,
             nazwa=nazwa,
@@ -509,25 +641,21 @@ def _pozycja_danina(
             przepis=przepis,
             miesiace=miesiace,
             powod=(
-                f"Forma opodatkowania na 1.12.{rok} to {forma} — silnik "
-                "programu nie liczy dochodu tej formy, więc porównanie z progiem "
-                "daniny byłoby zgadnięciem."
+                f"Forma opodatkowania na 1.12.{rok} to {forma} — silnik programu nie liczy "
+                "dochodu tej formy, więc porównanie z progiem daniny byłoby zgadnięciem."
             ),
         )
-    try:
-        prog = rejestr_regul.wartosc(klucz, date(rok, 12, 1))
-    except PodatkiError as blad:
-        if blad.kod != "podatki.brak_reguly":
-            raise
+    prog, powod_progu = _prog_z_rejestru(klucz, rok)
+    if prog is None:
         return _pozycja_bez_liczb(
             status=STATUS_NIEZNANY,
             nazwa=nazwa,
             klucz=klucz,
             przepis=przepis,
             miesiace=miesiace,
-            powod=f"Brak wartości w rejestrze reguł na 1.12.{rok}: {blad}",
+            powod=powod_progu or "—",
         )
-    if dochod is None or powod_dochodu is not None:
+    if dochod is None:
         return _pozycja_bez_liczb(
             status=STATUS_NIEZNANY,
             nazwa=nazwa,
@@ -542,24 +670,35 @@ def _pozycja_danina(
         przepis=przepis,
         uzycie_opis=(
             "dochód narastająco za zamknięte miesiące księgi — DOLNE oszacowanie: "
-            "art. 30h ustawy o PIT sumuje dochody ze WSZYSTKICH źródeł (także etat, "
-            "najem), a program zna tylko działalność z księgi"
+            "art. 30h ust. 2 ustawy o PIT sumuje dochody ze WSZYSTKICH źródeł (także "
+            "etat, najem), a program zna tylko działalność z księgi"
         ),
         uzycie=dochod,
+        baza=dochod,
         prog=prog,
         miesiace=miesiace,
         rok=rok,
+        z_ksiegi=True,
+        zastrzezenie=_ZASTRZEZENIE_KSIEGA,
     )
 
 
 def _pozycja_vat(
-    *, conn: sqlite3.Connection, cfg: Konfiguracja, rok: int, dzisiaj: date, miesiace: int
+    *,
+    conn: sqlite3.Connection,
+    cfg: Konfiguracja,
+    rok: int,
+    dzisiaj: date,
+    zamkniete: tuple[str, ...],
 ) -> PozycjaProgu:
     nazwa = "Limit zwolnienia z VAT (art. 113)"
     klucz = rejestr_regul.LIMIT_ZWOLNIENIA_VAT_ART113
     przepis = rejestr_regul.gdzie_szukac(klucz)
+    miesiace = len(zamkniete)
     try:
-        licznik = uslugi_zwolnienie_vat.licznik(cfg, conn, rok=rok, dzisiaj=dzisiaj)
+        licznik = uslugi_zwolnienie_vat.licznik(
+            cfg, conn, rok=rok, dzisiaj=_dzien_statusu_vat(rok, dzisiaj)
+        )
     except PodatkiError as blad:
         if blad.kod != KOD_BRAK_STAWEK_DLA_ROKU:
             raise
@@ -598,20 +737,59 @@ def _pozycja_vat(
                 f"{licznik.najwczesniejszy_powrot} r. (art. 113 ust. 11)."
             ),
         )
+    baza = uslugi_zwolnienie_vat.sprzedaz_okresow(conn, zamkniete)
     return _pozycja_z_prog(
         nazwa=nazwa,
         klucz=klucz,
         przepis=przepis,
         uzycie_opis=(
-            "sprzedaż netto z rejestru VAT za rok; limit jest już po proporcji "
-            "z art. 113 ust. 9 ustawy o VAT (start działalności w trakcie roku), "
+            "sprzedaż netto z rejestru VAT za rok do dnia odczytu; limit jest już po "
+            "proporcji z art. 113 ust. 9 ustawy o VAT (start działalności w trakcie roku), "
             "liczonej przez `uslugi.zwolnienie_vat`"
         ),
         uzycie=licznik.uzycie,
+        baza=baza,
         prog=licznik.limit,
         miesiace=miesiace,
         rok=rok,
+        z_ksiegi=False,
+        zastrzezenie=None,
     )
+
+
+def _dochod_z_ksiegi(
+    conn: sqlite3.Connection, rok: int, zamkniete: tuple[str, ...], forma: str
+) -> tuple[Decimal | None, str | None]:
+    """Dochód z księgi za zamknięte miesiące (dolne oszacowanie) albo powód,
+    czemu go nie ma. Liczy się tylko dla form, w których silnik liczy dochód.
+
+    Bez potwierdzonego zbiegu tytułów odmawia wyjątkiem, tak jak silnik zaliczki.
+    Składka społeczna z modułu stawek jest kwotą MIESIĘCZNĄ (`skladki_spoleczne_miesiac`
+    w deklaracji), więc odejmuje się ją za każdy zamknięty miesiąc."""
+    if forma not in _FORMY_Z_DOCHODEM:
+        return None, None
+    try:
+        modul_stawek = stawki.pobierz_modul_stawek(rok)
+    except PodatkiError as blad:
+        if blad.kod != KOD_BRAK_STAWEK_DLA_ROKU:
+            raise
+        return None, (
+            f"Brak zakodowanych stawek podatkowych dla roku {rok} — bez modułu stawek "
+            "program nie zna kwoty składek społecznych wchodzącej do dochodu tego roku. "
+            f"Dopisz podatki/stawki_{rok}.py."
+        )
+    if not zamkniete:
+        return _ZERO, None
+    wymagaj_zbiegu_tytulow(conn, zamkniete[0], zamkniete[-1])
+    przychod = Decimal("0")
+    koszty = Decimal("0")
+    for okres in zamkniete:
+        przychod_m, koszty_m = _sumy_miesiaca(conn, okres)
+        przychod += przychod_m
+        koszty += koszty_m
+    skladki = modul_stawek.SKLADKI_SPOLECZNE_Z_DZIALALNOSCI * len(zamkniete)
+    dochod = obliczenia.dochod(przychod, koszty, Decimal("0"), Decimal("0"), skladki)
+    return dochod.quantize(_GROSZ), None
 
 
 def os_podatkow(
@@ -619,81 +797,32 @@ def os_podatkow(
 ) -> DaneOsiPodatkow:
     """Komplet osi progów roku `rok` na dzień `dzisiaj` — czysty odczyt.
 
-    Odmowy w górę (bez zamiany na kwoty): `uslugi.kpir.wymagaj_kpir` dla
-    ksiąg handlowych (oś liczy dochód z KPiR) oraz `BrakOkresu
-    UbezpieczeniaError` i sąsiednie z `wymagaj_zbiegu_tytulow`, gdy
-    składki społeczne nie mają potwierdzonego zbiegu tytułów — dochód
-    byłby wtedy zgadnięty (ta sama odmowa, którą silnik zaliczki podnosi
-    na tym samym miejscu). Brak modułu stawek dla `rok` NIE odmawia całej
-    osi: pozycje dochodowe dostają „nieznany" z powodem, bo bez modułu nie
-    zna kwoty składek społecznych dochodu tego roku, a pozycje z progiem
-    czytanym bezpośrednio z rejestru liczą się dalej."""
+    Odmowy w górę (bez zamiany na kwoty): `uslugi.kpir.wymagaj_kpir` dla ksiąg
+    handlowych oraz błędy zbiegu tytułów z `wymagaj_zbiegu_tytulow` — tylko dla
+    form skala i liniowy, bo tylko one liczą dochód.
+
+    Brak profilu obejmującego 1 grudnia roku nie odmawia całej osi: pozycje
+    zależne od formy dostają „nieznany" z powodem. Brak modułu stawek dla roku
+    też nie odmawia całości: pozycje dochodowe dostają „nieznany", a pozycje z
+    progiem czytanym z rejestru liczą się dalej."""
     uslugi_kpir.wymagaj_kpir(cfg)
 
     forma = _forma_na_1_grudnia(conn, rok)
     zamkniete = _miesiace_zamkniete(conn, rok, dzisiaj)
     miesiace = len(zamkniete)
-
-    dochod: Decimal | None
-    powod_dochodu: str | None
-    dochod: Decimal | None
-    powod_dochodu: str | None
-    try:
-        modul_stawek = stawki.pobierz_modul_stawek(rok)
-    except PodatkiError as blad:
-        if blad.kod != KOD_BRAK_STAWEK_DLA_ROKU:
-            raise
-        modul_stawek = None
-    if modul_stawek is None:
-        dochod = None
-        powod_dochodu = (
-            f"Brak zakodowanych stawek podatkowych dla roku {rok} — bez modułu "
-            "stawek program nie zna kwoty składek społecznych wchodzącej do dochodu "
-            f"tego roku. Dopisz podatki/stawki_{rok}.py."
-        )
-    elif not zamkniete:
-        dochod, powod_dochodu = _ZERO, None
-    else:
-        wymagaj_zbiegu_tytulow(conn, zamkniete[0], zamkniete[-1])
-        przychod = Decimal("0")
-        koszty = Decimal("0")
-        for okres in zamkniete:
-            przychod_m, koszty_m = _sumy_miesiaca(conn, okres)
-            przychod += przychod_m
-            koszty += koszty_m
-        # SKLADKI_SPOLECZNE_Z_DZIALALNOSCI jest kwota MIESIECZNA (deklaracja.py,
-        # skladki_spoleczne_miesiac), wiec odejmuje sie ja za kazdy zamkniety miesiac.
-        skladki = modul_stawek.SKLADKI_SPOLECZNE_Z_DZIALALNOSCI * len(zamkniete)
-        dochod = obliczenia.dochod(
-            przychod,
-            koszty,
-            Decimal("0"),
-            Decimal("0"),
-            skladki,
-        ).quantize(_GROSZ)
-        powod_dochodu = None
+    dochod, powod_dochodu = _dochod_z_ksiegi(conn, rok, zamkniete, forma)
 
     pozycje = (
         _pozycja_prog_skaly(
-            forma=forma,
-            dochod=dochod,
-            powod_dochodu=powod_dochodu,
-            miesiace=miesiace,
-            rok=rok,
-            dzisiaj=dzisiaj,
+            forma=forma, dochod=dochod, powod_dochodu=powod_dochodu, miesiace=miesiace, rok=rok
         ),
         _pozycja_limit_zdrowotnej(
-            conn=conn, forma=forma, rok=rok, dzisiaj=dzisiaj, miesiace=miesiace
+            conn=conn, forma=forma, rok=rok, dzisiaj=dzisiaj, zamkniete=zamkniete
         ),
         _pozycja_danina(
-            forma=forma,
-            dochod=dochod,
-            powod_dochodu=powod_dochodu,
-            miesiace=miesiace,
-            rok=rok,
-            dzisiaj=dzisiaj,
+            forma=forma, dochod=dochod, powod_dochodu=powod_dochodu, miesiace=miesiace, rok=rok
         ),
-        _pozycja_vat(conn=conn, cfg=cfg, rok=rok, dzisiaj=dzisiaj, miesiace=miesiace),
+        _pozycja_vat(conn=conn, cfg=cfg, rok=rok, dzisiaj=dzisiaj, zamkniete=zamkniete),
     )
 
     if dzisiaj <= date(rok, 12, 31):
@@ -713,16 +842,14 @@ def os_podatkow(
 
 
 def formatuj(dane: DaneOsiPodatkow) -> str:
-    """Wydruk czytelny dla człowieka — te dane dla konsoli, dla pola tekstowego
-    okna i dla odpowiedzi CLI. Ta funkcja NICZEGO nie liczy: kwoty bierze
-    gotowe z pozycji i tylko formatuje, a pozycje bez liczb („nieznany",
-    „nie dotyczy", „prawo utracone") pokazują jedno zdanie z `powod` zamiast
-    rubryk, których nie ma."""
+    """Wydruk czytelny dla człowieka — konsola, pole tekstowe okna i odpowiedź
+    CLI. Ta funkcja NICZEGO nie liczy: kwoty bierze gotowe z pozycji i tylko
+    formatuje. Pozycje bez liczb pokazują jedno zdanie z `powod`."""
     linie = [
         f"Oś podatków i progów na {dane.na_dzien.isoformat()}, rok podatkowy {dane.rok}",
         (
-            f"forma opodatkowania: {dane.forma_opodatkowania}; "
-            f"zamknięte miesiące księgi: {dane.miesiace_zamkniete}"
+            f"forma opodatkowania (wg profilu na 1.12.{dane.rok}): "
+            f"{dane.forma_opodatkowania}; zamknięte miesiące księgi: {dane.miesiace_zamkniete}"
         ),
         "",
     ]
@@ -731,26 +858,25 @@ def formatuj(dane: DaneOsiPodatkow) -> str:
         linie.append(f"  przepis: {p.przepis} (klucz rejestru: {p.klucz_reguly})")
         if p.uzycie is not None and p.prog is not None:
             linie.append(
-                f"  {p.uzycie_opis}: {formatuj_kwote(p.uzycie)} z "
-                f"{formatuj_kwote(p.prog)} zł"
+                f"  {p.uzycie_opis}: {formatuj_kwote(p.uzycie)} z {formatuj_kwote(p.prog)} zł"
             )
             if p.zapas_do_progu is not None:
                 linie.append(f"  zapas do progu: {formatuj_kwote(p.zapas_do_progu)} zł")
-            if p.tempo is not None:
+            if p.tempo is not None and p.prognoza_konca_roku is not None:
                 linie.append(
                     f"  tempo: {formatuj_kwote(p.tempo)} zł na zamknięty miesiąc; "
-                    f"przy 12 miesiącach: {formatuj_kwote(p.prognoza_konca_roku)} zł"
+                    f"prognoza końca roku przy tym tempie: "
+                    f"{formatuj_kwote(p.prognoza_konca_roku)} zł"
                 )
             if p.prognoza_opis is not None:
-                # Miesiąc przekroczenia już jest w opisie („…w miesiącu RRRR-MM"),
-                # więc tu go nie powtarzamy — `miesiac_przekroczenia` zostaje
-                # polem do testów i prognoz wyliczanych dalej.
                 linie.append(f"  prognoza: {p.prognoza_opis}")
+            if p.zastrzezenie is not None:
+                linie.append(f"  zastrzeżenie: {p.zastrzezenie}")
         elif p.powod is not None:
             linie.append(f"  {p.powod}")
         linie.append("")
     if dane.terminy:
-        linie.append(f"Terminy podatkowe do 31.12.{dane.rok} (terminarz programu):")
+        linie.append(f"Terminy z terminarza programu do 31.12.{dane.rok}:")
         for t in dane.terminy:
             wiersz = f"  {t.data.isoformat()}  {t.opis}"
             if t.data_ustawowa != t.data:
@@ -758,7 +884,7 @@ def formatuj(dane: DaneOsiPodatkow) -> str:
             linie.append(wiersz)
     else:
         linie.append(
-            f"Terminy podatkowe do 31.12.{dane.rok}: brak pozycji w terminarzu "
+            f"Terminy z terminarza programu do 31.12.{dane.rok}: brak pozycji "
             "(dzień odczytu jest po końcu tego roku albo nie ma nic do pokazania)."
         )
     linie.append("")

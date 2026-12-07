@@ -158,7 +158,7 @@ _KOL_MIESIACE_SKLADKI = (
 #: Kolumny tabeli osi progów roku — jeden wiersz na próg. „Zużycie" niesie
 #: już złożony napis „X z Y zł" (okno formatuje DECYMALE z domeny, nie liczy:
 #: różnica i tak jest policzona w `uslugi.os_podatkow` jako `zapas_do_progu`).
-_KOL_OS_PODATKOW = ("Próg", "Status", "Zużycie", "Zapas", "Prognoza", "Powód")
+_KOL_OS_PODATKOW = ("Próg", "Status", "Zużycie", "Zapas", "Prognoza", "Powód / zastrzeżenie")
 
 #: Stan pusty tabeli osi — ta sama konwencja zdań co dwie tabele niżej:
 #: pusta ramka nie może czytać się jak „policzone: nic".
@@ -971,14 +971,14 @@ class EkranPodatki(QWidget):
                 czesci: list[str] = []
                 if p.tempo is not None:
                     czesci.append(
-                        f"tempo {formatuj_kwote(p.tempo)} zł/mies. "
-                        f"(rok: {formatuj_kwote(p.prognoza_konca_roku)} zł)"
+                        f"tempo {formatuj_kwote(p.tempo)} zł/mies.; "
+                        f"prognoza końca roku {formatuj_kwote(p.prognoza_konca_roku)} zł"
                     )
                 # Miesiąc przekroczenia już jest w opisie — bez powtarzania.
                 if p.prognoza_opis is not None:
                     czesci.append(p.prognoza_opis)
                 prognoza = "; ".join(czesci)
-                powod = ""
+                powod = p.zastrzezenie or ""
             else:
                 uzycie = "—"
                 zapas = "—"
@@ -999,12 +999,12 @@ class EkranPodatki(QWidget):
                     wiersz += f" (ustawowo {t.data_ustawowa.isoformat()})"
                 wiersze_terminow.append(wiersz)
             self._etykieta_os_terminy.setText(
-                f"Terminy podatkowe do 31.12.{dane.rok} (terminarz programu):\n"
+                f"Terminy z terminarza programu do 31.12.{dane.rok}:\n"
                 + "\n".join(wiersze_terminow)
             )
         else:
             self._etykieta_os_terminy.setText(
-                f"Terminy podatkowe do 31.12.{dane.rok}: brak pozycji w terminarzu."
+                f"Terminy z terminarza programu do 31.12.{dane.rok}: brak pozycji w terminarzu."
             )
 
     def odswiez(self) -> None:

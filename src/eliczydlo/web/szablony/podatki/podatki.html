@@ -115,7 +115,7 @@
       <p>{{ progi.naglowek }}</p>
       <div class="tabela-przewijana">
         <table class="tabela" id="tabela-progi">
-          <thead><tr><th scope="col">Próg</th><th scope="col">Status</th><th scope="col">Zużycie</th><th scope="col">Zapas</th><th scope="col">Prognoza</th><th scope="col">Powód</th></tr></thead>
+          <thead><tr><th scope="col">Próg</th><th scope="col">Status</th><th scope="col">Zużycie</th><th scope="col">Zapas</th><th scope="col">Prognoza</th><th scope="col">Powód / zastrzeżenie</th></tr></thead>
           <tbody>
           {% for w in progi.wiersze %}
             <tr>
@@ -132,7 +132,7 @@
       </div>
       <p class="przytlumiony">{{ progi.zalozenie }}</p>
       {% if progi.terminy %}
-        <h3>Terminy podatkowe do 31.12.{{ rok }} (terminarz programu)</h3>
+        <h3>Terminy z terminarza programu do 31.12.{{ rok }}</h3>
         <ul>
           {% for t in progi.terminy %}
             <li><time datetime="{{ t.data }}">{{ t.data }}</time> — {{ t.opis }} {% if t.ustawowa %}<span class="przytlumiony">{{ t.ustawowa }}</span>{% endif %}</li>
