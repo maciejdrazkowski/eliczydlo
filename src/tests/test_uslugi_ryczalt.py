@@ -109,6 +109,10 @@ def test_odmowa_punktu_nie_zostawia_wiersza(baza, punkt):
         ("0", "ryczalt.kwota_niedodatnia"),
         ("-5", "ryczalt.kwota_niedodatnia"),
         ("10.001", "ryczalt.kwota_za_dokladna"),
+        ("NaN", "ryczalt.kwota_nieskonczona"),
+        ("Infinity", "ryczalt.kwota_nieskonczona"),
+        ("1e30", "ryczalt.kwota_za_duza"),
+        ("10000000000000000", "ryczalt.kwota_za_duza"),
     ],
 )
 def test_zla_kwota_odmawia_przed_zapisem(baza, kwota, kod):
@@ -117,6 +121,16 @@ def test_zla_kwota_odmawia_przed_zapisem(baza, kwota, kod):
         _dodaj(conn, kwota=kwota)
     assert blad.value.kod == kod
     assert _liczba(conn, "SELECT count(*) FROM ryczalt_przychod") == 0
+
+
+def test_suma_okresu_powyzej_18_cyfr_odmawia_bez_pliku(baza, tmp_path):
+    cfg, conn = baza
+    _dodaj(conn, kwota="9999999999999999.99", dowod="FV/1", data_uzyskania=date(2026, 3, 1))
+    _dodaj(conn, kwota="9999999999999999.99", dowod="FV/2", data_uzyskania=date(2026, 3, 2))
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        _zapisz(cfg, conn)
+    assert blad.value.kod == "ryczalt.suma_za_duza"
+    assert not list((tmp_path / "biezace").rglob("JPK_EWP_*"))
 
 
 def test_pusty_numer_dowodu_odmawia(baza):

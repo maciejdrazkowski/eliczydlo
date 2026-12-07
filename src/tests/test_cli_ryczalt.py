@@ -162,3 +162,21 @@ def test_jpk_ewp_zla_data_odmawia_bez_pliku(repo, capsys):
     assert _uruchom(repo, "ryczalt", "jpk-ewp", "--od", "2026-01-01", "--do", "31.12.2026") == 1
     assert "nie jest datą w zapisie RRRR-MM-DD" in capsys.readouterr().out
     assert not list((repo / "biezace").rglob("JPK_EWP_*"))
+
+
+@pytest.mark.parametrize("kwota", ["NaN", "Infinity", "1e30"])
+def test_kwota_nieliczbowa_lub_za_duza_odmawia_zdaniem(repo, capsys, kwota):
+    argv = ["ryczalt", "przychod", "dodaj", "--data", "2026-03-01", "--kwota", kwota, "--punkt", "1", "--dowod", "FV/1"]
+    assert _uruchom(repo, *argv) == 1
+    assert "BŁĄD:" in capsys.readouterr().out
+    assert _wiersze_w_bazie(repo) == 0
+
+
+@pytest.mark.parametrize("punkt", ["1b", "8"])
+def test_punkt_poza_wersja_odmawia_zdaniem_i_nie_zapisuje(repo, capsys, punkt):
+    assert _dodaj_przychod(repo, punkt, f"FV/{punkt}") == 1
+    wyjscie = capsys.readouterr().out
+    assert "BŁĄD:" in wyjscie
+    assert "art. 12 ust. 1" in wyjscie
+    assert "Wpis nie został zapisany." in wyjscie
+    assert _wiersze_w_bazie(repo) == 0

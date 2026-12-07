@@ -34,6 +34,9 @@ if TYPE_CHECKING:
 _GROSZ = Decimal("0.01")
 #: TZnakowyJPK w schemacie: najwyżej 256 znaków.
 _MAKS_DLUGOSC_DOWODU = 256
+#: TKwotowy w schemacie: 18 cyfr łącznie, 2 po przecinku. Większa kwota albo suma
+#: okresu nie przejdzie walidacji XSD, więc odmawiamy przed zapisem.
+_MAKS_KWOTA = Decimal("9999999999999999.99")
 
 
 @dataclass(frozen=True)
@@ -75,6 +78,14 @@ def _sprawdz_wpis(kwota: Decimal, numer_dowodu: str) -> tuple[Decimal, str]:
             f"Numer dowodu ma {len(numer)} znaków, a schemat JPK_EWP(4) przyjmuje najwyżej "
             f"{_MAKS_DLUGOSC_DOWODU}.",
             kod="ryczalt.numer_dowodu_za_dlugi",
+        )
+    if not kwota.is_finite():
+        raise NieprawidloweDaneError("Kwota przychodu musi być liczbą.", kod="ryczalt.kwota_nieskonczona")
+    if kwota > _MAKS_KWOTA:
+        raise NieprawidloweDaneError(
+            f"Kwota przychodu jest większa niż {_MAKS_KWOTA}. Schemat JPK_EWP(4) przyjmuje "
+            "najwyżej 18 cyfr, w tym 2 po przecinku.",
+            kod="ryczalt.kwota_za_duza",
         )
     if kwota <= 0:
         raise NieprawidloweDaneError("Kwota przychodu musi być większa od zera.", kod="ryczalt.kwota_niedodatnia")
@@ -202,6 +213,14 @@ def zapisz_jpk_ewp(
             kod="ryczalt.jpk_ewp_brak_wpisow",
         )
 
+    suma = sum((w.kwota for w in wiersze), Decimal("0"))
+    if suma > _MAKS_KWOTA:
+        raise NieprawidloweDaneError(
+            f"Suma przychodów za okres to {suma}, a schemat JPK_EWP(4) przyjmuje najwyżej "
+            f"{_MAKS_KWOTA}. Plik nie został zapisany.",
+            kod="ryczalt.suma_za_duza",
+        )
+
     nip = cfg.firma_nip
     email = cfg.podatnik_email or None
     kod_urzedu = podatki_profil.kod_urzedu_dla_okresu(
@@ -236,7 +255,6 @@ def zapisz_jpk_ewp(
     )
     jpk_ewp.waliduj(xml, cfg.sciezka("xsd") / jpk_ewp.NAZWA_XSD)
 
-    suma = sum((w.kwota for w in wiersze), Decimal("0"))
     skrot = hashlib.sha256(xml).hexdigest()
     sciezka = cfg.sciezka("biezace") / str(od.year) / "jpk" / f"JPK_EWP_{od.isoformat()}_{do.isoformat()}.xml"
 

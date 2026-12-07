@@ -20,6 +20,7 @@ from pathlib import Path
 
 from lxml import etree
 
+from eliczydlo.bledy import PodatkiError
 from eliczydlo.core.xsd import WalidatorXSD
 from eliczydlo.jpk import do_bajtow
 
@@ -143,5 +144,11 @@ def buduj_xml(
 
 
 def waliduj(xml: bytes, xsd_sciezka: Path) -> None:
-    """Rzuca `xmlschema.XMLSchemaValidationError` przy pierwszym błędzie schematu."""
-    WalidatorXSD(xsd_sciezka).waliduj_lub_wyjatek(xml)
+    """Odmawia `PodatkiError` przy błędzie schematu MF. Wołający zapisuje plik dopiero
+    po tej walidacji, więc plik z błędem nie trafia na dysk."""
+    wynik = WalidatorXSD(xsd_sciezka).waliduj(xml)
+    if not wynik.ok:
+        raise PodatkiError(
+            f"JPK_EWP(4) nie przechodzi schematu MF: {wynik.bledy[0]} Plik nie został zapisany.",
+            kod="ryczalt.jpk_ewp_poza_schematem",
+        )

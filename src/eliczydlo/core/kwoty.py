@@ -58,6 +58,9 @@ def parsuj_kwote(tekst: str) -> Decimal:
     try:
         wartosc = Decimal(oczyszczony)
     except InvalidOperation:
+        wartosc = None
+    #: `Decimal` przyjmuje też „NaN” i „Infinity”; kwota ma być liczbą skończoną.
+    if wartosc is None or not wartosc.is_finite():
         raise NieprawidloweDaneError(
             f"„{tekst}” nie jest poprawną kwotą. Wpisz liczbę, np. "
             "„1 234,56” albo „1234.56”.", kod="kwoty.nieprawidlowa_kwota"

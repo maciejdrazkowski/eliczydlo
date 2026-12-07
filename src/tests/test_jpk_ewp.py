@@ -10,9 +10,9 @@ from datetime import UTC, date, datetime, timedelta, timezone
 from decimal import Decimal
 
 import pytest
-import xmlschema
 from lxml import etree
 
+from eliczydlo.bledy import PodatkiError
 from eliczydlo.core.config import SCHEMATY_XSD_DOMYSLNE
 from eliczydlo.jpk import ewp
 from eliczydlo.podatki import ryczalt
@@ -84,8 +84,9 @@ def test_plik_przechodzi_walidacje_schematu_mf():
 
 
 def test_schemat_odrzuca_stawke_spoza_enumeracji_k_9():
-    with pytest.raises(xmlschema.XMLSchemaValidationError):
+    with pytest.raises(PodatkiError) as blad:
         ewp.waliduj(_xml(_wiersze(stawka_drugiego="9")), _XSD)
+    assert blad.value.kod == "ryczalt.jpk_ewp_poza_schematem"
 
 
 @pytest.mark.parametrize("punkt", sorted(ryczalt.STAWKI_PUNKTOW))
