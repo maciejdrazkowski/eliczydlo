@@ -22,7 +22,7 @@ from eliczydlo.uslugi import wezwania
 from tests.conftest import NIP_TESTOWY, kontekst_testowy, oznacz_podmiot
 
 NA_DZIEN = date(2026, 7, 19)
-TERMIN = date(2026, 6, 30)
+TERMIN = date(2026, 6, 29)
 
 
 @pytest.fixture
@@ -242,7 +242,7 @@ def test_rachunek_z_faktury_a_bez_niej_z_kartoteki(conn, cfg, tmp_path):
             wlasciciel_typ, wlasciciel_nip, wlasciciel_nazwa, iban,
             nazwa_banku, waluta, zrodlo, aktywny, domyslny
         ) VALUES ('wlasny', ?, 'Testowa', 'PL22111111111111111111111111',
-                  'Bank Kartoteki', 'PLN', 'test', 1, 1)
+                  'Bank Kartoteki', 'PLN', 'recznie', 1, 1)
         """,
         (NIP_TESTOWY,),
     )
@@ -295,13 +295,13 @@ def test_wystaw_z_rekompensata_wymaga_zatwierdzonego_kursu(conn, cfg, tmp_path):
     with pytest.raises(NieprawidloweDaneError, match="kursu euro"):
         wezwania.wystaw(
             cfg, conn, faktura_id, na_dzien=NA_DZIEN, z_rekompensata=True,
-            kurs_tekst="", tabela="041/A/NBP/2026", data_kursu_tekst="2026-06-30",
+            kurs_tekst="", tabela="041/A/NBP/2026", data_kursu_tekst="2026-05-29",
             kontekst=kontekst_testowy(),
         )
     with pytest.raises(NieprawidloweDaneError, match="tabeli NBP"):
         wezwania.wystaw(
             cfg, conn, faktura_id, na_dzien=NA_DZIEN, z_rekompensata=True,
-            kurs_tekst="4,32", tabela="", data_kursu_tekst="2026-06-30",
+            kurs_tekst="4,32", tabela="", data_kursu_tekst="2026-05-29",
             kontekst=kontekst_testowy(),
         )
     with pytest.raises(NieprawidloweDaneError, match="RRRR-MM-DD"):
@@ -313,7 +313,7 @@ def test_wystaw_z_rekompensata_wymaga_zatwierdzonego_kursu(conn, cfg, tmp_path):
     with pytest.raises(NieprawidloweDaneError, match="nie jest dodatni"):
         wezwania.wystaw(
             cfg, conn, faktura_id, na_dzien=NA_DZIEN, z_rekompensata=True,
-            kurs_tekst="0,00", tabela="041/A/NBP/2026", data_kursu_tekst="2026-06-30",
+            kurs_tekst="0,00", tabela="041/A/NBP/2026", data_kursu_tekst="2026-05-29",
             kontekst=kontekst_testowy(),
         )
 
@@ -331,7 +331,7 @@ def test_wystaw_z_rekompensata_przelicza_euro_na_zl_i_wpisuje_kurs_do_dziennika(
         z_rekompensata=True,
         kurs_tekst="4,32",
         tabela="041/A/NBP/2026",
-        data_kursu_tekst="2026-06-30",
+        data_kursu_tekst="2026-05-29",
         kontekst=kontekst_testowy(),
     )
 
@@ -339,7 +339,7 @@ def test_wystaw_z_rekompensata_przelicza_euro_na_zl_i_wpisuje_kurs_do_dziennika(
     assert wynik.razem == Decimal("1180.34")
     assert wynik.kurs == "4,32"
     assert wynik.kurs_tabela == "041/A/NBP/2026"
-    assert wynik.kurs_dzien == date(2026, 6, 30)
+    assert wynik.kurs_dzien == date(2026, 5, 29)
     wpis = conn.execute(
         "SELECT dane_po FROM dziennik_zdarzen WHERE operacja = 'wezwanie_wystawiono' "
         "ORDER BY id DESC LIMIT 1"

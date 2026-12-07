@@ -45,7 +45,7 @@ def _dodaj_fakture_zakupu(
     rachunek: str | None,
     data: str = "2026-11-10",
 ) -> int:
-    sciezka_xml = None
+    sciezka_xml = ""
     if rachunek is not None:
         plik = tmp_path / f"{numer.replace('/', '_')}.xml"
         plik.write_text(_SZABLON_XML.format(rachunek=rachunek), encoding="utf-8")
@@ -96,7 +96,7 @@ def _dodaj_sprawdzenie(
              przypisany, request_id, request_datetime)
         VALUES (?, 'PL ' || ?, ?, ?, ?, 'req', '2026-12-01 09:00:00')
         """,
-        (nip, rachunek_znormalizowany, data_sprawdzenia, przypisany),
+        (nip, rachunek_znormalizowany, rachunek_znormalizowany, data_sprawdzenia, przypisany),
     )
     conn.commit()
 

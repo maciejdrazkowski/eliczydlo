@@ -173,6 +173,14 @@ def _propozycja(
             "powstaje dla faktury podstawowej.",
             kod="wezwanie.korekta",
         )
+    if not dane.nabywca.nip.strip():
+        raise FakturyError(
+            f"Faktura {wiersz['numer']} nie ma NIP nabywcy — ustawa o "
+            "przeciwdziałaniu nadmiernym opóźnieniom dotyczy transakcji "
+            "handlowych między przedsiębiorcami (art. 2), więc wezwanie z "
+            "odsetkami z tej ustawy nie powstanie.",
+            kod="wezwanie.brak_nip",
+        )
     if dane.termin_platnosci is None:
         raise FakturyError(
             f"Faktura {wiersz['numer']} nie ma terminu płatności w swoim "
@@ -238,12 +246,12 @@ def przygotuj(
     i dzień pobrania kursu NBP. Czysty odczyt — kurs sam NIE jest tu
     pobierany (sieć tylko na polecenie), ani nie wpisywany do dokumentów.
     Bez `na_dzien` liczy na dziś."""
-    # `cfg` jak w innych odczytach usług: jednolita sygnatura; PDF i baza
-    # dostają je dopiero przy `wystaw`.
-    del cfg
-    with operacja(conn, kontekst):
-        _, propozycja = _propozycja(conn, faktura_id, na_dzien or date.today())
-        return propozycja
+    # `cfg` i `kontekst` jak w innych odczytach usług: jednolita sygnatura;
+    # PDF i baza dostają je dopiero przy `wystaw`. Bez `operacja`: odczyt
+    # niczego nie zapisuje i nie stempluje dziennika.
+    del cfg, kontekst
+    _, propozycja = _propozycja(conn, faktura_id, na_dzien or date.today())
+    return propozycja
 
 
 def sciezka_pliku(cfg: Konfiguracja, numer: str, na_dzien: date) -> Path:

@@ -46,6 +46,7 @@ from fastapi import APIRouter, Depends, Form, HTTPException, Query, Request
 from fastapi.responses import Response
 from markupsafe import Markup
 
+from eliczydlo.core.kwoty import formatuj_kwote
 from eliczydlo.bledy import (
     BladFormularzaFakturyError,
     FakturyError,
@@ -691,7 +692,7 @@ def _widok_okresow(propozycja: Any) -> list[dict[str, str]]:
             "od": okres.od.isoformat(),
             "do": okres.do.isoformat(),
             "dni": str(okres.dni),
-            "stopa": kwota(okres.stopa * 100) + "%",
+            "stopa": formatuj_kwote(okres.stopa * 100) + "%",
             "kwota": kwota(okres.kwota),
         }
         for okres in propozycja.odsetki.okresy
@@ -753,8 +754,8 @@ def wezwanie_propozycja(request: Request, faktura_id: int, na_dzien: str = Query
 
 def _opis_wezwania(wynik: Any) -> str:
     return (
-        f"Zapisano {wynik.sciezka} (zaległość {kwota(wynik.zaleglosc)} zł, "
-        f"odsetki {kwota(wynik.odsetki)} zł, razem {kwota(wynik.razem)} zł, "
+        f"Zapisano {wynik.sciezka} (zaległość {kwota(wynik.zaleglosc)}, "
+        f"odsetki {kwota(wynik.odsetki)}, razem {kwota(wynik.razem)}, "
         f"termin zapłaty {wynik.termin_zaplaty.isoformat()}). Dowód: wpis "
         "wezwanie_wystawiono w dzienniku zdarzeń."
     )

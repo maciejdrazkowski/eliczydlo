@@ -16,14 +16,14 @@
     </thead>
     <tbody>
       {% for o in okresy %}
-      <tr><td>{{ o.od }} – {{ o.do }}</td><td>{{ o.dni }}</td><td>{{ o.stopa }}</td><td>{{ o.kwota }} zł</td></tr>
+      <tr><td>{{ o.od }} – {{ o.do }}</td><td>{{ o.dni }}</td><td>{{ o.stopa }}</td><td>{{ o.kwota }}</td></tr>
       {% endfor %}
     </tbody>
     <tfoot>
-      <tr><th>Razem odsetki</th><th></th><th></th><th>{{ suma_odsetek }} zł</th></tr>
+      <tr><th>Razem odsetki</th><th></th><th></th><th>{{ suma_odsetek }}</th></tr>
     </tfoot>
   </table>
-  <p>Zaległość główna: {{ zaleglosc }} zł. Rekompensata za koszty odzyskiwania należności (art. 10): {{ prog }}. Kurs euro do rekompensaty pochodzi z tabeli A NBP z ostatniego dnia roboczego miesiąca poprzedzającego wymagalność (art. 10 ust. 1a) — dzień do pobrania: {{ dzien_kursu }} (`kurs nbp EUR --data {{ dzien_kursu }}`). Pobranie działa tylko na Twoje polecenie, a kurs wchodzi do dokumentu jako zatwierdzona wartość.</p>
+  <p>Zaległość główna: {{ zaleglosc }}. Rekompensata za koszty odzyskiwania należności (art. 10): {{ prog }}. Kurs euro do rekompensaty pochodzi z tabeli A NBP z ostatniego dnia roboczego miesiąca poprzedzającego wymagalność (art. 10 ust. 1a) — dzień do pobrania: {{ dzien_kursu }} (`kurs nbp EUR --data {{ dzien_kursu }}`). Pobranie działa tylko na Twoje polecenie, a kurs wchodzi do dokumentu jako zatwierdzona wartość.</p>
   <form method="post" action="/faktury-sprzedaz/{{ f.id }}/wezwanie/wystaw" hx-post="/faktury-sprzedaz/{{ f.id }}/wezwanie/wystaw" hx-target="#wynik-wezwanie">
     <input type="hidden" name="csrf" value="{{ csrf }}">
     <input type="hidden" name="token_operacji" value="{{ token_wystaw }}">

@@ -20,7 +20,7 @@ from tests.web.mapa_pokrycia import pokrywa_mutacje
 from tests.web.pomocnicze_miesiaca import liczba_dziennika
 
 NA_DZIEN = "2026-07-19"
-TERMIN = date(2026, 6, 30)
+TERMIN = date(2026, 6, 29)
 _SPRZEDAWCA = Podmiot(
     nip=NIP_TESTOWY,
     nazwa="kowalski.example Jan Kowalski",
@@ -36,7 +36,7 @@ _NABYWCA = Podmiot(
 
 
 def _zasiej_nieoplacona(ustawienia, baza, tmp_path, *, numer: str | None = None) -> int:
-    """Faktura przyjęta, po terminie (termin 30.06.2026), bez wpłaty —
+    """Faktura przyjęta, po terminie (termin 29.06.2026), bez wpłaty —
     dokładnie taki zasiew, jaki zostawia `faktury.wystaw`."""
     if numer is None:
         szkic = numeracja.zarezerwuj_numer(baza, 2026)
@@ -113,7 +113,7 @@ def test_wystawienie_zapisuje_pdf_i_wpis_dziennika_jeden_raz_na_token(
         rekompensata="tak",
         kurs="4,32",
         tabela="041/A/NBP/2026",
-        data_kursu="2026-06-30",
+        data_kursu="2026-05-29",
         termin_dni="7",
     )
 
@@ -143,7 +143,7 @@ def test_wystawienie_zapisuje_pdf_i_wpis_dziennika_jeden_raz_na_token(
         rekompensata="tak",
         kurs="4,32",
         tabela="041/A/NBP/2026",
-        data_kursu="2026-06-30",
+        data_kursu="2026-05-29",
         termin_dni="7",
     )
     assert "wcześniej" in powtorka.text or "powtórka" in powtorka.text.lower() or "To wynik" in powtorka.text
@@ -159,7 +159,7 @@ def test_propozycja_pokazuje_odsetki_okresami_i_dzien_kursu(
 
     assert odp.status_code == 200
     # 1000 zł * 13,75% * 19 dni / 365 = 7,16 zł; okresy rozdzielone stawkami
-    # obwieszczeń (30.06: 14%, od 01.07: 13,75%).
+    # obwieszczeń (dzień wymagalności 30.06: 14%, od 01.07: 13,75%).
     assert "13,75%" in odp.text
     assert "14,00%" in odp.text
     assert "7,54 zł" in odp.text
@@ -178,7 +178,7 @@ def test_odmowa_przed_terminem_to_400_bez_pliku_i_bez_dziennika(
         klient,
         csrf_sesji,
         f"/faktury-sprzedaz/{faktura_id}/wezwanie/wystaw",
-        na_dzien="2026-06-30",
+        na_dzien="2026-06-29",
     )
 
     assert odp.status_code == 400

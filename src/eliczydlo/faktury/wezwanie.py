@@ -10,9 +10,11 @@ Podstawa liczb:
   jest podmiotem publicznym, wierzycielowi przysługują odsetki ustawowe
   za opóźnienie w transakcjach handlowych „za okres od dnia wymagalności
   świadczenia pieniężnego do dnia zapłaty". Okres liczbowy jest więc
-  WLĄCZNIE z obu stron: dzień wymagalności (termin płatności z faktury)
-  jest pierwszym dniem odsetek, dzień naliczenia ostatnim; wysokość
-  zaokrągla się co do grosza w każdym okresie jednej stawki. Wysokość
+  WLĄCZNIE z obu stron. Dzień wymagalności jest dniem następnym po
+  terminie płatności z faktury (w dniu terminu płatność jest jeszcze
+  w terminie); pierwszym dniem odsetek jest dzień wymagalności, ostatnim
+  dzień naliczenia. Wysokość zaokrągla się co do grosza w każdym okresie
+  jednej stawki. Wysokość
   odsetek ogłasza co pół roku obwieszczenie w Monitorze Polskim
   (art. 11c tej ustawy), a program czyta ją z rejestru reguł
   (`podatki.rejestr_regul`, klucz `odsetki_handlowe_stopa`): okres bez
@@ -116,20 +118,22 @@ class Odsetki:
 
 def odsetki_handlowe(kwota: Decimal, termin: date, na_dzien: date) -> Odsetki:
     """Odsetki ustawowe za opóźnienie w transakcjach handlowych od
-    zaległości `kwota` za okres od dnia wymagalności `termin` do
-    `na_dzien` — włącznie z obu stron (art. 7 ust. 1, patrz docstring
-    modułu). Stawki pochodzą z rejestru reguł; okres, którego obwieszczenie
+    zaległości `kwota` za okres od dnia wymagalności do `na_dzien` —
+    włącznie z obu stron (art. 7 ust. 1, patrz docstring modułu).
+    `termin` to termin płatności z faktury; wymagalność jest dniem po nim. Stawki pochodzą z rejestru reguł; okres, którego obwieszczenie
     nie ogłoszono, kończy się odmową (`PodatkiError`), nigdy stawką z
     pamięci."""
-    if na_dzien < termin:
+    wymagalnosc = termin + timedelta(days=1)
+    if na_dzien < wymagalnosc:
         raise ValueError(
             f"Dzień naliczenia {na_dzien.isoformat()} jest przed dniem "
-            f"wymagalności {termin.isoformat()} — odsetek od nieistniejącego "
+            f"wymagalności {wymagalnosc.isoformat()} (termin płatności "
+            f"{termin.isoformat()}) — odsetek od nieistniejącego "
             "opóźnienia nie naliczy się."
         )
     okresy: list[OkresOdsetek] = []
     suma = Decimal("0.00")
-    dzien = termin
+    dzien = wymagalnosc
     while dzien <= na_dzien:
         regula = rejestr_regul.obowiazujaca(rejestr_regul.ODSETEKI_HANDLOWE_STOPA, dzien)
         stopa = regula.wartosc
@@ -148,9 +152,9 @@ def odsetki_handlowe(kwota: Decimal, termin: date, na_dzien: date) -> Odsetki:
         suma += czesci
         dzien = koniec + timedelta(days=1)
     return Odsetki(
-        od=termin,
+        od=wymagalnosc,
         do=na_dzien,
-        dni=(na_dzien - termin).days + 1,
+        dni=(na_dzien - wymagalnosc).days + 1,
         okresy=tuple(okresy),
         suma=suma,
     )
@@ -181,10 +185,13 @@ def rekompensata_zl(euro: Decimal, kurs: Decimal) -> Decimal:
 def dzien_pobrania_kursu(termin: date) -> date:
     """Dzień, który trzeba podać modułowi kursów NBP, żeby dostać kurs
     z ostatniego dnia roboczego miesiąca poprzedzającego miesiąc
-    wymagalności (art. 10 ust. 1a): pierwszy dzień miesiąca wymagalności.
+    wymagalności (art. 10 ust. 1a). Wymagalność to dzień po terminie
+    płatności, więc liczy się od niej, nie od terminu: termin 30.06 daje
+    wymagalność 1.07 i kurs z ostatniego dnia roboczego czerwca.
     Moduł kursów sam zejdzie z publikacji na ostatni dzień roboczy
-    poprzedzający ten dzień."""
-    return date(termin.year, termin.month, 1)
+    poprzedzający podany dzień."""
+    wymagalnosc = termin + timedelta(days=1)
+    return date(wymagalnosc.year, wymagalnosc.month, 1)
 
 
 def _kwota(wartosc: Decimal) -> str:

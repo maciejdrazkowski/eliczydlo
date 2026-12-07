@@ -729,8 +729,8 @@ REGULY: tuple[Regula, ...] = (
             "opóźnieniom w transakcjach handlowych (t.j. Dz.U. 2023 "
             "poz. 1790), pkt 2: 15,75% w stosunku rocznym dla transakcji, "
             "w których dłużnikiem nie jest podmiot publiczny będący "
-            "podmiotem leczniczym. Sprawdzone 07.12.2026 w tekście "
-            "obwieszczenia z API ELI (api.sejm.gov.pl/eli/acts/MP/2024/1106)"
+            "podmiotem leczniczym. Tekst obwieszczenia z API ELI "
+            "(api.sejm.gov.pl/eli/acts/MP/2024/1106)"
         ),
         zakres=ZAKRES_INFORMACYJNY,
     ),
@@ -745,7 +745,7 @@ REGULY: tuple[Regula, ...] = (
             "transakcjach handlowych (M.P. 2025 poz. 602), pkt 2: 15,25% "
             "w stosunku rocznym dla transakcji, w których dłużnikiem nie "
             "jest podmiot publiczny będący podmiotem leczniczym. "
-            "Sprawdzone 07.12.2026 w tekście obwieszczenia z API ELI "
+            "Tekst obwieszczenia z API ELI "
             "(api.sejm.gov.pl/eli/acts/MP/2025/602)"
         ),
         zakres=ZAKRES_INFORMACYJNY,
@@ -761,7 +761,7 @@ REGULY: tuple[Regula, ...] = (
             "transakcjach handlowych (M.P. 2025 poz. 1257), pkt 2: 14% "
             "w stosunku rocznym dla transakcji, w których dłużnikiem nie "
             "jest podmiot publiczny będący podmiotem leczniczym. "
-            "Sprawdzone 07.12.2026 w tekście obwieszczenia z API ELI "
+            "Tekst obwieszczenia z API ELI "
             "(api.sejm.gov.pl/eli/acts/MP/2025/1257)"
         ),
         zakres=ZAKRES_INFORMACYJNY,
@@ -777,10 +777,9 @@ REGULY: tuple[Regula, ...] = (
             "transakcjach handlowych (M.P. 2026 poz. 642), pkt 2: 13,75% "
             "w stosunku rocznym dla transakcji, w których dłużnikiem nie "
             "jest podmiot publiczny będący podmiotem leczniczym. Okno kończy "
-            "się 31.12.2026, bo obwieszczenie na 1.01.2027 nie zostało "
-            "jeszcze ogłoszone (stan na 07.12.2026) — rejestr nie zgaduje "
-            "stawki na okres bez obwieszczenia. Sprawdzone 07.12.2026 "
-            "w tekście obwieszczenia z API ELI "
+            "się 31.12.2026: obwieszczenia na 1.01.2027 nie ma jeszcze w rejestrze "
+            "(wpis trzeba dopisać po ogłoszeniu w M.P.), a rejestr nie zgaduje "
+            "stawki na okres bez obwieszczenia. Tekst obwieszczenia z API ELI "
             "(api.sejm.gov.pl/eli/acts/MP/2026/642)"
         ),
         zakres=ZAKRES_INFORMACYJNY,
