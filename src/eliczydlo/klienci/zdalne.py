@@ -76,6 +76,7 @@ ODCZYTY_LOKALNE: frozenset[str] = frozenset(
     {
         "lista_stop_wypadkowych",
         "lista_umow_placowych",
+        "faktury_zakupu_do_przyjecia_srodka",
         "pobierz_dane_okresu_jpk",
         "pobierz_dane_pit36l_roczny",
         "podglad_jpk_kr_pd",
@@ -210,6 +211,7 @@ _ZAPISY_PROSTE: tuple[str, ...] = (
     "potwierdz_zera_jpk_kr_pd",
     "oznacz_dokumenty_rozne",
     "oznacz_kontrole_zakonczona",
+    "oznacz_zakup_jako_nie_srodek",
     "pomin_fakture_zakupu",
     "potwierdz_monitoring",
     "powiaz_dokument_z_encja",
