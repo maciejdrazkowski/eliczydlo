@@ -71,7 +71,7 @@ from eliczydlo.bank.dopasowanie import Kandydat, PozycjaNierozliczona, WierszDoP
 from eliczydlo.bledy import KpirError
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core.kontekst import Kontekst
-from eliczydlo.core.kwoty import formatuj_kwote, formatuj_procent
+from eliczydlo.core.kwoty import formatuj_kwote, formatuj_procent, parsuj_kwote
 from eliczydlo.bledy import BladFormularzaFakturyError, PodatkiError, RozliczenieError
 from eliczydlo.core.stop_9a import sprawdz as stop_9a_sprawdz
 from eliczydlo.dokumenty.model import Dokument
@@ -199,6 +199,7 @@ from eliczydlo.uslugi.pulpit import DanePulpitu, dane_pulpitu
 from eliczydlo.uslugi import historia as uslugi_historia
 from eliczydlo.uslugi import import_historii as uslugi_import_historii
 from eliczydlo.uslugi import monitoring as uslugi_monitoring
+from eliczydlo.uslugi import ryczalt as uslugi_ryczalt
 from eliczydlo.uslugi import skrzynka as uslugi_skrzynka
 from eliczydlo.uslugi.ustawienia import DaneFirmy, WynikZapisu, ZmianaUstawienia
 
@@ -4013,6 +4014,99 @@ def pobierz_import_historii(
     """Rejestr `faktura_import` dla listy w oknie i na stronie; `rok`
     (`None` = wszystkie lata) zawęża jak CLI `import-historii lista`."""
     return uslugi_import_historii.wiersze_importu(conn, rok)
+
+
+# --- Ewidencja przychodów ryczałtowca (art. 12 ustawy o zryczałtowanym podatku) ---
+
+
+def pobierz_ewidencje_ryczalt(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    rok: int,
+    *,
+    kontekst: Kontekst,
+) -> uslugi_ryczalt.EwidencjaRyczaltu:
+    """Przychody roku dla listy w oknie i na stronie; CLI `ryczalt ewidencja`
+    woła tę samą usługę."""
+    return uslugi_ryczalt.ewidencja(conn, rok)
+
+
+def dodaj_przychod_ryczalt(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    data_uzyskania: date,
+    kwota: str,
+    punkt: str,
+    numer_dowodu: str,
+    data_wpisu: date | None = None,
+    kontekst: Kontekst,
+) -> uslugi_ryczalt.PrzychodRyczaltu:
+    """Wpis przychodu do ewidencji. `kwota` to tekst z formularza (przecinek
+    albo kropka). Bez `data_wpisu` datą wpisu jest dzisiejsza data."""
+    dzisiaj = date.today()
+    return uslugi_ryczalt.dodaj_przychod(
+        conn,
+        kontekst=kontekst,
+        data_uzyskania=data_uzyskania,
+        kwota=parsuj_kwote(kwota),
+        punkt=punkt,
+        numer_dowodu=numer_dowodu,
+        data_wpisu=dzisiaj if data_wpisu is None else data_wpisu,
+        dzisiaj=dzisiaj,
+    )
+
+
+def skoryguj_przychod_ryczalt(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    id_wpisu: int,
+    kwota: str,
+    numer_dowodu: str,
+    data_uzyskania: date,
+    data_wpisu: date | None = None,
+    kontekst: Kontekst,
+) -> uslugi_ryczalt.PrzychodRyczaltu:
+    """Korekta wpisu ewidencji: osobny wiersz z kwotą ujemną, wskazujący `id_wpisu`.
+    `kwota` to dodatnia kwota korekty jako tekst z formularza; program zapisuje ją
+    ze znakiem minus. Okno, strona i CLI `ryczalt przychod skoryguj` wołają tę samą usługę."""
+    dzisiaj = date.today()
+    return uslugi_ryczalt.skoryguj_przychod(
+        conn,
+        kontekst=kontekst,
+        id_wpisu=id_wpisu,
+        kwota=parsuj_kwote(kwota),
+        numer_dowodu=numer_dowodu,
+        data_uzyskania=data_uzyskania,
+        data_wpisu=dzisiaj if data_wpisu is None else data_wpisu,
+        dzisiaj=dzisiaj,
+    )
+
+
+def zapisz_jpk_ewp(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    od: date,
+    do: date,
+    pierwsze_zlozenie: bool = False,
+    kontekst: Kontekst,
+) -> uslugi_ryczalt.WynikJpkEwp:
+    """JPK_EWP(4) za okres [od, do]: generuje, waliduje wobec schematu MF i
+    zapisuje plik w katalogu bieżących plików. `pierwsze_zlozenie` daje
+    CelZlozenia 1 i działa tylko dla pełnego, zakończonego roku z obowiązkiem.
+    Okno, strona i CLI `ryczalt jpk-ewp` wołają tę samą usługę."""
+    return uslugi_ryczalt.zapisz_jpk_ewp(
+        cfg,
+        conn,
+        kontekst=kontekst,
+        od=od,
+        do=do,
+        data_wytworzenia=datetime.now(UTC),
+        dzisiaj=date.today(),
+        pierwsze_zlozenie=pierwsze_zlozenie,
+    )
 
 
 # --- Kalendarz iCalendar terminów ---

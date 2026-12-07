@@ -152,6 +152,10 @@ MAPA: dict[str, Wpis] = {
     "wniosek_certyfikat_ksef": Wpis("ustawienia", "5"),
     # Import historii z innego programu (FA(3) do rejestru `faktura_import`).
     "zatwierdz_import_faktur": Wpis("import_historii", "5"),
+    # Ewidencja przychodów ryczałtowca i JPK_EWP(4): okno, strona i CLI wołają te same funkcje.
+    "dodaj_przychod_ryczalt": Wpis("ryczalt", "2"),
+    "skoryguj_przychod_ryczalt": Wpis("ryczalt", "2"),
+    "zapisz_jpk_ewp": Wpis("ryczalt", "2"),
 }
 
 

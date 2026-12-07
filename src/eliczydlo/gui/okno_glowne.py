@@ -67,6 +67,7 @@ from eliczydlo.gui.screens.rachunki_bankowe import EkranRachunkiBankowe
 from eliczydlo.gui.screens.prognoza_gotowki import EkranPrognozaGotowki
 from eliczydlo.gui.screens.remanenty import EkranRemanenty
 from eliczydlo.gui.screens.rozliczenie_roczne import EkranRozliczenieRoczne
+from eliczydlo.gui.screens.ryczalt import EkranRyczalt
 from eliczydlo.gui.screens.skrzynka import EkranSkrzynka
 from eliczydlo.gui.screens.sprawozdanie import EkranSprawozdanie
 from eliczydlo.gui.screens.srodki_trwale import EkranSrodkiTrwale
@@ -284,6 +285,7 @@ _GRUPY: tuple[Grupa, ...] = (
             # do tego czasu nie ma w nawigacji żadnego, bo pozycja
             # prowadząca do PIT-u byłaby gorsza niż jej brak.
             Pozycja("Podatki", "podatki", "podatki", TYLKO_KPIR),
+            Pozycja("Ryczałt", "podatki", "ryczalt", TYLKO_KPIR),
             # Podatek dochodowy od osób prawnych — odpowiednik pozycji
             # „Podatki" powyżej, tylko dla spółki.
             Pozycja("Podatek CIT", "podatki", "cit", TYLKO_KSIEGI_HANDLOWE),
@@ -622,6 +624,7 @@ class OknoGlowne(QMainWindow):
         self._ekran_import_historii = EkranImportHistorii(cfg, watek)
         self._ekran_srodki_trwale = EkranSrodkiTrwale(cfg, watek)
         self._ekran_podatki = EkranPodatki(cfg, watek, stan) if kpir else None
+        self._ekran_ryczalt = EkranRyczalt(cfg, watek, stan) if kpir else None
         self._ekran_rachunki_bankowe = EkranRachunkiBankowe(cfg, watek)
         self._ekran_prognoza_gotowki = EkranPrognozaGotowki(cfg, watek)
         self._ekran_profile_podatkowe = (
@@ -686,6 +689,7 @@ class OknoGlowne(QMainWindow):
             "import_historii": self._ekran_import_historii,
             "srodki_trwale": self._ekran_srodki_trwale,
             "podatki": self._ekran_podatki,
+            "ryczalt": self._ekran_ryczalt,
             "rachunki_bankowe": self._ekran_rachunki_bankowe,
             "profile_podatkowe": self._ekran_profile_podatkowe,
             "profile_ubezpieczeniowe": self._ekran_profile_ubezpieczeniowe,
@@ -965,6 +969,8 @@ class OknoGlowne(QMainWindow):
         self._ekran_srodki_trwale.odswiez()
         if self._ekran_podatki is not None:
             self._ekran_podatki.odswiez()
+        if self._ekran_ryczalt is not None:
+            self._ekran_ryczalt.odswiez()
         # Ekrany ksiąg handlowych — istnieją wyłącznie na spółce, więc na
         # KPiR nie kosztują ani jednego zlecenia. Trzy osobne warunki, a
         # nie pętla po krotce: `odswiez` jest tu metodą trzech NIEZWIĄZANYCH

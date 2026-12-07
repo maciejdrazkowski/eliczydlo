@@ -97,6 +97,40 @@ KPiR (`kpir_wpis_zbycia_id`) — dociągnięcie numeru wymagałoby joina przez
 fakturowanie i wysyłki KSeF, poza zakresem tego generatora. Szczegóły i
 uzasadnienie: sekcja „G_18–G_20" w docstringu `jpk/st.py`.
 
+## JPK_EWP(4) — `jpk.ewp`
+
+Ewidencja przychodów ryczałtowca (art. 12 ustawy o zryczałtowanym podatku
+dochodowym). Generator buduje XML z wierszy ewidencji (`uslugi.ryczalt`), a
+`data_wytworzenia` jest wstrzykiwana. Plik przechodzi walidację XSD przed
+zapisem (`core/schematy_xsd/JPK_EWP(4)_schemat.xsd`, kopia MF).
+
+- Czas wytworzenia musi mieć strefę. Nagłówek niesie go w UTC z literą `Z`
+  (`czas_utc`), bo naiwny czas lokalny oznaczony `Z` przesunąłby plik o strefę.
+- K_9 to stawka zapisana w ewidencji w dniu uzyskania przychodu, w postaci,
+  którą przyjmuje enumeracja XSD (17, 15, 14, 12.5, 12, 10, 8.5, 5.5, 3).
+- Punkty 1, 2, 2a, 2b, 3, 5, 6 i 7 są liczone. Punkt 1 lit. b (od 1.01.2027 r.),
+  4 i 8 są odmawiane z przepisem. Okres bez wpisów też jest odmową, bo
+  `LiczbaWierszy` musi być większe od zera.
+- Ponowne wygenerowanie tego samego okresu nadpisuje plik. Każdy zapis ma
+  wpis w dzienniku zdarzeń z SHA-256 pliku.
+- Obowiązek JPK_EWP(4): art. 15 ust. 12 ustawy o zryczałtowanym podatku dochodowym
+  (dodany art. 9 pkt 11 ustawy z 29.10.2021, Dz.U. poz. 2105, od 1.01.2026) i broszura MF
+  (rozdz. 1). Za 2026 r. obowiązek mają płatnicy JPK_V7M (VAT czynny, rozliczenie
+  miesięczne), od 2027 r. każdy podatnik ryczałtu. `--pierwsze-zlozenie` (CelZlozenia 1)
+  odmawia, gdy okres nie jest pełnym zakończonym rokiem albo podatnik nie ma obowiązku.
+  Bez tej flagi plik ma CelZlozenia 0 (na żądanie). Program niczego nie wysyła.
+- Założenie: obowiązek ocenia się wg profilu obowiązującego na koniec roku, bo przepis
+  nie rozstrzyga, kiedy oceniać „obowiązany przesyłać” w trakcie roku (zmiana VAT albo
+  częstotliwości w maju nie jest brana pod uwagę przed 31 grudnia).
+- Korekta (wiersz z kwotą ujemną) ma datę uzyskania, która może być w roku następnym.
+  Wtedy trafia do pliku roku tej daty, a plik roku wpisu jej nie zawiera. Po złożeniu
+  pliku za rok nie ma CelZlozenia 2 (korekta pliku), więc korekta zbyt późna dla pliku
+  już złożonego wymaga decyzji podatnika poza programem.
+- Pola K_5 (numer KSeF), K_6-K_7 (kraj i identyfikator kontrahenta) i K_10 (uwagi) są
+  opcjonalne w schemacie i nie są wypełniane: program ich nie prowadzi.
+- Plik nazywa się `JPK_EWP_<od>_<do>_cel<0|1>.xml`, więc plik z innym celem za ten sam
+  okres nie nadpisuje poprzedniego.
+
 ### Podgląd pliku i UPO — `jpk.podglad`
 
 Czytelny podgląd z SAMEGO pliku, nie z bazy: to, co widać, jest dokładnie
@@ -120,6 +154,7 @@ użytkownika. Nic nie zapisuje.
 ### Polecenia CLI (zarejestrowane w `__main__.py`)
 
 ```
+python -m eliczydlo ryczalt jpk-ewp --od 2026-01-01 --do 2026-12-31
 python -m eliczydlo jpk pkpir --rok 2026
     Generuje JPK_PKPIR(3) za cały rok podatkowy 2026 z tabeli kpir_wpis
     (wymaga zapisanego remanentu początkowego i końcowego dla roku —

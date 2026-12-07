@@ -102,6 +102,7 @@ class KeduZus:
 ZRODLA_JAWNE: dict[str, ZalacznikStrony | StalyAdres | KeduZus] = {
     "JPK_PKPiR(3).xsd": ZalacznikStrony("Struktura_Schemat_JPK_PKPIR(3)_v1-0.xsd"),
     "JPK_ST(1)_v1-2.xsd": ZalacznikStrony("Struktura_Schemat_JPK_ST(1)_v1-2.xsd"),
+    "JPK_EWP(4)_schemat.xsd": ZalacznikStrony("Struktura_Schemat_JPK_EWP(4)_v1-0.xsd"),
     "upo-v4-3.xsd": StalyAdres(SUROWE_GITHUB + "faktury/upo/schemy/upo-v4-3.xsd"),
     "kedu_5_7.xsd": KeduZus(ZNANA_WERSJA_KEDU),
 }

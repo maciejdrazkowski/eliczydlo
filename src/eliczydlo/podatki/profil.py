@@ -346,6 +346,14 @@ def obowiazujacy(conn: sqlite3.Connection, na_dzien: date) -> ProfilPodatkowy:
     return _z_wiersza(wiersz)
 
 
+def obowiazujacy_na_koniec_roku(conn: sqlite3.Connection, rok: int) -> ProfilPodatkowy:
+    """Profil, który obowiązuje ostatniego dnia roku `rok`. Obowiązek JPK_EWP(4) ocenia
+    się na koniec roku podatkowego (stan podatnika, który rok zamyka), więc profil
+    zamknięty przed 31 grudnia albo zaczynający się w trakcie roku nie daje odmowy,
+    o ile obowiązuje w ostatnim dniu. Brak profilu na ten dzień to `podatki.brak_profilu`."""
+    return obowiazujacy(conn, date(rok, 12, 31))
+
+
 def obowiazujacy_dla_okresu(
     conn: sqlite3.Connection,
     pierwszy_dzien_okresu: date,

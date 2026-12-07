@@ -1,0 +1,601 @@
+"""Ewidencja przychodów ryczałtowca: wpis, korekta wpisu, lista roku i plik JPK_EWP(4).
+
+Droga wspólna dla CLI, okna i strony (`klienci/polecenia.py` i wiersz poleceń).
+Wpis zapisuje punkt art. 12 ust. 1 i stawkę z rejestru reguł na dzień uzyskania
+przychodu. Korekta to osobny wpis z kwotą ujemną, który wskazuje wpis korygowany
+(rozporządzenie MFiG z 6.09.2025, Dz.U. 2025 poz. 1294, § 3 ust. 4 pkt 3 i § 4 ust. 4
+i 5 przez analogię; sam znak minus to decyzja programu). Niczego nie
+wysyła: plik JPK zostaje w katalogu bieżących plików.
+
+Daty (wpisu, dzisiejsza, wytworzenia pliku) podaje wołający. Usługa nie czyta
+zegara, więc testy i ponowne wygenerowanie dają ten sam wynik.
+"""
+
+from __future__ import annotations
+
+import contextlib
+import hashlib
+import re
+import sqlite3
+from dataclasses import dataclass
+from datetime import date, datetime
+from decimal import Decimal
+from pathlib import Path
+from typing import TYPE_CHECKING, Any
+
+from eliczydlo.bledy import NieprawidloweDaneError, PodatkiError
+from eliczydlo.core import dziennik
+from eliczydlo.core.db import wymagany_lastrowid
+from eliczydlo.core.transakcja import transakcja
+from eliczydlo.jpk import ewp as jpk_ewp
+from eliczydlo.podatki import profil as podatki_profil
+from eliczydlo.podatki import ryczalt as podatki_ryczalt
+from eliczydlo.uslugi.wejscie import operacja
+
+if TYPE_CHECKING:
+    from eliczydlo.core.config import Konfiguracja
+    from eliczydlo.core.kontekst import Kontekst
+
+_GROSZ = Decimal("0.01")
+#: TZnakowyJPK w schemacie: najwyżej 256 znaków.
+_MAKS_DLUGOSC_DOWODU = 256
+#: TKwotowy w schemacie: 18 cyfr łącznie, 2 po przecinku. Większa kwota albo suma
+#: okresu nie przejdzie walidacji XSD, więc odmawiamy przed zapisem.
+_MAKS_KWOTA = Decimal("9999999999999999.99")
+#: Znaki spoza zakresu XML 1.0. `lxml` przy każdym generowaniu pliku rzuca na nich
+#: wyjątkiem, więc wpis z takim znakiem nie może trafić do ewidencji.
+_ZNAKI_SPOZA_XML = re.compile("[^\t\n\r\u0020-\ud7ff\ue000-\ufffd\U00010000-\U0010ffff]")
+#: JPK_EWP(4) obowiązuje od 1.01.2026 r. (art. 15 ust. 12 i 13 ustawy o zryczałtowanym
+#: podatku dochodowym). Za 2026 r. tylko płatnicy JPK_V7M, od 2027 r. każdy podatnik.
+_ROK_PIERWSZEGO_OBOWIAZKU = 2026
+_ROK_OBOWIAZKU_DLA_WSZYSTKICH = 2027
+_FORMA_RYCZALT = "ryczalt"
+_KOLUMNY_WIERSZA = "id, data_wpisu, data_uzyskania, numer_dowodu, kwota, punkt, stawka_procent, korygowany_id"
+
+
+@dataclass(frozen=True)
+class PrzychodRyczaltu:
+    id: int
+    data_wpisu: date
+    data_uzyskania: date
+    numer_dowodu: str
+    #: Ujemna, gdy wiersz jest korektą (`korygowany_id` ustawione).
+    kwota: Decimal
+    punkt: str
+    #: Stawka w procentach jako napis (`17`, `8.5`), zapisana w chwili wpisu.
+    stawka_procent: str
+    #: Id wpisu pierwotnego, gdy ten wiersz jest korektą.
+    korygowany_id: int | None
+
+
+@dataclass(frozen=True)
+class EwidencjaRyczaltu:
+    rok: int
+    wiersze: tuple[PrzychodRyczaltu, ...]
+
+    @property
+    def suma(self) -> Decimal:
+        return sum((w.kwota for w in self.wiersze), Decimal("0"))
+
+
+@dataclass(frozen=True)
+class WynikJpkEwp:
+    sciezka: Path
+    liczba_wierszy: int
+    suma: Decimal
+    sha256: str
+    cel_zlozenia: int
+
+
+def _sprawdz_numer_dowodu(numer_dowodu: str) -> str:
+    numer = numer_dowodu.strip()
+    if not numer:
+        raise NieprawidloweDaneError("Podaj numer dowodu (np. numer faktury).", kod="ryczalt.numer_dowodu_pusty")
+    if len(numer) > _MAKS_DLUGOSC_DOWODU:
+        raise NieprawidloweDaneError(
+            f"Numer dowodu ma {len(numer)} znaków, a schemat JPK_EWP(4) przyjmuje najwyżej "
+            f"{_MAKS_DLUGOSC_DOWODU}.",
+            kod="ryczalt.numer_dowodu_za_dlugi",
+        )
+    if _ZNAKI_SPOZA_XML.search(numer):
+        raise NieprawidloweDaneError(
+            "Numer dowodu zawiera znak sterujący, którego nie przyjmuje XML. Wpisz numer bez tego znaku.",
+            kod="ryczalt.numer_dowodu_znak_niedozwolony",
+        )
+    return numer
+
+
+def _sprawdz_kwote(kwota: Decimal, czego: str) -> Decimal:
+    if not kwota.is_finite():
+        raise NieprawidloweDaneError(f"Kwota {czego} musi być liczbą.", kod="ryczalt.kwota_nieskonczona")
+    if kwota > _MAKS_KWOTA:
+        raise NieprawidloweDaneError(
+            f"Kwota {czego} jest większa niż {_MAKS_KWOTA}. Schemat JPK_EWP(4) przyjmuje "
+            "najwyżej 18 cyfr, w tym 2 po przecinku.",
+            kod="ryczalt.kwota_za_duza",
+        )
+    if kwota <= 0:
+        raise NieprawidloweDaneError(
+            f"Kwota {czego} musi być większa od zera.", kod="ryczalt.kwota_niedodatnia"
+        )
+    if kwota != kwota.quantize(_GROSZ):
+        raise NieprawidloweDaneError(
+            f"Kwota {czego} ma więcej niż dwa miejsca po przecinku.", kod="ryczalt.kwota_za_dokladna"
+        )
+    return kwota.quantize(_GROSZ)
+
+
+def _sprawdz_wpis(kwota: Decimal, numer_dowodu: str, czego: str) -> tuple[Decimal, str]:
+    return _sprawdz_kwote(kwota, czego), _sprawdz_numer_dowodu(numer_dowodu)
+
+
+def _sprawdz_daty(*, data_uzyskania: date, data_wpisu: date, dzisiaj: date) -> None:
+    if data_wpisu > dzisiaj:
+        raise NieprawidloweDaneError(
+            f"Data wpisu {data_wpisu.isoformat()} jest późniejsza niż dziś ({dzisiaj.isoformat()}). "
+            "Wpis nie może być datowany w przyszłości.",
+            kod="ryczalt.data_wpisu_z_przyszlosci",
+        )
+    if data_uzyskania > data_wpisu:
+        raise NieprawidloweDaneError(
+            f"Data uzyskania {data_uzyskania.isoformat()} jest późniejsza niż data wpisu "
+            f"{data_wpisu.isoformat()}. Przychodu nie wpisuje się przed jego uzyskaniem.",
+            kod="ryczalt.data_uzyskania_po_wpisie",
+        )
+
+
+def _wymaga_formy_ryczalt(conn: sqlite3.Connection, na_dzien: date) -> None:
+    """Ewidencja i JPK_EWP są dla podatnika na ryczałcie. Brak profilu na dzień
+    odmawia `podatki.brak_profilu` z `profil.obowiazujacy`, inna forma odmawia tutaj.
+    Program nie zgaduje formy opodatkowania."""
+    profil = podatki_profil.obowiazujacy(conn, na_dzien)
+    if profil.forma_opodatkowania != _FORMA_RYCZALT:
+        raise PodatkiError(
+            f"Profil podatkowy na {na_dzien.isoformat()} ma formę „{profil.forma_opodatkowania}”, "
+            "a ewidencja przychodów ryczałtu dotyczy wyłącznie formy „ryczalt”. "
+            "Program nie prowadzi tej ewidencji ani JPK_EWP(4) dla innej formy.",
+            kod="ryczalt.forma_nie_ryczalt",
+        )
+
+
+def _obowiazek_jpk_ewp(profil: podatki_profil.ProfilPodatkowy, rok: int) -> bool:
+    """Czy podatnik podlega obowiązkowi JPK_EWP(4) w roku `rok` wg profilu obowiązującego
+    na koniec tego roku (`obowiazujacy_na_koniec_roku`). Od 2027 r. każdy podatnik ryczałtu.
+    W 2026 r. tylko płatnik JPK_V7M, czyli VAT czynny z rozliczeniem miesięcznym. Przed
+    2026 r. obowiązku nie ma. Przyjęte założenie: stan na koniec roku, bo przepis nie
+    rozstrzyga, kiedy oceniać „obowiązany przesyłać” w trakcie roku (patrz README)."""
+    if rok >= _ROK_OBOWIAZKU_DLA_WSZYSTKICH:
+        return True
+    if rok == _ROK_PIERWSZEGO_OBOWIAZKU:
+        return profil.status_vat == "czynny" and profil.czestotliwosc_jpk == "miesieczna"
+    return False
+
+
+def _z_wiersza(r: tuple[Any, ...]) -> PrzychodRyczaltu:
+    korygowany = r[7]
+    return PrzychodRyczaltu(
+        id=int(r[0]),
+        data_wpisu=date.fromisoformat(str(r[1])),
+        data_uzyskania=date.fromisoformat(str(r[2])),
+        numer_dowodu=str(r[3]),
+        kwota=Decimal(str(r[4])),
+        punkt=str(r[5]),
+        stawka_procent=str(r[6]),
+        korygowany_id=None if korygowany is None else int(korygowany),
+    )
+
+
+def _wstaw_wiersz(
+    conn: sqlite3.Connection,
+    *,
+    data_wpisu: date,
+    data_uzyskania: date,
+    numer_dowodu: str,
+    kwota: Decimal,
+    punkt: str,
+    stawka_procent: str,
+    korygowany_id: int | None,
+) -> int:
+    cur = conn.execute(
+        """
+        INSERT INTO ryczalt_przychod
+            (data_wpisu, data_uzyskania, numer_dowodu, kwota, punkt, stawka_procent, korygowany_id)
+        VALUES (?, ?, ?, ?, ?, ?, ?)
+        """,
+        (
+            data_wpisu.isoformat(),
+            data_uzyskania.isoformat(),
+            numer_dowodu,
+            format(kwota, "f"),
+            punkt,
+            stawka_procent,
+            korygowany_id,
+        ),
+    )
+    return wymagany_lastrowid(cur)
+
+
+def dodaj_przychod(
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    data_uzyskania: date,
+    kwota: Decimal,
+    punkt: str,
+    numer_dowodu: str,
+    data_wpisu: date,
+    dzisiaj: date,
+) -> PrzychodRyczaltu:
+    """Dopisuje przychód do ewidencji. Odmawia przed zapisem, gdy punkt jest poza tą
+    wersją (4, 8, 1b), kwota lub numer dowodu są złe, data wpisu jest z przyszłości,
+    data uzyskania jest po dacie wpisu albo profil nie ma formy ryczałtu."""
+    punkt_znormalny = punkt.strip().lower()
+    kwota, numer = _sprawdz_wpis(kwota, numer_dowodu, "przychodu")
+    _sprawdz_daty(data_uzyskania=data_uzyskania, data_wpisu=data_wpisu, dzisiaj=dzisiaj)
+    stawka = podatki_ryczalt.stawka_punktu(punkt_znormalny, data_uzyskania)
+    stawka_tekst = podatki_ryczalt.stawka_procent_tekst(stawka)
+
+    with operacja(conn, kontekst):
+        with transakcja(conn):
+            _wymaga_formy_ryczalt(conn, data_uzyskania)
+            id_wiersza = _wstaw_wiersz(
+                conn,
+                data_wpisu=data_wpisu,
+                data_uzyskania=data_uzyskania,
+                numer_dowodu=numer,
+                kwota=kwota,
+                punkt=punkt_znormalny,
+                stawka_procent=stawka_tekst,
+                korygowany_id=None,
+            )
+            dziennik.zapisz(
+                conn,
+                operacja="ryczalt_przychod_dodaj",
+                encja="ryczalt_przychod",
+                encja_id=id_wiersza,
+                dane_po={
+                    "data_uzyskania": data_uzyskania.isoformat(),
+                    "punkt": punkt_znormalny,
+                    "kwota": format(kwota, "f"),
+                    "stawka_procent": stawka_tekst,
+                },
+            )
+    return PrzychodRyczaltu(
+        id=id_wiersza,
+        data_wpisu=data_wpisu,
+        data_uzyskania=data_uzyskania,
+        numer_dowodu=numer,
+        kwota=kwota,
+        punkt=punkt_znormalny,
+        stawka_procent=stawka_tekst,
+        korygowany_id=None,
+    )
+
+
+def _wpis_o_id(conn: sqlite3.Connection, id_wpisu: int) -> PrzychodRyczaltu | None:
+    r = conn.execute(f"SELECT {_KOLUMNY_WIERSZA} FROM ryczalt_przychod WHERE id = ?", (id_wpisu,)).fetchone()
+    return None if r is None else _z_wiersza(r)
+
+
+def _suma_korekt(conn: sqlite3.Connection, id_wpisu: int) -> Decimal:
+    """Suma (ujemna albo zero) korekt już zapisanych do wpisu `id_wpisu`."""
+    rows = conn.execute("SELECT kwota FROM ryczalt_przychod WHERE korygowany_id = ?", (id_wpisu,)).fetchall()
+    return sum((Decimal(str(r[0])) for r in rows), Decimal("0"))
+
+
+def skoryguj_przychod(
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    id_wpisu: int,
+    kwota: Decimal,
+    numer_dowodu: str,
+    data_uzyskania: date,
+    data_wpisu: date,
+    dzisiaj: date,
+) -> PrzychodRyczaltu:
+    """Wpis korygujący `id_wpisu`. Kwotę podaje się dodatnią, a program zapisuje ją ze
+    znakiem minus, z punktem i stawką wpisu korygowanego. Korekta może mieć datę uzyskania
+    w dowolnym roku (wiersz trafia do pliku roku swojej daty uzyskania), ale nie wcześniejszą niż
+    wpis korygowany. Odmawia przed zapisem, gdy: wpisu nie ma albo jest korektą, data uzyskania
+    jest przed datą wpisu, korekta przekroczyłaby to, co zostało z wpisu po wcześniejszych
+    korektach, albo profil nie ma formy ryczałtu."""
+    kwota, numer = _sprawdz_wpis(kwota, numer_dowodu, "korekty")
+    _sprawdz_daty(data_uzyskania=data_uzyskania, data_wpisu=data_wpisu, dzisiaj=dzisiaj)
+
+    with operacja(conn, kontekst):
+        with transakcja(conn):
+            wpis = _wpis_o_id(conn, id_wpisu)
+            if wpis is None:
+                raise NieprawidloweDaneError(
+                    f"Nie ma wpisu nr {id_wpisu} w ewidencji ryczałtu.", kod="ryczalt.korekta_brak_wpisu"
+                )
+            if wpis.korygowany_id is not None:
+                raise NieprawidloweDaneError(
+                    f"Wpis nr {id_wpisu} jest korektą wpisu nr {wpis.korygowany_id}. "
+                    "Korektę koryguje się wpisem pierwotnym.",
+                    kod="ryczalt.korekta_korekty",
+                )
+            if data_uzyskania < wpis.data_uzyskania:
+                raise NieprawidloweDaneError(
+                    f"Korekta wpisu nr {id_wpisu} nie może mieć daty uzyskania "
+                    f"{data_uzyskania.isoformat()} wcześniejszej niż wpis korygowany "
+                    f"({wpis.data_uzyskania.isoformat()}).",
+                    kod="ryczalt.korekta_przed_wpisem",
+                )
+            dostepne = wpis.kwota + _suma_korekt(conn, id_wpisu)
+            if kwota > dostepne:
+                raise NieprawidloweDaneError(
+                    f"Korekta {kwota} zł przekracza to, co zostało z wpisu nr {id_wpisu}: {dostepne} zł. "
+                    "Suma korekt nie może zejść poniżej zera.",
+                    kod="ryczalt.korekta_ponad_wpis",
+                )
+            _wymaga_formy_ryczalt(conn, data_uzyskania)
+            kwota_zapisu = -kwota
+            # Poza blokiem `with` mypy nie zawęża `wpis` do wartości (menedżer kontekstu może
+            # połknąć wyjątek), więc pola wpisu bierzemy tu, gdzie `wpis` jest pewny.
+            punkt = wpis.punkt
+            stawka = wpis.stawka_procent
+            id_korekty = _wstaw_wiersz(
+                conn,
+                data_wpisu=data_wpisu,
+                data_uzyskania=data_uzyskania,
+                numer_dowodu=numer,
+                kwota=kwota_zapisu,
+                punkt=punkt,
+                stawka_procent=stawka,
+                korygowany_id=id_wpisu,
+            )
+            dziennik.zapisz(
+                conn,
+                operacja="ryczalt_przychod_skoryguj",
+                encja="ryczalt_przychod",
+                encja_id=id_korekty,
+                dane_po={
+                    "korygowany_id": id_wpisu,
+                    "data_uzyskania": data_uzyskania.isoformat(),
+                    "kwota": format(kwota_zapisu, "f"),
+                    "stawka_procent": stawka,
+                },
+            )
+    return PrzychodRyczaltu(
+        id=id_korekty,
+        data_wpisu=data_wpisu,
+        data_uzyskania=data_uzyskania,
+        numer_dowodu=numer,
+        kwota=kwota_zapisu,
+        punkt=punkt,
+        stawka_procent=stawka,
+        korygowany_id=id_wpisu,
+    )
+
+
+def _wiersze(conn: sqlite3.Connection, od: date, do: date) -> tuple[PrzychodRyczaltu, ...]:
+    """Wiersze z datą uzyskania w [od, do], od najstarszego uzyskania (do wyświetlania)."""
+    rows = conn.execute(
+        f"""
+        SELECT {_KOLUMNY_WIERSZA}
+          FROM ryczalt_przychod
+         WHERE data_uzyskania BETWEEN ? AND ?
+         ORDER BY data_uzyskania, id
+        """,
+        (od.isoformat(), do.isoformat()),
+    ).fetchall()
+    return tuple(_z_wiersza(r) for r in rows)
+
+
+def _wiersze_roku_wg_wpisu(conn: sqlite3.Connection, rok: int) -> tuple[PrzychodRyczaltu, ...]:
+    """Wszystkie wiersze roku w kolejności wpisu (`id`). Numer wiersza w pliku JPK to
+    jego pozycja w tej kolejności, więc wpis wsteczny nie psuje rosnącego K_1."""
+    rows = conn.execute(
+        f"""
+        SELECT {_KOLUMNY_WIERSZA}
+          FROM ryczalt_przychod
+         WHERE data_uzyskania BETWEEN ? AND ?
+         ORDER BY id
+        """,
+        (date(rok, 1, 1).isoformat(), date(rok, 12, 31).isoformat()),
+    ).fetchall()
+    return tuple(_z_wiersza(r) for r in rows)
+
+
+def ewidencja(conn: sqlite3.Connection, rok: int) -> EwidencjaRyczaltu:
+    """Wszystkie przychody roku, od najstarszego. Czysty odczyt."""
+    return EwidencjaRyczaltu(rok=rok, wiersze=_wiersze(conn, date(rok, 1, 1), date(rok, 12, 31)))
+
+
+def _sprawdz_pierwsze_zlozenie(conn: sqlite3.Connection, *, od: date, do: date, dzisiaj: date) -> None:
+    """Pierwsze złożenie (CelZlozenia 1) to cały rok podatkowy, zakończony, za który
+    podatnik podlega obowiązkowi. Każdy inny przypadek to odmowa przed zapisem pliku."""
+    rok = od.year
+    if od != date(rok, 1, 1) or do != date(rok, 12, 31):
+        raise NieprawidloweDaneError(
+            f"Pierwsze złożenie (CelZlozenia 1) obejmuje cały rok podatkowy: od 1 stycznia "
+            f"do 31 grudnia {rok}. Podany okres nie jest całym rokiem. Plik za okres bez tej "
+            "flagi ma CelZlozenia 0 (na żądanie).",
+            kod="ryczalt.pierwsze_zlozenie_niepelny_rok",
+        )
+    if dzisiaj <= do:
+        raise NieprawidloweDaneError(
+            f"Rok {rok} nie jest zakończony (dziś {dzisiaj.isoformat()}). Pierwsze złożenie "
+            "przysługuje po zakończeniu roku podatkowego.",
+            kod="ryczalt.pierwsze_zlozenie_rok_niezakonczony",
+        )
+    profil = podatki_profil.obowiazujacy_na_koniec_roku(conn, rok)
+    if not _obowiazek_jpk_ewp(profil, rok):
+        raise NieprawidloweDaneError(
+            f"Podatnik nie podlega obowiązkowi JPK_EWP(4) za {rok} r. Obowiązek: za 2026 r. "
+            "tylko przy JPK_V7M (VAT czynny, rozliczenie miesięczne), od 2027 r. dla każdego "
+            "podatnika ryczałtu. Plik z CelZlozenia 1 nie został zapisany.",
+            kod="ryczalt.pierwsze_zlozenie_bez_obowiazku",
+        )
+
+
+def zapisz_jpk_ewp(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    od: date,
+    do: date,
+    data_wytworzenia: datetime,
+    dzisiaj: date,
+    pierwsze_zlozenie: bool,
+) -> WynikJpkEwp:
+    """Generuje JPK_EWP(4) za okres [od, do], waliduje go wobec schematu MF i zapisuje
+    plik. Okres obejmuje jeden rok podatkowy. Okres bez wpisów to odmowa: schemat wymaga
+    LiczbaWierszy większej od zera, więc pusty plik byłby odrzucony przez urząd.
+
+    `pierwsze_zlozenie` daje CelZlozenia 1 (obligatoryjne złożenie po raz pierwszy).
+    Wymaga pełnego, zakończonego roku, za który podatnik podlega obowiązkowi. Bez tej flagi
+    plik ma CelZlozenia 0 (na żądanie).
+
+    Plik nazywa się z okresem i celem, więc ponowne wygenerowanie tego samego okresu
+    i celu nadpisuje plik, a inny cel tworzy osobny plik. Każdy zapis ma wpis w dzienniku
+    z SHA-256 pliku. Czas wytworzenia musi mieć strefę (`jpk_ewp.czas_utc`)."""
+    wytworzenie = jpk_ewp.czas_utc(data_wytworzenia)
+    if do < od:
+        raise NieprawidloweDaneError(
+            "Data końca okresu jest wcześniejsza niż data początku.", kod="ryczalt.okres_odwrocony"
+        )
+    if od.year != do.year:
+        raise NieprawidloweDaneError(
+            "Okres przechodzi przez koniec roku. Plik JPK_EWP(4) obejmuje jeden rok podatkowy, "
+            "więc wygeneruj osobno za każdy rok.",
+            kod="ryczalt.okres_przez_lata",
+        )
+    cel = jpk_ewp.CEL_PIERWSZE_ZLOZENIE if pierwsze_zlozenie else jpk_ewp.CEL_NA_ZADANIE
+    if pierwsze_zlozenie:
+        _sprawdz_pierwsze_zlozenie(conn, od=od, do=do, dzisiaj=dzisiaj)
+
+    wybrane = tuple(
+        jpk_ewp.WierszEWP(
+            lp=lp,
+            data_wpisu=w.data_wpisu,
+            data_uzyskania=w.data_uzyskania,
+            numer_dowodu=w.numer_dowodu,
+            kwota=w.kwota,
+            stawka_procent=w.stawka_procent,
+        )
+        for lp, w in enumerate(_wiersze_roku_wg_wpisu(conn, od.year), start=1)
+        if od <= w.data_uzyskania <= do
+    )
+    if not wybrane:
+        raise PodatkiError(
+            f"JPK_EWP(4): w okresie od {od.isoformat()} do {do.isoformat()} nie ma żadnego "
+            "wpisu ewidencji. Schemat wymaga LiczbaWierszy większej od zera, więc plik bez "
+            "wpisów byłby odrzucony; program go nie zapisuje.",
+            kod="ryczalt.jpk_ewp_brak_wpisow",
+        )
+    # Forma sprawdzana na dacie uzyskania każdego wiersza, który trafia do pliku. Profil
+    # zaczynający się w trakcie roku nie blokuje więc pliku, a wiersz z czasu bez ryczałtu
+    # (po zmianie historii profili) nie przejdzie cicho.
+    for dzien in sorted({w.data_uzyskania for w in wybrane}):
+        _wymaga_formy_ryczalt(conn, dzien)
+
+    suma = sum((w.kwota for w in wybrane), Decimal("0"))
+    if abs(suma) > _MAKS_KWOTA:
+        raise NieprawidloweDaneError(
+            f"Suma przychodów za okres to {suma}, a schemat JPK_EWP(4) przyjmuje co do wartości "
+            f"bezwzględnej najwyżej {_MAKS_KWOTA}. Plik nie został zapisany.",
+            kod="ryczalt.suma_za_duza",
+        )
+
+    nip = cfg.firma_nip
+    email = cfg.podatnik_email or None
+    kod_urzedu = podatki_profil.kod_urzedu_dla_okresu(
+        cfg,
+        conn,
+        pierwszy_dzien_okresu=od,
+        ostatni_dzien_okresu=do,
+        data_wytworzenia=wytworzenie.date(),
+    )
+    xml = jpk_ewp.buduj_xml(
+        wybrane,
+        nip=nip,
+        imie=cfg.podatnik_imie,
+        nazwisko=cfg.podatnik_nazwisko,
+        data_urodzenia=cfg.podatnik_data_urodzenia,
+        email=email,
+        kod_urzedu=kod_urzedu,
+        data_od=od,
+        data_do=do,
+        data_wytworzenia=wytworzenie,
+        cel_zlozenia=cel,
+    )
+    jpk_ewp.waliduj(xml, cfg.sciezka("xsd") / jpk_ewp.NAZWA_XSD)
+
+    skrot = hashlib.sha256(xml).hexdigest()
+    # Cel w nazwie: plik CelZlozenia 1 i plik CelZlozenia 0 za ten sam okres to dwa osobne
+    # pliki, nie nadpisanie jednego drugim.
+    sciezka = (
+        cfg.sciezka("biezace")
+        / str(od.year)
+        / "jpk"
+        / f"JPK_EWP_{od.isoformat()}_{do.isoformat()}_cel{cel}.xml"
+    )
+
+    with operacja(conn, kontekst):
+        # Plik przed wpisem, jak w `generuj_pkpir`: wpis o pliku, którego nie ma, byłby gorszy
+        # niż plik bez wpisu. Zapis nieudany przed commitem nie zostawia dziennika.
+        _zapisz_plik(sciezka, xml)
+        with transakcja(conn):
+            dziennik.zapisz(
+                conn,
+                operacja="ryczalt_jpk_ewp_zapisz",
+                encja="jpk_ewp",
+                dane_po={
+                    "od": od.isoformat(),
+                    "do": do.isoformat(),
+                    "cel_zlozenia": cel,
+                    "liczba_wierszy": len(wybrane),
+                    "suma": format(suma.quantize(_GROSZ), "f"),
+                    "sciezka": str(sciezka),
+                    "sha256": skrot,
+                },
+            )
+    return WynikJpkEwp(
+        sciezka=sciezka,
+        liczba_wierszy=len(wybrane),
+        suma=suma,
+        sha256=skrot,
+        cel_zlozenia=cel,
+    )
+
+
+def _zapisz_plik(sciezka: Path, xml: bytes) -> None:
+    """Zapis atomowy: plik tymczasowy obok celu i `replace`, więc przerwany zapis nie zostawia
+    uszkodzonego JPK pod nazwą, którą urząd może wziąć. Błąd systemu plików to `PodatkiError`
+    z kodem, nie surowy `OSError` w CLI."""
+    tymczasowy = sciezka.with_name(sciezka.name + ".tmp")
+    try:
+        sciezka.parent.mkdir(parents=True, exist_ok=True)
+        tymczasowy.write_bytes(xml)
+        tymczasowy.replace(sciezka)
+    except OSError as e:
+        with contextlib.suppress(OSError):
+            tymczasowy.unlink(missing_ok=True)
+        raise PodatkiError(
+            f"Nie udało się zapisać pliku JPK_EWP(4) {sciezka}: {e.strerror or e}. "
+            "Plik docelowy nie został zmieniony i dziennik nie dostał wpisu.",
+            kod="ryczalt.jpk_ewp_zapis",
+        ) from e
+
+
+def punkty_do_wyboru() -> tuple[tuple[str, str], ...]:
+    """Punkty art. 12 ust. 1 do wyboru na formularzu (strona i okno), jako pary
+    (punkt, etykieta). Są tu także punkty, których program nie przyjmuje: wybór
+    takiego punktu pokazuje przepis z odmowy, a nie znika z listy."""
+
+    def klucz(punkt: str) -> tuple[int, str]:
+        return int(punkt.rstrip("ab")), punkt
+
+    punkty = sorted({*podatki_ryczalt.STAWKI_PUNKTOW, *podatki_ryczalt.ODMOWY_PUNKTOW}, key=klucz)
+    return tuple(
+        (
+            p,
+            f"pkt {p}"
+            + ("" if p in podatki_ryczalt.STAWKI_PUNKTOW else " (program tego punktu nie przyjmuje)"),
+        )
+        for p in punkty
+    )

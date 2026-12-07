@@ -45,6 +45,11 @@ def test_parsuj_kwote_poprawne(tekst, oczekiwana):
         "12.34.56",
         "1234,5x",
         "zł 100",
+        "NaN",
+        "sNaN",
+        "Infinity",
+        "-Infinity",
+        "inf",
     ],
 )
 def test_parsuj_kwote_bledne_rzuca_wyjatek_dla_uzytkownika(tekst):

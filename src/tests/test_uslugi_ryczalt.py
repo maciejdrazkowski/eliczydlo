@@ -1,0 +1,629 @@
+"""Ewidencja przychodów ryczałtowca (`uslugi.ryczalt`) na prawdziwej bazie
+(migracja 0066): stawka z dnia uzyskania, odmowy przed zapisem, ewidencja roku,
+JPK_EWP(4) (plik zgodny z dziennikiem, regeneracja, odmowa bez wpisów) i wybór
+punktów na formularzu."""
+
+from __future__ import annotations
+
+import hashlib
+import json
+from dataclasses import replace
+from datetime import UTC, date, datetime
+from decimal import Decimal
+
+import pytest
+from lxml import etree
+
+from eliczydlo.bledy import NieprawidloweDaneError, PodatkiError
+from eliczydlo.core import db
+from eliczydlo.core.config import Konfiguracja
+from eliczydlo.podatki import profil as podatki_profil
+from eliczydlo.podatki import rejestr_regul as rr
+from eliczydlo.uslugi import ryczalt as uslugi_ryczalt
+from tests.conftest import kontekst_testowy, oznacz_podmiot
+
+_NS = {"jpk": "http://jpk.mf.gov.pl/wzor/2024/10/30/10301/"}
+_WYTWORZONO = datetime(2027, 1, 10, 9, 0, 0, tzinfo=UTC)
+#: Dzień wykonania testów. Rok podatkowy 2026 jest zamknięty, a wpisy datowane są wcześniej.
+DZISIAJ = date(2027, 1, 10)
+
+
+def _cfg(tmp_path) -> Konfiguracja:
+    return Konfiguracja(
+        katalog_glowny=tmp_path,
+        dane_surowe={
+            "baza": {"migracja_przy_starcie": True},
+            "harmonogram": {"system": "cron"},
+            "firma": {"nazwa": "Testowa Firma", "nip": "1122003017"},
+            "podatnik": {
+                "imie": "Jan",
+                "nazwisko": "Testowy",
+                "data_urodzenia": date(1990, 1, 1),
+                "email": "eliczydlo@example.test",
+            },
+            "dzialalnosc": {"data_rozpoczecia": date(2026, 7, 14)},
+            "sciezki": {"eksport": "eksport", "baza_danych": "dane/test.db", "biezace": "biezace"},
+            "ksef": {"srodowisko_domyslne": "test"},
+            "podatki": {},
+            "jpk": {"kod_urzedu_skarbowego": "0202"},
+        },
+    )
+
+
+def _zbuduj_baze(
+    tmp_path,
+    *,
+    forma: str = "ryczalt",
+    status_vat: str = "czynny",
+    czestotliwosc: str = "miesieczna",
+    obowiazuje_od: date = date(2025, 1, 1),
+):
+    """Baza z podmiotem i profilem podatkowym od 1.01.2025. Domyślny profil to ryczałt
+    płatnika JPK_V7M, więc obowiązek JPK_EWP za 2026 r. jest spełniony."""
+    cfg = _cfg(tmp_path)
+    conn = db.polacz(tmp_path / "test.db")
+    db.migruj(conn)
+    oznacz_podmiot(conn)
+    podatki_profil.zapisz(
+        conn,
+        obowiazuje_od=obowiazuje_od,
+        forma_opodatkowania=forma,
+        status_vat=status_vat,
+        czestotliwosc_jpk=czestotliwosc,
+        kod_urzedu_skarbowego="0202",
+        nazwa_urzedu="Urząd Skarbowy Testowy",
+        adres_urzedu="ul. Testowa 1",
+    )
+    return cfg, conn
+
+
+@pytest.fixture
+def baza(tmp_path):
+    cfg, conn = _zbuduj_baze(tmp_path)
+    yield cfg, conn
+    conn.close()
+
+
+def _dodaj(
+    conn,
+    *,
+    kwota: str = "1000",
+    punkt: str = "1",
+    dowod: str = "FV/1",
+    data_uzyskania=date(2026, 3, 1),
+    data_wpisu=None,
+    dzisiaj=DZISIAJ,
+):
+    # Domyślnie wpis tego samego dnia co uzyskanie: data wpisu nie może być
+    # wcześniejsza niż data uzyskania (`ryczalt.data_uzyskania_po_wpisie`).
+    return uslugi_ryczalt.dodaj_przychod(
+        conn,
+        kontekst=kontekst_testowy(),
+        data_uzyskania=data_uzyskania,
+        kwota=Decimal(kwota),
+        punkt=punkt,
+        numer_dowodu=dowod,
+        data_wpisu=data_uzyskania if data_wpisu is None else data_wpisu,
+        dzisiaj=dzisiaj,
+    )
+
+
+def _zapisz(
+    cfg,
+    conn,
+    *,
+    od: date = date(2026, 1, 1),
+    do: date = date(2026, 12, 31),
+    pierwsze_zlozenie: bool = False,
+    dzisiaj: date = DZISIAJ,
+):
+    return uslugi_ryczalt.zapisz_jpk_ewp(
+        cfg,
+        conn,
+        kontekst=kontekst_testowy(),
+        od=od,
+        do=do,
+        data_wytworzenia=_WYTWORZONO,
+        dzisiaj=dzisiaj,
+        pierwsze_zlozenie=pierwsze_zlozenie,
+    )
+
+
+def _skoryguj(
+    conn,
+    id_wpisu: int,
+    *,
+    kwota: str,
+    dowod: str = "KFV/1",
+    data_uzyskania=date(2026, 3, 5),
+    data_wpisu=date(2026, 3, 5),
+    dzisiaj=DZISIAJ,
+):
+    return uslugi_ryczalt.skoryguj_przychod(
+        conn,
+        kontekst=kontekst_testowy(),
+        id_wpisu=id_wpisu,
+        kwota=Decimal(kwota),
+        numer_dowodu=dowod,
+        data_uzyskania=data_uzyskania,
+        data_wpisu=data_wpisu,
+        dzisiaj=dzisiaj,
+    )
+
+
+def _cel_w_pliku(sciezka) -> str:
+    return etree.fromstring(sciezka.read_bytes()).findtext("jpk:Naglowek/jpk:CelZlozenia", namespaces=_NS)
+
+
+def _liczba(conn, sql: str) -> int:
+    return int(conn.execute(sql).fetchone()[0])
+
+
+def test_wpis_zapisuje_stawke_z_dnia_uzyskania_i_dziennik(baza):
+    _cfg_, conn = baza
+    wpis = _dodaj(conn, kwota="1000.5", punkt=" 1 ", dowod=" FV/1 ")
+    assert wpis.stawka_procent == "17"
+    assert wpis.kwota == Decimal("1000.50")
+    assert wpis.numer_dowodu == "FV/1"
+    wiersz = conn.execute("SELECT punkt, stawka_procent, kwota, numer_dowodu FROM ryczalt_przychod").fetchone()
+    assert tuple(wiersz) == ("1", "17", "1000.50", "FV/1")
+    assert _liczba(conn, "SELECT count(*) FROM dziennik_zdarzen WHERE operacja = 'ryczalt_przychod_dodaj'") == 1
+
+
+@pytest.mark.parametrize("punkt", ["4", "8", "1b", "9"])
+def test_odmowa_punktu_nie_zostawia_wiersza(baza, punkt):
+    _cfg_, conn = baza
+    with pytest.raises(PodatkiError):
+        _dodaj(conn, punkt=punkt)
+    assert _liczba(conn, "SELECT count(*) FROM ryczalt_przychod") == 0
+
+
+@pytest.mark.parametrize(
+    ("kwota", "kod"),
+    [
+        ("0", "ryczalt.kwota_niedodatnia"),
+        ("-5", "ryczalt.kwota_niedodatnia"),
+        ("10.001", "ryczalt.kwota_za_dokladna"),
+        ("NaN", "ryczalt.kwota_nieskonczona"),
+        ("Infinity", "ryczalt.kwota_nieskonczona"),
+        ("1e30", "ryczalt.kwota_za_duza"),
+        ("10000000000000000", "ryczalt.kwota_za_duza"),
+    ],
+)
+def test_zla_kwota_odmawia_przed_zapisem(baza, kwota, kod):
+    _cfg_, conn = baza
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        _dodaj(conn, kwota=kwota)
+    assert blad.value.kod == kod
+    assert _liczba(conn, "SELECT count(*) FROM ryczalt_przychod") == 0
+
+
+def test_suma_okresu_powyzej_18_cyfr_odmawia_bez_pliku(baza, tmp_path):
+    cfg, conn = baza
+    _dodaj(conn, kwota="9999999999999999.99", dowod="FV/1", data_uzyskania=date(2026, 3, 1))
+    _dodaj(conn, kwota="9999999999999999.99", dowod="FV/2", data_uzyskania=date(2026, 3, 2))
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        _zapisz(cfg, conn)
+    assert blad.value.kod == "ryczalt.suma_za_duza"
+    assert not list((tmp_path / "biezace").rglob("JPK_EWP_*"))
+
+
+def test_pusty_numer_dowodu_odmawia(baza):
+    _cfg_, conn = baza
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        _dodaj(conn, dowod="   ")
+    assert blad.value.kod == "ryczalt.numer_dowodu_pusty"
+
+
+def test_stawka_z_dnia_uzyskania_a_nie_z_dnia_wpisu(baza, monkeypatch):
+    """Granica 31.12.2026/1.01.2027. Wartości obu reguł podmieniono na inne tylko
+    w tym teście, żeby było widać, która działa. Przychód z 31.12 bierze stawkę
+    starej reguły, nawet wpisany dopiero 2.01.2027."""
+    _cfg_, conn = baza
+    przed = rr.obowiazujaca(rr.RYCZALT_STAWKA_PKT_1, date(2026, 12, 31))
+    po = rr.obowiazujaca(rr.RYCZALT_STAWKA_PKT_1, date(2027, 1, 1))
+    inne = tuple(r for r in rr.REGULY if r.klucz != rr.RYCZALT_STAWKA_PKT_1)
+    monkeypatch.setattr(
+        rr,
+        "REGULY",
+        inne + (replace(przed, wartosc=Decimal("0.17")), replace(po, wartosc=Decimal("0.18"))),
+    )
+    z_granicy = uslugi_ryczalt.dodaj_przychod(
+        conn,
+        kontekst=kontekst_testowy(),
+        data_uzyskania=date(2026, 12, 31),
+        kwota=Decimal("100"),
+        punkt="1",
+        numer_dowodu="FV/granica-przed",
+        data_wpisu=date(2027, 1, 2),
+        dzisiaj=date(2027, 1, 2),
+    )
+    od_granicy = uslugi_ryczalt.dodaj_przychod(
+        conn,
+        kontekst=kontekst_testowy(),
+        data_uzyskania=date(2027, 1, 1),
+        kwota=Decimal("100"),
+        punkt="1",
+        numer_dowodu="FV/granica-od",
+        data_wpisu=date(2027, 1, 2),
+        dzisiaj=date(2027, 1, 2),
+    )
+    assert z_granicy.stawka_procent == "17"
+    assert od_granicy.stawka_procent == "18"
+
+
+def test_ewidencja_roku_od_najstarszego_i_suma(baza):
+    _cfg_, conn = baza
+    _dodaj(conn, kwota="200", dowod="FV/2", data_uzyskania=date(2026, 5, 1))
+    _dodaj(conn, kwota="100", dowod="FV/1", data_uzyskania=date(2026, 3, 1))
+    _dodaj(conn, kwota="50", dowod="FV/3", data_uzyskania=date(2025, 12, 31))
+    ewidencja = uslugi_ryczalt.ewidencja(conn, 2026)
+    assert [w.numer_dowodu for w in ewidencja.wiersze] == ["FV/1", "FV/2"]
+    assert ewidencja.suma == Decimal("300")
+
+
+def test_jpk_ewp_zapisuje_plik_zgodny_z_dziennikiem(baza):
+    cfg, conn = baza
+    _dodaj(conn, kwota="1000", punkt="1", dowod="FV/1", data_uzyskania=date(2026, 3, 1))
+    _dodaj(conn, kwota="250.50", punkt="2", dowod="FV/2", data_uzyskania=date(2026, 3, 4))
+    wynik = _zapisz(cfg, conn)
+    assert wynik.liczba_wierszy == 2
+    assert wynik.suma == Decimal("1250.50")
+    bajty = wynik.sciezka.read_bytes()
+    assert hashlib.sha256(bajty).hexdigest() == wynik.sha256
+    korzen = etree.fromstring(bajty)
+    assert korzen.findtext("jpk:EWPCtrl/jpk:LiczbaWierszy", namespaces=_NS) == "2"
+    assert korzen.findtext("jpk:EWPCtrl/jpk:SumaPrzychodow", namespaces=_NS) == "1250.50"
+    assert [w.findtext("jpk:K_9", namespaces=_NS) for w in korzen.findall("jpk:EWPWiersz", namespaces=_NS)] == [
+        "17",
+        "15",
+    ]
+    wpisy = conn.execute("SELECT dane_po FROM dziennik_zdarzen WHERE operacja = 'ryczalt_jpk_ewp_zapisz'").fetchall()
+    assert len(wpisy) == 1
+    assert json.loads(wpisy[0][0])["sha256"] == wynik.sha256
+
+
+def test_regeneracja_nadpisuje_plik_i_dziennik_ma_dwa_wpisy(baza):
+    cfg, conn = baza
+    _dodaj(conn, kwota="100", dowod="FV/1", data_uzyskania=date(2026, 3, 1))
+    pierwszy = _zapisz(cfg, conn)
+    _dodaj(conn, kwota="200", dowod="FV/2", data_uzyskania=date(2026, 3, 4))
+    drugi = _zapisz(cfg, conn)
+    assert drugi.sciezka == pierwszy.sciezka
+    assert (pierwszy.liczba_wierszy, drugi.liczba_wierszy) == (1, 2)
+    assert drugi.sha256 != pierwszy.sha256
+    assert hashlib.sha256(drugi.sciezka.read_bytes()).hexdigest() == drugi.sha256
+    assert len(list(cfg.sciezka("biezace").rglob("JPK_EWP_*"))) == 1
+    assert _liczba(conn, "SELECT count(*) FROM dziennik_zdarzen WHERE operacja = 'ryczalt_jpk_ewp_zapisz'") == 2
+
+
+def test_jpk_ewp_okres_bez_wpisow_odmawia_bez_pliku(baza, tmp_path):
+    cfg, conn = baza
+    _dodaj(conn, data_uzyskania=date(2026, 3, 1))
+    with pytest.raises(PodatkiError) as blad:
+        _zapisz(cfg, conn, od=date(2025, 1, 1), do=date(2025, 12, 31))
+    assert blad.value.kod == "ryczalt.jpk_ewp_brak_wpisow"
+    assert not any(tmp_path.rglob("JPK_EWP_*"))
+
+
+def test_jpk_ewp_okres_odwrocony_odmawia(baza):
+    cfg, conn = baza
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        _zapisz(cfg, conn, od=date(2026, 2, 1), do=date(2026, 1, 1))
+    assert blad.value.kod == "ryczalt.okres_odwrocony"
+
+
+def test_punkty_do_wyboru_w_kolejnosci_artykulu_z_odmowami_widocznymi():
+    punkty = uslugi_ryczalt.punkty_do_wyboru()
+    assert [p for p, _ in punkty] == ["1", "1b", "2", "2a", "2b", "3", "4", "5", "6", "7", "8"]
+    etykiety = dict(punkty)
+    assert etykiety["1"] == "pkt 1"
+    assert etykiety["4"] == "pkt 4 (program tego punktu nie przyjmuje)"
+
+
+# --- profil podatkowy (MEDIUM 5) ---
+
+
+def test_wpis_odmawia_gdy_profil_nie_ma_formy_ryczalt(tmp_path):
+    _cfg_, conn = _zbuduj_baze(tmp_path, forma="liniowy")
+    with pytest.raises(PodatkiError) as blad:
+        _dodaj(conn)
+    assert blad.value.kod == "ryczalt.forma_nie_ryczalt"
+    assert _liczba(conn, "SELECT count(*) FROM ryczalt_przychod") == 0
+
+
+def test_wpis_bez_profilu_odmawia_zamiast_zgadywac_formy(tmp_path):
+    conn = db.polacz(tmp_path / "test.db")
+    db.migruj(conn)
+    oznacz_podmiot(conn)
+    with pytest.raises(PodatkiError) as blad:
+        _dodaj(conn)
+    assert blad.value.kod == "podatki.brak_profilu"
+    assert _liczba(conn, "SELECT count(*) FROM ryczalt_przychod") == 0
+    conn.close()
+
+
+# --- daty wpisu (MEDIUM 6) ---
+
+
+def test_data_wpisu_z_przyszlosci_odmawia(baza):
+    _cfg_, conn = baza
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        _dodaj(conn, data_wpisu=date(2027, 1, 11))
+    assert blad.value.kod == "ryczalt.data_wpisu_z_przyszlosci"
+    assert _liczba(conn, "SELECT count(*) FROM ryczalt_przychod") == 0
+
+
+def test_data_uzyskania_po_dacie_wpisu_odmawia(baza):
+    _cfg_, conn = baza
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        _dodaj(conn, data_uzyskania=date(2026, 3, 5), data_wpisu=date(2026, 3, 2))
+    assert blad.value.kod == "ryczalt.data_uzyskania_po_wpisie"
+    assert _liczba(conn, "SELECT count(*) FROM ryczalt_przychod") == 0
+
+
+def test_plik_roku_wybiera_wpisy_po_dacie_uzyskania_nie_wpisu(baza):
+    """MEDIUM 3: przychód z 31.12.2026 wpisany 15.01.2027 jest w pliku 2026, a z 31.12.2025
+    wpisany 2.01.2026 nie jest w pliku 2026. Zamiana filtra na datę wpisu łamie oba."""
+    cfg, conn = baza
+    _dodaj(conn, kwota="100", dowod="FV/XII", data_uzyskania=date(2026, 12, 31), data_wpisu=date(2027, 1, 15), dzisiaj=date(2027, 1, 20))
+    _dodaj(conn, kwota="200", dowod="FV/I", data_uzyskania=date(2027, 1, 4), data_wpisu=date(2027, 1, 15), dzisiaj=date(2027, 1, 20))
+    _dodaj(conn, kwota="50", dowod="FV/2025", data_uzyskania=date(2025, 12, 31), data_wpisu=date(2026, 1, 2), dzisiaj=date(2027, 1, 20))
+    rok_2026 = _zapisz(cfg, conn, od=date(2026, 1, 1), do=date(2026, 12, 31), dzisiaj=date(2027, 1, 20))
+    assert (rok_2026.liczba_wierszy, rok_2026.suma) == (1, Decimal("100"))
+    rok_2027 = _zapisz(cfg, conn, od=date(2027, 1, 1), do=date(2027, 12, 31), dzisiaj=date(2027, 1, 20))
+    assert (rok_2027.liczba_wierszy, rok_2027.suma) == (1, Decimal("200"))
+
+
+def test_lp_numeruje_w_kolejnosci_wpisu_a_nie_daty_uzyskania(baza):
+    """LOW 3: wpis wsteczny (uzyskanie 1.03 po 10.03) dostaje kolejny numer wpisu, a wiersze
+    plik niesie w kolejności `id`."""
+    cfg, conn = baza
+    _dodaj(conn, kwota="100", dowod="FV/B", data_uzyskania=date(2026, 3, 10), data_wpisu=date(2026, 3, 10))
+    _dodaj(conn, kwota="50", dowod="FV/A", data_uzyskania=date(2026, 3, 1), data_wpisu=date(2026, 3, 11))
+    wynik = _zapisz(cfg, conn)
+    wiersze = etree.fromstring(wynik.sciezka.read_bytes()).findall("jpk:EWPWiersz", namespaces=_NS)
+    assert [w.findtext("jpk:K_1", namespaces=_NS) for w in wiersze] == ["1", "2"]
+    assert [w.findtext("jpk:K_3", namespaces=_NS) for w in wiersze] == ["2026-03-10", "2026-03-01"]
+
+
+# --- CelZlozenia i pierwsze złożenie (HIGH 1) ---
+
+
+def test_zwykle_zlozenie_ma_cel_zero(baza):
+    cfg, conn = baza
+    _dodaj(conn)
+    wynik = _zapisz(cfg, conn)
+    assert wynik.cel_zlozenia == 0
+    assert _cel_w_pliku(wynik.sciezka) == "0"
+
+
+def test_pierwsze_zlozenie_pelnego_zakonczonego_roku_z_obowiazkiem_ma_cel_jeden(baza):
+    cfg, conn = baza
+    _dodaj(conn)
+    wynik = _zapisz(cfg, conn, pierwsze_zlozenie=True)
+    assert wynik.cel_zlozenia == 1
+    assert _cel_w_pliku(wynik.sciezka) == "1"
+
+
+def test_pierwsze_zlozenie_odmawia_okres_czesciowy_bez_pliku(baza, tmp_path):
+    cfg, conn = baza
+    _dodaj(conn)
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        _zapisz(cfg, conn, od=date(2026, 1, 1), do=date(2026, 3, 31), pierwsze_zlozenie=True)
+    assert blad.value.kod == "ryczalt.pierwsze_zlozenie_niepelny_rok"
+    assert not any(tmp_path.rglob("JPK_EWP_*"))
+    assert _liczba(conn, "SELECT count(*) FROM dziennik_zdarzen WHERE operacja = 'ryczalt_jpk_ewp_zapisz'") == 0
+
+
+def test_pierwsze_zlozenie_odmawia_rok_jeszcze_niezakonczony(baza, tmp_path):
+    cfg, conn = baza
+    _dodaj(conn)
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        _zapisz(cfg, conn, pierwsze_zlozenie=True, dzisiaj=date(2026, 12, 31))
+    assert blad.value.kod == "ryczalt.pierwsze_zlozenie_rok_niezakonczony"
+    assert not any(tmp_path.rglob("JPK_EWP_*"))
+
+
+def test_pierwsze_zlozenie_odmawia_za_2026_bez_obowiazku_jpk_v7m(tmp_path):
+    """Za 2026 r. obowiązek mają tylko płatnicy JPK_V7M (VAT czynny, rozliczenie miesięczne)."""
+    cfg, conn = _zbuduj_baze(tmp_path, status_vat="zwolniony", czestotliwosc="kwartalna")
+    _dodaj(conn)
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        _zapisz(cfg, conn, pierwsze_zlozenie=True)
+    assert blad.value.kod == "ryczalt.pierwsze_zlozenie_bez_obowiazku"
+    assert not any(tmp_path.rglob("JPK_EWP_*"))
+
+
+def test_od_2027_obowiazek_dotyczy_kazdego_podatnika_ryczaltu(tmp_path):
+    cfg, conn = _zbuduj_baze(tmp_path, status_vat="zwolniony", czestotliwosc="kwartalna")
+    _dodaj(conn, data_uzyskania=date(2027, 3, 1), data_wpisu=date(2027, 3, 2), dzisiaj=date(2028, 1, 10))
+    wynik = _zapisz(cfg, conn, od=date(2027, 1, 1), do=date(2027, 12, 31), pierwsze_zlozenie=True, dzisiaj=date(2028, 1, 10))
+    assert _cel_w_pliku(wynik.sciezka) == "1"
+
+
+# --- korekta wpisu (HIGH 2) ---
+
+
+def test_korekta_zapisuje_ujemna_kwote_wskazuje_wpis_i_kopiuje_punkt(baza):
+    _cfg_, conn = baza
+    pierwotny = _dodaj(conn, kwota="1000", punkt="2", dowod="FV/1", data_uzyskania=date(2026, 3, 1))
+    korekta = _skoryguj(conn, pierwotny.id, kwota="250")
+    assert korekta.kwota == Decimal("-250.00")
+    assert korekta.korygowany_id == pierwotny.id
+    assert (korekta.punkt, korekta.stawka_procent) == (pierwotny.punkt, pierwotny.stawka_procent)
+    wiersz = conn.execute(
+        "SELECT kwota, korygowany_id FROM ryczalt_przychod WHERE id = ?", (korekta.id,)
+    ).fetchone()
+    assert tuple(wiersz) == ("-250.00", pierwotny.id)
+    assert _liczba(conn, "SELECT count(*) FROM dziennik_zdarzen WHERE operacja = 'ryczalt_przychod_skoryguj'") == 1
+
+
+def test_korekta_obniza_sume_roku_i_plik_niesie_ujemne_k_8(baza):
+    cfg, conn = baza
+    pierwotny = _dodaj(conn, kwota="1000", dowod="FV/1", data_uzyskania=date(2026, 3, 1))
+    _skoryguj(conn, pierwotny.id, kwota="250", data_uzyskania=date(2026, 3, 5))
+    assert uslugi_ryczalt.ewidencja(conn, 2026).suma == Decimal("750")
+    wynik = _zapisz(cfg, conn)
+    assert wynik.suma == Decimal("750")
+    korzen = etree.fromstring(wynik.sciezka.read_bytes())
+    assert korzen.findtext("jpk:EWPCtrl/jpk:SumaPrzychodow", namespaces=_NS) == "750.00"
+    assert [w.findtext("jpk:K_8", namespaces=_NS) for w in korzen.findall("jpk:EWPWiersz", namespaces=_NS)] == [
+        "1000.00",
+        "-250.00",
+    ]
+
+
+def test_korekta_ponad_pozostala_kwote_odmawia_a_rowna_pozostalej_przechodzi(baza):
+    _cfg_, conn = baza
+    pierwotny = _dodaj(conn, kwota="1000")
+    _skoryguj(conn, pierwotny.id, kwota="800")
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        _skoryguj(conn, pierwotny.id, kwota="201", dowod="KFV/2")
+    assert blad.value.kod == "ryczalt.korekta_ponad_wpis"
+    assert _liczba(conn, "SELECT count(*) FROM ryczalt_przychod") == 2
+    _skoryguj(conn, pierwotny.id, kwota="200", dowod="KFV/3")
+    assert uslugi_ryczalt.ewidencja(conn, 2026).suma == Decimal("0")
+
+
+def test_korekty_korekty_odmawia(baza):
+    _cfg_, conn = baza
+    pierwotny = _dodaj(conn, kwota="1000")
+    korekta = _skoryguj(conn, pierwotny.id, kwota="100")
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        _skoryguj(conn, korekta.id, kwota="10", dowod="KFV/2")
+    assert blad.value.kod == "ryczalt.korekta_korekty"
+
+
+def test_korekta_z_data_w_nastepnym_roku_trafia_do_pliku_tego_roku(tmp_path):
+    """Korekta przychodu 2026 wykryta w 2027 ma datę uzyskania z 2027 (K_3 zgodne ze
+    zdarzeniem). Wiersz trafia do pliku 2027, a plik 2026 go nie zawiera."""
+    cfg, conn = _zbuduj_baze(tmp_path)
+    pierwotny = _dodaj(conn, kwota="1000", dowod="FV/1", data_uzyskania=date(2026, 3, 1))
+    korekta = _skoryguj(conn, pierwotny.id, kwota="100", data_uzyskania=date(2027, 1, 4), data_wpisu=date(2027, 1, 4))
+    assert korekta.data_uzyskania == date(2027, 1, 4)
+    assert korekta.stawka_procent == pierwotny.stawka_procent
+    assert uslugi_ryczalt.ewidencja(conn, 2026).suma == Decimal("1000")
+    plik_2026 = _zapisz(cfg, conn, od=date(2026, 1, 1), do=date(2026, 12, 31))
+    assert plik_2026.suma == Decimal("1000")
+    assert plik_2026.liczba_wierszy == 1
+    plik_2027 = _zapisz(cfg, conn, od=date(2027, 1, 1), do=date(2027, 12, 31), dzisiaj=date(2028, 1, 10))
+    assert plik_2027.liczba_wierszy == 1
+    assert plik_2027.suma == Decimal("-100")
+    korzen = etree.fromstring(plik_2027.sciezka.read_bytes())
+    assert korzen.findtext("jpk:EWPWiersz/jpk:K_8", namespaces=_NS) == "-100.00"
+
+
+def test_korekta_przed_wpisem_odmawia_a_rowna_dacie_wpisu_przechodzi(baza):
+    _cfg_, conn = baza
+    pierwotny = _dodaj(conn, kwota="1000", data_uzyskania=date(2026, 3, 10))
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        _skoryguj(conn, pierwotny.id, kwota="10", data_uzyskania=date(2026, 3, 9), data_wpisu=date(2026, 3, 9))
+    assert blad.value.kod == "ryczalt.korekta_przed_wpisem"
+    assert _liczba(conn, "SELECT count(*) FROM ryczalt_przychod") == 1
+    korekta = _skoryguj(conn, pierwotny.id, kwota="10", data_uzyskania=date(2026, 3, 10), data_wpisu=date(2026, 3, 10))
+    assert korekta.data_uzyskania == date(2026, 3, 10)
+
+
+def test_pierwsze_zlozenie_liczy_obowiazek_wg_profilu_na_koniec_roku(tmp_path):
+    """Podatnik, który zaczął ryczałt 14.07.2026, nie ma profilu 1 stycznia. Obowiązek za
+    2026 r. ocenia się na koniec roku, więc plik CelZlozenia 1 przechodzi, o ile profil
+    z 31.12 to VAT czynny z miesięcznym rozliczeniem. Przed zmianą tu było brak_profilu."""
+    cfg, conn = _zbuduj_baze(tmp_path, obowiazuje_od=date(2026, 7, 14))
+    _dodaj(conn, data_uzyskania=date(2026, 7, 20), dowod="FV/1")
+    wynik = _zapisz(cfg, conn, pierwsze_zlozenie=True)
+    assert wynik.cel_zlozenia == 1
+    assert wynik.sciezka.name == "JPK_EWP_2026-01-01_2026-12-31_cel1.xml"
+
+
+def test_profil_zamkniety_przed_koncem_roku_nie_blokuje_pliku(tmp_path):
+    """Profil ryczałtowy zamknięty 30.09, a od 1.10 liniowy. Wpisy są tylko z czasu ryczałtu,
+    więc plik za rok (CelZlozenia 0) nie jest blokowany brakiem profilu na 1 stycznia
+    ani 31 grudnia: forma jest sprawdzana na dacie każdego wiersza."""
+    cfg, conn = _zbuduj_baze(tmp_path, obowiazuje_od=date(2026, 1, 1))
+    podatki_profil.zaplanuj_zmiane(
+        conn,
+        obowiazuje_od=date(2026, 10, 1),
+        forma_opodatkowania="liniowy",
+        status_vat="czynny",
+        czestotliwosc_jpk="miesieczna",
+        kod_urzedu_skarbowego="0202",
+        nazwa_urzedu="Urząd Skarbowy Testowy",
+        adres_urzedu="ul. Testowa 1",
+    )
+    _dodaj(conn, data_uzyskania=date(2026, 3, 1), dowod="FV/1")
+    wynik = _zapisz(cfg, conn)
+    assert wynik.liczba_wierszy == 1
+    assert wynik.cel_zlozenia == 0
+
+
+def test_wiersz_z_czasu_bez_ryczaltu_odmawia_pliku_przed_zapisem(tmp_path):
+    """Wpis z 10 marca 2026 zostaje w bazie, a profil zmieniono na liniowy od 1.03.2026
+    (retroaktywnie). Plik za rok ma wtedy odmówić `forma_nie_ryczalt`, bez pliku i wpisu."""
+    cfg, conn = _zbuduj_baze(tmp_path, obowiazuje_od=date(2026, 1, 1))
+    _dodaj(conn, data_uzyskania=date(2026, 3, 10), dowod="FV/1")
+    podatki_profil.zaplanuj_zmiane(
+        conn,
+        obowiazuje_od=date(2026, 3, 1),
+        forma_opodatkowania="liniowy",
+        status_vat="czynny",
+        czestotliwosc_jpk="miesieczna",
+        kod_urzedu_skarbowego="0202",
+        nazwa_urzedu="Urząd Skarbowy Testowy",
+        adres_urzedu="ul. Testowa 1",
+    )
+    with pytest.raises(PodatkiError) as blad:
+        _zapisz(cfg, conn)
+    assert blad.value.kod == "ryczalt.forma_nie_ryczalt"
+    assert not any(cfg.sciezka("biezace").rglob("JPK_EWP_*"))
+    assert _liczba(conn, "SELECT count(*) FROM dziennik_zdarzen WHERE operacja = 'ryczalt_jpk_ewp_zapisz'") == 0
+
+
+def test_korekta_nieistniejacego_wpisu_odmawia(baza):
+    _cfg_, conn = baza
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        _skoryguj(conn, 999, kwota="10")
+    assert blad.value.kod == "ryczalt.korekta_brak_wpisu"
+
+
+# --- znaki w numerze dowodu (LOW 4) i zapis pliku (LOW 5) ---
+
+
+def test_numer_dowodu_ze_znakiem_sterujacym_odmawia_przed_zapisem(baza):
+    _cfg_, conn = baza
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        _dodaj(conn, dowod="FV\x0b1")
+    assert blad.value.kod == "ryczalt.numer_dowodu_znak_niedozwolony"
+    assert _liczba(conn, "SELECT count(*) FROM ryczalt_przychod") == 0
+
+
+def test_blad_zapisu_pliku_daje_kod_bez_wpisu_w_dzienniku(baza):
+    """Na miejscu katalogu roku leży zwykły plik, więc `mkdir` rzuca `OSError`. Program ma
+    odpowiedzieć `PodatkiError` z kodem, bez wpisu w dzienniku dla pliku, którego nie ma."""
+    cfg, conn = baza
+    _dodaj(conn)
+    cfg.sciezka("biezace").mkdir(parents=True, exist_ok=True)
+    (cfg.sciezka("biezace") / "2026").write_text("nie katalog", encoding="utf-8")
+    with pytest.raises(PodatkiError) as blad:
+        _zapisz(cfg, conn)
+    assert blad.value.kod == "ryczalt.jpk_ewp_zapis"
+    assert _liczba(conn, "SELECT count(*) FROM dziennik_zdarzen WHERE operacja = 'ryczalt_jpk_ewp_zapisz'") == 0
+
+
+def test_lista_roku_wybiera_po_dacie_uzyskania_nie_wpisu(baza):
+    """Lista roku (`ewidencja`, CLI, okno, strona) filtruje po dacie uzyskania tak jak plik JPK.
+    Wpis z 31.12.2026 zapisany 15.01.2027 jest w roku 2026, a wpis z 4.01.2027 nie."""
+    _cfg_, conn = baza
+    _dodaj(
+        conn, kwota="100", dowod="FV/1", data_uzyskania=date(2026, 12, 31), data_wpisu=date(2027, 1, 15),
+        dzisiaj=date(2027, 1, 15),
+    )
+    _dodaj(
+        conn, kwota="200", dowod="FV/2", data_uzyskania=date(2027, 1, 4), data_wpisu=date(2027, 1, 15),
+        dzisiaj=date(2027, 1, 15),
+    )
+    lista_2026 = uslugi_ryczalt.ewidencja(conn, 2026)
+    lista_2027 = uslugi_ryczalt.ewidencja(conn, 2027)
+    assert [w.numer_dowodu for w in lista_2026.wiersze] == ["FV/1"]
+    assert lista_2026.suma == Decimal("100")
+    assert [w.numer_dowodu for w in lista_2027.wiersze] == ["FV/2"]

@@ -1,0 +1,183 @@
+"""Ekran „Ryczałt" na stronie: formularze i ewidencja, dopisanie przychodu i
+JPK_EWP(4). Mutacje dowodzą skutkiem (wiersz w bazie, dziennik, plik), nie kodem
+odpowiedzi. Odmowa punktu poza wersją zostaje w bazie bez wpisu; token
+jednorazowy nie dopisuje drugi raz."""
+
+from __future__ import annotations
+
+from datetime import date
+from decimal import Decimal
+
+import pytest
+
+from eliczydlo.podatki import profil as podatki_profil
+from eliczydlo.uslugi import ryczalt as uslugi_ryczalt
+from tests.conftest import kontekst_testowy
+from tests.web.mapa_pokrycia import pokrywa_mutacje
+from tests.web.pomocnicze_ekranow import liczba_dziennika
+
+TOKEN = "token-ryczalt-0123456789abcdef"
+TOKEN_KOREKTY = "token-korekta-0123456789abcdef"
+
+
+@pytest.fixture(autouse=True)
+def profil_ryczalt(baza_ksiegowa):
+    """Ryczałt wymaga profilu z formą `ryczalt`; bez niego usługa odmawia, nie zgaduje."""
+    podatki_profil.zapisz(
+        baza_ksiegowa,
+        obowiazuje_od=date(2025, 1, 1),
+        forma_opodatkowania="ryczalt",
+        status_vat="czynny",
+        czestotliwosc_jpk="miesieczna",
+        kod_urzedu_skarbowego="0202",
+        nazwa_urzedu="Urząd Skarbowy Testowy",
+        adres_urzedu="ul. Testowa 1",
+    )
+
+
+def _liczba(baza_ksiegowa, sql: str) -> int:
+    return int(baza_ksiegowa.execute(sql).fetchone()[0])
+
+
+def _przychod(klient, csrf: str, *, punkt: str = "1", kwota: str = "1000,00", token: str = TOKEN):
+    return klient.post(
+        "/ryczalt/przychod",
+        data={
+            "csrf": csrf,
+            "token_operacji": token,
+            "data": "2026-03-01",
+            "kwota": kwota,
+            "punkt": punkt,
+            "dowod": "FV/2026/1",
+        },
+    )
+
+
+def test_strona_pokazuje_formularze_ewidencje_i_punkty(klient, csrf_sesji):
+    odp = klient.get("/ryczalt")
+    assert odp.status_code == 200
+    assert 'action="/ryczalt/przychod"' in odp.text
+    assert 'action="/ryczalt/jpk-ewp"' in odp.text
+    assert "pkt 4 (program tego punktu nie przyjmuje)" in odp.text
+    assert "Ewidencja —" in odp.text
+
+
+@pokrywa_mutacje("dodaj_przychod_ryczalt")
+def test_post_przychodu_zapisuje_wiersz_ze_stawka_i_dziennik(klient, csrf_sesji, baza_ksiegowa, ustawienia):
+    odp = _przychod(klient, csrf_sesji)
+    assert odp.status_code == 200
+    assert "Zapisano przychód" in odp.text
+    assert "(pkt 1, stawka 17 %)" in odp.text
+    assert _liczba(baza_ksiegowa, "SELECT count(*) FROM ryczalt_przychod WHERE punkt = '1' AND stawka_procent = '17'") == 1
+    assert liczba_dziennika(ustawienia, "ryczalt_przychod_dodaj") == 1
+
+
+def test_punkt_poza_wersja_odmawia_i_nie_zapisuje(klient, csrf_sesji, baza_ksiegowa):
+    odp = _przychod(klient, csrf_sesji, punkt="4")
+    assert odp.status_code == 200
+    assert "Wpis nie został zapisany." in odp.text
+    assert _liczba(baza_ksiegowa, "SELECT count(*) FROM ryczalt_przychod") == 0
+
+
+def test_powtorne_wyslanie_tego_samego_tokenu_nie_dopisuje_drugi_raz(klient, csrf_sesji, baza_ksiegowa):
+    _przychod(klient, csrf_sesji)
+    _przychod(klient, csrf_sesji)
+    assert _liczba(baza_ksiegowa, "SELECT count(*) FROM ryczalt_przychod") == 1
+
+
+@pokrywa_mutacje("zapisz_jpk_ewp")
+def test_post_jpk_zapisuje_plik_i_dziennik(klient, csrf_sesji, baza_ksiegowa, ustawienia):
+    uslugi_ryczalt.dodaj_przychod(
+        baza_ksiegowa,
+        kontekst=kontekst_testowy(),
+        data_uzyskania=date(2026, 3, 1),
+        kwota=Decimal("1000"),
+        punkt="1",
+        numer_dowodu="FV/2026/1",
+        data_wpisu=date(2026, 3, 2),
+        dzisiaj=date(2027, 1, 10),
+    )
+    odp = klient.post(
+        "/ryczalt/jpk-ewp",
+        data={"csrf": csrf_sesji, "token_operacji": TOKEN, "od": "2026-01-01", "do": "2026-12-31"},
+    )
+    assert odp.status_code == 200
+    assert "JPK_EWP(4) zapisany jako JPK_EWP_2026-01-01_2026-12-31_cel0.xml" in odp.text
+    plik = ustawienia.cfg.sciezka("biezace") / "2026" / "jpk" / "JPK_EWP_2026-01-01_2026-12-31_cel0.xml"
+    assert plik.is_file()
+    assert liczba_dziennika(ustawienia, "ryczalt_jpk_ewp_zapisz") == 1
+
+
+@pokrywa_mutacje("skoryguj_przychod_ryczalt")
+def test_post_korekty_zapisuje_ujemny_wiersz_wskazujacy_wpis_i_dziennik(
+    klient, csrf_sesji, baza_ksiegowa, ustawienia
+):
+    _przychod(klient, csrf_sesji, kwota="1000,00")
+    nr = _liczba(baza_ksiegowa, "SELECT id FROM ryczalt_przychod")
+    odp = klient.post(
+        "/ryczalt/korekta",
+        data={
+            "csrf": csrf_sesji,
+            "token_operacji": TOKEN_KOREKTY,
+            "nr": str(nr),
+            "data": "2026-03-05",
+            "kwota": "250,00",
+            "dowod": "KFV/2026/1",
+        },
+    )
+    assert odp.status_code == 200
+    assert "Zapisano korektę" in odp.text
+    assert (
+        _liczba(
+            baza_ksiegowa,
+            f"SELECT count(*) FROM ryczalt_przychod WHERE kwota = '-250.00' AND korygowany_id = {nr}",
+        )
+        == 1
+    )
+    assert liczba_dziennika(ustawienia, "ryczalt_przychod_skoryguj") == 1
+
+
+def test_korekta_ponad_wpis_odmawia_i_nie_zapisuje(klient, csrf_sesji, baza_ksiegowa):
+    _przychod(klient, csrf_sesji, kwota="1000,00")
+    nr = _liczba(baza_ksiegowa, "SELECT id FROM ryczalt_przychod")
+    odp = klient.post(
+        "/ryczalt/korekta",
+        data={
+            "csrf": csrf_sesji,
+            "token_operacji": TOKEN_KOREKTY,
+            "nr": str(nr),
+            "data": "2026-03-05",
+            "kwota": "1000,01",
+            "dowod": "KFV/2026/1",
+        },
+    )
+    assert odp.status_code == 200
+    assert "przekracza to, co zostało z wpisu" in odp.text
+    assert _liczba(baza_ksiegowa, "SELECT count(*) FROM ryczalt_przychod") == 1
+
+
+def test_jpk_pierwsze_zlozenie_okres_czesciowy_odmawia_bez_pliku(klient, csrf_sesji, ustawienia):
+    odp = klient.post(
+        "/ryczalt/jpk-ewp",
+        data={
+            "csrf": csrf_sesji,
+            "token_operacji": TOKEN,
+            "od": "2026-01-01",
+            "do": "2026-03-31",
+            "pierwsze_zlozenie": "on",
+        },
+    )
+    assert odp.status_code == 200
+    assert "obejmuje cały rok podatkowy" in odp.text
+    assert liczba_dziennika(ustawienia, "ryczalt_jpk_ewp_zapisz") == 0
+
+
+def test_jpk_okres_bez_wpisow_odmawia_bez_pliku(klient, csrf_sesji, ustawienia):
+    odp = klient.post(
+        "/ryczalt/jpk-ewp",
+        data={"csrf": csrf_sesji, "token_operacji": TOKEN, "od": "2026-01-01", "do": "2026-12-31"},
+    )
+    assert odp.status_code == 200
+    assert "nie ma żadnego wpisu ewidencji" in odp.text
+    assert liczba_dziennika(ustawienia, "ryczalt_jpk_ewp_zapisz") == 0
+    assert not (ustawienia.cfg.sciezka("biezace") / "2026" / "jpk").exists()
