@@ -150,9 +150,13 @@ def test_d2_dra_pelny_zus_bez_zbiegu_sierpien_2026(
     conn.close()
 
     x = wynik.xml
+    # Dochód zero minus odliczone składki społeczne daje ujemne
+    # dochod_podstawy; podstawa wymiaru spada na minimum (art. 81b ust. 2
+    # ryczałtówki: dochód pomniejszony o składki społeczne, nie niższy niż
+    # 60% prognozy), więc zdrowotna i tak wychodzi 432,54 zł.
     assert (wynik.forma, wynik.dochod_podstawy, wynik.podstawa, wynik.skladka) == (
         "liniowy",
-        Decimal("0.00"),
+        Decimal("-1788.29"),
         Decimal("4806.00"),
         Decimal("432.54"),
     )
