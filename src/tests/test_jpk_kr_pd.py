@@ -472,6 +472,38 @@ def test_okres_dluzszy_niz_rok_odmawia_bez_pliku_i_bez_wpisu(spolka_jpk):
     _odmowa_bez_skutku(cfg, conn, okres_id, "ksiegi.jpk_kr_pd_okres_dluzszy_niz_rok")
 
 
+def _dokument_z_nip(conn, nip: str) -> int:
+    """Dokument sprzedaży z NIP-em kontrahenta, wstawiony wprost (jak w `test_ksiegi_dekretacja`)."""
+    cur = conn.execute(
+        "INSERT INTO dokument (rodzaj, numer_dokumentu, kontrahent_nip, sciezka, zrodlo, data_dokumentu) "
+        "VALUES ('faktura_sprzedazy', 'FV/2026/1', ?, '20_BIEZACE/FV_2026_1.xml', 'wystawienie', '2026-03-10')",
+        (nip,),
+    )
+    conn.commit()
+    return int(cur.lastrowid or 0)
+
+
+def test_nip_kontrahenta_spoza_wzorca_odmawia_bez_pliku_i_bez_wpisu(spolka_jpk):
+    # NIP z zerem na początku nie jest polskim NIP-em wg TNrNIP. Odmowa ma wskazać dekret.
+    cfg, conn, okres_id = spolka_jpk
+    dokument_id = _dokument_z_nip(conn, "0123456789")
+    ksiegi.zaksieguj_dekret(
+        conn,
+        kontekst=kontekst_testowy(_KONTEKST_TESTU),
+        data_operacji=date(_ROK, 3, 10),
+        data_zaksiegowania=date(_ROK, 3, 10),
+        opis="Zakup od kontrahenta",
+        pozycje=[
+            PozycjaDekretu(konto_numer="400", strona="Wn", kwota=Decimal("123.00")),
+            PozycjaDekretu(konto_numer="100", strona="Ma", kwota=Decimal("123.00")),
+        ],
+        dokument_id=dokument_id,
+    )
+    ksiegi.zamknij_okres(conn, kontekst=kontekst_testowy(_KONTEKST_TESTU), okres_id=okres_id)
+    _potwierdz_wszystkie_zera(cfg, conn, okres_id)
+    _odmowa_bez_skutku(cfg, conn, okres_id, "ksiegi.jpk_kr_pd_nip_kontrahenta_zly")
+
+
 def test_zera_bez_potwierdzenia_odmawiaja_bez_pliku_i_bez_wpisu(spolka_jpk):
     cfg, conn, okres_id = spolka_jpk
     _dodaj_dekrety_testowe(conn, kontekst_testowy(_KONTEKST_TESTU))

@@ -132,7 +132,6 @@ OSTRZEZENIE_AMORTYZACJA = (
 
 _MAX_OPIS_DEKRETU = 512
 _MAX_OPIS_ZAPISU = 512
-_MAX_TEKST = 256
 _STATUSY_SQL = ", ".join("?" for _ in STATUSY_W_KSIEGACH)
 _RODZAJ_DOWODU: dict[str, str] = {
     "faktura_sprzedazy": "Faktura",
@@ -141,7 +140,9 @@ _RODZAJ_DOWODU: dict[str, str] = {
     "upo": "Potwierdzenie UPO",
     "inny": "Inny dokument",
 }
-_WZOR_NIP = re.compile(r"^[0-9]{10}$")
+#: Polski NIP wg `TNrNIP` z XSD. Prostsze `[0-9]{10}` przepuściłoby NIP z zerem
+#: na początku, którego schemat nie przyjmuje.
+_WZOR_NIP_PL = re.compile(r"[1-9]((\d[1-9])|([1-9]\d))\d{7}")
 _WZOR_KSEF = re.compile(
     r"([1-9]((\d[1-9])|([1-9]\d))\d{7}|M\d{9}|[A-Z]{3}\d{7})-(20[2-9][0-9]|2[1-9][0-9]{2}|[3-9][0-9]{3})"
     r"(0[1-9]|1[0-2])(0[1-9]|[1-2][0-9]|3[0-1])-([0-9A-F]{6})-?([0-9A-F]{6})-([0-9A-F]{2})"
@@ -486,6 +487,12 @@ def _dekret_kr(glowny: sqlite3.Row, grupa: list[sqlite3.Row], numer: int, zaksie
         d_5 = _RODZAJ_DOWODU.get(str(glowny["dok_rodzaj"]), "Inny dokument")
         d_7 = date.fromisoformat(str(glowny["data_dokumentu"]))
         kontrahent = glowny["kontrahent_nip"]
+        if kontrahent and not _WZOR_NIP_PL.fullmatch(str(kontrahent)):
+            raise _odmow(
+                f"Dekret nr {numer} ma kontrahenta z NIP „{kontrahent}”, który nie jest polskim NIP "
+                "(10 cyfr, wzorzec TNrNIP). Numer zagraniczny wymaga kodu kraju, którego program nie ma.",
+                "nip_kontrahenta_zly",
+            )
         zrodlo = str(glowny["zrodlo"])
         nr_ksef = glowny["nr_ksef"]
         if nr_ksef and not _WZOR_KSEF.fullmatch(str(nr_ksef)):
