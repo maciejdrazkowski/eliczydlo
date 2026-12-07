@@ -493,6 +493,35 @@ def _limit_roku_poprzedniego(cfg: Konfiguracja, rok: int) -> Decimal:
     return _limit_w_proporcji(limit_roku(rok), cfg.data_rozpoczecia, rok)
 
 
+def utrata_z_roku_poprzedniego(
+    cfg: Konfiguracja, conn: sqlite3.Connection, *, rok: int, dzisiaj: date
+) -> UtrataPrawaWRoku | None:
+    """Zwolnienie z art. 113 ust. 1 nie przysługuje w `rok`, bo suma roku `rok - 1`
+    przekroczyła limit (ust. 1 i 11). Jedno źródło dla licznika, statusu na dzień,
+    ostrzeżenia przy fakturze, skrzynki i osi progu.
+
+    Dla podatnika czynnego na `dzisiaj` zwraca `None`: jego zwolnienie już nie
+    działa. Brak stawek roku poprzedniego też `None`, a nie zgadywany wynik."""
+    status = podatki_profil.status_vat_biezacy(cfg, conn, dzisiaj)
+    if status == "czynny" or cfg.data_rozpoczecia.year > rok - 1:
+        return None
+    try:
+        limit_poprzedni = _limit_roku_poprzedniego(cfg, rok - 1)
+        suma_poprzednia = _suma(_wiersze_roku(conn, rok - 1))
+    except PodatkiError as blad:
+        if blad.kod != _KOD_BRAK_STAWEK:
+            raise
+        return None
+    if suma_poprzednia <= limit_poprzedni:
+        return None
+    return UtrataPrawaWRoku(
+        rok=rok,
+        rok_utraty=rok - 1,
+        suma=suma_poprzednia,
+        limit=limit_poprzedni,
+    )
+
+
 def licznik(
     cfg: Konfiguracja, conn: sqlite3.Connection, *, rok: int, dzisiaj: date
 ) -> LicznikZwolnienia | UtrataPrawaWRoku | NieustalonaUtrata | None:
@@ -506,23 +535,10 @@ def licznik(
     Dla czynnego dziś podatnika zwraca tylko utratę w roku: jego zwolnienie już
     nie działa, więc licznik zużycia byłby pozorem. Status czytany przez
     `podatki.profil.status_vat_biezacy` na `dzisiaj`."""
-    status = podatki_profil.status_vat_biezacy(cfg, conn, dzisiaj)
-    czynny = status == "czynny"
-    if not czynny and cfg.data_rozpoczecia.year <= rok - 1:
-        try:
-            limit_poprzedni = _limit_roku_poprzedniego(cfg, rok - 1)
-            suma_poprzednia = _suma(_wiersze_roku(conn, rok - 1))
-        except PodatkiError as blad:
-            if blad.kod != _KOD_BRAK_STAWEK:
-                raise
-        else:
-            if suma_poprzednia > limit_poprzedni:
-                return UtrataPrawaWRoku(
-                    rok=rok,
-                    rok_utraty=rok - 1,
-                    suma=suma_poprzednia,
-                    limit=limit_poprzedni,
-                )
+    utrata_poprzednia = utrata_z_roku_poprzedniego(cfg, conn, rok=rok, dzisiaj=dzisiaj)
+    if utrata_poprzednia is not None:
+        return utrata_poprzednia
+    czynny = podatki_profil.status_vat_biezacy(cfg, conn, dzisiaj) == "czynny"
     try:
         dane = _rok(cfg, conn, rok)
     except PodatkiError as blad:
@@ -546,6 +562,11 @@ def status_vat_na_dzien(cfg: Konfiguracja, conn: sqlite3.Connection, dzien: date
     `utrata` (zwolnienie straciło moc, a VAT-R nie była zgłoszona przed dniem
     utraty) i `nieustalony` (program nie wie, czym firma była w tym dniu).
     Bez utraty w roku wynik to status z profilu na `dzien`."""
+    utrata_poprzednia = utrata_z_roku_poprzedniego(
+        cfg, conn, rok=dzien.year, dzisiaj=date.today()
+    )
+    if utrata_poprzednia is not None:
+        return _status_po_utracie_z_roku_poprzedniego(cfg, conn, dzien)
     try:
         dane = _rok(cfg, conn, dzien.year)
     except PodatkiError as blad:
@@ -553,6 +574,27 @@ def status_vat_na_dzien(cfg: Konfiguracja, conn: sqlite3.Connection, dzien: date
             raise
         return podatki_profil.status_vat_biezacy(cfg, conn, dzien)
     return _status_na_dzien(cfg, conn, dzien, dane)
+
+
+def _status_po_utracie_z_roku_poprzedniego(
+    cfg: Konfiguracja, conn: sqlite3.Connection, dzien: date
+) -> str:
+    """Status w roku po utracie zwolnienia z roku poprzedniego (art. 113 ust. 1 i 11).
+
+    Zwolnienie nie przysługuje przez cały rok (nie tylko od 1 stycznia), więc status
+    na `dzien` to status z profilu obowiązującego tego dnia: `czynny`, gdy VAT
+    obowiązuje, a w pozostałych przypadkach `utrata` (zwolnienia nie ma, a VAT-R
+    nie była zgłoszona przed dniem utraty, art. 96 ust. 5 pkt 2). Brak profilu
+    obejmującego `dzien` to `nieustalony`: program nie wie, czym firma była."""
+    try:
+        profil = podatki_profil.obowiazujacy(conn, dzien)
+    except PodatkiError as blad:
+        if blad.kod != "podatki.brak_profilu":
+            raise
+        return "nieustalony"
+    if profil.status_vat == "czynny":
+        return "czynny"
+    return "utrata"
 
 
 def _status_na_dzien(cfg: Konfiguracja, conn: sqlite3.Connection, dzien: date, dane: _Rok) -> str:
@@ -591,6 +633,38 @@ def poziom_tekstem(poziom: str) -> str:
     }[poziom]
 
 
+def _ostrzezenie_po_utracie_z_roku_poprzedniego(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    dzien: date,
+    utrata: UtrataPrawaWRoku,
+) -> tuple[str, ...]:
+    """Ostrzeżenie dla faktury zwolnionej w roku po utracie zwolnienia z roku
+    poprzedniego. Pada po wystawieniu: faktura bez VAT już trafiła do KSeF, więc
+    tekst mówi, co z nią zrobić (korekta z VAT), a nie co zrobić przed wystawieniem."""
+    status = _status_po_utracie_z_roku_poprzedniego(cfg, conn, dzien)
+    if status == "czynny":
+        return (
+            f"Zwolnienie z VAT nie przysługuje w {dzien.year} r.: suma {dzien.year - 1} r. "
+            f"({formatuj_kwote(utrata.suma)} z {formatuj_kwote(utrata.limit)} zł) przekroczyła "
+            "limit (art. 113 ust. 1 i 11 ustawy o VAT). Profil ma VAT od 1 stycznia, więc "
+            "ta sprzedaż ma VAT.",
+        )
+    if status == "nieustalony":
+        return (
+            f"Nie wiadomo, czym firma była 1 stycznia {dzien.year} r.: suma {dzien.year - 1} r. "
+            "przekroczyła limit, a żaden profil nie obejmuje tego dnia. Sprawdź profil, "
+            "zanim uznasz fakturę bez VAT za poprawną.",
+        )
+    return (
+        f"Zwolnienie z VAT nie przysługuje w {dzien.year} r.: suma {dzien.year - 1} r. "
+        f"({formatuj_kwote(utrata.suma)} z {formatuj_kwote(utrata.limit)} zł) przekroczyła "
+        "limit (art. 113 ust. 1 i 11 ustawy o VAT), a VAT-R nie była zgłoszona przed "
+        "1 stycznia (art. 96 ust. 5 pkt 2). Ta sprzedaż nie może być wystawiona bez VAT: "
+        "wystawiona bez VAT trafiła już do KSeF, więc trzeba ją skorygować z VAT.",
+    )
+
+
 def ostrzezenia_dla_faktury(cfg: Konfiguracja, conn: sqlite3.Connection, dane: DaneFaktury) -> tuple[str, ...]:
     """Ostrzeżenia przed wystawieniem faktury w trybie `zwolniony_113`.
 
@@ -604,6 +678,11 @@ def ostrzezenia_dla_faktury(cfg: Konfiguracja, conn: sqlite3.Connection, dane: D
     dzien = podatki_momenty.data_obowiazku_vat(
         wykonanie, dane.data_wystawienia, usluga_budowlana=dane.usluga_budowlana
     )
+    utrata_poprzednia = utrata_z_roku_poprzedniego(
+        cfg, conn, rok=dzien.year, dzisiaj=date.today()
+    )
+    if utrata_poprzednia is not None:
+        return _ostrzezenie_po_utracie_z_roku_poprzedniego(cfg, conn, dzien, utrata_poprzednia)
     try:
         rok = _rok(cfg, conn, dzien.year)
     except PodatkiError as blad:

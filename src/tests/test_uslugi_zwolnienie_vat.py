@@ -1019,3 +1019,95 @@ def test_z_ostrzezeniami_limitu_zbiera_ostrzezenie_przed_wysylka(conn, tmp_path:
     zbuduj("FV/2026/2")
     assert len(ostrzezenia) == 1
     assert "241000,00 z 240000,00 zł" in ostrzezenia[0]
+
+
+# --- utrata z roku poprzedniego (art. 113 ust. 1 i 11) ----------------------
+
+
+def _profil_czynny_od(conn: sqlite3.Connection, od: date) -> None:
+    podatki_profil.zapisz(
+        conn,
+        obowiazuje_od=od,
+        forma_opodatkowania="skala",
+        status_vat="czynny",
+        czestotliwosc_jpk="miesieczna",
+        kod_urzedu_skarbowego="2213",
+        nazwa_urzedu="Urząd Skarbowy Testowy",
+        adres_urzedu="ul. Testowa 1, 00-001 Testowo",
+    )
+
+
+def test_przejscie_roku_status_utrata_od_1_stycznia(conn, tmp_path: Path):
+    # Suma 2025 r. 250 000,00 zł > 240 000,00 zł: zwolnienie nie przysługuje od
+    # 1.01.2026 (art. 113 ust. 1 i 11). Profil zwolniony, VAT-R nie zgłoszona:
+    # status na 2.01.2026 to `utrata`, nie `zwolniony` z profilu.
+    _profil_zwolniony(conn, od=date(2025, 1, 1))
+    _sprzedaz(conn, "23", "250000.00", numer="FV/2025/1", data="2025-09-05")
+    cfg = _cfg(tmp_path, data_rozpoczecia=date(2024, 1, 1))
+    assert zwolnienie_vat.status_vat_na_dzien(cfg, conn, date(2026, 1, 2)) == "utrata"
+
+
+def test_przejscie_roku_faktura_zwolniona_2_stycznia_ma_ostrzezenie(conn, tmp_path: Path):
+    # Ta sama sytuacja co wyżej: faktura zwolniona z dnia 2.01.2026 podlega VAT.
+    # Ostrzeżenie pada po wystawieniu, więc mówi, że korekta z VAT jest potrzebna.
+    _profil_zwolniony(conn, od=date(2025, 1, 1))
+    _sprzedaz(conn, "23", "250000.00", numer="FV/2025/1", data="2025-09-05")
+    cfg = _cfg(tmp_path, data_rozpoczecia=date(2024, 1, 1))
+    ostrzezenia = zwolnienie_vat.ostrzezenia_dla_faktury(
+        cfg, conn, _faktura_do_ostrzezenia(date(2026, 1, 2), "1000.00")
+    )
+    assert len(ostrzezenia) == 1
+    assert "nie przysługuje w 2026 r." in ostrzezenia[0]
+    assert "250 000,00" in ostrzezenia[0]
+    assert "skorygować z VAT" in ostrzezenia[0]
+
+
+def test_przejscie_roku_bez_utraty_nie_ostrzega_2_stycznia(conn, tmp_path: Path):
+    # Suma 2025 r. 200 000,00 zł <= 240 000,00 zł: zwolnienie działa w 2026 r.,
+    # więc faktura zwolniona 2.01.2026 bez ostrzeżenia o utracie.
+    _profil_zwolniony(conn, od=date(2025, 1, 1))
+    _sprzedaz(conn, "23", "200000.00", numer="FV/2025/1", data="2025-09-05")
+    cfg = _cfg(tmp_path, data_rozpoczecia=date(2024, 1, 1))
+    assert zwolnienie_vat.status_vat_na_dzien(cfg, conn, date(2026, 1, 2)) == "zwolniony"
+    assert zwolnienie_vat.ostrzezenia_dla_faktury(
+        cfg, conn, _faktura_do_ostrzezenia(date(2026, 1, 2), "1000.00")
+    ) == ()
+
+
+def test_przejscie_roku_czynny_od_1_stycznia_status_czynny(conn, tmp_path: Path):
+    # Suma 2025 r. ponad progiem, ale profil VAT obowiązuje od 1.01.2026: status
+    # na 2.01.2026 to `czynny` (zgłoszenie przed dniem utraty), nie `utrata`.
+    _profil_zwolniony(conn, od=date(2025, 1, 1))
+    _profil_czynny_od(conn, date(2026, 1, 1))
+    _sprzedaz(conn, "23", "250000.00", numer="FV/2025/1", data="2025-09-05")
+    cfg = _cfg(tmp_path, data_rozpoczecia=date(2024, 1, 1))
+    assert zwolnienie_vat.status_vat_na_dzien(cfg, conn, date(2026, 1, 2)) == "czynny"
+
+
+def test_przejscie_roku_suma_2026_daje_utrate_od_2027(conn, tmp_path: Path):
+    # Suma 2026 r. 250 000,00 zł przekracza limit 5.09.2026 (art. 113 ust. 5): od
+    # tej dnia faktura z VAT, a zwolnienie nie działa w 2027 r. (ust. 11 i ust. 1).
+    # Faktura zwolniona 2.01.2027 dostaje ostrzeżenie o utracie z roku poprzedniego.
+    _profil_zwolniony(conn, od=date(2026, 1, 1))
+    _sprzedaz(conn, "23", "250000.00", numer="FV/2026/1", data="2026-09-05")
+    cfg = _cfg(tmp_path, data_rozpoczecia=date(2025, 1, 1))
+    ostrzezenia_2026 = zwolnienie_vat.ostrzezenia_dla_faktury(
+        cfg, conn, _faktura_do_ostrzezenia(date(2026, 12, 31), "1000.00")
+    )
+    assert all("nie przysługuje w 2027 r." not in o for o in ostrzezenia_2026)
+    ostrzezenia = zwolnienie_vat.ostrzezenia_dla_faktury(
+        cfg, conn, _faktura_do_ostrzezenia(date(2027, 1, 2), "1000.00")
+    )
+    assert len(ostrzezenia) == 1
+    assert "nie przysługuje w 2027 r." in ostrzezenia[0]
+
+
+def test_utrata_z_roku_poprzedniego_status_idzie_za_profilem_dnia(conn, tmp_path: Path):
+    # Utrata z 2025 r. (suma 250 000,00 zł). Profil zwolniony do 14.09.2026, potem
+    # czynny od 15.09.2026: status to profil dnia, nie stały `utrata` z 1 stycznia.
+    _profil_zwolniony(conn, od=date(2025, 1, 1))
+    _profil_czynny_od(conn, date(2026, 9, 15))
+    _sprzedaz(conn, "23", "250000.00", numer="FV/2025/1", data="2025-09-05")
+    cfg = _cfg(tmp_path, data_rozpoczecia=date(2024, 1, 1))
+    assert zwolnienie_vat.status_vat_na_dzien(cfg, conn, date(2026, 8, 31)) == "utrata"
+    assert zwolnienie_vat.status_vat_na_dzien(cfg, conn, date(2026, 9, 15)) == "czynny"
