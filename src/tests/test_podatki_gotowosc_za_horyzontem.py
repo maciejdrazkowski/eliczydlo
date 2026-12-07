@@ -137,8 +137,12 @@ def test_inwentarz_pokazuje_dokad_siegaja_zakodowane_przepisy():
     """Pytanie zadawane w sierpniu 2027: co trzeba zdobyć przed styczniem
     2028."""
     stany = {s.klucz: s for s in rejestr_regul.inwentarz(LUTY_2028)}
-    assert set(stany) == set(rejestr_regul.klucze_regul()), (
-        "inwentarz pomijający klucz byłby inwentarzem, który uspokaja"
+    # Inwentarz pomija wyłącznie klucze z zakresem WEZWANIA (odsetki z okien
+    # półrocznych, których rok kalendarzowy nie domknie). Pominięcie czegokolwiek
+    # innego byłoby cichą dziurą, która uspokaja.
+    pominiete = set(rejestr_regul.klucze_regul()) - set(stany)
+    assert pominiete == {rejestr_regul.ODSETEKI_HANDLOWE_STOPA}, (
+        "inwentarz może pominąć wyłącznie klucz z zakresem WEZWANIA"
     )
 
     minimum = stany[rejestr_regul.SKLADKA_ZDROWOTNA_MINIMUM]
