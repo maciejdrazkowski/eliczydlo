@@ -2174,7 +2174,7 @@ def ustaw_date_dokumentu(
     kontekst: Kontekst,
 ) -> None:
     uslugi_dokumenty.ustaw_date(
-        conn, dokument_id, data_dokumentu=data_dokumentu, kontekst=kontekst
+        cfg, conn, dokument_id, data_dokumentu=data_dokumentu, kontekst=kontekst
     )
 
 

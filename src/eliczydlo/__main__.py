@@ -3902,6 +3902,7 @@ def _polecenie_dokumenty_ustaw_date(args: argparse.Namespace) -> int:
     try:
         _date.fromisoformat(args.data)
         uslugi_dokumenty.ustaw_date(
+            cfg,
             conn,
             args.id,
             data_dokumentu=args.data,

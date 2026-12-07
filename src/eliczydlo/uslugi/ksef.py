@@ -32,6 +32,7 @@ from eliczydlo.core.kontekst import Kontekst, ustaw
 from eliczydlo.core.transakcja import transakcja
 from eliczydlo.faktury.wystaw import PRZYPADKI_OFFLINE
 from eliczydlo.kpir import zamkniecie as kpir_zamkniecie
+from eliczydlo.uslugi.zamkniecie_okresu import czy_miesiac_zamkniety
 from eliczydlo.ksef import dosylka as ksef_dosylka
 from eliczydlo.ksef import proba as ksef_proba
 from eliczydlo.ksef import pull as ksef_pull
@@ -472,7 +473,7 @@ def _odswiez_eksport_po_decyzji(
 
 
 def _faktura_zakupu_do_pominiecia(
-    conn: sqlite3.Connection, faktura_id: int
+    cfg: Konfiguracja, conn: sqlite3.Connection, faktura_id: int
 ) -> sqlite3.Row:
     """Odczyt faktury i DWIE bramki wspólne obu kierunkom decyzji.
 
@@ -497,7 +498,7 @@ def _faktura_zakupu_do_pominiecia(
             f"Nie ma faktury zakupu id={faktura_id} w bazie.", kod="ksef.pominiecie_faktury_zakupu")
 
     okres = str(faktura["data_wystawienia"])[:7]
-    if kpir_zamkniecie.czy_zamkniety(conn, okres):
+    if czy_miesiac_zamkniety(cfg, conn, okres):
         raise KsefError(
             f"Miesiąc {okres} jest zamknięty — decyzji o fakturze "
             f"{faktura['numer_faktury']} (id={faktura_id}) nie wolno teraz "
@@ -545,7 +546,7 @@ def pomin_fakture_zakupu(
 
     with operacja(conn, kontekst):
         with transakcja(conn):
-            faktura = _faktura_zakupu_do_pominiecia(conn, faktura_id)
+            faktura = _faktura_zakupu_do_pominiecia(cfg, conn, faktura_id)
             if faktura["status_ksiegowania"] == "zaksiegowana":
                 raise KsefError(
                     f"Faktura {faktura['numer_faktury']} (id={faktura_id}) jest już "
@@ -633,7 +634,7 @@ def cofnij_pominiecie(
     AKTUALNY, nie tylko moment decyzji."""
     with operacja(conn, kontekst):
         with transakcja(conn):
-            faktura = _faktura_zakupu_do_pominiecia(conn, faktura_id)
+            faktura = _faktura_zakupu_do_pominiecia(cfg, conn, faktura_id)
             wiersz = conn.execute(
                 "SELECT id, powod FROM pominiecie_faktury_zakupu "
                 "WHERE faktura_zakupu_id = ?",
