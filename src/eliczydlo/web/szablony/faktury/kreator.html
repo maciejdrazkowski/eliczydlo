@@ -31,12 +31,22 @@
     <div class="karta-naglowek"><h2 id="h-nabywca">Nabywca</h2></div>
     <div class="formularz-kolumny">
       <div class="pole">
-        <label for="nabywca_nip">NIP nabywcy</label>
-        <input type="text" id="nabywca_nip" name="nabywca_nip" inputmode="numeric" value="{{ nip }}" list="lista-kontrahentow" autocomplete="off" data-wypelnij="nabywca_nazwa" required>
+        <label for="nabywca_nip">Identyfikator nabywcy (NIP, numer VAT UE albo identyfikator spoza UE)</label>
+        <input type="text" id="nabywca_nip" name="nabywca_nip" value="{{ nip }}" list="lista-kontrahentow" autocomplete="off" data-wypelnij="nabywca_nazwa" required>
         <datalist id="lista-kontrahentow">
           {% for k in kontrahenci %}<option value="{{ k.nip }}" label="{{ k.nazwa }}" data-nazwa="{{ k.nazwa }}"></option>{% endfor %}
         </datalist>
       </div>
+      <div class="pole">
+        <label for="nabywca_kraj">Kraj nabywcy (kod ISO, np. PL albo DE)</label>
+        <input type="text" id="nabywca_kraj" name="nabywca_kraj" maxlength="2" value="{{ p.nabywca_kod_kraju }}" required>
+      </div>
+      <fieldset class="pole wybor-segmenty">
+        <legend>Rodzaj identyfikatora nabywcy</legend>
+        <div class="segmenty-radio">
+          {% for r in rodzaje_id %}<label><input type="radio" name="nabywca_rodzaj_id" value="{{ r.wartosc }}"{% if r.wartosc == p.nabywca_rodzaj_id %} checked{% endif %} required><span>{{ r.etykieta }}</span></label>{% endfor %}
+        </div>
+      </fieldset>
       <div class="pole">
         <label for="nabywca_nazwa">Nazwa</label>
         <input type="text" id="nabywca_nazwa" name="nabywca_nazwa" value="{{ p.nabywca_nazwa }}" required>
@@ -70,6 +80,30 @@
       <div class="pole">
         <label for="data_sprzedazy">Data sprzedaży</label>
         <input type="date" id="data_sprzedazy" name="data_sprzedazy" value="{{ p.data_sprzedazy }}" required>
+      </div>
+      <div class="pole">
+        <label for="waluta">Waluta faktury (kod ISO; PLN dla faktury krajowej)</label>
+        <input type="text" id="waluta" name="waluta" maxlength="3" value="{{ p.waluta }}" required>
+      </div>
+      <div class="pole">
+        <label for="kurs_vat">Kurs VAT, art. 31a (kurs)</label>
+        <input type="text" id="kurs_vat" name="kurs_vat" inputmode="decimal" value="{{ p.kurs_vat }}" placeholder="np. 4,2500">
+        <label for="tabela_vat">Tabela NBP, kurs VAT</label>
+        <input type="text" id="tabela_vat" name="tabela_vat" value="{{ p.tabela_vat }}" placeholder="np. 172/A/NBP/2026">
+        <label for="data_publikacji_vat">Data publikacji tabeli, kurs VAT</label>
+        <input type="date" id="data_publikacji_vat" name="data_publikacji_vat" value="{{ p.data_publikacji_vat }}">
+        <button type="button" hx-post="/faktury-sprzedaz/kurs-nbp" hx-target="#wynik-kurs-nbp" hx-include="closest form" hx-vals='{"rodzaj": "vat", "token_kurs_nbp": "{{ token_kurs_nbp }}"}'>Pobierz kurs VAT z NBP</button>
+      </div>
+      <div class="pole">
+        <label for="kurs_pit">Kurs KPiR, art. 11a PIT (kurs)</label>
+        <input type="text" id="kurs_pit" name="kurs_pit" inputmode="decimal" value="{{ p.kurs_pit }}" placeholder="np. 4,2600">
+        <label for="tabela_pit">Tabela NBP, kurs KPiR</label>
+        <input type="text" id="tabela_pit" name="tabela_pit" value="{{ p.tabela_pit }}" placeholder="np. 172/A/NBP/2026">
+        <label for="data_publikacji_pit">Data publikacji tabeli, kurs KPiR</label>
+        <input type="date" id="data_publikacji_pit" name="data_publikacji_pit" value="{{ p.data_publikacji_pit }}">
+        <button type="button" hx-post="/faktury-sprzedaz/kurs-nbp" hx-target="#wynik-kurs-nbp" hx-include="closest form" hx-vals='{"rodzaj": "pit", "token_kurs_nbp": "{{ token_kurs_nbp }}"}'>Pobierz kurs KPiR z NBP</button>
+        <p class="przytlumiony">Pobranie idzie przez worker (strona nie ma łączności z NBP). Wynik pojawi się pod formularzem i tylko Ty przepisujesz kurs, tabelę i datę publikacji do pól. Dzień szukania kursu liczy program z dat sprzedaży i wystawienia.</p>
+        <div id="wynik-kurs-nbp" aria-live="polite"></div>
       </div>
       <fieldset class="pole wybor-segmenty">
         <legend>Status VAT sprzedawcy</legend>
