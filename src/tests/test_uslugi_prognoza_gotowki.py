@@ -30,6 +30,7 @@ from pathlib import Path
 import pytest
 
 from eliczydlo.bank import model as bank_model
+from eliczydlo.core import config as core_config
 from eliczydlo.core import db
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.jpk import dane as jpk_dane
@@ -38,12 +39,24 @@ from eliczydlo.kpir import zamkniecie as kpir_zamkniecie
 from eliczydlo.podatki import profil as podatki_profil
 from eliczydlo.podatki import wplaty
 from eliczydlo.rejestr_vat import model as rv
+from eliczydlo.uslugi import cit as uslugi_cit
+from eliczydlo.uslugi import inicjacja
+from eliczydlo.uslugi import ksiegi as uslugi_ksiegi
+from eliczydlo.uslugi import ksiegi_dokumenty
 from eliczydlo.uslugi import prognoza_gotowki as uslugi_prognoza
 from eliczydlo.uslugi import podatki as uslugi_podatki
-from tests.conftest import NIP_TESTOWY_SPOLKA, oznacz_podmiot, zasiej_zbieg_tytulow
+from eliczydlo.uslugi import rozliczenie as uslugi_rozliczenie
+from tests.conftest import (
+    NIP_TESTOWY_SPOLKA,
+    kontekst_testowy,
+    oznacz_podmiot,
+    zasiej_zbieg_tytulow,
+)
 from tests.test_bank_dopasowanie import _dodaj_fakture_sprzedazy
 
 _NA_DZIEN = date(2026, 12, 7)
+_START_SPOLKI = date(2026, 1, 1)
+_KONIEC_SPOLKI = date(2026, 12, 31)
 
 
 def _zarejestruj_wplaty_zdrowotnej(conn, *, do_miesiaca: int = 10) -> None:
@@ -551,6 +564,136 @@ def test_prognoza_spolki_nie_niesie_skladki_zdrowotnej_wlasciciela(tmp_path):
     assert dane.okno_30.wydatki == Decimal("0")
 
 
+def _zaloz_spolke(tmp_path):
+    """Spółka z o.o. założona procedurą startu, jak fixture `spolka` w
+    `test_uslugi_rozliczenie_spolka.py`: okres obrotowy 2026, zasiany zestaw
+    kont i kartoteka CIT podatnika „mały” z zaliczkami miesięcznymi, czyli
+    stawka 9%. Zwraca konfigurację i połączenie; zamknięcie połączenia należy
+    do wołającego."""
+    wynik = inicjacja.zaloz_podmiot(
+        tmp_path / "spolka",
+        kontekst=kontekst_testowy("założenie spółki"),
+        nip=NIP_TESTOWY_SPOLKA,
+        nazwa="Testowa Spółka",
+        data_rozpoczecia=_START_SPOLKI,
+        forma_prawna="sp_zoo",
+    )
+    cfg = core_config.wczytaj(sciezka_config=wynik.plik_config)
+    conn = db.polacz(wynik.sciezka_bazy)
+    kontekst = kontekst_testowy("przygotowanie ksiąg")
+    uslugi_ksiegi.otworz_okres_obrotowy(
+        conn,
+        kontekst=kontekst,
+        nazwa="2026",
+        data_od=_START_SPOLKI,
+        data_do=_KONIEC_SPOLKI,
+    )
+    uslugi_ksiegi.zasiej_plan_kont(conn, kontekst=kontekst, obowiazuje_od=_START_SPOLKI)
+    uslugi_cit.ustal_profil(
+        conn,
+        kontekst=kontekst,
+        obowiazuje_od=_START_SPOLKI,
+        status_podatnika="maly",
+        czestotliwosc_zaliczek="miesieczna",
+        podstawa="przychód poniżej limitu dla podatnika mały",
+    )
+    return cfg, conn
+
+
+def _faktura_sprzedazy_spolki(conn, *, numer: str, data: str) -> int:
+    """Faktura sprzedaży spółki: 1000,00 zł netto, 230,00 zł VAT, z dowodem
+    (`dokument`) w kartotece. Stan, w jakim `faktury.wystaw` zostawia bazę;
+    wstawiona wprost, jak w testach rozliczenia spółki."""
+    kursor = conn.execute(
+        """
+        INSERT INTO faktura_sprzedazy (
+            numer, rok, nr_w_roku, data_wystawienia, data_sprzedazy,
+            sprzedawca_nip, nabywca_nip, nabywca_nazwa, tryb_vat,
+            netto, vat, brutto, status, tryb_wystawienia, sciezka_xml
+        ) VALUES (?, 2026, ?, ?, ?, ?, ?, 'Gmina Testowa', 'vat',
+                  '1000.00', '230.00', '1230.00', 'przyjeta', 'online', ?)
+        """,
+        (
+            numer,
+            int(numer.rsplit("/", 1)[1]),
+            data,
+            data,
+            NIP_TESTOWY_SPOLKA,
+            "1111111111",
+            f"20_BIEZACE/2026/sprzedaz/{numer.replace('/', '_')}.xml",
+        ),
+    )
+    faktura_id = int(kursor.lastrowid or 0)
+    conn.execute(
+        """
+        INSERT INTO pozycja_faktury_sprzedazy (
+            faktura_id, lp, nazwa, ilosc, jm, cena_netto, wartosc_netto,
+            stawka_vat, kwota_vat, wartosc_brutto
+        ) VALUES (?, 1, 'Usługa testowa', '1', 'szt', '1000.00', '1000.00',
+                  '23', '230.00', '1230.00')
+        """,
+        (faktura_id,),
+    )
+    conn.execute(
+        """
+        INSERT INTO dokument (
+            rodzaj, numer_dokumentu, kontrahent_nip, data_dokumentu,
+            kwota_brutto, sciezka, zrodlo, encja_typ, encja_id
+        ) VALUES ('faktura_sprzedazy', ?, ?, ?, '1230.00', ?, 'wystawienie',
+                  'faktura_sprzedazy', ?)
+        """,
+        (
+            numer,
+            "1111111111",
+            data,
+            f"20_BIEZACE/2026/sprzedaz/{numer.replace('/', '_')}.xml",
+            faktura_id,
+        ),
+    )
+    conn.commit()
+    return faktura_id
+
+
+def test_prognoza_spolki_niesie_zaliczke_cit_i_vat_z_ksiag(tmp_path):
+    """Spółka z zamkniętym listopadem: wydatki okna 30 to zaliczka CIT i VAT
+    za listopad, każda z własną pozycją i kwotą.
+
+    Liczby policzone ręcznie, dzień prognozy jak w reszcie pliku, saldo 1000 zł
+    z wyciągu. Sprzedaż listopada 1000,00 zł netto i 230,00 zł VAT jest
+    zdekretowana i zatwierdzona; przychód idzie na konto 700, więc dochód
+    narastająco do końca listopada to 1000,00 zł (bez kosztów i różnic).
+    VAT za listopad to 230,00 zł (rejestr sprzedaży, brak zakupów). Zaliczka
+    CIT za listopad to 9% z podstawy 1000 zł: 90,00 zł, bo wcześniej nie
+    wpłacono żadnej zaliczki (art. 19 ust. 1 pkt 2 ustawy o CIT). Termin
+    zaliczki wypada w niedzielę i przesuwa się na poniedziałek 21 grudnia, a
+    termin VAT to 25 grudnia, dzień ustawowo wolny; oba mieszczą się w oknie 30.
+    Wydatki okna 30 to 90,00 + 230,00 = 320,00 zł."""
+    cfg, conn = _zaloz_spolke(tmp_path)
+    try:
+        faktura_id = _faktura_sprzedazy_spolki(conn, numer="FV/2026/11", data="2026-11-10")
+        ksiegi_dokumenty.dokoncz_dekretacje(
+            cfg,
+            conn,
+            faktura_id,
+            kontekst=kontekst_testowy("dekretacja listopada"),
+            termin=date(2026, 12, 10),
+        )
+        uslugi_rozliczenie.domknij_miesiac(
+            cfg, conn, "2026-11", kontekst=kontekst_testowy("domknięcie listopada")
+        )
+        _pozycja(conn, rachunek="PLAAAA", data="2026-12-01", kwota="100.00", saldo="1000.00")
+
+        dane = uslugi_prognoza.prognoza_gotowki(cfg, conn, dzisiaj=_NA_DZIEN)
+    finally:
+        conn.close()
+
+    listopad = [(w.nazwa, w.okno, w.pozostalo) for w in dane.wplaty if w.okres == "2026-11"]
+    assert listopad == [
+        ("Zaliczka CIT", "30", Decimal("90.00")),
+        ("VAT", "30", Decimal("230.00")),
+    ]
+    assert dane.okno_30.wydatki == Decimal("320.00")
+
 # --- zakupy i pozycje bez kwoty ------------------------------------------------
 
 
@@ -669,8 +812,8 @@ def test_rachunek_z_waluta_pln_bez_dopisku(tmp_path, conn):
 
 
 def test_zakup_po_terminie_stoi_poza_suma_w_obu_oknach(tmp_path, conn):
-    """Faktura zakupu 123,00 zł z terminem 2026-12-01, czyli przed datą
-    prognozy 2026-12-07, bez pozycji wyciągu: „zaległe według ksiąg”.
+    """Faktura zakupu 123,00 zł z terminem przed dniem prognozy, bez pozycji
+    wyciągu: „zaległe według ksiąg”.
     Nie wchodzi do sumy wydatków ani okna 30, ani okna 90 (okno 90 jest
     narastające i obejmuje 30). Ma własną linię z kwotą i liczbą faktur
     w obu oknach."""
@@ -755,8 +898,8 @@ def test_granice_okien_naleznosci_dzien_terminu_i_sasiednie(tmp_path, conn):
     assert {n.numer: n.okno for n in dane.naleznosci} == {
         numer: okno for numer, (_, okno) in granice.items()
     }
-    assert dane.okno_30.wplywy == Decimal("246.00")  # G1 + G2
-    assert dane.okno_90.wplywy == Decimal("492.00")  # + G3 + G4
+    assert dane.okno_30.wplywy == Decimal("246.00")  # dwie należności w oknie 30
+    assert dane.okno_90.wplywy == Decimal("492.00")  # plus dwie w oknie 90
     assert any(
         u.startswith("należności po terminie (1, 123,00 zł)") for u in dane.okno_90.uzupelnienia
     )
@@ -767,17 +910,18 @@ def test_granice_okien_naleznosci_dzien_terminu_i_sasiednie(tmp_path, conn):
 
 
 def test_granice_okien_zakupu_z_terminem_z_xml(tmp_path, conn):
-    """Te same granice dla faktur zakupu: suma 30 bierze G1 i G2, suma 90
-    dokłada G3, po terminie (G0) i dalej (G5) stoją poza sumami."""
+    """Te same granice dla faktur zakupu: suma 30 bierze dwie faktury z terminem
+    w oknie 30, suma 90 dokłada fakturę z terminem w oknie 90, a faktura po
+    terminie i ta dalej stoją poza sumami."""
     cfg = _cfg(tmp_path)
     _zapisz_profil(conn)
     bez = uslugi_prognoza.prognoza_gotowki(cfg, conn, dzisiaj=_NA_DZIEN)
     granice = {
-        "FZ/2026/G0": ("2026-12-06", "po terminie"),
-        "FZ/2026/G1": ("2026-12-07", "30"),
-        "FZ/2026/G2": ("2027-01-06", "30"),
-        "FZ/2026/G3": ("2027-01-07", "90"),
-        "FZ/2026/G5": ("2027-03-08", "dalej"),
+        "FZ/2026/PO-TERMINIE": ("2026-12-06", "po terminie"),
+        "FZ/2026/OKNO30-A": ("2026-12-07", "30"),
+        "FZ/2026/OKNO30-B": ("2027-01-06", "30"),
+        "FZ/2026/OKNO90": ("2027-01-07", "90"),
+        "FZ/2026/DALEJ": ("2027-03-08", "dalej"),
     }
     for numer, (termin, _) in granice.items():
         _faktura_zakupu(conn, numer=numer, data="2026-11-20", brutto="123.00")
