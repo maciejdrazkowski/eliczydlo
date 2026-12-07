@@ -69,3 +69,7 @@ details.podstawa-prawna p { margin: var(--o2) 0; font-size: var(--t-m); color: v
 td form { margin: 0; }
 td form button { margin: 0; }
 .wybor-roku-podatki { margin-bottom: var(--o3); }
+.podsumowanie-tekst { margin: var(--o3) 0; padding: var(--o3) var(--o4); background: var(--powierzchnia-2); border: 1px solid var(--ramka); border-radius: var(--r2); white-space: pre-wrap; word-break: break-word; }
+.podsumowanie-akcje { margin-top: var(--o3); }
+.podsumowanie-akcje form { margin-bottom: var(--o3); }
+.podsumowanie-akcje .form-w-linii { display: flex; flex-wrap: wrap; align-items: center; gap: var(--o2); }

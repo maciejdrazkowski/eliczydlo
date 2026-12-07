@@ -97,6 +97,7 @@ EKRANY: tuple[EkranGui, ...] = (
     EkranGui("wysylki_miesiaca", "wysylki", "Wysyłki", "Rozliczenie miesiąca", TOR_OBA, "3"),
     EkranGui("platnosci_miesiaca", "platnosci", "Płatności", "Rozliczenie miesiąca", TOR_OBA, "3"),
     EkranGui("zamkniecie_krok7", "zamkniecie_krok7", "Zamknięcie", "Rozliczenie miesiąca", TOR_OBA, "3"),
+    EkranGui("podsumowanie_miesiaca", "rozliczenie", "Podsumowanie", "Rozliczenie miesiąca", TOR_KPIR, "3"),
     EkranGui("ksiega", "ksiega", "KPiR", "Księgowość", TOR_KPIR, "1e"),
     EkranGui("srodki_trwale", "srodki_trwale", "Środki trwałe", "Księgowość", TOR_OBA, "4"),
     EkranGui("remanenty", "remanenty", "Remanenty", "Księgowość", TOR_KPIR, "4"),
