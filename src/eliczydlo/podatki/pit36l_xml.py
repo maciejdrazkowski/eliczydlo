@@ -127,9 +127,9 @@ class PozycjeZeznania:
     """Pozycje do XML i do wydruku kontrolnego — jedna lista dla obu."""
 
     zeznanie: tuple[Pozycja, ...]
+    pitb: tuple[Pozycja, ...]
     #: Pozycje tekstowe zeznania (poz. 38, źródło straty); puste, gdy brak straty.
     tekstowe: tuple[PozycjaTekstowa, ...] = ()
-    pitb: tuple[Pozycja, ...]
 
     def kwota(self, poz: str) -> Decimal:
         for p in self.zeznanie:
