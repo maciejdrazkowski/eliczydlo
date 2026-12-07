@@ -79,6 +79,7 @@ def _cfg(tmp_path, *, nip_pracodawcow: list[str] | None = ["1234567890"]) -> Kon
             "jpk": {
                 "kod_urzedu_skarbowego": "0202",
                 "kwota_przychodu_2024": "50000.00",
+                "srodowisko_domyslne": "test",
             },
         },
     )

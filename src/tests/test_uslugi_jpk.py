@@ -55,6 +55,7 @@ def _cfg(tmp_path: Path, *, forma_prawna: str | None = "jdg") -> Konfiguracja:
             "dzialalnosc": {"data_rozpoczecia": date(2026, 7, 14)},
             "jpk": {
                 "kwota_przychodu_2024": "50000.00",
+                "srodowisko_domyslne": "test",
                 # `base_url_demo` obecny ŚWIADOMIE: bez niego odmowę
                 # nieznanego środowiska dałby już odczyt adresu, a test
                 # ma mierzyć `jpk.bramka.sprawdz_srodowisko`.
