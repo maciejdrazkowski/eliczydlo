@@ -448,7 +448,7 @@ def test_wydruk_2027_nazywa_straty_ip_box_i_dochod_z_umowy_o_prace(conn: sqlite3
 
     assert "art. 30h ust. 3" not in wydruk
     assert "art. 30c ust. 2 pkt 2 lit. a" in wydruk
-    assert "ZAWYŻONA" in _punkt_wydruku(wydruk, "Straty z art. 9")
+    assert "pomniejszają podstawę daniny" in _punkt_wydruku(wydruk, "Straty z art. 9")
     assert "IP Box" in _punkt_wydruku(wydruk, "Dochodu z kapitałów")
     assert "ZANIŻONA" in _punkt_wydruku(wydruk, "Dochodu z kapitałów")
     assert "odmawia" in _punkt_wydruku(wydruk, "Składki społeczne z działalności")
@@ -459,7 +459,7 @@ def test_wydruk_liniowy_2026_mowi_o_odliczeniu_i_stratach_nierozstrzygnietych(
     conn: sqlite3.Connection,
 ):
     """Wydruk roku 2026 na liniowym: składka zdrowotna jest odliczana do
-    limitu, a straty za 2026 wprost nierozstrzygnięte. Kwota tego nie pokaże,
+    limitu, a straty za 2026 nie pomniejszają podstawy daniny. Kwota tego nie pokaże,
     więc sprawdzają to zdania w treści."""
     rok = 2026
     _profil(conn, forma_opodatkowania="liniowy")
@@ -475,7 +475,7 @@ def test_wydruk_liniowy_2026_mowi_o_odliczeniu_i_stratach_nierozstrzygnietych(
 
     assert "Na liniowym odlicza się składkę zdrowotną" in zwykly
     assert "Składka zdrowotna na skali:" in zwykly
-    assert "nie rozstrzyga" in _punkt_wydruku(wydruk, "Straty z art. 9")
+    assert "NIE pomniejszają podstawy daniny" in _punkt_wydruku(wydruk, "Straty z art. 9")
 
 
 @pytest.fixture

@@ -65,6 +65,42 @@ _KOLUMNY_ZALACZNIKOW = (
 _LIMIT_TEKST = "10 MiB"
 
 
+def _widok_strat(kon: KontekstEkranu, rok: int) -> dict[str, Any]:
+    """Ewidencja strat dla ekranu. Każdy formularz ma swój token: jednorazowy zapis."""
+    wiersze = polecenia.pobierz_straty_na_rok(
+        kon.cfg, kon.conn, rok=rok, kontekst=kon.kontekst("rozliczenie roczne: straty, odczyt")
+    )
+    return {
+        "wiersze": [
+            {
+                "id": str(w.id),
+                "rok": str(w.rok_powstania),
+                "kwota": w.kwota,
+                "skad": w.skad,
+                "przed": w.odliczono_przed,
+                "pozostalo": w.pozostalo,
+                "maks_udzial": w.maks_udzial,
+                "maks_jednorazowo": w.maks_jednorazowo,
+                "token_usun": operacje.nowy_token(),
+                "odliczenia": [
+                    {"id": str(o.id), "tekst": o.tekst, "token": operacje.nowy_token()} for o in w.odliczenia
+                ],
+            }
+            for w in wiersze
+        ],
+        "token_dodaj": operacje.nowy_token(),
+        "token_z_ksiag": operacje.nowy_token(),
+        "token_odlicz": operacje.nowy_token(),
+    }
+
+
+def _numer(tekst: str, nazwa: str) -> int:
+    try:
+        return int(tekst.strip())
+    except ValueError as blad:
+        raise ValueError(f"{nazwa} musi być liczbą, a jest „{tekst}”.") from blad
+
+
 def _widok(kon: KontekstEkranu, rok: int, *, wynik: dict[str, str] | None = None) -> dict[str, Any]:
     dane = polecenia.pobierz_dane_rozliczenia_rocznego(
         kon.cfg, kon.conn, rok, kontekst=kon.kontekst("rozliczenie roczne: odczyt")
@@ -108,6 +144,7 @@ def _widok(kon: KontekstEkranu, rok: int, *, wynik: dict[str, str] | None = None
         "token_zalacznika": operacje.nowy_token(),
         "akceptuj": ",".join(polecenia.ROZSZERZENIA_ZALACZNIKOW_ROCZNYCH),
         "limit_tekst": _LIMIT_TEKST,
+        "straty": _widok_strat(kon, rok),
     }
 
 
@@ -187,3 +224,140 @@ async def dodaj_zalacznik(
             return _strona(request, kon, rok_i, wynik=opis, status=kod)
 
     return await run_in_threadpool(rejestruj)
+
+
+@router.post("/rozliczenie-roczne/straty/dodaj")
+def dodaj_strate(
+    request: Request,
+    token_operacji: str = Form(""),
+    rok: str = Form(""),
+    rok_powstania: str = Form(""),
+    kwota: str = Form(""),
+    odliczono_przed: str = Form(""),
+    uwagi: str = Form(""),
+) -> Response:
+    with otworz(request, EKRAN) as kon:
+        rok_i = rok_z_napisu(rok, kon.rok_biezacy)
+
+        def wykonaj() -> dict[str, Any]:
+            id_nowy = polecenia.dodaj_strate(
+                kon.cfg,
+                kon.conn,
+                rok_powstania=_numer(rok_powstania, "Rok powstania"),
+                kwota=kwota,
+                odliczono_przed=odliczono_przed,
+                uwagi=uwagi,
+                kontekst=kon.kontekst(f"strona: strata z {rok_powstania}, dodanie"),
+            )
+            return {"tekst": f"Zapisano stratę nr {id_nowy} z roku {rok_powstania}."}
+
+        wynik, stan = operacje.jednorazowo(kon.ust, "straty_dodaj", token_operacji, wykonaj)
+        opis, kod = widok_wyniku(wynik, stan, f"Straty {rok_i}")
+        return _strona(request, kon, rok_i, wynik=opis, status=kod)
+
+
+@router.post("/rozliczenie-roczne/straty/z-ksiag")
+def wylicz_strate(
+    request: Request,
+    token_operacji: str = Form(""),
+    rok: str = Form(""),
+    rok_powstania: str = Form(""),
+    odliczono_przed: str = Form(""),
+) -> Response:
+    with otworz(request, EKRAN) as kon:
+        rok_i = rok_z_napisu(rok, kon.rok_biezacy)
+
+        def wykonaj() -> dict[str, Any]:
+            id_nowy = polecenia.wylicz_strate_z_ksiag(
+                kon.cfg,
+                kon.conn,
+                rok_powstania=_numer(rok_powstania, "Rok powstania"),
+                odliczono_przed=odliczono_przed,
+                kontekst=kon.kontekst(f"strona: strata z ksiąg {rok_powstania}"),
+            )
+            return {"tekst": f"Zapisano stratę nr {id_nowy} wyliczoną z ksiąg roku {rok_powstania}."}
+
+        wynik, stan = operacje.jednorazowo(kon.ust, "straty_z_ksiag", token_operacji, wykonaj)
+        opis, kod = widok_wyniku(wynik, stan, f"Straty {rok_i}")
+        return _strona(request, kon, rok_i, wynik=opis, status=kod)
+
+
+@router.post("/rozliczenie-roczne/straty/odlicz")
+def odlicz_strate(
+    request: Request,
+    token_operacji: str = Form(""),
+    rok: str = Form(""),
+    strata: str = Form(""),
+    kwota: str = Form(""),
+    jednorazowe: str = Form(""),
+) -> Response:
+    with otworz(request, EKRAN) as kon:
+        rok_i = rok_z_napisu(rok, kon.rok_biezacy)
+
+        def wykonaj() -> dict[str, Any]:
+            id_nowy = polecenia.odlicz_strate(
+                kon.cfg,
+                kon.conn,
+                strata_id=_numer(strata, "Numer straty"),
+                rok=rok_i,
+                kwota=kwota,
+                jednorazowe=jednorazowe == "1",
+                kontekst=kon.kontekst(f"strona: odliczenie straty za {rok_i}"),
+            )
+            return {"tekst": f"Zapisano odliczenie nr {id_nowy} za {rok_i} rok."}
+
+        wynik, stan = operacje.jednorazowo(kon.ust, "straty_odlicz", token_operacji, wykonaj)
+        opis, kod = widok_wyniku(wynik, stan, f"Straty {rok_i}")
+        return _strona(request, kon, rok_i, wynik=opis, status=kod)
+
+
+@router.post("/rozliczenie-roczne/straty/odliczenie-usun")
+def usun_odliczenie_straty(
+    request: Request,
+    token_operacji: str = Form(""),
+    rok: str = Form(""),
+    odliczenie_id: str = Form(""),
+    potwierdzenie: str = Form(""),
+) -> Response:
+    with otworz(request, EKRAN) as kon:
+        rok_i = rok_z_napisu(rok, kon.rok_biezacy)
+        sprawdz_potwierdzenie(potwierdzenie, f"USUŃ ODLICZENIE {odliczenie_id.strip()}")
+
+        def wykonaj() -> dict[str, Any]:
+            polecenia.usun_odliczenie_straty(
+                kon.cfg,
+                kon.conn,
+                odliczenie_id=_numer(odliczenie_id, "Numer odliczenia"),
+                kontekst=kon.kontekst("strona: odliczenie straty, usunięcie"),
+            )
+            return {"tekst": f"Usunięto odliczenie nr {odliczenie_id}."}
+
+        wynik, stan = operacje.jednorazowo(kon.ust, "straty_odliczenie_usun", token_operacji, wykonaj)
+        opis, kod = widok_wyniku(wynik, stan, f"Straty {rok_i}")
+        return _strona(request, kon, rok_i, wynik=opis, status=kod)
+
+
+@router.post("/rozliczenie-roczne/straty/usun")
+def usun_strate(
+    request: Request,
+    token_operacji: str = Form(""),
+    rok: str = Form(""),
+    strata_id: str = Form(""),
+    potwierdzenie: str = Form(""),
+) -> Response:
+    with otworz(request, EKRAN) as kon:
+        rok_i = rok_z_napisu(rok, kon.rok_biezacy)
+        sprawdz_potwierdzenie(potwierdzenie, f"USUŃ STRATĘ {strata_id.strip()}")
+
+        def wykonaj() -> dict[str, Any]:
+            polecenia.usun_strate(
+                kon.cfg,
+                kon.conn,
+                strata_id=_numer(strata_id, "Numer straty"),
+                kontekst=kon.kontekst("strona: strata, usunięcie"),
+            )
+            return {"tekst": f"Usunięto stratę nr {strata_id}."}
+
+        wynik, stan = operacje.jednorazowo(kon.ust, "straty_usun", token_operacji, wykonaj)
+        opis, kod = widok_wyniku(wynik, stan, f"Straty {rok_i}")
+        return _strona(request, kon, rok_i, wynik=opis, status=kod)

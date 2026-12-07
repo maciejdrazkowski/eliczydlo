@@ -6,6 +6,12 @@ treść przychodzi jednym wywołaniem `polecenia
 .DaneRozliczeniaRocznego` — gotowymi napisami, statusami i powodami. To
 okno nie liczy niczego samo i nie zna ani jednej reguły księgowej.
 
+## Straty z lat ubiegłych
+
+Sekcja strat (art. 9 ust. 3) pokazuje wiersze `polecenia.pobierz_straty_na_rok` i wysyła zapisy
+tymi samymi funkcjami co strona i wiersz poleceń. Najwyższe kwoty odliczenia liczy usługa; okno
+ich nie liczy, a brak kwoty to napis z powodem.
+
 ## Czego ten ekran NIE robi
 
 * **Nie pokazuje kwot rozliczenia** — ani podatku należnego, ani
@@ -132,8 +138,11 @@ from __future__ import annotations
 from pathlib import Path
 
 from PySide6.QtWidgets import (
+    QCheckBox,
     QDialog,
+    QDialogButtonBox,
     QFileDialog,
+    QFormLayout,
     QGroupBox,
     QHBoxLayout,
     QHeaderView,
@@ -151,7 +160,12 @@ from PySide6.QtWidgets import (
 
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.gui import polecenia
-from eliczydlo.gui.dialogi import OknoPotwierdzenia, PowlokaEkranu, pokaz_blad_domenowy
+from eliczydlo.gui.dialogi import (
+    OknoPotwierdzenia,
+    PowlokaEkranu,
+    pokaz_blad_domenowy,
+    potwierdz_nieodwracalne,
+)
 from eliczydlo.gui.pliki_zdalne import PanelPlikowSerwera
 from eliczydlo.gui.powloka import (
     STAN_INFORMACJA,
@@ -167,14 +181,28 @@ from eliczydlo.uslugi.podatki import (
     NAZWY_POZYCJI_LISTY_KONTROLNEJ,
     DaneRozliczeniaRocznego,
 )
+from eliczydlo.uslugi.straty import WierszStraty
 
 _POL_DANE = "rozliczenie_roczne_dane"
 _POL_ZAMKNIJ_ROK = "rozliczenie_roczne_zamknij_rok"
 _POL_ZALACZNIK = "rozliczenie_roczne_zalacznik"
+_POL_STRATY = "rozliczenie_roczne_straty"
+_POL_STRATY_ZAPIS = "rozliczenie_roczne_straty_zapis"
 
 _KOLUMNY_POZYCJI = ("Pozycja", "Opis", "Status", "Powód")
 _KOLUMNY_ZALACZNIKOW = ("Nazwa", "Data", "Format", "Rozmiar")
 _KOLUMNY_BRAKUJACYCH = ("Element", "Opis", "Co zrobić")
+_KOLUMNY_STRAT = (
+    "Nr",
+    "Rok powstania",
+    "Strata",
+    "Skąd",
+    "Odliczono przed programem",
+    "Pozostało",
+    "Najwyżej za wybrany rok (do 50%)",
+    "Najwyżej za wybrany rok (jednorazowo)",
+    "Odliczenia",
+)
 
 #: „Nie wiadomo”, nigdy „zero” — kafel z „0,00 zł” przed odpowiedzią z
 #: bazy twierdziłby, że przychody roku wynoszą zero.
@@ -183,6 +211,14 @@ _BRAK_WARTOSCI = "—"
 _STATUS_SPRAWDZAM = "sprawdzam…"
 
 _PUSTE_ZALACZNIKI = "Nie dodano żadnego załącznika rocznego."
+
+_PUSTE_STRATY = "Brak strat w ewidencji."
+
+_WSKAZOWKA_STRAT = (
+    "Strata obniża dochód tego źródła w kolejnych pięciu latach: w każdym roku najwyżej 50% straty, "
+    "albo jednorazowo do 5 000 000 zł (wtedy 50% dotyczy pozostałych lat). Program nie zgaduje: gdy księgi "
+    "roku są niekompletne, nie poda najwyższej kwoty, tylko powód."
+)
 
 _WSKAZOWKA_REMANENTU = (
     "Remanent końcowy wpisuje się dziś wyłącznie na ekranie "
@@ -215,6 +251,46 @@ class _PotwierdzZamkniecieRokuDialog(OknoPotwierdzenia):
             ),
             "Zamknij rok",
         )
+
+
+class _FormularzStratyDialog(QDialog):
+    """Pola tekstowe formularza straty: `pola` to pary (klucz, etykieta), wartości
+    są PUSTE, bo brak kwoty nie jest zerem. Nie waliduje kwot ani lat — parsuje je
+    usługa, a jej odmowa wraca jako komunikat."""
+
+    def __init__(
+        self,
+        parent: QWidget | None,
+        tytul: str,
+        pola: tuple[tuple[str, str], ...],
+        przycisk: str,
+        *,
+        pole_wyboru: str | None = None,
+    ) -> None:
+        super().__init__(parent)
+        self.setWindowTitle(tytul)
+        uklad = QFormLayout(self)
+        self._pola: dict[str, QLineEdit] = {}
+        for klucz, etykieta in pola:
+            edycja = QLineEdit()
+            self._pola[klucz] = edycja
+            uklad.addRow(etykieta, edycja)
+        self._wybor = QCheckBox(pole_wyboru) if pole_wyboru is not None else None
+        if self._wybor is not None:
+            uklad.addRow(self._wybor)
+        przyciski = QDialogButtonBox(
+            QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel
+        )
+        przyciski.button(QDialogButtonBox.StandardButton.Ok).setText(przycisk)
+        przyciski.accepted.connect(self.accept)
+        przyciski.rejected.connect(self.reject)
+        uklad.addRow(przyciski)
+
+    def wartosci(self) -> dict[str, str]:
+        return {klucz: edycja.text().strip() for klucz, edycja in self._pola.items()}
+
+    def jednorazowe(self) -> bool:
+        return self._wybor is not None and self._wybor.isChecked()
 
 
 def _tabela(kolumny: tuple[str, ...], rozciagana: int) -> QTableWidget:
@@ -399,6 +475,38 @@ class EkranRozliczenieRoczne(QWidget):
         self._panel_eksportu.setObjectName("rozliczenie_roczne_eksport_serwera")
         uklad.addWidget(self._panel_eksportu)
         uklad.addLayout(korpus)
+
+        self._tabela_strat = _tabela(_KOLUMNY_STRAT, rozciagana=8)
+        self._tabela_strat.setSelectionMode(QTableWidget.SelectionMode.SingleSelection)
+        self._tabela_strat.setSelectionBehavior(QTableWidget.SelectionBehavior.SelectRows)
+        self._tabela_strat.itemSelectionChanged.connect(self._ustaw_stan_przyciskow)
+        self._pusty_straty = QLabel(_PUSTE_STRATY)
+        self._pusty_straty.setWordWrap(True)
+        self._przycisk_dodaj_strate = QPushButton("Dodaj stratę…")
+        self._przycisk_z_ksiag = QPushButton("Wylicz z ksiąg…")
+        self._przycisk_odlicz = QPushButton("Odlicz zaznaczoną…")
+        self._przycisk_usun_strate = QPushButton("Usuń zaznaczoną…")
+        self._przycisk_usun_odliczenie = QPushButton("Usuń odliczenie…")
+        pasek_strat = QHBoxLayout()
+        for przycisk, akcja in (
+            (self._przycisk_dodaj_strate, self._dodaj_strate),
+            (self._przycisk_z_ksiag, self._wylicz_z_ksiag),
+            (self._przycisk_odlicz, self._odlicz_strate),
+            (self._przycisk_usun_strate, self._usun_strate),
+            (self._przycisk_usun_odliczenie, self._usun_odliczenie),
+        ):
+            przycisk.clicked.connect(akcja)
+            pasek_strat.addWidget(przycisk)
+        pasek_strat.addStretch()
+        wskazowka_strat = QLabel(_WSKAZOWKA_STRAT)
+        wskazowka_strat.setWordWrap(True)
+        grupa_strat = QGroupBox("Straty z lat ubiegłych (art. 9 ust. 3)")
+        uklad_strat = QVBoxLayout(grupa_strat)
+        uklad_strat.addWidget(wskazowka_strat)
+        uklad_strat.addWidget(self._tabela_strat)
+        uklad_strat.addWidget(self._pusty_straty)
+        uklad_strat.addLayout(pasek_strat)
+        uklad.addWidget(grupa_strat)
         uklad.addStretch()
 
         # wzorem `bank.py`. Rodzic jest `self` (żyje tak
@@ -411,6 +519,8 @@ class EkranRozliczenieRoczne(QWidget):
         router.zarejestruj(_POL_DANE, self._blad)
         router.zarejestruj(_POL_ZAMKNIJ_ROK, self._blad)
         router.zarejestruj(_POL_ZALACZNIK, self._blad)
+        router.zarejestruj(_POL_STRATY, self._blad)
+        router.zarejestruj(_POL_STRATY_ZAPIS, self._blad)
 
         self._ustaw_stan_przyciskow()
 
@@ -446,6 +556,7 @@ class EkranRozliczenieRoczne(QWidget):
         self._kontekst.wyslij(
             self._watek, _POL_DANE, polecenia.pobierz_dane_rozliczenia_rocznego, rok
         )
+        self._zlec_straty(rok)
 
     def _podmiot_zmieniony(self, entity_id: str) -> None:
         """Przełączenie podmiotu czyści widok NATYCHMIAST — wzorzec z pozostałych ekranów,
@@ -460,6 +571,7 @@ class EkranRozliczenieRoczne(QWidget):
         self._dane = None
         self._rok_zlecony = None
         self._wyczysc_widok()
+        self._wyczysc_straty()
         self._komunikat.setText("")
         self._ustaw_stan_przyciskow()
 
@@ -502,6 +614,7 @@ class EkranRozliczenieRoczne(QWidget):
         """Stan 1 (ładowanie)."""
         self._dane = None
         self._wyczysc_widok()
+        self._wyczysc_straty()
         self._wypelnij_liste_kontrolna_statusem(_STATUS_SPRAWDZAM)
         self._komunikat.setText(f"Sprawdzam gotowość rozliczenia rocznego {rok}…")
         self._ustaw_zajety(True)
@@ -593,6 +706,12 @@ class EkranRozliczenieRoczne(QWidget):
                 "kontrolna księgi utrwalona. Eksporty zapisane na dysku.",
             )
             self._odswiez_po_mutacji()
+        elif id_polecenia == _POL_STRATY:
+            self._pokaz_straty(wynik)  # type: ignore[arg-type]
+        elif id_polecenia == _POL_STRATY_ZAPIS:
+            self._ustaw_zajety(False)
+            QMessageBox.information(self, "Straty z lat ubiegłych", "Ewidencja strat zaktualizowana.")
+            self._odswiez_po_mutacji()
         elif id_polecenia == _POL_ZALACZNIK:
             self._ustaw_zajety(False)
             QMessageBox.information(
@@ -620,6 +739,10 @@ class EkranRozliczenieRoczne(QWidget):
         # nadpisać widoku podmiotu widocznego teraz.
         if not self._kontekst.przyjmij(id_polecenia):
             return
+        if id_polecenia == _POL_STRATY:
+            # Odczyt strat nie trzyma zasłony, więc jego błąd jej nie zdejmuje.
+            pokaz_blad_domenowy(self, wyjatek)
+            return
         self._ustaw_zajety(False)
 
         if id_polecenia == _POL_ZALACZNIK and isinstance(
@@ -643,6 +766,7 @@ class EkranRozliczenieRoczne(QWidget):
             # ODWROTNYM od prawdy.
             self._dane = None
             self._wyczysc_widok()
+            self._wyczysc_straty()
             self._wypelnij_liste_kontrolna_statusem(_BRAK_WARTOSCI)
             self._komunikat.setText(
                 "Błąd odczytu — stan gotowości rozliczenia rocznego jest "
@@ -690,6 +814,15 @@ class EkranRozliczenieRoczne(QWidget):
 
         self._przycisk_pokaz.setEnabled(not zajety)
         self._pole_rok.setEnabled(not zajety)
+
+        # Straty dopisuje się i odlicza tylko przy załadowanym roku, który nie jest poza zakresem.
+        ewidencja_aktywna = not zajety and dane is not None and not dane.poza_zakresem
+        zaznaczona = self._zaznaczona_strata() is not None
+        self._przycisk_dodaj_strate.setEnabled(ewidencja_aktywna)
+        self._przycisk_z_ksiag.setEnabled(ewidencja_aktywna)
+        self._przycisk_usun_odliczenie.setEnabled(ewidencja_aktywna)
+        self._przycisk_odlicz.setEnabled(ewidencja_aktywna and zaznaczona)
+        self._przycisk_usun_strate.setEnabled(ewidencja_aktywna and zaznaczona)
 
     def _ustaw_zajety(self, zajety: bool) -> None:
         self._ustaw_stan_przyciskow(zajety)
@@ -755,4 +888,188 @@ class EkranRozliczenieRoczne(QWidget):
             polecenia.zarejestruj_zalacznik_roczny,
             sciezka,
             opis=f"Rejestracja załącznika rocznego {dane.rok}: {sciezka}",
+        )
+
+    # --- straty z lat ubiegłych (art. 9 ust. 3) ---
+
+    def _zlec_straty(self, rok: int) -> None:
+        self._kontekst.wyslij(
+            self._watek,
+            _POL_STRATY,
+            polecenia.pobierz_straty_na_rok,
+            rok=rok,
+            opis=f"Ewidencja strat z lat ubiegłych, rok {rok}.",
+        )
+
+    def _wyczysc_straty(self) -> None:
+        self._tabela_strat.setRowCount(0)
+        self._pusty_straty.setText("")
+
+    def _pokaz_straty(self, wiersze: tuple[WierszStraty, ...]) -> None:
+        self._tabela_strat.setRowCount(len(wiersze))
+        for numer_wiersza, w in enumerate(wiersze):
+            odliczenia = "; ".join(f"#{o.id} {o.tekst}" for o in w.odliczenia) or _BRAK_WARTOSCI
+            komorki = (
+                str(w.id),
+                str(w.rok_powstania),
+                w.kwota,
+                w.skad,
+                w.odliczono_przed,
+                w.pozostalo,
+                w.maks_udzial,
+                w.maks_jednorazowo,
+                odliczenia,
+            )
+            for kolumna, tekst in enumerate(komorki):
+                self._tabela_strat.setItem(numer_wiersza, kolumna, QTableWidgetItem(tekst))
+        self._pusty_straty.setText("" if wiersze else _PUSTE_STRATY)
+        self._ustaw_stan_przyciskow()
+
+    def _zaznaczona_strata(self) -> int | None:
+        zaznaczenie = self._tabela_strat.selectionModel().selectedRows()
+        if not zaznaczenie:
+            return None
+        komorka = self._tabela_strat.item(zaznaczenie[0].row(), 0)
+        return int(komorka.text()) if komorka is not None else None
+
+    def _numer_pola(self, tekst: str, nazwa: str) -> int | None:
+        try:
+            return int(tekst)
+        except ValueError:
+            QMessageBox.warning(
+                self, "Nieprawidłowa wartość", f"„{nazwa}” musi być liczbą całkowitą, a jest „{tekst}”."
+            )
+            return None
+
+    def _dodaj_strate(self) -> None:
+        dialog = _FormularzStratyDialog(
+            self,
+            "Dodaj stratę z lat ubiegłych",
+            (
+                ("rok", "Rok powstania straty"),
+                ("kwota", "Strata (zł)"),
+                ("odliczono_przed", "Odliczono przed programem (zł; wpisz 0, gdy nic)"),
+                ("uwagi", "Uwagi (nieobowiązkowe)"),
+            ),
+            "Zapisz stratę",
+        )
+        if dialog.exec() != QDialog.DialogCode.Accepted:
+            return
+        wartosci = dialog.wartosci()
+        rok_powstania = self._numer_pola(wartosci["rok"], "Rok powstania straty")
+        if rok_powstania is None:
+            return
+        self._ustaw_zajety(True)
+        self._kontekst.wyslij(
+            self._watek,
+            _POL_STRATY_ZAPIS,
+            polecenia.dodaj_strate,
+            rok_powstania=rok_powstania,
+            kwota=wartosci["kwota"],
+            odliczono_przed=wartosci["odliczono_przed"],
+            uwagi=wartosci["uwagi"] or None,
+            opis=f"Dodanie straty z {rok_powstania} roku.",
+        )
+
+    def _wylicz_z_ksiag(self) -> None:
+        dialog = _FormularzStratyDialog(
+            self,
+            "Wylicz stratę z zamkniętych ksiąg",
+            (
+                ("rok", "Rok powstania straty"),
+                ("odliczono_przed", "Odliczono przed programem (zł; wpisz 0, gdy nic)"),
+            ),
+            "Wylicz",
+        )
+        if dialog.exec() != QDialog.DialogCode.Accepted:
+            return
+        wartosci = dialog.wartosci()
+        rok_powstania = self._numer_pola(wartosci["rok"], "Rok powstania straty")
+        if rok_powstania is None:
+            return
+        self._ustaw_zajety(True)
+        self._kontekst.wyslij(
+            self._watek,
+            _POL_STRATY_ZAPIS,
+            polecenia.wylicz_strate_z_ksiag,
+            rok_powstania=rok_powstania,
+            odliczono_przed=wartosci["odliczono_przed"],
+            opis=f"Wyliczenie straty z ksiąg roku {rok_powstania}.",
+        )
+
+    def _odlicz_strate(self) -> None:
+        strata = self._zaznaczona_strata()
+        rok = self._rok_zlecony
+        if strata is None or rok is None:
+            return
+        dialog = _FormularzStratyDialog(
+            self,
+            f"Odlicz stratę #{strata} za {rok}",
+            (("kwota", "Kwota odliczenia (zł)"),),
+            "Odlicz",
+            pole_wyboru="Jednorazowo do 5 000 000 zł (art. 9 ust. 3 pkt 2), zamiast do 50%",
+        )
+        if dialog.exec() != QDialog.DialogCode.Accepted:
+            return
+        self._ustaw_zajety(True)
+        self._kontekst.wyslij(
+            self._watek,
+            _POL_STRATY_ZAPIS,
+            polecenia.odlicz_strate,
+            strata_id=strata,
+            rok=rok,
+            kwota=dialog.wartosci()["kwota"],
+            jednorazowe=dialog.jednorazowe(),
+            opis=f"Odliczenie straty #{strata} za {rok}.",
+        )
+
+    def _usun_strate(self) -> None:
+        strata = self._zaznaczona_strata()
+        if strata is None:
+            return
+        if not potwierdz_nieodwracalne(
+            self,
+            f"Usunąć stratę #{strata}?",
+            "Strata znika z ewidencji. Strata z odliczeniami nie zostanie usunięta: najpierw usuń jej odliczenia.",
+            "Program usunie wpis straty z bazy, jeśli nie ma ona odliczeń.",
+        ):
+            return
+        self._ustaw_zajety(True)
+        self._kontekst.wyslij(
+            self._watek,
+            _POL_STRATY_ZAPIS,
+            potwierdzone_w_dialogu(self._watek, polecenia.usun_strate),
+            strata_id=strata,
+            opis=f"Usunięcie straty #{strata}.",
+        )
+
+    def _usun_odliczenie(self) -> None:
+        rok = self._rok_zlecony
+        if rok is None:
+            return
+        dialog = _FormularzStratyDialog(
+            self,
+            "Usuń odliczenie straty",
+            (("odliczenie", "Numer odliczenia (z kolumny Odliczenia, po znaku #)"),),
+            "Dalej",
+        )
+        if dialog.exec() != QDialog.DialogCode.Accepted:
+            return
+        odliczenie = self._numer_pola(dialog.wartosci()["odliczenie"], "Numer odliczenia")
+        if odliczenie is None:
+            return
+        if not potwierdz_nieodwracalne(
+            self,
+            f"Usunąć odliczenie #{odliczenie}?",
+            "Kwota odliczenia wraca do kwoty pozostałej do odliczenia tej straty.",
+            "Program usunie wpis odliczenia z bazy.",
+        ):
+            return
+        self._ustaw_zajety(True)
+        self._kontekst.wyslij(
+            self._watek,
+            _POL_STRATY_ZAPIS,
+            potwierdzone_w_dialogu(self._watek, polecenia.usun_odliczenie_straty),
+            odliczenie_id=odliczenie,
+            opis=f"Usunięcie odliczenia #{odliczenie}.",
         )

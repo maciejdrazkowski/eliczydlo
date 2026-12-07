@@ -1,0 +1,113 @@
+"""Limity, okres i suma odliczeń straty z art. 9 ust. 3 — na samych wartościach,
+bez bazy. Liczby oczekiwane liczone ręcznie: strata 100 000 zł z roku 2025,
+dochód roku 2026 równy 80 000 zł, okno pięciu lat to lata 2026–2030."""
+
+from __future__ import annotations
+
+from decimal import Decimal
+
+import pytest
+
+from eliczydlo.bledy import PodatkiError
+from eliczydlo.podatki import straty
+
+D = Decimal
+
+
+def _strata(kwota: str = "100000", przed: str = "0", rok: int = 2025) -> straty.Strata:
+    return straty.Strata(
+        id=1,
+        rok_powstania=rok,
+        kwota=D(kwota),
+        pochodzenie="reczne",
+        odliczono_przed_programem=D(przed),
+        uwagi=None,
+    )
+
+
+def _odliczenie(rok: int, kwota: str, *, id_: int = 1, jednorazowe: bool = False) -> straty.Odliczenie:
+    return straty.Odliczenie(id=id_, strata_id=1, rok=rok, kwota=D(kwota), jednorazowe=jednorazowe)
+
+
+def test_do_polowy_straty_i_nie_wiecej_niz_dochod_roku():
+    # 50% z 100 000 zł to 50 000 zł; dochód 80 000 zł nie ogranicza.
+    assert straty.maks_odliczenie(_strata(), [], 2026, jednorazowe=False, dochod_roku=D("80000")) == D("50000")
+    # Dochód 30 000 zł obniża limit: nie wolno obniżyć dochodu poniżej zera.
+    assert straty.maks_odliczenie(_strata(), [], 2026, jednorazowe=False, dochod_roku=D("30000")) == D("30000")
+    assert straty.maks_odliczenie(_strata(), [], 2026, jednorazowe=False, dochod_roku=D("0")) == D("0")
+
+
+def test_polowa_liczy_sie_od_pierwotnej_straty_a_nie_od_reszty():
+    # Po odliczeniu 50 000 zł w 2026 zostaje 50 000 zł. 50% PIERWOTNEJ straty to
+    # nadal 50 000 zł; 50% reszty dałoby 25 000 zł i byłoby błędem.
+    istniejace = [_odliczenie(2026, "50000")]
+    assert straty.maks_odliczenie(_strata(), istniejace, 2027, jednorazowe=False, dochod_roku=D("80000")) == D("50000")
+
+
+def test_okres_to_piec_lat_po_roku_powstania():
+    assert straty.maks_odliczenie(_strata(), [], 2030, jednorazowe=False, dochod_roku=D("80000")) == D("50000")
+    assert straty.maks_odliczenie(_strata(), [], 2031, jednorazowe=False, dochod_roku=D("80000")) == D("0")
+
+
+def test_jednorazowe_do_5_mln_i_nie_wiecej_niz_dochod_roku():
+    strata = _strata(kwota="6000000")
+    assert straty.maks_odliczenie(strata, [], 2026, jednorazowe=True, dochod_roku=D("9000000")) == D("5000000")
+    assert straty.maks_odliczenie(strata, [], 2026, jednorazowe=True, dochod_roku=D("80000")) == D("80000")
+
+
+def test_jednorazowe_niedostepne_gdy_czesc_straty_odliczono_przed_programem():
+    strata = _strata(przed="1")
+    assert straty.maks_odliczenie(strata, [], 2026, jednorazowe=True, dochod_roku=D("80000")) == D("0")
+
+
+def test_jednorazowe_drugi_raz_nie_wolno():
+    strata = _strata(kwota="6000000")
+    istniejace = [_odliczenie(2026, "5000000", jednorazowe=True)]
+    assert straty.maks_odliczenie(strata, istniejace, 2027, jednorazowe=True, dochod_roku=D("9000000")) == D("0")
+
+
+def test_odliczenie_ponad_polowe_odmowa_z_przepisem():
+    with pytest.raises(PodatkiError) as blad:
+        straty.sprawdz_odliczenia(_strata(), [_odliczenie(2026, "60000")])
+    assert blad.value.kod == "podatki.strata_limit_udzialu"
+
+
+def test_dokladnie_polowa_przechodzi():
+    straty.sprawdz_odliczenia(_strata(), [_odliczenie(2026, "50000")])
+
+
+def test_jedno_odliczenie_na_rok_i_strate():
+    odliczenia = [_odliczenie(2026, "10000", id_=1), _odliczenie(2026, "10000", id_=2)]
+    with pytest.raises(PodatkiError) as blad:
+        straty.sprawdz_odliczenia(_strata(), odliczenia)
+    assert blad.value.kod == "podatki.strata_odliczenie_duplikat"
+
+
+def test_jednorazowe_tylko_raz():
+    odliczenia = [
+        _odliczenie(2026, "1000000", id_=1, jednorazowe=True),
+        _odliczenie(2027, "1000000", id_=2, jednorazowe=True),
+    ]
+    with pytest.raises(PodatkiError) as blad:
+        straty.sprawdz_odliczenia(_strata(kwota="6000000"), odliczenia)
+    assert blad.value.kod == "podatki.strata_jednorazowe_drugi_raz"
+
+
+def test_jednorazowe_ponad_5_mln_odmowa():
+    with pytest.raises(PodatkiError) as blad:
+        straty.sprawdz_odliczenia(_strata(kwota="6000000"), [_odliczenie(2026, "5000001", jednorazowe=True)])
+    assert blad.value.kod == "podatki.strata_limit_jednorazowy"
+
+
+def test_suma_z_kwota_sprzed_programu_nie_przekracza_straty():
+    # 1 zł odliczone przed programem + 50 000 zł w 2026 + 50 000 zł w 2027 = 100 001 zł > 100 000 zł.
+    odliczenia = [_odliczenie(2026, "50000", id_=1), _odliczenie(2027, "50000", id_=2)]
+    with pytest.raises(PodatkiError) as blad:
+        straty.sprawdz_odliczenia(_strata(przed="1"), odliczenia)
+    assert blad.value.kod == "podatki.strata_suma_przekracza"
+
+
+def test_odliczenie_poza_okresem_odmowa():
+    with pytest.raises(PodatkiError) as blad:
+        straty.sprawdz_odliczenia(_strata(), [_odliczenie(2031, "10000")])
+    assert blad.value.kod == "podatki.strata_poza_okresem"

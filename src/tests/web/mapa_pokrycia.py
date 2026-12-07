@@ -117,6 +117,12 @@ MAPA: dict[str, Wpis] = {
     "zarejestruj_zalacznik_roczny": Wpis("rozliczenie_roczne", "4"),
     # Wersja dla strony (bajty z przeglądarki zamiast ścieżki z QFileDialog).
     "zarejestruj_zalacznik_roczny_z_bajtow": Wpis("rozliczenie_roczne", "4"),
+    # Straty z lat ubiegłych (art. 9 ust. 3) — sekcja na ekranie „Rozliczenie roczne”.
+    "dodaj_strate": Wpis("rozliczenie_roczne", "4"),
+    "wylicz_strate_z_ksiag": Wpis("rozliczenie_roczne", "4"),
+    "odlicz_strate": Wpis("rozliczenie_roczne", "4"),
+    "usun_odliczenie_straty": Wpis("rozliczenie_roczne", "4"),
+    "usun_strate": Wpis("rozliczenie_roczne", "4"),
     "przyjmij_srodek_trwaly": Wpis("srodki_trwale", "4"),
     "zaksieguj_odpis": Wpis("srodki_trwale", "4"),
     "zbadz_skladnik": Wpis("srodki_trwale", "4"),

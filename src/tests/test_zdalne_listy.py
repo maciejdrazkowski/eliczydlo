@@ -11,7 +11,7 @@ z kodu (AST), nie przepisywanych ręcznie:
 - sygnatury adapterów: opis argumentów dokładanych na serwerze i plikowych
   zgadza się z parametrami (`httpx.Client`, `Path`, `Callable`).
 
-Golden `ZAPISY_OKNA` to zapisy okna z inwentarza wiersz po wierszu (74 adapterów
+Golden `ZAPISY_OKNA` to zapisy okna z inwentarza wiersz po wierszu (79 adapterów
 w oknie z `gui/**`), przepisane jako dane niezależne od klasyfikatora.
 """
 
@@ -42,7 +42,8 @@ from tests.test_architektura import PACKAGE_ROOT, _parsuj
 MODULY_POLECEN = {"eliczydlo.gui.polecenia", "eliczydlo.klienci.polecenia"}
 BAJTOWE = {BAJTY_PRZEZ_ZAPIS, BAJTY_ZASTEPUJA_WYWOLANIE}
 
-#: Zapisy okna z inwentarza (tabela wywołań okna, 73 wiersze). Odnotowanie
+#: Zapisy okna z inwentarza (tabela wywołań okna, 78 wierszy; pięć z nich to zapisy
+#: ewidencji strat z lat ubiegłych, art. 9 ust. 3). Odnotowanie
 #: złożenia DRA w KEDU (`odnotuj_zlozenie_dra_kedu`) ma w wierszu poleceń tylko
 #: przybliżenie `zlozenia dodaj`, patrz `test_odnotowanie_dra_kedu_ma_swoje_wywolanie_w_cli`.
 ZAPISY_OKNA = frozenset(
@@ -50,6 +51,7 @@ ZAPISY_OKNA = frozenset(
         "cofnij_pominiecie_faktury_zakupu",
         "dezaktywuj_rachunek",
         "dodaj_rachunek",
+        "dodaj_strate",
         "dodaj_zakup_zagraniczny",
         "dokoncz_ksiegowanie",
         "domknij_miesiac",
@@ -61,6 +63,7 @@ ZAPISY_OKNA = frozenset(
         "generuj_jpk_pkpir",
         "generuj_jpk_st",
         "generuj_jpk_v7m",
+        "odlicz_strate",
         "odnotuj_zlozenie",
         "odnotuj_zlozenie_dra_kedu",
         "oznacz_bez_dopasowania",
@@ -120,7 +123,10 @@ ZAPISY_OKNA = frozenset(
         "zapisz_jpk_ewp",
         "zmien_srodowisko_ksef",
         "zrob_kopie_zapasowa",
+        "usun_odliczenie_straty",
+        "usun_strate",
         "usun_wplate",
+        "wylicz_strate_z_ksiag",
     }
 )
 
@@ -261,7 +267,7 @@ def test_zapisy_nie_obejmuja_funkcji_niemutujacych():
 
 
 def test_zapisy_okna_z_inwentarza_sa_zapisami_albo_maja_zastepce():
-    assert len(ZAPISY_OKNA) == 74
+    assert len(ZAPISY_OKNA) == 79
     assert ZAPISY_OKNA <= MUTUJACE
     assert ZAPISY_OKNA <= set(UZYCIA)
     assert not sorted(ZAPISY_OKNA - set(ZAPISY) - set(ZASTEPOWANE_ZDALNIE))

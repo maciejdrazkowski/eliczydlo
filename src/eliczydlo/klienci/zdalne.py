@@ -146,6 +146,7 @@ ODCZYTY_LOKALNE: frozenset[str] = frozenset(
         "uzgodnij_kpir_jpk",
         "wydruk_kontrolny_dra_kedu",
         "wydruk_kontrolny_xml_pit36l",
+        "pobierz_straty_na_rok",
     }
 )
 
@@ -172,6 +173,7 @@ _ZAPISY_PROSTE: tuple[str, ...] = (
     "dodaj_przychod_ryczalt",
     "dodaj_rachunek",
     "dodaj_regule_bankowa",
+    "dodaj_strate",
     "dodaj_zakup_zagraniczny",
     "dokoncz_ksiegowanie",
     "domknij_miesiac",
@@ -184,6 +186,7 @@ _ZAPISY_PROSTE: tuple[str, ...] = (
     "generuj_jpk_st",
     "generuj_jpk_v7m",
     "importuj_mt940_i_eksportuj",
+    "odlicz_strate",
     "odnotuj_zlozenie",
     "odnotuj_zlozenie_dra_kedu",
     "odrzuc_propozycje_bankowa",
@@ -205,6 +208,9 @@ _ZAPISY_PROSTE: tuple[str, ...] = (
     "usun_regule_bankowa",
     "usun_wplate",
     "uzupelnij_dane_jpk_st",
+    "usun_odliczenie_straty",
+    "usun_strate",
+    "wylicz_strate_z_ksiag",
     "wyslij_pliki_do_celow",
     "wystaw_wezwanie_do_zaplaty",
     "zadekretuj_fakture_sprzedazy",
@@ -313,6 +319,8 @@ WYMAGAJA_POTWIERDZENIA: frozenset[str] = frozenset(
         "rozstrzygnij_probe_ksef_recznie",
         "wyslij_fakture_email",
         "wyslij_podsumowanie_email",
+        "usun_odliczenie_straty",
+        "usun_strate",
     }
 )
 

@@ -24,6 +24,8 @@ powstaje (`podatki.zeznanie_nieobslugiwane`, nigdy cichy zerowy wpis):
   idzie do kolumny c (koszty), więc program tego nie rozstrzyga;
 * strata (dochód roczny ujemny) — poz. 31 i straty z lat ubiegłych
   (poz. 38–39) są poza zakresem;
+* odliczenie straty z lat ubiegłych (art. 9 ust. 3): pozycji straty na wzorze nie ma
+  zweryfikowanego mapowania, więc zeznanie z odliczeniem nie powstaje;
 * zbycie składnika majątku w roku (PIT/B poz. 36–37 wymagają wydzielenia
   przychodu i kosztów zbycia, których silnik roczny nie rozdziela) — odmowa
   dotyczy tylko środków trwałych z ewidencji, resztę zbyć (wyposażenie,
@@ -213,6 +215,13 @@ def pozycje(
             f"Rok {dane.rok} kończy się stratą {-dane.dochod_roczny} zł. Strata "
             "(poz. 31) i jej rozliczanie w kolejnych latach są poza zakresem "
             "generatora — złóż zeznanie ręcznie.", kod="podatki.zeznanie_nieobslugiwane"
+        )
+    if dane.strata_odliczona != _ZERO:
+        raise PodatkiError(
+            f"Rok {dane.rok} odlicza stratę z lat ubiegłych {dane.strata_odliczona} zł (art. 9 ust. 3 "
+            "ustawy o PIT). Pozycji straty w zeznaniu program nie wypełnia, bo "
+            "mapowania nie ma zweryfikowanego na wzorze. Złóż zeznanie ręcznie z wydruku "
+            "`podatki pit36l --rok`.", kod="podatki.zeznanie_nieobslugiwane"
         )
     if dane.przychod_roczny - dane.koszty_roczne != dane.dochod_roczny:
         raise AssertionError("dochód roczny bez korekty remanentowej ≠ przychód − koszty")

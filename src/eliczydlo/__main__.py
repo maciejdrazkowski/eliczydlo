@@ -7806,6 +7806,165 @@ def _polecenie_pit37_lista(args: argparse.Namespace) -> int:
     return 0
 
 
+def _polecenie_straty_lista(args: argparse.Namespace) -> int:
+    from eliczydlo.bledy import BladProgramuError
+    from eliczydlo.core.kwoty import formatuj_kwote
+    from eliczydlo.klienci import polecenia
+
+    cfg, conn = _otworz_baze(args)
+    try:
+        stany = polecenia.pobierz_straty(cfg, conn, kontekst=_kontekst(cfg, "straty lista"))
+    except BladProgramuError as e:
+        print(f"BŁĄD: {e}")
+        return 1
+    finally:
+        conn.close()
+    if not stany:
+        print("Ewidencja strat z lat ubiegłych jest pusta.")
+        return 0
+    for stan in stany:
+        s = stan.strata
+        skad = "z ksiąg" if s.pochodzenie == "ksiegi" else "przepisana ręcznie"
+        print(f"#{s.id}  strata z {s.rok_powstania}: {formatuj_kwote(s.kwota)} ({skad})")
+        print(
+            f"    odliczono przed programem {formatuj_kwote(s.odliczono_przed_programem)}, "
+            f"w programie {formatuj_kwote(stan.odliczono_w_programie)}, "
+            f"pozostało {formatuj_kwote(stan.pozostalo)}"
+        )
+        for o in stan.odliczenia:
+            rodzaj = "jednorazowe" if o.jednorazowe else "do 50%"
+            print(f"    odliczenie #{o.id}: za {o.rok} {formatuj_kwote(o.kwota)} ({rodzaj})")
+    return 0
+
+
+def _polecenie_straty_dodaj(args: argparse.Namespace) -> int:
+    from eliczydlo.bledy import BladProgramuError
+    from eliczydlo.klienci import polecenia
+
+    cfg, conn = _otworz_baze(args)
+    try:
+        id_nowy = polecenia.dodaj_strate(
+            cfg,
+            conn,
+            rok_powstania=args.rok_powstania,
+            kwota=args.kwota,
+            odliczono_przed=args.odliczono_przed,
+            uwagi=args.uwagi,
+            kontekst=_kontekst(cfg, f"straty dodaj {args.rok_powstania}"),
+        )
+    except BladProgramuError as e:
+        print(f"BŁĄD: {e}")
+        return 1
+    finally:
+        conn.close()
+    print(f"Zapisano stratę nr {id_nowy} z roku {args.rok_powstania}.")
+    return 0
+
+
+def _polecenie_straty_z_ksiag(args: argparse.Namespace) -> int:
+    from eliczydlo.bledy import BladProgramuError
+    from eliczydlo.klienci import polecenia
+
+    cfg, conn = _otworz_baze(args)
+    try:
+        id_nowy = polecenia.wylicz_strate_z_ksiag(
+            cfg,
+            conn,
+            rok_powstania=args.rok_powstania,
+            odliczono_przed=args.odliczono_przed,
+            kontekst=_kontekst(cfg, f"straty z-ksiag {args.rok_powstania}"),
+        )
+    except BladProgramuError as e:
+        print(f"BŁĄD: {e}")
+        return 1
+    finally:
+        conn.close()
+    print(f"Zapisano stratę nr {id_nowy} z roku {args.rok_powstania}, wyliczoną z ksiąg.")
+    return 0
+
+
+def _polecenie_straty_odlicz(args: argparse.Namespace) -> int:
+    from eliczydlo.bledy import BladProgramuError
+    from eliczydlo.klienci import polecenia
+
+    cfg, conn = _otworz_baze(args)
+    try:
+        id_nowy = polecenia.odlicz_strate(
+            cfg,
+            conn,
+            strata_id=args.strata,
+            rok=args.rok,
+            kwota=args.kwota,
+            jednorazowe=args.jednorazowe,
+            kontekst=_kontekst(cfg, f"straty odlicz {args.strata} {args.rok}"),
+        )
+    except BladProgramuError as e:
+        print(f"BŁĄD: {e}")
+        return 1
+    finally:
+        conn.close()
+    print(f"Zapisano odliczenie nr {id_nowy} za {args.rok} rok.")
+    return 0
+
+
+def _polecenie_straty_maks(args: argparse.Namespace) -> int:
+    from eliczydlo.bledy import BladProgramuError
+    from eliczydlo.core.kwoty import formatuj_kwote
+    from eliczydlo.klienci import polecenia
+
+    cfg, conn = _otworz_baze(args)
+    try:
+        kwota = polecenia.maks_odliczenie_straty(
+            cfg,
+            conn,
+            strata_id=args.strata,
+            rok=args.rok,
+            jednorazowe=args.jednorazowe,
+            kontekst=_kontekst(cfg, f"straty maks {args.strata} {args.rok}"),
+        )
+    except BladProgramuError as e:
+        print(f"BŁĄD: {e}")
+        return 1
+    finally:
+        conn.close()
+    print(f"Najwyżej można odliczyć za {args.rok} rok: {formatuj_kwote(kwota)}.")
+    return 0
+
+
+def _polecenie_straty_usun_odliczenie(args: argparse.Namespace) -> int:
+    from eliczydlo.bledy import BladProgramuError
+    from eliczydlo.klienci import polecenia
+
+    cfg, conn = _otworz_baze(args)
+    try:
+        polecenia.usun_odliczenie_straty(
+            cfg, conn, odliczenie_id=args.id, kontekst=_kontekst(cfg, "straty usun-odliczenie")
+        )
+    except BladProgramuError as e:
+        print(f"BŁĄD: {e}")
+        return 1
+    finally:
+        conn.close()
+    print(f"Usunięto odliczenie nr {args.id}.")
+    return 0
+
+
+def _polecenie_straty_usun(args: argparse.Namespace) -> int:
+    from eliczydlo.bledy import BladProgramuError
+    from eliczydlo.klienci import polecenia
+
+    cfg, conn = _otworz_baze(args)
+    try:
+        polecenia.usun_strate(cfg, conn, strata_id=args.id, kontekst=_kontekst(cfg, "straty usun"))
+    except BladProgramuError as e:
+        print(f"BŁĄD: {e}")
+        return 1
+    finally:
+        conn.close()
+    print(f"Usunięto stratę nr {args.id}.")
+    return 0
+
+
 def _polecenie_pit37_zestawienie(args: argparse.Namespace) -> int:
     """`pit37 zestawienie` — sumy z informacji od płatników per źródło.
     Dochód z działalności (PIT-36L) tu nie wchodzi."""
@@ -10842,6 +11001,46 @@ def _uruchom(argv: list[str] | None = None) -> int:
     )
     pit37_zestawienie_parser.add_argument("--rok", type=int, required=True)
 
+    # --- straty z lat ubiegłych (art. 9 ust. 3) ---
+    straty_parser = subparsers.add_parser(
+        "straty",
+        help="JDG: ewidencja strat z lat ubiegłych i ich odliczenia w PIT-36 / PIT-36L (art. 9 ust. 3)",
+    )
+    straty_sub = straty_parser.add_subparsers(dest="straty_polecenie")
+    straty_sub.add_parser("lista", help="straty z odliczeniami i kwotą pozostałą do odliczenia")
+    straty_dodaj = straty_sub.add_parser("dodaj", help="strata przepisana z zeznania za rok powstania")
+    straty_dodaj.add_argument("--rok-powstania", type=int, required=True)
+    straty_dodaj.add_argument("--kwota", required=True, help="strata w złotych i groszach")
+    straty_dodaj.add_argument(
+        "--odliczono-przed", required=True,
+        help="kwota odliczona w zeznaniach sprzed roku 2026 (0, gdy nic nie odliczono)",
+    )
+    straty_dodaj.add_argument("--uwagi", default=None)
+    straty_z_ksiag = straty_sub.add_parser(
+        "z-ksiag", help="strata wyliczona z zamkniętych ksiąg roku (dochód ujemny)"
+    )
+    straty_z_ksiag.add_argument("--rok-powstania", type=int, required=True)
+    straty_z_ksiag.add_argument(
+        "--odliczono-przed", required=True,
+        help="kwota odliczona w zeznaniach sprzed roku 2026 (0, gdy nic nie odliczono)",
+    )
+    straty_odlicz = straty_sub.add_parser("odlicz", help="odliczenie straty od dochodu roku")
+    straty_odlicz.add_argument("--strata", type=int, required=True, help="numer z `straty lista`")
+    straty_odlicz.add_argument("--rok", type=int, required=True, help="rok odliczenia")
+    straty_odlicz.add_argument("--kwota", required=True)
+    straty_odlicz.add_argument(
+        "--jednorazowe", action="store_true",
+        help="odliczenie jednorazowe do 5 000 000 zł (art. 9 ust. 3 pkt 2), zamiast do 50%",
+    )
+    straty_maks = straty_sub.add_parser("maks", help="najwyższa kwota odliczenia straty za rok")
+    straty_maks.add_argument("--strata", type=int, required=True)
+    straty_maks.add_argument("--rok", type=int, required=True)
+    straty_maks.add_argument("--jednorazowe", action="store_true")
+    straty_usun_odliczenie = straty_sub.add_parser("usun-odliczenie", help="usuń błędne odliczenie")
+    straty_usun_odliczenie.add_argument("--id", type=int, required=True)
+    straty_usun = straty_sub.add_parser("usun", help="usuń stratę bez odliczeń")
+    straty_usun.add_argument("--id", type=int, required=True)
+
     # --- edeklaracje (parser) ---
     ryczalt_parser = subparsers.add_parser(
         "ryczalt", help="ewidencja przychodów ryczałtowca i JPK_EWP(4)"
@@ -11581,6 +11780,27 @@ def _uruchom(argv: list[str] | None = None) -> int:
             return _polecenie_ryczalt_ewidencja(args)
         if args.ryczalt_polecenie == "jpk-ewp":
             return _polecenie_ryczalt_jpk_ewp(args)
+
+    if args.polecenie == "straty" and args.straty_polecenie is not None:
+        # Strata z art. 9 to strata ze źródła działalności, więc JDG z KPiR;
+        # spółka dostaje odmowę przed otwarciem bazy, jak grupy `pit37`.
+        odmowa = _brama_kpir(args)
+        if odmowa is not None:
+            return odmowa
+        if args.straty_polecenie == "lista":
+            return _polecenie_straty_lista(args)
+        if args.straty_polecenie == "dodaj":
+            return _polecenie_straty_dodaj(args)
+        if args.straty_polecenie == "z-ksiag":
+            return _polecenie_straty_z_ksiag(args)
+        if args.straty_polecenie == "odlicz":
+            return _polecenie_straty_odlicz(args)
+        if args.straty_polecenie == "maks":
+            return _polecenie_straty_maks(args)
+        if args.straty_polecenie == "usun-odliczenie":
+            return _polecenie_straty_usun_odliczenie(args)
+        if args.straty_polecenie == "usun":
+            return _polecenie_straty_usun(args)
 
     if args.polecenie == "import-historii" and args.import_polecenie is not None:
         if args.import_polecenie == "fa3":

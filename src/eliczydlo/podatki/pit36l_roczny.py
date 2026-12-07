@@ -37,7 +37,7 @@ from decimal import Decimal
 
 from eliczydlo.bledy import PodatkiError
 from eliczydlo.kpir import zamkniecie_roku as kpir_zamkniecie_roku
-from eliczydlo.podatki import deklaracja, obliczenia, pit36_roczny, stawki
+from eliczydlo.podatki import deklaracja, obliczenia, pit36_roczny, stawki, straty
 
 
 @dataclass(frozen=True)
@@ -66,6 +66,12 @@ class DaneRoczneP36L:
     #: odliczenia — art. 30c ust. 2 ustawy o PIT.
     skladka_zdrowotna_zaplacona_w_roku: Decimal
     odliczenie_skladki_zdrowotnej: Decimal
+    #: Podstawa PRZED odliczeniem straty z lat ubiegłych (dochod minus składka zdrowotna,
+    #: zaokrąglona do pełnych złotych). To podstawa daniny solidarnościowej za rok 2026,
+    #: bo art. 30h ust. 2 w brzmieniu z Dz.U. 2026 poz. 592 nie wymienia straty z art. 9.
+    podstawa_przed_strata: Decimal
+    #: Strata z lat ubiegłych odliczona w tym roku (art. 9 ust. 3), 0.00 gdy brak.
+    strata_odliczona: Decimal
     podstawa_opodatkowania: Decimal
     podatek_nalezny_roczny: Decimal
     #: Zaliczki NALEŻNE za rok, narastająco z księgi.
@@ -196,8 +202,18 @@ def wylicz(conn: sqlite3.Connection, rok: int) -> DaneRoczneP36L:
     # zaokrągla podstawę, `podatek_liniowy` podatek od niej. Drugiej kopii
     # tej arytmetyki w tym module nie ma, żeby roczny PIT-36L i miesięczny
     # silnik nie mogły dać różnych kwot.
-    podstawa_opodatkowania = obliczenia.podstawa_zaliczki(
+    # Strata z lat ubiegłych obniża dochód roku ze źródła (art. 9 ust. 3); liniowy
+    # podatek liczy się od podstawy po stracie (art. 30c ust. 2 odsyła do art. 9
+    # ust. 2–3b). Kwota jest już sprawdzona przez `straty.odliczone_w_roku`: wobec
+    # ksiąg, limitów i dochodu roku.
+    strata_odliczona = straty.odliczone_w_roku(conn, rok)
+    podstawa_przed_strata = obliczenia.podstawa_zaliczki(
         dochod_roczny,
+        skladka_zaplacona,
+        limit_roczny=modul.SKLADKA_ZDROWOTNA_LIMIT_ODLICZENIA_ROCZNY,
+    )
+    podstawa_opodatkowania = obliczenia.podstawa_zaliczki(
+        dochod_roczny - strata_odliczona,
         skladka_zaplacona,
         limit_roczny=modul.SKLADKA_ZDROWOTNA_LIMIT_ODLICZENIA_ROCZNY,
     )
@@ -226,6 +242,8 @@ def wylicz(conn: sqlite3.Connection, rok: int) -> DaneRoczneP36L:
         skladka_zdrowotna_roczna=skladka_zdrowotna_roczna,
         skladka_zdrowotna_zaplacona_w_roku=skladka_zaplacona,
         odliczenie_skladki_zdrowotnej=odliczenie,
+        podstawa_przed_strata=podstawa_przed_strata,
+        strata_odliczona=strata_odliczona,
         podstawa_opodatkowania=podstawa_opodatkowania,
         podatek_nalezny_roczny=podatek_nalezny_roczny,
         zaliczki_nalezne_rocznie=zaliczki_nalezne_rocznie,
@@ -245,6 +263,9 @@ def formatuj_wydruk(dane: DaneRoczneP36L) -> str:
     modul = stawki.pobierz_modul_stawek(dane.rok)
     kierunek = "DOPŁATA do urzędu" if dane.kwota_do_doplaty >= 0 else "NADPŁATA (zwrot)"
     kwota_kierunku = abs(dane.kwota_do_doplaty)
+    zdanie_o_zaliczkach = (
+        straty.ZASTRZEZENIE_ZALICZKI_PRZY_STRACIE + "\n\n" if dane.strata_odliczona != 0 else ""
+    )
 
     return f"""# Dane do PIT-36L + PIT/B za rok {dane.rok}
 
@@ -270,6 +291,8 @@ albo e-Urzędzie Skarbowym.
 | Składka zdrowotna należna w roku | {dane.skladka_zdrowotna_roczna} zł |
 | Składka zdrowotna ZAPŁACONA w roku (ewidencja wpłat, kasowo) | {dane.skladka_zdrowotna_zaplacona_w_roku} zł |
 | Odliczenie składki zdrowotnej (limit roczny {modul.SKLADKA_ZDROWOTNA_LIMIT_ODLICZENIA_ROCZNY} zł) | {dane.odliczenie_skladki_zdrowotnej} zł |
+| Podstawa przed odliczeniem straty (zaokrąglona do pełnych złotych) | {dane.podstawa_przed_strata} zł |
+| Strata z lat ubiegłych odliczona (art. 9 ust. 3) | {dane.strata_odliczona} zł |
 | Podstawa opodatkowania (zaokrąglona do pełnych zł) | {dane.podstawa_opodatkowania} zł |
 | **Podatek należny roczny** | **{dane.podatek_nalezny_roczny} zł** |
 | Zaliczki należne za rok (narastająco) | {dane.zaliczki_nalezne_rocznie} zł |
@@ -286,7 +309,7 @@ mikrorachunku podatkowego. Zanim przepiszesz cokolwiek do zeznania,
 porównaj wiersze „należna" i „ZAPŁACONA": rozbieżność znaczy albo
 brakujący wpis w ewidencji, albo faktyczną zaległość.
 
-Dwie różne reguły przypisania do roku, celowo — nie pomyl ich przy
+{zdanie_o_zaliczkach}Dwie różne reguły przypisania do roku, celowo — nie pomyl ich przy
 przełomie roku. Składka zdrowotna liczy się KASOWO (dzień obciążenia
 rachunku), więc składka za grudzień zapłacona w styczniu odliczy się
 dopiero w zeznaniu za rok następny. Zaliczki liczą się PER OKRES, więc
