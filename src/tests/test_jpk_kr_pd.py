@@ -276,13 +276,15 @@ def test_sciezka_z_baza_generuje_plik_zgodny_z_xsd_i_podgladem(spolka_jpk):
             pola = {etree.QName(c).localname: c.text for c in el}
             zois[pola["S_1"]] = pola["S_12_1"]
     assert zois.get("860") == "BPAVI", zois
-    # Dwa dekrety, cztery zapisy, obroty konta 400 i 100 zgadzają się z ZOiS.
-    assert len(wynik.dane.dzienniki) == 2
-    assert sum(len(d.zapisy) for d in wynik.dane.dzienniki) == 4
-    # Podgląd czyta z pliku te same sumy, które program policzył z ksiąg.
+    # Dwa dekrety testowe i dekret przeksięgowania wyniku z zamknięcia okresu:
+    # wszystkie trafiają do dziennika i do pliku, więc liczymy z danych.
+    assert len(wynik.dane.dzienniki) == 3
+    zapisy_w_pliku = sum(len(d.zapisy) for d in wynik.dane.dzienniki)
+    assert any(z.konto == "860" for d in wynik.dane.dzienniki for z in d.zapisy)
+    # Podgląd czyta z pliku te same liczby, które generator policzył z ksiąg.
     podglad = uslugi_jpk_kr_pd.podglad_zapisanego(cfg, conn, okres_id)
-    assert podglad.liczba_dekretow == 2
-    assert podglad.liczba_zapisow == 4
+    assert podglad.liczba_dekretow == len(wynik.dane.dzienniki)
+    assert podglad.liczba_zapisow == zapisy_w_pliku
     assert podglad.niezgodnosci == ()
     assert podglad.kod_urzedu == cfg.kod_urzedu_skarbowego
 
