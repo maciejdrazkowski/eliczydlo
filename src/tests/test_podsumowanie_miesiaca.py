@@ -27,7 +27,12 @@ from pathlib import Path
 import pytest
 
 from eliczydlo.__main__ import main as main_cli
-from eliczydlo.bledy import KonfiguracjaError, KpirError, NieprawidloweDaneError
+from eliczydlo.bledy import (
+    BladProgramuError,
+    KonfiguracjaError,
+    KpirError,
+    NieprawidloweDaneError,
+)
 from eliczydlo.core import config as core_config, db, dziennik
 from eliczydlo.core.kwoty import formatuj_kwote
 from eliczydlo.podatki import mikrorachunek as podatki_mikrorachunek
@@ -1125,6 +1130,79 @@ def test_email_pdf_w_zalaczniku_i_wpisy_dziennika(cfg_mail):
     opis = podsumowanie.opis_wysylki(wynik)
     assert "Wysłano: Podsumowanie miesiąca lipiec 2026 (wstępne)" in opis
     assert "podsumowanie_email_wyslane" in opis
+
+
+class _SerwerNieodpowiada(AtrapaSMTP):
+    """Serwer przerywa połączenie w chwili wysyłki (po logowaniu)."""
+
+    def send_message(self, msg: EmailMessage) -> dict[str, object]:
+        raise OSError("połączenie przerwane")
+
+
+def test_email_zly_adres_nie_zostawia_pdf_ani_wpisu(cfg_mail):
+    """Zły adres odmawia PRZED zapisem PDF-u i wpisu o załączniku: nie ma
+    pliku, wpisu `podsumowanie_pdf_zapisane` ani śladu próby wysyłki."""
+    cfg, conn = cfg_mail
+    _wpis(conn, okres=LIPCIE, przychod="1000.00")
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        podsumowanie.wyslij_email(
+            cfg,
+            conn,
+            LIPCIE,
+            odbiorcy=("to-nie-adres",),
+            kontekst=kontekst_testowy("test wysyłki podsumowania"),
+            klient=AtrapaSMTP(),
+            dzisiaj=date(2026, 9, 1),
+        )
+    assert blad.value.kod == "faktury.email_zly_adres"
+    assert not podsumowanie.sciezka_pdf(cfg, LIPCIE).exists()
+    assert _operacje_dziennika(conn).count("podsumowanie_pdf_zapisane") == 0
+    assert _operacje_dziennika(conn).count("podsumowanie_email_wyslane") == 0
+
+
+def test_email_bez_hasla_nie_zostawia_pdf_ani_wpisu(cfg_mail, tmp_path, monkeypatch):
+    """Brak hasła SMTP odmawia PRZED zapisem PDF-u, tak jak zły adres, i przed
+    logowaniem: atrapa nie dostaje ani loginu."""
+    cfg, conn = cfg_mail
+    _wpis(conn, okres=LIPCIE, przychod="1000.00")
+    pusty = tmp_path / "pusty"
+    pusty.mkdir()
+    monkeypatch.setenv("CREDENTIALS_DIRECTORY", str(pusty))
+    atrapa = AtrapaSMTP()
+    with pytest.raises(KonfiguracjaError) as blad:
+        podsumowanie.wyslij_email(
+            cfg,
+            conn,
+            LIPCIE,
+            odbiorcy=("odbiorca@example.test",),
+            kontekst=kontekst_testowy("test wysyłki podsumowania"),
+            klient=atrapa,
+            dzisiaj=date(2026, 9, 1),
+        )
+    assert blad.value.kod == "konfiguracja.mail_brak_hasla"
+    assert atrapa.zalogowano is None
+    assert not podsumowanie.sciezka_pdf(cfg, LIPCIE).exists()
+    assert _operacje_dziennika(conn).count("podsumowanie_pdf_zapisane") == 0
+
+
+def test_awaria_serwera_po_zapisie_pdf_zostawia_plik_i_wpis(cfg_mail):
+    """Awaria SMTP przychodzi PO zapisie PDF-u: PDF jest dowodem, a wpis
+    `podsumowanie_pdf_zapisane` mówi, po co go zapisano. Błąd mówi „Nic nie
+    wysłano”, a plik i wpis zostają."""
+    cfg, conn = cfg_mail
+    _wpis(conn, okres=LIPCIE, przychod="1000.00")
+    with pytest.raises(BladProgramuError, match="Nic nie wysłano"):
+        podsumowanie.wyslij_email(
+            cfg,
+            conn,
+            LIPCIE,
+            odbiorcy=("odbiorca@example.test",),
+            kontekst=kontekst_testowy("test wysyłki podsumowania"),
+            klient=_SerwerNieodpowiada(),
+            dzisiaj=date(2026, 9, 1),
+        )
+    assert podsumowanie.sciezka_pdf(cfg, LIPCIE).exists()
+    assert _operacje_dziennika(conn).count("podsumowanie_pdf_zapisane") == 1
 
 
 def test_email_temat_bez_dopisku_gdy_miesiac_ostateczny(cfg_mail):
