@@ -1410,20 +1410,15 @@ def test_wezwanie_z_okna_zapisuje_pdf_i_wpis_dziennika(
         lambda parent, tytul, tekst: komunikaty.append((tytul, tekst)),
     )
 
+    bledy_watku: list[object] = []
+    pomost_zadan.blad.connect(lambda id_zadania, wyjatek: bledy_watku.append((id_zadania, wyjatek)))
     try:
         with pomost_zadan.czekaj_na(qtbot, "faktury_sprzedazy_wezwanie_wystaw"):
             ekran._przycisk_wezwanie.click()
     except Exception as blad:
         raise AssertionError(
-            "DIAG wezwanie: exec wywołany=%s, zaznaczenie przy exec=%r, "
-            "zaznaczenie teraz=%r, przycisk wlaczony=%r, blad=%s"
-            % (
-                bool(zaznaczenie_przy_exec),
-                zaznaczenie_przy_exec[:1],
-                ekran._zaznaczony_wiersz(),
-                ekran._przycisk_wezwanie.isEnabled(),
-                blad,
-            )
+            "DIAG wezwanie: exec=%s zaznaczenie=%r bledy_watku=%r blad=%s"
+            % (bool(zaznaczenie_przy_exec), zaznaczenie_przy_exec[:1], bledy_watku, blad)
         ) from blad
     assert zaznaczenie_przy_exec[0] is not None
 
