@@ -969,7 +969,7 @@ class EkranPodatki(QWidget):
                     else f"{formatuj_kwote(p.zapas_do_progu)} zł"
                 )
                 czesci: list[str] = []
-                if p.tempo is not None:
+                if p.tempo is not None and p.prognoza_konca_roku is not None:
                     czesci.append(
                         f"tempo {formatuj_kwote(p.tempo)} zł/mies.; "
                         f"prognoza końca roku {formatuj_kwote(p.prognoza_konca_roku)} zł"
@@ -992,12 +992,12 @@ class EkranPodatki(QWidget):
                 self._tabela_os.setItem(wiersz, kolumna, element)
         self._etykieta_os_zalozenie.setText(dane.zalozenie_tempa)
         if dane.terminy:
-            wiersze_terminow = []
+            wiersze_terminow: list[str] = []
             for t in dane.terminy:
-                wiersz = f"{t.data.isoformat()}  {t.opis}"
+                linia = f"{t.data.isoformat()}  {t.opis}"
                 if t.data_ustawowa != t.data:
-                    wiersz += f" (ustawowo {t.data_ustawowa.isoformat()})"
-                wiersze_terminow.append(wiersz)
+                    linia += f" (ustawowo {t.data_ustawowa.isoformat()})"
+                wiersze_terminow.append(linia)
             self._etykieta_os_terminy.setText(
                 f"Terminy z terminarza programu do 31.12.{dane.rok}:\n"
                 + "\n".join(wiersze_terminow)

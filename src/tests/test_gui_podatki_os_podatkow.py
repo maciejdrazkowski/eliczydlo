@@ -178,7 +178,10 @@ def test_rok_bez_wartosci_to_pozycje_nieznane_nie_blad(qtbot, tmp_path, pomost_z
         assert ekran._tabela_os.rowCount() == 4
         for wiersz in range(4):
             teksty = _teksty_wiersza(ekran, wiersz)
-            assert teksty[1] == "nieznany", teksty
+            # Zdrowotna liczy się tylko na liniowym: przy profilu skala to „nie dotyczy”
+            # z powodem, nie brak danych (tak samo jak wydruk CLI na 2028).
+            zdrowotna = teksty[0].startswith("Limit odliczenia składki zdrowotnej")
+            assert teksty[1] == ("nie dotyczy" if zdrowotna else "nieznany"), teksty
             assert teksty[2] == "—"
             assert teksty[5], f"pozycja {teksty[0]} ma mieć powód"
     finally:
