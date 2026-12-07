@@ -108,7 +108,7 @@ def test_awaria_sprawdzenia_sekretow_nie_udaje_ze_nic_nie_znaleziono(
     """Stan 5: `stan_sekretow` rzuca (np. uszkodzony `.p12` —
     `core.sekrety.SekretyError`), a `uslugi.diagnostyka.stan_systemu`
     łapie to i podstawia `_sekrety_puste` (same puste/False pola).
-    Kafle certyfikatu/hasła/tokenu MUSZĄ powiedzieć „nie udało się
+    Kafle certyfikatu i hasła MUSZĄ powiedzieć „nie udało się
     sprawdzić", nigdy „nie znaleziono" — drugie zdanie kłamie, że program
     sprawdził i certyfikatu naprawdę nie ma, podczas gdy sprawdzenie się
     nie powiodło."""
@@ -124,7 +124,7 @@ def test_awaria_sprawdzenia_sekretow_nie_udaje_ze_nic_nie_znaleziono(
     with pomost_zadan.czekaj_na(qtbot, diagnostyka_modul._POL_STAN, timeout=20000):
         ekran._przycisk_test.click()
 
-    for kafel in (ekran._kafel_certyfikat, ekran._kafel_haslo, ekran._kafel_token):
+    for kafel in (ekran._kafel_certyfikat, ekran._kafel_haslo):
         tekst = kafel.text().lower()
         assert "nie udało się sprawdzić" in tekst
         assert "nie znaleziono" not in tekst

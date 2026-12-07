@@ -262,7 +262,7 @@ def generuj_st(request: Request, token_operacji: str = Form(""), rok: str = Form
         )
 
 
-TRYBY_AUTORYZACJI = ("token_eus", "dane_autoryzujace")
+TRYBY_AUTORYZACJI = ("dane_autoryzujace",)
 
 
 @router.post("/vat-jpk/wyslij")
@@ -271,7 +271,7 @@ def wyslij(
     token_operacji: str = Form(""),
     okres: str = Form(""),
     potwierdzenie: str = Form(""),
-    tryb: str = Form("token_eus"),
+    tryb: str = Form("dane_autoryzujace"),
 ) -> Response:
     """Zlecenie wysyłki JPK_V7M do kolejki workera (sieć nie wychodzi ze strony).
 

@@ -37,23 +37,20 @@ from eliczydlo.core.kwoty import formatuj_kwote
 from eliczydlo.gui.dialogi import OknoPotwierdzenia
 from eliczydlo.jpk.dane import DaneOkresuJPK
 
-#: (kod, etykieta) — dwa tryby `jpk.bramka.TrybAutoryzacji`; wybór jest
-#: decyzją użytkownika (który sekret ma gotowy), nie regułą domenową.
+#: (kod, etykieta) — tryby `jpk.bramka.TrybAutoryzacji`. Na dziś jeden:
+#: dane autoryzujące osoby fizycznej.
 #:
-#: Zastrzeżenie „osoba fizyczna" przy danych autoryzujących nie jest
-#: ozdobnikiem etykiety, tylko przepisaniem bramki, która już istnieje:
-#: `jpk.bramka.sprawdz_tryb_autoryzacji` ODMAWIA tego trybu podmiotowi
-#: innemu niż JDG, bo kwota przychodu z zeznania jest daną z PIT-u
-# konkretnego człowieka, a spółka PIT-u nie składa (brak
-#: Do okno oferowało tu wybór, który dla spółki kończył się
-#: odmową dopiero po naciśnięciu „Wyślij JPK_V7M" — czyli po
-#: potwierdzeniu operacji nieodwracalnej.
+#: Zastrzeżenie „osoba fizyczna" nie jest ozdobnikiem etykiety, tylko
+#: przepisaniem bramki, która już istnieje:
+#: `jpk.bramka.sprawdz_tryb_autoryzacji` ODMAWIA tego trybu podmiotowi innemu niż JDG,
+#: bo dane autoryzujące są danymi z PIT-u konkretnego człowieka, a spółka
+#: PIT-u nie składa. Pozycja zostaje na liście także dla spółki, żeby
+#: potwierdzenie mówiło prawdę o tym, co zostanie wysłane — odmowa
+#: przychodzi z usługi PRZED wierszem próby, więc nic nie wychodzi.
 _TRYBY_AUTORYZACJI: tuple[tuple[str, str], ...] = (
-    ("token_eus", "token e-US (domyślnie)"),
     (
         "dane_autoryzujace",
-        "dane autoryzujące (NIP + przychód 2024 z PIT — tylko osoba "
-        "fizyczna, wariant zapasowy)",
+        "dane autoryzujące (NIP + dane z PIT — tylko osoba fizyczna)",
     ),
 )
 
@@ -61,10 +58,10 @@ _TRYBY_AUTORYZACJI: tuple[tuple[str, str], ...] = (
 #: samo, co odmowa `sprawdz_tryb_autoryzacji`, tylko ZANIM właściciel
 #: potwierdzi wysyłkę — i mówi, czym się autoryzować zamiast tego.
 _BEZ_DANYCH_AUTORYZUJACYCH = (
-    "Dane autoryzujące (NIP + przychód z zeznania PIT) nie istnieją dla "
-    "podmiotu innego niż osoba fizyczna — spółka PIT-u nie składa. Zostaje "
-    "token e-Urzędu Skarbowego albo podpis kwalifikowany / pieczęć "
-    "elektroniczna poza programem."
+    "Dane autoryzujące (NIP + dane z PIT) nie istnieją dla podmiotu innego "
+    "niż osoba fizyczna — spółka PIT-u nie składa. Autoryzacja spółki to "
+    "podpis kwalifikowany albo pieczęć elektroniczna nad plikiem metadanych "
+    "poza programem; wysyłka z okna zostanie odmówiona."
 )
 
 
@@ -104,14 +101,14 @@ class PotwierdzenieWysylkiJPKDialog(OknoPotwierdzenia):
             napis_potwierdzenia="Wyślij JPK_V7M",
         )
 
-        # Tryb, którego bramka i tak odmówi, w ogóle nie wchodzi na listę
-        # — wyszarzona pozycja mówiłaby „to jest możliwe, tylko nie
-        # teraz", a tu nie jest możliwe nigdy.
+        # Tryb jest na liście dla OBIE form prawnych: potwierdzenie ma
+        # mówić prawdę o tym, co zostanie wysłane. Dla spółki ten sam wybór
+        # kończy się odmową usługi PRZED wierszem próby (nic nie wychodzi),
+        # a zdanie pod listą tłumaczy, czym spółka autoryzuje się zamiast
+        # danych autoryzujących.
         osoba_fizyczna = forma_prawna == "jdg"
         self._combo_tryb = QComboBox()
         for kod, opis in _TRYBY_AUTORYZACJI:
-            if kod == "dane_autoryzujace" and not osoba_fizyczna:
-                continue
             self._combo_tryb.addItem(opis, kod)
         formularz = QFormLayout()
         formularz.addRow("Tryb autoryzacji:", self._combo_tryb)

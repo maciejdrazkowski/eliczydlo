@@ -170,8 +170,8 @@ def test_lista_domen_z_deploy_to_hosty_z_kodu():
     assert domeny == {
         "api.ksef.mf.gov.pl": frozenset({443}),
         "api-test.ksef.mf.gov.pl": frozenset({443}),
-        "bramka.jpk.mf.gov.pl": frozenset({443}),
-        "bramka-test.jpk.mf.gov.pl": frozenset({443}),
+        "e-dokumenty.mf.gov.pl": frozenset({443}),
+        "test-e-dokumenty.mf.gov.pl": frozenset({443}),
         "wl-api.mf.gov.pl": frozenset({443}),
         "api.nbp.pl": frozenset({443}),
         "wyszukiwarkaregontest.stat.gov.pl": frozenset({443}),

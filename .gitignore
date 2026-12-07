@@ -39,6 +39,12 @@ secrets.toml
 *.p12
 *.pfx
 *.pem
+# Wyjątek: KLUCZE PUBLICZNE MF (certyfikaty klucza publicznego usługi
+# e-Dokumenty, wydane przez Certum dla jpk@mf.gov.pl) do zaszyfrowania
+# klucza AES wysyłki JPK — dane jawne urzędu, nie sekret; program bez nich
+# nie zaszyfruje wysyłki (`jpk/szyfrowanie.certyfikat_mf`). Pliki prywatne
+# (.pem z kluczem) nadal łapie wzorzec wyżej.
+!src/eliczydlo/jpk/certyfikaty/*.pem
 *.key
 
 # Dane robocze: baza, eksporty, kopie, logi, załączniki.

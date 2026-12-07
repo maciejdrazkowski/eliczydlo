@@ -1,4 +1,4 @@
-"""Sekrety poza repo: certyfikat KSeF i token e-bramki JPK_VAT.
+"""Sekrety poza repo: certyfikat KSeF i hasła do plików .p12.
 
 Jedyny punkt dostępu do katalogu sekretów z `config.toml [sekrety].katalog`
 (`C:\\Users\\uzytkownik\\.eliczydlo\\`, nigdy w repo). Moduł obsługuje
@@ -78,16 +78,6 @@ class CertyfikatKSeF:
     #: pliku — samo hasło nigdy tu nie trafia.
     ostrzezenie_bezpieczenstwa: str | None = None
 
-
-@dataclass(frozen=True)
-class TokenEUS:
-    """Token dostępowy do e-bramki JPK_VAT. Ważność
-    ograniczona — rzędu 90 dni — stąd `wygenerowano`
-    obok samego tokenu, żeby `kpir status` (przyszłe rozszerzenie) mogło
-    ostrzec przed wygaśnięciem, analogicznie do certyfikatu KSeF."""
-
-    token: str
-    wygenerowano: date
 
 
 #: Dopuszczalne wartości `[sekrety] zrodlo`.
@@ -498,36 +488,6 @@ def wczytaj_certyfikat_ksef(cfg: Konfiguracja, srodowisko: str) -> CertyfikatKSe
     return CertyfikatKSeF(
         cert_pem=cert_pem, klucz=klucz, ostrzezenie_bezpieczenstwa=ostrzezenie
     )
-
-
-def wczytaj_token_eus(cfg: Konfiguracja) -> TokenEUS | None:
-    """Wczytuje token e-bramki JPK_VAT z `secrets.toml [jpk] token_eus` +
-    `token_eus_wygenerowano`.
-
-    Zwraca `None`, jeśli plik `secrets.toml` nie istnieje albo któreś z
-    obu pól jest puste/brakujące — to NIE jest błąd TEGO modułu (patrz
-    `wczytaj_certyfikat_ksef`, ten sam wzorzec): wołający (`jpk.bramka`)
-    decyduje, czy brak tokenu ma zatrzymać program z czytelnym
-    `KonfiguracjaError` (domyślny tryb autoryzacji) czy sięgnąć po
-    fallback (dane autoryzujące)."""
-    plik = sciezka_sekretu(cfg, "secrets.toml")
-    if not plik.is_file():
-        return None
-    with plik.open("rb") as f:
-        dane = tomllib.load(f)
-    sekcja = dane.get("jpk", {})
-    token = sekcja.get("token_eus")
-    wygenerowano_str = sekcja.get("token_eus_wygenerowano")
-    if not token or not wygenerowano_str:
-        return None
-    try:
-        wygenerowano = date.fromisoformat(str(wygenerowano_str))
-    except ValueError as exc:
-        raise SekretyError(
-            f"{plik}: [jpk] token_eus_wygenerowano={wygenerowano_str!r} nie jest "
-            "poprawną datą ISO (YYYY-MM-DD).", kod="sekrety.token_eus_zla_data"
-        ) from exc
-    return TokenEUS(token=token, wygenerowano=wygenerowano)
 
 
 def wczytaj_klucz_gus(cfg: Konfiguracja) -> str | None:

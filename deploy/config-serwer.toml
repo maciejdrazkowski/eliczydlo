@@ -158,5 +158,9 @@ kwota_przychodu_2024 = ""
 kod_urzedu_skarbowego = ""
 
 [jpk.bramka]
-base_url_test = "https://bramka-test.jpk.mf.gov.pl/api"  # NIEZWERYFIKOWANY
-base_url_prod = "https://bramka.jpk.mf.gov.pl/api"  # NIEZWERYFIKOWANY
+# Hosty usługi e-Dokumenty MF (klient dopisuje ścieżki /api/Storage/...).
+# Środowisko testowe potwierdzone swaggerem test-e-dokumenty.mf.gov.pl
+# (5.8.0); produkcyjny host nazywa komunikat MF „Aktualizacja certyfikatu
+# klucza publicznego do usługi e-dokumenty.mf.gov.pl (JPK, CUK, ALK)".
+base_url_test = "https://test-e-dokumenty.mf.gov.pl"
+base_url_prod = "https://e-dokumenty.mf.gov.pl"

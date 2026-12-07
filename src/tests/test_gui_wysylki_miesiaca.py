@@ -262,7 +262,7 @@ def test_wyslij_woloa_adapter_z_poprawnymi_argumentami(
             PotwierdzenieWysylkiJPKDialog, "exec", lambda self: QDialog.DialogCode.Accepted
         )
         monkeypatch.setattr(
-            PotwierdzenieWysylkiJPKDialog, "tryb_autoryzacji", lambda self: "token_eus"
+            PotwierdzenieWysylkiJPKDialog, "tryb_autoryzacji", lambda self: "dane_autoryzujace"
         )
         monkeypatch.setattr(QMessageBox, "information", lambda *a, **k: None)
 
@@ -276,7 +276,7 @@ def test_wyslij_woloa_adapter_z_poprawnymi_argumentami(
 
         ekran._wyslij()
         qtbot.waitUntil(lambda: len(wolania) == 1, timeout=5000)
-        assert wolania[0] == (OKRES, "test", "token_eus")
+        assert wolania[0] == (OKRES, "test", "dane_autoryzujace")
     finally:
         watek.zatrzymaj()
         watek.wait()
@@ -293,7 +293,7 @@ def _monkeypatchuj_dialog_wysylki(monkeypatch) -> None:
         PotwierdzenieWysylkiJPKDialog, "exec", lambda self: QDialog.DialogCode.Accepted
     )
     monkeypatch.setattr(
-        PotwierdzenieWysylkiJPKDialog, "tryb_autoryzacji", lambda self: "token_eus"
+        PotwierdzenieWysylkiJPKDialog, "tryb_autoryzacji", lambda self: "dane_autoryzujace"
     )
 
 

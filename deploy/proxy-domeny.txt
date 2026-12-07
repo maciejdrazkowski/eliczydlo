@@ -7,9 +7,11 @@
 api.ksef.mf.gov.pl
 api-test.ksef.mf.gov.pl
 
-# e-bramka JPK (config.toml [jpk.bramka] base_url_*, oba z dopiskiem NIEZWERYFIKOWANY; jpk/bramka.py)
-bramka.jpk.mf.gov.pl
-bramka-test.jpk.mf.gov.pl
+# e-bramka JPK: usługa e-Dokumenty MF (config.toml [jpk.bramka] base_url_*;
+# host testowy potwierdzony swaggerem 5.8.0, produkcyjny komunikatem MF o
+# aktualizacji certyfikatu; jpk/bramka.py)
+e-dokumenty.mf.gov.pl
+test-e-dokumenty.mf.gov.pl
 
 # Biała lista podatników VAT (kontrahenci/bialalista.py _BASE_URL, _BASE_URL_RACHUNEK)
 wl-api.mf.gov.pl

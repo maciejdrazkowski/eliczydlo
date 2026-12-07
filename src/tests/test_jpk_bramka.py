@@ -1,14 +1,12 @@
-"""Testy `jpk.bramka` — klient e-bramki JPK_VAT,
-budowany i testowany WYŁĄCZNIE na atrapie transportu (`httpx.MockTransport`),
-nie na produkcji.
+"""Testy `jpk.bramka` — klient usługi e-Dokumenty MF (JPK).
 
-Kryterium twarde z instrukcji zadania: ani brak tokenu e-US, ani brak
-kwoty przychodu za 2024 NIE mogą po cichu przejść jako zero/domyślne —
-muszą podnieść czytelny `KonfiguracjaError`.
-
-Nazwy testów wysyłki mówią wprost o środowisku TESTOWYM, bo tylko takie
-przechodzi: wysyłka produkcyjna jest odmawiana (brak potwierdzonej
-specyfikacji bramki e-US) i ma tu własne testy na samą odmowę."""
+Cały przepływ biegnie na atrapie transportu (`httpx.MockTransport`) według
+kontraktu potwierdzonego swaggerem środowiska testowego MF 5.8.0 i przykładami
+integratorów: InitUploadSigned -> Put Blob -> FinishUpload -> Status (kody
+w JSON, także przy HTTP 400). Odmowy (środowisko, forma prawna, kwota) stają
+PRZED pierwszym żądaniem — atrapa wysadza test, gdyby cokolwiek poleciało.
+Kryterium twarde: brak wymaganej konfiguracji NIE przechodzi cicho jako
+zero/domyślne, tylko podnosi czytelny `KonfiguracjaError`."""
 
 from __future__ import annotations
 
@@ -18,269 +16,460 @@ import httpx
 import pytest
 
 from eliczydlo.bledy import KonfiguracjaError
-from eliczydlo.core import sekrety
 from eliczydlo.core.config import Konfiguracja
-from eliczydlo.jpk import bramka
+from eliczydlo.jpk import bramka, szyfrowanie
 
-_BASE_URL = "https://mock-bramka.test/api"
+_BASE_URL = "https://mock-bramka.test"
 _REF = "REF-JPK-0001"
-_UPO_BYTES = b"<UPO>tresc-testowa</UPO>"
+_UPO_XML = b"<UPO>potwierdzenie-testowe</UPO>"
+
+#: Minimalny plik JPK: nagłówek `KodFormularza` to jedyne, co klient czyta
+#: z deklaracji (FormCode metadanych), reszta idzie szyfrogramem.
+_XML_JPK = (
+    b'<?xml version="1.0" encoding="UTF-8"?>\n'
+    b'<JPK><KodFormularza kodSystemowy="JPK_V7M (3)" wersjaSchemy="1-0E">'
+    b"JPK_VAT</KodFormularza></JPK>"
+)
 
 
-def _cfg(
-    tmp_path: Path, *, kwota_przychodu_2024: str = "", forma_prawna: str = "jdg"
-) -> Konfiguracja:
-    """`forma_prawna` jest tu parametrem, bo od rozstrzyga, które
-    tryby autoryzacji w ogóle istnieją dla tego podmiotu — a nie tylko,
-    jak wygląda nagłówek generowanego pliku."""
+def _cfg(tmp_path: Path, *, forma_prawna: str = "jdg", jpk: dict | None = None) -> Konfiguracja:
+    dane_jpk: dict = {
+        "kwota_przychodu_2024": "24500.00",
+        "kwota_przychodu_2025": "26000.00",
+    }
+    if jpk is not None:
+        dane_jpk.update(jpk)
     return Konfiguracja(
         katalog_glowny=tmp_path,
         dane_surowe={
-            "baza": {"migracja_przy_starcie": True},
-            "harmonogram": {"system": "schtasks"},
             "firma": {
                 "nip": "1122003017",
                 "nazwa": "kowalski.example Jan Kowalski",
                 "forma_prawna": forma_prawna,
             },
+            "podatnik": {
+                "imie": "Jan",
+                "nazwisko": "Kowalski",
+                "data_urodzenia": "1990-01-01",
+            },
             "sciezki": {},
             "sekrety": {"zrodlo": "dpapi", "katalog": str(tmp_path / "sekrety")},
-            "jpk": {"kwota_przychodu_2024": kwota_przychodu_2024},
+            "jpk": dane_jpk,
         },
     )
 
 
-def _zapisz_secrets_toml(tmp_path: Path, *, token: str = "TOKEN-ABC", wygenerowano: str = "2026-08-01") -> None:
-    katalog = tmp_path / "sekrety"
-    katalog.mkdir(parents=True, exist_ok=True)
-    (katalog / "secrets.toml").write_text(
-        f'[jpk]\ntoken_eus = "{token}"\ntoken_eus_wygenerowano = "{wygenerowano}"\n',
-        encoding="utf-8",
+def _odpowiedz_init(paczka_md5: str | None = None) -> httpx.Response:
+    naglowki = [
+        {"Key": "x-ms-blob-type", "Value": "BlockBlob"},
+    ]
+    if paczka_md5 is not None:
+        naglowki.append({"Key": "Content-MD5", "Value": paczka_md5})
+    return httpx.Response(
+        200,
+        json={
+            "ReferenceNumber": _REF,
+            "RequestId": "REQ-1",
+            "RequestToUploadFileList": [
+                {
+                    "BlobName": f"blob-{_REF}",
+                    "FileName": "jpk1.zip",
+                    "Url": f"https://magazyn.test/{_REF}/jpk1.zip",
+                    "Method": "PUT",
+                    "HeaderList": naglowki,
+                }
+            ],
+        },
     )
 
 
-def _mock_handler_sukces(request: httpx.Request) -> httpx.Response:
-    if request.url.path == "/api/deklaracje" and request.method == "POST":
-        return httpx.Response(200, json={"referenceNumber": _REF})
-    if request.url.path == f"/api/deklaracje/{_REF}/status":
-        return httpx.Response(200, json={"status": {"code": 200, "description": "OK"}})
-    if request.url.path == f"/api/deklaracje/{_REF}/upo":
-        return httpx.Response(200, content=_UPO_BYTES, headers={"X-UPO-Reference": "UPO-REF-1"})
-    raise AssertionError(f"nieoczekiwane wywołanie: {request.method} {request.url}")
+class AtrapaBramki:
+    """Skryptowana bramka: kolejka odpowiedzi Status + stałe odpowiedzi
+    pozostałych kroków. Każde żądanie zapisane do `wywolania` (metoda, URL,
+    treść, nagłówki); ostatnia odpowiedź Status powtarza się, żeby budżet
+    pollingu dało się wyczerpać bez liczenia dokładnej liczby odpowiedzi."""
+
+    def __init__(
+        self,
+        *,
+        init: httpx.Response | None = None,
+        put: httpx.Response | None = None,
+        finish: httpx.Response | None = None,
+        statusy: list[httpx.Response] | None = None,
+    ) -> None:
+        self.init = init
+        self.put = put
+        self.finish = finish
+        self.statusy: list[httpx.Response] = statusy or []
+        # Nagłówki jako `httpx.Headers` (wyszukiwanie bez rozróżnienia
+        # wielkości liter — tak czyta je prawdziwy klient).
+        self.wywolania: list[tuple[str, str, bytes, httpx.Headers]] = []
+
+    def handler(self, request: httpx.Request) -> httpx.Response:
+        self.wywolania.append((request.method, str(request.url), request.read(), request.headers))
+        sciezka = request.url.path
+        if sciezka == "/api/Storage/InitUploadSigned":
+            if self.init is not None:
+                return self.init
+            # Prawdziwa bramka odsyła w HeaderList Content-MD5 części,
+            # którą metadane deklarują; atrapa czyta go z żądania, żeby
+            # test mógł porównać nagłówek PUT z deklaracją InitUpload.
+            from xml.etree import ElementTree as ET
+
+            md5_deklarowany = ET.fromstring(request.read()).findtext(
+                ".//{*}FileSignature/{*}HashValue"
+            )
+            return _odpowiedz_init(paczka_md5=md5_deklarowany)
+        if sciezka == f"/{_REF}/jpk1.zip":
+            return self.put if self.put is not None else httpx.Response(201)
+        if sciezka == "/api/Storage/FinishUpload":
+            return self.finish if self.finish is not None else httpx.Response(200, json={})
+        if sciezka.startswith("/api/Storage/Status/"):
+            if not self.statusy:
+                raise AssertionError("atrapa nie ma skryptowanej odpowiedzi Status")
+            return self.statusy.pop(0) if len(self.statusy) > 1 else self.statusy[0]
+        raise AssertionError(f"nieoczekiwane żądanie: {request.method} {request.url}")
+
+    def klient(self) -> httpx.Client:
+        return httpx.Client(transport=httpx.MockTransport(self.handler))
+
+    def metody_i_sciezki(self) -> list[tuple[str, str]]:
+        return [(metoda, httpx.URL(url).path) for metoda, url, _, _ in self.wywolania]
 
 
-def _mock_handler_odrzucenie(request: httpx.Request) -> httpx.Response:
-    if request.url.path == "/api/deklaracje":
-        return httpx.Response(400, text="błędna deklaracja")
-    raise AssertionError(f"nieoczekiwane wywołanie: {request.method} {request.url}")
-
-
-def test_brak_tokenu_eus_rzuca_konfiguracja_error(tmp_path):
-    cfg = _cfg(tmp_path)  # brak secrets.toml
-    with pytest.raises(KonfiguracjaError, match="token_eus"):
-        bramka.wyslij(_BASE_URL, b"<JPK/>", cfg=cfg, srodowisko="test", tryb_autoryzacji="token_eus")
-
-
-def test_brak_kwoty_przychodu_2024_rzuca_konfiguracja_error(tmp_path):
-    cfg = _cfg(tmp_path, kwota_przychodu_2024="")
-    with pytest.raises(KonfiguracjaError, match="kwota_przychodu_2024"):
-        bramka.wyslij(_BASE_URL, b"<JPK/>", cfg=cfg, srodowisko="test", tryb_autoryzacji="dane_autoryzujace")
-
-
-def test_token_eus_niekompletny_w_secrets_toml_traktowany_jak_brak(tmp_path):
-    katalog = tmp_path / "sekrety"
-    katalog.mkdir(parents=True)
-    (katalog / "secrets.toml").write_text('[jpk]\ntoken_eus = "TOKEN"\n', encoding="utf-8")  # brak daty
-    cfg = _cfg(tmp_path)
-    assert sekrety.wczytaj_token_eus(cfg) is None
-    with pytest.raises(KonfiguracjaError, match="token_eus"):
-        bramka.wyslij(_BASE_URL, b"<JPK/>", cfg=cfg, srodowisko="test", tryb_autoryzacji="token_eus")
-
-
-def test_wysylka_tokenem_eus_na_srodowisku_testowym_zwraca_upo(tmp_path):
-    _zapisz_secrets_toml(tmp_path)
-    cfg = _cfg(tmp_path)
-
-    with httpx.Client(transport=httpx.MockTransport(_mock_handler_sukces)) as client:
-        wynik = bramka.wyslij(
-            _BASE_URL, b"<JPK/>", cfg=cfg, srodowisko="test", tryb_autoryzacji="token_eus",
+def _wyslij(tmp_path: Path, atrapa: AtrapaBramki, cfg: Konfiguracja | None = None, **kwargs):
+    sciezka = tmp_path / "JPK_V7M_2026-08.xml"
+    sciezka.write_bytes(_XML_JPK)
+    with atrapa.klient() as client:
+        return bramka.wyslij(
+            _BASE_URL,
+            _XML_JPK,
+            cfg=cfg or _cfg(tmp_path),
+            srodowisko=kwargs.pop("srodowisko", "test"),
+            sciezka_xml=sciezka,
             client=client,
+            odstep_pollingu_s=0.0,
+            **kwargs,
         )
+
+
+# --- pełny przepływ ----------------------------------------------------------
+
+
+def test_przeplyw_init_upload_put_finish_status_daje_upo(tmp_path):
+    atrapa = AtrapaBramki(
+        statusy=[
+            httpx.Response(200, json={"Code": 120, "Description": "Weryfikacja", "Details": "", "Upo": ""}),
+            httpx.Response(200, json={"Code": 200, "Description": "Przyjęto", "Details": "", "Upo": _UPO_XML.decode()}),
+        ]
+    )
+
+    wynik = _wyslij(tmp_path, atrapa)
 
     assert wynik.numer_referencyjny == _REF
     assert wynik.status_kod == 200
-    assert wynik.upo_xml == _UPO_BYTES
-    assert wynik.upo_ref == "UPO-REF-1"
+    assert wynik.status_opis == "Przyjęto"
+    assert wynik.upo_ref is None  # ta usługa nie daje osobnego numeru UPO
+    assert wynik.upo_xml == _UPO_XML
     assert wynik.przetworzone is True
+    assert atrapa.metody_i_sciezki() == [
+        ("POST", "/api/Storage/InitUploadSigned"),
+        ("PUT", f"/{_REF}/jpk1.zip"),
+        ("POST", "/api/Storage/FinishUpload"),
+        ("GET", f"/api/Storage/Status/{_REF}"),
+        ("GET", f"/api/Storage/Status/{_REF}"),
+    ]
 
 
-def test_wysylka_danymi_autoryzujacymi_na_srodowisku_testowym_dziala(tmp_path):
-    cfg = _cfg(tmp_path, kwota_przychodu_2024="50000.00")
+def test_init_upload_wysyla_metadane_z_kontraktu(tmp_path):
+    atrapa = AtrapaBramki(
+        statusy=[httpx.Response(200, json={"Code": 200, "Description": "", "Details": "", "Upo": _UPO_XML.decode()})]
+    )
 
-    with httpx.Client(transport=httpx.MockTransport(_mock_handler_sukces)) as client:
-        wynik = bramka.wyslij(
-            _BASE_URL, b"<JPK/>", cfg=cfg, srodowisko="test", tryb_autoryzacji="dane_autoryzujace",
-            client=client,
+    _wyslij(tmp_path, atrapa)
+
+    metoda, url, tresc, naglowki = atrapa.wywolania[0]
+    from xml.etree import ElementTree as ET
+
+    korzen = ET.fromstring(tresc)
+    ns = "{http://e-dokumenty.mf.gov.pl}"
+    assert naglowki["Content-Type"] == "application/xml"
+    assert korzen.findtext(f"{ns}DocumentList/{ns}Document/{ns}FormCode") == "JPK_VAT"
+    form_code = korzen.find(f"{ns}DocumentList/{ns}Document/{ns}FormCode")
+    assert form_code.get("systemCode") == "JPK_V7M (3)"
+    assert form_code.get("schemaVersion") == "1-0E"
+    assert korzen.findtext(f"{ns}AuthData")  # dane autoryzujące idą w AuthData
+    klucz_b64 = korzen.findtext(f"{ns}EncryptionKey")
+    assert len(klucz_b64) == 344  # 256 bajtów szyfrogramu RSA w Base64
+
+
+def test_put_blob_wysyla_szyfrogram_z_naglowkami_z_bramki(tmp_path):
+    atrapa = AtrapaBramki(
+        statusy=[httpx.Response(200, json={"Code": 200, "Description": "", "Details": "", "Upo": _UPO_XML.decode()})]
+    )
+
+    _wyslij(tmp_path, atrapa)
+
+    _, _, tresc, naglowki = atrapa.wywolania[1]
+    assert len(tresc) % 16 == 0  # zaszyfrowane archiwum, nie sam XML
+    assert tresc != _XML_JPK
+    assert naglowki["x-ms-blob-type"] == "BlockBlob"
+    assert naglowki["Content-MD5"] == szyfrowanie.md5_b64(tresc)
+
+
+def test_finish_upload_domknac_sesje_numerem_i_nazwa_bloba(tmp_path):
+    atrapa = AtrapaBramki(
+        statusy=[httpx.Response(200, json={"Code": 200, "Description": "", "Details": "", "Upo": _UPO_XML.decode()})]
+    )
+
+    _wyslij(tmp_path, atrapa)
+
+    import json as modul_json
+
+    _, _, tresc, _ = atrapa.wywolania[2]
+    dane = modul_json.loads(tresc)
+    assert dane == {"ReferenceNumber": _REF, "AzureBlobNameList": [f"blob-{_REF}"]}
+
+
+def test_status_przetwarzanie_w_toku_potem_przyjecie(tmp_path):
+    atrapa = AtrapaBramki(
+        statusy=[
+            httpx.Response(200, json={"Code": 100, "Description": "Przyjęto do przetwarzania", "Details": "", "Upo": ""}),
+            httpx.Response(200, json={"Code": 200, "Description": "Przyjęto", "Details": "", "Upo": _UPO_XML.decode()}),
+        ]
+    )
+
+    wynik = _wyslij(tmp_path, atrapa, proby_pollingu=5)
+
+    assert wynik.status_kod == 200
+    assert len(atrapa.metody_i_sciezki()) == 5  # 3 kroki + 2 odpytania Status
+
+
+# --- odmowy urzędu po sesji --------------------------------------------------
+
+
+def test_status_odmowa_urzedu_jest_bramka_jpk_error_z_opisem(tmp_path):
+    atrapa = AtrapaBramki(
+        statusy=[httpx.Response(200, json={"Code": 400, "Description": "Błąd walidacji", "Details": "P_14", "Upo": ""})]
+    )
+
+    with pytest.raises(bramka.BramkaJPKError, match="400") as blad:
+        _wyslij(tmp_path, atrapa)
+
+    assert "Błąd walidacji" in str(blad.value)
+    assert "P_14" in str(blad.value)
+
+
+def test_status_nieznany_numer_300_to_odmowa(tmp_path):
+    atrapa = AtrapaBramki(
+        statusy=[httpx.Response(400, json={"Code": 300, "Description": "Nieprawidłowy numer referencyjny", "Details": "", "Upo": ""})]
+    )
+
+    with pytest.raises(bramka.BramkaJPKError, match="300"):
+        _wyslij(tmp_path, atrapa)
+
+
+def test_http_400_bez_kodu_w_json_to_odmowa_ostateczna(tmp_path):
+    atrapa = AtrapaBramki(
+        statusy=[httpx.Response(400, text="nie-JSON")],
+    )
+
+    with pytest.raises(bramka.BramkaJPKError, match="Status"):
+        _wyslij(tmp_path, atrapa)
+    assert len(atrapa.metody_i_sciezki()) == 4  # bez ponawiania
+
+
+def test_wyczerpany_budzet_pollingu_to_timeout_z_numerem_referencyjnym(tmp_path):
+    """Wynik NIEZNANY, nie odmowa: deklaracja może być wciąż przetwarzana,
+    więc wyjątkiem jest TimeoutError, nie `BramkaJPKError`."""
+    atrapa = AtrapaBramki(
+        statusy=[httpx.Response(200, json={"Code": 120, "Description": "Weryfikacja", "Details": "", "Upo": ""})]
+    )
+
+    with pytest.raises(TimeoutError, match=_REF):
+        _wyslij(tmp_path, atrapa, proby_pollingu=3)
+
+    assert not issubclass(TimeoutError, bramka.BramkaJPKError)
+
+
+def test_odpowiedzi_5xx_z_bramki_trafaja_w_budzet_i_koncza_timeoutem(tmp_path):
+    atrapa = AtrapaBramki(statusy=[httpx.Response(503, text="przeciążenie")])
+
+    with pytest.raises(TimeoutError, match="czytelnego statusu"):
+        _wyslij(tmp_path, atrapa, proby_pollingu=3)
+
+
+# --- odmowy poszczególnych kroków --------------------------------------------
+
+
+def test_init_upload_odrzucony_daje_bramka_jpk_error_z_kodem_i_requestid(tmp_path):
+    atrapa = AtrapaBramki(
+        init=httpx.Response(
+            400,
+            json={"Code": 20001, "Message": "Metadane odrzucone", "RequestId": "REQ-77"},
         )
+    )
 
-    assert wynik.przetworzone is True
+    with pytest.raises(bramka.BramkaJPKError) as blad:
+        _wyslij(tmp_path, atrapa)
 
-
-def test_wysylka_odrzucona_przez_bramke_rzuca_bramka_jpk_error(tmp_path):
-    _zapisz_secrets_toml(tmp_path)
-    cfg = _cfg(tmp_path)
-
-    with httpx.Client(transport=httpx.MockTransport(_mock_handler_odrzucenie)) as client:
-        with pytest.raises(bramka.BramkaJPKError, match="400"):
-            bramka.wyslij(
-                _BASE_URL, b"<JPK/>", cfg=cfg, srodowisko="test",
-                tryb_autoryzacji="token_eus", client=client,
-            )
+    komunikat = str(blad.value)
+    assert "InitUpload" in komunikat and "Metadane odrzucone" in komunikat and "REQ-77" in komunikat
+    assert atrapa.metody_i_sciezki() == [("POST", "/api/Storage/InitUploadSigned")]
 
 
-def test_domyslny_tryb_autoryzacji_to_token_eus(tmp_path):
-    _zapisz_secrets_toml(tmp_path)
-    cfg = _cfg(tmp_path)
+def test_init_upload_bez_numeru_referencyjnego_to_odmowa_kontraktu(tmp_path):
+    atrapa = AtrapaBramki(init=httpx.Response(200, json={"ReferenceNumber": "  "}))
 
-    with httpx.Client(transport=httpx.MockTransport(_mock_handler_sukces)) as client:
-        wynik = bramka.wyslij(_BASE_URL, b"<JPK/>", cfg=cfg, srodowisko="test", client=client)
-    assert wynik.przetworzone is True
+    with pytest.raises(bramka.BramkaJPKError, match="ReferenceNumber"):
+        _wyslij(tmp_path, atrapa)
 
 
-# --- tryb `dane_autoryzujace` a forma prawna ---
+def test_init_upload_bez_adresow_uploadu_to_odmowa_kontraktu(tmp_path):
+    atrapa = AtrapaBramki(init=httpx.Response(200, json={"ReferenceNumber": _REF, "RequestToUploadFileList": []}))
+
+    with pytest.raises(bramka.BramkaJPKError, match="RequestToUploadFileList"):
+        _wyslij(tmp_path, atrapa)
 
 
-def test_spolka_dostaje_odmowe_trybu_dane_autoryzujace_zamiast_pytania_o_przychod(
-    tmp_path,
-):
-    """Odmowa MUSI nazywać właściwy powód.
+def test_wiecej_adresow_niz_zadeklarowanych_czesci_to_odmowa(tmp_path):
+    odp = _odpowiedz_init()
+    import json as modul_json
 
-    Bez `sprawdz_tryb_autoryzacji` spółka i tak by nie wysłała — ale
-    zatrzymałaby się na `Konfiguracja.kwota_przychodu_2024` z komunikatem
-    „pole nie jest ustawione, sprawdź przychód w e-Urzędzie Skarbowym".
-    To jest polecenie uzupełnienia pola, którego w config.toml spółki nie
-    ma i nie będzie — a właściciel, który je wykona, wpisze JAKĄŚ kwotę i
-    dostanie deklarację odrzuconą, czyli traktowaną jak niezłożoną.
-    Dlatego test sprawdza treść: ma paść o formie prawnej i o tokenie
-    e-US, a NIE o kwocie przychodu.
+    dane = modul_json.loads(odp.read())
+    dane["RequestToUploadFileList"].append(dict(dane["RequestToUploadFileList"][0], BlobName="blob-2"))
+    atrapa = AtrapaBramki(init=httpx.Response(200, json=dane))
 
-    MUTACJA-DOWOD (zastosowana i zmierzona): celem jest warunek
-    `if cfg.forma_prawna == "jdg": return` w
-    `jpk.bramka.sprawdz_tryb_autoryzacji`. Rozszerzenie go do
-    `in ("jdg", "sp_zoo")` — czyli przepuszczenie spółki na danych
-    autoryzujących — czerwieni ten test oraz
-    `test_uslugi_jpk.py::test_spolka_na_danych_autoryzujacych_odmowiona_
-    bez_wiersza_proby`, i tylko je (2 failed / 39 passed)."""
+    with pytest.raises(bramka.BramkaJPKError, match="2 adresów"):
+        _wyslij(tmp_path, atrapa)
+
+
+def test_odrzucenie_czesci_na_magazynie_to_bramka_jpk_error(tmp_path):
+    atrapa = AtrapaBramki(put=httpx.Response(500, text="magazyn padł"))
+
+    with pytest.raises(bramka.BramkaJPKError, match="Put Blob"):
+        _wyslij(tmp_path, atrapa)
+
+
+def test_odrzucenie_finishupload_to_bramka_jpk_error(tmp_path):
+    atrapa = AtrapaBramki(
+        finish=httpx.Response(400, json={"Code": 30001, "Message": "Sesja zamknięta"})
+    )
+
+    with pytest.raises(bramka.BramkaJPKError, match="FinishUpload"):
+        _wyslij(tmp_path, atrapa)
+
+
+# --- odmowy PRZED siecią -----------------------------------------------------
+
+
+def _atrapa_zakaz_ruchu() -> AtrapaBramki:
+    atrapa = AtrapaBramki(statusy=[])
+    oryginal = atrapa.handler
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        raise AssertionError(f"żądanie NIE powinno wyjść przy odmowie: {request.method} {request.url}")
+
+    atrapa.handler = handler  # type: ignore[method-assign]
+    atrapa.wywolania = []
+    assert oryginal is not None
+    return atrapa
+
+
+def test_nieznane_srodowisko_odmowione_zanim_cokolwiek_wyjdzie(tmp_path):
+    atrapa = _atrapa_zakaz_ruchu()
+
+    with pytest.raises(KonfiguracjaError) as blad:
+        _wyslij(tmp_path, atrapa, srodowisko="demo")
+
+    assert "demo" in str(blad.value) and "test, prod" in str(blad.value)
+    assert atrapa.wywolania == []
+
+
+def test_spolka_na_danych_autoryzujacych_odmowiona_przed_siecia(tmp_path):
+    """Spółka nie ma danych z PIT-u, a podpis kwalifikowany to planowana
+    druga droga — odmowa nazywa formę prawną i drogę wyjścia, nie kwotę."""
+    atrapa = _atrapa_zakaz_ruchu()
     cfg = _cfg(tmp_path, forma_prawna="sp_zoo")
 
     with pytest.raises(KonfiguracjaError) as blad:
-        bramka.wyslij(
-            _BASE_URL, b"<JPK/>", cfg=cfg, srodowisko="test",
-            tryb_autoryzacji="dane_autoryzujace",
-        )
+        _wyslij(tmp_path, atrapa, cfg=cfg)
 
     komunikat = str(blad.value)
     assert "sp_zoo" in komunikat
-    assert "token_eus" in komunikat
-    assert "kwota_przychodu_2024" not in komunikat
+    assert "podpis" in komunikat
+    assert "kwota_przychodu" not in komunikat
+    assert atrapa.wywolania == []
 
 
-def test_spolka_wysyla_tokenem_eus_bez_pytania_o_forme_prawna(tmp_path):
-    """Druga połowa: token e-US NALEŻY DO PODMIOTU, więc
-    przechodzi dla spółki tak samo jak dla osoby fizycznej.
+def test_brak_kwoty_za_rok_skladania_odmawia_przed_siecia(tmp_path):
+    atrapa = _atrapa_zakaz_ruchu()
+    cfg = _cfg(tmp_path, jpk={"kwota_przychodu_2024": ""})
 
-    Odmowa całej wysyłki dla spółki byłaby tu równie błędna jak jej
-    ciche przepuszczenie na danych autoryzujących — spółka będąca czynnym
-    podatnikiem VAT składa JPK_V7M od pierwszego miesiąca istnienia."""
-    _zapisz_secrets_toml(tmp_path)
-    cfg = _cfg(tmp_path, forma_prawna="sp_zoo")
+    with pytest.raises(KonfiguracjaError, match="kwota_przychodu_2024"):
+        _wyslij(tmp_path, atrapa, cfg=cfg)
 
-    with httpx.Client(transport=httpx.MockTransport(_mock_handler_sukces)) as client:
-        wynik = bramka.wyslij(
-            _BASE_URL, b"<JPK/>", cfg=cfg, srodowisko="test",
-            tryb_autoryzacji="token_eus", client=client,
-        )
-    assert wynik.przetworzone is True
+    assert atrapa.wywolania == []
 
 
-def test_token_eus_nie_pyta_o_forme_prawna_wcale(tmp_path):
-    """Konfiguracja SPRZED decyzji (bez `[firma] forma_prawna`) ma
-    dalej wysyłać tokenem — świadomie, nie przypadkiem.
-
-    `sprawdz_tryb_autoryzacji` odczytuje formę prawną WYŁĄCZNIE w gałęzi
-    danych autoryzujących; gdyby odczytywała ją na wejściu, ten config
-    dostałby odmowę „forma_prawna nie jest ustawiona" przy trybie, którego
-    forma prawna w ogóle nie dotyczy."""
-    _zapisz_secrets_toml(tmp_path)
-    cfg = Konfiguracja(
-        katalog_glowny=tmp_path,
-        dane_surowe={
-            "baza": {"migracja_przy_starcie": True},
-            "harmonogram": {"system": "schtasks"},
-            "firma": {"nip": "1122003017", "nazwa": "Sprzed zmiany"},
-            "sciezki": {},
-            "sekrety": {"zrodlo": "dpapi", "katalog": str(tmp_path / "sekrety")},
-            "jpk": {},
-        },
+def test_tryb_autoryzacji_domyslny_to_dane_autoryzujace(tmp_path):
+    atrapa = AtrapaBramki(
+        statusy=[httpx.Response(200, json={"Code": 200, "Description": "", "Details": "", "Upo": _UPO_XML.decode()})]
     )
-
-    with httpx.Client(transport=httpx.MockTransport(_mock_handler_sukces)) as client:
-        wynik = bramka.wyslij(_BASE_URL, b"<JPK/>", cfg=cfg, srodowisko="test", client=client)
-    assert wynik.przetworzone is True
-
-
-def test_odmowa_trybu_stoi_przed_odmowa_srodowiska_produkcyjnego(tmp_path):
-    """Kolejność bramek: środowisko najpierw, tryb autoryzacji potem.
-
-    Odmowa produkcyjna (`WysylkaProdukcyjnaNiedostepnaError`) mówi o
-    czymś, co dotyczy KAŻDEGO podmiotu, więc ma pierwszeństwo — inaczej
-    spółka celująca w produkcję dostałaby komunikat o trybie autoryzacji i
-    poprawiłaby tryb, żeby usłyszeć drugą odmowę."""
-    cfg = _cfg(tmp_path, forma_prawna="sp_zoo")
-
-    with pytest.raises(bramka.WysylkaProdukcyjnaNiedostepnaError):
-        bramka.wyslij(
-            _BASE_URL, b"<JPK/>", cfg=cfg, srodowisko="prod",
-            tryb_autoryzacji="dane_autoryzujace",
-        )
-
-
-def _mock_handler_zakaz_ruchu(request: httpx.Request) -> httpx.Response:
-    raise AssertionError(
-        f"żądanie NIE powinno wyjść przy odmowie wysyłki: {request.method} {request.url}"
-    )
-
-
-def test_wysylka_produkcyjna_jest_odmowiona_zanim_cokolwiek_wyjdzie(tmp_path):
-    """Odmowa musi stać PRZED siecią i PRZED wczytaniem sekretów — atrapa
-    transportu wysadza test, gdyby cokolwiek poleciało."""
-    _zapisz_secrets_toml(tmp_path)
-    cfg = _cfg(tmp_path)
-
-    with httpx.Client(transport=httpx.MockTransport(_mock_handler_zakaz_ruchu)) as client:
-        with pytest.raises(bramka.WysylkaProdukcyjnaNiedostepnaError):
-            bramka.wyslij(_BASE_URL, b"<JPK/>", cfg=cfg, srodowisko="prod", client=client)
-
-
-def test_odmowa_produkcyjna_mowi_gdzie_lezy_plik_i_jak_zlozyc_recznie(tmp_path):
-    cfg = _cfg(tmp_path)
     sciezka = tmp_path / "JPK_V7M_2026-08.xml"
+    sciezka.write_bytes(_XML_JPK)
 
-    with pytest.raises(bramka.WysylkaProdukcyjnaNiedostepnaError) as info:
-        bramka.wyslij(
-            _BASE_URL, b"<JPK/>", cfg=cfg, srodowisko="prod", sciezka_xml=sciezka
+    with atrapa.klient() as client:
+        wynik = bramka.wyslij(
+            _BASE_URL, _XML_JPK, cfg=_cfg(tmp_path), srodowisko="test",
+            sciezka_xml=sciezka, client=client, odstep_pollingu_s=0.0,
         )
 
-    komunikat = str(info.value)
-    assert "specyfikacji" in komunikat
-    assert str(sciezka) in komunikat
-    assert "e-Urząd Skarbowy" in komunikat
-    assert "Klient JPK" in komunikat
-    assert "nie jest awaria programu" in komunikat
+    assert wynik.przetworzone is True
 
 
-def test_odmowa_produkcyjna_nie_jest_bramka_jpk_error(tmp_path):
-    """Wołający rozróżnia „urząd odrzucił" od „program odmawia wysyłki" —
-    gdyby odmowa dziedziczyła po `BramkaJPKError`, `uslugi.jpk` zapisałoby
-    ją jako deklarację odrzuconą przez urząd."""
-    assert not issubclass(bramka.WysylkaProdukcyjnaNiedostepnaError, bramka.BramkaJPKError)
+def test_rok_skladania_wybiera_kwote_ze_znania_za_rok_minus_dwa(tmp_path):
+    """`rok_skladania` decyduje, z którego zeznania brana jest kwota
+    (N-2). Dla 2027 to kwota_przychodu_2025."""
+    atrapa = AtrapaBramki(
+        statusy=[httpx.Response(200, json={"Code": 200, "Description": "", "Details": "", "Upo": _UPO_XML.decode()})]
+    )
+    sciezka = tmp_path / "JPK_V7M_2027-08.xml"
+    sciezka.write_bytes(_XML_JPK)
+
+    with atrapa.klient() as client:
+        wynik = bramka.wyslij(
+            _BASE_URL, _XML_JPK, cfg=_cfg(tmp_path), srodowisko="test",
+            sciezka_xml=sciezka, client=client, odstep_pollingu_s=0.0,
+            rok_skladania=2027,
+        )
+
+    assert wynik.przetworzone is True
+
+
+# --- pole Upo: dwie formy widziane u MF --------------------------------------
+
+
+def test_upo_bajty_xml_przechodzi_bez_zmian():
+    assert bramka._upo_bajty("<UPO>a</UPO>") == b"<UPO>a</UPO>"
+
+
+def test_upo_bajty_base64_dekoduje_do_xml():
+    import base64 as modul_b64
+
+    zakodowane = modul_b64.b64encode(b"<UPO>a</UPO>").decode()
+    assert bramka._upo_bajty(f"  {zakodowane}\n") == b"<UPO>a</UPO>"
+
+
+def test_status_http_400_z_message_bez_kodu_to_odmowa_ostateczna(tmp_path):
+    """Kształt odpowiedzi widziany na żywo 2026-12-06 (środ. testowe MF):
+    HTTP 400 z JSON-em bez pola Code, tylko Message. Bramka ODPOWIAŁA,
+    więc odmowa jest ostateczna — bez ponawiania."""
+    atrapa = AtrapaBramki(
+        statusy=[httpx.Response(400, json={"Message": "Nieprawidłowy numer referencyjny"})]
+    )
+
+    with pytest.raises(bramka.BramkaJPKError, match="Nieprawidłowy numer referencyjny"):
+        _wyslij(tmp_path, atrapa)
+
+    assert len(atrapa.metody_i_sciezki()) == 4

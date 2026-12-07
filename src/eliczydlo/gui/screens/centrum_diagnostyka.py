@@ -125,7 +125,6 @@ class EkranCentrumDiagnostyka(QWidget):
         self._kafel_certyfikat = QLabel("Certyfikat KSeF: —")
         self._kafel_certyfikat.setWordWrap(True)
         self._kafel_haslo = QLabel("Format zapisu hasła .p12: —")
-        self._kafel_token = QLabel("Token e-US: —")
         self._kafel_audyt = QLabel("Zdarzenia (24h): —")
 
         self._etykieta_wyniki_puste = QLabel(_ZDANIE_WYNIKI_NIEURUCHOMIONE)
@@ -185,7 +184,6 @@ class EkranCentrumDiagnostyka(QWidget):
             self._kafel_automat,
             self._kafel_certyfikat,
             self._kafel_haslo,
-            self._kafel_token,
             self._kafel_audyt,
         ):
             karta_srodowisko.dodaj(kafel)
@@ -243,7 +241,6 @@ class EkranCentrumDiagnostyka(QWidget):
         self._kafel_automat.setText("Automat pobierania KSeF: —")
         self._kafel_certyfikat.setText("Certyfikat KSeF: —")
         self._kafel_haslo.setText("Format zapisu hasła .p12: —")
-        self._kafel_token.setText("Token e-US: —")
         self._kafel_audyt.setText("Zdarzenia (24h): —")
         self._banner_polaczenia.hide()
         #: bez tego, zlecenie w locie w chwili przełączenia zostawia
@@ -318,7 +315,6 @@ class EkranCentrumDiagnostyka(QWidget):
             )
             self._kafel_certyfikat.setText(f"Certyfikat KSeF: {komunikat}")
             self._kafel_haslo.setText(f"Format zapisu hasła .p12: {komunikat}")
-            self._kafel_token.setText(f"Token e-US: {komunikat}")
         else:
             if sekrety.certyfikat_obecny:
                 self._kafel_certyfikat.setText(
@@ -342,12 +338,6 @@ class EkranCentrumDiagnostyka(QWidget):
                     "„eliczydlo sekrety zaszyfruj-haslo-p12”."
                 )
 
-            if sekrety.token_eus_obecny:
-                self._kafel_token.setText(
-                    f"Token e-US: obecny, wygenerowano {sekrety.token_eus_wygenerowano_tekst}."
-                )
-            else:
-                self._kafel_token.setText("Token e-US: brak.")
 
         if stan.zdarzenia_blad:
             # Stan 5, NIE „brak zdarzeń": `zdarzenia_od` sama rzuciła

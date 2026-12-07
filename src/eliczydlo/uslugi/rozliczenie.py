@@ -2128,12 +2128,13 @@ def _pozycja_jpk_v7m(conn: sqlite3.Connection, okres: str) -> PozycjaWysylki:
     else:
         # Wisząca próba blokuje wysyłkę na TĘ SAMĄ bramkę, na którą by poszła
         # (`uslugi.jpk.wyslij_v7m_i_zapisz` sprawdza ją per środowisko):
-        # `prod` — i jedyne dziś dozwolone `SRODOWISKO_DOZWOLONE` (test).
-        # Panel pokazuje ją tutaj, żeby przycisk nie był aktywny dla wysyłki,
-        # którą usługa i tak odrzuci. Nie zmienia to „złożono w urzędzie” ani
-        # blokady zamknięcia miesiąca — te liczą wyłącznie `prod`.
+        # `prod` i `test` to jedyne środowiska bramki e-Dokumenty
+        # (`jpk.bramka.SRODOWISKA`). Panel pokazuje ją tutaj, żeby przycisk
+        # nie był aktywny dla wysyłki, którą usługa i tak odrzuci. Nie zmienia
+        # to „złożono w urzędzie" ani blokady zamknięcia miesiąca — te liczą
+        # wyłącznie `prod`.
         proba: sqlite3.Row | None = None
-        for srodowisko_proby in ("prod", jpk_bramka.SRODOWISKO_DOZWOLONE):
+        for srodowisko_proby in ("prod", "test"):
             proba = uslugi_jpk.nierozstrzygnieta_proba(conn, okres, srodowisko_proby)
             if proba is not None:
                 break

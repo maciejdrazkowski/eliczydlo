@@ -163,26 +163,24 @@ nip_pracodawcow = []
 rachunek_skladkowy = ""
 
 [jpk]
-# Kwota przychodu z zeznania PIT za 2024 r. — dane autoryzujące do bramki JPK_V7M (autoryzacja bez
-# profilu zaufanego i certyfikatu). Pusty string = jawnie nieustalona; core.config odmawia zwrócić
-# wartość, dopóki pole nie zostanie wypełnione. Wartość poniżej jest fikcyjna.
+# Kwota przychodu z zeznania PIT za 2024 r. — dane autoryzujące wysyłki JPK
+# (usługa e-Dokumenty MF: dokument DaneAutoryzujace SIG-2008_v2-0, pole Kwota
+# = przychód z zeznania za rok o dwa lata wcześniejszy niż rok wysyłki; na
+# 2026 r. zeznanie za 2024). Pusty string = jawnie nieustalona; core.config
+# odmawia zwrócić wartość, dopóki pole nie zostanie wypełnione. Wartość
+# poniżej jest fikcyjna.
 kwota_przychodu_2024 = "24500.00"
 # Kod właściwego urzędu skarbowego (Naglowek/KodUrzedu w JPK_V7M); lista w KodyUrzedowSkarbowych_v8-0E.xsd.
 # core.config odmawia zwrócić wartość, dopóki pole jest puste.
 kod_urzedu_skarbowego = "0202"
-# Token dostępowy do e-bramki JPK_VAT (e-Urząd Skarbowy) — SEKRET, NIE
-# wpisywać tutaj. Żyje w `secrets.toml` w katalogu [sekrety].katalog
-# Ważność tokenu
-# ograniczona (rzędu 90 dni) — data wygenerowania obok
-# tokenu w secrets.toml.
 
 [jpk.bramka]
-# Adres e-bramki JPK_VAT — NIEZWERYFIKOWANY wprost z dokumentacją MF
-# (klient budowany i testowany na atrapie transportu,
-# nie na produkcji — patrz src/eliczydlo/jpk/bramka.py, docstring
-# `wyslij()`). DO POTWIERDZENIA przed pierwszą realną wysyłką.
-base_url_test = "https://bramka-test.jpk.mf.gov.pl/api"  # NIEZWERYFIKOWANY
-base_url_prod = "https://bramka.jpk.mf.gov.pl/api"  # NIEZWERYFIKOWANY
+# Hosty usługi e-Dokumenty MF (klient dopisuje ścieżki /api/Storage/...).
+# Środowisko testowe potwierdzone swaggerem test-e-dokumenty.mf.gov.pl
+# (5.8.0); produkcyjny host nazywa komunikat MF „Aktualizacja certyfikatu
+# klucza publicznego do usługi e-dokumenty.mf.gov.pl (JPK, CUK, ALK)".
+base_url_test = "https://test-e-dokumenty.mf.gov.pl"
+base_url_prod = "https://e-dokumenty.mf.gov.pl"
 
 [tryb]
 # Baza pracuje na serwerze (adres fikcyjny).
