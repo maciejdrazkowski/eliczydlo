@@ -73,6 +73,11 @@ _HISTORIA = (
 )
 _TYLKO_OKNO: dict[Klucz, str] = {
     ("eliczydlo.core.kwoty", "formatuj_procent"): _POMOCNIK,
+    ("eliczydlo.core.stop_9a", "sprawdz"): (
+        "ostrzeżenie art. 9a na podglądzie formularza w oknie (`podsumuj_fakture_z_formularza`); "
+        "sprawdzenie tylko czyta nabywcę, a wystawienie z CLI sprawdza art. 9a samo "
+        "(`uslugi.faktury.sprawdz_przed_numerem`, przed rezerwacją numeru)"
+    ),
     ("eliczydlo.faktury.model", "podsumuj_pozycje"): (
         "sumy na ekranie potwierdzenia faktury przed wysyłką; CLI wystawia "
         "fakturę od razu, a te same sumy liczy `faktury.model` przy budowie XML"

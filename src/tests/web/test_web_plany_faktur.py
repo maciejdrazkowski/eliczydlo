@@ -165,7 +165,8 @@ def test_plan_z_data_wsteczna_idzie_do_adaptera_bez_jawnej_daty(
         "/faktury-sprzedaz/plany/1/wystaw",
         data={
             "csrf": csrf_sesji,
-            "token_operacji": TOKEN,
+            # Drugie zlecenie to inne dane, więc ma własny token (jak strona po odświeżeniu).
+            "token_operacji": "token-drugi-0123456789abcdef",
             "potwierdzenie": FRAZA,
             "data_wystawienia": "2026-09-01",
         },

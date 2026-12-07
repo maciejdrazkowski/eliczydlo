@@ -996,6 +996,7 @@ def test_odmowa_przed_numerem_zostawia_plan_czekajacy(repo, capsys, przypadek):
     """HIGH 1 i 2 recenzji: każda odmowa, która dawniej padała PO oznaczeniu
     planu albo PO wysyłce do KSeF, pada teraz przed rezerwacją numeru. Plan
     zostaje `czeka`, nie ma wiersza faktury, próby wysyłki ani oznaczenia."""
+    from eliczydlo.core.transakcja import transakcja
     from eliczydlo.faktury import numeracja
     from eliczydlo.ksef import proba as ksef_proba
 
@@ -1007,7 +1008,8 @@ def test_odmowa_przed_numerem_zostawia_plan_czekajacy(repo, capsys, przypadek):
     if przypadek == "rachunek":
         polaczenie = sqlite3.connect(repo / "dane" / "k.db")
         try:
-            polaczenie.execute("UPDATE rachunek_bankowy SET aktywny = 0")
+            # Ograniczenie CHECK wymaga, by domyślny rachunek był też nieaktywny.
+            polaczenie.execute("UPDATE rachunek_bankowy SET aktywny = 0, domyslny = 0")
             polaczenie.commit()
         finally:
             polaczenie.close()
@@ -1018,9 +1020,9 @@ def test_odmowa_przed_numerem_zostawia_plan_czekajacy(repo, capsys, przypadek):
         polaczenie = sqlite3.connect(repo / "dane" / "k.db")
         oznacz_podmiot(polaczenie)
         try:
-            szkic = numeracja.zarezerwuj_numer(polaczenie, 2026, "FV")
-            ksef_proba.otworz_probe(polaczenie, szkic.id, szkic.numer, "test")
-            polaczenie.commit()
+            with transakcja(polaczenie):
+                szkic = numeracja.zarezerwuj_numer(polaczenie, 2026, "FV")
+                ksef_proba.otworz_probe(polaczenie, szkic.id, szkic.numer, "test")
         finally:
             polaczenie.close()
     # `remanent`: plan z datą 2027, a remanent początkowy jest tylko za 2026.
