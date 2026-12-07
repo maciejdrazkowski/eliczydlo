@@ -284,3 +284,33 @@ def test_nie_srodek_bez_uzasadnienia_to_400_i_nic_nie_powstaje(klient, konto, ze
 
     assert odp.status_code == 400, odp.text[:200]
     assert liczba(baza_ksiegowa, "SELECT count(*) FROM dziennik_zdarzen WHERE operacja = 'zakup_nie_srodek'") == 0
+
+
+def test_strona_podaje_zakup_do_wyboru_i_znika_po_przyjeciu_z_ta_faktura(klient, konto, zegar, ustawienia, baza_ksiegowa):
+    # Adapter `faktury_zakupu_do_przyjecia_srodka` na stronie: zakup powyżej progu bez środka
+    # jest opcją wyboru; po przyjęciu środka z tą fakturą opcja znika.
+    dane_testowe.zasiej_kpir(ustawienia.cfg, baza_ksiegowa)
+    faktura = wstaw_fakture_zakupu(baza_ksiegowa, faktura_id=9, netto="12300.00", vat="2829.00", brutto="15129.00")
+    polecenia.zaksieguj_fakture_zakupu(
+        ustawienia.cfg,
+        baza_ksiegowa,
+        faktura,
+        kontekst=_kontekst(ustawienia),
+        miesiac=f"{ROK}-03",
+        srodek_trwaly=True,
+    )
+    zaloguj(klient, zegar)
+    assert f'<option value="{faktura}"' in klient.get("/srodki-trwale").text
+
+    polecenia.przyjmij_srodek_trwaly(
+        ustawienia.cfg,
+        baza_ksiegowa,
+        kontekst=_kontekst(ustawienia),
+        nazwa="Ploter",
+        kst="491",
+        data_przyjecia=date(ROK, 3, 10),
+        wartosc_poczatkowa=parsuj_kwote("12300,00"),
+        stawka_amortyzacji_roczna=parsuj_procent("20"),
+        faktura_zakupu_id=faktura,
+    )
+    assert f'<option value="{faktura}"' not in klient.get("/srodki-trwale").text
