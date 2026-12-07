@@ -1193,6 +1193,7 @@ def test_wznow_offline_domyka_ksiegi_bez_wysylki(repo, capsys, monkeypatch):
     capsys.readouterr()
     assert _zapytaj(repo, "SELECT status FROM plan_faktury")[0]["status"] == "wystawiana"
     monkeypatch.undo()
+    _postarz_plan(repo)
 
     wyslano: list[object] = []
     monkeypatch.setattr(ksef_wyslij, "wyslij_fakture", lambda *a, **k: wyslano.append(a))
@@ -1349,6 +1350,8 @@ def test_wznow_odmowa_ksiegowania_po_ksef_wraca_wynikiem_bez_wysylki(repo, capsy
         kpir_zamkniecie.zamknij_miesiac(polaczenie, "2026-07")
     finally:
         polaczenie.close()
+    _postarz_plan(repo)
+    wpisy_przed = len(_zapytaj(repo, "SELECT id FROM kpir_wpis"))
     wyslano: list[object] = []
     monkeypatch.setattr(ksef_wyslij, "wyslij_fakture", lambda *a, **k: wyslano.append(a))
     assert _wznow(repo) == 0
@@ -1357,7 +1360,7 @@ def test_wznow_odmowa_ksiegowania_po_ksef_wraca_wynikiem_bez_wysylki(repo, capsy
     assert _zapytaj(repo, "SELECT status FROM plan_faktury")[0]["status"] == "wystawiana"
     faktura = _zapytaj(repo, "SELECT status, nr_ksef FROM faktura_sprzedazy WHERE numer = ?", "FV/2026/2")[0]
     assert faktura["status"] == "przyjeta" and faktura["nr_ksef"] == _KSEF_NUMBER
-    assert len(_zapytaj(repo, "SELECT id FROM kpir_wpis")) == 0
+    assert len(_zapytaj(repo, "SELECT id FROM kpir_wpis")) == wpisy_przed
 
 
 def test_wznow_nierozstrzygniete_zostawia_plan_i_nie_wysyla(repo, capsys, monkeypatch):
@@ -1425,6 +1428,7 @@ def test_wznow_wyslana_z_numerem_z_sesji_domyka_bez_wysylki(repo, capsys, monkey
     finally:
         polaczenie.close()
     monkeypatch.setattr(ksef_wyslij, "nr_ksef_z_sesji", lambda *a, **k: _KSEF_NUMBER)
+    _postarz_plan(repo)
     wyslano: list[object] = []
     monkeypatch.setattr(ksef_wyslij, "wyslij_fakture", lambda *a, **k: wyslano.append(a))
     assert _wznow(repo) == 0
@@ -1477,10 +1481,12 @@ def test_wznow_odrzucona_przez_ksef_zostawia_plan_odrzucona_bez_wysylki(repo, ca
     _przerwana_wysylka_planu(repo, capsys, monkeypatch)
     polaczenie = sqlite3.connect(repo / "dane" / "k.db")
     try:
+        polaczenie.execute("UPDATE proba_wysylki_ksef SET zakonczono_ts = rozpoczeto_ts, wynik = 'odrzucona'")
         polaczenie.execute("UPDATE faktura_sprzedazy SET status = 'odrzucona' WHERE numer = 'FV/2026/2'")
         polaczenie.commit()
     finally:
         polaczenie.close()
+    _postarz_plan(repo)
     wyslano: list[object] = []
     monkeypatch.setattr(ksef_wyslij, "wyslij_fakture", lambda *a, **k: wyslano.append(a))
     assert _wznow(repo) == 0
