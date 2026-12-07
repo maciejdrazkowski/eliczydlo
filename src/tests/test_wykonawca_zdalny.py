@@ -210,7 +210,7 @@ def test_kopia_i_wykonaj_odmawiaja_przy_innym_skrocie_rejestru(repo: Path) -> No
     kod, naglowek, _ = wywolaj(repo, {"op": "kopia", "podmiot": NIP_TESTOWY, **rozjazd})
     _odmowa(naglowek, KOD_ROZJAZD_WERSJI)
     assert "różne kompilacje" in str(naglowek["wyjatek"])
-    naglowek, _ = _wykonaj(repo, "sprawdz_integralnosc_bazy", zgodnosc=rozjazd)
+    _, naglowek = _wykonaj(repo, "sprawdz_integralnosc_bazy", zgodnosc=rozjazd)
     _odmowa(naglowek, KOD_ROZJAZD_WERSJI)
 
 
