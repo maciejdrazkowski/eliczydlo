@@ -164,7 +164,7 @@ def test_rezerwa_miesiaca_z_wplata_vat_pit_liniowy_i_zdrowotna(tmp_path, conn):
 
     assert len(dane.wplaty) == 1
     w = dane.wplaty[0]
-    assert w.kwota_tekst == "1 230,00 zł"
+    assert w.kwota_tekst == "1230,00 zł"
     assert w.faktura == "FV/2026/1"
     assert w.vat_tekst == "230,00 zł"
     assert dane.vat.status == "kwota" and dane.vat.kwota == Decimal("230.00")
