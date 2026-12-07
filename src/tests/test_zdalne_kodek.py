@@ -640,6 +640,9 @@ def _wyjatek_testowy(klasa: type[BaseException]) -> BaseException:
     podpis = inspect.signature(klasa.__init__)
     args, kwargs = [], {}
     for nazwa, parametr in list(podpis.parameters.items())[1:]:
+        if parametr.kind is inspect.Parameter.VAR_POSITIONAL:
+            args.append("Komunikat testowy: brak danych")
+            continue
         if parametr.default is not inspect.Parameter.empty:
             continue
         wartosc = _fikcyjna_wartosc(parametr.annotation, modul, nazwa)

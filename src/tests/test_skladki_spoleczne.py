@@ -748,12 +748,13 @@ def _profil_skala(conn: sqlite3.Connection) -> None:
 
 
 def test_reczna_suma_odblokowuje_zaliczke_i_karte_za_pierwszy_miesiac(tmp_path: Path):
-    """Pełny ZUS od 13.07 z podstawą 6 019,80 zł: bez ręcznej sumy zaliczka i karta
+    """Pełny ZUS od 13 lipca z podstawą 5 652,00 zł: bez ręcznej sumy zaliczka i karta
     odmawiają. Po wpisaniu sumy za lipiec program odlicza właśnie tę kwotę, a grudzień
-    dalej liczy się z kartoteki. Podstawa to dolna granica na 2027 r.: karta roku
-    składkowego 2026 sięga stycznia 2027, a niższa podstawa tam byłaby odmową."""
+    dalej liczy się z kartoteki. Karta składki zdrowotnej czyta ten sam odczyt za miesiąc
+    (`odliczenie_miesiaca`). Całej karty roku składkowego 2026 tu nie liczymy: sięga
+    stycznia 2027, a stawki FP na 2027 r. jeszcze nie ma w programie."""
     conn, uid = _baza(tmp_path)
-    _okres(conn, uid, "05 10 00", od=date(2026, 7, 13), podstawa="6019.80")
+    _okres(conn, uid, "05 10 00", od=date(2026, 7, 13), podstawa="5652.00")
     _profil_skala(conn)
 
     with pytest.raises(PodatkiError, match="zaliczkę PIT"):
@@ -768,11 +769,10 @@ def test_reczna_suma_odblokowuje_zaliczke_i_karte_za_pierwszy_miesiac(tmp_path: 
     grudzien = deklaracja.wylicz_narastajaco(conn, "2026-07", "2026-12")
     assert grudzien.skladki_reczne is False
 
-    karta = skladka_roczna.skladki_miesieczne(
-        conn, rok_skladkowy=2026, miesiac_startowy="2026-07", dzis=date(2026, 12, 7)
-    )
+    odliczenie = skladki_spoleczne.odliczenie_miesiaca(conn, "2026-07")
     conn.close()
-    assert karta[0].miesiac == "2026-07"
+    assert odliczenie.reczna is True
+    assert odliczenie.odliczenie_pit == Decimal("1234.56")
 
 
 def test_reczna_suma_tylko_za_miesiac_odmowy(tmp_path: Path):
