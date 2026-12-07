@@ -93,25 +93,44 @@ def test_modul_bez_kompletu_regul_w_rejestrze_jest_rokiem_bez_stawek(
     assert stawki.czy_dostepne(2027) is False
 
 
-def test_gotowosc_roku_2027_kompletna():
-    """Grudzień 2026: 2027 policzy się w każdym miesiącu — nic nie brakuje."""
+def test_gotowosc_roku_2027_brakuja_fp_i_fs():
+    """Stawki FP i FS są zbudżetowane ustawą budżetową na 2026 r. (okno
+    reguł: rok 2026; dwa klucze — art. 25 i art. 26 ustawy budżetowej),
+    więc na cały rok 2027 program ich nie zna — i to są jedyne braki tego
+    roku."""
     gotowosc = stawki.gotowosc_roku(2027)
 
     assert gotowosc.modul_dostepny is True
-    assert gotowosc.braki == ()
-    assert gotowosc.kompletna is True
-    assert gotowosc.opis_brakow() == ""
+    assert gotowosc.kompletna is False
+    assert [(b.klucz, b.miesiace) for b in gotowosc.braki] == [
+        (rejestr_regul.FP_STAWKA, tuple(range(1, 13))),
+        (rejestr_regul.FS_STAWKA, tuple(range(1, 13))),
+    ]
+    opis = gotowosc.opis_brakow()
+    assert "fp_stawka" in opis
+    assert "fs_stawka" in opis
+    assert "2027-01 do 2027-12" in opis
+    assert "ustawy budżetowej" in opis
+    assert "program odmawia" in opis
 
 
-def test_gotowosc_roku_2028_bez_modulu_i_z_piecioma_brakami():
-    """Nowe braki rokolarne to limit zwolnienia z VAT i minimalne
-    wynagrodzenie: obie reguły mają okna z końcem 31.12, więc grudzień
-    2027 pyta o 2028."""
+def test_gotowosc_roku_2028_bez_modulu_i_z_siedmioma_brakami():
+    """Nowe braki rokolarne to limit zwolnienia z VAT, minimalne
+    wynagrodzenie i FP z FS (dwa klucze): reguły mają okna z końcem
+    31.12, więc grudzień 2027 pyta o 2028."""
     gotowosc = stawki.gotowosc_roku(2028)
 
     assert gotowosc.modul_dostepny is False
     assert gotowosc.kompletna is False
     assert [(b.klucz, b.miesiace) for b in gotowosc.braki] == [
+        (
+            rejestr_regul.FP_STAWKA,
+            tuple(range(1, 13)),
+        ),
+        (
+            rejestr_regul.FS_STAWKA,
+            tuple(range(1, 13)),
+        ),
         (
             rejestr_regul.LIMIT_ZWOLNIENIA_VAT_ART113,
             tuple(range(1, 13)),
@@ -136,6 +155,8 @@ def test_gotowosc_roku_2028_bez_modulu_i_z_piecioma_brakami():
     # więc brak idzie od lutego; limit wygasł 31 grudnia, więc od stycznia.
     assert "minimalne_wynagrodzenie" in opis
     assert "limit_zwolnienia_vat_art113" in opis
+    assert "fp_stawka" in opis
+    assert "fs_stawka" in opis
     assert "skladka_zdrowotna_minimum" in opis
     assert "2028-02 do 2028-12" in opis
     assert "2028-01 do 2028-12" in opis
@@ -161,4 +182,11 @@ def test_braki_roku_nie_ukrywa_braku_zamierzonego_ale_nikt_o_niego_nie_pyta():
             klucz=rejestr_regul.PODSTAWA_MINIMALNA_SKLADKI_ZDROWOTNEJ, miesiace=(1,)
         ),
     )
-    assert stawki.braki_roku(2027) == ()
+    assert stawki.braki_roku(2027) == (
+        stawki.BrakKluczaWRoku(
+            klucz=rejestr_regul.FP_STAWKA, miesiace=tuple(range(1, 13))
+        ),
+        stawki.BrakKluczaWRoku(
+            klucz=rejestr_regul.FS_STAWKA, miesiace=tuple(range(1, 13))
+        ),
+    )

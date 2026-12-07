@@ -56,6 +56,7 @@ from eliczydlo.podatki import (
     pit36l_xml,
     rejestr_regul,
     skladka_roczna,
+    skladki_spoleczne,
     stawki,
     wplaty,
 )
@@ -73,25 +74,6 @@ from eliczydlo.uslugi import ksiegi_dokumenty as uslugi_ksiegi_dokumenty
 from eliczydlo.uslugi import kpir as uslugi_kpir
 from eliczydlo.uslugi.wejscie import operacja
 
-#: Wyjaśnienie faktu "składki społeczne z działalności = 0,00 zł" pod
-#: odbiorcę w oknie i na stronie: ekran pokazuje to jako założenie programu
-#: (zbieg tytułów do ubezpieczeń), nie jako pustą rubrykę wyglądającą na
-#: błąd.
-WYJASNIENIE_SKLADEK_SPOLECZNYCH_ZEROWYCH = (
-    "Składki społeczne z działalności wynoszą 0,00 zł. To nie jest błąd "
-    "ani pusta rubryka, tylko założenie programu: zbieg tytułów do "
-    "ubezpieczeń. Przedsiębiorca ma równocześnie umowę o pracę z "
-    "wynagrodzeniem co najmniej minimalnym, więc ubezpieczenia społeczne "
-    "opłaca z umowy o pracę, a z działalności WYŁĄCZNIE składkę zdrowotną "
-    "(zgłoszenie ZUS ZZA, kod tytułu ubezpieczenia 05 10). Program sprawdza "
-    "ten kod w okresie ubezpieczenia właściciela i przy innym odmawia "
-    "wyliczenia; pełnych składek społecznych z działalności nie obsługuje."
-)
-
-#: Kod tytułu ubezpieczenia do wpisania w DRA (ePłatnik) — patrz
-#: wyjaśnienie wyżej. Stały napis, nie stawka podatkowa — nie podlega
-#: regule 3 testu architektury (zakaz dotyczy `podatki.stawki_*`).
-KOD_TYTULU_UBEZPIECZENIA_DRA = "05 10 (ZUS ZZA — wyłącznie zdrowotne)"
 
 
 def _termin_okresu(miesiac: str, dzien_ustawowy: int) -> date:
@@ -205,10 +187,20 @@ def dane_zaliczki(cfg: Konfiguracja, conn: sqlite3.Connection, miesiac_docelowy:
 
     return DaneZaliczki(
         wynik=wynik,
-        skladki_spoleczne_miesiac=modul.SKLADKI_SPOLECZNE_Z_DZIALALNOSCI,
-        skladki_spoleczne_wyjasnienie=WYJASNIENIE_SKLADEK_SPOLECZNYCH_ZEROWYCH,
+        skladki_spoleczne_miesiac=wynik.skladki_spoleczne_miesiac,
+        skladki_spoleczne_wyjasnienie=(
+            "Składki społeczne z działalności odliczone przy dochodzie za "
+            f"{wynik.miesiac}: {wynik.skladki_spoleczne_miesiac} zł — kwota "
+            "wyliczona z kartoteki ubezpieczeń przez `podatki"
+            ".skladki_spoleczne.tryb_skladek_w_miesiacu` (kod tytułu "
+            f"{podatki_kody_tytulu.sformatuj_do_czytania(wynik.kod_tytulu_skladek)}"
+            "). Przez to samo rozstrzygnięcie przechodzi DRA (`uslugi.zus`) "
+            "i rozliczenie roczne składki zdrowotnej."
+        ),
         odliczenie_skladki_zdrowotnej=odliczenie,
-        kod_tytulu_ubezpieczenia_dra=KOD_TYTULU_UBEZPIECZENIA_DRA,
+        kod_tytulu_ubezpieczenia_dra=podatki_kody_tytulu.sformatuj_do_czytania(
+            wynik.kod_tytulu_skladek
+        ),
         zastrzezenie_skladka_zdrowotna=(
             deklaracja.ZASTRZEZENIE_SKLADKA_NALEZNA_NIE_ZAPLACONA
         ),
@@ -661,9 +653,16 @@ def dane_skladki_zdrowotnej(
         termin_platnosci=termin.isoformat(),
         status_platnosci=status,
         wyliczenie=wyliczenie,
-        wyjasnienie_skladek_spolecznych=WYJASNIENIE_SKLADEK_SPOLECZNYCH_ZEROWYCH,
+        wyjasnienie_skladek_spolecznych=(
+            "Składki społeczne z działalności odliczone przy dochodzie za "
+            f"{wynik.miesiac}: {wynik.skladki_spoleczne_miesiac} zł "
+            f"(kod tytułu {wynik.kod_tytulu_skladek} — rozstrzygnięcie "
+            "wspólne dla zaliczki, DRA i tego rozliczenia)."
+        ),
         zastrzezenie_skladka_zdrowotna=deklaracja.ZASTRZEZENIE_SKLADKA_NALEZNA_NIE_ZAPLACONA,
-        kod_tytulu_ubezpieczenia_dra=KOD_TYTULU_UBEZPIECZENIA_DRA,
+        kod_tytulu_ubezpieczenia_dra=(
+            f"{podatki_kody_tytulu.sformatuj_do_czytania(wynik.kod_tytulu_skladek)}"
+        ),
         dra_okres=miesiac,
         dra_termin_zlozenia=termin.isoformat(),
         wplaty=ewidencja.pozycje,
@@ -1619,10 +1618,14 @@ def zapisz_okres_ubezpieczenia(
     obowiazuje_do_tekst: str | None,
     zakres_skladek: tuple[str, ...],
     podstawa_zdrowotnej: str,
+    podstawa_deklarowana: str | None = None,
 ) -> int:
-    """`+ Dodaj okres ubezpieczenia` — `kod_tytulu`
-    przyjmuje dowolny zapis (`'05 11 00'` albo `'051100'`), normalizacja
-    do postaci kanonicznej siedzi w `podatki.ubezpieczenie.zapisz_okres`.
+    """`+ Dodaj okres ubezpieczenia` — `kod_tytulu` przyjmuje dowolny
+    zapis (`'05 70 00'` albo `'057000'`), normalizacja do postaci
+    kanonicznej siedzi w `podatki.ubezpieczenie.zapisz_okres`.
+    `podstawa_deklarowana` to kwota składki standardowej/preferencyjnej/
+    Małego ZUS Plus (art. 18 ust. 8, 18a, 18c u.s.u.s.) albo `None` —
+    tryb jej wymagający odmówi wyliczenia, dopóki jej nie zapisano.
     Odmawia przy nakładających się okresach tej samej osoby (baza,
     `podatki.nakladanie_okresow_ubezpieczenia`)."""
     uslugi_kpir.wymagaj_kpir(cfg)
@@ -1648,6 +1651,7 @@ def zapisz_okres_ubezpieczenia(
             obowiazuje_od=obowiazuje_od,
             obowiazuje_do=obowiazuje_do,
             podstawa_zdrowotnej=podstawa_zdrowotnej,
+            podstawa_deklarowana=podstawa_deklarowana,
             zakres_skladek=zakres_skladek,
         )
         dziennik.zapisz(
@@ -1660,6 +1664,7 @@ def zapisz_okres_ubezpieczenia(
                 "kod_tytulu": kod_tytulu,
                 "obowiazuje_od": obowiazuje_od.isoformat(),
                 "podstawa_zdrowotnej": podstawa_zdrowotnej,
+                "podstawa_deklarowana": podstawa_deklarowana,
                 "zakres_skladek": list(zakres_skladek),
             },
         )
@@ -1718,6 +1723,89 @@ def zapisz_ulge_skladkowa(
             },
         )
         return id_nowy
+
+
+def wylicz_podstawe_mzp(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    rok: int,
+    forma_opodatkowania: str | None = None,
+    dochod_roczny: Decimal | None = None,
+    przychod_roczny: Decimal | None = None,
+    dni: int | None = None,
+) -> skladki_spoleczne.PodstawyMZP:
+    """Wyliczenie podstawy Małego ZUS Plus na rok `rok` (wzór art. 18c
+    ust. 3–4 u.s.u.s.) z danych ZA rok `rok - 1`.
+
+    Każde wejście pochodzi od użytkownika albo z danych programu, nigdy
+    z domysłu: forma opodatkowania — profil obowiązujący 31 grudnia
+    poprzedniego roku, jeśli nie podano; roczny przychód — z zamkniętego
+    roku KPiR (`kpir zamknij-rok`, kolumna 11 księgi), a przy ryczałcie i
+    karcie podatkowej program nie prowadzi księgi, więc TYLKO od
+    użytkownika; roczny dochód — z zapisu zamknięcia roku (kwota
+    zapieczętowana sumą kontrolną), tylko skala/liniowy; liczba dni —
+    z kartoteki okresów ubezpieczenia. Rok KPiR nie zamknięty i brak
+    kwoty od użytkownika to odmowa (`podatki.zakres_skladek_nieobslugiwany`),
+    nie szacowanie. Wynik jest kwotą DO ZATWIERDZENIA: zapisu dokonuje
+    właściciel (`podatki okres-ubezpieczenia --podstawa-deklarowana`),
+    ta funkcja niczego nie zapisuje."""
+    rok_poprzedni = rok - 1
+    uslugi_kpir.wymagaj_kpir(cfg)
+    if forma_opodatkowania is None:
+        forma_opodatkowania = podatki_profil.obowiazujacy(
+            conn, date(rok_poprzedni, 12, 31)
+        ).forma_opodatkowania
+    if forma_opodatkowania in ("ryczalt", "karta"):
+        if przychod_roczny is None:
+            raise PodatkiError(
+                f"Przy formie {forma_opodatkowania!r} program nie prowadzi "
+                "księgi, więc nie zna rocznego przychodu — podaj go "
+                "(ust. 1 i 12 art. 18c u.s.u.s.); bez tej kwoty wyliczenie "
+                "nie ruszy.", kod="podatki.zakres_skladek_nieobslugiwany"
+            )
+    else:
+        if przychod_roczny is None:
+            if not kpir_zamkniecie_roku.czy_rok_zamkniety(conn, rok_poprzedni):
+                raise PodatkiError(
+                    f"Rok {rok_poprzedni} nie jest zamknięty (`kpir "
+                    "zamknij-rok`), więc program nie zna rocznego przychodu "
+                    "do limitu art. 18c ust. 1 — zamknij rok albo podaj "
+                    "przychód i dochód wprost.", kod="podatki.zakres_skladek_nieobslugiwany"
+                )
+            przychod_roczny = kpir_zamkniecie_roku.suma_przychodu_rok(
+                conn, rok_poprzedni
+            )
+        if dochod_roczny is None:
+            if not kpir_zamkniecie_roku.czy_rok_zamkniety(conn, rok_poprzedni):
+                raise PodatkiError(
+                    f"Rok {rok_poprzedni} nie jest zamknięty (`kpir "
+                    "zamknij-rok`), więc program nie zna rocznego dochodu "
+                    "do wzoru art. 18c ust. 3–4 — zamknij rok albo podaj "
+                    "przychód i dochód wprost.", kod="podatki.zakres_skladek_nieobslugiwany"
+                )
+            conn.row_factory = sqlite3.Row
+            wiersz = conn.execute(
+                "SELECT dochod_roczny FROM zamkniecie_roku WHERE rok = ?",
+                (rok_poprzedni,),
+            ).fetchone()
+            dochod_roczny = Decimal(wiersz["dochod_roczny"])
+    if dni is None:
+        dni = skladki_spoleczne.dni_dzialalnosci_w_roku(conn, rok_poprzedni)
+        if dni <= 0:
+            raise PodatkiError(
+                f"Kartoteka ubezpieczeń nie obejmuje żadnego dnia roku "
+                f"{rok_poprzedni} — bez liczby dni wzór art. 18c ust. 4 "
+                "nie ma mianownika. Uzupełnij okresy albo podaj liczbę dni.", kod="podatki.zakres_skladek_nieobslugiwany"
+            )
+    return skladki_spoleczne.wylicz_podstawe_mzp(
+        rok=rok_poprzedni,
+        forma_opodatkowania=forma_opodatkowania,
+        dochod_roczny=dochod_roczny,
+        przychod_roczny=przychod_roczny,
+        dni=dni,
+        na_dzien=date(rok, 1, 1),
+    )
 
 
 def pobierz_historie_ubezpieczenia(

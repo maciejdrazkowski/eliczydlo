@@ -7,7 +7,6 @@ from __future__ import annotations
 import pytest
 
 from eliczydlo.klienci import polecenia
-from eliczydlo.podatki import ubezpieczenie as podatki_ubezpieczenie
 from eliczydlo.web.formaty import opis_odmowy
 from tests.conftest import zasiej_zbieg_tytulow
 from tests.web.pomocnicze_miesiaca import OKRES, kontekst, tekst_strony, zasiej_przychod
@@ -28,8 +27,9 @@ def test_kod_inny_niz_0510_strona_pokazuje_odmowe_adaptera(klient, csrf_sesji, u
 
     assert odp.status_code == 200
     tekst = tekst_strony(odp)
-    assert "kod tytułu 05 70 00" in odmowa
-    assert podatki_ubezpieczenie.ZAKRES_SKLADEK in odmowa
+    assert "05 70 00" in odmowa
+    assert "nie ma zapisanej ulgi" in odmowa
+    assert "`podatki ulga-skladkowa`" in odmowa
     assert f"Zaliczka nie została policzona. {odmowa}" in tekst
     assert f"Składka nie została policzona. {odmowa}" in tekst
 

@@ -281,7 +281,7 @@ class _OkresUbezpieczeniaDialog(QDialog):
         self.setWindowTitle(f"Dodaj okres ubezpieczenia — {opis_osoby}")
 
         self._kod_tytulu = QLineEdit()
-        self._kod_tytulu.setPlaceholderText("np. 05 11 00")
+        self._kod_tytulu.setPlaceholderText("np. 05 70 00")
 
         self._lista_skladek = QListWidget()
         self._lista_skladek.setSelectionMode(QAbstractItemView.SelectionMode.NoSelection)
@@ -295,16 +295,21 @@ class _OkresUbezpieczeniaDialog(QDialog):
         self._podstawa_zdrowotnej = QComboBox()
         _wypelnij_combo(self._podstawa_zdrowotnej, _PODSTAWY_ZDROWOTNEJ)
 
+        self._podstawa_deklarowana = QLineEdit()
+        self._podstawa_deklarowana.setPlaceholderText("np. 5652,00; puste = bez deklaracji")
+
         self._obowiazuje_od = QDateEdit(QDate.currentDate())
         self._obowiazuje_od.setCalendarPopup(True)
         self._obowiazuje_do = _DataOpcjonalnaWidget(QDate.currentDate())
 
         uklad_formularza = QFormLayout()
         uklad_formularza.addRow("Kod tytułu ubezpieczenia:", self._kod_tytulu)
+        uklad_formularza.addRow("Podstawa deklarowana:", self._podstawa_deklarowana)
         uklad_formularza.addRow("Zakres składek:", self._lista_skladek)
         uklad_formularza.addRow("Podstawa składki zdrowotnej:", self._podstawa_zdrowotnej)
         uklad_formularza.addRow("Obowiązuje od:", self._obowiazuje_od)
         uklad_formularza.addRow("Obowiązuje do:", self._obowiazuje_do)
+
 
         przyciski = QDialogButtonBox(
             QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel
@@ -329,6 +334,11 @@ class _OkresUbezpieczeniaDialog(QDialog):
 
     def kod_tytulu(self) -> str:
         return self._kod_tytulu.text().strip()
+
+    def podstawa_deklarowana(self) -> str:
+        """Zawartość pola bez spacji brzegowych; pusty napis znaczy
+        „bez deklaracji" — kwotę zweryfikuje warstwa domenowa."""
+        return self._podstawa_deklarowana.text().strip()
 
     def zakres_skladek(self) -> tuple[str, ...]:
         wybrane = []
@@ -942,6 +952,7 @@ class EkranProfileUbezpieczeniowe(QWidget):
             obowiazuje_do_tekst=dialog.obowiazuje_do_tekst(),
             zakres_skladek=dialog.zakres_skladek(),
             podstawa_zdrowotnej=dialog.podstawa_zdrowotnej(),
+            podstawa_deklarowana=dialog.podstawa_deklarowana() or None,
         )
 
     def _dodaj_ulge(self) -> None:

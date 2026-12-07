@@ -58,7 +58,7 @@ def _okres(conn: sqlite3.Connection, kod: str, *, do: date | None = None) -> Non
         conn.commit()
 
 
-def test_kod_inny_niz_0510_to_odmowa_z_zakresem_programu(tmp_path: Path):
+def test_kod_preferencyjny_bez_ulgi_w_kartotece_to_odmowa(tmp_path: Path):
     _plik, cfg, conn = _baza(tmp_path)
     _okres(conn, "05 70 00")
 
@@ -68,9 +68,8 @@ def test_kod_inny_niz_0510_to_odmowa_z_zakresem_programu(tmp_path: Path):
 
     tekst = str(blad.value)
     assert "05 70 00" in tekst and "2026-07" in tekst
-    assert "tylko przy zbiegu tytułów do ubezpieczeń" in tekst
-    assert "ZUS ZZA, kod tytułu ubezpieczenia 05 10 xx" in tekst
-    assert "Pełnych składek społecznych z działalności program nie obsługuje" in tekst
+    assert "nie ma zapisanej ulgi" in tekst
+    assert "`podatki ulga-skladkowa`" in tekst
 
 
 def test_bez_okresu_ubezpieczenia_odmowa_mowi_co_uzupelnic(tmp_path: Path):
@@ -94,7 +93,7 @@ def test_okres_urwany_przed_koncem_miesiaca_to_odmowa(tmp_path: Path):
     _okres(conn, "05 10 00", do=date(2026, 9, 15))
 
     assert uslugi_podatki.dane_zaliczki(cfg, conn, "2026-08").wynik.miesiac == "2026-08"
-    with pytest.raises(PodatkiError, match="całego 2026-09"):
+    with pytest.raises(PodatkiError, match="całego miesiąca 2026-09"):
         uslugi_podatki.dane_zaliczki(cfg, conn, "2026-09")
     conn.close()
 
@@ -121,10 +120,13 @@ def test_kod_0510_xx_od_srodka_miesiaca_liczy_zaliczke(tmp_path: Path, kod: str)
 
     assert dane.wynik.przychod_narastajaco == Decimal("10000.00")
     assert dane.skladki_spoleczne_miesiac == Decimal("0.00")
-    assert "zbieg tytułów do ubezpieczeń" in dane.skladki_spoleczne_wyjasnienie
+    assert "odliczone przy dochodzie za 2026-08: 0.00 zł" in (
+        dane.skladki_spoleczne_wyjasnienie
+    )
+    assert kod in dane.skladki_spoleczne_wyjasnienie
 
 
-def test_cli_zaliczka_kod_inny_niz_0510_bledem_bez_pliku(tmp_path: Path, capsys):
+def test_cli_zaliczka_kod_preferencyjny_bez_ulgi_bledem_bez_pliku(tmp_path: Path, capsys):
     plik_config, cfg, conn = _baza(tmp_path)
     _okres(conn, "05 70 00")
     conn.close()
@@ -133,8 +135,8 @@ def test_cli_zaliczka_kod_inny_niz_0510_bledem_bez_pliku(tmp_path: Path, capsys)
 
     wyjscie = capsys.readouterr().out
     assert kod == 1
-    assert "BŁĄD: Okres ubezpieczenia właściciela obowiązujący w 2026-07 ma kod tytułu 05 70 00" in wyjscie
-    assert podatki_ubezpieczenie.ZAKRES_SKLADEK in wyjscie
+    assert "BŁĄD: Okres ubezpieczenia od 2026-07-14 ma kod tytułu preferencyjnej podstawy (05 70 00)" in wyjscie
+    assert "`podatki ulga-skladkowa`" in wyjscie
     assert "Traceback" not in wyjscie
     assert not (cfg.sciezka("biezace") / "2026" / "deklaracje" / "2026-08-zaliczka.md").exists()
 
@@ -163,7 +165,7 @@ def test_cli_zaliczka_kod_0510_zapisuje_wydruk(tmp_path: Path, capsys):
     assert kod == 0, wyjscie
     plik = cfg.sciezka("biezace") / "2026" / "deklaracje" / "2026-08-zaliczka.md"
     tresc = plik.read_text(encoding="utf-8")
-    assert "zbieg tytułów: społeczne z umowy o pracę, kod 05 10" in tresc
+    assert "Składki społeczne z działalności | 0.00 zł (odliczenie za 2026-08, kod tytułu 05 10 00)" in tresc
     assert "etat" not in tresc
 
 

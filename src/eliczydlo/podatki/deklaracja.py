@@ -53,6 +53,7 @@ from eliczydlo.core.kwoty import formatuj_kwote
 from eliczydlo.podatki import obliczenia, rejestr_regul, stawki, wplaty
 from eliczydlo.podatki import profil as podatki_profil
 from eliczydlo.podatki import ubezpieczenie as podatki_ubezpieczenie
+from eliczydlo.podatki import skladki_spoleczne as podatki_skladki_spoleczne
 
 #: Składka zdrowotna liczona przez ten moduł jest składką NALEŻNĄ za dany
 #: miesiąc. Program nie ma żadnego źródła danych o faktycznych wpłatach do
@@ -139,6 +140,16 @@ class WynikMiesiaca:
     #: Dochód tego miesiąca. Zero dla pierwszego miesiąca działalności —
     #: poprzednika nie ma w księdze, więc składka wychodzi z minimum.
     dochod_podstawy_skladki: Decimal
+    #: Składki społeczne z działalności odliczone w dochodzie TEGO
+    #: miesiąca — wyliczone z kartoteki ubezpieczeń przez `podatki
+    #: .skladki_spoleczne.tryb_skladek_w_miesiacu` (kod tytułu okresu +
+    #: rejestr reguł), nie stała z modułu stawek. Odliczenie PIT = suma
+    #: emerytalne + rentowe + chorobowe (wypadkowa nie odlicza się,
+    #: art. 26 ust. 1 pkt 18a ustawy o PIT).
+    skladki_spoleczne_miesiac: Decimal
+    #: Kod tytułu ubezpieczenia rozstrzygający tryb składek za `miesiac`
+    #: (05 10 / 05 40 / 05 70), w zapisie kanonicznym bazy (sześć cyfr).
+    kod_tytulu_skladek: str
 
     @property
     def zaliczki_nalezne_narastajaco(self) -> Decimal:
@@ -429,10 +440,23 @@ def skladka_za_miesiac_wg_profilu(
             "nie ma jeszcze wyliczenia składki zdrowotnej. Zaimplementowane: "
             "'liniowy', 'skala'.", kod="podatki.forma_opodatkowania_nieobslugiwana"
         )
-    # Podstawa składki zdrowotnej przyjmuje zerowe składki społeczne, a to
-    # jest prawdą tylko przy zbiegu tytułów (`podatki.ubezpieczenie
-    # .ZAKRES_SKLADEK`).
-    podatki_ubezpieczenie.wymagaj_zbiegu_tytulow(conn, miesiac, miesiac)
+    # Odliczenie składki społecznej bierze JEDEN rozsądek: `podatki
+    # .skladki_spoleczne.tryb_skladek_w_miesiacu` (kod tytułu okresu +
+    # rejestr reguł). Wołający musi podać dokładnie kwotę, którą tam
+    # wyliczono — inna znaczy, że ktoś liczy zaliczkę z wymyślonych
+    # składek, więc odmowa z obiema kwotami.
+    skladki_z_kartoteki = podatki_skladki_spoleczne.tryb_skladek_w_miesiacu(
+        conn, miesiac
+    )
+    if skladki_spoleczne != skladki_z_kartoteki.odliczenie_pit:
+        raise PodatkiError(
+            f"Składki społeczne z działalności podane do wyliczenia "
+            f"({skladki_spoleczne} zł) nie zgadzają się z kwotą wyliczoną z "
+            f"kartoteki ubezpieczeń za {miesiac} "
+            f"({skladki_z_kartoteki.odliczenie_pit} zł, kod tytułu "
+            f"{podatki_ubezpieczenie.sformatuj_do_czytania(skladki_z_kartoteki.kod_tytulu)}). "
+            f"{podatki_ubezpieczenie.ZAKRES_SKLADEK}", kod="podatki.zakres_skladek_nieobslugiwany"
+        )
     if forma == "skala":
         stopa_klucz = rejestr_regul.SKLADKA_ZDROWOTNA_STAWKA_OGOLNA
         miesiac_podstawy, dochod_podstawy, skladka = skladka_za_miesiac_skala(
@@ -480,8 +504,10 @@ def wylicz_narastajaco(
     wydruku). Brak modułu stawek dla tego roku podnosi
     `podatki.brak_stawek_dla_roku` tu, zanim pętla poniżej przeliczy choćby
     jeden miesiąc — nigdy cichy powrót do stawek innego roku.
-    `skladki_spoleczne_miesiac`, jeśli nie podane, pochodzi z tego samego
-    rozstrzygniętego modułu (`SKLADKI_SPOLECZNE_Z_DZIALALNOSCI`).
+    `skladki_spoleczne_miesiac`, jeśli podane, dotyczy miesiąca docelowego
+    i musi zgadzać się z kwotą wyliczoną z kartoteki ubezpieczeń; dla
+    pozostałych miesięcy przebiegu kwota bierze się wyłącznie z kartoteki
+    (`podatki.skladki_spoleczne.tryb_skladek_w_miesiacu`).
 
     Forma opodatkowania jest rozstrzygana RAZ, na pierwszy dzień
     `miesiac_docelowy`, przez `podatki.profil.obowiazujacy` — ten sam
@@ -512,8 +538,6 @@ def wylicz_narastajaco(
     rok_efektywny = rok if rok is not None else int(miesiac_docelowy[:4])
     miesiac_startowy = start_w_roku_docelowym(miesiac_startowy, miesiac_docelowy)
     modul = stawki.pobierz_modul_stawek(rok_efektywny)
-    if skladki_spoleczne_miesiac is None:
-        skladki_spoleczne_miesiac = modul.SKLADKI_SPOLECZNE_Z_DZIALALNOSCI
 
     pierwszy_dzien_docelowy = date(
         int(miesiac_docelowy[:4]), int(miesiac_docelowy[5:7]), 1
@@ -552,11 +576,12 @@ def wylicz_narastajaco(
             "i nie umie dziś rozdzielić okresu na fragmenty wg formy.", kod="podatki.forma_opodatkowania_nieobslugiwana"
         )
 
-    # Każdy miesiąc przebiegu wnosi do dochodu zerowe składki społeczne,
-    # więc każdy musi mieć potwierdzony zbieg tytułów (`podatki
-    # .ubezpieczenie.ZAKRES_SKLADEK`); bez niego zaliczka byłaby zaniżona
-    # albo zawyżona po cichu.
-    podatki_ubezpieczenie.wymagaj_zbiegu_tytulow(conn, miesiac_startowy, miesiac_docelowy)
+    # Każdy miesiąc przebiegu dostaje składki społeczne z kartoteki
+    # ubezpieczeń (`podatki.skladki_spoleczne.tryb_skladek_w_miesiacu` —
+    # kod tytułu okresu + rejestr reguł); brak okresu, kod 05 11
+    # (pełny ZUS z Funduszem Pracy) albo 05 90/05 92 (Mały ZUS Plus,
+    # art. 18c u.s.u.s.) przerywa liczenie zamiast cicho liczyć złe
+    # odliczenie.
 
     if forma == "skala":
         skala_stawka_i = rejestr_regul.wartosc(
@@ -582,6 +607,25 @@ def wylicz_narastajaco(
     wynik_docelowy: WynikMiesiaca | None = None
 
     for miesiac in _zakres_miesiecy(miesiac_startowy, miesiac_docelowy):
+        # Tryb składek społecznych rozstrzyga się PER MIESIĄC z kartoteki
+        # ubezpieczeń (kod tytułu okresu + rejestr reguł); wołający
+        # podaje kwotę tylko dla miesiąca docelowego — reszta przebiegu
+        # liczy się z kartoteki, żeby jeden przebieg nie mógł mieszać
+        # dwóch rozsądków odliczenia.
+        tryb_miesiaca = podatki_skladki_spoleczne.tryb_skladek_w_miesiacu(
+            conn, miesiac
+        )
+        if miesiac == miesiac_docelowy and skladki_spoleczne_miesiac is not None:
+            if skladki_spoleczne_miesiac != tryb_miesiaca.odliczenie_pit:
+                raise PodatkiError(
+                    f"Składki społeczne z działalności podane do wyliczenia "
+                    f"({skladki_spoleczne_miesiac} zł) nie zgadzają się z kwotą "
+                    f"wyliczoną z kartoteki ubezpieczeń za {miesiac} "
+                    f"({tryb_miesiaca.odliczenie_pit} zł, kod tytułu "
+                    f"{podatki_ubezpieczenie.sformatuj_do_czytania(tryb_miesiaca.kod_tytulu)}). "
+                    f"{podatki_ubezpieczenie.ZAKRES_SKLADEK}", kod="podatki.zakres_skladek_nieobslugiwany"
+                )
+        skladki_spoleczne_miesiac = tryb_miesiaca.odliczenie_pit
         przychod = _suma_przychodu_miesiaca(conn, miesiac)
         koszty = _suma_kosztow_miesiaca(conn, miesiac)
         dochod_miesiac = obliczenia.dochod(
@@ -703,6 +747,8 @@ def wylicz_narastajaco(
                 zaleglosc_zaliczek=zaleglosc_zaliczek,
                 miesiac_podstawy_skladki=miesiac_podstawy,
                 dochod_podstawy_skladki=dochod_podstawy,
+                skladki_spoleczne_miesiac=tryb_miesiaca.odliczenie_pit,
+                kod_tytulu_skladek=tryb_miesiaca.kod_tytulu,
             )
 
         suma_naleznych_poprzednich += zaliczka_biezaca
@@ -872,7 +918,7 @@ wypełnienia deklaracji.
 |---|---|
 | Przychód narastająco ({start_okna} – {w.miesiac}) | {w.przychod_narastajaco} zł |
 | Koszty uzyskania przychodu narastająco | {w.koszty_narastajaco} zł |
-| Składki społeczne z działalności | {modul.SKLADKI_SPOLECZNE_Z_DZIALALNOSCI} zł (zbieg tytułów: społeczne z umowy o pracę, kod 05 10) |
+| Składki społeczne z działalności | {w.skladki_spoleczne_miesiac} zł (odliczenie za {w.miesiac}, kod tytułu {podatki_ubezpieczenie.sformatuj_do_czytania(w.kod_tytulu_skladek)}) |
 | Dochód narastająco | {w.dochod_narastajaco} zł |
 | Składka zdrowotna należna narastająco | {w.skladka_zdrowotna_narastajaco} zł |
 | Składka zdrowotna ZAPŁACONA (ewidencja wpłat, wg dnia przelewu) | {w.skladka_zdrowotna_zaplacona_narastajaco} zł |

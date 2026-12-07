@@ -1413,8 +1413,8 @@ def _pozycje_umow(
 #: Klucze rejestru, które liczy OSOBA FIZYCZNA: PIT (w tym ryczałt od
 #: przychodów ewidencjonowanych, art. 12 ustawy o PIT, tylko osoba fizyczna),
 #: składka zdrowotna i
-#: ZUS (ulga na start i minimalne wynagrodzenie, od których liczą się
-#: składki społeczne). Moduł `stawki_{rok}` czyta ich część, więc brak
+#: ZUS (ulga na start, minimalne wynagrodzenie i stawki składek społecznych
+#: z działalności), FP i FS (stawki z ustawy budżetowej). Moduł `stawki_{rok}` czyta ich część, więc brak
 #: jednego z nich zamyka moduł dla osoby fizycznej. Spółka ich nie czyta, więc
 #: ich brak nie jest jej sprawą.
 _KLUCZE_OSOBY_FIZYCZNEJ = frozenset(
@@ -1441,6 +1441,16 @@ _KLUCZE_OSOBY_FIZYCZNEJ = frozenset(
         rejestr_regul.RYCZALT_STAWKA_PKT_5,
         rejestr_regul.RYCZALT_STAWKA_PKT_6,
         rejestr_regul.RYCZALT_STAWKA_PKT_7,
+        rejestr_regul.ZUS_PROGNOZOWANE_WYNAGRODZENIE,
+        rejestr_regul.ZUS_KWOTA_OGRANICZENIA_ROCZNEJ,
+        rejestr_regul.ZUS_STAWKA_EMERYTALNA,
+        rejestr_regul.ZUS_STAWKA_RENTOWA,
+        rejestr_regul.ZUS_STAWKA_CHOROBOWA,
+        rejestr_regul.ZUS_STAWKA_WYPADKOWA_DZIALALNOSC,
+        rejestr_regul.ZUS_PREFERENCYJNE_MINIMUM_UDZIAL,
+        rejestr_regul.ZUS_MZP_LIMIT_ROCZNEJ_BAZY,
+        rejestr_regul.FP_STAWKA,
+        rejestr_regul.FS_STAWKA,
     }
 )
 #: Klucze, które liczy SPÓŁKA: stawki CIT. `podatki.cit` czyta je wprost

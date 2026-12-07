@@ -115,8 +115,9 @@ def zasiej_zbieg_tytulow(
     """Zapisuje właściciela i jego otwarty okres ubezpieczenia z kodem
     05 10 od `od`; zwraca `id` okresu.
 
-    Zaliczka PIT i DRA odmawiają bez okresu ubezpieczenia obejmującego
-    liczone miesiące (`podatki.ubezpieczenie.wymagaj_zbiegu_tytulow`), więc
+    Zaliczka PIT, DRA i składki odmawiają bez okresu ubezpieczenia
+    obejmującego liczone miesiące (`podatki.skladki_spoleczne
+    .tryb_skladek_w_miesiacu`), więc
     każda baza testowa licząca zaliczkę albo składkę zdrowotną potrzebuje
     tego wiersza. Osobna funkcja zamiast fixture, z tego samego powodu co
     `oznacz_podmiot`: duża część testów buduje bazę w miejscu."""
@@ -133,6 +134,7 @@ def zasiej_zbieg_tytulow(
         obowiazuje_do=None,
         podstawa_zdrowotnej="dochod",
         zakres_skladek=("zdrowotne",),
+        podstawa_deklarowana=None,
     )
 
 def zasiej_zbieg_tytulow_w_pliku(sciezka_bazy) -> None:

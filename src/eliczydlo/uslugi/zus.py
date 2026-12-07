@@ -20,7 +20,8 @@ from eliczydlo.bledy import KonfiguracjaError, NieprawidloweDaneError
 from eliczydlo import __version__
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core.pliki import oznacz_plik_nieaktualny
-from eliczydlo.podatki import deklaracja, rejestr_regul, skladka_roczna, stawki
+from eliczydlo.podatki import deklaracja, rejestr_regul
+from eliczydlo.podatki import skladki_spoleczne as podatki_skladki_spoleczne
 from eliczydlo.podatki import ubezpieczenie as podatki_ubezpieczenie
 from eliczydlo.uslugi import kpir as uslugi_kpir
 from eliczydlo.uslugi import zlozenia as uslugi_zlozenia
@@ -193,26 +194,16 @@ def _dra_kedu_zapisz(
     if not platnik.pesel:
         raise NieprawidloweDaneError("Brak PESEL płatnika w kartotece ubezpieczonych.", kod="zus.dra_kedu")
     kedu.sprawdz_pesel(platnik.pesel, data_urodzenia)
-    # Zbieg tytułów przed odczytem kodu: DRA bez składek społecznych jest
-    # prawdziwa tylko przy kodzie 05 10, a odmowa ma powiedzieć to wprost.
-    podatki_ubezpieczenie.wymagaj_zbiegu_tytulow(conn, okres, okres)
-    okres_ubezpieczenia = podatki_ubezpieczenie.obowiazujacy_okres(
-        conn, ubezpieczony_id=platnik.id, na_dzien=pierwszy_dzien
-    )
-
-    skladki_spoleczne = stawki.pobierz_modul_stawek(
-        skladka_roczna.rok_skladkowy_dla(okres)
-    ).SKLADKI_SPOLECZNE_Z_DZIALALNOSCI
-    if skladki_spoleczne != 0:
-        raise NieprawidloweDaneError(
-            "Moduł stawek podaje niezerowe składki społeczne z działalności, a "
-            "generator buduje DRA tylko ze składką zdrowotną (kod 05 10).", kod="zus.dra_kedu"
-        )
+    # Tryb składek z kartoteki: jeden rozsądek dla DRA, PIT i okna — kod
+    # tytułu okresu rozstrzyga, czy DRA ma same zdrowotne (05 10, 05 40),
+    # czy też pełne społeczne (05 70/05 90). Brak okresu i 05 11
+    # (współpracujący) odmawiają w środku, zanim cokolwiek trafi do pliku.
+    tryb = podatki_skladki_spoleczne.tryb_skladek_w_miesiacu(conn, okres)
     wynik = deklaracja.skladka_za_miesiac_wg_profilu(
-        conn, okres, skladki_spoleczne=skladki_spoleczne
+        conn, okres, skladki_spoleczne=tryb.odliczenie_pit
     )
     podstawa = max(wynik.dochod_podstawy, podstawa_minimalna)
-    # Kontrola niezależna od `deklaracja`: składka = stopa × podstawa, nie
+    # Sprawdzenie niezależne od `deklaracja`: składka = stopa × podstawa, nie
     # mniej niż minimum, HALF_UP do grosza. Rozjazd podstawy i składki
     # ma zaczerwienić, nie trafić do pliku.
     oczekiwana = max(
@@ -233,13 +224,23 @@ def _dra_kedu_zapisz(
         nazwisko=nazwisko,
         imie=imie,
         data_urodzenia=data_urodzenia,
-        kod_tytulu=okres_ubezpieczenia.kod_tytulu,
+        kod_tytulu=tryb.kod_tytulu,
         forma=wynik.forma,
         # Strata nie jest zerowana: `kedu` odmówi z nazwaną stratą, bo
         # Załącznik 1 nie mówi, jak ją wpisać w XI.
         dochod_podstawy=wynik.dochod_podstawy,
         podstawa=podstawa,
         skladka=wynik.skladka,
+        fp_fs=tryb.fp_fs,
+        # Składki społeczne i podstawy bloku X — tryb 05 70/05 90 daje
+        # niezerowe kwoty; przy 05 10/05 40 (zbieg, ulga na start) tryb ma
+        # je zerowe i te same defaults generatora wystarczają.
+        podstawa_spol=tryb.podstawa,
+        podstawa_chorobowej_spol=tryb.podstawa_chorobowej,
+        emerytalne=tryb.emerytalne,
+        rentowe=tryb.rentowe,
+        chorobowe=tryb.chorobowe,
+        wypadkowe=tryb.wypadkowe,
         data_wypelnienia=dzis,
         producent=cfg.zus_producent_programu,
         symbol=SYMBOL_PROGRAMU,
@@ -273,7 +274,7 @@ def _dra_kedu_zapisz(
         dochod_podstawy=dane.dochod_podstawy,
         podstawa=podstawa,
         skladka=wynik.skladka,
-        kod_tytulu=okres_ubezpieczenia.kod_tytulu,
+        kod_tytulu=tryb.kod_tytulu,
     )
 
 

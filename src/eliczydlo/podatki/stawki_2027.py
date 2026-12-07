@@ -129,6 +129,6 @@ SKLADKA_ZDROWOTNA_LIMIT_ODLICZENIA_ROCZNY: Decimal = rejestr_regul.wartosc(
 #: wynagrodzeniem co najmniej minimalnym, ubezpieczenia społeczne opłaca z
 #: niej, a z działalności WYŁĄCZNIE składkę zdrowotną (ZUS ZZA, kod 05 10).
 #: Zaliczka i DRA sprawdzają ten kod w okresie ubezpieczenia właściciela
-#: (`podatki.ubezpieczenie.wymagaj_zbiegu_tytulow`) i przy innym odmawiają.
+#: (`podatki.skladki_spoleczne.tryb_skladek_w_miesiacu`) i przy innym odmawiają.
 #: To decyzja programu, nie kwota z przepisu — bez zmian na 2027 r.
 SKLADKI_SPOLECZNE_Z_DZIALALNOSCI: Decimal = Decimal("0.00")

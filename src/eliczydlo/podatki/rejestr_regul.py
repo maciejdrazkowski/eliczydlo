@@ -212,6 +212,38 @@ RYCZALT_STAWKA_PKT_7 = "ryczalt_stawka_pkt_7"
 #: obwieszczenia odmawia `obowiazujaca`; gotowość roku ich nie liczy.
 ODSETEKI_HANDLOWE_STOPA = "odsetki_handlowe_stopa"
 
+#: Składki społeczne przedsiębiorcy — stawki składek (art. 22 ust. 1
+#: u.s.u.s.), prognozowane przeciętne wynagrodzenie i roczny limit
+#: 30-krotności
+#: (ogłaszane co roku w Monitorze Polskim), minimalne wynagrodzenie
+#: (rozporządzenie RM) i stawka wypadkowa płatnika nie zatrudniającego
+#: pracowników. Progi ulg (art. 18a, art. 18c u.s.u.s.) doszły przy
+#: torach, które je liczą — klucz bez wołającego do rejestru nie trafia.
+#: (rozporządzenie RM — klucz `MINIMALNE_WYNAGRODZENIE` wyżej)
+ZUS_PROGNOZOWANE_WYNAGRODZENIE = "zus_prognozowane_wynagrodzenie"
+ZUS_KWOTA_OGRANICZENIA_ROCZNEJ = "zus_kwota_ograniczenia_rocznej"
+ZUS_STAWKA_EMERYTALNA = "zus_stawka_emerytalna"
+ZUS_STAWKA_RENTOWA = "zus_stawka_rentowa"
+ZUS_STAWKA_CHOROBOWA = "zus_stawka_chorobowa"
+ZUS_STAWKA_WYPADKOWA_DZIALALNOSC = "zus_stawka_wypadkowa_dzialalnosc"
+#: Dolna granica podstawy preferencyjnej jako udział w minimalnym
+#: wynagrodzeniu (art. 18a ust. 1 u.s.u.s.).
+ZUS_PREFERENCYJNE_MINIMUM_UDZIAL = "zus_preferencyjne_minimum_udzial"
+#: Stawki składek na Fundusz Pracy (art. 259–261 ustawy o rynku pracy i
+#: służbach zatrudnienia; art. 260 każe stawkę na dany rok określić
+#: ustawie budżetowej) i na Fundusz Solidarnościowy (art. 4 ust. 2 ustawy
+#: o Funduszu Solidarnościowym: stawka też w ustawie budżetowej; art. 5
+#: ust. 2 — FP i FS liczy się ŁĄCZNIE sumą stóp i wykazuje w deklaracji
+#: w jednej kwocie). Dwa klucze, bo stawki pochodzą z dwóch osobnych
+#: artykułów ustawy budżetowej i mogą się zmienić jedna bez drugiej;
+#: sumę liczy `podatki.skladki_spoleczne._skladka_fp_fs`. Stawki są
+#: roczne: brak reguły na dany rok = brak ustawy budżetowej = odmowa
+#: liczenia.
+FP_STAWKA = "fp_stawka"
+FS_STAWKA = "fs_stawka"
+#: Roczny limit dochodu/przychodu dla Małego ZUS Plus (art. 18c ust. 1
+#: i ust. 7 u.s.u.s.), proporcjonalny do dni prowadzenia działalności.
+ZUS_MZP_LIMIT_ROCZNEJ_BAZY = "zus_mzp_limit_rocznej_bazy"
 REGULY: tuple[Regula, ...] = (
     Regula(
         klucz=PIT_LINIOWY_STAWKA,
@@ -402,6 +434,218 @@ REGULY: tuple[Regula, ...] = (
             "dochodu, w roku 2027 (M.P. 2026 poz. 1163): 15 100 zł. Podstawa "
             "ogłoszenia: art. 30c ust. 2c ustawy o PIT (t.j. Dz.U. 2026 poz. "
             "592). Sprawdzone 06.12.2026"
+        ),
+    ),
+    # Prognozowane przeciętne wynagrodzenie (art. 19 ust. 10 u.s.u.s.):
+    # z niego bierze się 60% podstawy pełnego ZUS, 250% granicy chorobowej
+    # dobrowolnej i 30-krotność rocznego limitu. Obwieszczenie MRiPS
+    # ogłasza GO RAZEM z kwotą ograniczenia rocznej podstawy.
+    Regula(
+        klucz=ZUS_PROGNOZOWANE_WYNAGRODZENIE,
+        wartosc=Decimal("9420.00"),
+        obowiazuje_od=date(2026, 1, 1),
+        obowiazuje_do=date(2026, 12, 31),
+        zrodlo=(
+            "obwieszczenie Ministra Rodziny, Pracy i Polityki Społecznej "
+            "z 19.11.2025 r. w sprawie kwoty ograniczenia rocznej podstawy "
+            "wymiaru składek na ubezpieczenia emerytalne i rentowe w roku "
+            "2026 oraz przyjętej do jej ustalenia kwoty prognozowanego "
+            "przeciętnego wynagrodzenia (M.P. 2025 poz. 1206): 9 420 zł. "
+            "PDF pobrany z dziennikustaw.gov.pl 06.12.2026"
+        ),
+    ),
+    Regula(
+        klucz=ZUS_PROGNOZOWANE_WYNAGRODZENIE,
+        wartosc=Decimal("10033.00"),
+        obowiazuje_od=date(2027, 1, 1),
+        obowiazuje_do=None,
+        zrodlo=(
+            "obwieszczenie Ministra Rodziny, Pracy i Polityki Społecznej "
+            "z 3.11.2026 r. w sprawie kwoty ograniczenia rocznej podstawy "
+            "wymiaru składek na ubezpieczenia emerytalne i rentowe w roku "
+            "2027 oraz przyjętej do jej ustalenia kwoty prognozowanego "
+            "przeciętnego wynagrodzenia (M.P. 2026 poz. 1098): 10 033 zł. "
+            "PDF pobrany z dziennikustaw.gov.pl 06.12.2026. Kwota wiąże dziś "
+            "(art. 18 ust. 8 i art. 19 ust. 10 u.s.u.s.), ale art. 19 ust. 1 "
+            "wiąże kwotę ograniczenia z prognozą z ustawy budżetowej, "
+            "prowizorium albo ich projektów: gdyby ustawa budżetowa na 2027 "
+            "r. przyjęła wyższą prognozę, minister ogłosi nową kwotę i "
+            "podstawa 60% (art. 18 ust. 8) wzrośnie od 1.01.2027 — DO "
+            "PONOWNEGO ODCZYTU po ogłoszeniu ustawy budżetowej na 2027 r. "
+            "(w 2026 r. ogłoszona 20.01, Dz.U. 2026 poz. 62)"
+        ),
+    ),
+    # Kwota ograniczenia rocznej podstawy wymiaru (art. 19 ust. 1 i 10
+    # u.s.u.s.) — 30-krotność prognozowanego wynagrodzenia, ogłoszona
+    # WPROST tymi samymi obwieszczeniami co wynagrodzenie wyżej.
+    Regula(
+        klucz=ZUS_KWOTA_OGRANICZENIA_ROCZNEJ,
+        wartosc=Decimal("282600.00"),
+        obowiazuje_od=date(2026, 1, 1),
+        obowiazuje_do=date(2026, 12, 31),
+        zrodlo=(
+            "obwieszczenie MRiPS z 19.11.2025 r. (M.P. 2025 poz. 1206): "
+            "kwota ograniczenia rocznej podstawy wymiaru składek emerytalnych "
+            "i rentowych w 2026 r. wynosi 282 600 zł (30 × 9 420 zł, "
+            "art. 19 ust. 1 i 10 u.s.u.s.). Sprawdzone 06.12.2026"
+        ),
+    ),
+    Regula(
+        klucz=ZUS_KWOTA_OGRANICZENIA_ROCZNEJ,
+        wartosc=Decimal("300990.00"),
+        obowiazuje_od=date(2027, 1, 1),
+        obowiazuje_do=None,
+        zrodlo=(
+            "obwieszczenie MRiPS z 3.11.2026 r. (M.P. 2026 poz. 1098): "
+            "kwota ograniczenia rocznej podstawy wymiaru składek emerytalnych "
+            "i rentowych w 2027 r. wynosi 300 990 zł (30 × 10 033 zł, "
+            "art. 19 ust. 1 i 10 u.s.u.s.). Sprawdzone 06.12.2026. DO "
+            "PONOWNEGO ODCZYTU po ogłoszeniu ustawy budżetowej na 2027 r. — "
+            "razem z prognozą (art. 19 ust. 1 u.s.u.s.)"
+        ),
+    ),
+    # Stawki składek społecznych (art. 22 ust. 1 u.s.u.s.). Stawki nie zmieniały
+    # się od wprowadzenia ustawy z 13.10.1998 r.; data 2022-01-01 to —
+    # jak przy SKLADKA_ZDROWOTNA_STAWKA_OGOLNA wyżej — początek stanu
+    # prawnego kodowanego przez program, nie pierwsza data obowiązywania.
+    Regula(
+        klucz=ZUS_STAWKA_EMERYTALNA,
+        wartosc=Decimal("0.1952"),
+        obowiazuje_od=date(2022, 1, 1),
+        obowiazuje_do=None,
+        zrodlo=(
+            "art. 22 ust. 1 pkt 1 ustawy o systemie ubezpieczeń społecznych "
+            "(t.j. Dz.U. 2026 poz. 1474): 19,52% podstawy wymiaru na "
+            "ubezpieczenie emerytalne. Sprawdzone 06.12.2026 (t.j., strona 44)"
+        ),
+    ),
+    Regula(
+        klucz=ZUS_STAWKA_RENTOWA,
+        wartosc=Decimal("0.08"),
+        obowiazuje_od=date(2022, 1, 1),
+        obowiazuje_do=None,
+        zrodlo=(
+            "art. 22 ust. 1 pkt 2 ustawy o systemie ubezpieczeń społecznych "
+            "(t.j. Dz.U. 2026 poz. 1474): 8,00% podstawy wymiaru na "
+            "ubezpieczenia rentowe. Sprawdzone 06.12.2026"
+        ),
+    ),
+    Regula(
+        klucz=ZUS_STAWKA_CHOROBOWA,
+        wartosc=Decimal("0.0245"),
+        obowiazuje_od=date(2022, 1, 1),
+        obowiazuje_do=None,
+        zrodlo=(
+            "art. 22 ust. 1 pkt 3 ustawy o systemie ubezpieczeń społecznych "
+            "(t.j. Dz.U. 2026 poz. 1474): 2,45% podstawy wymiaru na "
+            "ubezpieczenie chorobowe (dobrowolne dla przedsiębiorcy, "
+            "art. 11 ust. 2). Sprawdzone 06.12.2026"
+        ),
+    ),
+    # Stawka wypadkowa płatnika nie zatrudniającego pracowników:
+    # 50% najwyższej stopy dla grup działalności (art. 28 ust. 1 ustawy
+    # wypadkowej). Najwyższa stopa grupy w obecnym t.j. rozporządzenia
+    # wynosi 3,33%, a ZUS w swoim poradniku (stan prawny 1.01.2026)
+    # ogłasza zryczałtowaną stawkę 1,67% obowiązującą od 1.04.2018 —
+    # tę ogłoszoną wartość koduje program, a rozjazd 1,665 vs 1,67
+    # odnotowano w WYNIK toru do kontroli.
+    Regula(
+        klucz=ZUS_STAWKA_WYPADKOWA_DZIALALNOSC,
+        wartosc=Decimal("0.0167"),
+        obowiazuje_od=date(2018, 4, 1),
+        obowiazuje_do=None,
+        zrodlo=(
+            "art. 28 ust. 1 ustawy z 30.10.2002 r. o ubezpieczeniu "
+            "społecznym z tytułu wypadków przy pracy i chorób zawodowych "
+            "(t.j. Dz.U. 2025 poz. 1644) — 50% najwyższej stopy dla grup "
+            "działalności; § 2 i załącznik nr 2 rozporządzenia MPiPS w "
+            "sprawie różnicowania stopy procentowej składki wypadkowej "
+            "(t.j. Dz.U. 2025 poz. 1874) podają najwyższą stopę 3,33%; "
+            "ZUS, poradnik „Ustalanie stopy procentowej składki na "
+            "ubezpieczenie wypadkowe”, stan prawny 1.01.2026 (zus.pl): "
+            "„stopa zryczałtowana ... od 1 kwietnia 2018 r. wynosi 1,67%”. "
+            "Sprawdzone 06.12.2026 (t.j. obu aktów i poradnik pobrane)"
+        ),
+    ),
+    # Dolna granica podstawy preferencyjnej (art. 18a ust. 1 u.s.u.s.).
+    Regula(
+        klucz=ZUS_PREFERENCYJNE_MINIMUM_UDZIAL,
+        wartosc=Decimal("0.30"),
+        obowiazuje_od=date(2022, 1, 1),
+        obowiazuje_do=None,
+        zrodlo=(
+            "art. 18a ust. 1 ustawy o systemie ubezpieczeń społecznych "
+            "(t.j. Dz.U. 2026 poz. 1474): podstawę preferencyjną stanowi "
+            "zadeklarowana kwota, nie niższa niż 30% kwoty minimalnego "
+            "wynagrodzenia; okres pierwszych 24 miesięcy kalendarzowych "
+            "(ust. 1) i warunki wyłączenia (ust. 2) pilnuje zapis ulgi "
+            "w kartotece. Sprawdzone 06.12.2026 (t.j., strony 23-24)"
+        ),
+    ),
+    # Składki na Fundusz Pracy i Fundusz Solidarnościowy — DWA klucze, z
+    # tego samego powodu dla którego CIT ma dwa klucze stawek: stawki
+    # pochodzą z dwóch osobnych artykułów ustawy budżetowej i mogą się
+    # zmienić jedna bez drugiej. FP: od 1.06.2025 art. 259–261 ustawy z
+    # 20.03.2025 r. o rynku pracy i służbach zatrudnienia (t.j. Dz.U. 2026
+    # poz. 1575) — przysługuje od podstawy emerytalno-rentowych (art. 259
+    # ust. 1) wynoszącej co najmniej minimalne wynagrodzenie (ust. 2), a
+    # stawkę określa ustawa budżetowa (art. 260). FS: art. 4 ust. 2 ustawy
+    # o Funduszu Solidarnościowym (t.j. Dz.U. 2024 poz. 1848) — stawka też
+    # w ustawie budżetowej; art. 5 ust. 2 każe liczyć obie ŁĄCZNIE sumą
+    # stóp i wykazywać w deklaracji w jednej kwocie — tę sumę stawia
+    # `_skladka_fp_fs`, więc blok VII DRA ma nadal jedną kwotę. Na 2026 r.:
+    # art. 25 (FP 1,0%) i art. 26 (FS 1,45%) ustawy budżetowej na rok 2026
+    # (Dz.U. 2026 poz. 62) = razem 2,45% — zgodnie ze stroną zus.pl
+    # „Wysokość składek…” (2,45% od podstawy 5 652 zł = 138,47 zł, kopia w
+    # katalogu źródeł). Prog wiekowy (kobiety 55+, mężczyźni 60+) i
+    # wyłączenia pilnuje `podatki.skladki_spoleczne`. Na 2027 r. ustawy
+    # budżetowej nie ma (ELI, stan 06.12.2026; projekt budżetu to druk
+    # sejmowy 3150, a druk aktem nie jest) — reguł nie wolno założyć,
+    # program odmówi za każdy miesiąc 2027 i czeka na ogłoszenie
+    # (w 2026 r. ustawa: uchwalona 9.01, ogłoszona 20.01).
+    Regula(
+        klucz=FP_STAWKA,
+        wartosc=Decimal("0.010"),
+        obowiazuje_od=date(2026, 1, 1),
+        obowiazuje_do=date(2026, 12, 31),
+        zrodlo=(
+            "art. 25 ustawy budżetowej na rok 2026 (Dz.U. 2026 poz. 62): "
+            "składka na Fundusz Pracy 1,0% podstawy wymiaru. Podstawę, próg "
+            "minimalnego wynagrodzenia i wyłączenia określają art. 259–261 "
+            "ustawy o rynku pracy i służbach zatrudnienia (t.j. Dz.U. 2026 "
+            "poz. 1575), a wysokość stawki na dany rok — ustawa budżetowa "
+            "(art. 260). Sprawdzone 06.12.2026"
+        ),
+    ),
+    Regula(
+        klucz=FS_STAWKA,
+        wartosc=Decimal("0.0145"),
+        obowiazuje_od=date(2026, 1, 1),
+        obowiazuje_do=date(2026, 12, 31),
+        zrodlo=(
+            "art. 26 ustawy budżetowej na rok 2026 (Dz.U. 2026 poz. 62): "
+            "składka na Fundusz Solidarnościowy 1,45% podstawy wymiaru. "
+            "Podstawa wspólna z Funduszem Pracy (art. 5 ust. 2 ustawy o "
+            "Funduszu Solidarnościowym, t.j. Dz.U. 2024 poz. 1848: FP i FS "
+            "liczy się łącznie sumą stóp i wykazuje w deklaracji w łącznej "
+            "kwocie), a wysokość stawki na dany rok — ustawa budżetowa "
+            "(art. 4 ust. 2). Sprawdzone 06.12.2026"
+        ),
+    ),
+    # Roczny limit dochodu dla Małego ZUS Plus (art. 18c ust. 1 u.s.u.s.),
+    # z proporcjonalnym skróceniem do dni prowadzenia działalności
+    # (ust. 7). Stała ustawowa — data to początek obowiązywania art. 18c
+    # (ustawa z 29.10.2021 r., Dz.U. poz. 1951, w mocy od 1.11.2021), nie
+    # data kodowania; t.j. Dz.U. 2026 poz. 1474. Sprawdzone 06.12.2026.
+    Regula(
+        klucz=ZUS_MZP_LIMIT_ROCZNEJ_BAZY,
+        wartosc=Decimal("120000.00"),
+        obowiazuje_od=date(2021, 11, 1),
+        obowiazuje_do=None,
+        zrodlo=(
+            "art. 18c ust. 1 ustawy o systemie ubezpieczeń społecznych "
+            "(t.j. Dz.U. 2026 poz. 1474, strony 23-24): roczny dochód nie "
+            "wyższy niż 120 000 zł; limit proporcjonalny do dni — ust. 7"
         ),
     ),
     # Nie kwota, tylko LICZBA MIESIĘCY — ale to jest przepis dokładnie w
@@ -889,6 +1133,62 @@ GDZIE_SZUKAC: dict[str, str] = {
     PIT_DANINA_SOLIDARNOSCIOWA_PROG: "art. 30h ust. 2 ustawy o PIT",
     PIT_DANINA_SOLIDARNOSCIOWA_STAWKA: "art. 30h ust. 1 ustawy o PIT",
     CIT_STAWKA_PODSTAWOWA: "art. 19 ust. 1 ustawy o CIT",
+    MINIMALNE_WYNAGRODZENIE: (
+        "rozporządzenie Rady Ministrów o minimalnym wynagrodzeniu na dany "
+        "rok kalendarzowy (Dziennik Ustaw)"
+    ),
+    ZUS_PROGNOZOWANE_WYNAGRODZENIE: (
+        "obwieszczenie Ministra Rodziny, Pracy i Polityki Społecznej o "
+        "kwocie ograniczenia rocznej podstawy wymiaru składek emerytalnych "
+        "i rentowych oraz przyjętej do jej ustalenia kwoty prognozowanego "
+        "przeciętnego wynagrodzenia (Monitor Polski); art. 19 ust. 10 "
+        "ustawy o systemie ubezpieczeń społecznych"
+    ),
+    ZUS_KWOTA_OGRANICZENIA_ROCZNEJ: (
+        "obwieszczenie MRiPS o kwocie ograniczenia rocznej podstawy "
+        "wymiaru składek na dany rok (Monitor Polski); art. 19 ust. 1 i 10 "
+        "ustawy o systemie ubezpieczeń społecznych"
+    ),
+    ZUS_STAWKA_EMERYTALNA: (
+        "art. 22 ust. 1 pkt 1 ustawy o systemie ubezpieczeń społecznych "
+        "(stawka emerytalna 19,52%)"
+    ),
+    ZUS_STAWKA_RENTOWA: (
+        "art. 22 ust. 1 pkt 2 ustawy o systemie ubezpieczeń społecznych "
+        "(stawka rentowa 8%)"
+    ),
+    ZUS_STAWKA_CHOROBOWA: (
+        "art. 22 ust. 1 pkt 3 ustawy o systemie ubezpieczeń społecznych "
+        "(stawka chorobowa 2,45%)"
+    ),
+    ZUS_STAWKA_WYPADKOWA_DZIALALNOSC: (
+        "art. 28 ust. 1 ustawy wypadkowej (50% najwyższej stopy grup) i "
+        "rozporządzenie o różnicowaniu stopy wypadkowej; stawka "
+        "zryczałtowana ogłoszona w poradniku ZUS"
+    ),
+    ZUS_PREFERENCYJNE_MINIMUM_UDZIAL: (
+        "art. 18a ust. 1 ustawy o systemie ubezpieczeń społecznych "
+        "(dolna granica podstawy preferencyjnej)"
+    ),
+    FP_STAWKA: (
+        "art. 25 ustawy budżetowej na dany rok (Fundusz Pracy; art. 260 "
+        "ustawy o rynku pracy i służbach zatrudnienia). Na 2027 r. ustawy "
+        "budżetowej w Dz.U. jeszcze nie ma (projekt budżetu to druk sejmowy "
+        "3150, a druk nie jest aktem), więc stawka pozostaje nieznana i "
+        "program odmawia, czekając na ogłoszenie — spodziewane w styczniu "
+        "2027 r."
+    ),
+    FS_STAWKA: (
+        "art. 26 ustawy budżetowej na dany rok (Fundusz Solidarnościowy; "
+        "art. 4 ust. 2 ustawy o Funduszu Solidarnościowym). Na 2027 r. — "
+        "jak przy fp_stawka: program odmawia do ogłoszenia ustawy budżetowej"
+    ),
+    ZUS_MZP_LIMIT_ROCZNEJ_BAZY: (
+        "art. 18c ust. 1 ustawy o systemie ubezpieczeń społecznych "
+        "(roczny limit dochodu/przychodu dla Małego ZUS Plus, "
+        "proporcjonalny do dni — ust. 7); stała ustawowa, nie ogłaszana "
+        "co roku"
+    ),
     CIT_STAWKA_OBNIZONA: "art. 19 ust. 1 ustawy o CIT",
     LIMIT_ZWOLNIENIA_VAT_ART113: (
         "art. 113 ust. 1 ustawy o VAT (limit zwolnienia podmiotowego; "

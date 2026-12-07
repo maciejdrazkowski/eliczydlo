@@ -60,7 +60,8 @@
     <p class="przytlumiony">Zakłada okres dla istniejącej osoby; nie tworzy osoby przy okazji.</p>
     {% call formularz("/profile-ubezpieczeniowe/okres", "wynik-okres", token_okres, "Dodaj okres ubezpieczenia") %}
       {{ wybor("ubezpieczony_id", "Osoba", osoby_do_wyboru, prefiks="okres-") }}
-      {{ pole("kod_tytulu", "Kod tytułu ubezpieczenia", podpowiedz="np. 05 11 00") }}
+      {{ pole("kod_tytulu", "Kod tytułu ubezpieczenia", podpowiedz="np. 05 70 00") }}
+      {{ pole("podstawa_deklarowana", "Podstawa deklarowana (składek społecznych)", podpowiedz="np. 4 806,00; puste = brak deklaracji") }}
       {{ zaznaczane("zakres_skladek", "Zakres składek", skladki) }}
       {{ wybor("podstawa_zdrowotnej", "Podstawa składki zdrowotnej", podstawy) }}
       {{ pole("obowiazuje_od", "Obowiązuje od", dzisiaj, typ="date", prefiks="okres-") }}

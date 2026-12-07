@@ -197,6 +197,7 @@ def dodaj_okres(
     kod_tytulu: str = Form(""),
     zakres_skladek: list[str] = Form(default_factory=list),
     podstawa_zdrowotnej: str = Form(""),
+    podstawa_deklarowana: str = Form(""),
     obowiazuje_od: str = Form(""),
     obowiazuje_do: str = Form(""),
     bez_konca: str = Form(""),
@@ -215,6 +216,7 @@ def dodaj_okres(
             obowiazuje_do_tekst=_koniec(obowiazuje_do, bez_konca),
             zakres_skladek=tuple(zakres_skladek),
             podstawa_zdrowotnej=podstawa_zdrowotnej,
+            podstawa_deklarowana=podstawa_deklarowana.strip() or None,
         )
         return f"Zapisano okres ubezpieczenia nr {okres_id}."
 

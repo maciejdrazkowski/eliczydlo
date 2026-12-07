@@ -115,9 +115,16 @@ def test_stemple_juz_lezace_w_bazie_daja_sie_nadal_odtworzyc():
     wymagają) — to nowa TREŚĆ rejestru, którą ten test ma właśnie
     wychwycić (patrz docstring pliku, pkt 2). Nowe wartości policzone
     wprost `rejestr_regul.wersja_regul` na tym stosie, nie
-    przepisane z czerwonego przebiegu bez sprawdzenia przyczyny."""
-    assert rejestr_regul.wersja_regul(DZIEN_PELNY) == "8cec10fb5477e14b"
-    assert rejestr_regul.wersja_regul(DZIEN_SPRZED_REJESTRU) == "42ab0989c9a128cf"
+    przepisane z czerwonego przebiegu bez sprawdzenia przyczyny. Kolejna
+    zmiana (fala składek pełnych): do rejestru doszły `fp_stawka` 1,0% i
+    `fs_stawka` 1,45% na 2026 (art. 25 i art. 26 ustawy budżetowej,
+    Dz.U. 2026 poz. 62 — rozbiłem złączoną regułę `fp_fs_stawka` 2,45%
+    na stawki art. 25 i art. 26 ustawy budżetowej) i `zus_mzp_limit_rocznej_bazy`
+    120 000 zł (`obowiazuje_od` 2021-11-01); obie daty testowe są w ich
+    oknach, więc skróty znów się zmieniły (nowe wartości policzone
+    wprost `wersja_regul` na tym stosie)."""
+    assert rejestr_regul.wersja_regul(DZIEN_PELNY) == "51941b3d279cdbd8"
+    assert rejestr_regul.wersja_regul(DZIEN_SPRZED_REJESTRU) == "3e5f996edb0b448d"
 
 
 def test_brak_zamierzony_nie_podwaza_stempla():
@@ -224,9 +231,10 @@ def test_zamkniecie_miesiaca_znanego_stempluje_bez_znacznika(conn: sqlite3.Conne
     Wartość zaktualizowana z tego samego powodu i tym samym
     trybem co w `test_stemple_juz_lezace_w_bazie_daja_sie_nadal_odtworzyc`
     wyżej — patrz tamten komentarz (dołożyły reguły skali i limit
-    ulgi na start do rejestru, oba progi wcześniejsze niż 2026-07)."""
+    ulgi na start do rejestru, oba progi wcześniejsze niż 2026-07; potem
+    fp_stawka 1,0% i fs_stawka 1,45% oraz zus_mzp_limit_rocznej_bazy)."""
     zamkniecie.zamknij_miesiac(conn, "2026-07")
 
     stempel = _stempel_zamkniecia(conn, "2026-07")
-    assert stempel == "8cec10fb5477e14b"
+    assert stempel == "51941b3d279cdbd8"
     assert rejestr_regul.czy_stempel_niepelny(stempel) is False

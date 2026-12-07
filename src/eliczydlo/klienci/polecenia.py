@@ -1465,11 +1465,13 @@ def zapisz_okres_ubezpieczenia(
     obowiazuje_do_tekst: str | None,
     zakres_skladek: tuple[str, ...],
     podstawa_zdrowotnej: str,
+    podstawa_deklarowana: str | None = None,
 ) -> int:
     """„+ Dodaj okres ubezpieczenia" — CZYNNOŚĆ
     ODDZIELNA od „+ Dodaj profil ubezpieczonego": zakłada okres dla JUŻ
     ISTNIEJĄCEJ osoby (`ubezpieczony_id`), nigdy nie tworzy osoby przy
-    okazji. `podatki.nakladanie_okresow_ubezpieczenia`/
+    okazji. `podstawa_deklarowana` to kwota deklaracji podstawy
+    (art. 18 ust. 8, 18a, 18c u.s.u.s.) albo `None`. `podatki.nakladanie_okresow_ubezpieczenia`/
     `podatki.okres_ubezpieczenia` przechodzą bez zmian."""
     return uslugi_podatki.zapisz_okres_ubezpieczenia(
         cfg,
@@ -1481,6 +1483,7 @@ def zapisz_okres_ubezpieczenia(
         obowiazuje_do_tekst=obowiazuje_do_tekst,
         zakres_skladek=zakres_skladek,
         podstawa_zdrowotnej=podstawa_zdrowotnej,
+        podstawa_deklarowana=podstawa_deklarowana,
     )
 
 

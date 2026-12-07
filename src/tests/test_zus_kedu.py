@@ -64,6 +64,7 @@ def _baza(tmp_path: Path, *, platnik: bool = True, kod_tytulu: str = "05 10 00")
             obowiazuje_do=None,
             podstawa_zdrowotnej="dochod",
             zakres_skladek=("zdrowotne",),
+            podstawa_deklarowana=None,
         )
     return plik_config, cfg, conn
 
@@ -147,8 +148,8 @@ def test_cli_kod_inny_niz_0510_odmowa_zdaniem_o_zakresie(tmp_path: Path, capsys)
 
     wyjscie = capsys.readouterr().out
     assert kod == 1
-    assert "BŁĄD: Okres ubezpieczenia właściciela obowiązujący w 2026-09 ma kod tytułu 05 70 00" in wyjscie
-    assert podatki_ubezpieczenie.ZAKRES_SKLADEK in wyjscie
+    assert "BŁĄD: Okres ubezpieczenia od 2026-07-14 ma kod tytułu preferencyjnej podstawy (05 70 00)" in wyjscie
+    assert "`podatki ulga-skladkowa`" in wyjscie
     assert "Plik DRA NIE powstał." in wyjscie
     assert not _sciezka(cfg, "2026-09").exists()
 
@@ -210,8 +211,9 @@ def test_kod_tytulu_inny_niz_0510_odmowa(tmp_path: Path):
         uslugi_zus.dra_kedu(cfg, conn, "2026-09", dzis=DZIS)
     conn.close()
     assert "05 70 00" in str(blad.value)
-    assert "tylko przy zbiegu tytułów" in str(blad.value)
-    assert "Pełnych składek społecznych z działalności program nie obsługuje" in str(blad.value)
+    assert "nie ma zapisanej ulgi" in str(blad.value)
+    assert "`podatki ulga-skladkowa`" in str(blad.value)
+    assert "Zapisz ulgę" in str(blad.value)
     assert not _sciezka(cfg, "2026-09").exists()
 
 
@@ -240,7 +242,7 @@ def test_wlasciciel_bez_okresu_w_miesiacu_odmowa_mowi_co_uzupelnic(tmp_path: Pat
     with pytest.raises(PodatkiError) as blad:
         uslugi_zus.dra_kedu(cfg, conn, "2026-09", dzis=DZIS)
     conn.close()
-    assert "nie obejmują całego 2026-09" in str(blad.value)
+    assert "nie obejmują całego miesiąca 2026-09" in str(blad.value)
     assert podatki_ubezpieczenie.ZAKRES_SKLADEK in str(blad.value)
     assert "Uzupełnij profil ubezpieczeniowy" in str(blad.value)
     assert not _sciezka(cfg, "2026-09").exists()
@@ -316,7 +318,7 @@ def test_kwoty_z_kpir_dla_skali_i_liniowego(
         Decimal(podstawa),
         Decimal(skladka),
     )
-    # Kontrola niezależna od `deklaracja`: max(HALF_UP(podstawa * stopa), minimum).
+    # Sprawdzenie niezależne od `deklaracja`: max(HALF_UP(podstawa * stopa), minimum).
     stopa = Decimal("0.049") if forma == "liniowy" else Decimal("0.09")
     minimum = Decimal("432.54")
     assert wynik.skladka == max(

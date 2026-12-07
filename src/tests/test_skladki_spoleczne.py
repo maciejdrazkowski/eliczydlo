@@ -1,0 +1,496 @@
+"""Składki społeczne z działalności: dispatch trybów, Fundusz Pracy
+(art. 259–261 ustawy o rynku pracy) i wzór podstawy Małego ZUS Plus
+(art. 18c u.s.u.s.).
+
+Liczby oczekiwane policzone RĘCZNIE z reguł z `podatki.rejestr_regul`
+(2026: minimalne 4 806 zł, prognoza 9 420 zł, dolna granica pełnego ZUS
+5 652,00 zł; 2027: minimalne 4 950 zł, prognoza 10 033 zł, dolna granica
+6 019,80 zł; stawki 19,52/8/2,45/1,67%, FP 1,0% + FS 1,45% = 2,45%) i
+porównane ze stroną zus.pl „Wysokość składek…” (138,47 zł od podstawy
+5 652 zł). Odnowienie progu wiekowego: PESEL-y testowe mają
+poprawną sumę kontrolną, daty urodzenia w treści testu."""
+
+from __future__ import annotations
+
+import sqlite3
+from datetime import date
+from decimal import Decimal
+from pathlib import Path
+
+import pytest
+
+from eliczydlo.__main__ import main
+from eliczydlo.bledy import NieprawidloweDaneError, PodatkiError
+from eliczydlo.core import config as core_config
+from eliczydlo.core import db
+from eliczydlo.podatki import ubezpieczenie as podatki_ubezpieczenie
+from eliczydlo.podatki import skladki_spoleczne
+from tests.test_pit36l_xml import _config
+
+#: Mężczyzna ur. 1990-01-01 (36 lat w 2026 — pod progiem FP).
+PESEL_MEZCZYZNA_36 = "90010100016"
+#: Kobieta ur. 1970-01-01 (56 lat w 2026 — po progu 55).
+PESEL_KOBIETA_56 = "70010100025"
+#: Mężczyzna ur. 1966-07-15 (59 lat w dniu 2026-07-14 — pod progiem 60).
+PESEL_MEZCZYZNA_59 = "66071500014"
+#: Mężczyzna ur. 1966-07-14 (60 lat dokładnie 2026-07-14 — próg osiągnięty).
+PESEL_MEZCZYZNA_60 = "66071400017"
+
+ZAKRES_PELNY = ("emerytalne", "rentowe", "chorobowe", "wypadkowe")
+
+
+def _baza(
+    tmp_path: Path, pesel: str = PESEL_MEZCZYZNA_36
+) -> tuple[sqlite3.Connection, int]:
+    conn = db.polacz(tmp_path / "test.db")
+    db.migruj(conn)
+    uid = podatki_ubezpieczenie.zapisz_ubezpieczonego(
+        conn, imie="Jan", nazwisko="Testowy", pesel=pesel, rola="wlasciciel"
+    )
+    return conn, uid
+
+
+def _okres(
+    conn: sqlite3.Connection,
+    uid: int,
+    kod_tytulu: str,
+    *,
+    od: date = date(2025, 1, 1),
+    do: date | None = None,
+    podstawa: str | None = None,
+    zakres: tuple[str, ...] = ZAKRES_PELNY,
+) -> int:
+    return podatki_ubezpieczenie.zapisz_okres(
+        conn,
+        ubezpieczony_id=uid,
+        kod_tytulu=kod_tytulu,
+        obowiazuje_od=od,
+        obowiazuje_do=do,
+        podstawa_zdrowotnej="dochod",
+        podstawa_deklarowana=podstawa,
+        zakres_skladek=zakres,
+    )
+
+
+def _ulga(
+    conn: sqlite3.Connection,
+    okres_id: int,
+    rodzaj: str,
+    *,
+    od: date = date(2026, 1, 1),
+    do: date | None = date(2026, 12, 31),
+) -> int:
+    return podatki_ubezpieczenie.zapisz_ulge(
+        conn,
+        okres_ubezpieczenia_id=okres_id,
+        rodzaj=rodzaj,
+        obowiazuje_od=od,
+        obowiazuje_do=do,
+        podstawa_prawna="test",
+    )
+
+
+# --- dispatch trybów i Fundusz Pracy ----------------------------------------
+
+
+def test_pelny_zus_2026_kwoty_recznie_i_fp(tmp_path: Path):
+    """Podstawa 5 652 zł, mężczyzna 36 lat, 2026: E 1 103,27 (19,52%),
+    R 452,16 (8%), W 94,39 (1,67%), chorobowa 138,47 (2,45%), FP+FS
+    138,47 (2,45% = 138,474 → w dół); odliczenie PIT bez FP/FS."""
+    conn, uid = _baza(tmp_path)
+    _okres(conn, uid, "05 10 00", podstawa="5652.00", od=date(2026, 1, 1))
+
+    wynik = skladki_spoleczne.tryb_skladek_w_miesiacu(conn, "2026-08")
+    conn.close()
+
+    assert wynik.kod_tytulu == "051000"
+    assert wynik.podstawa == Decimal("5652.00")
+    assert wynik.emerytalne == Decimal("1103.27")
+    assert wynik.rentowe == Decimal("452.16")
+    assert wynik.wypadkowe == Decimal("94.39")
+    assert wynik.chorobowe == Decimal("138.47")
+    assert wynik.fp_fs == Decimal("138.47")
+    assert wynik.fgsp == Decimal("0.00")
+    # art. 26 ust. 1 pkt 18a: FP/FS nie odliczają od dochodu
+    assert wynik.odliczenie_pit == Decimal("1788.29")
+    # IX.02 DRA: IV.37 + VII.03
+    assert wynik.suma_do_zaplaty == Decimal("1926.76")
+
+
+def test_podstawa_ponizej_dolnej_granicy_60_procent_odmowa(tmp_path: Path):
+    """Dolna granica pełnego ZUS to 60% prognozy (art. 18 ust. 8), nie
+    minimalne wynagrodzenie: w 2026 r. 5 652,00 zł. Podstawa tuż pod nią —
+    odmowa, choć jest wyższa od minimalnego wynagrodzenia 4 806 zł."""
+    conn, uid = _baza(tmp_path)
+    _okres(conn, uid, "05 10 00", podstawa="5651.99", od=date(2026, 1, 1))
+
+    with pytest.raises(
+        PodatkiError,
+        match="60% prognozowanego",
+    ):
+        skladki_spoleczne.tryb_skladek_w_miesiacu(conn, "2026-08")
+    conn.close()
+
+
+def test_podstawa_miedzy_minimum_a_60_procentem_2027_odmowa(tmp_path: Path):
+    """Podstawa między minimalnym wynagrodzeniem (4 950 zł) a 60% prognozy
+    (6 019,80 zł) w 2027 r. to NIE pełny ZUS — odmowa z art. 18 ust. 8 i
+    kwotą 6 019,80 zł, bo przyjęcie jej zaniżałoby DRA o 177,20 zł na
+    miesiąc."""
+    conn, uid = _baza(tmp_path)
+    _okres(conn, uid, "05 10 00", podstawa="5500.00", od=date(2027, 1, 1))
+
+    with pytest.raises(
+        PodatkiError,
+        match="6019.80",
+    ):
+        skladki_spoleczne.tryb_skladek_w_miesiacu(conn, "2027-01")
+    conn.close()
+
+
+def test_fp_zero_dla_kobiety_po_55(tmp_path: Path):
+    conn, uid = _baza(tmp_path, pesel=PESEL_KOBIETA_56)
+    _okres(conn, uid, "05 10 00", podstawa="5652.00", od=date(2026, 1, 1))
+
+    wynik = skladki_spoleczne.tryb_skladek_w_miesiacu(conn, "2026-08")
+    conn.close()
+
+    assert wynik.fp_fs == Decimal("0.00")
+    # same składki społeczne — tylko FP znika
+    assert wynik.emerytalne == Decimal("1103.27")
+
+
+def test_fp_przed_progiem_i_po_urodzinach(tmp_path: Path):
+    """Mężczyzna ur. 1966-07-15: w lipcu 2026 ma 59 lat — płaci; ur.
+    1966-07-14 od sierpnia 2026 ma 60 lat (art. 261) — nie płaci. Program
+    liczy wiek na PIERWSZY dzień miesiąca, więc w samym miesiącu
+    urodzin FP jeszcze jest (do potwierdzenia z poradnikiem ZUS o FP)."""
+    conn, uid = _baza(tmp_path, pesel=PESEL_MEZCZYZNA_59)
+    _okres(conn, uid, "05 10 00", podstawa="5652.00", od=date(2026, 1, 1))
+    wynik = skladki_spoleczne.tryb_skladek_w_miesiacu(conn, "2026-07")
+    assert wynik.fp_fs == Decimal("138.47")
+    conn.close()
+
+    conn2, uid2 = _baza(tmp_path / "druga", pesel=PESEL_MEZCZYZNA_60)
+    _okres(conn2, uid2, "05 10 00", podstawa="5652.00", od=date(2026, 1, 1))
+    wynik2 = skladki_spoleczne.tryb_skladek_w_miesiacu(conn2, "2026-08")
+    assert wynik2.fp_fs == Decimal("0.00")
+    conn2.close()
+
+
+def test_fp_pesel_z_bledna_data_odmowa(tmp_path: Path):
+    """Baza (CHECK) wymaga 11 cyfr, więc „brak PESEL-u" nie istnieje —
+    odmową jest PESEL, którego nie da się odczytać jako daty (dzień 00):
+    próg wiekowy art. 261 jest wtedy nieweryfikowalny."""
+    conn, uid = _baza(tmp_path)
+    conn.execute("UPDATE ubezpieczony SET pesel = '90010000012' WHERE id = ?", (uid,))
+    conn.commit()
+    _okres(conn, uid, "05 10 00", podstawa="5652.00", od=date(2026, 1, 1))
+
+    with pytest.raises(
+        NieprawidloweDaneError,
+        match="kontroli daty urodzenia",
+    ):
+        skladki_spoleczne.tryb_skladek_w_miesiacu(conn, "2026-08")
+    conn.close()
+
+
+def test_fp_rok_bez_ustawy_budzetowej_odmowa(tmp_path: Path):
+    conn, uid = _baza(tmp_path)
+    _okres(conn, uid, "05 10 00", podstawa="6019.80", od=date(2027, 1, 1))
+
+    with pytest.raises(PodatkiError) as blad:
+        skladki_spoleczne.tryb_skladek_w_miesiacu(conn, "2027-08")
+    conn.close()
+    # odmowa bierze się z braku reguły FP_STAWKA na 2027 (ustawa budżetowa
+    # nie ogłoszona), nie z wymysłu
+    assert "fp_stawka" in str(blad.value)
+    assert "ustawy budżetowej" in str(blad.value)
+
+
+def test_zbieg_fp_zero(tmp_path: Path):
+    conn, uid = _baza(tmp_path)
+    _okres(
+        conn, uid, "05 10 00", od=date(2026, 1, 1), zakres=("zdrowotne",),
+        podstawa=None,
+    )
+
+    wynik = skladki_spoleczne.tryb_skladek_w_miesiacu(conn, "2026-08")
+    conn.close()
+
+    assert wynik.suma == Decimal("0.00")
+    assert wynik.fp_fs == Decimal("0.00")
+
+
+def test_ulga_na_start_fp_zero(tmp_path: Path):
+    conn, uid = _baza(tmp_path)
+    okres = _okres(conn, uid, "05 40 00", od=date(2026, 4, 1), zakres=("zdrowotne",))
+    _ulga(conn, okres, "ulga_na_start", od=date(2026, 4, 1), do=date(2026, 9, 30))
+
+    wynik = skladki_spoleczne.tryb_skladek_w_miesiacu(conn, "2026-08")
+    conn.close()
+
+    assert wynik.suma == Decimal("0.00")
+    assert wynik.fp_fs == Decimal("0.00")
+
+
+def test_preferencyjne_fp_zero(tmp_path: Path):
+    conn, uid = _baza(tmp_path)
+    okres = _okres(
+        conn, uid, "05 70 00", od=date(2026, 1, 1),
+        podstawa="1441.80",
+    )
+    _ulga(conn, okres, "preferencyjne_skladki")
+
+    wynik = skladki_spoleczne.tryb_skladek_w_miesiacu(conn, "2026-08")
+    conn.close()
+
+    assert wynik.emerytalne == Decimal("281.44")  # 19,52% × 1441,80
+    assert wynik.fp_fs == Decimal("0.00")  # 30% minimalnego < próg FP
+
+
+def test_mzp_fp_od_podstawy_ponizej_minimum_zero(tmp_path: Path):
+    """MZP z podstawą wyliczoną ze wzoru (2 465,76) jest niższa od
+    minimalnego wynagrodzenia, więc FP nie powstaje (art. 259 ust. 2) —
+    składki społeczne są, FP nie."""
+    conn, uid = _baza(tmp_path)
+    okres = _okres(conn, uid, "05 90 00", od=date(2025, 1, 1), podstawa="2465.76")
+    _ulga(conn, okres, "maly_zus_plus")
+
+    wynik = skladki_spoleczne.tryb_skladek_w_miesiacu(conn, "2026-08")
+    conn.close()
+
+    assert wynik.emerytalne == Decimal("481.32")  # 19,52% × 2465,76
+    assert wynik.fp_fs == Decimal("0.00")
+
+
+def test_mzp_fp_od_podstawy_co_najmniej_minimum(tmp_path: Path):
+    """MZP z podstawą zadeklarowaną wyżej niż wzór (ust. 8), tu 4 806 zł:
+    podstawa ≥ minimalnego wynagrodzenie, więc FP powstaje — 2,45% ×
+    4 806 = 117,747 → 117,75 zł."""
+    conn, uid = _baza(tmp_path)
+    okres = _okres(conn, uid, "05 90 00", od=date(2025, 1, 1), podstawa="4806.00")
+    _ulga(conn, okres, "maly_zus_plus")
+
+    wynik = skladki_spoleczne.tryb_skladek_w_miesiacu(conn, "2026-08")
+    conn.close()
+
+    assert wynik.emerytalne == Decimal("938.13")  # 19,52% × 4806
+    assert wynik.fp_fs == Decimal("117.75")
+
+
+def test_mzp_podstawa_ponad_gorna_granica_widelok_odmowa(tmp_path: Path):
+    """Widełki art. 18c ust. 2 wiążą też podstawę zadeklarowaną wyżej niż
+    wzór (ust. 8): ponad 60% prognozy (5 652,00 zł w 2026 r.) Mały ZUS
+    Plus nie przysługuje — miesiąc rozlicza się z kodem 05 10/05 12."""
+    conn, uid = _baza(tmp_path)
+    okres = _okres(conn, uid, "05 90 00", od=date(2025, 1, 1), podstawa="5652.01")
+    _ulga(conn, okres, "maly_zus_plus")
+
+    with pytest.raises(
+        PodatkiError,
+        match="górna granica",
+    ):
+        skladki_spoleczne.tryb_skladek_w_miesiacu(conn, "2026-08")
+    conn.close()
+
+
+def test_wspolpracujacy_0511_odmowa(tmp_path: Path):
+    conn, uid = _baza(tmp_path)
+    _okres(conn, uid, "05 11 00", od=date(2026, 1, 1))
+
+    with pytest.raises(
+        PodatkiError, match="WSPÓŁPRACUJĄCEJ"
+    ):
+        skladki_spoleczne.tryb_skladek_w_miesiacu(conn, "2026-08")
+    conn.close()
+
+
+# --- wzór podstawy Małego ZUS Plus (art. 18c) --------------------------------
+
+
+def test_mzp_wzor_skala_z_dwoma_zaokragleniami():
+    """Ręcznie: przeciętny miesięczny dochód = 60 000 × 30 / 365 =
+    4 931,5068… → 4 931,51 (ust. 4), podstawa × 0,5 = 2 465,755 →
+    2 465,76 (ust. 3); widełki 2026: 1 441,80 – 5 652,00
+    (60% × 9 420 zł prognozy)."""
+    wynik = skladki_spoleczne.wylicz_podstawe_mzp(
+        rok=2025,
+        forma_opodatkowania="skala",
+        dochod_roczny=Decimal("60000"),
+        przychod_roczny=Decimal("100000"),
+        dni=365,
+        na_dzien=date(2026, 1, 1),
+    )
+    assert wynik.wyliczona == Decimal("2465.76")
+    assert wynik.dolna == Decimal("1441.80")
+    assert wynik.gorna == Decimal("5652.00")
+
+
+def test_mzp_wzor_ryczalt_przychod_polowa_dwa_razy():
+    """Ryczałt: dochód wg ust. 12 = przychód × 0,5 (50 000), potem wzór
+    ust. 4 i 3: 50 000 × 30/365 = 4 109,589… → 4 109,59; × 0,5 →
+    2 054,795 → 2 054,80."""
+    wynik = skladki_spoleczne.wylicz_podstawe_mzp(
+        rok=2025,
+        forma_opodatkowania="ryczalt",
+        dochod_roczny=None,
+        przychod_roczny=Decimal("100000"),
+        dni=365,
+        na_dzien=date(2026, 1, 1),
+    )
+    assert wynik.wyliczona == Decimal("2054.80")
+
+
+def test_mzp_limit_od_przychodu_przekroczony():
+    with pytest.raises(
+        PodatkiError, match="120 000"
+    ):
+        skladki_spoleczne.wylicz_podstawe_mzp(
+            rok=2025,
+            forma_opodatkowania="skala",
+            dochod_roczny=Decimal("60000"),
+            przychod_roczny=Decimal("120000.01"),
+            dni=365,
+            na_dzien=date(2026, 1, 1),
+        )
+
+
+def test_mzp_limit_proporcjonalny_do_dni_rok_przestepny():
+    """2024 (366 dni), 100 dni działalności: limit = 120 000 × 100/366 =
+    32 786,885… → 32 786,89 (ust. 7)."""
+    # na_dzien 2026: rejestr nie ma reguł widełek na 2025-01-01; rok 2024
+    # służy tylko mianownikowi 366 dni.
+    z_granica = skladki_spoleczne.wylicz_podstawe_mzp(
+        rok=2024,
+        forma_opodatkowania="skala",
+        dochod_roczny=Decimal("20000"),
+        przychod_roczny=Decimal("32786.89"),
+        dni=100,
+        na_dzien=date(2026, 1, 1),
+    )
+    assert z_granica.wyliczona == Decimal("3000.00")  # 20 000 × 30/100 × 0,5
+
+    with pytest.raises(
+        PodatkiError, match="limit"
+    ):
+        skladki_spoleczne.wylicz_podstawe_mzp(
+            rok=2024,
+            forma_opodatkowania="skala",
+            dochod_roczny=Decimal("20000"),
+            przychod_roczny=Decimal("32786.90"),
+            dni=100,
+            na_dzien=date(2026, 1, 1),
+        )
+
+
+def test_mzp_wynik_ponizej_dolnej_granicy_odmowa():
+    with pytest.raises(
+        PodatkiError, match="dolna granica"
+    ):
+        skladki_spoleczne.wylicz_podstawe_mzp(
+            rok=2025,
+            forma_opodatkowania="skala",
+            dochod_roczny=Decimal("20000"),
+            przychod_roczny=Decimal("50000"),
+            dni=365,
+            na_dzien=date(2026, 1, 1),
+        )
+
+
+def test_mzp_wynik_ponad_gorna_granica_odmowa():
+    with pytest.raises(
+        PodatkiError, match="górną granicę"
+    ):
+        skladki_spoleczne.wylicz_podstawe_mzp(
+            rok=2025,
+            forma_opodatkowania="skala",
+            dochod_roczny=Decimal("200000"),
+            przychod_roczny=Decimal("119000"),
+            dni=365,
+            na_dzien=date(2026, 1, 1),
+        )
+
+
+def test_mzp_brak_danych_odmowa():
+    for kwargs in (
+        dict(forma="skala", dochod=Decimal("60000"), przychod=None),  # brak przychodu
+        dict(forma="skala", dochod=None, przychod=Decimal("100000")),  # brak dochodu
+        dict(forma="skala", dochod=Decimal("60000"), przychod=Decimal("100000"), dni=0),
+    ):
+        with pytest.raises(
+            PodatkiError
+        ):
+            skladki_spoleczne.wylicz_podstawe_mzp(
+                rok=2025,
+                forma_opodatkowania=kwargs["forma"],
+                dochod_roczny=kwargs["dochod"],
+                przychod_roczny=kwargs["przychod"],
+                dni=kwargs.get("dni", 365),
+                na_dzien=date(2026, 1, 1),
+            )
+
+
+# --- CLI `podatki mzp-podstawa` ----------------------------------------------
+
+
+def _plik_config(tmp_path: Path) -> Path:
+    return _config(tmp_path)
+
+
+def test_cli_mzp_podstawa_od_uzytkownika(tmp_path: Path, capsys):
+    plik_config = _plik_config(tmp_path)
+
+    kod = main(
+        [
+            "--config", str(plik_config),
+            "podatki", "mzp-podstawa",
+            "--rok", "2026",
+            "--forma", "skala",
+            "--dochod", "60000",
+            "--przychod", "100000",
+            "--dni", "365",
+        ]
+    )
+
+    wyjscie = capsys.readouterr().out
+    assert kod == 0, wyjscie
+    assert "2465.76" in wyjscie
+    assert "1441.80" in wyjscie and "5652.00" in wyjscie
+    assert "--podstawa-deklarowana" in wyjscie
+
+
+def test_cli_mzp_podstawa_rok_niezamkniety_odmowa(tmp_path: Path, capsys):
+    plik_config = _plik_config(tmp_path)
+
+    kod = main(
+        [
+            "--config", str(plik_config),
+            "podatki", "mzp-podstawa",
+            "--rok", "2026",
+            "--forma", "skala",
+        ]
+    )
+
+    wyjscie = capsys.readouterr().out
+    assert kod == 1
+    assert "nie jest zamknięty" in wyjscie
+    assert "Traceback" not in wyjscie
+
+
+def test_cli_mzp_podstawa_ryczalt_bez_przychodu_odmowa(tmp_path: Path, capsys):
+    plik_config = _plik_config(tmp_path)
+
+    kod = main(
+        [
+            "--config", str(plik_config),
+            "podatki", "mzp-podstawa",
+            "--rok", "2026",
+            "--forma", "ryczalt",
+        ]
+    )
+
+    wyjscie = capsys.readouterr().out
+    assert kod == 1
+    assert "nie prowadzi księgi" in wyjscie
+    assert "Traceback" not in wyjscie

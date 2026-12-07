@@ -90,6 +90,7 @@ def test_migruj_jest_idempotentny(conn: sqlite3.Connection):
         "0052_offline_przypadek",
         "0053_offline_przypadek_zakonczono",
         "0055_import_historii_faktur",
+        "0056_okres_podstawa_deklarowana",
         "0064_monitoring_potwierdzenia",
         "0066_ryczalt_ewidencja",
     ]

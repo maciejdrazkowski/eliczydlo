@@ -77,16 +77,26 @@ def bez_okresu_rejestru(
     )
 
 
-def test_grudzien_2026_nie_ostrzega_bo_2027_jest_kompletny(
+def test_grudzien_2026_ostrzega_ze_stawkami_fp_fs_nieznanymi_w_2027(
     cfg: Konfiguracja,  # noqa: F811
     spolka: Podmiot,  # noqa: F811
 ):
-    """`dzisiaj` = date(2026, 12, 1): rok 2027 ma moduł `stawki_2027`
-    i komplet reguł
-    (Dz.U. 2026 poz. 1213, M.P. 2026 poz. 1163), więc skrzynka milczy dla
-    obu form: nie ostrzega „na wszelki wypadek"."""
-    assert skrzynka._pozycje_stawek(cfg, GRUDZIEN_2026) == ()
-    assert skrzynka._pozycje_stawek(cfg, SYLWESTER_2026) == ()
+    """`dzisiaj` = date(2026, 12, 1): rok 2027 ma moduł `stawki_2027` i
+    komplet reguł PODATKOWYCH (Dz.U. 2026 poz. 1213, M.P. 2026 poz. 1163),
+    ale stawki FP i FS są zbudżetowane tylko na 2026 r., więc na 2027 r.
+    są jedyne braki — skrzynka każe zdobyć ustawę budżetową na 2027."""
+    (pozycja,) = skrzynka._pozycje_stawek(cfg, GRUDZIEN_2026)
+    (sylwester,) = skrzynka._pozycje_stawek(cfg, SYLWESTER_2026)
+
+    assert pozycja.identyfikator == "stawki:2027"
+    assert pozycja.kategoria == "Do decyzji"
+    assert pozycja.termin == date(2027, 1, 1)
+    assert "fp_stawka" in pozycja.zdanie
+    assert "2027-01 do 2027-12" in pozycja.zdanie
+    assert "fs_stawka" in pozycja.zdanie
+    assert "ustawy budżetowej" in pozycja.zdanie
+    assert "program odmawia" in pozycja.zdanie
+    assert sylwester.identyfikator == pozycja.identyfikator
     assert skrzynka._pozycje_stawek(spolka.cfg, GRUDZIEN_2026) == ()
 
 
@@ -203,14 +213,16 @@ def test_braki_cit_ida_do_spolki_a_nie_do_jdg(
 ):
     """Spółka liczy CIT z rejestru wprost, więc brak stawki CIT na 2027 r.
     to jej pozycja. Moduł osoby fizycznej CIT nie czyta, więc moduł działa,
-    a JDG tej stawki nie liczy i nie dostaje z niej nic.
+    a JDG tej stawki nie liczy: w jego pozycji nie ma CIT, tylko braki FP i FS.
 
     MUTACJA-DOWOD: pusty zestaw kluczy spółki (`_KLUCZE_SPOLKI`) czerwieni
     asercję o tytule pozycji spółki."""
     bez_okresu_rejestru(monkeypatch, rejestr_regul.CIT_STAWKA_PODSTAWOWA, *CALY_2027)
     assert podatki_stawki.czy_dostepne(2027)
 
-    assert skrzynka._pozycje_stawek(cfg, GRUDZIEN_2026) == ()
+    (pozycja_jdg_fp,) = skrzynka._pozycje_stawek(cfg, GRUDZIEN_2026)
+    assert rejestr_regul.CIT_STAWKA_PODSTAWOWA not in pozycja_jdg_fp.zdanie
+    assert "fp_stawka" in pozycja_jdg_fp.zdanie
 
     (pozycja,) = skrzynka._pozycje_stawek(spolka.cfg, GRUDZIEN_2026)
     assert pozycja.identyfikator == "stawki:2027"
@@ -274,7 +286,7 @@ def test_skrzynka_pracy_przekazuje_cfg_do_stawek(
     spolka: Podmiot,  # noqa: F811
 ):
     """Ścieżka wiązania: `skrzynka_pracy` z konfiguracją spółki daje pozycję
-    spółki, a z konfiguracją JDG jej nie daje. Test idzie przez wejście
+    spółki, a JDG dostaje pozycję bez CIT. Test idzie przez wejście
     publiczne, więc zamienienie `cfg` na inny obiekt w wywołaniu zostanie
     złapane."""
     bez_okresu_rejestru(monkeypatch, rejestr_regul.CIT_STAWKA_PODSTAWOWA, *CALY_2027)
@@ -287,7 +299,9 @@ def test_skrzynka_pracy_przekazuje_cfg_do_stawek(
     assert rejestr_regul.CIT_STAWKA_PODSTAWOWA in ze_stawkami[0].zdanie
 
     wynik_jdg = skrzynka.skrzynka_pracy(cfg, conn, dzisiaj=GRUDZIEN_2026)
-    assert [p for p in wynik_jdg.pozycje if p.zrodlo == "Stawki"] == []
+    (stawki_jdg,) = [p for p in wynik_jdg.pozycje if p.zrodlo == "Stawki"]
+    assert stawki_jdg.identyfikator == "stawki:2027"
+    assert rejestr_regul.CIT_STAWKA_PODSTAWOWA not in stawki_jdg.zdanie
 
 
 def test_kazdy_klucz_rejestru_nalezy_do_dokladnie_jednej_formy() -> None:
@@ -310,7 +324,8 @@ def test_skrzynka_pracy_wnosi_pozycje_stawek_do_listy_i_licznikow(
     cfg: Konfiguracja, conn: sqlite3.Connection  # noqa: F811
 ):
     """Pozycja idzie przez agregat: jest na liście, ma pigułkę „Stawki"
-    i liczy się w zakładce „Do decyzji". Grudzień 2026 jej nie ma."""
+    i liczy się w zakładce „Do decyzji". W grudniu 2026 jest wersja o
+    2027 r., w grudniu 2027 o 2028 r."""
     w_grudniu = skrzynka.skrzynka_pracy(cfg, conn, dzisiaj=GRUDZIEN_2027)
     ze_stawkami = [p for p in w_grudniu.pozycje if p.zrodlo == "Stawki"]
     assert [p.identyfikator for p in ze_stawkami] == ["stawki:2028"]
@@ -318,8 +333,13 @@ def test_skrzynka_pracy_wnosi_pozycje_stawek_do_listy_i_licznikow(
     assert w_grudniu.bledy_zrodel == ()
 
     w_grudniu_2026 = skrzynka.skrzynka_pracy(cfg, conn, dzisiaj=GRUDZIEN_2026)
-    assert [p for p in w_grudniu_2026.pozycje if p.zrodlo == "Stawki"] == []
+    # W grudniu 2026 jest jedna pozycja stawek: o 2027 r. (brak fp_stawki
+    # i fs_stawki po wygaśnięciu ustawy budżetowej na 2026).
+    (stawki_2027,) = [p for p in w_grudniu_2026.pozycje if p.zrodlo == "Stawki"]
+    assert stawki_2027.identyfikator == "stawki:2027"
+    assert "fp_stawka" in stawki_2027.zdanie
     assert w_grudniu_2026.bledy_zrodel == ()
+    assert "fs_stawka" in stawki_2027.zdanie
 
 
 def test_pozycja_stawek_nie_mutuje_bazy(
