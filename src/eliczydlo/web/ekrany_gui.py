@@ -88,6 +88,8 @@ EKRANY: tuple[EkranGui, ...] = (
     EkranGui("dokumenty", "dokumenty", "Dokumenty miesiąca", "Dokumenty", TOR_OBA, "2"),
     EkranGui("faktury_sprzedaz", "faktury_sprzedaz", "Faktury sprzedaży", "Dokumenty", TOR_OBA, "1e",
              "lista w 1e; wystawianie, księgowanie i próby KSeF w etapie 2"),
+    EkranGui("faktury_zaliczkowe", "faktury_zaliczkowe", "Faktura zaliczkowa i rozliczeniowa", "Dokumenty", TOR_KPIR, "2",
+             "ZAL i ROZ tylko w KPiR; dekretacja zaliczek dla spółki w osobnej gałęzi"),
     EkranGui("faktury_zakup", "faktury_zakup", "Faktury zakupu", "Dokumenty", TOR_OBA, "1e",
              "lista w 1e; pobranie z KSeF i księgowanie w etapie 2"),
     EkranGui("bank", "bank", "Bank", "", TOR_OBA, "3"),

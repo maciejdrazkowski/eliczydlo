@@ -69,6 +69,8 @@ if TYPE_CHECKING:
 
     from eliczydlo.uslugi.straty import WierszStraty
 
+    from eliczydlo.faktury.model import DaneZaliczki as DaneZaliczkiFaktury
+
     from eliczydlo.ksiegi.model import OkresObrotowy
     from eliczydlo.ksiegi.sprawozdanie import (
         WierszSprawozdania as WierszSprawozdaniaDomeny,
@@ -87,7 +89,6 @@ from eliczydlo.core.stop_9a import sprawdz as stop_9a_sprawdz
 from eliczydlo.dokumenty.model import Dokument
 from eliczydlo.edeklaracje.bramka import rok_kwoty_autoryzujacej
 from eliczydlo.faktury.model import DaneFaktury, PozycjaFaktury, podsumuj_pozycje
-from eliczydlo.faktury.model import DaneZaliczki as DaneZaliczkiFaktury
 from eliczydlo.faktury.widok import (
 
     SzkicDoWznowienia,
@@ -742,6 +743,68 @@ def wystaw_zaliczke_lub_rozliczenie(
         srodowisko=srodowisko,
         seria=rodzaj,
         zaliczki_ids=zaliczki_ids,
+        http=http,
+    )
+
+
+def wystaw_zaliczke_z_formularza(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    rodzaj: str,
+    rok: int,
+    nabywca_nip: str,
+    srodowisko: str,
+    pola: dict[str, Any],
+    pozycje: list[dict[str, Any]],
+    kwota_zaplaty: str | None = None,
+    stawka: str | None = None,
+    data_otrzymania: str | None = None,
+    zaliczki: str = "",
+    tryb: TrybWystawienia = "online",
+    http: httpx.Client | None = None,
+) -> WynikWystawieniaIZaksiegowania:
+    """ZAL albo ROZ z NAPISÓW formularza: droga strony i kolejki (`faktura_zaliczkowa`), tak jak
+    `wystaw_fakture_z_formularza` dla FV. Napisy zamienia na typy domenowe PRZED rezerwacją numeru;
+    zły format kwoty, daty albo numeru zaliczki to odmowa, nie wartość domyślna (reguła 5)."""
+    if rodzaj not in ("ZAL", "ROZ"):
+        raise BladFormularzaFakturyError("rodzaj", f"musi być ZAL albo ROZ, otrzymano {rodzaj!r}.")
+    rodzaj_zawezony: Literal["ZAL", "ROZ"] = "ZAL" if rodzaj == "ZAL" else "ROZ"
+    zbuduj_dane, _pozycje = _przygotuj_dane_z_formularza(
+        cfg, nabywca_nip=nabywca_nip, pola=pola, pozycje=pozycje, termin=None
+    )
+    zaliczka: DaneZaliczkiFaktury | None = None
+    zaliczki_ids: tuple[int, ...] = ()
+    if rodzaj == "ZAL":
+        if not kwota_zaplaty or not stawka or not data_otrzymania:
+            raise BladFormularzaFakturyError(
+                "zaliczka", "faktura ZAL wymaga kwoty zapłaty, stawki i daty otrzymania."
+            )
+        zaliczka = uslugi_faktury.zaliczka_z_napisow(kwota_zaplaty, stawka, data_otrzymania)
+    else:
+        numery = [n.strip() for n in zaliczki.split(",") if n.strip()]
+        if not numery:
+            raise BladFormularzaFakturyError("zaliczki", "faktura ROZ wymaga co najmniej jednej zaliczki.")
+        ids: list[int] = []
+        for numer in numery:
+            id_zaliczki = uslugi_faktury.faktura_po_numerze(conn, numer)
+            if id_zaliczki is None:
+                raise BladFormularzaFakturyError("zaliczki", f"nie ma faktury zaliczkowej {numer}.")
+            ids.append(id_zaliczki)
+        zaliczki_ids = tuple(ids)
+    return wystaw_zaliczke_lub_rozliczenie(
+        cfg,
+        conn,
+        zbuduj_dane,
+        kontekst=kontekst,
+        rodzaj=rodzaj_zawezony,
+        rok=rok,
+        nabywca_nip=nabywca_nip,
+        srodowisko=srodowisko,
+        zaliczka=zaliczka,
+        zaliczki_ids=zaliczki_ids,
+        tryb=tryb,
         http=http,
     )
 

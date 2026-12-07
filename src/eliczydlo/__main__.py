@@ -48,6 +48,7 @@ if TYPE_CHECKING:
 
     from eliczydlo.core.config import Konfiguracja
     from eliczydlo.core.kontekst import Kontekst
+    from eliczydlo.faktury.model import DaneZaliczki
     from eliczydlo.kpir import model as kpir_model
     from eliczydlo.uslugi.ile_odlozyc import Skladnik as SkladnikIleOdlozyc
     from eliczydlo.uslugi.zaleglosci import Zaleglosci
@@ -2537,9 +2538,6 @@ def _polecenie_faktury_zaliczkowa(args: argparse.Namespace) -> int:
     """`faktury zaliczka` (ZAL) i `faktury rozliczenie` (ROZ). Ten sam adapter co okno i strona
     (`klienci.polecenia.wystaw_zaliczke_lub_rozliczenie`). Odmowę dla spółki i kontrolę zestawu
     robi adapter PRZED rezerwacją numeru, więc tutaj zostaje składanie danych i druk."""
-    from decimal import Decimal, InvalidOperation
-
-    from eliczydlo.faktury.model import DaneZaliczki
     from eliczydlo.klienci import formularze_faktury
     from eliczydlo.klienci import polecenia as klienci_polecenia
     from eliczydlo.uslugi import faktury as uslugi_faktury
@@ -2556,7 +2554,7 @@ def _polecenie_faktury_zaliczkowa(args: argparse.Namespace) -> int:
         conn.close()
         return kod_odmowy
 
-    zaliczka: DaneZaliczki | None = None
+    zaliczka: "DaneZaliczki | None" = None
     zaliczki_ids: tuple[int, ...] = ()
     try:
         data_wystawienia = date.fromisoformat(args.data) if args.data else date.today()
@@ -2566,11 +2564,7 @@ def _polecenie_faktury_zaliczkowa(args: argparse.Namespace) -> int:
             data_sprzedazy = (
                 date.fromisoformat(args.data_otrzymania) if args.data_otrzymania else data_wystawienia
             )
-            zaliczka = DaneZaliczki(
-                kwota_zaplaty=Decimal(args.kwota_zaplaty),
-                stawka=args.stawka,
-                data_otrzymania=data_sprzedazy,
-            )
+            zaliczka = uslugi_faktury.zaliczka_z_napisow(args.kwota_zaplaty, args.stawka, data_sprzedazy.isoformat())
         else:
             ids: list[int] = []
             for numer in args.zaliczka:
@@ -2599,7 +2593,7 @@ def _polecenie_faktury_zaliczkowa(args: argparse.Namespace) -> int:
             ),
             pozycje,
         )
-    except (BladFormularzaFakturyError, FakturyError, InvalidOperation, ValueError) as e:
+    except (BladFormularzaFakturyError, FakturyError, ValueError) as e:
         conn.close()
         print(f"BŁĄD: {e}")
         return 1

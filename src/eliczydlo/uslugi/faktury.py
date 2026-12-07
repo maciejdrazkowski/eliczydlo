@@ -22,7 +22,7 @@ from typing import Callable
 
 import httpx
 
-from eliczydlo.bledy import FakturyError, KpirError, KonfiguracjaError
+from eliczydlo.bledy import FakturyError, KpirError, KonfiguracjaError, NieprawidloweDaneError
 from eliczydlo.core import dziennik
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core.kontekst import Kontekst
@@ -31,7 +31,8 @@ from eliczydlo.faktury import odtworz as faktury_odtworz
 from eliczydlo.faktury import wizualizacja
 from eliczydlo.faktury import wystaw as faktury_wystaw
 from eliczydlo.faktury import korekta as faktury_korekta
-from eliczydlo.faktury.model import DaneFaktury, ZaliczkaRozliczana
+from eliczydlo.core.kwoty import parsuj_kwote
+from eliczydlo.faktury.model import DaneFaktury, DaneZaliczki, ZaliczkaRozliczana
 from eliczydlo.faktury.numeracja import Seria
 from eliczydlo.faktury.widok import WierszFaktury, faktury_roku
 from eliczydlo.faktury.wystaw import (
@@ -617,6 +618,18 @@ def sprawdz_przed_numerem(
         nabywca_nip=nabywca_nip,
         potwierdzono_9a=potwierdzono_9a,
     )
+
+
+def zaliczka_z_napisow(kwota_zaplaty: str, stawka: str, data_otrzymania: str) -> DaneZaliczki:
+    """Kwota zapłaty, stawka i data otrzymania z NAPISÓW formularza (okno, strona, kolejka) na
+    `DaneZaliczki`. Kwota przez `core.kwoty.parsuj_kwote`: odmowa przy złym formacie, bez wartości
+    domyślnej (reguła 5). Adapter w `klienci/` nie zna `Decimal` (test architektury)."""
+    try:
+        kwota = parsuj_kwote(kwota_zaplaty)
+        data = date.fromisoformat(data_otrzymania)
+    except (NieprawidloweDaneError, ValueError) as blad:
+        raise FakturyError(f"Zła kwota albo data zaliczki: {blad}", kod="faktury.zaliczka_dane") from blad
+    return DaneZaliczki(kwota_zaplaty=kwota, stawka=stawka, data_otrzymania=data)
 
 
 def zaliczki_do_rozliczenia(
