@@ -90,9 +90,10 @@ def _zasiej_profil_miesieczny(conn) -> None:
         status_vat="czynny",
         czestotliwosc_jpk="miesieczna",
         kod_urzedu_skarbowego="0202",
-        # Nazwa z wykazu dla kodu 0202: profil ma pierwszeństwo przed wykazem,
-        # więc inna nazwa zmieniłaby odbiorcę przelewu, o który pytają testy.
-        nazwa_urzedu="Urząd Skarbowy w Bolesławcu",
+        # Dokładna forma z wykazu XSD dla kodu 0202 (wielkimi literami). Profil
+        # ma pierwszeństwo przed wykazem, a odbiorca QR bierze pierwsze 20 znaków
+        # nazwy na granicy wyrazu, więc tekst ma być ten sam co w wykazie.
+        nazwa_urzedu="URZĄD SKARBOWY W BOLESŁAWCU",
         adres_urzedu="ul. Testowa 1, 00-001 Warszawa",
     )
 
