@@ -113,9 +113,16 @@ jobs:
               def __init__(self) -> None:
                   self.odznaczone = 0
                   self.zebrane = 0
+                  self.bledy_zbierania = 0
 
               def pytest_deselected(self, items: list[pytest.Item]) -> None:
                   self.odznaczone += len(items)
+
+              def pytest_collectreport(self, report) -> None:
+                  # Błąd importu albo składni w pliku testów. Kod wyjścia pytest bywa tu różny
+                  # (2 albo 4), więc wykrycie idzie z raportu zbierania, nie z kodu.
+                  if report.failed:
+                      self.bledy_zbierania += 1
 
               def pytest_collection_finish(self, session: pytest.Session) -> None:
                   self.zebrane = len(session.items)
@@ -129,7 +136,7 @@ jobs:
                   ["--collect-only", "-q", "-p", "no:cacheprovider", *identyfikatory],
                   plugins=[zbieranie],
               )
-              if kod == pytest.ExitCode.INTERRUPTED:
+              if zbieranie.bledy_zbierania or kod == pytest.ExitCode.INTERRUPTED:
                   print("ZBIERANIE PADŁO: błąd importu albo składni w testach. Po mutacji to mutacja zbyt gruba, test nie sprawdził zmiany.")
                   return 2
               if kod != pytest.ExitCode.OK:
