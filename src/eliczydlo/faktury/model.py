@@ -14,7 +14,7 @@ import re
 from dataclasses import dataclass
 from datetime import date
 from decimal import ROUND_HALF_UP, Decimal
-from typing import Literal
+from typing import Literal, get_args
 
 from eliczydlo.podatki.momenty import data_obowiazku_vat, data_przychodu_pit
 from eliczydlo.terminarz.swieta import ostatni_dzien_roboczy_przed
@@ -313,7 +313,8 @@ class KursNbp:
 #: Stawki, z których liczy się podatek zaliczki wg wzoru z art. 106f ust. 1
 #: pkt 3 ustawy o VAT (`K_P = Z_B × S_P / (100 + S_P)`). Zwolnienie (`zw`) nie
 #: ma wartości S_P, więc zaliczki na sprzedaż zwolnioną program nie wystawia.
-STAWKI_ZALICZKI: tuple[str, ...] = ("23", "8", "5", "0")
+StawkaZaliczki = Literal["23", "8", "5", "0"]
+STAWKI_ZALICZKI: tuple[StawkaZaliczki, ...] = get_args(StawkaZaliczki)
 
 
 @dataclass(frozen=True)
@@ -326,7 +327,7 @@ class DaneZaliczki:
     rozjechać."""
 
     kwota_zaplaty: Decimal
-    stawka: str
+    stawka: StawkaZaliczki
 
     def __post_init__(self) -> None:
         if self.stawka not in STAWKI_ZALICZKI:

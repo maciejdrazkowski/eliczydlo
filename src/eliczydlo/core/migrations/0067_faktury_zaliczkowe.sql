@@ -142,12 +142,15 @@ BEGIN
 END;
 
 -- (B) Straż wyjścia: po przebudowie żadne wskazanie na
--- `faktura_sprzedazy (id)` nie może być złamane.
+-- `faktura_sprzedazy (id)` nie może być złamane. Filtr po rodzicu jest
+-- celowy (jak w 0047): `pragma_foreign_key_check` bez filtra liczy sieroty
+-- w CAŁEJ bazie, a osierocony wiersz w niezwiązanej tabeli nie jest sprawą
+-- tej przebudowy i nie może blokować migracji.
 CREATE TABLE _migracja_0067_straz_wyjscia (
     zlamane INTEGER NOT NULL CHECK (zlamane = 0)
 );
 INSERT INTO _migracja_0067_straz_wyjscia (zlamane)
-    SELECT count(*) FROM pragma_foreign_key_check;
+    SELECT count(*) FROM pragma_foreign_key_check WHERE "parent" = 'faktura_sprzedazy';
 DROP TABLE _migracja_0067_straz_wyjscia;
 
 COMMIT;

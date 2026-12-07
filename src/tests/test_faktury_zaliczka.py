@@ -8,6 +8,7 @@ K_P = Z_B × S_P / (100 + S_P), zaokrąglone do grosza.
 
 from __future__ import annotations
 
+import shutil
 import sqlite3
 from datetime import date
 from decimal import Decimal
@@ -201,3 +202,32 @@ def test_zaliczka_nie_trafia_do_wpisow_brakujacych_w_kpir(conn):
     # Zaliczka ma wiersz w rejestrze VAT i brak wpisu w KPiR z założenia: nie
     # może być zgłoszona jako niezaksięgowana.
     assert [f for f in niezaksiegowane(conn) if f.numer.startswith("ZAL/")] == []
+
+
+# --- migracja 0067: straż kluczy obcych ---------------------------------------
+
+
+def test_0067_odrzuca_zlamane_wskazanie_na_fakture_i_nie_zapisuje_migracji(tmp_path):
+    """Osierocona `zastepuje_fakture_id` wskazuje na `faktura_sprzedazy`, więc
+    przebudowa 0067 musi się cofnąć na straży, a migracja nie może zostać
+    zapisana jako zastosowana."""
+    katalog = tmp_path / "bez_0067"
+    katalog.mkdir()
+    for plik in db.dostepne_migracje():
+        if plik.stem != "0067_faktury_zaliczkowe":
+            shutil.copy(plik, katalog / plik.name)
+    conn = db.polacz(tmp_path / "przed0067.db")
+    db.migruj(conn, katalog=katalog)
+    conn.execute("PRAGMA foreign_keys = OFF")
+    conn.execute(
+        "INSERT INTO faktura_sprzedazy (numer, rok, nr_w_roku, zastepuje_fakture_id) "
+        "VALUES ('FV/2026/1', 2026, 1, 999999)"
+    )
+    conn.commit()
+    conn.execute("PRAGMA foreign_keys = ON")
+
+    with pytest.raises(sqlite3.IntegrityError, match="zlamane"):
+        db.migruj(conn)
+
+    assert "0067_faktury_zaliczkowe" not in db.zastosowane_migracje(conn)
+    conn.close()

@@ -184,11 +184,14 @@ def _zaliczka_z_fa(fa: etree._Element) -> DaneZaliczki | None:
         for stawka, (grupa, _ma_p14) in _GRUPA_STAWKI.items()
         if fa.find(f"f:P_13_{grupa}", _NS) is not None
     ]
-    if len(grupy) != 1 or grupy[0] not in STAWKI_ZALICZKI:
+    # `grupy == [s]`: dokładnie jedna grupa, i to dopuszczalna stawka zaliczki
+    # (zw obok 23 odmawia), a jednocześnie zawęża typ do `StawkaZaliczki`.
+    stawka = next((s for s in STAWKI_ZALICZKI if grupy == [s]), None)
+    if stawka is None:
         raise ValueError(
             "XML FA(3): faktura zaliczkowa musi mieć jedną grupę P_13_x · stawka 23, 8, 5 albo 0."
         )
-    return DaneZaliczki(kwota_zaplaty=Decimal(_tekst(fa, "f:P_15")), stawka=grupy[0])
+    return DaneZaliczki(kwota_zaplaty=Decimal(_tekst(fa, "f:P_15")), stawka=stawka)
 
 
 def dane_z_fa3(
