@@ -137,6 +137,7 @@ def zasiej_zbieg_tytulow(
         podstawa_deklarowana=None,
     )
 
+
 def zasiej_koszt_kpir(conn, miesiac: str, kwota) -> None:
     """Koszt w KPiR (kol. 15, pozostałe wydatki) bez faktury zakupu: tak powstaje
     strata w miesiącu. `kwota` to dodatnia liczba (int albo Decimal). Wołać przed
