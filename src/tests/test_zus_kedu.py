@@ -128,7 +128,7 @@ def test_d1_kwoty_wzorca_wrzesien_2026(tmp_path: Path, monkeypatch: pytest.Monke
     assert x == FIXTURE.read_bytes()
 
 
-def test_d2_dra_pelny_zus_bez_zbiegu_sierpien_2026(
+def test_d2_dra_pelny_zus_bez_zbiegu_wrzesien_2026(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ):
     """Pełny ZUS bez zbiegu: 05 10 z zadeklarowaną podstawą 5 652,00 zł

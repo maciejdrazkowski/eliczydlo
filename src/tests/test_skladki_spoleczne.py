@@ -335,9 +335,10 @@ def test_pierwszy_miesiac_niepelny_pelny_zus_odmowa(tmp_path: Path):
     conn, uid = _baza(tmp_path)
     _okres(conn, uid, "05 10 00", od=date(2026, 7, 13), podstawa="5652.00")
 
-    with pytest.raises(PodatkiError, match="w trakcie miesiąca"):
+    with pytest.raises(PodatkiError, match="art. 18 ust. 9") as blad:
         skladki_spoleczne.tryb_skladek_w_miesiacu(conn, "2026-07")
     conn.close()
+    assert blad.value.kod == "podatki.zakres_skladek_nieobslugiwany"
 
 
 def test_pierwszy_miesiac_zbieg_bez_odmowy(tmp_path: Path):
@@ -351,6 +352,52 @@ def test_pierwszy_miesiac_zbieg_bez_odmowy(tmp_path: Path):
     conn.close()
 
     assert wynik.suma_do_zaplaty == Decimal("0.00")
+
+
+def test_pierwszy_miesiac_preferencyjna_odmowa(tmp_path: Path):
+    """Preferencyjna podstawa od 13.07.2026 (05 70): za część miesiąca
+    program nie liczy składek społecznych, bo art. 18 ust. 9 u.s.u.s.
+    zmniejsza najniższą podstawę proporcjonalnie do dni, a tego nie liczy."""
+    conn, uid = _baza(tmp_path)
+    okres = _okres(conn, uid, "05 70 00", od=date(2026, 7, 13), podstawa="2000.00")
+    _ulga(conn, okres, "preferencyjne_skladki")
+
+    with pytest.raises(PodatkiError, match="art. 18 ust. 9") as blad:
+        skladki_spoleczne.tryb_skladek_w_miesiacu(conn, "2026-07")
+    conn.close()
+    assert blad.value.kod == "podatki.zakres_skladek_nieobslugiwany"
+
+
+def test_pierwszy_miesiac_maly_zus_plus_odmowa(tmp_path: Path):
+    """Mały ZUS Plus od 13.07.2026 z podstawą 2 465,76 zł (w widełkach
+    art. 18c ust. 2): za część miesiąca odmowa z art. 18 ust. 9, a nie
+    z warunków ust. 11."""
+    conn, uid = _baza(tmp_path)
+    okres = _okres(conn, uid, "05 90 00", od=date(2026, 7, 13), podstawa="2465.76")
+    _ulga(conn, okres, "maly_zus_plus")
+
+    with pytest.raises(PodatkiError, match="art. 18 ust. 9") as blad:
+        skladki_spoleczne.tryb_skladek_w_miesiacu(conn, "2026-07")
+    conn.close()
+    assert blad.value.kod == "podatki.zakres_skladek_nieobslugiwany"
+
+
+def test_ciaglosc_dwoch_okresow_w_miesiacu_bez_odmowy(tmp_path: Path):
+    """Drugi okres 05 10 zaczyna się 15.08.2026, ale pierwszy trwa do 14.08
+    bez przerwy: to kontynuacja ubezpieczenia, nie objęcie w trakcie
+    miesiąca, więc art. 18 ust. 9 nie działa i odmowy nie ma. Składka
+    emerytalna za pełny miesiąc: 19,52% × 5 652 = 1 103,27 zł."""
+    conn, uid = _baza(tmp_path)
+    _okres(
+        conn, uid, "05 10 00", od=date(2026, 1, 1), do=date(2026, 8, 14),
+        podstawa="5652.00",
+    )
+    _okres(conn, uid, "05 10 00", od=date(2026, 8, 15), podstawa="5652.00")
+
+    wynik = skladki_spoleczne.tryb_skladek_w_miesiacu(conn, "2026-08")
+    conn.close()
+
+    assert wynik.emerytalne == Decimal("1103.27")
 
 
 def test_mzp_podstawa_ponad_gorna_granica_widelok_odmowa(tmp_path: Path):
