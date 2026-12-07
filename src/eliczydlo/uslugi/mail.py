@@ -1,0 +1,361 @@
+"""Wysyłka faktury sprzedaży e-mailem przez SMTP.
+
+POŁĄCZENIE TYLKO NA POLECENIE: ta funkcja jest wołana wyłącznie z
+`faktury email` (CLI), z adaptera w `klienci/polecenia.py`, którego używa
+okno, albo jawnie przez klienta biblioteki. Nie ma jej w harmonogramie
+ani w rodzajach `uslugi.kolejka` — żaden bieg nocny ani zadanie w tle nie
+wysyła poczty. Adres serwera przychodzi z `config.toml [mail]`, hasło z
+`core.sekrety` (szyfrogram DPAPI albo poświadczenie systemd) — nigdy z
+configu, nigdy z argumentu wiersza poleceń.
+
+DOWÓD wysyłki to wpis `faktura_email_wyslana` w `dziennik_zdarzen`
+(plus wpis `.nieudana` z `zapisz_probe` przy porażce), nie napis na
+ekranie. Wpis powstaje w TEJ SAMEJ transakcji co pomyślna wysyłka.
+
+W załączniku idą OBA pliki: PDF (wizualizacja) i XML (oryginał FA(3),
+który poszedł albo miał pójść do KSeF). PDF bez XML pokazywałby
+kontrahentowi dokument, z którego nie da się odtworzyć treści rejestru.
+
+Transport jest wstrzykiwalny (`klient`) — testy biegną na atrapie bez
+sieci, dokładnie jak bramki KSeF i e-Deklaracji na `httpx.MockTransport`.
+"""
+
+from __future__ import annotations
+
+import re
+import smtplib
+import sqlite3
+from pathlib import Path
+from dataclasses import dataclass
+from email.message import EmailMessage
+from collections.abc import Mapping, Sequence
+from typing import Literal, Protocol
+
+from eliczydlo.bledy import FakturyError, KonfiguracjaError, NieprawidloweDaneError
+from eliczydlo.core import dziennik, sekrety
+from eliczydlo.core.config import Konfiguracja
+from eliczydlo.core.kontekst import Kontekst
+from eliczydlo.core.transakcja import transakcja
+from eliczydlo.uslugi.wejscie import operacja
+
+_SMTP_TIMEOUT_S = 60.0
+
+#: Minimalny kształt adresu odbiorcy: jedna małpa, domena z kropką.
+#: Program nie próbuje zweryfikować, czy skrzynka istnieje — o tym powie
+#: dopiero serwer pocztowy; ten wzorzec łapie tylko literówki typu brak
+#: małpy albo brak domeny, które serwer odrzuciłby dopiero po połączeniu.
+_WZORZEC_ODBIORCY = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
+
+#: Znaki nieprzydatne w nazwie pliku załącznika. Numer faktury (`FV/2026/2`)
+#: jest częścią nazwy, więc ukośnik trzeba zamienić — ale zamiana idzie
+#: TYLKO w nazwę pliku, nie w treść listu.
+_ZNAKI_PLIKOWE = re.compile(r'[\\/:*?"<>|]+')
+
+
+class KlientSMTP(Protocol):
+    """To, czego `wyslij_fakture` naprawdę potrzebuje od `smtplib.SMTP`.
+    Testy podają atrapę; własne połączenie buduje `_polacz`."""
+
+    def login(self, user: str, password: str) -> None: ...
+
+    def send_message(self, msg: EmailMessage) -> Mapping[str, object]: ...
+
+
+@dataclass(frozen=True)
+class UstawieniaMail:
+    host: str
+    port: int
+    nadawca: str
+    uzytkownik: str
+    #: `starttls` (połączenie zwykłe, szyfrowanie po `STARTTLS`) albo
+    #: `ssl` (szyfrowanie od pierwszego bajtu, port 465). Czegoś trzeciego
+    #: nie ma: połączenie bez szyfrowania zabrałoby hasło i faktury
+    #: jawnym tekstem przez sieć.
+    bezpieczenstwo: Literal["starttls", "ssl"]
+
+
+@dataclass(frozen=True)
+class WynikWysylkiMaila:
+    numer: str
+    odbiorcy: tuple[str, ...]
+    zalaczniki: tuple[str, str]
+
+
+def ustawienia_mail(cfg: Konfiguracja) -> UstawieniaMail:
+    """`config.toml [mail]` — wszystkie pola OBOWIĄZKOWE, bez domyślnych.
+
+    Brak sekcji albo pola to odmowa z instrukcją, nigdy zgadnięty host
+    albo port (reguła 5). Czytane przy KAŻDEJ wysyłce, nie przy starcie:
+    poprawka w configu ma działać od następnego polecenia."""
+    sekcja = cfg.dane_surowe.get("mail", {})
+
+    def odmowa(klucz: str, co: str) -> KonfiguracjaError:
+        wartosc = sekcja.get(klucz)
+        return KonfiguracjaError(
+            f"config.toml [mail] {klucz} = {wartosc!r}: {co}. Wzór sekcji "
+            "jest w config.toml repozytorium.", kod=f"konfiguracja.mail_{klucz}"
+        )
+
+    host = sekcja.get("host")
+    if not isinstance(host, str) or not host.strip():
+        raise KonfiguracjaError(
+            "config.toml [mail] host nie jest ustawiony. Wpisz adres serwera "
+            "poczty dostawcy konta, z którego wysyłasz (np. "
+            "'smtp.poczta.example').", kod="konfiguracja.mail_host"
+        )
+    port = sekcja.get("port")
+    if not isinstance(port, int) or isinstance(port, bool) or not 1 <= port <= 65535:
+        raise KonfiguracjaError(
+            f"config.toml [mail] port = {port!r}: wpisz numer portu jako "
+            "liczbę (u dostawców z STARTTLS zwykle 587, z SSL 465).", kod="konfiguracja.mail_port"
+        )
+    nadawca = sekcja.get("nadawca")
+    if not isinstance(nadawca, str) or not nadawca.strip():
+        raise KonfiguracjaError(
+            "config.toml [mail] nadawca nie jest ustawiony. Wpisz adres, z "
+            "którego idzie poczta — odbiorca odpowie na ten adres.", kod="konfiguracja.mail_nadawca"
+        )
+    uzytkownik = sekcja.get("uzytkownik")
+    if not isinstance(uzytkownik, str) or not uzytkownik.strip():
+        raise KonfiguracjaError(
+            "config.toml [mail] uzytkownik nie jest ustawiony. Wpisz login "
+            "konta pocztowego (zwykle ten sam adres co [mail] nadawca).", kod="konfiguracja.mail_uzytkownik"
+        )
+    bezpieczenstwo = sekcja.get("bezpieczenstwo")
+    if bezpieczenstwo not in ("starttls", "ssl"):
+        raise KonfiguracjaError(
+            f"config.toml [mail] bezpieczenstwo = {bezpieczenstwo!r}: dozwolone "
+            "'starttls' albo 'ssl'. Połączenia bez szyfrowania program nie "
+            "prowadzi, bo niesie hasło i treść faktur.", kod="konfiguracja.mail_bezpieczenstwo"
+        )
+    return UstawieniaMail(
+        host=host.strip(),
+        port=port,
+        nadawca=nadawca.strip(),
+        uzytkownik=uzytkownik.strip(),
+        bezpieczenstwo=bezpieczenstwo,
+    )
+
+
+def _odbiorcy(odbiorcy: Sequence[str]) -> tuple[str, ...]:
+    """Sprawdza i porządkuje listę adresów przed połączeniem z serwerem.
+
+    Walidacja stoi PRZED krokiem sieciowym: literówka w adresie nie ma
+    prawa kosztować połączenia z serwerem ani połowy wysłanego listu."""
+    czyste = tuple(dict.fromkeys(o.strip() for o in odbiorcy if o and o.strip()))
+    if not czyste:
+        raise NieprawidloweDaneError(
+            "Brak odbiorcy wysyłki. Podaj co najmniej jeden adres "
+            "(--do ADA@RES.example, powtórz --do dla kolejnych).",
+            kod="faktury.email_bez_odbiorcow",
+        )
+    zle = [o for o in czyste if not _WZORZEC_ODBIORCY.fullmatch(o)]
+    if zle:
+        raise NieprawidloweDaneError(
+            "To nie są poprawne adresy e-mail (oczekiwany kształt "
+            f"coś@domena.domena): {', '.join(repr(o) for o in zle)}.",
+            kod="faktury.email_zly_adres",
+        )
+    return czyste
+
+
+def nazwa_zalacznika_faktury(numer: str, rozszerzenie: str) -> str:
+    return f"{_ZNAKI_PLIKOWE.sub('_', numer)}.{rozszerzenie}"
+
+
+def _tresc_listu(numer: str, nr_ksef: str | None, tresc_uzytkownika: str | None) -> str:
+    zdania = [f"W załączeniu faktura {numer} (PDF i XML)."]
+    if nr_ksef:
+        zdania.append(f"Numer KSeF: {nr_ksef}.")
+    if tresc_uzytkownika:
+        return tresc_uzytkownika.rstrip() + "\n\n" + " ".join(zdania)
+    return " ".join(zdania)
+
+
+def _wiadomosc(
+    ust: UstawieniaMail,
+    odbiorcy: tuple[str, ...],
+    numer: str,
+    nr_ksef: str | None,
+    tresc_uzytkownika: str | None,
+    pdf: bytes,
+    xml: bytes,
+) -> EmailMessage:
+    wiadomosc = EmailMessage()
+    wiadomosc["From"] = ust.nadawca
+    wiadomosc["To"] = ", ".join(odbiorcy)
+    wiadomosc["Subject"] = f"Faktura {numer}"
+    wiadomosc.set_content(_tresc_listu(numer, nr_ksef, tresc_uzytkownika))
+    wiadomosc.add_attachment(
+        pdf, maintype="application", subtype="pdf", filename=nazwa_zalacznika_faktury(numer, "pdf")
+    )
+    wiadomosc.add_attachment(
+        xml, maintype="application", subtype="xml", filename=nazwa_zalacznika_faktury(numer, "xml")
+    )
+    return wiadomosc
+
+
+def _polacz(ust: UstawieniaMail, timeout: float) -> smtplib.SMTP:
+    if ust.bezpieczenstwo == "ssl":
+        return smtplib.SMTP_SSL(ust.host, ust.port, timeout=timeout)
+    polaczenie = smtplib.SMTP(ust.host, ust.port, timeout=timeout)
+    polaczenie.ehlo()
+    polaczenie.starttls()
+    polaczenie.ehlo()
+    return polaczenie
+
+
+def wyslij_fakture(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    faktura_id: int,
+    odbiorcy: Sequence[str],
+    kontekst: Kontekst,
+    tresc: str | None = None,
+    klient: KlientSMTP | None = None,
+    timeout: float = _SMTP_TIMEOUT_S,
+) -> WynikWysylkiMaila:
+    """Wysyła jedną fakturę sprzedaży (PDF + XML) do podanych odbiorców.
+
+    Odmowy stoją PRZED połączeniem sieciowym: złe adresy, brak faktury,
+    brak plików, brak konfiguracji i brak hasła kosztują zero połączeń.
+    Status `odrzucona` i `robocza` są odmawiane osobno — faktura, którą
+    KSeF nie przyjął, nie jest dokumentem, który wolno wysłać kontrahentowi
+    jako fakturę.
+
+    `klient` (transport wstrzyknięty) i `timeout` służą testom; kolejka i
+    wiersz poleceń ich nie podają."""
+    czyste = _odbiorcy(odbiorcy)
+    ust = ustawienia_mail(cfg)
+    with operacja(conn, kontekst):
+        conn.row_factory = sqlite3.Row
+        wiersz = conn.execute(
+            "SELECT numer, nr_ksef, sciezka_xml, sciezka_pdf, status "
+            "FROM faktura_sprzedazy WHERE id = ?",
+            (faktura_id,),
+        ).fetchone()
+        if wiersz is None:
+            raise NieprawidloweDaneError(
+                f"Nie ma faktury sprzedaży #{faktura_id}. Listę faktur "
+                "pokazuje `faktury niezaksiegowane` albo okno faktur.",
+                kod="faktury.email_brak_faktury",
+            )
+        numer: str = wiersz["numer"]
+        status: str = wiersz["status"]
+        if status == "robocza":
+            raise FakturyError(
+                f"Faktura {numer} jest szkicem (robocza) — nie ma jej w KSeF, "
+                "więc nie ma czego wysyłać kontrahentowi.",
+                kod="faktury.email_status_robocza",
+            )
+        if status == "odrzucona":
+            raise FakturyError(
+                f"Faktura {numer} została ODRZUCONA przez KSeF. Nie jest "
+                "wystawiona prawnie, więc nie idzie mailem do nabywcy; "
+                "zastępuje ją kolejna faktura (`faktury odrzucone` pokazuje "
+                "stan).",
+                kod="faktury.email_status_odrzucona",
+            )
+
+        sciezki: list[tuple[str, str | None]] = [
+            ("XML", wiersz["sciezka_xml"]),
+            ("PDF", wiersz["sciezka_pdf"]),
+        ]
+        braki = [
+            rodzaj
+            for rodzaj, sciezka in sciezki
+            if not sciezka or not Path(str(sciezka)).is_file()
+        ]
+        if braki:
+            raise FakturyError(
+                f"Faktura {numer} nie ma plików: {' i '.join(braki)}. Wysyłka "
+                "idzie zawsze z kompletem (XML to oryginał z KSeF, PDF jego "
+                "wizualizacja), więc bez pliku nie ma listu.",
+                kod="faktury.email_brak_zalacznika",
+            )
+        sciezka_xml = Path(str(wiersz["sciezka_xml"]))
+        sciezka_pdf = Path(str(wiersz["sciezka_pdf"]))
+
+        haslo = sekrety.wczytaj_haslo_smtp(cfg)
+        if haslo is None:
+            raise KonfiguracjaError(
+                "Brak hasła konta SMTP. Na laptopie (źródło sekretów dpapi): "
+                "uruchom `python -m eliczydlo sekrety zaszyfruj-haslo-smtp` i "
+                "wklej wypisany wpis do secrets.toml w sekcji [mail]. Na "
+                "serwerze: zaszyfruj hasło poleceniem systemd-creds jako "
+                "poświadczenie <NIP>.haslo_smtp.", kod="konfiguracja.mail_brak_hasla"
+            )
+
+        pdf = sciezka_pdf.read_bytes()
+        xml = sciezka_xml.read_bytes()
+        nr_ksef: str | None = wiersz["nr_ksef"]
+        wiadomosc = _wiadomosc(ust, czyste, numer, nr_ksef, tresc, pdf, xml)
+
+        with transakcja(conn):
+            dziennik.zapisz_probe(
+                conn,
+                operacja="faktura_email_wyslana",
+                encja="faktura_sprzedazy",
+                encja_id=faktura_id,
+                dane_przed={
+                    "numer": numer,
+                    "odbiorcy": list(czyste),
+                    "host": ust.host,
+                    "port": ust.port,
+                },
+            )
+            odrzucone: Mapping[str, object]
+            try:
+                if klient is not None:
+                    # Transport wstrzyknięty (test) NIE jest zamykany:
+                    # jego cyklem życia zarządza ten, który go podał, tak
+                    # samo jak wstrzyknięty klient HTTP w klientach urzędów.
+                    klient.login(ust.uzytkownik, haslo)
+                    odrzucone = klient.send_message(wiadomosc)
+                else:
+                    polaczenie = _polacz(ust, timeout)
+                    try:
+                        polaczenie.login(ust.uzytkownik, haslo)
+                        odrzucone = polaczenie.send_message(wiadomosc)
+                    finally:
+                        polaczenie.quit()
+            except (smtplib.SMTPException, OSError) as blad:
+                raise FakturyError(
+                    f"Wysyłka e-maila do serwera {ust.host}:{ust.port} nie "
+                    f"powiodła się: {blad}. Nic nie wysłano; wpis o próbie "
+                    "został w dzienniku zdarzeń.",
+                    kod="faktury.email_smtp",
+                ) from blad
+            if odrzucone:
+                raise FakturyError(
+                    f"Serwer {ust.host} odrzucił odbiorców: "
+                    f"{', '.join(sorted(odrzucone))}. Reszta nie doszła — "
+                    "powtórz wysyłkę po poprawieniu adresów.",
+                    kod="faktury.email_odbiorcy_odrzuceni",
+                )
+            dziennik.zapisz(
+                conn,
+                "faktura_email_wyslana",
+                encja="faktura_sprzedazy",
+                encja_id=faktura_id,
+                dane_po={
+                    "numer": numer,
+                    "odbiorcy": list(czyste),
+                    "nr_ksef": nr_ksef,
+                    "zalaczniki": [
+                        nazwa_zalacznika_faktury(numer, "pdf"),
+                        nazwa_zalacznika_faktury(numer, "xml"),
+                    ],
+                    "host": ust.host,
+                    "port": ust.port,
+                },
+            )
+        return WynikWysylkiMaila(
+            numer=numer,
+            odbiorcy=czyste,
+            zalaczniki=(
+                nazwa_zalacznika_faktury(numer, "pdf"),
+                nazwa_zalacznika_faktury(numer, "xml"),
+            ),
+        )

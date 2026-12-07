@@ -23,12 +23,15 @@ from __future__ import annotations
 
 from typing import Any
 
-from fastapi import APIRouter, Form, HTTPException, Request
+from fastapi import APIRouter, Form, HTTPException, Query, Request
 from fastapi.responses import Response
+
+from pathlib import Path
 
 from eliczydlo.klienci import polecenia
 from eliczydlo.web import operacje
-from eliczydlo.web.ekrany import Ekran, otworz, sprawdz_potwierdzenie, strona_ekranu
+from eliczydlo.web.akcje import plik_po_operacji
+from eliczydlo.web.ekrany import Ekran, KontekstEkranu, otworz, sprawdz_potwierdzenie, strona_ekranu
 from eliczydlo.web.wynik_operacji import data_iso, liczba_calkowita, odpowiedz_operacji, okres_z_napisu
 
 router = APIRouter()
@@ -133,6 +136,7 @@ def dokumenty(request: Request) -> Response:
             "lezace": wiersze_lezace,
             "pary": pary,
             "typy_encji": TYPY_ENCJI,
+            "token_teka": operacje.nowy_token(),
         },
     )
 
@@ -259,3 +263,39 @@ def oznacz_rozne(
 
         wynik, stan = operacje.jednorazowo(kon.ust, "dokumenty_oznacz_rozne", token_operacji, wykonaj)
     return odpowiedz_operacji(request, "Oznaczenie jako różne", wynik, stan)
+
+
+@router.post("/dokumenty/teka")
+def teka(
+    request: Request, token_operacji: str = Form(""), okres: str = Query("")
+) -> Response:
+    """ZIP miesiąca dla księgowej — TA SAMA funkcja co `faktury teka` w
+    wierszu poleceń i przycisk okna (`klienci.polecenia.zbuduj_teke_ksiegowa`).
+    Okres przychodzi z adresu strony (zakładki miesiąca), nie z pola — ekran
+    „Dokumenty miesiąca" nie ma pola okresu. Zbieranie dowodów na dysku, zero
+    decyzji i zero sieci, więc bez kolejki; odpowiedź to załącznik, a odmowa
+    (zły miesiąc) to strona z komunikatem."""
+    if not okres.strip():
+        raise HTTPException(status_code=400, detail="Podaj okres (RRRR-MM).")
+    okres_czysty = okres_z_napisu(okres, "")
+    rok, miesiac = int(okres_czysty[:4]), int(okres_czysty[5:7])
+
+    def wykonaj(kon: KontekstEkranu) -> Path:
+        wynik = polecenia.zbuduj_teke_ksiegowa(
+            kon.cfg,
+            kon.conn,
+            kontekst=kon.kontekst(f"strona: teka dla księgowej za {okres_czysty}"),
+            rok=rok,
+            miesiac=miesiac,
+        )
+        return wynik.sciezka_zip
+
+    return plik_po_operacji(
+        request,
+        EKRAN,
+        operacja="dokumenty_teka",
+        tytul="Teka dla księgowej",
+        token=token_operacji,
+        wykonaj=wykonaj,
+        wroc=f"{EKRAN.sciezka}?okres={okres_czysty}",
+    )

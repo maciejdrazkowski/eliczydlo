@@ -665,6 +665,7 @@ def szczegoly(request: Request, faktura_id: int) -> Response:
             "tor_ksiegi": tor_ksiegi,
             "token_dokoncz": operacje.nowy_token(),
             "token_zadekretuj": operacje.nowy_token(),
+            "token_email": operacje.nowy_token(),
         },
     )
 
@@ -750,3 +751,41 @@ def zadekretuj(
 
         wynik, stan = operacje.jednorazowo(kon.ust, "sprzedaz_zadekretuj", token_operacji, wykonaj)
     return odpowiedz_operacji(request, "Zadekretowanie faktury sprzedaży", wynik, stan)
+
+
+#: Rozdzielacze listy odbiorców w polu formularza. Tak samo tolerancyjne
+#: jak CLI (`--do` powtórzone), bo pole tekstowe strony jest jedno.
+_ROZDZIELACZE_ODBIORCOW = re.compile(r"[,;\s]+")
+
+
+@router.post("/faktury-sprzedaz/{faktura_id}/email")
+def wyslij_email(
+    request: Request,
+    faktura_id: int,
+    token_operacji: str = Form(""),
+    odbiorcy: str = Form(""),
+    tresc: str = Form(""),
+) -> Response:
+    """Zlecenie wysyłki faktury (PDF+XML) e-mailem — WYŁĄCZNIE przez worker
+    (rodzaj `faktura_email`), bo strona nie ma sieci. Odmowy usługi (zły
+    adres, szkic, odrzucona przez KSeF, brak plików, brak konfiguracji czy
+    hasła SMTP) nie da się rzucić przed zleceniem bez wołania usługi, więc
+    lecą jako wynik zadania w kolejce; `fragment_zadania` pokaże je tam."""
+    token = operacje.sprawdz_token(token_operacji)
+    adresy = [a for a in _ROZDZIELACZE_ODBIORCOW.split(odbiorcy) if a]
+    if not adresy:
+        return fragment_zadania(request, None, blad="Podaj co najmniej jednego odbiorcę.", status=400)
+    with otworz(request, EKRAN) as kon:
+        _wiersz_faktury(kon, faktura_id)
+        try:
+            zadanie = kolejka.zlec(
+                kon.conn,
+                token,
+                "faktura_email",
+                {"faktura_id": faktura_id, "odbiorcy": adresy, "tresc": tresc or None},
+                kontekst=kon.kontekst("strona: wysyłka faktury e-mailem"),
+            )
+        except KolejkaError as blad:
+            status = 409 if blad.kod == "kolejka.konflikt_tokenu" else 400
+            return fragment_zadania(request, None, blad=str(blad), status=status)
+    return fragment_zadania(request, zadanie)

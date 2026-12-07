@@ -353,3 +353,63 @@ def test_zapis_reczny_wymaga_pisemnego_potwierdzenia_i_pol_obowiazkowych(
     assert liczba(ustawienia, "SELECT count(*) FROM proba_wysylki_ksef WHERE zakonczono_ts IS NULL") == 1
     # poprawny formularz przechodzi: odmowy wynikały z pól, nie z próby
     assert klient.post(f"/faktury-sprzedaz/proby/{proba}/zapisz", data=_dane_zapisu(csrf_sesji, numer)).status_code == 200
+
+
+# --- wysyłka e-mailem ----------------------------------------------------
+
+
+def _email(csrf: str, **zmiany: str) -> dict[str, str]:
+    dane = {**_podstawa(csrf), "odbiorcy": "nabywca@example.test", "tresc": ""}
+    dane.update(zmiany)
+    return dane
+
+
+@pokrywa_mutacje("wyslij_fakture_email")
+@DWA_TORY
+def test_email_z_strony_to_wiersz_kolejki_faktura_email_jeden_raz_na_token(
+    klient, csrf_sesji, ustawienia, baza_ksiegowa, forma_prawna
+):
+    przyjeta, _ = _zasiej(ustawienia, baza_ksiegowa, forma_prawna)
+    dane = _email(csrf_sesji, tresc="Proszę o potwierdzenie odbioru")
+
+    pierwszy = klient.post(f"/faktury-sprzedaz/{przyjeta}/email", data=dane)
+    drugi = klient.post(f"/faktury-sprzedaz/{przyjeta}/email", data=dane)
+
+    assert pierwszy.status_code == drugi.status_code == 200, pierwszy.text
+    zadania = wiersze(ustawienia, "SELECT rodzaj, stan, parametry FROM kolejka_zadan")
+    assert [(r, s) for r, s, _ in zadania] == [("faktura_email", "oczekuje")]
+    assert json.loads(zadania[0][2]) == {
+        "faktura_id": przyjeta,
+        "odbiorcy": ["nabywca@example.test"],
+        "tresc": "Proszę o potwierdzenie odbioru",
+    }
+    # zlecenie zostawia ślad w dzienniku zdarzeń, ale list wysyła dopiero worker
+    assert liczba(ustawienia, "SELECT count(*) FROM dziennik_zdarzen WHERE operacja = 'kolejka_zlecono'") == 1
+    assert liczba(ustawienia, "SELECT count(*) FROM dziennik_zdarzen WHERE operacja = 'faktura_email_wyslana'") == 0
+
+
+@DWA_TORY
+def test_email_rozdziela_odbiorcow_z_jednego_pola(klient, csrf_sesji, ustawienia, baza_ksiegowa, forma_prawna):
+    przyjeta, _ = _zasiej(ustawienia, baza_ksiegowa, forma_prawna)
+    odp = klient.post(
+        f"/faktury-sprzedaz/{przyjeta}/email",
+        data=_email(csrf_sesji, odbiorcy="ksiegowa@example.test, nabywca@example.test;;biuro@example.test"),
+    )
+    assert odp.status_code == 200, odp.text
+    (parametry,) = wiersze(ustawienia, "SELECT parametry FROM kolejka_zadan")
+    assert json.loads(parametry[0])["odbiorcy"] == ["ksiegowa@example.test", "nabywca@example.test", "biuro@example.test"]
+
+
+@DWA_TORY
+def test_email_bez_odbiorcow_to_400_bez_zadania(klient, csrf_sesji, ustawienia, baza_ksiegowa, forma_prawna):
+    przyjeta, _ = _zasiej(ustawienia, baza_ksiegowa, forma_prawna)
+    for puste in ("", "   ", ", ; ,"):
+        odp = klient.post(f"/faktury-sprzedaz/{przyjeta}/email", data=_email(csrf_sesji, odbiorcy=puste))
+        assert odp.status_code == 400, (puste, odp.text)
+    assert liczba(ustawienia, "SELECT count(*) FROM kolejka_zadan") == 0
+
+
+@DWA_TORY
+def test_email_nieznanej_faktury_to_404_bez_zadania(klient, csrf_sesji, ustawienia):
+    assert klient.post("/faktury-sprzedaz/999/email", data=_email(csrf_sesji)).status_code == 404
+    assert liczba(ustawienia, "SELECT count(*) FROM kolejka_zadan") == 0

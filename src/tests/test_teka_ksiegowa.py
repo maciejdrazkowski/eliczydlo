@@ -1,0 +1,272 @@
+"""Teka dla księgowej (`uslugi.teka`) — ZIP miesiąca bez sieci.
+
+Teka jest zbieraniem dowodów: faktury PDF+XML, rejestry VAT CSV i
+wygenerowany wcześniej JPK_V7M za okres. Testy pilnują TRZECH rzeczy,
+które łatwo zepsuć cichą zmianą: granicy okresu (listopad nie miesza się
+do grudnia), braków (faktura bez pliku i brak JPK wypadają na listę, nie
+poza tekę) i wpisu w `dziennik_zdarzen`, który opisuje ZAWARTOŚĆ teki
+wraz z brakami — ciche pominięcie wyglądałoby w biurze jak kompletny
+miesiąc.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import sqlite3
+import zipfile
+from pathlib import Path
+
+import pytest
+
+from eliczydlo.bledy import NieprawidloweDaneError
+from eliczydlo.core import db
+from eliczydlo.core.config import Konfiguracja
+from eliczydlo.uslugi import teka as uslugi_teka
+from tests.conftest import NIP_TESTOWY, kontekst_testowy, oznacz_podmiot
+
+
+@pytest.fixture
+def conn(tmp_path: Path):
+    polaczenie = db.polacz(tmp_path / "test.db")
+    db.migruj(polaczenie)
+    oznacz_podmiot(polaczenie)
+    yield polaczenie
+    polaczenie.close()
+
+
+@pytest.fixture
+def cfg(tmp_path: Path) -> Konfiguracja:
+    return Konfiguracja(
+        katalog_glowny=tmp_path,
+        dane_surowe={
+            "firma": {"nazwa": "Testowa", "nip": NIP_TESTOWY, "forma_prawna": "jdg"},
+            "sciezki": {"eksport": "eksport", "baza_danych": "test.db"},
+        },
+    )
+
+
+def _plik_faktury(tmp_path: Path, nazwa: str, tresc: bytes) -> str:
+    sciezka = tmp_path / nazwa
+    sciezka.write_bytes(tresc)
+    return str(sciezka)
+
+
+def _dodaj_fakture(
+    conn: sqlite3.Connection,
+    tmp_path: Path,
+    *,
+    numer: str,
+    rok: int,
+    nr_w_roku: int,
+    data: str,
+    z_plikami: bool = True,
+) -> int:
+    sciezka_xml = (
+        _plik_faktury(tmp_path, f"{numer.replace('/', '_')}.xml", b"<FA3>xml</FA3>")
+        if z_plikami
+        else None
+    )
+    sciezka_pdf = (
+        _plik_faktury(tmp_path, f"{numer.replace('/', '_')}.pdf", b"%PDF-1.4")
+        if z_plikami
+        else None
+    )
+    id_faktury = int(
+        conn.execute(
+            """
+            INSERT INTO faktura_sprzedazy
+                (numer, rok, nr_w_roku, data_wystawienia, nabywca_nip, nabywca_nazwa,
+                 nabywca_adres, netto, vat, brutto, status, nr_ksef,
+                 sciezka_xml, sciezka_pdf)
+            VALUES (?, ?, ?, ?, '2222222222', 'Nabywca Sp. z o.o.',
+                    'ul. Testowa 1', '1000.00', '230.00', '1230.00', 'przyjeta',
+                    '62850123-20261207-01234567890123456', ?, ?)
+            """,
+            (numer, rok, nr_w_roku, data, sciezka_xml, sciezka_pdf),
+        ).lastrowid
+        or 0
+    )
+    conn.execute(
+        """
+        INSERT INTO rejestr_vat_sprzedaz
+            (okres, faktura_sprzedazy_id, nr_kontrahenta, nazwa_kontrahenta,
+             dowod_sprzedazy, data_wystawienia, k_19, k_20)
+        VALUES (?, ?, '2222222222', 'Nabywca Sp. z o.o.', ?, ?, '1000.00', '230.00')
+        """,
+        (data[:7], id_faktury, numer, data),
+    )
+    conn.commit()
+    return id_faktury
+
+
+def _dodaj_zakup(conn: sqlite3.Connection, *, okres: str, numer: str) -> None:
+    id_zakupu = int(
+        conn.execute(
+            """
+            INSERT INTO faktura_zakupu
+                (nr_ksef, numer_faktury, data_wystawienia, data_przyjecia_ksef,
+                 data_nadania_numeru, data_trwalego_zapisu, netto, vat, brutto, waluta,
+                 sciezka_xml, status_walidacji_xsd, status_ksiegowania,
+                 sprzedawca_nip, sprzedawca_nazwa)
+            VALUES (?, ?, ?, ?, ?, ?, 100.00, 23.00, 123.00, 'PLN', 'x.xml',
+                    'ok', 'zaksiegowana', '2222222222', 'Dostawca')
+            """,
+            (f"62850123-{okres.replace('-', '')}-{numer}", numer, f"{okres}-10",
+             f"{okres}-10", f"{okres}-10", f"{okres}-10"),
+        ).lastrowid
+        or 0
+    )
+    conn.execute(
+        """
+        INSERT INTO rejestr_vat_zakup
+            (okres, faktura_zakupu_id, nazwa_dostawcy, dowod_zakupu, data_zakupu,
+             k_40, k_42)
+        VALUES (?, ?, 'Dostawca', ?, ?, '100.00', '123.00')
+        """,
+        (okres, id_zakupu, numer, f"{okres}-10"),
+    )
+    conn.commit()
+
+
+def _dodaj_deklaracje(conn: sqlite3.Connection, *, okres: str, sciezka_xml: str) -> None:
+    conn.execute(
+        """
+        INSERT INTO jpk_v7m_deklaracja
+            (okres, sciezka_xml, p_37_suma_podstaw, p_38_podatek_nalezny,
+             p_48_podatek_naliczony, p_51_do_zaplaty, p_53_nadwyzka_naliczonego,
+             p_62_do_przeniesienia)
+        VALUES (?, ?, '1000.00', '230.00', '23.00', '207.00', '0.00', '0.00')
+        """,
+        (okres, sciezka_xml),
+    )
+    conn.commit()
+
+
+@pytest.fixture
+def grudzien(conn: sqlite3.Connection, tmp_path: Path) -> dict[str, object]:
+    """Dwa okresy obok siebie: grudzień kompletny, listopad bez JPK.
+    Teka za grudzień nie ma prawa wyjąć listopada i odwrotnie."""
+    id_grudzien = _dodaj_fakture(
+        conn, tmp_path, numer="FV/2026/12/1", rok=2026, nr_w_roku=1, data="2026-12-05"
+    )
+    _dodaj_fakture(
+        conn, tmp_path, numer="FV/2026/11/1", rok=2026, nr_w_roku=2, data="2026-11-20"
+    )
+    _dodaj_zakup(conn, okres="2026-12", numer="FZ/2026/12/1")
+    _dodaj_zakup(conn, okres="2026-11", numer="FZ/2026/11/1")
+    jpk = tmp_path / "JPK_V7M_2026-12.xml"
+    jpk.write_bytes(b"<JPK_V7M>grudzien</JPK_V7M>")
+    _dodaj_deklaracje(conn, okres="2026-12", sciezka_xml=str(jpk))
+    return {"id_grudzien": id_grudzien, "jpk": jpk}
+
+
+def test_teka_zawiera_wlasciwy_okres_i_zostawia_wpis(
+    conn: sqlite3.Connection, cfg: Konfiguracja, grudzien: dict[str, object]
+) -> None:
+    wynik = uslugi_teka.zbuduj_teke_ksiegowa(
+        cfg, conn, rok=2026, miesiac=12, kontekst=kontekst_testowy()
+    )
+    assert wynik.braki == ()
+    with zipfile.ZipFile(wynik.sciezka_zip) as teka:
+        nazwy = teka.namelist()
+        assert nazwy == [
+            "faktury/FV_2026_12_1.xml",
+            "faktury/FV_2026_12_1.pdf",
+            "rejestry/rejestr-vat-sprzedaz-2026-12.csv",
+            "rejestry/rejestr-vat-zakup-2026-12.csv",
+            "jpk/JPK_V7M_2026-12.xml",
+            "spis.csv",
+        ]
+        spis = teka.read("spis.csv").decode("utf-8").strip().splitlines()
+        assert len(spis) == 6  # nagłówek + pięć plików
+        wiersz_jpk = next(
+            linia
+            for linia in spis
+            if linia.startswith("jpk/JPK_V7M_2026-12.xml,")
+        )
+        assert wiersz_jpk.endswith(
+            hashlib.sha256(Path(str(grudzien["jpk"])).read_bytes()).hexdigest()
+        )
+        csv_sprzedaz = teka.read(
+            "rejestry/rejestr-vat-sprzedaz-2026-12.csv"
+        ).decode("utf-8").strip().splitlines()
+        assert len(csv_sprzedaz) == 2  # nagłówek + grudniowa faktura
+        assert "2026-12" in csv_sprzedaz[1]
+        assert "2026-11" not in csv_sprzedaz[1]
+        csv_zakup = teka.read(
+            "rejestry/rejestr-vat-zakup-2026-12.csv"
+        ).decode("utf-8").strip().splitlines()
+        assert "2026-12" in csv_zakup[1]
+
+    wpisy = [
+        str(w["operacja"])
+        for w in conn.execute(
+            "SELECT operacja FROM dziennik_zdarzen ORDER BY id"
+        ).fetchall()
+    ]
+    assert wpisy == ["teka_ksiegowa"]
+    wiersz = conn.execute(
+        "SELECT dane_po FROM dziennik_zdarzen WHERE operacja = 'teka_ksiegowa'"
+    ).fetchone()
+    assert '"okres": "2026-12"' in str(wiersz["dane_po"])
+    assert "FV_2026_12_1.pdf" in str(wiersz["dane_po"])
+
+
+def test_listopad_ma_brak_jpk_a_nie_grudniowe_pliki(
+    conn: sqlite3.Connection, cfg: Konfiguracja, grudzien: dict[str, object]
+) -> None:
+    wynik = uslugi_teka.zbuduj_teke_ksiegowa(
+        cfg, conn, rok=2026, miesiac=11, kontekst=kontekst_testowy()
+    )
+    assert any("JPK_V7M za 2026-11" in brak for brak in wynik.braki)
+    with zipfile.ZipFile(wynik.sciezka_zip) as teka:
+        nazwy = teka.namelist()
+        assert "faktury/FV_2026_11_1.pdf" in nazwy
+        assert "faktury/FV_2026_12_1.pdf" not in nazwy
+        assert "rejestry/rejestr-vat-sprzedaz-2026-11.csv" in nazwy
+        assert not any(n.startswith("jpk/") for n in nazwy)
+
+
+def test_faktura_bez_pliku_wpada_do_brakow(
+    conn: sqlite3.Connection, cfg: Konfiguracja, grudzien: dict[str, object]
+) -> None:
+    conn.execute(
+        """
+        INSERT INTO faktura_sprzedazy
+            (numer, rok, nr_w_roku, data_wystawienia, nabywca_nip, nabywca_nazwa,
+             nabywca_adres, netto, vat, brutto, status)
+        VALUES ('FV/2026/12/2', 2026, 3, '2026-12-18', '2222222222',
+                'Nabywca Druga', 'ul. Testowa 2', '500.00', '115.00', '615.00',
+                'przyjeta')
+        """
+    )
+    conn.commit()
+    wynik = uslugi_teka.zbuduj_teke_ksiegowa(
+        cfg, conn, rok=2026, miesiac=12, kontekst=kontekst_testowy()
+    )
+    assert any("FV/2026/12/2" in brak and "XML" in brak for brak in wynik.braki)
+    assert any("FV/2026/12/2" in brak and "PDF" in brak for brak in wynik.braki)
+    with zipfile.ZipFile(wynik.sciezka_zip) as teka:
+        nazwy = teka.namelist()
+        assert "faktury/FV_2026_12_1.pdf" in nazwy
+        assert not any("FV_2026_12_2" in n for n in nazwy)
+
+
+def test_zly_miesiac_odmawia(conn: sqlite3.Connection, cfg: Konfiguracja) -> None:
+    for miesiac in (0, 13):
+        with pytest.raises(NieprawidloweDaneError):
+            uslugi_teka.zbuduj_teke_ksiegowa(
+                cfg, conn, rok=2026, miesiac=miesiac, kontekst=kontekst_testowy()
+            )
+
+
+def test_deklaracja_bez_pliku_na_dysku_wpada_do_brakow(
+    conn: sqlite3.Connection, cfg: Konfiguracja, grudzien: dict[str, object]
+) -> None:
+    Path(str(grudzien["jpk"])).unlink()
+    wynik = uslugi_teka.zbuduj_teke_ksiegowa(
+        cfg, conn, rok=2026, miesiac=12, kontekst=kontekst_testowy()
+    )
+    assert any("JPK_V7M za 2026-12" in brak for brak in wynik.braki)
+    with zipfile.ZipFile(wynik.sciezka_zip) as teka:
+        assert "jpk/JPK_V7M_2026-12.xml" not in teka.namelist()

@@ -78,6 +78,7 @@ daje im osobne, działające panele zamiast tylko je nazwać:
 from __future__ import annotations
 
 from datetime import date
+import re
 
 from PySide6.QtCore import QDate
 from PySide6.QtWidgets import (
@@ -123,6 +124,7 @@ _POL_POWIAZ = "dokumenty_powiaz"
 _POL_POROWNAJ = "dokumenty_porownaj"
 _POL_OZNACZ_DUP = "dokumenty_oznacz_duplikat"
 _POL_OZNACZ_NIE_DUP = "dokumenty_oznacz_nie_duplikat"
+_POL_TEKA = "dokumenty_teka"
 
 _KOLUMNY_PROBLEMOW = ("Priorytet", "Nr dokumentu", "Problem", "Działanie")
 _KOLUMNY_LEZACE = ("Stan", "Rodzaj", "Numer", "Kontrahent NIP", "Data dokumentu")
@@ -300,11 +302,20 @@ class EkranDokumenty(QWidget):
         self._pole_okres.setPlaceholderText("RRRR-MM")
         self._przycisk_pokaz = QPushButton("Pokaż")
         self._przycisk_pokaz.clicked.connect(self._pokaz)
+        self._przycisk_teka = QPushButton("Teka dla księgowej…")
+        self._przycisk_teka.setToolTip(
+            "Składa ZIP bieżącego okresu (faktury PDF+XML, rejestry VAT, "
+            "wygenerowany JPK_V7M) do dane/eksport i oddaje go do "
+            "przekazania księgowej. Zbiera dowody, niczego nie generuje "
+            "i niczego nie wysyła."
+        )
+        self._przycisk_teka.clicked.connect(self._teka)
 
         pasek_okres = QHBoxLayout()
         pasek_okres.addWidget(QLabel("Okres:"))
         pasek_okres.addWidget(self._pole_okres)
         pasek_okres.addWidget(self._przycisk_pokaz)
+        pasek_okres.addWidget(self._przycisk_teka)
         pasek_okres.addStretch()
 
         # ---: bramka kroku 1 (informacyjna, bez mutacji) ---
@@ -432,6 +443,7 @@ class EkranDokumenty(QWidget):
             _POL_POROWNAJ,
             _POL_OZNACZ_DUP,
             _POL_OZNACZ_NIE_DUP,
+            _POL_TEKA,
         ):
             router.zarejestruj(id_polecenia, self._blad)
 
@@ -516,6 +528,9 @@ class EkranDokumenty(QWidget):
         elif id_polecenia in (_POL_OZNACZ_DUP, _POL_OZNACZ_NIE_DUP):
             self._ustaw_zajety(False)
             self._pokaz()
+        elif id_polecenia == _POL_TEKA:
+            self._ustaw_zajety(False)
+            self._pokaz_wynik_teki(wynik)
 
     def _pokaz_stan(self, stan: StanRozliczenia) -> None:
         self._stan = stan
@@ -674,6 +689,7 @@ class EkranDokumenty(QWidget):
     def _ustaw_stan_przyciskow(self, zajety: bool = False) -> None:
         self._przycisk_pokaz.setEnabled(not zajety)
         self._pole_okres.setEnabled(not zajety)
+        self._przycisk_teka.setEnabled(not zajety)
         if zajety:
             self._przycisk_ustaw_date.setEnabled(False)
             self._przycisk_powiaz.setEnabled(False)
@@ -774,4 +790,37 @@ class EkranDokumenty(QWidget):
             para[0].id,
             para[1].id,
             opis=f"Oznaczenie dokumentów #{para[0].id}/#{para[1].id} jako różnych.",
+        )
+
+    def _teka(self) -> None:
+        """ZIP miesiąca dla księgowej — ten sam adapter co CLI `faktury teka`
+        i POST strony (`polecenia.zbuduj_teke_ksiegowa`). Okres bierze z pola
+        `RRRR-MM` tego ekranu; zły zapis odmawia TU komunikatem, bo adapter
+        bierze rok i miesiąc jako liczby i nie ma czego zlecać."""
+        okres = self._okres()
+        if okres is None:
+            return
+        dopasowanie = re.fullmatch(r"(\d{4})-(\d{2})", okres)
+        if dopasowanie is None:
+            QMessageBox.warning(
+                self, "Brak danych", f"Okres {okres!r} nie jest zapisem RRRR-MM."
+            )
+            return
+        self._ustaw_zajety(True)
+        self._kontekst.wyslij(
+            self._watek,
+            _POL_TEKA,
+            polecenia.zbuduj_teke_ksiegowa,
+            opis=f"Teka dla księgowej za {okres}.",
+            rok=int(dopasowanie.group(1)),
+            miesiac=int(dopasowanie.group(2)),
+        )
+
+    def _pokaz_wynik_teki(self, wynik) -> None:
+        braki = "".join(f"\n  brak: {b}" for b in wynik.braki)
+        QMessageBox.information(
+            self,
+            "Teka dla księgowej",
+            f"Gotowa: {wynik.sciezka_zip}\n"
+            f"Plików w ZIP: {len(wynik.pliki)} (ze spisem SHA-256).{braki}",
         )

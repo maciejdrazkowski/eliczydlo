@@ -1,0 +1,420 @@
+"""Wysyłka faktury e-mailem przez SMTP (`uslugi.mail`) — bez sieci.
+
+Transport jest wstrzykiwalny (`KlientSMTP`), więc każdy bieg jest na
+atrapie: żaden test tutaj nie łączy się z serwerem pocztowym. Dowód
+wysyłki to wpis `faktura_email_wyslana` w `dziennik_zdarzen` (a próby
+nieudanej broni `zapisz_probe`: po wycofaniu transakcji zostaje wpis
+`.nieudana`), i to pilnują testy — nie to, że funkcja coś zwróciła.
+"""
+
+from __future__ import annotations
+
+import smtplib
+import sqlite3
+from email.message import EmailMessage
+from pathlib import Path
+
+import pytest
+
+from eliczydlo.bledy import (
+    FakturyError,
+    KonfiguracjaError,
+    NieprawidloweDaneError,
+    SekretyError,
+)
+from eliczydlo.core import db
+from eliczydlo.core.config import Konfiguracja
+from eliczydlo.core.sekrety import wczytaj_haslo_smtp
+from eliczydlo.uslugi import mail as uslugi_mail
+from tests.conftest import NIP_TESTOWY, kontekst_testowy, oznacz_podmiot
+
+HASLO = "SEKRET-SMTP-123"
+OKRES = "2026-12"
+
+
+class AtrapaSMTP:
+    """Transport wstrzyknięty: zapamiętuje logowanie, list i koniec."""
+
+    def __init__(
+        self,
+        odrzuceni: dict[str, object] | None = None,
+        awaria: Exception | None = None,
+    ) -> None:
+        self.zalogowano: tuple[str, str] | None = None
+        self.wyslane: list[EmailMessage] = []
+        self.zakonczone = False
+        self._odrzuceni = odrzuceni or {}
+        self._awaria = awaria
+
+    def login(self, user: str, password: str) -> None:
+        self.zalogowano = (user, password)
+
+    def send_message(self, msg: EmailMessage) -> dict[str, object]:
+        if self._awaria is not None:
+            raise self._awaria
+        self.wyslane.append(msg)
+        return dict(self._odrzuceni)
+
+    def quit(self) -> tuple[int, bytes]:
+        self.zakonczone = True
+        return (221, b"bye")
+
+
+@pytest.fixture
+def conn(tmp_path: Path):
+    polaczenie = db.polacz(tmp_path / "test.db")
+    db.migruj(polaczenie)
+    oznacz_podmiot(polaczenie)
+    yield polaczenie
+    polaczenie.close()
+
+
+@pytest.fixture
+def cfg(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Konfiguracja:
+    """Hasło z poświadczenia systemd — ta droga sekretów jest czytelna
+    bez Windows (DPAPI odszyfrowuje tylko tam), więc happy path ma
+    pełny bieg offline."""
+    kredy = tmp_path / "creds"
+    kredy.mkdir()
+    (kredy / f"{NIP_TESTOWY}.haslo_smtp").write_bytes(HASLO.encode("utf-8"))
+    monkeypatch.setenv("CREDENTIALS_DIRECTORY", str(kredy))
+    return Konfiguracja(
+        katalog_glowny=tmp_path,
+        dane_surowe={
+            "firma": {"nazwa": "Testowa", "nip": NIP_TESTOWY, "forma_prawna": "jdg"},
+            "sekrety": {"zrodlo": "systemd-credentials"},
+            "mail": {
+                "host": "smtp.test.example",
+                "port": 587,
+                "nadawca": "firma@test.example",
+                "uzytkownik": "firma@test.example",
+                "bezpieczenstwo": "starttls",
+            },
+        },
+    )
+
+
+def _dodaj_fakture(
+    conn: sqlite3.Connection,
+    tmp_path: Path,
+    *,
+    numer: str = "FV/2026/2",
+    status: str = "przyjeta",
+    nr_ksef: str | None = "62850123-20261207-01234567890123456",
+    z_plikami: bool = True,
+) -> int:
+    """Faktura przyjęta w KSeF z plikami w katalogu tymczasowym."""
+    sciezka_xml = str(tmp_path / "faktura.xml") if z_plikami else None
+    sciezka_pdf = str(tmp_path / "faktura.pdf") if z_plikami else None
+    if z_plikami:
+        (tmp_path / "faktura.xml").write_bytes(b"<FA3>oryginal wyslany do KSeF</FA3>")
+        (tmp_path / "faktura.pdf").write_bytes(b"%PDF-1.4 wizualizacja")
+    id_faktury = int(
+        conn.execute(
+            """
+            INSERT INTO faktura_sprzedazy
+                (numer, rok, nr_w_roku, data_wystawienia, nabywca_nip, nabywca_nazwa,
+                 nabywca_adres, netto, vat, brutto, status, nr_ksef,
+                 sciezka_xml, sciezka_pdf)
+            VALUES (?, 2026, 2, '2026-12-07', '2222222222', 'Nabywca Sp. z o.o.',
+                    'ul. Testowa 1', '1000.00', '230.00', '1230.00', ?, ?,
+                    ?, ?)
+            """,
+            (numer, status, nr_ksef, sciezka_xml, sciezka_pdf),
+        ).lastrowid
+        or 0
+    )
+    conn.commit()
+    return id_faktury
+
+
+def _wpisy_dziennika(conn: sqlite3.Connection) -> list[str]:
+    return [
+        str(w["operacja"])
+        for w in conn.execute(
+            "SELECT operacja FROM dziennik_zdarzen ORDER BY id"
+        ).fetchall()
+    ]
+
+
+def _zalaczniki(msg: EmailMessage) -> dict[str, bytes]:
+    wynik: dict[str, bytes] = {}
+    for part in msg.walk():
+        if part.get_content_disposition() != "attachment":
+            continue
+        tresc = part.get_payload(decode=True)
+        wynik[part.get_filename() or ""] = tresc if isinstance(tresc, bytes) else b""
+    return wynik
+
+
+def test_wysyla_list_z_kompletem_i_zostawia_wpis(
+    conn: sqlite3.Connection, cfg: Konfiguracja, tmp_path: Path
+) -> None:
+    id_faktury = _dodaj_fakture(conn, tmp_path)
+    atrapa = AtrapaSMTP()
+
+    wynik = uslugi_mail.wyslij_fakture(
+        cfg,
+        conn,
+        faktura_id=id_faktury,
+        odbiorcy=("biuro@ksiegowa.example", "dup@ksiegowa.example", "biuro@ksiegowa.example"),
+        tresc="Prosze o oddelegowanie ksiegowania.",
+        kontekst=kontekst_testowy("test maila"),
+        klient=atrapa,
+    )
+
+    assert wynik.numer == "FV/2026/2"
+    assert wynik.odbiorcy == ("biuro@ksiegowa.example", "dup@ksiegowa.example")
+    assert wynik.zalaczniki == ("FV_2026_2.pdf", "FV_2026_2.xml")
+    assert atrapa.zalogowano == ("firma@test.example", HASLO)
+    assert atrapa.zakonczone is False  # transport wstrzyknięty zamyka wołający
+    assert len(atrapa.wyslane) == 1
+    msg = atrapa.wyslane[0]
+    assert msg["To"] == "biuro@ksiegowa.example, dup@ksiegowa.example"
+    assert msg["From"] == "firma@test.example"
+    assert msg["Subject"] == "Faktura FV/2026/2"
+    zalaczniki = _zalaczniki(msg)
+    assert zalaczniki["FV_2026_2.xml"] == b"<FA3>oryginal wyslany do KSeF</FA3>"
+    assert zalaczniki["FV_2026_2.pdf"] == b"%PDF-1.4 wizualizacja"
+    czesc_tekstowa = msg.get_body(preferencelist=("plain",))
+    assert czesc_tekstowa is not None
+    tresc = czesc_tekstowa.get_content().rstrip()
+    assert "Prosze o oddelegowanie ksiegowania." in tresc
+    assert "faktura FV/2026/2" in tresc
+    assert "62850123-20261207-01234567890123456" in tresc
+
+    wpisy = _wpisy_dziennika(conn)
+    assert wpisy == ["faktura_email_wyslana"]
+    wiersz = conn.execute(
+        "SELECT encja, encja_id, dane_po FROM dziennik_zdarzen "
+        "WHERE operacja = 'faktura_email_wyslana'"
+    ).fetchone()
+    assert wiersz["encja"] == "faktura_sprzedazy"
+    assert wiersz["encja_id"] == id_faktury
+    assert "biuro@ksiegowa.example" in str(wiersz["dane_po"])
+
+
+def test_bez_odbiorcow_odmawia_przed_polaczeniem(
+    conn: sqlite3.Connection, cfg: Konfiguracja, tmp_path: Path
+) -> None:
+    id_faktury = _dodaj_fakture(conn, tmp_path)
+    atrapa = AtrapaSMTP()
+    with pytest.raises(NieprawidloweDaneError):
+        uslugi_mail.wyslij_fakture(
+            cfg,
+            conn,
+            faktura_id=id_faktury,
+            odbiorcy=("   ", ""),
+            kontekst=kontekst_testowy(),
+            klient=atrapa,
+        )
+    assert atrapa.zalogowano is None
+    assert _wpisy_dziennika(conn) == []
+
+
+def test_zly_adres_odmawia(
+    conn: sqlite3.Connection, cfg: Konfiguracja, tmp_path: Path
+) -> None:
+    id_faktury = _dodaj_fakture(conn, tmp_path)
+    atrapa = AtrapaSMTP()
+    with pytest.raises(NieprawidloweDaneError):
+        uslugi_mail.wyslij_fakture(
+            cfg,
+            conn,
+            faktura_id=id_faktury,
+            odbiorcy=("brak-malpy.example",),
+            kontekst=kontekst_testowy(),
+            klient=atrapa,
+        )
+    assert atrapa.zalogowano is None
+
+
+def test_nieznana_faktura_odmawia(
+    conn: sqlite3.Connection, cfg: Konfiguracja
+) -> None:
+    atrapa = AtrapaSMTP()
+    with pytest.raises(NieprawidloweDaneError):
+        uslugi_mail.wyslij_fakture(
+            cfg,
+            conn,
+            faktura_id=999,
+            odbiorcy=("a@test.example",),
+            kontekst=kontekst_testowy(),
+            klient=atrapa,
+        )
+    assert atrapa.zalogowano is None
+
+
+@pytest.mark.parametrize("status", ["robocza", "odrzucona"])
+def test_szkic_i_odrzucona_nie_ida_mailem(
+    conn: sqlite3.Connection, cfg: Konfiguracja, tmp_path: Path, status: str
+) -> None:
+    id_faktury = _dodaj_fakture(conn, tmp_path, status=status)
+    atrapa = AtrapaSMTP()
+    with pytest.raises(FakturyError):
+        uslugi_mail.wyslij_fakture(
+            cfg,
+            conn,
+            faktura_id=id_faktury,
+            odbiorcy=("a@test.example",),
+            kontekst=kontekst_testowy(),
+            klient=atrapa,
+        )
+    assert atrapa.wyslane == []
+    assert _wpisy_dziennika(conn) == []
+
+
+def test_brak_pliku_pdf_odmawia_przed_polaczeniem(
+    conn: sqlite3.Connection, cfg: Konfiguracja, tmp_path: Path
+) -> None:
+    id_faktury = _dodaj_fakture(conn, tmp_path)
+    (tmp_path / "faktura.pdf").unlink()
+    atrapa = AtrapaSMTP()
+    with pytest.raises(FakturyError):
+        uslugi_mail.wyslij_fakture(
+            cfg,
+            conn,
+            faktura_id=id_faktury,
+            odbiorcy=("a@test.example",),
+            kontekst=kontekst_testowy(),
+            klient=atrapa,
+        )
+    assert atrapa.zalogowano is None
+    assert _wpisy_dziennika(conn) == []
+
+
+def test_odrzuceni_odbiorcy_sa_bledem_i_w_dzienniku(
+    conn: sqlite3.Connection, cfg: Konfiguracja, tmp_path: Path
+) -> None:
+    id_faktury = _dodaj_fakture(conn, tmp_path)
+    atrapa = AtrapaSMTP(odrzuceni={"zly@test.example": smtplib.SMTPException("550")})
+    with pytest.raises(FakturyError):
+        uslugi_mail.wyslij_fakture(
+            cfg,
+            conn,
+            faktura_id=id_faktury,
+            odbiorcy=("zly@test.example",),
+            kontekst=kontekst_testowy(),
+            klient=atrapa,
+        )
+    assert _wpisy_dziennika(conn) == ["faktura_email_wyslana.nieudana"]
+
+
+def test_awaria_transportu_zostawia_wpis_nieudana(
+    conn: sqlite3.Connection, cfg: Konfiguracja, tmp_path: Path
+) -> None:
+    id_faktury = _dodaj_fakture(conn, tmp_path)
+    atrapa = AtrapaSMTP(awaria=smtplib.SMTPException("timeout"))
+    with pytest.raises(FakturyError):
+        uslugi_mail.wyslij_fakture(
+            cfg,
+            conn,
+            faktura_id=id_faktury,
+            odbiorcy=("a@test.example",),
+            kontekst=kontekst_testowy(),
+            klient=atrapa,
+        )
+    assert _wpisy_dziennika(conn) == ["faktura_email_wyslana.nieudana"]
+
+
+def test_bez_hasla_odmawia(
+    conn: sqlite3.Connection, cfg: Konfiguracja, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    id_faktury = _dodaj_fakture(conn, tmp_path)
+    monkeypatch.setenv("CREDENTIALS_DIRECTORY", str(tmp_path / "pusty"))
+    (tmp_path / "pusty").mkdir()
+    atrapa = AtrapaSMTP()
+    with pytest.raises(KonfiguracjaError):
+        uslugi_mail.wyslij_fakture(
+            cfg,
+            conn,
+            faktura_id=id_faktury,
+            odbiorcy=("a@test.example",),
+            kontekst=kontekst_testowy(),
+            klient=atrapa,
+        )
+    assert atrapa.zalogowano is None
+    assert _wpisy_dziennika(conn) == []
+
+
+def test_jawne_haslo_w_secrets_nie_jest_czytane(tmp_path: Path) -> None:
+    """Hasło SMTP nie ma jawnego klucza zapasowego (patrz
+    `core.sekrety.wczytaj_haslo_smtp`): wpis pisany ręcznie nie może
+    zacząć działać po cichu."""
+    katalog = tmp_path / "sekrety" / NIP_TESTOWY
+    katalog.mkdir(parents=True)
+    (katalog / "secrets.toml").write_bytes(
+        b"[mail]\nhaslo_smtp = 'JAWNE'\n"
+    )
+    cfg = Konfiguracja(
+        katalog_glowny=tmp_path,
+        dane_surowe={
+            "firma": {"nazwa": "Testowa", "nip": NIP_TESTOWY},
+            "sekrety": {"zrodlo": "dpapi", "katalog": str(tmp_path / "sekrety")},
+        },
+    )
+    assert wczytaj_haslo_smtp(cfg) is None
+
+
+def test_poswiadczenie_z_znakiem_nowej_linii_odmawia(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    kredy = tmp_path / "creds"
+    kredy.mkdir()
+    (kredy / f"{NIP_TESTOWY}.haslo_smtp").write_bytes(b"haslo\n")
+    monkeypatch.setenv("CREDENTIALS_DIRECTORY", str(kredy))
+    cfg = Konfiguracja(
+        katalog_glowny=tmp_path,
+        dane_surowe={
+            "firma": {"nazwa": "Testowa", "nip": NIP_TESTOWY},
+            "sekrety": {"zrodlo": "systemd-credentials"},
+        },
+    )
+    with pytest.raises(SekretyError):
+        wczytaj_haslo_smtp(cfg)
+
+
+def test_brak_sekcji_mail_odmawia(conn: sqlite3.Connection, tmp_path: Path) -> None:
+    id_faktury = _dodaj_fakture(conn, tmp_path)
+    cfg = Konfiguracja(
+        katalog_glowny=tmp_path,
+        dane_surowe={
+            "firma": {"nazwa": "Testowa", "nip": NIP_TESTOWY, "forma_prawna": "jdg"},
+            "sekrety": {"zrodlo": "systemd-credentials"},
+        },
+    )
+    atrapa = AtrapaSMTP()
+    with pytest.raises(KonfiguracjaError):
+        uslugi_mail.wyslij_fakture(
+            cfg,
+            conn,
+            faktura_id=id_faktury,
+            odbiorcy=("a@test.example",),
+            kontekst=kontekst_testowy(),
+            klient=atrapa,
+        )
+    assert atrapa.zalogowano is None
+
+
+def test_zle_bezpieczenstwo_odmawia(
+    conn: sqlite3.Connection, cfg: Konfiguracja, tmp_path: Path
+) -> None:
+    id_faktury = _dodaj_fakture(conn, tmp_path)
+    zla = Konfiguracja(
+        katalog_glowny=cfg.katalog_glowny,
+        dane_surowe={
+            **cfg.dane_surowe,
+            "mail": {**cfg.dane_surowe["mail"], "bezpieczenstwo": "brak"},
+        },
+    )
+    atrapa = AtrapaSMTP()
+    with pytest.raises(KonfiguracjaError):
+        uslugi_mail.wyslij_fakture(
+            zla,
+            conn,
+            faktura_id=id_faktury,
+            odbiorcy=("a@test.example",),
+            kontekst=kontekst_testowy(),
+            klient=atrapa,
+        )
+    assert atrapa.zalogowano is None

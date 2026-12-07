@@ -33,11 +33,12 @@ from tests import test_parytet_cli as parytet
 
 Klucz = tuple[str, str]
 
-#: Argumenty adapterów, których kolejka świadomie nie przyjmuje: klient
-#: HTTP i zegar (`teraz`) wstrzykiwane w testach; worker bierze zegar
-#: systemowy. (Kwotę kolejka przyjmuje jako napis typu `kwota`, a dane
-#: faktury jako napisy formularza — `faktura_wystaw`.)
-_ARGUMENTY_POZA_KOLEJKA = frozenset({"client", "http", "teraz"})
+#: Argumenty adapterów, których kolejka świadomie nie przyjmuje: klient HTTP
+#: i SMTP oraz zegar (`teraz`) wstrzykiwane w testach; worker bierze zegar
+#: systemowy, a połączenie SMTP buduje sama usługa. (Kwotę kolejka przyjmuje
+#: jako napis typu `kwota`, a dane faktury jako napisy formularza —
+#: `faktura_wystaw`.)
+_ARGUMENTY_POZA_KOLEJKA = frozenset({"client", "http", "klient", "teraz"})
 
 #: Adaptery sieciowe wołane przez okno z gotowym wywołaniem zwrotnym, którego
 #: JSON nie unosi (`wystaw_fakture` dostaje `zbuduj_dane`). Przez kolejkę
@@ -69,6 +70,15 @@ def _krok(klucz: Klucz) -> tuple[str | None, tuple[Klucz, ...]]:
             and cel.value.id == "httpx"
         ):
             znacznik = znacznik or f"httpx.{cel.attr}"
+        if (
+            isinstance(cel, ast.Attribute)
+            and isinstance(cel.value, ast.Name)
+            and cel.value.id == "smtplib"
+        ):
+            # SMTP jest połączeniem sieciowym jak httpx: bez tego znacznika
+            # adapter e-maila wyglądałby na lokalny i kolejka nie żądałaby
+            # dla niego rodzaju.
+            znacznik = znacznik or f"smtplib.{cel.attr}"
         nazwa = cel.attr if isinstance(cel, ast.Attribute) else getattr(cel, "id", "")
         if nazwa == "_rclone_uruchom":
             znacznik = znacznik or "rclone"
@@ -115,6 +125,7 @@ def _adaptery_sieciowe() -> dict[str, str]:
 def test_detektor_widzi_siec_tam_gdzie_plan_i_nie_widzi_jej_w_operacji_lokalnej():
     sieciowe = _adaptery_sieciowe()
     assert {"wykonaj_ksef_pull", "wyslij_jpk_v7m", "wyslij_kopie_do_celow"} <= set(sieciowe)
+    assert "wyslij_fakture_email" in sieciowe
     assert "rozstrzygnij_probe_ksef_recznie" not in sieciowe
     assert "zamknij_miesiac" not in sieciowe
 

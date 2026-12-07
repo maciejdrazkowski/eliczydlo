@@ -134,4 +134,14 @@
   <p class="pusty-stan"><svg class="ikona" aria-hidden="true"><use href="{{ statyka('ikony.svg') }}#ok"/></svg>Brak możliwych duplikatów do rozstrzygnięcia w {{ okres }}.</p>
   {% endif %}
 </section>
+
+<section aria-labelledby="naglowek-teka">
+  <div class="karta-naglowek"><h2 id="naglowek-teka"><svg class="ikona" aria-hidden="true"><use href="{{ statyka('ikony.svg') }}#archiwum"/></svg>Teka dla księgowej ({{ okres }})</h2></div>
+  <p class="pusty-stan">ZIP miesiąca: faktury sprzedaży i zakupu (PDF+XML), rejestry VAT za okres i wygenerowany JPK_V7M. Zbiera to, co już jest w programie, niczego nie generuje i niczego nie wysyła.</p>
+  <form method="post" action="/dokumenty/teka?okres={{ okres }}">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <input type="hidden" name="token_operacji" value="{{ token_teka }}">
+    <button type="submit" class="drugorzedny">Pobierz tekę za {{ okres }}</button>
+  </form>
+</section>
 {% endblock %}

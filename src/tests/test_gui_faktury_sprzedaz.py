@@ -22,13 +22,16 @@ from decimal import Decimal
 import httpx
 import pytest
 from PySide6.QtCore import Qt
-from PySide6.QtWidgets import QDialog, QDialogButtonBox, QLabel
+from PySide6.QtWidgets import QDialog, QDialogButtonBox, QLabel, QMessageBox
 
 from eliczydlo.core import db
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.faktury import numeracja
 from eliczydlo.faktury.model import Sumy
 from eliczydlo.gui import kreator_faktury as kreator_modul
+from eliczydlo.gui import polecenia
+from eliczydlo.gui.screens import faktury_sprzedaz as ekran_modul
+from eliczydlo.uslugi.mail import WynikWysylkiMaila
 from eliczydlo.gui.dialogi_faktury import Modal9aDialog, PotwierdzenieWysylkiDialog
 from eliczydlo.gui.kreator_faktury import KreatorFakturyDialog
 from eliczydlo.gui.screens.faktury_sprzedaz import EkranFakturySprzedazy
@@ -1159,3 +1162,104 @@ def test_wiersz_z_cena_i_bez_nazwy_to_odmowa_nie_ciche_pominiecie(
 
     assert len(ostrzezenia) == 1
     assert "Pozycja 2, pole „nazwa”" in ostrzezenia[0][1]
+
+
+# --- wysyłka faktury e-mailem --------------------------------------------
+
+
+def test_przycisk_email_zleca_adapter_z_dialogu_i_pokazuje_dowod(
+    qtbot, watek_gotowy, pomost_zadan, monkeypatch
+):
+    """Przycisk „Wyślij e-mailem…" idzie PRAWDZIWĄ drogą okna
+    (`EkranFakturySprzedazy` -> `WatekBazy` -> `gui.polecenia
+    .wyslij_fakture_email`) — ten sam adapter, co CLI `faktury email`
+    i POST `/faktury-sprzedaz/{id}/email`. Sieci tu nie ma: adapter jest
+    atrapą, a test dowodzi ZLECENIA (id faktury, odbiorcy, treść) i
+    komunikatu z dowodem, nie wysyłki SMTP."""
+    cfg, watek = watek_gotowy
+    conn = watek.conn
+    conn.row_factory = sqlite3.Row
+    faktura_id = _zasiej_fakture_bez_ksiag(conn)
+
+    stan = StanAplikacji(rok_domyslny=2026, srodowisko_domyslne="test")
+    ekran = EkranFakturySprzedazy(cfg, watek, stan)
+    qtbot.addWidget(ekran)
+    _odswiez_i_poczekaj(qtbot, pomost_zadan, ekran)
+
+    # Bez zaznaczenia przycisk jest wyłączony — nie wiadomo, czego dotyczy.
+    assert ekran._przycisk_email.isEnabled() is False
+    ekran._tabela.selectRow(0)
+    assert ekran._przycisk_email.isEnabled() is True
+
+    zlecenia: dict[str, object] = {}
+
+    def atrapa(cfg_, conn_, id_faktury, *, kontekst, odbiorcy, tresc=None, klient=None):
+        zlecenia["id"] = id_faktury
+        zlecenia["odbiorcy"] = odbiorcy
+        zlecenia["tresc"] = tresc
+        zlecenia["kontekst"] = kontekst
+        return WynikWysylkiMaila(
+            numer="FV/1/2026", odbiorcy=odbiorcy, zalaczniki=("FV_1_2026.pdf", "FV_1_2026.xml")
+        )
+
+    monkeypatch.setattr(polecenia, "wyslij_fakture_email", atrapa)
+    monkeypatch.setattr(
+        ekran_modul.WyslijFaktureMailaDialog,
+        "exec",
+        lambda self: QDialog.DialogCode.Accepted,
+    )
+    monkeypatch.setattr(
+        ekran_modul.WyslijFaktureMailaDialog,
+        "odbiorcy",
+        lambda self: ("nabywca@example.test",),
+    )
+    monkeypatch.setattr(
+        ekran_modul.WyslijFaktureMailaDialog, "tresc", lambda self: "Proszę o potwierdzenie"
+    )
+    komunikaty = []
+    monkeypatch.setattr(
+        QMessageBox,
+        "information",
+        lambda *a, **k: komunikaty.append(a) or QMessageBox.StandardButton.Ok,
+    )
+
+    with qtbot.waitSignal(pomost_zadan.wynik_gotowy, timeout=10000):
+        ekran._przycisk_email.click()
+
+    assert zlecenia["id"] == faktura_id
+    assert zlecenia["odbiorcy"] == ("nabywca@example.test",)
+    assert zlecenia["tresc"] == "Proszę o potwierdzenie"
+    # wynik wrócił na właściwy podmiot (zapadka `przyjmij`), komunikat pokazał dowód
+    assert len(komunikaty) == 1 and "FV/1/2026" in komunikaty[0][2]
+    assert ekran._przycisk_email.isEnabled() is True
+
+
+def test_anulowanie_dialogu_emaila_nie_zleca_niczego(
+    qtbot, watek_gotowy, pomost_zadan, monkeypatch
+):
+    cfg, watek = watek_gotowy
+    conn = watek.conn
+    conn.row_factory = sqlite3.Row
+    _zasiej_fakture_bez_ksiag(conn)
+
+    stan = StanAplikacji(rok_domyslny=2026, srodowisko_domyslne="test")
+    ekran = EkranFakturySprzedazy(cfg, watek, stan)
+    qtbot.addWidget(ekran)
+    _odswiez_i_poczekaj(qtbot, pomost_zadan, ekran)
+    ekran._tabela.selectRow(0)
+
+    monkeypatch.setattr(
+        ekran_modul.WyslijFaktureMailaDialog,
+        "exec",
+        lambda self: QDialog.DialogCode.Rejected,
+    )
+    zlecenia: list[object] = []
+    monkeypatch.setattr(
+        polecenia,
+        "wyslij_fakture_email",
+        lambda *a, **k: zlecenia.append((a, k)),
+    )
+
+    ekran._przycisk_email.click()
+
+    assert zlecenia == []

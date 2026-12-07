@@ -112,6 +112,18 @@ base_url = "https://api-test.ksef.mf.gov.pl/api/v2"
 [ksef.srodowiska.prod]
 base_url = "https://api.ksef.mf.gov.pl/api/v2"
 
+[mail]
+# Serwer poczty wychodzącej dla wysyłki faktury e-mailem (`faktury email`). Wysyłka działa
+# WYŁĄCZNIE na polecenie. Hasło konta nie leży w configu: na serwerze zaszyfruj je jako
+# poświadczenie systemd <NIP>.haslo_smtp (printf '%s' 'HASLO' | systemd-creds encrypt
+# --with-key=host --name=<NIP>.haslo_smtp - /etc/eliczydlo/creds/<NIP>.haslo_smtp.cred),
+# patrz core/sekrety.py. Do sekcji [sekrety] zrodlo = "systemd-credentials".
+host = "smtp.kowalski.example"
+port = 587
+nadawca = "jan@kowalski.example"     # adres, z którego idzie poczta
+uzytkownik = "jan@kowalski.example"  # login konta pocztowego
+bezpieczenstwo = "starttls"          # "starttls" (zwykle port 587) albo "ssl" (zwykle port 465)
+
 [backup]
 # Zrzuty lokalne poza gitem i poza 20_BIEZACE. rclone z pakietu systemu (/usr/bin), config przez RCLONE_CONFIG
 # (kopia robocza w prywatnym /tmp unitu, oryginał /etc/eliczydlo/rclone.conf, docs/INSTALACJA-SERWERA.md).

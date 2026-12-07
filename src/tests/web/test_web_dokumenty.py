@@ -10,7 +10,9 @@ zielony (`git grep MUTACJA-DOWOD` wskazuje wyłącznie ten opis).
 
 from __future__ import annotations
 
+import io
 import re
+import zipfile
 from datetime import date
 from decimal import Decimal
 
@@ -231,3 +233,38 @@ def test_porownanie_pokazuje_te_same_pola_co_adapter(klient, csrf_sesji, baza_ks
     assert ", ".join(wynik.roznice) in odp.text
     assert ", ".join(wynik.zgodne_pola) in odp.text
     assert klient.get("/dokumenty/porownanie?a=x&b=1").status_code == 400
+
+
+# --- teka dla księgowej ---------------------------------------------------
+
+
+@pokrywa_mutacje("zbuduj_teke_ksiegowa")
+@DWA_TORY
+def test_teka_ze_strony_to_zip_adaptera_z_spisem_i_jednym_wpisem_w_dzienniku(
+    klient, csrf_sesji, ustawienia, baza_ksiegowa, forma_prawna
+):
+    przed = _liczba(ustawienia, "SELECT count(*) FROM dziennik_zdarzen WHERE operacja = 'teka_ksiegowa'")
+
+    pierwszy = klient.post(f"/dokumenty/teka?okres={OKRES}", data={"csrf": csrf_sesji, "token_operacji": TOKEN})
+    drugi = klient.post(f"/dokumenty/teka?okres={OKRES}", data={"csrf": csrf_sesji, "token_operacji": TOKEN})
+
+    assert pierwszy.status_code == drugi.status_code == 200, pierwszy.text
+    assert pierwszy.headers["content-disposition"].startswith("attachment")
+    # Odpowiedź to bajty tego samego pliku, który leży w dane/eksport;
+    # powtórka na tym samym tokenie nie generuje ZIP-a drugi raz.
+    na_dysku = ustawienia.cfg.sciezka("eksport") / f"teka-ksiegowa-{OKRES}.zip"
+    assert na_dysku.is_file()
+    with zipfile.ZipFile(io.BytesIO(pierwszy.content)) as odpowiedz:
+        nazwy = odpowiedz.namelist()
+    assert "spis.csv" in nazwy
+    assert drugi.content == pierwszy.content
+    po = _liczba(ustawienia, "SELECT count(*) FROM dziennik_zdarzen WHERE operacja = 'teka_ksiegowa'")
+    assert po == przed + 1
+
+
+def test_teka_zly_okres_to_400_bez_pliku_i_bez_dziennika(klient, csrf_sesji, ustawienia):
+    for zly in ("2026-13", "abc", ""):
+        odp = klient.post(f"/dokumenty/teka?okres={zly}", data={"csrf": csrf_sesji, "token_operacji": TOKEN})
+        assert odp.status_code == 400, (zly, odp.text)
+    assert _liczba(ustawienia, "SELECT count(*) FROM dziennik_zdarzen WHERE operacja = 'teka_ksiegowa'") == 0
+    assert not list(ustawienia.cfg.sciezka("eksport").glob("teka-ksiegowa-*.zip"))
