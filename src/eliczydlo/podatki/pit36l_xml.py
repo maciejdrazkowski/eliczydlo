@@ -28,8 +28,6 @@ powstaje (`podatki.zeznanie_nieobslugiwane`, nigdy cichy zerowy wpis):
   przychodu i kosztów zbycia, których silnik roczny nie rozdziela) — odmowa
   dotyczy tylko środków trwałych z ewidencji, resztę zbyć (wyposażenie,
   sprzedaż zaksięgowana ręcznie) sprawdza wydruk kontrolny pytaniem;
-* suma miesięcznych zaliczek należnych różna od zaliczki narastającej za
-  grudzień (miesiąc ze stratą — poz. 32 i 115 musiałyby się różnić);
 * zaliczka zapłacona z groszami (poz. 103–136 są w pełnych złotych).
 
 Pomijane, bo program ich nie prowadzi (pozycje opcjonalne w schemacie):
@@ -221,13 +219,13 @@ def pozycje(
 
     suma_naleznych = sum((z.nalezna for z in zaliczki), _ZERO)
     suma_zaplaconych = sum((z.zaplacona for z in zaliczki), _ZERO)
+    # Niezmiennik, nie warunek danych: suma miesięcznych zaliczek należnych
+    # i zaliczka należna narastająco za grudzień są liczone tą samą sumą z
+    # `deklaracja.wylicz_narastajaco` (art. 44 ust. 3f), więc różnica to błąd.
     if suma_naleznych != dane.zaliczki_nalezne_rocznie:
-        raise PodatkiError(
-            f"Suma miesięcznych zaliczek należnych ({suma_naleznych} zł) różni się "
-            f"od zaliczki narastającej za grudzień ({dane.zaliczki_nalezne_rocznie} "
-            "zł) — zwykle przez miesiąc ze stratą. Poz. 32 („Należna zaliczka”) i "
-            "poz. 115 („Razem należna zaliczka”) musiałyby się wtedy różnić, a "
-            "objaśnienia wzoru tego nie rozstrzygają. Złóż zeznanie ręcznie.", kod="podatki.zeznanie_nieobslugiwane"
+        raise AssertionError(
+            f"suma miesięcznych zaliczek należnych {suma_naleznych} ≠ zaliczki "
+            f"należne za rok {dane.zaliczki_nalezne_rocznie}"
         )
     if suma_zaplaconych != dane.zaliczki_zaplacone_rocznie:
         raise PodatkiError(

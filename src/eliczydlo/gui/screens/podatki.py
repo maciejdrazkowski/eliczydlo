@@ -1292,7 +1292,7 @@ class EkranPodatki(QWidget):
         )
         self._etykieta_odliczenie.setText(f"{formatuj_kwote(dane.odliczenie_skladki_zdrowotnej)} zł")
         self._etykieta_zaliczka_narastajaco.setText(f"{formatuj_kwote(w.zaliczka_narastajaco)} zł")
-        self._etykieta_zaliczka_zaplacona.setText(f"{formatuj_kwote(w.zaliczka_zaplacona_wczesniej)} zł")
+        self._etykieta_zaliczka_zaplacona.setText(f"{formatuj_kwote(w.zaliczki_nalezne_wczesniej)} zł")
         self._etykieta_zaliczka_do_zaplaty.setText(f"<b>{formatuj_kwote(w.zaliczka_biezaca)} zł</b>")
         self._etykieta_mikrorachunek.setText(
             "Wpłata: przelew na mikrorachunek podatkowy (generowany na podatki.gov.pl "

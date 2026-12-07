@@ -107,6 +107,11 @@ class WynikMiesiaca:
     skladka_zdrowotna_narastajaco: Decimal
     zaliczka_narastajaco: Decimal
     zaliczka_biezaca: Decimal
+    #: Suma zaliczek NALEŻNYCH za miesiące przed `miesiac` (art. 44 ust. 3f
+    #: ustawy o PIT). Każda zaliczka miesięczna jest nieujemna, więc miesiąc
+    #: ze stratą nie zmniejsza tej sumy poniżej zera: nadpłata z niego zostaje
+    #: w sumie i obniża zaliczki kolejnych miesięcy.
+    zaliczki_nalezne_wczesniej: Decimal
     #: Składka zdrowotna FAKTYCZNIE zapłacona (rejestr `podatki.wplaty`),
     #: liczona KASOWO: dzień obciążenia rachunku w tym roku podatkowym, nie
     #: później niż koniec `miesiac`. To ta wielkość — a nie należna —
@@ -136,15 +141,12 @@ class WynikMiesiaca:
     dochod_podstawy_skladki: Decimal
 
     @property
-    def zaliczka_zaplacona_wczesniej(self) -> Decimal:
-        """Zaliczka zapłacona w poprzednich miesiącach roku = zaliczka
-        narastająco - zaliczka bieżąca. Wydzielona jako właściwość (nie
-        osobne pole liczone w `wylicz_narastajaco`), żeby GUI 
-        nie musiało odejmować dwóch `Decimal` samo, żeby pokazać tę samą
-        wartość, jaką `generuj_wydruk` niżej wpisuje wprost do wydruku
-        (GUI podaje/odbiera napisy albo gotowe
-        struktury, nigdy nie liczy)."""
-        return self.zaliczka_narastajaco - self.zaliczka_biezaca
+    def zaliczki_nalezne_narastajaco(self) -> Decimal:
+        """Suma zaliczek należnych od początku roku do `miesiac` włącznie:
+        to wielkość, którą zeznanie roczne wpisuje jako należne zaliczki.
+        Właściwość, nie pole, żeby GUI nie dodawało dwóch `Decimal` samo
+        (GUI podaje/odbiera napisy albo gotowe struktury, nigdy nie liczy)."""
+        return self.zaliczki_nalezne_wczesniej + self.zaliczka_biezaca
 
 
 def _zakres_miesiecy(od: str, do: str) -> list[str]:
@@ -575,7 +577,7 @@ def wylicz_narastajaco(
     koszty_narastajaco = Decimal("0")
     skladka_narastajaco = Decimal("0")
     skladka_narastajaco_poprzednia = Decimal("0")
-    zaliczka_narastajaco_poprzednia = Decimal("0")
+    suma_naleznych_poprzednich = Decimal("0")
     miesiac_poprzedni: str | None = None
     wynik_docelowy: WynikMiesiaca | None = None
 
@@ -638,8 +640,12 @@ def wylicz_narastajaco(
                 stawka_pit=modul.PIT_LINIOWY_STAWKA,
                 limit_odliczenia_roczny=modul.SKLADKA_ZDROWOTNA_LIMIT_ODLICZENIA_ROCZNY,
             )
+        # Art. 44 ust. 3f: zaliczka za miesiąc to różnica między podatkiem
+        # narastająco a SUMĄ NALEŻNYCH zaliczek za poprzednie miesiące, nie między
+        # dwoma podatkami narastająco. Miesiąc ze stratą daje różnicę ujemną,
+        # a zaliczka nie bywa ujemna: wtedy 0, a nadpłata zostaje w sumie.
         zaliczka_biezaca = max(
-            zaliczka_narastajaco_calk - zaliczka_narastajaco_poprzednia, Decimal("0")
+            zaliczka_narastajaco_calk - suma_naleznych_poprzednich, Decimal("0")
         )
 
         if miesiac == miesiac_docelowy:
@@ -663,7 +669,7 @@ def wylicz_narastajaco(
                     Decimal("0"),
                 )
                 zaleglosc_zaliczek = max(
-                    zaliczka_narastajaco_poprzednia
+                    suma_naleznych_poprzednich
                     - wplaty.suma_zaplacona_za_okresy_do(
                         conn,
                         rodzaj=wplaty.RODZAJ_ZALICZKA_PIT,
@@ -685,6 +691,7 @@ def wylicz_narastajaco(
                 skladka_zdrowotna_narastajaco=skladka_narastajaco,
                 zaliczka_narastajaco=zaliczka_narastajaco_calk,
                 zaliczka_biezaca=zaliczka_biezaca,
+                zaliczki_nalezne_wczesniej=suma_naleznych_poprzednich,
                 skladka_zdrowotna_zaplacona_narastajaco=skladka_zaplacona_narastajaco,
                 zaliczki_zaplacone_narastajaco=wplaty.suma_zaplacona_za_okresy_do(
                     conn,
@@ -698,7 +705,7 @@ def wylicz_narastajaco(
                 dochod_podstawy_skladki=dochod_podstawy,
             )
 
-        zaliczka_narastajaco_poprzednia = zaliczka_narastajaco_calk
+        suma_naleznych_poprzednich += zaliczka_biezaca
         skladka_narastajaco_poprzednia = skladka_narastajaco
         miesiac_poprzedni = miesiac
 
@@ -871,7 +878,7 @@ wypełnienia deklaracji.
 | Składka zdrowotna ZAPŁACONA (ewidencja wpłat, wg dnia przelewu) | {w.skladka_zdrowotna_zaplacona_narastajaco} zł |
 | Odliczenie składki zdrowotnej (limit roczny {modul.SKLADKA_ZDROWOTNA_LIMIT_ODLICZENIA_ROCZNY} zł) | {obliczenia.odliczenie_skladki_zdrowotnej(w.skladka_zdrowotna_zaplacona_narastajaco, limit_roczny=modul.SKLADKA_ZDROWOTNA_LIMIT_ODLICZENIA_ROCZNY)} zł |
 | Zaliczka narastająco ({modul.PIT_LINIOWY_STAWKA * 100}%, zaokrąglona do pełnych zł) | {w.zaliczka_narastajaco} zł |
-| Zaliczka należna za poprzednie miesiące | {w.zaliczka_zaplacona_wczesniej} zł |
+| Zaliczka należna za poprzednie miesiące | {w.zaliczki_nalezne_wczesniej} zł |
 | Zaliczki ZAPŁACONE za okresy do {w.miesiac} (ewidencja wpłat) | {w.zaliczki_zaplacone_narastajaco} zł |
 | **Zaliczka do zapłaty za {w.miesiac}** | **{w.zaliczka_biezaca} zł** |
 

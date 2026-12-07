@@ -686,13 +686,15 @@ def test_profil_kwartalny_nie_wylacza_miesiecznych_obowiazkow_kpir(tmp_path, con
     assert ("Składka zdrowotna", "2026-08") in _klucze(wynik, "wpłata")
 
 
-def _zaliczka_narastajaco(monkeypatch, tabela: dict[str, str]) -> None:
-    """Podstawia podatek narastająco z `tabela` (okres -> kwota, brak = 0).
-    Wpłaty i próg liczy prawdziwa usługa na prawdziwej ewidencji."""
+def _nalezne_narastajaco(monkeypatch, tabela: dict[str, str]) -> None:
+    """Podstawia sumę zaliczek NALEŻNYCH narastająco z `tabela` (okres -> kwota,
+    brak = 0). Art. 44 ust. 3f: suma nie maleje z miesiąca na miesiąc, więc
+    wartości w tabeli też nie maleją. Wpłaty i próg liczy prawdziwa usługa na
+    prawdziwej ewidencji."""
 
     def dane(cfg, conn, okres):
         return SimpleNamespace(wynik=SimpleNamespace(skladka_zdrowotna=Decimal("0"),
-                zaliczka_narastajaco=Decimal(tabela.get(okres, "0")),
+                zaliczki_nalezne_narastajaco=Decimal(tabela.get(okres, "0")),
             )
         )
 
@@ -709,7 +711,7 @@ def _pozycje_zaliczki_wszystkie(wynik: uslugi_zaleglosci.Zaleglosci,
     return [z for z in wynik.pozycje if z.obowiazek.startswith("Zaliczka PIT")]
 
 
-# Art. 44 ust. 15 ustawy o PIT: różnica (podatek narastająco minus zaliczki
+# Art. 44 ust. 15 ustawy o PIT: różnica (suma zaliczek należnych minus zaliczki
 # wpłacone od początku roku) do 1000 zł włącznie nie podlega wpłacie, powyżej
 # — cała różnica. Jedna pozycja na rok, bez podwójnego liczenia.
 DZIS_PO_DWOCH = date(2026, 10, 1)  # po terminie tylko zaliczki za 07 i 08
@@ -718,7 +720,7 @@ DZIS_PO_DWOCH = date(2026, 10, 1)  # po terminie tylko zaliczki za 07 i 08
 def test_zaliczka_do_1000_zl_narastajaco_nie_jest_zalegla(tmp_path, conn, monkeypatch):
     cfg = _cfg(tmp_path)
     _profile_vat_od_wrzesnia(conn)
-    _zaliczka_narastajaco(monkeypatch, {"2026-07": "300", "2026-08": "600", "2026-09": "900"})
+    _nalezne_narastajaco(monkeypatch, {"2026-07": "300", "2026-08": "600", "2026-09": "900"})
 
     wynik = uslugi_zaleglosci.zaleglosci(cfg, conn, dzisiaj=DZIS)
 
@@ -729,7 +731,7 @@ def test_zaliczka_powyzej_1000_zl_narastajaco_to_cala_roznica(tmp_path, conn, mo
     cfg = _cfg(tmp_path)
     _profile_vat_od_wrzesnia(conn)
     # 1000 zł w sierpniu to jeszcze brak zaległości (próg włącznie).
-    _zaliczka_narastajaco(monkeypatch, {"2026-07": "500", "2026-08": "1000", "2026-09": "1500"})
+    _nalezne_narastajaco(monkeypatch, {"2026-07": "500", "2026-08": "1000", "2026-09": "1500"})
 
     pozycje = _pozycje_zaliczki(uslugi_zaleglosci.zaleglosci(cfg, conn, dzisiaj=DZIS))
 
@@ -743,7 +745,7 @@ def test_zaliczka_powyzej_1000_zl_narastajaco_to_cala_roznica(tmp_path, conn, mo
 def test_zaliczka_dwa_miesiace_po_800_to_jedna_pozycja_1600(tmp_path, conn, monkeypatch):
     cfg = _cfg(tmp_path)
     _profile_vat_od_wrzesnia(conn)
-    _zaliczka_narastajaco(monkeypatch, {"2026-07": "800", "2026-08": "1600"})
+    _nalezne_narastajaco(monkeypatch, {"2026-07": "800", "2026-08": "1600"})
 
     pozycje = _pozycje_zaliczki(uslugi_zaleglosci.zaleglosci(cfg, conn, dzisiaj=DZIS_PO_DWOCH))
 
@@ -753,7 +755,7 @@ def test_zaliczka_dwa_miesiace_po_800_to_jedna_pozycja_1600(tmp_path, conn, monk
 def test_zaliczka_ciag_nie_liczy_tej_samej_zlotowki_dwa_razy(tmp_path, conn, monkeypatch):
     cfg = _cfg(tmp_path)
     _profile_vat_od_wrzesnia(conn)
-    _zaliczka_narastajaco(monkeypatch, {"2026-07": "800", "2026-08": "1600", "2026-09": "2400"})
+    _nalezne_narastajaco(monkeypatch, {"2026-07": "800", "2026-08": "1600", "2026-09": "2400"})
 
     pozycje = _pozycje_zaliczki(uslugi_zaleglosci.zaleglosci(cfg, conn, dzisiaj=DZIS))
 
@@ -777,7 +779,7 @@ def test_zaliczka_wplata_po_terminie_zmniejsza_zaleglosc_ale_jej_nie_zdejmuje(tm
     # 25.09 nie cofa obowiązku — zalega 900 zł, mimo że 900 <= 1000.
     cfg = _cfg(tmp_path)
     _profile_vat_od_wrzesnia(conn)
-    _zaliczka_narastajaco(monkeypatch, {"2026-07": "800", "2026-08": "1600"})
+    _nalezne_narastajaco(monkeypatch, {"2026-07": "800", "2026-08": "1600"})
     assert _pozycje_zaliczki(uslugi_zaleglosci.zaleglosci(cfg, conn, dzisiaj=DZIS_PO_DWOCH))
 
     _wplata_zaliczki(conn, date(2026, 9, 25), "2026-08", "700")
@@ -793,7 +795,7 @@ def test_zaliczka_wplata_przed_terminem_obnizajaca_do_progu_nie_daje_zaleglosci(
 ):
     cfg = _cfg(tmp_path)
     _profile_vat_od_wrzesnia(conn)
-    _zaliczka_narastajaco(monkeypatch, {"2026-07": "800", "2026-08": "1600"})
+    _nalezne_narastajaco(monkeypatch, {"2026-07": "800", "2026-08": "1600"})
     # Termin sierpnia: 21.09. Wpłata 20.09: na dzień terminu 1600 - 700 = 900.
     _wplata_zaliczki(conn, date(2026, 9, 20), "2026-08", "700")
 
@@ -803,26 +805,27 @@ def test_zaliczka_wplata_przed_terminem_obnizajaca_do_progu_nie_daje_zaleglosci(
 def test_zaliczka_strata_w_kolejnym_miesiacu_nie_zdejmuje_wczesniejszej_zaleglosci(tmp_path, conn, monkeypatch
 ):
     # Lipiec: 1500 zł po terminie. W sierpniu strata obniża podatek
-    # narastająco do 800 zł (obowiązku za sierpień nie ma), a zaległość za
-    # lipiec zostaje. Wrzesień znów powyżej progu: dług narastający obejmuje
-    # lipcowy, więc kwota to największa z niewpłaconych, nie ich suma.
+    # narastająco do 800 zł, ale zaliczka za sierpień wynosi 0, więc suma
+    # należnych zostaje 1500 i zaległość za lipiec nie znika. Wrzesień znowu
+    # powyżej progu: suma należnych 2000, dług obejmuje lipcowy, więc kwota to
+    # największa z niewpłaconych, nie ich suma.
     cfg = _cfg(tmp_path)
     _profile_vat_od_wrzesnia(conn)
-    _zaliczka_narastajaco(monkeypatch, {"2026-07": "1500", "2026-08": "800", "2026-09": "800"})
+    _nalezne_narastajaco(monkeypatch, {"2026-07": "1500", "2026-08": "1500", "2026-09": "1500"})
 
     pozycje = _pozycje_zaliczki(uslugi_zaleglosci.zaleglosci(cfg, conn, dzisiaj=DZIS))
     assert [(z.okres, z.brakuje, z.termin) for z in pozycje] == [
         ("2026-07", Decimal("1500"), date(2026, 8, 20))
     ]
 
-    _zaliczka_narastajaco(monkeypatch, {"2026-07": "1500", "2026-08": "800", "2026-09": "2000"})
+    _nalezne_narastajaco(monkeypatch, {"2026-07": "1500", "2026-08": "1500", "2026-09": "2000"})
     pozycje = _pozycje_zaliczki(uslugi_zaleglosci.zaleglosci(cfg, conn, dzisiaj=DZIS))
     assert [(z.okres, z.brakuje) for z in pozycje] == [("2026-07", Decimal("2000"))]
 
 
 def test_zaliczka_nazwa_zalezy_od_formy_opodatkowania(tmp_path, conn, monkeypatch):
     cfg = _cfg(tmp_path)
-    _zaliczka_narastajaco(monkeypatch, {"2026-07": "2000"})
+    _nalezne_narastajaco(monkeypatch, {"2026-07": "2000"})
 
     # Bez profilu program nie zgaduje formy.
     pozycje = uslugi_zaleglosci.zaleglosci(cfg, conn, dzisiaj=DZIS_PO_DWOCH).pozycje
@@ -859,7 +862,7 @@ def test_zaliczka_za_grudzien_jest_zalegla_mimo_zlozonego_pit_36l(tmp_path, conn
         zrodlo="recznie",
         okres="2026",
     )
-    _zaliczka_narastajaco(monkeypatch, {"2026-12": "1500"})
+    _nalezne_narastajaco(monkeypatch, {"2026-12": "1500"})
 
     wynik = uslugi_zaleglosci.zaleglosci(cfg, conn, dzisiaj=date(2027, 1, 21))
 
@@ -868,7 +871,7 @@ def test_zaliczka_za_grudzien_jest_zalegla_mimo_zlozonego_pit_36l(tmp_path, conn
     assert pozycja.termin == date(2027, 1, 20)
     assert pozycja.brakuje == Decimal("1500")
 
-    _zaliczka_narastajaco(monkeypatch, {"2026-12": "1000"})
+    _nalezne_narastajaco(monkeypatch, {"2026-12": "1000"})
     assert _pozycje_zaliczki(uslugi_zaleglosci.zaleglosci(cfg, conn, dzisiaj=date(2027, 1, 21))
     ) == []
 
@@ -881,7 +884,7 @@ def test_zaliczka_w_roku_po_rozpoczeciu_liczy_sie_jak_w_pierwszym_roku(tmp_path,
     # niewpłacony miesiąc, kwota = największa niewpłacona).
     cfg = _cfg(tmp_path)
     _profile_vat_od_wrzesnia(conn)
-    _zaliczka_narastajaco(monkeypatch, {"2027-01": "5000", "2027-02": "6000"})
+    _nalezne_narastajaco(monkeypatch, {"2027-01": "5000", "2027-02": "6000"})
 
     wynik = uslugi_zaleglosci.zaleglosci(cfg, conn, dzisiaj=date(2027, 3, 25))
 
@@ -950,7 +953,7 @@ def test_zaliczka_wplata_w_dniu_terminu_liczy_sie_w_terminie(tmp_path, conn, mon
     # ma. Przy `<` zamiast `<=` wpłata liczyłaby się jako spóźniona.
     cfg = _cfg(tmp_path)
     _profile_vat_od_wrzesnia(conn)
-    _zaliczka_narastajaco(monkeypatch, {"2026-07": "800", "2026-08": "1600"})
+    _nalezne_narastajaco(monkeypatch, {"2026-07": "800", "2026-08": "1600"})
     _wplata_zaliczki(conn, date(2026, 9, 21), "2026-08", "700")
 
     assert _pozycje_zaliczki(uslugi_zaleglosci.zaleglosci(cfg, conn, dzisiaj=DZIS_PO_DWOCH)) == []
@@ -961,7 +964,7 @@ def test_zaliczka_za_grudzien_wplacona_20_stycznia_jest_w_terminie(tmp_path, con
     # tego dnia obniża 1500 zł do 800 zł (próg włącznie) — bez zaległości.
     cfg = _cfg(tmp_path)
     _profile_vat_od_wrzesnia(conn)
-    _zaliczka_narastajaco(monkeypatch, {"2026-12": "1500"})
+    _nalezne_narastajaco(monkeypatch, {"2026-12": "1500"})
     _wplata_zaliczki(conn, date(2027, 1, 20), "2026-12", "700")
 
     wynik = uslugi_zaleglosci.zaleglosci(cfg, conn, dzisiaj=date(2027, 1, 21))
@@ -975,7 +978,7 @@ def test_zaliczka_wplata_za_pozniejszy_okres_nie_zmniejsza_zaleglosci_za_wczesni
     # jest wpłatą za lipiec, nawet gdy jej data jest wcześniejsza niż termin.
     cfg = _cfg(tmp_path)
     _profile_vat_od_wrzesnia(conn)
-    _zaliczka_narastajaco(monkeypatch, {"2026-07": "1500"})
+    _nalezne_narastajaco(monkeypatch, {"2026-07": "1500"})
     _wplata_zaliczki(conn, date(2026, 8, 15), "2026-08", "1500")
 
     pozycje = _pozycje_zaliczki(uslugi_zaleglosci.zaleglosci(cfg, conn, dzisiaj=DZIS))
@@ -989,7 +992,7 @@ def test_zaliczka_czesciowa_doplata_przy_dwoch_zaleglych_miesiacach(tmp_path, co
     # pozycja zostaje przy lipcu, a jej kwota to największy dług (2500 zł).
     cfg = _cfg(tmp_path)
     _profile_vat_od_wrzesnia(conn)
-    _zaliczka_narastajaco(monkeypatch, {"2026-07": "1500", "2026-08": "3000", "2026-09": "3000"}
+    _nalezne_narastajaco(monkeypatch, {"2026-07": "1500", "2026-08": "3000", "2026-09": "3000"}
     )
     assert [
         (z.okres, z.brakuje)

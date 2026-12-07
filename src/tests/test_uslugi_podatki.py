@@ -110,17 +110,16 @@ def test_dane_zaliczki_rok_bez_stawek_rzuca_blad_czytelny(tmp_path, conn):
         uslugi_podatki.dane_zaliczki(cfg, conn, "2028-01")
 
 
-def test_zaliczka_zaplacona_wczesniej_narastajaco(tmp_path, conn):
-    """Sierpień: pierwszy miesiąc z przychodem -> zaliczka narastająco
-    biezaca == narastająco całkowita -> zapłacona wcześniej == 0."""
+def test_zaliczki_nalezne_wczesniej_sierpien_zero(tmp_path, conn):
+    # Sierpień to pierwszy miesiąc z przychodem: nie ma zaliczek należnych za
+    # poprzednie miesiące, więc zaliczka bieżąca równa się narastającej.
     _przygotuj_dane(conn)
     cfg = _cfg(tmp_path)
 
     dane = uslugi_podatki.dane_zaliczki(cfg, conn, "2026-08")
 
-    assert dane.wynik.zaliczka_zaplacona_wczesniej == (
-        dane.wynik.zaliczka_narastajaco - dane.wynik.zaliczka_biezaca
-    )
+    assert dane.wynik.zaliczki_nalezne_wczesniej == Decimal("0")
+    assert dane.wynik.zaliczka_biezaca == dane.wynik.zaliczka_narastajaco
 
 
 def test_zastrzezenie_o_skladce_naleznej_idzie_z_domeny_nie_z_okna(tmp_path, conn):

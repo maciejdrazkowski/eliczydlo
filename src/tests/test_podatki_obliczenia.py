@@ -12,6 +12,8 @@ from __future__ import annotations
 
 from decimal import Decimal
 
+import pytest
+
 from eliczydlo.podatki import obliczenia, stawki_2026
 
 
@@ -184,3 +186,28 @@ def test_zaliczka_zaokraglenie_polowy_zlotego_z_parzystej_podstawy_rozroznia_try
         limit_odliczenia_roczny=stawki_2026.SKLADKA_ZDROWOTNA_LIMIT_ODLICZENIA_ROCZNY,
     )
     assert zaliczka == Decimal("29")
+
+
+# --- Skala: podstawa zaokrąglona do złotych PRZED progami (art. 63 § 1 OP) ---
+
+
+@pytest.mark.parametrize(
+    ("dochod", "oczekiwany"),
+    [
+        # Podstawa 30020,50 -> 30021 zł: 30021 * 0,12 = 3602,52, minus 3600 = 2,52 -> 3.
+        # Bez zaokrąglenia podstawy: 30020,50 * 0,12 = 3602,46 -> 2.
+        (Decimal("30020.50"), Decimal("3")),
+        # Podstawa 30004,40 -> 30004 zł: 30004 * 0,12 = 3600,48, minus 3600 = 0,48 -> 0.
+        # Bez zaokrąglenia podstawy: 30004,40 * 0,12 = 3600,528 -> 1.
+        (Decimal("30004.40"), Decimal("0")),
+    ],
+)
+def test_skala_podstawa_zaokraglona_do_zlotych_przed_podatkiem(dochod, oczekiwany):
+    zaliczka = obliczenia.zaliczka_narastajaco_calkowita_skala(
+        dochod,
+        stawka_i=Decimal("0.12"),
+        stawka_ii=Decimal("0.32"),
+        prog=Decimal("120000"),
+        kwota_zmniejszajaca_roczna=Decimal("3600"),
+    )
+    assert zaliczka == oczekiwany

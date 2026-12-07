@@ -81,13 +81,35 @@ def podstawa_zaliczki(
     *,
     limit_roczny: Decimal,
 ) -> Decimal:
-    """Podstawa opodatkowania = dochód narastająco - odliczona składka
-    zdrowotna (w granicach limitu), nie mniej niż zero (odliczenie nie
-    może wygenerować ujemnej podstawy)."""
+    """Podstawa opodatkowania liniowego = dochód narastająco - odliczona
+    składka zdrowotna (w granicach limitu), nie mniej niż zero (odliczenie
+    nie może wygenerować ujemnej podstawy), zaokrąglona do pełnych złotych.
+
+    Zaokrąglenie podstawy jest PRZED stawką: art. 63 § 1 Ordynacji
+    podatkowej zaokrągla podstawy opodatkowania do pełnych złotych, a art.
+    30c ust. 2 ustawy o PIT podaje podstawę już po odliczeniu składki.
+    Podatek liczony od podstawy z groszami dawałby inny wynik (1313,20 zł
+    → 250 zł, a 1313 zł → 249 zł przy 19%)."""
     odliczenie = odliczenie_skladki_zdrowotnej(
         suma_skladki_zdrowotnej_zaplaconej_narastajaco, limit_roczny=limit_roczny
     )
-    return max(dochod_narastajaco - odliczenie, Decimal("0.00"))
+    podstawa = max(dochod_narastajaco - odliczenie, Decimal("0.00"))
+    return podstawa.quantize(_ZLOTY, rounding=ROUND_HALF_UP)
+
+
+def podatek_liniowy(podstawa: Decimal, *, stawka_pit: Decimal) -> Decimal:
+    """Podatek liniowy od podstawy już zaokrąglonej do pełnych złotych
+    (`podstawa_zaliczki`), sam zaokrąglony do pełnych złotych: art. 63 § 1
+    Ordynacji podatkowej zaokrągla kwoty podatków tak samo jak podstawy."""
+    return (podstawa * stawka_pit).quantize(_ZLOTY, rounding=ROUND_HALF_UP)
+
+
+def podstawa_skali(dochod_narastajaco: Decimal) -> Decimal:
+    """Podstawa opodatkowania na skali = dochód narastająco WPROST (bez
+    odliczenia składki, zob. docstring `zaliczka_narastajaco_calkowita_skala`),
+    nie mniej niż zero, zaokrąglona do pełnych złotych (art. 63 § 1 Ordynacji
+    podatkowej) PRZED progami skali."""
+    return max(dochod_narastajaco, Decimal("0.00")).quantize(_ZLOTY, rounding=ROUND_HALF_UP)
 
 
 def zaliczka_narastajaco_calkowita(
@@ -98,18 +120,18 @@ def zaliczka_narastajaco_calkowita(
     limit_odliczenia_roczny: Decimal,
 ) -> Decimal:
     """Zaliczka PIT-36L narastająco od początku roku, CAŁKOWITA (przed
-    odjęciem zaliczek zapłaconych w poprzednich miesiącach) — `stawka_pit`
-    podstawy, zaokrąglona do pełnych złotych. Wydzielona z
+    odjęciem zaliczek należnych za poprzednie miesiące) — `stawka_pit`
+    podstawy zaokrąglonej do pełnych złotych (`podstawa_zaliczki`), wynik
+    zaokrąglony do pełnych złotych. Wydzielona z
     `zaliczka_pit_narastajaco`, bo `podatki.deklaracja` potrzebuje tej
-    wartości osobno: żeby policzyć zaliczkę bieżącą kolejnego miesiąca,
-    trzeba znać zaliczkę narastającą CAŁKOWITĄ miesiąca poprzedniego, nie
-    tylko jego kwotę "do zapłaty"."""
+    wartości osobno: od niej odejmuje sumę należnych zaliczek, żeby policzyć
+    zaliczkę bieżącą (art. 44 ust. 3f ustawy o PIT)."""
     podstawa = podstawa_zaliczki(
         dochod_narastajaco,
         suma_skladki_zdrowotnej_zaplaconej_narastajaco,
         limit_roczny=limit_odliczenia_roczny,
     )
-    return (podstawa * stawka_pit).quantize(_ZLOTY, rounding=ROUND_HALF_UP)
+    return podatek_liniowy(podstawa, stawka_pit=stawka_pit)
 
 
 def zaliczka_narastajaco_calkowita_skala(
@@ -147,7 +169,7 @@ def zaliczka_narastajaco_calkowita_skala(
     stawka_ii`. Wynik nigdy ujemny (nadpłata nie jest tu — jest w
     rozliczeniu rocznym) i zaokrąglony do pełnych złotych, tak samo jak
     zaliczka liniowa."""
-    podstawa = max(dochod_narastajaco, Decimal("0.00"))
+    podstawa = podstawa_skali(dochod_narastajaco)
     if podstawa <= prog:
         podatek = podstawa * stawka_i - kwota_zmniejszajaca_roczna
     else:

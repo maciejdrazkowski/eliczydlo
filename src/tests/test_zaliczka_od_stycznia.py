@@ -230,10 +230,9 @@ def test_a2_zaliczka_narastajaco_grudnia_rowna_zaliczkom_naleznym_rocznie(
     _przychod(conn, "2026-08", "5000")
     if ze_strata_w_srodku:
         # sierpień +5000 -> narastająco 950; wrzesień -8000 (dochód narastająco
-        # -3000, zaliczka 0, bieżąca max(0 - 950, 0) = 0); październik +5000
-        # (dochód narastająco 2000 -> 380, bieżąca 380). Suma bieżących
-        # 950 + 0 + 380 = 1330 przekracza narastającą 380 — porównujemy
-        # narastającą.
+        # -3000, podatek 0, różnica -950 nie bywa zaliczką: 0); październik +5000
+        # (dochód narastająco 2000 -> podatek 380, różnica 380 - 950 < 0: 0).
+        # Należne razem 950 (art. 44 ust. 3f), nadpłata 570 zostaje do zeznania.
         _koszt(conn, "2026-09", 8000)
         _przychod(conn, "2026-10", "5000")
     for m in range(1, 13):
@@ -245,8 +244,12 @@ def test_a2_zaliczka_narastajaco_grudnia_rowna_zaliczkom_naleznym_rocznie(
     roczne = pit36l_roczny.wylicz(conn, 2026)
     miesieczne = uslugi_podatki.dane_zaliczki(cfg, conn, "2026-12").wynik
 
-    assert roczne.zaliczki_nalezne_rocznie == miesieczne.zaliczka_narastajaco
-    assert roczne.zaliczki_nalezne_rocznie == Decimal("380" if ze_strata_w_srodku else "950")
+    # Podatek narastająco za grudzień: 950 bez straty, 380 ze stratą. Suma
+    # należnych zaliczek: 950 w obu przypadkach, bo miesiąc ze stratą nie wnosi do
+    # niej ujemnej zaliczki. To ona trafia do zeznania rocznego.
+    assert miesieczne.zaliczka_narastajaco == Decimal("380" if ze_strata_w_srodku else "950")
+    assert roczne.zaliczki_nalezne_rocznie == miesieczne.zaliczki_nalezne_narastajaco
+    assert roczne.zaliczki_nalezne_rocznie == Decimal("950")
     assert roczne.skladka_zdrowotna_roczna != miesieczne.skladka_zdrowotna_narastajaco
 
 
@@ -282,8 +285,96 @@ def test_a2_zaliczka_narastajaco_grudnia_2027_rowna_zaliczkom_naleznym_rocznie(
     miesieczne = uslugi_podatki.dane_zaliczki(cfg, conn, "2027-12").wynik
 
     assert miesieczne.dochod_narastajaco == Decimal("9000")
-    assert roczne.zaliczki_nalezne_rocznie == miesieczne.zaliczka_narastajaco
+    assert roczne.zaliczki_nalezne_rocznie == miesieczne.zaliczki_nalezne_narastajaco
     assert roczne.zaliczki_nalezne_rocznie == Decimal("1750")
+
+
+# --- A4: miesiąc ze stratą i podstawa z groszami ------------------------------
+
+
+def test_a4_miesiac_ze_strata_nie_daje_ujemnej_zaliczki_i_zostaje_w_sumie_naleznych(
+    conn: sqlite3.Connection,
+):
+    # Start 2026-08, stawka 19%, bez odliczenia (brak wpłat składki). Ręcznie:
+    #   sierpień +5000          -> dochód 5000,  podatek 950,  zaliczka 950
+    #   wrzesień -8000          -> dochód -3000, podatek 0,    różnica -950 -> zaliczka 0
+    #   październik +5000        -> dochód 2000,  podatek 380,  380 - 950 < 0 -> zaliczka 0
+    #   listopad +1000           -> dochód 3000,  podatek 570,  570 - 950 < 0 -> zaliczka 0
+    #   grudzień +5000          -> dochód 8000,  podatek 1520, 1520 - 950 = 570
+    # Suma należnych zaliczek do grudnia = 950 + 570 = 1520 = podatek narastająco.
+    _remanenty(conn, 2026)
+    _przychod(conn, "2026-08", "5000")
+    _koszt(conn, "2026-09", 8000)
+    _przychod(conn, "2026-10", "5000")
+    _przychod(conn, "2026-11", "1000")
+    _przychod(conn, "2026-12", "5000")
+
+    biezace = [
+        deklaracja.wylicz_narastajaco(conn, "2026-08", miesiac).zaliczka_biezaca
+        for miesiac in ("2026-08", "2026-09", "2026-10", "2026-11", "2026-12")
+    ]
+    assert biezace == [Decimal("950"), Decimal("0"), Decimal("0"), Decimal("0"), Decimal("570")]
+
+    grudzien = deklaracja.wylicz_narastajaco(conn, "2026-08", "2026-12")
+    assert grudzien.zaliczka_narastajaco == Decimal("1520")
+    assert grudzien.zaliczki_nalezne_narastajaco == Decimal("1520")
+
+
+def test_a4_miesiac_ze_strata_skala_suma_naleznych_rowna_podatkowi_narastajaco(
+    conn: sqlite3.Connection,
+):
+    # Skala 2026 (12% i kwota zmniejszająca 3600 w pełnej wysokości, art. 44 ust. 3
+    # pkt 3). Start 2026-08. Ręcznie:
+    #   sierpień +40000           -> podatek 4800 - 3600 = 1200, zaliczka 1200
+    #   wrzesień -50000           -> dochód -10000, podatek 0, zaliczka 0
+    #   październik +40000         -> dochód 30000, podatek 0, zaliczka 0
+    #   listopad +20000            -> dochód 50000, podatek 2400, 2400 - 1200 = 1200
+    #   grudzień +10000           -> dochód 60000, podatek 3600, 3600 - 2400 = 1200
+    # Suma należnych do grudnia = 1200 + 1200 + 1200 = 3600 = podatek narastająco.
+    _profil(conn, "skala", date(2026, 7, 14))
+    _remanenty(conn, 2026)
+    _przychod(conn, "2026-08", "40000")
+    _koszt(conn, "2026-09", 50000)
+    _przychod(conn, "2026-10", "40000")
+    _przychod(conn, "2026-11", "20000")
+    _przychod(conn, "2026-12", "10000")
+
+    biezace = [
+        deklaracja.wylicz_narastajaco(conn, "2026-08", miesiac).zaliczka_biezaca
+        for miesiac in ("2026-08", "2026-09", "2026-10", "2026-11", "2026-12")
+    ]
+    assert biezace == [Decimal("1200"), Decimal("0"), Decimal("0"), Decimal("1200"), Decimal("1200")]
+
+    grudzien = deklaracja.wylicz_narastajaco(conn, "2026-08", "2026-12")
+    assert grudzien.zaliczka_narastajaco == Decimal("3600")
+    assert grudzien.zaliczki_nalezne_narastajaco == Decimal("3600")
+
+
+@pytest.mark.parametrize(
+    ("przychod", "podstawa", "podatek"),
+    [("1313.20", "1313", "249"), ("1328.50", "1329", "253")],
+)
+def test_a4_podstawa_z_groszami_zaokraglona_tak_samo_w_zaliczce_i_w_rocznym_zeznaniu(
+    tmp_path, conn: sqlite3.Connection, przychod: str, podstawa: str, podatek: str
+):
+    # Ordynacja art. 63 § 1: podstawa do pełnych złotych PRZED stawką 19%.
+    # 1313,20 -> 1313 zł -> 249,47 -> 249 zł (bez zaokrąglenia podstawy 249,508 -> 250 zł).
+    # 1328,50 -> 1329 zł -> 252,51 -> 253 zł (bez zaokrąglenia podstawy 252,415 -> 252 zł).
+    cfg = _cfg(tmp_path)
+    _remanenty(conn, 2026)
+    _przychod(conn, "2026-08", przychod)
+    for m in range(1, 13):
+        zamkniecie.zamknij_miesiac(conn, f"2026-{m:02d}")
+    zamkniecie_roku.zapisz_remanent_koncowy(
+        conn, rok=2026, data_spisu=date(2026, 12, 31), wartosc=Decimal("0")
+    )
+
+    roczne = pit36l_roczny.wylicz(conn, 2026)
+    miesieczne = uslugi_podatki.dane_zaliczki(cfg, conn, "2026-12").wynik
+
+    assert roczne.podstawa_opodatkowania == Decimal(podstawa)
+    assert roczne.podatek_nalezny_roczny == Decimal(podatek)
+    assert miesieczne.zaliczka_narastajaco == Decimal(podatek)
 
 
 # --- A3: przełom roku ---------------------------------------------------------

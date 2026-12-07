@@ -33,13 +33,11 @@ from __future__ import annotations
 import sqlite3
 from dataclasses import dataclass
 from datetime import date
-from decimal import ROUND_HALF_UP, Decimal
+from decimal import Decimal
 
 from eliczydlo.bledy import PodatkiError
 from eliczydlo.kpir import zamkniecie_roku as kpir_zamkniecie_roku
 from eliczydlo.podatki import deklaracja, obliczenia, pit36_roczny, stawki
-
-_ZLOTY = Decimal("1")
 
 
 @dataclass(frozen=True)
@@ -193,19 +191,23 @@ def wylicz(conn: sqlite3.Connection, rok: int) -> DaneRoczneP36L:
         skladka_zaplacona, limit_roczny=modul.SKLADKA_ZDROWOTNA_LIMIT_ODLICZENIA_ROCZNY
     )
 
-    # Zaokrąglenia zeznania rocznego — art. 63 Ordynacji podatkowej:
-    # "podstawy opodatkowania oraz kwoty podatków [...] zaokrągla się do
-    # pełnych złotych" — DWIE osobne wielkości do zaokrąglenia, każda
-    # niezależnie (ROUND_HALF_UP), ten sam wzorzec co `podatki.obliczenia
-    # .zaliczka_narastajaco_calkowita` dla zaliczki miesięcznej.
-    podstawa_opodatkowania = max(dochod_roczny - odliczenie, Decimal("0")).quantize(
-        _ZLOTY, rounding=ROUND_HALF_UP
+    # Zaokrąglenia zeznania rocznego (art. 63 § 1 Ordynacji podatkowej) idą
+    # tymi samymi funkcjami co zaliczka miesięczna: `podstawa_zaliczki`
+    # zaokrągla podstawę, `podatek_liniowy` podatek od niej. Drugiej kopii
+    # tej arytmetyki w tym module nie ma, żeby roczny PIT-36L i miesięczny
+    # silnik nie mogły dać różnych kwot.
+    podstawa_opodatkowania = obliczenia.podstawa_zaliczki(
+        dochod_roczny,
+        skladka_zaplacona,
+        limit_roczny=modul.SKLADKA_ZDROWOTNA_LIMIT_ODLICZENIA_ROCZNY,
     )
-    podatek_nalezny_roczny = (podstawa_opodatkowania * modul.PIT_LINIOWY_STAWKA).quantize(
-        _ZLOTY, rounding=ROUND_HALF_UP
+    podatek_nalezny_roczny = obliczenia.podatek_liniowy(
+        podstawa_opodatkowania, stawka_pit=modul.PIT_LINIOWY_STAWKA
     )
 
-    zaliczki_nalezne_rocznie = wynik_grudzien.zaliczka_narastajaco
+    # Suma zaliczek NALEŻNYCH za cały rok (art. 44 ust. 3f ustawy o PIT), nie
+    # podatek narastająco: przy miesiącu ze stratą te dwie wielkości różnią się.
+    zaliczki_nalezne_rocznie = wynik_grudzien.zaliczki_nalezne_narastajaco
     # Od podatku odejmują się zaliczki FAKTYCZNIE wpłacone, nie należne —
     # inaczej zeznanie pokazywałoby zerową dopłatę komuś, kto przez cały
     # rok nie wpłacił ani złotówki. Zaliczki liczą się PER OKRES, nie
