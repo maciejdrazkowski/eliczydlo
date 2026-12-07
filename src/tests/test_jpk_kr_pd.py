@@ -11,12 +11,22 @@ from __future__ import annotations
 
 from datetime import date, datetime
 from decimal import Decimal
+from pathlib import Path
 
+import pytest
+
+from eliczydlo.bledy import KsiegiError, NieprawidloweDaneError
+from eliczydlo.core import config as core_config
+from eliczydlo.core import db
 from eliczydlo.core.config import SCHEMATY_XSD_DOMYSLNE
 from eliczydlo.core.xsd import WalidatorXSD
 from eliczydlo.jpk import kr_pd
+from eliczydlo.ksiegi.dziennik import PozycjaDekretu
 from eliczydlo.podatki import cit as podatki_cit
-from tests.conftest import NIP_TESTOWY
+from eliczydlo.uslugi import inicjacja
+from eliczydlo.uslugi import jpk_kr_pd as uslugi_jpk_kr_pd
+from eliczydlo.uslugi import ksiegi
+from tests.conftest import NIP_TESTOWY, kontekst_testowy, uzupelnij_braki_konfiguracji
 
 SCHEMAT = SCHEMATY_XSD_DOMYSLNE / kr_pd.NAZWA_SCHEMATU
 WALIDATOR = WalidatorXSD(SCHEMAT)
@@ -141,3 +151,216 @@ def test_rozjazd_dziennika_i_zois_trafia_do_niezgodnosci_podgladu():
     # musi to pokazać, zamiast przepuścić plik jako zgodny.
     podglad = kr_pd.podglad(_xml(_dane(obroty_wn_konta_400=99999)))
     assert podglad.niezgodnosci, "rozjazd dziennika z ZOiS nie trafił do niezgodności"
+
+
+# ---------------------------------------------------------------------
+# Ścieżka z bazą: prawdziwa spółka, prawdziwe dekrety, prawdziwy XSD.
+# Każdy test zaczyna od `zaloz_podmiot`, tak jak spółka u właściciela,
+# a nie od ręcznie złożonej konfiguracji.
+# ---------------------------------------------------------------------
+
+_ROK = 2026
+_KONTEKST_TESTU = "test JPK_KR_PD"
+
+
+@pytest.fixture
+def spolka_jpk(tmp_path: Path):
+    """Spółka sp_zoo z zamkniętym pierwszym okresem: plan kont, polityka,
+    znaczniki kont. Dekrety dokłada test. Zwraca (cfg, conn, okres_id)."""
+    wynik = inicjacja.zaloz_podmiot(
+        tmp_path / "spolka",
+        kontekst=kontekst_testowy(_KONTEKST_TESTU),
+        nip=NIP_TESTOWY,
+        nazwa="Testowa sp. z o.o.",
+        data_rozpoczecia=date(_ROK, 1, 1),
+        forma_prawna="sp_zoo",
+    )
+    uzupelnij_braki_konfiguracji(wynik.plik_config)
+    cfg = core_config.wczytaj(sciezka_config=wynik.plik_config)
+    conn = db.polacz(wynik.sciezka_bazy)
+    kontekst = kontekst_testowy(_KONTEKST_TESTU)
+    ksiegi.zasiej_plan_kont(conn, kontekst=kontekst, obowiazuje_od=date(_ROK, 1, 1))
+    ksiegi.ustal_polityke_rachunkowosci(
+        conn,
+        kontekst=kontekst,
+        obowiazuje_od=date(_ROK, 1, 1),
+        uchwala_data=date(_ROK - 1, 12, 15),
+        uchwala_oznaczenie="Uchwała nr 1 Zgromadzenia Wspólników",
+        zalacznik_sprawozdania="5",
+        wariant_rzis="porownawczy",
+        odroczony_podatek="pominiety",
+        amortyzacja_bilansowa="rowna_podatkowej",
+        prog_istotnosci_rmk=Decimal("500.00"),
+        leasing="podatkowy",
+        rachunek_przeplywow="pominiety",
+    )
+    okres_id = ksiegi.otworz_okres_obrotowy(
+        conn, kontekst=kontekst, nazwa=str(_ROK),
+        data_od=date(_ROK, 1, 1), data_do=date(_ROK, 12, 31),
+    )
+    # Znaczniki JPK_KR_PD: seed ich nie ma, a każde konto w zapisach musi je mieć.
+    for numer, znacznik in (("100", "Kasa"), ("201", "Rozrachunki"), ("400", "Koszty"), ("700", "Przychody")):
+        ksiegi.ustaw_znacznik_jpk_kr(conn, kontekst=kontekst, numer=numer, znacznik=znacznik)
+    yield cfg, conn, okres_id
+    conn.close()
+
+
+def _dodaj_dekrety_testowe(conn, kontekst) -> None:
+    """Zakup 123,00 zł (Wn 400 / Ma 100) i sprzedaż 1000,00 zł (Wn 100 / Ma 700).
+    Obie strony zbilansowane, obie w okresie, rodzaj zwykły."""
+    ksiegi.zaksieguj_dekret(
+        conn,
+        kontekst=kontekst,
+        data_operacji=date(_ROK, 3, 10),
+        data_zaksiegowania=date(_ROK, 3, 10),
+        opis="Zakup usług",
+        pozycje=[
+            PozycjaDekretu(konto_numer="400", strona="Wn", kwota=Decimal("123.00")),
+            PozycjaDekretu(konto_numer="100", strona="Ma", kwota=Decimal("123.00")),
+        ],
+    )
+    ksiegi.zaksieguj_dekret(
+        conn,
+        kontekst=kontekst,
+        data_operacji=date(_ROK, 4, 5),
+        data_zaksiegowania=date(_ROK, 4, 5),
+        opis="Sprzedaż usług",
+        pozycje=[
+            PozycjaDekretu(konto_numer="100", strona="Wn", kwota=Decimal("1000.00")),
+            PozycjaDekretu(konto_numer="700", strona="Ma", kwota=Decimal("1000.00")),
+        ],
+    )
+
+
+def _potwierdz_wszystkie_zera(cfg, conn, okres_id) -> None:
+    zera = [pole for pole in kr_pd.POLA_RPD]
+    uslugi_jpk_kr_pd.potwierdz_zera(
+        cfg, conn, okres_id, zera, kontekst=kontekst_testowy(_KONTEKST_TESTU)
+    )
+
+
+def test_sciezka_z_baza_generuje_plik_zgodny_z_xsd_i_podgladem(spolka_jpk):
+    cfg, conn, okres_id = spolka_jpk
+    _dodaj_dekrety_testowe(conn, kontekst_testowy(_KONTEKST_TESTU))
+    ksiegi.zamknij_okres(conn, kontekst=kontekst_testowy(_KONTEKST_TESTU), okres_id=okres_id)
+    _potwierdz_wszystkie_zera(cfg, conn, okres_id)
+
+    wynik = uslugi_jpk_kr_pd.generuj(
+        cfg, conn, okres_id, kontekst=kontekst_testowy(_KONTEKST_TESTU),
+        data_wytworzenia=DATA_WYTWORZENIA,
+    )
+
+    # Plik powstał na dysku i jest tym, co zwrócił generator.
+    assert wynik.sciezka_xml.is_file()
+    assert wynik.sciezka_xml.read_bytes() == wynik.xml_bytes
+    # Dokument przechodzi schemat MF, a nie tylko własny walidator.
+    wynik_xsd = WalidatorXSD(SCHEMAT).waliduj(wynik.xml_bytes)
+    assert wynik_xsd.ok, wynik_xsd.bledy
+    # Dwa dekrety, cztery zapisy, obroty konta 400 i 100 zgadzają się z ZOiS.
+    assert len(wynik.dane.dzienniki) == 2
+    assert sum(len(d.zapisy) for d in wynik.dane.dzienniki) == 4
+    # Podgląd czyta z pliku te same sumy, które program policzył z ksiąg.
+    podglad = uslugi_jpk_kr_pd.podglad_zapisanego(cfg, conn, okres_id)
+    assert podglad.liczba_dekretow == 2
+    assert podglad.liczba_zapisow == 4
+    assert podglad.niezgodnosci == ()
+    assert podglad.kod_urzedu == cfg.kod_urzedu_skarbowego
+
+
+def test_zera_bez_potwierdzenia_odmawiaja_bez_pliku_i_bez_wpisu(spolka_jpk):
+    cfg, conn, okres_id = spolka_jpk
+    _dodaj_dekrety_testowe(conn, kontekst_testowy(_KONTEKST_TESTU))
+    ksiegi.zamknij_okres(conn, kontekst=kontekst_testowy(_KONTEKST_TESTU), okres_id=okres_id)
+    przed = conn.execute("SELECT COUNT(*) FROM dziennik_zdarzen").fetchone()[0]
+
+    with pytest.raises(KsiegiError) as blad:
+        uslugi_jpk_kr_pd.generuj(cfg, conn, okres_id, kontekst=kontekst_testowy(_KONTEKST_TESTU))
+
+    assert blad.value.kod == "ksiegi.jpk_kr_pd_zera_bez_potwierdzenia"
+    # Skutek, nie komunikat: żadnego pliku i żadnego nowego wpisu w dzienniku.
+    katalog = cfg.sciezka("biezace") / str(_ROK) / "jpk"
+    pliki = list(katalog.glob("JPK_KR_PD_*.xml")) if katalog.exists() else []
+    assert pliki == [], pliki
+    assert conn.execute("SELECT COUNT(*) FROM dziennik_zdarzen").fetchone()[0] == przed
+
+
+def test_plik_juz_istnieje_odmawia_bez_nadpisz_i_nie_rusza_pliku(spolka_jpk):
+    cfg, conn, okres_id = spolka_jpk
+    _dodaj_dekrety_testowe(conn, kontekst_testowy(_KONTEKST_TESTU))
+    ksiegi.zamknij_okres(conn, kontekst=kontekst_testowy(_KONTEKST_TESTU), okres_id=okres_id)
+    _potwierdz_wszystkie_zera(cfg, conn, okres_id)
+    pierwszy = uslugi_jpk_kr_pd.generuj(
+        cfg, conn, okres_id, kontekst=kontekst_testowy(_KONTEKST_TESTU),
+        data_wytworzenia=DATA_WYTWORZENIA,
+    )
+    bajty_przed = pierwszy.sciezka_xml.read_bytes()
+    przed = conn.execute("SELECT COUNT(*) FROM dziennik_zdarzen").fetchone()[0]
+
+    with pytest.raises(KsiegiError) as blad:
+        uslugi_jpk_kr_pd.generuj(
+            cfg, conn, okres_id, kontekst=kontekst_testowy(_KONTEKST_TESTU),
+            data_wytworzenia=datetime(2026, 3, 1, 9, 0, 0),
+        )
+
+    assert blad.value.kod == "ksiegi.jpk_kr_pd_plik_istnieje"
+    # Plik bez zmian i brak wpisu o nadpisaniu.
+    assert pierwszy.sciezka_xml.read_bytes() == bajty_przed
+    assert conn.execute("SELECT COUNT(*) FROM dziennik_zdarzen").fetchone()[0] == przed
+
+
+def test_lista_brakow_spolki_zawiera_pola_jpk_kr_pd(spolka_jpk):
+    """Właściciel spółki ma dostać czynność dla siedziby i osoby odpowiedzialnej
+    już przy zakładaniu, a nie dopiero przy pierwszym pliku. Lista braków to
+    ta sama odmowa, którą zwróci generator (sprawdzana wywołaniem właściwości)."""
+    cfg, _conn, _okres_id = spolka_jpk
+    etykiety = {etykieta for etykieta, _wlasciwosc in inicjacja._POLA_WYMAGANE_FORMY["sp_zoo"]}
+    assert any("siedziba_" in e for e in etykiety)
+    assert "[firma] osoba_odpowiedzialna" in etykiety
+    # Po uzupełnieniu w fixture'ze żadnego braku nie ma.
+    assert inicjacja.braki_konfiguracji(cfg) == ()
+
+
+def test_spolka_bez_siedziby_dostaje_czynnosc_na_liste_brakow(tmp_path: Path):
+    wynik = inicjacja.zaloz_podmiot(
+        tmp_path / "bez-siedziby",
+        kontekst=kontekst_testowy(_KONTEKST_TESTU),
+        nip=NIP_TESTOWY,
+        nazwa="Testowa sp. z o.o.",
+        data_rozpoczecia=date(_ROK, 1, 1),
+        forma_prawna="sp_zoo",
+    )
+    cfg = core_config.wczytaj(sciezka_config=wynik.plik_config)
+    braki = inicjacja.braki_konfiguracji(cfg)
+    assert any("siedziba_" in b for b in braki), braki
+    assert "[firma] osoba_odpowiedzialna" in braki, braki
+
+
+def test_struktura_pliku_zgadza_sie_z_kolejnoscia_sekwencji_xsd(spolka_jpk):
+    """Brak przykładowego XML w materiałach MF (broszura, errata, aktualizacja,
+    schemat i wersja angielska nie zawierają `<JPK>`), więc zamiast przykładu
+    sprawdzamy strukturę: kolejność najwyższego poziomu w pliku ma być zgodna
+    z sekwencją `JPK` w XSD. Kolejność to to, czego walidator dokładnie pilnuje."""
+    cfg, conn, okres_id = spolka_jpk
+    _dodaj_dekrety_testowe(conn, kontekst_testowy(_KONTEKST_TESTU))
+    ksiegi.zamknij_okres(conn, kontekst=kontekst_testowy(_KONTEKST_TESTU), okres_id=okres_id)
+    _potwierdz_wszystkie_zera(cfg, conn, okres_id)
+    wynik = uslugi_jpk_kr_pd.generuj(
+        cfg, conn, okres_id, kontekst=kontekst_testowy(_KONTEKST_TESTU),
+        data_wytworzenia=DATA_WYTWORZENIA,
+    )
+
+    from lxml import etree
+
+    przestrzen = "http://jpk.mf.gov.pl/wzor/2024/09/04/09041/"
+    korzen = etree.fromstring(wynik.xml_bytes)
+    kolejnosc_pliku = [etree.QName(el).localname for el in korzen]
+    # Kolejność najwyższego poziomu z sekwencji JPK w XSD (Naglowek, Podmiot1,
+    # Kontrahent*, ZOiS, Dziennik+, Ctrl, RPD). Kontrahent i Dziennik bywają
+    # powtarzane, więc porównujemy po zwięzłej postaci bez powtórzeń.
+    zwiezla = []
+    for nazwa in kolejnosc_pliku:
+        if not zwiezla or zwiezla[-1] != nazwa:
+            zwiezla.append(nazwa)
+    # Dokument testowy nie ma kontrahentów z NIP, więc Kontrahent nie występuje.
+    assert zwiezla == ["Naglowek", "Podmiot1", "ZOiS", "Dziennik", "Ctrl", "RPD"], zwiezla
+    assert korzen.nsmap.get(None) == przestrzen
