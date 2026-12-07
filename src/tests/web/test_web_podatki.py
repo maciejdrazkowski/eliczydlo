@@ -10,6 +10,7 @@ pole `zaliczka_biezaca` podmienione na `zaliczka_narastajaco` → czerwony
 
 from __future__ import annotations
 
+from decimal import Decimal
 from pathlib import Path
 
 import pytest
@@ -108,9 +109,11 @@ def test_karta_progi_pokazuje_os_i_terminy(klient, csrf_sesji, ustawienia, baza_
     # (wiersz progu skali), nie atrybutów.
     assert "Próg skali podatkowej" in tekst
     assert "Progi i terminy" in tekst  # zakładka
-    # Kwoty progów prosto z rejestru reguł na 2026.
-    assert "14 100,00 zł" in tekst  # limit odliczenia składki (M.P. 2025 poz. 1274)
-    assert "240 000,00 zł" in tekst  # limit zwolnienia z VAT (art. 113 ust. 1)
+    # Kwoty progów prosto z rejestru reguł na 2026, sformatowane TĄ SAMĄ
+    # funkcją co strona (`kwota` wstawia wąską twardą spację tysięcy U+202F,
+    # więc ręcznie wpisany zwykły odstęp w asercji nigdy nie złapie trafienia).
+    assert kwota(Decimal("14100")) in tekst  # limit odliczenia składki (M.P. 2025 poz. 1274)
+    assert kwota(Decimal("240000")) in tekst  # limit zwolnienia z VAT (art. 113 ust. 1)
     assert "przed progiem" in tekst
     assert "nie dotyczy" in tekst  # skala (liniowy) albo zdrowotna (skala z profilu)
     assert "RÓWNEGO tempa" in tekst  # założenie prognozy wprost
