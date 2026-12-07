@@ -237,9 +237,19 @@ def _wiersz_faktury(wplaty: list[sqlite3.Row]) -> WierszWplatyKlienta:
     )
 
 
+@dataclass(frozen=True)
+class _Pominiete:
+    """Wpływy wyciągu miesiąca, które NIE wchodzą do rezerwy, z powodu. Liczba
+    i suma idą do uwagi, żeby właściciel widział kwotę wyłączoną z rezerwy."""
+
+    oznaczone: int
+    oznaczone_kwota: Decimal
+    zakupowe: int
+
+
 def _wplaty_klientow(
     conn: sqlite3.Connection, okres: str
-) -> tuple[tuple[WierszWplatyKlienta, ...], Skladnik, int]:
+) -> tuple[tuple[WierszWplatyKlienta, ...], Skladnik, _Pominiete]:
     """Wpływy miesiąca z `wyciag_pozycja`, zebrane w wiersze PO FAKTURZE, i VAT
     tych faktur. Zwraca `(wiersze, składnik sumy VAT, liczba wpływów
     oznaczonych w wyciągu jako „brak dopasowania”)`. Oznaczone wpływy nie są
@@ -251,6 +261,7 @@ def _wplaty_klientow(
     wiersze = conn.execute(
         """
         SELECT w.id, w.data_waluty, w.kwota, w.faktura_sprzedazy_id,
+               w.faktura_zakupu_id,
                f.numer, f.vat, f.brutto,
                EXISTS (SELECT 1 FROM wyciag_pozycja_bez_dopasowania AS b
                         WHERE b.pozycja_id = w.id) AS brak_dopasowania
@@ -267,7 +278,15 @@ def _wplaty_klientow(
     # `bank.dopasowanie.dopasuj_pozycje`.
     wiersze = [w for w in wiersze if Decimal(str(w["kwota"])) > 0]
     oznaczone = [w for w in wiersze if w["brak_dopasowania"]]
-    wiersze = [w for w in wiersze if not w["brak_dopasowania"]]
+    # Wpływ dopasowany do faktury ZAKUPU (zwrot od dostawcy, korekta) nie jest
+    # wpłatą klienta: nie ma faktury sprzedaży, więc bez tego filtru zgasiłby
+    # „razem” z powodem „nie jest dopasowana do faktury sprzedaży”.
+    zakupowe = [w for w in wiersze if w["faktura_zakupu_id"] is not None]
+    wiersze = [
+        w
+        for w in wiersze
+        if not w["brak_dopasowania"] and w["faktura_zakupu_id"] is None
+    ]
     po_fakturze: dict[int, list[sqlite3.Row]] = {}
     for w in wiersze:
         if w["faktura_sprzedazy_id"] is not None:
@@ -293,9 +312,16 @@ def _wplaty_klientow(
             suma_vat += wiersz.vat
     # Brak wpłat w miesiącu to też znany wynik: żadna wpłata nie niesie VAT-u
     # do odłożenia, zero jest faktem z wyciągów.
+    pominiete = _Pominiete(
+        oznaczone=len(oznaczone),
+        oznaczone_kwota=sum(
+            (Decimal(str(w["kwota"])) for w in oznaczone), Decimal("0")
+        ),
+        zakupowe=len(zakupowe),
+    )
     if powod_nieznanej:
-        return tuple(gotowe), Skladnik.nieznana(powod_nieznanej), len(oznaczone)
-    return tuple(gotowe), Skladnik.kwota_z(suma_vat), len(oznaczone)
+        return tuple(gotowe), Skladnik.nieznana(powod_nieznanej), pominiete
+    return tuple(gotowe), Skladnik.kwota_z(suma_vat), pominiete
 
 
 def _pit_i_zdrowotna_miesiaca(
@@ -371,7 +397,7 @@ def ile_odlozyc(
     if not prowadzi_ksiegi:
         sprawdz_okres_w_zakresie_dzialalnosci(cfg, okres)
 
-    wplaty_klientow, vat, oznaczone = _wplaty_klientow(conn, okres)
+    wplaty_klientow, vat, pominiete = _wplaty_klientow(conn, okres)
     pit, zdrowotna = _pit_i_zdrowotna_miesiaca(
         cfg, conn, okres, prowadzi_ksiegi=prowadzi_ksiegi
     )
@@ -395,14 +421,22 @@ def ile_odlozyc(
     bez_pewnego_vat = [w for w in wplaty_klientow if w.powod_vat]
     if bez_pewnego_vat:
         uwagi.append(
-            f"Pozycje bez pewnej kwoty VAT: {len(bez_pewnego_vat)} (powód przy "
-            "każdej w kolumnie VAT). Dopasowanie wpłaty do faktury robi się na "
-            "ekranie Bank; rezerwa VAT jest pełna dopiero po ich rozstrzygnięciu."
+            f"Pozycje bez pewnej kwoty VAT: {len(bez_pewnego_vat)}. Powód jest "
+            "jeden, pod tabelą (pierwszy z nich). Wpłata częściowa albo nadpłata "
+            "zostaje „nieznana”, aż faktura zostanie opłacona w całości w tym "
+            "miesiącu."
         )
-    if oznaczone:
+    if pominiete.oznaczone:
         uwagi.append(
-            "Wpływy oznaczone w wyciągu jako „brak dopasowania” do faktury "
-            f"({oznaczone}) nie są wpłatami klientów i nie wchodzą do rezerwy."
+            f"Wpływy oznaczone w wyciągu jako „brak dopasowania” do faktury: "
+            f"{pominiete.oznaczone} na kwotę "
+            f"{formatuj_kwote(pominiete.oznaczone_kwota)} zł. Nie są wpłatami "
+            "klientów i nie wchodzą do rezerwy."
+        )
+    if pominiete.zakupowe:
+        uwagi.append(
+            f"Wpływy dopasowane do faktury zakupu: {pominiete.zakupowe}. Nie są "
+            "wpłatami klientów i nie wchodzą do rezerwy."
         )
     return DaneIleOdlozyc(
         okres=okres,
@@ -527,19 +561,27 @@ def _okres_obrotowy_miesiaca(
 
 def _cit_wiersz(
     conn: sqlite3.Connection, rok: int, do_m: int
-) -> Skladnik:
-    """Należne CIT na dziś: podatek narastająco do OSTATNIEGO miesiąca
-    zaliczkowego kartoteki CIT w zasięgu (`podatek_narastajaco` z tej samej
-    funkcji co zakładka CIT), przed odjęciem zaliczek zapłaconych. Kwartalnik
-    nie ma czego płacić, dopóki nie minie kwartał, więc brak miesiąca
-    zaliczkowego to prawdziwe zero, nie „nieznana”."""
+) -> tuple[Skladnik, Decimal]:
+    """Należne CIT na dziś i zaliczki CIT zapłacone w tym samym okresie.
+
+    Należne: podatek narastająco do OSTATNIEGO miesiąca zaliczkowego
+    kartoteki CIT w zasięgu (`podatek_narastajaco` z tej samej funkcji co
+    zakładka CIT), przed odjęciem zaliczek. Zapłacone: `zaplacono` tej samej
+    zaliczki, czyli wpłaty ZA miesiące tego okresu obrotowego do tego
+    miesiąca. Okres obrotowy może być dłuższy niż rok kalendarzowy i zacząć
+    się w innym miesiącu, więc wpłaty nie mogą być filtrowane po roku ekranu.
+    Kwartalnik nie ma czego płacić, dopóki nie minie kwartał, więc brak
+    miesiąca zaliczkowego to prawdziwe zero, nie „nieznana”."""
     ostatni_miesiac = f"{rok}-{do_m:02d}"
     okres_obrotowy = _okres_obrotowy_miesiaca(conn, ostatni_miesiac)
     if okres_obrotowy is None:
-        return Skladnik.nieznana(
-            f"Miesiąc {ostatni_miesiac} nie należy do żadnego okresu "
-            "obrotowego (`ksiegi okres otworz`) — nie ma okresu, w którym "
-            "liczyłaby się zaliczka CIT."
+        return (
+            Skladnik.nieznana(
+                f"Miesiąc {ostatni_miesiac} nie należy do żadnego okresu "
+                "obrotowego (`ksiegi okres otworz`) — nie ma okresu, w którym "
+                "liczyłaby się zaliczka CIT."
+            ),
+            Decimal("0"),
         )
     try:
         miesiace = uslugi_cit.miesiace_zaliczek(
@@ -547,18 +589,18 @@ def _cit_wiersz(
         )
         zaliczka_months = [m for m in miesiace if m <= ostatni_miesiac]
         if not zaliczka_months:
-            return Skladnik.kwota_z(Decimal("0"))
+            return Skladnik.kwota_z(Decimal("0")), Decimal("0")
         zaliczka = uslugi_cit.zaliczka(
             conn, okres_id=okres_obrotowy.id, miesiac=zaliczka_months[-1]
         )
         # Należne PRZED odjęciem zaliczek zapłaconych: je odejmuje `_roznica`
-        # od wpłat roku. `do_zaplaty` już je odejmuje, więc byłoby drugie
-        # odjęcie tej samej wpłaty.
-        return Skladnik.kwota_z(zaliczka.podatek_narastajaco)
+        # od wpłat. `zaplacono` idzie z tej samej funkcji, więc okres wpłat
+        # zgadza się z okresem należnych.
+        return Skladnik.kwota_z(zaliczka.podatek_narastajaco), zaliczka.zaplacono
     except (PodatkiError, NieprawidloweDaneError) as blad:
         if blad.kod not in _KODY_NIEZNANEJ_CIT:
             raise
-        return Skladnik.nieznana(str(blad))
+        return Skladnik.nieznana(str(blad)), Decimal("0")
 
 
 def zestawienie_roczne(
@@ -640,16 +682,15 @@ def zestawienie_roczne(
         do_miesiaca=f"{rok}-12",
     )
 
-    cit_nalezne = (
-        _cit_wiersz(conn, rok, do_m)
-        if prowadzi_ksiegi
-        else Skladnik.nie_dotyczy(
+    if prowadzi_ksiegi:
+        cit_nalezne, cit_wplacone = _cit_wiersz(conn, rok, do_m)
+    else:
+        cit_nalezne = Skladnik.nie_dotyczy(
             "zaliczki CIT płaci spółka, nie działalność jednoosobowa"
         )
-    )
-    cit_wplacone = wplaty.suma_zaplacona_za_okresy_do(
-        conn, rodzaj=wplaty.RODZAJ_ZALICZKA_CIT, rok=rok, do_miesiaca=f"{rok}-12"
-    )
+        cit_wplacone = wplaty.suma_zaplacona_za_okresy_do(
+            conn, rodzaj=wplaty.RODZAJ_ZALICZKA_CIT, rok=rok, do_miesiaca=f"{rok}-12"
+        )
 
     wiersze_zestawienia: list[WierszZestawienia] = []
     for nazwa, nalezne, wplacone in (

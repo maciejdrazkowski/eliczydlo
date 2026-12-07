@@ -126,11 +126,11 @@ def zaksieguj_marzec(conn: Connection) -> None:
     )
 
 
-def _ustal_polityke(conn: Connection) -> None:
+def _ustal_polityke(conn: Connection, *, od: date = START_SPOLKI) -> None:
     uslugi_ksiegi.ustal_polityke_rachunkowosci(
         conn,
         kontekst=kontekst_testowy("polityka rachunkowości"),
-        obowiazuje_od=START_SPOLKI,
+        obowiazuje_od=od,
         uchwala_data=date(2026, 12, 15),
         uchwala_oznaczenie="Uchwała nr 1/2026 Zgromadzenia Wspólników",
         zalacznik_sprawozdania="5",
@@ -143,12 +143,18 @@ def _ustal_polityke(conn: Connection) -> None:
     )
 
 
-def zbuduj_spolke(katalog: Path) -> Connection:
-    """Spółka z o.o. z okresem obrotowym 2027, planem kont, polityką,
-    bilansem otwarcia i JEDNĄ sprzedażą: 10 000 zł netto + VAT 2300 zł
-    w marcu 2027 (dekret 10.03). Dochód podatkowy = 10 000 zł, bez kosztów
-    i korekt. Kartoteki CIT NIE zakłada — robi to `ustal_kartoteke_cit`,
-    żeby odmowa „brak kartoteki” była prawdziwa.
+def zbuduj_spolke(
+    katalog: Path,
+    *,
+    od: date = START_SPOLKI,
+    do: date = KONIEC_SPOLKI,
+    nazwa_okresu: str = "2027",
+) -> Connection:
+    """Spółka z o.o. z okresem obrotowym `od`..`do` (domyślnie 2027), planem
+    kont, polityką, bilansem otwarcia i JEDNĄ sprzedażą: 10 000 zł netto
+    + VAT 2300 zł w marcu 2027 (dekret 10.03). Dochód podatkowy = 10 000 zł,
+    bez kosztów i korekt. Kartoteki CIT NIE zakłada — robi to
+    `ustal_kartoteke_cit`, żeby odmowa „brak kartoteki” była prawdziwa.
 
     Ten sam zestaw wywołań co fixture `spolka` w `test_podatki_cit.py`,
     który przechodzi w CI; tu bez korekt, amortyzacji i kosztów."""
@@ -157,16 +163,16 @@ def zbuduj_spolke(katalog: Path) -> Connection:
         kontekst=kontekst_testowy("założenie spółki"),
         nip=NIP_TESTOWY,
         nazwa="Testowa sp. z o.o.",
-        data_rozpoczecia=START_SPOLKI,
+        data_rozpoczecia=od,
         forma_prawna="sp_zoo",
     )
     conn = db.polacz(wynik.sciezka_bazy)
     kontekst = kontekst_testowy("przygotowanie ksiąg")
     okres_id = uslugi_ksiegi.otworz_okres_obrotowy(
-        conn, kontekst=kontekst, nazwa="2027", data_od=START_SPOLKI, data_do=KONIEC_SPOLKI
+        conn, kontekst=kontekst, nazwa=nazwa_okresu, data_od=od, data_do=do
     )
-    uslugi_ksiegi.zasiej_plan_kont(conn, kontekst=kontekst, obowiazuje_od=START_SPOLKI)
-    _ustal_polityke(conn)
+    uslugi_ksiegi.zasiej_plan_kont(conn, kontekst=kontekst, obowiazuje_od=od)
+    _ustal_polityke(conn, od=od)
     uslugi_ksiegi.wprowadz_bilans_otwarcia(
         conn,
         kontekst=kontekst,
@@ -191,12 +197,12 @@ def zbuduj_spolke(katalog: Path) -> Connection:
     return conn
 
 
-def ustal_kartoteke_cit(conn: Connection) -> None:
+def ustal_kartoteke_cit(conn: Connection, *, od: date = START_SPOLKI) -> None:
     """Mały podatnik, zaliczki miesięczne: stawka 9% z rejestru 2027."""
     uslugi_cit.ustal_profil(
         conn,
         kontekst=kontekst_testowy("kartoteka CIT"),
-        obowiazuje_od=START_SPOLKI,
+        obowiazuje_od=od,
         status_podatnika="maly",
         czestotliwosc_zaliczek="miesieczna",
         podstawa="przychód 2027 poniżej limitu — protokół ZW nr 3/2027",

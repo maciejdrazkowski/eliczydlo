@@ -388,7 +388,41 @@ def test_wyplyw_oznaczony_brak_dopasowania_nie_wchodzi_do_rezerwy(tmp_path, conn
     assert len(dane.wplaty) == 1
     assert dane.vat.status == "kwota" and dane.vat.kwota == Decimal("230.00")
     assert dane.razem.kwota == Decimal("852.54")
-    assert any("brak dopasowania" in uwaga for uwaga in dane.uwagi)
+    # Uwaga podaje liczbę i KWOTĘ wyłączoną z rezerwy, nie samo zdanie.
+    assert any("brak dopasowania" in uwaga and "1 na kwotę 500,00 zł" in uwaga for uwaga in dane.uwagi)
+
+
+def test_wplyw_dopasowany_do_faktury_zakupu_nie_zgasza_razem(tmp_path, conn):
+    """Zwrot od dostawcy dopasowany do FAKTURY ZAKUPU (`faktura_zakupu_id`) nie jest
+    wpłatą klienta. Bez wyłączenia dałby wiersz bez faktury sprzedaży i
+    VAT „nieznana” z fałszywym powodem, a „razem” zgasłoby. Ma być 230,00 zł
+    i 852,54 zł, a uwaga podaje liczbę wpływów zakupowych."""
+    cfg = _cfg(tmp_path)
+    zapisz_profil(conn)
+    zaksieguj_marzec(conn)
+    wplata_klienta(conn, faktura_id=1)
+    conn.execute(
+        """
+        INSERT INTO faktura_zakupu (
+            id, nr_ksef, numer_faktury, sprzedawca_nip, sprzedawca_nazwa, nabywca_nip,
+            data_wystawienia, data_przyjecia_ksef, data_nadania_numeru,
+            data_trwalego_zapisu, netto, vat, brutto, waluta, sciezka_xml,
+            status_walidacji_xsd, status_ksiegowania
+        ) VALUES (1, 'KSEF-ZAKUP-1', 'FV/Z/1/2026', '1112223344', 'Dostawca Testowy', '1122003017',
+                  '2026-03-05', '2026-03-05', '2026-03-05', '2026-03-05', '1000.00', '230.00',
+                  '1230.00', 'PLN', 'x.xml', 'ok', 'niezaksiegowana')
+        """
+    )
+    zwrot = wplata_klienta(conn, faktura_id=None, kwota="1230.00", data="2026-03-22")
+    conn.execute("UPDATE wyciag_pozycja SET faktura_zakupu_id = 1 WHERE id = ?", (zwrot,))
+    conn.commit()
+
+    dane = uslugi_ile_odlozyc.ile_odlozyc(cfg, conn, "2026-03", dzisiaj=_DZISIAJ)
+
+    assert len(dane.wplaty) == 1
+    assert dane.vat.status == "kwota" and dane.vat.kwota == Decimal("230.00")
+    assert dane.razem.kwota == Decimal("852.54")
+    assert any("do faktury zakupu: 1" in uwaga for uwaga in dane.uwagi)
 
 
 def test_wydatek_z_wyciagu_nie_wchodzi_do_wplat_ani_do_vat(tmp_path, conn):
@@ -498,14 +532,14 @@ def test_kazdy_kod_odmowy_silnika_jest_nieznana_nie_wyjatkiem(tmp_path, conn, mo
 # --- zestawienie CIT (spółka z kartoteką) -----------------------------------
 
 
-def _cfg_spolki(katalog) -> Konfiguracja:
+def _cfg_spolki(katalog, *, start: date = START_SPOLKI) -> Konfiguracja:
     return Konfiguracja(
         katalog_glowny=katalog,
         dane_surowe={
             "baza": {"migracja_przy_starcie": True},
             "harmonogram": {"system": "schtasks"},
             "firma": {"nazwa": "Testowa sp. z o.o.", "nip": NIP_TESTOWY, "forma_prawna": "sp_zoo"},
-            "dzialalnosc": {"data_rozpoczecia": START_SPOLKI},
+            "dzialalnosc": {"data_rozpoczecia": start},
             "sciezki": {"eksport": "eksport", "biezace": "biezace"},
             "jpk": {},
         },
@@ -541,6 +575,40 @@ def test_zestawienie_spolki_cit_nalezne_to_podatek_a_zaliczka_odejmuje_sie_raz(t
     assert cit.nalezne.status == "kwota" and cit.nalezne.kwota == Decimal("900.00")
     assert cit.wplacone == Decimal("300.00")
     assert cit.roznica_tekst == "brakuje 600,00 zł"
+
+
+def test_cit_okres_dluzszy_niz_rok_wplaty_z_tego_samego_okresu_odejmuja_sie(tmp_path):
+    """Pierwszy okres społki 2026-10..2027-12 (15 miesięcy, niekalendarzowy). Za
+    2026-10..2026-12 zapłacono po 100 zł (300 zł). Zestawienie roku 2027 musi
+    odjąć te wpłaty: należne 900,00 zł (dochod 10 000 zł × 9%), brakuje 600,00 zł.
+    Gdyby wpłacone liczyły się tylko z roku kalendarzowego 2027, brakowałoby 900,00 zł,
+    czyli zapłacona zaliczka wypadłaby z rozliczenia."""
+    cfg = _cfg_spolki(tmp_path / "spolka", start=date(2026, 10, 1))
+    conn = zbuduj_spolke(
+        tmp_path / "spolka",
+        od=date(2026, 10, 1),
+        do=date(2027, 12, 31),
+        nazwa_okresu="2026/2027",
+    )
+    try:
+        ustal_kartoteke_cit(conn, od=date(2026, 10, 1))
+        for miesiac, dzien in (("2026-10", date(2026, 11, 20)), ("2026-11", date(2026, 12, 20)), ("2026-12", date(2027, 1, 20))):
+            wplaty.zapisz(
+                conn,
+                rodzaj=wplaty.RODZAJ_ZALICZKA_CIT,
+                data_wplaty=dzien,
+                okres=miesiac,
+                kwota=Decimal("100.00"),
+            )
+
+        dane = uslugi_ile_odlozyc.zestawienie_roczne(cfg, conn, 2027, dzisiaj=date(2027, 3, 25))
+
+        cit = dane.wiersze[3]
+        assert cit.nalezne.kwota == Decimal("900.00")
+        assert cit.wplacone == Decimal("300.00")
+        assert cit.roznica_tekst == "brakuje 600,00 zł"
+    finally:
+        conn.close()
 
 
 def test_cit_spolki_bez_kartoteki_to_nieznana_nie_zero(tmp_path, spolka):
