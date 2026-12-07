@@ -163,7 +163,8 @@ def _deklaracja(root: etree._Element, dane: DaneOkresuJPK) -> None:
     if dane.k_10:
         _el(pozycje, "P_10", _zaokr_pln(dane.k_10))
     # P_11 i P_12 to jedna sekwencja schemy: P_12 (np II) występuje tylko razem z P_11.
-    # K_12 jest pozycją „w tym” względem K_11, a zapis wiersza (`rejestr_vat.model`)
+    # K_12 jest pozycją „w tym” względem K_11 (wniosek z sumy P_37, do potwierdzenia MF),
+    # a zapis wiersza (`rejestr_vat.model`)
     # wpisuje np II do obu kolumn naraz, więc K_12 ≠ 0 zawsze idzie z K_11 ≠ 0.
     if dane.k_11:
         _el(pozycje, "P_11", _zaokr_pln(dane.k_11))

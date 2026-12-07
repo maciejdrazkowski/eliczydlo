@@ -255,7 +255,8 @@ def _dec(wartosc: object) -> Decimal:
     return wartosc if isinstance(wartosc, Decimal) else Decimal(str(wartosc))
 
 
-#: K_12 (art. 100 ust. 1 pkt 4) jest pozycją „w tym” względem K_11: P_37 i podgląd
+#: K_12 (art. 100 ust. 1 pkt 4) jest pozycją „w tym” względem K_11 (wniosek z sumy P_37,
+#: do potwierdzenia objaśnieniami MF): P_37 i podgląd
 #: sumują K_11, a nie K_12 (XSD: P_37 = suma P_10, P_11, P_13, … bez P_12).
 _KOLUMNY_SPRZEDAZ_K = (
     "k_10", "k_11", "k_12", "k_13", "k_15", "k_16", "k_17", "k_18", "k_19", "k_20",
