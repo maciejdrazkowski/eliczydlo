@@ -53,7 +53,7 @@ tylko AGREGUJE (wzorzec: `uslugi.diagnostyka.stan_systemu`):
 | Próg skali | `uslugi.kontrole.prog_skali` | dochód narastająco wobec progu 120 000 zł (80 i 95 procent udziału); pozycja tylko przy formie wg skali |
 | Forma opodatkowania | `uslugi.kontrole.termin_wyboru_formy_opodatkowania` | miesiąc pierwszego przychodu z ksiąg wyznacza termin oświadczenia o formie (art. 9a ust. 2 ustawy o PIT: 20. dzień miesiąca następnego, pierwszy przychód w grudniu — koniec roku) |
 | CIT na nowy rok | `uslugi.kontrole.profil_cit_pokrywa_rok` | grudzień: kartoteka podatkowa spółki nie obejmuje roku następnego |
-| Kalendarz publikacji | `uslugi.monitoring.braki` | roczna publikacja przepisowa (minimalne wynagrodzenie, komunikat ZUS o składce zdrowotnej, obwieszczenie o kwocie zdrowotnej) nie nadeszła po oknie, a rejestr reguł nie zna jej wartości; pozycja znika po regule w rejestrze albo po potwierdzeniu przeglądu |
+| Kalendarz publikacji | `uslugi.monitoring.braki` | roczna publikacja przepisowa (minimalne wynagrodzenie, komunikat ZUS o składce zdrowotnej, obwieszczenie o kwocie zdrowotnej) nie nadeszła po oknie, a rejestr reguł nie zna jej wartości; pozycja znika po regule w rejestrze albo po potwierdzeniu przeglądu; tylko tor osoby fizycznej |
 
 Awaria JEDNEGO źródła nie gasi skrzynki — każde jest w osobnym
 `try/except`, a powód trafia do `Skrzynka.bledy_zrodel` (ten sam wzorzec
@@ -74,7 +74,8 @@ funkcję co wiersz poleceń).
 
 Spółka nie dostaje tu terminów toru KPiR (składka ZUS, zaliczka PIT-36L,
 JPK_PKPiR), podpowiedzi `kpir zamknij` ani karty rozliczenia rocznego osoby
-fizycznej."""
+ fizycznej. Spółka nie dostaje też źródła „Kalendarz publikacji”: wszystkie trzy
+ publikacje zasilają klucze czytane wyłącznie przez tor osoby fizycznej."""
 
 from __future__ import annotations
 
@@ -2106,7 +2107,7 @@ def _pozycje_profilu_cit(
 
 
 def _pozycje_monitoringu(
-    conn: sqlite3.Connection, dzisiaj: date
+    cfg: Konfiguracja, conn: sqlite3.Connection, dzisiaj: date
 ) -> tuple[PozycjaSkrzynki, ...]:
     """Oczekiwane roczne publikacje (rozporządzenie o minimalnym
     wynagrodzeniu, komunikat ZUS o składce zdrowotnej, obwieszczenie o
@@ -2115,7 +2116,15 @@ def _pozycje_monitoringu(
     wiersze skrzynki. Pozycja znika, gdy rejestr dostanie regułę, albo gdy
     użytkownik potwierdzi przegląd (`monitoring potwierdz`); rok następny
     dostaje własny identyfikator, więc potwierdzenie nie ucisza go
-    na przyszłość."""
+    na przyszłość.
+
+    Spółka tego źródła nie dostaje: żadna z trzech publikacji nie zasila
+    klucza, który czyta jej tor (składka zdrowotna i PIT-36L to tor osoby
+    fizycznej), więc pozycja Do decyzji byłaby cudza. Pytanie zadaje
+    `prowadzi_ksiegi_handlowe`, a nie `cfg.rodzaj_ksiegi`, bo ta druga
+    odmawia na konfiguracji sprzed pola `forma_prawna`."""
+    if uslugi_ksiegi_dokumenty.prowadzi_ksiegi_handlowe(cfg):
+        return ()
     return tuple(
         PozycjaSkrzynki(
             identyfikator=brak.identyfikator,
@@ -2206,7 +2215,7 @@ def skrzynka_pracy(
         ("Próg skali", lambda: _pozycje_progu_skali(cfg, conn, dzisiaj)),
         ("Forma opodatkowania", lambda: _pozycje_formy_opodatkowania(cfg, conn, dzisiaj)),
         ("CIT na nowy rok", lambda: _pozycje_profilu_cit(cfg, conn, dzisiaj)),
-        ("Kalendarz publikacji", lambda: _pozycje_monitoringu(conn, dzisiaj)),
+        ("Kalendarz publikacji", lambda: _pozycje_monitoringu(cfg, conn, dzisiaj)),
     )
 
     for nazwa, policz in zrodla:

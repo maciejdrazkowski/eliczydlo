@@ -671,3 +671,25 @@ def test_kryterium_odbioru_na_pliku_wyjscia(
             nazwa,
             tekst,
         )
+
+
+def test_kalendarz_publikacji_nie_trafia_do_skrzynki_spolki(
+    spolka: Podmiot, jdg: Podmiot, rejestr_do_konca_2027
+) -> None:
+    """Kalendarz publikacji zasila klucze czytane tylko przez tor osoby
+    fizycznej, więc skrzynka spółki nie dostaje jego pozycji. Asercja na
+    JDG w tym samym dniu jest kontrolą: bez niej pusta lista u spółki
+    nie dowodziłaby bramki, tylko tego, że publikacja nie wypada w oknie.
+    Dzień 16.09.2027 jest po oknie rozporządzenia na 2027 r., a rejestr
+    fixtura nie zna 2028 r., więc JDG ma dokładnie jedną taką pozycję."""
+    rejestr_do_konca_2027()
+    dzien = date(2027, 9, 16)
+
+    u_jdg = _skrzynka_w_dniu(jdg, dzien)
+    u_spolki = _skrzynka_w_dniu(spolka, dzien)
+
+    assert [p.identyfikator for p in u_jdg.pozycje if p.zrodlo == "Kalendarz publikacji"] == [
+        "monitoring:rozporzadzenie-minimalne-wynagrodzenie:2027"
+    ], u_jdg.bledy_zrodel
+    assert [p for p in u_spolki.pozycje if p.zrodlo == "Kalendarz publikacji"] == []
+    assert all(nazwa != "Kalendarz publikacji" for nazwa, _ in u_spolki.bledy_zrodel)
