@@ -104,14 +104,18 @@ def test_blad_jednego_odczytu_nie_zostawia_zaslony_po_obu_bledach(ekran, okna):
     ekran._pole_okres.setText("2026-03")
     ekran._pokaz()
     assert not ekran._przycisk_pokaz.isEnabled()
+    assert ekran._zajetosc.tekst() == "Wczytywanie…"
+    assert not ekran._zajetosc.isHidden(), "zasłona nie pokazała się przy starcie odczytów"
 
     ekran._blad_wplat(_POL_WPLATY, RuntimeError("okres przed rozpoczęciem działalności"))
     assert okna, "błąd odczytu wpłat nie został pokazany"
     assert not ekran._przycisk_pokaz.isEnabled(), "zasłona zeszła przed końcem drugiego odczytu"
+    assert not ekran._zajetosc.isHidden(), "zasłona zeszła przed końcem drugiego odczytu"
 
     ekran._blad_zestawienia(_POL_ZESTAWIENIE, RuntimeError("zestawienie nieobliczalne"))
     assert ekran._przycisk_pokaz.isEnabled()
     assert ekran._pole_okres.isEnabled()
+    assert ekran._zajetosc.isHidden(), "zasłona nie zeszła po obu błędach"
 
 
 def test_zly_okres_nie_zaklada_zaslony_i_pokazuje_powod(ekran, okna):
@@ -121,3 +125,4 @@ def test_zly_okres_nie_zaklada_zaslony_i_pokazuje_powod(ekran, okna):
     assert okna, "zły okres nie został pokazany"
     assert ekran._przycisk_pokaz.isEnabled()
     assert ekran._pole_okres.isEnabled()
+    assert ekran._zajetosc.isHidden(), "zły okres założył zasłonę"
