@@ -56,7 +56,9 @@ from eliczydlo.uslugi import ksiegi_dokumenty
 from eliczydlo.uslugi import rozliczenie as uslugi_rozliczenie
 from eliczydlo.podatki import profil as podatki_profil
 from eliczydlo.podatki import wplaty
+from eliczydlo.rejestr_vat import model as rejestr_vat_model
 from tests.conftest import NIP_TESTOWY, kontekst_testowy, zasiej_zbieg_tytulow
+from tests.test_rejestr_vat_model import _dodaj_fakture_sprzedazy
 
 _START = date(2026, 1, 1)
 _KONIEC = date(2026, 12, 31)
@@ -86,8 +88,7 @@ class Spolka:
         self.plik_config = plik_config
         self.sciezka_bazy = sciezka_bazy
 
-@pytest.fixture
-def spolka(tmp_path: Path):
+def _zaloz_spolke(tmp_path: Path, czestotliwosc_jpk: str):
     """Spółka z o.o. z otwartym okresem obrotowym 2026, zasianym planem
     kont i kartoteką podatkową — czyli podmiot, któremu program ma już
     czym odpowiedzieć.
@@ -120,7 +121,7 @@ def spolka(tmp_path: Path):
         czestotliwosc_zaliczek="miesieczna",
         podstawa="przychód 2025 poniżej limitu — protokół ZW nr 1/2026",
     )
-    # Profil VAT czynny, metoda MIESIĘCZNA od początku roku: kroki 4-6
+    # Profil VAT czynny, metoda z argumentu od początku roku: kroki 4-6
     # pytają `podatki.profil.jpk_kwartalny` i bez profilu odmawiają
     # (tri-stan), więc testy rozgałęzienia seją go jawnie, zamiast
     # milczeć o miesięcznym założeniu.
@@ -129,13 +130,27 @@ def spolka(tmp_path: Path):
         obowiazuje_od=_START,
         forma_opodatkowania="liniowy",
         status_vat="czynny",
-        czestotliwosc_jpk="miesieczna",
+        czestotliwosc_jpk=czestotliwosc_jpk,
         kod_urzedu_skarbowego="0202",
         nazwa_urzedu="Urząd Skarbowy Testowy",
         adres_urzedu="ul. Testowa 1, 00-001 Warszawa",
     )
     yield Spolka(cfg, conn, wynik.plik_config, wynik.sciezka_bazy)
     conn.close()
+
+
+@pytest.fixture
+def spolka(tmp_path: Path):
+    """Spółka z JPK VAT miesięcznym (metoda z profilu, jak w `_zaloz_spolke`)."""
+    yield from _zaloz_spolke(tmp_path, "miesieczna")
+
+
+@pytest.fixture
+def spolka_kwartalna(tmp_path: Path):
+    """Ta sama spółka na JPK VAT kwartalnym: miesiące 1 i 2 kwartału nie mają
+    wiersza VAT, a wrzesień niesie jedną wpłatę za cały kwartał."""
+    yield from _zaloz_spolke(tmp_path, "kwartalna")
+
 
 @pytest.fixture
 def jdg(tmp_path: Path):
@@ -551,6 +566,52 @@ def test_kwartalnik_nie_dostaje_zobowiazania_cit_za_sierpien(spolka) -> None:
         wplaty.RODZAJ_VAT,
     ), [p.nazwa for p in wrzesien.pozycje]
     assert wrzesien.pozycje[0].termin == "2026-10-20"
+
+def test_kwartalnik_spolki_w_sierpniu_bez_wiersza_vat_tylko_informacja(spolka_kwartalna) -> None:
+    """Krok 6, metoda kwartalna: sierpień (miesiąc 2 kwartału) nie ma wiersza
+    VAT ani kwoty, bo wpłata przychodzi raz za kwartał (art. 103 ust. 2 ustawy
+    o VAT). Zdanie informacyjne mówi, kiedy i z jakim tytułem. CIT w tej
+    fixture jest miesięczny, więc zostaje sam tor CIT."""
+    platnosci = uslugi_rozliczenie.platnosci_miesiaca(
+        spolka_kwartalna.cfg, spolka_kwartalna.conn, _OKRES, dzisiaj=date(2026, 9, 1)
+    )
+
+    assert tuple(p.rodzaj for p in platnosci.pozycje) == (wplaty.RODZAJ_ZALICZKA_CIT,)
+    # Dwa zdania: termin wpłaty za kwartał oraz ostrzeżenie o 12 miesiącach,
+    # bo profil czynny zaczyna się 1.01.2026, mniej niż 12 miesięcy przed 1.07.2026.
+    assert len(platnosci.informacje) == 2
+    assert "26.10.2026" in platnosci.informacje[0]
+    assert "JPK-V7K 26K03" in platnosci.informacje[0]
+    assert platnosci.informacje[1].startswith("UWAGA: wiersz profilu czynnego")
+
+
+def test_kwartalnik_spolki_we_wrzesniu_wplata_za_kwartal_z_kwota_terminem_i_tytulem(
+    spolka_kwartalna,
+) -> None:
+    """Wrzesień kończy kwartał: jedna wpłata VAT za cały kwartał. Kwota to P_51
+    kwartalny z ręcznie liczonej faktury: 1000,00 netto + 23% = 230,00 zł VAT.
+    Termin 26.10.2026 (25.10 to niedziela, art. 103 ust. 2 ustawy o VAT), tytuł
+    JPK-V7K za III kwartał (26K03). W miesiącu 3 zostaje tylko ostrzeżenie o 12
+    miesiącach, bo wpłata jest już zobowiązaniem tego miesiąca."""
+    conn = spolka_kwartalna.conn
+    faktura_id = _dodaj_fakture_sprzedazy(conn, numer="FV/2026/9", data="2026-09-05")
+    rejestr_vat_model.zasilanie_sprzedaz(conn, faktura_id)
+
+    platnosci = uslugi_rozliczenie.platnosci_miesiaca(
+        spolka_kwartalna.cfg, conn, "2026-09", dzisiaj=date(2026, 10, 1)
+    )
+
+    assert tuple(p.rodzaj for p in platnosci.pozycje) == (
+        wplaty.RODZAJ_ZALICZKA_CIT,
+        wplaty.RODZAJ_VAT,
+    )
+    vat = platnosci.pozycje[1]
+    assert vat.kwota == Decimal("230.00")
+    assert vat.termin == "2026-10-26"
+    assert vat.tytul_przelewu == f"JPK-V7K 26K03 / NIP {spolka_kwartalna.cfg.firma_nip}"
+    assert len(platnosci.informacje) == 1
+    assert platnosci.informacje[0].startswith("UWAGA: wiersz profilu czynnego")
+
 
 def test_status_kroku_4_nie_klamie_wobec_karty_zaliczki(spolka) -> None:
     """ krok 4 i karta „Zaliczka CIT" mają mówić to samo, bo obie

@@ -236,3 +236,25 @@ def test_reguly_skrzynki_kwartalnika_w_kazdym_miesiacu_i_na_granicy_26_10(kwarta
     assert uslugi_skrzynka._reguly_jpk(cfg, conn, date(2026, 10, 27)) == (
         terminarz_model.REGULA_JPK_V7K_EWIDENCJA,
     )
+
+
+def test_swiezy_kwartalnik_ma_ostrzezenie_o_12_miesiacach_w_platnosciach(kwartalnik):
+    """Profil czynny od 14.07.2026 to mniej niż 12 miesięcy: ostrzeżenie art. 99
+    ust. 3a pkt 1 ustawy o VAT dochodzi do Płatności w miesiącu 2 i 3 kwartału,
+    bo tam metoda kwartalna ma znaczenie dla wpłaty."""
+    cfg, conn = kwartalnik
+    for okres in ("2026-08", "2026-09"):
+        wynik = uslugi_rozliczenie.platnosci_miesiaca(cfg, conn, okres, dzisiaj=DZISIAJ)
+        assert any(
+            zdanie.startswith("UWAGA: wiersz profilu czynnego") for zdanie in wynik.informacje
+        ), okres
+
+
+def test_kwartalnik_po_12_miesiacach_od_rejestracji_bez_ostrzezenia(tmp_path):
+    cfg, conn = _zasiej_podmiot(tmp_path, "kwartalna", od=date(2025, 1, 1))
+    try:
+        wynik = uslugi_rozliczenie.platnosci_miesiaca(cfg, conn, "2026-08", dzisiaj=DZISIAJ)
+    finally:
+        conn.close()
+    assert len(wynik.informacje) == 1
+    assert not wynik.informacje[0].startswith("UWAGA")

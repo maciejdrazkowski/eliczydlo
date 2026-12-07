@@ -95,6 +95,7 @@ from eliczydlo.core.kwoty import formatuj_kwote
 from eliczydlo.core.transakcja import transakcja
 from eliczydlo.jpk import bramka as jpk_bramka
 from eliczydlo.jpk import dane as jpk_dane
+from eliczydlo.jpk import v7k as jpk_v7k
 from eliczydlo.kpir import widok as kpir_widok
 from eliczydlo.uslugi.zamkniecie_okresu import czy_miesiac_zamkniety, okres_obrotowy_miesiaca
 from eliczydlo.ksef import widok as ksef_widok
@@ -2483,23 +2484,28 @@ def _informacja_vat(
     Kwota przyjdzie w deklaracji za ostatni miesiąc kwartału, więc ta pozycja
     w miesiącu 3 jest zobowiązaniem, a nie wierszem. Miesięczny płatnik i
     nieustalona metoda nie dostają nic: metoda `None` ma własną pozycję VAT
-    z powodem."""
+    z powodem. Ostrzeżenie o 12 miesiącach od rejestracji (art. 99 ust. 3a
+    pkt 1 ustawy o VAT) dochodzi dla kwartalnika w każdym jego miesiącu."""
     if podatki_profil.jpk_dotyczy_okresu(conn, okres, cfg.data_rozpoczecia) is False:
         return (podatki_profil.TEKST_VAT_NIE_DOTYCZY,)
-    rok = int(okres[:4])
-    miesiac = int(okres[5:7])
-    if miesiac % 3 == 0:
-        return ()
     if podatki_profil.jpk_kwartalny(conn, okres, cfg.data_rozpoczecia) is not True:
         return ()
-    koniec = (miesiac - 1) // 3 * 3 + 3
-    kwartal = koniec // 3
-    termin = _termin_wplaty_vat_kwartalnej(rok, koniec)
-    return (
-        f"VAT za {_RZYMSKIE_KWARTALY[kwartal]} kwartał {rok}: wpłata do "
-        f"{termin:%d.%m.%Y} (JPK-V7K {podatki_mikrorachunek.okres_przelewu_kwartalny(rok, kwartal)}), "
-        f"kwota w deklaracji za {_NAZWY_MIESIECY_PELNE[koniec - 1]} {rok}.",
-    )
+    rok = int(okres[:4])
+    miesiac = int(okres[5:7])
+    zdania: list[str] = []
+    if miesiac % 3 != 0:
+        koniec = (miesiac - 1) // 3 * 3 + 3
+        kwartal = koniec // 3
+        termin = _termin_wplaty_vat_kwartalnej(rok, koniec)
+        zdania.append(
+            f"VAT za {_RZYMSKIE_KWARTALY[kwartal]} kwartał {rok}: wpłata do "
+            f"{termin:%d.%m.%Y} (JPK-V7K {podatki_mikrorachunek.okres_przelewu_kwartalny(rok, kwartal)}), "
+            f"kwota w deklaracji za {_NAZWY_MIESIECY_PELNE[koniec - 1]} {rok}."
+        )
+    ostrzezenie = jpk_v7k.ostrzezenie_kwartalne(conn, okres, cfg.data_rozpoczecia)
+    if ostrzezenie:
+        zdania.append(ostrzezenie)
+    return tuple(zdania)
 
 
 def _termin_kolejnego_miesiaca(rok: int, miesiac: int, dzien: int) -> date:

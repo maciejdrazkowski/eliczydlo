@@ -382,10 +382,13 @@ def test_kwartalnik_w_sierpniu_bez_pozycji_vat_i_z_wierszem_o_wplacie_kwartalnej
     pit, skladka = wynik.pozycje
 
     assert [p.nazwa for p in wynik.pozycje] == ["PIT-36L", "Składka zdrowotna"]
-    assert wynik.informacje == (
+    # Drugie zdanie to ostrzeżenie o 12 miesiącach: profil startuje 14.07.2026.
+    assert wynik.informacje[:1] == (
         "VAT za III kwartał 2026: wpłata do 26.10.2026 (JPK-V7K 26K03), "
         "kwota w deklaracji za wrzesień 2026.",
     )
+    assert len(wynik.informacje) == 2
+    assert wynik.informacje[1].startswith("UWAGA: wiersz profilu czynnego")
     # Wiersz informacyjny nie wchodzi do sum: razem to PIT i składka.
     assert wynik.razem == pit.kwota + skladka.kwota
 
@@ -395,7 +398,7 @@ def test_kwartalnik_w_lipcu_ma_ten_sam_wiersz_informacyjny(cfg_conn_kwartalny):
     wynik = uslugi_rozliczenie.platnosci_miesiaca(cfg, conn, "2026-07")
 
     assert "VAT" not in [p.nazwa for p in wynik.pozycje]
-    assert len(wynik.informacje) == 1
+    assert len(wynik.informacje) == 2
     assert "do 26.10.2026" in wynik.informacje[0]
     assert "26K03" in wynik.informacje[0]
 
@@ -420,7 +423,9 @@ def test_kwartalnik_we_wrzesniu_pozycja_vat_z_terminem_i_tytulem_v7k(cfg_conn_kw
     assert vat.termin == "2026-10-26"
     assert vat.tytul_przelewu == f"JPK-V7K 26K03 / NIP {NIP_TESTOWY}"
     assert vat.kwota == Decimal("230.00")
-    assert wynik.informacje == ()
+    # W miesiącu 3 zostaje tylko ostrzeżenie o 12 miesiącach (wpłata to już pozycja).
+    assert len(wynik.informacje) == 1
+    assert wynik.informacje[0].startswith("UWAGA: wiersz profilu czynnego")
 
 
 def test_platnosci_tytuly_przelewu_to_symbol_okres_i_nip(cfg_conn):

@@ -703,6 +703,58 @@ def test_profil_kwartalny_vat_i_jpk_to_nie_sprawdzono_a_nie_zaleglosc(tmp_path, 
     assert wynik.nie_sprawdzono == ()
 
 
+def _zasiej_kwartal_bez_wplat(cfg: Konfiguracja, conn: sqlite3.Connection) -> None:
+    _profil_kwartalny(conn)
+    for okres in ("2026-07", "2026-08", "2026-09"):
+        _dra(conn, okres)
+        _jpk_v7k_zlozony(conn, okres)
+    _oplac_wszystko(cfg, conn, ["2026-07", "2026-08", "2026-09"])
+
+
+def test_kwartal_bez_wplaty_to_jedna_zaleglosc_w_miesiacu_3_z_kwota_i_terminem(
+    tmp_path, conn, monkeypatch
+):
+    """Należne P_51 kwartału to 500 (literał, nie wynik testowanej funkcji).
+    Bez wpłaty powstaje JEDNA pozycja „VAT (kwartał)” za wrzesień: kwota 500,
+    termin 26.10.2026 (25.10 to niedziela, więc przesunięcie na dzień roboczy;
+    art. 103 ust. 2 ustawy o VAT). Miesiące 1 i 2 nie dają pozycji VAT, mimo
+    że miesięczny P_51 wynosi 230."""
+    cfg = _cfg(tmp_path)
+    _zasiej_kwartal_bez_wplat(cfg, conn)
+    _rejestr_z_vat_miesiecznym_i_kwartalnym(monkeypatch)
+
+    wynik = uslugi_zaleglosci.zaleglosci(cfg, conn, dzisiaj=DZIS)
+
+    vat = [z for z in wynik.pozycje if z.obowiazek.startswith("VAT")]
+    assert len(vat) == 1
+    zaleglosc = vat[0]
+    assert zaleglosc.obowiazek == "VAT (kwartał)"
+    assert zaleglosc.okres == "2026-09"
+    assert zaleglosc.termin == date(2026, 10, 26)
+    assert zaleglosc.termin_ustawowy == date(2026, 10, 25)
+    assert zaleglosc.dni_po_terminie == 1
+    assert zaleglosc.brakuje == Decimal("500")
+    assert wynik.nie_sprawdzono == ()
+
+
+def test_kwartal_wyjatek_przy_liczeniu_wplaty_to_nie_sprawdzono_nie_zaleglosc(
+    tmp_path, conn, monkeypatch
+):
+    cfg = _cfg(tmp_path)
+    _zasiej_kwartal_bez_wplat(cfg, conn)
+
+    def uszkodzony_rejestr(conn, okres):
+        raise RuntimeError("uszkodzony rejestr")
+
+    monkeypatch.setattr(uslugi_zaleglosci.jpk_dane, "zbierz_kwartal", uszkodzony_rejestr)
+
+    wynik = uslugi_zaleglosci.zaleglosci(cfg, conn, dzisiaj=DZIS)
+
+    assert [z for z in wynik.pozycje if z.obowiazek.startswith("VAT")] == []
+    assert [(n.okres, n.obowiazek) for n in wynik.nie_sprawdzono] == [("2026-09", "wpłata VAT")]
+    assert "JPK_V7K" in wynik.nie_sprawdzono[0].powod
+
+
 def test_profil_kwartalny_nie_wylacza_miesiecznych_obowiazkow_kpir(tmp_path, conn):
     cfg = _cfg(tmp_path)
     _profil_kwartalny(conn)
