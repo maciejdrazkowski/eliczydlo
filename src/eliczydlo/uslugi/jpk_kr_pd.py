@@ -4,7 +4,7 @@ Jedyne miejsce, które zapisuje do bazy i pisze plik dla JPK_KR_PD. CLI,
 okno i strona wołają funkcje stąd przez `klienci.polecenia`.
 
 Kolejność generowania: odczyt i wszystkie odmowy (okres, dekrety, konta,
-zera bez potwierdzenia) → budowa XML → walidacja XSD → zapis wpisu w
+zera bez potwierdzenia, zakres spółki bez potwierdzenia) → budowa XML → walidacja XSD → zapis wpisu w
 dzienniku zdarzeń → plik po commicie (`po_zatwierdzeniu`, jak w `jpk.v7m`).
 Odmowa przed zapisem pliku oznacza, że nic nie powstaje na dysku ani w bazie.
 """
@@ -133,19 +133,11 @@ def generuj(
     data_wytworzenia: datetime | None = None,
 ) -> WynikGeneracjiKrPd:
     """Generuje JPK_KR_PD za okres. Odmowa z przyczyną, gdy cokolwiek nie
-    przechodzi: okres, dekrety, konta, adres, zera bez potwierdzenia, plik
-    istniejący bez `nadpisz`, błąd XSD."""
+    przechodzi: okres, dekrety, konta, adres, zera bez potwierdzenia, zakres
+    spółki bez potwierdzenia, plik istniejący bez `nadpisz`, błąd XSD."""
     _wymagaj_ksiag_handlowych(cfg)
     with transakcja(conn):
         okres = okres_po_id(conn, okres_id)
-        brak_zakresow = [z for z in ZAKRESY_NIEWYKRYWALNE if z not in _potwierdzone_zakresy(conn, okres.id)]
-        if brak_zakresow:
-            raise KsiegiError(
-                "Zakres spółki nie jest potwierdzony: " + ", ".join(brak_zakresow) + ". Program nie wykrywa "
-                "tych przypadków, więc plik nie powstanie bez potwierdzenia. Potwierdź poleceniem `jpk kr-pd "
-                f"potwierdz-zakres --okres-id {okres.id} --zakresy {','.join(brak_zakresow)}`.",
-                kod="ksiegi.jpk_kr_pd_zakres_niepotwierdzony",
-            )
         dane = jpk_kr_pd.zbierz(
             conn, okres=okres, podmiot=_podmiot(cfg), sciezka_xsd=_sciezka_xsd(cfg)
         )
@@ -159,6 +151,15 @@ def generuj(
                 "wpisu w dzienniku zdarzeń. Potwierdź je poleceniem `jpk kr-pd "
                 f"potwierdz-zera --okres-id {okres.id} --pola {','.join(brak)}`.",
                 kod="ksiegi.jpk_kr_pd_zera_bez_potwierdzenia",
+            )
+
+        brak_zakresow = [z for z in ZAKRESY_NIEWYKRYWALNE if z not in _potwierdzone_zakresy(conn, okres.id)]
+        if brak_zakresow:
+            raise KsiegiError(
+                "Zakres spółki nie jest potwierdzony: " + ", ".join(brak_zakresow) + ". Program nie wykrywa "
+                "tych przypadków, więc plik nie powstanie bez potwierdzenia. Potwierdź poleceniem `jpk kr-pd "
+                f"potwierdz-zakres --okres-id {okres.id} --zakresy {','.join(brak_zakresow)}`.",
+                kod="ksiegi.jpk_kr_pd_zakres_niepotwierdzony",
             )
 
         wytworzenie = data_wytworzenia or datetime.now(UTC)

@@ -494,10 +494,13 @@ def test_nie_pierwszy_okres_odmawia_bez_pliku_i_bez_wpisu(spolka_jpk):
 
 def test_okres_dluzszy_niz_rok_odmawia_bez_pliku_i_bez_wpisu(spolka_jpk):
     cfg, conn, okres_id = spolka_jpk
+    # Okres 2026 ma 12 miesięcy. Granice zmieniamy PRZED zamknięciem: trigger 0036 blokuje
+    # zmianę granic okresu zamkniętego. Na otwartym okresie nie ma nakładania (jeden okres).
+    conn.execute("UPDATE okres_obrotowy SET data_do = ? WHERE id = ?", (date(2027, 6, 30).isoformat(), okres_id))
+    conn.commit()
     _dodaj_dekrety_testowe(conn, kontekst_testowy(_KONTEKST_TESTU))
     ksiegi.zamknij_okres(conn, kontekst=kontekst_testowy(_KONTEKST_TESTU), okres_id=okres_id)
-    # Okres 2026 ma 12 miesięcy. Przedłużenie koniec na 2027-06-30 daje 18.
-    conn.execute("UPDATE okres_obrotowy SET data_do = ? WHERE id = ?", (date(2027, 6, 30).isoformat(), okres_id))
+    _potwierdz_wszystkie_zera(cfg, conn, okres_id)
     _odmowa_bez_skutku(cfg, conn, okres_id, "ksiegi.jpk_kr_pd_okres_dluzszy_niz_rok")
 
 
