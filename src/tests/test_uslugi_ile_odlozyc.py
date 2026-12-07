@@ -15,8 +15,8 @@ LICZBY POLICZONE RĘCZNIE (stawki 2026 z `rejestr_regul`: PIT liniowy
   faktycznie zapłacona (art. 30c ust. 2 ustawy o PIT); zaliczka spada o 19%
   kwoty odliczenia.
 * ten sam miesiąc ze składką zdrowotną 432,54 zł zapłaconą 15.03.2026
-  (za luty): (1000 − 432,54) × 19% = 107,82 zł, zaokrąglone do pełnych
-  złotych = 108,00 zł; razem 230,00 + 108,00 + 432,54 = 770,54 zł.
+  (za luty): podstawa 1000 − 432,54 = 567,46 zł zaokrąglona do 567 zł (art. 63 § 1 OP),
+  567 × 19% = 107,73 zł, zaokrąglone do pełnych złotych = 108,00 zł; razem 230,00 + 108,00 + 432,54 = 770,54 zł.
 * PIT skala za marzec: max(0, 1000 × 12% − 3600) = 0,00 zł — kwota
   zmniejszająca odejmowana w pełnej wysokości od pierwszego miesiąca
   z podstawą (patrz docstring `obliczenia.zaliczka_narastajaco_calkowita_skala`).
@@ -160,8 +160,8 @@ def test_rezerwa_brak_profilu_to_nieznana_nie_gadanie_liniowego(tmp_path, conn):
 def test_rezerwa_pit_liniowy_odlicza_zaplacona_skladke(tmp_path, conn):
     """Składka zdrowotna ZAPŁACONA 15.03.2026 za luty (432,54 zł) wchodzi do
     odliczenia od podstawy zaliczki marca (art. 30c ust. 2 ustawy o PIT):
-    (1000,00 − 432,54) × 19% = 107,82 zł, zaokrąglone do pełnych złotych
-    = 108,00 zł. Składka należna za marzec zostaje 432,54 zł, więc razem
+    podstawa 1000,00 − 432,54 = 567,46 zł, zaokrąglona do 567 zł, 567 × 19%
+    = 107,73 zł, zaokrąglone do pełnych złotych = 108,00 zł. Składka należna za marzec zostaje 432,54 zł, więc razem
     230,00 + 108,00 + 432,54 = 770,54 zł."""
     cfg = _cfg(tmp_path)
     zapisz_profil(conn)
