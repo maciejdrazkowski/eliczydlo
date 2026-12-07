@@ -197,7 +197,8 @@ def _kod_urzedu(cfg: Konfiguracja) -> str:
     return cfg.kod_urzedu_skarbowego
 
 
-def stan_zer(conn: sqlite3.Connection, okres_id: int) -> StanZer:
+def stan_zer(cfg: Konfiguracja, conn: sqlite3.Connection, okres_id: int) -> StanZer:
+    _wymagaj_ksiag_handlowych(cfg)
     okres = okres_po_id(conn, okres_id)
     rpd = jpk_kr_pd.stan_rpd(conn, okres)
     zera = tuple(pole for pole in jpk_kr_pd.POLA_RPD if rpd[pole] == 0)
@@ -262,11 +263,12 @@ def potwierdz_zera(
             },
             encja_id=okres.id,
         )
-    return stan_zer(conn, okres_id)
+    return stan_zer(cfg, conn, okres_id)
 
 
 def podglad_zapisanego(cfg: Konfiguracja, conn: sqlite3.Connection, okres_id: int) -> jpk_kr_pd.PodgladKrPd:
     """Podgląd pliku wygenerowanego za okres: sumy liczone z samego pliku."""
+    _wymagaj_ksiag_handlowych(cfg)
     okres = okres_po_id(conn, okres_id)
     sciezka = _sciezka_pliku(cfg, okres)
     if not sciezka.exists():

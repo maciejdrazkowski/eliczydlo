@@ -1692,7 +1692,7 @@ def stan_zer_jpk_kr_pd(
     cfg: Konfiguracja, conn: sqlite3.Connection, okres_id: int, *, kontekst: Kontekst
 ) -> StanZer:
     """Które zera RPD czekają na potwierdzenie, a które są już potwierdzone."""
-    return uslugi_jpk_kr_pd.stan_zer(conn, okres_id)
+    return uslugi_jpk_kr_pd.stan_zer(cfg, conn, okres_id)
 
 
 def podglad_jpk_kr_pd(

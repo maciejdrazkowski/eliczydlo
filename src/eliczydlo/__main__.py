@@ -2611,7 +2611,7 @@ def _jpk_kr_pd_podglad(args: argparse.Namespace) -> int:
 
     cfg, conn = _otworz_baze(args)
     try:
-        stan = uslugi_jpk_kr_pd.stan_zer(conn, args.okres_id)
+        stan = uslugi_jpk_kr_pd.stan_zer(cfg, conn, args.okres_id)
         print("Pola RPD równe zero: " + (", ".join(stan.zera) or "brak"))
         if stan.do_potwierdzenia:
             print("Do potwierdzenia w dzienniku: " + ", ".join(stan.do_potwierdzenia))
