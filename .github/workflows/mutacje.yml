@@ -1,19 +1,19 @@
-# Mutacja testu: jedna zmiana w kodzie na gałęzi `mut-<gałąź>-<n>` i lista testów,
-# które mają ją wykryć, w pliku `MUTACJA.txt` w korzeniu repozytorium.
-# Instrukcja: `docs/MUTACJE.md`.
+# Mutacja testów: jedna zmiana w kodzie na gałęzi `mut-<gałąź>-<n>` i lista testów,
+# które mają ją wykryć, w pliku `MUTACJA.txt` w korzeniu repozytorium. Instrukcja: `docs/MUTACJE.md`.
 #
-# Wynik biegu:
-# - czerwony krok „Testy mutacji”: co najmniej jeden test z listy padł, mutacja wykryta;
-# - zielony bieg: wszystkie testy z listy przeszły, mutacja przeżyła, test trzeba poprawić;
-# - czerwony krok „Lista testów”: błąd konfiguracji (brak albo pusty `MUTACJA.txt`,
-#   nieistniejący plik testu);
-# - czerwony krok „Testy mutacji” z komunikatem o błędzie konfiguracji: pytest nie
-#   uruchomił testu (pominięty, nieobecny w zbiorze albo wyłączony przez `addopts`).
-#   Pominięty test nie dowodzi niczego, więc nie może dać zieleni.
+# Wynik biegu, każdy w osobnym kroku:
+# - BŁĄD KONFIGURACJI (czerwony): lista nie jest poprawna. Nieznany identyfikator, test odznaczony
+#   znacznikiem z `addopts` albo pominięty, albo liczba zebranych testów inna niż liczba wpisów.
+# - BŁĄD ODNIESIENIA (czerwony, krok „Bieg odniesienia”): testy z listy padają na rodzicu commita
+#   mutacji, czyli bez mutacji. Wynik nie mówi nic o mutacji i krok z mutacją się nie uruchamia.
+# - MUTACJA WYKRYTA (czerwony, krok „Testy mutacji”): odniesienie było zielone, a po mutacji test pada.
+# - MUTACJA ZBYT GRUBA (czerwony, krok „Testy mutacji”): po mutacji nie zbiera się import albo
+#   składnia, więc test nie sprawdził zmiany. Mutacja jest za gruba.
+# - MUTACJA PRZEŻYŁA (zielony, krok „Testy mutacji”): wszystkie testy z listy przeszły po mutacji.
 #
-# Testy biegną z katalogu `src/`, tak jak w `tests.yml`, więc ścieżki w `MUTACJA.txt`
-# są względem `src/`. Zależności i platforma okna są jak w jobie `okno` z `tests.yml`:
-# PySide6 na `offscreen`, więc testy okna biegną zamiast pomijać się same.
+# Odniesienie to rodzic commita mutacji (`HEAD^`), więc mutacja i `MUTACJA.txt` są w jednym commicie.
+# Ścieżki w `MUTACJA.txt` są względem `src/`, tak jak przy pytest z `tests.yml`.
+# Zależności i platforma okna są jak w jobie `okno` z `tests.yml`: PySide6 na `offscreen`.
 #
 # Bieg nie zawiera mypy ani pełnego zestawu testów. Pełny zestaw biegnie w `tests.yml`.
 name: Mutacje
@@ -34,8 +34,8 @@ jobs:
   mutacja:
     name: mutacja (Python 3.14)
     runs-on: ubuntu-24.04
-    # Limit 15 minut obejmuje instalację zależności (job okna trwa ok. 6 do 7 minut)
-    # i kilka testów celowanych.
+    # Limit 15 minut obejmuje instalację zależności (job okna trwa ok. 6 do 7 minut),
+    # bieg odniesienia i bieg z mutacją.
     timeout-minutes: 15
     defaults:
       run:
@@ -50,6 +50,8 @@ jobs:
       - name: Pobranie repozytorium
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
+          # Dwa commity: rodzic commita mutacji (HEAD^) to odniesienie bez mutacji.
+          fetch-depth: 2
           persist-credentials: false
 
       - name: Lista testów z MUTACJA.txt
@@ -63,20 +65,112 @@ jobs:
             exit 1
           fi
           testy="$RUNNER_TEMP/testy.txt"
-          # Bez CR z końców linii, bez spacji na brzegach, bez komentarzy i pustych linii.
+          # CR z końców linii i spacje na brzegach znikają. Wiersz, którego pierwszym znakiem
+          # (po spacjach) jest #, jest komentarzem. Komentarz w środku wpisu nie działa.
           tr -d '\r' < MUTACJA.txt | sed -E 's/^[[:space:]]+//; s/[[:space:]]+$//; /^(#|$)/d' > "$testy"
           if [ ! -s "$testy" ]; then
-            echo "::error::MUTACJA.txt nie zawiera żadnego testu (same komentarze albo pusty plik)."
+            echo "::error::MUTACJA.txt nie zawiera żadnego identyfikatora testu (same komentarze albo pusty plik)."
             exit 1
           fi
           while IFS= read -r wpis; do
+            case "$wpis" in
+              *::*) ;;
+              *)
+                echo "::error::Wpis bez identyfikatora testu: $wpis. Identyfikator to ścieżka::nazwa, sama ścieżka pliku nie wystarcza."
+                exit 1
+                ;;
+            esac
             sciezka="${wpis%%::*}"
             if [ ! -f "src/$sciezka" ]; then
               echo "::error::MUTACJA.txt wskazuje plik testu, którego nie ma: src/$sciezka"
               exit 1
             fi
           done < "$testy"
-          echo "Testy z MUTACJA.txt (względem src/):"
+          powtorzone=$(sort "$testy" | uniq -d)
+          if [ -n "$powtorzone" ]; then
+            echo "::error::Identyfikator powtórzony w MUTACJA.txt: $powtorzone"
+            exit 1
+          fi
+          # Pomocnik biegu: zbieranie przed biegiem i ocena junit.xml. Kody wyjścia w jego nagłówku.
+          cat > "$RUNNER_TEMP/mutacja_pomocnik.py" <<'PY'
+          """Pomocnik biegu mutacji: zbieranie identyfikatorów przed biegiem i ocena junit.xml.
+
+            pomocnik.py zbierz <plik-listy> <liczba>   zbiera identyfikatory bez ich uruchamiania
+            pomocnik.py junit <junit.xml> <liczba>     ocenia bieg po wszystkich identyfikatorach
+
+          Kody wyjścia: 0 w porządku, 1 błąd konfiguracji, 2 zbieranie padło na imporcie albo składni.
+          """
+
+          import sys
+          import xml.etree.ElementTree as ET
+
+          import pytest
+
+
+          class Zbieranie:
+              """Liczy testy odznaczone znacznikami i testy zebrane po odznaczeniu."""
+
+              def __init__(self) -> None:
+                  self.odznaczone = 0
+                  self.zebrane = 0
+
+              def pytest_deselected(self, items: list[pytest.Item]) -> None:
+                  self.odznaczone += len(items)
+
+              def pytest_collection_finish(self, session: pytest.Session) -> None:
+                  self.zebrane = len(session.items)
+
+
+          def zbierz(plik: str, liczba: int) -> int:
+              with open(plik, encoding="utf-8") as f:
+                  identyfikatory = f.read().splitlines()
+              zbieranie = Zbieranie()
+              kod = pytest.main(
+                  ["--collect-only", "-q", "-p", "no:cacheprovider", *identyfikatory],
+                  plugins=[zbieranie],
+              )
+              if kod == pytest.ExitCode.INTERRUPTED:
+                  print("ZBIERANIE PADŁO: błąd importu albo składni w testach. Po mutacji to mutacja zbyt gruba, test nie sprawdził zmiany.")
+                  return 2
+              if kod != pytest.ExitCode.OK:
+                  print(f"BŁĄD KONFIGURACJI: zbieranie listy zakończyło się kodem {int(kod)}. Nieznany identyfikator daje kod 4, brak testów kod 5.")
+                  return 1
+              if zbieranie.odznaczone:
+                  print(f"BŁĄD KONFIGURACJI: {zbieranie.odznaczone} test(y) z listy odznaczono znacznikiem z addopts (ksef_test, rclone_test, siec_test). Odznaczony test nie dowodzi niczego.")
+                  return 1
+              if zbieranie.zebrane != liczba:
+                  print(f"BŁĄD KONFIGURACJI: z {liczba} identyfikatorów zebrano {zbieranie.zebrane} testów. Każdy wpis ma być dokładnie jednym testem, parametryzowany test podaj z nawiasami przypadku.")
+                  return 1
+              print(f"Zebrano {zbieranie.zebrane} testów z {liczba} identyfikatorów.")
+              return 0
+
+
+          def junit(plik: str, liczba: int) -> int:
+              korzen = ET.parse(plik).getroot()
+              zestaw = korzen if korzen.tag == "testsuite" else korzen.find("testsuite")
+              if zestaw is None:
+                  print("BŁĄD KONFIGURACJI: brak zestawu testów w junit.xml.")
+                  return 1
+              uruchomione = int(zestaw.get("tests", "0"))
+              pominiete = int(zestaw.get("skipped", "0"))
+              bledy = int(zestaw.get("failures", "0")) + int(zestaw.get("errors", "0"))
+              if pominiete:
+                  print(f"BŁĄD KONFIGURACJI: {pominiete} test(y) pominięto w biegu. Pominięty test nie dowodzi niczego.")
+                  return 1
+              if uruchomione != liczba:
+                  print(f"BŁĄD KONFIGURACJI: uruchomiono {uruchomione} testów z {liczba} identyfikatorów.")
+                  return 1
+              if bledy:
+                  print(f"BŁĄD: {bledy} test(y) z listy padło.")
+                  return 1
+              return 0
+
+
+          if __name__ == "__main__":
+              polecenie, plik, liczba = sys.argv[1], sys.argv[2], int(sys.argv[3])
+              sys.exit(zbierz(plik, liczba) if polecenie == "zbierz" else junit(plik, liczba))
+          PY
+          echo "Identyfikatory z MUTACJA.txt (względem src/):"
           sed 's/^/  /' "$testy"
 
       - name: Python 3.14 (wersja produkcyjna)
@@ -109,39 +203,80 @@ jobs:
         run: |
           python -c "from PySide6.QtWidgets import QApplication; import PySide6.QtTest; QApplication([])"
 
-      - name: Testy mutacji
+      - name: Bieg odniesienia (rodzic commita, bez mutacji)
+        # Te same testy na kodzie sprzed mutacji. Zielone odniesienie jest warunkiem, żeby czerwień
+        # z mutacją uznać za wykrycie. Czerwony wynik tutaj kończy bieg przed krokiem z mutacją.
         run: |
-          set -uo pipefail
-          mapfile -t testy < "$RUNNER_TEMP/testy.txt"
+          set -euo pipefail
+          testy="$RUNNER_TEMP/testy.txt"
+          liczba=$(wc -l < "$testy")
+          git -C "$GITHUB_WORKSPACE" checkout -q HEAD^
           set +e
-          python -m pytest -q -p no:cacheprovider -rs --junitxml="$RUNNER_TEMP/junit.xml" "${testy[@]}"
+          python "$RUNNER_TEMP/mutacja_pomocnik.py" zbierz "$testy" "$liczba"
           kod=$?
           set -e
-
+          if [ "$kod" -ne 0 ]; then
+            echo "Bieg odniesienia nie ruszył: lista nie przeszła zbierania na rodzicu commita (szczegóły wyżej)." | tee -a "$GITHUB_STEP_SUMMARY"
+            exit 1
+          fi
+          mapfile -t identyfikatory < "$testy"
+          set +e
+          python -m pytest -q -p no:cacheprovider -rs --junitxml="$RUNNER_TEMP/junit-odniesienie.xml" "${identyfikatory[@]}"
+          kod=$?
+          set -e
           if [ "$kod" -eq 1 ]; then
-            echo "MUTACJA WYKRYTA: co najmniej jeden test z listy padł." | tee -a "$GITHUB_STEP_SUMMARY"
+            echo "BŁĄD ODNIESIENIA: testy z listy padły na rodzicu commita, czyli bez mutacji. Wynik nie mówi nic o mutacji." | tee -a "$GITHUB_STEP_SUMMARY"
             exit 1
           fi
           if [ "$kod" -ne 0 ]; then
-            echo "BŁĄD KONFIGURACJI: pytest zakończył się kodem $kod (błąd zbioru testów, przerwanie, błędne użycie albo żaden test nie został wybrany)." | tee -a "$GITHUB_STEP_SUMMARY"
+            echo "BŁĄD KONFIGURACJI: pytest na odniesieniu zakończył się kodem $kod." | tee -a "$GITHUB_STEP_SUMMARY"
             exit 1
           fi
-
-          # Kod 0 znaczy, że testy przeszły. Zieleń dowodzi czegoś tylko wtedy, gdy testy
-          # z listy naprawdę biegły, a nie zostały pominięte.
-          cat > "$RUNNER_TEMP/junit_ocena.py" <<'PY'
-          import sys
-          import xml.etree.ElementTree as ET
-
-          korzen = ET.parse(sys.argv[1]).getroot()
-          zestaw = korzen if korzen.tag == "testsuite" else korzen.find("testsuite")
-          biegy = int(zestaw.get("tests", "0"))
-          pominiete = int(zestaw.get("skipped", "0"))
-          if biegy == 0 or pominiete:
-              print(f"BŁĄD KONFIGURACJI: uruchomionych testów: {biegy}, pominiętych: {pominiete}. Pominięty test nie dowodzi niczego.")
-              sys.exit(1)
-          print(f"MUTACJA PRZEŻYŁA: wszystkie testy z listy przeszły (uruchomionych: {biegy}). Test nie wykrywa tej mutacji, trzeba go poprawić.")
-          PY
-          if ! python "$RUNNER_TEMP/junit_ocena.py" "$RUNNER_TEMP/junit.xml" | tee -a "$GITHUB_STEP_SUMMARY"; then
+          if ! python "$RUNNER_TEMP/mutacja_pomocnik.py" junit "$RUNNER_TEMP/junit-odniesienie.xml" "$liczba"; then
+            echo "BŁĄD KONFIGURACJI: odniesienie nie uruchomiło wszystkich testów z listy (szczegóły wyżej)." | tee -a "$GITHUB_STEP_SUMMARY"
             exit 1
           fi
+          echo "Odniesienie zielone: $liczba identyfikatorów przeszło bez mutacji." | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - name: Testy mutacji (commit z mutacją)
+        # Działa tylko po zielonym odniesieniu. Kod pytest 1 to wykrycie, 0 to przeżycie
+        # (po ocenie junit), reszta to błąd konfiguracji.
+        run: |
+          set -euo pipefail
+          git -C "$GITHUB_WORKSPACE" checkout -q "$GITHUB_SHA"
+          testy="$RUNNER_TEMP/testy.txt"
+          liczba=$(wc -l < "$testy")
+          set +e
+          python "$RUNNER_TEMP/mutacja_pomocnik.py" zbierz "$testy" "$liczba"
+          kod=$?
+          set -e
+          if [ "$kod" -eq 2 ]; then
+            echo "MUTACJA ZBYT GRUBA: po mutacji nie zbiera się import albo składnia, więc test nie sprawdził zmiany. Zrób mniejszą mutację." | tee -a "$GITHUB_STEP_SUMMARY"
+            exit 1
+          fi
+          if [ "$kod" -ne 0 ]; then
+            echo "BŁĄD KONFIGURACJI: lista nie zbiera się na kodzie z mutacją (szczegóły wyżej)." | tee -a "$GITHUB_STEP_SUMMARY"
+            exit 1
+          fi
+          mapfile -t identyfikatory < "$testy"
+          set +e
+          python -m pytest -q -p no:cacheprovider -rs --junitxml="$RUNNER_TEMP/junit-mutacja.xml" "${identyfikatory[@]}"
+          kod=$?
+          set -e
+          case "$kod" in
+            0)
+              if python "$RUNNER_TEMP/mutacja_pomocnik.py" junit "$RUNNER_TEMP/junit-mutacja.xml" "$liczba"; then
+                echo "MUTACJA PRZEŻYŁA: wszystkie testy z listy przeszły (identyfikatorów: $liczba). Test nie wykrywa tej mutacji, trzeba go poprawić." | tee -a "$GITHUB_STEP_SUMMARY"
+                exit 0
+              fi
+              exit 1
+              ;;
+            1)
+              echo "MUTACJA WYKRYTA: odniesienie było zielone, a po mutacji co najmniej jeden test z listy padł." | tee -a "$GITHUB_STEP_SUMMARY"
+              exit 1
+              ;;
+            *)
+              echo "BŁĄD KONFIGURACJI: pytest zakończył się kodem $kod (przerwanie, błąd zbierania albo użycie)." | tee -a "$GITHUB_STEP_SUMMARY"
+              exit 1
+              ;;
+          esac

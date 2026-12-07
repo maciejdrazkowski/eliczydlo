@@ -17,8 +17,9 @@
 #
 # Sam odczyt repozytorium: żadnych sekretów, wdrożeń ani dostępu do usług.
 #
-# Gałęzie `mut-*` z mutacjami sprawdza osobny workflow `mutacje.yml`. Ręczny bieg
-# tego pliku na takiej gałęzi kończy się pominiętymi jobami: warunek `if` na każdym jobie.
+# Gałęzie `mut-*` z mutacjami sprawdza osobny workflow `mutacje.yml`. Na takiej gałęzi
+# pełne joby są pominięte warunkiem `if`, a job `mutacje` tylko wskazuje `mutacje.yml`
+# i czerwienieje, gdy ten plik w gałęzi brakuje.
 name: Testy
 
 on:
@@ -218,3 +219,25 @@ jobs:
       - name: mypy
         run: |
           python -m mypy
+
+  mutacje:
+    # Testy mutacji biegną w `mutacje.yml`, nie tutaj. Ten job na gałęzi `mut-*` tylko to
+    # wypisuje, żeby ręczny bieg nie wyglądał jak pełny zestaw. Bez `mutacje.yml` w gałęzi
+    # nikt nie sprawdzi mutacji, więc job czerwienieje.
+    name: mutacje biegną w mutacje.yml
+    if: ${{ startsWith(github.ref_name, 'mut-') }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Pobranie repozytorium
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+
+      - name: Wskazanie mutacje.yml
+        run: |
+          if [ ! -f .github/workflows/mutacje.yml ]; then
+            echo "::error::Gałąź mutacji bez .github/workflows/mutacje.yml: nikt nie sprawdzi mutacji. Wytnij mutację z gałęzi po rebase na main."
+            exit 1
+          fi
+          echo "::notice::Gałąź ${GITHUB_REF_NAME}: testy mutacji biegną w mutacje.yml. Pełny zestaw tests.yml jest tu pominięty."
