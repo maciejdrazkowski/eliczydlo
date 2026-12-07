@@ -42,8 +42,8 @@ def _id_umowy(ustawienia) -> int:
 
 
 @pytest.mark.parametrize("forma_prawna", ["jdg", "sp_zoo"])
-def test_ekran_otwarty_na_obu_formach(klient, konto, csrf_sesji):
-    assert klient.get(URL).status_code == 200
+def test_ekran_otwarty_na_obu_formach(klient, konto, csrf_sesji, forma_prawna):
+    assert klient.get(URL).status_code == 200, forma_prawna
 
 
 @pokrywa_mutacje("zapisz_umowe_placowa")
