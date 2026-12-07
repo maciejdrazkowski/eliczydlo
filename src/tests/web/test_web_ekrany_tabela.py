@@ -82,7 +82,7 @@ def test_tabela_obejmuje_wszystkie_pliki_ekranow_okna():
     klucze = [e.klucz for e in ekrany_gui.EKRANY]
     assert len(klucze) == len(set(klucze))
     assert set(klucze) == EKRANY_PLIKI
-    assert len(klucze) == 36  #: 38 plików minus `__init__.py` i `niegotowy.py`
+    assert len(klucze) == 37  #: 39 plików minus `__init__.py` i `niegotowy.py`
 
 
 def test_tabela_elementow_wskazuje_istniejace_pliki_i_unikalne_klucze():
@@ -99,7 +99,7 @@ def test_tabela_elementow_wskazuje_istniejace_pliki_i_unikalne_klucze():
 
 def test_tabela_zgadza_sie_z_nawigacja_okna():
     okno = _nawigacja_okna()
-    assert len(okno) == 36
+    assert len(okno) == 37
     tabela = {e.klucz_nawigacji: (e.etykieta, e.grupa, e.tor) for e in ekrany_gui.EKRANY}
     assert tabela == okno
     kolejnosc_okna = list(okno)
