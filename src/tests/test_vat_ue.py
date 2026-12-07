@@ -154,7 +154,11 @@ def test_korekta_ujeta_w_okresie_transakcji_pierwotnej(cfg_i_baza):
     # Korekta w e-VAT wystawiona we wrześniu zmniejsza WDT sierpniowe o 400 zł.
     # Idzie do informacji sierpnia (okres transakcji), nie września (okres wystawienia).
     korekta = _faktura(conn, 2, data="2026-09-03", nabywca_nip="123456789", kod="DE", pozycje=(("0 WDT", "-400.00"),))
-    conn.execute("UPDATE faktura_sprzedazy SET koryguje_fakture_id = ? WHERE id = ?", (korzen, korekta))
+    # Seria FK i TypKorekty 2 (skutek w dacie wystawienia korekty) spełniają CHECK z migracji 0041.
+    conn.execute(
+        "UPDATE faktura_sprzedazy SET koryguje_fakture_id = ?, seria = 'FK', typ_korekty = 2 WHERE id = ?",
+        (korzen, korekta),
+    )
     conn.commit()
 
     assert vat_dane.zbierz(conn, "2026-08").pozycje == {("WDT", "DE", "123456789", 1): 600}

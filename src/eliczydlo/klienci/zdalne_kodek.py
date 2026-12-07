@@ -260,6 +260,7 @@ _WYJATKI: tuple[tuple[str, str], ...] = (
     ("eliczydlo.bledy:OdpytywanieUPOError", "atrybuty"),
     ("eliczydlo.bledy:OknoError", "atrybuty"),
     ("eliczydlo.bledy:VatJpkError", "atrybuty"),
+    ("eliczydlo.bledy:VatUeError", "atrybuty"),
     ("eliczydlo.bledy:WynikNierozstrzygniety", "atrybuty"),
     ("eliczydlo.bledy:PodatkiError", "atrybuty"),
 

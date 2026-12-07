@@ -5246,11 +5246,12 @@ def _polecenie_vat_ue(args: argparse.Namespace) -> int:
     Ta sama funkcja co w oknie i na stronie (`klienci.polecenia`). Program
     niczego nie wysyła; składa właściciel, a `zloz` odnotowuje złożenie."""
     from eliczydlo.klienci import polecenia
+    from eliczydlo.uslugi import vat_ue as uslugi_vat_ue
 
     cfg, conn = _otworz_baze(args)
     try:
         if args.vat_ue_polecenie == "generuj":
-            wynik = polecenia.zapisz_vat_ue(
+            wynik = uslugi_vat_ue.generuj(
                 cfg,
                 conn,
                 args.okres,
@@ -5259,30 +5260,26 @@ def _polecenie_vat_ue(args: argparse.Namespace) -> int:
             )
             print(polecenia.wydruk_kontrolny_vat_ue(wynik))
         elif args.vat_ue_polecenie == "zloz":
-            id_wpisu = polecenia.odnotuj_zlozenie_vat_ue(
-                cfg,
+            id_wpisu = uslugi_vat_ue.odnotuj(
                 conn,
-                args.okres,
-                args.sha256,
-                args.zlozono,
                 kontekst=_kontekst(cfg, f"vat-ue zloz {args.okres}"),
+                okres=args.okres,
+                sha256=args.sha256,
+                zlozono=args.zlozono,
                 identyfikator=args.identyfikator,
             )
             print(f"Złożenie odnotowane: wpis rejestru złożeń id={id_wpisu}.")
         elif args.vat_ue_polecenie == "lista":
-            stan_okresu = polecenia.pobierz_informacje_vat_ue(
-                cfg, conn, args.okres, kontekst=_kontekst(cfg, f"vat-ue lista {args.okres}")
-            )
+            stan_okresu = uslugi_vat_ue.stan(conn, args.okres)
             for wpis in stan_okresu:
                 stan = "złożona" if wpis.zlozono else "nie złożona"
                 print(f"{wpis.id}  {wpis.rodzaj}  {stan}  sha256={wpis.sha256}  {wpis.sciezka_xml}")
         elif args.vat_ue_polecenie == "posrednik":
-            polecenia.ustaw_posrednika_vat_ue(
-                cfg,
+            uslugi_vat_ue.ustaw_posrednika(
                 conn,
-                args.faktura,
-                args.stan == "tak",
                 kontekst=_kontekst(cfg, f"vat-ue posrednik faktura {args.faktura}"),
+                faktura_id=args.faktura,
+                posrednik=args.stan == "tak",
             )
             print(f"Faktura id={args.faktura}: pośrednik w procedurze trójstronnej = {args.stan}.")
         else:

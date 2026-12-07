@@ -2678,6 +2678,7 @@ _DZIEDZINY = frozenset(
         "FakturyError",
         "KsefError",
         "VatJpkError",
+        "VatUeError",
         "DeklaracjeError",
         "PodatkiError",
         "BankError",

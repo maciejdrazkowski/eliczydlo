@@ -55,6 +55,16 @@ CREATE TABLE vat_ue_informacja_pozycja (
     nr_vat TEXT NOT NULL CHECK (length(nr_vat) BETWEEN 1 AND 12),
     flaga INTEGER NOT NULL CHECK (flaga IN (0, 1, 2)),
     kwota INTEGER NOT NULL CHECK (kwota >= 0),
+    entity_id TEXT NOT NULL DEFAULT '',
     CHECK ((grupa = 'WDT' AND flaga IN (1, 2)) OR (grupa = 'USL' AND flaga = 0)),
     PRIMARY KEY (informacja_id, grupa, kraj, nr_vat, flaga)
 );
+
+CREATE TRIGGER trg_vat_ue_informacja_pozycja_entity_id
+AFTER INSERT ON vat_ue_informacja_pozycja
+WHEN NEW.entity_id = '' AND EXISTS (SELECT 1 FROM podmiot)
+BEGIN
+    UPDATE vat_ue_informacja_pozycja
+       SET entity_id = (SELECT entity_id FROM podmiot)
+     WHERE rowid = NEW.rowid;
+END;
