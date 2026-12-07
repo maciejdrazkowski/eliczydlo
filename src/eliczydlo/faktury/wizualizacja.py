@@ -746,8 +746,18 @@ class _Uklad:
         if not pln:
             # `kwota_slownie` zna tylko złote; kwota w walucie obcej bez słownie.
             return dol - 4.5 * mm
-        return self._akapit(c, x0, dol - 4.5 * mm, f"słownie: {kwota_slownie(kwota)}",
-                            _POCHYLA, 8, _PRAWY - x0, 3.7 * mm)
+        y = self._akapit(c, x0, dol - 4.5 * mm, f"słownie: {kwota_slownie(kwota)}",
+                         _POCHYLA, 8, _PRAWY - x0, 3.7 * mm)
+        przed = d.kwota_przed_korekty
+        if przed is None:
+            return y
+        # Korekta zaliczki (KOR_ZAL) i rozliczenia (KOR_ROZ): sama kwota to RÓŻNICA, więc
+        # obok stoi kwota przed korektą (`P_15ZK` z XML) i po niej.
+        opis = "zaliczka" if d.korekta and d.korekta.rodzaj_korygowanej == "ZAL" else "pozostało do zapłaty"
+        return self._akapit(
+            c, x0, y - 1.5 * mm,
+            f"{opis} przed korektą: {_kwota(przed)} PLN, po korekcie: {_kwota(przed + d.brutto)} PLN",
+            _ZWYKLA, 8, _PRAWY - x0, 3.7 * mm)
 
     def _ksef(self) -> None:
         c = self.c

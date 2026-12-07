@@ -871,7 +871,8 @@ def _okres_kpir_korekty(
 
 def _zaksieguj_korekte_w_kpir(cfg: Konfiguracja, conn: sqlite3.Connection, faktura_id: int) -> int:
     """Wpis KPiR faktury korygującej `faktura_id` — RÓŻNICA przychodu
-    (kol. 9 i 11, `faktura_sprzedazy.netto` korekty), kol. 3 = numer KSeF
+    (kol. 9 i 11, `faktura_sprzedazy.netto_przychodu` korekty: dla KOR_ROZ to różnica
+    pełnego netto zamówienia, a nie kwoty pozostałej do VAT), kol. 3 = numer KSeF
     korekty, opis „Korekta FK/… do FV/…”, `zrodlo_id` = id korekty.
 
     Czyta wszystko z bazy, nie z pamięci wołającego: woła ją i wystawienie
@@ -880,7 +881,7 @@ def _zaksieguj_korekte_w_kpir(cfg: Konfiguracja, conn: sqlite3.Connection, faktu
     conn.row_factory = sqlite3.Row
     w = conn.execute(
         """
-        SELECT k.numer, k.nr_ksef, k.netto, k.typ_korekty, k.data_wystawienia,
+        SELECT k.numer, k.nr_ksef, k.netto_przychodu, k.typ_korekty, k.data_wystawienia,
                k.nabywca_nip, k.nabywca_nazwa, k.nabywca_kod_kraju, k.potwierdzono_9a,
                f.id AS korygowana_id, f.numer AS numer_korygowanej
           FROM faktura_sprzedazy AS k
@@ -916,7 +917,7 @@ def _zaksieguj_korekte_w_kpir(cfg: Konfiguracja, conn: sqlite3.Connection, faktu
         nip_kontrahenta=w["nabywca_nip"],
         nazwa_kontrahenta=w["nabywca_nazwa"],
         opis=f"Korekta {w['numer']} do {w['numer_korygowanej']}",
-        kwota_netto=Decimal(w["netto"]),
+        kwota_netto=Decimal(w["netto_przychodu"]),
         nip_pracodawcow=cfg.nip_pracodawcow,
         nr_ksef=w["nr_ksef"],
         potwierdzono_9a=bool(w["potwierdzono_9a"]),

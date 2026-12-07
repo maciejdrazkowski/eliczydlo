@@ -781,3 +781,165 @@ def test_bez_znacznika_budowlanego_vat_idzie_za_wykonaniem(conn, cfg, kontekst):
         ).fetchone()[0]
         == "2026-09"
     )
+
+
+# --- korekty i rozliczenie zaliczki przez usługę: KSeF w atrapie, KPiR, rejestr VAT, PDF ---
+
+# Numery KSeF wstawiane do XML korekty i rozliczenia muszą przejść wzorzec `TNumerKSeF`; atrapa
+# zwraca `INTEGRACJA-KSEF-0001`, więc po wystawieniu podmieniam numer w bazie na poprawny.
+_KSEF_ZAL_INT = "1122003017-20260825-1A2B3C400000-11"
+_KSEF_ROZ_INT = "1122003017-20260825-2B3C4D500000-22"
+
+
+def _wystaw_zaliczke_przez_usluge(conn, cfg, kontekst):
+    """ZAL 123,00 zł brutto przy 23% (zamówienie 1000,00 zł netto) przez `wystaw_i_zaksieguj`."""
+    with httpx.Client(transport=httpx.MockTransport(_mock_handler)) as client:
+        wynik = uslugi_faktury.wystaw_i_zaksieguj(
+            cfg,
+            conn,
+            _zbuduj_zaliczke,
+            rok=2026,
+            nabywca_nip="1111111111",
+            tryb="online",
+            srodowisko="test",
+            http=client,
+            kontekst=kontekst,
+            seria="ZAL",
+        )
+    conn.execute(
+        "UPDATE faktura_sprzedazy SET nr_ksef = ? WHERE id = ?",
+        (_KSEF_ZAL_INT, wynik.wystawienie.faktura_id),
+    )
+    return wynik
+
+
+def _zbuduj_rozliczenie(zaliczki):
+    """Rozliczenie zamówienia z zaliczką: pozostało 1107,00 zł brutto (netto 900,00, VAT 207,00)."""
+
+    def zbuduj(numer: str) -> DaneFaktury:
+        return replace(_zbuduj_zaliczke(numer), zaliczka=None, rozliczone_zaliczki=zaliczki)
+
+    return zbuduj
+
+
+def _wystaw_rozliczenie_przez_usluge(conn, cfg, kontekst, zal):
+    zaliczki = uslugi_faktury.zaliczki_do_rozliczenia(conn, (zal.wystawienie.faktura_id,))
+    with httpx.Client(transport=httpx.MockTransport(_mock_handler)) as client:
+        wynik = uslugi_faktury.wystaw_i_zaksieguj(
+            cfg,
+            conn,
+            _zbuduj_rozliczenie(zaliczki),
+            rok=2026,
+            nabywca_nip="1111111111",
+            tryb="online",
+            srodowisko="test",
+            http=client,
+            kontekst=kontekst,
+            seria="ROZ",
+            zaliczki_ids=(zal.wystawienie.faktura_id,),
+        )
+    conn.execute(
+        "UPDATE faktura_sprzedazy SET nr_ksef = ? WHERE id = ?",
+        (_KSEF_ROZ_INT, wynik.wystawienie.faktura_id),
+    )
+    return wynik
+
+
+def test_korekta_zaliczki_przez_usluge_bez_kpir_z_roznica_w_rejestrze_i_pdf(conn, cfg, kontekst):
+    """KOR_ZAL przez `koryguj_i_zaksieguj`: zaliczka 123,00 zł brutto (netto 100,00, VAT 23,00)
+    zmieniona na 369,00 zł (K_P = 369 × 23 / 123 = 69,00, netto 300,00). Różnica netto +200,00,
+    VAT +46,00, liczone ręcznie. Zaliczka nie jest przychodem, więc nie ma wpisu w KPiR.
+    PDF pokazuje kwotę przed i po korekcie."""
+    zal = _wystaw_zaliczke_przez_usluge(conn, cfg, kontekst)
+    with httpx.Client(transport=httpx.MockTransport(_mock_handler)) as client:
+        kor = uslugi_faktury.koryguj_i_zaksieguj(
+            cfg,
+            conn,
+            kontekst=kontekst,
+            numer_korygowanej=zal.dane.numer,
+            nowa_kwota_zaplaty=Decimal("369.00"),
+            przyczyna="Zwiekszenie zaliczki",
+            typ_korekty=2,
+            data_wystawienia=date(2026, 8, 25),
+            srodowisko="test",
+            http=client,
+        )
+
+    assert kor.dane.korekta.rodzaj_korygowanej == "ZAL"
+    assert kor.kpir_wpis_id is None
+    assert conn.execute(
+        "SELECT COUNT(*) FROM kpir_wpis WHERE zrodlo_typ = 'faktura_sprzedazy'"
+    ).fetchone()[0] == 0
+    conn.row_factory = sqlite3.Row
+    rejestr = conn.execute(
+        "SELECT okres, k_19, k_20 FROM rejestr_vat_sprzedaz WHERE id = ?",
+        (kor.rejestr_vat_id,),
+    ).fetchone()
+    assert (rejestr["okres"], rejestr["k_19"], rejestr["k_20"]) == ("2026-08", "200.00", "46.00")
+    tresc_pdf = _tekst_widoczny_w_pdf(kor.sciezka_pdf)
+    assert b"123,00" in tresc_pdf  # zaliczka przed korektą (P_15ZK)
+    assert b"369,00" in tresc_pdf  # zaliczka po korekcie
+
+
+def test_rozliczenie_przez_usluge_wnosi_do_kpir_pelne_netto_a_do_vat_reszte(conn, cfg, kontekst):
+    """ROZ przez `wystaw_i_zaksieguj(seria="ROZ")`: zamówienie 1230,00 zł brutto minus zaliczka
+    123,00 zł = 1107,00 zł do zapłaty, czyli netto 900,00 i VAT 207,00 (jedna stawka, proporcja
+    oczywista). KPiR wnosi pełne netto zamówienia 1000,00 (art. 14 ust. 3 pkt 1 PIT), rejestr VAT
+    resztę 900,00 i 207,00."""
+    zal = _wystaw_zaliczke_przez_usluge(conn, cfg, kontekst)
+    roz = _wystaw_rozliczenie_przez_usluge(conn, cfg, kontekst, zal)
+
+    assert roz.dane.netto == Decimal("900.00")
+    assert roz.dane.vat == Decimal("207.00")
+    assert roz.dane.netto_do_przychodu == Decimal("1000.00")
+    assert roz.kpir_wpis_id is not None
+    conn.row_factory = sqlite3.Row
+    wpis = conn.execute(
+        "SELECT kol11_razem_przychod FROM kpir_wpis WHERE id = ?", (roz.kpir_wpis_id,)
+    ).fetchone()
+    assert wpis["kol11_razem_przychod"] == "1000.00"
+    rejestr = conn.execute(
+        "SELECT okres, k_19, k_20 FROM rejestr_vat_sprzedaz WHERE id = ?",
+        (roz.rejestr_vat_id,),
+    ).fetchone()
+    assert (rejestr["okres"], rejestr["k_19"], rejestr["k_20"]) == ("2026-08", "900.00", "207.00")
+
+
+def test_korekta_rozliczenia_przez_usluge_zmienia_kpir_i_rejestr_o_roznice_zamowienia(conn, cfg, kontekst):
+    """KOR_ROZ przez `koryguj_i_zaksieguj`: zamówienie zmniejszone z 1000,00 do 800,00 zł netto,
+    zaliczka bez zmian. Pozostało do zapłaty z 1107,00 do 861,00 zł brutto (netto 700,00, VAT
+    161,00), różnica netto −200,00, VAT −46,00. KPiR dostaje różnicę PEŁNEGO netto zamówienia
+    (−200,00), a nie różnicę kwoty pozostałej do VAT."""
+    zal = _wystaw_zaliczke_przez_usluge(conn, cfg, kontekst)
+    roz = _wystaw_rozliczenie_przez_usluge(conn, cfg, kontekst, zal)
+    with httpx.Client(transport=httpx.MockTransport(_mock_handler)) as client:
+        kor = uslugi_faktury.koryguj_i_zaksieguj(
+            cfg,
+            conn,
+            kontekst=kontekst,
+            numer_korygowanej=roz.dane.numer,
+            nowe_netto={1: Decimal("800.00")},
+            przyczyna="Zmniejszenie zamowienia",
+            typ_korekty=2,
+            data_wystawienia=date(2026, 8, 25),
+            srodowisko="test",
+            http=client,
+        )
+
+    assert kor.dane.korekta.rodzaj_korygowanej == "ROZ"
+    assert kor.dane.netto == Decimal("-200.00")
+    assert kor.dane.vat == Decimal("-46.00")
+    assert kor.dane.netto_do_przychodu == Decimal("-200.00")
+    conn.row_factory = sqlite3.Row
+    wpis = conn.execute(
+        "SELECT kol11_razem_przychod FROM kpir_wpis WHERE id = ?", (kor.kpir_wpis_id,)
+    ).fetchone()
+    assert wpis["kol11_razem_przychod"] == "-200.00"
+    rejestr = conn.execute(
+        "SELECT okres, k_19, k_20 FROM rejestr_vat_sprzedaz WHERE id = ?",
+        (kor.rejestr_vat_id,),
+    ).fetchone()
+    assert (rejestr["okres"], rejestr["k_19"], rejestr["k_20"]) == ("2026-08", "-200.00", "-46.00")
+    tresc_pdf = _tekst_widoczny_w_pdf(kor.sciezka_pdf)
+    assert b"1107,00" in tresc_pdf  # pozostało przed korektą (P_15ZK)
+    assert b"861,00" in tresc_pdf  # pozostało po korekcie
