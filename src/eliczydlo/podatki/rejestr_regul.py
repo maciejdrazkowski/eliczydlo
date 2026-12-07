@@ -48,11 +48,12 @@ from hashlib import sha256
 #: odnosi się KWOTA limitu, nie zakres jej UŻYCIA. Nazwa klucza to za
 #: mało, żeby o zakresie wyrokować — trzeba sprawdzić realnych wołających.
 #:
-#: `ROCZNY` obejmuje wyłącznie daninę solidarnościową: to
-#: rozliczenie z art. 30h liczone od PODSTAWY ROCZNEJ
-#: (`podatki/danina_solidarnosciowa.py`), do którego żaden miesięczny
-#: moduł (`obliczenia.py`, `deklaracja.py`, `uslugi/rozliczenie.py`) się
-#: nie odwołuje.
+#: `ROCZNY` obejmuje daninę solidarnościową: to rozliczenie z art. 30h
+#: liczone od PODSTAWY ROCZNEJ (`podatki/danina_solidarnosciowa.py`) oraz
+#: progi i procenty składki zdrowotnej ryczałtu (art. 81 ust. 2e-2f). Do
+#: nich żaden miesięczny moduł (`obliczenia.py`, `deklaracja.py`,
+#: `uslugi/rozliczenie.py`) się nie odwołuje; gdy któryś zacznie, zakres
+#: trzeba przenieść, bo zmieni to stempel miesiąca.
 # `CIT` — reguła toru podatku dochodowego od osób prawnych (
 # i macierzy). Trzeci zakres, a nie `MIESIECZNY`, i to
 #: jest rozstrzygnięcie, nie porządkowanie: `wersja_regul` odpowiada
@@ -135,6 +136,16 @@ PODSTAWA_MINIMALNA_SKLADKI_ZDROWOTNEJ = "podstawa_minimalna_skladki_zdrowotnej"
 #: składkowym od lutego do stycznia i służy kwocie składki.
 MINIMALNE_WYNAGRODZENIE = "minimalne_wynagrodzenie"
 SKLADKA_ZDROWOTNA_LIMIT_ODLICZENIA_ROCZNY = "skladka_zdrowotna_limit_odliczenia_roczny"
+#: Składka zdrowotna ryczałtu, art. 81 ust. 2e i 2f ustawy o świadczeniach.
+#: Progi przychodów narastająco od 1 stycznia i procent przeciętnego
+#: wynagrodzenia dla trzech przedziałów. Kwoty przeciętnego wynagrodzenia z
+#: IV kwartału nie ma tutaj: rok bez tej kwoty czyniłby cały rok niedostępnym
+#: dla `podatki/stawki.py`. Patrz `podatki/ryczalt.py`.
+RYCZALT_ZDROWOTNA_PROG_NISKI = "ryczalt_zdrowotna_prog_niski"
+RYCZALT_ZDROWOTNA_PROG_WYSOKI = "ryczalt_zdrowotna_prog_wysoki"
+RYCZALT_ZDROWOTNA_PROCENT_NISKI = "ryczalt_zdrowotna_procent_niski"
+RYCZALT_ZDROWOTNA_PROCENT_SREDNI = "ryczalt_zdrowotna_procent_sredni"
+RYCZALT_ZDROWOTNA_PROCENT_WYSOKI = "ryczalt_zdrowotna_procent_wysoki"
 ULGA_NA_START_LIMIT_MIESIECY = "ulga_na_start_limit_miesiecy"
 # Skala podatkowa (12%/32%). Cztery klucze, nie jeden, bo próg,
 #: obie stawki i kwota zmniejszająca to cztery niezależne liczby, które
@@ -649,6 +660,71 @@ REGULY: tuple[Regula, ...] = (
             "wyższy niż 120 000 zł; limit proporcjonalny do dni — ust. 7"
         ),
     ),
+    Regula(
+        klucz=RYCZALT_ZDROWOTNA_PROG_NISKI,
+        wartosc=Decimal("60000"),
+        obowiazuje_od=date(2025, 1, 1),
+        obowiazuje_do=None,
+        zrodlo=(
+            "art. 81 ust. 2e pkt 1 i 2 oraz ust. 2f pkt 1 i 2 ustawy o "
+            "świadczeniach opieki zdrowotnej (t.j. Dz.U. 2025 poz. 1461): "
+            "przychody narastająco do 60 000 zł. Brzmienie obowiązuje od "
+            "składek za okres po 31.12.2024 (art. 3 ustawy zmieniającej "
+            "Dz.U. 2024 poz. 1915). Akty z 2026 r. (poz. 26, 203, 791, 972, "
+            "986, 1007, 1540) nie zmieniają art. 81 ust. 2e-2f"
+        ),
+        zakres=ZAKRES_ROCZNY,
+    ),
+    Regula(
+        klucz=RYCZALT_ZDROWOTNA_PROG_WYSOKI,
+        wartosc=Decimal("300000"),
+        obowiazuje_od=date(2025, 1, 1),
+        obowiazuje_do=None,
+        zrodlo=(
+            "art. 81 ust. 2e pkt 2 i 3 oraz ust. 2f pkt 2 i 3 ustawy o "
+            "świadczeniach opieki zdrowotnej (t.j. Dz.U. 2025 poz. 1461): "
+            "przychody narastająco powyżej 300 000 zł. Ta sama podstawa "
+            "co próg niski, bez zmian w aktach z 2026 r."
+        ),
+        zakres=ZAKRES_ROCZNY,
+    ),
+    Regula(
+        klucz=RYCZALT_ZDROWOTNA_PROCENT_NISKI,
+        wartosc=Decimal("0.6"),
+        obowiazuje_od=date(2025, 1, 1),
+        obowiazuje_do=None,
+        zrodlo=(
+            "art. 81 ust. 2e pkt 1 i ust. 2f pkt 1 ustawy o świadczeniach "
+            "opieki zdrowotnej (t.j. Dz.U. 2025 poz. 1461): 60 % przeciętnego "
+            "miesięcznego wynagrodzenia w IV kwartale roku poprzedniego"
+        ),
+        zakres=ZAKRES_ROCZNY,
+    ),
+    Regula(
+        klucz=RYCZALT_ZDROWOTNA_PROCENT_SREDNI,
+        wartosc=Decimal("1"),
+        obowiazuje_od=date(2025, 1, 1),
+        obowiazuje_do=None,
+        zrodlo=(
+            "art. 81 ust. 2e pkt 2 i ust. 2f pkt 2 ustawy o świadczeniach "
+            "opieki zdrowotnej (t.j. Dz.U. 2025 poz. 1461): cała kwota "
+            "przeciętnego miesięcznego wynagrodzenia w IV kwartale roku "
+            "poprzedniego (100 %)"
+        ),
+        zakres=ZAKRES_ROCZNY,
+    ),
+    Regula(
+        klucz=RYCZALT_ZDROWOTNA_PROCENT_WYSOKI,
+        wartosc=Decimal("1.8"),
+        obowiazuje_od=date(2025, 1, 1),
+        obowiazuje_do=None,
+        zrodlo=(
+            "art. 81 ust. 2e pkt 3 i ust. 2f pkt 3 ustawy o świadczeniach "
+            "opieki zdrowotnej (t.j. Dz.U. 2025 poz. 1461): 180 % przeciętnego "
+            "miesięcznego wynagrodzenia w IV kwartale roku poprzedniego"
+        ),
+        zakres=ZAKRES_ROCZNY,
+    ),
     # Nie kwota, tylko LICZBA MIESIĘCY — ale to jest przepis dokładnie w
     # tym samym sensie co stawka: ma źródło, ma datę początku i może
     # kiedyś dostać datę końca, gdyby ustawa się zmieniła. Wartość
@@ -1121,6 +1197,26 @@ GDZIE_SZUKAC: dict[str, str] = {
         "obwieszczenie Ministra Finansów o kwocie składki zdrowotnej "
         "odliczanej od dochodu na dany rok (Monitor Polski); art. 30c "
         "ust. 2c ustawy o PIT"
+    ),
+    RYCZALT_ZDROWOTNA_PROG_NISKI: (
+        "art. 81 ust. 2e pkt 1 i 2 ustawy o świadczeniach opieki zdrowotnej: "
+        "próg 60 000 zł przychodów narastająco od 1 stycznia"
+    ),
+    RYCZALT_ZDROWOTNA_PROG_WYSOKI: (
+        "art. 81 ust. 2e pkt 2 i 3 ustawy o świadczeniach opieki zdrowotnej: "
+        "próg 300 000 zł przychodów narastająco od 1 stycznia"
+    ),
+    RYCZALT_ZDROWOTNA_PROCENT_NISKI: (
+        "art. 81 ust. 2e pkt 1 i ust. 2f pkt 1 ustawy o świadczeniach opieki "
+        "zdrowotnej: 60 % przeciętnego wynagrodzenia"
+    ),
+    RYCZALT_ZDROWOTNA_PROCENT_SREDNI: (
+        "art. 81 ust. 2e pkt 2 i ust. 2f pkt 2 ustawy o świadczeniach opieki "
+        "zdrowotnej: 100 % przeciętnego wynagrodzenia"
+    ),
+    RYCZALT_ZDROWOTNA_PROCENT_WYSOKI: (
+        "art. 81 ust. 2e pkt 3 i ust. 2f pkt 3 ustawy o świadczeniach opieki "
+        "zdrowotnej: 180 % przeciętnego wynagrodzenia"
     ),
     ULGA_NA_START_LIMIT_MIESIECY: (
         "art. 18 ust. 1 ustawy Prawo przedsiębiorców"
