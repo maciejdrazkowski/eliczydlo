@@ -138,6 +138,8 @@ def _propozycja(
     """Wspólna bramka `przygotuj` i `wystaw`: wszystkie odmowy PRZED
     jakimkolwiek zapisem (reguła twarda 8). Zwraca dane odtworzonej
     faktury, żeby `wystaw` nie czytał dokumentu drugi raz."""
+    # Wiersze czytane po nazwach kolumn, jak w `bank.rozrachunki`.
+    conn.row_factory = sqlite3.Row
     wiersz = _faktura_row(conn, faktura_id)
     if wiersz["brutto"] is None:
         raise FakturyError(

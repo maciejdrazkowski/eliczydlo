@@ -581,6 +581,7 @@ def rachunki_faktury_zakupu(
     a wersje schematu różnią się przestrzenią nazw, więc czytanie po
     nazwach lokalnych. Faktura bez pliku XML albo bez elementu
     `Platnosc` daje pustą krotkę: brak wiedzy, nigdy zgadywanie."""
+    conn.row_factory = sqlite3.Row
     wiersz = conn.execute(
         "SELECT sciezka_xml FROM faktura_zakupu WHERE id = ?",
         (faktura_zakupu_id,),
