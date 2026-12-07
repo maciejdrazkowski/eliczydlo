@@ -188,7 +188,8 @@ def _wplaty_klientow(
     conn.row_factory = sqlite3.Row
     wiersze = conn.execute(
         """
-        SELECT w.id, w.data_waluty, w.kwota, f.numer, f.vat
+        SELECT w.id, w.data_waluty, w.kwota, w.faktura_sprzedazy_id,
+               f.numer, f.vat
           FROM wyciag_pozycja AS w
           LEFT JOIN faktura_sprzedazy AS f ON f.id = w.faktura_sprzedazy_id
          WHERE substr(w.data_waluty, 1, 7) = ?
