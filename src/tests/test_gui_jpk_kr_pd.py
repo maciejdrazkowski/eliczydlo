@@ -47,13 +47,20 @@ def watek(cfg, tmp_path, qapp) -> WatekBazy:
 
 
 @pytest.fixture
-def ekran(qtbot, cfg, watek) -> EkranJpkKrPd:
+def okno_z_powloka(qtbot) -> QWidget:
+    """Namiastka `OknoGlowne` z atrybutem `kontekst_powloki`. Osobna fixtura,
+    żeby rodzic żył tyle co ekran (jak w `test_gui_rachunki_bankowe_blad_zalegly`)."""
     rodzic = QWidget()
     qtbot.addWidget(rodzic)
     rodzic.kontekst_powloki = KontekstPowloki(NIP_A, rodzic)
-    ekran = EkranJpkKrPd(cfg, watek, parent=rodzic)
-    qtbot.addWidget(ekran)
-    return ekran
+    return rodzic
+
+
+@pytest.fixture
+def ekran(qtbot, cfg, watek, okno_z_powloka) -> EkranJpkKrPd:
+    e = EkranJpkKrPd(cfg, watek, parent=okno_z_powloka)
+    qtbot.addWidget(e)
+    return e
 
 
 def test_przycisk_zakresu_wylaczony_bez_okresu(ekran):
