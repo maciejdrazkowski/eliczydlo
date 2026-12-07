@@ -188,6 +188,12 @@ def test_karta_progi_liniowy_pokazuje_limit_zdrowotnej_i_dolne_oszacowanie(
     tabela = _tabela_progi(odp)
     assert kwota(Decimal("14100")) in tabela
     assert 'data-label="Powód">Dolne oszacowanie' in tabela
+    # MEDIUM 3 recenzji 3: w kolumnie zastrzeżenia daniny widoczne jest odjęcie składki zdrowotnej.
+    assert "składkę zdrowotną" in tabela
+    assert "art. 30h ust. 2 pkt 1" in tabela
+    # LOW 3 recenzji 3: kwota prognozy na stronie. Tempo z trzech miesięcy po 20 000 to 20 000,
+    # dochod z tempa na rok to 240 000 (kolumna Prognoza, prognoza końca roku).
+    assert f"prognoza końca roku {kwota(Decimal('240000'))}" in tabela
 
 
 def test_karta_progi_rok_bez_wartosci_to_nieznane_z_powodem(klient, csrf_sesji):
