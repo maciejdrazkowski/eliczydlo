@@ -3218,7 +3218,10 @@ def potwierdz_monitoring(
 ) -> int:
     """Potwierdzenie przeglądu pozycji kalendarza publikacji: ta sama usługa
     co `python -m eliczydlo monitoring potwierdz` (CLI woła ją wprost), tak
-    samo z okna skrzynki i ze strony."""
+    samo z okna skrzynki i ze strony.
+
+    `cfg` jest w sygnaturze, bo wątek bazy zawsze podaje `cfg, conn` jako
+    dwa pierwsze argumenty (`gui/watek_bazy.py`); sama usługa go nie czyta."""
     return uslugi_monitoring.potwierdz(conn, identyfikator, kontekst=kontekst)
 
 
