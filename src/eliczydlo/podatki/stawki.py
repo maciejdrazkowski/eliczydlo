@@ -29,6 +29,11 @@ dostaje wartości z innego roku. Dzięki temu `czy_dostepne(rok)` odpowiada
 „nie" także dla roku z niekompletnym rejestrem, zanim jakiekolwiek
 wyliczenie sięgnie po stawkę, której nie zna.
 
+Moduł niesie stawki OSOBY FIZYCZNEJ (PIT, składka zdrowotna, minimum). Stawki
+spółki nie idą przez moduł: CIT czyta `podatki.cit` wprost z rejestru, a limit
+zwolnienia z VAT `uslugi.zwolnienie_vat.limit_roku` — bo brak jednej stawki PIT
+zamknąłby moduł także spółce, która PIT nie płaci.
+
 ## Gotowość roku na miesiące
 
 `gotowosc_roku(rok)` odpowiada na pytanie zadawane w grudniu: „czy
@@ -41,6 +46,7 @@ from __future__ import annotations
 
 from eliczydlo.bledy import PodatkiError
 import importlib
+import importlib.util
 from dataclasses import dataclass
 from datetime import date
 from types import ModuleType
@@ -140,13 +146,22 @@ class BrakKluczaWRoku:
         return ", ".join(f"{rok}-{m:02d}" for m in self.miesiace)
 
 
+def opis_brakow_roku(rok: int, braki: tuple[BrakKluczaWRoku, ...]) -> str:
+    """Lista braków w zdaniu: „klucz (gdzie szukać) — nieznane w miesiącach …”, po średnikach."""
+    return "; ".join(
+        f"{brak.opis()} — nieznane w miesiącach {brak.zakres(rok)}" for brak in braki
+    )
+
+
 @dataclass(frozen=True)
 class GotowoscRoku:
-    """Czy program policzy każdy miesiąc `rok` stawkami tego roku."""
+    """Czy program policzy każdy miesiąc `rok` stawkami osoby fizycznej."""
 
     rok: int
-    #: Czy `pobierz_modul_stawek(rok)` daje moduł (plik istnieje i rejestr
-    #: zna wszystkie jego pola na dzień odczytu).
+    #: Czy plik `podatki/stawki_{rok}.py` istnieje (bez importu).
+    modul_istnieje: bool
+    #: Czy `pobierz_modul_stawek(rok)` daje moduł: plik istnieje i rejestr
+    #: zna wszystkie jego pola na dzień odczytu (1 lipca).
     modul_dostepny: bool
     #: Klucze rejestru nieznane w choć jednym miesiącu roku, alfabetycznie.
     braki: tuple[BrakKluczaWRoku, ...]
@@ -156,14 +171,20 @@ class GotowoscRoku:
         return self.modul_dostepny and not self.braki
 
     def opis_brakow(self) -> str:
-        """Zdanie o brakach dla człowieka; puste, gdy roku braków nie ma."""
+        """Zdanie o brakach dla człowieka; puste, gdy roku braków nie ma.
+
+        „brak modułu” tylko gdy pliku nie ma. Gdy plik jest, a moduł się nie
+        ładuje, przyczyną jest pole rejestru czytane przy imporcie: ten klucz
+        jest w `braki`, więc nazwała go lista, nie plik."""
         if self.kompletna:
             return ""
         czesci: list[str] = []
-        if not self.modul_dostepny:
+        if not self.modul_istnieje:
             czesci.append(f"brak modułu stawek podatki/stawki_{self.rok}.py")
-        for brak in self.braki:
-            czesci.append(f"{brak.opis()} — nieznane w miesiącach {brak.zakres(self.rok)}")
+        elif not self.modul_dostepny and not self.braki:
+            czesci.append(f"moduł stawek podatki/stawki_{self.rok}.py nie daje się załadować")
+        if self.braki:
+            czesci.append(opis_brakow_roku(self.rok, self.braki))
         return "; ".join(czesci)
 
 
@@ -191,6 +212,7 @@ def gotowosc_roku(rok: int) -> GotowoscRoku:
     grudnia, a jeśli nie, to czego brakuje."""
     return GotowoscRoku(
         rok=rok,
+        modul_istnieje=importlib.util.find_spec(f"eliczydlo.podatki.stawki_{rok}") is not None,
         modul_dostepny=czy_dostepne(rok),
         braki=braki_roku(rok),
     )

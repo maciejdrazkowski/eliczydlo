@@ -27,14 +27,18 @@ Co jest ogłoszone na 2027 r.:
   Finansów i Gospodarki (M.P. 2026 poz. 1163), na podstawie
   art. 30c ust. 2c ustawy o PIT;
 * limit zwolnienia podmiotowego z VAT 240 000 zł — art. 113 ust. 1 ustawy
-  o VAT (t.j. Dz.U. 2026 poz. 1263), kwota niezmieniona wobec 2026 r.;
+  o VAT (t.j. Dz.U. 2026 poz. 1263), kwota niezmieniona wobec 2026 r.; moduł
+  tej kwoty NIE czyta, bo zwolnienie liczy też spółka, a ta nie zależy od
+  stawek osoby fizycznej: `uslugi.zwolnienie_vat.limit_roku` bierze ją
+  wprost z rejestru;
 * stawki ustawowe bezterminowe (19%, 4,9%, 9%) — t.j. Dz.U. 2026 poz. 592
   (ustawa o PIT) i Dz.U. 2025 poz. 1461 (ustawa o świadczeniach opieki
   zdrowotnej), bez zmian na 2027 r.
 
-Gdyby którejś z tych reguł w rejestrze zabrakło, import tego modułu
-odmówi przez `podatki.brak_stawek_dla_roku` z nazwą brakującej reguły i
-jej źródłem — pole nie dostaje wartości z innego roku.
+Gdyby którejś z reguł, które moduł czyta (PIT, składka zdrowotna, minimum),
+zabrakło w rejestrze, import tego modułu odmówi przez
+`podatki.brak_stawek_dla_roku` z nazwą brakującej reguły i jej źródłem — pole
+nie dostaje wartości z innego roku.
 
 Wszystkie kwoty jako `Decimal` — zero `float` w module domenowym.
 """
@@ -128,15 +132,3 @@ SKLADKA_ZDROWOTNA_LIMIT_ODLICZENIA_ROCZNY: Decimal = rejestr_regul.wartosc(
 #: (`podatki.ubezpieczenie.wymagaj_zbiegu_tytulow`) i przy innym odmawiają.
 #: To decyzja programu, nie kwota z przepisu — bez zmian na 2027 r.
 SKLADKI_SPOLECZNE_Z_DZIALALNOSCI: Decimal = Decimal("0.00")
-#: Roczny limit zwolnienia podmiotowego z VAT (art. 113 ust. 1 ustawy o VAT)
-#: — sprzedaż bez podatku w poprzednim ani bieżącym roku podatkowym nie
-#: wyższa niż ta kwota. W roku rozpoczęcia działalności limit przyjmuje się
-#: w proporcji do okresu prowadzenia działalności (art. 113 ust. 9).
-#: ŹRÓDŁO: art. 113 ust. 1 ustawy o VAT (tekst jednolity Dz.U. 2026
-#: poz. 1263) — 240 000 zł, ta sama kwota co w 2026 r.; zmiany na 2027 r.
-#: nie ogłoszono, a reguła rejestru domyka rok datą 31.12.2027, żeby
-#: grudniowa karta gotowości roku zapytała o 2028. Czyta ją licznik
-#: pozycji skrzynki (`uslugi.zwolnienie_vat`), nic poza tym.
-LIMIT_ZWOLNIENIA_VAT_ART113: Decimal = rejestr_regul.wartosc(
-    rejestr_regul.LIMIT_ZWOLNIENIA_VAT_ART113, _DZIEN_ODCZYTU
-)

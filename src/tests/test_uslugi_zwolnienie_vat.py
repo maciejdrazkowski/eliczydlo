@@ -1,7 +1,7 @@
 """Testy `uslugi.zwolnienie_vat` — licznik limitu zwolnienia z VAT
 (art. 113 ustawy o VAT) i jego pozycja w Skrzynce pracy.
 
-Rachunek ręczny: limit 2026 to 240 000,00 zł (`stawki_2026`). Proporcja
+Rachunek ręczny: limit 2026 to 240 000,00 zł (rejestr reguł). Proporcja
 z art. 113 ust. 9 dla rozpoczęcia 1.07.2026: 184 dni działalności
 (lipiec 31 + sierpień 31 + wrzesień 30 + październik 31 + listopad 30 +
 grudzień 31) z 365 dni roku, czyli 240 000 × 184/365 = 120 986,3013…
@@ -107,15 +107,16 @@ def _sprzedaz(
 # --- licznik -----------------------------------------------------------------
 
 
-def test_limit_roku_z_modulu_stawek():
+def test_limit_roku_z_rejestru():
     assert zwolnienie_vat.limit_roku(ROK) == LIMIT_2026
 
 
 def test_limit_roku_nieogloszonego_to_odmowa():
     with pytest.raises(
-        RuntimeError, match="Brak zakodowanych stawek podatkowych dla roku 2025"
-    ):
+        RuntimeError, match=r"Brak limitu zwolnienia z VAT na 2025 r\."
+    ) as wyjatek:
         zwolnienie_vat.limit_roku(2025)
+    assert wyjatek.value.kod == "podatki.brak_stawek_dla_roku"
 
 
 def test_czynny_podatnik_nie_ma_licznika(conn, tmp_path: Path):
@@ -311,7 +312,7 @@ def test_brak_stawek_roku_to_blad_zrodla_nie_awaria_skrzynki(
     # Reszta skrzynki liczy się dalej.
     assert wynik.pozycje or wynik.bledy_zrodel
 
-# --- pole limitu na każdy rok ze stawkami -------------------------------------
+# --- limit na każdy rok ze stawkami -------------------------------------
 
 
 def test_limit_2027_z_rejestru_regul():
@@ -322,18 +323,18 @@ def test_limit_2027_z_rejestru_regul():
     assert zwolnienie_vat.limit_roku(2027) == LIMIT_2027
 
 
-def test_kazdy_rok_ze_stawkami_ma_pole_limitu():
-    """Rok z modułem stawek BEZ pola `LIMIT_ZWOLNIENIA_VAT_ART113` odmówi
-    dopiero w dniu użycia licznika; ten test pada od razu. MUTACJA-DOWOD:
-    usunięcie pola z `stawki_2026.py` czerwieni asercję na rok 2026."""
+def test_kazdy_rok_ze_stawkami_ma_limit_w_rejestrze():
+    """Rok, dla którego program ma moduł stawek, ma też limit zwolnienia z VAT
+    w rejestrze, inaczej licznik tego roku odmówi dopiero w dniu użycia.
+    Limit nie jest polem modułu (sprzedaż spółki nie zależy od stawek PIT),
+    więc test pyta o odczyt limitu, a nie o atrybut modułu. MUTACJA-DOWOD:
+    usunięcie reguły limitu na 2026 r. z rejestru czerwieni asercję na 2026."""
     for rok in range(2026, 2036):
         if not stawki.czy_dostepne(rok):
             continue
-        modul = stawki.pobierz_modul_stawek(rok)
-        limit = getattr(modul, "LIMIT_ZWOLNIENIA_VAT_ART113", None)
+        limit = zwolnienie_vat.limit_roku(rok)
         assert isinstance(limit, Decimal), (
-            f"stawki_{rok} nie ma pola LIMIT_ZWOLNIENIA_VAT_ART113 — "
-            "licznik zwolnienia z VAT dla tego roku odmówi"
+            f"rok {rok}: limit zwolnienia z VAT z rejestru nie jest kwotą"
         )
 
 
