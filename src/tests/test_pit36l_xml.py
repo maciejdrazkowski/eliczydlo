@@ -610,3 +610,46 @@ def test_zaliczka_nalezna_z_groszami_odmowa_bez_slowa_o_wplacie():
     assert "zaokrągla" not in tresc
     assert "wpłat" not in tresc
     assert "ewidencji" not in tresc
+
+
+def test_strata_z_lat_wpisana_w_poz_38_i_39_dla_wzoru_21():
+    # Strata 50 000 zł odliczona za 2026: poz. 38 (źródło, tekst) i poz. 39 (kwota) są
+    # w zeznaniu, a podstawa poz. 50 = dochód − składka − strata. Wzór (21), rok 2026.
+    dane = _dane(
+        2026,
+        dochod_roczny=_D("80000.00"),
+        przychod_roczny=_D("80000.00"),
+        koszty_roczne=_D("0.00"),
+        skladka_zdrowotna_roczna=_D("0.00"),
+        skladka_zdrowotna_zaplacona_w_roku=_D("0.00"),
+        odliczenie_skladki_zdrowotnej=_D("0.00"),
+        strata_odliczona=_D("50000.00"),
+        podstawa_przed_strata=_D("80000"),
+        podstawa_opodatkowania=_D("30000"),
+        podatek_nalezny_roczny=_D("5700"),
+        zaliczki_nalezne_rocznie=_D("5700"),
+        zaliczki_zaplacone_rocznie=_D("0"),
+        kwota_do_doplaty=_D("5700"),
+    )
+    zaliczki = [pit36l_xml.ZaliczkaMiesiaca(m, _D("0"), _D("0")) for m in range(8, 13)]
+    poz = pit36l_xml.pozycje(dane, zaliczki, stawka_pit=_D("0.19"))
+    xml = pit36l_xml.buduj_xml(poz, _PODATNIK, wzor_dla_roku(2026), katalog_xsd=SCHEMATY_XSD_DOMYSLNE)
+
+    assert _wartosc(xml, "P_39") == _D("50000")
+    assert etree.fromstring(xml).find("{*}PozycjeSzczegolowe/{*}P_38").text == "pozarolnicza działalność gospodarcza"
+    assert _wartosc(xml, "P_50") == _D("30000")
+    assert _wartosc(xml, "P_73") == _D("30000")
+    assert _wartosc(xml, "P_81") == _D("5700")
+
+
+def test_strata_z_lat_odmowa_dla_wzoru_bez_zweryfikowanych_pozycji(monkeypatch):
+    # Wzór bez zweryfikowanych pozycji straty (flaga `False`) odmawia zeznania z odliczeniem:
+    # nie wpisuje zgadniętych pozycji 38 i 39, a komunikat mówi, dlaczego.
+    from eliczydlo.podatki.wzory_pit36l import WzorPit36L
+
+    wzor = wzor_dla_roku(2026)
+    bez = WzorPit36L(**{**wzor.__dict__, "pozycje_straty_zweryfikowane": False})
+    monkeypatch.setattr(pit36l_xml, "wzor_dla_roku", lambda rok: bez)
+    dane = _dane(2026, strata_odliczona=_D("50000.00"), dochod_roczny=_D("80000.00"))
+    with pytest.raises(PodatkiError, match="nie są sprawdzone"):
+        pit36l_xml.pozycje(dane, _zaliczki(), stawka_pit=_D("0.19"))

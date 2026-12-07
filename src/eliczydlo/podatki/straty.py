@@ -46,7 +46,7 @@ import sqlite3
 from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import date
-from decimal import Decimal
+from decimal import ROUND_DOWN, Decimal
 
 from eliczydlo.bledy import PodatkiError
 from eliczydlo.core.kwoty import formatuj_kwote
@@ -77,15 +77,15 @@ __all__ = [
 
 POCHODZENIA = ("reczne", "ksiegi")
 _ZERO = Decimal("0")
+_GROSZ = Decimal("0.01")
 
-#: Zdanie na wydruku rocznym, gdy odliczono stratę. Zaliczki liczy się z ksiąg bez
-#: tego odliczenia (art. 44 ust. 3 wiąże zaliczkę z dochodem z ksiąg, a art. 9 ust. 3
-#: nie podaje miesięcznego rozkładu straty); strata wchodzi do podatku w zeznaniu.
+#: Zdanie na wydruku rocznym, gdy odliczono stratę. Zaliczki miesięczne liczy ten sam
+#: silnik co zeznanie: strata za rok pomniejsza dochód narastająco, nie więcej niż
+#: dochód narastająco do danego miesiąca.
 ZASTRZEZENIE_ZALICZKI_PRZY_STRACIE = (
-    "Zaliczki miesięczne policzono od dochodu z ksiąg, bez odliczenia straty z lat ubiegłych "
-    "(art. 44 ust. 3 ustawy o PIT). Strata (art. 9 ust. 3) pomniejsza dochód dopiero w zeznaniu "
-    "rocznym: podatek do zapłaty albo nadpłata to podatek należny po odliczeniu straty minus "
-    "zaliczki zapłacone."
+    "Zaliczki miesięczne za ten rok liczono narastająco od dochodu pomniejszonego o odliczoną stratę "
+    "z lat ubiegłych (art. 44 ust. 3f w związku z art. 26 ust. 1 i art. 30c ust. 2 ustawy o PIT). "
+    "Podatek do zapłaty albo nadpłata to podatek należny po odliczeniu minus zaliczki zapłacone."
 )
 
 
@@ -192,6 +192,12 @@ def dochod_zrodla_roku(conn: sqlite3.Connection, rok: int) -> Decimal:
     return max(kpir_zamkniecie_roku.dochod_roczny(conn, rok), _ZERO)
 
 
+def _limit_udzialu(kwota: Decimal, udzial: Decimal) -> Decimal:
+    """Udział w stracie zaokrąglony W DÓŁ do grosza: limit nie może wyjść
+    wyższy niż udział policzony dokładnie (100 000,01 zł straty to 50 000,00 zł)."""
+    return (kwota * udzial).quantize(_GROSZ, rounding=ROUND_DOWN)
+
+
 def maks_odliczenie(
     strata: Strata,
     istniejace: Sequence[Odliczenie],
@@ -216,7 +222,7 @@ def maks_odliczenie(
         if strata.odliczono_przed_programem > _ZERO or any(o.jednorazowe for o in istniejace):
             return _ZERO
         return min(limit, pozostalo, dochod_roku)
-    return min(strata.kwota * udzial, pozostalo, dochod_roku)
+    return min(_limit_udzialu(strata.kwota, udzial), pozostalo, dochod_roku)
 
 
 def sprawdz_odliczenia(strata: Strata, odliczenia: Sequence[Odliczenie]) -> None:
@@ -266,7 +272,7 @@ def sprawdz_odliczenia(strata: Strata, odliczenia: Sequence[Odliczenie]) -> None
                     kod="podatki.strata_limit_jednorazowy",
                 )
         else:
-            dopuszczalne = strata.kwota * udzial
+            dopuszczalne = _limit_udzialu(strata.kwota, udzial)
             if o.kwota > dopuszczalne:
                 raise PodatkiError(
                     f"Odliczenie za {o.rok} rok: najwyżej {formatuj_kwote(dopuszczalne)} zł, czyli 50% straty "
@@ -303,7 +309,9 @@ def sprawdz_zgodnosc_z_ksiegami(conn: sqlite3.Connection, strata: Strata) -> Non
     nie cicha różnica między zapisem a księgami."""
     if strata.pochodzenie != "ksiegi":
         return
-    teraz = strata_z_ksiag(conn, strata.rok_powstania)
+    kpir_zamkniecie_roku.waliduj_kompletnosc_roku(conn, strata.rok_powstania)
+    dochod = kpir_zamkniecie_roku.dochod_roczny(conn, strata.rok_powstania)
+    teraz = -dochod if dochod < _ZERO else _ZERO
     if teraz != strata.kwota:
         raise PodatkiError(
             f"Strata z {strata.rok_powstania} zapisana z ksiąg ({strata.kwota} zł) nie zgadza się z "
@@ -312,11 +320,16 @@ def sprawdz_zgodnosc_z_ksiegami(conn: sqlite3.Connection, strata: Strata) -> Non
         )
 
 
-def odliczone_w_roku(conn: sqlite3.Connection, rok: int) -> Decimal:
+def suma_odliczen_roku(conn: sqlite3.Connection, rok: int) -> Decimal:
     """Suma odliczeń strat za `rok`. Każda strata, której dotyczy ten rok,
-    jest sprawdzona w całości (zestaw odliczeń, zgodność z księgami), a suma
-    roku nie przekracza dochodu roku ze źródła. Zero, gdy brak odliczeń:
-    wtedy księgi nie są czytane, więc rok bez straty nie wymaga kompletności."""
+    jest sprawdzona w całości (zestaw odliczeń, zgodność z księgami). Zero,
+    gdy brak odliczeń: wtedy księgi nie są czytane, więc rok bez straty nie
+    wymaga kompletności.
+
+    Nie porównuje sumy z dochodem roku. Ten warunek wymaga zamkniętego roku,
+    a zaliczka miesięczna liczy się w trakcie roku (`deklaracja.wylicz_narastajaco`
+    sama ogranicza odliczenie do dochodu narastająco). Zeznanie roczne sprawdza
+    sumę przez `odliczone_w_roku`."""
     strata_ids = [
         int(w[0])
         for w in conn.execute(
@@ -337,6 +350,15 @@ def odliczone_w_roku(conn: sqlite3.Connection, rok: int) -> Decimal:
         sprawdz_odliczenia(strata, odliczenia)
         sprawdz_zgodnosc_z_ksiegami(conn, strata)
         suma += sum((o.kwota for o in odliczenia if o.rok == rok), _ZERO)
+    return suma
+
+
+def odliczone_w_roku(conn: sqlite3.Connection, rok: int) -> Decimal:
+    """Odliczenie strat do zeznania rocznego: suma odliczeń roku (sprawdzona
+    przez `suma_odliczen_roku`), która nie przekracza dochodu roku ze źródła."""
+    suma = suma_odliczen_roku(conn, rok)
+    if suma == _ZERO:
+        return suma
     dochod = dochod_zrodla_roku(conn, rok)
     if suma > dochod:
         raise PodatkiError(

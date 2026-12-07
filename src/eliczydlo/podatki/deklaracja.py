@@ -50,7 +50,7 @@ from decimal import Decimal
 
 from eliczydlo.core.kwoty import formatuj_kwote
 
-from eliczydlo.podatki import obliczenia, rejestr_regul, stawki, wplaty
+from eliczydlo.podatki import obliczenia, rejestr_regul, straty, stawki, wplaty
 from eliczydlo.podatki import profil as podatki_profil
 from eliczydlo.podatki import ubezpieczenie as podatki_ubezpieczenie
 from eliczydlo.podatki import skladki_spoleczne as podatki_skladki_spoleczne
@@ -602,6 +602,10 @@ def wylicz_narastajaco(
             rejestr_regul.PIT_SKALA_KWOTA_ZMNIEJSZAJACA_ROCZNA, pierwszy_dzien_docelowy
         )
 
+    # Strata z lat ubiegłych odliczona za ten rok (zestaw sprawdzony przez
+    # `straty.suma_odliczen_roku`) pomniejsza dochód narastająco w każdym miesiącu
+    # (art. 44 ust. 3f w związku z art. 26 ust. 1 i art. 30c ust. 2 ustawy o PIT).
+    odliczenie_roku = straty.suma_odliczen_roku(conn, rok_efektywny)
     dochod_narastajaco = Decimal("0")
     przychod_narastajaco = Decimal("0")
     koszty_narastajaco = Decimal("0")
@@ -669,6 +673,10 @@ def wylicz_narastajaco(
             do_miesiaca=miesiac,
         )
 
+        # Nie więcej niż dochód narastająco do tego miesiąca: odliczenie nie wyprowadza
+        # podstawy poniżej zera, a rok z przekroczeniem dochodu odmawia zeznanie roczne.
+        odliczenie_narastajaco = min(odliczenie_roku, max(dochod_narastajaco, Decimal("0")))
+        dochod_do_zaliczki = dochod_narastajaco - odliczenie_narastajaco
         # Wzór zaliczki zależy od formy: liniowy odlicza składkę
         # zdrowotną zapłaconą w granicach rocznego limitu (art. 30c ust. 2
         # ustawy o PIT), skala nie odlicza jej wcale (Polski Ład, od 2022)
@@ -676,7 +684,7 @@ def wylicz_narastajaco(
         # docstring `obliczenia.zaliczka_narastajaco_calkowita_skala`.
         if forma == "skala":
             zaliczka_narastajaco_calk = obliczenia.zaliczka_narastajaco_calkowita_skala(
-                dochod_narastajaco,
+                dochod_do_zaliczki,
                 stawka_i=skala_stawka_i,
                 stawka_ii=skala_stawka_ii,
                 prog=skala_prog,
@@ -684,7 +692,7 @@ def wylicz_narastajaco(
             )
         else:
             zaliczka_narastajaco_calk = obliczenia.zaliczka_narastajaco_calkowita(
-                dochod_narastajaco,
+                dochod_do_zaliczki,
                 skladka_zaplacona_narastajaco,
                 stawka_pit=modul.PIT_LINIOWY_STAWKA,
                 limit_odliczenia_roczny=modul.SKLADKA_ZDROWOTNA_LIMIT_ODLICZENIA_ROCZNY,

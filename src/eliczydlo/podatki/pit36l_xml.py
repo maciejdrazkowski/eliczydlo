@@ -22,10 +22,10 @@ powstaje (`podatki.zeznanie_nieobslugiwane`, nigdy cichy zerowy wpis):
   powiększyć albo pomniejszyć o różnicę remanentów, a kolumna d poz. 30
   to „Dochód (b – c)”; objaśnienia wzoru nie mówią, czy różnica remanentów
   idzie do kolumny c (koszty), więc program tego nie rozstrzyga;
-* strata (dochód roczny ujemny) — poz. 31 i straty z lat ubiegłych
-  (poz. 38–39) są poza zakresem;
-* odliczenie straty z lat ubiegłych (art. 9 ust. 3): pozycji straty na wzorze nie ma
-  zweryfikowanego mapowania, więc zeznanie z odliczeniem nie powstaje;
+* strata (dochód roczny ujemny) — poz. 31 jest poza zakresem;
+* odliczenie straty z lat ubiegłych (art. 9 ust. 3) wpisuje się w poz. 38–39 tylko
+  dla wzoru z `pozycje_straty_zweryfikowane`; dla pozostałych wzorów zeznanie
+  z odliczeniem nie powstaje;
 * zbycie składnika majątku w roku (PIT/B poz. 36–37 wymagają wydzielenia
   przychodu i kosztów zbycia, których silnik roczny nie rozdziela) — odmowa
   dotyczy tylko środków trwałych z ewidencji, resztę zbyć (wyposażenie,
@@ -62,7 +62,7 @@ from eliczydlo.core.xsd import WalidatorXSD
 from eliczydlo.kpir import zamkniecie_roku as kpir_zamkniecie_roku
 from eliczydlo.podatki import deklaracja, wplaty
 from eliczydlo.podatki.pit36l_roczny import DaneRoczneP36L
-from eliczydlo.podatki.wzory_pit36l import WzorPit36L
+from eliczydlo.podatki.wzory_pit36l import WzorPit36L, wzor_dla_roku
 
 _GROSZ = Decimal("0.01")
 _ZLOTY = Decimal("1")
@@ -114,10 +114,18 @@ class Pozycja:
 
 
 @dataclass(frozen=True)
+class PozycjaTekstowa:
+    """Pozycja tekstowa (`TZnakowy`), np. źródło straty (poz. 38)."""
+
+    poz: str
+    tekst: str
+
+
+@dataclass(frozen=True)
 class PozycjeZeznania:
     """Pozycje do XML i do wydruku kontrolnego — jedna lista dla obu."""
 
-    zeznanie: tuple[Pozycja, ...]
+    zeznanie: tuple[Pozycja | PozycjaTekstowa, ...]
     pitb: tuple[Pozycja, ...]
 
     def kwota(self, poz: str) -> Decimal:
@@ -216,12 +224,12 @@ def pozycje(
             "(poz. 31) i jej rozliczanie w kolejnych latach są poza zakresem "
             "generatora — złóż zeznanie ręcznie.", kod="podatki.zeznanie_nieobslugiwane"
         )
-    if dane.strata_odliczona != _ZERO:
+    if dane.strata_odliczona != _ZERO and not wzor_dla_roku(dane.rok).pozycje_straty_zweryfikowane:
         raise PodatkiError(
             f"Rok {dane.rok} odlicza stratę z lat ubiegłych {dane.strata_odliczona} zł (art. 9 ust. 3 "
-            "ustawy o PIT). Pozycji straty w zeznaniu program nie wypełnia, bo "
-            "mapowania nie ma zweryfikowanego na wzorze. Złóż zeznanie ręcznie z wydruku "
-            "`podatki pit36l --rok`.", kod="podatki.zeznanie_nieobslugiwane"
+            "ustawy o PIT). Pozycje straty na wzorze tego roku nie są sprawdzone, więc program ich "
+            "nie wypełnia. Złóż zeznanie ręcznie z wydruku `podatki pit36l --rok`.",
+            kod="podatki.zeznanie_nieobslugiwane",
         )
     if dane.przychod_roczny - dane.koszty_roczne != dane.dochod_roczny:
         raise AssertionError("dochód roczny bez korekty remanentowej ≠ przychód − koszty")
@@ -251,13 +259,23 @@ def pozycje(
     # „Suma odliczeń nie może przekroczyć dochodu z poz. 30” (objaśnienie
     # części F). `pit36l_roczny` ucina podstawę w zerze tym samym skutkiem.
     p41 = min(dane.odliczenie_skladki_zdrowotnej, dochod)
+    strata = dane.strata_odliczona
+    if strata + p41 > dochod:
+        raise PodatkiError(
+            f"Rok {dane.rok}: odliczenie straty ({strata} zł) i składki zdrowotnej ({p41} zł) razem "
+            f"przekraczają dochód z poz. 30 ({dochod} zł). Objaśnienia wzoru nie mówią, którą kwotę "
+            "wpisać w poz. 39 i 41 w takim przypadku. Złóż zeznanie ręcznie z wydruku "
+            "`podatki pit36l --rok`.",
+            kod="podatki.zeznanie_nieobslugiwane",
+        )
     # Poz. 50: „Od sumy kwot z poz. 30 i 35 należy odjąć sumę kwot z poz. od
     # 39 do 49”; poz. 67: „Do kwoty z poz. 50 należy dodać kwoty z poz. 52
     # oraz 61 i 66”; poz. 70: „Do kwoty z poz. 67 należy dodać kwotę z poz.
     # 68, a następnie odjąć kwotę z poz. 69”; poz. 72: „Od kwoty z poz. 70
-    # należy odjąć kwotę z poz. 71” — pozycje 35–39, 42–49, 52, 61, 66, 68,
-    # 69 i 71 są zerowe (nieobsługiwane), więc 50 = 67 = 70 = 72.
-    p50 = dochod - p41
+    # należy odjąć kwotę z poz. 71” — poz. 39 to odliczona strata, poz. 41 składka,
+    # pozycje 35–38, 40, 42–49, 52, 61, 66, 68, 69 i 71 są zerowe (nieobsługiwane),
+    # więc 50 = 67 = 70 = 72.
+    p50 = dochod - p41 - strata
     p73 = p50.quantize(_ZLOTY, rounding=ROUND_HALF_UP)
     if p73 != dane.podstawa_opodatkowania:
         raise AssertionError(f"poz. 73 {p73} ≠ podstawa {dane.podstawa_opodatkowania}")
@@ -283,12 +301,17 @@ def pozycje(
     if p81 - p137 != dane.kwota_do_doplaty:
         raise AssertionError(f"poz. 81 − 137 ≠ kwota do dopłaty {dane.kwota_do_doplaty}")
 
-    zeznanie: list[Pozycja] = [
+    zeznanie: list[Pozycja | PozycjaTekstowa] = [
         Pozycja("P_28", "Pozarolnicza działalność gospodarcza — przychód", przychod),
         Pozycja("P_29", "Pozarolnicza działalność gospodarcza — koszty uzyskania przychodów", koszty),
         Pozycja("P_30", "Pozarolnicza działalność gospodarcza — dochód", dochod),
         Pozycja("P_32", "Pozarolnicza działalność gospodarcza — należna zaliczka", p32),
     ]
+    if strata != _ZERO:
+        zeznanie += [
+            PozycjaTekstowa("P_38", "pozarolnicza działalność gospodarcza"),
+            Pozycja("P_39", "Straty z lat ubiegłych", strata),
+        ]
     if p41 > _ZERO:
         zeznanie.append(
             Pozycja("P_41", "Składki na ubezpieczenie zdrowotne (art. 30c ust. 2 pkt 2)", p41)
@@ -409,7 +432,7 @@ def buduj_xml(
 
     szczegoly = el(root, "PozycjeSzczegolowe")
     for p in poz.zeznanie:
-        el(szczegoly, p.poz, _tekst(p.poz, p.kwota))
+        el(szczegoly, p.poz, p.tekst if isinstance(p, PozycjaTekstowa) else _tekst(p.poz, p.kwota))
     # Poz. 178: „W poz. 178–189 należy podać liczbę załączników” — jeden PIT/B.
     el(szczegoly, "P_178", "1")
 

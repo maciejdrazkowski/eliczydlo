@@ -1,0 +1,114 @@
+"""Polecenia `straty` przez `main(argv)` na prawdziwej bazie: odmowa i sukces
+odliczenia, którą widać w wyniku kodu wyjścia i komunikacie (ten sam kod co
+okno i strona, bo wszystkie idą przez `uslugi.straty`)."""
+
+from __future__ import annotations
+
+from datetime import date
+from decimal import Decimal as D
+from pathlib import Path
+
+import pytest
+
+from eliczydlo.__main__ import main
+from eliczydlo.core import db
+from eliczydlo.kpir import model as kpir_model
+from eliczydlo.podatki import profil as podatki_profil
+from tests.conftest import NIP_TESTOWY, zasiej_zbieg_tytulow
+
+
+@pytest.fixture
+def repo(tmp_path: Path) -> Path:
+    (tmp_path / "dane").mkdir()
+    (tmp_path / "config.toml").write_text(
+        f'[baza]\nmigracja_przy_starcie = true\n\n[harmonogram]\nsystem = "schtasks"\n\n'
+        f'[firma]\nnip = "{NIP_TESTOWY}"\nnazwa = "Testowa"\nforma_prawna = "jdg"\n\n'
+        '[podatnik]\nimie = "Jan"\nnazwisko = "Kowalski"\n'
+        'data_urodzenia = "1990-01-01"\nemail = "test@example.com"\n'
+        "[dzialalnosc]\ndata_rozpoczecia = 2026-01-01\n"
+        '[sciezki]\nbaza_danych = "dane/k.db"\neksport = "dane/eksport"\n'
+        'biezace = "biezace"\n'
+        '[jpk]\nkod_urzedu_skarbowego = "0202"\n',
+        encoding="utf-8",
+    )
+    return tmp_path
+
+
+def _uruchom(repo: Path, *argv: str) -> int:
+    return main(["--config", str(repo / "config.toml"), *argv])
+
+
+def _zasiej_rok_2026_z_dochodem(repo: Path, dochod: str) -> None:
+    """Rok 2026 z dochodem `dochod` zł: przychód w styczniu, remanenty, zamknięte miesiące."""
+    conn = db.polacz(repo / "dane" / "k.db")
+    db.migruj(conn)
+    zasiej_zbieg_tytulow(conn)
+    podatki_profil.zapisz(
+        conn,
+        obowiazuje_od=date(2026, 1, 1),
+        obowiazuje_do=None,
+        forma_opodatkowania="liniowy",
+        status_vat="czynny",
+        czestotliwosc_jpk="miesieczna",
+        kod_urzedu_skarbowego="1435",
+        nazwa_urzedu="Urząd Skarbowy Warszawa-Śródmieście",
+        adres_urzedu="ul. Marszałkowska 100/102",
+    )
+    from eliczydlo.kpir import zamkniecie, zamkniecie_roku
+    from eliczydlo.kpir import model as model_kpir
+
+    model_kpir.zapisz_remanent_poczatkowy(conn, rok=2026, data_spisu=date(2026, 1, 1), wartosc=D("0"))
+    model_kpir.zaksieguj_przychod(
+        conn,
+        rok=2026,
+        miesiac="2026-01",
+        data_zdarzenia=date(2026, 1, 10),
+        nip_kontrahenta="9990001122",
+        nazwa_kontrahenta="Kontrahent",
+        opis="Faktura 1",
+        kwota_netto=D(dochod),
+        nip_pracodawcow=[],
+    )
+    for m in range(1, 13):
+        zamkniecie.zamknij_miesiac(conn, f"2026-{m:02d}")
+    zamkniecie_roku.zapisz_remanent_koncowy(conn, rok=2026, data_spisu=date(2026, 12, 31), wartosc=D("0"))
+    conn.commit()
+    conn.close()
+
+
+def _dodaj_strate_2025(repo: Path, kwota: str = "100000") -> None:
+    assert _uruchom(
+        repo, "straty", "dodaj", "--rok-powstania", "2025", "--kwota", kwota, "--odliczono-przed", "0"
+    ) == 0
+
+
+def test_cli_odliczenie_ponad_polowe_odmowa_z_kodem_1_i_przepisem(repo, capsys):
+    _zasiej_rok_2026_z_dochodem(repo, "80000.00")
+    _dodaj_strate_2025(repo)
+    capsys.readouterr()
+    kod = _uruchom(repo, "straty", "odlicz", "--strata", "1", "--rok", "2026", "--kwota", "60000")
+    wyjscie = capsys.readouterr().out
+    assert kod == 1
+    assert "BŁĄD" in wyjscie
+    assert "50000,00 zł" in wyjscie
+    assert "art. 9 ust. 3" in wyjscie
+
+
+def test_cli_odliczenie_w_granicy_zapisuje_i_maks_pokazuje_pozostale(repo, capsys):
+    _zasiej_rok_2026_z_dochodem(repo, "80000.00")
+    _dodaj_strate_2025(repo)
+    capsys.readouterr()
+    assert _uruchom(repo, "straty", "maks", "--strata", "1", "--rok", "2026") == 0
+    assert "50000" in capsys.readouterr().out
+    assert _uruchom(repo, "straty", "odlicz", "--strata", "1", "--rok", "2026", "--kwota", "50000") == 0
+    capsys.readouterr()
+    assert _uruchom(repo, "straty", "lista") == 0
+    assert "50000" in capsys.readouterr().out
+
+
+def test_cli_z_ksiag_roku_dodatniego_dochodu_odmowa(repo, capsys):
+    _zasiej_rok_2026_z_dochodem(repo, "80000.00")
+    capsys.readouterr()
+    kod = _uruchom(repo, "straty", "z-ksiag", "--rok-powstania", "2026", "--odliczono-przed", "0")
+    assert kod == 1
+    assert "nie ma straty" in capsys.readouterr().out

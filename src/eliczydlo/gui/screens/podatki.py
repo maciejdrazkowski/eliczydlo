@@ -554,6 +554,8 @@ class EkranPodatki(QWidget):
         self._etykieta_korekta_remanentowa = QLabel()
         self._etykieta_dochod_roczny = QLabel()
         self._etykieta_skladka_roczna = QLabel()
+        self._etykieta_podstawa_przed_strata = QLabel()
+        self._etykieta_strata_odliczona = QLabel()
         self._etykieta_podstawa_opodatkowania = QLabel()
         self._etykieta_podatek_nalezny = QLabel()
         self._etykieta_zaliczki_nalezne_rocznie = QLabel()
@@ -577,6 +579,8 @@ class EkranPodatki(QWidget):
             "Składka zdrowotna zapłacona (ewidencja):",
             self._etykieta_skladka_roczna_zaplacona,
         )
+        formularz_pit36l.addRow("Podstawa przed odliczeniem straty:", self._etykieta_podstawa_przed_strata)
+        formularz_pit36l.addRow("Strata z lat ubiegłych odliczona:", self._etykieta_strata_odliczona)
         formularz_pit36l.addRow("Podstawa opodatkowania:", self._etykieta_podstawa_opodatkowania)
         formularz_pit36l.addRow("Podatek należny roczny:", self._etykieta_podatek_nalezny)
         formularz_pit36l.addRow(
@@ -808,6 +812,8 @@ class EkranPodatki(QWidget):
             self._etykieta_korekta_remanentowa,
             self._etykieta_dochod_roczny,
             self._etykieta_skladka_roczna,
+            self._etykieta_podstawa_przed_strata,
+            self._etykieta_strata_odliczona,
             self._etykieta_podstawa_opodatkowania,
             self._etykieta_podatek_nalezny,
             self._etykieta_zaliczki_nalezne_rocznie,
@@ -1466,6 +1472,8 @@ class EkranPodatki(QWidget):
         self._etykieta_korekta_remanentowa.setText(f"{formatuj_kwote(dane.korekta_remanentowa)} zł")
         self._etykieta_dochod_roczny.setText(f"{formatuj_kwote(dane.dochod_roczny)} zł")
         self._etykieta_skladka_roczna.setText(f"{formatuj_kwote(dane.skladka_zdrowotna_roczna)} zł")
+        self._etykieta_podstawa_przed_strata.setText(f"{formatuj_kwote(dane.podstawa_przed_strata)} zł")
+        self._etykieta_strata_odliczona.setText(f"{formatuj_kwote(dane.strata_odliczona)} zł")
         self._etykieta_podstawa_opodatkowania.setText(f"{formatuj_kwote(dane.podstawa_opodatkowania)} zł")
         self._etykieta_podatek_nalezny.setText(f"{formatuj_kwote(dane.podatek_nalezny_roczny)} zł")
         self._etykieta_zaliczki_nalezne_rocznie.setText(
