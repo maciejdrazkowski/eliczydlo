@@ -1,1 +1,4861 @@
-{"count":5,"items":[{"address":"WDU20260001590","announcementDate":"2026-10-22","changeDate":"2026-12-03T08:23:52","displayAddress":"Dz.U. 2026 poz. 1590","pos":1590,"promulgation":"2026-12-01","publisher":"DU","status":"obowiązujący","textHTML":false,"textPDF":true,"title":"Ustawa z dnia 22 października 2026 r. o zmianie ustawy o służbie zagranicznej oraz ustawy o finansach publicznych","type":"Ustawa","volume":0,"year":2026,"authorizedBody":[],"directives":[],"entryIntoForce":"2027-01-01","inForce":"IN_FORCE","keywords":["finanse publiczne","służba zagraniczna"],"keywordsNames":[],"obligated":[],"previousTitle":[],"prints":[],"references":{"Akty zmienione":[{"id":"DU/2021/464","date":"2027-01-01"},{"id":"DU/2009/1240","date":"2027-01-01"}]},"releasedBy":["SEJM"],"texts":[{"fileName":"D20261590.pdf","type":"O"},{"fileName":"D20261590.pdf","type":"I"},{"fileName":"D20261590L.pdf","type":"T"}],"ELI":"DU/2026/1590"},{"address":"WDU20150002132","announcementDate":"2015-12-04","changeDate":"2026-12-03T08:44:26","displayAddress":"Dz.U. 2015 poz. 2132","pos":2132,"promulgation":"2015-12-16","publisher":"DU","status":"uznany za uchylony","textHTML":true,"textPDF":true,"title":"Rozporządzenie Ministra Sprawiedliwości z dnia 4 grudnia 2015 r. w sprawie minimalnej funkcjonalności oraz warunków organizacyjno-technicznych funkcjonowania systemu teleinformatycznego, w którym Krajowa Rada Notarialna prowadzi listę notariuszy oraz zastępców notarialnych","type":"Rozporządzenie","volume":0,"year":2015,"authorizedBody":[],"directives":[],"entryIntoForce":"2016-07-01","inForce":"NOT_IN_FORCE","keywords":["notariat","systemy teleinformatyczne"],"keywordsNames":["Krajowa Rada Notarialna"],"obligated":[],"previousTitle":[],"prints":[],"references":{"Akty zmieniające":[{"id":"DU/2016/409","date":"2016-04-01"}],"Inf. o tekście jednolitym":[{"id":"DU/2017/733"}],"Podstawa prawna":[{"id":"DU/1991/91"}],"Podstawa prawna z art.":[{"id":"DU/1991/91","art":"art. 41a par. 4"}],"Uchylenia wynikające z":[{"id":"DU/2026/1082","date":"2026-12-02"}]},"releasedBy":["MIN. SPRAWIEDLIWOŚCI"],"repealDate":"2026-12-02","texts":[{"fileName":"text.html","type":"H"},{"fileName":"D20152132.pdf","type":"O"},{"fileName":"D20152132.pdf","type":"I"}],"validFrom":"2016-07-01","ELI":"DU/2015/2132"},{"address":"WDU20160000409","announcementDate":"2016-03-25","changeDate":"2026-12-03T08:44:54","displayAddress":"Dz.U. 2016 poz. 409","pos":409,"promulgation":"2016-03-30","publisher":"DU","status":"uznany za uchylony","textHTML":true,"textPDF":true,"title":"Rozporządzenie Ministra Sprawiedliwości z dnia 25 marca 2016 r. zmieniające rozporządzenie w sprawie minimalnej funkcjonalności oraz warunków organizacyjno-technicznych funkcjonowania systemu teleinformatycznego, w którym Krajowa Rada Notarialna prowadzi listę notariuszy oraz zastępców notarialnych","type":"Rozporządzenie","volume":0,"year":2016,"authorizedBody":[],"comments":"objęte tekstem jednolitym Dz. U. z 2017 r. poz. 733","directives":[],"entryIntoForce":"2016-04-01","inForce":"NOT_IN_FORCE","keywords":["notariat","systemy teleinformatyczne"],"keywordsNames":["Krajowa Rada Notarialna"],"obligated":[],"previousTitle":[],"prints":[],"references":{"Akty zmienione":[{"id":"DU/2015/2132","date":"2016-04-01"}],"Podstawa prawna":[{"id":"DU/1991/91"}],"Podstawa prawna z art.":[{"id":"DU/1991/91","art":"art. 41a par. 4"}],"Uchylenia wynikające z":[{"id":"DU/2026/1082","date":"2026-12-02"}]},"releasedBy":["MIN. SPRAWIEDLIWOŚCI"],"repealDate":"2026-12-02","texts":[{"fileName":"text.html","type":"H"},{"fileName":"D20160409.pdf","type":"O"},{"fileName":"D20160409.pdf","type":"I"}],"validFrom":"2016-04-01","ELI":"DU/2016/409"},{"address":"WDU20170000733","announcementDate":"2017-03-27","changeDate":"2026-12-03T08:45:14","displayAddress":"Dz.U. 2017 poz. 733","pos":733,"promulgation":"2017-04-07","publisher":"DU","status":"uznany za uchylony","textHTML":true,"textPDF":true,"title":"Obwieszczenie Ministra Sprawiedliwości z dnia 27 marca 2017 r. w sprawie ogłoszenia jednolitego tekstu rozporządzenia Ministra Sprawiedliwości w sprawie minimalnej funkcjonalności oraz warunków organizacyjno-technicznych funkcjonowania systemu teleinformatycznego, w którym Krajowa Rada Notarialna prowadzi listę notariuszy oraz zastępców notarialnych","type":"Obwieszczenie","volume":0,"year":2017,"authorizedBody":[],"directives":[],"inForce":"NOT_IN_FORCE","keywords":["notariat","systemy teleinformatyczne"],"keywordsNames":["Krajowa Rada Notarialna"],"obligated":[],"previousTitle":[],"prints":[],"references":{"Podstawa prawna":[{"id":"DU/2000/718"}],"Podstawa prawna z art.":[{"id":"DU/2000/718","art":"art. 16 ust. 3"}],"Tekst jednolity dla aktu":[{"id":"DU/2015/2132"}],"Uchylenia wynikające z":[{"id":"DU/2026/1082","date":"2026-12-02"}]},"releasedBy":["MIN. SPRAWIEDLIWOŚCI"],"repealDate":"2026-12-02","texts":[{"fileName":"text.html","type":"H"},{"fileName":"D20170733.pdf","type":"O"},{"fileName":"D20170733.pdf","type":"I"}],"ELI":"DU/2017/733"},{"address":"WDU20260001591","announcementDate":"2026-10-22","changeDate":"2026-12-03T10:00:15","displayAddress":"Dz.U. 2026 poz. 1591","pos":1591,"promulgation":"2026-12-02","publisher":"DU","status":"obowiązujący","textHTML":false,"textPDF":true,"title":"Ustawa z dnia 22 października 2026 r. zmieniająca ustawę o zmianie ustawy o zapobieganiu oraz zwalczaniu zakażeń i chorób zakaźnych u ludzi","type":"Ustawa","volume":0,"year":2026,"authorizedBody":[],"directives":[],"entryIntoForce":"2026-12-17","inForce":"IN_FORCE","keywords":["choroby zakaźne","ochrona zdrowia"],"keywordsNames":[],"obligated":[],"previousTitle":[],"prints":[],"references":{"Akty zmienione":[{"id":"DU/2021/616","date":"2026-12-17"},{"id":"DU/2008/1570","date":"2026-12-17"}]},"releasedBy":["SEJM"],"texts":[{"fileName":"D20261591.pdf","type":"O"},{"fileName":"D20261591.pdf","type":"I"}],"ELI":"DU/2026/1591"}],"offset":0,"totalCount":37,"searchQuery":{"comparator":{"column":"publisher","dir":"asc"},"dateEffectType":"NONE","dateType":"NONE","exile":false,"position":-1,"pubDateType":"NONE","statusInForce":false,"volume":-1,"year":-1}}
+{
+ "count": 200,
+ "items": [
+  {
+   "ELI": "DU/1984/268",
+   "displayAddress": "Dz.U. 1984 nr 52 poz. 268",
+   "status": "akt posiada tekst jednolity"
+  },
+  {
+   "ELI": "DU/1990/179",
+   "displayAddress": "Dz.U. 1990 nr 30 poz. 179",
+   "status": "akt posiada tekst jednolity"
+  },
+  {
+   "ELI": "DU/1992/86",
+   "displayAddress": "Dz.U. 1992 nr 21 poz. 86",
+   "title": "Ustawa z dnia 15 lutego 1992 r. o podatku dochodowym od osób prawnych",
+   "status": "akt posiada tekst jednolity",
+   "type": "Ustawa",
+   "promulgation": "1992-03-10",
+   "changeDate": "2026-11-30T00:00:00",
+   "entryIntoForce": "1992-03-10",
+   "references": {
+    "Akty zmienione": [
+     {
+      "id": "DU/1991/444",
+      "date": "1992-01-01"
+     },
+     {
+      "id": "DU/1991/400",
+      "date": "1992-01-01"
+     },
+     {
+      "id": "DU/1991/350",
+      "date": "1992-01-01"
+     },
+     {
+      "id": "DU/1991/31",
+      "date": "1992-01-01"
+     },
+     {
+      "id": "DU/1989/443",
+      "date": "1992-01-01"
+     },
+     {
+      "id": "DU/1989/23",
+      "date": "1992-03-10"
+     },
+     {
+      "id": "DU/1984/268",
+      "date": "1992-01-01"
+     },
+     {
+      "id": "DU/1982/55",
+      "date": "1992-01-01"
+     },
+     {
+      "id": "DU/1980/111",
+      "date": "1992-03-10"
+     },
+     {
+      "id": "DU/1972/338",
+      "date": "1992-01-01"
+     }
+    ]
+   }
+  },
+  {
+   "ELI": "DU/1997/602",
+   "displayAddress": "Dz.U. 1997 nr 98 poz. 602",
+   "status": "akt posiada tekst jednolity"
+  },
+  {
+   "ELI": "DU/1998/930",
+   "displayAddress": "Dz.U. 1998 nr 144 poz. 930",
+   "title": "Ustawa z dnia 20 listopada 1998 r. o zryczałtowanym podatku dochodowym od niektórych przychodów osiąganych przez osoby fizyczne.",
+   "status": "akt posiada tekst jednolity",
+   "type": "Ustawa",
+   "promulgation": "1998-11-27",
+   "changeDate": "2026-11-30T00:00:00",
+   "entryIntoForce": "1999-01-01",
+   "references": {
+    "Akty zmienione": [
+     {
+      "id": "DU/1991/350",
+      "date": "1999-01-01"
+     }
+    ]
+   }
+  },
+  {
+   "ELI": "DU/1998/1117",
+   "displayAddress": "Dz.U. 1998 nr 162 poz. 1117",
+   "status": "akt posiada tekst jednolity"
+  },
+  {
+   "ELI": "DU/2001/1070",
+   "displayAddress": "Dz.U. 2001 nr 98 poz. 1070",
+   "status": "akt posiada tekst jednolity"
+  },
+  {
+   "ELI": "DU/2001/1614",
+   "displayAddress": "Dz.U. 2001 nr 143 poz. 1614",
+   "status": "akt posiada tekst jednolity"
+  },
+  {
+   "ELI": "DU/2019/53",
+   "displayAddress": "Dz.U. 2019 poz. 53",
+   "status": "akt posiada tekst jednolity"
+  },
+  {
+   "ELI": "DU/2019/1289",
+   "displayAddress": "Dz.U. 2019 poz. 1289",
+   "status": "akt posiada tekst jednolity"
+  },
+  {
+   "ELI": "DU/2022/655",
+   "displayAddress": "Dz.U. 2022 poz. 655",
+   "title": "Ustawa z dnia 11 marca 2022 r. o obronie Ojczyzny",
+   "status": "akt posiada tekst jednolity",
+   "type": "Ustawa",
+   "promulgation": "2022-03-23",
+   "changeDate": "2026-11-30T00:00:00",
+   "entryIntoForce": "2022-04-23",
+   "references": {
+    "Akty zmienione": [
+     {
+      "id": "DU/2021/97",
+      "date": "2022-04-23"
+     },
+     {
+      "id": "DU/2021/464",
+      "date": "2022-04-23"
+     },
+     {
+      "id": "DU/2021/255",
+      "date": "2022-04-23"
+     },
+     {
+      "id": "DU/2021/2333",
+      "date": "2022-04-23"
+     },
+     {
+      "id": "DU/2021/1460",
+      "date": "2022-04-23"
+     },
+     {
+      "id": "DU/2020/374",
+      "date": "2022-04-23"
+     },
+     {
+      "id": "DU/2019/53",
+      "date": "2022-04-23"
+     },
+     {
+      "id": "DU/2018/723",
+      "date": "2022-04-23"
+     },
+     {
+      "id": "DU/2018/2161",
+      "date": "2022-04-23"
+     },
+     {
+      "id": "DU/2018/1668",
+      "date": "2022-04-23"
+     },
+     {
+      "id": "DU/2018/1560",
+      "date": "2022-04-23"
+     },
+     {
+      "id": "DU/2018/138",
+      "date": "2022-04-23"
+     },
+     {
+      "id": "DU/2017/59",
+      "date": "2022-04-23"
+     },
+     {
+      "id": "DU/2017/2217",
+      "date": "2022-04-23"
+     },
+     {
+      "id": "DU/2016/904",
+      "date": "2022-04-23"
+     },
+     {
+      "id": "DU/2016/177",
+      "date": "2022-04-23"
+     },
+     {
+      "id": "DU/2015/978",
+      "date": "2022-04-23"
+     },
+     {
+      "id": "DU/2015/1844",
+      "date": "2022-04-23"
+     },
+     {
+      "id": "DU/2015/1485",
+      "date": "2022-04-23"
+     },
+     {
+      "id": "DU/2015/1322",
+      "date": "2022-04-23"
+     },
+     {
+      "id": "DU/2013/628",
+      "date": "2022-04-23"
+     },
+     {
+      "id": "DU/2011/657",
+      "date": "2022-04-23"
+     },
+     {
+      "id": "DU/2011/654",
+      "date": "2022-04-23"
+     },
+     {
+      "id": "DU/2011/151",
+      "date": "2022-04-23"
+     },
+     {
+      "id": "DU/2011/1203",
+      "date": "2022-04-23"
+     },
+     {
+      "id": "DU/2011/112",
+      "date": "2022-04-23"
+     },
+     {
+      "id": "DU/2010/523",
+      "date": "2022-04-23"
+     },
+     {
+      "id": "DU/2010/1427",
+      "date": "2022-04-23"
+     },
+     {
+      "id": "DU/2010/1228",
+      "date": "2022-04-23"
+     },
+     {
+      "id": "DU/2009/206",
+      "date": "2022-04-23"
+     },
+     {
+      "id": "DU/2009/1240",
+      "date": "2022-04-23"
+     },
+     {
+      "id": "DU/2008/1570",
+      "date": "2022-04-23"
+     },
+     {
+      "id": "DU/2008/1505",
+      "date": "2022-04-23"
+     },
+     {
+      "id": "DU/2006/709",
+      "date": "2022-04-23"
+     },
+     {
+      "id": "DU/2006/1635",
+      "date": "2022-04-23"
+     },
+     {
+      "id": "DU/2004/2135",
+      "date": "2022-04-23"
+     },
+     {
+      "id": "DU/2003/535",
+      "date": "2022-04-23"
+     },
+     {
+      "id": "DU/2003/1966",
+      "date": "2022-04-23"
+     },
+     {
+      "id": "DU/2003/1152",
+      "date": "2022-04-23"
+     },
+     {
+      "id": "DU/2002/1301",
+      "date": "2022-04-23"
+     },
+     {
+      "id": "DU/2002/1270",
+      "date": "2022-04-23"
+     },
+     {
+      "id": "DU/2002/1112",
+      "date": "2022-04-23"
+     },
+     {
+      "id": "DU/2002/1007",
+      "date": "2022-04-23"
+     },
+     {
+      "id": "DU/2001/1353",
+      "date": "2022-04-23"
+     },
+     {
+      "id": "DU/2001/1189",
+      "date": "2022-04-23"
+     },
+     {
+      "id": "DU/2001/1148",
+      "date": "2022-04-23"
+     },
+     {
+      "id": "DU/2001/1070",
+      "date": "2022-04-23"
+     },
+     {
+      "id": "DU/2000/959",
+      "date": "2022-04-23"
+     },
+     {
+      "id": "DU/2000/948",
+      "date": "2022-04-23"
+     },
+     {
+      "id": "DU/1999/804",
+      "date": "2022-04-23"
+     },
+     {
+      "id": "DU/1999/636",
+      "date": "2022-04-23"
+     },
+     {
+      "id": "DU/1999/1255",
+      "date": "2022-04-23"
+     },
+     {
+      "id": "DU/1999/1063",
+      "date": "2022-04-23"
+     },
+     {
+      "id": "DU/1998/887",
+      "date": "2022-04-23"
+     },
+     {
+      "id": "DU/1998/1117",
+      "date": "2022-04-23"
+     },
+     {
+      "id": "DU/1997/938",
+      "date": "2022-04-23"
+     },
+     {
+      "id": "DU/1997/753",
+      "date": "2022-04-23"
+     },
+     {
+      "id": "DU/1997/602",
+      "date": "2022-04-23"
+     },
+     {
+      "id": "DU/1997/557",
+      "date": "2022-04-23"
+     },
+     {
+      "id": "DU/1997/555",
+      "date": "2022-04-23"
+     },
+     {
+      "id": "DU/1997/152",
+      "date": "2022-04-23"
+     },
+     {
+      "id": "DU/1996/56",
+      "date": "2022-04-23"
+     },
+     {
+      "id": "DU/1996/492",
+      "date": "2022-04-23"
+     },
+     {
+      "id": "DU/1995/433",
+      "date": "2022-04-23"
+     },
+     {
+      "id": "DU/1994/83",
+      "date": "2022-04-23"
+     },
+     {
+      "id": "DU/1994/36",
+      "date": "2022-04-23"
+     },
+     {
+      "id": "DU/1992/86",
+      "date": "2022-04-23"
+     },
+     {
+      "id": "DU/1991/75",
+      "date": "2022-04-23"
+     },
+     {
+      "id": "DU/1991/350",
+      "date": "2022-04-23"
+     },
+     {
+      "id": "DU/1990/462",
+      "date": "2022-04-23"
+     },
+     {
+      "id": "DU/1990/179",
+      "date": "2022-04-23"
+     },
+     {
+      "id": "DU/1989/155",
+      "date": "2022-04-23"
+     },
+     {
+      "id": "DU/1989/10",
+      "date": "2022-04-23"
+     },
+     {
+      "id": "DU/1985/60",
+      "date": "2022-04-23"
+     },
+     {
+      "id": "DU/1985/49",
+      "date": "2022-04-23"
+     },
+     {
+      "id": "DU/1978/130",
+      "date": "2022-04-23"
+     },
+     {
+      "id": "DU/1974/141",
+      "date": "2022-04-23"
+     },
+     {
+      "id": "DU/1974/117",
+      "date": "2022-04-23"
+     },
+     {
+      "id": "DU/1973/152",
+      "date": "2022-04-23"
+     }
+    ]
+   }
+  },
+  {
+   "ELI": "DU/2022/1849",
+   "displayAddress": "Dz.U. 2022 poz. 1849",
+   "status": "obowiązujący"
+  },
+  {
+   "ELI": "DU/2023/2329",
+   "displayAddress": "Dz.U. 2023 poz. 2329",
+   "status": "obowiązujący"
+  },
+  {
+   "ELI": "DU/2026/1098",
+   "displayAddress": "Dz.U. 2026 poz. 1098",
+   "title": "Ustawa z dnia 3 lipca 2026 r. o osobistych kontach inwestycyjnych",
+   "status": "obowiązujący",
+   "type": "Ustawa",
+   "promulgation": "2026-08-18",
+   "changeDate": "2026-11-30T00:00:00",
+   "entryIntoForce": "2027-01-01",
+   "references": {
+    "Akty zmienione": [
+     {
+      "id": "DU/2016/1947",
+      "date": "2027-01-01"
+     },
+     {
+      "id": "DU/2015/1348",
+      "date": "2027-01-01"
+     },
+     {
+      "id": "DU/2006/1119",
+      "date": "2027-01-01"
+     },
+     {
+      "id": "DU/2005/1538",
+      "date": "2027-01-01"
+     },
+     {
+      "id": "DU/2004/1546",
+      "date": "2027-01-01"
+     },
+     {
+      "id": "DU/1998/930",
+      "date": "2027-01-01"
+     },
+     {
+      "id": "DU/1997/938",
+      "date": "2027-01-01"
+     },
+     {
+      "id": "DU/1997/934",
+      "date": "2027-01-01"
+     },
+     {
+      "id": "DU/1997/926",
+      "date": "2027-01-01"
+     },
+     {
+      "id": "DU/1995/702",
+      "date": "2027-01-01"
+     },
+     {
+      "id": "DU/1991/350",
+      "date": "2027-01-01"
+     }
+    ]
+   }
+  },
+  {
+   "ELI": "DU/2020/2244",
+   "displayAddress": "Dz.U. 2020 poz. 2244",
+   "status": "wygaśnięcie aktu"
+  },
+  {
+   "ELI": "DU/2023/1122",
+   "displayAddress": "Dz.U. 2023 poz. 1122",
+   "status": "akt objęty tekstem jednolitym"
+  },
+  {
+   "ELI": "DU/2024/641",
+   "displayAddress": "Dz.U. 2024 poz. 641",
+   "status": "akt objęty tekstem jednolitym"
+  },
+  {
+   "ELI": "DU/2025/1834",
+   "displayAddress": "Dz.U. 2025 poz. 1834",
+   "status": "akt objęty tekstem jednolitym"
+  },
+  {
+   "ELI": "DU/2023/493",
+   "displayAddress": "Dz.U. 2023 poz. 493",
+   "status": "akt posiada tekst jednolity"
+  },
+  {
+   "ELI": "DU/2026/325",
+   "displayAddress": "Dz.U. 2026 poz. 325",
+   "status": "akt objęty tekstem jednolitym"
+  },
+  {
+   "ELI": "DU/2025/333",
+   "displayAddress": "Dz.U. 2025 poz. 333",
+   "status": "akt objęty tekstem jednolitym"
+  },
+  {
+   "ELI": "DU/2024/1011",
+   "displayAddress": "Dz.U. 2024 poz. 1011",
+   "status": "akt objęty tekstem jednolitym"
+  },
+  {
+   "ELI": "DU/2024/378",
+   "displayAddress": "Dz.U. 2024 poz. 378",
+   "status": "akt objęty tekstem jednolitym"
+  },
+  {
+   "ELI": "DU/2023/1926",
+   "displayAddress": "Dz.U. 2023 poz. 1926",
+   "status": "akt objęty tekstem jednolitym"
+  },
+  {
+   "ELI": "DU/2017/139",
+   "displayAddress": "Dz.U. 2017 poz. 139",
+   "status": "obowiązujący"
+  },
+  {
+   "ELI": "DU/2026/1556",
+   "displayAddress": "Dz.U. 2026 poz. 1556",
+   "title": "Ustawa z dnia 22 października 2026 r. o asystencji osobistej osób z niepełnosprawnościami",
+   "status": "obowiązujący",
+   "type": "Ustawa",
+   "promulgation": "2026-11-25",
+   "changeDate": "2026-11-30T10:14:13",
+   "entryIntoForce": "2026-12-10",
+   "references": {
+    "Akty zmienione": [
+     {
+      "id": "DU/2018/2192",
+      "date": "2026-12-10"
+     },
+     {
+      "id": "DU/2009/1240",
+      "date": "2026-12-10"
+     },
+     {
+      "id": "DU/2006/1635",
+      "date": "2026-12-10"
+     },
+     {
+      "id": "DU/2004/880",
+      "date": "2026-12-10"
+     },
+     {
+      "id": "DU/2004/535",
+      "date": "2026-12-10"
+     },
+     {
+      "id": "DU/2004/2135",
+      "date": "2026-12-10"
+     },
+     {
+      "id": "DU/1998/887",
+      "date": "2026-12-10"
+     },
+     {
+      "id": "DU/1997/776",
+      "date": "2026-12-10"
+     },
+     {
+      "id": "DU/1992/254",
+      "date": "2026-12-10"
+     },
+     {
+      "id": "DU/1991/350",
+      "date": "2026-12-10"
+     }
+    ]
+   }
+  },
+  {
+   "ELI": "DU/2026/1566",
+   "displayAddress": "Dz.U. 2026 poz. 1566",
+   "status": "akt jednorazowy"
+  },
+  {
+   "ELI": "DU/2026/1567",
+   "displayAddress": "Dz.U. 2026 poz. 1567",
+   "status": "obowiązujący"
+  },
+  {
+   "ELI": "DU/2026/1568",
+   "displayAddress": "Dz.U. 2026 poz. 1568",
+   "status": "obowiązujący"
+  },
+  {
+   "ELI": "DU/2026/1569",
+   "displayAddress": "Dz.U. 2026 poz. 1569",
+   "status": "obowiązujący"
+  },
+  {
+   "ELI": "DU/2026/1570",
+   "displayAddress": "Dz.U. 2026 poz. 1570",
+   "status": "obowiązujący"
+  },
+  {
+   "ELI": "DU/2026/1571",
+   "displayAddress": "Dz.U. 2026 poz. 1571",
+   "status": "obowiązujący"
+  },
+  {
+   "ELI": "DU/2026/1572",
+   "displayAddress": "Dz.U. 2026 poz. 1572",
+   "status": "obowiązujący"
+  },
+  {
+   "ELI": "DU/2026/1573",
+   "displayAddress": "Dz.U. 2026 poz. 1573",
+   "status": "obowiązujący"
+  },
+  {
+   "ELI": "DU/2026/1574",
+   "displayAddress": "Dz.U. 2026 poz. 1574",
+   "status": "akt jednorazowy"
+  },
+  {
+   "ELI": "MP/2026/1183",
+   "displayAddress": "M.P. 2026 poz. 1183",
+   "status": "bez statusu"
+  },
+  {
+   "ELI": "MP/2026/1184",
+   "displayAddress": "M.P. 2026 poz. 1184",
+   "status": "obowiązujący"
+  },
+  {
+   "ELI": "MP/2026/1185",
+   "displayAddress": "M.P. 2026 poz. 1185",
+   "status": "bez statusu"
+  },
+  {
+   "ELI": "MP/2026/1186",
+   "displayAddress": "M.P. 2026 poz. 1186",
+   "status": "bez statusu"
+  },
+  {
+   "ELI": "MP/2026/1187",
+   "displayAddress": "M.P. 2026 poz. 1187",
+   "status": "akt jednorazowy"
+  },
+  {
+   "ELI": "DU/2026/1533",
+   "displayAddress": "Dz.U. 2026 poz. 1533",
+   "status": "obowiązujący"
+  },
+  {
+   "ELI": "MP/2026/1138",
+   "displayAddress": "M.P. 2026 poz. 1138",
+   "status": "akt jednorazowy"
+  },
+  {
+   "ELI": "DU/2002/1112",
+   "displayAddress": "Dz.U. 2002 nr 130 poz. 1112",
+   "status": "akt posiada tekst jednolity"
+  },
+  {
+   "ELI": "DU/2004/879",
+   "displayAddress": "Dz.U. 2004 nr 92 poz. 879",
+   "status": "akt posiada tekst jednolity"
+  },
+  {
+   "ELI": "DU/2016/64",
+   "displayAddress": "Dz.U. 2016 poz. 64",
+   "status": "akt posiada tekst jednolity"
+  },
+  {
+   "ELI": "DU/2021/464",
+   "displayAddress": "Dz.U. 2021 poz. 464",
+   "title": "Ustawa z dnia 21 stycznia 2021 r. o służbie zagranicznej",
+   "status": "akt posiada tekst jednolity",
+   "type": "Ustawa",
+   "promulgation": "2021-03-15",
+   "changeDate": "2026-12-01T00:00:00",
+   "entryIntoForce": "2021-06-16",
+   "references": {
+    "Akty zmienione": [
+     {
+      "id": "DU/2019/2019",
+      "date": "2021-06-16"
+     },
+     {
+      "id": "DU/2016/904",
+      "date": "2021-06-16"
+     },
+     {
+      "id": "DU/2016/1947",
+      "date": "2021-06-16"
+     },
+     {
+      "id": "DU/2015/1274",
+      "date": "2021-06-16"
+     },
+     {
+      "id": "DU/2010/523",
+      "date": "2021-06-16"
+     },
+     {
+      "id": "DU/2008/1505",
+      "date": "2021-06-16"
+     },
+     {
+      "id": "DU/2006/1592",
+      "date": "2021-06-16"
+     },
+     {
+      "id": "DU/2006/1027",
+      "date": "2021-06-16"
+     },
+     {
+      "id": "DU/2001/168",
+      "date": "2021-06-16"
+     },
+     {
+      "id": "DU/1997/943",
+      "date": "2021-06-16"
+     },
+     {
+      "id": "DU/1991/400",
+      "date": "2021-06-16"
+     },
+     {
+      "id": "DU/1991/350",
+      "date": "2021-06-16"
+     },
+     {
+      "id": "DU/1990/462",
+      "date": "2021-06-16"
+     }
+    ]
+   }
+  },
+  {
+   "ELI": "DU/2023/412",
+   "displayAddress": "Dz.U. 2023 poz. 412",
+   "title": "Ustawa z dnia 8 lutego 2023 r. o Planie Strategicznym dla Wspólnej Polityki Rolnej na lata 2023-2027",
+   "status": "akt posiada tekst jednolity",
+   "type": "Ustawa",
+   "promulgation": "2023-03-03",
+   "changeDate": "2026-12-01T00:00:00",
+   "entryIntoForce": "2023-03-15",
+   "references": {
+    "Akty zmienione": [
+     {
+      "id": "DU/2022/2727",
+      "date": "2023-03-15"
+     },
+     {
+      "id": "DU/2022/1370",
+      "date": "2023-03-15"
+     },
+     {
+      "id": "DU/2020/425",
+      "date": "2023-03-15"
+     },
+     {
+      "id": "DU/2020/374",
+      "date": "2023-05-04"
+     },
+     {
+      "id": "DU/2019/2019",
+      "date": "2023-03-15"
+     },
+     {
+      "id": "DU/2018/2212",
+      "date": "2024-01-01"
+     },
+     {
+      "id": "DU/2017/1566",
+      "date": "2023-03-15"
+     },
+     {
+      "id": "DU/2016/1947",
+      "date": "2023-03-15"
+     },
+     {
+      "id": "DU/2015/378",
+      "date": "2023-03-15"
+     },
+     {
+      "id": "DU/2015/349",
+      "date": "2023-03-15"
+     },
+     {
+      "id": "DU/2013/455",
+      "date": "2023-03-15"
+     },
+     {
+      "id": "DU/2009/1240",
+      "date": "2023-03-15"
+     },
+     {
+      "id": "DU/2008/634",
+      "date": "2023-03-15"
+     },
+     {
+      "id": "DU/2007/427",
+      "date": "2023-03-15"
+     },
+     {
+      "id": "DU/2006/1658",
+      "date": "2023-03-15"
+     },
+     {
+      "id": "DU/2006/1635",
+      "date": "2023-03-15"
+     },
+     {
+      "id": "DU/2004/897",
+      "date": "2023-03-15"
+     },
+     {
+      "id": "DU/2004/76",
+      "date": "2023-03-15"
+     },
+     {
+      "id": "DU/2004/386",
+      "date": "2023-03-15"
+     },
+     {
+      "id": "DU/2004/287",
+      "date": "2023-03-15"
+     },
+     {
+      "id": "DU/2004/2507",
+      "date": "2023-03-15"
+     },
+     {
+      "id": "DU/2003/592",
+      "date": "2023-03-15"
+     },
+     {
+      "id": "DU/2003/2273",
+      "date": "2023-03-15"
+     },
+     {
+      "id": "DU/2003/2221",
+      "date": "2023-03-15"
+     },
+     {
+      "id": "DU/2001/44",
+      "date": "2023-03-15"
+     },
+     {
+      "id": "DU/2000/983",
+      "date": "2023-03-15"
+     },
+     {
+      "id": "DU/1997/484",
+      "date": "2022-03-15"
+     },
+     {
+      "id": "DU/1992/86",
+      "date": "2023-03-15"
+     },
+     {
+      "id": "DU/1991/444",
+      "date": "2023-03-15"
+     },
+     {
+      "id": "DU/1982/80",
+      "date": "2023-03-15"
+     }
+    ]
+   }
+  },
+  {
+   "ELI": "DU/2023/1273",
+   "displayAddress": "Dz.U. 2023 poz. 1273",
+   "status": "obowiązujący"
+  },
+  {
+   "ELI": "DU/2023/2373",
+   "displayAddress": "Dz.U. 2023 poz. 2373",
+   "status": "obowiązujący"
+  },
+  {
+   "ELI": "DU/2024/1907",
+   "displayAddress": "Dz.U. 2024 poz. 1907",
+   "status": "obowiązujący"
+  },
+  {
+   "ELI": "DU/2025/1860",
+   "displayAddress": "Dz.U. 2025 poz. 1860",
+   "status": "obowiązujący"
+  },
+  {
+   "ELI": "MP/2026/1107",
+   "displayAddress": "M.P. 2026 poz. 1107",
+   "status": "bez statusu"
+  },
+  {
+   "ELI": "DU/2024/1562",
+   "displayAddress": "Dz.U. 2024 poz. 1562",
+   "status": "obowiązujący"
+  },
+  {
+   "ELI": "DU/2024/474",
+   "displayAddress": "Dz.U. 2024 poz. 474",
+   "status": "uznany za uchylony"
+  },
+  {
+   "ELI": "DU/2012/1289",
+   "displayAddress": "Dz.U. 2012 poz. 1289",
+   "status": "uznany za uchylony"
+  },
+  {
+   "ELI": "DU/2010/1597",
+   "displayAddress": "Dz.U. 2010 nr 239 poz. 1597",
+   "status": "uznany za uchylony"
+  },
+  {
+   "ELI": "DU/2008/1514",
+   "displayAddress": "Dz.U. 2008 nr 228 poz. 1514",
+   "status": "uznany za uchylony"
+  },
+  {
+   "ELI": "DU/2008/1238",
+   "displayAddress": "Dz.U. 2008 nr 201 poz. 1238",
+   "status": "uznany za uchylony"
+  },
+  {
+   "ELI": "DU/2003/270",
+   "displayAddress": "Dz.U. 2003 nr 33 poz. 270",
+   "status": "uznany za uchylony"
+  },
+  {
+   "ELI": "DU/2022/1225",
+   "displayAddress": "Dz.U. 2022 poz. 1225",
+   "status": "uznany za uchylony"
+  },
+  {
+   "ELI": "DU/2026/932",
+   "displayAddress": "Dz.U. 2026 poz. 932",
+   "status": "obowiązujący"
+  },
+  {
+   "ELI": "DU/2024/1709",
+   "displayAddress": "Dz.U. 2024 poz. 1709",
+   "status": "obowiązujący"
+  },
+  {
+   "ELI": "DU/2025/939",
+   "displayAddress": "Dz.U. 2025 poz. 939",
+   "status": "obowiązujący"
+  },
+  {
+   "ELI": "DU/2026/891",
+   "displayAddress": "Dz.U. 2026 poz. 891",
+   "status": "obowiązujący"
+  },
+  {
+   "ELI": "DU/2023/1208",
+   "displayAddress": "Dz.U. 2023 poz. 1208",
+   "status": "obowiązujący"
+  },
+  {
+   "ELI": "DU/2023/2685",
+   "displayAddress": "Dz.U. 2023 poz. 2685",
+   "status": "obowiązujący"
+  },
+  {
+   "ELI": "DU/2026/1575",
+   "displayAddress": "Dz.U. 2026 poz. 1575",
+   "status": "obowiązujący"
+  },
+  {
+   "ELI": "DU/2026/1576",
+   "displayAddress": "Dz.U. 2026 poz. 1576",
+   "status": "obowiązujący"
+  },
+  {
+   "ELI": "DU/2026/1577",
+   "displayAddress": "Dz.U. 2026 poz. 1577",
+   "status": "akt jednorazowy"
+  },
+  {
+   "ELI": "DU/2026/1578",
+   "displayAddress": "Dz.U. 2026 poz. 1578",
+   "status": "obowiązujący"
+  },
+  {
+   "ELI": "DU/2026/1579",
+   "displayAddress": "Dz.U. 2026 poz. 1579",
+   "status": "obowiązujący"
+  },
+  {
+   "ELI": "DU/2026/1580",
+   "displayAddress": "Dz.U. 2026 poz. 1580",
+   "status": "obowiązujący"
+  },
+  {
+   "ELI": "DU/2026/1581",
+   "displayAddress": "Dz.U. 2026 poz. 1581",
+   "status": "akt jednorazowy"
+  },
+  {
+   "ELI": "DU/2026/1582",
+   "displayAddress": "Dz.U. 2026 poz. 1582",
+   "status": "obowiązujący"
+  },
+  {
+   "ELI": "DU/2026/1583",
+   "displayAddress": "Dz.U. 2026 poz. 1583",
+   "status": "obowiązujący"
+  },
+  {
+   "ELI": "MP/2026/1188",
+   "displayAddress": "M.P. 2026 poz. 1188",
+   "status": "bez statusu"
+  },
+  {
+   "ELI": "MP/2026/1189",
+   "displayAddress": "M.P. 2026 poz. 1189",
+   "status": "bez statusu"
+  },
+  {
+   "ELI": "MP/2026/1190",
+   "displayAddress": "M.P. 2026 poz. 1190",
+   "status": "bez statusu"
+  },
+  {
+   "ELI": "MP/2026/1191",
+   "displayAddress": "M.P. 2026 poz. 1191",
+   "status": "akt jednorazowy"
+  },
+  {
+   "ELI": "MP/2026/1192",
+   "displayAddress": "M.P. 2026 poz. 1192",
+   "status": "akt jednorazowy"
+  },
+  {
+   "ELI": "MP/2026/1193",
+   "displayAddress": "M.P. 2026 poz. 1193",
+   "status": "bez statusu"
+  },
+  {
+   "ELI": "DU/2021/1093",
+   "displayAddress": "Dz.U. 2021 poz. 1093",
+   "status": "obowiązujący"
+  },
+  {
+   "ELI": "DU/2025/759",
+   "displayAddress": "Dz.U. 2025 poz. 759",
+   "status": "obowiązujący"
+  },
+  {
+   "ELI": "DU/2025/602",
+   "displayAddress": "Dz.U. 2025 poz. 602",
+   "status": "obowiązujący"
+  },
+  {
+   "ELI": "DU/2019/42",
+   "displayAddress": "Dz.U. 2019 poz. 42",
+   "status": "akt posiada tekst jednolity"
+  },
+  {
+   "ELI": "DU/2026/68",
+   "displayAddress": "Dz.U. 2026 poz. 68",
+   "status": "obowiązujący"
+  },
+  {
+   "ELI": "DU/2015/478",
+   "displayAddress": "Dz.U. 2015 poz. 478",
+   "title": "Ustawa z dnia 20 lutego 2015 r. o odnawialnych źródłach energii",
+   "status": "akt posiada tekst jednolity",
+   "type": "Ustawa",
+   "promulgation": "2015-04-03",
+   "changeDate": "2026-12-01T10:57:02",
+   "entryIntoForce": "2015-05-04",
+   "references": {
+    "Akty zmienione": [
+     {
+      "id": "DU/2006/1199",
+      "date": "2015-05-04"
+     },
+     {
+      "id": "DU/2004/177",
+      "date": "2015-05-04"
+     },
+     {
+      "id": "DU/2001/627",
+      "date": "2015-05-04"
+     },
+     {
+      "id": "DU/2000/1321",
+      "date": "2015-05-04"
+     },
+     {
+      "id": "DU/2000/1099",
+      "date": "2015-05-04"
+     },
+     {
+      "id": "DU/1997/348",
+      "date": "2015-05-04"
+     },
+     {
+      "id": "DU/1991/350",
+      "date": "2016-01-01"
+     }
+    ]
+   }
+  },
+  {
+   "ELI": "DU/1997/348",
+   "displayAddress": "Dz.U. 1997 nr 54 poz. 348",
+   "status": "akt posiada tekst jednolity"
+  },
+  {
+   "ELI": "DU/2026/43",
+   "displayAddress": "Dz.U. 2026 poz. 43",
+   "status": "obowiązujący"
+  },
+  {
+   "ELI": "DU/2025/303",
+   "displayAddress": "Dz.U. 2025 poz. 303",
+   "status": "obowiązujący"
+  },
+  {
+   "ELI": "DU/2021/2376",
+   "displayAddress": "Dz.U. 2021 poz. 2376",
+   "title": "Ustawa z dnia 29 października 2021 r. o zmianie ustawy o odnawialnych źródłach energii oraz niektórych innych ustaw",
+   "status": "obowiązujący",
+   "type": "Ustawa",
+   "promulgation": "2021-12-21",
+   "changeDate": "2026-12-01T11:24:00",
+   "entryIntoForce": "2022-04-01",
+   "references": {
+    "Akty zmienione": [
+     {
+      "id": "DU/2021/1093",
+      "date": "2022-04-01"
+     },
+     {
+      "id": "DU/2015/478",
+      "date": "2022-04-01"
+     },
+     {
+      "id": "DU/1997/348",
+      "date": "2022-04-01"
+     },
+     {
+      "id": "DU/1991/350",
+      "date": "2022-04-01"
+     }
+    ]
+   }
+  },
+  {
+   "ELI": "DU/2023/553",
+   "displayAddress": "Dz.U. 2023 poz. 553",
+   "status": "obowiązujący"
+  },
+  {
+   "ELI": "DU/2016/961",
+   "displayAddress": "Dz.U. 2016 poz. 961",
+   "status": "akt posiada tekst jednolity"
+  },
+  {
+   "ELI": "DU/2006/1199",
+   "displayAddress": "Dz.U. 2006 nr 169 poz. 1199",
+   "status": "akt posiada tekst jednolity"
+  },
+  {
+   "ELI": "DU/2025/901",
+   "displayAddress": "Dz.U. 2025 poz. 901",
+   "status": "obowiązujący"
+  },
+  {
+   "ELI": "DU/1994/414",
+   "displayAddress": "Dz.U. 1994 nr 89 poz. 414",
+   "status": "akt posiada tekst jednolity"
+  },
+  {
+   "ELI": "DU/2026/524",
+   "displayAddress": "Dz.U. 2026 poz. 524",
+   "status": "obowiązujący"
+  },
+  {
+   "ELI": "DU/2026/1584",
+   "displayAddress": "Dz.U. 2026 poz. 1584",
+   "title": "Ustawa z dnia 5 listopada 2026 r. o wsparciu przedsiębiorców sektorów energochłonnych z tytułu ponoszenia kosztów energii elektrycznej",
+   "status": "obowiązujący",
+   "type": "Ustawa",
+   "promulgation": "2026-11-30",
+   "changeDate": "2026-12-01T11:36:16",
+   "entryIntoForce": "2027-01-01",
+   "references": {
+    "Akty zmienione": [
+     {
+      "id": "DU/1992/86",
+      "date": "2027-01-01"
+     }
+    ]
+   }
+  },
+  {
+   "ELI": "DU/2026/1586",
+   "displayAddress": "Dz.U. 2026 poz. 1586",
+   "title": "Ustawa z dnia 5 listopada 2026 r. o zmianie ustawy o podatku dochodowym od osób fizycznych oraz ustawy o podatku dochodowym od osób prawnych",
+   "status": "obowiązujący",
+   "type": "Ustawa",
+   "promulgation": "2026-11-30",
+   "changeDate": "2026-12-01T12:16:59",
+   "entryIntoForce": "2027-01-01",
+   "references": {
+    "Akty zmienione": [
+     {
+      "id": "DU/1992/86",
+      "date": "2027-01-01"
+     },
+     {
+      "id": "DU/1991/350",
+      "date": "2027-01-01"
+     }
+    ]
+   }
+  },
+  {
+   "ELI": "DU/2026/1585",
+   "displayAddress": "Dz.U. 2026 poz. 1585",
+   "title": "Ustawa z dnia 5 listopada 2026 r. o zmianie ustawy o podatku dochodowym od osób fizycznych, ustawy o podatku dochodowym od osób prawnych oraz ustawy o zryczałtowanym podatku dochodowym od niektórych przychodów osiąganych przez osoby fizyczne",
+   "status": "obowiązujący",
+   "type": "Ustawa",
+   "promulgation": "2026-11-30",
+   "changeDate": "2026-12-01T13:38:59",
+   "entryIntoForce": "2027-01-01",
+   "references": {
+    "Akty zmienione": [
+     {
+      "id": "DU/1998/930",
+      "date": "2027-01-01"
+     },
+     {
+      "id": "DU/1992/86",
+      "date": "2027-01-01"
+     },
+     {
+      "id": "DU/1991/350",
+      "date": "2027-01-01"
+     }
+    ]
+   }
+  },
+  {
+   "ELI": "DU/1998/318",
+   "displayAddress": "Dz.U. 1998 nr 51 poz. 318",
+   "status": "obowiązujący"
+  },
+  {
+   "ELI": "DU/1991/131",
+   "displayAddress": "Dz.U. 1991 nr 32 poz. 131",
+   "status": "akt posiada tekst jednolity"
+  },
+  {
+   "ELI": "DU/1997/557",
+   "displayAddress": "Dz.U. 1997 nr 90 poz. 557",
+   "status": "akt posiada tekst jednolity"
+  },
+  {
+   "ELI": "DU/2008/1570",
+   "displayAddress": "Dz.U. 2008 nr 234 poz. 1570",
+   "title": "Ustawa z dnia 5 grudnia 2008 r. o zapobieganiu oraz zwalczaniu zakażeń i chorób zakaźnych u ludzi",
+   "status": "akt posiada tekst jednolity",
+   "type": "Ustawa",
+   "promulgation": "2008-12-30",
+   "changeDate": "2026-12-02T00:00:00",
+   "entryIntoForce": "2009-01-01",
+   "references": {
+    "Akty zmienione": [
+     {
+      "id": "DU/2006/1225",
+      "date": "2009-01-01"
+     },
+     {
+      "id": "DU/2004/2135",
+      "date": "2009-01-01"
+     },
+     {
+      "id": "DU/2003/1176",
+      "date": "2009-01-01"
+     },
+     {
+      "id": "DU/2003/1175",
+      "date": "2009-01-01"
+     },
+     {
+      "id": "DU/2001/1381",
+      "date": "2009-01-01"
+     },
+     {
+      "id": "DU/1999/636",
+      "date": "2009-01-01"
+     },
+     {
+      "id": "DU/1997/593",
+      "date": "2009-01-01"
+     },
+     {
+      "id": "DU/1991/408",
+      "date": "2009-01-01"
+     },
+     {
+      "id": "DU/1985/49",
+      "date": "2009-01-01"
+     }
+    ]
+   }
+  },
+  {
+   "ELI": "DU/2021/616",
+   "displayAddress": "Dz.U. 2021 poz. 616",
+   "status": "akt objęty tekstem jednolitym"
+  },
+  {
+   "ELI": "DU/2021/935",
+   "displayAddress": "Dz.U. 2021 poz. 935",
+   "status": "akt jednorazowy"
+  },
+  {
+   "ELI": "DU/2012/226",
+   "displayAddress": "Dz.U. 2012 poz. 226",
+   "status": "obowiązujący"
+  },
+  {
+   "ELI": "DU/2026/1587",
+   "displayAddress": "Dz.U. 2026 poz. 1587",
+   "status": "obowiązujący"
+  },
+  {
+   "ELI": "DU/2026/1588",
+   "displayAddress": "Dz.U. 2026 poz. 1588",
+   "status": "obowiązujący"
+  },
+  {
+   "ELI": "DU/2026/1589",
+   "displayAddress": "Dz.U. 2026 poz. 1589",
+   "status": "obowiązujący"
+  },
+  {
+   "ELI": "MP/2026/1194",
+   "displayAddress": "M.P. 2026 poz. 1194",
+   "status": "bez statusu"
+  },
+  {
+   "ELI": "MP/2026/1195",
+   "displayAddress": "M.P. 2026 poz. 1195",
+   "status": "bez statusu"
+  },
+  {
+   "ELI": "MP/2026/1196",
+   "displayAddress": "M.P. 2026 poz. 1196",
+   "status": "bez statusu"
+  },
+  {
+   "ELI": "MP/2026/1197",
+   "displayAddress": "M.P. 2026 poz. 1197",
+   "status": "bez statusu"
+  },
+  {
+   "ELI": "MP/2026/1198",
+   "displayAddress": "M.P. 2026 poz. 1198",
+   "status": "bez statusu"
+  },
+  {
+   "ELI": "MP/1992/185",
+   "displayAddress": "M.P. 1992 nr 26 poz. 185",
+   "status": "akt posiada tekst jednolity"
+  },
+  {
+   "ELI": "MP/2026/573",
+   "displayAddress": "M.P. 2026 poz. 573",
+   "status": "obowiązujący"
+  },
+  {
+   "ELI": "DU/2009/11",
+   "displayAddress": "Dz.U. 2009 nr 3 poz. 11",
+   "title": "Ustawa z dnia 6 grudnia 2008 r. o podatku akcyzowym",
+   "status": "akt posiada tekst jednolity",
+   "type": "Ustawa",
+   "promulgation": "2009-01-12",
+   "changeDate": "2026-12-02T11:16:04",
+   "entryIntoForce": "2009-03-01",
+   "references": {
+    "Akty zmienione": [
+     {
+      "id": "DU/2007/343",
+      "date": "2009-03-01"
+     },
+     {
+      "id": "DU/2006/1539",
+      "date": "2009-03-01"
+     },
+     {
+      "id": "DU/2006/1199",
+      "date": "2009-03-01"
+     },
+     {
+      "id": "DU/2004/535",
+      "date": "2009-03-01"
+     },
+     {
+      "id": "DU/2004/292",
+      "date": "2009-03-01"
+     },
+     {
+      "id": "DU/2004/1807",
+      "date": "2009-03-01"
+     },
+     {
+      "id": "DU/2001/353",
+      "date": "2009-03-01"
+     },
+     {
+      "id": "DU/1999/930",
+      "date": "2009-03-01"
+     },
+     {
+      "id": "DU/1997/602",
+      "date": "2009-03-01"
+     },
+     {
+      "id": "DU/1997/348",
+      "date": "2009-03-01"
+     },
+     {
+      "id": "DU/1995/702",
+      "date": "2009-03-01"
+     },
+     {
+      "id": "DU/1994/627",
+      "date": "2009-03-01"
+     },
+     {
+      "id": "DU/1992/86",
+      "date": "2009-03-01"
+     },
+     {
+      "id": "DU/1991/350",
+      "date": "2009-03-01"
+     },
+     {
+      "id": "DU/1966/151",
+      "date": "2009-03-01"
+     }
+    ]
+   }
+  },
+  {
+   "ELI": "DU/2026/412",
+   "displayAddress": "Dz.U. 2026 poz. 412",
+   "status": "obowiązujący"
+  },
+  {
+   "ELI": "DU/1964/296",
+   "displayAddress": "Dz.U. 1964 nr 43 poz. 296",
+   "status": "akt posiada tekst jednolity"
+  },
+  {
+   "ELI": "DU/1990/461",
+   "displayAddress": "Dz.U. 1990 nr 78 poz. 461",
+   "status": "akt posiada tekst jednolity"
+  },
+  {
+   "ELI": "DU/1991/24",
+   "displayAddress": "Dz.U. 1991 nr 7 poz. 24",
+   "status": "akt posiada tekst jednolity"
+  },
+  {
+   "ELI": "DU/1991/350",
+   "displayAddress": "Dz.U. 1991 nr 80 poz. 350",
+   "title": "Ustawa z dnia 26 lipca 1991 r. o podatku dochodowym od osób fizycznych.",
+   "status": "akt posiada tekst jednolity",
+   "type": "Ustawa",
+   "promulgation": "1991-09-10",
+   "changeDate": "2026-12-03T00:00:00",
+   "entryIntoForce": "1992-01-01",
+   "references": {
+    "Akty zmienione": [
+     {
+      "id": "DU/1991/30",
+      "date": "1992-01-01"
+     },
+     {
+      "id": "DU/1991/253",
+      "date": "1992-01-01"
+     },
+     {
+      "id": "DU/1991/201",
+      "date": "1991-07-01"
+     },
+     {
+      "id": "DU/1991/155",
+      "date": "1992-01-01"
+     },
+     {
+      "id": "DU/1989/443",
+      "date": "1992-01-01"
+     },
+     {
+      "id": "DU/1989/192",
+      "date": "1992-01-01"
+     },
+     {
+      "id": "DU/1989/12",
+      "date": "1991-07-01"
+     },
+     {
+      "id": "DU/1988/254",
+      "date": "1992-01-01"
+     },
+     {
+      "id": "DU/1986/192",
+      "date": "1992-01-01"
+     },
+     {
+      "id": "DU/1984/268",
+      "date": "1992-01-01"
+     },
+     {
+      "id": "DU/1982/55",
+      "date": "1991-07-01"
+     },
+     {
+      "id": "DU/1982/267",
+      "date": "1992-01-01"
+     },
+     {
+      "id": "DU/1980/111",
+      "date": "1992-01-01"
+     },
+     {
+      "id": "DU/1972/339",
+      "date": "1991-07-01"
+     }
+    ]
+   }
+  },
+  {
+   "ELI": "DU/1991/464",
+   "displayAddress": "Dz.U. 1991 nr 107 poz. 464",
+   "status": "akt posiada tekst jednolity"
+  },
+  {
+   "ELI": "DU/1994/627",
+   "displayAddress": "Dz.U. 1994 nr 127 poz. 627",
+   "title": "Ustawa z dnia 27 października 1994 r. o autostradach płatnych oraz o Krajowym Funduszu Drogowym",
+   "status": "akt posiada tekst jednolity",
+   "type": "Ustawa",
+   "promulgation": "1994-12-02",
+   "changeDate": "2026-12-03T00:00:00",
+   "entryIntoForce": "1995-01-01",
+   "references": {
+    "Akty zmienione": [
+     {
+      "id": "DU/1992/86",
+      "date": "1995-01-01"
+     },
+     {
+      "id": "DU/1991/464",
+      "date": "1995-01-01"
+     },
+     {
+      "id": "DU/1991/444",
+      "date": "1995-01-01"
+     },
+     {
+      "id": "DU/1988/324",
+      "date": "1995-01-01"
+     },
+     {
+      "id": "DU/1985/60",
+      "date": "1995-01-01"
+     },
+     {
+      "id": "DU/1982/80",
+      "date": "1995-01-01"
+     }
+    ]
+   }
+  },
+  {
+   "ELI": "DU/1996/561",
+   "displayAddress": "Dz.U. 1996 nr 118 poz. 561",
+   "title": "Ustawa z dnia 30 sierpnia 1996 r. o komercjalizacji i niektórych uprawnieniach pracowników",
+   "status": "akt posiada tekst jednolity",
+   "type": "Ustawa",
+   "promulgation": "1996-10-07",
+   "changeDate": "2026-12-03T00:00:00",
+   "entryIntoForce": "1997-01-08",
+   "references": {
+    "Akty zmienione": [
+     {
+      "id": "DU/1996/496",
+      "date": "1997-01-08"
+     },
+     {
+      "id": "DU/1996/405",
+      "date": "1997-01-08"
+     },
+     {
+      "id": "DU/1994/685",
+      "date": "1997-01-08"
+     },
+     {
+      "id": "DU/1994/591",
+      "date": "1997-01-08"
+     },
+     {
+      "id": "DU/1994/163",
+      "date": "1997-10-22"
+     },
+     {
+      "id": "DU/1993/82",
+      "date": "1997-10-22"
+     },
+     {
+      "id": "DU/1991/480",
+      "date": "1997-01-08"
+     },
+     {
+      "id": "DU/1991/253",
+      "date": "1997-01-08"
+     },
+     {
+      "id": "DU/1981/123",
+      "date": "1997-10-22"
+     },
+     {
+      "id": "DU/1981/122",
+      "date": "1997-10-22"
+     }
+    ]
+   }
+  },
+  {
+   "ELI": "DU/1997/484",
+   "displayAddress": "Dz.U. 1997 nr 79 poz. 484",
+   "title": "Ustawa z dnia 8 maja 1997 r. o poręczeniach i gwarancjach udzielanych przez Skarb Państwa oraz niektóre osoby prawne.",
+   "status": "akt posiada tekst jednolity",
+   "type": "Ustawa",
+   "promulgation": "1997-07-17",
+   "changeDate": "2026-12-03T00:00:00",
+   "entryIntoForce": "1997-08-17",
+   "references": {
+    "Akty zmienione": [
+     {
+      "id": "DU/1995/59",
+      "date": "1997-08-17"
+     },
+     {
+      "id": "DU/1995/18",
+      "date": "1997-08-17"
+     },
+     {
+      "id": "DU/1994/398",
+      "date": "1997-08-17"
+     },
+     {
+      "id": "DU/1994/2",
+      "date": "1997-08-17"
+     },
+     {
+      "id": "DU/1993/600",
+      "date": "1997-08-17"
+     },
+     {
+      "id": "DU/1992/86",
+      "date": "1997-08-17"
+     },
+     {
+      "id": "DU/1991/464",
+      "date": "1997-08-17"
+     },
+     {
+      "id": "DU/1991/18",
+      "date": "1997-08-17"
+     },
+     {
+      "id": "DU/1989/22",
+      "date": "1997-08-17"
+     }
+    ]
+   }
+  },
+  {
+   "ELI": "DU/1997/555",
+   "displayAddress": "Dz.U. 1997 nr 89 poz. 555",
+   "status": "akt posiada tekst jednolity"
+  },
+  {
+   "ELI": "DU/1997/926",
+   "displayAddress": "Dz.U. 1997 nr 137 poz. 926",
+   "title": "Ustawa z dnia 29 sierpnia 1997 r. - Ordynacja podatkowa.",
+   "status": "akt posiada tekst jednolity",
+   "type": "Ustawa",
+   "promulgation": "1997-11-13",
+   "changeDate": "2026-12-03T00:00:00",
+   "entryIntoForce": "1998-01-01",
+   "references": {
+    "Akty zmienione": [
+     {
+      "id": "DU/1997/770",
+      "date": "1998-01-01"
+     },
+     {
+      "id": "DU/1996/561",
+      "date": "1998-01-01"
+     },
+     {
+      "id": "DU/1995/426",
+      "date": "1998-01-01"
+     },
+     {
+      "id": "DU/1995/25",
+      "date": "1998-01-01"
+     },
+     {
+      "id": "DU/1993/646",
+      "date": "1998-01-01"
+     },
+     {
+      "id": "DU/1993/600",
+      "date": "1998-01-01"
+     },
+     {
+      "id": "DU/1993/50",
+      "date": "1998-01-01"
+     },
+     {
+      "id": "DU/1992/86",
+      "date": "1998-01-01"
+     },
+     {
+      "id": "DU/1992/341",
+      "date": "1998-01-01"
+     },
+     {
+      "id": "DU/1991/442",
+      "date": "1998-01-01"
+     },
+     {
+      "id": "DU/1991/350",
+      "date": "1998-01-01"
+     },
+     {
+      "id": "DU/1991/18",
+      "date": "1998-01-01"
+     },
+     {
+      "id": "DU/1990/504",
+      "date": "1998-01-01"
+     },
+     {
+      "id": "DU/1989/23",
+      "date": "1998-01-01"
+     },
+     {
+      "id": "DU/1989/21",
+      "date": "1998-01-01"
+     },
+     {
+      "id": "DU/1984/268",
+      "date": "1998-01-01"
+     },
+     {
+      "id": "DU/1983/207",
+      "date": "1998-01-01"
+     },
+     {
+      "id": "DU/1982/147",
+      "date": "1998-01-01"
+     },
+     {
+      "id": "DU/1980/111",
+      "date": "1998-01-01"
+     },
+     {
+      "id": "DU/1971/260",
+      "date": "1998-01-01"
+     },
+     {
+      "id": "DU/1966/151",
+      "date": "1998-01-01"
+     },
+     {
+      "id": "DU/1962/166",
+      "date": "1998-01-01"
+     },
+     {
+      "id": "DU/1960/168",
+      "date": "1998-01-01"
+     }
+    ]
+   }
+  },
+  {
+   "ELI": "DU/1997/939",
+   "displayAddress": "Dz.U. 1997 nr 140 poz. 939",
+   "title": "Ustawa z dnia 29 sierpnia 1997 r. - Prawo bankowe.",
+   "status": "akt posiada tekst jednolity",
+   "type": "Ustawa",
+   "promulgation": "1997-11-21",
+   "changeDate": "2026-12-03T00:00:00",
+   "entryIntoForce": "1998-01-01",
+   "references": {
+    "Akty zmienione": [
+     {
+      "id": "DU/1997/926",
+      "date": "1998-01-01"
+     },
+     {
+      "id": "DU/1997/770",
+      "date": "1998-01-01"
+     },
+     {
+      "id": "DU/1997/769",
+      "date": "1998-01-01"
+     },
+     {
+      "id": "DU/1997/554",
+      "date": "1998-01-01"
+     },
+     {
+      "id": "DU/1997/449",
+      "date": "1998-01-01"
+     },
+     {
+      "id": "DU/1997/119",
+      "date": "1998-01-01"
+     },
+     {
+      "id": "DU/1997/117",
+      "date": "1998-01-01"
+     },
+     {
+      "id": "DU/1996/703",
+      "date": "1998-01-01"
+     },
+     {
+      "id": "DU/1996/496",
+      "date": "1998-01-01"
+     },
+     {
+      "id": "DU/1996/406",
+      "date": "1998-01-01"
+     },
+     {
+      "id": "DU/1996/357",
+      "date": "1998-01-01"
+     },
+     {
+      "id": "DU/1995/654",
+      "date": "1998-01-01"
+     },
+     {
+      "id": "DU/1995/18",
+      "date": "1998-01-01"
+     },
+     {
+      "id": "DU/1994/591",
+      "date": "1998-01-01"
+     },
+     {
+      "id": "DU/1994/369",
+      "date": "1998-01-01"
+     },
+     {
+      "id": "DU/1993/646",
+      "date": "1998-01-01"
+     },
+     {
+      "id": "DU/1993/29",
+      "date": "1998-01-01"
+     },
+     {
+      "id": "DU/1993/127",
+      "date": "1998-01-01"
+     },
+     {
+      "id": "DU/1992/86",
+      "date": "1998-01-01"
+     },
+     {
+      "id": "DU/1980/111",
+      "date": "1998-01-01"
+     },
+     {
+      "id": "DU/1920/178",
+      "date": "1998-01-01"
+     }
+    ]
+   }
+  },
+  {
+   "ELI": "DU/1998/887",
+   "displayAddress": "Dz.U. 1998 nr 137 poz. 887",
+   "title": "Ustawa z dnia 13 października 1998 r. o systemie ubezpieczeń społecznych.",
+   "status": "akt posiada tekst jednolity",
+   "type": "Ustawa",
+   "promulgation": "1998-11-10",
+   "changeDate": "2026-12-03T00:00:00",
+   "entryIntoForce": "1999-01-01",
+   "references": {
+    "Akty zmienione": [
+     {
+      "id": "DU/1998/684",
+      "date": "1999-01-01"
+     },
+     {
+      "id": "DU/1998/668",
+      "date": "1999-01-01"
+     },
+     {
+      "id": "DU/1997/776",
+      "date": "1999-01-01"
+     },
+     {
+      "id": "DU/1997/770",
+      "date": "1999-01-01"
+     },
+     {
+      "id": "DU/1997/153",
+      "date": "1999-01-01"
+     },
+     {
+      "id": "DU/1996/461",
+      "date": "1999-01-01"
+     },
+     {
+      "id": "DU/1995/426",
+      "date": "1999-01-01"
+     },
+     {
+      "id": "DU/1995/17",
+      "date": "1999-01-01"
+     },
+     {
+      "id": "DU/1995/1",
+      "date": "1999-01-01"
+     },
+     {
+      "id": "DU/1994/385",
+      "date": "1999-01-01"
+     },
+     {
+      "id": "DU/1994/1",
+      "date": "1999-01-01"
+     },
+     {
+      "id": "DU/1992/86",
+      "date": "1999-01-01"
+     },
+     {
+      "id": "DU/1991/474",
+      "date": "1999-01-01"
+     },
+     {
+      "id": "DU/1991/450",
+      "date": "1999-01-01"
+     },
+     {
+      "id": "DU/1991/350",
+      "date": "1999-01-01"
+     },
+     {
+      "id": "DU/1991/24",
+      "date": "1999-01-01"
+     },
+     {
+      "id": "DU/1990/504",
+      "date": "1999-01-01"
+     },
+     {
+      "id": "DU/1990/206",
+      "date": "1999-01-01"
+     },
+     {
+      "id": "DU/1989/441",
+      "date": "1999-01-01"
+     },
+     {
+      "id": "DU/1989/190",
+      "date": "1999-01-01"
+     },
+     {
+      "id": "DU/1983/99",
+      "date": "1999-01-01"
+     },
+     {
+      "id": "DU/1976/235",
+      "date": "1999-01-01"
+     },
+     {
+      "id": "DU/1975/232",
+      "date": "1999-01-01"
+     },
+     {
+      "id": "DU/1950/87",
+      "date": "1999-01-01"
+     }
+    ]
+   }
+  },
+  {
+   "ELI": "DU/2000/178",
+   "displayAddress": "Dz.U. 2000 nr 15 poz. 178",
+   "status": "akt jednorazowy"
+  },
+  {
+   "ELI": "DU/2000/718",
+   "displayAddress": "Dz.U. 2000 nr 62 poz. 718",
+   "status": "akt posiada tekst jednolity"
+  },
+  {
+   "ELI": "DU/2001/627",
+   "displayAddress": "Dz.U. 2001 nr 62 poz. 627",
+   "status": "akt posiada tekst jednolity"
+  },
+  {
+   "ELI": "DU/2003/594",
+   "displayAddress": "Dz.U. 2003 nr 65 poz. 594",
+   "status": "akt posiada tekst jednolity"
+  },
+  {
+   "ELI": "DU/2003/789",
+   "displayAddress": "Dz.U. 2003 nr 86 poz. 789",
+   "status": "akt posiada tekst jednolity"
+  },
+  {
+   "ELI": "DU/2004/1291",
+   "displayAddress": "Dz.U. 2004 nr 123 poz. 1291",
+   "title": "Ustawa z dnia 30 kwietnia 2004 r. o postępowaniu w sprawach dotyczących pomocy publicznej",
+   "status": "akt posiada tekst jednolity",
+   "type": "Ustawa",
+   "promulgation": "2004-05-31",
+   "changeDate": "2026-12-03T00:00:00",
+   "entryIntoForce": "2004-05-31",
+   "references": {
+    "Akty zmienione": [
+     {
+      "id": "DU/2003/2261",
+      "date": "2004-05-31"
+     },
+     {
+      "id": "DU/2003/1840",
+      "date": "2004-05-31"
+     },
+     {
+      "id": "DU/2003/1537",
+      "date": "2004-05-31"
+     },
+     {
+      "id": "DU/2002/363",
+      "date": "2004-05-31"
+     },
+     {
+      "id": "DU/2002/1800",
+      "date": "2004-05-31"
+     },
+     {
+      "id": "DU/2000/959",
+      "date": "2004-05-31"
+     },
+     {
+      "id": "DU/1999/932",
+      "date": "2004-05-31"
+     },
+     {
+      "id": "DU/1998/1014",
+      "date": "2004-05-31"
+     },
+     {
+      "id": "DU/1997/926",
+      "date": "2004-05-31"
+     },
+     {
+      "id": "DU/1997/484",
+      "date": "2004-05-31"
+     },
+     {
+      "id": "DU/1996/561",
+      "date": "2004-05-31"
+     },
+     {
+      "id": "DU/1996/493",
+      "date": "2004-05-31"
+     },
+     {
+      "id": "DU/1995/60",
+      "date": "2004-05-31"
+     },
+     {
+      "id": "DU/1995/59",
+      "date": "2004-05-31"
+     },
+     {
+      "id": "DU/1994/600",
+      "date": "2004-05-31"
+     },
+     {
+      "id": "DU/1992/86",
+      "date": "2004-05-31"
+     },
+     {
+      "id": "DU/1991/350",
+      "date": "2004-05-31"
+     },
+     {
+      "id": "DU/1991/31",
+      "date": "2004-05-31"
+     }
+    ]
+   }
+  },
+  {
+   "ELI": "DU/2006/61",
+   "displayAddress": "Dz.U. 2006 nr 12 poz. 61",
+   "status": "akt posiada tekst jednolity"
+  },
+  {
+   "ELI": "DU/2006/708",
+   "displayAddress": "Dz.U. 2006 nr 104 poz. 708",
+   "title": "Ustawa z dnia 9 czerwca 2006 r. o Centralnym Biurze Antykorupcyjnym",
+   "status": "akt posiada tekst jednolity",
+   "type": "Ustawa",
+   "promulgation": "2006-06-23",
+   "changeDate": "2026-12-03T00:00:00",
+   "entryIntoForce": "2006-07-24",
+   "references": {
+    "Akty zmienione": [
+     {
+      "id": "DU/2005/852",
+      "date": "2006-07-24"
+     },
+     {
+      "id": "DU/2005/2104",
+      "date": "2006-07-24"
+     },
+     {
+      "id": "DU/2005/1538",
+      "date": "2006-07-24"
+     },
+     {
+      "id": "DU/2005/1365",
+      "date": "2006-07-24"
+     },
+     {
+      "id": "DU/2004/2135",
+      "date": "2006-07-24"
+     },
+     {
+      "id": "DU/2004/1925",
+      "date": "2006-07-24"
+     },
+     {
+      "id": "DU/2004/1800",
+      "date": "2006-07-24"
+     },
+     {
+      "id": "DU/2004/1001",
+      "date": "2006-07-24"
+     },
+     {
+      "id": "DU/2003/2255",
+      "date": "2006-07-24"
+     },
+     {
+      "id": "DU/2003/1188",
+      "date": "2006-07-24"
+     },
+     {
+      "id": "DU/2003/1175",
+      "date": "2006-07-24"
+     },
+     {
+      "id": "DU/2002/676",
+      "date": "2006-07-24"
+     },
+     {
+      "id": "DU/2002/1112",
+      "date": "2006-07-24"
+     },
+     {
+      "id": "DU/2002/1007",
+      "date": "2006-07-24"
+     },
+     {
+      "id": "DU/2001/298",
+      "date": "2006-07-24"
+     },
+     {
+      "id": "DU/2001/18",
+      "date": "2006-07-24"
+     },
+     {
+      "id": "DU/2001/1189",
+      "date": "2006-07-24"
+     },
+     {
+      "id": "DU/2000/718",
+      "date": "2006-07-24"
+     },
+     {
+      "id": "DU/2000/580",
+      "date": "2006-07-24"
+     },
+     {
+      "id": "DU/2000/1321",
+      "date": "2006-07-24"
+     },
+     {
+      "id": "DU/2000/1216",
+      "date": "2006-07-24"
+     },
+     {
+      "id": "DU/1999/95",
+      "date": "2006-07-24"
+     },
+     {
+      "id": "DU/1999/930",
+      "date": "2006-07-24"
+     },
+     {
+      "id": "DU/1999/802",
+      "date": "2006-07-24"
+     },
+     {
+      "id": "DU/1999/549",
+      "date": "2006-07-24"
+     },
+     {
+      "id": "DU/1999/548",
+      "date": "2006-07-24"
+     },
+     {
+      "id": "DU/1999/1255",
+      "date": "2006-07-24"
+     },
+     {
+      "id": "DU/1998/887",
+      "date": "2006-07-24"
+     },
+     {
+      "id": "DU/1998/1118",
+      "date": "2006-07-24"
+     },
+     {
+      "id": "DU/1998/1016",
+      "date": "2006-07-24"
+     },
+     {
+      "id": "DU/1997/943",
+      "date": "2006-07-24"
+     },
+     {
+      "id": "DU/1997/939",
+      "date": "2006-07-24"
+     },
+     {
+      "id": "DU/1997/934",
+      "date": "2006-07-24"
+     },
+     {
+      "id": "DU/1997/926",
+      "date": "2006-07-24"
+     },
+     {
+      "id": "DU/1997/883",
+      "date": "2006-07-24"
+     },
+     {
+      "id": "DU/1997/741",
+      "date": "2006-07-24"
+     },
+     {
+      "id": "DU/1997/740",
+      "date": "2006-07-24"
+     },
+     {
+      "id": "DU/1997/679",
+      "date": "2006-07-24"
+     },
+     {
+      "id": "DU/1997/602",
+      "date": "2006-07-24"
+     },
+     {
+      "id": "DU/1997/557",
+      "date": "2006-07-24"
+     },
+     {
+      "id": "DU/1997/555",
+      "date": "2006-07-24"
+     },
+     {
+      "id": "DU/1997/443",
+      "date": "2006-07-24"
+     },
+     {
+      "id": "DU/1997/348",
+      "date": "2006-07-24"
+     },
+     {
+      "id": "DU/1997/1080",
+      "date": "2006-07-24"
+     },
+     {
+      "id": "DU/1996/350",
+      "date": "2006-07-24"
+     },
+     {
+      "id": "DU/1996/283",
+      "date": "2006-07-24"
+     },
+     {
+      "id": "DU/1995/702",
+      "date": "2006-07-24"
+     },
+     {
+      "id": "DU/1995/433",
+      "date": "2006-07-24"
+     },
+     {
+      "id": "DU/1994/36",
+      "date": "2006-07-24"
+     },
+     {
+      "id": "DU/1994/214",
+      "date": "2006-07-24"
+     },
+     {
+      "id": "DU/1992/450",
+      "date": "2006-07-24"
+     },
+     {
+      "id": "DU/1991/464",
+      "date": "2006-07-24"
+     },
+     {
+      "id": "DU/1991/442",
+      "date": "2006-07-24"
+     },
+     {
+      "id": "DU/1991/400",
+      "date": "2006-07-24"
+     },
+     {
+      "id": "DU/1991/350",
+      "date": "2006-07-24"
+     },
+     {
+      "id": "DU/1991/236",
+      "date": "2006-07-24"
+     },
+     {
+      "id": "DU/1990/462",
+      "date": "2006-07-24"
+     },
+     {
+      "id": "DU/1990/255",
+      "date": "2006-07-24"
+     },
+     {
+      "id": "DU/1990/179",
+      "date": "2006-06-24"
+     },
+     {
+      "id": "DU/1985/60",
+      "date": "2006-06-24"
+     },
+     {
+      "id": "DU/1985/49",
+      "date": "2006-06-24"
+     },
+     {
+      "id": "DU/1985/170",
+      "date": "2006-07-24"
+     },
+     {
+      "id": "DU/1983/173",
+      "date": "2006-07-24"
+     },
+     {
+      "id": "DU/1982/145",
+      "date": "2006-07-24"
+     },
+     {
+      "id": "DU/1974/85",
+      "date": "2006-07-24"
+     },
+     {
+      "id": "DU/1974/141",
+      "date": "2006-07-24"
+     },
+     {
+      "id": "DU/1967/220",
+      "date": "2006-07-24"
+     },
+     {
+      "id": "DU/1966/151",
+      "date": "2006-07-24"
+     },
+     {
+      "id": "DU/1964/296",
+      "date": "2006-07-24"
+     },
+     {
+      "id": "DU/1962/49",
+      "date": "2006-07-24"
+     }
+    ]
+   }
+  },
+  {
+   "ELI": "DU/2006/1121",
+   "displayAddress": "Dz.U. 2006 nr 158 poz. 1121",
+   "status": "akt posiada tekst jednolity"
+  },
+  {
+   "ELI": "DU/2007/343",
+   "displayAddress": "Dz.U. 2007 nr 52 poz. 343",
+   "status": "akt posiada tekst jednolity"
+  },
+  {
+   "ELI": "DU/2008/634",
+   "displayAddress": "Dz.U. 2008 nr 98 poz. 634",
+   "status": "akt posiada tekst jednolity"
+  },
+  {
+   "ELI": "DU/2008/1459",
+   "displayAddress": "Dz.U. 2008 nr 223 poz. 1459",
+   "title": "Ustawa z dnia 21 listopada 2008 r. o wspieraniu termomodernizacji i remontów oraz o centralnej ewidencji emisyjności budynków",
+   "status": "akt posiada tekst jednolity",
+   "type": "Ustawa",
+   "promulgation": "2008-12-18",
+   "changeDate": "2026-12-03T00:00:00",
+   "entryIntoForce": "2009-03-19",
+   "references": {
+    "Akty zmienione": [
+     {
+      "id": "DU/1996/32",
+      "date": "2009-03-19"
+     },
+     {
+      "id": "DU/1991/350",
+      "date": "2009-03-19"
+     }
+    ]
+   }
+  },
+  {
+   "ELI": "DU/2009/666",
+   "displayAddress": "Dz.U. 2009 nr 79 poz. 666",
+   "title": "Ustawa z dnia 24 kwietnia 2009 r. o bateriach i akumulatorach",
+   "status": "akt posiada tekst jednolity",
+   "type": "Ustawa",
+   "promulgation": "2009-05-28",
+   "changeDate": "2026-12-03T00:00:00",
+   "entryIntoForce": "2009-06-12",
+   "references": {
+    "Akty zmienione": [
+     {
+      "id": "DU/2005/2104",
+      "date": "2009-06-12"
+     },
+     {
+      "id": "DU/2005/202",
+      "date": "2009-06-12"
+     },
+     {
+      "id": "DU/2005/1495",
+      "date": "2009-06-12"
+     },
+     {
+      "id": "DU/2001/639",
+      "date": "2009-06-12"
+     },
+     {
+      "id": "DU/2001/628",
+      "date": "2009-06-12"
+     },
+     {
+      "id": "DU/2001/627",
+      "date": "2009-06-12"
+     },
+     {
+      "id": "DU/2001/25",
+      "date": "2009-06-12"
+     },
+     {
+      "id": "DU/1996/622",
+      "date": "2009-06-12"
+     },
+     {
+      "id": "DU/1992/86",
+      "date": "2010-01-01"
+     },
+     {
+      "id": "DU/1991/350",
+      "date": "2010-01-01"
+     },
+     {
+      "id": "DU/1991/335",
+      "date": "2010-01-01"
+     }
+    ]
+   }
+  },
+  {
+   "ELI": "DU/2009/1240",
+   "displayAddress": "Dz.U. 2009 nr 157 poz. 1240",
+   "status": "akt posiada tekst jednolity"
+  },
+  {
+   "ELI": "DU/2010/226",
+   "displayAddress": "Dz.U. 2010 nr 40 poz. 226",
+   "status": "akt posiada tekst jednolity"
+  },
+  {
+   "ELI": "DU/2011/654",
+   "displayAddress": "Dz.U. 2011 nr 112 poz. 654",
+   "title": "Ustawa z dnia 15 kwietnia 2011 r. o działalności leczniczej",
+   "status": "akt posiada tekst jednolity",
+   "type": "Ustawa",
+   "promulgation": "2011-06-01",
+   "changeDate": "2026-12-03T00:00:00",
+   "entryIntoForce": "2011-07-01",
+   "references": {
+    "Akty zmienione": [
+     {
+      "id": "DU/2011/455",
+      "date": "2011-07-01"
+     },
+     {
+      "id": "DU/2011/390",
+      "date": "2011-07-01"
+     },
+     {
+      "id": "DU/2010/618",
+      "date": "2011-07-01"
+     },
+     {
+      "id": "DU/2010/523",
+      "date": "2011-07-01"
+     },
+     {
+      "id": "DU/2010/278",
+      "date": "2011-07-01"
+     },
+     {
+      "id": "DU/2009/419",
+      "date": "2011-07-01"
+     },
+     {
+      "id": "DU/2009/418",
+      "date": "2011-07-01"
+     },
+     {
+      "id": "DU/2009/417",
+      "date": "2011-07-01"
+     },
+     {
+      "id": "DU/2009/1708",
+      "date": "2011-07-01"
+     },
+     {
+      "id": "DU/2006/1635",
+      "date": "2011-07-01"
+     },
+     {
+      "id": "DU/2006/1410",
+      "date": "2011-07-01"
+     },
+     {
+      "id": "DU/2006/1121",
+      "date": "2011-07-01"
+     },
+     {
+      "id": "DU/2005/728",
+      "date": "2011-07-01"
+     },
+     {
+      "id": "DU/2005/565",
+      "date": "2011-07-01"
+     },
+     {
+      "id": "DU/2005/1411",
+      "date": "2011-07-01"
+     },
+     {
+      "id": "DU/2005/1399",
+      "date": "2011-07-01"
+     },
+     {
+      "id": "DU/2005/1365",
+      "date": "2011-07-01"
+     },
+     {
+      "id": "DU/2004/535",
+      "date": "2011-07-01"
+     },
+     {
+      "id": "DU/2004/2135",
+      "date": "2011-07-01"
+     },
+     {
+      "id": "DU/2004/1807",
+      "date": "2011-07-01"
+     },
+     {
+      "id": "DU/2003/873",
+      "date": "2011-07-01"
+     },
+     {
+      "id": "DU/2003/2217",
+      "date": "2011-07-01"
+     },
+     {
+      "id": "DU/2003/1750",
+      "date": "2011-07-01"
+     },
+     {
+      "id": "DU/2003/1151",
+      "date": "2011-07-01"
+     },
+     {
+      "id": "DU/2002/1674",
+      "date": "2011-07-01"
+     },
+     {
+      "id": "DU/2001/473",
+      "date": "2011-07-01"
+     },
+     {
+      "id": "DU/2001/18",
+      "date": "2011-07-01"
+     },
+     {
+      "id": "DU/2001/1381",
+      "date": "2011-07-01"
+     },
+     {
+      "id": "DU/2001/1083",
+      "date": "2011-07-01"
+     },
+     {
+      "id": "DU/2001/1050",
+      "date": "2011-07-01"
+     },
+     {
+      "id": "DU/1999/1063",
+      "date": "2011-07-01"
+     },
+     {
+      "id": "DU/1997/769",
+      "date": "2011-07-01"
+     },
+     {
+      "id": "DU/1997/681",
+      "date": "2011-07-01"
+     },
+     {
+      "id": "DU/1997/643",
+      "date": "2011-07-01"
+     },
+     {
+      "id": "DU/1997/593",
+      "date": "2011-07-01"
+     },
+     {
+      "id": "DU/1997/557",
+      "date": "2011-07-01"
+     },
+     {
+      "id": "DU/1997/555",
+      "date": "2011-07-01"
+     },
+     {
+      "id": "DU/1997/539",
+      "date": "2011-07-01"
+     },
+     {
+      "id": "DU/1997/254",
+      "date": "2011-07-01"
+     },
+     {
+      "id": "DU/1997/253",
+      "date": "2011-07-01"
+     },
+     {
+      "id": "DU/1997/252",
+      "date": "2011-07-01"
+     },
+     {
+      "id": "DU/1997/152",
+      "date": "2011-07-01"
+     },
+     {
+      "id": "DU/1996/55",
+      "date": "2011-07-01"
+     },
+     {
+      "id": "DU/1996/410",
+      "date": "2011-07-01"
+     },
+     {
+      "id": "DU/1996/356",
+      "date": "2011-07-01"
+     },
+     {
+      "id": "DU/1995/702",
+      "date": "2011-07-01"
+     },
+     {
+      "id": "DU/1995/482",
+      "date": "2011-07-01"
+     },
+     {
+      "id": "DU/1995/481",
+      "date": "2011-07-01"
+     },
+     {
+      "id": "DU/1995/480",
+      "date": "2011-07-01"
+     },
+     {
+      "id": "DU/1995/479",
+      "date": "2011-07-01"
+     },
+     {
+      "id": "DU/1994/535",
+      "date": "2011-07-01"
+     },
+     {
+      "id": "DU/1994/324",
+      "date": "2011-07-01"
+     },
+     {
+      "id": "DU/1994/323",
+      "date": "2011-07-01"
+     },
+     {
+      "id": "DU/1993/34",
+      "date": "2011-07-01"
+     },
+     {
+      "id": "DU/1991/425",
+      "date": "2011-07-01"
+     },
+     {
+      "id": "DU/1991/31",
+      "date": "2011-07-01"
+     },
+     {
+      "id": "DU/1991/178",
+      "date": "2011-07-01"
+     },
+     {
+      "id": "DU/1989/155",
+      "date": "2011-07-01"
+     },
+     {
+      "id": "DU/1989/104",
+      "date": "2011-07-01"
+     },
+     {
+      "id": "DU/1985/49",
+      "date": "2011-07-01"
+     },
+     {
+      "id": "DU/1982/230",
+      "date": "2011-07-01"
+     },
+     {
+      "id": "DU/1982/228",
+      "date": "2011-07-01"
+     },
+     {
+      "id": "DU/1981/101",
+      "date": "2011-07-01"
+     },
+     {
+      "id": "DU/1974/117",
+      "date": "2011-07-01"
+     },
+     {
+      "id": "DU/1967/220",
+      "date": "2011-07-01"
+     },
+     {
+      "id": "DU/1964/296",
+      "date": "2011-07-01"
+     },
+     {
+      "id": "DU/1950/336",
+      "date": "2011-07-01"
+     }
+    ]
+   }
+  },
+  {
+   "ELI": "DU/2011/657",
+   "displayAddress": "Dz.U. 2011 nr 113 poz. 657",
+   "title": "Ustawa z dnia 28 kwietnia 2011 r. o systemie informacji w ochronie zdrowia",
+   "status": "akt posiada tekst jednolity",
+   "type": "Ustawa",
+   "promulgation": "2011-06-02",
+   "changeDate": "2026-12-03T00:00:00",
+   "entryIntoForce": "2012-01-01",
+   "references": {
+    "Akty zmienione": [
+     {
+      "id": "DU/2010/679",
+      "date": "2012-01-01"
+     },
+     {
+      "id": "DU/2009/417",
+      "date": "2012-01-01"
+     },
+     {
+      "id": "DU/2009/1708",
+      "date": "2012-01-01"
+     },
+     {
+      "id": "DU/2004/2135",
+      "date": "2012-01-01"
+     },
+     {
+      "id": "DU/2001/1381",
+      "date": "2012-01-01"
+     },
+     {
+      "id": "DU/2001/1083",
+      "date": "2012-01-01"
+     },
+     {
+      "id": "DU/1999/636",
+      "date": "2012-01-01"
+     },
+     {
+      "id": "DU/1997/152",
+      "date": "2012-01-01"
+     },
+     {
+      "id": "DU/1991/179",
+      "date": "2012-01-01"
+     },
+     {
+      "id": "DU/1991/178",
+      "date": "2012-01-01"
+     },
+     {
+      "id": "DU/1985/49",
+      "date": "2012-01-01"
+     },
+     {
+      "id": "DU/1950/336",
+      "date": "2012-01-01"
+     }
+    ]
+   }
+  },
+  {
+   "ELI": "DU/2011/1385",
+   "displayAddress": "Dz.U. 2011 nr 234 poz. 1385",
+   "status": "akt posiada tekst jednolity"
+  },
+  {
+   "ELI": "DU/2013/21",
+   "displayAddress": "Dz.U. 2013 poz. 21",
+   "title": "Ustawa z dnia 14 grudnia 2012 r. o odpadach",
+   "status": "akt posiada tekst jednolity",
+   "type": "Ustawa",
+   "promulgation": "2013-01-08",
+   "changeDate": "2026-12-03T00:00:00",
+   "entryIntoForce": "2013-01-23",
+   "references": {
+    "Akty zmienione": [
+     {
+      "id": "DU/2011/981",
+      "date": "2013-01-23"
+     },
+     {
+      "id": "DU/2009/666",
+      "date": "2013-01-23"
+     },
+     {
+      "id": "DU/2008/865",
+      "date": "2013-01-23"
+     },
+     {
+      "id": "DU/2008/1227",
+      "date": "2013-01-23"
+     },
+     {
+      "id": "DU/2007/859",
+      "date": "2013-01-23"
+     },
+     {
+      "id": "DU/2007/493",
+      "date": "2013-01-23"
+     },
+     {
+      "id": "DU/2006/1635",
+      "date": "2013-01-23"
+     },
+     {
+      "id": "DU/2005/202",
+      "date": "2013-01-23"
+     },
+     {
+      "id": "DU/2005/1495",
+      "date": "2013-01-23"
+     },
+     {
+      "id": "DU/2003/717",
+      "date": "2013-01-23"
+     },
+     {
+      "id": "DU/2001/639",
+      "date": "2013-01-23"
+     },
+     {
+      "id": "DU/2001/638",
+      "date": "2013-01-23"
+     },
+     {
+      "id": "DU/2001/627",
+      "date": "2013-01-23"
+     },
+     {
+      "id": "DU/2001/1371",
+      "date": "2013-01-23"
+     },
+     {
+      "id": "DU/2001/1229",
+      "date": "2013-01-23"
+     },
+     {
+      "id": "DU/1996/622",
+      "date": "2013-01-23"
+     },
+     {
+      "id": "DU/1992/86",
+      "date": "2013-01-23"
+     },
+     {
+      "id": "DU/1991/350",
+      "date": "2013-01-23"
+     }
+    ]
+   }
+  },
+  {
+   "ELI": "DU/2013/888",
+   "displayAddress": "Dz.U. 2013 poz. 888",
+   "title": "Ustawa z dnia 13 czerwca 2013 r. o gospodarce opakowaniami i odpadami opakowaniowymi",
+   "status": "akt posiada tekst jednolity",
+   "type": "Ustawa",
+   "promulgation": "2013-08-06",
+   "changeDate": "2026-12-03T00:00:00",
+   "entryIntoForce": "2014-01-01",
+   "references": {
+    "Akty zmienione": [
+     {
+      "id": "DU/2013/21",
+      "date": "2014-01-01"
+     },
+     {
+      "id": "DU/2009/740",
+      "date": "2014-01-01"
+     },
+     {
+      "id": "DU/2004/1263",
+      "date": "2014-01-01"
+     },
+     {
+      "id": "DU/2001/639",
+      "date": "2014-01-01"
+     },
+     {
+      "id": "DU/2001/627",
+      "date": "2014-01-01"
+     },
+     {
+      "id": "DU/1996/622",
+      "date": "2013-08-21"
+     },
+     {
+      "id": "DU/1992/86",
+      "date": "2014-01-01"
+     },
+     {
+      "id": "DU/1991/350",
+      "date": "2014-01-01"
+     },
+     {
+      "id": "DU/1991/335",
+      "date": "2014-01-01"
+     }
+    ]
+   }
+  },
+  {
+   "ELI": "DU/2013/1291",
+   "displayAddress": "Dz.U. 2013 poz. 1291",
+   "status": "akt posiada tekst jednolity"
+  },
+  {
+   "ELI": "DU/2015/978",
+   "displayAddress": "Dz.U. 2015 poz. 978",
+   "title": "Ustawa z dnia 15 maja 2015 r. - Prawo restrukturyzacyjne",
+   "status": "akt posiada tekst jednolity",
+   "type": "Ustawa",
+   "promulgation": "2015-07-14",
+   "changeDate": "2026-12-03T00:00:00",
+   "entryIntoForce": "2016-01-01",
+   "references": {
+    "Akty zmienione": [
+     {
+      "id": "DU/2014/1215",
+      "date": "2016-01-01"
+     },
+     {
+      "id": "DU/2012/891",
+      "date": "2016-01-01"
+     },
+     {
+      "id": "DU/2012/855",
+      "date": "2016-01-01"
+     },
+     {
+      "id": "DU/2011/1377",
+      "date": "2016-01-01"
+     },
+     {
+      "id": "DU/2011/1039",
+      "date": "2016-01-01"
+     },
+     {
+      "id": "DU/2009/11",
+      "date": "2016-01-01"
+     },
+     {
+      "id": "DU/2008/1569",
+      "date": "2016-01-01"
+     },
+     {
+      "id": "DU/2007/850",
+      "date": "2016-01-01"
+     },
+     {
+      "id": "DU/2006/1539",
+      "date": "2016-01-01"
+     },
+     {
+      "id": "DU/2006/1121",
+      "date": "2016-01-01"
+     },
+     {
+      "id": "DU/2005/1539",
+      "date": "2016-01-01"
+     },
+     {
+      "id": "DU/2005/1538",
+      "date": "2016-01-01"
+     },
+     {
+      "id": "DU/2005/1398",
+      "date": "2016-01-01"
+     },
+     {
+      "id": "DU/2005/1111",
+      "date": "2016-01-01"
+     },
+     {
+      "id": "DU/2004/535",
+      "date": "2016-01-01"
+     },
+     {
+      "id": "DU/2004/1807",
+      "date": "2016-01-01"
+     },
+     {
+      "id": "DU/2004/1546",
+      "date": "2016-01-01"
+     },
+     {
+      "id": "DU/2004/1205",
+      "date": "2016-01-01"
+     },
+     {
+      "id": "DU/2003/789",
+      "date": "2016-01-01"
+     },
+     {
+      "id": "DU/2003/535",
+      "date": "2016-01-01"
+     },
+     {
+      "id": "DU/2002/1956",
+      "date": "2016-01-01"
+     },
+     {
+      "id": "DU/2002/1112",
+      "date": "2016-01-01"
+     },
+     {
+      "id": "DU/2001/636",
+      "date": "2016-01-01"
+     },
+     {
+      "id": "DU/2001/1371",
+      "date": "2016-01-01"
+     },
+     {
+      "id": "DU/2001/1351",
+      "date": "2016-01-01"
+     },
+     {
+      "id": "DU/2000/1158",
+      "date": "2016-01-01"
+     },
+     {
+      "id": "DU/2000/1037",
+      "date": "2016-01-01"
+     },
+     {
+      "id": "DU/1998/930",
+      "date": "2016-01-01"
+     },
+     {
+      "id": "DU/1998/887",
+      "date": "2016-01-01"
+     },
+     {
+      "id": "DU/1997/939",
+      "date": "2016-01-01"
+     },
+     {
+      "id": "DU/1997/926",
+      "date": "2016-01-01"
+     },
+     {
+      "id": "DU/1997/769",
+      "date": "2016-01-01"
+     },
+     {
+      "id": "DU/1996/703",
+      "date": "2016-01-01"
+     },
+     {
+      "id": "DU/1996/561",
+      "date": "2016-01-01"
+     },
+     {
+      "id": "DU/1996/493",
+      "date": "2016-01-01"
+     },
+     {
+      "id": "DU/1995/18",
+      "date": "2016-01-01"
+     },
+     {
+      "id": "DU/1994/591",
+      "date": "2016-01-01"
+     },
+     {
+      "id": "DU/1993/34",
+      "date": "2016-01-01"
+     },
+     {
+      "id": "DU/1992/86",
+      "date": "2016-01-01"
+     },
+     {
+      "id": "DU/1991/91",
+      "date": "2016-01-01"
+     },
+     {
+      "id": "DU/1991/350",
+      "date": "2016-01-01"
+     },
+     {
+      "id": "DU/1989/175",
+      "date": "2016-01-01"
+     },
+     {
+      "id": "DU/1983/173",
+      "date": "2016-01-01"
+     },
+     {
+      "id": "DU/1982/147",
+      "date": "2016-01-01"
+     },
+     {
+      "id": "DU/1966/151",
+      "date": "2016-01-01"
+     },
+     {
+      "id": "DU/1964/296",
+      "date": "2016-01-01"
+     },
+     {
+      "id": "DU/1936/282",
+      "date": "2016-01-01"
+     }
+    ]
+   }
+  },
+  {
+   "ELI": "DU/2015/1688",
+   "displayAddress": "Dz.U. 2015 poz. 1688",
+   "title": "Ustawa z dnia 11 września 2015 r. o zużytym sprzęcie elektrycznym i elektronicznym",
+   "status": "akt posiada tekst jednolity",
+   "type": "Ustawa",
+   "promulgation": "2015-10-23",
+   "changeDate": "2026-12-03T00:00:00",
+   "entryIntoForce": "2016-01-01",
+   "references": {
+    "Akty zmienione": [
+     {
+      "id": "DU/2015/933",
+      "date": "2016-01-01"
+     },
+     {
+      "id": "DU/2015/774",
+      "date": "2015-09-10"
+     },
+     {
+      "id": "DU/2013/888",
+      "date": "2016-01-01"
+     },
+     {
+      "id": "DU/2013/21",
+      "date": "2016-01-01"
+     },
+     {
+      "id": "DU/2009/666",
+      "date": "2016-01-01"
+     },
+     {
+      "id": "DU/2008/1227",
+      "date": "2016-01-01"
+     },
+     {
+      "id": "DU/2004/880",
+      "date": "2015-09-10"
+     },
+     {
+      "id": "DU/2004/1807",
+      "date": "2016-01-01"
+     },
+     {
+      "id": "DU/2001/627",
+      "date": "2016-01-01"
+     },
+     {
+      "id": "DU/2001/25",
+      "date": "2016-01-01"
+     },
+     {
+      "id": "DU/1996/622",
+      "date": "2016-01-01"
+     },
+     {
+      "id": "DU/1992/86",
+      "date": "2016-01-01"
+     },
+     {
+      "id": "DU/1991/350",
+      "date": "2016-01-01"
+     },
+     {
+      "id": "DU/1991/335",
+      "date": "2016-01-01"
+     }
+    ]
+   }
+  },
+  {
+   "ELI": "DU/2017/59",
+   "displayAddress": "Dz.U. 2017 poz. 59",
+   "status": "akt posiada tekst jednolity"
+  },
+  {
+   "ELI": "DU/2018/1089",
+   "displayAddress": "Dz.U. 2018 poz. 1089",
+   "status": "akt posiada tekst jednolity"
+  },
+  {
+   "ELI": "DU/2019/823",
+   "displayAddress": "Dz.U. 2019 poz. 823",
+   "status": "akt posiada tekst jednolity"
+  },
+  {
+   "ELI": "DU/2020/374",
+   "displayAddress": "Dz.U. 2020 poz. 374",
+   "status": "akt posiada tekst jednolity"
+  },
+  {
+   "ELI": "DU/2020/568",
+   "displayAddress": "Dz.U. 2020 poz. 568",
+   "title": "Ustawa z dnia 31 marca 2020 r. o zmianie ustawy o szczególnych rozwiązaniach związanych z zapobieganiem, przeciwdziałaniem i zwalczaniem COVID-19, innych chorób zakaźnych oraz wywołanych nimi sytuacji kryzysowych oraz niektórych innych ustaw",
+   "status": "obowiązujący",
+   "type": "Ustawa",
+   "promulgation": "2020-03-31",
+   "changeDate": "2026-12-03T00:00:00",
+   "entryIntoForce": "2020-03-31",
+   "references": {
+    "Akty zmienione": [
+     {
+      "id": "DU/2020/374",
+      "date": "2020-03-31"
+     },
+     {
+      "id": "DU/2020/190",
+      "date": "2020-03-31"
+     },
+     {
+      "id": "DU/2019/50",
+      "date": "2020-03-31"
+     },
+     {
+      "id": "DU/2019/1751",
+      "date": "2020-03-31"
+     },
+     {
+      "id": "DU/2019/1579",
+      "date": "2020-03-31"
+     },
+     {
+      "id": "DU/2019/1556",
+      "date": "2020-03-31"
+     },
+     {
+      "id": "DU/2019/1532",
+      "date": "2020-03-31"
+     },
+     {
+      "id": "DU/2019/1520",
+      "date": "2020-03-31"
+     },
+     {
+      "id": "DU/2019/1495",
+      "date": "2020-03-31"
+     },
+     {
+      "id": "DU/2019/1211",
+      "date": "2020-03-31"
+     },
+     {
+      "id": "DU/2019/1180",
+      "date": "2020-03-31"
+     },
+     {
+      "id": "DU/2018/723",
+      "date": "2020-03-31"
+     },
+     {
+      "id": "DU/2018/317",
+      "date": "2020-03-31"
+     },
+     {
+      "id": "DU/2018/2215",
+      "date": "2020-03-31"
+     },
+     {
+      "id": "DU/2018/1716",
+      "date": "2020-03-31"
+     },
+     {
+      "id": "DU/2017/2361",
+      "date": "2020-03-31"
+     },
+     {
+      "id": "DU/2017/1089",
+      "date": "2020-03-31"
+     },
+     {
+      "id": "DU/2016/1947",
+      "date": "2020-03-31"
+     },
+     {
+      "id": "DU/2016/1155",
+      "date": "2020-03-31"
+     },
+     {
+      "id": "DU/2015/478",
+      "date": "2020-03-31"
+     },
+     {
+      "id": "DU/2015/1240",
+      "date": "2020-03-31"
+     },
+     {
+      "id": "DU/2014/1146",
+      "date": "2020-03-31"
+     },
+     {
+      "id": "DU/2013/21",
+      "date": "2020-03-31"
+     },
+     {
+      "id": "DU/2013/1635",
+      "date": "2020-03-31"
+     },
+     {
+      "id": "DU/2011/235",
+      "date": "2020-03-31"
+     },
+     {
+      "id": "DU/2011/112",
+      "date": "2020-03-31"
+     },
+     {
+      "id": "DU/2010/523",
+      "date": "2020-03-31"
+     },
+     {
+      "id": "DU/2009/1240",
+      "date": "2020-03-31"
+     },
+     {
+      "id": "DU/2008/730",
+      "date": "2020-03-31"
+     },
+     {
+      "id": "DU/2006/1119",
+      "date": "2020-03-31"
+     },
+     {
+      "id": "DU/2005/565",
+      "date": "2020-03-31"
+     },
+     {
+      "id": "DU/2005/1538",
+      "date": "2020-03-31"
+     },
+     {
+      "id": "DU/2005/1111",
+      "date": "2020-03-31"
+     },
+     {
+      "id": "DU/2004/535",
+      "date": "2020-03-31"
+     },
+     {
+      "id": "DU/2002/1269",
+      "date": "2020-07-07"
+     },
+     {
+      "id": "DU/2001/636",
+      "date": "2020-03-31"
+     },
+     {
+      "id": "DU/2001/1320",
+      "date": "2020-03-31"
+     },
+     {
+      "id": "DU/2000/1321",
+      "date": "2020-03-31"
+     },
+     {
+      "id": "DU/2000/1037",
+      "date": "2020-03-31"
+     },
+     {
+      "id": "DU/1999/930",
+      "date": "2020-03-31"
+     },
+     {
+      "id": "DU/1999/636",
+      "date": "2020-03-31"
+     },
+     {
+      "id": "DU/1998/930",
+      "date": "2020-03-31"
+     },
+     {
+      "id": "DU/1998/887",
+      "date": "2020-03-31"
+     },
+     {
+      "id": "DU/1998/1118",
+      "date": "2020-03-31"
+     },
+     {
+      "id": "DU/1997/938",
+      "date": "2020-03-31"
+     },
+     {
+      "id": "DU/1997/926",
+      "date": "2020-03-31"
+     },
+     {
+      "id": "DU/1997/884",
+      "date": "2020-03-31"
+     },
+     {
+      "id": "DU/1997/777",
+      "date": "2020-03-31"
+     },
+     {
+      "id": "DU/1997/776",
+      "date": "2020-03-31"
+     },
+     {
+      "id": "DU/1997/602",
+      "date": "2020-03-31"
+     },
+     {
+      "id": "DU/1997/557",
+      "date": "2020-03-31"
+     },
+     {
+      "id": "DU/1997/555",
+      "date": "2020-03-31"
+     },
+     {
+      "id": "DU/1997/553",
+      "date": "2020-03-31"
+     },
+     {
+      "id": "DU/1997/484",
+      "date": "2020-03-31"
+     },
+     {
+      "id": "DU/1997/348",
+      "date": "2020-03-31"
+     },
+     {
+      "id": "DU/1996/492",
+      "date": "2020-03-31"
+     },
+     {
+      "id": "DU/1994/591",
+      "date": "2020-03-31"
+     },
+     {
+      "id": "DU/1994/398",
+      "date": "2020-03-31"
+     },
+     {
+      "id": "DU/1994/388",
+      "date": "2020-03-31"
+     },
+     {
+      "id": "DU/1992/86",
+      "date": "2020-03-31"
+     },
+     {
+      "id": "DU/1991/464",
+      "date": "2020-03-31"
+     },
+     {
+      "id": "DU/1991/350",
+      "date": "2020-03-31"
+     },
+     {
+      "id": "DU/1982/210",
+      "date": "2020-03-31"
+     },
+     {
+      "id": "DU/1971/114",
+      "date": "2020-03-31"
+     }
+    ]
+   }
+  },
+  {
+   "ELI": "DU/2020/2320",
+   "displayAddress": "Dz.U. 2020 poz. 2320",
+   "title": "Ustawa z dnia 18 listopada 2020 r. o doręczeniach elektronicznych",
+   "status": "akt posiada tekst jednolity",
+   "type": "Ustawa",
+   "promulgation": "2020-12-22",
+   "changeDate": "2026-12-03T00:00:00",
+   "entryIntoForce": "2021-10-05",
+   "references": {
+    "Akty zmienione": [
+     {
+      "id": "DU/2020/875",
+      "date": "2020-12-23"
+     },
+     {
+      "id": "DU/2020/695",
+      "date": "2020-12-23"
+     },
+     {
+      "id": "DU/2020/424",
+      "date": "2021-10-05"
+     },
+     {
+      "id": "DU/2020/374",
+      "date": "2021-10-05"
+     },
+     {
+      "id": "DU/2019/2019",
+      "date": "2021-10-05"
+     },
+     {
+      "id": "DU/2018/770",
+      "date": "2021-10-05"
+     },
+     {
+      "id": "DU/2018/723",
+      "date": "2021-10-05"
+     },
+     {
+      "id": "DU/2018/647",
+      "date": "2022-07-05"
+     },
+     {
+      "id": "DU/2018/138",
+      "date": "2021-10-05"
+     },
+     {
+      "id": "DU/2017/819",
+      "date": "2021-10-05"
+     },
+     {
+      "id": "DU/2016/2261",
+      "date": "2021-10-05"
+     },
+     {
+      "id": "DU/2016/1947",
+      "date": "2021-10-05"
+     },
+     {
+      "id": "DU/2016/1579",
+      "date": "2021-01-06"
+     },
+     {
+      "id": "DU/2015/478",
+      "date": "2021-10-05"
+     },
+     {
+      "id": "DU/2015/349",
+      "date": "2021-10-05"
+     },
+     {
+      "id": "DU/2015/308",
+      "date": "2021-10-05"
+     },
+     {
+      "id": "DU/2015/1844",
+      "date": "2021-10-05"
+     },
+     {
+      "id": "DU/2015/1348",
+      "date": "2021-10-05"
+     },
+     {
+      "id": "DU/2015/1274",
+      "date": "2021-10-05"
+     },
+     {
+      "id": "DU/2015/1223",
+      "date": "2021-10-05"
+     },
+     {
+      "id": "DU/2014/1741",
+      "date": "2021-10-05"
+     },
+     {
+      "id": "DU/2014/1585",
+      "date": "2021-10-05"
+     },
+     {
+      "id": "DU/2013/1650",
+      "date": "2021-10-05"
+     },
+     {
+      "id": "DU/2013/1289",
+      "date": "2021-10-05"
+     },
+     {
+      "id": "DU/2012/1529",
+      "date": "2022-01-01"
+     },
+     {
+      "id": "DU/2011/981",
+      "date": "2021-10-05"
+     },
+     {
+      "id": "DU/2011/715",
+      "date": "2021-10-05"
+     },
+     {
+      "id": "DU/2010/530",
+      "date": "2021-10-05"
+     },
+     {
+      "id": "DU/2010/523",
+      "date": "2021-10-05"
+     },
+     {
+      "id": "DU/2010/1427",
+      "date": "2021-10-05"
+     },
+     {
+      "id": "DU/2010/1131",
+      "date": "2021-10-05"
+     },
+     {
+      "id": "DU/2009/1240",
+      "date": "2021-10-05"
+     },
+     {
+      "id": "DU/2009/11",
+      "date": "2021-10-05"
+     },
+     {
+      "id": "DU/2009/1070",
+      "date": "2021-10-05"
+     },
+     {
+      "id": "DU/2008/1414",
+      "date": "2021-10-05"
+     },
+     {
+      "id": "DU/2007/850",
+      "date": "2021-10-05"
+     },
+     {
+      "id": "DU/2006/709",
+      "date": "2021-10-05"
+     },
+     {
+      "id": "DU/2006/708",
+      "date": "2021-10-05"
+     },
+     {
+      "id": "DU/2006/1027",
+      "date": "2021-10-05"
+     },
+     {
+      "id": "DU/2005/565",
+      "date": "2029-10-01"
+     },
+     {
+      "id": "DU/2005/1538",
+      "date": "2021-10-05"
+     },
+     {
+      "id": "DU/2005/1537",
+      "date": "2021-10-05"
+     },
+     {
+      "id": "DU/2005/114",
+      "date": "2021-10-05"
+     },
+     {
+      "id": "DU/2004/535",
+      "date": "2021-10-05"
+     },
+     {
+      "id": "DU/2004/1546",
+      "date": "2021-10-05"
+     },
+     {
+      "id": "DU/2004/1207",
+      "date": "2021-10-05"
+     },
+     {
+      "id": "DU/2003/592",
+      "date": "2021-10-05"
+     },
+     {
+      "id": "DU/2003/535",
+      "date": "2021-10-05"
+     },
+     {
+      "id": "DU/2003/1750",
+      "date": "2021-10-05"
+     },
+     {
+      "id": "DU/2003/1152",
+      "date": "2021-10-05"
+     },
+     {
+      "id": "DU/2002/676",
+      "date": "2021-10-05"
+     },
+     {
+      "id": "DU/2002/1270",
+      "date": "2021-10-05"
+     },
+     {
+      "id": "DU/2001/509",
+      "date": "2021-10-05"
+     },
+     {
+      "id": "DU/2001/1353",
+      "date": "2021-10-05"
+     },
+     {
+      "id": "DU/2001/1148",
+      "date": "2029-10-01"
+     },
+     {
+      "id": "DU/2000/1321",
+      "date": "2021-10-05"
+     },
+     {
+      "id": "DU/2000/1037",
+      "date": "2021-10-05"
+     },
+     {
+      "id": "DU/1999/930",
+      "date": "2021-10-05"
+     },
+     {
+      "id": "DU/1999/636",
+      "date": "2021-10-05"
+     },
+     {
+      "id": "DU/1998/930",
+      "date": "2021-10-05"
+     },
+     {
+      "id": "DU/1998/887",
+      "date": "2021-10-05"
+     },
+     {
+      "id": "DU/1997/939",
+      "date": "2021-10-05"
+     },
+     {
+      "id": "DU/1997/926",
+      "date": "2021-10-05"
+     },
+     {
+      "id": "DU/1997/769",
+      "date": "2022-07-05"
+     },
+     {
+      "id": "DU/1997/555",
+      "date": "2021-10-05"
+     },
+     {
+      "id": "DU/1996/622",
+      "date": "2021-10-05"
+     },
+     {
+      "id": "DU/1996/492",
+      "date": "2020-12-30"
+     },
+     {
+      "id": "DU/1996/491",
+      "date": "2021-10-05"
+     },
+     {
+      "id": "DU/1996/475",
+      "date": "2021-10-05"
+     },
+     {
+      "id": "DU/1995/713",
+      "date": "2021-10-05"
+     },
+     {
+      "id": "DU/1995/59",
+      "date": "2021-10-05"
+     },
+     {
+      "id": "DU/1994/414",
+      "date": "2021-10-05"
+     },
+     {
+      "id": "DU/1994/36",
+      "date": "2021-10-05"
+     },
+     {
+      "id": "DU/1994/214",
+      "date": "2021-10-05"
+     },
+     {
+      "id": "DU/1992/86",
+      "date": "2021-10-05"
+     },
+     {
+      "id": "DU/1991/91",
+      "date": "2021-10-05"
+     },
+     {
+      "id": "DU/1991/350",
+      "date": "2021-10-05"
+     },
+     {
+      "id": "DU/1990/462",
+      "date": "2021-10-05"
+     },
+     {
+      "id": "DU/1990/179",
+      "date": "2021-10-05"
+     },
+     {
+      "id": "DU/1982/210",
+      "date": "2021-10-05"
+     },
+     {
+      "id": "DU/1982/145",
+      "date": "2021-10-05"
+     },
+     {
+      "id": "DU/1982/124",
+      "date": "2021-10-05"
+     },
+     {
+      "id": "DU/1966/151",
+      "date": "2021-10-05"
+     },
+     {
+      "id": "DU/1964/93",
+      "date": "2021-10-05"
+     },
+     {
+      "id": "DU/1964/296",
+      "date": "2022-10-01"
+     },
+     {
+      "id": "DU/1960/168",
+      "date": "2021-10-05"
+     }
+    ]
+   }
+  },
+  {
+   "ELI": "DU/2022/583",
+   "displayAddress": "Dz.U. 2022 poz. 583",
+   "title": "Ustawa z dnia 12 marca 2022 r. o pomocy obywatelom Ukrainy w związku z konfliktem zbrojnym na terytorium tego państwa",
+   "status": "akt posiada tekst jednolity",
+   "type": "Ustawa",
+   "promulgation": "2022-03-12",
+   "changeDate": "2026-12-03T00:00:00",
+   "entryIntoForce": "2022-03-12",
+   "references": {
+    "Akty zmienione": [
+     {
+      "id": "DU/2022/350",
+      "date": "2022-02-24"
+     },
+     {
+      "id": "DU/2021/1978",
+      "date": "2022-02-24"
+     },
+     {
+      "id": "DU/2018/1668",
+      "date": "2022-02-24"
+     },
+     {
+      "id": "DU/2017/730",
+      "date": "2022-02-24"
+     },
+     {
+      "id": "DU/2017/1530",
+      "date": "2022-02-24"
+     },
+     {
+      "id": "DU/2016/904",
+      "date": "2022-02-24"
+     },
+     {
+      "id": "DU/2015/1274",
+      "date": "2022-02-24"
+     },
+     {
+      "id": "DU/2013/1650",
+      "date": "2022-02-24"
+     },
+     {
+      "id": "DU/2011/696",
+      "date": "2022-02-24"
+     },
+     {
+      "id": "DU/2011/1243",
+      "date": "2022-02-24"
+     },
+     {
+      "id": "DU/2011/1039",
+      "date": "2022-02-24"
+     },
+     {
+      "id": "DU/2010/1427",
+      "date": "2022-02-24"
+     },
+     {
+      "id": "DU/2009/1240",
+      "date": "2022-02-24"
+     },
+     {
+      "id": "DU/2007/590",
+      "date": "2022-02-24"
+     },
+     {
+      "id": "DU/2004/2135",
+      "date": "2022-02-24"
+     },
+     {
+      "id": "DU/2003/1176",
+      "date": "2022-02-24"
+     },
+     {
+      "id": "DU/1998/578",
+      "date": "2022-02-24"
+     },
+     {
+      "id": "DU/1998/576",
+      "date": "2022-02-24"
+     },
+     {
+      "id": "DU/1997/152",
+      "date": "2022-02-24"
+     },
+     {
+      "id": "DU/1992/86",
+      "date": "2022-02-24"
+     },
+     {
+      "id": "DU/1991/425",
+      "date": "2022-02-24"
+     },
+     {
+      "id": "DU/1991/350",
+      "date": "2022-02-24"
+     },
+     {
+      "id": "DU/1990/95",
+      "date": "2022-02-24"
+     }
+    ]
+   }
+  },
+  {
+   "ELI": "DU/2022/1079",
+   "displayAddress": "Dz.U. 2022 poz. 1079",
+   "title": "Ustawa z dnia 28 kwietnia 2022 r. o zasadach realizacji zadań finansowanych ze środków europejskich w perspektywie finansowej 2021-2027",
+   "status": "akt posiada tekst jednolity",
+   "type": "Ustawa",
+   "promulgation": "2022-05-20",
+   "changeDate": "2026-12-03T00:00:00",
+   "entryIntoForce": "2022-06-04",
+   "references": {
+    "Akty zmienione": [
+     {
+      "id": "DU/2020/694",
+      "date": "2022-02-24"
+     },
+     {
+      "id": "DU/2020/1378",
+      "date": "2022-06-04"
+     },
+     {
+      "id": "DU/2019/2019",
+      "date": "2022-06-04"
+     },
+     {
+      "id": "DU/2019/1696",
+      "date": "2022-06-04"
+     },
+     {
+      "id": "DU/2019/1572",
+      "date": "2022-06-04"
+     },
+     {
+      "id": "DU/2018/2215",
+      "date": "2022-06-04"
+     },
+     {
+      "id": "DU/2018/1668",
+      "date": "2022-06-04"
+     },
+     {
+      "id": "DU/2018/1089",
+      "date": "2022-06-04"
+     },
+     {
+      "id": "DU/2017/623",
+      "date": "2022-06-04"
+     },
+     {
+      "id": "DU/2017/59",
+      "date": "2022-06-04"
+     },
+     {
+      "id": "DU/2017/1566",
+      "date": "2022-06-04"
+     },
+     {
+      "id": "DU/2017/1491",
+      "date": "2022-06-04"
+     },
+     {
+      "id": "DU/2016/1947",
+      "date": "2022-06-04"
+     },
+     {
+      "id": "DU/2015/1322",
+      "date": "2022-06-04"
+     },
+     {
+      "id": "DU/2011/654",
+      "date": "2022-06-04"
+     },
+     {
+      "id": "DU/2010/617",
+      "date": "2022-06-04"
+     },
+     {
+      "id": "DU/2010/616",
+      "date": "2022-06-04"
+     },
+     {
+      "id": "DU/2009/1240",
+      "date": "2022-06-04"
+     },
+     {
+      "id": "DU/2009/100",
+      "date": "2022-06-04"
+     },
+     {
+      "id": "DU/2008/730",
+      "date": "2022-05-21"
+     },
+     {
+      "id": "DU/2008/634",
+      "date": "2022-06-04"
+     },
+     {
+      "id": "DU/2007/589",
+      "date": "2022-06-04"
+     },
+     {
+      "id": "DU/2006/1658",
+      "date": "2022-06-04"
+     },
+     {
+      "id": "DU/2004/593",
+      "date": "2022-06-04"
+     },
+     {
+      "id": "DU/2004/2135",
+      "date": "2022-06-04"
+     },
+     {
+      "id": "DU/2004/1001",
+      "date": "2022-06-04"
+     },
+     {
+      "id": "DU/2003/873",
+      "date": "2022-06-04"
+     },
+     {
+      "id": "DU/2001/627",
+      "date": "2022-06-04"
+     },
+     {
+      "id": "DU/2001/44",
+      "date": "2022-06-04"
+     },
+     {
+      "id": "DU/2000/1158",
+      "date": "2022-06-04"
+     },
+     {
+      "id": "DU/1998/887",
+      "date": "2022-06-04"
+     },
+     {
+      "id": "DU/1997/484",
+      "date": "2022-06-04"
+     },
+     {
+      "id": "DU/1994/627",
+      "date": "2022-06-04"
+     },
+     {
+      "id": "DU/1992/86",
+      "date": "2022-06-04"
+     },
+     {
+      "id": "DU/1991/350",
+      "date": "2022-06-04"
+     },
+     {
+      "id": "DU/1991/131",
+      "date": "2022-06-04"
+     },
+     {
+      "id": "DU/1990/95",
+      "date": "2022-06-04"
+     }
+    ]
+   }
+  },
+  {
+   "ELI": "DU/2022/1967",
+   "displayAddress": "Dz.U. 2022 poz. 1967",
+   "title": "Ustawa z dnia 15 września 2022 r. o szczególnych rozwiązaniach w zakresie niektórych źródeł ciepła w związku z sytuacją na rynku paliw",
+   "status": "akt posiada tekst jednolity",
+   "type": "Ustawa",
+   "promulgation": "2022-09-19",
+   "changeDate": "2026-12-03T00:00:00",
+   "entryIntoForce": "2022-09-20",
+   "references": {
+    "Akty zmienione": [
+     {
+      "id": "DU/2022/1692",
+      "date": "2022-09-20"
+     },
+     {
+      "id": "DU/2021/1093",
+      "date": "2022-09-20"
+     },
+     {
+      "id": "DU/2020/568",
+      "date": "2022-09-20"
+     },
+     {
+      "id": "DU/2019/1622",
+      "date": "2022-09-20"
+     },
+     {
+      "id": "DU/2015/1223",
+      "date": "2022-09-20"
+     },
+     {
+      "id": "DU/2009/11",
+      "date": "2022-09-20"
+     },
+     {
+      "id": "DU/2008/1459",
+      "date": "2022-09-20"
+     },
+     {
+      "id": "DU/2006/1200",
+      "date": "2022-09-20"
+     },
+     {
+      "id": "DU/2004/593",
+      "date": "2022-09-20"
+     },
+     {
+      "id": "DU/1992/86",
+      "date": "2022-09-20"
+     },
+     {
+      "id": "DU/1991/350",
+      "date": "2022-09-20"
+     },
+     {
+      "id": "DU/1966/151",
+      "date": "2022-09-20"
+     },
+     {
+      "id": "DU/1964/296",
+      "date": "2022-09-20"
+     }
+    ]
+   }
+  },
+  {
+   "ELI": "DU/2022/2609",
+   "displayAddress": "Dz.U. 2022 poz. 2609",
+   "status": "obowiązujący"
+  },
+  {
+   "ELI": "DU/2023/28",
+   "displayAddress": "Dz.U. 2023 poz. 28",
+   "title": "Ustawa z dnia 4 listopada 2022 r. o kooperatywach mieszkaniowych oraz zasadach zbywania nieruchomości należących do gminnego zasobu nieruchomości w celu wsparcia realizacji inwestycji mieszkaniowych",
+   "status": "akt posiada tekst jednolity",
+   "type": "Ustawa",
+   "promulgation": "2023-01-04",
+   "changeDate": "2026-12-03T00:00:00",
+   "entryIntoForce": "2023-03-01",
+   "references": {
+    "Akty zmienione": [
+     {
+      "id": "DU/2021/2133",
+      "date": "2023-03-01"
+     },
+     {
+      "id": "DU/2015/1777",
+      "date": "2023-03-01"
+     },
+     {
+      "id": "DU/2006/1844",
+      "date": "2023-03-01"
+     },
+     {
+      "id": "DU/1997/484",
+      "date": "2023-03-01"
+     },
+     {
+      "id": "DU/1991/350",
+      "date": "2023-03-01"
+     }
+    ]
+   }
+  },
+  {
+   "ELI": "DU/2023/1130",
+   "displayAddress": "Dz.U. 2023 poz. 1130",
+   "title": "Ustawa z dnia 9 maja 2023 r. o Funduszu Ochrony Rolnictwa",
+   "status": "akt posiada tekst jednolity",
+   "type": "Ustawa",
+   "promulgation": "2023-06-19",
+   "changeDate": "2026-12-03T00:00:00",
+   "entryIntoForce": "2023-07-01",
+   "references": {
+    "Akty zmienione": [
+     {
+      "id": "DU/1992/86",
+      "date": "2023-07-01"
+     },
+     {
+      "id": "DU/1991/350",
+      "date": "2023-07-01"
+     },
+     {
+      "id": "DU/1966/151",
+      "date": "2023-07-01"
+     }
+    ]
+   }
+  },
+  {
+   "ELI": "DU/2025/620",
+   "displayAddress": "Dz.U. 2025 poz. 620",
+   "title": "Ustawa z dnia 20 marca 2025 r. o rynku pracy i służbach zatrudnienia",
+   "status": "akt posiada tekst jednolity",
+   "type": "Ustawa",
+   "promulgation": "2025-05-12",
+   "changeDate": "2026-12-03T00:00:00",
+   "entryIntoForce": "2025-06-01",
+   "references": {
+    "Akty zmienione": [
+     {
+      "id": "DU/2022/655",
+      "date": "2025-06-01"
+     },
+     {
+      "id": "DU/2022/583",
+      "date": "2025-06-01"
+     },
+     {
+      "id": "DU/2022/2754",
+      "date": "2025-06-01"
+     },
+     {
+      "id": "DU/2022/1812",
+      "date": "2025-06-01"
+     },
+     {
+      "id": "DU/2019/303",
+      "date": "2025-06-01"
+     },
+     {
+      "id": "DU/2019/2197",
+      "date": "2025-06-01"
+     },
+     {
+      "id": "DU/2019/2019",
+      "date": "2025-06-01"
+     },
+     {
+      "id": "DU/2019/1818",
+      "date": "2025-06-01"
+     },
+     {
+      "id": "DU/2018/1668",
+      "date": "2025-06-01"
+     },
+     {
+      "id": "DU/2017/59",
+      "date": "2025-06-01"
+     },
+     {
+      "id": "DU/2016/1920",
+      "date": "2025-06-01"
+     },
+     {
+      "id": "DU/2015/1569",
+      "date": "2025-06-01"
+     },
+     {
+      "id": "DU/2013/1291",
+      "date": "2025-06-01"
+     },
+     {
+      "id": "DU/2011/654",
+      "date": "2025-06-01"
+     },
+     {
+      "id": "DU/2011/235",
+      "date": "2025-06-01"
+     },
+     {
+      "id": "DU/2011/1385",
+      "date": "2025-06-01"
+     },
+     {
+      "id": "DU/2010/857",
+      "date": "2025-06-01"
+     },
+     {
+      "id": "DU/2010/1700",
+      "date": "2025-06-01"
+     },
+     {
+      "id": "DU/2009/964",
+      "date": "2025-06-01"
+     },
+     {
+      "id": "DU/2009/1052",
+      "date": "2025-06-01"
+     },
+     {
+      "id": "DU/2008/634",
+      "date": "2025-06-01"
+     },
+     {
+      "id": "DU/2008/1569",
+      "date": "2025-06-01"
+     },
+     {
+      "id": "DU/2008/1505",
+      "date": "2025-06-01"
+     },
+     {
+      "id": "DU/2007/589",
+      "date": "2025-06-01"
+     },
+     {
+      "id": "DU/2007/1378",
+      "date": "2025-06-01"
+     },
+     {
+      "id": "DU/2006/651",
+      "date": "2025-06-01"
+     },
+     {
+      "id": "DU/2006/1121",
+      "date": "2025-06-01"
+     },
+     {
+      "id": "DU/2005/728",
+      "date": "2025-06-01"
+     },
+     {
+      "id": "DU/2004/593",
+      "date": "2025-06-01"
+     },
+     {
+      "id": "DU/2004/2135",
+      "date": "2025-06-01"
+     },
+     {
+      "id": "DU/2004/1252",
+      "date": "2025-06-01"
+     },
+     {
+      "id": "DU/2003/592",
+      "date": "2025-06-01"
+     },
+     {
+      "id": "DU/2003/2255",
+      "date": "2025-06-01"
+     },
+     {
+      "id": "DU/2003/1143",
+      "date": "2025-06-01"
+     },
+     {
+      "id": "DU/2002/1956",
+      "date": "2025-06-01"
+     },
+     {
+      "id": "DU/2002/1800",
+      "date": "2025-06-01"
+     },
+     {
+      "id": "DU/2002/1674",
+      "date": "2025-06-01"
+     },
+     {
+      "id": "DU/2002/1673",
+      "date": "2025-06-01"
+     },
+     {
+      "id": "DU/2001/1148",
+      "date": "2025-06-01"
+     },
+     {
+      "id": "DU/2001/1071",
+      "date": "2025-06-01"
+     },
+     {
+      "id": "DU/2000/1118",
+      "date": "2025-06-01"
+     },
+     {
+      "id": "DU/1998/930",
+      "date": "2025-06-01"
+     },
+     {
+      "id": "DU/1998/887",
+      "date": "2025-06-01"
+     },
+     {
+      "id": "DU/1997/776",
+      "date": "2025-06-01"
+     },
+     {
+      "id": "DU/1997/628",
+      "date": "2025-06-01"
+     },
+     {
+      "id": "DU/1992/86",
+      "date": "2025-06-01"
+     },
+     {
+      "id": "DU/1991/464",
+      "date": "2025-06-01"
+     },
+     {
+      "id": "DU/1991/425",
+      "date": "2025-06-01"
+     },
+     {
+      "id": "DU/1991/350",
+      "date": "2025-06-01"
+     },
+     {
+      "id": "DU/1991/24",
+      "date": "2025-06-01"
+     },
+     {
+      "id": "DU/1982/214",
+      "date": "2025-06-01"
+     },
+     {
+      "id": "DU/1982/19",
+      "date": "2025-06-01"
+     },
+     {
+      "id": "DU/1966/151",
+      "date": "2025-06-01"
+     },
+     {
+      "id": "DU/1964/296",
+      "date": "2025-06-01"
+     }
+    ]
+   }
+  },
+  {
+   "ELI": "MP/2022/441",
+   "displayAddress": "M.P. 2022 poz. 441",
+   "status": "akt jednorazowy"
+  },
+  {
+   "ELI": "DU/2026/1590",
+   "displayAddress": "Dz.U. 2026 poz. 1590",
+   "status": "obowiązujący"
+  },
+  {
+   "ELI": "DU/2015/2132",
+   "displayAddress": "Dz.U. 2015 poz. 2132",
+   "status": "uznany za uchylony"
+  },
+  {
+   "ELI": "DU/2016/409",
+   "displayAddress": "Dz.U. 2016 poz. 409",
+   "status": "uznany za uchylony"
+  },
+  {
+   "ELI": "DU/2017/733",
+   "displayAddress": "Dz.U. 2017 poz. 733",
+   "status": "uznany za uchylony"
+  },
+  {
+   "ELI": "DU/2026/1591",
+   "displayAddress": "Dz.U. 2026 poz. 1591",
+   "status": "obowiązujący"
+  },
+  {
+   "ELI": "DU/2026/1593",
+   "displayAddress": "Dz.U. 2026 poz. 1593",
+   "status": "obowiązujący"
+  },
+  {
+   "ELI": "DU/2026/1594",
+   "displayAddress": "Dz.U. 2026 poz. 1594",
+   "status": "obowiązujący"
+  },
+  {
+   "ELI": "DU/2026/1595",
+   "displayAddress": "Dz.U. 2026 poz. 1595",
+   "status": "obowiązujący"
+  },
+  {
+   "ELI": "DU/2026/1596",
+   "displayAddress": "Dz.U. 2026 poz. 1596",
+   "status": "obowiązujący"
+  },
+  {
+   "ELI": "DU/2026/1597",
+   "displayAddress": "Dz.U. 2026 poz. 1597",
+   "status": "obowiązujący"
+  },
+  {
+   "ELI": "DU/2026/1598",
+   "displayAddress": "Dz.U. 2026 poz. 1598",
+   "status": "obowiązujący"
+  },
+  {
+   "ELI": "DU/2026/1599",
+   "displayAddress": "Dz.U. 2026 poz. 1599",
+   "status": "obowiązujący"
+  },
+  {
+   "ELI": "MP/2026/1199",
+   "displayAddress": "M.P. 2026 poz. 1199",
+   "status": "bez statusu"
+  },
+  {
+   "ELI": "DU/2026/1592",
+   "displayAddress": "Dz.U. 2026 poz. 1592",
+   "status": "obowiązujący"
+  },
+  {
+   "ELI": "DU/2018/1165",
+   "displayAddress": "Dz.U. 2018 poz. 1165",
+   "status": "akt posiada tekst jednolity"
+  },
+  {
+   "ELI": "DU/2006/1496",
+   "displayAddress": "Dz.U. 2006 nr 203 poz. 1496",
+   "status": "obowiązujący"
+  },
+  {
+   "ELI": "MP/2026/1200",
+   "displayAddress": "M.P. 2026 poz. 1200",
+   "status": "bez statusu"
+  },
+  {
+   "ELI": "MP/2026/1201",
+   "displayAddress": "M.P. 2026 poz. 1201",
+   "status": "akt jednorazowy"
+  },
+  {
+   "ELI": "MP/2026/1202",
+   "displayAddress": "M.P. 2026 poz. 1202",
+   "status": "bez statusu"
+  },
+  {
+   "ELI": "DU/2023/1754",
+   "displayAddress": "Dz.U. 2023 poz. 1754",
+   "status": "akt posiada tekst jednolity"
+  },
+  {
+   "ELI": "DU/2025/852",
+   "displayAddress": "Dz.U. 2025 poz. 852",
+   "status": "akt objęty tekstem jednolitym"
+  },
+  {
+   "ELI": "DU/2024/456",
+   "displayAddress": "Dz.U. 2024 poz. 456",
+   "status": "akt posiada tekst jednolity"
+  },
+  {
+   "ELI": "DU/2025/1782",
+   "displayAddress": "Dz.U. 2025 poz. 1782",
+   "status": "akt objęty tekstem jednolitym"
+  },
+  {
+   "ELI": "DU/2025/621",
+   "displayAddress": "Dz.U. 2025 poz. 621",
+   "title": "Ustawa z dnia 20 marca 2025 r. o warunkach dopuszczalności powierzania pracy cudzoziemcom na terytorium Rzeczypospolitej Polskiej",
+   "status": "akt posiada tekst jednolity",
+   "type": "Ustawa",
+   "promulgation": "2025-05-12",
+   "changeDate": "2026-12-04T11:31:36",
+   "entryIntoForce": "2025-06-01",
+   "references": {
+    "Akty zmienione": [
+     {
+      "id": "DU/2022/583",
+      "date": "2025-06-01"
+     },
+     {
+      "id": "DU/2018/649",
+      "date": "2025-06-01"
+     },
+     {
+      "id": "DU/2018/646",
+      "date": "2025-06-01"
+     },
+     {
+      "id": "DU/2018/1668",
+      "date": "2025-06-01"
+     },
+     {
+      "id": "DU/2016/868",
+      "date": "2025-06-01"
+     },
+     {
+      "id": "DU/2013/1650",
+      "date": "2025-06-01"
+     },
+     {
+      "id": "DU/2012/769",
+      "date": "2025-06-01"
+     },
+     {
+      "id": "DU/2010/619",
+      "date": "2025-06-01"
+     },
+     {
+      "id": "DU/2007/1280",
+      "date": "2025-06-01"
+     },
+     {
+      "id": "DU/2003/1176",
+      "date": "2025-06-01"
+     },
+     {
+      "id": "DU/2001/1148",
+      "date": "2025-06-01"
+     },
+     {
+      "id": "DU/1997/926",
+      "date": "2025-06-01"
+     },
+     {
+      "id": "DU/1997/557",
+      "date": "2025-06-01"
+     },
+     {
+      "id": "DU/1991/24",
+      "date": "2025-06-01"
+     },
+     {
+      "id": "DU/1990/462",
+      "date": "2025-06-01"
+     }
+    ]
+   }
+  },
+  {
+   "ELI": "DU/2026/1601",
+   "displayAddress": "Dz.U. 2026 poz. 1601",
+   "status": "obowiązujący"
+  },
+  {
+   "ELI": "DU/2026/1602",
+   "displayAddress": "Dz.U. 2026 poz. 1602",
+   "status": "obowiązujący"
+  },
+  {
+   "ELI": "DU/2026/1603",
+   "displayAddress": "Dz.U. 2026 poz. 1603",
+   "status": "obowiązujący"
+  },
+  {
+   "ELI": "DU/2026/1606",
+   "displayAddress": "Dz.U. 2026 poz. 1606",
+   "status": "obowiązujący"
+  },
+  {
+   "ELI": "DU/2026/1610",
+   "displayAddress": "Dz.U. 2026 poz. 1610",
+   "status": "akt jednorazowy"
+  },
+  {
+   "ELI": "DU/2026/1611",
+   "displayAddress": "Dz.U. 2026 poz. 1611",
+   "status": "akt jednorazowy"
+  },
+  {
+   "ELI": "DU/2026/1612",
+   "displayAddress": "Dz.U. 2026 poz. 1612",
+   "status": "obowiązujący"
+  },
+  {
+   "ELI": "DU/2026/1607",
+   "displayAddress": "Dz.U. 2026 poz. 1607",
+   "status": "obowiązujący"
+  }
+ ],
+ "offset": 0,
+ "totalCount": 205,
+ "searchQuery": {
+  "comparator": {
+   "column": "publisher",
+   "dir": "asc"
+  },
+  "dateEffectType": "NONE",
+  "dateType": "NONE",
+  "exile": false,
+  "position": -1,
+  "pubDateType": "NONE",
+  "statusInForce": false,
+  "volume": -1,
+  "year": -1
+ }
+}

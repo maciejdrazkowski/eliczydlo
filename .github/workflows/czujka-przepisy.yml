@@ -3,9 +3,10 @@
 # oraz wydania API KSeF.
 #
 # Biegnie dwa razy w tygodniu i ręcznie. Skrypt src/scripts/sprawdz_przepisy.py
-# czyta JSON z API Sejmu, kanały RSS i wydania z GitHuba, porównuje z listami
-# aktów bazowych, fraz tytułów i znanych wydań trzymanymi w skrypcie i zakłada
-# zgłoszenie na każde trafienie. Błąd sieci daje ostrzeżenie w logu, nie
+# czyta JSON z API Sejmu strona po stronie, kanały RSS i wydania z GitHuba,
+# zamyka wszystko w oknie dziewięciu dni wstecz i porównuje z listami aktów
+# bazowych i fraz tytułów trzymanymi w skrypcie, po czym zakłada zgłoszenie na
+# każde trafienie. Błąd sieci daje ostrzeżenie w logu, nie
 # zgłoszenie, a kod wyjścia 1: bieg z ostrzeżeniem jest czerwony, bo nie
 # wszystkie źródła zostały sprawdzone. Skrypt używa tylko biblioteki
 # standardowej, więc Python bierze się z obrazu runnera.
