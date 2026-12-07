@@ -14,7 +14,7 @@ Pola K_5 (numer KSeF), K_6-K_7 (kraj i identyfikator kontrahenta) i K_10
 from __future__ import annotations
 
 from dataclasses import dataclass
-from datetime import date, datetime
+from datetime import UTC, date, datetime
 from decimal import Decimal
 from pathlib import Path
 
@@ -59,6 +59,17 @@ def _el(parent: etree._Element, tag: str, text: object = None, **attrib: str) ->
 
 def _kwota(wartosc: Decimal) -> str:
     return format(wartosc.quantize(_GROSZ), "f")
+
+
+def czas_utc(wytworzenie: datetime) -> datetime:
+    """Czas wytworzenia w UTC, bo nagłówek niesie go z literą `Z`.
+
+    Naiwny `datetime` to czas lokalny bez strefy. Oznaczony `Z` przesunąłby
+    plik o strefę (w Polsce o 1 h zimą i 2 h latem), więc taki czas jest
+    odrzucany, a nie zgadywany."""
+    if wytworzenie.tzinfo is None:
+        raise ValueError("DataWytworzeniaJPK wymaga czasu ze strefą, a dostał naiwny czas lokalny")
+    return wytworzenie.astimezone(UTC)
 
 
 def _naglowek(
@@ -119,7 +130,7 @@ def buduj_xml(
     nsmap = {None: _NS_MAIN, "etd": _NS_ETD}
     root = etree.Element("JPK", nsmap=nsmap)
 
-    _naglowek(root, data_od, data_do, kod_urzedu, data_wytworzenia)
+    _naglowek(root, data_od, data_do, kod_urzedu, czas_utc(data_wytworzenia))
     _podmiot1(root, nip, imie, nazwisko, data_urodzenia, email)
     for w in wiersze:
         _wiersz(root, w)

@@ -6,7 +6,7 @@ przy dodaniu do repo); test waliduje realny XML, nie maskę.
 
 from __future__ import annotations
 
-from datetime import date, datetime
+from datetime import UTC, date, datetime, timedelta, timezone
 from decimal import Decimal
 
 import pytest
@@ -15,9 +15,11 @@ from lxml import etree
 
 from eliczydlo.core.config import SCHEMATY_XSD_DOMYSLNE
 from eliczydlo.jpk import ewp
+from eliczydlo.podatki import ryczalt
 
 _NS = {"jpk": "http://jpk.mf.gov.pl/wzor/2024/10/30/10301/"}
-_WYTWORZONO = datetime(2027, 2, 1, 10, 0, 0)
+_WYTWORZONO = datetime(2027, 2, 1, 10, 0, 0, tzinfo=UTC)
+_XSD = SCHEMATY_XSD_DOMYSLNE / ewp.NAZWA_XSD
 
 
 def _wiersze(stawka_drugiego: str = "8.5") -> tuple[ewp.WierszEWP, ...]:
@@ -41,7 +43,10 @@ def _wiersze(stawka_drugiego: str = "8.5") -> tuple[ewp.WierszEWP, ...]:
     )
 
 
-def _xml(wiersze: tuple[ewp.WierszEWP, ...] | None = None) -> bytes:
+def _xml(
+    wiersze: tuple[ewp.WierszEWP, ...] | None = None,
+    wytworzenie: datetime = _WYTWORZONO,
+) -> bytes:
     return ewp.buduj_xml(
         wiersze if wiersze is not None else _wiersze(),
         nip="1122003017",
@@ -52,7 +57,7 @@ def _xml(wiersze: tuple[ewp.WierszEWP, ...] | None = None) -> bytes:
         kod_urzedu="0202",
         data_od=date(2026, 1, 1),
         data_do=date(2026, 12, 31),
-        data_wytworzenia=_WYTWORZONO,
+        data_wytworzenia=wytworzenie,
     )
 
 
@@ -75,9 +80,39 @@ def test_generowanie_jest_deterministyczne_przy_wstrzyknietej_dacie():
 
 
 def test_plik_przechodzi_walidacje_schematu_mf():
-    ewp.waliduj(_xml(), SCHEMATY_XSD_DOMYSLNE / ewp.NAZWA_XSD)
+    ewp.waliduj(_xml(), _XSD)
 
 
 def test_schemat_odrzuca_stawke_spoza_enumeracji_k_9():
     with pytest.raises(xmlschema.XMLSchemaValidationError):
-        ewp.waliduj(_xml(_wiersze(stawka_drugiego="9")), SCHEMATY_XSD_DOMYSLNE / ewp.NAZWA_XSD)
+        ewp.waliduj(_xml(_wiersze(stawka_drugiego="9")), _XSD)
+
+
+@pytest.mark.parametrize("punkt", sorted(ryczalt.STAWKI_PUNKTOW))
+@pytest.mark.parametrize("dzien", [date(2026, 6, 1), date(2027, 6, 1)])
+def test_kazda_stawka_rejestru_przechodzi_enumeracje_k_9(punkt, dzien):
+    """Każda stawka, którą ewidencja zapisuje, musi przejść enumerację K_9 w XSD
+    MF. Inaczej program zapisałby wpis, który urząd odrzuci."""
+    stawka = ryczalt.stawka_procent_tekst(ryczalt.stawka_punktu(punkt, dzien))
+    wiersz = ewp.WierszEWP(
+        lp=1,
+        data_wpisu=dzien,
+        data_uzyskania=dzien,
+        numer_dowodu="FV/2026/1",
+        kwota=Decimal("100.00"),
+        stawka_procent=stawka,
+    )
+    ewp.waliduj(_xml((wiersz,)), _XSD)
+
+
+def test_naiwny_czas_wytworzenia_odrzucony():
+    with pytest.raises(ValueError):
+        _xml(wytworzenie=datetime(2027, 2, 1, 10, 0, 0))
+
+
+def test_naglowek_niesie_czas_utc_niezaleznie_od_strefy():
+    """Nagłówek ma literę `Z`, więc wartość musi być w UTC. Czas o godzinę
+    późniejszy w strefie +01:00 to ta sama chwila co 10:00 UTC."""
+    o_godzine_pozniej = timezone(timedelta(hours=1))
+    korzen = etree.fromstring(_xml(wytworzenie=datetime(2027, 2, 1, 11, 0, 0, tzinfo=o_godzine_pozniej)))
+    assert korzen.findtext("jpk:Naglowek/jpk:DataWytworzeniaJPK", namespaces=_NS) == "2027-02-01T10:00:00Z"

@@ -33,7 +33,7 @@
 
 <table>
 <tr><td width="28%" valign="top"><strong>Dwie formy prawne</strong></td><td>jednoosobowa działalność (KPiR, PIT liniowy i skala, ZUS DRA) oraz spółka z o.o. (księgi handlowe, CIT) w jednym kodzie</td></tr>
-<tr><td width="28%" valign="top"><strong>Urzędy</strong></td><td>faktury FA(3) w KSeF, JPK_V7M, JPK_PKPiR i JPK_ST sprawdzane schematem XSD przed wysyłką</td></tr>
+<tr><td width="28%" valign="top"><strong>Urzędy</strong></td><td>faktury FA(3) w KSeF, JPK_V7M, JPK_PKPiR i JPK_ST sprawdzane schematem XSD przed wysyłką; JPK_EWP(4) ewidencji ryczałtu sprawdzany tym samym schematem przed zapisem pliku</td></tr>
 <tr><td width="28%" valign="top"><strong>Trzy wejścia, jedna logika</strong></td><td>okno na Windows (PySide6), strona w przeglądarce (FastAPI i HTMX) i wiersz poleceń wołają te same funkcje</td></tr>
 <tr><td width="28%" valign="top"><strong>Dane u Ciebie</strong></td><td>lokalna baza SQLite na własnym komputerze albo serwerze; z urzędami program łączy się wyłącznie na polecenie użytkownika</td></tr>
 <tr><td width="28%" valign="top"><strong>Bez zgadywania</strong></td><td>brak wymaganej wartości to zatrzymanie z komunikatem, a KSeF jest domyślnie w środowisku testowym</td></tr>

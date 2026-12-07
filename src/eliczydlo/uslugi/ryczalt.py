@@ -183,7 +183,12 @@ def zapisz_jpk_ewp(
 ) -> WynikJpkEwp:
     """Generuje JPK_EWP(4) za okres [od, do], waliduje go wobec schematu MF i
     zapisuje plik. Okres bez wpisów to odmowa: schemat wymaga LiczbaWierszy
-    większej od zera, więc pusty plik byłby odrzucony przez urząd."""
+    większej od zera, więc pusty plik byłby odrzucony przez urząd.
+
+    Ponowne wygenerowanie tego samego okresu nadpisuje plik. Każdy zapis ma
+    wpis w dzienniku z SHA-256 pliku, więc stan na dysku da się porównać z
+    ostatnim zapisem. Czas wytworzenia musi mieć strefę (`jpk_ewp.czas_utc`)."""
+    wytworzenie = jpk_ewp.czas_utc(data_wytworzenia)
     if do < od:
         raise NieprawidloweDaneError(
             "Data końca okresu jest wcześniejsza niż data początku.", kod="ryczalt.okres_odwrocony"
@@ -204,7 +209,7 @@ def zapisz_jpk_ewp(
         conn,
         pierwszy_dzien_okresu=od,
         ostatni_dzien_okresu=do,
-        data_wytworzenia=data_wytworzenia.date(),
+        data_wytworzenia=wytworzenie.date(),
     )
     wiersze_ewp = tuple(
         jpk_ewp.WierszEWP(
@@ -227,7 +232,7 @@ def zapisz_jpk_ewp(
         kod_urzedu=kod_urzedu,
         data_od=od,
         data_do=do,
-        data_wytworzenia=data_wytworzenia,
+        data_wytworzenia=wytworzenie,
     )
     jpk_ewp.waliduj(xml, cfg.sciezka("xsd") / jpk_ewp.NAZWA_XSD)
 

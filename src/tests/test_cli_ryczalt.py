@@ -1,0 +1,110 @@
+"""Ewidencja przychodów ryczałtowca i JPK_EWP(4) z wiersza poleceń.
+
+Testy jadą przez `main(argv)`, tą samą drogą co właściciel. Pilnują kodu wyjścia
+i komunikatu: odmowa domeny ma być zdaniem i kodem 1, a nie śladem stosu. Czas
+wytworzenia JPK_EWP sprawdzamy w strefie Europe/Warsaw, bo tylko wtedy naiwny
+czas lokalny różni się od UTC (w CI strefa to UTC, więc bez tego błąd by umknął).
+"""
+
+from __future__ import annotations
+
+import sqlite3
+import time
+from datetime import UTC, datetime
+from pathlib import Path
+
+import pytest
+from lxml import etree
+
+from eliczydlo.__main__ import main
+from tests.conftest import NIP_TESTOWY
+
+_NS = "http://jpk.mf.gov.pl/wzor/2024/10/30/10301/"
+
+
+@pytest.fixture
+def repo(tmp_path: Path) -> Path:
+    (tmp_path / "dane").mkdir()
+    (tmp_path / "config.toml").write_text(
+        f'[baza]\nmigracja_przy_starcie = true\n\n[harmonogram]\nsystem = "schtasks"\n\n[firma]\nnip = "{NIP_TESTOWY}"\nnazwa = "Testowa"\n'
+        "[podatnik]\n"
+        'imie = "Jan"\nnazwisko = "Kowalski"\n'
+        'data_urodzenia = "1990-01-01"\nemail = "test@example.com"\n'
+        "[dzialalnosc]\ndata_rozpoczecia = 2026-07-14\n"
+        '[sciezki]\nbaza_danych = "dane/k.db"\neksport = "dane/eksport"\n'
+        'biezace = "biezace"\n'
+        '[jpk]\nkod_urzedu_skarbowego = "0202"\n',
+        encoding="utf-8",
+    )
+    return tmp_path
+
+
+def _uruchom(repo: Path, *argv: str) -> int:
+    return main(["--config", str(repo / "config.toml"), *argv])
+
+
+def _dodaj_przychod(repo: Path, punkt: str, dowod: str) -> int:
+    return _uruchom(
+        repo,
+        "ryczalt",
+        "przychod",
+        "dodaj",
+        "--data",
+        "2026-03-01",
+        "--kwota",
+        "1000,50",
+        "--punkt",
+        punkt,
+        "--dowod",
+        dowod,
+    )
+
+
+def _wiersze_w_bazie(repo: Path) -> int:
+    polaczenie = sqlite3.connect(repo / "dane" / "k.db")
+    try:
+        return int(polaczenie.execute("SELECT count(*) FROM ryczalt_przychod").fetchone()[0])
+    finally:
+        polaczenie.close()
+
+
+def test_przychod_dodaj_i_ewidencja_roku(repo, capsys):
+    assert _dodaj_przychod(repo, "1", "FV/1") == 0
+    assert "stawka 17%" in capsys.readouterr().out
+    assert _uruchom(repo, "ryczalt", "ewidencja", "--rok", "2026") == 0
+    wyjscie = capsys.readouterr().out
+    assert "17%" in wyjscie and "FV/1" in wyjscie
+    assert "Suma przychodów: 1000.50" in wyjscie
+
+
+def test_punkt_4_odmawia_zdaniem_i_nie_zapisuje(repo, capsys):
+    assert _dodaj_przychod(repo, "4", "FV/4") == 1
+    wyjscie = capsys.readouterr().out
+    assert "BŁĄD:" in wyjscie
+    assert "art. 12 ust. 1" in wyjscie
+    assert "Wpis nie został zapisany." in wyjscie
+    assert _wiersze_w_bazie(repo) == 0
+
+
+def test_jpk_ewp_bez_wpisow_odmawia_bez_pliku(repo, capsys):
+    assert _uruchom(repo, "ryczalt", "jpk-ewp", "--od", "2026-01-01", "--do", "2026-12-31") == 1
+    assert "nie ma żadnego wpisu ewidencji" in capsys.readouterr().out
+    assert not list((repo / "biezace").rglob("JPK_EWP_*"))
+
+
+@pytest.mark.skipif(not hasattr(time, "tzset"), reason="zmienna TZ działa tylko na systemach uniksowych")
+def test_jpk_ewp_z_cli_niesie_czas_utc_przy_strefie_warszawskiej(repo, monkeypatch):
+    assert _dodaj_przychod(repo, "1", "FV/1") == 0
+    monkeypatch.setenv("TZ", "Europe/Warsaw")
+    time.tzset()
+    try:
+        przed = datetime.now(UTC).replace(microsecond=0)
+        assert _uruchom(repo, "ryczalt", "jpk-ewp", "--od", "2026-01-01", "--do", "2026-12-31") == 0
+        po = datetime.now(UTC)
+    finally:
+        monkeypatch.undo()
+        time.tzset()
+    plik = next((repo / "biezace").rglob("JPK_EWP_*.xml"))
+    tekst = etree.parse(str(plik)).getroot().findtext(f"{{{_NS}}}Naglowek/{{{_NS}}}DataWytworzeniaJPK")
+    wytworzono = datetime.strptime(tekst, "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=UTC)
+    assert przed <= wytworzono <= po

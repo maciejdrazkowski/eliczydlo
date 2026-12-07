@@ -6912,23 +6912,28 @@ def _polecenie_web_konto_zmien_haslo(args: argparse.Namespace) -> int:
 
 def _polecenie_ryczalt_dodaj(args: argparse.Namespace) -> int:
     """`ryczalt przychod dodaj` — wpis przychodu do ewidencji ryczałtowca.
-    Ta sama usługa co okno i strona (`uslugi.ryczalt.dodaj_przychod`)."""
+    Ta sama funkcja co okno i strona (`klienci.polecenia.dodaj_przychod_ryczalt`)."""
     from datetime import date as _date
 
-    from eliczydlo.core.kwoty import parsuj_kwote
-    from eliczydlo.uslugi import ryczalt as uslugi_ryczalt
+    from eliczydlo.bledy import BladProgramuError
+    from eliczydlo.klienci import polecenia as klienci_polecenia
 
     cfg, conn = _otworz_baze(args)
-    wpis = uslugi_ryczalt.dodaj_przychod(
-        conn,
-        kontekst=_kontekst(cfg, f"ryczalt: wpis przychodu punkt {args.punkt}"),
-        data_uzyskania=_date.fromisoformat(args.data),
-        kwota=parsuj_kwote(args.kwota),
-        punkt=args.punkt,
-        numer_dowodu=args.dowod,
-        data_wpisu=_date.today(),
-    )
-    conn.close()
+    try:
+        wpis = klienci_polecenia.dodaj_przychod_ryczalt(
+            cfg,
+            conn,
+            data_uzyskania=_date.fromisoformat(args.data),
+            kwota=args.kwota,
+            punkt=args.punkt,
+            numer_dowodu=args.dowod,
+            kontekst=_kontekst(cfg, f"ryczalt: wpis przychodu punkt {args.punkt}"),
+        )
+    except BladProgramuError as blad:
+        print(f"BŁĄD: {blad}")
+        return 1
+    finally:
+        conn.close()
     print(
         f"Zapisano wpis {wpis.id}: uzyskanie {wpis.data_uzyskania.isoformat()}, punkt {wpis.punkt}, "
         f"stawka {wpis.stawka_procent}%, kwota {wpis.kwota}, dowód {wpis.numer_dowodu}."
@@ -6937,12 +6942,17 @@ def _polecenie_ryczalt_dodaj(args: argparse.Namespace) -> int:
 
 
 def _polecenie_ryczalt_ewidencja(args: argparse.Namespace) -> int:
-    """`ryczalt ewidencja --rok` — przychody roku, od najstarszego."""
-    from eliczydlo.uslugi import ryczalt as uslugi_ryczalt
+    """`ryczalt ewidencja --rok` — przychody roku, od najstarszego.
+    Ta sama funkcja co okno i strona (`klienci.polecenia.pobierz_ewidencje_ryczalt`)."""
+    from eliczydlo.klienci import polecenia as klienci_polecenia
 
-    _cfg, conn = _otworz_baze(args)
-    ewidencja = uslugi_ryczalt.ewidencja(conn, args.rok)
-    conn.close()
+    cfg, conn = _otworz_baze(args)
+    try:
+        ewidencja = klienci_polecenia.pobierz_ewidencje_ryczalt(
+            cfg, conn, args.rok, kontekst=_kontekst(cfg, f"ryczalt: ewidencja {args.rok}")
+        )
+    finally:
+        conn.close()
     if not ewidencja.wiersze:
         print(f"Brak przychodów w ewidencji ryczałtu za {args.rok} rok.")
         return 0
@@ -6956,22 +6966,27 @@ def _polecenie_ryczalt_ewidencja(args: argparse.Namespace) -> int:
 
 
 def _polecenie_ryczalt_jpk_ewp(args: argparse.Namespace) -> int:
-    """`ryczalt jpk-ewp --od --do` — JPK_EWP(4) za okres, z walidacją XSD przed zapisem."""
+    """`ryczalt jpk-ewp --od --do` — JPK_EWP(4) za okres, z walidacją XSD przed zapisem.
+    Ta sama funkcja co okno i strona (`klienci.polecenia.zapisz_jpk_ewp`)."""
     from datetime import date as _date
-    from datetime import datetime as _datetime
 
-    from eliczydlo.uslugi import ryczalt as uslugi_ryczalt
+    from eliczydlo.bledy import BladProgramuError
+    from eliczydlo.klienci import polecenia as klienci_polecenia
 
     cfg, conn = _otworz_baze(args)
-    wynik = uslugi_ryczalt.zapisz_jpk_ewp(
-        cfg,
-        conn,
-        kontekst=_kontekst(cfg, "ryczalt: JPK_EWP(4)"),
-        od=_date.fromisoformat(args.od),
-        do=_date.fromisoformat(args.do),
-        data_wytworzenia=_datetime.now(),
-    )
-    conn.close()
+    try:
+        wynik = klienci_polecenia.zapisz_jpk_ewp(
+            cfg,
+            conn,
+            od=_date.fromisoformat(args.od),
+            do=_date.fromisoformat(args.do),
+            kontekst=_kontekst(cfg, "ryczalt: JPK_EWP(4)"),
+        )
+    except BladProgramuError as blad:
+        print(f"BŁĄD: {blad}")
+        return 1
+    finally:
+        conn.close()
     print(f"JPK_EWP(4) zapisany: {wynik.sciezka}")
     print(f"Wierszy: {wynik.liczba_wierszy}, suma przychodów: {wynik.suma}, SHA-256: {wynik.sha256}")
     return 0
@@ -9985,7 +10000,7 @@ def _uruchom(argv: list[str] | None = None) -> int:
     ryczalt_przychod_parser = ryczalt_sub.add_parser("przychod", help="przychody w ewidencji")
     ryczalt_przychod_sub = ryczalt_przychod_parser.add_subparsers(dest="ryczalt_przychod_polecenie")
     ryczalt_dodaj = ryczalt_przychod_sub.add_parser(
-        "dodaj", help="zapisz przychód z punktem art. 12 ust. 1 ustawy o ryczalećcie"
+        "dodaj", help="zapisz przychód z punktem art. 12 ust. 1 ustawy o zryczałtowanym podatku dochodowym"
     )
     ryczalt_dodaj.add_argument("--data", required=True, metavar="YYYY-MM-DD", help="data uzyskania przychodu")
     ryczalt_dodaj.add_argument("--kwota", required=True, help="kwota przychodu, np. 1234,56")

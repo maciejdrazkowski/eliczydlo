@@ -1,19 +1,28 @@
 """Ewidencja przychodów ryczałtowca (`uslugi.ryczalt`) na prawdziwej bazie
 (migracja 0066): stawka z dnia uzyskania, odmowy przed zapisem, ewidencja roku,
-odmowa JPK_EWP(4) bez wpisów w okresie i wybór punktów na formularzu."""
+JPK_EWP(4) (plik zgodny z dziennikiem, regeneracja, odmowa bez wpisów) i wybór
+punktów na formularzu."""
 
 from __future__ import annotations
 
-from datetime import date, datetime
+import hashlib
+import json
+from dataclasses import replace
+from datetime import UTC, date, datetime
 from decimal import Decimal
 
 import pytest
+from lxml import etree
 
 from eliczydlo.bledy import NieprawidloweDaneError, PodatkiError
 from eliczydlo.core import db
 from eliczydlo.core.config import Konfiguracja
+from eliczydlo.podatki import rejestr_regul as rr
 from eliczydlo.uslugi import ryczalt as uslugi_ryczalt
 from tests.conftest import kontekst_testowy, oznacz_podmiot
+
+_NS = {"jpk": "http://jpk.mf.gov.pl/wzor/2024/10/30/10301/"}
+_WYTWORZONO = datetime(2027, 1, 10, 9, 0, 0, tzinfo=UTC)
 
 
 def _cfg(tmp_path) -> Konfiguracja:
@@ -23,12 +32,17 @@ def _cfg(tmp_path) -> Konfiguracja:
             "baza": {"migracja_przy_starcie": True},
             "harmonogram": {"system": "cron"},
             "firma": {"nazwa": "Testowa Firma", "nip": "1122003017"},
-            "podatnik": {"imie": "Jan", "nazwisko": "Testowy"},
+            "podatnik": {
+                "imie": "Jan",
+                "nazwisko": "Testowy",
+                "data_urodzenia": date(1990, 1, 1),
+                "email": "eliczydlo@example.test",
+            },
             "dzialalnosc": {"data_rozpoczecia": date(2026, 7, 14)},
-            "sciezki": {"eksport": "eksport", "baza_danych": "dane/test.db"},
+            "sciezki": {"eksport": "eksport", "baza_danych": "dane/test.db", "biezace": "biezace"},
             "ksef": {"srodowisko_domyslne": "test"},
             "podatki": {},
-            "jpk": {},
+            "jpk": {"kod_urzedu_skarbowego": "0202"},
         },
     )
 
@@ -52,6 +66,17 @@ def _dodaj(conn, *, kwota: str = "1000", punkt: str = "1", dowod: str = "FV/1", 
         punkt=punkt,
         numer_dowodu=dowod,
         data_wpisu=date(2026, 3, 2),
+    )
+
+
+def _zapisz(cfg, conn, *, od: date = date(2026, 1, 1), do: date = date(2026, 12, 31)):
+    return uslugi_ryczalt.zapisz_jpk_ewp(
+        cfg,
+        conn,
+        kontekst=kontekst_testowy(),
+        od=od,
+        do=do,
+        data_wytworzenia=_WYTWORZONO,
     )
 
 
@@ -101,6 +126,41 @@ def test_pusty_numer_dowodu_odmawia(baza):
     assert blad.value.kod == "ryczalt.numer_dowodu_pusty"
 
 
+def test_stawka_z_dnia_uzyskania_a_nie_z_dnia_wpisu(baza, monkeypatch):
+    """Granica 31.12.2026/1.01.2027. Wartości obu reguł podmieniono na inne tylko
+    w tym teście, żeby było widać, która działa. Przychód z 31.12 bierze stawkę
+    starej reguły, nawet wpisany dopiero 2.01.2027."""
+    _cfg_, conn = baza
+    przed = rr.obowiazujaca(rr.RYCZALT_STAWKA_PKT_1, date(2026, 12, 31))
+    po = rr.obowiazujaca(rr.RYCZALT_STAWKA_PKT_1, date(2027, 1, 1))
+    inne = tuple(r for r in rr.REGULY if r.klucz != rr.RYCZALT_STAWKA_PKT_1)
+    monkeypatch.setattr(
+        rr,
+        "REGULY",
+        inne + (replace(przed, wartosc=Decimal("0.17")), replace(po, wartosc=Decimal("0.18"))),
+    )
+    z_granicy = uslugi_ryczalt.dodaj_przychod(
+        conn,
+        kontekst=kontekst_testowy(),
+        data_uzyskania=date(2026, 12, 31),
+        kwota=Decimal("100"),
+        punkt="1",
+        numer_dowodu="FV/G1",
+        data_wpisu=date(2027, 1, 2),
+    )
+    od_granicy = uslugi_ryczalt.dodaj_przychod(
+        conn,
+        kontekst=kontekst_testowy(),
+        data_uzyskania=date(2027, 1, 1),
+        kwota=Decimal("100"),
+        punkt="1",
+        numer_dowodu="FV/G2",
+        data_wpisu=date(2027, 1, 2),
+    )
+    assert z_granicy.stawka_procent == "17"
+    assert od_granicy.stawka_procent == "18"
+
+
 def test_ewidencja_roku_od_najstarszego_i_suma(baza):
     _cfg_, conn = baza
     _dodaj(conn, kwota="200", dowod="FV/2", data_uzyskania=date(2026, 5, 1))
@@ -111,18 +171,46 @@ def test_ewidencja_roku_od_najstarszego_i_suma(baza):
     assert ewidencja.suma == Decimal("300")
 
 
+def test_jpk_ewp_zapisuje_plik_zgodny_z_dziennikiem(baza):
+    cfg, conn = baza
+    _dodaj(conn, kwota="1000", punkt="1", dowod="FV/1", data_uzyskania=date(2026, 3, 1))
+    _dodaj(conn, kwota="250.50", punkt="2", dowod="FV/2", data_uzyskania=date(2026, 3, 4))
+    wynik = _zapisz(cfg, conn)
+    assert wynik.liczba_wierszy == 2
+    assert wynik.suma == Decimal("1250.50")
+    bajty = wynik.sciezka.read_bytes()
+    assert hashlib.sha256(bajty).hexdigest() == wynik.sha256
+    korzen = etree.fromstring(bajty)
+    assert korzen.findtext("jpk:EWPCtrl/jpk:LiczbaWierszy", namespaces=_NS) == "2"
+    assert korzen.findtext("jpk:EWPCtrl/jpk:SumaPrzychodow", namespaces=_NS) == "1250.50"
+    assert [w.findtext("jpk:K_9", namespaces=_NS) for w in korzen.findall("jpk:EWPWiersz", namespaces=_NS)] == [
+        "17",
+        "15",
+    ]
+    wpisy = conn.execute("SELECT dane_po FROM dziennik_zdarzen WHERE operacja = 'ryczalt_jpk_ewp_zapisz'").fetchall()
+    assert len(wpisy) == 1
+    assert json.loads(wpisy[0][0])["sha256"] == wynik.sha256
+
+
+def test_regeneracja_nadpisuje_plik_i_dziennik_ma_dwa_wpisy(baza):
+    cfg, conn = baza
+    _dodaj(conn, kwota="100", dowod="FV/1", data_uzyskania=date(2026, 3, 1))
+    pierwszy = _zapisz(cfg, conn)
+    _dodaj(conn, kwota="200", dowod="FV/2", data_uzyskania=date(2026, 3, 4))
+    drugi = _zapisz(cfg, conn)
+    assert drugi.sciezka == pierwszy.sciezka
+    assert (pierwszy.liczba_wierszy, drugi.liczba_wierszy) == (1, 2)
+    assert drugi.sha256 != pierwszy.sha256
+    assert hashlib.sha256(drugi.sciezka.read_bytes()).hexdigest() == drugi.sha256
+    assert len(list(cfg.sciezka("biezace").rglob("JPK_EWP_*"))) == 1
+    assert _liczba(conn, "SELECT count(*) FROM dziennik_zdarzen WHERE operacja = 'ryczalt_jpk_ewp_zapisz'") == 2
+
+
 def test_jpk_ewp_okres_bez_wpisow_odmawia_bez_pliku(baza, tmp_path):
     cfg, conn = baza
     _dodaj(conn, data_uzyskania=date(2026, 3, 1))
     with pytest.raises(PodatkiError) as blad:
-        uslugi_ryczalt.zapisz_jpk_ewp(
-            cfg,
-            conn,
-            kontekst=kontekst_testowy(),
-            od=date(2025, 1, 1),
-            do=date(2025, 12, 31),
-            data_wytworzenia=datetime(2026, 1, 1, 9, 0, 0),
-        )
+        _zapisz(cfg, conn, od=date(2025, 1, 1), do=date(2025, 12, 31))
     assert blad.value.kod == "ryczalt.jpk_ewp_brak_wpisow"
     assert not any(tmp_path.rglob("JPK_EWP_*"))
 
@@ -130,14 +218,7 @@ def test_jpk_ewp_okres_bez_wpisow_odmawia_bez_pliku(baza, tmp_path):
 def test_jpk_ewp_okres_odwrocony_odmawia(baza):
     cfg, conn = baza
     with pytest.raises(NieprawidloweDaneError) as blad:
-        uslugi_ryczalt.zapisz_jpk_ewp(
-            cfg,
-            conn,
-            kontekst=kontekst_testowy(),
-            od=date(2026, 2, 1),
-            do=date(2026, 1, 1),
-            data_wytworzenia=datetime(2026, 1, 1, 9, 0, 0),
-        )
+        _zapisz(cfg, conn, od=date(2026, 2, 1), do=date(2026, 1, 1))
     assert blad.value.kod == "ryczalt.okres_odwrocony"
 
 

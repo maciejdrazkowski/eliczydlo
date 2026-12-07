@@ -97,6 +97,26 @@ KPiR (`kpir_wpis_zbycia_id`) — dociągnięcie numeru wymagałoby joina przez
 fakturowanie i wysyłki KSeF, poza zakresem tego generatora. Szczegóły i
 uzasadnienie: sekcja „G_18–G_20" w docstringu `jpk/st.py`.
 
+## JPK_EWP(4) — `jpk.ewp`
+
+Ewidencja przychodów ryczałtowca (art. 12 ustawy o zryczałtowanym podatku
+dochodowym). Generator buduje XML z wierszy ewidencji (`uslugi.ryczalt`), a
+`data_wytworzenia` jest wstrzykiwana. Plik przechodzi walidację XSD przed
+zapisem (`core/schematy_xsd/JPK_EWP(4)_schemat.xsd`, kopia MF).
+
+- Czas wytworzenia musi mieć strefę. Nagłówek niesie go w UTC z literą `Z`
+  (`czas_utc`), bo naiwny czas lokalny oznaczony `Z` przesunąłby plik o strefę.
+- K_9 to stawka zapisana w ewidencji w dniu uzyskania przychodu, w postaci,
+  którą przyjmuje enumeracja XSD (17, 15, 14, 12.5, 12, 10, 8.5, 5.5, 3).
+- Punkty 1, 2, 2a, 2b, 3, 5, 6 i 7 są liczone. Punkt 1 lit. b (od 1.01.2027 r.),
+  4 i 8 są odmawiane z przepisem. Okres bez wpisów też jest odmową, bo
+  `LiczbaWierszy` musi być większe od zera.
+- Ponowne wygenerowanie tego samego okresu nadpisuje plik. Każdy zapis ma
+  wpis w dzienniku zdarzeń z SHA-256 pliku.
+- Strona KAS podaje, że struktury JPK_EWP obowiązują od 1.01.2026 dla
+  podatników PIT i ryczałtu. Czy ta ewidencja podlega obowiązkowi w tej postaci,
+  nie jest jeszcze potwierdzone u źródła. Program niczego nie wysyła.
+
 ### Podgląd pliku i UPO — `jpk.podglad`
 
 Czytelny podgląd z SAMEGO pliku, nie z bazy: to, co widać, jest dokładnie
@@ -120,6 +140,7 @@ użytkownika. Nic nie zapisuje.
 ### Polecenia CLI (zarejestrowane w `__main__.py`)
 
 ```
+python -m eliczydlo ryczalt jpk-ewp --od 2026-01-01 --do 2026-12-31
 python -m eliczydlo jpk pkpir --rok 2026
     Generuje JPK_PKPIR(3) za cały rok podatkowy 2026 z tabeli kpir_wpis
     (wymaga zapisanego remanentu początkowego i końcowego dla roku —

@@ -4071,7 +4071,7 @@ def zapisz_jpk_ewp(
         kontekst=kontekst,
         od=od,
         do=do,
-        data_wytworzenia=datetime.now(),
+        data_wytworzenia=datetime.now(UTC),
     )
 
 
