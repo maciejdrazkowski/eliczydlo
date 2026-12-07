@@ -10,7 +10,7 @@ liczone są RĘCZNIE w komentarzach, niezależnie od `jpk.dane`."""
 from __future__ import annotations
 
 import sqlite3
-from datetime import datetime
+from datetime import date, datetime
 from decimal import Decimal
 from pathlib import Path
 
@@ -388,3 +388,53 @@ def test_generacja_v7k_bez_profilu_obejmujacego_okres_odmawia(conn, cfg):
         uslugi_jpk.generuj_v7k(cfg, conn, "2026-10", kontekst=kontekst_testowy())
     assert "profil" in str(info.value).lower()
     assert _wiersz(conn, "2026-10") is None
+
+
+# --- ostrzeżenie 12 miesięcy (art. 99 ust. 3a pkt 1) -----------------------
+
+
+def _profil_od(conn, *, obowiazuje_od: date, status_vat: str = "czynny") -> None:
+    """Kwartalny profil od `obowiazuje_od`; do ostrzeżenia wystarczy wiersz profilu."""
+    from tests.conftest import oznacz_podmiot
+    from eliczydlo.podatki import profil as podatki_profil
+
+    oznacz_podmiot(conn)
+    podatki_profil.zapisz(
+        conn,
+        obowiazuje_od=obowiazuje_od,
+        forma_opodatkowania="liniowy",
+        status_vat=status_vat,
+        czestotliwosc_jpk="kwartalna",
+        kod_urzedu_skarbowego=_KOD_URZEDU_TESTOWY,
+        nazwa_urzedu="Urząd Skarbowy w Boleśawcu",
+        adres_urzedu="ul. Testowa 1, 00-001 Warszawa",
+    )
+
+
+def test_ostrzezenie_nie_pada_przy_rejestracji_przed_oknem_miesiecznym(conn):
+    """Rejestracja w tym samym miesiącu co 12 miesięcy przed kwartałem
+    (15.10.2025 wobec października 2026) leży POZA wyłączeniem: okno R..R+11
+    kończy się przed kwartałem. Porównanie dzienne dałoby tu fałszywe ostrzeżenie."""
+    _profil_od(conn, obowiazuje_od=date(2025, 10, 15))
+    assert v7k.ostrzezenie_kwartalne(conn, "2026-10", date(2025, 10, 15)) == ""
+
+
+def test_ostrzezenie_przy_rejestracji_w_oknie_12_miesiecy(conn):
+    _profil_od(conn, obowiazuje_od=date(2025, 11, 1))
+    tekst = v7k.ostrzezenie_kwartalne(conn, "2026-10", date(2025, 11, 1))
+    assert "12 miesięcy" in tekst
+    assert "2025-11-01" in tekst
+
+
+def test_ostrzezenie_przy_profilu_nieczynnym_nie_zwraca_pustego_napisu(conn):
+    """Profil nieczynny na początku kwartału: program nie wie, od kiedy podatnik jest
+    czynny, więc ma to powiedzieć wprost. Pusty napis oznaczałby "sprawdzono, jest w porządku"."""
+    _profil_od(conn, obowiazuje_od=date(2025, 1, 1), status_vat="niezarejestrowany")
+    tekst = v7k.ostrzezenie_kwartalne(conn, "2026-10", date(2025, 1, 1))
+    assert tekst != ""
+    assert "niezarejestrowany" in tekst
+
+
+def test_ostrzezenie_bez_profilu_mowi_o_profilu(conn):
+    tekst = v7k.ostrzezenie_kwartalne(conn, "2026-10", date(2025, 1, 1))
+    assert "żaden profil" in tekst

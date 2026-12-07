@@ -36,6 +36,7 @@ from pathlib import Path
 
 from lxml import etree
 
+from eliczydlo.bledy import PodatkiError
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core.transakcja import po_zatwierdzeniu, transakcja
 from eliczydlo.core.xsd import WalidatorXSD
@@ -87,32 +88,49 @@ def ostrzezenie_kwartalne(
     „mniej niż 12 miesięcy” jest OSTRZEŻENIEM do sprawdzenia w CEIDG/urzędzie,
     a nie odmową: odmowę programu stać tylko na to, co wie na pewno.
 
-    `od_dzialalnosci` przyjmowany dla zgodności sygnatury z
-    `podatki.profil.jpk_kwartalny`; ostrzeżenie liczy się od profilu, nie
-    od daty działalności, bo o rejestracji VAT mówi właśnie profil."""
+    `od_dzialalnosci` ogranicza dzień, od którego szukamy profilu: początek
+    kwartału, a gdy działalność zaczęła się później, dzień jej rozpoczęcia.
+    Rejestrację VAT mówi profil (deklaracja podatnika, nie dowód), więc
+    ostrzeżenie opiera się na nim."""
     rok, miesiac = int(okres[:4]), int(okres[5:7])
     pierwszy_miesiac_kwartalu = ((miesiac - 1) // 3) * 3 + 1
     pierwszy = date(rok, pierwszy_miesiac_kwartalu, 1)
+    dzien = max(pierwszy, od_dzialalnosci)
     try:
-        profil = podatki_profil.obowiazujacy(conn, pierwszy)
-    except podatki_profil.BrakProfiluError:
-        return ""
+        profil = podatki_profil.obowiazujacy(conn, dzien)
+    except PodatkiError as blad:
+        if blad.kod != "podatki.brak_profilu":
+            raise
+        return (
+            f"UWAGA: żaden profil podatkowy nie obejmuje dnia {dzien.isoformat()}, "
+            "więc program nie może sprawdzić, czy 12 miesięcy od rejestracji jako "
+            "czynny podatnik VAT minęło (art. 99 ust. 3a pkt 1 ustawy o VAT, t.j. "
+            "Dz.U. 2026 poz. 1263). Uzupełnij profil albo sprawdź datę rejestracji "
+            "w CEIDG lub w urzędzie skarbowym."
+        )
     if profil.status_vat != "czynny":
-        return ""
-    # 12 miesięcy PRZED pierwszym miesiącem kwartału: profil zaczynający się
-    # we wcześniejszym miesiącu (albo dokładnie wtedy) miał za sobą pełne
-    # 12 miesięcy na początek kwartału — tylko późniejsza rejestracja
-    # wchodzi w wyłączenie z ust. 3a pkt 1.
+        return (
+            f"UWAGA: profil obejmujący dzień {dzien.isoformat()} nie ma statusu "
+            f"czynnego podatnika VAT (status: {profil.status_vat}). Program nie wie, od "
+            "kiedy podatnik jest czynny, więc nie może sprawdzić, czy 12 miesięcy od "
+            "rejestracji (art. 99 ust. 3a pkt 1 ustawy o VAT, t.j. Dz.U. 2026 poz. 1263) "
+            "minęło. Sprawdź datę rejestracji w CEIDG albo w urzędzie skarbowym."
+        )
+    # Rejestracja liczy się od MIESIĄCA rejestracji: 12 miesięcy to miesiące
+    # R..R+11, więc wyłączenie nie dotyka kwartału, który zaczyna się co najmniej
+    # 12 miesięcy po miesiącu początku wiersza profilu. Porównanie dzienne byłoby
+    # błędne: rejestracja 15.10.2025 nie jest "przed" 1.10.2025 z punktu widzenia miesiąca.
     przed_12 = date(rok - 1, pierwszy_miesiac_kwartalu, 1)
-    if profil.obowiazuje_od <= przed_12:
+    if profil.obowiazuje_od.replace(day=1) <= przed_12:
         return ""
     return (
-        f"UWAGA: profil czynny zaczyna się {profil.obowiazuje_od.isoformat()}, czyli "
-        f"mniej niż 12 miesięcy przed pierwszym dniem kwartału ({pierwszy.isoformat()}). "
-        "Przepisów o kwartalnych okresach rozliczeniowych nie stosuje się do podatników "
-        "zarejestrowanych jako czynni VAT przez okres 12 miesięcy od miesiąca rejestracji "
-        "(art. 99 ust. 3a pkt 1 ustawy o VAT, t.j. Dz.U. 2026 poz. 1263). Sprawdź datę "
-        "rejestracji w CEIDG albo w urzędzie skarbowym, zanim złożysz deklaracje kwartalne."
+        f"UWAGA: wiersz profilu czynnego obejmujący dzień {dzien.isoformat()} zaczyna się "
+        f"{profil.obowiazuje_od.isoformat()}, czyli mniej niż 12 miesięcy przed pierwszym "
+        f"dniem kwartału ({pierwszy.isoformat()}). Profil to deklaracja podatnika, a nowy "
+        "wiersz profilu powstaje też przy zmianie profilu (np. urzędu), więc to może "
+        "nie być rejestracja VAT. Wyłączenie z art. 99 ust. 3a pkt 1 ustawy o VAT (t.j. "
+        "Dz.U. 2026 poz. 1263) sprawdź w CEIDG albo w urzędzie skarbowym, zanim złożysz "
+        "deklaracje kwartalne."
     )
 
 

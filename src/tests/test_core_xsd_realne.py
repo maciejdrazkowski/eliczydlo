@@ -30,6 +30,7 @@ SCHEMY = [
     "schemat_FA(3)_v1-0E.xsd",
     "upo-v4-3.xsd",
     "JPK_V7M(3)_schemat.xsd",
+    "JPK_V7K(3)_schemat.xsd",
     "JPK_PKPiR(3).xsd",
     "JPK_ST(1)_v1-2.xsd",
 ]

@@ -204,6 +204,96 @@ def test_plik_poza_schematem_odmawia_przed_wierszem_proby(tmp_path, conn, kontek
     assert conn.execute("SELECT COUNT(*) FROM jpk_v7m_wysylka").fetchone()[0] == 0
 
 
+# --- JPK_V7K (kwartalny): ta sama kompozycja co V7M, inne tabele --------------
+
+
+def _profil_v7k(conn: sqlite3.Connection, *, czestotliwosc: str) -> None:
+    from eliczydlo.podatki import profil as podatki_profil
+
+    podatki_profil.zapisz(
+        conn,
+        obowiazuje_od=date(2026, 7, 14),
+        forma_opodatkowania="liniowy",
+        status_vat="czynny",
+        czestotliwosc_jpk=czestotliwosc,
+        kod_urzedu_skarbowego="0202",
+        nazwa_urzedu="Urząd Skarbowy w Boleśawcu",
+        adres_urzedu="ul. Testowa 1, 00-001 Warszawa",
+    )
+
+
+def _wstaw_deklaracje_v7k(
+    conn: sqlite3.Connection, tmp_path: Path, okres: str, xml: bytes
+) -> Path:
+    sciezka_xml = tmp_path / f"JPK_V7K_{okres}.xml"
+    sciezka_xml.write_bytes(xml)
+    conn.execute(
+        "INSERT INTO jpk_v7k_deklaracja (okres, z_deklaracja, sciezka_xml, p_62_do_przeniesienia) "
+        "VALUES (?, 1, ?, '0')",
+        (okres, str(sciezka_xml)),
+    )
+    conn.commit()
+    return sciezka_xml
+
+
+def test_v7k_plik_poza_schematem_odmawia_przed_wierszem_proby(tmp_path, conn, kontekst):
+    """Plik JPK_V7K zmieniony po generowaniu nie idzie do urzędu. Odmowa stoi
+    po bramce metody, środowiska i trybu autoryzacji, a przed wierszem próby.
+    Test przechodzi te bramki, więc też dowodzi, że ich nazwy w `jpk.bramka`
+    i `jpk.szyfrowanie` istnieją: w tej gałęzi wołano nieistniejące nazwy i każda
+    wysyłka V7K kończyła się AttributeError, zanim doszła do XSD."""
+    cfg = _cfg(tmp_path)
+    _profil_v7k(conn, czestotliwosc="kwartalna")
+    _wstaw_deklaracje_v7k(conn, tmp_path, "2026-10", b"<JPK/>")
+
+    with pytest.raises(VatJpkError) as info:
+        uslugi_jpk.wyslij_v7k_i_zapisz(cfg, conn, "2026-10", srodowisko="test", kontekst=kontekst)
+
+    assert info.value.kod == "jpk.wysylka_plik_poza_schematem"
+    assert "JPK_V7K(3)" in str(info.value)
+    assert conn.execute("SELECT COUNT(*) FROM proba_wysylki_jpk_v7k").fetchone()[0] == 0
+    assert conn.execute("SELECT COUNT(*) FROM jpk_v7k_wysylka").fetchone()[0] == 0
+
+
+def test_v7k_metoda_miesieczna_odmawia_bez_wiersza_proby(tmp_path, conn, kontekst):
+    cfg = _cfg(tmp_path)
+    _profil_v7k(conn, czestotliwosc="miesieczna")
+    _wstaw_deklaracje_v7k(conn, tmp_path, "2026-10", b"<JPK/>")
+
+    with pytest.raises(VatJpkError) as info:
+        uslugi_jpk.wyslij_v7k_i_zapisz(cfg, conn, "2026-10", srodowisko="test", kontekst=kontekst)
+
+    assert info.value.kod == "jpk.v7k_metoda_miesieczna"
+    assert conn.execute("SELECT COUNT(*) FROM proba_wysylki_jpk_v7k").fetchone()[0] == 0
+
+
+def test_v7k_pelny_przeplyw_wygenerowany_plik_idzie_i_zapisuje_wynik(tmp_path, conn, kontekst):
+    """Generacja JPK_V7K i wysyłka tego samego pliku przez atrapę bramki: wynik
+    trafia do `jpk_v7k_wysylka`, a próba zamyka się w `proba_wysylki_jpk_v7k`."""
+    cfg = _cfg(tmp_path)
+    _profil_v7k(conn, czestotliwosc="kwartalna")
+    uslugi_jpk.generuj_v7k(cfg, conn, "2026-10", kontekst=kontekst)
+
+    with httpx.Client(transport=httpx.MockTransport(_mock_handler_sukces)) as client:
+        wynik = uslugi_jpk.wyslij_v7k_i_zapisz(
+            cfg, conn, "2026-10", srodowisko="test", client=client, kontekst=kontekst
+        )
+
+    assert wynik.okres == "2026-10"
+    assert wynik.status == "przetworzone"
+    assert wynik.wynik.numer_referencyjny == _REF
+    conn.row_factory = sqlite3.Row
+    wysylka = conn.execute(
+        "SELECT * FROM jpk_v7k_wysylka WHERE okres = ?", ("2026-10",)
+    ).fetchone()
+    assert wysylka["status"] == "przetworzone"
+    assert wysylka["numer_referencyjny"] == _REF
+    proba = conn.execute(
+        "SELECT * FROM proba_wysylki_jpk_v7k WHERE okres = ?", ("2026-10",)
+    ).fetchone()
+    assert proba["zakonczono_ts"] is not None
+
+
 # --- pełny przepływ ----------------------------------------------------------
 
 

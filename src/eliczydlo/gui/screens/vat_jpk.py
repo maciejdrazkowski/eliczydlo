@@ -257,6 +257,10 @@ class EkranVatJpk(QWidget):
         #: okres). Czytana razem z rejestrami, ustawiana w `_ustaw_metode`.
         self._kwartalna: bool | None = None
         self._ostatni_wynik_v7k: WynikGeneracjiV7K | None = None
+        #: Rodzaj ostatniego zlecenia JPK (podgląd albo wysyłka). Etykieta odpowiedzi
+        #: czyta TEN rodzaj, a nie `self._kwartalna`: metoda może się zmienić, zanim
+        #: odpowiedź wróci, i etykieta mówiłaby wtedy o innym pliku niż wysłany.
+        self._rodzaj_zlecenia: str = "JPK"
         #: Ostatni status VAT i dodatek metody — składane w
         #: `_przelicz_etykieta_status`, bo obie odpowiedzi idą osobnymi
         #: zleceniami i nadpisywałyby sobie nawzajem jedno pole.
@@ -659,6 +663,7 @@ class EkranVatJpk(QWidget):
             return
         self._przycisk_podglad_jpk.setEnabled(False)
         if self._kwartalna:
+            self._rodzaj_zlecenia = "JPK_V7K"
             self._kontekst.wyslij(
                 self._watek,
                 _POL_PODGLAD_JPK,
@@ -666,6 +671,7 @@ class EkranVatJpk(QWidget):
                 okres,
             )
             return
+        self._rodzaj_zlecenia = "JPK_V7M"
         self._kontekst.wyslij(
             self._watek, _POL_PODGLAD_JPK, polecenia.podglad_jpk_wygenerowanego, okres
         )
@@ -722,6 +728,17 @@ class EkranVatJpk(QWidget):
             bajty,
         )
 
+    def _brak_wygenerowanego_pliku(self, rodzaj: str) -> None:
+        """Klik „Wyślij” bez pliku dla bieżącej metody mówi, czego brakuje.
+        Przycisk zostaje aktywny po zmianie okresu, więc cicha odmowa byłaby
+        myląca: użytkownik nie wie, dlaczego nic się nie dzieje."""
+        QMessageBox.warning(
+            self,
+            "Brak wygenerowanego pliku",
+            f"Za ten okres nie ma wygenerowanego {rodzaj}. Najpierw wygeneruj go "
+            "przyciskiem „Generuj …” na tym ekranie.",
+        )
+
     def _wyslij(self) -> None:
         if self._kwartalna is None:
             QMessageBox.warning(
@@ -733,10 +750,9 @@ class EkranVatJpk(QWidget):
                 "„Profile podatkowe”).",
             )
             return
-        if self._ostatni_wynik_v7m is None:
-            return
         if self._kwartalna:
             if self._ostatni_wynik_v7k is None:
+                self._brak_wygenerowanego_pliku("JPK_V7K")
                 return
             # Deklaracja kwartalna: dialog pokazuje kwoty CAŁEGO kwartału
             # (kwartal_dane) — ale TYLKO dla pliku za miesiąc 3 kwartału.
@@ -757,6 +773,7 @@ class EkranVatJpk(QWidget):
             if dialog.exec() != PotwierdzenieWysylkiJPKDialog.DialogCode.Accepted:
                 return
             self._przycisk_wyslij.setEnabled(False)
+            self._rodzaj_zlecenia = "JPK_V7K"
             self._kontekst.wyslij(
                 self._watek,
                 _POL_WYSLIJ,
@@ -767,6 +784,9 @@ class EkranVatJpk(QWidget):
                 tryb_autoryzacji=dialog.tryb_autoryzacji(),
                 client=self._http_klient_testowy,
             )
+            return
+        if self._ostatni_wynik_v7m is None:
+            self._brak_wygenerowanego_pliku("JPK_V7M")
             return
         okres = self._ostatni_wynik_v7m.okres
         srodowisko = srodowisko_wysylki_jpk(self._cfg)
@@ -780,6 +800,7 @@ class EkranVatJpk(QWidget):
         if dialog.exec() != PotwierdzenieWysylkiJPKDialog.DialogCode.Accepted:
             return
         self._przycisk_wyslij.setEnabled(False)
+        self._rodzaj_zlecenia = "JPK_V7M"
         self._kontekst.wyslij(
             self._watek,
             _POL_WYSLIJ,
@@ -965,8 +986,9 @@ class EkranVatJpk(QWidget):
             self._ustaw_przyciski_generowania()
             if not isinstance(wynik, PodgladJPK):
                 return
-            rodzaj = "JPK_V7K" if self._kwartalna else "JPK_V7M"
-            PodgladJPKDialog(f"Podgląd {rodzaj}", wynik.tekst(), parent=self).exec()
+            PodgladJPKDialog(
+                f"Podgląd {self._rodzaj_zlecenia}", wynik.tekst(), parent=self
+            ).exec()
         elif id_polecenia == _POL_PODGLAD_UPO:
             self._ustaw_przyciski_generowania()
             if wynik is None:
@@ -990,9 +1012,8 @@ class EkranVatJpk(QWidget):
             self._wyczysc_stan_wysylki()
             if not isinstance(wynik, WynikWysylkiIZapisu):
                 return
-            rodzaj = "JPK_V7K" if self._kwartalna else "JPK_V7M"
             tekst = (
-                f"Wysłano {rodzaj} za {wynik.okres} — numer referencyjny: "
+                f"Wysłano {self._rodzaj_zlecenia} za {wynik.okres} — numer referencyjny: "
                 f"{wynik.wynik.numer_referencyjny}, status: {wynik.status}"
             )
             if wynik.sciezka_upo:

@@ -2695,8 +2695,16 @@ def _polecenie_jpk_v7k(args: argparse.Namespace) -> int:
         print(f"BŁĄD KONFIGURACJI: {e}")
         conn.close()
         return 1
+    except VatJpkError as e:
+        # Odmowa metody (brak profilu, profil miesięczny): komunikat dla człowieka,
+        # nic nie zapisane.
+        print(f"BŁĄD (JPK): {e}")
+        conn.close()
+        return 1
 
     print(f"JPK_V7K za {wynik.okres} zapisany: {wynik.sciezka_xml}")
+    if wynik.ostrzezenie:
+        print(wynik.ostrzezenie)
     print(
         f"  kwartał {wynik.kwartal}; deklaracja w pliku: "
         + ("tak (ostatni miesiąc kwartału)" if wynik.z_deklaracja else "nie (plik z samą ewidencją)")
@@ -2790,7 +2798,6 @@ def _polecenie_jpk_wyslij(args: argparse.Namespace) -> int:
 
 
 def _polecenie_jpk_wyslij_v7k(args: argparse.Namespace) -> int:
-    from eliczydlo.jpk import bramka as jpk_bramka
     from eliczydlo.uslugi import jpk as uslugi_jpk
 
     cfg, conn = _otworz_baze(args)
@@ -2812,26 +2819,17 @@ def _polecenie_jpk_wyslij_v7k(args: argparse.Namespace) -> int:
             srodowisko=srodowisko,
             tryb_autoryzacji=args.tryb_autoryzacji,
         )
-    except uslugi_jpk.BrakWygenerowanegoJPKError as e:
-        print(f"BŁĄD: {e}")
-        conn.close()
-        return 1
-    except jpk_bramka.WysylkaProdukcyjnaNiedostepnaError as e:
-        # Osobno od `BŁĄD (e-bramka)`: to nie jest usterka wysyłki, tylko
-        # świadoma odmowa. Etykieta ma tego nie zacierać.
-        print(f"WYSYŁKA NIEDOSTĘPNA: {e}")
-        conn.close()
-        return 1
-    except uslugi_jpk.NierozstrzygnietaWysylkaJPKError as e:
-        print(f"BŁĄD: {e}")
+    except VatJpkError as e:
+        if e.kod == "jpk.bramka":
+            print(f"BŁĄD (e-bramka): {e}")
+        elif e.kod == "jpk.wysylka_plik_poza_schematem":
+            print(f"BŁĄD (JPK): {e}")
+        else:
+            print(f"BŁĄD: {e}")
         conn.close()
         return 1
     except KonfiguracjaError as e:
         print(f"BŁĄD KONFIGURACJI: {e}")
-        conn.close()
-        return 1
-    except jpk_bramka.BramkaJPKError as e:
-        print(f"BŁĄD (e-bramka): {e}")
         conn.close()
         return 1
 
