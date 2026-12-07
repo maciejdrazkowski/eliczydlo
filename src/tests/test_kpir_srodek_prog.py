@@ -183,7 +183,8 @@ def test_srodek_bez_flagi_nie_zmienia_kosztu_powyzej_progu(conn, cfg):
     assert _kol13(conn, f) == Decimal("20000.00")
 
 
-def test_srodek_powyzej_progu_rejestr_vat_zostaje_bez_zmian(conn, cfg):
+def test_srodek_netto_nie_wchodzi_do_kpir_jako_koszt(conn, cfg):
+    # Ten sam test co w origin/reguly-zakupu (dawniej xfail): netto 20 000 zł, pełne odliczenie.
     f = _faktura(conn, nr="P3", netto="20000.00", vat="4600.00")
     _ksieguj(conn, cfg, f, srodek=True)
     assert _kol13(conn, f) == Decimal("0")
