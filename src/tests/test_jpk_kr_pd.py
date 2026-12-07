@@ -15,6 +15,7 @@ from decimal import Decimal
 from eliczydlo.core.config import SCHEMATY_XSD_DOMYSLNE
 from eliczydlo.core.xsd import WalidatorXSD
 from eliczydlo.jpk import kr_pd
+from eliczydlo.podatki import cit as podatki_cit
 from tests.conftest import NIP_TESTOWY
 
 SCHEMAT = SCHEMATY_XSD_DOMYSLNE / kr_pd.NAZWA_SCHEMATU
@@ -118,6 +119,21 @@ def test_podglad_czyta_te_same_liczby_co_dane():
     assert podglad.suma_z_7 == Decimal("123.00")
     assert podglad.kod_urzedu == "2213"
     assert podglad.niezgodnosci == ()
+
+
+def test_kazdy_rodzaj_roznicy_ma_pole_rpd():
+    # Każdy rodzaj z katalogu CIT, poza amortyzacją (ta idzie po kierunku),
+    # musi mieć pole RPD, a korekta z ewidencji musi dać pole, a nie wyjątek.
+    katalog = set(podatki_cit.RODZAJE_ROZNIC) - {podatki_cit.RODZAJ_AMORTYZACJA}
+    assert set(kr_pd.POLE_RODZAJU_ROZNICY) == katalog
+    for rodzaj, pole in kr_pd.POLE_RODZAJU_ROZNICY.items():
+        assert kr_pd._pole_korekty(rodzaj, "zwieksza") == pole
+        assert kr_pd._pole_korekty(rodzaj, "zmniejsza") == pole
+
+
+def test_amortyzacja_idzie_po_kierunku_do_k5_albo_k8():
+    assert kr_pd._pole_korekty(podatki_cit.RODZAJ_AMORTYZACJA, "zwieksza") == "K_5"
+    assert kr_pd._pole_korekty(podatki_cit.RODZAJ_AMORTYZACJA, "zmniejsza") == "K_8"
 
 
 def test_rozjazd_dziennika_i_zois_trafia_do_niezgodnosci_podgladu():

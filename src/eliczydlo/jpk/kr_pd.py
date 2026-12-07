@@ -283,7 +283,7 @@ def _numer_nadrzedny_do_zois(numer: str, nadrzedne: str | None) -> str:
 def _pole_korekty(rodzaj: str, kierunek: str) -> str:
     if rodzaj == podatki_cit.RODZAJ_AMORTYZACJA:
         return "K_5" if kierunek == "zwieksza" else "K_8"
-    return POLE_RODZAJU_ROZNIC[rodzaj]
+    return POLE_RODZAJU_ROZNICY[rodzaj]
 
 
 def _odmow(komunikat: str, kod: str) -> KsiegiError:
