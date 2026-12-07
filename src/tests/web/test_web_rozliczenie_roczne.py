@@ -308,7 +308,7 @@ def test_dodanie_straty_z_zeznania_zapisuje_wiersz_i_dziennik(klient, konto, zeg
     assert odp.status_code == 200, odp.text
     assert "Zapisano stratę" in odp.text
     wiersz = baza_ksiegowa.execute("SELECT rok_powstania, kwota, pochodzenie FROM strata_z_lat").fetchone()
-    assert wiersz == (2025, "100000.00", "reczne")
+    assert tuple(wiersz) == (2025, "100000.00", "reczne")
     assert liczba(baza_ksiegowa, "SELECT count(*) FROM dziennik_zdarzen") > przed
 
 
@@ -322,7 +322,7 @@ def test_wyliczenie_straty_z_ksiag_zapisuje_strate_z_dochodu_ujemnego(
                   rok_powstania=str(ROK), odliczono_przed="0")
     assert odp.status_code == 200, odp.text
     wiersz = baza_ksiegowa.execute("SELECT rok_powstania, kwota, pochodzenie FROM strata_z_lat").fetchone()
-    assert wiersz == (ROK, "100.00", "ksiegi")
+    assert tuple(wiersz) == (ROK, "100.00", "ksiegi")
 
 
 @pokrywa_mutacje("odlicz_strate")
@@ -338,14 +338,14 @@ def test_odliczenie_ponad_polowe_odmowa_bez_zapisu_a_w_granicy_zapisuje(
 
     zle = _straty(klient, csrf, "odlicz", "token-straty-odlicz-zle-0123456789abcdef",
                   strata=str(strata_id), kwota="60000,00", jednorazowe="")
-    assert "najwyżej 50000.00 zł" in zle.text
+    assert "najwyżej 50000,00 zł" in zle.text
     assert liczba(baza_ksiegowa, "SELECT count(*) FROM strata_odliczenie") == 0
 
     dobre = _straty(klient, csrf, "odlicz", "token-straty-odlicz-dobre-0123456789abcdef",
                     strata=str(strata_id), kwota="50000,00", jednorazowe="")
     assert dobre.status_code == 200, dobre.text
     wiersz = baza_ksiegowa.execute("SELECT strata_id, rok, kwota, jednorazowe FROM strata_odliczenie").fetchone()
-    assert wiersz == (strata_id, ROK, "50000.00", 0)
+    assert tuple(wiersz) == (strata_id, ROK, "50000.00", 0)
 
 
 @pokrywa_mutacje("usun_odliczenie_straty")

@@ -73,6 +73,10 @@ _HISTORIA = (
 )
 _TYLKO_OKNO: dict[Klucz, str] = {
     ("eliczydlo.core.kwoty", "formatuj_procent"): _POMOCNIK,
+    ("eliczydlo.uslugi.straty", "wiersze_roku"): (
+        "zestawienie wierszy strat dla okna i strony, złożone z `lista_strat` i "
+        "`maks_dla_roku`; tylko odczyt, bez skutku"
+    ),
     ("eliczydlo.core.stop_9a", "sprawdz"): (
         "ostrzeżenie art. 9a w ekranie potwierdzenia faktury; `faktury wystaw` "
         "woła ten sam test przy wystawieniu (`uslugi.faktury`) i odmawia bez "

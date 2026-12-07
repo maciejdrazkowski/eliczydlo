@@ -49,6 +49,7 @@ from datetime import date
 from decimal import Decimal
 
 from eliczydlo.bledy import PodatkiError
+from eliczydlo.core.kwoty import formatuj_kwote
 from eliczydlo.kpir import zamkniecie_roku as kpir_zamkniecie_roku
 from eliczydlo.podatki import rejestr_regul
 
@@ -131,10 +132,6 @@ def _reguly(rok_odliczenia: int) -> tuple[Decimal, Decimal, int]:
     limit = rejestr_regul.wartosc(rejestr_regul.PIT_STRATA_LIMIT_JEDNORAZOWY, dzien)
     lata = int(rejestr_regul.wartosc(rejestr_regul.PIT_STRATA_LATA, dzien))
     return udzial, limit, lata
-
-
-def _grosze(kwota: Decimal) -> str:
-    return f"{kwota:.2f}"
 
 
 def _w_oknie(strata: Strata, rok: int) -> bool:
@@ -264,7 +261,7 @@ def sprawdz_odliczenia(strata: Strata, odliczenia: Sequence[Odliczenie]) -> None
             dopuszczalne = min(limit, strata.kwota - strata.odliczono_przed_programem - inne)
             if o.kwota > dopuszczalne:
                 raise PodatkiError(
-                    f"Odliczenie jednorazowe za {o.rok} rok: najwyżej {_grosze(dopuszczalne)} zł "
+                    f"Odliczenie jednorazowe za {o.rok} rok: najwyżej {formatuj_kwote(dopuszczalne)} zł "
                     "(limit 5 000 000 zł i nieodliczona część straty).",
                     kod="podatki.strata_limit_jednorazowy",
                 )
@@ -272,15 +269,15 @@ def sprawdz_odliczenia(strata: Strata, odliczenia: Sequence[Odliczenie]) -> None
             dopuszczalne = strata.kwota * udzial
             if o.kwota > dopuszczalne:
                 raise PodatkiError(
-                    f"Odliczenie za {o.rok} rok: najwyżej {_grosze(dopuszczalne)} zł, czyli 50% straty "
+                    f"Odliczenie za {o.rok} rok: najwyżej {formatuj_kwote(dopuszczalne)} zł, czyli 50% straty "
                     f"z {strata.rok_powstania} (art. 9 ust. 3 pkt 1 i 2).",
                     kod="podatki.strata_limit_udzialu",
                 )
         suma += o.kwota
     if suma > strata.kwota:
         raise PodatkiError(
-            f"Odliczenia razem ({_grosze(suma)} zł, z kwotą odliczoną przed rokiem programu) przekraczają "
-            f"stratę z {strata.rok_powstania} ({_grosze(strata.kwota)} zł).",
+            f"Odliczenia razem ({formatuj_kwote(suma)} zł, z kwotą odliczoną przed rokiem programu) przekraczają "
+            f"stratę z {strata.rok_powstania} ({formatuj_kwote(strata.kwota)} zł).",
             kod="podatki.strata_suma_przekracza",
         )
 
@@ -343,8 +340,8 @@ def odliczone_w_roku(conn: sqlite3.Connection, rok: int) -> Decimal:
     dochod = dochod_zrodla_roku(conn, rok)
     if suma > dochod:
         raise PodatkiError(
-            f"Odliczenia straty za {rok} rok ({_grosze(suma)} zł) przekraczają dochód roku ze źródła "
-            f"({_grosze(dochod)} zł). Odliczenie nie może obniżyć dochodu poniżej zera (art. 9 ust. 3).",
+            f"Odliczenia straty za {rok} rok ({formatuj_kwote(suma)} zł) przekraczają dochód roku ze źródła "
+            f"({formatuj_kwote(dochod)} zł). Odliczenie nie może obniżyć dochodu poniżej zera (art. 9 ust. 3).",
             kod="podatki.strata_przekracza_dochod",
         )
     return suma

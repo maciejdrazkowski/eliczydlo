@@ -7809,11 +7809,11 @@ def _polecenie_pit37_lista(args: argparse.Namespace) -> int:
 def _polecenie_straty_lista(args: argparse.Namespace) -> int:
     from eliczydlo.bledy import BladProgramuError
     from eliczydlo.core.kwoty import formatuj_kwote
-    from eliczydlo.klienci import polecenia
+    from eliczydlo.uslugi import straty as uslugi_straty
 
     cfg, conn = _otworz_baze(args)
     try:
-        stany = polecenia.pobierz_straty(cfg, conn, kontekst=_kontekst(cfg, "straty lista"))
+        stany = uslugi_straty.lista_strat(cfg, conn)
     except BladProgramuError as e:
         print(f"BŁĄD: {e}")
         return 1
@@ -7839,18 +7839,18 @@ def _polecenie_straty_lista(args: argparse.Namespace) -> int:
 
 def _polecenie_straty_dodaj(args: argparse.Namespace) -> int:
     from eliczydlo.bledy import BladProgramuError
-    from eliczydlo.klienci import polecenia
+    from eliczydlo.uslugi import straty as uslugi_straty
 
     cfg, conn = _otworz_baze(args)
     try:
-        id_nowy = polecenia.dodaj_strate(
+        id_nowy = uslugi_straty.dodaj_strate(
             cfg,
             conn,
-            rok_powstania=args.rok_powstania,
-            kwota=args.kwota,
-            odliczono_przed=args.odliczono_przed,
-            uwagi=args.uwagi,
             kontekst=_kontekst(cfg, f"straty dodaj {args.rok_powstania}"),
+            rok_powstania=args.rok_powstania,
+            kwota_tekst=args.kwota,
+            odliczono_przed_tekst=args.odliczono_przed,
+            uwagi=args.uwagi,
         )
     except BladProgramuError as e:
         print(f"BŁĄD: {e}")
@@ -7863,16 +7863,16 @@ def _polecenie_straty_dodaj(args: argparse.Namespace) -> int:
 
 def _polecenie_straty_z_ksiag(args: argparse.Namespace) -> int:
     from eliczydlo.bledy import BladProgramuError
-    from eliczydlo.klienci import polecenia
+    from eliczydlo.uslugi import straty as uslugi_straty
 
     cfg, conn = _otworz_baze(args)
     try:
-        id_nowy = polecenia.wylicz_strate_z_ksiag(
+        id_nowy = uslugi_straty.wylicz_z_ksiag(
             cfg,
             conn,
-            rok_powstania=args.rok_powstania,
-            odliczono_przed=args.odliczono_przed,
             kontekst=_kontekst(cfg, f"straty z-ksiag {args.rok_powstania}"),
+            rok_powstania=args.rok_powstania,
+            odliczono_przed_tekst=args.odliczono_przed,
         )
     except BladProgramuError as e:
         print(f"BŁĄD: {e}")
@@ -7885,18 +7885,18 @@ def _polecenie_straty_z_ksiag(args: argparse.Namespace) -> int:
 
 def _polecenie_straty_odlicz(args: argparse.Namespace) -> int:
     from eliczydlo.bledy import BladProgramuError
-    from eliczydlo.klienci import polecenia
+    from eliczydlo.uslugi import straty as uslugi_straty
 
     cfg, conn = _otworz_baze(args)
     try:
-        id_nowy = polecenia.odlicz_strate(
+        id_nowy = uslugi_straty.odlicz(
             cfg,
             conn,
+            kontekst=_kontekst(cfg, f"straty odlicz {args.strata} {args.rok}"),
             strata_id=args.strata,
             rok=args.rok,
-            kwota=args.kwota,
+            kwota_tekst=args.kwota,
             jednorazowe=args.jednorazowe,
-            kontekst=_kontekst(cfg, f"straty odlicz {args.strata} {args.rok}"),
         )
     except BladProgramuError as e:
         print(f"BŁĄD: {e}")
@@ -7910,17 +7910,16 @@ def _polecenie_straty_odlicz(args: argparse.Namespace) -> int:
 def _polecenie_straty_maks(args: argparse.Namespace) -> int:
     from eliczydlo.bledy import BladProgramuError
     from eliczydlo.core.kwoty import formatuj_kwote
-    from eliczydlo.klienci import polecenia
+    from eliczydlo.uslugi import straty as uslugi_straty
 
     cfg, conn = _otworz_baze(args)
     try:
-        kwota = polecenia.maks_odliczenie_straty(
+        kwota = uslugi_straty.maks_dla_roku(
             cfg,
             conn,
             strata_id=args.strata,
             rok=args.rok,
             jednorazowe=args.jednorazowe,
-            kontekst=_kontekst(cfg, f"straty maks {args.strata} {args.rok}"),
         )
     except BladProgramuError as e:
         print(f"BŁĄD: {e}")
@@ -7933,12 +7932,15 @@ def _polecenie_straty_maks(args: argparse.Namespace) -> int:
 
 def _polecenie_straty_usun_odliczenie(args: argparse.Namespace) -> int:
     from eliczydlo.bledy import BladProgramuError
-    from eliczydlo.klienci import polecenia
+    from eliczydlo.uslugi import straty as uslugi_straty
 
     cfg, conn = _otworz_baze(args)
     try:
-        polecenia.usun_odliczenie_straty(
-            cfg, conn, odliczenie_id=args.id, kontekst=_kontekst(cfg, "straty usun-odliczenie")
+        uslugi_straty.usun_odliczenie(
+            cfg,
+            conn,
+            kontekst=_kontekst(cfg, "straty usun-odliczenie"),
+            odliczenie_id=args.id,
         )
     except BladProgramuError as e:
         print(f"BŁĄD: {e}")
@@ -7951,11 +7953,16 @@ def _polecenie_straty_usun_odliczenie(args: argparse.Namespace) -> int:
 
 def _polecenie_straty_usun(args: argparse.Namespace) -> int:
     from eliczydlo.bledy import BladProgramuError
-    from eliczydlo.klienci import polecenia
+    from eliczydlo.uslugi import straty as uslugi_straty
 
     cfg, conn = _otworz_baze(args)
     try:
-        polecenia.usun_strate(cfg, conn, strata_id=args.id, kontekst=_kontekst(cfg, "straty usun"))
+        uslugi_straty.usun_strate(
+            cfg,
+            conn,
+            kontekst=_kontekst(cfg, "straty usun"),
+            strata_id=args.id,
+        )
     except BladProgramuError as e:
         print(f"BŁĄD: {e}")
         return 1
@@ -11030,7 +11037,7 @@ def _uruchom(argv: list[str] | None = None) -> int:
     straty_odlicz.add_argument("--kwota", required=True)
     straty_odlicz.add_argument(
         "--jednorazowe", action="store_true",
-        help="odliczenie jednorazowe do 5 000 000 zł (art. 9 ust. 3 pkt 2), zamiast do 50%",
+        help="odliczenie jednorazowe do 5 000 000 zł (art. 9 ust. 3 pkt 2), zamiast do 50%%",
     )
     straty_maks = straty_sub.add_parser("maks", help="najwyższa kwota odliczenia straty za rok")
     straty_maks.add_argument("--strata", type=int, required=True)

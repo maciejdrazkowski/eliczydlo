@@ -61,7 +61,6 @@ if TYPE_CHECKING:
 
     import httpx
 
-    from eliczydlo.podatki.straty import StanStraty
     from eliczydlo.uslugi.straty import WierszStraty
 
     from eliczydlo.ksiegi.model import OkresObrotowy
@@ -4173,13 +4172,6 @@ def ostrzezenie_zmiany_srodowiska_ksef(stare: str, nowe: str) -> str | None:
 # sumę sprawdza `podatki.straty`, nie adapter.
 
 
-def pobierz_straty(
-    cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst
-) -> tuple[StanStraty, ...]:
-    """Ewidencja strat z odliczeniami i kwotą pozostałą do odliczenia."""
-    return uslugi_straty.lista_strat(cfg, conn)
-
-
 def pobierz_straty_na_rok(
     cfg: Konfiguracja, conn: sqlite3.Connection, *, rok: int, kontekst: Kontekst
 ) -> tuple[WierszStraty, ...]:
@@ -4246,21 +4238,6 @@ def odlicz_strate(
         rok=rok,
         kwota_tekst=kwota,
         jednorazowe=jednorazowe,
-    )
-
-
-def maks_odliczenie_straty(
-    cfg: Konfiguracja,
-    conn: sqlite3.Connection,
-    *,
-    strata_id: int,
-    rok: int,
-    jednorazowe: bool,
-    kontekst: Kontekst,
-) -> Decimal:
-    """Najwyższa kwota, którą wolno odliczyć za `rok` (podpowiedź przy wyborze)."""
-    return uslugi_straty.maks_dla_roku(
-        cfg, conn, strata_id=strata_id, rok=rok, jednorazowe=jednorazowe
     )
 
 
