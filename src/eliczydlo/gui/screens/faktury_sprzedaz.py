@@ -307,7 +307,7 @@ class EkranFakturySprzedazy(QWidget):
             self._pokaz_wynik_zadekretowania(wynik)
             self.odswiez()
         if id_polecenia == _POL_WEZWANIE_PRZYGOTUJ:
-            self._pokaz_wezwanie(wynik)  # type: ignore[arg-type]
+            self._pokaz_wezwanie(wynik)
         if id_polecenia == _POL_WEZWANIE_WYSTAW:
             self._pokaz_wynik_wezwania(wynik)
             # Wystawienie zostawia ślad w dzienniku, księgi zostawia w

@@ -70,6 +70,7 @@ from reportlab.platypus import (
     TableStyle,
 )
 
+from eliczydlo.bledy import FakturyError
 from eliczydlo.core.kwoty import kwota_slownie
 from eliczydlo.podatki import rejestr_regul
 from eliczydlo.terminarz.swieta import swieta_ustawowe
@@ -402,6 +403,13 @@ def bloki_wezwania(dane: DaneWezwania) -> tuple[Blok, ...]:
         _odstep(4),
     ]
     if dane.rekompensata is not None:
+        # Rekompensata bez daty kursu nie powstaje (odmowa w usłudze), więc
+        # tu data jest zawsze znana; sprawdzenie zawęża typ, nie zmienia wyniku.
+        if dane.kurs_dzien is None:
+            raise FakturyError(
+                "Rekompensata bez dnia publikacji kursu NBP nie może trafić do dokumentu.",
+                kod="wezwanie.brak_dnia_kursu",
+            )
         bloki.append(_akapit(
             "zwykla",
             f"Rekompensata za koszty odzyskiwania należności: "

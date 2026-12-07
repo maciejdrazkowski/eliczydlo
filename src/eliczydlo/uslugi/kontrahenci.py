@@ -619,12 +619,13 @@ def _najnowsze_sprawdzenie(
     poprzednie = conn.row_factory
     conn.row_factory = sqlite3.Row
     try:
-        return conn.execute(
+        wiersz: sqlite3.Row | None = conn.execute(
             "SELECT przypisany FROM weryfikacja_rachunku "
             "WHERE nip = ? AND rachunek_znormalizowany = ? "
             "ORDER BY data_sprawdzenia DESC, id DESC LIMIT 1",
             (nip, rachunek),
         ).fetchone()
+        return wiersz
     finally:
         conn.row_factory = poprzednie
 

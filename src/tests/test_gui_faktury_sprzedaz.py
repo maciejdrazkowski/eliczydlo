@@ -1378,10 +1378,17 @@ def test_wezwanie_z_okna_zapisuje_pdf_i_wpis_dziennika(
     _odswiez_i_poczekaj(qtbot, pomost_zadan, ekran)
     ekran._tabela.selectRow(0)
 
+    zaznaczenie_przy_exec: list[object] = []
+
+    def _exec_zapamietaj_zaznaczenie(self):
+        # Diagnostyka: czy zaznaczenie przeżyło do otwarcia dialogu.
+        zaznaczenie_przy_exec.append(ekran._zaznaczony_wiersz())
+        return QDialog.DialogCode.Accepted
+
     monkeypatch.setattr(
         ekran_modul.WezwanieDoZaplatyDialog,
         "exec",
-        lambda self: QDialog.DialogCode.Accepted,
+        _exec_zapamietaj_zaznaczenie,
     )
     monkeypatch.setattr(
         ekran_modul.WezwanieDoZaplatyDialog,
@@ -1405,6 +1412,7 @@ def test_wezwanie_z_okna_zapisuje_pdf_i_wpis_dziennika(
 
     with pomost_zadan.czekaj_na(qtbot, "faktury_sprzedazy_wezwanie_wystaw"):
         ekran._przycisk_wezwanie.click()
+    assert zaznaczenie_przy_exec[0] is not None
 
     katalog = cfg.sciezka("biezace") / "2026" / "wezwania"
     # Dokument nosi dzień wystawienia (dziś), nie dzień naliczenia odsetek.

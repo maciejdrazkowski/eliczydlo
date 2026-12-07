@@ -411,8 +411,14 @@ def wystaw(
         dzien_kursu: date | None = None
         if kurs_rekompensaty is not None:
             kurs, tabela_nbp, dzien_kursu = kurs_rekompensaty
+            if dane.termin_platnosci is None:
+                # `_propozycja` odmawia wcześniej; ta gałąź zawęża typ dla mypy.
+                raise FakturyError(
+                    f"Faktura {propozycja.numer} nie ma terminu płatności.",
+                    kod="wezwanie.brak_terminu",
+                )
             wlasciwy = wezwanie.dzien_kursu_wezwania(dane.termin_platnosci)
-            if dzien_kursu != wlasciwy:
+            if dzien_kursu is None or dzien_kursu != wlasciwy:
                 raise NieprawidloweDaneError(
                     f"Data publikacji tabeli NBP {dzien_kursu.isoformat()} nie jest "
                     "dniem z art. 10 ust. 1a dla tego wezwania: kurs trzeba wziąć "
@@ -525,7 +531,7 @@ def opis_wyniku(wynik: WynikWezwania) -> str:
         (
             f"Rekompensata: {formatuj_kwote(wynik.rekompensata)} zł "
             f"(kurs {wynik.kurs}, tabela {wynik.kurs_tabela} z dnia "
-            f"{wynik.kurs_dzien.isoformat()})."
+            f"{wynik.kurs_dzien.isoformat() if wynik.kurs_dzien else ''})."
             if wynik.rekompensata is not None
             else "Bez rekompensaty za koszty odzyskiwania należności."
         ),
