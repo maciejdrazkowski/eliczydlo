@@ -8543,6 +8543,8 @@ def _polecenie_place_umowa_dodaj(args: argparse.Namespace) -> int:
             pit2=args.pit2 == "tak",
             ppk=args.ppk,
             dobrowolne_chorobowe=args.chorobowe,
+            oswiadczenie=args.oswiadczenie,
+            oswiadczenie_data_tekst=args.oswiadczenie_data,
         )
     except NieprawidloweDaneError as e:
         print(f"ODMOWA: {e}")
