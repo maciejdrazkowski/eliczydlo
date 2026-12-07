@@ -411,6 +411,19 @@ def test_faktura_w_walucie_obcej_nie_daje_pewnego_vat(tmp_path, conn):
     assert dane.razem.status == "nieznana"
 
 
+def test_miesiac_bez_wplat_klientow_ma_uwage_o_imporcie_wyciagu(tmp_path, conn):
+    """Brak wpłat w miesiącu może znaczyć, że wyciąg nie został zaimportowany. Zero VAT-u
+    z wyciągów nie jest wtedy faktem, więc uwaga każe sprawdzić import."""
+    cfg = _cfg(tmp_path)
+    zapisz_profil(conn)
+    zaksieguj_marzec(conn)
+    conn.commit()
+
+    dane = uslugi_ile_odlozyc.ile_odlozyc(cfg, conn, "2026-03", dzisiaj=_DZISIAJ)
+
+    assert any(u.startswith("Brak wpłat klientów w tym miesiącu") for u in dane.uwagi)
+
+
 def test_wplyw_dopasowany_do_faktury_zakupu_nie_zgasza_razem(tmp_path, conn):
     """Zwrot od dostawcy dopasowany do FAKTURY ZAKUPU (`faktura_zakupu_id`) nie jest
     wpłatą klienta. Bez wyłączenia dałby wiersz bez faktury sprzedaży i
