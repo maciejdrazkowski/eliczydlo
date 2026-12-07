@@ -241,6 +241,17 @@ def test_odmowy_nie_zostawiaja_zadnego_wiersza(conn, kontekst, tmp_path, opis, a
     assert _stan(conn) == przed, opis
 
 
+def test_kod_z_innego_rodzaju_odmawia_komunikatem_uslugi(conn, kontekst, tmp_path):
+    # Odmowa ma pochodzić od usługi (kod „place.kod”), a nie od CHECK w bazie,
+    # który zamieniłby ją w ogólne „Baza odrzuciła umowę”.
+    cfg = _cfg(tmp_path)
+    przed = _stan(conn)
+    with pytest.raises(NieprawidloweDaneError, match="nie pasuje do rodzaju") as blad:
+        _umowa(cfg, conn, kontekst, rodzaj="umowa_zlecenia", kup="procent20", kod_tytulu="011000")
+    assert blad.value.kod == "place.kod"
+    assert _stan(conn) == przed
+
+
 def test_powolanie_w_jednoosobowej_dzialalnosci_odmowa(conn, kontekst, tmp_path):
     cfg = _cfg(tmp_path, forma="jdg")
     przed = _stan(conn)
