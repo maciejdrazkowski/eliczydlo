@@ -458,11 +458,15 @@ REGULY: tuple[Regula, ...] = (
         obowiazuje_od=date(2019, 1, 1),
         obowiazuje_do=None,
         zrodlo=(
-            "art. 30h ust. 1 i 2 ustawy o PIT (t.j. Dz.U. 2026 poz. 592) — "
-            "danina solidarnościowa liczona jest od nadwyżki podstawy ponad "
-            "1 000 000 zł, próg niezmieniony od wprowadzenia przepisu "
-            "(dodany ustawą z 23.10.2018 r., Dz.U. 2018 poz. 2192, do "
-            "dochodów od 1.01.2019 r.). Sprawdzone 06.12.2026"
+            "art. 30h ust. 1 i 2 ustawy o PIT: do daniny za rok 2026 ust. 2 w "
+            "brzmieniu t.j. Dz.U. 2026 poz. 592; od daniny za rok 2027 ust. 2 "
+            "w brzmieniu art. 1 pkt 14 lit. a ustawy z 5.11.2026 (Dz.U. 2026 "
+            "poz. 1585) i ust. 2a dodany lit. b tej ustawy, stosowane po raz "
+            "pierwszy do daniny z terminem zapłaty 2.05.2028, czyli za rok 2027 "
+            "(art. 4 ust. 1 pkt 4 tej ustawy). Próg 1 000 000 zł niezmieniony od "
+            "wprowadzenia przepisu (ustawa z 23.10.2018 r., Dz.U. 2018 poz. 2192, "
+            "do dochodów od 1.01.2019 r.). Sprawdzone 06.12.2026 (t.j. 592) "
+            "i 07.12.2026 (poz. 1585)"
         ),
         #: rozliczenie roczne z podstawy rocznej, żaden miesięczny
         # moduł jej nie liczy — patrz komentarz przy ZAKRES_ROCZNY wyżej.
@@ -474,10 +478,11 @@ REGULY: tuple[Regula, ...] = (
         obowiazuje_od=date(2019, 1, 1),
         obowiazuje_do=None,
         zrodlo=(
-            "art. 30h ust. 1 ustawy o PIT (t.j. Dz.U. 2026 poz. 592) — stawka "
+            "art. 30h ust. 1 ustawy o PIT (t.j. Dz.U. 2026 poz. 592): stawka "
             "4% podstawy obliczenia daniny solidarnościowej, niezmieniona "
-            "od wprowadzenia przepisu (dochody od 1.01.2019 r.). "
-            "Sprawdzone 06.12.2026"
+            "od wprowadzenia przepisu (dochody od 1.01.2019 r.); ustawa z "
+            "5.11.2026 (Dz.U. 2026 poz. 1585) nie zmienia ust. 1. "
+            "Sprawdzone 06.12.2026 (t.j. 592) i 07.12.2026 (poz. 1585)"
         ),
         zakres=ZAKRES_ROCZNY,
     ),

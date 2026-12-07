@@ -2,34 +2,52 @@
 4% nadwyżki podstawy ponad 1 000 000 zł, liczonej od SUMY dochodów
 opodatkowanych skalą (art. 27) i liniowo (art. 30c) razem w jednym roku.
 
-## Zakres: dwie kategorie z co najmniej czterech wymienionych w art. 30h ust. 2
+## Zakres: katalog z art. 30h ust. 2
 
-Ustawa liczy do podstawy KILKA kategorii dochodu (art. 30h ust. 2,
-sprawdzone na żywo, arslege.pl): skala — art. 27 ust. 1, 9 i
-9a (pkt 1), liniowy — art. 30c (pkt 2), kapitały pieniężne opodatkowane
-19% — art. 30b (pkt 3), zagraniczna jednostka kontrolowana — art. 30f
-(pkt 4) — plus kolejne kategorie dopisane późniejszymi nowelizacjami
-(m.in. waluty wirtualne), których treści ten program nie zweryfikował,
-bo są mu obojętne z tego samego powodu co pkt 3 i 4: nie prowadzi dla
-nich żadnej ewidencji. Program NIE prowadzi ewidencji kapitałów
-pieniężnych ani zagranicznych jednostek kontrolowanych (ani żadnej innej
-kategorii poza skalą i liniowym) — te kategorie są tu NIEOBECNE, nie
-zaokrąglone do zera. Podatnik, który miałby taki dochód, dostałby z tego
-modułu daninę ZANIŻONĄ — to jest świadomie nieusunięta luka schematu
-(ten sam kształt co "wpłacono VAT zawsze zero" w `uslugi.podatki
-.dane_platnosci` — program nie ma skąd wziąć danych, które nigdy nie
-wpłynęły), a nie przemilczenie: nazwana tutaj i w `formatuj_wydruk` niżej.
+Podstawa daniny to nadwyżka ponad próg sumy dochodów z katalogu art. 30h
+ust. 2 ustawy o PIT: dochodu skali (art. 27 ust. 1, 9 i 9a), podatku
+liniowego (art. 30c), kapitałów pieniężnych (art. 30b), zagranicznej
+jednostki kontrolowanej (art. 30f) oraz od daniny za rok 2027 także IP Box
+(art. 30ca ust. 3). Program liczy z tego katalogu dwie kategorie: skalę i
+liniowy. Pozostałych nie prowadzi w żadnej ewidencji, więc są w tym
+obliczeniu NIEOBECNE, nie zaokrąglone do zera. Podatnik, który takie
+dochody miał, dostanie daninę ZANIŻONĄ. Ta luka jest nazwana w
+`formatuj_wydruk`, a nie przemilczona.
 
-## Zakres: odliczenie składek społecznych (art. 30h ust. 3) NIE jest liczone
+Od daniny za rok 2027 katalog i ust. 2a pochodzą z ustawy z 5.11.2026
+(Dz.U. 2026 poz. 1585, art. 1 pkt 14 lit. a i b; art. 4 ust. 1 pkt 4: po
+raz pierwszy do daniny z terminem zapłaty 2.05.2028). Do daniny za rok 2026
+obowiązuje ust. 2 z t.j. Dz.U. 2026 poz. 592. Program nie odlicza niczego
+spoza katalogu, więc ust. 2a nie zmienia jego wyniku. Straty i IP Box
+zmieniają podstawę, a program ich nie ma (sekcje niżej).
 
-Ustawa pozwala pomniejszyć sumę dochodów o zapłacone, a nieodliczone przy
-liczeniu tamtych dochodów, składki na ubezpieczenia emerytalne i rentowe
-(art. 26 ust. 1 pkt 2 i 2a, art. 30c ust. 2 pkt 2 ustawy o PIT). Program
-NIE prowadzi ewidencji składek SPOŁECZNYCH w ogóle — `podatki.wplaty` i
-`podatki.skladka_roczna` znają wyłącznie składkę ZDROWOTNĄ (ZUS DRA),
-inny przepis i inna kwota. Pomijając to odliczenie, `wylicz` niżej
-liczy podstawę o tyle ZA WYSOKĄ, o ile podatnik faktycznie opłacił takie
-składki — nazwane w `formatuj_wydruk`, nie ukryte pod cichym zerem.
+## Zakres: odliczenia od dochodu (art. 30h ust. 2 pkt 1 lit. b i c)
+
+Składki społeczne z art. 26 ust. 1 pkt 2 i 2a program NIE ewidencjonuje.
+Składki społeczne z działalności są w programie zerem (stała
+`SKLADKI_SPOLECZNE_Z_DZIALALNOSCI` w modułach stawek), bo program liczy
+zbieg tytułów z umową o pracę (kod 05 10). Pomniejszenia o składki
+społeczne nie ma więc w liczbie wyjściowej.
+
+Składka zdrowotna z art. 30c ust. 2 pkt 2 odlicza się od dochodu
+liniowego, do limitu rocznego z rejestru reguł (14 100 zł za 2026,
+15 100 zł za 2027). To odliczenie robi `pit36l_roczny`. Program nie
+odlicza składki zdrowotnej od dochodu skali. Czy art. 30h ust. 2 pkt 1
+lit. c obejmuje ją także na skali, program nie rozstrzyga; przyjmuje, że
+nie, i mówi o tym w `formatuj_wydruk`.
+
+## Zakres: straty (art. 9), IP Box i ust. 2a
+
+Od daniny za rok 2027 straty z art. 9 pomniejszają podstawę wprost
+(art. 30h ust. 2 pkt 1 lit. a i pkt 2 w brzmieniu z Dz.U. 2026 poz.
+1585). Ust. 2a zamyka katalog pomniejszeń: nic spoza katalogu podstawy nie
+pomniejsza. Program nie ma ewidencji strat z lat ubiegłych, także dla
+PIT-36 i PIT-36L, więc straty nie pomniejszają podstawy w żadnym roku. Za
+rok 2026 dawne brzmienie ust. 2 strat nie wymienia; program nie rozstrzyga,
+czy odliczać je w tym roku.
+
+IP Box (art. 30ca ust. 3) wchodzi do podstawy od daniny za rok 2027.
+Program nie prowadzi IP Box, więc ten dochód jest w obliczeniu nieobecny.
 
 ## Rok o mieszanej formie — ZAŁOŻENIE Z TERMINEM WAŻNOŚCI
 
@@ -45,7 +63,7 @@ właśnie z tego powodu) i akceptuje dokładnie dwa wyniki: rok czysto
 'skala' albo czysto 'liniowy'.
 
 Danina solidarnościowa jest z definicji przepisu SUMĄ dochodu skali i
-liniowego (art. 30h ust. 2 pkt 1 i 2) — inaczej niż PIT-36/PIT-36L/
+liniowego (art. 30h ust. 2) — inaczej niż PIT-36/PIT-36L/
 składka roczna, którym mieszana forma wystarczy odrzucić raz na zawsze.
 DOPÓKI program wymusza jedną formę na rok (patrz `podatki.profil` —
 BAZA nawet nie ma dziś sposobu zapisania dwóch równoległych profili),
@@ -96,8 +114,8 @@ class DaninaSolidarnosciowa:
     forma: str
     #: `podstawa_opodatkowania` z `DaneRoczneP36`/`DaneRoczneP36L` tej
     #: formy — patrz "Rok o mieszanej formie" w docstringu modułu dla
-    #: uzasadnienia, dlaczego to dziś jest CAŁA suma z art. 30h ust. 2
-    #: pkt 1+2, nie jeden z dwóch składników.
+    #: uzasadnienia, dlaczego to dziś jest CAŁA suma z art. 30h ust. 2,
+    #: nie jeden z dwóch składników.
     podstawa_zrodlowa: Decimal
     prog: Decimal
     stawka: Decimal
@@ -244,20 +262,30 @@ DSF-1 do urzędu — poniższe dane służą do ręcznego przepisania.
 
 ## Zastrzeżenia — czego ta liczba NIE obejmuje
 
-Art. 30h ust. 2 sumuje do podstawy KILKA kategorii dochodu; program zna i
-sumuje wyłącznie DWIE — skalę (art. 27) i liniowy (art. 30c), bo tylko
-te dwie prowadzi w księdze. Kapitały pieniężne (art. 30b), dochód
-zagranicznej jednostki kontrolowanej (art. 30f) i pozostałe kategorie
-dopisane późniejszymi nowelizacjami NIE są tu uwzględnione — program nie
-ma o nich żadnej ewidencji. Kwota wyżej jest przez to ZANIŻONA, jeżeli
-podatnik miał którykolwiek z tych dochodów w tym roku.
+Podstawa to dochód ze skali albo z podatku liniowego. Na liniowym odlicza
+się składkę zdrowotną do limitu rocznego (art. 30c ust. 2 pkt 2). Poza tym
+program NIE ujmuje poniższego:
 
-Art. 30h ust. 3 pozwala pomniejszyć podstawę o zapłacone, a nieodliczone
-gdzie indziej, składki na ubezpieczenia emerytalne i rentowe (art. 26
-ust. 1 pkt 2 i 2a, art. 30c ust. 2 pkt 2 ustawy o PIT). Program NIE
-prowadzi ewidencji składek SPOŁECZNYCH (tylko zdrowotnej, ZUS DRA) — to
-odliczenie NIE jest tu zastosowane. Kwota wyżej jest przez to ZAWYŻONA o
-tyle, ile podatnik faktycznie zapłacił takich składek w tym roku.
+- Dochodu z kapitałów pieniężnych (art. 30b), z zagranicznej jednostki
+  kontrolowanej (art. 30f) i, od daniny za rok 2027, z IP Box
+  (art. 30ca ust. 3). Program nie prowadzi ewidencji tych dochodów. Kwota jest przez to
+  ZANIŻONA, jeżeli podatnik takie dochody miał.
+- Straty z art. 9. Od daniny za rok 2027 pomniejszają podstawę (art. 30h ust.
+  2 pkt 1 lit. a i pkt 2, brzmienie z Dz.U. 2026 poz. 1585). Program nie ma
+  ewidencji strat, więc kwota jest przez to ZAWYŻONA o pomniejszenie, którego
+  nie zna. Za rok 2026 dawne brzmienie ust. 2 strat nie wymienia; program nie
+  rozstrzyga, czy odliczać je w tym roku.
+- Składki społeczne z działalności (art. 26 ust. 1 pkt 2 i 2a). Program
+  przyjmuje je jako zero, bo przy zbiegu tytułów z umową o pracę ich nie ma.
+  W innej sytuacji kwota byłaby ZAWYŻONA.
+- Dochodu z umowy o pracę (PIT-11). Art. 27 ust. 1 obejmuje cały dochód skali,
+  także z umowy o pracę. Program tego dochodu nie sumuje, więc kwota jest
+  ZANIŻONA, jeżeli łączny dochód przekracza próg. Przy zbliżeniu do
+  1 000 000 zł daninę trzeba przeliczyć ręcznie, z pełnym dochodem.
+
+Składka zdrowotna na skali: program jej nie odlicza od podstawy daniny.
+Czy art. 30h ust. 2 pkt 1 lit. c obejmuje ją także na skali, program nie
+rozstrzyga; wynik zakłada, że nie.
 
 Rok musi mieć JEDNOLITĄ formę opodatkowania (skala ALBO liniowy) przez
 cały okres — silnik dziś nie umie rozdzielić roku mieszanego na dwa

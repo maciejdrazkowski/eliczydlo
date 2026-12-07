@@ -16,7 +16,7 @@ import pytest
 from eliczydlo.core import db
 from eliczydlo.kpir import model as kpir_model
 from eliczydlo.kpir import zamkniecie, zamkniecie_roku
-from eliczydlo.podatki import danina_solidarnosciowa, pit36_roczny, profil as podatki_profil, stawki
+from eliczydlo.podatki import danina_solidarnosciowa, pit36_roczny, profil as podatki_profil, stawki, wplaty
 from tests.conftest import zasiej_zbieg_tytulow
 
 
@@ -91,6 +91,20 @@ def _zamknij_rok(
     zamkniecie_roku.zapisz_remanent_koncowy(
         conn, rok=rok, data_spisu=date(rok, 12, 31), wartosc=Decimal(remanent_koncowy)
     )
+
+
+def _wplac_zdrowotna(conn: sqlite3.Connection, rok: int, kwota_miesieczna: str) -> None:
+    """Składka zdrowotna za każdy miesiąc roku, wpłacona 20. dnia tego
+    samego miesiąca. Wpłaty roku `rok` wchodzą do odliczenia tego roku
+    (składka zapłacona w roku podatkowym)."""
+    for m in range(1, 13):
+        wplaty.zapisz(
+            conn,
+            rodzaj=wplaty.RODZAJ_SKLADKA_ZDROWOTNA,
+            data_wplaty=date(rok, m, 20),
+            okres=f"{rok}-{m:02d}",
+            kwota=Decimal(kwota_miesieczna),
+        )
 
 
 # --- stan normalny: "nie należy się" -------------------------------------
@@ -214,7 +228,7 @@ def test_odmawia_dla_roku_o_formie_mieszanej(conn: sqlite3.Connection):
 
 def test_odmawia_dla_roku_na_ryczalcie(conn: sqlite3.Connection):
     """Forma JEDNOLITA przez cały rok, ale inna niż skala/liniowy — danina
-    sumuje tylko te dwie z definicji art. 30h ust. 2 pkt 1 i 2, więc
+    sumuje tylko te dwie z definicji art. 30h ust. 2, więc
     ryczałt odmawia dokładnie tak samo jak forma mieszana."""
     rok = 2026
     _profil(conn, forma_opodatkowania="ryczalt")
@@ -320,3 +334,89 @@ def test_danina_nalezna_nadwyzka_realistyczna_dokladna_kwota(conn: sqlite3.Conne
     # 1 450 000 x 4% = 58 000,00 dokładnie — żadnej cyfry po drugim
     # miejscu po przecinku, więc quantize niżej nie ma czego zaokrąglać.
     assert dane.danina_nalezna == Decimal("58000.00")
+
+
+# --- rok 2027: podstawa po Dz.U. 2026 poz. 1585 (art. 30h ust. 2 i 2a) ------
+
+
+def test_skala_2027_wplaty_zdrowotnej_nie_pomniejszaja_podstawy_daniny(conn: sqlite3.Connection):
+    """Od daniny za rok 2027 katalog pomniejszeń jest zamknięty (ust. 2a).
+    Składka zdrowotna z art. 30c ust. 2 pkt 2 dotyczy dochodu liniowego;
+    program jej na skali nie odlicza. Wpłacone 18 000 zł nie zmienia więc
+    podstawy 1 200 000 zł. Ręcznie: 1 200 000 - 1 000 000 = 200 000;
+    200 000 x 4% = 8 000,00. To założenie programu, zaznaczone w wydruku,
+    a nie wprost z przepisu."""
+    rok = 2027
+    _profil(conn, forma_opodatkowania="skala")
+    _remanent_poczatkowy(conn, rok)
+    _zaksieguj_przychod(conn, f"{rok}-01", "1200000.00", 1)
+    _zamknij_rok(conn, rok)
+    _wplac_zdrowotna(conn, rok, "1500.00")
+
+    dane = danina_solidarnosciowa.wylicz(conn, rok)
+
+    assert dane.forma == "skala"
+    assert dane.podstawa_zrodlowa == Decimal("1200000")
+    assert dane.nadwyzka == Decimal("200000")
+    assert dane.danina_nalezna == Decimal("8000.00")
+
+
+def test_liniowy_2026_odlicza_zdrowotna_tylko_do_limitu_art_30c_ust_2_pkt_2(conn: sqlite3.Connection):
+    """Składka zapłacona 18 000 zł, limit roczny 14 100 zł (rok 2026).
+    Ręcznie: podstawa 1 200 000 - 14 100 = 1 185 900; nadwyżka 185 900;
+    danina 185 900 x 4% = 7 436,00. Odliczenie całej wpłaty dałoby 7 280,00,
+    więc test rozstrzyga, że liczy się kwota odliczona, a nie zapłacona."""
+    rok = 2026
+    _profil(conn, forma_opodatkowania="liniowy")
+    _remanent_poczatkowy(conn, rok)
+    _zaksieguj_przychod(conn, f"{rok}-01", "1200000.00", 1)
+    _zamknij_rok(conn, rok)
+    _wplac_zdrowotna(conn, rok, "1500.00")
+
+    dane = danina_solidarnosciowa.wylicz(conn, rok)
+
+    assert dane.forma == "liniowy"
+    assert dane.podstawa_zrodlowa == Decimal("1185900")
+    assert dane.nadwyzka == Decimal("185900")
+    assert dane.danina_nalezna == Decimal("7436.00")
+
+
+def test_liniowy_2027_odlicza_zdrowotna_do_limitu_2027(conn: sqlite3.Connection):
+    """Ten sam scenariusz co dla 2026, limit roczny 15 100 zł z rejestru (2027).
+    Ręcznie: podstawa 1 200 000 - 15 100 = 1 184 900; nadwyżka 184 900;
+    danina 184 900 x 4% = 7 396,00."""
+    rok = 2027
+    _profil(conn, forma_opodatkowania="liniowy")
+    _remanent_poczatkowy(conn, rok)
+    _zaksieguj_przychod(conn, f"{rok}-01", "1200000.00", 1)
+    _zamknij_rok(conn, rok)
+    _wplac_zdrowotna(conn, rok, "1500.00")
+
+    dane = danina_solidarnosciowa.wylicz(conn, rok)
+
+    assert dane.forma == "liniowy"
+    assert dane.podstawa_zrodlowa == Decimal("1184900")
+    assert dane.nadwyzka == Decimal("184900")
+    assert dane.danina_nalezna == Decimal("7396.00")
+
+
+def test_wydruk_2027_nazywa_straty_ip_box_i_dochod_z_umowy_o_prace(conn: sqlite3.Connection):
+    """Pozycje, których program nie liczy, mają być w wydruku z kierunkiem
+    błędu, a nie cichym zerem. Stary akapit o składkach z art. 30h ust. 3
+    (zła numeracja) ma zniknąć."""
+    rok = 2027
+    _profil(conn, forma_opodatkowania="skala")
+    _remanent_poczatkowy(conn, rok)
+    _zaksieguj_przychod(conn, f"{rok}-01", "1200000.00", 1)
+    _zamknij_rok(conn, rok)
+
+    wydruk = danina_solidarnosciowa.formatuj_wydruk(
+        danina_solidarnosciowa.wylicz(conn, rok)
+    )
+
+    assert "Straty z art. 9" in wydruk
+    assert "art. 30ca ust. 3" in wydruk
+    assert "umowy o pracę" in wydruk
+    assert "ZAWYŻONA" in wydruk
+    assert "ZANIŻONA" in wydruk
+    assert "art. 30h ust. 3" not in wydruk

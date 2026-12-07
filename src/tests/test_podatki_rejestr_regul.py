@@ -136,6 +136,17 @@ def test_obowiazujace_i_wartosc_odkrywaja_danine_solidarnosciowa_automatycznie()
         rejestr_regul.PIT_DANINA_SOLIDARNOSCIOWA_PROG, dzien
     ) == Decimal("1000000")
 
+    # Grudzień 2027: `wylicz` czyta próg i stawkę daniny za 2027 na 1 grudnia
+    # roku. Okno bez końca obejmuje ten dzień; wycofanie wpisu albo zmiana
+    # wartości dla 2027 wyjdzie tutaj, a nie dopiero w liczbach daniny.
+    dzien_2027 = date(2027, 12, 1)
+    assert rejestr_regul.wartosc(
+        rejestr_regul.PIT_DANINA_SOLIDARNOSCIOWA_PROG, dzien_2027
+    ) == Decimal("1000000")
+    assert rejestr_regul.wartosc(
+        rejestr_regul.PIT_DANINA_SOLIDARNOSCIOWA_STAWKA, dzien_2027
+    ) == Decimal("0.04")
+
 
 def _regula_testowa(*, klucz: str, obowiazuje_od: date) -> rejestr_regul.Regula:
     return rejestr_regul.Regula(
