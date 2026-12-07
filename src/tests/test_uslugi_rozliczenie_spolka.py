@@ -578,7 +578,7 @@ def test_kwartalnik_spolki_w_sierpniu_bez_wiersza_vat_tylko_informacja(spolka_kw
 
     assert tuple(p.rodzaj for p in platnosci.pozycje) == (wplaty.RODZAJ_ZALICZKA_CIT,)
     # Dwa zdania: termin wpłaty za kwartał oraz ostrzeżenie o 12 miesiącach,
-    # bo profil czynny zaczyna się 1.01.2026, mniej niż 12 miesięcy przed 1.07.2026.
+    # bo profil czynny zaczyna się mniej niż 12 miesięcy przed pierwszym dniem kwartału.
     assert len(platnosci.informacje) == 2
     assert "26.10.2026" in platnosci.informacje[0]
     assert "JPK-V7K 26K03" in platnosci.informacje[0]

@@ -93,9 +93,38 @@ def test_widok_okresu_zgadza_sie_z_adapterem_a_wysylka_nie_dotyczy(klient, konto
     assert "Brak wpisów w rejestrze sprzedaży." in odp.text and "Brak wpisów w rejestrze zakupów." in odp.text
     assert "P_51 (do zapłaty)" in odp.text
     # Wprost „nie dotyczy”, bez formularza i bez przycisku wysyłki.
-    assert "Wysyłka JPK_V7M nie dotyczy tej firmy" in odp.text
+    assert podatki_profil.TEKST_VAT_NIE_DOTYCZY in odp.text
     assert "/vat-jpk/wyslij" not in odp.text
     assert "WYSLIJ JPK" not in odp.text
+
+
+@pytest.mark.parametrize("status_vat", ["zwolniony", "niezarejestrowany"])
+def test_strona_zwolnionego_i_niezarejestrowanego_obie_karty_mowia_vat_nie_dotyczy(
+    klient, konto, zegar, ustawienia, baza_ksiegowa, status_vat
+):
+    """Okres z profilem `zwolniony` albo `niezarejestrowany`: lewa karta (JPK za okres) i
+    prawa (wysyłka) mówią to samo zdaniem z `TEKST_VAT_NIE_DOTYCZY`, czyli tym, które
+    pokazuje okno. Żadna nie twierdzi, że metoda jest nieznana ani że profilu brak."""
+    zaloguj(klient, zegar)
+    podatki_profil.zapisz(
+        baza_ksiegowa,
+        obowiazuje_od=date(2026, 1, 1),
+        status_vat=status_vat,
+        forma_opodatkowania="liniowy",
+        czestotliwosc_jpk="miesieczna",
+        kod_urzedu_skarbowego="0202",
+        nazwa_urzedu="Urząd Skarbowy Testowy",
+        adres_urzedu="ul. Testowa 1, 00-001 Warszawa",
+    )
+    odp = klient.get(f"/vat-jpk?okres={OKRES}")
+    assert odp.status_code == 200
+    tekst = odp.text
+    assert "JPK za " in tekst and "(VAT nie dotyczy)" in tekst
+    assert tekst.count(podatki_profil.TEKST_VAT_NIE_DOTYCZY) == 2, "obie karty z jednym zdaniem"
+    assert "Brak profilu podatkowego obejmującego" not in tekst
+    assert "metoda rozliczenia VAT nieznana" not in tekst
+    assert "CO UZUPEŁNIĆ" not in tekst
+    assert "brak VAT-R" not in tekst
 
 
 def test_uzgodnienie_to_raport_adaptera(klient, konto, zegar, ustawienia, baza_ksiegowa):

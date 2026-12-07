@@ -2572,7 +2572,7 @@ def _zobowiazanie_cit(
     tego kształtu, które trafia na ekran i do wydruku CLI bez zmiany po
     stronie okna."""
     tytul = podatki_mikrorachunek.tytul_przelewu(
-        podatki_mikrorachunek.SYMBOL_ZALICZKA_CIT, rok, miesiac, nip
+        podatki_mikrorachunek.SYMBOL_ZALICZKA_CIT, rok=rok, miesiac=miesiac, nip=nip
     )
     if zaliczka_cit is None:
         return ZobowiazanieDoZaplaty(
@@ -2627,16 +2627,16 @@ def _tytul_przelewu_vat(
             "żeby program mógł złożyć tytuł przelewu — symbol i okres zależą od "
             "metody rozliczenia (JPK-V7M miesięcznie albo JPK-V7K za kwartał)."
         )
+    rok, miesiac = int(okres[:4]), int(okres[5:7])
     if metoda:
-        kwartal = (int(okres[5:7]) - 1) // 3 + 1
-        return podatki_mikrorachunek.tytul_przelewu_za_kwartal(
+        return podatki_mikrorachunek.tytul_przelewu(
             podatki_mikrorachunek.SYMBOL_VAT_KWARTALNY,
-            int(okres[:4]),
-            kwartal,
-            nip,
+            rok=rok,
+            kwartal=(miesiac - 1) // 3 + 1,
+            nip=nip,
         )
     return podatki_mikrorachunek.tytul_przelewu(
-        podatki_mikrorachunek.SYMBOL_VAT_MIESIECZNY, int(okres[:4]), int(okres[5:7]), nip
+        podatki_mikrorachunek.SYMBOL_VAT_MIESIECZNY, rok=rok, miesiac=miesiac, nip=nip
     )
 
 
@@ -2942,7 +2942,7 @@ def platnosci_miesiaca(
         odbiorca=odbiorca_urzedu,
         rachunek=mikrorachunek,
         tytul_przelewu=podatki_mikrorachunek.tytul_przelewu(
-            podatki_mikrorachunek.SYMBOL_ZALICZKA_PIT_LINIOWY, rok, miesiac, nip
+            podatki_mikrorachunek.SYMBOL_ZALICZKA_PIT_LINIOWY, rok=rok, miesiac=miesiac, nip=nip
         ),
         zaplacono_tekst=f"{formatuj_kwote(wplacono_pit)} zł",
         status=_status_zobowiazania(wynik.zaliczka_biezaca, wplacono_pit),

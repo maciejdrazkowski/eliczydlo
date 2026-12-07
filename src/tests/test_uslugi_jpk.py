@@ -23,7 +23,7 @@ from eliczydlo.core.config import Konfiguracja
 from eliczydlo.jpk import bramka as jpk_bramka
 from eliczydlo.jpk import szyfrowanie as jpk_szyfrowanie
 from eliczydlo.uslugi import jpk as uslugi_jpk
-from tests.conftest import oznacz_podmiot
+from tests.conftest import oznacz_podmiot, oznacz_profil_vat
 
 _BASE_URL = "https://mock-bramka.test"
 _REF = "REF-JPK-0001"
@@ -77,6 +77,9 @@ def conn(tmp_path):
     polaczenie = db.polacz(tmp_path / "test.db")
     db.migruj(polaczenie)
     oznacz_podmiot(polaczenie)
+    # Profil VAT miesięczny od 1.01.2026: bramka JPK_V7M odmawia bez metody z okresu
+    # (art. 99 ust. 2 i 3). Testy V7K zamykają ten profil `zaplanuj_zmiane`.
+    oznacz_profil_vat(polaczenie)
     yield polaczenie
     polaczenie.close()
 
@@ -211,9 +214,10 @@ def test_plik_poza_schematem_odmawia_przed_wierszem_proby(tmp_path, conn, kontek
 
 
 def _profil_v7k(conn: sqlite3.Connection, *, czestotliwosc: str) -> None:
+    """Zmiana profilu od 14.07 domyka profil miesięczny z fixture `conn`."""
     from eliczydlo.podatki import profil as podatki_profil
 
-    podatki_profil.zapisz(
+    podatki_profil.zaplanuj_zmiane(
         conn,
         obowiazuje_od=date(2026, 7, 14),
         forma_opodatkowania="liniowy",
@@ -256,6 +260,63 @@ def test_v7k_plik_poza_schematem_odmawia_przed_wierszem_proby(tmp_path, conn, ko
     assert "JPK_V7K(3)" in str(info.value)
     assert conn.execute("SELECT COUNT(*) FROM proba_wysylki_jpk_v7k").fetchone()[0] == 0
     assert conn.execute("SELECT COUNT(*) FROM jpk_v7k_wysylka").fetchone()[0] == 0
+
+
+def _profil_v7m_od(conn: sqlite3.Connection, *, status_vat: str, czestotliwosc: str, od: date) -> None:
+    """Zmiana profilu od `od` domyka profil z fixture `conn` (miesięczny, czynny od 1.01.2026)."""
+    from eliczydlo.podatki import profil as podatki_profil
+
+    podatki_profil.zaplanuj_zmiane(
+        conn,
+        obowiazuje_od=od,
+        forma_opodatkowania="liniowy",
+        status_vat=status_vat,
+        czestotliwosc_jpk=czestotliwosc,
+        kod_urzedu_skarbowego="0202",
+        nazwa_urzedu="Urząd Skarbowy w Bolesławcu",
+        adres_urzedu="ul. Testowa 1, 00-001 Warszawa",
+    )
+
+
+@pytest.mark.parametrize(
+    ("status_vat", "czestotliwosc", "kod"),
+    [
+        ("czynny", "kwartalna", "jpk.v7m_metoda_kwartalna"),
+        ("zwolniony", "miesieczna", "jpk.v7m_vat_nie_dotyczy"),
+        ("niezarejestrowany", "miesieczna", "jpk.v7m_vat_nie_dotyczy"),
+    ],
+)
+def test_v7m_odmawia_przy_metodzie_z_okresu_bez_wiersza_proby(
+    tmp_path, conn, kontekst, status_vat, czestotliwosc, kod
+):
+    """Brama JPK_V7M patrzy na stan z OKRESU, nie na dzisiejszy status VAT. Okres
+    sierpnia 2026 trafia w profil kwartalny albo zwolniony (od 1.08), więc generacja i
+    wysyłka V7M odmawiają przed wierszem próby, a plik nie idzie do urzędu."""
+    cfg = _cfg(tmp_path)
+    _profil_v7m_od(conn, status_vat=status_vat, czestotliwosc=czestotliwosc, od=date(2026, 8, 1))
+    _wstaw_deklaracje(conn, tmp_path, "2026-08")
+
+    with pytest.raises(VatJpkError) as info:
+        uslugi_jpk.wyslij_v7m_i_zapisz(cfg, conn, "2026-08", srodowisko="test", kontekst=kontekst)
+
+    assert info.value.kod == kod
+    assert _proby(conn) == []
+    assert conn.execute("SELECT COUNT(*) FROM jpk_v7m_wysylka").fetchone()[0] == 0
+
+
+def test_v7m_generacja_odmawia_bez_metody_z_okresu(tmp_path, conn, kontekst):
+    """Brak profilu obejmującego okres (`None`) to odmowa generacji, nie zgadnięta
+    metoda miesięczna. Profil zaczyna się dopiero 1.09, a okres to sierpień."""
+    cfg = _cfg(tmp_path)
+    conn.execute("DELETE FROM profil_podatkowy")
+    conn.commit()
+    _profil_v7m_od(conn, status_vat="czynny", czestotliwosc="miesieczna", od=date(2026, 9, 1))
+
+    with pytest.raises(VatJpkError) as info:
+        uslugi_jpk.generuj_v7m(cfg, conn, "2026-08", kontekst=kontekst)
+
+    assert info.value.kod == "jpk.v7m_brak_profilu"
+    assert conn.execute("SELECT COUNT(*) FROM jpk_v7m_deklaracja").fetchone()[0] == 0
 
 
 def test_v7k_metoda_miesieczna_odmawia_bez_wiersza_proby(tmp_path, conn, kontekst):

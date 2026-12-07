@@ -170,19 +170,21 @@ def okres_przelewu_kwartalny(rok: int, kwartal: int) -> str:
     return f"{rok % 100:02d}K{kwartal:02d}"
 
 
-def tytul_przelewu(symbol: str, rok: int, miesiac: int, nip: str) -> str:
-    """Tytuł przelewu podatkowego na mikrorachunek: symbol formularza,
-    okres i NIP zobowiązanego, czyli pola, po których urząd księguje
-    wpłatę. Okno, strona i wiersz poleceń pokazują tę samą pozycję kroku
-    „Płatności”, więc napis składa się w jednym miejscu."""
-    return f"{symbol} {okres_przelewu(rok, miesiac)} / NIP {nip}"
+def tytul_przelewu(
+    symbol: str, *, rok: int, miesiac: int | None = None, kwartal: int | None = None, nip: str
+) -> str:
+    """Tytuł przelewu podatkowego na mikrorachunek w układzie `symbol okres / NIP nip`.
 
-
-def tytul_przelewu_za_kwartal(symbol: str, rok: int, kwartal: int, nip: str) -> str:
-    """Tytuł przelewu podatkowego za KWARTAŁ — ta sama zasada co
-    `tytul_przelewu` wyżej (symbol, okres, NIP — pola, po których urząd
-    księguje wpłatę), z okresem `RRKk` wg `okres_przelewu_kwartalny`.
-    Osobna funkcja od miesięcznej nie dlatego, że napis jest inny — dlatego,
-    że wywołujący musi świadomie WYBRAĆ okres kwartalny; jedna funkcja z
-    parametrem „typ okresu” pozwalałaby przeoczyć tę decyzję."""
-    return f"{symbol} {okres_przelewu_kwartalny(rok, kwartal)} / NIP {nip}"
+    Okres podaje się dokładnie jednym z dwóch sposobów: `miesiac` daje pole
+    `RRMMM` (np. `26M08`), `kwartal` daje pole `RRKk` (np. `26K03`). Oba
+    zapisy są z rozporządzenia MF z 8.04.2026 (Dz.U. 2026 poz. 537, pole 11,
+    objaśnienia: rok, typ okresu i numer okresu bez znaków rozdzielających).
+    Jedna funkcja dla krok 6, płatności, zaległości i kodu QR: nie ma drugiego
+    składania tytułu w innym formacie. Podanie obu albo żadnego okresu to błąd
+    wołającego, nie wartość do zgadywania."""
+    if (miesiac is None) == (kwartal is None):
+        raise ValueError("Tytuł przelewu wymaga dokładnie jednego okresu: miesiąca albo kwartału.")
+    okres = (
+        okres_przelewu(rok, miesiac) if miesiac is not None else okres_przelewu_kwartalny(rok, kwartal)
+    )
+    return f"{symbol} {okres} / NIP {nip}"

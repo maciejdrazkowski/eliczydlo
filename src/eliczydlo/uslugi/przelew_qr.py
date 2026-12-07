@@ -166,20 +166,25 @@ def _rachunek_odbiorcy(
 def _tytul_kodu(
     cfg: Konfiguracja, conn: sqlite3.Connection, okres: str, rodzaj: str, symbol: str
 ) -> str:
-    """Tytuł pola 11. Kwartalnik płaci VAT jedną wpłatą za kwartał (art. 103 ust. 2
-    ustawy o VAT), więc kod za ostatni miesiąc kwartału niesie symbol JPK-V7K i okres
-    RRKk jak tytuł kroku 6. Bez tego pod JPK-V7M za miesiąc urząd księgowałby
-    wpłatę na inne zobowiązanie."""
+    """Tytuł pola 11 w tym samym układzie co krok 6 i Płatności (`symbol RRMMM / NIP nip`
+    albo `symbol RRKk / NIP nip`, rozporządzenie MF z 8.04.2026, Dz.U. 2026 poz. 537,
+    pole 11: okres bez znaków rozdzielających). Kwartalnik płaci VAT jedną wpłatą za
+    kwartał (art. 103 ust. 2 ustawy o VAT), więc kod za ostatni miesiąc kwartału niesie
+    symbol JPK-V7K i okres RRKk; bez tego urząd księgowałby wpłatę pod JPK-V7M na inne
+    zobowiązanie. Składanie tytułu jest w `podatki.mikrorachunek.tytul_przelewu`, nie tutaj."""
     rok, miesiac = int(okres[:4]), int(okres[5:7])
     if rodzaj == wplaty.RODZAJ_VAT and (
         podatki_profil.jpk_kwartalny(conn, okres, cfg.data_rozpoczecia) is True
     ):
-        return format_qr.tytul_z_okresem(
+        return podatki_mikrorachunek.tytul_przelewu(
             podatki_mikrorachunek.SYMBOL_VAT_KWARTALNY,
-            podatki_mikrorachunek.okres_przelewu_kwartalny(rok, (miesiac - 1) // 3 + 1),
-            cfg.firma_nip,
+            rok=rok,
+            kwartal=(miesiac - 1) // 3 + 1,
+            nip=cfg.firma_nip,
         )
-    return format_qr.tytul_przelewu(symbol, okres, cfg.firma_nip)
+    return podatki_mikrorachunek.tytul_przelewu(
+        symbol, rok=rok, miesiac=miesiac, nip=cfg.firma_nip
+    )
 
 
 def _ostrzezenie_rachunku(rachunek_nrb: str, nip: str, rodzaj: str) -> str:

@@ -32,7 +32,10 @@
 
 <div class="siatka-2">
   <section aria-labelledby="naglowek-v7m">
-    {% if kwartalna is none %}
+    {% if stan_metody == "nie_dotyczy" %}
+    <div class="karta-naglowek"><h2 id="naglowek-v7m"><svg class="ikona" aria-hidden="true"><use href="{{ statyka('ikony.svg') }}#plik"/></svg>JPK za {{ okres }} (VAT nie dotyczy)</h2></div>
+    {{ komunikat("uwaga", nie_dotyczy_wysylki) }}
+    {% elif stan_metody == "nieznana" %}
     <div class="karta-naglowek"><h2 id="naglowek-v7m"><svg class="ikona" aria-hidden="true"><use href="{{ statyka('ikony.svg') }}#plik"/></svg>JPK za {{ okres }} (metoda rozliczenia VAT nieznana)</h2></div>
     {{ komunikat("uwaga", "Brak profilu podatkowego obejmującego cały wybrany okres — program nie może rozstrzygnąć metody (miesięczna albo kwartalna, art. 99 ust. 2 i 3 ustawy o VAT, t.j. Dz.U. 2026 poz. 1263), więc generacja, podgląd i wysyłka JPK są wyłączone. CO UZUPEŁNIĆ: ekran kartoteki „Profile podatkowe” — dodaj profil czynnego podatnika VAT z częstotliwością JPK obejmujący ten okres.") }}
     {% elif kwartalna %}
@@ -61,17 +64,15 @@
   </section>
 
   <section aria-labelledby="naglowek-wysylki">
-    <div class="karta-naglowek"><h2 id="naglowek-wysylki"><svg class="ikona" aria-hidden="true"><use href="{{ statyka('ikony.svg') }}#wysylka"/></svg>Wysyłka {% if kwartalna is none %}JPK{% elif kwartalna %}JPK_V7K{% else %}JPK_V7M{% endif %} do e-bramki</h2></div>
-    {% if not wysylka_dotyczy %}
+    <div class="karta-naglowek"><h2 id="naglowek-wysylki"><svg class="ikona" aria-hidden="true"><use href="{{ statyka('ikony.svg') }}#wysylka"/></svg>Wysyłka {% if stan_metody == "kwartalna" %}JPK_V7K{% elif stan_metody == "miesieczna" %}JPK_V7M{% else %}JPK{% endif %} do e-bramki</h2></div>
+    {% if stan_metody == "nie_dotyczy" %}
     {{ komunikat("uwaga", nie_dotyczy_wysylki) }}
-    {% else %}
-    {% if kwartalna is none %}
+    {% elif stan_metody == "nieznana" %}
     {{ komunikat("uwaga", "Metoda rozliczenia VAT nieznana (brak profilu obejmującego cały okres) — wysyłka JPK jest wyłączona. Uzupełnij profil na ekranie kartoteki „Profile podatkowe”.") }}
     {% elif kwartalna %}
     {% include "vat_jpk/_wysylka_v7k.html" %}
     {% else %}
     {% include "vat_jpk/_wysylka.html" %}
-    {% endif %}
     {% endif %}
   </section>
 </div>

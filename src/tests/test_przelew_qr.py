@@ -42,6 +42,14 @@ MIKRORACHUNEK = mikrorachunek.numer(NIP_TESTOWY)[2:]
 #: pola configu, nie do niczego księgowego.
 RACHUNEK_ZUS = mikrorachunek.numer("1111111111")[2:]
 
+#: Tytuły pola 11 liczone RĘCZNIE z rozporządzenia MF (Dz.U. 2026 poz. 537,
+#: pole 11: okres bez znaków rozdzielających, `RRMMM` dla miesiąca, `RRKk` dla
+#: kwartału), w tym samym układzie co krok 6 (`symbol okres / NIP nip`). Nie
+#: wołają testowanej funkcji, więc zmiana formatu w kodzie je przewróci.
+TYTUL_VAT_MIESIAC = f"JPK-V7M 26M08 / NIP {NIP_TESTOWY}"
+TYTUL_VAT_KWARTAL = f"JPK-V7K 26K03 / NIP {NIP_TESTOWY}"
+TYTUL_ZDROWOTNA_SKROCONY = f"DRA 26M08 / NIP {NIP_TESTOWY}"
+
 
 def _config(
     tmp_path: Path,
@@ -127,30 +135,29 @@ def test_lancuch_vat_policzony_recznie():
         rachunek=MIKRORACHUNEK,
         kwota=Decimal("230.00"),
         nazwa_odbiorcy="URZĄD SKARBOWY W BOLESŁAWCU",
-        tytul=przelew_qr.tytul_przelewu("JPK-V7M", "2026-08", NIP_TESTOWY),
+        tytul=TYTUL_VAT_MIESIAC,
     )
     assert lancuch == (
         "|PL|79101000712222112200301700|023000|URZĄD SKARBOWY W"
-        "|JPK-V7M 08.2026 NIP 1122003017|||"
+        "|JPK-V7M 26M08 / NIP 1122003017|||"
     )
 
 
 def test_lancuch_zdrowotna_policzony_recznie():
     """Składka zdrowotna: rachunek składkowy ZUS z configu, kwota
     minimum składki 432,54 zł = 43254 groszy, nazwa ZUS ucięta do 20
-    znaków (pełna ma 31), tytuł „DRA 08.2026 NIP …" — symbol jak
-    `symbol_formularza` pozycji składki, okres liczbowy jak w polu
-    „Okres" formularzy bankowych (pełny tytuł kroku 6 ma 43 znaki,
-    limit pola 11 to 32)."""
+    znaków (pełna ma 31), tytuł w tym samym układzie co krok 6 (`symbol
+    RRMMM / NIP nip`). Pełny tytuł składki w kroku 6 ma 43 znaki, więc
+    QR niesie tylko symbol i okres, a limit pola 11 to 32."""
     lancuch = przelew_qr.lancuch(
         rachunek=RACHUNEK_ZUS,
         kwota=Decimal("432.54"),
         nazwa_odbiorcy="Zakład Ubezpieczeń Społecznych",
-        tytul=przelew_qr.tytul_przelewu("DRA", "2026-08", NIP_TESTOWY),
+        tytul=TYTUL_ZDROWOTNA_SKROCONY,
     )
     assert lancuch == (
         "|PL|74101000712222111111111100|043254|Zakład Ubezpieczeń"
-        "|DRA 08.2026 NIP 1122003017|||"
+        "|DRA 26M08 / NIP 1122003017|||"
     )
 
 
@@ -161,7 +168,7 @@ def test_kwota_ponad_6_cyfr_zerami_wiodacymi_zgodnie_z_rekomendacja():
         rachunek=MIKRORACHUNEK,
         kwota=Decimal("123456.78"),
         nazwa_odbiorcy="ZUS",
-        tytul="DRA 08.2026 NIP 1122003017",
+        tytul=TYTUL_VAT_MIESIAC,
     )
     assert lancuch.startswith("|PL|79101000712222112200301700|12345678|")
 
@@ -175,7 +182,7 @@ def test_kwota_zero_odmowa_cyfra_000000_znaczy_reczne_wpisanie():
             rachunek=MIKRORACHUNEK,
             kwota=Decimal("0.00"),
             nazwa_odbiorcy="ZUS",
-            tytul="DRA 08.2026 NIP 1122003017",
+            tytul=TYTUL_VAT_MIESIAC,
         )
 
 
@@ -186,7 +193,7 @@ def test_kwota_ujemna_i_nie_groszowa_odmowa():
                 rachunek=MIKRORACHUNEK,
                 kwota=zla,
                 nazwa_odbiorcy="ZUS",
-                tytul="DRA 08.2026 NIP 1122003017",
+                tytul=TYTUL_VAT_MIESIAC,
             )
 
 
@@ -227,11 +234,19 @@ def test_tytul_przelewu_format_i_limit_32_znaki():
     nip`, mieszczącym się w 32 znakach pola 11 — pełne tytuły kroku 6
     mają ponad 40. Okres liczbowy jak w polu „Okres" formularzy
     bankowych, symbol jak w formularzu (DRA), nie jak nazwa pozycji."""
-    tytul = przelew_qr.tytul_przelewu("DRA", "2026-08", NIP_TESTOWY)
-    assert tytul == "DRA 08.2026 NIP 1122003017"
-    assert len(tytul) == 26
+    assert TYTUL_ZDROWOTNA_SKROCONY == f"DRA 26M08 / NIP {NIP_TESTOWY}"
+    assert len(TYTUL_ZDROWOTNA_SKROCONY) == 30
+    assert len(TYTUL_VAT_KWARTAL) == 31
+    # Limit pola 11 pilnuje `lancuch`: tytuł o pełnej nazwie pozycji nie wchodzi, a nie jest ucinany.
+    dlugi = f"Składka zdrowotna VIII 2026, NIP {NIP_TESTOWY}"
+    assert len(dlugi) > 32
     with pytest.raises(PodatkiError, match="32"):
-        przelew_qr.tytul_przelewu("Składka zdrowotna", "2026-08", NIP_TESTOWY)
+        przelew_qr.lancuch(
+            rachunek=RACHUNEK_ZUS,
+            kwota=Decimal("432.54"),
+            nazwa_odbiorcy="ZUS",
+            tytul=dlugi,
+        )
 
 
 def test_rachunek_akceptuje_pl_prefiks_i_odstepy_odmawia_zla_kontrolna():
@@ -265,7 +280,7 @@ def test_png_dekoduje_do_tego_samego_ciagu():
         rachunek=MIKRORACHUNEK,
         kwota=Decimal("230.00"),
         nazwa_odbiorcy="URZĄD SKARBOWY W BOLESŁAWCU",
-        tytul=przelew_qr.tytul_przelewu("JPK-V7M", "2026-08", NIP_TESTOWY),
+        tytul=TYTUL_VAT_MIESIAC,
     )
     bajty = przelew_qr.png(lancuch)
     assert bajty.startswith(b"\x89PNG\r\n\x1a\n")
@@ -327,7 +342,7 @@ def test_generuj_vat_zapisuje_png_i_wpis_dziennika(tmp_path):
         assert wynik.kwota == Decimal("230.00")
         assert wynik.rachunek == MIKRORACHUNEK
         assert wynik.odbiorca == "URZĄD SKARBOWY W"
-        assert wynik.tytul == "JPK-V7M 08.2026 NIP 1122003017"
+        assert wynik.tytul == TYTUL_VAT_MIESIAC
         assert wynik.lancuch.startswith("|PL|")
         assert wynik.ostrzezenie == ""  # mikrorachunek wylicza program z NIP-u
         assert wynik.sciezka == (
@@ -374,7 +389,7 @@ def test_vat_kwartalny_kod_niesie_kwartal_i_jpk_v7k(tmp_path):
         wynik = uslugi_przelew_qr.generuj(
             cfg, conn, "2026-09", "vat", kontekst=kontekst_testowy(), dzisiaj=date(2026, 10, 1)
         )
-        assert wynik.tytul == f"JPK-V7K 26K03 NIP {NIP_TESTOWY}"
+        assert wynik.tytul == TYTUL_VAT_KWARTAL
         assert wynik.kwota == Decimal("230.00")
     finally:
         conn.close()
@@ -396,7 +411,7 @@ def test_generuj_zdrowotna_bierze_rachunek_z_configu(tmp_path):
         assert wynik.kwota == Decimal("432.54")
         assert wynik.lancuch == (
             "|PL|74101000712222111111111100|043254|Zakład Ubezpieczeń"
-            "|DRA 08.2026 NIP 1122003017|||"
+            "|DRA 26M08 / NIP 1122003017|||"
         )
         # Fikcyjny rachunek kończy się „1111111111", nie NIP-em płatnika —
         # ostrzeżenie jest, ale kod powstaje (kontrolna poprawna, a ZUS

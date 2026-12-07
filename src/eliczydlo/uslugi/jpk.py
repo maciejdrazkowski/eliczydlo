@@ -260,6 +260,43 @@ def _wymagaj_metody_kwartalnej(
         )
 
 
+def _wymagaj_metody_miesiecznej(
+    conn: sqlite3.Connection, cfg: Konfiguracja, okres: str
+) -> None:
+    """Brama JPK_V7M na wejściu do generatora i wysyłki: odpowiednik
+    `_wymagaj_metody_kwartalnej` dla miesięcznego toru. Odmawia w każdym
+    stanie, w którym program nie wie, że za `okres` JPK_V7M jest właściwy:
+    `False` z `jpk_dotyczy_okresu` (VAT nie dotyczy: zwolniony albo
+    niezarejestrowany), `None` z `jpk_kwartalny` (metody nie da się rozstrzygnąć),
+    a także `True` (kwartalnik składa JPK_V7K, a nie V7M). Stan jest z okresu, nie
+    z bieżącego dnia: status z dzisiaj nie może przepuścić V7M za okres, którego
+    profil był inny (art. 99 ust. 2 i 3 ustawy o VAT)."""
+    if podatki_profil.jpk_dotyczy_okresu(conn, okres, cfg.data_rozpoczecia) is False:
+        raise VatJpkError(
+            f"{podatki_profil.TEKST_VAT_NIE_DOTYCZY} JPK_V7M za {okres} nie powstaje.",
+            kod="jpk.v7m_vat_nie_dotyczy",
+        )
+    metoda = podatki_profil.jpk_kwartalny(conn, okres, cfg.data_rozpoczecia)
+    if metoda is None:
+        raise VatJpkError(
+            f"Brak profilu podatkowego obejmującego cały okres {okres} — program nie "
+            "może rozstrzygnąć metody (miesięczna albo kwartalna, art. 99 ust. 2 i 3 "
+            "ustawy o VAT, t.j. Dz.U. 2026 poz. 1263).\n"
+            "CO UZUPEŁNIĆ: ekran kartoteki „Profile podatkowe” — dodaj profil "
+            "czynnego podatnika VAT z częstotliwością JPK, obejmujący ten okres, "
+            "po czym wygeneruj JPK_V7M ponownie.",
+            kod="jpk.v7m_brak_profilu",
+        )
+    if metoda:
+        raise VatJpkError(
+            f"Profil podatkowy dla okresu {okres} mówi „kwartalna” — za ten okres "
+            "program składa JPK_V7K, a nie JPK_V7M (art. 99 ust. 2 i 3 ustawy o VAT, "
+            "t.j. Dz.U. 2026 poz. 1263). Użyj `jpk v7k --okres` albo przycisku "
+            "„Wygeneruj JPK_V7K”.",
+            kod="jpk.v7m_metoda_kwartalna",
+        )
+
+
 #: Tabela próby wysyłki: jedna dla JPK_V7M, druga dla JPK_V7K. Nazwa trafia
 #: do SQL, więc zbiór jest zamknięty w typie, a nie w ciągu znaków.
 TabelaProby = Literal["proba_wysylki_jpk", "proba_wysylki_jpk_v7k"]
@@ -359,6 +396,9 @@ def wyslij_v7m_i_zapisz(
        dokumentem urzędowym, o którym program nic nie wie."""
     with operacja(conn, kontekst):
         with transakcja(conn):
+            # Brama metody PRZED odczytem wiersza i próby: odmowa nie zostawia śladu,
+            # a stan jest z okresu, nie z bieżącego statusu VAT.
+            _wymagaj_metody_miesiecznej(conn, cfg, okres)
             conn.row_factory = sqlite3.Row
             wiersz = conn.execute(
                 "SELECT sciezka_xml FROM jpk_v7m_deklaracja WHERE okres = ?", (okres,)
@@ -791,6 +831,7 @@ def generuj_v7m(
     testu architektury pilnuje teraz, żeby nie wróciła.
     """
     with operacja(conn, kontekst):
+        _wymagaj_metody_miesiecznej(conn, cfg, okres)
         return jpk_v7m.generuj(conn, cfg, okres, data_wytworzenia=data_wytworzenia)
 
 
