@@ -71,6 +71,11 @@ def _umowa(cfg, conn, kontekst, *, pesel=PESEL_A, rodzaj="umowa_o_prace", od="20
     return uslugi_place.zapisz_umowe_placowa(cfg, conn, kontekst=kontekst, **argumenty)
 
 
+def _dzien(miesiac: int, dzien: int) -> str:
+    """Data RRRR-MM-DD dla roku 2026 z osobno podanych składowych (test granic)."""
+    return f"{2026}-{miesiac:02d}-{dzien:02d}"
+
+
 def _liczba(conn, tabela: str) -> int:
     return conn.execute(f"SELECT COUNT(*) FROM {tabela}").fetchone()[0]
 
@@ -404,9 +409,9 @@ def test_pesel_00000000000_odmawia_kontrola_daty(conn, kontekst, tmp_path):
 @pytest.mark.parametrize(
     "dzien, oczekiwane",
     [
-        ("2026-11-01", True),  # pierwszy dzień miesiąca obejmuje miesiąc
-        ("2026-11-30", True),  # ostatni dzień miesiąca obejmuje miesiąc
-        ("2026-12-01", False),  # dzień po końcu miesiąca nie wchodzi
+        (_dzien(11, 1), True),  # pierwszy dzień miesiąca obejmuje miesiąc
+        (_dzien(11, 30), True),  # ostatni dzień miesiąca obejmuje miesiąc
+        (_dzien(12, 1), False),  # dzień po końcu miesiąca nie wchodzi
     ],
 )
 def test_czy_platnik_skladek_granice_miesiaca_od(conn, kontekst, tmp_path, dzien, oczekiwane):
