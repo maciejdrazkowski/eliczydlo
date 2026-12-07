@@ -26,9 +26,11 @@ terminów Skrzynki i Pulpitu), zaległości z `uslugi.zaleglosci
 - Należności po terminie NIE wliczają się do wpływów okien: przyjście
   przeterminowanej faktury nie jest pewne. Stoją osobno, z sumą w
   uwadze pod prognozą.
-- Nieopłacone faktury zakupu nie mają terminu płatności, który program
-  czyta (dokumenty przychodzą z KSeF): stoją bez terminu, poza sumami
-  okien, z sumą PLN w uwadze.
+- Nieopłacone faktury zakupu mają termin z dokumentu KSeF (FA(3)
+  `Platnosc/TerminPlatnosci/Termin`, ten sam odczyt co dla sprzedaży).
+  Termin w oknie albo przeterminowany wchodzi do wydatków okna; bez
+  terminu w dokumencie, bez czytelnego pliku, w walucie obcej albo za
+  90 dni stoi poza sumą z powodem.
 - Wpłata bez kwoty (odmowa silnika, zaliczka CIT bez kartoteki) i
   terminy obowiązków bez kwoty stoją na listach, nie wliczają się do
   sum, a prognoza wymienia je wprost jako to, czego suma nie obejmuje.
@@ -56,6 +58,7 @@ from eliczydlo.bank import rozrachunki as bank_rozrachunki
 from eliczydlo.bledy import PodatkiError
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core.kwoty import formatuj_kwote
+from eliczydlo.faktury import odtworz as faktury_odtworz
 from eliczydlo.uslugi import rozliczenie as uslugi_rozliczenie
 from eliczydlo.uslugi import skrzynka as uslugi_skrzynka
 from eliczydlo.uslugi import zaleglosci as uslugi_zaleglosci
@@ -79,6 +82,8 @@ HORYZONT_DNI = 90
 
 Okno = Literal["30", "90", "po terminie"]
 
+OknoTerminu = Literal["30", "90", "po terminie", "dalej", "bez terminu"]
+
 
 @dataclass(frozen=True)
 class SaldoRachunku:
@@ -94,6 +99,9 @@ class SaldoRachunku:
     saldo_tekst: str
     na_dzien: date | None
     powod: str
+    #: Rachunek bez waluty w kartotece: saldo liczy się w zł, a prognoza
+    #: mówi o tym w uwagach (użytkownik ustawia walutę w kartotece).
+    waluta_nieustalona: bool = False
 
 
 @dataclass(frozen=True)
@@ -135,13 +143,14 @@ class NaleznoscPrognozy:
     #: `brutto` jako napis do pokazania.
     brutto_tekst: str
     termin: date | None
-    okno: Literal["30", "90", "po terminie", "dalej", "bez terminu"]
+    okno: OknoTerminu
     powod_bez_terminu: str | None
 
 
 @dataclass(frozen=True)
 class ZakupNieoplaccony:
-    """Jedna nieopłacona faktura zakupu — kwota znana, termin nie."""
+    """Jedna nieopłacona faktura zakupu. Kwota jest znana; termin pochodzi
+    z dokumentu KSeF, a gdy go tam nie ma, `powod_bez_terminu` mówi dlaczego."""
 
     numer: str
     sprzedawca: str
@@ -149,6 +158,9 @@ class ZakupNieoplaccony:
     #: `brutto` jako napis do pokazania.
     brutto_tekst: str
     waluta: str
+    termin: date | None
+    okno: OknoTerminu
+    powod_bez_terminu: str | None
 
 
 @dataclass(frozen=True)
@@ -243,17 +255,24 @@ def _salda(conn: sqlite3.Connection) -> tuple[tuple[SaldoRachunku, ...], Decimal
 
     Kolejność „najświeższe": data księgowania, a gdy bank jej nie poda —
     data waluty; remis rozstrzyga numer wiersza (kolejność z pliku
-    importu). Saldo bez `waluta` w wyciągu nie istnieje, więc nie ma tu
-    rozróżnienia walut: wyciąg prowadzony jest w walucie rachunku, a
-    program liczy w zł."""
+    importu). Walutę rachunku bierze z kartoteki (`rachunek_bankowy`):
+    rachunek w walucie obcej wychodzi z sumy zł z powodem, a rachunek bez
+    waluty w kartotece liczy się w zł i dostaje uwagę w prognozie."""
     conn.row_factory = sqlite3.Row
     wiersze = conn.execute(
         """
-        SELECT rachunek_wlasny, saldo_po,
-               COALESCE(data_ksiegowania, data_waluty) AS data_sort
-          FROM wyciag_pozycja
-         WHERE saldo_po IS NOT NULL
-         ORDER BY rachunek_wlasny, data_sort, id
+        SELECT w.rachunek_wlasny, w.saldo_po,
+               COALESCE(w.data_ksiegowania, w.data_waluty) AS data_sort,
+               (SELECT rb.waluta FROM rachunek_bankowy AS rb
+                 WHERE rb.iban_znormalizowany = (
+                           CASE WHEN upper(replace(replace(replace(w.rachunek_wlasny, ' ', ''), '-', ''), '.', '')) LIKE 'PL%'
+                                THEN substr(upper(replace(replace(replace(w.rachunek_wlasny, ' ', ''), '-', ''), '.', '')), 3)
+                                ELSE upper(replace(replace(replace(w.rachunek_wlasny, ' ', ''), '-', ''), '.', ''))
+                           END)
+                   AND rb.wlasciciel_typ = 'wlasny') AS waluta
+          FROM wyciag_pozycja AS w
+         WHERE w.saldo_po IS NOT NULL
+         ORDER BY w.rachunek_wlasny, data_sort, w.id
         """
     ).fetchall()
     if not wiersze:
@@ -279,6 +298,21 @@ def _salda(conn: sqlite3.Connection) -> tuple[tuple[SaldoRachunku, ...], Decimal
     znane: list[Decimal] = []
     for rachunek in rachunki:
         wiersz = najnowsze[rachunek]
+        waluta = wiersz["waluta"]
+        if waluta is not None and waluta != "PLN":
+            salda.append(
+                SaldoRachunku(
+                    rachunek=rachunek,
+                    saldo=None,
+                    saldo_tekst="",
+                    na_dzien=date.fromisoformat(str(wiersz["data_sort"])),
+                    powod=(
+                        f"rachunek w walucie {waluta} — saldo nie wchodzi do "
+                        "sumy w zł, program nie przelicza go kursem"
+                    ),
+                )
+            )
+            continue
         saldo = _dec(wiersz["saldo_po"])
         znane.append(saldo)
         salda.append(
@@ -288,7 +322,14 @@ def _salda(conn: sqlite3.Connection) -> tuple[tuple[SaldoRachunku, ...], Decimal
                 saldo_tekst=f"{formatuj_kwote(saldo)} zł",
                 na_dzien=date.fromisoformat(str(wiersz["data_sort"])),
                 powod="",
+                waluta_nieustalona=waluta is None,
             )
+        )
+    if not znane:
+        return (
+            tuple(salda),
+            None,
+            "Wszystkie rachunki z wyciągami są w walucie obcej — saldo w zł nieznane.",
         )
     return tuple(salda), sum(znane, Decimal("0")), ""
 
@@ -565,22 +606,8 @@ def _naleznosci_prognozy(
     okien. Źródło jedno: raport rozrachunków, ten sam co `bank
     rozrachunki` — prognoza nie pisze tego zapytania drugi raz."""
     raport = bank_rozrachunki.zbuduj_raport(conn, na_dzien)
-    koniec_30 = na_dzien + timedelta(days=OKNO_KROTKIE_DNI)
-    koniec_90 = na_dzien + timedelta(days=HORYZONT_DNI)
     wynik: list[NaleznoscPrognozy] = []
     for f in raport.nieoplacone_faktury:
-        if f.termin_platnosci is None:
-            okno: Literal["30", "90", "po terminie", "dalej", "bez terminu"] = (
-                "bez terminu"
-            )
-        elif f.termin_platnosci < na_dzien:
-            okno = "po terminie"
-        elif f.termin_platnosci <= koniec_30:
-            okno = "30"
-        elif f.termin_platnosci <= koniec_90:
-            okno = "90"
-        else:
-            okno = "dalej"
         wynik.append(
             NaleznoscPrognozy(
                 numer=f.numer,
@@ -588,7 +615,7 @@ def _naleznosci_prognozy(
                 brutto=f.brutto,
                 brutto_tekst=f"{formatuj_kwote(f.brutto)} zł",
                 termin=f.termin_platnosci,
-                okno=okno,
+                okno=_okno_terminu(f.termin_platnosci, na_dzien),
                 powod_bez_terminu=f.powod_bez_terminu,
             )
         )
@@ -596,15 +623,44 @@ def _naleznosci_prognozy(
     return tuple(wynik)
 
 
-def _zakupy_prognozy(conn: sqlite3.Connection) -> tuple[ZakupNieoplaccony, ...]:
+def _okno_terminu(termin: date | None, na_dzien: date) -> OknoTerminu:
+    """Okno prognozy, w którym wpada płatność z terminem `termin`."""
+    if termin is None:
+        return "bez terminu"
+    if termin < na_dzien:
+        return "po terminie"
+    if termin <= na_dzien + timedelta(days=OKNO_KROTKIE_DNI):
+        return "30"
+    if termin <= na_dzien + timedelta(days=HORYZONT_DNI):
+        return "90"
+    return "dalej"
+
+
+def _termin_zakupu(
+    conn: sqlite3.Connection, faktura_zakupu_id: int
+) -> tuple[date | None, str | None]:
+    """Termin płatności faktury zakupu z dokumentu KSeF albo powód jego
+    braku. Odmowa odczytu (brak pliku, zły XML, brak elementu) zostaje
+    powodem na liście, nie wyjątkiem i nie podstawioną datą."""
+    try:
+        termin = faktury_odtworz.termin_platnosci_zakupu_z_xml(conn, faktura_zakupu_id)
+    except (ValueError, OSError) as blad:
+        return None, str(blad)
+    if termin is None:
+        return None, "faktura nie ma elementu TerminPlatnosci w XML"
+    return termin, None
+
+
+def _zakupy_prognozy(
+    conn: sqlite3.Connection, na_dzien: date
+) -> tuple[ZakupNieoplaccony, ...]:
     """Nieopłacone faktury zakupu: bez dopasowanej pozycji wyciągu i bez
-    pominięcia. Terminu płatności program w tych dokumentach nie czyta,
-    więc pozycja nie dostaje daty — luka do uzupełnienia osobnym
-    odczytem dokumentu KSeF, nie domyślnym kredytem kupieckim."""
+    pominięcia. Termin czyta z dokumentu KSeF (`_termin_zakupu`), tak jak
+    raport rozrachunków czyta termin sprzedaży; bez terminu nie ma daty."""
     conn.row_factory = sqlite3.Row
     wiersze = conn.execute(
         """
-        SELECT numer_faktury, sprzedawca_nazwa, brutto, waluta
+        SELECT id, numer_faktury, sprzedawca_nazwa, brutto, waluta
           FROM faktura_zakupu AS f
          WHERE NOT EXISTS (
                    SELECT 1 FROM wyciag_pozycja AS w
@@ -617,16 +673,23 @@ def _zakupy_prognozy(conn: sqlite3.Connection) -> tuple[ZakupNieoplaccony, ...]:
          ORDER BY f.data_wystawienia, f.id
         """
     ).fetchall()
-    return tuple(
-        ZakupNieoplaccony(
-            numer=str(w["numer_faktury"]),
-            sprzedawca=str(w["sprzedawca_nazwa"] or ""),
-            brutto=_dec(w["brutto"]),
-            brutto_tekst=f"{formatuj_kwote(_dec(w['brutto']))} zł",
-            waluta=str(w["waluta"]),
+    wynik: list[ZakupNieoplaccony] = []
+    for w in wiersze:
+        termin, powod = _termin_zakupu(conn, int(w["id"]))
+        brutto = _dec(w["brutto"])
+        wynik.append(
+            ZakupNieoplaccony(
+                numer=str(w["numer_faktury"]),
+                sprzedawca=str(w["sprzedawca_nazwa"] or ""),
+                brutto=brutto,
+                brutto_tekst=f"{formatuj_kwote(brutto)} zł",
+                waluta=str(w["waluta"]),
+                termin=termin,
+                okno=_okno_terminu(termin, na_dzien),
+                powod_bez_terminu=powod,
+            )
         )
-        for w in wiersze
-    )
+    return tuple(wynik)
 
 
 def _terminy_bez_kwoty(
@@ -680,11 +743,16 @@ def _okno(
     if etykieta == "30 dni":
         wplaty_okna = [w for w in wplaty if w.okno in ("30", "po terminie")]
         naleznosci_okna = [n for n in naleznosci if n.okno == "30"]
+        zakupy_terminy: tuple[OknoTerminu, ...] = ("30", "po terminie")
     else:
         wplaty_okna = [w for w in wplaty if w.okno in ("30", "90", "po terminie")]
         naleznosci_okna = [n for n in naleznosci if n.okno in ("30", "90")]
+        zakupy_terminy = ("30", "90", "po terminie")
+    zakupy_okna = [z for z in zakupy if z.waluta == "PLN" and z.okno in zakupy_terminy]
     wplywy = sum((n.brutto for n in naleznosci_okna), Decimal("0"))
-    wydatki = sum((w.pozostalo for w in wplaty_okna if w.pozostalo is not None), Decimal("0"))
+    wydatki = sum(
+        (w.pozostalo for w in wplaty_okna if w.pozostalo is not None), Decimal("0")
+    ) + sum((z.brutto for z in zakupy_okna), Decimal("0"))
     prognoza = (
         saldo_razem + wplywy - wydatki if saldo_razem is not None else None
     )
@@ -709,6 +777,19 @@ def _okno(
             f"Pozycje bez kwoty (złożenia i terminy obowiązków) w oknie: "
             f"{len(pozycje_bez_kwoty)} — poza sumą"
         )
+    bez_terminu = [z for z in zakupy if z.okno == "bez terminu"]
+    if bez_terminu:
+        suma = sum((z.brutto for z in bez_terminu if z.waluta == "PLN"), Decimal("0"))
+        uzupelnienia.append(
+            f"faktury zakupu bez terminu w dokumencie ({len(bez_terminu)}, "
+            f"{formatuj_kwote(suma)} zł PLN) poza sumą"
+        )
+    obce = sorted({z.waluta for z in zakupy if z.waluta != "PLN" and z.okno in zakupy_terminy})
+    if obce:
+        uzupelnienia.append(
+            f"faktury zakupu w walucie obcej ({', '.join(obce)}) poza sumą: "
+            "program nie przelicza ich kursem"
+        )
     if etykieta == "90 dni":
         po_terminie = [n for n in naleznosci if n.okno == "po terminie"]
         if po_terminie:
@@ -717,16 +798,12 @@ def _okno(
                 f"należności po terminie ({len(po_terminie)}, "
                 f"{formatuj_kwote(suma)} zł) NIE wliczone — przyjście niepewne"
             )
-        pln_zakupy = [z for z in zakupy if z.waluta == "PLN"]
-        if pln_zakupy:
-            suma = sum((z.brutto for z in pln_zakupy), Decimal("0"))
-            waluty = sorted({z.waluta for z in zakupy if z.waluta != "PLN"})
-            dopisek = (
-                f"; poza PLN: {', '.join(waluty)}" if waluty else ""
-            )
+        dalej_zakupy = [z for z in zakupy if z.okno == "dalej"]
+        if dalej_zakupy:
+            suma = sum((z.brutto for z in dalej_zakupy if z.waluta == "PLN"), Decimal("0"))
             uzupelnienia.append(
-                f"faktury zakupu nieopłacone ({len(pln_zakupy)}, {formatuj_kwote(suma)} "
-                f"zł PLN{dopisek}) bez terminu — poza sumą"
+                f"faktury zakupu dalej niż {do_dnia.strftime('%d.%m.%Y')} "
+                f"({len(dalej_zakupy)}, {formatuj_kwote(suma)} zł PLN) poza prognozą"
             )
         dalej = [n for n in naleznosci if n.okno == "dalej"]
         if dalej:
@@ -771,7 +848,7 @@ def prognoza_gotowki(
     bez_kwoty = (*bez_kwoty, *bez_kwoty_terminy)
 
     naleznosci = _naleznosci_prognozy(conn, na_dzien)
-    zakupy = _zakupy_prognozy(conn)
+    zakupy = _zakupy_prognozy(conn, na_dzien)
 
     okno_30 = _okno(
         "30 dni",
@@ -801,6 +878,12 @@ def prognoza_gotowki(
     ]
     if saldo_powod:
         uwagi.append(saldo_powod)
+    for saldo in salda:
+        if saldo.waluta_nieustalona:
+            uwagi.append(
+                f"Rachunek {saldo.rachunek}: waluta rachunku nieustalona w "
+                "kartotece, przyjęto zł; ustaw walutę w Rachunkach bankowych."
+            )
     uwagi.extend(powody_wplat)
     uwagi.extend(nie_sprawdzono)
 

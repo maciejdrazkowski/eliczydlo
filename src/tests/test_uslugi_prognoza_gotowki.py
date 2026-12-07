@@ -177,6 +177,57 @@ def _faktura_zakupu(conn, *, numer: str, data: str, brutto: str) -> None:
     conn.commit()
 
 
+_SZABLON_XML_ZAKUPU_BEZ_TERMINU = (
+    '<?xml version="1.0" encoding="UTF-8"?>'
+    '<Faktura xmlns="http://crd.gov.pl/wzor/2025/06/25/13775/">'
+    '<Fa id="FA"></Fa></Faktura>'
+)
+
+
+def _dopisz_xml_zakupu(conn, katalog: Path, numer: str, termin: str | None) -> None:
+    """Dopisuje fakturze zakupu plik XML: z terminem albo bez elementu terminu."""
+    wiersz = conn.execute(
+        "SELECT id FROM faktura_zakupu WHERE numer_faktury = ?", (numer,)
+    ).fetchone()
+    tresc = (
+        _SZABLON_XML.format(termin=termin)
+        if termin is not None
+        else _SZABLON_XML_ZAKUPU_BEZ_TERMINU
+    )
+    sciezka = katalog / f"{numer.replace('/', '_')}_zakup.xml"
+    sciezka.write_bytes(tresc.encode("utf-8"))
+    conn.execute(
+        "UPDATE faktura_zakupu SET sciezka_xml = ? WHERE id = ?",
+        (str(sciezka), wiersz[0]),
+    )
+    conn.commit()
+
+
+def _rachunek_kartoteki(conn, iban: str, waluta: str | None) -> None:
+    """Rachunek własny w kartotece; `waluta=None` to rachunek bez waluty."""
+    conn.execute(
+        "INSERT INTO rachunek_bankowy "
+        "(wlasciciel_typ, wlasciciel_nazwa, iban, waluta, zrodlo) "
+        "VALUES ('wlasny', 'Testowa Firma', ?, ?, 'recznie')",
+        (iban, waluta),
+    )
+    conn.commit()
+
+
+def _udzial_zakupow_w_wydatkach_okna_30(dane) -> Decimal:
+    """Wydatki okna 30 minus wpłaty podatków i ZUS tego okna: to, co
+    dołożyły faktury zakupu. Same wpłaty sprawdzają testy silnika."""
+    wplaty_30 = sum(
+        (
+            w.pozostalo
+            for w in dane.wplaty
+            if w.okno in ("30", "po terminie") and w.pozostalo is not None
+        ),
+        Decimal("0"),
+    )
+    return dane.okno_30.wydatki - wplaty_30
+
+
 def _po_oknach(dane, okno):
     """Wpłaty danego okna w kolejności terminów — czytelniejsze asercje."""
     return [w for w in dane.wplaty if w.okno == okno]
@@ -379,6 +430,17 @@ def test_zaleglosc_vat_wlicza_sie_do_wydatkow_okna_30(tmp_path, conn):
         w.okres == "2026-10" and w.pozostalo == Decimal("230.00") for w in po_terminie
     )
     assert sum((w.pozostalo for w in po_terminie), Decimal("0")) == Decimal("230.00")
+    # Zaległość wchodzi do wydatków okna 30: wydatki bez niej to wpłaty
+    # z terminem w oknie 30, a różnica musi być dokładnie kwotą VAT za październik.
+    bez_zaleglosci = sum(
+        (
+            w.pozostalo
+            for w in dane.wplaty
+            if w.okno == "30" and w.pozostalo is not None
+        ),
+        Decimal("0"),
+    )
+    assert dane.okno_30.wydatki - bez_zaleglosci == Decimal("230.00")
 
 
 # --- zakupy i pozycje bez kwoty ------------------------------------------------
@@ -401,6 +463,99 @@ def test_zakup_nieoplacony_poza_suma_pominiecie_i_wplata_zdejmuja(tmp_path, conn
     conn.commit()
     dane = uslugi_prognoza.prognoza_gotowki(cfg, conn, dzisiaj=_NA_DZIEN)
     assert dane.zakupy == ()
+
+
+def test_zakup_z_terminem_w_xml_wchodzi_do_wydatkow_okna_30(tmp_path, conn):
+    """Faktura zakupu 123,00 zł PLN z terminem 2026-12-20 w dokumencie KSeF
+    wpada w okno 30 dni: kwota dołóży się do wydatków, a termin wraca w
+    pozycji zakupu. Termin pochodzi wyłącznie z XML."""
+    cfg = _cfg(tmp_path)
+    _zapisz_profil(conn)
+    _faktura_zakupu(conn, numer="FZ/2026/2", data="2026-12-01", brutto="123.00")
+    _dopisz_xml_zakupu(conn, tmp_path, "FZ/2026/2", "2026-12-20")
+
+    dane = uslugi_prognoza.prognoza_gotowki(cfg, conn, dzisiaj=_NA_DZIEN)
+
+    zakup = dane.zakupy[0]
+    assert (zakup.okno, zakup.termin, zakup.powod_bez_terminu) == (
+        "30",
+        date(2026, 12, 20),
+        None,
+    )
+    assert _udzial_zakupow_w_wydatkach_okna_30(dane) == Decimal("123.00")
+
+
+def test_zakup_bez_terminu_w_xml_stoi_poza_suma_z_powodem(tmp_path, conn):
+    cfg = _cfg(tmp_path)
+    _zapisz_profil(conn)
+    _faktura_zakupu(conn, numer="FZ/2026/3", data="2026-12-01", brutto="123.00")
+    _dopisz_xml_zakupu(conn, tmp_path, "FZ/2026/3", None)
+
+    dane = uslugi_prognoza.prognoza_gotowki(cfg, conn, dzisiaj=_NA_DZIEN)
+
+    zakup = dane.zakupy[0]
+    assert zakup.okno == "bez terminu" and zakup.termin is None
+    assert "TerminPlatnosci" in zakup.powod_bez_terminu
+    assert _udzial_zakupow_w_wydatkach_okna_30(dane) == Decimal("0.00")
+    assert any("bez terminu" in u for u in dane.okno_30.uzupelnienia)
+
+
+def test_zakup_w_walucie_obcej_stoi_poza_suma(tmp_path, conn):
+    cfg = _cfg(tmp_path)
+    _zapisz_profil(conn)
+    _faktura_zakupu(conn, numer="FZ/2026/4", data="2026-12-01", brutto="123.00")
+    conn.execute(
+        "UPDATE faktura_zakupu SET waluta = 'EUR' WHERE numer_faktury = 'FZ/2026/4'"
+    )
+    conn.commit()
+    _dopisz_xml_zakupu(conn, tmp_path, "FZ/2026/4", "2026-12-20")
+
+    dane = uslugi_prognoza.prognoza_gotowki(cfg, conn, dzisiaj=_NA_DZIEN)
+
+    assert dane.zakupy[0].okno == "30" and dane.zakupy[0].waluta == "EUR"
+    assert _udzial_zakupow_w_wydatkach_okna_30(dane) == Decimal("0.00")
+    assert any("walucie obcej" in u for u in dane.okno_30.uzupelnienia)
+
+
+def test_saldo_wyklucza_rachunek_w_walucie_obcej(tmp_path, conn):
+    _rachunek_kartoteki(conn, "PLAAAA", "PLN")
+    _rachunek_kartoteki(conn, "PLBBBB", "EUR")
+    _pozycja(conn, rachunek="PLAAAA", data="2026-12-05", kwota="150.00", saldo="250.00")
+    _pozycja(conn, rachunek="PLBBBB", data="2026-12-03", kwota="-40.00", saldo="-40.00")
+
+    dane = uslugi_prognoza.prognoza_gotowki(_cfg(tmp_path), conn, dzisiaj=_NA_DZIEN)
+
+    assert dane.saldo_razem == Decimal("250.00")
+    eur = next(s for s in dane.salda if s.rachunek == "PLBBBB")
+    assert eur.saldo is None and "EUR" in eur.powod
+    assert not any("waluta rachunku nieustalona" in u for u in dane.uwagi)
+
+
+def test_rachunek_bez_waluty_daje_dopisek_w_uwagach(tmp_path, conn):
+    """Rachunek bez waluty w kartotece liczy się w zł, a prognoza mówi o tym
+    wprost w uwagach, żeby użytkownik ustawił walutę."""
+    iban = "PL61109010140000071219812874"
+    _rachunek_kartoteki(conn, "PL61 1090 1014 0000 0712 1981 2874", None)
+    _pozycja(conn, rachunek=iban, data="2026-12-01", kwota="100.00", saldo="100.00")
+
+    dane = uslugi_prognoza.prognoza_gotowki(_cfg(tmp_path), conn, dzisiaj=_NA_DZIEN)
+
+    assert dane.saldo_razem == Decimal("100.00")
+    assert any(
+        u.startswith(f"Rachunek {iban}: waluta rachunku nieustalona w kartotece")
+        and u.endswith("ustaw walutę w Rachunkach bankowych.")
+        for u in dane.uwagi
+    )
+
+
+def test_rachunek_z_waluta_pln_bez_dopisku(tmp_path, conn):
+    _rachunek_kartoteki(conn, "PLAAAA", "PLN")
+    _pozycja(conn, rachunek="PLAAAA", data="2026-12-01", kwota="100.00", saldo="100.00")
+
+    dane = uslugi_prognoza.prognoza_gotowki(_cfg(tmp_path), conn, dzisiaj=_NA_DZIEN)
+
+    assert dane.saldo_razem == Decimal("100.00")
+    assert not any("waluta rachunku nieustalona" in u for u in dane.uwagi)
 
 
 def test_terminy_obowiazkow_stoja_bez_kwoty(tmp_path, conn):

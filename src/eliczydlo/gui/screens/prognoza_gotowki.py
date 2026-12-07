@@ -128,7 +128,7 @@ class EkranPrognozaGotowki(QWidget):
         zastosuj_wyglad_tabeli(self._tabela_bez_kwoty)
         self._etykieta_bez_kwoty = QLabel("")
         self._etykieta_bez_kwoty.setWordWrap(True)
-        self._karta_bez_kwoty = Karta("Faktury zakupu bez terminu i pozycje bez kwoty")
+        self._karta_bez_kwoty = Karta("Faktury zakupu nieopłacone i pozycje bez kwoty")
         self._karta_bez_kwoty.dodaj(self._tabela_bez_kwoty, 1)
         self._karta_bez_kwoty.dodaj(self._etykieta_bez_kwoty)
 
@@ -139,8 +139,8 @@ class EkranPrognozaGotowki(QWidget):
             "Brak danych na ekranie „Prognoza gotówki”.",
             "To nie jest pusta tabela. Naciśnij „Odśwież”, żeby zobaczyć "
             "saldo z wyciągów bankowych i ruchy oczekiwane w oknach 30 "
-            "i 90 dni: wpływy z faktur sprzedaży, faktury zakupu bez "
-            "terminu oraz wpłaty podatków i ZUS z terminarza.",
+            "i 90 dni: wpływy z faktur sprzedaży, faktury zakupu nieopłacone "
+            "oraz wpłaty podatków i ZUS z terminarza.",
         )
         przycisk_pusty_cta = QPushButton("Odśwież prognozę")
         przycisk_pusty_cta.clicked.connect(self.odswiez)
@@ -236,7 +236,12 @@ class EkranPrognozaGotowki(QWidget):
 
         wiersze_bez_kwoty = [
             *(
-                (z.termin.isoformat() if z.termin else "—", "zakup", f"{z.numer} — {z.sprzedawca}: {z.brutto_tekst} ({z.waluta})")
+                (
+                    z.termin.isoformat() if z.termin else "—",
+                    "zakup",
+                    f"{z.numer} — {z.sprzedawca}: {z.brutto_tekst} ({z.waluta}); {z.okno}"
+                    + (f"; {z.powod_bez_terminu}" if z.powod_bez_terminu else ""),
+                )
                 for z in dane.zakupy
             ),
             *(
@@ -250,9 +255,9 @@ class EkranPrognozaGotowki(QWidget):
             self._tabela_bez_kwoty.setItem(wiersz, _INDEKS_B_RODZAJ, QTableWidgetItem(rodzaj))
             self._tabela_bez_kwoty.setItem(wiersz, _INDEKS_B_OPIS, QTableWidgetItem(opis))
         self._etykieta_bez_kwoty.setText(
-            "Pozycje z tej tabeli nie wchodzą do sum okien: faktury zakupu z "
-            "KSeF nie mają terminu, którego program czyta, a złożenia i "
-            "terminy obowiązków nie mają kwoty."
+            "Faktury zakupu wchodzą do wydatków okna, gdy termin z dokumentu KSeF "
+            "wpada w okno; bez terminu, w walucie obcej albo za 90 dni stoją poza sumą. "
+            "Złożenia i terminy obowiązków bez kwoty nie wchodzą do sum."
         )
 
     def _podmiot_zmieniony(self, entity_id: str) -> None:

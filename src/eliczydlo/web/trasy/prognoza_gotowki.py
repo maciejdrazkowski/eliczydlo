@@ -84,6 +84,9 @@ def _widok_prognozy(dane: PrognozaGotowki) -> dict[str, Any]:
                 "sprzedawca": z.sprzedawca,
                 "kwota": z.brutto_tekst,
                 "waluta": z.waluta,
+                "termin": z.termin.isoformat() if z.termin else "—",
+                "okno": z.okno,
+                "powod_bez_terminu": z.powod_bez_terminu or "",
             }
             for z in dane.zakupy
         ],

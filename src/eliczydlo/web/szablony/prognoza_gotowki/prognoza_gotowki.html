@@ -86,23 +86,26 @@
   {% endif %}
 </section>
 <section aria-labelledby="naglowek-bez-kwoty">
-  <div class="karta-naglowek"><h2 id="naglowek-bez-kwoty">Faktury zakupu bez terminu i pozycje bez kwoty</h2></div>
+  <div class="karta-naglowek"><h2 id="naglowek-bez-kwoty">Faktury zakupu nieopłacone i pozycje bez kwoty</h2></div>
   {% if dane.zakupy %}
     <div class="tabela-przewijana">
       <table class="tabela" id="prognoza-zakupy">
-        <thead><tr><th scope="col">Faktura zakupu</th><th scope="col">Sprzedawca</th><th scope="col" class="liczba">Kwota</th></tr></thead>
+        <thead><tr><th scope="col">Termin</th><th scope="col">Okno</th><th scope="col">Faktura zakupu</th><th scope="col">Sprzedawca</th><th scope="col" class="liczba">Kwota</th><th scope="col">Uwaga</th></tr></thead>
         <tbody>
         {% for z in dane.zakupy %}
           <tr>
+            <td data-label="Termin">{{ z.termin }}</td>
+            <td data-label="Okno">{{ z.okno }}</td>
             <td data-label="Faktura zakupu">{{ z.numer }}</td>
             <td data-label="Sprzedawca">{{ z.sprzedawca }}</td>
             <td data-label="Kwota" class="liczba">{{ z.kwota }} ({{ z.waluta }})</td>
+            <td data-label="Uwaga">{{ z.powod_bez_terminu }}</td>
           </tr>
         {% endfor %}
         </tbody>
       </table>
     </div>
-    <p class="podtytul">Faktury zakupu z KSeF nie mają terminu płatności, który program czyta — nie wchodzą do sum okien.</p>
+    <p class="podtytul">Faktury zakupu z terminem z dokumentu KSeF wchodzą do wydatków okna, w którym termin wpada. Bez terminu, w walucie obcej albo za 90 dni stoją poza sumą.</p>
   {% else %}
     <p class="podtytul">Nieopłacone faktury zakupu: brak.</p>
   {% endif %}

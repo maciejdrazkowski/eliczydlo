@@ -5347,12 +5347,15 @@ def _polecenie_prognoza_gotowki(args: argparse.Namespace) -> int:
     else:
         print("Należności: brak nieopłaconych faktur sprzedaży.")
     if dane.zakupy:
-        print("Faktury zakupu nieopłacone (bez terminu — dokument z KSeF):")
+        print("Faktury zakupu nieopłacone (termin z dokumentu KSeF):")
         for z in dane.zakupy:
+            termin = z.termin.isoformat() if z.termin else "bez terminu"
             print(
-                f"  {z.numer}  {z.sprzedawca} — {formatuj_kwote(z.brutto)} zł "
-                f"({z.waluta})"
+                f"  [{z.okno}] {termin}  {z.numer}  {z.sprzedawca} — "
+                f"{formatuj_kwote(z.brutto)} zł ({z.waluta})"
             )
+            if z.powod_bez_terminu:
+                print(f"    bez terminu: {z.powod_bez_terminu}")
     else:
         print("Faktury zakupu nieopłacone: brak.")
     if dane.bez_kwoty:
