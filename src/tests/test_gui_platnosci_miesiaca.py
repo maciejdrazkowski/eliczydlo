@@ -111,7 +111,9 @@ def test_adapter_pobierz_platnosci_miesiaca_przepuszcza_wynik_bez_zmian(tmp_path
 # --- Ekran (przez wątek roboczy) ------------------------------------------
 
 
-def _uruchom_watek(qtbot, pomost_zadan, tmp_path, *, kod_urzedu_skarbowego=KOD_URZEDU_W_WYKAZIE):
+def _uruchom_watek(
+    qtbot, pomost_zadan, tmp_path, *, kod_urzedu_skarbowego=KOD_URZEDU_W_WYKAZIE, z_profilem=True
+):
     cfg = _cfg(tmp_path, kod_urzedu_skarbowego=kod_urzedu_skarbowego)
     sciezka_bazy = tmp_path / "test.db"
 
@@ -119,7 +121,8 @@ def _uruchom_watek(qtbot, pomost_zadan, tmp_path, *, kod_urzedu_skarbowego=KOD_U
     db.migruj(conn_setup)
     zasiej_zbieg_tytulow(conn_setup)
     oznacz_podmiot(conn_setup)
-    oznacz_profil_vat(conn_setup)
+    if z_profilem:
+        oznacz_profil_vat(conn_setup)
     conn_setup.close()
 
     watek = WatekBazy(cfg, sciezka_bazy)
@@ -142,7 +145,8 @@ def test_okno_pokazuje_komu_i_ile_wlasciciel_jest_winien_za_miesiac(
     (PIT-36L, Składka zdrowotna, VAT), każdy z nazwą urzędu tam, gdzie
      potrafi ją rozstrzygnąć — kolumna „Odbiorca" pokazuje PRAWDZIWĄ
     nazwę z wykazu, nie sam kod, nie pustkę, nie wyjątek."""
-    cfg, watek, _ = _uruchom_watek(qtbot, pomost_zadan, tmp_path)
+    # Bez profilu: profil podaje odbiorcę z profilu, a tu ma być nazwa z wykazu.
+    cfg, watek, _ = _uruchom_watek(qtbot, pomost_zadan, tmp_path, z_profilem=False)
     try:
         ekran = EkranPlatnosciMiesiaca(cfg, watek)
         qtbot.addWidget(ekran)
@@ -190,7 +194,10 @@ def test_okno_bez_kodu_urzedu_pokazuje_odmowe_nie_pustke(qtbot, tmp_path, pomost
     POKAZAĆ w kolumnie, nie ukryć za pustym polem — to dowodzi, że
     kolumna „Odbiorca” w teście wyżej naprawdę NIESIE wynik, a nie
     jest zawsze tym samym stałym napisem niezależnie od konfiguracji."""
-    cfg, watek, _ = _uruchom_watek(qtbot, pomost_zadan, tmp_path, kod_urzedu_skarbowego=None)
+    # Bez profilu: profil przesłoniłby kod z configu, a test sprawdza właśnie jego brak.
+    cfg, watek, _ = _uruchom_watek(
+        qtbot, pomost_zadan, tmp_path, kod_urzedu_skarbowego=None, z_profilem=False
+    )
     try:
         ekran = EkranPlatnosciMiesiaca(cfg, watek)
         qtbot.addWidget(ekran)

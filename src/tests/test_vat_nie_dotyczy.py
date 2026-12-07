@@ -200,6 +200,36 @@ def test_kwartalnik_dane_platnosci_trzy_stany(kwartalnik):
     assert wrzesien.symbol_formularza == "JPK-V7K"
 
 
+def test_brak_profilu_dane_platnosci_vat_bez_kwoty_i_symbolu(bez_profilu):
+    # Metoda nieznana: wiersz VAT bez kwoty (None, nie zero) i bez symbolu formularza.
+    cfg, conn = bez_profilu
+    vat = _vat(uslugi_podatki.dane_platnosci(cfg, conn, "2026-09", dzisiaj=DZISIAJ))
+    assert vat.kwota_dec is None
+    assert vat.symbol_formularza == "—"
+
+
+def test_zmiana_czestotliwosci_w_srodku_miesiaca_nie_zgaduje_metody(tmp_path):
+    # Kwartalny do 14.08, miesięczny od 15.08: lipiec i wrzesień mają jedną metodę,
+    # sierpień ma dni z dwiema, więc `jpk_kwartalny` zwraca None, a nie wybiera.
+    cfg, conn = _zasiej_podmiot(tmp_path, "kwartalna", od=date(2026, 7, 14))
+    try:
+        podatki_profil.zaplanuj_zmiane(
+            conn,
+            obowiazuje_od=date(2026, 8, 15),
+            forma_opodatkowania="liniowy",
+            status_vat="czynny",
+            czestotliwosc_jpk="miesieczna",
+            kod_urzedu_skarbowego="1471",
+            nazwa_urzedu="Urząd Skarbowy Testowy",
+            adres_urzedu="ul. Testowa 1, 00-001 Warszawa",
+        )
+        assert podatki_profil.jpk_kwartalny(conn, "2026-07", OD_DZIALALNOSCI) is True
+        assert podatki_profil.jpk_kwartalny(conn, "2026-08", OD_DZIALALNOSCI) is None
+        assert podatki_profil.jpk_kwartalny(conn, "2026-09", OD_DZIALALNOSCI) is False
+    finally:
+        conn.close()
+
+
 def test_brak_profilu_zobowiazanie_vat_bez_kwoty_i_z_powodem(bez_profilu):
     cfg, conn = bez_profilu
     # Metoda nieznana: kwota to None („—”), nie zero i nie tytuł kwartalny.

@@ -109,6 +109,15 @@ def _cfg(tmp_path, **kwargs):
     return core_config.wczytaj(sciezka_config=_zapisz_config(tmp_path, **kwargs))
 
 
+def _pokaz_okres(qtbot, ekran, okres: str) -> None:
+    """Ustawia okres i naciska „Pokaż rejestry”, czyli jedyne miejsce, gdzie
+    ekran pyta o metodę JPK (`_POL_METODA`). Do tego czasu generacja jest
+    wyłączona, więc test czeka, aż metoda dla okresu wróci."""
+    ekran._pole_okres.setText(okres)
+    ekran._przycisk_pokaz.click()
+    qtbot.waitUntil(lambda: ekran._kwartalna is not None, timeout=5000)
+
+
 @pytest.fixture
 def watek_gotowy(qtbot, tmp_path, pomost_zadan):
     yield from _zbuduj_watek_gotowy(qtbot, tmp_path, pomost_zadan, z_profilem=False)
@@ -381,7 +390,7 @@ def test_generowanie_jpk_v7m_i_wysylka_z_potwierdzeniem(
             timeout=5000,
         )
 
-        ekran._pole_okres.setText("2026-10")
+        _pokaz_okres(qtbot, ekran, "2026-10")
         with pomost_zadan.czekaj_na(qtbot, "vat_jpk_generuj_v7m"):
             ekran._przycisk_generuj_v7m.click()
 
@@ -478,7 +487,7 @@ def test_wysylka_bez_odpowiedzi_bramki_pokazuje_stan_nierozstrzygniety_i_blokuje
             timeout=5000,
         )
 
-        ekran._pole_okres.setText("2026-10")
+        _pokaz_okres(qtbot, ekran, "2026-10")
         with pomost_zadan.czekaj_na(qtbot, "vat_jpk_generuj_v7m"):
             ekran._przycisk_generuj_v7m.click()
         assert ekran._przycisk_wyslij.isEnabled()
@@ -621,7 +630,7 @@ base_url = "https://api-test.ksef.mf.gov.pl/api/v2"
         QMessageBox, "exec", lambda self: wywolania.append(self.text()) or QMessageBox.StandardButton.Ok
     )
 
-    ekran._pole_okres.setText("2026-10")
+    _pokaz_okres(qtbot, ekran, "2026-10")
     with qtbot.waitSignal(pomost_zadan.blad, timeout=5000):
         ekran._przycisk_generuj_v7m.click()
 
@@ -731,7 +740,7 @@ def test_podglad_jpk_pokazuje_kontrole_p_wobec_k(
         timeout=5000,
     )
 
-    ekran._pole_okres.setText("2026-10")
+    _pokaz_okres(qtbot, ekran, "2026-10")
     with pomost_zadan.czekaj_na(qtbot, "vat_jpk_generuj_v7m"):
         ekran._przycisk_generuj_v7m.click()
 
