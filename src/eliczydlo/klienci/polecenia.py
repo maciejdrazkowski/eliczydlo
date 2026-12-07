@@ -47,8 +47,8 @@ import sqlite3
 from datetime import UTC, date, datetime
 from glob import escape as glob_escape
 from pathlib import Path
-from dataclasses import dataclass
 from collections.abc import Sequence
+from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, Any, Callable
 
 # `Decimal`, `httpx` i wiersz sprawozdania domeny TYLKO dla adnotacji
@@ -135,7 +135,6 @@ from eliczydlo.ksef.widok import WierszFakturyZakupu, faktury_zakupu_roku
 from eliczydlo.kursy.nbp import WynikKursu
 from eliczydlo.podatki import deklaracja as podatki_deklaracja
 from eliczydlo.podatki import pit36l_roczny
-from eliczydlo.podatki import profil as podatki_profil
 from eliczydlo.podatki import skladka_roczna
 from eliczydlo.podatki.cit import RODZAJE_ROZNIC
 from eliczydlo.podatki.pit36l_roczny import DaneRoczneP36L
@@ -179,6 +178,7 @@ from eliczydlo.uslugi import zlozenia as uslugi_zlozenia
 from eliczydlo.uslugi import ustawienia as uslugi_ustawienia
 from eliczydlo.uslugi import wydruk_pit36l_xml as uslugi_wydruk_pit36l_xml
 from eliczydlo.uslugi import zus as uslugi_zus
+from eliczydlo.uslugi import zwolnienie_vat as uslugi_zwolnienie_vat
 from eliczydlo.uslugi import aktualizacje as uslugi_aktualizacje
 from eliczydlo.uslugi.aktualizacje import WynikSprawdzenia
 from eliczydlo.uslugi.backup import StanKopii, WynikProbnegoOdtworzenia, ZrzutLokalny
@@ -454,6 +454,18 @@ def pobierz_kurs_nbp(
     )
 
 
+def _dopisz_ostrzezenia_limitu(
+    wynik: WynikWystawieniaIZaksiegowania | WynikWystawieniaIZadekretowania,
+    ostrzezenia: list[str],
+) -> WynikWystawieniaIZaksiegowania | WynikWystawieniaIZadekretowania:
+    """Ostrzeżenia o limicie zwolnienia z VAT idą obok ostrzeżeń białej listy
+    i sekretów: faktura już powstała, więc to ostrzeżenie, a nie blokada."""
+    if not ostrzezenia:
+        return wynik
+    wystawienie = replace(wynik.wystawienie, ostrzezenia_limitu_vat=list(ostrzezenia))
+    return replace(wynik, wystawienie=wystawienie)
+
+
 def wystaw_fakture(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,
@@ -490,11 +502,18 @@ def wystaw_fakture(
     odpowiedź — przedtem `cfg.rodzaj_ksiegi` odmawiał (`Konfiguracja
     Error`) tam, gdzie `prowadzi_ksiegi_handlowe` spokojnie zwracał
     `False`."""
+    ostrzezenia: list[str] = []
+
+    def zbuduj_z_limitem(numer: str) -> DaneFaktury:
+        dane = zbuduj_dane(numer)
+        ostrzezenia[:] = uslugi_zwolnienie_vat.ostrzezenia_dla_faktury(cfg, conn, dane)
+        return dane
+
     if not uslugi_ksiegi_dokumenty.prowadzi_ksiegi_handlowe(cfg):
-        return uslugi_faktury.wystaw_i_zaksieguj(
+        wynik_zaksiegowany = uslugi_faktury.wystaw_i_zaksieguj(
             cfg,
             conn,
-            zbuduj_dane,
+            zbuduj_z_limitem,
             kontekst=kontekst,
             rok=rok,
             nabywca_nip=nabywca_nip,
@@ -509,10 +528,10 @@ def wystaw_fakture(
     # Księgi handlowe (spółka) księgują kwoty jak złote: dekret i rozrachunek
     # wzięłyby kwotę w walucie za złotówki. Odmowa przed numerem i wysyłką.
     uslugi_ksiegi_dokumenty.sprawdz_walute_ksiegowa(zbuduj_dane("PROBA").waluta)
-    return uslugi_ksiegi_dokumenty.wystaw_zadekretuj_i_zasil_rejestr(
+    wynik_zadekretowany = uslugi_ksiegi_dokumenty.wystaw_zadekretuj_i_zasil_rejestr(
         cfg,
         conn,
-        zbuduj_dane,
+        zbuduj_z_limitem,
         kontekst=kontekst,
         rok=rok,
         nabywca_nip=nabywca_nip,
@@ -524,6 +543,7 @@ def wystaw_fakture(
         tp=tp,
         http=http,
     )
+    return _dopisz_ostrzezenia_limitu(wynik_zadekretowany, ostrzezenia)
 
 
 #: Pola nagłówka faktury, które strona i kolejka przekazują jako napisy
@@ -1829,7 +1849,7 @@ def pobierz_status_vat_biezacy(
     `profil_podatkowy` nie ma jeszcze wiersza obejmującego dziś (dziś
     ZAWSZE, dopóki ekran kartoteki „Profile podatkowe" — — nie
     istnieje i nikt profilu nie założył)."""
-    return podatki_profil.status_vat_biezacy(cfg, conn, dzisiaj or date.today())
+    return uslugi_zwolnienie_vat.status_vat_na_dzien(cfg, conn, dzisiaj or date.today())
 
 
 def pobierz_dane_profili_podatkowych(

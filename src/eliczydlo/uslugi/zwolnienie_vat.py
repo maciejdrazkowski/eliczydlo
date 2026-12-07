@@ -1,133 +1,182 @@
 """Licznik limitu zwolnienia podmiotowego z VAT (art. 113 ustawy o VAT).
 
 Podatnik zwolniony z VAT musi wiedzieć, ile rocznego limitu (240 000 zł
-w 2026 r.) już zużył, zanim go przekroczy: od czynności, którą przekroczono
-limit, zwolnienie traci moc (art. 113 ust. 5), a aktualizację zgłoszenia
-rejestracyjnego VAT-R trzeba złożyć PRZED dniem utraty tego prawa
-(art. 96 ust. 5 pkt 2). Liczba idzie do Skrzynki pracy (`uslugi.skrzynka`),
-która układa z niej pozycję o wadze zależnej od stopnia zużycia.
+w 2026 r.) już zużył. Od czynności, którą przekroczono limit, zwolnienie
+traci moc (art. 113 ust. 5): od tej czynności podlega VAT cała, nie tylko
+nadwyżka. Aktualizację zgłoszenia VAT-R trzeba złożyć PRZED dniem utraty
+(art. 96 ust. 5 pkt 2).
 
-Co wlicza się do sumy: WSZYSTKIE podstawy netto z rejestru sprzedaży roku
-(K_10, K_13, K_15, K_17, K_19). Wyłączeń z art. 113 ust. 2 (dostawa
-środków trwałych, czynności z art. 43 ust. 1 i podobne) program nie
-wyróżnia — rejestr ich nie oznacza — więc liczy ostrożnie: może zawyżyć
-zużycie i ostrzec za wcześnie, nigdy za późno. Ten sam powód, dla którego
-do sumy wchodzą też faktury FP: to zwykła sprzedaż, tylko dokumentowana
-do paragonu.
+Dzień utraty to dzień obowiązku podatkowego czynności z rejestru sprzedaży
+(art. 19a, `podatki.momenty.data_obowiazku_vat`), tą samą funkcją co okres
+w `rejestr_vat`, więc dzień przekroczenia zgadza się z okresem w JPK.
 
-Od 1.01.2027 (Dz.U. 2026 poz. 1270, art. 1 pkt 29) art. 113 ust. 1a
-wlicza do wartości sprzedaży z ust. 1 także czynności z art. 13 ust. 3,
-czyli przemieszczenie własnych towarów przedsiębiorstwa do innego
-państwa UE; za 2026 r. obowiązuje stara treść (art. 5 poz. 1270).
-Program przemieszczenia towarów nie rejestruje, więc podatnik, który je
-stosuje, może mieć w programie sumę zaniżoną.
+Suma to podstawy netto K_10, K_13, K_15, K_17 i K_19 rejestru sprzedaży roku.
+Rejestr nie oznacza sprzedaży wyłączonych z limitu (art. 113 ust. 2: środki
+trwałe, czynności z art. 43 ust. 1), więc suma może być zawyżona. Dzień utraty
+jest więc wynikiem według rejestru, nie ustaleniem prawnym, i teksty tak to
+mówią.
 
+Od 1.01.2027 art. 113 ust. 1a (Dz.U. 2026 poz. 1270, art. 1 pkt 29) wlicza do
+limitu też przemieszczenie towarów do innego państwa UE (art. 13 ust. 3).
+Za 2026 r. obowiązuje stara treść (art. 5 poz. 1270). Rejestr takich czynności
+nie prowadzi, więc suma może być zaniżona.
 
-Zwolnienie z art. 113 ust. 1 trzyma się na DWÓCH latach: sprzedaż nie może
-przekroczyć limitu w poprzednim ani bieżącym roku podatkowym. Dlatego
-`licznik` sprawdza też rok poprzedni i zamiast licznika zwraca
-`UtrataPrawaWRoku`, gdy sprzedaż roku poprzedniego limit już
-przekroczyła: wtedy zwolnienie w bieżącym roku nie przysługuje od
-1 stycznia i liczenie „zużycia" byłoby pozorem. Powrót do zwolnienia
-jest możliwy najwcześniej po upływie roku licząc od końca roku, w którym
-prawo utracono (art. 113 ust. 11).
+Zwolnienie z art. 113 ust. 1 wymaga, by sprzedaż nie przekroczyła limitu
+w poprzednim ani w bieżącym roku podatkowym. Dlatego `licznik` sprawdza też
+rok poprzedni i zwraca `UtrataPrawaWRoku`, gdy jego suma przekroczyła limit.
+Powrót do zwolnienia jest możliwy najwcześniej po roku licząc od końca roku
+utraty (art. 113 ust. 11).
 
-Moduł liczy i klasyfikuje, ale NIE składa pozycji skrzynki — teksty
-pozycji są kontraktem `uslugi.skrzynka` (jedna waga, jeden układ zdań
-ze wszystkimi pozostałymi źródłami).
+Status VAT na dany dzień (`status_vat_na_dzien`): przed dniem przekroczenia zwolnienie działa i status to status z profilu. Od dnia utraty status to `czynny`, gdy profil ma VAT od dnia nie późniejszego niż dzień utraty. Program nie zna daty złożenia VAT-R, więc przyjmuje początek VAT z profilu jako datę zgłoszenia. Inaczej status to `utrata`. Gdy program nie wie, czym firma była przed tym dniem, status to `nieustalony`.
+
+Moduł liczy i klasyfikuje. Teksty pozycji skrzynki składa `uslugi.skrzynka`.
 """
 
 from __future__ import annotations
 
 import sqlite3
 from dataclasses import dataclass
-from datetime import date
+from datetime import date, timedelta
 from decimal import ROUND_DOWN, ROUND_HALF_UP, Decimal
+from typing import TYPE_CHECKING, cast
 
 from eliczydlo.bledy import PodatkiError
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core.kwoty import formatuj_kwote
+from eliczydlo.podatki import momenty as podatki_momenty
 from eliczydlo.podatki import profil as podatki_profil
 from eliczydlo.podatki import rejestr_regul
+
+if TYPE_CHECKING:
+    from eliczydlo.faktury.model import DaneFaktury
 
 __all__ = [
     "PROG_ALARMU",
     "PROG_OSTRZEZENIA",
     "ROK_PRZEMIESZCZENIA_W_LIMICIE",
     "LicznikZwolnienia",
-    "licznik",
+    "NieustalonaUtrata",
+    "Przekroczenie",
     "UtrataPrawaWRoku",
+    "UtrataWRoku",
+    "licznik",
     "limit_roku",
+    "ostrzezenia_dla_faktury",
     "poziom_tekstem",
+    "status_vat_na_dzien",
 ]
 
 #: Poziomy zużycia limitu, od najspokojniejszego. „Cisza" nie daje pozycji
-#: w skrzynce: poniżej progu ostrzeżenia licznik nie jest decyzją, tylko
-#: ciekawostką, a skrzynka zatłoczona ciekawostkami przestaje być czytana.
+#: w skrzynce, bo poniżej progu ostrzeżenia licznik nie jest decyzją.
 POZIOMY = ("cisza", "ostrzezenie", "alarm", "przekroczony")
 
 #: Progi ostrzeżeń wobec limitu roku. 80 %: od tego miejsca jedna większa
-#: faktura potrafi zużyć resztę limitu, więc czas rozważyć rezygnację
-#: ze zwolnienia (art. 113 ust. 4) albo przyspieszyć decyzję o VAT-R.
-#: 95 %: każda następna sprzedaż może być tą, od której zwolnienie traci
-#: moc (art. 113 ust. 5). Dobór progów jest decyzją programu, nie przepisu:
-#: ustawa zna tylko sam limit.
+#: faktura może zużyć resztę limitu, więc warto rozważyć rezygnację ze
+#: zwolnienia (art. 113 ust. 4) albo przyspieszyć aktualizację VAT-R.
+#: 95 %: każda następna sprzedaż może być tą, od której zwolnienie traci moc
+#: (art. 113 ust. 5). Progi wybiera program, ustawa zna tylko limit.
 PROG_OSTRZEZENIA = Decimal("0.80")
 PROG_ALARMU = Decimal("0.95")
 
-#: Podstawy netto rejestru sprzedaży wliczane do limitu — pary kolumn
-#: stawki z `_KOLUMNY_STAWKI` (`rejestr_vat.model`). Kolumn podatku (K_16,
-#: K_18, K_20) nie ma w limicie: liczy się sprzedaż BEZ podatku.
+#: Podstawy netto rejestru sprzedaży wliczane do limitu. Kolumn podatku
+#: (K_16, K_18, K_20) nie ma w limicie: liczy się sprzedaż bez podatku.
 _KOLUMNY_SPRZEDAZY = ("k_10", "k_13", "k_15", "k_17", "k_19")
 
 #: Przejście 2025→2026 (art. 2 ust. 1 i 2 ustawy z 24.06.2025 r., Dz.U.
-#: 2025 poz. 896): suma sprzedaży za 2025 r. wyższa niż 200 000 zł, ale
-#: nie wyższa niż 240 000 zł, nie odbiera zwolnienia w 2026 r. Prog utraty
-#: dla roku utraty 2025 jest więc 240 000 zł, choćby moduł stawek 2025
-#: (dziś nieistniejący) mówił starą kwotę 200 000 zł: porównanie z nią
-#: ogłaszałoby fałszywą utratę prawa dla 2026 r.
+#: 2025 poz. 896): suma 2025 r. do 240 000 zł nie odbiera zwolnienia w 2026 r.
+#: Próg utraty dla roku 2025 to więc 240 000 zł, a nie 200 000 zł z dawnego
+#: modułu stawek, bo porównanie z 200 000 zł fałszywie odbierałoby prawo.
 _LIMIT_2025_PRZEJSCIOWY = Decimal("240000.00")
 
-#: Rok, od którego do wartości sprzedaży z ust. 1 wlicza się też czynności
-#: z art. 13 ust. 3, czyli przemieszczenie własnych towarów do innego
-#: państwa UE (art. 113 ust. 1a dodany ustawą z Dz.U. 2026 poz. 1270,
-#: art. 1 pkt 29, w życie z 1.01.2027 wg art. 9; art. 5 poz. 1270: za rok
-#: 2026 obowiązuje stara treść). Rejestr sprzedaży takich czynności nie
-#: prowadzi (sprzedaż krajowa), więc od tego roku suma licznika może być
-#: zaniżona, a pozycje skrzynki o tym przypominają.
+#: Rok, od którego do limitu wlicza się przemieszczenie towarów do innego
+#: państwa UE (art. 113 ust. 1a, Dz.U. 2026 poz. 1270, art. 1 pkt 29; za
+#: rok 2026 obowiązuje stara treść, art. 5 poz. 1270).
 ROK_PRZEMIESZCZENIA_W_LIMICIE = 2027
+
+#: Kod wyjątku, gdy moduł stawek roku nie niesie limitu. Program nie zgaduje
+#: limitu: bez niego nie ma oceny, a wołający to zgłasza.
+_KOD_BRAK_STAWEK = "podatki.brak_stawek_dla_roku"
 
 _GROSZ = Decimal("0.01")
 _ZERO = Decimal("0")
 
 
 @dataclass(frozen=True)
+class Przekroczenie:
+    """Czynność, po której suma sprzedaży roku przekroczyła limit.
+
+    `data` to dzień obowiązku podatkowego (art. 19a). Od tego dnia zwolnienie
+    traci moc i cała czynność podlega VAT. `numer` wskazuje ją w rejestrze,
+    `netto` to jej podstawa, `suma` to suma narastająco po niej, `limit` to
+    limit roku po proporcji z art. 113 ust. 9."""
+
+    numer: str
+    data: date
+    netto: Decimal
+    suma: Decimal
+    limit: Decimal
+
+    def zdanie(self) -> str:
+        """Czynność jednym zdaniem, np. „Sprzedaż FV/2026/9 z dnia 2026-09-15 (20 000,00 zł
+        netto) przekroczyła limit: suma narastająco 240 000,01 z 240 000,00 zł”."""
+        return (
+            f"Sprzedaż {self.numer} z dnia {self.data.isoformat()} "
+            f"({formatuj_kwote(self.netto)} zł netto) przekroczyła limit: suma narastająco "
+            f"{formatuj_kwote(self.suma)} z {formatuj_kwote(self.limit)} zł"
+        )
+
+
+@dataclass(frozen=True)
+class UtrataWRoku:
+    """Zwolnienie straciło moc w tym roku od czynności `przekroczenie`.
+
+    `zadeklarowany_od` to początek VAT z profilu podatkowego obejmującego
+    późniejszy okres (None, gdy profil nie zawiera rejestracji w ogóle).
+    `spozniona` jest True, gdy VAT-R nie była zgłoszona przed dniem utraty:
+    brak deklaracji albo jej początek przypada po tym dniu. Program nie zna
+    daty złożenia VAT-R, więc przyjmuje początek z profilu jako zgłoszony
+    przed tym dniem, gdy przypada na dzień utraty lub wcześniej."""
+
+    przekroczenie: Przekroczenie
+    zadeklarowany_od: date | None
+    spozniona: bool
+
+
+@dataclass(frozen=True)
+class NieustalonaUtrata:
+    """Przekroczenie w roku, ale program nie wie, czym firma była w dniu utraty.
+
+    Konfiguracja mówi „czynny", a żaden profil podatkowy nie obejmuje dnia
+    przekroczenia. Program nie zgaduje „czynny od 1 stycznia", tylko pokazuje
+    to jako pozycję do rozstrzygnięcia."""
+
+    przekroczenie: Przekroczenie
+
+
+@dataclass(frozen=True)
 class LicznikZwolnienia:
     """Zużycie rocznego limitu zwolnienia z VAT.
 
-    `limit` jest już PO proporcji z art. 113 ust. 9 (pełny, gdy
-    działalność trwa od 1 stycznia). `uzycie` to suma podstaw netto
-    rejestru sprzedaży za rok — bez wyłączeń z ust. 2, patrz docstring
-    modułu."""
+    `limit` jest już po proporcji z art. 113 ust. 9. `uzycie` to suma podstaw
+    netto rejestru sprzedaży roku, bez wyłączeń z ust. 2. `utrata` jest
+    ustawiona, gdy w tym roku zwolnienie straciło moc."""
 
     rok: int
     limit: Decimal
     uzycie: Decimal
+    utrata: UtrataWRoku | None = None
 
     @property
     def procent(self) -> Decimal | None:
-        """Zużycie w procentach limitu, w dół do pełnego procentu
-        (zaokrąglenie w górę twierdziłoby o zużyciu, którego nie ma).
-        `None`, gdy limit jest zerowy — procentów z zera się nie liczy."""
+        """Zużycie w procentach limitu, w dół do pełnego procentu (w górę
+        twierdziłoby o zużyciu, którego nie ma). `None` dla zerowego limitu."""
         if self.limit == _ZERO:
             return None
-        return (self.uzycie / self.limit * 100).quantize(
-            Decimal("1"), rounding=ROUND_DOWN
-        )
+        return (self.uzycie / self.limit * 100).quantize(Decimal("1"), rounding=ROUND_DOWN)
 
     @property
     def poziom(self) -> str:
-        """Jeden z `POZIOMY`: cisza / ostrzezenie / alarm / przekroczony."""
+        """Jeden z `POZIOMY`."""
         if self.uzycie >= self.limit:
             return "przekroczony"
         if self.uzycie >= self.limit * PROG_ALARMU:
@@ -137,10 +186,8 @@ class LicznikZwolnienia:
         return "cisza"
 
     def zdanie_naruszenia(self) -> str:
-        """Liczby pozycji skrzynki jednym napisem: „sprzedaż narastająco
-        w 2026 r. doszła 84% limitu zwolnienia z VAT (115 000,00 z
-        136 986,30 zł)". Poziom „cisza" nie dochodzi do tekstów: nie daje
-        pozycji w skrzynce."""
+        """Liczby pozycji skrzynki jednym napisem, np. „sprzedaż narastająco
+        w 2026 r. doszła 84% limitu zwolnienia z VAT (115 000,00 z 136 986,30 zł)"."""
         procent = self.procent
         procent_tekst = "" if procent is None else f" {procent:.0f}%"
         return (
@@ -152,13 +199,11 @@ class LicznikZwolnienia:
 
 @dataclass(frozen=True)
 class UtrataPrawaWRoku:
-    """Prawo do zwolnienia utracone w ROKU POPRZEDNIM: w `rok` zwolnienie
-    z art. 113 ust. 1 nie przysługuje od 1 stycznia, bo ust. 1 liczy
-    sprzedaż „w poprzednim ani bieżącym roku podatkowym", a suma roku
-    `rok_utraty` limit już przekroczyła. `limit` to limit roku utraty
-    PO proporcji z ust. 9; ponowne skorzystanie ze zwolnienia jest
-    możliwe najwcześniej od 1 stycznia `najwczesniejszy_powrot`
-    (art. 113 ust. 11)."""
+    """Prawo do zwolnienia utracone w roku poprzednim: w `rok` zwolnienie z art. 113
+    ust. 1 nie przysługuje od 1 stycznia, bo suma roku `rok_utraty` przekroczyła
+    limit. `limit` to limit roku utraty po proporcji z ust. 9. Ponowne
+    skorzystanie ze zwolnienia jest możliwe najwcześniej od 1 stycznia
+    `najwczesniejszy_powrot` (art. 113 ust. 11)."""
 
     rok: int
     rok_utraty: int
@@ -167,27 +212,20 @@ class UtrataPrawaWRoku:
 
     @property
     def procent(self) -> Decimal:
-        """Zużycie limitu w roku utraty, w dół do pełnego procentu — suma
-        jest tu WIĘKSZA od limitu, więc procenty z przekroczenia zawsze
-        mają sens."""
+        """Zużycie limitu w roku utraty, w dół do pełnego procentu. Suma jest tu
+        większa od limitu, więc wynik zawsze ma sens."""
         if self.limit == _ZERO:
             return Decimal("100")
-        return (self.suma / self.limit * 100).quantize(
-            Decimal("1"), rounding=ROUND_DOWN
-        )
+        return (self.suma / self.limit * 100).quantize(Decimal("1"), rounding=ROUND_DOWN)
 
     @property
     def najwczesniejszy_powrot(self) -> int:
-        """Pierwszy rok, w którym zwolnienie może znowu obowiązywać: prawo
-        utracone w roku R wraca najwcześniej po upływie roku licząc od
-        końca R, czyli 1 stycznia R+2 (art. 113 ust. 11)."""
+        """Prawo utracone w roku R wraca najwcześniej 1 stycznia R+2 (art. 113 ust. 11)."""
         return self.rok_utraty + 2
 
     def zdanie_naruszenia(self) -> str:
-        """Liczby pozycji skrzynki jednym napisem — ta sama postać co
-        `LicznikZwolnienia.zdanie_naruszenia`, tylko o roku utraty:
-        „sprzedaż narastająco w 2026 r. doszła 104% limitu zwolnienia
-        z VAT (250 000,00 z 240 000,00 zł)"."""
+        """Liczby pozycji skrzynki o roku utraty, w tej samej postaci co
+        `LicznikZwolnienia.zdanie_naruszenia`."""
         return (
             f"Sprzedaż narastająco w {self.rok_utraty} r. doszła "
             f"{self.procent:.0f}% limitu zwolnienia z VAT "
@@ -218,16 +256,11 @@ def limit_roku(rok: int) -> Decimal:
 
 
 def _limit_w_proporcji(limit: Decimal, data_rozpoczecia: date, rok: int) -> Decimal:
-    """Limit roku pomniejszony proporcją z art. 113 ust. 9 (start w trakcie
-    roku): „w proporcji do okresu prowadzonej działalności gospodarczej
-    w roku podatkowym". Ustawa nie wskazuje metody — program liczy DNiami:
-    od dnia rozpoczęcia (włącznie) do 31 grudnia, dzielone przez liczbę
-    dni roku, z zaokrągleniem do grosza HALF_UP. Dni są jedyną miarą,
-    której nie trzeba interpretować: miesiące i kwartały zaczynają się
-    w różnych dniach tygodnia i mają różne długości.
-    Działalność rozpoczęta przed rokiem albo 1 stycznia dostaje limit pełny;
-    rozpoczęta po końcu roku dostaje zero — każda sprzedaż tego roku byłaby
-    poza okresem prowadzenia działalności."""
+    """Limit roku pomniejszony proporcją z art. 113 ust. 9, gdy działalność
+    zaczyna się w trakcie roku. Ustawa nie wskazuje metody, więc program liczy
+    dniami: od dnia rozpoczęcia (włącznie) do 31 grudnia, dzielone przez dni
+    roku, z zaokrągleniem do grosza HALF_UP. Działalność rozpoczęta przed rokiem
+    dostaje limit pełny, a rozpoczęta po końcu roku zero."""
     start_roku = date(rok, 1, 1)
     koniec_roku = date(rok, 12, 31)
     if data_rozpoczecia <= start_roku:
@@ -240,8 +273,8 @@ def _limit_w_proporcji(limit: Decimal, data_rozpoczecia: date, rok: int) -> Deci
 
 
 def _suma_wierszy_sprzedazy(wiersze: list[sqlite3.Row]) -> Decimal:
-    """Suma podstaw netto wierszy rejestru sprzedaży przez `Decimal` (patrz
-    `_suma_sprzedazy_roku`: SQLite `SUM` nad tekstem liczyłby na floatach)."""
+    """Suma podstaw netto wierszy rejestru sprzedaży przez `Decimal` (SQLite `SUM`
+    nad tekstem liczyłby na floatach)."""
     suma = _ZERO
     for wiersz in wiersze:
         for kolumna in _KOLUMNY_SPRZEDAZY:
@@ -251,18 +284,60 @@ def _suma_wierszy_sprzedazy(wiersze: list[sqlite3.Row]) -> Decimal:
     return suma.quantize(_GROSZ)
 
 
-def _suma_sprzedazy_roku(conn: sqlite3.Connection, rok: int) -> Decimal:
-    """Suma podstaw netto rejestru sprzedaży roku. Kwoty w rejestrze są
-    tekstem z groszami (`rejestr_vat.model` zapisuje `str(Decimal)`), więc
-    suma idzie przez `Decimal` w Pythonie: SQLite `SUM` nad tekstem liczyłby
-    na floatach, a dwie dziesiąte grosza różnicy na kwocie 240 000 zł
-    rozstrzyga, czy pozycja alarmu ma się pokazać."""
+@dataclass(frozen=True)
+class _Wiersz:
+    id: int
+    numer: str
+    dzien: date
+    netto: Decimal
+
+
+def _wiersze_roku(conn: sqlite3.Connection, rok: int) -> tuple[_Wiersz, ...]:
+    """Wiersze rejestru sprzedaży roku w kolejności dnia obowiązku VAT.
+
+    Dzień liczy `podatki.momenty.data_obowiazku_vat` tak samo jak okres w
+    `rejestr_vat`, więc dzień przekroczenia zgadza się z okresem w JPK. W tym
+    samym dniu kolejność to kolejność zasilenia rejestru (id). Kwoty są tekstem
+    z groszami, więc sumuje się je w `Decimal`, a nie w SQLite (tam float
+    rozstrzygałby o alarmie przy kwocie 240 000 zł)."""
+    conn.row_factory = sqlite3.Row
     wiersze = conn.execute(
-        f"SELECT {', '.join(_KOLUMNY_SPRZEDAZY)} FROM rejestr_vat_sprzedaz "
-        "WHERE okres LIKE ?",
+        "SELECT r.id, r.dowod_sprzedazy, r.data_wystawienia, r.data_sprzedazy, "
+        f"f.usluga_budowlana, {', '.join('r.' + k for k in _KOLUMNY_SPRZEDAZY)} "
+        "FROM rejestr_vat_sprzedaz r "
+        "JOIN faktura_sprzedazy f ON f.id = r.faktura_sprzedazy_id "
+        "WHERE r.okres LIKE ?",
         (f"{rok:04d}-%",),
     ).fetchall()
-    return _suma_wierszy_sprzedazy(wiersze)
+    wyniki: list[_Wiersz] = []
+    for wiersz in wiersze:
+        wykonanie = date.fromisoformat(wiersz["data_sprzedazy"] or wiersz["data_wystawienia"])
+        dzien = podatki_momenty.data_obowiazku_vat(
+            wykonanie,
+            date.fromisoformat(wiersz["data_wystawienia"]),
+            usluga_budowlana=bool(wiersz["usluga_budowlana"]),
+        )
+        netto = _ZERO
+        for kolumna in _KOLUMNY_SPRZEDAZY:
+            wartosc = wiersz[kolumna]
+            if wartosc is not None:
+                netto += Decimal(str(wartosc))
+        wyniki.append(
+            _Wiersz(
+                id=int(wiersz["id"]),
+                numer=str(wiersz["dowod_sprzedazy"]),
+                dzien=dzien,
+                netto=netto,
+            )
+        )
+    return tuple(sorted(wyniki, key=lambda w: (w.dzien, w.id)))
+
+
+def _suma(wiersze: tuple[_Wiersz, ...]) -> Decimal:
+    suma = _ZERO
+    for wiersz in wiersze:
+        suma += wiersz.netto
+    return suma.quantize(_GROSZ)
 
 
 def ostatni_miesiac_sprzedazy(conn: sqlite3.Connection, rok: int) -> int:
@@ -289,68 +364,262 @@ def sprzedaz_okresow(conn: sqlite3.Connection, okresy: tuple[str, ...]) -> Decim
     return _suma_wierszy_sprzedazy(wiersze)
 
 
+def _pierwsze_przekroczenie(wiersze: tuple[_Wiersz, ...], limit: Decimal) -> Przekroczenie | None:
+    """Pierwsza czynność, po której suma narastająco jest WYŻSZA od limitu.
+
+    Równość z limitem nie przekracza go (art. 113 ust. 1 „nie przekroczyła"),
+    więc porównanie jest ścisłe. Kolejne czynności nie zmieniają dnia utraty."""
+    suma = _ZERO
+    for wiersz in wiersze:
+        suma += wiersz.netto
+        if suma > limit:
+            return Przekroczenie(
+                numer=wiersz.numer,
+                data=wiersz.dzien,
+                netto=wiersz.netto,
+                suma=suma.quantize(_GROSZ),
+                limit=limit,
+            )
+    return None
+
+
+def _poczatek_czynnosci(profile: tuple[podatki_profil.ProfilPodatkowy, ...], indeks: int) -> date:
+    """Początek nieprzerwanego ciągu profili „czynny" kończącego się na profilu
+    `indeks`. Dwa sąsiednie profile „czynny" to jeden okres VAT, więc zmiana
+    danych w połowie okresu nie przesuwa początku VAT."""
+    poczatek = profile[indeks].obowiazuje_od
+    i = indeks
+    while i > 0:
+        poprzedni = profile[i - 1]
+        if (
+            poprzedni.status_vat != "czynny"
+            or poprzedni.obowiazuje_do is None
+            or poprzedni.obowiazuje_do + timedelta(days=1) != profile[i].obowiazuje_od
+        ):
+            break
+        poczatek = poprzedni.obowiazuje_od
+        i -= 1
+    return poczatek
+
+
+def _ocena_w_roku(
+    cfg: Konfiguracja,
+    profile: tuple[podatki_profil.ProfilPodatkowy, ...],
+    rok: int,
+    przekroczenie: Przekroczenie,
+) -> UtrataWRoku | NieustalonaUtrata | None:
+    """Czy przekroczenie odebrało zwolnienie w `rok`. `None`: nie odebrało.
+
+    Tak jest, gdy VAT obowiązywał już od 1 stycznia (rejestracja z poprzedniego
+    roku) albo od początku miesiąca, który był przed dniem przekroczenia
+    (skuteczna rezygnacja z art. 113 ust. 4). Wtedy zwolnienie nie ma czego
+    tracić. W innym razie zwolnienie straciło moc od dnia przekroczenia
+    (art. 113 ust. 5), nawet gdy VAT-R przyszła później."""
+    d = przekroczenie.data
+    indeks = next((i for i, p in enumerate(profile) if p.obowiazuje(d)), None)
+    if indeks is None:
+        if cfg.status_vat == "niezarejestrowany":
+            return UtrataWRoku(przekroczenie=przekroczenie, zadeklarowany_od=None, spozniona=True)
+        return NieustalonaUtrata(przekroczenie=przekroczenie)
+    biezacy = profile[indeks]
+    if biezacy.status_vat == "czynny":
+        poczatek = _poczatek_czynnosci(profile, indeks)
+        if poczatek < date(rok, 1, 1):
+            return None
+        if poczatek.day == 1:
+            return None
+        return UtrataWRoku(przekroczenie=przekroczenie, zadeklarowany_od=poczatek, spozniona=False)
+    pozniejszy = next(
+        (p.obowiazuje_od for p in profile if p.status_vat == "czynny" and p.obowiazuje_od > d),
+        None,
+    )
+    return UtrataWRoku(przekroczenie=przekroczenie, zadeklarowany_od=pozniejszy, spozniona=True)
+
+
+@dataclass(frozen=True)
+class _Rok:
+    limit: Decimal
+    wiersze: tuple[_Wiersz, ...]
+    suma: Decimal
+    przekroczenie: Przekroczenie | None
+    ocena: UtrataWRoku | NieustalonaUtrata | None
+
+
+def _rok(cfg: Konfiguracja, conn: sqlite3.Connection, rok: int) -> _Rok:
+    """Limit, wiersze, suma i ocena utraty jednego roku. Rzuca `PodatkiError`,
+    gdy moduł stawek roku nie niesie limitu."""
+    limit = _limit_w_proporcji(limit_roku(rok), cfg.data_rozpoczecia, rok)
+    wiersze = _wiersze_roku(conn, rok)
+    przekroczenie = _pierwsze_przekroczenie(wiersze, limit)
+    ocena = None
+    if przekroczenie is not None:
+        ocena = _ocena_w_roku(cfg, _profile_rosnaco(conn), rok, przekroczenie)
+    return _Rok(
+        limit=limit,
+        wiersze=wiersze,
+        suma=_suma(wiersze),
+        przekroczenie=przekroczenie,
+        ocena=ocena,
+    )
+
+
+def _profile_rosnaco(conn: sqlite3.Connection) -> tuple[podatki_profil.ProfilPodatkowy, ...]:
+    return tuple(sorted(podatki_profil.lista(conn), key=lambda p: p.obowiazuje_od))
+
+
 def licznik(
     cfg: Konfiguracja, conn: sqlite3.Connection, *, rok: int, dzisiaj: date
-) -> LicznikZwolnienia | UtrataPrawaWRoku | None:
-    """Zużycie limitu zwolnienia z VAT roku, odmowa prawa z roku
-    poprzedniego (`UtrataPrawaWRoku`) albo `None` dla czynnego podatnika
-    VAT — pozycja limitu ma sens tylko tam, gdzie zwolnienie jeszcze
-    obowiązuje albo dopiero się kończy.
+) -> LicznikZwolnienia | UtrataPrawaWRoku | NieustalonaUtrata | None:
+    """Zużycie limitu zwolnienia z VAT roku.
 
-    Art. 113 ust. 1 liczy sprzedaż „w poprzednim ani bieżącym roku
-    podatkowym", więc najpierw rok poprzedni: gdy jego suma (naprawdę,
-    nie ostrzegawczo: ust. 1 zwalnia, gdy sprzedaż limitu NIE
-    przekroczyła, więc równość z limitem prawa nie odbiera) przekroczyła
-    limit tamtego roku, w `rok` zwolnienie nie przysługuje od 1 stycznia
-    i liczenie zużycia byłoby pozorem. Działalność rozpoczęta dopiero
-    w `rok` tej oceny nie dostaje — w roku poprzednim firmy nie było.
-    Roku poprzedniego bez stawek nie da się ocenić: pomijam go bez
-    zgadywania i zostaje licznik bieżącego roku.
-    Rok utraty 2025 jest wyjątkiem przejściowym: art. 2 ust. 1 i 2
-    Dz.U. 2025 poz. 896 zostawia zwolnienie w 2026 r., gdy suma 2025 r.
-    doszła do 240 000 zł, choć stary limit był 200 000 zł.
+    Zwraca `UtrataPrawaWRoku`, gdy suma roku poprzedniego przekroczyła limit
+    (zwolnienia nie ma od 1 stycznia `rok`). W innym razie `LicznikZwolnienia`
+    (z `utrata`, gdy zwolnienie straciło moc w `rok`), `NieustalonaUtrata`, gdy
+    dzień utraty nie ma pokrycia w profilach, albo `None`.
 
-    Status czytany przez `podatki.profil.status_vat_biezacy` na `dzisiaj`:
-    profil podatkowy wygrywa z `config.toml`, tak jak wszędzie. Wartości
-    „zwolniony" i „niezarejestrowany" liczą się tu tak samo: oba znaczą,
-    że firma sprzedaje bez naliczonego VAT w oparciu o art. 113."""
+    Dla czynnego dziś podatnika zwraca tylko utratę w roku: jego zwolnienie już
+    nie działa, więc licznik zużycia byłby pozorem. Status czytany przez
+    `podatki.profil.status_vat_biezacy` na `dzisiaj`."""
     status = podatki_profil.status_vat_biezacy(cfg, conn, dzisiaj)
-    if status == "czynny":
-        return None
-    rok_poprzedni = rok - 1
-    if cfg.data_rozpoczecia.year <= rok_poprzedni:
+    czynny = status == "czynny"
+    if not czynny and cfg.data_rozpoczecia.year <= rok - 1:
         try:
             limit_poprzedni = _limit_w_proporcji(
-                limit_roku(rok_poprzedni), cfg.data_rozpoczecia, rok_poprzedni
+                limit_roku(rok - 1), cfg.data_rozpoczecia, rok - 1
             )
-            suma_poprzednia = _suma_sprzedazy_roku(conn, rok_poprzedni)
+            suma_poprzednia = _suma(_wiersze_roku(conn, rok - 1))
         except PodatkiError as blad:
-            if blad.kod != "podatki.brak_stawek_dla_roku":
+            if blad.kod != _KOD_BRAK_STAWEK:
                 raise
         else:
-            if rok_poprzedni == 2025:
-                # art. 2 ust. 1 i 2 Dz.U. 2025 poz. 896: suma 2025 r. do
-                # 240 000 zł zachowuje zwolnienie w 2026 r., choćby moduł
-                # stawek 2025 mówił starą kwotę 200 000 zł.
+            if rok - 1 == 2025:
                 limit_poprzedni = max(limit_poprzedni, _LIMIT_2025_PRZEJSCIOWY)
             if suma_poprzednia > limit_poprzedni:
                 return UtrataPrawaWRoku(
                     rok=rok,
-                    rok_utraty=rok_poprzedni,
+                    rok_utraty=rok - 1,
                     suma=suma_poprzednia,
                     limit=limit_poprzedni,
                 )
-    limit = _limit_w_proporcji(limit_roku(rok), cfg.data_rozpoczecia, rok)
-    return LicznikZwolnienia(
-        rok=rok, limit=limit, uzycie=_suma_sprzedazy_roku(conn, rok)
-    )
+    try:
+        dane = _rok(cfg, conn, rok)
+    except PodatkiError as blad:
+        if czynny and blad.kod == _KOD_BRAK_STAWEK:
+            return None
+        raise
+    ocena = dane.ocena
+    if isinstance(ocena, NieustalonaUtrata):
+        return ocena
+    if isinstance(ocena, UtrataWRoku):
+        return LicznikZwolnienia(rok=rok, limit=dane.limit, uzycie=dane.suma, utrata=ocena)
+    if czynny:
+        return None
+    return LicznikZwolnienia(rok=rok, limit=dane.limit, uzycie=dane.suma)
+
+
+def status_vat_na_dzien(cfg: Konfiguracja, conn: sqlite3.Connection, dzien: date) -> str:
+    """Status VAT na `dzien`, z uwzględnieniem utraty zwolnienia w roku.
+
+    Wartości: `czynny`, `zwolniony`, `niezarejestrowany` (jak w profilu),
+    `utrata` (zwolnienie straciło moc, a VAT-R nie była zgłoszona przed dniem
+    utraty) i `nieustalony` (program nie wie, czym firma była w tym dniu).
+    Bez utraty w roku wynik to status z profilu na `dzien`."""
+    try:
+        dane = _rok(cfg, conn, dzien.year)
+    except PodatkiError as blad:
+        if blad.kod != _KOD_BRAK_STAWEK:
+            raise
+        return podatki_profil.status_vat_biezacy(cfg, conn, dzien)
+    return _status_na_dzien(cfg, conn, dzien, dane)
+
+
+def _status_na_dzien(cfg: Konfiguracja, conn: sqlite3.Connection, dzien: date, dane: _Rok) -> str:
+    ocena = dane.ocena
+    if ocena is None:
+        return podatki_profil.status_vat_biezacy(cfg, conn, dzien)
+    d = ocena.przekroczenie.data
+    if dzien < d:
+        return _deklarowany(cfg, conn, dzien) or "nieustalony"
+    if isinstance(ocena, NieustalonaUtrata):
+        return "nieustalony"
+    return "utrata" if ocena.spozniona else "czynny"
+
+
+def _deklarowany(cfg: Konfiguracja, conn: sqlite3.Connection, dzien: date) -> str | None:
+    """Status z profilu obejmującego `dzien`. Bez profilu: `niezarejestrowany`
+    z konfiguracji (brak VAT-R jest tu pewny), a `czynny` z konfiguracji bez
+    daty to `None`, bo nie wiadomo, od kiedy."""
+    try:
+        return podatki_profil.obowiazujacy(conn, dzien).status_vat
+    except PodatkiError as blad:
+        if blad.kod != "podatki.brak_profilu":
+            raise
+    if cfg.status_vat == "niezarejestrowany":
+        return "niezarejestrowany"
+    return None
 
 
 def poziom_tekstem(poziom: str) -> str:
-    """Poziom po polsku do tytułu pozycji skrzynki — jedno źródło nazw,
-    żeby okno, strona i CLI nazywały stopień zużycia tymi samymi słowami."""
+    """Poziom po polsku do tytułu pozycji skrzynki. Jedno źródło nazw, żeby
+    okno, strona i CLI nazywały stopień zużycia tymi samymi słowami."""
     return {
         "ostrzezenie": "zbliża się do limitu zwolnienia z VAT",
         "alarm": "prawie wyczerpuje limit zwolnienia z VAT",
         "przekroczony": "przekroczył limit zwolnienia z VAT",
     }[poziom]
+
+
+def ostrzezenia_dla_faktury(cfg: Konfiguracja, conn: sqlite3.Connection, dane: DaneFaktury) -> tuple[str, ...]:
+    """Ostrzeżenia przed wystawieniem faktury w trybie `zwolniony_113`.
+
+    Sprzedaż zwolniona, która przekroczy limit, sama odbiera zwolnienie od swojego
+    dnia (art. 113 ust. 5). Ostrzeżenie mówi to przed wystawieniem. Faktura z VAT
+    nie dostaje ostrzeżeń z tej funkcji. Brak stawek roku i nieustalony status są
+    napisane wprost. Ostrzeżenia nie blokują wystawienia."""
+    if dane.tryb_vat != "zwolniony_113":
+        return ()
+    wykonanie = dane.data_sprzedazy or dane.data_wystawienia
+    dzien = podatki_momenty.data_obowiazku_vat(
+        wykonanie, dane.data_wystawienia, usluga_budowlana=dane.usluga_budowlana
+    )
+    try:
+        rok = _rok(cfg, conn, dzien.year)
+    except PodatkiError as blad:
+        if blad.kod != _KOD_BRAK_STAWEK:
+            raise
+        return (
+            f"Nie policzono limitu zwolnienia z VAT na {dzien.year} r. (brak stawek "
+            "roku). Sprawdź limit, zanim wystawisz fakturę bez VAT.",
+        )
+    status = _status_na_dzien(cfg, conn, dzien, rok)
+    ocena = rok.ocena
+    if status == "nieustalony":
+        return (
+            f"Nie wiadomo, czym firma była w dniu {dzien.isoformat()}: profil podatkowy "
+            "tego dnia nie obejmuje, a w konfiguracji jest status „czynny”. Sprawdź "
+            "profil przed wystawieniem faktury bez VAT.",
+        )
+    if isinstance(ocena, UtrataWRoku) and dzien >= ocena.przekroczenie.data:
+        if status == "utrata":
+            return (
+                f"Zwolnienie z VAT straciło moc od {ocena.przekroczenie.data.isoformat()} "
+                "(art. 113 ust. 5 ustawy o VAT), a VAT-R nie była zgłoszona przed tym "
+                "dniem. Ta sprzedaż nie może być wystawiona bez VAT. Wystaw ją z VAT "
+                "i złóż aktualizację VAT-R (art. 96 ust. 5 pkt 2) jak najszybciej.",
+        )
+        return (
+            f"Zwolnienie z VAT nie działa od {ocena.przekroczenie.data.isoformat()} "
+            "(art. 113 ust. 5 ustawy o VAT). Ta sprzedaż z dnia "
+            f"{dzien.isoformat()} podlega VAT: wystaw ją z VAT.",
+        )
+    if status in ("zwolniony", "niezarejestrowany"):
+        suma_po = _suma(tuple(w for w in rok.wiersze if w.dzien <= dzien)) + dane.netto
+        if suma_po > rok.limit:
+            return (
+                "Ta sprzedaż przekroczy limit zwolnienia z VAT: suma narastająco po niej "
+                f"{formatuj_kwote(suma_po)} z {formatuj_kwote(rok.limit)} zł. Według rejestru, "
+                "bez wyłączeń z art. 113 ust. 2. Od tej czynności zwolnienie traci moc "
+                "(art. 113 ust. 5): wystaw ją z VAT, a aktualizację VAT-R złóż przed dniem "
+                f"{dzien.isoformat()} (art. 96 ust. 5 pkt 2).",
+            )
+    return ()

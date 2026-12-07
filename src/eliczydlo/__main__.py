@@ -2232,6 +2232,8 @@ def _wystaw_fakture_w_ksiegach(
         print(f"  OSTRZEŻENIE (sekrety): {ostrzezenie}")
     for ostrzezenie in wystawienie.ostrzezenia_vat_ue:
         print(f"  UWAGA VAT UE: {ostrzezenie}")
+    for ostrzezenie in wystawienie.ostrzezenia_limitu_vat:
+        print(f"  OSTRZEŻENIE (limit zwolnienia z VAT): {ostrzezenie}")
 
     print(f"  PDF: {wynik.sciezka_pdf}")
     print(f"  zadekretowano w dzienniku księgowań: dekret id={wynik.dekret_id}")
@@ -2414,6 +2416,8 @@ def _polecenie_faktury_wystaw(args: argparse.Namespace) -> int:
         print(f"  OSTRZEŻENIE (sekrety): {ostrzezenie}")
     for ostrzezenie in wystawienie.ostrzezenia_vat_ue:
         print(f"  UWAGA VAT UE: {ostrzezenie}")
+    for ostrzezenie in wystawienie.ostrzezenia_limitu_vat:
+        print(f"  OSTRZEŻENIE (limit zwolnienia z VAT): {ostrzezenie}")
 
     print(f"  PDF: {wynik.sciezka_pdf}")
     print(
@@ -2539,6 +2543,8 @@ def _polecenie_faktury_koryguj(args: argparse.Namespace) -> int:
         print(f"  OSTRZEŻENIE (sekrety): {ostrzezenie}")
     for ostrzezenie in wystawienie.ostrzezenia_vat_ue:
         print(f"  UWAGA VAT UE: {ostrzezenie}")
+    for ostrzezenie in wystawienie.ostrzezenia_limitu_vat:
+        print(f"  OSTRZEŻENIE (limit zwolnienia z VAT): {ostrzezenie}")
     print(f"  PDF: {wynik.sciezka_pdf}")
     print(f"  zaksięgowano w KPIR: kpir_wpis id={wynik.kpir_wpis_id}")
     print(f"  zasilono rejestr VAT (sprzedaż): rejestr_vat_sprzedaz id={wynik.rejestr_vat_id}")

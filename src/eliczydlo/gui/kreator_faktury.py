@@ -1181,6 +1181,12 @@ class KreatorFakturyDialog(QDialog):
                 "Faktura wystawiona — ostrzeżenie o sekretach",
                 "\n\n".join(wystawienie.ostrzezenia_bezpieczenstwa),
             )
+        if wystawienie.ostrzezenia_limitu_vat:
+            QMessageBox.warning(
+                self,
+                "Faktura wystawiona — limit zwolnienia z VAT",
+                "\n\n".join(wystawienie.ostrzezenia_limitu_vat),
+            )
         self.faktura_wystawiona.emit()
         self.accept()
 
