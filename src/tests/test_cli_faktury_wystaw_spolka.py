@@ -276,21 +276,47 @@ def test_spolka_waluta_obca_odmawia_w_cli_przed_numerem(spolka: Path, capsys) ->
     assert _ile(spolka, "faktura_sprzedazy") == 0
     assert _ile(spolka, "dekret") == 0
 
-def test_plany_faktur_odmawiaja_na_spolce_przed_zapisem(spolka: Path, capsys) -> None:
-    """Plan faktury nie powstaje na spółce: `podobna`, `cykliczne uruchom` i
-    `plan wznow` odmawiają tym samym predykatem, PRZED zapisem. Wszystkie trzy
-    idą przez adapter `klienci.polecenia` (reguła 4).
 
-    Komunikat sprawdzany jest osobno, bo bez odmowy `podobna` bez źródła i
-    `wznow` bez planu też kończą się kodem 1: sam kod nie odróżnia odmowy od
-    zwykłego błędu. Dowód z bazy: żadna z trzech komend nie zostawia planu."""
-    odmowa = "Plany faktur są tylko dla JDG"
-    polecenia = (
-        ["faktury", "podobna", "--faktura", "FV/2027/1", "--data", "2027-03-01"],
-        ["faktury", "cykliczne", "uruchom", "--do", "2027-03-31"],
-        ["faktury", "plan", "wznow", "--id", "1"],
-    )
-    for argv in polecenia:
-        assert main(["--config", str(spolka), *argv]) == 1
-        assert odmowa in capsys.readouterr().out, argv
-    assert _ile(spolka, "plan_faktury") == 0
+def test_plan_na_spolce_powstaje_a_zatwierdzenie_odmawia_w_zamknietym_okresie(
+    spolka: Path, capsys
+) -> None:
+    """Plany na spółce POWSTAJĄ (`faktury podobna`), a zatwierdzenie
+    (`faktury wystaw-z-planu`) pyta o zamknięty okres obrotowy tym samym
+    predykatem co reszta programu
+    (`uslugi.zamkniecie_okresu.czy_miesiac_zamkniety`), PRZED rezerwacją
+    numeru. Komunikat sprawdzany osobno: sam kod 1 odróżnia odmowę od
+    zwykłego błędu. Dowód z bazy: plan zostaje `czeka`, faktura jest jedna
+    (źródłowa), dekretu brak."""
+    assert _wystaw(spolka, "--termin", _TERMIN) == 0
+    assert main([
+        "--config", str(spolka), "faktury", "podobna",
+        "--faktura", "FV/2027/1", "--data", "2027-03-01",
+    ]) == 0
+    assert _ile(spolka, "plan_faktury") == 1
+    fakty = _ile(spolka, "faktura_sprzedazy")
+    dekrety = _ile(spolka, "dekret")
+    assert fakty == 1 and dekrety == 1
+
+    conn = _baza(spolka)
+    try:
+        conn.execute("UPDATE okres_obrotowy SET status = 'zamkniety'")
+        conn.commit()
+    finally:
+        conn.close()
+
+    assert main([
+        "--config", str(spolka), "faktury", "wystaw-z-planu",
+        "--plan", "1", "--data-wystawienia", "2027-03-01",
+    ]) == 1
+    assert "zamkniętego okresu obrotowego" in capsys.readouterr().out
+
+    conn = _baza(spolka)
+    try:
+        status, numer = conn.execute(
+            "SELECT status, numer FROM plan_faktury WHERE id = 1"
+        ).fetchone()
+        assert status == "czeka" and numer is None
+        assert conn.execute("SELECT COUNT(*) FROM faktura_sprzedazy").fetchone()[0] == fakty
+        assert conn.execute("SELECT COUNT(*) FROM dekret").fetchone()[0] == dekrety
+    finally:
+        conn.close()

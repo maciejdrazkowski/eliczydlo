@@ -32,7 +32,12 @@ from eliczydlo.core import db
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.faktury import kartoteka as fak_kartoteka
 from eliczydlo.uslugi import kartoteka as uslugi_kartoteka
-from tests.conftest import NIP_TESTOWY, kontekst_testowy, oznacz_podmiot
+from tests.conftest import (
+    NIP_TESTOWY,
+    kontekst_testowy,
+    oznacz_podmiot,
+    wstaw_rachunek_wlasny_domyslny,
+)
 from tests.test_cli_ksef_rozstrzyganie import _KSEF_NUMBER, _mock_metadanych
 from tests.test_uslugi_ksiegi_dokumenty import spolka
 
@@ -618,24 +623,20 @@ def _baza_do_wystawienia(repo: Path, capsys) -> None:
     capsys.readouterr()
 
 
-def test_plan_na_ksiegach_handlowych_odmawia_przed_numerem(spolka):
-    """Zamknięty okres ksiąg handlowych sprawdza się dopiero po numerze i KSeF,
-    więc wystawienie z planu odmawia przed rezerwacją numeru: plan zostaje
-    w stanie czeka i nie powstaje wiersz faktury."""
-    from eliczydlo.klienci import polecenia
-
-    cfg, conn = spolka
-    dzis = date.today()
-    plan_id = fak_kartoteka.wstaw_plan(
+def _plan_spolki(conn: sqlite3.Connection, *, data: date) -> int:
+    """Plan faktury spółki na `data`: pola w kształcie, który zostawia
+    `faktury podobna` — formularz przy zatwierdzeniu wymaga też waluty,
+    kodu kraju i rodzaju identyfikatora nabywcy."""
+    return fak_kartoteka.wstaw_plan(
         conn,
         zrodlo="podobna",
         szablon_id=None,
-        numer_zrodlowy="FV/2026/1",
+        numer_zrodlowy="FV/2027/1",
         termin=None,
         nabywca_nip=NIP_TESTOWY,
         pola={
-            "data_wystawienia": dzis.isoformat(),
-            "data_sprzedazy": dzis.isoformat(),
+            "data_wystawienia": data.isoformat(),
+            "data_sprzedazy": data.isoformat(),
             "miejsce_wystawienia": "Warszawa",
             "sprzedawca_adres_l1": "ul. Testowa 1",
             "sprzedawca_adres_l2": "00-001 Warszawa",
@@ -644,6 +645,9 @@ def test_plan_na_ksiegach_handlowych_odmawia_przed_numerem(spolka):
             "nabywca_adres_l2": "00-002 Warszawa",
             "tryb_vat": "vat",
             "usluga_budowlana": False,
+            "waluta": "PLN",
+            "nabywca_kod_kraju": "PL",
+            "nabywca_rodzaj_id": "nip",
         },
         pozycje=[
             {
@@ -660,11 +664,76 @@ def test_plan_na_ksiegach_handlowych_odmawia_przed_numerem(spolka):
         tp=False,
         usluga_budowlana=False,
     )
+
+
+def test_plan_na_ksiegach_handlowych_odmawia_w_zamknietym_okresie(spolka):
+    """Zamknięty okres obrotowy spółki pyta na drodze planów TEN SAM predykat
+    co reszta programu (`uslugi.zamkniecie_okresu.czy_miesiac_zamkniety`),
+    PRZED rezerwacją numeru: dekretacja odmawia w zamkniętym okresie dopiero
+    po numerze i wysyłce (`ksiegi.okres_zamkniety`). Plan zostaje w stanie
+    czeka i nie powstaje wiersz faktury."""
+    from eliczydlo.klienci import polecenia
+
+    cfg, conn = spolka
+    data = date(2027, 3, 10)
+    plan_id = _plan_spolki(conn, data=data)
+    conn.execute("UPDATE okres_obrotowy SET status = 'zamkniety'")
+    conn.commit()
+
     with pytest.raises(FakturyError) as blad:
-        polecenia.wystaw_fakture_z_planu(cfg, conn, kontekst=kontekst_testowy("plan spolki"), plan_id=plan_id)
-    assert blad.value.kod == "kartoteka.plan_ksiegi_handlowe"
-    assert conn.execute("SELECT status FROM plan_faktury WHERE id = ?", (plan_id,)).fetchone()[0] == "czeka"
+        polecenia.wystaw_fakture_z_planu(
+            cfg,
+            conn,
+            kontekst=kontekst_testowy("plan spółki w zamkniętym okresie"),
+            plan_id=plan_id,
+            data_wystawienia_nadpisana=data,
+        )
+    assert blad.value.kod == "kartoteka.plan_okres_zamkniety"
+    assert conn.execute(
+        "SELECT status FROM plan_faktury WHERE id = ?", (plan_id,)
+    ).fetchone()[0] == "czeka"
     assert conn.execute("SELECT count(*) FROM faktura_sprzedazy").fetchone()[0] == 0
+
+
+def test_plan_na_ksiegach_handlowych_wystawia_dekretuje_i_zasila_rejestr_vat(spolka):
+    """Zatwierdzenie planu na spółce biegnie tą samą ścieżką co `faktury
+    wystaw` w tym torze: numer, DEKRET, rozrachunek i rejestr VAT; plan
+    kończy jako `wystawiona` ze swoim numerem. Plany na spółce nie są
+    odsyłane w całości — o zamkniętym okresie odpytuje predykat przed
+    numerem (patrz test wyżej)."""
+    from eliczydlo.klienci import polecenia
+    from eliczydlo.ksiegi import dziennik as ksiegi_dziennik
+
+    cfg, conn = spolka
+    wstaw_rachunek_wlasny_domyslny(
+        conn, iban="PL27114020040000300201355387", nazwa_banku="mBank",
+        wlasciciel_nazwa="Testowa sp. z o.o.",
+    )
+    data = date(2027, 3, 10)
+    plan_id = _plan_spolki(conn, data=data)
+
+    wynik = polecenia.wystaw_fakture_z_planu(
+        cfg,
+        conn,
+        kontekst=kontekst_testowy("plan spółki w otwartym okresie"),
+        plan_id=plan_id,
+        tryb="offline",
+        data_wystawienia_nadpisana=data,
+    )
+
+    # 2 × 3000.00 netto przy 23% = 6000.00 netto, VAT 1380.00, brutto 7380.00.
+    zapisy = ksiegi_dziennik.pozycje_dekretu(conn, wynik.dekret_id)
+    assert [(p.konto_numer, p.strona, p.kwota) for p in zapisy] == [
+        (f"200.{NIP_TESTOWY}", "Wn", Decimal("7380.00")),
+        ("700", "Ma", Decimal("6000.00")),
+        ("221", "Ma", Decimal("1380.00")),
+    ]
+    assert wynik.rozrachunek_id is not None
+    assert wynik.rejestr_vat_id > 0
+    status, numer = conn.execute(
+        "SELECT status, numer FROM plan_faktury WHERE id = ?", (plan_id,)
+    ).fetchone()
+    assert status == "wystawiona" and numer == wynik.wystawienie.numer
 
 
 def test_podobna_przygotowuje_plan_a_wystaw_z_planu_wystawia_i_ksieguje(repo, capsys):

@@ -736,13 +736,15 @@ def wystaw_fakture_z_planu(
        wystaw`). Nadpisanie daty wystawienia NIE rusza daty sprzedaży:
        ta zmienia się tylko przez `data_sprzedazy_nadpisana` (art. 14
        ust. 1c PIT liczy przychód z wcześniejszej z tych dat);
-    3. zamknięty miesiąc przychodu i brak remanentu roku na torze KPiR
-       (`uslugi.kartoteka.wymagaj_ksiegowania_przychodu_przed_numerem`);
+    3. zamknięty okres przychodu na OBU torach jednym predykatem
+       (`uslugi.kartoteka.wymagaj_ksiegowania_przychodu_przed_numerem`;
+       na księgach handlowych pyta `uslugi.zamkniecie_okresu
+       .czy_miesiac_zamkniety`, kod `kartoteka.plan_okres_zamkniety`,
+       na torze KPiR dochodzi brak remanentu roku przychodu);
     4. cały formularz i GTU (`_przygotuj_dane_z_formularza`), art. 9a
        i rachunek własny — w `wystaw_fakture`.
 
-    Przed numerem sprawdza się też tor ksiąg handlowych (odmowa planu; kod
-    `kartoteka.plan_ksiegi_handlowe`) oraz wspólne sprawdzenie przedstartowe
+    Przed numerem biegnie też wspólne sprawdzenie przedstartowe
     `uslugi.faktury.sprawdz_przed_numerem` (art. 9a, rachunek własny, `[faktura]`
     w configu, otwarta próba KSeF), wszystko przed oznaczeniem planu jako
     `wystawiana`, bo blokada po oznaczeniu zostawiałaby plan zablokowany zamiast
@@ -799,8 +801,8 @@ def wystaw_fakture_z_planu(
         kody_gtu = rv_model.kody_gtu(plan.gtu or "")
     except ValueError as blad:
         raise BladFormularzaFakturyError("GTU", str(blad)) from blad
-    uslugi_ksiegi_dokumenty.wymagaj_planu_na_kpir(cfg)
     uslugi_kartoteka.wymagaj_ksiegowania_przychodu_przed_numerem(
+        cfg,
         conn,
         data_sprzedazy=date.fromisoformat(str(pola["data_sprzedazy"])),
         data_wystawienia=data_planu,
@@ -917,7 +919,6 @@ def wznow_plan_faktury(
     5. faktura `wyslana` bez numeru: pytamy sesję; numer domyka księgi, brak numeru odmawia;
     6. `przyjeta`, `wyslana` z numerem i `offline`: dokańczamy księgi (jeśli brakuje),
        bez wysyłki, i plan dostaje `wystawiona`."""
-    uslugi_ksiegi_dokumenty.wymagaj_planu_na_kpir(cfg)
     plan = uslugi_kartoteka.plan_po_id(conn, plan_id)
     if plan.status != "wystawiana":
         raise FakturyError(
@@ -1131,9 +1132,7 @@ def zaplanuj_podobna(
     kontekst: Kontekst,
 ) -> int:
     """Plan „wystaw podobną” z faktury źródłowej (okno, strona i CLI wołają ten
-    sam zapis). Nic nie wysyła i nie rezerwuje numeru. Odmawia na spółce przed
-    zapisem planu."""
-    uslugi_ksiegi_dokumenty.wymagaj_planu_na_kpir(cfg)
+    sam zapis). Nic nie wysyła i nie rezerwuje numeru."""
     return uslugi_kartoteka.plan_podobnej(
         conn,
         numer_zrodlowy=numer_zrodlowy,
@@ -1153,9 +1152,8 @@ def przygotuj_plany_cykliczne(
     kontekst: Kontekst,
 ) -> tuple[uslugi_kartoteka.WynikPlanow, ...]:
     """Plany szablonów cyklicznych do dnia włącznie (okno, strona i CLI wołają
-    ten sam zapis). Szkice do zatwierdzenia: nic nie wysyła i nie rezerwuje numeru.
-    Odmawia na spółce przed zapisem."""
-    uslugi_ksiegi_dokumenty.wymagaj_planu_na_kpir(cfg)
+    ten sam zapis). Szkice do zatwierdzenia: nic nie wysyła i nie rezerwuje
+    numeru."""
     return uslugi_kartoteka.przygotuj_plany_cykliczne(conn, do_dnia=do_dnia, kontekst=kontekst)
 
 
@@ -1168,9 +1166,7 @@ def pobierz_zalegle_terminy(
 ) -> tuple[uslugi_kartoteka.ZalegleTerminy, ...]:
     """Zaległe terminy szablonów sprzed miesiąca `do_dnia`, bez planów. Czysty
     odczyt: okno i strona pokazują je przed `przygotuj_plany_cykliczne`, bo
-    ten zapis generuje wszystkie terminy, tak samo jak CLI. Na spółce odmawia
-    tak jak zapis, bo ostrzeżenie o planach nie ma tam zastosowania."""
-    uslugi_ksiegi_dokumenty.wymagaj_planu_na_kpir(cfg)
+    ten zapis generuje wszystkie terminy, tak samo jak CLI."""
     return uslugi_kartoteka.zalegle_terminy(conn, do_dnia=do_dnia)
 
 
