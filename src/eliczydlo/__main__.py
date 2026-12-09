@@ -2342,7 +2342,9 @@ def _polecenie_faktury_wystaw(args: argparse.Namespace) -> int:
     from eliczydlo.uslugi import zwolnienie_vat as uslugi_zwolnienie_vat
 
     # Ostrzeżenia o limicie zwolnienia z VAT liczy ten sam owijacz, co okno i
-    # web: zanim faktura pójdzie do KSeF, wypisuje je CLI.
+    # web: powstają przy budowie danych, a wypisuje je CLI po wystawieniu
+    # albo przy błędzie wysyłki, bo teksty mówią o fakturze, która już
+    # powstała.
     zbuduj_dane, ostrzezenia_limitu = uslugi_zwolnienie_vat.z_ostrzezeniami_limitu(
         cfg, conn, zbuduj_dane
     )
@@ -2581,8 +2583,6 @@ def _polecenie_faktury_koryguj(args: argparse.Namespace) -> int:
         print(f"  OSTRZEŻENIE (sekrety): {ostrzezenie}")
     for ostrzezenie in wystawienie.ostrzezenia_vat_ue:
         print(f"  UWAGA VAT UE: {ostrzezenie}")
-    for ostrzezenie in wystawienie.ostrzezenia_limitu_vat:
-        print(f"  OSTRZEŻENIE (limit zwolnienia z VAT): {ostrzezenie}")
     print(f"  PDF: {wynik.sciezka_pdf}")
     print(f"  zaksięgowano w KPIR: kpir_wpis id={wynik.kpir_wpis_id}")
     print(f"  zasilono rejestr VAT (sprzedaż): rejestr_vat_sprzedaz id={wynik.rejestr_vat_id}")

@@ -522,6 +522,7 @@ def wystaw_fakture(
             tp=tp,
             http=http,
         )
+        return _dopisz_ostrzezenia_limitu(wynik_zaksiegowany, ostrzezenia)
     # Księgi handlowe (spółka) księgują kwoty jak złote: dekret i rozrachunek
     # wzięłyby kwotę w walucie za złotówki. Odmowa przed numerem i wysyłką.
     uslugi_ksiegi_dokumenty.sprawdz_walute_ksiegowa(zbuduj_dane("PROBA").waluta)

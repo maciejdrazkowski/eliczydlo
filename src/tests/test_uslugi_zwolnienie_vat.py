@@ -965,15 +965,19 @@ def test_nieustalona_utrata_bez_profilu_nie_zgaduje_czynny_od_stycznia(conn, tmp
     assert pozycja.tytul == "Nie wiadomo, od kiedy firma jest czynnym podatnikiem VAT"
 
 
-def test_ostrzezenie_przed_sprzedaza_ponad_limit(conn, tmp_path: Path):
+def test_ostrzezenie_sprzedaza_ponad_limit_po_wystawieniu(conn, tmp_path: Path):
+    # Wszystkie kanały (okno, strona, CLI) pokazują ostrzeżenie przy fakturze,
+    # która już powstała, więc tekst każe skorygować z VAT i złożyć VAT-R jak
+    # najszybciej, a nie „wystaw ją z VAT przed wysyłką".
     _profil_zwolniony(conn)
     _sprzedaz(conn, "23", "200000.00", numer="FV/2026/1", data="2026-08-20")
     ostrzezenia = zwolnienie_vat.ostrzezenia_dla_faktury(
         _cfg(tmp_path), conn, _faktura_do_ostrzezenia(date(2026, 9, 15), "40001.00")
     )
     assert len(ostrzezenia) == 1
-    assert "przekroczy limit" in ostrzezenia[0]
-    assert "przed dniem 2026-09-15" in ostrzezenia[0]
+    assert "przekroczyła limit" in ostrzezenia[0]
+    assert "korekty z VAT" in ostrzezenia[0]
+    assert "jak najszybciej" in ostrzezenia[0]
 
 
 def test_ostrzezenie_nie_pada_przy_rowno_limitowi(conn, tmp_path: Path):
@@ -996,6 +1000,40 @@ def test_faktura_zwolniona_po_utracie_bez_vat_r_jest_ostrzezona(conn, tmp_path: 
     )
     assert len(ostrzezenia) == 1
     assert "nie może być wystawiona bez VAT" in ostrzezenia[0]
+
+
+def test_faktura_w_dniu_utraty_z_profil_czynny_od_tego_dnia_ma_ostrzezenie_o_vat_r(
+    conn, tmp_path: Path
+):
+    # Profil czynny od 15.09, czyli dokładnie od dnia utraty (art. 113 ust. 5):
+    # art. 96 ust. 5 pkt 2 każe zgłosić VAT-R PRZED tym dniem, więc ostrzeżenie
+    # każe sprawdzić termin złożenia, zamiast pokazywać zwykłe „czynny".
+    _zwolniony_do_14_wrzesnia_czynny_od_15(conn)
+    _sprzedaz_przed_i_po_15_wrzesnia(conn)
+    ostrzezenia = zwolnienie_vat.ostrzezenia_dla_faktury(
+        _cfg(tmp_path), conn, _faktura_do_ostrzezenia(date(2026, 9, 15), "1000.00")
+    )
+    assert len(ostrzezenia) == 1
+    assert "zaczyna VAT od tego samego dnia" in ostrzezenia[0]
+    assert "PRZED dniem utraty" in ostrzezenia[0]
+
+
+def test_utrata_bez_profilu_na_dzien_przekroczenia_czyta_pozniejsza_rejestracje(
+    conn, tmp_path: Path
+):
+    # Config „niezarejestrowany", przekroczenie 5.09 bez profilu obejmującego
+    # ten dzień, ale profil zaczyna VAT 1.10: `zadeklarowany_od` pokazuje tę
+    # rejestrację tak samo jak gałąź z profilem obejmującym dzień przekroczenia,
+    # więc skrzynka mówi „profil zaczyna VAT od…", a nie „rejestracji nie ma".
+    _profil_czynny_od(conn, date(2026, 10, 1))
+    _sprzedaz(conn, "23", "250000.00", numer="FV/2026/1", data="2026-09-05")
+    licznik = zwolnienie_vat.licznik(
+        _cfg(tmp_path), conn, rok=ROK, dzisiaj=date(2026, 10, 5)
+    )
+    assert isinstance(licznik, zwolnienie_vat.LicznikZwolnienia)
+    assert licznik.utrata is not None
+    assert licznik.utrata.spozniona is True
+    assert licznik.utrata.zadeklarowany_od == date(2026, 10, 1)
 
 
 def test_faktura_z_vat_nie_dostaje_ostrzezen_limitu(conn, tmp_path: Path):
@@ -1119,3 +1157,22 @@ def test_utrata_z_roku_poprzedniego_status_idzie_za_profilem_dnia(conn, tmp_path
     assert poprzedni is not None, f"suma 2025={suma_2025}, profil={podatki_profil.lista(conn)}"
     assert zwolnienie_vat.status_vat_na_dzien(cfg, conn, date(2026, 8, 31)) == "utrata"
     assert zwolnienie_vat.status_vat_na_dzien(cfg, conn, date(2026, 9, 15)) == "czynny"
+
+
+def test_prog_przejsciowy_2025_nie_czyta_rejestru_ni_stawek(monkeypatch, conn, tmp_path: Path):
+    # Próg 2025 (240 000 zł, w proporcji dla startu w 2025 r.) pochodzi z art. 2
+    # ust. 1 i 2 ustawy Dz.U. 2025 poz. 896 — przepis przejściowy w kodzie, nie
+    # z rejestru reguł ani z modułu stawek 2025 (takiego modułu nie ma). Gdyby
+    # `limit_roku` był czytany dla 2025, brak okna w rejestrze albo brak modułu
+    # po cichu wyłączałby cały test roku poprzedniego.
+
+    def odmowa(rok: int) -> Decimal:
+        raise AssertionError(f"limit_roku({rok}) nie powinien być czytany przy sprawdzaniu roku 2025")
+
+    monkeypatch.setattr(zwolnienie_vat, "limit_roku", odmowa)
+    _profil_zwolniony(conn, od=date(2025, 1, 1))
+    _sprzedaz(conn, "23", "250000.00", numer="FV/2025/1", data="2025-09-05")
+    cfg = _cfg(tmp_path, data_rozpoczecia=date(2024, 1, 1))
+    utrata = zwolnienie_vat.utrata_z_roku_poprzedniego(cfg, conn, rok=2026)
+    assert isinstance(utrata, zwolnienie_vat.UtrataPrawaWRoku)
+    assert utrata.limit == Decimal("240000.00")

@@ -37,6 +37,7 @@ from eliczydlo.core import config as core_config, db, dziennik
 from eliczydlo.core.kwoty import formatuj_kwote
 from eliczydlo.podatki import mikrorachunek as podatki_mikrorachunek
 from eliczydlo.podatki import profil as podatki_profil
+from eliczydlo.rejestr_vat import model as rv
 from eliczydlo.uslugi import kpir as uslugi_kpir
 from eliczydlo.uslugi import podatki as uslugi_podatki
 from eliczydlo.uslugi import podsumowanie
@@ -57,6 +58,7 @@ from tests.conftest import (
     oznacz_profil_vat,
     zasiej_zbieg_tytulow,
 )
+from tests.test_rejestr_vat_model import _dodaj_fakture_sprzedazy
 from tests.web.pomocnicze_miesiaca import (
     PRODUKCJA_ZDANIE,
     podmien_platnosci,
@@ -848,6 +850,79 @@ def test_okres_ktory_trwa_liczy_status_do_dzisiaj(tmp_path: Path):
 
     assert "VAT" not in [p.nazwa for p in pazdziernik.zobowiazania]
     assert any(u.startswith("VAT nie dotyczy") for u in pazdziernik.uwagi)
+
+
+def _faktura_vat(
+    conn: sqlite3.Connection, *, numer: str, data: str, netto: str
+) -> None:
+    """Faktura sprzedaży z rejestrem VAT: `status_vat_na_dzien` czyta te
+    wiersze przez `uslugi.zwolnienie_vat`, więc limit liczy się z nich sam."""
+    vat = str((Decimal(netto) * Decimal("0.23")).quantize(Decimal("0.01")))
+    faktura_id = _dodaj_fakture_sprzedazy(
+        conn, numer=numer, data=data, pozycje=(("23", netto, vat),)
+    )
+    rv.zasilanie_sprzedaz(conn, faktura_id)
+
+
+def test_utrata_zwolnienia_w_roku_zostawia_pozycje_vat(tmp_path: Path):
+    """Profil zwolniony obejmuje cały sierpień, a sprzedaż rejestru przekroczyła
+    limit 5 sierpnia (239 000 + 2 000 = 241 000 > 240 000): status na koniec
+    okresu to `utrata`, więc sprzedaż okresu podlega VAT — pozycja VAT zostaje,
+    a zdania o braku VAT nie ma."""
+    _ustaw_config(tmp_path)
+    cfg = core_config.wczytaj(sciezka_config=str(tmp_path / "config.toml"))
+    conn = db.polacz(tmp_path / "dane" / "k.db")
+    try:
+        db.migruj(conn)
+        zasiej_zbieg_tytulow(conn)
+        oznacz_podmiot(conn)
+        podatki_profil.zapisz(
+            conn,
+            obowiazuje_od=date(2026, 1, 1),
+            forma_opodatkowania="liniowy",
+            status_vat="zwolniony",
+            czestotliwosc_jpk="miesieczna",
+            kod_urzedu_skarbowego="0202",
+            nazwa_urzedu="Urząd Skarbowy W Bolesławcu",
+            adres_urzedu="ul. Testowa 1",
+        )
+        _faktura_vat(conn, numer="FV/2026/1", data="2026-07-20", netto="239000.00")
+        _faktura_vat(conn, numer="FV/2026/2", data="2026-08-05", netto="2000.00")
+        dane = podsumowanie.dane_podsumowania(cfg, conn, OKRES, dzisiaj=date(2026, 9, 1))
+    finally:
+        conn.close()
+
+    assert "VAT" in [p.nazwa for p in dane.zobowiazania]
+    assert not any(
+        u.startswith(("VAT nie dotyczy", "Pozycji VAT nie podano", "Zwolnienie z VAT straciło moc"))
+        for u in dane.uwagi
+    )
+
+
+def test_nieustalony_status_konca_okresu_daje_zdanie_niepewnosci_i_zostawia_vat(tmp_path: Path):
+    """Config mówi „czynny", profilów brak, a sprzedaż rejestru przekroczyła
+    limit 5 sierpnia: program nie wie, czym firma była 31 sierpnia, więc
+    dostaje zdanie niepewności, a pozycja VAT zostaje (dejmowanie jej byłoby
+    zgadywaniem, że VAT nie obowiązuje)."""
+    _ustaw_config(tmp_path)
+    cfg = core_config.wczytaj(sciezka_config=str(tmp_path / "config.toml"))
+    conn = db.polacz(tmp_path / "dane" / "k.db")
+    try:
+        db.migruj(conn)
+        zasiej_zbieg_tytulow(conn)
+        oznacz_podmiot(conn)
+        _faktura_vat(conn, numer="FV/2026/1", data="2026-07-20", netto="239000.00")
+        _faktura_vat(conn, numer="FV/2026/2", data="2026-08-05", netto="2000.00")
+        dane = podsumowanie.dane_podsumowania(cfg, conn, OKRES, dzisiaj=date(2026, 9, 1))
+    finally:
+        conn.close()
+
+    zdanie = (
+        "Nie wiadomo, czy firma była czynnym podatnikiem VAT: profil podatkowy nie obejmuje "
+        "dnia końca okresu. Pozycja VAT zostaje, a status trzeba ustalić w profilu."
+    )
+    assert zdanie in dane.uwagi
+    assert "VAT" in [p.nazwa for p in dane.zobowiazania]
 
 
 def test_okres_przed_pierwszym_profilem_bierze_status_z_configu(tmp_path: Path):

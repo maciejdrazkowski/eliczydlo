@@ -37,6 +37,7 @@ from eliczydlo.podatki import profil as podatki_profil
 from eliczydlo.podatki import wplaty
 from eliczydlo.rejestr_vat import model as rv
 from eliczydlo.uslugi import os_podatkow
+from eliczydlo.uslugi import zwolnienie_vat as uslugi_zwolnienie_vat
 from tests.conftest import NIP_TESTOWY, zasiej_zbieg_tytulow
 from tests.test_rejestr_vat_model import _dodaj_fakture_sprzedazy
 
@@ -382,6 +383,42 @@ def test_czynny_podatnik_vat_ma_pozycje_nie_dotyczy(tmp_path, conn):
     assert vat.status == os_podatkow.STATUS_NIE_DOTYCZY
     assert vat.uzycie is None and vat.prog is None
     assert "czynnym podatnikiem VAT" in (vat.powod or "")
+
+
+def test_vat_przekroczenie_bez_profilu_przy_czynnym_w_config_to_nieznany(tmp_path, conn):
+    # Sprzedaż VAT 239 000 (styczeń) + 2 000 (luty) = 241 000 > 240 000,
+    # przekroczenie 2026-02-05. Profilów brak, a config mówi „czynny": program
+    # nie zna daty rejestracji, więc nie zgaduje „czynny od 1 stycznia" —
+    # oś pokazuje „nieznany" z tym samym zdaniem co `NieustalonaUtrata`.
+    _vat_sprzedaz_miesiecy(conn, netto_na_miesiac={1: "239000.00", 2: "2000.00"}, zamknij_do=3)
+
+    dane = os_podatkow.os_podatkow(_cfg(tmp_path, status_vat="czynny"), conn, ROK, dzisiaj=DZISIAJ)
+    licznik = uslugi_zwolnienie_vat.licznik(
+        _cfg(tmp_path, status_vat="czynny"), conn, rok=ROK, dzisiaj=DZISIAJ
+    )
+    assert isinstance(licznik, uslugi_zwolnienie_vat.NieustalonaUtrata)
+    vat = _pozycja(dane, "VAT")
+    assert vat.status == os_podatkow.STATUS_NIEZNANY
+    assert vat.uzycie is None and vat.prog is None
+    # To samo zdanie co wspólny typ, nie parafraza: jedno źródło tekstu dla
+    # skrzynki, osi i podsumowania.
+    assert vat.powod == licznik.zdanie()
+    assert "Nie wiadomo, od kiedy firma jest czynnym podatnikiem VAT" in (vat.powod or "")
+
+
+def test_vat_utrata_w_roku_z_profilem_to_pozycja_po_progu(tmp_path, conn):
+    # Profil zwolniony obejmuje cały rok, VAT-R brak. Sprzedaż 239 000 + 2 000
+    # = 241 000 > 240 000 (ręcznie), przekroczenie 2026-02-05: licznik zwraca
+    # zużycie z utratą, a oś pokazuje liczby i status „po progu".
+    _profil(conn, forma="skala", status_vat="zwolniony")
+    _vat_sprzedaz_miesiecy(conn, netto_na_miesiac={1: "239000.00", 2: "2000.00"}, zamknij_do=3)
+
+    dane = os_podatkow.os_podatkow(_cfg(tmp_path), conn, ROK, dzisiaj=DZISIAJ)
+    vat = _pozycja(dane, "VAT")
+    assert vat.status == os_podatkow.STATUS_PO_PROGU
+    assert vat.uzycie == Decimal("241000.00")
+    assert vat.prog == LIMIT_VAT_2026
+    assert vat.zapas_do_progu == Decimal("-1000.00")
 
 
 def test_vat_zuzycie_limitu_widok(tmp_path, conn):

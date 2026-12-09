@@ -35,6 +35,7 @@ from eliczydlo.core.xsd import WalidatorXSD
 from eliczydlo.faktury.model import podsumuj_pozycje
 from eliczydlo.klienci import formularze_faktury, polecenia
 from eliczydlo.kpir import model as kpir_model
+from eliczydlo.rejestr_vat import model as rv
 from tests.conftest import kontekst_testowy, oznacz_podmiot, wstaw_rachunek_wlasny_domyslny
 
 NIP_NABYWCY = "1111111111"
@@ -198,6 +199,27 @@ def test_stop_9a_przez_adapter_formularza_blokuje_przed_rezerwacja_numeru(cfg, c
     assert _liczba(conn, "SELECT count(*) FROM faktura_sprzedazy") == 0
     wynik = _wystaw(cfg, conn, kontekst_testowy(), potwierdzono_9a=True)
     assert wynik.wystawienie.status == "offline"
+
+
+def test_ostrzezenie_limitu_vat_trafia_do_wyniku_adaptera(cfg, conn):
+    """Kanał okna: rejestr ma już 239 000,00 zł netto (FV/2026/1 z 5 sierpnia),
+    a wystawiana faktura 2 000,00 zł (ręcznie: 239 000 + 2 000 = 241 000 >
+    240 000) przekracza limit, więc `WynikWystawienia.ostrzezenia_limitu_vat`
+    dostaje treść, którą okno pokazuje w oknie dialogowym."""
+    faktura_id = _dodaj_fakture_sprzedazy(
+        conn,
+        numer="FV/2026/1",
+        data="2026-08-05",
+        pozycje=(("23", "239000.00", "0.00"),),
+    )
+    rv.zasilanie_sprzedaz(conn, faktura_id)
+    pozycja_2000 = [{**POZYCJE[0], "ilosc": "1", "cena_netto": "2000,00"}]
+
+    wynik = _wystaw(cfg, conn, kontekst_testowy(), pozycje=pozycja_2000)
+
+    ostrzezenia = wynik.wystawienie.ostrzezenia_limitu_vat
+    assert len(ostrzezenia) == 1
+    assert "241000,00 z 240000,00 zł" in ostrzezenia[0]
 
 def test_podsumowanie_to_sumy_z_modelu_a_9a_to_ten_sam_predykat(cfg, conn):
     podsumowanie = polecenia.podsumuj_fakture_z_formularza(

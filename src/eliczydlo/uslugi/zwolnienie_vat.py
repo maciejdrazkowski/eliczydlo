@@ -434,7 +434,15 @@ def _ocena_w_roku(
     indeks = next((i for i, p in enumerate(profile) if p.obowiazuje(d)), None)
     if indeks is None:
         if cfg.status_vat == "niezarejestrowany":
-            return UtrataWRoku(przekroczenie=przekroczenie, zadeklarowany_od=None, spozniona=True)
+            # Config mówi wprost: VAT-R na dzień przekroczenia nie było. Profil
+            # może jednak zaczynać VAT później, więc `zadeklarowany_od` czyta
+            # to samo wyszukiwanie co gałąź zwolniona niżej; inaczej skrzynka
+            # udawałaby, że rejestracji nie ma w ogóle.
+            pozniejszy = next(
+                (p.obowiazuje_od for p in profile if p.status_vat == "czynny" and p.obowiazuje_od > d),
+                None,
+            )
+            return UtrataWRoku(przekroczenie=przekroczenie, zadeklarowany_od=pozniejszy, spozniona=True)
         return NieustalonaUtrata(przekroczenie=przekroczenie)
     biezacy = profile[indeks]
     if biezacy.status_vat == "czynny":
@@ -665,10 +673,13 @@ def _ostrzezenie_po_utracie_z_roku_poprzedniego(
 
 
 def ostrzezenia_dla_faktury(cfg: Konfiguracja, conn: sqlite3.Connection, dane: DaneFaktury) -> tuple[str, ...]:
-    """Ostrzeżenia przed wystawieniem faktury w trybie `zwolniony_113`.
+    """Ostrzeżenia dla faktury w trybie `zwolniony_113`, liczone w stanie
+    rejestru na dzień sprzedaży.
 
     Sprzedaż zwolniona, która przekroczy limit, sama odbiera zwolnienie od swojego
-    dnia (art. 113 ust. 5). Ostrzeżenie mówi to przed wystawieniem. Faktura z VAT
+    dnia (art. 113 ust. 5). Teksty mówią o stanie PO wystawieniu: wszystkie kanały
+    (okno, strona, CLI) pokazują je przy fakturze, która już powstała, więc każą ją
+    skorygować z VAT i złożyć VAT-R, a nie „wystaw z VAT przed wysyłką". Faktura z VAT
     nie dostaje ostrzeżeń z tej funkcji. Brak stawek roku i nieustalony status są
     napisane wprost. Ostrzeżenia nie blokują wystawienia."""
     if dane.tryb_vat != "zwolniony_113":
@@ -704,7 +715,18 @@ def ostrzezenia_dla_faktury(cfg: Konfiguracja, conn: sqlite3.Connection, dane: D
                 "(art. 113 ust. 5 ustawy o VAT), a VAT-R nie była zgłoszona przed tym "
                 "dniem. Ta sprzedaż nie może być wystawiona bez VAT. Wystaw ją z VAT "
                 "i złóż aktualizację VAT-R (art. 96 ust. 5 pkt 2) jak najszybciej.",
-        )
+            )
+        if ocena.zadeklarowany_od == ocena.przekroczenie.data:
+            # Zgłoszenie z dniem równym dniu utraty nie dowodzi terminu:
+            # art. 96 ust. 5 pkt 2 każe złożyć VAT-R PRZED dniem utraty, więc
+            # tego dnia nie wolno pokazywać jako zwykłego „czynny" bez zastrzeżenia.
+            return (
+                f"Zwolnienie z VAT straciło moc od {ocena.przekroczenie.data.isoformat()} "
+                "(art. 113 ust. 5 ustawy o VAT), a profil podatkowy zaczyna VAT od tego "
+                "samego dnia: art. 96 ust. 5 pkt 2 wymaga zgłoszenia aktualizacji VAT-R "
+                "PRZED dniem utraty, więc sprawdź, czy została złożona w terminie. Ta "
+                f"sprzedaż z dnia {dzien.isoformat()} podlega VAT: wystaw ją z VAT.",
+            )
         return (
             f"Zwolnienie z VAT nie działa od {ocena.przekroczenie.data.isoformat()} "
             "(art. 113 ust. 5 ustawy o VAT). Ta sprzedaż z dnia "
@@ -714,11 +736,11 @@ def ostrzezenia_dla_faktury(cfg: Konfiguracja, conn: sqlite3.Connection, dane: D
         suma_po = _suma(tuple(w for w in rok.wiersze if w.dzien <= dzien)) + dane.netto
         if suma_po > rok.limit:
             return (
-                "Ta sprzedaż przekroczy limit zwolnienia z VAT: suma narastająco po niej "
+                "Ta sprzedaż przekroczyła limit zwolnienia z VAT: suma narastająco po niej "
                 f"{formatuj_kwote(suma_po)} z {formatuj_kwote(rok.limit)} zł. Według rejestru, "
                 "bez wyłączeń z art. 113 ust. 2. Od tej czynności zwolnienie traci moc "
-                "(art. 113 ust. 5): wystaw ją z VAT, a aktualizację VAT-R złóż przed dniem "
-                f"{dzien.isoformat()} (art. 96 ust. 5 pkt 2).",
+                "(art. 113 ust. 5), więc wystawiona bez VAT wymaga korekty z VAT, "
+                "a aktualizację VAT-R trzeba złożyć jak najszybciej (art. 96 ust. 5 pkt 2).",
             )
     return ()
 
