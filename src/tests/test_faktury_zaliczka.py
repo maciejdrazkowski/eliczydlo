@@ -1,4 +1,7 @@
-"""Faktura zaliczkowa (ZAL): kwoty z wzoru art. 106f ust. 1 pkt 3 ustawy o VAT,
+"""Faktura zaliczkowa (ZAL): kwoty z wzoru art. 106f ust. 1 pkt 3 ustawy o VAT
+(Dz.U. 2026 poz. 1263 — tekst jednolity: „kwotę podatku wyliczoną według wzoru:
+K_P = Z_B × S_P / (100 + S_P), gdzie: K_P – oznacza kwotę podatku, Z_B – oznacza
+kwotę otrzymanej całości lub części zapłaty, S_P – oznacza stawkę podatku"),
 XML FA(3) ze schemą MF, odtworzenie z XML, numeracja w osobnej serii, rejestr
 VAT z kwot zaliczki i brak wpisu w KPiR przy zaliczce.
 
@@ -246,7 +249,9 @@ def test_rejestr_vat_zaliczki_bierze_kwoty_zaliczki_nie_zamowienia(conn, tmp_pat
         "SELECT okres, k_19, k_20 FROM rejestr_vat_sprzedaz WHERE faktura_sprzedazy_id = ?",
         (faktura_id,),
     ).fetchone()
-    # Miesiąc otrzymania (art. 19a ust. 8) i kwoty zaliczki: netto 81,30, podatek 18,70.
+    # Miesiąc otrzymania: art. 19a ust. 8 ustawy o VAT (Dz.U. 2026 poz. 1263 —
+    # tekst jednolity: „obowiązek podatkowy powstaje z chwilą jej otrzymania
+    # w odniesieniu do otrzymanej kwoty").
     assert tuple(wiersz) == ("2026-03", "81.30", "18.70")
 
 

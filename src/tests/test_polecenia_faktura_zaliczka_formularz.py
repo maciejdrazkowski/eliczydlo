@@ -4,9 +4,16 @@ a tor zaliczek jest krajowy. Adapter podaje PLN/PL/nip sam (brak pola w
 formularzu = faktura krajowa) i ODMAWIA wartości sprzecznych PRZED rezerwacją
 numeru (reguła 5: program nie zgaduje).
 
-Liczby oczekiwane liczone ręcznie (wzór art. 106f ust. 1 pkt 3 ustawy o VAT):
-K_P = Z_B × S_P / (100 + S_P) = 123,00 × 23 / 123 = 23,00; netto = 123,00 −
-23,00 = 100,00; brutto = Z_B = 123,00.
+Liczby oczekiwane liczone ręcznie ze wzoru z art. 106f ust. 1 pkt 3 ustawy o VAT
+(Dz.U. 2026 poz. 1263 — tekst jednolity: „kwotę podatku wyliczoną według wzoru:
+K_P = Z_B × S_P / (100 + S_P), gdzie: K_P – oznacza kwotę podatku, Z_B – oznacza
+kwotę otrzymanej całości lub części zapłaty, S_P – oznacza stawkę podatku"):
+K_P = 123,00 × 23 / 123 = 23,00; netto = 123,00 − 23,00 = 100,00; brutto =
+Z_B = 123,00. Zaliczka nie jest przychodem (art. 14 ust. 3 pkt 1 ustawy o PIT,
+Dz.U. 2026 poz. 592 — tekst jednolity: „Do przychodów, o których mowa w ust. 1
+i 2, nie zalicza się: 1) pobranych wpłat lub zarachowanych należności na poczet
+dostaw towarów i usług, które zostaną wykonane w następnych okresach
+sprawozdawczych").
 """
 
 from __future__ import annotations

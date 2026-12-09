@@ -1,11 +1,19 @@
 """Faktura zaliczkowa jako `Zamowienie` i faktura rozliczeniowa ROZ (art. 106f
-ustawy o VAT), z odjęciem zaliczek w sumach, rejestrze VAT i KPiR.
+ustawy o VAT, Dz.U. 2026 poz. 1263 — tekst jednolity: ust. 1 pkt 3 „kwotę podatku
+wyliczoną według wzoru: K_P = Z_B × S_P / (100 + S_P)"; ust. 3 „sumę wartości
+towarów lub usług pomniejsza się o wartość otrzymanych części zapłaty, a kwotę
+podatku pomniejsza się o sumę kwot podatku wykazanego w fakturach dokumentujących
+otrzymanie części zapłaty"), z odjęciem zaliczek w sumach, rejestrze VAT i KPiR.
 
 Liczby oczekiwane są liczone ręcznie, nie przez funkcje testowane:
 - zaliczka 1230,00 zł brutto przy 23%: K_P = 1230 × 23 / 123 = 230,00, netto 1000,00;
 - zamówienie 3000,00 zł netto: VAT 690,00, brutto 3690,00;
 - ROZ: netto 3000 − 1000 = 2000,00, VAT 690 − 230 = 460,00, do zapłaty 3690 − 1230 = 2460,00;
-- KPiR z ROZ: pełne netto 3000,00 (zaliczka nie jest przychodem, art. 14 ust. 3 pkt 1 PIT).
+- KPiR z ROZ: pełne netto 3000,00 — zaliczka nie jest przychodem (art. 14 ust. 3
+  pkt 1 ustawy o PIT, Dz.U. 2026 poz. 592: „Do przychodów, o których mowa w
+  ust. 1 i 2, nie zalicza się: 1) pobranych wpłat lub zarachowanych należności
+  na poczet dostaw towarów i usług, które zostaną wykonane w następnych okresach
+  sprawozdawczych"), a przychód powstaje przy wykonaniu (art. 14 ust. 1c).
 """
 
 from __future__ import annotations
