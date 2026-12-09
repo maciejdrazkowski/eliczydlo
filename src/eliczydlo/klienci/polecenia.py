@@ -3529,6 +3529,18 @@ def zatwierdz_liste_plac(
     uslugi_place.zatwierdz_liste_plac(cfg, conn, kontekst=kontekst, lista_id=lista_id)
 
 
+def zaksieguj_liste_plac(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    lista_id: int,
+) -> None:
+    """„Zaksięguj listę”: tor (KPiR albo księgi) wybiera usługa, nie adapter.
+    Druga próba, lista robocza i zamknięty miesiąc to odmowa bez zapisu."""
+    uslugi_place.zaksieguj_liste_plac(cfg, conn, kontekst=kontekst, lista_id=lista_id)
+
+
 def wydruk_listy_plac(
     cfg: Konfiguracja, conn: sqlite3.Connection, *, lista_id: int
 ) -> str:

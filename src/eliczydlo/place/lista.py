@@ -66,6 +66,7 @@ class ListaPlac:
     nieobecnosci: str
     kpir_wpis_id: int | None
     dekret_id: int | None
+    zatwierdzono_dnia: date | None = None
 
 
 @dataclass(frozen=True)
@@ -123,11 +124,13 @@ def _z_wiersza_listy(w: tuple) -> ListaPlac:
         nieobecnosci=w[5],
         kpir_wpis_id=None if w[6] is None else int(w[6]),
         dekret_id=None if w[7] is None else int(w[7]),
+        zatwierdzono_dnia=None if w[8] is None else date.fromisoformat(w[8]),
     )
+
 
 _SQL_LISTY = (
     "SELECT id, miesiac_naleznosci, data_wyplaty, numer, status, nieobecnosci, "
-    "kpir_wpis_id, dekret_id FROM lista_plac"
+    "kpir_wpis_id, dekret_id, zatwierdzono_dnia FROM lista_plac"
 )
 
 
@@ -141,8 +144,25 @@ def lista_list(conn: sqlite3.Connection) -> list[ListaPlac]:
     return [_z_wiersza_listy(w) for w in wiersze]
 
 
-def ustaw_status(conn: sqlite3.Connection, lista_id: int, status: str) -> None:
-    conn.execute("UPDATE lista_plac SET status = ? WHERE id = ?", (status, lista_id))
+def zatwierdz(conn: sqlite3.Connection, lista_id: int, dnia: date) -> None:
+    """Status i dzień zatwierdzenia w jednym UPDATE: dzień jest dowodem dla KPiR
+    (zlecenie i zarząd, art. 22 ust. 6b), więc nie może rozjechać się ze statusem."""
+    conn.execute(
+        "UPDATE lista_plac SET status = ?, zatwierdzono_dnia = ? WHERE id = ?",
+        (STATUS_ZATWIERDZONA, dnia.isoformat(), lista_id),
+    )
+
+
+def ustaw_kpir_wpis(conn: sqlite3.Connection, lista_id: int, kpir_wpis_id: int) -> None:
+    """Wiąże listę z wpisem KPiR. CHECK w tabeli zabrania drugiego wiązania (dekretu)."""
+    conn.execute(
+        "UPDATE lista_plac SET kpir_wpis_id = ? WHERE id = ?", (kpir_wpis_id, lista_id)
+    )
+
+
+def ustaw_dekret(conn: sqlite3.Connection, lista_id: int, dekret_id: int) -> None:
+    """Wiąże listę z dekretem ksiąg handlowych. CHECK w tabeli zabrania drugiego wiązania (KPiR)."""
+    conn.execute("UPDATE lista_plac SET dekret_id = ? WHERE id = ?", (dekret_id, lista_id))
 
 
 def wstaw_pozycje(

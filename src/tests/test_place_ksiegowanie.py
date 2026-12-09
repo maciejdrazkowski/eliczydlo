@@ -1,0 +1,448 @@
+"""Księgowanie listy płac w dwóch torach (`uslugi.place.zaksieguj_liste_plac`).
+
+Liczby policzone ręcznie (przepis w komentarzu każdej stałej):
+
+- stopa wypadkowa 1,67% (art. 28 ust. 1 ustawy wypadkowej, płatnik do 9 osób);
+- składki i zaliczki z `place/obliczenia.py`, których jednostkowe wyliczenia
+  trzyma `test_place_obliczenia.py`; tu sprawdzamy skutki: wiersze i dekret.
+
+Pracownik 6000,00 (umowa o pracę, PIT-2, KUP 250):
+  społeczne ubezpieczonego 585,60 + 90,00 + 147,00 = 822,60;
+  zdrowotna 9% z (6000 − 822,60) = 5177,40 → 465,97;
+  podstawa PIT (5177,40 − 250) = 4927 zł; zaliczka 12% z 4927 = 591,24 − 300 (PIT-2) = 291,24 → 291;
+  netto 6000 − 822,60 − 465,97 − 291 = 4420,43;
+  płatnik: E 585,60, R 390,00 (6,5%), W 100,20, FP+FS 147,00, FGŚP 6,00 = 1228,80.
+
+Zlecenie 3000,00 (bez chorobowego, bez PIT-2, KUP 20%):
+  społeczne 292,80 + 45,00 = 337,80; zdrowotna 9% z 2662,20 → 239,60;
+  KUP 20% z 2662,20 = 532,44; podstawa PIT 2129,76 → 2130; zaliczka 12% = 255,60 → 256;
+  netto 3000 − 337,80 − 239,60 − 256 = 2166,60;
+  płatnik: E 292,80, R 195,00, W 50,10, FP+FS 0 (poniżej minimalnego), FGŚP 3,00 = 540,90.
+
+Dekret spółki (Wn = Ma):
+  Wn 404 = 9000,00; Wn 405 = 1228,80 + 540,90 = 1769,70;
+  Ma 230 = 4420,43 + 2166,60 = 6587,03;
+  Ma 225 = (822,60 + 337,80) + (465,97 + 239,60) + 1769,70 = 3635,67;
+  Ma 224 = 291 + 256 = 547,00.
+  Suma Wn = 10769,70 = suma Ma (6587,03 + 3635,67 + 547,00).
+
+Dane fikcyjne: PESEL-e z poprawną cyfrą kontrolną, nazwiska wymyślone.
+"""
+
+from __future__ import annotations
+
+import sqlite3
+from datetime import date
+from decimal import Decimal
+from pathlib import Path
+
+import pytest
+
+from eliczydlo.bledy import NieprawidloweDaneError
+from eliczydlo.core import config as core_config
+from eliczydlo.core import db
+from eliczydlo.core.config import Konfiguracja
+from eliczydlo.kpir import model as kpir_model
+from eliczydlo.uslugi import cit as uslugi_cit
+from eliczydlo.uslugi import inicjacja
+from eliczydlo.uslugi import ksiegi as uslugi_ksiegi
+from eliczydlo.uslugi import place as uslugi_place
+from tests.conftest import NIP_TESTOWY, kontekst_testowy, oznacz_podmiot
+
+PESEL_PRACOWNIK = "90010100009"  # 1990-01-01, mężczyzna
+PESEL_ZLECENIUSZ = "85122000017"  # 1985-12-20, mężczyzna
+
+_START = date(2026, 1, 1)
+_KONIEC = date(2026, 12, 31)
+_MIESIAC = "2026-11"
+#: Dzień zatwierdzenia listy w testach: dowód dla zlecenia i zarządu (art. 22 ust. 6b).
+_DZIS = date(2026, 12, 9)
+
+
+def _cfg_jdg(tmp_path: Path) -> Konfiguracja:
+    return Konfiguracja(
+        katalog_glowny=tmp_path,
+        dane_surowe={
+            "baza": {"migracja_przy_starcie": True},
+            "harmonogram": {"system": "schtasks"},
+            "firma": {"nazwa": "Testowa JDG", "nip": NIP_TESTOWY, "forma_prawna": "jdg"},
+            "dzialalnosc": {"data_rozpoczecia": _START},
+            "sciezki": {"eksport": "eksport", "biezace": "biezace"},
+        },
+    )
+
+
+@pytest.fixture
+def jdg(tmp_path: Path):
+    cfg = _cfg_jdg(tmp_path)
+    conn = db.polacz(tmp_path / "jdg.db")
+    db.migruj(conn)
+    oznacz_podmiot(conn)
+    kpir_model.zapisz_remanent_poczatkowy(
+        conn, rok=2026, data_spisu=_START, wartosc=Decimal("0")
+    )
+    yield cfg, conn
+    conn.close()
+
+
+@pytest.fixture
+def spolka(tmp_path: Path):
+    """Spółka z o.o. z okresem obrotowym 2026 i planem kont, założona procedurą
+    startu (jak w `test_uslugi_zamkniecie_okresu`, bo zamknięcie okresu tego wymaga)."""
+    wynik = inicjacja.zaloz_podmiot(
+        tmp_path / "spolka",
+        kontekst=kontekst_testowy("założenie spółki"),
+        nip=NIP_TESTOWY,
+        nazwa="Testowa sp. z o.o.",
+        data_rozpoczecia=_START,
+        forma_prawna="sp_zoo",
+    )
+    cfg = core_config.wczytaj(sciezka_config=wynik.plik_config)
+    conn = db.polacz(wynik.sciezka_bazy)
+    kontekst = kontekst_testowy("przygotowanie ksiąg")
+    uslugi_ksiegi.otworz_okres_obrotowy(
+        conn, kontekst=kontekst, nazwa="2026", data_od=_START, data_do=_KONIEC
+    )
+    uslugi_ksiegi.zasiej_plan_kont(conn, kontekst=kontekst, obowiazuje_od=_START)
+    uslugi_cit.ustal_profil(
+        conn,
+        kontekst=kontekst,
+        obowiazuje_od=_START,
+        status_podatnika="maly",
+        czestotliwosc_zaliczek="miesieczna",
+        podstawa="przychód 2025 poniżej limitu — protokół ZW nr 1/2026",
+    )
+    yield cfg, conn
+    conn.close()
+
+
+def _umowa(cfg, conn, *, pesel, rodzaj, kod, kup, pit2, wynagradzany=True) -> int:
+    return uslugi_place.zapisz_umowe_placowa(
+        cfg,
+        conn,
+        kontekst=kontekst_testowy("umowa"),
+        imie="Anna",
+        nazwisko="Testowa",
+        pesel=pesel,
+        rodzaj=rodzaj,
+        obowiazuje_od_tekst="2026-01-01",
+        obowiazuje_do_tekst=None,
+        wynagradzany=wynagradzany,
+        kod_tytulu=kod,
+        kup=kup,
+        pit2=pit2,
+        ppk="nie_uczestniczy",
+        dobrowolne_chorobowe=False,
+    )
+
+
+def _stopa(cfg, conn) -> None:
+    uslugi_place.zapisz_stope_wypadkowa(
+        cfg,
+        conn,
+        kontekst=kontekst_testowy("stopa wypadkowa"),
+        obowiazuje_od_tekst="2026-01-01",
+        obowiazuje_do_tekst=None,
+        stopa_tekst="1,67",
+        podstawa="art. 28 ust. 1 ustawy wypadkowej",
+    )
+
+
+def _lista_zatwierdzona(cfg, conn, pozycje: list[tuple[int, str]], *, data_wyplaty: str) -> int:
+    lista_id = uslugi_place.utworz_liste_plac(
+        cfg,
+        conn,
+        kontekst=kontekst_testowy("lista"),
+        miesiac_tekst=_MIESIAC,
+        data_wyplaty_tekst=data_wyplaty,
+        numer_tekst="11/2026",
+    )
+    for umowa_id, brutto in pozycje:
+        uslugi_place.dodaj_pozycje_listy_plac(
+            cfg,
+            conn,
+            kontekst=kontekst_testowy("pozycja"),
+            lista_id=lista_id,
+            umowa_id=umowa_id,
+            brutto_tekst=brutto,
+        )
+    uslugi_place.zatwierdz_liste_plac(
+        cfg, conn, kontekst=kontekst_testowy("zatwierdzenie"), lista_id=lista_id, dzisiaj=_DZIS
+    )
+    return lista_id
+
+
+def _zaksieguj(cfg, conn, lista_id: int) -> None:
+    uslugi_place.zaksieguj_liste_plac(
+        cfg, conn, kontekst=kontekst_testowy("księgowanie"), lista_id=lista_id
+    )
+
+
+def _wpisy_kpir(conn) -> list[sqlite3.Row]:
+    conn.row_factory = sqlite3.Row
+    return conn.execute(
+        "SELECT id, rok, miesiac, data_zdarzenia, kol14_wynagrodzenia, kol15_pozostale_wydatki, "
+        "kol16_razem_wydatki, zrodlo_typ, zrodlo_id FROM kpir_wpis"
+    ).fetchall()
+
+
+def _liczba_dekretow(conn) -> int:
+    return conn.execute("SELECT COUNT(*) FROM dekret").fetchone()[0]
+
+
+def _obroty_dekretu(conn, dekret_id: int) -> dict[tuple[str, str], int]:
+    """Suma grosze po (konto, strona) dla dekretu."""
+    wiersze = conn.execute(
+        "SELECT konto_numer, strona, SUM(kwota_grosze) FROM zapis WHERE dekret_id = ? "
+        "GROUP BY konto_numer, strona",
+        (dekret_id,),
+    ).fetchall()
+    return {(konto, strona): int(suma) for konto, strona, suma in wiersze}
+
+
+# --- JDG: tor KPiR -----------------------------------------------------------
+
+
+def test_jdg_pracownik_w_terminie_wpis_kpir_w_miesiacu_naleznosci(jdg):
+    """Art. 22 ust. 6ba u.p.d.o.f. (t.j. Dz.U. 2026 poz. 592): koszt wynagrodzenia
+    powstaje w miesiącu, za który należność jest, pod warunkiem wypłaty w terminie
+    z prawa pracy. KP art. 85 § 2 (t.j. Dz.U. 2026 poz. 1245): wypłata „nie później
+    jednak niż w ciągu pierwszych 10 dni następnego miesiąca kalendarzowego”.
+    Wypłata 2026-12-10 mieści się w terminie, więc wpis idzie do 2026-11 (nie do 2026-12).
+    Kol. 14 = 6000,00; kol. 15 = 0; kol. 16 = 6000,00 (kol. 16 = 14 + 15)."""
+    cfg, conn = jdg
+    umowa = _umowa(cfg, conn, pesel=PESEL_PRACOWNIK, rodzaj="umowa_o_prace",
+                   kod="011000", kup="podstawowe", pit2=True)
+    _stopa(cfg, conn)
+    lista_id = _lista_zatwierdzona(cfg, conn, [(umowa, "6000,00")], data_wyplaty="2026-12-10")
+
+    _zaksieguj(cfg, conn, lista_id)
+
+    wpisy = _wpisy_kpir(conn)
+    assert len(wpisy) == 1
+    wpis = wpisy[0]
+    assert (wpis["rok"], wpis["miesiac"]) == (2026, _MIESIAC)
+    assert wpis["data_zdarzenia"] == "2026-11-30"
+    assert Decimal(wpis["kol14_wynagrodzenia"]) == Decimal("6000")
+    assert Decimal(wpis["kol15_pozostale_wydatki"]) == Decimal("0")
+    assert Decimal(wpis["kol16_razem_wydatki"]) == Decimal("6000")
+    assert (wpis["zrodlo_typ"], wpis["zrodlo_id"]) == ("dowod_wewnetrzny", lista_id)
+    powiazanie = conn.execute(
+        "SELECT kpir_wpis_id, dekret_id FROM lista_plac WHERE id = ?", (lista_id,)
+    ).fetchone()
+    assert tuple(powiazanie) == (wpis["id"], None)
+
+
+def test_jdg_wyplata_po_terminie_to_odmowa_bez_wpisu(jdg):
+    """Wypłata 2026-12-11 jest po 10. dniu: art. 22 ust. 6ba u.p.d.o.f. nie daje kosztu
+    w miesiącu należności, a program nie przesuwa go na miesiąc wypłaty. Odmowa
+    przed zapisem: brak wpisu KPiR, lista nie wiąże się z KPiR."""
+    cfg, conn = jdg
+    umowa = _umowa(cfg, conn, pesel=PESEL_PRACOWNIK, rodzaj="umowa_o_prace",
+                   kod="011000", kup="podstawowe", pit2=True)
+    _stopa(cfg, conn)
+    lista_id = _lista_zatwierdzona(cfg, conn, [(umowa, "6000,00")], data_wyplaty="2026-12-11")
+
+    with pytest.raises(NieprawidloweDaneError, match="po terminie") as blad:
+        _zaksieguj(cfg, conn, lista_id)
+    assert "ust. 6ba" in str(blad.value)
+
+    assert _wpisy_kpir(conn) == []
+    assert conn.execute(
+        "SELECT kpir_wpis_id FROM lista_plac WHERE id = ?", (lista_id,)
+    ).fetchone()[0] is None
+
+
+def test_jdg_zlecenie_wpis_kpir_w_dniu_dowodu_niezaleznie_od_wyplaty(jdg):
+    """Zlecenie (art. 13 pkt 8) nie wchodzi do art. 22 ust. 6ba. Działa ust. 6b:
+    koszt w dniu „wystawienia faktury (rachunku) lub innego dowodu stanowiącego
+    podstawę do zaksięgowania (ujęcia) kosztu”. Lista nie ma daty rachunku, więc
+    dowodem jest zatwierdzenie listy (2026-12-09). Wypłata 2026-12-11 nie ma tu
+    znaczenia, bo termin z ust. 6ba dotyczy pracownika.
+    Wpis: miesiąc i data dowodu 2026-12-09, kol. 14 = 3000,00, kol. 16 = 3000,00."""
+    cfg, conn = jdg
+    umowa = _umowa(cfg, conn, pesel=PESEL_ZLECENIUSZ, rodzaj="umowa_zlecenia",
+                   kod="041100", kup="procent20", pit2=False)
+    _stopa(cfg, conn)
+    lista_id = _lista_zatwierdzona(cfg, conn, [(umowa, "3000,00")], data_wyplaty="2026-12-11")
+
+    _zaksieguj(cfg, conn, lista_id)
+
+    wpisy = _wpisy_kpir(conn)
+    assert len(wpisy) == 1
+    wpis = wpisy[0]
+    assert (wpis["rok"], wpis["miesiac"]) == (2026, "2026-12")
+    assert wpis["data_zdarzenia"] == "2026-12-09"
+    assert Decimal(wpis["kol14_wynagrodzenia"]) == Decimal("3000")
+    assert Decimal(wpis["kol16_razem_wydatki"]) == Decimal("3000")
+    assert conn.execute(
+        "SELECT zatwierdzono_dnia FROM lista_plac WHERE id = ?", (lista_id,)
+    ).fetchone()[0] == "2026-12-09"
+
+
+def test_jdg_zlecenie_w_zamknietym_miesiacu_dowodu_to_odmowa(jdg):
+    """Dzień dowodu wyznacza miesiąc wpisu, więc to on musi być otwarty."""
+    cfg, conn = jdg
+    umowa = _umowa(cfg, conn, pesel=PESEL_ZLECENIUSZ, rodzaj="umowa_zlecenia",
+                   kod="041100", kup="procent20", pit2=False)
+    _stopa(cfg, conn)
+    lista_id = _lista_zatwierdzona(cfg, conn, [(umowa, "3000,00")], data_wyplaty="2026-12-11")
+    conn.execute(
+        "INSERT INTO zamkniecie_miesiaca (okres, suma_kontrolna_kpir, wersja_regul) "
+        "VALUES (?, ?, ?)",
+        ("2026-12", "przychod=0;koszty=0", None),
+    )
+
+    with pytest.raises(NieprawidloweDaneError, match="zamknięty"):
+        _zaksieguj(cfg, conn, lista_id)
+    assert _wpisy_kpir(conn) == []
+
+
+def test_jdg_lista_mieszana_to_odmowa_bez_wpisu(jdg):
+    """Jeden wpis KPiR wiąże jedną datę. Pracownik (ust. 6ba) i zleceniobiorca
+    (ust. 6b) mają różne daty, więc lista mieszana nie księguje się w KPiR."""
+    cfg, conn = jdg
+    pracownik = _umowa(cfg, conn, pesel=PESEL_PRACOWNIK, rodzaj="umowa_o_prace",
+                       kod="011000", kup="podstawowe", pit2=True)
+    zleceniobiorca = _umowa(cfg, conn, pesel=PESEL_ZLECENIUSZ, rodzaj="umowa_zlecenia",
+                            kod="041100", kup="procent20", pit2=False)
+    _stopa(cfg, conn)
+    lista_id = _lista_zatwierdzona(
+        cfg, conn, [(pracownik, "6000,00"), (zleceniobiorca, "3000,00")],
+        data_wyplaty="2026-12-10",
+    )
+
+    with pytest.raises(NieprawidloweDaneError, match="miesza"):
+        _zaksieguj(cfg, conn, lista_id)
+    assert _wpisy_kpir(conn) == []
+
+
+def test_jdg_zamkniety_miesiac_to_odmowa_bez_wpisu(jdg):
+    """Zamknięcie miesiąca JDG to wiersz `zamkniecie_miesiaca` (ten sam predykat,
+    który czyta `uslugi.zamkniecie_okresu`). Lista za zamknięty miesiąc nie trafia do KPiR."""
+    cfg, conn = jdg
+    umowa = _umowa(cfg, conn, pesel=PESEL_PRACOWNIK, rodzaj="umowa_o_prace",
+                   kod="011000", kup="podstawowe", pit2=True)
+    _stopa(cfg, conn)
+    lista_id = _lista_zatwierdzona(cfg, conn, [(umowa, "6000,00")], data_wyplaty="2026-12-10")
+    conn.execute(
+        "INSERT INTO zamkniecie_miesiaca (okres, suma_kontrolna_kpir, wersja_regul) "
+        "VALUES (?, ?, ?)",
+        (_MIESIAC, "przychod=0;koszty=0", None),
+    )
+
+    with pytest.raises(NieprawidloweDaneError, match="zamknięty"):
+        _zaksieguj(cfg, conn, lista_id)
+    assert _wpisy_kpir(conn) == []
+
+
+def test_jdg_ponowne_zaksieguj_to_odmowa_bez_duplikatu(jdg):
+    cfg, conn = jdg
+    umowa = _umowa(cfg, conn, pesel=PESEL_PRACOWNIK, rodzaj="umowa_o_prace",
+                   kod="011000", kup="podstawowe", pit2=True)
+    _stopa(cfg, conn)
+    lista_id = _lista_zatwierdzona(cfg, conn, [(umowa, "6000,00")], data_wyplaty="2026-12-10")
+    _zaksieguj(cfg, conn, lista_id)
+
+    with pytest.raises(NieprawidloweDaneError, match="już zaksięgowana"):
+        _zaksieguj(cfg, conn, lista_id)
+    assert len(_wpisy_kpir(conn)) == 1
+
+
+def test_robocza_lista_nie_jest_ksiegowana(jdg):
+    cfg, conn = jdg
+    umowa = _umowa(cfg, conn, pesel=PESEL_PRACOWNIK, rodzaj="umowa_o_prace",
+                   kod="011000", kup="podstawowe", pit2=True)
+    _stopa(cfg, conn)
+    lista_id = uslugi_place.utworz_liste_plac(
+        cfg,
+        conn,
+        kontekst=kontekst_testowy("lista"),
+        miesiac_tekst=_MIESIAC,
+        data_wyplaty_tekst="2026-12-10",
+        numer_tekst="11/2026",
+    )
+    uslugi_place.dodaj_pozycje_listy_plac(
+        cfg, conn, kontekst=kontekst_testowy("pozycja"), lista_id=lista_id,
+        umowa_id=umowa, brutto_tekst="6000,00",
+    )
+
+    with pytest.raises(NieprawidloweDaneError, match="robocza"):
+        _zaksieguj(cfg, conn, lista_id)
+    assert _wpisy_kpir(conn) == []
+
+
+# --- spółka: tor ksiąg -------------------------------------------------------
+
+
+def test_spolka_dekret_wn_rowne_ma_i_kwoty_z_przepisu(spolka):
+    """Pracownik (6000,00) i zleceniobiorca (3000,00), liczby w nagłówku modułu.
+    Dekret z datą końca miesiąca należności (2026-11-30), konta z planu kont
+    (404, 405, 230, 225, 224). Każdy skład przeliczony ręcznie."""
+    cfg, conn = spolka
+    pracownik = _umowa(cfg, conn, pesel=PESEL_PRACOWNIK, rodzaj="umowa_o_prace",
+                       kod="011000", kup="podstawowe", pit2=True)
+    zleceniobiorca = _umowa(cfg, conn, pesel=PESEL_ZLECENIUSZ, rodzaj="umowa_zlecenia",
+                            kod="041100", kup="procent20", pit2=False)
+    _stopa(cfg, conn)
+    lista_id = _lista_zatwierdzona(
+        cfg, conn, [(pracownik, "6000,00"), (zleceniobiorca, "3000,00")],
+        data_wyplaty="2026-12-10",
+    )
+
+    _zaksieguj(cfg, conn, lista_id)
+
+    dekret_id = conn.execute(
+        "SELECT dekret_id FROM lista_plac WHERE id = ?", (lista_id,)
+    ).fetchone()[0]
+    assert dekret_id is not None
+    dekret = conn.execute(
+        "SELECT data_operacji, status FROM dekret WHERE id = ?", (dekret_id,)
+    ).fetchone()
+    assert tuple(dekret) == ("2026-11-30", "zatwierdzony")
+    obroty = _obroty_dekretu(conn, dekret_id)
+    assert obroty == {
+        ("404", "Wn"): 900000,   # 9000,00 brutto
+        ("405", "Wn"): 176970,   # 1769,70 składki płatnika
+        ("230", "Ma"): 658703,   # 6587,03 netto
+        ("225", "Ma"): 363567,   # 3635,67 ZUS i zdrowotna
+        ("224", "Ma"): 54700,    # 547,00 zaliczki
+    }
+    wn = sum(v for (_, s), v in obroty.items() if s == "Wn")
+    ma = sum(v for (_, s), v in obroty.items() if s == "Ma")
+    assert wn == ma == 1076970
+    assert conn.execute(
+        "SELECT kpir_wpis_id FROM lista_plac WHERE id = ?", (lista_id,)
+    ).fetchone()[0] is None
+    assert _wpisy_kpir(conn) == []
+
+
+def test_spolka_ponowne_zaksieguj_to_odmowa_bez_duplikatu(spolka):
+    cfg, conn = spolka
+    pracownik = _umowa(cfg, conn, pesel=PESEL_PRACOWNIK, rodzaj="umowa_o_prace",
+                       kod="011000", kup="podstawowe", pit2=True)
+    _stopa(cfg, conn)
+    lista_id = _lista_zatwierdzona(cfg, conn, [(pracownik, "6000,00")], data_wyplaty="2026-12-10")
+    _zaksieguj(cfg, conn, lista_id)
+    liczba = _liczba_dekretow(conn)
+
+    with pytest.raises(NieprawidloweDaneError, match="już zaksięgowana"):
+        _zaksieguj(cfg, conn, lista_id)
+    assert _liczba_dekretow(conn) == liczba
+
+
+def test_spolka_zamkniety_okres_to_odmowa_bez_dekretu(spolka):
+    cfg, conn = spolka
+    pracownik = _umowa(cfg, conn, pesel=PESEL_PRACOWNIK, rodzaj="umowa_o_prace",
+                       kod="011000", kup="podstawowe", pit2=True)
+    _stopa(cfg, conn)
+    lista_id = _lista_zatwierdzona(cfg, conn, [(pracownik, "6000,00")], data_wyplaty="2026-12-10")
+    okres = uslugi_ksiegi.okresy(conn)[0]
+    uslugi_ksiegi.zamknij_okres(conn, kontekst=kontekst_testowy("zamknięcie"), okres_id=okres.id)
+
+    with pytest.raises(NieprawidloweDaneError, match="zamknięty"):
+        _zaksieguj(cfg, conn, lista_id)
+    assert _liczba_dekretow(conn) == 0
+    assert conn.execute(
+        "SELECT dekret_id FROM lista_plac WHERE id = ?", (lista_id,)
+    ).fetchone()[0] is None
