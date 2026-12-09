@@ -9602,6 +9602,49 @@ def _polecenie_place_lista_pozycja(args: argparse.Namespace) -> int:
     return 0
 
 
+def _polecenie_place_wplata(args: argparse.Namespace) -> int:
+    from eliczydlo.klienci import polecenia
+
+    cfg, conn = _otworz_baze(args)
+    try:
+        wynik = polecenia.zaplac_skladki_platnika(
+            cfg,
+            conn,
+            kontekst=_kontekst(cfg, "place wplata"),
+            okres=args.okres,
+            data_tekst=args.data,
+            kwota_tekst=args.kwota,
+        )
+    except NieprawidloweDaneError as e:
+        print(f"ODMOWA: {e}")
+        return 1
+    finally:
+        conn.close()
+    print(wynik.komunikat)
+    return 0
+
+
+def _polecenie_place_nkup(args: argparse.Namespace) -> int:
+    from eliczydlo.klienci import polecenia
+
+    cfg, conn = _otworz_baze(args)
+    try:
+        roznica_id = polecenia.ujmij_nkup_skladek_spolki(
+            cfg,
+            conn,
+            kontekst=_kontekst(cfg, "place nkup"),
+            okres=args.okres,
+            dzisiaj=date.today(),
+        )
+    except NieprawidloweDaneError as e:
+        print(f"ODMOWA: {e}")
+        return 1
+    finally:
+        conn.close()
+    print(f"Ujęto nkup składek płatnika za DRA {args.okres} (różnica nr {roznica_id}).")
+    return 0
+
+
 def _polecenie_place_lista_zaksieguj(args: argparse.Namespace) -> int:
     from eliczydlo.uslugi import place as uslugi_place
 
@@ -13570,6 +13613,16 @@ def _uruchom(argv: list[str] | None = None) -> int:
     place_pit4r_odnotuj.add_argument(
         "--zlozono", required=True, help='kiedy złożono, RRRR-MM-DD GG:MM'
     )
+    place_wplata_parser = place_sub.add_parser(
+        "wplata", help="wpłata składek płatnika na rachunek składkowy ZUS za DRA"
+    )
+    place_wplata_parser.add_argument("--okres", required=True, metavar="RRRR-MM", help="DRA za miesiąc wypłat list")
+    place_wplata_parser.add_argument("--data", required=True, metavar="RRRR-MM-DD", help="data wpłaty")
+    place_wplata_parser.add_argument("--kwota", required=True, metavar="ZŁ", help="kwota wpłaty, np. 3815,67")
+    place_nkup_parser = place_sub.add_parser(
+        "nkup", help="spółka: składki płatnika nieopłacone w terminie DRA jako nkup (CIT)"
+    )
+    place_nkup_parser.add_argument("--okres", required=True, metavar="RRRR-MM", help="DRA za miesiąc wypłat list")
     place_lista_parser = place_sub.add_parser(
         "lista", help="lista płac: utworzenie, pozycje, zatwierdzenie i wydruk"
     )
@@ -14544,6 +14597,10 @@ def _uruchom(argv: list[str] | None = None) -> int:
                 return _polecenie_place_stopa_skoryguj(args)
             if args.place_stopa_polecenie == "lista":
                 return _polecenie_place_stopa_lista(args)
+        if args.place_polecenie == "wplata":
+            return _polecenie_place_wplata(args)
+        if args.place_polecenie == "nkup":
+            return _polecenie_place_nkup(args)
         if args.place_polecenie == "lista":
             if args.place_lista_polecenie == "utworz":
                 return _polecenie_place_lista_utworz(args)

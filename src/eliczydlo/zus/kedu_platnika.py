@@ -184,6 +184,18 @@ def _kontrola_sum(root: etree._Element) -> None:
         )
 
 
+def kwota_do_zaplaty(dane: DaneDraRca) -> Decimal:
+    """Kwota należna z DRA płatnika, pole IX.02: składki społeczne (ubezpieczonego
+    i płatnika), zdrowotna i FP+FS+FGŚP. Ta sama suma, którą wpisuje `buduj_xml`,
+    więc zaległość wpłaty i plik nie rozjadą się."""
+    spoleczne = _suma(
+        o.emerytalne_ub + o.rentowe_ub + o.chorobowe_ub + o.emerytalne_pl + o.rentowe_pl + o.wypadkowe_pl
+        for o in dane.osoby
+    )
+    zdrowotna = _suma(o.zdrowotna for o in dane.osoby)
+    return spoleczne + zdrowotna + dane.fp_fs + dane.fgsp
+
+
 def buduj_xml(dane: DaneDraRca, *, katalog_xsd: Path) -> bytes:
     """KEDU z deklaracją DRA płatnika i raportem RCA, zwalidowany XSD przed
     zwróceniem (reguła twarda 8). Deterministyczny: te same dane dają te same bajty."""
@@ -214,7 +226,7 @@ def buduj_xml(dane: DaneDraRca, *, katalog_xsd: Path) -> bytes:
     r_razem = ub_re + pl_re
     spol_razem = e_razem + r_razem + ub_ch + pl_wy
     fp_fgsp = dane.fp_fs + dane.fgsp
-    ix_02 = spol_razem + zdrowotna + fp_fgsp
+    ix_02 = kwota_do_zaplaty(dane)
 
     ns = PRZESTRZEN_NAZW
 

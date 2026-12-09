@@ -642,6 +642,13 @@ def _dane_platnika(
     )
 
 
+def kwota_dra_do_zaplaty(cfg: Konfiguracja, conn: sqlite3.Connection, okres: str, dzis: date) -> Decimal:
+    """IX.02 DRA za `okres` z tych samych danych, co plik KEDU. Odmowa, gdy list nie da
+    się zestawić (`NieprawidloweDaneError`): zaległość wtedy nie jest policzona, a nie
+    zero."""
+    return kedu_platnika.kwota_do_zaplaty(_dane_platnika(cfg, conn, okres, dzis))
+
+
 def dra_rca_kedu_platnika(
     cfg: Konfiguracja, conn: sqlite3.Connection, okres: str, *, dzis: date
 ) -> PlikDraRcaKedu:

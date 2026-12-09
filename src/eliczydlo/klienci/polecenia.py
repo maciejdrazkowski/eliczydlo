@@ -3765,6 +3765,42 @@ def zaksieguj_liste_plac(
     uslugi_place.zaksieguj_liste_plac(cfg, conn, kontekst=kontekst, lista_id=lista_id)
 
 
+def zaplac_skladki_platnika(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    okres: str,
+    data_tekst: str,
+    kwota_tekst: str,
+) -> uslugi_place.WynikWplatyPlatnika:
+    """„Wpłata składek”: rejestr wpłat, dekret w spółce, wpis kol. 15 w JDG tylko przy
+    wpłacie w terminie. Okno, strona i CLI dostają ten sam wynik."""
+    return uslugi_place.zaplac_skladki_platnika(
+        cfg,
+        conn,
+        kontekst=kontekst,
+        okres=okres,
+        data_tekst=data_tekst,
+        kwota_tekst=kwota_tekst,
+    )
+
+
+def ujmij_nkup_skladek_spolki(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    okres: str,
+    dzisiaj: date,
+) -> int:
+    """„nkup składek”: różnica podatkowa spółki za składki płatnika nieopłacone w terminie.
+    Zwraca id różnicy; odmowy wychodzą jako `NieprawidloweDaneError`."""
+    return uslugi_place.ujmij_nkup_skladek_spolki(
+        cfg, conn, kontekst=kontekst, okres=okres, dzisiaj=dzisiaj
+    )
+
+
 def wydruk_listy_plac(
     cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst, lista_id: int
 ) -> str:
