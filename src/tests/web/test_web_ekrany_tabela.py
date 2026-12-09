@@ -82,11 +82,7 @@ def test_tabela_obejmuje_wszystkie_pliki_ekranow_okna():
     klucze = [e.klucz for e in ekrany_gui.EKRANY]
     assert len(klucze) == len(set(klucze))
     assert set(klucze) == EKRANY_PLIKI
-<<<<<<< HEAD
     assert len(klucze) == len(EKRANY_PLIKI)
-=======
-    assert len(klucze) == 38  #: 40 plików minus `__init__.py` i `niegotowy.py`
->>>>>>> b6fd320e (Licznik ekranow po rebase na main: 38 (dodany ekran Osoby i umowy))
 
 
 def test_tabela_elementow_wskazuje_istniejace_pliki_i_unikalne_klucze():
