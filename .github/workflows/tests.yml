@@ -9,7 +9,7 @@
 # nadpisałoby `addopts` i włączyło testy `ksef_test`, `rclone_test` i `siec_test`.
 # Całość nie mieści się już w jednym jobie: bieg `main` 48249381529 został
 # anulowany po 45 min 15 s, zanim doszedł do końca. Job `testy` biegnie więc
-# w 6 równoległych częściach. Podział liczy w czasie biegu skrypt
+# w 7 równoległych częściach. Podział liczy w czasie biegu skrypt
 # `scripts/podziel_testy.py` z pełnej listy zebranych testów
 # (`pytest --collect-only -q`), więc nowy plik testów wpada do części sam,
 # bez ręcznej listy plików, a każdy test trafia dokładnie do jednej części.
@@ -85,7 +85,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        czesc: [1, 2, 3, 4, 5, 6]
+        czesc: [1, 2, 3, 4, 5, 6, 7]
     # Część to ułamek dawnego joba, ale limit 30 minut zostaje jako twardy
     # zapas; przekroczenie go przez którąś część to sygnał, że podział trzeba
     # przerobić (więcej części), a nie podwyższyć limit.
@@ -98,7 +98,7 @@ jobs:
       PYTHONDONTWRITEBYTECODE: "1"
       PIP_DISABLE_PIP_VERSION_CHECK: "1"
       # Liczba części testów bez okna; musi zgadzać się z listą `czesc` wyżej.
-      CZESCI: "6"
+      CZESCI: "7"
     steps:
       - name: Pobranie repozytorium
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0

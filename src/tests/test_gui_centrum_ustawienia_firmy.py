@@ -132,7 +132,9 @@ def test_zapis_zmiany_zwraca_tekst_do_recznego_wklejenia_bez_dotykania_pliku(
     sciezka_config = cfg.katalog_glowny / "config.toml"
     assert not sciezka_config.exists()
 
-    with qtbot.waitSignal(pomost_zadan.wynik_gotowy, timeout=5000):
+    with pomost_zadan.czekaj_na(
+        qtbot, ekran_modul._POL_ZAPISZ, ekran_modul._POL_DANE, timeout=5000
+    ):
         ekran._przycisk_zapisz.click()
 
     assert len(wynik_dialogi) == 1
@@ -254,7 +256,9 @@ def test_kod_urzedu_spoza_wykazu_pokazany_z_adnotacja_a_zapis_przechodzi(
             "exec",
             lambda self: wynik_dialogi.append(self) or QDialog.DialogCode.Accepted,
         )
-        with qtbot.waitSignal(pomost_zadan.wynik_gotowy, timeout=5000):
+        with pomost_zadan.czekaj_na(
+            qtbot, ekran_modul._POL_ZAPISZ, ekran_modul._POL_DANE, timeout=5000
+        ):
             ekran._przycisk_zapisz.click()
         assert len(wynik_dialogi) == 1
         assert 'kod_urzedu_skarbowego = "0202"' in wynik_dialogi[0]._tekst.toPlainText()

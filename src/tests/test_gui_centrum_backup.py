@@ -154,10 +154,12 @@ def test_utworzenie_kopii_bez_potwierdzenia_odswieza_liste(
     with qtbot.waitSignal(pomost_zadan.wynik_gotowy, timeout=5000):
         ekran.odswiez()
 
-    with qtbot.waitSignal(pomost_zadan.wynik_gotowy, timeout=5000):
+    with pomost_zadan.czekaj_na(
+        qtbot, ekran_modul._POL_KOPIA, ekran_modul._POL_STAN, timeout=5000
+    ):
         ekran._przycisk_kopia.click()
-    # `_utworz_kopie` woła `odswiez` po sukcesie — druga odpowiedź
-    # (lista zrzutów) przychodzi asynchronicznie; poczekaj na nią też.
+    # Po sukcesie kopii `odswiez` zleca listę zrzutów; jej odpowiedź jest już
+    # w czekaniu wyżej, więc tu czekamy tylko na stan widżetu.
     qtbot.waitUntil(lambda: ekran._model.rowCount() == 1, timeout=5000)
 
     assert (cfg.katalog_glowny / "dane" / "backup").is_dir()
@@ -204,7 +206,9 @@ def test_wyslij_do_chmury_wylaczony_bez_celow_backupu(
     ekran = EkranCentrumBackup(cfg, watek)
     qtbot.addWidget(ekran)
 
-    with qtbot.waitSignal(pomost_zadan.wynik_gotowy, timeout=5000):
+    with pomost_zadan.czekaj_na(
+        qtbot, ekran_modul._POL_KOPIA, ekran_modul._POL_STAN, timeout=5000
+    ):
         ekran._przycisk_kopia.click()
     qtbot.waitUntil(lambda: ekran._model.rowCount() == 1, timeout=5000)
 
@@ -222,7 +226,9 @@ def test_testuj_odtworzenie_wymaga_potwierdzenia_i_pokazuje_katalog(
     ekran = EkranCentrumBackup(cfg, watek)
     qtbot.addWidget(ekran)
 
-    with qtbot.waitSignal(pomost_zadan.wynik_gotowy, timeout=5000):
+    with pomost_zadan.czekaj_na(
+        qtbot, ekran_modul._POL_KOPIA, ekran_modul._POL_STAN, timeout=5000
+    ):
         ekran._przycisk_kopia.click()
     qtbot.waitUntil(lambda: ekran._model.rowCount() == 1, timeout=5000)
     assert ekran._przycisk_odtworzenie.isEnabled()
@@ -316,7 +322,9 @@ def test_wysylka_zablokowana_gdy_remote_crypt_nieskonfigurowany_lokalne_zrzuty_w
         ekran = EkranCentrumBackup(cfg, watek)
         qtbot.addWidget(ekran)
 
-        with qtbot.waitSignal(pomost_zadan.wynik_gotowy, timeout=5000):
+        with pomost_zadan.czekaj_na(
+            qtbot, ekran_modul._POL_KOPIA, ekran_modul._POL_STAN, timeout=5000
+        ):
             ekran._przycisk_kopia.click()
         qtbot.waitUntil(lambda: ekran._model.rowCount() == 1, timeout=5000)
         ekran._tabela.selectRow(0)
@@ -355,7 +363,9 @@ def test_cel_nieosiagalny_pokazuje_stan_6_i_nie_otwiera_okna_bledu(
     ekran = EkranCentrumBackup(cfg, watek)
     qtbot.addWidget(ekran)
 
-    with qtbot.waitSignal(pomost_zadan.wynik_gotowy, timeout=5000):
+    with pomost_zadan.czekaj_na(
+        qtbot, ekran_modul._POL_KOPIA, ekran_modul._POL_STAN, timeout=5000
+    ):
         ekran._przycisk_kopia.click()
     qtbot.waitUntil(lambda: ekran._model.rowCount() == 1, timeout=5000)
     ekran._tabela.selectRow(0)
@@ -464,7 +474,9 @@ def test_utworz_kopie_pokazuje_co_skasowala_retencja(
     ekran = EkranCentrumBackup(cfg, watek)
     qtbot.addWidget(ekran)
 
-    with qtbot.waitSignal(pomost_zadan.wynik_gotowy, timeout=5000):
+    with pomost_zadan.czekaj_na(
+        qtbot, ekran_modul._POL_KOPIA, ekran_modul._POL_STAN, timeout=5000
+    ):
         ekran._przycisk_kopia.click()
     qtbot.waitUntil(lambda: len(zapadka_okien_bledu.statyczne) >= 1, timeout=5000)
 

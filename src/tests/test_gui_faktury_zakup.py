@@ -30,6 +30,7 @@ from eliczydlo.core.config import Konfiguracja
 from eliczydlo.gui import polecenia
 from eliczydlo.gui import dialogi_ksef as dialogi_ksef_modul
 from eliczydlo.gui.model_faktur_zakupu import ModelFakturZakupu
+from eliczydlo.gui.screens import faktury_zakup as ekran_modul
 from eliczydlo.gui.screens.faktury_zakup import EkranFakturyZakupu
 from eliczydlo.gui.stan_aplikacji import StanAplikacji
 from eliczydlo.gui.watek_bazy import WatekBazy
@@ -125,7 +126,13 @@ def test_lista_pokazuje_faktury_zakupu_i_status(qtbot, watek_gotowy, pomost_zada
     ekran = EkranFakturyZakupu(cfg, watek, stan)
     qtbot.addWidget(ekran)
 
-    with qtbot.waitSignal(pomost_zadan.wynik_gotowy, timeout=5000):
+    with pomost_zadan.czekaj_na(
+        qtbot,
+        ekran_modul._POL_LISTA,
+        ekran_modul._POL_REGULY,
+        ekran_modul._POL_PROPOZYCJE_REGUL,
+        timeout=5000,
+    ):
         ekran.odswiez()
 
     assert ekran._model.rowCount() == 1
@@ -170,7 +177,13 @@ def test_zaksieguj_do_kpir_z_ekranu(qtbot, tmp_path, watek_gotowy, pomost_zadan,
     ekran = EkranFakturyZakupu(cfg, watek, stan)
     qtbot.addWidget(ekran)
 
-    with qtbot.waitSignal(pomost_zadan.wynik_gotowy, timeout=5000):
+    with pomost_zadan.czekaj_na(
+        qtbot,
+        ekran_modul._POL_LISTA,
+        ekran_modul._POL_REGULY,
+        ekran_modul._POL_PROPOZYCJE_REGUL,
+        timeout=5000,
+    ):
         ekran.odswiez()
 
     # Zaznacz jedyny wiersz.
@@ -187,13 +200,20 @@ def test_zaksieguj_do_kpir_z_ekranu(qtbot, tmp_path, watek_gotowy, pomost_zadan,
         "eliczydlo.gui.screens.faktury_zakup.QMessageBox.information", lambda *a, **k: None
     )
 
-    with qtbot.waitSignal(pomost_zadan.wynik_gotowy, timeout=5000):
+    # Zaksięgowanie woła w handlerze `self.odswiez` (lista, reguły i propozycje
+    # na torze KPiR), więc czekamy na komplet zleceń, nie tylko na zaksięgowanie.
+    with pomost_zadan.czekaj_na(
+        qtbot,
+        ekran_modul._POL_ZAKSIEGUJ,
+        ekran_modul._POL_LISTA,
+        ekran_modul._POL_REGULY,
+        ekran_modul._POL_PROPOZYCJE_REGUL,
+        timeout=5000,
+    ):
         ekran._przycisk_zaksieguj.click()
 
-    # `_z_dysku`, NIE `watek.conn`: `_POL_ZAKSIEGUJ` (zlecone kliknięciem
-    # wyżej) sam woła w handlerze `self.odswiez` — czyli zleca jeszcze
-    # `_POL_LISTA`, którego `waitSignal` wyżej NIE wyczekuje (patrz
-    # docstring `_z_dysku`).
+    # `_z_dysku`, NIE `watek.conn`: świeże połączenie jak wszędzie w tym pliku
+    # (patrz docstring `_z_dysku`).
     def _odczyt(c):
         c.row_factory = sqlite3.Row
         return c.execute(
@@ -230,7 +250,13 @@ def test_pobierz_z_ksef_pokazuje_raport(qtbot, watek_gotowy, pomost_zadan, monke
     ekran = EkranFakturyZakupu(cfg, watek, stan)
     qtbot.addWidget(ekran)
 
-    with qtbot.waitSignal(pomost_zadan.wynik_gotowy, timeout=5000):
+    with pomost_zadan.czekaj_na(
+        qtbot,
+        ekran_modul._POL_LISTA,
+        ekran_modul._POL_REGULY,
+        ekran_modul._POL_PROPOZYCJE_REGUL,
+        timeout=5000,
+    ):
         ekran.odswiez()
 
     wynik_stub = _wynik_pull_stub()
@@ -295,7 +321,13 @@ def test_pobierz_z_ksef_odswieza_liste(qtbot, watek_gotowy, pomost_zadan, monkey
 
     monkeypatch.setattr(polecenia, "pobierz_faktury_zakupu", _sledz_pobranie_listy)
 
-    with qtbot.waitSignal(pomost_zadan.wynik_gotowy, timeout=5000):
+    with pomost_zadan.czekaj_na(
+        qtbot,
+        ekran_modul._POL_LISTA,
+        ekran_modul._POL_REGULY,
+        ekran_modul._POL_PROPOZYCJE_REGUL,
+        timeout=5000,
+    ):
         ekran.odswiez()
     assert len(wywolania_listy) == 1
 
@@ -351,7 +383,13 @@ def test_pull_siec_niedostepna_pokazuje_zdanie_i_wylacza_pobierz(
     ekran = EkranFakturyZakupu(cfg, watek, stan)
     qtbot.addWidget(ekran)
 
-    with qtbot.waitSignal(pomost_zadan.wynik_gotowy, timeout=5000):
+    with pomost_zadan.czekaj_na(
+        qtbot,
+        ekran_modul._POL_LISTA,
+        ekran_modul._POL_REGULY,
+        ekran_modul._POL_PROPOZYCJE_REGUL,
+        timeout=5000,
+    ):
         ekran.odswiez()
     assert ekran._model.rowCount() == 1  # dane lokalne już na ekranie, PRZED próbą pull
 
@@ -390,7 +428,13 @@ def test_pull_siec_niedostepna_ustepuje_po_odswiez(
     ekran = EkranFakturyZakupu(cfg, watek, stan)
     qtbot.addWidget(ekran)
 
-    with qtbot.waitSignal(pomost_zadan.wynik_gotowy, timeout=5000):
+    with pomost_zadan.czekaj_na(
+        qtbot,
+        ekran_modul._POL_LISTA,
+        ekran_modul._POL_REGULY,
+        ekran_modul._POL_PROPOZYCJE_REGUL,
+        timeout=5000,
+    ):
         ekran.odswiez()
 
     monkeypatch.setattr(
@@ -406,7 +450,13 @@ def test_pull_siec_niedostepna_ustepuje_po_odswiez(
         ekran._przycisk_pobierz.click()
     assert ekran._przycisk_pobierz.isEnabled() is False
 
-    with qtbot.waitSignal(pomost_zadan.wynik_gotowy, timeout=5000):
+    with pomost_zadan.czekaj_na(
+        qtbot,
+        ekran_modul._POL_LISTA,
+        ekran_modul._POL_REGULY,
+        ekran_modul._POL_PROPOZYCJE_REGUL,
+        timeout=5000,
+    ):
         ekran._przycisk_odswiez.click()
 
     assert ekran._przycisk_pobierz.isEnabled() is True
@@ -430,7 +480,13 @@ def test_pull_blad_inny_niz_siec_pokazuje_okno_i_nie_blokuje_przycisku(
     ekran = EkranFakturyZakupu(cfg, watek, stan)
     qtbot.addWidget(ekran)
 
-    with qtbot.waitSignal(pomost_zadan.wynik_gotowy, timeout=5000):
+    with pomost_zadan.czekaj_na(
+        qtbot,
+        ekran_modul._POL_LISTA,
+        ekran_modul._POL_REGULY,
+        ekran_modul._POL_PROPOZYCJE_REGUL,
+        timeout=5000,
+    ):
         ekran.odswiez()
 
     monkeypatch.setattr(
@@ -460,7 +516,13 @@ def test_lista_pusta_pokazuje_zdanie_nie_pusta_tabele(qtbot, watek_gotowy, pomos
     ekran = EkranFakturyZakupu(cfg, watek, stan)
     qtbot.addWidget(ekran)
 
-    with qtbot.waitSignal(pomost_zadan.wynik_gotowy, timeout=5000):
+    with pomost_zadan.czekaj_na(
+        qtbot,
+        ekran_modul._POL_LISTA,
+        ekran_modul._POL_REGULY,
+        ekran_modul._POL_PROPOZYCJE_REGUL,
+        timeout=5000,
+    ):
         ekran.odswiez()
 
     assert ekran._model.rowCount() == 0
@@ -478,7 +540,13 @@ def test_lista_niepusta_nie_pokazuje_zdania_pustej_ewidencji(qtbot, watek_gotowy
     ekran = EkranFakturyZakupu(cfg, watek, stan)
     qtbot.addWidget(ekran)
 
-    with qtbot.waitSignal(pomost_zadan.wynik_gotowy, timeout=5000):
+    with pomost_zadan.czekaj_na(
+        qtbot,
+        ekran_modul._POL_LISTA,
+        ekran_modul._POL_REGULY,
+        ekran_modul._POL_PROPOZYCJE_REGUL,
+        timeout=5000,
+    ):
         ekran.odswiez()
 
     assert ekran._model.rowCount() == 1
