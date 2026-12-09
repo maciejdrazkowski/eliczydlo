@@ -157,6 +157,9 @@ class WplataPrognozy:
     #: Zaległa składka zdrowotna z `uslugi.zaleglosci`: stoi poza sumami obu
     #: okien, z własną linią w `uzupelnienia` (jak zaległe zakupy).
     poza_suma: bool = False
+    #: Kwota z zatwierdzonej listy płac (zaliczka PIT-4, DRA), a nie szacunek: miesiąc
+    #: otwarty jej nie podmienia kwotą z zamkniętego miesiąca.
+    z_listy_plac: bool = False
 
 
 @dataclass(frozen=True)
@@ -492,6 +495,7 @@ def _wplaty_miesiaca(
                     tytul_przelewu=pozycja.tytul_przelewu,
                     kwota_tekst=f"{formatuj_kwote(pozycja.kwota)} zł",
                     pozostalo_tekst=f"{formatuj_kwote(pozycja.kwota)} zł",
+                    z_listy_plac=pozycja.rodzaj in uslugi_rozliczenie.RODZAJE_PLATNIKA,
                 )
             )
             continue
@@ -538,6 +542,7 @@ def _wplaty_miesiaca(
                 pozostalo_tekst=(
                     f"{formatuj_kwote(pozostalo)} zł" if pozostalo is not None else ""
                 ),
+                z_listy_plac=pozycja.rodzaj in uslugi_rozliczenie.RODZAJE_PLATNIKA,
             )
         )
     return tuple(wplaty), tuple(bez_kwoty), ""
@@ -581,6 +586,12 @@ def _wplaty_prognozy(
             continue
         if not otwarty or not wplaty_miesiaca:
             wplaty.extend(wplaty_miesiaca)
+            continue
+        # Zobowiązania płatnika mają kwotę z zatwierdzonej listy, więc nie idą do szacunku:
+        # miesiąc otwarty nie podmienia ich kwotą z zamkniętego miesiąca.
+        wplaty.extend(p for p in wplaty_miesiaca if p.z_listy_plac)
+        wplaty_miesiaca = tuple(p for p in wplaty_miesiaca if not p.z_listy_plac)
+        if not wplaty_miesiaca:
             continue
 
         zrodlo = _zrodlo_szacunku(cfg, okres, zamkniety)
@@ -656,6 +667,7 @@ def _wplaty_prognozy(
                     szacunek_tekst=(
                         f"szacunek z ostatniego zamkniętego miesiąca ({zrodlo})"
                     ),
+                    z_listy_plac=pozycja.z_listy_plac,
                 )
             )
     wplaty.sort(key=lambda w: (w.termin, w.nazwa, w.okres))
