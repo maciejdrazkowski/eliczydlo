@@ -72,7 +72,7 @@ if TYPE_CHECKING:
 from eliczydlo.bank import reguly as bank_reguly
 from eliczydlo.bank import salda as bank_salda
 from eliczydlo.bank.dopasowanie import Kandydat, PozycjaNierozliczona, WierszDoPrzejrzenia
-from eliczydlo.bledy import KpirError
+from eliczydlo.bledy import FakturyError, KpirError
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core.kontekst import Kontekst
 from eliczydlo.core.kwoty import formatuj_kwote, formatuj_procent, parsuj_kwote
@@ -88,7 +88,7 @@ from eliczydlo.faktury.widok import (
     faktury_roku,
     szkic_do_wznowienia,
 )
-from eliczydlo.faktury.wystaw import OfflinePrzypadek, TrybWystawienia
+from eliczydlo.faktury.wystaw import FakturaOdrzuconaError, OfflinePrzypadek, TrybWystawienia
 from eliczydlo.jpk import uzgodnienie as jpk_uzgodnienie
 from eliczydlo.jpk.bramka import TrybAutoryzacji
 from eliczydlo.jpk.dane import DaneOkresuJPK
@@ -123,6 +123,8 @@ from eliczydlo.kpir import zamkniecie_roku as kpir_zamkniecie_roku
 from eliczydlo.kpir.widok import WierszKpir, wiersze_roku
 from eliczydlo.ksiegi import model as ksiegi_model
 from eliczydlo.ksef import certyfikaty as ksef_certyfikaty
+from eliczydlo.ksef import proba as ksef_proba
+from eliczydlo.ksef import rozstrzygnij as ksef_rozstrzygnij
 from eliczydlo.ksef.pull import WynikPull
 from eliczydlo.ksef.widok import WierszFakturyZakupu, faktury_zakupu_roku
 from eliczydlo.kursy.nbp import WynikKursu
@@ -149,6 +151,8 @@ from eliczydlo.uslugi import ksef as uslugi_ksef
 from eliczydlo.uslugi import teka as uslugi_teka
 from eliczydlo.uslugi import ile_odlozyc as uslugi_ile_odlozyc
 from eliczydlo.uslugi import kontrahenci as uslugi_kontrahenci
+from eliczydlo.faktury import kartoteka as fak_kartoteka
+from eliczydlo.uslugi import kartoteka as uslugi_kartoteka
 from eliczydlo.uslugi import kpir as uslugi_kpir
 from eliczydlo.uslugi import ksiegi as uslugi_ksiegi
 from eliczydlo.uslugi import ksiegi_dokumenty as uslugi_ksiegi_dokumenty
@@ -448,7 +452,7 @@ def wystaw_fakture(
     kontekst: Kontekst,
     rok: int,
     nabywca_nip: str,
-    srodowisko: str,
+    srodowisko: str | None = None,
     potwierdzono_9a: bool = False,
     tryb: TrybWystawienia = "online",
     offline_przypadek: OfflinePrzypadek | None = None,
@@ -647,7 +651,7 @@ def wystaw_fakture_z_formularza(
     kontekst: Kontekst,
     rok: int,
     nabywca_nip: str,
-    srodowisko: str,
+    srodowisko: str | None = None,
     pola: dict[str, Any],
     pozycje: list[dict[str, Any]],
     potwierdzono_9a: bool = False,
@@ -694,6 +698,472 @@ def wystaw_fakture_z_formularza(
     )
 
 
+
+
+def wystaw_fakture_z_planu(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    plan_id: int,
+    srodowisko: str | None = None,
+    potwierdzono_9a: bool = False,
+    tryb: TrybWystawienia = "online",
+    data_wystawienia_nadpisana: date | None = None,
+    data_sprzedazy_nadpisana: date | None = None,
+    http: httpx.Client | None = None,
+) -> WynikWystawieniaIZaksiegowania | WynikWystawieniaIZadekretowania:
+    """Zatwierdzenie planu (`plan_faktury`, stan `czeka`) — JEDYNA droga
+    z planu do faktury, wspólna dla wiersza poleceń, okna i strony
+    (reguła 4). Kolejność jest taka sama jak na stronie przy
+    `faktura_wystaw`, a odmowy PRZED rezerwacją numeru i PRZED oznaczeniem
+    planu:
+
+    1. plan w stanie innym niż `czeka` — odmowa (`wystawiana` bez wyniku
+       blokuje do jawnego rozstrzygnięcia, `wystawiona` już ma numer);
+    2. data wystawienia planu inna niż dzisiejsza BEZ jawnego
+       `data_wystawienia_nadpisana` (odpowiednik `--data` w `faktury
+       wystaw`). Nadpisanie daty wystawienia NIE rusza daty sprzedaży:
+       ta zmienia się tylko przez `data_sprzedazy_nadpisana` (art. 14
+       ust. 1c PIT liczy przychód z wcześniejszej z tych dat);
+    3. zamknięty miesiąc przychodu i brak remanentu roku na torze KPiR
+       (`uslugi.kartoteka.wymagaj_ksiegowania_przychodu_przed_numerem`);
+    4. cały formularz i GTU (`_przygotuj_dane_z_formularza`), art. 9a
+       i rachunek własny — w `wystaw_fakture`.
+
+    Przed numerem sprawdza się też tor ksiąg handlowych (odmowa planu; kod
+    `kartoteka.plan_ksiegi_handlowe`) oraz wspólne sprawdzenie przedstartowe
+    `uslugi.faktury.sprawdz_przed_numerem` (art. 9a, rachunek własny, `[faktura]`
+    w configu, otwarta próba KSeF), wszystko przed oznaczeniem planu jako
+    `wystawiana`, bo blokada po oznaczeniu zostawiałaby plan zablokowany zamiast
+    czekającego.
+
+    Termin płatności liczy się TUTAJ: liczba dni planu od daty
+    wystawienia, która faktycznie idzie na fakturę. Potem plan przechodzi
+    `wystawiana` i biegnie TA SAMA ścieżka co `faktury wystaw` (numer,
+    XML, XSD, KSeF, księgowanie); wynik wraca na plan jako `wystawiona`
+    (numer) albo `odrzucona` (KSeF odmówił). Każda inna awaria po
+    oznaczeniu `wystawiana` zostawia plan zablokowany do jawnego
+    rozstrzygnięcia (`faktury plan wznow`, bez ponownej wysyłki), wzorem otwartej próby KSeF —
+    nigdy druga taka sama faktura. Awaria PRZED wysyłką, bez zapisanej
+    faktury, cofa plan do `czeka` (`cofnij_wystawianie_przed_ksef`)."""
+    plan = uslugi_kartoteka.plan_po_id(conn, plan_id)
+    if plan.status != "czeka":
+        if plan.status == "wystawiana":
+            raise FakturyError(
+                f"Plan nr {plan_id} ma wystawianie w toku bez wyniku — "
+                f"wznów go: `faktury plan wznow --id {plan_id}` (pyta KSeF, nie wysyła "
+                "faktury ponownie). Porzucić go nie da się, bo faktura mogła wyjść.",
+                kod="kartoteka.plan_w_trakcie",
+            )
+        if plan.status == "wystawiona":
+            raise FakturyError(
+                f"Plan nr {plan_id} jest już wystawiony jako {plan.numer} — "
+                "druga faktura z tego samego planu nie powstanie.",
+                kod="kartoteka.plan_juz_wystawiony",
+            )
+        raise FakturyError(
+            f"Plan nr {plan_id} jest w stanie {plan.status!r} — wystawić "
+            "można tylko plan `czeka`.",
+            kod="kartoteka.zly_stan_planu",
+        )
+
+    pola = dict(plan.pola)
+    data_planu = date.fromisoformat(str(pola["data_wystawienia"]))
+    if data_wystawienia_nadpisana is not None:
+        pola["data_wystawienia"] = data_wystawienia_nadpisana.isoformat()
+        data_planu = data_wystawienia_nadpisana
+    elif data_planu != date.today():
+        raise FakturyError(
+            f"Plan nr {plan_id} ma datę wystawienia {data_planu.isoformat()}, "
+            f"a dziś jest {date.today().isoformat()}. Zatwierdzenie planu z "
+            "datą inną niż dzisiejsza wymaga jawnego --data-wystawienia "
+            "lub przygotowania świeżego planu.",
+            kod="kartoteka.plan_data_wsteczna",
+        )
+
+    if data_sprzedazy_nadpisana is not None:
+        pola["data_sprzedazy"] = data_sprzedazy_nadpisana.isoformat()
+    termin = uslugi_kartoteka.termin_z_planu(plan, data_planu)
+    try:
+        kody_gtu = rv_model.kody_gtu(plan.gtu or "")
+    except ValueError as blad:
+        raise BladFormularzaFakturyError("GTU", str(blad)) from blad
+    uslugi_ksiegi_dokumenty.wymagaj_planu_na_kpir(cfg)
+    uslugi_kartoteka.wymagaj_ksiegowania_przychodu_przed_numerem(
+        conn,
+        data_sprzedazy=date.fromisoformat(str(pola["data_sprzedazy"])),
+        data_wystawienia=data_planu,
+    )
+    zbuduj_dane, _pozycje = _przygotuj_dane_z_formularza(
+        cfg,
+        nabywca_nip=plan.nabywca_nip,
+        pola=pola,
+        pozycje=list(plan.pozycje),
+        termin=termin,
+    )
+    uslugi_faktury.sprawdz_przed_numerem(
+        cfg,
+        conn,
+        rok=data_planu.year,
+        nabywca_nip=plan.nabywca_nip,
+        potwierdzono_9a=potwierdzono_9a,
+    )
+    def zbuduj_dane_planu(numer: str) -> DaneFaktury:
+        # `wystaw` woła to PO rezerwacji numeru, a PRZED otwarciem próby KSeF:
+        # plan dostaje swoją fakturę, zanim cokolwiek wyjdzie do KSeF.
+        uslugi_kartoteka.zwiaz_plan_z_faktura(conn, plan_id, numer)
+        return zbuduj_dane(numer)
+
+    migawka = uslugi_kartoteka.migawka_ksef(conn)
+    uslugi_kartoteka.oznacz_wystawiana(conn, plan_id, kontekst=kontekst)
+    try:
+        wynik = wystaw_fakture(
+            cfg,
+            conn,
+            zbuduj_dane_planu,
+            kontekst=kontekst,
+            rok=data_planu.year,
+            nabywca_nip=plan.nabywca_nip,
+            srodowisko=srodowisko,
+            potwierdzono_9a=potwierdzono_9a,
+            tryb=tryb,
+            termin=termin,
+            gtu=kody_gtu,
+            tp=plan.tp,
+            http=http,
+        )
+    except FakturaOdrzuconaError:
+        uslugi_kartoteka.oznacz_odrzucona(conn, plan_id, kontekst=kontekst)
+        raise
+    except Exception:
+        uslugi_kartoteka.cofnij_wystawianie_przed_ksef(conn, plan_id, migawka, kontekst=kontekst)
+        raise
+    uslugi_kartoteka.oznacz_wystawiona(
+        conn,
+        plan_id,
+        faktura_id=wynik.wystawienie.faktura_id,
+        numer=wynik.wystawienie.numer,
+        kontekst=kontekst,
+    )
+    return wynik
+
+
+@dataclass(frozen=True)
+class PodgladPlanu:
+    """Podgląd treści planu (`plan_faktury`) dla okna i strony: treść
+    planu plus sumy policzone tym samym licznikiem co XML faktury.
+    Czysty odczyt."""
+
+    plan: fak_kartoteka.PlanFaktury
+    netto: Decimal
+    vat: Decimal
+    brutto: Decimal
+    #: Ostrzeżenie art. 9a dla nabywcy z listy pracodawców; `None`, gdy go nie ma.
+    ostrzezenie_9a: str | None = None
+
+
+@dataclass(frozen=True)
+class WynikWznowienia:
+    """Wynik `wznow_plan_faktury`: stan planu po rozstrzygnięciu KSeF i księgach."""
+
+    plan_id: int
+    #: `czeka` (faktura do KSeF nie doszła, plan wraca do zatwierdzenia),
+    #: `wystawiona` (księgi domknięte, faktura ma numer) albo `odrzucona`
+    #: (KSeF odmówił faktury).
+    stan: str
+    faktura_id: int | None
+    numer: str | None
+    #: Zdanie dla właściciela: co KSeF potwierdził i co zrobiono z księgami.
+    opis: str
+
+
+def _zmieniono_przed_chwila(zaktualizowano_ts: str) -> bool:
+    """Czy plan zmieniono w ostatniej karencji rozstrzygania (30 minut). Zapis
+    `zaktualizowano_ts` jest w UTC w formacie `...Z`, jak w całej bazie."""
+    zmieniono = datetime.fromisoformat(zaktualizowano_ts.replace("Z", "+00:00"))
+    return datetime.now(UTC) - zmieniono < ksef_rozstrzygnij.KARENCJA_ROZSTRZYGANIA
+
+
+def wznow_plan_faktury(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    plan_id: int,
+    *,
+    kontekst: Kontekst,
+    http: httpx.Client | None = None,
+) -> WynikWznowienia:
+    """Wznowienie planu `wystawiana` po przerwanym wystawieniu. NIGDY nie wysyła
+    faktury ponownie: wysyłka dwa razy to duplikat w rejestrze krajowym.
+
+    Rozstrzygnięcie, od najpewniejszego dowodu:
+    1. plan bez faktury: przerwanie przed numerem, nic nie wyszło, plan wraca do `czeka`;
+    2. otwarta próba KSeF: pytamy KSeF po numerze (`rozstrzygnij`). „doszła” domyka
+       księgi, „nierozstrzygnięte” odmawia i zostawia plan. „nie doszła” nie zmienia
+       faktury, więc decyduje jej status poniżej: `robocza` wraca do `czeka`, a `offline`
+       domyka księgi jak każda wystawiona offline;
+    3. faktura `robocza` bez otwartej próby: nie wyszła, plan wraca do `czeka`;
+    4. faktura `odrzucona`: KSeF odmówił, plan dostaje `odrzucona`;
+    5. faktura `wyslana` bez numeru: pytamy sesję; numer domyka księgi, brak numeru odmawia;
+    6. `przyjeta`, `wyslana` z numerem i `offline`: dokańczamy księgi (jeśli brakuje),
+       bez wysyłki, i plan dostaje `wystawiona`."""
+    uslugi_ksiegi_dokumenty.wymagaj_planu_na_kpir(cfg)
+    plan = uslugi_kartoteka.plan_po_id(conn, plan_id)
+    if plan.status != "wystawiana":
+        raise FakturyError(
+            f"Plan nr {plan_id} jest w stanie {plan.status!r} — wznowić można tylko plan "
+            "`wystawiana`, czyli wystawianie przerwane bez wyniku.",
+            kod="kartoteka.zly_stan_planu",
+        )
+    if plan.faktura_id is None:
+        uslugi_kartoteka.cofnij_plan_do_czeka(
+            conn, plan_id, powod="przerwanie przed numerem", kontekst=kontekst
+        )
+        return WynikWznowienia(
+            plan_id,
+            "czeka",
+            None,
+            None,
+            "Przerwanie nastąpiło przed numerem faktury: nic nie wyszło. Plan wraca do `czeka`.",
+        )
+    faktura_id = plan.faktura_id
+
+    # `nie_doszla` nie zmienia statusu faktury: zostaje taki, jaki był przed próbą,
+    # czyli `robocza` (wysyłka online) albo `offline` (dosyłka). Dlatego poniżej
+    # o cofnięciu planu decyduje status faktury, a nie sam wynik KSeF. Faktura `offline`
+    # jest wystawiona: plan nie wraca do `czeka`, bo następne wystawienie dałoby drugą
+    # sprzedaż pod nowym numerem.
+    nie_doszla = False
+    proba = ksef_proba.otwarta_proba(conn, faktura_id)
+    if proba is None:
+        # Bez otwartej próby wystawienie może wciąż trwać: między `oznacz_wystawiana`
+        # a `otworz_probe` biegnie numer, biała lista i budowa XML. Plan zmieniony
+        # w ostatniej karencji nie jest przerwany, więc wznowienie się wstrzymuje.
+        zmieniono = conn.execute(
+            "SELECT zaktualizowano_ts FROM plan_faktury WHERE id = ?", (plan_id,)
+        ).fetchone()[0]
+        if _zmieniono_przed_chwila(zmieniono):
+            raise FakturyError(
+                f"Plan nr {plan_id} zmieniono przed chwilą: wystawienie może wciąż trwać. "
+                "Wznów plan po upływie karencji (30 minut), gdy wystawienie przerwie się "
+                "albo dokończy. Faktury nie wysyłam ponownie.",
+                kod="kartoteka.wznow_wystawienie_trwa",
+            )
+    if proba is not None:
+        rozstrzygniecie = uslugi_ksef.rozstrzygnij_probe(
+            cfg, conn, int(proba["id"]), kontekst=kontekst, http=http
+        ).rozstrzygniecie
+        if rozstrzygniecie.wynik == "nierozstrzygniete":
+            raise FakturyError(
+                f"KSeF nie rozstrzygnął faktury {rozstrzygniecie.numer}: {rozstrzygniecie.powod} "
+                f"Plan nr {plan_id} zostaje `wystawiana`. Faktury nie wysyłam ponownie; "
+                "wznów plan, gdy KSeF odpowie.",
+                kod="kartoteka.wznow_nierozstrzygniete",
+            )
+        nie_doszla = rozstrzygniecie.wynik == "nie_doszla"
+
+    wiersz = conn.execute(
+        "SELECT numer, status, nr_ksef FROM faktura_sprzedazy WHERE id = ?", (faktura_id,)
+    ).fetchone()
+    numer, status, nr_ksef = wiersz[0], wiersz[1], wiersz[2]
+    if status == "robocza":
+        # Szkic z tym numerem zostaje w bazie: numer jest przydzielony trwale, a
+        # `wystaw` podejmie ten sam szkic, nie założy nowego numeru.
+        uslugi_kartoteka.cofnij_plan_do_czeka(
+            conn, plan_id, powod="faktura nie wysłana", kontekst=kontekst
+        )
+        return WynikWznowienia(
+            plan_id,
+            "czeka",
+            None,
+            None,
+            f"Faktura {numer} nie dotarła do KSeF (szkic z tym numerem zostaje). Plan wraca "
+            "do `czeka`; wystawienie weźmie ten sam numer.",
+        )
+    if status == "odrzucona":
+        uslugi_kartoteka.oznacz_odrzucona(conn, plan_id, kontekst=kontekst)
+        return WynikWznowienia(
+            plan_id,
+            "odrzucona",
+            faktura_id,
+            numer,
+            f"KSeF odrzucił fakturę {numer}. Plan oznaczony `odrzucona`.",
+        )
+    if status == "wyslana" and nr_ksef is None:
+        nr_ksef = uslugi_ksef.uzupelnij_nr_ksef_z_sesji(
+            cfg, conn, faktura_id, kontekst=kontekst, http=http
+        )
+        if nr_ksef is None:
+            raise FakturyError(
+                f"KSeF nie podał numeru faktury {numer} w jej sesji. Faktura jest wysłana, "
+                f"więc nie wysyłam jej ponownie; plan nr {plan_id} zostaje `wystawiana`. "
+                "Wznów plan, gdy KSeF odpowie.",
+                kod="kartoteka.wznow_nierozstrzygniete",
+            )
+    elif status not in ("wyslana", "przyjeta", "offline"):
+        raise FakturyError(
+            f"Faktura {numer} jest w stanie {status!r}, którego wznowienie planu nie obsługuje.",
+            kod="kartoteka.wznow_stan_faktury",
+        )
+
+    if any(f.faktura_id == faktura_id for f in uslugi_faktury.niezaksiegowane(cfg, conn)):
+        try:
+            kody_gtu = rv_model.kody_gtu(plan.gtu or "")
+        except ValueError as blad:
+            raise BladFormularzaFakturyError("GTU", str(blad)) from blad
+        try:
+            uslugi_faktury.dokoncz_ksiegowanie(
+                cfg, conn, faktura_id, kontekst=kontekst, gtu=frozenset(kody_gtu), tp=plan.tp
+            )
+        except FakturyError as odmowa:
+            # Faktura JEST w KSeF, więc odmowa księgowania nie cofa planu ani nie
+            # wysyła drugi raz. Plan zostaje `wystawiana`, a wynik podaje polecenie,
+            # którym księgowanie zrobi się po usunięciu przyczyny (reguła 6: wynik, nie wyjątek).
+            if odmowa.kod != "faktury.w_zamknietym_miesiacu":
+                raise
+            return WynikWznowienia(
+                plan_id,
+                "wystawiana",
+                faktura_id,
+                numer,
+                f"Faktura {numer} jest w KSeF (numer {nr_ksef}), ale księgowania nie da się "
+                "zrobić w zamkniętym miesiącu. Plan zostaje `wystawiana` i nie wysyłam faktury "
+                "ponownie. Zaksięguj przychód ręcznie instrukcją storna z poprzedniego "
+                "komunikatu, a potem uruchom `faktury dokoncz-ksiegowanie --faktura "
+                f"{faktura_id}` albo ponów wznowienie planu, gdy miesiąc będzie otwarty.",
+            )
+    uslugi_kartoteka.oznacz_wystawiona(
+        conn, plan_id, faktura_id=faktura_id, numer=numer, kontekst=kontekst
+    )
+    if status == "offline":
+        opis = (
+            f"Faktura {numer} wystawiona offline: księgi domknięte. Do KSeF idzie "
+            "osobną dosyłką (`ksef dosylka`), nie z tego polecenia."
+        )
+        if nie_doszla:
+            opis += " KSeF nie zna faktury po przerwanej dosyłce, więc dosyłka jest do zrobienia."
+    else:
+        opis = (
+            f"Faktura {numer} jest w KSeF (numer {nr_ksef}); księgi domknięte bez "
+            "ponownej wysyłki."
+        )
+    return WynikWznowienia(plan_id, "wystawiona", faktura_id, numer, opis)
+
+
+def _ostrzezenie_9a(cfg: Konfiguracja, nabywca_nip: str) -> str | None:
+    """Ostrzeżenie art. 9a dla nabywcy z listy pracodawców, `None` gdy go tam
+    nie ma. Jedyny kod `core.stop_9a` to to ostrzeżenie. Okno i strona pokazują
+    je przed zatwierdzeniem, a odmowę wystawienia robi adapter przed numerem."""
+    try:
+        stop_9a_sprawdz(nabywca_nip, cfg.nip_pracodawcow)
+    except PodatkiError as e:
+        if e.kod != "podatki.ryzyko_utraty_liniowego":
+            raise
+        return str(e)
+    return None
+
+
+def pobierz_plany_faktur(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    wszystkie: bool = False,
+) -> tuple[fak_kartoteka.PlanFaktury, ...]:
+    """Plany faktur do listy zatwierdzania (okno i strona wołają ten
+    sam odczyt co CLI). Plany są wierszami bazy, więc czyta je
+    lokalna kopia okna zdalnego tak samo jak baza lokalna. Domyślnie
+    tylko `czeka`: wystawione i odrzucone nie wracają na listę."""
+    return uslugi_kartoteka.lista_planow(conn, tylko_czekajace=not wszystkie)
+
+
+def pobierz_plan_faktury(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    plan_id: int,
+    *,
+    kontekst: Kontekst,
+) -> PodgladPlanu:
+    """Podgląd JEDNEGO planu z sumami (okno i strona); brak planu to
+    odmowa usługi, nie pusty ekran."""
+    plan = uslugi_kartoteka.plan_po_id(conn, plan_id)
+    netto, vat, brutto = uslugi_kartoteka.suma_planu(plan.pozycje)
+    return PodgladPlanu(
+        plan=plan,
+        netto=netto,
+        vat=vat,
+        brutto=brutto,
+        ostrzezenie_9a=_ostrzezenie_9a(cfg, plan.nabywca_nip),
+    )
+
+
+def porzuc_plan(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    plan_id: int,
+    *,
+    kontekst: Kontekst,
+) -> fak_kartoteka.PlanFaktury:
+    """Odrzucenie planu przez właściciela (okno i strona) — to samo
+    przejście stanu co `faktury plan odrzuc` w wierszu poleceń."""
+    return uslugi_kartoteka.porzuc_plan(conn, plan_id, kontekst=kontekst)
+
+
+def zaplanuj_podobna(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    numer_zrodlowy: str,
+    data_wystawienia: date,
+    data_sprzedazy: date,
+    gtu: str,
+    tp: bool,
+    kontekst: Kontekst,
+) -> int:
+    """Plan „wystaw podobną” z faktury źródłowej (okno, strona i CLI wołają ten
+    sam zapis). Nic nie wysyła i nie rezerwuje numeru. Odmawia na spółce przed
+    zapisem planu."""
+    uslugi_ksiegi_dokumenty.wymagaj_planu_na_kpir(cfg)
+    return uslugi_kartoteka.plan_podobnej(
+        conn,
+        numer_zrodlowy=numer_zrodlowy,
+        data_wystawienia=data_wystawienia,
+        data_sprzedazy=data_sprzedazy,
+        gtu=gtu,
+        tp=tp,
+        kontekst=kontekst,
+    )
+
+
+def przygotuj_plany_cykliczne(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    do_dnia: date,
+    kontekst: Kontekst,
+) -> tuple[uslugi_kartoteka.WynikPlanow, ...]:
+    """Plany szablonów cyklicznych do dnia włącznie (okno, strona i CLI wołają
+    ten sam zapis). Szkice do zatwierdzenia: nic nie wysyła i nie rezerwuje numeru.
+    Odmawia na spółce przed zapisem."""
+    uslugi_ksiegi_dokumenty.wymagaj_planu_na_kpir(cfg)
+    return uslugi_kartoteka.przygotuj_plany_cykliczne(conn, do_dnia=do_dnia, kontekst=kontekst)
+
+
+def pobierz_zalegle_terminy(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    do_dnia: date,
+    kontekst: Kontekst,
+) -> tuple[uslugi_kartoteka.ZalegleTerminy, ...]:
+    """Zaległe terminy szablonów sprzed miesiąca `do_dnia`, bez planów. Czysty
+    odczyt: okno i strona pokazują je przed `przygotuj_plany_cykliczne`, bo
+    ten zapis generuje wszystkie terminy, tak samo jak CLI. Na spółce odmawia
+    tak jak zapis, bo ostrzeżenie o planach nie ma tam zastosowania."""
+    uslugi_ksiegi_dokumenty.wymagaj_planu_na_kpir(cfg)
+    return uslugi_kartoteka.zalegle_terminy(conn, do_dnia=do_dnia)
+
+
 @dataclass(frozen=True)
 class PodsumowanieFaktury:
     """Ekran potwierdzenia wysyłki: sumy per stawka i łącznie, P_18A i
@@ -730,13 +1200,7 @@ def podsumuj_fakture_z_formularza(
         cfg, nabywca_nip=nabywca_nip, pola=pola, pozycje=pozycje, termin=termin
     )
     sumy = podsumuj_pozycje(pozycje_faktury)
-    try:
-        stop_9a_sprawdz(nabywca_nip, cfg.nip_pracodawcow)
-        ostrzezenie_9a = None
-    except PodatkiError as e:
-        if e.kod != "podatki.ryzyko_utraty_liniowego":
-            raise
-        ostrzezenie_9a = str(e)
+    ostrzezenie_9a = _ostrzezenie_9a(cfg, nabywca_nip)
     return PodsumowanieFaktury(
         per_stawka=tuple(
             (stawka, netto, vat, brutto)

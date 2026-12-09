@@ -346,7 +346,7 @@ def test_zapytaj_ksef_wynik_nie_doszla(qtbot, tmp_path, watek_gotowy, pomost_zad
     conn = watek.conn
     _wycisz_okna(monkeypatch)
 
-    # Rozpoczęta ponad 30 minut temu (karencja `ksef.rozstrzygnij._KARENCJA`)
+    # Rozpoczęta ponad 30 minut temu (karencja `ksef.rozstrzygnij.KARENCJA_ROZSTRZYGANIA`)
     # i BRAK dopasowania w metadanych — dopiero to razem daje "nie doszła".
     dawno = datetime.now(timezone.utc) - timedelta(hours=2)
     _, proba_id, numer = _zasiej_otwarta_probe(

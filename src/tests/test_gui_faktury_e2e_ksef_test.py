@@ -42,7 +42,7 @@ _NABYWCA_TEST_NIP = "1111111111"
 def conn(tmp_path):
     polaczenie = db.polacz(tmp_path / "test.db")
     db.migruj(polaczenie)
-    # Wymóg (kpir.model._wymagaj_remanent) — `wystaw_fakture`
+    # Wymóg (kpir.model.wymagaj_remanent) — `wystaw_fakture`
     # przez `uslugi.faktury.wystaw_i_zaksieguj` od razu księguje przychód.
     kpir_model.zapisz_remanent_poczatkowy(
         polaczenie, rok=date.today().year, data_spisu=date(2026, 7, 14), wartosc=Decimal("0")

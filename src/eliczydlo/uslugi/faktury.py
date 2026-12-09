@@ -39,7 +39,7 @@ from eliczydlo.faktury.wystaw import (
     WynikWystawienia,
 )
 from eliczydlo.kpir import model as kpir_model
-from eliczydlo.podatki.momenty import data_przychodu_pit, okres_miesieczny
+from eliczydlo.podatki.momenty import data_przychodu_pit, dzien_przychodu_faktury, okres_miesieczny
 from eliczydlo.rejestr_vat import model as rv_model
 from eliczydlo.uslugi.eksport import eksportuj_po_zmianie
 from eliczydlo.uslugi.wejscie import operacja
@@ -160,6 +160,8 @@ class FakturaNiezaksiegowana:
     numer: str
     rok: int
     data_wystawienia: date | None
+    #: Data sprzedaży z wiersza (NULL dla części importów); dzień przychodu liczy się z niej.
+    data_sprzedazy: date | None
     miesiac: str | None
     status: str
     nr_ksef: str | None
@@ -191,6 +193,7 @@ SELECT
     f.numer             AS numer,
     f.rok               AS rok,
     f.data_wystawienia  AS data_wystawienia,
+    f.data_sprzedazy    AS data_sprzedazy,
     f.status            AS status,
     f.nr_ksef           AS nr_ksef,
     COALESCE(f.netto_pln_kpir, f.netto) AS netto,
@@ -259,13 +262,23 @@ def niezaksiegowane(cfg: Konfiguracja, conn: sqlite3.Connection) -> list[Faktura
         data_wystawienia = (
             date.fromisoformat(surowa_data) if surowa_data is not None else None
         )
-        miesiac = data_wystawienia.strftime("%Y-%m") if data_wystawienia else None
+        surowa_sprzedaz = w["data_sprzedazy"]
+        data_sprzedazy = (
+            date.fromisoformat(surowa_sprzedaz) if surowa_sprzedaz is not None else None
+        )
+        # Miesiąc wpisu KPiR to miesiąc dnia przychodu, nie wystawienia (art. 14 ust. 1c PIT).
+        miesiac = (
+            okres_miesieczny(dzien_przychodu_faktury(data_sprzedazy, data_wystawienia))
+            if data_wystawienia
+            else None
+        )
         wynik.append(
             FakturaNiezaksiegowana(
                 faktura_id=w["faktura_id"],
                 numer=w["numer"],
                 rok=w["rok"],
                 data_wystawienia=data_wystawienia,
+                data_sprzedazy=data_sprzedazy,
                 miesiac=miesiac,
                 status=w["status"],
                 nr_ksef=w["nr_ksef"],
@@ -378,14 +391,19 @@ def dokoncz_ksiegowanie(
         # `data_sprzedazy` też jest pusta. Odmowa z nazwanym powodem
         # zamiast `TypeError` spod losowego numeru linii.
         data_wystawienia = faktura.data_wystawienia
-        miesiac = faktura.miesiac
-        if data_wystawienia is None or miesiac is None:
+        if data_wystawienia is None:
             raise FakturyError(
                 f"Faktura {faktura.numer} (id={faktura.faktura_id}) nie ma daty "
                 "wystawienia. Bez niej nie ma ani miesiąca wpisu w KPiR, ani "
                 "okresu rejestru VAT, więc księgowanie nie ruszy.\n"
                 "    Uzupełnij datę wystawienia tej faktury, potem powtórz:\n"
                 f"    python -m eliczydlo faktury dokoncz-ksiegowanie --faktura {faktura.faktura_id}", kod="faktury.bez_daty_wystawienia")
+
+        # Dzień przychodu liczy się z dat faktury tą samą funkcją co przy
+        # zwykłym wystawieniu (art. 14 ust. 1c PIT), nie z daty wystawienia:
+        # po rozdzieleniu dat domknięcie wpisywało przychód w miesiącu wystawienia.
+        dzien_przychodu = dzien_przychodu_faktury(faktura.data_sprzedazy, data_wystawienia)
+        miesiac = okres_miesieczny(dzien_przychodu)
 
         kpir_wpis_id: int | None = None
         rejestr_vat_id: int | None = None
@@ -418,7 +436,7 @@ def dokoncz_ksiegowanie(
                             conn,
                             rok=faktura.rok,
                             miesiac=miesiac,
-                            data_zdarzenia=data_wystawienia,
+                            data_zdarzenia=dzien_przychodu,
                             kraj_kontrahenta=faktura.nabywca_kod_kraju,
                             nip_kontrahenta=faktura.nabywca_nip,
                             nazwa_kontrahenta=faktura.nabywca_nazwa,
@@ -569,6 +587,31 @@ class WynikWystawieniaIZaksiegowania:
     kpir_wpis_id: int
     rejestr_vat_id: int
     eksport: list[Path]
+
+
+def sprawdz_przed_numerem(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    rok: int,
+    nabywca_nip: str,
+    potwierdzono_9a: bool,
+) -> None:
+    """Odmowy `wystaw_i_zaksieguj`, które padają PRZED rezerwacją numeru:
+    tor KPiR, zły wpis `[faktura]` w configu (wizualizacja PDF czytana przed
+    KSeF), art. 9a, rachunek własny i otwarta próba KSeF na niedokończonym
+    szkicu. Adapter planu woła to przed oznaczeniem planu jako `wystawiana`;
+    `wystaw_i_zaksieguj` sprawdza to samo przez `wystaw`."""
+    _wymagaj_kpir(cfg)
+    wizualizacja.marka_z_konfiguracji(cfg)
+    faktury_wystaw.sprawdz_przed_numerem(
+        cfg,
+        conn,
+        rok=rok,
+        seria="FV",
+        nabywca_nip=nabywca_nip,
+        potwierdzono_9a=potwierdzono_9a,
+    )
 
 
 def wystaw_i_zaksieguj(

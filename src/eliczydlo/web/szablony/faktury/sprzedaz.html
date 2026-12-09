@@ -5,6 +5,7 @@
 {% block akcje %}
 <a class="przycisk-glowny" href="/faktury-sprzedaz/nowa?rok={{ rok }}"><svg class="ikona" aria-hidden="true"><use href="{{ statyka('ikony.svg') }}#plus"/></svg>Nowa faktura</a>
 <a class="przycisk" href="/faktury-sprzedaz/proby">Przerwane wysyłki do KSeF ({{ liczba_prob }})</a>
+<a class="przycisk" href="/faktury-sprzedaz/plany">Plany do zatwierdzenia ({{ liczba_planow }})</a>
 {% endblock %}
 {% block tresc %}
 <section>

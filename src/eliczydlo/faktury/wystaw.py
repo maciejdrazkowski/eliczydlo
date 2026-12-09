@@ -196,6 +196,31 @@ def _rachunek_wlasny_domyslny(conn: sqlite3.Connection) -> tuple[str, str | None
     return wiersz[0], wiersz[1]
 
 
+def sprawdz_przed_numerem(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    rok: int,
+    seria: numeracja.Seria,
+    nabywca_nip: str,
+    potwierdzono_9a: bool,
+) -> None:
+    """Odmowy, które `wystaw` zgłasza PRZED rezerwacją numeru i PRZED
+    KSeF. Woła je też adapter planu przed oznaczeniem planu jako
+    `wystawiana`, więc odmowa pada zanim cokolwiek zostanie zapisane.
+
+    Otwarta próba KSeF sprawdza się tylko na NIEDOKOŃCZONYM szkicu: jeśli
+    szkicu nie ma, nie ma też próby, którą trzeba by rozstrzygnąć. Ten
+    sam warunek `odmow_gdy_otwarta` sprawdza `wystaw` w transakcji, po
+    rezerwacji numeru, bo między tę odmową a rezerwacją mógł ktoś zapisać
+    próbę."""
+    stop_9a_sprawdz(nabywca_nip, cfg.nip_pracodawcow, potwierdzono=potwierdzono_9a)
+    _rachunek_wlasny_domyslny(conn)
+    szkic = numeracja.niedokonczony_szkic(conn, rok, seria)
+    if szkic is not None:
+        odmow_gdy_otwarta(conn, szkic.id, szkic.numer)
+
+
 def wystaw(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,
@@ -263,7 +288,9 @@ def wystaw(
         raise FakturyError(
             "Faktura serii FK musi wskazywać fakturę korygowaną, a faktura "
             "serii FV nie może jej wskazywać.", kod="faktury.wystaw_faktury")
-    stop_9a_sprawdz(nabywca_nip, cfg.nip_pracodawcow, potwierdzono=potwierdzono_9a)
+    sprawdz_przed_numerem(
+        cfg, conn, rok=rok, seria=seria, nabywca_nip=nabywca_nip, potwierdzono_9a=potwierdzono_9a
+    )
     rachunek_iban, rachunek_bank = _rachunek_wlasny_domyslny(conn)
 
     if zastepuje_fakture_id is not None:

@@ -46,7 +46,11 @@ from fastapi import APIRouter, Depends, Form, HTTPException, Query, Request
 from fastapi.responses import Response
 from markupsafe import Markup
 
-from eliczydlo.bledy import BladFormularzaFakturyError, KolejkaError
+from eliczydlo.bledy import (
+    BladFormularzaFakturyError,
+    FakturyError,
+    KolejkaError,
+)
 from eliczydlo.faktury.model import (
     STAWKI_DOPUSZCZONE,
     dzien_powstania_kursu_pit,
@@ -97,7 +101,7 @@ router = APIRouter()
 EKRAN = Ekran(
     klucz="faktury_sprzedaz",
     sciezka="/faktury-sprzedaz",
-    pokrywa=("kreator_faktury", "dialogi_faktury", "dialogi_ksef", "dialogi_proby_ksef", "dialogi_wezwanie"),
+    pokrywa=("kreator_faktury", "dialogi_faktury", "dialogi_plany_faktur", "dialogi_ksef", "dialogi_proby_ksef", "dialogi_wezwanie"),
 )
 
 KOLUMNY = (
@@ -153,6 +157,7 @@ def faktury_sprzedaz(request: Request) -> Response:
             kon.cfg, kon.conn, rok, kontekst=kon.kontekst("faktury sprzedaży")
         )
         proby = polecenia.pobierz_otwarte_proby_ksef(kon.cfg, kon.conn, kontekst=kon.kontekst("przerwane wysyłki KSeF"))
+        plany = polecenia.pobierz_plany_faktur(kon.cfg, kon.conn, kontekst=kon.kontekst("plany faktur do zatwierdzenia"))
         widok = [widok_wiersza(w, str(rok)) for w in wiersze if w_miesiacu(w.data_wystawienia, miesiac)]
         zakladki = zakladki_miesiecy([w.data_wystawienia for w in wiersze], EKRAN.sciezka, str(rok), miesiac)
     return strona_ekranu(
@@ -168,6 +173,7 @@ def faktury_sprzedaz(request: Request) -> Response:
             "pusty": "Brak faktur sprzedaży w tym miesiącu." if miesiac else "Brak faktur sprzedaży w tym roku.",
             "liczba": str(len(wiersze)),
             "liczba_prob": str(len(proby)),
+            "liczba_planow": str(len(plany)),
         },
     )
 
@@ -357,6 +363,310 @@ def zapisz_stan_recznie(
 
         wynik, stan_operacji = operacje.jednorazowo(kon.ust, "ksef_zapisz_stan_recznie", token_operacji, wykonaj)
     return odpowiedz_operacji(request, "Zapis stanu z aplikacji KSeF", wynik, stan_operacji)
+
+
+# --- plany faktur do zatwierdzenia ------------------------------------------
+
+
+def _zrodlo_planu(plan: Any) -> str:
+    if plan.zrodlo == "cykliczna":
+        return f"cykliczna (szablon nr {plan.szablon_id}, termin {plan.termin})"
+    return f"podobna z {plan.numer_zrodlowy}"
+
+
+def _widok_planu(kon: Any, podglad: Any) -> dict[str, Any]:
+    """Wiersz sekcji planów: treść do podglądu i fraza potwierdzenia
+    budowane po stronie serwera, nigdy z formularza."""
+    plan = podglad.plan
+    srodowisko = srodowisko_ksef(kon.sesja, kon.cfg)
+    return {
+        "id": str(plan.id),
+        "zrodlo": _zrodlo_planu(plan),
+        "nabywca": f"{plan.pola['nabywca_nazwa']} (NIP {plan.nabywca_nip})",
+        "data_wystawienia": plan.pola["data_wystawienia"],
+        "data_sprzedazy": plan.pola["data_sprzedazy"],
+        "termin": (
+            "faktura bez terminu płatności"
+            if plan.termin_platnosci_dni is None
+            else f"{plan.termin_platnosci_dni} dni od daty wystawienia"
+        ),
+        "gtu": plan.gtu or "brak",
+        "tp": "tak" if plan.tp else "nie",
+        "budowlana": "tak" if plan.usluga_budowlana else "nie",
+        "suma": (
+            f"netto {kwota(podglad.netto)}, VAT {kwota(podglad.vat)}, "
+            f"brutto {kwota(podglad.brutto)}"
+        ),
+        "pozycje": [
+            {
+                "numer": str(numer),
+                "nazwa": w["nazwa"],
+                "ilosc": w["ilosc"],
+                "jm": w["jm"],
+                "cena": w["cena_netto"],
+                "stawka": w["stawka_vat"],
+                "zalacznik": "tak" if w["zalacznik_15"] else "nie",
+            }
+            for numer, w in enumerate(plan.pozycje, start=1)
+        ],
+        "srodowisko": srodowisko.upper(),
+        "fraza": fraza_wysylki(srodowisko, plan.nabywca_nip),
+        "status": plan.status,
+        "token_wystaw": operacje.nowy_token(),
+        "token_wznow": operacje.nowy_token(),
+        "token_odrzuc": operacje.nowy_token(),
+    }
+
+
+def _zalegle_na_stronie(kon: Any, do_dnia: date) -> tuple[list[dict[str, str]], str]:
+    """Zaległe terminy szablonów do dnia: ostrzeżenie przed zapisem planów
+    cyklicznych, ten sam adapter co okno. Odmowa adaptera (na spółce planów
+    faktur nie ma) wraca jako tekst, nie jako błąd strony."""
+    try:
+        zalegle = polecenia.pobierz_zalegle_terminy(
+            kon.cfg,
+            kon.conn,
+            do_dnia=do_dnia,
+            kontekst=kon.kontekst("plany cykliczne: zaległe terminy"),
+        )
+    except FakturyError as blad:
+        return [], str(blad)
+    widok = [
+        {
+            "szablon": f"nr {z.szablon_id} ({z.szablon_nazwa})",
+            "opis": (
+                f"{z.liczba} zaległych terminów bez planu: od "
+                f"{z.pierwszy_dzien_miesiaca.isoformat()}, najstarszy {z.najstarszy.isoformat()}"
+            ),
+        }
+        for z in zalegle
+    ]
+    return widok, ""
+
+
+@router.get("/faktury-sprzedaz/plany")
+def plany_faktur(request: Request) -> Response:
+    """Plany (`plan_faktury`) czekające na zatwierdzenie: podgląd treści,
+    wystawienie przez worker (rodzaj `faktura_wystaw_z_planu`) i odrzucenie.
+    Ta sama trójka co w wierszu poleceń (`faktury plan lista`, `podgląd`,
+    `odrzuc`, `wystaw-z-planu`) i w oknie."""
+    with otworz(request, EKRAN) as kon:
+        plany = polecenia.pobierz_plany_faktur(kon.cfg, kon.conn, kontekst=kon.kontekst("plany faktur do zatwierdzenia"))
+        widok = [
+            _widok_planu(
+                kon,
+                polecenia.pobierz_plan_faktury(kon.cfg, kon.conn, plan.id, kontekst=kon.kontekst("podgląd planu")),
+            )
+            for plan in plany
+        ]
+        zalegle, blad_cykliczne = _zalegle_na_stronie(kon, kon.teraz.date())
+    return strona_ekranu(
+        request,
+        kon,
+        "faktury/plany.html",
+        {
+            "plany": widok,
+            "zalegle": zalegle,
+            "blad_cykliczne": blad_cykliczne,
+            "token_podobna": operacje.nowy_token(),
+            "token_cykliczne": operacje.nowy_token(),
+        },
+    )
+
+
+@router.post("/faktury-sprzedaz/plany/{plan_id}/wystaw")
+def wystaw_plan(
+    request: Request,
+    plan_id: int,
+    token_operacji: str = Form(""),
+    potwierdzenie: str = Form(""),
+    data_wystawienia: str = Form(""),
+    data_sprzedazy: str = Form(""),
+    potwierdzam_9a: str = Form(""),
+) -> Response:
+    """Zatwierdzenie planu: zlecenie workerowi (rodzaj `faktura_wystaw_z_planu`),
+    ta sama droga wystawienia co kreator. Odmowy (stan planu; potwierdzenie,
+    potwierdzenie art. 9a) wychodzą PRZED kolejką, bo token jest jednorazowy;
+    odmowy księgowe robą adapter przed numerem i przed oznaczeniem planu."""
+    token = operacje.sprawdz_token(token_operacji)
+    with otworz(request, EKRAN) as kon:
+        srodowisko = srodowisko_ksef(kon.sesja, kon.cfg)
+        podglad = polecenia.pobierz_plan_faktury(kon.cfg, kon.conn, plan_id, kontekst=kon.kontekst("podgląd planu"))
+        if podglad.plan.status != "czeka":
+            raise HTTPException(
+                status_code=400,
+                detail=f"Plan nr {plan_id} jest w stanie {podglad.plan.status!r} — wystawić można tylko plan czekający.",
+            )
+        sprawdz_potwierdzenie(potwierdzenie, fraza_wysylki(srodowisko, podglad.plan.nabywca_nip))
+        if podglad.ostrzezenie_9a and not potwierdzam_9a.strip():
+            raise HTTPException(
+                status_code=400,
+                detail=f"{podglad.ostrzezenie_9a} Zaznacz potwierdzenie art. 9a, aby wystawić fakturę z tego planu.",
+            )
+        parametry: dict[str, Any] = {"plan_id": plan_id, "srodowisko": srodowisko}
+        if podglad.ostrzezenie_9a:
+            parametry["potwierdzono_9a"] = True
+        if data_wystawienia.strip():
+            parametry["data_wystawienia_nadpisana"] = data_wystawienia.strip()
+        if data_sprzedazy.strip():
+            parametry["data_sprzedazy_nadpisana"] = data_sprzedazy.strip()
+        try:
+            zadanie = kolejka.zlec(
+                kon.conn,
+                token,
+                "faktura_wystaw_z_planu",
+                parametry,
+                kontekst=kon.kontekst(f"strona: zatwierdzenie planu nr {plan_id} ({srodowisko})"),
+            )
+        except KolejkaError as blad:
+            status = 409 if blad.kod == "kolejka.konflikt_tokenu" else 400
+            return fragment_zadania(request, None, blad=str(blad), status=status)
+    return fragment_zadania(request, zadanie)
+
+
+@router.post("/faktury-sprzedaz/plany/{plan_id}/odrzuc")
+def odrzuc_plan(request: Request, plan_id: int, token_operacji: str = Form("")) -> Response:
+    """Odrzucenie planu (`porzuc_plan`): zapis lokalny, treść zostaje
+    w bazie, plan nie wraca na listę zatwierdzania."""
+    with otworz(request, EKRAN) as kon:
+
+        def wykonaj() -> dict[str, Any]:
+            plan = polecenia.porzuc_plan(kon.cfg, kon.conn, plan_id, kontekst=kon.kontekst(f"strona: odrzucenie planu nr {plan_id}"))
+            return {"wynik": f"Plan nr {plan.id} porzucony (stan: {plan.status})."}
+
+        wynik, stan_operacji = operacje.jednorazowo(kon.ust, "plany_odrzuc", token_operacji, wykonaj)
+    return odpowiedz_operacji(request, "Odrzucenie planu faktury", wynik, stan_operacji)
+
+
+@router.post("/faktury-sprzedaz/plany/{plan_id}/wznow")
+def wznow_plan(
+    request: Request,
+    plan_id: int,
+    token_operacji: str = Form(""),
+    potwierdzam_wznow: str = Form(""),
+) -> Response:
+    """Wznowienie planu `wystawiana` po przerwanym wystawieniu: zlecenie workerowi
+    (rodzaj `faktura_wznow_planu`). Worker pyta KSeF o numer, domyka księgi albo
+    cofa plan do `czeka`; faktury nigdy nie wysyła ponownie. Odmowy (stan planu;
+    potwierdzenie) wychodzą PRZED kolejką, bo token jest jednorazowy."""
+    token = operacje.sprawdz_token(token_operacji)
+    with otworz(request, EKRAN) as kon:
+        podglad = polecenia.pobierz_plan_faktury(
+            kon.cfg, kon.conn, plan_id, kontekst=kon.kontekst("podgląd planu")
+        )
+        if podglad.plan.status != "wystawiana":
+            raise HTTPException(
+                status_code=400,
+                detail=(
+                    f"Plan nr {plan_id} jest w stanie {podglad.plan.status!r} — wznowić "
+                    "można tylko plan `wystawiana`, czyli wystawianie przerwane bez wyniku."
+                ),
+            )
+        if not potwierdzam_wznow.strip():
+            raise HTTPException(
+                status_code=400,
+                detail=(
+                    "Zaznacz potwierdzenie wznowienia. Program zapyta KSeF o numer faktury "
+                    "i nie wyśle jej ponownie."
+                ),
+            )
+        try:
+            zadanie = kolejka.zlec(
+                kon.conn,
+                token,
+                "faktura_wznow_planu",
+                {"plan_id": plan_id},
+                kontekst=kon.kontekst(f"strona: wznowienie planu nr {plan_id}"),
+            )
+        except KolejkaError as blad:
+            status = 409 if blad.kod == "kolejka.konflikt_tokenu" else 400
+            return fragment_zadania(request, None, blad=str(blad), status=status)
+    return fragment_zadania(request, zadanie)
+
+
+def _data_formularza(tekst: str, domyslna: date) -> date:
+    """Pusta data znaczy domyślną; zła postać to odmowa przed zapisem, nie
+    błąd programu (`jednorazowo` zamienia każdy wyjątek na ogólny komunikat)."""
+    if not tekst.strip():
+        return domyslna
+    try:
+        return date.fromisoformat(tekst.strip())
+    except ValueError:
+        raise HTTPException(
+            status_code=400, detail=f"Data {tekst.strip()!r} nie ma postaci RRRR-MM-DD."
+        ) from None
+
+
+@router.post("/faktury-sprzedaz/plany/podobna")
+def zaplanuj_podobna_plan(
+    request: Request,
+    numer_zrodlowy: str = Form(""),
+    data_wystawienia: str = Form(""),
+    data_sprzedazy: str = Form(""),
+    gtu: str = Form(""),
+    tp: bool = Form(False),
+    token_operacji: str = Form(""),
+) -> Response:
+    """Plan „wystaw podobną” z faktury źródłowej: ta sama usługa co
+    `faktury podobna`. Szkic w stanie czeka, bez numeru i bez wysyłki."""
+    with otworz(request, EKRAN) as kon:
+        wystawienie = _data_formularza(data_wystawienia, kon.teraz.date())
+        sprzedaz = _data_formularza(data_sprzedazy, wystawienie)
+
+        def wykonaj() -> dict[str, Any]:
+            plan_id = polecenia.zaplanuj_podobna(
+                kon.cfg,
+                kon.conn,
+                numer_zrodlowy=numer_zrodlowy.strip(),
+                data_wystawienia=wystawienie,
+                data_sprzedazy=sprzedaz,
+                gtu=gtu.strip(),
+                tp=tp,
+                kontekst=kon.kontekst(f"strona: plan podobnej do {numer_zrodlowy.strip()}"),
+            )
+            return {"wynik": f"Plan nr {plan_id} zapisany (stan: czeka). Nic nie wysłano, numer nie został zarezerwowany."}
+
+        wynik, stan_operacji = operacje.jednorazowo(kon.ust, "plany_podobna", token_operacji, wykonaj)
+    return odpowiedz_operacji(request, "Plan z faktury podobnej", wynik, stan_operacji)
+
+
+@router.post("/faktury-sprzedaz/plany/cykliczne")
+def uruchom_cykliczne(
+    request: Request,
+    do_dnia: str = Form(""),
+    potwierdzam_zalegle: str = Form(""),
+    token_operacji: str = Form(""),
+) -> Response:
+    """Plany szablonów cyklicznych do dnia: ta sama usługa co
+    `faktury cykliczne uruchom`. Szkice w stanie czeka, każdy do zatwierdzenia
+    na liście planów; nic nie idzie do KSeF. Zaległe terminy (sprzed miesiąca
+    `do`) bez planu odmawiają PRZED zapisem, dopóki nie są potwierdzone."""
+    with otworz(request, EKRAN) as kon:
+        do = _data_formularza(do_dnia, kon.teraz.date())
+        zalegle, blad = _zalegle_na_stronie(kon, do)
+        if blad:
+            raise HTTPException(status_code=400, detail=blad)
+        if zalegle and not potwierdzam_zalegle.strip():
+            raise HTTPException(
+                status_code=400,
+                detail=(
+                    "Zaległe terminy szablonów do "
+                    + do.isoformat()
+                    + ": "
+                    + "; ".join(f"{z['szablon']}: {z['opis']}" for z in zalegle)
+                    + ". Zaznacz potwierdzenie, aby przygotować plany także na nie."
+                ),
+            )
+
+        def wykonaj() -> dict[str, Any]:
+            wyniki = polecenia.przygotuj_plany_cykliczne(
+                kon.cfg, kon.conn, do_dnia=do, kontekst=kon.kontekst("strona: plany cykliczne")
+            )
+            liczba = sum(len(w.plany) for w in wyniki)
+            return {"wynik": f"Przygotowano {liczba} planów (stan: czeka). Nic nie wysłano, numery nie zostały zarezerwowane."}
+
+        wynik, stan_operacji = operacje.jednorazowo(kon.ust, "plany_cykliczne", token_operacji, wykonaj)
+    return odpowiedz_operacji(request, "Faktury cykliczne: plany", wynik, stan_operacji)
 
 
 # --- kreator wystawienia faktury ------------------------------------------

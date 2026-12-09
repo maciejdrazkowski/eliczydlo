@@ -213,6 +213,21 @@ def rozstrzygnij_probe(
         )
 
 
+def uzupelnij_nr_ksef_z_sesji(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    faktura_id: int,
+    *,
+    kontekst: Kontekst,
+    http: httpx.Client | None = None,
+) -> str | None:
+    """Wznowienie planu po przerwanej wysyłce: numer KSeF faktury `wyslana`
+    z jej sesji, bez ponownej wysyłki. `None` znaczy, że KSeF go jeszcze nie
+    podał (stan bez zmian)."""
+    with operacja(conn, kontekst):
+        return ksef_rozstrzygnij.przyjmij_nr_ksef_z_sesji(cfg, conn, faktura_id, http=http)
+
+
 def rozstrzygnij_probe_recznie(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,

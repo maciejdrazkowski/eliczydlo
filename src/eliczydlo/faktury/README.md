@@ -87,3 +87,44 @@ sprzedawca testowy (NIP 1122003017, self-signed certyfikat testowy) przez pełny
 
 - KOD II (certyfikat offline KSeF) — niezbudowane, czeka na pozyskanie certyfikatu offline. Jedyny
   pozostały brak w.
+
+## Plany faktur (kartoteka)
+
+Plan (`plan_faktury`) to przygotowana faktura, która czeka na zatwierdzenie. Przygotowuje go
+`faktury podobna` (wzorem istniejącej faktury) albo szablon cykliczny; zatwierdza
+`faktury wystaw-z-planu`, a okno i strona wołają ten sam adapter `klienci.polecenia.wystaw_fakture_z_planu`.
+
+Stany: `czeka` -> `wystawiana` -> `wystawiona` (ma numer) albo `odrzucona` (KSeF odmówił). `porzucona`
+to jawne odrzucenie przez właściciela, także rozstrzygnięcie `wystawiana` bez wyniku.
+
+Przed oznaczeniem planu jako `wystawiana` biegną wszystkie odmowy, które mogą paść bez skutku:
+
+- `uslugi.kartoteka.wymagaj_ksiegowania_przychodu_przed_numerem`: zamknięty miesiąc przychodu
+  (data przychodu z `data_przychodu_pit`) i brak remanentu początkowego roku przychodu;
+- `uslugi.faktury.sprawdz_przed_numerem`: art. 9a, domyślny rachunek własny, wpis `[faktura]`
+  w configu i otwarta próba KSeF na niedokończonym szkicu. Ten sam warunek `wystaw` sprawdza
+  ponownie w swojej transakcji.
+
+Awaria PRZED wysyłką, przy której nic nie wyszło poza szkicem `robocza` (liczniki prób KSeF i faktur
+poza `robocza` się nie zmieniły), cofa plan do `czeka` (`cofnij_wystawianie_przed_ksef`). Następne
+wystawienie wznawia ten sam numer. Awaria po próbie wysyłki albo po zapisie faktury zostawia plan
+`wystawiana`, bo powtórka wystawiłaby drugą taką samą fakturę. Wznowienie (`faktury plan wznow --id`,
+okno i strona) najpierw pyta KSeF o numer tej faktury: doszła, to domyka księgi bez wysyłki; nie doszła,
+to plan wraca do `czeka` z tym samym numerem szkicu. Plan z fakturą w toku nie da się porzucić
+(`faktury plan odrzuc` odmawia), bo mogła już wyjść do KSeF.
+
+Daty: `--data-wystawienia` nie rusza daty sprzedaży. Data przychodu w PIT to wcześniejsza z dat
+sprzedaży i wystawienia (art. 14 ust. 1c ustawy o PIT), a data sprzedaży trafia na fakturę
+(art. 106e ust. 1 pkt 3 ustawy o VAT). Zmienia ją wyłącznie jawne `--data-sprzedazy` (CLI, okno i strona).
+
+Art. 9a przy zatwierdzeniu: nabywca z listy `[podatki] nip_pracodawcow` wymaga potwierdzenia.
+Okno pokazuje ostrzeżenie w osobnym pytaniu przed pytaniem o wysyłkę, a strona odmawia bez zaznaczenia
+potwierdzenia, zanim plan trafi do kolejki. CLI: `faktury wystaw-z-planu --potwierdz-9a`.
+
+Ponowienie `faktury podobna` z tą samą fakturą i datą wystawienia jest odmawiane, dopóki pierwszy
+plan czeka (`kartoteka.plan_juz_czeka`). Drugi plan dałby drugą taką samą fakturę.
+
+`faktury cykliczne uruchom` drukuje przed zapisem zaległe terminy bez planu; sprzed miesiąca
+`--do`. Program nie wie, czy wystawiono je poza nim, więc przygotuje plan na każdy z nich. Okno i strona
+pokazują te same terminy przed zapisem i wymagają potwierdzenia, zanim cokolwiek zapiszą. Zbędny plan
+odrzuca `faktury plan odrzuc --id`; odrzucony termin nie wraca.

@@ -26,6 +26,7 @@ from eliczydlo.kontrahenci import bialalista, gus, vies
 from eliczydlo.kontrahenci.gus import WynikGus
 from eliczydlo.kontrahenci.vies import WynikVies
 from eliczydlo.kontrahenci import cache as kontrahenci_cache
+from eliczydlo.kontrahenci.cache import KontrahentCache
 from eliczydlo.kontrahenci.bialalista import (
     PROG_WERYFIKACJI_RACHUNKU,
     WynikRachunku,
@@ -736,3 +737,83 @@ def ostrzezenia_przed_zaplata_zakupow(
                     )
                 )
     return tuple(ostrzezenia)
+
+def zapisz_kontrahenta(
+    conn: sqlite3.Connection,
+    *,
+    nip: str,
+    nazwa: str,
+    adres: str,
+    kontekst: Kontekst,
+    dzisiaj: date | None = None,
+) -> KontrahentCache:
+    """Zapis RĘCZNY karty kontrahenta (`kontrahenci dodaj`) — dla
+    podmiotów, których biała lista nie zwraca z adresem albo których
+    właściciel prowadzi poza wykazem. Dane trafiają do tego samego
+    `kontrahenci_cache`, co wynik `kontrahenci sprawdz`, więc JPK_PKPiR
+    (K_5B) i ekran Kontrahenci widzą je tak samo.
+
+    Nadpisanie wpisu sprawdzonego na białej liście nie kasuje jego
+    `status_vat`: ostatni znany status VAT nie zmienia się od tego, że
+    użytkownik poprawił adres. Ostatni znany status zostaje, a nowy
+    wynik `kontrahenci sprawdz` nadpisze go jak dotąd.
+
+    Puste NIP, nazwa albo adres to odmowa: cache jest źródłem adresu
+    dla JPK (K_5B), a program nie wstawia treści zastępczych.
+
+    NIP wpisany z ręki zapisuje się tak samo jak ten z białej listy: kreski
+    i spacje znikają, a zostaje dokładnie dziesięć cyfr. Litera albo inna
+    liczba cyfr to odmowa — K_5B szuka adresu po tym kluczu i wpis z
+    niepełnym NIP nigdy by się nie znalazł."""
+    nip = nip.strip().replace("-", "").replace(" ", "")
+    nazwa = nazwa.strip()
+    adres = adres.strip()
+    if not nip:
+        raise NieprawidloweDaneError(
+            "NIP kontrahenta jest wymagany.", kod="kontrahent.zle_dane"
+        )
+    if len(nip) != 10 or not nip.isdigit():
+        raise NieprawidloweDaneError(
+            f"NIP kontrahenta {nip!r} to nie dziesięć cyfr — popraw zapis "
+            "(kreski i spacje program zdejmuje sam, litery nie są dozwolone).",
+            kod="kontrahent.zle_dane",
+        )
+    if not nazwa:
+        raise NieprawidloweDaneError(
+            "Nazwa kontrahenta jest wymagana — trafia do K_5B JPK_PKPiR.",
+            kod="kontrahent.zle_dane",
+        )
+    if not adres:
+        raise NieprawidloweDaneError(
+            "Adres kontrahenta jest wymagany — trafia do K_5B JPK_PKPiR.",
+            kod="kontrahent.zle_dane",
+        )
+    with operacja(conn, kontekst), transakcja(conn):
+        poprzedni = kontrahenci_cache.pobierz(conn, nip)
+        kontrahenci_cache.zapisz(
+            conn,
+            nip=nip,
+            nazwa=nazwa,
+            adres=adres,
+            na_dzien=dzisiaj or date.today(),
+            status_vat=None if poprzedni is None else poprzedni.status_vat,
+        )
+        dziennik.zapisz(
+            conn,
+            operacja="kontrahent_zapisany_recznie",
+            encja="kontrahenci_cache",
+            dane_przed=None
+            if poprzedni is None
+            else {
+                "nazwa": poprzedni.nazwa,
+                "adres": poprzedni.adres,
+                "status_vat": poprzedni.status_vat,
+            },
+            dane_po={"nazwa": nazwa, "adres": adres},
+        )
+    nowy = kontrahenci_cache.pobierz(conn, nip)
+    if nowy is None:
+        raise NieprawidloweDaneError(
+            f"Zapis kontrahenta {nip} nie doszedł do bazy.", kod="kontrahent.zapis_bez_skutku"
+        )
+    return nowy

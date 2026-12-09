@@ -1,0 +1,270 @@
+"""Okno „Plany faktur do zatwierdzenia”: potwierdzenie art. 9a, pole daty
+sprzedaży, ostrzeżenie o zaległych terminach przed zapisem planów cyklicznych
+i wznowienie planu `wystawiana`.
+
+Test sprawdza, co okno zleca do wątku roboczego (`_kontekst.wyslij` jest
+podmieniony na rejestrator) i o co pyta użytkownika. Bez bazy i bez sieci:
+zgoda w dialogu ma skutek w zleceniu, odmowa nie zleca nic.
+"""
+
+from __future__ import annotations
+
+import pytest
+
+pytest.importorskip("PySide6", reason="test GUI wymaga PySide6 (extras `gui`)")
+pytestmark = pytest.mark.gui
+
+from datetime import date
+from pathlib import Path
+from types import SimpleNamespace
+
+from PySide6.QtWidgets import QMessageBox, QWidget
+
+from eliczydlo.core.config import Konfiguracja
+from eliczydlo.gui import dialogi_plany_faktur as okno_planow
+from eliczydlo.gui.kontekst_powloki import KontekstPowloki
+from eliczydlo.gui.stan_aplikacji import StanAplikacji
+from eliczydlo.gui.watek_bazy import WatekBazy
+
+NIP_A = "1111111111"
+NIP_NABYWCY = "5250001009"
+TAK = QMessageBox.StandardButton.Yes
+NIE = QMessageBox.StandardButton.No
+
+
+@pytest.fixture
+def cfg(tmp_path) -> Konfiguracja:
+    dane = {
+        "baza": {"migracja_przy_starcie": True},
+        "harmonogram": {"system": "schtasks"},
+        "firma": {"nazwa": "Testowa Firma", "nip": NIP_A, "forma_prawna": "jdg"},
+        "podatnik": {"imie": "Jan", "nazwisko": "Testowy"},
+        "dzialalnosc": {"data_rozpoczecia": date(2026, 7, 14)},
+        "sciezki": {"eksport": "eksport"},
+        "ksef": {"srodowisko_domyslne": "test"},
+        "podatki": {},
+        "jpk": {},
+    }
+    return Konfiguracja(katalog_glowny=tmp_path, dane_surowe=dane)
+
+
+@pytest.fixture
+def watek(cfg, tmp_path, qapp) -> WatekBazy:
+    """Wątek zbudowany, nieuruchomiony: zlecenia tylko trafiają do kolejki."""
+    return WatekBazy(cfg, tmp_path / "test.db")
+
+
+@pytest.fixture
+def okno_z_powloka(qtbot) -> QWidget:
+    """Namiastka `OknoGlowne`: rodzic z `kontekst_powloki`, tyle ile szuka `dialogi.znajdz_powloke`."""
+    rodzic = QWidget()
+    qtbot.addWidget(rodzic)
+    rodzic.kontekst_powloki = KontekstPowloki(NIP_A, rodzic)
+    return rodzic
+
+
+@pytest.fixture
+def dialog(qtbot, cfg, watek, okno_z_powloka) -> okno_planow.PlanyFakturDialog:
+    stan = StanAplikacji(rok_domyslny=2026, srodowisko_domyslne="test")
+    okno = okno_planow.PlanyFakturDialog(cfg, watek, stan, parent=okno_z_powloka)
+    qtbot.addWidget(okno)
+    return okno
+
+
+@pytest.fixture
+def zlecenia(dialog, monkeypatch) -> list[tuple[object, object, tuple, dict]]:
+    """Każde zlecenie do wątku roboczego: (id polecenia, funkcja, args, kwargs)."""
+    zapis: list[tuple[object, object, tuple, dict]] = []
+
+    def wyslij(_watek, id_polecenia, funkcja, *args, **kwargs):
+        zapis.append((id_polecenia, funkcja, args, kwargs))
+
+    monkeypatch.setattr(dialog._kontekst, "wyslij", wyslij)
+    return zapis
+
+
+def _pytania(monkeypatch, odpowiedzi) -> list[str]:
+    """Podmienia `QMessageBox.question`: zwraca tytuły zadanych pytań, a odpowiedzi
+    biorą się z kolejki `odpowiedzi` (po jednej na pytanie)."""
+    zadane: list[str] = []
+    kolejka = list(odpowiedzi)
+
+    def pytanie(_rodzic, tytul, _tekst, *_args, **_kwargs):
+        zadane.append(tytul)
+        return kolejka.pop(0)
+
+    monkeypatch.setattr(QMessageBox, "question", pytanie)
+    return zadane
+
+
+def _plan(**zmiany) -> SimpleNamespace:
+    """Plan jak z adaptera: pola dla okna, bez bazy. Data wystawienia to dziś,
+    więc okno nie pyta o datę wystawienia."""
+    dane = {
+        "id": 1,
+        "zrodlo": "podobna",
+        "numer_zrodlowy": "FV/2026/1",
+        "szablon_id": None,
+        "termin": None,
+        "status": "czeka",
+        "nabywca_nip": NIP_NABYWCY,
+        "termin_platnosci_dni": 14,
+        "gtu": "",
+        "tp": False,
+        "usluga_budowlana": False,
+        "pozycje": [],
+        "pola": {
+            "nabywca_nazwa": "Najemca Sp. z o.o.",
+            "nabywca_adres_l1": "ul. Najemcy 2",
+            "nabywca_adres_l2": "00-002 Warszawa",
+            "miejsce_wystawienia": "Warszawa",
+            "data_wystawienia": date.today().isoformat(),
+            "data_sprzedazy": date.today().isoformat(),
+        },
+    }
+    dane.update(zmiany)
+    return SimpleNamespace(**dane)
+
+
+def test_przyciski_zaleza_od_stanu_planu(dialog):
+    dialog._zaznaczony_plan = lambda: _plan(status="czeka")
+    dialog._odswiez_przyciski()
+    assert dialog._przycisk_wystaw.isEnabled()
+    assert not dialog._przycisk_wznow.isEnabled()
+
+    dialog._zaznaczony_plan = lambda: _plan(status="wystawiana")
+    dialog._odswiez_przyciski()
+    assert not dialog._przycisk_wystaw.isEnabled()
+    assert dialog._przycisk_wznow.isEnabled()
+
+
+def test_wystaw_najpierw_sprawdza_plan_bez_wysylki(dialog, zlecenia, monkeypatch):
+    """Pierwszy krok `wystaw` czyta podgląd (ostrzeżenie art. 9a) i nie zleca wysyłki."""
+    plan = _plan()
+    dialog._zaznaczony_plan = lambda: plan
+    dialog._pole_data_sprzedazy.setText("2026-07-03")
+    pytania = _pytania(monkeypatch, [])
+
+    dialog._wystaw()
+
+    assert pytania == []
+    assert [z[0] for z in zlecenia] == ["plany_faktur_przed_wystawieniem"]
+    assert zlecenia[0][2] == (1,)
+    assert dialog._oczekujace_wystawienie == (plan, None, date(2026, 7, 3))
+
+
+def test_zla_data_sprzedazy_nic_nie_zleca(dialog, zlecenia, monkeypatch):
+    dialog._zaznaczony_plan = lambda: _plan()
+    dialog._pole_data_sprzedazy.setText("2026-13-45")
+    ostrzezenia: list[str] = []
+    monkeypatch.setattr(QMessageBox, "warning", lambda *a, **k: ostrzezenia.append(a[1]))
+
+    dialog._wystaw()
+
+    assert ostrzezenia == ["Zła data sprzedaży"]
+    assert zlecenia == []
+
+
+def test_art_9a_bez_zgody_nie_zleca_wystawienia(dialog, zlecenia, monkeypatch):
+    pytania = _pytania(monkeypatch, [NIE])
+    dialog._oczekujace_wystawienie = (_plan(), None, None)
+
+    dialog._dokoncz_wystawienie(SimpleNamespace(ostrzezenie_9a="Nabywca jest na liście pracodawców."))
+
+    assert pytania == ["Art. 9a: kontrahent z listy pracodawców"]
+    assert zlecenia == []
+
+
+def test_art_9a_ze_zgoda_zleca_wystawienie_z_potwierdzeniem_i_data_sprzedazy(
+    dialog, zlecenia, monkeypatch
+):
+    pytania = _pytania(monkeypatch, [TAK, TAK])
+    dialog._oczekujace_wystawienie = (_plan(), None, date(2026, 7, 3))
+
+    dialog._dokoncz_wystawienie(SimpleNamespace(ostrzezenie_9a="Nabywca jest na liście pracodawców."))
+
+    assert len(pytania) == 2
+    (id_polecenia, _funkcja, _args, kwargs) = zlecenia[0]
+    assert id_polecenia == "plany_faktur_wystaw"
+    assert kwargs["plan_id"] == 1
+    assert kwargs["potwierdzono_9a"] is True
+    assert kwargs["data_sprzedazy_nadpisana"] == date(2026, 7, 3)
+
+
+def test_plan_bez_ostrzezenia_9a_nie_pyta_o_9a(dialog, zlecenia, monkeypatch):
+    pytania = _pytania(monkeypatch, [TAK])
+    dialog._oczekujace_wystawienie = (_plan(), None, None)
+
+    dialog._dokoncz_wystawienie(SimpleNamespace(ostrzezenie_9a=None))
+
+    assert pytania == ["Wystawić fakturę z planu?"]
+    assert zlecenia[0][3]["potwierdzono_9a"] is False
+
+
+def test_zalegle_terminy_bez_zgody_nie_zleca_planow(dialog, zlecenia, monkeypatch):
+    pytania = _pytania(monkeypatch, [NIE])
+    dialog._oczekujace_cykliczne = date(2026, 7, 31)
+    zalegle = [
+        SimpleNamespace(
+            szablon_id=2,
+            szablon_nazwa="Najem",
+            liczba=3,
+            pierwszy_dzien_miesiaca=date(2026, 5, 1),
+            najstarszy=date(2026, 5, 10),
+        )
+    ]
+
+    dialog._po_zalegle(zalegle)
+
+    assert pytania == ["Zaległe terminy szablonów"]
+    assert zlecenia == []
+
+
+def test_zalegle_terminy_ze_zgoda_zleca_plany_cykliczne(dialog, zlecenia, monkeypatch):
+    pytania = _pytania(monkeypatch, [TAK])
+    dialog._oczekujace_cykliczne = date(2026, 7, 31)
+    zalegle = [
+        SimpleNamespace(
+            szablon_id=2,
+            szablon_nazwa="Najem",
+            liczba=3,
+            pierwszy_dzien_miesiaca=date(2026, 5, 1),
+            najstarszy=date(2026, 5, 10),
+        )
+    ]
+
+    dialog._po_zalegle(zalegle)
+
+    assert len(pytania) == 1
+    assert zlecenia[0][0] == "plany_faktur_cykliczne"
+    assert zlecenia[0][3]["do_dnia"] == date(2026, 7, 31)
+
+
+def test_brak_zaleglych_terminow_nie_pyta(dialog, zlecenia, monkeypatch):
+    pytania = _pytania(monkeypatch, [])
+    dialog._oczekujace_cykliczne = date(2026, 7, 31)
+
+    dialog._po_zalegle([])
+
+    assert pytania == []
+    assert zlecenia[0][0] == "plany_faktur_cykliczne"
+
+
+def test_wznow_ze_zgoda_zleca_wznowienie_bez_wysylki(dialog, zlecenia, monkeypatch):
+    dialog._zaznaczony_plan = lambda: _plan(status="wystawiana")
+    pytania = _pytania(monkeypatch, [TAK])
+
+    dialog._wznow()
+
+    assert len(pytania) == 1
+    assert [z[0] for z in zlecenia] == ["plany_faktur_wznow"]
+    assert zlecenia[0][3]["plan_id"] == 1
+
+
+def test_wznow_bez_zgody_nic_nie_zleca(dialog, zlecenia, monkeypatch):
+    dialog._zaznaczony_plan = lambda: _plan(status="wystawiana")
+    _pytania(monkeypatch, [NIE])
+
+    dialog._wznow()
+
+    assert zlecenia == []

@@ -1,0 +1,332 @@
+"""Sekcja planów faktur na stronie (`/faktury-sprzedaz/plany`): podgląd
+treści, zatwierdzenie przez kolejkę workera (rodzaj
+`faktura_wystaw_z_planu`) z pisemnym potwierdzeniem środowiska i NIP-u
+oraz odrzucenie (`porzuc_plan`). Ta sama trójka akcji co w wierszu
+poleceń i w oknie (`gui.dialogi_plany_faktur`).
+
+Dowodem jest wiersz w `kolejka_zadan` (strona niczego nie wystawia:
+numer rezerwuje dopiero worker), stan planu w bazie po odrzuceniu oraz
+odmowy przed kolejką (zła fraza, data wsteczna bez jawnego nadpisania).
+
+Każdy z testów wymaga swojej kontroli: potwierdzenia w `wystaw_plan`,
+progu daty wstecznej w `wystaw_plan` albo zapisu stanu w `porzuc_plan`.
+Usunięcie tej kontroli czerwieni odpowiedni test.
+"""
+
+from __future__ import annotations
+
+import json
+from datetime import date
+from types import SimpleNamespace
+from typing import Any
+
+from eliczydlo.core.config import Konfiguracja
+from tests.web.dane_faktur import TOKEN, liczba, wiersze
+from tests.web.mapa_pokrycia import pokrywa_mutacje
+
+NIP_NABYWCY = "1111111111"
+FRAZA = f"WYSLIJ TEST {NIP_NABYWCY}"
+
+_POLA = {
+    "data_wystawienia": "2026-10-01",
+    "data_sprzedazy": "2026-10-01",
+    "miejsce_wystawienia": "Warszawa",
+    "sprzedawca_adres_l1": "ul. Testowa 1",
+    "sprzedawca_adres_l2": "00-001 Warszawa",
+    "nabywca_nazwa": "Najemca Sp. z o.o.",
+    "nabywca_adres_l1": "ul. Najemcy 2",
+    "nabywca_adres_l2": "00-002 Warszawa",
+    "tryb_vat": "vat",
+    "usluga_budowlana": False,
+}
+
+
+def _wstaw_plan(baza_ksiegowa: Any, **zmiany) -> int:
+    from eliczydlo.faktury import kartoteka as fak_kartoteka
+
+    pola = dict(_POLA)
+    pola.update(zmiany.pop("pola", {}))
+    return fak_kartoteka.wstaw_plan(
+        baza_ksiegowa,
+        zrodlo="podobna",
+        szablon_id=None,
+        numer_zrodlowy="FV/2026/1",
+        termin=None,
+        nabywca_nip=NIP_NABYWCY,
+        pola=pola,
+        pozycje=[
+            {
+                "nazwa": "Najem biura",
+                "ilosc": "2",
+                "jm": "mies",
+                "cena_netto": "3000.00",
+                "stawka_vat": "23",
+                "zalacznik_15": False,
+            }
+        ],
+        termin_platnosci_dni=14,
+        gtu="",
+        tp=False,
+        usluga_budowlana=False,
+    )
+
+
+@pokrywa_mutacje("zaplanuj_podobna")
+def test_plan_podobnej_z_formularza_odmawia_zlej_daty_bez_zapisu(
+    klient, csrf_sesji, ustawienia, baza_ksiegowa
+):
+    _wstaw_plan(baza_ksiegowa)
+    przed = liczba(ustawienia, "SELECT count(*) FROM plan_faktury")
+    odp = klient.post(
+        "/faktury-sprzedaz/plany/podobna",
+        data={
+            "csrf": csrf_sesji,
+            "token_operacji": TOKEN,
+            "numer_zrodlowy": "FV/2026/1",
+            "data_wystawienia": "2026-13-45",
+        },
+    )
+    assert odp.status_code == 400, odp.text
+    assert liczba(ustawienia, "SELECT count(*) FROM plan_faktury") == przed
+
+
+@pokrywa_mutacje("przygotuj_plany_cykliczne")
+def test_cykliczne_z_formularza_bez_szablonow_nie_dopisuje_planow(
+    klient, csrf_sesji, ustawienia, baza_ksiegowa
+):
+    _wstaw_plan(baza_ksiegowa)
+    przed = liczba(ustawienia, "SELECT count(*) FROM plan_faktury")
+    odp = klient.post(
+        "/faktury-sprzedaz/plany/cykliczne",
+        data={"csrf": csrf_sesji, "token_operacji": TOKEN, "do_dnia": "2026-12-31"},
+    )
+    assert odp.status_code == 200, odp.text
+    assert "Przygotowano 0" in odp.text, odp.text
+    assert liczba(ustawienia, "SELECT count(*) FROM plan_faktury") == przed
+
+
+def test_strona_planow_pokazuje_podglad_i_frazy(klient, csrf_sesji, ustawienia, baza_ksiegowa):
+    _wstaw_plan(baza_ksiegowa)
+    odp = klient.get("/faktury-sprzedaz/plany")
+    assert odp.status_code == 200, odp.text
+    html = odp.text
+    assert "Plan nr 1" in html and "podobna z FV/2026/1" in html
+    assert "Najemca Sp. z o.o." in html and FRAZA in html
+    assert "14 dni od daty wystawienia" in html and "3000.00" in html
+    # Wpis na liście faktur sprzedaży nadal pokazuje liczbę planów.
+    glowna = klient.get("/faktury-sprzedaz")
+    assert "Plany do zatwierdzenia (1)" in glowna.text
+
+
+@pokrywa_mutacje("wystaw_fakture_z_planu")
+def test_plan_na_liscie_pracodawcow_wymaga_potwierdzenia_9a(
+    klient, csrf_sesji, ustawienia, baza_ksiegowa, monkeypatch
+):
+    """Art. 9a: nabywca z listy pracodawców nie idzie do kolejki bez
+    zaznaczonego potwierdzenia, a odmowa wychodzi przed kolejką."""
+    monkeypatch.setattr(Konfiguracja, "nip_pracodawcow", property(lambda _self: [NIP_NABYWCY]))
+    _wstaw_plan(baza_ksiegowa)
+    dane = {"csrf": csrf_sesji, "token_operacji": TOKEN, "potwierdzenie": FRAZA}
+    odp = klient.post("/faktury-sprzedaz/plany/1/wystaw", data=dane)
+    assert odp.status_code == 400, odp.text
+    assert "Zaznacz potwierdzenie" in odp.text
+    assert wiersze(ustawienia, "SELECT rodzaj FROM kolejka_zadan") == []
+    odp = klient.post("/faktury-sprzedaz/plany/1/wystaw", data={**dane, "potwierdzam_9a": "on"})
+    assert odp.status_code == 200, odp.text
+    parametry = json.loads(wiersze(ustawienia, "SELECT parametry FROM kolejka_zadan")[0][0])
+    assert parametry["potwierdzono_9a"] is True
+
+
+@pokrywa_mutacje("wystaw_fakture_z_planu")
+def test_zatwierdzenie_planu_przekazuje_date_sprzedazy(klient, csrf_sesji, ustawienia, baza_ksiegowa):
+    _wstaw_plan(baza_ksiegowa)
+    odp = klient.post(
+        "/faktury-sprzedaz/plany/1/wystaw",
+        data={
+            "csrf": csrf_sesji,
+            "token_operacji": TOKEN,
+            "potwierdzenie": FRAZA,
+            "data_sprzedazy": "2026-06-30",
+        },
+    )
+    assert odp.status_code == 200, odp.text
+    parametry = json.loads(wiersze(ustawienia, "SELECT parametry FROM kolejka_zadan")[0][0])
+    assert parametry["data_sprzedazy_nadpisana"] == "2026-06-30"
+    assert "potwierdzono_9a" not in parametry
+
+
+@pokrywa_mutacje("wystaw_fakture_z_planu")
+def test_zatwierdzenie_planu_wymaga_pisemnego_potwierdzenia(
+    klient, csrf_sesji, ustawienia, baza_ksiegowa
+):
+    _wstaw_plan(baza_ksiegowa)
+    for potwierdzenie in ("", "wyslij", "WYSLIJ PROD 1111111111", FRAZA + " 9"):
+        odp = klient.post(
+            "/faktury-sprzedaz/plany/1/wystaw",
+            data={"csrf": csrf_sesji, "token_operacji": TOKEN, "potwierdzenie": potwierdzenie},
+        )
+        assert odp.status_code == 400, (potwierdzenie, odp.text)
+
+    odp = klient.post(
+        "/faktury-sprzedaz/plany/1/wystaw",
+        data={"csrf": csrf_sesji, "token_operacji": TOKEN, "potwierdzenie": FRAZA},
+    )
+    assert odp.status_code == 200, odp.text
+    zadania = wiersze(ustawienia, "SELECT rodzaj, stan, parametry FROM kolejka_zadan")
+    assert [(r, s) for r, s, _ in zadania] == [("faktura_wystaw_z_planu", "oczekuje")]
+    parametry = json.loads(zadania[0][2])
+    assert parametry["plan_id"] == 1 and parametry["srodowisko"] == "test"
+    # Strona niczego nie wystawia: plan nadal czeka i wiersza faktury nie ma.
+    stan = wiersze(ustawienia, "SELECT status, numer FROM plan_faktury")
+    assert [(s, n) for s, n in stan] == [("czeka", None)]
+    assert liczba(ustawienia, "SELECT count(*) FROM faktura_sprzedazy") == 0
+
+
+@pokrywa_mutacje("wystaw_fakture_z_planu")
+def test_plan_z_data_wsteczna_idzie_do_adaptera_bez_jawnej_daty(
+    klient, csrf_sesji, ustawienia, baza_ksiegowa
+):
+    """Odmowę daty wstecznej wydaje JEDEN adapter w workerze (reguła 4): strona
+    nie liczy dziś po swojemu, więc bez jawnej daty zleca zadanie bez
+    `data_wystawienia_nadpisana`, a z jawną datą przekazuje ją do parametrów."""
+    _wstaw_plan(baza_ksiegowa, pola={"data_wystawienia": "2026-09-01"})
+    odp = klient.post(
+        "/faktury-sprzedaz/plany/1/wystaw",
+        data={"csrf": csrf_sesji, "token_operacji": TOKEN, "potwierdzenie": FRAZA},
+    )
+    assert odp.status_code == 200, odp.text
+    (parametry_bez_daty,) = [
+        json.loads(w[0]) for w in wiersze(ustawienia, "SELECT parametry FROM kolejka_zadan")
+    ]
+    assert "data_wystawienia_nadpisana" not in parametry_bez_daty
+    assert liczba(ustawienia, "SELECT count(*) FROM plan_faktury WHERE status = 'czeka'") == 1
+
+    odp = klient.post(
+        "/faktury-sprzedaz/plany/1/wystaw",
+        data={
+            "csrf": csrf_sesji,
+            # Drugie zlecenie to inne dane, więc ma własny token (jak strona po odświeżeniu).
+            "token_operacji": "token-drugi-0123456789abcdef",
+            "potwierdzenie": FRAZA,
+            "data_wystawienia": "2026-09-01",
+        },
+    )
+    assert odp.status_code == 200, odp.text
+    parametry = [
+        json.loads(w[0])
+        for w in wiersze(ustawienia, "SELECT parametry FROM kolejka_zadan ORDER BY id")
+    ][-1]
+    assert parametry["data_wystawienia_nadpisana"] == "2026-09-01"
+
+
+@pokrywa_mutacje("porzuc_plan")
+def test_odrzucenie_planu_zapisuje_stan_i_dziennik(
+    klient, csrf_sesji, ustawienia, baza_ksiegowa
+):
+    _wstaw_plan(baza_ksiegowa)
+    odp = klient.post(
+        "/faktury-sprzedaz/plany/1/odrzuc",
+        data={"csrf": csrf_sesji, "token_operacji": TOKEN},
+    )
+    assert odp.status_code == 200, odp.text
+    stan = wiersze(ustawienia, "SELECT status, numer, faktura_id FROM plan_faktury")
+    assert [(s, n, f) for s, n, f in stan] == [("porzucona", None, None)]
+    assert (
+        liczba(
+            ustawienia,
+            "SELECT count(*) FROM dziennik_zdarzen WHERE operacja = 'plan_faktury_porzucony'",
+        )
+        == 1
+    )
+    # Plan porzucony znika z listy zatwierdzania, ale zostaje w historii.
+    strona = klient.get("/faktury-sprzedaz/plany").text
+    assert "Plan nr 1" not in strona
+
+
+def _ustaw_wystawiana(baza_ksiegowa: Any) -> None:
+    """Plan 1 w stanie `wystawiana`, jak po przerwanej wysyłce."""
+    baza_ksiegowa.execute("UPDATE plan_faktury SET status = 'wystawiana' WHERE id = 1")
+    baza_ksiegowa.commit()
+
+
+def test_strona_planow_pokazuje_wystawiana_z_wznowieniem(
+    klient, csrf_sesji, ustawienia, baza_ksiegowa
+):
+    """Plan w `wystawiana` jest na liście, bez przycisku wystawienia, z wznowieniem."""
+    _wstaw_plan(baza_ksiegowa)
+    _ustaw_wystawiana(baza_ksiegowa)
+    odp = klient.get("/faktury-sprzedaz/plany")
+    assert odp.status_code == 200, odp.text
+    html = odp.text
+    assert "Plan nr 1" in html and "(stan: wystawiana)" in html
+    assert "Wznów przerwane wystawienie" in html
+    assert 'action="/faktury-sprzedaz/plany/1/wystaw"' not in html
+
+
+@pokrywa_mutacje("wznow_plan_faktury")
+def test_wznow_planu_wystawiana_idzie_do_kolejki_bez_wysylki(
+    klient, csrf_sesji, ustawienia, baza_ksiegowa
+):
+    """Wznowienie zlecone workerowi (rodzaj `faktura_wznow_planu`). Strona nie
+    wysyła i nie zmienia stanu planu: rozstrzyga worker, a plan zostaje `wystawiana`."""
+    _wstaw_plan(baza_ksiegowa)
+    _ustaw_wystawiana(baza_ksiegowa)
+    odp = klient.post(
+        "/faktury-sprzedaz/plany/1/wznow",
+        data={"csrf": csrf_sesji, "token_operacji": TOKEN, "potwierdzam_wznow": "on"},
+    )
+    assert odp.status_code == 200, odp.text
+    zadania = wiersze(ustawienia, "SELECT rodzaj, parametry FROM kolejka_zadan")
+    assert [r for r, _ in zadania] == ["faktura_wznow_planu"]
+    assert json.loads(zadania[0][1]) == {"plan_id": 1}
+    assert wiersze(ustawienia, "SELECT status FROM plan_faktury") == [("wystawiana",)]
+    assert liczba(ustawienia, "SELECT count(*) FROM faktura_sprzedazy") == 0
+
+
+def test_wznow_odmawia_poza_wystawiana_i_bez_potwierdzenia(
+    klient, csrf_sesji, ustawienia, baza_ksiegowa
+):
+    _wstaw_plan(baza_ksiegowa)
+    odp = klient.post(
+        "/faktury-sprzedaz/plany/1/wznow",
+        data={"csrf": csrf_sesji, "token_operacji": TOKEN, "potwierdzam_wznow": "on"},
+    )
+    assert odp.status_code == 400, odp.text
+    assert "wystawiana" in odp.text
+
+    _ustaw_wystawiana(baza_ksiegowa)
+    odp = klient.post(
+        "/faktury-sprzedaz/plany/1/wznow",
+        data={"csrf": csrf_sesji, "token_operacji": TOKEN},
+    )
+    assert odp.status_code == 400, odp.text
+    assert wiersze(ustawienia, "SELECT rodzaj FROM kolejka_zadan") == []
+
+
+@pokrywa_mutacje("przygotuj_plany_cykliczne")
+def test_cykliczne_z_zaleglymi_terminami_wymaga_potwierdzenia_przed_zapisem(
+    klient, csrf_sesji, ustawienia, monkeypatch
+):
+    """Zaległe terminy szablonów odmawiają PRZED zapisem, dopóki nie są potwierdzone."""
+    from eliczydlo.klienci import polecenia
+
+    zalegle = [
+        SimpleNamespace(
+            szablon_id=2,
+            szablon_nazwa="Najem",
+            liczba=3,
+            pierwszy_dzien_miesiaca=date(2026, 5, 1),
+            najstarszy=date(2026, 5, 10),
+        )
+    ]
+    monkeypatch.setattr(polecenia, "pobierz_zalegle_terminy", lambda *_a, **_k: zalegle)
+    przed = liczba(ustawienia, "SELECT count(*) FROM plan_faktury")
+    dane = {"csrf": csrf_sesji, "token_operacji": TOKEN, "do_dnia": "2026-07-31"}
+    odp = klient.post("/faktury-sprzedaz/plany/cykliczne", data=dane)
+    assert odp.status_code == 400, odp.text
+    assert "Najem" in odp.text and "3 zaległych terminów" in odp.text
+    assert liczba(ustawienia, "SELECT count(*) FROM plan_faktury") == przed
+
+    odp = klient.post("/faktury-sprzedaz/plany/cykliczne", data={**dane, "potwierdzam_zalegle": "on"})
+    assert odp.status_code == 200, odp.text
+    assert "Przygotowano 0" in odp.text

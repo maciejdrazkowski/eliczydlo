@@ -54,6 +54,8 @@ RODZAJE: frozenset[str] = frozenset(
     {
         "ksef_pull",
         "faktura_wystaw",
+        "faktura_wystaw_z_planu",
+        "faktura_wznow_planu",
         "ksef_rozstrzygnij_probe",
         "jpk_wyslij_v7m",
         "kontrahent_sprawdz",
@@ -114,7 +116,7 @@ PARAMETRY: dict[str, dict[str, str]] = {
     "faktura_wystaw": {
         "rok": "int",
         "nabywca_nip": "str",
-        "srodowisko": "str",
+        "srodowisko": "str?",
         "pola": "obiekt",
         "pozycje": "lista_obiektow",
         "potwierdzono_9a": "bool?",
@@ -129,6 +131,15 @@ PARAMETRY: dict[str, dict[str, str]] = {
         "gtu": "str?",
         "tp": "bool?",
     },
+    "faktura_wystaw_z_planu": {
+        "plan_id": "int",
+        "srodowisko": "str?",
+        "potwierdzono_9a": "bool?",
+        "tryb": "str?",
+        "data_wystawienia_nadpisana": "data?",
+        "data_sprzedazy_nadpisana": "data?",
+    },
+    "faktura_wznow_planu": {"plan_id": "int"},
     "ksef_rozstrzygnij_probe": {"proba_id": "int"},
     "jpk_wyslij_v7m": {"okres": "str", "srodowisko": "str", "tryb_autoryzacji": "str?"},
     "ksef_wniosek_certyfikat": {

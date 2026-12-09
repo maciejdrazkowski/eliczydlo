@@ -1,0 +1,122 @@
+{% extends "baza.html" %}
+{% block tytul %}Plany faktur do zatwierdzenia{% endblock %}
+{% block akcje %}<a class="przycisk" href="/faktury-sprzedaz"><svg class="ikona" aria-hidden="true"><use href="{{ statyka('ikony.svg') }}#w-lewo"/></svg>Faktury sprzedaży</a>{% endblock %}
+{% block tresc %}
+<section>
+  <p>Plan to przygotowany szkic faktury: numer nie jest zarezerwowany i nic
+  nie poszło do KSeF. Zatwierdzenie wystawia fakturę tą samą drogą co
+  kreator, odrzucenie zostawia treść w bazie.</p>
+  <section id="nowy-plan">
+    <h3>Nowy plan z faktury podobnej</h3>
+    <p>Szkic: numer nie jest rezerwowany, nic nie idzie do KSeF. Puste daty znaczą dziś.</p>
+    <form method="post" action="/faktury-sprzedaz/plany/podobna">
+      <label for="numer-zrodlowy">Numer faktury źródłowej</label>
+      <input type="text" id="numer-zrodlowy" name="numer_zrodlowy" required autocomplete="off">
+      <label for="podobna-data-wystawienia">Data wystawienia (RRRR-MM-DD)</label>
+      <input type="text" id="podobna-data-wystawienia" name="data_wystawienia" autocomplete="off">
+      <label for="podobna-data-sprzedazy">Data sprzedaży (RRRR-MM-DD)</label>
+      <input type="text" id="podobna-data-sprzedazy" name="data_sprzedazy" autocomplete="off">
+      <label for="podobna-gtu">Kody GTU (np. 12,01)</label>
+      <input type="text" id="podobna-gtu" name="gtu" autocomplete="off">
+      <label><input type="checkbox" name="tp" value="true"> Podmiot powiązany (TP)</label>
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <input type="hidden" name="token_operacji" value="{{ token_podobna }}">
+      <button type="submit">Przygotuj plan</button>
+    </form>
+    <div id="podobna-wynik" aria-live="polite"></div>
+  </section>
+  <section id="cykliczne">
+    <h3>Faktury cykliczne do dnia</h3>
+    <p>Szkice planów z aktywnych szablonów. Nic nie idzie do KSeF; każdy szkic zatwierdza się na tej liście.</p>
+    {% if blad_cykliczne %}
+    <p><strong>{{ blad_cykliczne }}</strong></p>
+    {% elif zalegle %}
+    <div id="zalegle-terminy">
+      <p><strong>Zaległe terminy szablonów do dziś, bez planu.</strong> Program nie wie, czy te faktury wystawiono poza nim, więc przygotuje plan na każdy z nich, jeśli je potwierdzisz.</p>
+      <ul>
+      {% for z in zalegle %}<li>{{ z.szablon }}: {{ z.opis }}</li>{% endfor %}
+      </ul>
+    </div>
+    {% endif %}
+    <form method="post" action="/faktury-sprzedaz/plany/cykliczne">
+      <label for="cykliczne-do-dnia">Do dnia (RRRR-MM-DD; puste znaczy dziś)</label>
+      <input type="text" id="cykliczne-do-dnia" name="do_dnia" autocomplete="off">
+      <label><input type="checkbox" name="potwierdzam_zalegle" value="on"> Potwierdzam zaległe terminy szablonów w wybranym dniu: przygotować plany także na nie. Bez zaznaczenia zapis odmówi, gdy takie terminy są.</label>
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <input type="hidden" name="token_operacji" value="{{ token_cykliczne }}">
+      <button type="submit">Przygotuj plany cykliczne</button>
+    </form>
+    <div id="cykliczne-wynik" aria-live="polite"></div>
+  </section>
+  {% if plany %}
+  {% for p in plany %}
+  <section id="plan-{{ p.id }}">
+    <h3>Plan nr {{ p.id }} — {{ p.zrodlo }} (stan: {{ p.status }})</h3>
+    <p>{{ p.nabywca }}. Data wystawienia: {{ p.data_wystawienia }}, data
+    sprzedaży: {{ p.data_sprzedazy }}, termin płatności: {{ p.termin }}.
+    GTU: {{ p.gtu }}, TP: {{ p.tp }}, usługa budowlana: {{ p.budowlana }}.</p>
+    <div class="tabela-przewijana">
+      <table class="tabela" id="pozycje-plan-{{ p.id }}">
+        <thead><tr><th scope="col">Lp.</th><th scope="col">Nazwa</th><th scope="col">Ilość</th><th scope="col">J.m.</th><th scope="col">Cena netto</th><th scope="col">Stawka VAT</th><th scope="col">Załącznik 15</th></tr></thead>
+        <tbody>
+        {% for w in p.pozycje %}
+        <tr>
+          <td data-label="Lp.">{{ w.numer }}</td>
+          <td data-label="Nazwa">{{ w.nazwa }}</td>
+          <td data-label="Ilość">{{ w.ilosc }}</td>
+          <td data-label="J.m.">{{ w.jm }}</td>
+          <td data-label="Cena netto">{{ w.cena }}</td>
+          <td data-label="Stawka VAT">{{ w.stawka }}</td>
+          <td data-label="Załącznik 15">{{ w.zalacznik }}</td>
+        </tr>
+        {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    <p>{{ p.suma }}.</p>
+
+    {% if p.status == "wystawiana" %}
+    <form method="post" action="/faktury-sprzedaz/plany/{{ p.id }}/wznow" hx-post="/faktury-sprzedaz/plany/{{ p.id }}/wznow" hx-target="#wznowienie-{{ p.id }}">
+      <h4>Wznów przerwane wystawienie</h4>
+      <p>Wysyłka została przerwana po otwarciu żądania do KSeF, więc plan jest zablokowany w stanie <strong>wystawiana</strong>. Wznowienie pyta KSeF o numer faktury: jeśli dotarła, domyka księgi; jeśli nie, cofa plan do czekających. Nie wysyła faktury ponownie.</p>
+      <label><input type="checkbox" name="potwierdzam_wznow" value="on"> Potwierdzam wznowienie: rozumiem, że faktura nie zostanie wysłana ponownie.</label>
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <input type="hidden" name="token_operacji" value="{{ p.token_wznow }}">
+      <button type="submit">Wznów przerwane wystawienie</button>
+    </form>
+    <div id="wznowienie-{{ p.id }}" aria-live="polite"></div>
+    {% else %}
+    <form method="post" action="/faktury-sprzedaz/plany/{{ p.id }}/wystaw" hx-post="/faktury-sprzedaz/plany/{{ p.id }}/wystaw" hx-target="#wystawienie-{{ p.id }}" class="nieodwracalne">
+      <h4>Wystaw i wyślij</h4>
+      <p>Wysyłka idzie do KSeF w środowisku <strong>{{ p.srodowisko }}</strong>
+      przez worker; numer rezerwuje dopiero worker.</p>
+      <label for="data-wystawienia-{{ p.id }}">Data wystawienia (RRRR-MM-DD; wymagana, gdy plan ma datę inną niż dziś)</label>
+      <input type="text" id="data-wystawienia-{{ p.id }}" name="data_wystawienia" autocomplete="off" placeholder="{{ p.data_wystawienia }}">
+      <label for="data-sprzedazy-{{ p.id }}">Data sprzedaży: RRRR-MM-DD; puste = data z planu. Ta data decyduje o przychodzie PIT i okresie VAT.</label>
+      <input type="text" id="data-sprzedazy-{{ p.id }}" name="data_sprzedazy" autocomplete="off">
+      <label><input type="checkbox" name="potwierdzam_9a" value="on"> Potwierdzam art. 9a: zaznacz tylko po ocenie zakresu usług, gdy nabywca jest na liście pracodawców. Bez zaznaczenia odmowa pokaże ostrzeżenie.</label>
+      <label for="potwierdzenie-{{ p.id }}">Aby potwierdzić, wpisz: <code>{{ p.fraza }}</code></label>
+      <input type="text" id="potwierdzenie-{{ p.id }}" name="potwierdzenie" required autocomplete="off" autocapitalize="off" spellcheck="false">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <input type="hidden" name="token_operacji" value="{{ p.token_wystaw }}">
+      <button type="submit" class="nieodwracalny">Wystaw fakturę z planu</button>
+    </form>
+    <div id="wystawienie-{{ p.id }}" aria-live="polite"></div>
+    {% endif %}
+
+    <form method="post" action="/faktury-sprzedaz/plany/{{ p.id }}/odrzuc">
+      <h4>Odrzuć plan</h4>
+      <p>Plan traci stan „czeka”; treść zostaje w bazie do wglądu.</p>
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <input type="hidden" name="token_operacji" value="{{ p.token_odrzuc }}">
+      <button type="submit">Odrzuć plan</button>
+    </form>
+    <div id="odrzucenie-{{ p.id }}" aria-live="polite"></div>
+  </section>
+  {% endfor %}
+  {% else %}
+  <p class="przytlumiony">Brak planów czekających na zatwierdzenie. Plany
+  przygotowuje formularz powyżej albo wiersz poleceń.</p>
+  {% endif %}
+</section>
+{% endblock %}

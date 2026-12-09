@@ -78,9 +78,9 @@ _TYLKO_OKNO: dict[Klucz, str] = {
         "`maks_dla_roku`; tylko odczyt, bez skutku"
     ),
     ("eliczydlo.core.stop_9a", "sprawdz"): (
-        "ostrzeżenie art. 9a w ekranie potwierdzenia faktury; `faktury wystaw` "
-        "woła ten sam test przy wystawieniu (`uslugi.faktury`) i odmawia bez "
-        "`--potwierdz-9a`"
+        "ostrzeżenie art. 9a na podglądzie planu i formularza, w oknie i na stronie "
+        "(`_ostrzezenie_9a`); sprawdzenie tylko czyta nabywcę, a wystawienie z CLI sprawdza art. 9a samo "
+        "(`uslugi.faktury.sprawdz_przed_numerem`, przed rezerwacją numeru)"
     ),
     ("eliczydlo.faktury.model", "podsumuj_pozycje"): (
         "sumy na ekranie potwierdzenia faktury przed wysyłką; CLI wystawia "
@@ -94,7 +94,6 @@ _TYLKO_OKNO: dict[Klucz, str] = {
         "podgląd danych JPK przed generacją; `jpk v7m` zbiera je sam w "
         "funkcji generującej"
     ),
-    ("eliczydlo.kontrahenci.cache", "wszyscy"): _WIDOK,
     ("eliczydlo.uslugi.zamkniecie_okresu", "czy_miesiac_zamkniety"): (
         "odczyt zamknięcia miesiąca do listy miesięcy w widoku gotowości roku; "
         "ten sam predykat czyta CLI przez `rozliczenie.stan_miesiaca`, który go woła"
@@ -434,11 +433,41 @@ def _moduly_handlerow_cli() -> list[Path]:
     return pliki
 
 
+_MODUL_ADAPTERA = "eliczydlo.klienci.polecenia"
+
+#: Adaptery, których wywołania bezpośrednie liczą się jako droga z CLI. Każdy
+#: wpis to adapter, który `__main__.py` woła wprost, a jego odmowy (stan planu;
+#: tor spółki, miesiąc, KSeF) wychodzą PRZED wywołaniami domenowymi, więc
+#: wywołanie za odmową prowadzi z CLI tylko na torze, na którym odmowy nie ma.
+#: Wywołania z adapterów spoza tego zbioru nie dowodzą drogi (np. `wystaw_fakture`
+#: przy spółce).
+_ADAPTERY_Z_DROGA_CLI = frozenset(
+    {
+        (_MODUL_ADAPTERA, "wystaw_fakture_z_planu"),
+        (_MODUL_ADAPTERA, "wznow_plan_faktury"),
+        (_MODUL_ADAPTERA, "zaplanuj_podobna"),
+        (_MODUL_ADAPTERA, "przygotuj_plany_cykliczne"),
+        (_MODUL_ADAPTERA, "pobierz_zalegle_terminy"),
+    }
+)
+
+
 def _wolane_w_cli() -> dict[Klucz, int]:
+    """Funkcje domenowe, do których prowadzi droga z wiersza poleceń.
+
+    CLI woła adaptery wprost (`klienci/polecenia.py`, reguła 4), a z
+    adapterów z `_ADAPTERY_Z_DROGA_CLI` domykamy ich wywołania bezpośrednie.
+    Nie rozwijamy rekurencyjnie: funkcja domenowa wołana z innego adaptera
+    za jego odmową nie jest dowodem, że CLI do niej dociera."""
     z_cli = _wolane_w_pliku(CLI)
     for sciezka in _moduly_handlerow_cli():
         for klucz, linia in _wolane_w_pliku(sciezka).items():
             z_cli.setdefault(klucz, linia)
+    for korzen in _ADAPTERY_Z_DROGA_CLI:
+        if korzen not in z_cli:
+            continue
+        for wolana in _wolane_w_funkcji(korzen):
+            z_cli.setdefault(wolana, z_cli[korzen])
     return z_cli
 
 
@@ -472,6 +501,47 @@ def test_modul_handlerow_cli_liczy_sie_jako_droga_z_cli():
     assert ("eliczydlo.uslugi.edeklaracje", "wyslij_zeznanie") in z_cli
     assert ("eliczydlo.uslugi.edeklaracje", "sprawdz_status_zeznania") in z_cli
     assert ("eliczydlo.uslugi.edeklaracje", "wyslij_zeznanie") not in _wolane_w_pliku(CLI)
+
+
+def test_wystawienie_z_planu_domyka_droge_z_cli_przez_adapter():
+    """`faktury wystaw-z-planu` woła tylko adapter, a ten przechodzi stan
+    planu i zamknięcie miesiąca. CLI sam tych funkcji nie woła, więc bez
+    domknięcia po adapterze parytet byłby fałszywie czerwony. Anchor
+    negatywny: `podsumuj_pozycje` to ekran potwierdzenia, którego CLI nie
+    woła, więc nie może wejść do drogi z CLI."""
+    z_cli = _wolane_w_cli()
+    for nazwa in (
+        "oznacz_wystawiana",
+        "oznacz_wystawiona",
+        "oznacz_odrzucona",
+        "wymagaj_ksiegowania_przychodu_przed_numerem",
+        "migawka_ksef",
+        "cofnij_wystawianie_przed_ksef",
+        "zwiaz_plan_z_faktura",
+    ):
+        assert ("eliczydlo.uslugi.kartoteka", nazwa) in z_cli, nazwa
+    assert ("eliczydlo.uslugi.kartoteka", "oznacz_wystawiana") not in _wolane_w_pliku(CLI)
+    assert ("eliczydlo.faktury.model", "podsumuj_pozycje") not in z_cli
+
+
+def test_wznowienie_planu_domyka_droge_z_cli_przez_adapter():
+    """`faktury plan wznow` woła tylko adapter `wznow_plan_faktury`. Ścieżki
+    rozstrzygnięcia KSeF i domknięcia ksiąg muszą być osiągalne z CLI, a
+    bezpośredni wywołujący wysyłki (`wystaw`, `dosylka`) nie może być w
+    samym adapterze wznowienia: wznowienie nie wysyła."""
+    z_cli = _wolane_w_cli()
+    for klucz in (
+        ("eliczydlo.uslugi.kartoteka", "cofnij_plan_do_czeka"),
+        ("eliczydlo.uslugi.kartoteka", "oznacz_wystawiona"),
+        ("eliczydlo.uslugi.kartoteka", "oznacz_odrzucona"),
+        ("eliczydlo.uslugi.ksef", "rozstrzygnij_probe"),
+        ("eliczydlo.uslugi.ksef", "uzupelnij_nr_ksef_z_sesji"),
+        ("eliczydlo.uslugi.faktury", "dokoncz_ksiegowanie"),
+    ):
+        assert klucz in z_cli, klucz
+    assert ("eliczydlo.ksef.wyslij", "wyslij_fakture") not in _wolane_w_funkcji(
+        (_MODUL_ADAPTERA, "wznow_plan_faktury")
+    )
 
 
 def test_kazda_funkcja_domenowa_adaptera_ma_droge_z_cli():

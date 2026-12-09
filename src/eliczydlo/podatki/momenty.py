@@ -64,6 +64,14 @@ def data_przychodu_pit(
     return min(kandydaci)
 
 
+def dzien_przychodu_faktury(data_sprzedazy: date | None, data_wystawienia: date) -> date:
+    """Dzień przychodu faktury sprzedaży w KPiR: jedna reguła dla zapisu przy
+    wystawieniu, dla domknięcia księgowania (wznowienie planu, `dokoncz-ksiegowanie`)
+    i dla sprawdzenia miesiąca przed numerem. Pusta data sprzedaży (wiersz z importu)
+    znaczy datę wystawienia."""
+    return data_przychodu_pit(data_sprzedazy or data_wystawienia, data_wystawienia)
+
+
 def data_obowiazku_vat(
     data_wykonania: date,
     data_wystawienia: date,
