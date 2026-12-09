@@ -49,7 +49,8 @@ from eliczydlo.kpir import zamkniecie as kpir_zamkniecie
 from eliczydlo.kpir import zamkniecie_roku as kpir_zamkniecie_roku
 from eliczydlo.uslugi import dokumenty as uslugi_dokumenty
 from eliczydlo.uslugi import podatki as uslugi_podatki
-from tests.conftest import NIP_TESTOWY, kontekst_testowy, oznacz_podmiot
+from eliczydlo.podatki import straty
+from tests.conftest import NIP_TESTOWY, kontekst_testowy, oznacz_podmiot, zasiej_zbieg_tytulow
 
 #: Rok MINIONY — patrz docstring modułu.
 ROK = 2025
@@ -692,3 +693,123 @@ def test_nieliczbowy_rok_pokazuje_ostrzezenie_nie_wysyla_zlecenia(
 
     assert len(pomost_zadan.wyniki) == liczba_przed
     assert [w.metoda for w in zapadka_okien_bledu.statyczne] == ["warning"]
+
+
+# --- straty z lat ubiegłych: odliczanie z dialogu -------------------------
+
+#: Rok odliczenia w testach strat. Rok odliczenia to ROK ROZLICZENIA ekranu
+#: (`_rok_zlecony`), a reguły strat w rejestrze obowiązują od 1.01.2026 —
+#: odliczenie za rok 2025 kończyłoby się `podatki.brak_reguly` niezależnie
+#: od kwoty, więc test odmowy ponad 50% musiałby sprawdzać brak reguły
+#: zamiast limitu udziału.
+ROK_STRAT = 2026
+
+def _rok_i_strata_dla_okna(conn: sqlite3.Connection) -> None:
+    """Rok 2026 zamknięty z dochodem +80 000 zł (jedna faktura, koszty zero) i
+    stratą 100 000 zł z roku 2025 przepisaną ręcznie. Odliczenie za 2026 ma
+    najwyżej 50 000 zł (50% straty, art. 9 ust. 3) i mieści się w dochodzie
+    roku, więc odmowa (60 000 zł) i sukces (50 000 zł) rozchodzą się dokładnie
+    na limicie, a nie na innym sprawdzeniu."""
+    zasiej_zbieg_tytulow(conn, od=date(ROK_STRAT, 1, 1))
+    kpir_model.zapisz_remanent_poczatkowy(
+        conn, rok=ROK_STRAT, data_spisu=date(ROK_STRAT, 1, 1), wartosc=Decimal("0")
+    )
+    kpir_model.zaksieguj_przychod(
+        conn,
+        rok=ROK_STRAT,
+        miesiac=f"{ROK_STRAT}-01",
+        data_zdarzenia=date(ROK_STRAT, 1, 10),
+        nip_kontrahenta="9990001122",
+        nazwa_kontrahenta="Kontrahent",
+        opis="Faktura 1",
+        kwota_netto=Decimal("80000"),
+        nip_pracodawcow=[],
+    )
+    conn.commit()
+    for numer_miesiaca in range(1, 13):
+        kpir_zamkniecie.zamknij_miesiac(conn, f"{ROK_STRAT}-{numer_miesiaca:02d}")
+    kpir_zamkniecie_roku.zapisz_remanent_koncowy(
+        conn, rok=ROK_STRAT, data_spisu=date(ROK_STRAT, 12, 31), wartosc=Decimal("0")
+    )
+    straty.wstaw_strate(
+        conn,
+        rok_powstania=2025,
+        kwota=Decimal("100000"),
+        pochodzenie="reczne",
+        odliczono_przed_programem=Decimal("0"),
+        uwagi=None,
+    )
+
+def _formularz_odliczenia_przyjmuje(monkeypatch, kwota: str) -> None:
+    """Dialog odliczenia przyjmuje się z wpisaną kwotą w polu „Kwota odliczenia";
+    wybór „jednorazowo" zostaje niezaznaczony, bo test odlicza do 50%."""
+    def _przyjmij(self):
+        self._pola["kwota"].setText(kwota)
+        return QDialog.DialogCode.Accepted
+
+    monkeypatch.setattr(ekran_modul._FormularzStratyDialog, "exec", _przyjmij)
+
+def _odliczenia_w_bazie(sciezka_bazy) -> list[tuple[int, str, int, int]]:
+    return _z_dysku(
+        sciezka_bazy,
+        lambda c: [
+            (int(w[0]), str(w[1]), int(w[2]), int(w[3]))
+            for w in c.execute("SELECT strata_id, kwota, rok, jednorazowe FROM strata_odliczenie")
+        ],
+    )
+
+def _ekran_z_strata_i_zaznaczeniem(qtbot, pomost_zadan, tmp_path):
+    cfg, watek, sciezka_bazy = _uruchom_watek(
+        qtbot, pomost_zadan, tmp_path, _rok_i_strata_dla_okna
+    )
+    ekran = EkranRozliczenieRoczne(cfg, watek)
+    qtbot.addWidget(ekran)
+    _pokaz_i_poczekaj(qtbot, pomost_zadan, ekran, rok=ROK_STRAT)
+    qtbot.waitUntil(lambda: ekran._tabela_strat.rowCount() == 1, timeout=5000)
+    ekran._tabela_strat.selectRow(0)
+    return cfg, watek, sciezka_bazy, ekran
+
+def test_odliczenie_ponad_polowe_odmowa_w_oknie_nie_zapisuje(
+    qtbot, tmp_path, pomost_zadan, monkeypatch, zapadka_okien_bledu
+):
+    """Odmowa usługi (ponad 50% straty, art. 9 ust. 3) wraca do okna jako
+    komunikat błędu domenowego, a zapis NIE powstaje: odliczenie 60 000 zł
+    przekracza 50% z 100 000 zł. Jedyną rzeczą, która tu strzeże bazy, jest
+    odmowa usługi na drodze okno → wątek → usługa — mutacja ją omijająca
+    zostawiłaby okno z potwierdzeniem i bazę z odliczeniem ponad limit."""
+    cfg, watek, sciezka_bazy, ekran = _ekran_z_strata_i_zaznaczeniem(
+        qtbot, pomost_zadan, tmp_path
+    )
+    try:
+        _formularz_odliczenia_przyjmuje(monkeypatch, "60000")
+        ekran._przycisk_odlicz.click()
+        qtbot.waitUntil(lambda: len(zapadka_okien_bledu) == 1, timeout=5000)
+        assert zapadka_okien_bledu[0].tytul == "podatki.strata_limit_udzialu"
+        assert _odliczenia_w_bazie(sciezka_bazy) == []
+        assert "za 2026" not in ekran._tabela_strat.item(0, 8).text()
+    finally:
+        watek.zatrzymaj()
+        watek.wait()
+
+def test_odliczenie_do_polowy_zapisuje_i_odswieza_ekran(
+    qtbot, tmp_path, pomost_zadan, monkeypatch, zapadka_okien_bledu
+):
+    """Odliczenie dokładnie DO limitu (50 000 zł = 50% z 100 000 zł) zapisuje
+    wiersz odliczenia, potwierdza komunikatem i odświeża tabelę strat. Dowód
+    zapisu jest w wierszu bazy odczytanym z dysku, nie w komunikacie okna."""
+    cfg, watek, sciezka_bazy, ekran = _ekran_z_strata_i_zaznaczeniem(
+        qtbot, pomost_zadan, tmp_path
+    )
+    try:
+        _formularz_odliczenia_przyjmuje(monkeypatch, "50000")
+        ekran._przycisk_odlicz.click()
+        qtbot.waitUntil(lambda: len(zapadka_okien_bledu.statyczne) == 1, timeout=5000)
+        assert zapadka_okien_bledu.statyczne[0].tytul == "Straty z lat ubiegłych"
+        assert _odliczenia_w_bazie(sciezka_bazy) == [(1, "50000.00", 2026, 0)]
+        qtbot.waitUntil(
+            lambda: "za 2026: 50000,00" in ekran._tabela_strat.item(0, 8).text(),
+            timeout=5000,
+        )
+    finally:
+        watek.zatrzymaj()
+        watek.wait()

@@ -111,3 +111,15 @@ def test_odliczenie_poza_okresem_odmowa():
     with pytest.raises(PodatkiError) as blad:
         straty.sprawdz_odliczenia(_strata(), [_odliczenie(2031, "10000")])
     assert blad.value.kod == "podatki.strata_poza_okresem"
+
+
+def test_limit_50_procent_zaokraglony_w_dol_do_grosza():
+    # 50% × 100 000,01 zł = 50 000,005 zł. Odliczenie nie może przekroczyć udziału
+    # policzonego dokładnie, więc limit zaokrągla się W DÓŁ do grosza: najwyżej
+    # 50 000,00 zł. Kwota 50 000,01 zł przekracza dokładny udział i jest odmawiana.
+    strata = _strata(kwota="100000.01")
+    assert straty.maks_odliczenie(strata, [], 2026, jednorazowe=False, dochod_roku=D("80000")) == D("50000.00")
+    straty.sprawdz_odliczenia(strata, [_odliczenie(2026, "50000.00")])
+    with pytest.raises(PodatkiError) as blad:
+        straty.sprawdz_odliczenia(strata, [_odliczenie(2026, "50000.01")])
+    assert blad.value.kod == "podatki.strata_limit_udzialu"

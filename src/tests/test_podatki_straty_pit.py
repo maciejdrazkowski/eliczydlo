@@ -198,8 +198,9 @@ def test_odliczenie_ponad_dochod_roku_odmowa_w_zaliczce_nie_blokuje_a_w_zeznaniu
     _rok_z_dochodem(conn, rok, "liniowy", "80000.00")
     strata = _strata_2025(conn)
     straty.wstaw_odliczenie(conn, strata_id=strata, rok=rok, kwota=D("90000"), jednorazowe=True)
-    with pytest.raises(PodatkiError, match="przekraczają dochód"):
+    with pytest.raises(PodatkiError, match="przekraczają dochód") as blad:
         pit36l_roczny.wylicz(conn, rok)
+    assert blad.value.kod == "podatki.strata_przekracza_dochod"
 
 
 def test_zmiana_ksiag_po_wyliczeniu_straty_odmowa_nie_cicha_roznica(conn):
@@ -220,5 +221,86 @@ def test_zmiana_ksiag_po_wyliczeniu_straty_odmowa_nie_cicha_roznica(conn):
     straty.wstaw_odliczenie(conn, strata_id=strata_id, rok=2026, kwota=D("50000"), jednorazowe=False)
     conn.execute("UPDATE kpir_wpis SET kol12_zakup_towarow = '60000.00' WHERE rok = ?", (rok_powstania,))
     conn.commit()
-    with pytest.raises(PodatkiError, match="nie zgadza się z księgami"):
+    with pytest.raises(PodatkiError, match="nie zgadza się z księgami") as blad:
         deklaracja.wylicz_narastajaco(conn, "2026-01", "2026-12")
+    assert blad.value.kod == "podatki.strata_niezgodna_z_ksiegami"
+
+
+def test_wyliczenie_z_ksiag_roku_z_dodatnim_dochodem_odmowa(conn):
+    # Księgi 2025 zamknięte z dochodem +80 000 zł: straty nie ma, więc "z ksiąg"
+    # odmawia (art. 9 ust. 3: strata to nadwyżka kosztów nad dochodem). Program
+    # nie zapisuje straty zerowej ani nie zgaduje, że rok stratny.
+    rok = 2025
+    _rok_z_dochodem(conn, rok, "skala", "80000.00")
+    with pytest.raises(PodatkiError, match="nie ma straty") as blad:
+        straty.strata_z_ksiag(conn, rok)
+    assert blad.value.kod == "podatki.strata_brak_w_roku"
+
+
+def test_usuniecie_straty_z_odliczeniem_odmowa(conn):
+    # Strata z odliczeniem nie znika cicho: najpierw trzeba usunąć odliczenia,
+    # bo inaczej zostałyby odliczenia wskazujące na nieistniejącą stratę.
+    strata = _strata_2025(conn)
+    straty.wstaw_odliczenie(conn, strata_id=strata, rok=2026, kwota=D("50000"), jednorazowe=False)
+    with pytest.raises(PodatkiError, match="ma odliczenia") as blad:
+        straty.usun_strate(conn, strata)
+    assert blad.value.kod == "podatki.strata_ma_odliczenia"
+    assert straty.wczytaj_strate(conn, strata) is not None
+
+
+def test_zmiana_ksiag_na_dochod_nieujemny_odmowa_niezgodnoscia_nie_brakiem_straty(conn):
+    # Strata 100 000 zł z ksiąg roku 2025, potem wpis z dodatnim przychodem:
+    # dochód roku powstania staje się nieujemny, więc "strata roku" nie istnieje.
+    # Odmowa musi NAZYWAĆ rozjazd zapisu z księgami (niezgodność), nie brak
+    # straty: wiersz w ewidencji stał się nieprawdziwy względem ksiąg, a rok
+    # bez straty to inne zdanie, które sugerowałoby, że straty nigdy nie było.
+    rok_powstania = 2025
+    _rok_ze_strata(conn, rok_powstania, "100000.00")
+    strata_id = straty.wstaw_strate(
+        conn,
+        rok_powstania=rok_powstania,
+        kwota=D("100000"),
+        pochodzenie="ksiegi",
+        odliczono_przed_programem=D("0"),
+        uwagi=None,
+    )
+    conn.execute("UPDATE kpir_wpis SET kol11_razem_przychod = '200000.00' WHERE rok = ?", (rok_powstania,))
+    conn.commit()
+    strata = straty.wczytaj_strate(conn, strata_id)
+    assert strata is not None
+    with pytest.raises(PodatkiError, match="nie zgadza się z") as blad:
+        straty.sprawdz_zgodnosc_z_ksiegami(conn, strata)
+    assert blad.value.kod == "podatki.strata_niezgodna_z_ksiegami"
+
+
+def test_danina_2026_kwota_liczona_z_podstawy_przed_odliczeniem(conn):
+    # Dochód 1 600 000 zł, prog 1 000 000 zł, stawka 4%. PIT-36 liczy odliczenie
+    # (podstawa 1 550 000 zł), ale danina za 2026 liczy podstawa PRZED odliczeniem
+    # (art. 30h ust. 2 t.j. 592 nie wymienia straty): (1 600 000 − 1 000 000) × 4%
+    # = 24 000,00 zł. Liczby oczekiwane policzone ręcznie.
+    rok = 2026
+    _rok_z_dochodem(conn, rok, "skala", "1600000.00")
+    strata = _strata_2025(conn)
+    straty.wstaw_odliczenie(conn, strata_id=strata, rok=rok, kwota=D("50000"), jednorazowe=False)
+
+    assert pit36_roczny.wylicz(conn, rok).podstawa_opodatkowania == D("1550000")
+    dane = danina_solidarnosciowa.wylicz(conn, rok)
+    assert dane.podstawa_zrodlowa == D("1600000")
+    assert dane.nadwyzka == D("600000")
+    assert dane.danina_nalezna == D("24000")
+
+
+def test_danina_2027_kwota_liczona_z_podstawy_po_odliczeniu(conn):
+    # Ten sam układ za 2027: podstawa daniny PO odliczeniu straty (Dz.U. 2026
+    # poz. 1585, art. 1 pkt 14 lit. a w zw. z art. 4 ust. 1 pkt 4 — stosowane
+    # po raz pierwszy do daniny z terminem zapłaty 2.05.2028):
+    # (1 550 000 − 1 000 000) × 4% = 22 000,00 zł.
+    rok = 2027
+    _rok_z_dochodem(conn, rok, "skala", "1600000.00")
+    strata = _strata_2025(conn)
+    straty.wstaw_odliczenie(conn, strata_id=strata, rok=rok, kwota=D("50000"), jednorazowe=False)
+
+    dane = danina_solidarnosciowa.wylicz(conn, rok)
+    assert dane.podstawa_zrodlowa == D("1550000")
+    assert dane.nadwyzka == D("550000")
+    assert dane.danina_nalezna == D("22000")
