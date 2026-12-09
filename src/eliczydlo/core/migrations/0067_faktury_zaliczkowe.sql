@@ -18,8 +18,10 @@
 -- Powód `PRAGMA foreign_keys = OFF`: na `faktura_sprzedazy (id)` wskazują
 -- cztery tabele dzieci (patrz migracja 0041).
 --
--- Definicja z 0041 plus kolumny z 0052 (`offline_przypadek`) i 0053
--- (`offline_przypadek_zakonczono`), odczytana z kolejności migracji.
+-- Definicja z 0041 plus kolumny z 0052 (`offline_przypadek`), 0053
+-- (`offline_przypadek_zakonczono`) i 0065 (sprzedaż zagraniczna:
+-- `netto_pln_kpir`, kursy NBP, `nabywca_kod_kraju`, `nabywca_rodzaj_id`),
+-- odczytana z kolejności migracji.
 -- Indeksy (`status`, `zastepuje_fakture_id`, `koryguje_fakture_id`) i
 -- wyzwalacz `trg_faktura_sprzedazy_entity_id` są odtworzone dosłownie.
 --
@@ -98,6 +100,19 @@ CREATE TABLE faktura_sprzedazy_nowa (
     offline_przypadek TEXT,
     -- migracja 0053.
     offline_przypadek_zakonczono TEXT,
+    -- migracja 0065 — sprzedaż w walucie obcej i nabywca zagraniczny.
+    -- NULL w `kurs_nbp` znaczy fakturę w PLN; `netto_pln_kpir` to podstawa
+    -- KPiR po kursie z art. 11a ustawy o PIT (dla PLN równe `netto`).
+    netto_pln_kpir TEXT,
+    kurs_nbp TEXT,
+    tabela_nbp TEXT,
+    data_publikacji_kursu TEXT,
+    kurs_pit_nbp TEXT,
+    tabela_pit_nbp TEXT,
+    data_publikacji_pit_kursu TEXT,
+    nabywca_kod_kraju TEXT NOT NULL DEFAULT 'PL',
+    nabywca_rodzaj_id TEXT NOT NULL DEFAULT 'nip'
+        CHECK (nabywca_rodzaj_id IN ('nip', 'vat_ue', 'nr_id')),
     CHECK (
         (seria IN ('FV', 'ZAL', 'ROZ') AND koryguje_fakture_id IS NULL AND typ_korekty IS NULL)
         OR (seria = 'FK' AND koryguje_fakture_id IS NOT NULL AND typ_korekty IS NOT NULL)
@@ -112,7 +127,9 @@ INSERT INTO faktura_sprzedazy_nowa (
     sciezka_upo, sciezka_pdf, weryfikacja_bialej_listy, potwierdzono_9a,
     utworzono_ts, zaktualizowano_ts, entity_id, usluga_budowlana, powod_odrzucenia,
     zastepuje_fakture_id, rachunek_bankowy_iban, rachunek_bankowy_bank,
-    seria, koryguje_fakture_id, typ_korekty, offline_przypadek, offline_przypadek_zakonczono
+    seria, koryguje_fakture_id, typ_korekty, offline_przypadek, offline_przypadek_zakonczono,
+    netto_pln_kpir, kurs_nbp, tabela_nbp, data_publikacji_kursu, kurs_pit_nbp,
+    tabela_pit_nbp, data_publikacji_pit_kursu, nabywca_kod_kraju, nabywca_rodzaj_id
 )
 SELECT
     id, numer, rok, nr_w_roku, data_wystawienia, data_sprzedazy, sprzedawca_nip,
@@ -121,7 +138,9 @@ SELECT
     sciezka_upo, sciezka_pdf, weryfikacja_bialej_listy, potwierdzono_9a,
     utworzono_ts, zaktualizowano_ts, entity_id, usluga_budowlana, powod_odrzucenia,
     zastepuje_fakture_id, rachunek_bankowy_iban, rachunek_bankowy_bank,
-    seria, koryguje_fakture_id, typ_korekty, offline_przypadek, offline_przypadek_zakonczono
+    seria, koryguje_fakture_id, typ_korekty, offline_przypadek, offline_przypadek_zakonczono,
+    netto_pln_kpir, kurs_nbp, tabela_nbp, data_publikacji_kursu, kurs_pit_nbp,
+    tabela_pit_nbp, data_publikacji_pit_kursu, nabywca_kod_kraju, nabywca_rodzaj_id
 FROM faktura_sprzedazy;
 
 DROP TABLE faktura_sprzedazy;

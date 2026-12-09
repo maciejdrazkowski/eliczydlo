@@ -109,6 +109,84 @@ def test_migruj_jest_idempotentny(conn: sqlite3.Connection):
     ]
     assert druga_runda == []  # nic nowego do zastosowania
 
+def test_migracja_0067_przenosi_kolumny_sprzedazy_zagranicznej_z_0065(tmp_path):
+    """0067 przebudowuje `faktura_sprzedazy`, a main już ma w tej tabeli dziewięć
+    kolumn z migracji 0065 (sprzedaż zagraniczna). Baza dochodzi do stanu po
+    0065, wiersz z kursami NBP i nabywcą z UE przechodzi przez przebudowę
+    z danymi, a tabela po 0067 przyjmuje pola, którymi `faktury.wystaw`
+    (ścieżka sprzedaży zagranicznej z main) zapisuje fakturę z kursem."""
+    katalog = tmp_path / "do_0065"
+    katalog.mkdir()
+    for plik in db.dostepne_migracje():
+        if plik.stem != "0067_faktury_zaliczkowe":
+            shutil.copy(plik, katalog / plik.name)
+    conn = db.polacz(tmp_path / "przed0067.db")
+    db.migruj(conn, katalog=katalog)
+    conn.execute(
+        """
+        INSERT INTO faktura_sprzedazy (
+            numer, rok, nr_w_roku, tryb_vat, netto, vat, brutto,
+            netto_pln_kpir, kurs_nbp, tabela_nbp, data_publikacji_kursu,
+            kurs_pit_nbp, tabela_pit_nbp, data_publikacji_pit_kursu,
+            nabywca_kod_kraju, nabywca_rodzaj_id
+        ) VALUES (
+            'FV/2026/1', 2026, 1, 'vat', '4250.00', '0.00', '4250.00',
+            '4260.00', '4.2500', '171/A/NBP/2026', '2026-08-24',
+            '4.2600', '172/A/NBP/2026', '2026-08-24',
+            'DE', 'vat_ue'
+        )
+        """
+    )
+    conn.commit()
+
+    db.migruj(conn)
+
+    wiersz = conn.execute(
+        "SELECT netto_pln_kpir, kurs_nbp, tabela_nbp, data_publikacji_kursu,"
+        "       kurs_pit_nbp, tabela_pit_nbp, data_publikacji_pit_kursu,"
+        "       nabywca_kod_kraju, nabywca_rodzaj_id, netto_przychodu"
+        "  FROM faktura_sprzedazy"
+        " WHERE numer = 'FV/2026/1'"
+    ).fetchone()
+    # Wartości z 0065 przechodzą bez zmian; `netto_przychodu` z 0067 dostaje
+    # `netto` wiersza sprzed przebudowy (faktura krajowa: kursy NULL, więc
+    # KPiR czyta `netto`).
+    assert wiersz == (
+        "4260.00", "4.2500", "171/A/NBP/2026", "2026-08-24",
+        "4.2600", "172/A/NBP/2026", "2026-08-24",
+        "DE", "vat_ue", "4250.00",
+    )
+    kolumny = {info[1] for info in conn.execute("PRAGMA table_info(faktura_sprzedazy)")}
+    assert {
+        "netto_pln_kpir", "kurs_nbp", "tabela_nbp", "data_publikacji_kursu",
+        "kurs_pit_nbp", "tabela_pit_nbp", "data_publikacji_pit_kursu",
+        "nabywca_kod_kraju", "nabywca_rodzaj_id", "netto_przychodu",
+    } <= kolumny
+
+    # Wystawienie faktury z kursem po 0067: INSERT z polami kursów i nabywcy
+    # zagranicznym przechodzi przez przebudowaną tabelę (ten sam zestaw pól,
+    # którym `faktury.wystaw` zapisuje wiersz).
+    conn.execute(
+        """
+        INSERT INTO faktura_sprzedazy (
+            numer, rok, nr_w_roku, tryb_vat, netto, vat, brutto, waluta,
+            netto_pln_kpir, kurs_nbp, tabela_nbp, data_publikacji_kursu,
+            kurs_pit_nbp, tabela_pit_nbp, data_publikacji_pit_kursu,
+            nabywca_kod_kraju, nabywca_rodzaj_id
+        ) VALUES (
+            'FV/2026/2', 2026, 2, 'vat', '4250.00', '0.00', '4250.00', 'EUR',
+            '4260.00', '4.2500', '171/A/NBP/2026', '2026-08-24',
+            '4.2600', '172/A/NBP/2026', '2026-08-24',
+            'DE', 'vat_ue'
+        )
+        """
+    )
+    assert conn.execute(
+        "SELECT kurs_nbp, nabywca_kod_kraju, nabywca_rodzaj_id, netto_przychodu"
+        "  FROM faktura_sprzedazy WHERE numer = 'FV/2026/2'"
+    ).fetchone() == ("4.2500", "DE", "vat_ue", None)
+    conn.close()
+
 
 def test_dziennik_zapisz_i_odczytaj(conn: sqlite3.Connection):
     db.migruj(conn)
