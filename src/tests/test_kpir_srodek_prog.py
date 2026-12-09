@@ -4,6 +4,25 @@ Próg liczy się od wartości początkowej z faktury: netto plus VAT, którego
 nie odlicza się (art. 22g ust. 3 PIT). Do progu włącznie koszt wchodzi do
 KPiR jak dotąd. Wszystkie oczekiwane kwoty są policzone ręcznie, nie przez
 testowany kod.
+Przepisy sprawdzone w tekście aktu: Dz.U. 2026 poz. 592 (tekst jednolity
+ustawy o podatku dochodowym od osób fizycznych, obwieszczenie Marszałka
+Sejmu z 17 kwietnia 2026 r., stan prawny na 1 kwietnia 2026 r.; aktualny
+tekst jednolity potwierdzony przez ELI dla DU 1991/350).
+
+Art. 22d ust. 1: „Podatnicy mogą nie dokonywać odpisów amortyzacyjnych od
+składników majątku, o których mowa w art. 22a i 22b, których wartość
+początkowa, określona zgodnie z art. 22g, nie przekracza 10 000 zł;
+wydatki poniesione na ich nabycie stanowią wówczas koszty uzyskania
+przychodów w miesiącu oddania ich do używania." — powyżej progu składnik
+wchodzi do ewidencji (art. 22d ust. 2) i koszt powstaje odpisami.
+
+Art. 22g ust. 3: „Za cenę nabycia uważa się kwotę należną zbywcy, powiększoną
+o koszty związane z zakupem naliczone do dnia przekazania środka trwałego
+(...) oraz pomniejszoną o podatek od towarów i usług, z wyjątkiem przypadków,
+gdy zgodnie z odrębnymi przepisami podatek od towarów i usług nie stanowi
+podatku naliczonego albo podatnikowi nie przysługuje obniżenie kwoty
+należnego podatku o podatek naliczony albo zwrot różnicy podatku (...)". —
+kwota należna minus VAT odliczony, czyli netto plus VAT nieodliczony.
 """
 
 from __future__ import annotations
