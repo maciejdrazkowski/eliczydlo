@@ -575,10 +575,6 @@ class EkranFakturyZakupu(QWidget):
                 "wyglądają tak samo.",
             )
             self.odswiez()
-        elif id_polecenia == _POL_ZAKSIEGUJ:
-            self._ustaw_zajety(False)
-            self._pokaz_wynik_zaksiegowania(wynik)
-            self.odswiez()
         elif id_polecenia == _POL_ZADEKRETUJ:
             self._ustaw_zajety(False)
             self._pokaz_wynik_zadekretowania(wynik)
