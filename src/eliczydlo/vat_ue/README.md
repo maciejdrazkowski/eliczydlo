@@ -1,0 +1,68 @@
+# vat_ue
+
+Informacja podsumowująca VAT-UE i korekta VAT-UEK z rejestru sprzedaży
+(art. 100 ust. 1 pkt 1 i 4, art. 100 ust. 3, art. 101 ustawy o VAT).
+Moduł zbiera stan z rejestru VAT sprzedaży, buduje plik XML, sprawdza go
+wzorcem XSD i zapisuje. **Program nie wysyła niczego**: VAT-UE nie idzie
+przez bramkę JPK ani e-Deklaracje (bramka `edeklaracje` obsługuje tylko
+PIT-36L), plik składa właściciel w e-formularzu MF albo w e-Urzędzie
+Skarbowym, a złożenie odnotowuje w programie.
+
+## Z czego się składa
+
+| Plik | Odpowiada za |
+|---|---|
+| `dane.py` | Zbieranie pozycji z `rejestr_vat_sprzedaz` złączonego z `faktura_sprzedazy`; okres korekty z korzenia łańcucha `koryguje_fakture_id`; odmowy |
+| `model.py` | Klucz pozycji (grupa, kraj, numer VAT UE, flaga), zaokrąglenie do pełnych złotych, różnica stanów BYŁO/JEST |
+| `xml.py` | Budowa XML VAT-UE(5) v2-0E i VAT-UEK(5) v2-1E; każdy dokument przechodzi `WalidatorXSD` przed zwróceniem bajtów |
+
+Warstwa usług, którą wołają CLI (`vat-ue generuj|zloz|lista|posrednik`),
+ekran w oknie i strona — ta sama funkcja przez `klienci.polecenia` —
+jest w `uslugi/vat_ue.py`. Termin i pozycja skrzynki pracy: `uslugi/skrzynka.py`
+(`_pozycje_vat_ue`) i `terminarz/model.py` (`REGULA_VAT_UE`, `termin_vat_ue`).
+
+## Grupy i flagi
+
+Grupa1 (WDT, art. 42) i Grupa3 (usługi art. 28b na rzecz podatnika z UE)
+pochodzą wprost z kolumn rejestru: `k_21` (0 WDT) i `k_12` (np II) przy
+nabywcy o rodzaju `vat_ue`. WDT i usługa art. 28b wchodzą do informacji
+TYLKO przy nabywcy z numerem VAT UE z innego państwa UE — to reguła tego
+modułu (`vat_ue.dane`), zgodna z poprawką po stronie faktur (np II tylko
+przy `rodzaj_id == "vat_ue"`). Flaga pozycji: `0` usługa, `1` zwykła WDT,
+`2` WDT z pośrednikiem (transakcja trójstronna z art. 136, pole P_Dd/P_Nd = 2).
+
+Kwoty są w pełnych złotych (`TKwotaC` to `xsd:integer`), a zaokrąglenie
+następuje RAZ na sumie kontrahenta — nie suma zaokrągleń pojedynczych
+faktur. Pozycja zaokrąglona do zera wypada z informacji i trafia do
+ostrzeżeń (nie znika po cichu).
+
+## Korekta (VAT-UEK)
+
+Korekta liczy różnicę względem ostatnio ZŁOŻONEJ informacji: BYŁO zapisane
+w rejestrze złożeń (odnotowanie `vat-ue zloz` po skrócie sha256 pliku),
+JEST policzony z rejestru sprzedaży. Okres korekty to okres transakcji
+PIERWOTNEJ — korzeń łańcucha `koryguje_fakture_id` — nie miesiąc wystawienia
+korekty. Okresy sprzed programu wymagają ręcznego odnotowania BYŁO.
+
+Odmowy (wyjątek `VatUeError`, nie cicha pozycja):
+
+* WDT bez numeru VAT UE nabywcy albo nabywca z polskim numerem VAT UE;
+* ujemna suma kontrahenta (zmniejszenie idzie VAT-UEK za okres pierwotny);
+* korekta bez złożonej informacji za okres pierwotny;
+* odnotowanie złożenia skrótem, którego plik nie wyszedł z programu;
+* korekta, której korzeń nie ma wiersza w rejestrze.
+
+## Termin
+
+25. dzień miesiąca następującego po miesiącu, w którym powstał obowiązek
+podatkowy (art. 100 ust. 3 ustawy o VAT), przesuwany na dzień roboczy tak
+jak pozostałe terminy terminarza (przykład z testów: 25.10.2026 to niedziela,
+więc skrzynka pokazuje 26.10.2026). Skrzynka pracy pokazuje pozycję
+`vat-ue:<okres>` dopóki informacja nie jest odnotowana jako złożona.
+
+## Schematy i poza zakresem
+
+Wzory VAT-UE(5) v2-0E i VAT-UEK(5) v2-1E wraz z zależnościami leżą
+w `core/schematy_xsd/` — źródło, daty pobrania i powody obecności opisuje
+README tamże. Poza zakresem modułu: WNT (Grupa2) i call-off stock
+(Grupa4) — rejestru tych transakcji program nie prowadzi w tej wersji.

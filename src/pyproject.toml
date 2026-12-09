@@ -190,17 +190,17 @@ include = ["eliczydlo*"]
 # wnętrza pakietu, nie tylko dopisanie wzorca.
 #
 # README.md w pakiecie (sprawdza go
-# `sprawdz_manifest_wydania.py`): pakiet ma dziś OSIEM plików
+# `sprawdz_manifest_wydania.py`): pakiet ma dziś DZIEWIĘĆ plików
 # `README.md` (bank, core, core/schematy_xsd, faktury, gui, jpk, ksef,
-# rejestr_vat). Sprawdzone grepem po całym `eliczydlo/**/*.py` — ŻADEN
+# rejestr_vat, vat_ue). Sprawdzone grepem po całym `eliczydlo/**/*.py` — ŻADEN
 # kod nie czyta ŻADNEGO z nich w runtime (`open`/`.read_text()`/
 # `importlib.resources` — zero trafień). Każde odwołanie w źródłach to
 # komentarz albo docstring w stylu "patrz README.md" — wskazówka dla
 # programisty czytającego repo, nie coś, czego zainstalowany program
 # kiedykolwiek dotyka.
 #
-# Siedem z ośmiu (bank, core, faktury, gui, jpk, ksef, rejestr_vat) to
-# notatki architektoniczne dla kogoś czytającego ŹRÓDŁA — świadomie POZA
+# Osiem z dziewięciu (bank, core, faktury, gui, jpk, ksef, rejestr_vat,
+# vat_ue) to
 # kołem. Właściciel programu nie ma powodu ich otwierać; deweloper i tak
 # czyta je wprost z drzewa źródeł (`pip install -e .`), nie z zainstalowanego
 # pakietu.
