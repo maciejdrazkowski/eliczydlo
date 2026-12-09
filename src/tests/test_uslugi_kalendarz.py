@@ -265,7 +265,11 @@ def test_spolka_bez_rejestracji_vat_nie_ma_jpk_ni_dra_ni_pit36l(tmp_path: Path) 
     """Spółka założona procedurą startu (jak w
     `test_uslugi_skrzynka_spolka.py`): bez okresu obrotowego i bez
     kartoteki CIT. Config startu mówi „niezarejestrowany", więc VAT nie
-    dotyczy — kalendarz dostaje tylko terminy niepodatkowe, bez JPK."""
+    dotyczy i reguły JPK nie ma; DRA i PIT-36L spółka nie ma z natury.
+    Kalendarz jest wtedy PUSTY: jedyna reguła w tym oknie (koniec wyjątku
+    KSeF) jest uwiązana na grudzień (`_terminy_zmian_ksef`), a spacer po
+    najbliższych terminach nie ma po czym iść do grudnia. Tym samym pusty
+    plik jest uczciwy: nic terminowego nie czeka."""
     wynik = inicjacja.zaloz_podmiot(
         tmp_path / "spolka",
         kontekst=kontekst_testowy("założenie podmiotu", nip=NIP_TESTOWY_SPOLKA),
@@ -281,10 +285,7 @@ def test_spolka_bez_rejestracji_vat_nie_ma_jpk_ni_dra_ni_pit36l(tmp_path: Path) 
         terminy = uslugi_kalendarz.terminy_w_okresie(cfg, conn, _OD, _DO)
     finally:
         conn.close()
-    assert [t.opis for t in terminy] == [
-        "Koniec wyjątku faktur poza KSeF (art. 145m ustawy o VAT)",
-    ]
-    assert [t.data for t in terminy] == [date(2026, 12, 31)]
+    assert terminy == []
 
 
 def test_opis_wyniku_ma_okres_liczbe_sciezke_i_skrot() -> None:
