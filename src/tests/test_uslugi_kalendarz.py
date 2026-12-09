@@ -3,7 +3,8 @@
 Sześć rzeczy:
 
 1. **Zakres i kompletność** (`terminy_w_okresie`): dla JDG bez profilu
-   podatkowego okres 2026-09-01 do 2026-12-31 daje DOKŁADNIE 14
+   podatkowego (config mówi „niezarejestrowany", więc VAT nie dotyczy i
+   reguły JPK nie ma) okres 2026-09-01 do 2026-12-31 daje DOKŁADNIE 10
    terminów policzonych ręcznie (poniżej), bez powtórek i bez terminu
    spoza okresu; baza nie jest mutowana.
 2. **Pętla kończy pracę**: próbkowanie z `+ 1 dzień` za najbliższą
@@ -16,9 +17,9 @@ Sześć rzeczy:
 4. **Zapis**: plik pod `sciezka_pliku`, `sha256` policzone z bajtów na
    dysku, liczba wydarzeń równa liczbie `VEVENT`.
 5. **Odmowy** (`od` po `do`, zły napis daty) bez pliku.
-6. **Spółka** nie dostaje DRA ani PIT-36L, dostaje JPK z zastrzeżeniem,
-   bo profilu VAT nie ma; `opis_wyniku` ma okres, liczbę, ścieżkę
-   i skrót.
+6. **Spółka** nie dostaje DRA ani PIT-36L, a przy configu
+   „niezarejestrowany" nie dostaje też reguły JPK (VAT nie dotyczy);
+   `opis_wyniku` ma okres, liczbę, ścieżkę i skrót.
 
 Liczby w teście 1 są policzone RĘCZNIE i sprawdzane względem
 `przesun_na_dzien_roboczy` i świąt z `terminarz.swieta` (Boże
@@ -54,15 +55,13 @@ _DO = date(2026, 12, 31)
 
 _WYTWORZONE = datetime(2026, 12, 6, 8, 0, tzinfo=UTC)
 
-#: Trzynaście terminów okresu, po dacie EFEKTYWNEJ i USTAWOWEJ. Dni
-#: 20. i 25. w 2026 r. oraz ich przesunięcia (weekend, Boże Narodzenie):
+#: Terminy okresu, po dacie EFEKTYWNEJ i USTAWOWEJ. Dni
+#: 20. w 2026 r. oraz ich przesunięcia (weekend):
 #:
 #: - 20.09 niedziela -> 21.09 poniedziałek (DRA i zaliczka PIT-36L),
-#: - 25.09 piątek (JPK_V7),
-#: - 20.10 wtorek, 25.10 niedziela -> 26.10 poniedziałek,
-#: - 20.11 piątek, 25.11 środa,
-#: - 20.12 niedziela -> 21.12 poniedziałek, 25.12 piątek (pierwszy dzień
-#:   Świąt) -> 28.12 poniedziałek (26.12 sobota, 27.12 niedziela),
+#: - 20.10 wtorek,
+#: - 20.11 piątek,
+#: - 20.12 niedziela -> 21.12 poniedziałek,
 #: - 31.12 czwartek: spis z natury, NIEPRZESUWANY (stan na dzień, nie
 #:   termin podatkowy), oraz koniec wyjątku faktur poza KSeF (art. 145m
 #:   ustawy o VAT, grudzień 2026, również nieprzesuwany). Pozostałe
@@ -70,22 +69,19 @@ _WYTWORZONE = datetime(2026, 12, 6, 8, 0, tzinfo=UTC)
 #:   14.01.2027, JPK_PKPiR 30.04.2027) leżą poza okresem. TPR: brak
 #:   wiersza ze znacznikiem TP, więc go nie ma.
 #:
-#: Razem: 4 DRA + 4 zaliczki + 4 JPK + 1 spis + 1 koniec wyjątku KSeF
-#: (wejście kar 1.01.2027 jest POZA okresem) = 14; osiem pozycji ma
-#: datę ustawową 20., cztery 25., dwie 31.
+#: Razem: 4 DRA + 4 zaliczki + 1 spis + 1 koniec wyjątku KSeF
+#: (wejście kar 1.01.2027 jest POZA okresem) = 10; osiem pozycji ma
+#: datę ustawową 20., dwie 31. Reguły JPK tu nie ma: config mówi
+#: „niezarejestrowany", więc VAT nie dotyczy (`_reguly_jpk`).
 _OCZEKIWANE_DATY: list[tuple[date, date]] = [
     (date(2026, 9, 21), date(2026, 9, 20)),
     (date(2026, 9, 21), date(2026, 9, 20)),
-    (date(2026, 9, 25), date(2026, 9, 25)),
     (date(2026, 10, 20), date(2026, 10, 20)),
     (date(2026, 10, 20), date(2026, 10, 20)),
-    (date(2026, 10, 26), date(2026, 10, 25)),
     (date(2026, 11, 20), date(2026, 11, 20)),
     (date(2026, 11, 20), date(2026, 11, 20)),
-    (date(2026, 11, 25), date(2026, 11, 25)),
     (date(2026, 12, 21), date(2026, 12, 20)),
     (date(2026, 12, 21), date(2026, 12, 20)),
-    (date(2026, 12, 28), date(2026, 12, 25)),
     (date(2026, 12, 31), date(2026, 12, 31)),
     (date(2026, 12, 31), date(2026, 12, 31)),
 ]
@@ -137,8 +133,8 @@ def conn(tmp_path: Path):
 def test_jdg_cztery_miesiace_terminow_dokladnie_bez_powtorek(
     cfg: Konfiguracja, conn: sqlite3.Connection
 ) -> None:
-    """Liczby z komentarza przy `_OCZEKIWANE_DATY`: 14 terminów, 8 z
-    datą ustawową 20., 4 z 25., 1 spis, 1 koniec wyjątku offline24
+    """Liczby z komentarza przy `_OCZEKIWANE_DATY`: 10 terminów, 8 z
+    datą ustawową 20., 2 z 31., 1 spis, 1 koniec wyjątku offline24
     (KSeF); nic poza okresem, bez powtórek `(data_ustawowa, opis)`,
     baza nietykalna."""
     przed = conn.total_changes
@@ -147,21 +143,21 @@ def test_jdg_cztery_miesiace_terminow_dokladnie_bez_powtorek(
 
     assert [(t.data, t.data_ustawowa) for t in terminy] == _OCZEKIWANE_DATY
     opisy = [t.opis for t in terminy]
-    # Każdy miesiąc: DRA, zaliczka (ta sama data, porządek alfabetyczny
-    # opisu), JPK; na końcu (po dacie i opisie) koniec wyjątku KSeF
-    # i spis z natury.
-    assert opisy[:3] == [
+    # Każdy miesiąc: DRA i zaliczka (ta sama data, porządek alfabetyczny
+    # opisu); na końcu (po dacie i opisie) koniec wyjątku KSeF
+    # i spis z natury. Reguły JPK nie ma: config mówi „niezarejestrowany”,
+    # więc VAT nie dotyczy.
+    assert opisy[:2] == [
         terminarz_model.REGULA_DRA[1],
         terminarz_model.REGULA_ZALICZKA_PIT[1],
-        terminarz_model.REGULA_JPK_VAT[1],
     ]
-    assert opisy[3:12] == opisy[:3] * 3
-    assert opisy[12].startswith("Koniec wyjątku faktur poza KSeF")
-    assert opisy[13].startswith("Spis z natury")
+    assert opisy[2:8] == opisy[:2] * 3
+    assert opisy[8].startswith("Koniec wyjątku faktur poza KSeF")
+    assert opisy[9].startswith("Spis z natury")
     assert sum(1 for t in terminy if t.data_ustawowa.day == 20) == 8
-    assert sum(1 for t in terminy if t.opis == terminarz_model.REGULA_JPK_VAT[1]) == 4
+    assert sum(1 for t in terminy if t.opis == terminarz_model.REGULA_JPK_VAT[1]) == 0
     assert all(_OD <= t.data <= _DO for t in terminy)
-    assert len({(t.data_ustawowa, t.opis) for t in terminy}) == len(terminy) == 14
+    assert len({(t.data_ustawowa, t.opis) for t in terminy}) == len(terminy) == 10
     assert [t.data for t in terminy] == sorted(t.data for t in terminy)
 
 
@@ -193,7 +189,7 @@ def test_petla_konczy_prace_gdy_termin_jest_najblizszy_w_dniu_swojej_daty(
         text=True,
     )
     assert wynik.returncode == 0, wynik.stderr
-    assert wynik.stdout.strip() == "14"
+    assert wynik.stdout.strip() == "10"
 
 
 @pytest.mark.parametrize(
@@ -238,8 +234,8 @@ def test_zapisz_kalendarz_zapisuje_plik_i_liczy_skrot_z_jego_bajtow(
     bajty = wynik.sciezka.read_bytes()
     assert bajty.startswith(b"BEGIN:VCALENDAR\r\n")
     assert hashlib.sha256(bajty).hexdigest() == wynik.sha256
-    assert bajty.count(b"BEGIN:VEVENT\r\n") == wynik.liczba_wydarzen == 14
-    assert len(wynik.uids) == len(set(wynik.uids)) == 14
+    assert bajty.count(b"BEGIN:VEVENT\r\n") == wynik.liczba_wydarzen == 10
+    assert len(wynik.uids) == len(set(wynik.uids)) == 10
     assert all(uid.endswith("@eliczydlo.pl") for uid in wynik.uids)
     # Jawny moment wytworzenia trafia do DTSTAMP, nie zegar z wnętrza.
     assert b"DTSTAMP:20261206T080000Z" in bajty
@@ -265,10 +261,15 @@ def test_zapisz_kalendarz_odmawia_bez_pliku(
     assert not katalog_eksportu.exists()
 
 
-def test_spolka_dostaje_jpk_bez_dra_ani_pit36l(tmp_path: Path) -> None:
+def test_spolka_bez_rejestracji_vat_nie_ma_jpk_ni_dra_ni_pit36l(tmp_path: Path) -> None:
     """Spółka założona procedurą startu (jak w
     `test_uslugi_skrzynka_spolka.py`): bez okresu obrotowego i bez
-    kartoteki CIT, z JPK w zastrzeżeniem, bo profilu VAT nie ma."""
+    kartoteki CIT. Config startu mówi „niezarejestrowany", więc VAT nie
+    dotyczy i reguły JPK nie ma; DRA i PIT-36L spółka nie ma z natury.
+    Kalendarz jest wtedy PUSTY: jedyna reguła w tym oknie (koniec wyjątku
+    KSeF) jest uwiązana na grudzień (`_terminy_zmian_ksef`), a spacer po
+    najbliższych terminach nie ma po czym iść do grudnia. Tym samym pusty
+    plik jest uczciwy: nic terminowego nie czeka."""
     wynik = inicjacja.zaloz_podmiot(
         tmp_path / "spolka",
         kontekst=kontekst_testowy("założenie podmiotu", nip=NIP_TESTOWY_SPOLKA),
@@ -284,21 +285,8 @@ def test_spolka_dostaje_jpk_bez_dra_ani_pit36l(tmp_path: Path) -> None:
         terminy = uslugi_kalendarz.terminy_w_okresie(cfg, conn, _OD, _DO)
     finally:
         conn.close()
-    assert [t.opis for t in terminy] == [
-        terminarz_model.REGULA_JPK_VAT[1],
-        terminarz_model.REGULA_JPK_VAT[1],
-        terminarz_model.REGULA_JPK_VAT[1],
-        terminarz_model.REGULA_JPK_VAT[1],
-        "Koniec wyjątku faktur poza KSeF (art. 145m ustawy o VAT)",
-    ]
-    assert "czynnym podatnikiem VAT" in terminy[0].opis
-    assert [t.data for t in terminy] == [
-        date(2026, 9, 25),
-        date(2026, 10, 26),
-        date(2026, 11, 25),
-        date(2026, 12, 28),
-        date(2026, 12, 31),
-    ]
+    # `terminy_w_okresie` zwraca krotkę (`tuple[Termin, ...]`), więc pusty wynik to `()`.
+    assert terminy == ()
 
 
 def test_opis_wyniku_ma_okres_liczbe_sciezke_i_skrot() -> None:

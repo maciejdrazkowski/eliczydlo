@@ -1907,7 +1907,7 @@ def _kwoty_vat_wg_metody(
       o wpłacie kwartalnej;
     - `None` (metody nie wolno wybrać): kwota `None` z powodem, co
       uzupełnić — nigdy miesięczna liczba wpisana kwartalnikowi."""
-    if podatki_profil.jpk_dotyczy_okresu(conn, okres, cfg.data_rozpoczecia) is False:
+    if podatki_profil.jpk_dotyczy_okresu(cfg, conn, okres, cfg.data_rozpoczecia) is False:
         return (
             Decimal("0"),
             Decimal("0"),
@@ -2298,7 +2298,7 @@ def _pozycja_jpk(
     V7M, a metody nieustalonej (`None` tri-stanu) nie wolno prezentować
     jako żadnej z nich — wiersz jest odmowny z komunikatem, co uzupełnić
     (reguła twarda 5: nie zgadujemy, że miesięczna)."""
-    dotyczy = podatki_profil.jpk_dotyczy_okresu(conn, okres, cfg.data_rozpoczecia)
+    dotyczy = podatki_profil.jpk_dotyczy_okresu(cfg, conn, okres, cfg.data_rozpoczecia)
     metoda = podatki_profil.jpk_kwartalny(conn, okres, cfg.data_rozpoczecia)
     if dotyczy is False:
         return PozycjaWysylki(
@@ -2490,7 +2490,7 @@ def _informacja_vat(
     nieustalona metoda nie dostają nic: metoda `None` ma własną pozycję VAT
     z powodem. Ostrzeżenie o 12 miesiącach od rejestracji (art. 99 ust. 3a
     pkt 1 ustawy o VAT) dochodzi dla kwartalnika w każdym jego miesiącu."""
-    if podatki_profil.jpk_dotyczy_okresu(conn, okres, cfg.data_rozpoczecia) is False:
+    if podatki_profil.jpk_dotyczy_okresu(cfg, conn, okres, cfg.data_rozpoczecia) is False:
         return (podatki_profil.TEKST_VAT_NIE_DOTYCZY,)
     if podatki_profil.jpk_kwartalny(conn, okres, cfg.data_rozpoczecia) is not True:
         return ()
@@ -2688,7 +2688,7 @@ def _zobowiazanie_vat(
     (metody nie wolno wybrać) dostaje `_KWOTA_NIEZNANA` i tytuł-zdanie o
     tym, co uzupełnić — nigdy miesięczną liczbę ani tytuł „JPK-V7M
     RRmm" sklejony z założenia."""
-    if podatki_profil.jpk_dotyczy_okresu(conn, okres, cfg.data_rozpoczecia) is False:
+    if podatki_profil.jpk_dotyczy_okresu(cfg, conn, okres, cfg.data_rozpoczecia) is False:
         rok = int(okres[:4])
         miesiac = int(okres[5:7])
         ostatni = date(rok, miesiac, calendar.monthrange(rok, miesiac)[1])

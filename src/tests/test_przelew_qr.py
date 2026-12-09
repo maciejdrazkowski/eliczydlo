@@ -69,7 +69,7 @@ def _config(
         "[podatnik]\n"
         'imie = "Jan"\nnazwisko = "Kowalski"\n'
         'data_urodzenia = "1990-01-01"\nemail = "test@example.com"\n'
-        "[dzialalnosc]\ndata_rozpoczecia = 2026-07-14\n"
+        "[dzialalnosc]\ndata_rozpoczecia = 2026-07-14\nstatus_vat = 'czynny'\n"
         '[sciezki]\nbaza_danych = "dane/k.db"\neksport = "dane/eksport"\n'
         'biezace = "biezace"\n'
         f'[jpk]\nkod_urzedu_skarbowego = "{kod_urzedu_skarbowego}"\n'

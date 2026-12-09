@@ -274,7 +274,7 @@ def generuj(
 
     if (
         rodzaj == wplaty.RODZAJ_VAT
-        and podatki_profil.jpk_dotyczy_okresu(conn, okres, cfg.data_rozpoczecia) is False
+        and podatki_profil.jpk_dotyczy_okresu(cfg, conn, okres, cfg.data_rozpoczecia) is False
     ):
         raise PodatkiError(
             f"{podatki_profil.TEKST_VAT_NIE_DOTYCZY} Za {okres} nie ma czego "

@@ -331,7 +331,7 @@ def test_jpk_kwartalny_dzien_nieczynny_nie_dokleda_metody(conn):
     assert profil.jpk_kwartalny(conn, "2026-08", _OD_DZIALALNOSCI) is True
 
 
-def test_okres_przed_dzialalnoscia_vat_nie_dotyczy_a_metody_nie_ma(conn):
+def test_okres_przed_dzialalnoscia_vat_nie_dotyczy_a_metody_nie_ma(tmp_path, conn):
     """Okres całkiem przed rozpoczęciem działalności (od 15.08): lipiec
     kończy się 31.07, więc podatnik jeszcze nie istniał —
     `jpk_dotyczy_okresu` daje `False` (VAT nie dotyczy), a `jpk_kwartalny`
@@ -339,12 +339,13 @@ def test_okres_przed_dzialalnoscia_vat_nie_dotyczy_a_metody_nie_ma(conn):
     bez tej gałęzi para dni się odwraca (pierwszy po ostatnim) i czynny
     profil od 15.08 dawał dla lipca „czynny”, czyli metodę sprzed
     działalności. Miesiąc rejestracji obejmuje cały miesiąc (True)."""
+    cfg = _cfg(tmp_path, status_vat="czynny")
     _zapisz(conn, obowiazuje_od=date(2026, 8, 15), status_vat="czynny",
             czestotliwosc_jpk="kwartalna")
 
-    assert profil.jpk_dotyczy_okresu(conn, "2026-08", date(2026, 8, 15)) is True
-    assert profil.jpk_dotyczy_okresu(conn, "2026-07", date(2026, 8, 15)) is False
-    assert profil.jpk_dotyczy_okresu(conn, "2026-06", date(2026, 8, 15)) is False
+    assert profil.jpk_dotyczy_okresu(cfg, conn, "2026-08", date(2026, 8, 15)) is True
+    assert profil.jpk_dotyczy_okresu(cfg, conn, "2026-07", date(2026, 8, 15)) is False
+    assert profil.jpk_dotyczy_okresu(cfg, conn, "2026-06", date(2026, 8, 15)) is False
     assert profil.jpk_kwartalny(conn, "2026-07", date(2026, 8, 15)) is None
 
 # --- czynny_w_okresie: granice okresu, pierwszy i ostatni dzień włącznie ---
@@ -372,10 +373,12 @@ def test_rejestracja_31_dnia_miesiaca_daje_czynnosc_w_tym_miesiacu(tmp_path, con
     _zaplanuj(conn, obowiazuje_od=date(2026, 10, 31), status_vat="czynny")
 
     caly_pazdziernik = profil.czynny_w_okresie(
-        cfg, conn, pierwszy_dzien=date(2026, 10, 1), ostatni_dzien=date(2026, 10, 31)
+        cfg, conn, pierwszy_dzien=date(2026, 10, 1), ostatni_dzien=date(2026, 10, 31),
+        od_dzialalnosci=date(2026, 1, 1),
     )
     do_30_pazdziernika = profil.czynny_w_okresie(
-        cfg, conn, pierwszy_dzien=date(2026, 10, 1), ostatni_dzien=date(2026, 10, 30)
+        cfg, conn, pierwszy_dzien=date(2026, 10, 1), ostatni_dzien=date(2026, 10, 30),
+        od_dzialalnosci=date(2026, 1, 1),
     )
 
     assert caly_pazdziernik is True
@@ -390,10 +393,12 @@ def test_wyrejestrowanie_1_dnia_miesiaca_zostawia_czynnosc_poprzedniego(tmp_path
     _zaplanuj(conn, obowiazuje_od=date(2026, 11, 1), status_vat="niezarejestrowany")
 
     pazdziernik = profil.czynny_w_okresie(
-        cfg, conn, pierwszy_dzien=date(2026, 10, 1), ostatni_dzien=date(2026, 10, 31)
+        cfg, conn, pierwszy_dzien=date(2026, 10, 1), ostatni_dzien=date(2026, 10, 31),
+        od_dzialalnosci=date(2026, 1, 1),
     )
     listopad = profil.czynny_w_okresie(
-        cfg, conn, pierwszy_dzien=date(2026, 11, 1), ostatni_dzien=date(2026, 11, 30)
+        cfg, conn, pierwszy_dzien=date(2026, 11, 1), ostatni_dzien=date(2026, 11, 30),
+        od_dzialalnosci=date(2026, 1, 1),
     )
 
     assert pazdziernik is True
@@ -410,10 +415,12 @@ def test_czynny_tylko_pierwszego_dnia_okresu_liczy_sie_w_okresie(tmp_path, conn)
     _zaplanuj(conn, obowiazuje_od=date(2026, 10, 2), status_vat="niezarejestrowany")
 
     od_pierwszego = profil.czynny_w_okresie(
-        cfg, conn, pierwszy_dzien=date(2026, 10, 1), ostatni_dzien=date(2026, 10, 31)
+        cfg, conn, pierwszy_dzien=date(2026, 10, 1), ostatni_dzien=date(2026, 10, 31),
+        od_dzialalnosci=date(2026, 1, 1),
     )
     od_drugiego = profil.czynny_w_okresie(
-        cfg, conn, pierwszy_dzien=date(2026, 10, 2), ostatni_dzien=date(2026, 10, 31)
+        cfg, conn, pierwszy_dzien=date(2026, 10, 2), ostatni_dzien=date(2026, 10, 31),
+        od_dzialalnosci=date(2026, 1, 1),
     )
 
     assert od_pierwszego is True
@@ -428,7 +435,64 @@ def test_okres_przed_pierwszym_profilem_liczy_status_z_configu(tmp_path, conn, s
     _zapisz(conn, obowiazuje_od=date(2026, 10, 1), status_vat="niezarejestrowany")
 
     czynny = profil.czynny_w_okresie(
-        cfg, conn, pierwszy_dzien=date(2026, 8, 1), ostatni_dzien=date(2026, 8, 31)
+        cfg, conn, pierwszy_dzien=date(2026, 8, 1), ostatni_dzien=date(2026, 8, 31),
+        od_dzialalnosci=date(2026, 1, 1),
     )
 
     assert czynny is oczekiwany
+
+
+def test_przypadek_z_kontroli_czynny_wtrakcie_okresu_ma_jedna_odpowiedz(tmp_path, conn):
+    """Przypadek z KONTROLA-podsumowanie-miesiaca-4 (MEDIUM): firma czynna
+    tylko 5.10 do 20.10 (`zaplanuj_zmiane` dwa razy). Oba miejsca na jednym
+    predykacie dostają tę samą odpowiedź `True` — wcześniejszy rozjazd
+    (`czynny_w_okresie` True, `jpk_dotyczy_okresu` False) nie wraca."""
+    cfg = _cfg(tmp_path, status_vat="niezarejestrowany")
+    _zapisz(conn, obowiazuje_od=date(2026, 10, 5), status_vat="czynny")
+    _zaplanuj(conn, obowiazuje_od=date(2026, 10, 21), status_vat="niezarejestrowany")
+
+    czynny = profil.czynny_w_okresie(
+        cfg, conn, pierwszy_dzien=date(2026, 10, 1), ostatni_dzien=date(2026, 10, 31),
+        od_dzialalnosci=date(2026, 1, 1),
+    )
+
+    assert czynny is True
+    assert profil.jpk_dotyczy_okresu(cfg, conn, "2026-10", date(2026, 1, 1)) is True
+
+
+def test_okres_mieszany_bez_dnia_czynnego_daje_none(tmp_path, conn):
+    """Okres mieszany (część dni przed pierwszym profilem, część z profilem
+    nieczynnym) i żaden dzień czynny: `None` — program nie dokłada do dni,
+    które profil już opisuje, statusu z configu „na dziś" (tri-stan)."""
+    cfg = _cfg(tmp_path, status_vat="czynny")
+    _zapisz(conn, obowiazuje_od=date(2026, 8, 15), status_vat="niezarejestrowany")
+
+    czynny = profil.czynny_w_okresie(
+        cfg, conn, pierwszy_dzien=date(2026, 8, 1), ostatni_dzien=date(2026, 8, 31),
+        od_dzialalnosci=date(2026, 1, 1),
+    )
+
+    assert czynny is None
+    assert profil.jpk_dotyczy_okresu(cfg, conn, "2026-08", date(2026, 1, 1)) is None
+
+
+def test_miesiac_startu_nie_czyta_configu_przed_rozpoczeciem(tmp_path, conn):
+    """Miesiąc startu (LOW 1 tej samej kontroli): profil od rozpoczęcia mówi
+    „niezarejestrowany", a config jeszcze „czynny" — dni przed rozpoczęciem
+    działalności nie czytają configu, więc sierpień nie dostaje VAT-u z
+    configu, choć bez przycięcia pierwszego dnia dostawał."""
+    cfg = _cfg(tmp_path, status_vat="czynny")
+    _zapisz(conn, obowiazuje_od=date(2026, 8, 15), status_vat="niezarejestrowany")
+
+    czynny = profil.czynny_w_okresie(
+        cfg, conn, pierwszy_dzien=date(2026, 8, 1), ostatni_dzien=date(2026, 8, 31),
+        od_dzialalnosci=date(2026, 8, 15),
+    )
+
+    assert czynny is False
+    assert profil.jpk_dotyczy_okresu(cfg, conn, "2026-08", date(2026, 8, 15)) is False
+    # Lipiec — cały okres sprzed działalności.
+    assert profil.czynny_w_okresie(
+        cfg, conn, pierwszy_dzien=date(2026, 7, 1), ostatni_dzien=date(2026, 7, 31),
+        od_dzialalnosci=date(2026, 8, 15),
+    ) is False

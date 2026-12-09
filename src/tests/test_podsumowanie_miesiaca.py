@@ -904,6 +904,91 @@ def test_utrata_zwolnienia_w_roku_zostawia_pozycje_vat(tmp_path: Path):
     )
 
 
+def _faktura_pozycja(
+    conn: sqlite3.Connection, *, numer: str, data: str, stawka: str, netto: str, vat: str
+) -> None:
+    """Faktura sprzedaży z jedną pozycją o podanej stawce i kwocie VAT, zasilona
+    do rejestru. Kwoty wpisuje test, nie liczy ich helper."""
+    faktura_id = _dodaj_fakture_sprzedazy(
+        conn, numer=numer, data=data, pozycje=((stawka, netto, vat),)
+    )
+    rv.zasilanie_sprzedaz(conn, faktura_id)
+
+
+def _podsumuj_utrate_sierpnia(tmp_path: Path, faktury: tuple[tuple[str, str, str, str, str], ...]):
+    """Profil zwolniony od 1.01.2026 (limit 240 000 zł), faktury sierpnia z rejestru,
+    zwraca pozycję VAT okresu (`ZobowiazanieDoZaplaty` z nazwą „VAT”)."""
+    _ustaw_config(tmp_path)
+    cfg = core_config.wczytaj(sciezka_config=str(tmp_path / "config.toml"))
+    conn = db.polacz(tmp_path / "dane" / "k.db")
+    try:
+        db.migruj(conn)
+        zasiej_zbieg_tytulow(conn)
+        oznacz_podmiot(conn)
+        podatki_profil.zapisz(
+            conn,
+            obowiazuje_od=date(2026, 1, 1),
+            forma_opodatkowania="liniowy",
+            status_vat="zwolniony",
+            czestotliwosc_jpk="miesieczna",
+            kod_urzedu_skarbowego="0202",
+            nazwa_urzedu="Urząd Skarbowy W Bolesławcu",
+            adres_urzedu="ul. Testowa 1",
+        )
+        for numer, data, stawka, netto, vat in faktury:
+            _faktura_pozycja(conn, numer=numer, data=data, stawka=stawka, netto=netto, vat=vat)
+        dane = podsumowanie.dane_podsumowania(cfg, conn, OKRES, dzisiaj=date(2026, 9, 1))
+    finally:
+        conn.close()
+    pozycje = [p for p in dane.zobowiazania if p.nazwa == "VAT"]
+    assert len(pozycje) == 1
+    return pozycje[0]
+
+
+def test_utrata_w_miesiacu_zw_przed_przekroczeniem_daje_zero_vat(tmp_path: Path):
+    """Skutek art. 113 ust. 5 (Dz.U. 2026 poz. 1263): „Jeżeli wartość sprzedaży
+    zwolnionej od podatku na podstawie ust. 1 przekroczy kwotę, o której mowa w
+    ust. 1, zwolnienie traci moc począwszy od czynności, którą przekroczono tę
+    kwotę.” Sprzedaż przed tą czynnością jest zwolniona, więc w rejestrze ma
+    stawkę „zw” (tylko podstawa, VAT 0) i nie wnosi nic do pozycji VAT.
+
+    Liczby ręcznie: 01.08 zw 200 000,00 zł netto (suma 200 000 ≤ 240 000, zwolnione);
+    05.08 23% netto 50 000,00 zł, VAT 11 500,00 zł (suma 250 000 > 240 000, to
+    dokument przekraczający). Pozycja VAT = 11 500 zł: VAT tylko z dokumentu
+    przekraczającego, zero z zw."""
+    pozycja = _podsumuj_utrate_sierpnia(
+        tmp_path,
+        (
+            ("FV/2026/1", "2026-08-01", "zw", "200000.00", "0.00"),
+            ("FV/2026/2", "2026-08-05", "23", "50000.00", "11500.00"),
+        ),
+    )
+    assert pozycja.kwota == Decimal("11500")
+
+
+def test_utrata_w_miesiacu_wykazany_vat_przed_przekroczeniem_zostaje(tmp_path: Path):
+    """Skutek art. 108 ust. 1 (Dz.U. 2026 poz. 1263): „W przypadku gdy osoba
+    prawna, jednostka organizacyjna niemająca osobowości prawnej lub osoba
+    fizyczna wystawi fakturę, w której wykaże kwotę podatku, jest obowiązana do
+    jego zapłaty.” Faktura sprzedaży z wykazanym VAT wystawiona PRZED
+    przekroczeniem w tym samym miesiącu zostaje w pozycji VAT w pełnej kwocie:
+    art. 113 ust. 5 zwalnia z VAT, nie zabiera już wykazanego podatku.
+
+    Liczby ręcznie: 01.08 23% netto 50 000,00 zł, VAT 11 500,00 zł (suma 50 000);
+    03.08 zw 100 000,00 zł (suma 150 000, zwolnione); 05.08 23% netto 100 000,00 zł,
+    VAT 23 000,00 zł (suma 250 000 > 240 000, dokument przekraczający).
+    Pozycja VAT = 11 500 + 23 000 = 34 500 zł."""
+    pozycja = _podsumuj_utrate_sierpnia(
+        tmp_path,
+        (
+            ("FV/2026/1", "2026-08-01", "23", "50000.00", "11500.00"),
+            ("FV/2026/2", "2026-08-03", "zw", "100000.00", "0.00"),
+            ("FV/2026/3", "2026-08-05", "23", "100000.00", "23000.00"),
+        ),
+    )
+    assert pozycja.kwota == Decimal("34500")
+
+
 def test_nieustalony_status_konca_okresu_daje_zdanie_niepewnosci_i_zostawia_vat(tmp_path: Path):
     """Config mówi „czynny", profilów brak, a sprzedaż rejestru przekroczyła
     limit 5 sierpnia: program nie wie, czym firma była 31 sierpnia, więc
@@ -958,6 +1043,37 @@ def test_okres_przed_pierwszym_profilem_bierze_status_z_configu(tmp_path: Path):
 
     assert "VAT" in [p.nazwa for p in sierpien.zobowiazania]
     assert not any(u.startswith(("VAT nie dotyczy", "Pozycji VAT")) for u in sierpien.uwagi)
+
+
+def test_okres_czesciowo_bez_profilu_daje_zdanie_o_nieustalonym_vat(tmp_path: Path):
+    """Config „czynny", profil niezarejestrowany od 15.08: sierpień jest
+    częściowo bez profilu, więc `czynny_w_okresie` daje `None` — podsumowanie
+    dopisuje zdanie `TEKST_VAT_NIEUSTALONY` i nie dotyka zobowiązań: nie
+    zdejmuje pozycji VAT (kwota nieznana), ani jej nie wymyśla."""
+    _ustaw_config(tmp_path)
+    cfg = core_config.wczytaj(sciezka_config=str(tmp_path / "config.toml"))
+    conn = db.polacz(tmp_path / "dane" / "k.db")
+    try:
+        db.migruj(conn)
+        zasiej_zbieg_tytulow(conn)
+        oznacz_podmiot(conn)
+        podatki_profil.zapisz(
+            conn,
+            obowiazuje_od=date(2026, 8, 15),
+            forma_opodatkowania="liniowy",
+            status_vat="niezarejestrowany",
+            czestotliwosc_jpk="miesieczna",
+            kod_urzedu_skarbowego="0202",
+            nazwa_urzedu="Urząd Skarbowy W Bolesławcu",
+            adres_urzedu="ul. Testowa 1",
+        )
+        _wpis(conn, okres="2026-08", przychod="800.00")
+        sierpien = podsumowanie.dane_podsumowania(cfg, conn, "2026-08", dzisiaj=date(2026, 12, 7))
+    finally:
+        conn.close()
+
+    assert any(u.startswith("Stan VAT w tym okresie") for u in sierpien.uwagi)
+    assert "VAT" in [p.nazwa for p in sierpien.zobowiazania]
 
 
 def test_otwarte_wczesniejsze_miesiace_rosnaco_w_polu_i_w_zdaniu(tmp_path: Path):

@@ -1184,7 +1184,7 @@ def dane_platnosci(
     # kwartału). `None` = metody z profilu wybrać się nie da — kwota
     # zostaje nieznana z powodem (reguła twarda 5), nigdy miesięczną liczbą
     # wpisaną kwartalnikowi.
-    dotyczy = podatki_profil.jpk_dotyczy_okresu(conn, okres, cfg.data_rozpoczecia)
+    dotyczy = podatki_profil.jpk_dotyczy_okresu(cfg, conn, okres, cfg.data_rozpoczecia)
     metoda = podatki_profil.jpk_kwartalny(conn, okres, cfg.data_rozpoczecia)
     miesiac_3_kwartalu = metoda is True and int(okres[5:7]) % 3 == 0
 

@@ -599,9 +599,9 @@ def test_bez_okresu_obrotowego_jedna_pozycja_ostrzegawcza(
     assert [p for p in pozycje if p.termin is not None and "CIT-8" in p.tytul] == []
     # Żadnej DATY zaliczki CIT — ani jednej pozycji z terminem.
     assert [p for p in pozycje if "Zaliczka CIT" in p.tytul and p.termin is not None] == []
-    # Termin JPK_V7 zostaje: jest wspólny obu formom prawnym i liczy się
-    # z kalendarza, a nie z okresu obrotowego.
-    assert any("JPK_V7" in p.tytul for p in pozycje), [p.tytul for p in pozycje]
+    # Żadnego terminu JPK_V7: config startu mówi „niezarejestrowany", więc
+    # VAT nie dotyczy i reguły z kalendarza nie ma (`_reguly_jpk`).
+    assert not any("JPK_V7" in p.tytul for p in pozycje), [p.tytul for p in pozycje]
 
 
 # ---------------------------------------------------------------------

@@ -2565,7 +2565,7 @@ def stan_metody_jpk(
     nie ma JPK ani wpłaty VAT i ekran mówi to wprost, bez prośby o profil).
     Czyta `podatki.profil.jpk_dotyczy_okresu` i `jpk_kwartalny`. Odczyt, niczego
     nie zapisuje."""
-    if podatki_profil.jpk_dotyczy_okresu(conn, okres, cfg.data_rozpoczecia) is False:
+    if podatki_profil.jpk_dotyczy_okresu(cfg, conn, okres, cfg.data_rozpoczecia) is False:
         return "nie_dotyczy"
     metoda = podatki_profil.jpk_kwartalny(conn, okres, cfg.data_rozpoczecia)
     if metoda is None:
