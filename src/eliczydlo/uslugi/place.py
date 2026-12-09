@@ -26,10 +26,11 @@ from eliczydlo.bledy import NieprawidloweDaneError
 from eliczydlo.core import dziennik
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core.kontekst import Kontekst
-from eliczydlo.core.kwoty import parsuj_kwote
+from eliczydlo.core.kwoty import formatuj_kwote, parsuj_kwote
 from eliczydlo.core.transakcja import transakcja
 from eliczydlo.kpir import model as kpir_model
 from eliczydlo.ksiegi import dziennik as ksiegi_dziennik
+from eliczydlo.ksiegi import model as ksiegi_model
 from eliczydlo.ksiegi.dziennik import PozycjaDekretu
 from eliczydlo.ksiegi.model import Strona
 from eliczydlo.place import kartoteka
@@ -48,8 +49,11 @@ from eliczydlo.podatki import pit11 as podatki_pit11
 from eliczydlo.podatki import ubezpieczenie as podatki_ubezpieczenie
 from eliczydlo.podatki import urzedy
 from eliczydlo.podatki import wplaty as podatki_wplaty
+from eliczydlo.terminarz import model as terminarz_model
+from eliczydlo.uslugi import cit as uslugi_cit
 from eliczydlo.uslugi import ksiegi_dokumenty
 from eliczydlo.uslugi import zamkniecie_okresu
+from eliczydlo.uslugi import zus as uslugi_zus
 from eliczydlo.uslugi import zlozenia as uslugi_zlozenia
 from eliczydlo.uslugi.wejscie import operacja
 
@@ -1504,6 +1508,84 @@ def zaksieguj_liste_plac(
         )
 
 
+@dataclass(frozen=True)
+class WynikWplatyPlatnika:
+    """Wynik zapisu wpłaty składek płatnika. `kpir_wpis_id` jest tylko wtedy, gdy JDG
+    ujął kol. 15 przy tej wpłacie; `komunikat` mówi, co program zrobił, a czego nie."""
+
+    wplata_id: int
+    kpir_wpis_id: int | None
+    komunikat: str
+
+
+#: Podstawa nkup spółki za składki płatnika niezapłacone w terminie: art. 15 ust. 4h
+#: ustawy o CIT (uchybienie terminowi) i art. 16 ust. 1 pkt 57a oraz ust. 7d.
+PODSTAWA_NKUP_SKLADEK = (
+    "art. 15 ust. 4h i art. 16 ust. 1 pkt 57a oraz ust. 7d ustawy o CIT "
+    "(składki płatnika nieopłacone w terminie z art. 47 u.s.u.s.)"
+)
+
+
+def _listy_dra(conn: sqlite3.Connection, okres: str) -> list[ListaPlac]:
+    """Zatwierdzone listy z wypłatą w `okres`: to one tworzą DRA za ten okres."""
+    return [
+        lista
+        for lista in lista_plac.lista_list(conn)
+        if lista.data_wyplaty.strftime("%Y-%m") == okres
+        and lista.status == STATUS_ZATWIERDZONA
+    ]
+
+
+def _termin_dra(cfg: Konfiguracja, okres: str) -> date:
+    """Termin DRA za `okres` z reguły formy prawnej (art. 47 ust. 1 u.s.u.s.), po
+    przesunięciu na dzień roboczy, tak jak w `terminarz`."""
+    rok, miesiac = int(okres[:4]), int(okres[5:7])
+    for okres_terminu, termin in terminarz_model.wystapienia(
+        date(rok, miesiac, 1), date(rok + 1, 2, 28), uslugi_zus.regula_dra_terminu(cfg)
+    ):
+        if okres_terminu == okres:
+            return termin.data
+    raise NieprawidloweDaneError(f"Nie da się ustalić terminu DRA za {okres}.", kod="place.termin")
+
+
+def _wplaty_skladek(
+    conn: sqlite3.Connection, okres: str
+) -> list[tuple[Decimal, date, int | None]]:
+    """Wpłaty składek płatnika za `okres`: (kwota, data, kpir_wpis_id)."""
+    return [
+        (Decimal(kwota), date.fromisoformat(data), kpir)
+        for kwota, data, kpir in conn.execute(
+            "SELECT kwota, data_wplaty, kpir_wpis_id FROM wplata WHERE rodzaj = ? AND okres = ?",
+            (podatki_wplaty.RODZAJ_SKLADKI_ZUS_PLATNIKA, okres),
+        ).fetchall()
+    ]
+
+
+def _zaplacono_do_terminu(
+    wplaty: list[tuple[Decimal, date, int | None]], termin: date
+) -> Decimal:
+    return sum((kwota for kwota, data, _ in wplaty if data <= termin), Decimal("0"))
+
+
+def _skladki_platnika_listy(conn: sqlite3.Connection, listy: list[ListaPlac]) -> Decimal:
+    """Składki płatnika z pozycji list: E_p, R_p, W, FP+FS i FGŚP. Składek ubezpieczonego
+    i zdrowotnej tu nie ma: nie są kosztem płatnika, więc nie wchodzą do kol. 15."""
+    return sum(
+        (
+            _suma(
+                lista_plac.pozycje_listy(conn, lista.id),
+                lambda p: p.emerytalne_platnika
+                + p.rentowe_platnika
+                + p.wypadkowe_platnika
+                + p.fp_fs
+                + p.fgsp,
+            )
+            for lista in listy
+        ),
+        Decimal("0"),
+    )
+
+
 def zaplac_skladki_platnika(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,
@@ -1512,19 +1594,28 @@ def zaplac_skladki_platnika(
     okres: str,
     data_tekst: str,
     kwota_tekst: str,
-) -> int:
+) -> WynikWplatyPlatnika:
     """Wpłata składek płatnika za DRA `okres` (miesiąc wypłaty list) na rachunek
-    składkowy ZUS. Zwraca `id` wpłaty.
+    składkowy ZUS. Zwraca id wpłaty, id wpisu KPiR (jeśli powstał) i komunikat.
 
     Spółka: dekret Wn 225 / Ma 130 z dniem wpłaty, zapisany w tej samej transakcji co
     wpłata. Zobowiązanie wobec ZUS zamyka się tym zapisem; koszt składek jest już w
-    dekrecie listy (Wn 404, Wn 405) w miesiącu należności.
+    dekrecie listy (Wn 404, Wn 405) w miesiącu należności. Wpłata po terminie, która
+    domyka należne, odwraca nkup tej DRA (jeśli został ujęty) w dniu wpłaty
+    (art. 15 ust. 4h i art. 16 ust. 1 pkt 57a ustawy o CIT).
 
-    JDG: sama ewidencja wpłaty w rejestrze wpłat. Wpis KPiR kol. 15 ze składkami
-    płatnika to osobny krok, którego ta funkcja nie wykonuje, więc KPiR się nie zmienia.
+    JDG: wpłata trafia do rejestru wpłat. Kol. 15 ze składkami płatnika powstaje:
+    - w miesiącu należności, gdy wpłaty do terminu DRA pokrywają całe należne
+      (art. 22 ust. 6bb ustawy o PIT, zdanie pierwsze);
+    - w miesiącu wpłaty, gdy do terminu nic nie wpłacono, a wpłaty po terminie domykają
+      całe należne (art. 22 ust. 6bb zdanie drugie w zw. z art. 23 ust. 1 pkt 55a: składka
+      zapłacona po terminie nie jest już nieopłacona). Że koszt wchodzi w dniu zapłaty, to
+      wykładnia (art. 22 ust. 5c: „w dacie ich poniesienia”), a nie dosłowne brzmienie przepisu.
+    Częściowa zapłata nie daje wpisu: program nie wie, która część składek jest opłacona.
 
-    Odmowy przed jakimkolwiek zapisem: zły okres, zła data, kwota niedodatnia albo
-    zamknięty miesiąc wpłaty w spółce."""
+    Odmowy przed jakimkolwiek zapisem: zły okres, zła data, kwota niedodatnia, zamknięty
+    miesiąc wpłaty w spółce, a w JDG także brak możliwości policzenia należnego DRA przy
+    zatwierdzonych listach (program nie zgaduje należnego)."""
     podatki_wplaty.sprawdz_okres(okres)
     data = podatki_wplaty.parsuj_date_wplaty(data_tekst)
     kwota = parsuj_kwote(kwota_tekst)
@@ -1534,14 +1625,7 @@ def zaplac_skladki_platnika(
         )
     opis = f"Wpłata składek ZUS płatnika za {okres}"
     if not ksiegi_dokumenty.prowadzi_ksiegi_handlowe(cfg):
-        with operacja(conn, kontekst), transakcja(conn):
-            return podatki_wplaty.zapisz(
-                conn,
-                rodzaj=podatki_wplaty.RODZAJ_SKLADKI_ZUS_PLATNIKA,
-                data_wplaty=data,
-                okres=okres,
-                kwota=kwota,
-            )
+        return _zaplac_skladki_jdg(cfg, conn, kontekst=kontekst, okres=okres, data=data, kwota=kwota)
     miesiac = data.strftime("%Y-%m")
     if zamkniecie_okresu.czy_miesiac_zamkniety(cfg, conn, miesiac):
         raise NieprawidloweDaneError(
@@ -1560,7 +1644,7 @@ def zaplac_skladki_platnika(
                 PozycjaDekretu(konto_numer="130", strona="Ma", kwota=kwota, opis=opis),
             ],
         )
-        return podatki_wplaty.zapisz(
+        wplata_id = podatki_wplaty.zapisz(
             conn,
             rodzaj=podatki_wplaty.RODZAJ_SKLADKI_ZUS_PLATNIKA,
             data_wplaty=data,
@@ -1568,6 +1652,341 @@ def zaplac_skladki_platnika(
             kwota=kwota,
             dekret_id=dekret_id,
         )
+        odwrocenie_id = _odwroc_nkup_po_wplacie(
+            cfg, conn, kontekst=kontekst, okres=okres, data=data, kwota=kwota
+        )
+    komunikat = f"Wpłata {kwota} zł za DRA {okres} zapisana."
+    if odwrocenie_id is not None:
+        komunikat += (
+            f" Nkup za DRA {okres} odwrócony w dniu wpłaty {data:%d.%m.%Y} "
+            f"({PODSTAWA_ODWROCENIA_NKUP})."
+        )
+    return WynikWplatyPlatnika(wplata_id, None, komunikat)
+
+
+#: Odwrócenie nkup w dniu wpłaty, która domyka należne DRA po terminie. Składka zapłacona
+#: po terminie nie jest już nieopłacona (art. 16 ust. 1 pkt 57a ustawy o CIT, z zastrzeżeniem
+#: art. 15 ust. 4h), więc jej koszt wchodzi w dniu zapłaty, a nkup z końca miesiąca należności
+#: przestaje być potrzebny.
+PODSTAWA_ODWROCENIA_NKUP = (
+    "art. 15 ust. 4h i art. 16 ust. 1 pkt 57a ustawy o CIT (składki płatnika zapłacone po "
+    "terminie z art. 47 u.s.u.s. nie są już nieopłacone)"
+)
+
+
+def _odwroc_nkup_po_wplacie(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    okres: str,
+    data: date,
+    kwota: Decimal,
+) -> int | None:
+    """Odwraca nkup DRA `okres` w dniu wpłaty, która domyka należne wpłacone po terminie.
+    Wpłata jest już w `wplata` (ta sama transakcja), więc suma wpłat zawiera `kwota`.
+    Zwraca id odwrócenia albo `None`: nie ma nkup, wpłata nie domyka należnych albo
+    odwrócenie już jest."""
+    listy = _listy_dra(conn, okres)
+    if not listy:
+        return None
+    termin = _termin_dra(cfg, okres)
+    if data <= termin:
+        return None
+    zaplacono = sum((w for w, _, _ in _wplaty_skladek(conn, okres)), Decimal("0"))
+    nalezne = uslugi_zus.kwota_dra_do_zaplaty(cfg, conn, okres, data)
+    if not ((zaplacono - kwota) < nalezne <= zaplacono):
+        return None
+    nkup = conn.execute(
+        "SELECT kwota_grosze FROM roznica_podatkowa WHERE rodzaj = 'nkup' AND opis LIKE ?",
+        (f"nkup: składki płatnika za % (DRA {okres}) nieopłacone w terminie %",),
+    ).fetchone()
+    if nkup is None:
+        return None
+    juz = conn.execute(
+        "SELECT COUNT(*) FROM roznica_podatkowa WHERE rodzaj = 'koszt_podatkowy_spoza_ksiag' "
+        "AND opis LIKE ?",
+        (f"odwrócenie nkup: %(DRA {okres})%",),
+    ).fetchone()[0]
+    if juz:
+        return None
+    okres_obrotowy = ksiegi_model.okres_dla_daty(conn, data)
+    if okres_obrotowy is None:
+        raise NieprawidloweDaneError(
+            f"Nie ma okresu obrotowego obejmującego {data:%d.%m.%Y}: odwrócenie nkup nie ma "
+            "gdzie wejść.",
+            kod="place.nkup",
+        )
+    return uslugi_cit.zapisz_roznice(
+        conn,
+        kontekst=kontekst,
+        okres_id=okres_obrotowy.id,
+        data_ujecia=data,
+        rodzaj="koszt_podatkowy_spoza_ksiag",
+        kwota=Decimal(nkup[0]) / 100,
+        opis=(
+            f"odwrócenie nkup: składki płatnika za {listy[0].miesiac_naleznosci} "
+            f"(DRA {okres}) zapłacone {data:%d.%m.%Y}"
+        ),
+        podstawa_prawna=PODSTAWA_ODWROCENIA_NKUP,
+    )
+
+
+def _zapisz_wplate_bez_wpisu(
+    conn: sqlite3.Connection,
+    kontekst: Kontekst,
+    *,
+    okres: str,
+    data: date,
+    kwota: Decimal,
+    przyczyna: str,
+) -> WynikWplatyPlatnika:
+    """Wpłata w rejestrze bez wpisu KPiR; `przyczyna` mówi, czemu kol. 15 nie powstaje."""
+    with operacja(conn, kontekst), transakcja(conn):
+        wplata_id = podatki_wplaty.zapisz(
+            conn,
+            rodzaj=podatki_wplaty.RODZAJ_SKLADKI_ZUS_PLATNIKA,
+            data_wplaty=data,
+            okres=okres,
+            kwota=kwota,
+        )
+    return WynikWplatyPlatnika(
+        wplata_id,
+        None,
+        f"Wpłata {kwota} zł za DRA {okres} zapisana w rejestrze wpłat. Wpis KPiR kol. 15 "
+        f"nie powstaje: {przyczyna}.",
+    )
+
+
+def _zaplac_skladki_jdg(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    okres: str,
+    data: date,
+    kwota: Decimal,
+) -> WynikWplatyPlatnika:
+    listy = _listy_dra(conn, okres)
+    if not listy:
+        with operacja(conn, kontekst), transakcja(conn):
+            wplata_id = podatki_wplaty.zapisz(
+                conn,
+                rodzaj=podatki_wplaty.RODZAJ_SKLADKI_ZUS_PLATNIKA,
+                data_wplaty=data,
+                okres=okres,
+                kwota=kwota,
+            )
+        return WynikWplatyPlatnika(
+            wplata_id,
+            None,
+            f"Wpłata {kwota} zł za DRA {okres} zapisana. Brak zatwierdzonej listy z wypłatą "
+            "w tym miesiącu: nie ma składek płatnika do ujęcia w KPiR.",
+        )
+
+    nalezne = uslugi_zus.kwota_dra_do_zaplaty(cfg, conn, okres, data)
+    termin = _termin_dra(cfg, okres)
+    wplaty = _wplaty_skladek(conn, okres)
+    if any(kpir is not None for _, _, kpir in wplaty):
+        with operacja(conn, kontekst), transakcja(conn):
+            wplata_id = podatki_wplaty.zapisz(
+                conn,
+                rodzaj=podatki_wplaty.RODZAJ_SKLADKI_ZUS_PLATNIKA,
+                data_wplaty=data,
+                okres=okres,
+                kwota=kwota,
+            )
+        return WynikWplatyPlatnika(
+            wplata_id, None, f"Wpłata {kwota} zł za DRA {okres} zapisana. Kol. 15 za ten okres "
+            "już jest w KPiR, drugi wpis nie powstaje."
+        )
+
+    do_terminu = _zaplacono_do_terminu(wplaty, termin) + (
+        kwota if data <= termin else Decimal("0")
+    )
+    zaplacono = sum((w for w, _, _ in wplaty), Decimal("0")) + kwota
+    if data <= termin:
+        if do_terminu < nalezne:
+            return _zapisz_wplate_bez_wpisu(
+                conn,
+                kontekst,
+                okres=okres,
+                data=data,
+                kwota=kwota,
+                przyczyna=(
+                    f"wpłaty do terminu {termin:%d.%m.%Y} pokrywają "
+                    f"{formatuj_kwote(do_terminu)} zł z należnych {formatuj_kwote(nalezne)} zł "
+                    "(art. 22 ust. 6bb zdanie pierwsze ustawy o PIT: składki muszą być "
+                    "opłacone w terminie). Ujęcie w KPiR to decyzja właściciela"
+                ),
+            )
+        miesiac_wpisu = listy[0].miesiac_naleznosci
+        opis = f"Składki płatnika za {miesiac_wpisu} (DRA {okres}, wpłata {data:%d.%m.%Y})"
+    else:
+        if do_terminu > 0:
+            return _zapisz_wplate_bez_wpisu(
+                conn,
+                kontekst,
+                okres=okres,
+                data=data,
+                kwota=kwota,
+                przyczyna=(
+                    f"do terminu {termin:%d.%m.%Y} wpłacono {formatuj_kwote(do_terminu)} zł "
+                    f"z należnych {formatuj_kwote(nalezne)} zł, a program nie wie, która część "
+                    "składek jest opłacona po terminie (art. 22 ust. 6bb zdanie drugie ustawy "
+                    "o PIT). Ujęcie w KPiR to decyzja właściciela"
+                ),
+            )
+        if zaplacono < nalezne:
+            return _zapisz_wplate_bez_wpisu(
+                conn,
+                kontekst,
+                okres=okres,
+                data=data,
+                kwota=kwota,
+                przyczyna=(
+                    f"wpłaty po terminie {termin:%d.%m.%Y} pokrywają "
+                    f"{formatuj_kwote(zaplacono)} zł z należnych {formatuj_kwote(nalezne)} zł, "
+                    "a kol. 15 powstaje dopiero, gdy pokryją całość (art. 22 ust. 6bb zdanie "
+                    "drugie w zw. z art. 23 ust. 1 pkt 55a ustawy o PIT)"
+                ),
+            )
+        miesiac_wpisu = data.strftime("%Y-%m")
+        opis = (
+            f"Składki płatnika za {listy[0].miesiac_naleznosci} (DRA {okres}, "
+            f"wpłata po terminie {data:%d.%m.%Y})"
+        )
+
+    if zamkniecie_okresu.czy_miesiac_zamkniety(cfg, conn, miesiac_wpisu):
+        return _zapisz_wplate_bez_wpisu(
+            conn,
+            kontekst,
+            okres=okres,
+            data=data,
+            kwota=kwota,
+            przyczyna=f"miesiąc {miesiac_wpisu} jest zamknięty, wpis trzeba ująć ręcznie",
+        )
+
+    kol15 = _skladki_platnika_listy(conn, listy)
+    with operacja(conn, kontekst), transakcja(conn):
+        kpir_id = kpir_model.zaksieguj_skladki_platnika_listy(
+            conn,
+            rok=int(miesiac_wpisu[:4]),
+            miesiac=miesiac_wpisu,
+            data_zdarzenia=data,
+            numer_dowodu=f"DRA {okres}",
+            opis=opis,
+            kol15=kol15,
+            zrodlo_id=listy[0].id,
+        )
+        wplata_id = podatki_wplaty.zapisz(
+            conn,
+            rodzaj=podatki_wplaty.RODZAJ_SKLADKI_ZUS_PLATNIKA,
+            data_wplaty=data,
+            okres=okres,
+            kwota=kwota,
+            kpir_wpis_id=kpir_id,
+        )
+    if data <= termin:
+        komunikat = (
+            f"Wpłata {kwota} zł za DRA {okres} zapisana. Wpis KPiR kol. 15 za {miesiac_wpisu}: "
+            f"{formatuj_kwote(kol15)} zł (składki płatnika)."
+        )
+    else:
+        komunikat = (
+            f"Wpłata {kwota} zł za DRA {okres} zapisana po terminie {termin:%d.%m.%Y}. Wpis "
+            f"KPiR kol. 15 za {miesiac_wpisu} (miesiąc wpłaty): {formatuj_kwote(kol15)} zł "
+            "(składki płatnika), art. 22 ust. 6bb zdanie drugie w zw. z art. 23 ust. 1 pkt 55a "
+            "ustawy o PIT."
+        )
+    return WynikWplatyPlatnika(wplata_id, kpir_id, komunikat)
+
+
+def ujmij_nkup_skladek_spolki(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    okres: str,
+    dzisiaj: date,
+) -> int:
+    """Różnica podatkowa nkup spółki za składki płatnika z DRA `okres`, których nie
+    opłacono w terminie. Kwota: składki płatnika z list (E_p, R_p, W, FP+FS, FGŚP).
+    Ujmuje się w dniu ostatnim miesiąca należności, w okresie obrotowym tego dnia
+    (`PODSTAWA_NKUP_SKLADEK`). Zwraca id różnicy.
+
+    Odmowy przed zapisem: JDG (CIT dotyczy spółki), brak listy, termin jeszcze nie minął,
+    składki zapłacone w terminie albo w całości po terminie, częściowa zapłata do terminu (nie wiadomo, która część
+    składek nie została zapłacona), brak okresu obrotowego, już ujęte."""
+    if not ksiegi_dokumenty.prowadzi_ksiegi_handlowe(cfg):
+        raise NieprawidloweDaneError(
+            "nkup składek dotyczy spółki (CIT). JDG rozlicza się w PIT, więc ten wpis nie powstaje.",
+            kod="place.nkup",
+        )
+    listy = _listy_dra(conn, okres)
+    if not listy:
+        raise NieprawidloweDaneError(
+            f"Brak zatwierdzonej listy z wypłatą w {okres}: nie ma składek płatnika do ujęcia.",
+            kod="place.nkup",
+        )
+    termin = _termin_dra(cfg, okres)
+    if dzisiaj <= termin:
+        raise NieprawidloweDaneError(
+            f"Termin DRA za {okres} to {termin:%d.%m.%Y}, jeszcze nie minął: nkup ujmuje się "
+            "po terminie.",
+            kod="place.nkup",
+        )
+    nalezne = uslugi_zus.kwota_dra_do_zaplaty(cfg, conn, okres, dzisiaj)
+    wplaty = _wplaty_skladek(conn, okres)
+    do_terminu = _zaplacono_do_terminu(wplaty, termin)
+    if do_terminu >= nalezne:
+        raise NieprawidloweDaneError(
+            f"Składki za {okres} opłacone w terminie {termin:%d.%m.%Y}: nic do ujęcia.",
+            kod="place.nkup",
+        )
+    if do_terminu > 0:
+        raise NieprawidloweDaneError(
+            f"Do terminu {termin:%d.%m.%Y} wpłacono {formatuj_kwote(do_terminu)} zł z należnych "
+            f"{formatuj_kwote(nalezne)} zł. Program nie wie, która część składek nie została "
+            "opłacona, więc nkup odmówiony. Decyzja właściciela.",
+            kod="place.nkup",
+        )
+    if sum((w for w, _, _ in wplaty), Decimal("0")) >= nalezne:
+        raise NieprawidloweDaneError(
+            f"Składki za {okres} zapłacone po terminie {termin:%d.%m.%Y}: koszt wchodzi w "
+            "miesiącu wpłaty, nkup nie powstaje (art. 15 ust. 4h ustawy o CIT).",
+            kod="place.nkup",
+        )
+    kwota = _skladki_platnika_listy(conn, listy)
+    miesiac = listy[0].miesiac_naleznosci
+    _, ostatni = kartoteka.granice_miesiaca(miesiac)
+    okres_obrotowy = ksiegi_model.okres_dla_daty(conn, ostatni)
+    if okres_obrotowy is None:
+        raise NieprawidloweDaneError(
+            f"Nie ma okresu obrotowego obejmującego {ostatni:%d.%m.%Y}: nkup nie ma gdzie wejść.",
+            kod="place.nkup",
+        )
+    opis = f"nkup: składki płatnika za {miesiac} (DRA {okres}) nieopłacone w terminie {termin:%d.%m.%Y}"
+    juz = conn.execute(
+        "SELECT COUNT(*) FROM roznica_podatkowa WHERE okres_id = ? AND rodzaj = 'nkup' AND opis = ?",
+        (okres_obrotowy.id, opis),
+    ).fetchone()[0]
+    if juz:
+        raise NieprawidloweDaneError(
+            f"nkup za DRA {okres} jest już ujęty w okresie {okres_obrotowy.nazwa}. Ponowne "
+            "ujęcie to odmowa, nie duplikat.",
+            kod="place.nkup",
+        )
+    return uslugi_cit.zapisz_roznice(
+        conn,
+        kontekst=kontekst,
+        okres_id=okres_obrotowy.id,
+        data_ujecia=ostatni,
+        rodzaj="nkup",
+        kwota=kwota,
+        opis=opis,
+        podstawa_prawna=PODSTAWA_NKUP_SKLADEK,
+    )
 
 
 def odczytaj_liste_plac(conn: sqlite3.Connection, lista_id: int) -> ListaPlac | None:

@@ -1,12 +1,34 @@
-"""Wpłata składek płatnika na rachunek składkowy ZUS (`uslugi.place.zaplac_skladki_platnika`).
+"""Wpłaty składek płatnika (`uslugi.place.zaplac_skladki_platnika`), zaległość DRA,
+nkup spółki i kod QR składek płatnika (płace E3c, część 2).
 
-Liczba oczekiwana liczona ręcznie i niezależnie od testowanej funkcji:
-- IX.02 deklaracji DRA za 2026-12 = 3815,67 (plan E3c, kryterium 2; składa się z
-  składek ubezpieczonych 822,60 + 337,80, zdrowotnej 465,97 + 239,60 + 180,00
-  i składek płatnika 1769,70, czyli 1228,80 + 540,90, z list z `test_place_ksiegowanie`).
-  Wpłata tej kwoty zamyka rozrachunek z ZUS: Wn 225 = Ma 130 = 3815,67.
+Liczby oczekiwane liczone ręcznie (nagłówek `test_zus_kedu_platnika.py`), nie odczytane
+z programu:
+- spółka, trzy osoby, lista za 2026-11 wypłacona 2026-12-10, DRA 2026-12:
+  IX.02 = 3815,67; składki płatnika (E_p, R_p, W, FP+FS, FGŚP) 1228,80 (pracownica)
+  + 540,90 (zlecenie i zarząd) = 1769,70.
+- JDG z pracownicą (lista jak wyżej, właściciel 05 10): IX.02 = 4876,67
+  (2359,30 właściciel + 2517,37 pracownica); kol. 15 = 1228,80 (składki płatnika
+  pracownicy: E 585,60 + R 390,00 + W 100,20 + FP+FS 147,00 + FGŚP 6,00).
+- termin DRA 2026-12: spółka 15.01.2027 (art. 47 ust. 1 pkt 3 u.s.u.s.), JDG 20.01.2027
+  (pkt 4).
 
-Dane fikcyjne: NIP testowy z `tests.conftest`, bez prawdziwych danych osób.
+Przepisy (źródło: t.j. Dz.U. 2026 poz. 592 ustawa o PIT, PDF w `/var/tmp/eli-cache`;
+t.j. Dz.U. 2026 poz. 554 ustawa o CIT):
+- art. 22 ust. 6bb PIT, zdanie pierwsze: „…stanowią koszty uzyskania przychodów w miesiącu,
+  za który należności te są należne, pod warunkiem że składki zostaną opłacone w terminie
+  wynikającym z odrębnych przepisów”; zdanie drugie: „W przypadku uchybienia temu terminowi
+  do składek tych stosuje się art. 23 ust. 1 pkt 55a i ust. 3d.”
+- art. 23 ust. 3d PIT: „Przepis ust. 1 pkt 55a stosuje się odpowiednio, z zastrzeżeniem
+  ust. 1 pkt 37 oraz art. 22 ust. 6bb, do składek na Fundusz Pracy, Fundusz
+  Solidarnościowy oraz Fundusz Gwarantowanych Świadczeń Pracowniczych.” Pkt 55a
+  wyłącza z kosztów wyłącznie składki „nieopłacone” do ZUS, więc składka zapłacona po
+  terminie przestaje być nieopłacona. Dzień zapłaty jako dzień poniesienia (art. 22 ust. 5c
+  w zw. z ust. 6) to wykładnia przyjęta decyzją właściciela z 09.12.2026, nie dosłowna norma.
+- art. 15 ust. 4h i art. 16 ust. 1 pkt 57a oraz ust. 7d CIT (t.j. Dz.U. 2026 poz. 554):
+  te same zasady dla spółki; nkup z końca miesiąca należności odwraca się w dniu zapłaty,
+  która domyka należne po terminie.
+
+Dane fikcyjne: NIP testowy z `tests.conftest`, rachunek składkowy z `test_przelew_qr.py`.
 """
 
 from __future__ import annotations
@@ -17,26 +39,39 @@ from pathlib import Path
 
 import pytest
 
-from eliczydlo.bledy import NieprawidloweDaneError
+from eliczydlo.bledy import NieprawidloweDaneError, PodatkiError
 from eliczydlo.core import config as core_config
 from eliczydlo.core import db
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.ksiegi import dziennik as ksiegi_dziennik
+from eliczydlo.kpir import model as kpir_model
 from eliczydlo.podatki import wplaty as podatki_wplaty
 from eliczydlo.uslugi import cit as uslugi_cit
 from eliczydlo.uslugi import inicjacja
 from eliczydlo.uslugi import ksiegi as uslugi_ksiegi
 from eliczydlo.uslugi import place as uslugi_place
+from eliczydlo.uslugi import przelew_qr as uslugi_przelew_qr
+from eliczydlo.uslugi import zaleglosci as uslugi_zaleglosci
 from tests.conftest import NIP_TESTOWY, kontekst_testowy, oznacz_podmiot
+from tests.test_zus_kedu_platnika import (
+    _anna_zatwierdzona,
+    _trzy_osoby_zatwierdzone,
+    _wlasciciel_jdg,
+)
+from tests.test_zus_kedu_platnika import _cfg as _cfg_dra
 
 _START = date(2026, 1, 1)
 _KONIEC = date(2026, 12, 31)
 _SKLADKI_IX_02 = "3815,67"
+_NAZWA_SKROCONA = "PRZYKLAD SP Z O O"
+#: Fikcyjny rachunek składkowy (kontrolna poprawna), jak w `test_przelew_qr.py`.
+_RACHUNEK_ZUS = "74101000712222111111111100"
+_DZIS_PO_TERMINIE_SPOLKI = date(2027, 1, 16)
 
 
 @pytest.fixture
 def spolka(tmp_path: Path):
-    """Spółka z o.o. z okresem obrotowym 2026 i planem kont (jak w `test_place_ksiegowanie`)."""
+    """Spółka z o.o. z okresem obrotowym 2026, planem kont i rachunkiem składkowym ZUS."""
     wynik = inicjacja.zaloz_podmiot(
         tmp_path / "spolka",
         kontekst=kontekst_testowy("założenie spółki"),
@@ -45,11 +80,25 @@ def spolka(tmp_path: Path):
         data_rozpoczecia=_START,
         forma_prawna="sp_zoo",
     )
+    with open(wynik.plik_config, "a", encoding="utf-8") as plik:
+        plik.write(
+            f'\n[zus]\nnazwa_skrocona_platnika = "{_NAZWA_SKROCONA}"\n'
+            f'rachunek_skladkowy = "{_RACHUNEK_ZUS}"\n'
+        )
     cfg = core_config.wczytaj(sciezka_config=wynik.plik_config)
     conn = db.polacz(wynik.sciezka_bazy)
     kontekst = kontekst_testowy("przygotowanie ksiąg")
     uslugi_ksiegi.otworz_okres_obrotowy(
         conn, kontekst=kontekst, nazwa="2026", data_od=_START, data_do=_KONIEC
+    )
+    # Wpłaty za DRA 2026-12 wpadają w styczniu 2027 (termin 15.01 / 20.01): dekret
+    # takiej wpłaty potrzebuje okresu obrotowego, który ją obejmuje.
+    uslugi_ksiegi.otworz_okres_obrotowy(
+        conn,
+        kontekst=kontekst,
+        nazwa="2027",
+        data_od=date(2027, 1, 1),
+        data_do=date(2027, 12, 31),
     )
     uslugi_ksiegi.zasiej_plan_kont(conn, kontekst=kontekst, obowiazuje_od=_START)
     uslugi_ksiegi.ustal_polityke_rachunkowosci(
@@ -79,6 +128,14 @@ def spolka(tmp_path: Path):
 
 
 @pytest.fixture
+def spolka_z_lista(spolka):
+    """Spółka z trzema osobami i zatwierdzoną listą za 2026-11 (wypłata 2026-12-10)."""
+    cfg, conn = spolka
+    _trzy_osoby_zatwierdzone(cfg, conn, kontekst_testowy("lista płac"))
+    return cfg, conn
+
+
+@pytest.fixture
 def jdg(tmp_path: Path):
     cfg = Konfiguracja(
         katalog_glowny=tmp_path,
@@ -97,7 +154,21 @@ def jdg(tmp_path: Path):
     conn.close()
 
 
-def _zaplac(cfg, conn, *, data_tekst: str, kwota_tekst: str) -> int:
+@pytest.fixture
+def jdg_z_pracownica(tmp_path: Path):
+    """JDG z pracownicą (zatwierdzona lista) i właścicielem na pełnym ZUS: DRA 2026-12."""
+    cfg = _cfg_dra(tmp_path, forma="jdg")
+    conn = db.polacz(tmp_path / "jdg.db")
+    db.migruj(conn)
+    oznacz_podmiot(conn)
+    kpir_model.zapisz_remanent_poczatkowy(conn, rok=2026, data_spisu=_START, wartosc=Decimal("0"))
+    _wlasciciel_jdg(conn)
+    _anna_zatwierdzona(cfg, conn, kontekst_testowy("lista płac"))
+    yield cfg, conn
+    conn.close()
+
+
+def _zaplac(cfg, conn, *, data_tekst: str, kwota_tekst: str) -> uslugi_place.WynikWplatyPlatnika:
     return uslugi_place.zaplac_skladki_platnika(
         cfg,
         conn,
@@ -108,15 +179,19 @@ def _zaplac(cfg, conn, *, data_tekst: str, kwota_tekst: str) -> int:
     )
 
 
+def _liczba(conn, zapytanie: str) -> int:
+    return conn.execute(zapytanie).fetchone()[0]
+
+
 def test_wplata_skladek_spolki_zamyka_wn_225_i_ma_130(spolka):
     """Skutek: wiersz wpłaty z rodzajem i dekretem, a dekret zbilansowany: Wn 225 = Ma 130 = 3815,67."""
     cfg, conn = spolka
-    # Data w otwartym okresie obrotowym 2026 (fixture otwiera tylko ten okres).
-    wplata_id = _zaplac(cfg, conn, data_tekst="2026-12-15", kwota_tekst=_SKLADKI_IX_02)
+    wynik = _zaplac(cfg, conn, data_tekst="2026-12-15", kwota_tekst=_SKLADKI_IX_02)
+    assert wynik.kpir_wpis_id is None
 
     rodzaj, data_wplaty, okres, kwota, dekret_id = conn.execute(
         "SELECT rodzaj, data_wplaty, okres, kwota, dekret_id FROM wplata WHERE id = ?",
-        (wplata_id,),
+        (wynik.wplata_id,),
     ).fetchone()
     assert rodzaj == podatki_wplaty.RODZAJ_SKLADKI_ZUS_PLATNIKA
     assert data_wplaty == "2026-12-15"
@@ -131,15 +206,18 @@ def test_wplata_skladek_spolki_zamyka_wn_225_i_ma_130(spolka):
     assert ma == {"130": Decimal("3815.67")}
 
 
-def test_wplata_skladek_jdg_jest_ewidencja_bez_dekretu_i_bez_wpisu_kpir(jdg):
-    """JDG: wiersz wpłaty bez dekretu; KPiR (tabela `kpir_wpis`) nie zmienia się."""
+def test_wplata_skladek_jdg_bez_listy_jest_ewidencja_bez_dekretu_i_bez_wpisu_kpir(jdg):
+    """JDG bez zatwierdzonej listy: wiersz wpłaty bez dekretu, KPiR się nie zmienia."""
     cfg, conn = jdg
-    kpir_przed = conn.execute("SELECT COUNT(*) FROM kpir_wpis").fetchone()[0]
-    wplata_id = _zaplac(cfg, conn, data_tekst="2027-01-20", kwota_tekst=_SKLADKI_IX_02)
+    kpir_przed = _liczba(conn, "SELECT COUNT(*) FROM kpir_wpis")
+    wynik = _zaplac(cfg, conn, data_tekst="2027-01-20", kwota_tekst=_SKLADKI_IX_02)
 
-    dekret_id = conn.execute("SELECT dekret_id FROM wplata WHERE id = ?", (wplata_id,)).fetchone()[0]
+    dekret_id = conn.execute(
+        "SELECT dekret_id FROM wplata WHERE id = ?", (wynik.wplata_id,)
+    ).fetchone()[0]
     assert dekret_id is None
-    assert conn.execute("SELECT COUNT(*) FROM kpir_wpis").fetchone()[0] == kpir_przed
+    assert wynik.kpir_wpis_id is None
+    assert _liczba(conn, "SELECT COUNT(*) FROM kpir_wpis") == kpir_przed
 
 
 @pytest.mark.parametrize(
@@ -152,8 +230,342 @@ def test_wplata_skladek_jdg_jest_ewidencja_bez_dekretu_i_bez_wpisu_kpir(jdg):
 def test_odmowa_wplaty_skladek_nie_zostawia_wiersza_ani_dekretu(spolka, data_tekst, kwota_tekst):
     """Odmowa przed zapisem: brak wiersza wpłaty i brak dekretu, także w spółce."""
     cfg, conn = spolka
-    dekrety_przed = conn.execute("SELECT COUNT(*) FROM dekret").fetchone()[0]
+    dekrety_przed = _liczba(conn, "SELECT COUNT(*) FROM dekret")
     with pytest.raises(NieprawidloweDaneError):
         _zaplac(cfg, conn, data_tekst=data_tekst, kwota_tekst=kwota_tekst)
-    assert conn.execute("SELECT COUNT(*) FROM wplata").fetchone()[0] == 0
-    assert conn.execute("SELECT COUNT(*) FROM dekret").fetchone()[0] == dekrety_przed
+    assert _liczba(conn, "SELECT COUNT(*) FROM wplata") == 0
+    assert _liczba(conn, "SELECT COUNT(*) FROM dekret") == dekrety_przed
+
+
+# --- Zaległość zapłaty DRA (plan E3c, kryterium 2) -------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("kwota_tekst", "brakuje"),
+    [
+        ("3815,67", None),
+        ("3800,00", Decimal("15.67")),
+    ],
+)
+def test_zaleglosc_zaplaty_dra_zamyka_pelna_kwota_a_czesciowa_zostawia_reszte(
+    spolka_z_lista, kwota_tekst, brakuje
+):
+    """Termin DRA 2026-12 to 15.01.2027 (art. 47 ust. 1 pkt 3 u.s.u.s.). Wpłata 3815,67
+    z datą 15.01.2027 zamyka zaległość; 3800,00 zostawia 15,67 (3815,67 − 3800,00)."""
+    cfg, conn = spolka_z_lista
+    _zaplac(cfg, conn, data_tekst="2027-01-15", kwota_tekst=kwota_tekst)
+    wynik = uslugi_zaleglosci.zaleglosci(cfg, conn, dzisiaj=_DZIS_PO_TERMINIE_SPOLKI)
+    zaplaty = [p for p in wynik.pozycje if p.obowiazek == "ZUS DRA" and p.czego_brak == "wpłata"]
+    if brakuje is None:
+        assert zaplaty == []
+    else:
+        assert [(p.okres, p.brakuje) for p in zaplaty] == [("2026-12", brakuje)]
+
+
+def test_zaleglosc_zaplaty_dra_bez_wplaty_to_cala_kwota_z_list(spolka_z_lista):
+    """Bez wpłaty zaległość to IX.02 z list (3815,67), nie zero i nie „nie sprawdzono”."""
+    cfg, conn = spolka_z_lista
+    wynik = uslugi_zaleglosci.zaleglosci(cfg, conn, dzisiaj=_DZIS_PO_TERMINIE_SPOLKI)
+    zaplaty = [p for p in wynik.pozycje if p.obowiazek == "ZUS DRA" and p.czego_brak == "wpłata"]
+    assert [(p.okres, p.brakuje) for p in zaplaty] == [("2026-12", Decimal("3815.67"))]
+    assert not [n for n in wynik.nie_sprawdzono if "ZUS DRA" in n.obowiazek]
+
+
+# --- Nkup spółki (CIT, plan E3c, kryterium 4) ------------------------------------------
+
+
+def _roznice_nkup(conn) -> int:
+    return _liczba(conn, "SELECT COUNT(*) FROM roznica_podatkowa WHERE rodzaj = 'nkup'")
+
+
+def test_nkup_skladek_spolki_1769_70_ujety_w_dniu_konca_miesiaca_naleznosci(spolka_z_lista):
+    """Składki płatnika (1228,80 + 540,90 = 1769,70) nieopłacone w terminie 15.01.2027 są
+    nkup. Art. 15 ust. 4h i art. 16 ust. 1 pkt 57a CIT. Ujęcie: 30.11.2026, okres 2026."""
+    cfg, conn = spolka_z_lista
+    roznica_id = uslugi_place.ujmij_nkup_skladek_spolki(
+        cfg,
+        conn,
+        kontekst=kontekst_testowy("nkup"),
+        okres="2026-12",
+        dzisiaj=_DZIS_PO_TERMINIE_SPOLKI,
+    )
+    rodzaj, kwota_grosze, data_ujecia, podstawa = conn.execute(
+        "SELECT rodzaj, kwota_grosze, data_ujecia, podstawa_prawna FROM roznica_podatkowa WHERE id = ?",
+        (roznica_id,),
+    ).fetchone()
+    assert rodzaj == "nkup"
+    assert kwota_grosze == 176970
+    assert data_ujecia == "2026-11-30"
+    assert "art. 16 ust. 1 pkt 57a" in podstawa
+
+
+def test_nkup_przed_terminem_odmowa_bez_zapisu(spolka_z_lista):
+    cfg, conn = spolka_z_lista
+    with pytest.raises(NieprawidloweDaneError, match="jeszcze nie minął"):
+        uslugi_place.ujmij_nkup_skladek_spolki(
+            cfg,
+            conn,
+            kontekst=kontekst_testowy("nkup"),
+            okres="2026-12",
+            dzisiaj=date(2027, 1, 15),
+        )
+    assert _roznice_nkup(conn) == 0
+
+
+def test_nkup_przy_pelnej_zaplacie_w_terminie_odmowa_bez_zapisu(spolka_z_lista):
+    """Składki zapłacone w terminie nie są nkup: art. 15 ust. 4h CIT, zdanie pierwsze."""
+    cfg, conn = spolka_z_lista
+    _zaplac(cfg, conn, data_tekst="2027-01-15", kwota_tekst=_SKLADKI_IX_02)
+    with pytest.raises(NieprawidloweDaneError, match="nic do ujęcia"):
+        uslugi_place.ujmij_nkup_skladek_spolki(
+            cfg,
+            conn,
+            kontekst=kontekst_testowy("nkup"),
+            okres="2026-12",
+            dzisiaj=_DZIS_PO_TERMINIE_SPOLKI,
+        )
+    assert _roznice_nkup(conn) == 0
+
+
+def test_nkup_przy_czesciowej_zaplacie_do_terminu_odmowa_bez_zapisu(spolka_z_lista):
+    """Częściowa zapłata: program nie wie, która część składek nie została opłacona."""
+    cfg, conn = spolka_z_lista
+    _zaplac(cfg, conn, data_tekst="2027-01-15", kwota_tekst="3800,00")
+    with pytest.raises(NieprawidloweDaneError, match="Decyzja właściciela"):
+        uslugi_place.ujmij_nkup_skladek_spolki(
+            cfg,
+            conn,
+            kontekst=kontekst_testowy("nkup"),
+            okres="2026-12",
+            dzisiaj=_DZIS_PO_TERMINIE_SPOLKI,
+        )
+    assert _roznice_nkup(conn) == 0
+
+
+def test_nkup_drugi_raz_odmowa_bez_duplikatu(spolka_z_lista):
+    cfg, conn = spolka_z_lista
+    uslugi_place.ujmij_nkup_skladek_spolki(
+        cfg,
+        conn,
+        kontekst=kontekst_testowy("nkup"),
+        okres="2026-12",
+        dzisiaj=_DZIS_PO_TERMINIE_SPOLKI,
+    )
+    with pytest.raises(NieprawidloweDaneError, match="już ujęty"):
+        uslugi_place.ujmij_nkup_skladek_spolki(
+            cfg,
+            conn,
+            kontekst=kontekst_testowy("nkup"),
+            okres="2026-12",
+            dzisiaj=_DZIS_PO_TERMINIE_SPOLKI,
+        )
+    assert _roznice_nkup(conn) == 1
+
+
+def _odwrocenia_nkup(conn) -> list[tuple]:
+    return [
+        tuple(wiersz)
+        for wiersz in conn.execute(
+            "SELECT okres_id, data_ujecia, kwota_grosze FROM roznica_podatkowa "
+            "WHERE rodzaj = 'koszt_podatkowy_spoza_ksiag'"
+        ).fetchall()
+    ]
+
+
+def _ujmij_nkup_2026_12(cfg, conn):
+    return uslugi_place.ujmij_nkup_skladek_spolki(
+        cfg,
+        conn,
+        kontekst=kontekst_testowy("nkup"),
+        okres="2026-12",
+        dzisiaj=_DZIS_PO_TERMINIE_SPOLKI,
+    )
+
+
+def test_wplata_po_terminie_domykajaca_odwraca_nkup_w_dniu_wplaty(spolka_z_lista):
+    """Nkup 1769,70 ujęty 30.11.2026. Wpłata 3815,67 w dniu 20.01.2027 (termin 15.01.2027)
+    domyka należne: odwrócenie nkup w okresie 2027, z datą wpłaty, kwota 1769,70
+    (1228,80 + 540,90). Art. 15 ust. 4h i art. 16 ust. 1 pkt 57a CIT (t.j. Dz.U. 2026 poz. 554)."""
+    cfg, conn = spolka_z_lista
+    _ujmij_nkup_2026_12(cfg, conn)
+    wynik = _zaplac(cfg, conn, data_tekst="2027-01-20", kwota_tekst=_SKLADKI_IX_02)
+    assert "odwrócony w dniu wpłaty 20.01.2027" in wynik.komunikat
+    okres_2027 = conn.execute("SELECT id FROM okres_obrotowy WHERE nazwa = '2027'").fetchone()[0]
+    assert _odwrocenia_nkup(conn) == [(okres_2027, "2027-01-20", 176970)]
+
+
+def test_wplata_po_terminie_bez_nkup_nie_odwraca_niczego(spolka_z_lista):
+    cfg, conn = spolka_z_lista
+    wynik = _zaplac(cfg, conn, data_tekst="2027-01-20", kwota_tekst=_SKLADKI_IX_02)
+    assert "odwrócony" not in wynik.komunikat
+    assert _odwrocenia_nkup(conn) == []
+
+
+def test_odwrocenie_nkup_dopiero_przy_domknieciu_wplat_po_terminie(spolka_z_lista):
+    """3000,00 (20.01) nie domyka należnych 3815,67: nkup zostaje. Reszta 815,67 (25.01)
+    domyka: odwrócenie w dniu 25.01.2027, nie wcześniej."""
+    cfg, conn = spolka_z_lista
+    _ujmij_nkup_2026_12(cfg, conn)
+    pierwsza = _zaplac(cfg, conn, data_tekst="2027-01-20", kwota_tekst="3000,00")
+    assert "odwrócony" not in pierwsza.komunikat
+    assert _odwrocenia_nkup(conn) == []
+    druga = _zaplac(cfg, conn, data_tekst="2027-01-25", kwota_tekst="815,67")
+    assert "odwrócony w dniu wpłaty 25.01.2027" in druga.komunikat
+    assert [(data, kwota) for _, data, kwota in _odwrocenia_nkup(conn)] == [("2027-01-25", 176970)]
+
+
+def test_nkup_po_pelnej_wplacie_po_terminie_odmowa_bez_zapisu(spolka_z_lista):
+    """Składki zapłacone po terminie w całości są kosztem w dniu wpłaty: nkup już nie powstaje."""
+    cfg, conn = spolka_z_lista
+    _zaplac(cfg, conn, data_tekst="2027-01-20", kwota_tekst=_SKLADKI_IX_02)
+    with pytest.raises(NieprawidloweDaneError, match="nkup nie powstaje"):
+        _ujmij_nkup_2026_12(cfg, conn)
+    assert _roznice_nkup(conn) == 0
+
+
+# --- Kod QR składek płatnika (plan E3c, kryterium 3) ------------------------------------
+
+
+def test_qr_skladek_platnika_niesie_rachunek_skladkowy_i_kwote_ix02(spolka_z_lista):
+    cfg, conn = spolka_z_lista
+    wynik = uslugi_przelew_qr.generuj(
+        cfg,
+        conn,
+        "2026-12",
+        podatki_wplaty.RODZAJ_SKLADKI_ZUS_PLATNIKA,
+        kontekst=kontekst_testowy("qr"),
+        dzisiaj=date(2027, 1, 10),
+    )
+    assert wynik.rachunek == _RACHUNEK_ZUS
+    assert wynik.kwota == Decimal("3815.67")
+    assert "|381567|" in wynik.lancuch
+    assert f"DRA 26M12 / NIP {NIP_TESTOWY}" in wynik.lancuch
+
+
+def test_qr_skladek_platnika_odmowa_gdy_wyrownane(spolka_z_lista):
+    cfg, conn = spolka_z_lista
+    _zaplac(cfg, conn, data_tekst="2027-01-10", kwota_tekst=_SKLADKI_IX_02)
+    with pytest.raises(PodatkiError, match="wyrównane"):
+        uslugi_przelew_qr.generuj(
+            cfg,
+            conn,
+            "2026-12",
+            podatki_wplaty.RODZAJ_SKLADKI_ZUS_PLATNIKA,
+            kontekst=kontekst_testowy("qr"),
+            dzisiaj=date(2027, 1, 11),
+        )
+
+
+# --- JDG: kol. 15 tylko przy wpłacie w terminie (art. 22 ust. 6bb PIT) -----------------
+
+_IX_02_JDG = "4876,67"
+
+
+def test_jdg_wplata_w_terminie_daje_kol15_w_miesiacu_naleznosci(jdg_z_pracownica):
+    """Termin JDG 20.01.2027. Składki płatnika pracownicy 1228,80 w kol. 15 za 2026-11."""
+    cfg, conn = jdg_z_pracownica
+    wynik = _zaplac(cfg, conn, data_tekst="2027-01-20", kwota_tekst=_IX_02_JDG)
+    assert wynik.kpir_wpis_id is not None
+    miesiac, kol15 = conn.execute(
+        "SELECT miesiac, kol15_pozostale_wydatki FROM kpir_wpis WHERE id = ?",
+        (wynik.kpir_wpis_id,),
+    ).fetchone()
+    assert miesiac == "2026-11"
+    assert Decimal(kol15) == Decimal("1228.80")
+    assert conn.execute(
+        "SELECT kpir_wpis_id FROM wplata WHERE id = ?", (wynik.wplata_id,)
+    ).fetchone()[0] == wynik.kpir_wpis_id
+
+
+def _remanent_2027(conn) -> None:
+    kpir_model.zapisz_remanent_poczatkowy(
+        conn, rok=2027, data_spisu=date(2027, 1, 1), wartosc=Decimal("0")
+    )
+
+
+def test_jdg_wplata_po_terminie_daje_kol15_w_miesiacu_wplaty(jdg_z_pracownica):
+    """Termin JDG 20.01.2027 (art. 47 u.s.u.s.). Wpłata 4876,67 w dniu 21.01.2027 domyka
+    należne po terminie, więc składki płatnika (pracownica 1228,80) są kosztem w miesiącu
+    wpłaty, czyli w 2027-01. Art. 22 ust. 6bb zdanie drugie w zw. z art. 23 ust. 1 pkt 55a
+    PIT (t.j. Dz.U. 2026 poz. 592): składka zapłacona po terminie nie jest już nieopłacona."""
+    cfg, conn = jdg_z_pracownica
+    _remanent_2027(conn)
+    kpir_przed = _liczba(conn, "SELECT COUNT(*) FROM kpir_wpis")
+    wynik = _zaplac(cfg, conn, data_tekst="2027-01-21", kwota_tekst=_IX_02_JDG)
+    assert wynik.kpir_wpis_id is not None
+    assert _liczba(conn, "SELECT COUNT(*) FROM kpir_wpis") == kpir_przed + 1
+    rok, miesiac, data_zdarzenia, kol15 = conn.execute(
+        "SELECT rok, miesiac, data_zdarzenia, kol15_pozostale_wydatki FROM kpir_wpis WHERE id = ?",
+        (wynik.kpir_wpis_id,),
+    ).fetchone()
+    assert (rok, miesiac, data_zdarzenia) == (2027, "2027-01", "2027-01-21")
+    assert Decimal(kol15) == Decimal("1228.80")
+    assert conn.execute(
+        "SELECT kpir_wpis_id FROM wplata WHERE id = ?", (wynik.wplata_id,)
+    ).fetchone()[0] == wynik.kpir_wpis_id
+    assert "po terminie" in wynik.komunikat
+
+
+def test_jdg_wplata_po_terminie_czesciowa_bez_wpisu_z_komunikatem(jdg_z_pracownica):
+    """Wpłata 3000,00 po terminie nie domyka należnych 4876,67: wpisu nie ma, bo program nie
+    wie, która część składek jest opłacona (art. 22 ust. 6bb zdanie drugie PIT)."""
+    cfg, conn = jdg_z_pracownica
+    kpir_przed = _liczba(conn, "SELECT COUNT(*) FROM kpir_wpis")
+    wynik = _zaplac(cfg, conn, data_tekst="2027-01-21", kwota_tekst="3000,00")
+    assert wynik.kpir_wpis_id is None
+    assert _liczba(conn, "SELECT COUNT(*) FROM kpir_wpis") == kpir_przed
+    assert _liczba(conn, "SELECT COUNT(*) FROM wplata") == 1
+    assert "nie powstaje" in wynik.komunikat
+    assert "art. 22 ust. 6bb" in wynik.komunikat
+
+
+def test_jdg_wplaty_po_terminie_domykajaca_daje_kol15_w_miesiacu_domkniecia(jdg_z_pracownica):
+    """3000,00 (21.01) nie domyka, 1876,67 (25.01) domyka 4876,67: kol. 15 wchodzi w miesiącu
+    domknięcia, 2027-01, z kwotą składek płatnika z listy (1228,80)."""
+    cfg, conn = jdg_z_pracownica
+    _remanent_2027(conn)
+    pierwsza = _zaplac(cfg, conn, data_tekst="2027-01-21", kwota_tekst="3000,00")
+    assert pierwsza.kpir_wpis_id is None
+    druga = _zaplac(cfg, conn, data_tekst="2027-01-25", kwota_tekst="1876,67")
+    assert druga.kpir_wpis_id is not None
+    miesiac, kol15 = conn.execute(
+        "SELECT miesiac, kol15_pozostale_wydatki FROM kpir_wpis WHERE id = ?",
+        (druga.kpir_wpis_id,),
+    ).fetchone()
+    assert miesiac == "2027-01"
+    assert Decimal(kol15) == Decimal("1228.80")
+
+
+def test_jdg_wplata_po_terminie_czesc_do_terminu_odmowa_wpisu(jdg_z_pracownica):
+    """Do terminu wpłacono 1000,00, resztę po terminie: program nie wie, która część jest
+    opłacona, więc kol. 15 nie powstaje (art. 22 ust. 6bb zdanie drugie PIT)."""
+    cfg, conn = jdg_z_pracownica
+    kpir_przed = _liczba(conn, "SELECT COUNT(*) FROM kpir_wpis")
+    _zaplac(cfg, conn, data_tekst="2027-01-10", kwota_tekst="1000,00")
+    wynik = _zaplac(cfg, conn, data_tekst="2027-01-21", kwota_tekst="3876,67")
+    assert wynik.kpir_wpis_id is None
+    assert _liczba(conn, "SELECT COUNT(*) FROM kpir_wpis") == kpir_przed
+    assert "nie powstaje" in wynik.komunikat
+    assert "art. 22 ust. 6bb" in wynik.komunikat
+
+
+def test_jdg_czesc_do_terminu_nie_daje_kol15_a_dopelnienie_w_terminie_tak(jdg_z_pracownica):
+    """Do terminu muszą być opłacone CAŁE składki (art. 22 ust. 6bb, zdanie pierwsze)."""
+    cfg, conn = jdg_z_pracownica
+    kpir_przed = _liczba(conn, "SELECT COUNT(*) FROM kpir_wpis")
+    pierwsza = _zaplac(cfg, conn, data_tekst="2027-01-10", kwota_tekst="4000,00")
+    assert pierwsza.kpir_wpis_id is None
+    assert _liczba(conn, "SELECT COUNT(*) FROM kpir_wpis") == kpir_przed
+    druga = _zaplac(cfg, conn, data_tekst="2027-01-20", kwota_tekst="876,67")
+    assert druga.kpir_wpis_id is not None
+    assert _liczba(conn, "SELECT COUNT(*) FROM kpir_wpis") == kpir_przed + 1
+
+
+def test_jdg_kolejna_wplata_po_ujeciu_nie_dubluje_kol15(jdg_z_pracownica):
+    cfg, conn = jdg_z_pracownica
+    _zaplac(cfg, conn, data_tekst="2027-01-20", kwota_tekst=_IX_02_JDG)
+    kpir_po_pierwszej = _liczba(conn, "SELECT COUNT(*) FROM kpir_wpis")
+    dodatkowa = _zaplac(cfg, conn, data_tekst="2027-01-20", kwota_tekst="1,00")
+    assert dodatkowa.kpir_wpis_id is None
+    assert "już jest w KPiR" in dodatkowa.komunikat
+    assert _liczba(conn, "SELECT COUNT(*) FROM kpir_wpis") == kpir_po_pierwszej

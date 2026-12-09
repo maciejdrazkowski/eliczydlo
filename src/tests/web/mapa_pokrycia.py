@@ -191,6 +191,9 @@ MAPA: dict[str, Wpis] = {
     "odnotuj_pit4r_z_bajtow": Wpis("deklaracje_place", "5d"),
     "ustaw_adres_pit11": Wpis("deklaracje_place", "5d"),
     "wystaw_pit11": Wpis("deklaracje_place", "5d"),
+    # Wpłaty składek płatnika (E3c, etap 5c): okno i strona jeszcze ich nie wołają.
+    "zaplac_skladki_platnika": Wpis("platnosci_miesiaca", "5c"),
+    "ujmij_nkup_skladek_spolki": Wpis("podatki", "5c"),
     "dodaj_rachunek": Wpis("rachunki_bankowe", "5"),
     "ustaw_rachunek_domyslny": Wpis("rachunki_bankowe", "5"),
     "dezaktywuj_rachunek": Wpis("rachunki_bankowe", "5"),

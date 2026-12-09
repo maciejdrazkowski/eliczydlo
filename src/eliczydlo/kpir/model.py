@@ -797,16 +797,69 @@ def zaksieguj_wynagrodzenia_listy(
     zrodlo_id: int,
 ) -> int:
     """Jeden wpis KPiR kol. 14 (wynagrodzenia) za listę płac, zrodlo_typ
-    'dowod_wewnetrzny' (CHECK 0003). Kol. 15 zostaje zerem: składki płatnika
-    dojdą w osobnym etapie. Miesiąc wpisu wyznacza wołający (miesiąc należności),
+    'dowod_wewnetrzny' (CHECK 0003). Miesiąc wpisu wyznacza wołający (miesiąc należności),
     nie data wypłaty.
     """
+    return _zapisz_wpis_listy(
+        conn,
+        rok=rok,
+        miesiac=miesiac,
+        data_zdarzenia=data_zdarzenia,
+        numer_dowodu=numer_dowodu,
+        opis=opis,
+        kol14=kol14,
+        kol15=Decimal("0"),
+        zrodlo_id=zrodlo_id,
+    )
+
+
+def zaksieguj_skladki_platnika_listy(
+    conn: sqlite3.Connection,
+    *,
+    rok: int,
+    miesiac: str,
+    data_zdarzenia: date,
+    numer_dowodu: str,
+    opis: str,
+    kol15: Decimal,
+    zrodlo_id: int,
+) -> int:
+    """Jeden wpis KPiR kol. 15 ze składkami płatnika (E_p, R_p, W, FP+FS, FGŚP) za
+    listy DRA. Miesiąc wpisu wyznacza wołający: miesiąc należności, gdy składki opłacono
+    w terminie (art. 22 ust. 6bb zdanie pierwsze ustawy o PIT), albo miesiąc wpłaty, gdy
+    opłacono je po terminie (art. 22 ust. 6bb zdanie drugie w zw. z art. 23 ust. 1 pkt 55a).
+    Kol. 14 zostaje zerem.
+    """
+    return _zapisz_wpis_listy(
+        conn,
+        rok=rok,
+        miesiac=miesiac,
+        data_zdarzenia=data_zdarzenia,
+        numer_dowodu=numer_dowodu,
+        opis=opis,
+        kol14=Decimal("0"),
+        kol15=kol15,
+        zrodlo_id=zrodlo_id,
+    )
+
+
+def _zapisz_wpis_listy(
+    conn: sqlite3.Connection,
+    *,
+    rok: int,
+    miesiac: str,
+    data_zdarzenia: date,
+    numer_dowodu: str,
+    opis: str,
+    kol14: Decimal,
+    kol15: Decimal,
+    zrodlo_id: int,
+) -> int:
     with transakcja(conn):
         _ustaw_row_factory(conn)
         wymagaj_remanent(conn, rok)
         wymagaj_miesiac_otwarty(conn, miesiac)
 
-        kol15 = Decimal("0")
         kol16 = kol14 + kol15
         kolumny.waliduj_razem_wydatki(kol14, kol15, kol16)
 
@@ -851,6 +904,7 @@ def zaksieguj_wynagrodzenia_listy(
                 "kpir_wpis_id": wpis_id,
                 "lista_plac_id": zrodlo_id,
                 "kol14": _fmt(kol14),
+                "kol15": _fmt(kol15),
             },
         )
     return wpis_id

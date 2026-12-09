@@ -16,9 +16,10 @@ minął:
   dzień terminu według formy prawnej płatnika (`uslugi.zus
   .regula_dra_terminu`: 15. osoba prawna, 20. pozostałe), nie według
   rodzaju księgi; podmiot bez osób zgłoszonych nie jest płatnikiem
-  składek (art. 4 pkt 2 u.s.u.s.) i pozycji nie dostaje. Wpłata składek
-  płatnika (IX.02) nie jest tu sprawdzana, bo baza nie ma jeszcze rejestru
-  wpłat płatnika;
+  składek (art. 4 pkt 2 u.s.u.s.) i pozycji nie dostaje. Zapłata DRA
+  (`ZUS DRA` / wpłata) to IX.02 z tych samych list co plik KEDU, minus
+  wpłaty za okres (`podatki.wplaty`, rodzaj `skladki_zus_platnika`); nie
+  da się zestawić list, pozycja idzie do „nie sprawdzono”, a nie na zero;
 - oba tory: złożenie JPK_V7M i wpłata VAT — wyłącznie za okresy, w których
   profil podatkowy (`podatki.profil`) mówi „czynny”.
 
@@ -97,11 +98,12 @@ from dataclasses import dataclass, replace
 from datetime import date, timedelta
 from decimal import Decimal
 
-from eliczydlo.bledy import PodatkiError, nazwa_bledu
+from eliczydlo.bledy import KonfiguracjaError, NieprawidloweDaneError, PodatkiError, nazwa_bledu
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core.kwoty import formatuj_kwote
 from eliczydlo.jpk import dane as jpk_dane
 from eliczydlo.place import kartoteka as place_kartoteka
+from eliczydlo.place import lista as place_lista
 from eliczydlo.podatki import profil as podatki_profil
 from eliczydlo.podatki import wplaty
 from eliczydlo.terminarz import model as terminarz_model
@@ -453,8 +455,8 @@ def zaleglosci(
         # których kartoteka płacowa ma kogoś do zgłoszenia: bez nich podmiot
         # nie jest płatnikiem (art. 4 pkt 2 u.s.u.s.) i żadnej deklaracji nie
         # składa, więc milczenie jest tu prawdą, a nie zgadywaniem. Wpłata
-        # składek (IX.02) nie jest sprawdzana, bo rejestru wpłat płatnika
-        # w bazie jeszcze nie ma.
+        # składek płatnika (IX.02) w tym samym torze: zapłata za okres
+        # (`ZUS DRA` / `zapłata`) pod złożeniem, z tą samą regułą terminu.
         for okres, termin in terminarz_model.wystapienia(
             start, wczoraj, uslugi_zus.regula_dra_terminu(cfg)
         ):
@@ -472,6 +474,42 @@ def zaleglosci(
                     "python -m eliczydlo zlozenia dodaj --kanal zus_dra "
                     f"--rodzaj 'ZUS DRA' --okres {okres} "
                     "--zlozono <data z potwierdzenia>",
+                )
+            )
+
+        for okres, termin in terminarz_model.wystapienia(
+            start, wczoraj, uslugi_zus.regula_dra_terminu(cfg)
+        ):
+            if not place_kartoteka.czy_platnik_skladek(conn, okres):
+                continue
+            # Bez zatwierdzonej listy z wypłatą w tym miesiącu DRA nie ma składek do
+            # zapłaty (`uslugi.zus` odmawia takiej DRA tak samo): zero, nie „nie sprawdzono”.
+            if not any(
+                lista.data_wyplaty.strftime("%Y-%m") == okres
+                and lista.status == place_lista.STATUS_ZATWIERDZONA
+                for lista in place_lista.lista_list(conn)
+            ):
+                continue
+            try:
+                nalezne = uslugi_zus.kwota_dra_do_zaplaty(cfg, conn, okres, dzisiaj)
+            except (NieprawidloweDaneError, KonfiguracjaError) as blad:
+                nie_sprawdzono.append(
+                    Nieustalone(okres, "ZUS DRA wpłata", f"ZUS DRA wpłata: {blad}")
+                )
+                continue
+            brakuje = nalezne - _wplacono(conn, wplaty.RODZAJ_SKLADKI_ZUS_PLATNIKA, okres)
+            if brakuje <= 0:
+                continue
+            pozycje.append(
+                _pozycja(
+                    "ZUS DRA",
+                    "wpłata",
+                    okres,
+                    termin,
+                    dzisiaj,
+                    "python -m eliczydlo place wplata --okres "
+                    f"{okres} --data <data wpłaty> --kwota <kwota z przelewu>",
+                    brakuje=brakuje,
                 )
             )
 

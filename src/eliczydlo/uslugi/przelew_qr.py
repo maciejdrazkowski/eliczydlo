@@ -25,8 +25,9 @@ from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal
 from pathlib import Path
+from typing import Literal
 
-from eliczydlo.bledy import PodatkiError
+from eliczydlo.bledy import NieprawidloweDaneError, PodatkiError
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core.kontekst import Kontekst
 from eliczydlo.core.kwoty import formatuj_kwote
@@ -38,6 +39,7 @@ from eliczydlo.podatki import profil as podatki_profil
 from eliczydlo.podatki import wplaty
 from eliczydlo.uslugi import podatki as uslugi_podatki
 from eliczydlo.uslugi import rozliczenie as uslugi_rozliczenie
+from eliczydlo.uslugi import zus as uslugi_zus
 from eliczydlo.uslugi.wejscie import operacja
 
 __all__ = [
@@ -72,6 +74,7 @@ _SYMBOLE_RODZAJOW = {
     wplaty.RODZAJ_VAT: podatki_mikrorachunek.SYMBOL_VAT_MIESIECZNY,
     wplaty.RODZAJ_ZALICZKA_CIT: "CIT-8",
     wplaty.RODZAJ_SKLADKA_ZDROWOTNA: "DRA",
+    wplaty.RODZAJ_SKLADKI_ZUS_PLATNIKA: "DRA",
 }
 
 
@@ -116,6 +119,54 @@ def sciezka_pliku(cfg: Konfiguracja, okres: str, rodzaj: str) -> Path:
     )
 
 
+#: Rodzaje, które idą na rachunek składkowy ZUS (nie na mikrorachunek urzędu).
+_RODZAJE_NA_RACHUNEK_SKLADKOWY = (wplaty.RODZAJ_SKLADKA_ZDROWOTNA, wplaty.RODZAJ_SKLADKI_ZUS_PLATNIKA)
+
+
+def _pozycja_skladek_platnika(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    okres: str,
+    *,
+    dzisiaj: date | None,
+) -> uslugi_rozliczenie.ZobowiazanieDoZaplaty:
+    """Składki płatnika za DRA `okres`: należne IX.02 z list (ta sama suma co plik KEDU)
+    minus wpłaty za okres. Gdy listy nie dają się zestawić, odmowa, bo kwota byłaby
+    zgadywana."""
+    try:
+        nalezne = uslugi_zus.kwota_dra_do_zaplaty(
+            cfg, conn, okres, dzisiaj if dzisiaj is not None else date.today()
+        )
+    except NieprawidloweDaneError as blad:
+        raise PodatkiError(
+            f"Składek płatnika za {okres} nie da się policzyć: {blad}",
+            kod="przelew_qr.skladki_nieznane",
+        ) from blad
+    zaplacono = wplaty.sumy_po_okresach(
+        conn, rodzaj=wplaty.RODZAJ_SKLADKI_ZUS_PLATNIKA, rok=int(okres[:4])
+    ).get(okres, Decimal("0"))
+    status: Literal["nieoplacone", "czesciowo", "oplacone"]
+    if zaplacono <= 0:
+        status = "nieoplacone"
+    elif zaplacono < nalezne:
+        status = "czesciowo"
+    else:
+        status = "oplacone"
+    return uslugi_rozliczenie.ZobowiazanieDoZaplaty(
+        rodzaj=wplaty.RODZAJ_SKLADKI_ZUS_PLATNIKA,
+        nazwa="Składki ZUS płatnika (DRA)",
+        kwota_tekst=formatuj_kwote(nalezne),
+        termin="",
+        odbiorca=uslugi_podatki.ODBIORCA_ZUS,
+        rachunek="",
+        tytul_przelewu="",
+        zaplacono_tekst=formatuj_kwote(zaplacono),
+        status=status,
+        kwota=nalezne,
+        zaplacono=zaplacono,
+    )
+
+
 def _pozycja(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,
@@ -150,7 +201,7 @@ def _rachunek_odbiorcy(
     go nie wyliczy i bierze go z config.toml [zus], którego właściwość
     sama odmawia (`KonfiguracjaError`), gdy właściciel go jeszcze nie
     wpisał."""
-    if rodzaj != wplaty.RODZAJ_SKLADKA_ZDROWOTNA:
+    if rodzaj not in _RODZAJE_NA_RACHUNEK_SKLADKOWY:
         if not rachunek_pozycji:
             raise PodatkiError(
                 "Mikrorachunek podatkowy nie da się złożyć z NIP "
@@ -215,7 +266,7 @@ def _odbiorca(
 ) -> str:
     """Nazwa odbiorcy do kodu: ZUS dla składki zdrowotnej, urząd skarbowy
     (warstwa maszynowa rozstrzygnięcia) dla mikrorachunku."""
-    if rodzaj == wplaty.RODZAJ_SKLADKA_ZDROWOTNA:
+    if rodzaj in _RODZAJE_NA_RACHUNEK_SKLADKOWY:
         return uslugi_podatki.ODBIORCA_ZUS
     odbiorca, komunikat = uslugi_podatki.rozstrzygnij_odbiorce_urzedu_skarbowego(
         cfg,
@@ -245,8 +296,8 @@ def generuj(
     za `okres` ('RRRR-MM'), zapisany pod `sciezka_pliku` i wpisany do
     dziennika zdarzeń.
 
-    Odmowy zanim cokolwiek powstanie: `PodatkiError` (rodzaj poza
-    czterema z kroku 6, zobowiązanie, którego ten podmiot w tym okresie
+    Odmowy zanim cokolwiek powstanie: `PodatkiError` (rodzaj spoza listy
+    kroku 6, zobowiązanie, którego ten podmiot w tym okresie
     nie ma, kwota nieznana, kwota wyrównana wpłatami, NIP zbyt zepsuty
     na mikrorachunek, odbiorca nieustalony, rachunek o złej sumie
     kontrolnej) i `KonfiguracjaError` dla nieustawionego rachunku
@@ -281,7 +332,10 @@ def generuj(
             "przelewać — kod QR nie powstanie.",
             kod="przelew_qr.vat_nie_dotyczy",
         )
-    pozycja = _pozycja(cfg, conn, okres, rodzaj, dzisiaj=dzisiaj)
+    if rodzaj == wplaty.RODZAJ_SKLADKI_ZUS_PLATNIKA:
+        pozycja = _pozycja_skladek_platnika(cfg, conn, okres, dzisiaj=dzisiaj)
+    else:
+        pozycja = _pozycja(cfg, conn, okres, rodzaj, dzisiaj=dzisiaj)
     if pozycja.kwota is None or pozycja.zaplacono is None:
         raise PodatkiError(
             f"Kwoty zobowiązania „{pozycja.nazwa}” za {okres} nie da się "
