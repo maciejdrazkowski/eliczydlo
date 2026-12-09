@@ -13,6 +13,7 @@ from __future__ import annotations
 import sqlite3
 from dataclasses import dataclass
 from datetime import date
+from decimal import Decimal
 
 from eliczydlo.bledy import NieprawidloweDaneError
 from eliczydlo.core import dziennik
@@ -20,15 +21,26 @@ from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core.kontekst import Kontekst
 from eliczydlo.core.transakcja import transakcja
 from eliczydlo.place import kartoteka
+from eliczydlo.place import lista as lista_plac
+from eliczydlo.place import obliczenia
 from eliczydlo.place.kartoteka import StopaWypadkowa as StopaWypadkowa
 from eliczydlo.place.kartoteka import UmowaPlacowa as UmowaPlacowa
+from eliczydlo.place.lista import ListaPlac as ListaPlac
+from eliczydlo.place.lista import PozycjaListy as PozycjaListy
 from eliczydlo.podatki import kody_tytulu
+from eliczydlo.podatki import rejestr_regul
 from eliczydlo.podatki import ubezpieczenie as podatki_ubezpieczenie
 from eliczydlo.uslugi import zlozenia as uslugi_zlozenia
 from eliczydlo.uslugi.wejscie import operacja
 
 #: Kanał złożenia DRA w rejestrze `zlozenie` (ten sam, którego używa `uslugi.zus`).
 KANAL_DRA = "zus_dra"
+
+#: Rodzaj złożenia DRA w rejestrze `zlozenie` — ten sam napis, co
+#: `uslugi.zus.RODZAJ_ZLOZENIA`; tu jest jego kopia, bo `uslugi.zus` od
+#: warstwy obowiązków płatnika zacznie importować ten pakiet i import
+#: w drugą stronę zrobiłby pętlę.
+RODZAJ_DRA = "ZUS DRA"
 
 #: Stan złożenia, po którym okres NIE jest rozliczony: ZUS odrzucił DRA.
 STAN_ODRZUCONE = "odrzucone"
@@ -743,3 +755,487 @@ def lista_umow_placowych(conn: sqlite3.Connection) -> list[UmowaPlacowa]:
 
 def lista_stop_wypadkowych(conn: sqlite3.Connection) -> list[StopaWypadkowa]:
     return kartoteka.lista_stop(conn)
+
+
+# --- Lista płac (migracja 0074) --------------------------------------------
+#
+# Lista za jeden miesiąc należności: kwoty liczy `place.obliczenia` (czyste
+# funkcje na Decimal), tu idą wszystkie odmowy PRZED pierwszym zapisem, a
+# zapis, zatwierdzenie i dziennik idą w jednej transakcji. Zatwierdzona lista
+# jest niezmienialna: nie dochodzą do niej pozycje, nie zatwierdza się jej
+# drugi raz, a kwoty z bazy i wydruk są zawsze identyczne.
+
+STATUS_ROBOCZY = lista_plac.STATUS_ROBOCZY
+STATUS_ZATWIERDZONA = lista_plac.STATUS_ZATWIERDZONA
+
+#: Umowy zlecenia z należnością co najwyżej 200 zł podlegają ryczałtowi 12%
+#: (art. 30 ust. 1 pkt 5a ustawy o PIT), którego program nie liczy — pozycja
+#: na liście jest odmową, nie zgadywaniem.
+PROG_RYCZALTU_ZLECENIA = Decimal("200")
+
+ODMOWA_NIEOBECNOSCI = (
+    "Oświadczenie o nieobecnościach może mieć tylko wartość „brak”. Nieobecności, "
+    "wynagrodzenie chorobowe i zasiłki (raport RSA) są poza zakresem programu do czasu "
+    "osobnej warstwy, więc lista z nieobecnością nie powstaje."
+)
+
+
+def _kwota(tekst: str, pole: str) -> Decimal:
+    try:
+        kwota = Decimal(str(tekst).strip().replace(" ", "").replace(",", "."))
+    except ArithmeticError as blad:
+        raise NieprawidloweDaneError(
+            f"{pole}: „{tekst}” nie jest kwotą dziesiętną.", kod="place.kwota"
+        ) from blad
+    if not kwota.is_finite() or kwota <= 0:
+        raise NieprawidloweDaneError(
+            f"{pole} musi być kwotą większą od zera, a jest „{tekst}”.",
+            kod="place.kwota",
+        )
+    return kwota
+
+
+def _okres_wyplaty(data_wyplaty: date) -> str:
+    return f"{data_wyplaty.year:04d}-{data_wyplaty.month:02d}"
+
+
+def _sprawdz_zakrywa_miesiac(umowa: UmowaPlacowa, pierwszy: date, ostatni: date) -> None:
+    """Pozycja wymaga umowy obejmującej CAŁY miesiąc należności: program liczy
+    składki za pełny miesiąc, a nieobecności (które zmieniałyby podstawę i
+    wymagały RSA) są odmową."""
+    if umowa.obowiazuje_od > pierwszy or (
+        umowa.obowiazuje_do is not None and umowa.obowiazuje_do < ostatni
+    ):
+        raise NieprawidloweDaneError(
+            f"Umowa nr {umowa.id} nie obejmuje całego miesiąca "
+            f"{pierwszy.strftime('%Y-%m')} (obowiązuje od "
+            f"{umowa.obowiazuje_od.isoformat()}"
+            + (
+                f" do {umowa.obowiazuje_do.isoformat()}"
+                if umowa.obowiazuje_do is not None
+                else ""
+            )
+            + "). Program liczy pozycję listy tylko za pełny miesiąc obowiązowania.",
+            kod="place.okres",
+        )
+
+
+def _narastajaco(
+    conn: sqlite3.Connection, umowa: UmowaPlacowa, *, rok_wyplaty: int, rok_naleznosci: int
+) -> tuple[Decimal, Decimal]:
+    """(przychody, podstawa E+R) osoby z ZATWIERDZONYCH list. Przychody narastają
+    według roku WYPŁATY (przychód powstaje w dniu wypłaty), podstawa według roku
+    MIESIĄCA NALEŻNOŚCI (składka jest za miesiąc należności) — przy wypłacie
+    w styczniu za grudzień to dwa różne roczniki."""
+    przychod, _ = lista_plac.narastajaco_osoby(
+        conn, umowa.ubezpieczony_id, rok=rok_wyplaty, wedlug="data_wyplaty"
+    )
+    _, podstawa = lista_plac.narastajaco_osoby(
+        conn, umowa.ubezpieczony_id, rok=rok_naleznosci, wedlug="miesiac_naleznosci"
+    )
+    return przychod, podstawa
+
+
+def _sprawdz_progi(
+    *,
+    przychod: Decimal,
+    podstawa_er: Decimal,
+    prog_skali: Decimal,
+    ograniczenie_roczne: Decimal,
+    rok: int,
+) -> None:
+    """Progi kwotowe narastająco w roku: próg skali dla przychodów (art. 32
+    ust. 1 ustawy o PIT) i roczne ograniczenie podstawy E/R — 30-krotność
+    (art. 19 ust. 1 u.s.u.s.). Obie odmowy nazywają kwotę narastającą; pełne
+    liczenie ponad progami (32%/koniec naliczania składek) to późniejsza warstwa."""
+    if przychod > prog_skali:
+        raise NieprawidloweDaneError(
+            f"Przychody tej osoby w roku {rok} po dodaniu pozycji wyniosłyby "
+            f"{przychod} zł i przekroczyły próg skali {prog_skali} zł "
+            "(art. 32 ust. 1 ustawy o PIT). Program nie liczy zaliczki z dwiema "
+            "stawkami — rozliczenie ponad progiem jest poza zakresem.",
+            kod="place.prog",
+        )
+    if podstawa_er > ograniczenie_roczne:
+        raise NieprawidloweDaneError(
+            f"Podstawa składki emerytalno-rentowej tej osoby w roku {rok} po "
+            f"dodaniu pozycji wyniosłaby {podstawa_er} zł i przekroczyła roczne "
+            f"ograniczenie {ograniczenie_roczne} zł (30-krotność, art. 19 ust. 1 "
+            "u.s.u.s.). Za miesiąc ponad limitem składki nie nalicza się — "
+            "program tego miesiąca nie policzy.",
+            kod="place.prog",
+        )
+
+
+def _licz_pozycje(
+    conn: sqlite3.Connection,
+    *,
+    umowa: UmowaPlacowa,
+    brutto: Decimal,
+    pierwszy: date,
+    ostatni: date,
+    rok_wyplaty: int,
+) -> obliczenia.WynikPozycji:
+    """Wszystkie odmowy związane z liczeniem jednej pozycji, potem czyste
+    wyliczenie. Zwraca kwoty po zaokrągleniach."""
+    if not umowa.wynagradzany:
+        raise NieprawidloweDaneError(
+            f"Umowa nr {umowa.id} jest nieodpłatnym powołaniem: osoba nie dostaje "
+            "wynagrodzenia od płatnika, więc nie ma jej na liście płac.",
+            kod="place.wynagrodzenie",
+        )
+    if umowa.kod_tytulu is not None and not umowa.zakres:
+        raise NieprawidloweDaneError(
+            f"Umowa nr {umowa.id} ma kod tytułu {umowa.kod_tytulu}, ale pusty zakres "
+            "składek. Uzupełnij zakres umowy (korekta w kartotece) — pozycja bez "
+            "zakresu nie mówi, od czego liczyć składki.",
+            kod="place.zakres",
+        )
+    if umowa.rodzaj == "umowa_zlecenia" and brutto <= PROG_RYCZALTU_ZLECENIA:
+        raise NieprawidloweDaneError(
+            f"Zlecenie z należnością {brutto} zł podlega zryczałtowanemu podatkowi "
+            f"12% (art. 30 ust. 1 pkt 5a ustawy o PIT, należność do {PROG_RYCZALTU_ZLECENIA} "
+            "zł od osoby niebędącej pracownikiem płatnika). Program nie liczy ryczałtu — "
+            "takiej pozycji nie zapisze.",
+            kod="place.ryczalt",
+        )
+    _sprawdz_zakrywa_miesiac(umowa, pierwszy, ostatni)
+
+    stopa: Decimal | None = None
+    if "wypadkowe" in umowa.zakres:
+        # Stopa obowiązująca na koniec miesiąca należności: pozycja liczy
+        # składki za cały ten miesiąc, więc podstawą jest stan stopy na jego
+        # koniec. Brak stopy to odmowa, nie domyślna stawka.
+        zapis = kartoteka.stopa_na_dzien(conn, ostatni)
+        if zapis is None:
+            raise NieprawidloweDaneError(
+                f"Nie ma stopy wypadkowej płatnika obowiązującej na dzień "
+                f"{ostatni.isoformat()}. Dopisz stopę (CLI: `place stopa-wypadkowa "
+                "dodaj`) ze źródłem — składka wypadkowa płatnika bez stopy nie "
+                "wychodzi z liczenia.",
+                kod="place.stopa",
+            )
+        stopa = Decimal(zapis.stopa) / Decimal(100)
+
+    stawki = obliczenia.Stawki.z_rejestru(pierwszy)
+    pesel = kartoteka.pesel_osoby(conn, umowa.ubezpieczony_id)
+    wynik = obliczenia.wylicz(
+        brutto=brutto,
+        zakres=umowa.zakres,
+        kup=umowa.kup,
+        pit2=umowa.pit2,
+        stopa_wypadkowa=stopa,
+        plec=obliczenia.plec_z_pesel(pesel),
+        urodzenie=kartoteka.data_urodzenia_z_pesel(pesel),
+        pierwszy_dzien=pierwszy,
+        stawki=stawki,
+    )
+
+    # Progi narastająco: stan z zatwierdzonych list plus TA pozycja. Rok wypłaty
+    # podaje wołający (przychód narasta według roku wypłaty).
+    przychod_zatw, podstawa_zatw = _narastajaco(
+        conn, umowa, rok_wyplaty=rok_wyplaty, rok_naleznosci=pierwszy.year
+    )
+    _sprawdz_progi(
+        przychod=przychod_zatw + brutto,
+        podstawa_er=podstawa_zatw + wynik.podstawa_spoeczna,
+        prog_skali=stawki.prog_skali,
+        ograniczenie_roczne=stawki.ograniczenie_roczne,
+        rok=pierwszy.year,
+    )
+    return wynik
+
+
+def utworz_liste_plac(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    miesiac_tekst: str,
+    data_wyplaty_tekst: str,
+    numer_tekst: str = "",
+    nieobecnosci: str = "brak",
+) -> int:
+    """Otwiera listę płac za miesiąc należności z datą wypłaty. Status `roboczy`;
+    pozycje dochodzą osobno, zatwierdzenie zamyka dokument."""
+    if nieobecnosci != "brak":
+        raise NieprawidloweDaneError(ODMOWA_NIEOBECNOSCI, kod="place.nieobecnosci")
+    pierwszy, _ = kartoteka.granice_miesiaca(miesiac_tekst.strip())
+    data_wyplaty = _data(data_wyplaty_tekst, "Data wypłaty")
+    with operacja(conn, kontekst), transakcja(conn):
+        id_nowy = lista_plac.wstaw_liste(
+            conn,
+            miesiac_naleznosci=pierwszy.strftime("%Y-%m"),
+            data_wyplaty=data_wyplaty,
+            numer=numer_tekst,
+        )
+        dziennik.zapisz(
+            conn,
+            operacja="lista_plac_utworzona",
+            encja="lista_plac",
+            encja_id=id_nowy,
+            dane_po={
+                "miesiac_naleznosci": pierwszy.strftime("%Y-%m"),
+                "data_wyplaty": data_wyplaty.isoformat(),
+                "numer": numer_tekst.strip(),
+                "nieobecnosci": nieobecnosci,
+                "status": STATUS_ROBOCZY,
+            },
+        )
+        return id_nowy
+
+
+def dodaj_pozycje_listy_plac(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    lista_id: int,
+    umowa_id: int,
+    brutto_tekst: str,
+) -> int:
+    """Liczy pozycję dla umowy i dopisuje ją do roboczej listy. Odmowy: lista
+    zatwierdzona, umowa nieistniejąca albo nieobejmująca miesiąca, zlecenie
+    pod ryczałtem, brak stopy, brak reguły na rok, progi narastająco."""
+    lista = lista_plac.odczytaj_liste(conn, lista_id)
+    if lista is None:
+        raise NieprawidloweDaneError(
+            f"Nie ma listy płac nr {lista_id}.", kod="place.lista"
+        )
+    if lista.status != STATUS_ROBOCZY:
+        raise NieprawidloweDaneError(
+            f"Lista płac nr {lista_id} jest zatwierdzona i pozycji nie zmienia "
+            "(tak wygląda lista, która poszła do DRA i PIT). Otwórz nową listę.",
+            kod="place.lista",
+        )
+    umowa = kartoteka.pobierz_umowe(conn, umowa_id)
+    if umowa is None:
+        raise NieprawidloweDaneError(
+            f"Nie ma umowy płacowej nr {umowa_id}.", kod="place.umowa"
+        )
+    brutto = _kwota(brutto_tekst, "Brutto")
+    pierwszy, ostatni = kartoteka.granice_miesiaca(lista.miesiac_naleznosci)
+    wynik = _licz_pozycje(
+        conn,
+        umowa=umowa,
+        brutto=brutto,
+        pierwszy=pierwszy,
+        ostatni=ostatni,
+        rok_wyplaty=lista.data_wyplaty.year,
+    )
+    kwoty = {pole: getattr(wynik, pole) for pole in lista_plac.KWOTY_POZYCJI}
+    with operacja(conn, kontekst), transakcja(conn):
+        try:
+            id_nowy = lista_plac.wstaw_pozycje(
+                conn, lista_plac_id=lista_id, umowa_id=umowa_id, kwoty=kwoty
+            )
+        except sqlite3.IntegrityError as blad:
+            raise NieprawidloweDaneError(
+                f"Baza odrzuciła pozycję listy (umowa {umowa_id} jest już na tej "
+                f"liście?): {blad}", kod="place.baza"
+            ) from blad
+        dziennik.zapisz(
+            conn,
+            operacja="pozycja_listy_plac_dodana",
+            encja="pozycja_listy_plac",
+            encja_id=id_nowy,
+            dane_po={
+                "lista_plac_id": lista_id,
+                "umowa_placowa_id": umowa_id,
+                **{pole: str(kwota) for pole, kwota in kwoty.items()},
+            },
+        )
+        return id_nowy
+
+
+def zatwierdz_liste_plac(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    lista_id: int,
+) -> None:
+    """Zatwierdza listę jednym przejściem `roboczy -> zatwierdzona`, wpisując
+    do każdej pozycji kod tytułu z umowy w DNIU zatwierdzenia. Ponowne
+    zatwierdzenie i edycja zatwierdzonej listy są odmową."""
+    lista = lista_plac.odczytaj_liste(conn, lista_id)
+    if lista is None:
+        raise NieprawidloweDaneError(
+            f"Nie ma listy płac nr {lista_id}.", kod="place.lista"
+        )
+    if lista.status == STATUS_ZATWIERDZONA:
+        raise NieprawidloweDaneError(
+            f"Lista płac nr {lista_id} jest już zatwierdzona ({lista.data_wyplaty.isoformat()}). "
+            "Druga próba zatwierdzenia to odmowa; zmiany wymagałyby korekty DRA, "
+            "która jest poza zakresem programu.",
+            kod="place.lista",
+        )
+    pozycje = lista_plac.pozycje_listy(conn, lista_id)
+    if not pozycje:
+        raise NieprawidloweDaneError(
+            f"Lista płac nr {lista_id} nie ma pozycji: zatwierdza się dokument "
+            "z wypłatami, nie pustkę.",
+            kod="place.lista",
+        )
+
+    # Miesiąc DRA i PIT to miesiąc wypłaty (przychód powstaje w dniu wypłaty);
+    # złożona DRA za ten miesiąc jest rozliczona i pozycje nie mogą jej zmienić.
+    okres_wyplaty = _okres_wyplaty(lista.data_wyplaty)
+    if uslugi_zlozenia.czy_zlozono(
+        conn, kanal=KANAL_DRA, rodzaj=RODZAJ_DRA, okres=okres_wyplaty
+    ):
+        raise NieprawidloweDaneError(
+            f"Za miesiąc wypłaty {okres_wyplaty} jest już złożona DRA (rejestr "
+            "złożeń). Pozycje tej listy zmieniłyby sumy złożonej deklaracji, a "
+            "korekta DRA jest poza zakresem programu.",
+            kod="place.dra",
+        )
+
+    pierwszy, ostatni = kartoteka.granice_miesiaca(lista.miesiac_naleznosci)
+    stawki = obliczenia.Stawki.z_rejestru(pierwszy)
+    # Progi sprawdzają się PO ARZYSTAĄCO osobno dla każdej osoby listy:
+    # stan z zatwierdzonych list (ta lista jest jeszcze robocza) plus jej
+    # pozycje z tej listy.
+    po_osobie: dict[int, tuple[Decimal, Decimal]] = {}
+    for pozycja in pozycje:
+        umowa = kartoteka.pobierz_umowe(conn, pozycja.umowa_id)
+        if umowa is None:
+            raise NieprawidloweDaneError(
+                f"Pozycja nr {pozycja.id} wskazuje umowę nr {pozycja.umowa_id}, "
+                "której już nie ma w kartotece. Program nie zatwierdzi listy "
+                "wskazującej nieistniejącą umowę.",
+                kod="place.umowa",
+            )
+        if umowa.kod_tytulu is None:
+            raise NieprawidloweDaneError(
+                f"Umowa nr {umowa.id} nie ma kodu tytułu — nie da się jej zgłosić "
+                "w DRA. Pozycji takiej umowy nie zatwierdzi.",
+                kod="place.kod",
+            )
+        _sprawdz_zakrywa_miesiac(umowa, pierwszy, ostatni)
+        przychod, podstawa = po_osobie.get(
+            umowa.ubezpieczony_id, (Decimal(0), Decimal(0))
+        )
+        po_osobie[umowa.ubezpieczony_id] = (
+            przychod + pozycja.brutto,
+            podstawa + pozycja.podstawa_spoeczna,
+        )
+    for ubezpieczony_id, (przychod, podstawa) in po_osobie.items():
+        przychod_zatw, podstawa_zatw = lista_plac.narastajaco_osoby(
+            conn, ubezpieczony_id, rok=pierwszy.year, wedlug="miesiac_naleznosci"
+        )
+        # Przychód narasta według roku wypłaty, podstawa według roku należności.
+        przychod_wyplaty, _ = lista_plac.narastajaco_osoby(
+            conn, ubezpieczony_id, rok=lista.data_wyplaty.year, wedlug="data_wyplaty"
+        )
+        _sprawdz_progi(
+            przychod=przychod_wyplaty + przychod,
+            podstawa_er=podstawa_zatw + podstawa,
+            prog_skali=stawki.prog_skali,
+            ograniczenie_roczne=stawki.ograniczenie_roczne,
+            rok=pierwszy.year,
+        )
+
+    with operacja(conn, kontekst), transakcja(conn):
+        for pozycja in pozycje:
+            umowa = kartoteka.pobierz_umowe(conn, pozycja.umowa_id)
+            if umowa is None or umowa.kod_tytulu is None:
+                raise NieprawidloweDaneError(
+                    "Umowa pozycji zniknęła w trakcie zatwierdzania.",
+                    kod="place.umowa",
+                )
+            lista_plac.ustaw_kod_tytulu(conn, pozycja.id, umowa.kod_tytulu)
+        lista_plac.ustaw_status(conn, lista_id, STATUS_ZATWIERDZONA)
+        dziennik.zapisz(
+            conn,
+            operacja="lista_plac_zatwierdzona",
+            encja="lista_plac",
+            encja_id=lista_id,
+            dane_przed={"status": STATUS_ROBOCZY},
+            dane_po={
+                "status": STATUS_ZATWIERDZONA,
+                "pozycje": len(pozycje),
+                "okres_wyplaty": okres_wyplaty,
+            },
+        )
+
+
+def odczytaj_liste_plac(conn: sqlite3.Connection, lista_id: int) -> ListaPlac | None:
+    return lista_plac.odczytaj_liste(conn, lista_id)
+
+
+def lista_list_plac(conn: sqlite3.Connection) -> list[ListaPlac]:
+    return lista_plac.lista_list(conn)
+
+
+def pozycje_listy_plac(conn: sqlite3.Connection, lista_id: int) -> list[PozycjaListy]:
+    return lista_plac.pozycje_listy(conn, lista_id)
+
+
+def _kwota_tekst(kwota: Decimal) -> str:
+    """Kwota wydruku: dwa miejsca po przecinku, bez separatora tysięcy."""
+    return f"{kwota:.2f}".replace(".", ",")
+
+
+def wydruk_listy_plac(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    lista_id: int,
+) -> str:
+    """Tekst wydruku listy: kwoty biorę z bazy (zatwierdzone pozycje NIE są
+    przeliczane ponownie), więc baza i wydruk zawsze się zgadzają."""
+    lista = lista_plac.odczytaj_liste(conn, lista_id)
+    if lista is None:
+        raise NieprawidloweDaneError(
+            f"Nie ma listy płac nr {lista_id}.", kod="place.lista"
+        )
+    pozycje = lista_plac.pozycje_listy(conn, lista_id)
+    linie = [
+        f"Lista płac nr {lista.numer or lista.id} — miesiąc należności "
+        f"{lista.miesiac_naleznosci}, wypłata {lista.data_wyplaty.isoformat()} "
+        f"[{lista.status}]",
+        f"Nieobecności: {lista.nieobecnosci}",
+        "",
+    ]
+    for pozycja in pozycje:
+        umowa = kartoteka.pobierz_umowe(conn, pozycja.umowa_id)
+        osoba = "umowa usunięta" if umowa is None else f"{umowa.nazwisko} {umowa.imie}"
+        linie.append(
+            f"{osoba} (umowa nr {pozycja.umowa_id}, {umowa.rodzaj if umowa else '?'})"
+            + (f", kod {pozycja.kod_tytulu}" if pozycja.kod_tytulu else "")
+        )
+        linie.append(
+            f"  brutto {_kwota_tekst(pozycja.brutto)} | społeczne ubezpieczonego: "
+            f"emerytalne {_kwota_tekst(pozycja.emerytalne_ubezpieczonego)}, rentowe "
+            f"{_kwota_tekst(pozycja.rentowe_ubezpieczonego)}, chorobowe "
+            f"{_kwota_tekst(pozycja.chorobowe_ubezpieczonego)}"
+        )
+        linie.append(
+            f"  zdrowotna {_kwota_tekst(pozycja.zdrowotna)} (podstawa "
+            f"{_kwota_tekst(pozycja.podstawa_zdrowotnej)}) | KUP "
+            f"{_kwota_tekst(pozycja.kup)} | podstawa PIT {_kwota_tekst(pozycja.podstawa_pit)} "
+            f"| zaliczka {_kwota_tekst(pozycja.zaliczka)}"
+        )
+        linie.append(
+            f"  netto {_kwota_tekst(pozycja.netto)} | składki płatnika: emerytalne "
+            f"{_kwota_tekst(pozycja.emerytalne_platnika)}, rentowe "
+            f"{_kwota_tekst(pozycja.rentowe_platnika)}, wypadkowe "
+            f"{_kwota_tekst(pozycja.wypadkowe_platnika)}, FP+FS "
+            f"{_kwota_tekst(pozycja.fp_fs)}, FGŚP {_kwota_tekst(pozycja.fgsp)} "
+            f"| koszt pracodawcy {_kwota_tekst(pozycja.koszt_pracodawcy)}"
+        )
+    if pozycje:
+        def suma(pole: str) -> str:
+            return _kwota_tekst(sum((getattr(p, pole) for p in pozycje), Decimal(0)))
+
+        linie += [
+            "",
+            f"SUMA brutto {suma('brutto')}, netto {suma('netto')}, "
+            f"zaliczki {suma('zaliczka')}, składki ubezpieczonych "
+            f"{suma('emerytalne_ubezpieczonego')}+{suma('rentowe_ubezpieczonego')}+"
+            f"{suma('chorobowe_ubezpieczonego')}+{suma('zdrowotna')}, "
+            f"składki płatnika {suma('emerytalne_platnika')}+{suma('rentowe_platnika')}"
+            f"+{suma('wypadkowe_platnika')}+{suma('fp_fs')}+{suma('fgsp')}, "
+            f"koszt pracodawcy {suma('koszt_pracodawcy')}",
+        ]
+    return "\n".join(linie)

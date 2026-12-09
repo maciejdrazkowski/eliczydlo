@@ -156,6 +156,15 @@ PIT_SKALA_STAWKA_I = "pit_skala_stawka_i"
 PIT_SKALA_STAWKA_II = "pit_skala_stawka_ii"
 PIT_SKALA_PROG = "pit_skala_prog"
 PIT_SKALA_KWOTA_ZMNIEJSZAJACA_ROCZNA = "pit_skala_kwota_zmniejszajaca_roczna"
+#: Koszty uzyskania przychodu na liście płac — stałe kwoty miesięczne
+#: (art. 22 ust. 2 ustawy o PIT: podstawowe 250 zł przy jednym stosunku
+#: pracy, podwyższone 300 zł przy dojeździe) i procent dla zlecenia
+#: (art. 22 ust. 9 pkt 4: 20% przychodu pomniejszonego o składki społeczne).
+#: Wynagrodzenie z art. 13 pkt 7 (powołanie) ma koszt z ust. 2 pkt 1
+#: przez odesłanie w ust. 9 pkt 5, czyli tę samą kwotę co podstawowe.
+KUP_PODSTAWOWE = "kup_podstawowe"
+KUP_PODWYZSZONE = "kup_podwyzszone"
+KUP_PROCENT_ZLECENIA = "kup_procent_zlecenia"
 #: Danina solidarnościowa — art. 30h ustawy o PIT. Dwa klucze, nie
 #: jeden, z tego samego powodu co skala wyżej: próg i stawka to dwie
 #: niezależne liczby, które ustawa mogłaby kiedyś zmienić osobno.
@@ -248,6 +257,16 @@ ZUS_STAWKA_WYPADKOWA_DZIALALNOSC = "zus_stawka_wypadkowa_dzialalnosc"
 #: Dolna granica podstawy preferencyjnej jako udział w minimalnym
 #: wynagrodzeniu (art. 18a ust. 1 u.s.u.s.).
 ZUS_PREFERENCYJNE_MINIMUM_UDZIAL = "zus_preferencyjne_minimum_udzial"
+#: Podział składek społecznych między ubezpieczonego i płatnika (art. 16
+#: u.s.u.s.). Sumy stawek mają klucze ZUS_STAWKA_* wyżej; tu są połowy i
+#: części, z których składa się kwota za każdego ubezpieczonego na liście
+#: płac: emerytalne w równych częściach (ust. 1 pkt 12), rentowe 1,5%/6,5%
+#: (ust. 1b), chorobowe w całości finansowane przez ubezpieczonego (ust. 2 —
+#: kwota to stawka ZUS_STAWKA_CHOROBOWA).
+ZUS_UDZIAL_EMERYTALNY_UBEZPIECZONEGO = "zus_udzial_emerytalny_ubezpieczonego"
+ZUS_UDZIAL_EMERYTALNY_PLATNIKA = "zus_udzial_emerytalny_platnika"
+ZUS_UDZIAL_RENTOWY_UBEZPIECZONEGO = "zus_udzial_rentowy_ubezpieczonego"
+ZUS_UDZIAL_RENTOWY_PLATNIKA = "zus_udzial_rentowy_platnika"
 #: Stawki składek na Fundusz Pracy (art. 259–261 ustawy o rynku pracy i
 #: służbach zatrudnienia; art. 260 każe stawkę na dany rok określić
 #: ustawie budżetowej) i na Fundusz Solidarnościowy (art. 4 ust. 2 ustawy
@@ -260,6 +279,16 @@ ZUS_PREFERENCYJNE_MINIMUM_UDZIAL = "zus_preferencyjne_minimum_udzial"
 #: liczenia.
 FP_STAWKA = "fp_stawka"
 FS_STAWKA = "fs_stawka"
+#: Składka na Fundusz Gwarantowanych Świadczeń Pracowniczych (art. 29 ust. 2
+#: ustawy o ochronie roszczeń pracowniczych: wysokość określa USTAWA
+#: BUDŻETOWA na dany rok). Jedna stawka dla wszystkich płatników — dawny
+#: podział 0,67%/0,13%/0,10% według liczby pracowników uchylono (art. 29
+#: ust. 3 uchylony). Pracownikiem w tej ustawie jest też zleceniobiorca
+#: podlegający obowiązkowi ubezpieczeń emerytalnego i rentowych (art. 10),
+#: więc składka idzie od każdej podstawy E/R w liście płac, nie tylko od
+#: etatu; zwolnienie wiekowe 55/60 patrz art. 9b ust. 2. Na rok bez ustawy
+#: budżetowej program odmawia, jak przy FP_STAWKA i FS_STAWKA.
+FGSP_STAWKA = "fgsp_stawka"
 #: Roczny limit dochodu/przychodu dla Małego ZUS Plus (art. 18c ust. 1
 #: i ust. 7 u.s.u.s.), proporcjonalny do dni prowadzenia działalności.
 ZUS_MZP_LIMIT_ROCZNEJ_BAZY = "zus_mzp_limit_rocznej_bazy"
@@ -602,6 +631,59 @@ REGULY: tuple[Regula, ...] = (
             "w kartotece. Sprawdzone 06.12.2026 (t.j., strony 23-24)"
         ),
     ),
+    # Podział składek społecznych między ubezpieczonego i płatnika
+    # (art. 16 u.s.u.s.) — t.j., strony 17-18: emerytalne finansują
+    # „w równych częściach" (ust. 1 pkt 12), czyli po połowie stawki
+    # 19,52% z art. 22 ust. 1 pkt 1; rentowe 1,5% ubezpieczony i 6,5%
+    # płatnik (ust. 1b); chorobowe w całości finansuje ubezpieczony
+    # (ust. 2, kwota to stawka ZUS_STAWKA_CHOROBOWA). Odczytuje je
+    # licznik pozycji listy płac (`place/obliczenia.py`).
+    Regula(
+        klucz=ZUS_UDZIAL_EMERYTALNY_UBEZPIECZONEGO,
+        wartosc=Decimal("0.0976"),
+        obowiazuje_od=date(2022, 1, 1),
+        obowiazuje_do=None,
+        zrodlo=(
+            "art. 16 ust. 1 pkt 12 ustawy o systemie ubezpieczeń społecznych "
+            "(t.j. Dz.U. 2026 poz. 1474, strona 17): składki emerytalne "
+            "finansują ubezpieczeni i płatnicy w równych częściach — połowa "
+            "stawki 19,52% (art. 22 ust. 1 pkt 1), czyli 9,76%. "
+            "Sprawdzone 09.12.2026 (PDF t.j.)"
+        ),
+    ),
+    Regula(
+        klucz=ZUS_UDZIAL_EMERYTALNY_PLATNIKA,
+        wartosc=Decimal("0.0976"),
+        obowiazuje_od=date(2022, 1, 1),
+        obowiazuje_do=None,
+        zrodlo=(
+            "art. 16 ust. 1 pkt 12 ustawy o systemie ubezpieczeń społecznych "
+            "(t.j. Dz.U. 2026 poz. 1474, strona 17): druga równa część "
+            "stawki 19,52% — 9,76% po stronie płatnika. Sprawdzone 09.12.2026"
+        ),
+    ),
+    Regula(
+        klucz=ZUS_UDZIAL_RENTOWY_UBEZPIECZONEGO,
+        wartosc=Decimal("0.015"),
+        obowiazuje_od=date(2022, 1, 1),
+        obowiazuje_do=None,
+        zrodlo=(
+            "art. 16 ust. 1b ustawy o systemie ubezpieczeń społecznych "
+            "(t.j. Dz.U. 2026 poz. 1474, strona 18): rentowe w wysokości "
+            "1,5% podstawy wymiaru finansuje ubezpieczony. Sprawdzone 09.12.2026"
+        ),
+    ),
+    Regula(
+        klucz=ZUS_UDZIAL_RENTOWY_PLATNIKA,
+        wartosc=Decimal("0.065"),
+        obowiazuje_od=date(2022, 1, 1),
+        obowiazuje_do=None,
+        zrodlo=(
+            "art. 16 ust. 1b ustawy o systemie ubezpieczeń społecznych "
+            "(t.j. Dz.U. 2026 poz. 1474, strona 18): rentowe w wysokości "
+            "6,5% podstawy wymiaru finansuje płatnik. Sprawdzone 09.12.2026"
+        ),
+    ),
     # Składki na Fundusz Pracy i Fundusz Solidarnościowy — DWA klucze, z
     # tego samego powodu dla którego CIT ma dwa klucze stawek: stawki
     # pochodzą z dwóch osobnych artykułów ustawy budżetowej i mogą się
@@ -650,6 +732,31 @@ REGULY: tuple[Regula, ...] = (
             "liczy się łącznie sumą stóp i wykazuje w deklaracji w łącznej "
             "kwocie), a wysokość stawki na dany rok — ustawa budżetowa "
             "(art. 4 ust. 2). Sprawdzone 06.12.2026"
+        ),
+    ),
+    # FGŚP — stawka z USTAWY BUDŻETOWEJ (art. 29 ust. 2 ustawy o ochronie
+    # roszczeń pracowniczych), więc okno rokolarne: brak reguły na rok =
+    # brak ustawy budżetowej = odmowa, jak przy FP i FS. Na 2026 r.
+    # art. 27 ustawy budżetowej ustala JEDNĄ stawkę 0,10% podstawy
+    # wymiaru składek emerytalnych i rentowych — podział na 0,67/0,13/0,10
+    # według liczby pracowników uchylono (art. 29 ust. 3 uchylony).
+    Regula(
+        klucz=FGSP_STAWKA,
+        wartosc=Decimal("0.001"),
+        obowiazuje_od=date(2026, 1, 1),
+        obowiazuje_do=date(2026, 12, 31),
+        zrodlo=(
+            "art. 27 ustawy budżetowej na rok 2026 (Dz.U. 2026 poz. 62): "
+            "0,10% podstawy wymiaru składek na ubezpieczenia emerytalne "
+            "i rentowe; art. 29 ust. 1-2 ustawy z 13.07.2006 r. o ochronie "
+            "roszczeń pracowniczych w razie niewypłacalności pracodawcy "
+            "(t.j. Dz.U. 2025 poz. 433): składka od wypłat będących "
+            "podstawą E/R bez limitu 30-krotności, wysokość w ustawie "
+            "budżetowej. Pracownikiem tej ustawy jest też zleceniobiorca "
+            "z obowiązkowym E/R (art. 10), zwolnienie wiekowe 55/60 — "
+            "art. 9b ust. 2. Na 2027 r. ustawy budżetowej w Dz.U. jeszcze "
+            "nie ma — program odmawia do ogłoszenia. Sprawdzone 09.12.2026 "
+            "(PDF obu aktów)"
         ),
     ),
     # Roczny limit dochodu dla Małego ZUS Plus (art. 18c ust. 1 u.s.u.s.),
@@ -815,6 +922,50 @@ REGULY: tuple[Regula, ...] = (
             "dodatnia — nie w ratach 1/12 miesięcznie (ten rozkład na raty "
             "dotyczy wyłącznie poboru przez zakład pracy, art. 32 ust. 3). "
             "Sprawdzone 06.12.2026"
+        ),
+    ),
+    # Koszty uzyskania przychodu na liście płac. Kwoty miesięczne z
+    # art. 22 ust. 2 ustawy o PIT (250/300 zł, od 1.01.2022 — Polski Ład,
+    # Dz.U. 2021 poz. 1505) i procent 20% dla zlecenia z ust. 9 pkt 4.
+    # Sprawdzone 09.12.2026 (PDF t.j. Dz.U. 2026 poz. 592, strony 108-109):
+    # ust. 9 pkt 5 odsyła wynagrodzenie z art. 13 pkt 7 i 9 do kwoty
+    # z ust. 2 pkt 1, więc powołanie ma koszt jak podstawowy.
+    Regula(
+        klucz=KUP_PODSTAWOWE,
+        wartosc=Decimal("250.00"),
+        obowiazuje_od=date(2022, 1, 1),
+        obowiazuje_do=None,
+        zrodlo=(
+            "art. 22 ust. 2 pkt 1 ustawy o PIT (t.j. Dz.U. 2026 poz. 592): "
+            "250 zł miesięcznie przy jednym stosunku pracy (limit roczny "
+            "3000 zł); tej samej wysokości — przez odesłanie w art. 22 "
+            "ust. 9 pkt 5 — jest koszt wynagrodzenia członka zarządu "
+            "(art. 13 pkt 7). Sprawdzone 09.12.2026"
+        ),
+    ),
+    Regula(
+        klucz=KUP_PODWYZSZONE,
+        wartosc=Decimal("300.00"),
+        obowiazuje_od=date(2022, 1, 1),
+        obowiazuje_do=None,
+        zrodlo=(
+            "art. 22 ust. 2 pkt 3 ustawy o PIT (t.j. Dz.U. 2026 poz. 592): "
+            "300 zł miesięcznie, gdy miejsce zamieszkania jest poza "
+            "miejscowością zakładu pracy i nie ma dodatku za rozłąkę "
+            "(limit roczny 3600 zł). Spełnienie warunku deklaruje osoba "
+            "w kartotece, program tego nie sprawdza. Sprawdzone 09.12.2026"
+        ),
+    ),
+    Regula(
+        klucz=KUP_PROCENT_ZLECENIA,
+        wartosc=Decimal("0.20"),
+        obowiazuje_od=date(2022, 1, 1),
+        obowiazuje_do=None,
+        zrodlo=(
+            "art. 22 ust. 9 pkt 4 ustawy o PIT (t.j. Dz.U. 2026 poz. 592): "
+            "20% przychodu z umów zlecenia (art. 13 pkt 8), liczone od "
+            "przychodu pomniejszonego o potrącone w danym miesiącu składki "
+            "emerytalne, rentowe i chorobowe. Sprawdzone 09.12.2026"
         ),
     ),
     # Danina solidarnościowa — rozdział 6a ustawy o PIT (art. 30h),
@@ -1278,6 +1429,15 @@ GDZIE_SZUKAC: dict[str, str] = {
     PIT_SKALA_KWOTA_ZMNIEJSZAJACA_ROCZNA: (
         "art. 27 ust. 1 ustawy o PIT (kwota zmniejszająca podatek)"
     ),
+    KUP_PODSTAWOWE: (
+        "art. 22 ust. 2 pkt 1 ustawy o PIT (kwota podstawowa; przez "
+        "art. 22 ust. 9 pkt 5 też dla wynagrodzenia z art. 13 pkt 7 i 9)"
+    ),
+    KUP_PODWYZSZONE: "art. 22 ust. 2 pkt 3 ustawy o PIT (dojazd do zakładu pracy)",
+    KUP_PROCENT_ZLECENIA: (
+        "art. 22 ust. 9 pkt 4 ustawy o PIT (20% przychodu z umowy zlecenia "
+        "pomniejszonego o składki społeczne)"
+    ),
     PIT_DANINA_SOLIDARNOSCIOWA_PROG: "art. 30h ust. 2 ustawy o PIT",
     PIT_DANINA_SOLIDARNOSCIOWA_STAWKA: "art. 30h ust. 1 ustawy o PIT",
     PIT_STRATA_UDZIAL_ROCZNY: "art. 9 ust. 3 pkt 1 i 2 ustawy o PIT (udział 50% straty w roku)",
@@ -1333,6 +1493,26 @@ GDZIE_SZUKAC: dict[str, str] = {
         "art. 26 ustawy budżetowej na dany rok (Fundusz Solidarnościowy; "
         "art. 4 ust. 2 ustawy o Funduszu Solidarnościowym). Na 2027 r. — "
         "jak przy fp_stawka: program odmawia do ogłoszenia ustawy budżetowej"
+    ),
+    FGSP_STAWKA: (
+        "art. 27 ustawy budżetowej na dany rok na podstawie art. 29 ust. 2 "
+        "ustawy o ochronie roszczeń pracowniczych w razie niewypłacalności "
+        "pracodawcy. Na 2027 r. — jak przy fp_stawka: program odmawia do "
+        "ogłoszenia ustawy budżetowej"
+    ),
+    ZUS_UDZIAL_EMERYTALNY_UBEZPIECZONEGO: (
+        "art. 16 ust. 1 pkt 12 ustawy o systemie ubezpieczeń społecznych "
+        "(równe części, 9,76%)"
+    ),
+    ZUS_UDZIAL_EMERYTALNY_PLATNIKA: (
+        "art. 16 ust. 1 pkt 12 ustawy o systemie ubezpieczeń społecznych "
+        "(równe części, 9,76%)"
+    ),
+    ZUS_UDZIAL_RENTOWY_UBEZPIECZONEGO: (
+        "art. 16 ust. 1b ustawy o systemie ubezpieczeń społecznych (1,5%)"
+    ),
+    ZUS_UDZIAL_RENTOWY_PLATNIKA: (
+        "art. 16 ust. 1b ustawy o systemie ubezpieczeń społecznych (6,5%)"
     ),
     ZUS_MZP_LIMIT_ROCZNEJ_BAZY: (
         "art. 18c ust. 1 ustawy o systemie ubezpieczeń społecznych "

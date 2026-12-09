@@ -1,0 +1,244 @@
+"""Liczby pozycji listy płac — czyste wyliczenia z `place.obliczenia`.
+
+Wszystkie oczekiwane kwoty policzone ręcznie z przepisem (rok 2026:
+E 9,76%/9,76%, R 1,5%/6,5%, chorobowe 2,45%, zdrowotna 9%, FP 1,0% + FS 1,45%,
+FGŚP 0,10%, minimalne wynagrodzenie 4806 zł, KUP 250 zł, kwota zmniejszająca
+300 zł miesięcznie, skala 12%, stopa wypadkowa 1,67%). Dane fikcyjne,
+PESEL-e z poprawną cyfrą kontrolną.
+"""
+
+from __future__ import annotations
+
+from datetime import date
+from decimal import Decimal
+
+import pytest
+
+from eliczydlo.bledy import PodatkiError
+from eliczydlo.place import kartoteka, obliczenia
+
+MIESIAC = date(2026, 11, 1)
+STAWKI = obliczenia.Stawki.z_rejestru(MIESIAC)
+
+PESEL_MEZCZYZNA = "90010100009"  # 1990-01-01
+PESEL_KOBIETA_57_LAT = "69061500007"  # 1969-06-15: 57 lat na 2026-11-01
+PESEL_STUDENTKA = "05261500209"  # 2005-06-15
+
+ZAKRES_ETAT = ("emerytalne", "rentowe", "wypadkowe", "chorobowe", "zdrowotne")
+ZAKRES_ZLECENIE = ("emerytalne", "rentowe", "wypadkowe", "zdrowotne")
+STOPA = Decimal("0.0167")
+
+
+def _wylicz(**zmiany):
+    argumenty = {
+        "brutto": Decimal("6000.00"),
+        "zakres": ZAKRES_ETAT,
+        "kup": "podstawowe",
+        "pit2": True,
+        "stopa_wypadkowa": STOPA,
+        "plec": obliczenia.plec_z_pesel(PESEL_MEZCZYZNA),
+        "urodzenie": kartoteka.data_urodzenia_z_pesel(PESEL_MEZCZYZNA),
+        "pierwszy_dzien": MIESIAC,
+        "stawki": STAWKI,
+    }
+    argumenty.update(zmiany)
+    return obliczenia.wylicz(**argumenty)
+
+
+def test_pracownik_6000_kwoty_z_przepisu():
+    # Brutto 6000,00, KUP podstawowe 250 zł, PIT-2, pełny miesiąc, stopa 1,67%.
+    # - społeczne ubezpieczonego: 6000 × 9,76% = 585,60; × 1,5% = 90,00;
+    #   × 2,45% = 147,00 (art. 16 ust. 1 pkt 12, ust. 1b, ust. 2 u.s.u.s.,
+    #   stawki z art. 22 ust. 1);
+    # - zdrowotna: 9% × (6000 − 822,60) = 9% × 5177,40 = 465,966 → 465,97
+    #   (art. 81 ust. 1 u.ś.o.z.);
+    # - podstawa PIT: 6000 − 822,60 − 250 = 4927,40 → 4927 zł (art. 41 ust. 1
+    #   ustawy o PIT, zaokrąglenie art. 63 § 1 OP);
+    # - zaliczka: 12% × 4927 = 591,24 − 300 (1/12 × 3600, art. 32 ust. 6 na
+    #   oświadczenie PIT-2) = 291,24 → 291 zł;
+    # - netto: 6000 − 822,60 − 465,97 − 291 = 4420,43;
+    # - płatnik: 585,60 + 390,00 (6,5%) + 100,20 (1,67% × 6000) + FP+FS
+    #   2,45% × 6000 = 147,00 (podstawa 6000 ≥ 4806, art. 259 ust. 1-2) +
+    #   FGŚP 0,10% × 6000 = 6,00 (art. 27 ustawy budżetowej 2026);
+    # - koszt pracodawcy: 6000 + 1228,80 = 7228,80.
+    w = _wylicz()
+    assert w.emerytalne_ubezpieczonego == Decimal("585.60")
+    assert w.rentowe_ubezpieczonego == Decimal("90.00")
+    assert w.chorobowe_ubezpieczonego == Decimal("147.00")
+    assert w.podstawa_zdrowotnej == Decimal("5177.40")
+    assert w.zdrowotna == Decimal("465.97")
+    assert w.kup == Decimal("250.00")
+    assert w.podstawa_pit == Decimal("4927")
+    assert w.zaliczka == Decimal("291")
+    assert w.netto == Decimal("4420.43")
+    assert w.emerytalne_platnika == Decimal("585.60")
+    assert w.rentowe_platnika == Decimal("390.00")
+    assert w.wypadkowe_platnika == Decimal("100.20")
+    assert w.fp_fs == Decimal("147.00")
+    assert w.fgsp == Decimal("6.00")
+    assert w.koszt_pracodawcy == Decimal("7228.80")
+
+
+def test_zlecenie_3000_bez_chorobowego_bez_pit2():
+    # Brutto 3000,00, zakres bez chorobowego, KUP 20%, bez PIT-2.
+    # - społeczne: 3000 × 9,76% = 292,80; × 1,5% = 45,00 (razem 337,80);
+    # - zdrowotna: 9% × 2662,20 = 239,598 → 239,60;
+    # - KUP: 20% × 2662,20 = 532,44 (art. 22 ust. 9 pkt 4 ustawy o PIT —
+    #   od przychodu POMNIESZONEGO o składki E/R/C);
+    # - podstawa PIT: 3000 − 337,80 − 532,44 = 2129,76 → 2130 zł;
+    # - zaliczka: 12% × 2130 = 255,60 → 256 zł (bez pomniejszenia);
+    # - netto: 3000 − 337,80 − 239,60 − 256 = 2166,60;
+    # - płatnik: 292,80 + 195,00 + 50,10 + FP+FS 0,00 (podstawa 3000 < 4806,
+    #   art. 259 ust. 2) + FGŚP 0,10% × 3000 = 3,00 (art. 10 ustawy o ochronie
+    #   roszczeń pracowniczych: zleceniobiorca z obowiązkowym E/R jest
+    #   „pracownikiem" tej ustawy);
+    # - koszt pracodawcy: 3000 + 537,90 = 3540,90.
+    w = _wylicz(
+        brutto=Decimal("3000.00"),
+        zakres=ZAKRES_ZLECENIE,
+        kup="procent20",
+        pit2=False,
+        plec="mezczyzna",
+    )
+    assert (w.emerytalne_ubezpieczonego, w.rentowe_ubezpieczonego) == (
+        Decimal("292.80"),
+        Decimal("45.00"),
+    )
+    assert w.chorobowe_ubezpieczonego == Decimal("0.00")
+    assert (w.zdrowotna, w.kup, w.podstawa_pit, w.zaliczka) == (
+        Decimal("239.60"),
+        Decimal("532.44"),
+        Decimal("2130"),
+        Decimal("256"),
+    )
+    assert w.netto == Decimal("2166.60")
+    assert (w.emerytalne_platnika, w.rentowe_platnika, w.wypadkowe_platnika) == (
+        Decimal("292.80"),
+        Decimal("195.00"),
+        Decimal("50.10"),
+    )
+    assert (w.fp_fs, w.fgsp, w.koszt_pracodawcy) == (
+        Decimal("0.00"),
+        Decimal("3.00"),
+        Decimal("3540.90"),
+    )
+
+
+def test_powolanie_2000_tylko_zdrowotna():
+    # Powołanie z wynagrodzeniem 2000,00 (kod 22 50): podlega wyłącznie
+    # zdrowotnemu (art. 66 ust. 1 pkt 35a u.ś.o.z.), więc podstawa społeczna
+    # wynosi 0,00, a FP, FS i FGŚP nie przysługują (brak podstawy E/R —
+    # art. 259 ust. 1 ustawy o rynku pracy; art. 29 ust. 1 ustawy o ochronie
+    # roszczeń pracowniczych).
+    # KUP wynagrodzenia z art. 13 pkt 7: 250 zł z art. 22 ust. 2 pkt 1 przez
+    # odesłanie w art. 22 ust. 9 pkt 5 ustawy o PIT.
+    # Zaliczka: podstawa 2000 − 250 = 1750 → 12% = 210 zł, pomniejszenie
+    # na oświadczeniu PIT-2 (art. 41 ust. 1b w zw. z art. 32 ust. 6 ustawy
+    # o PIT: 1/12 × 3600 = 300 zł) daje −90 → zaliczka 0 (nie jest ujemna).
+    # Netto: 2000 − 180 (9% × 2000) = 1820,00. Koszt pracodawcy = samo brutto,
+    # bo płatnik nie dokłada żadnej składki.
+    w = _wylicz(
+        brutto=Decimal("2000.00"),
+        zakres=("zdrowotne",),
+        kup="podstawowe",
+        pit2=True,
+        stopa_wypadkowa=None,
+        plec="kobieta",
+        urodzenie=date(1978, 3, 5),
+    )
+    assert w.podstawa_spoeczna == Decimal("0.00")
+    assert (w.emerytalne_ubezpieczonego, w.rentowe_ubezpieczonego, w.chorobowe_ubezpieczonego) == (
+        Decimal("0.00"),
+        Decimal("0.00"),
+        Decimal("0.00"),
+    )
+    assert (w.zdrowotna, w.fp_fs, w.fgsp) == (Decimal("180.00"), Decimal("0.00"), Decimal("0.00"))
+    assert (w.podstawa_pit, w.zaliczka) == (Decimal("1750"), Decimal("0"))
+    assert (w.netto, w.koszt_pracodawcy) == (Decimal("1820.00"), Decimal("2000.00"))
+
+
+def test_zwolnienie_wiekowe_55_zeruje_fp_fs_i_fgsp():
+    # Kobieta 57 lat na pierwszy dzień miesiąca: FP i FS nie nalicza się
+    # (art. 261 ustawy o rynku pracy), FGŚP też nie (art. 9b ust. 2 ustawy
+    # o ochronie roszczeń pracowniczych). Pozostałe kwoty jak dla pracownika
+    # z pierwszego testu.
+    w = _wylicz(
+        plec=obliczenia.plec_z_pesel(PESEL_KOBIETA_57_LAT),
+        urodzenie=kartoteka.data_urodzenia_z_pesel(PESEL_KOBIETA_57_LAT),
+    )
+    assert (w.fp_fs, w.fgsp) == (Decimal("0.00"), Decimal("0.00"))
+    # Zwolnienie wiekowe zmienia TYLKO składki płatnika: netto i zaliczka
+    # pozostają jak w pierwszym teście, a koszt pracodawcy to 6000 + 585,60
+    # + 390,00 + 100,20 (bez FP/FS i FGŚP).
+    assert w.netto == Decimal("4420.43")
+    assert w.koszt_pracodawcy == Decimal("7075.80")
+
+
+def test_zlecenie_bez_obowiazku_er_ma_fgsp_zero():
+    # Studentka do 26 lat na zleceniu: tylko zdrowotne (art. 6 ust. 4 i
+    # art. 12 ust. 1 u.s.u.s.), więc NIE MA podstawy E/R i FGŚP wynosi 0,00 —
+    # składka FGŚP idzie od wypłat będących podstawą E/R (art. 29 ust. 1
+    # ustawy o ochronie roszczeń pracowniczych), a „pracownikiem" tej ustawy
+    # jest osoba z zlecenia tylko jeżeli podlega obowiązkowi E/R (art. 10).
+    # Brak obowiązku E/R wyłącza też FP/FS (art. 259 ust. 1).
+    w = _wylicz(
+        brutto=Decimal("1500.00"),
+        zakres=("zdrowotne",),
+        kup="procent20",
+        pit2=False,
+        stopa_wypadkowa=None,
+        plec="kobieta",
+        urodzenie=kartoteka.data_urodzenia_z_pesel(PESEL_STUDENTKA),
+    )
+    assert w.podstawa_spoeczna == Decimal("0.00")
+    assert (w.fp_fs, w.fgsp) == (Decimal("0.00"), Decimal("0.00"))
+    assert w.zdrowotna == Decimal("135.00")
+
+
+def test_prog_fp_rowny_minimum_daje_skladke():
+    # Podstawa DOKŁADNIE równa minimalnemu wynagrodzeniu (4806 zł w 2026)
+    # osiąga próg art. 259 ust. 2 („nie niższa od minimalnego wynagrodzenia"):
+    # FP+FS = 2,45% × 4806 = 117,747 → 117,75; FGŚP bez progu: 4,806 → 4,81.
+    w = _wylicz(brutto=Decimal("4806.00"), kup="brak", pit2=False)
+    assert w.fp_fs == Decimal("117.75")
+    assert w.fgsp == Decimal("4.81")
+    # Grosz poniżej progu już nie dosięga FP.
+    w = _wylicz(brutto=Decimal("4805.99"), kup="brak", pit2=False)
+    assert w.fp_fs == Decimal("0.00")
+
+
+def test_zaokraglenie_podstawy_pit_do_pelnych_zlotych():
+    # Art. 63 § 1 OP: końcówki poniżej 50 gr pomijane, 50 gr i więcej w górę.
+    # 4927,40 → 4927; 2129,76 → 2130 (dwa przypadki z testów powyżej).
+    w = _wylicz(brutto=Decimal("6000.00"), pit2=True)
+    assert w.podstawa_pit == Decimal("4927")
+    w = _wylicz(
+        brutto=Decimal("3000.00"),
+        zakres=ZAKRES_ZLECENIE,
+        kup="procent20",
+        pit2=False,
+        plec="mezczyzna",
+    )
+    assert w.podstawa_pit == Decimal("2130")
+
+
+def test_zaliczka_nie_wychodzi_ujemna():
+    # Podstawa 1750 daje podatek 210 zł, a pomniejszenie o kwotę zmniejszającą
+    # (300 zł) przewyższa go: zaliczka wynosi 0, płatnik nie dopłaca.
+    w = _wylicz(brutto=Decimal("2000.00"), zakres=("zdrowotne",), kup="podstawowe",
+                pit2=True, stopa_wypadkowa=None, plec="kobieta", urodzenie=date(1978, 3, 5))
+    assert w.zaliczka == Decimal("0")
+
+
+def test_brak_reguly_na_rok_2027_odmawia():
+    # Na 2027 r. ustawy budżetowej (FP, FS, FGŚP) nie ma — Stawki odmawiają
+    # `podatki.brak_reguly`, zamiast liczyć starą stawką.
+    with pytest.raises(PodatkiError) as blad:
+        obliczenia.Stawki.z_rejestru(date(2027, 1, 1))
+    assert blad.value.kod == "podatki.brak_reguly"
+
+
+def test_stawki_licza_kwote_zmniejszajaca_z_rocznej():
+    # 1/12 × 3600 = 300 zł — pomniejszenie zaliczki przy PIT-2 (art. 32 ust. 6
+    # ustawy o PIT).
+    assert STAWKI.kwota_zmniejszajaca_miesieczna == Decimal("300.00")

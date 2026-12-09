@@ -9204,6 +9204,85 @@ def _polecenie_place_stopa_skoryguj(args: argparse.Namespace) -> int:
     return 0
 
 
+def _polecenie_place_lista_utworz(args: argparse.Namespace) -> int:
+    from eliczydlo.uslugi import place as uslugi_place
+
+    cfg, conn = _otworz_baze(args)
+    try:
+        nowy_id = uslugi_place.utworz_liste_plac(
+            cfg,
+            conn,
+            kontekst=_kontekst(cfg, "place lista utworz"),
+            miesiac_tekst=args.miesiac,
+            data_wyplaty_tekst=args.data_wyplaty,
+            numer_tekst=args.numer,
+        )
+    except NieprawidloweDaneError as e:
+        print(f"ODMOWA: {e}")
+        return 1
+    finally:
+        conn.close()
+    print(
+        f"Utworzono listę płac nr {nowy_id} za {args.miesiac} "
+        f"(wypłata {args.data_wyplaty}). Dodaj pozycje: `place lista pozycja`."
+    )
+    return 0
+
+
+def _polecenie_place_lista_pozycja(args: argparse.Namespace) -> int:
+    from eliczydlo.uslugi import place as uslugi_place
+
+    cfg, conn = _otworz_baze(args)
+    try:
+        nowy_id = uslugi_place.dodaj_pozycje_listy_plac(
+            cfg,
+            conn,
+            kontekst=_kontekst(cfg, "place lista pozycja"),
+            lista_id=args.lista,
+            umowa_id=args.umowa,
+            brutto_tekst=args.brutto,
+        )
+    except NieprawidloweDaneError as e:
+        print(f"ODMOWA: {e}")
+        return 1
+    finally:
+        conn.close()
+    print(f"Dodano pozycję nr {nowy_id} do listy nr {args.lista}.")
+    return 0
+
+
+def _polecenie_place_lista_zatwierdz(args: argparse.Namespace) -> int:
+    from eliczydlo.uslugi import place as uslugi_place
+
+    cfg, conn = _otworz_baze(args)
+    try:
+        uslugi_place.zatwierdz_liste_plac(
+            cfg, conn, kontekst=_kontekst(cfg, "place lista zatwierdz"), lista_id=args.lista
+        )
+    except NieprawidloweDaneError as e:
+        print(f"ODMOWA: {e}")
+        return 1
+    finally:
+        conn.close()
+    print(f"Zatwierdzono listę płac nr {args.lista}.")
+    return 0
+
+
+def _polecenie_place_lista_wydruk(args: argparse.Namespace) -> int:
+    from eliczydlo.uslugi import place as uslugi_place
+
+    cfg, conn = _otworz_baze(args)
+    try:
+        wydruk = uslugi_place.wydruk_listy_plac(cfg, conn, args.lista)
+    except NieprawidloweDaneError as e:
+        print(f"ODMOWA: {e}")
+        return 1
+    finally:
+        conn.close()
+    print(wydruk)
+    return 0
+
+
 def _polecenie_pit37_informacja_dodaj(args: argparse.Namespace) -> int:
     """`pit37 informacja-dodaj` — kwoty przepisane z informacji od
     płatnika; program żadnej nie wylicza ani nie uzupełnia."""
@@ -13025,6 +13104,33 @@ def _uruchom(argv: list[str] | None = None) -> int:
     place_stopa_skoryguj.add_argument("--stopa", required=True, metavar="PROCENT")
     place_stopa_skoryguj.add_argument("--podstawa", required=True)
     place_stopa_sub.add_parser("lista", help="stopy płatnika, od najnowszej")
+    place_lista_parser = place_sub.add_parser(
+        "lista", help="lista płac: utworzenie, pozycje, zatwierdzenie i wydruk"
+    )
+    place_lista_sub = place_lista_parser.add_subparsers(dest="place_lista_polecenie")
+    place_lista_utworz = place_lista_sub.add_parser(
+        "utworz", help="otwórz roboczą listę za miesiąc należności z datą wypłaty"
+    )
+    place_lista_utworz.add_argument("--miesiac", required=True, metavar="RRRR-MM")
+    place_lista_utworz.add_argument(
+        "--data-wyplaty", required=True, metavar="RRRR-MM-DD",
+        help="miesiąc wypłaty rozstrzyga o miesiącu DRA i zaliczki PIT",
+    )
+    place_lista_utworz.add_argument("--numer", default=None, help="numer własny listy")
+    place_lista_pozycja = place_lista_sub.add_parser(
+        "pozycja", help="dolicz pozycję dla umowy na roboczej liście"
+    )
+    place_lista_pozycja.add_argument("--lista", type=int, required=True, help="numer z `place lista utworz`")
+    place_lista_pozycja.add_argument("--umowa", type=int, required=True, help="numer z `place umowa lista`")
+    place_lista_pozycja.add_argument("--brutto", required=True, metavar="KWOTA", help="np. 6000,00")
+    place_lista_zatwierdz = place_lista_sub.add_parser(
+        "zatwierdz", help="zamknij listę: bez powrotu i bez edycji"
+    )
+    place_lista_zatwierdz.add_argument("--lista", type=int, required=True)
+    place_lista_wydruk = place_lista_sub.add_parser(
+        "wydruk", help="wydruk listy z kwotami zapisanymi w bazie"
+    )
+    place_lista_wydruk.add_argument("--lista", type=int, required=True)
 
     # --- pit37 ---
     from eliczydlo.podatki import pit37 as podatki_pit37
@@ -13919,6 +14025,15 @@ def _uruchom(argv: list[str] | None = None) -> int:
                 return _polecenie_place_stopa_skoryguj(args)
             if args.place_stopa_polecenie == "lista":
                 return _polecenie_place_stopa_lista(args)
+        if args.place_polecenie == "lista":
+            if args.place_lista_polecenie == "utworz":
+                return _polecenie_place_lista_utworz(args)
+            if args.place_lista_polecenie == "pozycja":
+                return _polecenie_place_lista_pozycja(args)
+            if args.place_lista_polecenie == "zatwierdz":
+                return _polecenie_place_lista_zatwierdz(args)
+            if args.place_lista_polecenie == "wydruk":
+                return _polecenie_place_lista_wydruk(args)
     if args.polecenie == "pit37" and args.pit37_polecenie is not None:
         # Dochody osoby fizycznej spoza firmy — spółka dostaje odmowę
         # przed otwarciem bazy, jak grupa `podatki`.

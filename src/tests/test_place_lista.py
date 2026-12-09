@@ -1,0 +1,468 @@
+"""Lista płac: obliczenie i zapis (migracja 0074, usługa `uslugi.place`).
+
+Liczby oczekiwane policzone ręcznie z przepisu (patrz komentarze testów);
+dokładne wyliczenia jednostkowe trzyma `test_place_obliczenia.py`. Tu liczą
+się SKUTKI usługi: wiersze w bazie, dziennik, odmowy i wydruk.
+
+Dane fikcyjne: PESEL-e mają poprawną cyfrę kontrolną, nazwiska wymyślone.
+"""
+
+from __future__ import annotations
+
+import sqlite3
+from datetime import date
+
+import pytest
+
+from eliczydlo.bledy import NieprawidloweDaneError, PodatkiError
+from eliczydlo.core import db
+from eliczydlo.core.config import Konfiguracja
+from eliczydlo.uslugi import place as uslugi_place
+from tests.conftest import NIP_TESTOWY, oznacz_podmiot
+
+PESEL_PRACOWNIK = "90010100009"  # 1990-01-01, mężczyzna
+PESEL_ZLECENIUSZ = "85122000017"  # 1985-12-20, mężczyzna
+PESEL_ZARZAD = "78030500007"  # 1978-03-05, kobieta
+PESEL_STUDENTKA = "05261500209"  # 2005-06-15 (student do 26 lat)
+
+
+def _cfg(tmp_path) -> Konfiguracja:
+    return Konfiguracja(
+        katalog_glowny=tmp_path,
+        dane_surowe={
+            "baza": {"migracja_przy_starcie": True},
+            "harmonogram": {"system": "schtasks"},
+            "firma": {"nazwa": "Testowa Spółka", "nip": NIP_TESTOWY, "forma_prawna": "sp_zoo"},
+            "dzialalnosc": {"data_rozpoczecia": date(2026, 1, 1)},
+            "sciezki": {"eksport": "eksport", "biezace": "biezace"},
+        },
+    )
+
+
+@pytest.fixture
+def conn(tmp_path):
+    polaczenie = db.polacz(tmp_path / "test.db")
+    db.migruj(polaczenie)
+    oznacz_podmiot(polaczenie)
+    yield polaczenie
+    polaczenie.close()
+
+
+# `kontekst` przychodzi z conftest (NIP_TESTOWY zgodny z oznacz_podmiot).
+
+
+def _umowa(cfg, conn, kontekst, *, pesel=PESEL_PRACOWNIK, rodzaj="umowa_o_prace",
+           od="2026-01-01", do=None, **kw):
+    domyslne = {
+        "umowa_o_prace": {"kod_tytulu": "011000", "kup": "podstawowe"},
+        "umowa_zlecenia": {"kod_tytulu": "041100", "kup": "procent20"},
+        "powolanie": {"kod_tytulu": "225000", "kup": "podstawowe"},
+    }[rodzaj]
+    argumenty = {
+        "imie": "Anna",
+        "nazwisko": "Testowa",
+        "pesel": pesel,
+        "rodzaj": rodzaj,
+        "obowiazuje_od_tekst": od,
+        "obowiazuje_do_tekst": do,
+        "wynagradzany": True,
+        "kod_tytulu": domyslne["kod_tytulu"],
+        "kup": domyslne["kup"],
+        "pit2": False,
+        "ppk": "nie_uczestniczy",
+        "dobrowolne_chorobowe": False,
+    }
+    argumenty.update(kw)
+    return uslugi_place.zapisz_umowe_placowa(cfg, conn, kontekst=kontekst, **argumenty)
+
+
+def _stopa(cfg, conn, kontekst) -> None:
+    uslugi_place.zapisz_stope_wypadkowa(
+        cfg,
+        conn,
+        kontekst=kontekst,
+        obowiazuje_od_tekst="2026-01-01",
+        obowiazuje_do_tekst=None,
+        stopa_tekst="1,67",
+        podstawa="art. 28 ust. 1 ustawy wypadkowej",
+    )
+
+
+def _lista(cfg, conn, kontekst, *, miesiac="2026-11", data_wyplaty="2026-12-10",
+           numer="11/2026") -> int:
+    return uslugi_place.utworz_liste_plac(
+        cfg,
+        conn,
+        kontekst=kontekst,
+        miesiac_tekst=miesiac,
+        data_wyplaty_tekst=data_wyplaty,
+        numer_tekst=numer,
+    )
+
+
+def _kwoty(conn, pozycja_id: int) -> dict[str, str]:
+    wiersz = conn.execute(
+        "SELECT brutto, podstawa_spoeczna, emerytalne_ubezpieczonego, "
+        "rentowe_ubezpieczonego, chorobowe_ubezpieczonego, podstawa_zdrowotnej, "
+        "zdrowotna, kup, podstawa_pit, zaliczka, netto, emerytalne_platnika, "
+        "rentowe_platnika, wypadkowe_platnika, fp_fs, fgsp, koszt_pracodawcy, kod_tytulu "
+        "FROM pozycja_listy_plac WHERE id = ?",
+        (pozycja_id,),
+    ).fetchone()
+    kolumny = (
+        "brutto",
+        "podstawa_spoeczna",
+        "emerytalne_ubezpieczonego",
+        "rentowe_ubezpieczonego",
+        "chorobowe_ubezpieczonego",
+        "podstawa_zdrowotnej",
+        "zdrowotna",
+        "kup",
+        "podstawa_pit",
+        "zaliczka",
+        "netto",
+        "emerytalne_platnika",
+        "rentowe_platnika",
+        "wypadkowe_platnika",
+        "fp_fs",
+        "fgsp",
+        "koszt_pracodawcy",
+        "kod_tytulu",
+    )
+    return dict(zip(kolumny, wiersz))
+
+
+# --- migracja ----------------------------------------------------------------
+
+def test_migracja_0074_tworzy_tabele_z_entity_id(conn):
+    for tabela in ("lista_plac", "pozycja_listy_plac"):
+        kolumny = [k[1] for k in conn.execute(f"PRAGMA table_info({tabela})")]
+        assert "entity_id" in kolumny, tabela
+    # Kontrola tabelowa: lista nie może wskazywać KPiR i ksiąg jednocześnie.
+    try:
+        conn.execute(
+            "INSERT INTO lista_plac (miesiac_naleznosci, data_wyplaty, status, "
+            "nieobecnosci, kpir_wpis_id, dekret_id) VALUES "
+            "('2026-11', '2026-12-10', 'roboczy', 'brak', 1, 1)"
+        )
+    except sqlite3.IntegrityError:
+        pass
+    else:
+        raise AssertionError("lista_plac przyjęła kpir_wpis_id i dekret_id naraz")
+
+
+# --- pełny przypływ pracownika (liczby z przepisu) ---------------------------
+
+def test_pracownik_6000_od_utworzenia_do_zatwierdzenia(tmp_path, conn, kontekst):
+    cfg = _cfg(tmp_path)
+    umowa_id = _umowa(cfg, conn, kontekst, pit2=True)
+    _stopa(cfg, conn, kontekst)
+    lista_id = _lista(cfg, conn, kontekst)
+    pozycja_id = uslugi_place.dodaj_pozycje_listy_plac(
+        cfg, conn, kontekst=kontekst, lista_id=lista_id, umowa_id=umowa_id,
+        brutto_tekst="6000,00",
+    )
+    # E2a.1: E 585,60; R 90,00; C 147,00; zdrowotna 465,97; KUP 250;
+    # podstawa PIT 4927 (6000 − 822,60 − 250 = 4927,40); zaliczka 291
+    # (12% × 4927 = 591,24 − 300 PIT-2); netto 4420,43; płatnik: E 585,60,
+    # R 390,00, W 100,20, FP+FS 147,00, FGŚP 6,00; koszt 7228,80.
+    kwoty = _kwoty(conn, pozycja_id)
+    assert kwoty == {
+        "brutto": "6000.00",
+        "podstawa_spoeczna": "6000.00",
+        "emerytalne_ubezpieczonego": "585.60",
+        "rentowe_ubezpieczonego": "90.00",
+        "chorobowe_ubezpieczonego": "147.00",
+        "podstawa_zdrowotnej": "5177.40",
+        "zdrowotna": "465.97",
+        "kup": "250.00",
+        "podstawa_pit": "4927",
+        "zaliczka": "291",
+        "netto": "4420.43",
+        "emerytalne_platnika": "585.60",
+        "rentowe_platnika": "390.00",
+        "wypadkowe_platnika": "100.20",
+        "fp_fs": "147.00",
+        "fgsp": "6.00",
+        "koszt_pracodawcy": "7228.80",
+        "kod_tytulu": None,  # kod przybija dopiero zatwierdzenie
+    }
+
+    uslugi_place.zatwierdz_liste_plac(cfg, conn, kontekst=kontekst, lista_id=lista_id)
+    status, kod = conn.execute(
+        "SELECT l.status, p.kod_tytulu FROM lista_plac l JOIN pozycja_listy_plac p "
+        "ON p.lista_plac_id = l.id WHERE l.id = ?",
+        (lista_id,),
+    ).fetchone()
+    assert status == "zatwierdzona"
+    assert kod == "011000"  # kod tytułu w chwili zatwierdzenia
+    # Wpis dziennika: jeden na operację.
+    for operacja in ("lista_plac_utworzona", "pozycja_listy_plac_dodana", "lista_plac_zatwierdzona"):
+        assert conn.execute(
+            "SELECT COUNT(*) FROM dziennik_zdarzen WHERE operacja = ?", (operacja,)
+        ).fetchone()[0] == 1
+
+    # Druga zatwierdzka i edycja zatwierdzonej listy to odmowa.
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        uslugi_place.zatwierdz_liste_plac(cfg, conn, kontekst=kontekst, lista_id=lista_id)
+    assert blad.value.kod == "place.lista"
+    with pytest.raises(NieprawidloweDaneError):
+        uslugi_place.dodaj_pozycje_listy_plac(
+            cfg, conn, kontekst=kontekst, lista_id=lista_id, umowa_id=umowa_id,
+            brutto_tekst="1000",
+        )
+    assert conn.execute("SELECT COUNT(*) FROM pozycja_listy_plac").fetchone()[0] == 1
+
+
+def test_zlecenie_3000_fp_zero_i_koszt_3540_90(tmp_path, conn, kontekst):
+    # E2a.2: zlecenie 3000,00 bez chorobowego, KUP 20%, bez PIT-2.
+    # FP+FS 0,00 (podstawa 3000 < 4806), FGŚP 3,00 (0,10% × 3000; zleceniobiorca
+    # z obowiązkowym E/R jest „pracownikiem" ustawy o ochronie roszczeń,
+    # art. 10), koszt pracodawcy 3000 + 292,80 + 195,00 + 50,10 + 3,00 = 3540,90.
+    cfg = _cfg(tmp_path)
+    umowa_id = _umowa(cfg, conn, kontekst, pesel=PESEL_ZLECENIUSZ, rodzaj="umowa_zlecenia")
+    _stopa(cfg, conn, kontekst)
+    lista_id = _lista(cfg, conn, kontekst)
+    pozycja_id = uslugi_place.dodaj_pozycje_listy_plac(
+        cfg, conn, kontekst=kontekst, lista_id=lista_id, umowa_id=umowa_id,
+        brutto_tekst="3000.00",
+    )
+    kwoty = _kwoty(conn, pozycja_id)
+    assert kwoty["fp_fs"] == "0.00"
+    assert kwoty["fgsp"] == "3.00"
+    assert kwoty["koszt_pracodawcy"] == "3540.90"
+    assert kwoty["zaliczka"] == "256"
+    assert kwoty["netto"] == "2166.60"
+
+
+def test_zarzad_2000_zaliczka_zero_koszt_same_brutto(tmp_path, conn, kontekst):
+    # E2a.3: powołanie (kod 22 50) 2000,00, KUP podstawowe (250 zł — art. 22
+    # ust. 9 pkt 5 ustawy o PIT odsyła do ust. 2 pkt 1), PIT-2. Podstawa PIT
+    # 1750 → podatek 210 − 300 (1/12 × 3600) → zaliczka 0 (nie ujemna).
+    # Zdrowotna 9% × 2000 = 180,00; netto 1820,00; podstawa społeczna 0,00,
+    # więc FP/FS/FGŚP 0,00 (art. 259 ust. 1; art. 29 ust. 1 u.o.r.p.).
+    cfg = _cfg(tmp_path)
+    umowa_id = _umowa(
+        cfg, conn, kontekst, pesel=PESEL_ZARZAD, rodzaj="powolanie",
+        kod_tytulu="225000", kup="podstawowe", pit2=True,
+    )
+    lista_id = _lista(cfg, conn, kontekst)
+    pozycja_id = uslugi_place.dodaj_pozycje_listy_plac(
+        cfg, conn, kontekst=kontekst, lista_id=lista_id, umowa_id=umowa_id,
+        brutto_tekst="2000",
+    )
+    kwoty = _kwoty(conn, pozycja_id)
+    assert kwoty["podstawa_spoeczna"] == "0.00"
+    assert kwoty["zdrowotna"] == "180.00"
+    assert kwoty["podstawa_pit"] == "1750"
+    assert kwoty["zaliczka"] == "0"
+    assert kwoty["netto"] == "1820.00"
+    assert (kwoty["fp_fs"], kwoty["fgsp"]) == ("0.00", "0.00")
+    assert kwoty["koszt_pracodawcy"] == "2000.00"
+
+
+def test_student_zlecenie_bez_er_fgsp_zero(tmp_path, conn, kontekst):
+    # Zlecenie bez obowiązku E/R (studentka do 26 lat, art. 6 ust. 4 i art. 12
+    # ust. 1 u.s.u.s.): podstawa E/R nie istnieje, więc FGŚP = 0,00 mimo
+    # dodatniego brutto. Podstawa FGŚP są wypłaty będące podstawą E/R
+    # (art. 29 ust. 1 ustawy o ochronie roszczeń pracowniczych), a
+    # „pracownikiem" tej ustawy jest osoba z zlecenia tylko jeżeli podlega
+    # obowiązkowi E/R (art. 10).
+    cfg = _cfg(tmp_path)
+    umowa_id = _umowa(
+        cfg, conn, kontekst, pesel=PESEL_STUDENTKA, rodzaj="umowa_zlecenia",
+        od="2026-10-01", kup="procent20", oswiadczenie="student_do_26",
+        oswiadczenie_data_tekst="2026-10-01",
+    )
+    _stopa(cfg, conn, kontekst)
+    lista_id = _lista(cfg, conn, kontekst)
+    pozycja_id = uslugi_place.dodaj_pozycje_listy_plac(
+        cfg, conn, kontekst=kontekst, lista_id=lista_id, umowa_id=umowa_id,
+        brutto_tekst="1500",
+    )
+    kwoty = _kwoty(conn, pozycja_id)
+    assert kwoty["podstawa_spoeczna"] == "0.00"
+    assert (kwoty["fp_fs"], kwoty["fgsp"]) == ("0.00", "0.00")
+    assert kwoty["zdrowotna"] == "135.00"
+
+
+def test_wydruk_ma_kwoty_identyczne_z_baza(tmp_path, conn, kontekst):
+    cfg = _cfg(tmp_path)
+    umowa_id = _umowa(cfg, conn, kontekst)
+    _stopa(cfg, conn, kontekst)
+    lista_id = _lista(cfg, conn, kontekst)
+    uslugi_place.dodaj_pozycje_listy_plac(
+        cfg, conn, kontekst=kontekst, lista_id=lista_id, umowa_id=umowa_id,
+        brutto_tekst="6000,00",
+    )
+    uslugi_place.zatwierdz_liste_plac(cfg, conn, kontekst=kontekst, lista_id=lista_id)
+    wydruk = uslugi_place.wydruk_listy_plac(cfg, conn, lista_id)
+    for kwota in _kwoty(conn, conn.execute(
+        "SELECT id FROM pozycja_listy_plac"
+    ).fetchone()[0]).values():
+        if kwota is None:
+            continue
+        # Kwota z bazy (np. 4420.43) występuje na wydruku w formacie
+        # dziesiętnym z przecinkiem (4420,43) — baza i wydruk identyczne.
+        assert kwota.replace(".", ",") in wydruk, kwota
+    assert "zatwierdzona" in wydruk
+
+
+# --- odmowy ------------------------------------------------------------------
+
+def test_odmowa_umowa_nie_zakrywa_calego_miesiaca(tmp_path, conn, kontekst):
+    # Umowa od 16.11 nie obejmuje całego miesiąca należności 2026-11 —
+    # program liczy za pełny miesiąc, nie oblicza proporcji.
+    cfg = _cfg(tmp_path)
+    umowa_id = _umowa(cfg, conn, kontekst, od="2026-11-16")
+    _stopa(cfg, conn, kontekst)
+    lista_id = _lista(cfg, conn, kontekst)
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        uslugi_place.dodaj_pozycje_listy_plac(
+            cfg, conn, kontekst=kontekst, lista_id=lista_id, umowa_id=umowa_id,
+            brutto_tekst="3000",
+        )
+    assert blad.value.kod == "place.okres"
+    assert conn.execute("SELECT COUNT(*) FROM pozycja_listy_plac").fetchone()[0] == 0
+
+
+def test_odmowa_nieobecnosci_inne_niz_brak(tmp_path, conn, kontekst):
+    cfg = _cfg(tmp_path)
+    _umowa(cfg, conn, kontekst)
+    _stopa(cfg, conn, kontekst)
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        uslugi_place.utworz_liste_plac(
+            cfg, conn, kontekst=kontekst, miesiac_tekst="2026-11",
+            data_wyplaty_tekst="2026-12-10", nieobecnosci="chorobowe",
+        )
+    assert blad.value.kod == "place.nieobecnosci"
+    assert conn.execute("SELECT COUNT(*) FROM lista_plac").fetchone()[0] == 0
+
+
+def test_odmowa_zlecenie_do_200_zl_ryczalt(tmp_path, conn, kontekst):
+    # Należność zlecenia co najwyżej 200 zł: ryczałt 12% (art. 30 ust. 1
+    # pkt 5a ustawy o PIT), którego program nie liczy — odmowa.
+    cfg = _cfg(tmp_path)
+    umowa_id = _umowa(cfg, conn, kontekst, pesel=PESEL_ZLECENIUSZ, rodzaj="umowa_zlecenia")
+    _stopa(cfg, conn, kontekst)
+    lista_id = _lista(cfg, conn, kontekst)
+    for brutto in ("200", "150"):
+        with pytest.raises(NieprawidloweDaneError) as blad:
+            uslugi_place.dodaj_pozycje_listy_plac(
+                cfg, conn, kontekst=kontekst, lista_id=lista_id, umowa_id=umowa_id,
+                brutto_tekst=brutto,
+            )
+        assert blad.value.kod == "place.ryczalt"
+    assert conn.execute("SELECT COUNT(*) FROM pozycja_listy_plac").fetchone()[0] == 0
+
+
+def test_odmowa_brak_stopy_wypadkowej(tmp_path, conn, kontekst):
+    # Pracownik wymaga stopy wypadkowej płatnika na koniec miesiąca należności;
+    # w tej bazie stopę dopiero dodano, ale po okresie... — stopa obowiązuje od
+    # 2027, więc na 30.11.2026 jej nie ma.
+    cfg = _cfg(tmp_path)
+    umowa_id = _umowa(cfg, conn, kontekst)
+    uslugi_place.zapisz_stope_wypadkowa(
+        cfg, conn, kontekst=kontekst, obowiazuje_od_tekst="2027-01-01",
+        obowiazuje_do_tekst=None, stopa_tekst="1,67", podstawa="informacja ZUS 2027",
+    )
+    lista_id = _lista(cfg, conn, kontekst)
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        uslugi_place.dodaj_pozycje_listy_plac(
+            cfg, conn, kontekst=kontekst, lista_id=lista_id, umowa_id=umowa_id,
+            brutto_tekst="6000",
+        )
+    assert blad.value.kod == "place.stopa"
+    assert conn.execute("SELECT COUNT(*) FROM pozycja_listy_plac").fetchone()[0] == 0
+
+
+def test_odmowa_brak_reguly_na_rok_2027(tmp_path, conn, kontekst):
+    # Na 2027 r. nie ma ustawy budżetowej (FP/FS/FGŚP) — pozycja za miesiąc
+    # 2027-01 odmawia `podatki.brak_reguly` zamiast liczyć starą stawką.
+    cfg = _cfg(tmp_path)
+    umowa_id = _umowa(cfg, conn, kontekst, od="2027-01-01")
+    _stopa(cfg, conn, kontekst)
+    lista_id = _lista(cfg, conn, kontekst, miesiac="2027-01", data_wyplaty="2027-02-10",
+                      numer="01/2027")
+    with pytest.raises(PodatkiError) as blad:
+        uslugi_place.dodaj_pozycje_listy_plac(
+            cfg, conn, kontekst=kontekst, lista_id=lista_id, umowa_id=umowa_id,
+            brutto_tekst="6000",
+        )
+    assert blad.value.kod == "podatki.brak_reguly"
+    assert conn.execute("SELECT COUNT(*) FROM pozycja_listy_plac").fetchone()[0] == 0
+
+
+def test_odmowa_prog_skali_z_kwota_narastajaca(tmp_path, conn, kontekst):
+    # Suma przychodów osoby narastająco w roku wypłaty 120 001 zł przekracza
+    # próg skali 120 000 (art. 32 ust. 1 ustawy o PIT): odmowa nazywa kwotę.
+    cfg = _cfg(tmp_path)
+    umowa_id = _umowa(cfg, conn, kontekst)
+    _stopa(cfg, conn, kontekst)
+    lista_id = _lista(cfg, conn, kontekst)
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        uslugi_place.dodaj_pozycje_listy_plac(
+            cfg, conn, kontekst=kontekst, lista_id=lista_id, umowa_id=umowa_id,
+            brutto_tekst="120001",
+        )
+    assert blad.value.kod == "place.prog"
+    assert "120001" in str(blad.value)
+    assert conn.execute("SELECT COUNT(*) FROM pozycja_listy_plac").fetchone()[0] == 0
+
+
+def test_odmowa_zatwierdzenia_gdy_dra_zlozona_za_miesiac_wyplaty(tmp_path, conn, kontekst):
+    # Zatwierdzenie listy, której miesiąc wypłaty ma złożoną DRA (rejestr
+    # `zlozenie`, kanał zus_dra): pozycje zmieniłyby sumy złożonej
+    # deklaracji — odmowa, lista zostaje robocza.
+    cfg = _cfg(tmp_path)
+    umowa_id = _umowa(cfg, conn, kontekst)
+    _stopa(cfg, conn, kontekst)
+    lista_id = _lista(cfg, conn, kontekst)
+    uslugi_place.dodaj_pozycje_listy_plac(
+        cfg, conn, kontekst=kontekst, lista_id=lista_id, umowa_id=umowa_id,
+        brutto_tekst="6000",
+    )
+    conn.execute(
+        "INSERT INTO zlozenie (kanal, rodzaj, okres, zlozono, status, zrodlo) VALUES "
+        "('zus_dra', 'ZUS DRA', '2026-12', '2026-12-15', 'przyjete', 'program')"
+    )
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        uslugi_place.zatwierdz_liste_plac(cfg, conn, kontekst=kontekst, lista_id=lista_id)
+    assert blad.value.kod == "place.dra"
+    status = conn.execute("SELECT status FROM lista_plac WHERE id = ?", (lista_id,)).fetchone()[0]
+    assert status == "roboczy"
+    assert conn.execute(
+        "SELECT COUNT(*) FROM pozycja_listy_plac WHERE kod_tytulu IS NOT NULL"
+    ).fetchone()[0] == 0
+
+
+def test_druga_pozycja_tej_samej_umowy_na_liscie_odmawia(tmp_path, conn, kontekst):
+    cfg = _cfg(tmp_path)
+    umowa_id = _umowa(cfg, conn, kontekst)
+    _stopa(cfg, conn, kontekst)
+    lista_id = _lista(cfg, conn, kontekst)
+    uslugi_place.dodaj_pozycje_listy_plac(
+        cfg, conn, kontekst=kontekst, lista_id=lista_id, umowa_id=umowa_id,
+        brutto_tekst="6000",
+    )
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        uslugi_place.dodaj_pozycje_listy_plac(
+            cfg, conn, kontekst=kontekst, lista_id=lista_id, umowa_id=umowa_id,
+            brutto_tekst="6000",
+        )
+    assert blad.value.kod == "place.baza"
+    assert conn.execute("SELECT COUNT(*) FROM pozycja_listy_plac").fetchone()[0] == 1
+
+
+def test_zla_kwota_bez_zapisu(tmp_path, conn, kontekst):
+    cfg = _cfg(tmp_path)
+    umowa_id = _umowa(cfg, conn, kontekst)
+    _stopa(cfg, conn, kontekst)
+    lista_id = _lista(cfg, conn, kontekst)
+    for zla in ("abc", "0", "-5", "6000 zł"):
+        with pytest.raises(NieprawidloweDaneError):
+            uslugi_place.dodaj_pozycje_listy_plac(
+                cfg, conn, kontekst=kontekst, lista_id=lista_id, umowa_id=umowa_id,
+                brutto_tekst=zla,
+            )
+    assert conn.execute("SELECT COUNT(*) FROM pozycja_listy_plac").fetchone()[0] == 0

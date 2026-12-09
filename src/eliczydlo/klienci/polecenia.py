@@ -3474,6 +3474,83 @@ def lista_stop_wypadkowych(
     return uslugi_place.lista_stop_wypadkowych(conn)
 
 
+def utworz_liste_plac(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    miesiac_tekst: str,
+    data_wyplaty_tekst: str,
+    numer_tekst: str = "",
+) -> int:
+    """„Nowa lista płac” (robocza, z datą wypłaty): odmowy miesiąca i daty
+    wychodzą jako wyjątki usługi, wiersz powstaje tylko z dziennikiem."""
+    return uslugi_place.utworz_liste_plac(
+        cfg,
+        conn,
+        kontekst=kontekst,
+        miesiac_tekst=miesiac_tekst,
+        data_wyplaty_tekst=data_wyplaty_tekst,
+        numer_tekst=numer_tekst,
+    )
+
+
+def dodaj_pozycje_listy_plac(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    lista_id: int,
+    umowa_id: int,
+    brutto_tekst: str,
+) -> int:
+    """„Dodaj pozycję listy”: liczy kwoty usługi (bez arytmetyki w kliencie)
+    i zapisuje je. Odmowy liczenia (umowa, ryczałt zlecenia, stopy, progi)
+    idą z komunikatem do wołającego."""
+    return uslugi_place.dodaj_pozycje_listy_plac(
+        cfg,
+        conn,
+        kontekst=kontekst,
+        lista_id=lista_id,
+        umowa_id=umowa_id,
+        brutto_tekst=brutto_tekst,
+    )
+
+
+def zatwierdz_liste_plac(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    lista_id: int,
+) -> None:
+    """„Zatwierdź listę”: jedno przejście roboczy → zatwierdzona w transakcji
+    z dziennikiem; druga zatwierdzka i edycja zatwierdzonej listy to odmowa."""
+    uslugi_place.zatwierdz_liste_plac(cfg, conn, kontekst=kontekst, lista_id=lista_id)
+
+
+def wydruk_listy_plac(
+    cfg: Konfiguracja, conn: sqlite3.Connection, *, lista_id: int
+) -> str:
+    """Tekst wydruku listy z kwotami z bazy — okno i strona pokazują dokładnie
+    ten sam napis co CLI."""
+    return uslugi_place.wydruk_listy_plac(cfg, conn, lista_id)
+
+
+def lista_list_plac(
+    cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst
+) -> list[uslugi_place.ListaPlac]:
+    """Czysty odczyt list płac dla okna i strony."""
+    return uslugi_place.lista_list_plac(conn)
+
+
+def pozycje_listy_plac(
+    cfg: Konfiguracja, conn: sqlite3.Connection, *, lista_id: int
+) -> list[uslugi_place.PozycjaListy]:
+    """Czysty odczyt pozycji jednej listy (kwoty jako Decimal)."""
+    return uslugi_place.pozycje_listy_plac(conn, lista_id)
+
+
 # --- Rachunki bankowe ---
 #
 # `uslugi.bank.dodaj_rachunek`/`ustaw_rachunek_domyslny`/`dezaktywuj_
