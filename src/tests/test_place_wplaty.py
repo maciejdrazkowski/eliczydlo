@@ -111,14 +111,15 @@ def _zaplac(cfg, conn, *, data_tekst: str, kwota_tekst: str) -> int:
 def test_wplata_skladek_spolki_zamyka_wn_225_i_ma_130(spolka):
     """Skutek: wiersz wpłaty z rodzajem i dekretem, a dekret zbilansowany: Wn 225 = Ma 130 = 3815,67."""
     cfg, conn = spolka
-    wplata_id = _zaplac(cfg, conn, data_tekst="2027-01-15", kwota_tekst=_SKLADKI_IX_02)
+    # Data w otwartym okresie obrotowym 2026 (fixture otwiera tylko ten okres).
+    wplata_id = _zaplac(cfg, conn, data_tekst="2026-12-15", kwota_tekst=_SKLADKI_IX_02)
 
     rodzaj, data_wplaty, okres, kwota, dekret_id = conn.execute(
         "SELECT rodzaj, data_wplaty, okres, kwota, dekret_id FROM wplata WHERE id = ?",
         (wplata_id,),
     ).fetchone()
     assert rodzaj == podatki_wplaty.RODZAJ_SKLADKI_ZUS_PLATNIKA
-    assert data_wplaty == "2027-01-15"
+    assert data_wplaty == "2026-12-15"
     assert okres == "2026-12"
     assert Decimal(kwota) == Decimal("3815.67")
     assert dekret_id is not None
