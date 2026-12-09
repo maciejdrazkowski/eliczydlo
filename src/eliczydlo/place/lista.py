@@ -274,3 +274,23 @@ def narastajaco_osoby(
         sum((Decimal(w[0]) for w in wiersze), Decimal(0)),
         sum((Decimal(w[1]) for w in wiersze), Decimal(0)),
     )
+
+
+def zaliczki_pit4_po_miesiacu_wyplaty(conn: sqlite3.Connection) -> dict[str, Decimal]:
+    """Suma zaliczek PIT z ZATWIERDZONYCH list za każdy miesiąc wypłaty ('RRRR-MM'),
+    tylko miesiące, w których ta suma jest dodatnia.
+
+    Zaliczka pobrana przy wypłacie w miesiącu M przekazywana jest do 20. dnia miesiąca
+    M+1 (art. 38 ust. 1 i art. 42 ust. 1 ustawy o PIT), więc klucz to miesiąc
+    `data_wyplaty`, nie `miesiac_naleznosci`. Suma w Pythonie: SUM() w SQLite
+    zamienia teksty na liczby binarne."""
+    wiersze = conn.execute(
+        "SELECT l.data_wyplaty, p.zaliczka "
+        "FROM pozycja_listy_plac AS p JOIN lista_plac AS l ON l.id = p.lista_plac_id "
+        "WHERE l.status = 'zatwierdzona'"
+    ).fetchall()
+    sumy: dict[str, Decimal] = {}
+    for data_wyplaty, zaliczka in wiersze:
+        okres = str(data_wyplaty)[:7]
+        sumy[okres] = sumy.get(okres, Decimal(0)) + Decimal(zaliczka)
+    return {okres: suma for okres, suma in sumy.items() if suma > 0}

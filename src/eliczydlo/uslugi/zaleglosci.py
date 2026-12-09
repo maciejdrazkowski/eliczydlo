@@ -513,6 +513,27 @@ def zaleglosci(
                 )
             )
 
+    # Zaliczki PIT płatnika (PIT-4) są w obu torach: wypłata z zatwierdzonej listy
+    # to zaliczka pobrana przez płatnika, niezależnie od rodzaju księgi (art. 42 ust. 1).
+    for okres, sume in sorted(place_lista.zaliczki_pit4_po_miesiacu_wyplaty(conn).items()):
+        termin = terminarz_model.termin_pit4(okres)
+        if termin.data > wczoraj:
+            continue
+        brakuje = sume - _wplacono(conn, wplaty.RODZAJ_ZALICZKA_PIT4, okres)
+        if brakuje <= 0:
+            continue
+        pozycje.append(
+            _pozycja(
+                "Zaliczka PIT-4",
+                "wpłata",
+                okres,
+                termin,
+                dzisiaj,
+                _naprawa_wplaty(wplaty.RODZAJ_ZALICZKA_PIT4, okres),
+                brakuje=brakuje,
+            )
+        )
+
     for okres, termin in terminarz_model.wystapienia(
         start, wczoraj, terminarz_model.REGULA_JPK_VAT
     ):

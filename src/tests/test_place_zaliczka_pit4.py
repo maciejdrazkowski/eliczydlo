@@ -1,0 +1,386 @@
+"""Zaliczka PIT-4 płatnika miesięcznie (płace E4a): termin w terminarzu, pozycja w skrzynce,
+zaległość przy braku wpłaty i kod QR na mikrorachunek.
+
+Przepisy (źródło: ustawa o PIT, t.j. Dz.U. 2026 poz. 592, plik `/var/tmp/pit-tj-592.txt`):
+- art. 38 ust. 1 i art. 42 ust. 1: „przekazują … kwoty pobranych zaliczek na podatek … w terminie
+  do 20 dnia miesiąca następującego po miesiącu, w którym pobrano zaliczki … na rachunek urzędu
+  skarbowego”. Miesiąc pobrania to miesiąc wypłaty z listy, nie miesiąc należności.
+- art. 12 § 5 Ordynacji podatkowej (przez `terminarz.model.przesun_na_dzien_roboczy`): termin
+  przypadający w sobotę przechodzi na najbliższy dzień roboczy.
+- wykaz MF (rozporządzenie z 17.11.2026, Dz.U. 2026 poz. 1510, część II, Lp. 2): symbol „PIT-4R”.
+
+Liczby oczekiwane policzone ręcznie z przepisów (te same co w `test_place_pit4r.py`):
+- pracownik 6000,00, umowa o pracę z PIT-2: KUP 250, podstawa PIT 4927; 12% = 591,24; −300 (art. 27 ust. 1)
+  = 291,24 → zaliczka 291;
+- zleceniobiorca 3000,00, bez PIT-2: składki 337,80, KUP 20% z 2662,20 = 532,44, podstawa 2129,76 →
+  2130; 12% = 255,60 → zaliczka 256 (art. 41 ust. 1, bez kwoty zmniejszającej);
+- członek zarządu 5000,00 bez PIT-2: KUP 250, podstawa 4750; 12% = 570 → zaliczka 570.
+Suma zaliczek za wypłatę 10.12.2026: 291 + 256 + 570 = 1117.
+
+Dane fikcyjne: PESEL-e z poprawną sumą kontrolną, NIP testowy z `tests.conftest`.
+"""
+
+from __future__ import annotations
+
+from datetime import date
+from decimal import Decimal
+from pathlib import Path
+
+import pytest
+
+from eliczydlo.bledy import PodatkiError
+from eliczydlo.core import config as core_config
+from eliczydlo.core import db
+from eliczydlo.place import lista as place_lista
+from eliczydlo.podatki import mikrorachunek
+from eliczydlo.podatki import wplaty as podatki_wplaty
+from eliczydlo.uslugi import cit as uslugi_cit
+from eliczydlo.uslugi import inicjacja
+from eliczydlo.uslugi import ksiegi as uslugi_ksiegi
+from eliczydlo.uslugi import place as uslugi_place
+from eliczydlo.uslugi import przelew_qr as uslugi_przelew_qr
+from eliczydlo.uslugi import skrzynka
+from eliczydlo.uslugi import zaleglosci as uslugi_zaleglosci
+from tests.conftest import NIP_TESTOWY, kontekst_testowy
+
+_START = date(2026, 1, 1)
+_KONIEC = date(2026, 12, 31)
+_NAZWA_SKROCONA = "PRZYKLAD SP Z O O"
+#: Fikcyjny rachunek składkowy (poprawna suma kontrolna), jak w `test_place_wplaty.py`.
+_RACHUNEK_ZUS = "74101000712222111111111100"
+#: Kod urzędu skarbowego z configu testowego (szablon `inicjacja` zostawia pole puste).
+_KOD_URZEDU = "1472"
+
+PESEL_PRACOWNIK = "90010100009"  # 1990-01-01
+PESEL_ZLECENIUSZ = "85122000017"  # 1985-12-20
+PESEL_ZARZAD = "78030500007"  # 1978-03-05
+
+#: Lista za 2026-11 wypłacona 2026-12-10: pracownik, zleceniobiorca i zarząd.
+_GRUDZIEN = (
+    ("pracownik", "6000,00"),
+    ("zlecenie", "3000,00"),
+    ("zarzad", "5000,00"),
+)
+
+
+@pytest.fixture
+def spolka(tmp_path: Path):
+    """Spółka z o.o. z okresem obrotowym 2026 (i 2027 na wpłaty stycznia), planem kont,
+    rachunkiem składkowym ZUS i kodem urzędu skarbowego (mikrorachunek potrzebuje odbiorcy)."""
+    wynik = inicjacja.zaloz_podmiot(
+        tmp_path / "spolka",
+        kontekst=kontekst_testowy("założenie spółki"),
+        nip=NIP_TESTOWY,
+        nazwa="Testowa sp. z o.o.",
+        data_rozpoczecia=_START,
+        forma_prawna="sp_zoo",
+    )
+    plik = Path(wynik.plik_config)
+    tekst = plik.read_text(encoding="utf-8")
+    assert tekst.count('kod_urzedu_skarbowego = ""') == 1
+    tekst = tekst.replace('kod_urzedu_skarbowego = ""', f'kod_urzedu_skarbowego = "{_KOD_URZEDU}"')
+    plik.write_text(
+        tekst + f'\n[zus]\nnazwa_skrocona_platnika = "{_NAZWA_SKROCONA}"\n'
+        f'rachunek_skladkowy = "{_RACHUNEK_ZUS}"\n',
+        encoding="utf-8",
+    )
+    cfg = core_config.wczytaj(sciezka_config=plik)
+    conn = db.polacz(wynik.sciezka_bazy)
+    kontekst = kontekst_testowy("przygotowanie ksiąg")
+    uslugi_ksiegi.otworz_okres_obrotowy(
+        conn, kontekst=kontekst, nazwa="2026", data_od=_START, data_do=_KONIEC
+    )
+    uslugi_ksiegi.otworz_okres_obrotowy(
+        conn,
+        kontekst=kontekst,
+        nazwa="2027",
+        data_od=date(2027, 1, 1),
+        data_do=date(2027, 12, 31),
+    )
+    uslugi_ksiegi.zasiej_plan_kont(conn, kontekst=kontekst, obowiazuje_od=_START)
+    uslugi_ksiegi.ustal_polityke_rachunkowosci(
+        conn,
+        kontekst=kontekst,
+        obowiazuje_od=_START,
+        uchwala_data=date(2025, 12, 15),
+        uchwala_oznaczenie="Uchwała nr 1/2026 Zgromadzenia Wspólników",
+        zalacznik_sprawozdania="5",
+        wariant_rzis="porownawczy",
+        odroczony_podatek="pominiety",
+        amortyzacja_bilansowa="rowna_podatkowej",
+        prog_istotnosci_rmk=Decimal("500.00"),
+        leasing="podatkowy",
+        rachunek_przeplywow="pominiety",
+    )
+    uslugi_cit.ustal_profil(
+        conn,
+        kontekst=kontekst,
+        obowiazuje_od=_START,
+        status_podatnika="maly",
+        czestotliwosc_zaliczek="miesieczna",
+        podstawa="przychód 2025 poniżej limitu — protokół ZW nr 1/2026",
+    )
+    yield cfg, conn
+    conn.close()
+
+
+def _umowy(cfg, conn, kontekst) -> dict[str, int]:
+    """Stopa wypadkowa i trzy umowy: pracownik z PIT-2, zlecenie bez PIT-2, zarząd bez PIT-2."""
+    uslugi_place.zapisz_stope_wypadkowa(
+        cfg,
+        conn,
+        kontekst=kontekst,
+        obowiazuje_od_tekst="2026-01-01",
+        obowiazuje_do_tekst=None,
+        stopa_tekst="1,67",
+        podstawa="art. 28 ust. 1 ustawy wypadkowej",
+    )
+    wspolne = {
+        "imie": "Anna",
+        "nazwisko": "Testowa",
+        "obowiazuje_od_tekst": "2026-01-01",
+        "obowiazuje_do_tekst": None,
+        "wynagradzany": True,
+        "ppk": "nie_uczestniczy",
+        "dobrowolne_chorobowe": False,
+    }
+    pracownik = uslugi_place.zapisz_umowe_placowa(
+        cfg,
+        conn,
+        kontekst=kontekst,
+        pesel=PESEL_PRACOWNIK,
+        rodzaj="umowa_o_prace",
+        kod_tytulu="011000",
+        kup="podstawowe",
+        zarzad_inny_platnik=None,
+        pit2=True,
+        **wspolne,
+    )
+    zlecenie = uslugi_place.zapisz_umowe_placowa(
+        cfg,
+        conn,
+        kontekst=kontekst,
+        pesel=PESEL_ZLECENIUSZ,
+        rodzaj="umowa_zlecenia",
+        kod_tytulu="041100",
+        kup="procent20",
+        zarzad_inny_platnik=None,
+        pit2=False,
+        **wspolne,
+    )
+    zarzad = uslugi_place.zapisz_umowe_placowa(
+        cfg,
+        conn,
+        kontekst=kontekst,
+        pesel=PESEL_ZARZAD,
+        rodzaj="powolanie",
+        kod_tytulu="225000",
+        kup="podstawowe",
+        zarzad_inny_platnik=False,
+        pit2=False,
+        **wspolne,
+    )
+    return {"pracownik": pracownik, "zlecenie": zlecenie, "zarzad": zarzad}
+
+
+def _lista(
+    cfg,
+    conn,
+    kontekst,
+    umowy: dict[str, int],
+    *,
+    miesiac: str,
+    wyplata: str,
+    pozycje: tuple[tuple[str, str], ...],
+    zatwierdz: bool = True,
+) -> int:
+    lista_id = uslugi_place.utworz_liste_plac(
+        cfg,
+        conn,
+        kontekst=kontekst,
+        miesiac_tekst=miesiac,
+        data_wyplaty_tekst=wyplata,
+        numer_tekst=miesiac,
+    )
+    for nazwa, brutto in pozycje:
+        uslugi_place.dodaj_pozycje_listy_plac(
+            cfg,
+            conn,
+            kontekst=kontekst,
+            lista_id=lista_id,
+            umowa_id=umowy[nazwa],
+            brutto_tekst=brutto,
+        )
+    if zatwierdz:
+        uslugi_place.zatwierdz_liste_plac(cfg, conn, kontekst=kontekst, lista_id=lista_id)
+    return lista_id
+
+
+def _pit4_terminy(cfg, conn, dzisiaj: date):
+    return [t for t in skrzynka.terminy_podmiotu(cfg, conn, dzisiaj) if "(PIT-4)" in t.opis]
+
+
+# --- termin i kwota z listy ---------------------------------------------------
+
+
+def test_zaliczki_z_listy_grudniowej_daja_1117_i_termin_20_stycznia(spolka):
+    # 291 (pracownik) + 256 (zlecenie) + 570 (zarząd) = 1117; wypłata 10.12.2026 → termin
+    # 20.01.2027 (środa, bez przesunięcia).
+    cfg, conn = spolka
+    kontekst = kontekst_testowy("lista")
+    umowy = _umowy(cfg, conn, kontekst)
+    _lista(cfg, conn, kontekst, umowy, miesiac="2026-11", wyplata="2026-12-10", pozycje=_GRUDZIEN)
+
+    assert place_lista.zaliczki_pit4_po_miesiacu_wyplaty(conn) == {"2026-12": Decimal("1117")}
+    terminy = _pit4_terminy(cfg, conn, date(2026, 12, 15))
+    assert [(t.data, t.data_ustawowa) for t in terminy] == [(date(2027, 1, 20), date(2027, 1, 20))]
+    assert "za wypłaty 2026-12" in terminy[0].opis
+
+
+def test_termin_pit4_przesuwa_sie_z_soboty_na_poniedzialek(spolka):
+    # Wypłata 10.01.2027 → zaliczki za styczeń 2027, termin 20.02.2027. To sobota, więc termin
+    # przechodzi na poniedziałek 22.02.2027 (art. 12 § 5 Ordynacji podatkowej). Pracownik: 291.
+    cfg, conn = spolka
+    kontekst = kontekst_testowy("lista")
+    umowy = _umowy(cfg, conn, kontekst)
+    _lista(
+        cfg,
+        conn,
+        kontekst,
+        umowy,
+        miesiac="2026-12",
+        wyplata="2027-01-10",
+        pozycje=(("pracownik", "6000,00"),),
+    )
+    terminy = _pit4_terminy(cfg, conn, date(2027, 1, 11))
+    assert [(t.data, t.data_ustawowa) for t in terminy] == [
+        (date(2027, 2, 22), date(2027, 2, 20))
+    ]
+    assert place_lista.zaliczki_pit4_po_miesiacu_wyplaty(conn) == {"2027-01": Decimal("291")}
+
+
+def test_lista_robocza_nie_daje_terminu_ani_kwoty(spolka):
+    # Art. 42 ust. 1 mówi o pobranych zaliczkach; zanim lista jest zatwierdzona, nic nie pobrano.
+    cfg, conn = spolka
+    kontekst = kontekst_testowy("lista")
+    umowy = _umowy(cfg, conn, kontekst)
+    _lista(
+        cfg,
+        conn,
+        kontekst,
+        umowy,
+        miesiac="2026-11",
+        wyplata="2026-12-10",
+        pozycje=_GRUDZIEN,
+        zatwierdz=False,
+    )
+    assert place_lista.zaliczki_pit4_po_miesiacu_wyplaty(conn) == {}
+    assert _pit4_terminy(cfg, conn, date(2026, 12, 15)) == []
+
+
+# --- zaległość i wpłata ------------------------------------------------------
+
+
+def _zaleglosc_pit4(cfg, conn, dzisiaj: date):
+    pozycje = uslugi_zaleglosci.zaleglosci(cfg, conn, dzisiaj=dzisiaj).pozycje
+    return [p for p in pozycje if p.obowiazek == "Zaliczka PIT-4"]
+
+
+def test_brak_wplaty_po_terminie_daje_zaleglosc_czesciowa_wplata_ja_zmniejsza(spolka):
+    # Termin 20.01.2027. W dniu terminu nic jeszcze nie jest zaległe (art. 42 ust. 1: „do 20”).
+    # 21.01.2027 bez wpłaty: zaległość 1117. Wpłata 1000 zostawia 117; pełna 1117 zamyka.
+    cfg, conn = spolka
+    kontekst = kontekst_testowy("lista")
+    umowy = _umowy(cfg, conn, kontekst)
+    _lista(cfg, conn, kontekst, umowy, miesiac="2026-11", wyplata="2026-12-10", pozycje=_GRUDZIEN)
+
+    assert _zaleglosc_pit4(cfg, conn, date(2027, 1, 20)) == []
+
+    zal = _zaleglosc_pit4(cfg, conn, date(2027, 1, 21))
+    assert len(zal) == 1
+    assert zal[0].brakuje == Decimal("1117")
+    assert zal[0].termin == date(2027, 1, 20)
+    assert zal[0].dni_po_terminie == 1
+
+    podatki_wplaty.zapisz(
+        conn,
+        rodzaj=podatki_wplaty.RODZAJ_ZALICZKA_PIT4,
+        data_wplaty=date(2027, 1, 20),
+        okres="2026-12",
+        kwota=Decimal("1000"),
+    )
+    assert _zaleglosc_pit4(cfg, conn, date(2027, 1, 21))[0].brakuje == Decimal("117")
+
+    podatki_wplaty.zapisz(
+        conn,
+        rodzaj=podatki_wplaty.RODZAJ_ZALICZKA_PIT4,
+        data_wplaty=date(2027, 1, 21),
+        okres="2026-12",
+        kwota=Decimal("117"),
+    )
+    assert _zaleglosc_pit4(cfg, conn, date(2027, 1, 22)) == []
+
+
+# --- kod QR na mikrorachunek -------------------------------------------------
+
+
+def test_qr_zaliczek_pit4_niesie_1117_na_mikrorachunek_z_symbolem_pit4r(spolka):
+    # Odbiorca: mikrorachunek podatkowy z NIP (`mikrorachunek.numer`), kwota 1117,00 → "|111700|",
+    # symbol „PIT-4R” z wykazu MF i okres 26M12 (przelew za grudzień 2026).
+    cfg, conn = spolka
+    kontekst = kontekst_testowy("lista")
+    umowy = _umowy(cfg, conn, kontekst)
+    _lista(cfg, conn, kontekst, umowy, miesiac="2026-11", wyplata="2026-12-10", pozycje=_GRUDZIEN)
+
+    wynik = uslugi_przelew_qr.generuj(
+        cfg,
+        conn,
+        "2026-12",
+        podatki_wplaty.RODZAJ_ZALICZKA_PIT4,
+        kontekst=kontekst_testowy("qr"),
+        dzisiaj=date(2027, 1, 15),
+    )
+    assert wynik.kwota == Decimal("1117")
+    assert wynik.rachunek == mikrorachunek.numer(NIP_TESTOWY)[2:]
+    assert wynik.tytul == f"PIT-4R 26M12 / NIP {NIP_TESTOWY}"
+    assert "|111700|" in wynik.lancuch
+
+
+def test_qr_zaliczek_pit4_odmowa_bez_zatwierdzonej_listy_za_miesiac(spolka):
+    cfg, conn = spolka
+    kontekst = kontekst_testowy("lista")
+    umowy = _umowy(cfg, conn, kontekst)
+    _lista(cfg, conn, kontekst, umowy, miesiac="2026-11", wyplata="2026-12-10", pozycje=_GRUDZIEN)
+    with pytest.raises(PodatkiError, match="PIT-4") as blad:
+        uslugi_przelew_qr.generuj(
+            cfg,
+            conn,
+            "2027-01",
+            podatki_wplaty.RODZAJ_ZALICZKA_PIT4,
+            kontekst=kontekst_testowy("qr"),
+            dzisiaj=date(2027, 1, 15),
+        )
+    assert blad.value.kod == "przelew_qr.zaliczka_pit4_brak"
+
+
+def test_qr_zaliczek_pit4_odmowa_gdy_wyrownane(spolka):
+    cfg, conn = spolka
+    kontekst = kontekst_testowy("lista")
+    umowy = _umowy(cfg, conn, kontekst)
+    _lista(cfg, conn, kontekst, umowy, miesiac="2026-11", wyplata="2026-12-10", pozycje=_GRUDZIEN)
+    podatki_wplaty.zapisz(
+        conn,
+        rodzaj=podatki_wplaty.RODZAJ_ZALICZKA_PIT4,
+        data_wplaty=date(2027, 1, 19),
+        okres="2026-12",
+        kwota=Decimal("1117"),
+    )
+    with pytest.raises(PodatkiError, match="wyrównane"):
+        uslugi_przelew_qr.generuj(
+            cfg,
+            conn,
+            "2026-12",
+            podatki_wplaty.RODZAJ_ZALICZKA_PIT4,
+            kontekst=kontekst_testowy("qr"),
+            dzisiaj=date(2027, 1, 20),
+        )
