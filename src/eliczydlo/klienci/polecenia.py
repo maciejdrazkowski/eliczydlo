@@ -134,6 +134,7 @@ from eliczydlo.ksef.pull import WynikPull
 from eliczydlo.ksef.widok import WierszFakturyZakupu, faktury_zakupu_roku
 from eliczydlo.kursy.nbp import WynikKursu
 from eliczydlo.podatki import deklaracja as podatki_deklaracja
+from eliczydlo.podatki import profil as podatki_profil
 from eliczydlo.podatki import pit36l_roczny
 from eliczydlo.podatki import skladka_roczna
 from eliczydlo.podatki.cit import RODZAJE_ROZNIC

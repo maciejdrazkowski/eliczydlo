@@ -530,14 +530,14 @@ class EkranVatJpk(QWidget):
                 "jest naliczany. Rejestry poniżej są puste dlatego, że VAT nie jest "
                 "naliczany — nie dlatego, że nie było sprzedaży."
             )
-        elif status == "utrata":
-            self._etykieta_status_vat.setText(
+        elif self._status_vat == "utrata":
+            tekst = (
                 "<b>Zwolnienie z VAT straciło moc</b> od dnia przekroczenia limitu, a VAT-R "
                 "nie była zgłoszona przed tym dniem (art. 96 ust. 5 pkt 2). Od tego dnia "
                 "obowiązuje VAT. Szczegóły są w Skrzynce pracy."
             )
-        elif status == "nieustalony":
-            self._etykieta_status_vat.setText(
+        elif self._status_vat == "nieustalony":
+            tekst = (
                 "<b>Nie wiadomo, czy firma była czynnym podatnikiem VAT w dniu przekroczenia "
                 "limitu</b>: profil podatkowy tego dnia nie obejmuje. Uzupełnij profil. "
                 "Szczegóły są w Skrzynce pracy."
