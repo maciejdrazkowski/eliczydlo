@@ -1,0 +1,206 @@
+"""CLI kartoteki płacowej: `place umowa dodaj|lista|skoryguj|zakoncz` i
+`place stopa-wypadkowa dodaj|lista|skoryguj|zakoncz`.
+
+Test od strony właściciela: polecenie przez `main(argv)`, asercja na WIERSZ w bazie
+albo wpis w `dziennik_zdarzen`. PESEL idzie wyłącznie przez wejście standardowe i nie
+wraca na konsolę ani do dziennika.
+
+Dane fikcyjne: PESEL-e z poprawną sumą kontrolną, nazwiska wymyślone.
+"""
+
+from __future__ import annotations
+
+import io
+import sqlite3
+from pathlib import Path
+
+import pytest
+
+from eliczydlo.__main__ import main
+from tests.conftest import NIP_TESTOWY
+
+PESEL_ANNA = "90010100009"  # 1990-01-01, pracownik
+PESEL_STUDENTKA = "05261500209"  # 2005-06-15, student do 26 lat (granica 2031-06-15)
+
+
+@pytest.fixture
+def repo(tmp_path: Path) -> Path:
+    (tmp_path / "dane").mkdir()
+    (tmp_path / "biezace").mkdir()
+    (tmp_path / "config.toml").write_text(
+        f'[firma]\nnip = "{NIP_TESTOWY}"\nnazwa = "Testowa Spółka"\nforma_prawna = "sp_zoo"\n'
+        "[podatnik]\n"
+        'imie = "Jan"\nnazwisko = "Kowalski"\n'
+        'data_urodzenia = "1990-01-01"\nemail = "test@example.com"\n'
+        "[dzialalnosc]\ndata_rozpoczecia = 2026-01-01\n"
+        '[sciezki]\nbaza_danych = "dane/k.db"\neksport = "dane/eksport"\n'
+        'biezace = "biezace"\n'
+        '[ksef]\nsrodowisko_domyslne = "test"\n'
+        '[jpk]\nkod_urzedu_skarbowego = "0202"\n'
+        "[baza]\nmigracja_przy_starcie = true\n"
+        '[sekrety]\nzrodlo = "dpapi"\n'
+        '[harmonogram]\nsystem = "schtasks"\n',
+        encoding="utf-8",
+        newline="\n",
+    )
+    return tmp_path
+
+
+def _uruchom(repo: Path, *argv: str) -> int:
+    return main(["--config", str(repo / "config.toml"), *argv])
+
+
+def _zapytaj(repo: Path, sql: str, *parametry: object) -> list[sqlite3.Row]:
+    conn = sqlite3.connect(repo / "dane" / "k.db")
+    conn.row_factory = sqlite3.Row
+    try:
+        return conn.execute(sql, parametry).fetchall()
+    finally:
+        conn.close()
+
+
+def _dziennik(repo: Path, operacja: str) -> list[sqlite3.Row]:
+    return _zapytaj(
+        repo, "SELECT * FROM dziennik_zdarzen WHERE operacja = ? ORDER BY id", operacja
+    )
+
+
+def _dodaj_umowe(repo, monkeypatch, pesel, *argv):
+    monkeypatch.setattr("sys.stdin", io.StringIO(pesel + "\n"))
+    return _uruchom(repo, "place", "umowa", "dodaj", *argv)
+
+
+def test_umowa_dodaj_zapisuje_wiersz_zakres_i_dziennik(repo, monkeypatch, capsys):
+    assert _dodaj_umowe(
+        repo, monkeypatch, PESEL_ANNA,
+        "--imie", "Anna", "--nazwisko", "Testowa", "--rodzaj", "umowa_o_prace",
+        "--od", "2026-01-01", "--kod", "011000", "--kup", "podstawowe",
+        "--pit2", "tak", "--ppk", "nie_uczestniczy",
+    ) == 0
+    wiersze = _zapytaj(repo, "SELECT rodzaj, obowiazuje_od, obowiazuje_do, kod_tytulu FROM umowa_placowa")
+    assert [tuple(w) for w in wiersze] == [("umowa_o_prace", "2026-01-01", None, "011000")]
+    skladki = sorted(w[0] for w in _zapytaj(repo, "SELECT skladka FROM zakres_skladek_umowy"))
+    assert skladki == ["chorobowe", "emerytalne", "rentowe", "wypadkowe", "zdrowotne"]
+    assert len(_dziennik(repo, "umowa_placowa_zapisana")) == 1
+    # PESEL nie wraca na konsolę ani do dziennika.
+    assert PESEL_ANNA not in capsys.readouterr().out
+    assert all(PESEL_ANNA not in (w["dane_po"] or "") for w in _dziennik(repo, "umowa_placowa_zapisana"))
+
+
+def test_umowa_dodaj_bez_peselu_na_wejsciu_odmawia_bez_zapisu(repo, monkeypatch):
+    monkeypatch.setattr("sys.stdin", io.StringIO(""))
+    assert _uruchom(
+        repo, "place", "umowa", "dodaj",
+        "--imie", "Anna", "--nazwisko", "Testowa", "--rodzaj", "umowa_o_prace",
+        "--od", "2026-01-01", "--kod", "011000", "--kup", "podstawowe",
+        "--pit2", "nie", "--ppk", "nie_uczestniczy",
+    ) == 1
+    # Odmowa przed otwarciem bazy: plik się nie tworzy, więc nie ma czego zapisywać.
+    assert not (repo / "dane" / "k.db").exists()
+
+
+def test_umowa_dodaj_zly_kod_odmawia_komunikatem(repo, monkeypatch, capsys):
+    assert _dodaj_umowe(
+        repo, monkeypatch, PESEL_ANNA,
+        "--imie", "Anna", "--nazwisko", "Testowa", "--rodzaj", "umowa_o_prace",
+        "--od", "2026-01-01", "--kod", "041100", "--kup", "podstawowe",
+        "--pit2", "nie", "--ppk", "nie_uczestniczy",
+    ) == 1
+    assert "nie pasuje do rodzaju" in capsys.readouterr().out
+    assert _zapytaj(repo, "SELECT COUNT(*) FROM umowa_placowa")[0][0] == 0
+
+
+def test_student_z_oswiadczeniem_daje_zakres_zdrowotne(repo, monkeypatch):
+    assert _dodaj_umowe(
+        repo, monkeypatch, PESEL_STUDENTKA,
+        "--imie", "Ewa", "--nazwisko", "Testowa", "--rodzaj", "umowa_zlecenia",
+        "--od", "2026-01-01", "--do", "2026-06-30", "--kod", "041100", "--kup", "procent20",
+        "--pit2", "nie", "--ppk", "nie_uczestniczy",
+        "--oswiadczenie", "student_do_26", "--oswiadczenie-data", "2026-01-01",
+    ) == 0
+    assert [tuple(w) for w in _zapytaj(repo, "SELECT skladka FROM zakres_skladek_umowy")] == [("zdrowotne",)]
+
+
+def test_student_bez_daty_konca_odmawia(repo, monkeypatch, capsys):
+    assert _dodaj_umowe(
+        repo, monkeypatch, PESEL_STUDENTKA,
+        "--imie", "Ewa", "--nazwisko", "Testowa", "--rodzaj", "umowa_zlecenia",
+        "--od", "2026-01-01", "--kod", "041100", "--kup", "procent20",
+        "--pit2", "nie", "--ppk", "nie_uczestniczy",
+        "--oswiadczenie", "student_do_26", "--oswiadczenie-data", "2026-01-01",
+    ) == 1
+    assert "przed jego 26. urodzinami" in capsys.readouterr().out
+    assert _zapytaj(repo, "SELECT COUNT(*) FROM umowa_placowa")[0][0] == 0
+
+
+def test_umowa_zakoncz_i_lista_przez_cli(repo, monkeypatch, capsys):
+    assert _dodaj_umowe(
+        repo, monkeypatch, PESEL_ANNA,
+        "--imie", "Anna", "--nazwisko", "Testowa", "--rodzaj", "umowa_o_prace",
+        "--od", "2026-01-01", "--kod", "011000", "--kup", "podstawowe",
+        "--pit2", "nie", "--ppk", "nie_uczestniczy",
+    ) == 0
+    umowa_id = _zapytaj(repo, "SELECT id FROM umowa_placowa")[0][0]
+    assert _uruchom(repo, "place", "umowa", "zakoncz", "--id", str(umowa_id), "--do", "2026-06-30") == 0
+    assert _zapytaj(repo, "SELECT obowiazuje_do FROM umowa_placowa")[0][0] == "2026-06-30"
+    assert len(_dziennik(repo, "umowa_placowa_zakonczona")) == 1
+    capsys.readouterr()
+    assert _uruchom(repo, "place", "umowa", "lista") == 0
+    wyjscie = capsys.readouterr().out
+    # Maska zostawia sześć cyfr daty urodzenia (`900101`) i kropki za resztę: pełny
+    # numer nie wychodzi, a maska jest.
+    assert PESEL_ANNA not in wyjscie
+    assert "900101•••••" in wyjscie
+
+
+def test_umowa_skoryguj_przez_cli_zmienia_wiersz(repo, monkeypatch):
+    assert _dodaj_umowe(
+        repo, monkeypatch, PESEL_ANNA,
+        "--imie", "Anna", "--nazwisko", "Testowa", "--rodzaj", "umowa_o_prace",
+        "--od", "2026-01-01", "--kod", "011000", "--kup", "podstawowe",
+        "--pit2", "nie", "--ppk", "nie_uczestniczy",
+    ) == 0
+    umowa_id = _zapytaj(repo, "SELECT id FROM umowa_placowa")[0][0]
+    assert _uruchom(
+        repo, "place", "umowa", "skoryguj",
+        "--id", str(umowa_id), "--rodzaj", "umowa_o_prace", "--od", "2026-01-01",
+        "--do", "2026-06-30", "--kod", "011000", "--kup", "podwyzszone",
+        "--pit2", "tak", "--ppk", "nie_uczestniczy",
+    ) == 0
+    assert [tuple(w) for w in _zapytaj(repo, "SELECT kup, pit2, obowiazuje_do FROM umowa_placowa")] == [
+        ("podwyzszone", 1, "2026-06-30")
+    ]
+    assert len(_dziennik(repo, "umowa_placowa_skorygowana")) == 1
+
+
+def test_stopa_dodaj_lista_zakoncz_skoryguj_przez_cli(repo, capsys):
+    assert _uruchom(
+        repo, "place", "stopa-wypadkowa", "dodaj",
+        "--od", "2026-01-01", "--stopa", "1,67",
+        "--podstawa", "art. 28 ust. 1 ustawy wypadkowej",
+    ) == 0
+    stopa_id = _zapytaj(repo, "SELECT id FROM stopa_wypadkowa_platnika")[0][0]
+    assert _uruchom(repo, "place", "stopa-wypadkowa", "zakoncz", "--id", str(stopa_id), "--do", "2026-06-30") == 0
+    assert _uruchom(
+        repo, "place", "stopa-wypadkowa", "skoryguj",
+        "--id", str(stopa_id), "--od", "2026-01-01", "--do", "2026-06-30",
+        "--stopa", "1,80", "--podstawa", "informacja ZUS 2026",
+    ) == 0
+    assert [tuple(w) for w in _zapytaj(repo, "SELECT stopa, obowiazuje_do FROM stopa_wypadkowa_platnika")] == [
+        ("1.80", "2026-06-30")
+    ]
+    assert len(_dziennik(repo, "stopa_wypadkowa_zakonczona")) == 1
+    assert len(_dziennik(repo, "stopa_wypadkowa_skorygowana")) == 1
+    capsys.readouterr()
+    assert _uruchom(repo, "place", "stopa-wypadkowa", "lista") == 0
+    wyjscie = capsys.readouterr().out
+    assert "1.80" in wyjscie and "informacja ZUS 2026" in wyjscie
+
+
+def test_stopa_bez_zrodla_odmawia(repo, capsys):
+    assert _uruchom(
+        repo, "place", "stopa-wypadkowa", "dodaj",
+        "--od", "2026-01-01", "--stopa", "1,67", "--podstawa", "   ",
+    ) == 1
+    assert "Podaj źródło stopy" in capsys.readouterr().out
+    assert _zapytaj(repo, "SELECT COUNT(*) FROM stopa_wypadkowa_platnika")[0][0] == 0

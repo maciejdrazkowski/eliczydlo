@@ -1,0 +1,122 @@
+{% extends "baza.html" %}
+{% from "wspolne/makra.html" import tabela, komunikat with context %}
+{% from "kartoteki/_pola.html" import pole, formularz with context %}
+{% block tytul %}Osoby i umowy{% endblock %}
+{% block style %}<link rel="stylesheet" href="{{ statyka('ekrany/kartoteki.css') }}">{% endblock %}
+{% block podtytul %}<p class="podtytul">Osoby zgłaszane przez płatnika, ich umowy i stopa wypadkowa. PESEL na stronie tylko zamaskowany.</p>{% endblock %}
+{% macro wybierz(nazwa, etykieta, opcje, prefiks="") %}
+<p class="pole"><label for="{{ prefiks ~ nazwa }}">{{ etykieta }}</label>
+<select id="{{ prefiks ~ nazwa }}" name="{{ nazwa }}" required>
+  <option value="">— wybierz —</option>
+  {% for wartosc, napis in opcje %}<option value="{{ wartosc }}">{{ napis }}</option>{% endfor %}
+</select></p>
+{% endmacro %}
+{% block tresc %}
+<div class="kafelki kafelki-wiersz">
+  {% for podpis, wartosc in kafelki %}<div class="kafelek"><div class="podpis">{{ podpis }}</div><div class="wartosc">{{ wartosc }}</div></div>{% endfor %}
+</div>
+<section aria-labelledby="naglowek-umowy">
+  <div class="karta-naglowek"><h2 id="naglowek-umowy"><svg class="ikona" aria-hidden="true"><use href="{{ statyka('ikony.svg') }}#ludzie"/></svg>Umowy płacowe</h2></div>
+  {% if not wiersze_umow %}
+  {{ komunikat("uwaga", "Brak umów płacowych w kartotece. Dodaj osobę formularzem poniżej; PESEL trafia do bazy, a na stronie zostaje zamaskowany.") }}
+  {% else %}
+  {{ tabela(kolumny_umow, wiersze_umow, "Brak umów w kartotece.") }}
+  {% endif %}
+</section>
+
+<section aria-labelledby="naglowek-stopa">
+  <div class="karta-naglowek"><h2 id="naglowek-stopa"><svg class="ikona" aria-hidden="true"><use href="{{ statyka('ikony.svg') }}#kalkulator"/></svg>Stopa wypadkowa płatnika</h2></div>
+  {% if not wiersze_stop %}
+  {{ komunikat("uwaga", "Brak wpisanej stopy wypadkowej. Stopa bez źródła nie trafia do programu: dodaj ją z informacją ZUS albo przepisem.") }}
+  {% else %}
+  {{ tabela(kolumny_stop, wiersze_stop, "Brak stóp wypadkowych.") }}
+  {% endif %}
+</section>
+
+<section aria-labelledby="naglowek-zmiany">
+  <div class="karta-naglowek"><h2 id="naglowek-zmiany"><svg class="ikona" aria-hidden="true"><use href="{{ statyka('ikony.svg') }}#plus"/></svg>Dodaj lub zakończ</h2></div>
+  <details class="sekcja">
+    <summary>Dodaj umowę płacową</summary>
+    <p class="przytlumiony">Osoba i umowa idą jedną czynnością. Kod tytułu musi pasować do rodzaju umowy; dla nieodpłatnego powołania wybierz „brak”. Nakładających się umów tej samej osoby program nie przyjmie.</p>
+    {% call formularz("/kartoteka-placowa/umowa", "wynik-umowa", token_umowa, "Dodaj umowę") %}
+      {{ pole("imie", "Imię") }}
+      {{ pole("nazwisko", "Nazwisko") }}
+      {{ pole("pesel", "PESEL", podpowiedz="11 cyfr") }}
+      {{ wybierz("rodzaj", "Rodzaj umowy", opcje_rodzaju) }}
+      {{ wybierz("odplatnosc", "Odpłatność", opcje_odplatnosci) }}
+      {{ wybierz("kod_tytulu", "Kod tytułu", opcje_kodu) }}
+      {{ pole("obowiazuje_od", "Obowiązuje od", podpowiedz="RRRR-MM-DD") }}
+      {{ pole("obowiazuje_do", "Obowiązuje do", wymagane=False, podpowiedz="RRRR-MM-DD, puste gdy trwa") }}
+      {{ wybierz("kup", "KUP", opcje_kup) }}
+      {{ wybierz("pit2", "PIT-2", opcje_pit2) }}
+      {{ wybierz("ppk", "PPK", opcje_ppk) }}
+      <p class="pole"><label class="zaznacz"><input type="checkbox" name="dobrowolne_chorobowe" value="1"> Dobrowolne chorobowe (tylko umowa zlecenia)</label></p>
+      {{ wybierz("oswiadczenie", "Oświadczenie o innym tytule", opcje_oswiadczenia) }}
+      {{ pole("oswiadczenie_data", "Data oświadczenia", wymagane=False, podpowiedz="RRRR-MM-DD, tylko z oświadczeniem") }}
+    {% endcall %}
+  </details>
+  {% if do_skorygowania %}
+  <details class="sekcja">
+    <summary>Skoryguj umowę</summary>
+    <p class="przytlumiony">Korekta zmienia pola umowy; osoba i PESEL zostają. Zmiana okresu rozliczonego w DRA jest odmowana z nazwanym okresem.</p>
+    {% call formularz("/kartoteka-placowa/skoryguj", "wynik-skoryguj", token_skoryguj, "Zapisz korektę") %}
+      {{ wybierz("umowa_id", "Umowa", do_skorygowania, prefiks="skoryguj-") }}
+      {{ wybierz("rodzaj", "Rodzaj umowy", opcje_rodzaju, prefiks="skoryguj-") }}
+      {{ wybierz("odplatnosc", "Odpłatność", opcje_odplatnosci, prefiks="skoryguj-") }}
+      {{ wybierz("kod_tytulu", "Kod tytułu", opcje_kodu, prefiks="skoryguj-") }}
+      {{ pole("obowiazuje_od", "Obowiązuje od", podpowiedz="RRRR-MM-DD", prefiks="skoryguj-") }}
+      {{ pole("obowiazuje_do", "Obowiązuje do", wymagane=False, podpowiedz="RRRR-MM-DD, puste gdy trwa", prefiks="skoryguj-") }}
+      {{ wybierz("kup", "KUP", opcje_kup, prefiks="skoryguj-") }}
+      {{ wybierz("pit2", "PIT-2", opcje_pit2, prefiks="skoryguj-") }}
+      {{ wybierz("ppk", "PPK", opcje_ppk, prefiks="skoryguj-") }}
+      <p class="pole"><label class="zaznacz"><input type="checkbox" name="dobrowolne_chorobowe" value="1"> Dobrowolne chorobowe (tylko umowa zlecenia)</label></p>
+      {{ wybierz("oswiadczenie", "Oświadczenie o innym tytule", opcje_oswiadczenia, prefiks="skoryguj-") }}
+      {{ pole("oswiadczenie_data", "Data oświadczenia", wymagane=False, podpowiedz="RRRR-MM-DD, tylko z oświadczeniem", prefiks="skoryguj-") }}
+    {% endcall %}
+  </details>
+  {% endif %}
+  {% if do_zakonczenia %}
+  <details class="sekcja">
+    <summary>Zakończ umowę</summary>
+    <p class="przytlumiony">Zakończona umowa zostaje w kartotece z historią; składki z okresu się nie zmieniają.</p>
+    {% call formularz("/kartoteka-placowa/zakoncz", "wynik-zakoncz", token_zakoncz, "Zakończ umowę") %}
+      {{ wybierz("umowa_id", "Umowa", do_zakonczenia, prefiks="zakoncz-") }}
+      {{ pole("obowiazuje_do", "Obowiązuje do", podpowiedz="RRRR-MM-DD", prefiks="zakoncz-") }}
+    {% endcall %}
+  </details>
+  {% endif %}
+  {% if stopy_do_zakonczenia %}
+  <details class="sekcja">
+    <summary>Zakończ stopę wypadkową</summary>
+    <p class="przytlumiony">Zakończona stopa zostaje w kartotece; zmiana okresu rozliczonego w DRA jest odmowana.</p>
+    {% call formularz("/kartoteka-placowa/stopa/zakoncz", "wynik-stopa-zakoncz", token_stopa_zakoncz, "Zakończ stopę") %}
+      {{ wybierz("stopa_id", "Stopa", stopy_do_zakonczenia, prefiks="stopa-zakoncz-") }}
+      {{ pole("obowiazuje_do", "Obowiązuje do", podpowiedz="RRRR-MM-DD", prefiks="stopa-zakoncz-") }}
+    {% endcall %}
+  </details>
+  {% endif %}
+  {% if stopy_do_skorygowania %}
+  <details class="sekcja">
+    <summary>Skoryguj stopę wypadkową</summary>
+    <p class="przytlumiony">Korekta zmienia okres, stopę albo źródło. Okres rozliczony w DRA jest odmowany z nazwanym okresem.</p>
+    {% call formularz("/kartoteka-placowa/stopa/skoryguj", "wynik-stopa-skoryguj", token_stopa_skoryguj, "Zapisz korektę") %}
+      {{ wybierz("stopa_id", "Stopa", stopy_do_skorygowania, prefiks="stopa-skoryguj-") }}
+      {{ pole("obowiazuje_od", "Obowiązuje od", podpowiedz="RRRR-MM-DD", prefiks="stopa-skoryguj-") }}
+      {{ pole("obowiazuje_do", "Obowiązuje do", wymagane=False, podpowiedz="RRRR-MM-DD, puste gdy obowiązuje dalej", prefiks="stopa-skoryguj-") }}
+      {{ pole("stopa", "Stopa (%)", podpowiedz="np. 1,67", prefiks="stopa-skoryguj-") }}
+      {{ pole("podstawa", "Źródło stopy", podpowiedz=podpowiedz_zrodla_stopy, prefiks="stopa-skoryguj-") }}
+    {% endcall %}
+  </details>
+  {% endif %}
+  <details class="sekcja">
+    <summary>Dodaj stopę wypadkową</summary>
+    <p class="przytlumiony">Stopa w procentach z dwoma miejscami po przecinku (np. 1,67). Źródło jest obowiązkowe.</p>
+    {% call formularz("/kartoteka-placowa/stopa", "wynik-stopa", token_stopa, "Dodaj stopę") %}
+      {{ pole("obowiazuje_od", "Obowiązuje od", podpowiedz="RRRR-MM-DD", prefiks="stopa-") }}
+      {{ pole("obowiazuje_do", "Obowiązuje do", wymagane=False, podpowiedz="RRRR-MM-DD, puste gdy obowiązuje dalej", prefiks="stopa-") }}
+      {{ pole("stopa", "Stopa (%)", podpowiedz="np. 1,67", prefiks="stopa-") }}
+      {{ pole("podstawa", "Źródło stopy", podpowiedz=podpowiedz_zrodla_stopy, prefiks="stopa-") }}
+    {% endcall %}
+  </details>
+</section>
+{% endblock %}

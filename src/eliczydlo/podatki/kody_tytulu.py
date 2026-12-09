@@ -7,9 +7,15 @@ sześć cyfr bez spacji, np. `'057000'`).
 Pełny wykaz kodów tytułu ubezpieczenia liczy kilkadziesiąt pozycji i
 obejmuje m.in. etaty, umowy zlecenia, KRUS — żadnego z nich ten program
 nie obsługuje i nie ma jak wiarygodnie sprawdzić ich opisu z tego
-miejsca. Zakodowane są wyłącznie kody grupy `05` (osoby prowadzące
-pozarolniczą działalność), których używa dispatch trybu składek
-(`podatki.skladki_spoleczne`).
+miejsca. Zakodowane są kody grupy `05` (osoby prowadzące pozarolniczą
+działalność), których używa dispatch trybu składek
+(`podatki.skladki_spoleczne`), oraz trzy kody umów płacowych
+(`011000`, `041100`, `225000`), których używa kartoteka płacowa
+(`place/kartoteka.py`).
+
+Kody grup `01`, `04` i `22` (`011000`, `041100`, `225000`) potwierdzone
+w załączniku nr 24 pkt I rozporządzenia Ministra Rodziny i Polityki
+Społecznej z 9.04.2026 r. w sprawie wzorów zgłoszeń (Dz.U. 2026 poz. 518).
 
 KOD 05 11 TO NIE KOD WŁAŚCICIELA DZIAŁALNOŚCI — to osoba WSPÓŁPRACUJĄCA
 z osobą prowadzącą działalność. Dawniejsza wersja tego słownika
@@ -87,6 +93,11 @@ _OPISY: dict[str, str] = {
         "podstawa wymiaru składek społecznych uzależniona jest od dochodu "
         "(Mały ZUS plus, art. 18c u.s.u.s.)"
     ),
+    "011000": "Pracownik podlegający ubezpieczeniom społecznym i zdrowotnemu",
+    "041100": (
+        "Osoba wykonująca umowę agencyjną, zlecenia lub o świadczenie usług"
+    ),
+    "225000": "Osoba powołana na mocy aktu powołania oraz prokurent",
 }
 
 

@@ -74,6 +74,8 @@ class OpisZapisu:
 
 ODCZYTY_LOKALNE: frozenset[str] = frozenset(
     {
+        "lista_stop_wypadkowych",
+        "lista_umow_placowych",
         "pobierz_dane_okresu_jpk",
         "pobierz_dane_pit36l_roczny",
         "podglad_jpk_kr_pd",
@@ -230,6 +232,8 @@ _ZAPISY_PROSTE: tuple[str, ...] = (
     "zaksieguj_fakture_zakupu",
     "zaksieguj_odpis",
     "zamknij_miesiac",
+    "zakoncz_stope_wypadkowa",
+    "zakoncz_umowe_placowa",
     "zamknij_rok",
     "zaplanuj_podobna",
     "zapisz_dra_kedu",
@@ -244,7 +248,11 @@ _ZAPISY_PROSTE: tuple[str, ...] = (
     "zapisz_remanent_koncowy",
     "zapisz_remanent_poczatkowy",
     "zapisz_skladke_reczna",
+    "skoryguj_stope_wypadkowa",
+    "skoryguj_umowe_placowa",
+    "zapisz_stope_wypadkowa",
     "zapisz_ulge_skladkowa",
+    "zapisz_umowe_placowa",
     "zapisz_ustawienia_firmy",
     "zapisz_wplate",
     "zapisz_wydruk_pit36l",

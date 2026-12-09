@@ -163,6 +163,7 @@ from eliczydlo.uslugi import kursy as uslugi_kursy
 from eliczydlo.uslugi import zamkniecie_okresu as uslugi_zamkniecie_okresu
 from eliczydlo.uslugi import prognoza_gotowki as uslugi_prognoza_gotowki
 from eliczydlo.uslugi import os_podatkow as uslugi_os_podatkow
+from eliczydlo.uslugi import place as uslugi_place
 from eliczydlo.uslugi import podatki as uslugi_podatki
 from eliczydlo.uslugi import podmiot as uslugi_podmiot
 from eliczydlo.uslugi import podsumowanie as uslugi_podsumowanie
@@ -200,6 +201,7 @@ from eliczydlo.uslugi.ksiegi_dokumenty import (
     WynikDokonczeniaDekretacji,
     WynikDomkniecia,
 )
+from eliczydlo.uslugi.place import StopaWypadkowa, UmowaPlacowa
 from eliczydlo.uslugi.podatki import DaneSkladkiZdrowotnej, DaneZaliczki
 from eliczydlo.uslugi.podatki import DaneProfiliPodatkowych, WpisHistorii, WynikZapisuProfilu
 from eliczydlo.uslugi.podatki import ProfilUbezpieczonego
@@ -2903,6 +2905,193 @@ def importuj_mt940_i_eksportuj(
         sciezka.unlink(missing_ok=True)
         raise
     return wynik, sciezka
+
+
+# --- Kartoteka płacowa: osoby zgłaszane przez płatnika ---
+#
+# `uslugi.place` jest jedyną drogą zapisu umów i stopy wypadkowej. Adaptery
+# nie odmawiają same: odmowa mieszka w usłudze, a lista zwraca PESEL już
+# zamaskowany, bo pełny numer nie wraca do okna ani do strony.
+
+
+def zapisz_umowe_placowa(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    imie: str,
+    nazwisko: str,
+    pesel: str,
+    rodzaj: str,
+    obowiazuje_od_tekst: str,
+    obowiazuje_do_tekst: str | None,
+    wynagradzany: bool,
+    kod_tytulu: str | None,
+    kup: str,
+    pit2: bool,
+    ppk: str,
+    dobrowolne_chorobowe: bool,
+    oswiadczenie: str | None = None,
+    oswiadczenie_data_tekst: str | None = None,
+) -> int:
+    """„+ Dodaj umowę płacową”: osoba z kartoteki i jej umowa w jednej
+    czynności. Odmowy (kod niezgodny z rodzajem, nakładanie się umów, PPK,
+    powołanie w jednoosobowej działalności) wychodzą jako wyjątki usługi."""
+    return uslugi_place.zapisz_umowe_placowa(
+        cfg,
+        conn,
+        kontekst=kontekst,
+        imie=imie,
+        nazwisko=nazwisko,
+        pesel=pesel,
+        rodzaj=rodzaj,
+        obowiazuje_od_tekst=obowiazuje_od_tekst,
+        obowiazuje_do_tekst=obowiazuje_do_tekst,
+        wynagradzany=wynagradzany,
+        kod_tytulu=kod_tytulu,
+        kup=kup,
+        pit2=pit2,
+        ppk=ppk,
+        dobrowolne_chorobowe=dobrowolne_chorobowe,
+        oswiadczenie=oswiadczenie,
+        oswiadczenie_data_tekst=oswiadczenie_data_tekst,
+    )
+
+
+def skoryguj_umowe_placowa(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    umowa_id: int,
+    rodzaj: str,
+    obowiazuje_od_tekst: str,
+    obowiazuje_do_tekst: str | None,
+    wynagradzany: bool,
+    kod_tytulu: str | None,
+    kup: str,
+    pit2: bool,
+    ppk: str,
+    dobrowolne_chorobowe: bool,
+    oswiadczenie: str | None = None,
+    oswiadczenie_data_tekst: str | None = None,
+) -> None:
+    """„Skoryguj umowę”: pola umowy z tymi samymi odmowami co przy zapisie. Odmowa,
+    gdy zmiana dotyka okresu rozliczonego w DRA."""
+    uslugi_place.skoryguj_umowe_placowa(
+        cfg,
+        conn,
+        kontekst=kontekst,
+        umowa_id=umowa_id,
+        rodzaj=rodzaj,
+        obowiazuje_od_tekst=obowiazuje_od_tekst,
+        obowiazuje_do_tekst=obowiazuje_do_tekst,
+        wynagradzany=wynagradzany,
+        kod_tytulu=kod_tytulu,
+        kup=kup,
+        pit2=pit2,
+        ppk=ppk,
+        dobrowolne_chorobowe=dobrowolne_chorobowe,
+        oswiadczenie=oswiadczenie,
+        oswiadczenie_data_tekst=oswiadczenie_data_tekst,
+    )
+
+
+def zakoncz_umowe_placowa(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    umowa_id: int,
+    obowiazuje_do_tekst: str,
+) -> None:
+    """„Zakończ umowę”: otwarta umowa dostaje datę końca, nic więcej się nie
+    zmienia (historia i składki z okresu zostają)."""
+    uslugi_place.zakoncz_umowe_placowa(
+        cfg,
+        conn,
+        kontekst=kontekst,
+        umowa_id=umowa_id,
+        obowiazuje_do_tekst=obowiazuje_do_tekst,
+    )
+
+
+def zapisz_stope_wypadkowa(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    obowiazuje_od_tekst: str,
+    obowiazuje_do_tekst: str | None,
+    stopa_tekst: str,
+    podstawa: str,
+) -> int:
+    """„+ Dodaj stopę wypadkową”: stopa płatnika z okresem i źródłem."""
+    return uslugi_place.zapisz_stope_wypadkowa(
+        cfg,
+        conn,
+        kontekst=kontekst,
+        obowiazuje_od_tekst=obowiazuje_od_tekst,
+        obowiazuje_do_tekst=obowiazuje_do_tekst,
+        stopa_tekst=stopa_tekst,
+        podstawa=podstawa,
+    )
+
+
+def zakoncz_stope_wypadkowa(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    stopa_id: int,
+    obowiazuje_do_tekst: str,
+) -> None:
+    """„Zakończ stopę”: otwarta stopa dostaje datę końca. Odmowa, gdy dotyka okresu w DRA."""
+    uslugi_place.zakoncz_stope_wypadkowa(
+        cfg,
+        conn,
+        kontekst=kontekst,
+        stopa_id=stopa_id,
+        obowiazuje_do_tekst=obowiazuje_do_tekst,
+    )
+
+
+def skoryguj_stope_wypadkowa(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    stopa_id: int,
+    obowiazuje_od_tekst: str,
+    obowiazuje_do_tekst: str | None,
+    stopa_tekst: str,
+    podstawa: str,
+) -> None:
+    """„Popraw stopę”: okres, stopa i źródło. Odmowa, gdy dotyka okresu w DRA."""
+    uslugi_place.skoryguj_stope_wypadkowa(
+        cfg,
+        conn,
+        kontekst=kontekst,
+        stopa_id=stopa_id,
+        obowiazuje_od_tekst=obowiazuje_od_tekst,
+        obowiazuje_do_tekst=obowiazuje_do_tekst,
+        stopa_tekst=stopa_tekst,
+        podstawa=podstawa,
+    )
+
+
+def lista_umow_placowych(
+    cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst
+) -> list[UmowaPlacowa]:
+    """Czysty odczyt kartoteki płacowej dla okna i strony (ta sama usługa co CLI)."""
+    return uslugi_place.lista_umow_placowych(conn)
+
+
+def lista_stop_wypadkowych(
+    cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst
+) -> list[StopaWypadkowa]:
+    """Czysty odczyt stóp wypadkowych płatnika dla okna i strony."""
+    return uslugi_place.lista_stop_wypadkowych(conn)
 
 
 # --- Rachunki bankowe ---

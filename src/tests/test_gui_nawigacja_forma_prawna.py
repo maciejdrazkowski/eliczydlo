@@ -301,6 +301,22 @@ def test_okno_jdg_nie_buduje_ekranow_ksiag(qtbot, dwie_formy, pomost_zadan):
         watek.wait()
 
 
+@pytest.mark.parametrize("forma", ["jdg", "sp_zoo"])
+def test_osoby_i_umowy_sa_w_oknie_obu_form(qtbot, dwie_formy, pomost_zadan, forma):
+    """Kartoteka płacowa płatnika jest na torze OBA: jednoosobowa działalność
+    i spółka zatrudniają ludzi, więc ekran ma być w oknie obu form."""
+    jdg, spolka, _rejestr = dwie_formy
+    wynik = jdg if forma == "jdg" else spolka
+    okno, watek = _okno(qtbot, pomost_zadan, wynik)
+    try:
+        assert "Osoby i umowy" in _etykiety(okno)
+        assert okno._ekran_kartoteka_placowa is not None
+        assert "kartoteka_placowa" in okno._numer_ekranu
+    finally:
+        watek.zatrzymaj()
+        watek.wait()
+
+
 # --- ekrany ksiąg pokazują to, co jest w bazie ------------------------
 
 
@@ -499,7 +515,7 @@ def test_grupy_nawigacji_filtruja_po_rodzaju_ksiegi():
     assert {"plan_kont", "dziennik", "obroty_salda"} <= ksiegi
     assert {"plan_kont", "dziennik", "obroty_salda"}.isdisjoint(kpir)
     # Wspólne zostaje wspólne — nawigacja nie rozpadła się na dwie listy.
-    assert {"pulpit", "skrzynka", "bank", "vat_jpk", "kontrahenci"} <= kpir & ksiegi
+    assert {"pulpit", "skrzynka", "bank", "vat_jpk", "kontrahenci", "kartoteka_placowa"} <= kpir & ksiegi
     # `Centrum systemu` przechodzi w całości dla obu form.
     assert klucze_ekranow(grupy_nawigacji(KPIR, _GRUPY_DOLNE)) == klucze_ekranow(
         grupy_nawigacji(KSIEGI_HANDLOWE, _GRUPY_DOLNE)
