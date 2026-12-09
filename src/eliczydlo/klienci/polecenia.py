@@ -3870,14 +3870,14 @@ def wystaw_pit11(
     *,
     kontekst: Kontekst,
     rok: int,
-    katalog: Path,
+    katalog: str,
     pesel: str | None = None,
 ) -> list[uslugi_place.WynikPit11]:
     """„Wystaw PIT-11”: pliki informacji za rok z zatwierdzonych list (jedna osoba
     po `pesel`, albo wszyscy). Partia jest odrzucana w całości, gdy któraś osoba nie
     ma adresu, urzędu, wydanej już informacji albo wzorem nie przechodzi XSD."""
     return uslugi_place.wystaw_pit11(
-        cfg, conn, kontekst=kontekst, rok=rok, katalog=katalog, pesel=pesel
+        cfg, conn, kontekst=kontekst, rok=rok, katalog=Path(katalog), pesel=pesel
     )
 
 
