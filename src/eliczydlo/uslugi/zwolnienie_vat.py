@@ -805,11 +805,12 @@ class ZwPoUtracie:
 
 
 def _dzien_bez_zwolnienia(cfg: Konfiguracja, conn: sqlite3.Connection, rok: int) -> date | None:
-    """Dzień, od którego w `rok` zwolnienia z art. 113 nie ma. `None`: w roku nie
-    ma utraty, a rok nie ma limitu w rejestrze wtedy, gdy firma jest czynna na
-    koniec roku (wtedy żadna sprzedaż nie była zwolniona, więc nie ma czego
-    wyłączać). Utrata z roku poprzedniego: zwolnienia nie ma od 1 stycznia
-    (art. 113 ust. 1 i 11)."""
+    """Dzień, od którego w `rok` zwolnienia z art. 113 nie ma. `None`: nie ma
+    utraty w roku, albo rejestr nie ma limitu na `rok`. Brak limitu to ten sam
+    stan, co w `status_vat_na_dzien`: bez limitu nie ma oceny utraty, a odmowa
+    JPK za każdy rok bez stawki zatrzymałaby też firmy czynne (sprawdzenie
+    ma w skrzynce pozycję „Limit zwolnienia VAT” z kodem braku). Utrata z roku
+    poprzedniego: zwolnienia nie ma od 1 stycznia (art. 113 ust. 1 i 11)."""
     if utrata_z_roku_poprzedniego(cfg, conn, rok=rok) is not None:
         return date(rok, 1, 1)
     try:
@@ -817,9 +818,7 @@ def _dzien_bez_zwolnienia(cfg: Konfiguracja, conn: sqlite3.Connection, rok: int)
     except PodatkiError as blad:
         if blad.kod != _KOD_BRAK_STAWEK:
             raise
-        if podatki_profil.status_vat_biezacy(cfg, conn, date(rok, 12, 31)) == "czynny":
-            return None
-        raise
+        return None
     if dane.przekroczenie is None or dane.ocena is None:
         # Ocena `None` to przekroczenie, po którym zwolnienia nie straciła (VAT
         # był już od początku miesiąca przekroczenia albo od 1 stycznia): nie ma
