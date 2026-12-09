@@ -1771,21 +1771,21 @@ def _polecenie_cit_roznica_dodaj(args: argparse.Namespace) -> int:
     from eliczydlo.bledy import NieprawidloweDaneError
     from eliczydlo.core.kwoty import parsuj_kwote
     from eliczydlo.podatki.cit import RODZAJE_ROZNIC
-    from eliczydlo.klienci import polecenia
     from eliczydlo.uslugi import cit as uslugi_cit
+    from eliczydlo.uslugi import place as uslugi_place
 
     cfg, conn = _otworz_baze(args)
     kontekst = _kontekst(cfg, f"cit roznica dodaj {args.rodzaj}")
     try:
         if args.rodzaj == "nkup":
-            # Ta sama funkcja, którą wołają okno i strona. Nkup wiąże się z DRA
-            # w tej samej transakcji; bez DRA adapter odmawia.
-            roznica_id = polecenia.dodaj_nkup_reczny(
+            # Ta sama funkcja domenowa, którą woła adapter okna i strony. Nkup wiąże
+            # się z DRA w tej samej transakcji; bez DRA usługa odmawia.
+            roznica_id = uslugi_place.dodaj_nkup_reczny(
                 conn,
                 kontekst=kontekst,
                 okres_obrotowy_id=args.okres,
                 data_ujecia=date.fromisoformat(args.data),
-                kwota_tekst=args.kwota,
+                kwota=parsuj_kwote(args.kwota),
                 opis=args.opis,
                 podstawa_prawna=args.podstawa_prawna,
                 dra=args.dra,
