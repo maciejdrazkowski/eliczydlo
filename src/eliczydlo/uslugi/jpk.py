@@ -812,7 +812,13 @@ def wyslij_v7k_i_zapisz(
                 },
             )
 
-        return WynikWysylkiIZapisu(okres=okres, wynik=wynik, status=status, sciezka_upo=sciezka_upo)
+        return WynikWysylkiIZapisu(
+            okres=okres,
+            srodowisko=srodowisko,
+            wynik=wynik,
+            status=status,
+            sciezka_upo=sciezka_upo,
+        )
 
 
 def generuj_v7m(

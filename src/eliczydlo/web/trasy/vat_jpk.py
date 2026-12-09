@@ -399,7 +399,7 @@ def wyslij_v7k(
                 kon.conn,
                 token,
                 "jpk_wyslij_v7k",
-                {"okres": napis, "srodowisko": srodowisko_ksef(kon.sesja, kon.cfg), "tryb_autoryzacji": tryb},
+                {"okres": napis, "srodowisko": srodowisko_wysylki_jpk(kon.cfg), "tryb_autoryzacji": tryb},
                 kontekst=kon.kontekst(f"strona: wysyłka JPK_V7K za {napis}"),
             )
         except KolejkaError as blad:

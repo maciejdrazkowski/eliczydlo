@@ -779,7 +779,7 @@ class EkranVatJpk(QWidget):
             # ust. 2 ustawy o VAT), więc potwierdzenie mówi o tym zdaniem,
             # a nie kwotami, których w tym pliku nie ma.
             okres = self._ostatni_wynik_v7k.okres
-            srodowisko = self._stan.ksef_srodowisko
+            srodowisko = srodowisko_wysylki_jpk(self._cfg)
             dialog = PotwierdzenieWysylkiJPKDialog(
                 okres,
                 self._ostatni_wynik_v7k.dane.kwartal_dane,
