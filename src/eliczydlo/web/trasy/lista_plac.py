@@ -14,7 +14,7 @@ from fastapi import APIRouter, Form, Query, Request
 from fastapi.responses import Response
 
 from eliczydlo.klienci import polecenia
-from eliczydlo.uslugi.place import STATUS_ROBOCZY, STATUS_ZATWIERDZONA, czy_zaksiegowana
+from eliczydlo.uslugi.place import STATUS_ROBOCZY, STATUS_ZATWIERDZONA, ListaPlac, czy_zaksiegowana
 from eliczydlo.web import formaty, operacje
 from eliczydlo.web.akcje import uruchom, uzupelnij
 from eliczydlo.web.ekrany import Ekran, Kolumna, KontekstEkranu, otworz, strona_ekranu
@@ -60,7 +60,7 @@ def _id(tekst: str, nazwa: str) -> int:
     return int(tekst)
 
 
-def _ksiegowanie(lista) -> str:
+def _ksiegowanie(lista: ListaPlac) -> str:
     if czy_zaksiegowana(lista):
         return "księgi (dekret)" if lista.dekret_id is not None else "KPiR"
     return "nie zaksięgowana" if lista.status == STATUS_ZATWIERDZONA else "—"

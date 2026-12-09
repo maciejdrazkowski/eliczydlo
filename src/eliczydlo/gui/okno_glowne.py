@@ -346,9 +346,9 @@ _GRUPY: tuple[Grupa, ...] = (
     ),
     Grupa(
         "Płace",
-        "ludzie",
+        "wyliczenia",
         "",
-        (Pozycja("Lista płac", "ludzie", "lista_plac"),),
+        (Pozycja("Lista płac", "wyliczenia", "lista_plac"),),
     ),
     Grupa("Historia", "historia", "historia"),
 )
