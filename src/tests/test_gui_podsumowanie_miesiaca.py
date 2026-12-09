@@ -33,6 +33,11 @@ from tests.conftest import (
     zasiej_zbieg_tytulow,
 )
 from tests.test_podsumowanie_miesiaca import _wpis
+from tests.web.pomocnicze_miesiaca import (
+    PRODUKCJA_ZDANIE,
+    podmien_platnosci,
+    pozycje_z_produkcji,
+)
 
 ROK = 2026
 OKRES = "2026-07"
@@ -51,7 +56,7 @@ def _cfg(tmp_path) -> Konfiguracja:
                 "data_urodzenia": "1990-01-01",
                 "email": "test@example.com",
             },
-            "dzialalnosc": {"data_rozpoczecia": date(ROK, 7, 14)},
+            "dzialalnosc": {"data_rozpoczecia": date(ROK, 7, 14), "status_vat": "czynny"},
             "sciezki": {"eksport": "eksport", "baza_danych": "test.db", "biezace": "biezace"},
             "ksef": {"srodowisko_domyslne": "test"},
             "podatki": {},
@@ -129,6 +134,26 @@ def test_blad_odczytu_zdejmuje_wynik_sprzed_bledu(qtbot, tmp_path, pomost_zadan)
         assert ekran._tekst.toPlainText() == ""
         assert ekran._przycisk_pdf.isEnabled() is False
         assert ekran._przycisk_email.isEnabled() is False
+    finally:
+        watek.zatrzymaj()
+        watek.wait()
+
+
+def test_okno_pokazuje_wiersz_sum_z_produkcji(qtbot, tmp_path, pomost_zadan, monkeypatch):
+    """Okno bierze wiersz sum z tej samej usługi co CLI i strona: przypadek z
+    produkcji (`pozycje_z_produkcji`) ma w tekście okna te same trzy liczby."""
+    podmien_platnosci(monkeypatch, pozycje_z_produkcji())
+    cfg, watek, _ = _uruchom_watek(qtbot, pomost_zadan, tmp_path)
+    try:
+        ekran = EkranPodsumowanieMiesiaca(cfg, watek)
+        qtbot.addWidget(ekran)
+
+        ekran._pole_okres.setText(OKRES)
+        with pomost_zadan.czekaj_na(qtbot, _POL_DANE):
+            ekran._pokaz()
+
+        assert ekran._dane is not None
+        assert PRODUKCJA_ZDANIE in ekran._tekst.toPlainText()
     finally:
         watek.zatrzymaj()
         watek.wait()

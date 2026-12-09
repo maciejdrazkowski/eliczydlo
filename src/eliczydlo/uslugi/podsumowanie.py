@@ -11,6 +11,7 @@ z funkcji, które program ma:
 | dochód | różnica powyższych — dokładnie ta para kolumn, którą `kpir.kolumny.koszty_do_dochodu` nazywa kosztami do dochodu |
 | kwoty narastająco | suma miesięcznych sum `stan_ksiegi` od stycznia do `okres` (ta sama metoda co wydruk księgi, `kpir.wydruk`) |
 | podatki i składki z terminami i rachunkami | `uslugi.rozliczenie.platnosci_miesiaca` (krok 6 — ta sama pozycja co ekran Płatności) |
+| wiersz sum „Do zapłaty” | `_sumy_zobowiazan`: należne, zapłacono i zostaje z tych samych pozycji po filtrze VAT, liczone raz |
 | porównanie z poprzednim miesiącem | te same funkcje dla miesiąca poprzedniego |
 | otwarte sprawy | `uslugi.skrzynka.skrzynka_pracy` |
 | pozycja VAT (czy jest) | `podatki.profil.czynny_w_okresie`: czynny w którymkolwiek dniu okresu, a dla okresu trwającego do dziś |
@@ -74,6 +75,7 @@ __all__ = [
     "DanePodsumowania",
     "KwotyKsiegi",
     "Porownanie",
+    "SumyZobowiazan",
     "dane_podsumowania",
     "opis_wysylki",
     "sciezka_pdf",
@@ -127,6 +129,20 @@ class Porownanie:
 
 
 @dataclass(frozen=True)
+class SumyZobowiazan:
+    """Wiersz sum „Do zapłaty” z pozycji kroku 6 po filtrze VAT. Te same
+    definicje co ekran Płatności: `zaplacono` to surowa suma wpłat, a
+    `zostaje` to suma po pozycjach z max(należne − zapłacono, 0), więc
+    nadpłata jednej pozycji nie zmniejsza zostaje innej. `nadplata` idzie
+    do zdania tylko wtedy, gdy jest większa od zera."""
+
+    nalezne: Decimal
+    zaplacono: Decimal
+    zostaje: Decimal
+    nadplata: Decimal
+
+
+@dataclass(frozen=True)
 class DanePodsumowania:
     """Komplet podsumowania jednego miesiąca + gotowy tekst."""
 
@@ -149,8 +165,9 @@ class DanePodsumowania:
     #: są w nich gotowe; pozycja z niepoliczoną kwotą niesie powód w
     #: nazwie (`rozliczenie._zobowiazanie_cit`).
     zobowiazania: tuple[ZobowiazanieDoZaplaty, ...]
-    #: „Razem do zapłaty" kroku 6 — albo „—", gdy suma jest nieznana.
-    razem_tekst: str
+    #: Wiersz sum „Do zapłaty” z pozycji po filtrze VAT. `None` = któraś kwota
+    #: jest nieznana (zdanie pokazuje „—”), a `zobowiazania` puste nie ma zdania.
+    sumy: SumyZobowiazan | None
     porownania: tuple[Porownanie, ...]
     porownania_zobowiazan: tuple[Porownanie, ...]
     #: Otwarte sprawy skrzynki pracy w kolejności `skrzynka_pracy`.
@@ -352,10 +369,8 @@ def dane_podsumowania(
             cfg, conn, okres, dzisiaj=dzisiaj
         )
         zobowiazania = platnosci.pozycje
-        razem_tekst = platnosci.razem_tekst
     except Exception as blad:  # noqa: BLE001 — izolacja awarii jak w Skrzynce
         zobowiazania = ()
-        razem_tekst = "—"
         uwagi.append(
             f"Podatków i składek do zapłaty nie wypisano, bo wyliczenia miesiąca "
             f"się nie powiodły: {nazwa_bledu(blad)}: {blad}"
@@ -363,7 +378,7 @@ def dane_podsumowania(
 
     # VAT tylko dla podatnika czynnego w KTÓRYMKOLWIEK dniu okresu (dla okresu,
     # który trwa, do dziś). Dla pozostałych nie ma pozycji VAT, terminu ani
-    # tytułu JPK_V7M, więc podsumowanie ich nie podaje, a „razem” składa z
+    # tytułu JPK_V7M, więc podsumowanie ich nie podaje, a sumy składa z
     # pozostałych pozycji. Firma, która zmieniła status w środku miesiąca,
     # zachowuje pozycję VAT tego miesiąca, bo obowiązek VAT za ten miesiąc
     # powstał, gdy była czynna. Zdanie o braku wyjaśnia status z końca okresu.
@@ -377,7 +392,6 @@ def dane_podsumowania(
         uwagi.append(_zdanie_bez_vat(podatki_profil.status_vat_biezacy(cfg, conn, koniec)))
         if zobowiazania:
             zobowiazania = tuple(p for p in zobowiazania if p.rodzaj != wplaty.RODZAJ_VAT)
-            razem_tekst = _razem_pozycji(zobowiazania)
 
     # Porównanie z poprzednim miesiącem — te same funkcje dla miesiąca
     # poprzedniego, więc porównanie pokazuje DOKŁADNIE te kwoty, które
@@ -432,6 +446,7 @@ def dane_podsumowania(
         cfg, conn, okres=okres, rok=rok, dzisiaj=dzisiaj
     )
 
+    sumy = _sumy_zobowiazan(zobowiazania) if zobowiazania else None
     szkielet = DanePodsumowania(
         okres=okres,
         stan_na=dzisiaj,
@@ -447,7 +462,7 @@ def dane_podsumowania(
             dochod_narastajaco=dochod_narastajaco,
         ),
         zobowiazania=zobowiazania,
-        razem_tekst=razem_tekst,
+        sumy=sumy,
         porownania=porownania,
         porownania_zobowiazan=porownania_zobowiazan,
         sprawy=skrzynka.pozycje,
@@ -466,13 +481,48 @@ def _wynik_ksiegi(kwota: Decimal) -> str:
     return f"dochód z księgi (przychód minus koszty): {formatuj_kwote(kwota)} zł"
 
 
-def _razem_pozycji(pozycje: tuple[ZobowiazanieDoZaplaty, ...]) -> str:
-    """„Razem” z pozycji, które zostały po odfiltrowaniu VAT. „—”, gdy któraś
-    kwota jest nieznana (`ZobowiazanieDoZaplaty.kwota` bywa None, np. w torze CIT)."""
-    if any(p.kwota is None for p in pozycje):
-        return "—"
-    suma = sum((p.kwota for p in pozycje if p.kwota is not None), Decimal("0"))
-    return f"{formatuj_kwote(suma)} zł"
+def _sumy_zobowiazan(pozycje: tuple[ZobowiazanieDoZaplaty, ...]) -> SumyZobowiazan | None:
+    """Sumy z pozycji PO filtrze VAT, liczone raz tutaj. `None`, gdy którakolwiek
+    kwota albo wpłata jest nieznana (`ZobowiazanieDoZaplaty.kwota` bywa None, np. w
+    torze CIT): suma z nieznanym składnikiem nie jest sumą, więc zero by kłamało."""
+    nalezne = zaplacono = zostaje = nadplata = Decimal("0")
+    for pozycja in pozycje:
+        if pozycja.kwota is None or pozycja.zaplacono is None:
+            return None
+        nalezne += pozycja.kwota
+        zaplacono += pozycja.zaplacono
+        zostaje += max(pozycja.kwota - pozycja.zaplacono, Decimal("0"))
+        nadplata += max(pozycja.zaplacono - pozycja.kwota, Decimal("0"))
+    return SumyZobowiazan(
+        nalezne=nalezne, zaplacono=zaplacono, zostaje=zostaje, nadplata=nadplata
+    )
+
+
+def _zdanie_sumy(sumy: SumyZobowiazan | None) -> str:
+    """Zdanie wiersza sum: należne razem, zapłacono, zostaje do zapłaty. Dopisek
+    o nadpłacie tylko wtedy, gdy jakaś pozycja jest nadpłacona, bo inaczej
+    należne minus zapłacono nie równa się zostaje i czytelnik szuka błędu."""
+    if sumy is None:
+        return "Do zapłaty: należne razem —, zapłacono —, zostaje do zapłaty —."
+    zdanie = (
+        f"Do zapłaty: należne razem {formatuj_kwote(sumy.nalezne)} zł, "
+        f"zapłacono {formatuj_kwote(sumy.zaplacono)} zł, "
+        f"zostaje do zapłaty {formatuj_kwote(sumy.zostaje)} zł."
+    )
+    if sumy.nadplata > 0:
+        zdanie += (
+            f" Nadpłata {formatuj_kwote(sumy.nadplata)} zł nie zmniejsza „zostaje” "
+            "innych pozycji."
+        )
+    return zdanie
+
+
+def _kwota_zmiany(kwota: Decimal) -> str:
+    """Kwota w zdaniu porównania bez minusa: ujemny wynik to „strata”, tak jak
+    w `_wynik_ksiegi`, żeby minus nie wyglądał jak usterka programu."""
+    if kwota < 0:
+        return f"strata {formatuj_kwote(-kwota)} zł"
+    return f"{formatuj_kwote(kwota)} zł"
 
 
 def _zdanie_zmiany(porownanie: Porownanie) -> str:
@@ -482,7 +532,7 @@ def _zdanie_zmiany(porownanie: Porownanie) -> str:
     if roznica == 0:
         return (
             f"{porownanie.nazwa}: tyle samo co w poprzednim miesiącu "
-            f"({formatuj_kwote(porownanie.teraz)} zł)."
+            f"({_kwota_zmiany(porownanie.teraz)})."
         )
     kierunek = _FORMY_ZMIANY[0 if roznica > 0 else 1]
     procent = (
@@ -492,8 +542,8 @@ def _zdanie_zmiany(porownanie: Porownanie) -> str:
     )
     return (
         f"{porownanie.nazwa}: o {formatuj_kwote(abs(roznica))} zł {kierunek} niż "
-        f"w poprzednim miesiącu ({formatuj_kwote(porownanie.wczesniej)} zł -> "
-        f"{formatuj_kwote(porownanie.teraz)} zł){procent}."
+        f"w poprzednim miesiącu ({_kwota_zmiany(porownanie.wczesniej)} -> "
+        f"{_kwota_zmiany(porownanie.teraz)}){procent}."
     )
 
 
@@ -601,7 +651,7 @@ def tekst_podsumowania(dane: DanePodsumowania) -> str:
         akapity.append(_zdanie_zmiany(porownanie))
 
     if dane.zobowiazania:
-        akapity.append(f"Do zapłaty: razem {dane.razem_tekst}.")
+        akapity.append(_zdanie_sumy(dane.sumy))
         for pozycja in dane.zobowiazania:
             akapity.append(_zdanie_zobowiazania(pozycja))
 

@@ -221,3 +221,90 @@ def test_kod_urzedu_dla_okresu_config_pusty_i_brak_profilu_rzuca_konfiguracjaerr
             cfg, conn, pierwszy_dzien_okresu=_PIERWSZY, ostatni_dzien_okresu=_OSTATNI,
             data_wytworzenia=date(2026, 2, 20),
         )
+
+
+# --- czynny_w_okresie: granice okresu, pierwszy i ostatni dzień włącznie ---
+
+
+def _zaplanuj(conn, **nadpisz):
+    pola = dict(
+        obowiazuje_od=date(2026, 1, 1),
+        forma_opodatkowania="liniowy",
+        status_vat="czynny",
+        czestotliwosc_jpk="miesieczna",
+        kod_urzedu_skarbowego="1435",
+        nazwa_urzedu="Urząd Skarbowy Warszawa-Śródmieście",
+        adres_urzedu="ul. Marszałkowska 100/102",
+    )
+    pola.update(nadpisz)
+    return profil.zaplanuj_zmiane(conn, **pola)
+
+
+def test_rejestracja_31_dnia_miesiaca_daje_czynnosc_w_tym_miesiacu(tmp_path, conn):
+    """Rejestracja 31 października: październik był czynny w swój ostatni dzień,
+    więc okres go zawiera. Bez ostatniego dnia październik byłby bez VAT."""
+    cfg = _cfg(tmp_path)
+    _zapisz(conn, obowiazuje_od=date(2026, 10, 1), status_vat="niezarejestrowany")
+    _zaplanuj(conn, obowiazuje_od=date(2026, 10, 31), status_vat="czynny")
+
+    caly_pazdziernik = profil.czynny_w_okresie(
+        cfg, conn, pierwszy_dzien=date(2026, 10, 1), ostatni_dzien=date(2026, 10, 31)
+    )
+    do_30_pazdziernika = profil.czynny_w_okresie(
+        cfg, conn, pierwszy_dzien=date(2026, 10, 1), ostatni_dzien=date(2026, 10, 30)
+    )
+
+    assert caly_pazdziernik is True
+    assert do_30_pazdziernika is False
+
+
+def test_wyrejestrowanie_1_dnia_miesiaca_zostawia_czynnosc_poprzedniego(tmp_path, conn):
+    """Wyrejestrowanie od 1 listopada: październik (do 31 października) był
+    czynny, listopad już nie."""
+    cfg = _cfg(tmp_path)
+    _zapisz(conn, obowiazuje_od=date(2026, 10, 1), status_vat="czynny")
+    _zaplanuj(conn, obowiazuje_od=date(2026, 11, 1), status_vat="niezarejestrowany")
+
+    pazdziernik = profil.czynny_w_okresie(
+        cfg, conn, pierwszy_dzien=date(2026, 10, 1), ostatni_dzien=date(2026, 10, 31)
+    )
+    listopad = profil.czynny_w_okresie(
+        cfg, conn, pierwszy_dzien=date(2026, 11, 1), ostatni_dzien=date(2026, 11, 30)
+    )
+
+    assert pazdziernik is True
+    assert listopad is False
+
+
+def test_czynny_tylko_pierwszego_dnia_okresu_liczy_sie_w_okresie(tmp_path, conn):
+    """Czynny wyłącznie 1 października (wyrejestrowanie od 2 października).
+    Okres od 1 do 31 października ma pozycję VAT dzięki pierwszemu dniowi; okres
+    od 2 do 31 października już nie. Pominięcie pierwszego dnia przechodzi test
+    tylko wtedy, gdy któryś z dni objętych pętlą pozostaje czynny."""
+    cfg = _cfg(tmp_path)
+    _zapisz(conn, obowiazuje_od=date(2026, 10, 1), status_vat="czynny")
+    _zaplanuj(conn, obowiazuje_od=date(2026, 10, 2), status_vat="niezarejestrowany")
+
+    od_pierwszego = profil.czynny_w_okresie(
+        cfg, conn, pierwszy_dzien=date(2026, 10, 1), ostatni_dzien=date(2026, 10, 31)
+    )
+    od_drugiego = profil.czynny_w_okresie(
+        cfg, conn, pierwszy_dzien=date(2026, 10, 2), ostatni_dzien=date(2026, 10, 31)
+    )
+
+    assert od_pierwszego is True
+    assert od_drugiego is False
+
+
+@pytest.mark.parametrize("status_w_configu, oczekiwany", [("czynny", True), ("niezarejestrowany", False)])
+def test_okres_przed_pierwszym_profilem_liczy_status_z_configu(tmp_path, conn, status_w_configu, oczekiwany):
+    """Profil zaczyna się 1 października, sierpień nie ma profilu. Dni bez profilu
+    dostają status z `config.toml`, a nie z profilu."""
+    cfg = _cfg(tmp_path, status_vat=status_w_configu)
+    _zapisz(conn, obowiazuje_od=date(2026, 10, 1), status_vat="niezarejestrowany")
+
+    czynny = profil.czynny_w_okresie(
+        cfg, conn, pierwszy_dzien=date(2026, 8, 1), ostatni_dzien=date(2026, 8, 31)
+    )
+
+    assert czynny is oczekiwany
