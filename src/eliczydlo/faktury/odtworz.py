@@ -65,13 +65,19 @@ from eliczydlo.bledy import FakturyError
 
 from eliczydlo.faktury.fa3 import _NS_MAIN, buduj_fa3
 from eliczydlo.faktury.model import (
+    _GRUPA_STAWKI,
+    STAWKI_ZALICZKI,
     TYPY_KOREKTY,
     DaneFaktury,
     DaneKorekty,
+    DaneZaliczki,
     Podmiot,
     PozycjaFaktury,
+    RodzajKorygowanej,
+    StawkaZaliczki,
     TrybVAT,
     TypKorekty,
+    ZaliczkaRozliczana,
 )
 
 _NS: dict[str, str] = {"f": _NS_MAIN}
@@ -144,15 +150,22 @@ def _podmiot(element: etree._Element, nip_opcjonalny: bool = False) -> Podmiot:
     )
 
 
+#: `RodzajFaktury` korekty w FA(3) → rodzaj korygowanej faktury (odwrotność `faktury.fa3._RODZAJ_KOREKTY`).
+_RODZAJ_KOREKTY_Z_XML: dict[str, RodzajKorygowanej] = {"KOR": "VAT", "KOR_ZAL": "ZAL", "KOR_ROZ": "ROZ"}
+
+
 def _korekta_z_fa(fa: etree._Element) -> DaneKorekty | None:
     """Odwrotność `faktury.fa3._korekta`: `None` dla `RodzajFaktury=VAT`,
     `DaneKorekty` dla `KOR`. Każdy inny rodzaj to plik, którego ten
     program nie wystawia — odmowa, nie zgadywanie."""
     rodzaj = _tekst(fa, "f:RodzajFaktury")
-    if rodzaj == "VAT":
+    if rodzaj in ("VAT", "ZAL", "ROZ"):
         return None
-    if rodzaj != "KOR":
-        raise ValueError(f"XML FA(3): RodzajFaktury={rodzaj!r} — program wystawia tylko VAT i KOR.")
+    if rodzaj not in _RODZAJ_KOREKTY_Z_XML:
+        raise ValueError(
+            f"XML FA(3): RodzajFaktury={rodzaj!r} — program odtwarza VAT, ZAL, ROZ "
+            "i korekty KOR, KOR_ZAL, KOR_ROZ."
+        )
     typ = int(_tekst(fa, "f:TypKorekty"))
     if typ not in TYPY_KOREKTY:
         raise ValueError(f"XML FA(3): nieznany TypKorekty={typ}.")
@@ -166,7 +179,59 @@ def _korekta_z_fa(fa: etree._Element) -> DaneKorekty | None:
         ),
         numer_korygowanej=_tekst(dane_kor, "f:NrFaKorygowanej"),
         nr_ksef_korygowanej=_tekst(dane_kor, "f:NrKSeFFaKorygowanej"),
+        rodzaj_korygowanej=_RODZAJ_KOREKTY_Z_XML[rodzaj],
+        zaliczka_przed=_zaliczka_przed_z_fa(fa) if rodzaj == "KOR_ZAL" else None,
     )
+
+
+def _zaliczka_z_fa(fa: etree._Element) -> DaneZaliczki | None:
+    """Odwrotność `faktury.fa3` dla `RodzajFaktury=ZAL`: kwota zapłaty z `P_15`,
+    stawka z jedynej grupy `P_13_x` (kwota netto zaliczki), której towarzyszy
+    `P_14_x`. Podatek nie jest czytany z XML: `DaneZaliczki` liczy go z wzoru,
+    a równość z dokumentem sprawdza `sprawdz_odtworzenie`. `None` dla VAT i KOR."""
+    rodzaj = _tekst(fa, "f:RodzajFaktury")
+    if rodzaj not in ("ZAL", "KOR_ZAL"):
+        return None
+    kwota = Decimal(_tekst(fa, "f:P_15"))
+    if rodzaj == "KOR_ZAL":
+        # P_15 korekty to różnica, więc zaliczka po korekcie = kwota przed korektą + różnica.
+        kwota += Decimal(_tekst(fa, "f:P_15ZK"))
+    # `P_6` niesie datę otrzymania zapłaty, gdy różni się od daty wystawienia
+    # (`faktury.fa3`); bez niego data otrzymania jest datą wystawienia.
+    data_otrzymania = _tekst_opcjonalny(fa, "f:P_6") or _tekst(fa, "f:P_1")
+    return DaneZaliczki(
+        kwota_zaplaty=kwota,
+        stawka=_stawka_zaliczki_z_fa(fa),
+        data_otrzymania=date.fromisoformat(data_otrzymania),
+    )
+
+
+def _zaliczka_przed_z_fa(fa: etree._Element) -> DaneZaliczki:
+    """Stan zaliczki PRZED korektą KOR_ZAL: kwota z `P_15ZK`, ta sama stawka i data co po korekcie."""
+    po = _zaliczka_z_fa(fa)
+    assert po is not None
+    return DaneZaliczki(
+        kwota_zaplaty=Decimal(_tekst(fa, "f:P_15ZK")),
+        stawka=po.stawka,
+        data_otrzymania=po.data_otrzymania,
+    )
+
+
+def _stawka_zaliczki_z_fa(fa: etree._Element) -> StawkaZaliczki:
+    """Stawka S_P zaliczki (ZAL i KOR_ZAL) z jedynej grupy `P_13_x`."""
+    grupy = [
+        stawka
+        for stawka, (grupa, _ma_p14) in _GRUPA_STAWKI.items()
+        if fa.find(f"f:P_13_{grupa}", _NS) is not None
+    ]
+    # `grupy == [s]`: dokładnie jedna grupa, i to dopuszczalna stawka zaliczki
+    # (zw obok 23 odmawia), a jednocześnie zawęża typ do `StawkaZaliczki`.
+    stawka = next((s for s in STAWKI_ZALICZKI if grupy == [s]), None)
+    if stawka is None:
+        raise ValueError(
+            "XML FA(3): faktura zaliczkowa musi mieć jedną grupę P_13_x · stawka 23, 8, 5 albo 0."
+        )
+    return stawka
 
 
 def dane_z_fa3(
@@ -176,6 +241,7 @@ def dane_z_fa3(
     usluga_budowlana: bool,
     rachunek_iban: str | None = None,
     rachunek_bank: str | None = None,
+    rozliczone_zaliczki: tuple[ZaliczkaRozliczana, ...] = (),
 ) -> DaneFaktury:
     """Odtwarza `DaneFaktury` z bajtów XML FA(3) wygenerowanego przez
     `faktury.fa3.buduj_fa3` dla tej samej faktury.
@@ -214,27 +280,41 @@ def dane_z_fa3(
     termin = _tekst_opcjonalny(fa, _SCIEZKA_TERMINU)
     termin_platnosci = date.fromisoformat(termin) if termin is not None else None
 
-    wiersze = fa.findall("f:FaWiersz", _NS)
-    wiersze_posortowane = sorted(wiersze, key=lambda w: int(_tekst(w, "f:NrWierszaFa")))
+    # Pozycje: `FaWiersz` dla VAT i KOR; dla ZAL zamówienie w `Zamowienie` (art. 106f ust. 1
+    # pkt 4), z polami w wariancie „Z” i numerem `NrWierszaZam` (patrz `faktury.fa3._zamowienie`).
+    zaliczkowa = _tekst(fa, "f:RodzajFaktury") in ("ZAL", "KOR_ZAL")
+    if zaliczkowa:
+        wiersze = fa.findall("f:Zamowienie/f:ZamowienieWiersz", _NS)
+        nr_wiersza, sufiks = "f:NrWierszaZam", "Z"
+    else:
+        wiersze = fa.findall("f:FaWiersz", _NS)
+        nr_wiersza, sufiks = "f:NrWierszaFa", ""
+    wiersze_posortowane = sorted(wiersze, key=lambda w: int(_tekst(w, nr_wiersza)))
     if len(wiersze_posortowane) != len(zalacznik_15_wierszy):
         raise ValueError(
             f"XML FA(3) ma {len(wiersze_posortowane)} pozycji, ale "
             f"zalacznik_15_wierszy ma {len(zalacznik_15_wierszy)} elementów — "
-            "muszą się zgadzać 1:1 wg NrWierszaFa."
+            "muszą się zgadzać 1:1 wg numeru wiersza."
         )
     pozycje = tuple(
         PozycjaFaktury(
-            nazwa=_tekst(wiersz, "f:P_7"),
-            ilosc=Decimal(_tekst(wiersz, "f:P_8B")),
-            jm=_tekst(wiersz, "f:P_8A"),
-            cena_netto=Decimal(_tekst(wiersz, "f:P_9A")),
-            stawka_vat=_kod_stawki_z_linii(_tekst(wiersz, "f:P_12")),
+            nazwa=_tekst(wiersz, f"f:P_7{sufiks}"),
+            ilosc=Decimal(_tekst(wiersz, f"f:P_8B{sufiks}")),
+            jm=_tekst(wiersz, f"f:P_8A{sufiks}"),
+            cena_netto=Decimal(_tekst(wiersz, f"f:P_9A{sufiks}")),
+            stawka_vat=_kod_stawki_z_linii(_tekst(wiersz, f"f:P_12{sufiks}")),
             zalacznik_15=zalacznik_15_wierszy[i],
-            stan_przed=_tekst_opcjonalny(wiersz, "f:StanPrzed") == "1",
+            stan_przed=_tekst_opcjonalny(wiersz, f"f:StanPrzed{sufiks}") == "1",
         )
         for i, wiersz in enumerate(wiersze_posortowane)
     )
 
+    # Zaliczki do rozliczenia nie są w XML jako pełne dane (tylko numery), więc biorą się z bazy.
+    if _tekst(fa, "f:RodzajFaktury") in ("ROZ", "KOR_ROZ") and not rozliczone_zaliczki:
+        raise ValueError(
+            f"XML FA(3): {_tekst(fa, 'f:RodzajFaktury')} wymaga zaliczek do rozliczenia z bazy "
+            "(`rozliczone_zaliczki`)."
+        )
     return DaneFaktury(
         numer=_tekst(fa, "f:P_2"),
         data_wystawienia=data_wystawienia,
@@ -249,6 +329,44 @@ def dane_z_fa3(
         rachunek_iban=rachunek_iban,
         rachunek_bank=rachunek_bank,
         korekta=_korekta_z_fa(fa),
+        zaliczka=_zaliczka_z_fa(fa),
+        rozliczone_zaliczki=rozliczone_zaliczki,
+    )
+
+
+def zaliczka_do_rozliczenia(conn: sqlite3.Connection, zaliczka_id: int) -> ZaliczkaRozliczana:
+    """Zaliczka ZAL w postaci, z której ROZ ją odlicza (art. 106f ust. 3). Kwota to stan PO
+    ostatniej korekcie: gdy zaliczkę przyjęto KOR_ZAL (co najwyżej jedna, patrz
+    `uslugi.faktury._przygotuj_korekte`), jej `zaliczka` z XML korekty niesie `P_15ZK` + `P_15`.
+    Bez korekty bierze się XML zaliczki. Numer i numer KSeF to numer ZAL: rozliczenie wskazuje
+    fakturę zaliczkową, nie jej korektę (broszura FA(3), przykład 14)."""
+    wiersz = conn.execute(
+        "SELECT numer, nr_ksef FROM faktura_sprzedazy WHERE id = ? AND seria = 'ZAL'",
+        (zaliczka_id,),
+    ).fetchone()
+    if wiersz is None:
+        raise ValueError(f"Nie ma faktury zaliczkowej (ZAL) #{zaliczka_id}.")
+    korekta = conn.execute(
+        "SELECT id FROM faktura_sprzedazy WHERE koryguje_fakture_id = ? AND seria = 'FK' "
+        "AND status IN ('wyslana', 'przyjeta', 'offline') ORDER BY id DESC LIMIT 1",
+        (zaliczka_id,),
+    ).fetchone()
+    zrodlo = korekta[0] if korekta is not None else zaliczka_id
+    zaliczka = odtworz_z_bazy(conn, zrodlo).zaliczka
+    if zaliczka is None:
+        raise ValueError(f"Zaliczka {wiersz[0]} nie ma treści zaliczki w XML.")
+    return ZaliczkaRozliczana(numer=wiersz[0], nr_ksef=wiersz[1], zaliczka=zaliczka)
+
+
+def _zaliczki_rozliczone(conn: sqlite3.Connection, faktura_id: int) -> tuple[ZaliczkaRozliczana, ...]:
+    """Zaliczki, które rozlicza faktura `faktura_id` (ROZ, KOR_ROZ), w stanie z
+    `zaliczka_do_rozliczenia`. Pusta krotka dla pozostałych faktur."""
+    return tuple(
+        zaliczka_do_rozliczenia(conn, wiersz[0])
+        for wiersz in conn.execute(
+            "SELECT zaliczka_id FROM rozliczenie_zaliczki WHERE rozliczenie_id = ? ORDER BY zaliczka_id",
+            (faktura_id,),
+        ).fetchall()
     )
 
 
@@ -278,6 +396,9 @@ def odtworz_z_bazy(conn: sqlite3.Connection, faktura_id: int) -> DaneFaktury:
     ).fetchall()
     zalacznik_15_wierszy = tuple(bool(w["zalacznik_15"]) for w in wiersze_pozycji)
 
+    # Zaliczki rozliczone tym dokumentem (ROZ, KOR_ROZ): z tabeli, w stanie po korekcie
+    # KOR_ZAL, jeśli zaliczka była korygowana (`zaliczka_do_rozliczenia`).
+    zaliczki_rozliczane = _zaliczki_rozliczone(conn, faktura_id)
     sciezka = Path(naglowek["sciezka_xml"])
     if not sciezka.is_file():
         raise ValueError(
@@ -291,6 +412,7 @@ def odtworz_z_bazy(conn: sqlite3.Connection, faktura_id: int) -> DaneFaktury:
         usluga_budowlana=bool(naglowek["usluga_budowlana"]),
         rachunek_iban=naglowek["rachunek_bankowy_iban"],
         rachunek_bank=naglowek["rachunek_bankowy_bank"],
+        rozliczone_zaliczki=zaliczki_rozliczane,
     )
 
 

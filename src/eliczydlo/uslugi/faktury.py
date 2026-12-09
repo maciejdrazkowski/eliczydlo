@@ -22,7 +22,7 @@ from typing import Callable
 
 import httpx
 
-from eliczydlo.bledy import FakturyError, KpirError, KonfiguracjaError
+from eliczydlo.bledy import FakturyError, KpirError, KonfiguracjaError, NieprawidloweDaneError
 from eliczydlo.core import dziennik
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core.kontekst import Kontekst
@@ -31,7 +31,9 @@ from eliczydlo.faktury import odtworz as faktury_odtworz
 from eliczydlo.faktury import wizualizacja
 from eliczydlo.faktury import wystaw as faktury_wystaw
 from eliczydlo.faktury import korekta as faktury_korekta
-from eliczydlo.faktury.model import DaneFaktury
+from eliczydlo.core.kwoty import parsuj_kwote
+from eliczydlo.faktury.model import STAWKI_ZALICZKI, DaneFaktury, DaneZaliczki, ZaliczkaRozliczana
+from eliczydlo.faktury.numeracja import Seria
 from eliczydlo.faktury.widok import WierszFaktury, faktury_roku
 from eliczydlo.faktury.wystaw import (
     OfflinePrzypadek,
@@ -196,12 +198,12 @@ SELECT
     f.data_sprzedazy    AS data_sprzedazy,
     f.status            AS status,
     f.nr_ksef           AS nr_ksef,
-    COALESCE(f.netto_pln_kpir, f.netto) AS netto,
+    COALESCE(f.netto_pln_kpir, f.netto_przychodu, f.netto) AS netto,
     f.nabywca_nip       AS nabywca_nip,
     f.nabywca_nazwa     AS nabywca_nazwa,
     f.nabywca_kod_kraju AS nabywca_kod_kraju,
     f.potwierdzono_9a   AS potwierdzono_9a,
-    (k.id IS NULL)      AS brak_kpir,
+    (k.id IS NULL AND f.seria <> 'ZAL') AS brak_kpir,
     (r.id IS NULL)      AS brak_rejestru_vat
 FROM faktura_sprzedazy AS f
 LEFT JOIN kpir_wpis AS k
@@ -209,7 +211,7 @@ LEFT JOIN kpir_wpis AS k
 LEFT JOIN rejestr_vat_sprzedaz AS r
        ON r.faktura_sprzedazy_id = f.id
 WHERE f.status IN ('wyslana', 'przyjeta', 'offline')
-  AND (k.id IS NULL OR r.id IS NULL)
+  AND ((k.id IS NULL AND f.seria <> 'ZAL') OR r.id IS NULL)
 ORDER BY f.rok, f.nr_w_roku
 """
 
@@ -584,7 +586,8 @@ class WynikWystawieniaIZaksiegowania:
     wystawienie: WynikWystawienia
     dane: DaneFaktury
     sciezka_pdf: Path
-    kpir_wpis_id: int
+    #: `None` dla zaliczki (seria ZAL): zaliczka nie jest przychodem w KPiR.
+    kpir_wpis_id: int | None
     rejestr_vat_id: int
     eksport: list[Path]
 
@@ -617,6 +620,47 @@ def sprawdz_przed_numerem(
     )
 
 
+def zaliczka_z_napisow(kwota_zaplaty: str, stawka: str, data_otrzymania: str) -> DaneZaliczki:
+    """Kwota zapłaty, stawka i data otrzymania z NAPISÓW formularza (okno, strona, kolejka) na
+    `DaneZaliczki`. Kwota przez `core.kwoty.parsuj_kwote`: odmowa przy złym formacie, bez wartości
+    domyślnej (reguła 5). Adapter w `klienci/` nie zna `Decimal` (test architektury)."""
+    try:
+        kwota = parsuj_kwote(kwota_zaplaty)
+        data = date.fromisoformat(data_otrzymania)
+    except (NieprawidloweDaneError, ValueError) as blad:
+        raise FakturyError(f"Zła kwota albo data zaliczki: {blad}", kod="faktury.zaliczka_dane") from blad
+    # Stawka zawężona do Literal zaliczki (S_P). Inna wartość to odmowa po polsku, nie wyjątek z `__post_init__`.
+    stawka_zawezona = next((s for s in STAWKI_ZALICZKI if s == stawka), None)
+    if stawka_zawezona is None:
+        raise FakturyError(
+            f"Stawka zaliczki {stawka!r} nie ma wartości S_P — dopuszczone: {', '.join(STAWKI_ZALICZKI)}.",
+            kod="faktury.zaliczka_dane",
+        )
+    return DaneZaliczki(kwota_zaplaty=kwota, stawka=stawka_zawezona, data_otrzymania=data)
+
+
+def zaliczki_do_rozliczenia(
+    conn: sqlite3.Connection, zaliczki_ids: tuple[int, ...]
+) -> tuple[ZaliczkaRozliczana, ...]:
+    """Zaliczki ZAL z bazy w postaci, z której `DaneFaktury` odlicza je w ROZ
+    (art. 106f ust. 3). Stan zaliczki to stan PO jej przyjętej korekcie (KOR_ZAL), a bez
+    korekty XML zaliczki (`faktury.odtworz.zaliczka_do_rozliczenia`)."""
+    wynik: list[ZaliczkaRozliczana] = []
+    for zaliczka_id in zaliczki_ids:
+        wiersz = conn.execute(
+            "SELECT numer, seria FROM faktura_sprzedazy WHERE id = ?", (zaliczka_id,)
+        ).fetchone()
+        if wiersz is None:
+            raise FakturyError(
+                f"Nie ma faktury zaliczkowej #{zaliczka_id}.", kod="faktury.wystaw_faktury")
+        if wiersz[1] != "ZAL":
+            raise FakturyError(
+                f"{wiersz[0]} nie jest fakturą zaliczkową (seria {wiersz[1]}), więc nie da się jej rozliczyć.",
+                kod="faktury.wystaw_faktury")
+        wynik.append(faktury_odtworz.zaliczka_do_rozliczenia(conn, zaliczka_id))
+    return tuple(wynik)
+
+
 def wystaw_i_zaksieguj(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,
@@ -630,8 +674,10 @@ def wystaw_i_zaksieguj(
     srodowisko: str | None = None,
     potwierdzono_9a: bool = False,
     zastepuje_fakture_id: int | None = None,
+    seria: Seria = "FV",
     gtu: frozenset[str] = frozenset(),
     tp: bool = False,
+    zaliczki_ids: tuple[int, ...] = (),
     http: httpx.Client | None = None,
 ) -> WynikWystawieniaIZaksiegowania:
     """Wystawienie faktury, wysyłka (albo tryb offline24), zapis PDF,
@@ -660,6 +706,8 @@ def wystaw_i_zaksieguj(
             srodowisko=srodowisko,
             potwierdzono_9a=potwierdzono_9a,
             zastepuje_fakture_id=zastepuje_fakture_id,
+            seria=seria,
+            zaliczki_ids=zaliczki_ids,
             http=http,
         )
 
@@ -712,9 +760,16 @@ def wystaw_i_zaksieguj(
                 (str(sciezka_pdf), wynik.faktura_id),
             )
 
+            # Faktura zaliczkowa nie jest przychodem w KPiR: art. 14 ust. 3 pkt 1
+            # ustawy o PIT wyłącza wpłaty na poczet dostaw wykonanych w następnych
+            # okresach. Przychód wpisze faktura rozliczeniowa przy wykonaniu.
             try:
-                kpir_wpis_id = zaksieguj_przychod_z_faktury(
-                    cfg, conn, wynik, dane, potwierdzono_9a=potwierdzono_9a
+                kpir_wpis_id = (
+                    None
+                    if seria == "ZAL"
+                    else zaksieguj_przychod_z_faktury(
+                        cfg, conn, wynik, dane, potwierdzono_9a=potwierdzono_9a
+                    )
                 )
             except KpirError as zamkniety:
                 if zamkniety.kod != "kpir.miesiac_zamkniety":
@@ -772,6 +827,10 @@ class _PlanKorekty:
     typ_korekty: int
     zbuduj_dane: Callable[[str], DaneFaktury]
     rok_kpir: int
+    #: "VAT" (FV), "ZAL" (zaliczka, KOR_ZAL) albo "ROZ" (rozliczenie, KOR_ROZ).
+    rodzaj_korygowanej: str
+    #: ROZ: zaliczki rozliczone przez korygowaną fakturę (korekta rozlicza te same); inaczej ().
+    zaliczki_ids: tuple[int, ...]
 
 
 def _czy_korekta(conn: sqlite3.Connection, faktura_id: int) -> bool:
@@ -832,7 +891,8 @@ def _okres_kpir_korekty(
 
 def _zaksieguj_korekte_w_kpir(cfg: Konfiguracja, conn: sqlite3.Connection, faktura_id: int) -> int:
     """Wpis KPiR faktury korygującej `faktura_id` — RÓŻNICA przychodu
-    (kol. 9 i 11, `faktura_sprzedazy.netto` korekty), kol. 3 = numer KSeF
+    (kol. 9 i 11, `faktura_sprzedazy.netto_przychodu` korekty: dla KOR_ROZ to różnica
+    pełnego netto zamówienia, a nie kwoty pozostałej do VAT), kol. 3 = numer KSeF
     korekty, opis „Korekta FK/… do FV/…”, `zrodlo_id` = id korekty.
 
     Czyta wszystko z bazy, nie z pamięci wołającego: woła ją i wystawienie
@@ -841,7 +901,7 @@ def _zaksieguj_korekte_w_kpir(cfg: Konfiguracja, conn: sqlite3.Connection, faktu
     conn.row_factory = sqlite3.Row
     w = conn.execute(
         """
-        SELECT k.numer, k.nr_ksef, k.netto, k.typ_korekty, k.data_wystawienia,
+        SELECT k.numer, k.nr_ksef, k.netto_przychodu, k.typ_korekty, k.data_wystawienia,
                k.nabywca_nip, k.nabywca_nazwa, k.nabywca_kod_kraju, k.potwierdzono_9a,
                f.id AS korygowana_id, f.numer AS numer_korygowanej
           FROM faktura_sprzedazy AS k
@@ -877,7 +937,7 @@ def _zaksieguj_korekte_w_kpir(cfg: Konfiguracja, conn: sqlite3.Connection, faktu
         nip_kontrahenta=w["nabywca_nip"],
         nazwa_kontrahenta=w["nabywca_nazwa"],
         opis=f"Korekta {w['numer']} do {w['numer_korygowanej']}",
-        kwota_netto=Decimal(w["netto"]),
+        kwota_netto=Decimal(w["netto_przychodu"]),
         nip_pracodawcow=cfg.nip_pracodawcow,
         nr_ksef=w["nr_ksef"],
         potwierdzono_9a=bool(w["potwierdzono_9a"]),
@@ -890,7 +950,8 @@ def _przygotuj_korekte(
     conn: sqlite3.Connection,
     *,
     numer_korygowanej: str,
-    nowe_netto: Mapping[int, Decimal],
+    nowe_netto: Mapping[int, Decimal] | None,
+    nowa_kwota_zaplaty: Decimal | None,
     przyczyna: str,
     typ_korekty: int,
     data_wystawienia: date,
@@ -905,10 +966,20 @@ def _przygotuj_korekte(
     ).fetchone()
     if f is None:
         raise FakturyError(f"Nie ma faktury sprzedaży o numerze {numer_korygowanej}.", kod="faktury.korekta_niedozwolona")
-    if f["seria"] != "FV":
+    if f["seria"] not in ("FV", "ZAL", "ROZ"):
         raise FakturyError(
             f"{numer_korygowanej} jest fakturą korygującą. Korekty korekty program nie "
-            "wystawia — koryguje się fakturę podstawową.", kod="faktury.korekta_niedozwolona")
+            "wystawia — koryguje się fakturę podstawową, zaliczkową albo rozliczeniową.",
+            kod="faktury.korekta_niedozwolona")
+    if f["seria"] == "ZAL":
+        if nowa_kwota_zaplaty is None or nowe_netto is not None:
+            raise FakturyError(
+                f"{numer_korygowanej} jest fakturą zaliczkową: korektę podaje się nową kwotą "
+                "zapłaty, a nie pozycjami LP:NETTO.", kod="faktury.korekta_niedozwolona")
+    elif nowe_netto is None or nowa_kwota_zaplaty is not None:
+        raise FakturyError(
+            f"{numer_korygowanej}: korektę podaje się pozycjami LP:NETTO, a nie kwotą zapłaty "
+            "zaliczki.", kod="faktury.korekta_niedozwolona")
     if f["status"] != "przyjeta" or not f["nr_ksef"]:
         raise FakturyError(
             f"Faktura {numer_korygowanej} ma status {f['status']!r}"
@@ -940,6 +1011,21 @@ def _przygotuj_korekte(
 
     # Korekta liczy „stan przed” z DOKUMENTU w KSeF, nie z tabel pomocniczych:
     # treść odtworzona z zapisanego XML musi go odbudować bajt w bajt.
+    if f["seria"] == "ZAL":
+        # Zaliczka rozliczona fakturą ROZ: korekta zmieniłaby kwotę, którą ROZ już odjęło.
+        rozliczona = conn.execute(
+            "SELECT r.numer FROM rozliczenie_zaliczki AS rz "
+            "JOIN faktura_sprzedazy AS r ON r.id = rz.rozliczenie_id "
+            "WHERE rz.zaliczka_id = ? AND r.status NOT IN ('odrzucona', 'robocza')",
+            (f["id"],),
+        ).fetchone()
+        if rozliczona is not None:
+            raise FakturyError(
+                f"Zaliczka {numer_korygowanej} jest już rozliczona fakturą {rozliczona[0]}. Korektę "
+                f"zaliczki po rozliczeniu wystawia się jako korektę faktury rozliczeniowej (KOR_ROZ) "
+                f"na {rozliczona[0]}. Taka korekta zmienia pozycje zamówienia, a kwoty zaliczek zostają "
+                "jak w rozliczeniu; zmiany kwoty zaliczki po rozliczeniu program nie obsługuje.",
+                kod="faktury.korekta_niedozwolona")
     try:
         korygowana = faktury_odtworz.odtworz_z_bazy(conn, f["id"])
         faktury_odtworz.sprawdz_odtworzenie(
@@ -952,28 +1038,45 @@ def _przygotuj_korekte(
     # Treść korekty (pozycje „przed” i „po”, typ, przyczyna, daty) sprawdza i
     # buduje `faktury.korekta` — reguła 19: dane faktury konstruuje
     # wyłącznie `faktury/**`.
-    zbuduj_dane = faktury_korekta.przygotuj_korekte(
-        korygowana,
-        nr_ksef_korygowanej=f["nr_ksef"],
-        nowe_netto=nowe_netto,
-        przyczyna=przyczyna,
-        typ_korekty=typ_korekty,
-        data_wystawienia=data_wystawienia,
-        termin_platnosci=termin_platnosci,
-    )
+    if f["seria"] == "ZAL":
+        assert nowa_kwota_zaplaty is not None
+        zbuduj_dane = faktury_korekta.przygotuj_korekte_zaliczki(
+            korygowana,
+            nr_ksef_korygowanej=f["nr_ksef"],
+            nowa_kwota_zaplaty=nowa_kwota_zaplaty,
+            przyczyna=przyczyna,
+            typ_korekty=typ_korekty,
+            data_wystawienia=data_wystawienia,
+            termin_platnosci=termin_platnosci,
+        )
+    else:
+        assert nowe_netto is not None
+        zbuduj_dane = faktury_korekta.przygotuj_korekte(
+            korygowana,
+            nr_ksef_korygowanej=f["nr_ksef"],
+            nowe_netto=nowe_netto,
+            przyczyna=przyczyna,
+            typ_korekty=typ_korekty,
+            data_wystawienia=data_wystawienia,
+            termin_platnosci=termin_platnosci,
+        )
 
-    rok_kpir, miesiac_kpir, _data = _okres_kpir_korekty(
-        conn,
-        korygowana_id=f["id"],
-        numer_korygowanej=numer_korygowanej,
-        typ_korekty=typ_korekty,
-        data_wystawienia=data_wystawienia,
-    )
-    from eliczydlo.uslugi import zamkniecie_okresu
+    if f["seria"] == "ZAL":
+        # Zaliczka nie jest w KPiR (art. 14 ust. 3 pkt 1 PIT), więc zamknięty miesiąc KPiR jej nie blokuje.
+        rok_kpir = data_wystawienia.year
+    else:
+        rok_kpir, miesiac_kpir, _data = _okres_kpir_korekty(
+            conn,
+            korygowana_id=f["id"],
+            numer_korygowanej=numer_korygowanej,
+            typ_korekty=typ_korekty,
+            data_wystawienia=data_wystawienia,
+        )
+        from eliczydlo.uslugi import zamkniecie_okresu
 
-    if zamkniecie_okresu.czy_miesiac_zamkniety(cfg, conn, miesiac_kpir):
-        raise FakturyError(
-            f"Miesiąc {miesiac_kpir}, w którym ma być ujęta korekta, jest zamknięty. "
+        if zamkniecie_okresu.czy_miesiac_zamkniety(cfg, conn, miesiac_kpir):
+            raise FakturyError(
+                f"Miesiąc {miesiac_kpir}, w którym ma być ujęta korekta, jest zamknięty. "
             "Korekta wysłana do KSeF nie miałaby wpisu w księdze — dlatego odmowa "
             "przed wysyłką.", kod="faktury.korekta_niedozwolona")
 
@@ -996,6 +1099,16 @@ def _przygotuj_korekte(
             f"JPK_V7M za {okres_vat} jest już wysłany (status {jpk['status']!r}), a korekta "
             "ma skutek w tym okresie. Wymagałaby korekty JPK_V7M, której program nie robi.", kod="faktury.korekta_niedozwolona")
 
+    # ROZ: korekta rozlicza te same zaliczki co korygowana (lista zamrożona w `rozliczenie_zaliczki`).
+    zaliczki_ids: tuple[int, ...] = ()
+    if f["seria"] == "ROZ":
+        zaliczki_ids = tuple(
+            wiersz["zaliczka_id"]
+            for wiersz in conn.execute(
+                "SELECT zaliczka_id FROM rozliczenie_zaliczki WHERE rozliczenie_id = ? ORDER BY zaliczka_id",
+                (f["id"],),
+            ).fetchall()
+        )
     return _PlanKorekty(
         korygowana_id=f["id"],
         nabywca_nip=korygowana.nabywca.nip,
@@ -1003,6 +1116,8 @@ def _przygotuj_korekte(
         typ_korekty=typ_korekty,
         zbuduj_dane=zbuduj_dane,
         rok_kpir=rok_kpir,
+        rodzaj_korygowanej={"FV": "VAT", "ZAL": "ZAL", "ROZ": "ROZ"}[f["seria"]],
+        zaliczki_ids=zaliczki_ids,
     )
 
 
@@ -1021,7 +1136,8 @@ def koryguj_i_zaksieguj(
     *,
     kontekst: Kontekst,
     numer_korygowanej: str,
-    nowe_netto: Mapping[int, Decimal],
+    nowe_netto: Mapping[int, Decimal] | None = None,
+    nowa_kwota_zaplaty: Decimal | None = None,
     przyczyna: str,
     typ_korekty: int,
     data_wystawienia: date,
@@ -1052,6 +1168,7 @@ def koryguj_i_zaksieguj(
         conn,
         numer_korygowanej=numer_korygowanej,
         nowe_netto=nowe_netto,
+        nowa_kwota_zaplaty=nowa_kwota_zaplaty,
         przyczyna=przyczyna,
         typ_korekty=typ_korekty,
         data_wystawienia=data_wystawienia,
@@ -1073,6 +1190,7 @@ def koryguj_i_zaksieguj(
             seria="FK",
             koryguje_fakture_id=plan.korygowana_id,
             typ_korekty=plan.typ_korekty,
+            zaliczki_ids=plan.zaliczki_ids,
             http=http,
         )
         # Ten sam powód drugiego `replace` co w `wystaw_i_zaksieguj`.
@@ -1101,8 +1219,11 @@ def koryguj_i_zaksieguj(
                 "UPDATE faktura_sprzedazy SET sciezka_pdf = ? WHERE id = ?",
                 (str(sciezka_pdf), wynik.faktura_id),
             )
+            kpir_wpis_id: int | None = None
             try:
-                kpir_wpis_id = _zaksieguj_korekte_w_kpir(cfg, conn, wynik.faktura_id)
+                # Zaliczka nie jest przychodem (art. 14 ust. 3 pkt 1 PIT), więc nie idzie do KPiR.
+                if plan.rodzaj_korygowanej != "ZAL":
+                    kpir_wpis_id = _zaksieguj_korekte_w_kpir(cfg, conn, wynik.faktura_id)
             except KpirError as zamkniety:
                 if zamkniety.kod != "kpir.miesiac_zamkniety":
                     raise

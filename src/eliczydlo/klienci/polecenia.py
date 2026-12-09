@@ -8,7 +8,7 @@ WYŁĄCZNIE przełożenie argumentów na wywołanie funkcji domenowej — zero
 logiki, zero decyzji, żeby kolejka wątku roboczego mogła wołać wszystko
 jednym, jednolitym protokołem.
 
-SIEDEM wyjątków, nazwanych i POLICZONYCH (— nagłówek
+OSIEM wyjątków, nazwanych i POLICZONYCH (— nagłówek
 mówił „DWA", a rozgałęzień było cztery, i dwie funkcje nazywały się
 „DRUGI wyjątek").
 
@@ -24,6 +24,10 @@ mówił „DWA", a rozgałęzień było cztery, i dwie funkcje nazywały się
 7. `wystaw_fakture_z_planu` — sprawdzenie przed numerem po torze faktury:
    owijka KPiR albo lustro toru ksiąg (`uslugi.ksiegi_dokumenty
    .sprawdz_przed_numerem`).
+8. `wystaw_zaliczke_lub_rozliczenie` — ZAL i ROZ istnieją tylko w KPiR, więc
+   spółka dostaje odmowę (`faktury.zaliczka_tylko_kpir`) PRZED rezerwacją
+   numeru i wysyłką. To jedyne wejście do wystawienia ZAL/ROZ, więc odmowa
+   zostaje tu, a nie tylko w powłoce: okno i CLI nie mogą jej ominąć.
 
 Każdy z nich wybiera kompozycję toru księgowego po `cfg`, bo tor KPiR i
 tor ksiąg rachunkowych mają dla tych czynności DWIE różne kompozycje w
@@ -54,7 +58,7 @@ from glob import escape as glob_escape
 from pathlib import Path
 from collections.abc import Sequence
 from dataclasses import dataclass, replace
-from typing import TYPE_CHECKING, Any, Callable
+from typing import TYPE_CHECKING, Any, Callable, Literal
 
 # `Decimal`, `httpx` i wiersz sprawozdania domeny TYLKO dla adnotacji
 # Import pod `TYPE_CHECKING` nie istnieje w
@@ -69,6 +73,8 @@ if TYPE_CHECKING:
 
     from eliczydlo.uslugi.straty import WierszStraty
 
+    from eliczydlo.faktury.model import DaneZaliczki as DaneZaliczkiFaktury
+
     from eliczydlo.ksiegi.model import OkresObrotowy
     from eliczydlo.ksiegi.sprawozdanie import (
         WierszSprawozdania as WierszSprawozdaniaDomeny,
@@ -82,7 +88,7 @@ from eliczydlo.bledy import FakturyError, KpirError, KsiegiError
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core.kontekst import Kontekst
 from eliczydlo.core.kwoty import formatuj_kwote, formatuj_procent, parsuj_kwote
-from eliczydlo.bledy import BladFormularzaFakturyError, PodatkiError, RozliczenieError
+from eliczydlo.bledy import BladFormularzaFakturyError, FakturyError, PodatkiError, RozliczenieError
 from eliczydlo.core.stop_9a import sprawdz as stop_9a_sprawdz
 from eliczydlo.dokumenty.model import Dokument
 from eliczydlo.edeklaracje.bramka import rok_kwoty_autoryzujacej
@@ -679,6 +685,158 @@ def _napis_opcjonalny(wartosc: Any) -> str | None:
     return None if wartosc is None else str(wartosc)
 
 
+def wystaw_zaliczke_lub_rozliczenie(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    zbuduj_dane: Callable[[str], DaneFaktury],
+    *,
+    kontekst: Kontekst,
+    rodzaj: Literal["ZAL", "ROZ"],
+    rok: int,
+    nabywca_nip: str,
+    srodowisko: str | None = None,
+    zaliczka: DaneZaliczkiFaktury | None = None,
+    zaliczki_ids: tuple[int, ...] = (),
+    tryb: TrybWystawienia = "online",
+    http: httpx.Client | None = None,
+) -> WynikWystawieniaIZaksiegowania:
+    """Faktura zaliczkowa (ZAL) albo rozliczeniowa (ROZ) w podmiocie prowadzącym KPiR.
+
+    Jedyne miejsce, przez które okno, strona i CLI wystawiają ZAL i ROZ. Odmowa dla
+    spółki pada PRZED rezerwacją numeru i wysyłką: tor ksiąg handlowych nie ma
+    dekretacji zaliczek, a `wystaw_zadekretuj_i_zasil_rejestr` nie zna serii ZAL i ROZ.
+    ZAL niesie kwotę zapłaty (`zaliczka`), ROZ listę zaliczek (`zaliczki_ids`); żadnego
+    z nich nie wolno podać w złym zestawie."""
+    if uslugi_ksiegi_dokumenty.prowadzi_ksiegi_handlowe(cfg):
+        raise FakturyError(
+            "Faktury zaliczkowe i rozliczeniowe są obsługiwane tylko w KPiR (JDG). "
+            "Dla spółki dekretacja zaliczek nie jest jeszcze zrobiona, więc dokument nie zostaje wystawiony.",
+            kod="faktury.zaliczka_tylko_kpir",
+        )
+    if rodzaj == "ZAL":
+        if zaliczka is None or zaliczki_ids:
+            raise FakturyError(
+                "Faktura ZAL wymaga kwoty zaliczki i nie przyjmuje faktur do rozliczenia.",
+                kod="faktury.zaliczka_zly_zestaw",
+            )
+
+        def dolacz(dane: DaneFaktury) -> DaneFaktury:
+            return replace(dane, zaliczka=zaliczka)
+    else:
+        if zaliczka is not None or not zaliczki_ids:
+            raise FakturyError(
+                "Faktura ROZ wymaga listy zaliczek do rozliczenia i nie przyjmuje kwoty zaliczki.",
+                kod="faktury.rozliczenie_zly_zestaw",
+            )
+        rozliczane = uslugi_faktury.zaliczki_do_rozliczenia(conn, zaliczki_ids)
+
+        def dolacz(dane: DaneFaktury) -> DaneFaktury:
+            return replace(dane, rozliczone_zaliczki=rozliczane)
+
+    def zbuduj(numer: str) -> DaneFaktury:
+        return dolacz(zbuduj_dane(numer))
+
+    return uslugi_faktury.wystaw_i_zaksieguj(
+        cfg,
+        conn,
+        zbuduj,
+        kontekst=kontekst,
+        rok=rok,
+        nabywca_nip=nabywca_nip,
+        tryb=tryb,
+        srodowisko=srodowisko,
+        seria=rodzaj,
+        zaliczki_ids=zaliczki_ids,
+        http=http,
+    )
+
+
+def wystaw_zaliczke_z_formularza(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    rodzaj: str,
+    rok: int,
+    nabywca_nip: str,
+    srodowisko: str,
+    pola: dict[str, Any],
+    pozycje: list[dict[str, Any]],
+    kwota_zaplaty: str | None = None,
+    stawka: str | None = None,
+    data_otrzymania: str | None = None,
+    zaliczki: str = "",
+    tryb: TrybWystawienia = "online",
+    http: httpx.Client | None = None,
+) -> WynikWystawieniaIZaksiegowania:
+    """ZAL albo ROZ z NAPISÓW formularza: droga strony i kolejki (`faktura_zaliczkowa`), tak jak
+    `wystaw_fakture_z_formularza` dla FV. Napisy zamienia na typy domenowe PRZED rezerwacją numeru;
+    zły format kwoty, daty albo numeru zaliczki to odmowa, nie wartość domyślna (reguła 5)."""
+    if rodzaj not in ("ZAL", "ROZ"):
+        raise BladFormularzaFakturyError("rodzaj", f"musi być ZAL albo ROZ, otrzymano {rodzaj!r}.")
+    rodzaj_zawezony: Literal["ZAL", "ROZ"] = "ZAL" if rodzaj == "ZAL" else "ROZ"
+    # Tor zaliczek w tym programie jest KRAJOWY: kwoty zaliczki są w złotych
+    # (art. 106f ustawy o VAT), a waluta obca i nabywca zagraniczny należą do
+    # toru sprzedaży z kursami NBP (migracja 0065). Pola nagłówka wymagane od
+    # main (`waluta`, `nabywca_kod_kraju`, `nabywca_rodzaj_id`) podaje więc TEN
+    # adapter: brak pola w formularzu znaczy krajowa PLN/PL/nip, a wartość
+    # sprzeczna to odmowa PRZED rezerwacją numeru, nie cicha zamiana (reguła 5).
+    for _pole, _krajowe in (
+        ("waluta", "PLN"),
+        ("nabywca_kod_kraju", "PL"),
+        ("nabywca_rodzaj_id", "nip"),
+    ):
+        _podane = pola.get(_pole)
+        if _podane is not None and str(_podane) != _krajowe:
+            raise BladFormularzaFakturyError(
+                _pole,
+                f"zaliczka i rozliczenie są tylko krajowe: {_pole}={_podane!r} "
+                f"jest sprzeczne z {_krajowe!r}.",
+            )
+    pola = {
+        **pola,
+        "waluta": "PLN",
+        "nabywca_kod_kraju": "PL",
+        "nabywca_rodzaj_id": "nip",
+    }
+    zbuduj_dane, _pozycje = _przygotuj_dane_z_formularza(
+        cfg, nabywca_nip=nabywca_nip, pola=pola, pozycje=pozycje, termin=None
+    )
+    zaliczka: DaneZaliczkiFaktury | None = None
+    zaliczki_ids: tuple[int, ...] = ()
+    if rodzaj == "ZAL":
+        if not kwota_zaplaty or not stawka or not data_otrzymania:
+            raise BladFormularzaFakturyError(
+                "zaliczka", "faktura ZAL wymaga kwoty zapłaty, stawki i daty otrzymania."
+            )
+        zaliczka = uslugi_faktury.zaliczka_z_napisow(kwota_zaplaty, stawka, data_otrzymania)
+    else:
+        numery = [n.strip() for n in zaliczki.split(",") if n.strip()]
+        if not numery:
+            raise BladFormularzaFakturyError("zaliczki", "faktura ROZ wymaga co najmniej jednej zaliczki.")
+        ids: list[int] = []
+        for numer in numery:
+            id_zaliczki = uslugi_faktury.faktura_po_numerze(conn, numer)
+            if id_zaliczki is None:
+                raise BladFormularzaFakturyError("zaliczki", f"nie ma faktury zaliczkowej {numer}.")
+            ids.append(id_zaliczki)
+        zaliczki_ids = tuple(ids)
+    return wystaw_zaliczke_lub_rozliczenie(
+        cfg,
+        conn,
+        zbuduj_dane,
+        kontekst=kontekst,
+        rodzaj=rodzaj_zawezony,
+        rok=rok,
+        nabywca_nip=nabywca_nip,
+        srodowisko=srodowisko,
+        zaliczka=zaliczka,
+        zaliczki_ids=zaliczki_ids,
+        tryb=tryb,
+        http=http,
+    )
+
+
 def wystaw_fakture_z_formularza(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,
@@ -1077,7 +1235,7 @@ def wznow_plan_faktury(
     # obowiązkowy, reguła 5 — program go nie zgaduje). To szóste rozgałęzienie
     # po torze w tym pliku (nagłówek, punkt 6). Termin dekretu liczy
     # `termin_z_planu` od daty wystawienia FAKTURY — ta sama formuła co przy
-    # zatwierdzeniu planu, więc rozrachunek dostaje ten termin, o którym
+    # zatwierdzaniu planu — rozrachunek dostaje ten termin, o którym
     # zdecydował właściciel.
     ksiegi_handlowe = uslugi_ksiegi_dokumenty.prowadzi_ksiegi_handlowe(cfg)
     nieukonczone = (
@@ -1154,7 +1312,8 @@ def wznow_plan_faktury(
                     "zrobić w zamkniętym miesiącu. Plan zostaje `wystawiana` i nie wysyłam faktury "
                     "ponownie. Zaksięguj przychód ręcznie instrukcją storna z poprzedniego "
                     "komunikatu, a potem uruchom `faktury dokoncz-ksiegowanie --faktura "
-                    f"{faktura_id}` albo ponów wznowienie planu, gdy miesiąc będzie otwarty.",
+                    f"{faktura_id}`, albo wznów poleceniem `faktury plan wznow --id {plan_id}`, "
+                    "gdy miesiąc będzie otwarty.",
                 )
     uslugi_kartoteka.oznacz_wystawiona(
         conn, plan_id, faktura_id=faktura_id, numer=numer, kontekst=kontekst

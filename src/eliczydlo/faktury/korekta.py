@@ -22,7 +22,14 @@ from typing import Callable
 
 from eliczydlo.bledy import FakturyError
 
-from eliczydlo.faktury.model import DaneFaktury, DaneKorekty, PozycjaFaktury, TypKorekty
+from eliczydlo.faktury.model import (
+    DaneFaktury,
+    DaneKorekty,
+    DaneZaliczki,
+    PozycjaFaktury,
+    RodzajKorygowanej,
+    TypKorekty,
+)
 
 _GROSZ = Decimal("0.01")
 #: `P_9A` (cena jednostkowa netto) to `TKwotowy2` — 8 miejsc po przecinku.
@@ -63,6 +70,132 @@ def _pozycje(korygowana: DaneFaktury, nowe_netto: Mapping[int, Decimal]) -> tupl
     return tuple(pozycje)
 
 
+def _sprawdz_naglowek(
+    korygowana: DaneFaktury,
+    *,
+    przyczyna: str,
+    typ_korekty: int,
+    data_wystawienia: date,
+    termin_platnosci: date | None,
+) -> TypKorekty:
+    """Odmowy wspólne dla każdej korekty (FV, ROZ, ZAL): korekta korekty, przyczyna, typ
+    i daty. Zwraca typ korekty."""
+    if korygowana.korekta is not None:
+        raise FakturyError(
+            f"{korygowana.numer} jest fakturą korygującą. Korekty korekty program nie "
+            "wystawia — koryguje się fakturę podstawową.", kod="faktury.korekta_niedozwolona")
+    if not przyczyna.strip():
+        raise FakturyError("Podaj przyczynę korekty (PrzyczynaKorekty w FA(3)).", kod="faktury.korekta_niedozwolona")
+    if typ_korekty not in (1, 2):
+        raise FakturyError(
+            f"TypKorekty={typ_korekty} nie jest obsługiwany — dopuszczone: 1 (w dacie "
+            "ujęcia faktury pierwotnej) i 2 (w dacie wystawienia korekty).", kod="faktury.korekta_niedozwolona")
+    if data_wystawienia < korygowana.data_wystawienia:
+        raise FakturyError(
+            f"Data wystawienia korekty {data_wystawienia.isoformat()} jest wcześniejsza "
+            f"niż data wystawienia faktury korygowanej "
+            f"{korygowana.data_wystawienia.isoformat()}.", kod="faktury.korekta_niedozwolona")
+    if termin_platnosci is not None and termin_platnosci < data_wystawienia:
+        raise FakturyError(
+            f"Termin płatności {termin_platnosci.isoformat()} jest wcześniejszy niż data "
+            f"wystawienia korekty {data_wystawienia.isoformat()}.", kod="faktury.korekta_niedozwolona")
+    return 1 if typ_korekty == 1 else 2
+
+
+def _dane_korekty(
+    korygowana: DaneFaktury,
+    *,
+    nr_ksef_korygowanej: str,
+    przyczyna: str,
+    typ: TypKorekty,
+    rodzaj: RodzajKorygowanej,
+    zaliczka_przed: DaneZaliczki | None,
+) -> DaneKorekty:
+    try:
+        return DaneKorekty(
+            przyczyna=przyczyna.strip(),
+            typ=typ,
+            data_wystawienia_korygowanej=korygowana.data_wystawienia,
+            numer_korygowanej=korygowana.numer,
+            nr_ksef_korygowanej=nr_ksef_korygowanej,
+            rodzaj_korygowanej=rodzaj,
+            zaliczka_przed=zaliczka_przed,
+        )
+    except ValueError as blad:
+        raise FakturyError(str(blad), kod="faktury.korekta_niedozwolona") from blad
+
+
+def przygotuj_korekte_zaliczki(
+    korygowana: DaneFaktury,
+    *,
+    nr_ksef_korygowanej: str,
+    nowa_kwota_zaplaty: Decimal,
+    przyczyna: str,
+    typ_korekty: int,
+    data_wystawienia: date,
+    termin_platnosci: date | None,
+) -> Callable[[str], DaneFaktury]:
+    """Sprawdza korektę faktury zaliczkowej (KOR_ZAL) i zwraca `zbuduj_dane(numer)`.
+
+    Zmienia kwotę zapłaty (Z_B) zaliczki. Stawka i data otrzymania zostają jak w
+    korygowanej (to ta sama wpłata). Zamówienie idzie bez zmian, jako wiersze przed i
+    po korekcie (`faktury.fa3`). Typ 1 odpada przy obniżeniu, jak dla pozycji."""
+    typ = _sprawdz_naglowek(
+        korygowana,
+        przyczyna=przyczyna,
+        typ_korekty=typ_korekty,
+        data_wystawienia=data_wystawienia,
+        termin_platnosci=termin_platnosci,
+    )
+    przed = korygowana.zaliczka
+    if przed is None:
+        raise FakturyError(
+            f"{korygowana.numer} nie jest fakturą zaliczkową.", kod="faktury.korekta_niedozwolona")
+    if nowa_kwota_zaplaty <= 0 or nowa_kwota_zaplaty != nowa_kwota_zaplaty.quantize(_GROSZ):
+        raise FakturyError(
+            f"Nowa kwota zapłaty ({nowa_kwota_zaplaty}) musi być dodatnią kwotą z co najwyżej "
+            "dwoma miejscami po przecinku.", kod="faktury.korekta_niedozwolona")
+    if nowa_kwota_zaplaty == przed.kwota_zaplaty:
+        raise FakturyError(
+            f"Zaliczka {korygowana.numer} ma już kwotę {nowa_kwota_zaplaty} — nie ma czego "
+            "korygować.", kod="faktury.korekta_niedozwolona")
+    if typ == 1 and nowa_kwota_zaplaty < przed.kwota_zaplaty:
+        raise FakturyError(
+            "Korekta obniżająca zaliczkę nie może mieć TypKorekty=1 (skutek w dacie faktury "
+            "pierwotnej): obniżenie podstawy rozlicza się za okres przesłania korekty do KSeF "
+            "(art. 29a ust. 13 ustawy o VAT). Użyj TypKorekty=2.", kod="faktury.korekta_niedozwolona")
+    zaliczka_po = replace(przed, kwota_zaplaty=nowa_kwota_zaplaty)
+    korekta = _dane_korekty(
+        korygowana,
+        nr_ksef_korygowanej=nr_ksef_korygowanej,
+        przyczyna=przyczyna,
+        typ=typ,
+        rodzaj="ZAL",
+        zaliczka_przed=przed,
+    )
+    pozycje = tuple(
+        wiersz for p in korygowana.pozycje for wiersz in (replace(p, stan_przed=True), p)
+    )
+
+    def zbuduj_dane(numer: str) -> DaneFaktury:
+        return DaneFaktury(
+            numer=numer,
+            data_wystawienia=data_wystawienia,
+            data_sprzedazy=korygowana.data_sprzedazy,
+            miejsce_wystawienia=korygowana.miejsce_wystawienia,
+            sprzedawca=korygowana.sprzedawca,
+            nabywca=korygowana.nabywca,
+            tryb_vat=korygowana.tryb_vat,
+            pozycje=pozycje,
+            termin_platnosci=termin_platnosci,
+            usluga_budowlana=korygowana.usluga_budowlana,
+            zaliczka=zaliczka_po,
+            korekta=korekta,
+        )
+
+    return zbuduj_dane
+
+
 def przygotuj_korekte(
     korygowana: DaneFaktury,
     *,
@@ -84,26 +217,14 @@ def przygotuj_korekte(
 
     Typ korekty: 1 albo 2. Dla 3 („data inna") FA(3) nie niesie daty, a
     program nie zgaduje (reguła 5)."""
-    if korygowana.korekta is not None:
-        raise FakturyError(
-            f"{korygowana.numer} jest fakturą korygującą. Korekty korekty program nie "
-            "wystawia — koryguje się fakturę podstawową.", kod="faktury.korekta_niedozwolona")
-    if not przyczyna.strip():
-        raise FakturyError("Podaj przyczynę korekty (PrzyczynaKorekty w FA(3)).", kod="faktury.korekta_niedozwolona")
-    if typ_korekty not in (1, 2):
-        raise FakturyError(
-            f"TypKorekty={typ_korekty} nie jest obsługiwany — dopuszczone: 1 (w dacie "
-            "ujęcia faktury pierwotnej) i 2 (w dacie wystawienia korekty).", kod="faktury.korekta_niedozwolona")
-    typ: TypKorekty = 1 if typ_korekty == 1 else 2
-    if data_wystawienia < korygowana.data_wystawienia:
-        raise FakturyError(
-            f"Data wystawienia korekty {data_wystawienia.isoformat()} jest wcześniejsza "
-            f"niż data wystawienia faktury korygowanej "
-            f"{korygowana.data_wystawienia.isoformat()}.", kod="faktury.korekta_niedozwolona")
-    if termin_platnosci is not None and termin_platnosci < data_wystawienia:
-        raise FakturyError(
-            f"Termin płatności {termin_platnosci.isoformat()} jest wcześniejszy niż data "
-            f"wystawienia korekty {data_wystawienia.isoformat()}.", kod="faktury.korekta_niedozwolona")
+    typ = _sprawdz_naglowek(
+        korygowana,
+        przyczyna=przyczyna,
+        typ_korekty=typ_korekty,
+        data_wystawienia=data_wystawienia,
+        termin_platnosci=termin_platnosci,
+    )
+    rodzaj: RodzajKorygowanej = "ROZ" if korygowana.rozliczone_zaliczki else "VAT"
     pozycje = _pozycje(korygowana, nowe_netto)
     if typ == 1 and any(
         nowe_netto[lp] < korygowana.pozycje[lp - 1].wartosc_netto for lp in nowe_netto
@@ -113,16 +234,14 @@ def przygotuj_korekte(
             "dacie faktury pierwotnej): obniżenie podstawy rozlicza się za okres "
             "przesłania korekty do KSeF (art. 29a ust. 13 ustawy o VAT). Użyj "
             "TypKorekty=2.", kod="faktury.korekta_niedozwolona")
-    try:
-        korekta = DaneKorekty(
-            przyczyna=przyczyna.strip(),
-            typ=typ,
-            data_wystawienia_korygowanej=korygowana.data_wystawienia,
-            numer_korygowanej=korygowana.numer,
-            nr_ksef_korygowanej=nr_ksef_korygowanej,
-        )
-    except ValueError as blad:
-        raise FakturyError(str(blad), kod="faktury.korekta_niedozwolona") from blad
+    korekta = _dane_korekty(
+        korygowana,
+        nr_ksef_korygowanej=nr_ksef_korygowanej,
+        przyczyna=przyczyna,
+        typ=typ,
+        rodzaj=rodzaj,
+        zaliczka_przed=None,
+    )
 
     def zbuduj_dane(numer: str) -> DaneFaktury:
         return DaneFaktury(
@@ -136,6 +255,7 @@ def przygotuj_korekte(
             pozycje=pozycje,
             termin_platnosci=termin_platnosci,
             usluga_budowlana=korygowana.usluga_budowlana,
+            rozliczone_zaliczki=korygowana.rozliczone_zaliczki,
             korekta=korekta,
         )
 

@@ -17,7 +17,7 @@ from reportlab.pdfgen import canvas as reportlab_canvas
 
 from eliczydlo.bledy import KonfiguracjaError
 from eliczydlo.core.config import Konfiguracja
-from eliczydlo.faktury.model import DaneFaktury, Podmiot, PozycjaFaktury
+from eliczydlo.faktury.model import DaneFaktury, DaneZaliczki, Podmiot, PozycjaFaktury, ZaliczkaRozliczana
 from eliczydlo.faktury.wizualizacja import Marka, generuj_pdf, kod_i_url, marka_z_konfiguracji
 
 _SPRZEDAWCA = Podmiot(
@@ -246,3 +246,35 @@ def test_faktura_zwolniona_ma_podstawe_zwolnienia(tmp_path, monkeypatch):
 
     assert "art. 113 ust. 1 ustawy o VAT" in " ".join(teksty)
     assert "FAKTURA" in teksty and "FAKTURA VAT" not in teksty
+
+
+def test_rozliczenie_ma_tytul_i_liste_odliczonych_zaliczek(tmp_path, monkeypatch):
+    """ROZ (art. 106f ust. 3): tytuł i wykaz zaliczek, z których wynikają sumy pozostałe.
+    Zaliczka 1230,00 brutto przy 23%: netto 1000,00, VAT 230,00."""
+    teksty = _przechwyc_teksty(monkeypatch)
+    zaliczka = DaneZaliczki(kwota_zaplaty=Decimal("1230.00"), stawka="23", data_otrzymania=date(2026, 3, 10))
+    dane = replace(
+        _dane(),
+        numer="ROZ/2026/1",
+        data_wystawienia=date(2026, 4, 30),
+        data_sprzedazy=date(2026, 4, 30),
+        tryb_vat="vat",
+        pozycje=(
+            PozycjaFaktury(
+                nazwa="Projekt instalacji",
+                ilosc=Decimal("1"),
+                jm="szt",
+                cena_netto=Decimal("3000.00"),
+                stawka_vat="23",
+            ),
+        ),
+        rozliczone_zaliczki=(ZaliczkaRozliczana(numer="ZAL/2026/1", nr_ksef=None, zaliczka=zaliczka),),
+    )
+
+    sciezka = generuj_pdf(dane, b"<Faktura/>", srodowisko="test", nr_ksef=None,
+                          sciezka_wyjsciowa=tmp_path / "roz.pdf")
+
+    assert sciezka.read_bytes()[:5] == b"%PDF-"
+    assert "FAKTURA ROZLICZENIOWA" in teksty
+    assert "ODLICZONE ZALICZKI" in teksty
+    assert any(t.startswith("ZAL/2026/1 z dnia") for t in teksty)

@@ -224,6 +224,7 @@ PODSUMOWANIA: dict[str, Podsumowanie] = {
     "ksef_rozstrzygnij_probe": _ksef_rozstrzygnij_probe,
     "ksef_wniosek_certyfikat": _ksef_wniosek_certyfikat,
     "faktura_wystaw": _faktura_wystaw,
+    "faktura_zaliczkowa": _faktura_wystaw,
     "aktualizacja_sprawdz": _aktualizacja_sprawdz,
 }
 

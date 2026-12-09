@@ -284,10 +284,14 @@ def test_adapter_z_callable_nie_jest_na_zadnej_liscie_a_ma_zdalny_odpowiednik():
         for nazwa, funkcja in _funkcje_adaptera().items()
         if any("Callable" in adnotacja for adnotacja in _parametry(funkcja).values())
     }
-    assert z_callable == {"wystaw_fakture"}
+    assert z_callable == {"wystaw_fakture", "wystaw_zaliczke_lub_rozliczenie"}
     assert not z_callable & NA_LISTACH
-    assert ZASTEPOWANE_ZDALNIE == {"wystaw_fakture": "wystaw_fakture_z_formularza"}
+    assert ZASTEPOWANE_ZDALNIE == {
+        "wystaw_fakture": "wystaw_fakture_z_formularza",
+        "wystaw_zaliczke_lub_rozliczenie": "wystaw_zaliczke_z_formularza",
+    }
     assert "wystaw_fakture_z_formularza" in ZAPISY
+    assert "wystaw_zaliczke_z_formularza" in ZAPISY
     assert "zbuduj_dane" not in _parametry(_funkcje_adaptera()["wystaw_fakture_z_formularza"])
 
 

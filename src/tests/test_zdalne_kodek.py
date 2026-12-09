@@ -202,6 +202,15 @@ _POLA_KLASY: dict[tuple[str, str], Any] = {
     ("DaneFaktury", "kurs"): None,
     ("DaneFaktury", "kurs_pit"): None,
 }
+#: Pola, których wartość fikcyjna to `None`, bo wypełnienie ich razem z drugim
+#: polem odrzuca `__post_init__`: faktura zaliczkowa i korygująca się wykluczają.
+#: ZAL wewnątrz `DaneFaktury` sprawdza `test_faktura_zaliczkowa_przechodzi_lacze`.
+_POLA_BEZ_WARTOSCI_FIKCYJNEJ = {
+    "eliczydlo.faktury.model:DaneFaktury.zaliczka",
+    "eliczydlo.faktury.model:DaneFaktury.rozliczone_zaliczki",
+    # Stan zaliczki przed korektą tylko dla KOR_ZAL: spójność z `rodzaj_korygowanej` pilnuje `DaneKorekty`.
+    "eliczydlo.faktury.model:DaneKorekty.zaliczka_przed",
+}
 
 def _fikcyjna_wartosc(adnotacja: Any, modul: types.ModuleType, nazwa_pola: str = "") -> Any:
     """Wartość fikcyjna zgodna z adnotacją (dla dataclass: rekurencyjnie)."""
@@ -250,6 +259,9 @@ def _fikcyjna_wartosc(adnotacja: Any, modul: types.ModuleType, nazwa_pola: str =
                 p.name: (
                     _POLA_KLASY[(klucz, p.name)]
                     if (klucz, p.name) in _POLA_KLASY
+                    else None
+                    if f"{adnotacja.__module__}:{adnotacja.__qualname__}.{p.name}"
+                    in _POLA_BEZ_WARTOSCI_FIKCYJNEJ
                     else _fikcyjna_wartosc(p.type, wewnetrzny, p.name)
                 )
                 for p in dataclasses.fields(adnotacja)
@@ -394,6 +406,80 @@ def test_klasy_isinstance_z_wynikami_w_oknie_sa_w_rejestrze():
     assert len(potrzebne) >= 6
     brakujace = {kodek.nazwa_typu(k) for k in set(potrzebne.values()) - set(kodek.klasy_danych())}
     assert brakujace == WYNIKI_ODCZYTOW_LOKALNYCH
+
+def test_wyjatek_od_wartosci_fikcyjnej_wskazuje_istniejace_pole():
+    """Klucz wyjątku musi wskazywać istniejące pole; po zmianie nazwy pola
+    stary klucz zostałby po cichu i wyłączyłby inne pole o tej nazwie."""
+    for klucz in _POLA_BEZ_WARTOSCI_FIKCYJNEJ:
+        modul, _, sciezka = klucz.partition(":")
+        klasa_nazwa, _, pole = sciezka.partition(".")
+        klasa = getattr(importlib.import_module(modul), klasa_nazwa)
+        assert pole in {f.name for f in dataclasses.fields(klasa)}, klucz
+
+
+def test_faktura_zaliczkowa_przechodzi_lacze_bez_zmian():
+    """ZAL przez łącze: generator wyżej nie wypełnia `zaliczka`, więc ta
+    ścieżka ma własny test z poprawnymi pozycjami (stawka zamówienia = stawka zaliczki)."""
+    from eliczydlo.faktury.model import DaneFaktury, DaneZaliczki, Podmiot, PozycjaFaktury
+
+    podmiot = Podmiot(nip="1234563218", nazwa="Podmiot Testowy", adres_l1="ul. Testowa 1", adres_l2="00-001 Testowo")
+    faktura = DaneFaktury(
+        numer="ZAL/2026/1",
+        data_wystawienia=date(2026, 3, 10),
+        data_sprzedazy=date(2026, 3, 10),
+        miejsce_wystawienia="Testowo",
+        sprzedawca=podmiot,
+        nabywca=podmiot,
+        tryb_vat="vat",
+        pozycje=(
+            PozycjaFaktury(
+                nazwa="Projekt instalacji",
+                ilosc=Decimal("1"),
+                jm="szt.",
+                cena_netto=Decimal("1000.00"),
+                stawka_vat="23",
+            ),
+        ),
+        zaliczka=DaneZaliczki(kwota_zaplaty=Decimal("123.00"), stawka="23", data_otrzymania=date(2026, 3, 10)),
+    )
+    assert _identyczne(faktura, _wokol(faktura))
+
+
+def test_faktura_rozliczeniowa_przechodzi_lacze_bez_zmian():
+    """ROZ przez łącze: generator wyżej nie wypełnia `rozliczone_zaliczki` (ROZ nie ma
+    `korekta` ani `zaliczka`, a model to odrzuca), więc ta ścieżka ma własny test."""
+    from eliczydlo.faktury.model import DaneFaktury, DaneZaliczki, Podmiot, PozycjaFaktury, ZaliczkaRozliczana
+
+    podmiot = Podmiot(nip="1234563218", nazwa="Podmiot Testowy", adres_l1="ul. Testowa 1", adres_l2="00-001 Testowo")
+    faktura = DaneFaktury(
+        numer="ROZ/2026/1",
+        data_wystawienia=date(2026, 4, 30),
+        data_sprzedazy=date(2026, 4, 30),
+        miejsce_wystawienia="Testowo",
+        sprzedawca=podmiot,
+        nabywca=podmiot,
+        tryb_vat="vat",
+        pozycje=(
+            PozycjaFaktury(
+                nazwa="Projekt instalacji",
+                ilosc=Decimal("1"),
+                jm="szt.",
+                cena_netto=Decimal("3000.00"),
+                stawka_vat="23",
+            ),
+        ),
+        rozliczone_zaliczki=(
+            ZaliczkaRozliczana(
+                numer="ZAL/2026/1",
+                nr_ksef=None,
+                zaliczka=DaneZaliczki(
+                    kwota_zaplaty=Decimal("1230.00"), stawka="23", data_otrzymania=date(2026, 3, 10)
+                ),
+            ),
+        ),
+    )
+    assert _identyczne(faktura, _wokol(faktura))
+
 
 def test_round_trip_kazdej_dataclassy_z_rejestru():
     for klasa in kodek.klasy_danych():

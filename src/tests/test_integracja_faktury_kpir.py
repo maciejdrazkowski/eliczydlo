@@ -29,11 +29,13 @@ from decimal import Decimal
 import httpx
 import pytest
 
+from eliczydlo.bledy import FakturyError
 from eliczydlo.core import db
 from eliczydlo.core.transakcja import transakcja
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.faktury import wystaw as faktury_wystaw
-from eliczydlo.faktury.model import DaneFaktury, Podmiot, PozycjaFaktury
+from eliczydlo.faktury.model import DaneFaktury, DaneZaliczki, Podmiot, PozycjaFaktury
+from eliczydlo.klienci import polecenia as klienci_polecenia
 from eliczydlo.kpir import eksport as kpir_eksport
 from eliczydlo.kpir import zamkniecie as kpir_zamkniecie
 from eliczydlo.uslugi import faktury as uslugi_faktury
@@ -47,7 +49,7 @@ from tests.test_faktury_rachunek_bankowy import _tekst_widoczny_w_pdf
 
 _SESSREF = "INTEGRACJA-SESJA-1"
 _UPOREF = "INTEGRACJA-UPO-1"
-_KSEF_NUMBER = "INTEGRACJA-KSEF-0001"
+_KSEF_NUMBER = "1122003017-20260825-A1B2C3D4E5F6-AB"
 _BL_REQUEST_ID = "INTEGRACJA-BL-REQUEST-1"
 
 def _mock_handler(request: httpx.Request) -> httpx.Response:
@@ -612,6 +614,80 @@ def test_wystaw_i_zaksieguj_przenosi_rachunek_do_pdf_nie_tylko_do_wystaw(conn, c
     assert b"PL61 1090 1014 0000 0712 1981 2874" in tresc_pdf  # IBAN w grupach po cztery
     assert b"Bank Testowy" in tresc_pdf
 
+def _zbuduj_zaliczke(numer: str) -> DaneFaktury:
+    """Zaliczka na zamówienie 1000,00 zł netto (23%): zapłata 123,00 zł brutto."""
+    return DaneFaktury(
+        numer=numer,
+        data_wystawienia=date(2026, 8, 25),
+        data_sprzedazy=date(2026, 8, 25),
+        miejsce_wystawienia="Warszawa",
+        sprzedawca=_SPRZEDAWCA,
+        nabywca=Podmiot(nip="1111111111", nazwa="Gmina Testowa", adres_l1="ul. Urzędowa 5", adres_l2="00-002 Testowo"),
+        tryb_vat="vat",
+        pozycje=(
+            PozycjaFaktury(
+                nazwa="Projekt instalacji",
+                ilosc=Decimal("1"),
+                jm="szt",
+                cena_netto=Decimal("1000.00"),
+                stawka_vat="23",
+            ),
+        ),
+        zaliczka=DaneZaliczki(kwota_zaplaty=Decimal("123.00"), stawka="23", data_otrzymania=date(2026, 8, 25)),
+    )
+
+
+def test_zaliczka_przez_usluge_bez_kpir_z_wierszem_vat_z_kwot_zaliczki(conn, cfg, kontekst):
+    """ZAL przez `wystaw_i_zaksieguj(seria="ZAL")`: numer z serii ZAL, brak
+    wpisu w KPiR (zaliczka nie jest przychodem, art. 14 ust. 3 pkt 1 ustawy o
+    PIT), wiersz rejestru VAT z kwot zaliczki w miesiącu otrzymania (netto 100,00,
+    podatek 23,00; K_P = 123,00 × 23 / 123 = 23,00, liczone ręcznie)."""
+    with httpx.Client(transport=httpx.MockTransport(_mock_handler)) as client:
+        wynik = uslugi_faktury.wystaw_i_zaksieguj(
+            cfg,
+            conn,
+            _zbuduj_zaliczke,
+            rok=2026,
+            nabywca_nip="1111111111",
+            tryb="online",
+            srodowisko="test",
+            http=client,
+            kontekst=kontekst,
+            seria="ZAL",
+        )
+
+    assert wynik.dane.numer == "ZAL/2026/1"
+    assert wynik.kpir_wpis_id is None
+    assert conn.execute(
+        "SELECT COUNT(*) FROM kpir_wpis WHERE zrodlo_typ = 'faktura_sprzedazy'"
+    ).fetchone()[0] == 0
+    conn.row_factory = sqlite3.Row
+    rejestr = conn.execute(
+        "SELECT okres, k_19, k_20 FROM rejestr_vat_sprzedaz WHERE id = ?",
+        (wynik.rejestr_vat_id,),
+    ).fetchone()
+    assert (rejestr["okres"], rejestr["k_19"], rejestr["k_20"]) == ("2026-08", "100.00", "23.00")
+
+
+def test_zaliczka_w_serii_fv_jest_odmowa(conn, cfg, kontekst):
+    """Treść zaliczki przy serii FV to błąd: program nie zamienia jej po cichu
+    na zwykłą fakturę (`wystaw.py`, sprawdzenie zgodności serii)."""
+    with httpx.Client(transport=httpx.MockTransport(_mock_handler)) as client:
+        with pytest.raises(FakturyError, match="serii"):
+            uslugi_faktury.wystaw_i_zaksieguj(
+                cfg,
+                conn,
+                _zbuduj_zaliczke,
+                rok=2026,
+                nabywca_nip="1111111111",
+                tryb="online",
+                srodowisko="test",
+                http=client,
+                kontekst=kontekst,
+                seria="FV",
+            )
+
+
 def _dane_z_przelomem(numer: str) -> DaneFaktury:
     """Usługa wykonana 28.09, faktura wystawiona 20.10 — przypadek
     przewodni wprost z założeń."""
@@ -706,3 +782,224 @@ def test_bez_znacznika_budowlanego_vat_idzie_za_wykonaniem(conn, cfg, kontekst):
         ).fetchone()[0]
         == "2026-09"
     )
+
+
+# --- korekty i rozliczenie zaliczki przez usługę: KSeF w atrapie, KPiR, rejestr VAT, PDF ---
+
+def _wystaw_zaliczke_przez_usluge(conn, cfg, kontekst):
+    """ZAL 123,00 zł brutto przy 23% (zamówienie 1000,00 zł netto) przez `wystaw_i_zaksieguj`."""
+    with httpx.Client(transport=httpx.MockTransport(_mock_handler)) as client:
+        wynik = uslugi_faktury.wystaw_i_zaksieguj(
+            cfg,
+            conn,
+            _zbuduj_zaliczke,
+            rok=2026,
+            nabywca_nip="1111111111",
+            tryb="online",
+            srodowisko="test",
+            http=client,
+            kontekst=kontekst,
+            seria="ZAL",
+        )
+    return wynik
+
+
+def _zbuduj_rozliczenie(zaliczki):
+    """Rozliczenie zamówienia z zaliczką: pozostało 1107,00 zł brutto (netto 900,00, VAT 207,00)."""
+
+    def zbuduj(numer: str) -> DaneFaktury:
+        return replace(_zbuduj_zaliczke(numer), zaliczka=None, rozliczone_zaliczki=zaliczki)
+
+    return zbuduj
+
+
+def _wystaw_rozliczenie_przez_usluge(conn, cfg, kontekst, zal):
+    zaliczki = uslugi_faktury.zaliczki_do_rozliczenia(conn, (zal.wystawienie.faktura_id,))
+    with httpx.Client(transport=httpx.MockTransport(_mock_handler)) as client:
+        wynik = uslugi_faktury.wystaw_i_zaksieguj(
+            cfg,
+            conn,
+            _zbuduj_rozliczenie(zaliczki),
+            rok=2026,
+            nabywca_nip="1111111111",
+            tryb="online",
+            srodowisko="test",
+            http=client,
+            kontekst=kontekst,
+            seria="ROZ",
+            zaliczki_ids=(zal.wystawienie.faktura_id,),
+        )
+    return wynik
+
+
+def test_korekta_zaliczki_przez_usluge_bez_kpir_z_roznica_w_rejestrze_i_pdf(conn, cfg, kontekst):
+    """KOR_ZAL przez `koryguj_i_zaksieguj`: zaliczka 123,00 zł brutto (netto 100,00, VAT 23,00)
+    zmieniona na 369,00 zł (K_P = 369 × 23 / 123 = 69,00, netto 300,00). Różnica netto +200,00,
+    VAT +46,00, liczone ręcznie. Zaliczka nie jest przychodem, więc nie ma wpisu w KPiR.
+    PDF pokazuje kwotę przed i po korekcie."""
+    zal = _wystaw_zaliczke_przez_usluge(conn, cfg, kontekst)
+    with httpx.Client(transport=httpx.MockTransport(_mock_handler)) as client:
+        kor = uslugi_faktury.koryguj_i_zaksieguj(
+            cfg,
+            conn,
+            kontekst=kontekst,
+            numer_korygowanej=zal.dane.numer,
+            nowa_kwota_zaplaty=Decimal("369.00"),
+            przyczyna="Zwiekszenie zaliczki",
+            typ_korekty=2,
+            data_wystawienia=date(2026, 8, 25),
+            srodowisko="test",
+            http=client,
+        )
+
+    assert kor.dane.korekta.rodzaj_korygowanej == "ZAL"
+    assert kor.kpir_wpis_id is None
+    assert conn.execute(
+        "SELECT COUNT(*) FROM kpir_wpis WHERE zrodlo_typ = 'faktura_sprzedazy'"
+    ).fetchone()[0] == 0
+    conn.row_factory = sqlite3.Row
+    rejestr = conn.execute(
+        "SELECT okres, k_19, k_20 FROM rejestr_vat_sprzedaz WHERE id = ?",
+        (kor.rejestr_vat_id,),
+    ).fetchone()
+    assert (rejestr["okres"], rejestr["k_19"], rejestr["k_20"]) == ("2026-08", "200.00", "46.00")
+    tresc_pdf = _tekst_widoczny_w_pdf(kor.sciezka_pdf)
+    assert b"123,00" in tresc_pdf  # zaliczka przed korektą (P_15ZK)
+    assert b"369,00" in tresc_pdf  # zaliczka po korekcie
+
+
+def test_rozliczenie_przez_usluge_wnosi_do_kpir_pelne_netto_a_do_vat_reszte(conn, cfg, kontekst):
+    """ROZ przez `wystaw_i_zaksieguj(seria="ROZ")`: zamówienie 1230,00 zł brutto minus zaliczka
+    123,00 zł = 1107,00 zł do zapłaty, czyli netto 900,00 i VAT 207,00 (jedna stawka, proporcja
+    oczywista). KPiR wnosi pełne netto zamówienia 1000,00 (art. 14 ust. 3 pkt 1 PIT), rejestr VAT
+    resztę 900,00 i 207,00."""
+    zal = _wystaw_zaliczke_przez_usluge(conn, cfg, kontekst)
+    roz = _wystaw_rozliczenie_przez_usluge(conn, cfg, kontekst, zal)
+
+    assert roz.dane.netto == Decimal("900.00")
+    assert roz.dane.vat == Decimal("207.00")
+    assert roz.dane.netto_do_przychodu == Decimal("1000.00")
+    assert roz.kpir_wpis_id is not None
+    conn.row_factory = sqlite3.Row
+    wpis = conn.execute(
+        "SELECT kol11_razem_przychod FROM kpir_wpis WHERE id = ?", (roz.kpir_wpis_id,)
+    ).fetchone()
+    assert wpis["kol11_razem_przychod"] == "1000.00"
+    rejestr = conn.execute(
+        "SELECT okres, k_19, k_20 FROM rejestr_vat_sprzedaz WHERE id = ?",
+        (roz.rejestr_vat_id,),
+    ).fetchone()
+    assert (rejestr["okres"], rejestr["k_19"], rejestr["k_20"]) == ("2026-08", "900.00", "207.00")
+
+
+def test_korekta_rozliczenia_przez_usluge_zmienia_kpir_i_rejestr_o_roznice_zamowienia(conn, cfg, kontekst):
+    """KOR_ROZ przez `koryguj_i_zaksieguj`: zamówienie zmniejszone z 1000,00 do 800,00 zł netto,
+    zaliczka bez zmian. Pozostało do zapłaty z 1107,00 do 861,00 zł brutto (netto 700,00, VAT
+    161,00), różnica netto −200,00, VAT −46,00. KPiR dostaje różnicę PEŁNEGO netto zamówienia
+    (−200,00), a nie różnicę kwoty pozostałej do VAT."""
+    zal = _wystaw_zaliczke_przez_usluge(conn, cfg, kontekst)
+    roz = _wystaw_rozliczenie_przez_usluge(conn, cfg, kontekst, zal)
+    with httpx.Client(transport=httpx.MockTransport(_mock_handler)) as client:
+        kor = uslugi_faktury.koryguj_i_zaksieguj(
+            cfg,
+            conn,
+            kontekst=kontekst,
+            numer_korygowanej=roz.dane.numer,
+            nowe_netto={1: Decimal("800.00")},
+            przyczyna="Zmniejszenie zamowienia",
+            typ_korekty=2,
+            data_wystawienia=date(2026, 8, 25),
+            srodowisko="test",
+            http=client,
+        )
+
+    assert kor.dane.korekta.rodzaj_korygowanej == "ROZ"
+    assert kor.dane.netto == Decimal("-200.00")
+    assert kor.dane.vat == Decimal("-46.00")
+    assert kor.dane.netto_do_przychodu == Decimal("-200.00")
+    conn.row_factory = sqlite3.Row
+    wpis = conn.execute(
+        "SELECT kol11_razem_przychod FROM kpir_wpis WHERE id = ?", (kor.kpir_wpis_id,)
+    ).fetchone()
+    assert wpis["kol11_razem_przychod"] == "-200.00"
+    rejestr = conn.execute(
+        "SELECT okres, k_19, k_20 FROM rejestr_vat_sprzedaz WHERE id = ?",
+        (kor.rejestr_vat_id,),
+    ).fetchone()
+    assert (rejestr["okres"], rejestr["k_19"], rejestr["k_20"]) == ("2026-08", "-200.00", "-46.00")
+    tresc_pdf = _tekst_widoczny_w_pdf(kor.sciezka_pdf)
+    assert b"107,00" in tresc_pdf  # pozostało przed korektą (P_15ZK)
+    assert b"861,00" in tresc_pdf  # pozostało po korekcie
+
+
+# --- adapter ZAL i ROZ: jedyna droga dla okna, strony i CLI -------------------------
+
+
+def _zbuduj_zamowienie(numer: str) -> DaneFaktury:
+    """Zam\u00f3wienie bez zaliczki: adapter do\u0142\u0105cza kwot\u0119 zaliczki (ZAL) albo list\u0119 zaliczek (ROZ)."""
+    return replace(_zbuduj_zaliczke(numer), zaliczka=None)
+
+
+def test_adapter_wystawia_zal_i_roz_jak_dwa_wywolania_uslugi_w_kpir_jdg(conn, cfg, kontekst):
+    """`klienci.polecenia.wystaw_zaliczke_lub_rozliczenie` daje ten sam skutek co `wystaw_i_zaksieguj`:
+    ZAL bez wpisu KPiR, ROZ z pe\u0142nym netto zam\u00f3wienia 1000,00 w KPiR i reszt\u0105 900,00 / 207,00 w rejestrze."""
+    with httpx.Client(transport=httpx.MockTransport(_mock_handler)) as client:
+        zal = klienci_polecenia.wystaw_zaliczke_lub_rozliczenie(
+            cfg,
+            conn,
+            _zbuduj_zamowienie,
+            kontekst=kontekst,
+            rodzaj="ZAL",
+            rok=2026,
+            nabywca_nip="1111111111",
+            srodowisko="test",
+            zaliczka=DaneZaliczki(kwota_zaplaty=Decimal("123.00"), stawka="23", data_otrzymania=date(2026, 8, 25)),
+            http=client,
+        )
+        roz = klienci_polecenia.wystaw_zaliczke_lub_rozliczenie(
+            cfg,
+            conn,
+            _zbuduj_zamowienie,
+            kontekst=kontekst,
+            rodzaj="ROZ",
+            rok=2026,
+            nabywca_nip="1111111111",
+            srodowisko="test",
+            zaliczki_ids=(zal.wystawienie.faktura_id,),
+            http=client,
+        )
+
+    assert zal.dane.numer == "ZAL/2026/1"
+    assert zal.kpir_wpis_id is None
+    assert roz.dane.numer == "ROZ/2026/1"
+    assert roz.dane.netto == Decimal("900.00")
+    assert roz.dane.vat == Decimal("207.00")
+    assert roz.kpir_wpis_id is not None
+
+
+def test_adapter_odmawia_zlego_zestawu_przed_numeracja(conn, cfg, kontekst):
+    """ZAL bez kwoty zaliczki i ROZ bez listy zaliczek odmawiaj\u0105 PRZED rezerwacj\u0105 numeru:
+    po odmowie w bazie nie ma \u017cadnej faktury sprzeda\u017cy."""
+    with pytest.raises(FakturyError, match="kwoty zaliczki"):
+        klienci_polecenia.wystaw_zaliczke_lub_rozliczenie(
+            cfg,
+            conn,
+            _zbuduj_zamowienie,
+            kontekst=kontekst,
+            rodzaj="ZAL",
+            rok=2026,
+            nabywca_nip="1111111111",
+            srodowisko="test",
+        )
+    with pytest.raises(FakturyError, match="listy zaliczek"):
+        klienci_polecenia.wystaw_zaliczke_lub_rozliczenie(
+            cfg,
+            conn,
+            _zbuduj_zamowienie,
+            kontekst=kontekst,
+            rodzaj="ROZ",
+            rok=2026,
+            nabywca_nip="1111111111",
+            srodowisko="test",
+        )
+    assert conn.execute("SELECT COUNT(*) FROM faktura_sprzedazy").fetchone()[0] == 0

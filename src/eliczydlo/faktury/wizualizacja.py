@@ -285,6 +285,10 @@ class _Uklad:
         self.akcent = _przyciemnij(self.kolory[0])
         if dane.korekta is not None:
             self.tytul = "Faktura korygująca"
+        elif dane.rozliczone_zaliczki:
+            self.tytul = "Faktura rozliczeniowa"
+        elif dane.zaliczka is not None:
+            self.tytul = "Faktura zaliczkowa"
         else:
             self.tytul = "Faktura VAT" if dane.tryb_vat == "vat" else "Faktura"
 
@@ -546,6 +550,21 @@ class _Uklad:
         c.line(_LEWY, dol, _PRAWY, dol)
         return dol
 
+    def _zaliczki_rozliczone(self, y: float) -> float:
+        """Zaliczki odliczone fakturą ROZ (art. 106f ust. 3): numer, data otrzymania i
+        kwota brutto każdej, żeby nabywca widział, skąd biorą się sumy pozostałe."""
+        c = self.c
+        self._etykieta(c, _LEWY, y, "ODLICZONE ZALICZKI", kolor=self.akcent, rozmiar=7)
+        y -= 5 * mm
+        for rozliczana in self.dane.rozliczone_zaliczki:
+            zaliczka = rozliczana.zaliczka
+            c.setFont(_ZWYKLA, 9)
+            c.setFillColor(_ATRAMENT)
+            c.drawString(_LEWY, y, f"{rozliczana.numer} z dnia {_data(zaliczka.data_otrzymania)}")
+            c.drawRightString(_PRAWY, y, f"{_kwota(zaliczka.kwota_zaplaty)} PLN")
+            y -= 4.5 * mm
+        return y
+
     def _tabela(self, y: float) -> float:
         y = self._naglowek_tabeli(y)
         # Wiersze tabeli: (komórki, nazwa, podpis pod nazwą). Faktura
@@ -686,7 +705,7 @@ class _Uklad:
         y -= 7 * mm
 
         # Netto i brutto w walucie faktury, VAT w złotych (art. 106e ust. 11 ustawy o VAT).
-        per_stawka = podsumuj_pozycje(d.pozycje).per_stawka
+        per_stawka = d.sumy.per_stawka
         vat_pln = d.vat_pln_per_stawka()
         wiersze = [
             (_stawka(s), per_stawka[s][0], vat_pln[s], per_stawka[s][2])
@@ -727,8 +746,18 @@ class _Uklad:
         if not pln:
             # `kwota_slownie` zna tylko złote; kwota w walucie obcej bez słownie.
             return dol - 4.5 * mm
-        return self._akapit(c, x0, dol - 4.5 * mm, f"słownie: {kwota_slownie(kwota)}",
-                            _POCHYLA, 8, _PRAWY - x0, 3.7 * mm)
+        y = self._akapit(c, x0, dol - 4.5 * mm, f"słownie: {kwota_slownie(kwota)}",
+                         _POCHYLA, 8, _PRAWY - x0, 3.7 * mm)
+        przed = d.kwota_przed_korekty
+        if przed is None:
+            return y
+        # Korekta zaliczki (KOR_ZAL) i rozliczenia (KOR_ROZ): sama kwota to RÓŻNICA, więc
+        # obok stoi kwota przed korektą (`P_15ZK` z XML) i po niej.
+        opis = "zaliczka" if d.korekta and d.korekta.rodzaj_korygowanej == "ZAL" else "pozostało do zapłaty"
+        return self._akapit(
+            c, x0, y - 1.5 * mm,
+            f"{opis} przed korektą: {_kwota(przed)} PLN, po korekcie: {_kwota(przed + d.brutto)} PLN",
+            _ZWYKLA, 8, _PRAWY - x0, 3.7 * mm)
 
     def _ksef(self) -> None:
         c = self.c
@@ -769,6 +798,8 @@ class _Uklad:
         y = self._podmioty(y - 14 * mm)
         if self.dane.korekta is not None:
             y = self._dane_korekty(y - 10 * mm)
+        if self.dane.rozliczone_zaliczki:
+            y = self._zaliczki_rozliczone(y - 10 * mm)
         y = self._tabela(y - 11 * mm) - 10 * mm
         robocze = canvas.Canvas(BytesIO(), pagesize=A4, initialFontName=_ZWYKLA)
         if self._podsumowanie(robocze, y) < _GORA_STREFY_KSEF:

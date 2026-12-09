@@ -1,0 +1,167 @@
+"""Ekran „Faktura zaliczkowa i rozliczeniowa” (ZAL i ROZ), tylko tor KPiR.
+
+Wystawienie idzie przez ten sam adapter co strona i CLI (`klienci.polecenia
+.wystaw_zaliczke_z_formularza`), w wątku roboczym. Ekran nie zna kwot (`Decimal`
+zakazany w `gui/`): przekazuje napisy formularza, a parsowanie i odmowę robi usługa.
+Odmowa dla spółki pada w adapterze, PRZED numeracją.
+"""
+
+from __future__ import annotations
+
+from PySide6.QtWidgets import (
+    QComboBox,
+    QFormLayout,
+    QLabel,
+    QLineEdit,
+    QMessageBox,
+    QPushButton,
+    QVBoxLayout,
+    QWidget,
+)
+
+from datetime import date
+
+from eliczydlo.core.config import Konfiguracja
+from eliczydlo.gui import polecenia
+from eliczydlo.gui.dialogi import PowlokaEkranu, pokaz_blad_domenowy
+from eliczydlo.gui.powloka import naglowek_ekranu
+from eliczydlo.gui.stan_aplikacji import StanAplikacji
+from eliczydlo.gui.watek_bazy import WatekBazy
+
+_POL_WYSTAW = "faktury_zaliczkowe_wystaw"
+
+
+class EkranFakturyZaliczkowej(QWidget):
+    def __init__(self, cfg: Konfiguracja, watek: WatekBazy, stan: StanAplikacji, parent=None) -> None:
+        super().__init__(parent)
+        self._cfg = cfg
+        self._watek = watek
+        self._stan = stan
+        self._kontekst = PowlokaEkranu(self, watek, cfg.firma_nip, self._podmiot_zmieniony)
+
+        self._naglowek = naglowek_ekranu("Księgowość — Faktura zaliczkowa i rozliczeniowa")
+
+        self._rodzaj = QComboBox()
+        self._rodzaj.addItem("Faktura zaliczkowa (ZAL)", "ZAL")
+        self._rodzaj.addItem("Faktura rozliczeniowa (ROZ)", "ROZ")
+        self._nip = QLineEdit()
+        self._nazwa = QLineEdit()
+        self._adres_l1 = QLineEdit()
+        self._adres_l2 = QLineEdit()
+        self._sprzedawca_l1 = QLineEdit()
+        self._sprzedawca_l2 = QLineEdit()
+        self._miejsce = QLineEdit()
+        self._data_wystawienia = QLineEdit()
+        self._data_wystawienia.setPlaceholderText("RRRR-MM-DD")
+        self._data_sprzedazy = QLineEdit()
+        self._data_sprzedazy.setPlaceholderText("RRRR-MM-DD (puste = data wystawienia)")
+        self._pozycja_nazwa = QLineEdit()
+        self._pozycja_ilosc = QLineEdit("1")
+        self._pozycja_jm = QLineEdit("szt")
+        self._pozycja_cena = QLineEdit()
+        self._pozycja_stawka = QLineEdit("23")
+        self._kwota_zaplaty = QLineEdit()
+        self._stawka_zaliczki = QLineEdit()
+        self._data_otrzymania = QLineEdit()
+        self._data_otrzymania.setPlaceholderText("RRRR-MM-DD")
+        self._zaliczki = QLineEdit()
+        self._zaliczki.setPlaceholderText("numery ZAL po przecinku, np. ZAL/2026/1 (tylko ROZ)")
+
+        formularz = QFormLayout()
+        formularz.addRow("Rodzaj", self._rodzaj)
+        formularz.addRow("NIP nabywcy", self._nip)
+        formularz.addRow("Nazwa nabywcy", self._nazwa)
+        formularz.addRow("Adres nabywcy, linia 1", self._adres_l1)
+        formularz.addRow("Adres nabywcy, linia 2", self._adres_l2)
+        formularz.addRow("Adres sprzedawcy, linia 1", self._sprzedawca_l1)
+        formularz.addRow("Adres sprzedawcy, linia 2", self._sprzedawca_l2)
+        formularz.addRow("Miejsce wystawienia", self._miejsce)
+        formularz.addRow("Data wystawienia", self._data_wystawienia)
+        formularz.addRow("Data sprzedaży", self._data_sprzedazy)
+        formularz.addRow("Nazwa usługi lub towaru", self._pozycja_nazwa)
+        formularz.addRow("Ilość", self._pozycja_ilosc)
+        formularz.addRow("Jednostka miary", self._pozycja_jm)
+        formularz.addRow("Cena netto zamówienia", self._pozycja_cena)
+        formularz.addRow("Stawka VAT", self._pozycja_stawka)
+        formularz.addRow("Kwota otrzymanej zapłaty brutto (ZAL)", self._kwota_zaplaty)
+        formularz.addRow("Stawka VAT zaliczki (ZAL)", self._stawka_zaliczki)
+        formularz.addRow("Data otrzymania zapłaty (ZAL)", self._data_otrzymania)
+        formularz.addRow("Zaliczki do rozliczenia (ROZ)", self._zaliczki)
+
+        self._przycisk_wystaw = QPushButton("Wystaw dokument")
+        self._przycisk_wystaw.clicked.connect(self._wystaw)
+        self._komunikat = QLabel("")
+        self._komunikat.setWordWrap(True)
+
+        uklad = QVBoxLayout(self)
+        uklad.addWidget(self._naglowek)
+        uklad.addLayout(formularz)
+        uklad.addWidget(self._przycisk_wystaw)
+        uklad.addWidget(self._komunikat)
+        uklad.addStretch(1)
+
+        self._watek.wynik_gotowy.connect(self._wynik_gotowy)
+        router = self._watek.router_bledow
+        router.zarejestruj(_POL_WYSTAW, self._blad)
+
+    def _podmiot_zmieniony(self, entity_id: str) -> None:
+        self._komunikat.setText("")
+
+    def _wystaw(self) -> None:
+        rodzaj = self._rodzaj.currentData()
+        pozycje = [
+            {
+                "nazwa": self._pozycja_nazwa.text(),
+                "ilosc": self._pozycja_ilosc.text(),
+                "jm": self._pozycja_jm.text(),
+                "cena_netto": self._pozycja_cena.text(),
+                "stawka_vat": self._pozycja_stawka.text(),
+                "zalacznik_15": False,
+            }
+        ]
+        pola = {
+            "data_wystawienia": self._data_wystawienia.text(),
+            "data_sprzedazy": self._data_sprzedazy.text() or self._data_wystawienia.text(),
+            "miejsce_wystawienia": self._miejsce.text(),
+            "sprzedawca_adres_l1": self._sprzedawca_l1.text(),
+            "sprzedawca_adres_l2": self._sprzedawca_l2.text(),
+            "nabywca_nazwa": self._nazwa.text(),
+            "nabywca_adres_l1": self._adres_l1.text(),
+            "nabywca_adres_l2": self._adres_l2.text(),
+            "tryb_vat": "vat",
+            "usluga_budowlana": False,
+        }
+        self._przycisk_wystaw.setEnabled(False)
+        self._kontekst.wyslij(
+            self._watek,
+            _POL_WYSTAW,
+            polecenia.wystaw_zaliczke_z_formularza,
+            rodzaj=rodzaj,
+            rok=self._rok(),
+            nabywca_nip=self._nip.text(),
+            srodowisko=self._stan.ksef_srodowisko,
+            pola=pola,
+            pozycje=pozycje,
+            kwota_zaplaty=self._kwota_zaplaty.text() or None,
+            stawka=self._stawka_zaliczki.text() or None,
+            data_otrzymania=self._data_otrzymania.text() or None,
+            zaliczki=self._zaliczki.text(),
+            opis=f"Wystawienie {rodzaj}.",
+        )
+
+    def _rok(self) -> int:
+        """Rok z daty wystawienia (ISO), a bez poprawnej daty rok bieżący, nie zero."""
+        try:
+            return date.fromisoformat(self._data_wystawienia.text()).year
+        except ValueError:
+            return date.today().year
+
+    def _wynik_gotowy(self, id_polecenia: object, wynik: object) -> None:
+        if not self._kontekst.przyjmij(id_polecenia):
+            return
+        self._przycisk_wystaw.setEnabled(True)
+        self._komunikat.setText("Dokument wystawiony.")
+
+    def _blad(self, id_polecenia: object, wyjatek: BaseException) -> None:
+        self._przycisk_wystaw.setEnabled(True)
+        pokaz_blad_domenowy(self, wyjatek)

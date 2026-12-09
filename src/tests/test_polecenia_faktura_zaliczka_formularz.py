@@ -1,0 +1,171 @@
+"""Adapter `wystaw_zaliczke_z_formularza` po rebase na main: pola nagłówka
+`waluta`, `nabywca_kod_kraju`, `nabywca_rodzaj_id` są od main wymagane jawnie,
+a tor zaliczek jest krajowy. Adapter podaje PLN/PL/nip sam (brak pola w
+formularzu = faktura krajowa) i ODMAWIA wartości sprzecznych PRZED rezerwacją
+numeru (reguła 5: program nie zgaduje).
+
+Liczby oczekiwane liczone ręcznie ze wzoru z art. 106f ust. 1 pkt 3 ustawy o VAT
+(Dz.U. 2026 poz. 1263 — tekst jednolity: „kwotę podatku wyliczoną według wzoru:
+K_P = Z_B × S_P / (100 + S_P), gdzie: K_P – oznacza kwotę podatku, Z_B – oznacza
+kwotę otrzymanej całości lub części zapłaty, S_P – oznacza stawkę podatku"):
+K_P = 123,00 × 23 / 123 = 23,00; netto = 123,00 − 23,00 = 100,00; brutto =
+Z_B = 123,00. Zaliczka nie jest przychodem (art. 14 ust. 3 pkt 1 ustawy o PIT,
+Dz.U. 2026 poz. 592 — tekst jednolity: „Do przychodów, o których mowa w ust. 1
+i 2, nie zalicza się: 1) pobranych wpłat lub zarachowanych należności na poczet
+dostaw towarów i usług, które zostaną wykonane w następnych okresach
+sprawozdawczych").
+"""
+
+from __future__ import annotations
+
+import sqlite3
+from datetime import date
+from decimal import Decimal
+
+import httpx
+import pytest
+
+from eliczydlo.core import db
+from eliczydlo.core.config import Konfiguracja
+from eliczydlo.klienci import polecenia
+from eliczydlo.klienci.formularze_faktury import BladFormularzaFakturyError
+from eliczydlo.kpir import model as kpir_model
+from tests.conftest import kontekst_testowy, oznacz_podmiot, wstaw_rachunek_wlasny_domyslny
+
+NIP_NABYWCY = "1111111111"
+
+# Formularz strony i okna NIE ma pól z main (waluta, kod kraju, rodzaj
+# identyfikatora) — adapter ma je podać sam dla toru krajowego.
+POLA = {
+    "data_wystawienia": "2026-09-01",
+    "data_sprzedazy": "2026-09-01",
+    "miejsce_wystawienia": "Warszawa",
+    "sprzedawca_adres_l1": "ul. Testowa 1",
+    "sprzedawca_adres_l2": "00-001 Warszawa",
+    "nabywca_nazwa": "Hurtownia Testowa",
+    "nabywca_adres_l1": "ul. Urzędowa 5",
+    "nabywca_adres_l2": "00-002 Testowo",
+    "tryb_vat": "vat",
+    "usluga_budowlana": False,
+}
+POZYCJE = [
+    # Pozycje to OPIS zamówienia (art. 106f ust. 1 pkt 4); sumy liczy się z zaliczki.
+    {"nazwa": "Usługa testowa", "ilosc": "1", "jm": "szt", "cena_netto": "1000,00", "stawka_vat": "23", "zalacznik_15": False}
+]
+
+
+def _klient_bez_sesji_ksef() -> httpx.Client:
+    """Mock odpowiadający WYŁĄCZNIE na białą listę VAT; każde inne żądanie
+    (sesja KSeF) wywala test — dowód, że tryb offline niczego nie wysyła."""
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if "/api/search/nip/" in request.url.path:
+            return httpx.Response(
+                200,
+                json={
+                    "result": {
+                        "requestId": "MOCK-BL-1",
+                        "requestDateTime": "2026-09-01T09:00:00",
+                        "subject": {
+                            "name": "Hurtownia Testowa",
+                            "statusVat": "Czynny",
+                            "workingAddress": "ul. Urzędowa 5, 00-002 Testowo",
+                            "accountNumbers": [],
+                        },
+                    }
+                },
+            )
+        raise AssertionError(f"Tryb offline nie miał prawa dotknąć KSeF: {request.method} {request.url.path}")
+
+    return httpx.Client(transport=httpx.MockTransport(handler))
+
+
+@pytest.fixture
+def conn(tmp_path):
+    polaczenie = db.polacz(tmp_path / "zal-formularz.db")
+    db.migruj(polaczenie)
+    oznacz_podmiot(polaczenie)
+    kpir_model.zapisz_remanent_poczatkowy(
+        polaczenie, rok=2026, data_spisu=date(2026, 7, 14), wartosc=Decimal("0")
+    )
+    wstaw_rachunek_wlasny_domyslny(polaczenie)
+    yield polaczenie
+    polaczenie.close()
+
+
+@pytest.fixture
+def cfg(tmp_path) -> Konfiguracja:
+    return Konfiguracja(
+        katalog_glowny=tmp_path,
+        dane_surowe={
+            "baza": {"migracja_przy_starcie": True},
+            "harmonogram": {"system": "schtasks"},
+            "firma": {"nip": "1122003017", "nazwa": "kowalski.example Jan Kowalski", "forma_prawna": "jdg"},
+            "dzialalnosc": {"data_rozpoczecia": date(2026, 7, 14)},
+            "sciezki": {"biezace": "biezace", "eksport": "eksport"},
+            "sekrety": {"zrodlo": "dpapi", "katalog": str(tmp_path / "sekrety-nieistniejace")},
+            "ksef": {
+                "srodowisko_domyslne": "test",
+                "srodowiska": {"test": {"base_url": "https://mock-ksef.test/api/v2"}},
+            },
+            "podatki": {"nip_pracodawcow": []},
+        },
+    )
+
+
+def _wystaw_zal(cfg, conn, pola: dict):
+    with _klient_bez_sesji_ksef() as klient:
+        return polecenia.wystaw_zaliczke_z_formularza(
+            cfg,
+            conn,
+            kontekst=kontekst_testowy("zaliczka z formularza"),
+            rodzaj="ZAL",
+            rok=2026,
+            nabywca_nip=NIP_NABYWCY,
+            srodowisko="test",
+            pola=pola,
+            pozycje=POZYCJE,
+            kwota_zaplaty="123,00",
+            stawka="23",
+            data_otrzymania="2026-09-01",
+            tryb="offline",
+            http=klient,
+        )
+
+
+def test_zaliczka_krajowa_z_formularza_bez_pol_main_wystawia_sie_z_jawnymi_polami(cfg, conn):
+    """Formularz strony i okna nie ma pól z main: adapter podaje PLN/PL/nip
+    sam i zaliczka krajowa wystawia się w serii ZAL z kwotami zaliczki
+    (K_P = 123,00 × 23 / 123 = 23,00; netto 100,00; brutto 123,00)."""
+    wynik = _wystaw_zal(cfg, conn, dict(POLA))
+
+    assert wynik.wystawienie.status == "offline"
+    wiersz = conn.execute(
+        "SELECT numer, seria, netto, vat, brutto, waluta, nabywca_kod_kraju, nabywca_rodzaj_id"
+        "  FROM faktura_sprzedazy WHERE id = ?",
+        (wynik.wystawienie.faktura_id,),
+    ).fetchone()
+    # `uslugi.faktury` ustawia `row_factory = sqlite3.Row`: porównanie przez tuple.
+    assert tuple(wiersz) == ("ZAL/2026/1", "ZAL", "100.00", "23.00", "123.00", "PLN", "PL", "nip")
+    # Zaliczka nie jest przychodem (art. 14 ust. 3 pkt 1 ustawy o PIT): faktura
+    # NIE dostaje wpisu KPiR — jedyny wiersz w księdze to remanent początkowy
+    # z fixtury (Lp. 1), stąd asercja po zrodle, nie count(*).
+    assert wynik.kpir_wpis_id is None
+    assert conn.execute(
+        "SELECT count(*) FROM kpir_wpis WHERE zrodlo_typ = 'faktura_sprzedazy' AND zrodlo_id = ?",
+        (wynik.wystawienie.faktura_id,),
+    ).fetchone()[0] == 0
+    assert conn.execute("SELECT count(*) FROM rejestr_vat_sprzedaz").fetchone()[0] == 1
+
+
+@pytest.mark.parametrize(
+    ("pole", "wartosc"),
+    [("waluta", "EUR"), ("nabywca_kod_kraju", "DE"), ("nabywca_rodzaj_id", "vat_ue")],
+)
+def test_pole_sprzeczne_z_torem_krajowym_to_odmowa_przed_numeracja(cfg, conn, pole, wartosc):
+    """Waluta obca albo nabywca zagraniczny nie przechodzą cicho jako PLN/PL/nip:
+    odmowa z kodem pola PRZED rezerwacją numeru, więc w tabeli nie ma wiersza."""
+    pola = {**POLA, pole: wartosc}
+    with pytest.raises(BladFormularzaFakturyError, match="tylko krajowe"):
+        _wystaw_zal(cfg, conn, pola)
+    assert conn.execute("SELECT count(*) FROM faktura_sprzedazy").fetchone()[0] == 0

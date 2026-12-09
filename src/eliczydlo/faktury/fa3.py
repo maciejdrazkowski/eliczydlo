@@ -14,8 +14,8 @@ sekwencje, emitowane tylko dla stawek faktycznie użytych), Zwolnienie
 (P_16..P_23, PMarzy — wszystkie "Nie" dla zwykłej krajowej sprzedaży
 B2B/B2G), RodzajFaktury="VAT" (faktura podstawowa)
 albo "KOR" (faktura korygująca, `DaneFaktury.korekta` — opis wyboru
-struktury wierszy przy `_korekta` niżej). Faktury zaliczkowej program nie
-wystawia."""
+struktury wierszy przy `_korekta` niżej) albo "ZAL" (faktura zaliczkowa,
+`DaneFaktury.zaliczka`)."""
 
 from __future__ import annotations
 
@@ -23,7 +23,7 @@ from datetime import datetime
 
 from lxml import etree
 
-from eliczydlo.faktury.model import _GRUPA_STAWKI, DaneFaktury, Podmiot, prefiks_vat_ue
+from eliczydlo.faktury.model import _GRUPA_STAWKI, DaneFaktury, Podmiot, podsumuj_pozycje, prefiks_vat_ue
 
 _NS_MAIN = "http://crd.gov.pl/wzor/2025/06/25/13775/"
 _NS_ETD = "http://crd.gov.pl/xml/schematy/dziedzinowe/mf/2022/01/05/eD/DefinicjeTypy/"
@@ -83,6 +83,10 @@ def _numer_rachunku_do_xml(iban: str) -> str:
     return "".join(znak for znak in iban if not znak.isspace()).replace("-", "").upper()
 
 
+#: `TypKorekty`-owy rodzaj korygowanej faktury → `RodzajFaktury` w FA(3).
+_RODZAJ_KOREKTY: dict[str, str] = {"VAT": "KOR", "ZAL": "KOR_ZAL", "ROZ": "KOR_ROZ"}
+
+
 def _korekta(fa: etree._Element, dane: DaneFaktury) -> None:
     """Sekwencja korekty w `Fa`, zaraz po `RodzajFaktury` — kolejność
     wprost z `xsd:sequence` elementu `Fa` w `schemat_FA(3)_v1-0E.xsd`:
@@ -130,6 +134,11 @@ def _korekta(fa: etree._Element, dane: DaneFaktury) -> None:
     _el(dane_kor, "NrFaKorygowanej", korekta.numer_korygowanej)
     _el(dane_kor, "NrKSeF", "1")
     _el(dane_kor, "NrKSeFFaKorygowanej", korekta.nr_ksef_korygowanej)
+    # `P_15ZK` stoi w sekwencji KOR za `DaneFaKorygowanej` (XSD, grupa z `P_15ZK`),
+    # przed `FakturaZaliczkowa`. Tylko KOR_ZAL i KOR_ROZ; dla KOR (FV) brak elementu.
+    kwota_przed = dane.kwota_przed_korekty
+    if kwota_przed is not None:
+        _el(fa, "P_15ZK", str(kwota_przed))
 
 
 def buduj_fa3(dane: DaneFaktury, data_wytworzenia: datetime | None = None) -> bytes:
@@ -213,13 +222,29 @@ def buduj_fa3(dane: DaneFaktury, data_wytworzenia: datetime | None = None) -> by
     pmarzy = etree.SubElement(adnotacje, "PMarzy")
     _el(pmarzy, "P_PMarzyN", "1")  # procedura marży: nie
 
-    if dane.korekta is None:
-        _el(fa, "RodzajFaktury", "VAT")  # faktura podstawowa
-    else:
-        _el(fa, "RodzajFaktury", "KOR")  # faktura korygująca
+    if dane.korekta is not None:
+        # Faktura korygująca: KOR, KOR_ZAL (korekta zaliczki) albo KOR_ROZ (korekta rozliczenia).
+        _el(fa, "RodzajFaktury", _RODZAJ_KOREKTY[dane.korekta.rodzaj_korygowanej])
         _korekta(fa, dane)
+        if dane.rozliczone_zaliczki:
+            # KOR_ROZ: zaliczki zostają te same, `FakturaZaliczkowa` za `P_15ZK`, przed `FaWiersz`.
+            _faktura_zaliczkowa(fa, dane)
+    elif dane.zaliczka is not None:
+        # Faktura zaliczkowa (art. 106b ust. 1 pkt 4 ustawy o VAT): P_13_x i P_14_x
+        # to kwoty zaliczki, P_15 to zapłacona kwota, pozycje to zamówienie.
+        _el(fa, "RodzajFaktury", "ZAL")
+    elif dane.rozliczone_zaliczki:
+        # Faktura rozliczeniowa (art. 106f ust. 3): sumy pomniejszone o zaliczki,
+        # numery zaliczek w `FakturaZaliczkowa` przed `FaWiersz`.
+        _el(fa, "RodzajFaktury", "ROZ")
+        _faktura_zaliczkowa(fa, dane)
+    else:
+        _el(fa, "RodzajFaktury", "VAT")  # faktura podstawowa
 
-    for lp, pozycja in enumerate(dane.pozycje, start=1):
+    # Faktura zaliczkowa nie ma `FaWiersz`: jej pozycje to zamówienie w `Zamowienie`
+    # (art. 106f ust. 1 pkt 4), dopisane na końcu, za `Platnosc`.
+    pozycje_faktury = () if dane.zaliczka is not None else dane.pozycje
+    for lp, pozycja in enumerate(pozycje_faktury, start=1):
         wiersz = etree.SubElement(fa, "FaWiersz")
         _el(wiersz, "NrWierszaFa", str(lp))
         _el(wiersz, "P_7", pozycja.nazwa)
@@ -276,4 +301,44 @@ def buduj_fa3(dane: DaneFaktury, data_wytworzenia: datetime | None = None) -> by
             if dane.rachunek_bank:
                 _el(rachunek_bankowy, "NazwaBanku", dane.rachunek_bank)
 
+    if dane.zaliczka is not None:
+        _zamowienie(fa, dane)
+
     return etree.tostring(root, xml_declaration=True, encoding="UTF-8")
+
+
+def _faktura_zaliczkowa(fa: etree._Element, dane: DaneFaktury) -> None:
+    """Numery faktur zaliczkowych rozliczanych fakturą ROZ (art. 106f ust. 3 i 4
+    ustawy o VAT). Zaliczka w KSeF jest wskazana numerem KSeF; poza KSeF
+    znacznikiem `NrKSeFZN` i numerem faktury. `FakturaZaliczkowa` stoi w
+    `xsd:sequence` elementu `Fa` przed `FaWiersz`."""
+    for rozliczana in dane.rozliczone_zaliczki:
+        fz = etree.SubElement(fa, "FakturaZaliczkowa")
+        if rozliczana.nr_ksef is not None:
+            _el(fz, "NrKSeFFaZaliczkowej", rozliczana.nr_ksef)
+        else:
+            _el(fz, "NrKSeFZN", "1")
+            _el(fz, "NrFaZaliczkowej", rozliczana.numer)
+
+
+def _zamowienie(fa: etree._Element, dane: DaneFaktury) -> None:
+    """Zamówienie faktury zaliczkowej (`Fa/Zamowienie`, art. 106f ust. 1 pkt 4).
+    `WartoscZamowienia` to wartość z uwzględnieniem kwoty podatku, a każdy wiersz
+    podaje netto i podatek osobno. Kolejność elementów wg `xsd:sequence` w schemie."""
+    zamowienie = etree.SubElement(fa, "Zamowienie")
+    # Wiersze `stan_przed` (korekta ZAL) nie wchodzą do wartości zamówienia po korekcie.
+    po_korekcie = tuple(p for p in dane.pozycje if not p.stan_przed)
+    _el(zamowienie, "WartoscZamowienia", str(podsumuj_pozycje(po_korekcie).brutto))
+    for lp, pozycja in enumerate(dane.pozycje, start=1):
+        wiersz = etree.SubElement(zamowienie, "ZamowienieWiersz")
+        _el(wiersz, "NrWierszaZam", str(lp))
+        _el(wiersz, "P_7Z", pozycja.nazwa)
+        _el(wiersz, "P_8AZ", pozycja.jm)
+        _el(wiersz, "P_8BZ", str(pozycja.ilosc))
+        _el(wiersz, "P_9AZ", str(pozycja.cena_netto))
+        _el(wiersz, "P_11NettoZ", str(pozycja.wartosc_netto))
+        _el(wiersz, "P_11VatZ", str(pozycja.kwota_vat))
+        _el(wiersz, "P_12Z", _kod_stawki_linii(pozycja.stawka_vat))
+        if pozycja.stan_przed:
+            # Ostatni element `ZamowienieWiersz` w schemie (po `P_12Z`), jak `StanPrzed` w `FaWiersz`.
+            _el(wiersz, "StanPrzedZ", "1")

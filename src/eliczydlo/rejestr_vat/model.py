@@ -22,6 +22,7 @@ from typing import Literal
 
 from eliczydlo.core.transakcja import transakcja
 from eliczydlo.faktury.model import przelicz_na_pln
+from eliczydlo.faktury import odtworz as faktury_odtworz
 from eliczydlo.kpir.model import NAZWA_SPRZEDAWCY_TESTOWEGO
 from eliczydlo.podatki.momenty import data_obowiazku_vat, dzien_w_polsce, okres_miesieczny
 
@@ -153,19 +154,36 @@ def zasilanie_sprzedaz(
             (faktura_sprzedazy_id,),
         ).fetchall()
 
-        # Faktura korygująca (seria FK, migracja 0041) ma wiersze „przed" i
-        # „po" — do rejestru idzie RÓŻNICA, czyli wiersz `stan_przed` ze
-        # znakiem minus. Tak samo liczy P_13_x/P_14_x w XML
-        # (`faktury.model.podsumuj_pozycje`), więc rejestr i dokument w KSeF
-        # nie mogą się rozjechać. Faktura podstawowa nie ma takich wierszy.
+        # Rodzaj dokumentu, który niesie kwoty: dla korekty (seria FK) rodzaj korygowanej faktury.
+        rodzaj = faktura["seria"]
+        if rodzaj == "FK":
+            rodzaj = conn.execute(
+                "SELECT seria FROM faktura_sprzedazy WHERE id = ?",
+                (faktura["koryguje_fakture_id"],),
+            ).fetchone()[0]
         sumy: dict[str, tuple[Decimal, Decimal]] = {}
-        for p in pozycje:
-            znak = Decimal("-1") if p["stan_przed"] else Decimal("1")
-            netto, vat = sumy.get(p["stawka_vat"], (Decimal("0"), Decimal("0")))
-            sumy[p["stawka_vat"]] = (
-                netto + znak * _dec(p["wartosc_netto"]),
-                vat + znak * _dec(p["kwota_vat"]),
+        if rodzaj in ("ZAL", "ROZ"):
+            # Faktury zaliczkowe i rozliczeniowe, także ich korekty KOR_ZAL i KOR_ROZ, niosą kwoty
+            # policzone w `faktury.model`: zaliczkę wzorem z art. 106f ust. 1 pkt 3, rozliczenie
+            # proporcją z art. 106f ust. 3 (przykład 14 broszury FA(3)). Biorę je z dokumentu
+            # odtworzonego z XML, czyli te same liczby co P_13_x/P_14_x, więc rejestr i dokument
+            # nie mogą się rozjechać. Korekta niesie RÓŻNICĘ, którą liczy `faktury.model`.
+            sumy = dict(
+                faktury_odtworz.odtworz_z_bazy(conn, faktura_sprzedazy_id).sumy_per_stawka()
             )
+        else:
+            # Faktura korygująca (seria FK, migracja 0041) ma wiersze „przed" i
+            # „po" — do rejestru idzie RÓŻNICA, czyli wiersz `stan_przed` ze
+            # znakiem minus. Tak samo liczy P_13_x/P_14_x w XML
+            # (`faktury.model.podsumuj_pozycje`), więc rejestr i dokument w KSeF
+            # nie mogą się rozjechać. Faktura podstawowa nie ma takich wierszy.
+            for p in pozycje:
+                znak = Decimal("-1") if p["stan_przed"] else Decimal("1")
+                netto, vat = sumy.get(p["stawka_vat"], (Decimal("0"), Decimal("0")))
+                sumy[p["stawka_vat"]] = (
+                    netto + znak * _dec(p["wartosc_netto"]),
+                    vat + znak * _dec(p["kwota_vat"]),
+                )
 
         # Faktura w walucie obcej: podstawa i VAT w złotych po kursie VAT z faktury,
         # tym samym wzorem co `faktury.model.DaneFaktury.netto_pln_per_stawka` i

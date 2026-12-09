@@ -47,6 +47,7 @@ _ARGUMENTY_POZA_KOLEJKA = frozenset({"client", "http", "klient", "teraz"})
 #: woła tamten adapter.
 _ADAPTERY_WOLANE_PRZEZ_ODPOWIEDNIK: dict[str, str] = {
     "wystaw_fakture": "wystaw_fakture_z_formularza",
+    "wystaw_zaliczke_lub_rozliczenie": "wystaw_zaliczke_z_formularza",
 }
 
 

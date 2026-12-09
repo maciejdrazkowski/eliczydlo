@@ -1,0 +1,49 @@
+{% extends "baza.html" %}
+{% from "kartoteki/_pola.html" import pole with context %}
+{% block tytul %}Faktura zaliczkowa i rozliczeniowa{% endblock %}
+{% block podtytul %}<p class="podtytul">Zaliczka (ZAL) przy zapłacie przed wykonaniem usługi i faktura rozliczeniowa (ROZ) z odliczeniem zaliczek. Tylko w KPiR.</p>{% endblock %}
+{% block tresc %}
+<section aria-labelledby="naglowek-wystaw">
+  <div class="karta-naglowek"><h2 id="naglowek-wystaw">Wystaw dokument</h2></div>
+  <p class="przytlumiony">Zaliczka nie jest przychodem (art. 14 ust. 3 pkt 1 PIT), więc nie idzie do KPiR. Faktura rozliczeniowa wnosi do KPiR pełne netto zamówienia, a do rejestru VAT tylko część pozostałą do zapłaty.</p>
+  <form method="post" action="/faktury-zaliczkowe/wystaw" hx-post="/faktury-zaliczkowe/wystaw" hx-target="#zadanie-zaliczkowe" class="nieodwracalne">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <input type="hidden" name="token_operacji" value="{{ token_wystawu }}">
+    <fieldset class="pole wybor-segmenty"><legend>Rodzaj dokumentu</legend>
+      <div class="segmenty-radio">
+        <label><input type="radio" name="rodzaj" value="ZAL" checked><span>Faktura zaliczkowa (ZAL)</span></label>
+        <label><input type="radio" name="rodzaj" value="ROZ"><span>Faktura rozliczeniowa (ROZ)</span></label>
+      </div>
+    </fieldset>
+    <p class="pole"><label for="rok">Rok</label>
+    <input type="number" id="rok" name="rok" value="{{ rok }}" required></p>
+    {{ pole("nabywca_nip", "NIP nabywcy") }}
+    {{ pole("nabywca_nazwa", "Nazwa nabywcy") }}
+    {{ pole("nabywca_adres_l1", "Adres nabywcy, linia 1") }}
+    {{ pole("nabywca_adres_l2", "Adres nabywcy, linia 2") }}
+    {{ pole("sprzedawca_adres_l1", "Adres sprzedawcy, linia 1") }}
+    {{ pole("sprzedawca_adres_l2", "Adres sprzedawcy, linia 2") }}
+    {{ pole("miejsce", "Miejsce wystawienia") }}
+    {{ pole("data_wystawienia", "Data wystawienia", typ="date") }}
+    {{ pole("data_sprzedazy", "Data sprzedaży", typ="date", wymagane=False) }}
+    <p class="pole"><label for="tryb_vat">Tryb VAT</label>
+    <select id="tryb_vat" name="tryb_vat"><option value="vat">VAT</option><option value="zwolniony_113">zwolniony (art. 113)</option></select></p>
+    <h3>Pozycja zamówienia</h3>
+    {{ pole("pozycja_nazwa", "Nazwa usługi lub towaru") }}
+    {{ pole("pozycja_ilosc", "Ilość", wartosc="1", tryb="decimal") }}
+    {{ pole("pozycja_jm", "Jednostka miary", wartosc="szt") }}
+    {{ pole("pozycja_cena_netto", "Cena netto zamówienia", tryb="decimal") }}
+    {{ pole("pozycja_stawka_vat", "Stawka VAT", wartosc="23") }}
+    <h3>Zaliczka (tylko dla ZAL)</h3>
+    {{ pole("kwota_zaplaty", "Kwota otrzymanej zapłaty brutto", wymagane=False, tryb="decimal") }}
+    {{ pole("stawka_zaliczki", "Stawka VAT zaliczki", wymagane=False) }}
+    {{ pole("data_otrzymania", "Data otrzymania zapłaty", typ="date", wymagane=False) }}
+    <h3>Zaliczki do rozliczenia (tylko dla ROZ)</h3>
+    {{ pole("zaliczki", "Numery faktur zaliczkowych po przecinku, np. ZAL/2026/1", wymagane=False) }}
+    <label for="potwierdzenie">Aby potwierdzić, wpisz: <code>WYSLIJ {{ srodowisko|upper }} NIP-NABYWCY</code> (NIP nabywcy bez myślników i spacji)</label>
+    <input type="text" id="potwierdzenie" name="potwierdzenie" required autocomplete="off" autocapitalize="off" spellcheck="false">
+    <button type="submit" class="nieodwracalny">Wystaw i wyślij do KSeF</button>
+  </form>
+  <div id="zadanie-zaliczkowe" aria-live="polite"></div>
+</section>
+{% endblock %}

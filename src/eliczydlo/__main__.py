@@ -48,6 +48,7 @@ if TYPE_CHECKING:
 
     from eliczydlo.core.config import Konfiguracja
     from eliczydlo.core.kontekst import Kontekst
+    from eliczydlo.faktury.model import DaneZaliczki
     from eliczydlo.kpir import model as kpir_model
     from eliczydlo.uslugi.ile_odlozyc import Skladnik as SkladnikIleOdlozyc
     from eliczydlo.uslugi.zaleglosci import Zaleglosci
@@ -2498,6 +2499,147 @@ def _parsuj_korekty_pozycji(wpisy: list[str]) -> dict[int, Decimal]:
             raise ValueError(f"--pozycja: pozycja {lp} podana dwa razy.")
         wynik[lp] = netto
     return wynik
+
+
+def _dodaj_argumenty_zaliczkowe(parser: argparse.ArgumentParser) -> None:
+    """Wspólne argumenty `faktury zaliczka` i `faktury rozliczenie`: nabywca, sprzedawca, pozycje
+    ZAMÓWIENIA i bramka środowiska KSeF, tak jak w `faktury wystaw`."""
+    parser.add_argument("--rok", type=int, required=True)
+    parser.add_argument("--data", default=None, metavar="YYYY-MM-DD", help="data wystawienia, domyślnie dziś")
+    parser.add_argument("--miejsce", required=True, help="miejsce wystawienia (P_1M)")
+    parser.add_argument("--sprzedawca-adres-l1", required=True)
+    parser.add_argument("--sprzedawca-adres-l2", required=True)
+    parser.add_argument("--nip", required=True, help="NIP nabywcy")
+    parser.add_argument("--nazwa", required=True, help="nazwa nabywcy")
+    parser.add_argument("--adres-l1", required=True, help="adres nabywcy, linia 1")
+    parser.add_argument("--adres-l2", required=True, help="adres nabywcy, linia 2")
+    parser.add_argument(
+        "--pozycja",
+        action="append",
+        required=True,
+        metavar="NAZWA:ILOSC:JM:CENA_NETTO:STAWKA_VAT[:ZALACZNIK_15]",
+        help="pozycja ZAMÓWIENIA (art. 106f ust. 1 pkt 4), powtórz --pozycja dla każdej kolejnej",
+    )
+    parser.add_argument("--tryb-vat", required=True, choices=["vat", "zwolniony_113"])
+    parser.add_argument("--tryb", choices=["online", "offline"], default="online")
+    parser.add_argument("--srodowisko", choices=["test", "prod"], default=None, help="środowisko KSeF")
+    parser.add_argument(
+        "--potwierdzam-srodowisko",
+        dest="potwierdzam_srodowisko",
+        action="store_true",
+        help=(
+            "wymagane, gdy jawny --srodowisko odbiega od config.toml "
+            "[ksef].srodowisko_domyslne — jawne potwierdzenie, dokąd pójdzie następna faktura"
+        ),
+    )
+
+
+def _polecenie_faktury_zaliczkowa(args: argparse.Namespace) -> int:
+    """`faktury zaliczka` (ZAL) i `faktury rozliczenie` (ROZ). Ten sam adapter co okno i strona
+    (`klienci.polecenia.wystaw_zaliczke_lub_rozliczenie`). Odmowę dla spółki i kontrolę zestawu
+    robi adapter PRZED rezerwacją numeru, więc tutaj zostaje składanie danych i druk."""
+    from eliczydlo.klienci import formularze_faktury
+    from eliczydlo.klienci import polecenia as klienci_polecenia
+    from eliczydlo.uslugi import faktury as uslugi_faktury
+
+    try:
+        pozycje = _parsuj_pozycje(args.pozycja)
+    except ValueError as e:
+        print(f"BŁĄD: {e}")
+        return 1
+
+    cfg, conn = _otworz_baze(args)
+    kod_odmowy = _wymus_potwierdzenie_srodowiska(cfg, args)
+    if kod_odmowy is not None:
+        conn.close()
+        return kod_odmowy
+
+    zaliczka: "DaneZaliczki | None" = None
+    zaliczki_ids: tuple[int, ...] = ()
+    try:
+        data_wystawienia = date.fromisoformat(args.data) if args.data else date.today()
+        data_sprzedazy = data_wystawienia
+        if args.faktury_polecenie == "zaliczka":
+            # Data sprzedaży zaliczki to data otrzymania zapłaty (P_6), nie wystawienia.
+            data_sprzedazy = (
+                date.fromisoformat(args.data_otrzymania) if args.data_otrzymania else data_wystawienia
+            )
+            zaliczka = uslugi_faktury.zaliczka_z_napisow(args.kwota_zaplaty, args.stawka, data_sprzedazy.isoformat())
+        else:
+            ids: list[int] = []
+            for numer in args.zaliczka:
+                id_zaliczki = uslugi_faktury.faktura_po_numerze(conn, numer)
+                if id_zaliczki is None:
+                    raise FakturyError(f"Nie ma faktury zaliczkowej {numer}.", kod="faktury.zaliczka_nieznana")
+                ids.append(id_zaliczki)
+            zaliczki_ids = tuple(ids)
+        sprzedawca_nip, sprzedawca_nazwa = formularze_faktury.sprzedawca_z_konfiguracji(cfg)
+        zbuduj_dane = formularze_faktury.przygotuj_dane_faktury(
+            formularze_faktury.PolaFaktury(
+                data_wystawienia=data_wystawienia,
+                data_sprzedazy=data_sprzedazy,
+                miejsce_wystawienia=args.miejsce,
+                sprzedawca_nip=sprzedawca_nip,
+                sprzedawca_nazwa=sprzedawca_nazwa,
+                sprzedawca_adres_l1=args.sprzedawca_adres_l1,
+                sprzedawca_adres_l2=args.sprzedawca_adres_l2,
+                nabywca_nip=args.nip,
+                nabywca_nazwa=args.nazwa,
+                nabywca_adres_l1=args.adres_l1,
+                nabywca_adres_l2=args.adres_l2,
+                tryb_vat=args.tryb_vat,
+                usluga_budowlana=False,
+                termin_platnosci=None,
+            ),
+            pozycje,
+        )
+    except (BladFormularzaFakturyError, FakturyError, ValueError) as e:
+        conn.close()
+        print(f"BŁĄD: {e}")
+        return 1
+
+    try:
+        wynik = klienci_polecenia.wystaw_zaliczke_lub_rozliczenie(
+            cfg,
+            conn,
+            zbuduj_dane,
+            kontekst=_kontekst(cfg, f"faktury {args.faktury_polecenie}"),
+            rodzaj="ZAL" if args.faktury_polecenie == "zaliczka" else "ROZ",
+            rok=args.rok,
+            nabywca_nip=args.nip,
+            srodowisko=args.srodowisko,
+            zaliczka=zaliczka,
+            zaliczki_ids=zaliczki_ids,
+            tryb=args.tryb,
+        )
+    except FakturaOdrzuconaError as e:
+        print(f"KSeF ODRZUCIŁ fakturę {e.numer}.")
+        print(f"  powód: {e.powod or 'nie podano'}")
+        print("  Faktura NIE istnieje w KSeF i NIE została zaksięgowana.")
+        conn.close()
+        return 1
+    except FakturyError as e:
+        print(f"BŁĄD: {e}")
+        conn.close()
+        return 1
+
+    _zapisz_slad_srodowiska_cli(
+        cfg, args, opis=f"faktury {args.faktury_polecenie} — jednorazowe środowisko", conn=conn
+    )
+    wystawienie = wynik.wystawienie
+    print(f"Wystawiono fakturę {wystawienie.numer} — status: {wystawienie.status}")
+    if wystawienie.nr_ksef:
+        print(f"  numer KSeF: {wystawienie.nr_ksef}")
+    if wystawienie.sciezka_upo:
+        print(f"  UPO: {wystawienie.sciezka_upo}")
+    print(f"  PDF: {wynik.sciezka_pdf}")
+    print(f"  zasilono rejestr VAT (sprzedaż): rejestr_vat_sprzedaz id={wynik.rejestr_vat_id}")
+    if wynik.kpir_wpis_id is None:
+        print("  KPiR: brak wpisu (zaliczka nie jest przychodem, art. 14 ust. 3 pkt 1 PIT)")
+    else:
+        print(f"  zaksięgowano w KPiR: kpir_wpis id={wynik.kpir_wpis_id}")
+    conn.close()
+    return 0
 
 
 def _polecenie_faktury_koryguj(args: argparse.Namespace) -> int:
@@ -11369,6 +11511,33 @@ def _uruchom(argv: list[str] | None = None) -> int:
         ),
     )
 
+    zaliczka_parser = faktury_sub.add_parser(
+        "zaliczka", help="wystaw fakturę zaliczkową ZAL (zapłata przed wykonaniem; tylko KPiR, JDG)"
+    )
+    _dodaj_argumenty_zaliczkowe(zaliczka_parser)
+    zaliczka_parser.add_argument(
+        "--kwota-zaplaty", required=True, metavar="BRUTTO", help="otrzymana zapłata brutto, np. 1230.00"
+    )
+    zaliczka_parser.add_argument("--stawka", required=True, help="stawka VAT zaliczki, np. 23")
+    zaliczka_parser.add_argument(
+        "--data-otrzymania",
+        default=None,
+        metavar="YYYY-MM-DD",
+        help="data otrzymania zapłaty (moment powstania obowiązku), domyślnie data wystawienia",
+    )
+
+    rozliczenie_parser = faktury_sub.add_parser(
+        "rozliczenie", help="wystaw fakturę rozliczeniową ROZ z odliczeniem zaliczek (tylko KPiR, JDG)"
+    )
+    _dodaj_argumenty_zaliczkowe(rozliczenie_parser)
+    rozliczenie_parser.add_argument(
+        "--zaliczka",
+        action="append",
+        required=True,
+        metavar="NUMER",
+        help="numer wystawionej faktury zaliczkowej, np. ZAL/2026/1; powtórz dla każdej",
+    )
+
     odrzucone_parser = faktury_sub.add_parser(
         "odrzucone",
         help="faktury, których KSeF nie przyjął, i stan ich zastąpienia",
@@ -13412,6 +13581,8 @@ def _uruchom(argv: list[str] | None = None) -> int:
         if args.plan_polecenie == "wznow":
             return _polecenie_faktury_plan_wznow(args)
 
+    if args.polecenie == "faktury" and getattr(args, "faktury_polecenie", None) in ("zaliczka", "rozliczenie"):
+        return _polecenie_faktury_zaliczkowa(args)
 
     if args.polecenie == "faktury" and getattr(args, "faktury_polecenie", None) == "koryguj":
         # Korekta księguje różnicę w KPiR — tor ksiąg rachunkowych korekty

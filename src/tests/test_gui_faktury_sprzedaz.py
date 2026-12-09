@@ -679,7 +679,7 @@ def _zasiej_fakture_bez_ksiag(conn) -> int:
         "UPDATE faktura_sprzedazy SET status = 'wyslana', nr_ksef = ?, "
         "data_wystawienia = '2026-08-25', data_sprzedazy = '2026-08-25', "
         "nabywca_nazwa = 'Gmina Testowa', nabywca_nip = ?, "
-        "tryb_vat = 'zwolniony_113', netto = '1000.00', vat = '0.00', "
+        "tryb_vat = 'zwolniony_113', netto = '1000.00', netto_przychodu = '1000.00', vat = '0.00', "
         "brutto = '1000.00' WHERE id = ?",
         (_KSEF_NUMBER, _NABYWCA_NIP, szkic.id),
     )
