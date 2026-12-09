@@ -9603,11 +9603,11 @@ def _polecenie_place_lista_pozycja(args: argparse.Namespace) -> int:
 
 
 def _polecenie_place_wplata(args: argparse.Namespace) -> int:
-    from eliczydlo.klienci import polecenia
+    from eliczydlo.uslugi import place as uslugi_place
 
     cfg, conn = _otworz_baze(args)
     try:
-        wynik = polecenia.zaplac_skladki_platnika(
+        wynik = uslugi_place.zaplac_skladki_platnika(
             cfg,
             conn,
             kontekst=_kontekst(cfg, "place wplata"),
@@ -9625,11 +9625,11 @@ def _polecenie_place_wplata(args: argparse.Namespace) -> int:
 
 
 def _polecenie_place_nkup(args: argparse.Namespace) -> int:
-    from eliczydlo.klienci import polecenia
+    from eliczydlo.uslugi import place as uslugi_place
 
     cfg, conn = _otworz_baze(args)
     try:
-        roznica_id = polecenia.ujmij_nkup_skladek_spolki(
+        roznica_id = uslugi_place.ujmij_nkup_skladek_spolki(
             cfg,
             conn,
             kontekst=_kontekst(cfg, "place nkup"),
