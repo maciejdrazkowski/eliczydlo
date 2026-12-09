@@ -140,9 +140,14 @@ def test_zaliczka_krajowa_z_formularza_bez_pol_main_wystawia_sie_z_jawnymi_polam
     ).fetchone()
     # `uslugi.faktury` ustawia `row_factory = sqlite3.Row`: porównanie przez tuple.
     assert tuple(wiersz) == ("ZAL/2026/1", "ZAL", "100.00", "23.00", "123.00", "PLN", "PL", "nip")
-    # Zaliczka nie jest przychodem (art. 14 ust. 3 pkt 1 ustawy o PIT): KPiR
-    # dostaje ZERO wpisów, rejestr VAT jeden wiersz z kwotami zaliczki.
-    assert conn.execute("SELECT count(*) FROM kpir_wpis").fetchone()[0] == 0
+    # Zaliczka nie jest przychodem (art. 14 ust. 3 pkt 1 ustawy o PIT): faktura
+    # NIE dostaje wpisu KPiR — jedyny wiersz w księdze to remanent początkowy
+    # z fixtury (Lp. 1), stąd asercja po zrodle, nie count(*).
+    assert wynik.kpir_wpis_id is None
+    assert conn.execute(
+        "SELECT count(*) FROM kpir_wpis WHERE zrodlo_typ = 'faktura_sprzedazy' AND zrodlo_id = ?",
+        (wynik.wystawienie.faktura_id,),
+    ).fetchone()[0] == 0
     assert conn.execute("SELECT count(*) FROM rejestr_vat_sprzedaz").fetchone()[0] == 1
 
 
