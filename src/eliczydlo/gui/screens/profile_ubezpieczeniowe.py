@@ -137,13 +137,17 @@ _ZDANIE_PO_ZMIANIE_PODMIOTU = (
     "ubezpieczeniowe nowego podmiotu."
 )
 
+#: Rola „pracownik" kryje każdą osobę zgłaszaną przez płatnika (pracownik,
+#: zleceniobiorca, członek zarządu z powołania) — rodzaj stosunku niesie
+#: `umowa_placowa.rodzaj`, nie rola (migracja 0073). Etykieta „Pracownik"
+#: kłamałaby o zleceniobiorcy i nieodpłatnym zarządzie.
 #: Cztery zbiory zamknięte `podatki.ubezpieczenie.{ROLE,PODSTAWY_
 #: ZDROWOTNEJ,SKLADKI,RODZAJE_ULG}` — (wartość zapisywana, etykieta).
 #: `kod_tytulu` CELOWO nie jest tutaj (patrz docstring modułu).
 _ROLE: tuple[tuple[str, str], ...] = (
     ("wlasciciel", "Właściciel"),
     ("osoba_wspolpracujaca", "Osoba współpracująca"),
-    ("pracownik", "Pracownik"),
+    ("pracownik", "Osoba zgłaszana przez płatnika"),
 )
 _PODSTAWY_ZDROWOTNEJ: tuple[tuple[str, str], ...] = (
     ("dochod", "Dochód"),
