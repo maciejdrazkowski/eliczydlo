@@ -11,6 +11,14 @@ minął:
 - tor KPiR: złożenie ZUS DRA (rejestr złożeń, kanał `zus_dra`), wpłata
   składki zdrowotnej, wpłata zaliczki PIT-36L, od roku 2026 także złożenie
   rocznego zeznania PIT-36L (niżej);
+- tor ksiąg: złożenie ZUS DRA i RCA za każdy miesiąc, w którym kartoteka
+  płacowa ma kogoś do zgłoszenia (`place.kartoteka.czy_platnik_skladek`) —
+  dzień terminu według formy prawnej płatnika (`uslugi.zus
+  .regula_dra_terminu`: 15. osoba prawna, 20. pozostałe), nie według
+  rodzaju księgi; podmiot bez osób zgłoszonych nie jest płatnikiem
+  składek (art. 4 pkt 2 u.s.u.s.) i pozycji nie dostaje. Wpłata składek
+  płatnika (IX.02) nie jest tu sprawdzana, bo baza nie ma jeszcze rejestru
+  wpłat płatnika;
 - oba tory: złożenie JPK_V7M i wpłata VAT — wyłącznie za okresy, w których
   profil podatkowy (`podatki.profil`) mówi „czynny”.
 
@@ -78,8 +86,9 @@ cały kwartał, do 25. dnia miesiąca po kwartale (art. 103 ust. 2 ustawy o VAT,
 P_51 deklaracji kwartalnej (`jpk.dane.zbierz_kwartal`) sprawdzana jest
 za ostatni miesiąc kwartału; miesiące 1 i 2 wpłaty nie mają.
 
-Spółka: sprawdzany jest tylko JPK_V7M i VAT. Zaliczki CIT ten moduł
-jeszcze nie sprawdza (miesiące zaliczek zależą od kartoteki CIT)."""
+Spółka: JPK_V7M i VAT, złożenie DRA i RCA za miesiące z osobami zgłoszonymi
+(wyżej). Zaliczki CIT ten moduł jeszcze nie sprawdza (miesiące zaliczek
+zależą od kartoteki podatkowej)."""
 
 from __future__ import annotations
 
@@ -92,11 +101,13 @@ from eliczydlo.bledy import PodatkiError, nazwa_bledu
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core.kwoty import formatuj_kwote
 from eliczydlo.jpk import dane as jpk_dane
+from eliczydlo.place import kartoteka as place_kartoteka
 from eliczydlo.podatki import profil as podatki_profil
 from eliczydlo.podatki import wplaty
 from eliczydlo.terminarz import model as terminarz_model
 from eliczydlo.uslugi import ksiegi_dokumenty as uslugi_ksiegi_dokumenty
 from eliczydlo.uslugi import podatki as uslugi_podatki
+from eliczydlo.uslugi import zus as uslugi_zus
 from eliczydlo.zlozenia.model import (
     WARUNEK_DRA,
     WARUNEK_JPK,
@@ -430,6 +441,36 @@ def zaleglosci(
                     "złożone poza programem: python -m eliczydlo zlozenia dodaj "
                     f"--kanal inny --rodzaj PIT-36L --okres {rok} "
                     "--zlozono <data z UPO>",
+                )
+            )
+
+    else:
+        # Tor ksiąg: deklaracja rozliczeniowa PŁATNIKA składek. Dzień
+        # terminu bierze z formy prawnej podmiotu (art. 47 ust. 1 u.s.u.s.:
+        # 15. osoba prawna, 20. pozostałe), nie z rodzaju księgi — patrz
+        # `uslugi.zus.regula_dra_terminu`. Pozycja tylko za miesiące, w
+        # których kartoteka płacowa ma kogoś do zgłoszenia: bez nich podmiot
+        # nie jest płatnikiem (art. 4 pkt 2 u.s.u.s.) i żadnej deklaracji nie
+        # składa, więc milczenie jest tu prawdą, a nie zgadywaniem. Wpłata
+        # składek (IX.02) nie jest sprawdzana, bo rejestru wpłat płatnika
+        # w bazie jeszcze nie ma.
+        for okres, termin in terminarz_model.wystapienia(
+            start, wczoraj, uslugi_zus.regula_dra_terminu(cfg)
+        ):
+            if not place_kartoteka.czy_platnik_skladek(conn, okres):
+                continue
+            if zlozono_warunkiem(conn, WARUNEK_DRA, okres):
+                continue
+            pozycje.append(
+                _pozycja(
+                    "ZUS DRA",
+                    "złożenie",
+                    okres,
+                    termin,
+                    dzisiaj,
+                    "python -m eliczydlo zlozenia dodaj --kanal zus_dra "
+                    f"--rodzaj 'ZUS DRA' --okres {okres} "
+                    "--zlozono <data z potwierdzenia>",
                 )
             )
 

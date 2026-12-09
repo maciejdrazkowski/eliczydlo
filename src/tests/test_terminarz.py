@@ -11,6 +11,7 @@ from datetime import date
 import pytest
 
 from eliczydlo.terminarz import Termin, najblizsze, przesun_na_dzien_roboczy, swieta_ustawowe, wielkanoc
+from eliczydlo.terminarz import model as terminarz_model
 
 
 @pytest.mark.parametrize(
@@ -148,3 +149,64 @@ def test_najblizsze_grudzien_2027_przesuwa_termin_25_dnia_przez_swieta():
     terminy = najblizsze(date(2027, 12, 15))
     termin_25 = next(t for t in terminy if t.data_ustawowa == date(2027, 12, 25))
     assert termin_25.data == date(2027, 12, 27)
+
+
+# --- DRA i RCA płatnika z osobowością prawną (art. 47 ust. 1 pkt 3) ---------
+
+
+def test_regula_dra_osoby_prawnej_ma_dzien_15_i_opis_o_dra():
+    # art. 47 ust. 1 pkt 3 ustawy o systemie ubezpieczeń społecznych
+    # (t.j. Dz.U. 2026 poz. 1474, sprawdzone w ELI; wcześniejszy tekst
+    # jednolity poz. 199 wygasł 8.11.2026), dosłownie: „do 15 dnia
+    # następnego miesiąca – dla płatników składek posiadających osobowość
+    # prawną”. Pkt 4 — „do 20 dnia następnego miesiąca – dla pozostałych
+    # płatników składek” — to `REGULA_DRA` na dzień 20.
+    dzien, opis = terminarz_model.REGULA_DRA_OSOBY_PRAWNEJ
+    assert dzien == 15
+    assert "DRA" in opis
+
+
+def test_wystapienia_dra_osoby_prawnej_grudzien_2026_i_styczen_2027():
+    # Termin za 2026-11: 15.12.2026 — grudzień 2026 zaczyna się we wtorek,
+    # więc 15.12 to wtorek, dzień roboczy, bez przesunięcia. Termin za
+    # 2026-12: 15.01.2027 — styczeń 2027 zaczyna się w piątek, więc 15.01
+    # to piątek, także bez przesunięcia.
+    slownik = dict(
+        terminarz_model.wystapienia(
+            date(2026, 11, 1),
+            date(2027, 1, 15),
+            terminarz_model.REGULA_DRA_OSOBY_PRAWNEJ,
+        )
+    )
+    assert slownik["2026-11"].data == date(2026, 12, 15)
+    assert slownik["2026-11"].data_ustawowa == date(2026, 12, 15)
+    assert slownik["2026-12"].data == date(2027, 1, 15)
+    assert slownik["2026-12"].data_ustawowa == date(2027, 1, 15)
+
+
+def test_wystapienia_dra_osoby_prawnej_niedziela_przesuwa_na_poniedzialek():
+    # 15.11.2026 wypada w niedzielę (listopad 2026 zaczyna się w niedzielę).
+    # Art. 12 § 5 Ordynacji podatkowej, stosowany do składek przez art. 31
+    # i art. 32 ust. 1 u.s.u.s., przesuwa termin na poniedziałek 16.11.2026.
+    wystapienia = terminarz_model.wystapienia(
+        date(2026, 10, 1),
+        date(2026, 11, 16),
+        terminarz_model.REGULA_DRA_OSOBY_PRAWNEJ,
+    )
+    okres, termin = wystapienia[-1]
+    assert okres == "2026-10"
+    assert termin.data == date(2026, 11, 16)
+    assert termin.data_ustawowa == date(2026, 11, 15)
+
+
+def test_najblizsze_dra_osoby_prawnej_od_siodmego_grudnia_2026():
+    # Od 2026-12-07 najbliższy termin reguły 15-dniowej to 15.12.2026 — DRA
+    # za listopad; termin za grudzień (15.01.2027) jest dopiero następny.
+    terminy = najblizsze(
+        date(2026, 12, 7),
+        reguly_cykliczne=(terminarz_model.REGULA_DRA_OSOBY_PRAWNEJ,),
+        terminy_jednorazowe=(),
+    )
+    assert [(t.data, t.data_ustawowa) for t in terminy] == [
+        (date(2026, 12, 15), date(2026, 12, 15))
+    ]

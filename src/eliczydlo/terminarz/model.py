@@ -67,6 +67,25 @@ REGULA_DRA: tuple[int, str] = (
     20,
     "ZUS DRA i składka zdrowotna za poprzedni miesiąc",
 )
+#: (dzień miesiąca, opis) — ZUS DRA i RCA płatnika z OSOBOWOŚCIĄ PRAWNĄ:
+#: art. 47 ust. 1 pkt 3 ustawy o systemie ubezpieczeń społecznych (t.j.
+#: Dz.U. 2026 poz. 1474, sprawdzone w ELI; wcześniejszy tekst jednolity
+#: poz. 199 wygasł 8.11.2026): deklarację rozliczeniową, imienne raporty
+#: i składki przesyła się „do 15 dnia następnego miesiąca – dla płatników
+#: składek posiadających osobowość prawną”; pkt 4 (dzień 20., jak
+#: w `REGULA_DRA` wyżej) obejmuje pozostałych płatników. Przesunięcie na
+#: dzień roboczy to ta sama reguła art. 12 § 5 Ordynacji podatkowej co przy
+#: `REGULA_DRA` (komentarz tam).
+#:
+#: TO STAŁA KATALOGU, nie wybór: dzień wyłania się z OSOBOWOŚCI PRAWNEJ
+#: płatnika, a nie z tego, jaką księgę prowadzi — działalność gospodarcza
+#: prowadząca pełne księgi rachunkowe nadal składa do 20., spółka z o.o.
+#: do 15. Tego wyboru tu nie ma, bo ten moduł nie pyta o cechy podmiotu;
+#: dobór reguły robi warstwa usług (`uslugi.zus.regula_dra_terminu`).
+REGULA_DRA_OSOBY_PRAWNEJ: tuple[int, str] = (
+    15,
+    "ZUS DRA i RCA za poprzedni miesiąc",
+)
 
 #: (dzień miesiąca, opis) — zaliczka PIT-36L, art. 44 ust. 6 ustawy o PIT.
 #: Miesięcznej deklaracji nie ma, obowiązkiem jest sama wpłata.
