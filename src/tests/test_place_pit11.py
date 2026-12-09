@@ -22,11 +22,12 @@ import eliczydlo
 from eliczydlo.bledy import NieprawidloweDaneError
 from eliczydlo.core import db
 from eliczydlo.core.config import Konfiguracja
+from eliczydlo.place import kartoteka
 from eliczydlo.podatki import pit11 as podatki_pit11
 from eliczydlo.podatki import urzedy
 from eliczydlo.uslugi import place as uslugi_place
 from tests.conftest import NIP_TESTOWY, oznacz_podmiot
-from tests.test_place_lista import PESEL_PRACOWNIK, _lista, _stopa, _umowa
+from tests.test_place_lista import PESEL_PRACOWNIK, PESEL_ZLECENIUSZ, _lista, _stopa, _umowa
 
 NS = "{" + podatki_pit11.NS + "}"
 KATALOG_XSD = Path(eliczydlo.__file__).resolve().parent / "core" / "schematy_xsd"
@@ -204,6 +205,107 @@ def test_wystaw_z_adresem_zapisuje_plik_i_rejestr_bez_pesel(tmp_path, conn, kont
     with pytest.raises(NieprawidloweDaneError) as blad:
         uslugi_place.wystaw_pit11(cfg, conn, kontekst=kontekst, rok=2026, katalog=katalog)
     assert blad.value.kod == "place.pit11"
+
+
+def test_dwa_miesiace_pracownika_i_zleceniobiorca_przez_usluge(tmp_path, conn, kontekst):
+    # Liczby z planu E4c, policzone ręcznie (stopa wypadkowa 1,67%, rok 2026).
+    # Pracownik, brutto 6000,00 w każdej z dwóch list (wypłaty 2026-11-10 i 2026-12-10):
+    #   KUP 250 miesięcznie: „wynoszą 250 zł miesięcznie” (u.p.d.o.f. art. 22 ust. 2 pkt 1,
+    #   Dz.U. 2026 poz. 592, PDF s. 127);
+    #   składki E 585,60 + R 90,00 + C 147,00 = 822,60;
+    #   zdrowotna 9% × (6000 − 822,60) = 9% × 5177,40 = 465,966 → 465,97;
+    #   podstawa PIT 6000 − 822,60 − 250 = 4927,40 → 4927 (Ordynacja podatkowa art. 63 § 1,
+    #   Dz.U. 2026 poz. 622: „końcówki kwot wynoszące mniej niż 50 groszy pomija się”);
+    #   zaliczka 12% × 4927 = 591,24, minus 1/12 kwoty zmniejszającej 3600 zł (art. 27 ust. 1,
+    #   „12 % minus kwota zmniejszająca podatek 3600 zł”) = 300 → 291,24 → 291.
+    #   Dwa miesiące: przychód 12000,00, KUP 500,00, składki 1645,20, zdrowotna 931,94, zaliczka 582.
+    # Zleceniobiorca, brutto 3000,00 w liście XII (wypłata 2026-12-10), bez chorobowego:
+    #   składki E 292,80 + R 45,00 = 337,80; KUP 20% × (3000 − 337,80) = 532,44 (art. 22 ust. 9 pkt 4);
+    #   zdrowotna 9% × 2662,20 = 239,598 → 239,60; podstawa PIT 2662,20 − 532,44 = 2129,76 → 2130;
+    #   zaliczka 12% × 2130 = 255,60 → 256, bez kwoty zmniejszającej (zlecenie, PIT-2 nie).
+    cfg = _cfg(tmp_path)
+    _stopa(cfg, conn, kontekst)
+    pracownik = _umowa(cfg, conn, kontekst)
+    zleceniobiorca = _umowa(
+        cfg, conn, kontekst, pesel=PESEL_ZLECENIUSZ, rodzaj="umowa_zlecenia",
+        imie="Jan", nazwisko="Przykladowy",
+    )
+    lista_xi = _lista(cfg, conn, kontekst, miesiac="2026-10", data_wyplaty="2026-11-10",
+                      numer="10/2026")
+    uslugi_place.dodaj_pozycje_listy_plac(
+        cfg, conn, kontekst=kontekst, lista_id=lista_xi, umowa_id=pracownik, brutto_tekst="6000,00"
+    )
+    uslugi_place.zatwierdz_liste_plac(cfg, conn, kontekst=kontekst, lista_id=lista_xi)
+    lista_xii = _lista(cfg, conn, kontekst, miesiac="2026-11", data_wyplaty="2026-12-10",
+                       numer="11/2026")
+    uslugi_place.dodaj_pozycje_listy_plac(
+        cfg, conn, kontekst=kontekst, lista_id=lista_xii, umowa_id=pracownik, brutto_tekst="6000,00"
+    )
+    uslugi_place.dodaj_pozycje_listy_plac(
+        cfg, conn, kontekst=kontekst, lista_id=lista_xii, umowa_id=zleceniobiorca, brutto_tekst="3000,00"
+    )
+    uslugi_place.zatwierdz_liste_plac(cfg, conn, kontekst=kontekst, lista_id=lista_xii)
+
+    # Pozycje list z kolumnami KUP, zdrowotna i zaliczka: te same liczby, które idą do PIT-11.
+    pozycje = conn.execute(
+        "SELECT kup, zdrowotna, zaliczka FROM pozycja_listy_plac ORDER BY id"
+    ).fetchall()
+    assert [tuple(Decimal(str(v)) for v in w) for w in pozycje] == [
+        (Decimal("250"), Decimal("465.97"), Decimal("291")),
+        (Decimal("250"), Decimal("465.97"), Decimal("291")),
+        (Decimal("532.44"), Decimal("239.60"), Decimal("256")),
+    ]
+
+    dzis = date.today()
+    przyjmowane = podatki_pit11.kody_urzedow(KATALOG_XSD)
+    kod = next(
+        w.kod
+        for w in urzedy.wczytaj_wykaz(KATALOG_XSD)
+        if w.obowiazuje(dzis) and w.kod in przyjmowane
+    )
+    for pesel, imie in ((PESEL_PRACOWNIK, "Anna"), (PESEL_ZLECENIUSZ, "Jan")):
+        uslugi_place.ustaw_adres_podatnika(
+            cfg,
+            conn,
+            kontekst=kontekst,
+            pesel=pesel,
+            miejscowosc="Warszawa",
+            kod_pocztowy="00-950",
+            kod_urzedu=kod,
+            ulica="Testowa",
+            nr_domu="1",
+        )
+    katalog = tmp_path / "pit11"
+    wyniki = uslugi_place.wystaw_pit11(cfg, conn, kontekst=kontekst, rok=2026, katalog=katalog)
+    assert len(wyniki) == 2
+    id_pracownika = kartoteka.znajdz_osobe(conn, PESEL_PRACOWNIK)[0]
+    id_zlecenia = kartoteka.znajdz_osobe(conn, PESEL_ZLECENIUSZ)[0]
+    po_osobie = {w.ubezpieczony_id: w.sciezka.read_bytes() for w in wyniki}
+
+    xml_pracownika = po_osobie[id_pracownika]
+    assert _wartosc(xml_pracownika, "P_29") == "12000.00"
+    assert _wartosc(xml_pracownika, "P_30") == "500.00"
+    assert _wartosc(xml_pracownika, "P_31") == "11500.00"
+    assert _wartosc(xml_pracownika, "P_33") == "582"
+    assert _wartosc(xml_pracownika, "P_95") == "1645.20"
+    assert _wartosc(xml_pracownika, "P_122") == "931.94"
+    assert _wartosc(xml_pracownika, "P_58") is None  # zleceniobiorcy wiersz 6 tu nie wystąpił
+
+    xml_zlecenia = po_osobie[id_zlecenia]
+    assert _wartosc(xml_zlecenia, "P_58") == "3000.00"
+    assert _wartosc(xml_zlecenia, "P_59") == "532.44"
+    assert _wartosc(xml_zlecenia, "P_60") == "2467.56"
+    assert _wartosc(xml_zlecenia, "P_61") == "256"
+    assert _wartosc(xml_zlecenia, "P_95") == "337.80"
+    assert _wartosc(xml_zlecenia, "P_122") == "239.60"
+    assert _wartosc(xml_zlecenia, "P_29") is None  # wiersz 1 nie wystąpił
+
+    rejestr = conn.execute(
+        "SELECT rok, ubezpieczony_id FROM informacja_pit11_wydana ORDER BY ubezpieczony_id"
+    ).fetchall()
+    assert sorted(rejestr) == sorted([(2026, id_pracownika), (2026, id_zlecenia)])
+    zapis = " ".join(str(v) for w in rejestr for v in w)
+    assert PESEL_PRACOWNIK not in zapis and PESEL_ZLECENIUSZ not in zapis
 
 
 def test_kod_z_wykazu_spoza_wyliczenia_pit11_to_odmowa():
