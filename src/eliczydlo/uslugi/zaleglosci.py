@@ -480,7 +480,8 @@ def zaleglosci(
                         termin,
                         dzisiaj,
                         f"python -m eliczydlo jpk v7k --okres {okres}, potem jpk wyslij-v7k; "
-                        "złożony poza programem: zlozenia dodaj --kanal inny --rodzaj "
+                        "złożony poza programem: zlozenia dodaj --kanal jpk_v7k "
+                        "--rodzaj "
                         f"JPK_V7K --okres {okres} --zlozono <data z UPO>",
                     )
                 )
