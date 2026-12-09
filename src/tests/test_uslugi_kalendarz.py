@@ -285,7 +285,8 @@ def test_spolka_bez_rejestracji_vat_nie_ma_jpk_ni_dra_ni_pit36l(tmp_path: Path) 
         terminy = uslugi_kalendarz.terminy_w_okresie(cfg, conn, _OD, _DO)
     finally:
         conn.close()
-    assert terminy == []
+    # `terminy_w_okresie` zwraca krotkę (`tuple[Termin, ...]`), więc pusty wynik to `()`.
+    assert terminy == ()
 
 
 def test_opis_wyniku_ma_okres_liczbe_sciezke_i_skrot() -> None:
