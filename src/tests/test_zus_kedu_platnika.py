@@ -261,7 +261,23 @@ def test_nazwa_skrocona_ponad_31_znakow_odmowa(tmp_path):
 
 
 def _wlasciciel_jdg(conn: sqlite3.Connection) -> None:
-    """Właściciel 05 10 na pełnym ZUS, podstawa 5652,00, jak d2 w test_zus_kedu.py."""
+    """Właściciel 05 10 na pełnym ZUS, podstawa 5652,00, jak d2 w test_zus_kedu.py.
+
+    Stawki z tekstu aktu (sprawdzone 09.12.2026 przez prawo-pl-eli):
+    - u.s.u.s., t.j. Dz.U. 2026 poz. 1474, art. 22 ust. 1 pkt 1: "19,52 % podstawy wymiaru
+      – na ubezpieczenie emerytalne" (pkt 2: "8,00 % ... na ubezpieczenia rentowe",
+      pkt 3: "2,45 % ... na ubezpieczenie chorobowe"); pkt 4: "od 0,40 % do 8,12 %" na
+      wypadkowe, więc 1,67% to stopa płatnika z zakładu, a nie stawka ustawowa.
+    - FP i FS: ustawa budżetowa na 2026, Dz.U. 2026 poz. 62, art. 25 "wynosi 1,0 %"
+      (Fundusz Pracy) i art. 26 "1,45 %" (Fundusz Solidarnościowy), razem 2,45%.
+      FGŚP: art. 27 "0,10 %" podstawy emerytalnej i rentowej.
+    - Podział składki na należną od ubezpieczonego i płatnika (art. 41 ust. 3 pkt 4
+      lit. c, Dz.U. 2026 poz. 1474): "kwocie składki w podziale na należną od ubezpieczonego
+      i płatnika składek oraz z innych źródeł finansowania".
+    - Termin DRA płatnika bez osobowości prawnej (JDG): art. 47 ust. 1 pkt 4 "do 20 dnia
+      następnego miesiąca – dla pozostałych płatników składek" (pkt 3: 15. dzień tylko dla
+      osób prawnych). Ten termin nie jest asertowany w tym pliku.
+    """
     uid = podatki_ubezpieczenie.zapisz_ubezpieczonego(
         conn, imie="Jan", nazwisko="Testowy", pesel=PESEL_WLASCICIEL, rola="wlasciciel"
     )
