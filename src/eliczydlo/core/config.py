@@ -61,6 +61,9 @@ RODZAJ_KSIEGI: dict[str, str] = {
 #: przy przenoszeniu kodu do repozytorium publicznego.
 PRODUCENT_PROGRAMU_DOMYSLNY = "eliczydlo.pl"
 
+#: `t_NazwaSkrocona_31` w `core/schematy_xsd/kedu_5_7.xsd` (`maxLength` 31).
+NAZWA_SKROCONA_LIMIT_ZNAKOW = 31
+
 #: Górna długość pola `producent` nagłówka KEDU: `maxLength` typu
 #: `t_program_producent` w `core/schematy_xsd/kedu_5_7.xsd` (tam też
 #: `minLength` 1; schemy trzymamy w postaci wydanej przez organ, więc
@@ -747,6 +750,35 @@ class Konfiguracja:
                 kod="konfiguracja.zus_producent_programu_znaki",
             )
         return producent
+
+    @property
+    def zus_nazwa_skrocona_platnika(self) -> str:
+        """Nazwa skrócona płatnika w DRA i RCA (`II.p6`, `t_NazwaSkrocona_31`):
+        `[zus] nazwa_skrocona_platnika` z configu. Brak albo pusta wartość to
+        odmowa: program nie zgaduje nazwy, a DRA bez niej nie przejdzie
+        bramki ZUS. Limit 31 znaków z XSD."""
+        wartosc = self.dane_surowe.get("zus", {}).get("nazwa_skrocona_platnika")
+        if not isinstance(wartosc, str) or not wartosc.strip():
+            raise KonfiguracjaError(
+                "config.toml [zus] nazwa_skrocona_platnika nie jest ustawiona. "
+                "Program nie zgaduje nazwy skróconej płatnika: wpisz ją w [zus], "
+                "tak jak figuruje w ePpłatniku.",
+                kod="konfiguracja.zus_nazwa_skrocona_brak",
+            )
+        nazwa = wartosc.strip()
+        if len(nazwa) > NAZWA_SKROCONA_LIMIT_ZNAKOW:
+            raise KonfiguracjaError(
+                f"config.toml [zus] nazwa_skrocona_platnika ma {len(nazwa)} znaków, "
+                f"a limit schematu KEDU to {NAZWA_SKROCONA_LIMIT_ZNAKOW}.",
+                kod="konfiguracja.zus_nazwa_skrocona_dlugosc",
+            )
+        if not _znaki_xml_ok(nazwa):
+            raise KonfiguracjaError(
+                "config.toml [zus] nazwa_skrocona_platnika zawiera znak, którego nie "
+                "wolno wpisać do XML (np. < > & cudzysłów).",
+                kod="konfiguracja.zus_nazwa_skrocona_znaki",
+            )
+        return nazwa
 
     @property
     def aktualizacja_sprawdzaj_przy_starcie(self) -> bool:

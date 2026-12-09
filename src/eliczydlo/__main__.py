@@ -5380,6 +5380,29 @@ def _polecenie_zus_dra_kedu(args: argparse.Namespace) -> int:
     return 0
 
 
+def _polecenie_zus_dra_rca_kedu(args: argparse.Namespace) -> int:
+    """`zus dra-rca-kedu --okres RRRR-MM`: plik KEDU 5.7 płatnika z osobami
+    zgłoszonymi (ZUSDRA z sumami i ZUSRCA na każdą parę osoba + kod tytułu)
+    z zatwierdzonych list płac za wypłaty w okresie. Ta sama funkcja co
+    w oknie i na stronie (`uslugi.zus.dra_rca_kedu_platnika`); import do
+    ePłatnika i wysyłkę robi właściciel."""
+    from eliczydlo.uslugi import zus as uslugi_zus
+
+    cfg, conn = _otworz_baze(args)
+    try:
+        wynik = uslugi_zus.dra_rca_kedu_platnika(cfg, conn, args.okres, dzis=date.today())
+    except (ValueError, RuntimeError) as e:
+        print(f"BŁĄD: {e}")
+        for notatka in getattr(e, "__notes__", ()):
+            print(f"UWAGA: {notatka}")
+        print("Plik DRA płatnika NIE powstał.")
+        return 1
+    finally:
+        conn.close()
+    print(uslugi_zus.opis_wyniku_platnika(wynik))
+    return 0
+
+
 # --- koniec: ---
 
 
@@ -12643,6 +12666,12 @@ def _uruchom(argv: list[str] | None = None) -> int:
         "program nie wysyła",
     )
     zus_dra_kedu_parser.add_argument("--okres", required=True, metavar="RRRR-MM")
+    zus_dra_rca_kedu_parser = zus_sub.add_parser(
+        "dra-rca-kedu",
+        help="DRA płatnika z osobami zgłoszonymi (ZUSDRA + ZUSRCA) z zatwierdzonych "
+        "list płac jako plik KEDU 5.7; program nie wysyła",
+    )
+    zus_dra_rca_kedu_parser.add_argument("--okres", required=True, metavar="RRRR-MM")
 
     zlozenia_lista_parser = zlozenia_sub.add_parser(
         "lista", help="wpisy rejestru ręcznego"
@@ -13790,6 +13819,8 @@ def _uruchom(argv: list[str] | None = None) -> int:
     if args.polecenie == "zus":
         if getattr(args, "zus_polecenie", None) == "dra-kedu":
             return _polecenie_zus_dra_kedu(args)
+        if getattr(args, "zus_polecenie", None) == "dra-rca-kedu":
+            return _polecenie_zus_dra_rca_kedu(args)
 
     if args.polecenie == "wyposazenie":
         # Ewidencja wyposażenia towarzyszy KPiR (kolumna 15 księgi); tor

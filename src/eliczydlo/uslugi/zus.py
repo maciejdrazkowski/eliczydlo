@@ -21,6 +21,7 @@ from eliczydlo import __version__
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core.pliki import oznacz_plik_nieaktualny
 from eliczydlo.place import kartoteka as place_kartoteka
+from eliczydlo.place import lista as place_lista
 from eliczydlo.podatki import deklaracja, rejestr_regul
 from eliczydlo.podatki import skladki_spoleczne as podatki_skladki_spoleczne
 from eliczydlo.podatki import ubezpieczenie as podatki_ubezpieczenie
@@ -29,6 +30,7 @@ from eliczydlo.uslugi import kpir as uslugi_kpir
 from eliczydlo.uslugi import zlozenia as uslugi_zlozenia
 from eliczydlo.uslugi.okres_dzialalnosci import sprawdz_okres_w_zakresie_dzialalnosci
 from eliczydlo.zus import kedu
+from eliczydlo.zus import kedu_platnika
 from eliczydlo.zus.kedu import DaneDRA
 
 SYMBOL_PROGRAMU = "eliczydlo"
@@ -147,27 +149,14 @@ def dra_kedu(
                 "właściciela z tytułu 05 10/05 12 (i zbiegu). Jedna deklaracja "
                 "opisałaby tylko jego, choć obowiązek raportowy obejmuje też te "
                 "osoby (art. 46 i 47 ustawy o systemie ubezpieczeń społecznych). "
-                "DRA i RCA płatnika oraz tor JDG z pracownikami nie są jeszcze "
-                "w programie, więc DRA za ten miesiąc nie powstanie.",
+                "DRA z osobami zgłoszonymi (z RCA) robi `zus dra-rca-kedu` dla spółki; "
+                "tor JDG z pracownikami nie jest jeszcze w programie, więc DRA za ten "
+                "miesiąc nie powstanie.",
                 kod="zus.dra_kedu_osoby",
             )
         return _dra_kedu_zapisz(cfg, conn, okres, dzis, sciezka)
     except BaseException as e:
-        if _plik_jest_zlozony(conn, okres, sciezka):
-            raise
-        try:
-            nieaktualny = oznacz_plik_nieaktualny(sciezka, nadpisz_poprzedni=False)
-        except OSError as blad_nazwy:
-            e.add_note(
-                f"Nie udało się zmienić nazwy {sciezka}: {blad_nazwy} — plik ma "
-                "stare kwoty, nie importuj go."
-            )
-        else:
-            if nieaktualny is not None:
-                e.add_note(
-                    f"Poprzedni plik DRA za {okres} dostał nazwę {nieaktualny} — nie "
-                    "importuj go."
-                )
+        _oznacz_nieaktualny(e, conn, okres, sciezka)
         raise
 
 
@@ -297,23 +286,8 @@ def _dra_kedu_zapisz(
     )
     xml = kedu.buduj_xml(dane, katalog_xsd=cfg.sciezka("xsd"))
     skrot = hashlib.sha256(xml).hexdigest()
-    zlozone = _skroty_zlozone(conn, okres)
-    if zlozone and skrot not in zlozone:
-        raise NieprawidloweDaneError(
-            f"DRA za {okres} jest już złożona (rejestr złożeń ma jej SHA-256), a "
-            "z obecnych danych wychodzi inny plik. Korekty DRA (numer 02 i "
-            "dalej) są poza zakresem generatora; plik złożony zostaje bez zmian.", kod="zus.dra_kedu"
-        )
-
-    sciezka.parent.mkdir(parents=True, exist_ok=True)
-    tymczasowy = sciezka.with_name(sciezka.name + ".tmp")
-    try:
-        tymczasowy.write_bytes(xml)
-        os.replace(tymczasowy, sciezka)
-    except BaseException:
-        with contextlib.suppress(OSError):
-            tymczasowy.unlink(missing_ok=True)
-        raise
+    _sprawdz_nie_zmienia_zlozonej(conn, okres, skrot, kod="zus.dra_kedu")
+    _zapisz_atomowo(sciezka, xml)
     return PlikDraKedu(
         okres=okres,
         sciezka=sciezka,
@@ -356,3 +330,312 @@ def opis_wyniku(wynik: PlikDraKedu) -> str:
             ZDANIE_IMPORT_EPLATNIKA,
         )
     )
+
+
+# --- DRA płatnika z osobami zgłoszonymi (KEDU 5.7: ZUSDRA + ZUSRCA) ---
+#
+# Obok pliku właściciela z `dra_kedu`, nie zamiast niego: płatnik spółki z
+# osobami w kartotece składa tę deklarację, a `dra_kedu` ją odmawia.
+
+_ZERO = Decimal("0.00")
+
+
+def sciezka_pliku_platnika(cfg: Konfiguracja, okres: str) -> Path:
+    kedu.sprawdz_okres(okres)
+    return cfg.sciezka("biezace") / okres[:4] / "zus" / f"{okres}-dra-platnika-kedu.xml"
+
+
+@dataclass(frozen=True)
+class PlikDraRcaKedu:
+    """Wynik `dra_rca_kedu_platnika`: zapisany plik, jego SHA-256 i sumy z
+    bloków DRA. Bez PESEL-u i nazwisk: wynik idzie na ekran."""
+
+    okres: str
+    sciezka: Path
+    sha256: str
+    xml: bytes
+    liczba_osob: int
+    #: IV.37: składki społeczne ubezpieczonych i płatnika razem.
+    skladki_spoleczne: Decimal
+    #: VI.07: składka zdrowotna, suma wszystkich osób.
+    zdrowotna: Decimal
+    #: VII.03: FP i FS łącznie z FGŚP.
+    fp_fs_fgsp: Decimal
+    #: IX.02: do zapłaty = IV.37 + VI.07 + VII.03.
+    do_zaplaty: Decimal
+
+
+@dataclass
+class _ZbiorOsoby:
+    """Suma pozycji jednej osoby i jednego kodu tytułu w deklaracji. Podstawy
+    bierze się tylko z tych składek, które zakres umowy obejmuje."""
+
+    nazwisko: str
+    imie: str
+    pesel: str
+    kod: str
+    wymiar_pelny: bool
+    podstawa_er: Decimal = _ZERO
+    podstawa_chorobowa: Decimal = _ZERO
+    podstawa_wypadkowa: Decimal = _ZERO
+    emerytalne_ub: Decimal = _ZERO
+    rentowe_ub: Decimal = _ZERO
+    chorobowe_ub: Decimal = _ZERO
+    emerytalne_pl: Decimal = _ZERO
+    rentowe_pl: Decimal = _ZERO
+    wypadkowe_pl: Decimal = _ZERO
+    podstawa_zdrowotna: Decimal = _ZERO
+    zdrowotna: Decimal = _ZERO
+
+
+def _dodaj_pozycje(
+    zbior: _ZbiorOsoby, pozycja: place_lista.PozycjaListy, zakres: tuple[str, ...]
+) -> None:
+    if "emerytalne" in zakres or "rentowe" in zakres:
+        zbior.podstawa_er += pozycja.podstawa_spoeczna
+    if "chorobowe" in zakres:
+        zbior.podstawa_chorobowa += pozycja.podstawa_spoeczna
+    if "wypadkowe" in zakres:
+        zbior.podstawa_wypadkowa += pozycja.podstawa_spoeczna
+    zbior.emerytalne_ub += pozycja.emerytalne_ubezpieczonego
+    zbior.rentowe_ub += pozycja.rentowe_ubezpieczonego
+    zbior.chorobowe_ub += pozycja.chorobowe_ubezpieczonego
+    zbior.emerytalne_pl += pozycja.emerytalne_platnika
+    zbior.rentowe_pl += pozycja.rentowe_platnika
+    zbior.wypadkowe_pl += pozycja.wypadkowe_platnika
+    zbior.podstawa_zdrowotna += pozycja.podstawa_zdrowotnej
+    zbior.zdrowotna += pozycja.zdrowotna
+
+
+def _zbierz_osoby(
+    conn: sqlite3.Connection, zatwierdzone: list[place_lista.ListaPlac]
+) -> tuple[dict[tuple[str, str], _ZbiorOsoby], Decimal, Decimal]:
+    """Pozycje zatwierdzonych list: osoby po (PESEL, kod tytułu) oraz FP+FS
+    i FGŚP łącznie. PESEL idzie z kartoteki; komunikaty go nie zawierają."""
+    zbiory: dict[tuple[str, str], _ZbiorOsoby] = {}
+    fp_fs = _ZERO
+    fgsp = _ZERO
+    for lista in zatwierdzone:
+        for pozycja in place_lista.pozycje_listy(conn, lista.id):
+            if pozycja.kod_tytulu is None:
+                raise NieprawidloweDaneError(
+                    f"Pozycja {pozycja.id} listy nr {lista.numer or lista.id} nie ma kodu "
+                    "tytułu: zatwierdzenie go nie wpisało.",
+                    kod="zus.dra_rca_brak_kodu",
+                )
+            umowa = place_kartoteka.pobierz_umowe(conn, pozycja.umowa_id)
+            if umowa is None:
+                raise NieprawidloweDaneError(
+                    f"Pozycja {pozycja.id} wskazuje nieistniejącą umowę.",
+                    kod="zus.dra_rca_brak_umowy",
+                )
+            pesel = place_kartoteka.pesel_osoby(conn, umowa.ubezpieczony_id)
+            klucz = (pesel, pozycja.kod_tytulu)
+            zbior = zbiory.get(klucz)
+            if zbior is None:
+                zbior = zbiory[klucz] = _ZbiorOsoby(
+                    nazwisko=umowa.nazwisko,
+                    imie=umowa.imie,
+                    pesel=pesel,
+                    kod=pozycja.kod_tytulu,
+                    wymiar_pelny=umowa.rodzaj == "umowa_o_prace",
+                )
+            _dodaj_pozycje(zbior, pozycja, umowa.zakres)
+            fp_fs += pozycja.fp_fs
+            fgsp += pozycja.fgsp
+    return zbiory, fp_fs, fgsp
+
+
+def _dane_platnika(
+    cfg: Konfiguracja, conn: sqlite3.Connection, okres: str, dzis: date
+) -> kedu_platnika.DaneDraRca:
+    """Dane DRA z zatwierdzonych list o wypłacie w `okres`. Odmowa, gdy: forma
+    nie jest spółką, lista za ten miesiąc jest robocza (jej pozycje wypadłyby
+    z sum), nie ma zatwierdzonej listy, listy mają różne miesiące należności
+    (jedna DRA niesie jedną stopę wypadkową), a stopy nie ma na koniec miesiąca
+    należności. Program nie zgaduje stopy."""
+    if cfg.forma_prawna != "sp_zoo":
+        raise NieprawidloweDaneError(
+            "DRA z osobami zgłoszonymi przez płatnika dotyczy spółki (sp_zoo), a "
+            f"config.toml ma forma_prawna = {cfg.forma_prawna!r}. Tor JDG z "
+            "pracownikami nie jest jeszcze w programie.",
+            kod="zus.dra_rca_forma",
+        )
+    listy = [
+        lista
+        for lista in place_lista.lista_list(conn)
+        if lista.data_wyplaty.strftime("%Y-%m") == okres
+    ]
+    if any(lista.status == place_lista.STATUS_ROBOCZY for lista in listy):
+        raise NieprawidloweDaneError(
+            f"Za wypłaty w {okres} jest lista robocza. Zatwierdź ją przed DRA: "
+            "robocza lista nie wchodzi do sum deklaracji.",
+            kod="zus.dra_rca_lista_robocza",
+        )
+    zatwierdzone = [
+        lista for lista in listy if lista.status == place_lista.STATUS_ZATWIERDZONA
+    ]
+    if not zatwierdzone:
+        raise NieprawidloweDaneError(
+            f"Nie ma zatwierdzonej listy płac z wypłatą w {okres}: DRA z osobami "
+            "zgłoszonymi nie ma czego zgłosić.",
+            kod="zus.dra_rca_brak_listy",
+        )
+    miesiace = {lista.miesiac_naleznosci for lista in zatwierdzone}
+    if len(miesiace) > 1:
+        raise NieprawidloweDaneError(
+            f"Listy z wypłatą w {okres} mają różne miesiące należności "
+            f"({', '.join(sorted(miesiace))}): jedna DRA niesie jedną stopę "
+            "wypadkową, a program nie dzieli deklaracji.",
+            kod="zus.dra_rca_miesiace",
+        )
+    (miesiac,) = miesiace
+    _, ostatni = place_kartoteka.granice_miesiaca(miesiac)
+    stopa = place_kartoteka.stopa_na_dzien(conn, ostatni)
+    if stopa is None:
+        raise NieprawidloweDaneError(
+            f"Brak stopy wypadkowej obowiązującej {ostatni.isoformat()} (koniec "
+            "miesiąca należności). Program nie zgaduje stopy: zapisz ją w Płacach.",
+            kod="zus.dra_rca_brak_stopy",
+        )
+    zbiory, fp_fs, fgsp = _zbierz_osoby(conn, zatwierdzone)
+    if not zbiory:
+        raise NieprawidloweDaneError(
+            "Zatwierdzone listy nie mają żadnej pozycji.", kod="zus.dra_rca_brak_pozycji"
+        )
+    osoby = tuple(
+        kedu_platnika.OsobaRca(
+            nazwisko=z.nazwisko,
+            imie=z.imie,
+            pesel=z.pesel,
+            kod_tytulu=z.kod,
+            wymiar_pelny=z.wymiar_pelny,
+            podstawa_emerytalna=z.podstawa_er,
+            podstawa_chorobowa=z.podstawa_chorobowa,
+            podstawa_wypadkowa=z.podstawa_wypadkowa,
+            emerytalne_ub=z.emerytalne_ub,
+            rentowe_ub=z.rentowe_ub,
+            chorobowe_ub=z.chorobowe_ub,
+            emerytalne_pl=z.emerytalne_pl,
+            rentowe_pl=z.rentowe_pl,
+            wypadkowe_pl=z.wypadkowe_pl,
+            podstawa_zdrowotna=z.podstawa_zdrowotna,
+            zdrowotna=z.zdrowotna,
+        )
+        for z in sorted(zbiory.values(), key=lambda z: (z.nazwisko, z.imie, z.pesel, z.kod))
+    )
+    return kedu_platnika.DaneDraRca(
+        okres=okres,
+        nip=cfg.firma_nip,
+        regon=cfg.firma_regon,
+        nazwa_skrocona=cfg.zus_nazwa_skrocona_platnika,
+        stopa_wypadkowa=f"{Decimal(stopa.stopa):.2f}",
+        fp_fs=fp_fs,
+        fgsp=fgsp,
+        osoby=osoby,
+        data_wypelnienia=dzis,
+        producent=cfg.zus_producent_programu,
+        symbol=SYMBOL_PROGRAMU,
+        wersja=__version__,
+    )
+
+
+def dra_rca_kedu_platnika(
+    cfg: Konfiguracja, conn: sqlite3.Connection, okres: str, *, dzis: date
+) -> PlikDraRcaKedu:
+    """Plik KEDU 5.7 płatnika z osobami zgłoszonymi za `okres` (miesiąc wypłaty
+    zatwierdzonych list): ZUSDRA z sumami i jeden ZUSRCA z blokiem III na każdą
+    parę osoba + kod tytułu. Zwalidowany XSD przed zapisem; sumy DRA sprawdza
+    `kedu_platnika.buduj_xml` względem RCA.
+
+    Odmawia bez zapisu pliku (kody `zus.dra_rca_*`, brak nazwy skróconej w
+    configu, niezgodność z XSD). Złożony plik jest nietykalny jak w
+    `dra_kedu`; wcześniejszy plik tego okresu dostaje `….nieaktualny`."""
+    kedu.sprawdz_okres(okres)
+    sciezka = sciezka_pliku_platnika(cfg, okres)
+    try:
+        dane = _dane_platnika(cfg, conn, okres, dzis)
+        xml = kedu_platnika.buduj_xml(dane, katalog_xsd=cfg.sciezka("xsd"))
+        skrot = hashlib.sha256(xml).hexdigest()
+        _sprawdz_nie_zmienia_zlozonej(conn, okres, skrot, kod="zus.dra_rca_kedu")
+        _zapisz_atomowo(sciezka, xml)
+    except BaseException as e:
+        _oznacz_nieaktualny(e, conn, okres, sciezka)
+        raise
+    skladki = sum((o.skladki_spoleczne() for o in dane.osoby), _ZERO)
+    zdrowotna = sum((o.zdrowotna for o in dane.osoby), _ZERO)
+    fp_fgsp = dane.fp_fs + dane.fgsp
+    return PlikDraRcaKedu(
+        okres=okres,
+        sciezka=sciezka,
+        sha256=skrot,
+        xml=xml,
+        liczba_osob=len({o.pesel for o in dane.osoby}),
+        skladki_spoleczne=skladki,
+        zdrowotna=zdrowotna,
+        fp_fs_fgsp=fp_fgsp,
+        do_zaplaty=skladki + zdrowotna + fp_fgsp,
+    )
+
+
+def opis_wyniku_platnika(wynik: PlikDraRcaKedu) -> str:
+    """Tekst po zapisie DRA płatnika: sumy bloków i ścieżka, bez danych osób."""
+    return "\n".join(
+        (
+            f"ZUS DRA 01 za {wynik.okres} z osobami zgłoszonymi (KEDU 5.7): "
+            f"osób {wynik.liczba_osob}",
+            f"Składki społeczne (IV.37): {wynik.skladki_spoleczne:.2f} zł",
+            f"Składka zdrowotna (VI.07): {wynik.zdrowotna:.2f} zł",
+            f"FP, FS i FGŚP (VII.03): {wynik.fp_fs_fgsp:.2f} zł",
+            f"Do zapłaty (IX.02): {wynik.do_zaplaty:.2f} zł",
+            f"Zapisano: {wynik.sciezka}",
+            f"SHA-256: {wynik.sha256}",
+            ZDANIE_IMPORT_EPLATNIKA,
+        )
+    )
+
+
+def _sprawdz_nie_zmienia_zlozonej(
+    conn: sqlite3.Connection, okres: str, skrot: str, *, kod: str
+) -> None:
+    """Złożona DRA zostaje: nowe bajty to odmowa, nie korekta w tle."""
+    zlozone = _skroty_zlozone(conn, okres)
+    if zlozone and skrot not in zlozone:
+        raise NieprawidloweDaneError(
+            f"DRA za {okres} jest już złożona (rejestr złożeń ma jej SHA-256), a "
+            "z obecnych danych wychodzi inny plik. Korekty DRA (numer 02 i "
+            "dalej) są poza zakresem generatora; plik złożony zostaje bez zmian.",
+            kod=kod,
+        )
+
+
+def _zapisz_atomowo(sciezka: Path, xml: bytes) -> None:
+    sciezka.parent.mkdir(parents=True, exist_ok=True)
+    tymczasowy = sciezka.with_name(sciezka.name + ".tmp")
+    try:
+        tymczasowy.write_bytes(xml)
+        os.replace(tymczasowy, sciezka)
+    except BaseException:
+        with contextlib.suppress(OSError):
+            tymczasowy.unlink(missing_ok=True)
+        raise
+
+
+def _oznacz_nieaktualny(e: BaseException, conn: sqlite3.Connection, okres: str, sciezka: Path) -> None:
+    """Odmowa po wcześniejszym zapisie: plik tego okresu schodzi na nazwę
+    `….nieaktualny`, chyba że został złożony (wtedy zostaje nietknięty)."""
+    if _plik_jest_zlozony(conn, okres, sciezka):
+        return
+    try:
+        nieaktualny = oznacz_plik_nieaktualny(sciezka, nadpisz_poprzedni=False)
+    except OSError as blad_nazwy:
+        e.add_note(
+            f"Nie udało się zmienić nazwy {sciezka}: {blad_nazwy} — plik ma "
+            "stare kwoty, nie importuj go."
+        )
+    else:
+        if nieaktualny is not None:
+            e.add_note(
+                f"Poprzedni plik DRA za {okres} dostał nazwę {nieaktualny} — nie "
+                "importuj go."
+            )
