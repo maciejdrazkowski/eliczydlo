@@ -1673,18 +1673,104 @@ def _wzmianka_o_przemieszczeniu(rok_sumowany: int) -> str:
     )
 
 
+def _pozycja_utraty_w_roku(
+    licznik: uslugi_zwolnienie_vat.LicznikZwolnienia,
+    utrata: uslugi_zwolnienie_vat.UtrataWRoku,
+) -> PozycjaSkrzynki:
+    """Zwolnienie straciło moc w roku licznika od czynności, która przekroczyła
+    limit. Pozycja wskazuje tę czynność (numer, dzień) i trzyma wspólny układ
+    pozycji limitu: warunek rejestru na początku, naprawa zaczyna się od
+    „Jeżeli po wyłączeniach”, bo suma może zawierać sprzedaż z art. 113 ust. 2."""
+    przekroczenie = utrata.przekroczenie
+    dzien = przekroczenie.data.isoformat()
+    zadeklarowany_od = utrata.zadeklarowany_od
+    if zadeklarowany_od is None:
+        vat_r = (
+            " Profil podatkowy nie zawiera VAT od tego dnia, więc VAT-R nie była "
+            f"zgłoszona przed {dzien} (art. 96 ust. 5 pkt 2)."
+        )
+    elif utrata.spozniona:
+        vat_r = (
+            f" Profil podatkowy zaczyna VAT dopiero od {zadeklarowany_od.isoformat()}, "
+            f"czyli po dniu utraty: aktualizację VAT-R trzeba było złożyć przed {dzien}."
+        )
+    else:
+        vat_r = (
+            f" Profil podatkowy ma VAT od {zadeklarowany_od.isoformat()}: sprawdź, czy "
+            f"aktualizacja VAT-R została złożona przed {dzien} (art. 96 ust. 5 pkt 2)."
+        )
+    if utrata.spozniona:
+        naprawa_vat = (
+            "złóż aktualizację VAT-R jak najszybciej (art. 96 ust. 5 pkt 2); "
+            f"spóźnienie nie cofa utraty, a od {dzien} wystawiaj faktury z VAT."
+        )
+    else:
+        naprawa_vat = (
+            f"od {dzien} wystawiaj faktury z VAT i sprawdź, czy aktualizacja VAT-R "
+            "została złożona przed tym dniem (art. 96 ust. 5 pkt 2)."
+        )
+    return PozycjaSkrzynki(
+        identyfikator=f"vat-limit:{licznik.rok}",
+        kategoria="Do decyzji",
+        waga="Wysoki",
+        tytul=(
+            f"Sprzedaż roku {licznik.rok} "
+            f"{uslugi_zwolnienie_vat.poziom_tekstem('przekroczony')}"
+        ),
+        zdanie=(
+            _WARUNEK_REJESTRU
+            + przekroczenie.zdanie()
+            + ". Zwolnienie traci moc od tej czynności (art. 113 ust. 5 ustawy o VAT), "
+            "więc cała jej podstawa podlega VAT, nie tylko nadwyżka."
+            + vat_r
+            + _skutek_na_rok_nastepny(licznik.rok)
+            + _wzmianka_o_przemieszczeniu(licznik.rok)
+        ),
+        termin=None,
+        termin_tekst="",
+        zrodlo="VAT",
+        cel_nawigacji="VAT i JPK",
+        naprawa="Jeżeli po wyłączeniach z art. 113 ust. 2 limit nadal jest przekroczony, " + naprawa_vat,
+    )
+
+
+def _pozycja_nieustalona(
+    rok: int, nieustalona: uslugi_zwolnienie_vat.NieustalonaUtrata
+) -> PozycjaSkrzynki:
+    """Przekroczenie bez pokrycia w profilach: program nie wie, czy w dniu
+    przekroczenia firma była zwolniona, i nie zgaduje tego."""
+    dzien = nieustalona.przekroczenie.data.isoformat()
+    return PozycjaSkrzynki(
+        identyfikator=f"vat-limit:{rok}",
+        kategoria="Do decyzji",
+        waga="Wysoki",
+        tytul="Nie wiadomo, od kiedy firma jest czynnym podatnikiem VAT",
+        zdanie=_WARUNEK_REJESTRU + nieustalona.zdanie(),
+        termin=None,
+        termin_tekst="",
+        zrodlo="VAT",
+        cel_nawigacji="VAT i JPK",
+        naprawa=(
+            f"Dopisz w profilu podatkowym okres obejmujący {dzien} ze statusem VAT, "
+            "który wtedy obowiązywał."
+        ),
+    )
+
+
 def _pozycje_limitu_vat(
     cfg: Konfiguracja, conn: sqlite3.Connection, rok: int, dzisiaj: date
 ) -> tuple[PozycjaSkrzynki, ...]:
     """Licznik limitu zwolnienia podmiotowego z VAT (art. 113) — jedna
-    pozycja albo nic. Nic ma trzy powody: czynny podatnik VAT (limit go
-    nie dotyczy), poziom „cisza" (pod progiem ostrzeżenia licznik nie jest
+    pozycja albo nic. Nic ma trzy powody: czynny podatnik VAT bez utraty
+    w roku, poziom „cisza" (pod progiem ostrzeżenia licznik nie jest
     jeszcze decyzją, tylko ciekawostką) i odmowa stawek roku
     (`podatki.brak_stawek_dla_roku` płynie do `bledy_zrodel` jak każda inna
     awaria źródła — skrzynka nie przerywa liczenia pozostałych).
     Gdy sprzedaż roku POPRZEDNIEGO już przekroczyła limit, licznik zwraca
     `UtrataPrawaWRoku` i pozycja mówi wprost: w tym roku zwolnienie nie
-    przysługuje."""
+    przysługuje. Gdy zwolnienie straciło moc W roku, pozycja wskazuje czynność,
+    która przekroczyła limit; gdy nie wiadomo, czym firma była w tym dniu,
+    pozycja mówi to wprost."""
     licznik = uslugi_zwolnienie_vat.licznik(cfg, conn, rok=rok, dzisiaj=dzisiaj)
     if licznik is None:
         return ()
@@ -1720,6 +1806,10 @@ def _pozycje_limitu_vat(
                 ),
             ),
         )
+    if isinstance(licznik, uslugi_zwolnienie_vat.NieustalonaUtrata):
+        return (_pozycja_nieustalona(rok, licznik),)
+    if licznik.utrata is not None:
+        return (_pozycja_utraty_w_roku(licznik, licznik.utrata),)
     if licznik.poziom == "cisza":
         return ()
     tytul = f"Sprzedaż roku {rok} {uslugi_zwolnienie_vat.poziom_tekstem(licznik.poziom)}"

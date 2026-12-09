@@ -228,6 +228,16 @@ def test_historia_pokazuje_wpis_po_zapisie(repo, capsys):
     assert "profil_podatkowy_zapisany" in wyjscie
 
 
+def test_status_vat_na_dzien_po_zapisie_profilu(repo, capsys):
+    assert _uruchom(repo, *_ZAPISZ_LINIOWY) == 0
+    capsys.readouterr()
+
+    kod = _uruchom(repo, "podatki", "profil", "status", "--na-dzien", "2026-06-01")
+
+    assert kod == 0
+    assert capsys.readouterr().out.strip() == "Status VAT na 2026-06-01: czynny"
+
+
 def test_historia_pustego_profilu_nie_udaje_bledu(repo, capsys):
     kod = _uruchom(repo, "podatki", "profil", "historia", "--id", "999")
 

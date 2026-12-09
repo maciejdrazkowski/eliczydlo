@@ -135,6 +135,11 @@ class WynikWystawienia:
     ostrzezenia_bezpieczenstwa: list[str] = field(default_factory=list)
     #: Przypomnienie o informacji podsumowującej VAT UE przy 0 WDT i np II (`DaneFaktury.ostrzezenia_vat_ue`).
     ostrzezenia_vat_ue: list[str] = field(default_factory=list)
+    #: Ostrzeżenia o limicie zwolnienia z VAT (art. 113 ust. 5) dla tej sprzedaży.
+    #: Liczy je warstwa klienta (`klienci/polecenia.wystaw_fakture`), bo wiedza
+    #: o limicie leży w `uslugi`, a ta warstwa jej nie importuje. Puste, gdy
+    #: sprzedaż nie jest zwolniona albo nie przekracza limitu.
+    ostrzezenia_limitu_vat: list[str] = field(default_factory=list)
 
 
 def _sprawdz_zastepowana(conn: sqlite3.Connection, faktura_id: int) -> None:

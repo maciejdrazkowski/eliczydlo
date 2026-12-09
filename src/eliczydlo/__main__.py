@@ -1965,6 +1965,27 @@ def _polecenie_podatki_profil_pokaz(args: argparse.Namespace) -> int:
     return 0
 
 
+def _polecenie_podatki_profil_status(args: argparse.Namespace) -> int:
+    """`podatki profil status [--na-dzien]` — status VAT na dzień: ta sama funkcja
+    co okno VAT i JPK i strona (`uslugi.zwolnienie_vat.status_vat_na_dzien`).
+    Zwolniony do dnia utraty zwolnienia (art. 113 ust. 5), potem czynny albo utrata."""
+    from datetime import date as _date
+
+    from eliczydlo.uslugi import zwolnienie_vat as uslugi_zwolnienie_vat
+
+    cfg, conn = _otworz_baze(args)
+    na_dzien = _date.fromisoformat(args.na_dzien) if args.na_dzien else _date.today()
+    try:
+        status = uslugi_zwolnienie_vat.status_vat_na_dzien(cfg, conn, na_dzien)
+    except PodatkiError as e:
+        conn.close()
+        print(f"BŁĄD: {e}")
+        return 1
+    conn.close()
+    print(f"Status VAT na {na_dzien.isoformat()}: {status}")
+    return 0
+
+
 def _polecenie_podatki_profil_historia(args: argparse.Namespace) -> int:
     """`podatki profil historia --id ID` — dziennik zdarzeń jednego
     profilu (`uslugi.podatki.pobierz_historie_profili`)."""
@@ -2121,6 +2142,7 @@ def _wystaw_fakture_w_ksiegach(
     *,
     gtu: frozenset[str],
     zastepowana_id: int | None,
+    ostrzezenia_limitu: list[str],
 ) -> int:
     """Tor ksiąg rachunkowych polecenia `faktury wystaw`.
     Zamiast wpisu KPiR powstaje dekret, rozrachunek i wiersz
@@ -2232,6 +2254,8 @@ def _wystaw_fakture_w_ksiegach(
         print(f"  OSTRZEŻENIE (sekrety): {ostrzezenie}")
     for ostrzezenie in wystawienie.ostrzezenia_vat_ue:
         print(f"  UWAGA VAT UE: {ostrzezenie}")
+    for ostrzezenie in ostrzezenia_limitu:
+        print(f"  OSTRZEŻENIE (limit zwolnienia z VAT): {ostrzezenie}")
 
     print(f"  PDF: {wynik.sciezka_pdf}")
     print(f"  zadekretowano w dzienniku księgowań: dekret id={wynik.dekret_id}")
@@ -2315,6 +2339,16 @@ def _polecenie_faktury_wystaw(args: argparse.Namespace) -> int:
         print(f"BŁĄD: {e}")
         return 1
 
+    from eliczydlo.uslugi import zwolnienie_vat as uslugi_zwolnienie_vat
+
+    # Ostrzeżenia o limicie zwolnienia z VAT liczy ten sam owijacz, co okno i
+    # web: powstają przy budowie danych, a wypisuje je CLI po wystawieniu
+    # albo przy błędzie wysyłki, bo teksty mówią o fakturze, która już
+    # powstała.
+    zbuduj_dane, ostrzezenia_limitu = uslugi_zwolnienie_vat.z_ostrzezeniami_limitu(
+        cfg, conn, zbuduj_dane
+    )
+
     from eliczydlo.rejestr_vat import model as rv_model
 
     # Kody GTU sprawdzone PRZED wysyłką: rejestr VAT zasila się dopiero po
@@ -2351,7 +2385,13 @@ def _polecenie_faktury_wystaw(args: argparse.Namespace) -> int:
         return 1
     if tor_ksiag:
         return _wystaw_fakture_w_ksiegach(
-            cfg, conn, args, zbuduj_dane, gtu=gtu, zastepowana_id=zastepowana_id
+            cfg,
+            conn,
+            args,
+            zbuduj_dane,
+            gtu=gtu,
+            zastepowana_id=zastepowana_id,
+            ostrzezenia_limitu=ostrzezenia_limitu,
         )
 
     try:
@@ -2395,6 +2435,8 @@ def _polecenie_faktury_wystaw(args: argparse.Namespace) -> int:
         return 1
     except FakturyError as e:
         print(f"BŁĄD: {e}")
+        for ostrzezenie in ostrzezenia_limitu:
+            print(f"  OSTRZEŻENIE (limit zwolnienia z VAT): {ostrzezenie}")
         conn.close()
         return 1
 
@@ -2414,6 +2456,8 @@ def _polecenie_faktury_wystaw(args: argparse.Namespace) -> int:
         print(f"  OSTRZEŻENIE (sekrety): {ostrzezenie}")
     for ostrzezenie in wystawienie.ostrzezenia_vat_ue:
         print(f"  UWAGA VAT UE: {ostrzezenie}")
+    for ostrzezenie in ostrzezenia_limitu:
+        print(f"  OSTRZEŻENIE (limit zwolnienia z VAT): {ostrzezenie}")
 
     print(f"  PDF: {wynik.sciezka_pdf}")
     print(
@@ -10526,6 +10570,14 @@ def _uruchom(argv: list[str] | None = None) -> int:
     profil_historia = profil_sub.add_parser("historia", help="dziennik zdarzeń jednego profilu")
     profil_historia.add_argument("--id", type=int, required=True)
 
+    profil_status = profil_sub.add_parser(
+        "status",
+        help="status VAT na dzień: zwolniony, czynny, niezarejestrowany, utrata, nieustalony",
+    )
+    profil_status.add_argument(
+        "--na-dzien", default=None, dest="na_dzien", metavar="RRRR-MM-DD", help="domyślnie dzisiaj"
+    )
+
     pit36l_parser = podatki_sub.add_parser(
         "pit36l",
         help="dane roczne do PIT-36L i PIT/B — do ręcznego przepisania w e-US",
@@ -13120,6 +13172,8 @@ def _uruchom(argv: list[str] | None = None) -> int:
                 return _polecenie_podatki_profil_pokaz(args)
             if args.profil_polecenie == "historia":
                 return _polecenie_podatki_profil_historia(args)
+            if args.profil_polecenie == "status":
+                return _polecenie_podatki_profil_status(args)
 
     if args.polecenie == "rozliczenie":
         # BEZ `_brama_kpir`: to świadome zdjęcie odmowy, nie jej przeoczenie.

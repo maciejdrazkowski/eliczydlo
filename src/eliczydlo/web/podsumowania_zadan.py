@@ -137,6 +137,7 @@ def _faktura_wystaw(wynik: dict[str, Any]) -> list[str]:
         f"numer KSeF: {tekst(w.get('nr_ksef')) or '(brak — tryb offline)'}."
     ]
     linie += [f"Biała lista: {o}" for o in _lista(w.get("ostrzezenia_bialej_listy"))]
+    linie += [f"Limit zwolnienia z VAT: {o}" for o in _lista(w.get("ostrzezenia_limitu_vat"))]
     linie += [f"OSTRZEŻENIE (sekrety): {o}" for o in _lista(w.get("ostrzezenia_bezpieczenstwa"))]
     linie += [f"UWAGA VAT UE: {o}" for o in _lista(w.get("ostrzezenia_vat_ue"))]
     if wynik.get("kpir_wpis_id") is not None:

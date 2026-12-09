@@ -82,7 +82,19 @@ _BANER_VAT = {
         "Firma korzysta ze zwolnienia podmiotowego z VAT — VAT nie jest naliczany. Rejestry poniżej są puste "
         "dlatego, że VAT nie jest naliczany — nie dlatego, że nie było sprzedaży."
     ),
+    "utrata": (
+    "Zwolnienie z VAT straciło moc od dnia przekroczenia limitu, a VAT-R nie była zgłoszona "
+    "przed tym dniem (art. 96 ust. 5 pkt 2). Od tego dnia obowiązuje VAT. Szczegóły są w Skrzynce pracy."
+    ),
+    "nieustalony": (
+    "Nie wiadomo, czy firma była czynnym podatnikiem VAT w dniu przekroczenia limitu: profil podatkowy "
+    "tego dnia nie obejmuje. Uzupełnij profil. Szczegóły są w Skrzynce pracy."
+    ),
 }
+#: Statusy, przy których wysyłka JPK_V7M dotyczy firmy. `utrata` i `nieustalony`
+#: nie blokują wysyłki: od dnia utraty VAT obowiązuje z mocy ustawy, a przy
+#: nieustalonym statusie baner jest ostrzeżeniem, nie zakazem.
+STATUSY_WYSYLKI = frozenset({"czynny", "utrata", "nieustalony"})
 _BANER_VAT_INNY = (
     "Firma NIE jest zarejestrowana jako czynny podatnik VAT. Rejestry poniżej są puste dlatego, "
     "że VAT nie jest naliczany — nie dlatego, że nie było sprzedaży."
@@ -139,6 +151,7 @@ def _widok(
         "blad": blad,
         "status_vat": status,
         "baner": _BANER_VAT.get(status, _BANER_VAT_INNY),
+        "wysylka_dotyczy": status in STATUSY_WYSYLKI,
         "nie_dotyczy_wysylki": NIE_DOTYCZY_WYSYLKI,
         "pkpir": dostepny(ekrany_gui.TOR_KPIR, kon.cfg),
         "kolumny_sprzedazy": _KOLUMNY_SPRZEDAZY,
@@ -355,6 +368,9 @@ def wyslij(
         )
         if stan != "miesieczna":
             return fragment_zadania(request, None, blad=_blad_wysylki(stan), status=409)
+        status = polecenia.pobierz_status_vat_biezacy(kon.cfg, kon.conn, kontekst=kon.kontekst("VAT i JPK: status przed wysyłką"))
+        if status not in STATUSY_WYSYLKI:
+            return fragment_zadania(request, None, blad=NIE_DOTYCZY_WYSYLKI, status=409)
         sprawdz_potwierdzenie(potwierdzenie, f"WYSLIJ JPK {napis}")
         try:
             zadanie = kolejka.zlec(

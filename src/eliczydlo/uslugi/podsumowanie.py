@@ -66,6 +66,7 @@ from eliczydlo.uslugi import okres_dzialalnosci
 from eliczydlo.uslugi import rozliczenie as uslugi_rozliczenie
 from eliczydlo.uslugi import skrzynka as uslugi_skrzynka
 from eliczydlo.uslugi import zamkniecie_okresu
+from eliczydlo.uslugi import zwolnienie_vat as uslugi_zwolnienie_vat
 from eliczydlo.uslugi.rozliczenie import ZobowiazanieDoZaplaty, liczebnik
 from eliczydlo.uslugi.wejscie import operacja
 
@@ -381,13 +382,20 @@ def dane_podsumowania(
     # zachowuje pozycję VAT tego miesiąca, bo obowiązek VAT za ten miesiąc
     # powstał, gdy była czynna. Zdanie o braku wyjaśnia status z końca okresu.
     koniec = min(dzisiaj, _ostatni_dzien_okresu(okres))
-    if not podatki_profil.czynny_w_okresie(
+    status_konca = uslugi_zwolnienie_vat.status_vat_na_dzien(cfg, conn, koniec)
+    # Utrata zwolnienia (art. 113 ust. 5) i brak profilu nie wykluczają VAT w okresie:
+    # od dnia utraty sprzedaż podlega VAT, a przy braku profilu nie wiadomo. Pozycję
+    # VAT zdejmujemy tylko, gdy status końca okresu i brak czynności mówią o braku VAT.
+    if status_konca == "nieustalony":
+        uwagi.append(_zdanie_bez_vat(status_konca))
+    vat_w_okresie = status_konca == "utrata" or podatki_profil.czynny_w_okresie(
         cfg,
         conn,
         pierwszy_dzien=_pierwszy_dzien_okresu(okres),
         ostatni_dzien=koniec,
-    ):
-        uwagi.append(_zdanie_bez_vat(podatki_profil.status_vat_biezacy(cfg, conn, koniec)))
+    )
+    if not vat_w_okresie and status_konca != "nieustalony":
+        uwagi.append(_zdanie_bez_vat(status_konca))
         if zobowiazania:
             zobowiazania = tuple(p for p in zobowiazania if p.rodzaj != wplaty.RODZAJ_VAT)
 
@@ -585,6 +593,16 @@ def _zdanie_bez_vat(status: str) -> str:
         return (
             "Pozycji VAT nie podano z powodu statusu zwolnionego z VAT: art. 99 "
             "ust. 7 ustawy o VAT zna wyjątki, których program nie sprawdza."
+        )
+    if status == "utrata":
+        return (
+            "Zwolnienie z VAT straciło moc, a VAT-R nie była zgłoszona przed tym dniem "
+            "(art. 96 ust. 5 pkt 2): sprzedaż tego okresu podlega VAT, pozycji VAT nie podano."
+        )
+    if status == "nieustalony":
+        return (
+            "Nie wiadomo, czy firma była czynnym podatnikiem VAT: profil podatkowy nie obejmuje "
+            "dnia końca okresu. Pozycja VAT zostaje, a status trzeba ustalić w profilu."
         )
     return (
         "VAT nie dotyczy: firma nie jest czynnym podatnikiem VAT "

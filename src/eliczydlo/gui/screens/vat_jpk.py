@@ -22,9 +22,8 @@ samo zdanie drugi raz.
 ## Skąd baner bierze status VAT
 
 Baner idzie przez `polecenia.pobierz_status_vat_biezacy`
-(`podatki.profil.status_vat_biezacy` — profil podatkowy PIERWSZEŃSTWEM
-nad `config.toml`, `config.toml` tylko jako źródło zapasowe, gdy żaden
-profil jeszcze nie obejmuje dzisiejszego dnia) — jak KAŻDE inne czytanie
+(`uslugi.zwolnienie_vat.status_vat_na_dzien`: profil podatkowy PIERWSZEŃSTWEM
+nad `config.toml`, a przy utracie zwolnienia `utrata` albo `nieustalony`) — jak KAŻDE inne czytanie
 tego ekranu, przez wątek roboczy, nie synchronicznie w konstruktorze.
 `config.toml` pozostaje dziś jedynym źródłem w praktyce (tabela
 `profil_podatkowy` jest pusta, dopóki nikt nie zapisze profilu na ekranie
@@ -530,6 +529,18 @@ class EkranVatJpk(QWidget):
                 "<b>Firma korzysta ze zwolnienia podmiotowego z VAT</b> — VAT nie "
                 "jest naliczany. Rejestry poniżej są puste dlatego, że VAT nie jest "
                 "naliczany — nie dlatego, że nie było sprzedaży."
+            )
+        elif self._status_vat == "utrata":
+            tekst = (
+                "<b>Zwolnienie z VAT straciło moc</b> od dnia przekroczenia limitu, a VAT-R "
+                "nie była zgłoszona przed tym dniem (art. 96 ust. 5 pkt 2). Od tego dnia "
+                "obowiązuje VAT. Szczegóły są w Skrzynce pracy."
+            )
+        elif self._status_vat == "nieustalony":
+            tekst = (
+                "<b>Nie wiadomo, czy firma była czynnym podatnikiem VAT w dniu przekroczenia "
+                "limitu</b>: profil podatkowy tego dnia nie obejmuje. Uzupełnij profil. "
+                "Szczegóły są w Skrzynce pracy."
             )
         else:
             tekst = (

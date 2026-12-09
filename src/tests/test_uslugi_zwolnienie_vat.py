@@ -16,6 +16,7 @@ import sqlite3
 from datetime import date
 from decimal import Decimal
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -77,10 +78,13 @@ def _cfg(
     )
 
 
-def _profil_zwolniony(conn: sqlite3.Connection, od: date = date(2026, 1, 1)) -> None:
+def _profil_zwolniony(
+    conn: sqlite3.Connection, od: date = date(2026, 1, 1), do: date | None = None
+) -> None:
     podatki_profil.zapisz(
         conn,
         obowiazuje_od=od,
+        obowiazuje_do=do,
         forma_opodatkowania="skala",
         status_vat="zwolniony",
         czestotliwosc_jpk="miesieczna",
@@ -198,7 +202,7 @@ def test_korekta_zmniejsza_zuzycie(conn, tmp_path: Path):
 
 
 def test_proporcja_od_rozpoczecia_w_trakcie_roku(conn, tmp_path: Path):
-    # Start 1.07 roku 2026 → 184/365 × 240 000 = 120 986,30 zł (rachunek w docstringu).
+    # Start w połowie roku: 184 dni od 1 lipca do końca roku, 240 000 × 184/365 = 120 986,30 zł.
     _profil_zwolniony(conn)
     licznik = zwolnienie_vat.licznik(
         _cfg(tmp_path, data_rozpoczecia=date(2026, 7, 1)),
@@ -603,24 +607,14 @@ def test_skrzynka_utrata_limit_osobno_w_kazdym_roku(conn, tmp_path: Path):
     assert "łącznie" not in utrata.zdanie
 
 
-def test_rok_utraty_2025_nie_traci_przez_stary_limit_200(
-    conn, tmp_path: Path, monkeypatch
-):
-    # Strażnik przejścia 2025→2026 (art. 2 ust. 1 i 2 Dz.U. 2025 poz. 896):
-    # suma 2025 r. 220 000,00 zł (powyżej starego limitu 200 000 zł, do
-    # 240 000 zł) zachowuje zwolnienie w 2026 r. Gdyby moduł stawek 2025
-    # doszedł ze starą kwotą 200 000 zł, porównanie z nim ogłaszałoby
-    # fałszywą utratę prawa; strażnik podnosi próg roku utraty 2025 do
-    # 240 000 zł.
+def test_przejscie_2025_bez_startu_w_2025_ma_pelny_prog_240(conn, tmp_path: Path):
+    # Art. 2 ust. 1 Dz.U. 2025 poz. 896: podatnik rozpoczęty przed 2025 r. ma
+    # pełny próg 240 000,00 zł. Suma 2025 r. 220 000,00 zł (powyżej starego
+    # limitu 200 000 zł, do 240 000 zł) zachowuje zwolnienie w 2026 r. Modułu
+    # stawek 2025 nie ma: próg przejściowy to stała z ustawy.
     _profil_zwolniony(conn)
-    cfg = _cfg(tmp_path, data_rozpoczecia=date(2025, 6, 1))
+    cfg = _cfg(tmp_path, data_rozpoczecia=date(2024, 1, 1))
     _sprzedaz(conn, "23", "220000.00", numer="FV/2025/1", data="2025-09-05")
-    oryginalny = zwolnienie_vat.limit_roku
-    monkeypatch.setattr(
-        zwolnienie_vat,
-        "limit_roku",
-        lambda rok: Decimal("200000.00") if rok == 2025 else oryginalny(rok),
-    )
     licznik = zwolnienie_vat.licznik(cfg, conn, rok=2026, dzisiaj=DZISIAJ)
     assert isinstance(licznik, zwolnienie_vat.LicznikZwolnienia)
     # Nad 240 000 zł przejście już nie ratuje: utrata z progiem 240 000 zł,
@@ -631,6 +625,40 @@ def test_rok_utraty_2025_nie_traci_przez_stary_limit_200(
     assert licznik_po.limit == Decimal("240000.00")
     assert licznik_po.suma == Decimal("250000.00")
     assert licznik_po.najwczesniejszy_powrot == 2027
+
+
+def test_przejscie_2025_start_1_lipca_proporcja_120986_30(conn, tmp_path: Path):
+    # Art. 2 ust. 2 Dz.U. 2025 poz. 896: podatnik, który rozpoczął działalność
+    # 1.07.2025, ma próg 240 000 zł w proporcji 184/365 = 120 986,30 zł
+    # (HALF_UP). Sprzedaż narastająco w tej kwocie zachowuje zwolnienie w 2026 r.,
+    # grosz ponad nią je odbiera. Stary kod dawał pełne 240 000 zł, więc
+    # 120 986,31 zł nie dałoby utraty.
+    _profil_zwolniony(conn)
+    cfg = _cfg(tmp_path, data_rozpoczecia=date(2025, 7, 1))
+    _sprzedaz(conn, "23", "120986.30", numer="FV/2025/1", data="2025-09-05")
+    licznik = zwolnienie_vat.licznik(cfg, conn, rok=ROK, dzisiaj=DZISIAJ)
+    assert isinstance(licznik, zwolnienie_vat.LicznikZwolnienia)
+    _sprzedaz(conn, "23", "0.01", numer="FV/2025/2", data="2025-10-05")
+    licznik_po = zwolnienie_vat.licznik(cfg, conn, rok=ROK, dzisiaj=DZISIAJ)
+    assert isinstance(licznik_po, zwolnienie_vat.UtrataPrawaWRoku)
+    assert licznik_po.rok_utraty == 2025
+    assert licznik_po.limit == Decimal("120986.30")
+    assert licznik_po.suma == Decimal("120986.31")
+    assert licznik_po.najwczesniejszy_powrot == 2027
+
+
+def test_przejscie_2025_start_1_czerwca_220000_traci_prawo(conn, tmp_path: Path):
+    # Ta sama suma 220 000,00 zł co wyżej, ale działalność od 1.06.2025 (214 dni).
+    # Próg 240 000 × 214/365 = 140 712,33 zł. Sprzedaż w proporcji to
+    # 220 000 × 365/214 = 375 233,64 zł > 240 000 zł, więc zwolnienie nie przechodzi
+    # na 2026 r. (art. 2 ust. 2 wymaga, by wartość w proporcji nie przekroczyła 240 000 zł).
+    _profil_zwolniony(conn)
+    cfg = _cfg(tmp_path, data_rozpoczecia=date(2025, 6, 1))
+    _sprzedaz(conn, "23", "220000.00", numer="FV/2025/1", data="2025-09-05")
+    licznik = zwolnienie_vat.licznik(cfg, conn, rok=ROK, dzisiaj=DZISIAJ)
+    assert isinstance(licznik, zwolnienie_vat.UtrataPrawaWRoku)
+    assert licznik.limit == Decimal("140712.33")
+    assert licznik.suma == Decimal("220000.00")
 
 
 def test_skrzynka_bez_zdania_o_przemieszczeniu_w_2026(conn, tmp_path: Path):
@@ -831,3 +859,337 @@ def test_skrzynka_rowne_limitowi_proporcji_doszlo_do_limitu(
     assert "Skutek sięga roku następnego" not in pozycja.zdanie
     assert "VAT-R" not in pozycja.naprawa
     assert pozycja.waga == "Wysoki"
+
+
+# --- utrata w roku: przekroczenie 15 września --------------------------------
+#
+# Ręcznie: limit 2026 to 240 000,00 zł. Sprzedaż 20.08 200 000,00, 1.09 +30 000,00
+# (suma 230 000,00, poniżej limitu), 15.09 +20 000,00 (suma 250 000,00, przekroczenie).
+# Zwolnienie traci moc od 15.09 (art. 113 ust. 5), sierpień i wrzesień do 14.09 są zwolnione.
+
+
+def _zwolniony_do_14_wrzesnia_czynny_od_15(conn: sqlite3.Connection) -> None:
+    _profil_zwolniony(conn)
+    podatki_profil.zaplanuj_zmiane(
+        conn,
+        obowiazuje_od=date(2026, 9, 15),
+        forma_opodatkowania="skala",
+        status_vat="czynny",
+        czestotliwosc_jpk="miesieczna",
+        kod_urzedu_skarbowego="2213",
+        nazwa_urzedu="Urząd Skarbowy Testowy",
+        adres_urzedu="ul. Testowa 1, 00-001 Testowo",
+    )
+
+
+def _sprzedaz_przed_i_po_15_wrzesnia(conn: sqlite3.Connection) -> None:
+    _sprzedaz(conn, "23", "200000.00", numer="FV/2026/1", data="2026-08-20")
+    _sprzedaz(conn, "23", "30000.00", numer="FV/2026/2", data="2026-09-01")
+    _sprzedaz(conn, "23", "20000.00", numer="FV/2026/3", data="2026-09-15")
+
+
+def _faktura_do_ostrzezenia(dzien: date, netto: str, tryb: str = "zwolniony_113") -> SimpleNamespace:
+    """`ostrzezenia_dla_faktury` czyta z `DaneFaktury` tylko pięć pól; reszta
+    faktury nie wpływa na ostrzeżenie o limicie."""
+    return SimpleNamespace(
+        tryb_vat=tryb,
+        data_sprzedazy=dzien,
+        data_wystawienia=dzien,
+        usluga_budowlana=False,
+        netto=Decimal(netto),
+    )
+
+
+def test_status_zwolniony_do_dnia_utraty_i_czynny_od_niego(conn, tmp_path: Path):
+    _zwolniony_do_14_wrzesnia_czynny_od_15(conn)
+    _sprzedaz_przed_i_po_15_wrzesnia(conn)
+    cfg = _cfg(tmp_path)
+    assert zwolnienie_vat.status_vat_na_dzien(cfg, conn, date(2026, 8, 31)) == "zwolniony"
+    assert zwolnienie_vat.status_vat_na_dzien(cfg, conn, date(2026, 9, 14)) == "zwolniony"
+    assert zwolnienie_vat.status_vat_na_dzien(cfg, conn, date(2026, 9, 15)) == "czynny"
+
+
+def test_brak_vat_r_przed_dniem_utraty_daje_status_utrata(conn, tmp_path: Path):
+    # Profil bez rejestracji jako czynny: zwolnienie utracone 15.09, VAT-R nie
+    # była zgłoszona przed tym dniem, więc od 15.09 status to `utrata`, nie czynny.
+    _profil_zwolniony(conn)
+    _sprzedaz_przed_i_po_15_wrzesnia(conn)
+    cfg = _cfg(tmp_path)
+    assert zwolnienie_vat.status_vat_na_dzien(cfg, conn, date(2026, 9, 14)) == "zwolniony"
+    assert zwolnienie_vat.status_vat_na_dzien(cfg, conn, date(2026, 9, 15)) == "utrata"
+    assert zwolnienie_vat.status_vat_na_dzien(cfg, conn, date(2026, 9, 30)) == "utrata"
+
+
+def test_licznik_w_roku_utraty_wskazuje_czynnosc_i_dzien(conn, tmp_path: Path):
+    _zwolniony_do_14_wrzesnia_czynny_od_15(conn)
+    _sprzedaz_przed_i_po_15_wrzesnia(conn)
+    licznik = zwolnienie_vat.licznik(_cfg(tmp_path), conn, rok=ROK, dzisiaj=date(2026, 9, 20))
+    assert isinstance(licznik, zwolnienie_vat.LicznikZwolnienia)
+    assert licznik.uzycie == Decimal("250000.00")
+    assert licznik.utrata is not None
+    assert licznik.utrata.przekroczenie.numer == "FV/2026/3"
+    assert licznik.utrata.przekroczenie.data == date(2026, 9, 15)
+    assert licznik.utrata.zadeklarowany_od == date(2026, 9, 15)
+    assert licznik.utrata.spozniona is False
+
+
+def test_skrzynka_wskazuje_fakture_ktora_przekroczyla_limit(conn, tmp_path: Path):
+    _zwolniony_do_14_wrzesnia_czynny_od_15(conn)
+    _sprzedaz_przed_i_po_15_wrzesnia(conn)
+    wynik = uslugi_skrzynka.skrzynka_pracy(_cfg(tmp_path), conn, dzisiaj=date(2026, 9, 20))
+    pozycja = next(p for p in wynik.pozycje if p.identyfikator == "vat-limit:2026")
+    assert pozycja.tytul == "Sprzedaż roku 2026 przekroczył limit zwolnienia z VAT"
+    assert "FV/2026/3 z dnia 2026-09-15" in pozycja.zdanie
+    assert pozycja.zdanie.startswith("Według rejestru, bez wyłączeń z art. 113 ust. 2")
+    assert pozycja.naprawa.startswith("Jeżeli po wyłączeniach z art. 113 ust. 2")
+
+
+def test_skrzynka_utrata_bez_vat_r_mowi_o_spoznieniu(conn, tmp_path: Path):
+    _profil_zwolniony(conn)
+    _sprzedaz_przed_i_po_15_wrzesnia(conn)
+    wynik = uslugi_skrzynka.skrzynka_pracy(_cfg(tmp_path), conn, dzisiaj=date(2026, 9, 20))
+    pozycja = next(p for p in wynik.pozycje if p.identyfikator == "vat-limit:2026")
+    assert "nie zawiera VAT od tego dnia" in pozycja.zdanie
+    assert "spóźnienie nie cofa utraty" in pozycja.naprawa
+
+
+def test_nieustalona_utrata_bez_profilu_nie_zgaduje_czynny_od_stycznia(conn, tmp_path: Path):
+    _sprzedaz_przed_i_po_15_wrzesnia(conn)
+    cfg = _cfg(tmp_path, status_vat="czynny")
+    licznik = zwolnienie_vat.licznik(cfg, conn, rok=ROK, dzisiaj=date(2026, 9, 20))
+    assert isinstance(licznik, zwolnienie_vat.NieustalonaUtrata)
+    assert licznik.przekroczenie.numer == "FV/2026/3"
+    assert zwolnienie_vat.status_vat_na_dzien(cfg, conn, date(2026, 9, 15)) == "nieustalony"
+    wynik = uslugi_skrzynka.skrzynka_pracy(cfg, conn, dzisiaj=date(2026, 9, 20))
+    pozycja = next(p for p in wynik.pozycje if p.identyfikator == "vat-limit:2026")
+    assert pozycja.tytul == "Nie wiadomo, od kiedy firma jest czynnym podatnikiem VAT"
+
+
+def test_ostrzezenie_sprzedaza_ponad_limit_po_wystawieniu(conn, tmp_path: Path):
+    # Wszystkie kanały (okno, strona, CLI) pokazują ostrzeżenie przy fakturze,
+    # która już powstała, więc tekst każe skorygować z VAT i złożyć VAT-R jak
+    # najszybciej, a nie „wystaw ją z VAT przed wysyłką".
+    _profil_zwolniony(conn)
+    _sprzedaz(conn, "23", "200000.00", numer="FV/2026/1", data="2026-08-20")
+    ostrzezenia = zwolnienie_vat.ostrzezenia_dla_faktury(
+        _cfg(tmp_path), conn, _faktura_do_ostrzezenia(date(2026, 9, 15), "40001.00")
+    )
+    assert len(ostrzezenia) == 1
+    assert "przekroczyła limit" in ostrzezenia[0]
+    assert "korekty z VAT" in ostrzezenia[0]
+    assert "jak najszybciej" in ostrzezenia[0]
+
+
+def test_ostrzezenie_nie_pada_przy_rowno_limitowi(conn, tmp_path: Path):
+    # Równość z limitem nie przekracza go (art. 113 ust. 1): grosz pod limitem nie ostrzega.
+    _profil_zwolniony(conn)
+    _sprzedaz(conn, "23", "200000.00", numer="FV/2026/1", data="2026-08-20")
+    assert (
+        zwolnienie_vat.ostrzezenia_dla_faktury(
+            _cfg(tmp_path), conn, _faktura_do_ostrzezenia(date(2026, 9, 15), "40000.00")
+        )
+        == ()
+    )
+
+
+def test_faktura_zwolniona_po_utracie_bez_vat_r_jest_ostrzezona(conn, tmp_path: Path):
+    _profil_zwolniony(conn)
+    _sprzedaz_przed_i_po_15_wrzesnia(conn)
+    ostrzezenia = zwolnienie_vat.ostrzezenia_dla_faktury(
+        _cfg(tmp_path), conn, _faktura_do_ostrzezenia(date(2026, 9, 20), "1000.00")
+    )
+    assert len(ostrzezenia) == 1
+    assert "nie może być wystawiona bez VAT" in ostrzezenia[0]
+
+
+def test_faktura_w_dniu_utraty_z_profil_czynny_od_tego_dnia_ma_ostrzezenie_o_vat_r(
+    conn, tmp_path: Path
+):
+    # Profil czynny od 15.09, czyli dokładnie od dnia utraty (art. 113 ust. 5):
+    # art. 96 ust. 5 pkt 2 (Dz.U. 2026 poz. 1263) każe zgłosić VAT-R PRZED tym
+    # dniem — dosłownie: aktualizacja zgłoszenia „w terminach: […] 2) przed
+    # dniem, w którym podatnik traci prawo do zwolnienia, o którym mowa w
+    # art. 113 ust. 1 i 9, w przypadku utraty tego prawa" — więc ostrzeżenie
+    # każe sprawdzić termin złożenia, zamiast pokazywać zwykłe „czynny".
+    _zwolniony_do_14_wrzesnia_czynny_od_15(conn)
+    _sprzedaz_przed_i_po_15_wrzesnia(conn)
+    ostrzezenia = zwolnienie_vat.ostrzezenia_dla_faktury(
+        _cfg(tmp_path), conn, _faktura_do_ostrzezenia(date(2026, 9, 15), "1000.00")
+    )
+    assert len(ostrzezenia) == 1
+    assert "zaczyna VAT od tego samego dnia" in ostrzezenia[0]
+    assert "PRZED dniem utraty" in ostrzezenia[0]
+
+
+def test_utrata_bez_profilu_na_dzien_przekroczenia_czyta_pozniejsza_rejestracje(
+    conn, tmp_path: Path
+):
+    # Config „niezarejestrowany", przekroczenie 5.09 bez profilu obejmującego
+    # ten dzień, ale profil zaczyna VAT 1.10: `zadeklarowany_od` pokazuje tę
+    # rejestrację tak samo jak gałąź z profilem obejmującym dzień przekroczenia,
+    # więc skrzynka mówi „profil zaczyna VAT od…", a nie „rejestracji nie ma".
+    _profil_czynny_od(conn, date(2026, 10, 1))
+    _sprzedaz(conn, "23", "250000.00", numer="FV/2026/1", data="2026-09-05")
+    licznik = zwolnienie_vat.licznik(
+        _cfg(tmp_path), conn, rok=ROK, dzisiaj=date(2026, 10, 5)
+    )
+    assert isinstance(licznik, zwolnienie_vat.LicznikZwolnienia)
+    assert licznik.utrata is not None
+    assert licznik.utrata.spozniona is True
+    assert licznik.utrata.zadeklarowany_od == date(2026, 10, 1)
+
+
+def test_faktura_z_vat_nie_dostaje_ostrzezen_limitu(conn, tmp_path: Path):
+    _profil_zwolniony(conn)
+    _sprzedaz_przed_i_po_15_wrzesnia(conn)
+    assert (
+        zwolnienie_vat.ostrzezenia_dla_faktury(
+            _cfg(tmp_path), conn, _faktura_do_ostrzezenia(date(2026, 9, 20), "1000.00", tryb="vat")
+        )
+        == ()
+    )
+
+
+def test_z_ostrzezeniami_limitu_zbiera_ostrzezenie_przed_wysylka(conn, tmp_path: Path):
+    # Okno, web i CLI wystawiają fakturę tym samym owijaczem: ostrzeżenie o
+    # limicie powstaje przy budowie danych, czyli przed wysyłką do KSeF.
+    # Suma 239 000,00 zł + 2 000,00 zł = 241 000,00 zł > 240 000,00 zł.
+    _profil_zwolniony(conn)
+    _sprzedaz(conn, "23", "239000.00", numer="FV/2026/1", data="2026-08-05")
+    zbuduj, ostrzezenia = zwolnienie_vat.z_ostrzezeniami_limitu(
+        _cfg(tmp_path), conn, lambda numer: _faktura_do_ostrzezenia(DZISIAJ, "2000.00")
+    )
+    assert ostrzezenia == []
+    zbuduj("FV/2026/2")
+    assert len(ostrzezenia) == 1
+    assert "241000,00 z 240000,00 zł" in ostrzezenia[0]
+
+
+# --- utrata z roku poprzedniego (art. 113 ust. 1 i 11) ----------------------
+
+
+def _profil_czynny_od(conn: sqlite3.Connection, od: date) -> None:
+    # Profil zwolniony z tym samym startem musi się skończyć dzień przed `od`
+    # (`profil.zapisz` odrzuca nakładanie okresów), więc domykamy go tutaj.
+    podatki_profil.zapisz(
+        conn,
+        obowiazuje_od=od,
+        forma_opodatkowania="skala",
+        status_vat="czynny",
+        czestotliwosc_jpk="miesieczna",
+        kod_urzedu_skarbowego="2213",
+        nazwa_urzedu="Urząd Skarbowy Testowy",
+        adres_urzedu="ul. Testowa 1, 00-001 Testowo",
+    )
+
+
+def test_przejscie_roku_status_utrata_od_1_stycznia(conn, tmp_path: Path):
+    # Suma 2025 r. 250 000,00 zł > 240 000,00 zł: zwolnienie nie przysługuje od
+    # 1.01.2026 (art. 113 ust. 1 i 11). Profil zwolniony, VAT-R nie zgłoszona:
+    # status na 2.01.2026 to `utrata`, nie `zwolniony` z profilu. Przepis
+    # (Dz.U. 2026 poz. 1263, jednolity tekst): art. 113 ust. 5 — „Jeżeli
+    # wartość sprzedaży zwolnionej od podatku na podstawie ust. 1 przekroczy
+    # kwotę, o której mowa w ust. 1, zwolnienie traci moc począwszy od
+    # czynności, którą przekroczono tę kwotę."; art. 113 ust. 11 — podatnik
+    # może ponownie skorzystać ze zwolnienia „nie wcześniej niż po upływie
+    # roku, licząc od końca roku, w którym utracił prawo do zwolnienia".
+    _profil_zwolniony(conn, od=date(2025, 1, 1))
+    _sprzedaz(conn, "23", "250000.00", numer="FV/2025/1", data="2025-09-05")
+    cfg = _cfg(tmp_path, data_rozpoczecia=date(2024, 1, 1))
+    assert zwolnienie_vat.status_vat_na_dzien(cfg, conn, date(2026, 1, 2)) == "utrata"
+
+
+def test_przejscie_roku_faktura_zwolniona_2_stycznia_ma_ostrzezenie(conn, tmp_path: Path):
+    # Ta sama sytuacja co wyżej: faktura zwolniona z dnia 2.01.2026 podlega VAT.
+    # Ostrzeżenie pada po wystawieniu, więc mówi, że korekta z VAT jest potrzebna.
+    _profil_zwolniony(conn, od=date(2025, 1, 1))
+    _sprzedaz(conn, "23", "250000.00", numer="FV/2025/1", data="2025-09-05")
+    cfg = _cfg(tmp_path, data_rozpoczecia=date(2024, 1, 1))
+    ostrzezenia = zwolnienie_vat.ostrzezenia_dla_faktury(
+        cfg, conn, _faktura_do_ostrzezenia(date(2026, 1, 2), "1000.00")
+    )
+    assert len(ostrzezenia) == 1
+    assert "nie przysługuje w 2026 r." in ostrzezenia[0]
+    assert "250000,00" in ostrzezenia[0]
+    assert "skorygować z VAT" in ostrzezenia[0]
+
+
+def test_przejscie_roku_bez_utraty_nie_ostrzega_2_stycznia(conn, tmp_path: Path):
+    # Suma 2025 r. 200 000,00 zł <= 240 000,00 zł: zwolnienie działa w 2026 r.,
+    # więc faktura zwolniona 2.01.2026 bez ostrzeżenia o utracie.
+    _profil_zwolniony(conn, od=date(2025, 1, 1))
+    _sprzedaz(conn, "23", "200000.00", numer="FV/2025/1", data="2025-09-05")
+    cfg = _cfg(tmp_path, data_rozpoczecia=date(2024, 1, 1))
+    assert zwolnienie_vat.status_vat_na_dzien(cfg, conn, date(2026, 1, 2)) == "zwolniony"
+    assert zwolnienie_vat.ostrzezenia_dla_faktury(
+        cfg, conn, _faktura_do_ostrzezenia(date(2026, 1, 2), "1000.00")
+    ) == ()
+
+
+def test_przejscie_roku_czynny_od_1_stycznia_status_czynny(conn, tmp_path: Path):
+    # Suma 2025 r. ponad progiem, ale profil VAT obowiązuje od 1.01.2026: status
+    # na 2.01.2026 to `czynny` (zgłoszenie przed dniem utraty), nie `utrata`.
+    _profil_zwolniony(conn, od=date(2025, 1, 1), do=date(2025, 12, 31))
+    _profil_czynny_od(conn, date(2026, 1, 1))
+    _sprzedaz(conn, "23", "250000.00", numer="FV/2025/1", data="2025-09-05")
+    cfg = _cfg(tmp_path, data_rozpoczecia=date(2024, 1, 1))
+    assert zwolnienie_vat.status_vat_na_dzien(cfg, conn, date(2026, 1, 2)) == "czynny"
+
+
+def test_przejscie_roku_suma_2026_daje_utrate_od_2027(conn, tmp_path: Path):
+    # Suma 2026 r. 250 000,00 zł przekracza limit 5.09.2026 (art. 113 ust. 5): od
+    # tej dnia faktura z VAT, a zwolnienie nie działa w 2027 r. (ust. 11 i ust. 1).
+    # Faktura zwolniona 2.01.2027 dostaje ostrzeżenie o utracie z roku poprzedniego.
+    _profil_zwolniony(conn, od=date(2026, 1, 1))
+    _sprzedaz(conn, "23", "250000.00", numer="FV/2026/1", data="2026-09-05")
+    cfg = _cfg(tmp_path, data_rozpoczecia=date(2025, 1, 1))
+    ostrzezenia_2026 = zwolnienie_vat.ostrzezenia_dla_faktury(
+        cfg, conn, _faktura_do_ostrzezenia(date(2026, 12, 31), "1000.00")
+    )
+    assert all("nie przysługuje w 2027 r." not in o for o in ostrzezenia_2026)
+    ostrzezenia = zwolnienie_vat.ostrzezenia_dla_faktury(
+        cfg, conn, _faktura_do_ostrzezenia(date(2027, 1, 2), "1000.00")
+    )
+    assert len(ostrzezenia) == 1
+    assert "nie przysługuje w 2027 r." in ostrzezenia[0]
+
+
+def test_utrata_z_roku_poprzedniego_status_idzie_za_profilem_dnia(conn, tmp_path: Path):
+    # Utrata z 2025 r. (suma 250 000,00 zł). Profil zwolniony do 14.09.2026, potem
+    # czynny od 15.09.2026: status to profil dnia, nie stały `utrata` z 1 stycznia.
+    _profil_zwolniony(conn, od=date(2025, 1, 1), do=date(2026, 9, 14))
+    _profil_czynny_od(conn, date(2026, 9, 15))
+    _sprzedaz(conn, "23", "250000.00", numer="FV/2025/1", data="2025-09-05")
+    cfg = _cfg(tmp_path, data_rozpoczecia=date(2024, 1, 1))
+    poprzedni = zwolnienie_vat.utrata_z_roku_poprzedniego(cfg, conn, rok=2026)
+    suma_2025 = zwolnienie_vat._suma(zwolnienie_vat._wiersze_roku(conn, 2025))
+    assert poprzedni is not None, f"suma 2025={suma_2025}, profil={podatki_profil.lista(conn)}"
+    assert zwolnienie_vat.status_vat_na_dzien(cfg, conn, date(2026, 8, 31)) == "utrata"
+    assert zwolnienie_vat.status_vat_na_dzien(cfg, conn, date(2026, 9, 15)) == "czynny"
+
+
+def test_prog_przejsciowy_2025_nie_czyta_rejestru_ni_stawek(monkeypatch, conn, tmp_path: Path):
+    # Próg 2025 (240 000 zł, w proporcji dla startu w 2025 r.) pochodzi z art. 2
+    # ust. 1 i 2 ustawy Dz.U. 2025 poz. 896 — przepis przejściowy w kodzie, nie
+    # z rejestru reguł ani z modułu stawek 2025 (takiego modułu nie ma). Cytat
+    # z art. 2 ust. 2 (Dz.U. 2025 poz. 896): „Podatnicy posiadający siedzibę
+    # działalności gospodarczej na terytorium kraju, którzy rozpoczęli w 2025 r.
+    # wykonywanie czynności określonych w art. 5 ustawy zmienianej w art. 1,
+    # u których wartość sprzedaży, w proporcji do okresu prowadzonej działalności
+    # gospodarczej, przekroczyła 200 000 zł i nie przekroczyła 240 000 zł, mogą
+    # skorzystać ze zwolnienia, o którym mowa w art. 113 ust. 1 ustawy zmienianej
+    # w art. 1, w brzmieniu nadanym niniejszą ustawą." (art. 1: w ust. 1 art. 113
+    # wyrazy „kwoty 200 000 zł" zastąpione „kwoty 240 000 zł"). Gdyby
+    # `limit_roku` był czytany dla 2025, brak okna w rejestrze albo brak modułu
+    # po cichu wyłączałby cały test roku poprzedniego.
+
+    def odmowa(rok: int) -> Decimal:
+        raise AssertionError(f"limit_roku({rok}) nie powinien być czytany przy sprawdzaniu roku 2025")
+
+    monkeypatch.setattr(zwolnienie_vat, "limit_roku", odmowa)
+    _profil_zwolniony(conn, od=date(2025, 1, 1))
+    _sprzedaz(conn, "23", "250000.00", numer="FV/2025/1", data="2025-09-05")
+    cfg = _cfg(tmp_path, data_rozpoczecia=date(2024, 1, 1))
+    utrata = zwolnienie_vat.utrata_z_roku_poprzedniego(cfg, conn, rok=2026)
+    assert isinstance(utrata, zwolnienie_vat.UtrataPrawaWRoku)
+    assert utrata.limit == Decimal("240000.00")
