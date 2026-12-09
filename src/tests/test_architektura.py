@@ -1568,6 +1568,12 @@ _DYSPOZYTORY_GRUP: dict[str, str] = {
         "grupa `srodki-trwale` i jej alias `kpir srodek-trwaly` — jedna "
         "droga wołana z dwóch miejsc "
     ),
+    "_polecenie_vat_ue": (
+        "grupa `vat-ue` — `_uruchom` oddaje jej rozgałęzienie całej tej "
+        "funkcji: porównania `args.vat_ue_polecenie` stoją w niej "
+        "(generuj, zloz, lista, posrednik), dokładnie jak w "
+        "`_dyspozytor_srodkow_trwalych`."
+    ),
 }
 
 
