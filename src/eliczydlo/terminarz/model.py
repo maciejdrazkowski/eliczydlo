@@ -69,9 +69,10 @@ REGULA_DRA: tuple[int, str] = (
 )
 #: (dzień miesiąca, opis) — ZUS DRA i RCA płatnika z OSOBOWOŚCIĄ PRAWNĄ:
 #: art. 47 ust. 1 pkt 3 ustawy o systemie ubezpieczeń społecznych (t.j.
-#: Dz.U. 2026 poz. 199, sprawdzone w ELI): deklarację rozliczeniową, imienne
-#: raporty i składki przesyła się „do 15 dnia następnego miesiąca – dla
-#: płatników składek posiadających osobowość prawną”; pkt 4 (dzień 20., jak
+#: Dz.U. 2026 poz. 1474, sprawdzone w ELI; wcześniejszy tekst jednolity
+#: poz. 199 wygasł 8.11.2026): deklarację rozliczeniową, imienne raporty
+#: i składki przesyła się „do 15 dnia następnego miesiąca – dla płatników
+#: składek posiadających osobowość prawną”; pkt 4 (dzień 20., jak
 #: w `REGULA_DRA` wyżej) obejmuje pozostałych płatników. Przesunięcie na
 #: dzień roboczy to ta sama reguła art. 12 § 5 Ordynacji podatkowej co przy
 #: `REGULA_DRA` (komentarz tam).

@@ -3,14 +3,15 @@ oraz odmowa starej DRA właściciela, gdy kartoteka płacowa ma osoby zgłoszone
 
 Prawo: płatnikiem składek jest podmiot, za którego ubezpieczonych oblicza,
 potrąca i opłaca składki (art. 4 pkt 2 ustawy o systemie ubezpieczeń
-społecznych, t.j. Dz.U. 2026 poz. 199) — spółka bez osób zgłoszonych nie
+społecznych, t.j. Dz.U. 2026 poz. 1474, sprawdzone w ELI; tekst jednolity
+poz. 199 wygasł 8.11.2026) — spółka bez osób zgłoszonych nie
 jest płatnikiem i żadnej deklaracji nie składa. Członek zarządu z powołania
 bez wynagrodzenia nie ma tytułu do ubezpieczeń u tego płatnika, więc nie
-tworzy obowiązku. Termin deklaracji (art. 47 ust. 1): pkt 3 — do 15 dnia
-następnego miesiąca dla płatników posiadających osobowość prawną, pkt 4 —
-do 20 dnia dla pozostałych (sprawdzone w ELI); dzień wolny przesuwa termin
-na najbliższy dzień roboczy (art. 12 § 5 OP przez art. 31 i art. 32 ust. 1
-u.s.u.s.).
+tworzy obowiązku. Termin deklaracji (art. 47 ust. 1): pkt 3 — „do 15 dnia
+następnego miesiąca – dla płatników składek posiadających osobowość
+prawną”, pkt 4 — „do 20 dnia następnego miesiąca – dla pozostałych
+płatników składek”; dzień wolny przesuwa termin na najbliższy dzień
+roboczy (art. 12 § 5 OP przez art. 31 i art. 32 ust. 1 u.s.u.s.).
 
 Daty z kalendarza 2026/2027: 15.12.2026 to wtorek, 15.01.2027 piątek (obie
 bez przesunięcia), 15.11.2026 niedziela (→ poniedziałek 16.11), a 20.12.2026
@@ -98,7 +99,11 @@ def _umowa(
 
 
 def _terminy_dra(terminy) -> list:
-    return [t for t in terminy if "DRA" in t.opis]
+    # Pozycje deklaracji rozliczeniowej: „ZUS DRA i…” zaczyna się tak i w
+    # torze KPiR (DRA właściciela), i w torze ksiąg (DRA i RCA płatnika).
+    # Roczne rozliczenie składki zdrowotnej („Roczne rozliczenie … w ZUS
+    # DRA za kwiecień…”) tylko wypowiada się o DRA — nie jest to ta pozycja.
+    return [t for t in terminy if t.opis.startswith("ZUS DRA i")]
 
 
 def _zalegle_dra(zaleglosci):
@@ -324,6 +329,7 @@ def test_wczesniejszy_plik_dra_dostaje_nazwe_nieaktualny(tmp_path, kontekst):
             obowiazuje_do=None,
             podstawa_zdrowotnej="dochod",
             zakres_skladek=("zdrowotne",),
+            podstawa_deklarowana=None,
         )
         wynik = uslugi_zus.dra_kedu(cfg, conn, _OKRES_LISTOPAD, dzis=date(2026, 12, 1))
         assert wynik.sciezka.is_file()

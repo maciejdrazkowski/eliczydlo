@@ -77,8 +77,8 @@ def regula_dra_terminu(cfg: Konfiguracja) -> tuple[int, str]:
     """Reguła DNIA deklaracji rozliczeniowej podmiotu: (15, …) dla płatnika
     z osobowością prawną, (20, …) dla pozostałych — art. 47 ust. 1 pkt 3
     i pkt 4 ustawy o systemie ubezpieczeń społecznych (t.j. Dz.U. 2026
-    poz. 199, sprawdzone w ELI), komentarz przy stałych w
-    `terminarz.model`.
+    poz. 1474, sprawdzone w ELI; tekst jednolity poz. 199 wygasł
+    8.11.2026), komentarz przy stałych w `terminarz.model`.
 
     Dzień wynika z OSOBOWOŚCI PRAWNEJ płatnika, nie z tego, jaką księgę
     prowadzi: działalność gospodarcza prowadząca pełne księgi rachunkowe

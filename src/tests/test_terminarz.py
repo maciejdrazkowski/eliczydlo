@@ -156,9 +156,11 @@ def test_najblizsze_grudzien_2027_przesuwa_termin_25_dnia_przez_swieta():
 
 def test_regula_dra_osoby_prawnej_ma_dzien_15_i_opis_o_dra():
     # art. 47 ust. 1 pkt 3 ustawy o systemie ubezpieczeń społecznych
-    # (t.j. Dz.U. 2026 poz. 199): deklaracja rozliczeniowa, imienne raporty
-    # i składki — do 15 dnia następnego miesiąca dla płatników posiadających
-    # osobowość prawną (pkt 4: dzień 20. dla pozostałych, to `REGULA_DRA`).
+    # (t.j. Dz.U. 2026 poz. 1474, sprawdzone w ELI; wcześniejszy tekst
+    # jednolity poz. 199 wygasł 8.11.2026), dosłownie: „do 15 dnia
+    # następnego miesiąca – dla płatników składek posiadających osobowość
+    # prawną”. Pkt 4 — „do 20 dnia następnego miesiąca – dla pozostałych
+    # płatników składek” — to `REGULA_DRA` na dzień 20.
     dzien, opis = terminarz_model.REGULA_DRA_OSOBY_PRAWNEJ
     assert dzien == 15
     assert "DRA" in opis
