@@ -645,7 +645,11 @@ def test_wydruk_2027_nazywa_straty_ip_box_i_nie_zaklada_umowy_jako_zastrzezenia(
         danina_solidarnosciowa.wylicz(conn, rok)
     )
 
-    assert "art. 30h ust. 3" not in wydruk
+    # Art. 30h ust. 3 mówi, które dokumenty liczą się do podstawy (warunek „podatek
+    # należny” z PIT-11), a nie pomniejsza dochodu. Pomniejszenie składek jest w ust. 2 pkt 1,
+    # więc ust. 3 nie może wisieć przy składkach z działalności.
+    assert "art. 30h ust. 3" not in _punkt_wydruku(wydruk, "Składki społeczne z działalności")
+    assert "art. 30h ust. 3 pkt 1" in _punkt_wydruku(wydruk, "Wpisy PIT-40A")
     assert "art. 30c ust. 2 pkt 2 lit. a" in wydruk
     assert "Dochodów ze skali z innych źródeł" not in wydruk
     assert "program nie zna" not in wydruk
