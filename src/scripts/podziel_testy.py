@@ -21,8 +21,13 @@ zebranych testów, żaden test w dwóch częściach) pilnuje job
 
 Użycie w `tests.yml` (z katalogu `src/`):
 
-    # pliki części 2 z 6 na stdout, identyfikatory jej testów do pliku:
-    python scripts/podziel_testy.py --z 6 --czesc 2 --lista ../artefakty/czesc-2-testy.txt
+    # flagi --deselect dla plików POZA częścią 2 z 6 (pytest zbiera wtedy
+    # pełny zestaw i dopiero po zebraniu odznacza resztę — kontekst
+    # importów identyczny ze zwykłym biegiem; lista plików części w argv
+    # psuje zbieranie, bo część modułów gubi wtedy widoczność fixtures
+    # z conftest, np. `forma_prawna` z `tests/web/conftest.py`),
+    # identyfikatory testów części do pliku (dowód zupełności):
+    python scripts/podziel_testy.py --z 6 --czesc 2 --odrzuc --lista ../artefakty/czesc-2-testy.txt
     # kontrola po wszystkich częściach:
     python scripts/podziel_testy.py --sprawdz ../artefakty
 """
@@ -115,13 +120,28 @@ def podziel(pliki: Sequence[tuple[str, int]], liczba_czesci: int) -> list[list[s
     return czesci
 
 
+def _odrzuc_flagi(
+    pliki: Sequence[tuple[str, int]],
+    czesc_pliki: Sequence[str],
+) -> list[str]:
+    """Flagi `--deselect` dla plików POZA częścią: pytest zbiera wtedy pełny
+    zestaw — z identycznym kontekstem importów co zwykły bieg — i dopiero po
+    zebraniu odznacza testy pozostałych części. Limit plików części w argv
+    zmieniałby kontekst zbierania, przez co część modułów traci widoczność
+    fixtures z conftest i zbieranie pada na walidacji parametryzacji."""
+    wybrane = set(czesc_pliki)
+    return [f"--deselect {plik}" for plik, _ in pliki if plik not in wybrane]
+
+
 def _czesc(
     identyfikatory: Sequence[str],
     liczba_czesci: int,
     numer: int,
     lista: Path | None,
+    odrzuc: bool,
 ) -> None:
-    """Wypisz pliki części `numer` (na stdout) i zapisz jej testy do `lista`."""
+    """Zapisz testy części `numer` do `lista`; na stdout wypisz flagi
+    `--deselect` reszty (z `--odrzuc`) albo pliki części."""
     if not 1 <= numer <= liczba_czesci:
         raise SystemExit(f"podziel_testy: część {numer} poza zakresem 1..{liczba_czesci}")
     czesci = podziel(_pliki_z_liczbami(identyfikatory), liczba_czesci)
@@ -136,7 +156,10 @@ def _czesc(
     if lista is not None:
         lista.parent.mkdir(parents=True, exist_ok=True)
         lista.write_text("\n".join(moje) + "\n", encoding="utf-8", newline="\n")
-    print(" ".join(wybrane))
+    if odrzuc:
+        print(" ".join(_odrzuc_flagi(_pliki_z_liczbami(identyfikatory), wybrane)))
+    else:
+        print(" ".join(wybrane))
     sys.stderr.write(
         f"podziel_testy: część {numer}/{liczba_czesci}: {len(moje)} testów,"
         f" plików {len(wybrane)} (razem {len(identyfikatory)})\n"
@@ -185,7 +208,17 @@ def _sprawdz(katalog_list: Path, katalog_biezacy: Path) -> int:
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--z", type=int, metavar="N", help="liczba części (z trybem --czesc)")
-    parser.add_argument("--czesc", type=int, metavar="K", help="wypisz pliki części K z N (1..N)")
+    parser.add_argument(
+        "--czesc",
+        type=int,
+        metavar="K",
+        help="część K z N (1..N); na stdout jej pliki, a z --odrzuc flagi --deselect reszty",
+    )
+    parser.add_argument(
+        "--odrzuc",
+        action="store_true",
+        help="zamiast plików części wypisz flagi --deselect dla plików poza częścią",
+    )
     parser.add_argument(
         "--lista",
         type=Path,
@@ -206,7 +239,7 @@ def main(argv: list[str] | None = None) -> int:
         parser.error("podaj --czesc K albo --sprawdz KATALOG")
     if argumenty.z is None:
         parser.error("z trybem --czesc podaj też --z N")
-    _czesc(_zbierz_testy(katalog), argumenty.z, argumenty.czesc, argumenty.lista)
+    _czesc(_zbierz_testy(katalog), argumenty.z, argumenty.czesc, argumenty.lista, argumenty.odrzuc)
     return 0
 
 

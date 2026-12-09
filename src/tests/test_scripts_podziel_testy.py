@@ -159,7 +159,7 @@ def test_czesc_zapisuje_liste_i_wypisuje_pliki(tmp_path: Path, capsys: pytest.Ca
         "tests/test_c.py::test_c_1",
     ])
     lista = tmp_path / "artefakty" / "czesc-1-testy.txt"
-    podziel_testy._czesc(identyfikatory, 2, 1, lista)
+    podziel_testy._czesc(identyfikatory, 2, 1, lista, False)
     assert lista.read_text(encoding="utf-8") == (
         "tests/test_b.py::TestKlasa::test_w_klasie\n"
         "tests/test_b.py::test_param[1]\n"
@@ -172,10 +172,22 @@ def test_czesc_zapisuje_liste_i_wypisuje_pliki(tmp_path: Path, capsys: pytest.Ca
 def test_czesc_poza_zakresem_i_pusta_czesc():
     identyfikatory = ["tests/test_b.py::test_zwykly"]
     with pytest.raises(SystemExit):
-        podziel_testy._czesc(identyfikatory, 2, 3, None)
+        podziel_testy._czesc(identyfikatory, 2, 3, None, False)
     # Dwa pliki na trzy części: część 3 zostaje pusta, co jest błędem
     # konfiguracji, nie pustym biegiem.
     with pytest.raises(SystemExit):
         podziel_testy._czesc(
-            ["tests/test_b.py::test_zwykly", "tests/test_c.py::test_c_1"], 3, 3, None
+            ["tests/test_b.py::test_zwykly", "tests/test_c.py::test_c_1"], 3, 3, None, False
         )
+
+
+def test_odrzuc_flagi_dotyczy_tylko_plikow_poza_czescia():
+    """Część biegnie po pełnym zebraniu z odznaczeniem reszty, więc flagi
+    muszą objąć dokładnie pliki spoza niej — żaden jej plik nie może wypaść,
+    żaden cudzy nie może zostać."""
+    pliki = [("tests/test_a.py", 4), ("tests/test_b.py", 1), ("tests/web/test_c.py", 2)]
+    assert podziel_testy._odrzuc_flagi(pliki, ["tests/test_a.py"]) == [
+        "--deselect tests/test_b.py",
+        "--deselect tests/web/test_c.py",
+    ]
+    assert podziel_testy._odrzuc_flagi(pliki, ["tests/test_a.py", "tests/test_b.py", "tests/web/test_c.py"]) == []

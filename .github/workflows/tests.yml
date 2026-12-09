@@ -125,16 +125,22 @@ jobs:
           python -m pip install "mcp==1.30.0"
 
       - name: Podział i testy części ${{ matrix.czesc }}
-        # Pliki tej części liczy w czasie biegu skrypt `scripts/podziel_testy.py`
-        # z pełnej listy zebranych testów (z `addopts` z `pyproject.toml`, więc
-        # znaczniki `ksef_test`/`rclone_test`/`siec_test` wypadają jak w zwykłym
-        # biegu; dlatego nie ma tu `-m`). Ten sam zbiór plików testów daje zawsze
-        # ten sam podział, a nowy plik testów wpada do którejś części bez
-        # ręcznej listy. Lista testów części idzie do artefaktu jako dowód
-        # zupełności dla joba `testy-podsumowanie`.
+        # Podział liczy w czasie biegu skrypt `scripts/podziel_testy.py`
+        # z pełnej listy zebranych testów (z `addopts` z `pyproject.toml`,
+        # więc znaczniki `ksef_test`/`rclone_test`/`siec_test` wypadają jak
+        # w zwykłym biegu; dlatego nie ma tu `-m`). Ten sam zbiór plików
+        # testów daje zawsze ten sam podział, a nowy plik testów wpada do
+        # którejś części bez ręcznej listy. Część biegnie po PEŁNYM zebraniu
+        # (`pytest` bez argumentów pozycyjnych, jak zwykły bieg) z flagami
+        # `--deselect` dla plików pozostałych części: pytest odznacza dopiero
+        # PO zebraniu, więc kontekst importów jest identyczny z pełnym biegiem.
+        # Przekazanie samej listy plików części w argv zmieniłoby zbieranie
+        # i wywalałoby część modułów (szczegóły w `scripts/podziel_testy.py`).
+        # Lista testów części idzie do artefaktu jako dowód zupełności dla
+        # joba `testy-podsumowanie`.
         run: |
-          PLIKI=$(python scripts/podziel_testy.py --z "$CZESCI" --czesc ${{ matrix.czesc }} --lista "../artefakty/czesc-${{ matrix.czesc }}-testy.txt")
-          python -m pytest -q -p no:cacheprovider -rs --durations=15 $PLIKI
+          ODRZUC=$(python scripts/podziel_testy.py --z "$CZESCI" --czesc ${{ matrix.czesc }} --odrzuc --lista "../artefakty/czesc-${{ matrix.czesc }}-testy.txt")
+          python -m pytest -q -p no:cacheprovider -rs --durations=15 $ODRZUC
 
       - name: Lista testów części (dowód zupełności)
         # `always()`: lista ma wylądować w artefaktach także przy czerwonym
