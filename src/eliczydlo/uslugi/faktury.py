@@ -600,7 +600,10 @@ def sprawdz_przed_numerem(
     """Odmowy `wystaw_i_zaksieguj`, które padają PRZED rezerwacją numeru:
     tor KPiR, zły wpis `[faktura]` w configu (wizualizacja PDF czytana przed
     KSeF), art. 9a, rachunek własny i otwarta próba KSeF na niedokończonym
-    szkicu. Adapter planu woła to przed oznaczeniem planu jako `wystawiana`;
+    szkicu. Adapter planu TORU KPiR woła to przed oznaczeniem planu jako
+    `wystawiana`; tor ksiąg ma lustro
+    `uslugi.ksiegi_dokumenty.sprawdz_przed_numerem`, bo ta brama toru
+    odmawiałaby spółce zamiast sprawdzić wspólne warunki.
     `wystaw_i_zaksieguj` sprawdza to samo przez `wystaw`."""
     _wymagaj_kpir(cfg)
     wizualizacja.marka_z_konfiguracji(cfg)

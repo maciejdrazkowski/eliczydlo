@@ -118,6 +118,7 @@ __all__ = [
     "wymagaj_ksiegi_handlowe",
     "wymagaj_terminu_platnosci",
     "wystaw_zadekretuj_i_zasil_rejestr",
+    "sprawdz_przed_numerem",
     "zadekretuj_fakture_sprzedazy",
     "zadekretuj_fakture_zakupu",
 ]
@@ -146,20 +147,32 @@ def wymagaj_ksiegi_handlowe(cfg: Konfiguracja) -> None:
     )
 
 
-def wymagaj_planu_na_kpir(cfg: Konfiguracja) -> None:
-    """Plany faktur istnieją tylko na torze KPiR (JDG). Na spółce plan nie
-    powstaje i nie wystawia się: zamknięty okres ksiąg handlowych sprawdza się
-    dopiero po numerze i KSeF, a predykatu takiego okresu dla spółki nie ma.
-    Jeden predykat dla zapisu, wystawienia i wznowienia planu. Odmowa idzie
-    przed numerem, zanim wołający zrobi cokolwiek domenowego."""
-    if prowadzi_ksiegi_handlowe(cfg):
-        raise FakturyError(
-            "Plany faktur są tylko dla JDG (KPiR). Na spółce z o.o. plan nie "
-            "powstaje ani nie wystawia się, bo zamknięty okres ksiąg handlowych "
-            "sprawdza się dopiero po numerze i KSeF.",
-            kod="kartoteka.plan_ksiegi_handlowe",
-        )
-
+def sprawdz_przed_numerem(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    rok: int,
+    nabywca_nip: str,
+    potwierdzono_9a: bool,
+) -> None:
+    """Odmowy toru ksiąg PRZED rezerwacją numeru — lustro
+    `uslugi.faktury.sprawdz_przed_numerem` (kompozycja toru KPiR, spółkę
+    odmawia bramą toru): zły wpis `[faktura]` w configu, bo szata graficzna
+    PDF czytana jest PRZED wysyłką do KSeF, oraz wspólne sprawdzenie
+    domenowe — art. 9a nie ma na spółce desygnatu (`nip_pracodawcow` jest
+    pusty), rachunek własny i otwarta próba KSeF na niedokończonym szkicu.
+    Adapter planu toru ksiąg woła to przed oznaczeniem planu jako
+    `wystawiana`; `wystaw_zadekretuj_i_zasil_rejestr` czyta markę ponownie,
+    a `wystaw` te same warunki sprawdza w swojej transakcji."""
+    wizualizacja.marka_z_konfiguracji(cfg)
+    faktury_wystaw.sprawdz_przed_numerem(
+        cfg,
+        conn,
+        rok=rok,
+        seria="FV",
+        nabywca_nip=nabywca_nip,
+        potwierdzono_9a=potwierdzono_9a,
+    )
 
 def prowadzi_ksiegi_handlowe(cfg: Konfiguracja) -> bool:
     """Czy podmiot prowadzi księgi rachunkowe — do WYBORU GAŁĘZI w

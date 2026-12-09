@@ -8,9 +8,9 @@ WYŁĄCZNIE przełożenie argumentów na wywołanie funkcji domenowej — zero
 logiki, zero decyzji, żeby kolejka wątku roboczego mogła wołać wszystko
 jednym, jednolitym protokołem.
 
-PIĘĆ wyjątków, nazwanych i POLICZONYCH (— nagłówek
+SIEDEM wyjątków, nazwanych i POLICZONYCH (— nagłówek
 mówił „DWA", a rozgałęzień było cztery, i dwie funkcje nazywały się
-„DRUGI wyjątek"):
+„DRUGI wyjątek").
 
 1. `pobierz_faktury_sprzedazy` — dwie funkcje liczące braki faktury.
 2. `dokoncz_ksiegowanie` — wpis KPiR albo dekret z rozrachunkiem.
@@ -19,6 +19,11 @@ mówił „DWA", a rozgałęzień było cztery, i dwie funkcje nazywały się
 4. `zaksieguj_odpis` — kolumna 15 KPiR albo dekret Wn 400 / Ma 070.
 5. `domknij_miesiac` — pieczęć miesiąca KPiR albo miękkie domknięcie
    miesiąca spółki.
+6. `wznow_plan_faktury` — domknięcie księgowania faktury z planu: wpis
+   KPiR albo dokończenie dekretacji z terminem rozrachunku.
+7. `wystaw_fakture_z_planu` — sprawdzenie przed numerem po torze faktury:
+   owijka KPiR albo lustro toru ksiąg (`uslugi.ksiegi_dokumenty
+   .sprawdz_przed_numerem`).
 
 Każdy z nich wybiera kompozycję toru księgowego po `cfg`, bo tor KPiR i
 tor ksiąg rachunkowych mają dla tych czynności DWIE różne kompozycje w
@@ -26,7 +31,7 @@ warstwie usług, a żadna z nich nie ma prawa zawołać drugiej —
 uzasadnienie w docstringach tamtych funkcji. Wybór jest tam, gdzie w
 wierszu poleceń: w powłoce, nie w module domenowym. Pytanie o tor idzie
 w KAŻDYM z nich przez `uslugi.ksiegi_dokumenty.prowadzi_ksiegi_handlowe`
-— jeden predykat, nie `cfg.rodzaj_ksiegi`. Poza tymi pięcioma
+— jeden predykat, nie `cfg.rodzaj_ksiegi`. Poza tymi siedmioma
 miejscami zasada „zero decyzji" obowiązuje bez wyjątku, a zupełności tej
 listy pilnuje `test_architektura.py`.
 
@@ -73,7 +78,7 @@ if TYPE_CHECKING:
 from eliczydlo.bank import reguly as bank_reguly
 from eliczydlo.bank import salda as bank_salda
 from eliczydlo.bank.dopasowanie import Kandydat, PozycjaNierozliczona, WierszDoPrzejrzenia
-from eliczydlo.bledy import FakturyError, KpirError
+from eliczydlo.bledy import FakturyError, KpirError, KsiegiError
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core.kontekst import Kontekst
 from eliczydlo.core.kwoty import formatuj_kwote, formatuj_procent, parsuj_kwote
@@ -736,13 +741,15 @@ def wystaw_fakture_z_planu(
        wystaw`). Nadpisanie daty wystawienia NIE rusza daty sprzedaży:
        ta zmienia się tylko przez `data_sprzedazy_nadpisana` (art. 14
        ust. 1c PIT liczy przychód z wcześniejszej z tych dat);
-    3. zamknięty miesiąc przychodu i brak remanentu roku na torze KPiR
-       (`uslugi.kartoteka.wymagaj_ksiegowania_przychodu_przed_numerem`);
+    3. zamknięty okres przychodu na OBU torach jednym predykatem
+       (`uslugi.kartoteka.wymagaj_ksiegowania_przychodu_przed_numerem`;
+       na księgach handlowych pyta `uslugi.zamkniecie_okresu
+       .czy_miesiac_zamkniety`, kod `kartoteka.plan_okres_zamkniety`,
+       na torze KPiR dochodzi brak remanentu roku przychodu);
     4. cały formularz i GTU (`_przygotuj_dane_z_formularza`), art. 9a
        i rachunek własny — w `wystaw_fakture`.
 
-    Przed numerem sprawdza się też tor ksiąg handlowych (odmowa planu; kod
-    `kartoteka.plan_ksiegi_handlowe`) oraz wspólne sprawdzenie przedstartowe
+    Przed numerem biegnie też wspólne sprawdzenie przedstartowe
     `uslugi.faktury.sprawdz_przed_numerem` (art. 9a, rachunek własny, `[faktura]`
     w configu, otwarta próba KSeF), wszystko przed oznaczeniem planu jako
     `wystawiana`, bo blokada po oznaczeniu zostawiałaby plan zablokowany zamiast
@@ -799,8 +806,8 @@ def wystaw_fakture_z_planu(
         kody_gtu = rv_model.kody_gtu(plan.gtu or "")
     except ValueError as blad:
         raise BladFormularzaFakturyError("GTU", str(blad)) from blad
-    uslugi_ksiegi_dokumenty.wymagaj_planu_na_kpir(cfg)
     uslugi_kartoteka.wymagaj_ksiegowania_przychodu_przed_numerem(
+        cfg,
         conn,
         data_sprzedazy=date.fromisoformat(str(pola["data_sprzedazy"])),
         data_wystawienia=data_planu,
@@ -812,17 +819,39 @@ def wystaw_fakture_z_planu(
         pozycje=list(plan.pozycje),
         termin=termin,
     )
-    uslugi_faktury.sprawdz_przed_numerem(
-        cfg,
-        conn,
-        rok=data_planu.year,
-        nabywca_nip=plan.nabywca_nip,
-        potwierdzono_9a=potwierdzono_9a,
-    )
+    # Odmowy przed numerem po torze FAKTURY (siódmy wyjątek z nagłówka):
+    # owijka toru KPiR (`uslugi.faktury.sprawdz_przed_numerem`) odmawia
+    # spółce bramą toru, więc spółka dostaje lustro ze swojego modułu.
+    if uslugi_ksiegi_dokumenty.prowadzi_ksiegi_handlowe(cfg):
+        uslugi_ksiegi_dokumenty.sprawdz_przed_numerem(
+            cfg,
+            conn,
+            rok=data_planu.year,
+            nabywca_nip=plan.nabywca_nip,
+            potwierdzono_9a=potwierdzono_9a,
+        )
+    else:
+        uslugi_faktury.sprawdz_przed_numerem(
+            cfg,
+            conn,
+            rok=data_planu.year,
+            nabywca_nip=plan.nabywca_nip,
+            potwierdzono_9a=potwierdzono_9a,
+        )
     def zbuduj_dane_planu(numer: str) -> DaneFaktury:
         # `wystaw` woła to PO rezerwacji numeru, a PRZED otwarciem próby KSeF:
         # plan dostaje swoją fakturę, zanim cokolwiek wyjdzie do KSeF.
-        uslugi_kartoteka.zwiaz_plan_z_faktura(conn, plan_id, numer)
+        # PRZED numerem woła to też próba budowy treści do walidacji serii,
+        # XSD i — na torze spółki — waluty, z numerem o właściwym kształcie,
+        # dla którego wiersza faktury jeszcze nie ma; `zwiaz_plan_z_faktura`
+        # odmawia wtedy kodem `kartoteka.brak_faktury` i ta odmowa nie jest
+        # treściowa. Wiązanie następuje przy pierwszym wołaniu z numerem
+        # zarezerwowanym i jest idempotentne przy kolejnych.
+        try:
+            uslugi_kartoteka.zwiaz_plan_z_faktura(conn, plan_id, numer)
+        except FakturyError as blad:
+            if blad.kod != "kartoteka.brak_faktury":
+                raise
         return zbuduj_dane(numer)
 
     migawka = uslugi_kartoteka.migawka_ksef(conn)
@@ -917,7 +946,6 @@ def wznow_plan_faktury(
     5. faktura `wyslana` bez numeru: pytamy sesję; numer domyka księgi, brak numeru odmawia;
     6. `przyjeta`, `wyslana` z numerem i `offline`: dokańczamy księgi (jeśli brakuje),
        bez wysyłki, i plan dostaje `wystawiona`."""
-    uslugi_ksiegi_dokumenty.wymagaj_planu_na_kpir(cfg)
     plan = uslugi_kartoteka.plan_po_id(conn, plan_id)
     if plan.status != "wystawiana":
         raise FakturyError(
@@ -973,9 +1001,16 @@ def wznow_plan_faktury(
         nie_doszla = rozstrzygniecie.wynik == "nie_doszla"
 
     wiersz = conn.execute(
-        "SELECT numer, status, nr_ksef FROM faktura_sprzedazy WHERE id = ?", (faktura_id,)
+        "SELECT numer, status, nr_ksef, data_wystawienia "
+        "FROM faktura_sprzedazy WHERE id = ?",
+        (faktura_id,),
     ).fetchone()
     numer, status, nr_ksef = wiersz[0], wiersz[1], wiersz[2]
+    # Data wystawienia FAKTURY, nie pola planu: nadpisana przy zatwierdzeniu
+    # `--data-wystawienia` idzie na fakturę, a termin dekretu liczy się od niej.
+    data_wystawienia = (
+        date.fromisoformat(wiersz[3]) if wiersz[3] is not None else None
+    )
     if status == "robocza":
         # Szkic z tym numerem zostaje w bazie: numer jest przydzielony trwale, a
         # `wystaw` podejmie ten sam szkic, nie założy nowego numeru.
@@ -1016,32 +1051,91 @@ def wznow_plan_faktury(
             kod="kartoteka.wznow_stan_faktury",
         )
 
-    if any(f.faktura_id == faktura_id for f in uslugi_faktury.niezaksiegowane(cfg, conn)):
+    # Domknięcie księgowania TORU FAKTURY: wpisu KPiR dokonuje
+    # `uslugi.faktury.dokoncz_ksiegowanie`, dekretu z rozrachunkiem
+    # `uslugi.ksiegi_dokumenty.dokoncz_dekretacje` (jej `termin` jest
+    # obowiązkowy, reguła 5 — program go nie zgaduje). To szóste rozgałęzienie
+    # po torze w tym pliku (nagłówek, punkt 6). Termin dekretu liczy
+    # `termin_z_planu` od daty wystawienia FAKTURY — ta sama formuła co przy
+    # zatwierdzeniu planu, więc rozrachunek dostaje ten termin, o którym
+    # zdecydował właściciel.
+    ksiegi_handlowe = uslugi_ksiegi_dokumenty.prowadzi_ksiegi_handlowe(cfg)
+    nieukonczone = (
+        uslugi_ksiegi_dokumenty.niezaksiegowane_w_ksiegach(conn)
+        if ksiegi_handlowe
+        else uslugi_faktury.niezaksiegowane(cfg, conn)
+    )
+    if any(f.faktura_id == faktura_id for f in nieukonczone):
         try:
             kody_gtu = rv_model.kody_gtu(plan.gtu or "")
         except ValueError as blad:
             raise BladFormularzaFakturyError("GTU", str(blad)) from blad
-        try:
-            uslugi_faktury.dokoncz_ksiegowanie(
-                cfg, conn, faktura_id, kontekst=kontekst, gtu=frozenset(kody_gtu), tp=plan.tp
+        if ksiegi_handlowe:
+            termin = (
+                uslugi_kartoteka.termin_z_planu(plan, data_wystawienia)
+                if data_wystawienia is not None
+                else None
             )
-        except FakturyError as odmowa:
-            # Faktura JEST w KSeF, więc odmowa księgowania nie cofa planu ani nie
-            # wysyła drugi raz. Plan zostaje `wystawiana`, a wynik podaje polecenie,
-            # którym księgowanie zrobi się po usunięciu przyczyny (reguła 6: wynik, nie wyjątek).
-            if odmowa.kod != "faktury.w_zamknietym_miesiacu":
-                raise
-            return WynikWznowienia(
-                plan_id,
-                "wystawiana",
-                faktura_id,
-                numer,
-                f"Faktura {numer} jest w KSeF (numer {nr_ksef}), ale księgowania nie da się "
-                "zrobić w zamkniętym miesiącu. Plan zostaje `wystawiana` i nie wysyłam faktury "
-                "ponownie. Zaksięguj przychód ręcznie instrukcją storna z poprzedniego "
-                "komunikatu, a potem uruchom `faktury dokoncz-ksiegowanie --faktura "
-                f"{faktura_id}` albo ponów wznowienie planu, gdy miesiąc będzie otwarty.",
-            )
+            if termin is None:
+                raise FakturyError(
+                    f"Plan nr {plan_id} nie ma liczby dni terminu płatności albo "
+                    f"faktura {numer} nie ma daty wystawienia, a dokończenie "
+                    "dekretacji wymaga terminu rozrachunku. Zadekretuj poleceniem "
+                    f"`faktury dokoncz-ksiegowanie --faktura {faktura_id} --termin "
+                    "RRRR-MM-DD`, a potem wznów plan.",
+                    kod="kartoteka.wznow_brak_terminu",
+                )
+            try:
+                uslugi_ksiegi_dokumenty.dokoncz_dekretacje(
+                    cfg,
+                    conn,
+                    faktura_id,
+                    kontekst=kontekst,
+                    termin=termin,
+                    gtu=frozenset(kody_gtu),
+                    tp=plan.tp,
+                )
+            except KsiegiError as odmowa:
+                # Faktura JEST w KSeF, więc odmowa dekretacji nie cofa planu
+                # ani nie wysyła drugi raz. Plan zostaje `wystawiana`, a wynik
+                # podaje polecenie, którym księgowanie zrobi się po usunięciu
+                # przyczyny — jak w torze KPiR niżej (reguła 6: wynik, nie wyjątek).
+                if odmowa.kod != "ksiegi.okres_zamkniety":
+                    raise
+                return WynikWznowienia(
+                    plan_id,
+                    "wystawiana",
+                    faktura_id,
+                    numer,
+                    f"Faktura {numer} jest w KSeF (numer {nr_ksef}), ale "
+                    "dekretacji nie da się zrobić w zamkniętym okresie obrotowym. "
+                    "Plan zostaje `wystawiana` i nie wysyłam faktury ponownie. "
+                    "Zadekretuj poleceniem `faktury dokoncz-ksiegowanie --faktura "
+                    f"{faktura_id} --termin RRRR-MM-DD` w okresie bieżącym, a potem "
+                    "wznów plan.",
+                )
+        else:
+            try:
+                uslugi_faktury.dokoncz_ksiegowanie(
+                    cfg, conn, faktura_id, kontekst=kontekst, gtu=frozenset(kody_gtu), tp=plan.tp
+                )
+            except FakturyError as odmowa:
+                # Faktura JEST w KSeF, więc odmowa księgowania nie cofa planu ani nie
+                # wysyła drugi raz. Plan zostaje `wystawiana`, a wynik podaje polecenie,
+                # którym księgowanie zrobi się po usunięciu przyczyny (reguła 6: wynik, nie wyjątek).
+                if odmowa.kod != "faktury.w_zamknietym_miesiacu":
+                    raise
+                return WynikWznowienia(
+                    plan_id,
+                    "wystawiana",
+                    faktura_id,
+                    numer,
+                    f"Faktura {numer} jest w KSeF (numer {nr_ksef}), ale księgowania nie da się "
+                    "zrobić w zamkniętym miesiącu. Plan zostaje `wystawiana` i nie wysyłam faktury "
+                    "ponownie. Zaksięguj przychód ręcznie instrukcją storna z poprzedniego "
+                    "komunikatu, a potem uruchom `faktury dokoncz-ksiegowanie --faktura "
+                    f"{faktura_id}` albo ponów wznowienie planu, gdy miesiąc będzie otwarty.",
+                )
     uslugi_kartoteka.oznacz_wystawiona(
         conn, plan_id, faktura_id=faktura_id, numer=numer, kontekst=kontekst
     )
@@ -1131,9 +1225,7 @@ def zaplanuj_podobna(
     kontekst: Kontekst,
 ) -> int:
     """Plan „wystaw podobną” z faktury źródłowej (okno, strona i CLI wołają ten
-    sam zapis). Nic nie wysyła i nie rezerwuje numeru. Odmawia na spółce przed
-    zapisem planu."""
-    uslugi_ksiegi_dokumenty.wymagaj_planu_na_kpir(cfg)
+    sam zapis). Nic nie wysyła i nie rezerwuje numeru."""
     return uslugi_kartoteka.plan_podobnej(
         conn,
         numer_zrodlowy=numer_zrodlowy,
@@ -1153,9 +1245,8 @@ def przygotuj_plany_cykliczne(
     kontekst: Kontekst,
 ) -> tuple[uslugi_kartoteka.WynikPlanow, ...]:
     """Plany szablonów cyklicznych do dnia włącznie (okno, strona i CLI wołają
-    ten sam zapis). Szkice do zatwierdzenia: nic nie wysyła i nie rezerwuje numeru.
-    Odmawia na spółce przed zapisem."""
-    uslugi_ksiegi_dokumenty.wymagaj_planu_na_kpir(cfg)
+    ten sam zapis). Szkice do zatwierdzenia: nic nie wysyła i nie rezerwuje
+    numeru."""
     return uslugi_kartoteka.przygotuj_plany_cykliczne(conn, do_dnia=do_dnia, kontekst=kontekst)
 
 
@@ -1168,9 +1259,7 @@ def pobierz_zalegle_terminy(
 ) -> tuple[uslugi_kartoteka.ZalegleTerminy, ...]:
     """Zaległe terminy szablonów sprzed miesiąca `do_dnia`, bez planów. Czysty
     odczyt: okno i strona pokazują je przed `przygotuj_plany_cykliczne`, bo
-    ten zapis generuje wszystkie terminy, tak samo jak CLI. Na spółce odmawia
-    tak jak zapis, bo ostrzeżenie o planach nie ma tam zastosowania."""
-    uslugi_ksiegi_dokumenty.wymagaj_planu_na_kpir(cfg)
+    ten zapis generuje wszystkie terminy, tak samo jak CLI."""
     return uslugi_kartoteka.zalegle_terminy(conn, do_dnia=do_dnia)
 
 

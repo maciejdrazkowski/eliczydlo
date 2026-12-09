@@ -632,21 +632,43 @@ def termin_z_planu(
 
 
 def wymagaj_ksiegowania_przychodu_przed_numerem(
+    cfg: Konfiguracja,
     conn: sqlite3.Connection,
     *,
     data_sprzedazy: date,
     data_wystawienia: date,
 ) -> None:
-    """Odmowy zapisu przychodu w KPiR, które na zwykłej drodze `wystaw`
-    przychodzą dopiero PO wysyłce do KSeF: zamknięty miesiąc przychodu i brak
-    remanentu początkowego roku przychodu. Obie wołają te same funkcje co
-    `kpir.model.zaksieguj_przychod`, a data przychodu liczy się tak samo jak
-    w `uslugi.faktury.zaksieguj_przychod_z_faktury` (art. 14 ust. 1c PIT).
-    Wołana PRZED rezerwacją numeru i przed oznaczeniem planu. Tylko tor KPiR:
-    adapter planu odmawia na księgach handlowych wcześniej."""
+    """Odmowy księgowania przychodu z planu, które na zwykłej drodze
+    przychodzą dopiero PO wysyłce do KSeF. Zamknięty okres przychodu pyta
+    JEDEN predykat dla obu torów
+    (`uslugi.zamkniecie_okresu.czy_miesiac_zamkniety`); na torze KPiR
+    dochodzi brak remanentu początkowego roku przychodu.
+
+    Tor ksiąg pyta o miesiąc DATY SPRZEDAŻY, bo dekretacja spółki
+    (`uslugi.ksiegi_dokumenty.zadekretuj_fakture_sprzedazy`) wybiera okres
+    obrotowy po `data_operacji = data_sprzedazy`, a odmowa zamkniętego
+    okresu (`ksiegi.okres_zamkniety`) pada u niej dopiero PO rezerwacji
+    numeru i wysyłce — pytanie przed numerem osłania tamten koniec drogi.
+    Tor KPiR liczy przychód tak samo jak
+    `uslugi.faktury.zaksieguj_przychod_z_faktury` (art. 14 ust. 1c PIT)
+    i woła te same funkcje co `kpir.model.zaksieguj_przychod`.
+    Wołana PRZED rezerwacją numeru i przed oznaczeniem planu."""
     from eliczydlo.kpir import model as kpir_model
     from eliczydlo.podatki.momenty import data_przychodu_pit, okres_miesieczny
+    from eliczydlo.uslugi import ksiegi_dokumenty, zamkniecie_okresu
 
+    if ksiegi_dokumenty.prowadzi_ksiegi_handlowe(cfg):
+        miesiac = data_sprzedazy.strftime("%Y-%m")
+        if zamkniecie_okresu.czy_miesiac_zamkniety(cfg, conn, miesiac):
+            raise FakturyError(
+                f"Miesiąc {miesiac} należy do zamkniętego okresu obrotowego — "
+                "faktura z planu nie dostałaby dekretu, bo dekretacja odmawia "
+                "księgowania w zamkniętym okresie. Odmawam przed rezerwacją "
+                "numeru. Dokument dotyczący zamkniętego okresu księguje się "
+                "w okresie bieżącym.",
+                kod="kartoteka.plan_okres_zamkniety",
+            )
+        return
     dzien = data_przychodu_pit(data_sprzedazy, data_wystawienia)
     kpir_model.wymagaj_remanent(conn, dzien.year)
     kpir_model.wymagaj_miesiac_otwarty(conn, okres_miesieczny(dzien))

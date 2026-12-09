@@ -99,8 +99,11 @@ to jawne odrzucenie przez właściciela, także rozstrzygnięcie `wystawiana` be
 
 Przed oznaczeniem planu jako `wystawiana` biegną wszystkie odmowy, które mogą paść bez skutku:
 
-- `uslugi.kartoteka.wymagaj_ksiegowania_przychodu_przed_numerem`: zamknięty miesiąc przychodu
-  (data przychodu z `data_przychodu_pit`) i brak remanentu początkowego roku przychodu;
+- `uslugi.kartoteka.wymagaj_ksiegowania_przychodu_przed_numerem`: zamknięty okres przychodu na OBU
+  torach przez jeden predykat `uslugi.zamkniecie_okresu.czy_miesiac_zamkniety` (księgi handlowe pyta
+  o miesiąc daty sprzedaży, bo dekretacja wybiera okres po niej; kod `kartoteka.plan_okres_zamkniety`),
+  a na torze KPiR dodatkowo brak remanentu początkowego roku przychodu (data przychodu z
+  `data_przychodu_pit`);
 - `uslugi.faktury.sprawdz_przed_numerem`: art. 9a, domyślny rachunek własny, wpis `[faktura]`
   w configu i otwarta próba KSeF na niedokończonym szkicu. Ten sam warunek `wystaw` sprawdza
   ponownie w swojej transakcji.
