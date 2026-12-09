@@ -1312,7 +1312,8 @@ def wznow_plan_faktury(
                     "zrobić w zamkniętym miesiącu. Plan zostaje `wystawiana` i nie wysyłam faktury "
                     "ponownie. Zaksięguj przychód ręcznie instrukcją storna z poprzedniego "
                     "komunikatu, a potem uruchom `faktury dokoncz-ksiegowanie --faktura "
-                    f"{faktura_id}` albo ponów wznowienie planu, gdy miesiąc będzie otwarty.",
+                    f"{faktura_id}`, albo wznów poleceniem `faktury plan wznow --id {plan_id}`, "
+                    "gdy miesiąc będzie otwarty.",
                 )
     uslugi_kartoteka.oznacz_wystawiona(
         conn, plan_id, faktura_id=faktura_id, numer=numer, kontekst=kontekst
