@@ -105,8 +105,10 @@ def cfg(tmp_path) -> Konfiguracja:
             "baza": {"migracja_przy_starcie": True},
             "harmonogram": {"system": "schtasks"},
             "firma": {"nip": "1122003017", "nazwa": "kowalski.example Jan Kowalski", "forma_prawna": "jdg"},
-            "dzialalnosc": {"data_rozpoczecia": date(2026, 7, 14)},
-            "sciezki": {"biezace": "biezace", "eksport": "eksport"},
+            # Start 1 stycznia = pełny limit roku 240 000 zł (art. 113 ust. 9
+            # pomniejsza go dopiero dla startu w trakcie roku); przy 14 lipca
+            # zasiew 239 000,00 zł sam przekracza limit proporcjonalny.
+            "dzialalnosc": {"data_rozpoczecia": date(2026, 1, 1)},
             "sekrety": {"zrodlo": "dpapi", "katalog": str(tmp_path / "sekrety-nieistniejace")},
             "ksef": {
                 "srodowisko_domyslne": "test",
