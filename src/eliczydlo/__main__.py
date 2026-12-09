@@ -2710,7 +2710,6 @@ def _polecenie_jpk_podglad_upo(args: argparse.Namespace) -> int:
 def _polecenie_jpk_przenies_upo(args: argparse.Namespace) -> int:
     """`jpk przenies-upo` — serwis: UPO z wysyłki testowej zapisane przed poprawką nazwy
     przenosi na `...-TEST-UPO.xml`. Bezpieczne do ponownego uruchomienia."""
-    from eliczydlo.klienci import polecenia as klienci_polecenia
     from eliczydlo.uslugi import jpk as uslugi_jpk
 
     cfg, conn = _otworz_baze(args)
@@ -2743,7 +2742,7 @@ def _polecenie_jpk_zamknij_probe(args: argparse.Namespace) -> int:
             "e-Urzędzie Skarbowym, czy deklaracja za ten okres jest zarejestrowana."
         )
         return 1
-    from eliczydlo.klienci import polecenia as klienci_polecenia
+    from eliczydlo.uslugi import jpk as uslugi_jpk
 
     cfg, conn = _otworz_baze(args)
     try:
