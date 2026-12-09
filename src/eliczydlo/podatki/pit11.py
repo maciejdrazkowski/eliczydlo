@@ -21,6 +21,7 @@ z adresem w Polsce.
 
 from __future__ import annotations
 
+import functools
 from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal
@@ -33,6 +34,10 @@ from eliczydlo.core.xsd import WalidatorXSD
 
 PLIK_XSD = "PIT_11(29)_Z_v4-0E.xsd"
 NAZWA_SCHEMATU = "PIT-11(29) wersja 4-0E"
+#: Wyliczenie `TKodUS1` (kod `KodUrzedu`) pochodzi z tego pliku, nie z wykazu
+#: `KodyUrzedowSkarbowych`: wykaz ma więcej kodów, niż schemat PIT-11 przyjmuje.
+PLIK_KODOW_US = "KodyUrzedowSkarbowychExWUS_v8-0E.xsd"
+_XSD_NS = {"xsd": "http://www.w3.org/2001/XMLSchema"}
 
 #: `targetNamespace` wzoru 29 (elementy lokalne są kwalifikowane tą przestrzenią).
 NS = "http://crd.gov.pl/wzor/2024/10/15/13535/"
@@ -106,6 +111,26 @@ class InformacjaPit11:
     zdrowotna: Decimal
 
 
+@functools.lru_cache(maxsize=4)
+def kody_urzedow(katalog_xsd: Path) -> frozenset[str]:
+    """Kody urzędów, które schemat PIT-11 przyjmuje w `KodUrzedu`."""
+    drzewo = etree.parse(str(katalog_xsd / PLIK_KODOW_US))
+    wartosci = drzewo.xpath(
+        "//xsd:simpleType[@name='TKodUS1']//xsd:enumeration/@value", namespaces=_XSD_NS
+    )
+    return frozenset(wartosci)
+
+
+def sprawdz_kod_urzedu(kod: str, katalog_xsd: Path) -> None:
+    """Odmowa, gdy kod nie jest w wyliczeniu schematu PIT-11 (urząd spoza wzoru)."""
+    if kod not in kody_urzedow(katalog_xsd):
+        raise NieprawidloweDaneError(
+            f"Kod urzędu {kod} nie jest w wyliczeniu schematu PIT-11 (`KodUrzedu`): "
+            "wpisz kod urzędu, który ten wzór przyjmuje.",
+            kod="pit11.urzad",
+        )
+
+
 def _grosze(kwota: Decimal, pole: str) -> str:
     if kwota < 0:
         raise NieprawidloweDaneError(f"Kwota {pole} jest ujemna.", kod="pit11.kwota")
@@ -151,6 +176,7 @@ def buduj_xml(info: InformacjaPit11, *, katalog_xsd: Path) -> bytes:
     """XML PIT-11(29) zwalidowany XSD. Odmowa, gdy dane nie składają się w
     wzór albo plik nie przechodzi schematu: wtedy żaden plik nie powstaje."""
     _sprawdz(info)
+    sprawdz_kod_urzedu(info.kod_urzedu, katalog_xsd)
 
     root = etree.Element(f"{{{NS}}}Deklaracja", nsmap={None: NS})
 

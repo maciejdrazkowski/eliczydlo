@@ -67,7 +67,7 @@ def _wartosc(xml: bytes, pole: str) -> str | None:
 def _informacja(**zmiany) -> podatki_pit11.InformacjaPit11:
     dane = {
         "rok": 2026,
-        "kod_urzedu": "0000",
+        "kod_urzedu": "0202",
         "platnik_nip": NIP_TESTOWY,
         "platnik_nazwa": "Testowa Spółka",
         "podatnik": podatki_pit11.OsobaFizyczna(
@@ -168,7 +168,12 @@ def test_wystaw_z_adresem_zapisuje_plik_i_rejestr_bez_pesel(tmp_path, conn, kont
     cfg = _cfg(tmp_path)
     _zatwierdzona_lista_pracownika(cfg, conn, kontekst)
     dzis = date.today()
-    kod = next(w.kod for w in urzedy.wczytaj_wykaz(KATALOG_XSD) if w.obowiazuje(dzis))
+    przyjmowane = podatki_pit11.kody_urzedow(KATALOG_XSD)
+    kod = next(
+        w.kod
+        for w in urzedy.wczytaj_wykaz(KATALOG_XSD)
+        if w.obowiazuje(dzis) and w.kod in przyjmowane
+    )
     uslugi_place.ustaw_adres_podatnika(
         cfg,
         conn,
@@ -199,6 +204,14 @@ def test_wystaw_z_adresem_zapisuje_plik_i_rejestr_bez_pesel(tmp_path, conn, kont
     with pytest.raises(NieprawidloweDaneError) as blad:
         uslugi_place.wystaw_pit11(cfg, conn, kontekst=kontekst, rok=2026, katalog=katalog)
     assert blad.value.kod == "place.pit11"
+
+
+def test_kod_z_wykazu_spoza_wyliczenia_pit11_to_odmowa():
+    # Wykaz ma kody, których wyliczenie `TKodUS1` schematu PIT-11 nie przyjmuje.
+    assert "3271" in {w.kod for w in urzedy.wczytaj_wykaz(KATALOG_XSD)}
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        podatki_pit11.sprawdz_kod_urzedu("3271", KATALOG_XSD)
+    assert blad.value.kod == "pit11.urzad"
 
 
 def test_kod_urzedu_spoza_wykazu_to_odmowa(tmp_path, conn, kontekst):

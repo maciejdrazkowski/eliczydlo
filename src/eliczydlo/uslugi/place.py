@@ -1739,6 +1739,10 @@ def _kod_urzedu(cfg: Konfiguracja, kod: str) -> str:
             "adresu: wpisz kod urzędu z wykazu.",
             kod="place.urzad",
         )
+    try:
+        podatki_pit11.sprawdz_kod_urzedu(kod, cfg.sciezka("xsd"))
+    except NieprawidloweDaneError as blad:
+        raise NieprawidloweDaneError(str(blad), kod="place.urzad") from blad
     return kod
 
 
