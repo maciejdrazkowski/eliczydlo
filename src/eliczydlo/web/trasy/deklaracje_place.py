@@ -1,0 +1,256 @@
+"""PIT-4R i PIT-11 płatnika — odpowiednik `gui/screens/deklaracje_place.py`.
+
+Odczyt: `polecenia.lista_pit11` (stan informacji na osobę). Czynności jak w oknie
+i w CLI: zapis XML PIT-4R z wydrukiem kontrolnym, pobranie XML, odnotowanie złożenia
+z wgranego pliku, adres do PIT-11 i wystawienie informacji PIT-11. Strona niczego nie
+liczy: pliki i wydruki pochodzą z usług, odmowy wracają jako komunikat. PIT-4R i PIT-11
+składa płatnik sam (podpis kwalifikowany), więc strona nie wysyła niczego do urzędu.
+"""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+from fastapi import APIRouter, File, Form, Query, Request, UploadFile
+from fastapi.concurrency import run_in_threadpool
+from fastapi.responses import Response
+
+from eliczydlo.klienci import polecenia
+from eliczydlo.web import operacje
+from eliczydlo.web.akcje import Wynik, plik_po_operacji, uruchom, uzupelnij
+from eliczydlo.web.ekrany import Ekran, Kolumna, KontekstEkranu, otworz, strona_ekranu
+from eliczydlo.web.wgrywanie import wczytaj_plik
+
+router = APIRouter()
+EKRAN = Ekran(klucz="deklaracje_place", sciezka="/deklaracje-place")
+
+_ROZSZERZENIA_PIT4R = {".xml"}
+
+KOLUMNY_PIT11 = (
+    Kolumna("osoba", "Osoba"),
+    Kolumna("pesel", "PESEL"),
+    Kolumna("adres", "Adres zamieszkania"),
+    Kolumna("urzad", "Urząd skarbowy"),
+    Kolumna("wydana", "Informacja wydana"),
+)
+
+
+def _rok(tekst: str) -> int:
+    """Rok z formularza; pusty albo cudzy napis to odmowa, nie zgadywanie."""
+    if not tekst.strip().isdigit():
+        raise ValueError("Pole „rok”: podaj rok, np. 2026.")
+    return int(tekst)
+
+
+@router.get(EKRAN.sciezka)
+def deklaracje_place(request: Request, rok: str = Query("")) -> Response:
+    with otworz(request, EKRAN) as kon:
+        rok_ok = rok.strip().isdigit()
+        stan = (
+            polecenia.lista_pit11(
+                kon.cfg, kon.conn, kontekst=kon.kontekst("PIT-11: stan roku"), rok=int(rok)
+            )
+            if rok_ok
+            else ()
+        )
+        wiersze_pit11 = [
+            {
+                "osoba": f"{w.imie} {w.nazwisko}",
+                "pesel": w.pesel_zamaskowany,
+                "adres": "wpisany" if w.adres_wpisany else "brak",
+                "urzad": w.kod_urzedu or "brak",
+                "wydana": "tak" if w.wydana else "nie",
+            }
+            for w in stan
+        ]
+    return strona_ekranu(
+        request,
+        kon,
+        "deklaracje_place/ekran.html",
+        {
+            "rok": rok.strip(),
+            "rok_ok": rok_ok,
+            "kolumny_pit11": KOLUMNY_PIT11,
+            "wiersze_pit11": wiersze_pit11,
+            "token_zapisz": operacje.nowy_token(),
+            "token_pobierz": operacje.nowy_token(),
+            "token_odnotuj": operacje.nowy_token(),
+            "token_adres": operacje.nowy_token(),
+            "token_wystaw": operacje.nowy_token(),
+            "limit_pliku": f"{polecenia.LIMIT_PLIKU_ZEZNANIA // 1024} KiB",
+        },
+    )
+
+
+@router.post(f"{EKRAN.sciezka}/pit4r/zapisz")
+def zapisz_pit4r(request: Request, token_operacji: str = Form(""), rok: str = Form("")) -> Response:
+    def wykonaj(kon: KontekstEkranu) -> Wynik:
+        rok_i = _rok(rok)
+        plik = polecenia.zapisz_pit4r(
+            kon.cfg, kon.conn, kontekst=kon.kontekst(f"strona: PIT-4R za {rok_i}"), rok=rok_i
+        )
+        return Wynik(
+            linie=(
+                f"Zapisano PIT-4R za {rok_i} r.: {plik.sciezka.name}",
+                f"SHA-256: {plik.sha256}",
+            ),
+            blok=plik.wydruk,
+        )
+
+    return uruchom(
+        request,
+        EKRAN,
+        operacja="deklaracje_pit4r_zapisz",
+        tytul="PIT-4R",
+        token=token_operacji,
+        wykonaj=wykonaj,
+        odswiez=EKRAN.sciezka,
+    )
+
+
+@router.post(f"{EKRAN.sciezka}/pit4r/pobierz")
+def pobierz_pit4r(request: Request, token_operacji: str = Form(""), rok: str = Form("")) -> Response:
+    def wykonaj(kon: KontekstEkranu) -> Path:
+        rok_i = _rok(rok)
+        return polecenia.zapisz_pit4r(
+            kon.cfg, kon.conn, kontekst=kon.kontekst(f"strona: pobranie PIT-4R za {rok_i}"), rok=rok_i
+        ).sciezka
+
+    return plik_po_operacji(
+        request,
+        EKRAN,
+        operacja="deklaracje_pit4r_pobierz",
+        tytul="PIT-4R (XML)",
+        token=token_operacji,
+        wykonaj=wykonaj,
+        wroc=EKRAN.sciezka,
+    )
+
+
+@router.post(f"{EKRAN.sciezka}/pit4r/odnotuj")
+async def odnotuj_pit4r(
+    request: Request,
+    plik: UploadFile = File(...),
+    token_operacji: str = Form(""),
+    rok: str = Form(""),
+    zlozono: str = Form(""),
+) -> Response:
+    """Plik XML PIT-4R złożony przez płatnika w e-Deklaracjach. Program liczy SHA-256
+    z wgranych bajtów, nie z tego, co napisał formularz."""
+    nazwa, bajty = await wczytaj_plik(
+        plik, limit=polecenia.LIMIT_PLIKU_ZEZNANIA, rozszerzenia=_ROZSZERZENIA_PIT4R
+    )
+
+    def wykonaj(kon: KontekstEkranu) -> str:
+        rok_i = _rok(rok)
+        uzupelnij({"kiedy złożono": zlozono})
+        id_wpisu = polecenia.odnotuj_pit4r_z_bajtow(
+            kon.cfg,
+            kon.conn,
+            kontekst=kon.kontekst(f"strona: odnotowanie PIT-4R za {rok_i}"),
+            rok=rok_i,
+            nazwa=nazwa,
+            zawartosc=bajty,
+            zlozono=zlozono.strip(),
+        )
+        return f"Odnotowano złożenie PIT-4R za {rok_i} r. (wpis rejestru nr {id_wpisu})."
+
+    return await run_in_threadpool(
+        uruchom,
+        request,
+        EKRAN,
+        operacja="deklaracje_pit4r_odnotuj",
+        tytul="Odnotowanie PIT-4R",
+        token=token_operacji,
+        wykonaj=wykonaj,
+        odswiez=EKRAN.sciezka,
+    )
+
+
+@router.post(f"{EKRAN.sciezka}/pit11/adres")
+def ustaw_adres_pit11(
+    request: Request,
+    token_operacji: str = Form(""),
+    pesel: str = Form(""),
+    miejscowosc: str = Form(""),
+    kod_pocztowy: str = Form(""),
+    kod_urzedu: str = Form(""),
+    wojewodztwo: str = Form(""),
+    powiat: str = Form(""),
+    gmina: str = Form(""),
+    ulica: str = Form(""),
+    nr_domu: str = Form(""),
+    nr_lokalu: str = Form(""),
+) -> Response:
+    def wykonaj(kon: KontekstEkranu) -> str:
+        uzupelnij(
+            {
+                "PESEL": pesel,
+                "miejscowość": miejscowosc,
+                "kod pocztowy": kod_pocztowy,
+                "kod urzędu": kod_urzedu,
+            }
+        )
+        polecenia.ustaw_adres_pit11(
+            kon.cfg,
+            kon.conn,
+            kontekst=kon.kontekst("strona: adres do PIT-11"),
+            pesel=pesel.strip(),
+            miejscowosc=miejscowosc,
+            kod_pocztowy=kod_pocztowy,
+            kod_urzedu=kod_urzedu,
+            wojewodztwo=wojewodztwo,
+            powiat=powiat,
+            gmina=gmina,
+            ulica=ulica,
+            nr_domu=nr_domu,
+            nr_lokalu=nr_lokalu,
+        )
+        return "Zapisano adres zamieszkania i kod urzędu skarbowego do PIT-11."
+
+    return uruchom(
+        request,
+        EKRAN,
+        operacja="deklaracje_pit11_adres",
+        tytul="Adres do PIT-11",
+        token=token_operacji,
+        wykonaj=wykonaj,
+        odswiez=EKRAN.sciezka,
+    )
+
+
+@router.post(f"{EKRAN.sciezka}/pit11/wystaw")
+def wystaw_pit11(
+    request: Request,
+    token_operacji: str = Form(""),
+    rok: str = Form(""),
+    pesel: str = Form(""),
+) -> Response:
+    """Pusty PESEL = wszystkie osoby z zatwierdzonymi wypłatami w roku (jak CLI bez `--osoba`)."""
+
+    def wykonaj(kon: KontekstEkranu) -> Wynik:
+        rok_i = _rok(rok)
+        wyniki = polecenia.wystaw_pit11(
+            kon.cfg,
+            kon.conn,
+            kontekst=kon.kontekst(f"strona: PIT-11 za {rok_i}"),
+            rok=rok_i,
+            pesel=pesel.strip() or None,
+        )
+        return Wynik(
+            linie=(
+                f"Wystawiono PIT-11 za {rok_i} r.: {len(wyniki)} plik(ów).",
+                *(f"{w.sciezka.name}, SHA-256 {w.sha256}" for w in wyniki),
+                "Informację wysyła płatnik do urzędu i podatnika; wysyłkę odnotuj ręcznie.",
+            ),
+        )
+
+    return uruchom(
+        request,
+        EKRAN,
+        operacja="deklaracje_pit11_wystaw",
+        tytul="PIT-11",
+        token=token_operacji,
+        wykonaj=wykonaj,
+        odswiez=EKRAN.sciezka,
+    )

@@ -1,0 +1,68 @@
+{% extends "baza.html" %}
+{% from "wspolne/makra.html" import tabela, komunikat, przycisk_pobrania with context %}
+{% from "kartoteki/_pola.html" import pole, formularz with context %}
+{% block tytul %}PIT-4R i PIT-11{% endblock %}
+{% block style %}<link rel="stylesheet" href="{{ statyka('ekrany/kartoteki.css') }}">{% endblock %}
+{% block podtytul %}<p class="podtytul">Roczna deklaracja PIT-4R i informacje PIT-11 płatnika z zatwierdzonych list płac. Pliki i wydruki liczy program; deklarację składa płatnik sam, z podpisem kwalifikowanym.</p>{% endblock %}
+{% block tresc %}
+<section aria-labelledby="naglowek-rok">
+  <div class="karta-naglowek"><h2 id="naglowek-rok">Rok podatkowy</h2></div>
+  <form method="get" action="/deklaracje-place">
+    {{ pole("rok", "Rok podatkowy", wartosc=rok, podpowiedz="RRRR, np. 2026", tryb="numeric", prefiks="ekran-") }}
+    <button type="submit">Pokaż</button>
+  </form>
+  {% if not rok_ok %}
+  {{ komunikat("uwaga", "Podaj rok podatkowy. Program nie wybiera roku za ciebie.") }}
+  {% endif %}
+</section>
+
+{% if rok_ok %}
+<section aria-labelledby="naglowek-pit4r">
+  <div class="karta-naglowek"><h2 id="naglowek-pit4r">PIT-4R za {{ rok }}</h2></div>
+  <p class="przytlumiony">Roczna deklaracja płatnika z zatwierdzonych list płac za wypłaty w roku. Program odmówi zapisu, dopóki rok się nie skończył.</p>
+  {% call formularz("/deklaracje-place/pit4r/zapisz", "wynik-pit4r-zapisz", token_zapisz, "Zapisz PIT-4R i pokaż wydruk") %}
+    <input type="hidden" name="rok" value="{{ rok }}">
+  {% endcall %}
+  {{ przycisk_pobrania("/deklaracje-place/pit4r/pobierz", token_pobierz, "Pobierz XML PIT-4R", [("rok", rok)]) }}
+
+  <h3>Odnotuj złożenie</h3>
+  <p class="przypis">Płatnik składa XML w e-Deklaracjach sam. Wgraj ten sam plik, który złożyłeś: program liczy SHA-256 z wgranych bajtów (limit {{ limit_pliku }}).</p>
+  <form method="post" action="/deklaracje-place/pit4r/odnotuj" enctype="multipart/form-data">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <input type="hidden" name="token_operacji" value="{{ token_odnotuj }}">
+    <input type="hidden" name="rok" value="{{ rok }}">
+    <p class="pole"><label for="pit4r-plik">Plik XML PIT-4R</label>
+    <input type="file" id="pit4r-plik" name="plik" accept=".xml" required></p>
+    {{ pole("zlozono", "Kiedy złożono", podpowiedz="RRRR-MM-DD GG:MM", prefiks="pit4r-") }}
+    <button type="submit">Odnotuj złożenie</button>
+  </form>
+</section>
+
+<section aria-labelledby="naglowek-pit11">
+  <div class="karta-naglowek"><h2 id="naglowek-pit11">PIT-11 za {{ rok }}</h2></div>
+  <p class="przytlumiony">Informacja płatnika na osobę z zatwierdzonymi wypłatami w roku. Brak adresu albo kodu urzędu blokuje wystawienie; wysyłkę płatnik odnotowuje ręcznie.</p>
+  {{ tabela(kolumny_pit11, wiersze_pit11, "Brak osób z zatwierdzonymi wypłatami w tym roku.") }}
+
+  <h3>Adres zamieszkania do PIT-11</h3>
+  {% call formularz("/deklaracje-place/pit11/adres", "wynik-pit11-adres", token_adres, "Zapisz adres") %}
+    {{ pole("pesel", "PESEL osoby", podpowiedz="11 cyfr", prefiks="adres-") }}
+    {{ pole("miejscowosc", "Miejscowość", prefiks="adres-") }}
+    {{ pole("kod_pocztowy", "Kod pocztowy", podpowiedz="00-000", prefiks="adres-") }}
+    {{ pole("kod_urzedu", "Kod urzędu skarbowego", podpowiedz="z wykazu, nie z adresu", prefiks="adres-") }}
+    {{ pole("wojewodztwo", "Województwo", wymagane=False, prefiks="adres-") }}
+    {{ pole("powiat", "Powiat", wymagane=False, prefiks="adres-") }}
+    {{ pole("gmina", "Gmina", wymagane=False, prefiks="adres-") }}
+    {{ pole("ulica", "Ulica", wymagane=False, prefiks="adres-") }}
+    {{ pole("nr_domu", "Nr domu", wymagane=False, prefiks="adres-") }}
+    {{ pole("nr_lokalu", "Nr lokalu", wymagane=False, prefiks="adres-") }}
+  {% endcall %}
+
+  <h3>Wystaw PIT-11</h3>
+  <p class="przypis">Pliki powstają w katalogu danych programu, po jednym na osobę. Pusty PESEL = wszystkie osoby; partia z jednym brakiem nie wychodzi.</p>
+  {% call formularz("/deklaracje-place/pit11/wystaw", "wynik-pit11-wystaw", token_wystaw, "Wystaw PIT-11") %}
+    <input type="hidden" name="rok" value="{{ rok }}">
+    {{ pole("pesel", "PESEL jednej osoby (pusty = wszystkie)", wymagane=False, prefiks="wystaw-") }}
+  {% endcall %}
+</section>
+{% endif %}
+{% endblock %}

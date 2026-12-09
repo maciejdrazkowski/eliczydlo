@@ -2014,3 +2014,67 @@ def wystaw_pit11(
                 sciezka.unlink(missing_ok=True)
         raise
     return wyniki
+
+
+@dataclass(frozen=True)
+class PlikPit4R:
+    """Zapisany XML PIT-4R za rok: ścieżka na dysku programu, SHA-256 pliku i wydruk kontrolny."""
+
+    rok: int
+    sciezka: Path
+    sha256: str
+    wydruk: str
+
+
+def zapisz_pit4r(cfg: Konfiguracja, conn: sqlite3.Connection, *, rok: int, dzisiaj: date) -> PlikPit4R:
+    """XML PIT-4R z `zbuduj_pit4r` (XSD sprawdzony przed zapisem) w `biezace/<rok>/pit4r/`.
+
+    Nazwa zaczyna się od SHA-256 treści, więc ten sam XML zawsze trafia w ten sam plik,
+    a odnotowanie z tego pliku liczy ten sam skrót (jak `odnotuj_pit4r_z_bajtow`). Odmowa
+    `zbuduj_pit4r` zostawia katalog nietknięty."""
+    xml, wydruk = zbuduj_pit4r(cfg, conn, rok=rok, dzisiaj=dzisiaj)
+    skrot = hashlib.sha256(xml).hexdigest()
+    katalog = cfg.sciezka("biezace") / str(rok) / "pit4r"
+    sciezka = katalog / f"{skrot[:12]}-PIT-4R_{rok}.xml"
+    if not sciezka.exists():
+        katalog.mkdir(parents=True, exist_ok=True)
+        _zapisz_plik(sciezka, xml)
+    return PlikPit4R(rok=rok, sciezka=sciezka, sha256=skrot, wydruk=wydruk)
+
+
+@dataclass(frozen=True)
+class WierszPit11:
+    """Osoba z zatwierdzoną wypłatą w roku i stan jej informacji PIT-11. Bez PESEL-u."""
+
+    ubezpieczony_id: int
+    imie: str
+    nazwisko: str
+    pesel_zamaskowany: str
+    adres_wpisany: bool
+    kod_urzedu: str | None
+    wydana: bool
+
+
+def wiersze_pit11(conn: sqlite3.Connection, rok: int) -> tuple[WierszPit11, ...]:
+    """Stan PIT-11 za `rok` na osobę z zatwierdzonymi wypłatami: adres, kod urzędu i czy
+    informacja już wydana. Brak adresu albo urzędu widać tu przed `wystaw_pit11`, która
+    odmawia całej partii."""
+    wiersze: list[WierszPit11] = []
+    for osoba_id in sorted({p.ubezpieczony_id for p in place_pit11.pozycje_zatwierdzone_roku(conn, rok)}):
+        dane = place_pit11.dane_osoby(conn, osoba_id)
+        if dane is None:
+            raise NieprawidloweDaneError("Nie ma osoby w kartotece.", kod="place.osoba")
+        imie, nazwisko, pesel = dane
+        adres = place_pit11.adres_osoby(conn, osoba_id)
+        wiersze.append(
+            WierszPit11(
+                ubezpieczony_id=osoba_id,
+                imie=imie,
+                nazwisko=nazwisko,
+                pesel_zamaskowany=podatki_ubezpieczenie.maskuj_pesel(pesel),
+                adres_wpisany=adres.adres is not None,
+                kod_urzedu=adres.kod_urzedu,
+                wydana=place_pit11.informacja_wydana(conn, rok, osoba_id),
+            )
+        )
+    return tuple(wiersze)

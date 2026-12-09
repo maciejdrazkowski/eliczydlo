@@ -31,8 +31,8 @@ TOR_KSIEGI_HANDLOWE = "ksiegi_handlowe"
 #: ETAPY_ZAMKNIETE, bo jeszcze nie jest domknięty.
 # "5b": okno i strona Lista płac (utworzenie, pozycje, wydruk, zatwierdzenie,
 #: księgowanie). Zamknięty w tym samym etapie co ekran.
-# "5d": PIT-4R i PIT-11 (E5d); ekran jeszcze nie istnieje, więc etap otwarty
-#: i jego funkcje (`odnotuj_pit4r`) nie są jeszcze wpięte na stronę.
+# "5d": PIT-4R i PIT-11 (E5d): okno i strona, testy w `test_gui_deklaracje_place.py`
+#: i `web/test_web_deklaracje_place.py`.
 ETAPY = ("1e", "2", "3", "4", "5", "5b", "5d", "w3")
 
 #: Etapy, w których WSZYSTKIE elementy tabeli mają już odpowiednik na
@@ -54,6 +54,8 @@ ETAPY_ZAMKNIETE.add("4")
 ETAPY_ZAMKNIETE.add("5")
 # --- (lista płac: okno i strona) ---
 ETAPY_ZAMKNIETE.add("5b")
+# --- (PIT-4R i PIT-11 płatnika: okno i strona) ---
+ETAPY_ZAMKNIETE.add("5d")
 
 
 @dataclass(frozen=True)
@@ -130,6 +132,7 @@ EKRANY: tuple[EkranGui, ...] = (
     EkranGui("kartoteka_placowa", "kartoteka_placowa", "Osoby i umowy", "Kartoteki", TOR_OBA, "5"),
     EkranGui("import_historii", "import_historii", "Import historii", "Kartoteki", TOR_OBA, "5"),
     EkranGui("lista_plac", "lista_plac", "Lista płac", "Płace", TOR_OBA, "5b"),
+    EkranGui("deklaracje_place", "deklaracje_place", "PIT-4R i PIT-11", "Płace", TOR_OBA, "5d"),
     EkranGui("historia", "historia", "Historia", "", TOR_OBA, "1e"),
     EkranGui("centrum_podmioty", "centrum_podmioty", "Podmioty", "Centrum systemu", TOR_OBA, "5"),
     EkranGui("centrum_ustawienia_firmy", "centrum_ustawienia_firmy", "Ustawienia firmy", "Centrum systemu", TOR_OBA, "5"),

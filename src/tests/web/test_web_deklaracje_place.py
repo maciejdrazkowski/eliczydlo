@@ -1,0 +1,165 @@
+"""Ekran „Płace — PIT-4R i PIT-11" na stronie (`web/trasy/deklaracje_place.py`).
+
+Czynności idą przez te same adaptery co okno. Test skutku sprawdza plik na dysku
+i wiersz w rejestrze złożeń (`zlozenie`), a nie tylko napis odpowiedzi. Zegar
+adaptera zapisu PIT-4R jest podstawiony na datę przed końcem roku, żeby test nie
+zależał od dnia uruchomienia.
+"""
+
+from __future__ import annotations
+
+from datetime import date
+
+from eliczydlo.klienci import polecenia
+from tests.web.mapa_pokrycia import pokrywa_mutacje
+from tests.web.pomocnicze_ekranow import TOKEN, tekst_widoczny, wiersze
+
+URL = "/deklaracje-place"
+KARTOTEKA = "/kartoteka-placowa"
+PESEL = "90010100009"
+XML_PIT4R = b'<?xml version="1.0" encoding="UTF-8"?><Deklaracja KodFormularza="PIT-4R"/>'
+
+
+class _DzisiajPrzedKoncemRoku(date):
+    @classmethod
+    def today(cls) -> date:
+        return date(2026, 12, 9)
+
+
+def _post(klient, csrf, sciezka, token=TOKEN, **pola):
+    return klient.post(f"{URL}{sciezka}", data={"csrf": csrf, "token_operacji": token, **pola})
+
+
+def _umowa(klient, csrf) -> None:
+    odp = klient.post(
+        f"{KARTOTEKA}/umowa",
+        data={
+            "csrf": csrf,
+            "token_operacji": TOKEN + "u",
+            "imie": "Anna",
+            "nazwisko": "Testowa",
+            "pesel": PESEL,
+            "rodzaj": "umowa_o_prace",
+            "odplatnosc": "tak",
+            "kod_tytulu": "011000",
+            "kup": "podstawowe",
+            "pit2": "tak",
+            "ppk": "nie_uczestniczy",
+            "obowiazuje_od": "2026-01-01",
+            "obowiazuje_do": "",
+        },
+    )
+    assert "Zapisano umowę" in odp.text, odp.text
+
+
+def test_strona_bez_roku_nie_pokazuje_deklaracji(klient, konto, csrf_sesji):
+    odp = klient.get(URL)
+
+    assert odp.status_code == 200
+    tekst = tekst_widoczny(odp.text)
+    assert "Podaj rok podatkowy" in tekst
+    assert "PIT-4R za" not in tekst
+
+
+def test_strona_z_rokiem_pokazuje_pit4r_i_pit11(klient, konto, csrf_sesji):
+    odp = klient.get(f"{URL}?rok=2026")
+
+    assert odp.status_code == 200
+    tekst = tekst_widoczny(odp.text)
+    assert "PIT-4R za 2026" in tekst
+    assert "PIT-11 za 2026" in tekst
+    assert "Brak osób z zatwierdzonymi wypłatami" in tekst
+
+
+@pokrywa_mutacje("zapisz_pit4r")
+def test_zapis_pit4r_przed_koncem_roku_to_odmowa_bez_pliku(
+    klient, konto, csrf_sesji, ustawienia, monkeypatch
+):
+    monkeypatch.setattr(polecenia, "date", _DzisiajPrzedKoncemRoku)
+
+    odp = _post(klient, csrf_sesji, "/pit4r/zapisz", rok="2026")
+
+    assert "komunikat-blad" in odp.text, odp.text
+    assert not list(ustawienia.cfg.sciezka("biezace").rglob("PIT-4R*.xml"))
+    assert wiersze(ustawienia, "SELECT count(*) FROM zlozenie") == [(0,)]
+
+
+@pokrywa_mutacje("odnotuj_pit4r", "odnotuj_pit4r_z_bajtow")
+def test_odnotowanie_pit4r_z_wgranego_pliku_zapisuje_plik_i_wpis(
+    klient, konto, csrf_sesji, ustawienia
+):
+    odp = klient.post(
+        f"{URL}/pit4r/odnotuj",
+        data={
+            "csrf": csrf_sesji,
+            "token_operacji": TOKEN + "o",
+            "rok": "2026",
+            "zlozono": "2027-01-20 10:15",
+        },
+        files={"plik": ("PIT-4R_2026.xml", XML_PIT4R, "application/xml")},
+    )
+
+    assert odp.status_code == 200, odp.text
+    assert "Odnotowano złożenie PIT-4R za 2026" in tekst_widoczny(odp.text)
+    katalog = ustawienia.cfg.sciezka("biezace") / "2026" / "pit4r"
+    pliki = list(katalog.glob("*-PIT-4R_2026.xml"))
+    assert len(pliki) == 1 and pliki[0].read_bytes() == XML_PIT4R
+    assert wiersze(ustawienia, "SELECT rodzaj, okres, kanal, zrodlo FROM zlozenie") == [
+        ("PIT-4R", "2026", "inny", "recznie")
+    ]
+
+
+@pokrywa_mutacje("ustaw_adres_pit11")
+def test_adres_pit11_bez_miejscowosci_to_odmowa(klient, konto, csrf_sesji, ustawienia):
+    _umowa(klient, csrf_sesji)
+
+    odp = _post(
+        klient,
+        csrf_sesji,
+        "/pit11/adres",
+        pesel=PESEL,
+        miejscowosc="",
+        kod_pocztowy="00-950",
+        kod_urzedu="0202",
+    )
+
+    assert "komunikat-blad" in odp.text, odp.text
+    assert "miejscowość" in tekst_widoczny(odp.text)
+    assert wiersze(ustawienia, "SELECT count(*) FROM ubezpieczony WHERE adres_miejscowosc IS NOT NULL") == [(0,)]
+
+
+@pokrywa_mutacje("ustaw_adres_pit11")
+def test_adres_pit11_zapisuje_adres_osoby(klient, konto, csrf_sesji, ustawienia):
+    _umowa(klient, csrf_sesji)
+
+    odp = _post(
+        klient,
+        csrf_sesji,
+        "/pit11/adres",
+        pesel=PESEL,
+        miejscowosc="Warszawa",
+        kod_pocztowy="00-950",
+        kod_urzedu="0202",
+        ulica="Testowa",
+        nr_domu="1",
+    )
+
+    assert odp.status_code == 200, odp.text
+    assert "Zapisano adres zamieszkania" in tekst_widoczny(odp.text)
+    assert "komunikat-blad" not in odp.text
+    assert wiersze(
+        ustawienia,
+        "SELECT adres_miejscowosc, adres_kod_pocztowy, kod_urzedu_skarbowego FROM ubezpieczony "
+        "WHERE adres_miejscowosc IS NOT NULL",
+    ) == [("Warszawa", "00-950", "0202")]
+
+
+@pokrywa_mutacje("wystaw_pit11")
+def test_wystawienie_pit11_bez_zatwierdzonych_wyplat_nie_zapisuje_plikow(
+    klient, konto, csrf_sesji, ustawienia
+):
+    odp = _post(klient, csrf_sesji, "/pit11/wystaw", rok="2026", pesel="")
+
+    assert odp.status_code == 200, odp.text
+    assert not list(ustawienia.cfg.sciezka("biezace").rglob("*.xml"))
+    assert wiersze(ustawienia, "SELECT count(*) FROM informacja_pit11_wydana") == [(0,)]
