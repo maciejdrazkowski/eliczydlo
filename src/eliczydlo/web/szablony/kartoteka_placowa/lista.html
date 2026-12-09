@@ -104,7 +104,7 @@
       {{ pole("obowiazuje_od", "Obowiązuje od", podpowiedz="RRRR-MM-DD", prefiks="stopa-skoryguj-") }}
       {{ pole("obowiazuje_do", "Obowiązuje do", wymagane=False, podpowiedz="RRRR-MM-DD, puste gdy obowiązuje dalej", prefiks="stopa-skoryguj-") }}
       {{ pole("stopa", "Stopa (%)", podpowiedz="np. 1,67", prefiks="stopa-skoryguj-") }}
-      {{ pole("podstawa", "Źródło stopy", podpowiedz="art. 28 ust. 1 albo informacja ZUS", prefiks="stopa-skoryguj-") }}
+      {{ pole("podstawa", "Źródło stopy", podpowiedz=podpowiedz_zrodla_stopy, prefiks="stopa-skoryguj-") }}
     {% endcall %}
   </details>
   {% endif %}
@@ -115,7 +115,7 @@
       {{ pole("obowiazuje_od", "Obowiązuje od", podpowiedz="RRRR-MM-DD", prefiks="stopa-") }}
       {{ pole("obowiazuje_do", "Obowiązuje do", wymagane=False, podpowiedz="RRRR-MM-DD, puste gdy obowiązuje dalej", prefiks="stopa-") }}
       {{ pole("stopa", "Stopa (%)", podpowiedz="np. 1,67", prefiks="stopa-") }}
-      {{ pole("podstawa", "Źródło stopy", podpowiedz="informacja ZUS albo przepis", prefiks="stopa-") }}
+      {{ pole("podstawa", "Źródło stopy", podpowiedz=podpowiedz_zrodla_stopy, prefiks="stopa-") }}
     {% endcall %}
   </details>
 </section>

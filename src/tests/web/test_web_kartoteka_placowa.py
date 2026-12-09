@@ -10,6 +10,8 @@ from __future__ import annotations
 
 import pytest
 
+from eliczydlo.uslugi.place import PODPOWIEDZ_ZRODLA_STOPY
+
 from tests.web.mapa_pokrycia import pokrywa_mutacje
 from tests.web.pomocnicze_ekranow import TOKEN, liczba_dziennika, wiersze
 
@@ -46,6 +48,13 @@ def test_ekran_otwarty_na_obu_formach(klient, konto, csrf_sesji, forma_prawna):
     assert klient.get(URL).status_code == 200, forma_prawna
 
 
+def test_podpowiedz_zrodla_stopy_w_formularzu_jak_w_cli(klient, konto, csrf_sesji):
+    """Formularz dodania stopy na stronie pokazuje tę samą podpowiedź źródła,
+    którą usługa daje w CLI (PODPOWIEDZ_ZRODLA_STOPY, art. 28 ust. 1 ustawy
+    wypadkowej albo informacja ZUS)."""
+    assert f'placeholder="{PODPOWIEDZ_ZRODLA_STOPY}"' in klient.get(URL).text
+
+
 @pokrywa_mutacje("zapisz_umowe_placowa")
 @pytest.mark.parametrize("forma_prawna", ["jdg", "sp_zoo"])
 def test_dodaj_umowe_zapisuje_wiersz_zakres_i_dziennik(klient, konto, csrf_sesji, ustawienia, forma_prawna):
@@ -63,8 +72,11 @@ def test_dodaj_umowe_zapisuje_wiersz_zakres_i_dziennik(klient, konto, csrf_sesji
         "zdrowotne",
     ]
     assert liczba_dziennika(ustawienia, "umowa_placowa_zapisana") == 1
-    # Ta sama odpowiedź nie drugi raz: drugie kliknięcie tym samym tokenem to nie nowy wiersz.
-    _umowa(klient, csrf_sesji)
+    # Ta sama odpowiedź nie drugi raz. Drugie żądanie ma TEN SAM token, ale INNE
+    # dane (inny PESEL, więc reguła nakładania się umów tej osoby by go nie
+    # odrzuciła i bez tokenu powstałby drugi wiersz). Jedyny wiersz dowodzi więc
+    # idempotencji tokenu, nie nakładania.
+    _umowa(klient, csrf_sesji, pesel=PESEL_STUDENTKA)
     assert len(wiersze(ustawienia, "SELECT id FROM umowa_placowa")) == 1
 
 

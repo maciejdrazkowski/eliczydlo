@@ -13,10 +13,9 @@ działalność), których używa dispatch trybu składek
 (`011000`, `041100`, `225000`), których używa kartoteka płacowa
 (`place/kartoteka.py`).
 
-Kody grup `01`, `04` i `22` pochodzą z kopii wykazu kodów tytułu
-ubezpieczenia ZUS opublikowanej przez serwis podatkowy. Oficjalny wykaz
-ZUS nie był dostępny do sprawdzenia przy ich dopisywaniu; opisy są
-zgodne z tą kopią.
+Kody grup `01`, `04` i `22` (`011000`, `041100`, `225000`) potwierdzone
+w załączniku nr 24 pkt I rozporządzenia Ministra Rodziny i Polityki
+Społecznej z 9.04.2026 r. w sprawie wzorów zgłoszeń (Dz.U. 2026 poz. 518).
 
 KOD 05 11 TO NIE KOD WŁAŚCICIELA DZIAŁALNOŚCI — to osoba WSPÓŁPRACUJĄCA
 z osobą prowadzącą działalność. Dawniejsza wersja tego słownika

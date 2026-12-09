@@ -17,13 +17,16 @@ import pytest
 pytest.importorskip("PySide6", reason="test GUI wymaga PySide6 (extras `gui`)")
 pytestmark = pytest.mark.gui
 
-from eliczydlo.bledy import NieprawidloweDaneError
+from PySide6.QtWidgets import QDialog
+
 from eliczydlo.core import db
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.gui import polecenia
-from eliczydlo.gui.screens.kartoteka_placowa import EkranKartotekaPlacowa
+from eliczydlo.gui.screens import kartoteka_placowa as modul_ekranu
+from eliczydlo.gui.screens.kartoteka_placowa import EkranKartotekaPlacowa, _DodajStopeDialog
 from eliczydlo.gui.watek_bazy import WatekBazy
 from eliczydlo.uslugi import place as uslugi_place
+from eliczydlo.uslugi.place import PODPOWIEDZ_ZRODLA_STOPY
 from tests.conftest import NIP_TESTOWY, kontekst_testowy, oznacz_podmiot
 
 PESEL_PRACOWNIKA = "90010100009"
@@ -143,31 +146,82 @@ def test_zakonczona_umowa_nie_ma_zakoncz_w_selekcji(qtbot, watek_z_umowa):
     assert ekran._tabela_umow.item(0, 4).text() == "2026-06-30"
 
 
-def test_powolanie_w_jednoosobowej_dzialalnosci_to_odmowa_uslugi(tmp_path):
+def _monkeypatch_dialog(monkeypatch, klasa, *, wynik: QDialog.DialogCode, **pola):
+    """Podmienia `exec` dialogu i jego gettery (wzorzec z
+    `test_gui_profile_ubezpieczeniowe.py`): okna modalnego `qtbot` nie obsłuży,
+    więc test ustala wynik i dane tak, jakby formularz został zatwierdzony."""
+    monkeypatch.setattr(klasa, "exec", lambda self: wynik)
+    for nazwa, wartosc in pola.items():
+        monkeypatch.setattr(klasa, nazwa, lambda self, w=wartosc: w)
+
+
+_DANE_POWOLANIA = {
+    "imie": "Piotr",
+    "nazwisko": "Zarzadowy",
+    "pesel": PESEL_PRACOWNIKA,
+    "rodzaj": "powolanie",
+    "obowiazuje_od_tekst": "2026-01-01",
+    "obowiazuje_do_tekst": None,
+    "wynagradzany": True,
+    "kod_tytulu": "225000",
+    "kup": "podstawowe",
+    "pit2": True,
+    "ppk": "nie_uczestniczy",
+    "dobrowolne_chorobowe": False,
+    "oswiadczenie": None,
+    "oswiadczenie_data_tekst": None,
+}
+
+
+def test_dialog_stopy_ma_podpowiedz_zrodla_z_uslugi(qtbot):
+    """Podpowiedź źródła stopy w oknie jest ta sama, którą usługa pokazuje w CLI
+    (art. 28 ust. 1 ustawy wypadkowej dla płatnika do 9 ubezpieczonych albo
+    informacja ZUS od 10)."""
+    dialog = _DodajStopeDialog()
+    qtbot.addWidget(dialog)
+    assert dialog._podstawa.placeholderText() == PODPOWIEDZ_ZRODLA_STOPY
+
+
+def test_powolanie_z_okna_w_jednoosobowej_dzialalnosci_to_odmowa_bez_wiersza(
+    qtbot, tmp_path, pomost_zadan, monkeypatch
+):
+    """Powołanie dodane Z OKNA na JDG kończy się odmową usługi pokazaną na ekranie
+    i nie zostawia żadnego wiersza w kartotece."""
     cfg = _cfg(tmp_path, "jdg")
     sciezka_bazy = tmp_path / "test.db"
-    conn = db.polacz(sciezka_bazy)
-    db.migruj(conn)
-    oznacz_podmiot(conn)
-    with pytest.raises(NieprawidloweDaneError, match="członek zarządu"):
-        uslugi_place.zapisz_umowe_placowa(
-            cfg,
-            conn,
-            kontekst=kontekst_testowy(),
-            imie="Piotr",
-            nazwisko="Zarzadowy",
-            pesel=PESEL_PRACOWNIKA,
-            rodzaj="powolanie",
-            obowiazuje_od_tekst="2026-01-01",
-            obowiazuje_do_tekst=None,
-            wynagradzany=True,
-            kod_tytulu="225000",
-            kup="podstawowe",
-            pit2=True,
-            ppk="nie_uczestniczy",
-            dobrowolne_chorobowe=False,
+    watek = WatekBazy(cfg, sciezka_bazy)
+    pomost_zadan.sledz(watek)
+    with qtbot.waitSignal(watek.gotowy, timeout=5000):
+        watek.start()
+    try:
+        ekran = EkranKartotekaPlacowa(cfg, watek)
+        qtbot.addWidget(ekran)
+        _czekaj_na_odczyt(qtbot, ekran)
+
+        odmowy: list[BaseException] = []
+        monkeypatch.setattr(
+            modul_ekranu, "pokaz_blad_domenowy", lambda _rodzic, wyjatek: odmowy.append(wyjatek)
         )
-    conn.close()
+        _monkeypatch_dialog(
+            monkeypatch,
+            modul_ekranu._DodajUmoweDialog,
+            wynik=QDialog.DialogCode.Accepted,
+            dane=_DANE_POWOLANIA,
+        )
+
+        ekran._dodaj_umowe()
+        qtbot.waitUntil(lambda: bool(odmowy), timeout=5000)
+
+        assert "jednoosobowej działalności" in str(odmowy[0])
+        assert ekran._tabela_umow.rowCount() == 0
+        conn = db.polacz(sciezka_bazy)
+        try:
+            assert conn.execute("SELECT count(*) FROM umowa_placowa").fetchone()[0] == 0
+        finally:
+            conn.close()
+    finally:
+        watek.zatrzymaj()
+        watek.wait()
 
 
 @pytest.mark.parametrize("forma", ["jdg", "sp_zoo"])

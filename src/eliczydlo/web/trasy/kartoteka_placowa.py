@@ -19,6 +19,7 @@ from fastapi import APIRouter, Form, Request
 from fastapi.responses import Response
 
 from eliczydlo.klienci import polecenia
+from eliczydlo.uslugi.place import PODPOWIEDZ_ZRODLA_STOPY
 from eliczydlo.web import operacje
 from eliczydlo.web.akcje import uruchom, uzupelnij
 from eliczydlo.web.ekrany import Ekran, Kolumna, KontekstEkranu, otworz, strona_ekranu
@@ -157,6 +158,7 @@ def kartoteka_placowa(request: Request) -> Response:
             "opcje_pit2": _PIT2,
             "opcje_ppk": _PPK,
             "opcje_oswiadczenia": _OSWIADCZENIA,
+            "podpowiedz_zrodla_stopy": PODPOWIEDZ_ZRODLA_STOPY,
             "token_umowa": operacje.nowy_token(),
             "token_skoryguj": operacje.nowy_token(),
             "token_zakoncz": operacje.nowy_token(),

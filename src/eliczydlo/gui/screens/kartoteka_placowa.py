@@ -46,7 +46,7 @@ from eliczydlo.gui.powloka import (
     zastosuj_wyglad_tabeli,
 )
 from eliczydlo.gui.watek_bazy import WatekBazy
-from eliczydlo.uslugi.place import StopaWypadkowa, UmowaPlacowa
+from eliczydlo.uslugi.place import PODPOWIEDZ_ZRODLA_STOPY, StopaWypadkowa, UmowaPlacowa
 
 _POL_UMOWY = "kartoteka_placowa_umowy"
 _POL_STOPY = "kartoteka_placowa_stopy"
@@ -349,7 +349,7 @@ class _DodajStopeDialog(QDialog):
         self._stopa = QLineEdit()
         self._stopa.setPlaceholderText("np. 1,67")
         self._podstawa = QLineEdit()
-        self._podstawa.setPlaceholderText("informacja ZUS albo przepis")
+        self._podstawa.setPlaceholderText(PODPOWIEDZ_ZRODLA_STOPY)
 
         uklad_formularza = QFormLayout()
         uklad_formularza.addRow("Obowiązuje od:", self._od)
