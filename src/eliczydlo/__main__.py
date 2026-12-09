@@ -9306,6 +9306,7 @@ def _polecenie_place_lista_pozycja(args: argparse.Namespace) -> int:
             lista_id=args.lista,
             umowa_id=args.umowa,
             brutto_tekst=args.brutto,
+            data_rachunku_tekst=args.data_rachunku,
         )
     except NieprawidloweDaneError as e:
         print(f"ODMOWA: {e}")
@@ -13211,13 +13212,19 @@ def _uruchom(argv: list[str] | None = None) -> int:
     place_lista_pozycja.add_argument("--lista", type=int, required=True, help="numer z `place lista utworz`")
     place_lista_pozycja.add_argument("--umowa", type=int, required=True, help="numer z `place umowa lista`")
     place_lista_pozycja.add_argument("--brutto", required=True, metavar="KWOTA", help="np. 6000,00")
+    place_lista_pozycja.add_argument(
+        "--data-rachunku",
+        default=None,
+        metavar="RRRR-MM-DD",
+        help="data rachunku zlecenia albo zarządu (dowód kosztu w KPiR); bez niej dowódem dzień zatwierdzenia listy",
+    )
     place_lista_zatwierdz = place_lista_sub.add_parser(
         "zatwierdz", help="zamknij listę: bez powrotu i bez edycji"
     )
     place_lista_zatwierdz.add_argument("--lista", type=int, required=True)
     place_lista_zaksieguj = place_lista_sub.add_parser(
         "zaksieguj",
-        help="księguj zatwierdzoną listę: wpis KPiR (JDG) albo dekret (spółka)",
+        help="księguj zatwierdzoną listę: wpisy KPiR (JDG, pracownicy i zlecenia) albo dekret (spółka)",
     )
     place_lista_zaksieguj.add_argument("--lista", type=int, required=True)
     place_lista_wydruk = place_lista_sub.add_parser(

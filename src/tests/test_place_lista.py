@@ -138,17 +138,19 @@ def test_migracja_0074_tworzy_tabele_z_entity_id(conn):
     for tabela in ("lista_plac", "pozycja_listy_plac"):
         kolumny = [k[1] for k in conn.execute(f"PRAGMA table_info({tabela})")]
         assert "entity_id" in kolumny, tabela
-    # Kontrola tabelowa: lista nie może wskazywać KPiR i ksiąg jednocześnie.
-    try:
-        conn.execute(
-            "INSERT INTO lista_plac (miesiac_naleznosci, data_wyplaty, status, "
-            "nieobecnosci, kpir_wpis_id, dekret_id) VALUES "
-            "('2026-11', '2026-12-10', 'roboczy', 'brak', 1, 1)"
-        )
-    except sqlite3.IntegrityError:
-        pass
-    else:
-        raise AssertionError("lista_plac przyjęła kpir_wpis_id i dekret_id naraz")
+
+
+def test_lista_nie_wiaze_kpir_i_dekretu_naraz(conn):
+    """Lista trafia do jednego toru ksiąg (0074), także gdy wiązanie KPiR jest
+    wpisem pracowniczym albo wpisem zleceń i zarządu (0083). CHECK, a nie kod
+    usługi, zabrania tego, więc błąd musi być z CHECK, nie z kluczem obcym."""
+    for kolumna in ("kpir_wpis_pracownikow_id", "kpir_wpis_zlecenia_id"):
+        with pytest.raises(sqlite3.IntegrityError, match="CHECK constraint failed"):
+            conn.execute(
+                "INSERT INTO lista_plac (miesiac_naleznosci, data_wyplaty, status, "
+                f"nieobecnosci, {kolumna}, dekret_id) VALUES "
+                "('2026-11', '2026-12-10', 'roboczy', 'brak', 1, 1)"
+            )
 
 
 # --- pełny przypływ pracownika (liczby z przepisu) ---------------------------

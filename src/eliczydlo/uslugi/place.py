@@ -1001,10 +1001,13 @@ def dodaj_pozycje_listy_plac(
     lista_id: int,
     umowa_id: int,
     brutto_tekst: str,
+    data_rachunku_tekst: str | None = None,
 ) -> int:
     """Liczy pozycję dla umowy i dopisuje ją do roboczej listy. Odmowy: lista
     zatwierdzona, umowa nieistniejąca albo nieobejmująca miesiąca, zlecenie
-    pod ryczałtem, brak stopy, brak reguły na rok, progi narastająco."""
+    pod ryczałtem, brak stopy, brak reguły na rok, progi narastająco, data rachunku
+    przy wynagrodzeniu pracownika. Data rachunku (opcjonalna) jest dowodem kosztu zlecenia
+    i zarządu w KPiR; pusta to dowód dzień zatwierdzenia listy."""
     lista = lista_plac.odczytaj_liste(conn, lista_id)
     if lista is None:
         raise NieprawidloweDaneError(
@@ -1022,6 +1025,16 @@ def dodaj_pozycje_listy_plac(
             f"Nie ma umowy płacowej nr {umowa_id}.", kod="place.umowa"
         )
     brutto = _kwota(brutto_tekst, "Brutto")
+    data_rachunku: date | None = None
+    if data_rachunku_tekst is not None and data_rachunku_tekst.strip():
+        data_rachunku = _data(data_rachunku_tekst, "Data rachunku")
+        if umowa.rodzaj == "umowa_o_prace":
+            raise NieprawidloweDaneError(
+                "Data rachunku dotyczy zlecenia i członka zarządu (art. 22 ust. 6b ustawy o PIT). "
+                "Wynagrodzenie pracownika ma koszt w miesiącu należności (art. 22 ust. 6ba), "
+                "więc pozycja pracownika nie ma rachunku.",
+                kod="place.ksiegowanie",
+            )
     pierwszy, ostatni = kartoteka.granice_miesiaca(lista.miesiac_naleznosci)
     wynik = _licz_pozycje(
         conn,
@@ -1035,7 +1048,11 @@ def dodaj_pozycje_listy_plac(
     with operacja(conn, kontekst), transakcja(conn):
         try:
             id_nowy = lista_plac.wstaw_pozycje(
-                conn, lista_plac_id=lista_id, umowa_id=umowa_id, kwoty=kwoty
+                conn,
+                lista_plac_id=lista_id,
+                umowa_id=umowa_id,
+                kwoty=kwoty,
+                data_rachunku=data_rachunku,
             )
         except sqlite3.IntegrityError as blad:
             raise NieprawidloweDaneError(
@@ -1051,6 +1068,7 @@ def dodaj_pozycje_listy_plac(
                 "lista_plac_id": lista_id,
                 "umowa_placowa_id": umowa_id,
                 **{pole: str(kwota) for pole, kwota in kwoty.items()},
+                "data_rachunku": None if data_rachunku is None else data_rachunku.isoformat(),
             },
         )
         return id_nowy
@@ -1204,17 +1222,25 @@ def _odmow_gdy_zamkniety(
         )
 
 
-def _miesiac_i_dzien_wpisu_kpir(
+@dataclass(frozen=True)
+class _WpisKpir:
+    """Jeden wpis KPiR listy: dzień wpisu (z niego miesiąc i rok) i pozycje, które go tworzą."""
+
+    dzien: date
+    pozycje: list[PozycjaListy]
+
+
+def _wpisy_kpir_listy(
     conn: sqlite3.Connection, lista: ListaPlac, pozycje: list[PozycjaListy]
-) -> tuple[str, date]:
-    """Miesiąc i dzień wpisu KPiR.
+) -> tuple[_WpisKpir | None, _WpisKpir | None]:
+    """Wpisy KPiR listy: (pracownicy, zlecenia i zarząd). Brak takich pozycji to `None`.
 
     Wynagrodzenie pracownika ma koszt w miesiącu należności, pod warunkiem wypłaty
     w terminie (art. 22 ust. 6ba u.p.d.o.f.; KP art. 85 § 2). Zlecenie i członek zarządu
-    mają koszt w dniu dowodu (art. 22 ust. 6b), a dowodem jest zatwierdzenie listy,
-    bo lista nie ma daty rachunku. Jeden wpis KPiR wiąże jedną datę, więc
-    lista mieszana jest odmową."""
-    rodzaje: set[str] = set()
+    mają koszt w dniu dowodu (art. 22 ust. 6b). Wypłata pracownika po terminie odmawia
+    CAŁEJ listy, bo zaksięgowanie samej części zostawiłoby listę w połowie."""
+    pracownicy: list[PozycjaListy] = []
+    zlecenia: list[PozycjaListy] = []
     for pozycja in pozycje:
         umowa = kartoteka.pobierz_umowe(conn, pozycja.umowa_id)
         if umowa is None:
@@ -1222,9 +1248,13 @@ def _miesiac_i_dzien_wpisu_kpir(
                 f"Pozycja nr {pozycja.id} wskazuje nieistniejącą umowę nr {pozycja.umowa_id}.",
                 kod="place.umowa",
             )
-        rodzaje.add(umowa.rodzaj)
+        if umowa.rodzaj == "umowa_o_prace":
+            pracownicy.append(pozycja)
+        else:
+            zlecenia.append(pozycja)
 
-    if rodzaje == {"umowa_o_prace"}:
+    wpis_pracownikow: _WpisKpir | None = None
+    if pracownicy:
         termin = _termin_wyplaty(lista.miesiac_naleznosci)
         if lista.data_wyplaty > termin:
             raise NieprawidloweDaneError(
@@ -1237,25 +1267,59 @@ def _miesiac_i_dzien_wpisu_kpir(
                 kod="place.ksiegowanie",
             )
         _, ostatni = kartoteka.granice_miesiaca(lista.miesiac_naleznosci)
-        return lista.miesiac_naleznosci, ostatni
+        wpis_pracownikow = _WpisKpir(dzien=ostatni, pozycje=pracownicy)
 
-    if "umowa_o_prace" in rodzaje:
+    wpis_zlecen: _WpisKpir | None = None
+    if zlecenia:
+        wpis_zlecen = _WpisKpir(dzien=_dowod_zlecenia(lista, zlecenia), pozycje=zlecenia)
+    return wpis_pracownikow, wpis_zlecen
+
+
+def _dowod_zlecenia(lista: ListaPlac, zlecenia: list[PozycjaListy]) -> date:
+    """Dzień dowodu wpisu zleceń i zarządu: data rachunku, a bez niej dzień zatwierdzenia
+    listy (lista nie ma własnego rachunku). Jeden wpis KPiR wiąże jedną datę, więc
+    rachunki różne albo wpisane tylko na części pozycji to odmowa, a nie wybór programu."""
+    daty = {pozycja.data_rachunku for pozycja in zlecenia if pozycja.data_rachunku is not None}
+    braki = sum(1 for pozycja in zlecenia if pozycja.data_rachunku is None)
+    if not daty:
+        if lista.zatwierdzono_dnia is None:
+            raise NieprawidloweDaneError(
+                f"Lista płac nr {lista.id} nie ma dnia zatwierdzenia, a ten dzień jest datą "
+                "dowodu dla zlecenia i zarządu. Księgowanie odmówione.",
+                kod="place.lista",
+            )
+        return lista.zatwierdzono_dnia
+    if braki:
         raise NieprawidloweDaneError(
-            "Lista miesza wynagrodzenie pracownika (art. 22 ust. 6ba ustawy o PIT) "
-            "z zleceniem albo wynagrodzeniem członka zarządu (art. 22 ust. 6b). "
-            "Jeden wpis KPiR wiąże jedną datę, więc program nie księguje takiej listy. "
-            "Rozdziel listy według rodzaju umów.",
+            "Część pozycji zleceń i zarządu ma datę rachunku, a część nie. Jeden wpis KPiR "
+            "ma jeden dowód, więc datę rachunku wpisz na wszystkich tych pozycjach albo na "
+            "żadnej. Księgowanie odmówione.",
             kod="place.ksiegowanie",
         )
-
-    if lista.zatwierdzono_dnia is None:
+    if len(daty) > 1:
         raise NieprawidloweDaneError(
-            f"Lista płac nr {lista.id} nie ma dnia zatwierdzenia, a ten dzień jest datą "
-            "dowodu dla zlecenia i zarządu. Księgowanie odmówione.",
-            kod="place.lista",
+            "Pozycje zleceń i zarządu mają różne daty rachunku. Jeden wpis KPiR wiąże jedną "
+            "datę, więc program nie księguje takiej listy. Rozdziel listę według daty rachunku.",
+            kod="place.ksiegowanie",
         )
-    dowod = lista.zatwierdzono_dnia
-    return dowod.strftime("%Y-%m"), dowod
+    return next(iter(daty))
+
+
+def _zaksieguj_wpis_kpir(
+    conn: sqlite3.Connection, lista: ListaPlac, numer: str, czesc: str, wpis: _WpisKpir
+) -> int:
+    """Jeden wpis KPiR kol. 14 dla części listy. Wpis dzieli listę na dwa tylko wtedy,
+    gdy w liście są pracownicy i zlecenia albo zarząd; opis podaje, która to część."""
+    return kpir_model.zaksieguj_wynagrodzenia_listy(
+        conn,
+        rok=wpis.dzien.year,
+        miesiac=wpis.dzien.strftime("%Y-%m"),
+        data_zdarzenia=wpis.dzien,
+        numer_dowodu=f"Lista płac nr {numer}",
+        opis=f"Lista płac nr {numer} za {lista.miesiac_naleznosci}: {czesc}",
+        kol14=_suma(wpis.pozycje, lambda p: p.brutto),
+        zrodlo_id=lista.id,
+    )
 
 
 def _pozycje_dekretu(pozycje: list[PozycjaListy]) -> list[PozycjaDekretu]:
@@ -1293,9 +1357,10 @@ def zaksieguj_liste_plac(
     """Księguje zatwierdzoną listę w jednym z dwóch torów, wybranym wyłącznie
     przez `prowadzi_ksiegi_handlowe(cfg)`.
 
-    KPiR (JDG): jeden wpis kol. 14 za miesiąc należności. Dekret (spółka):
-    Wn = Ma na koniec miesiąca należności. Zamknięty miesiąc, lista robocza
-    i ponowne zaksięgowanie to odmowy przed jakimkolwiek zapisem."""
+    KPiR (JDG): wpis kol. 14 pracowników za miesiąc należności i wpis kol. 14
+    zleceń i zarządu w dniu dowodu; lista z jednym rodzajem umów ma jeden wpis.
+    Dekret (spółka): Wn = Ma na koniec miesiąca należności. Zamknięty miesiąc,
+    lista robocza i ponowne zaksięgowanie to odmowy przed jakimkolwiek zapisem."""
     lista = lista_plac.odczytaj_liste(conn, lista_id)
     if lista is None:
         raise NieprawidloweDaneError(f"Nie ma listy płac nr {lista_id}.", kod="place.lista")
@@ -1304,7 +1369,11 @@ def zaksieguj_liste_plac(
             f"Lista płac nr {lista_id} jest robocza. Księgować można tylko zatwierdzoną listę.",
             kod="place.lista",
         )
-    if lista.kpir_wpis_id is not None or lista.dekret_id is not None:
+    if (
+        lista.kpir_wpis_pracownikow_id is not None
+        or lista.kpir_wpis_zlecenia_id is not None
+        or lista.dekret_id is not None
+    ):
         raise NieprawidloweDaneError(
             f"Lista płac nr {lista_id} jest już zaksięgowana. Ponowne zaksięgowanie "
             "to odmowa, nie duplikat.",
@@ -1333,20 +1402,26 @@ def zaksieguj_liste_plac(
             lista_plac.ustaw_dekret(conn, lista_id, dekret_id)
         return
 
-    miesiac_wpisu, dzien_wpisu = _miesiac_i_dzien_wpisu_kpir(conn, lista, pozycje)
-    _odmow_gdy_zamkniety(cfg, conn, miesiac_wpisu, lista_id)
+    wpis_pracownikow, wpis_zlecen = _wpisy_kpir_listy(conn, lista, pozycje)
+    # Wszystkie odmowy PRZED zapisem: zamknięty miesiąc dowolnego z dwóch wpisów
+    # zatrzymuje obie księgowania.
+    for wpis in (wpis_pracownikow, wpis_zlecen):
+        if wpis is not None:
+            _odmow_gdy_zamkniety(cfg, conn, wpis.dzien.strftime("%Y-%m"), lista_id)
     with operacja(conn, kontekst), transakcja(conn):
-        wpis_id = kpir_model.zaksieguj_wynagrodzenia_listy(
-            conn,
-            rok=dzien_wpisu.year,
-            miesiac=miesiac_wpisu,
-            data_zdarzenia=dzien_wpisu,
-            numer_dowodu=f"Lista płac nr {numer}",
-            opis=opis,
-            kol14=_suma(pozycje, lambda p: p.brutto),
-            zrodlo_id=lista_id,
+        id_pracownikow = (
+            None
+            if wpis_pracownikow is None
+            else _zaksieguj_wpis_kpir(conn, lista, numer, "wynagrodzenia pracowników", wpis_pracownikow)
         )
-        lista_plac.ustaw_kpir_wpis(conn, lista_id, wpis_id)
+        id_zlecen = (
+            None
+            if wpis_zlecen is None
+            else _zaksieguj_wpis_kpir(conn, lista, numer, "zlecenia i zarząd", wpis_zlecen)
+        )
+        lista_plac.ustaw_wpisy_kpir(
+            conn, lista_id, pracownikow_id=id_pracownikow, zlecenia_id=id_zlecen
+        )
 
 
 def odczytaj_liste_plac(conn: sqlite3.Connection, lista_id: int) -> ListaPlac | None:
