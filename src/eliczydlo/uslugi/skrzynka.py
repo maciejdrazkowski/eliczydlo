@@ -1428,6 +1428,16 @@ _KLUCZE_OSOBY_FIZYCZNEJ = frozenset(
         rejestr_regul.PIT_SKALA_KWOTA_ZMNIEJSZAJACA_ROCZNA,
         rejestr_regul.PIT_DANINA_SOLIDARNOSCIOWA_PROG,
         rejestr_regul.PIT_DANINA_SOLIDARNOSCIOWA_STAWKA,
+        # Strata z lat ubiegłych (art. 9 ust. 3 ustawy o PIT) dotyczy wyłącznie
+        # osoby fizycznej: spółka odlicza stratę od CIT wg własnych przepisów,
+        # których tymi kluczami program nie liczy. `podatki.straty` czyta te
+        # trzy klucze prosto z rejestru na 1 grudnia roku odliczenia (zakres
+        # roczny, od 1.01.2026 bez końca), więc ich brak musi zamknąć pozycję
+        # stawek dla JDG — bez wpisu do tej listy braki zniknęłyby z karty
+        # gotowości roku.
+        rejestr_regul.PIT_STRATA_UDZIAL_ROCZNY,
+        rejestr_regul.PIT_STRATA_LIMIT_JEDNORAZOWY,
+        rejestr_regul.PIT_STRATA_LATA,
         rejestr_regul.SKLADKA_ZDROWOTNA_STAWKA,
         rejestr_regul.SKLADKA_ZDROWOTNA_STAWKA_OGOLNA,
         rejestr_regul.SKLADKA_ZDROWOTNA_MINIMUM,
