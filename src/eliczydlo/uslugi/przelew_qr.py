@@ -18,9 +18,7 @@ dodaj` tak jak dziś."""
 from __future__ import annotations
 
 import calendar
-import contextlib
 import hashlib
-import os
 import re
 import sqlite3
 from dataclasses import dataclass
@@ -29,11 +27,11 @@ from decimal import Decimal
 from pathlib import Path
 
 from eliczydlo.bledy import PodatkiError
-from eliczydlo.core import dziennik as core_dziennik
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core.kontekst import Kontekst
 from eliczydlo.core.kwoty import formatuj_kwote
-from eliczydlo.core.transakcja import po_zatwierdzeniu, transakcja
+from eliczydlo.core.plik_wyniku import zapisz_wpis_z_plikiem
+from eliczydlo.core.transakcja import transakcja
 from eliczydlo.podatki import przelew_qr as format_qr
 from eliczydlo.podatki import wplaty
 from eliczydlo.uslugi import podatki as uslugi_podatki
@@ -207,20 +205,6 @@ def _odbiorca(
     return odbiorca
 
 
-def _zapisz(sciezka: Path, zawartosc: bytes) -> None:
-    """Zapis atomowy: najpierw plik tymczasowy obok celu, potem
-    `os.replace` (na tym samym systemie plików jest atomowy)."""
-    sciezka.parent.mkdir(parents=True, exist_ok=True)
-    tymczasowy = sciezka.with_name(sciezka.name + ".tmp")
-    try:
-        tymczasowy.write_bytes(zawartosc)
-        os.replace(tymczasowy, sciezka)
-    except BaseException:
-        with contextlib.suppress(OSError):
-            tymczasowy.unlink(missing_ok=True)
-        raise
-
-
 def generuj(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,
@@ -306,10 +290,12 @@ def generuj(
 
     with operacja(conn, kontekst):
         with transakcja(conn):
-            core_dziennik.zapisz(
+            zapisz_wpis_z_plikiem(
                 conn,
-                "qr_przelew_zapisany",
-                "przelew",
+                operacja="qr_przelew_zapisany",
+                encja="przelew",
+                sciezka=sciezka,
+                bajty=zawartosc,
                 dane_po={
                     "okres": okres,
                     "rodzaj": rodzaj,
@@ -322,7 +308,6 @@ def generuj(
                     "ostrzezenie": ostrzezenie,
                 },
             )
-            po_zatwierdzeniu(conn, lambda: _zapisz(sciezka, zawartosc))
     return KodPrzelewu(
         okres=okres,
         rodzaj=rodzaj,

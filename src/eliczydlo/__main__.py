@@ -2549,6 +2549,7 @@ def _polecenie_faktury_koryguj(args: argparse.Namespace) -> int:
 
 def _polecenie_jpk_v7m(args: argparse.Namespace) -> int:
     from eliczydlo.core import config as core_config
+    from eliczydlo.core.plik_wyniku import PlikWynikuError
     from eliczydlo.uslugi import jpk as uslugi_jpk
 
     cfg, conn = _otworz_baze(args)
@@ -2558,6 +2559,10 @@ def _polecenie_jpk_v7m(args: argparse.Namespace) -> int:
         )
     except KonfiguracjaError as e:
         print(f"BŁĄD KONFIGURACJI: {e}")
+        conn.close()
+        return 1
+    except PlikWynikuError as e:
+        print(f"BŁĄD: {e}")
         conn.close()
         return 1
 
@@ -2573,6 +2578,7 @@ def _polecenie_jpk_v7m(args: argparse.Namespace) -> int:
 
 def _polecenie_jpk_wyslij(args: argparse.Namespace) -> int:
     from eliczydlo.core import config as core_config
+    from eliczydlo.core.plik_wyniku import PlikWynikuError
     from eliczydlo.jpk import bramka as jpk_bramka
     from eliczydlo.uslugi import jpk as uslugi_jpk
 
@@ -2625,6 +2631,13 @@ def _polecenie_jpk_wyslij(args: argparse.Namespace) -> int:
         return 1
     except KonfiguracjaError as e:
         print(f"BŁĄD KONFIGURACJI: {e}")
+        conn.close()
+        return 1
+    except PlikWynikuError as e:
+        # Wysyłka poszła: wpis w dzienniku i wiersz wysyłki z `srodowisko`
+        # są w bazie, bajty UPO czekają w `plik_oczekujacy` na `plik ponow`
+        # — komunikat błędu, nie traceback.
+        print(f"BŁĄD: {e}")
         conn.close()
         return 1
 
@@ -3541,6 +3554,7 @@ def _polecenie_faktury_wezwanie_wystaw(args: argparse.Namespace) -> int:
     tabeli i dzień publikacji z tabeli A NBP — polecenie niczego nie
     pobiera z sieci i niczego nie wymyśla."""
     from eliczydlo.bledy import FakturyError, PodatkiError
+    from eliczydlo.core.plik_wyniku import PlikWynikuError
     from eliczydlo.uslugi import faktury as uslugi_faktury
     from eliczydlo.uslugi import wezwania as uslugi_wezwania
 
@@ -3579,7 +3593,7 @@ def _polecenie_faktury_wezwanie_wystaw(args: argparse.Namespace) -> int:
                 kontekst=_kontekst(cfg, f"faktury wezwanie-wystaw {args.faktura}"),
             )
         # ValueError: odtworzenie XML z bazy i NieprawidloweDaneError (też ValueError).
-        except (FakturyError, PodatkiError, ValueError) as e:
+        except (FakturyError, PodatkiError, PlikWynikuError, ValueError) as e:
             print(f"BŁĄD: {e}")
             return 1
     finally:
@@ -4495,6 +4509,7 @@ def _polecenie_ksef_pomin(args: argparse.Namespace) -> int:
     `uslugi.ksef.pomin_fakture_zakupu`. Wiersz poleceń nie ma tu ani
     jednej reguły własnej — argparse pilnuje, że `--powod` w ogóle padł
     (kod 2), reszta odmów mieszka w usłudze."""
+    from eliczydlo.core.plik_wyniku import PlikWynikuError
     from eliczydlo.uslugi import ksef as uslugi_ksef
 
     cfg, conn = _otworz_baze(args)
@@ -4512,7 +4527,7 @@ def _polecenie_ksef_pomin(args: argparse.Namespace) -> int:
                 powod=args.powod,
                 kontekst=_kontekst(cfg, "ksef pomiń fakturę zakupu"),
             )
-        except KsefError as e:
+        except (KsefError, PlikWynikuError) as e:
             print(f"BŁĄD: {e}")
             return 1
     finally:
@@ -4530,6 +4545,7 @@ def _polecenie_ksef_pomin(args: argparse.Namespace) -> int:
 
 def _polecenie_ksef_cofnij_pominiecie(args: argparse.Namespace) -> int:
     """`ksef cofnij-pominiecie` — droga powrotna z `ksef pomin`."""
+    from eliczydlo.core.plik_wyniku import PlikWynikuError
     from eliczydlo.uslugi import ksef as uslugi_ksef
 
     cfg, conn = _otworz_baze(args)
@@ -4542,7 +4558,7 @@ def _polecenie_ksef_cofnij_pominiecie(args: argparse.Namespace) -> int:
                 args.faktura_id,
                 kontekst=_kontekst(cfg, "ksef cofnij pominięcie faktury zakupu"),
             )
-        except KsefError as e:
+        except (KsefError, PlikWynikuError) as e:
             print(f"BŁĄD: {e}")
             return 1
     finally:
@@ -4879,6 +4895,27 @@ def _polecenie_jpk_pkpir(args: argparse.Namespace) -> int:
     print(f"  P_4 (dochód):              {wynik.dane.dochod}")
     conn.close()
     return 0
+
+
+def _polecenie_plik_ponow(args: argparse.Namespace) -> int:
+    """`plik ponow`: ponawia zapis plików, których wpis w dzienniku jest
+    zapisany, a plik na dysku nie wyszedł (zamknięty w Excelu, brak miejsca).
+    Bajty leżą w bazie (`plik_oczekujacy`), więc nic nie jest regenerowane."""
+    from eliczydlo.core import plik_wyniku
+
+    cfg, conn = _otworz_baze(args)
+    try:
+        zapisane, bledy = plik_wyniku.ponow_oczekujace(conn)
+    finally:
+        conn.close()
+    if not zapisane and not bledy:
+        print("Brak plików czekających na zapis.")
+        return 0
+    for sciezka in zapisane:
+        print(f"Zapisano: {sciezka}")
+    for blad in bledy:
+        print(f"BŁĄD: {blad}")
+    return 1 if bledy else 0
 
 
 def _polecenie_podatki_pit36l(args: argparse.Namespace) -> int:
@@ -6901,7 +6938,6 @@ def _polecenie_podatki_wydruk_skladki(args: argparse.Namespace) -> int:
         conn.close()
     print(f"Wydruk składki zdrowotnej: {sciezka}")
     return 0
-
 
 
 def _polecenie_podatki_qr_przelew(args: argparse.Namespace) -> int:
@@ -10342,6 +10378,16 @@ def _uruchom(argv: list[str] | None = None) -> int:
         help="tylko wypisz pozycje ewidencji na stdout, bez zapisu pliku i bez walidacji XSD",
     )
 
+    # --- plik (wynikowe pliki czekające na zapis po wpisie w dzienniku) ---
+    plik_parser = subparsers.add_parser(
+        "plik",
+        help="pliki wynikowe, których zapis na dysk nie wyszedł po wpisie w dzienniku",
+    )
+    plik_sub = plik_parser.add_subparsers(dest="plik_polecenie")
+    plik_sub.add_parser(
+        "ponow", help="ponów zapis plików czekających w bazie (wpis w dzienniku już jest)"
+    )
+
     # --- bank ---
     bank_parser = subparsers.add_parser(
         "bank", help="import wyciągów bankowych i rozrachunki"
@@ -11998,6 +12044,9 @@ def _uruchom(argv: list[str] | None = None) -> int:
         if getattr(args, "edeklaracje_polecenie", None) in ("wyslij", "status"):
             return _polecenie_edeklaracje(args)
     # --- edeklaracje (koniec dyspozytora) ---
+
+    if args.polecenie == "plik" and args.plik_polecenie == "ponow":
+        return _polecenie_plik_ponow(args)
 
     parser.print_help()
     return 0

@@ -13,7 +13,6 @@ zegara, więc testy i ponowne wygenerowanie dają ten sam wynik.
 
 from __future__ import annotations
 
-import contextlib
 import hashlib
 import json
 import re
@@ -27,6 +26,7 @@ from typing import TYPE_CHECKING, Any
 from eliczydlo.bledy import NieprawidloweDaneError, PodatkiError
 from eliczydlo.core import dziennik
 from eliczydlo.core.db import wymagany_lastrowid
+from eliczydlo.core.plik_wyniku import PlikWynikuError, zapisz_wpis_z_plikiem
 from eliczydlo.core.transakcja import transakcja
 from eliczydlo.jpk import ewp as jpk_ewp
 from eliczydlo.podatki import profil as podatki_profil
@@ -610,14 +610,16 @@ def zapisz_jpk_ewp(
     )
 
     with operacja(conn, kontekst):
-        # Plik przed wpisem, jak w `generuj_pkpir`: wpis o pliku, którego nie ma, byłby gorszy
-        # niż plik bez wpisu. Zapis nieudany przed commitem nie zostawia dziennika.
-        _zapisz_plik(sciezka, xml)
-        with transakcja(conn):
-            dziennik.zapisz(
+        # Wpis i bajty pliku w jednej transakcji, plik po jej commicie (core.plik_wyniku).
+        # Błąd zapisu na dysku zostawia wpis do ponowienia; tu wyjątek idzie jak dotąd jako
+        # `PodatkiError` tej usługi, z treścią mówiącą o wpisie i poleceniu `plik ponow`.
+        try:
+            zapisz_wpis_z_plikiem(
                 conn,
                 operacja="ryczalt_jpk_ewp_zapisz",
                 encja="jpk_ewp",
+                sciezka=sciezka,
+                bajty=xml,
                 dane_po={
                     "od": od.isoformat(),
                     "do": do.isoformat(),
@@ -628,6 +630,8 @@ def zapisz_jpk_ewp(
                     "sha256": skrot,
                 },
             )
+        except PlikWynikuError as blad:
+            raise PodatkiError(str(blad), kod="ryczalt.jpk_ewp_zapis") from blad
     return WynikJpkEwp(
         sciezka=sciezka,
         liczba_wierszy=len(wybrane),
@@ -635,25 +639,6 @@ def zapisz_jpk_ewp(
         sha256=skrot,
         cel_zlozenia=cel,
     )
-
-
-def _zapisz_plik(sciezka: Path, xml: bytes) -> None:
-    """Zapis atomowy: plik tymczasowy obok celu i `replace`, więc przerwany zapis nie zostawia
-    uszkodzonego JPK pod nazwą, którą urząd może wziąć. Błąd systemu plików to `PodatkiError`
-    z kodem, nie surowy `OSError` w CLI."""
-    tymczasowy = sciezka.with_name(sciezka.name + ".tmp")
-    try:
-        sciezka.parent.mkdir(parents=True, exist_ok=True)
-        tymczasowy.write_bytes(xml)
-        tymczasowy.replace(sciezka)
-    except OSError as e:
-        with contextlib.suppress(OSError):
-            tymczasowy.unlink(missing_ok=True)
-        raise PodatkiError(
-            f"Nie udało się zapisać pliku JPK_EWP(4) {sciezka}: {e.strerror or e}. "
-            "Plik docelowy nie został zmieniony i dziennik nie dostał wpisu.",
-            kod="ryczalt.jpk_ewp_zapis",
-        ) from e
 
 
 def punkty_do_wyboru() -> tuple[tuple[str, str], ...]:

@@ -54,8 +54,9 @@ import httpx
 
 from eliczydlo.core import dziennik
 from eliczydlo.core.config import Konfiguracja
+from eliczydlo.core.plik_wyniku import zapisz_wpis_z_plikiem
 from eliczydlo.core.stop_9a import sprawdz as stop_9a_sprawdz
-from eliczydlo.core.transakcja import po_zatwierdzeniu, transakcja
+from eliczydlo.core.transakcja import transakcja
 from eliczydlo.core.xsd import WalidatorXSD
 from eliczydlo.dokumenty import model as dokumenty_model
 from eliczydlo.faktury import numeracja
@@ -381,7 +382,6 @@ def wystaw(
     # ścieżkę — inaczej wycofanie zostawiałoby na dysku XML faktury, o
     # której baza nic nie wie.
     with transakcja(conn):
-        po_zatwierdzeniu(conn, lambda: sciezka_xml.write_bytes(xml_bytes))
         conn.execute(
             """
             UPDATE faktura_sprzedazy SET
@@ -513,10 +513,12 @@ def wystaw(
                     1 if pozycja.stan_przed else 0,
                 ),
             )
-        dziennik.zapisz(
+        zapisz_wpis_z_plikiem(
             conn,
             operacja="faktura_zbudowana",
             encja="faktura_sprzedazy",
+            sciezka=sciezka_xml,
+            bajty=xml_bytes,
             dane_po={"faktura_id": szkic.id, "numer": szkic.numer, "tryb": tryb},
         )
 
@@ -639,13 +641,6 @@ def wystaw(
         sciezka_upo = katalog_xml / f"{szkic.numer.replace('/', '_')}-UPO.xml"
 
     with transakcja(conn):
-        if sciezka_upo is not None and wynik_wysylki.upo_xml is not None:
-            # Rejestracja MUSI być w środku bloku: poza transakcją
-            # `po_zatwierdzeniu` wykonuje akcję natychmiast, więc UPO
-            # trafiłoby na dysk przed commitem wiersza, który trzyma jego
-            # ścieżkę.
-            docelowa, bajty = sciezka_upo, wynik_wysylki.upo_xml
-            po_zatwierdzeniu(conn, lambda: docelowa.write_bytes(bajty))
         conn.execute(
             """
             UPDATE faktura_sprzedazy SET
@@ -677,18 +672,29 @@ def wystaw(
             encja_id=szkic.id,
             nr_ksef=wynik_wysylki.nr_ksef,
         )
-        dziennik.zapisz(
-            conn,
-            operacja="faktura_wyslana_ksef",
-            encja="faktura_sprzedazy",
-            dane_po={
-                "faktura_id": szkic.id,
-                "numer": szkic.numer,
-                "nr_ksef": wynik_wysylki.nr_ksef,
-                "session_ref": wynik_wysylki.session_ref,
-                "status": status_koncowy,
-            },
-        )
+        dane_po_wysylki = {
+            "faktura_id": szkic.id,
+            "numer": szkic.numer,
+            "nr_ksef": wynik_wysylki.nr_ksef,
+            "session_ref": wynik_wysylki.session_ref,
+            "status": status_koncowy,
+        }
+        if sciezka_upo is not None and wynik_wysylki.upo_xml is not None:
+            zapisz_wpis_z_plikiem(
+                conn,
+                operacja="faktura_wyslana_ksef",
+                encja="faktura_sprzedazy",
+                sciezka=sciezka_upo,
+                bajty=wynik_wysylki.upo_xml,
+                dane_po=dane_po_wysylki,
+            )
+        else:
+            dziennik.zapisz(
+                conn,
+                operacja="faktura_wyslana_ksef",
+                encja="faktura_sprzedazy",
+                dane_po=dane_po_wysylki,
+            )
 
     return WynikWystawienia(
         faktura_id=szkic.id,

@@ -50,15 +50,14 @@ def _kontekst(ustawienia):
 
 @pytest.fixture
 def zamrozone_wytworzenie(monkeypatch):
-    """`DataWytworzeniaJPK` z zegara modułu — zamrożona, żeby dwa pliki dały się porównać bajtami."""
+    """`DataWytworzeniaJPK` z zegara programu (`core.zegar`) — zamrożona, żeby dwa pliki dały się porównać bajtami."""
 
     class _Zegar(datetime):
         @classmethod
         def now(cls, tz=None):
             return WYTWORZENIE
 
-    for modul in ("v7m", "pkpir", "st"):
-        monkeypatch.setattr(f"eliczydlo.jpk.{modul}.datetime", _Zegar)
+    monkeypatch.setattr("eliczydlo.core.zegar.datetime", _Zegar)
 
 
 def _dane(csrf, **reszta):

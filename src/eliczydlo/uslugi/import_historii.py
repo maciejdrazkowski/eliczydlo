@@ -17,7 +17,6 @@ rozstrzyga), ale podgląd go oznacza, żeby właściciel widział, co wchodzi.
 
 from __future__ import annotations
 
-import functools
 import sqlite3
 from collections.abc import Sequence
 from dataclasses import dataclass
@@ -27,9 +26,9 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from eliczydlo.bledy import NieprawidloweDaneError
-from eliczydlo.core import dziennik
 from eliczydlo.core.db import wymagany_lastrowid
-from eliczydlo.core.transakcja import po_zatwierdzeniu, transakcja
+from eliczydlo.core.plik_wyniku import zapisz_wpis_z_plikiem
+from eliczydlo.core.transakcja import transakcja
 from eliczydlo.import_historii.fa3 import NAZWA_XSD, FakturaZImportu, czytaj_fa3
 from eliczydlo.uslugi.wejscie import operacja
 
@@ -205,11 +204,6 @@ def podglad_faktur_fa3(
     return podglad
 
 
-def _zapisz_kopie(zawartosc: bytes, sciezka: Path) -> None:
-    sciezka.parent.mkdir(parents=True, exist_ok=True)
-    sciezka.write_bytes(zawartosc)
-
-
 def zatwierdz_faktury_fa3(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,
@@ -293,10 +287,12 @@ def zatwierdz_faktury_fa3(
                     ),
                 )
                 id_wiersza = wymagany_lastrowid(cur)
-                dziennik.zapisz(
+                zapisz_wpis_z_plikiem(
                     conn,
                     operacja="import_historii_faktury",
                     encja="faktura_import",
+                    sciezka=sciezka_xml,
+                    bajty=zawartosci[wiersz.nazwa_pliku],
                     dane_po={
                         "id": id_wiersza,
                         "numer": faktura.numer,
@@ -308,11 +304,6 @@ def zatwierdz_faktury_fa3(
                     encja_id=id_wiersza,
                 )
                 importowane.append(_wiersz_rejestru(id_wiersza, faktura, sciezka_xml))
-                # Kopia PO zatwierdzeniu: wycofanie transakcji nie zostawia
-                # pliku bez wiersza (ten sam rytm co `faktury.wystaw`).
-                po_zatwierdzeniu(
-                    conn, functools.partial(_zapisz_kopie, zawartosci[wiersz.nazwa_pliku], sciezka_xml)
-                )
     return WynikZatwierdzenia(importowane=tuple(importowane), pominiete_duplikaty=tuple(pominiete))
 
 

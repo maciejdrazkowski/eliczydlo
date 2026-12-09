@@ -47,20 +47,20 @@ KSeF blokowałoby pisarza na dziesiątki sekund. Układ jest więc taki:
    osieroconego dokumentu na dysku,
 4. transakcja per okno: nowy punkt ciągłości (`_zapisz_stan`) — dopiero
    po tym, jak wszystkie faktury z okna są w bazie,
-5. transakcja: `ksef_pull_koniec` + regeneracja eksportu CSV przez
-   `po_zatwierdzeniu`.
+5. transakcja: `ksef_pull_koniec` + eksport CSV przez
+   `core.plik_wyniku.zapisz_wpis_z_plikiem`.
 """
 
 from __future__ import annotations
 
 import csv
+import io
 import sqlite3
 import time
 from base64 import b64encode
 from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta, timezone
 from decimal import ROUND_HALF_UP, Decimal
-from functools import partial
 from hashlib import sha256
 from pathlib import Path, PurePosixPath
 
@@ -72,7 +72,8 @@ from eliczydlo.core import dziennik
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core.db import wymagany_lastrowid
 from eliczydlo.dokumenty import model as dokumenty_model
-from eliczydlo.core.transakcja import po_zatwierdzeniu, transakcja
+from eliczydlo.core.plik_wyniku import zapisz_wpis_z_plikiem
+from eliczydlo.core.transakcja import transakcja
 from eliczydlo.core.xsd import WalidatorXSD
 from eliczydlo.ksef import auth, ponawianie
 from eliczydlo.ksef.auth import SesjaKSeF
@@ -238,16 +239,10 @@ def _sciezka_xml(cfg: Konfiguracja, meta: dict) -> Path:
     """Docelowa ścieżka pliku XML — samo wyliczenie nazwy, bez dotykania
     dysku. Ścieżka wchodzi do kolumny `faktura_zakupu.sciezka_xml`, więc
     musi być znana PRZED zapisem wiersza; sam zapis pliku idzie przez
-    `po_zatwierdzeniu`, żeby wycofanie wiersza nie zostawiało na dysku
-    dokumentu, o którym baza nic nie wie."""
+    `core.plik_wyniku.zapisz_wpis_z_plikiem`: po commicie wiersza, a przy
+    awarii zapisu wpis i bajty zostają do ponowienia."""
     rok = meta["issueDate"][:4]
     return cfg.sciezka("biezace") / rok / "koszty" / f"{meta['ksefNumber']}.xml"
-
-
-def _zapisz_xml(sciezka: Path, xml_bytes: bytes) -> None:
-    sciezka.parent.mkdir(parents=True, exist_ok=True)
-    if not sciezka.exists():
-        sciezka.write_bytes(xml_bytes)
 
 
 _GROSZ = Decimal("0.01")
@@ -350,7 +345,7 @@ def _sciezka_wzgledna(cfg: Konfiguracja, wartosc: str) -> str:
     W bazie ta kolumna trzyma ścieżkę BEZWZGLĘDNĄ i tak ma zostać:
     `faktury.odtworz` czyta po niej plik z dysku, a `gui.screens.
     faktury_zakup` otwiera go przez `QDesktopServices`. Ale CSV idzie do
-    gita, a docstring `eksportuj_csv` obiecuje zrzut DETERMINISTYCZNY —
+    gita, a docstring `csv_faktur_zakupu` obiecuje zrzut DETERMINISTYCZNY —
     i tej obietnicy ścieżka bezwzględna nie dotrzymuje: zapisuje w
     historii układ dysku jednej maszyny (`<dysk>:\\eliczydlo
     \\...`), więc ten sam stan bazy dawałby na innym komputerze inny
@@ -382,8 +377,13 @@ def _sciezka_wzgledna(cfg: Konfiguracja, wartosc: str) -> str:
     return PurePosixPath(wzgledna).as_posix()
 
 
-def eksportuj_csv(cfg: Konfiguracja, conn: sqlite3.Connection) -> Path:
-    """Regeneruje `dane/eksport/faktury-zakup.csv` (indeks odebranych
+def sciezka_csv(cfg: Konfiguracja) -> Path:
+    """Plik indeksu faktur zakupu w `dane/eksport/`."""
+    return cfg.sciezka("eksport") / "faktury-zakup.csv"
+
+
+def csv_faktur_zakupu(cfg: Konfiguracja, conn: sqlite3.Connection) -> bytes:
+    """Bajty indeksu odebranych
     faktur, zadanie A punkt 3) — deterministyczny, pełny zrzut tabeli,
     posortowany po dacie trwałego zapisu i nr KSeF, żeby diff w gicie
     pokazywał wyłącznie realne zmiany. `sciezka_xml` wychodzi względna
@@ -418,11 +418,7 @@ def eksportuj_csv(cfg: Konfiguracja, conn: sqlite3.Connection) -> Path:
         """
     ).fetchall()
 
-    katalog = cfg.sciezka("eksport")
-    katalog.mkdir(parents=True, exist_ok=True)
-    sciezka = katalog / "faktury-zakup.csv"
-
-    with sciezka.open("w", newline="", encoding="utf-8") as f:
+    with io.StringIO(newline="") as f:
         pisarz = csv.writer(f)
         pisarz.writerow(
             [
@@ -437,7 +433,7 @@ def eksportuj_csv(cfg: Konfiguracja, conn: sqlite3.Connection) -> Path:
             wiersz = dict(w)
             wiersz["sciezka_xml"] = _sciezka_wzgledna(cfg, wiersz["sciezka_xml"])
             pisarz.writerow([wiersz[k] for k in w.keys()])
-    return sciezka
+        return f.getvalue().encode("utf-8")
 
 
 def pull(
@@ -513,17 +509,16 @@ def pull(
                             conn, meta, cfg.firma_nip, sciezka_xml, xml_bytes,
                             hash_naglowek, status_xsd, bledy_xsd,
                         )
-                        po_zatwierdzeniu(
-                            conn, partial(_zapisz_xml, sciezka_xml, xml_bytes)
-                        )
                         if status_xsd == "ok":
-                            dziennik.zapisz(
+                            zapisz_wpis_z_plikiem(
                                 conn, operacja="ksef_pull_faktura", encja="faktura_zakupu",
+                                sciezka=sciezka_xml, bajty=xml_bytes,
                                 dane_po={"nr_ksef": nr_ksef, "sciezka_xml": str(sciezka_xml)},
                             )
                         else:
-                            dziennik.zapisz(
+                            zapisz_wpis_z_plikiem(
                                 conn, operacja="ksef_pull_kwarantanna", encja="faktura_zakupu",
+                                sciezka=sciezka_xml, bajty=xml_bytes,
                                 dane_po={"nr_ksef": nr_ksef, "sciezka_xml": str(sciezka_xml), "bledy": bledy_xsd},
                             )
 
@@ -542,8 +537,9 @@ def pull(
             _zapisz_stan(conn, srodowisko, nowy_punkt)
 
         with transakcja(conn):
-            dziennik.zapisz(
+            zapisz_wpis_z_plikiem(
                 conn, operacja="ksef_pull_koniec", encja="ksef_pull",
+                sciezka=sciezka_csv(cfg), bajty=csv_faktur_zakupu(cfg, conn),
                 dane_po={
                     "srodowisko": srodowisko,
                     "nowe": len(wynik.nowe),
@@ -551,7 +547,6 @@ def pull(
                     "juz_znane_pominiete": wynik.juz_znane_pominiete,
                 },
             )
-            po_zatwierdzeniu(conn, lambda: eksportuj_csv(cfg, conn))
     finally:
         if wlasny_klient:
             http.close()

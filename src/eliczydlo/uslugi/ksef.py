@@ -29,6 +29,7 @@ from eliczydlo.bledy import KsefError
 from eliczydlo.core import dziennik, podmiot
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core.kontekst import Kontekst, ustaw
+from eliczydlo.core.plik_wyniku import zapisz_wpis_z_plikiem
 from eliczydlo.core.transakcja import transakcja
 from eliczydlo.faktury.wystaw import PRZYPADKI_OFFLINE
 from eliczydlo.kpir import zamkniecie as kpir_zamkniecie
@@ -420,58 +421,6 @@ def zadeklaruj_przypadek_offline(
     )
 
 
-def _odswiez_eksport_po_decyzji(
-    cfg: Konfiguracja,
-    conn: sqlite3.Connection,
-    *,
-    faktura_id: int,
-    numer_faktury: str,
-) -> Path:
-    """Regeneracja `dane/eksport/faktury-zakup.csv` po zapisanej decyzji
-    — z osobnym śladem, gdy plik NIE dał się zapisać.
-
-    Eksport idzie po commicie i poza transakcją, i inaczej być nie może:
-    plik ma pokazywać stan ZATWIERDZONY. Skutkiem jest to, że błąd zapisu
-    (katalog tylko do odczytu, dysk pełny, plik trzymany przez inny
-    program) zostawia rozjazd — decyzja JEST w bazie, a CSV, jedyny ślad
-    faktur zakupu idący do gita, dalej pokazuje stan sprzed niej.
-
-    Bez tej obsługi rozjazd wychodził `OSError`-em, którego handlery CLI
-    nie łapią, i nie zostawiał po sobie ani jednego wiersza: `git diff
-    dane/eksport/` czysty, dziennik mówi „pominięta", plik mówi „nie".
-    Tu rozjazd dostaje własny wpis w dzienniku i komunikat, który nazywa
-    go wprost i podaje drogę wyjścia."""
-    try:
-        return ksef_pull.eksportuj_csv(cfg, conn)
-    except OSError as blad:
-        sciezka = cfg.sciezka("eksport") / "faktury-zakup.csv"
-        with transakcja(conn):
-            dziennik.zapisz(
-                conn,
-                operacja="eksport_faktur_zakupu_nieudany",
-                encja="faktura_zakupu",
-                encja_id=faktura_id,
-                dane_po={
-                    "sciezka": str(sciezka),
-                    "blad": f"{type(blad).__name__}: {blad}",
-                    "numer_faktury": numer_faktury,
-                },
-            )
-        raise KsefError(
-            f"Decyzja o fakturze {numer_faktury} (id={faktura_id}) ZOSTAŁA "
-            f"zapisana w bazie, ale eksport {sciezka} NIE został odświeżony "
-            f"({type(blad).__name__}: {blad}). Plik pokazuje stan sprzed tej "
-            "decyzji — nie bierz go teraz za odpowiedź dla urzędu. Gdy "
-            "przyczyna zniknie (zamknij program trzymający plik, zwolnij "
-            "miejsce, zdejmij tylko-do-odczytu z katalogu), odśwież go "
-            "poleceniem `python -m eliczydlo ksef pull` — regeneruje ten "
-            "plik na końcu pobrania i jest jedyną drogą działającą po OBU "
-            "decyzjach. Powtórzenie `ksef pomin --faktura-id "
-            f"{faktura_id} --powod ...` też przepisze plik, ale "
-            "`ksef cofnij-pominiecie` powtórzone NIE — za drugim razem "
-            "odmawia, bo nie ma już czego cofać.", kod="ksef.eksport_po_decyzji") from blad
-
-
 def _faktura_zakupu_do_pominiecia(
     cfg: Konfiguracja, conn: sqlite3.Connection, faktura_id: int
 ) -> sqlite3.Row:
@@ -585,11 +534,13 @@ def pomin_fakture_zakupu(
                 (faktura_id, powod.strip()),
             ).fetchall()
             wiersz_id = int(zwrocone[0][0])
-            dziennik.zapisz(
+            zapisz_wpis_z_plikiem(
                 conn,
                 operacja="faktura_zakupu_pominieta",
                 encja="pominiecie_faktury_zakupu",
                 encja_id=wiersz_id,
+                sciezka=ksef_pull.sciezka_csv(cfg),
+                bajty=ksef_pull.csv_faktur_zakupu(cfg, conn),
                 dane_przed=(
                     None
                     if poprzednie is None
@@ -606,12 +557,7 @@ def pomin_fakture_zakupu(
                 },
             )
 
-        return _odswiez_eksport_po_decyzji(
-            cfg,
-            conn,
-            faktura_id=faktura_id,
-            numer_faktury=str(faktura["numer_faktury"]),
-        )
+        return ksef_pull.sciezka_csv(cfg)
 
 
 def cofnij_pominiecie(
@@ -649,11 +595,13 @@ def cofnij_pominiecie(
                 "DELETE FROM pominiecie_faktury_zakupu WHERE faktura_zakupu_id = ?",
                 (faktura_id,),
             )
-            dziennik.zapisz(
+            zapisz_wpis_z_plikiem(
                 conn,
                 operacja="faktura_zakupu_pominiecie_cofniete",
                 encja="pominiecie_faktury_zakupu",
                 encja_id=int(wiersz["id"]),
+                sciezka=ksef_pull.sciezka_csv(cfg),
+                bajty=ksef_pull.csv_faktur_zakupu(cfg, conn),
                 dane_przed={
                     "faktura_zakupu_id": faktura_id,
                     "numer_faktury": faktura["numer_faktury"],
@@ -661,12 +609,7 @@ def cofnij_pominiecie(
                 },
             )
 
-        return _odswiez_eksport_po_decyzji(
-            cfg,
-            conn,
-            faktura_id=faktura_id,
-            numer_faktury=str(faktura["numer_faktury"]),
-        )
+        return ksef_pull.sciezka_csv(cfg)
 
 
 def pull_i_zapisz(

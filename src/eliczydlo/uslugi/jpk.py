@@ -26,7 +26,8 @@ from eliczydlo.bledy import VatJpkError, nazwa_bledu
 from eliczydlo.core import dziennik
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core.kontekst import Kontekst
-from eliczydlo.core.transakcja import po_zatwierdzeniu, transakcja
+from eliczydlo.core.plik_wyniku import zapisz_wpis_z_plikiem
+from eliczydlo.core.transakcja import transakcja
 from eliczydlo.core.xsd import WalidatorXSD
 from eliczydlo.jpk import bramka as jpk_bramka
 from eliczydlo.jpk import podglad as jpk_podglad
@@ -295,7 +296,7 @@ def wyslij_v7m_i_zapisz(
        `zakonczono_ts` — czyli jawne „wyszliśmy i nie wiemy".
     2. Poza jakąkolwiek transakcją — odczyt pliku i wywołanie bramki.
     3. KRÓTKA transakcja — zapis wyniku ('wyslane'/'przetworzone') i
-       zamknięcie próby. UPO trafia na dysk przez `po_zatwierdzeniu`, czyli
+       zamknięcie próby. UPO trafia na dysk przez `core.plik_wyniku`, czyli
        dopiero po commicie: plik UPO bez wiersza w bazie byłby
        dokumentem urzędowym, o którym program nic nie wie."""
     with operacja(conn, kontekst):
@@ -471,15 +472,6 @@ def wyslij_v7m_i_zapisz(
 
         status = "przetworzone" if wynik.przetworzone else "wyslane"
         with transakcja(conn):
-            if upo_xml is not None and sciezka_upo is not None:
-                docelowa_upo = sciezka_upo
-
-                def zapisz_upo() -> None:
-                    docelowa_upo.parent.mkdir(parents=True, exist_ok=True)
-                    docelowa_upo.write_bytes(upo_xml)
-
-                po_zatwierdzeniu(conn, zapisz_upo)
-
             conn.execute(
                 "INSERT INTO jpk_v7m_wysylka (okres, tryb_autoryzacji, srodowisko, status, numer_referencyjny, upo_ref, sciezka_upo) "
                 "VALUES (?, ?, ?, ?, ?, ?, ?)",
@@ -502,16 +494,27 @@ def wyslij_v7m_i_zapisz(
                 """,
                 (status, wynik.numer_referencyjny, proba_id),
             )
-            dziennik.zapisz(
-                conn,
-                operacja="wysylka_jpk_v7m",
-                encja="jpk_v7m_wysylka",
-                dane_po={
-                    "okres": okres,
-                    "status": status,
-                    "numer_referencyjny": wynik.numer_referencyjny,
-                },
-            )
+            dane_po = {
+                "okres": okres,
+                "status": status,
+                "numer_referencyjny": wynik.numer_referencyjny,
+            }
+            if upo_xml is not None and sciezka_upo is not None:
+                zapisz_wpis_z_plikiem(
+                    conn,
+                    operacja="wysylka_jpk_v7m",
+                    encja="jpk_v7m_wysylka",
+                    sciezka=sciezka_upo,
+                    bajty=upo_xml,
+                    dane_po=dane_po,
+                )
+            else:
+                dziennik.zapisz(
+                    conn,
+                    operacja="wysylka_jpk_v7m",
+                    encja="jpk_v7m_wysylka",
+                    dane_po=dane_po,
+                )
 
         return WynikWysylkiIZapisu(
             okres=okres,
@@ -553,7 +556,7 @@ def generuj_pkpir(
 ) -> jpk_pkpir.WynikGeneracjiPKPIR:
     """Brama do generowania JPK_PKPiR — odpowiednik `generuj_v7m` wyżej.
 
-    Sama generacja zostaje w `jpk.pkpir.generuj` i to się nie zmienia.
+    Generacja zostaje w `jpk.pkpir.generuj`, która niczego nie zapisuje.
     Ta funkcja istnieje z dwóch powodów, i drugi jest ważniejszy:
 
     1. Okno ma jedno wejście do operacji — tak jak przy JPK_V7M. Do tej
@@ -563,36 +566,29 @@ def generuj_pkpir(
        na tę funkcję później, gdy `__main__.py` przestał być edytowany
        równolegle przez kogoś innego (patrz `test_cli_jpk_pkpir_dziennik
        .py`). Obie drogi prowadzą dziś tutaj.
-    2. `jpk.pkpir.generuj` NIE dotyka bazy — zapisuje wyłącznie plik XML
-       na dysk. Nie otwiera więc `core.transakcja.transakcja`, czyli
-       jest niewidoczne dla reguły 1 testu architektury (ta rozpoznaje
-       mutację po tym bloku) i nie zostawia po sobie ŻADNEGO śladu w
-       bazie — inaczej niż `jpk.v7m.generuj`, które przynajmniej
-       UPSERT-uje wiersz `jpk_v7m_deklaracja`. Plik JPK_PKPiR idzie na
-       żądanie do urzędu skarbowego; po latach musi dać się odtworzyć, że
-       i kiedy powstał oraz kto go zamówił. Wpis do dziennika zdarzeń
-       robimy zatem TUTAJ, bo nie ma go gdzie zrobić niżej.
+    2. Plik JPK_PKPiR idzie na żądanie do urzędu skarbowego; po latach
+       musi dać się odtworzyć, że i kiedy powstał oraz kto go zamówił.
+       Wpis do dziennika zdarzeń robi więc ta funkcja, bo nie ma go gdzie zrobić niżej.
 
-    Kolejność jest celowa: najpierw generacja, potem wpis. Plik na dysku
-    jest faktem, którego transakcja bazy nie cofnie (`jpk.pkpir.generuj`
-    pisze go od razu, nie przez `po_zatwierdzeniu`), więc wpis ma opisywać
-    plik, który NAPRAWDĘ powstał. Odwrotna kolejność dawałaby wpis o
-    dokumencie, którego nie ma — dokładnie ten rodzaj kłamstwa w
-    dzienniku, przed którym broni się `core.dziennik.zapisz`."""
+    Plik idzie przez `core.plik_wyniku.zapisz_wpis_z_plikiem`: wpis i bajty
+    w jednej transakcji, plik na dysk dopiero po commicie. Gdy zapis padnie,
+    wpis zostaje, a `PlikWynikuError` mówi wprost, że pliku nie ma i jak go
+    ponowić (`eliczydlo plik ponow`). Odwrotna kolejność dawałaby wpis o
+    dokumencie, którego nie ma, albo dokument bez wpisu."""
     with operacja(conn, kontekst):
         wynik = jpk_pkpir.generuj(conn, cfg, rok, data_wytworzenia=data_wytworzenia)
-        with transakcja(conn):
-            dziennik.zapisz(
-                conn,
-                operacja="generacja_jpk_pkpir",
-                encja="jpk_pkpir",
-                dane_po={
-                    "rok": rok,
-                    "sciezka_xml": str(wynik.sciezka_xml),
-                    "liczba_wierszy": len(wynik.dane.wiersze),
-                    "dochod": str(wynik.dane.dochod),
-                },
-            )
+        zapisz_wpis_z_plikiem(
+            conn,
+            operacja="generacja_jpk_pkpir",
+            encja="jpk_pkpir",
+            sciezka=wynik.sciezka_xml,
+            bajty=wynik.xml_bytes,
+            dane_po={
+                "rok": rok,
+                "liczba_wierszy": len(wynik.dane.wiersze),
+                "dochod": str(wynik.dane.dochod),
+            },
+        )
         return wynik
 
 
@@ -607,34 +603,28 @@ def generuj_st(
     """Brama do generowania JPK_ST(1) — odpowiednik `generuj_pkpir` wyżej,
     ten sam wzorzec z tego samego powodu.
 
-    Sama generacja zostaje w `jpk.st.generuj` i to się nie zmienia. Tak
-    jak `jpk.pkpir.generuj`, `jpk.st.generuj` NIE dotyka bazy — zapisuje
-    wyłącznie plik XML na dysk (`sciezka_xml.write_bytes`), więc nie
-    otwiera `core.transakcja.transakcja` i jest niewidoczne dla reguły
-    1 testu architektury opartej wyłącznie na tym bloku. Plik JPK_ST(1)
-    idzie na żądanie do urzędu skarbowego razem z zeznaniem rocznym; wpis
-    do dziennika zdarzeń robimy TUTAJ, bo nie ma go gdzie zrobić niżej.
+    Generacja zostaje w `jpk.st.generuj`, która niczego nie zapisuje.
+    Plik JPK_ST(1) idzie na żądanie do urzędu skarbowego razem z
+    zeznaniem rocznym, więc wpis w dzienniku i zapis pliku robi TA funkcja,
+    tak jak w `generuj_pkpir` (ta sama ścieżka przez `core.plik_wyniku`).
 
     CLI (`jpk st --rok`) nie woła `jpk.st.generuj` bezpośrednio: plik
-    wygenerowany z terminala nie zostawiłby ŻADNEGO wpisu w dzienniku (ta
-    sama klasa luki co przy JPK_PKPiR).
-
-    Kolejność jest celowa: najpierw generacja, potem wpis — patrz
-    uzasadnienie w `generuj_pkpir` wyżej, dotyczy tu słowo w słowo."""
+    wygenerowany z terminala nie zostawiłby żadnego wpisu w dzienniku."""
     with operacja(conn, kontekst):
         wynik = jpk_st.generuj(conn, cfg, rok, data_wytworzenia=data_wytworzenia)
-        with transakcja(conn):
-            dziennik.zapisz(
-                conn,
-                operacja="generacja_jpk_st",
-                encja="jpk_st",
-                dane_po={
-                    "rok": rok,
-                    "sciezka_xml": str(wynik.sciezka_xml),
-                    "liczba_wierszy": len(wynik.dane.wiersze),
-                },
-            )
+        zapisz_wpis_z_plikiem(
+            conn,
+            operacja="generacja_jpk_st",
+            encja="jpk_st",
+            sciezka=wynik.sciezka_xml,
+            bajty=wynik.xml_bytes,
+            dane_po={
+                "rok": rok,
+                "liczba_wierszy": len(wynik.dane.wiersze),
+            },
+        )
         return wynik
+
 
 def podglad_v7m_z_pliku(sciezka: Path) -> jpk_podglad.PodgladJPK:
     """Podgląd i kontrola pliku JPK_V7M wskazanego ścieżką (wygenerowanego

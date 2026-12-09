@@ -203,7 +203,7 @@ def test_generacja_st_z_terminala_zostawia_wpis_w_dzienniku(repo: Path, capsys):
 
     dane_po = json.loads(wpis["dane_po"])
     assert dane_po["rok"] == 2026
-    assert Path(dane_po["sciezka_xml"]).is_file(), (
+    assert Path(dane_po["plik_wynikowy"]["sciezka"]).is_file(), (
         "wpis ma opisywać plik, który NAPRAWDĘ powstał — inaczej dziennik "
         "kłamie w drugą stronę"
     )
