@@ -9295,6 +9295,61 @@ def _polecenie_place_stopa_dodaj(args: argparse.Namespace) -> int:
     return 0
 
 
+def _polecenie_place_pit11_adres(args: argparse.Namespace) -> int:
+    from eliczydlo.uslugi import place as uslugi_place
+
+    cfg, conn = _otworz_baze(args)
+    try:
+        uslugi_place.ustaw_adres_podatnika(
+            cfg,
+            conn,
+            kontekst=_kontekst(cfg, "place pit11-adres"),
+            pesel=args.osoba,
+            miejscowosc=args.miejscowosc,
+            kod_pocztowy=args.kod_pocztowy,
+            kod_urzedu=args.kod_urzedu,
+            wojewodztwo=args.wojewodztwo,
+            powiat=args.powiat,
+            gmina=args.gmina,
+            ulica=args.ulica,
+            nr_domu=args.nr_domu,
+            nr_lokalu=args.nr_lokalu,
+        )
+    except NieprawidloweDaneError as e:
+        print(f"ODMOWA: {e}")
+        return 1
+    finally:
+        conn.close()
+    print("Zapisano adres zamieszkania i kod urzędu skarbowego do PIT-11.")
+    return 0
+
+
+def _polecenie_place_pit11(args: argparse.Namespace) -> int:
+    from pathlib import Path
+
+    from eliczydlo.uslugi import place as uslugi_place
+
+    cfg, conn = _otworz_baze(args)
+    try:
+        wyniki = uslugi_place.wystaw_pit11(
+            cfg,
+            conn,
+            kontekst=_kontekst(cfg, "place pit11"),
+            rok=args.rok,
+            katalog=Path(args.katalog),
+            pesel=args.osoba,
+        )
+    except NieprawidloweDaneError as e:
+        print(f"ODMOWA: {e}")
+        return 1
+    finally:
+        conn.close()
+    for wynik in wyniki:
+        print(f"PIT-11 za {args.rok}: {wynik.sciezka} (SHA-256 {wynik.sha256})")
+    print("Informację wysyła płatnik do urzędu i podatnika; wysyłkę odnotuj ręcznie.")
+    return 0
+
+
 def _polecenie_place_stopa_lista(args: argparse.Namespace) -> int:
     from eliczydlo.uslugi import place as uslugi_place
 
@@ -13525,6 +13580,30 @@ def _uruchom(argv: list[str] | None = None) -> int:
         "pozycje", help="kwoty pozycji jednej listy"
     )
     place_lista_pozycje.add_argument("--lista", type=int, required=True)
+    place_pit11_adres = place_sub.add_parser(
+        "pit11-adres", help="adres zamieszkania i kod urzędu skarbowego osoby do PIT-11"
+    )
+    place_pit11_adres.add_argument("--osoba", required=True, metavar="PESEL")
+    place_pit11_adres.add_argument("--miejscowosc", required=True)
+    place_pit11_adres.add_argument("--kod-pocztowy", required=True, metavar="00-000")
+    place_pit11_adres.add_argument(
+        "--kod-urzedu", required=True, metavar="KOD",
+        help="kod urzędu z wykazu (cztery cyfry); program go nie zgaduje z adresu",
+    )
+    place_pit11_adres.add_argument("--wojewodztwo", default=None)
+    place_pit11_adres.add_argument("--powiat", default=None)
+    place_pit11_adres.add_argument("--gmina", default=None)
+    place_pit11_adres.add_argument("--ulica", default=None)
+    place_pit11_adres.add_argument("--nr-domu", default=None)
+    place_pit11_adres.add_argument("--nr-lokalu", default=None)
+    place_pit11_parser = place_sub.add_parser(
+        "pit11", help="informacje PIT-11 za rok z zatwierdzonych list (plik na osobę)"
+    )
+    place_pit11_parser.add_argument("--rok", type=int, required=True)
+    place_pit11_parser.add_argument(
+        "--osoba", default=None, metavar="PESEL", help="tylko ta osoba; brak = wszyscy"
+    )
+    place_pit11_parser.add_argument("--katalog", required=True, metavar="KATALOG")
 
     # --- pit37 ---
     from eliczydlo.podatki import pit37 as podatki_pit37
@@ -14447,6 +14526,10 @@ def _uruchom(argv: list[str] | None = None) -> int:
                 return _polecenie_place_lista_spis(args)
             if args.place_lista_polecenie == "pozycje":
                 return _polecenie_place_lista_pozycje(args)
+        if args.place_polecenie == "pit11-adres":
+            return _polecenie_place_pit11_adres(args)
+        if args.place_polecenie == "pit11":
+            return _polecenie_place_pit11(args)
     if args.polecenie == "place" and args.place_polecenie == "pit4r" and args.place_pit4r_polecenie is not None:
         if args.place_pit4r_polecenie == "zbuduj":
             return _polecenie_place_pit4r_zbuduj(args)

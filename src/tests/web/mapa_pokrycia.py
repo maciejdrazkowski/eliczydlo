@@ -188,6 +188,10 @@ MAPA: dict[str, Wpis] = {
     # ich odnotowanie nie jest jeszcze wpięte na stronę i nie blokuje zamknięcia 5b.
     "odnotuj_pit4r": Wpis("lista_plac", "5d"),
     "odnotuj_pit4r_z_bajtow": Wpis("lista_plac", "5d"),
+    # PIT-11 płatnika (E4c): adres osoby jest w kartotece; ekran PIT-4R i PIT-11
+    # dojdzie w E5d (etap "5d", jeszcze otwarty), więc wpisy nie blokują 5b.
+    "ustaw_adres_pit11": Wpis("lista_plac", "5d"),
+    "wystaw_pit11": Wpis("lista_plac", "5d"),
     "dodaj_rachunek": Wpis("rachunki_bankowe", "5"),
     "ustaw_rachunek_domyslny": Wpis("rachunki_bankowe", "5"),
     "dezaktywuj_rachunek": Wpis("rachunki_bankowe", "5"),

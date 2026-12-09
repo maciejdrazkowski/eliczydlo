@@ -10,6 +10,10 @@ program nie przerabia.
 
 from __future__ import annotations
 
+import contextlib
+import hashlib
+import os
+import re
 import sqlite3
 from dataclasses import dataclass
 from datetime import date
@@ -31,6 +35,7 @@ from eliczydlo.ksiegi.model import Strona
 from eliczydlo.place import kartoteka
 from eliczydlo.place import lista as lista_plac
 from eliczydlo.place import obliczenia
+from eliczydlo.place import pit11 as place_pit11
 from eliczydlo.place.kartoteka import StopaWypadkowa as StopaWypadkowa
 from eliczydlo.place.kartoteka import UmowaPlacowa as UmowaPlacowa
 from eliczydlo.place.lista import ListaPlac as ListaPlac
@@ -39,7 +44,9 @@ from eliczydlo.podatki import kody_tytulu
 from eliczydlo.podatki import pit4r
 from eliczydlo.podatki import profil as podatki_profil
 from eliczydlo.podatki import rejestr_regul
+from eliczydlo.podatki import pit11 as podatki_pit11
 from eliczydlo.podatki import ubezpieczenie as podatki_ubezpieczenie
+from eliczydlo.podatki import urzedy
 from eliczydlo.podatki import wplaty as podatki_wplaty
 from eliczydlo.uslugi import ksiegi_dokumenty
 from eliczydlo.uslugi import zamkniecie_okresu
@@ -1704,3 +1711,244 @@ def wydruk_listy_plac(
             f"koszt pracodawcy {suma('koszt_pracodawcy')}",
         ]
     return "\n".join(linie)
+
+
+# --- PIT-11 płatnika (etap E4c) ---
+#
+# Informacja PIT-11 idzie do podatnika i do urzędu według jego miejsca
+# zamieszkania (art. 39 ust. 1 i art. 42g ust. 1 ustawy o PIT). Program nie
+# zgaduje adresu ani urzędu: brak któregokolwiek to odmowa, bez pliku.
+
+#: Jeden plik na osobę i rok; nazwa z id osoby, nie z PESEL-u.
+_NAZWA_PIT11 = "PIT-11_{rok}_{osoba_id}.xml"
+
+
+@dataclass(frozen=True)
+class WynikPit11:
+    ubezpieczony_id: int
+    sciezka: Path
+    sha256: str
+
+
+def _kod_urzedu(cfg: Konfiguracja, kod: str) -> str:
+    kod = kod.strip()
+    wynik = urzedy.znajdz(kod, wykaz=urzedy.wykaz_dla(cfg))
+    if not wynik.znaleziono:
+        raise NieprawidloweDaneError(
+            f"Urząd skarbowy: {wynik.komunikat}. Program nie zgaduje urzędu z "
+            "adresu: wpisz kod urzędu z wykazu.",
+            kod="place.urzad",
+        )
+    try:
+        podatki_pit11.sprawdz_kod_urzedu(kod, cfg.sciezka("xsd"))
+    except NieprawidloweDaneError as blad:
+        raise NieprawidloweDaneError(str(blad), kod="place.urzad") from blad
+    return kod
+
+
+def _opcjonalne(tekst: str | None) -> str | None:
+    if tekst is None or not tekst.strip():
+        return None
+    return tekst.strip()
+
+
+def ustaw_adres_podatnika(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    pesel: str,
+    miejscowosc: str,
+    kod_pocztowy: str,
+    kod_urzedu: str,
+    wojewodztwo: str | None = None,
+    powiat: str | None = None,
+    gmina: str | None = None,
+    ulica: str | None = None,
+    nr_domu: str | None = None,
+    nr_lokalu: str | None = None,
+) -> None:
+    """Adres zamieszkania i kod urzędu skarbowego osoby z kartoteki. Brak
+    miejscowości, kodu pocztowego albo kodu urzędu to odmowa. Zapis idzie
+    w jednej transakcji z dziennikiem; PESEL do dziennika nie trafia."""
+    osoba = kartoteka.znajdz_osobe(conn, pesel.strip())
+    if osoba is None:
+        raise NieprawidloweDaneError("Nie ma osoby o tym PESEL-u w kartotece.", kod="place.osoba")
+    osoba_id = osoba[0]
+    miejscowosc = miejscowosc.strip()
+    if not miejscowosc:
+        raise NieprawidloweDaneError(
+            "Adres zamieszkania bez miejscowości: PIT-11 nie powstaje.", kod="place.adres"
+        )
+    kod_pocztowy = kod_pocztowy.strip()
+    if not re.fullmatch(r"[0-9]{2}-[0-9]{3}", kod_pocztowy):
+        raise NieprawidloweDaneError("Kod pocztowy ma postać 00-000.", kod="place.adres")
+    kod = _kod_urzedu(cfg, kod_urzedu)
+    adres = podatki_pit11.Adres(
+        miejscowosc=miejscowosc,
+        kod_pocztowy=kod_pocztowy,
+        wojewodztwo=_opcjonalne(wojewodztwo),
+        powiat=_opcjonalne(powiat),
+        gmina=_opcjonalne(gmina),
+        ulica=_opcjonalne(ulica),
+        nr_domu=_opcjonalne(nr_domu),
+        nr_lokalu=_opcjonalne(nr_lokalu),
+    )
+    with operacja(conn, kontekst), transakcja(conn):
+        place_pit11.zapisz_adres(conn, osoba_id, adres, kod)
+        dziennik.zapisz(
+            conn,
+            operacja="adres_podatnika_zapisany",
+            encja="ubezpieczony",
+            encja_id=osoba_id,
+            dane_po={"kod_urzedu": kod},
+        )
+
+
+def _informacja(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    rok: int,
+    osoba_id: int,
+    pozycje: list[place_pit11.PozycjaRoku],
+) -> podatki_pit11.InformacjaPit11:
+    """Składa dane wzoru z zatwierdzonych pozycji roku: każda kwota to suma
+    z listy. Brakujący adres albo urząd to odmowa, a nie zero."""
+    dane = place_pit11.dane_osoby(conn, osoba_id)
+    if dane is None:
+        raise NieprawidloweDaneError("Nie ma osoby w kartotece.", kod="place.osoba")
+    imie, nazwisko, pesel = dane
+    adres = place_pit11.adres_osoby(conn, osoba_id)
+    if adres.adres is None:
+        raise NieprawidloweDaneError(
+            f"{imie} {nazwisko}: brak adresu zamieszkania. PIT-11 nie powstaje bez "
+            "adresu (art. 39 ust. 1 ustawy o PIT); uzupełnij adres.",
+            kod="place.adres",
+        )
+    if adres.kod_urzedu is None:
+        raise NieprawidloweDaneError(
+            f"{imie} {nazwisko}: brak kodu urzędu skarbowego. PIT-11 nie powstaje bez urzędu.",
+            kod="place.urzad",
+        )
+    kod_urzedu = _kod_urzedu(cfg, adres.kod_urzedu)
+
+    sumy: dict[int, list[Decimal]] = {}
+    for p in pozycje:
+        numer = podatki_pit11.WIERSZ_ZA_RODZAJEM[p.rodzaj]
+        s = sumy.setdefault(numer, [Decimal(0), Decimal(0), Decimal(0)])
+        s[0] += p.brutto
+        s[1] += p.kup
+        s[2] += Decimal(p.zaliczka)
+    wiersze = {
+        numer: podatki_pit11.Wiersz(przychod=s[0], kup=s[1], zaliczka=int(s[2]))
+        for numer, s in sumy.items()
+    }
+    return podatki_pit11.InformacjaPit11(
+        rok=rok,
+        kod_urzedu=kod_urzedu,
+        platnik_nip=cfg.firma_nip,
+        platnik_nazwa=cfg.firma_nazwa,
+        podatnik=podatki_pit11.OsobaFizyczna(
+            imie=imie,
+            nazwisko=nazwisko,
+            data_urodzenia=kartoteka.data_urodzenia_z_pesel(pesel),
+            identyfikator=pesel,
+        ),
+        adres=adres.adres,
+        wiersze=wiersze,
+        skladki_spoleczne=sum((p.skladki_spoleczne for p in pozycje), Decimal(0)),
+        zdrowotna=sum((p.zdrowotna for p in pozycje), Decimal(0)),
+    )
+
+
+def _zapisz_plik(sciezka: Path, xml: bytes) -> None:
+    tymczasowy = sciezka.with_name(sciezka.name + ".tmp")
+    try:
+        tymczasowy.write_bytes(xml)
+        os.replace(tymczasowy, sciezka)
+    except BaseException:
+        with contextlib.suppress(OSError):
+            tymczasowy.unlink(missing_ok=True)
+        raise
+
+
+def wystaw_pit11(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    rok: int,
+    katalog: Path,
+    pesel: str | None = None,
+) -> list[WynikPit11]:
+    """PIT-11 za `rok`: jeden plik na osobę z zatwierdzonymi wypłatami w roku
+    (albo jedna osoba po `pesel`). Wszystko sprawdzane przed pierwszym zapisem:
+    brak adresu, urzędu, już wydana informacja, istniejący plik albo wzór
+    niezgodny z XSD to odmowa całej partii, bez częściowego wyjścia.
+    Pliki powstają przed zapisem rejestru; rejestr i dziennik idą w jednej
+    transakcji, a przy błędzie pliki z tej partii są usuwane."""
+    pozycje = place_pit11.pozycje_zatwierdzone_roku(conn, rok)
+    if pesel is not None:
+        osoba = kartoteka.znajdz_osobe(conn, pesel.strip())
+        if osoba is None:
+            raise NieprawidloweDaneError("Nie ma osoby o tym PESEL-u w kartotece.", kod="place.osoba")
+        pozycje = [p for p in pozycje if p.ubezpieczony_id == osoba[0]]
+    grupy: dict[int, list[place_pit11.PozycjaRoku]] = {}
+    for p in pozycje:
+        grupy.setdefault(p.ubezpieczony_id, []).append(p)
+    if not grupy:
+        raise NieprawidloweDaneError(
+            f"Za rok {rok} nie ma zatwierdzonych list płac z wypłatami. PIT-11 "
+            "powstaje z zatwierdzonych list.",
+            kod="place.pit11",
+        )
+
+    planowane: list[tuple[int, Path, bytes]] = []
+    for osoba_id, grupa in sorted(grupy.items()):
+        if place_pit11.informacja_wydana(conn, rok, osoba_id):
+            raise NieprawidloweDaneError(
+                f"PIT-11 za {rok} dla tej osoby jest już wydany (rejestr informacji). "
+                "Korekty poza zakresem programu; plik zostaje bez zmian.",
+                kod="place.pit11",
+            )
+        info = _informacja(cfg, conn, rok, osoba_id, grupa)
+        xml = podatki_pit11.buduj_xml(info, katalog_xsd=cfg.sciezka("xsd"))
+        sciezka = katalog / _NAZWA_PIT11.format(rok=rok, osoba_id=osoba_id)
+        if sciezka.exists():
+            raise NieprawidloweDaneError(
+                f"Plik {sciezka.name} już istnieje, a nie ma go w rejestrze. "
+                "Program nie nadpisuje cudzych plików; usuń go albo przenieś.",
+                kod="place.pit11",
+            )
+        planowane.append((osoba_id, sciezka, xml))
+
+    katalog.mkdir(parents=True, exist_ok=True)
+    zapisane: list[Path] = []
+    wyniki: list[WynikPit11] = []
+    try:
+        for osoba_id, sciezka, xml in planowane:
+            _zapisz_plik(sciezka, xml)
+            zapisane.append(sciezka)
+            wyniki.append(
+                WynikPit11(
+                    ubezpieczony_id=osoba_id,
+                    sciezka=sciezka,
+                    sha256=hashlib.sha256(xml).hexdigest(),
+                )
+            )
+        with operacja(conn, kontekst), transakcja(conn):
+            for wynik in wyniki:
+                place_pit11.zapisz_informacje_wydana(conn, rok, wynik.ubezpieczony_id, wynik.sha256)
+                dziennik.zapisz(
+                    conn,
+                    operacja="pit11_wydany",
+                    encja="ubezpieczony",
+                    encja_id=wynik.ubezpieczony_id,
+                    dane_po={"rok": rok, "sha256": wynik.sha256},
+                )
+    except BaseException:
+        for sciezka in zapisane:
+            with contextlib.suppress(OSError):
+                sciezka.unlink(missing_ok=True)
+        raise
+    return wyniki

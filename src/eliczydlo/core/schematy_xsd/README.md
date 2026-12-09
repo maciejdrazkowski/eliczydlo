@@ -15,6 +15,20 @@ uruchamiane ręcznie — patrz uwaga na końcu).
 | `Schemat_JPK_KR_PD_1_1.xsd` | JPK_KR_PD(1) v1-1, `kodSystemowy="JPK_KR_PD (1)"`, `wersjaSchemy="1-1"`; importuje `StrukturyDanych_v10-0E.xsd` i `KodyUrzedowSkarbowych_v8-0E.xsd` z tego katalogu | wg harmonogramu MF (strona kas, wersja 12.0 z 04.08.2026); broszura JPK_KR_PD(1) od 01.07.2026 | 07.12.2026 | [gov.pl/attachment/4ec8f106-032c-42f2-9fb5-15b5ec5ca670](https://www.gov.pl/attachment/4ec8f106-032c-42f2-9fb5-15b5ec5ca670) (sha256 `251bab822af09d638225068538dcd64c0b3b56c11a13a0c7cda0f709e0d5063a`) — strona źródłowa: [gov.pl/web/kas/struktury-jpk-w-podatkach-dochodowych](https://www.gov.pl/web/kas/struktury-jpk-w-podatkach-dochodowych) |
 | `JPK_ST(1)_v1-2.xsd` | JPK_ST(1) v1-2, `kodSystemowy="JPK_ST (1)"`, `wersjaSchemy="1-2"` | 01.01.2026 | 27.08.2026 | [gov.pl/attachment/aa2ea22c-afdf-42bb-a607-8907afd321a6](https://www.gov.pl/attachment/aa2ea22c-afdf-42bb-a607-8907afd321a6) — strona źródłowa: [gov.pl/web/kas/struktury-jpk-w-podatkach-dochodowych](https://www.gov.pl/web/kas/struktury-jpk-w-podatkach-dochodowych) |
 | `JPK_EWP(4)_schemat.xsd` | JPK_EWP(4) 1-0, `kodSystemowy="JPK_EWP (4)"`, `wersjaSchemy="1-0"`, `TCelZlozenia` 0/1/2 | 01.01.2026 | 07.12.2026 | [gov.pl/attachment/67b55c59-e05c-42f0-be4c-28afcca460b6](https://www.gov.pl/attachment/67b55c59-e05c-42f0-be4c-28afcca460b6) (SHA-256 `0061478a2af63894bf2ea6293eaf6ebd3da18a26ab43076899a20d3c3f32a79b`, zgodny z plikiem w repo) |
+| `PIT_11(29)_Z_v4-0E.xsd` | PIT-11(29) wzór 29, `kodSystemowy="PIT-11 (29)"`, `wersjaSchemy="4-0E"`, `targetNamespace` `.../wzor/2024/10/15/13535/`; informacja płatnika o dochodach z zatrudnienia i zleceń (`Rok` od 2024) | `Rok` przyjmuje od 2024 (faseta `minInclusive`); zgodność z wzorem obowiązującym na konkretny rok NIEpotwierdzona (ELI zablokowane z netcup) | 09.12.2026 | [`crd.gov.pl/wzor/2024/10/15/13535/schemat.xsd`](http://crd.gov.pl/wzor/2024/10/15/13535/schemat.xsd) |
+| `StrukturyDanych_v13-0E.xsd` | DefinicjeTypy, typy `etd:` (kwoty `TKwota2Nieujemna` i `TKwotaCNieujemna`, `TNrPESEL_Ex`, `TNrNIP_Ex`, adresy) | ta sama | 09.12.2026 | `crd.gov.pl/xml/schematy/dziedzinowe/mf/2024/07/08/eD/DefinicjeTypy/StrukturyDanych_v13-0E.xsd`; import z PIT-11(29) |
+| `KodyKrajow_v13-0E.xsd` | KodyKrajow, `kk:TKodKraju` | ta sama | 09.12.2026 | `crd.gov.pl/xml/schematy/dziedzinowe/mf/2023/09/06/eD/KodyKrajow/KodyKrajow_v13-0E.xsd`; import z PIT-11(29) |
+| `KodyUrzedowSkarbowychExWUS_v8-0E.xsd` | KodyUrzedowSkarbowychExWUS, `kusex:TKodUS1` (kod urzędu w nagłówku PIT-11) | ta sama | 09.12.2026 | `crd.gov.pl/xml/schematy/dziedzinowe/mf/2021/12/23/eD/KodyUrzedowSkarbowychExWUS/KodyUrzedowSkarbowychExWUS_v8-0E.xsd`; import z PIT-11(29) |
+| `ORD-ZU(3)_v11-0E.xsd` | ORD-ZU(3), import wymagany przez schemat PIT-11(29) | ta sama | 09.12.2026 | `crd.gov.pl/xml/schematy/dziedzinowe/mf/2024/07/08/eD/ORDZU/ORD-ZU(3)_v11-0E.xsd`; import z PIT-11(29) |
+| `PIT-R(22)_Z_v1-0E.xsd` | PIT-R(22), załącznik przestrzeni `zr:`, import wymagany przez schemat PIT-11(29) | ta sama | 09.12.2026 | `crd.gov.pl/xml/schematy/dziedzinowe/mf/2024/10/08/eD/PITR/PIT-R(22)_Z_v1-0E.xsd`; import z PIT-11(29) |
+
+SHA-256 plików wzoru 29 (pobrane 09.12.2026 z adresów w tabeli; `KodyUrzedowSkarbowychExWUS_v8-0E.xsd` był w repo wcześniej i jest bajt w bajt zgodny z źródłem):
+- `PIT_11(29)_Z_v4-0E.xsd` `b8c6b1da3fa9960aecdb0aed676472dd42144bef2641cdd61ebbdc193268166f`
+- `StrukturyDanych_v13-0E.xsd` `7c77730f3974a8a6fb8f5cefbd0e40bfd25810aa823d06d4c58b536a45912ec0`
+- `KodyKrajow_v13-0E.xsd` `447efc6e1a84de71d433666c60635856b8e01f090e5eedb3410b1afe545f8117`
+- `ORD-ZU(3)_v11-0E.xsd` `2d01d579960e80e82fc5c59053f2ff03800340473acb98616efab95c0e983cca`
+- `PIT-R(22)_Z_v1-0E.xsd` `05a237a20dd7371eb56f38233ae01d295d9c2953c9e09c5b9c583e67dbbd2d04`
+- `KodyUrzedowSkarbowychExWUS_v8-0E.xsd` `07a3d257cf82611fe6ffca36d016f3f5b0cc6ddebbf2986c06e1fac72935f6d3`
 
 ## Czujki źródeł zewnętrznych
 
