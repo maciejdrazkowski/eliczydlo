@@ -19,6 +19,7 @@ import pytest
 from eliczydlo.klienci import polecenia
 from eliczydlo.podatki import profil as podatki_profil
 from eliczydlo.uslugi import kpir as uslugi_kpir
+from eliczydlo.uslugi import podatki as uslugi_podatki
 from eliczydlo.web.formaty import kwota, kwota_do_przelewu, kwota_lub_tekst
 from tests.web.mapa_pokrycia import pokrywa_mutacje
 from tests.web.pomocnicze_miesiaca import (
@@ -262,6 +263,26 @@ def test_zapis_i_usuniecie_wplaty_zostawiaja_wiersz_i_wpis_w_dzienniku(klient, c
     assert wiersze(baza_ksiegowa, "SELECT count(*) FROM wplata") == [(0,)]
     assert liczba_dziennika(baza_ksiegowa, "wplata_usunieta") == 1
     assert "przelew testowy" not in klient.get(f"/podatki?okres={OKRES}&rok=2026").text
+
+
+def test_usuniecie_wplaty_z_potwierdzeniem_odmawia_na_stronie_i_zostawia_wiersz(klient, csrf_sesji, baza_ksiegowa, ustawienia):
+    """Wpłata z dołączonym potwierdzeniem nie znika: strona odmawia z komunikatem o korekcie, a wiersz
+    i wpis w dzienniku zostają. Ta sama bramka co CLI i okno, bo wszystkie wołają `usun_wplate`."""
+    potwierdzenie = ustawienia.cfg.sciezka("baza_danych").parent / "potwierdzenie.pdf"
+    potwierdzenie.write_bytes(b"%PDF przelew")
+    uslugi_podatki.zapisz_wplate(
+        ustawienia.cfg, baza_ksiegowa, kontekst=kontekst(), rodzaj="zaliczka_pit",
+        data_tekst="2026-10-15", okres=OKRES, kwota_tekst="100,50", uwagi="przelew z plikiem",
+        plik=potwierdzenie,
+    )
+    (id_wplaty,) = wiersze(baza_ksiegowa, "SELECT id FROM wplata")[0]
+
+    odp = klient.post("/podatki/wplata/usun", data={"csrf": csrf_sesji, "token_operacji": TOKEN, "id_wplaty": str(id_wplaty)})
+    assert odp.status_code == 200
+    assert "Usunięto wpłatę" not in odp.text
+    assert "potwierdzenie" in odp.text and "CO ZROBIĆ" in odp.text.upper()
+    assert wiersze(baza_ksiegowa, "SELECT count(*) FROM wplata") == [(1,)]
+    assert liczba_dziennika(baza_ksiegowa, "wplata_usunieta") == 0
 
 
 def test_zla_wplata_wraca_jako_odmowa_bez_wiersza_a_zly_ksztalt_to_400(klient, csrf_sesji, baza_ksiegowa):

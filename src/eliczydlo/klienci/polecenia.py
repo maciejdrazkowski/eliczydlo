@@ -67,6 +67,8 @@ if TYPE_CHECKING:
     )
     from eliczydlo.uslugi.podatki import DaneEwidencjiWplat
 
+from eliczydlo.bank import reguly as bank_reguly
+from eliczydlo.bank import salda as bank_salda
 from eliczydlo.bank.dopasowanie import Kandydat, PozycjaNierozliczona, WierszDoPrzejrzenia
 from eliczydlo.bledy import KpirError
 from eliczydlo.core.config import Konfiguracja
@@ -165,7 +167,7 @@ from eliczydlo.uslugi import zus as uslugi_zus
 from eliczydlo.uslugi import aktualizacje as uslugi_aktualizacje
 from eliczydlo.uslugi.aktualizacje import WynikSprawdzenia
 from eliczydlo.uslugi.backup import StanKopii, WynikProbnegoOdtworzenia, ZrzutLokalny
-from eliczydlo.uslugi.bank import WierszRachunku, WynikDopasowania
+from eliczydlo.uslugi.bank import WierszRachunku, WynikDopasowania, WynikZatwierdzeniaPropozycji
 from eliczydlo.uslugi.diagnostyka import StanSystemu
 from eliczydlo.uslugi.dokumenty import PorownanieDuplikatu
 from eliczydlo.uslugi.edeklaracje import WynikWyslania
@@ -2473,6 +2475,139 @@ def dezaktywuj_rachunek(
     wzorzec co „Zbądź" w `srodki_trwale.py`) — ten wyjątek jest tu
     złapaniem drugiej linii obrony, nie jedyną."""
     uslugi_bank.dezaktywuj_rachunek(cfg, conn, rachunek_id, kontekst=kontekst, powod=powod)
+
+
+# --- Propozycje wpisów i salda wyciągów (migracja 0059) ---
+#
+# Okno, strona i CLI wołają te same funkcje `uslugi.bank` co rozstrzygnięcie
+# dopasowań wyżej: rozpoznanie liczy `bank.reguly`, rozjazdy sald `bank.salda`
+# (oba czyste odczyty), decyzje użytkownika idą przez `zatwierdz_propozycje`/
+# `odrzuc_propozycje`. Sieci tu nie ma — kolejka `uslugi.kolejka.zlec` nie
+# jest potrzebna.
+
+
+def pobierz_propozycje_bankowe(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    okres: str | None = None,
+    *,
+    kontekst: Kontekst,
+) -> tuple[bank_reguly.PropozycjaWpisu, ...]:
+    """Czysty odczyt propozycji wpisów (`uslugi.bank.propozycje_wpisow`)
+    — pozycje wyciągu bez faktury rozpoznane po mikrorachunku, rachunku
+    składkowym albo regule tytułu, sygnatura jednolita z resztą
+    wątku roboczego."""
+    return uslugi_bank.propozycje_wpisow(cfg, conn, okres=okres)
+
+
+def pobierz_decyzje_propozycji_bankowe(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    okres: str | None = None,
+    *,
+    kontekst: Kontekst,
+) -> tuple[uslugi_bank.DecyzjaPropozycji, ...]:
+    """Czysty odczyt rozstrzygniętych propozycji (`uslugi.bank.decyzje_propozycji`)
+    z tego samego okresu co lista propozycji; ekran pokazuje je z przyciskiem
+    cofnięcia."""
+    del cfg, kontekst
+    return uslugi_bank.decyzje_propozycji(conn, okres=okres)
+
+
+def pobierz_rozjazdy_sald(
+    cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst
+) -> tuple[bank_salda.RozjazdSalda, ...]:
+    """Czysty odczyt rozjazdów sald wyciągów (`uslugi.bank.rozjazdy_sald`,
+    `bank.salda`)."""
+    del cfg
+    return uslugi_bank.rozjazdy_sald(conn)
+
+
+def pobierz_reguly_bankowe(
+    cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst
+) -> tuple[bank_reguly.Regula, ...]:
+    """Czysty odczyt reguł tytułów (`uslugi.bank.reguly_tytulow`)."""
+    del cfg
+    return uslugi_bank.reguly_tytulow(conn)
+
+
+def dodaj_regule_bankowa(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    wzorzec: str,
+    rodzaj: str,
+    etykieta: str,
+) -> int:
+    """Mutacja — okno/strona/CLI: `uslugi.bank.dodaj_regule` z wpisem w
+    dzienniku. Odmowy pustego/powtórzonego wzorca i nieznanego rodzaju
+    przechodzą jak każdy błąd domenowy (`router_bledow`)."""
+    return uslugi_bank.dodaj_regule(
+        cfg, conn, kontekst=kontekst, wzorzec=wzorzec, rodzaj=rodzaj, etykieta=etykieta
+    )
+
+
+def usun_regule_bankowa(
+    cfg: Konfiguracja, conn: sqlite3.Connection, regula_id: int, *, kontekst: Kontekst
+) -> None:
+    """Mutacja — `uslugi.bank.usun_regule`; nieznane id to odmowa
+    `bank.regula_nieznana`, nie ciche nicnierobienie."""
+    uslugi_bank.usun_regule(cfg, conn, regula_id, kontekst=kontekst)
+
+
+def zatwierdz_propozycje_bankowa(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    pozycja_id: int,
+    *,
+    kontekst: Kontekst,
+    okres: str | None = None,
+    rodzaj_wplaty: str | None = None,
+    data_wplaty: str | None = None,
+    kwota_zdrowotnej: str | None = None,
+) -> uslugi_bank.WynikZatwierdzeniaPropozycji:
+    """Mutacja — `uslugi.bank.zatwierdz_propozycje`: dla podatku tworzy wpłatę
+    (albo dowiązuje istniejącą ręczną) tą samą usługą co `podatki wplata
+    dodaj`; dla przelewu ZUS wymaga kwoty składki zdrowotnej. Okres, rodzaj
+    i kwota nieznane z tytułu są odmawiane z komunikatem, nigdy nie zgadywane.
+    Odmowy przechodzą bez zmian przez `router_bledow`."""
+    return uslugi_bank.zatwierdz_propozycje(
+        cfg,
+        conn,
+        pozycja_id,
+        kontekst=kontekst,
+        okres=okres,
+        rodzaj_wplaty=rodzaj_wplaty,
+        data_wplaty=data_wplaty,
+        kwota_zdrowotnej=kwota_zdrowotnej,
+    )
+
+
+def odrzuc_propozycje_bankowa(
+    cfg: Konfiguracja, conn: sqlite3.Connection, pozycja_id: int, *, kontekst: Kontekst
+) -> None:
+    """Mutacja — `uslugi.bank.odrzuc_propozycje`; odrzucenie wymaga istniejącej
+    propozycji (`cfg` potrzebne do jej odczytania)."""
+    uslugi_bank.odrzuc_propozycje(cfg, conn, pozycja_id, kontekst=kontekst)
+
+
+def cofnij_decyzje_propozycji_bankowa(
+    cfg: Konfiguracja, conn: sqlite3.Connection, pozycja_id: int, *, kontekst: Kontekst
+) -> None:
+    """Mutacja — `uslugi.bank.cofnij_decyzje_propozycji`: cofa zatwierdzenie
+    albo odrzucenie. Wpłatę utworzoną przez zatwierdzenie usuwa, wpłatę tylko
+    dowiązaną odpina; pozycja wraca do nierozliczonych."""
+    uslugi_bank.cofnij_decyzje_propozycji(cfg, conn, pozycja_id, kontekst=kontekst)
+
+
+def rozstrzygnij_rozjazd_salda_bankowy(
+    cfg: Konfiguracja, conn: sqlite3.Connection, wyciag_id: int, *, uzasadnienie: str, kontekst: Kontekst
+) -> None:
+    """Mutacja — `uslugi.bank.rozstrzygnij_rozjazd_salda`: decyzja użytkownika
+    o aktualnym rozjeździe sald wyciągu; pozycje nie są przepinane. `cfg`
+    nieużywane, sygnatura jednolita z pozostałymi mutacjami bankowymi."""
+    uslugi_bank.rozstrzygnij_rozjazd_salda(conn, wyciag_id, uzasadnienie=uzasadnienie, kontekst=kontekst)
 
 
 # --- Wyliczenia ---

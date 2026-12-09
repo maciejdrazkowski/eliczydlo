@@ -820,8 +820,12 @@ def _problemy_bank(conn: sqlite3.Connection, okres: str) -> list[Problem]:
     przy okazji ZAPISUJE dopasowania „pewne" i wpis do dziennika, więc
     wołanie jej przy rysowaniu ekranu mutowałoby bazę od patrzenia.
 
-    Nie blokują — uzasadnienie w docstringu `Problem`."""
-    return [
+    Nie blokują — uzasadnienie w docstringu `Problem`.
+
+    Zatwierdzona PROWIZJA znika z tej listy i NIE daje problemu kroku: zostaje
+    jako klasyfikacja bez wpisu KPiR, a problem bez obejścia zawieszałby status
+    kroku Bank na stałe. Ślad zostaje w rozstrzygniętych propozycjach (rodzaj „prowizja”)."""
+    problemy = [
         Problem(
             kod="bank_nierozliczona_pozycja",
             krok=2,
@@ -840,6 +844,7 @@ def _problemy_bank(conn: sqlite3.Connection, okres: str) -> list[Problem]:
         )
         for pozycja in uslugi_bank.nierozliczone_pozycje(conn, okres)
     ]
+    return problemy
 
 
 def _problemy_rozrachunkow(conn: sqlite3.Connection, okres: str) -> list[Problem]:

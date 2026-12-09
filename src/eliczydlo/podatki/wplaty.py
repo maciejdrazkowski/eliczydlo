@@ -138,7 +138,9 @@ def _sprawdz_rodzaj(rodzaj: str) -> None:
         )
 
 
-def _sprawdz_okres(okres: str) -> None:
+def sprawdz_okres(okres: str) -> None:
+    """Okres wpłaty to miesiąc `RRRR-MM`. Wołany też przed bramką zeznania, która
+    wyciąga z niego rok, więc format sprawdza się przed każdym dalszym odczytem."""
     czesci = okres.split("-")
     if len(czesci) != 2 or len(czesci[0]) != 4 or len(czesci[1]) != 2:
         raise NieprawidloweDaneError(
@@ -191,7 +193,7 @@ def zapisz(
     osobny rodzaj z własną regułą, a nie minus w tej kolumnie, bo ujemna
     „wpłata” cicho weszłaby do odliczenia i je zaniżyła."""
     _sprawdz_rodzaj(rodzaj)
-    _sprawdz_okres(okres)
+    sprawdz_okres(okres)
     if kwota <= 0:
         raise NieprawidloweDaneError(
             f"Kwota wpłaty musi być dodatnia, podano {kwota} zł.", kod="podatki.wplata"
@@ -291,7 +293,7 @@ def suma_zaplacona_do_miesiaca(
     filtrowanymi do roku 2026) — granica roku i tak przycina wynik, więc
     późniejszy `do_miesiaca` nie wciągnie wpłat z następnego roku."""
     _sprawdz_rodzaj(rodzaj)
-    _sprawdz_okres(do_miesiaca)
+    sprawdz_okres(do_miesiaca)
     granica_gorna = min(_ostatni_dzien_miesiaca(do_miesiaca), f"{rok:04d}-12-31")
     rows = conn.execute(
         "SELECT kwota FROM wplata "
@@ -308,7 +310,7 @@ def ostatni_miesiac_wplat(
     późniejszy niż `do_miesiaca` (0, gdy takiej wpłaty nie ma). Ta sama granica co w
     `suma_zaplacona_do_miesiaca`: ten miesiąc liczy się do zużycia jako wpisany."""
     _sprawdz_rodzaj(rodzaj)
-    _sprawdz_okres(do_miesiaca)
+    sprawdz_okres(do_miesiaca)
     granica_gorna = min(_ostatni_dzien_miesiaca(do_miesiaca), f"{rok:04d}-12-31")
     dzien = conn.execute(
         "SELECT MAX(data_wplaty) FROM wplata "
@@ -368,7 +370,7 @@ def suma_zaplacona_za_okresy_do(
     ustala się na dzień terminu, a wpłata po terminie go nie cofa. Bez
     `do_dnia` liczą się wszystkie wpłaty ZA te okresy."""
     _sprawdz_rodzaj(rodzaj)
-    _sprawdz_okres(do_miesiaca)
+    sprawdz_okres(do_miesiaca)
     zapytanie = "SELECT kwota FROM wplata WHERE rodzaj = ? AND okres >= ? AND okres <= ?"
     parametry: list[str] = [rodzaj, f"{rok:04d}-01", do_miesiaca]
     if do_dnia is not None:

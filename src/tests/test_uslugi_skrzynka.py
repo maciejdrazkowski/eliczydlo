@@ -25,6 +25,7 @@ from __future__ import annotations
 
 import sqlite3
 from datetime import date
+from decimal import Decimal
 from pathlib import Path
 
 import pytest
@@ -820,3 +821,73 @@ def test_awaria_i_niedostepnosc_pozycja_otwarta_oraz_po_terminie(cfg, conn):
         and i != f"ksef-dosylka-po-terminie:{niedostepnosc_po_terminie}"
         for i in _identyfikatory(wynik_po_terminach)
     )
+
+
+# --- źródło 13: rozjazdy sald wyciągów (migracja 0059) ----------------------
+
+
+def _zaladuj_rozjazd_sald(conn: sqlite3.Connection) -> None:
+    """Dwa wyciągi jednego rachunku z rozjazdem łańcucha: pierwszy zamyka się na
+    870,00, drugi otwiera na 900,00, różnica 30,00. Taką samą drogą co import MT940:
+    pozycje, potem wyciągi z saldami."""
+    from eliczydlo.bank import model as bank_model
+
+    pozycje = tuple(
+        bank_model.PozycjaWyciagu(
+            rachunek_wlasny="PL61109010140000071219812874",
+            data_waluty="2026-09-15",
+            kwota=kwota,
+            opis="pozycja syntetyczna",
+            zrodlo_pliku="test.sta",
+            typ_zrodla="mt940",
+        )
+        for kwota in (Decimal("370.00"), Decimal("50.00"))
+    )
+    bank_model.importuj(conn, list(pozycje))
+    bank_model.zapisz_wyciagi(
+        conn,
+        [
+            bank_model.WyciagBankowy(
+                rachunek_wlasny="PL61109010140000071219812874",
+                numer="STMT1",
+                saldo_otwarcia=Decimal("500.00"),
+                saldo_zamkniecia=Decimal("870.00"),
+                data_otwarcia="2026-08-01",
+                data_zamkniecia="2026-08-31",
+                pozycje=pozycje[:1],
+                zrodlo_pliku="test.sta",
+            ),
+            bank_model.WyciagBankowy(
+                rachunek_wlasny="PL61109010140000071219812874",
+                numer="STMT2",
+                saldo_otwarcia=Decimal("900.00"),
+                saldo_zamkniecia=Decimal("950.00"),
+                data_otwarcia="2026-09-01",
+                data_zamkniecia="2026-09-30",
+                pozycje=pozycje[1:],
+                zrodlo_pliku="test.sta",
+            ),
+        ],
+    )
+
+
+def test_rozjazd_sald_wyciagu_daje_pozycje_z_kwota_roznicy(
+    cfg: Konfiguracja, conn: sqlite3.Connection
+):
+    przed = skrzynka.skrzynka_pracy(cfg, conn, dzisiaj=DZISIAJ)
+    assert not any(p.identyfikator.startswith("saldo:") for p in przed.pozycje)
+
+    _zaladuj_rozjazd_sald(conn)
+
+    wynik = skrzynka.skrzynka_pracy(cfg, conn, dzisiaj=DZISIAJ)
+    pozycja = next(p for p in wynik.pozycje if p.identyfikator.startswith("saldo:"))
+    assert pozycja.kategoria == "Do decyzji"
+    assert pozycja.waga == "Wysoki"
+    assert pozycja.zrodlo == "Bank"
+    assert pozycja.cel_nawigacji == "Bank"
+    assert "30,00" in pozycja.zdanie
+
+    po = skrzynka.skrzynka_pracy(cfg, conn, dzisiaj=DZISIAJ)
+    assert "30,00" in next(
+        p for p in po.pozycje if p.identyfikator.startswith("saldo:")
+    ).zdanie

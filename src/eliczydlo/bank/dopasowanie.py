@@ -494,18 +494,22 @@ def _wiersze_nierozliczone(conn: sqlite3.Connection, *, okres: str | None = None
     (czysty odczyt niżej) — obie liczą DOKŁADNIE ten sam zbiór "co jest
     nierozliczone", więc nie mają osobnych kopii tego WHERE.
 
-    Drugi warunek jest tu i tylko tu — nie osobnym filtrem w każdym
+    Warunek „brak dopasowania” i warunek decyzji o propozycji wpisu są tu
+    i tylko tu — nie osobnym filtrem w każdym
     wołającym z osobna — dokładnie po to, żeby `dopasuj_wszystkie`
     NIE mogło przypadkiem ponownie zaproponować (i nadpisać) pozycji,
     którą właściciel już ręcznie rozstrzygnął jako „bez dopasowania".
     Rozstrzygnięcie na konkretnego kandydata (`zatwierdz_dopasowanie`)
     nie potrzebuje osobnego wykluczenia — ustawia FK, więc pierwszy
-    warunek już je wyklucza, tak samo jak dopasowanie automatyczne."""
+    warunek już je wyklucza, tak samo jak dopasowanie automatyczne.
+    Pozycja z decyzją o propozycji wpisu (zatwierdzoną albo odrzuconą)
+    znika z tej listy; dalej zajmuje się nią ścieżka propozycji."""
     conn.row_factory = sqlite3.Row
     warunki = [
         "faktura_sprzedazy_id IS NULL",
         "faktura_zakupu_id IS NULL",
         "id NOT IN (SELECT pozycja_id FROM wyciag_pozycja_bez_dopasowania)",
+        "id NOT IN (SELECT pozycja_id FROM bank_propozycja_decyzja)",
     ]
     parametry: list[object] = []
     if okres is not None:
@@ -520,8 +524,8 @@ def _wiersze_nierozliczone(conn: sqlite3.Connection, *, okres: str | None = None
 
 def pozycje_nierozliczone(conn: sqlite3.Connection, *, okres: str | None = None) -> tuple[PozycjaNierozliczona, ...]:
     """Czysty ODCZYT: pozycje wyciągu bez przypisanej faktury (obie FK
-    `NULL`), opcjonalnie ograniczone do miesiąca `okres` ('RRRR-MM').
-    NIC nie zapisuje do bazy — w przeciwieństwie do `dopasuj_wszystkie`,
+    `NULL`) i bez decyzji o propozycji wpisu, opcjonalnie ograniczone do
+    miesiąca `okres` ('RRRR-MM'). NIC nie zapisuje do bazy — w przeciwieństwie do `dopasuj_wszystkie`,
     które przy liczeniu TEGO SAMEGO zbioru od razu zapisuje 'pewne'
     dopasowania i wpis do dziennika zdarzeń.
 
@@ -635,6 +639,14 @@ def _pobierz_pozycje_do_rozstrzygniecia(conn: sqlite3.Connection, pozycja_id: in
         raise BankError(
             f"Pozycja wyciągu id={pozycja_id} ma już zapisane rozstrzygnięcie „brak dopasowania”.",
             kod="bank.pozycja_juz_rozstrzygnieta",
+        )
+    z_propozycja = conn.execute(
+        "SELECT 1 FROM bank_propozycja_decyzja WHERE pozycja_id = ?", (pozycja_id,)
+    ).fetchone()
+    if z_propozycja is not None:
+        raise BankError(
+            f"Pozycja wyciągu id={pozycja_id} ma już rozstrzygniętą propozycję wpisu — nie jest do przejrzenia.",
+            kod="bank.propozycja_rozstrzygnieta",
         )
     return pozycja
 

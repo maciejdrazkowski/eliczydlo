@@ -104,6 +104,25 @@ class PozycjaWyciagu:
         if self.typ_zrodla not in ("mt940", "csv"):
             raise ValueError(f"typ_zrodla musi być 'mt940' albo 'csv', nie {self.typ_zrodla!r}")
 
+@dataclass(frozen=True)
+class WyciagBankowy:
+    """Cały wyciąg bankowy z saldami otwarcia i zamknięcia (migracja 0059,
+    tabela `bank_wyciag`) — powstaje wyłącznie w parserze MT940, bo tylko
+    MT940 podaje salda; import CSV nie tworzy wyciągów, tylko pozycje.
+    Zgodność saldo otwarcia + suma pozycji = saldo zamknięcia sprawdza
+    parser MT940 i odrzuca cały plik (`bank.mt940_saldo`), zanim cokolwiek
+    zapisze. Ciąg sald między wyciągami liczy `bank.salda.rozjazdy` nad
+    bazą."""
+
+    rachunek_wlasny: str
+    numer: str | None  # referencja wyciągu z pola :20:
+    saldo_otwarcia: Decimal  # z pola :60F:/:60M:
+    saldo_zamkniecia: Decimal | None  # z pola :62F:/:62M:; None, gdy plik kończy się bez zamknięcia
+    data_otwarcia: str | None  # 'YYYY-MM-DD'
+    data_zamkniecia: str | None  # 'YYYY-MM-DD'
+    pozycje: tuple[PozycjaWyciagu, ...]
+    zrodlo_pliku: str  # nazwa pliku, z którego wyciąg przyszedł (audyt pochodzenia)
+
 
 @dataclass(frozen=True)
 class RaportImportu:
@@ -202,3 +221,83 @@ def importuj(conn: sqlite3.Connection, pozycje: list[PozycjaWyciagu]) -> RaportI
         pominiete_duplikaty=pominiete,
         liczba_pozycji=len(pozycje),
     )
+
+def hash_wyciagu(wyciag: WyciagBankowy) -> str:
+    """Klucz idempotencji wyciągu: ponowny import tego samego pliku
+    nie może zdublować wiersza `bank_wyciag` (analogia do
+    `klucz_idempotencji` pozycji). Składniki: rachunek, referencja
+    :20:, saldo otwarcia i zamknięcia oraz data zamknięcia — razem
+    opisują WYŁĄCZNIE ten jeden wyciąg; dwie różne wersje tego samego
+    wyciągu (bank poprawił saldo) różnią się hashem i dostają osobny
+    wiersz, a rozjazd między nimi zostaje widoczny w `bank.salda`."""
+    skladniki = "|".join(
+        [
+            wyciag.rachunek_wlasny,
+            _normalizuj(wyciag.numer),
+            str(wyciag.saldo_otwarcia),
+            str(wyciag.saldo_zamkniecia) if wyciag.saldo_zamkniecia is not None else "",
+            wyciag.data_zamkniecia or "",
+        ]
+    )
+    return hashlib.sha256(skladniki.encode("utf-8")).hexdigest()
+
+
+def zapisz_wyciagi(conn: sqlite3.Connection, wyciagi: list[WyciagBankowy]) -> tuple[int, ...]:
+    """Zapisuje `wyciagi` do `bank_wyciag` (migracja 0059). Wyciąg o tym
+    samym `hash_wyciagu` jest pomijany bez drugiego wiersza. Pozycje wyciągu
+    nie są z nim wiązane: zgodność sald liczy `bank.salda` nad samą tabelą
+    wyciągów, więc kolejność względem importu pozycji nie ma znaczenia."""
+    conn.row_factory = sqlite3.Row
+    ids: list[int] = []
+    with transakcja(conn):
+        for wyciag in wyciagi:
+            hash_w = hash_wyciagu(wyciag)
+            istniejacy = conn.execute(
+                "SELECT id FROM bank_wyciag WHERE hash_wyciagu = ?", (hash_w,)
+            ).fetchone()
+            if istniejacy is not None:
+                wyciag_id = int(istniejacy["id"])
+            else:
+                cur = conn.execute(
+                    """
+                    INSERT INTO bank_wyciag (
+                        rachunek_wlasny, numer, saldo_otwarcia, saldo_zamkniecia,
+                        data_otwarcia, data_zamkniecia, zrodlo_pliku, hash_wyciagu
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                    """,
+                    (
+                        wyciag.rachunek_wlasny,
+                        _normalizuj(wyciag.numer) or None,
+                        str(wyciag.saldo_otwarcia),
+                        (
+                            str(wyciag.saldo_zamkniecia)
+                            if wyciag.saldo_zamkniecia is not None
+                            else None
+                        ),
+                        wyciag.data_otwarcia,
+                        wyciag.data_zamkniecia,
+                        wyciag.zrodlo_pliku,
+                        hash_w,
+                    ),
+                )
+                wyciag_id = wymagany_lastrowid(cur)
+                dziennik.zapisz(
+                    conn,
+                    operacja="import_wyciagu",
+                    encja="bank_wyciag",
+                    encja_id=wyciag_id,
+                    dane_po={
+                        "rachunek_wlasny": wyciag.rachunek_wlasny,
+                        "numer": wyciag.numer,
+                        "saldo_otwarcia": str(wyciag.saldo_otwarcia),
+                        "saldo_zamkniecia": (
+                            str(wyciag.saldo_zamkniecia)
+                            if wyciag.saldo_zamkniecia is not None
+                            else None
+                        ),
+                        "liczba_pozycji": len(wyciag.pozycje),
+                    },
+                )
+            ids.append(wyciag_id)
+
+    return tuple(ids)

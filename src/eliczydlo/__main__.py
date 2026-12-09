@@ -1780,9 +1780,16 @@ def _polecenie_podatki_wplata_usun(args: argparse.Namespace) -> int:
     from eliczydlo.uslugi import podatki as uslugi_podatki
 
     cfg, conn = _otworz_baze(args)
-    uslugi_podatki.usun_wplate(
-        cfg, conn, args.id, kontekst=_kontekst(cfg, "podatki wpłata usuń")
-    )
+    try:
+        uslugi_podatki.usun_wplate(
+            cfg, conn, args.id, kontekst=_kontekst(cfg, "podatki wpłata usuń")
+        )
+    except NieprawidloweDaneError as e:
+        # Odmowa bramki (zeznanie, potwierdzenie, nieznana wpłata) to zdanie z kodem wyjścia 1,
+        # nie wyjątek: tak samo jak `kpir zaksięguj`.
+        print(f"BŁĄD: {e}")
+        conn.close()
+        return 1
     print(f"Usunięto wpłatę nr {args.id}.")
     conn.close()
     return 0
@@ -5307,8 +5314,9 @@ def _polecenie_bank_import(args: argparse.Namespace) -> int:
                 rachunek_wlasny=args.rachunek,
             )
     except (ValueError, RuntimeError) as e:
-        # Nierozpoznana pozycja wyciągu jest błędem z numerem linii, nie
-        # cichym pominięciem — treść wyjątku idzie do użytkownika bez zmian.
+        # BankError i NieprawidloweDaneError są podklasami tych dwóch (bledy.py),
+        # więc nie wymieniamy ich osobno. Nierozpoznana pozycja wyciągu jest błędem
+        # z numerem linii, nie cichym pominięciem — treść wyjątku idzie do użytkownika bez zmian.
         print(f"BŁĄD: {e}")
         conn.close()
         return 1
@@ -5375,7 +5383,7 @@ def _polecenie_bank_rozstrzygnij(args: argparse.Namespace) -> int:
             typ=typ,
             kontekst=_kontekst(cfg, powod),
         )
-    except BankError as e:
+    except (BankError, NieprawidloweDaneError) as e:
         print(f"BŁĄD: {e}")
         conn.close()
         return 1
@@ -5429,6 +5437,229 @@ def _polecenie_bank_rozrachunki(args: argparse.Namespace) -> int:
     dzien = date.fromisoformat(args.dzien) if args.dzien else date.today()
     raport = rozrachunki.zbuduj_raport(conn, dzien_kontrolny=dzien)
     print(rozrachunki.sformatuj_tekstowo(raport))
+    conn.close()
+    return 0
+
+
+def _polecenie_bank_propozycje(args: argparse.Namespace) -> int:
+    """`bank propozycje lista` — czysty odczyt propozycji wpisów."""
+    from eliczydlo.core.kwoty import formatuj_kwote
+    from eliczydlo.uslugi import bank as uslugi_bank
+
+    cfg, conn = _otworz_baze(args)
+    propozycje = uslugi_bank.propozycje_wpisow(cfg, conn, okres=args.okres)
+    if not propozycje:
+        print("Brak propozycji: pozycje bez faktury nie pasują do mikrorachunku, rachunku składkowego ani żadnej reguły.")
+    for p in propozycje:
+        okres = p.okres if p.okres is not None else "nieznany"
+        rodzaj_wplaty = p.rodzaj_wplaty if p.rodzaj_wplaty is not None else "do wyboru"
+        print(
+            f"pozycja #{p.pozycja_id} z {p.data_wplaty} — {p.rodzaj} "
+            f"{formatuj_kwote(p.kwota)} zł, okres {okres}, rodzaj wpłaty: {rodzaj_wplaty}"
+        )
+        print(f"  tytuł: {p.opis}")
+        print(f"  uzasadnienie: {p.uzasadnienie}")
+    conn.close()
+    return 0
+
+
+def _polecenie_bank_propozycje_zatwierdz(args: argparse.Namespace) -> int:
+    from eliczydlo.uslugi import bank as uslugi_bank
+
+    cfg, conn = _otworz_baze(args)
+    powod = f"bank propozycje zatwierdz --pozycja {args.pozycja}"
+    try:
+        wynik = uslugi_bank.zatwierdz_propozycje(
+            cfg,
+            conn,
+            args.pozycja,
+            kontekst=_kontekst(cfg, powod),
+            okres=args.okres,
+            rodzaj_wplaty=args.rodzaj,
+            data_wplaty=args.data,
+            kwota_zdrowotnej=args.kwota_zdrowotnej,
+        )
+    except (BankError, NieprawidloweDaneError) as e:
+        print(f"BŁĄD: {e}")
+        conn.close()
+        return 1
+
+    if wynik.wplata_id is not None:
+        print(
+            f"pozycja #{wynik.pozycja_id}: zatwierdzona — "
+            f"{'dowiązano istniejącą wpłatę' if wynik.dowiazana else 'wpłata'} id={wynik.wplata_id} "
+            f"({wynik.rodzaj_wplaty}, okres {wynik.okres})."
+        )
+    else:
+        print(f"pozycja #{wynik.pozycja_id}: zapisano klasyfikację „{wynik.rodzaj}”.")
+    conn.close()
+    return 0
+
+
+def _polecenie_bank_propozycje_odrzuc(args: argparse.Namespace) -> int:
+    from eliczydlo.uslugi import bank as uslugi_bank
+
+    cfg, conn = _otworz_baze(args)
+    powod = f"bank propozycje odrzuc --pozycja {args.pozycja}"
+    try:
+        uslugi_bank.odrzuc_propozycje(cfg, conn, args.pozycja, kontekst=_kontekst(cfg, powod))
+    except (BankError, NieprawidloweDaneError) as e:
+        print(f"BŁĄD: {e}")
+        conn.close()
+        return 1
+
+    print(f"pozycja #{args.pozycja}: propozycja odrzucona — cofnąć ją można przez „bank propozycje cofnij”.")
+    conn.close()
+    return 0
+
+
+def _polecenie_bank_propozycje_cofnij(args: argparse.Namespace) -> int:
+    from eliczydlo.uslugi import bank as uslugi_bank
+
+    cfg, conn = _otworz_baze(args)
+    powod = f"bank propozycje cofnij --pozycja {args.pozycja}"
+    try:
+        uslugi_bank.cofnij_decyzje_propozycji(cfg, conn, args.pozycja, kontekst=_kontekst(cfg, powod))
+    except (BankError, NieprawidloweDaneError) as e:
+        print(f"BŁĄD: {e}")
+        conn.close()
+        return 1
+
+    print(f"pozycja #{args.pozycja}: decyzja cofnięta — pozycja wróciła do nierozliczonych.")
+    conn.close()
+    return 0
+
+
+def _polecenie_bank_propozycje_decyzje(args: argparse.Namespace) -> int:
+    """`bank propozycje decyzje` — czysty odczyt rozstrzygniętych propozycji;
+    podaje numery pozycji dla `propozycje cofnij`."""
+    from eliczydlo.core.kwoty import formatuj_kwote
+    from eliczydlo.uslugi import bank as uslugi_bank
+
+    cfg, conn = _otworz_baze(args)
+    decyzje = uslugi_bank.decyzje_propozycji(conn, okres=args.okres)
+    if not decyzje:
+        print("Brak rozstrzygniętych propozycji.")
+    for d in decyzje:
+        okres = d.okres if d.okres is not None else "nieznany"
+        rodzaj_wplaty = d.rodzaj_wplaty if d.rodzaj_wplaty is not None else "brak"
+        if d.wplata_id is None:
+            wplata = "bez wpłaty"
+        elif d.wplata_utworzona:
+            wplata = f"wpłata #{d.wplata_id} utworzona"
+        else:
+            wplata = f"wpłata #{d.wplata_id} dowiązana"
+        print(
+            f"pozycja #{d.pozycja_id} z {d.data} — {d.decyzja}, {formatuj_kwote(d.kwota)} zł, "
+            f"okres {okres}, rodzaj wpłaty: {rodzaj_wplaty}, {wplata}"
+        )
+        print(f"  tytuł: {d.opis}")
+    conn.close()
+    return 0
+
+
+def _polecenie_bank_regula_lista(args: argparse.Namespace) -> int:
+    from eliczydlo.uslugi import bank as uslugi_bank
+
+    cfg, conn = _otworz_baze(args)
+    reguly = uslugi_bank.reguly_tytulow(conn)
+    if not reguly:
+        print("Brak reguł tytułów — dodaj je przez `bank regula dodaj`.")
+    for r in reguly:
+        stan = "aktywna" if r.aktywna else "nieaktywna"
+        print(f"reguła #{r.regula_id} [{stan}] {r.rodzaj} — „{r.wzorzec}” ({r.etykieta})")
+    conn.close()
+    return 0
+
+
+def _polecenie_bank_regula_dodaj(args: argparse.Namespace) -> int:
+    from eliczydlo.uslugi import bank as uslugi_bank
+
+    cfg, conn = _otworz_baze(args)
+    try:
+        regula_id = uslugi_bank.dodaj_regule(
+            cfg,
+            conn,
+            kontekst=_kontekst(cfg, f"bank regula dodaj {args.wzorzec}"),
+            wzorzec=args.wzorzec,
+            rodzaj=args.rodzaj,
+            etykieta=args.etykieta,
+        )
+    except (BankError, NieprawidloweDaneError) as e:
+        print(f"BŁĄD: {e}")
+        conn.close()
+        return 1
+
+    print(f"Reguła #{regula_id} dodana.")
+    conn.close()
+    return 0
+
+
+def _polecenie_bank_regula_usun(args: argparse.Namespace) -> int:
+    from eliczydlo.uslugi import bank as uslugi_bank
+
+    cfg, conn = _otworz_baze(args)
+    try:
+        uslugi_bank.usun_regule(cfg, conn, args.id, kontekst=_kontekst(cfg, f"bank regula usun --id {args.id}"))
+    except (BankError, NieprawidloweDaneError) as e:
+        print(f"BŁĄD: {e}")
+        conn.close()
+        return 1
+
+    print(f"Reguła #{args.id} usunięta.")
+    conn.close()
+    return 0
+
+
+def _polecenie_bank_salda_rozstrzygnij(args: argparse.Namespace) -> int:
+    from eliczydlo.uslugi import bank as uslugi_bank
+
+    cfg, conn = _otworz_baze(args)
+    powod = f"bank salda rozstrzygnij --wyciag {args.wyciag}"
+    try:
+        uslugi_bank.rozstrzygnij_rozjazd_salda(
+            conn, args.wyciag, uzasadnienie=args.uzasadnienie, kontekst=_kontekst(cfg, powod)
+        )
+    except (BankError, NieprawidloweDaneError) as e:
+        print(f"BŁĄD: {e}")
+        conn.close()
+        return 1
+
+    print(f"wyciąg #{args.wyciag}: rozjazd sald rozstrzygnięty — pozycje nie zostały przepięte.")
+    conn.close()
+    return 0
+
+
+def _polecenie_bank_salda(args: argparse.Namespace) -> int:
+    from eliczydlo.bank import salda as bank_salda
+    from eliczydlo.core.kwoty import formatuj_kwote
+    from eliczydlo.uslugi import bank as uslugi_bank
+
+    cfg, conn = _otworz_baze(args)
+    wyciagi = bank_salda.wyciagi(conn)
+    if not wyciagi:
+        print(
+            "Brak wyciągów z saldami — wyciągi MT940 (pola :60F:/:62F:) zapisują się przy imporcie; "
+            "pozycje CSV sald nie podają, więc nie mają czego sprawdzać."
+        )
+    for w in wyciagi:
+        zamkniecie = (
+            formatuj_kwote(w.saldo_zamkniecia) + " zł"
+            if w.saldo_zamkniecia is not None
+            else "nieznane (brak :62F: w pliku)"
+        )
+        print(
+            f"wyciąg #{w.wyciag_id} rachunek {w.rachunek_wlasny} "
+            f"(numer {w.numer or '—'}, zamknięcie {w.data_zamkniecia or '—'}): "
+            f"otwarcie {formatuj_kwote(w.saldo_otwarcia)} zł, zamknięcie {zamkniecie}"
+        )
+
+    rozjazdy = uslugi_bank.rozjazdy_sald(conn)
+    if not rozjazdy:
+        print("Rozjazdy sald: brak nierozstrzygniętych (albo brak danych do sprawdzenia).")
+    else:
+        for r in rozjazdy:
+            print(f"ROZJAZD: {r.opis}")
     conn.close()
     return 0
 
@@ -5525,7 +5756,7 @@ def _polecenie_bank_rachunek_dodaj(args: argparse.Namespace) -> int:
             zrodlo="recznie",
             domyslny=args.domyslny,
         )
-    except BankError as e:
+    except (BankError, NieprawidloweDaneError) as e:
         print(f"BŁĄD: {e}")
         conn.close()
         return 1
@@ -5564,7 +5795,7 @@ def _polecenie_bank_rachunek_ustaw_domyslny(args: argparse.Namespace) -> int:
         uslugi_bank.ustaw_rachunek_domyslny(
             cfg, conn, args.id, kontekst=_kontekst(cfg, f"bank rachunek ustaw-domyslny #{args.id}")
         )
-    except BankError as e:
+    except (BankError, NieprawidloweDaneError) as e:
         print(f"BŁĄD: {e}")
         conn.close()
         return 1
@@ -5635,7 +5866,7 @@ def _polecenie_bank_rachunek_dezaktywuj(args: argparse.Namespace) -> int:
             kontekst=_kontekst(cfg, f"bank rachunek dezaktywuj #{args.id}"),
             powod=args.powod,
         )
-    except BankError as e:
+    except (BankError, NieprawidloweDaneError) as e:
         print(f"BŁĄD: {e}")
         conn.close()
         return 1
@@ -9889,6 +10120,121 @@ def _uruchom(argv: list[str] | None = None) -> int:
         "--powod", required=True, help="powód wycofania rachunku z użycia"
     )
 
+    bank_propozycje_parser = bank_sub.add_parser(
+        "propozycje",
+        help="propozycje wpisów dla pozycji wyciągu bez faktury (mikrorachunek, rachunek ZUS, reguły tytułów)",
+    )
+    bank_propozycje_sub = bank_propozycje_parser.add_subparsers(dest="propozycje_polecenie")
+
+    bank_propozycje_lista_parser = bank_propozycje_sub.add_parser(
+        "lista", help="wypisz aktualne propozycje wpisów"
+    )
+    bank_propozycje_lista_parser.add_argument(
+        "--okres", default=None, metavar="RRRR-MM", help="tylko pozycje z miesiąca daty waluty"
+    )
+
+    bank_propozycje_zatwierdz_parser = bank_propozycje_sub.add_parser(
+        "zatwierdz",
+        help="zatwierdź propozycję: wpłata (podatek albo składka zdrowotna) albo klasyfikacja prowizji",
+    )
+    bank_propozycje_zatwierdz_parser.add_argument(
+        "--pozycja", type=int, required=True, help="id pozycji wyciągu"
+    )
+    bank_propozycje_zatwierdz_parser.add_argument(
+        "--okres",
+        default=None,
+        metavar="RRRR-MM",
+        help="korekta okresu wpłaty, gdy tytuł go nie podaje",
+    )
+    bank_propozycje_zatwierdz_parser.add_argument(
+        "--rodzaj",
+        default=None,
+        choices=["zaliczka_pit", "vat", "zaliczka_cit", "skladka_zdrowotna"],
+        help="korekta rodzaju wpłaty, gdy tytuł go nie podaje jednoznacznie",
+    )
+    bank_propozycje_zatwierdz_parser.add_argument(
+        "--data",
+        default=None,
+        metavar="YYYY-MM-DD",
+        help="korekta daty wpłaty (domyślnie data waluty pozycji)",
+    )
+
+    bank_propozycje_zatwierdz_parser.add_argument(
+        "--kwota-zdrowotnej",
+        default=None,
+        metavar="KWOTA",
+        help="wymagana przy przelewie na rachunek składkowy ZUS: składka zdrowotna z tego przelewu (bez wartości domyślnej)",
+    )
+
+    bank_propozycje_odrzuc_parser = bank_propozycje_sub.add_parser(
+        "odrzuc", help="odrzuć propozycję — pozycja znika z listy, a cofnąć można ją przez „propozycje cofnij”"
+    )
+    bank_propozycje_odrzuc_parser.add_argument(
+        "--pozycja", type=int, required=True, help="id pozycji wyciągu"
+    )
+
+    bank_propozycje_cofnij_parser = bank_propozycje_sub.add_parser(
+        "cofnij",
+        help=(
+            "cofnij rozstrzygniętą propozycję: wpłata utworzona przez zatwierdzenie znika, "
+            "dowiązana zostaje odpięta; pozycja wraca do nierozliczonych"
+        ),
+    )
+    bank_propozycje_cofnij_parser.add_argument(
+        "--pozycja", type=int, required=True, help="id pozycji wyciągu"
+    )
+
+    bank_propozycje_decyzje_parser = bank_propozycje_sub.add_parser(
+        "decyzje", help="wypisz rozstrzygnięte propozycje (numer pozycji do „propozycje cofnij”)"
+    )
+    bank_propozycje_decyzje_parser.add_argument(
+        "--okres", default=None, metavar="RRRR-MM", help="tylko pozycje z miesiąca daty waluty"
+    )
+
+    bank_regula_parser = bank_sub.add_parser(
+        "regula", help="reguły tytułów dla pozycji wyciągu bez faktury"
+    )
+    bank_regula_sub = bank_regula_parser.add_subparsers(dest="regula_polecenie")
+
+    bank_regula_sub.add_parser("lista", help="wypisz reguły tytułów")
+
+    bank_regula_dodaj_parser = bank_regula_sub.add_parser(
+        "dodaj", help="dodaj regułę tytułu (znormalizowany fragment tytułu → rodzaj propozycji)"
+    )
+    bank_regula_dodaj_parser.add_argument(
+        "--wzorzec", required=True, help="fragment tytułu przelewu (bez rozróżniania wielkości liter)"
+    )
+    bank_regula_dodaj_parser.add_argument(
+        "--rodzaj",
+        required=True,
+        choices=["podatek", "zus", "prowizja"],
+        help="rodzaj propozycji, jaki z tytułu wynika",
+    )
+    bank_regula_dodaj_parser.add_argument(
+        "--etykieta", default="", help="nazwa reguły dla właściciela (domyślnie sam wzorzec)"
+    )
+
+    bank_regula_usun_parser = bank_regula_sub.add_parser("usun", help="usuń regułę tytułu")
+    bank_regula_usun_parser.add_argument("--id", type=int, required=True, help="numer reguły")
+
+    bank_salda_parser = bank_sub.add_parser(
+        "salda",
+        help="wyciągi z saldami i rozjazdy łańcucha: otwarcie wyciągu = zamknięcie poprzednika tego rachunku",
+    )
+    bank_salda_sub = bank_salda_parser.add_subparsers(dest="salda_polecenie")
+    bank_salda_rozstrzygnij_parser = bank_salda_sub.add_parser(
+        "rozstrzygnij",
+        help="rozstrzygnij rozjazd sald wyciągu (np. po poprawce banku): decyzja użytkownika, pozycje nie są przepinane",
+    )
+    bank_salda_rozstrzygnij_parser.add_argument(
+        "--wyciag", type=int, required=True, metavar="ID", help="id wyciągu z rozjazdem (z „bank salda”)"
+    )
+    bank_salda_rozstrzygnij_parser.add_argument(
+        "--uzasadnienie",
+        required=True,
+        help="dlaczego salda się różnią i co z tym zrobiono — trafia do dziennika zdarzeń",
+    )
+
     # --- prognoza ---
     prognoza_parser = subparsers.add_parser(
         "prognoza", help="prognoza gotówki na 30 i 90 dni"
@@ -11092,6 +11438,28 @@ def _uruchom(argv: list[str] | None = None) -> int:
                 return _polecenie_bank_rachunek_lista(args)
             if args.rachunek_polecenie == "dezaktywuj":
                 return _polecenie_bank_rachunek_dezaktywuj(args)
+        if args.bank_polecenie == "propozycje":
+            if args.propozycje_polecenie == "lista":
+                return _polecenie_bank_propozycje(args)
+            if args.propozycje_polecenie == "zatwierdz":
+                return _polecenie_bank_propozycje_zatwierdz(args)
+            if args.propozycje_polecenie == "odrzuc":
+                return _polecenie_bank_propozycje_odrzuc(args)
+            if args.propozycje_polecenie == "cofnij":
+                return _polecenie_bank_propozycje_cofnij(args)
+            if args.propozycje_polecenie == "decyzje":
+                return _polecenie_bank_propozycje_decyzje(args)
+        if args.bank_polecenie == "regula":
+            if args.regula_polecenie == "lista":
+                return _polecenie_bank_regula_lista(args)
+            if args.regula_polecenie == "dodaj":
+                return _polecenie_bank_regula_dodaj(args)
+            if args.regula_polecenie == "usun":
+                return _polecenie_bank_regula_usun(args)
+        if args.bank_polecenie == "salda":
+            if args.salda_polecenie == "rozstrzygnij":
+                return _polecenie_bank_salda_rozstrzygnij(args)
+            return _polecenie_bank_salda(args)
 
     if args.polecenie == "prognoza":
         if args.prognoza_polecenie == "gotowki":

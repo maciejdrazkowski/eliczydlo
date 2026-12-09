@@ -46,6 +46,7 @@ tylko AGREGUJE (wzorzec: `uslugi.diagnostyka.stan_systemu`):
 | Rozliczenie roczne | `uslugi.podatki.dane_rozliczenia_rocznego` | karta „Brakujące elementy" |
 | Umowy i polisy | `uslugi.umowy.wygasajace` | umowy i polisy wygasające w progu z `config.toml` albo wygasłe i niezamknięte |
 | Stawki na nowy rok | `podatki.stawki` (`gotowosc_roku` dla osoby fizycznej, `braki_roku` dla spółki) | od 1 grudnia: osoba fizyczna dostaje brak modułu `stawki_{rok}` albo reguł PIT, składki zdrowotnej i ZUS na rok następny; spółka dostaje brak reguły CIT albo limitu zwolnienia z VAT w rejestrze, z aktami, z których wartość wziąć |
+| Salda wyciągów | `uslugi.bank.rozjazdy_sald` (`bank.salda`) | rozjazd łańcucha sald (migracje 0059 i 0060): saldo otwarcia wyciągu != saldo zamknięcia poprzednika tego rachunku, z kwotą różnicy; rozstrzygnięta para nie wraca |
 | Limit zwolnienia VAT | `uslugi.zwolnienie_vat.licznik` | zużycie rocznego limitu zwolnienia podmiotowego z VAT (art. 113): ostrzeżenie przy 80%, alarm przy 95%, odmowa stawek roku płynie do błędów źródeł |
 | KSeF od 2027 | `uslugi.kontrole` | grudzień 2026: koniec wyjątku faktur poza KSeF (liczby offline24; limitu 10 000 zł z art. 145m program nie liczy, bo przepis liczy tylko sprzedaż udokumentowaną fakturami poza KSeF, których program nie wystawia), stan prawny kar z art. 106ni, numer KSeF w tytule przelewu (art. 108g) — każda każe sprawdzić Dz.U. przed 1.01.2027, bo program nowelizacji nie śledzi |
 | Biała lista | `uslugi.kontrahenci.faktury_wymagajace_sprawdzenia` | faktury zakupu powyżej 15 000 zł bez potwierdzonego rachunku w wykazie MF |
@@ -100,6 +101,7 @@ from eliczydlo.podatki import rejestr_regul
 from eliczydlo.podatki import stawki as podatki_stawki
 from eliczydlo.terminarz import model as terminarz_model
 from eliczydlo.terminarz.model import najblizsze
+from eliczydlo.uslugi import bank as uslugi_bank
 from eliczydlo.uslugi import cit as uslugi_cit
 from eliczydlo.uslugi import diagnostyka as uslugi_diagnostyka
 from eliczydlo.uslugi import harmonogram as uslugi_harmonogram
@@ -2335,6 +2337,40 @@ def _pozycje_monitoringu(
     )
 
 
+# --- salda wyciągów bankowych (migracja 0059) ------------------------------
+
+
+def _pozycje_salda_wyciagow(conn: sqlite3.Connection) -> tuple[PozycjaSkrzynki, ...]:
+    """Rozjazd łańcucha sald (`bank.salda.rozjazdy`, migracje 0059 i 0060):
+    saldo otwarcia wyciągu nie zbiega się z saldem zamknięcia poprzednika
+    tego samego rachunku. To jest BŁĄD DANYCH, nie brak decyzji: brakuje
+    wyciągu albo bank poprawił plik. Kategoria „Do decyzji”, bo rozstrzyga
+    użytkownik (`bank salda rozstrzygnij`), a program niczego nie przepina.
+    Rozstrzygnięta para znika z listy. Waga wysoka, bo każdy dzień
+    księgowania na rozjechanym wyciągu pogłębia korektę."""
+    rozjazdy = uslugi_bank.rozjazdy_sald(conn)
+    return tuple(
+        PozycjaSkrzynki(
+            identyfikator=f"saldo:{r.wyciag_id}",
+            kategoria="Do decyzji",
+            waga="Wysoki",
+            tytul="Rozjazd sald wyciągu bankowego",
+            zdanie=r.opis,
+            termin=None,
+            termin_tekst="",
+            zrodlo="Bank",
+            cel_nawigacji="Bank",
+            naprawa=(
+                f"Brakujący wyciąg zaimportuj (`python -m eliczydlo bank import-mt940`). "
+                "Gdy rozjazd zostaje po poprawie banku, rozstrzygnij go: "
+                f"`python -m eliczydlo bank salda rozstrzygnij --wyciag {r.wyciag_id} "
+                "--uzasadnienie \"...\"`."
+            ),
+        )
+        for r in rozjazdy
+    )
+
+
 # --- agregat ---------------------------------------------------------------
 
 
@@ -2419,6 +2455,7 @@ def skrzynka_pracy(
         ("Forma opodatkowania", lambda: _pozycje_formy_opodatkowania(cfg, conn, dzisiaj)),
         ("CIT na nowy rok", lambda: _pozycje_profilu_cit(cfg, conn, dzisiaj)),
         ("Kalendarz publikacji", lambda: _pozycje_monitoringu(cfg, conn, dzisiaj)),
+        ("Salda wyciągów", lambda: _pozycje_salda_wyciagow(conn)),
     )
 
     for nazwa, policz in zrodla:

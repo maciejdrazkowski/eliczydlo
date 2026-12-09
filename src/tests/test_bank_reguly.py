@@ -1,0 +1,1258 @@
+"""Testy reguł bankowych pozycji wyciągu bez faktury (`bank.reguly`,
+migracja 0059) i decyzji o propozycji (`uslugi.bank`).
+
+Rozpoznanie wyłącznie po twardych cechach: mikrorachunek podatkowy z
+NIP podatnika, rachunek składkowy ZUS z configu `[zus]`, reguła tytułu
+zapisana przez użytkownika. Propozycja niczego nie księguje — wpłatę
+tworzy ta sama usługa co `podatki wplata dodaj` i tylko po decyzji
+właściciela; okres i rodzaj wpłaty nieznane z tytułu są odmawiane, nie
+zgadywane."""
+
+from __future__ import annotations
+
+import sqlite3
+from datetime import date
+from decimal import Decimal
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from eliczydlo.bank import model as bank_model
+from eliczydlo.bank import mt940
+from eliczydlo.bank import reguly as bank_reguly
+from eliczydlo.bledy import NieprawidloweDaneError
+from eliczydlo.core import db
+from eliczydlo.core.config import Konfiguracja
+from eliczydlo.bledy import BankError
+from eliczydlo.podatki import mikrorachunek, wplaty
+from eliczydlo.uslugi import bank as uslugi_bank
+from tests.conftest import NIP_TESTOWY, kontekst_testowy, oznacz_podmiot
+from tests.test_bank_mt940 import PRZYKLAD_PROSTY
+from tests.test_bank_dopasowanie import _dodaj_fakture_sprzedazy, _dodaj_pozycje
+
+#: Rachunek składkowy ZUS configu testowego (cyfry z fixture ekranu
+#: Rachunki bankowe; rozpoznanie porównuje cyfry, nie waliduje klucza).
+NRS_TESTOWY = "61 1090 1014 0000 0712 1981 2874"
+NRS_CYFRY = NRS_TESTOWY.replace(" ", "")
+
+MIKRO = mikrorachunek.numer(NIP_TESTOWY)
+
+
+@pytest.fixture
+def conn(tmp_path):
+    polaczenie = db.polacz(tmp_path / "test.db")
+    db.migruj(polaczenie)
+    oznacz_podmiot(polaczenie)
+    yield polaczenie
+    polaczenie.close()
+
+
+@pytest.fixture
+def cfg(tmp_path: Path) -> Konfiguracja:
+    return Konfiguracja(
+        katalog_glowny=tmp_path,
+        dane_surowe={
+            "baza": {"migracja_przy_starcie": True},
+            "harmonogram": {"system": "schtasks"},
+            "firma": {"nip": NIP_TESTOWY, "nazwa": "Testowa"},
+            "dzialalnosc": {"data_rozpoczecia": date(2026, 7, 14)},
+            "sciezki": {"biezace": "biezace", "eksport": "eksport"},
+            "zus": {"rachunek_skladkowy": NRS_TESTOWY},
+        },
+    )
+
+
+def _pozycja(
+    conn: sqlite3.Connection,
+    *,
+    kwota: Decimal,
+    opis: str,
+    rachunek: str | None = None,
+    data_waluty: str = "2026-11-07",
+) -> int:
+    nadpisania: dict[str, Any] = dict(
+        kwota=kwota,
+        opis=opis,
+        data_waluty=data_waluty,
+        zrodlo_pliku="test.sta",
+        typ_zrodla="mt940",
+    )
+    if rachunek is not None:
+        nadpisania["kontrahent_rachunek"] = rachunek
+    return _dodaj_pozycje(conn, **nadpisania)
+
+
+# --- odczyt okresu i rodzaju wpłaty z tytułu -----------------------------
+
+
+def test_tytul_z_symbolem_i_okresem_miesiecznym():
+    rodzaj_wplaty, okres, _ = bank_reguly._z_tytulu("Zaliczka PPL 26M11 / NIP 1122003017", podatek=True)
+    assert rodzaj_wplaty == "zaliczka_pit"
+    assert okres == "2026-11"
+
+
+def test_tytul_jpk_v7m_i_vat_7():
+    assert bank_reguly._z_tytulu("JPK-V7M 26M11 / NIP 1122003017", podatek=True)[0] == "vat"
+    assert bank_reguly._z_tytulu("VAT-7 2611 — zostaje odczytany okres", podatek=True)[0] == "vat"
+
+
+def test_tytul_kwartalny_nie_daje_okresu_miesiecznego():
+    """Okres kwartalny `26K1` nie ma RRRR-MM: zamiana na miesiąc byłaby
+    zgadywaniem, więc okres zostaje nieznany."""
+    _, okres, _ = bank_reguly._z_tytulu("Zaliczka CIT za I kwartał 26K1", podatek=True)
+    assert okres is None
+
+
+def test_tytul_niejednoznaczny_nie_daje_niczego():
+    rodzaj_wplaty, okres, opis = bank_reguly._z_tytulu("PPL 26M10 i JPK-V7M 26M11", podatek=True)
+    assert rodzaj_wplaty is None
+    assert okres is None
+    assert "jednoznacznie" in opis
+
+
+def test_tytul_dla_zus_i_prowizji_nie_daje_zdania_o_rodzaju_ani_okresie():
+    # ZUS ma stały rodzaj i nie ma okresu, prowizja nie ma rodzaju wpłaty: tytuł
+    # nic do uzasadnienia nie wnosi, więc opis zostaje pusty (bez „nie da się odczytać”).
+    assert bank_reguly._z_tytulu("DRA 26M11 PPL", podatek=False) == (None, None, "")
+
+
+def test_tytul_pusty():
+    assert bank_reguly._z_tytulu("", podatek=True) == (
+        None,
+        None,
+        "Tytuł przelewu jest pusty, więc nie mówi ani okresu, ani rodzaju wpłaty.",
+    )
+
+
+# --- rozpoznanie po twardych cechach ------------------------------------
+
+
+def test_mikrorachunek_podatkowy_rozpoznany_jako_podatek(cfg, conn):
+    pozycja_id = _pozycja(
+        conn, kwota=Decimal("-1073.00"), opis="PPL 26M11 / NIP 1122003017", rachunek=MIKRO
+    )
+    wiersz = conn.execute(
+        "SELECT id, kwota, opis, kontrahent_rachunek, data_waluty FROM wyciag_pozycja WHERE id = ?",
+        (pozycja_id,),
+    ).fetchone()
+    propozycja = bank_reguly.zbadaj(cfg, wiersz, bank_reguly.reguly(conn))
+    assert propozycja is not None
+    assert propozycja.rodzaj == "podatek"
+    assert propozycja.rodzaj_wplaty == "zaliczka_pit"
+    assert propozycja.okres == "2026-11"
+    assert propozycja.kwota == Decimal("1073.00")
+    assert propozycja.data_wplaty == "2026-11-07"
+    assert "mikrorachunkiem" in propozycja.uzasadnienie
+
+
+def test_mikrorachunek_tylko_w_opisie_przelewu_rozpoznany(cfg, conn):
+    """Uwaga 8: bank może wpisać mikrorachunek w opis `:86:` zamiast w pole odbiorcy.
+    Sam tytuł `PPL 26M11` nie daje propozycji, więc trafienie dowodzi odczytu z opisu."""
+    pozycja_id = _pozycja(
+        conn, kwota=Decimal("-1073.00"), opis=f"PPL 26M11 NIP 1122003017 PL {MIKRO}"
+    )
+    wiersz = conn.execute(
+        "SELECT id, kwota, opis, kontrahent_rachunek, data_waluty FROM wyciag_pozycja WHERE id = ?",
+        (pozycja_id,),
+    ).fetchone()
+    assert wiersz["kontrahent_rachunek"] is None
+    propozycja = bank_reguly.zbadaj(cfg, wiersz, bank_reguly.reguly(conn))
+    assert propozycja is not None
+    assert propozycja.rodzaj == "podatek" and propozycja.rodzaj_wplaty == "zaliczka_pit"
+    assert "mikrorachunkiem" in propozycja.uzasadnienie
+
+
+def test_rachunek_składkowy_zus_rozpoznany_jako_zdrowotna(cfg, conn):
+    pozycja_id = _pozycja(
+        conn, kwota=Decimal("-314.96"), opis="ZUS składki za 11.2026", rachunek=NRS_CYFRY, data_waluty="2026-12-07"
+    )
+    wiersz = conn.execute(
+        "SELECT id, kwota, opis, kontrahent_rachunek, data_waluty FROM wyciag_pozycja WHERE id = ?",
+        (pozycja_id,),
+    ).fetchone()
+    propozycja = bank_reguly.zbadaj(cfg, wiersz, bank_reguly.reguly(conn))
+    assert propozycja is not None
+    assert propozycja.rodzaj == "zus"
+    assert propozycja.rodzaj_wplaty == "skladka_zdrowotna"
+    assert propozycja.okres is None  # ZUS: okres nie z tytułu (uwaga 13)
+    assert "składkowym" in propozycja.uzasadnienie
+
+
+def test_regula_tytulu_daje_prowizje_bez_cechy_rachunku(cfg, conn):
+    regula_id = bank_reguly.wstaw_regule(
+        conn,
+        wzorzec="Prowizja za prowadzenie rachunku",
+        rodzaj="prowizja",
+        etykieta="Prowizja bankowa",
+    )
+    pozycja_id = _pozycja(
+        conn,
+        kwota=Decimal("-15.00"),
+        opis="PROWIZJA ZA PROWADZENIE RACHUNKU wrzesień",
+        rachunek=None,
+    )
+    wiersz = conn.execute(
+        "SELECT id, kwota, opis, kontrahent_rachunek, data_waluty FROM wyciag_pozycja WHERE id = ?",
+        (pozycja_id,),
+    ).fetchone()
+    propozycja = bank_reguly.zbadaj(cfg, wiersz, bank_reguly.reguly(conn))
+    assert propozycja is not None
+    assert propozycja.rodzaj == "prowizja"
+    assert propozycja.rodzaj_wplaty is None
+    assert propozycja.okres is None  # prowizja nie ma okresu
+    assert "reguły" in propozycja.uzasadnienie
+    bank_reguly.usun_regule(conn, regula_id)
+
+
+def test_wplyw_i_pozycja_bez_cech_nie_maja_propozycji(cfg, conn):
+    # wpływ od kontrahenta — droga dopasowania do faktur, nie propozycji
+    wplyw = _pozycja(conn, kwota=Decimal("1230.00"), opis="PPL 26M11", rachunek=MIKRO)
+    # wypływ na obcy rachunek bez reguły
+    obcy = _pozycja(conn, kwota=Decimal("-100.00"), opis="Wynagrodzenie Biuro+ Sp. z o.o.", rachunek="90101010123456789012345678")
+    wiersze = conn.execute(
+        "SELECT id, kwota, opis, kontrahent_rachunek, data_waluty FROM wyciag_pozycja WHERE id IN (?, ?)",
+        (wplyw, obcy),
+    ).fetchall()
+    assert all(bank_reguly.zbadaj(cfg, w, bank_reguly.reguly(conn)) is None for w in wiersze)
+
+
+def test_bez_nrs_w_configu_nie_ma_rozpoznania_zus(conn):
+    """Pusty rachunek składkowy to BRAK CECHY, nie zgadywanie: ta sama
+    pozycja na rachunku ZUS nie dostaje propozycji, dopóki właściciel nie
+    wpisze numeru do configu."""
+    cfg_bez_nrs = Konfiguracja(
+        katalog_glowny=Path("/tmp"),
+        dane_surowe={
+            "baza": {"migracja_przy_starcie": True},
+            "harmonogram": {"system": "schtasks"},
+            "firma": {"nip": NIP_TESTOWY, "nazwa": "Testowa"},
+            "dzialalnosc": {"data_rozpoczecia": date(2026, 7, 14)},
+            "sciezki": {"biezace": "biezace", "eksport": "eksport"},
+        },
+    )
+    pozycja_id = _pozycja(conn, kwota=Decimal("-314.96"), opis="ZUS składki za 11.2026", rachunek=NRS_CYFRY, data_waluty="2026-12-07")
+    wiersz = conn.execute(
+        "SELECT id, kwota, opis, kontrahent_rachunek, data_waluty FROM wyciag_pozycja WHERE id = ?",
+        (pozycja_id,),
+    ).fetchone()
+    assert bank_reguly.zbadaj(cfg_bez_nrs, wiersz, bank_reguly.reguly(conn)) is None
+
+
+# --- reguły: CRUD i walidacja -------------------------------------------
+
+
+def test_regula_normalizuje_wzorzec_i_odmawia_powtorzenia(conn):
+    id_pierwszej = bank_reguly.wstaw_regule(
+        conn, wzorzec="  Prowizja   bankowa  ", rodzaj="prowizja", etykieta=""
+    )
+    regula = bank_reguly.reguly(conn)[0]
+    assert regula.wzorzec == "prowizja bankowa"
+    assert regula.etykieta == "prowizja bankowa"  # pusta etykieta = sam wzorzec
+    assert regula.aktywna is True
+    with pytest.raises(BankError, match="już istnieje"):
+        bank_reguly.wstaw_regule(
+            conn, wzorzec="prowizja bankowa", rodzaj="prowizja", etykieta="druga"
+        )
+    bank_reguly.usun_regule(conn, id_pierwszej)
+    assert bank_reguly.reguly(conn) == ()
+    with pytest.raises(BankError, match="nie istnieje"):
+        bank_reguly.usun_regule(conn, id_pierwszej)
+
+
+def test_regula_odmawia_pustego_wzorca_i_nieznanego_rodzaju(conn):
+    with pytest.raises(BankError, match="nie może być pusta"):
+        bank_reguly.wstaw_regule(conn, wzorzec="   ", rodzaj="prowizja", etykieta="")
+    with pytest.raises(BankError, match="Rodzaj reguły"):
+        bank_reguly.wstaw_regule(conn, wzorzec="x", rodzaj="cos", etykieta="")
+
+
+# --- lista propozycji ---------------------------------------------------
+
+
+def test_propozycje_wykluczaja_dopasowane_i_rozstrzygniete(cfg, conn):
+    _dodaj_pozycje(
+        conn,
+        kwota=Decimal("-1073.00"),
+        opis="PPL 26M11 / NIP 1122003017",
+        kontrahent_rachunek=MIKRO,
+        data_waluty="2026-11-07",
+    )
+    # dopasowana do faktury sprzedaży (ręcznie, jak `bank rozstrzygnij`)
+    faktura_id = _dodaj_fakture_sprzedazy(
+        conn, numer="FV/2026/1", pozycje=(("23", "1000.00", "230.00"),)
+    )
+    conn.execute(
+        "UPDATE wyciag_pozycja SET faktura_sprzedazy_id = ?, pewnosc_dopasowania = 'pewne' "
+        "WHERE id = (SELECT MIN(id) FROM wyciag_pozycja)",
+        (faktura_id,),
+    )
+    pozycja_decyzja = _pozycja(conn, kwota=Decimal("-1073.00"), opis="PPL 26M11", rachunek=MIKRO)
+    bank_reguly.zapisz_decyzje(
+        conn,
+        pozycja_decyzja,
+        decyzja="odrzucona",
+        wplata_utworzona=False,
+        rodzaj=None,
+        rodzaj_wplaty=None,
+        okres=None,
+        data_wplaty=None,
+        wplata_id=None,
+    )
+    pozycja_zycia = _pozycja(conn, kwota=Decimal("-555.00"), opis="PPL 26M12", rachunek=MIKRO)
+    propozycje = bank_reguly.propozycje(cfg, conn)
+    assert [p.pozycja_id for p in propozycje] == [pozycja_zycia]
+
+
+def test_propozycje_zawezaja_okresem_daty_waluty(cfg, conn):
+    listopad = _pozycja(conn, kwota=Decimal("-1073.00"), opis="PPL 26M11", rachunek=MIKRO)
+    _pozycja(
+        conn,
+        kwota=Decimal("-1073.00"),
+        opis="PPL 26M12",
+        rachunek=MIKRO,
+        data_waluty="2026-12-05",
+    )
+    propozycje = bank_reguly.propozycje(cfg, conn, okres="2026-11")
+    assert [p.pozycja_id for p in propozycje] == [listopad]
+
+
+# --- decyzje użytkownika (usługi) ---------------------------------------
+
+
+def test_zatwierdzenie_podatku_z_okresem_z_tytulu_tworzy_wplate(cfg, conn):
+    pozycja_id = _pozycja(conn, kwota=Decimal("-1073.00"), opis="PPL 26M11 / NIP 1122003017", rachunek=MIKRO)
+    wynik = uslugi_bank.zatwierdz_propozycje(
+        cfg,
+        conn,
+        pozycja_id,
+        kontekst=kontekst_testowy("zatwierdzenie propozycji podatku"),
+    )
+    assert wynik.rodzaj == "podatek"
+    assert wynik.rodzaj_wplaty == "zaliczka_pit"
+    assert wynik.okres == "2026-11"
+    assert wynik.wplata_id is not None
+    wiersz = wplaty.lista(conn, rodzaj=wplaty.RODZAJ_ZALICZKA_PIT)[0]
+    assert wiersz.okres == "2026-11"
+    assert wiersz.kwota == Decimal("1073.00")
+    assert "pozycja wyciągu" in (wiersz.uwagi or "")
+    decyzja = bank_reguly.decyzja_pozycji(conn, pozycja_id)
+    assert decyzja["decyzja"] == "zatwierdzona"
+    assert decyzja["wplata_id"] == wynik.wplata_id
+    assert pozycja_id not in [p.pozycja_id for p in bank_reguly.propozycje(cfg, conn)]
+
+
+def test_zatwierdzenie_bez_okresu_w_tytule_odmawia_a_okres_w_pozycji_dziala(cfg, conn):
+    pozycja_id = _pozycja(conn, kwota=Decimal("-1073.00"), opis="PPL", rachunek=MIKRO)
+    with pytest.raises(BankError, match="Okres wpłaty"):
+        uslugi_bank.zatwierdz_propozycje(
+            cfg, conn, pozycja_id, kontekst=kontekst_testowy("zatwierdzenie bez okresu")
+        )
+    assert bank_reguly.decyzja_pozycji(conn, pozycja_id) is None
+    assert wplaty.lista(conn) == []
+    wynik = uslugi_bank.zatwierdz_propozycje(
+        cfg,
+        conn,
+        pozycja_id,
+        kontekst=kontekst_testowy("zatwierdzenie z korektą okresu"),
+        okres="2026-11",
+        rodzaj_wplaty="zaliczka_pit",
+    )
+    assert wynik.wplata_id is not None and wynik.okres == "2026-11"
+
+
+def test_zatwierdzenie_prowizji_zapisuje_tylko_klasyfikacje(cfg, conn):
+    bank_reguly.wstaw_regule(conn, wzorzec="prowizja bankowa", rodzaj="prowizja", etykieta="")
+    pozycja_id = _pozycja(conn, kwota=Decimal("-15.00"), opis="Prowizja bankowa za wrzesień")
+    wynik = uslugi_bank.zatwierdz_propozycje(
+        cfg, conn, pozycja_id, kontekst=kontekst_testowy("zatwierdzenie prowizji")
+    )
+    assert wynik.wplata_id is None and wynik.rodzaj == "prowizja"
+    assert wplaty.lista(conn) == []
+    assert bank_reguly.decyzja_pozycji(conn, pozycja_id)["rodzaj"] == "prowizja"
+
+
+def test_druga_decyzja_i_zatwierdzenie_dopasowanej_pozycji_sa_odmawiane(cfg, conn):
+    pozycja_id = _pozycja(conn, kwota=Decimal("-1073.00"), opis="PPL 26M11", rachunek=MIKRO)
+    uslugi_bank.odrzuc_propozycje(cfg, conn, pozycja_id, kontekst=kontekst_testowy("odrzucenie"))
+    with pytest.raises(BankError, match="już rozstrzygniętą propozycję"):
+        uslugi_bank.zatwierdz_propozycje(
+            cfg, conn, pozycja_id, kontekst=kontekst_testowy("drugi raz")
+        )
+
+    dopasowana = _pozycja(conn, kwota=Decimal("-1230.00"), opis="wpłata FV", rachunek=MIKRO)
+    faktura_id = _dodaj_fakture_sprzedazy(
+        conn, numer="FV/2026/2", pozycje=(("23", "1000.00", "230.00"),)
+    )
+    conn.execute(
+        "UPDATE wyciag_pozycja SET faktura_sprzedazy_id = ? WHERE id = ?",
+        (faktura_id, dopasowana),
+    )
+    with pytest.raises(BankError, match="dopasowana do faktury"):
+        uslugi_bank.zatwierdz_propozycje(
+            cfg, conn, dopasowana, kontekst=kontekst_testowy("dopasowana")
+        )
+
+
+def test_druga_zatwierdzona_propozycja_nie_wola_zapisu_wplaty(cfg, conn, monkeypatch):
+    """Bramka podwójnej decyzji stoi PRZED zapisem wpłaty. Unikalny indeks
+    decyzji zwróciłby tę samą odmowę dopiero po zapisie drugiej wpłaty,
+    którą transakcja by wycofała — ten test pilnuje, że do zapisu w ogóle
+    nie dochodzi."""
+    from eliczydlo.uslugi import podatki as uslugi_podatki
+
+    pozycja_id = _pozycja(conn, kwota=Decimal("-1073.00"), opis="PPL 26M11", rachunek=MIKRO)
+    uslugi_bank.zatwierdz_propozycje(
+        cfg, conn, pozycja_id, kontekst=kontekst_testowy("pierwsza decyzja")
+    )
+
+    wywolania: list[str] = []
+    oryginalny_zapis = uslugi_podatki.zapisz_wplate
+
+    def _liczony_zapis(*args: Any, **kwargs: Any) -> Any:
+        wywolania.append("zapisz_wplate")
+        return oryginalny_zapis(*args, **kwargs)
+
+    monkeypatch.setattr(uslugi_podatki, "zapisz_wplate", _liczony_zapis)
+    with pytest.raises(BankError, match="już rozstrzygniętą propozycję"):
+        uslugi_bank.zatwierdz_propozycje(
+            cfg, conn, pozycja_id, kontekst=kontekst_testowy("druga decyzja")
+        )
+    assert wywolania == []
+    assert len(wplaty.lista(conn, rodzaj=wplaty.RODZAJ_ZALICZKA_PIT)) == 1
+
+
+def test_zatwierdzenie_nieznanego_id_i_bez_propozycji_odmawia(cfg, conn):
+    with pytest.raises(BankError, match="Brak pozycji"):
+        uslugi_bank.zatwierdz_propozycje(
+            cfg, conn, 99999, kontekst=kontekst_testowy("nieznane id")
+        )
+    obca = _pozycja(conn, kwota=Decimal("-100.00"), opis="obca pozycja", rachunek="90101010123456789012345678")
+    with pytest.raises(BankError, match="nie ma propozycji"):
+        uslugi_bank.zatwierdz_propozycje(cfg, conn, obca, kontekst=kontekst_testowy("bez cechy"))
+    with pytest.raises(BankError, match="Brak pozycji"):
+        uslugi_bank.odrzuc_propozycje(cfg, conn, 99999, kontekst=kontekst_testowy("nieznane id"))
+
+
+def test_zus_bez_kwoty_zdrowotnej_odmawia_i_nie_zapisuje_nic(cfg, conn):
+    """Uwaga 1 (HIGH): przelew na ZUS może obejmować również składki społeczne,
+    więc jego cała kwota nie jest składką zdrowotną. Bez podanej kwoty program odmawia."""
+    pozycja_id = _pozycja(conn, kwota=Decimal("-314.96"), opis="ZUS składki za 11.2026", rachunek=NRS_CYFRY, data_waluty="2026-12-07")
+    with pytest.raises(BankError, match="składki zdrowotnej") as wyjatek:
+        uslugi_bank.zatwierdz_propozycje(
+            cfg, conn, pozycja_id, kontekst=kontekst_testowy("zdrowotna bez kwoty"), okres="2026-11"
+        )
+    assert wyjatek.value.kod == "bank.propozycja_brak_kwoty_zdrowotnej"
+    assert wplaty.lista(conn) == []
+    assert bank_reguly.decyzja_pozycji(conn, pozycja_id) is None
+
+
+def test_zus_kwota_zdrowotnej_daje_wplate_na_te_kwote_a_nie_na_caly_przelew(cfg, conn):
+    pozycja_id = _pozycja(conn, kwota=Decimal("-314.96"), opis="ZUS składki za 11.2026", rachunek=NRS_CYFRY, data_waluty="2026-12-07")
+    wynik = uslugi_bank.zatwierdz_propozycje(
+        cfg,
+        conn,
+        pozycja_id,
+        kontekst=kontekst_testowy("zatwierdzenie zdrowotnej"),
+        okres="2026-11",
+        kwota_zdrowotnej="200,00",
+    )
+    assert wynik.rodzaj == "zus" and wynik.rodzaj_wplaty == "skladka_zdrowotna"
+    assert wynik.okres == "2026-11"
+    wiersz = wplaty.lista(conn, rodzaj=wplaty.RODZAJ_SKLADKA_ZDROWOTNA)[0]
+    assert wiersz.kwota == Decimal("200.00")
+
+
+def test_zus_kwota_zdrowotnej_wieksza_od_przelewu_odmawia(cfg, conn):
+    pozycja_id = _pozycja(conn, kwota=Decimal("-314.96"), opis="ZUS składki za 11.2026", rachunek=NRS_CYFRY, data_waluty="2026-12-07")
+    with pytest.raises(BankError):
+        uslugi_bank.zatwierdz_propozycje(
+            cfg,
+            conn,
+            pozycja_id,
+            kontekst=kontekst_testowy("zdrowotna wieksza"),
+            okres="2026-11",
+            kwota_zdrowotnej="314,97",
+        )
+    with pytest.raises(BankError) as zerowa:
+        uslugi_bank.zatwierdz_propozycje(
+            cfg,
+            conn,
+            pozycja_id,
+            kontekst=kontekst_testowy("zdrowotna zero"),
+            okres="2026-11",
+            kwota_zdrowotnej="0,00",
+        )
+    assert zerowa.value.kod == "bank.propozycja_kwota_zdrowotnej"
+    assert wplaty.lista(conn) == []
+    assert bank_reguly.decyzja_pozycji(conn, pozycja_id) is None
+
+
+def test_zus_bez_okresu_odmawia_nawet_z_kwota_zdrowotnej(cfg, conn):
+    pozycja_id = _pozycja(conn, kwota=Decimal("-314.96"), opis="ZUS składki za 11.2026", rachunek=NRS_CYFRY, data_waluty="2026-12-07")
+    with pytest.raises(BankError, match="Okres wpłaty"):
+        uslugi_bank.zatwierdz_propozycje(
+            cfg,
+            conn,
+            pozycja_id,
+            kontekst=kontekst_testowy("zdrowotna bez okresu"),
+            kwota_zdrowotnej="200,00",
+        )
+    assert wplaty.lista(conn) == []
+
+
+def test_kwota_zdrowotnej_niepotrzebna_dla_podatku_odmawia(cfg, conn):
+    pozycja_id = _pozycja(conn, kwota=Decimal("-1073.00"), opis="PPL 26M11 / NIP 1122003017", rachunek=MIKRO)
+    with pytest.raises(BankError, match="wyłącznie przelewu na rachunek"):
+        uslugi_bank.zatwierdz_propozycje(
+            cfg, conn, pozycja_id, kontekst=kontekst_testowy("podatek z kwota"), kwota_zdrowotnej="100,00"
+        )
+    assert wplaty.lista(conn) == []
+
+
+def test_prowizja_z_okresem_lub_kwota_odmawia_i_zapisuje_tylko_klasyfikacje(cfg, conn):
+    bank_reguly.wstaw_regule(conn, wzorzec="prowizja bankowa", rodzaj="prowizja", etykieta="")
+    pozycja_id = _pozycja(conn, kwota=Decimal("-15.00"), opis="Prowizja bankowa za wrzesień")
+    with pytest.raises(BankError, match="Prowizja bankowa nie tworzy wpłaty"):
+        uslugi_bank.zatwierdz_propozycje(
+            cfg, conn, pozycja_id, kontekst=kontekst_testowy("prowizja z okresem"), okres="2026-09"
+        )
+    assert bank_reguly.decyzja_pozycji(conn, pozycja_id) is None
+    wynik = uslugi_bank.zatwierdz_propozycje(
+        cfg, conn, pozycja_id, kontekst=kontekst_testowy("prowizja czysta")
+    )
+    assert wynik.wplata_id is None and wplaty.lista(conn) == []
+
+
+def test_odrzucenie_zdejmuje_pozycje_z_listy_i_zostawia_slad_w_dzienniku(cfg, conn):
+    pozycja_id = _pozycja(conn, kwota=Decimal("-1073.00"), opis="PPL 26M11", rachunek=MIKRO)
+    assert len(bank_reguly.propozycje(cfg, conn)) == 1
+    uslugi_bank.odrzuc_propozycje(cfg, conn, pozycja_id, kontekst=kontekst_testowy("odrzucenie"))
+    assert bank_reguly.propozycje(cfg, conn) == ()
+    wpisy = conn.execute(
+        "SELECT operacja FROM dziennik_zdarzen WHERE operacja = 'bank_propozycja_odrzucona'"
+    ).fetchall()
+    assert len(wpisy) == 1
+
+
+def test_reczna_wplata_tego_samego_przelewu_zostaje_dowiazana_bez_duplikatu(cfg, conn):
+    """Uwaga 2 (HIGH): wpłata wpisana ręcznie za ten sam przelew nie może dać drugiej
+    wpłaty. Zatwierdzenie dowiązuje istniejącą (`wyciag_pozycja_id`, pewność `pewne`)."""
+    reczna = wplaty.zapisz(
+        conn,
+        rodzaj=wplaty.RODZAJ_ZALICZKA_PIT,
+        data_wplaty=date(2026, 11, 7),
+        okres="2026-11",
+        kwota=Decimal("1073.00"),
+    )
+    pozycja_id = _pozycja(conn, kwota=Decimal("-1073.00"), opis="PPL 26M11 / NIP 1122003017", rachunek=MIKRO)
+    wynik = uslugi_bank.zatwierdz_propozycje(
+        cfg, conn, pozycja_id, kontekst=kontekst_testowy("dowiązanie ręczne")
+    )
+    assert wynik.wplata_id == reczna and wynik.dowiazana is True
+    assert len(wplaty.lista(conn, rodzaj=wplaty.RODZAJ_ZALICZKA_PIT)) == 1
+    wiersz = conn.execute("SELECT wyciag_pozycja_id, pewnosc_uzgodnienia FROM wplata WHERE id = ?", (reczna,)).fetchone()
+    assert wiersz[0] == pozycja_id
+    assert wiersz[1] == "pewne"
+
+
+def test_reczna_wplata_z_inna_data_odmawia_zamiast_duplikatu(cfg, conn):
+    reczna = wplaty.zapisz(
+        conn,
+        rodzaj=wplaty.RODZAJ_ZALICZKA_PIT,
+        data_wplaty=date(2026, 11, 20),
+        okres="2026-11",
+        kwota=Decimal("1073.00"),
+    )
+    pozycja_id = _pozycja(conn, kwota=Decimal("-1073.00"), opis="PPL 26M11 / NIP 1122003017", rachunek=MIKRO)
+    with pytest.raises(BankError) as wyjatek:
+        uslugi_bank.zatwierdz_propozycje(cfg, conn, pozycja_id, kontekst=kontekst_testowy("wplata z inna data"))
+    assert wyjatek.value.kod == "bank.wplata_bliska"
+    assert len(wplaty.lista(conn, rodzaj=wplaty.RODZAJ_ZALICZKA_PIT)) == 1
+    assert conn.execute("SELECT wyciag_pozycja_id FROM wplata WHERE id = ?", (reczna,)).fetchone()[0] is None
+    assert bank_reguly.decyzja_pozycji(conn, pozycja_id) is None
+
+
+def test_dwie_identyczne_reczne_wplaty_sa_niejednoznaczne(cfg, conn):
+    for _ in range(2):
+        wplaty.zapisz(
+            conn,
+            rodzaj=wplaty.RODZAJ_ZALICZKA_PIT,
+            data_wplaty=date(2026, 11, 7),
+            okres="2026-11",
+            kwota=Decimal("1073.00"),
+        )
+    pozycja_id = _pozycja(conn, kwota=Decimal("-1073.00"), opis="PPL 26M11 / NIP 1122003017", rachunek=MIKRO)
+    with pytest.raises(BankError) as wyjatek:
+        uslugi_bank.zatwierdz_propozycje(cfg, conn, pozycja_id, kontekst=kontekst_testowy("dwie reczne"))
+    assert wyjatek.value.kod == "bank.wplata_niejednoznaczna"
+    assert bank_reguly.decyzja_pozycji(conn, pozycja_id) is None
+
+
+def test_symbole_innych_formularzy_nie_daja_zaliczki(cfg, conn):
+    """Uwaga 3: PIT-4R i CIT 6R to inne formularze, DRA i goły VAT nic nie wnoszą.
+    Pauza Unicode w symbolu (PIT—36L) to ten sam symbol co PIT-36L."""
+    assert bank_reguly._z_tytulu("PIT-4R 26M11", podatek=True)[0] is None
+    assert bank_reguly._z_tytulu("PIT 4R 26M11", podatek=True)[0] is None
+    assert bank_reguly._z_tytulu("CIT 6R 26M11", podatek=True)[0] is None
+    assert bank_reguly._z_tytulu("DRA 26M11", podatek=True)[0] is None
+    assert bank_reguly._z_tytulu("VAT 26M11", podatek=True)[0] is None
+    assert bank_reguly._z_tytulu("PIT\u201436L 26M11", podatek=True)[0] == "zaliczka_pit"
+
+
+def test_pozycja_z_decyzja_znika_z_listy_nierozliczonych(cfg, conn):
+    """Pozycja z decyzją nie zostaje na liście nierozliczonych kroku Bank."""
+    pozycja_id = _pozycja(conn, kwota=Decimal("-1073.00"), opis="PPL 26M11 / NIP 1122003017", rachunek=MIKRO)
+    assert len(uslugi_bank.nierozliczone_pozycje(conn, "2026-11")) == 1
+    uslugi_bank.odrzuc_propozycje(cfg, conn, pozycja_id, kontekst=kontekst_testowy("odrzucenie listy"))
+    assert uslugi_bank.nierozliczone_pozycje(conn, "2026-11") == ()
+
+
+def test_odrzucenie_pozycji_bez_propozycji_odmawia(cfg, conn):
+    """Uwaga 11 / B2: `odrzuc_propozycje` przyjmuje tylko pozycję z propozycją."""
+    obca = _pozycja(conn, kwota=Decimal("-100.00"), opis="obca pozycja", rachunek="90101010123456789012345678")
+    with pytest.raises(BankError, match="nie ma propozycji wpisu do odrzucenia") as wyjatek:
+        uslugi_bank.odrzuc_propozycje(cfg, conn, obca, kontekst=kontekst_testowy("odrzucenie obcej"))
+    assert wyjatek.value.kod == "bank.brak_propozycji"
+    assert bank_reguly.decyzja_pozycji(conn, obca) is None
+
+
+def test_nieprawidlowy_nip_firmy_nie_przerywa_rozpoznania(conn):
+    """Uwaga 7: NIP firmy, z którego nie da się wyliczyć mikrorachunku, to brak cechy
+    (bez wyjątku), a nie AttributeError z nieistniejącego `NieprawidlowyNipError`."""
+    cfg_zly = Konfiguracja(
+        katalog_glowny=Path("/tmp"),
+        dane_surowe={
+            "baza": {"migracja_przy_starcie": True},
+            "harmonogram": {"system": "schtasks"},
+            "firma": {"nip": "123", "nazwa": "Testowa"},
+            "dzialalnosc": {"data_rozpoczecia": date(2026, 7, 14)},
+            "sciezki": {"biezace": "biezace", "eksport": "eksport"},
+        },
+    )
+    pozycja_id = _pozycja(conn, kwota=Decimal("-1073.00"), opis="PPL 26M11", rachunek=MIKRO)
+    wiersz = conn.execute(
+        "SELECT id, kwota, opis, kontrahent_rachunek, data_waluty FROM wyciag_pozycja WHERE id = ?",
+        (pozycja_id,),
+    ).fetchone()
+    assert bank_reguly.zbadaj(cfg_zly, wiersz, bank_reguly.reguly(conn)) is None
+
+
+# --- odmowa salda przy imporcie (decyzja 5, uwaga 6) ---
+
+_WYCIAG_ZLE_SALDO = """:20:STMT0001
+:25:PL61109010140000071219812874
+:60F:C260901PLN10000,00
+:61:2609020902C1230,00NTRFFV20261//12345
+:86:Zaplata za FV/2026/1 od Kontrahent Sp. z o.o.
+:61:2609030903D500,00NTRFCZYNSZ//67890
+:86:Czynsz za biuro wrzesien
+:62F:C260930PLN99999,00
+-
+"""
+
+
+def test_import_mt940_z_niezgodnym_saldem_nie_zapisuje_nic(cfg, conn, tmp_path):
+    """Skutek odmowy: plik z saldem zamknięcia niezgodnym z pozycjami nie zostawia
+    żadnego wiersza wyciągu, pozycji ani wpisu w dzienniku."""
+    plik = tmp_path / "zly.sta"
+    plik.write_text(_WYCIAG_ZLE_SALDO, encoding="utf-8")
+    dziennik_przed = conn.execute("SELECT COUNT(*) FROM dziennik_zdarzen").fetchone()[0]
+    with pytest.raises(NieprawidloweDaneError, match="Saldo zamknięcia") as wyjatek:
+        uslugi_bank.importuj_mt940_i_eksportuj(cfg, conn, plik, kontekst=kontekst_testowy("import zlego salda"))
+    assert wyjatek.value.kod == "bank.mt940_saldo"
+    assert conn.execute("SELECT COUNT(*) FROM bank_wyciag").fetchone()[0] == 0
+    assert conn.execute("SELECT COUNT(*) FROM wyciag_pozycja").fetchone()[0] == 0
+    assert conn.execute("SELECT COUNT(*) FROM dziennik_zdarzen").fetchone()[0] == dziennik_przed
+
+
+def test_wyciag_bez_pozycji_z_niezgodnym_saldem_jest_odrzucany(cfg, conn, tmp_path):
+    """Uwaga 11: wyciąg bez żadnej pozycji też sprawdza zgodność sald. Pusta lista pozycji
+    nie jest pominięciem kontroli: plik z saldem zamknięcia innym niż otwarcie odrzuca się w całości."""
+    plik = tmp_path / "pusty.sta"
+    plik.write_text(
+        ":20:STMT0002\n:25:PL61109010140000071219812874\n"
+        ":60F:C260901PLN10000,00\n:62F:C260930PLN99999,00\n-\n",
+        encoding="utf-8",
+    )
+    with pytest.raises(NieprawidloweDaneError) as wyjatek:
+        uslugi_bank.importuj_mt940_i_eksportuj(cfg, conn, plik, kontekst=kontekst_testowy("pusty wyciąg"))
+    assert wyjatek.value.kod == "bank.mt940_saldo"
+    assert conn.execute("SELECT COUNT(*) FROM bank_wyciag").fetchone()[0] == 0
+
+
+# --- uwagi o bliskim dopasowaniu, cofnięcie decyzji i wpłaty dowiązane ---
+
+
+def _wiersz(conn: sqlite3.Connection, pozycja_id: int) -> sqlite3.Row:
+    conn.row_factory = sqlite3.Row
+    return conn.execute(
+        "SELECT id, kwota, opis, kontrahent_rachunek, data_waluty FROM wyciag_pozycja WHERE id = ?",
+        (pozycja_id,),
+    ).fetchone()
+
+
+def _kontekst(opis: str):
+    return kontekst_testowy(opis)
+
+
+def test_tytul_goly_pit_i_cit_nie_daje_rodzaju_wplaty():
+    """Uwaga 3: PIT albo CIT bez formularza to płatność z decyzji, nie zaliczka."""
+    for tytul in ("PIT 26M11", "PIT 26M11 / NIP 1122003017", "CIT 26M11", "PIT"):
+        assert bank_reguly._z_tytulu(tytul, podatek=True)[0] is None, tytul
+    assert bank_reguly._z_tytulu("PIT-36L 26M11", podatek=True)[0] == "zaliczka_pit"
+
+
+def test_goly_pit_na_mikrorachunku_daje_propozycje_bez_rodzaju_wplaty(cfg, conn):
+    pozycja_id = _pozycja(
+        conn, kwota=Decimal("-1073.00"), opis="PIT 26M11 / NIP 1122003017", rachunek=MIKRO
+    )
+    propozycja = bank_reguly.zbadaj(cfg, _wiersz(conn, pozycja_id), bank_reguly.reguly(conn))
+    assert propozycja is not None and propozycja.rodzaj == "podatek"
+    assert propozycja.rodzaj_wplaty is None
+
+
+def test_tytul_z_okresem_rocznym_lub_kwartalnym_nie_daje_rodzaju_wplaty():
+    """Uwaga 13: dopłata roczna albo kwartalna nie jest zaliczką miesięczną."""
+    assert bank_reguly._z_tytulu("PIT-36L 26R", podatek=True)[0] is None
+    assert bank_reguly._z_tytulu("CIT-8 26R", podatek=True)[0] is None
+    assert bank_reguly._z_tytulu("PPL 26K1", podatek=True)[0] is None
+    assert bank_reguly._z_tytulu("PIT-36L 26M11", podatek=True)[0] == "zaliczka_pit"
+
+
+def test_plik_mt940_z_mikrorachunkiem_w_polu_86_daje_propozycje(cfg, conn):
+    """Uwaga 10: ścieżka od pliku do propozycji. Parser czyta pole :86: z `~38`
+    przyklejonym do `PL`, pozycja trafia do bazy i `zbadaj` daje propozycję podatku.
+    Plik jest syntetyczny; realnego formatu banku nadal nie sprawdzono."""
+    plik = PRZYKLAD_PROSTY.replace("Czynsz za biuro wrzesien", f"PPL 26M11 ~38{MIKRO}")
+    wyciagi = mt940.parsuj_wyciagi(plik, "test.sta")
+    # Tak jak import: najpierw pozycje, potem wyciągi wiążące pozycje po hashu.
+    bank_model.importuj(conn, [p for w in wyciagi for p in w.pozycje])
+    bank_model.zapisz_wyciagi(conn, wyciagi)
+    pozycja_id = conn.execute("SELECT id FROM wyciag_pozycja WHERE opis LIKE '%~38%'").fetchone()[0]
+    propozycja = bank_reguly.zbadaj(cfg, _wiersz(conn, pozycja_id), bank_reguly.reguly(conn))
+    assert propozycja is not None and propozycja.rodzaj == "podatek"
+    assert "mikrorachunkiem" in propozycja.uzasadnienie
+
+
+def test_rachunek_z_przyklejonym_pl_po_podpolu_86_rozpoznany(cfg, conn):
+    """Uwaga 10: w `:86:` podpole `~38` przykleja się do `PL`, `~38PL61…`. Granica
+    cyfr przed `PL` odrzucała taką pozycję, więc propozycji nie było."""
+    pozycja_id = _pozycja(conn, kwota=Decimal("-1073.00"), opis=f"PPL 26M11 ~38{MIKRO}")
+    propozycja = bank_reguly.zbadaj(cfg, _wiersz(conn, pozycja_id), bank_reguly.reguly(conn))
+    assert propozycja is not None and propozycja.rodzaj == "podatek"
+    assert "mikrorachunkiem" in propozycja.uzasadnienie
+
+
+def test_reczna_skladka_innego_okresu_przy_zgodnej_kwocie_i_dacie_odmawia(cfg, conn):
+    """Uwaga 2, wariant ZUS: składka wpisana ręcznie za ten przelew z innym okresem to
+    odmowa `bank.wplata_bliska`, a nie druga składka zdrowotna."""
+    reczna = wplaty.zapisz(
+        conn,
+        rodzaj=wplaty.RODZAJ_SKLADKA_ZDROWOTNA,
+        data_wplaty=date(2026, 12, 7),
+        okres="2026-10",
+        kwota=Decimal("200.00"),
+    )
+    pozycja_id = _pozycja(
+        conn, kwota=Decimal("-314.96"), opis="ZUS składki za 11.2026", rachunek=NRS_CYFRY, data_waluty="2026-12-07"
+    )
+    with pytest.raises(BankError) as wyjatek:
+        uslugi_bank.zatwierdz_propozycje(
+            cfg,
+            conn,
+            pozycja_id,
+            kontekst=_kontekst("składka inny okres"),
+            okres="2026-11",
+            kwota_zdrowotnej="200,00",
+        )
+    assert wyjatek.value.kod == "bank.wplata_bliska"
+    assert [w.id for w in wplaty.lista(conn, rodzaj=wplaty.RODZAJ_SKLADKA_ZDROWOTNA)] == [reczna]
+    assert bank_reguly.decyzja_pozycji(conn, pozycja_id) is None
+
+
+def test_reczna_wplata_innego_okresu_przy_zgodnej_kwocie_i_dacie_odmawia(cfg, conn):
+    """Uwaga 2: okres nie jest kluczem dowiązania. Wpłata o tej samej kwocie i dacie
+    z innym okresem to odmowa `bank.wplata_bliska`, a nie druga wpłata."""
+    reczna = wplaty.zapisz(
+        conn,
+        rodzaj=wplaty.RODZAJ_ZALICZKA_PIT,
+        data_wplaty=date(2026, 11, 7),
+        okres="2026-10",
+        kwota=Decimal("1073.00"),
+    )
+    pozycja_id = _pozycja(conn, kwota=Decimal("-1073.00"), opis="PPL 26M11 / NIP 1122003017", rachunek=MIKRO)
+    with pytest.raises(BankError) as wyjatek:
+        uslugi_bank.zatwierdz_propozycje(cfg, conn, pozycja_id, kontekst=_kontekst("inny okres"))
+    assert wyjatek.value.kod == "bank.wplata_bliska"
+    assert [w.id for w in wplaty.lista(conn, rodzaj=wplaty.RODZAJ_ZALICZKA_PIT)] == [reczna]
+    assert bank_reguly.decyzja_pozycji(conn, pozycja_id) is None
+
+
+def test_ta_sama_data_i_okres_przy_innej_kwocie_odmawia_bliskosci(cfg, conn):
+    """Ten sam okres i ta sama data przy innej kwocie to wpłata bliska (odmowa), a nie druga wpłata."""
+    reczna = wplaty.zapisz(
+        conn,
+        rodzaj=wplaty.RODZAJ_ZALICZKA_PIT,
+        data_wplaty=date(2026, 11, 7),
+        okres="2026-11",
+        kwota=Decimal("1000.00"),
+    )
+    pozycja_id = _pozycja(conn, kwota=Decimal("-1073.00"), opis="PPL 26M11 / NIP 1122003017", rachunek=MIKRO)
+    with pytest.raises(BankError) as wyjatek:
+        uslugi_bank.zatwierdz_propozycje(cfg, conn, pozycja_id, kontekst=_kontekst("inna kwota, ten sam okres"))
+    assert wyjatek.value.kod == "bank.wplata_bliska"
+    assert [w.id for w in wplaty.lista(conn, rodzaj=wplaty.RODZAJ_ZALICZKA_PIT)] == [reczna]
+    assert bank_reguly.decyzja_pozycji(conn, pozycja_id) is None
+
+
+def test_reczna_skladka_zdrowotna_tego_samego_przelewu_zostaje_dowiazana(cfg, conn):
+    """Uwaga 2, wariant ZUS: składka wpisana ręcznie za ten przelew zostaje dowiązana."""
+    reczna = wplaty.zapisz(
+        conn,
+        rodzaj=wplaty.RODZAJ_SKLADKA_ZDROWOTNA,
+        data_wplaty=date(2026, 12, 7),
+        okres="2026-11",
+        kwota=Decimal("200.00"),
+    )
+    pozycja_id = _pozycja(
+        conn, kwota=Decimal("-314.96"), opis="ZUS składki za 11.2026", rachunek=NRS_CYFRY, data_waluty="2026-12-07"
+    )
+    wynik = uslugi_bank.zatwierdz_propozycje(
+        cfg, conn, pozycja_id, kontekst=_kontekst("zus dowiazanie"), okres="2026-11", kwota_zdrowotnej="200,00"
+    )
+    assert wynik.wplata_id == reczna and wynik.dowiazana is True
+    assert [w.id for w in wplaty.lista(conn, rodzaj=wplaty.RODZAJ_SKLADKA_ZDROWOTNA)] == [reczna]
+
+
+def test_zus_kwota_zdrowotnej_rowna_przelewowi_jest_dozwolona(cfg, conn):
+    """Granica (uwaga 11): składka zdrowotna równa całemu przelewowi przechodzi,
+    o grosz więcej odmawia."""
+    pozycja_id = _pozycja(
+        conn, kwota=Decimal("-314.96"), opis="ZUS składki za 11.2026", rachunek=NRS_CYFRY, data_waluty="2026-12-07"
+    )
+    with pytest.raises(BankError) as wyjatek:
+        uslugi_bank.zatwierdz_propozycje(
+            cfg, conn, pozycja_id, kontekst=_kontekst("o grosz za dużo"), okres="2026-11", kwota_zdrowotnej="314,97"
+        )
+    assert wyjatek.value.kod == "bank.propozycja_kwota_zdrowotnej"
+    assert wplaty.lista(conn, rodzaj=wplaty.RODZAJ_SKLADKA_ZDROWOTNA) == []
+    wynik = uslugi_bank.zatwierdz_propozycje(
+        cfg, conn, pozycja_id, kontekst=_kontekst("granica"), okres="2026-11", kwota_zdrowotnej="314,96"
+    )
+    assert wynik.wplata_id is not None
+    assert wplaty.lista(conn, rodzaj=wplaty.RODZAJ_SKLADKA_ZDROWOTNA)[0].kwota == Decimal("314.96")
+
+
+def test_stala_skladka_zdrowotna_w_trzech_miesiacach_daje_trzy_wplaty(cfg, conn):
+    """Składka zdrowotna jest stała co miesiąc. Wpłaty wpisane ręcznie za poprzednie miesiące
+    (niepowiązane z wyciągiem) mają tę samą kwotę, ale inne daty i okresy, więc nie są bliskie
+    przelewowi za kolejny miesiąc. Zatwierdzone wpłaty są dowiązane do pozycji, więc tej sytuacji nie
+    odtwarzają (test ma działać na wpłatach ręcznych)."""
+    for okres, data in (("2026-09", date(2026, 10, 7)), ("2026-10", date(2026, 11, 7))):
+        wplaty.zapisz(
+            conn, rodzaj=wplaty.RODZAJ_SKLADKA_ZDROWOTNA, data_wplaty=data, okres=okres, kwota=Decimal("200.00")
+        )
+    pozycja_id = _pozycja(
+        conn, kwota=Decimal("-314.96"), opis="ZUS składki za 11.2026", rachunek=NRS_CYFRY, data_waluty="2026-12-07"
+    )
+    wynik = uslugi_bank.zatwierdz_propozycje(
+        cfg, conn, pozycja_id, kontekst=_kontekst("zdrowotna listopad"), okres="2026-11", kwota_zdrowotnej="200,00"
+    )
+    assert wynik.wplata_id is not None and wynik.okres == "2026-11" and wynik.dowiazana is False
+    wiersze = wplaty.lista(conn, rodzaj=wplaty.RODZAJ_SKLADKA_ZDROWOTNA)
+    assert sorted(w.okres for w in wiersze) == ["2026-09", "2026-10", "2026-11"]
+    assert all(w.kwota == Decimal("200.00") for w in wiersze)
+
+
+def test_dowiazanie_odmawia_nieprawidlowej_daty_z_formularza(cfg, conn):
+    """Uwaga 14: data z formularza przechodzi walidację przed dowiązaniem, nie dopiero w zapisie."""
+    reczna = wplaty.zapisz(
+        conn,
+        rodzaj=wplaty.RODZAJ_ZALICZKA_PIT,
+        data_wplaty=date(2026, 11, 7),
+        okres="2026-11",
+        kwota=Decimal("1073.00"),
+    )
+    pozycja_id = _pozycja(conn, kwota=Decimal("-1073.00"), opis="PPL 26M11 / NIP 1122003017", rachunek=MIKRO)
+    with pytest.raises(NieprawidloweDaneError, match="nie jest poprawną datą"):
+        uslugi_bank.zatwierdz_propozycje(
+            cfg, conn, pozycja_id, kontekst=_kontekst("data 13. miesiąca"), data_wplaty="2026-13-45"
+        )
+    assert conn.execute("SELECT wyciag_pozycja_id FROM wplata WHERE id = ?", (reczna,)).fetchone()[0] is None
+    assert bank_reguly.decyzja_pozycji(conn, pozycja_id) is None
+
+
+def test_zatwierdzona_prowizja_nie_daje_problemu_kroku_bank(cfg, conn):
+    """Zatwierdzona prowizja to klasyfikacja, a nie robota do wykonania. Problem bez obejścia trzymałby
+    status kroku Bank „Wymaga uwagi” na stałe, więc go nie ma. Ślad zostaje w rozstrzygniętych
+    propozycjach jako rodzaj „prowizja”."""
+    from eliczydlo.uslugi import rozliczenie as uslugi_rozliczenie
+
+    bank_reguly.wstaw_regule(conn, wzorzec="prowizja bankowa", rodzaj="prowizja", etykieta="")
+    pozycja_id = _pozycja(conn, kwota=Decimal("-15.00"), opis="Prowizja bankowa za listopad")
+    uslugi_bank.zatwierdz_propozycje(cfg, conn, pozycja_id, kontekst=_kontekst("prowizja do kroku Bank"))
+    assert uslugi_bank.nierozliczone_pozycje(conn, "2026-11") == ()
+    assert uslugi_rozliczenie._problemy_bank(conn, "2026-11") == []
+    assert [d.rodzaj for d in uslugi_bank.decyzje_propozycji(conn, okres="2026-11")] == ["prowizja"]
+
+
+def test_zatwierdz_dopasowanie_pozycji_z_decyzja_odmawia(cfg, conn):
+    """Uwaga 11: pozycja z decyzją o propozycji nie przyjmuje dopasowania do faktury."""
+    faktura_id = _dodaj_fakture_sprzedazy(conn, numer="FV/2026/1", pozycje=(("23", "1000.00", "230.00"),))
+    pozycja_id = _pozycja(conn, kwota=Decimal("-1073.00"), opis="PPL 26M11", rachunek=MIKRO)
+    uslugi_bank.odrzuc_propozycje(cfg, conn, pozycja_id, kontekst=_kontekst("odrzucenie przed dopasowaniem"))
+    with pytest.raises(BankError) as wyjatek:
+        uslugi_bank.zatwierdz_dopasowanie(
+            cfg, conn, pozycja_id, faktura_id=faktura_id, typ="sprzedaz", kontekst=_kontekst("dopasowanie po odrzuceniu")
+        )
+    assert wyjatek.value.kod == "bank.propozycja_rozstrzygnieta"
+
+
+# --- cofnięcie decyzji ---
+
+
+def test_cofniecie_usuwa_wplate_utworzona_i_ponowne_zatwierdzenie_daje_dwadziescia(cfg, conn):
+    """Zatwierdzenie 200,00, cofnięcie, ponowne zatwierdzenie 20,00. W ewidencji zostaje wyłącznie
+    wpłata 20,00, nie 200,00 i nie suma obu."""
+    pozycja_id = _pozycja(
+        conn, kwota=Decimal("-314.96"), opis="ZUS składki za 11.2026", rachunek=NRS_CYFRY, data_waluty="2026-12-07"
+    )
+    pierwsze = uslugi_bank.zatwierdz_propozycje(
+        cfg, conn, pozycja_id, kontekst=_kontekst("zdrowotna 200"), okres="2026-11", kwota_zdrowotnej="200,00"
+    )
+    assert pierwsze.wplata_id is not None and pierwsze.dowiazana is False
+    uslugi_bank.cofnij_decyzje_propozycji(cfg, conn, pozycja_id, kontekst=_kontekst("cofnięcie 200"))
+    assert wplaty.lista(conn, rodzaj=wplaty.RODZAJ_SKLADKA_ZDROWOTNA) == []
+    # Konsument odliczenia, nie lista wpłat (uwaga 5a): po cofnięciu suma składki za rok wynosi zero.
+    assert wplaty.suma_zaplacona_do_miesiaca(
+        conn, rodzaj=wplaty.RODZAJ_SKLADKA_ZDROWOTNA, rok=2026, do_miesiaca="2026-11"
+    ) == Decimal("0")
+    assert _liczba_wpisow(conn, "wplata_usunieta") == 1
+    assert _liczba_wpisow(conn, "bank_propozycja_cofnieta") == 1
+    assert bank_reguly.decyzja_pozycji(conn, pozycja_id) is None
+    assert [p.pozycja_id for p in uslugi_bank.nierozliczone_pozycje(conn, "2026-12")] == [pozycja_id]
+    ponowne = uslugi_bank.zatwierdz_propozycje(
+        cfg, conn, pozycja_id, kontekst=_kontekst("zdrowotna 20"), okres="2026-11", kwota_zdrowotnej="20,00"
+    )
+    wiersze = wplaty.lista(conn, rodzaj=wplaty.RODZAJ_SKLADKA_ZDROWOTNA)
+    assert len(wiersze) == 1
+    assert wiersze[0].kwota == Decimal("20.00")
+    assert ponowne.wplata_id == wiersze[0].id
+    # Wpłata ma datę wpłaty z dnia waluty pozycji, więc mieści się w sumie do grudnia, nie do listopada.
+    assert wplaty.suma_zaplacona_do_miesiaca(
+        conn, rodzaj=wplaty.RODZAJ_SKLADKA_ZDROWOTNA, rok=2026, do_miesiaca="2026-12"
+    ) == Decimal("20.00")
+
+
+def _liczba_wpisow(conn: sqlite3.Connection, operacja: str) -> int:
+    return conn.execute("SELECT count(*) FROM dziennik_zdarzen WHERE operacja = ?", (operacja,)).fetchone()[0]
+
+
+def test_cofniecie_dowiazanej_wplaty_recznej_zostawia_wplate_i_odpina_ja(cfg, conn):
+    reczna = wplaty.zapisz(
+        conn,
+        rodzaj=wplaty.RODZAJ_ZALICZKA_PIT,
+        data_wplaty=date(2026, 11, 7),
+        okres="2026-11",
+        kwota=Decimal("1073.00"),
+    )
+    pozycja_id = _pozycja(conn, kwota=Decimal("-1073.00"), opis="PPL 26M11 / NIP 1122003017", rachunek=MIKRO)
+    wynik = uslugi_bank.zatwierdz_propozycje(cfg, conn, pozycja_id, kontekst=_kontekst("dowiązanie"))
+    assert wynik.dowiazana is True
+    uslugi_bank.cofnij_decyzje_propozycji(cfg, conn, pozycja_id, kontekst=_kontekst("cofnięcie dowiązania"))
+    wiersz = conn.execute("SELECT wyciag_pozycja_id, pewnosc_uzgodnienia FROM wplata WHERE id = ?", (reczna,)).fetchone()
+    assert wiersz is not None
+    assert tuple(wiersz) == (None, None)
+    assert bank_reguly.decyzja_pozycji(conn, pozycja_id) is None
+    # Uwaga 5b: pozycja wraca do nierozliczonych, a odpięcie trafia do dziennika.
+    assert [p.pozycja_id for p in uslugi_bank.nierozliczone_pozycje(conn, "2026-11")] == [pozycja_id]
+    assert _liczba_wpisow(conn, "wplata_odpieta_od_wyciagu") == 1
+
+
+def test_wplata_z_decyzja_nie_da_sie_usunac_zwyklym_usunieciem(cfg, conn):
+    """Uwaga 1: `podatki wplata usun` na wpłacie wskazanej przez decyzję odmawia z wyjściem
+    o kodzie, który kieruje do cofnięcia, zamiast wyjścia z SQLite o kluczu obcym."""
+    from eliczydlo.uslugi import podatki as uslugi_podatki
+
+    pozycja_id = _pozycja(
+        conn, kwota=Decimal("-314.96"), opis="ZUS składki za 11.2026", rachunek=NRS_CYFRY, data_waluty="2026-12-07"
+    )
+    wynik = uslugi_bank.zatwierdz_propozycje(
+        cfg, conn, pozycja_id, kontekst=_kontekst("zdrowotna do usunięcia"), okres="2026-11", kwota_zdrowotnej="200,00"
+    )
+    with pytest.raises(NieprawidloweDaneError, match="cofnij") as wyjatek:
+        uslugi_podatki.usun_wplate(cfg, conn, wynik.wplata_id, kontekst=_kontekst("usunięcie wpłaty z decyzją"))
+    assert wyjatek.value.kod == "podatki.wplata_z_decyzji_bankowej"
+    assert [w.id for w in wplaty.lista(conn, rodzaj=wplaty.RODZAJ_SKLADKA_ZDROWOTNA)] == [wynik.wplata_id]
+    assert bank_reguly.decyzja_pozycji(conn, pozycja_id) is not None
+
+
+# --- bramka usunięcia wpłaty: złożone zeznanie i potwierdzenie ---
+
+
+def _zloz(conn: sqlite3.Connection, *, kanal: str, rodzaj: str, okres: str, status: str = "przyjete") -> None:
+    from eliczydlo.zlozenia import model as zlozenia_model
+
+    zlozenia_model.zapisz(
+        conn, kanal=kanal, rodzaj=rodzaj, zlozono="2027-04-20", status=status, zrodlo="recznie", okres=okres
+    )
+
+
+def _usun(cfg: Konfiguracja, conn: sqlite3.Connection, wplata_id: int) -> None:
+    from eliczydlo.uslugi import podatki as uslugi_podatki
+
+    uslugi_podatki.usun_wplate(cfg, conn, wplata_id, kontekst=_kontekst("usunięcie wpłaty"))
+
+
+def _zapisz(
+    cfg: Konfiguracja, conn: sqlite3.Connection, *, rodzaj: str, data_tekst: str, okres: str, kwota_tekst: str
+) -> int:
+    """Zapis przez tę samą usługę co `podatki wplata dodaj` i zatwierdzenie propozycji: tylko tu jest bramka zapisu."""
+    from eliczydlo.uslugi import podatki as uslugi_podatki
+
+    return uslugi_podatki.zapisz_wplate(
+        cfg, conn, kontekst=_kontekst("zapis wpłaty"), rodzaj=rodzaj, data_tekst=data_tekst, okres=okres, kwota_tekst=kwota_tekst
+    )
+
+
+def _id_wplat(conn: sqlite3.Connection, rodzaj: str) -> list[int]:
+    return [w.id for w in wplaty.lista(conn, rodzaj=rodzaj)]
+
+
+def test_usuniecie_zaliczki_przed_zlozeniem_dziala_po_zlozeniu_odmawia(cfg, conn):
+    """HIGH 2: wpłata zaliczki za rok z złożonym PIT-36L nie znika. Przed złożeniem usunięcie
+    działa, po złożeniu odmawia i wpłata zostaje w rejestrze."""
+    przed = wplaty.zapisz(
+        conn, rodzaj=wplaty.RODZAJ_ZALICZKA_PIT, data_wplaty=date(2026, 10, 7), okres="2026-10", kwota=Decimal("1073.00")
+    )
+    po = wplaty.zapisz(
+        conn, rodzaj=wplaty.RODZAJ_ZALICZKA_PIT, data_wplaty=date(2026, 11, 7), okres="2026-11", kwota=Decimal("1073.00")
+    )
+    _usun(cfg, conn, przed)
+    assert przed not in _id_wplat(conn, wplaty.RODZAJ_ZALICZKA_PIT)
+
+    _zloz(conn, kanal="edeklaracje", rodzaj="PIT-36L", okres="2026")
+    with pytest.raises(NieprawidloweDaneError) as wyjatek:
+        _usun(cfg, conn, po)
+    assert wyjatek.value.kod == "podatki.wplata_zlozone_zeznanie"
+    assert po in _id_wplat(conn, wplaty.RODZAJ_ZALICZKA_PIT)
+
+
+def test_cofniecie_zatwierdzonej_zaliczki_po_zlozeniu_odmawia_i_zostawia_decyzje(cfg, conn):
+    """HIGH 2, ścieżka cofnięcia: przed złożeniem cofnięcie działa. Po złożeniu PIT-36L odmowa, a
+    decyzja i wpłata zostają (odmowa wewnątrz transakcji cofa też kasowanie decyzji)."""
+    pozycja_id = _pozycja(conn, kwota=Decimal("-1073.00"), opis="PPL 26M11 / NIP 1122003017", rachunek=MIKRO)
+    pierwsze = uslugi_bank.zatwierdz_propozycje(cfg, conn, pozycja_id, kontekst=_kontekst("przed złożeniem"))
+    assert pierwsze.wplata_id is not None
+    uslugi_bank.cofnij_decyzje_propozycji(cfg, conn, pozycja_id, kontekst=_kontekst("cofnięcie przed złożeniem"))
+    assert bank_reguly.decyzja_pozycji(conn, pozycja_id) is None
+    assert _id_wplat(conn, wplaty.RODZAJ_ZALICZKA_PIT) == []
+
+    ponowne = uslugi_bank.zatwierdz_propozycje(cfg, conn, pozycja_id, kontekst=_kontekst("ponowne zatwierdzenie"))
+    _zloz(conn, kanal="edeklaracje", rodzaj="PIT-36L", okres="2026")
+    with pytest.raises(NieprawidloweDaneError) as wyjatek:
+        uslugi_bank.cofnij_decyzje_propozycji(cfg, conn, pozycja_id, kontekst=_kontekst("cofnięcie po złożeniu"))
+    assert wyjatek.value.kod == "podatki.wplata_zlozone_zeznanie"
+    assert bank_reguly.decyzja_pozycji(conn, pozycja_id) is not None
+    assert _id_wplat(conn, wplaty.RODZAJ_ZALICZKA_PIT) == [ponowne.wplata_id]
+
+
+def test_cofniecie_dowiazanej_wplaty_po_zlozeniu_dziala_bo_wplata_zostaje(cfg, conn):
+    """Odpinanie nie zmienia sum wpłat (wpłata zostaje z tą samą kwotą, okresem i datą),
+    więc bramka go nie blokuje. Decyzja dla dowiązanej wpłaty: wpłata zostaje, pozycja wraca."""
+    reczna = wplaty.zapisz(
+        conn, rodzaj=wplaty.RODZAJ_ZALICZKA_PIT, data_wplaty=date(2026, 11, 7), okres="2026-11", kwota=Decimal("1073.00")
+    )
+    pozycja_id = _pozycja(conn, kwota=Decimal("-1073.00"), opis="PPL 26M11 / NIP 1122003017", rachunek=MIKRO)
+    assert uslugi_bank.zatwierdz_propozycje(cfg, conn, pozycja_id, kontekst=_kontekst("dowiązanie")).wplata_id == reczna
+    _zloz(conn, kanal="edeklaracje", rodzaj="PIT-36L", okres="2026")
+    uslugi_bank.cofnij_decyzje_propozycji(cfg, conn, pozycja_id, kontekst=_kontekst("odpięcie po złożeniu"))
+    assert bank_reguly.decyzja_pozycji(conn, pozycja_id) is None
+    assert _id_wplat(conn, wplaty.RODZAJ_ZALICZKA_PIT) == [reczna]
+    assert conn.execute("SELECT wyciag_pozycja_id FROM wplata WHERE id = ?", (reczna,)).fetchone()[0] is None
+
+
+def test_skladka_zdrowotna_liczy_sie_w_roku_daty_wplaty_nie_okresu(cfg, conn):
+    """P1 (doradca): składka odlicza się kasowo w roku daty wpłaty. Składka za 2026-12 zapłacona
+    2027-01-15 nie należy do zeznania za 2026, tylko za 2027."""
+    _zloz(conn, kanal="edeklaracje", rodzaj="PIT-36L", okres="2026")
+    w_2027 = wplaty.zapisz(
+        conn, rodzaj=wplaty.RODZAJ_SKLADKA_ZDROWOTNA, data_wplaty=date(2027, 1, 15), okres="2026-12", kwota=Decimal("200.00")
+    )
+    _usun(cfg, conn, w_2027)
+    assert w_2027 not in _id_wplat(conn, wplaty.RODZAJ_SKLADKA_ZDROWOTNA)
+
+    _zloz(conn, kanal="edeklaracje", rodzaj="PIT-36L", okres="2027")
+    po = wplaty.zapisz(
+        conn, rodzaj=wplaty.RODZAJ_SKLADKA_ZDROWOTNA, data_wplaty=date(2027, 2, 10), okres="2027-01", kwota=Decimal("200.00")
+    )
+    with pytest.raises(NieprawidloweDaneError) as wyjatek:
+        _usun(cfg, conn, po)
+    assert wyjatek.value.kod == "podatki.wplata_zlozone_zeznanie"
+
+
+def test_zeznanie_pit36_skalowe_blokuje_zaliczke_i_wymaga_okresu_rocznego(cfg, conn):
+    """PIT-36 (forma skalowa) liczy zaliczki jak PIT-36L: jego złożenie blokuje zaliczkę za rok.
+    Okres miesięczny przy PIT-36 odmawia, jak przy PIT-36L."""
+    wplata_id = wplaty.zapisz(
+        conn, rodzaj=wplaty.RODZAJ_ZALICZKA_PIT, data_wplaty=date(2026, 11, 7), okres="2026-11", kwota=Decimal("1073.00")
+    )
+    with pytest.raises(NieprawidloweDaneError) as odmowa:
+        _zloz(conn, kanal="edeklaracje", rodzaj="PIT-36", okres="2026-11")
+    assert odmowa.value.kod == "zlozenia.zle_dane"
+    _zloz(conn, kanal="edeklaracje", rodzaj="PIT-36", okres="2026")
+    with pytest.raises(NieprawidloweDaneError) as wyjatek:
+        _usun(cfg, conn, wplata_id)
+    assert wyjatek.value.kod == "podatki.wplata_zlozone_zeznanie"
+
+
+def test_zlozenie_odrzucone_nie_blokuje_usuniecia(cfg, conn):
+    wplata_id = wplaty.zapisz(
+        conn, rodzaj=wplaty.RODZAJ_ZALICZKA_PIT, data_wplaty=date(2026, 11, 7), okres="2026-11", kwota=Decimal("1073.00")
+    )
+    _zloz(conn, kanal="edeklaracje", rodzaj="PIT-36L", okres="2026", status="odrzucone")
+    _usun(cfg, conn, wplata_id)
+    assert wplata_id not in _id_wplat(conn, wplaty.RODZAJ_ZALICZKA_PIT)
+
+
+def test_zamkniety_miesiac_nie_blokuje_usuniecia_ani_zapisu_wplaty(cfg, conn):
+    """Wpłata jest zdarzeniem kasowym, a nie zapisem księgi. Zamknięcie miesiąca KPiR, zarówno
+    okresu, jak i miesiąca daty wpłaty, nie blokuje usunięcia ani zapisu, dopóki nie ma złożonego zeznania."""
+    conn.execute("INSERT INTO zamkniecie_miesiaca (okres) VALUES ('2026-11'), ('2026-12')")
+    vat = wplaty.zapisz(
+        conn, rodzaj=wplaty.RODZAJ_VAT, data_wplaty=date(2026, 12, 20), okres="2026-11", kwota=Decimal("500.00")
+    )
+    _usun(cfg, conn, vat)
+    assert vat not in _id_wplat(conn, wplaty.RODZAJ_VAT)
+    skladka = _zapisz(
+        cfg, conn, rodzaj=wplaty.RODZAJ_SKLADKA_ZDROWOTNA, data_tekst="2026-12-07", okres="2026-11", kwota_tekst="200,00"
+    )
+    _usun(cfg, conn, skladka)
+    assert skladka not in _id_wplat(conn, wplaty.RODZAJ_SKLADKA_ZDROWOTNA)
+
+
+def test_zapis_skladki_do_zlozonego_pit36l_odmawia_a_rok_nastepny_dziala(cfg, conn):
+    """Zapis jest symetryczny z usunięciem: wpłata wchodząca do złożonego zeznania nie powstaje.
+    Składka zapłacona w stycznii następnego roku wchodzi do zeznania tego roku."""
+    _zloz(conn, kanal="edeklaracje", rodzaj="PIT-36L", okres="2026")
+    with pytest.raises(NieprawidloweDaneError) as wyjatek:
+        _zapisz(
+            cfg, conn, rodzaj=wplaty.RODZAJ_SKLADKA_ZDROWOTNA, data_tekst="2026-05-10", okres="2026-04", kwota_tekst="200,00"
+        )
+    assert wyjatek.value.kod == "podatki.wplata_zlozone_zeznanie"
+    assert "PIT-36L za 2026" in str(wyjatek.value)
+    assert _id_wplat(conn, wplaty.RODZAJ_SKLADKA_ZDROWOTNA) == []
+    w_2027 = _zapisz(
+        cfg, conn, rodzaj=wplaty.RODZAJ_SKLADKA_ZDROWOTNA, data_tekst="2027-01-15", okres="2026-12", kwota_tekst="200,00"
+    )
+    assert _id_wplat(conn, wplaty.RODZAJ_SKLADKA_ZDROWOTNA) == [w_2027]
+
+
+def test_zeznanie_pit28_blokuje_zaliczke_pit_przy_usunieciu_i_zapisie(cfg, conn):
+    """PIT-28 (ryczałt) rozlicza zaliczki PIT per okres, więc jego złożenie blokuje wpłatę za rok
+    w obu kierunkach: usunięcie istniejącej i zapis nowej."""
+    wplata_id = wplaty.zapisz(
+        conn, rodzaj=wplaty.RODZAJ_ZALICZKA_PIT, data_wplaty=date(2026, 11, 7), okres="2026-11", kwota=Decimal("1073.00")
+    )
+    _zloz(conn, kanal="edeklaracje", rodzaj="PIT-28", okres="2026")
+    with pytest.raises(NieprawidloweDaneError) as usuniecie:
+        _usun(cfg, conn, wplata_id)
+    assert usuniecie.value.kod == "podatki.wplata_zlozone_zeznanie"
+    assert "PIT-28 za 2026" in str(usuniecie.value)
+    with pytest.raises(NieprawidloweDaneError) as zapis:
+        _zapisz(cfg, conn, rodzaj=wplaty.RODZAJ_ZALICZKA_PIT, data_tekst="2026-12-07", okres="2026-12", kwota_tekst="1073,00")
+    assert zapis.value.kod == "podatki.wplata_zlozone_zeznanie"
+    assert _id_wplat(conn, wplaty.RODZAJ_ZALICZKA_PIT) == [wplata_id]
+
+
+def test_skladka_przy_zlozonym_pit36_skalowym_da_sie_usunac(cfg, conn):
+    """Zeznanie skalowe PIT-36 nie odlicza składki zdrowotnej, więc jego złożenie nie blokuje składki.
+    Blokuje ją wyłącznie PIT-36L."""
+    wplata_id = wplaty.zapisz(
+        conn, rodzaj=wplaty.RODZAJ_SKLADKA_ZDROWOTNA, data_wplaty=date(2026, 3, 10), okres="2026-02", kwota=Decimal("200.00")
+    )
+    _zloz(conn, kanal="edeklaracje", rodzaj="PIT-36", okres="2026")
+    _usun(cfg, conn, wplata_id)
+    assert wplata_id not in _id_wplat(conn, wplaty.RODZAJ_SKLADKA_ZDROWOTNA)
+
+
+def test_zaliczka_cit_wchodzi_do_cit8_za_rok_poczatku_okresu_obrotowego(cfg, conn):
+    """Zaliczka CIT liczy się per okres do ewidencji CIT-8 za rok początku okresu obrotowego. CIT-8 za
+    poprzedni rok nie blokuje zaliczki bieżącego roku."""
+    from eliczydlo.ksiegi import model as ksiegi_model
+
+    ksiegi_model.otworz_okres(conn, nazwa="2026", data_od=date(2026, 1, 1), data_do=date(2026, 12, 31))
+    _zloz(conn, kanal="edeklaracje", rodzaj="CIT-8", okres="2025")
+    zaliczka = _zapisz(
+        cfg, conn, rodzaj=wplaty.RODZAJ_ZALICZKA_CIT, data_tekst="2026-12-05", okres="2026-11", kwota_tekst="500,00"
+    )
+    _usun(cfg, conn, zaliczka)
+    assert zaliczka not in _id_wplat(conn, wplaty.RODZAJ_ZALICZKA_CIT)
+
+
+def test_zaliczka_cit_do_zlozonego_cit8_odmawia_usuniecia_i_zapisu(cfg, conn):
+    from eliczydlo.ksiegi import model as ksiegi_model
+
+    ksiegi_model.otworz_okres(conn, nazwa="2026", data_od=date(2026, 1, 1), data_do=date(2026, 12, 31))
+    zaliczka = wplaty.zapisz(
+        conn, rodzaj=wplaty.RODZAJ_ZALICZKA_CIT, data_wplaty=date(2026, 12, 5), okres="2026-11", kwota=Decimal("500.00")
+    )
+    _zloz(conn, kanal="edeklaracje", rodzaj="CIT-8", okres="2026")
+    with pytest.raises(NieprawidloweDaneError) as usuniecie:
+        _usun(cfg, conn, zaliczka)
+    assert usuniecie.value.kod == "podatki.wplata_zlozone_zeznanie"
+    assert "CIT-8 za 2026" in str(usuniecie.value)
+    with pytest.raises(NieprawidloweDaneError) as zapis:
+        _zapisz(cfg, conn, rodzaj=wplaty.RODZAJ_ZALICZKA_CIT, data_tekst="2026-12-06", okres="2026-10", kwota_tekst="450,00")
+    assert zapis.value.kod == "podatki.wplata_zlozone_zeznanie"
+    assert _id_wplat(conn, wplaty.RODZAJ_ZALICZKA_CIT) == [zaliczka]
+
+
+def test_wplata_z_dolaczonym_potwierdzeniem_odmawia_usuniecia_bez_zeznania(cfg, conn):
+    """Potwierdzenie przelewu jest dowodem zapłaty. Usunięcie odmawia nawet bez złożonego zeznania,
+    a powiązanie dokumentu z wpłatą liczy się tak samo jak plik przy zapisie."""
+    from eliczydlo.dokumenty import model as dokumenty_model
+
+    wplata_id = wplaty.zapisz(
+        conn, rodzaj=wplaty.RODZAJ_ZALICZKA_PIT, data_wplaty=date(2026, 11, 7), okres="2026-11", kwota=Decimal("1073.00")
+    )
+    dokument_id = dokumenty_model.zapisz_dokument(
+        conn, rodzaj="inny", sciezka="przelew.pdf", zrodlo="recznie", hash_sha256="h-przelew", rozmiar_bajtow=3
+    )
+    dokumenty_model.powiaz_z_encja(conn, dokument_id, encja_typ="wplata", encja_id=wplata_id)
+    with pytest.raises(NieprawidloweDaneError) as wyjatek:
+        _usun(cfg, conn, wplata_id)
+    assert wyjatek.value.kod == "podatki.wplata_z_potwierdzeniem"
+    assert wplata_id in _id_wplat(conn, wplaty.RODZAJ_ZALICZKA_PIT)
+
+
+def test_skladka_po_zlozeniu_dra_da_sie_usunac_bo_dra_nie_czyta_wplat(cfg, conn):
+    """Decyzja (doradca P2): DRA deklaruje należne składki, nie czyta wpłat. Bramka jej nie sprawdza,
+    bo odmowa zostawiłaby błędną wpłatę bez wyjścia. Złożenie DRA nie blokuje."""
+    _zloz(conn, kanal="zus_dra", rodzaj="ZUS DRA", okres="2026-11")
+    wplata_id = wplaty.zapisz(
+        conn, rodzaj=wplaty.RODZAJ_SKLADKA_ZDROWOTNA, data_wplaty=date(2026, 12, 7), okres="2026-11", kwota=Decimal("200.00")
+    )
+    _usun(cfg, conn, wplata_id)
+    assert wplata_id not in _id_wplat(conn, wplaty.RODZAJ_SKLADKA_ZDROWOTNA)
+
+
+def test_cofniecie_odrzucenia_wraca_pozycje_do_nierozliczonych_z_dziennikiem(cfg, conn):
+    pozycja_id = _pozycja(conn, kwota=Decimal("-1073.00"), opis="PPL 26M11", rachunek=MIKRO)
+    uslugi_bank.odrzuc_propozycje(cfg, conn, pozycja_id, kontekst=_kontekst("odrzucenie do cofnięcia"))
+    assert uslugi_bank.nierozliczone_pozycje(conn, "2026-11") == ()
+    uslugi_bank.cofnij_decyzje_propozycji(cfg, conn, pozycja_id, kontekst=_kontekst("cofnięcie odrzucenia"))
+    assert [p.pozycja_id for p in uslugi_bank.nierozliczone_pozycje(conn, "2026-11")] == [pozycja_id]
+    assert len(bank_reguly.propozycje(cfg, conn)) == 1
+    wpisy = conn.execute(
+        "SELECT COUNT(*) FROM dziennik_zdarzen WHERE operacja = 'bank_propozycja_cofnieta'"
+    ).fetchone()[0]
+    assert wpisy == 1
+
+
+def test_cofniecie_bez_decyzji_odmawia(cfg, conn):
+    pozycja_id = _pozycja(conn, kwota=Decimal("-1073.00"), opis="PPL 26M11", rachunek=MIKRO)
+    with pytest.raises(BankError) as wyjatek:
+        uslugi_bank.cofnij_decyzje_propozycji(cfg, conn, pozycja_id, kontekst=_kontekst("brak decyzji"))
+    assert wyjatek.value.kod == "bank.brak_decyzji"

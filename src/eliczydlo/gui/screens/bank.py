@@ -58,13 +58,17 @@ tego ekranu."""
 
 from __future__ import annotations
 
+import re
+
 from PySide6.QtWidgets import (
     QButtonGroup,
+    QComboBox,
     QDialog,
     QDialogButtonBox,
     QHBoxLayout,
     QHeaderView,
     QLabel,
+    QInputDialog,
     QLineEdit,
     QMessageBox,
     QPushButton,
@@ -76,6 +80,8 @@ from PySide6.QtWidgets import (
 )
 
 from eliczydlo.bank.dopasowanie import PozycjaNierozliczona, WierszDoPrzejrzenia
+from eliczydlo.bank.reguly import PropozycjaWpisu, Regula
+from eliczydlo.bank.salda import RozjazdSalda
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core.kwoty import formatuj_kwote
 from eliczydlo.gui import polecenia
@@ -89,7 +95,7 @@ from eliczydlo.gui.powloka import (
     zastosuj_wyglad_tabeli,
 )
 from eliczydlo.gui.watek_bazy import WatekBazy
-from eliczydlo.uslugi.bank import WynikDopasowania
+from eliczydlo.uslugi.bank import DecyzjaPropozycji, WynikDopasowania, WynikZatwierdzeniaPropozycji
 from eliczydlo.uslugi.ksiegi_dokumenty import WynikDomkniecia, prowadzi_ksiegi_handlowe
 from eliczydlo.uslugi.rozliczenie import Problem, StanRozliczenia
 
@@ -98,10 +104,184 @@ _POL_NIEROZLICZONE = "bank_nierozliczone"
 _POL_DOPASUJ = "bank_dopasuj"
 _POL_ROZSTRZYGNIJ = "bank_rozstrzygnij"
 _POL_DOMKNIJ = "bank_domknij_rozrachunki"
+_POL_PROPOZYCJE = "bank_propozycje"
+_POL_ZATWIERDZ = "bank_zatwierdz_propozycje"
+_POL_ODRZUC = "bank_odrzucz_propozycje"
+_POL_DECYZJE = "bank_decyzje_propozycji"
+_POL_COFNIJ = "bank_cofnij_decyzje_propozycji"
+_POL_SALDA = "bank_salda"
+_POL_ROZSTRZYGNIJ_SALDA = "bank_rozstrzygnij_salde"
+_POL_REGULY = "bank_reguly"
+_POL_REGULA_DODAJ = "bank_regula_dodaj"
+_POL_REGULA_USUN = "bank_regula_usun"
 
 _KOLUMNY_PROBLEMOW = ("Priorytet", "Nr dokumentu", "Problem", "Działanie")
 _KOLUMNY_NIEROZLICZONE = ("Data waluty", "Kwota", "Opis")
 _KOLUMNY_DO_PRZEJRZENIA = ("Kwota", "Opis", "Podpowiedź programu")
+_KOLUMNY_PROPOZYCJI = ("Data", "Kwota", "Opis", "Propozycja")
+_KOLUMNY_DECYZJI = ("Data", "Kwota", "Opis", "Decyzja", "Wpłata")
+_KOLUMNY_REGUL = ("Wzorzec", "Rodzaj", "Etykieta")
+_KOLUMNY_SALD = ("Wyciąg", "Rachunek", "Różnica")
+_RODZAJE_WPLAT_DLG = ("", "zaliczka_pit", "vat", "zaliczka_cit", "skladka_zdrowotna")
+_RODZAJE_REGUL_DLG = ("prowizja", "podatek", "zus")
+
+
+def _etykieta_propozycji(p: PropozycjaWpisu) -> str:
+    okres = p.okres if p.okres is not None else "okres nieznany"
+    rodzaj = p.rodzaj_wplaty if p.rodzaj_wplaty is not None else "rodzaj wpłaty do wyboru"
+    return f"{p.rodzaj}, {okres}, {rodzaj}"
+
+
+def _etykieta_decyzji(d: DecyzjaPropozycji) -> str:
+    if d.decyzja == "odrzucona":
+        return "odrzucona"
+    return f"zatwierdzona: {d.rodzaj_wplaty or 'bez rodzaju'}, okres {d.okres or 'nieznany'}"
+
+
+def _etykieta_wplaty_decyzji(d: DecyzjaPropozycji) -> str:
+    if d.wplata_id is None:
+        return "brak wpłaty"
+    return f"wpłata {d.wplata_id} ({'utworzona' if d.wplata_utworzona else 'dowiązana'})"
+
+
+class _DialogZatwierdzeniaPropozycji(QDialog):
+    """Zatwierdzenie propozycji wpisu: pokaż twardą cechę i kwotę, pozwól
+    POPRAWIĆ okres/rodzaj wpłaty/datę, gdy tytuł był niejednoznaczny. Bez
+    poprawiania właściciel nie da się oszukać — pole puste znaczy „z
+    propozycji", a program i tak odmówi zapisu wpłaty bez okresu."""
+
+    def __init__(self, propozycja: PropozycjaWpisu, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self.setWindowTitle(f"Zatwierdź propozycję #{propozycja.pozycja_id}")
+
+        opis = QLabel(
+            f"{propozycja.rodzaj} — {propozycja.kwota} zł z {propozycja.data_wplaty}\n"
+            f"Tytuł: {propozycja.opis}"
+        )
+        opis.setWordWrap(True)
+        etykieta = QLabel(propozycja.uzasadnienie)
+        etykieta.setWordWrap(True)
+
+        etykieta_rodzaj = QLabel("Rodzaj wpłaty („z propozycji” = bez korekty):")
+        self._rodzaj = QComboBox()
+        for r in _RODZAJE_WPLAT_DLG:
+            self._rodzaj.addItem(r or "z propozycji")
+
+        etykieta_okres = QLabel("Okres wpłaty RRRR-MM (pusty = z propozycji):")
+        self._okres = QLineEdit(propozycja.okres or "")
+
+        etykieta_data = QLabel("Data wpłaty RRRR-MM-DD (pusta = z propozycji):")
+        self._data = QLineEdit(propozycja.data_wplaty)
+
+        # Prowizja tylko klasyfikuje: nie tworzy wpłaty, więc korekty są ukryte.
+        self._prowizja = propozycja.rodzaj == "prowizja"
+        etykieta_prowizja = QLabel(
+            "Zatwierdzenie zapisze tylko klasyfikację prowizji: nie tworzy wpłaty ani wpisu w KPiR."
+        )
+        etykieta_prowizja.setWordWrap(True)
+        etykieta_prowizja.setVisible(self._prowizja)
+        for korekta in (etykieta_rodzaj, self._rodzaj, etykieta_okres, self._okres, etykieta_data, self._data):
+            korekta.setVisible(not self._prowizja)
+
+        # Przelew ZUS: składka zdrowotna z tego przelewu, bez wartości domyślnej.
+        zus = propozycja.rodzaj == "zus"
+        etykieta_kwota = QLabel(
+            "Składka zdrowotna z tego przelewu (wymagana; przelew może obejmować też składki "
+            "społeczne):"
+        )
+        etykieta_kwota.setWordWrap(True)
+        self._kwota_zdrowotnej = QLineEdit("")
+        self._kwota_zdrowotnej.setPlaceholderText("np. 314,96")
+        etykieta_kwota.setVisible(zus)
+        self._kwota_zdrowotnej.setVisible(zus)
+
+        przyciski = QDialogButtonBox(
+            QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel
+        )
+        przyciski.accepted.connect(self._sprobuj_zaakceptowac)
+        przyciski.rejected.connect(self.reject)
+
+        uklad = QVBoxLayout(self)
+        uklad.addWidget(opis)
+        uklad.addWidget(etykieta)
+        uklad.addWidget(etykieta_rodzaj)
+        uklad.addWidget(self._rodzaj)
+        uklad.addWidget(etykieta_okres)
+        uklad.addWidget(self._okres)
+        uklad.addWidget(etykieta_data)
+        uklad.addWidget(self._data)
+        uklad.addWidget(etykieta_prowizja)
+        uklad.addWidget(etykieta_kwota)
+        uklad.addWidget(self._kwota_zdrowotnej)
+        uklad.addWidget(przyciski)
+
+    def _sprobuj_zaakceptowac(self) -> None:
+        okres = self._okres.text().strip()
+        if okres and not re.fullmatch(r"\d{4}-\d{2}", okres):
+            QMessageBox.warning(self, "Nieprawidłowy okres", "Okres wpisz jako RRRR-MM albo zostaw pusty.")
+            return
+        data = self._data.text().strip()
+        if data and not re.fullmatch(r"\d{4}-\d{2}-\d{2}", data):
+            QMessageBox.warning(self, "Nieprawidłowa data", "Datę wpisz jako RRRR-MM-DD albo zostaw pustą.")
+            return
+        self.accept()
+
+    def korekty(self) -> dict[str, str | None]:
+        if self._prowizja:
+            return {"rodzaj_wplaty": None, "okres": None, "data_wplaty": None, "kwota_zdrowotnej": None}
+        rodzaj = self._rodzaj.currentText()
+        return {
+            "rodzaj_wplaty": None if rodzaj == "z propozycji" else rodzaj,
+            "okres": self._okres.text().strip() or None,
+            "data_wplaty": self._data.text().strip() or None,
+            "kwota_zdrowotnej": self._kwota_zdrowotnej.text().strip() or None,
+        }
+
+
+class _DialogRegulyTytulu(QDialog):
+    """Dodanie reguły tytułu: znormalizowany fragment tytułu → rodzaj
+    propozycji. Wzorzec jest wymagany; etykieta może zostać pusta."""
+
+    def __init__(self, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self.setWindowTitle("Dodaj regułę tytułu")
+
+        etykieta_wzorca = QLabel("Wzorzec — fragment tytułu przelewu (bez wielkości liter):")
+        self._wzorzec = QLineEdit()
+        etykieta_rodzaju = QLabel("Rodzaj propozycji:")
+        self._rodzaj = QComboBox()
+        for r in _RODZAJE_REGUL_DLG:
+            self._rodzaj.addItem(r)
+        etykieta_nazwy = QLabel("Etykieta (opcjonalna):")
+        self._etykieta = QLineEdit()
+
+        przyciski = QDialogButtonBox(
+            QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel
+        )
+        przyciski.accepted.connect(self._sprobuj_zaakceptowac)
+        przyciski.rejected.connect(self.reject)
+
+        uklad = QVBoxLayout(self)
+        uklad.addWidget(etykieta_wzorca)
+        uklad.addWidget(self._wzorzec)
+        uklad.addWidget(etykieta_rodzaju)
+        uklad.addWidget(self._rodzaj)
+        uklad.addWidget(etykieta_nazwy)
+        uklad.addWidget(self._etykieta)
+        uklad.addWidget(przyciski)
+
+    def _sprobuj_zaakceptowac(self) -> None:
+        if not self._wzorzec.text().strip():
+            QMessageBox.warning(self, "Brak wzorca", "Podaj fragment tytułu przelewu.")
+            return
+        self.accept()
+
+    def wartosci(self) -> tuple[str, str, str]:
+        return (
+            self._wzorzec.text().strip(),
+            self._rodzaj.currentText(),
+            self._etykieta.text().strip(),
+        )
 
 
 def _opis_kandydata(wiersz: WierszDoPrzejrzenia) -> str:
@@ -224,6 +404,10 @@ class EkranBank(QWidget):
         self._stan: StanRozliczenia | None = None
         self._do_przejrzenia: tuple[WierszDoPrzejrzenia, ...] = ()
         self._pozycja_w_trakcie_rozstrzygania: int | None = None
+        self._propozycje: tuple[PropozycjaWpisu, ...] = ()
+        self._decyzje: tuple[DecyzjaPropozycji, ...] = ()
+        self._rozjazdy: tuple[RozjazdSalda, ...] = ()
+        self._reguly: tuple[Regula, ...] = ()
 
         # `naglowek_ekranu` (rola `tytul-ekranu`) zamiast
         # gołego `QLabel` + `<h2>` — stopień/grubość/kolor mają brać się
@@ -326,6 +510,118 @@ class EkranBank(QWidget):
         pasek_do_przejrzenia.addStretch()
         karta_do_przejrzenia.uklad.addLayout(pasek_do_przejrzenia)
 
+        # ---: propozycje wpisów (pozycje bez faktury, migracja 0059) ---
+        self._tabela_propozycji = QTableWidget(0, len(_KOLUMNY_PROPOZYCJI))
+        self._tabela_propozycji.setHorizontalHeaderLabels(_KOLUMNY_PROPOZYCJI)
+        zastosuj_wyglad_tabeli(self._tabela_propozycji)
+        naglowek_propozycji = self._tabela_propozycji.horizontalHeader()
+        naglowek_propozycji.setSectionResizeMode(0, QHeaderView.ResizeMode.ResizeToContents)
+        naglowek_propozycji.setSectionResizeMode(1, QHeaderView.ResizeMode.ResizeToContents)
+        naglowek_propozycji.setSectionResizeMode(2, QHeaderView.ResizeMode.Stretch)
+        naglowek_propozycji.setSectionResizeMode(3, QHeaderView.ResizeMode.Stretch)
+        self._tabela_propozycji.selectionModel().selectionChanged.connect(
+            self._selekcja_propozycji_zmieniona
+        )
+
+        self._przycisk_zatwierdz = QPushButton("Zatwierdź…")
+        self._przycisk_zatwierdz.setEnabled(False)
+        self._przycisk_zatwierdz.clicked.connect(self._zatwierdz)
+        self._przycisk_odrzucz = QPushButton("Odrzuć")
+        self._przycisk_odrzucz.setEnabled(False)
+        self._przycisk_odrzucz.clicked.connect(self._odrzucz)
+
+        self._etykieta_propozycji = QLabel(
+            "Pozycje bez faktury rozpoznane po mikrorachunku podatkowym, rachunku "
+            "składkowym albo regule tytułu. Program niczego nie księguje sam — "
+            "zatwierdzenie tworzy wpłatę, odrzucenie zdejmuje pozycję z listy."
+        )
+        self._etykieta_propozycji.setWordWrap(True)
+
+        karta_propozycji = Karta("Propozycje wpisów (pozycje bez faktury)")
+        karta_propozycji.dodaj(self._etykieta_propozycji)
+        karta_propozycji.dodaj(self._tabela_propozycji)
+        pasek_propozycji = QHBoxLayout()
+        pasek_propozycji.addWidget(self._przycisk_zatwierdz)
+        pasek_propozycji.addWidget(self._przycisk_odrzucz)
+        pasek_propozycji.addStretch()
+        karta_propozycji.uklad.addLayout(pasek_propozycji)
+
+        # ---: rozstrzygnięte propozycje (do cofnięcia) ---
+        self._tabela_decyzji = QTableWidget(0, len(_KOLUMNY_DECYZJI))
+        self._tabela_decyzji.setHorizontalHeaderLabels(_KOLUMNY_DECYZJI)
+        zastosuj_wyglad_tabeli(self._tabela_decyzji)
+        naglowek_decyzji = self._tabela_decyzji.horizontalHeader()
+        naglowek_decyzji.setSectionResizeMode(0, QHeaderView.ResizeMode.ResizeToContents)
+        naglowek_decyzji.setSectionResizeMode(1, QHeaderView.ResizeMode.ResizeToContents)
+        naglowek_decyzji.setSectionResizeMode(2, QHeaderView.ResizeMode.Stretch)
+        naglowek_decyzji.setSectionResizeMode(3, QHeaderView.ResizeMode.Stretch)
+        naglowek_decyzji.setSectionResizeMode(4, QHeaderView.ResizeMode.Stretch)
+        self._tabela_decyzji.selectionModel().selectionChanged.connect(
+            self._selekcja_decyzji_zmieniona
+        )
+        self._przycisk_cofnij = QPushButton("Cofnij decyzję…")
+        self._przycisk_cofnij.setEnabled(False)
+        self._przycisk_cofnij.clicked.connect(self._cofnij)
+
+        karta_decyzji = Karta("Rozstrzygnięte propozycje wpisów")
+        karta_decyzji.dodaj(self._tabela_decyzji)
+        pasek_decyzji = QHBoxLayout()
+        pasek_decyzji.addWidget(self._przycisk_cofnij)
+        pasek_decyzji.addStretch()
+        karta_decyzji.uklad.addLayout(pasek_decyzji)
+
+        # ---: reguły tytułów ---
+        self._tabela_regul = QTableWidget(0, len(_KOLUMNY_REGUL))
+        self._tabela_regul.setHorizontalHeaderLabels(_KOLUMNY_REGUL)
+        zastosuj_wyglad_tabeli(self._tabela_regul)
+        naglowek_regul = self._tabela_regul.horizontalHeader()
+        naglowek_regul.setSectionResizeMode(0, QHeaderView.ResizeMode.Stretch)
+        naglowek_regul.setSectionResizeMode(1, QHeaderView.ResizeMode.ResizeToContents)
+        naglowek_regul.setSectionResizeMode(2, QHeaderView.ResizeMode.Stretch)
+        self._tabela_regul.selectionModel().selectionChanged.connect(
+            self._selekcja_regul_zmieniona
+        )
+
+        self._przycisk_dodaj_regule = QPushButton("Dodaj regułę…")
+        self._przycisk_dodaj_regule.clicked.connect(self._dodaj_regule)
+        self._przycisk_usun_regule = QPushButton("Usuń")
+        self._przycisk_usun_regule.setEnabled(False)
+        self._przycisk_usun_regule.clicked.connect(self._usun_regule)
+
+        karta_regul = Karta("Reguły tytułów (pozycje bez faktury)")
+        karta_regul.dodaj(self._tabela_regul)
+        pasek_regul = QHBoxLayout()
+        pasek_regul.addWidget(self._przycisk_dodaj_regule)
+        pasek_regul.addWidget(self._przycisk_usun_regule)
+        pasek_regul.addStretch()
+        karta_regul.uklad.addLayout(pasek_regul)
+
+        # ---: rozjazdy sald wyciągów ---
+        self._tabela_sald = QTableWidget(0, len(_KOLUMNY_SALD))
+        self._tabela_sald.setHorizontalHeaderLabels(_KOLUMNY_SALD)
+        zastosuj_wyglad_tabeli(self._tabela_sald)
+        self._tabela_sald.setSelectionMode(QTableWidget.SelectionMode.SingleSelection)
+        self._tabela_sald.setSelectionBehavior(QTableWidget.SelectionBehavior.SelectRows)
+        self._tabela_sald.itemSelectionChanged.connect(self._selekcja_sald_zmieniona)
+        self._przycisk_rozstrzygnij_salda = QPushButton("Rozstrzygnij…")
+        self._przycisk_rozstrzygnij_salda.setEnabled(False)
+        self._przycisk_rozstrzygnij_salda.clicked.connect(self._rozstrzygnij_salde)
+        naglowek_sald = self._tabela_sald.horizontalHeader()
+        naglowek_sald.setSectionResizeMode(0, QHeaderView.ResizeMode.ResizeToContents)
+        naglowek_sald.setSectionResizeMode(1, QHeaderView.ResizeMode.ResizeToContents)
+        naglowek_sald.setSectionResizeMode(2, QHeaderView.ResizeMode.Stretch)
+
+        self._etykieta_sald = QLabel("Salda zgodne — albo wyciągi bez sald (CSV).")
+        self._etykieta_sald.setWordWrap(True)
+
+        karta_sald = Karta("Salda wyciągów (rozjazdy)")
+        karta_sald.dodaj(self._tabela_sald)
+        karta_sald.dodaj(self._etykieta_sald)
+        pasek_sald = QHBoxLayout()
+        pasek_sald.addWidget(self._przycisk_rozstrzygnij_salda)
+        pasek_sald.addStretch()
+        karta_sald.uklad.addLayout(pasek_sald)
+
         # --- stan 3: pusto, dopóki właściciel nie poda okresu i nie
         # kliknie „Pokaż" — wzorzec
         # 1:1 z `platnosci_miesiaca.py`, jedynym ekranem, który już
@@ -350,6 +646,10 @@ class EkranBank(QWidget):
         uklad.addWidget(karta_bramka)
         uklad.addWidget(karta_nierozliczone)
         uklad.addWidget(karta_do_przejrzenia)
+        uklad.addWidget(karta_propozycji)
+        uklad.addWidget(karta_decyzji)
+        uklad.addWidget(karta_regul)
+        uklad.addWidget(karta_sald)
 
         # Rodzic jest `self` (żyje tak długo, jak ekran) — patrz pułapka
         # opisana przy `NakladkaZajetosci` w `powloka.py`.
@@ -363,10 +663,28 @@ class EkranBank(QWidget):
             _POL_DOPASUJ,
             _POL_ROZSTRZYGNIJ,
             _POL_DOMKNIJ,
+            _POL_PROPOZYCJE,
+            _POL_ZATWIERDZ,
+            _POL_ODRZUC,
+            _POL_DECYZJE,
+            _POL_COFNIJ,
+            _POL_SALDA,
+            _POL_ROZSTRZYGNIJ_SALDA,
+            _POL_REGULY,
+            _POL_REGULA_DODAJ,
+            _POL_REGULA_USUN,
         ):
             router.zarejestruj(id_polecenia, self._blad)
 
-        self._karty_wynikow = (karta_bramka, karta_nierozliczone, karta_do_przejrzenia)
+        self._karty_wynikow = (
+            karta_bramka,
+            karta_nierozliczone,
+            karta_do_przejrzenia,
+            karta_propozycji,
+            karta_decyzji,
+            karta_regul,
+            karta_sald,
+        )
         self._pokazano_wyniki(False)
 
     def _pokazano_wyniki(self, pokazano: bool) -> None:
@@ -398,15 +716,38 @@ class EkranBank(QWidget):
             polecenia.pobierz_nierozliczone_pozycje_wyciagu,
             okres,
         )
+        self._kontekst.wyslij(
+            self._watek,
+            _POL_PROPOZYCJE,
+            polecenia.pobierz_propozycje_bankowe,
+            okres,
+        )
+        self._kontekst.wyslij(
+            self._watek,
+            _POL_DECYZJE,
+            polecenia.pobierz_decyzje_propozycji_bankowe,
+            okres,
+        )
+        self._kontekst.wyslij(self._watek, _POL_SALDA, polecenia.pobierz_rozjazdy_sald)
+        self._kontekst.wyslij(self._watek, _POL_REGULY, polecenia.pobierz_reguly_bankowe)
 
     def _podmiot_zmieniony(self, entity_id: str) -> None:
         self._stan = None
         self._do_przejrzenia = ()
         self._pozycja_w_trakcie_rozstrzygania = None
+        self._propozycje = ()
+        self._decyzje = ()
+        self._rozjazdy = ()
+        self._reguly = ()
         self._tabela_problemow.setRowCount(0)
         self._tabela_nierozliczone.setRowCount(0)
         self._tabela_do_przejrzenia.setRowCount(0)
+        self._tabela_propozycji.setRowCount(0)
+        self._tabela_decyzji.setRowCount(0)
+        self._tabela_regul.setRowCount(0)
+        self._tabela_sald.setRowCount(0)
         self._werdykt.setText("")
+        self._etykieta_sald.setText("Salda zgodne — albo wyciągi bez sald (CSV).")
         self._etykieta_nierozliczone.setText("")
         self._etykieta_do_przejrzenia.setText(
             "Uruchom „Dopasuj automatycznie” powyżej, żeby zobaczyć pozycje "
@@ -446,6 +787,37 @@ class EkranBank(QWidget):
             self._ustaw_zajety(False)
             self._pokaz_wynik_domkniecia(wynik)  # type: ignore[arg-type]
             self._pokaz()
+        elif id_polecenia == _POL_PROPOZYCJE:
+            self._ustaw_zajety(False)
+            self._ustaw_propozycje(wynik)  # type: ignore[arg-type]
+        elif id_polecenia == _POL_ROZSTRZYGNIJ_SALDA:
+            self._ustaw_zajety(False)
+            self._po_rozstrzygnieciu_salda()
+        elif id_polecenia == _POL_SALDA:
+            self._ustaw_zajety(False)
+            self._ustaw_salda(wynik)  # type: ignore[arg-type]
+        elif id_polecenia == _POL_REGULY:
+            self._ustaw_zajety(False)
+            self._ustaw_reguly(wynik)  # type: ignore[arg-type]
+        elif id_polecenia == _POL_ZATWIERDZ:
+            self._ustaw_zajety(False)
+            assert isinstance(wynik, WynikZatwierdzeniaPropozycji)
+            self._po_decyzji_propozycji(wynik)
+        elif id_polecenia == _POL_ODRZUC:
+            self._ustaw_zajety(False)
+            self._po_decyzji_propozycji(None)
+        elif id_polecenia == _POL_DECYZJE:
+            self._ustaw_zajety(False)
+            self._ustaw_decyzje(wynik)  # type: ignore[arg-type]
+        elif id_polecenia == _POL_COFNIJ:
+            self._ustaw_zajety(False)
+            self._po_cofnieciu()
+        elif id_polecenia == _POL_REGULA_DODAJ:
+            self._ustaw_zajety(False)
+            self._po_decyzji_reguly("Reguła tytułu dodana.")
+        elif id_polecenia == _POL_REGULA_USUN:
+            self._ustaw_zajety(False)
+            self._po_decyzji_reguly("Reguła tytułu usunięta.")
 
     def _pokaz_stan(self, stan: StanRozliczenia) -> None:
         self._stan = stan
@@ -545,6 +917,258 @@ class EkranBank(QWidget):
             bool(indeksy) and indeksy[0].row() < len(self._do_przejrzenia)
         )
 
+
+    def _selekcja_propozycji_zmieniona(self) -> None:
+        indeksy = self._tabela_propozycji.selectionModel().selectedRows()
+        wiersz = bool(indeksy) and indeksy[0].row() < len(self._propozycje)
+        self._przycisk_zatwierdz.setEnabled(wiersz)
+        self._przycisk_odrzucz.setEnabled(wiersz)
+
+    def _selekcja_decyzji_zmieniona(self) -> None:
+        indeksy = self._tabela_decyzji.selectionModel().selectedRows()
+        self._przycisk_cofnij.setEnabled(bool(indeksy) and indeksy[0].row() < len(self._decyzje))
+
+    def _selekcja_regul_zmieniona(self) -> None:
+        indeksy = self._tabela_regul.selectionModel().selectedRows()
+        self._przycisk_usun_regule.setEnabled(
+            bool(indeksy) and indeksy[0].row() < len(self._reguly)
+        )
+
+    # --- propozycje wpisów i reguły: wyświetlanie ---
+
+    def _ustaw_decyzje(self, decyzje: tuple[DecyzjaPropozycji, ...]) -> None:
+        self._decyzje = decyzje
+        self._tabela_decyzji.setRowCount(len(decyzje))
+        for w, d in enumerate(decyzje):
+            self._tabela_decyzji.setItem(w, 0, QTableWidgetItem(d.data))
+            self._tabela_decyzji.setItem(w, 1, QTableWidgetItem(f"{formatuj_kwote(d.kwota)} zł"))
+            self._tabela_decyzji.setItem(w, 2, QTableWidgetItem(d.opis))
+            self._tabela_decyzji.setItem(w, 3, QTableWidgetItem(_etykieta_decyzji(d)))
+            self._tabela_decyzji.setItem(w, 4, QTableWidgetItem(_etykieta_wplaty_decyzji(d)))
+
+    def _ustaw_propozycje(self, propozycje: tuple[PropozycjaWpisu, ...]) -> None:
+        self._propozycje = propozycje
+        self._tabela_propozycji.setRowCount(len(propozycje))
+        for w, p in enumerate(propozycje):
+            self._tabela_propozycji.setItem(w, 0, QTableWidgetItem(p.data_wplaty))
+            self._tabela_propozycji.setItem(
+                w, 1, QTableWidgetItem(f"{formatuj_kwote(p.kwota)} zł")
+            )
+            self._tabela_propozycji.setItem(w, 2, QTableWidgetItem(p.opis))
+            self._tabela_propozycji.setItem(w, 3, QTableWidgetItem(_etykieta_propozycji(p)))
+        if propozycje:
+            self._etykieta_propozycji.setText(
+                f"{len(propozycje)} propozycji czeka na decyzję. Zaznacz wiersz "
+                "i kliknij „Zatwierdź…” albo „Odrzuć”."
+            )
+        else:
+            self._etykieta_propozycji.setText(
+                "Brak propozycji: pozycje bez faktury nie pasują do mikrorachunku "
+                "podatkowego, rachunku składkowego ani żadnej reguły tytułu."
+            )
+        self._selekcja_propozycji_zmieniona()
+
+    def _ustaw_reguly(self, reguly: tuple[Regula, ...]) -> None:
+        self._reguly = reguly
+        self._tabela_regul.setRowCount(len(reguly))
+        for w, r in enumerate(reguly):
+            self._tabela_regul.setItem(w, 0, QTableWidgetItem(r.wzorzec))
+            self._tabela_regul.setItem(w, 1, QTableWidgetItem(r.rodzaj))
+            self._tabela_regul.setItem(w, 2, QTableWidgetItem(r.etykieta))
+        self._selekcja_regul_zmieniona()
+
+    def _selekcja_sald_zmieniona(self) -> None:
+        indeksy = self._tabela_sald.selectionModel().selectedRows()
+        self._przycisk_rozstrzygnij_salda.setEnabled(
+            bool(indeksy) and indeksy[0].row() < len(self._rozjazdy)
+        )
+
+    def _rozstrzygnij_salde(self) -> None:
+        indeksy = self._tabela_sald.selectionModel().selectedRows()
+        if not indeksy or indeksy[0].row() >= len(self._rozjazdy):
+            return
+        rozjazd = self._rozjazdy[indeksy[0].row()]
+        uzasadnienie, zatwierdzono = QInputDialog.getText(
+            self,
+            "Rozstrzygnij rozjazd sald",
+            f"Dlaczego salda wyciągu #{rozjazd.wyciag_id} różnią się od poprzedniego "
+            "i co z tym zrobiono? Program nie przepina pozycji, tylko zapisuje tę decyzję.",
+        )
+        if not zatwierdzono or not uzasadnienie.strip():
+            return
+        self._ustaw_zajety(True)
+        self._kontekst.wyslij(
+            self._watek,
+            _POL_ROZSTRZYGNIJ_SALDA,
+            polecenia.rozstrzygnij_rozjazd_salda_bankowy,
+            rozjazd.wyciag_id,
+            opis=f"Rozstrzygnięcie rozjazdu sald wyciągu #{rozjazd.wyciag_id}.",
+            uzasadnienie=uzasadnienie.strip(),
+        )
+
+    def _po_rozstrzygnieciu_salda(self) -> None:
+        QMessageBox.information(
+            self, "Rozjazd sald", "Rozjazd rozstrzygnięty — pozycje nie zostały przepięte."
+        )
+        self._pokaz()
+
+    def _ustaw_salda(self, rozjazdy: tuple[RozjazdSalda, ...]) -> None:
+        self._rozjazdy = rozjazdy
+        self._tabela_sald.setRowCount(len(rozjazdy))
+        for w, r in enumerate(rozjazdy):
+            self._tabela_sald.setItem(w, 0, QTableWidgetItem(f"#{r.wyciag_id}"))
+            self._tabela_sald.setItem(w, 1, QTableWidgetItem(r.rachunek_wlasny))
+            self._tabela_sald.setItem(w, 2, QTableWidgetItem(f"{formatuj_kwote(r.roznica)} zł"))
+        if rozjazdy:
+            self._etykieta_sald.setText("\n\n".join(r.opis for r in rozjazdy))
+        else:
+            self._etykieta_sald.setText("Salda zgodne — albo wyciągi bez sald (CSV).")
+
+    # --- propozycje wpisów i reguły: akcje ---
+
+    def _zatwierdz(self) -> None:
+        indeksy = self._tabela_propozycji.selectionModel().selectedRows()
+        if not indeksy or indeksy[0].row() >= len(self._propozycje):
+            return
+        propozycja = self._propozycje[indeksy[0].row()]
+
+        dialog = _DialogZatwierdzeniaPropozycji(propozycja, parent=self)
+        if dialog.exec() != QDialog.DialogCode.Accepted:
+            return
+        korekty = dialog.korekty()
+
+        self._ustaw_zajety(True)
+        self._kontekst.wyslij(
+            self._watek,
+            _POL_ZATWIERDZ,
+            polecenia.zatwierdz_propozycje_bankowa,
+            propozycja.pozycja_id,
+            opis=(
+                f"Zatwierdzenie propozycji wpisu #{propozycja.pozycja_id} "
+                f"({propozycja.rodzaj})."
+            ),
+            okres=korekty["okres"],
+            rodzaj_wplaty=korekty["rodzaj_wplaty"],
+            data_wplaty=korekty["data_wplaty"],
+            kwota_zdrowotnej=korekty["kwota_zdrowotnej"],
+        )
+
+    def _odrzucz(self) -> None:
+        indeksy = self._tabela_propozycji.selectionModel().selectedRows()
+        if not indeksy or indeksy[0].row() >= len(self._propozycje):
+            return
+        propozycja = self._propozycje[indeksy[0].row()]
+
+        potwierdzenie = QMessageBox.question(
+            self,
+            "Odrzucić propozycję?",
+            f"Odrzucić propozycję {propozycja.rodzaj} — {formatuj_kwote(propozycja.kwota)} zł "
+            f"(pozycja #{propozycja.pozycja_id})? Pozycja zniknie z listy propozycji; cofnąć można ten wybór "
+            "w „Rozstrzygniętych propozycjach wpisów”.",
+        )
+        if potwierdzenie != QMessageBox.StandardButton.Yes:
+            return
+        self._ustaw_zajety(True)
+        self._kontekst.wyslij(
+            self._watek,
+            _POL_ODRZUC,
+            polecenia.odrzuc_propozycje_bankowa,
+            propozycja.pozycja_id,
+            opis=f"Odrzucenie propozycji wpisu #{propozycja.pozycja_id}.",
+        )
+
+    def _cofnij(self) -> None:
+        indeksy = self._tabela_decyzji.selectionModel().selectedRows()
+        if not indeksy or indeksy[0].row() >= len(self._decyzje):
+            return
+        decyzja = self._decyzje[indeksy[0].row()]
+
+        potwierdzenie = QMessageBox.question(
+            self,
+            "Cofnąć decyzję?",
+            f"Cofnąć decyzję o pozycji #{decyzja.pozycja_id} ({formatuj_kwote(decyzja.kwota)} zł)? "
+            "Pozycja wróci do nierozliczonych. Wpłata utworzona przez zatwierdzenie zostanie usunięta; "
+            "wpłata tylko dowiązana zostanie odpięta od pozycji.",
+        )
+        if potwierdzenie != QMessageBox.StandardButton.Yes:
+            return
+        self._ustaw_zajety(True)
+        self._kontekst.wyslij(
+            self._watek,
+            _POL_COFNIJ,
+            polecenia.cofnij_decyzje_propozycji_bankowa,
+            decyzja.pozycja_id,
+            opis=f"Cofnięcie decyzji o pozycji wyciągu #{decyzja.pozycja_id}.",
+        )
+
+    def _po_cofnieciu(self) -> None:
+        QMessageBox.information(
+            self,
+            "Cofnięcie decyzji",
+            "Decyzja cofnięta — pozycja wróciła do nierozliczonych.",
+        )
+        self._pokaz()
+
+    def _po_decyzji_propozycji(self, wynik: WynikZatwierdzeniaPropozycji | None) -> None:
+        if wynik is not None:
+            tekst = (
+                f"pozycja #{wynik.pozycja_id}: "
+                + (
+                    f"{'dowiązano istniejącą wpłatę' if wynik.dowiazana else 'wpłata'} id={wynik.wplata_id} ({wynik.rodzaj_wplaty}, okres {wynik.okres})."
+                    if wynik.wplata_id is not None
+                    else f"zapisano klasyfikację „{wynik.rodzaj}”."
+                )
+            )
+            QMessageBox.information(self, "Zatwierdzenie propozycji", tekst)
+        else:
+            QMessageBox.information(
+                self,
+                "Odrzucenie propozycji",
+                "Propozycja odrzucona. Cofnąć ją można w „Rozstrzygniętych propozycjach wpisów”."
+            )
+        self._pokaz()
+
+    def _dodaj_regule(self) -> None:
+        dialog = _DialogRegulyTytulu(parent=self)
+        if dialog.exec() != QDialog.DialogCode.Accepted:
+            return
+        wzorzec, rodzaj, etykieta = dialog.wartosci()
+        self._ustaw_zajety(True)
+        self._kontekst.wyslij(
+            self._watek,
+            _POL_REGULA_DODAJ,
+            polecenia.dodaj_regule_bankowa,
+            opis=f"Dodanie reguły tytułu „{wzorzec}”.",
+            wzorzec=wzorzec,
+            rodzaj=rodzaj,
+            etykieta=etykieta,
+        )
+
+    def _usun_regule(self) -> None:
+        indeksy = self._tabela_regul.selectionModel().selectedRows()
+        if not indeksy or indeksy[0].row() >= len(self._reguly):
+            return
+        regula = self._reguly[indeksy[0].row()]
+        potwierdzenie = QMessageBox.question(
+            self,
+            "Usunąć regułę?",
+            f"Usunąć regułę „{regula.etykieta}” (wzorzec: „{regula.wzorzec}”)?",
+        )
+        if potwierdzenie != QMessageBox.StandardButton.Yes:
+            return
+        self._ustaw_zajety(True)
+        self._kontekst.wyslij(
+            self._watek,
+            _POL_REGULA_USUN,
+            polecenia.usun_regule_bankowa,
+            regula.regula_id,
+            opis=f"Usunięcie reguły tytułu #{regula.regula_id}.",
+        )
+
+    def _po_decyzji_reguly(self, komunikat: str) -> None:
+        QMessageBox.information(self, "Reguły tytułów", komunikat)
+        self._pokaz()
+
     def _po_rozstrzygnieciu(self) -> None:
         # Zdejmij rozstrzygniętą pozycję z LOKALNEJ listy „do
         # przejrzenia" (nie ma osobnego czystego odczytu tej listy —
@@ -577,10 +1201,20 @@ class EkranBank(QWidget):
         self._pole_okres.setEnabled(not zajety)
         self._przycisk_dopasuj.setEnabled(not zajety)
         self._przycisk_domknij.setEnabled(not zajety)
+        self._przycisk_dodaj_regule.setEnabled(not zajety)
         if zajety:
             self._przycisk_rozstrzygnij.setEnabled(False)
+            self._przycisk_rozstrzygnij_salda.setEnabled(False)
+            self._przycisk_zatwierdz.setEnabled(False)
+            self._przycisk_odrzucz.setEnabled(False)
+            self._przycisk_cofnij.setEnabled(False)
+            self._przycisk_usun_regule.setEnabled(False)
         else:
             self._selekcja_do_przejrzenia_zmieniona()
+            self._selekcja_propozycji_zmieniona()
+            self._selekcja_decyzji_zmieniona()
+            self._selekcja_regul_zmieniona()
+            self._selekcja_sald_zmieniona()
 
     def _ustaw_zajety(self, zajety: bool) -> None:
         self._ustaw_stan_przyciskow(zajety)

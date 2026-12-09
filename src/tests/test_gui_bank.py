@@ -43,6 +43,8 @@ from tests.test_bank_dopasowanie import _dodaj_fakture_sprzedazy, _dodaj_pozycje
 
 ROK = 2026
 OKRES = f"{ROK}-01"
+#: Rachunek składkowy ZUS z `_cfg` (cyfry) — przelew na niego to propozycja `zus`.
+NRS_CYFRY = "61109010140000071219812874"
 
 
 def _cfg(tmp_path) -> Konfiguracja:
@@ -58,6 +60,7 @@ def _cfg(tmp_path) -> Konfiguracja:
             "ksef": {"srodowisko_domyslne": "test"},
             "podatki": {},
             "jpk": {},
+            "zus": {"rachunek_skladkowy": "61 1090 1014 0000 0712 1981 2874"},
         },
     )
 
@@ -466,6 +469,119 @@ def test_oznacz_bez_dopasowania_nieznanej_pozycji_przechodzi_przez_wrapper_bez_z
     assert exc.value.kod == "bank.nieznana_pozycja_wyciagu"
 
 
+def _nie_pokazuj_okien(monkeypatch) -> list[str]:
+    """Okna informacyjne i ostrzeżeń są modalne i nie domykają się pod offscreen:
+    zapisujemy treść zamiast je wyświetlać."""
+    komunikaty: list[str] = []
+    for nazwa in ("information", "warning", "critical"):
+        monkeypatch.setattr(
+            QMessageBox,
+            nazwa,
+            lambda *a, **k: komunikaty.append(str(a[2]) if len(a) > 2 else "") or QMessageBox.StandardButton.Ok,
+        )
+    return komunikaty
+
+
+def test_zatwierdzenie_zus_z_ekranu_przekazuje_kwote_zdrowotnej(qtbot, tmp_path, pomost_zadan, monkeypatch):
+    """Uwaga 6: dialog zatwierdzenia przelewu ZUS pyta o kwotę składki zdrowotnej i
+    przekazuje ją do usługi. Składka 200,00 z przelewu 314,96 daje wpłatę 200,00,
+    a nie cały przelew."""
+    from eliczydlo.gui.screens import bank as ekran_bank
+    from eliczydlo.podatki import wplaty
+
+    def przygotuj(conn: sqlite3.Connection) -> None:
+        _dodaj_pozycje(
+            conn,
+            kwota=Decimal("-314.96"),
+            opis="ZUS składki za 11.2026",
+            kontrahent_rachunek=NRS_CYFRY,
+            data_waluty=f"{OKRES}-15",
+        )
+
+    cfg, watek, sciezka_bazy = _uruchom_watek(qtbot, pomost_zadan, tmp_path, przygotuj)
+    _nie_pokazuj_okien(monkeypatch)
+
+    def _wypelnij_i_zaakceptuj(self) -> QDialog.DialogCode:
+        self._okres.setText("2026-11")
+        self._kwota_zdrowotnej.setText("200,00")
+        return QDialog.DialogCode.Accepted
+
+    monkeypatch.setattr(ekran_bank._DialogZatwierdzeniaPropozycji, "exec", _wypelnij_i_zaakceptuj)
+
+    def _skladki() -> list[str]:
+        polaczenie = db.polacz(sciezka_bazy)
+        try:
+            return [
+                str(w.kwota)
+                for w in wplaty.lista(polaczenie, rodzaj=wplaty.RODZAJ_SKLADKA_ZDROWOTNA)
+            ]
+        finally:
+            polaczenie.close()
+
+    try:
+        ekran = EkranBank(cfg, watek)
+        qtbot.addWidget(ekran)
+        _pokaz_i_czekaj(qtbot, ekran)
+        qtbot.waitUntil(lambda: ekran._tabela_propozycji.rowCount() == 1, timeout=5000)
+        assert ekran._propozycje[0].rodzaj == "zus"
+        ekran._tabela_propozycji.selectRow(0)
+        ekran._zatwierdz()
+        qtbot.waitUntil(lambda: _skladki() == ["200.00"], timeout=5000)
+    finally:
+        watek.zatrzymaj()
+        watek.wait()
+
+
+def test_cofniecie_decyzji_z_ekranu_usuwa_wplate_utworzona(qtbot, tmp_path, pomost_zadan, monkeypatch):
+    """Uwagi 1 i 4 na ekranie: rozstrzygnięta propozycja jest w karcie „Rozstrzygnięte”;
+    cofnięcie po potwierdzeniu usuwa wpłatę utworzoną przez zatwierdzenie i wraca
+    pozycję do propozycji."""
+    from eliczydlo.podatki import mikrorachunek, wplaty
+    from eliczydlo.uslugi import bank as uslugi_bank
+
+    def przygotuj(conn: sqlite3.Connection) -> None:
+        pozycja_id = _dodaj_pozycje(
+            conn,
+            kwota=Decimal("-1073.00"),
+            opis="PPL 26M11 / NIP 1122003017",
+            kontrahent_rachunek=mikrorachunek.numer(NIP_TESTOWY),
+            data_waluty=f"{OKRES}-15",
+        )
+        uslugi_bank.zatwierdz_propozycje(
+            _cfg(tmp_path), conn, pozycja_id, kontekst=kontekst_testowy("zatwierdzenie przed oknem")
+        )
+
+    cfg, watek, sciezka_bazy = _uruchom_watek(qtbot, pomost_zadan, tmp_path, przygotuj)
+    _nie_pokazuj_okien(monkeypatch)
+    monkeypatch.setattr(QMessageBox, "question", lambda *a, **k: QMessageBox.StandardButton.Yes)
+
+    def _stan() -> tuple[int, int]:
+        polaczenie = db.polacz(sciezka_bazy)
+        try:
+            return (
+                polaczenie.execute("SELECT COUNT(*) FROM wplata").fetchone()[0],
+                polaczenie.execute("SELECT COUNT(*) FROM bank_propozycja_decyzja").fetchone()[0],
+            )
+        finally:
+            polaczenie.close()
+
+    try:
+        ekran = EkranBank(cfg, watek)
+        qtbot.addWidget(ekran)
+        _pokaz_i_czekaj(qtbot, ekran)
+        qtbot.waitUntil(lambda: ekran._tabela_decyzji.rowCount() == 1, timeout=5000)
+        assert ekran._decyzje[0].wplata_utworzona is True
+        ekran._tabela_decyzji.selectRow(0)
+        assert ekran._przycisk_cofnij.isEnabled()
+        ekran._cofnij()
+        qtbot.waitUntil(lambda: _stan() == (0, 0), timeout=5000)
+        qtbot.waitUntil(lambda: ekran._tabela_decyzji.rowCount() == 0, timeout=5000)
+        qtbot.waitUntil(lambda: ekran._tabela_propozycji.rowCount() == 1, timeout=5000)
+    finally:
+        watek.zatrzymaj()
+        watek.wait()
+
+
 def _monkeypatch_dialog_wybor(monkeypatch, wybor: tuple[str, int | None]) -> None:
     """Omija modalne `exec` (nigdy nie domyka się pod offscreen) i
     wymusza wybór, jakby właściciel zaznaczył dany radiobutton i
@@ -635,6 +751,114 @@ def test_rozstrzygniecie_pozycji_juz_rozstrzygnietej_pokazuje_komunikat_a_nie_wy
         assert "już" in wywolania_bledu[0].lower()
         # Program nie wywalił się — przycisk wraca do życia:
         assert ekran._przycisk_pokaz.isEnabled()
+    finally:
+        watek.zatrzymaj()
+        watek.wait()
+
+
+def test_rozstrzygniecie_rozjazdu_sald_z_ekranu_zapisuje_decyzje(qtbot, tmp_path, pomost_zadan, monkeypatch):
+    """Uwaga 6: rozjazd sald rozstrzygnięty z ekranu zapisuje decyzję dla pary wyciągów.
+    Pozycje nie są przepinane, więc decyzja jest jedynym zapisem."""
+    from eliczydlo.gui.screens import bank as ekran_bank
+    from tests.test_bank_salda import _zaladuj_wyciag
+
+    def przygotuj(conn: sqlite3.Connection) -> None:
+        _zaladuj_wyciag(
+            conn,
+            numer="STMT1",
+            data_zamkniecia="2026-08-31",
+            saldo_otwarcia=Decimal("500.00"),
+            saldo_zamkniecia=Decimal("870.00"),
+            kwoty=(Decimal("370.00"),),
+        )
+        _zaladuj_wyciag(
+            conn,
+            numer="STMT2",
+            data_zamkniecia="2026-09-30",
+            saldo_otwarcia=Decimal("900.00"),  # zgodne byłoby 870,00
+            saldo_zamkniecia=Decimal("950.00"),
+            kwoty=(Decimal("50.00"),),
+        )
+
+    class _Uzasadnienie:
+        @staticmethod
+        def getText(*_args, **_kwargs):
+            return ("Przelew na konto oszczędnościowe", True)
+
+    cfg, watek, sciezka_bazy = _uruchom_watek(qtbot, pomost_zadan, tmp_path, przygotuj)
+    _nie_pokazuj_okien(monkeypatch)
+    monkeypatch.setattr(ekran_bank, "QInputDialog", _Uzasadnienie)
+
+    def _decyzje_salda() -> int:
+        polaczenie = db.polacz(sciezka_bazy)
+        try:
+            return polaczenie.execute("SELECT COUNT(*) FROM bank_rozjazd_decyzja").fetchone()[0]
+        finally:
+            polaczenie.close()
+
+    try:
+        ekran = EkranBank(cfg, watek)
+        qtbot.addWidget(ekran)
+        _pokaz_i_czekaj(qtbot, ekran)
+        qtbot.waitUntil(lambda: ekran._tabela_sald.rowCount() == 1, timeout=5000)
+        ekran._tabela_sald.selectRow(0)
+        ekran._rozstrzygnij_salde()
+        qtbot.waitUntil(lambda: _decyzje_salda() == 1, timeout=5000)
+    finally:
+        watek.zatrzymaj()
+        watek.wait()
+
+
+def test_propozycje_wpisow_widoczne_na_ekranie_i_niczego_nie_ksieguja_sam(
+    qtbot, tmp_path, pomost_zadan
+):
+    """Pozycja na mikrorachunku podatkowym trafia do karty „Propozycje
+    wpisów" po SAMEJ twardej cesze (numer rachunku odbiorcy) — ekran
+    pokazuje ją z uzasadnieniem i NIE księguje niczego bez decyzji
+    właściciela: przyciski zostają nieczynne bez zaznaczenia wiersza, a
+    tabela `wplata` w bazie pozostaje pusta."""
+    from eliczydlo.podatki import mikrorachunek
+
+    def przygotuj(conn: sqlite3.Connection) -> None:
+        _dodaj_pozycje(
+            conn,
+            kwota=Decimal("-1073.00"),
+            opis="PPL 26M11 / NIP 1122003017",
+            kontrahent_rachunek=mikrorachunek.numer(NIP_TESTOWY),
+            data_waluty=f"{OKRES}-15",
+        )
+
+    cfg, watek, sciezka_bazy = _uruchom_watek(qtbot, pomost_zadan, tmp_path, przygotuj)
+    try:
+        ekran = EkranBank(cfg, watek)
+        qtbot.addWidget(ekran)
+
+        _pokaz_i_czekaj(qtbot, ekran)
+        qtbot.waitUntil(lambda: ekran._tabela_propozycji.rowCount() == 1, timeout=5000)
+
+        wiersz = ekran._propozycje[0]
+        assert wiersz.rodzaj == "podatek"
+        assert wiersz.rodzaj_wplaty == "zaliczka_pit"
+        assert wiersz.okres == "2026-11"
+        assert "mikrorachunkiem" in wiersz.uzasadnienie
+        assert "podatek" in ekran._tabela_propozycji.item(0, 3).text()
+        # Bez zatwierdzenia przez właściciela program niczego nie księguje.
+        assert not ekran._przycisk_zatwierdz.isEnabled()
+        assert not ekran._przycisk_odrzucz.isEnabled()
+        polaczenie = db.polacz(sciezka_bazy)
+        try:
+            assert polaczenie.execute("SELECT count(*) FROM wplata").fetchone()[0] == 0
+            assert (
+                polaczenie.execute(
+                    "SELECT count(*) FROM bank_propozycja_decyzja"
+                ).fetchone()[0]
+                == 0
+            )
+        finally:
+            polaczenie.close()
+        ekran._tabela_propozycji.selectRow(0)
+        assert ekran._przycisk_zatwierdz.isEnabled()
+        assert ekran._przycisk_odrzucz.isEnabled()
     finally:
         watek.zatrzymaj()
         watek.wait()

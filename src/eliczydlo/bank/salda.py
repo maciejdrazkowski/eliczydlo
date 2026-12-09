@@ -1,0 +1,150 @@
+"""Rozjazdy sald wyciągów bankowych (migracje 0059 i 0060) — CZYSTY ODCZYT.
+
+Jedna kontrola, liczona nad bazą:
+
+**Ciąg sald** — saldo otwarcia wyciągu równa się saldu zamknięcia
+POPRZEDNIEGO wyciągu tego samego rachunku (kolejność po dacie
+zamknięcia, remis po id). Rozerwanie łańcucha (brakujący wyciąg, dwa
+nakładające się wyciągi „od początku roku", poprawiony plik banku obok
+starego) ujawnia się dokładnie w tym miejscu.
+
+Zgodność „saldo otwarcia + suma pozycji = saldo zamknięcia" NIE jest tu
+liczona: parser MT940 odrzuca plik, w którym ona nie zachodzi, zanim
+cokolwiek trafi do bazy (`bank/mt940.py`). Suma pozycji po imporcie
+nakładających się wyciągów nie jest sumą tego jednego wyciągu, więc
+asercja w bazie dawałaby fałszywe rozjazdy.
+
+Rozjazd łańcucha rozstrzyga WYŁĄCZNIE użytkownik (migracja 0060,
+`uslugi.bank.rozstrzygnij_rozjazd_salda`): zapisuje decyzję dla PARY (wyciąg, poprzednik)
+z uzasadnieniem. Pozycje nie są przepinane automatycznie. Rozstrzygniętej
+pary nie pokazuje się ponownie; nowy import tworzy nową parę.
+
+Czego moduł NIE robi: nie zgaduje salda zamknięcia dla wyciągów bez
+pola :62F: (brak danych = para bez asercji) i niczego nie zapisuje
+poza `rozstrzygnij_rozjazd_salda`, które jest osobną usługą (`uslugi.bank`).
+"""
+
+from __future__ import annotations
+
+import sqlite3
+from dataclasses import dataclass
+from decimal import Decimal
+
+from eliczydlo.core.kwoty import formatuj_kwote
+
+
+@dataclass(frozen=True)
+class RozjazdSalda:
+    """Jeden rozjazd łańcucha: wyciąg, którego otwarcie nie zgadza się z
+    zamknięciem jego poprzednika. Gotowy do pokazania w skrzynce i na
+    ekranie Bank."""
+
+    wyciag_id: int
+    poprzedni_wyciag_id: int
+    rachunek_wlasny: str
+    numer: str | None
+    data_zamkniecia: str | None
+    saldo_otwarcia: Decimal
+    #: Saldo zamknięcia POPRZEDNIEGO wyciągu, z którym otwarcie się nie zgadza.
+    saldo_zamkniecia: Decimal
+    #: O ILE otwarcie różni się od zamknięcia poprzednika; zawsze różna od zera.
+    roznica: Decimal
+    #: Pełne zdanie po polsku: co jest nie tak i o ile.
+    opis: str
+
+
+@dataclass(frozen=True)
+class WyciagZBazy:
+    """Wiersz `bank_wyciag` — roboczy model tej funkcji, nie kontrakt ekranów."""
+
+    wyciag_id: int
+    rachunek_wlasny: str
+    numer: str | None
+    saldo_otwarcia: Decimal
+    saldo_zamkniecia: Decimal | None
+    data_zamkniecia: str | None
+
+    @property
+    def etykieta(self) -> str:
+        """Skrót wyciągu do zdań: numer, numer z identyfikatorem wyciągu albo
+        numer z identyfikatorem i datą zamknięcia."""
+        kawalki = [k for k in (self.numer, self.data_zamkniecia) if k]
+        if not kawalki:
+            return f"#{self.wyciag_id}"
+        return f"#{self.wyciag_id} (" + ", ".join(kawalki) + ")"
+
+
+def _dec(wartosc: object) -> Decimal:
+    return wartosc if isinstance(wartosc, Decimal) else Decimal(str(wartosc))
+
+
+def wyciagi(conn: sqlite3.Connection) -> tuple[WyciagZBazy, ...]:
+    """Wszystkie wyciągi z bazy w kolejności (rachunek, data zamknięcia, id)
+    — tej samej, którą liczy ciąg sald."""
+    rows = conn.execute(
+        """
+        SELECT id, rachunek_wlasny, numer, saldo_otwarcia, saldo_zamkniecia, data_zamkniecia
+        FROM bank_wyciag
+        ORDER BY rachunek_wlasny, COALESCE(data_zamkniecia, data_otwarcia), id
+        """
+    ).fetchall()
+    return tuple(
+        WyciagZBazy(
+            wyciag_id=int(r[0]),
+            rachunek_wlasny=str(r[1]),
+            numer=r[2],
+            saldo_otwarcia=_dec(r[3]),
+            saldo_zamkniecia=_dec(r[4]) if r[4] is not None else None,
+            data_zamkniecia=r[5],
+        )
+        for r in rows
+    )
+
+
+def _rozstrzygniete_pary(conn: sqlite3.Connection) -> frozenset[tuple[int, int]]:
+    rows = conn.execute("SELECT wyciag_id, poprzedni_wyciag_id FROM bank_rozjazd_decyzja").fetchall()
+    return frozenset((int(r[0]), int(r[1])) for r in rows)
+
+
+def rozjazdy(conn: sqlite3.Connection) -> tuple[RozjazdSalda, ...]:
+    """Aktualne (NIEROZSTRZYGNIĘTE) rozjazdy łańcucha sald w bazie. Para
+    rozstrzygnięta decyzją użytkownika (`bank_rozjazd_decyzja`) znika z
+    wyniku. Czysty odczyt — nic nie zapisuje."""
+    rozstrzygniete = _rozstrzygniete_pary(conn)
+    wynik: list[RozjazdSalda] = []
+    poprzednik: WyciagZBazy | None = None
+    for wyciag in wyciagi(conn):
+        if poprzednik is not None and poprzednik.rachunek_wlasny != wyciag.rachunek_wlasny:
+            poprzednik = None
+        if (
+            poprzednik is not None
+            and poprzednik.saldo_zamkniecia is not None
+            and (wyciag.wyciag_id, poprzednik.wyciag_id) not in rozstrzygniete
+        ):
+            roznica = wyciag.saldo_otwarcia - poprzednik.saldo_zamkniecia
+            if roznica != 0:
+                wynik.append(
+                    RozjazdSalda(
+                        wyciag_id=wyciag.wyciag_id,
+                        poprzedni_wyciag_id=poprzednik.wyciag_id,
+                        rachunek_wlasny=wyciag.rachunek_wlasny,
+                        numer=wyciag.numer,
+                        data_zamkniecia=wyciag.data_zamkniecia,
+                        saldo_otwarcia=wyciag.saldo_otwarcia,
+                        saldo_zamkniecia=poprzednik.saldo_zamkniecia,
+                        roznica=roznica,
+                        opis=(
+                            f"Saldo otwarcia wyciągu {wyciag.etykieta} "
+                            f"({formatuj_kwote(wyciag.saldo_otwarcia)} zł) nie zgadza się z saldem "
+                            f"zamknięcia poprzedniego wyciągu {poprzednik.etykieta} "
+                            f"({formatuj_kwote(poprzednik.saldo_zamkniecia)} zł) — różnica "
+                            f"{formatuj_kwote(roznica)} zł. Między tymi wyciągami brakuje wyciągu "
+                            "albo bank podał salda z dwóch wersji. Zaimportuj brakujący wyciąg; "
+                            "gdy rozjazd zostaje, rozstrzygnij go: "
+                            f"python -m eliczydlo bank salda rozstrzygnij --wyciag {wyciag.wyciag_id} "
+                            "--uzasadnienie \"...\"."
+                        ),
+                    )
+                )
+        poprzednik = wyciag
+    return tuple(wynik)

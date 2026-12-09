@@ -34,13 +34,17 @@ from __future__ import annotations
 
 import sqlite3
 from dataclasses import dataclass
+from decimal import Decimal
 from datetime import date
 from pathlib import Path
 from typing import TYPE_CHECKING
-
+from eliczydlo.bank.reguly import PropozycjaWpisu, Regula
+from eliczydlo.bank.salda import RozjazdSalda
+from eliczydlo.bledy import BankError
 from eliczydlo.core import dziennik
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core.kontekst import Kontekst
+from eliczydlo.core.kwoty import parsuj_kwote
 from eliczydlo.core.transakcja import transakcja
 from eliczydlo.uslugi.wejscie import operacja
 
@@ -93,20 +97,30 @@ def importuj_mt940_i_eksportuj(
 
     Rachunek własny bierze się z pola `:25:` wyciągu — parser podnosi
     `NieprawidloweDaneError` z kodem `bank.mt940_parsing`, gdy go brak,
-    zamiast zgadywać."""
+    zamiast zgadywać.
+
+    Parser zwraca CAŁE wyciągi (`bank.mt940.parsuj_wyciagi`, migracja
+    0059), więc import jednego pliku to jedna transakcja: pozycje, wiersze
+    wyciągów z saldami i wiązanie pozycji z wyciągiem — awaria w połowie
+    nie zostawia pozycji bez `wyciag_id`. Zgodność sald jednego pliku
+    sprawdza parser przed zapisem (`bank.mt940_saldo`), a ciąg sald między
+    wyciągami liczy `bank.salda` nad całą bazą."""
     from eliczydlo.bank import model as bank_model, mt940
 
     with operacja(conn, kontekst):
-        pozycje = mt940.parsuj(
-            sciezka_pliku.read_bytes(), zrodlo_pliku=sciezka_pliku.name
-        )
-        raport = bank_model.importuj(conn, pozycje)
-        return WynikImportu(
-            zaimportowane=raport.zaimportowane,
-            pominiete_duplikaty=raport.pominiete_duplikaty,
-            liczba_pozycji=raport.liczba_pozycji,
-            eksport=eksportuj_wyciagi(cfg, conn),
-        )
+        with transakcja(conn):
+            wyciagi = mt940.parsuj_wyciagi(
+                sciezka_pliku.read_bytes(), zrodlo_pliku=sciezka_pliku.name
+            )
+            pozycje = [p for wyciag in wyciagi for p in wyciag.pozycje]
+            raport = bank_model.importuj(conn, pozycje)
+            bank_model.zapisz_wyciagi(conn, wyciagi)
+            return WynikImportu(
+                zaimportowane=raport.zaimportowane,
+                pominiete_duplikaty=raport.pominiete_duplikaty,
+                liczba_pozycji=raport.liczba_pozycji,
+                eksport=eksportuj_wyciagi(cfg, conn),
+            )
 
 
 def importuj_csv_i_eksportuj(
@@ -518,3 +532,595 @@ def wiersze_rachunkow(
             )
         )
     return tuple(wynik)
+
+
+# --- Reguły bankowe: propozycje wpisów i salda wyciągów (migracje 0059, 0060) ---
+#
+# Rozpoznanie liczy `bank.reguly` (czysty odczyt), rozjazdy łańcucha sald
+# `bank.salda` (czysty odczyt), a ten moduł okleja decyzje użytkownika kopertą
+# `operacja`/`transakcja`/`dziennik` — dokładnie ten sam podział, co przy
+# kartotece rachunków wyżej. Mutacje propozycji NIE regenerują
+# `wyciagi-{rok}.csv`: żadna kolumna eksporowanej tabeli `wyciag_pozycja`
+# się nie zmienia (decyzje żyją w `bank_propozycja_decyzja`, wpłata w
+# `wplata`), a regenerowanie pliku bez zmiany treści jest pracą bez
+# powodu — ten sam wywód co przy `oznacz_bez_dopasowania`.
+
+
+def propozycje_wpisow(
+    cfg: Konfiguracja, conn: sqlite3.Connection, *, okres: str | None = None
+) -> tuple[PropozycjaWpisu, ...]:
+    """Aktualne propozycje wpisów dla pozycji wyciągu bez faktury.
+    Czysty ODCZYT (nie przyjmuje `Kontekst`, nie wchodzi w `operacja`)
+    — może rysować ekran i skrzynkę."""
+    from eliczydlo.bank import reguly as bank_reguly
+
+    return bank_reguly.propozycje(cfg, conn, okres=okres)
+
+
+def rozjazdy_sald(conn: sqlite3.Connection) -> tuple[RozjazdSalda, ...]:
+    """Rozjazdy łańcucha sald wyciągów (migracja 0059). Czysty ODCZYT —
+    źródło skrzynki pracy i ekranu Bank."""
+    from eliczydlo.bank import salda as bank_salda
+
+    return bank_salda.rozjazdy(conn)
+
+
+def reguly_tytulow(conn: sqlite3.Connection) -> tuple[Regula, ...]:
+    """Reguły tytułów zapisane przez właściciela. Czysty ODCZYT."""
+    from eliczydlo.bank import reguly as bank_reguly
+
+    return bank_reguly.reguly(conn)
+
+
+def dodaj_regule(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    wzorzec: str,
+    rodzaj: str,
+    etykieta: str,
+) -> int:
+    """Dopisuje regułę tytułu (`bank_regula`) i zostawia wpis w dzienniku.
+    Walidacja wzorca i rodzaju w `bank.reguly.wstaw_regule`, przed zapisem."""
+    from eliczydlo.bank import reguly as bank_reguly
+
+    with operacja(conn, kontekst):
+        with transakcja(conn):
+            regula_id = bank_reguly.wstaw_regule(
+                conn, wzorzec=wzorzec, rodzaj=rodzaj, etykieta=etykieta
+            )
+            dziennik.zapisz(
+                conn,
+                operacja="bank_regula_dodana",
+                encja="bank_regula",
+                encja_id=regula_id,
+                dane_po={"wzorzec": wzorzec, "rodzaj": rodzaj, "etykieta": etykieta},
+            )
+            return regula_id
+
+
+def usun_regule(
+    cfg: Konfiguracja, conn: sqlite3.Connection, regula_id: int, *, kontekst: Kontekst
+) -> None:
+    """Usuwa regułę tytułu i zostawia wpis w dzienniku z jej pełnym
+    stanem sprzed usunięcia (`dane_przed` jest jedynym egzemplarzem tej
+    treści po skasowaniu wiersza)."""
+    from eliczydlo.bank import reguly as bank_reguly
+
+    with operacja(conn, kontekst):
+        with transakcja(conn):
+            usunieta = next(
+                (r for r in bank_reguly.reguly(conn) if r.regula_id == regula_id), None
+            )
+            bank_reguly.usun_regule(conn, regula_id)
+            dziennik.zapisz(
+                conn,
+                operacja="bank_regula_usunieta",
+                encja="bank_regula",
+                encja_id=regula_id,
+                dane_przed=(
+                    {
+                        "wzorzec": usunieta.wzorzec,
+                        "rodzaj": usunieta.rodzaj,
+                        "etykieta": usunieta.etykieta,
+                    }
+                    if usunieta is not None
+                    else None
+                ),
+            )
+
+
+def _pozycja_do_decyzji(conn: sqlite3.Connection, pozycja_id: int) -> sqlite3.Row:
+    """Wiersz pozycji, którą wolno rozstrzygnąć propozycją: istnieje, nie
+    jest dopasowana do faktury i nie ma jeszcze decyzji. Wspólne dla
+    zatwierdzenia i odrzucenia."""
+    from eliczydlo.bank import reguly as bank_reguly
+
+    wiersz: sqlite3.Row | None = conn.execute(
+        "SELECT * FROM wyciag_pozycja WHERE id = ?", (pozycja_id,)
+    ).fetchone()
+    if wiersz is None:
+        raise BankError(f"Brak pozycji wyciągu id={pozycja_id}", kod="bank.nieznana_pozycja_wyciagu")
+    if wiersz["faktura_sprzedazy_id"] is not None or wiersz["faktura_zakupu_id"] is not None:
+        raise BankError(
+            f"Pozycja wyciągu id={pozycja_id} jest już dopasowana do faktury.",
+            kod="bank.pozycja_juz_rozstrzygnieta",
+        )
+    if bank_reguly.decyzja_pozycji(conn, pozycja_id) is not None:
+        raise BankError(
+            f"Pozycja wyciągu id={pozycja_id} ma już rozstrzygniętą propozycję.",
+            kod="bank.propozycja_rozstrzygnieta",
+        )
+    return wiersz
+
+
+def _kwota_zdrowotnej(tekst: str | None, przelew: Decimal) -> Decimal:
+    """Składka zdrowotna z przelewu na rachunek składkowy ZUS. Bez wartości
+    domyślnej: przelew zwykle obejmuje też składki społeczne, więc cała jego
+    kwota nie jest zdrowotną. Dodatnia i nie większa od przelewu; równa
+    całemu przelewowi jest dozwolona."""
+    if tekst is None:
+        raise BankError(
+            "Przelew na rachunek składkowy ZUS może obejmować kilka składek. Podaj kwotę "
+            "składki zdrowotnej — program nie przyjmuje za nią całego przelewu.",
+            kod="bank.propozycja_brak_kwoty_zdrowotnej",
+        )
+    kwota = parsuj_kwote(tekst)
+    if kwota <= 0:
+        raise BankError("Kwota składki zdrowotnej musi być dodatnia.", kod="bank.propozycja_kwota_zdrowotnej")
+    if kwota > przelew:
+        raise BankError(
+            f"Składka zdrowotna ({kwota} zł) nie może być większa niż cały przelew ({przelew} zł).",
+            kod="bank.propozycja_kwota_zdrowotnej",
+        )
+    return kwota
+
+
+def _wplata_do_dowiazania(
+    conn: sqlite3.Connection, *, rodzaj: str, okres: str, kwota: Decimal, daty: set[str]
+) -> int | None:
+    """Id wpłaty z ewidencji, która JEST tym przelewem: niepowiązana, ten
+    sam rodzaj, kwota równa, data z zestawu `daty` (waluty, księgowania albo
+    z formularza) i ten sam okres.
+
+    Bliska (odmowa `bank.wplata_bliska`) jest wpłata tego samego rodzaju, która
+    zgadza się kwotą i datą naraz przy innym okresie, albo która ma ten sam
+    okres i zgadza się kwotą lub datą. Sama zgodna kwota przy innym okresie nie
+    jest bliskością: stała składka zdrowotna ma tę samą kwotę co miesiąc, a
+    każdy miesiąc to osobna wpłata. Druga wpłata za ten sam przelew to błąd
+    uwagi 2, a wybór jednej z kilku to zgadywanie."""
+    dokladne: list[int] = []
+    bliskie: list[int] = []
+    for w in conn.execute(
+        "SELECT id, data_wplaty, kwota, okres FROM wplata WHERE wyciag_pozycja_id IS NULL AND rodzaj = ?",
+        (rodzaj,),
+    ).fetchall():
+        kwota_zgodna = parsuj_kwote(str(w["kwota"])) == kwota
+        data_zgodna = str(w["data_wplaty"]) in daty
+        okres_zgodny = str(w["okres"]) == okres
+        if kwota_zgodna and data_zgodna and okres_zgodny:
+            dokladne.append(int(w["id"]))
+        elif (kwota_zgodna and data_zgodna) or (okres_zgodny and (kwota_zgodna or data_zgodna)):
+            bliskie.append(int(w["id"]))
+    if len(dokladne) > 1:
+        raise BankError(
+            f"W ewidencji są już {len(dokladne)} niepowiązane wpłaty tego samego rodzaju, okresu "
+            f"i kwoty (id: {', '.join(map(str, dokladne))}). Nie wiadomo, która jest tym przelewem — "
+            "rozstrzygnij je ręcznie.",
+            kod="bank.wplata_niejednoznaczna",
+        )
+    if dokladne:
+        return dokladne[0]
+    if bliskie:
+        raise BankError(
+            f"W ewidencji jest już wpłata id={bliskie[0]} tego samego rodzaju, która zgadza się z tym "
+            "przelewem tylko częściowo (kwotą, datą albo okresem). Program nie zapisze drugiej "
+            "wpłaty za ten przelew: popraw okres albo datę przy zatwierdzeniu tak, aby zgadzały się "
+            "z wpłatą z ewidencji, albo popraw wpłatę ręczną, tak aby zgadzała się z bankiem.",
+            kod="bank.wplata_bliska",
+        )
+    return None
+
+
+def _powiaz_wplate(conn: sqlite3.Connection, wplata_id: int, pozycja_id: int) -> None:
+    """Dowiązuje wpłatę do pozycji wyciągu (`wplata.wyciag_pozycja_id`) z
+    pewnością `pewne` jednym UPDATE — CHECK tabeli wymaga obu pól naraz.
+    Zmiana trafia do dziennika z pełnym stanem wpłaty przed i po."""
+    przed = dict(conn.execute("SELECT * FROM wplata WHERE id = ?", (wplata_id,)).fetchone())
+    conn.execute(
+        "UPDATE wplata SET wyciag_pozycja_id = ?, pewnosc_uzgodnienia = 'pewne' WHERE id = ?",
+        (pozycja_id, wplata_id),
+    )
+    po = dict(conn.execute("SELECT * FROM wplata WHERE id = ?", (wplata_id,)).fetchone())
+    dziennik.zapisz(
+        conn,
+        operacja="wplata_dowiazana_do_wyciagu",
+        encja="wplata",
+        encja_id=wplata_id,
+        dane_przed=przed,
+        dane_po=po,
+    )
+
+
+@dataclass(frozen=True)
+class WynikZatwierdzeniaPropozycji:
+    """Wynik zatwierdzenia propozycji: dla `podatek`/`zus` id wpłaty
+    z ewidencji `wplata` (nowej albo dowiązanej, patrz `dowiazana`), dla
+    `prowizja` sam zapis klasyfikacji."""
+
+    pozycja_id: int
+    rodzaj: str
+    rodzaj_wplaty: str | None
+    okres: str | None
+    wplata_id: int | None
+    dowiazana: bool = False
+
+
+def zatwierdz_propozycje(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    pozycja_id: int,
+    *,
+    kontekst: Kontekst,
+    okres: str | None = None,
+    rodzaj_wplaty: str | None = None,
+    data_wplaty: str | None = None,
+    kwota_zdrowotnej: str | None = None,
+) -> WynikZatwierdzeniaPropozycji:
+    """Zatwierdza propozycję wpisu dla pozycji wyciągu. Dla rozpoznanego
+    PODATKU i SKŁADKI ZDROWOTNEJ tworzy wpłatę tą samą usługą, którą woła
+    `podatki wplata dodaj` (`uslugi.podatki.zapisz_wplate`); dla PROWIZJI
+    zapisuje wyłącznie klasyfikację — wpisy do KPiR nie powstają z wyciągu
+    (migracja 0007: „bank nigdy nie pisze do `kpir_wpis`"), a księgowanie
+    prowizji pozostaje decyzją księgową właściciela.
+
+    `kwota_zdrowotnej` jest WYMAGANA przy przelewie na rachunek składkowy ZUS
+    (bez wartości domyślnej) i odmówiona dla innych rodzajów. Dla prowizji
+    okres, rodzaj wpłaty i kwota muszą być puste, a data równa dacie z
+    propozycji (prowizja nie tworzy wpłaty). Dla przelewu, który już jest w
+    ewidencji jako wpłata ręczna, nie tworzy drugiej wpłaty: dowiązuje istniejącą.
+
+    `okres`/`rodzaj_wplaty`/`data_wplaty` to POPRAWKI użytkownika:
+    puste pole znaczy „weź z propozycji". Okres i rodzaj wpłaty nieznane
+    z tytułu są odmawiane z komunikatem, nigdy nie zgadywane — program
+    nie zapisze wpłaty za pusty okres, bo wpłata bez okresu w
+    rozliczeniu miesiąca nie ma gdzie się wpisać."""
+    from eliczydlo.bank import reguly as bank_reguly
+    from eliczydlo.podatki import wplaty as podatki_wplaty
+    from eliczydlo.uslugi import podatki as uslugi_podatki
+
+    conn.row_factory = sqlite3.Row
+
+    with operacja(conn, kontekst):
+        with transakcja(conn):
+            wiersz = _pozycja_do_decyzji(conn, pozycja_id)
+            propozycja = bank_reguly.zbadaj(cfg, wiersz, bank_reguly.reguly(conn))
+            if propozycja is None:
+                raise BankError(
+                    f"Pozycja wyciągu id={pozycja_id} nie ma propozycji wpisu: "
+                    "rachunek odbiorcy nie jest mikrorachunkiem podatkowym ani "
+                    "rachunkiem składkowym, a tytuł nie pasuje do żadnej reguły.",
+                    kod="bank.brak_propozycji",
+                )
+
+            korekta_okresu = (okres or "").strip() or None
+            korekta_rodzaju = (rodzaj_wplaty or "").strip() or None
+            korekta_daty = (data_wplaty or "").strip() or None
+            if korekta_daty is not None:
+                # Data z formularza przechodzi tą samą walidacją co `podatki wplata dodaj`,
+                # także w gałęzi prowizji, która nie zapisuje wpłaty.
+                korekta_daty = podatki_wplaty.parsuj_date_wplaty(korekta_daty).isoformat()
+            kwota_zdrowotnej_tekst = (kwota_zdrowotnej or "").strip() or None
+
+            wplata_id: int | None = None
+            dowiazana = False
+            kwota_wplaty: Decimal | None = None
+            if propozycja.rodzaj == "prowizja":
+                if kwota_zdrowotnej_tekst is not None or korekta_okresu is not None or korekta_rodzaju is not None:
+                    raise BankError(
+                        "Prowizja bankowa nie tworzy wpłaty: nie ma okresu, rodzaju wpłaty "
+                        "ani kwoty składki. Zostaw te pola puste.",
+                        kod="bank.propozycja_prowizja_korekta",
+                    )
+                if korekta_daty is not None and korekta_daty != propozycja.data_wplaty:
+                    raise BankError(
+                        "Prowizja bankowa nie tworzy wpłaty, więc data wpłaty nie ma znaczenia. "
+                        "Zostaw pole puste.",
+                        kod="bank.propozycja_prowizja_korekta",
+                    )
+                okres_koncowy = None
+                rodzaj_wplaty_koncowy = None
+                data_koncowa = propozycja.data_wplaty
+            else:
+                if propozycja.rodzaj == "zus":
+                    if korekta_rodzaju not in (None, "skladka_zdrowotna"):
+                        raise BankError(
+                            "Wpłata na rachunek składkowy proponowana jest jako "
+                            "składka zdrowotna; innego rodzaju wpłaty program na "
+                            "ten rachunek nie prowadzi.",
+                            kod="bank.propozycja_rodzaj_wplaty",
+                        )
+                    rodzaj_wplaty_koncowy = "skladka_zdrowotna"
+                    kwota_wplaty = _kwota_zdrowotnej(kwota_zdrowotnej_tekst, propozycja.kwota)
+                else:
+                    if kwota_zdrowotnej_tekst is not None:
+                        raise BankError(
+                            "Kwota składki zdrowotnej dotyczy wyłącznie przelewu na rachunek "
+                            "składkowy ZUS. Zostaw pole puste.",
+                            kod="bank.kwota_zdrowotnej_niepotrzebna",
+                        )
+                    rodzaj_wplaty_koncowy = korekta_rodzaju or propozycja.rodzaj_wplaty
+                    if rodzaj_wplaty_koncowy not in bank_reguly.RODZAJE_WPLAT_PODATKU:
+                        raise BankError(
+                            "Rodzaj wpłaty podatku nie da się odczytać z tytułu przelewu. "
+                            "Podaj go przy zatwierdzeniu — dopuszczalne: "
+                            f"{', '.join(bank_reguly.RODZAJE_WPLAT_PODATKU)}.",
+                            kod="bank.propozycja_rodzaj_wplaty",
+                        )
+                    kwota_wplaty = propozycja.kwota
+                okres_koncowy = korekta_okresu or propozycja.okres
+                if not okres_koncowy:
+                    raise BankError(
+                        "Okres wpłaty nie da się odczytać z tytułu przelewu. "
+                        "Podaj go przy zatwierdzeniu (RRRR-MM) — wpłata za pusty "
+                        "okres nie ma w ewidencji wpłat gdzie się wpisać.",
+                        kod="bank.propozycja_brak_okresu",
+                    )
+                data_koncowa = korekta_daty or propozycja.data_wplaty
+                daty = {propozycja.data_wplaty, data_koncowa}
+                if wiersz["data_ksiegowania"]:
+                    daty.add(str(wiersz["data_ksiegowania"]))
+                istniejaca = _wplata_do_dowiazania(
+                    conn,
+                    rodzaj=rodzaj_wplaty_koncowy,
+                    okres=okres_koncowy,
+                    kwota=kwota_wplaty,
+                    daty=daty,
+                )
+                if istniejaca is not None:
+                    wplata_id = istniejaca
+                    dowiazana = True
+                else:
+                    uwagi = f"propozycja bankowa — pozycja wyciągu #{pozycja_id}: {propozycja.opis}"
+                    if propozycja.rodzaj == "zus":
+                        uwagi += f"; przelew {propozycja.kwota} zł, składka zdrowotna {kwota_wplaty} zł"
+                    wplata_id = uslugi_podatki.zapisz_wplate(
+                        cfg,
+                        conn,
+                        kontekst=kontekst,
+                        rodzaj=rodzaj_wplaty_koncowy,
+                        data_tekst=data_koncowa,
+                        okres=okres_koncowy,
+                        kwota_tekst=str(kwota_wplaty),
+                        uwagi=uwagi,
+                    )
+                _powiaz_wplate(conn, wplata_id, pozycja_id)
+
+            bank_reguly.zapisz_decyzje(
+                conn,
+                pozycja_id,
+                decyzja="zatwierdzona",
+                rodzaj=propozycja.rodzaj,
+                rodzaj_wplaty=rodzaj_wplaty_koncowy,
+                okres=okres_koncowy,
+                data_wplaty=data_koncowa,
+                wplata_id=wplata_id,
+                wplata_utworzona=wplata_id is not None and not dowiazana,
+            )
+            dziennik.zapisz(
+                conn,
+                operacja="bank_propozycja_zatwierdzona",
+                encja="wyciag_pozycja",
+                encja_id=pozycja_id,
+                dane_po={
+                    "rodzaj": propozycja.rodzaj,
+                    "rodzaj_wplaty": rodzaj_wplaty_koncowy,
+                    "okres": okres_koncowy,
+                    "kwota_przelewu": str(propozycja.kwota),
+                    "kwota_wplaty": str(kwota_wplaty) if kwota_wplaty is not None else None,
+                    "wplata_id": wplata_id,
+                    "dowiazana": dowiazana,
+                },
+            )
+            return WynikZatwierdzeniaPropozycji(
+                pozycja_id=pozycja_id,
+                rodzaj=propozycja.rodzaj,
+                rodzaj_wplaty=rodzaj_wplaty_koncowy,
+                okres=okres_koncowy,
+                wplata_id=wplata_id,
+                dowiazana=dowiazana,
+            )
+
+
+def odrzuc_propozycje(
+    cfg: Konfiguracja, conn: sqlite3.Connection, pozycja_id: int, *, kontekst: Kontekst
+) -> None:
+    """Odrzuca propozycję dla pozycji wyciągu — pozycja nie wraca na listę
+    propozycji, dopóki decyzja istnieje (wzorzec migracji 0031: „nic nie rób"
+    nie jest równoznaczne z decyzją). Cofa ją `cofnij_decyzje_propozycji`. Odrzucić
+    można tylko ISTNIEJĄCĄ propozycję: pozycja z fakturą albo bez propozycji nie
+    ma czego odrzucać, a jej zablokowanie zamknęłoby ją przed dopasowaniem. Dziennik
+    zapisuje opis pozycji, żeby po fakcie dało się stwierdzić, CO odrzucono."""
+    from eliczydlo.bank import reguly as bank_reguly
+
+    conn.row_factory = sqlite3.Row
+    with operacja(conn, kontekst):
+        with transakcja(conn):
+            wiersz = _pozycja_do_decyzji(conn, pozycja_id)
+            if bank_reguly.zbadaj(cfg, wiersz, bank_reguly.reguly(conn)) is None:
+                raise BankError(
+                    f"Pozycja wyciągu id={pozycja_id} nie ma propozycji wpisu do odrzucenia.",
+                    kod="bank.brak_propozycji",
+                )
+            bank_reguly.zapisz_decyzje(
+                conn,
+                pozycja_id,
+                decyzja="odrzucona",
+                rodzaj=None,
+                rodzaj_wplaty=None,
+                okres=None,
+                data_wplaty=None,
+                wplata_id=None,
+                wplata_utworzona=False,
+            )
+            dziennik.zapisz(
+                conn,
+                operacja="bank_propozycja_odrzucona",
+                encja="wyciag_pozycja",
+                encja_id=pozycja_id,
+                dane_po={"opis": wiersz["opis"]},
+            )
+
+
+@dataclass(frozen=True)
+class DecyzjaPropozycji:
+    """Rozstrzygnięta propozycja wpisu (`bank_propozycja_decyzja`) razem z
+    pozycją wyciągu, do pokazania na ekranie i do cofnięcia."""
+
+    pozycja_id: int
+    data: str  # data waluty pozycji, 'YYYY-MM-DD'
+    kwota: Decimal  # kwota wypływu, dodatnia
+    opis: str
+    decyzja: str  # 'zatwierdzona' albo 'odrzucona'
+    rodzaj: str | None
+    rodzaj_wplaty: str | None
+    okres: str | None
+    wplata_id: int | None
+    wplata_utworzona: bool
+
+
+def decyzje_propozycji(conn: sqlite3.Connection, *, okres: str | None = None) -> tuple[DecyzjaPropozycji, ...]:
+    """Rozstrzygnięte propozycje wpisów pozycji danego miesiąca (`okres`,
+    'RRRR-MM'; bez `okres` wszystkie). Czysty odczyt: ekran i cofnięcie czytają
+    tę samą listę."""
+    conn.row_factory = sqlite3.Row
+    sql = (
+        "SELECT d.pozycja_id, p.data_waluty, p.kwota, p.opis, d.decyzja, d.rodzaj, "
+        "d.rodzaj_wplaty, d.okres, d.wplata_id, d.wplata_utworzona "
+        "FROM bank_propozycja_decyzja d JOIN wyciag_pozycja p ON p.id = d.pozycja_id"
+    )
+    parametry: tuple[object, ...] = ()
+    if okres is not None:
+        sql += " WHERE substr(p.data_waluty, 1, 7) = ?"
+        parametry = (okres,)
+    sql += " ORDER BY p.data_waluty, p.id"
+    return tuple(
+        DecyzjaPropozycji(
+            pozycja_id=int(r["pozycja_id"]),
+            data=str(r["data_waluty"]),
+            kwota=-Decimal(str(r["kwota"])),
+            opis=str(r["opis"] or ""),
+            decyzja=str(r["decyzja"]),
+            rodzaj=r["rodzaj"],
+            rodzaj_wplaty=r["rodzaj_wplaty"],
+            okres=r["okres"],
+            wplata_id=None if r["wplata_id"] is None else int(r["wplata_id"]),
+            wplata_utworzona=bool(r["wplata_utworzona"]),
+        )
+        for r in conn.execute(sql, parametry).fetchall()
+    )
+
+
+def cofnij_decyzje_propozycji(
+    cfg: Konfiguracja, conn: sqlite3.Connection, pozycja_id: int, *, kontekst: Kontekst
+) -> None:
+    """Cofa decyzję o propozycji wpisu dla pozycji wyciągu. Pozycja wraca do
+    nierozliczonych i znowu pokazuje się na liście propozycji.
+
+    Wpłatę UTWORZONĄ przez zatwierdzenie usuwa ta sama usługa co `podatki
+    wplata usun` (z wpisem w dzienniku). Wpłatę tylko DOWIĄZANĄ, wpisaną
+    wcześniej ręcznie, odpina od pozycji i zostawia. Decyzja znika przed wpłatą,
+    bo wiersz decyzji trzyma klucz obcy na wpłatę. Wszystko w jednej transakcji:
+    cofnięcie udaje się w całości albo wcale.
+
+    Odrzucenie cofa się tak samo, bez wpłaty: znika wiersz decyzji."""
+    from eliczydlo.bank import reguly as bank_reguly
+    from eliczydlo.uslugi import podatki as uslugi_podatki
+
+    conn.row_factory = sqlite3.Row
+    with operacja(conn, kontekst):
+        with transakcja(conn):
+            decyzja = bank_reguly.decyzja_pozycji(conn, pozycja_id)
+            if decyzja is None:
+                raise BankError(
+                    f"Pozycja wyciągu id={pozycja_id} nie ma decyzji o propozycji do cofnięcia.",
+                    kod="bank.brak_decyzji",
+                )
+            przed = dict(decyzja)
+            conn.execute("DELETE FROM bank_propozycja_decyzja WHERE id = ?", (decyzja["id"],))
+            if decyzja["wplata_id"] is not None:
+                wplata_id = int(decyzja["wplata_id"])
+                if decyzja["wplata_utworzona"]:
+                    uslugi_podatki.usun_wplate(cfg, conn, wplata_id, kontekst=kontekst)
+                else:
+                    _odepnij_wplate(conn, wplata_id)
+            dziennik.zapisz(
+                conn,
+                operacja="bank_propozycja_cofnieta",
+                encja="wyciag_pozycja",
+                encja_id=pozycja_id,
+                dane_przed=przed,
+            )
+
+
+def _odepnij_wplate(conn: sqlite3.Connection, wplata_id: int) -> None:
+    """Odpina wpłatę wpisaną ręcznie od pozycji wyciągu. Wpłaty nie usuwa:
+    była tu przed decyzją. Stan sprzed i po idzie do dziennika. Ustawienie
+    NULL-i obu pól zgadza się z CHECK tabeli `wplata` i z tym, jak wpłata była
+    wpisana przed dowiązaniem (dowiązanie bierze tylko wpłaty bez pozycji)."""
+    przed = dict(conn.execute("SELECT * FROM wplata WHERE id = ?", (wplata_id,)).fetchone())
+    conn.execute(
+        "UPDATE wplata SET wyciag_pozycja_id = NULL, pewnosc_uzgodnienia = NULL WHERE id = ?",
+        (wplata_id,),
+    )
+    po = dict(conn.execute("SELECT * FROM wplata WHERE id = ?", (wplata_id,)).fetchone())
+    dziennik.zapisz(
+        conn,
+        operacja="wplata_odpieta_od_wyciagu",
+        encja="wplata",
+        encja_id=wplata_id,
+        dane_przed=przed,
+        dane_po=po,
+    )
+
+
+def rozstrzygnij_rozjazd_salda(
+    conn: sqlite3.Connection, wyciag_id: int, *, uzasadnienie: str, kontekst: Kontekst
+) -> None:
+    """Rozstrzyga AKTUALNY rozjazd łańcucha sald wyciągu `wyciag_id` (para
+    wyciąg + poprzednik, jak pokazuje `bank.salda.rozjazdy`). Program niczego
+    nie przepina: zapisuje decyzję użytkownika z uzasadnieniem (migracja 0060).
+    Odmawia, gdy wyciąg nie ma w tej chwili nierozstrzygniętego rozjazdu —
+    wtedy nie ma czego rozstrzygać, a zapis byłby pustą decyzją."""
+    from eliczydlo.bank import salda as bank_salda
+
+    tekst = (uzasadnienie or "").strip()
+    if not tekst:
+        raise BankError(
+            "Rozstrzygnięcie rozjazdu wymaga uzasadnienia — napisz, dlaczego salda się różnią.",
+            kod="bank.rozjazd_bez_uzasadnienia",
+        )
+    with operacja(conn, kontekst):
+        with transakcja(conn):
+            rozjazd = next((r for r in bank_salda.rozjazdy(conn) if r.wyciag_id == wyciag_id), None)
+            if rozjazd is None:
+                raise BankError(
+                    f"Wyciąg id={wyciag_id} nie ma aktualnego rozjazdu sald — nic do rozstrzygnięcia.",
+                    kod="bank.rozjazd_nieaktualny",
+                )
+            conn.execute(
+                "INSERT INTO bank_rozjazd_decyzja (wyciag_id, poprzedni_wyciag_id, uzasadnienie) VALUES (?, ?, ?)",
+                (rozjazd.wyciag_id, rozjazd.poprzedni_wyciag_id, tekst),
+            )
+            dziennik.zapisz(
+                conn,
+                operacja="bank_rozjazd_rozstrzygniety",
+                encja="bank_wyciag",
+                encja_id=wyciag_id,
+                dane_po={
+                    "poprzedni_wyciag_id": rozjazd.poprzedni_wyciag_id,
+                    "roznica": str(rozjazd.roznica),
+                    "uzasadnienie": tekst,
+                },
+            )

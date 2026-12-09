@@ -35,6 +35,8 @@ nie dotyczy w inny sposób niż reszty modułu.
 | `dopasowanie.py` | Dopasowanie pozycji wyciągu do faktur — program proponuje, nie rozstrzyga |
 | `eksport.py` | `dane/eksport/wyciagi-{rok}.csv`, deterministyczny, wzorowany na `rejestr_vat/eksport.py` |
 | `rozrachunki.py` | Raport: nieopłacone faktury + wpłaty bez faktury |
+| `reguly.py` | Propozycje wpisów dla pozycji bez faktury (mikrorachunek, rachunek ZUS, reguły tytułów); czysty odczyt |
+| `salda.py` | Rozjazdy łańcucha sald wyciągów (`RozjazdSalda`); czysty odczyt, rozstrzygnięcie w `uslugi.bank` |
 | `rachunki.py` | Kartoteka `rachunek_bankowy` (migracja 0026): walidacja IBAN (suma kontrolna ISO 7064 MOD 97-10) i surowy zapis/przełączanie rachunku domyślnego — warstwa usług nad nim: `uslugi.bank.dodaj_rachunek`/`ustaw_rachunek_domyslny` |
 
 ## Klucz idempotencji (pełne uzasadnienie: `model.py`, docstring `klucz_idempotencji`)
@@ -180,6 +182,38 @@ takiej biblioteki dodatkową warstwą kontrolną i tak wymagałoby własnego
 bardziej przewidywalny jest własny, świadomie ograniczony parser
 (`mt940.py`, pełny opis zakresu w docstringu modułu).
 
+## Propozycje wpisów i salda wyciągów (migracje 0059, 0060)
+
+Propozycja wpisu powstaje dla pozycji bez faktury, rozpoznanej po twardej
+cesze: mikrorachunek podatkowy wyliczony z NIP firmy (podatek), rachunek
+składkowy ZUS z configu `[zus]` (składka zdrowotna) albo reguła tytułu.
+Propozycja niczego nie księguje.
+
+- Podatek: rodzaj wpłaty i okres z tytułu, tylko gdy odczyt jest jednoznaczny
+  (jeden symbol formularza, jeden okres RRMM). Symbol to cały token: `PIT-36L`,
+  `PIT 36L`, `VAT-7`, `JPK-V7M`. `PIT-4R` i `CIT 6R` to inne formularze.
+- ZUS: przelew może obejmować kilka składek, więc zatwierdzenie wymaga kwoty
+  składki zdrowotnej z tego przelewu (bez wartości domyślnej, dodatniej, nie większej
+  od przelewu) i okresu podanego przy zatwierdzeniu. Tytuł ZUS nie daje okresu.
+- Prowizja: zatwierdzenie zapisuje tylko klasyfikację. Nie tworzy wpłaty ani wpisu
+  w KPiR, dlatego pola okresu, rodzaju, daty i kwoty muszą być puste.
+- Wpłata: istniejąca niepowiązana wpłata o tym samym rodzaju, okresie, kwocie i dacie
+  zostaje dowiązana (`wplata.wyciag_pozycja_id`), a nie duplikowana. Odmawia
+  zapisu (`bank.wplata_bliska`) wpłata tego samego rodzaju, która zgadza się kwotą i datą
+  przy innym okresie, albo ma ten sam okres i zgadza się kwotą lub datą. Sama zgodna kwota
+  albo sama data przy innym okresie nie odmawia. Dokładnie zgodne (kwota, data i okres naraz)
+  dowiązują, a więcej niż jedna taka wpłata jest niejednoznaczna.
+- Pozycja z decyzją (zatwierdzona albo odrzucona) znika z listy nierozliczonych
+  kroku Bank.
+
+Salda (`bank.salda`): zgodność salda zamknięcia z pozycjami wyciągu sprawdza
+parser przy imporcie. Niezgodny plik jest odrzucany w całości przed zapisem
+(`bank.mt940_saldo`). Łańcuch sald kolejnych wyciągów tego samego rachunku (otwarcie
+= zamknięcie poprzednika) nie odrzuca importu: rozjazd widać w skrzynce i na ekranie
+Bank. Rozstrzyga go użytkownik poleceniem
+`bank salda rozstrzygnij --wyciag ID --uzasadnienie TEXT`, które zapisuje decyzję dla
+PARY (wyciąg, poprzednik). Pozycje nie są przepinane, a nowy import tworzy nową parę.
+
 ## Polecenia CLI
 
 Zarejestrowane w `src/eliczydlo/__main__.py`. Każda komenda
@@ -189,8 +223,9 @@ tego samo (ten sam wzorzec co `uslugi.eksport` dla księgi).
 
 ```
 python -m eliczydlo bank import-mt940 <plik.sta>
-    Parsuje plik MT940 (`bank.mt940.parsuj`) i importuje pozycje
-    idempotentnie (`bank.model.importuj`). Rachunek własny bierze się z
+    Parsuje plik MT940 (`bank.mt940.parsuj_wyciagi`) i importuje pozycje
+    idempotentnie (`bank.model.importuj`). Plik z niezgodnym saldem
+    zamknięcia jest odrzucany w całości, zanim cokolwiek trafi do bazy. Rachunek własny bierze się z
     pola `:25:` wyciągu — gdy go brak, parser podnosi błąd zamiast
     zgadywać, więc ta komenda nie ma opcji `--rachunek`.
     Pozycja, której parser nie rozumie, jest błędem z numerem linii,
@@ -229,4 +264,47 @@ python -m eliczydlo bank rozrachunki [--dzien YYYY-MM-DD]
     `Platnosc/TerminPlatnosci/Termin`); faktury bez terminu w
     dokumencie stoją na liście jako BEZ TERMINU, z powodem, bez
     liczby dni po terminie (patrz `rozrachunki.py`).
+
+python -m eliczydlo bank propozycje lista
+    Wypisuje aktualne propozycje wpisów dla pozycji bez faktury
+    (`uslugi.bank.propozycje_wpisow`, czysty odczyt).
+
+python -m eliczydlo bank propozycje zatwierdz --pozycja ID [--okres RRRR-MM] [--rodzaj R] [--data YYYY-MM-DD] [--kwota-zdrowotnej KWOTA]
+    Zatwierdza propozycję: wpłata (podatek albo składka zdrowotna) albo
+    klasyfikacja prowizji. Składka ZUS wymaga `--kwota-zdrowotnej`. Wpłata
+    ręczna o tym samym rodzaju, kwocie, dacie i okresie zostaje dowiązana, nie
+    dublowana. Odmowę `bank.wplata_bliska` daje wpłata tego samego rodzaju, która
+    zgadza się kwotą i datą naraz przy innym okresie, albo ma ten sam okres i zgadza
+    się kwotą lub datą. Sama zgodna kwota przy innym okresie nie odmawia: stała
+    składka zdrowotna co miesiąc to osobne wpłaty. Zatwierdzenie tworzy wpłatę tą samą bramką zapisu co ręczny wpis: gdy wpłata weszłaby do złożonego zeznania rocznego, odmowa zostawia pozycję bez decyzji. Odmowa domeny na stronie zwalnia
+    token formularza, więc poprawione pole można wysłać ponownie tym samym tokenem.
+
+python -m eliczydlo bank propozycje odrzuc --pozycja ID
+    Odrzuca propozycję; pozycja znika z listy, a decyzję cofa `propozycje cofnij`.
+
+python -m eliczydlo bank propozycje cofnij --pozycja ID
+    Cofa zatwierdzenie albo odrzucenie: pozycja wraca do nierozliczonych. Wpłata
+    utworzona przez zatwierdzenie zostaje usunięta (jednym przebiegiem z decyzją);
+    wpłata tylko dowiązana zostaje w ewidencji, odpięta od pozycji. Ten sam
+    skutek daje przycisk „Cofnij decyzję” w oknie i na stronie Banku.
+    Usunięcie wpłaty utworzonej odmawia, gdy wpłata ma dołączone potwierdzenie przelewu
+    (plik) albo gdy wchodzi do złożonego zeznania rocznego: składka zdrowotna do PIT-36L za
+    rok daty wpłaty, zaliczka PIT do PIT-36L, PIT-36 albo PIT-28 za rok okresu, zaliczka CIT
+    do CIT-8 za rok początku okresu obrotowego. Zamknięcie miesiąca KPiR nie blokuje, bo
+    wpłata jest zdarzeniem kasowym. Odmowa cofa też kasowanie decyzji: pozycja zostaje
+    rozstrzygnięta, a wpłata na miejscu. DRA i JPK nie blokują, bo wpłata nie wchodzi do
+    tych deklaracji. Odpięcie wpłaty dowiązanej nie jest blokowane: wpłata zostaje z tą
+    samą kwotą, okresem i datą. Skutek uboczny: pozycja wraca do nierozliczonych także w
+    zamkniętym miesiącu (krok Bank wraca do „Wymaga uwagi”), a ponowne zatwierdzenie z inną
+    kwotą lub datą może utworzyć drugą wpłatę.
+
+python -m eliczydlo bank propozycje decyzje [--okres RRRR-MM]
+    Wypisuje rozstrzygnięte propozycje (zatwierdzone i odrzucone) z numerem pozycji
+    potrzebnym do `propozycje cofnij`. Czysty odczyt, tak jak ekran Banku.
+
+python -m eliczydlo bank regula lista|dodaj|usun
+    Reguły tytułów (`bank_regula`): fragment tytułu -> rodzaj propozycji.
+
+python -m eliczydlo bank salda rozstrzygnij --wyciag ID --uzasadnienie TEKST
+    Rozstrzyga rozjazd łańcucha sald wyciągu (patrz sekcja wyżej).
 ```

@@ -123,6 +123,36 @@ def test_jednorazowo_odmowa_domeny_pokazuje_tresc(ustawienia):
     assert operacje.jednorazowo(ustawienia, "test_odmowa", TOKEN, odmow) == (wynik, "powtorka")
 
 
+def test_odmowa_ze_zwolnieniem_tokenu_pozwala_wykonac_poprawione_wyslanie(ustawienia):
+    """MEDIUM 3: przy fladzie odmowa domeny zwalnia token. Poprawione wysłanie tym samym tokenem
+    wykonuje operację, a dopiero jej sukces zamyka token (kolejne wysłanie to powtórka)."""
+
+    def odmow():
+        raise RuntimeError("Składka zdrowotna jest wymagana")
+
+    wynik, stan = operacje.jednorazowo(ustawienia, "test_zwolnienie", TOKEN, odmow, odmowa_zwalnia_token=True)
+    assert stan == "wykonano" and wynik == {"blad": "Składka zdrowotna jest wymagana."}
+
+    udane = operacje.jednorazowo(ustawienia, "test_zwolnienie", TOKEN, lambda: {"tekst": "ok"}, odmowa_zwalnia_token=True)
+    assert udane == ({"tekst": "ok"}, "wykonano")
+    assert operacje.jednorazowo(ustawienia, "test_zwolnienie", TOKEN, lambda: {"tekst": "drugi"}) == (
+        {"tekst": "ok"},
+        "powtorka",
+    )
+
+
+def test_odmowa_bazy_nie_zwalnia_tokenu_nawet_z_fladze(ustawienia):
+    """MEDIUM 3: `BazaError` może oznaczać częściowy zapis, więc token zostaje zamknięty."""
+    from eliczydlo.bledy import BazaError
+
+    def baza():
+        raise BazaError("Savepoint zniszczony.")
+
+    wynik, stan = operacje.jednorazowo(ustawienia, "test_baza", TOKEN, baza, odmowa_zwalnia_token=True)
+    assert stan == "wykonano"
+    assert operacje.jednorazowo(ustawienia, "test_baza", TOKEN, lambda: {"tekst": "x"}) == (wynik, "powtorka")
+
+
 def test_jednorazowo_blad_programu_bez_tresci_wyjatku_i_z_logiem(ustawienia, caplog):
     def zepsuj():
         return {}["brak-klucza-tajny"]

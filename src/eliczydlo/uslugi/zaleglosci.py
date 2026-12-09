@@ -91,6 +91,7 @@ from eliczydlo.podatki import wplaty
 from eliczydlo.terminarz import model as terminarz_model
 from eliczydlo.uslugi import ksiegi_dokumenty as uslugi_ksiegi_dokumenty
 from eliczydlo.uslugi import podatki as uslugi_podatki
+from eliczydlo.zlozenia.model import WARUNEK_DRA, WARUNEK_JPK, WARUNEK_PIT36L, zlozono_warunkiem
 
 __all__ = [
     "OBOWIAZEK_SKLADKA_ZDROWOTNA",
@@ -192,15 +193,6 @@ def _jpk_kwartalny(conn: sqlite3.Connection, okres: str, od_dzialalnosci: date) 
     return False
 
 
-def _zlozono(conn: sqlite3.Connection, warunek: str, okres: str) -> bool:
-    wiersz = conn.execute(
-        f"SELECT 1 FROM v_zlozenie WHERE ({warunek}) AND okres = ? "
-        "AND status <> 'odrzucone' LIMIT 1",
-        (okres,),
-    ).fetchone()
-    return wiersz is not None
-
-
 #: Próg wpłaty zaliczki: art. 44 ust. 15 ustawy o PIT (t.j. Dz.U. 2026 poz.
 #: 592) — różnica do 1000 zł włącznie nie musi
 #: być wpłacona, powyżej wpłacie podlega cała różnica.
@@ -209,10 +201,6 @@ _PROG_ZALICZKI_PIT = Decimal("1000")
 #: Nazwa obowiązku składki zdrowotnej w `Zaleglosc.obowiazek`. Prognoza
 #: rozpoznaje po niej zaległą składkę: stoi poza sumą, z własną linią.
 OBOWIAZEK_SKLADKA_ZDROWOTNA = "Składka zdrowotna"
-
-_WARUNEK_DRA = "kanal = 'zus_dra'"
-_WARUNEK_JPK = "kanal = 'jpk_v7m' OR rodzaj = 'JPK_V7M'"
-_WARUNEK_PIT36L = "upper(replace(replace(rodzaj, ' ', ''), '-', '')) = 'PIT36L'"
 
 #: Pierwszy rok zeznania, za który moduł sprawdza złożenie PIT-36L.
 #: Wcześniej program nie przygotowywał zeznania.
@@ -330,7 +318,7 @@ def zaleglosci(
         for okres, termin in terminarz_model.wystapienia(
             start, wczoraj, terminarz_model.REGULA_DRA
         ):
-            if not _zlozono(conn, _WARUNEK_DRA, okres):
+            if not zlozono_warunkiem(conn, WARUNEK_DRA, okres):
                 pozycje.append(
                     _pozycja(
                         "ZUS DRA",
@@ -461,7 +449,7 @@ def zaleglosci(
                     )
                 )
                 continue
-            if forma != "liniowy" or _zlozono(conn, _WARUNEK_PIT36L, str(rok)):
+            if forma != "liniowy" or zlozono_warunkiem(conn, WARUNEK_PIT36L, str(rok)):
                 continue
             pozycje.append(
                 _pozycja(
@@ -499,7 +487,7 @@ def zaleglosci(
                     Nieustalone(okres, obowiazek, f"{obowiazek}: {powod}")
                 )
             continue
-        if not _zlozono(conn, _WARUNEK_JPK, okres):
+        if not zlozono_warunkiem(conn, WARUNEK_JPK, okres):
             pozycje.append(
                 _pozycja(
                     "JPK_V7M",
