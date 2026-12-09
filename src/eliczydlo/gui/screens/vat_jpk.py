@@ -407,12 +407,12 @@ class EkranVatJpk(QWidget):
         pasek_zakupow.addStretch()
         self._grupa_zakupow = QGroupBox("Zakupy sprzed utraty zwolnienia (art. 91 ust. 7d)")
         uklad_zakupow = QVBoxLayout(self._grupa_zakupow)
-        uklad_zakupow.addWidget(
-            QLabel(
-                "Zakup z wpływem przed dniem utraty nie wchodzi do P_48 w swoim okresie. "
-                "Oznaczenie przenosi jego VAT do P_48 miesiąca utraty; to Twoje oświadczenie."
-            )
+        etykieta_zakupow = QLabel(
+            "Zakup z wpływem przed dniem utraty nie wchodzi do P_48 w swoim okresie. "
+            "Oznaczenie przenosi jego VAT do P_48 miesiąca utraty; to Twoje oświadczenie."
         )
+        etykieta_zakupow.setWordWrap(True)
+        uklad_zakupow.addWidget(etykieta_zakupow)
         uklad_zakupow.addWidget(self._tabela_zakupow)
         uklad_zakupow.addLayout(pasek_zakupow)
         uklad.addWidget(self._grupa_zakupow)
@@ -726,6 +726,8 @@ class EkranVatJpk(QWidget):
             QMessageBox.warning(self, "Brak zaznaczenia", "Zaznacz zakup w tabeli.")
             return None
         pozycja = self._tabela_zakupow.item(zaznaczone[0].row(), 0)
+        if pozycja is None:
+            return None
         return int(pozycja.data(Qt.ItemDataRole.UserRole))
 
     def _ustaw_zwiazek(self) -> None:

@@ -73,7 +73,7 @@ def _dane(csrf, **reszta):
 
 @pokrywa_mutacje("ustaw_zwiazek_zakupu", "cofnij_zwiazek_zakupu")
 def test_decyzja_o_zakupie_przed_utrata_na_stronie_przenosi_vat_do_p48_i_cofa_sie(
-    klient, zegar, ustawienia, baza_ksiegowa
+    klient, konto, zegar, ustawienia, baza_ksiegowa
 ):
     """Scenariusz z `test_vat_utrata_cd` (D = 05.08.2026, zakup Z1 z wpływem 03.08, VAT 920).
     Bez decyzji P_48 sierpnia = 460 + 230 = 690. POST „ustaw” zapisuje decyzję w tabeli,

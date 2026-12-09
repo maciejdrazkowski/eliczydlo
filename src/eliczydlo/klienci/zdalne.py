@@ -83,6 +83,7 @@ ODCZYTY_LOKALNE: frozenset[str] = frozenset(
         "opisz_danine",
         "pobierz_dane_danina_solidarnosciowa",
         "pobierz_dane_okresu_jpk",
+        "pobierz_zakupy_przed_utrata",
         "pobierz_informacje_vat_ue",
         "wydruk_kontrolny_vat_ue",
         "pobierz_dane_pit36l_roczny",
@@ -193,6 +194,7 @@ _KLIENT_HTTP = ("client",)
 _ZAPISY_PROSTE: tuple[str, ...] = (
     "cofnij_decyzje_propozycji_bankowa",
     "cofnij_pominiecie_faktury_zakupu",
+    "cofnij_zwiazek_zakupu",
     "dezaktywuj_rachunek",
     "dodaj_przychod_ryczalt",
     "dodaj_rachunek",
@@ -242,6 +244,7 @@ _ZAPISY_PROSTE: tuple[str, ...] = (
     "ustaw_date_dokumentu",
     "ustaw_posrednika_vat_ue",
     "ustaw_rachunek_domyslny",
+    "ustaw_zwiazek_zakupu",
     "usun_informacje_pit11",
     "usun_regule_bankowa",
     "usun_regule_zakupu",
