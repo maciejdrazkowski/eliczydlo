@@ -120,6 +120,7 @@ def test_inwentarz_nazywa_brakujace_reguly_na_luty_2028():
     braki = set(rejestr_regul.brakujace(LUTY_2028))
 
     assert braki == {
+        rejestr_regul.FGSP_STAWKA,
         rejestr_regul.FP_STAWKA,
         rejestr_regul.FS_STAWKA,
         rejestr_regul.SKLADKA_ZDROWOTNA_MINIMUM,
@@ -134,8 +135,10 @@ def test_inwentarz_nazywa_brakujace_reguly_na_luty_2028():
         "roku (minimalne wynagrodzenie to to samo coroczne rozporządzenie "
         "RM, co podstawa minimalnej składki; prognoza i kwota ograniczenia "
         "też są tylko zakodowane do końca 2027 r.), limitu VAT domkniętego "
-        "na koniec 2027 r. oraz FP i FS z ustawy budżetowej na rok 2027, "
-        "którą 06.12.2026 jeszcze nie ogłoszono (dwa klucze); stawki ustawowe "
+        "na koniec 2027 r. oraz FP, FS i FGŚP z ustaw budżetowych za rok "
+        "2026 (FGŚP na podstawie art. 29 ust. 2 ustawy o ochronie roszczeń "
+        "pracowniczych), którą 06.12.2026 jeszcze nie ogłoszono (trzy klucze); "
+        "stawki ustawowe "
         "(19%, 4,9%, 9%) są bezterminowe"
     )
 
@@ -194,6 +197,7 @@ def test_styczen_2028_zna_jeszcze_minimum_skladki_nie_zna_limitu():
     # podstawy mają okna domknięte na koniec 2027 r. — z tej samej przyczyny.
 
     assert rejestr_regul.brakujace(STYCZEN_2028) == (
+        rejestr_regul.FGSP_STAWKA,
         rejestr_regul.FP_STAWKA,
         rejestr_regul.FS_STAWKA,
         rejestr_regul.LIMIT_ZWOLNIENIA_VAT_ART113,
@@ -216,10 +220,10 @@ def test_styczen_2027_liczy_sie_jeszcze_kwota_roku_skladkowego_2026_2027():
     Styczeń 2027 to ostatni miesiąc roku składkowego 2026/2027 i liczy
     się kwotą 432,54 zł, choć luty 2027 ma już 445,50 zł. Limit odliczenia
     na 2027 r. jest już ogłoszony, więc styczeń 2027 jest dniem
-    PEŁNYM dla składki zdrowotnej. Jedyne braki to FP i FS — ustawa
-    budżetowa na 2027 r. nie jest jeszcze ogłoszona (patrz
-    `FP_STAWKA` i `FS_STAWKA`), więc FP za 2027 program nie policzy,
-    choć składkę zdrowotną tak."""
+    PEŁNYM dla składki zdrowotnej. Jedyne braki to FP, FS i FGŚP — ustawy
+    budżetowe na 2027 r. nie są jeszcze ogłoszone (patrz
+    `FP_STAWKA`, `FS_STAWKA` i `FGSP_STAWKA`), więc FP za 2027 program
+    nie policzy, choć składkę zdrowotną tak."""
     assert rejestr_regul.wartosc(
         rejestr_regul.SKLADKA_ZDROWOTNA_MINIMUM, STYCZEN_2027
     ) == Decimal("432.54")
@@ -227,6 +231,7 @@ def test_styczen_2027_liczy_sie_jeszcze_kwota_roku_skladkowego_2026_2027():
         rejestr_regul.SKLADKA_ZDROWOTNA_LIMIT_ODLICZENIA_ROCZNY, STYCZEN_2027
     ) == Decimal("15100.00")
     assert rejestr_regul.brakujace(STYCZEN_2027) == (
+        rejestr_regul.FGSP_STAWKA,
         rejestr_regul.FP_STAWKA,
         rejestr_regul.FS_STAWKA,
     )
@@ -275,12 +280,18 @@ def test_modul_stawek_na_rok_nie_moze_wyprzedzic_rejestru():
     for rok in range(2026, 2036):
         if not stawki.czy_dostepne(rok):
             continue
-        # FP i FS to jedyne knowingly-niekompletne klucze: stawki idą z
-        # ustawy budżetowej, która na rok przyszły jeszcze nie musi być
-        # ogłoszona, a moduł stawek (składka zdrowotna) FP i FS nie czyta.
-        # Odmowę za to branie bierze `_skladka_fp_fs`, nie moduł stawek.
+        # FP, FS i FGŚP to jedyne knowingly-niekompletne klucze: stawki idą z
+        # ustaw budżetowych (FGŚP na podstawie art. 29 ust. 2 ustawy o
+        # ochronie roszczeń pracowniczych), które na rok przyszły jeszcze
+        # nie muszą być ogłoszone, a moduł stawek (składka zdrowotna)
+        # żadnej z tych trzech nie czyta.
+        # Odmowę za FP/FS bierze `_skladka_fp_fs`, nie moduł stawek.
         braki = rejestr_regul.brakujace(date(rok, 7, 1))
-        assert set(braki) <= {rejestr_regul.FP_STAWKA, rejestr_regul.FS_STAWKA}, (
+        assert set(braki) <= {
+            rejestr_regul.FGSP_STAWKA,
+            rejestr_regul.FP_STAWKA,
+            rejestr_regul.FS_STAWKA,
+        }, (
             f"rok {rok} uznany za dostępny, ale rejestr nie zna na niego "
             f"reguł: {', '.join(braki)}"
         )

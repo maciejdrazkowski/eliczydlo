@@ -204,3 +204,37 @@ def test_stopa_bez_zrodla_odmawia(repo, capsys):
     ) == 1
     assert "Podaj źródło stopy" in capsys.readouterr().out
     assert _zapytaj(repo, "SELECT COUNT(*) FROM stopa_wypadkowa_platnika")[0][0] == 0
+
+
+def test_lista_plac_utworz_pozycja_zatwierdz_wydruk_przez_cli(repo, monkeypatch, capsys):
+    assert _dodaj_umowe(
+        repo, monkeypatch, PESEL_ANNA,
+        "--imie", "Anna", "--nazwisko", "Testowa", "--rodzaj", "umowa_o_prace",
+        "--od", "2026-01-01", "--kod", "011000", "--kup", "podstawowe",
+        "--pit2", "tak", "--ppk", "nie_uczestniczy",
+    ) == 0
+    assert _uruchom(
+        repo, "place", "stopa-wypadkowa", "dodaj",
+        "--od", "2026-01-01", "--stopa", "1,67",
+        "--podstawa", "art. 28 ust. 1 ustawy wypadkowej",
+    ) == 0
+    assert _uruchom(
+        repo, "place", "lista", "utworz",
+        "--miesiac", "2026-11", "--data-wyplaty", "2026-12-10", "--numer", "11/2026",
+    ) == 0
+    assert _uruchom(
+        repo, "place", "lista", "pozycja", "--lista", "1", "--umowa", "1",
+        "--brutto", "6000,00",
+    ) == 0
+    assert _uruchom(repo, "place", "lista", "zatwierdz", "--lista", "1") == 0
+    # Druga zatwierdzka to odmowa (kod 1), nie cichy sukces.
+    assert _uruchom(repo, "place", "lista", "zatwierdz", "--lista", "1") == 1
+    assert _uruchom(repo, "place", "lista", "wydruk", "--lista", "1") == 0
+    wyjscie = capsys.readouterr().out
+    # Kwoty z przepisu (E2a.1, PIT-2): netto i koszt pracodawcy na wydruku.
+    assert "4420,43" in wyjscie and "7228,80" in wyjscie
+    assert "zatwierdzona" in wyjscie
+    assert tuple(_zapytaj(
+        repo, "SELECT brutto, netto, koszt_pracodawcy FROM pozycja_listy_plac"
+    )[0]) == ("6000.00", "4420.43", "7228.80")
+    assert len(_dziennik(repo, "lista_plac_zatwierdzona")) == 1

@@ -1511,6 +1511,20 @@ _KLUCZE_OSOBY_FIZYCZNEJ = frozenset(
         rejestr_regul.ZUS_MZP_LIMIT_ROCZNEJ_BAZY,
         rejestr_regul.FP_STAWKA,
         rejestr_regul.FS_STAWKA,
+        # Płace E2a: listy płac liczą z tych kluczy `place.obliczenia` —
+        # udziały w składkach (art. 16 ust. 1 pkt 12 i ust. 1b u.s.u.s.), KUP
+        # (art. 22 ustawy o PIT) i stawka FGŚP z ustawy budżetowej (art. 27
+        # na podstawie art. 29 ust. 2 ustawy o ochronie roszczeń
+        # pracowniczych), więc jej brak na rok następny też musi zajść na
+        # grudniową kartę gotowości JDG.
+        rejestr_regul.ZUS_UDZIAL_EMERYTALNY_UBEZPIECZONEGO,
+        rejestr_regul.ZUS_UDZIAL_EMERYTALNY_PLATNIKA,
+        rejestr_regul.ZUS_UDZIAL_RENTOWY_UBEZPIECZONEGO,
+        rejestr_regul.ZUS_UDZIAL_RENTOWY_PLATNIKA,
+        rejestr_regul.KUP_PODSTAWOWE,
+        rejestr_regul.KUP_PODWYZSZONE,
+        rejestr_regul.KUP_PROCENT_ZLECENIA,
+        rejestr_regul.FGSP_STAWKA,
     }
 )
 #: Klucze, które liczy SPÓŁKA: stawki CIT. `podatki.cit` czyta je wprost

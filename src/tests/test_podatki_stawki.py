@@ -93,20 +93,25 @@ def test_modul_bez_kompletu_regul_w_rejestrze_jest_rokiem_bez_stawek(
     assert stawki.czy_dostepne(2027) is False
 
 
-def test_gotowosc_roku_2027_brakuja_fp_i_fs():
+def test_gotowosc_roku_2027_brakuje_fgsp_oraz_fp_i_fs():
     """Stawki FP i FS są zbudżetowane ustawą budżetową na 2026 r. (okno
     reguł: rok 2026; dwa klucze — art. 25 i art. 26 ustawy budżetowej),
-    więc na cały rok 2027 program ich nie zna — i to są jedyne braki tego
-    roku."""
+    a razem z nimi od płac E2a dołączyła stawka FGŚP — też z ustawy
+    budżetowej, na podstawie art. 29 ust. 2 ustawy o ochronie roszczeń
+    pracowniczych (`fgsp_stawka`, art. 27 budżetowej na 2026, Dz.U. 2026
+    poz. 62). Na cały rok 2027 program żadnej z nich nie zna — i to są
+    jedyne braki tego roku."""
     gotowosc = stawki.gotowosc_roku(2027)
 
     assert gotowosc.modul_dostepny is True
     assert gotowosc.kompletna is False
     assert [(b.klucz, b.miesiace) for b in gotowosc.braki] == [
+        (rejestr_regul.FGSP_STAWKA, tuple(range(1, 13))),
         (rejestr_regul.FP_STAWKA, tuple(range(1, 13))),
         (rejestr_regul.FS_STAWKA, tuple(range(1, 13))),
     ]
     opis = gotowosc.opis_brakow()
+    assert "fgsp_stawka" in opis
     assert "fp_stawka" in opis
     assert "fs_stawka" in opis
     assert "2027-01 do 2027-12" in opis
@@ -114,8 +119,10 @@ def test_gotowosc_roku_2027_brakuja_fp_i_fs():
     assert "program odmawia" in opis
 
 
-def test_gotowosc_roku_2028_bez_modulu_i_z_dziewiecioma_brakami():
-    """Nowe braki rokolarne to limit zwolnienia z VAT, minimalne
+def test_gotowosc_roku_2028_bez_modulu_i_z_dziesiecioma_brakami():
+    """Nowe braki rokolarne to stawka FGŚP od płac E2a (art. 29 ust. 2
+    ustawy o ochronie roszczeń pracowniczych), limit zwolnienia z VAT,
+    minimalne
     wynagrodzenie, FP z FS (dwa klucze), prognoza i kwota ograniczenia
     rocznej podstawy ZUS: reguły mają okna z końcem 31.12, więc grudzień
     2027 pyta o 2028."""
@@ -124,6 +131,10 @@ def test_gotowosc_roku_2028_bez_modulu_i_z_dziewiecioma_brakami():
     assert gotowosc.modul_dostepny is False
     assert gotowosc.kompletna is False
     assert [(b.klucz, b.miesiace) for b in gotowosc.braki] == [
+        (
+            rejestr_regul.FGSP_STAWKA,
+            tuple(range(1, 13)),
+        ),
         (
             rejestr_regul.FP_STAWKA,
             tuple(range(1, 13)),
@@ -192,6 +203,9 @@ def test_braki_roku_nie_ukrywa_braku_zamierzonego_ale_nikt_o_niego_nie_pyta():
         ),
     )
     assert stawki.braki_roku(2027) == (
+        stawki.BrakKluczaWRoku(
+            klucz=rejestr_regul.FGSP_STAWKA, miesiace=tuple(range(1, 13))
+        ),
         stawki.BrakKluczaWRoku(
             klucz=rejestr_regul.FP_STAWKA, miesiace=tuple(range(1, 13))
         ),

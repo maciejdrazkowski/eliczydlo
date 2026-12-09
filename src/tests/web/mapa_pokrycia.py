@@ -169,6 +169,11 @@ MAPA: dict[str, Wpis] = {
     "skoryguj_umowe_placowa": Wpis("kartoteka_placowa", "5"),
     "zakoncz_stope_wypadkowa": Wpis("kartoteka_placowa", "5"),
     "skoryguj_stope_wypadkowa": Wpis("kartoteka_placowa", "5"),
+    # Listy płac (E2a): ekran na stronie dojdzie z oknami płac (etap 5b,
+    # otwarty — wiring i testy HTTP żąda dopiero jego zamknięcie).
+    "utworz_liste_plac": Wpis("kartoteka_placowa", "5b"),
+    "dodaj_pozycje_listy_plac": Wpis("kartoteka_placowa", "5b"),
+    "zatwierdz_liste_plac": Wpis("kartoteka_placowa", "5b"),
     "dodaj_rachunek": Wpis("rachunki_bankowe", "5"),
     "ustaw_rachunek_domyslny": Wpis("rachunki_bankowe", "5"),
     "dezaktywuj_rachunek": Wpis("rachunki_bankowe", "5"),
