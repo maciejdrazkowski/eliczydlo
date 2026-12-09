@@ -775,6 +775,30 @@ def wystaw_zaliczke_z_formularza(
     if rodzaj not in ("ZAL", "ROZ"):
         raise BladFormularzaFakturyError("rodzaj", f"musi być ZAL albo ROZ, otrzymano {rodzaj!r}.")
     rodzaj_zawezony: Literal["ZAL", "ROZ"] = "ZAL" if rodzaj == "ZAL" else "ROZ"
+    # Tor zaliczek w tym programie jest KRAJOWY: kwoty zaliczki są w złotych
+    # (art. 106f ustawy o VAT), a waluta obca i nabywca zagraniczny należą do
+    # toru sprzedaży z kursami NBP (migracja 0065). Pola nagłówka wymagane od
+    # main (`waluta`, `nabywca_kod_kraju`, `nabywca_rodzaj_id`) podaje więc TEN
+    # adapter: brak pola w formularzu znaczy krajowa PLN/PL/nip, a wartość
+    # sprzeczna to odmowa PRZED rezerwacją numeru, nie cicha zamiana (reguła 5).
+    for _pole, _krajowe in (
+        ("waluta", "PLN"),
+        ("nabywca_kod_kraju", "PL"),
+        ("nabywca_rodzaj_id", "nip"),
+    ):
+        _podane = pola.get(_pole)
+        if _podane is not None and str(_podane) != _krajowe:
+            raise BladFormularzaFakturyError(
+                _pole,
+                f"zaliczka i rozliczenie są tylko krajowe: {_pole}={_podane!r} "
+                f"jest sprzeczne z {_krajowe!r}.",
+            )
+    pola = {
+        **pola,
+        "waluta": "PLN",
+        "nabywca_kod_kraju": "PL",
+        "nabywca_rodzaj_id": "nip",
+    }
     zbuduj_dane, _pozycje = _przygotuj_dane_z_formularza(
         cfg, nabywca_nip=nabywca_nip, pola=pola, pozycje=pozycje, termin=None
     )
