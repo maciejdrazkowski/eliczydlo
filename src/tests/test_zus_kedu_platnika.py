@@ -249,3 +249,59 @@ def test_jdg_odmowa_bez_pliku(tmp_path, conn, kontekst):
         uslugi_zus.dra_rca_kedu_platnika(cfg, conn, "2026-12", dzis=DZIS)
     assert blad.value.kod == "zus.dra_rca_forma"
     assert not uslugi_zus.sciezka_pliku_platnika(cfg, "2026-12").exists()
+
+
+def test_umowa_z_kodem_bez_pozycji_na_liscie_odmowa_bez_pliku(tmp_path, conn, kontekst):
+    # Jan ma umowę zlecenia aktywną w listopadzie, a nie ma go na liście: bez tej
+    # odmowy DRA wyszłaby bez niego po cichu.
+    cfg = _cfg(tmp_path)
+    _stopa(cfg, conn, kontekst)
+    lista_id = _lista(cfg, conn, kontekst)
+    uslugi_place.dodaj_pozycje_listy_plac(
+        cfg, conn, kontekst=kontekst, lista_id=lista_id,
+        umowa_id=_umowa(cfg, conn, kontekst), brutto_tekst="6000.00",
+    )
+    _umowa(
+        cfg, conn, kontekst, imie="Jan", nazwisko="Zlecenie", pesel=PESEL_ZLECENIUSZ,
+        rodzaj="umowa_zlecenia", kod_tytulu="041100", kup="procent20",
+    )
+    uslugi_place.zatwierdz_liste_plac(cfg, conn, kontekst=kontekst, lista_id=lista_id)
+
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        uslugi_zus.dra_rca_kedu_platnika(cfg, conn, "2026-12", dzis=DZIS)
+    assert blad.value.kod == "zus.dra_rca_brak_pozycji_umowy"
+    assert "Jan Zlecenie" in str(blad.value)
+    assert PESEL_ZLECENIUSZ not in str(blad.value)
+    assert not uslugi_zus.sciezka_pliku_platnika(cfg, "2026-12").exists()
+
+
+def test_powolanie_bez_wynagrodzenia_przepuszczone_bez_pozycji(tmp_path, conn, kontekst):
+    # Członek zarządu bez wynagrodzenia nie ma kodu ani zakresu w kartotece, więc
+    # brak pozycji na liście to nie odmowa. Liczby policzone ręcznie dla samej Anny
+    # (6000 zł, E2a): IV.37 = (585,60 + 90 + 147) + (585,60 + 390 + 100,20) = 1898,40;
+    # VI.07 = (6000 − 822,60) × 9% = 465,97; VII.03 = FP+FS 147 + FGŚP 6 = 153;
+    # IX.02 = 1898,40 + 465,97 + 153 = 2517,37.
+    cfg = _cfg(tmp_path)
+    _stopa(cfg, conn, kontekst)
+    lista_id = _lista(cfg, conn, kontekst)
+    uslugi_place.dodaj_pozycje_listy_plac(
+        cfg, conn, kontekst=kontekst, lista_id=lista_id,
+        umowa_id=_umowa(cfg, conn, kontekst), brutto_tekst="6000.00",
+    )
+    _umowa(
+        cfg, conn, kontekst, imie="Piotr", nazwisko="Nieplatny", pesel=PESEL_ZARZAD,
+        rodzaj="powolanie", wynagradzany=False, kod_tytulu=None, kup="brak",
+    )
+    uslugi_place.zatwierdz_liste_plac(cfg, conn, kontekst=kontekst, lista_id=lista_id)
+
+    wynik = uslugi_zus.dra_rca_kedu_platnika(cfg, conn, "2026-12", dzis=DZIS)
+
+    assert wynik.liczba_osob == 1
+    assert wynik.skladki_spoleczne == Decimal("1898.40")
+    assert wynik.zdrowotna == Decimal("465.97")
+    assert wynik.fp_fs_fgsp == Decimal("153.00")
+    assert wynik.do_zaplaty == Decimal("2517.37")
+    xml = etree.fromstring(wynik.xml)
+    assert len(xml.xpath("/k:KEDU/k:ZUSRCA/k:III", namespaces=NS)) == 1
+    assert b"NIEPLATNY" not in wynik.xml
+    assert wynik.sciezka.exists()

@@ -24,10 +24,13 @@ Pola pomijane i dlaczego:
   opłacającej składki wyłącznie za siebie, a płatnik spółki takiej nie ma;
 * RCA III.D, III.E, III.F oraz pola budżetu i PFRON — program ich nie liczy,
   a XSD ich nie wymaga (minOccurs=0);
-* pola PPK (III.B p27, p28) — kartoteka obsługuje tylko `nie_uczestniczy`
-  (`place.kartoteka.PPK_OBSLUGIWANE`), więc nie ma czego wpisać;
-* III.B p28 (324,43 zł we wzorcowym DRA_RCA.xml ZUS) — znaczenia nie ma
-  w tekście Załącznika 1; pole nie jest wypełniane, do potwierdzenia;
+* III.B p27 (obniżenie podstawy w pracowniczym programie emerytalnym) i p28
+  (wpłata w ramach pracowniczego planu kapitałowego finansowana przez płatnika,
+  EWD 2.27, Załącznik 1, s. 13). Kartoteka obsługuje tylko `nie_uczestniczy`
+  (`place.kartoteka.PPK_OBSLUGIWANE`), więc kwota zawsze wynosi 0 i pola się
+  nie wypełnia. Kwota 324,43 zł w zestawie testowym ZUS to wpłata PPK z tamtego
+  przykładu; nie wchodzi do p29 (p29 = 949,20 = p7+p8+p9+p11+p12+p14 w tym
+  samym bloku), więc nie zmienia IV.37;
 * pozostałe pola bloku III.B z zerową kwotą są pomijane: XSD ma je jako
   opcjonalne (minOccurs=0).
 """
