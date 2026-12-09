@@ -1,10 +1,11 @@
 """Ekran „VAT i JPK” i dialogi JPK na stronie.
 
 Dowody: rejestry, sumy P_37..P_62 i uzgodnienie = wynik tych samych funkcji
-`polecenia.*`; pliki JPK_V7M / JPK_PKPiR / JPK_ST oddawane przez stronę są
-bajt w bajt tym, co robi ten sam adapter (zegar wytworzenia zamrożony, bo
-`DataWytworzeniaJPK` jest w pliku), a walidację XSD robi generator — odmowa
-(brak remanentów) to 409, nie plik. Firma nie jest dziś czynnym podatnikiem
+`polecenia.*`; pliki JPK_V7M / JPK_V7K / JPK_PKPiR / JPK_ST oddawane przez
+stronę są bajt w bajt tym, co robi ten sam adapter (zegar wytworzenia
+zamrożony, bo `DataWytworzeniaJPK` jest w pliku), a walidację XSD robi
+generator — odmowa (brak remanentów) to 409, nie plik. Firma nie jest dziś
+czynnym podatnikiem
 VAT: strona mówi to wprost, nie ma formularza wysyłki i żaden test nie
 wysyła niczego.
 
@@ -19,13 +20,14 @@ from __future__ import annotations
 
 import html
 import json
-from datetime import datetime
+from datetime import date, datetime
 from pathlib import Path
 
 import pytest
 
 from eliczydlo.core.xsd import WalidatorXSD
 from eliczydlo.klienci import polecenia
+from eliczydlo.podatki import profil as podatki_profil
 from eliczydlo.klienci import sesja as sesja_bazy
 from eliczydlo.web.srodowisko_ksef import srodowisko_domyslne
 from tests.web.dane_ekranow import ROK, liczba, rok_gotowy_do_zamkniecia
@@ -57,6 +59,8 @@ def zamrozone_wytworzenie(monkeypatch):
         def now(cls, tz=None):
             return WYTWORZENIE
 
+    for modul in ("v7k", "v7m", "pkpir", "st"):
+        monkeypatch.setattr(f"eliczydlo.jpk.{modul}.datetime", _Zegar)
     monkeypatch.setattr("eliczydlo.core.zegar.datetime", _Zegar)
 
 
@@ -66,6 +70,19 @@ def _dane(csrf, **reszta):
 
 def test_widok_okresu_zgadza_sie_z_adapterem_a_wysylka_nie_dotyczy(klient, konto, zegar, ustawienia, baza_ksiegowa):
     zaloguj(klient, zegar)
+    # Wiersz profilu rozstrzyga okres (`jpk_dotyczy_okresu`): bez niego metoda
+    # i wysyłka byłyby nieznane, a nie „nie dotyczy”. Test sprawdza zgodność
+    # widoku z adapterem dla firmy niezarejestrowanej w profilu.
+    podatki_profil.zapisz(
+        baza_ksiegowa,
+        obowiazuje_od=date(2026, 1, 1),
+        status_vat="niezarejestrowany",
+        forma_opodatkowania="liniowy",
+        czestotliwosc_jpk="miesieczna",
+        kod_urzedu_skarbowego="0202",
+        nazwa_urzedu="Urząd Skarbowy Testowy",
+        adres_urzedu="ul. Testowa 1, 00-001 Warszawa",
+    )
     status = polecenia.pobierz_status_vat_biezacy(ustawienia.cfg, baza_ksiegowa, kontekst=_kontekst(ustawienia))
     assert status == "niezarejestrowany"
     odp = klient.get(f"/vat-jpk?okres={OKRES}")
@@ -76,9 +93,38 @@ def test_widok_okresu_zgadza_sie_z_adapterem_a_wysylka_nie_dotyczy(klient, konto
     assert "Brak wpisów w rejestrze sprzedaży." in odp.text and "Brak wpisów w rejestrze zakupów." in odp.text
     assert "P_51 (do zapłaty)" in odp.text
     # Wprost „nie dotyczy”, bez formularza i bez przycisku wysyłki.
-    assert "Wysyłka JPK_V7M nie dotyczy tej firmy" in odp.text
+    assert podatki_profil.TEKST_VAT_NIE_DOTYCZY in odp.text
     assert "/vat-jpk/wyslij" not in odp.text
     assert "WYSLIJ JPK" not in odp.text
+
+
+@pytest.mark.parametrize("status_vat", ["zwolniony", "niezarejestrowany"])
+def test_strona_zwolnionego_i_niezarejestrowanego_obie_karty_mowia_vat_nie_dotyczy(
+    klient, konto, zegar, ustawienia, baza_ksiegowa, status_vat
+):
+    """Okres z profilem `zwolniony` albo `niezarejestrowany`: lewa karta (JPK za okres) i
+    prawa (wysyłka) mówią to samo zdaniem z `TEKST_VAT_NIE_DOTYCZY`, czyli tym, które
+    pokazuje okno. Żadna nie twierdzi, że metoda jest nieznana ani że profilu brak."""
+    zaloguj(klient, zegar)
+    podatki_profil.zapisz(
+        baza_ksiegowa,
+        obowiazuje_od=date(2026, 1, 1),
+        status_vat=status_vat,
+        forma_opodatkowania="liniowy",
+        czestotliwosc_jpk="miesieczna",
+        kod_urzedu_skarbowego="0202",
+        nazwa_urzedu="Urząd Skarbowy Testowy",
+        adres_urzedu="ul. Testowa 1, 00-001 Warszawa",
+    )
+    odp = klient.get(f"/vat-jpk?okres={OKRES}")
+    assert odp.status_code == 200
+    tekst = odp.text
+    assert "JPK za " in tekst and "(VAT nie dotyczy)" in tekst
+    assert tekst.count(podatki_profil.TEKST_VAT_NIE_DOTYCZY) == 2, "obie karty z jednym zdaniem"
+    assert "Brak profilu podatkowego obejmującego" not in tekst
+    assert "metoda rozliczenia VAT nieznana" not in tekst
+    assert "CO UZUPEŁNIĆ" not in tekst
+    assert "brak VAT-R" not in tekst
 
 
 def test_uzgodnienie_to_raport_adaptera(klient, konto, zegar, ustawienia, baza_ksiegowa):
@@ -100,7 +146,7 @@ def test_zly_okres_to_400(klient, konto, zegar, ustawienia, baza_ksiegowa, zly):
 
 
 @pokrywa_mutacje("generuj_jpk_v7m")
-def test_v7m_z_strony_to_bajty_adaptera(klient, konto, zegar, ustawienia, baza_ksiegowa, zamrozone_wytworzenie):
+def test_v7m_z_strony_to_bajty_adaptera(klient, konto, zegar, ustawienia, baza_ksiegowa, zamrozone_wytworzenie, firma_czynna):
     csrf = zaloguj(klient, zegar)
     przed = liczba(baza_ksiegowa, "SELECT count(*) FROM jpk_v7m_deklaracja")
     odp = klient.post("/vat-jpk/generuj-v7m", data=_dane(csrf, okres=OKRES))
@@ -113,6 +159,77 @@ def test_v7m_z_strony_to_bajty_adaptera(klient, konto, zegar, ustawienia, baza_k
     WalidatorXSD(ustawienia.cfg.sciezka("xsd") / "JPK_V7M(3)_schemat.xsd").waliduj_lub_wyjatek(odp.content)
     # Ponowne generowanie to UPSERT jednego wiersza okresu, nie drugi wiersz.
     assert liczba(baza_ksiegowa, "SELECT count(*) FROM jpk_v7m_deklaracja") == przed + 1
+
+
+@pokrywa_mutacje("generuj_jpk_v7k")
+def test_v7k_z_strony_to_bajty_adaptera(klient, konto, zegar, ustawienia, baza_ksiegowa, zamrozone_wytworzenie):
+    csrf = zaloguj(klient, zegar)
+    # Kwartalnik czynny od początku roku: bramka metody (art. 99 ust. 3
+    # ustawy o VAT) przepuszcza generację JPK_V7K tylko przy profilu
+    # kwartalnym obejmującym cały okres.
+    podatki_profil.zapisz(
+        baza_ksiegowa,
+        obowiazuje_od=date(2026, 1, 1),
+        forma_opodatkowania="liniowy",
+        status_vat="czynny",
+        czestotliwosc_jpk="kwartalna",
+        kod_urzedu_skarbowego="1471",
+        nazwa_urzedu="Urząd Skarbowy Testowy",
+        adres_urzedu="ul. Testowa 1, 00-001 Warszawa",
+    )
+    przed = liczba(baza_ksiegowa, "SELECT count(*) FROM jpk_v7k_deklaracja")
+    odp = klient.post("/vat-jpk/generuj-v7k", data=_dane(csrf, okres=OKRES))
+    assert odp.status_code == 200, odp.text[:300]
+    assert odp.headers["content-disposition"].startswith("attachment")
+    assert liczba(baza_ksiegowa, "SELECT count(*) FROM jpk_v7k_deklaracja") == przed + 1
+    bezposrednio = polecenia.generuj_jpk_v7k(ustawienia.cfg, baza_ksiegowa, OKRES, kontekst=_kontekst(ustawienia))
+    assert odp.content == Path(bezposrednio.sciezka_xml).read_bytes()
+    assert b"2026-10-01" in odp.content  # zamrożona data wytworzenia
+    WalidatorXSD(ustawienia.cfg.sciezka("xsd") / "JPK_V7K(3)_schemat.xsd").waliduj_lub_wyjatek(odp.content)
+    # Ponowne generowanie to UPSERT jednego wiersza okresu, nie drugi wiersz.
+    assert liczba(baza_ksiegowa, "SELECT count(*) FROM jpk_v7k_deklaracja") == przed + 1
+
+
+@pytest.mark.parametrize(("od", "widac"), [(date(2026, 1, 1), True), (date(2025, 1, 1), False)])
+def test_strona_v7k_ostrzega_o_12_miesiacach_od_rejestracji(
+    klient, konto, zegar, ustawienia, baza_ksiegowa, od, widac
+):
+    """Rejestracja czynna mniej niż 12 miesięcy przed kwartałem wyłącza kwartalne
+    okresy (art. 99 ust. 3a pkt 1 ustawy o VAT): ekran ma to powiedzieć przed
+    pobraniem pliku. Rejestracja dawniejsza nie daje ostrzeżenia."""
+    zaloguj(klient, zegar)
+    podatki_profil.zapisz(
+        baza_ksiegowa,
+        obowiazuje_od=od,
+        forma_opodatkowania="liniowy",
+        status_vat="czynny",
+        czestotliwosc_jpk="kwartalna",
+        kod_urzedu_skarbowego="1471",
+        nazwa_urzedu="Urząd Skarbowy Testowy",
+        adres_urzedu="ul. Testowa 1, 00-001 Warszawa",
+    )
+    strona = klient.get(f"/vat-jpk?okres={OKRES}")
+    assert strona.status_code == 200
+    assert ("art. 99 ust. 3a pkt 1" in strona.text) is widac
+
+
+def test_strona_v7k_pokazuje_wykluczenia_z_art_99_dla_kwartalnika(klient, konto, zegar, ustawienia, baza_ksiegowa):
+    """Wyłączeń z metody kwartalnej program nie sprawdzi (dostawy z załącznika 15,
+    importy art. 33a): ekran podatnika kwartalnego ma to powiedzieć, jak okno."""
+    zaloguj(klient, zegar)
+    podatki_profil.zapisz(
+        baza_ksiegowa,
+        obowiazuje_od=date(2025, 1, 1),
+        forma_opodatkowania="liniowy",
+        status_vat="czynny",
+        czestotliwosc_jpk="kwartalna",
+        kod_urzedu_skarbowego="1471",
+        nazwa_urzedu="Urząd Skarbowy Testowy",
+        adres_urzedu="ul. Testowa 1, 00-001 Warszawa",
+    )
+    strona = klient.get(f"/vat-jpk?okres={OKRES}")
+    assert strona.status_code == 200
+    assert "Metody kwartalnej NIE wolno stosować" in strona.text
 
 
 @pokrywa_mutacje("generuj_jpk_st")
@@ -169,22 +286,48 @@ def test_pkpir_nie_dotyczy_spolki(klient, konto, zegar, ustawienia, baza_ksiegow
 
 
 @pytest.fixture
-def firma_czynna(monkeypatch):
-    """Status VAT „czynny” (zdarzenie spoza ekranu: decyzja VAT-R). Podstawiamy tylko odczyt statusu."""
-    monkeypatch.setattr(polecenia, "pobierz_status_vat_biezacy", lambda *a, **k: "czynny")
+def firma_czynna(baza_ksiegowa):
+    """Podatnik czynny, metoda MIESIĘCZNA — realny profil w kartotece,
+    nie łatka odczytu: ekran rozstrzyga po nim i rodzaj JPK (V7M/V7K),
+    i status „czynny” (art. 99 ust. 2 i 3 ustawy o VAT)."""
+    podatki_profil.zapisz(
+        baza_ksiegowa,
+        obowiazuje_od=date(2026, 1, 1),
+        forma_opodatkowania="liniowy",
+        status_vat="czynny",
+        czestotliwosc_jpk="miesieczna",
+        kod_urzedu_skarbowego="1471",
+        nazwa_urzedu="Urząd Skarbowy Testowy",
+        adres_urzedu="ul. Testowa 1, 00-001 Warszawa",
+    )
+
+
+@pytest.fixture
+def firma_niezarejestrowana(baza_ksiegowa):
+    """Profil niezarejestrowanego podatnika VAT: okres dostaje „VAT nie dotyczy”, nie „metodę nieznaną”."""
+    podatki_profil.zapisz(
+        baza_ksiegowa,
+        obowiazuje_od=date(2026, 1, 1),
+        forma_opodatkowania="liniowy",
+        status_vat="niezarejestrowany",
+        czestotliwosc_jpk="miesieczna",
+        kod_urzedu_skarbowego="1471",
+        nazwa_urzedu="Urząd Skarbowy Testowy",
+        adres_urzedu="ul. Testowa 1, 00-001 Warszawa",
+    )
 
 
 def _zadania(conn):
     return conn.execute("SELECT rodzaj, parametry, stan FROM kolejka_zadan").fetchall()
 
 
-def test_wysylka_nie_dotyczy_firmy_niebedacej_czynnym_podatnikiem(klient, konto, zegar, ustawienia, baza_ksiegowa):
+def test_wysylka_nie_dotyczy_firmy_niebedacej_czynnym_podatnikiem(klient, konto, zegar, ustawienia, baza_ksiegowa, firma_niezarejestrowana):
     csrf = zaloguj(klient, zegar)
     odp = klient.post(
         "/vat-jpk/wyslij", data=_dane(csrf, okres=OKRES, potwierdzenie=f"WYSLIJ JPK {OKRES}", tryb="dane_autoryzujace")
     )
     assert odp.status_code == 409
-    assert "nie dotyczy tej firmy" in odp.text
+    assert podatki_profil.TEKST_VAT_NIE_DOTYCZY in odp.text
     assert _zadania(baza_ksiegowa) == []  # nic nie zlecono, nic nie wyszło
 
 
@@ -210,6 +353,50 @@ def test_wysylka_czynnego_to_wiersz_w_kolejce_ze_srodowiskiem_z_sesji(klient, ko
     assert len(_zadania(baza_ksiegowa)) == 1
 
 
+@pokrywa_mutacje("wyslij_jpk_v7k")
+def test_wysylka_v7k_czynnego_to_wiersz_w_kolejce(klient, konto, zegar, ustawienia, baza_ksiegowa):
+    csrf = zaloguj(klient, zegar)
+    # Kwartalnik czynny — V7K wysyła tylko podatnik na metodzie kwartalnej
+    # (art. 99 ust. 3 ustawy o VAT), więc kolejka dostaje realny przypadek.
+    podatki_profil.zapisz(
+        baza_ksiegowa,
+        obowiazuje_od=date(2026, 1, 1),
+        forma_opodatkowania="liniowy",
+        status_vat="czynny",
+        czestotliwosc_jpk="kwartalna",
+        kod_urzedu_skarbowego="1471",
+        nazwa_urzedu="Urząd Skarbowy Testowy",
+        adres_urzedu="ul. Testowa 1, 00-001 Warszawa",
+    )
+    dane = _dane(csrf, okres=OKRES, potwierdzenie=f"WYSLIJ JPK_V7K {OKRES}", tryb="dane_autoryzujace")
+    odp = klient.post("/vat-jpk/wyslij-v7k", data=dane)
+    assert odp.status_code == 200, odp.text[:300]
+    (wiersz,) = _zadania(baza_ksiegowa)
+    assert wiersz[0] == "jpk_wyslij_v7k"
+    parametry = json.loads(wiersz[1])
+    assert parametry["okres"] == OKRES and parametry["tryb_autoryzacji"] == "dane_autoryzujace"
+    assert parametry["srodowisko"] == srodowisko_domyslne(ustawienia.cfg)
+    #: ten sam token = to samo zadanie, bez drugiego wiersza.
+    klient.post("/vat-jpk/wyslij-v7k", data=dane)
+    assert len(_zadania(baza_ksiegowa)) == 1
+    # Ten sam token z innym okresem: konflikt, nie nowe zadanie.
+    inny = klient.post(
+        "/vat-jpk/wyslij-v7k", data={**dane, "okres": "2026-08", "potwierdzenie": "WYSLIJ JPK_V7K 2026-08"}
+    )
+    assert inny.status_code == 409
+    assert len(_zadania(baza_ksiegowa)) == 1
+
+
+def test_wysylka_v7k_nie_dotyczy_firmy_niebedacej_czynnym_podatnikiem(klient, konto, zegar, ustawienia, baza_ksiegowa, firma_niezarejestrowana):
+    csrf = zaloguj(klient, zegar)
+    odp = klient.post(
+        "/vat-jpk/wyslij-v7k", data=_dane(csrf, okres=OKRES, potwierdzenie=f"WYSLIJ JPK_V7K {OKRES}", tryb="dane_autoryzujace")
+    )
+    assert odp.status_code == 409
+    assert podatki_profil.TEKST_VAT_NIE_DOTYCZY in odp.text
+    assert _zadania(baza_ksiegowa) == []  # nic nie zlecono, nic nie wyszło
+
+
 @pytest.mark.parametrize(
     "zle",
     [{"potwierdzenie": ""}, {"potwierdzenie": "wyslij jpk 2026-09"}, {"potwierdzenie": "WYSLIJ JPK 2026-08"}, {"tryb": "inny"}, {"okres": "2026-13"}],
@@ -221,7 +408,7 @@ def test_wysylka_zle_dane_to_400_bez_zadania(klient, konto, zegar, ustawienia, b
     assert _zadania(baza_ksiegowa) == []
 
 def test_podglad_jpk_z_strony_to_tekst_adaptera(
-    klient, konto, zegar, ustawienia, baza_ksiegowa, zamrozone_wytworzenie
+    klient, konto, zegar, ustawienia, baza_ksiegowa, zamrozone_wytworzenie, firma_czynna
 ):
     """Podgląd za okres czyta plik zapisany przez generowanie: tekst na
     stronie jest bajt w bajt tym, co zwraca ten sam adapter (`podglad_jpk
@@ -304,11 +491,11 @@ def test_podglad_pliku_wymaga_csrf_i_tokenu(klient, konto, zegar, ustawienia, ba
     assert odp.status_code in (400, 409, 422)
 
 
-def test_strona_ma_podglad_i_wgrywanie(klient, konto, zegar, ustawienia, baza_ksiegowa):
+def test_strona_ma_podglad_i_wgrywanie(klient, konto, zegar, ustawienia, baza_ksiegowa, firma_czynna):
     csrf = zaloguj(klient, zegar)
     odp = klient.get(f"/vat-jpk?okres={OKRES}")
     assert odp.status_code == 200
     assert "/vat-jpk/podglad?okres=2026-09&amp;typ=jpk" in odp.text
     assert "/vat-jpk/podglad-plik" in odp.text
-    # UPO i jego podgląd są częścią sekcji wysyłki tylko dla czynnego podatnika.
-    assert "/vat-jpk/podglad?okres=2026-09&amp;typ=upo" not in odp.text
+    # Czynny podatnik miesięczny ma też sekcję wysyłki z podglądem UPO.
+    assert "/vat-jpk/podglad?okres=2026-09&amp;typ=upo" in odp.text

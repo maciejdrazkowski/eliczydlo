@@ -92,6 +92,7 @@ def test_migruj_jest_idempotentny(conn: sqlite3.Connection):
         "0054_kartoteka_pozycji_i_szablony_cykliczne",
         "0055_import_historii_faktur",
         "0056_okres_podstawa_deklarowana",
+        "0057_jpk_v7k",
         "0059_reguly_bankowe",
         "0060_rozjazd_salda_decyzja",
         "0064_monitoring_potwierdzenia",

@@ -67,7 +67,6 @@ __all__ = [
     "nazwa_do_kodu",
     "normalizuj_rachunek",
     "png",
-    "tytul_przelewu",
 ]
 
 #: Limity pól 9 i 11 rekomendacji (§2.3).
@@ -154,29 +153,6 @@ def nazwa_do_kodu(odbiorca: str) -> str:
     return wynik
 
 
-def tytul_przelewu(symbol: str, okres: str, nip: str) -> str:
-    """Tytuł płatności (pole 11) w formie mieszczącej się w 32 znakach.
-
-    Te same dane, które FAQ MF podaje jako zawartość formularza
-    przelewu podatkowego (rodzaj formularza, okres, kwota — kwotę niesie
-    osobne pole kodu), w układzie `symbol MM.RRRR NIP nip`: okres
-    liczbowy jak w polu „Okres" formularzy bankowych, a nie jak w tytule
-    kroku 6 („VAT-7 za sierpień 2026 / NIP ...", ponad 40 znaków —
-    ucięty do 32 wyglądałby na pomyłkę, przy NIP-ie kończyłby się w
-    połowie numeru). Dłuższy napis to błąd wołającego, nie materiał do
-    cięcia."""
-    rok, miesiac = okres.split("-")
-    tytul = f"{symbol} {miesiac}.{rok} NIP {nip}"
-    if len(tytul) > _LIMIT_TYTULU:
-        raise PodatkiError(
-            f"Tytuł płatności „{tytul}” ma {len(tytul)} znaków, a pole 11 "
-            f"kodu ZBP 2D mieści {_LIMIT_TYTULU}. Skróć symbol albo okres, "
-            "zamiast dopuszczać ucięty tytuł w kodzie.",
-            kod="przelew_qr.tytul_dlugi",
-        )
-    return tytul
-
-
 def _sprawdz_znaki(pole: str, nazwa_pola: str) -> None:
     niedozwolone = sorted(znak for znak in set(pole) if znak not in _ZNAKI_DOZWOLONE)
     if niedozwolone:
@@ -239,6 +215,13 @@ def lancuch(
             "Tytuł płatności (pole 11 kodu) jest obligatoryjny — pusty "
             "tytuł zostawiłby wpłatę bez wskazania, na co ją zaliczyć.",
             kod="przelew_qr.tytul_pusty",
+        )
+    if len(tytul) > _LIMIT_TYTULU:
+        raise PodatkiError(
+            f"Tytuł płatności „{tytul}” ma {len(tytul)} znaków, a pole 11 kodu ZBP 2D "
+            f"mieści {_LIMIT_TYTULU}. Skróć symbol albo okres, zamiast dopuszczać ucięty tytuł "
+            "w kodzie.",
+            kod="przelew_qr.tytul_dlugi",
         )
     _sprawdz_znaki(nazwa, "Nazwa odbiorcy")
     _sprawdz_znaki(tytul, "Tytuł płatności")

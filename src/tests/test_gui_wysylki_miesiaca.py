@@ -38,7 +38,7 @@ from eliczydlo.gui.dialogi_jpk import PotwierdzenieWysylkiJPKDialog
 from eliczydlo.gui.screens.wysylki_miesiaca import EkranWysylkiMiesiaca
 from eliczydlo.gui.stan_aplikacji import StanAplikacji
 from eliczydlo.gui.watek_bazy import WatekBazy
-from tests.conftest import NIP_TESTOWY, kontekst_testowy, oznacz_podmiot
+from tests.conftest import NIP_TESTOWY, kontekst_testowy, oznacz_podmiot, oznacz_profil_vat
 
 ROK = 2026
 OKRES = f"{ROK}-08"
@@ -113,6 +113,7 @@ def conn(tmp_path):
     polaczenie = db.polacz(tmp_path / "test.db")
     db.migruj(polaczenie)
     oznacz_podmiot(polaczenie)
+    oznacz_profil_vat(polaczenie)
     yield polaczenie
     polaczenie.close()
 
@@ -141,6 +142,7 @@ def _uruchom_watek(qtbot, pomost_zadan, tmp_path, cfg_kwargs=None, przygotuj=Non
     conn_setup = db.polacz(sciezka_bazy)
     db.migruj(conn_setup)
     oznacz_podmiot(conn_setup)
+    oznacz_profil_vat(conn_setup)
     if przygotuj is not None:
         przygotuj(conn_setup)
     conn_setup.close()

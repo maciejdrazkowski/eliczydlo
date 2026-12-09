@@ -94,9 +94,23 @@ def test_okres_przelewu_odrzuca_miesiac_spoza_roku(miesiac):
         mikrorachunek.okres_przelewu(2026, miesiac)
 
 
-def test_tytul_przelewu_to_symbol_okres_i_nip():
+def test_tytul_przelewu_miesiac_to_rrmmm_bez_znakow():
     tytul = mikrorachunek.tytul_przelewu(
-        mikrorachunek.SYMBOL_ZALICZKA_PIT_LINIOWY, 2026, 10, "1111111111"
+        mikrorachunek.SYMBOL_ZALICZKA_PIT_LINIOWY, rok=2026, miesiac=10, nip="1111111111"
     )
 
     assert tytul == "PPL 26M10 / NIP 1111111111"
+
+
+def test_tytul_przelewu_kwartal_to_rrkk_bez_znakow():
+    tytul = mikrorachunek.tytul_przelewu(
+        mikrorachunek.SYMBOL_VAT_KWARTALNY, rok=2026, kwartal=3, nip="1111111111"
+    )
+
+    assert tytul == "JPK-V7K 26K03 / NIP 1111111111"
+
+
+@pytest.mark.parametrize("argumenty", [{}, {"miesiac": 8, "kwartal": 3}])
+def test_tytul_przelewu_wymaga_dokladnie_jednego_okresu(argumenty):
+    with pytest.raises(ValueError, match="dokładnie jednego okresu"):
+        mikrorachunek.tytul_przelewu("JPK-V7M", rok=2026, nip="1111111111", **argumenty)

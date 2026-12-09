@@ -59,6 +59,8 @@ from pathlib import Path
 
 import pytest
 
+from tests.conftest import oznacz_profil_vat
+
 from eliczydlo.__main__ import main
 from eliczydlo.core import config as core_config
 from eliczydlo.core import db
@@ -282,6 +284,8 @@ def spolka_po_pelnym_obiegu(tmp_path: Path):
     cfg = core_config.wczytaj(sciezka_config=wynik_zalozenia.plik_config)
     conn = db.polacz(wynik_zalozenia.sciezka_bazy)
     kontekst = kontekst_testowy("odbior", nip=NIP_SPOLKI_ODBIORCZEJ)
+    # Metoda JPK z profilu (art. 99 ust. 2 i 3): generacja za 2027 wymaga wiersza.
+    oznacz_profil_vat(conn)
 
     # --- Księgi: okres obrotowy, plan kont, polityka rachunkowości ---
     okres_id = uslugi_ksiegi.otworz_okres_obrotowy(
@@ -960,6 +964,15 @@ def zbuduj_spolke_przez_wiersz_polecen(katalog: Path) -> PrzebiegCli:
         "ksiegi konto zasiej",
         "ksiegi", "konto", "zasiej", "--od", _START_CLI.isoformat(),
     )
+    # Profil VAT społki zakłada się wprost w bazie, jak `oznacz_profil_vat` w conftest:
+    # CLI `podatki profil zapisz` odmawia podmiotom bez KPiR (`uslugi.kpir.wymagaj_kpir`),
+    # a spółka KPiR nie ma. Brama JPK_V7M rozstrzyga metodę z profilu, więc bez
+    # tego wiersza generacja za okres odmawia.
+    konto_profilu = db.polacz(sciezka_bazy)
+    try:
+        oznacz_profil_vat(konto_profilu)
+    finally:
+        konto_profilu.close()
 
     # --- 3. cit profil ustal ------------------------------------------
     z_configiem(

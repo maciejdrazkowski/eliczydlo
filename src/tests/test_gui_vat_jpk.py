@@ -31,7 +31,7 @@ from eliczydlo.gui.stan_aplikacji import StanAplikacji
 from eliczydlo.gui.watek_bazy import WatekBazy
 from eliczydlo.kpir import model as kpir_model
 from eliczydlo.rejestr_vat import model as rv
-from tests.conftest import REPO_ROOT, XSD_DIR
+from tests.conftest import REPO_ROOT, XSD_DIR, oznacz_profil_vat
 from tests.test_rejestr_vat_model import _dodaj_fakture_sprzedazy, _dodaj_fakture_zakupu
 from tests.test_jpk_podglad import (
     _UPO as _UPO_TESTOWE,
@@ -109,12 +109,34 @@ def _cfg(tmp_path, **kwargs):
     return core_config.wczytaj(sciezka_config=_zapisz_config(tmp_path, **kwargs))
 
 
+def _pokaz_okres(qtbot, ekran, okres: str) -> None:
+    """Ustawia okres i naciska „Pokaż rejestry”, czyli jedyne miejsce, gdzie
+    ekran pyta o metodę JPK (`_POL_METODA`). Do tego czasu generacja jest
+    wyłączona, więc test czeka, aż metoda dla okresu wróci."""
+    ekran._pole_okres.setText(okres)
+    ekran._przycisk_pokaz.click()
+    qtbot.waitUntil(lambda: ekran._kwartalna is not None, timeout=5000)
+
+
 @pytest.fixture
 def watek_gotowy(qtbot, tmp_path, pomost_zadan):
+    yield from _zbuduj_watek_gotowy(qtbot, tmp_path, pomost_zadan, z_profilem=False)
+
+
+@pytest.fixture
+def watek_z_profilem(qtbot, tmp_path, pomost_zadan):
+    """Jak `watek_gotowy`, ale z profilem VAT (miesięczna). Bez profilu metoda
+    JPK jest nieznana i generowanie odmawia, więc testy generacji go biorą."""
+    yield from _zbuduj_watek_gotowy(qtbot, tmp_path, pomost_zadan, z_profilem=True)
+
+
+def _zbuduj_watek_gotowy(qtbot, tmp_path, pomost_zadan, *, z_profilem: bool):
     cfg = _cfg(tmp_path)
     sciezka_bazy = tmp_path / "test.db"
     conn_setup = db.polacz(sciezka_bazy)
     db.migruj(conn_setup)
+    if z_profilem:
+        oznacz_profil_vat(conn_setup)
     conn_setup.close()
 
     watek = WatekBazy(cfg, sciezka_bazy)
@@ -197,6 +219,33 @@ def test_ekran_ma_dokladnie_jeden_przycisk_glowny(qtbot, watek_gotowy):
     assert glowne[0] is ekran._przycisk_wyslij
 
 
+def test_ustaw_metode_tri_stan_wylacza_jpk_i_nie_zgaduje_miesiecznej(qtbot, watek_gotowy):
+    """Tri-stan `_ustaw_metode`: „nie dotyczy” (VAT nie dotyczy) i „nieznana”
+    (brak profilu) wyłączają przyciski JPK i nie podają miesięcznego formularza;
+    metoda z profilu nazywa formularz, który powstanie (JPK_V7K albo JPK_V7M)."""
+    cfg, watek = watek_gotowy
+    stan = StanAplikacji(rok_domyslny=2026, srodowisko_domyslne="test")
+    ekran = EkranVatJpk(cfg, watek, stan)
+    qtbot.addWidget(ekran)
+
+    ekran._ustaw_metode("nie_dotyczy")
+    assert ekran._grupa_okres.title() == "Rejestry VAT za okres (VAT nie dotyczy)"
+    assert not ekran._przycisk_generuj_v7m.isEnabled()
+    assert not ekran._przycisk_wyslij.isEnabled()
+    assert ekran._przycisk_generuj_v7m.toolTip().startswith("Wyłączony: VAT za ten okres")
+
+    ekran._ustaw_metode(None)
+    assert ekran._grupa_okres.title() == "Rejestry VAT za okres (metoda JPK nieznana)"
+    assert not ekran._przycisk_generuj_v7m.isEnabled()
+    assert ekran._przycisk_generuj_v7m.toolTip().startswith("Wyłączony, dopóki profil")
+
+    ekran._ustaw_metode("kwartalna")
+    assert ekran._przycisk_generuj_v7m.text() == "Generuj JPK_V7K"
+
+    ekran._ustaw_metode("miesieczna")
+    assert ekran._przycisk_generuj_v7m.text() == "Generuj JPK_V7M"
+
+
 def test_baner_pokazuje_status_czynny_gdy_skonfigurowany(qtbot, tmp_path):
     cfg = _cfg(tmp_path, status_vat="czynny")
     sciezka_bazy = tmp_path / "test.db"
@@ -275,9 +324,9 @@ def test_baner_czyta_profil_gdy_istnieje_mimo_innej_wartosci_w_config_toml(
 
 
 def test_generowanie_jpk_v7m_i_wysylka_z_potwierdzeniem(
-    qtbot, tmp_path, watek_gotowy, pomost_zadan, monkeypatch
+    qtbot, tmp_path, watek_z_profilem, pomost_zadan, monkeypatch
 ):
-    cfg, watek = watek_gotowy
+    cfg, watek = watek_z_profilem
     stan = StanAplikacji(rok_domyslny=2026, srodowisko_domyslne="test")
 
     f_sprzedaz = _dodaj_fakture_sprzedazy(
@@ -341,7 +390,7 @@ def test_generowanie_jpk_v7m_i_wysylka_z_potwierdzeniem(
             timeout=5000,
         )
 
-        ekran._pole_okres.setText("2026-10")
+        _pokaz_okres(qtbot, ekran, "2026-10")
         with pomost_zadan.czekaj_na(qtbot, "vat_jpk_generuj_v7m"):
             ekran._przycisk_generuj_v7m.click()
 
@@ -384,7 +433,7 @@ def _mock_handler_polaczenie_zerwane(request: httpx.Request) -> httpx.Response:
 
 
 def test_wysylka_bez_odpowiedzi_bramki_pokazuje_stan_nierozstrzygniety_i_blokuje_ponowna_probe(
-    qtbot, tmp_path, watek_gotowy, pomost_zadan, monkeypatch
+    qtbot, tmp_path, watek_z_profilem, pomost_zadan, monkeypatch
 ):
     """Stan 6: bramka JPK
     nie odpowiada. `uslugi.jpk.wyslij_v7m_i_zapisz` zostawia
@@ -398,7 +447,7 @@ def test_wysylka_bez_odpowiedzi_bramki_pokazuje_stan_nierozstrzygniety_i_blokuje
     wyłączony, z tooltipem tłumaczącym dlaczego; (4) rejestry VAT
     wygenerowane wcześniej zostają na ekranie bez zmian — dane lokalne
     nie znikają, bo bramka nie odpowiedziała."""
-    cfg, watek = watek_gotowy
+    cfg, watek = watek_z_profilem
     stan = StanAplikacji(rok_domyslny=2026, srodowisko_domyslne="test")
 
     f_sprzedaz = _dodaj_fakture_sprzedazy(
@@ -438,7 +487,7 @@ def test_wysylka_bez_odpowiedzi_bramki_pokazuje_stan_nierozstrzygniety_i_blokuje
             timeout=5000,
         )
 
-        ekran._pole_okres.setText("2026-10")
+        _pokaz_okres(qtbot, ekran, "2026-10")
         with pomost_zadan.czekaj_na(qtbot, "vat_jpk_generuj_v7m"):
             ekran._przycisk_generuj_v7m.click()
         assert ekran._przycisk_wyslij.isEnabled()
@@ -560,6 +609,7 @@ base_url = "https://api-test.ksef.mf.gov.pl/api/v2"
     sciezka_bazy = tmp_path / "test.db"
     conn_setup = db.polacz(sciezka_bazy)
     db.migruj(conn_setup)
+    oznacz_profil_vat(conn_setup)
     conn_setup.close()
 
     watek = WatekBazy(cfg, sciezka_bazy)
@@ -580,7 +630,7 @@ base_url = "https://api-test.ksef.mf.gov.pl/api/v2"
         QMessageBox, "exec", lambda self: wywolania.append(self.text()) or QMessageBox.StandardButton.Ok
     )
 
-    ekran._pole_okres.setText("2026-10")
+    _pokaz_okres(qtbot, ekran, "2026-10")
     with qtbot.waitSignal(pomost_zadan.blad, timeout=5000):
         ekran._przycisk_generuj_v7m.click()
 
@@ -666,13 +716,13 @@ def test_generowanie_jpk_st_pisze_plik(qtbot, watek_gotowy, pomost_zadan):
 
 
 def test_podglad_jpk_pokazuje_kontrole_p_wobec_k(
-    qtbot, watek_gotowy, pomost_zadan, monkeypatch
+    qtbot, watek_z_profilem, pomost_zadan, monkeypatch
 ):
     """Podgląd czyta PLIK wygenerowany przez program (`jpk_v7m_deklaracja`
     -> sciezka_xml), nie stan bazy: to, co pokaże, jest tym, co pójdzie
     do urzędu. Kontrola zgodności jest częścią tekstu, nie osobnym
     komunikatem."""
-    cfg, watek = watek_gotowy
+    cfg, watek = watek_z_profilem
     stan = StanAplikacji(rok_domyslny=2026, srodowisko_domyslne="test")
 
     f_sprzedaz = _dodaj_fakture_sprzedazy(
@@ -690,7 +740,7 @@ def test_podglad_jpk_pokazuje_kontrole_p_wobec_k(
         timeout=5000,
     )
 
-    ekran._pole_okres.setText("2026-10")
+    _pokaz_okres(qtbot, ekran, "2026-10")
     with pomost_zadan.czekaj_na(qtbot, "vat_jpk_generuj_v7m"):
         ekran._przycisk_generuj_v7m.click()
 

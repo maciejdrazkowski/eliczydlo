@@ -17,11 +17,18 @@ from pathlib import Path
 import pytest
 
 from eliczydlo.core import config as core_config, db
+from eliczydlo.jpk import dane as jpk_dane
 from eliczydlo.uslugi import rozliczenie as uslugi_rozliczenie
 from tests.conftest import kontekst_testowy, NIP_TESTOWY, oznacz_podmiot, zasiej_zbieg_tytulow
+from eliczydlo.podatki import profil as podatki_profil
 
-@pytest.fixture
-def cfg_conn(tmp_path: Path):
+def _zasiej_podmiot(
+    tmp_path: Path,
+    czestotliwosc_jpk: str,
+    *,
+    status_vat: str = "czynny",
+    od: date = date(2026, 7, 14),
+):
     (tmp_path / "dane").mkdir()
     (tmp_path / "config.toml").write_text(
         f'[baza]\nmigracja_przy_starcie = true\n\n[harmonogram]\nsystem = "schtasks"\n\n[firma]\nnip = "{NIP_TESTOWY}"\nnazwa = "Testowa"\nforma_prawna = "jdg"\n'
@@ -39,6 +46,35 @@ def cfg_conn(tmp_path: Path):
     conn = db.polacz(tmp_path / "dane" / "k.db")
     db.migruj(conn)
     zasiej_zbieg_tytulow(conn)
+    # Profil czynny od początku działalności: proces miesiąca pyta
+    # `podatki.profil.jpk_kwartalny` o metodę i bez profilu odmawia (tri-stan),
+    # więc testy seją profil z jawną częstotliwością, a nie milczą o założeniu.
+    podatki_profil.zapisz(
+        conn,
+        obowiazuje_od=od,
+        forma_opodatkowania="liniowy",
+        status_vat=status_vat,
+        czestotliwosc_jpk=czestotliwosc_jpk,
+        kod_urzedu_skarbowego="0202",
+        # Nazwa z wykazu urzędów dla kodu 0202: profil ma pierwszeństwo
+        # przed wykazem, więc wpis "Urząd Skarbowy Testowy" zmieniłby
+        # odbiorcę przelewu, o który pyta test odbiorcy niżej.
+        nazwa_urzedu="Urząd Skarbowy w Bolesławcu",
+        adres_urzedu="ul. Testowa 1, 00-001 Warszawa",
+    )
+    return cfg, conn
+
+
+@pytest.fixture
+def cfg_conn(tmp_path: Path):
+    cfg, conn = _zasiej_podmiot(tmp_path, "miesieczna")
+    yield cfg, conn
+    conn.close()
+
+
+@pytest.fixture
+def cfg_conn_kwartalny(tmp_path: Path):
+    cfg, conn = _zasiej_podmiot(tmp_path, "kwartalna")
     yield cfg, conn
     conn.close()
 
@@ -327,6 +363,71 @@ def test_platnosci_terminy_20_i_25_kolejnego_miesiaca(cfg_conn):
     # 25.09.2026 to piątek -> bez przesunięcia.
     assert vat.termin == "2026-09-25"
 
+def test_platnosci_miesieczny_nie_ma_wiersza_informacyjnego_vat(cfg_conn):
+    cfg, conn = cfg_conn
+    wynik = uslugi_rozliczenie.platnosci_miesiaca(cfg, conn, "2026-08")
+
+    assert wynik.informacje == ()
+
+
+def test_kwartalnik_w_sierpniu_bez_pozycji_vat_i_z_wierszem_o_wplacie_kwartalnej(
+    cfg_conn_kwartalny,
+):
+    """Sierpień to 2. miesiąc III kwartału: wpłaty VAT w tym miesiącu nie ma
+    (art. 103 ust. 2 ustawy o VAT), więc pozycji VAT brak. Termin jedynej
+    wpłaty za III kwartał to 26.10.2026 (25.10.2026 wypada w niedzielę), więc
+    ten termin trafia do wiersza informacyjnego, a nie do sumy."""
+    cfg, conn = cfg_conn_kwartalny
+    wynik = uslugi_rozliczenie.platnosci_miesiaca(cfg, conn, "2026-08")
+    pit, skladka = wynik.pozycje
+
+    assert [p.nazwa for p in wynik.pozycje] == ["PIT-36L", "Składka zdrowotna"]
+    # Drugie zdanie to ostrzeżenie o 12 miesiącach: profil startuje 14.07.2026.
+    assert wynik.informacje[:1] == (
+        "VAT za III kwartał 2026: wpłata do 26.10.2026 (JPK-V7K 26K03), "
+        "kwota w deklaracji za wrzesień 2026.",
+    )
+    assert len(wynik.informacje) == 2
+    assert wynik.informacje[1].startswith("UWAGA: wiersz profilu czynnego")
+    # Wiersz informacyjny nie wchodzi do sum: razem to PIT i składka.
+    assert wynik.razem == pit.kwota + skladka.kwota
+
+
+def test_kwartalnik_w_lipcu_ma_ten_sam_wiersz_informacyjny(cfg_conn_kwartalny):
+    cfg, conn = cfg_conn_kwartalny
+    wynik = uslugi_rozliczenie.platnosci_miesiaca(cfg, conn, "2026-07")
+
+    assert "VAT" not in [p.nazwa for p in wynik.pozycje]
+    assert len(wynik.informacje) == 2
+    assert "do 26.10.2026" in wynik.informacje[0]
+    assert "26K03" in wynik.informacje[0]
+
+
+def test_kwartalnik_we_wrzesniu_pozycja_vat_z_terminem_i_tytulem_v7k(cfg_conn_kwartalny):
+    """Wrzesień zamyka kwartał: jedyna wpłata VAT za III kwartał, kwota P_51
+    deklaracji kwartalnej, termin 26.10.2026 i tytuł z symbolem JPK-V7K oraz
+    okresem RRKk. Tytuł JPK-V7M za wrzesień (`26M09`) byłby innym zobowiązaniem."""
+    cfg, conn = cfg_conn_kwartalny
+    # Jedna faktura we wrześniu: 1000,00 netto i 230,00 VAT, więc P_51 kwartału
+    # (jedynej wpłaty III kwartału) jest znane z ręcznego rachunku, nie z tej
+    # samej funkcji, którą test sprawdza.
+    from eliczydlo.rejestr_vat import model as rejestr_vat_model
+    from tests.test_rejestr_vat_model import _dodaj_fakture_sprzedazy
+
+    faktura_id = _dodaj_fakture_sprzedazy(conn, numer="FV/2026/9", data="2026-09-05")
+    rejestr_vat_model.zasilanie_sprzedaz(conn, faktura_id)
+    wynik = uslugi_rozliczenie.platnosci_miesiaca(cfg, conn, "2026-09")
+    pit, skladka, vat = wynik.pozycje
+
+    assert vat.nazwa == "VAT"
+    assert vat.termin == "2026-10-26"
+    assert vat.tytul_przelewu == f"JPK-V7K 26K03 / NIP {NIP_TESTOWY}"
+    assert vat.kwota == Decimal("230.00")
+    # W miesiącu 3 zostaje tylko ostrzeżenie o 12 miesiącach (wpłata to już pozycja).
+    assert len(wynik.informacje) == 1
+    assert wynik.informacje[0].startswith("UWAGA: wiersz profilu czynnego")
+
+
 def test_platnosci_tytuly_przelewu_to_symbol_okres_i_nip(cfg_conn):
     """Tytuł przelewu to symbol formularza, okres w zapisie formularza
     (`26M08` za sierpień 2026) i NIP, bo tylko po tych polach urząd
@@ -362,8 +463,11 @@ def test_platnosci_odbiorca_urzedu_dla_pit_i_vat_pusty_dla_skladki(cfg_conn):
     pit, skladka, vat = wynik.pozycje
 
     oczekiwany_mikrorachunek = podatki_mikrorachunek.numer_z_odstepami(NIP_TESTOWY)
-    assert pit.odbiorca == "URZĄD SKARBOWY W BOLESŁAWCU"
-    assert vat.odbiorca == "URZĄD SKARBOWY W BOLESŁAWCU"
+    # Profil z fixture ma pierwszeństwo przed wykazem (precedencja
+    # odbiorcy): nazwa i adres wpisane w kartotece, dokładnie jak u
+    # właściciela, który je wpisał.
+    assert pit.odbiorca == "Urząd Skarbowy w Bolesławcu, ul. Testowa 1, 00-001 Warszawa"
+    assert vat.odbiorca == pit.odbiorca
     assert skladka.odbiorca == ""
     assert pit.rachunek == oczekiwany_mikrorachunek
     assert vat.rachunek == oczekiwany_mikrorachunek

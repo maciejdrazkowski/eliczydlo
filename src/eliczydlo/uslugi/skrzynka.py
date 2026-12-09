@@ -98,6 +98,7 @@ from eliczydlo.ksef.dosylka import (
 )
 from eliczydlo.podatki import deklaracja as podatki_deklaracja
 from eliczydlo.podatki import rejestr_regul
+from eliczydlo.podatki import profil as podatki_profil
 from eliczydlo.podatki import stawki as podatki_stawki
 from eliczydlo.terminarz import model as terminarz_model
 from eliczydlo.terminarz.model import najblizsze
@@ -760,19 +761,34 @@ def _terminy_spolki(
 def _reguly_jpk(
     cfg: Konfiguracja, conn: sqlite3.Connection, dzisiaj: date
 ) -> tuple[tuple[int, str], ...]:
-    """Reguła JPK_V7M/VAT albo nic — wg statusu VAT z profilu podatkowego
+    """Reguła JPK (V7M albo V7K) albo nic — wg profilu podatkowego
     (`podatki.profil`) dla okresu, którego dotyczy NAJBLIŻSZY termin.
     Firma niezarejestrowana albo zwolniona w tym okresie nie ma terminu
-    JPK_V7M (przed datą rejestracji jako czynny podatnik VAT go nie ma). Gdy profilu brak i statusu nie da się ustalić, reguła zostaje
-    z zastrzeżeniem z opisu — ukrycie obowiązku byłoby gorsze od
-    pokazania go ostrożnie (reguła twarda 5)."""
+    JPK (przed datą rejestracji jako czynny podatnik VAT go nie ma).
+    Metoda miesięczna daje zwykłą regułę JPK_V7 i wpłaty VAT; kwartalna —
+    regułę pliku z samą ewidencją (miesiące 1 i 2 kwartału, BEZ wpłaty)
+    albo regułę pliku z deklaracją kwartalną i jedyną wpłatą kwartału
+    (art. 103 ust. 2 ustawy o VAT). Gdy metody z profilu wybrać się nie
+    da (`None` tri-stanu), a firma była czynna, reguła JPK_V7 zostaje
+    z zastrzeżeniem z opisu — ukrycie obowiązku byłoby gorsze od pokazania
+    go ostrożnie (reguła twarda 5)."""
     termin = najblizsze(
         dzisiaj, reguly_cykliczne=(terminarz_model.REGULA_JPK_VAT,), terminy_jednorazowe=()
     )[0]
     pierwszy = termin.data_ustawowa.replace(day=1)
     okres = _okres_z_daty(pierwszy - timedelta(days=1))
-    dotyczy = uslugi_zaleglosci.jpk_dotyczy_okresu(conn, okres, cfg.data_rozpoczecia)
-    return () if dotyczy is False else (terminarz_model.REGULA_JPK_VAT,)
+    dotyczy = podatki_profil.jpk_dotyczy_okresu(conn, okres, cfg.data_rozpoczecia)
+    if dotyczy is False:
+        return ()
+    metoda = podatki_profil.jpk_kwartalny(conn, okres, cfg.data_rozpoczecia)
+    if dotyczy and metoda is True:
+        regula = (
+            terminarz_model.REGULA_JPK_V7K_KWARTAL
+            if int(okres[5:7]) % 3 == 0
+            else terminarz_model.REGULA_JPK_V7K_EWIDENCJA
+        )
+        return (regula,)
+    return (terminarz_model.REGULA_JPK_VAT,)
 
 
 def _terminy_zmian_ksef(dzisiaj: date) -> tuple[terminarz_model.Termin, ...]:

@@ -31,8 +31,10 @@ from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core.kontekst import Kontekst
 from eliczydlo.core.kwoty import formatuj_kwote
 from eliczydlo.core.plik_wyniku import zapisz_wpis_z_plikiem
-from eliczydlo.core.transakcja import transakcja
+from eliczydlo.core.transakcja import po_zatwierdzeniu, transakcja
+from eliczydlo.podatki import mikrorachunek as podatki_mikrorachunek
 from eliczydlo.podatki import przelew_qr as format_qr
+from eliczydlo.podatki import profil as podatki_profil
 from eliczydlo.podatki import wplaty
 from eliczydlo.uslugi import podatki as uslugi_podatki
 from eliczydlo.uslugi import rozliczenie as uslugi_rozliczenie
@@ -59,14 +61,15 @@ ZDANIE_ZATWIERDZENIA = (
 
 #: Symbol formularza w tytule płatności kodu (pole 11, limit 32 znaków),
 #: dla każdego rodzaju wpłaty, którego zobowiązanie umie wyliczyć
-#: `uslugi.rozliczenie.platnosci_miesiaca`. PIT-36L, VAT-7 i CIT-8 to te
-#: same symbole bankowe, co w tytułach przelewów kroku 6 (VAT-7, nie
-#: JPK_V7M — jak `rozliczenie._tytul_przelewu_vat`); składka zdrowotna
+#: `uslugi.rozliczenie.platnosci_miesiaca`. VAT MIESIĘCZNY idzie pod symbolem
+#: JPK-V7M z `podatki.mikrorachunek` (ten sam, co tytuł kroku 6); VAT KWARTALNY
+#: idzie pod JPK-V7K, zob. `_tytul_kodu`. PIT-36L i CIT-8 to symbole bankowe z tych
+#: samych tytułów kroku 6. Składka zdrowotna
 #: idzie jako „DRA”, jak `symbol_formularza` pozycji składki: ZUS
 #: księguje wpłatę po rachunku składkowym, tytuł jest opisowy.
 _SYMBOLE_RODZAJOW = {
     wplaty.RODZAJ_ZALICZKA_PIT: "PIT-36L",
-    wplaty.RODZAJ_VAT: "VAT-7",
+    wplaty.RODZAJ_VAT: podatki_mikrorachunek.SYMBOL_VAT_MIESIECZNY,
     wplaty.RODZAJ_ZALICZKA_CIT: "CIT-8",
     wplaty.RODZAJ_SKLADKA_ZDROWOTNA: "DRA",
 }
@@ -160,6 +163,30 @@ def _rachunek_odbiorcy(
     return cfg.zus_rachunek_skladkowy
 
 
+def _tytul_kodu(
+    cfg: Konfiguracja, conn: sqlite3.Connection, okres: str, rodzaj: str, symbol: str
+) -> str:
+    """Tytuł pola 11 w tym samym układzie co krok 6 i Płatności (`symbol RRMMM / NIP nip`
+    albo `symbol RRKk / NIP nip`, rozporządzenie MF z 8.04.2026, Dz.U. 2026 poz. 537,
+    pole 11: okres bez znaków rozdzielających). Kwartalnik płaci VAT jedną wpłatą za
+    kwartał (art. 103 ust. 2 ustawy o VAT), więc kod za ostatni miesiąc kwartału niesie
+    symbol JPK-V7K i okres RRKk; bez tego urząd księgowałby wpłatę pod JPK-V7M na inne
+    zobowiązanie. Składanie tytułu jest w `podatki.mikrorachunek.tytul_przelewu`, nie tutaj."""
+    rok, miesiac = int(okres[:4]), int(okres[5:7])
+    if rodzaj == wplaty.RODZAJ_VAT and (
+        podatki_profil.jpk_kwartalny(conn, okres, cfg.data_rozpoczecia) is True
+    ):
+        return podatki_mikrorachunek.tytul_przelewu(
+            podatki_mikrorachunek.SYMBOL_VAT_KWARTALNY,
+            rok=rok,
+            kwartal=(miesiac - 1) // 3 + 1,
+            nip=cfg.firma_nip,
+        )
+    return podatki_mikrorachunek.tytul_przelewu(
+        symbol, rok=rok, miesiac=miesiac, nip=cfg.firma_nip
+    )
+
+
 def _ostrzezenie_rachunku(rachunek_nrb: str, nip: str, rodzaj: str) -> str:
     """Ostrzeżenie (NIE odmowa) o numerze rachunku składkowego, którego
     ostatnie 10 cyfr różni się od NIP płatnika: ZUS nie publikuje wzoru
@@ -245,11 +272,21 @@ def generuj(
             kod="przelew_qr.okres",
         )
 
+    if (
+        rodzaj == wplaty.RODZAJ_VAT
+        and podatki_profil.jpk_dotyczy_okresu(conn, okres, cfg.data_rozpoczecia) is False
+    ):
+        raise PodatkiError(
+            f"{podatki_profil.TEKST_VAT_NIE_DOTYCZY} Za {okres} nie ma czego "
+            "przelewać — kod QR nie powstanie.",
+            kod="przelew_qr.vat_nie_dotyczy",
+        )
     pozycja = _pozycja(cfg, conn, okres, rodzaj, dzisiaj=dzisiaj)
     if pozycja.kwota is None or pozycja.zaplacono is None:
         raise PodatkiError(
             f"Kwoty zobowiązania „{pozycja.nazwa}” za {okres} nie da się "
-            "policzyć (stawek na ten rok jeszcze nie ma) — kod QR bez "
+            "policzyć (brak stawek na ten rok albo profil podatkowy nie rozstrzyga "
+            "metody JPK — uzupełnij kartotekę „Profile podatkowe”) — kod QR bez "
             "kwoty nie powstanie.",
             kod="przelew_qr.kwota_nieznana",
         )
@@ -276,7 +313,7 @@ def generuj(
         ostatni_dzien_okresu=date(rok, miesiac, calendar.monthrange(rok, miesiac)[1]),
         dzien_wytworzenia=dzisiaj if dzisiaj is not None else date.today(),
     )
-    tytul = format_qr.tytul_przelewu(symbol, okres, cfg.firma_nip)
+    tytul = _tytul_kodu(cfg, conn, okres, rodzaj, symbol)
     lancuch = format_qr.lancuch(
         rachunek=rachunek_nrb,
         kwota=do_zaplaty,

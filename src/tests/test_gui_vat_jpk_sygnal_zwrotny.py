@@ -29,12 +29,14 @@ from pathlib import Path
 import pytest
 from PySide6.QtWidgets import QMessageBox, QWidget
 
+from eliczydlo.core import db
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.gui.kontekst_powloki import KontekstPowloki
 from eliczydlo.gui.screens.vat_jpk import (
     _POL_GENERUJ_PKPIR,
     _POL_GENERUJ_ST,
     _POL_GENERUJ_V7M,
+    _POL_METODA,
     _POL_REJESTRY,
     _POL_UZGODNIJ,
     EkranVatJpk,
@@ -42,6 +44,7 @@ from eliczydlo.gui.screens.vat_jpk import (
 from eliczydlo.gui.stan_aplikacji import StanAplikacji
 from eliczydlo.gui.watek_bazy import WatekBazy
 from eliczydlo.jpk.pkpir import DaneRokuPKPIR, WynikGeneracjiPKPIR
+from tests.conftest import oznacz_profil_vat
 
 NIP_A = "1111111111"
 NIP_B = "9999999999"
@@ -67,8 +70,16 @@ def cfg(tmp_path) -> Konfiguracja:
 def watek(cfg, tmp_path, qapp) -> WatekBazy:
     """Wątek ZBUDOWANY, nieuruchomiony — `run` nigdy nie startuje, więc
     nie ma czego zatrzymywać, a `router_bledow` i sygnał `wynik_gotowy`
-    są gotowe już po konstruktorze."""
-    return WatekBazy(cfg, tmp_path / "test.db")
+    są gotowe już po konstruktorze.
+
+    Baza ma zmigrowany profil VAT (firma miesięczna), bo bez wiersza profilu
+    metoda JPK jest nieznana (reguła 5) i generowanie nie rusza."""
+    sciezka = tmp_path / "test.db"
+    polaczenie = db.polacz(sciezka)
+    db.migruj(polaczenie)
+    oznacz_profil_vat(polaczenie)
+    polaczenie.close()
+    return WatekBazy(cfg, sciezka)
 
 
 @pytest.fixture
@@ -152,6 +163,14 @@ def test_odpowiedz_biezacej_rewizji_trafia_na_ekran(ekran, okna):
     assert "123,45" in ekran._etykieta_pkpir.text()
 
 
+def _pokaz_okres(ekran, okres: str) -> None:
+    """Ustawia okres i dokłada odpowiedź metody JPK. Fixture `watek` tu jest
+    nieuruchomiony, więc `_POL_METODA` idzie ręcznie, jak wynik generacji niżej.
+    Bez metody klik „Generuj” trafia w wyłączony przycisk (generacja czeka na metodę)."""
+    ekran._pole_okres.setText(okres)
+    ekran._wynik_gotowy(_POL_METODA, "miesieczna")
+
+
 @pytest.mark.parametrize(
     ("id_polecenia", "przycisk"),
     [
@@ -162,7 +181,7 @@ def test_odpowiedz_biezacej_rewizji_trafia_na_ekran(ekran, okna):
     ],
 )
 def test_zalegla_odpowiedz_nie_zostawia_martwego_przycisku(
-    ekran, okno_z_powloka, okna, id_polecenia, przycisk
+    ekran, okno_z_powloka, okna, id_polecenia, przycisk, watek, monkeypatch
 ):
     """Użytkownik klika, przełącza podmiot zanim wynik wróci.
 
@@ -180,12 +199,15 @@ def test_zalegla_odpowiedz_nie_zostawia_martwego_przycisku(
     ten czwarty przypadek czerwienieje, pozostałe trzy zostają zielone
     (dowód, że to osobna połowa łaty, nie ta sama linia co zapadka w
     `_blad`)."""
-    ekran._pole_okres.setText("2026-07")
+    _pokaz_okres(ekran, "2026-07")
     ekran._selektor_rok_pkpir.setValue(2026)
     getattr(ekran, przycisk).click()
     assert getattr(ekran, przycisk).isEnabled() is False
 
     okno_z_powloka.kontekst_powloki.przelacz_podmiot(NIP_B)
+    # NIP_B ma metodę miesięczną (profil w jego bazie); bez niej generacja jest
+    # słusznie wyłączona, a test sprawdza coś innego: stary wynik nie zabija przycisku.
+    ekran._wynik_gotowy(_POL_METODA, "miesieczna")
     ekran._wynik_gotowy(id_polecenia, _wynik_pkpir())
 
     assert okna == [], f"zaległa odpowiedź pokazała komunikat: {okna}"
@@ -196,8 +218,15 @@ def test_zalegla_odpowiedz_nie_zostawia_martwego_przycisku(
         "przycisk został martwy — użytkownik nie ma jak powtórzyć operacji "
         "i nie dostał żadnego sygnału, że coś poszło nie tak"
     )
+    # Klik zleca pracę workerowi NIP_A, a kontekst jest już na NIP_B. Worker nie ma
+    # tu czego wykonywać, a prawdziwa generacja w tym układzie zawisała bieg CI (30 min).
+    # Podmieniamy wyłącznie oddanie zadania; rejestr rewizji, czyli to, co test
+    # sprawdza, zostaje prawdziwy.
+    zlecone: list[object] = []
+    monkeypatch.setattr(watek, "wykonaj", lambda *a, **k: zlecone.append(a[0]))
     przed = len(ekran._kontekst._wlasny._rewizje_w_locie.get(id_polecenia, ()))
     getattr(ekran, przycisk).click()
+    assert id_polecenia in zlecone
     assert len(ekran._kontekst._wlasny._rewizje_w_locie.get(id_polecenia, ())) == przed + 1, (
         "kliknięcie po przełączeniu podmiotu nie zleciło pracy"
     )
@@ -210,11 +239,13 @@ def test_wysylka_zostaje_wylaczona_swiadomie_a_nie_przez_zapomnienie(
     zostać WYŁĄCZONY — nie ma już czego wysyłać (`_ostatni_wynik_v7m`
     wyzerowany), a powód stoi w tooltipie. To stan zamierzony, nie
     zawieszenie."""
-    ekran._pole_okres.setText("2026-07")
+    _pokaz_okres(ekran, "2026-07")
     ekran._przycisk_generuj_v7m.click()
     ekran._przycisk_wyslij.setEnabled(True)
 
     okno_z_powloka.kontekst_powloki.przelacz_podmiot(NIP_B)
+    # Jak wyżej: NIP_B ma metodę miesięczną, więc „Generuj” zostaje aktywne.
+    ekran._wynik_gotowy(_POL_METODA, "miesieczna")
     ekran._wynik_gotowy(_POL_GENERUJ_V7M, _wynik_pkpir())
 
     assert ekran._ostatni_wynik_v7m is None

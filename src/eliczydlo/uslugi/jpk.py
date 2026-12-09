@@ -1,4 +1,4 @@
-"""Kompozycja "wyślij JPK_V7M już wygenerowany + zapisz wynik/UPO".
+"""Kompozycja "wyślij JPK_V7M albo JPK_V7K już wygenerowany + zapisz wynik/UPO".
 Wysyłka JPK jest nieodwracalna i idzie do urzędu; sieć tylko w workera
 albo na polecenie. Transport biegnie na prawdziwym kontrakcie usługi
 e-Dokumenty MF (``jpk.bramka``), testy na atrapie transportu.
@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import sqlite3
 from dataclasses import dataclass, replace
+from typing import Literal
 from datetime import datetime
 from pathlib import Path
 
@@ -27,16 +28,18 @@ from eliczydlo.core import dziennik
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core.kontekst import Kontekst
 from eliczydlo.core.plik_wyniku import zapisz_wpis_z_plikiem
-from eliczydlo.core.transakcja import transakcja
+from eliczydlo.core.transakcja import po_zatwierdzeniu, transakcja
 from eliczydlo.core.xsd import WalidatorXSD
 from eliczydlo.jpk import bramka as jpk_bramka
 from eliczydlo.jpk import podglad as jpk_podglad
 from eliczydlo.jpk import pkpir as jpk_pkpir
+from eliczydlo.jpk import v7k as jpk_v7k
 from eliczydlo.jpk import st as jpk_st
 from eliczydlo.jpk import szyfrowanie as jpk_szyfrowanie
 from eliczydlo.jpk import v7m as jpk_v7m
 from eliczydlo.jpk.bramka import TrybAutoryzacji, WynikWysylkiJPK
 from eliczydlo.uslugi import rozliczenie as uslugi_rozliczenie
+from eliczydlo.podatki import profil as podatki_profil
 from eliczydlo.uslugi.wejscie import operacja
 
 #: Napis przy każdym wyniku z bramki testowej MF: podgląd UPO, wynik wysyłki,
@@ -213,8 +216,100 @@ def zamknij_probe_odrzucona(
     return proba_id
 
 
+def _wymagaj_metody_kwartalnej(
+    conn: sqlite3.Connection, cfg: Konfiguracja, okres: str
+) -> None:
+    """Brama metody podatnika na wejściu do generatora i wysyłki JPK_V7K:
+    odmowa, gdy profil podatkowy nie pozwala ROZSTRZYGNĄĆ metody (`None`
+    tri-stanu — program nie zgaduje) albo rozstrzyga ją na MIESIĘCZNĄ
+    (`False`), bo kwartalne deklaracje przysługują tylko małemu podatnikowi,
+    który zawiadomił naczelnika urzędu skarbowego najpóźniej do 25. dnia
+    drugiego miesiąca kwartału, za który po raz pierwszy idzie deklaracja
+    kwartalna (art. 99 ust. 3 ustawy o VAT, t.j. Dz.U. 2026 poz. 1263).
+
+    Komunikat o braku profilu nazywa to, co uzupełnić (reguła twarda 5),
+    a odmowa przy metodyce miesięcznej wskazuje tor V7M — obie idą PRZED
+    odczytem pliku i wierszem próby, bo nic jeszcze nie wyszło."""
+    if podatki_profil.jpk_dotyczy_okresu(conn, okres, cfg.data_rozpoczecia) is False:
+        raise VatJpkError(
+            f"{podatki_profil.TEKST_VAT_NIE_DOTYCZY} JPK_V7K za {okres} nie powstaje.",
+            kod="jpk.v7k_vat_nie_dotyczy",
+        )
+    metoda = podatki_profil.jpk_kwartalny(conn, okres, cfg.data_rozpoczecia)
+    if metoda is None:
+        raise VatJpkError(
+            f"Brak profilu podatkowego obejmującego cały okres {okres} — program nie "
+            "może rozstrzygnąć metody (miesięczna albo kwartalna, art. 99 ust. 2 i 3 "
+            "ustawy o VAT, t.j. Dz.U. 2026 poz. 1263).\n"
+            "CO UZUPEŁNIĆ: ekran kartoteki „Profile podatkowe” — dodaj profil "
+            "czynnego podatnika VAT z częstotliwością JPK „kwartalna”, obejmujący "
+            f"ten okres, po czym wygeneruj JPK_V7K ponownie.\n"
+            + podatki_profil.ZDANIE_O_ZMIANIE_METODY,
+            kod="jpk.v7k_brak_profilu",
+        )
+    if not metoda:
+        raise VatJpkError(
+            f"Profil podatkowy dla okresu {okres} mówi „miesięczna” — deklaracje "
+            "kwartalne JPK_V7K nie przysługują (art. 99 ust. 3 ustawy o VAT, t.j. "
+            "Dz.U. 2026 poz. 1263: kwartalne okresy tylko po zawiadomieniu "
+            "naczelnika urzędu skarbowego, najpóźniej do 25. dnia drugiego "
+            "miesiąca kwartału, za który będzie po raz pierwszy złożona kwartalna "
+            "deklaracja).\n"
+            f"Za ten okres program składa JPK_V7M: `jpk v7m --okres {okres}` albo "
+            "przycisk „Generuj JPK_V7M”.",
+            kod="jpk.v7k_metoda_miesieczna",
+        )
+
+
+def _wymagaj_metody_miesiecznej(
+    conn: sqlite3.Connection, cfg: Konfiguracja, okres: str
+) -> None:
+    """Brama JPK_V7M na wejściu do generatora i wysyłki: odpowiednik
+    `_wymagaj_metody_kwartalnej` dla miesięcznego toru. Odmawia w każdym
+    stanie, w którym program nie wie, że za `okres` JPK_V7M jest właściwy:
+    `False` z `jpk_dotyczy_okresu` (VAT nie dotyczy: zwolniony albo
+    niezarejestrowany), `None` z `jpk_kwartalny` (metody nie da się rozstrzygnąć),
+    a także `True` (kwartalnik składa JPK_V7K, a nie V7M). Stan jest z okresu, nie
+    z bieżącego dnia: status z dzisiaj nie może przepuścić V7M za okres, którego
+    profil był inny (art. 99 ust. 2 i 3 ustawy o VAT)."""
+    if podatki_profil.jpk_dotyczy_okresu(conn, okres, cfg.data_rozpoczecia) is False:
+        raise VatJpkError(
+            f"{podatki_profil.TEKST_VAT_NIE_DOTYCZY} JPK_V7M za {okres} nie powstaje.",
+            kod="jpk.v7m_vat_nie_dotyczy",
+        )
+    metoda = podatki_profil.jpk_kwartalny(conn, okres, cfg.data_rozpoczecia)
+    if metoda is None:
+        raise VatJpkError(
+            f"Brak profilu podatkowego obejmującego cały okres {okres} — program nie "
+            "może rozstrzygnąć metody (miesięczna albo kwartalna, art. 99 ust. 2 i 3 "
+            "ustawy o VAT, t.j. Dz.U. 2026 poz. 1263).\n"
+            "CO UZUPEŁNIĆ: ekran kartoteki „Profile podatkowe” — dodaj profil "
+            "czynnego podatnika VAT z częstotliwością JPK, obejmujący ten okres, "
+            "po czym wygeneruj JPK_V7M ponownie.\n"
+            + podatki_profil.ZDANIE_O_ZMIANIE_METODY,
+            kod="jpk.v7m_brak_profilu",
+        )
+    if metoda:
+        raise VatJpkError(
+            f"Profil podatkowy dla okresu {okres} mówi „kwartalna” — za ten okres "
+            "program składa JPK_V7K, a nie JPK_V7M (art. 99 ust. 2 i 3 ustawy o VAT, "
+            "t.j. Dz.U. 2026 poz. 1263). Użyj `jpk v7k --okres` albo przycisku "
+            "„Wygeneruj JPK_V7K”.",
+            kod="jpk.v7m_metoda_kwartalna",
+        )
+
+
+#: Tabela próby wysyłki: jedna dla JPK_V7M, druga dla JPK_V7K. Nazwa trafia
+#: do SQL, więc zbiór jest zamknięty w typie, a nie w ciągu znaków.
+TabelaProby = Literal["proba_wysylki_jpk", "proba_wysylki_jpk_v7k"]
+
+
 def nierozstrzygnieta_proba(
-    conn: sqlite3.Connection, okres: str, srodowisko: str
+    conn: sqlite3.Connection,
+    okres: str,
+    srodowisko: str,
+    *,
+    tabela: TabelaProby = "proba_wysylki_jpk",
 ) -> sqlite3.Row | None:
     """Zwraca ostatnią próbę wysyłki bez zapisanego wyniku na bramce
     `srodowisko` ('test' albo 'prod'), albo `None`.
@@ -225,11 +320,13 @@ def nierozstrzygnieta_proba(
 
     Wiersz bez `zakonczono_ts` powstaje, gdy proces przerwał się między
     zatwierdzeniem zamiaru wysyłki a powrotem z bramki — patrz migracja
-    `0015_proba_wysylki_jpk.sql`."""
+    `0015_proba_wysylki_jpk.sql`. Kwartalny podatnik V7K ma osobną tabelę
+    prób (`proba_wysylki_jpk_v7k`, migracja 0057) i czyta ją parametrem
+    `tabela` — nazwa idzie tylko ze stałych tego modułu, nigdy z danych."""
     conn.row_factory = sqlite3.Row
     wiersz: sqlite3.Row | None = conn.execute(
-        """
-        SELECT * FROM proba_wysylki_jpk
+        f"""
+        SELECT * FROM {tabela}
         WHERE okres = ? AND srodowisko = ? AND zakonczono_ts IS NULL
         ORDER BY id DESC LIMIT 1
         """,
@@ -301,6 +398,9 @@ def wyslij_v7m_i_zapisz(
        dokumentem urzędowym, o którym program nic nie wie."""
     with operacja(conn, kontekst):
         with transakcja(conn):
+            # Brama metody PRZED odczytem wiersza i próby: odmowa nie zostawia śladu,
+            # a stan jest z okresu, nie z bieżącego statusu VAT.
+            _wymagaj_metody_miesiecznej(conn, cfg, okres)
             conn.row_factory = sqlite3.Row
             wiersz = conn.execute(
                 "SELECT sciezka_xml FROM jpk_v7m_deklaracja WHERE okres = ?", (okres,)
@@ -525,6 +625,202 @@ def wyslij_v7m_i_zapisz(
         )
 
 
+def wyslij_v7k_i_zapisz(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    okres: str,
+    *,
+    kontekst: Kontekst,
+    srodowisko: str,
+    tryb_autoryzacji: TrybAutoryzacji = "dane_autoryzujace",
+    client: httpx.Client | None = None,
+) -> WynikWysylkiIZapisu:
+    """Wysyła do e-bramki JPK_VAT plik JPK_V7K już wygenerowany przez
+    `jpk.v7k.generuj` dla `okres` i zapisuje wynik (`jpk_v7k_wysylka`, UPO
+    na dysk gdy dostępne) — WYŁĄCZNIE po zewnętrznym, świadomym
+    potwierdzeniu (operacja nieodwracalna, idzie do urzędu). Odrzucenie
+    przez bramkę jest też zapisywane jako wiersz 'odrzucone' (audyt próby),
+    po czym wyjątek propaguje się BEZ zmiany typu.
+
+    Układ trzyczęściowy (wiersz próby ZANIM cokolwiek poleci do urzędu,
+    wysyłka poza transakcją, zapis wyniku po bramce) i wszystkie odmowy
+    przeniesione z `wyslij_v7m_i_zapisz` wyżej bez zmian, z pełnym
+    uzasadnieniem. Różne są tylko tabele (migracja 0057:
+    `jpk_v7k_deklaracja`, `proba_wysylki_jpk_v7k`, `jpk_v7k_wysylka`), nazwy
+    operacji w dzienniku i nazwa pliku UPO.
+    """
+    with operacja(conn, kontekst):
+        with transakcja(conn):
+            # Brama metody podatnika ZANIM cokolwiek innego sprawdzimy:
+            # odmowa nie zostawia wiersza próby (nic nie wyszło) i jest
+            # pierwszym, co użytkownik musi poprawić.
+            _wymagaj_metody_kwartalnej(conn, cfg, okres)
+            conn.row_factory = sqlite3.Row
+            wiersz = conn.execute(
+                "SELECT sciezka_xml FROM jpk_v7k_deklaracja WHERE okres = ?", (okres,)
+            ).fetchone()
+            if wiersz is None:
+                raise VatJpkError(
+                    f"Brak wygenerowanego JPK_V7K za {okres} — wygeneruj go najpierw "
+                    "(ekran „VAT i JPK”, przycisk „Generuj JPK_V7K”, albo `jpk v7k "
+                    f"--okres {okres}` w CLI).", kod="jpk.brak_wygenerowanego"
+                )
+            sciezka_xml = Path(wiersz["sciezka_xml"])
+
+            # Odmowa środowiska i trybu autoryzacji PRZED wierszem próby, w tej
+            # samej kolejności co w `wyslij_v7m_i_zapisz`: nic nie poszło, więc
+            # nie zostaje ślad blokujący kolejne podejście.
+            base_url = cfg.jpk_bramka_base_url(srodowisko)
+            jpk_bramka.sprawdz_srodowisko(srodowisko)
+            jpk_bramka.sprawdz_tryb_autoryzacji(cfg, tryb_autoryzacji)
+            jpk_szyfrowanie.certyfikat_mf(srodowisko)
+
+            wiszaca = nierozstrzygnieta_proba(
+                conn, okres, srodowisko, tabela="proba_wysylki_jpk_v7k"
+            )
+            if wiszaca is not None:
+                raise VatJpkError(
+                    f"Deklaracja JPK_V7K za {okres} była już wysyłana "
+                    f"({wiszaca['srodowisko']}, {wiszaca['rozpoczeto_ts']}) i program nie "
+                    "zna wyniku tej próby — proces przerwał się w trakcie żądania.\n"
+                    "NIE WOLNO wysłać jej ponownie na ślepo: jeżeli tamta wysyłka doszła, "
+                    "w urzędzie powstałaby druga deklaracja za ten sam okres.\n"
+                    "CO ZROBIĆ: sprawdź w e-Urzędzie Skarbowym, czy plik JPK_V7K za "
+                    f"{okres} jest zarejestrowany. Ślad próby (z treścią błędu, jeżeli "
+                    f"jakiś wrócił) to wiersz id={wiszaca['id']} w tabeli "
+                    "`proba_wysylki_jpk_v7k`; dopóki nie ma w nim `zakonczono_ts`, program "
+                    "nie wyśle pliku drugi raz.", kod="jpk.nierozstrzygnieta_wysylka"
+                )
+
+            # Bramka na TREŚĆ księgi (V-9) — miesiąc pliku, tak samo jak przy
+            # V7M; odmowa nie jest nierozstrzygniętą wysyłką.
+            uslugi_rozliczenie.waliduj_gotowosc_wysylki(cfg, conn, okres)
+
+            # Ponowna walidacja XSD pliku z dysku, jak w V7M: od generowania do
+            # wysyłki plik może się zmienić albo uszkodzić. Odmowa stoi PRZED
+            # wierszem próby, bo sesja urzędu nie powstała.
+            xml_bytes = sciezka_xml.read_bytes()
+            walidacja = WalidatorXSD(
+                cfg.sciezka("xsd") / "JPK_V7K(3)_schemat.xsd"
+            ).waliduj(xml_bytes)
+            if not walidacja.ok:
+                raise VatJpkError(
+                    f"Plik deklaracji {sciezka_xml} nie przechodzi schemy "
+                    "JPK_V7K(3) w chwili wysyłki — od momentu generowania został "
+                    "zmieniony albo uszkodzony. Wygeneruj JPK_V7K jeszcze raz; pliku "
+                    "JPK nie edytuje się ręcznie.\n"
+                    f"Schemat: {walidacja.bledy[0]}",
+                    kod="jpk.wysylka_plik_poza_schematem",
+                )
+
+            kursor_proby = conn.execute(
+                "INSERT INTO proba_wysylki_jpk_v7k (okres, srodowisko, tryb_autoryzacji) "
+                "VALUES (?, ?, ?)",
+                (okres, srodowisko, tryb_autoryzacji),
+            )
+            proba_id = kursor_proby.lastrowid
+
+        try:
+            wynik = jpk_bramka.wyslij(
+                base_url,
+                xml_bytes,
+                cfg=cfg,
+                srodowisko=srodowisko,
+                tryb_autoryzacji=tryb_autoryzacji,
+                client=client,
+                sciezka_xml=sciezka_xml,
+            )
+        except Exception as blad_wysylki:
+            # Wyjątek z warstwy HTTP nie rozstrzyga, czy żądanie doszło do
+            # urzędu (patrz uzasadnienie w `wyslij_v7m_i_zapisz`): próba zostaje
+            # OTWARTA, zapisujemy wyłącznie treść błędu.
+            with transakcja(conn):
+                conn.execute(
+                    "UPDATE proba_wysylki_jpk_v7k SET szczegoly = ? WHERE id = ?",
+                    (f"{nazwa_bledu(blad_wysylki)}: {blad_wysylki}", proba_id),
+                )
+                if (
+                    isinstance(blad_wysylki, VatJpkError)
+                    and blad_wysylki.kod == "jpk.bramka"
+                ):
+                    # Rejestr złożeń dostaje wiersz 'odrzucone' — bramka
+                    # odpowiedziała, więc jest co pokazać w historii okresu.
+                    conn.execute(
+                        "INSERT INTO jpk_v7k_wysylka (okres, tryb_autoryzacji, srodowisko, status, komunikat_bledu) "
+                        "VALUES (?, ?, ?, 'odrzucone', ?)",
+                        (okres, tryb_autoryzacji, srodowisko, str(blad_wysylki)),
+                    )
+                    dziennik.zapisz(
+                        conn,
+                        operacja="wysylka_jpk_v7k.odrzucona",
+                        encja="jpk_v7k_wysylka",
+                        dane_po={
+                            "okres": okres,
+                            "srodowisko": srodowisko,
+                            "blad": str(blad_wysylki),
+                        },
+                    )
+            raise
+
+        sciezka_upo: Path | None = None
+        upo_xml = wynik.upo_xml
+        if upo_xml is not None:
+            katalog = cfg.sciezka("biezace") / str(int(okres[:4])) / "jpk"
+            sciezka_upo = katalog / f"JPK_V7K_{okres}-UPO.xml"
+
+        status = "przetworzone" if wynik.przetworzone else "wyslane"
+        with transakcja(conn):
+            if upo_xml is not None and sciezka_upo is not None:
+                docelowa_upo = sciezka_upo
+
+                def zapisz_upo() -> None:
+                    docelowa_upo.parent.mkdir(parents=True, exist_ok=True)
+                    docelowa_upo.write_bytes(upo_xml)
+
+                po_zatwierdzeniu(conn, zapisz_upo)
+
+            conn.execute(
+                "INSERT INTO jpk_v7k_wysylka (okres, tryb_autoryzacji, srodowisko, status, numer_referencyjny, upo_ref, sciezka_upo) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?)",
+                (
+                    okres,
+                    tryb_autoryzacji,
+                    srodowisko,
+                    status,
+                    wynik.numer_referencyjny,
+                    wynik.upo_ref,
+                    str(sciezka_upo) if sciezka_upo else None,
+                ),
+            )
+            conn.execute(
+                """
+                UPDATE proba_wysylki_jpk_v7k SET
+                    zakonczono_ts = strftime('%Y-%m-%dT%H:%M:%fZ', 'now'),
+                    wynik = ?, numer_referencyjny = ?
+                WHERE id = ?
+                """,
+                (status, wynik.numer_referencyjny, proba_id),
+            )
+            dziennik.zapisz(
+                conn,
+                operacja="wysylka_jpk_v7k",
+                encja="jpk_v7k_wysylka",
+                dane_po={
+                    "okres": okres,
+                    "status": status,
+                    "numer_referencyjny": wynik.numer_referencyjny,
+                },
+            )
+
+        return WynikWysylkiIZapisu(
+            okres=okres,
+            srodowisko=srodowisko,
+            wynik=wynik,
+            status=status,
+            sciezka_upo=sciezka_upo,
+        )
+
+
 def generuj_v7m(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,
@@ -543,7 +839,30 @@ def generuj_v7m(
     testu architektury pilnuje teraz, żeby nie wróciła.
     """
     with operacja(conn, kontekst):
+        _wymagaj_metody_miesiecznej(conn, cfg, okres)
         return jpk_v7m.generuj(conn, cfg, okres, data_wytworzenia=data_wytworzenia)
+
+
+def generuj_v7k(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    okres: str,
+    *,
+    kontekst: Kontekst,
+    data_wytworzenia: datetime | None = None,
+) -> jpk_v7k.WynikGeneracjiV7K:
+    """Brama do generowania JPK_V7K — odpowiednik `generuj_v7m` wyżej, ten
+    sam powód istnienia: okno, strona i wiersz poleceń mają JEDNO wejście do
+    operacji, która MUTUJE bazę (UPSERT do `jpk_v7k_deklaracja`). Generacja
+    mieszka w `jpk.v7k.generuj` i to się nie zmienia.
+
+    Brama `_wymagaj_metody_kwartalnej` stoi PRZED generacją (art. 99
+    ust. 3 ustawy o VAT): plik V7K nie powstaje w ogóle, gdy profil
+    podatnika mówi „miesięczna”, ani gdy metody z profilu wybrać się nie
+    da — generator nie miałby czego składać."""
+    with operacja(conn, kontekst):
+        _wymagaj_metody_kwartalnej(conn, cfg, okres)
+        return jpk_v7k.generuj(conn, cfg, okres, data_wytworzenia=data_wytworzenia)
 
 
 def generuj_pkpir(
@@ -648,10 +967,40 @@ def podglad_v7m_wygenerowanego(conn: sqlite3.Connection, okres: str) -> jpk_podg
     if wiersz is None:
         raise VatJpkError(
             f"Za okres {okres} nie ma wygenerowanego JPK_V7M. Najpierw zbuduj plik "
-            "(„Generuj JPK_V7M” na ekranie VAT i JPK albo `jpk v7m --okres {okres}`).",
+            f"(„Generuj JPK_V7M” na ekranie VAT i JPK albo `jpk v7m --okres {okres}`).",
             kod="jpk.brak_wygenerowanego",
         )
     return podglad_v7m_z_pliku(Path(wiersz["sciezka_xml"]))
+
+
+def podglad_v7k_z_pliku(sciezka: Path) -> jpk_podglad.PodgladJPK:
+    """Podgląd i kontrola pliku JPK_V7K wskazanego ścieżką (wygenerowanego
+    przez program albo wgranego z dysku). Czyta, niczego nie zapisuje."""
+    return jpk_podglad.przejrz_jpk(sciezka.read_bytes(), nazwa_pliku=sciezka.name)
+
+
+def podglad_v7k_z_bajtow(nazwa_pliku: str, bajty: bytes) -> jpk_podglad.PodgladJPK:
+    """Podgląd pliku JPK_V7K z bajtów: ten sam mechanizm co V7M (patrz
+    `podglad_v7m_z_bajtow`), czyta też pliki za miesiące 1-2 kwartału bez
+    części deklaracyjnej."""
+    return jpk_podglad.przejrz_jpk(bajty, nazwa_pliku=nazwa_pliku)
+
+
+def podglad_v7k_wygenerowanego(conn: sqlite3.Connection, okres: str) -> jpk_podglad.PodgladJPK:
+    """Podgląd JPK_V7K wygenerowanego przez program za `okres`: ścieżka idzie
+    z wiersza `jpk_v7k_deklaracja`, nie od wołającego (odpowiednik
+    `podglad_v7m_wygenerowanego`)."""
+    conn.row_factory = sqlite3.Row
+    wiersz = conn.execute(
+        "SELECT sciezka_xml FROM jpk_v7k_deklaracja WHERE okres = ?", (okres,)
+    ).fetchone()
+    if wiersz is None:
+        raise VatJpkError(
+            f"Za okres {okres} nie ma wygenerowanego JPK_V7K. Najpierw zbuduj plik "
+            f"(„Generuj JPK_V7K” na ekranie VAT i JPK albo `jpk v7k --okres {okres}`).",
+            kod="jpk.brak_wygenerowanego",
+        )
+    return podglad_v7k_z_pliku(Path(wiersz["sciezka_xml"]))
 
 
 def podglad_upo_z_pliku(sciezka: Path) -> jpk_podglad.PodgladUPO:
@@ -670,18 +1019,24 @@ def podglad_upo_wysylki(
     gdy za ten okres nie ma jeszcze UPO (nie wysłano albo urząd nie przyjął).
 
     Domyślnie tylko `prod`: złożenie istnieje wyłącznie na bramce produkcyjnej.
-    UPO testowe pokazuje się na jawne żądanie i zawsze z napisem `UWAGA_SRODOWISKO_TEST`."""
+    UPO testowe pokazuje się na jawne żądanie i zawsze z napisem `UWAGA_SRODOWISKO_TEST`.
+    Wysyłki V7M czyta z `jpk_v7m_wysylka`, a gdy tam nie ma wiersza z UPO,
+    z `jpk_v7k_wysylka` (podatnik kwartalny): tabela wynika z metody podatnika,
+    a okres pliku jest w obu tych samym napisem, więc dwuetapowe czytanie
+    nie zgaduje — jest pełnym przeglądem obu rejestrów."""
     jpk_bramka.sprawdz_srodowisko(srodowisko)
     conn.row_factory = sqlite3.Row
-    wiersz = conn.execute(
-        "SELECT sciezka_upo FROM jpk_v7m_wysylka "
-        "WHERE okres = ? AND srodowisko = ? AND sciezka_upo IS NOT NULL "
-        "ORDER BY id DESC LIMIT 1",
-        (okres, srodowisko),
-    ).fetchone()
-    if wiersz is None:
-        return None
-    upo = podglad_upo_z_pliku(Path(wiersz["sciezka_upo"]))
-    if srodowisko == "prod":
-        return upo
-    return replace(upo, uwaga=UWAGA_SRODOWISKO_TEST)
+    for tabela in ("jpk_v7m_wysylka", "jpk_v7k_wysylka"):
+        wiersz = conn.execute(
+            f"SELECT sciezka_upo FROM {tabela} "
+            "WHERE okres = ? AND srodowisko = ? AND sciezka_upo IS NOT NULL "
+            "ORDER BY id DESC LIMIT 1",
+            (okres, srodowisko),
+        ).fetchone()
+        if wiersz is None:
+            continue
+        upo = podglad_upo_z_pliku(Path(wiersz["sciezka_upo"]))
+        if srodowisko == "prod":
+            return upo
+        return replace(upo, uwaga=UWAGA_SRODOWISKO_TEST)
+    return None

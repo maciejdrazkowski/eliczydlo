@@ -92,13 +92,16 @@ from eliczydlo.faktury.widok import (
 from eliczydlo.faktury.wystaw import FakturaOdrzuconaError, OfflinePrzypadek, TrybWystawienia
 from eliczydlo.jpk import uzgodnienie as jpk_uzgodnienie
 from eliczydlo.jpk.bramka import TrybAutoryzacji
+from eliczydlo.jpk.dane import DaneKwartaluV7K
 from eliczydlo.jpk.dane import DaneOkresuJPK
 from eliczydlo.jpk.dane import zbierz as jpk_zbierz
+from eliczydlo.jpk.dane import zbierz_kwartal as jpk_zbierz_kwartal
 from eliczydlo.jpk.kr_pd import PodgladKrPd
 from eliczydlo.jpk.podglad import PodgladJPK, PodgladUPO
 from eliczydlo.jpk.pkpir import WynikGeneracjiPKPIR
 from eliczydlo.jpk.st import WynikGeneracjiST
 from eliczydlo.jpk.uzgodnienie import RaportUzgodnienia
+from eliczydlo.jpk.v7k import WYKLUCZENIA_KWARTALNE, WynikGeneracjiV7K, ostrzezenie_kwartalne
 from eliczydlo.jpk.v7m import WynikGeneracji
 from eliczydlo.klienci import formularze_faktury
 from eliczydlo.kontrahenci.bialalista import WynikRachunku, WynikWeryfikacji
@@ -214,6 +217,7 @@ from eliczydlo.uslugi.pulpit import DanePulpitu, dane_pulpitu
 # jednej nazwie w jednym module to nie jest ryzyko teoretyczne — to jest
 # `AttributeError` w adnotacji, którą mypy sprawdzi dopiero, gdy ktoś jej
 # użyje.
+from eliczydlo.uslugi import zaleglosci as uslugi_zaleglosci
 from eliczydlo.uslugi import historia as uslugi_historia
 from eliczydlo.uslugi import import_historii as uslugi_import_historii
 from eliczydlo.uslugi import monitoring as uslugi_monitoring
@@ -2106,10 +2110,61 @@ def pobierz_dane_okresu_jpk(
     return jpk_zbierz(conn, okres)
 
 
+def pobierz_dane_kwartalu_v7k(
+    cfg: Konfiguracja, conn: sqlite3.Connection, okres: str, *, kontekst: Kontekst
+) -> DaneKwartaluV7K:
+    """Rejestry miesiąca PLUS kwoty kwartału P_37-P_62 za `okres` — czyta
+    `jpk.dane.zbierz_kwartal`, ten sam, który karmi `jpk.v7k.generuj`, więc
+    potwierdzenie wysyłki JPK_V7K pokazuje DOKŁADNIE te kwoty, które idą
+    w deklaracji kwartalnej (miesięczne P_51 z `pobierz_dane_okresu_jpk`
+    kłamałyby o treści pliku za miesiąc 3 kwartału). Odczyt, niczego nie
+    zapisuje."""
+    return jpk_zbierz_kwartal(conn, okres)
+
+
 def generuj_jpk_v7m(
     cfg: Konfiguracja, conn: sqlite3.Connection, okres: str, *, kontekst: Kontekst
 ) -> WynikGeneracji:
     return uslugi_jpk.generuj_v7m(cfg, conn, okres, kontekst=kontekst)
+
+
+def stan_metody_jpk(
+    cfg: Konfiguracja, conn: sqlite3.Connection, okres: str, *, kontekst: Kontekst
+) -> str:
+    """Stan VAT i JPK podatnika za `okres`, jedno miejsce dla okna i strony:
+    `"kwartalna"` (JPK_V7K), `"miesieczna"` (JPK_V7M), `"nieznana"` (profil nie
+    rozstrzyga metody: okno i strona ODMAWIAJĄ wyboru formularza z komunikatem,
+    co uzupełnić) albo `"nie_dotyczy"` (profil zwolniony albo niezarejestrowany:
+    nie ma JPK ani wpłaty VAT i ekran mówi to wprost, bez prośby o profil).
+    Czyta `podatki.profil.jpk_dotyczy_okresu` i `jpk_kwartalny`. Odczyt, niczego
+    nie zapisuje."""
+    if podatki_profil.jpk_dotyczy_okresu(conn, okres, cfg.data_rozpoczecia) is False:
+        return "nie_dotyczy"
+    metoda = podatki_profil.jpk_kwartalny(conn, okres, cfg.data_rozpoczecia)
+    if metoda is None:
+        return "nieznana"
+    return "kwartalna" if metoda else "miesieczna"
+
+
+def ostrzezenie_jpk_v7k(cfg: Konfiguracja, conn: sqlite3.Connection, okres: str) -> str:
+    """Zdanie o art. 99 ust. 3a pkt 1 (12 miesięcy od rejestracji) dla JPK_V7K
+    za `okres`, albo napis pusty. Strona pokazuje je na ekranie, bo plik idzie
+    do pobrania jako załącznik i zdanie by w nim nie dotarło. Odczyt,
+    niczego nie zapisuje."""
+    return ostrzezenie_kwartalne(conn, okres, cfg.data_rozpoczecia)
+
+
+def wykluczenia_jpk_v7k() -> str:
+    """Zdanie o wyłączeniach z metody kwartalnej, których program nie sprawdzi
+    (art. 99 ust. 3a-3e ustawy o VAT). Tekst stały; strona pokazuje go przy
+    podatniku kwartalnym, tak jak okno."""
+    return WYKLUCZENIA_KWARTALNE
+
+
+def generuj_jpk_v7k(
+    cfg: Konfiguracja, conn: sqlite3.Connection, okres: str, *, kontekst: Kontekst
+) -> WynikGeneracjiV7K:
+    return uslugi_jpk.generuj_v7k(cfg, conn, okres, kontekst=kontekst)
 
 
 def generuj_jpk_pkpir(
@@ -2122,6 +2177,27 @@ def generuj_jpk_st(
     cfg: Konfiguracja, conn: sqlite3.Connection, rok: int, *, kontekst: Kontekst
 ) -> WynikGeneracjiST:
     return uslugi_jpk.generuj_st(cfg, conn, rok, kontekst=kontekst)
+
+
+def wyslij_jpk_v7k(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    okres: str,
+    *,
+    kontekst: Kontekst,
+    srodowisko: str,
+    tryb_autoryzacji: TrybAutoryzacji = "dane_autoryzujace",
+    client: httpx.Client | None = None,
+) -> WynikWysylkiIZapisu:
+    return uslugi_jpk.wyslij_v7k_i_zapisz(
+        cfg,
+        conn,
+        okres,
+        kontekst=kontekst,
+        srodowisko=srodowisko,
+        tryb_autoryzacji=tryb_autoryzacji,
+        client=client,
+    )
 
 
 def uzgodnij_kpir_jpk(
@@ -2190,6 +2266,14 @@ def podglad_jpk_z_bajtow(
     kopiarki wątku (`watek_bazy._wykonaj_zadanie`), a wariant plikowy
     musi przejść tym samym torze co wygenerowany."""
     return uslugi_jpk.podglad_v7m_z_bajtow(nazwa_pliku, bajty)
+
+
+def podglad_jpk_v7k_wygenerowanego(
+    cfg: Konfiguracja, conn: sqlite3.Connection, okres: str, *, kontekst: Kontekst
+) -> PodgladJPK:
+    """Podgląd JPK_V7K wygenerowanego przez program za `okres` — odpowiednik
+    `podglad_jpk_wygenerowanego` wyżej, ścieżka z `jpk_v7k_deklaracja`."""
+    return uslugi_jpk.podglad_v7k_wygenerowanego(conn, okres)
 
 
 def podglad_upo_wysylki(

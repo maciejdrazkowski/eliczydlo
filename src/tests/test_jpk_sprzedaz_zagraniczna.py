@@ -103,7 +103,7 @@ def test_nabywca_z_vat_ue_ma_kod_kraju_nadania_tin_przed_nrkontrahenta():
     # XSD SprzedazWiersz: KodKrajuNadaniaTIN (opcjonalny) idzie przed NrKontrahenta,
     # a NrKontrahenta to sam numer bez prefiksu kraju.
     parent = etree.Element("Ewidencja")
-    v7m._wiersz_sprzedazy(parent, replace(_wiersz({"k_21": Decimal("4250.00")}), kod_kraju_tin="DE"))
+    v7m.wiersz_sprzedazy(parent, replace(_wiersz({"k_21": Decimal("4250.00")}), kod_kraju_tin="DE"))
     wiersz = parent.find("SprzedazWiersz")
     assert wiersz is not None
     kolejnosc = [e.tag for e in wiersz]
@@ -122,7 +122,7 @@ def test_kod_kraju_tin_sprzedazy_tylko_dla_numeru_vat_ue():
 
 def test_ewidencja_wiersza_ma_k11_k12_k21_w_kolejnosci_schemy():
     parent = etree.Element("Ewidencja")
-    v7m._wiersz_sprzedazy(
+    v7m.wiersz_sprzedazy(
         parent,
         _wiersz(
             {

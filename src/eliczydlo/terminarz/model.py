@@ -100,6 +100,29 @@ REGULA_JPK_VAT: tuple[int, str] = (
     "firma jest czynnym podatnikiem VAT)",
 )
 
+#: (dzień miesiąca, opis) — plik JPK_V7K za MIESIĄC 1 albo 2 kwartału
+#: (ewidencja miesiąca; deklaracja kwartalna pójdzie dopiero w pliku za
+#: ostatni miesiąc, art. 109 ust. 3c pkt 1 ustawy o VAT, t.j. Dz.U. 2026 poz. 1263:
+#: ewidencja do 25. dnia miesiąca następującego po każdym miesiącu kwartału).
+#: Wpłata VAT w tych miesiącach NIE istnieje — przy kwartale jest JEDNA
+#: wpłata za kwartał (art. 103 ust. 2, zaliczki miesięczne z ust. 2a-2g
+#: uchylone) — dlatego reguła mówi tylko o pliku.
+REGULA_JPK_V7K_EWIDENCJA: tuple[int, str] = (
+    25,
+    "Plik JPK_V7K (ewidencja miesiąca kwartału) za poprzedni miesiąc — deklaracja "
+    "kwartalna pójdzie w pliku za ostatni miesiąc kwartału (bez wpłaty VAT w tym "
+    "miesiącu)",
+)
+
+#: (dzień miesiąca, opis) — plik JPK_V7K za OSTATNI miesiąc kwartału: plik
+#: z deklaracją kwartalną PLUS jedyna wpłata VAT za kwartał (art. 109 ust. 3c
+#: i art. 103 ust. 2 ustawy o VAT, t.j. Dz.U. 2026 poz. 1263).
+REGULA_JPK_V7K_KWARTAL: tuple[int, str] = (
+    25,
+    "Plik JPK_V7K z deklaracją kwartalną i wpłata VAT za kwartał — termin 25. dnia "
+    "miesiąca następującego po kwartale",
+)
+
 #: (data ustawowa, opis) — JPK_PKPiR za 2026 r.; termin toru podatkowej
 #: księgi przychodów i rozchodów.
 TERMIN_JPK_PKPIR_2026: tuple[date, str] = (

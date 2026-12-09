@@ -23,7 +23,7 @@ from eliczydlo.core.config import Konfiguracja
 from eliczydlo.jpk import bramka as jpk_bramka
 from eliczydlo.jpk import szyfrowanie as jpk_szyfrowanie
 from eliczydlo.uslugi import jpk as uslugi_jpk
-from tests.conftest import oznacz_podmiot
+from tests.conftest import oznacz_podmiot, oznacz_profil_vat
 
 _BASE_URL = "https://mock-bramka.test"
 _REF = "REF-JPK-0001"
@@ -46,6 +46,9 @@ def _cfg(tmp_path: Path, *, forma_prawna: str | None = "jdg") -> Konfiguracja:
                 "imie": "Jan",
                 "nazwisko": "Testowy",
                 "data_urodzenia": "1990-01-01",
+                # Wymagany w JPK_V7M/V7K (Podmiot1/OsobaFizyczna/Email); bez niego
+                # generator odmawia, zanim dojdzie do wysyłki.
+                "email": "test@example.com",
             },
             "sciezki": {"biezace": "biezace"},
             "sekrety": {"zrodlo": "dpapi", "katalog": str(tmp_path / "sekrety")},
@@ -74,6 +77,9 @@ def conn(tmp_path):
     polaczenie = db.polacz(tmp_path / "test.db")
     db.migruj(polaczenie)
     oznacz_podmiot(polaczenie)
+    # Profil VAT miesięczny od 1.01.2026: bramka JPK_V7M odmawia bez metody z okresu
+    # (art. 99 ust. 2 i 3). Testy V7K zamykają ten profil `zaplanuj_zmiane`.
+    oznacz_profil_vat(polaczenie)
     yield polaczenie
     polaczenie.close()
 
@@ -202,6 +208,194 @@ def test_plik_poza_schematem_odmawia_przed_wierszem_proby(tmp_path, conn, kontek
 
     assert _proby(conn) == []
     assert conn.execute("SELECT COUNT(*) FROM jpk_v7m_wysylka").fetchone()[0] == 0
+
+
+# --- JPK_V7K (kwartalny): ta sama kompozycja co V7M, inne tabele --------------
+
+
+def _profil_v7k(conn: sqlite3.Connection, *, czestotliwosc: str) -> None:
+    """Zmiana profilu od 14.07 domyka profil miesięczny z fixture `conn`."""
+    from eliczydlo.podatki import profil as podatki_profil
+
+    podatki_profil.zaplanuj_zmiane(
+        conn,
+        obowiazuje_od=date(2026, 7, 1),
+        forma_opodatkowania="liniowy",
+        status_vat="czynny",
+        czestotliwosc_jpk=czestotliwosc,
+        kod_urzedu_skarbowego="0202",
+        nazwa_urzedu="Urząd Skarbowy w Bolesławcu",
+        adres_urzedu="ul. Testowa 1, 00-001 Warszawa",
+    )
+
+
+def _wstaw_deklaracje_v7k(
+    conn: sqlite3.Connection, tmp_path: Path, okres: str, xml: bytes
+) -> Path:
+    sciezka_xml = tmp_path / f"JPK_V7K_{okres}.xml"
+    sciezka_xml.write_bytes(xml)
+    conn.execute(
+        "INSERT INTO jpk_v7k_deklaracja (okres, z_deklaracja, sciezka_xml, p_62_do_przeniesienia) "
+        "VALUES (?, 1, ?, '0')",
+        (okres, str(sciezka_xml)),
+    )
+    conn.commit()
+    return sciezka_xml
+
+
+def test_v7k_plik_poza_schematem_odmawia_przed_wierszem_proby(tmp_path, conn, kontekst):
+    """Plik JPK_V7K zmieniony po generowaniu nie idzie do urzędu. Odmowa stoi
+    po bramce metody, środowiska i trybu autoryzacji, a przed wierszem próby.
+    Test przechodzi te bramki, więc też dowodzi, że ich nazwy w `jpk.bramka`
+    i `jpk.szyfrowanie` istnieją: w tej gałęzi wołano nieistniejące nazwy i każda
+    wysyłka V7K kończyła się AttributeError, zanim doszła do XSD."""
+    cfg = _cfg(tmp_path)
+    _profil_v7k(conn, czestotliwosc="kwartalna")
+    _wstaw_deklaracje_v7k(conn, tmp_path, "2026-10", b"<JPK/>")
+
+    with pytest.raises(VatJpkError) as info:
+        uslugi_jpk.wyslij_v7k_i_zapisz(cfg, conn, "2026-10", srodowisko="test", kontekst=kontekst)
+
+    assert info.value.kod == "jpk.wysylka_plik_poza_schematem"
+    assert "JPK_V7K(3)" in str(info.value)
+    assert conn.execute("SELECT COUNT(*) FROM proba_wysylki_jpk_v7k").fetchone()[0] == 0
+    assert conn.execute("SELECT COUNT(*) FROM jpk_v7k_wysylka").fetchone()[0] == 0
+
+
+def _profil_v7m_od(conn: sqlite3.Connection, *, status_vat: str, czestotliwosc: str, od: date) -> None:
+    """Zmiana profilu od `od` domyka profil z fixture `conn` (miesięczny, czynny od 1.01.2026)."""
+    from eliczydlo.podatki import profil as podatki_profil
+
+    podatki_profil.zaplanuj_zmiane(
+        conn,
+        obowiazuje_od=od,
+        forma_opodatkowania="liniowy",
+        status_vat=status_vat,
+        czestotliwosc_jpk=czestotliwosc,
+        kod_urzedu_skarbowego="0202",
+        nazwa_urzedu="Urząd Skarbowy w Bolesławcu",
+        adres_urzedu="ul. Testowa 1, 00-001 Warszawa",
+    )
+
+
+@pytest.mark.parametrize(
+    ("status_vat", "czestotliwosc", "kod"),
+    [
+        ("czynny", "kwartalna", "jpk.v7m_metoda_kwartalna"),
+        ("zwolniony", "miesieczna", "jpk.v7m_vat_nie_dotyczy"),
+        ("niezarejestrowany", "miesieczna", "jpk.v7m_vat_nie_dotyczy"),
+    ],
+)
+def test_v7m_odmawia_przy_metodzie_z_okresu_bez_wiersza_proby(
+    tmp_path, conn, kontekst, status_vat, czestotliwosc, kod
+):
+    """Brama JPK_V7M patrzy na stan z OKRESU, nie na dzisiejszy status VAT. Okres
+    sierpnia 2026 trafia w profil kwartalny albo zwolniony (od 1.07), więc generacja i
+    wysyłka V7M odmawiają przed wierszem próby, a plik nie idzie do urzędu."""
+    cfg = _cfg(tmp_path)
+    _profil_v7m_od(conn, status_vat=status_vat, czestotliwosc=czestotliwosc, od=date(2026, 7, 1))
+    _wstaw_deklaracje(conn, tmp_path, "2026-08")
+
+    with pytest.raises(VatJpkError) as info:
+        uslugi_jpk.wyslij_v7m_i_zapisz(cfg, conn, "2026-08", srodowisko="test", kontekst=kontekst)
+
+    assert info.value.kod == kod
+    assert _proby(conn) == []
+    assert conn.execute("SELECT COUNT(*) FROM jpk_v7m_wysylka").fetchone()[0] == 0
+
+
+def test_v7m_generacja_odmawia_bez_metody_z_okresu(tmp_path, conn, kontekst):
+    """Brak profilu obejmującego okres (`None`) to odmowa generacji, nie zgadnięta
+    metoda miesięczna. Profil zaczyna się dopiero 1.09, a okres to sierpień."""
+    cfg = _cfg(tmp_path)
+    conn.execute("DELETE FROM profil_podatkowy")
+    conn.commit()
+    _profil_v7m_od(conn, status_vat="czynny", czestotliwosc="miesieczna", od=date(2026, 9, 1))
+
+    with pytest.raises(VatJpkError) as info:
+        uslugi_jpk.generuj_v7m(cfg, conn, "2026-08", kontekst=kontekst)
+
+    assert info.value.kod == "jpk.v7m_brak_profilu"
+    assert conn.execute("SELECT COUNT(*) FROM jpk_v7m_deklaracja").fetchone()[0] == 0
+
+
+def test_v7m_generacja_przy_zmianie_czestotliwosci_w_miesiacu_nazywa_przyczyne(
+    tmp_path, conn, kontekst
+):
+    """Kwartalna do 14.08, miesięczna od 15.08 (obie czynne): sierpień ma dni
+    obu metod, więc `jpk_kwartalny` daje `None` i generacja V7M odmawia. Komunikat
+    ma nazywać zmianę częstotliwości, nie tylko kaść „dodaj profil” — profil
+    czynny obejmuje cały okres, instrukcja „uzupełnij profil” byłaby fałszywa
+    (art. 99 ust. 3 ustawy o VAT: metoda zmienia się od pierwszego dnia kwartału).
+    Wiersze zakładam wprost: `zaplanuj_zmiane` odmawia zmiany metody poza
+    początkiem kwartału, a ten niespójny stan danych to właśnie przypadek,
+    który komunikat ma opisać."""
+    from eliczydlo.podatki import profil as podatki_profil
+
+    cfg = _cfg(tmp_path)
+    conn.execute("DELETE FROM profil_podatkowy")
+    conn.commit()
+    wspolne = dict(
+        forma_opodatkowania="liniowy",
+        status_vat="czynny",
+        kod_urzedu_skarbowego="0202",
+        nazwa_urzedu="Urząd Skarbowy w Bolesławcu",
+        adres_urzedu="ul. Testowa 1, 00-001 Warszawa",
+    )
+    podatki_profil.zapisz(
+        conn, obowiazuje_od=date(2026, 1, 1), obowiazuje_do=date(2026, 8, 14),
+        czestotliwosc_jpk="kwartalna", **wspolne,
+    )
+    podatki_profil.zapisz(
+        conn, obowiazuje_od=date(2026, 8, 15),
+        czestotliwosc_jpk="miesieczna", **wspolne,
+    )
+
+    with pytest.raises(VatJpkError) as info:
+        uslugi_jpk.generuj_v7m(cfg, conn, "2026-08", kontekst=kontekst)
+
+    assert info.value.kod == "jpk.v7m_brak_profilu"
+    assert "zmieniła się częstotliwość JPK" in str(info.value)
+    assert conn.execute("SELECT COUNT(*) FROM jpk_v7m_deklaracja").fetchone()[0] == 0
+
+
+def test_v7k_metoda_miesieczna_odmawia_bez_wiersza_proby(tmp_path, conn, kontekst):
+    cfg = _cfg(tmp_path)
+    _profil_v7k(conn, czestotliwosc="miesieczna")
+    _wstaw_deklaracje_v7k(conn, tmp_path, "2026-10", b"<JPK/>")
+
+    with pytest.raises(VatJpkError) as info:
+        uslugi_jpk.wyslij_v7k_i_zapisz(cfg, conn, "2026-10", srodowisko="test", kontekst=kontekst)
+
+    assert info.value.kod == "jpk.v7k_metoda_miesieczna"
+    assert conn.execute("SELECT COUNT(*) FROM proba_wysylki_jpk_v7k").fetchone()[0] == 0
+
+
+def test_v7k_pelny_przeplyw_wygenerowany_plik_idzie_i_zapisuje_wynik(tmp_path, conn, kontekst):
+    """Generacja JPK_V7K i wysyłka tego samego pliku przez atrapę bramki: wynik
+    trafia do `jpk_v7k_wysylka`, a próba zamyka się w `proba_wysylki_jpk_v7k`."""
+    cfg = _cfg(tmp_path)
+    _profil_v7k(conn, czestotliwosc="kwartalna")
+    uslugi_jpk.generuj_v7k(cfg, conn, "2026-10", kontekst=kontekst)
+
+    with httpx.Client(transport=httpx.MockTransport(_mock_handler_sukces)) as client:
+        wynik = uslugi_jpk.wyslij_v7k_i_zapisz(
+            cfg, conn, "2026-10", srodowisko="test", client=client, kontekst=kontekst
+        )
+
+    assert wynik.okres == "2026-10"
+    assert wynik.status == "przetworzone"
+    assert wynik.wynik.numer_referencyjny == _REF
+    conn.row_factory = sqlite3.Row
+    wysylka = conn.execute(
+        "SELECT * FROM jpk_v7k_wysylka WHERE okres = ?", ("2026-10",)
+    ).fetchone()
+    assert wysylka["status"] == "przetworzone"
+    assert wysylka["numer_referencyjny"] == _REF
+    proba = conn.execute(
+        "SELECT * FROM proba_wysylki_jpk_v7k WHERE okres = ?", ("2026-10",)
+    ).fetchone()
+    assert proba["zakonczono_ts"] is not None
 
 
 # --- pełny przepływ ----------------------------------------------------------

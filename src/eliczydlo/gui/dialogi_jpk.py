@@ -80,18 +80,39 @@ class PotwierdzenieWysylkiJPKDialog(OknoPotwierdzenia):
         #: tutaj to założenie decydowałoby, czy okno pokaże tryb
         #: autoryzacji, który dla tego podmiotu nie istnieje.
         forma_prawna: str,
+        #: Rodzaj pliku w treści potwierdzenia: JPK_V7M albo JPK_V7K
+        #: (podatnik kwartalny, art. 99 ust. 2 ustawy o VAT). `DaneOkresuJPK`
+        #: są w obu przypadkach tym samym typem, więc rodzaj nie wynika z
+        #: `dane` — przychodzi od wołającego, który zna metodę podatnika.
+        rodzaj: str = "JPK_V7M",
+        #: Czy plik NIESIE deklarację (P_38/P_48/P_51/P_62). Zawsze prawda
+        #: dla V7M; dla V7K prawda tylko za miesiąc 3 kwartału — plik za
+        #: miesiące 1 i 2 kwartału ma samą ewidencję (art. 99 ust. 2
+        #: ustawy o VAT), więc kwot deklaracji w nim NIE MA (NULL w
+        #: `jpk_v7k_deklaracja`), a pokazanie kwot kwartału byłoby
+        #: fałszywym twierdzeniem o treści tego pliku. `False` zmienia
+        #: treść potwierdzenia na zdanie o pliku z samą ewidencją.
+        z_deklaracja: bool = True,
     ) -> None:
-        skutki = (
-            f"Okres: {okres}\n"
-            f"Podatek należny (P_38): {formatuj_kwote(dane.p_38_podatek_nalezny)} zł\n"
-            f"Podatek naliczony (P_48): {formatuj_kwote(dane.p_48_podatek_naliczony)} zł"
-        )
-        if dane.p_51_do_zaplaty:
-            skutki += f"\nDo zapłaty (P_51): {formatuj_kwote(dane.p_51_do_zaplaty)} zł"
-        if dane.p_62_do_przeniesienia:
+        skutki = f"Okres: {okres}\n"
+        if z_deklaracja:
             skutki += (
-                f"\nNadwyżka do przeniesienia (P_62): "
-                f"{formatuj_kwote(dane.p_62_do_przeniesienia)} zł"
+                f"Podatek należny (P_38): {formatuj_kwote(dane.p_38_podatek_nalezny)} zł\n"
+                f"Podatek naliczony (P_48): {formatuj_kwote(dane.p_48_podatek_naliczony)} zł"
+            )
+            if dane.p_51_do_zaplaty:
+                skutki += f"\nDo zapłaty (P_51): {formatuj_kwote(dane.p_51_do_zaplaty)} zł"
+            if dane.p_62_do_przeniesienia:
+                skutki += (
+                    f"\nNadwyżka do przeniesienia (P_62): "
+                    f"{formatuj_kwote(dane.p_62_do_przeniesienia)} zł"
+                )
+        else:
+            skutki += (
+                "Plik za ten okres NIE zawiera deklaracji kwartalnej — niesie tylko "
+                "ewidencję sprzedaży i zakupów miesiąca (art. 99 ust. 2 ustawy o VAT). "
+                "Deklaracja kwartalna z kwotami P_38/P_48/P_51 pójdzie w pliku za "
+                "ostatni miesiąc kwartału."
             )
         skutki += f"\nŚrodowisko: {srodowisko.upper()}"
         if srodowisko == "test":
@@ -100,9 +121,9 @@ class PotwierdzenieWysylkiJPKDialog(OknoPotwierdzenia):
             skutki += "\nWysyłka do e-bramki JPK_VAT jest NIEODWRACALNA — idzie do urzędu."
         super().__init__(
             parent,
-            "Potwierdź wysyłkę JPK_V7M do e-bramki",
+            f"Potwierdź wysyłkę {rodzaj} do e-bramki",
             skutki=skutki,
-            napis_potwierdzenia="Wyślij JPK_V7M",
+            napis_potwierdzenia=f"Wyślij {rodzaj}",
         )
 
         # Tryb jest na liście dla OBIE form prawnych: potwierdzenie ma

@@ -127,12 +127,18 @@ def numer_z_odstepami(nip: str) -> str:
 #: 1.01.2027 zastąpione rozporządzeniem z listopada 2026 r., Dz.U. 2026
 #: poz. 1510, z tymi samymi symbolami): zaliczka miesięczna podatku liniowego
 #: to `PPL`, zaliczka miesięczna CIT to `CIT`, deklaracja miesięczna VAT
-#: to `JPK-V7M`. Symbole `PIT-36L` i `CIT-8` należą do zeznań rocznych,
-#: a `VAT-7` do dawnej deklaracji „VAT”, więc przelew opisany nimi trafia
-#: w urzędzie na inne zobowiązanie niż to, które program wyliczył.
+#: to `JPK-V7M`, a deklaracja KWARTALNA (mały podatnik, art. 99 ust. 2 i 3
+#: ustawy o VAT) to `JPK-V7K` — wykaz część IV, Lp. 1 (Dz.U. 2025 poz. 1305,
+#: od 1.01.2027 Dz.U. 2026 poz. 1510 z tymi samymi symbolami). Symbole
+#: `PIT-36L` i `CIT-8` należą do zeznań rocznych, a `VAT-7` do dawnej
+#: deklaracji „VAT” — przelew opisany nimi trafia w urzędzie na inne
+#: zobowiązanie niż to, które program wyliczył; przelew kwartalny opisany
+#: symbolem miesięcznym księguje się tak samo źle, bo deklaracja JPK_V7K
+#: to inne zobowiązanie niż JPK_V7M.
 SYMBOL_ZALICZKA_PIT_LINIOWY = "PPL"
 SYMBOL_ZALICZKA_CIT = "CIT"
 SYMBOL_VAT_MIESIECZNY = "JPK-V7M"
+SYMBOL_VAT_KWARTALNY = "JPK-V7K"
 
 
 def okres_przelewu(rok: int, miesiac: int) -> str:
@@ -151,9 +157,35 @@ def okres_przelewu(rok: int, miesiac: int) -> str:
     return f"{rok % 100:02d}M{miesiac:02d}"
 
 
-def tytul_przelewu(symbol: str, rok: int, miesiac: int, nip: str) -> str:
-    """Tytuł przelewu podatkowego na mikrorachunek: symbol formularza,
-    okres i NIP zobowiązanego, czyli pola, po których urząd księguje
-    wpłatę. Okno, strona i wiersz poleceń pokazują tę samą pozycję kroku
-    „Płatności”, więc napis składa się w jednym miejscu."""
-    return f"{symbol} {okres_przelewu(rok, miesiac)} / NIP {nip}"
+def okres_przelewu_kwartalny(rok: int, kwartal: int) -> str:
+    """Pole „okres” przelewu za KWARTAŁ, ten sam wzór co `okres_przelewu`
+    wyżej: `R` dla roku, `K` dla kwartału, `M` dla miesiąca (objaśnienia
+    do wzoru formularza, rozporządzenie MF z 8.04.2026, Dz.U. 2026 poz. 537,
+    przykład z objaśnień: `25K03` za 3 kwartał 2025). Kwartał spoza 1-4
+    to błąd wywołującego, nie wartość do zgadywania."""
+    if not 1 <= kwartal <= 4:
+        raise ValueError(
+            f"Kwartał {kwartal} nie istnieje, więc okresu przelewu nie da się zapisać."
+        )
+    return f"{rok % 100:02d}K{kwartal:02d}"
+
+
+def tytul_przelewu(
+    symbol: str, *, rok: int, miesiac: int | None = None, kwartal: int | None = None, nip: str
+) -> str:
+    """Tytuł przelewu podatkowego na mikrorachunek w układzie `symbol okres / NIP nip`.
+
+    Okres podaje się dokładnie jednym z dwóch sposobów: `miesiac` daje pole
+    `RRMMM` (np. `26M08`), `kwartal` daje pole `RRKk` (np. `26K03`). Oba
+    zapisy są z rozporządzenia MF z 8.04.2026 (Dz.U. 2026 poz. 537, pole 11,
+    objaśnienia: rok, typ okresu i numer okresu bez znaków rozdzielających).
+    Jedna funkcja dla krok 6, płatności, zaległości i kodu QR: nie ma drugiego
+    składania tytułu w innym formacie. Podanie obu albo żadnego okresu to błąd
+    wołającego, nie wartość do zgadywania."""
+    if miesiac is not None and kwartal is None:
+        okres = okres_przelewu(rok, miesiac)
+    elif kwartal is not None and miesiac is None:
+        okres = okres_przelewu_kwartalny(rok, kwartal)
+    else:
+        raise ValueError("Tytuł przelewu wymaga dokładnie jednego okresu: miesiąca albo kwartału.")
+    return f"{symbol} {okres} / NIP {nip}"

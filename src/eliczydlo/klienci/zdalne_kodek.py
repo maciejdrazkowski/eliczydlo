@@ -113,6 +113,7 @@ _DANE: tuple[str, ...] = (
     "eliczydlo.faktury.wezwanie:OkresOdsetek",
     "eliczydlo.faktury.wystaw:WynikWystawienia",
     "eliczydlo.jpk.bramka:WynikWysylkiJPK",
+    "eliczydlo.jpk.dane:DaneKwartaluV7K",
     "eliczydlo.jpk.dane:DaneOkresuJPK",
     "eliczydlo.jpk.dane:WierszSprzedazy",
     "eliczydlo.jpk.dane:WierszZakupu",
@@ -133,6 +134,7 @@ _DANE: tuple[str, ...] = (
     "eliczydlo.jpk.st:DaneRokuST",
     "eliczydlo.jpk.st:WierszST",
     "eliczydlo.jpk.st:WynikGeneracjiST",
+    "eliczydlo.jpk.v7k:WynikGeneracjiV7K",
     "eliczydlo.jpk.v7m:WynikGeneracji",
     "eliczydlo.klienci.polecenia:PodmiotRejestru",
     "eliczydlo.klienci.polecenia:WynikDomknieciaMiesiaca",
@@ -260,6 +262,7 @@ _WYJATKI: tuple[tuple[str, str], ...] = (
     ("eliczydlo.bledy:VatJpkError", "atrybuty"),
     ("eliczydlo.bledy:WynikNierozstrzygniety", "atrybuty"),
     ("eliczydlo.bledy:PodatkiError", "atrybuty"),
+
     ("eliczydlo.bledy:DuplikatDokumentuError", "atrybuty"),
     ("eliczydlo.bledy:FakturaOdrzuconaError", "atrybuty"),
     ("eliczydlo.bledy:FakturyError", "atrybuty"),

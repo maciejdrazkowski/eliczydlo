@@ -58,6 +58,7 @@
     </div>
     <p class="podtytul">Kod QR wypełnia przelew w aplikacji banku (standard ZBP 2D): kwota „do zapłaty”, mikrorachunek podatkowy albo rachunek składkowy ZUS. Plik zapisuje się też w dokumentach bieżącego roku, obok potwierdzeń przelewów.</p>
   {% endif %}
+  {% for zdanie in dane.informacje %}{{ komunikat("info", zdanie) }}{% endfor %}
 </section>
 {% endif %}
 {% endblock %}

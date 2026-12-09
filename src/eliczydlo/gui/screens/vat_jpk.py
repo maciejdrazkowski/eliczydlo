@@ -74,6 +74,7 @@ from PySide6.QtWidgets import (
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core.kwoty import formatuj_kwote
 from eliczydlo.gui import polecenia
+from eliczydlo.podatki import profil as podatki_profil
 from eliczydlo.gui.dialogi import PowlokaEkranu, pokaz_blad_domenowy
 from eliczydlo.gui.dialogi_jpk import PodgladJPKDialog, PotwierdzenieWysylkiJPKDialog
 from eliczydlo.gui.pliki_zdalne import PanelPlikowSerwera, opis_pliku
@@ -86,11 +87,13 @@ from eliczydlo.jpk.podglad import PodgladJPK, PodgladUPO
 from eliczydlo.jpk.pkpir import WynikGeneracjiPKPIR
 from eliczydlo.jpk.st import WynikGeneracjiST
 from eliczydlo.jpk.uzgodnienie import RaportUzgodnienia
+from eliczydlo.jpk.v7k import WYKLUCZENIA_KWARTALNE, WynikGeneracjiV7K
 from eliczydlo.jpk.v7m import WynikGeneracji
 from eliczydlo.uslugi.jpk import UWAGA_SRODOWISKO_TEST, WynikWysylkiIZapisu, srodowisko_wysylki_jpk
 
 _POL_STATUS_VAT = "vat_jpk_status_vat"
 _POL_REJESTRY = "vat_jpk_rejestry"
+_POL_METODA = "vat_jpk_metoda"
 _POL_GENERUJ_V7M = "vat_jpk_generuj_v7m"
 _POL_GENERUJ_PKPIR = "vat_jpk_generuj_pkpir"
 _POL_GENERUJ_ST = "vat_jpk_generuj_st"
@@ -109,6 +112,33 @@ _NAGLOWKI_ZAKUP = ("Lp", "Dostawca", "NIP", "Dokument", "Data zakupu", "Nr KSeF"
 #: zawartości (ten sam wzorzec nagłówków co pozostałe ekrany
 #: tabelaryczne — nagłówki kolumn nie mogą się ucinać w połowie słowa).
 _KOLUMNA_ROZCIAGANA = 6
+
+#: Dodatek na etykietę statusu VAT, gdy metody JPK nie wolno wybrać
+#: (tri-stan `podatki.profil.jpk_kwartalny` = `None`): komunikat odmowy
+#: wyboru formularza z tym, co uzupełnić (reguła twarda 5).
+_BRAK_METODY_HTML = (
+    "<br><b>Program nie może rozstrzygnąć metody JPK</b> — żaden profil "
+    "podatkowy obejmujący cały wybrany okres nie mówi „czynny” z "
+    "częstotliwością (miesięczna albo kwartalna, art. 99 ust. 2 i 3 ustawy "
+    "o VAT, Dz.U. 2026 poz. 1263). Generowanie, podgląd i wysyłka JPK są "
+    "wyłączone. CO UZUPEŁNIĆ: ekran kartoteki „Profile podatkowe” — dodaj "
+    "profil czynnego podatnika obejmujący ten okres. "
+    + podatki_profil.ZDANIE_O_ZMIANIE_METODY
+)
+
+#: Dodatek na etykietę statusu VAT, gdy profil mówi zwolniony albo
+#: niezarejestrowany: to samo zdanie co Płatności i Wyliczenia, bez prośby o profil.
+_NIE_DOTYCZY_HTML = (
+    "<br>" + podatki_profil.TEKST_VAT_NIE_DOTYCZY + " Generowanie, podgląd i "
+    "wysyłka JPK są wyłączone."
+)
+
+#: Dodatek na etykietę statusu VAT przy metodyce kwartalnej: wyłączenia z
+#: metody, których program NIE MA JAK sprawdzić (`jpk.v7k
+#: .WYKLUCZENIA_KWARTALNE`) — zdanie zamiast milczenia, bo program nie
+#: trzyma danych o załączniku nr 15, importach art. 33a ani instrumentach
+#: płatniczych.
+_WYKLUCZENIA_HTML = f"<br>{WYKLUCZENIA_KWARTALNE}"
 
 
 def _kwoty_wg_stawek(kwoty: dict) -> str:
@@ -230,6 +260,21 @@ class EkranVatJpk(QWidget):
         self._stan = stan
         self._http_klient_testowy = http_klient_testowy
         self._ostatni_wynik_v7m: WynikGeneracji | None = None
+        #: Metoda podatnika dla pokazanego okresu — TRI-STAN
+        #: `podatki.profil.jpk_kwartalny`: True JPK_V7K, False JPK_V7M,
+        #: None metody nie wolno wybrać (brak profilu obejmującego cały
+        #: okres). Czytana razem z rejestrami, ustawiana w `_ustaw_metode`.
+        self._kwartalna: bool | None = None
+        self._ostatni_wynik_v7k: WynikGeneracjiV7K | None = None
+        #: Rodzaj ostatniego zlecenia JPK (podgląd albo wysyłka). Etykieta odpowiedzi
+        #: czyta TEN rodzaj, a nie `self._kwartalna`: metoda może się zmienić, zanim
+        #: odpowiedź wróci, i etykieta mówiłaby wtedy o innym pliku niż wysłany.
+        self._rodzaj_zlecenia: str = "JPK"
+        #: Ostatni status VAT i dodatek metody — składane w
+        #: `_przelicz_etykieta_status`, bo obie odpowiedzi idą osobnymi
+        #: zleceniami i nadpisywałyby sobie nawzajem jedno pole.
+        self._status_vat: str | None = None
+        self._dodatek_metody: str = ""
 
         # Cały ekran w `QScrollArea` (wzorem `podatki.py`): rejestry, JPK_PKPiR
         # i PIT-36L razem nie mieszczą się w budżecie stosu ekranów (1180x820
@@ -309,8 +354,8 @@ class EkranVatJpk(QWidget):
         self._tabela_zakup.setEditTriggers(QTableView.EditTrigger.NoEditTriggers)
         self._dopasuj_naglowki(self._tabela_zakup, len(_NAGLOWKI_ZAKUP))
 
-        grupa_okres = QGroupBox("Rejestry VAT i JPK_V7M za okres")
-        uklad_grupy_okres = QVBoxLayout(grupa_okres)
+        self._grupa_okres = QGroupBox("Rejestry VAT i JPK_V7M za okres")
+        uklad_grupy_okres = QVBoxLayout(self._grupa_okres)
         uklad_grupy_okres.addLayout(pasek_okres)
         uklad_grupy_okres.addWidget(self._etykieta_stan_wysylki)
         uklad_grupy_okres.addWidget(self._etykieta_sumy)
@@ -341,7 +386,7 @@ class EkranVatJpk(QWidget):
         uklad_grupy_okres.addWidget(self._tabela_sprzedaz)
         uklad_grupy_okres.addWidget(QLabel("Rejestr zakupu:"))
         uklad_grupy_okres.addWidget(self._tabela_zakup)
-        uklad.addWidget(grupa_okres)
+        uklad.addWidget(self._grupa_okres)
 
         # --- JPK_PKPiR za rok ---
 
@@ -467,20 +512,32 @@ class EkranVatJpk(QWidget):
         )
 
     def _ustaw_status_vat(self, status: str) -> None:
-        if status == "czynny":
-            self._etykieta_status_vat.setText("Firma jest zarejestrowana jako czynny podatnik VAT.")
-        elif status == "zwolniony":
-            self._etykieta_status_vat.setText(
+        self._status_vat = status
+        self._przelicz_etykieta_status()
+
+    def _przelicz_etykieta_status(self) -> None:
+        """Jedyne miejsce składające etykietę statusu VAT: podstawowy stan
+        z profilu PLUS dodatek metody (`_BRAK_METODY_HTML` albo
+        `_WYKLUCZENIA_HTML`). Dwie składowe, bo status i metoda wracają
+        osobnymi zleceniami wątku — każde bezpośrednie `setText` nadpisałoby
+        dodatek tej drugiej."""
+        if self._status_vat is None:
+            tekst = "Sprawdzanie statusu VAT…"
+        elif self._status_vat == "czynny":
+            tekst = "Firma jest zarejestrowana jako czynny podatnik VAT."
+        elif self._status_vat == "zwolniony":
+            tekst = (
                 "<b>Firma korzysta ze zwolnienia podmiotowego z VAT</b> — VAT nie "
                 "jest naliczany. Rejestry poniżej są puste dlatego, że VAT nie jest "
                 "naliczany — nie dlatego, że nie było sprzedaży."
             )
         else:
-            self._etykieta_status_vat.setText(
+            tekst = (
                 "<b>Firma NIE jest zarejestrowana jako czynny podatnik VAT</b>. Rejestry "
                 "poniżej są puste dlatego, że VAT nie jest naliczany — nie dlatego, "
                 "że nie było sprzedaży."
             )
+        self._etykieta_status_vat.setText(tekst + self._dodatek_metody)
 
     # --- okres: rejestry / generacja / uzgodnienie / wysyłka ---
 
@@ -498,10 +555,76 @@ class EkranVatJpk(QWidget):
         self._kontekst.wyslij(
             self._watek, _POL_REJESTRY, polecenia.pobierz_dane_okresu_jpk, okres
         )
+        # Metoda (kwartalna albo miesięczna) rozstrzyga, którego JPK dotyczy
+        # ten miesiąc — czytana ZAWSZE razem z rejestrami, żeby przyciski
+        # i wysyłka nie mogły być opisane innym rodzajem pliku niż ten, który
+        # faktycznie powstanie.
+        self._kontekst.wyslij(
+            self._watek, _POL_METODA, polecenia.stan_metody_jpk, okres
+        )
+
+    def _ustaw_metode(self, stan: str | None) -> None:
+        """Jedno miejsce opisujące ekran metodą podatnika: przyciski, tooltip
+        wysyłki i tytuł grupy mówią zawsze o tym rodzaju pliku, który
+        rzeczywiście powstanie (JPK_V7M albo kwartalny JPK_V7K, art. 99
+        ust. 2 i 3 ustawy o VAT). TRI-STAN `podatki.profil.jpk_kwartalny`:
+        `None` = metody NIE WOLNO wybrać — przyciski generacji, podglądu i
+        wysyłki JPK są nieczynne, a etykieta mówi, co uzupełnić (reguła
+        twarda 5: brak profilu obejmującego okres to odmowa wyboru
+        formularza, nie ciche założenie miesięczne). Przy kwartalnej
+        etykieta niesie też zdanie o wyłączeniach z metody (art. 99
+        ust. 3a-3e), których program nie ma jak sprawdzić."""
+        kwartalna = {"kwartalna": True, "miesieczna": False}.get(stan or "")
+        self._kwartalna = kwartalna
+        if kwartalna is not True:
+            self._ostatni_wynik_v7k = None
+        if kwartalna is None:
+            nie_dotyczy = stan == "nie_dotyczy"
+            powod = (
+                "Wyłączony: VAT za ten okres nie dotyczy podatnika."
+                if nie_dotyczy
+                else "Wyłączony, dopóki profil podatkowy nie rozstrzygnie metody JPK."
+            )
+            self._dodatek_metody = _NIE_DOTYCZY_HTML if nie_dotyczy else _BRAK_METODY_HTML
+            self._przycisk_generuj_v7m.setText("Generuj JPK")
+            self._przycisk_podglad_jpk.setText("Podgląd JPK")
+            self._przycisk_generuj_v7m.setEnabled(False)
+            self._przycisk_podglad_jpk.setEnabled(False)
+            self._przycisk_wyslij.setEnabled(False)
+            self._przycisk_generuj_v7m.setToolTip(powod)
+            self._przycisk_wyslij.setToolTip(powod)
+            self._grupa_okres.setTitle(
+                "Rejestry VAT za okres (VAT nie dotyczy)"
+                if nie_dotyczy
+                else "Rejestry VAT za okres (metoda JPK nieznana)"
+            )
+        else:
+            rodzaj = "JPK_V7K" if kwartalna else "JPK_V7M"
+            self._dodatek_metody = _WYKLUCZENIA_HTML if kwartalna else ""
+            self._przycisk_generuj_v7m.setText(f"Generuj {rodzaj}")
+            self._przycisk_podglad_jpk.setText(f"Podgląd {rodzaj}")
+            self._przycisk_generuj_v7m.setEnabled(True)
+            self._przycisk_podglad_jpk.setEnabled(True)
+            self._przycisk_generuj_v7m.setToolTip("")
+            self._przycisk_wyslij.setToolTip(
+                f"Wymaga najpierw wygenerowania {rodzaj} dla tego samego okresu."
+            )
+            self._grupa_okres.setTitle(f"Rejestry VAT i {rodzaj} za okres")
+        self._przelicz_etykieta_status()
 
     def _generuj_v7m(self) -> None:
         okres = self._okres()
         if okres is None:
+            return
+        if self._kwartalna is None:
+            QMessageBox.warning(
+                self,
+                "Metoda JPK nieznana",
+                "Brak profilu podatkowego obejmującego cały wybrany okres — program "
+                "nie może rozstrzygnąć metody (miesięczna albo kwartalna, art. 99 "
+                "ust. 2 i 3 ustawy o VAT). Uzupełnij profil w kartoteki (ekran "
+                "„Profile podatkowe”).",
+            )
             return
         self._przycisk_generuj_v7m.setEnabled(False)
         self._przycisk_wyslij.setEnabled(False)
@@ -510,6 +633,15 @@ class EkranVatJpk(QWidget):
         # zaraz się odświeży, więc trzymanie starego ostrzeżenia na
         # ekranie byłoby mylące.
         self._wyczysc_stan_wysylki()
+        if self._kwartalna:
+            self._kontekst.wyslij(
+                self._watek,
+                _POL_GENERUJ_V7M,
+                polecenia.generuj_jpk_v7k,
+                okres,
+                opis=f"Wygenerowanie JPK_V7K za okres {okres}",
+            )
+            return
         self._kontekst.wyslij(
             self._watek,
             _POL_GENERUJ_V7M,
@@ -528,13 +660,34 @@ class EkranVatJpk(QWidget):
         )
 
     def _podglad_jpk(self) -> None:
-        """Podgląd JPK_V7M wygenerowanego za okres: ścieżkę pliku bierze
-        wiersz `jpk_v7m_deklaracja`, nie dysk użytkownika (ta sama droga
+        """Podgląd JPK_V7M albo JPK_V7K wygenerowanego za okres: ścieżkę
+        pliku bierze wiersz `jpk_v7m_deklaracja`/`jpk_v7k_deklaracja`, nie
+        dysk użytkownika (ta sama droga
         działa w trybie zdalnym, gdzie serwer nie widzi lokalnych plików)."""
         okres = self._okres()
         if okres is None:
             return
+        if self._kwartalna is None:
+            QMessageBox.warning(
+                self,
+                "Metoda JPK nieznana",
+                "Brak profilu podatkowego obejmującego cały wybrany okres — program "
+                "nie może rozstrzygnąć metody (miesięczna albo kwartalna, art. 99 "
+                "ust. 2 i 3 ustawy o VAT). Uzupełnij profil w kartoteki (ekran "
+                "„Profile podatkowe”).",
+            )
+            return
         self._przycisk_podglad_jpk.setEnabled(False)
+        if self._kwartalna:
+            self._rodzaj_zlecenia = "JPK_V7K"
+            self._kontekst.wyslij(
+                self._watek,
+                _POL_PODGLAD_JPK,
+                polecenia.podglad_jpk_v7k_wygenerowanego,
+                okres,
+            )
+            return
+        self._rodzaj_zlecenia = "JPK_V7M"
         self._kontekst.wyslij(
             self._watek, _POL_PODGLAD_JPK, polecenia.podglad_jpk_wygenerowanego, okres
         )
@@ -544,7 +697,7 @@ class EkranVatJpk(QWidget):
         swojej stronie i przesyła bajty: w trybie zdalnym serwer nie ma
         dostępu do lokalnego dysku, w trybie lokalnym działa identycznie."""
         sciezka, _ = QFileDialog.getOpenFileName(
-            self, "Wybierz plik JPK_V7M", "", "Pliki XML (*.xml)"
+            self, "Wybierz plik JPK", "", "Pliki XML (*.xml)"
         )
         if not sciezka:
             return
@@ -554,6 +707,9 @@ class EkranVatJpk(QWidget):
             QMessageBox.warning(self, "Nie da się odczytać pliku", str(blad))
             return
         self._przycisk_podglad_jpk_plik.setEnabled(False)
+        # Plik z dysku nie mówi, czy to V7M czy V7K: tytuł podglądu jest ogólny,
+        # a nie echem ostatnio wygenerowanego zlecenia.
+        self._rodzaj_zlecenia = "JPK"
         self._kontekst.wyslij(
             self._watek,
             _POL_PODGLAD_JPK_PLIK,
@@ -591,8 +747,65 @@ class EkranVatJpk(QWidget):
             bajty,
         )
 
+    def _brak_wygenerowanego_pliku(self, rodzaj: str) -> None:
+        """Klik „Wyślij” bez pliku dla bieżącej metody mówi, czego brakuje.
+        Przycisk zostaje aktywny po zmianie okresu, więc cicha odmowa byłaby
+        myląca: użytkownik nie wie, dlaczego nic się nie dzieje."""
+        QMessageBox.warning(
+            self,
+            "Brak wygenerowanego pliku",
+            f"Za ten okres nie ma wygenerowanego {rodzaj}. Najpierw wygeneruj go "
+            "przyciskiem „Generuj …” na tym ekranie.",
+        )
+
     def _wyslij(self) -> None:
+        if self._kwartalna is None:
+            QMessageBox.warning(
+                self,
+                "Metoda JPK nieznana",
+                "Brak profilu podatkowego obejmującego cały wybrany okres — program "
+                "nie może rozstrzygnąć metody (miesięczna albo kwartalna, art. 99 "
+                "ust. 2 i 3 ustawy o VAT). Uzupełnij profil w kartoteki (ekran "
+                "„Profile podatkowe”).",
+            )
+            return
+        if self._kwartalna:
+            if self._ostatni_wynik_v7k is None:
+                self._brak_wygenerowanego_pliku("JPK_V7K")
+                return
+            # Deklaracja kwartalna: dialog pokazuje kwoty CAŁEGO kwartału
+            # (kwartal_dane) — ale TYLKO dla pliku za miesiąc 3 kwartału.
+            # Plik za miesiące 1 i 2 kwartału NIE MA deklaracji (art. 99
+            # ust. 2 ustawy o VAT), więc potwierdzenie mówi o tym zdaniem,
+            # a nie kwotami, których w tym pliku nie ma.
+            okres = self._ostatni_wynik_v7k.okres
+            srodowisko = srodowisko_wysylki_jpk(self._cfg)
+            dialog = PotwierdzenieWysylkiJPKDialog(
+                okres,
+                self._ostatni_wynik_v7k.dane.kwartal_dane,
+                srodowisko,
+                parent=self,
+                forma_prawna=self._cfg.forma_prawna,
+                rodzaj="JPK_V7K",
+                z_deklaracja=self._ostatni_wynik_v7k.dane.z_deklaracja,
+            )
+            if dialog.exec() != PotwierdzenieWysylkiJPKDialog.DialogCode.Accepted:
+                return
+            self._przycisk_wyslij.setEnabled(False)
+            self._rodzaj_zlecenia = "JPK_V7K"
+            self._kontekst.wyslij(
+                self._watek,
+                _POL_WYSLIJ,
+                potwierdzone_w_dialogu(self._watek, polecenia.wyslij_jpk_v7k),
+                okres,
+                opis=f"Wysyłka JPK_V7K za okres {okres} do bramki Ministerstwa Finansów",
+                srodowisko=srodowisko,
+                tryb_autoryzacji=dialog.tryb_autoryzacji(),
+                client=self._http_klient_testowy,
+            )
+            return
         if self._ostatni_wynik_v7m is None:
+            self._brak_wygenerowanego_pliku("JPK_V7M")
             return
         okres = self._ostatni_wynik_v7m.okres
         srodowisko = srodowisko_wysylki_jpk(self._cfg)
@@ -606,6 +819,7 @@ class EkranVatJpk(QWidget):
         if dialog.exec() != PotwierdzenieWysylkiJPKDialog.DialogCode.Accepted:
             return
         self._przycisk_wyslij.setEnabled(False)
+        self._rodzaj_zlecenia = "JPK_V7M"
         self._kontekst.wyslij(
             self._watek,
             _POL_WYSLIJ,
@@ -665,12 +879,19 @@ class EkranVatJpk(QWidget):
         self._etykieta_sumy.setText("")
         self._wyczysc_stan_wysylki()
         self._ostatni_wynik_v7m = None
+        self._ostatni_wynik_v7k = None
         self._przycisk_wyslij.setEnabled(False)
+        # Stan resetu: metoda i status nieznane, dopóki nie wrócą odpowiedzi —
+        # `_ustaw_metode(None)` wyłącza przyciski JPK PO
+        # `_ustaw_przyciski_generowania` (bo ta włącza wszystkie), a
+        # `_przelicz_etykieta_status` składa etykietę z pól, nie tekstów.
         self._ustaw_przyciski_generowania()
+        self._status_vat = None
+        self._dodatek_metody = ""
+        self._ustaw_metode(None)
         self._etykieta_pkpir.setText("")
         for panel in (self._panel_v7m, self._panel_upo, self._panel_pkpir, self._panel_st):
             panel.wyczysc()
-        self._etykieta_status_vat.setText("Sprawdzanie statusu VAT…")
         self._zapytaj_o_status_vat()
 
     def _ustaw_przyciski_generowania(self) -> None:
@@ -712,11 +933,49 @@ class EkranVatJpk(QWidget):
             if not isinstance(wynik, DaneOkresuJPK):
                 return
             self._pokaz_dane_okresu(wynik)
+        elif id_polecenia == _POL_METODA:
+            if wynik is not None and not isinstance(wynik, str):
+                return
+            self._ustaw_metode(wynik)
         elif id_polecenia == _POL_GENERUJ_V7M:
             self._przycisk_generuj_v7m.setEnabled(True)
+            if isinstance(wynik, WynikGeneracjiV7K):
+                self._ostatni_wynik_v7k = wynik
+                self._ostatni_wynik_v7m = None
+                self._panel_v7m.ustaw_pliki([wynik.sciezka_xml])
+                self._panel_upo.wyczysc()
+                self._przycisk_wyslij.setEnabled(True)
+                # Ostrzeżenie z generacji (art. 99 ust. 3a pkt 1 — mniej niż
+                # 12 miesięcy od rejestracji czynnej) idzie DO tego okna
+                # potwierdzenia, żeby było widziane przed wysyłką.
+                dodatek = f"\n\n{wynik.ostrzezenie}" if wynik.ostrzezenie else ""
+                if wynik.z_deklaracja:
+                    # Deklaracja (ostatni miesiąc kwartału): kwoty kwartału.
+                    kwoty = wynik.dane.kwartal_dane
+                    QMessageBox.information(
+                        self,
+                        "JPK_V7K wygenerowany",
+                        f"Zapisano: {self._opis_pliku(wynik.sciezka_xml)}\nKwartał {wynik.kwartal}, "
+                        f"deklaracja za cały kwartał.\nP_38 (należny): "
+                        f"{formatuj_kwote(kwoty.p_38_podatek_nalezny)} zł\nP_48 (naliczony): "
+                        f"{formatuj_kwote(kwoty.p_48_podatek_naliczony)} zł\nP_51 (do zapłaty): "
+                        f"{formatuj_kwote(kwoty.p_51_do_zaplaty)} zł"
+                        + dodatek,
+                    )
+                else:
+                    QMessageBox.information(
+                        self,
+                        "JPK_V7K wygenerowany",
+                        f"Zapisano: {self._opis_pliku(wynik.sciezka_xml)}\nKwartał {wynik.kwartal}, "
+                        "plik z samą ewidencją miesiąca: deklaracja kwartalna pójdzie w pliku "
+                        "za ostatni miesiąc kwartału (art. 99 ust. 2 ustawy o VAT)."
+                        + dodatek,
+                    )
+                return
             if not isinstance(wynik, WynikGeneracji):
                 return
             self._ostatni_wynik_v7m = wynik
+            self._ostatni_wynik_v7k = None
             self._panel_v7m.ustaw_pliki([wynik.sciezka_xml])
             self._panel_upo.wyczysc()
             self._przycisk_wyslij.setEnabled(True)
@@ -746,7 +1005,9 @@ class EkranVatJpk(QWidget):
             self._ustaw_przyciski_generowania()
             if not isinstance(wynik, PodgladJPK):
                 return
-            PodgladJPKDialog("Podgląd JPK_V7M", wynik.tekst(), parent=self).exec()
+            PodgladJPKDialog(
+                f"Podgląd {self._rodzaj_zlecenia}", wynik.tekst(), parent=self
+            ).exec()
         elif id_polecenia == _POL_PODGLAD_UPO:
             self._ustaw_przyciski_generowania()
             if wynik is None:
@@ -771,7 +1032,7 @@ class EkranVatJpk(QWidget):
             if not isinstance(wynik, WynikWysylkiIZapisu):
                 return
             tekst = (
-                f"Wysłano JPK_V7M za {wynik.okres} — numer referencyjny: "
+                f"Wysłano {self._rodzaj_zlecenia} za {wynik.okres} — numer referencyjny: "
                 f"{wynik.wynik.numer_referencyjny}, status: {wynik.status}"
             )
             if wynik.sciezka_upo:
@@ -870,17 +1131,22 @@ class EkranVatJpk(QWidget):
         jednak doszła — dokładnie to, przed czym broni domenowy
         `jpk.nierozstrzygnieta_wysylka` przy kolejnej
         próbie wysłania."""
-        okres = self._ostatni_wynik_v7m.okres if self._ostatni_wynik_v7m is not None else "ten okres"
+        if self._ostatni_wynik_v7k is not None:
+            okres, rodzaj = self._ostatni_wynik_v7k.okres, "JPK_V7K"
+        elif self._ostatni_wynik_v7m is not None:
+            okres, rodzaj = self._ostatni_wynik_v7m.okres, "JPK_V7M"
+        else:
+            okres, rodzaj = "ten okres", "JPK"
         self._etykieta_stan_wysylki.setText(
-            f"<b>Wysyłka JPK_V7M za {okres} nie ma rozstrzygnięcia</b> — bramka "
+            f"<b>Wysyłka {rodzaj} za {okres} nie ma rozstrzygnięcia</b> — bramka "
             "Ministerstwa Finansów nie odpowiedziała (połączenie zerwane albo "
             f"przekroczony czas oczekiwania: {type(wyjatek).__name__}: {wyjatek}). "
             "Program NIE WIE, czy deklaracja dotarła do urzędu, więc wysyłka "
             "jest zablokowana, dopóki to się nie wyjaśni — ponowna próba na "
             "ślepo grozi drugą deklaracją za ten sam okres. Sprawdź w "
-            f"e-Urzędzie Skarbowym, czy deklaracja za {okres} jest "
-            "zarejestrowana, zanim spróbujesz ponownie. Rejestry i "
-            "wygenerowany plik JPK_V7M powyżej pozostają bez zmian — to dane "
+            f"e-Urzędzie Skarbowym, czy plik za {okres} jest "
+            "zarejestrowany, zanim spróbujesz ponownie. Rejestry i "
+            f"wygenerowany plik {rodzaj} powyżej pozostają bez zmian — to dane "
             "lokalne, niezależne od tego, czy bramka odpowiada."
         )
         self._etykieta_stan_wysylki.setVisible(True)
@@ -894,6 +1160,7 @@ class EkranVatJpk(QWidget):
     def _wyczysc_stan_wysylki(self) -> None:
         self._etykieta_stan_wysylki.setVisible(False)
         self._etykieta_stan_wysylki.setText("")
+        rodzaj = "JPK" if self._kwartalna is None else ("JPK_V7K" if self._kwartalna else "JPK_V7M")
         self._przycisk_wyslij.setToolTip(
-            "Wymaga najpierw wygenerowania JPK_V7M dla tego samego okresu."
+            f"Wymaga najpierw wygenerowania {rodzaj} dla tego samego okresu."
         )

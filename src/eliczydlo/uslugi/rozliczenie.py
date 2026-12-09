@@ -95,12 +95,14 @@ from eliczydlo.core.kwoty import formatuj_kwote
 from eliczydlo.core.transakcja import transakcja
 from eliczydlo.jpk import bramka as jpk_bramka
 from eliczydlo.jpk import dane as jpk_dane
+from eliczydlo.jpk import v7k as jpk_v7k
 from eliczydlo.kpir import widok as kpir_widok
 from eliczydlo.uslugi.zamkniecie_okresu import czy_miesiac_zamkniety, okres_obrotowy_miesiaca
 from eliczydlo.ksef import widok as ksef_widok
 from eliczydlo.ksiegi import model as ksiegi_model
 from eliczydlo.podatki import cit as podatki_cit
 from eliczydlo.podatki import mikrorachunek as podatki_mikrorachunek
+from eliczydlo.podatki import profil as podatki_profil
 from eliczydlo.podatki import rejestr_regul, stawki, wplaty
 from eliczydlo.terminarz import model as terminarz_model
 from eliczydlo.uslugi import bank as uslugi_bank
@@ -1196,16 +1198,28 @@ def _problemy_wysylki(conn: sqlite3.Connection, okres: str) -> list[Problem]:
             )
         )
 
-    if uslugi_jpk.nierozstrzygnieta_proba(conn, okres, "prod") is not None:
+    # Nierozstrzygnięte próby JPK: OBIE tabele prób (V7M z migracji 0015 i
+    # V7K z migracji 0057). Metoda podatnika rozstrzyga, KTÓRA jest
+    # aktualna, ale zamknięcie miesiąca nie wolno ufać, że profil nigdy się
+    # nie zmieniał — próba bez wyniku znaczy „wyszliśmy i nie wiemy”, i ta
+    # niewiedza blokuje pieczęć niezależnie od tego, jakiego rodzaju plik
+    # poszedł (decyzja kroku 5 jak przy V7M).
+    proby: tuple[tuple[str, uslugi_jpk.TabelaProby], ...] = (
+        ("JPK_V7M", "proba_wysylki_jpk"),
+        ("JPK_V7K", "proba_wysylki_jpk_v7k"),
+    )
+    for rodzaj, tabela in proby:
+        if uslugi_jpk.nierozstrzygnieta_proba(conn, okres, "prod", tabela=tabela) is None:
+            continue
         problemy.append(
             Problem(
                 kod="jpk_otwarta_proba",
                 krok=5,
                 priorytet="Wysoki",
-                numer_dokumentu=f"JPK_V7M {okres}",
+                numer_dokumentu=f"{rodzaj} {okres}",
                 opis=(
-                    "Nierozstrzygnięta próba wysyłki JPK_V7M — nie wiadomo, czy "
-                    "deklaracja jest w urzędzie"
+                    f"Nierozstrzygnięta próba wysyłki {rodzaj} — nie wiadomo, czy "
+                    "plik jest w urzędzie"
                 ),
                 etykieta_akcji="Rozstrzygnij",
                 cel_nawigacji="Wysyłki",
@@ -1731,8 +1745,8 @@ class PozycjaWyliczenia:
 class WyliczeniaMiesiaca:
     """Model widoku ekranu „Rozliczenie miesiąca > Wyliczenia” (krok 4).
     `razem_tekst` jest sumą trzech pozycji
-    (`jpk.dane.zbierz.p_51_do_zaplaty` daje VAT-owi realną kwotę do
-    zapłaty; suma PIT+składka bez VAT czytałaby się jako pełne
+    (`_kwoty_vat_wg_metody` daje VAT-owi realną kwotę do zapłaty wg metody
+    podatnika; suma PIT+składka bez VAT czytałaby się jako pełne
     „razem”, którym by nie była). `policzono_ts` zostaje pusty zawsze:
     wyliczenie jest liczone na żądanie i nigdzie nie zapisywane
     — nie ma czego tu wstawić, dopóki
@@ -1873,8 +1887,105 @@ def _pozycja_cit(conn: sqlite3.Connection, okres: str) -> PozycjaWyliczenia:
     )
 
 
+def _kwoty_vat_wg_metody(
+    conn: sqlite3.Connection, cfg: Konfiguracja, okres: str
+) -> tuple[Decimal | None, Decimal, Decimal, str]:
+    """`(kwota do zapłaty, podstawa, należny, zastrzeżenie)` karty VAT wg
+    metody podatnika z profilu (`podatki.profil.jpk_kwartalny`), JEDNO
+    miejsce dla kroku 4 i kroku 6 obu form prawnych:
+
+    - miesięczna: P_51/P_37/P_38 miesiąca z `jpk.dane.zbierz`, bez
+      zastrzeżenia;
+    - kwartalna, miesiące 1-2 kwartału: kwota ZNANA zero — wpłata VAT w
+      tych miesiącach nie istnieje (art. 103 ust. 2 ustawy o VAT, t.j.
+      Dz.U. 2026 poz. 1263), podstawa i należny zostają z rejestru
+      miesiąca;
+    - kwartalna, miesiąc 3 kwartału: kwota, podstawa i należny z
+      DEKLARACJI KWARTALNEJ (`jpk.dane.zbierz_kwartal`) — ta sama
+      wielkość, którą plik JPK_V7K wysyła do urzędu, plus zastrzeżenie
+      o wpłacie kwartalnej;
+    - `None` (metody nie wolno wybrać): kwota `None` z powodem, co
+      uzupełnić — nigdy miesięczna liczba wpisana kwartalnikowi."""
+    if podatki_profil.jpk_dotyczy_okresu(conn, okres, cfg.data_rozpoczecia) is False:
+        return (
+            Decimal("0"),
+            Decimal("0"),
+            Decimal("0"),
+            podatki_profil.TEKST_VAT_NIE_DOTYCZY,
+        )
+    metoda = podatki_profil.jpk_kwartalny(conn, okres, cfg.data_rozpoczecia)
+    if metoda is None:
+        dane_miesiaca = jpk_dane.zbierz(conn, okres)
+        return (
+            None,
+            dane_miesiaca.p_37_suma_podstaw,
+            dane_miesiaca.p_38_podatek_nalezny,
+            (
+                f"Brak profilu podatkowego obejmującego cały okres {okres} — program "
+                "nie może rozstrzygnąć metody (miesięczna albo kwartalna, art. 99 "
+                "ust. 2 i 3 ustawy o VAT). Uzupełnij profil w kartoteki (ekran "
+                "„Profile podatkowe”). " + podatki_profil.ZDANIE_O_ZMIANIE_METODY
+            ),
+        )
+    if metoda:
+        kwartal = jpk_dane.zbierz_kwartal(conn, okres)
+        if int(okres[5:7]) % 3 == 0:
+            return (
+                kwartal.kwartal_dane.p_51_do_zaplaty,
+                kwartal.kwartal_dane.p_37_suma_podstaw,
+                kwartal.kwartal_dane.p_38_podatek_nalezny,
+                (
+                    "Kwota VAT za CAŁY KWARTAŁ — jedyna wpłata, do 25. dnia miesiąca "
+                    "po kwartale (art. 103 ust. 2 ustawy o VAT, Dz.U. 2026 poz. 1263); "
+                    "deklaracja kwartalna idzie w pliku JPK_V7K za ten miesiąc."
+                ),
+            )
+        dane_miesiaca = jpk_dane.zbierz(conn, okres)
+        return (
+            Decimal("0"),
+            dane_miesiaca.p_37_suma_podstaw,
+            dane_miesiaca.p_38_podatek_nalezny,
+            (
+                "Bez wpłaty VAT w tym miesiącu: podatnik kwartalny płaci VAT raz za "
+                "kwartał, do 25. dnia miesiąca następującego po kwartale (art. 103 "
+                "ust. 2 ustawy o VAT, Dz.U. 2026 poz. 1263). Kwartał rozliczy plik "
+                "za ostatni miesiąc kwartału."
+            ),
+        )
+    dane_miesiaca = jpk_dane.zbierz(conn, okres)
+    return (
+        dane_miesiaca.p_51_do_zaplaty,
+        dane_miesiaca.p_37_suma_podstaw,
+        dane_miesiaca.p_38_podatek_nalezny,
+        "",
+    )
+
+
+def _vat_wyliczenie(
+    kwoty: tuple[Decimal | None, Decimal, Decimal, str],
+) -> PozycjaWyliczenia:
+    """Karta VAT kroku 4 z `_kwoty_vat_wg_metody` — jeden kształt dla obu
+    form prawnych. Kwota nieznana dostaje myślnik (`_KWOTA_NIEZNANA`), nie
+    „0,00 zł”: brak danych to odmowa, nie wartość zastępcza; podstawa i
+    należny zostają z rejestru miesiąca — to fakty o rejestrze, niezależne
+    od metody."""
+    kwota, podstawa, nalezny, zastrzezenie = kwoty
+    return PozycjaWyliczenia(
+        nazwa="VAT",
+        kwota_tekst=(
+            f"{formatuj_kwote(kwota)} zł" if kwota is not None else _KWOTA_NIEZNANA
+        ),
+        podstawa_tekst=f"{formatuj_kwote(podstawa)} zł",
+        odliczenia_tekst=f"{formatuj_kwote(nalezny)} zł",
+        zastrzezenie=zastrzezenie,
+        kwota=kwota,
+        podstawa=podstawa,
+        odliczenia=nalezny,
+    )
+
+
 def _wyliczenia_miesiaca_ksiegi(
-    conn: sqlite3.Connection, okres: str
+    cfg: Konfiguracja, conn: sqlite3.Connection, okres: str
 ) -> WyliczeniaMiesiaca:
     """Krok 4 spółki: zaliczka CIT i VAT, plus dwa zdania „nie dotyczy".
 
@@ -1883,29 +1994,22 @@ def _wyliczenia_miesiaca_ksiegi(
     policzona. Stempel PIT-owy przy kwocie CIT-owej byłby napisem
     poprawnym składniowo i fałszywym co do treści.
 
-    `razem_tekst` jest myślnikiem, gdy zaliczki CIT policzyć się nie
-    dało — suma z nieznanym składnikiem nie jest sumą, a „VAT + 0" byłoby
-    twierdzeniem, że CIT wynosi zero."""
+    `razem_tekst` jest myślnikiem, gdy zaliczki CIT albo kwoty VAT
+    policzyć się nie dało — suma z nieznanym składnikiem nie jest sumą,
+    a „VAT + 0" byłoby twierdzeniem, że CIT albo kwartalny VAT wynosi
+    zero."""
     zaliczka_cit, _ = _zaliczka_cit_lub_powod(conn, okres)
-    dane_jpk = jpk_dane.zbierz(conn, okres)
+    kwoty_vat = _kwoty_vat_wg_metody(conn, cfg, okres)
 
     cit = _pozycja_cit(conn, okres)
-    vat = PozycjaWyliczenia(
-        nazwa="VAT",
-        kwota_tekst=f"{formatuj_kwote(dane_jpk.p_51_do_zaplaty)} zł",
-        podstawa_tekst=f"{formatuj_kwote(dane_jpk.p_37_suma_podstaw)} zł",
-        odliczenia_tekst=f"{formatuj_kwote(dane_jpk.p_38_podatek_nalezny)} zł",
-        zastrzezenie="",
-        kwota=dane_jpk.p_51_do_zaplaty,
-        podstawa=dane_jpk.p_37_suma_podstaw,
-        odliczenia=dane_jpk.p_38_podatek_nalezny,
-    )
+    vat = _vat_wyliczenie(kwoty_vat)
 
     razem_cit: Decimal | None = None
-    if zaliczka_cit is None:
+    kwota_vat = kwoty_vat[0]
+    if zaliczka_cit is None or kwota_vat is None:
         razem_tekst = _KWOTA_NIEZNANA
     else:
-        razem_cit = zaliczka_cit.do_zaplaty + dane_jpk.p_51_do_zaplaty
+        razem_cit = zaliczka_cit.do_zaplaty + kwota_vat
         razem_tekst = f"{formatuj_kwote(razem_cit)} zł"
 
     return WyliczeniaMiesiaca(
@@ -1946,11 +2050,19 @@ def wyliczenia_miesiaca(cfg: Konfiguracja, conn: sqlite3.Connection, okres: str)
     `odliczenia_tekst` niesie tu `p_38_podatek_nalezny` („Podatek
     należny” na karcie — VAT nie ma pola „odliczenia”, ten wiersz
     współdzieli kształt `PozycjaWyliczenia` z PIT/składką, nie jego
-    znaczenie). `zastrzezenie` VAT-u zostaje pusty: `DaneZaliczki` ma
-    gotowe zastrzeżenia dla PIT-u i składki, ale nic równoważnego nie
-    istnieje dla VAT-u — wymyślenie własnego zdania ostrzegawczego
-    byłoby dokładnie tym, przed czym broni zasada „brak danych = odmowa,
-    nie wartość zastępcza”, zastosowana tu do TEKSTU, nie tylko do kwoty.
+    znaczenie). `zastrzezenie` VAT-u: `DaneZaliczki` ma
+    gotowe zastrzeżenia dla PIT-u i składki. Dla VAT-u zastrzeżenie niesie
+    dziś zdanie z metody podatnika (`_kwoty_vat_wg_metody`): „bez wpłaty”
+    w miesiącach 1-2 kwartału, „kwota za CAŁY KWARTAŁ” w miesiącu 3 albo
+    „brak profilu — co uzupełnić”; przy metodyce miesięcznej zostaje
+    puste.
+
+    Kwoty VAT liczy `_kwoty_vat_wg_metody` (metoda podatnika z profilu:
+    miesięczna P_51 miesiąca; kwartalna P_51 deklaracji KWARTALNEJ za
+    miesiąc 3 kwartału, miesiące 1-2 kwartału kwota zero z zastrzeżeniem
+    „bez wpłaty”; brak profilu obejmującego okres — kwota „—” z powodem,
+    co uzupełnić). `zastrzezenie` karty VAT niesie teraz dokładnie to
+    zdanie — dla podatnika miesięcznego zostaje puste.
 
     `wersja_regul` liczony na pierwszy dzień `okres` (wzorem
     `kpir.zamkniecie.zamknij_miesiac`, które tak samo woa `wersja_regul
@@ -1971,10 +2083,10 @@ def wyliczenia_miesiaca(cfg: Konfiguracja, conn: sqlite3.Connection, okres: str)
     Spółka dostaje więc dwie karty (zaliczka CIT i VAT) oraz zdania
     `nie_dotyczy` w miejsce dwóch kart, których nie ma."""
     if _prowadzi_ksiegi(cfg):
-        return _wyliczenia_miesiaca_ksiegi(conn, okres)
+        return _wyliczenia_miesiaca_ksiegi(cfg, conn, okres)
     dane = uslugi_podatki.dane_zaliczki(cfg, conn, okres)
     wynik = dane.wynik
-    dane_jpk = jpk_dane.zbierz(conn, okres)
+    kwoty_vat = _kwoty_vat_wg_metody(conn, cfg, okres)
 
     pit = PozycjaWyliczenia(
         nazwa="PIT-36L",
@@ -1995,25 +2107,22 @@ def wyliczenia_miesiaca(cfg: Konfiguracja, conn: sqlite3.Connection, okres: str)
         kwota=wynik.skladka_zdrowotna,
         podstawa=wynik.dochod_podstawy_skladki,
     )
-    vat = PozycjaWyliczenia(
-        nazwa="VAT",
-        kwota_tekst=f"{formatuj_kwote(dane_jpk.p_51_do_zaplaty)} zł",
-        podstawa_tekst=f"{formatuj_kwote(dane_jpk.p_37_suma_podstaw)} zł",
-        odliczenia_tekst=f"{formatuj_kwote(dane_jpk.p_38_podatek_nalezny)} zł",
-        zastrzezenie="",
-        kwota=dane_jpk.p_51_do_zaplaty,
-        podstawa=dane_jpk.p_37_suma_podstaw,
-        odliczenia=dane_jpk.p_38_podatek_nalezny,
-    )
+    vat = _vat_wyliczenie(kwoty_vat)
 
-    razem = wynik.zaliczka_biezaca + wynik.skladka_zdrowotna + dane_jpk.p_51_do_zaplaty
+    razem: Decimal | None = None
+    kwota_vat = kwoty_vat[0]
+    if kwota_vat is None:
+        razem_tekst = _KWOTA_NIEZNANA
+    else:
+        razem = wynik.zaliczka_biezaca + wynik.skladka_zdrowotna + kwota_vat
+        razem_tekst = f"{formatuj_kwote(razem)} zł"
     wersja = rejestr_regul.wersja_regul(date.fromisoformat(f"{okres}-01"))
 
     return WyliczeniaMiesiaca(
         okres=okres,
         pozycje=(pit, skladka, vat),
         nie_dotyczy=(),
-        razem_tekst=f"{formatuj_kwote(razem)} zł",
+        razem_tekst=razem_tekst,
         wersja_regul=wersja,
         policzono_ts="",
         razem=razem,
@@ -2039,7 +2148,8 @@ class PozycjaWysylki:
 @dataclass(frozen=True)
 class WysylkiMiesiaca:
     """Model widoku ekranu „Rozliczenie miesiąca > Wysyłki” (krok 5).
-    `pozycje` ma DWA wiersze — JPK_V7M i KSeF. „PIT-36L / zaliczka” i
+    `pozycje` ma DWA wiersze — JPK (V7M albo V7K wg metody z profilu) i
+    KSeF. „PIT-36L / zaliczka” i
     „ZUS DRA” nie są wysyłkami z tego ekranu (program nie wysyła ich
     sam z procesu miesiąca), a KSeF jest realną wysyłką faktur."""
 
@@ -2050,23 +2160,39 @@ class WysylkiMiesiaca:
     cele_nawigacji: tuple[str, ...]
 
 
-def _pozycja_jpk_v7m(conn: sqlite3.Connection, okres: str) -> PozycjaWysylki:
-    """Cztery etapy JPK_V7M z tabeli `jpk_v7m_deklaracja` (czy wygenerowany
-    XML) + `proba_wysylki_jpk` (czy jest nierozstrzygnięta próba) +
-    `jpk_v7m_wysylka` (ostatni potwierdzony wynik).
+def _pozycja_jpk_vat(
+    conn: sqlite3.Connection, okres: str, *, kwartalna: bool
+) -> PozycjaWysylki:
+    """Cztery etapy JPK (V7M albo V7K wg `kwartalna`) z tabeli
+    `jpk_v7m_deklaracja` / `jpk_v7k_deklaracja` (czy wygenerowany XML) +
+    `proba_wysylki_jpk` / `proba_wysylki_jpk_v7k` (czy jest
+    nierozstrzygnięta próba) + `jpk_v7m_wysylka` / `jpk_v7k_wysylka`
+    (ostatni potwierdzony wynik). Nazwy tabel idzie wyłącznie z tego
+    argumentu-wartości logicznej, nigdy z danych.
 
     To jest własne odwzorowanie czterech nazwanych etapów na kolumny
     schematu: schemat nie ma gotowej tabeli stan→etap, więc etap wynika
-    z tych trzech tabel."""
+    z tych trzech tabel.
+
+    Podpis dla kwartalnej zależy od miesiąca pliku (art. 99 ust. 2
+    ustawy o VAT): „Deklaracja kwartalna” tylko za miesiąc 3 kwartału —
+    pliki za miesiące 1 i 2 mają samą ewidencję, więc podpis
+    „deklaracja” byłby fałszywy."""
     conn.row_factory = sqlite3.Row
+    rodzaj = "JPK_V7K" if kwartalna else "JPK_V7M"
+    tabela_deklaracji = "jpk_v7k_deklaracja" if kwartalna else "jpk_v7m_deklaracja"
+    tabela_wysylki = "jpk_v7k_wysylka" if kwartalna else "jpk_v7m_wysylka"
+    tabela_proby: uslugi_jpk.TabelaProby = (
+        "proba_wysylki_jpk_v7k" if kwartalna else "proba_wysylki_jpk"
+    )
     deklaracja = conn.execute(
-        "SELECT sciezka_xml FROM jpk_v7m_deklaracja WHERE okres = ?", (okres,)
+        f"SELECT sciezka_xml FROM {tabela_deklaracji} WHERE okres = ?", (okres,)
     ).fetchone()
     wygenerowany = deklaracja is not None and deklaracja["sciezka_xml"]
 
     wiersz = conn.execute(
-        "SELECT status, sciezka_upo, komunikat_bledu, wyslano_ts "
-        "FROM jpk_v7m_wysylka WHERE okres = ? AND srodowisko = 'prod' "
+        f"SELECT status, sciezka_upo, komunikat_bledu, wyslano_ts "
+        f"FROM {tabela_wysylki} WHERE okres = ? AND srodowisko = 'prod' "
         "ORDER BY id DESC LIMIT 1",
         (okres,),
     ).fetchone()
@@ -2074,7 +2200,7 @@ def _pozycja_jpk_v7m(conn: sqlite3.Connection, okres: str) -> PozycjaWysylki:
     etap_walidacji = EtapWysylki(
         "Walidacja",
         "zakonczony" if wygenerowany else "oczekuje",
-        "" if wygenerowany else "JPK_V7M nie został jeszcze wygenerowany dla tego okresu.",
+        "" if wygenerowany else f"{rodzaj} nie został jeszcze wygenerowany dla tego okresu.",
     )
 
     if wiersz is not None:
@@ -2114,7 +2240,9 @@ def _pozycja_jpk_v7m(conn: sqlite3.Connection, okres: str) -> PozycjaWysylki:
         # wyłącznie `prod`.
         proba: sqlite3.Row | None = None
         for srodowisko_proby in ("prod", "test"):
-            proba = uslugi_jpk.nierozstrzygnieta_proba(conn, okres, srodowisko_proby)
+            proba = uslugi_jpk.nierozstrzygnieta_proba(
+                conn, okres, srodowisko_proby, tabela=tabela_proby
+            )
             if proba is not None:
                 break
         if proba is not None:
@@ -2127,8 +2255,8 @@ def _pozycja_jpk_v7m(conn: sqlite3.Connection, okres: str) -> PozycjaWysylki:
             mozna_wyslac = False
             powod_odmowy = (
                 f"Nierozstrzygnięta poprzednia próba wysyłki na bramkę '{proba['srodowisko']}' "
-                f"(proba_wysylki_jpk id={proba['id']}, {proba['rozpoczeto_ts']}) — nie wolno "
-                f"wysłać ponownie. Sprawdź w e-Urzędzie Skarbowym, czy deklaracja za {okres} "
+                f"({tabela_proby} id={proba['id']}, {proba['rozpoczeto_ts']}) — nie wolno "
+                f"wysłać ponownie. Sprawdź w e-Urzędzie Skarbowym, czy plik za {okres} "
                 "jest zarejestrowana; dopóki ten wiersz nie ma `zakonczono_ts`, program nie "
                 "wyśle deklaracji drugi raz."
             )
@@ -2140,15 +2268,69 @@ def _pozycja_jpk_v7m(conn: sqlite3.Connection, okres: str) -> PozycjaWysylki:
                 EtapWysylki("UPO / poświadczenie", "oczekuje", ""),
             )
             mozna_wyslac = bool(wygenerowany)
-            powod_odmowy = "" if wygenerowany else "Najpierw wygeneruj JPK_V7M (ekran VAT i JPK)."
+            powod_odmowy = "" if wygenerowany else f"Najpierw wygeneruj {rodzaj} (ekran VAT i JPK)."
 
+    if kwartalna:
+        # „Deklaracja kwartalna” TYLKO za miesiąc 3 kwartału; pliki za
+        # miesiące 1 i 2 mają samą ewidencję (art. 99 ust. 2 ustawy o VAT).
+        podpis = (
+            "Deklaracja kwartalna"
+            if int(okres[5:7]) % 3 == 0
+            else "Ewidencja miesiąca kwartału (plik bez deklaracji)"
+        )
+    else:
+        podpis = "Deklaracja podatkowa"
     return PozycjaWysylki(
-        nazwa="JPK_V7M",
-        podpis="Deklaracja podatkowa",
+        nazwa=rodzaj,
+        podpis=podpis,
         etapy=etapy,
         mozna_wyslac=mozna_wyslac,
         powod_odmowy=powod_odmowy,
     )
+
+
+def _pozycja_jpk(
+    conn: sqlite3.Connection, cfg: Konfiguracja, okres: str
+) -> PozycjaWysylki:
+    """Wiersz JPK kroku 5 wg metody podatnika z profilu: kwartalna czyta
+    tabele V7K z podpisem zależnym od miesiąca pliku, miesięczna tabele
+    V7M, a metody nieustalonej (`None` tri-stanu) nie wolno prezentować
+    jako żadnej z nich — wiersz jest odmowny z komunikatem, co uzupełnić
+    (reguła twarda 5: nie zgadujemy, że miesięczna)."""
+    dotyczy = podatki_profil.jpk_dotyczy_okresu(conn, okres, cfg.data_rozpoczecia)
+    metoda = podatki_profil.jpk_kwartalny(conn, okres, cfg.data_rozpoczecia)
+    if dotyczy is False:
+        return PozycjaWysylki(
+            nazwa="JPK",
+            podpis="VAT nie dotyczy",
+            etapy=(
+                EtapWysylki("Walidacja", "oczekuje", ""),
+                EtapWysylki("Zatwierdzenie", "oczekuje", ""),
+                EtapWysylki("Wysłanie", "oczekuje", ""),
+                EtapWysylki("UPO / poświadczenie", "oczekuje", ""),
+            ),
+            mozna_wyslac=False,
+            powod_odmowy=podatki_profil.TEKST_VAT_NIE_DOTYCZY,
+        )
+    if metoda is None:
+        return PozycjaWysylki(
+            nazwa="JPK",
+            podpis="Metoda rozliczenia VAT nieznana",
+            etapy=(
+                EtapWysylki("Walidacja", "oczekuje", ""),
+                EtapWysylki("Zatwierdzenie", "oczekuje", ""),
+                EtapWysylki("Wysłanie", "oczekuje", ""),
+                EtapWysylki("UPO / poświadczenie", "oczekuje", ""),
+            ),
+            mozna_wyslac=False,
+            powod_odmowy=(
+                f"Brak profilu podatkowego obejmującego cały okres {okres} — program "
+                "nie może rozstrzygnąć metody (miesięczna albo kwartalna, art. 99 "
+                "ust. 2 i 3 ustawy o VAT). Uzupełnij profil w kartoteki (ekran "
+                "„Profile podatkowe”). " + podatki_profil.ZDANIE_O_ZMIANIE_METODY
+            ),
+        )
+    return _pozycja_jpk_vat(conn, okres, kwartalna=metoda)
 
 
 def _pozycja_ksef(conn: sqlite3.Connection, okres: str) -> PozycjaWysylki:
@@ -2194,8 +2376,8 @@ def _pozycja_ksef(conn: sqlite3.Connection, okres: str) -> PozycjaWysylki:
 
 
 def wysylki_miesiaca(cfg: Konfiguracja, conn: sqlite3.Connection, okres: str) -> WysylkiMiesiaca:
-    """Składa dwie realne ścieżki wysyłki (JPK_V7M, KSeF) w jeden model
-    widoku (ekran Wysyłki, krok 5).
+    """Składa dwie realne ścieżki wysyłki (JPK wg metody z profilu —
+    V7M albo V7K, i KSeF) w jeden model widoku (ekran Wysyłki, krok 5).
 
     `zablokowane`/`powod_blokady`/`cele_nawigacji` NIE liczą blokad od
     nowa — czytają gotowy `stan_miesiaca(cfg, conn, okres)`: `kroki[4]`
@@ -2211,7 +2393,7 @@ def wysylki_miesiaca(cfg: Konfiguracja, conn: sqlite3.Connection, okres: str) ->
 
     return WysylkiMiesiaca(
         okres=okres,
-        pozycje=(_pozycja_jpk_v7m(conn, okres), _pozycja_ksef(conn, okres)),
+        pozycje=(_pozycja_jpk(conn, cfg, okres), _pozycja_ksef(conn, okres)),
         zablokowane=krok5.status == "Zablokowane",
         powod_blokady=krok5.powod_blokady,
         cele_nawigacji=tuple(sorted({p.cel_nawigacji for p in stan.problemy if p.blokuje_wysylke})),
@@ -2239,15 +2421,18 @@ class ZobowiazanieDoZaplaty:
 class PlatnosciMiesiaca:
     """Model widoku ekranu „Rozliczenie miesiąca > Płatności” (krok 6).
 
-    `razem_tekst`/`pozostalo_tekst` są prawdziwymi sumami trzech
-    zobowiązań: `jpk.dane.zbierz.p_51_do_zaplaty` daje VAT-owi realną
-    kwotę, a suma bez niego czytałaby się jak pełne „razem”, którym by
-    nie była. `zarejestrowano_tekst` nadal
-    sumuje wyłącznie PIT-36L i składkę: migracja 0029 otworzyła
-    schemat na `wplata.rodzaj='vat'`, ale nie stworzyła żadnej WPŁATY —
-    dopóki właściciel faktycznie nie zarejestruje żadnej wpłaty VAT,
-    prawdziwa suma zarejestrowanych wpłat VAT jest zerem, a nie liczbą
-    pominiętą z braku miejsca w schemacie."""
+    `razem_tekst`/`pozostalo_tekst` są prawdziwymi sumami pozycji
+    (`_kwoty_vat_wg_metody` daje VAT-owi realną kwotę wg metody podatnika,
+    a suma bez niego czytałaby się jak pełne „razem”, którym by nie była).
+
+    Podatnik KWARTALNY: miesiące 1-2 kwartału pozycji VAT nie mają
+    (`_zobowiazanie_vat` zwraca `None`, art. 103 ust. 2 ustawy o VAT),
+    kwartał rozlicza pozycja miesiąca 3; kwota VAT „nieznana” (brak
+    profilu obejmującego okres) unieważnia `razem` i `pozostalo` — myślnik
+    zamiast liczby ze zgadniętym składnikiem. `zarejestrowano` sumuje
+    wszystkie wpłaty niezależnie od metody — migracja 0029 otworzyła
+    schemat na `wplata.rodzaj='vat'`, więc wpłata kwartalna zapisuje się
+    pod okresem miesiąca 3 kwartału i jest liczona jak pozostałe."""
 
     okres: str
     pozycje: tuple[ZobowiazanieDoZaplaty, ...]
@@ -2261,12 +2446,69 @@ class PlatnosciMiesiaca:
     razem: Decimal | None = None
     zarejestrowano: Decimal | None = None
     pozostalo: Decimal | None = None
+    #: Zdania informacyjne, które NIE są zobowiązaniami okresu: wiersz
+    #: o wpłacie kwartalnej kwartalnika w miesiącu 1 i 2 kwartału. Nie wchodzą
+    #: do `pozycje` ani do sum, a ekrany pokazują je obok, bez statusu.
+    informacje: tuple[str, ...] = ()
 
 
 _RZYMSKIE_MIESIACE = {
     1: "I", 2: "II", 3: "III", 4: "IV", 5: "V", 6: "VI",
     7: "VII", 8: "VIII", 9: "IX", 10: "X", 11: "XI", 12: "XII",
 }
+
+
+_RZYMSKIE_KWARTALY: dict[int, str] = {1: "I", 2: "II", 3: "III", 4: "IV"}
+
+_NAZWY_MIESIECY_PELNE: tuple[str, ...] = (
+    "styczeń", "luty", "marzec", "kwiecień", "maj", "czerwiec",
+    "lipiec", "sierpień", "wrzesień", "październik", "listopad", "grudzień",
+)
+
+
+def _termin_wplaty_vat_kwartalnej(rok: int, koniec_kwartalu: int) -> date:
+    """Termin JEDYNEJ wpłaty VAT za kwartał: 25. dnia miesiąca PO kwartale
+    (art. 103 ust. 2 ustawy o VAT, t.j. Dz.U. 2026 poz. 1263), przesunięty na
+    dzień roboczy. `koniec_kwartalu` to ostatni miesiąc kwartału (3, 6, 9, 12).
+    Jedno miejsce dla pozycji miesiąca kończącego kwartał i dla wiersza
+    informacyjnego miesięcy 1-2, żeby oba mówiły to samo o terminie."""
+    return _termin_kolejnego_miesiaca(rok, koniec_kwartalu, 25)
+
+
+def _informacja_vat(
+    conn: sqlite3.Connection, cfg: Konfiguracja, okres: str
+) -> tuple[str, ...]:
+    """Zdania informacyjne VAT Płatności, które NIE są zobowiązaniem okresu.
+    Dla VAT NIE DOTYCZY — zdanie, że wpłaty i deklaracji nie ma (zamiast
+    wiersza, który wyglądałby na zaległość). Dla kwartalnika w miesiącu 1 i 2
+    kwartału wiersz informacyjny NIE jest zobowiązaniem tego miesiąca (kwoty i
+    statusu nie ma, do sum nie wchodzi), tylko mówi, kiedy i z jakim tytułem
+    przyjdzie wpłata za cały kwartał.
+    Kwota przyjdzie w deklaracji za ostatni miesiąc kwartału, więc ta pozycja
+    w miesiącu 3 jest zobowiązaniem, a nie wierszem. Miesięczny płatnik i
+    nieustalona metoda nie dostają nic: metoda `None` ma własną pozycję VAT
+    z powodem. Ostrzeżenie o 12 miesiącach od rejestracji (art. 99 ust. 3a
+    pkt 1 ustawy o VAT) dochodzi dla kwartalnika w każdym jego miesiącu."""
+    if podatki_profil.jpk_dotyczy_okresu(conn, okres, cfg.data_rozpoczecia) is False:
+        return (podatki_profil.TEKST_VAT_NIE_DOTYCZY,)
+    if podatki_profil.jpk_kwartalny(conn, okres, cfg.data_rozpoczecia) is not True:
+        return ()
+    rok = int(okres[:4])
+    miesiac = int(okres[5:7])
+    zdania: list[str] = []
+    if miesiac % 3 != 0:
+        koniec = (miesiac - 1) // 3 * 3 + 3
+        kwartal = koniec // 3
+        termin = _termin_wplaty_vat_kwartalnej(rok, koniec)
+        zdania.append(
+            f"VAT za {_RZYMSKIE_KWARTALY[kwartal]} kwartał {rok}: wpłata do "
+            f"{termin:%d.%m.%Y} (JPK-V7K {podatki_mikrorachunek.okres_przelewu_kwartalny(rok, kwartal)}), "
+            f"kwota w deklaracji za {_NAZWY_MIESIECY_PELNE[koniec - 1]} {rok}."
+        )
+    ostrzezenie = jpk_v7k.ostrzezenie_kwartalne(conn, okres, cfg.data_rozpoczecia)
+    if ostrzezenie:
+        zdania.append(ostrzezenie)
+    return tuple(zdania)
 
 
 def _termin_kolejnego_miesiaca(rok: int, miesiac: int, dzien: int) -> date:
@@ -2330,7 +2572,7 @@ def _zobowiazanie_cit(
     tego kształtu, które trafia na ekran i do wydruku CLI bez zmiany po
     stronie okna."""
     tytul = podatki_mikrorachunek.tytul_przelewu(
-        podatki_mikrorachunek.SYMBOL_ZALICZKA_CIT, rok, miesiac, nip
+        podatki_mikrorachunek.SYMBOL_ZALICZKA_CIT, rok=rok, miesiac=miesiac, nip=nip
     )
     if zaliczka_cit is None:
         return ZobowiazanieDoZaplaty(
@@ -2360,20 +2602,104 @@ def _zobowiazanie_cit(
     )
 
 
-def _tytul_przelewu_vat(rok: int, miesiac: int, nip: str) -> str:
-    """Tytuł przelewu VAT — JEDEN dla obu form prawnych.
+def _tytul_przelewu_vat(
+    cfg: Konfiguracja, conn: sqlite3.Connection, okres: str, nip: str
+) -> str:
+    """Tytuł przelewu VAT — JEDEN dla obu form prawnych, wg metody z profilu.
 
-    Symbol to `JPK-V7M`: tak wykaz mikrorachunku podatkowego opisuje
-    deklarację miesięczną o VAT, którą program składa (struktura JPK_V7M
-    jest MIESIĘCZNA), a `VAT-7` to w tym wykazie dawna deklaracja „VAT”.
-    `VAT-7K`, symbol formularza KWARTALNEGO, tym bardziej nie pasuje:
-    przelew opisany kwartalnie przy deklaracji miesięcznej trafia
-    w urzędzie na inne zobowiązanie niż to, które jest składane.
+    Symbol i okres idą za deklaracją, którą program naprawdę składa:
+    miesięczna — `JPK-V7M` z okresem `RRmm`, kwartalna — `JPK-V7K`
+    z okresem `RRKk` za kwartał miesiąca 3 (wykaz mikrorachunku podatkowego:
+    Dz.U. 2025 poz. 1305, od 1.01.2027 Dz.U. 2026 poz. 1510, część IV;
+    wzór pól okresu: objaśnienia rozporządzenia Dz.U. 2026 poz. 537).
+    Przelew opisany symbolem i okresem INNEJ deklaracji trafia w urzędzie
+    na inne zobowiązanie niż to, które program wyliczył — dlatego kwartalnik
+    NIE dostaje miesięcznego `JPK-V7M RRmm`. `VAT-7` i `VAT-7K` to symbole
+    dawnych deklaracji, nie JPK.
 
-    Funkcja, a nie dwa napisy: dwa napisy rozjeżdżają się przy pierwszej
-    zmianie, a tu już raz się rozjechały."""
+    Gdy metody z profilu wybrać się nie da, tytuł NIE powstaje — w polu
+    jest zdanie o tym, co uzupełnić; wymyślenie okresu byłoby zgadywaniem,
+    które urząd księguje na niewłaściwym zobowiązaniu."""
+    metoda = podatki_profil.jpk_kwartalny(conn, okres, cfg.data_rozpoczecia)
+    if metoda is None:
+        return (
+            f"VAT za {okres}: uzupełnij profil podatkowy (ekran „Profile podatkowe”), "
+            "żeby program mógł złożyć tytuł przelewu — symbol i okres zależą od "
+            "metody rozliczenia (JPK-V7M miesięcznie albo JPK-V7K za kwartał)."
+        )
+    rok, miesiac = int(okres[:4]), int(okres[5:7])
+    if metoda:
+        return podatki_mikrorachunek.tytul_przelewu(
+            podatki_mikrorachunek.SYMBOL_VAT_KWARTALNY,
+            rok=rok,
+            kwartal=(miesiac - 1) // 3 + 1,
+            nip=nip,
+        )
     return podatki_mikrorachunek.tytul_przelewu(
-        podatki_mikrorachunek.SYMBOL_VAT_MIESIECZNY, rok, miesiac, nip
+        podatki_mikrorachunek.SYMBOL_VAT_MIESIECZNY, rok=rok, miesiac=miesiac, nip=nip
+    )
+
+
+def _zobowiazanie_vat(
+    conn: sqlite3.Connection,
+    cfg: Konfiguracja,
+    okres: str,
+    *,
+    nip: str,
+    termin: str,
+    odbiorca: str,
+    rachunek: str,
+    wplacono: Decimal,
+) -> ZobowiazanieDoZaplaty | None:
+    """Zobowiązanie VAT kroku 6 wg metody podatnika (`_kwoty_vat_wg_metody`
+    + `_tytul_przelewu_vat`), kształt `ZobowiazanieDoZaplaty` — jeden dla
+    obu form prawnych.
+
+    `None` dla VAT NIE DOTYCZY (profil zwolniony albo niezarejestrowany): nie
+    ma wiersza ani kwoty, a zdanie o tym niesie `_informacja_vat` Płatności.
+    `None` także dla KWARTALNIKA poza miesiącem 3 kwartału: wpłata VAT w
+    tych miesiącach NIE istnieje (art. 103 ust. 2 ustawy o VAT, t.j.
+    Dz.U. 2026 poz. 1263), więc pozycji nie ma w ogóle — jak zaliczka CIT
+    poza miesiącami okresu obrotowego; wiersz z kwotą 0 i statusem
+    „nieopłacone" wyglądałby na zaległość, której nie ma. Kwota nieznana
+    (metody nie wolno wybrać) dostaje `_KWOTA_NIEZNANA` i tytuł-zdanie o
+    tym, co uzupełnić — nigdy miesięczną liczbę ani tytuł „JPK-V7M
+    RRmm" sklejony z założenia."""
+    if podatki_profil.jpk_dotyczy_okresu(conn, okres, cfg.data_rozpoczecia) is False:
+        return None
+    kwota = _kwoty_vat_wg_metody(conn, cfg, okres)[0]
+    metoda = podatki_profil.jpk_kwartalny(conn, okres, cfg.data_rozpoczecia)
+    if metoda is True:
+        if int(okres[5:7]) % 3 != 0:
+            return None
+        # Jedyna wpłata kwartalna: termin z helpera kwartalnego, nie z
+        # miesięcznego `termin` wołającego (ten liczy 25. po KAŻDYM miesiącu).
+        termin = _termin_wplaty_vat_kwartalnej(int(okres[:4]), int(okres[5:7])).isoformat()
+    if kwota is None:
+        return ZobowiazanieDoZaplaty(
+            rodzaj=wplaty.RODZAJ_VAT,
+            nazwa="VAT",
+            kwota_tekst=_KWOTA_NIEZNANA,
+            termin=termin,
+            odbiorca=odbiorca,
+            rachunek=rachunek,
+            tytul_przelewu=_tytul_przelewu_vat(cfg, conn, okres, nip),
+            zaplacono_tekst=f"{formatuj_kwote(wplacono)} zł",
+            status="nieoplacone",
+            zaplacono=wplacono,
+        )
+    return ZobowiazanieDoZaplaty(
+        rodzaj=wplaty.RODZAJ_VAT,
+        nazwa="VAT",
+        kwota_tekst=f"{formatuj_kwote(kwota)} zł",
+        termin=termin,
+        odbiorca=odbiorca,
+        rachunek=rachunek,
+        tytul_przelewu=_tytul_przelewu_vat(cfg, conn, okres, nip),
+        zaplacono_tekst=f"{formatuj_kwote(wplacono)} zł",
+        status=_status_zobowiazania(kwota, wplacono),
+        kwota=kwota,
+        zaplacono=wplacono,
     )
 
 
@@ -2445,26 +2771,27 @@ def _platnosci_miesiaca_ksiegi(
     else:
         cit = None
 
-    dane_jpk = jpk_dane.zbierz(conn, okres)
-    kwota_vat = dane_jpk.p_51_do_zaplaty
     wplacono_vat = wplaty.sumy_po_okresach(
         conn, rodzaj=wplaty.RODZAJ_VAT, rok=rok
     ).get(okres, Decimal("0"))
-    vat = ZobowiazanieDoZaplaty(
-        rodzaj=wplaty.RODZAJ_VAT,
-        nazwa="VAT",
-        kwota_tekst=f"{formatuj_kwote(kwota_vat)} zł",
+    vat = _zobowiazanie_vat(
+        conn,
+        cfg,
+        okres,
+        nip=nip,
         termin=termin_vat,
         odbiorca=odbiorca_urzedu,
         rachunek=mikrorachunek,
-        tytul_przelewu=_tytul_przelewu_vat(rok, miesiac, nip),
-        zaplacono_tekst=f"{formatuj_kwote(wplacono_vat)} zł",
-        status=_status_zobowiazania(kwota_vat, wplacono_vat),
-        kwota=kwota_vat,
-        zaplacono=wplacono_vat,
+        wplacono=wplacono_vat,
     )
+    # Kwota do sum: `vat=None` (kwartalnik poza miesiącem 3) wnosi do sumy
+    # zero, bo zobowiązania nie ma; kwota „nieznana” natomiast unieważnia
+    # całą sumę (myślnik), nie tylko swój wiersz.
+    kwota_vat = vat.kwota if vat is not None else Decimal("0")
 
     # Trzy różne stany, trzy różne sumy:
+    # * kwota VAT NIEZNANA — suma z nieznanym składnikiem nie jest sumą,
+    #   więc myślnik, nie „CIT + 0";
     # * miesiąc BEZ zaliczki (kwartalnik poza kwartałem) — CIT-a nie ma
     #   w ogóle i suma jest sumą samego VAT-u, bez myślnika;
     # * zaliczka NIEPOLICZALNA — suma z nieznanym składnikiem nie jest
@@ -2474,7 +2801,10 @@ def _platnosci_miesiaca_ksiegi(
     wplacono_cit_w_sumie = wplacono_cit if cit is not None else Decimal("0")
     razem_ksiegi: Decimal | None = None
     pozostalo_ksiegi: Decimal | None = None
-    if cit is None:
+    if kwota_vat is None:
+        razem_tekst = _KWOTA_NIEZNANA
+        pozostalo_tekst = _KWOTA_NIEZNANA
+    elif cit is None:
         razem_ksiegi = kwota_vat
         pozostalo_ksiegi = max(kwota_vat - wplacono_vat, Decimal("0"))
         razem_tekst = f"{formatuj_kwote(razem_ksiegi)} zł"
@@ -2493,7 +2823,7 @@ def _platnosci_miesiaca_ksiegi(
 
     return PlatnosciMiesiaca(
         okres=okres,
-        pozycje=((cit, vat) if cit is not None else (vat,)),
+        pozycje=tuple(p for p in (cit, vat) if p is not None),
         razem_tekst=razem_tekst,
         zarejestrowano_tekst=f"{formatuj_kwote(wplacono_cit_w_sumie + wplacono_vat)} zł",
         pozostalo_tekst=pozostalo_tekst,
@@ -2502,6 +2832,7 @@ def _platnosci_miesiaca_ksiegi(
         razem=razem_ksiegi,
         zarejestrowano=wplacono_cit_w_sumie + wplacono_vat,
         pozostalo=pozostalo_ksiegi,
+        informacje=_informacja_vat(conn, cfg, okres),
     )
 
 
@@ -2571,7 +2902,6 @@ def platnosci_miesiaca(
     miesiac = int(okres[5:7])
     dane = uslugi_podatki.dane_zaliczki(cfg, conn, okres)
     wynik = dane.wynik
-    dane_jpk = jpk_dane.zbierz(conn, okres)
     nip = cfg.firma_nip
     rzymski = _RZYMSKIE_MIESIACE[miesiac]
 
@@ -2612,7 +2942,7 @@ def platnosci_miesiaca(
         odbiorca=odbiorca_urzedu,
         rachunek=mikrorachunek,
         tytul_przelewu=podatki_mikrorachunek.tytul_przelewu(
-            podatki_mikrorachunek.SYMBOL_ZALICZKA_PIT_LINIOWY, rok, miesiac, nip
+            podatki_mikrorachunek.SYMBOL_ZALICZKA_PIT_LINIOWY, rok=rok, miesiac=miesiac, nip=nip
         ),
         zaplacono_tekst=f"{formatuj_kwote(wplacono_pit)} zł",
         status=_status_zobowiazania(wynik.zaliczka_biezaca, wplacono_pit),
@@ -2637,51 +2967,61 @@ def platnosci_miesiaca(
         zaplacono=wplacono_skladka,
     )
 
-    # VAT: kwota z `jpk.dane.zbierz` (jak `wyliczenia_miesiaca` —
-    # ta sama wielkość, nie druga niezależna suma). `wplacono_vat` czyta
+    # VAT: kwota i tytuł wg metody podatnika — te same funkcje, co krok 4
+    # i krok 6 spółki (`_zobowiazanie_vat` → `_kwoty_vat_wg_metody` +
+    # `_tytul_przelewu_vat`), nie druga niezależna suma. `wplacono_vat` czyta
     # realnie zaewidencjonowane wpłaty rodzaju 'vat' — migracja 0029
     # dopuściła ten rodzaj w schemacie, więc zero już nie jest faktem
     # o bazie, tylko sumą, którą trzeba policzyć jak pozostałe wpłaty.
-    kwota_vat = dane_jpk.p_51_do_zaplaty
     wplacono_vat = wplaty.sumy_po_okresach(conn, rodzaj=wplaty.RODZAJ_VAT, rok=rok).get(
         okres, Decimal("0")
     )
-    vat = ZobowiazanieDoZaplaty(
-        rodzaj=wplaty.RODZAJ_VAT,
-        nazwa="VAT",
-        kwota_tekst=f"{formatuj_kwote(kwota_vat)} zł",
+    vat = _zobowiazanie_vat(
+        conn,
+        cfg,
+        okres,
+        nip=nip,
         termin=termin_vat,
         odbiorca=odbiorca_urzedu,
         rachunek=mikrorachunek,
-        tytul_przelewu=_tytul_przelewu_vat(rok, miesiac, nip),
-        zaplacono_tekst=f"{formatuj_kwote(wplacono_vat)} zł",
-        status=_status_zobowiazania(kwota_vat, wplacono_vat),
-        kwota=kwota_vat,
-        zaplacono=wplacono_vat,
+        wplacono=wplacono_vat,
     )
 
-    razem = wynik.zaliczka_biezaca + wynik.skladka_zdrowotna + kwota_vat
+    # Sumy: kwartalnik poza miesiącem 3 kwartału wnosi zero (vat=None),
+    # kwota VAT nieznana unieważnia sumę i „pozostało” (myślnik), jak w
+    # kroku 6 spółki.
+    razem: Decimal | None = None
+    pozostalo: Decimal | None = None
+    kwota_vat = vat.kwota if vat is not None else Decimal("0")
+    if kwota_vat is None:
+        razem_tekst = _KWOTA_NIEZNANA
+        pozostalo_tekst = _KWOTA_NIEZNANA
+    else:
+        razem = wynik.zaliczka_biezaca + wynik.skladka_zdrowotna + kwota_vat
+        pozostalo = (
+            max(wynik.zaliczka_biezaca - wplacono_pit, Decimal("0"))
+            + max(wynik.skladka_zdrowotna - wplacono_skladka, Decimal("0"))
+            + max(kwota_vat - wplacono_vat, Decimal("0"))
+        )
+        razem_tekst = f"{formatuj_kwote(razem)} zł"
+        pozostalo_tekst = f"{formatuj_kwote(pozostalo)} zł"
     zarejestrowano = wplacono_pit + wplacono_skladka + wplacono_vat
-    pozostalo = (
-        max(wynik.zaliczka_biezaca - wplacono_pit, Decimal("0"))
-        + max(wynik.skladka_zdrowotna - wplacono_skladka, Decimal("0"))
-        + max(kwota_vat - wplacono_vat, Decimal("0"))
-    )
 
     stan = stan_miesiaca(cfg, conn, okres)
     krok5 = stan.kroki[4]
 
     return PlatnosciMiesiaca(
         okres=okres,
-        pozycje=(pit, skladka, vat),
-        razem_tekst=f"{formatuj_kwote(razem)} zł",
+        pozycje=tuple(p for p in (pit, skladka, vat) if p is not None),
+        razem_tekst=razem_tekst,
         zarejestrowano_tekst=f"{formatuj_kwote(zarejestrowano)} zł",
-        pozostalo_tekst=f"{formatuj_kwote(pozostalo)} zł",
+        pozostalo_tekst=pozostalo_tekst,
         zablokowane=krok5.status == "Zablokowane",
         powod_blokady=krok5.powod_blokady,
         razem=razem,
         zarejestrowano=zarejestrowano,
         pozostalo=pozostalo,
+        informacje=_informacja_vat(conn, cfg, okres),
     )
 
 
@@ -2812,30 +3152,64 @@ def _artefakt(nazwa: str, format_pliku: str, sciezka: Path | None) -> Artefakt:
     )
 
 
-def _sciezka_jpk_v7m(
-    conn: sqlite3.Connection, okres: str, *, rok: int, biezace: Path | None
+def _sciezka_jpk(
+    conn: sqlite3.Connection,
+    okres: str,
+    *,
+    kwartalna: bool | None,
+    rok: int,
+    biezace: Path | None,
 ) -> Path | None:
-    """Gdzie leży (albo miałby leżeć) XML deklaracji miesiąca.
+    """Gdzie leży (albo miałby leżeć) XML deklaracji miesiąca — V7M albo
+    V7K wg metody podatnika.
 
     Pierwszeństwo ma ścieżka Z BAZY: to ona mówi, gdzie plik naprawdę
     powstał, także wtedy, gdy `config.toml` wskazywał wtedy inny katalog.
     Konwencja nazwy jest dopiero drugim strzałem, dla okresu bez wiersza
-    deklaracji. Wspólna dla obu form prawnych — JPK_V7M składa i spółka,
-    i jednoosobowa działalność, i składa go tak samo."""
+    deklaracji — i tylko gdy metoda jest ZNANA, bo nazwa pliku zawiera
+    rodzaj formularza (`JPK_V7M_...` albo `JPK_V7K_...`); przy metodzie
+    nieustalonej konwencja byłaby zgadywaniem, więc nie ma ścieżki.
+    Przy metodzie nieustalonej baza i tak odpowie, gdy plik był
+    generowany — pytamy wtedy obie tabele (`kwartalna is None` nie
+    wybiera, tylko szuka dowodu w obu)."""
     poprzednie_row_factory = conn.row_factory
     conn.row_factory = sqlite3.Row
     try:
-        wiersz = conn.execute(
-            "SELECT sciezka_xml FROM jpk_v7m_deklaracja WHERE okres = ?", (okres,)
-        ).fetchone()
+        tabele = (
+            ("jpk_v7k_deklaracja",)
+            if kwartalna is True
+            else ("jpk_v7m_deklaracja",)
+            if kwartalna is False
+            else ("jpk_v7m_deklaracja", "jpk_v7k_deklaracja")
+        )
+        wiersz = None
+        for tabela in tabele:
+            wiersz = conn.execute(
+                f"SELECT sciezka_xml FROM {tabela} WHERE okres = ?", (okres,)
+            ).fetchone()
+            if wiersz is not None and wiersz["sciezka_xml"]:
+                return Path(str(wiersz["sciezka_xml"]))
     finally:
         conn.row_factory = poprzednie_row_factory
 
-    if wiersz is not None and wiersz["sciezka_xml"]:
-        return Path(str(wiersz["sciezka_xml"]))
-    if biezace is not None:
-        return biezace / str(rok) / "jpk" / f"JPK_V7M_{okres}.xml"
-    return None
+    if kwartalna is None or biezace is None:
+        return None
+    rodzaj = "JPK_V7K" if kwartalna else "JPK_V7M"
+    return biezace / str(rok) / "jpk" / f"{rodzaj}_{okres}.xml"
+
+
+def _nazwa_artefaktu_jpk(okres: str, kwartalna: bool | None) -> str:
+    """Nazwa wiersza panelu artefaktów kroku 7 wg metody podatnika:
+    deklaracja tylko za miesiąc 3 kwartału — pliki za miesiące 1 i 2 mają
+    samą ewidencję (art. 99 ust. 2 ustawy o VAT), więc nazwa „Deklaracja”
+    byłaby fałszywa."""
+    if kwartalna is None:
+        return "Plik JPK (metoda rozliczenia VAT nieustalona)"
+    if not kwartalna:
+        return "Deklaracja JPK_V7M"
+    if int(okres[5:7]) % 3 == 0:
+        return "Deklaracja JPK_V7K"
+    return "Plik JPK_V7K (ewidencja miesiąca kwartału)"
 
 
 def _sciezka_zestawienia_ksiag(
@@ -2920,11 +3294,13 @@ def artefakty_miesiaca(
     rok = int(okres[:4])
     biezace = _katalog_konfiguracji(cfg, "biezace")
     eksport = _katalog_konfiguracji(cfg, "eksport")
-    sciezka_xml = _sciezka_jpk_v7m(conn, okres, rok=rok, biezace=biezace)
+    metoda = podatki_profil.jpk_kwartalny(conn, okres, cfg.data_rozpoczecia)
+    sciezka_xml = _sciezka_jpk(conn, okres, kwartalna=metoda, rok=rok, biezace=biezace)
+    nazwa_jpk = _nazwa_artefaktu_jpk(okres, metoda)
 
     if _prowadzi_ksiegi(cfg):
         return (
-            _artefakt("Deklaracja JPK_V7M", "XML", sciezka_xml),
+            _artefakt(nazwa_jpk, "XML", sciezka_xml),
             _artefakt(
                 "Zapisy księgowe (obroty i salda)",
                 "CSV",
@@ -2941,7 +3317,7 @@ def artefakty_miesiaca(
 
     return (
         _artefakt("Raport rozliczenia (wydruk zaliczki)", "MD", sciezka_zaliczki),
-        _artefakt("Deklaracja JPK_V7M", "XML", sciezka_xml),
+        _artefakt(nazwa_jpk, "XML", sciezka_xml),
         _artefakt("Zapisy księgowe (KPiR)", "CSV", sciezka_kpir),
     )
 

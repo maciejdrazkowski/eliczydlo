@@ -494,6 +494,7 @@ def test_lista_wymagajacych_potwierdzenia_to_zapisy_z_klientem_http_i_cztery_nie
         "wyslij_jpk_v7m",
         "wyslij_fakture_email",
         "wyslij_podsumowanie_email",
+        "wyslij_jpk_v7k",
         "zamknij_miesiac",
         "zamknij_rok",
         "rozstrzygnij_probe_ksef_recznie",

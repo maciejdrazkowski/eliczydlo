@@ -51,6 +51,7 @@ from tests.conftest import (
     NIP_TESTOWY_SPOLKA,
     kontekst_testowy,
     oznacz_podmiot,
+    oznacz_profil_vat,
     zasiej_zbieg_tytulow,
 )
 from tests.test_bank_dopasowanie import _dodaj_fakture_sprzedazy
@@ -671,6 +672,9 @@ def test_prognoza_spolki_niesie_zaliczke_cit_i_vat_z_ksiag(tmp_path):
     termin VAT to 25 grudnia, dzień ustawowo wolny; oba mieszczą się w oknie 30.
     Wydatki okna 30 to 90,00 + 230,00 = 320,00 zł."""
     cfg, conn = _zaloz_spolke(tmp_path)
+    # VAT spolki z profilem (czynny, miesieczny). Bez profilu metoda jest nieznana,
+    # wiec VAT nie ma kwoty (regula 5); kwota 230,00 jest tylko z profilu i ksiag.
+    oznacz_profil_vat(conn)
     try:
         faktura_id = _faktura_sprzedazy_spolki(conn, numer="FV/2026/11", data="2026-11-10")
         ksiegi_dokumenty.dokoncz_dekretacje(

@@ -42,6 +42,14 @@ MIKRORACHUNEK = mikrorachunek.numer(NIP_TESTOWY)[2:]
 #: pola configu, nie do niczego księgowego.
 RACHUNEK_ZUS = mikrorachunek.numer("1111111111")[2:]
 
+#: Tytuły pola 11 liczone RĘCZNIE z rozporządzenia MF (Dz.U. 2026 poz. 537,
+#: pole 11: okres bez znaków rozdzielających, `RRMMM` dla miesiąca, `RRKk` dla
+#: kwartału), w tym samym układzie co krok 6 (`symbol okres / NIP nip`). Nie
+#: wołają testowanej funkcji, więc zmiana formatu w kodzie je przewróci.
+TYTUL_VAT_MIESIAC = f"JPK-V7M 26M08 / NIP {NIP_TESTOWY}"
+TYTUL_VAT_KWARTAL = f"JPK-V7K 26K03 / NIP {NIP_TESTOWY}"
+TYTUL_ZDROWOTNA_SKROCONY = f"DRA 26M08 / NIP {NIP_TESTOWY}"
+
 
 def _config(
     tmp_path: Path,
@@ -76,7 +84,29 @@ def _config(
     return cfg, conn
 
 
-def _zasiej_vat(cfg, conn) -> None:
+def _zasiej_profil_miesieczny(conn) -> None:
+    """Profil czynny MIESIĘCZNY od początku działalności. Kwota VAT za miesiąc liczy się
+    tylko przy znanej metodzie (tri-stan `jpk_kwartalny`), więc test seje metodę z
+    jawną częstotliwością zamiast zakładać ją po cichu. Konwencja jak w
+    `test_uslugi_rozliczenie_procesy.py::_zasiej_podmiot`."""
+    from eliczydlo.podatki import profil as podatki_profil
+
+    podatki_profil.zapisz(
+        conn,
+        obowiazuje_od=date(2026, 7, 14),
+        forma_opodatkowania="liniowy",
+        status_vat="czynny",
+        czestotliwosc_jpk="miesieczna",
+        kod_urzedu_skarbowego="0202",
+        # Dokładna forma z wykazu XSD dla kodu 0202 (wielkimi literami). Profil
+        # ma pierwszeństwo przed wykazem, a odbiorca QR bierze pierwsze 20 znaków
+        # nazwy na granicy wyrazu, więc tekst ma być ten sam co w wykazie.
+        nazwa_urzedu="URZĄD SKARBOWY W BOLESŁAWCU",
+        adres_urzedu="ul. Testowa 1, 00-001 Warszawa",
+    )
+
+
+def _zasiej_vat(cfg, conn, *, z_profilem: bool = True) -> None:
     """Faktura sprzedaży 1000 netto / 230 VAT w `2026-08`, zasila rejestr
     VAT — ten sam zasiew, co `test_uslugi_rozliczenie_procesy.py`
     (P_51 do zapłaty = 230,00 zł)."""
@@ -84,6 +114,8 @@ def _zasiej_vat(cfg, conn) -> None:
     from tests.test_rejestr_vat_model import _dodaj_fakture_sprzedazy
 
     oznacz_podmiot(conn)
+    if z_profilem:
+        _zasiej_profil_miesieczny(conn)
     faktura_id = _dodaj_fakture_sprzedazy(
         conn, numer="FV/2026/1", data="2026-08-05", pozycje=(("23", "1000.00", "230.00"),)
     )
@@ -103,30 +135,29 @@ def test_lancuch_vat_policzony_recznie():
         rachunek=MIKRORACHUNEK,
         kwota=Decimal("230.00"),
         nazwa_odbiorcy="URZĄD SKARBOWY W BOLESŁAWCU",
-        tytul=przelew_qr.tytul_przelewu("VAT-7", "2026-08", NIP_TESTOWY),
+        tytul=TYTUL_VAT_MIESIAC,
     )
     assert lancuch == (
         "|PL|79101000712222112200301700|023000|URZĄD SKARBOWY W"
-        "|VAT-7 08.2026 NIP 1122003017|||"
+        "|JPK-V7M 26M08 / NIP 1122003017|||"
     )
 
 
 def test_lancuch_zdrowotna_policzony_recznie():
     """Składka zdrowotna: rachunek składkowy ZUS z configu, kwota
     minimum składki 432,54 zł = 43254 groszy, nazwa ZUS ucięta do 20
-    znaków (pełna ma 31), tytuł „DRA 08.2026 NIP …" — symbol jak
-    `symbol_formularza` pozycji składki, okres liczbowy jak w polu
-    „Okres" formularzy bankowych (pełny tytuł kroku 6 ma 43 znaki,
-    limit pola 11 to 32)."""
+    znaków (pełna ma 31), tytuł w tym samym układzie co krok 6 (`symbol
+    RRMMM / NIP nip`). Pełny tytuł składki w kroku 6 ma 43 znaki, więc
+    QR niesie tylko symbol i okres, a limit pola 11 to 32."""
     lancuch = przelew_qr.lancuch(
         rachunek=RACHUNEK_ZUS,
         kwota=Decimal("432.54"),
         nazwa_odbiorcy="Zakład Ubezpieczeń Społecznych",
-        tytul=przelew_qr.tytul_przelewu("DRA", "2026-08", NIP_TESTOWY),
+        tytul=TYTUL_ZDROWOTNA_SKROCONY,
     )
     assert lancuch == (
         "|PL|74101000712222111111111100|043254|Zakład Ubezpieczeń"
-        "|DRA 08.2026 NIP 1122003017|||"
+        "|DRA 26M08 / NIP 1122003017|||"
     )
 
 
@@ -137,7 +168,7 @@ def test_kwota_ponad_6_cyfr_zerami_wiodacymi_zgodnie_z_rekomendacja():
         rachunek=MIKRORACHUNEK,
         kwota=Decimal("123456.78"),
         nazwa_odbiorcy="ZUS",
-        tytul="DRA 08.2026 NIP 1122003017",
+        tytul=TYTUL_VAT_MIESIAC,
     )
     assert lancuch.startswith("|PL|79101000712222112200301700|12345678|")
 
@@ -151,7 +182,7 @@ def test_kwota_zero_odmowa_cyfra_000000_znaczy_reczne_wpisanie():
             rachunek=MIKRORACHUNEK,
             kwota=Decimal("0.00"),
             nazwa_odbiorcy="ZUS",
-            tytul="DRA 08.2026 NIP 1122003017",
+            tytul=TYTUL_VAT_MIESIAC,
         )
 
 
@@ -162,7 +193,7 @@ def test_kwota_ujemna_i_nie_groszowa_odmowa():
                 rachunek=MIKRORACHUNEK,
                 kwota=zla,
                 nazwa_odbiorcy="ZUS",
-                tytul="DRA 08.2026 NIP 1122003017",
+                tytul=TYTUL_VAT_MIESIAC,
             )
 
 
@@ -199,15 +230,22 @@ def test_nazwa_do_kodu_ucina_na_granicy_wyrazu_nigdy_w_pol_wyrazu():
 
 
 def test_tytul_przelewu_format_i_limit_32_znaki():
-    """Te same dane co tytuł kroku 6, ale w układzie `symbol MM.RRRR NIP
-    nip`, mieszczącym się w 32 znakach pola 11 — pełne tytuły kroku 6
-    mają ponad 40. Okres liczbowy jak w polu „Okres" formularzy
-    bankowych, symbol jak w formularzu (DRA), nie jak nazwa pozycji."""
-    tytul = przelew_qr.tytul_przelewu("DRA", "2026-08", NIP_TESTOWY)
-    assert tytul == "DRA 08.2026 NIP 1122003017"
-    assert len(tytul) == 26
+    """Ten sam tytuł co krok 6, w układzie `symbol RRMMM / NIP nip` (okres bez
+    znaków rozdzielających, Dz.U. 2026 poz. 537, pole 11). Mieści się w 32 znakach
+    pola 11. Symbol jak w formularzu (DRA), nie jak nazwa pozycji."""
+    assert TYTUL_ZDROWOTNA_SKROCONY == f"DRA 26M08 / NIP {NIP_TESTOWY}"
+    assert len(TYTUL_ZDROWOTNA_SKROCONY) == 26
+    assert len(TYTUL_VAT_KWARTAL) == 30
+    # Limit pola 11 pilnuje `lancuch`: tytuł o pełnej nazwie pozycji nie wchodzi, a nie jest ucinany.
+    dlugi = f"Składka zdrowotna VIII 2026, NIP {NIP_TESTOWY}"
+    assert len(dlugi) > 32
     with pytest.raises(PodatkiError, match="32"):
-        przelew_qr.tytul_przelewu("Składka zdrowotna", "2026-08", NIP_TESTOWY)
+        przelew_qr.lancuch(
+            rachunek=RACHUNEK_ZUS,
+            kwota=Decimal("432.54"),
+            nazwa_odbiorcy="ZUS",
+            tytul=dlugi,
+        )
 
 
 def test_rachunek_akceptuje_pl_prefiks_i_odstepy_odmawia_zla_kontrolna():
@@ -241,7 +279,7 @@ def test_png_dekoduje_do_tego_samego_ciagu():
         rachunek=MIKRORACHUNEK,
         kwota=Decimal("230.00"),
         nazwa_odbiorcy="URZĄD SKARBOWY W BOLESŁAWCU",
-        tytul=przelew_qr.tytul_przelewu("VAT-7", "2026-08", NIP_TESTOWY),
+        tytul=TYTUL_VAT_MIESIAC,
     )
     bajty = przelew_qr.png(lancuch)
     assert bajty.startswith(b"\x89PNG\r\n\x1a\n")
@@ -303,7 +341,7 @@ def test_generuj_vat_zapisuje_png_i_wpis_dziennika(tmp_path):
         assert wynik.kwota == Decimal("230.00")
         assert wynik.rachunek == MIKRORACHUNEK
         assert wynik.odbiorca == "URZĄD SKARBOWY W"
-        assert wynik.tytul == "VAT-7 08.2026 NIP 1122003017"
+        assert wynik.tytul == TYTUL_VAT_MIESIAC
         assert wynik.lancuch.startswith("|PL|")
         assert wynik.ostrzezenie == ""  # mikrorachunek wylicza program z NIP-u
         assert wynik.sciezka == (
@@ -324,6 +362,38 @@ def test_generuj_vat_zapisuje_png_i_wpis_dziennika(tmp_path):
         conn.close()
 
 
+def test_vat_kwartalny_kod_niesie_kwartal_i_jpk_v7k(tmp_path):
+    """Kwartalnik płaci VAT jedną wpłatą za kwartał (art. 103 ust. 2 ustawy o VAT).
+    Kod za wrzesień (ostatni miesiąc kwartału) niesie kwotę kwartału i tytuł
+    `JPK-V7K 26K03` jak krok 6, a nie `VAT-7` za miesiąc. Za sierpień kodu nie ma."""
+    from eliczydlo.podatki import profil as podatki_profil
+
+    cfg, conn = _config(tmp_path)
+    try:
+        _zasiej_vat(cfg, conn, z_profilem=False)
+        podatki_profil.zapisz(
+            conn,
+            obowiazuje_od=date(2026, 1, 1),
+            forma_opodatkowania="liniowy",
+            status_vat="czynny",
+            czestotliwosc_jpk="kwartalna",
+            kod_urzedu_skarbowego="0202",
+            nazwa_urzedu="URZĄD SKARBOWY W BOLESŁAWCU",
+            adres_urzedu="ul. Testowa 1, 00-001 Warszawa",
+        )
+        with pytest.raises(PodatkiError):
+            uslugi_przelew_qr.generuj(
+                cfg, conn, OKRES, "vat", kontekst=kontekst_testowy(), dzisiaj=DZISIAJ
+            )
+        wynik = uslugi_przelew_qr.generuj(
+            cfg, conn, "2026-09", "vat", kontekst=kontekst_testowy(), dzisiaj=date(2026, 10, 1)
+        )
+        assert wynik.tytul == TYTUL_VAT_KWARTAL
+        assert wynik.kwota == Decimal("230.00")
+    finally:
+        conn.close()
+
+
 def test_generuj_zdrowotna_bierze_rachunek_z_configu(tmp_path):
     cfg, conn = _config(tmp_path, rachunek_zus=RACHUNEK_ZUS)
     try:
@@ -340,7 +410,7 @@ def test_generuj_zdrowotna_bierze_rachunek_z_configu(tmp_path):
         assert wynik.kwota == Decimal("432.54")
         assert wynik.lancuch == (
             "|PL|74101000712222111111111100|043254|Zakład Ubezpieczeń"
-            "|DRA 08.2026 NIP 1122003017|||"
+            "|DRA 26M08 / NIP 1122003017|||"
         )
         # Fikcyjny rachunek kończy się „1111111111", nie NIP-em płatnika —
         # ostrzeżenie jest, ale kod powstaje (kontrolna poprawna, a ZUS
@@ -512,6 +582,21 @@ def _uruchom(repo: Path, *argv: str) -> int:
     from eliczydlo.__main__ import main
 
     return main(["--config", str(repo / "config.toml"), *argv])
+
+
+def test_vat_bez_profilu_odmawia_kodu_i_nazywa_profil(tmp_path):
+    """Bez profilu metoda VAT jest nieznana, więc kwoty nie ma i kod QR nie powstaje.
+    Odmowa ma nazwać profil podatkowy, a nie stawki (zob. `przelew_qr`)."""
+    cfg, conn = _config(tmp_path)
+    try:
+        _zasiej_vat(cfg, conn, z_profilem=False)
+        with pytest.raises(PodatkiError, match="profil") as wyjatek:
+            uslugi_przelew_qr.generuj(
+                cfg, conn, OKRES, "vat", kontekst=kontekst_testowy(), dzisiaj=DZISIAJ
+            )
+        assert wyjatek.value.kod == "przelew_qr.kwota_nieznana"
+    finally:
+        conn.close()
 
 
 def test_cli_qr_przelew_zapisuje_i_wypisuje_wynik(tmp_path, capsys):

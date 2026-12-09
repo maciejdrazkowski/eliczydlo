@@ -90,6 +90,11 @@ _TYLKO_OKNO: dict[Klucz, str] = {
         "wznowienie szkicu faktury w formularzu okna; CLI wystawia fakturę "
         "od razu z argumentów (`faktury wystaw`)"
     ),
+    ("eliczydlo.podatki.profil", "jpk_dotyczy_okresu"): (
+        "stan VAT okresu na ekranie VAT i JPK (`polecenia.stan_metody_jpk`); CLI "
+        "dochodzi do tej samej funkcji przez `rozliczenie` (`uslugi.rozliczenie` "
+        "woła ją wprost przy kroku VAT)"
+    ),
     ("eliczydlo.jpk.dane", "zbierz"): (
         "podgląd danych JPK przed generacją; `jpk v7m` zbiera je sam w "
         "funkcji generującej"
@@ -209,6 +214,23 @@ _TYLKO_OKNO: dict[Klucz, str] = {
         "miejsce pliku DRA do odnotowania złożenia; CLI "
         "wypisuje tę ścieżkę w `zus dra-kedu` i przyjmuje ją w `zlozenia "
         "dodaj --plik-zlozony`"
+    ),
+    ("eliczydlo.uslugi.jpk", "podglad_v7k_wygenerowanego"): (
+        "podgląd JPK_V7K wygenerowanego za okres (tylko do odczytu); "
+        "CLI czyta ten sam plik przez `jpk podglad --plik`"
+    ),
+    ("eliczydlo.podatki.profil", "jpk_kwartalny"): (
+        "odczyt metody podatnika (tri-stan: kwartalna, miesięczna, nieznana) "
+        "dla ekranu VAT i JPK; tylko do odczytu, a zaległości i płatności "
+        "wołają ją wewnętrznie"
+    ),
+    ("eliczydlo.jpk.dane", "zbierz_kwartal"): (
+        "kwoty kwartału P_37-P_62 do potwierdzenia wysyłki JPK_V7K; CLI czyta "
+        "te same dane przy `jpk v7k` (generator woła `zbierz_kwartal`)"
+    ),
+    ("eliczydlo.jpk.v7k", "ostrzezenie_kwartalne"): (
+        "zdanie art. 99 ust. 3a pkt 1 dla ekranu VAT i JPK (okno i strona); "
+        "CLI wypisuje je przez `wynik.ostrzezenie` przy `jpk v7k`"
     ),
 }
 

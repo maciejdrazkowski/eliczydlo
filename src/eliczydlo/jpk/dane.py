@@ -25,9 +25,10 @@ _ZLOTY = Decimal("1")
 
 def pole_deklaracji(kwota: Decimal) -> Decimal:
     """Kwota pola P_xx deklaracji w pełnych złotych: końcówki poniżej 50 gr
-    pomija się, od 50 gr podwyższa (art. 63 Ordynacji podatkowej; broszura
-    MF „JPK_VAT z deklaracją”, uwagi ogólne pkt 7). Ewidencja (K_xx) zostaje w
-    groszach."""
+    pomija się, od 50 gr podwyższa; art. 63 § 1 Ordynacji podatkowej,
+    t.j. Dz.U. 2026 poz. 622, i objaśnienia do wzoru JPK_VAT(3)
+    (rozporządzenie Dz.U. 2019 poz. 1988, uwagi ogólne). Ewidencja (K_xx)
+    zostaje w groszach."""
     return kwota.quantize(_ZLOTY, rounding=ROUND_HALF_UP)
 
 
@@ -179,7 +180,8 @@ class DaneOkresuJPK:
     #
     # Pola P_xx odpowiadające K_xx to sumy ewidencji zaokrąglone do złotego
     # (`pole_deklaracji`). Pola łączne P_37, P_38 i P_48 to według XSD i
-    # broszury MF (2026, tabela pozycji szczegółowych) „Suma kwot z P_...”,
+    # objaśnień rozporządzenia o JPK_VAT(3) (Dz.U. 2019 poz. 1988, uwagi
+    # ogólne) „Suma kwot z P_...”,
     # czyli suma TYCH zaokrąglonych pól, a P_51 = P_38 - P_48. Zaokrąglenie
     # groszowej sumy ewidencji dawałoby np. P_37 4599 przy polach 3000 + 60 + 1540
     # i P_51 688 przy P_38 1226 i P_48 539.
@@ -401,4 +403,129 @@ def zbierz(conn: sqlite3.Connection, okres: str) -> DaneOkresuJPK:
         zakup=tuple(zakup),
         p_39_nadwyzka_z_poprzedniej=p_39,
         cel_zlozenia=2 if zlozone is not None else 1,
+    )
+
+
+#: Miesiące każdego kwartału kalendarzowego — kwartał VAT nigdy nie
+#: przechodzi między latami (IV kwartał to 10-12), więc wystarczą numery.
+_KWARTALY = ((1, 2, 3), (4, 5, 6), (7, 8, 9), (10, 11, 12))
+
+#: Ostatnie miesiące kwartałów — tylko dla nich plik JPK_V7K niesie
+#: deklarację kwartalną (art. 99 ust. 2 ustawy o VAT; schemat JPK_V7K(3)
+#: ma `Deklaracja` z minOccurs="0" i element `Kwartal` w jej nagłówku).
+_MIESIACE_DEKLARACJI = (3, 6, 9, 12)
+
+
+def _miesiace_kwartalu(okres: str) -> tuple[str, str, str]:
+    """Trzy miesiące 'YYYY-MM' kwartału, do którego należy `okres`."""
+    rok, miesiac = (int(x) for x in okres.split("-"))
+    poczatek, srodek, koniec = _KWARTALY[(miesiac - 1) // 3]
+    return (f"{rok}-{poczatek:02d}", f"{rok}-{srodek:02d}", f"{rok}-{koniec:02d}")
+
+
+def _ostatni_miesiac_poprzedniego_kwartalu(okres: str) -> str:
+    """Ostatni miesiąc kwartału poprzedzającego kwartał `okres` — miesiąc,
+    za który złożono poprzednią deklarację kwartalną (P_39 = jej P_62)."""
+    rok, miesiac = (int(x) for x in okres.split("-"))
+    poprzedni = _KWARTALY[(miesiac - 1) // 3 - 1 if miesiac > 3 else 3][2]
+    if miesiac <= 3:
+        rok -= 1
+    return f"{rok}-{poprzedni:02d}"
+
+
+@dataclass(frozen=True)
+class DaneKwartaluV7K:
+    """Dane JEDNEGO pliku JPK_V7K za miesiąc `okres`.
+
+    Plik kwartalnego podatnika niesie ewidencję za TEN miesiąc (`miesiac`
+    — z niej też sumy kontrolne `SprzedazCtrl`/`ZakupCtrl`), a deklarację
+    za CAŁY kwartał (`kwartal_dane` — kwoty P_xx z trzech miesięcy
+    kwartału) tylko wtedy, gdy `okres` jest ostatnim miesiącem kwartału
+    (`z_deklaracja`); art. 99 ust. 2 i 3 ustawy o VAT."""
+
+    okres: str
+    kwartal: int
+    z_deklaracja: bool
+    #: Ewidencja pliku i sumy kontrolne — wiersze miesiąca `okres`.
+    miesiac: DaneOkresuJPK
+    #: Kwoty deklaracji kwartalnej — wiersze trzech miesięcy kwartału
+    #: (suma kwot wychodzi z właściwości P_xx `DaneOkresuJPK`).
+    kwartal_dane: DaneOkresuJPK
+
+    @property
+    def cel_zlozenia(self) -> int:
+        """CelZlozenia (P_7) całego pliku — decyzja o korekcie dotyczy
+        pliku za okres, więc czytana raz, z `kwartal_dane`."""
+        return self.kwartal_dane.cel_zlozenia
+
+
+def zbierz_kwartal(conn: sqlite3.Connection, okres: str) -> DaneKwartaluV7K:
+    """Zbiera dane pliku JPK_V7K za miesiąc `okres` ('YYYY-MM').
+
+    Kwoty deklaracji kwartalnej to sumy ewidencji TRZECH miesięcy
+    kwartału — zaokrąglane do pełnych złotych dopiero na poziomie pola
+    P_xx (ten sam wzór co dla V7M; zaokrąglanie sum miesięcznych
+    oddzielnie dałoby inną kwotę deklaracji niż kwartał rozliczony
+    naraz). P_39 czyta P_62 poprzedniej DEKLARACJI, czyli pliku za
+    ostatni miesiąc kwartału poprzedniego: z `jpk_v7k_deklaracja`
+    (z_deklaracja = 1), a gdy podatnik przeszedł na kwartał właśnie od
+    tego kwartału (art. 99 ust. 3) i ostatnia deklaracja była
+    miesięczna — z `jpk_v7m_deklaracja` za ten sam miesiąc. Korekta
+    (CelZlozenia 2): za okres istnieje złożenie JPK_V7K przyjęte przez
+    urząd (`v_zlozenie`: wysyłka produkcyjna programu albo złożenie
+    odnotowane ręcznie, ten sam warunek na rodzaj co w `uslugi
+    .zaleglosci`)."""
+    conn.row_factory = sqlite3.Row
+
+    miesiace = _miesiace_kwartalu(okres)
+    dane_miesiecy = [zbierz(conn, m) for m in miesiace]
+    miesiac_dane = dane_miesiecy[miesiace.index(okres)]
+
+    rok, miesiac = (int(x) for x in okres.split("-"))
+    kwartal = (miesiac - 1) // 3 + 1
+    z_deklaracja = miesiac in _MIESIACE_DEKLARACJI
+
+    p_39 = _ZERO
+    if z_deklaracja:
+        poprzedni = _ostatni_miesiac_poprzedniego_kwartalu(okres)
+        wiersz_v7k = conn.execute(
+            "SELECT p_62_do_przeniesienia FROM jpk_v7k_deklaracja "
+            "WHERE okres = ? AND z_deklaracja = 1",
+            (poprzedni,),
+        ).fetchone()
+        if wiersz_v7k is not None and wiersz_v7k["p_62_do_przeniesienia"] is not None:
+            p_39 = _dec(wiersz_v7k["p_62_do_przeniesienia"])
+        else:
+            # Przejście z metody miesięcznej na kwartalną od początku tego
+            # kwartału (art. 99 ust. 3): poprzednia deklaracja to V7M za
+            # ostatni miesiąc kwartału poprzedniego.
+            wiersz_v7m = conn.execute(
+                "SELECT p_62_do_przeniesienia FROM jpk_v7m_deklaracja WHERE okres = ?",
+                (poprzedni,),
+            ).fetchone()
+            if wiersz_v7m is not None and wiersz_v7m["p_62_do_przeniesienia"] is not None:
+                p_39 = _dec(wiersz_v7m["p_62_do_przeniesienia"])
+
+    # Korekta (CelZlozenia 2) dotyczy PLIKU za okres — także pliku
+    # z samą ewidencją (miesiące 1 i 2 kwartału podlegają korekcie
+    # osobno).
+    zlozone = conn.execute(
+        "SELECT 1 FROM v_zlozenie WHERE (kanal = 'jpk_v7k' OR rodzaj = 'JPK_V7K') "
+        "AND okres = ? AND status = 'przyjete' LIMIT 1",
+        (okres,),
+    ).fetchone()
+
+    kwartal_dane = DaneOkresuJPK(
+        okres=okres,
+        sprzedaz=tuple(w for d in dane_miesiecy for w in d.sprzedaz),
+        zakup=tuple(w for d in dane_miesiecy for w in d.zakup),
+        p_39_nadwyzka_z_poprzedniej=p_39,
+        cel_zlozenia=2 if zlozone is not None else 1,
+    )
+    return DaneKwartaluV7K(
+        okres=okres,
+        kwartal=kwartal,
+        z_deklaracja=z_deklaracja,
+        miesiac=miesiac_dane,
+        kwartal_dane=kwartal_dane,
     )
