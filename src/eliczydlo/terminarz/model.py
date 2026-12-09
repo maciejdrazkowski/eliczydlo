@@ -165,6 +165,29 @@ def termin_vat_ue(okres: str) -> Termin:
         data_ustawowa=ustawowa,
     )
 
+#: Zaliczki PIT płatnika (art. 38 ust. 1, art. 42 ust. 1 ustawy o PIT, t.j. Dz.U. 2026
+#: poz. 592): do 20. dnia miesiąca następującego po miesiącu wypłaty, na mikrorachunek
+#: podatkowy. Dzień 20. jest stały; przesunięcie na dzień roboczy jak przy pozostałych
+#: terminach ustawowych (`przesun_na_dzien_roboczy`).
+REGULA_PIT4_DZIEN = 20
+
+
+def termin_pit4(okres: str) -> Termin:
+    """Termin wpłaty zaliczek PIT płatnika pobranych w miesiącu `okres` ('RRRR-MM',
+    miesiąc wypłaty z zatwierdzonej listy)."""
+    rok, miesiac = int(okres[:4]), int(okres[5:7])
+    rok_t, miesiac_t = _nastepny_miesiac(rok, miesiac)
+    ustawowa = date(rok_t, miesiac_t, REGULA_PIT4_DZIEN)
+    return Termin(
+        data=przesun_na_dzien_roboczy(ustawowa),
+        opis=(
+            f"Zaliczki PIT od wynagrodzeń (PIT-4) za wypłaty {okres} — "
+            "wpłata na mikrorachunek podatkowy"
+        ),
+        data_ustawowa=ustawowa,
+    )
+
+
 #: (data ustawowa, opis) — JPK_PKPiR za 2026 r.; termin toru podatkowej
 #: księgi przychodów i rozchodów.
 TERMIN_JPK_PKPIR_2026: tuple[date, str] = (

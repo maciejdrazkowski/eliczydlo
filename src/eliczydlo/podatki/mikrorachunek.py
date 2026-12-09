@@ -139,6 +139,9 @@ SYMBOL_ZALICZKA_PIT_LINIOWY = "PPL"
 SYMBOL_ZALICZKA_CIT = "CIT"
 SYMBOL_VAT_MIESIECZNY = "JPK-V7M"
 SYMBOL_VAT_KWARTALNY = "JPK-V7K"
+#: Zaliczki PIT płatnika (art. 42 ust. 1 ustawy o PIT): wykaz MF, część II, Lp. 2, „PIT-4R”
+#: (rozporządzenie z 17.11.2026, Dz.U. 2026 poz. 1510; ten sam symbol w Dz.U. 2025 poz. 1305).
+SYMBOL_PIT4R = "PIT-4R"
 
 
 def okres_przelewu(rok: int, miesiac: int) -> str:

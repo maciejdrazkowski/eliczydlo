@@ -11349,7 +11349,7 @@ def _uruchom(argv: list[str] | None = None) -> int:
     wplata_dodaj.add_argument(
         "--rodzaj",
         required=True,
-        choices=["skladka_zdrowotna", "zaliczka_pit", "vat", "zaliczka_cit"],
+        choices=["skladka_zdrowotna", "zaliczka_pit", "vat", "zaliczka_cit", "zaliczka_pit4"],
     )
     wplata_dodaj.add_argument(
         "--data",
@@ -11382,7 +11382,7 @@ def _uruchom(argv: list[str] | None = None) -> int:
         # w `podatki.wplaty.RODZAJE`.
         "--rodzaj",
         default=None,
-        choices=["skladka_zdrowotna", "zaliczka_pit", "vat", "zaliczka_cit"],
+        choices=["skladka_zdrowotna", "zaliczka_pit", "vat", "zaliczka_cit", "zaliczka_pit4"],
     )
     wplata_lista.add_argument(
         "--rok", type=int, default=None, help="filtr po ROKU PRZELEWU, nie po roku okresu"
@@ -13393,7 +13393,7 @@ def _uruchom(argv: list[str] | None = None) -> int:
         # Ten sam zbiór, co w `podatki wplata dodaj --rodzaj` wyżej
         # (i w `podatki.wplaty.RODZAJE`): kod QR powstaje tylko dla
         # zobowiązań, które krok 6 umie policzyć.
-        choices=["skladka_zdrowotna", "zaliczka_pit", "vat", "zaliczka_cit"],
+        choices=["skladka_zdrowotna", "zaliczka_pit", "vat", "zaliczka_cit", "zaliczka_pit4"],
     )
     mzp_parser = podatki_sub.add_parser(
         "mzp-podstawa",

@@ -33,6 +33,7 @@ from eliczydlo.core.kontekst import Kontekst
 from eliczydlo.core.kwoty import formatuj_kwote
 from eliczydlo.core.plik_wyniku import zapisz_wpis_z_plikiem
 from eliczydlo.core.transakcja import po_zatwierdzeniu, transakcja
+from eliczydlo.place import lista as place_lista
 from eliczydlo.podatki import mikrorachunek as podatki_mikrorachunek
 from eliczydlo.podatki import przelew_qr as format_qr
 from eliczydlo.podatki import profil as podatki_profil
@@ -75,6 +76,7 @@ _SYMBOLE_RODZAJOW = {
     wplaty.RODZAJ_ZALICZKA_CIT: "CIT-8",
     wplaty.RODZAJ_SKLADKA_ZDROWOTNA: "DRA",
     wplaty.RODZAJ_SKLADKI_ZUS_PLATNIKA: "DRA",
+    wplaty.RODZAJ_ZALICZKA_PIT4: podatki_mikrorachunek.SYMBOL_PIT4R,
 }
 
 
@@ -159,6 +161,50 @@ def _pozycja_skladek_platnika(
         termin="",
         odbiorca=uslugi_podatki.ODBIORCA_ZUS,
         rachunek="",
+        tytul_przelewu="",
+        zaplacono_tekst=formatuj_kwote(zaplacono),
+        status=status,
+        kwota=nalezne,
+        zaplacono=zaplacono,
+    )
+
+
+def _pozycja_zaliczek_pit4(
+    cfg: Konfiguracja, conn: sqlite3.Connection, okres: str
+) -> uslugi_rozliczenie.ZobowiazanieDoZaplaty:
+    """Zaliczki PIT płatnika za wypłaty `okres`: suma zaliczek z ZATWIERDZONYCH list tego
+    miesiąca minus wpłaty rodzaju `zaliczka_pit4` za `okres`. Bez takiej listy kwota byłaby
+    zgadywana, więc odmowa. Rachunek to mikrorachunek podatkowy płatnika (art. 42 ust. 1 PIT)."""
+    nalezne = place_lista.zaliczki_pit4_po_miesiacu_wyplaty(conn).get(okres)
+    if nalezne is None:
+        raise PodatkiError(
+            f"Za {okres} nie ma zatwierdzonej listy z zaliczką PIT-4 — kod QR nie powstanie.",
+            kod="przelew_qr.zaliczka_pit4_brak",
+        )
+    try:
+        rachunek = podatki_mikrorachunek.numer_z_odstepami(cfg.firma_nip)
+    except NieprawidloweDaneError as blad:
+        raise PodatkiError(
+            f"Mikrorachunek nie da się złożyć z NIP {cfg.firma_nip}: {blad}",
+            kod="przelew_qr.brak_rachunku",
+        ) from blad
+    zaplacono = wplaty.sumy_po_okresach(
+        conn, rodzaj=wplaty.RODZAJ_ZALICZKA_PIT4, rok=int(okres[:4])
+    ).get(okres, Decimal("0"))
+    status: Literal["nieoplacone", "czesciowo", "oplacone"]
+    if zaplacono <= 0:
+        status = "nieoplacone"
+    elif zaplacono < nalezne:
+        status = "czesciowo"
+    else:
+        status = "oplacone"
+    return uslugi_rozliczenie.ZobowiazanieDoZaplaty(
+        rodzaj=wplaty.RODZAJ_ZALICZKA_PIT4,
+        nazwa="Zaliczki PIT-4",
+        kwota_tekst=formatuj_kwote(nalezne),
+        termin="",
+        odbiorca="",
+        rachunek=rachunek,
         tytul_przelewu="",
         zaplacono_tekst=formatuj_kwote(zaplacono),
         status=status,
@@ -334,6 +380,8 @@ def generuj(
         )
     if rodzaj == wplaty.RODZAJ_SKLADKI_ZUS_PLATNIKA:
         pozycja = _pozycja_skladek_platnika(cfg, conn, okres, dzisiaj=dzisiaj)
+    elif rodzaj == wplaty.RODZAJ_ZALICZKA_PIT4:
+        pozycja = _pozycja_zaliczek_pit4(cfg, conn, okres)
     else:
         pozycja = _pozycja(cfg, conn, okres, rodzaj, dzisiaj=dzisiaj)
     if pozycja.kwota is None or pozycja.zaplacono is None:
