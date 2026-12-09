@@ -16,6 +16,15 @@ Liczby oczekiwane policzone ręcznie, nie odczytane z programu:
 Sumy DRA: IV.37 = (585,60 + 292,80) + (585,60 + 292,80) + (90 + 45) + (390 + 195)
 + 147,00 + (100,20 + 50,10) = 2774,10; VI.07 = 465,97 + 239,60 + 180,00 = 885,57;
 VII.03 = 147,00 + 6,00 + 3,00 = 156,00; IX.02 = 2774,10 + 885,57 + 156,00 = 3815,67.
+
+JDG z pracownikiem (E3d): właściciel 05 10 na pełnym ZUS, podstawa 5652,00 (ta sama
+kartoteka co `test_zus_kedu.py::test_d2`, ur. 1975-03-15, więc FP płaci), ręcznie:
+E 19,52% × 5652 = 1103,27; R 8% = 452,16; W 1,67% = 94,39 (94,3884); chorobowa
+2,45% = 138,47 (138,474); FP+FS 2,45% = 138,47. Składki społeczne 1788,29. Dochód
+miesiąca poprzedzającego (bez wpisów KPiR) 0 − 1788,29 jest poniżej minimum, więc
+podstawa zdrowotna 4806,00 i składka 9% = 432,54. Pracownica Anna (E2a, 6000 zł)
+jak wyżej: IV.37 1898,40, VI.07 465,97, VII.03 147,00 + 6,00. Razem: IV.37 3686,69,
+VI.07 898,51, VII.03 291,47, IX.02 4876,67 = 2359,30 (właściciel) + 2517,37 (Anna).
 """
 
 from __future__ import annotations
@@ -31,6 +40,7 @@ from lxml import etree
 from eliczydlo.bledy import KonfiguracjaError, NieprawidloweDaneError
 from eliczydlo.core import db
 from eliczydlo.core.config import Konfiguracja
+from eliczydlo.podatki import ubezpieczenie as podatki_ubezpieczenie
 from eliczydlo.uslugi import place as uslugi_place
 from eliczydlo.uslugi import zus as uslugi_zus
 from eliczydlo.zus.kedu import PRZESTRZEN_NAZW
@@ -39,6 +49,8 @@ from tests.conftest import NIP_TESTOWY, oznacz_podmiot
 PESEL_PRACOWNIK = "90010100009"  # 1990-01-01, jak w test_place_lista.py
 PESEL_ZLECENIUSZ = "85122000017"  # 1985-12-20, jak w test_place_lista.py
 PESEL_ZARZAD = "76010100003"  # 1976-01-01, suma kontrolna sprawdzona ręcznie
+PESEL_WLASCICIEL = "75031500005"  # 1975-03-15, jak w test_zus_kedu.py (d2)
+DATA_URODZENIA_WLASCICIELA = date(1975, 3, 15)
 NAZWA = "PRZYKLAD SP Z O O"
 DZIS = date(2026, 12, 10)
 NS = {"k": PRZESTRZEN_NAZW}
@@ -55,6 +67,12 @@ def _cfg(tmp_path, *, forma: str = "sp_zoo", nazwa: str | None = NAZWA) -> Konfi
             "dzialalnosc": {"data_rozpoczecia": date(2026, 1, 1)},
             "sciezki": {"eksport": "eksport", "biezace": "biezace"},
             "zus": zus,
+            # Płatnik JDG to osoba fizyczna: DRA bierze II.p7–p9 z tej sekcji.
+            **(
+                {"podatnik": {"imie": "Jan", "nazwisko": "Testowy", "data_urodzenia": DATA_URODZENIA_WLASCICIELA}}
+                if forma == "jdg"
+                else {}
+            ),
         },
     )
 
@@ -242,12 +260,117 @@ def test_nazwa_skrocona_ponad_31_znakow_odmowa(tmp_path):
     assert blad.value.kod == "konfiguracja.zus_nazwa_skrocona_dlugosc"
 
 
-def test_jdg_odmowa_bez_pliku(tmp_path, conn, kontekst):
-    # Tor JDG z pracownikami to osobny etap (E3d): tu odmowa, zanim cokolwiek ruszy.
+def _wlasciciel_jdg(conn: sqlite3.Connection) -> None:
+    """Właściciel 05 10 na pełnym ZUS, podstawa 5652,00, jak d2 w test_zus_kedu.py."""
+    uid = podatki_ubezpieczenie.zapisz_ubezpieczonego(
+        conn, imie="Jan", nazwisko="Testowy", pesel=PESEL_WLASCICIEL, rola="wlasciciel"
+    )
+    podatki_ubezpieczenie.zapisz_okres(
+        conn,
+        ubezpieczony_id=uid,
+        kod_tytulu="05 10 00",
+        obowiazuje_od=date(2026, 7, 14),
+        obowiazuje_do=None,
+        podstawa_zdrowotnej="dochod",
+        zakres_skladek=("emerytalne", "rentowe", "chorobowe", "wypadkowe"),
+        podstawa_deklarowana="5652.00",
+    )
+
+
+def _anna_zatwierdzona(cfg, conn, kontekst) -> None:
+    """Jedna pracownica, 6000 zł (E2a), lista za listopad, wypłata 10.12.2026."""
+    _stopa(cfg, conn, kontekst)
+    lista_id = _lista(cfg, conn, kontekst)
+    umowa_id = _umowa(cfg, conn, kontekst, imie="Anna", nazwisko="Testowa")
+    uslugi_place.dodaj_pozycje_listy_plac(
+        cfg, conn, kontekst=kontekst, lista_id=lista_id, umowa_id=umowa_id,
+        brutto_tekst="6000.00",
+    )
+    uslugi_place.zatwierdz_liste_plac(cfg, conn, kontekst=kontekst, lista_id=lista_id)
+
+
+def _blok_rca(xml, pesel: str):
+    """Jedyny blok III ZUSRCA dla osoby o tym PESEL-u."""
+    znalezione = xml.xpath(f"/k:KEDU/k:ZUSRCA/k:III[k:A/k:p4='{pesel}']", namespaces=NS)
+    assert len(znalezione) == 1, pesel
+    return znalezione[0]
+
+
+def test_jdg_z_pracownikiem_wlasciciel_w_tej_samej_dra(tmp_path, conn, kontekst):
     cfg = _cfg(tmp_path, forma="jdg")
+    _wlasciciel_jdg(conn)
+    _anna_zatwierdzona(cfg, conn, kontekst)
+
+    wynik = uslugi_zus.dra_rca_kedu_platnika(cfg, conn, "2026-12", dzis=DZIS)
+
+    assert wynik.liczba_osob == 2
+    assert wynik.skladki_spoleczne == Decimal("3686.69")  # IV.37: 1788,29 + 1898,40
+    assert wynik.zdrowotna == Decimal("898.51")  # VI.07: 432,54 + 465,97
+    assert wynik.fp_fs_fgsp == Decimal("291.47")  # VII.03: FP+FS 138,47 + 147,00, FGŚ 6,00
+    assert wynik.do_zaplaty == Decimal("4876.67")  # IX.02
+    # To samo, co dwie osobne deklaracje policzone ręcznie: właściciel 2359,30 i Anna 2517,37.
+    assert wynik.do_zaplaty == Decimal("2359.30") + Decimal("2517.37")
+
+    xml = etree.fromstring(wynik.xml)
+    # II płatnika to osoba fizyczna: PESEL, nazwisko, imię, data urodzenia; bez nazwy skróconej.
+    assert _pole(xml, "/k:KEDU/k:ZUSDRA/k:II/k:p3") == PESEL_WLASCICIEL
+    assert _pole(xml, "/k:KEDU/k:ZUSDRA/k:II/k:p7") == "TESTOWY"
+    assert _pole(xml, "/k:KEDU/k:ZUSDRA/k:II/k:p8") == "JAN"
+    assert _pole(xml, "/k:KEDU/k:ZUSDRA/k:II/k:p9") == "1975-03-15"
+    assert xml.xpath("/k:KEDU/k:ZUSDRA/k:II/k:p6", namespaces=NS) == []
+    assert _pole(xml, "/k:KEDU/k:ZUSDRA/k:III/k:p1") == "2"
+    assert _pole(xml, "/k:KEDU/k:ZUSDRA/k:IX/k:p2") == "4876.67"
+    assert _pole(xml, "/k:KEDU/k:ZUSDRA/k:VII/k:p1") == "285.47"
+    assert _pole(xml, "/k:KEDU/k:ZUSDRA/k:VII/k:p3") == "291.47"
+    # Wypadkowa właściciela (94,39) w kolumnie płatnika razem z wypadkową Anny (100,20).
+    assert _pole(xml, "/k:KEDU/k:ZUSDRA/k:IV/k:p20") == "194.59"
+    assert _pole(xml, "/k:KEDU/k:ZUSDRA/k:IV/k:p23") == "0.00"
+
+    # Dwa bloki RCA: właściciel z kodem swojego okresu i Anna z kodem 01 10 00.
+    wlasciciel = _blok_rca(xml, PESEL_WLASCICIEL)
+    assert _pole(wlasciciel, "k:B/k:p1/k:p1") == "0510"
+    assert _pole(wlasciciel, "k:B/k:p1/k:p2") == "0"
+    assert _pole(wlasciciel, "k:B/k:p1/k:p3") == "0"
+    assert wlasciciel.xpath("k:B/k:p3", namespaces=NS) == []  # bez wymiaru czasu pracy
+    assert _pole(wlasciciel, "k:B/k:p4") == "5652.00"
+    assert _pole(wlasciciel, "k:B/k:p7") == "1103.27"
+    assert _pole(wlasciciel, "k:B/k:p8") == "452.16"
+    assert _pole(wlasciciel, "k:B/k:p9") == "138.47"
+    assert _pole(wlasciciel, "k:B/k:p14") == "94.39"
+    assert _pole(wlasciciel, "k:B/k:p29") == "1788.29"
+    assert _pole(wlasciciel, "k:C/k:p1") == "4806.00"
+    assert _pole(wlasciciel, "k:C/k:p4") == "432.54"
+    anna = _blok_rca(xml, PESEL_PRACOWNIK)
+    assert _pole(anna, "k:B/k:p1/k:p1") == "0110"
+    assert _pole(anna, "k:B/k:p29") == "1898.40"
+    assert _pole(anna, "k:C/k:p4") == "465.97"
+
+    # Te same dane dają te same bajty.
+    assert uslugi_zus.dra_rca_kedu_platnika(cfg, conn, "2026-12", dzis=DZIS).sha256 == wynik.sha256
+
+
+def test_jdg_stara_dra_wlasciciela_odmawia_przy_osobach(tmp_path, conn, kontekst):
+    # Deklaracja właściciela bez osoby zgłoszonej. Z pracownikiem odmawia i wskazuje
+    # `dra-rca-kedu`, a plik za ten miesiąc nie powstaje.
+    cfg = _cfg(tmp_path, forma="jdg")
+    _wlasciciel_jdg(conn)
+    _anna_zatwierdzona(cfg, conn, kontekst)
+
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        uslugi_zus.dra_kedu(cfg, conn, "2026-12", dzis=DZIS)
+    assert blad.value.kod == "zus.dra_kedu_osoby"
+    assert "dra-rca-kedu" in str(blad.value)
+    assert not uslugi_zus.sciezka_pliku(cfg, "2026-12").exists()
+
+
+def test_jdg_bez_zatwierdzonej_listy_odmowa_bez_pliku(tmp_path, conn, kontekst):
+    cfg = _cfg(tmp_path, forma="jdg")
+    _wlasciciel_jdg(conn)
+    _stopa(cfg, conn, kontekst)
+
     with pytest.raises(NieprawidloweDaneError) as blad:
         uslugi_zus.dra_rca_kedu_platnika(cfg, conn, "2026-12", dzis=DZIS)
-    assert blad.value.kod == "zus.dra_rca_forma"
+    assert blad.value.kod == "zus.dra_rca_brak_listy"
     assert not uslugi_zus.sciezka_pliku_platnika(cfg, "2026-12").exists()
 
 
