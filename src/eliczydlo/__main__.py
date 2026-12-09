@@ -9127,6 +9127,54 @@ def _polecenie_place_stopa_lista(args: argparse.Namespace) -> int:
     return 0
 
 
+def _polecenie_place_pit4r_zbuduj(args: argparse.Namespace) -> int:
+    """`place pit4r zbuduj --rok RRRR --plik PLIK` — zapis XML PIT-4R; odmowa przed zapisem pliku."""
+    import hashlib
+    from pathlib import Path
+
+    from eliczydlo.bledy import KonfiguracjaError, NieprawidloweDaneError, PodatkiError
+    from eliczydlo.klienci import polecenia
+
+    cfg, conn = _otworz_baze(args)
+    try:
+        xml, wydruk = polecenia.zbuduj_pit4r(cfg, conn, rok=args.rok, dzisiaj=date.today())
+    except (NieprawidloweDaneError, PodatkiError, KonfiguracjaError) as e:
+        print(f"ODMOWA: {e}")
+        return 1
+    finally:
+        conn.close()
+    Path(args.plik).write_bytes(xml)
+    print(wydruk)
+    print(f"Zapisano {args.plik} (SHA-256 {hashlib.sha256(xml).hexdigest()}).")
+    return 0
+
+
+def _polecenie_place_pit4r_odnotuj(args: argparse.Namespace) -> int:
+    """`place pit4r odnotuj --rok RRRR --plik PLIK --zlozono ...` — wpis w rejestrze złożeń."""
+    from pathlib import Path
+
+    from eliczydlo.bledy import NieprawidloweDaneError
+    from eliczydlo.klienci import polecenia
+
+    cfg, conn = _otworz_baze(args)
+    try:
+        id_wpisu = polecenia.odnotuj_pit4r(
+            cfg,
+            conn,
+            kontekst=_kontekst(cfg, "place pit4r odnotuj"),
+            rok=args.rok,
+            plik=Path(args.plik),
+            zlozono=args.zlozono,
+        )
+    except NieprawidloweDaneError as e:
+        print(f"ODMOWA: {e}")
+        return 1
+    finally:
+        conn.close()
+    print(f"Odnotowano złożenie PIT-4R za {args.rok} r. (wpis rejestru nr {id_wpisu}).")
+    return 0
+
+
 def _polecenie_place_lista_spis(args: argparse.Namespace) -> int:
     """`place lista spis` — listy płac, od najnowszej; czysty odczyt."""
     from eliczydlo.uslugi import place as uslugi_place
@@ -13146,6 +13194,24 @@ def _uruchom(argv: list[str] | None = None) -> int:
     place_stopa_skoryguj.add_argument("--stopa", required=True, metavar="PROCENT")
     place_stopa_skoryguj.add_argument("--podstawa", required=True)
     place_stopa_sub.add_parser("lista", help="stopy płatnika, od najnowszej")
+    place_pit4r_parser = place_sub.add_parser(
+        "pit4r",
+        help="płatnik: roczna deklaracja PIT-4R z zatwierdzonych list płac (art. 42 ust. 1a u.p.d.o.f.)",
+    )
+    place_pit4r_sub = place_pit4r_parser.add_subparsers(dest="place_pit4r_polecenie")
+    place_pit4r_zbuduj = place_pit4r_sub.add_parser(
+        "zbuduj", help="zapisuje XML PIT-4R za rok (walidowany XSD) i wypisuje wydruk kontrolny"
+    )
+    place_pit4r_zbuduj.add_argument("--rok", type=int, required=True)
+    place_pit4r_zbuduj.add_argument("--plik", required=True, help="plik wynikowy XML")
+    place_pit4r_odnotuj = place_pit4r_sub.add_parser(
+        "odnotuj", help="odnotowuje złożenie pliku PIT-4R w rejestrze złożeń (SHA-256 z pliku)"
+    )
+    place_pit4r_odnotuj.add_argument("--rok", type=int, required=True)
+    place_pit4r_odnotuj.add_argument("--plik", required=True, help="złożony plik XML")
+    place_pit4r_odnotuj.add_argument(
+        "--zlozono", required=True, help='kiedy złożono, RRRR-MM-DD GG:MM'
+    )
     place_lista_parser = place_sub.add_parser(
         "lista", help="lista płac: utworzenie, pozycje, zatwierdzenie i wydruk"
     )
@@ -14085,6 +14151,10 @@ def _uruchom(argv: list[str] | None = None) -> int:
                 return _polecenie_place_lista_spis(args)
             if args.place_lista_polecenie == "pozycje":
                 return _polecenie_place_lista_pozycje(args)
+    if args.polecenie == "place" and args.place_polecenie == "pit4r" and args.place_pit4r_polecenie is not None:
+        if args.place_pit4r_polecenie == "zbuduj":
+            return _polecenie_place_pit4r_zbuduj(args)
+        return _polecenie_place_pit4r_odnotuj(args)
     if args.polecenie == "pit37" and args.pit37_polecenie is not None:
         # Dochody osoby fizycznej spoza firmy — spółka dostaje odmowę
         # przed otwarciem bazy, jak grupa `podatki`.

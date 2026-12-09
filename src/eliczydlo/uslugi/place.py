@@ -14,6 +14,7 @@ import sqlite3
 from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal
+from pathlib import Path
 
 from eliczydlo.bledy import NieprawidloweDaneError
 from eliczydlo.core import dziennik
@@ -28,6 +29,8 @@ from eliczydlo.place.kartoteka import UmowaPlacowa as UmowaPlacowa
 from eliczydlo.place.lista import ListaPlac as ListaPlac
 from eliczydlo.place.lista import PozycjaListy as PozycjaListy
 from eliczydlo.podatki import kody_tytulu
+from eliczydlo.podatki import pit4r
+from eliczydlo.podatki import profil as podatki_profil
 from eliczydlo.podatki import rejestr_regul
 from eliczydlo.podatki import ubezpieczenie as podatki_ubezpieczenie
 from eliczydlo.uslugi import zlozenia as uslugi_zlozenia
@@ -1170,6 +1173,120 @@ def lista_list_plac(conn: sqlite3.Connection) -> list[ListaPlac]:
 
 def pozycje_listy_plac(conn: sqlite3.Connection, lista_id: int) -> list[PozycjaListy]:
     return lista_plac.pozycje_listy(conn, lista_id)
+
+
+def _cala_zlotowka(kwota: Decimal, pole: str, rok: int) -> int:
+    """Zaliczka w PIT-4R jest w pełnych złotych (schemat `TKwotaCNieujemna`). Ułamek
+    oznaczałby, że `place.obliczenia` nie zaokrąglił zaliczki, więc to odmowa, nie obcięcie."""
+    if kwota != kwota.to_integral_value():
+        raise NieprawidloweDaneError(
+            f"Zaliczka {kwota} ({pole}, {rok} r.) nie jest w pełnych złotych; PIT-4R przyjmuje "
+            "tylko pełne złote.",
+            kod="place.pit4r",
+        )
+    return int(kwota)
+
+
+def zbuduj_pit4r(
+    cfg: Konfiguracja, conn: sqlite3.Connection, *, rok: int, dzisiaj: date
+) -> tuple[bytes, str]:
+    """Plik PIT-4R za `rok` z zatwierdzonych list płac z wypłatą w tym roku.
+
+    Zwraca `(xml, wydruk kontrolny)`. Zaliczki idą do miesiąca wypłaty (art. 42 ust. 1
+    ustawy o PIT). Odmowa przed zbudowaniem pliku, gdy: jakakolwiek lista za rok jest robocza (jej wypłat nie ma w
+    sumach), nie ma żadnej zatwierdzonej listy za rok, albo brakuje danych podmiotu lub
+    kodu urzędu skarbowego. `dzisiaj` wybiera profil urzędu tak jak przy JPK."""
+    za_rok = [lista for lista in lista_plac.lista_list(conn) if lista.data_wyplaty.year == rok]
+    for lista in za_rok:
+        if lista.status == lista_plac.STATUS_ROBOCZY:
+            raise NieprawidloweDaneError(
+                f"Lista płac nr {lista.id} (wypłata {lista.data_wyplaty.isoformat()}) jest robocza. "
+                "PIT-4R nie wykaże jej wypłat: zatwierdź ją albo usuń, zanim zbudujesz deklarację.",
+                kod="place.pit4r",
+            )
+    zatwierdzone = [lista for lista in za_rok if lista.status == lista_plac.STATUS_ZATWIERDZONA]
+    if not zatwierdzone:
+        raise NieprawidloweDaneError(
+            f"Brak zatwierdzonych list płac z wypłatą w {rok} r.: nie ma czego wykazać w PIT-4R.",
+            kod="place.pit4r",
+        )
+
+    etat = [Decimal(0)] * 12
+    zlecenia = [Decimal(0)] * 12
+    osoby: list[set[int]] = [set() for _ in range(12)]
+    for lista in zatwierdzone:
+        miesiac = lista.data_wyplaty.month - 1
+        for pozycja in lista_plac.pozycje_listy(conn, lista.id):
+            umowa = kartoteka.pobierz_umowe(conn, pozycja.umowa_id)
+            if umowa is None:
+                raise NieprawidloweDaneError(
+                    f"Pozycja nr {pozycja.id} wskazuje umowę nr {pozycja.umowa_id}, której nie ma "
+                    "w kartotece; PIT-4R nie powstaje z niepełnych danych.",
+                    kod="place.umowa",
+                )
+            if umowa.rodzaj == "umowa_o_prace":
+                etat[miesiac] += pozycja.zaliczka
+                osoby[miesiac].add(umowa.ubezpieczony_id)
+            else:
+                zlecenia[miesiac] += pozycja.zaliczka
+
+    miesiace = [
+        pit4r.MiesiacPit4R(
+            liczba_pracownikow=len(osoby[m]),
+            zaliczka_pracownicy=_cala_zlotowka(etat[m], "umowa o pracę", rok),
+            zaliczka_zlecenie_zarzad=_cala_zlotowka(zlecenia[m], "zlecenie i zarząd", rok),
+        )
+        for m in range(12)
+    ]
+
+    platnik: pit4r.Platnik
+    if cfg.forma_prawna == "jdg":
+        platnik = pit4r.PlatnikFizyczny(
+            nip=cfg.firma_nip,
+            imie=cfg.podatnik_imie,
+            nazwisko=cfg.podatnik_nazwisko,
+            data_urodzenia=cfg.podatnik_data_urodzenia,
+        )
+    else:
+        platnik = pit4r.PlatnikNiefizyczny(nip=cfg.firma_nip, pelna_nazwa=cfg.firma_nazwa)
+
+    kod_urzedu = podatki_profil.kod_urzedu_dla_okresu(
+        cfg,
+        conn,
+        pierwszy_dzien_okresu=date(rok, 1, 1),
+        ostatni_dzien_okresu=date(rok, 12, 31),
+        data_wytworzenia=dzisiaj,
+    )
+    xml = pit4r.buduj_xml(
+        rok=rok,
+        platnik=platnik,
+        kod_urzedu=kod_urzedu,
+        miesiace=miesiace,
+        katalog_xsd=cfg.sciezka("xsd"),
+    )
+    return xml, pit4r.wydruk_kontrolny(rok, miesiace)
+
+
+def odnotuj_pit4r(
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    rok: int,
+    plik: Path,
+    zlozono: str,
+) -> int:
+    """Odnotowanie ręcznego złożenia PIT-4R w rejestrze złożeń. Płatnik składa plik sam
+    (podpis kwalifikowany); program tylko zapisuje fakt i SHA-256 czytany z pliku."""
+    return uslugi_zlozenia.odnotuj(
+        conn,
+        kontekst=kontekst,
+        kanal="inny",
+        rodzaj="PIT-4R",
+        zlozono=zlozono,
+        zrodlo="recznie",
+        okres=str(rok),
+        plik_zlozony=plik,
+    )
 
 
 def _kwota_tekst(kwota: Decimal) -> str:

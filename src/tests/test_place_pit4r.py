@@ -1,0 +1,333 @@
+"""PIT-4R(13): roczna deklaracja płatnika z zatwierdzonych list płac (E4b).
+
+Liczby oczekiwane policzone ręcznie z przepisu, nie z kodu usługi. Źródło: ustawa o PIT
+t.j. Dz.U. 2026 poz. 592 (plik w schowku `/var/tmp/eli-cache/DU-2026-592.pdf`):
+- art. 42 ust. 1a: roczna deklaracja do końca stycznia roku następującego po roku podatkowym;
+- art. 42 ust. 1: zaliczki przekazywane do 20. dnia następnego miesiąca;
+- art. 41 ust. 1: zlecenie, zaliczka od przychodu pomniejszonego o KUP z art. 22 ust. 9
+  i składki z art. 26 ust. 1 pkt 2 lit. b, według najniższej stawki 12% (bez kwoty zmniejszającej);
+- art. 22 ust. 9 pkt 4: KUP 20% dla przychodów z art. 13 pkt 2, 4–6 i 8 (pkt 8 to zlecenie);
+- art. 32 ust. 2 pkt 1: 12% dochodu za miesiąc, w którym dochód od płatnika nie przekroczył 120 000 zł;
+- art. 22 ust. 2 pkt 1: KUP 250 zł miesięcznie (pracownik, "podstawowe" jak w E2a);
+- art. 27 ust. 1: kwota zmniejszająca podatek 3600 zł rocznie, czyli 300 zł miesięcznie (w zaliczce pracownika jak w E2a);
+- art. 63 § 1 Ordynacji podatkowej (t.j. Dz.U. 2026 poz. 622): zaokrąglenie kwot do złotego.
+
+Każde oczekiwane pole poniżej wylicza się ręcznie z tych przepisów; wynik E2a (zaliczka 291 zł) jest
+kontraktem wejściowym i nie jest tu liczony od nowa.
+
+Dane fikcyjne: PESEL-e z poprawną sumą kontrolną, nazwiska wymyślone.
+"""
+
+from __future__ import annotations
+
+import hashlib
+from datetime import date
+from pathlib import Path
+
+import pytest
+from lxml import etree
+
+from eliczydlo.bledy import KonfiguracjaError, NieprawidloweDaneError, PodatkiError
+from eliczydlo.core import db
+from eliczydlo.core.config import SCHEMATY_XSD_DOMYSLNE, Konfiguracja
+from eliczydlo.podatki import pit4r
+from eliczydlo.terminarz import model as terminarz_model
+from eliczydlo.uslugi import place as uslugi_place
+from eliczydlo.uslugi import skrzynka
+from tests.conftest import NIP_TESTOWY, oznacz_podmiot
+
+PESEL_PRACOWNIK = "90010100009"  # 1990-01-01, mężczyzna
+PESEL_ZLECENIUSZ = "85122000017"  # 1985-12-20, mężczyzna
+NS = "{http://crd.gov.pl/wzor/2023/11/07/12978/}"
+XSD_DIR: Path = SCHEMATY_XSD_DOMYSLNE
+
+
+def _cfg(tmp_path, *, forma: str = "sp_zoo") -> Konfiguracja:
+    """Spółka (`sp_zoo`) albo JDG z pracownikami (`jdg`, dane osoby z `[podatnik]`)."""
+    dane: dict[str, object] = {
+        "baza": {"migracja_przy_starcie": True},
+        "harmonogram": {"system": "schtasks"},
+        "firma": {"nazwa": "Testowa Spółka", "nip": NIP_TESTOWY, "forma_prawna": forma},
+        "dzialalnosc": {"data_rozpoczecia": date(2026, 1, 1)},
+        "sciezki": {"eksport": "eksport", "biezace": "biezace"},
+        "jpk": {"kod_urzedu_skarbowego": "1472"},
+    }
+    if forma == "jdg":
+        dane["podatnik"] = {
+            "imie": "Anna",
+            "nazwisko": "Testowa",
+            "data_urodzenia": date(1980, 5, 5),
+        }
+    return Konfiguracja(katalog_glowny=tmp_path, dane_surowe=dane)
+
+
+@pytest.fixture
+def conn(tmp_path):
+    polaczenie = db.polacz(tmp_path / "test.db")
+    db.migruj(polaczenie)
+    oznacz_podmiot(polaczenie)
+    yield polaczenie
+    polaczenie.close()
+
+
+def _umowa(cfg, conn, kontekst, *, pesel=PESEL_PRACOWNIK, rodzaj="umowa_o_prace", **kw) -> int:
+    domyslne = {
+        "umowa_o_prace": {"kod_tytulu": "011000", "kup": "podstawowe"},
+        "umowa_zlecenia": {"kod_tytulu": "041100", "kup": "procent20"},
+    }[rodzaj]
+    argumenty = {
+        "imie": "Anna",
+        "nazwisko": "Testowa",
+        "pesel": pesel,
+        "rodzaj": rodzaj,
+        "obowiazuje_od_tekst": "2026-01-01",
+        "obowiazuje_do_tekst": None,
+        "wynagradzany": True,
+        "kod_tytulu": domyslne["kod_tytulu"],
+        "kup": domyslne["kup"],
+        "pit2": rodzaj == "umowa_o_prace",
+        "ppk": "nie_uczestniczy",
+        "dobrowolne_chorobowe": False,
+    }
+    argumenty.update(kw)
+    return uslugi_place.zapisz_umowe_placowa(cfg, conn, kontekst=kontekst, **argumenty)
+
+
+def _stopa(cfg, conn, kontekst) -> None:
+    uslugi_place.zapisz_stope_wypadkowa(
+        cfg,
+        conn,
+        kontekst=kontekst,
+        obowiazuje_od_tekst="2026-01-01",
+        obowiazuje_do_tekst=None,
+        stopa_tekst="1,67",
+        podstawa="art. 28 ust. 1 ustawy wypadkowej",
+    )
+
+
+def _lista(cfg, conn, kontekst, *, miesiac: str, data_wyplaty: str, numer: str) -> int:
+    return uslugi_place.utworz_liste_plac(
+        cfg,
+        conn,
+        kontekst=kontekst,
+        miesiac_tekst=miesiac,
+        data_wyplaty_tekst=data_wyplaty,
+        numer_tekst=numer,
+    )
+
+
+def _rok_2026(tmp_path, conn, kontekst, *, z_zleceniem: bool, forma: str = "sp_zoo") -> Konfiguracja:
+    """Lista za październik (wypłata 10.11.2026) i za listopad (wypłata 10.12.2026).
+
+    Pracownik 6000 zł z PIT-2 w obu listach: zaliczka 291 zł. Zleceniobiorca 3000 zł
+    (bez PIT-2) tylko na liście grudniowej."""
+    cfg = _cfg(tmp_path, forma=forma)
+    umowa_pracownika = _umowa(cfg, conn, kontekst, pit2=True)
+    _stopa(cfg, conn, kontekst)
+    lista_xi = _lista(cfg, conn, kontekst, miesiac="2026-10", data_wyplaty="2026-11-10", numer="10/2026")
+    uslugi_place.dodaj_pozycje_listy_plac(
+        cfg, conn, kontekst=kontekst, lista_id=lista_xi, umowa_id=umowa_pracownika, brutto_tekst="6000,00"
+    )
+    uslugi_place.zatwierdz_liste_plac(cfg, conn, kontekst=kontekst, lista_id=lista_xi)
+
+    lista_xii = _lista(cfg, conn, kontekst, miesiac="2026-11", data_wyplaty="2026-12-10", numer="11/2026")
+    uslugi_place.dodaj_pozycje_listy_plac(
+        cfg, conn, kontekst=kontekst, lista_id=lista_xii, umowa_id=umowa_pracownika, brutto_tekst="6000,00"
+    )
+    if z_zleceniem:
+        umowa_zlecenia = _umowa(
+            cfg, conn, kontekst, pesel=PESEL_ZLECENIUSZ, rodzaj="umowa_zlecenia", pit2=False
+        )
+        uslugi_place.dodaj_pozycje_listy_plac(
+            cfg, conn, kontekst=kontekst, lista_id=lista_xii, umowa_id=umowa_zlecenia, brutto_tekst="3000,00"
+        )
+    uslugi_place.zatwierdz_liste_plac(cfg, conn, kontekst=kontekst, lista_id=lista_xii)
+    return cfg
+
+
+def _pola(xml: bytes) -> dict[str, str]:
+    """Pola `PozycjeSzczegolowe` jako słownik nazwa -> tekst."""
+    root = etree.fromstring(xml)
+    szczegoly = root.find(f"{NS}PozycjeSzczegolowe")
+    assert szczegoly is not None
+    return {el.tag.removeprefix(NS): el.text or "" for el in szczegoly}
+
+
+# --- pełny przypływ: liczby z przepisu ---------------------------------------
+
+
+def test_dwa_miesiace_pracownika_daja_582_w_wierszu_stosunku_pracy(tmp_path, conn, kontekst):
+    # Pracownik 6000 zł, PIT-2 -> zaliczka 291 w każdym miesiącu (wynik E2a, test_place_lista).
+    # Ręcznie: 6000 − 585,60 (9,76%) − 90 (1,5%) − 147 (2,45%) − 250 KUP = 4927,40 → 4927;
+    # 12% = 591,24; − 300 kwota zmniejszająca = 291,24 → 291 (art. 63 OP).
+    # XI (P_32) i XII (P_33) to 291 + 291. P_80/P_81 to suma pobranych zaliczek (wiersz 5) za XI i XII.
+    cfg = _rok_2026(tmp_path, conn, kontekst, z_zleceniem=False)
+    xml, _wydruk = uslugi_place.zbuduj_pit4r(cfg, conn, rok=2026, dzisiaj=date(2027, 1, 15))
+    pola = _pola(xml)
+    assert pola["P_32"] == "291"
+    assert pola["P_33"] == "291"
+    assert int(pola["P_32"]) + int(pola["P_33"]) == 582
+    assert pola["P_80"] == "291" and pola["P_81"] == "291"
+    # Liczba podatników z umową o pracę: 1 w XI (P_26) i w XII (P_27).
+    assert pola["P_26"] == "1" and pola["P_27"] == "1"
+    # Wiersz 12 i część E: podatek do przekazania równa się sumie (wynagrodzenie nie wykazane).
+    assert pola["P_157"] == "291" and pola["P_182"] == "291.00"
+    # Styczeń bez listy: zero w wierszu 12 (wymagane przez schemat każdego miesiąca).
+    assert pola["P_146"] == "0"
+    assert pola["P_158"] == "2"
+
+
+def test_zleceniobiorca_w_grudniu_dodaje_sie_do_sumy_wierszy(tmp_path, conn, kontekst):
+    # Zlecenie 3000 zł: emerytalna 9,76% = 292,80 + rentowa 1,5% = 45,00 (art. 26 ust. 1 pkt 2 lit. b),
+    # chorobowa 0 (dobrowolne_chorobowe=False). Razem składki 337,80. KUP 20% z (3000 − 337,80) = 532,44
+    # (art. 22 ust. 9 pkt 4, art. 13 pkt 8). Podstawa 3000 − 337,80 − 532,44 = 2129,76 → 2130 (art. 63 OP).
+    # Zaliczka 12% × 2130 = 255,60 → 256 (art. 41 ust. 1: bez kwoty zmniejszającej). Suma XII = 291 + 256 = 547.
+    cfg = _rok_2026(tmp_path, conn, kontekst, z_zleceniem=True)
+    xml, _wydruk = uslugi_place.zbuduj_pit4r(cfg, conn, rok=2026, dzisiaj=date(2027, 1, 15))
+    pola = _pola(xml)
+    assert pola["P_57"] == "256"  # wiersz 3 (art. 41), XII
+    assert pola["P_33"] == "291"  # wiersz 1 (art. 32), XII
+    assert pola["P_81"] == "547"  # suma wierszy 1–4, XII
+    assert pola["P_157"] == "547" and pola["P_182"] == "547.00"
+    assert pola["P_32"] == "291"  # XI bez zlecenia
+
+
+def test_jdg_z_pracownikiem_podpisuje_sie_osoba_fizyczna(tmp_path, conn, kontekst):
+    # JDG: płatnik to osoba fizyczna, więc w Podmiot1 idzie OsobaFizyczna z danymi z [podatnik].
+    # Zaliczka 291 jak u spółki: ta sama usługa, inny wariant podmiotu.
+    cfg = _rok_2026(tmp_path, conn, kontekst, z_zleceniem=False, forma="jdg")
+    xml, _wydruk = uslugi_place.zbuduj_pit4r(cfg, conn, rok=2026, dzisiaj=date(2027, 1, 15))
+    root = etree.fromstring(xml)
+    osoba = root.find(f"{NS}Podmiot1/{NS}OsobaFizyczna")
+    assert osoba is not None
+    assert osoba.find(f"{NS}NIP").text == NIP_TESTOWY
+    assert osoba.find(f"{NS}ImiePierwsze").text == "Anna"
+    assert osoba.find(f"{NS}DataUrodzenia").text == "1980-05-05"
+    assert root.find(f"{NS}Podmiot1/{NS}OsobaNiefizyczna") is None
+    assert _pola(xml)["P_32"] == "291"
+
+
+def test_xml_przechodzi_xsd_i_nosi_podmiot_spolki(tmp_path, conn, kontekst):
+    cfg = _rok_2026(tmp_path, conn, kontekst, z_zleceniem=True)
+    xml, _wydruk = uslugi_place.zbuduj_pit4r(cfg, conn, rok=2026, dzisiaj=date(2027, 1, 15))
+    root = etree.fromstring(xml)
+    assert root.find(f"{NS}Naglowek/{NS}KodFormularza").text == "PIT-4R"
+    assert root.find(f"{NS}Naglowek/{NS}KodUrzedu").text == "1472"
+    assert root.find(f"{NS}Naglowek/{NS}Rok").text == "2026"
+    osoba = root.find(f"{NS}Podmiot1/{NS}OsobaNiefizyczna")
+    assert osoba is not None
+    assert osoba.find(f"{NS}NIP").text == NIP_TESTOWY
+    assert osoba.find(f"{NS}PelnaNazwa").text == "Testowa Spółka"
+    # Pouczenia: schemat przyjmuje tylko 1 (akceptacja przez składającego).
+    assert root.find(f"{NS}Pouczenia").text == "1"
+
+
+# --- odmowy: zero pliku, zero danych ------------------------------------------
+
+
+def test_odmowa_gdy_lista_za_rok_jest_robocza(tmp_path, conn, kontekst):
+    cfg = _rok_2026(tmp_path, conn, kontekst, z_zleceniem=False)
+    _lista(cfg, conn, kontekst, miesiac="2026-12", data_wyplaty="2026-12-28", numer="12/2026")
+    with pytest.raises(NieprawidloweDaneError, match="jest robocza"):
+        uslugi_place.zbuduj_pit4r(cfg, conn, rok=2026, dzisiaj=date(2027, 1, 15))
+
+
+def test_odmowa_bez_zatwierdzonych_list_za_rok(tmp_path, conn, kontekst):
+    cfg = _cfg(tmp_path)
+    with pytest.raises(NieprawidloweDaneError, match="Brak zatwierdzonych list"):
+        uslugi_place.zbuduj_pit4r(cfg, conn, rok=2026, dzisiaj=date(2027, 1, 15))
+
+
+def test_odmowa_bez_kodu_urzedu_w_configu(tmp_path, conn, kontekst):
+    cfg = _rok_2026(tmp_path, conn, kontekst, z_zleceniem=False)
+    bez_kodu = Konfiguracja(
+        katalog_glowny=tmp_path,
+        dane_surowe={**cfg.dane_surowe, "jpk": {"kod_urzedu_skarbowego": ""}},
+    )
+    with pytest.raises(KonfiguracjaError, match="kod_urzedu_skarbowego"):
+        uslugi_place.zbuduj_pit4r(bez_kodu, conn, rok=2026, dzisiaj=date(2027, 1, 15))
+
+
+# --- XSD: walidacja jest prawdziwa, nie tylko wywołana -----------------------
+
+
+def test_xsd_odrzuca_kod_urzedu_spoza_slownika():
+    miesiace = [pit4r.MiesiacPit4R(0, 0, 0)] * 12
+    with pytest.raises(PodatkiError, match="KodUrzedu"):
+        pit4r.buduj_xml(
+            rok=2026,
+            platnik=pit4r.PlatnikNiefizyczny(nip=NIP_TESTOWY, pelna_nazwa="Testowa Spółka"),
+            kod_urzedu="9999",
+            miesiace=miesiace,
+            katalog_xsd=XSD_DIR,
+        )
+
+
+def test_xsd_przyjmuje_osobe_fizyczna_jdg_w_podmiot1():
+    miesiace = [pit4r.MiesiacPit4R(1, 291, 0)] * 12
+    xml = pit4r.buduj_xml(
+        rok=2026,
+        platnik=pit4r.PlatnikFizyczny(
+            nip=NIP_TESTOWY, imie="Anna", nazwisko="Testowa", data_urodzenia=date(1980, 5, 5)
+        ),
+        kod_urzedu="1472",
+        miesiace=miesiace,
+        katalog_xsd=XSD_DIR,
+    )
+    root = etree.fromstring(xml)
+    osoba = root.find(f"{NS}Podmiot1/{NS}OsobaFizyczna")
+    assert osoba is not None
+    assert osoba.find(f"{NS}DataUrodzenia").text == "1980-05-05"
+    assert root.find(f"{NS}Podmiot1/{NS}OsobaNiefizyczna") is None
+
+
+def test_wiersze_wymagaja_dwunastu_miesiecy():
+    with pytest.raises(PodatkiError, match="12 miesięcy"):
+        pit4r.wiersze_formularza([pit4r.MiesiacPit4R(0, 0, 0)] * 11)
+
+
+# --- rejestr złożeń: skrót z pliku, nie od człowieka --------------------------
+
+
+def test_odnotowanie_zapisuje_pit4r_z_sha256_pliku(tmp_path, conn, kontekst):
+    cfg = _rok_2026(tmp_path, conn, kontekst, z_zleceniem=True)
+    xml, _wydruk = uslugi_place.zbuduj_pit4r(cfg, conn, rok=2026, dzisiaj=date(2027, 1, 15))
+    plik = tmp_path / "PIT-4R-2026.xml"
+    plik.write_bytes(xml)
+    id_wpisu = uslugi_place.odnotuj_pit4r(
+        conn, kontekst=kontekst, rok=2026, plik=plik, zlozono="2027-01-29 10:00"
+    )
+    rodzaj, okres, sha = conn.execute(
+        "SELECT rodzaj, okres, sha256_pliku FROM zlozenie WHERE id = ?", (id_wpisu,)
+    ).fetchone()
+    assert rodzaj == "PIT-4R"
+    assert okres == "2026"
+    assert sha == hashlib.sha256(xml).hexdigest()
+
+
+def test_odnotowanie_bez_pliku_to_odmowa(tmp_path, conn, kontekst):
+    with pytest.raises(NieprawidloweDaneError):
+        uslugi_place.odnotuj_pit4r(
+            conn, kontekst=kontekst, rok=2026, plik=tmp_path / "brak.xml", zlozono="2027-01-29 10:00"
+        )
+    assert conn.execute("SELECT COUNT(*) FROM zlozenie").fetchone()[0] == 0
+
+
+# --- termin: 31 stycznia przesunięty na dzień roboczy ------------------------
+
+
+def test_termin_pit4r_za_2026_wypada_1_lutego_2027(tmp_path, conn, kontekst):
+    # 31.01.2027 to niedziela: art. 12 § 5 OP przesuwa na poniedziałek 1.02.2027.
+    cfg = _rok_2026(tmp_path, conn, kontekst, z_zleceniem=False)
+    terminy = skrzynka.terminy_podmiotu(cfg, conn, date(2026, 12, 9))
+    pit4r_terminy = [t for t in terminy if t.opis.startswith("PIT-4R za 2026")]
+    assert len(pit4r_terminy) == 1
+    assert pit4r_terminy[0].data == date(2027, 2, 1)
+    assert pit4r_terminy[0].data_ustawowa == date(2027, 1, 31)
+
+
+def test_termin_pit4r_nie_istnieje_bez_zatwierdzonej_listy(tmp_path, conn, kontekst):
+    cfg = _cfg(tmp_path)
+    assert terminarz_model.pit4r_roczny([]) == []
+    terminy = skrzynka.terminy_podmiotu(cfg, conn, date(2026, 12, 9))
+    assert not [t for t in terminy if "PIT-4R" in t.opis]

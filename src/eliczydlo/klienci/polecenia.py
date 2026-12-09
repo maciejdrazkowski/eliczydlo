@@ -3551,6 +3551,28 @@ def pozycje_listy_plac(
     return uslugi_place.pozycje_listy_plac(conn, lista_id)
 
 
+def zbuduj_pit4r(
+    cfg: Konfiguracja, conn: sqlite3.Connection, *, rok: int, dzisiaj: date
+) -> tuple[bytes, str]:
+    """Plik XML PIT-4R za rok z zatwierdzonych list płac (zwalidowany XSD) i wydruk kontrolny."""
+    return uslugi_place.zbuduj_pit4r(cfg, conn, rok=rok, dzisiaj=dzisiaj)
+
+
+def odnotuj_pit4r(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    rok: int,
+    plik: Path,
+    zlozono: str,
+) -> int:
+    """Odnotowanie złożenia PIT-4R w rejestrze złożeń; zwraca id wpisu."""
+    return uslugi_place.odnotuj_pit4r(
+        conn, kontekst=kontekst, rok=rok, plik=plik, zlozono=zlozono
+    )
+
+
 # --- Rachunki bankowe ---
 #
 # `uslugi.bank.dodaj_rachunek`/`ustaw_rachunek_domyslny`/`dezaktywuj_

@@ -268,3 +268,11 @@ kodem `EL` dla Grecji) jest w repo wcześniej i jest bajt w bajt tą samą wersj
 importują schematy VAT-UE. Kanał składania: VAT-UE i VAT-UEK NIE są częścią JPK_V7M; składać je
 można w e-formularzu MF albo w e-Urzędzie Skarbowym, program nie wysyła. Bramka
 `edeklaracje` obsługuje tylko PIT-36L(21), więc nie jest kanałem VAT-UE.
+
+## PIT-4R(13) — roczna deklaracja płatnika (lista płac)
+
+| Plik | `targetNamespace` | Pobrano z | Data | Powód obecności |
+|---|---|---|---|---|
+| `PIT-4R(13)_v1-0E_schemat.xsd` | `http://crd.gov.pl/wzor/2023/11/07/12978/` | `http://crd.gov.pl/wzor/2023/11/07/12978/schemat.xsd` (wzór 2023/11/07/12978; `wyroznik.xml`: wzór stosuje się do dochodów od 1.01.2023) | 09.12.2026 | Walidacja XML deklaracji PIT-4R przed zapisem pliku (`podatki/pit4r.py`). Plik bez edycji, końce linii LF jak w źródle. Importy `ORD-ZU(3)_v10-0E`, `StrukturyDanych_v12-0E` i `KodyUrzedowSkarbowych_v8-0E` są w repo, więc walidacja działa offline. |
+
+Przed rokiem podatkowym 2027 sprawdź, czy MF nie wydał nowego wzoru PIT-4R. Nowy wzór to nowy plik obok tego, nie podmiana.

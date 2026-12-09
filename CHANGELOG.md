@@ -6,6 +6,7 @@ Plik prowadzi zmiany widoczne dla użytkownika, od wersji 0.1.0. Nowe wpisy traf
 
 ### Dodano
 
+- Roczna deklaracja PIT-4R(13) dla płatnika z zatwierdzonych list płac (`place pit4r zbuduj --rok --plik`): zaliczki według miesiąca wypłaty, XML sprawdzony schematem XSD, wydruk kontrolny, termin 1 lutego po roku; `place pit4r odnotuj` zapisuje złożenie z SHA-256 pliku. Odmowa, gdy lista za rok jest robocza albo brak zatwierdzonej listy.
 - Składki społeczne z działalności według kodu tytułu ZUS (05 10, 05 12, 05 40, 05 70, 05 90): zaliczka PIT, DRA i rozliczenie składki zdrowotnej odejmują je z kartoteki ubezpieczeń, a Fundusz Pracy i Fundusz Solidarnościowy liczy się od podstawy co najmniej minimalnego wynagrodzenia. Program odmawia, gdy brakuje zadeklarowanej podstawy, okres zaczyna się w trakcie miesiąca albo okresy jednego miesiąca mają różny tytuł, podstawę lub zakres składek.
 - Ręczna suma składek za pierwszy niepełny miesiąc (`podatki skladka-reczna`, okno i strona): właściciel wpisuje jedną kwotę, sumę czterech składników za miesiąc, za który program odmawia. Zaliczka PIT i karta składki zdrowotnej liczą się z tej kwoty, a DRA za ten miesiąc nie powstaje z niej i składkę rozlicza się w e-Płatniku albo PUE ZUS.
 - `SECURITY.md`: prywatne zgłaszanie luk przez GitHuba, spis rzeczy do zgłoszenia, danych, których nie wklejać, wspierane wersje i opis tego, co program robi z sekretami.
