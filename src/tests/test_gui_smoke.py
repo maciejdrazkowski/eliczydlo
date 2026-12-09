@@ -74,9 +74,9 @@ def test_okno_glowne_startuje_i_pokazuje_wszystkie_ekrany(qtbot, watek_gotowy):
     # Pozycje nawigacji dla KPIR (JDG), policzone ręcznie z `_GRUPY` i
     # `_GRUPY_DOLNE` w `okno_glowne.py`: Pulpit 1, Skrzynka pracy 1, Dokumenty 3,
     # Bank 1, Prognoza gotówki 1, Rozliczenie miesiąca 6 (z Podsumowaniem i Zamknięciem),
-    # Księgowość 4, Podatki i deklaracje 5 (z Ryczałtem i Ile odłożyć), Kartoteki 6 (z Osobami
-    # i umowami oraz Importem historii), Historia 1, razem 29, plus Centrum systemu 5, razem 34.
-    assert okno._nawigacja.count() == 34
+    # Księgowość 4, Podatki i deklaracje 6 (z Ryczałtem, VAT-UE i Ile odłożyć), Kartoteki 6 (z Osobami
+    # i umowami oraz Importem historii), Historia 1, razem 30, plus Centrum systemu 5, razem 35.
+    assert okno._nawigacja.count() == 35
     assert "TEST" in okno.windowTitle()
     assert "Testowa Firma" in okno.windowTitle()
 

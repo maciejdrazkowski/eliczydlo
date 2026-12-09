@@ -245,3 +245,26 @@ Interfejs `WalidatorXSD.__init__(self, sciezka_xsd: Path)` pozostał identyczny 
 `jpk/v7m.py`, `faktury/wystaw.py`, `ksef/pull.py` i istniejących testach nie wymagały żadnej
 zmiany. Dodano tylko publiczną właściwość `target_namespace` (używaną w
 `test_core_xsd_realne.py`) — reszta API bez zmian.
+
+## Informacja VAT-UE i VAT-UEK (art. 100-101 ustawy o VAT)
+
+Wzory pobrane z crd.gov.pl 07.12.2026, bajt w bajt (`curl`), sprawdzone pod kątem
+`targetNamespace` i `schemaLocation` w każdym imporcie. Wybór wersji wg tabeli MF
+„Struktury dokumentów XML”: VAT-UE(5) v2-0E (od 12.01.2021, pole „do” puste, czyli
+bieżący) i VAT-UEK(5) v2-1E (od 26.01.2021, najnowszy wariant korekty w tabeli).
+Wariant VAT-UEK v2-0E (nr 10294 na crd.gov.pl) pobrano tylko do porównania; nie jest w repo.
+
+| Plik | `targetNamespace` | Pobrano z | Data | Powód obecności |
+|---|---|---|---|---|
+| `VAT-UE(5)_v2-0E_schemat.xsd` | `http://crd.gov.pl/wzor/2021/01/12/10293/` | `https://crd.gov.pl/wzor/2021/01/12/10293/schemat.xsd` | 07.12.2026 | Walidacja informacji VAT-UE (`uslugi.vat_ue`); `kodSystemowy="VAT-UE (5)"`, `wersjaSchemy="2-0E"` |
+| `VAT-UEK(5)_v2-1E_schemat.xsd` | `http://crd.gov.pl/wzor/2021/01/26/10316/` | `https://crd.gov.pl/wzor/2021/01/26/10316/schemat.xsd` | 07.12.2026 | Walidacja korekty VAT-UEK; `kodSystemowy="VATUEK (5)"`, `wersjaSchemy="2-1E"` |
+| `StrukturyDanych_v6-0E.xsd` | `http://crd.gov.pl/xml/schematy/dziedzinowe/mf/2020/03/11/eD/DefinicjeTypy/` | `http://crd.gov.pl/xml/schematy/dziedzinowe/mf/2020/03/11/eD/DefinicjeTypy/StrukturyDanych_v6-0E.xsd` | 07.12.2026 | `xsd:import` w obu schematach VAT (typy `TPodmiotDowolnyBezAdresu3`, `TIdentyfikatorOsobyFizycznej2`) |
+| `ElementarneTypyDanych_v6-0E.xsd` | ta sama (`xsd:include`) | `http://crd.gov.pl/xml/schematy/dziedzinowe/mf/2020/03/11/eD/DefinicjeTypy/ElementarneTypyDanych_v6-0E.xsd` | 07.12.2026 | `xsd:include` wewnątrz `StrukturyDanych_v6-0E.xsd` (typ `TKwotaC`, `TData`) |
+| `KodyKrajow_v6-0E.xsd` | ta sama (`xsd:include`) | `http://crd.gov.pl/xml/schematy/dziedzinowe/mf/2020/03/11/eD/DefinicjeTypy/KodyKrajow_v6-0E.xsd` | 07.12.2026 | `xsd:include` wewnątrz `ElementarneTypyDanych_v6-0E.xsd` |
+| `KodyUrzedowSkarbowych_v6-0E.xsd` | ta sama (`xsd:include`) | `http://crd.gov.pl/xml/schematy/dziedzinowe/mf/2020/03/11/eD/DefinicjeTypy/KodyUrzedowSkarbowych_v6-0E.xsd` | 07.12.2026 | `xsd:include` wewnątrz `ElementarneTypyDanych_v6-0E.xsd` (typ `TKodUS` dla `KodUrzedu`) |
+
+`KodyKrajowUE_v3-0E.xsd` (namespace `.../2021/01/04/eD/KodyUE/`, enumeracja `TKodKrajuUE` z
+kodem `EL` dla Grecji) jest w repo wcześniej i jest bajt w bajt tą samą wersją, którą
+importują schematy VAT-UE. Kanał składania: VAT-UE i VAT-UEK NIE są częścią JPK_V7M; składać je
+można w e-formularzu MF albo w e-Urzędzie Skarbowym, program nie wysyła. Bramka
+`edeklaracje` obsługuje tylko PIT-36L(21), więc nie jest kanałem VAT-UE.

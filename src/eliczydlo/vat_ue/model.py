@@ -1,0 +1,72 @@
+"""Model informacji VAT-UE i VAT-UEK (art. 100-101 ustawy o VAT).
+
+Czysty moduł: bez bazy i bez I/O. Mówi, jak wygląda pozycja informacji
+(klucz) i jak z dwóch stanów (BYŁO, JEST) powstaje lista zmian. Liczenie z
+rejestru jest w `vat_ue.dane`, budowa XML w `vat_ue.xml`.
+
+Klucz pozycji: (grupa, kraj, nr_vat, flaga).
+  * grupa 'WDT' — dostawa wewnątrzwspólnotowa (Grupa1 w schemie, P_D*),
+    flaga 1 zwykła, 2 pośrednik w uproszczonej procedurze trójstronnej
+    (P_Dd). Flaga jest częścią klucza: ten sam kontrahent z flagą 1
+    i z flagą 2 to dwie pozycje (xsd:unique w schemie);
+  * grupa 'USL' — usługa art. 28b na rzecz podatnika UE (Grupa3, P_U*),
+    flaga zawsze 0, bo schema nie ma dla niej P_xd.
+
+WNT (Grupa2) NIE wchodzi tu. Brak źródła danych zakupowych i brak ujęcia
+WNT w JPK_V7M i w KPiR: opis w WYNIK-vat-ue.md, decyzja właściciela.
+
+Kwoty w PEŁNYCH ZŁOTYCH: TKwotaC to xsd:integer. Zaokrąglenie half-up jest
+JEDNO, na sumie pozycji (doradca, 07.12.2026), nie na każdej fakturze.
+"""
+
+from __future__ import annotations
+
+from decimal import ROUND_HALF_UP, Decimal
+
+GRUPA_WDT = "WDT"
+GRUPA_USL = "USL"
+
+#: Kolejność grup w XML (Grupa1 przed Grupa3) — schema wymaga jej wprost.
+KOLEJNOSC_GRUP: tuple[str, ...] = (GRUPA_WDT, GRUPA_USL)
+
+FLAGA_ZWYKLA = 1
+FLAGA_POSREDNIK = 2
+FLAGA_USLUGA = 0
+
+#: Klucz pozycji: (grupa, kraj VAT UE, numer VAT UE bez prefiksu, flaga).
+Klucz = tuple[str, str, str, int]
+
+RODZAJE_INFORMACJI: tuple[str, ...] = ("VAT-UE", "VAT-UEK")
+
+
+def zaokr_do_zlotych(suma: Decimal) -> int:
+    """Suma pozycji w złotych i groszach zaokrąglona raz do pełnych złotych,
+    half-up. Wołający podaje sumę już dodaną; ujemnych sum nie zaokrągla —
+    to odmowa wcześniej (`vat_ue.dane`)."""
+    if suma < 0:
+        raise ValueError(f"Ujemna suma pozycji {suma} nie wchodzi do informacji.")
+    return int(suma.quantize(Decimal("1"), rounding=ROUND_HALF_UP))
+
+
+def klucz_sortowania(klucz: Klucz) -> tuple[int, str, str, int]:
+    """Porządek deterministyczny: grupa (WDT przed USL), potem kraj, numer,
+    flaga. Ten sam zbiór pozycji daje bajt w bajt ten sam XML."""
+    grupa, kraj, nr, flaga = klucz
+    return (KOLEJNOSC_GRUP.index(grupa), kraj, nr, flaga)
+
+
+def zmiany(
+    byly: dict[Klucz, int], jest: dict[Klucz, int]
+) -> tuple[tuple[Klucz, int, int], ...]:
+    """Pozycje, w których BYŁO różni się od JEST, z obiema kwotami.
+
+    Pozycja obecna tylko w jednym stanie ma w drugim kwotę 0. Pozycja o tej
+    samej kwocie w obu stanach nie wchodzi do korekty (schema VAT-UEK niesie
+    tylko zmiany)."""
+    wynik: list[tuple[Klucz, int, int]] = []
+    for klucz in sorted(set(byly) | set(jest), key=klucz_sortowania):
+        byl = byly.get(klucz, 0)
+        nowy = jest.get(klucz, 0)
+        if byl != nowy:
+            wynik.append((klucz, byl, nowy))
+    return tuple(wynik)

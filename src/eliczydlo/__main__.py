@@ -5241,6 +5241,60 @@ def _polecenie_zus_dra_kedu(args: argparse.Namespace) -> int:
 # --- koniec: ---
 
 
+def _polecenie_vat_ue(args: argparse.Namespace) -> int:
+    """`vat-ue generuj|zloz|lista|posrednik`: informacja VAT-UE/VAT-UEK za okres.
+    Ta sama funkcja co w oknie i na stronie (`klienci.polecenia`). Program
+    niczego nie wysyła; składa właściciel, a `zloz` odnotowuje złożenie."""
+    from eliczydlo.klienci import polecenia
+    from eliczydlo.uslugi import vat_ue as uslugi_vat_ue
+
+    cfg, conn = _otworz_baze(args)
+    try:
+        if args.vat_ue_polecenie == "generuj":
+            wynik = uslugi_vat_ue.generuj(
+                cfg,
+                conn,
+                args.okres,
+                args.rodzaj,
+                kontekst=_kontekst(cfg, f"vat-ue generuj {args.rodzaj} {args.okres}"),
+            )
+            print(polecenia.wydruk_kontrolny_vat_ue(wynik))
+        elif args.vat_ue_polecenie == "zloz":
+            id_wpisu = uslugi_vat_ue.odnotuj(
+                conn,
+                kontekst=_kontekst(cfg, f"vat-ue zloz {args.okres}"),
+                okres=args.okres,
+                sha256=args.sha256,
+                zlozono=args.zlozono,
+                identyfikator=args.identyfikator,
+            )
+            print(f"Złożenie odnotowane: wpis rejestru złożeń id={id_wpisu}.")
+        elif args.vat_ue_polecenie == "lista":
+            stan_okresu = uslugi_vat_ue.stan(conn, args.okres)
+            for wpis in stan_okresu:
+                stan = "złożona" if wpis.zlozono else "nie złożona"
+                print(f"{wpis.id}  {wpis.rodzaj}  {stan}  sha256={wpis.sha256}  {wpis.sciezka_xml}")
+        elif args.vat_ue_polecenie == "posrednik":
+            uslugi_vat_ue.ustaw_posrednika(
+                conn,
+                kontekst=_kontekst(cfg, f"vat-ue posrednik faktura {args.faktura}"),
+                faktura_id=args.faktura,
+                posrednik=args.stan == "tak",
+            )
+            print(f"Faktura id={args.faktura}: pośrednik w procedurze trójstronnej = {args.stan}.")
+        else:
+            print("BŁĄD: podaj polecenie: generuj, zloz, lista albo posrednik.")
+            return 2
+    except (ValueError, RuntimeError) as e:
+        print(f"BŁĄD: {e}")
+        for notatka in getattr(e, "__notes__", ()):
+            print(f"UWAGA: {notatka}")
+        return 1
+    finally:
+        conn.close()
+    return 0
+
+
 def _polecenie_podatki_pit36(args: argparse.Namespace) -> int:
     """PIT-36 (skala) — odpowiednik `_polecenie_podatki_pit36l`
     wyżej dla liniowca, ale przez warstwę usług
@@ -12204,6 +12258,34 @@ def _uruchom(argv: list[str] | None = None) -> int:
     pozycje_aktywuj_parser = pozycje_sub.add_parser("aktywuj", help="wróć definicją do użycia")
     pozycje_aktywuj_parser.add_argument("--id", type=int, required=True, metavar="NR")
 
+    # --- VAT-UE i VAT-UEK (handler: _polecenie_vat_ue) ---
+    vat_ue_parser = subparsers.add_parser(
+        "vat-ue",
+        help="informacja VAT-UE (WDT, usługi art. 28b na rzecz podatnika UE) i korekta VAT-UEK; "
+        "program nie wysyła",
+    )
+    vat_ue_sub = vat_ue_parser.add_subparsers(dest="vat_ue_polecenie")
+    vat_ue_generuj_parser = vat_ue_sub.add_parser(
+        "generuj", help="zapisz plik VAT-UE albo VAT-UEK za okres (walidacja XSD przed zapisem)"
+    )
+    vat_ue_generuj_parser.add_argument("--okres", required=True, metavar="RRRR-MM")
+    vat_ue_generuj_parser.add_argument("--rodzaj", required=True, choices=["VAT-UE", "VAT-UEK"])
+    vat_ue_zloz_parser = vat_ue_sub.add_parser(
+        "zloz", help="odnotuj złożenie wygenerowanej informacji po jej skrócie SHA-256 z wydruku"
+    )
+    vat_ue_zloz_parser.add_argument("--okres", required=True, metavar="RRRR-MM")
+    vat_ue_zloz_parser.add_argument("--sha256", required=True, help="skrót z wydruku `vat-ue generuj`")
+    vat_ue_zloz_parser.add_argument("--zlozono", required=True, metavar="RRRR-MM-DD")
+    vat_ue_zloz_parser.add_argument("--identyfikator", default=None, help="numer z potwierdzenia, jeśli jest")
+    vat_ue_lista_parser = vat_ue_sub.add_parser("lista", help="informacje za okres i czy złożone")
+    vat_ue_lista_parser.add_argument("--okres", required=True, metavar="RRRR-MM")
+    vat_ue_posrednik_parser = vat_ue_sub.add_parser(
+        "posrednik",
+        help="oznacz WDT jako dostawę pośrednika w uproszczonej procedurze trójstronnej (P_Dd=2)",
+    )
+    vat_ue_posrednik_parser.add_argument("--faktura", required=True, type=int, metavar="ID")
+    vat_ue_posrednik_parser.add_argument("--stan", required=True, choices=["tak", "nie"])
+
     zlozenia_parser = subparsers.add_parser(
         "zlozenia",
         help="rejestr złożeń dokumentów do urzędów (ZUS, e-Deklaracje, CEIDG)",
@@ -13369,6 +13451,9 @@ def _uruchom(argv: list[str] | None = None) -> int:
         getattr(args, "faktury_polecenie", None) == "wezwanie-wystaw"
     ):
         return _polecenie_faktury_wezwanie_wystaw(args)
+
+    if args.polecenie == "vat-ue":
+        return _polecenie_vat_ue(args)
 
     if args.polecenie == "zlozenia":
         if getattr(args, "zlozenia_polecenie", None) == "dodaj":

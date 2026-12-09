@@ -44,6 +44,7 @@ IKONY_EKRANOW: dict[str, str] = {
     "jpk_kr_pd": "ksiega",
     "vat_jpk": "plik",
     "ile_odlozyc": "portfel",
+    "vat_ue": "plik",
     "rozliczenie_roczne": "kalendarz-ok",
     "kontrahenci": "ludzie",
     "rachunki_bankowe": "karta",

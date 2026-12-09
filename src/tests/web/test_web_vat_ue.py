@@ -1,0 +1,129 @@
+"""Ekran „VAT-UE” na stronie: okres i formularze, odmowy i skutek każdego zapisu.
+
+Dowody skutku czytają bazę po POST-cie (wiersz informacji, zlozenie_id, flaga
+pośrednika), a nie kod odpowiedzi. Plik XML nie jest wysyłany nigdzie: test
+nie dotyka sieci.
+
+MUTACJA-DOWOD: w `web/trasy/vat_ue.py::posrednik` usunięcie sprawdzenia
+`isdigit()` → czerwony `test_posrednik_bez_numeru_faktury_to_odmowa`; w
+`uslugi/vat_ue.py::ustaw_posrednika` zdjęcie zapisu `vat_ue_posrednik` →
+czerwony `test_posrednik_zapisuje_flage_na_wdt`.
+"""
+
+from __future__ import annotations
+
+import hashlib
+
+from eliczydlo.core import db
+from eliczydlo.rejestr_vat import model as rv
+from tests.web.mapa_pokrycia import pokrywa_mutacje
+from tests.web.pomocnicze import zaloguj
+
+TOKEN = "token-vat-ue-0123456789abcdef"
+
+
+def _wdt(conn, nr: int, *, data: str = "2026-09-15") -> int:
+    """Faktura WDT z numerem VAT UE nabywcy, zasilona rejestrem jak w produkcji."""
+    cur = conn.execute(
+        """
+        INSERT INTO faktura_sprzedazy (
+            numer, rok, nr_w_roku, data_wystawienia, data_sprzedazy,
+            sprzedawca_nip, nabywca_nip, nabywca_nazwa, nabywca_adres,
+            tryb_vat, netto, vat, brutto, status, nr_ksef,
+            nabywca_kod_kraju, nabywca_rodzaj_id, vat_ue_posrednik
+        ) VALUES (?, 2026, ?, ?, ?, '1122003017', '123456789', 'Kontrahent', 'ul. Testowa 1',
+                  'vat', '0', '0', '0', 'przyjeta', ?, 'DE', 'vat_ue', 0)
+        """,
+        (f"FV/2026/{nr}", nr, data, data, f"KSEF-{nr}"),
+    )
+    faktura_id = db.wymagany_lastrowid(cur)
+    conn.execute(
+        """
+        INSERT INTO pozycja_faktury_sprzedazy (
+            faktura_id, lp, nazwa, ilosc, jm, cena_netto, wartosc_netto,
+            stawka_vat, kwota_vat, wartosc_brutto
+        ) VALUES (?, 1, 'Usługa', '1', 'szt', '1000.00', '1000.00', '0 WDT', '0', '1000.00')
+        """,
+        (faktura_id,),
+    )
+    conn.commit()
+    rv.zasilanie_sprzedaz(conn, faktura_id)
+    return faktura_id
+
+
+def test_strona_vat_ue_pokazuje_okres_i_wszystkie_formularze(klient, konto, zegar):
+    zaloguj(klient, zegar)
+    odp = klient.get("/vat-ue?okres=2026-09")
+    assert odp.status_code == 200
+    assert "Informacje za 2026-09" in odp.text
+    assert 'action="/vat-ue/generuj"' in odp.text
+    assert 'action="/vat-ue/odnotuj"' in odp.text
+    assert 'action="/vat-ue/posrednik"' in odp.text
+
+
+@pokrywa_mutacje("zapisz_vat_ue")
+def test_generuj_bez_transakcji_nie_zapisuje_informacji(klient, konto, zegar, ustawienia, baza_ksiegowa):
+    csrf = zaloguj(klient, zegar)
+    odp = klient.post(
+        "/vat-ue/generuj",
+        data={"csrf": csrf, "token_operacji": TOKEN, "okres": "2026-09", "rodzaj": "VAT-UE"},
+    )
+    assert "informacja VAT-UE nie powstaje" in odp.text
+    liczba = baza_ksiegowa.execute("SELECT COUNT(*) FROM vat_ue_informacja").fetchone()[0]
+    assert liczba == 0, "odmowa nie może zostawić wiersza informacji"
+
+
+@pokrywa_mutacje("odnotuj_zlozenie_vat_ue")
+def test_odnotuj_zapisuje_zlozenie_i_wiaze_je_z_informacja(
+    klient, konto, zegar, ustawienia, baza_ksiegowa, tmp_path
+):
+    csrf = zaloguj(klient, zegar)
+    plik = tmp_path / "VAT-UE_2026-09.xml"
+    plik.write_bytes(b"<informacja/>")
+    sha = hashlib.sha256(plik.read_bytes()).hexdigest()
+    baza_ksiegowa.execute(
+        "INSERT INTO vat_ue_informacja (okres, rodzaj, sciezka_xml, sha256) VALUES ('2026-09', 'VAT-UE', ?, ?)",
+        (str(plik), sha),
+    )
+    baza_ksiegowa.commit()
+
+    klient.post(
+        "/vat-ue/odnotuj",
+        data={
+            "csrf": csrf,
+            "token_operacji": TOKEN,
+            "okres": "2026-09",
+            "sha256": sha,
+            "zlozono": "2026-10-05",
+            "identyfikator": "",
+        },
+    )
+
+    zlozenie_id = baza_ksiegowa.execute("SELECT zlozenie_id FROM vat_ue_informacja").fetchone()[0]
+    assert zlozenie_id is not None, "odnotowanie musi wiązać informację z wpisem rejestru złożeń"
+    assert baza_ksiegowa.execute("SELECT COUNT(*) FROM zlozenie WHERE id = ?", (zlozenie_id,)).fetchone()[0] == 1
+
+
+def test_posrednik_bez_numeru_faktury_to_odmowa(klient, konto, zegar):
+    csrf = zaloguj(klient, zegar)
+    odp = klient.post(
+        "/vat-ue/posrednik",
+        data={"csrf": csrf, "token_operacji": TOKEN, "faktura_id": "abc", "posrednik": "1"},
+    )
+    assert "Podaj numer id faktury" in odp.text
+
+
+@pokrywa_mutacje("ustaw_posrednika_vat_ue")
+def test_posrednik_zapisuje_flage_na_wdt(klient, konto, zegar, ustawienia, baza_ksiegowa):
+    csrf = zaloguj(klient, zegar)
+    faktura_id = _wdt(baza_ksiegowa, 1)
+
+    klient.post(
+        "/vat-ue/posrednik",
+        data={"csrf": csrf, "token_operacji": TOKEN, "faktura_id": str(faktura_id), "posrednik": "1"},
+    )
+
+    flaga = baza_ksiegowa.execute(
+        "SELECT vat_ue_posrednik FROM faktura_sprzedazy WHERE id = ?", (faktura_id,)
+    ).fetchone()[0]
+    assert flaga == 1

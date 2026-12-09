@@ -1,0 +1,83 @@
+"""Ekran „VAT-UE” w oknie: stan okresu z tego samego adaptera co strona i
+odmowa złego id faktury bez zapisu.
+
+MUTACJA-DOWOD: w `gui/screens/vat_ue.py::ustaw_posrednika` usunięcie sprawdzenia
+`isdigit()` → czerwony `test_posrednik_bez_numeru_faktury_nie_idzie_do_bazy`.
+"""
+
+from __future__ import annotations
+
+from datetime import date
+
+import pytest
+
+pytest.importorskip("PySide6", reason="test okna VAT-UE wymaga PySide6 (extras `gui`)")
+pytestmark = pytest.mark.gui
+
+from eliczydlo.core import db  # noqa: E402
+from eliczydlo.core.config import Konfiguracja  # noqa: E402
+from eliczydlo.gui.screens.vat_ue import _POL_STAN, EkranVatUe  # noqa: E402
+from eliczydlo.gui.watek_bazy import WatekBazy  # noqa: E402
+from tests.conftest import NIP_TESTOWY  # noqa: E402
+
+
+def _cfg(tmp_path) -> Konfiguracja:
+    return Konfiguracja(
+        katalog_glowny=tmp_path,
+        dane_surowe={
+            "baza": {"migracja_przy_starcie": True},
+            "harmonogram": {"system": "schtasks"},
+            "firma": {"nazwa": "Testowa Firma", "nip": NIP_TESTOWY},
+            "podatnik": {"imie": "Jan", "nazwisko": "Testowy"},
+            "dzialalnosc": {"data_rozpoczecia": date(2026, 7, 14)},
+            "sciezki": {"eksport": "eksport", "baza_danych": "test.db"},
+            "sekrety": {"zrodlo": "dpapi", "katalog": str(tmp_path / "sekrety-nieistniejace")},
+            "ksef": {"srodowisko_domyslne": "test"},
+            "podatki": {},
+            "jpk": {},
+            "backup": {"zrzuty_katalog_lokalny": "dane/backup", "cele": []},
+        },
+    )
+
+
+@pytest.fixture
+def watek_gotowy(qtbot, tmp_path, pomost_zadan):
+    cfg = _cfg(tmp_path)
+    sciezka_bazy = tmp_path / "test.db"
+
+    conn_setup = db.polacz(sciezka_bazy)
+    db.migruj(conn_setup)
+    conn_setup.close()
+
+    watek = WatekBazy(cfg, sciezka_bazy)
+    pomost_zadan.sledz(watek)
+    with qtbot.waitSignal(watek.gotowy, timeout=5000):
+        watek.start()
+    yield cfg, watek
+    watek.zatrzymaj()
+    watek.wait()
+
+
+def test_posrednik_bez_numeru_faktury_nie_idzie_do_bazy(qtbot, watek_gotowy):
+    cfg, watek = watek_gotowy
+    ekran = EkranVatUe(cfg, watek)
+    qtbot.addWidget(ekran)
+
+    ekran._faktura_id.setText("abc")
+    ekran.ustaw_posrednika()
+
+    assert "numer id faktury" in ekran._wynik.toPlainText()
+    assert ekran._przycisk_posrednik.isEnabled(), "odmowa nie może zostawić ekranu zajętego"
+
+
+def test_stan_okresu_bez_informacji_pokazuje_pusty_wynik_z_adaptera(qtbot, watek_gotowy, pomost_zadan):
+    cfg, watek = watek_gotowy
+    ekran = EkranVatUe(cfg, watek)
+    qtbot.addWidget(ekran)
+
+    ekran._okres.setText("2026-09")
+    with pomost_zadan.czekaj_na(qtbot, _POL_STAN, timeout=5000):
+        ekran.pokaz_stan()
+
+    assert ekran._tabela.rowCount() == 0
+    assert "nie wygenerowano jeszcze informacji" in ekran._wynik.toPlainText()

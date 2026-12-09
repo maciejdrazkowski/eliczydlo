@@ -230,6 +230,7 @@ from eliczydlo.uslugi import monitoring as uslugi_monitoring
 from eliczydlo.uslugi import ryczalt as uslugi_ryczalt
 from eliczydlo.uslugi import skrzynka as uslugi_skrzynka
 from eliczydlo.uslugi import straty as uslugi_straty
+from eliczydlo.uslugi import vat_ue as uslugi_vat_ue
 from eliczydlo.uslugi.ustawienia import DaneFirmy, WynikZapisu, ZmianaUstawienia
 
 
@@ -5284,6 +5285,107 @@ def odnotuj_zlozenie_dra_kedu(
         identyfikator=identyfikator,
         plik_zlozony=uslugi_zus.sciezka_pliku(cfg, okres),
         oczekiwany_sha256=oczekiwany_sha256,
+    )
+
+
+# --- VAT-UE i VAT-UEK (art. 100-101 ustawy o VAT) ---
+
+#: Zastrzeżenie na wydruku: program nie ma źródła WNT (Grupa2) i nie ujmuje
+#: WNT w JPK_V7M ani w KPiR, więc informacja go nie obejmuje.
+ZASTRZEZENIE_WNT_VAT_UE = (
+    "Informacja nie obejmuje WNT (Grupa2): program nie ewidencjonuje nabyć "
+    "wewnątrzwspólnotowych. Jeśli były, uzupełnij je w e-formularzu ręcznie."
+)
+
+
+def zapisz_vat_ue(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    okres: str,
+    rodzaj: str,
+    *,
+    kontekst: Kontekst,
+) -> uslugi_vat_ue.WynikInformacji:
+    """Informacja VAT-UE albo korekta VAT-UEK za `okres` ('RRRR-MM'): plik XML
+    w `20_BIEZACE/<rok>/vat-ue/`, walidacja XSD przed zapisem, wpis stanu w
+    bazie. Ta sama funkcja co CLI `vat-ue generuj`. Nic nie wysyła."""
+    return uslugi_vat_ue.generuj(cfg, conn, okres, rodzaj, kontekst=kontekst)
+
+
+def wydruk_kontrolny_vat_ue(wynik: uslugi_vat_ue.WynikInformacji) -> str:
+    """Wydruk kontrolny z kwotami, skrótem SHA-256 i instrukcją składania.
+    Ten sam tekst idzie na ekran CLI, do okna i na stronę."""
+    linie = [
+        f"{wynik.rodzaj} za {wynik.okres}",
+        f"Plik: {wynik.sciezka_xml}",
+        f"SHA-256: {wynik.sha256}",
+    ]
+    if wynik.rodzaj == "VAT-UE":
+        for (grupa, kraj, nr, flaga), kwota in wynik.stan:
+            linie.append(f"  {_opis_pozycji_vat_ue(grupa, kraj, nr, flaga)}: {kwota} zł")
+    else:
+        for (grupa, kraj, nr, flaga), byl, jest in wynik.zmiany:
+            linie.append(
+                f"  {_opis_pozycji_vat_ue(grupa, kraj, nr, flaga)}: BYŁO {byl} zł, JEST {jest} zł"
+            )
+    linie.extend(f"UWAGA: {o}" for o in wynik.ostrzezenia)
+    linie.append(f"UWAGA: {ZASTRZEZENIE_WNT_VAT_UE}")
+    linie.append(
+        "Składanie: e-formularz VAT-UE/VAT-UEK w e-Urzędzie Skarbowym albo e-formularzach MF. "
+        "Program niczego nie wysyła. Po złożeniu odnotuj: vat-ue zloz --okres "
+        f"{wynik.okres} --sha256 {wynik.sha256} --zlozono RRRR-MM-DD"
+    )
+    return "\n".join(linie)
+
+
+def _opis_pozycji_vat_ue(grupa: str, kraj: str, nr: str, flaga: int) -> str:
+    """Flaga ma znaczenie tylko przy WDT (1 zwykła, 2 pośrednik); przy usłudze jest zawsze 0."""
+    if grupa == "WDT":
+        return f"WDT {kraj} {nr} (flaga {flaga})"
+    return f"USL {kraj} {nr}"
+
+
+def odnotuj_zlozenie_vat_ue(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    okres: str,
+    sha256: str,
+    zlozono: str,
+    *,
+    kontekst: Kontekst,
+    identyfikator: str | None = None,
+) -> int:
+    """Odnotowanie złożenia wygenerowanej informacji (rejestr `zlozenie`, kanał
+    `inny`, zrodlo `recznie`). Skrót musi zgadzać się z plikiem na dysku, a
+    złożona informacja staje się stanem BYŁO dla korekty tego okresu."""
+    return uslugi_vat_ue.odnotuj(
+        conn,
+        kontekst=kontekst,
+        okres=okres,
+        sha256=sha256,
+        zlozono=zlozono,
+        identyfikator=identyfikator,
+    )
+
+
+def pobierz_informacje_vat_ue(
+    cfg: Konfiguracja, conn: sqlite3.Connection, okres: str, *, kontekst: Kontekst
+) -> tuple[uslugi_vat_ue.WpisInformacji, ...]:
+    """Wygenerowane informacje za okres i czy złożone. Tylko odczyt."""
+    return uslugi_vat_ue.stan(conn, okres)
+
+
+def ustaw_posrednika_vat_ue(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    faktura_id: int,
+    posrednik: bool,
+    *,
+    kontekst: Kontekst,
+) -> None:
+    """Flaga pośrednika w trójstronnej procedurze uproszczonej (P_Dd=2) na WDT."""
+    uslugi_vat_ue.ustaw_posrednika(
+        conn, kontekst=kontekst, faktura_id=faktura_id, posrednik=posrednik
     )
 
 

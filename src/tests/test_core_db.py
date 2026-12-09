@@ -102,6 +102,7 @@ def test_migruj_jest_idempotentny(conn: sqlite3.Connection):
         "0069_straty_z_lat",
         "0070_skladka_reczna_miesiaca",
         "0073_umowy_placowe",
+        "0078_vat_ue",
         "0080_plik_oczekujacy",
         "0081_zlozenie_kanal_jpk_v7k",
     ]

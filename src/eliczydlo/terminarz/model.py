@@ -142,6 +142,29 @@ REGULA_JPK_V7K_KWARTAL: tuple[int, str] = (
     "miesiąca następującego po kwartale",
 )
 
+#: (dzień miesiąca, opis) — VAT-UE, art. 100 ust. 3 ustawy o VAT: 25. dzień
+#: miesiąca NASTĘPUJĄCEGO po miesiącu powstania obowiązku. Dotyczy miesiąca,
+#: w którym były WDT albo usługi art. 28b na rzecz podatnika UE (program sprawdza
+#: to w `uslugi.vat_ue`, nie w katalogu). Termin liczy `termin_vat_ue`.
+REGULA_VAT_UE: tuple[int, str] = (
+    25,
+    "VAT-UE za poprzedni miesiąc (WDT, usługi art. 28b na rzecz podatnika UE)",
+)
+
+
+def termin_vat_ue(okres: str) -> Termin:
+    """Termin złożenia VAT-UE za `okres` ('RRRR-MM'): dzień `REGULA_VAT_UE`
+    miesiąca następującego, przesunięty na dzień roboczy tak jak pozostałe
+    terminy ustawowe (`przesun_na_dzien_roboczy`)."""
+    rok, miesiac = int(okres[:4]), int(okres[5:7])
+    rok_t, miesiac_t = _nastepny_miesiac(rok, miesiac)
+    ustawowa = date(rok_t, miesiac_t, REGULA_VAT_UE[0])
+    return Termin(
+        data=przesun_na_dzien_roboczy(ustawowa),
+        opis=REGULA_VAT_UE[1],
+        data_ustawowa=ustawowa,
+    )
+
 #: (data ustawowa, opis) — JPK_PKPiR za 2026 r.; termin toru podatkowej
 #: księgi przychodów i rozchodów.
 TERMIN_JPK_PKPIR_2026: tuple[date, str] = (

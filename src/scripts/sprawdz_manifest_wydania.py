@@ -38,9 +38,9 @@ Jeśli kiedyś pojawi się plik na dysku, który ŚWIADOMIE nie ma prawa trafić
 do koła, wyjątek dopisuje się tutaj po jednej, dosłownej ścieżce
 (`WYKLUCZENIA_JAWNE`) — nigdy jako wzorzec, z tego samego powodu co wyżej.
 
-Dziś lista ma osiem wpisów: siedem z ośmiu `README.md` pakietu
-i `web/static/README.md`. Rozstrzygnięcie i uzasadnienie każdego z ośmiu — po co, dlaczego
-akurat te siedem POZA kołem, a `core/schematy_xsd/README.md` W kole — stoi
+Dziś lista ma dziewięć wpisów: osiem z dziewięciu `README.md` pakietu
+i `web/static/README.md`. Rozstrzygnięcie i uzasadnienie każdego z nich — po co, dlaczego
+akurat te osiem POZA kołem, a `core/schematy_xsd/README.md` W kole — stoi
 w `pyproject.toml`, przy `[tool.setuptools.package-data]`; ten skrypt tylko
 odzwierciedla tę samą decyzję, żeby manifest nie kłamał czerwonym wynikiem
 o czymś, co jest już rozstrzygnięte świadomie.
@@ -73,10 +73,10 @@ KATALOGI_WYKLUCZONE = {"__pycache__"}
 #: dosłownej ścieżce względem `KATALOG_SRC` (czyli z prefiksem
 #: `eliczydlo/`), nigdy jako wzorzec (patrz docstring modułu). Uzasadnienie
 #: każdego wpisu: `pyproject.toml`, `[tool.setuptools.package-data]`
-# — siedem notatek architektonicznych dla programisty, bez
-#: czytelnika w zainstalowanym programie. Ósmy README pakietu
+# — osiem notatek architektonicznych dla programisty, bez
+#: czytelnika w zainstalowanym programie. Dziewiąty README pakietu
 #: (`core/schematy_xsd/README.md`) NIE jest tu wypisany, bo naprawdę wchodzi
-#: do koła — to jedyny z ośmiu, który dokumentuje czynność właściciela
+#: do koła — to jedyny z dziewięciu, który dokumentuje czynność właściciela
 #: (podstawienie nowszego schematu MF), nie tylko architekturę kodu.
 WYKLUCZENIA_JAWNE: set[str] = {
     "eliczydlo/bank/README.md",
@@ -86,6 +86,7 @@ WYKLUCZENIA_JAWNE: set[str] = {
     "eliczydlo/jpk/README.md",
     "eliczydlo/ksef/README.md",
     "eliczydlo/rejestr_vat/README.md",
+    "eliczydlo/vat_ue/README.md",
     # c strony: pochodzenie i skrót SHA-256 kopii htmx (dla dewelopera
     # aktualizującego plik), nie plik strony — patrz `pyproject.toml`,
     # wpisy `web/…` w `[tool.setuptools.package-data]`.

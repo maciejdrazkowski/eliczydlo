@@ -209,6 +209,7 @@ _DANE: tuple[str, ...] = (
     "eliczydlo.uslugi.ustawienia:DaneFirmy",
     "eliczydlo.uslugi.ustawienia:WynikZapisu",
     "eliczydlo.uslugi.ustawienia:ZmianaUstawienia",
+    "eliczydlo.uslugi.vat_ue:WynikInformacji",
     "eliczydlo.uslugi.zakupy_zagraniczne:WynikZakupuZagranicznego",
     "eliczydlo.uslugi.wezwania:PropozycjaWezwania",
     "eliczydlo.uslugi.wezwania:WynikWezwania",
@@ -260,6 +261,7 @@ _WYJATKI: tuple[tuple[str, str], ...] = (
     ("eliczydlo.bledy:OdpytywanieUPOError", "atrybuty"),
     ("eliczydlo.bledy:OknoError", "atrybuty"),
     ("eliczydlo.bledy:VatJpkError", "atrybuty"),
+    ("eliczydlo.bledy:VatUeError", "atrybuty"),
     ("eliczydlo.bledy:WynikNierozstrzygniety", "atrybuty"),
     ("eliczydlo.bledy:PodatkiError", "atrybuty"),
 

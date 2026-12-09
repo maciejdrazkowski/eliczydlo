@@ -118,6 +118,7 @@ from eliczydlo.uslugi import podatki as uslugi_podatki
 from eliczydlo.uslugi import rozliczenie as uslugi_rozliczenie
 from eliczydlo.uslugi import tpr as uslugi_tpr
 from eliczydlo.uslugi import umowy as uslugi_umowy
+from eliczydlo.uslugi import vat_ue as uslugi_vat_ue
 from eliczydlo.uslugi import zaleglosci as uslugi_zaleglosci
 from eliczydlo.uslugi import zus as uslugi_zus
 from eliczydlo.uslugi import zwolnienie_vat as uslugi_zwolnienie_vat
@@ -2218,6 +2219,44 @@ def _pozycje_srodkow_do_przyjecia(conn: sqlite3.Connection) -> tuple[PozycjaSkrz
     )
 
 
+def _poprzedni_okres(okres: str) -> str:
+    rok, miesiac = int(okres[:4]), int(okres[5:7])
+    rok, miesiac = (rok - 1, 12) if miesiac == 1 else (rok, miesiac - 1)
+    return f"{rok:04d}-{miesiac:02d}"
+
+
+def _pozycje_vat_ue(
+    conn: sqlite3.Connection, okres: str, dzisiaj: date
+) -> tuple[PozycjaSkrzynki, ...]:
+    """VAT-UE za miesiąc poprzedni: powstaje, gdy były WDT albo usługi art. 28b
+    na rzecz podatnika UE, a informacja nie jest odnotowana jako złożona.
+    Termin z terminarza (`terminarz.model.termin_vat_ue`), nie z tego modułu."""
+    za = _poprzedni_okres(okres)
+    if not uslugi_vat_ue.informacja_wymagana(conn, za) or uslugi_vat_ue.zlozona(conn, za):
+        return ()
+    termin = terminarz_model.termin_vat_ue(za).data
+    return (
+        PozycjaSkrzynki(
+            identyfikator=f"vat-ue:{za}",
+            kategoria="Do zatwierdzenia",
+            waga="Wysoki",
+            tytul=f"VAT-UE za {za} nie złożony",
+            zdanie=(
+                f"Za {za} są WDT albo usługi art. 28b na rzecz podatnika UE, a informacja "
+                "VAT-UE nie jest odnotowana jako złożona (art. 100 ust. 3 ustawy o VAT)."
+            ),
+            termin=termin,
+            termin_tekst=_termin_tekst(termin, dzisiaj),
+            zrodlo="VAT-UE",
+            cel_nawigacji="VAT i JPK",
+            naprawa=(
+                f"python -m eliczydlo vat-ue generuj --okres {za} --rodzaj VAT-UE; "
+                f"po złożeniu: python -m eliczydlo vat-ue zloz --okres {za} --sha256 <skrót>"
+            ),
+        ),
+    )
+
+
 def _pozycje_ulgi_90_dni(
     cfg: Konfiguracja, conn: sqlite3.Connection, dzisiaj: date
 ) -> tuple[PozycjaSkrzynki, ...]:
@@ -2630,6 +2669,7 @@ def skrzynka_pracy(
         ("Biała lista", lambda: _pozycje_bialej_listy(conn)),
         ("Zapłaty zakupów", lambda: _pozycje_zaplat_zakupow(conn, dzisiaj)),
         ("Środki trwałe", lambda: _pozycje_srodkow_do_przyjecia(conn)),
+        ("VAT-UE", lambda: _pozycje_vat_ue(conn, okres, dzisiaj)),
         ("Ulga 90 dni", lambda: _pozycje_ulgi_90_dni(cfg, conn, dzisiaj)),
         ("Próg skali", lambda: _pozycje_progu_skali(cfg, conn, dzisiaj)),
         ("Forma opodatkowania", lambda: _pozycje_formy_opodatkowania(cfg, conn, dzisiaj)),
