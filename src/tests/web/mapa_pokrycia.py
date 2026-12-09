@@ -149,6 +149,10 @@ MAPA: dict[str, Wpis] = {
     "zapisz_vat_ue": Wpis("vat_ue", "4"),
     "odnotuj_zlozenie_vat_ue": Wpis("vat_ue", "4"),
     "ustaw_posrednika_vat_ue": Wpis("vat_ue", "4"),
+    # --- etap 4: PIT-11 i danina (informacje od płatnika, wydruk daniny) ---
+    "zapisz_informacje_pit11": Wpis("pit11_danina", "4"),
+    "usun_informacje_pit11": Wpis("pit11_danina", "4"),
+    "zapisz_wydruk_danina_solidarnosciowa": Wpis("pit11_danina", "4"),
     # --- etap w3: bramka TESTOWA e-Deklaracji ---
     # Wysyłka ze strony idzie rodzajem `edeklaracje_wyslij_test_z_konfiguracji`: kwotę
     # autoryzującą czyta worker z config.toml [jpk], nie przechodzi przez żądanie ani kolejkę.

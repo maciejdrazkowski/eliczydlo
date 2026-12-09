@@ -16,7 +16,7 @@ from eliczydlo.core import db
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.kpir import model as kpir_model
 from eliczydlo.kpir import zamkniecie, zamkniecie_roku
-from eliczydlo.podatki import danina_solidarnosciowa, profil as podatki_profil, stawki
+from eliczydlo.podatki import danina_solidarnosciowa, pit37, profil as podatki_profil, stawki
 from eliczydlo.uslugi import podatki as uslugi_podatki
 from tests.conftest import zasiej_zbieg_tytulow
 
@@ -87,6 +87,21 @@ def _rok_2026_skala_gotowy(conn: sqlite3.Connection, *, przychod: str = "50000.0
     zamkniecie_roku.zapisz_remanent_koncowy(
         conn, rok=2026, data_spisu=date(2026, 12, 31), wartosc=Decimal("0")
     )
+    # Umowa o pracę obok działalności (zbieg 05 10 z fixture): bez PIT-11 danina odmawia.
+    pit37.zapisz(
+        conn,
+        rok=2026,
+        rodzaj_informacji="PIT-11",
+        platnik_nazwa="Pracodawca Testowy sp. z o.o.",
+        platnik_nip="5252248481",
+        zrodlo="stosunek_pracy",
+        przychod=Decimal("100000.00"),
+        koszty_uzyskania=Decimal("0.00"),
+        dochod=Decimal("100000.00"),
+        zaliczka=Decimal("11000.00"),
+        skladki_spoleczne=Decimal("10000.00"),
+        dzisiaj=date(2030, 1, 1),
+    )
 
 
 def test_pobierz_dane_danina_deleguje_do_modulu_domenowego(tmp_path, conn):
@@ -95,7 +110,8 @@ def test_pobierz_dane_danina_deleguje_do_modulu_domenowego(tmp_path, conn):
     dane = uslugi_podatki.pobierz_dane_danina_solidarnosciowa(_cfg(tmp_path), conn, 2026)
 
     assert isinstance(dane, danina_solidarnosciowa.DaninaSolidarnosciowa)
-    assert dane.podstawa_zrodlowa == Decimal("50000")
+    # 50 000 z działalności + (100 000 - 10 000) z PIT-11 = 140 000.
+    assert dane.podstawa_zrodlowa == Decimal("140000")
     assert dane.czy_nalezna is False
 
 
@@ -114,7 +130,8 @@ def test_zapisz_wydruk_danina_zapisuje_plik_gdy_nalezna(tmp_path, conn):
     assert sciezka.name == "2026-danina-solidarnosciowa.md"
     tresc = sciezka.read_text(encoding="utf-8")
     assert "NALEŻNA" in tresc
-    assert "12000.00" in tresc
+    # 1 300 000 + 90 000 = 1 390 000; nadwyżka 390 000 x 4% = 15 600 zł (bez reszty).
+    assert "15600 zł" in tresc
 
 
 def test_zapisz_wydruk_danina_zapisuje_plik_gdy_nie_nalezna(tmp_path, conn):

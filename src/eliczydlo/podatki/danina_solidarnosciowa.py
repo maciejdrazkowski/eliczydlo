@@ -1,96 +1,72 @@
-"""Danina solidarnościowa za rok podatkowy — art. 30h ustawy o PIT:
-4% nadwyżki podstawy ponad 1 000 000 zł, liczonej od SUMY dochodów
-opodatkowanych skalą (art. 27) i liniowo (art. 30c) razem w jednym roku.
+"""Danina solidarnościowa za rok podatkowy: art. 30h ustawy o PIT, 4% nadwyżki
+podstawy ponad 1 000 000 zł.
 
-## Zakres: katalog z art. 30h ust. 2
+## Podstawa: suma dwóch składników (art. 30h ust. 2)
 
-Podstawa daniny to nadwyżka ponad próg sumy dochodów z katalogu art. 30h
-ust. 2 ustawy o PIT: dochodu skali (art. 27 ust. 1, 9 i 9a), podatku
-liniowego (art. 30c), kapitałów pieniężnych (art. 30b), zagranicznej
-jednostki kontrolowanej (art. 30f) oraz od daniny za rok 2027 także IP Box
-(art. 30ca ust. 3). Program liczy z tego katalogu dwie kategorie: skalę i
-liniowy. Pozostałych nie prowadzi w żadnej ewidencji, więc są w tym
-obliczeniu NIEOBECNE, nie zaokrąglone do zera. Podatnik, który takie
-dochody miał, dostanie daninę ZANIŻONĄ. Ta luka jest nazwana w
-`formatuj_wydruk`, a nie przemilczona.
+Podstawę tworzy suma dochodów z katalogu art. 30h ust. 2:
 
-Od daniny za rok 2027 katalog i ust. 2a pochodzą z ustawy
-(Dz.U. 2026 poz. 1585, art. 1 pkt 14 lit. a i b; art. 4 ust. 1 pkt 4: po
-raz pierwszy do daniny z terminem zapłaty 2.05.2028). Do daniny za rok 2026
-obowiązuje ust. 2 z t.j. Dz.U. 2026 poz. 592. Program nie odlicza niczego
-spoza katalogu, więc ust. 2a nie zmienia jego wyniku. IP Box zmienia
-podstawę od daniny za 2027, a program go nie prowadzi. Straty z art. 9 program
-odlicza w PIT i uwzględnia w daninie zgodnie z sekcją niżej.
+- z działalności: skala (`pit36_roczny`, art. 27 ust. 1) albo liniowo
+  (`pit36l_roczny`, art. 30c). Forma działalności musi być jednolita przez
+  cały rok, bo oba moduły nie rozdzielają roku na dwie formy;
+- z umowy o pracę i innych źródeł skali: wpisy PIT-11, PIT-11A i PIT-40A
+  z `podatki.pit37`. Każdy wpis wchodzi jako dochód minus składki społeczne
+  z art. 26 ust. 1 pkt 2 (składki wpisuje płatnik w dokumencie).
 
-## Zakres: odliczenia od dochodu (art. 30h ust. 2 pkt 1; od daniny za rok 2027 lit. b i c)
+Sumę zaokrągla się RAZ, do pełnych złotych (art. 63 § 1 ustawy Ordynacja
+podatkowa). Porównuje się ją z progiem.
 
-Składki społeczne z art. 26 ust. 1 pkt 2 i 2a program NIE ewidencjonuje.
-Składki społeczne z działalności są w programie zerem (stała
-`SKLADKI_SPOLECZNE_Z_DZIALALNOSCI` w modułach stawek), bo program liczy
-zbieg tytułów z umową o pracę (kod 05 10). Pomniejszenia o składki
-społeczne nie ma więc w liczbie wyjściowej.
+Składnik z PIT-11 jest zawsze skalą, więc forma działalności go nie zmienia.
+Program nie rozdziela wpisów na źródła w podstawie: wszystkie idą do sumy.
 
-Składka zdrowotna z art. 30c ust. 2 pkt 2 odlicza się od dochodu
-liniowego, do limitu rocznego z rejestru reguł (14 100 zł za 2026,
-15 100 zł za 2027). To odliczenie robi `pit36l_roczny`. Program nie
-odlicza składki zdrowotnej od dochodu skali: art. 30c ust. 2 pkt 2 lit. a
-obejmuje składkę tylko z działalności opodatkowanej liniowo. Mówi o tym
-`formatuj_wydruk`.
+## Zakres: odliczenia od dochodu (art. 30h ust. 2 pkt 1)
 
-## Zakres: straty (art. 9), IP Box i ust. 2a
+Składki społeczne z art. 26 ust. 1 pkt 2 i 2a program przyjmuje jako zero,
+bo to prawda tylko przy zbiegu tytułów 05 10. Przy innym tytule ubezpieczenia
+program odmawia (`podatki.skladki_spoleczne`). Składka zdrowotna z art. 30c
+ust. 2 pkt 2 odlicza się od dochodu liniowego, do limitu rocznego z rejestru
+reguł; to odliczenie robi `pit36l_roczny`. Od dochodu skali program jej nie
+odlicza: art. 30c ust. 2 pkt 2 lit. a obejmuje tylko działalność opodatkowaną
+liniowo.
+
+## Zakres: straty (art. 9)
 
 Za rok 2026 strata z art. 9 NIE pomniejsza podstawy daniny: art. 30h ust. 2 w
-brzmieniu z Dz.U. 2026 poz. 592 wymienia tylko składki i kwoty z art. 30f ust. 5.
-Program liczy więc podstawę PRZED odliczeniem straty
+brzmieniu z Dz.U. 2026 poz. 592 wymienia tylko składki i kwoty z art. 30f
+ust. 5. Program liczy więc podstawę PRZED odliczeniem straty
 (`podstawa_przed_strata` w PIT-36 i PIT-36L). Od daniny za rok 2027 strata
 pomniejsza podstawę (art. 30h ust. 2 pkt 1 lit. a w brzmieniu z Dz.U. 2026
-poz. 1585, po raz pierwszy do daniny z terminem zapłaty 2.05.2028); wtedy
-podstawą jest `podstawa_opodatkowania` z PIT. Ust. 2a zamyka katalog
-pomniejszeń: poza wymienionymi w ust. 2 nie pomniejsza się niczego.
+poz. 1585, po raz pierwszy do daniny z terminem zapłaty 2.05.2028); wtedy od
+dochodu z działalności odejmuje się `strata_odliczona` z PIT — kwotę już
+sprawdzoną przez `straty.odliczone_w_roku`: wobec ksiąg, limitów i dochodu
+roku. Dochodu z kapitałów pieniężnych (art. 30b), z zagranicznej jednostki
+kontrolowanej (art. 30f) i od daniny za rok 2027 z IP Box (art. 30ca ust. 3)
+program nie prowadzi, więc są w obliczeniu nieobecne — patrz zastrzeżenia.
 
-IP Box (art. 30ca ust. 3) wchodzi do podstawy od daniny za rok 2027.
-Program nie prowadzi IP Box, więc ten dochód jest w obliczeniu nieobecny.
+## Odmowy (kolejność, ta sama co w `pit36_roczny`/`pit36l_roczny`)
 
-## Rok o mieszanej formie — ZAŁOŻENIE Z TERMINEM WAŻNOŚCI
+1. Moduł stawek dla roku (`podatki.brak_stawek_dla_roku`).
+2. Kompletny rok (`kpir.rok_niekompletny`).
+3. Jednolita forma działalności (`podatki.rok_o_formie_niejednolitej`).
+4. Wpisy PIT-11 (`podatki.pit11_dochod_ujemny`,
+   `podatki.brak_pit11_umowa_o_prace`): przy zbiegu tytułów w roku musi
+   być PIT-11 z umowy o pracę, a strata w PIT-11 nie ma miejsca w podstawie.
+5. Próg i stawka w `rejestr_regul` (`podatki.brak_reguly`).
 
-Reguła odmowy roku niejednolitego ISTNIEJE JUŻ w dwóch miejscach —
-`podatki.skladka_roczna.wylicz` (/, dla składki) i `podatki.
-pit36_roczny.wylicz` (dla PIT-36) — obie liczą dziś wyłącznie dla
-roku o JEDNEJ formie przez cały okres, bo forma na miesiąc jest
-rozstrzygalna, ale zeznanie roczne opisuje CAŁY rok jednym formularzem, a
-rok mieszany wymagałby złożenia dwóch (albo trzech) deklaracji, których
-ten silnik nie umie rozdzielić. Ten moduł NIE PISZE TRZECIEJ reguły —
-woła `podatki.pit36_roczny.formy_wystepujace_w_roku` (publiczna od 
-właśnie z tego powodu) i akceptuje dokładnie dwa wyniki: rok czysto
-'skala' albo czysto 'liniowy'.
+Program nie zgaduje: brak danych to odmowa, nie zero.
 
-Danina solidarnościowa jest z definicji przepisu SUMĄ dochodu skali i
-liniowego (art. 30h ust. 2) — inaczej niż PIT-36/PIT-36L/
-składka roczna, którym mieszana forma wystarczy odrzucić raz na zawsze.
-DOPÓKI program wymusza jedną formę na rok (patrz `podatki.profil` —
-BAZA nawet nie ma dziś sposobu zapisania dwóch równoległych profili),
-"suma" i "podstawa z jedynej obowiązującej formy" są tym samym liczbowo,
-więc `wylicz` niżej dziś wybiera JEDEN `podstawa_opodatkowania`
-(z `pit36_roczny` albo z `pit36l_roczny`), nie sumuje dwóch.
+## Składnik PIT-11 i PIT-36
 
-TO ZAŁOŻENIE MA TERMIN WAŻNOŚCI. W dniu, w którym rok mieszany stanie
-się policzalny — ktoś zbuduje w `pit36_roczny`/`pit36l_roczny` rozdział
-roku na fragment 'skala' i fragment 'liniowy' zamiast dzisiejszej odmowy
-— TEN MODUŁ jest miejscem, które ma przestać odmawiać i zacząć SUMOWAĆ
-`podstawa_opodatkowania` obu fragmentów, zamiast wybierać jeden. Nie ma
-dziś nic do zsumowania: drugi składnik ZAWSZE jest odmową (`RokOFormie
-NiejednolitejError`), nie zerem — sumowanie z zerem zamiast z odmową
-byłoby dokładnie tym cichym zaniżeniem, przed którym ostrzega `kpir.
-zamkniecie_roku.waliduj_kompletnosc_roku` gdzie indziej w tym pakiecie.
-Ktokolwiek naprawi mieszany rok w `pit36_roczny`/`pit36l_roczny`, MUSI
-wrócić tutaj i zmienić `wylicz` niżej — inaczej ta funkcja zacznie
-cicho liczyć daninę od POŁOWY prawdziwego dochodu, dla podatników,
-których dotyczy to najbardziej (ci ponad progiem miliona złotych).
+Dochód z DZIAŁALNOŚCI bierze się z `pit36_roczny.dochod_dzialalnosci` (skala)
+albo `pit36l_roczny.dochod_po_odliczeniu` (liniowy), przed zaokrągleniem.
+Dochód Z PRACY bierze się z `pit37.skladnik_skali`, tego samego miejsca, z
+którego czyta `pit36_roczny.wylicz`. Danina nie ma własnej sumy PIT-11, więc
+nie ma co zsumować dwa razy. Test `test_pit36_roczny_nie_liczy_pracy_podwojnie`
+pilnuje, że PIT-36 dodaje PIT-11 dokładnie raz.
 
-`podatki` jest czystym konsumentem — ten moduł woła
-WYŁĄCZNIE funkcje odczytowe `kpir.zamkniecie_roku`, `podatki.pit36_roczny`
-i `podatki.pit36l_roczny`, nigdy nie księguje ani nie zamyka niczego
-samodzielnie."""
+Moduł czyta tylko: `kpir.zamkniecie_roku`, `podatki.pit36_roczny`,
+`podatki.pit36l_roczny`, `podatki.pit37`, `podatki.rejestr_regul`,
+`podatki.stawki`. Niczego nie księguje.
+"""
 
 from __future__ import annotations
 
@@ -101,9 +77,10 @@ from decimal import ROUND_HALF_UP, Decimal
 
 from eliczydlo.bledy import PodatkiError
 from eliczydlo.kpir import zamkniecie_roku as kpir_zamkniecie_roku
-from eliczydlo.podatki import pit36_roczny, pit36l_roczny, rejestr_regul, stawki
+from eliczydlo.podatki import pit36_roczny, pit36l_roczny, pit37, rejestr_regul, stawki
 
 _GROSZ = Decimal("0.01")
+_ZLOTY = Decimal("1")
 
 __all__ = ["PodatkiError", "DaninaSolidarnosciowa", "wylicz", "formatuj_wydruk"]
 
@@ -111,28 +88,30 @@ __all__ = ["PodatkiError", "DaninaSolidarnosciowa", "wylicz", "formatuj_wydruk"]
 @dataclass(frozen=True)
 class DaninaSolidarnosciowa:
     rok: int
-    #: Forma jednolita całego roku, tak jak rozstrzygnięta przez
-    #: `pit36_roczny.formy_wystepujace_w_roku` — 'skala' albo 'liniowy'.
+    #: Forma opodatkowania DZIAŁALNOŚCI roku: 'skala' albo 'liniowy'.
     forma: str
-    #: Podstawa z `DaneRoczneP36`/`DaneRoczneP36L` tej formy: przed odliczeniem
-    #: straty za rok 2026, po odliczeniu od 2027 (`_podstawa_daniny`). Forma —
-    #: patrz "Rok o mieszanej formie" w docstringu modułu dla uzasadnienia, dlaczego
-    #: to dziś jest CAŁA suma kategorii, które program prowadzi (skala i liniowy),
-    #: nie jeden z dwóch składników.
+    #: Dochód z działalności PRZED zaokrągleniem, nie mniej niż zero:
+    #: `dochod_dzialalnosci` z PIT-36 (skala) albo `dochod_po_odliczeniu` z
+    #: PIT-36L (liniowy, po składce zdrowotnej). Od daniny za rok 2027 PO
+    #: odliczeniu straty z lat ubiegłych (art. 30h ust. 2 pkt 1 lit. a).
+    podstawa_dzialalnosci: Decimal
+    #: Suma (dochód minus składki społeczne) wpisów PIT-11, PIT-11A i PIT-40A
+    #: za rok. Grosze, bez zaokrąglania.
+    podstawa_pit11: Decimal
+    #: Suma obu składników zaokrąglona RAZ do pełnych złotych. Ją porównuje
+    #: się z progiem. Za rok 2026 przed odliczeniem straty, od 2027 po.
     podstawa_zrodlowa: Decimal
     prog: Decimal
     stawka: Decimal
-    #: `max(podstawa_zrodlowa - prog, 0)` — zero, gdy podstawa nie
-    #: przekracza progu. To jest NORMALNY, oczekiwany wynik dla
-    #: jednoosobowej działalności, nie przypadek brzegowy.
+    #: `max(podstawa_zrodlowa - prog, 0)`. Zero, gdy podstawa nie przekracza
+    #: progu: NORMALNY wynik dla jednoosobowej działalności bez umowy.
     nadwyzka: Decimal
     danina_nalezna: Decimal
 
     @property
     def czy_nalezna(self) -> bool:
-        """`False` jest tu PRAWDZIWĄ ODPOWIEDZIĄ, nie ciszą — patrz
-        `formatuj_wydruk`, który mówi to wprost, z progiem i podstawą,
-        zamiast pokazać samo „0,00 zł" nie do odróżnienia od błędu."""
+        """Prawda tylko przy kwocie > 0. Stan „nie należy się" jest wynikiem,
+        nie brakiem, więc nie jest mylony z błędem wyliczenia."""
         return self.danina_nalezna > 0
 
 
@@ -143,39 +122,9 @@ class DaninaSolidarnosciowa:
 ROK_PIERWSZEJ_DANINY_ZE_STRATA = 2027
 
 
-def _podstawa_daniny(
-    pit: pit36_roczny.DaneRoczneP36 | pit36l_roczny.DaneRoczneP36L, rok: int
-) -> Decimal:
-    """Podstawa daniny z rocznego rozliczenia. Za rok przed
-    `ROK_PIERWSZEJ_DANINY_ZE_STRATA` to dochód PRZED odliczeniem straty z
-    art. 9 (art. 30h ust. 2 w brzmieniu z Dz.U. 2026 poz. 592 nie wymienia
-    straty). Od tego roku to podstawa PO odliczeniu straty."""
-    if rok < ROK_PIERWSZEJ_DANINY_ZE_STRATA:
-        return pit.podstawa_przed_strata
-    return pit.podstawa_opodatkowania
-
-
 def wylicz(conn: sqlite3.Connection, rok: int) -> DaninaSolidarnosciowa:
-    """Liczy daninę solidarnościową za `rok`. Kolejność odmów TA SAMA co
-    w `pit36_roczny.wylicz`/`pit36l_roczny.wylicz` (/):
-
-    1. modułu stawek dla `rok` (`podatki.stawki.pobierz_modul_stawek`,
-       rozstrzygane PRZED czymkolwiek innym);
-    2. KOMPLETNEGO roku (`kpir_zamkniecie_roku.waliduj_kompletnosc_roku`
-       — oba remanenty I każdy miesiąc formalnie zamknięty);
-    3. jednolitej formy 'skala' ALBO 'liniowy' przez cały rok
-       (`podatki.rok_o_formie_niejednolitej` inaczej — patrz docstring modułu,
-       sekcja "Rok o mieszanej formie");
-    4. progu i stawki w `rejestr_regul` dla `rok` (`podatki.brak_reguly`
-       inaczej, propagowany bez przechwycenia — ten sam wzorzec co
-       braki stawek: program odmawia zamiast zgadywać kwotę).
-
-    Delegowanie do `pit36_roczny.wylicz`/`pit36l_roczny.wylicz` PO
-    ustaleniu formy (nie odwrotnie — próba/przechwycenie w drugą stronę
-    nie zadziała: `pit36l_roczny.wylicz` NIE sprawdza dziś formy wcale,
-    więc "sukces" tamtej funkcji nie dowodzi, że rok jest czysto
-    liniowy — zgłoszone osobno, nie naprawiane tutaj).
-    """
+    """Liczy daninę solidarnościową za `rok`. Kolejność odmów w docstringu
+    modułu, sekcja „Odmowy”."""
     stawki.pobierz_modul_stawek(rok)
     kpir_zamkniecie_roku.waliduj_kompletnosc_roku(conn, rok)
 
@@ -184,52 +133,56 @@ def wylicz(conn: sqlite3.Connection, rok: int) -> DaninaSolidarnosciowa:
     if formy == {"skala"}:
         forma = "skala"
         pit = pit36_roczny.wylicz(conn, rok)
+        podstawa_dzialalnosci = pit.dochod_dzialalnosci
     elif formy == {"liniowy"}:
         forma = "liniowy"
         pit = pit36l_roczny.wylicz(conn, rok)
+        podstawa_dzialalnosci = pit.dochod_po_odliczeniu
     else:
         raise PodatkiError(
-            f"Rok {rok} obejmuje formę/formy opodatkowania {sorted(formy)!r} — "
-            "danina solidarnościowa (art. 30h ustawy o PIT) sumuje dochód "
-            "skali i liniowego RAZEM, ale ten silnik dziś liczy sumę wyłącznie "
-            "dla roku o JEDNEJ formie przez cały okres (patrz docstring modułu, "
-            "sekcja \"Rok o mieszanej formie\" — to samo ograniczenie co "
-            "`pit36_roczny`/`pit36l_roczny`/`skladka_roczna`, nie nowe).", kod="podatki.rok_o_formie_niejednolitej"
+            f"Rok {rok} obejmuje formę/formy działalności {sorted(formy)!r}. Danina "
+            "sumuje dochód z działalności z dochodem z PIT-11, a dochód z działalności "
+            "w roku o dwóch formach nie jest jeszcze rozdzielany (to samo ograniczenie "
+            "co `pit36_roczny`/`pit36l_roczny`/`skladka_roczna`).",
+            kod="podatki.rok_o_formie_niejednolitej",
         )
+    # Składnik z PIT-11 (ten sam, z którego czyta PIT-36 skali). Odmowy o stracie
+    # i o brakującym PIT-11 przy zbiegu tytułów rozstrzyga `pit37.skladnik_skali`.
+    podstawa_pit11 = pit37.skladnik_skali(conn, rok).podstawa
 
-    podstawa_zrodlowa = _podstawa_daniny(pit, rok)
-
-    # Dzień odczytu progu/stawki — 1 grudnia `rok`, TEN SAM dzień, na
-    # który `pit36_roczny.wylicz`/`pit36l_roczny.wylicz` czytają progi
-    # skali/stawkę liniową (patrz ich docstringi) — inny dzień odczytu
-    # dałby dwie różne wersje tych samych przepisów w jednym rozliczeniu,
-    # gdyby akurat na przełomie roku obowiązywała zmiana progu daniny.
+    # Strata z lat ubiegłych pomniejsza podstawę dopiero od daniny za 2027
+    # (art. 30h ust. 2 pkt 1 lit. a w brzmieniu z Dz.U. 2026 poz. 1585); za 2026
+    # podstawa jest przed odliczeniem straty, nawet gdy PIT ją odliczył. Kwota
+    # jest sprawdzona przez `straty.odliczone_w_roku` wobec ksiąg, limitów i
+    # dochodu roku. Odjęcie dodatkowo obniża się do zera: na liniowym odliczenie
+    # składki zdrowotnej idzie przed stratą, więc suma obu odliczeń jest
+    # ograniczona tak samo jak w `podstawa_zaliczki` (nie poniżej zera).
+    if rok >= ROK_PIERWSZEJ_DANINY_ZE_STRATA:
+        podstawa_dzialalnosci = max(podstawa_dzialalnosci - pit.strata_odliczona, Decimal("0"))
+    # Dzień odczytu progu i stawki: 1 grudnia `rok`, ten sam co w
+    # `pit36_roczny`/`pit36l_roczny`, żeby nie mieszać dwóch wersji przepisów.
     dzien_odczytu_progow = date(rok, 12, 1)
     prog = rejestr_regul.wartosc(rejestr_regul.PIT_DANINA_SOLIDARNOSCIOWA_PROG, dzien_odczytu_progow)
     stawka_daniny = rejestr_regul.wartosc(
         rejestr_regul.PIT_DANINA_SOLIDARNOSCIOWA_STAWKA, dzien_odczytu_progow
     )
 
+    # Jedno zaokrąglenie sumy do pełnych złotych (art. 63 § 1 Ordynacji).
+    # Zaokrąglanie składników osobno dałoby inny wynik przy groszach z PIT-11.
+    podstawa_zrodlowa = (podstawa_dzialalnosci + podstawa_pit11).quantize(
+        _ZLOTY, rounding=ROUND_HALF_UP
+    )
     nadwyzka = max(podstawa_zrodlowa - prog, Decimal("0"))
-    # UWAGA: ROUND_HALF_UP tutaj nie ma dziś NIC do rozstrzygania.
-    # `podstawa_zrodlowa` pochodzi WYŁĄCZNIE z `pit36_roczny.wylicz` albo
-    # `pit36l_roczny.wylicz` (patrz wyżej) — OBIE już kwantują swoją
-    # `podstawa_opodatkowania` do pełnych złotych (_ZLOTY), zanim ten moduł
-    # ją zobaczy. `prog` jest też całkowity, więc `nadwyzka` jest zawsze
-    # całkowitą liczbą złotych, a stawka 4% ma dokładnie dwa miejsca po
-    # przecinku — całkowita * 0,04 nigdy nie wytwarza trzeciej cyfry po
-    # przecinku, więc quantize niżej jest dziś operacją tożsamościową,
-    # niezależną od trybu (pilnuje tego test w
-    # test_podatki_danina_solidarnosciowa.py). Jeśli ktoś
-    # kiedyś zmieni `pit36_roczny`/`pit36l_roczny` tak, żeby przepuszczały
-    # grosze zamiast zaokrąglać do złotych PRZED zwróceniem, to zdanie
-    # przestanie być prawdziwe — uśpiona decyzja o zaokrągleniu tu się
-    # obudzi i będzie potrzebować własnego testu na połówce.
-    danina_nalezna = (nadwyzka * stawka_daniny).quantize(_GROSZ, rounding=ROUND_HALF_UP)
+    # Kwota daniny też do pełnych złotych: art. 63 § 1 Ordynacji podatkowej stosowany
+    # do daniny odpowiednio przez art. 30i ust. 1 ustawy o PIT („kwoty podatków”). Liczba
+    # w DSF-1 i wpłacie to pełne złote, więc grosze z 4% nie wychodzą poza program.
+    danina_nalezna = (nadwyzka * stawka_daniny).quantize(_ZLOTY, rounding=ROUND_HALF_UP)
 
     return DaninaSolidarnosciowa(
         rok=rok,
         forma=forma,
+        podstawa_dzialalnosci=podstawa_dzialalnosci,
+        podstawa_pit11=podstawa_pit11,
         podstawa_zrodlowa=podstawa_zrodlowa,
         prog=prog,
         stawka=stawka_daniny,
@@ -238,53 +191,90 @@ def wylicz(conn: sqlite3.Connection, rok: int) -> DaninaSolidarnosciowa:
     )
 
 
+def _grosze(kwota: Decimal) -> str:
+    return str(kwota.quantize(_GROSZ))
+
+
+def rozstrzygniecie(dane: DaninaSolidarnosciowa) -> str:
+    """Jedno zdanie wyniku, to samo w wydruku, oknie i na stronie. Stan „nie
+    należy się” jest wynikiem, nie brakiem, więc mówi wprost, czego dotyczy."""
+    if dane.czy_nalezna:
+        return f"Danina należna: {dane.danina_nalezna} zł."
+    return "Danina się nie należy: podstawa nie przekracza progu."
+
+
+def zastrzezenia(dane: DaninaSolidarnosciowa) -> tuple[str, ...]:
+    """Czego liczba daniny NIE obejmuje. Ta sama lista na wydruku, w oknie i na
+    stronie: to zastrzeżenie dotyczy też wyniku „nie należy się”, bo dochody
+    spoza programu mogą przesunąć podstawę ponad próg."""
+    if dane.rok >= ROK_PIERWSZEJ_DANINY_ZE_STRATA:
+        strata_punkt = (
+            "Straty z art. 9 odliczone w roku pomniejszają podstawę daniny (art. 30h "
+            "ust. 2 pkt 1 lit. a w brzmieniu z Dz.U. 2026 poz. 1585). Program odlicza "
+            "je z ewidencji strat tak samo jak PIT-36 albo PIT-36L."
+        )
+    else:
+        strata_punkt = (
+            f"Straty z art. 9 za rok {dane.rok} NIE pomniejszają podstawy daniny "
+            "(art. 30h ust. 2 w brzmieniu z Dz.U. 2026 poz. 592 ich nie wymienia). "
+            "Podstawa jest więc PRZED odliczeniem straty, nawet gdy PIT-36 albo "
+            "PIT-36L odlicza stratę z lat ubiegłych."
+        )
+    pozycje: list[str] = [
+        "Dochód z kapitałów pieniężnych (art. 30b), z zagranicznej jednostki "
+        "kontrolowanej (art. 30f) i, od daniny za rok 2027, z IP Box (art. 30ca ust. 3). "
+        "Program nie prowadzi ewidencji tych dochodów. Kwota jest przez to ZANIŻONA, "
+        "jeżeli podatnik takie dochody miał.",
+        strata_punkt,
+        "Składki społeczne z działalności (art. 26 ust. 1 pkt 2 i 2a). Program przyjmuje je "
+        "jako zero, bo przy zbiegu tytułów z umową o pracę ich nie ma. Przy innym tytule "
+        "ubezpieczenia program odmawia obliczenia i nie podaje kwoty.",
+        "Wspólne rozliczenie z małżonkiem i samotne wychowywanie dziecka (art. 27 ust. 9 "
+        "i 9a) zmienia podstawę daniny, jeżeli dotyczy podatnika. Program nie ma tych danych "
+        "i nie wie, czy ten przypadek zachodzi.",
+        "Wpisy PIT-40A (roczne obliczenie podatku organu rentowego) są dodawane do sumy "
+        "tak jak PIT-11 i PIT-11A. Program nie sprawdza, czy ten sam przychód nie jest "
+        "w dwóch dokumentach. Przed złożeniem zeznania porównaj wpisy z dokumentami płatnika.",
+    ]
+    return tuple(pozycje)
+
+
 def formatuj_wydruk(dane: DaninaSolidarnosciowa) -> str:
-    """Wydruk czytelny dla człowieka — dane do PRZEPISANIA do deklaracji
-    DSF-1 w e-Deklaracje/e-US (program NIE wysyła deklaracji samodzielnie
-    — ten sam zastrzeżony wzorzec co `pit36_roczny.formatuj_wydruk`).
-
-    Stan „nie należy się" jest NORMALNYM, oczekiwanym wynikiem dla
-    jednoosobowej działalności (patrz `DaninaSolidarnosciowa.czy_nalezna`)
-    — wydruk mówi to WPROST, z progiem i policzoną podstawą, zamiast
-    ciszy nie do odróżnienia od błędu wyliczenia."""
+    """Wydruk czytelny dla człowieka. Dane do PRZEPISANIA do deklaracji
+    DSF-1 w e-Deklaracje/e-US. Program NIE wysyła deklaracji samodzielnie."""
     forma_nazwa = "skala podatkowa" if dane.forma == "skala" else "podatek liniowy"
-    if dane.rok < ROK_PIERWSZEJ_DANINY_ZE_STRATA:
-        opis_podstawy = "przed odliczeniem straty z art. 9"
-        zdanie_o_stracie = (
-            f"Straty z art. 9 za rok {dane.rok} NIE pomniejszają podstawy daniny (art. 30h ust. 2 "
-            "w brzmieniu z Dz.U. 2026 poz. 592 ich nie wymienia). Podstawa jest więc PRZED odliczeniem "
-            "straty, nawet gdy PIT-36 albo PIT-36L odlicza stratę z lat ubiegłych."
-        )
-    else:
-        opis_podstawy = "po odliczeniu straty z art. 9"
-        zdanie_o_stracie = (
-            "Straty z art. 9 odliczone w roku pomniejszają podstawę daniny (art. 30h ust. 2 pkt 1 lit. a "
-            "w brzmieniu z Dz.U. 2026 poz. 1585). Program odlicza je z tej samej podstawy co PIT."
-        )
+    suma = dane.podstawa_dzialalnosci + dane.podstawa_pit11
+    pit36 = "PIT-36" if dane.forma == "skala" else "PIT-36L"
 
-    if not dane.czy_nalezna:
-        werdykt = (
-            f"## Danina solidarnościowa NIE JEST należna za rok {dane.rok}\n\n"
-            f"Podstawa obliczenia daniny ({dane.podstawa_zrodlowa} zł, dochód "
-            f"opodatkowany wg {forma_nazwa}) NIE PRZEKRACZA progu "
-            f"{dane.prog} zł (art. 30h ust. 2 ustawy o PIT) — nadwyżka wynosi "
-            "0,00 zł, więc danina wynosi 0,00 zł. Wynik liczy się z danych "
-            "programu (dochód z działalności); dochodu z umowy o pracę i innych "
-            "pozycji z zastrzeżeń niżej program nie zna."
-        )
-    else:
+    if dane.czy_nalezna:
         werdykt = (
             f"## Danina solidarnościowa NALEŻNA za rok {dane.rok}: "
             f"**{dane.danina_nalezna} zł**\n\n"
             f"Podstawa {dane.podstawa_zrodlowa} zł przekracza próg {dane.prog} zł "
-            f"o {dane.nadwyzka} zł (dochód opodatkowany wg {forma_nazwa}); "
-            f"{dane.danina_nalezna} zł = {dane.nadwyzka} zł × {dane.stawka * 100}%."
+            f"o {dane.nadwyzka} zł (dochód z działalności i z PIT-11, łącznie); "
+            f"{dane.danina_nalezna} zł = {dane.nadwyzka} zł × {dane.stawka * 100}%, "
+            "zaokrąglone do pełnych złotych (art. 63 § 1 Ordynacji podatkowej)."
         )
+    else:
+        werdykt = (
+            f"## Danina solidarnościowa NIE JEST należna za rok {dane.rok}\n\n"
+            f"Podstawa obliczenia daniny ({dane.podstawa_zrodlowa} zł) NIE PRZEKRACZA "
+            f"progu {dane.prog} zł (art. 30h ust. 2 ustawy o PIT), więc nadwyżka wynosi "
+            "0 zł i danina wynosi 0 zł. Podstawa to dochód z działalności "
+            "i z umowy o pracę (PIT-11), obie części w tabeli niżej."
+        )
+
+    zastrzezenia_tekst = "\n".join(f"- {punkt}" for punkt in zastrzezenia(dane))
+    skladka_liniowy = (
+        "\nNa liniowym odlicza się składkę zdrowotną do limitu rocznego (art. 30c ust. 2 pkt 2). "
+        "Składka zdrowotna na skali: program jej nie odlicza od podstawy daniny, bo art. 30c "
+        "ust. 2 pkt 2 lit. a obejmuje składkę tylko z działalności opodatkowaną liniowo.\n"
+    )
 
     return f"""# Danina solidarnościowa za rok {dane.rok} (art. 30h ustawy o PIT)
 
 Dokument roboczy wygenerowany programem. Program NIE wysyła deklaracji
-DSF-1 do urzędu — poniższe dane służą do ręcznego przepisania.
+DSF-1 do urzędu. Poniższe dane służą do ręcznego przepisania.
 
 {werdykt}
 
@@ -292,39 +282,20 @@ DSF-1 do urzędu — poniższe dane służą do ręcznego przepisania.
 
 | Pozycja | Kwota |
 |---|---|
-| Forma opodatkowania roku | {forma_nazwa} |
-| Podstawa obliczenia (z rozliczenia rocznego {"PIT-36" if dane.forma == "skala" else "PIT-36L"}, {opis_podstawy}) | {dane.podstawa_zrodlowa} zł |
+| Forma opodatkowania działalności | {forma_nazwa} |
+| Dochód z działalności przed zaokrągleniem ({pit36}) | {_grosze(dane.podstawa_dzialalnosci)} zł |
+| Dochód z PIT-11 po odliczeniu składek społecznych (art. 26 ust. 1 pkt 2) | {_grosze(dane.podstawa_pit11)} zł |
+| Suma przed zaokrągleniem | {_grosze(suma)} zł |
+| Podstawa obliczenia (suma zaokrąglona do pełnych złotych, art. 63 § 1 Ordynacji) | {dane.podstawa_zrodlowa} zł |
 | Próg (art. 30h ust. 2) | {dane.prog} zł |
 | Nadwyżka ponad próg | {dane.nadwyzka} zł |
 | Stawka (art. 30h ust. 1) | {dane.stawka * 100}% |
-| **Danina należna** | **{dane.danina_nalezna} zł** |
+| **Danina należna (do pełnych złotych)** | **{dane.danina_nalezna} zł** |
 
-## Zastrzeżenia — czego ta liczba NIE obejmuje
+## Zastrzeżenia: czego ta liczba NIE obejmuje
 
-Podstawa to dochód ze skali albo z podatku liniowego. Na liniowym odlicza
-się składkę zdrowotną do limitu rocznego (art. 30c ust. 2 pkt 2). Poza tym
-program NIE ujmuje poniższego:
-
-- Dochodu z kapitałów pieniężnych (art. 30b), z zagranicznej jednostki
-  kontrolowanej (art. 30f) i, od daniny za rok 2027, z IP Box
-  (art. 30ca ust. 3). Program nie prowadzi ewidencji tych dochodów. Kwota jest przez to
-  ZANIŻONA, jeżeli podatnik takie dochody miał.
-- {zdanie_o_stracie}
-- Składki społeczne z działalności (art. 26 ust. 1 pkt 2 i 2a). Program
-  przyjmuje je jako zero, bo przy zbiegu tytułów z umową o pracę ich nie ma.
-  Przy innym tytule ubezpieczenia program odmawia obliczenia i nie podaje kwoty.
-- Dochodów ze skali z innych źródeł niż działalność (umowa o pracę, zlecenie,
-  najem opodatkowany skalą, emerytura, renta). Art. 27 ust. 1 obejmuje cały
-  dochód skali, a program tych dochodów nie sumuje, więc kwota jest
-  ZANIŻONA, jeżeli łączny dochód przekracza próg. Przy zbliżeniu do
-  1 000 000 zł daninę trzeba przeliczyć ręcznie, z tymi dochodami po
-  odliczeniu składek społecznych (PIT-11).
-
-Składka zdrowotna na skali: program jej nie odlicza od podstawy daniny i
-zgodnie z ustawą: art. 30c ust. 2 pkt 2 lit. a obejmuje składkę tylko z
-działalności opodatkowanej liniowo (ust. 1 tego artykułu).
-
-Rok musi mieć JEDNOLITĄ formę opodatkowania (skala ALBO liniowy) przez
-cały okres — silnik dziś nie umie rozdzielić roku mieszanego na dwa
-zeznania (patrz docstring modułu `podatki.danina_solidarnosciowa`).
+{zastrzezenia_tekst}
+{skladka_liniowy}
+Rok musi mieć JEDNOLITĄ formę opodatkowania działalności przez cały okres.
+Składnik z PIT-11 jest zawsze skalą i nie zmienia tego warunku.
 """

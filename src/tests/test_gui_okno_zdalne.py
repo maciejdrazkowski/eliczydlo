@@ -289,3 +289,19 @@ def test_inna_odmowa_odczytu_serwera_zostaje_oknem_bledu(serwer: Serwer, zapadka
     serwer.qtbot.waitUntil(lambda: len(zapadka_okien_bledu) == 1, timeout=60000)
     assert zapadka_okien_bledu[0].tytul == "OdmowaSerweraError"
     assert podmioty._banner_polaczenia.isHidden()
+
+
+def test_odmowa_roku_niekompletnego_z_serwera_jest_odmowa_daniny_bez_okna_bledu(serwer: Serwer, zapadka_okien_bledu):
+    """Rok bez remanentu: serwer odmawia daniny kodem `kpir.rok_niekompletny`
+    (`KpirError`). Odmowa wraca przez kodek jako ta sama klasa co lokalnie, więc
+    ekran PIT-11 pokazuje ją pod wynikiem daniny, bez okna błędu. Ekran czyta dane
+    przy pokazaniu, nie przy starcie okna, więc sam start nie zgłasza tej odmowy."""
+    watek = serwer.uruchom()
+    okno = serwer.okno(watek)
+    okno.show()
+    assert list(zapadka_okien_bledu) == []
+    okno._pokaz_ekran("pit11_danina")
+    ekran = okno._ekran_pit11_danina
+    serwer.qtbot.waitUntil(lambda: "Danina nie została policzona" in ekran._danina_tresc.text(), timeout=60000)
+    assert f"Brak remanentu początkowego dla roku {ROK}." in ekran._danina_tresc.text()
+    assert list(zapadka_okien_bledu) == []

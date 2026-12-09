@@ -16,8 +16,8 @@ import pytest
 from eliczydlo.core import db
 from eliczydlo.kpir import model as kpir_model
 from eliczydlo.kpir import zamkniecie, zamkniecie_roku
-from eliczydlo.podatki import pit36_roczny, profil as podatki_profil, stawki, wplaty
-from tests.conftest import zasiej_zbieg_tytulow
+from eliczydlo.podatki import pit36_roczny, pit37, profil as podatki_profil, stawki, wplaty
+from tests.conftest import zasiej_pit11_bez_wyplat, zasiej_zbieg_tytulow
 
 
 @pytest.fixture
@@ -25,6 +25,7 @@ def conn(tmp_path):
     polaczenie = db.polacz(tmp_path / "test.db")
     db.migruj(polaczenie)
     zasiej_zbieg_tytulow(polaczenie)
+    zasiej_pit11_bez_wyplat(polaczenie, rok=2026)
     yield polaczenie
     polaczenie.close()
 
@@ -273,6 +274,245 @@ def test_zaliczki_zaplacone_wchodza_do_rozliczenia_per_okres(conn: sqlite3.Conne
 
     assert dane.zaliczki_zaplacone_rocznie == Decimal("300.00")
     assert dane.kwota_do_doplaty == dane.podatek_nalezny_roczny - Decimal("300.00")
+
+
+def _pit11_zamiast_zerowego(
+    conn: sqlite3.Connection, rok: int, *, dochod: str, zaliczka: str
+) -> None:
+    """Zastępuje zerowy wpis z fixture (`zasiej_pit11_bez_wyplat`) jednym PIT-11
+    z kwotami przykładu. Pozostałe wpisy roku są usuwane, więc składnik z pracy
+    to dokładnie ten jeden dokument."""
+    for informacja in pit37.informacje_roku(conn, rok):
+        pit37.usun(conn, informacja.id)
+    pit37.zapisz(
+        conn,
+        rok=rok,
+        rodzaj_informacji="PIT-11",
+        platnik_nazwa="Pracodawca testowy",
+        platnik_nip="5252248481",
+        zrodlo=pit37.ZRODLO_STOSUNEK_PRACY,
+        przychod=Decimal(dochod),
+        koszty_uzyskania=Decimal("0"),
+        dochod=Decimal(dochod),
+        zaliczka=Decimal(zaliczka),
+        skladki_spoleczne=Decimal("0"),
+        dzisiaj=date(2030, 1, 1),
+    )
+
+
+def test_skala_laczna_dzialalnosc_60000_i_praca_50000_z_zaliczka(conn: sqlite3.Connection):
+    """Działalność 60 000 zł i umowa o pracę 50 000 zł (PIT-11, zaliczka płatnika
+    2 400 zł).
+
+    Ręcznie, krok po kroku (art. 27 ust. 1 i art. 63 § 1 Ordynacji):
+      podstawa łączna: 60 000 + 50 000 = 110 000 zł (pod progiem 120 000 zł)
+      podatek na skali: 110 000 × 12% = 13 200 zł
+      kwota zmniejszająca, raz: 13 200 − 3 600 = 9 600 zł
+      do dopłaty: 9 600 − 2 400 (zaliczka płatnika, raz) = 7 200 zł
+    Liczenie osobno dla każdego źródła dałoby (60 000 × 12% − 3 600) + (50 000 × 12% − 3 600)
+    = 3 600 + 2 400 = 6 000 zł i jest błędne: kwota zmniejszająca i próg są na całej podstawie."""
+    rok = 2026
+    _profil_skala(conn)
+    _remanent_poczatkowy(conn, rok)
+    _zaksieguj_przychod(conn, f"{rok}-01", "60000.00", 1)
+    _zamknij_rok(conn, rok)
+    _pit11_zamiast_zerowego(conn, rok, dochod="50000.00", zaliczka="2400.00")
+
+    dane = pit36_roczny.wylicz(conn, rok)
+
+    assert dane.dochod_dzialalnosci == Decimal("60000.00")
+    assert dane.podstawa_z_pracy == Decimal("50000.00")
+    assert dane.podstawa_opodatkowania == Decimal("110000")
+    assert dane.podatek_nalezny_roczny == Decimal("9600")
+    assert dane.zaliczki_z_pracy == Decimal("2400.00")
+    assert dane.kwota_do_doplaty == Decimal("7200")
+    assert "Dochód ze stosunku pracy z PIT-11 po składkach (art. 27 ust. 1) | 50000.00 zł" in (
+        pit36_roczny.formatuj_wydruk(dane)
+    )
+
+
+def test_skala_laczna_powyzej_progu_120000_stawka_32_procent_raz(conn: sqlite3.Connection):
+    """Działalność 90 000 zł i umowa o pracę 50 000 zł: łącznie 140 000 zł, powyżej
+    progu 120 000 zł. Podatek: 120 000 × 12% − 3 600 + (140 000 − 120 000) × 32%
+    = 10 800 + 6 400 = 17 200 zł. Liczone osobno (90 000 zł daje 7 200 zł,
+    50 000 zł daje 2 400 zł) wyszłoby 9 600 zł i próg 32% by nie zadziałał.
+    Zaliczka płatnika 2 400 zł: 17 200 − 2 400 = 14 800 zł do dopłaty."""
+    rok = 2026
+    _profil_skala(conn)
+    _remanent_poczatkowy(conn, rok)
+    _zaksieguj_przychod(conn, f"{rok}-01", "90000.00", 1)
+    _zamknij_rok(conn, rok)
+    _pit11_zamiast_zerowego(conn, rok, dochod="50000.00", zaliczka="2400.00")
+
+    dane = pit36_roczny.wylicz(conn, rok)
+
+    assert dane.podstawa_opodatkowania == Decimal("140000")
+    assert dane.podatek_nalezny_roczny == Decimal("17200")
+    assert dane.kwota_do_doplaty == Decimal("14800")
+
+
+def _faktura_kosztowa(conn: sqlite3.Connection, miesiac: str, netto: str, nr: int) -> None:
+    """Faktura zakupu zaksięgowana w koszty uzyskania (kol. 15) — wzorem
+    `test_kpir_zamkniecie_roku._dodaj_wpis_zakupu`. NIP-y fikcyjne."""
+    cur = conn.execute(
+        """
+        INSERT INTO faktura_zakupu (
+            nr_ksef, numer_faktury, sprzedawca_nip, sprzedawca_nazwa, nabywca_nip,
+            data_wystawienia, data_przyjecia_ksef, data_nadania_numeru,
+            data_trwalego_zapisu, netto, vat, brutto, waluta, sciezka_xml
+        ) VALUES (?, 'F/1', '1112223344', 'Dostawca', '9990001122', ?, ?, ?, ?, ?, 0.0, ?, 'PLN', 'x.xml')
+        """,
+        (
+            f"{nr:04d}TEST-{miesiac}",
+            f"{miesiac}-15",
+            f"{miesiac}-15",
+            f"{miesiac}-15",
+            f"{miesiac}-15",
+            netto,
+            netto,
+        ),
+    )
+    conn.commit()
+    faktura_id = db.wymagany_lastrowid(cur)
+    kpir_model.zaksieguj_fakture_zakupu(conn, faktura_id, miesiac=miesiac, kolumna_kosztu="15")
+
+
+def test_strata_z_dzialalnosci_nie_kompensuje_dochodu_z_pracy(conn: sqlite3.Connection):
+    """Działalność na stracie (−10 000 zł: faktura kosztowa, przychodu brak,
+    rok kompletny remanentami zero) i umowa o pracę 50 000 zł (PIT-11, zaliczka
+    i składki zero).
+
+    Ręcznie: strata to nie dochód (art. 9 ust. 1a i 2 ustawy o PIT, Dz.U. 2026
+    poz. 592, t.j.: „Jeżeli koszty uzyskania przekraczają sumę przychodów,
+    różnica jest stratą ze źródła przychodów") i obniża tylko dochód z TEGO
+    SAMEGO źródła w latach następnych (art. 9 ust. 3: „obniżyć dochód uzyskany
+    z tego źródła w najbliższych kolejno po sobie następujących pięciu latach
+    podatkowych"), więc `pit36_roczny` bierze `max(dochod_roczny, 0)` = 0
+    i podstawa skali łącznej to 0 + 50 000 = 50 000 zł (art. 27 ust. 1 przez
+    art. 9 ust. 1a: suma „dochodów z wszystkich źródeł przychodów"). Podatek
+    50 000 × 12% − 3 600 = 2 400 zł; zaliczki zero, więc do dopłaty 2 400 zł
+    (art. 45 ust. 4 pkt 1). Bez `max` podstawa byłaby 40 000 zł i podatek
+    1 200 zł."""
+    rok = 2026
+    _profil_skala(conn)
+    _remanent_poczatkowy(conn, rok)
+    _faktura_kosztowa(conn, f"{rok}-01", "10000.00", 1)
+    _zamknij_rok(conn, rok)
+    _pit11_zamiast_zerowego(conn, rok, dochod="50000.00", zaliczka="0.00")
+
+    dane = pit36_roczny.wylicz(conn, rok)
+
+    assert dane.dochod_roczny == Decimal("-10000.00")
+    assert dane.dochod_dzialalnosci == Decimal("0")
+    assert dane.podstawa_opodatkowania == Decimal("50000")
+    assert dane.podatek_nalezny_roczny == Decimal("2400")
+    assert dane.kwota_do_doplaty == Decimal("2400")
+
+
+def _pit11_z_kosztami_i_skladkami(
+    conn: sqlite3.Connection,
+    rok: int,
+    *,
+    przychod: str,
+    koszty: str,
+    skladki: str,
+    zaliczka: str,
+) -> None:
+    """Jak `_pit11_zamiast_zerowego`, ale z kosztami i składkami społecznymi.
+    Dochód z PIT-11 = przychód − koszty (art. 12 ust. 1 ustawy o PIT); składki
+    są odejmowane od dochodu przy składaniu składnika (art. 27 ust. 1)."""
+    for informacja in pit37.informacje_roku(conn, rok):
+        pit37.usun(conn, informacja.id)
+    pit37.zapisz(
+        conn,
+        rok=rok,
+        rodzaj_informacji="PIT-11",
+        platnik_nazwa="Pracodawca testowy",
+        platnik_nip="5252248481",
+        zrodlo=pit37.ZRODLO_STOSUNEK_PRACY,
+        przychod=Decimal(przychod),
+        koszty_uzyskania=Decimal(koszty),
+        dochod=Decimal(przychod) - Decimal(koszty),
+        zaliczka=Decimal(zaliczka),
+        skladki_spoleczne=Decimal(skladki),
+        dzisiaj=date(2030, 1, 1),
+    )
+
+
+def test_skladki_i_koszty_z_pit11_wchodza_do_podstawy_po_odjeciu(conn: sqlite3.Connection):
+    """Działalność 60 000 zł; PIT-11 przychód 56 000, koszty 6 000 (dochód 50 000),
+    składki społeczne 6 855, zaliczka płatnika 2 400.
+
+    Ręcznie: składnik z pracy = 50 000 − 6 855 = 43 145; podstawa łączna
+    = 60 000 + 43 145 = 103 145; podatek 103 145 × 12% = 12 377,40, minus 3 600
+    = 8 777,40, do złotych 8 777 (art. 63 § 1 OP); do dopłaty 8 777 − 2 400 = 6 377.
+    Test pilnuje, że do podstawy idzie dochód po kosztach MINUS składki, a nie
+    przychód i nie dochód przed składkami."""
+    rok = 2026
+    _profil_skala(conn)
+    _remanent_poczatkowy(conn, rok)
+    _zaksieguj_przychod(conn, f"{rok}-01", "60000.00", 1)
+    _zamknij_rok(conn, rok)
+    _pit11_z_kosztami_i_skladkami(
+        conn, rok, przychod="56000.00", koszty="6000.00", skladki="6855.00", zaliczka="2400.00"
+    )
+
+    dane = pit36_roczny.wylicz(conn, rok)
+
+    assert dane.podstawa_z_pracy == Decimal("43145.00")
+    assert dane.podstawa_opodatkowania == Decimal("103145")
+    assert dane.podatek_nalezny_roczny == Decimal("8777")
+    assert dane.kwota_do_doplaty == Decimal("6377")
+
+
+def test_zaokraglenie_podstawy_raz_na_sumie_a_nie_osobno(conn: sqlite3.Connection):
+    """Działalność 100 000,50 zł i umowa o pracę (dochód 50 000,50 zł, składki 0,
+    zaliczka 0). Kwoty dobrane tak, żeby zaokrąglenie składników OSOBNO dało
+    inną złotówkę podatku niż zaokrąglenie RAZ na sumie.
+
+    Ręcznie: suma 150 001,00 zł, zaokrąglona RAZ do 150 001 zł (art. 63 § 1
+    Ordynacji podatkowej, Dz.U. 2026 poz. 622, t.j.: „Podstawy opodatkowania,
+    kwoty podatków (...) zaokrągla się do pełnych złotych w ten sposób, że
+    końcówki kwot wynoszące mniej niż 50 groszy pomija się, a końcówki kwot
+    wynoszące 50 i więcej groszy podwyższa się do pełnych złotych"). Osobne
+    zaokrąglenie składników dałoby 100 001 + 50 001 = 150 002 zł — o złotówkę
+    więcej.
+
+    Podatek ponad progiem 120 000 zł (art. 27 ust. 1): 120 000 × 12% − 3 600
+    + (podstawa − 120 000) × 32%. Na 150 001 zł: 10 800 + 30 001 × 32% =
+    10 800 + 9 600,32 = 20 400,32, do złotych 20 400 zł. Na podstawie z osobnych
+    zaokrągleń (150 002 zł): 10 800 + 9 600,64 = 20 400,64, czyli 20 401 zł —
+    asercja podatku rozróżnia więc oba miejsca zaokrąglenia, nie tylko samą
+    podstawę. Zaliczki zapłacone 0 i zaliczka z PIT-11 0, więc dopłata
+    = podatek należny."""
+    rok = 2026
+    _profil_skala(conn)
+    _remanent_poczatkowy(conn, rok)
+    _zaksieguj_przychod(conn, f"{rok}-01", "100000.50", 1)
+    _zamknij_rok(conn, rok)
+    _pit11_zamiast_zerowego(conn, rok, dochod="50000.50", zaliczka="0.00")
+
+    dane = pit36_roczny.wylicz(conn, rok)
+
+    assert dane.podstawa_opodatkowania == Decimal("150001")
+    assert dane.podatek_nalezny_roczny == Decimal("20400")
+    assert dane.kwota_do_doplaty == Decimal("20400")
+
+
+def test_odmawia_gdy_zbieg_a_brak_pit11_z_umowy(conn: sqlite3.Connection):
+    """Zbieg tytułów 05 10 w roku bez PIT-11 z umowy o pracę: zeznanie na skali
+    bez dochodu z pracy zaniża podstawę, więc program nie podaje kwoty."""
+    rok = 2026
+    _profil_skala(conn)
+    _remanent_poczatkowy(conn, rok)
+    _zaksieguj_przychod(conn, f"{rok}-01", "60000.00", 1)
+    _zamknij_rok(conn, rok)
+    for informacja in pit37.informacje_roku(conn, rok):
+        pit37.usun(conn, informacja.id)
+
+    with pytest.raises(PodatkiError) as wyjatek:
+        pit36_roczny.wylicz(conn, rok)
+    assert wyjatek.value.kod == "podatki.brak_pit11_umowa_o_prace"
 
 
 def test_podstawa_opodatkowania_polowa_zlotego_z_parzystej_podstawy_rozroznia_tryb(

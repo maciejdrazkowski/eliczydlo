@@ -87,7 +87,7 @@ def watek_gotowy(qtbot, tmp_path, pomost_zadan):
     watek.wait()
 
 
-def _polecenie_z_bledem(cfg, conn) -> None:
+def _polecenie_z_bledem(cfg, conn, *, kontekst) -> None:
     raise ValueError("błąd testowy — sprawdzenie routera błędów")
 
 

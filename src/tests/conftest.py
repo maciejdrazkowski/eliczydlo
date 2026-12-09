@@ -209,6 +209,31 @@ def zasiej_zbieg_tytulow_w_pliku(sciezka_bazy) -> None:
     finally:
         conn.close()
 
+
+def zasiej_pit11_bez_wyplat(conn, *, rok: int) -> int:
+    """Wpis PIT-11 z umowy o pracę z samymi zerami, dla testów PIT-36, w których
+    zbieg tytułów z `zasiej_zbieg_tytulow` wymaga składnika skali
+    (`podatki.pit37.skladnik_skali`), a sam przypadek dotyczy działalności.
+    Zero to pracownik bez wypłat w roku: dokument w BAZIE TESTOWEJ, nie wartość
+    domyślna programu. Zwraca `id` wpisu."""
+    from eliczydlo.podatki import pit37
+
+    return pit37.zapisz(
+        conn,
+        rok=rok,
+        rodzaj_informacji="PIT-11",
+        platnik_nazwa="Pracodawca testowy",
+        platnik_nip="5252248481",
+        zrodlo=pit37.ZRODLO_STOSUNEK_PRACY,
+        przychod=Decimal("0"),
+        koszty_uzyskania=Decimal("0"),
+        dochod=Decimal("0"),
+        zaliczka=Decimal("0"),
+        skladki_spoleczne=Decimal("0"),
+        dzisiaj=date(2030, 1, 1),
+    )
+
+
 def kontekst_testowy(reason: str = "test", nip: str = NIP_TESTOWY):
     """Koperta kontekstu do wywołań warstwy usług w testach."""
     from eliczydlo.core.kontekst import Kontekst

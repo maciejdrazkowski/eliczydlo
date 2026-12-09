@@ -198,6 +198,18 @@ _TYLKO_OKNO: dict[Klucz, str] = {
     ("eliczydlo.uslugi.podatki", "dane_zaliczki"): (
         "zakładka zaliczki; CLI daje `podatki zaliczka`"
     ),
+    ("eliczydlo.podatki.danina_solidarnosciowa", "rozstrzygniecie"): (
+        "zdanie wyniku daniny na ekranie PIT-11 i na stronie; CLI pokazuje ten sam wynik "
+        "w wydruku `podatki danina-solidarnosciowa --rok`, a nie jako osobne zdanie"
+    ),
+    ("eliczydlo.podatki.danina_solidarnosciowa", "zastrzezenia"): (
+        "lista zastrzeżeń daniny na ekranie PIT-11 i na stronie; ten sam tekst jest w "
+        "wydruku `podatki danina-solidarnosciowa --rok`"
+    ),
+    ("eliczydlo.uslugi.podatki", "pobierz_dane_danina_solidarnosciowa"): (
+        "wynik daniny w ekranie PIT-11 i na stronie; CLI liczy tę samą funkcją "
+        "i drukuje wyliczenie w `podatki danina-solidarnosciowa --rok`"
+    ),
     ("eliczydlo.uslugi.podatki", "pobierz_historie_ubezpieczenia"): _WIDOK,
     ("eliczydlo.uslugi.podatki", "zrodla_reguly"): (
         "przypis źródeł prawnych pod wyliczeniem; CLI daje `podatki reguly`"

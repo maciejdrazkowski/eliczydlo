@@ -385,6 +385,31 @@ def obowiazujacy_okres(
     return _z_wiersza_okresu(conn, wiersz)
 
 
+def zbieg_tytulow_w_roku(conn: sqlite3.Connection, rok: int) -> bool:
+    """Prawda, gdy okres 05 10 xx właściciela obejmuje choć jeden dzień roku
+    `rok`, czyli właściciel ma umowę o pracę obok działalności (zbieg
+    tytułów). Danina solidarnościowa wtedy wymaga informacji PIT-11 z tej
+    umowy (art. 30h ust. 2 ustawy o PIT).
+
+    Nie odmawia: brak właściciela albo okresu daje `False`. Odmowy za braki
+    w okresach daje `wymagaj_zbiegu_tytulow` i `obowiazujacy_okres`.
+    Czyta bazę bez zmiany `conn.row_factory`."""
+    wiersze = conn.execute(
+        "SELECT o.kod_tytulu, o.obowiazuje_od, o.obowiazuje_do "
+        "FROM okres_ubezpieczenia o "
+        "JOIN ubezpieczony u ON u.id = o.ubezpieczony_id "
+        "WHERE u.rola = 'wlasciciel' AND u.aktywny = 1"
+    ).fetchall()
+    poczatek = f"{rok}-01-01"
+    koniec = f"{rok}-12-31"
+    return any(
+        str(kod)[:4] == KOD_ZBIEGU_TYTULOW
+        and str(od) <= koniec
+        and (do is None or str(do) >= poczatek)
+        for kod, od, do in wiersze
+    )
+
+
 def _miesiace(miesiac_od: str, miesiac_do: str) -> list[tuple[date, date]]:
     """Pierwszy i ostatni dzień każdego miesiąca od `miesiac_od` do
     `miesiac_do` włącznie (oba 'RRRR-MM')."""

@@ -21,12 +21,20 @@ są przepisem, nie wyborem implementacyjnym:
    za część 'skala' i PIT-36L za część 'liniowy' — to jest złożenie
    dwóch zeznań, którego ten program dziś nie umie policzyć, więc
    odmawia zamiast zgadywać, które miesiące gdzie wrzucić).
+3. **Skala łączna z PIT-11.** Podstawa to dochód z działalności (nie mniej niż
+   zero) plus dochód ze stosunku pracy z PIT-11 po składkach społecznych
+   (`podatki.pit37.skladnik_skali`), zaokrąglone do pełnych złotych RAZ na
+   sumie (art. 63 § 1 Ordynacji podatkowej). Podatek ze skali (art. 27 ust. 1
+   ustawy o PIT) liczy się na tej łącznej podstawie, więc kwota zmniejszająca
+   3 600 zł i próg 120 000 zł działają jeden raz, a nie osobno dla każdego
+   źródła. Zaliczki pobrane przez płatników odlicza się od podatku razem z
+   zaliczkami wpłaconymi (art. 45 ust. 4 pkt 1 ustawy o PIT).
 
 `podatki` jest czystym konsumentem — ten moduł woła
-WYŁĄCZNIE funkcje odczytowe `kpir.zamkniecie_roku` i
-`podatki.deklaracja` (`forma_na_dzien`, `wylicz_narastajaco`), nigdy nie
-księguje ani nie zamyka niczego samodzielnie — ten sam podział jak
-`pit36l_roczny`.
+WYŁĄCZNIE funkcje odczytowe `kpir.zamkniecie_roku`, `podatki.deklaracja`
+(`forma_na_dzien`, `wylicz_narastajaco`) i `podatki.pit37.skladnik_skali`
+(informacje od płatnika), nigdy nie księguje ani nie zamyka niczego
+samodzielnie — ten sam podział jak `pit36l_roczny`.
 
 ## Kompletność roku — "nieznane nigdy nie liczy się jako spełnione"
 
@@ -55,7 +63,7 @@ from datetime import date
 from decimal import Decimal
 
 from eliczydlo.kpir import zamkniecie_roku as kpir_zamkniecie_roku
-from eliczydlo.podatki import deklaracja, obliczenia, rejestr_regul, stawki, straty
+from eliczydlo.podatki import deklaracja, obliczenia, pit37, rejestr_regul, stawki, straty
 
 
 @dataclass(frozen=True)
@@ -67,16 +75,23 @@ class DaneRoczneP36:
     remanent_koncowy: Decimal
     korekta_remanentowa: Decimal
     dochod_roczny: Decimal
-    #: Dochód roczny zaokrąglony do pełnych złotych, PRZED odliczeniem straty
-    #: z lat ubiegłych. To podstawa daniny solidarnościowej za rok 2026: art. 30h
-    #: ust. 2 w brzmieniu z Dz.U. 2026 poz. 592 nie wymienia straty z art. 9.
+    #: Dochód z DZIAŁALNOŚCI do podstawy: `dochod_roczny` nie mniej niż zero,
+    #: NIE zaokrąglony. Strata nie kompensuje dochodu z pracy. Danina bierze
+    #: tę liczbę, żeby zaokrąglić sumę z PIT-11 raz (art. 63 Ordynacji).
+    dochod_dzialalnosci: Decimal
+    #: Podstawa (działalność + PIT-11) zaokrąglona do pełnych złotych, PRZED
+    #: odliczeniem straty z lat ubiegłych. To podstawa daniny solidarnościowej
+    #: za rok 2026: art. 30h ust. 2 w brzmieniu z Dz.U. 2026 poz. 592 nie
+    #: wymienia straty z art. 9.
     podstawa_przed_strata: Decimal
     #: Strata z lat ubiegłych odliczona w tym roku (art. 9 ust. 3), 0.00 gdy brak.
     strata_odliczona: Decimal
-    #: Podstawa opodatkowania = dochód roczny po odliczeniu straty, zaokrąglony
-    #: do pełnych złotych. BEZ odliczenia składki zdrowotnej — na skali, od
-    #: 2022 r., składka zdrowotna nie pomniejsza podstawy (patrz docstring
-    #: modułu, punkt 1). Pole nazwane tak samo jak w `DaneRoczneP36L`.
+    #: Podstawa opodatkowania = dochód z działalności + dochód ze stosunku
+    #: pracy z PIT-11 po składkach, MINUS strata z lat ubiegłych, zaokrąglone
+    #: do pełnych złotych RAZ na sumie. BEZ odliczenia składki zdrowotnej —
+    #: na skali, od 2022 r., składka zdrowotna nie pomniejsza podstawy
+    #: (patrz docstring modułu, punkt 1). Pole nazwane tak samo jak w
+    #: `DaneRoczneP36L`.
     podstawa_opodatkowania: Decimal
     podatek_nalezny_roczny: Decimal
     #: Zaliczki NALEŻNE za rok, narastająco z księgi (wg wzoru skali —
@@ -86,6 +101,12 @@ class DaneRoczneP36:
     #: `podatki.wplaty`, per OKRES — zaliczka za grudzień, płatna do 20
     #: stycznia, należy do rozliczenia roku, którego dotyczy).
     zaliczki_zaplacone_rocznie: Decimal
+    #: Dochód ze stosunku pracy z PIT-11 po składkach społecznych, już
+    #: wliczony do `podstawa_opodatkowania` (skala łączna, art. 27 ust. 1).
+    podstawa_z_pracy: Decimal
+    #: Zaliczki pobrane przez płatników z PIT-11 (art. 45 ust. 4 pkt 1
+    #: ustawy o PIT); odliczane od podatku w `kwota_do_doplaty`.
+    zaliczki_z_pracy: Decimal
     kwota_do_doplaty: Decimal  # > 0: dopłata do US; < 0: nadpłata (zwrot)
 
     @property
@@ -147,6 +168,11 @@ def wylicz(conn: sqlite3.Connection, rok: int) -> DaneRoczneP36:
             "poszczególne fragmenty roku, czego ten silnik jeszcze nie liczy.", kod="podatki.rok_o_formie_niejednolitej"
         )
 
+    # Składnik z PIT-11 (skala łączna): odmowa, gdy wpis ma stratę albo gdy
+    # przy zbiegu tytułów brakuje umowy o pracę. Przed odczytem remanentów,
+    # żeby odmowa o brakującym dochodzie nie zależała od KPiR.
+    skladnik = pit37.skladnik_skali(conn, rok)
+
     remanent_poczatkowy = kpir_zamkniecie_roku.wartosc_remanentu(conn, rok, "poczatkowy")
     remanent_koncowy = kpir_zamkniecie_roku.wartosc_remanentu(conn, rok, "koncowy")
     assert remanent_poczatkowy is not None and remanent_koncowy is not None, (
@@ -193,8 +219,14 @@ def wylicz(conn: sqlite3.Connection, rok: int) -> DaneRoczneP36:
     # już jest sprawdzona przez `straty.odliczone_w_roku`: w całości wobec ksiąg
     # i limitów, a suma nie przekracza dochodu roku.
     strata_odliczona = straty.odliczone_w_roku(conn, rok)
-    podstawa_przed_strata = obliczenia.podstawa_skali(dochod_roczny)
-    podstawa_opodatkowania = obliczenia.podstawa_skali(dochod_roczny - strata_odliczona)
+    # Dochód z działalności (nie mniej niż zero, strata nie kompensuje pracy)
+    # plus składnik z PIT-11: jedna podstawa, zaokrąglona RAZ przez `podstawa_skali`
+    # (art. 63 § 1 Ordynacji). Zaokrąglenie składowej osobno dałoby podwójne.
+    dochod_dzialalnosci = max(dochod_roczny, Decimal("0"))
+    podstawa_przed_strata = obliczenia.podstawa_skali(dochod_dzialalnosci + skladnik.podstawa)
+    podstawa_opodatkowania = obliczenia.podstawa_skali(
+        dochod_dzialalnosci + skladnik.podstawa - strata_odliczona
+    )
     # Ta sama funkcja, którą `wylicz_narastajaco` woła dla zaliczki
     # miesiąc po miesiącu — tu wywołana RAZ, na podstawie już
     # skorygowanej remanentowo, zamiast na dochodzie narastająco
@@ -211,7 +243,9 @@ def wylicz(conn: sqlite3.Connection, rok: int) -> DaneRoczneP36:
     # podatek narastająco: przy miesiącu ze stratą te dwie wielkości różnią się.
     zaliczki_nalezne_rocznie = wynik_grudzien.zaliczki_nalezne_narastajaco
     zaliczki_zaplacone_rocznie = wynik_grudzien.zaliczki_zaplacone_narastajaco
-    kwota_do_doplaty = podatek_nalezny_roczny - zaliczki_zaplacone_rocznie
+    kwota_do_doplaty = (
+        podatek_nalezny_roczny - zaliczki_zaplacone_rocznie - skladnik.zaliczki
+    )
 
     return DaneRoczneP36(
         rok=rok,
@@ -221,12 +255,15 @@ def wylicz(conn: sqlite3.Connection, rok: int) -> DaneRoczneP36:
         remanent_koncowy=remanent_koncowy,
         korekta_remanentowa=korekta_remanentowa,
         dochod_roczny=dochod_roczny,
+        dochod_dzialalnosci=dochod_dzialalnosci,
         podstawa_przed_strata=podstawa_przed_strata,
         strata_odliczona=strata_odliczona,
         podstawa_opodatkowania=podstawa_opodatkowania,
         podatek_nalezny_roczny=podatek_nalezny_roczny,
         zaliczki_nalezne_rocznie=zaliczki_nalezne_rocznie,
         zaliczki_zaplacone_rocznie=zaliczki_zaplacone_rocznie,
+        podstawa_z_pracy=skladnik.podstawa,
+        zaliczki_z_pracy=skladnik.zaliczki,
         kwota_do_doplaty=kwota_do_doplaty,
     )
 
@@ -267,18 +304,23 @@ odliczenie składki zdrowotnej dotyczy wyłącznie podatku liniowego (art.
 
 | Pozycja | Kwota |
 |---|---|
+| Dochód z działalności (nie mniej niż zero) | {dane.dochod_dzialalnosci} zł |
+| Dochód ze stosunku pracy z PIT-11 po składkach (art. 27 ust. 1) | {dane.podstawa_z_pracy} zł |
 | Podstawa przed odliczeniem straty (zaokrąglona do pełnych zł) | {dane.podstawa_przed_strata} zł |
 | Strata z lat ubiegłych odliczona (art. 9 ust. 3) | {dane.strata_odliczona} zł |
-| Podstawa opodatkowania (zaokrąglona do pełnych zł) | {dane.podstawa_opodatkowania} zł |
+| Podstawa opodatkowania (suma zaokrąglona do pełnych zł) | {dane.podstawa_opodatkowania} zł |
 | **Podatek należny roczny** | **{dane.podatek_nalezny_roczny} zł** |
 | Zaliczki należne za rok (narastająco) | {dane.zaliczki_nalezne_rocznie} zł |
 | Zaliczki ZAPŁACONE za okresy roku (ewidencja wpłat) | {dane.zaliczki_zaplacone_rocznie} zł |
+| Zaliczki pobrane przez płatników z PIT-11 | {dane.zaliczki_z_pracy} zł |
 | **{kierunek}** | **{kwota_kierunku} zł** |
 
 ## Zastrzeżenie
 
 Kwoty policzone z zapisów KPIR zamkniętych do dnia wygenerowania tego
-pliku i z remanentu końcowego zapisanego dla roku {dane.rok}. Zaliczki
+pliku i z remanentu końcowego zapisanego dla roku {dane.rok}. Dochód ze
+stosunku pracy pochodzi z informacji PIT-11 wpisanych w programie
+(`pit37 informacja-dodaj`); program ich nie sprawdza u płatnika. Zaliczki
 zapłacone pochodzą z ewidencji wpłat (`podatki wplata`) — program zna
 wyłącznie wpłaty tam wpisane, nie pobiera salda z e-US ani stanu
 mikrorachunku podatkowego.
