@@ -74,11 +74,22 @@ RODZAJ_VAT = "vat"
 #: stanu mikrorachunku i nie zgaduje, że zaliczkę zapłacono w terminie.
 RODZAJ_ZALICZKA_CIT = "zaliczka_cit"
 
+#: Składki płatnika z deklaracji DRA (IX.02: ubezpieczonych, płatnika, zdrowotna,
+#: FP, FS, FGŚP) wpłacone na rachunek składkowy ZUS — migracja 0084. Okres to
+#: miesiąc DRA (miesiąc wypłaty listy), nie miesiąc należności.
+RODZAJ_SKLADKI_ZUS_PLATNIKA = "skladki_zus_platnika"
+
+#: Zaliczka na PIT-4 płatnika (mikrorachunek podatkowy) — migracja 0084. Sam
+#: zapis wpłaty; rozliczenie zaliczek płatnika jest w osobnym etapie.
+RODZAJ_ZALICZKA_PIT4 = "zaliczka_pit4"
+
 RODZAJE = (
     RODZAJ_SKLADKA_ZDROWOTNA,
     RODZAJ_ZALICZKA_PIT,
     RODZAJ_VAT,
     RODZAJ_ZALICZKA_CIT,
+    RODZAJ_SKLADKI_ZUS_PLATNIKA,
+    RODZAJ_ZALICZKA_PIT4,
 )
 
 #: Rodzaje należące do TORU PIT — czyli te, o które w ogóle może
@@ -105,6 +116,8 @@ NAZWY_RODZAJOW = {
     RODZAJ_ZALICZKA_PIT: "zaliczka PIT-36L (mikrorachunek)",
     RODZAJ_VAT: "VAT (JPK_V7M, mikrorachunek)",
     RODZAJ_ZALICZKA_CIT: "zaliczka CIT (mikrorachunek)",
+    RODZAJ_SKLADKI_ZUS_PLATNIKA: "składki ZUS płatnika (DRA, rachunek składkowy)",
+    RODZAJ_ZALICZKA_PIT4: "zaliczka PIT-4 (mikrorachunek)",
 }
 
 
