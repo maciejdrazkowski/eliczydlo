@@ -32,6 +32,7 @@ from eliczydlo.core import db
 from eliczydlo.core.config import SCHEMATY_XSD_DOMYSLNE, Konfiguracja
 from eliczydlo.podatki import pit4r
 from eliczydlo.terminarz import model as terminarz_model
+from eliczydlo.klienci import polecenia
 from eliczydlo.uslugi import place as uslugi_place
 from eliczydlo.uslugi import skrzynka
 from tests.conftest import NIP_TESTOWY, oznacz_podmiot
@@ -305,6 +306,34 @@ def test_odnotowanie_zapisuje_pit4r_z_sha256_pliku(tmp_path, conn, kontekst):
     assert rodzaj == "PIT-4R"
     assert okres == "2026"
     assert sha == hashlib.sha256(xml).hexdigest()
+
+
+def test_odnotowanie_z_bajtow_liczy_sha256_z_tych_samych_bajtow(tmp_path, conn, kontekst):
+    # Łącze: bajty z laptopa. Wykonawca zapisuje je w biezace/<rok>/pit4r/ i liczy SHA-256
+    # z tych bajtów (nie od człowieka); nazwa pliku ma 12 znaków skrótu.
+    cfg = _rok_2026(tmp_path, conn, kontekst, z_zleceniem=True)
+    xml, _wydruk = uslugi_place.zbuduj_pit4r(cfg, conn, rok=2026, dzisiaj=date(2027, 1, 15))
+    id_wpisu = polecenia.odnotuj_pit4r_z_bajtow(
+        cfg,
+        conn,
+        kontekst=kontekst,
+        rok=2026,
+        nazwa="C:\\Dokumenty\\PIT-4R-2026.xml",
+        zawartosc=xml,
+        zlozono="2027-01-29 10:00",
+    )
+    sha, = conn.execute("SELECT sha256_pliku FROM zlozenie WHERE id = ?", (id_wpisu,)).fetchone()
+    assert sha == hashlib.sha256(xml).hexdigest()
+    zapisany = cfg.sciezka("biezace") / "2026" / "pit4r" / f"{sha[:12]}-PIT-4R-2026.xml"
+    assert zapisany.read_bytes() == xml
+
+
+def test_odnotowanie_z_bajtow_odmawia_nie_xml(tmp_path, conn, kontekst):
+    cfg = _cfg(tmp_path)
+    with pytest.raises(ValueError, match="oczekiwany jest plik .xml"):
+        polecenia.odnotuj_pit4r_z_bajtow(
+            cfg, conn, kontekst=kontekst, rok=2026, nazwa="pit.pdf", zawartosc=b"%PDF", zlozono="2027-01-29 10:00"
+        )
 
 
 def test_odnotowanie_bez_pliku_to_odmowa(tmp_path, conn, kontekst):

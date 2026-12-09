@@ -205,7 +205,7 @@ _ZAPISY_PROSTE: tuple[str, ...] = (
     "generuj_jpk_v7m",
     "importuj_mt940_i_eksportuj",
     "odlicz_strate",
-    "odnotuj_pit4r",
+    "odnotuj_pit4r_z_bajtow",
     "odnotuj_zlozenie",
     "odnotuj_zlozenie_dra_kedu",
     "odnotuj_zlozenie_vat_ue",
@@ -340,6 +340,10 @@ _ZAPISY_Z_OPISEM: dict[str, OpisZapisu] = {
         pliki=(
             ArgumentPlikowy("sciezka", BAJTY_ZASTEPUJA_WYWOLANIE, "zarejestruj_zalacznik_roczny_z_bajtow"),
         ),
+    ),
+    # PIT-4R składa płatnik na laptopie: plik idzie bajtami, program liczy SHA-256 z nich.
+    "odnotuj_pit4r": OpisZapisu(
+        pliki=(ArgumentPlikowy("plik", BAJTY_ZASTEPUJA_WYWOLANIE, "odnotuj_pit4r_z_bajtow"),),
     ),
     # Kopie zapasowe: katalog próby wybiera serwer, zrzut pochodzi z odczytu serwera.
     "testuj_odtworzenie_kopii": OpisZapisu(pliki=(ArgumentPlikowy("katalog_probny", WYBIERA_SERWER),)),

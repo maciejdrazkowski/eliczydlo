@@ -3573,6 +3573,33 @@ def odnotuj_pit4r(
     )
 
 
+def odnotuj_pit4r_z_bajtow(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    rok: int,
+    nazwa: str,
+    zawartosc: bytes,
+    zlozono: str,
+) -> int:
+    """Okno/strona nie ma ścieżki laptopa: bajty pliku PIT-4R zapisuje wykonawca w
+    `biezace/<rok>/pit4r/` pod nazwą `{12 znaków SHA-256}-{nazwa}` (ta sama treść =
+    ta sama ścieżka) i odnotowuje złożenie z tego pliku, więc SHA-256 w rejestrze
+    liczy program z bajtów. Nazwa to sama nazwa pliku; rozszerzenie musi być `.xml`."""
+    czysta = Path(nazwa.replace("\\", "/")).name
+    if not czysta or czysta in {".", ".."} or Path(czysta).suffix.lower() != ".xml":
+        raise ValueError(f"Plik PIT-4R „{czysta}”: oczekiwany jest plik .xml.")
+    if not zawartosc:
+        raise ValueError(f"Plik PIT-4R „{czysta}” jest pusty.")
+    katalog = cfg.sciezka("biezace") / str(rok) / "pit4r"
+    sciezka = katalog / f"{hashlib.sha256(zawartosc).hexdigest()[:12]}-{czysta}"
+    if not sciezka.exists():
+        katalog.mkdir(parents=True, exist_ok=True)
+        sciezka.write_bytes(zawartosc)
+    return odnotuj_pit4r(cfg, conn, kontekst=kontekst, rok=rok, plik=sciezka, zlozono=zlozono)
+
+
 # --- Rachunki bankowe ---
 #
 # `uslugi.bank.dodaj_rachunek`/`ustaw_rachunek_domyslny`/`dezaktywuj_
