@@ -1459,7 +1459,17 @@ def zbuduj_pit4r(
     Zwraca `(xml, wydruk kontrolny)`. Zaliczki idą do miesiąca wypłaty (art. 42 ust. 1
     ustawy o PIT). Odmowa przed zbudowaniem pliku, gdy: jakakolwiek lista za rok jest robocza (jej wypłat nie ma w
     sumach), nie ma żadnej zatwierdzonej listy za rok, albo brakuje danych podmiotu lub
-    kodu urzędu skarbowego. `dzisiaj` wybiera profil urzędu tak jak przy JPK."""
+    kodu urzędu skarbowego. `dzisiaj` wybiera profil urzędu tak jak przy JPK.
+
+    Najpierw odmowa, gdy rok się nie skończył (`dzisiaj` przed 1 stycznia roku następnego):
+    deklaracja wykazuje zaliczki za cały rok, więc za rok bieżący nie ma czego zbudować."""
+    if dzisiaj < date(rok + 1, 1, 1):
+        raise NieprawidloweDaneError(
+            f"Rok {rok} się nie skończył (dziś {dzisiaj.strftime('%d.%m.%Y')}). PIT-4R wykazuje "
+            f"zaliczki za cały rok, a roczna deklaracja składa się za zakończony rok podatkowy "
+            f"(art. 42 ust. 1a ustawy o PIT), więc zbuduj ją po 31 grudnia {rok}.",
+            kod="place.pit4r",
+        )
     za_rok = [lista for lista in lista_plac.lista_list(conn) if lista.data_wyplaty.year == rok]
     for lista in za_rok:
         if lista.status == lista_plac.STATUS_ROBOCZY:

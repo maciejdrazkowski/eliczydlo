@@ -39,6 +39,7 @@ from tests.conftest import NIP_TESTOWY, oznacz_podmiot
 
 PESEL_PRACOWNIK = "90010100009"  # 1990-01-01, mężczyzna
 PESEL_ZLECENIUSZ = "85122000017"  # 1985-12-20, mężczyzna
+PESEL_ZARZAD = "78030500007"  # 1978-03-05, kobieta (członek zarządu z wynagrodzeniem)
 NS = "{http://crd.gov.pl/wzor/2023/11/07/12978/}"
 # Dzieci `OsobaFizyczna` (TIdentyfikatorOsobyFizycznej2) są w przestrzeni typów wspólnych.
 ETD = "{http://crd.gov.pl/xml/schematy/dziedzinowe/mf/2022/09/13/eD/DefinicjeTypy/}"
@@ -77,6 +78,7 @@ def _umowa(cfg, conn, kontekst, *, pesel=PESEL_PRACOWNIK, rodzaj="umowa_o_prace"
     domyslne = {
         "umowa_o_prace": {"kod_tytulu": "011000", "kup": "podstawowe"},
         "umowa_zlecenia": {"kod_tytulu": "041100", "kup": "procent20"},
+        "powolanie": {"kod_tytulu": "225000", "kup": "podstawowe"},
     }[rodzaj]
     argumenty = {
         "imie": "Anna",
@@ -208,6 +210,49 @@ def test_jdg_z_pracownikiem_podpisuje_sie_osoba_fizyczna(tmp_path, conn, konteks
     assert osoba.find(f"{ETD}DataUrodzenia").text == "1980-05-05"
     assert root.find(f"{NS}Podmiot1/{NS}OsobaNiefizyczna") is None
     assert _pola(xml)["P_32"] == "291"
+
+
+def test_zarzad_w_grudniowej_liscie_wchodzi_do_wiersza_art_41(tmp_path, conn, kontekst):
+    # Członek zarządu 5000 zł bez PIT-2: KUP 250, podstawa 4750, zaliczka 12% = 570 (art. 41 ust. 1
+    # ustawy o PIT, Dz.U. 2026 poz. 592; KUP z art. 22 ust. 9 pkt 5). Art. 13 pkt 7 jest w wierszu 3
+    # formularza (P_46–P_57, „art. 41 ustawy”), więc grudzień to 570 w P_57, w sumie P_81 i w wierszu 12.
+    cfg = _cfg(tmp_path)
+    umowa_id = _umowa(
+        cfg, conn, kontekst, pesel=PESEL_ZARZAD, rodzaj="powolanie", pit2=False,
+    )
+    lista_id = _lista(cfg, conn, kontekst, miesiac="2026-11", data_wyplaty="2026-12-10", numer="11/2026")
+    uslugi_place.dodaj_pozycje_listy_plac(
+        cfg, conn, kontekst=kontekst, lista_id=lista_id, umowa_id=umowa_id, brutto_tekst="5000,00"
+    )
+    uslugi_place.zatwierdz_liste_plac(cfg, conn, kontekst=kontekst, lista_id=lista_id)
+    xml, _wydruk = uslugi_place.zbuduj_pit4r(cfg, conn, rok=2026, dzisiaj=date(2027, 1, 15))
+    pola = _pola(xml)
+    assert pola["P_57"] == "570"
+    assert pola["P_81"] == "570"
+    assert pola["P_157"] == "570"
+
+
+def test_odmowa_za_rok_niezakonczony_nawet_z_zatwierdzonymi_listami(tmp_path, conn, kontekst):
+    # Art. 42 ust. 1a: roczna deklaracja składana jest za zakończony rok. Listy za 2026 są zatwierdzone,
+    # ale 9.12 i 31.12.2026 rok jeszcze trwa: odmowa, bez pliku.
+    cfg = _rok_2026(tmp_path, conn, kontekst, z_zleceniem=True)
+    for dzisiaj in (date(2026, 12, 9), date(2026, 12, 31)):
+        with pytest.raises(NieprawidloweDaneError, match="się nie skończył"):
+            uslugi_place.zbuduj_pit4r(cfg, conn, rok=2026, dzisiaj=dzisiaj)
+
+
+def test_odmowa_za_rok_niezakonczony_przed_sprawdzeniem_list(tmp_path, conn, kontekst):
+    # Brak list i rok trwa: pierwsza odmowa to powód z roku, a nie „brak zatwierdzonych list”.
+    cfg = _cfg(tmp_path)
+    with pytest.raises(NieprawidloweDaneError, match="się nie skończył"):
+        uslugi_place.zbuduj_pit4r(cfg, conn, rok=2026, dzisiaj=date(2026, 12, 9))
+
+
+def test_pit4r_za_zakonczony_rok_powstaje_1_stycznia(tmp_path, conn, kontekst):
+    # 1 stycznia następnego roku rok jest zakończony: ta sama lista daje ten sam wiersz (291 w P_33).
+    cfg = _rok_2026(tmp_path, conn, kontekst, z_zleceniem=False)
+    xml, _wydruk = uslugi_place.zbuduj_pit4r(cfg, conn, rok=2026, dzisiaj=date(2027, 1, 1))
+    assert _pola(xml)["P_33"] == "291"
 
 
 def test_xml_przechodzi_xsd_i_nosi_podmiot_spolki(tmp_path, conn, kontekst):
