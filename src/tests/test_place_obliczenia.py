@@ -247,9 +247,11 @@ def test_prog_fp_rowny_minimum_daje_skladke():
 
 
 def test_zaokraglenie_podstawy_pit_do_pelnych_zlotych():
-    # Art. 63 § 1 ustawy — Ordynacja podatkowa (konwencja cytatu w repo, bez
-    # wydania t.j.; patrz WYNIK): końcówki poniżej 50 gr pomijane, 50 gr
-    # i więcej w górę. 4927,40 → 4927; 2129,76 → 2130 (dwa przypadki powyżej).
+    # Art. 63 § 1 Ordynacji podatkowej (t.j. Dz.U. 2026 poz. 622, obwieszczenie
+    # z 22.04.2026): „... zaokrągla się do pełnych złotych w ten sposób, że
+    # końcówki kwot wynoszące mniej niż 50 groszy pomija się, a końcówki kwot
+    # wynoszące 50 i więcej groszy podwyższa się do pełnych złotych”.
+    # 4927,40 → 4927; 2129,76 → 2130 (dwa przypadki powyżej).
     w = _wylicz(brutto=Decimal("6000.00"), pit2=True)
     assert w.podstawa_pit == Decimal("4927")
     w = _wylicz(
