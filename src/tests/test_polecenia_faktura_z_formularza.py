@@ -109,6 +109,7 @@ def cfg(tmp_path) -> Konfiguracja:
             # pomniejsza go dopiero dla startu w trakcie roku); przy 14 lipca
             # zasiew 239 000,00 zł sam przekracza limit proporcjonalny.
             "dzialalnosc": {"data_rozpoczecia": date(2026, 1, 1)},
+            "sciezki": {"biezace": "biezace", "eksport": "eksport"},
             "sekrety": {"zrodlo": "dpapi", "katalog": str(tmp_path / "sekrety-nieistniejace")},
             "ksef": {
                 "srodowisko_domyslne": "test",
