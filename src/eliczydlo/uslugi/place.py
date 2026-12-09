@@ -22,6 +22,7 @@ from eliczydlo.bledy import NieprawidloweDaneError
 from eliczydlo.core import dziennik
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core.kontekst import Kontekst
+from eliczydlo.core.kwoty import parsuj_kwote
 from eliczydlo.core.transakcja import transakcja
 from eliczydlo.kpir import model as kpir_model
 from eliczydlo.ksiegi import dziennik as ksiegi_dziennik
@@ -39,6 +40,7 @@ from eliczydlo.podatki import pit4r
 from eliczydlo.podatki import profil as podatki_profil
 from eliczydlo.podatki import rejestr_regul
 from eliczydlo.podatki import ubezpieczenie as podatki_ubezpieczenie
+from eliczydlo.podatki import wplaty as podatki_wplaty
 from eliczydlo.uslugi import ksiegi_dokumenty
 from eliczydlo.uslugi import zamkniecie_okresu
 from eliczydlo.uslugi import zlozenia as uslugi_zlozenia
@@ -1424,6 +1426,72 @@ def zaksieguj_liste_plac(
         )
         lista_plac.ustaw_wpisy_kpir(
             conn, lista_id, pracownikow_id=id_pracownikow, zlecenia_id=id_zlecen
+        )
+
+
+def zaplac_skladki_platnika(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    okres: str,
+    data_tekst: str,
+    kwota_tekst: str,
+) -> int:
+    """Wpłata składek płatnika za DRA `okres` (miesiąc wypłaty list) na rachunek
+    składkowy ZUS. Zwraca `id` wpłaty.
+
+    Spółka: dekret Wn 225 / Ma 130 z dniem wpłaty, zapisany w tej samej transakcji co
+    wpłata. Zobowiązanie wobec ZUS zamyka się tym zapisem; koszt składek jest już w
+    dekrecie listy (Wn 404, Wn 405) w miesiącu należności.
+
+    JDG: sama ewidencja wpłaty w rejestrze wpłat. Wpis KPiR kol. 15 ze składkami
+    płatnika to osobny krok, którego ta funkcja nie wykonuje, więc KPiR się nie zmienia.
+
+    Odmowy przed jakimkolwiek zapisem: zły okres, zła data, kwota niedodatnia albo
+    zamknięty miesiąc wpłaty w spółce."""
+    podatki_wplaty.sprawdz_okres(okres)
+    data = podatki_wplaty.parsuj_date_wplaty(data_tekst)
+    kwota = parsuj_kwote(kwota_tekst)
+    if kwota <= 0:
+        raise NieprawidloweDaneError(
+            f"Kwota wpłaty musi być dodatnia, podano {kwota} zł.", kod="place.wplata"
+        )
+    opis = f"Wpłata składek ZUS płatnika za {okres}"
+    if not ksiegi_dokumenty.prowadzi_ksiegi_handlowe(cfg):
+        with operacja(conn, kontekst), transakcja(conn):
+            return podatki_wplaty.zapisz(
+                conn,
+                rodzaj=podatki_wplaty.RODZAJ_SKLADKI_ZUS_PLATNIKA,
+                data_wplaty=data,
+                okres=okres,
+                kwota=kwota,
+            )
+    miesiac = data.strftime("%Y-%m")
+    if zamkniecie_okresu.czy_miesiac_zamkniety(cfg, conn, miesiac):
+        raise NieprawidloweDaneError(
+            f"Miesiąc {miesiac} jest zamknięty: wpłata składek nie trafi do ksiąg. "
+            "Odmowa bez zapisu.",
+            kod="place.zamkniety_miesiac",
+        )
+    with operacja(conn, kontekst), transakcja(conn):
+        dekret_id = ksiegi_dziennik.zaksieguj(
+            conn,
+            data_operacji=data,
+            data_zaksiegowania=data,
+            opis=opis,
+            pozycje=[
+                PozycjaDekretu(konto_numer="225", strona="Wn", kwota=kwota, opis=opis),
+                PozycjaDekretu(konto_numer="130", strona="Ma", kwota=kwota, opis=opis),
+            ],
+        )
+        return podatki_wplaty.zapisz(
+            conn,
+            rodzaj=podatki_wplaty.RODZAJ_SKLADKI_ZUS_PLATNIKA,
+            data_wplaty=data,
+            okres=okres,
+            kwota=kwota,
+            dekret_id=dekret_id,
         )
 
 
