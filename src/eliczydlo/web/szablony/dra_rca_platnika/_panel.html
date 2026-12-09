@@ -1,4 +1,4 @@
-{#-: akcja „DRA i RCA płatnika” na karcie „Składka zdrowotna” ekranu Podatki, obok DRA właściciela.
+{#-: panel „DRA i RCA płatnika”: ten sam fragment na ekranie Podatki (JDG, obok DRA właściciela) i na ekranie „Płace > DRA i RCA płatnika” (obie formy).
     Wymóg (zdanie i czy DRA wchodzi) podaje usługa. Plik zapisuje POST z tokenem operacji; wynik
     na osobnej stronie. Wpłata, nkup i QR to osobne POST-y, jak na oknie. -#}
 {% from "wspolne/makra.html" import komunikat, przycisk_pobrania, formularz_operacji with context %}
@@ -9,12 +9,12 @@
   {% else %}
     <p>{{ dra_rca.zdanie }}</p>
     {% if dra_rca.wymagana %}
-      {{ przycisk_pobrania("/podatki/dra-rca", dra_rca.token_pliku, "Plik DRA i RCA płatnika za " ~ miesiac, [("okres", miesiac)]) }}
+      {{ przycisk_pobrania("/dra-rca-platnika/plik", dra_rca.token_pliku, "Plik DRA i RCA płatnika za " ~ miesiac, [("okres", miesiac)]) }}
       <p class="przytlumiony">Program zapisuje plik KEDU 5.7 z osobami zgłoszonymi (ZUSDRA i ZUSRCA) z zatwierdzonych list płac i pokazuje wydruk kontrolny. Program nie wysyła pliku.</p>
     {% endif %}
   {% endif %}
   <h4>Wpłata składek płatnika</h4>
-  <form method="post" action="/podatki/platnika/wplata" hx-post="/podatki/platnika/wplata" hx-target="#wynik-wplaty-platnika">
+  <form method="post" action="/dra-rca-platnika/wplata" hx-post="/dra-rca-platnika/wplata" hx-target="#wynik-wplaty-platnika">
     <input type="hidden" name="csrf" value="{{ csrf }}">
     <input type="hidden" name="token_operacji" value="{{ dra_rca.token_wplaty }}">
     <input type="hidden" name="okres" value="{{ miesiac }}">
@@ -31,7 +31,7 @@
     <button type="submit">Zapisz wpłatę składek płatnika</button>
   </form>
   <div id="wynik-wplaty-platnika" aria-live="polite"></div>
-  {{ formularz_operacji("/podatki/platnika/nkup", "wynik-nkupu-platnika", dra_rca.token_nkupu, "Ujmij nkup składek spółki", [("okres", miesiac)]) }}
+  {{ formularz_operacji("/dra-rca-platnika/nkup", "wynik-nkupu-platnika", dra_rca.token_nkupu, "Ujmij nkup składek spółki", [("okres", miesiac)]) }}
   <div id="wynik-nkupu-platnika" aria-live="polite"></div>
-  {{ przycisk_pobrania("/podatki/platnika/qr", dra_rca.token_qr, "Kod QR składek na rachunek ZUS", [("okres", miesiac)]) }}
+  {{ przycisk_pobrania("/dra-rca-platnika/qr", dra_rca.token_qr, "Kod QR składek na rachunek ZUS", [("okres", miesiac)]) }}
 </section>

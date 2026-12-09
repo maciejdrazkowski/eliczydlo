@@ -9,6 +9,7 @@ bo `web/**` nie importuje `decimal` (reguła 12) — funkcja nie robi na nich
 
 from __future__ import annotations
 
+import re
 from typing import Any
 
 from eliczydlo.bledy import BladProgramuError, KpirError
@@ -85,6 +86,24 @@ ODMOWY_DOMENOWE: tuple[type[Exception], ...] = (
 )
 
 BLAD_PROGRAMU = "Błąd programu — szczegóły w logu."
+
+#: SHA-256 pliku z wydruku, który wraca z formularza (pobranie, odnotowanie).
+SKROT_SHA256 = re.compile(r"[0-9a-f]{64}")
+
+
+def odmowa_xml(
+    blad: BaseException, *, wstep: str = "Plik XML nie powstał. ", polecenie_cli: str = "podatki pit36l-xml"
+) -> str:
+    """Odmowa domeny dla strony: tylko pierwszy wiersz komunikatu. Dalsze
+    wiersze błędu schematu XSD mogą cytować wartości z pliku (NIP, nazwisko,
+    datę urodzenia, PESEL w DRA), więc zostają w wierszu poleceń."""
+    tresc = opis_odmowy(blad)
+    pierwszy, reszta = tresc.partition("\n")[::2]
+    if reszta:
+        pierwszy = pierwszy.rstrip(":. ") + f". Szczegóły podaje wiersz poleceń (`{polecenie_cli}`)."
+    # Notatki usługi (`add_note`), np. że poprzedni plik dostał nazwę „.nieaktualny”.
+    notatki = "".join(f" {n}" for n in getattr(blad, "__notes__", ()))
+    return wstep + pierwszy + notatki
 
 
 def opis_odmowy(blad: BaseException) -> str:

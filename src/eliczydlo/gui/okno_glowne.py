@@ -47,6 +47,7 @@ from eliczydlo.gui.screens.centrum_ustawienia_firmy import EkranCentrumUstawieni
 from eliczydlo.gui.screens.cit import EkranCit
 from eliczydlo.gui.screens.jpk_kr_pd import EkranJpkKrPd
 from eliczydlo.gui.screens.deklaracje_place import EkranDeklaracjePlace
+from eliczydlo.gui.screens.dra_rca_platnika import EkranDraRcaPlatnika
 from eliczydlo.gui.screens.dokumenty import EkranDokumenty
 from eliczydlo.gui.screens.faktury_sprzedaz import EkranFakturySprzedazy
 from eliczydlo.gui.screens.faktury_zakup import EkranFakturyZakupu
@@ -351,6 +352,9 @@ _GRUPY: tuple[Grupa, ...] = (
         "",
         (
             Pozycja("Lista płac", "wyliczenia", "lista_plac"),
+            # Tor obu ksiąg: spółka też składa DRA i RCA za miesiąc z osobami zgłoszonymi.
+            # Na Podatkach (tor KPiR) zostaje panel JDG; ten ekran go nie zawęża.
+            Pozycja("DRA i RCA płatnika", "wyliczenia", "dra_rca_platnika"),
             Pozycja("PIT-4R i PIT-11", "wyliczenia", "deklaracje_place"),
         ),
     ),
@@ -678,6 +682,7 @@ class OknoGlowne(QMainWindow):
         self._ekran_kartoteka_placowa = EkranKartotekaPlacowa(cfg, watek)
         self._ekran_lista_plac = EkranListaPlac(cfg, watek)
         self._ekran_deklaracje_place = EkranDeklaracjePlace(cfg, watek)
+        self._ekran_dra_rca_platnika = EkranDraRcaPlatnika(cfg, watek)
         self._ekran_vat_jpk = EkranVatJpk(cfg, watek, stan)
         self._ekran_vat_ue = EkranVatUe(cfg, watek)
         self._ekran_ustawienia = EkranUstawienia(cfg, watek, stan)
@@ -746,6 +751,7 @@ class OknoGlowne(QMainWindow):
             "kartoteka_placowa": self._ekran_kartoteka_placowa,
             "lista_plac": self._ekran_lista_plac,
             "deklaracje_place": self._ekran_deklaracje_place,
+            "dra_rca_platnika": self._ekran_dra_rca_platnika,
             "vat_jpk": self._ekran_vat_jpk,
             "vat_ue": self._ekran_vat_ue,
             "ustawienia": self._ekran_ustawienia,

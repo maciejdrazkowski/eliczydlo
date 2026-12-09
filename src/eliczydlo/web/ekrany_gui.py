@@ -31,7 +31,7 @@ TOR_KSIEGI_HANDLOWE = "ksiegi_handlowe"
 #: ETAPY_ZAMKNIETE, bo jeszcze nie jest domknięty.
 # "5b": okno i strona Lista płac (utworzenie, pozycje, wydruk, zatwierdzenie,
 #: księgowanie). Zamknięty w tym samym etapie co ekran.
-# "5c": panel „DRA i RCA płatnika” na Podatkach (okno i strona): plik KEDU z osobami,
+# "5c": panel „DRA i RCA płatnika” na Podatkach (JDG) i na ekranie Płace > DRA i RCA płatnika (oba tory): plik KEDU z osobami,
 #: odnotowanie, wpłata składek (`place wplata`), nkup spółki i kod QR składek.
 #: Testy w `test_gui_dra_rca_platnika.py` i `web/test_web_dra_rca_platnika.py`.
 # "5d": PIT-4R i PIT-11 (E5d): okno i strona, testy w `test_gui_deklaracje_place.py`
@@ -137,6 +137,7 @@ EKRANY: tuple[EkranGui, ...] = (
     EkranGui("kartoteka_placowa", "kartoteka_placowa", "Osoby i umowy", "Kartoteki", TOR_OBA, "5"),
     EkranGui("import_historii", "import_historii", "Import historii", "Kartoteki", TOR_OBA, "5"),
     EkranGui("lista_plac", "lista_plac", "Lista płac", "Płace", TOR_OBA, "5b"),
+    EkranGui("dra_rca_platnika", "dra_rca_platnika", "DRA i RCA płatnika", "Płace", TOR_OBA, "5c"),
     EkranGui("deklaracje_place", "deklaracje_place", "PIT-4R i PIT-11", "Płace", TOR_OBA, "5d"),
     EkranGui("historia", "historia", "Historia", "", TOR_OBA, "1e"),
     EkranGui("centrum_podmioty", "centrum_podmioty", "Podmioty", "Centrum systemu", TOR_OBA, "5"),

@@ -55,6 +55,7 @@ IKONY_EKRANOW: dict[str, str] = {
     "kartoteka_placowa": "ludzie",
     "import_historii": "archiwum",
     "lista_plac": "ludzie",
+    "dra_rca_platnika": "podatek",
     "deklaracje_place": "podatek",
     "historia": "historia",
     "centrum_podmioty": "budynek",

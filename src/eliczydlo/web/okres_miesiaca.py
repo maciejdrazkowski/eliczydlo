@@ -246,6 +246,14 @@ def nawigacja_okresu(okres: str, dodatkowe: Mapping[str, str] | None = None, *, 
 SZABLONY.env.globals["nawigacja_okresu"] = nawigacja_okresu
 
 
+def okres_formularza(okres: str) -> str:
+    """Okres z formularza operacji (RRRR-MM); pusty albo zły napis to 400, nie zgadywanie."""
+    okres_ok = okres_z_napisu(okres or None, "")
+    if not okres_ok:
+        raise HTTPException(status_code=400, detail="Brak okresu (RRRR-MM).")
+    return okres_ok
+
+
 def odpowiedz_wyniku(request: Request, tytul: str, wynik: dict[str, Any], stan: str) -> Response:
     """Fragment `_wynik.html` dla operacji lokalnej z tokenem:
     odmowa (`blad` w wyniku) ma status 200 jak w pulpicie, a trwająca
