@@ -106,8 +106,7 @@ def test_faktura_prawdziwa_ksiegowana_normalnie(conn: sqlite3.Connection):
     )
     wpis_id = kpir_model.zaksieguj_fakture_zakupu(
         conn, faktura_id, miesiac="2026-07", kolumna_kosztu="15"
-    )
-    assert wpis_id is not None
+    ).wpis_id
     conn.row_factory = sqlite3.Row
     wpis = conn.execute("SELECT * FROM kpir_wpis WHERE id = ?", (wpis_id,)).fetchone()
     assert wpis["lp"] == 2  # 1 = remanent
@@ -167,7 +166,7 @@ def test_koszty_ubocze_zakupu_nie_wchodza_do_kol16(conn: sqlite3.Connection):
     )
     wpis_id = kpir_model.zaksieguj_fakture_zakupu(
         conn, faktura_id, miesiac="2026-07", kolumna_kosztu="12"
-    )
+    ).wpis_id
     conn.row_factory = sqlite3.Row
     wpis = conn.execute("SELECT * FROM kpir_wpis WHERE id = ?", (wpis_id,)).fetchone()
     assert Decimal(wpis["kol12_zakup_towarow"]) == Decimal("2000.0")

@@ -2181,6 +2181,43 @@ def _pozycje_zaplat_zakupow(
     return tuple(pozycje)
 
 
+def _pozycje_srodkow_do_przyjecia(conn: sqlite3.Connection) -> tuple[PozycjaSkrzynki, ...]:
+    """Zakup powyżej progu art. 22d ust. 1 PIT, oznaczony jako środek trwały,
+    bez powiązanego środka i bez decyzji „to nie środek”. Jego koszt w KPiR
+    jest zerowy i powstanie odpisami, więc czeka na człowieka. Pozycja zamyka się
+    tylko powiązaniem z tą fakturą (`kpir srodek-trwaly przyjmij --faktura-id`)
+    albo decyzją „to nie środek”; wartość środka tego nie rozstrzyga."""
+    return tuple(
+        PozycjaSkrzynki(
+            identyfikator=f"kontrola:srodek-do-przyjecia:{z.faktura_zakupu_id}",
+            kategoria="Do decyzji",
+            waga="Wysoki",
+            tytul=f"Środek trwały {z.wartosc:.2f} zł czeka na przyjęcie do ewidencji",
+            zdanie=(
+                f"Faktura zakupu {z.numer_faktury} "
+                f"({z.sprzedawca_nazwa or 'bez nazwy sprzedawcy'}, z {z.data_wystawienia}) "
+                "ma w KPiR koszt zerowy, bo netto plus VAT nieodliczony "
+                f"{z.wartosc:.2f} zł przekracza 10 000 zł (art. 22d ust. 1 ustawy o PIT). "
+                "Koszt powstanie odpisami z ewidencji. Pozycja zamknie się przyjęciem środka "
+                "powiązanego z tą fakturą (wartość środka może być wyższa, bo doliczyć "
+                "można transport i montaż) albo decyzją, że to nie był środek trwały."
+            ),
+            termin=None,
+            termin_tekst="",
+            zrodlo="Środki trwałe",
+            cel_nawigacji="Środki trwałe",
+            naprawa=(
+                "python -m eliczydlo kpir srodek-trwaly przyjmij --nazwa <nazwa> --kst <KST> "
+                f"--data <RRRR-MM-DD> --wartosc <wartość z dokumentów, nie mniej niż {z.wartosc:.2f}> "
+                f"--stawka <np. 20%> --faktura-id {z.faktura_zakupu_id}; "
+                f"albo, jeśli to nie środek: python -m eliczydlo kpir srodek-trwaly nie-srodek "
+                f"--faktura-id {z.faktura_zakupu_id} --uzasadnienie <powód>"
+            ),
+        )
+        for z in uslugi_kpir.zakupy_bez_przyjetego_srodka(conn)
+    )
+
+
 def _pozycje_ulgi_90_dni(
     cfg: Konfiguracja, conn: sqlite3.Connection, dzisiaj: date
 ) -> tuple[PozycjaSkrzynki, ...]:
@@ -2592,6 +2629,7 @@ def skrzynka_pracy(
         ("KSeF od 2027", lambda: _pozycje_zmian_ksef(conn, dzisiaj)),
         ("Biała lista", lambda: _pozycje_bialej_listy(conn)),
         ("Zapłaty zakupów", lambda: _pozycje_zaplat_zakupow(conn, dzisiaj)),
+        ("Środki trwałe", lambda: _pozycje_srodkow_do_przyjecia(conn)),
         ("Ulga 90 dni", lambda: _pozycje_ulgi_90_dni(cfg, conn, dzisiaj)),
         ("Próg skali", lambda: _pozycje_progu_skali(cfg, conn, dzisiaj)),
         ("Forma opodatkowania", lambda: _pozycje_formy_opodatkowania(cfg, conn, dzisiaj)),

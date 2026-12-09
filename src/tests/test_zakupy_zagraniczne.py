@@ -114,6 +114,27 @@ def _dodaj_wszystkie(cfg, conn) -> None:
         _dodaj(cfg, conn, faktura)
 
 
+def test_zakup_zagraniczny_powyzej_progu_bez_flagi_ostrzega_w_wyniku(cfg, conn):
+    """MEDIUM 4: import usług nie ma flagi środka, więc zakup powyżej 10 000 zł
+    idzie w całości do kosztów. Wynik ma to powiedzieć wprost."""
+    wynik = _dodaj(
+        cfg,
+        conn,
+        ("2026-09-08", "DA-WARN", _DOSTAWCA_A, "PLN", "12000.00", None, None, "12000.00", "0"),
+    )
+    assert wynik.koszt_pln == Decimal("12000.00")
+    assert "Jeśli to środek trwały" in wynik.opis_kosztu
+
+
+def test_zakup_zagraniczny_ponizej_progu_nie_ostrzega(cfg, conn):
+    wynik = _dodaj(
+        cfg,
+        conn,
+        ("2026-09-08", "DA-SMALL", _DOSTAWCA_A, "PLN", "730.89", None, None, "730.89", "168.10"),
+    )
+    assert wynik.opis_kosztu == "Koszt w KPiR: 730.89 zł."
+
+
 def _koszty_kpir(conn: sqlite3.Connection, miesiac: str) -> Decimal:
     wiersze = conn.execute(
         "SELECT kol16_razem_wydatki FROM kpir_wpis WHERE miesiac = ?", (miesiac,)
@@ -383,6 +404,7 @@ def test_cli_zaksieguj_zakup_zagraniczny_drukuje_kwoty_i_zapisuje_koszt(cfg, tmp
     wydruk = capsys.readouterr().out
     assert kod == 0, wydruk
     assert "koszt 775.80 zł" in wydruk
+    assert "Koszt w KPiR: 775.80 zł." in wydruk
     assert "K_29/K_30" in wydruk and "178.43" in wydruk
     baza = db.polacz(sciezka_bazy)
     try:

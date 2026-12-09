@@ -544,6 +544,7 @@ class EkranFakturyZakupu(QWidget):
             partial(
                 polecenia.dodaj_zakup_zagraniczny,
                 kolumna_kosztu=dialog.kolumna_kosztu(),
+                srodek_trwaly=dialog.srodek_trwaly(),
                 **parametry,
             ),
             opis=f"Dodanie faktury zagranicznej {parametry['numer_faktury']}",
@@ -637,6 +638,7 @@ class EkranFakturyZakupu(QWidget):
         tresc = f"Zaksięgowano jako kpir_wpis id={wynik.wpis_id}."
         if wynik.rejestr_vat_id is not None:
             tresc += f"\nZasilono rejestr VAT (zakup): id={wynik.rejestr_vat_id}."
+        tresc += f"\n{wynik.opis_kosztu}"
         QMessageBox.information(self, "Zaksięgowano", tresc)
 
     def _pokaz_wynik_zagraniczny(self, wynik) -> None:
@@ -645,7 +647,7 @@ class EkranFakturyZakupu(QWidget):
             "Zaksięgowano",
             f"Zaksięgowano jako kpir_wpis id={wynik.kpir_wpis_id}, koszt {wynik.koszt_pln} zł.\n"
             f"Import usług w rejestrze VAT {wynik.okres}: {wynik.pola_jpk}, "
-            f"VAT należny i naliczony {wynik.podatek_import_pln} zł.",
+            f"VAT należny i naliczony {wynik.podatek_import_pln} zł.\n{wynik.opis_kosztu}",
         )
 
     def _pokaz_wynik_zadekretowania(self, wynik) -> None:

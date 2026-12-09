@@ -40,10 +40,10 @@ from eliczydlo.core.config import Konfiguracja
 from eliczydlo.gui import polecenia
 from eliczydlo.gui.dialogi import PowlokaEkranu, pokaz_blad_domenowy
 from eliczydlo.gui.dialogi_srodki_trwale import (
-
     PlanOdpisowDialog,
     PrzyjmijSrodekDialog,
     UzupelnijDaneJpkStDialog,
+    ZakupNieSrodekDialog,
     ZaksiegujOdpisDialog,
     ZbadzSkladnikDialog,
 )
@@ -63,6 +63,9 @@ from eliczydlo.uslugi.kpir import WynikZbyciaSkladnika
 _POL_LISTA = "srodki_trwale_lista"
 _POL_PLAN = "srodki_trwale_plan"
 _POL_PRZYJMIJ = "srodki_trwale_przyjmij"
+_POL_LISTA_FAKTUR = "srodki_trwale_faktury_do_przyjecia"
+_POL_NIE_SRODEK = "srodki_trwale_nie_srodek"
+_POL_LISTA_DO_NIE_SRODEK = "srodki_trwale_lista_do_nie_srodek"
 _POL_ZAKSIEGUJ_ODPIS = "srodki_trwale_zaksieguj_odpis"
 _POL_ZBADZ = "srodki_trwale_zbadz"
 _POL_JPK_ST = "srodki_trwale_jpk_st"
@@ -177,6 +180,11 @@ class EkranSrodkiTrwale(QWidget):
         self._przycisk_zbadz.setEnabled(False)
         self._przycisk_jpk_st = QPushButton("Uzupełnij metadane JPK_ST…")
         self._przycisk_jpk_st.setEnabled(False)
+        # Zakup z flagą środka, który był towarem: zamyka pozycję skrzynki.
+        self._przycisk_nie_srodek = QPushButton("Zakup to towar, nie środek…")
+        self._przycisk_nie_srodek.setToolTip(
+            "Zamyka pozycję skrzynki wpisem w dzienniku. Koszt w KPiR zostaje bez zmian."
+        )
         self._przycisk_odswiez = QPushButton("Odśwież")
 
         pasek = QHBoxLayout()
@@ -185,6 +193,7 @@ class EkranSrodkiTrwale(QWidget):
         pasek.addWidget(self._przycisk_zaksieguj)
         pasek.addWidget(self._przycisk_zbadz)
         pasek.addWidget(self._przycisk_jpk_st)
+        pasek.addWidget(self._przycisk_nie_srodek)
         pasek.addStretch()
         pasek.addWidget(self._przycisk_odswiez)
 
@@ -224,6 +233,7 @@ class EkranSrodkiTrwale(QWidget):
         self._przycisk_zaksieguj.clicked.connect(self._zaksieguj_odpis)
         self._przycisk_zbadz.clicked.connect(self._zbadz_skladnik)
         self._przycisk_jpk_st.clicked.connect(self._uzupelnij_jpk_st)
+        self._przycisk_nie_srodek.clicked.connect(self._oznacz_nie_srodek)
         self._przycisk_odswiez.clicked.connect(self.odswiez)
         self._tabela.selectionModel().selectionChanged.connect(self._selekcja_zmieniona)
 
@@ -237,6 +247,8 @@ class EkranSrodkiTrwale(QWidget):
         router.zarejestruj(_POL_LISTA, self._blad)
         router.zarejestruj(_POL_PLAN, self._blad)
         router.zarejestruj(_POL_PRZYJMIJ, self._blad)
+        router.zarejestruj(_POL_LISTA_FAKTUR, self._blad)
+        router.zarejestruj(_POL_NIE_SRODEK, self._blad)
         router.zarejestruj(_POL_ZAKSIEGUJ_ODPIS, self._blad)
         router.zarejestruj(_POL_ZBADZ, self._blad)
         router.zarejestruj(_POL_JPK_ST, self._blad)
@@ -310,6 +322,19 @@ class EkranSrodkiTrwale(QWidget):
             if wiersz is not None:
                 dialog = PlanOdpisowDialog(wiersz, wynik, parent=self)  # type: ignore[arg-type]
                 dialog.exec()
+        elif id_polecenia == _POL_LISTA_FAKTUR:
+            self._pokaz_dialog_przyjecia(wynik)  # type: ignore[arg-type]
+        elif id_polecenia == _POL_LISTA_DO_NIE_SRODEK:
+            self._ustaw_zajety(False)
+            self._pokaz_dialog_nie_srodek(wynik)  # type: ignore[arg-type]
+        elif id_polecenia == _POL_NIE_SRODEK:
+            self._ustaw_zajety(False)
+            QMessageBox.information(
+                self,
+                "Zakup oznaczony jako towar",
+                "Pozycja skrzynki zamknięta wpisem w dzienniku. Koszt w KPiR bez zmian.",
+            )
+            self.odswiez()
         elif id_polecenia == _POL_PRZYJMIJ:
             self._ustaw_zajety(False)
             QMessageBox.information(
@@ -387,7 +412,51 @@ class EkranSrodkiTrwale(QWidget):
             self._zaslona.ukryj()
 
     def _przyjmij_srodek(self) -> None:
-        dialog = PrzyjmijSrodekDialog(parent=self)
+        # Dwa kroki: najpierw lista faktur z wątku roboczego, dopiero potem
+        # dialog (ekran nie czyta bazy sam, reguła wątku).
+        self._ustaw_zajety(True)
+        self._kontekst.wyslij(
+            self._watek,
+            _POL_LISTA_FAKTUR,
+            polecenia.faktury_zakupu_do_przyjecia_srodka,
+        )
+
+    def _oznacz_nie_srodek(self) -> None:
+        # Lista zakupów oznaczonych jako środek, bez decyzji, z wątku.
+        self._ustaw_zajety(True)
+        self._kontekst.wyslij(
+            self._watek,
+            _POL_LISTA_DO_NIE_SRODEK,
+            polecenia.faktury_zakupu_do_przyjecia_srodka,
+        )
+
+    def _pokaz_dialog_nie_srodek(self, faktury: list[tuple[int, str]]) -> None:
+        if not faktury:
+            QMessageBox.information(
+                self,
+                "Brak zakupów do oznaczenia",
+                "Nie ma zakupu oznaczonego jako środek, który czeka na decyzję.",
+            )
+            return
+        dialog = ZakupNieSrodekDialog(faktury, parent=self)
+        if dialog.exec() != ZakupNieSrodekDialog.DialogCode.Accepted:
+            return
+        if dialog.faktura_zakupu_id() is None or not dialog.uzasadnienie():
+            QMessageBox.warning(self, "Brak danych", "Wybierz zakup i podaj uzasadnienie.")
+            return
+        self._ustaw_zajety(True)
+        self._kontekst.wyslij(
+            self._watek,
+            _POL_NIE_SRODEK,
+            polecenia.oznacz_zakup_jako_nie_srodek,
+            opis=f"Zakup nie jest środkiem trwałym: faktura {dialog.faktura_zakupu_id()}",
+            faktura_zakupu_id=dialog.faktura_zakupu_id(),
+            uzasadnienie=dialog.uzasadnienie(),
+        )
+
+    def _pokaz_dialog_przyjecia(self, faktury: list[tuple[int, str]]) -> None:
+        self._ustaw_zajety(False)
+        dialog = PrzyjmijSrodekDialog(parent=self, faktury_zakupu=faktury)
         if dialog.exec() != PrzyjmijSrodekDialog.DialogCode.Accepted:
             return
         if not dialog.nazwa():
@@ -414,6 +483,7 @@ class EkranSrodkiTrwale(QWidget):
             data_przyjecia=dialog.data_przyjecia(),
             wartosc_poczatkowa=wartosc,
             stawka_amortyzacji_roczna=stawka,
+            faktura_zakupu_id=dialog.faktura_zakupu_id(),
         )
 
     def _pokaz_plan(self) -> None:

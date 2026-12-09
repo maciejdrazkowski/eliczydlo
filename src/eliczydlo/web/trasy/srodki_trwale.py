@@ -120,10 +120,14 @@ def _widok(kon: KontekstEkranu, wybrany: int | None, *, wynik: dict[str, str] | 
         "kolumny": _KOLUMNY,
         "wiersze": wiersze,
         "wybor": [{"id": str(s.id), "etykieta": f"{s.nazwa} ({s.kst}), przyjęty {s.data_przyjecia}"} for s in srodki],
+        "faktury": polecenia.faktury_zakupu_do_przyjecia_srodka(
+            kon.cfg, kon.conn, kontekst=kontekst
+        ),
         "wybrany": None,
         "plan": [],
         "kolumny_planu": _KOLUMNY_PLANU,
         "token_przyjecia": operacje.nowy_token(),
+        "token_nie_srodek": operacje.nowy_token(),
         "token_odpisu": operacje.nowy_token(),
         "token_zbycia": operacje.nowy_token(),
         "token_jpk": operacje.nowy_token(),
@@ -181,8 +185,10 @@ def przyjmij(
     data_przyjecia: str = Form(""),
     wartosc_poczatkowa: str = Form(""),
     stawka: str = Form(""),
+    faktura_zakupu: str = Form(""),
 ) -> Response:
     nazwa, kst = nazwa.strip(), kst.strip()
+    faktura_id = _id(faktura_zakupu)
     if not nazwa:
         raise HTTPException(status_code=400, detail="Podaj nazwę środka trwałego.")
     if not kst:
@@ -205,11 +211,41 @@ def przyjmij(
                 data_przyjecia=data,
                 wartosc_poczatkowa=wartosc,
                 stawka_amortyzacji_roczna=ulamek,
+                faktura_zakupu_id=faktura_id,
             )
             return {"tekst": f"Przyjęto do ewidencji: „{nazwa}”, numer {nowy}."}
 
         wynik, stan = operacje.jednorazowo(kon.ust, "srodek_przyjmij", token_operacji, wykonaj)
         opis, kod = widok_wyniku(wynik, stan, "Przyjęcie środka trwałego")
+        return _strona(request, kon, None, wynik=opis, status=kod)
+
+
+@router.post("/srodki-trwale/nie-srodek")
+def nie_srodek(
+    request: Request,
+    token_operacji: str = Form(""),
+    faktura_zakupu: str = Form(""),
+    uzasadnienie: str = Form(""),
+) -> Response:
+    faktura_id = _id(faktura_zakupu)
+    if faktura_id is None:
+        raise HTTPException(status_code=400, detail="Wybierz zakup.")
+    if not uzasadnienie.strip():
+        raise HTTPException(status_code=400, detail="Podaj uzasadnienie, dlaczego to nie jest środek trwały.")
+    with otworz(request, EKRAN) as kon:
+
+        def wykonaj() -> dict[str, Any]:
+            polecenia.oznacz_zakup_jako_nie_srodek(
+                kon.cfg,
+                kon.conn,
+                kontekst=kon.kontekst(f"strona: zakup nie jest środkiem, faktura {faktura_id}"),
+                faktura_zakupu_id=faktura_id,
+                uzasadnienie=uzasadnienie,
+            )
+            return {"tekst": "Zakup oznaczony jako towar. Pozycja skrzynki zamknięta; koszt w KPiR bez zmian."}
+
+        wynik, stan = operacje.jednorazowo(kon.ust, "srodek_nie_srodek", token_operacji, wykonaj)
+        opis, kod = widok_wyniku(wynik, stan, "Zakup oznaczony jako towar")
         return _strona(request, kon, None, wynik=opis, status=kod)
 
 

@@ -28,7 +28,7 @@ from eliczydlo.core.transakcja import transakcja
 from eliczydlo.kpir import model as kpir_model
 from eliczydlo.rejestr_vat import import_uslug
 from eliczydlo.uslugi.eksport import eksportuj_po_zmianie
-from eliczydlo.uslugi.kpir import wymagaj_kpir
+from eliczydlo.uslugi.kpir import opis_kosztu_zakupu, wymagaj_kpir
 from eliczydlo.uslugi.wejscie import operacja
 
 
@@ -51,6 +51,8 @@ class WynikZakupuZagranicznego:
     #: VAT należny z importu = VAT naliczony (K_30/K_28 = K_43).
     podatek_import_pln: Decimal
     eksport: list[Path]
+    #: Jedyny tekst o koszcie dla CLI, okna i strony (ten sam co przy KSeF).
+    opis_kosztu: str
 
 
 def _opcjonalna_kwota(tekst: str | None) -> Decimal | None:
@@ -78,6 +80,7 @@ def dodaj_i_zaksieguj_zakup_zagraniczny(
     vat_do_kosztow: bool | None = None,
     opis: str | None = None,
     kolumna_kosztu: str = "15",
+    srodek_trwaly: bool = False,
 ) -> WynikZakupuZagranicznego:
     """Dodaje fakturę zakupu spoza KSeF i księguje ją (KPiR + rejestr VAT).
 
@@ -118,22 +121,26 @@ def dodaj_i_zaksieguj_zakup_zagraniczny(
     with operacja(conn, kontekst):
         with transakcja(conn):
             faktura_id = import_uslug.zapisz_fakture(conn, zakup, nabywca_nip=cfg.firma_nip)
-            wpis_id = kpir_model.zaksieguj_fakture_zakupu(
-                conn, faktura_id, miesiac=okres, kolumna_kosztu=kolumna_kosztu
+            ksiegowanie = kpir_model.zaksieguj_fakture_zakupu(
+                conn,
+                faktura_id,
+                miesiac=okres,
+                kolumna_kosztu=kolumna_kosztu,
+                srodek_trwaly=srodek_trwaly,
             )
-            if wpis_id is None:
+            if ksiegowanie is None:
                 raise RuntimeError(
                     "Księgowanie faktury spoza KSeF zwróciło brak wpisu — to błąd programu, "
                     "nie danych."
                 )
             rejestr_import_id, rejestr_zakup_id = import_uslug.zasilanie_import_uslug(
-                conn, faktura_id
+                conn, faktura_id, srodek_trwaly=srodek_trwaly
             )
         eksport = eksportuj_po_zmianie(cfg, conn, zakup.data_wystawienia.year)
 
     return WynikZakupuZagranicznego(
         faktura_zakupu_id=faktura_id,
-        kpir_wpis_id=wpis_id,
+        kpir_wpis_id=ksiegowanie.wpis_id,
         rejestr_import_id=rejestr_import_id,
         rejestr_zakup_id=rejestr_zakup_id,
         okres=okres,
@@ -142,4 +149,5 @@ def dodaj_i_zaksieguj_zakup_zagraniczny(
         koszt_pln=zakup.koszt_pln,
         podatek_import_pln=zakup.podatek_import_pln,
         eksport=eksport,
+        opis_kosztu=opis_kosztu_zakupu(ksiegowanie),
     )

@@ -92,7 +92,7 @@ def _wpis_w_ksiedze(conn: sqlite3.Connection, miesiac: str = MIESIAC) -> int:
     conn.commit()
     wpis_id = kpir_model.zaksieguj_fakture_zakupu(
         conn, db.wymagany_lastrowid(cur), miesiac=miesiac
-    )
+    ).wpis_id
     assert wpis_id is not None
     return wpis_id
 

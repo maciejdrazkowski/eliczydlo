@@ -22,6 +22,7 @@ sprawdzają obie ścieżki osobno oraz odmowę, gdy któraś nie ma danych."""
 
 from __future__ import annotations
 
+import re
 import sqlite3
 from datetime import date, datetime
 from decimal import Decimal
@@ -497,6 +498,55 @@ def test_generuj_remanent_poczatkowy_wiekszy_dochod_ujemny_przechodzi_xsd(
     wynik = pkpir.generuj(conn, cfg, rok, data_wytworzenia=_ZNACZNIK)
     assert wynik.dane.dochod == Decimal("-800.00")
     assert b"<P_4>-800.00</P_4>" in wynik.xml_bytes
+
+
+def test_jpk_nie_niesie_polecenia_i_miesci_dlugi_opis_srodka(conn: sqlite3.Connection, cfg):
+    """HIGH: opis zakupu powyżej progu idzie do K_6 i do K_5A (kol. 6 jest pusta
+    dla zakupu), a oba pola to `TZnakowyJPK` z limitem 256 znaków. Nazwa
+    sprzedawcy o 420 znakach nie może wypchnąć opisu ponad limit ani wpuścić
+    do pliku zdania-polecenia dla użytkownika."""
+    rok = 2026
+    kpir_model.zapisz_remanent_poczatkowy(
+        conn, rok=rok, data_spisu=date(2026, 7, 14), wartosc=Decimal("0")
+    )
+    cur = conn.execute(
+        """
+        INSERT INTO faktura_zakupu (
+            nr_ksef, numer_faktury, sprzedawca_nip, sprzedawca_nazwa, nabywca_nip,
+            data_wystawienia, data_przyjecia_ksef, data_nadania_numeru,
+            data_trwalego_zapisu, netto, vat, brutto, waluta, sciezka_xml
+        ) VALUES (?, 'FZ/SRODEK', ?, ?, '1122003017',
+                  '2026-08-05', '2026-08-05', '2026-08-05', '2026-08-05', ?, ?, ?, 'PLN', 'x.xml')
+        """,
+        (
+            "1234567890-20260805-ABCDEF123456-A1",
+            _NIP_DOSTAWCY,
+            "Spółka " * 60,
+            "12300.00",
+            "2829.00",
+            "15129.00",
+        ),
+    )
+    conn.commit()
+    faktura_id = db.wymagany_lastrowid(cur)
+    kpir_model.zaksieguj_fakture_zakupu(
+        conn, faktura_id, miesiac="2026-08", kolumna_kosztu="15", srodek_trwaly=True
+    )
+    _uzupelnij_kontrahentow_cache(conn)
+    for miesiac_nr in range(7, 13):
+        zamkniecie.zamknij_miesiac(conn, f"2026-{miesiac_nr:02d}")
+    zamkniecie_roku.zapisz_remanent_koncowy(
+        conn, rok=rok, data_spisu=date(2026, 12, 31), wartosc=Decimal("800.00")
+    )
+
+    wynik = pkpir.generuj(conn, cfg, rok, data_wytworzenia=_ZNACZNIK)
+    xml = wynik.xml_bytes.decode("utf-8")
+
+    assert "przyjmij" not in xml
+    assert "<K_6>Zakup — Spółka" in xml
+    for element in ("K_5A", "K_6"):
+        for tekst in re.findall(rf"<{element}>([^<]*)</{element}>", xml):
+            assert len(tekst) <= 256
 
 
 def test_walidator_xsd_konstruuje_sie_dla_pkpir_schema():

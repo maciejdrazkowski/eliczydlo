@@ -273,6 +273,7 @@ def test_faktura_zagraniczna_zostawia_koszt_w_zlotych_i_vat_po_obu_stronach_jede
 
     assert pierwszy.status_code == drugi.status_code == 200, pierwszy.text
     assert "K_29/K_30" in pierwszy.text and "775.80" in pierwszy.text
+    assert "Koszt w KPiR: 775.80 zł." in pierwszy.text
     assert liczba(ustawienia, "SELECT count(*) FROM faktura_zakupu WHERE zrodlo = 'poza_ksef'") == 1
     assert wiersz(ustawienia, "SELECT k_29, k_30 FROM rejestr_vat_import_uslug") == ("775.80", "178.43")
     assert wiersz(ustawienia, "SELECT k_42, k_43 FROM rejestr_vat_zakup WHERE dowod_zakupu = 'DA-0001'") == (

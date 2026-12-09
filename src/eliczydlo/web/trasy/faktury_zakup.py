@@ -249,6 +249,7 @@ def dodaj_zagraniczna(
     tabela_nbp: str = Form(""),
     vat_do_kosztow: str = Form(""),
     kolumna_kosztu: str = Form(""),
+    srodek_trwaly: str = Form(""),
     opis: str = Form(""),
 ) -> Response:
     """Faktura zagranicznego usługodawcy spoza KSeF: ta sama funkcja usługowa
@@ -285,12 +286,15 @@ def dodaj_zagraniczna(
                 vat_do_kosztow=None if not vat_koszty else vat_koszty == "tak",
                 opis=opis.strip() or None,
                 kolumna_kosztu=kolumna,
+                # Pusty wybór = zwykły zakup: formularz zagraniczny nie miał tego pola.
+                srodek_trwaly=srodek_trwaly.strip() == "tak",
             )
             return {
                 "wynik": (
                     f"Zaksięgowano jako kpir_wpis id={wynik.kpir_wpis_id}, koszt {wynik.koszt_pln} zł. "
                     f"Import usług w rejestrze VAT {wynik.okres}: {wynik.pola_jpk}, "
-                    f"VAT należny i naliczony {wynik.podatek_import_pln} zł."
+                    f"VAT należny i naliczony {wynik.podatek_import_pln} zł. "
+                    f"{wynik.opis_kosztu}"
                 )
             }
 
@@ -389,7 +393,7 @@ def _opis_zaksiegowania(wynik: Any) -> str:
     zdanie = f"Zaksięgowano jako kpir_wpis id={wynik.wpis_id}."
     if wynik.rejestr_vat_id is not None:
         zdanie += f" Zasilono rejestr VAT (zakup): id={wynik.rejestr_vat_id}."
-    return zdanie
+    return f"{zdanie} {wynik.opis_kosztu}"
 
 
 @router.post("/faktury-zakup/{faktura_id}/zaksieguj")

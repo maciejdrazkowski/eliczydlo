@@ -34,6 +34,21 @@ NAZWA_SPRZEDAWCY_TESTOWEGO = "Seed Test Sprzedawca"
 
 _KOLUMNY_KOSZTU = {"12", "13", "14", "15"}
 
+#: Próg art. 22d ust. 1 ustawy o PIT. Składnik o wartości początkowej (art. 22g,
+#: z VAT nieodliczonym) powyżej tej kwoty nie jest kosztem w miesiącu zakupu:
+#: jego koszt idzie wyłącznie odpisami amortyzacyjnymi (art. 22 ust. 8), więc
+#: netto takiego zakupu nie wchodzi do kolumn kosztów KPiR.
+PROG_SRODKA_TRWALEGO = Decimal("10000")
+
+#: Długość pól K_5A i K_6 w JPK_PKPiR(3) (`TZnakowyJPK`, maxLength 256). Opis
+#: wpisu idzie do obu, więc skracana jest nazwa kontrahenta, a nie opis.
+MAKS_OPIS_KPIR = 256
+
+#: Dopisek do opisu wpisu KPiR, gdy środek jest powyżej progu. To fakt bez
+#: polecenia: polecenie dla użytkownika idzie w wyniku operacji
+#: (`uslugi.kpir.opis_kosztu_zakupu`), nie do pliku JPK.
+_OPIS_SRODKA_POWYZEJ_PROGU = " — środek trwały powyżej progu: koszt odpisami"
+
 
 def _dec(wartosc: Any) -> Decimal:
     if isinstance(wartosc, Decimal):
@@ -427,15 +442,53 @@ def zapisz_remanent_poczatkowy(
     return wpis_id
 
 
+@dataclass(frozen=True)
+class WynikKsiegowaniaFaktury:
+    """Co zapisano w KPiR dla jednej faktury zakupu."""
+
+    wpis_id: int
+    #: Kwota w kolumnach kosztów (kol. 12–15). Zero dla środka powyżej progu.
+    koszt_w_kpir: Decimal
+    #: Netto plus VAT nieodliczony, czyli wartość początkowa środka. `None`,
+    #: gdy zakup nie jest oznaczony jako środek trwały.
+    wartosc_poczatkowa: Decimal | None
+    #: Czy wartość przekracza `PROG_SRODKA_TRWALEGO`. Bez oznaczenia środka
+    #: liczone jest samo netto, bo VAT nieodliczony wtedy nie jest znany.
+    wartosc_powyzej_progu: bool
+
+
+def _nazwa_sprzedawcy(row: sqlite3.Row) -> str:
+    return row["sprzedawca_nazwa"] or row["sprzedawca_nip"] or "nieznany"
+
+
+def _opis_zakupu(prefiks: str, nazwa: str, ogon: str) -> str:
+    """Opis wpisu KPiR mieści się w `MAKS_OPIS_KPIR` znakach: skracana jest
+    tylko nazwa kontrahenta. Prefiks i ogon (dopisek o progu, przeliczenie
+    kursu) zostają w całości."""
+    wolne = MAKS_OPIS_KPIR - len(prefiks) - len(ogon)
+    if len(nazwa) > wolne:
+        # Przy `wolne <= 0` nawet samo „…” nie mieści się w limicie: nazwa znika w całości.
+        nazwa = nazwa[: wolne - 1] + "…" if wolne >= 1 else ""
+    return prefiks + nazwa + ogon
+
+
 def zaksieguj_fakture_zakupu(
     conn: sqlite3.Connection,
     faktura_zakupu_id: int,
     *,
     miesiac: str,
     kolumna_kosztu: str = "15",
-) -> int | None:
+    srodek_trwaly: bool = False,
+    vat_nieodliczony: Decimal = Decimal("0"),
+) -> WynikKsiegowaniaFaktury | None:
     """Księguje jedną fakturę zakupu jako
     wpis KPIR — wpis per faktura, bez zestawień zbiorczych.
+
+    `srodek_trwaly` i `vat_nieodliczony`: gdy faktura dotyczy środka trwałego,
+    którego wartość początkowa (netto + `vat_nieodliczony`, art. 22g ust. 3
+    ustawy o PIT) przekracza `PROG_SRODKA_TRWALEGO`, wpis zostaje z zerowymi
+    kolumnami kosztów, a koszt liczą odpisy z ewidencji środków trwałych. Do
+    progu włącznie koszt wchodzi jak dotąd.
 
     Zwraca `None` (i NIE księguje nic), jeśli sprzedawcą jest
     `NAZWA_SPRZEDAWCY_TESTOWEGO` — syntetyczna faktura testowa trwale
@@ -458,6 +511,8 @@ def zaksieguj_fakture_zakupu(
     """
     if kolumna_kosztu not in _KOLUMNY_KOSZTU:
         raise ValueError(f"Nieprawidłowa kolumna kosztu: {kolumna_kosztu!r}")
+    if vat_nieodliczony < 0:
+        raise ValueError(f"VAT nieodliczony nie może być ujemny: {vat_nieodliczony}")
 
     # Odczyt faktury, kontrola `status_ksiegowania`, remanent i otwartość
     # miesiąca czytają stan bazy — poza transakcją dwa równoległe wywołania
@@ -512,13 +567,18 @@ def zaksieguj_fakture_zakupu(
         else:
             kwota_netto = _dec(row["netto"])
         zero = Decimal("0")
-        kol12 = kwota_netto if kolumna_kosztu == "12" else zero
-        kol13 = kwota_netto if kolumna_kosztu == "13" else zero
-        kol14 = kwota_netto if kolumna_kosztu == "14" else zero
-        kol15 = kwota_netto if kolumna_kosztu == "15" else zero
+        wartosc_do_progu = kwota_netto + (vat_nieodliczony if srodek_trwaly else zero)
+        wartosc_powyzej_progu = wartosc_do_progu > PROG_SRODKA_TRWALEGO
+        koszt_w_kpir = not (srodek_trwaly and wartosc_powyzej_progu)
+        kwota_kosztu = kwota_netto if koszt_w_kpir else zero
+        kol12 = kwota_kosztu if kolumna_kosztu == "12" else zero
+        kol13 = kwota_kosztu if kolumna_kosztu == "13" else zero
+        kol14 = kwota_kosztu if kolumna_kosztu == "14" else zero
+        kol15 = kwota_kosztu if kolumna_kosztu == "15" else zero
         kol16 = kol14 + kol15
         kolumny.waliduj_razem_wydatki(kol14, kol15, kol16)
 
+        ogon_progu = "" if koszt_w_kpir else _OPIS_SRODKA_POWYZEJ_PROGU
         if poza_ksef:
             kol3 = None
             kol5 = row["dostawca_nr_vat"]
@@ -529,16 +589,15 @@ def zaksieguj_fakture_zakupu(
                     f"{_fmt(_dec(row['netto']))} {row['waluta']} × {row['kurs_nbp']} "
                     f"(tabela {row['tabela_nbp']})"
                 )
-            opis_zdarzenia = (
-                f"Import usług — {row['sprzedawca_nazwa']}, faktura {row['numer_faktury']}: "
-                f"{opis_przeliczenia}"
+            opis_zdarzenia = _opis_zakupu(
+                "Import usług — ",
+                _nazwa_sprzedawcy(row),
+                f", faktura {row['numer_faktury']}: {opis_przeliczenia}{ogon_progu}",
             )
         else:
             kol3 = row["nr_ksef"]
             kol5 = f"PL{row['sprzedawca_nip']}" if row["sprzedawca_nip"] else None
-            opis_zdarzenia = (
-                f"Zakup — {row['sprzedawca_nazwa'] or row['sprzedawca_nip'] or 'nieznany'}"
-            )
+            opis_zdarzenia = _opis_zakupu("Zakup — ", _nazwa_sprzedawcy(row), ogon_progu)
         kolumny.waliduj_regule_5_do_7(kol5, None, None)
 
         lp = _nastepny_lp(conn, rok)
@@ -590,9 +649,16 @@ def zaksieguj_fakture_zakupu(
                 "faktura_zakupu_id": faktura_zakupu_id,
                 "kolumna_kosztu": kolumna_kosztu,
                 "kwota": _fmt(kwota_netto),
+                "koszt_w_kpir": _fmt(kwota_kosztu),
+                "srodek_trwaly": srodek_trwaly,
             },
         )
-    return wpis_id
+    return WynikKsiegowaniaFaktury(
+        wpis_id=wpis_id,
+        koszt_w_kpir=kwota_kosztu,
+        wartosc_poczatkowa=wartosc_do_progu if srodek_trwaly else None,
+        wartosc_powyzej_progu=wartosc_powyzej_progu,
+    )
 
 
 def zaksieguj_przychod(

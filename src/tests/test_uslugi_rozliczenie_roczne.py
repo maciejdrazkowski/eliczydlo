@@ -112,7 +112,7 @@ def _dodaj_wpis_zakupu(
     faktura_id = db.wymagany_lastrowid(cur)
     wpis_id = kpir_model.zaksieguj_fakture_zakupu(
         conn, faktura_id, miesiac=miesiac, kolumna_kosztu="15"
-    )
+    ).wpis_id
     assert wpis_id is not None
     return wpis_id
 

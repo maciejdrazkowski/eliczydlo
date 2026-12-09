@@ -135,7 +135,9 @@ def test_zalegly_wynik_po_zmianie_podmiotu_nie_zostawia_martwych_przyciskow(
     assert okna == []
 
 
-def test_zalegly_blad_po_zmianie_podmiotu_nie_pokazuje_okna(ekran, okno_z_powloka, okna, monkeypatch):
+def test_zalegly_blad_po_zmianie_podmiotu_nie_pokazuje_okna(
+    ekran, okno_z_powloka, watek, okna, monkeypatch
+):
     """Wymaganie, twarz druga (»odpowiedź, która przychodzi
     późno«, oś błędu — `_blad` obok `_wynik_gotowy`): błąd zlecenia
     wysłanego PRZED przełączeniem podmiotu nie ma prawa pokazać okna
@@ -144,9 +146,17 @@ def test_zalegly_blad_po_zmianie_podmiotu_nie_pokazuje_okna(ekran, okno_z_powlok
     MUTACJA: usuń `if not self._kontekst.przyjmij(id_polecenia): return`
     z początku `_blad` (`gui/screens/srodki_trwale.py`) — ten test
     czerwienieje (okno się pojawia), reszta pliku zostaje zielona."""
-    _monkeypatch_przyjmij_dialog(monkeypatch)
-    ekran._przycisk_przyjmij.click()
-    assert ekran._przycisk_przyjmij.isEnabled() is False
+    # Zapis `_POL_PRZYJMIJ` zlecony PRZED przełączeniem podmiotu — zlecenie
+    # w locie, które przy przełączeniu staje się zaległe. Wątek nieuruchomiony
+    # (fixtura `watek`): zlecenie zostaje w kolejce bez wyniku.
+    # Zlecenie idzie przez KONTEKST EKRANU (`ekran._kontekst`), nie przez powłokę
+    # okna: ekran sprawdza własną kolejkę rewizji (`PowlokaEkranu`, dlaczego w dialogi.py).
+    ekran._kontekst.wyslij(
+        watek,
+        _POL_PRZYJMIJ,
+        lambda *a, **k: None,
+        opis="Przyjęcie środka trwałego (zaległe)",
+    )
 
     okno_z_powloka.kontekst_powloki.przelacz_podmiot(NIP_B)
     ekran._blad(_POL_PRZYJMIJ, RuntimeError("błąd z poprzedniego podmiotu"))

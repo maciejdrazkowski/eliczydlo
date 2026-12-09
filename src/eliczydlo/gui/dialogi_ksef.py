@@ -460,6 +460,7 @@ class ZakupZagranicznyDialog(QDialog):
         for kod, etykieta in _KOLUMNY_KOSZTU:
             self._kolumna.addItem(etykieta, kod)
         self._kolumna.setCurrentIndex(self._kolumna.findData("15"))
+        self._srodek_trwaly = QCheckBox("Faktura dotyczy środka trwałego")
         self._opis = QLineEdit()
         formularz.addRow("Numer faktury:", self._numer)
         formularz.addRow("Usługodawca:", self._dostawca)
@@ -478,6 +479,7 @@ class ZakupZagranicznyDialog(QDialog):
         formularz.addRow("", self._etykieta_nbp)
         formularz.addRow("Wliczyć obcy VAT do kosztów:", self._vat_do_kosztow)
         formularz.addRow("Kolumna kosztu:", self._kolumna)
+        formularz.addRow("", self._srodek_trwaly)
         formularz.addRow("Opis (opcjonalnie):", self._opis)
         uklad.addLayout(formularz)
 
@@ -523,6 +525,9 @@ class ZakupZagranicznyDialog(QDialog):
 
     def kolumna_kosztu(self) -> str:
         return str(self._kolumna.currentData())
+
+    def srodek_trwaly(self) -> bool:
+        return self._srodek_trwaly.isChecked()
 
     def _pobierz_kurs_nbp(self) -> None:
         """Pobranie kursu WYŁĄCZNIE na kliknięcie (nigdy w tle i nigdy

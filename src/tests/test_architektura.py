@@ -1263,6 +1263,16 @@ _R8_KPIR_BEZ_BRAMY: dict[str, str] = {
     "uzupelnij_dane_jpk_st_i_eksportuj": (
         "uzupełnia kartotekę środka trwałego — ta sama ewidencja wspólna"
     ),
+    "opis_kosztu_zakupu": "czysta funkcja: zdanie o koszcie z wyniku, nic nie czyta ani nie zapisuje",
+    "zakupy_bez_przyjetego_srodka": (
+        "odczyt skrzynki: zakupy powyżej progu bez powiązanego środka, nic nie zapisuje"
+    ),
+    "wartosc_zakupu_jako_srodka": (
+        "odczyt: netto plus VAT nieodliczony z rejestru, minimum wartości środka przy przyjęciu; nic nie zapisuje"
+    ),
+    "oznacz_zakup_jako_nie_srodek": (
+        "zapis tylko do dziennika (zakup_nie_srodek), koszt w KPiR nie zmienia się; nie księguje"
+    ),
 }
 
 #: Funkcje `uslugi.faktury` pod bramą — cztery, wszystkie z toru KPiR.

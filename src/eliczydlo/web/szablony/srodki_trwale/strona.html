@@ -1,6 +1,6 @@
 {% extends "baza.html" %}
 {% from "wspolne/makra.html" import tabela, komunikat, plakietka with context %}
-{% from "kartoteki/_pola.html" import pole with context %}
+{% from "kartoteki/_pola.html" import pole, wybor as wybor_faktury with context %}
 {% block tytul %}Środki trwałe{% endblock %}
 {% block style %}<link rel="stylesheet" href="{{ statyka('ekrany/kartoteki.css') }}">{% endblock %}
 {% block podtytul %}<p class="podtytul">Ewidencja, plan odpisów amortyzacyjnych, zbycie i metadane JPK_ST.</p>{% endblock %}
@@ -110,7 +110,21 @@
     {{ pole("data_przyjecia", "Data przyjęcia", typ="date") }}
     {{ pole("wartosc_poczatkowa", "Wartość początkowa", tryb="decimal") }}
     {{ pole("stawka", "Stawka amortyzacji roczna (%)", tryb="decimal") }}
+    {{ wybor_faktury("faktura_zakupu", "Faktura zakupu, z której wynika (opcjonalnie)", faktury, wymagane=False, pusta="— brak (środek bez faktury w programie) —", radio_do=0) }}
     <button type="submit">Przyjmij do ewidencji</button>
   </form>
 </section>
+{% if faktury %}
+<section aria-labelledby="naglowek-nie-srodek">
+  <div class="karta-naglowek"><h2 id="naglowek-nie-srodek">Zakup oznaczony jako środek, a to towar</h2></div>
+  <p>Zamyka pozycję skrzynki wpisem w dzienniku. Koszt w KPiR zostaje bez zmian.</p>
+  <form method="post" action="/srodki-trwale/nie-srodek">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <input type="hidden" name="token_operacji" value="{{ token_nie_srodek }}">
+    {{ wybor_faktury("faktura_zakupu", "Zakup", faktury, pusta="— wybierz zakup —", radio_do=0) }}
+    {{ pole("uzasadnienie", "Dlaczego to nie jest środek trwały") }}
+    <button type="submit">Zapisz decyzję</button>
+  </form>
+</section>
+{% endif %}
 {% endblock %}
