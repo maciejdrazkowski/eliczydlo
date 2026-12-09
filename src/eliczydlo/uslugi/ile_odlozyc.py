@@ -656,7 +656,12 @@ def zestawienie_roczne(
     do_m = dzis.month if rok == dzis.year else 12
     do_miesiaca = f"{rok}-{do_m:02d}"
 
-    vat_nalezne = Skladnik.kwota_z(_vat_nalezny(cfg, conn, rok, do_m))
+    # Brak stawki limitu albo przekroczenie bez pewnego wyniku: należny VAT
+    # nie jest znany, więc wiersz jest „nieznany” z powodem, a nie zerem.
+    try:
+        vat_nalezne = Skladnik.kwota_z(_vat_nalezny(cfg, conn, rok, do_m))
+    except PodatkiError as blad:
+        vat_nalezne = Skladnik.nieznana(str(blad))
     vat_wplacone = wplaty.suma_zaplacona_za_okresy_do(
         conn, rodzaj=wplaty.RODZAJ_VAT, rok=rok, do_miesiaca=f"{rok}-12"
     )
