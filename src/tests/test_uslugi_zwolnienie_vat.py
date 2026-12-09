@@ -1006,7 +1006,10 @@ def test_faktura_w_dniu_utraty_z_profil_czynny_od_tego_dnia_ma_ostrzezenie_o_vat
     conn, tmp_path: Path
 ):
     # Profil czynny od 15.09, czyli dokładnie od dnia utraty (art. 113 ust. 5):
-    # art. 96 ust. 5 pkt 2 każe zgłosić VAT-R PRZED tym dniem, więc ostrzeżenie
+    # art. 96 ust. 5 pkt 2 (Dz.U. 2026 poz. 1263) każe zgłosić VAT-R PRZED tym
+    # dniem — dosłownie: aktualizacja zgłoszenia „w terminach: […] 2) przed
+    # dniem, w którym podatnik traci prawo do zwolnienia, o którym mowa w
+    # art. 113 ust. 1 i 9, w przypadku utraty tego prawa" — więc ostrzeżenie
     # każe sprawdzić termin złożenia, zamiast pokazywać zwykłe „czynny".
     _zwolniony_do_14_wrzesnia_czynny_od_15(conn)
     _sprzedaz_przed_i_po_15_wrzesnia(conn)
@@ -1083,7 +1086,13 @@ def _profil_czynny_od(conn: sqlite3.Connection, od: date) -> None:
 def test_przejscie_roku_status_utrata_od_1_stycznia(conn, tmp_path: Path):
     # Suma 2025 r. 250 000,00 zł > 240 000,00 zł: zwolnienie nie przysługuje od
     # 1.01.2026 (art. 113 ust. 1 i 11). Profil zwolniony, VAT-R nie zgłoszona:
-    # status na 2.01.2026 to `utrata`, nie `zwolniony` z profilu.
+    # status na 2.01.2026 to `utrata`, nie `zwolniony` z profilu. Przepis
+    # (Dz.U. 2026 poz. 1263, jednolity tekst): art. 113 ust. 5 — „Jeżeli
+    # wartość sprzedaży zwolnionej od podatku na podstawie ust. 1 przekroczy
+    # kwotę, o której mowa w ust. 1, zwolnienie traci moc począwszy od
+    # czynności, którą przekroczono tę kwotę."; art. 113 ust. 11 — podatnik
+    # może ponownie skorzystać ze zwolnienia „nie wcześniej niż po upływie
+    # roku, licząc od końca roku, w którym utracił prawo do zwolnienia".
     _profil_zwolniony(conn, od=date(2025, 1, 1))
     _sprzedaz(conn, "23", "250000.00", numer="FV/2025/1", data="2025-09-05")
     cfg = _cfg(tmp_path, data_rozpoczecia=date(2024, 1, 1))
@@ -1162,7 +1171,15 @@ def test_utrata_z_roku_poprzedniego_status_idzie_za_profilem_dnia(conn, tmp_path
 def test_prog_przejsciowy_2025_nie_czyta_rejestru_ni_stawek(monkeypatch, conn, tmp_path: Path):
     # Próg 2025 (240 000 zł, w proporcji dla startu w 2025 r.) pochodzi z art. 2
     # ust. 1 i 2 ustawy Dz.U. 2025 poz. 896 — przepis przejściowy w kodzie, nie
-    # z rejestru reguł ani z modułu stawek 2025 (takiego modułu nie ma). Gdyby
+    # z rejestru reguł ani z modułu stawek 2025 (takiego modułu nie ma). Cytat
+    # z art. 2 ust. 2 (Dz.U. 2025 poz. 896): „Podatnicy posiadający siedzibę
+    # działalności gospodarczej na terytorium kraju, którzy rozpoczęli w 2025 r.
+    # wykonywanie czynności określonych w art. 5 ustawy zmienianej w art. 1,
+    # u których wartość sprzedaży, w proporcji do okresu prowadzonej działalności
+    # gospodarczej, przekroczyła 200 000 zł i nie przekroczyła 240 000 zł, mogą
+    # skorzystać ze zwolnienia, o którym mowa w art. 113 ust. 1 ustawy zmienianej
+    # w art. 1, w brzmieniu nadanym niniejszą ustawą." (art. 1: w ust. 1 art. 113
+    # wyrazy „kwoty 200 000 zł" zastąpione „kwoty 240 000 zł"). Gdyby
     # `limit_roku` był czytany dla 2025, brak okna w rejestrze albo brak modułu
     # po cichu wyłączałby cały test roku poprzedniego.
 
