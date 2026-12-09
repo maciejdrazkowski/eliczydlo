@@ -810,10 +810,12 @@ def test_zaliczka_wplata_przed_terminem_obnizajaca_do_progu_nie_daje_zaleglosci(
 
 
 def _przychod(conn: sqlite3.Connection, miesiac: str, kwota: str) -> None:
-    kpir_model.zaksieguj_przychod(conn,
+    kpir_model.zaksieguj_przychod(
+        conn,
         rok=2026,
         miesiac=miesiac,
         data_zdarzenia=date.fromisoformat(f"{miesiac}-10"),
+        kraj_kontrahenta="PL",
         nip_kontrahenta="9990001122",
         nazwa_kontrahenta="Kontrahent",
         opis="Faktura",
