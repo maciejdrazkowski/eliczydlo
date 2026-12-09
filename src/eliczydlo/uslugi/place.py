@@ -49,7 +49,6 @@ from eliczydlo.podatki import pit11 as podatki_pit11
 from eliczydlo.podatki import ubezpieczenie as podatki_ubezpieczenie
 from eliczydlo.podatki import urzedy
 from eliczydlo.podatki import wplaty as podatki_wplaty
-from eliczydlo.terminarz import model as terminarz_model
 from eliczydlo.uslugi import cit as uslugi_cit
 from eliczydlo.uslugi import ksiegi_dokumenty
 from eliczydlo.uslugi import zamkniecie_okresu
@@ -1536,18 +1535,6 @@ def _listy_dra(conn: sqlite3.Connection, okres: str) -> list[ListaPlac]:
     ]
 
 
-def _termin_dra(cfg: Konfiguracja, okres: str) -> date:
-    """Termin DRA za `okres` z reguły formy prawnej (art. 47 ust. 1 u.s.u.s.), po
-    przesunięciu na dzień roboczy, tak jak w `terminarz`."""
-    rok, miesiac = int(okres[:4]), int(okres[5:7])
-    for okres_terminu, termin in terminarz_model.wystapienia(
-        date(rok, miesiac, 1), date(rok + 1, 2, 28), uslugi_zus.regula_dra_terminu(cfg)
-    ):
-        if okres_terminu == okres:
-            return termin.data
-    raise NieprawidloweDaneError(f"Nie da się ustalić terminu DRA za {okres}.", kod="place.termin")
-
-
 def _wplaty_skladek(
     conn: sqlite3.Connection, okres: str
 ) -> list[tuple[Decimal, date, int | None]]:
@@ -1690,7 +1677,7 @@ def _odwroc_nkup_po_wplacie(
     listy = _listy_dra(conn, okres)
     if not listy:
         return None
-    termin = _termin_dra(cfg, okres)
+    termin = uslugi_zus.termin_dra(cfg, okres)
     if data <= termin:
         return None
     zaplacono = sum((w for w, _, _ in _wplaty_skladek(conn, okres)), Decimal("0"))
@@ -1785,7 +1772,7 @@ def _zaplac_skladki_jdg(
         )
 
     nalezne = uslugi_zus.kwota_dra_do_zaplaty(cfg, conn, okres, data)
-    termin = _termin_dra(cfg, okres)
+    termin = uslugi_zus.termin_dra(cfg, okres)
     wplaty = _wplaty_skladek(conn, okres)
     if any(kpir is not None for _, _, kpir in wplaty):
         with operacja(conn, kontekst), transakcja(conn):
@@ -1929,7 +1916,7 @@ def ujmij_nkup_skladek_spolki(
             f"Brak zatwierdzonej listy z wypłatą w {okres}: nie ma składek płatnika do ujęcia.",
             kod="place.nkup",
         )
-    termin = _termin_dra(cfg, okres)
+    termin = uslugi_zus.termin_dra(cfg, okres)
     if dzisiaj <= termin:
         raise NieprawidloweDaneError(
             f"Termin DRA za {okres} to {termin:%d.%m.%Y}, jeszcze nie minął: nkup ujmuje się "

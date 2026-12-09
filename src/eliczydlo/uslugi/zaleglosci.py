@@ -480,15 +480,9 @@ def zaleglosci(
         for okres, termin in terminarz_model.wystapienia(
             start, wczoraj, uslugi_zus.regula_dra_terminu(cfg)
         ):
-            if not place_kartoteka.czy_platnik_skladek(conn, okres):
-                continue
             # Bez zatwierdzonej listy z wypłatą w tym miesiącu DRA nie ma składek do
-            # zapłaty (`uslugi.zus` odmawia takiej DRA tak samo): zero, nie „nie sprawdzono”.
-            if not any(
-                lista.data_wyplaty.strftime("%Y-%m") == okres
-                and lista.status == place_lista.STATUS_ZATWIERDZONA
-                for lista in place_lista.lista_list(conn)
-            ):
+            # zapłaty (`uslugi.zus.dra_za_okres`): zero, nie „nie sprawdzono”.
+            if not uslugi_zus.dra_za_okres(conn, okres):
                 continue
             try:
                 nalezne = uslugi_zus.kwota_dra_do_zaplaty(cfg, conn, okres, dzisiaj)

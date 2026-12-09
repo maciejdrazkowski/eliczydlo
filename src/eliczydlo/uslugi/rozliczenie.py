@@ -81,7 +81,7 @@ from __future__ import annotations
 
 import calendar
 import sqlite3
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import date
 from decimal import Decimal
 from pathlib import Path
@@ -97,6 +97,7 @@ from eliczydlo.jpk import bramka as jpk_bramka
 from eliczydlo.jpk import dane as jpk_dane
 from eliczydlo.jpk import v7k as jpk_v7k
 from eliczydlo.kpir import widok as kpir_widok
+from eliczydlo.place import lista as place_lista
 from eliczydlo.uslugi.zamkniecie_okresu import czy_miesiac_zamkniety, okres_obrotowy_miesiaca
 from eliczydlo.ksef import widok as ksef_widok
 from eliczydlo.ksiegi import model as ksiegi_model
@@ -2890,6 +2891,170 @@ def _platnosci_miesiaca_ksiegi(
     )
 
 
+#: Zobowiązania płatnika z wypłat: zaliczka PIT-4 i składki ZUS (DRA). Dochodzą do
+#: krok 6 w każdej księdze, bo wypłata z zatwierdzonej listy to zaliczka pobrana przez
+#: płatnika niezależnie od rodzaju księgi (art. 42 ust. 1 ustawy o PIT).
+RODZAJE_PLATNIKA: tuple[str, ...] = (
+    wplaty.RODZAJ_ZALICZKA_PIT4,
+    wplaty.RODZAJ_SKLADKI_ZUS_PLATNIKA,
+)
+
+
+def _z_platnikiem(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    okres: str,
+    dzisiaj: date | None,
+    bazowe: PlatnosciMiesiaca,
+) -> PlatnosciMiesiaca:
+    """Dokłada zobowiązania płatnika do kroku 6 i przelicza sumy z ich udziałem.
+
+    „Do zapłaty razem” i „zostaje” liczą należne, zapłacone i zostało tak samo jak dla
+    pozostałych pozycji. Suma bazowa jest `None` tylko wtedy, gdy któryś jej składnik
+    jest nieznany, więc nieznana kwota płatnika też daje „—”, nigdy zero."""
+    platnik = _zobowiazania_platnika(cfg, conn, okres, dzisiaj)
+    if not platnik:
+        return bazowe
+    razem = bazowe.razem
+    pozostalo = bazowe.pozostalo
+    for pozycja in platnik:
+        if pozycja.kwota is None or pozycja.zaplacono is None:
+            razem = None
+            pozostalo = None
+            break
+        if razem is not None:
+            razem += pozycja.kwota
+        if pozostalo is not None:
+            pozostalo += max(pozycja.kwota - pozycja.zaplacono, Decimal("0"))
+    # Obie gałęzie zawsze wypełniają `zarejestrowano`; `or` tylko zawęża typ.
+    zarejestrowano = (bazowe.zarejestrowano or Decimal("0")) + sum(
+        (p.zaplacono or Decimal("0") for p in platnik), Decimal("0")
+    )
+
+    def tekst(kwota: Decimal | None) -> str:
+        return _KWOTA_NIEZNANA if kwota is None else f"{formatuj_kwote(kwota)} zł"
+
+    return replace(
+        bazowe,
+        pozycje=(*bazowe.pozycje, *platnik),
+        razem_tekst=tekst(razem),
+        zarejestrowano_tekst=f"{formatuj_kwote(zarejestrowano)} zł",
+        pozostalo_tekst=tekst(pozostalo),
+        razem=razem,
+        zarejestrowano=zarejestrowano,
+        pozostalo=pozostalo,
+    )
+
+
+def _zobowiazania_platnika(
+    cfg: Konfiguracja, conn: sqlite3.Connection, okres: str, dzisiaj: date | None
+) -> tuple[ZobowiazanieDoZaplaty, ...]:
+    """Zaliczka PIT-4 i DRA za `okres` z zatwierdzonych list płac. Firma bez takiej listy
+    nie ma tych pozycji: nie ma wtedy czego płacić."""
+    # Import leniwy: `uslugi.zus` przez `uslugi.kpir` importuje ten moduł.
+    from eliczydlo.uslugi import zus as uslugi_zus
+
+    pozycje: list[ZobowiazanieDoZaplaty] = []
+    zaliczka = place_lista.zaliczki_pit4_po_miesiacu_wyplaty(conn).get(okres)
+    if zaliczka is not None:
+        pozycje.append(_zobowiazanie_pit4(cfg, conn, okres, zaliczka, dzisiaj))
+    if uslugi_zus.dra_za_okres(conn, okres):
+        pozycje.append(_zobowiazanie_dra(cfg, conn, okres, dzisiaj))
+    return tuple(pozycje)
+
+
+def _zobowiazanie_pit4(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    okres: str,
+    nalezne: Decimal,
+    dzisiaj: date | None,
+) -> ZobowiazanieDoZaplaty:
+    """Zaliczki PIT płatnika za wypłaty `okres` na mikrorachunek podatkowy (art. 42 ust. 1
+    ustawy o PIT). Kwota: suma zaliczek z zatwierdzonych list (`place.lista`). Termin:
+    `terminarz.model.termin_pit4`, ten sam co w skrzynce i zaległościach."""
+    rok, miesiac = int(okres[:4]), int(okres[5:7])
+    dzien_wytworzenia = dzisiaj if dzisiaj is not None else date.today()
+    pierwszy_dzien_okresu, ostatni_dzien_okresu = _granice_miesiaca(okres)
+    try:
+        rachunek = podatki_mikrorachunek.numer_z_odstepami(cfg.firma_nip)
+    except NieprawidloweDaneError:
+        # Jak w gałęzi PIT-36L: pusty numer zamiast zepsutego, nigdy odwrotnie.
+        rachunek = ""
+    zaplacono = wplaty.sumy_po_okresach(
+        conn, rodzaj=wplaty.RODZAJ_ZALICZKA_PIT4, rok=rok
+    ).get(okres, Decimal("0"))
+    return ZobowiazanieDoZaplaty(
+        rodzaj=wplaty.RODZAJ_ZALICZKA_PIT4,
+        nazwa="Zaliczki PIT-4",
+        kwota_tekst=f"{formatuj_kwote(nalezne)} zł",
+        termin=terminarz_model.termin_pit4(okres).data.isoformat(),
+        odbiorca=uslugi_podatki.odbiorca_urzedu_skarbowego(
+            cfg,
+            conn,
+            pierwszy_dzien_okresu=pierwszy_dzien_okresu,
+            ostatni_dzien_okresu=ostatni_dzien_okresu,
+            data_wytworzenia=dzien_wytworzenia,
+        ),
+        rachunek=rachunek,
+        tytul_przelewu=podatki_mikrorachunek.tytul_przelewu(
+            podatki_mikrorachunek.SYMBOL_PIT4R, rok=rok, miesiac=miesiac, nip=cfg.firma_nip
+        ),
+        zaplacono_tekst=f"{formatuj_kwote(zaplacono)} zł",
+        status=_status_zobowiazania(nalezne, zaplacono),
+        kwota=nalezne,
+        zaplacono=zaplacono,
+    )
+
+
+def _zobowiazanie_dra(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    okres: str,
+    dzisiaj: date | None,
+) -> ZobowiazanieDoZaplaty:
+    """Składki płatnika (DRA) za wypłaty `okres`: należne IX.02 z list, ta sama kwota co
+    plik KEDU i zaległość (`uslugi.zus.kwota_dra_do_zaplaty`), termin z
+    `uslugi.zus.termin_dra`. Gdy listy nie dają się zestawić, kwota jest nieznana, a
+    pozycja nie dostaje terminu ani przelewu: zero byłoby twierdzeniem, że nic nie jest
+    należne."""
+    # Import leniwy: `uslugi.zus` przez `uslugi.kpir` importuje ten moduł.
+    from eliczydlo.uslugi import zus as uslugi_zus
+
+    dzien = dzisiaj if dzisiaj is not None else date.today()
+    zaplacono = wplaty.sumy_po_okresach(
+        conn, rodzaj=wplaty.RODZAJ_SKLADKI_ZUS_PLATNIKA, rok=int(okres[:4])
+    ).get(okres, Decimal("0"))
+    try:
+        nalezne = uslugi_zus.kwota_dra_do_zaplaty(cfg, conn, okres, dzien)
+    except (NieprawidloweDaneError, KonfiguracjaError) as blad:
+        return ZobowiazanieDoZaplaty(
+            rodzaj=wplaty.RODZAJ_SKLADKI_ZUS_PLATNIKA,
+            nazwa=f"Składki ZUS płatnika (DRA) — {blad}",
+            kwota_tekst=_KWOTA_NIEZNANA,
+            termin="",
+            odbiorca="",
+            rachunek="",
+            tytul_przelewu="",
+            zaplacono_tekst=f"{formatuj_kwote(zaplacono)} zł",
+            status="nieoplacone",
+            zaplacono=zaplacono,
+        )
+    return ZobowiazanieDoZaplaty(
+        rodzaj=wplaty.RODZAJ_SKLADKI_ZUS_PLATNIKA,
+        nazwa="Składki ZUS płatnika (DRA)",
+        kwota_tekst=f"{formatuj_kwote(nalezne)} zł",
+        termin=uslugi_zus.termin_dra(cfg, okres).isoformat(),
+        odbiorca=uslugi_podatki.ODBIORCA_ZUS,
+        rachunek="",
+        tytul_przelewu="",
+        zaplacono_tekst=f"{formatuj_kwote(zaplacono)} zł",
+        status=_status_zobowiazania(nalezne, zaplacono),
+        kwota=nalezne,
+        zaplacono=zaplacono,
+    )
+
+
 def platnosci_miesiaca(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,
@@ -2949,9 +3114,31 @@ def platnosci_miesiaca(
     nie przypadkiem: mikrorachunek podatkowy (ten sam numer dla CIT, PIT
     i VAT), `uslugi.podatki.odbiorca_urzedu_skarbowego` (ten sam urząd) i
     reguła terminu (`_termin_kolejnego_miesiaca`). Drugi zestaw tych
-    trzech dałby dwie odpowiedzi na jedno pytanie."""
+    trzech dało dwie odpowiedzi na jedno pytanie.
+
+    ## Zobowiązania płatnika
+
+    Zaliczka PIT-4 i składki ZUS płatnika (DRA) dochodzą w obu torach przez
+    `_z_platnikiem`, nie przez gałęzie. Firma bez zatwierdzonej listy płac tych
+    pozycji nie dostaje. Kod QR, podsumowanie, prognoza i zaległości biorą je z
+    tej samej funkcji albo z tych samych reguł (`uslugi.zus.dra_za_okres`,
+    `terminarz.model.termin_pit4`)."""
     if _prowadzi_ksiegi(cfg):
-        return _platnosci_miesiaca_ksiegi(cfg, conn, okres, dzisiaj=dzisiaj)
+        bazowe = _platnosci_miesiaca_ksiegi(cfg, conn, okres, dzisiaj=dzisiaj)
+    else:
+        bazowe = _platnosci_miesiaca_jdg(cfg, conn, okres, dzisiaj=dzisiaj)
+    return _z_platnikiem(cfg, conn, okres, dzisiaj, bazowe)
+
+
+def _platnosci_miesiaca_jdg(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    okres: str,
+    *,
+    dzisiaj: date | None,
+) -> PlatnosciMiesiaca:
+    """Krok 6 JDG: PIT-36L, składka zdrowotna i VAT. Zobowiązania płatnika dokłada
+    `_z_platnikiem` w `platnosci_miesiaca`, tu ich nie ma."""
     rok = int(okres[:4])
     miesiac = int(okres[5:7])
     dane = uslugi_podatki.dane_zaliczki(cfg, conn, okres)

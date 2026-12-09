@@ -587,6 +587,8 @@ def _zdanie_zobowiazania(pozycja: ZobowiazanieDoZaplaty) -> str:
             " Rachunek składkowy przydziela ZUS indywidualnie, więc program nie "
             "podaje numeru rachunku ani tytułu przelewu."
         )
+    if not pozycja.rachunek and pozycja.rodzaj == wplaty.RODZAJ_SKLADKI_ZUS_PLATNIKA:
+        zdanie += " Numer rachunku składkowego bierze kod QR z config.toml [zus]."
     return zdanie
 
 

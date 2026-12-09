@@ -39,6 +39,7 @@ from eliczydlo.uslugi import inicjacja
 from eliczydlo.uslugi import ksiegi as uslugi_ksiegi
 from eliczydlo.uslugi import place as uslugi_place
 from eliczydlo.uslugi import przelew_qr as uslugi_przelew_qr
+from eliczydlo.uslugi import rozliczenie as uslugi_rozliczenie
 from eliczydlo.uslugi import skrzynka
 from eliczydlo.uslugi import zaleglosci as uslugi_zaleglosci
 from tests.conftest import NIP_TESTOWY, kontekst_testowy
@@ -351,7 +352,7 @@ def test_qr_zaliczek_pit4_odmowa_bez_zatwierdzonej_listy_za_miesiac(spolka):
     kontekst = kontekst_testowy("lista")
     umowy = _umowy(cfg, conn, kontekst)
     _lista(cfg, conn, kontekst, umowy, miesiac="2026-11", wyplata="2026-12-10", pozycje=_GRUDZIEN)
-    with pytest.raises(PodatkiError, match="PIT-4") as blad:
+    with pytest.raises(PodatkiError, match="zaliczka_pit4") as blad:
         uslugi_przelew_qr.generuj(
             cfg,
             conn,
@@ -360,7 +361,7 @@ def test_qr_zaliczek_pit4_odmowa_bez_zatwierdzonej_listy_za_miesiac(spolka):
             kontekst=kontekst_testowy("qr"),
             dzisiaj=date(2027, 1, 15),
         )
-    assert blad.value.kod == "przelew_qr.zaliczka_pit4_brak"
+    assert blad.value.kod == "przelew_qr.brak_pozycji"
 
 
 def test_qr_zaliczek_pit4_odmowa_gdy_wyrownane(spolka):
@@ -384,3 +385,105 @@ def test_qr_zaliczek_pit4_odmowa_gdy_wyrownane(spolka):
             kontekst=kontekst_testowy("qr"),
             dzisiaj=date(2027, 1, 20),
         )
+
+
+# --- krok 6: zobowiązania płatnika w „płatnościach miesiąca” -------------------
+#
+# Lista za 2026-11 (`_GRUDZIEN`), wypłata 10.12.2026, okres kroku 6 2026-12:
+# - zaliczka PIT-4 1117 (291 + 256 + 570), termin 20.01.2027;
+# - DRA IV.37 2774,10 (pracownik i zlecenie: 585,60 + 292,80 + 585,60 + 292,80 + 90 + 45
+#   + 390 + 195 + 147 + 100,20 + 50,10) + VI.07 1155,57 (zdrowotna 465,97 + 239,60 + 450,00,
+#   zarząd 5000 × 9%) + VII.03 156,00 (147 + 6 + 3) = 4085,67, termin 15.01.2027 (spółka).
+# Razem płatnika 1117 + 4085,67 = 5202,67.
+
+_KROK6_PIT4_KWOTA = Decimal("1117")
+_KROK6_DRA_KWOTA = Decimal("4085.67")
+
+
+def _krok6(cfg, conn, dzisiaj: date):
+    return uslugi_rozliczenie.platnosci_miesiaca(cfg, conn, "2026-12", dzisiaj=dzisiaj)
+
+
+def _pozycja_platnika(wynik, rodzaj: str):
+    pozycje = [p for p in wynik.pozycje if p.rodzaj == rodzaj]
+    assert len(pozycje) == 1, f"rodzaj {rodzaj}: {len(pozycje)} pozycji"
+    return pozycje[0]
+
+
+def _lista_grudniowa(cfg, conn):
+    kontekst = kontekst_testowy("lista")
+    umowy = _umowy(cfg, conn, kontekst)
+    _lista(cfg, conn, kontekst, umowy, miesiac="2026-11", wyplata="2026-12-10", pozycje=_GRUDZIEN)
+
+
+def test_krok6_bez_listy_nie_ma_zobowiazan_platnika(spolka):
+    cfg, conn = spolka
+    wynik = _krok6(cfg, conn, date(2027, 1, 15))
+    assert [p for p in wynik.pozycje if p.rodzaj in uslugi_rozliczenie.RODZAJE_PLATNIKA] == []
+
+
+def test_krok6_pozycje_platnika_maja_kwoty_terminy_z_listy(spolka):
+    cfg, conn = spolka
+    _lista_grudniowa(cfg, conn)
+    wynik = _krok6(cfg, conn, date(2027, 1, 15))
+    pit4 = _pozycja_platnika(wynik, podatki_wplaty.RODZAJ_ZALICZKA_PIT4)
+    dra = _pozycja_platnika(wynik, podatki_wplaty.RODZAJ_SKLADKI_ZUS_PLATNIKA)
+    assert pit4.kwota == _KROK6_PIT4_KWOTA
+    assert pit4.termin == "2027-01-20"
+    assert dra.kwota == _KROK6_DRA_KWOTA
+    assert dra.termin == "2027-01-15"
+
+
+def test_krok6_razem_rosnie_o_zobowiazania_platnika_a_zostaje_liczy_je_jak_inne(spolka):
+    cfg, conn = spolka
+    przed = _krok6(cfg, conn, date(2027, 1, 15))
+    _lista_grudniowa(cfg, conn)
+    po = _krok6(cfg, conn, date(2027, 1, 15))
+    suma = _KROK6_PIT4_KWOTA + _KROK6_DRA_KWOTA
+    assert po.razem - przed.razem == suma
+    assert po.pozostalo - przed.pozostalo == suma
+
+
+def test_krok6_wplata_pit4_zmniejsza_zostalo_o_zaplacona_kwote(spolka):
+    cfg, conn = spolka
+    _lista_grudniowa(cfg, conn)
+    przed = _krok6(cfg, conn, date(2027, 1, 19))
+    podatki_wplaty.zapisz(
+        conn,
+        rodzaj=podatki_wplaty.RODZAJ_ZALICZKA_PIT4,
+        data_wplaty=date(2027, 1, 19),
+        okres="2026-12",
+        kwota=Decimal("1000"),
+    )
+    po = _krok6(cfg, conn, date(2027, 1, 19))
+    pit4 = _pozycja_platnika(po, podatki_wplaty.RODZAJ_ZALICZKA_PIT4)
+    assert pit4.zaplacono == Decimal("1000")
+    assert pit4.status == "czesciowo"
+    assert po.zarejestrowano - przed.zarejestrowano == Decimal("1000")
+    assert po.pozostalo - przed.pozostalo == _KROK6_PIT4_KWOTA + _KROK6_DRA_KWOTA - Decimal("1000")
+
+
+def test_krok6_qr_niesie_te_sama_kwote_co_pozycja(spolka):
+    cfg, conn = spolka
+    _lista_grudniowa(cfg, conn)
+    wynik_pit4 = uslugi_przelew_qr.generuj(
+        cfg,
+        conn,
+        "2026-12",
+        podatki_wplaty.RODZAJ_ZALICZKA_PIT4,
+        kontekst=kontekst_testowy("qr"),
+        dzisiaj=date(2027, 1, 15),
+    )
+    assert wynik_pit4.kwota == _KROK6_PIT4_KWOTA
+    assert "|111700|" in wynik_pit4.lancuch
+    wynik_dra = uslugi_przelew_qr.generuj(
+        cfg,
+        conn,
+        "2026-12",
+        podatki_wplaty.RODZAJ_SKLADKI_ZUS_PLATNIKA,
+        kontekst=kontekst_testowy("qr"),
+        dzisiaj=date(2027, 1, 15),
+    )
+    assert wynik_dra.kwota == _KROK6_DRA_KWOTA
+    assert wynik_dra.rachunek == _RACHUNEK_ZUS
+    assert "|408567|" in wynik_dra.lancuch

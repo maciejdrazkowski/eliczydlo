@@ -1,6 +1,6 @@
 """Kod QR przelewu dla zobowiązań kroku 6 (Płatności): PIT-36L, VAT i
-zaliczka CIT na mikrorachunek podatkowy, składka zdrowotna na rachunek
-składkowy ZUS.
+zaliczka CIT na mikrorachunek podatkowy, zaliczka PIT-4 płatnika na mikrorachunek,
+składka zdrowotna i składki DRA na rachunek składkowy ZUS.
 
 Zobowiązanie bierze z `uslugi.rozliczenie.platnosci_miesiaca` — tego
 samego źródła, z którego korzysta ekran kroku 6 w oknie i na stronie, więc
@@ -25,22 +25,19 @@ from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal
 from pathlib import Path
-from typing import Literal
 
-from eliczydlo.bledy import NieprawidloweDaneError, PodatkiError
+from eliczydlo.bledy import PodatkiError
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core.kontekst import Kontekst
 from eliczydlo.core.kwoty import formatuj_kwote
 from eliczydlo.core.plik_wyniku import zapisz_wpis_z_plikiem
 from eliczydlo.core.transakcja import po_zatwierdzeniu, transakcja
-from eliczydlo.place import lista as place_lista
 from eliczydlo.podatki import mikrorachunek as podatki_mikrorachunek
 from eliczydlo.podatki import przelew_qr as format_qr
 from eliczydlo.podatki import profil as podatki_profil
 from eliczydlo.podatki import wplaty
 from eliczydlo.uslugi import podatki as uslugi_podatki
 from eliczydlo.uslugi import rozliczenie as uslugi_rozliczenie
-from eliczydlo.uslugi import zus as uslugi_zus
 from eliczydlo.uslugi.wejscie import operacja
 
 __all__ = [
@@ -125,94 +122,6 @@ def sciezka_pliku(cfg: Konfiguracja, okres: str, rodzaj: str) -> Path:
 _RODZAJE_NA_RACHUNEK_SKLADKOWY = (wplaty.RODZAJ_SKLADKA_ZDROWOTNA, wplaty.RODZAJ_SKLADKI_ZUS_PLATNIKA)
 
 
-def _pozycja_skladek_platnika(
-    cfg: Konfiguracja,
-    conn: sqlite3.Connection,
-    okres: str,
-    *,
-    dzisiaj: date | None,
-) -> uslugi_rozliczenie.ZobowiazanieDoZaplaty:
-    """Składki płatnika za DRA `okres`: należne IX.02 z list (ta sama suma co plik KEDU)
-    minus wpłaty za okres. Gdy listy nie dają się zestawić, odmowa, bo kwota byłaby
-    zgadywana."""
-    try:
-        nalezne = uslugi_zus.kwota_dra_do_zaplaty(
-            cfg, conn, okres, dzisiaj if dzisiaj is not None else date.today()
-        )
-    except NieprawidloweDaneError as blad:
-        raise PodatkiError(
-            f"Składek płatnika za {okres} nie da się policzyć: {blad}",
-            kod="przelew_qr.skladki_nieznane",
-        ) from blad
-    zaplacono = wplaty.sumy_po_okresach(
-        conn, rodzaj=wplaty.RODZAJ_SKLADKI_ZUS_PLATNIKA, rok=int(okres[:4])
-    ).get(okres, Decimal("0"))
-    status: Literal["nieoplacone", "czesciowo", "oplacone"]
-    if zaplacono <= 0:
-        status = "nieoplacone"
-    elif zaplacono < nalezne:
-        status = "czesciowo"
-    else:
-        status = "oplacone"
-    return uslugi_rozliczenie.ZobowiazanieDoZaplaty(
-        rodzaj=wplaty.RODZAJ_SKLADKI_ZUS_PLATNIKA,
-        nazwa="Składki ZUS płatnika (DRA)",
-        kwota_tekst=formatuj_kwote(nalezne),
-        termin="",
-        odbiorca=uslugi_podatki.ODBIORCA_ZUS,
-        rachunek="",
-        tytul_przelewu="",
-        zaplacono_tekst=formatuj_kwote(zaplacono),
-        status=status,
-        kwota=nalezne,
-        zaplacono=zaplacono,
-    )
-
-
-def _pozycja_zaliczek_pit4(
-    cfg: Konfiguracja, conn: sqlite3.Connection, okres: str
-) -> uslugi_rozliczenie.ZobowiazanieDoZaplaty:
-    """Zaliczki PIT płatnika za wypłaty `okres`: suma zaliczek z ZATWIERDZONYCH list tego
-    miesiąca minus wpłaty rodzaju `zaliczka_pit4` za `okres`. Bez takiej listy kwota byłaby
-    zgadywana, więc odmowa. Rachunek to mikrorachunek podatkowy płatnika (art. 42 ust. 1 PIT)."""
-    nalezne = place_lista.zaliczki_pit4_po_miesiacu_wyplaty(conn).get(okres)
-    if nalezne is None:
-        raise PodatkiError(
-            f"Za {okres} nie ma zatwierdzonej listy z zaliczką PIT-4 — kod QR nie powstanie.",
-            kod="przelew_qr.zaliczka_pit4_brak",
-        )
-    try:
-        rachunek = podatki_mikrorachunek.numer_z_odstepami(cfg.firma_nip)
-    except NieprawidloweDaneError as blad:
-        raise PodatkiError(
-            f"Mikrorachunek nie da się złożyć z NIP {cfg.firma_nip}: {blad}",
-            kod="przelew_qr.brak_rachunku",
-        ) from blad
-    zaplacono = wplaty.sumy_po_okresach(
-        conn, rodzaj=wplaty.RODZAJ_ZALICZKA_PIT4, rok=int(okres[:4])
-    ).get(okres, Decimal("0"))
-    status: Literal["nieoplacone", "czesciowo", "oplacone"]
-    if zaplacono <= 0:
-        status = "nieoplacone"
-    elif zaplacono < nalezne:
-        status = "czesciowo"
-    else:
-        status = "oplacone"
-    return uslugi_rozliczenie.ZobowiazanieDoZaplaty(
-        rodzaj=wplaty.RODZAJ_ZALICZKA_PIT4,
-        nazwa="Zaliczki PIT-4",
-        kwota_tekst=formatuj_kwote(nalezne),
-        termin="",
-        odbiorca="",
-        rachunek=rachunek,
-        tytul_przelewu="",
-        zaplacono_tekst=formatuj_kwote(zaplacono),
-        status=status,
-        kwota=nalezne,
-        zaplacono=zaplacono,
-    )
-
-
 def _pozycja(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,
@@ -223,7 +132,9 @@ def _pozycja(
 ) -> uslugi_rozliczenie.ZobowiazanieDoZaplaty:
     """Pozycja kroku 6 dla `rodzaj` — odmowa, gdy podmiot w tym okresie
     takiego zobowiązania nie ma (zaliczka CIT na KPiR, składka zdrowotna
-    w spółce, PIT w spółce)."""
+    w spółce, PIT w spółce, zaliczka PIT-4 albo DRA bez zatwierdzonej listy płac).
+    Zobowiązania płatnika mają tu tę samą drogę co pozostałe: kwota, termin i odbiorca
+    pochodzą z `platnosci_miesiaca`, nie z osobnego liczenia."""
     pozycje = uslugi_rozliczenie.platnosci_miesiaca(
         cfg, conn, okres, dzisiaj=dzisiaj
     ).pozycje
@@ -378,12 +289,7 @@ def generuj(
             "przelewać — kod QR nie powstanie.",
             kod="przelew_qr.vat_nie_dotyczy",
         )
-    if rodzaj == wplaty.RODZAJ_SKLADKI_ZUS_PLATNIKA:
-        pozycja = _pozycja_skladek_platnika(cfg, conn, okres, dzisiaj=dzisiaj)
-    elif rodzaj == wplaty.RODZAJ_ZALICZKA_PIT4:
-        pozycja = _pozycja_zaliczek_pit4(cfg, conn, okres)
-    else:
-        pozycja = _pozycja(cfg, conn, okres, rodzaj, dzisiaj=dzisiaj)
+    pozycja = _pozycja(cfg, conn, okres, rodzaj, dzisiaj=dzisiaj)
     if pozycja.kwota is None or pozycja.zaplacono is None:
         raise PodatkiError(
             f"Kwoty zobowiązania „{pozycja.nazwa}” za {okres} nie da się "

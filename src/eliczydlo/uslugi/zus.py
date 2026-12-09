@@ -94,6 +94,32 @@ def regula_dra_terminu(cfg: Konfiguracja) -> tuple[int, str]:
     return terminarz_model.REGULA_DRA
 
 
+def termin_dra(cfg: Konfiguracja, okres: str) -> date:
+    """Termin DRA za `okres` z reguły formy prawnej (art. 47 ust. 1 u.s.u.s.), po
+    przesunięciu na dzień roboczy, tak jak w `terminarz`. Jedno miejsce: krok 6,
+    zaległości i ekran płac biorą termin stąd."""
+    rok, miesiac = int(okres[:4]), int(okres[5:7])
+    for okres_terminu, termin in terminarz_model.wystapienia(
+        date(rok, miesiac, 1), date(rok + 1, 2, 28), regula_dra_terminu(cfg)
+    ):
+        if okres_terminu == okres:
+            return termin.data
+    raise NieprawidloweDaneError(f"Nie da się ustalić terminu DRA za {okres}.", kod="place.termin")
+
+
+def dra_za_okres(conn: sqlite3.Connection, okres: str) -> bool:
+    """Czy za `okres` jest DRA z należnością: płatnik ma kogo zgłosić w tym miesiącu
+    i jest zatwierdzona lista z wypłatą w tym miesiącu. Bez takiej listy składek do
+    zapłaty nie ma — `uslugi.zus` odmawia takiej DRA tak samo."""
+    if not place_kartoteka.czy_platnik_skladek(conn, okres):
+        return False
+    return any(
+        lista.data_wyplaty.strftime("%Y-%m") == okres
+        and lista.status == place_lista.STATUS_ZATWIERDZONA
+        for lista in place_lista.lista_list(conn)
+    )
+
+
 def dra_kedu(
     cfg: Konfiguracja, conn: sqlite3.Connection, okres: str, *, dzis: date
 ) -> PlikDraKedu:
