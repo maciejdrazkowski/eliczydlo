@@ -76,8 +76,8 @@ def test_okno_glowne_startuje_i_pokazuje_wszystkie_ekrany(qtbot, watek_gotowy):
     # Bank 1, Prognoza gotówki 1, Rozliczenie miesiąca 6 (z Podsumowaniem i Zamknięciem),
     # Księgowość 4, Podatki i deklaracje 7 (z Ryczałtem, VAT-UE, Rozliczeniem rocznym,
     # PIT-11 i daniną oraz Ile odłożyć), Kartoteki 6 (z Osobami i umowami oraz Importem historii),
-    # Historia 1, razem 32, plus Centrum systemu 5, razem 37.
-    assert okno._nawigacja.count() == 37
+    # Płace 1 (Lista płac, oba tory), Historia 1, razem 33, plus Centrum systemu 5, razem 38.
+    assert okno._nawigacja.count() == 38
     assert "TEST" in okno.windowTitle()
     assert "Testowa Firma" in okno.windowTitle()
 
