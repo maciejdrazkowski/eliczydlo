@@ -825,9 +825,10 @@ def zaksieguj_skladki_platnika_listy(
     zrodlo_id: int,
 ) -> int:
     """Jeden wpis KPiR kol. 15 ze składkami płatnika (E_p, R_p, W, FP+FS, FGŚP) za
-    listy DRA. Miesiąc wpisu to miesiąc należności, a wpis wolno zrobić tylko, gdy
-    składki zostały opłacone w terminie (art. 22 ust. 6bb ustawy o PIT); decyduje o tym
-    wołający. Kol. 14 zostaje zerem.
+    listy DRA. Miesiąc wpisu wyznacza wołający: miesiąc należności, gdy składki opłacono
+    w terminie (art. 22 ust. 6bb zdanie pierwsze ustawy o PIT), albo miesiąc wpłaty, gdy
+    opłacono je po terminie (art. 22 ust. 6bb zdanie drugie w zw. z art. 23 ust. 1 pkt 55a).
+    Kol. 14 zostaje zerem.
     """
     return _zapisz_wpis_listy(
         conn,

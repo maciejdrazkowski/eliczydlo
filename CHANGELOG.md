@@ -6,7 +6,7 @@ Plik prowadzi zmiany widoczne dla użytkownika, od wersji 0.1.0. Nowe wpisy traf
 
 ### Dodano
 
-- Wpłata składek płatnika na rachunek składkowy ZUS (`place wplata --okres --data --kwota`). W spółce wpłata zamyka rozrachunek z ZUS (Wn 225 = Ma 130). W JDG wpis KPiR kol. 15 (składki płatnika pracowników) powstaje w miesiącu należności, tylko gdy wpłaty do terminu DRA pokrywają całe należne (art. 22 ust. 6bb ustawy o PIT). Wpłata po terminie zostaje w rejestrze wpłat bez wpisu; ujęcie takiej składki wymaga decyzji właściciela.
+- Wpłata składek płatnika na rachunek składkowy ZUS (`place wplata --okres --data --kwota`). W spółce wpłata zamyka rozrachunek z ZUS (Wn 225 = Ma 130). W JDG wpis KPiR kol. 15 (składki płatnika pracowników) powstaje w miesiącu należności, gdy wpłaty do terminu DRA pokrywają całe należne (art. 22 ust. 6bb zdanie pierwsze ustawy o PIT). Gdy do terminu nic nie wpłacono, a wpłaty po terminie domykają całe należne, wpis powstaje w miesiącu wpłaty (art. 22 ust. 6bb zdanie drugie w zw. z art. 23 ust. 1 pkt 55a ustawy o PIT). Częściowa zapłata nie daje wpisu i wymaga decyzji właściciela. W spółce wpłata po terminie, która domyka należne, odwraca nkup tej DRA w dniu wpłaty.
 - Zaległość „ZUS DRA / wpłata” w skrzynce i zaległościach: IX.02 z zatwierdzonych list minus wpłaty za okres.
 - Nkup spółki za składki płatnika nieopłacone w terminie DRA (`place nkup --okres`), art. 15 ust. 4h i art. 16 ust. 1 pkt 57a ustawy o CIT, ujęcie w dniu końca miesiąca należności.
 - Kod QR przelewu składek płatnika na rachunek składkowy ZUS z kwotą IX.02 pomniejszoną o wpłaty.

@@ -20,10 +20,13 @@ t.j. Dz.U. 2026 poz. 554 ustawa o CIT):
   do składek tych stosuje się art. 23 ust. 1 pkt 55a i ust. 3d.”
 - art. 23 ust. 3d PIT: „Przepis ust. 1 pkt 55a stosuje się odpowiednio, z zastrzeżeniem
   ust. 1 pkt 37 oraz art. 22 ust. 6bb, do składek na Fundusz Pracy, Fundusz
-  Solidarnościowy oraz Fundusz Gwarantowanych Świadczeń Pracowniczych.” Ten przepis
-  nie mówi nic o miesiącu zapłaty, dlatego po terminie program nie księguje w KPiR.
-- art. 15 ust. 4h i art. 16 ust. 1 pkt 57a oraz ust. 7d CIT: w razie uchybienia terminowi
-  składki nie są kosztem; nkup spółki w dniu końca miesiąca należności.
+  Solidarnościowy oraz Fundusz Gwarantowanych Świadczeń Pracowniczych.” Pkt 55a
+  wyłącza z kosztów wyłącznie składki „nieopłacone” do ZUS, więc składka zapłacona po
+  terminie przestaje być nieopłacona i jest kosztem w dniu zapłaty (decyzja właściciela
+  z 09.12.2026, art. 22 ust. 6 w zw. z ust. 5c: koszt w dacie poniesienia).
+- art. 15 ust. 4h i art. 16 ust. 1 pkt 57a oraz ust. 7d CIT (t.j. Dz.U. 2026 poz. 554):
+  te same zasady dla spółki; nkup z końca miesiąca należności odwraca się w dniu zapłaty,
+  która domyka należne po terminie.
 
 Dane fikcyjne: NIP testowy z `tests.conftest`, rachunek składkowy z `test_przelew_qr.py`.
 """
@@ -359,6 +362,67 @@ def test_nkup_drugi_raz_odmowa_bez_duplikatu(spolka_z_lista):
     assert _roznice_nkup(conn) == 1
 
 
+def _odwrocenia_nkup(conn) -> list[tuple]:
+    return [
+        tuple(wiersz)
+        for wiersz in conn.execute(
+            "SELECT okres_id, data_ujecia, kwota_grosze FROM roznica_podatkowa "
+            "WHERE rodzaj = 'koszt_podatkowy_spoza_ksiag'"
+        ).fetchall()
+    ]
+
+
+def _ujmij_nkup_2026_12(cfg, conn):
+    return uslugi_place.ujmij_nkup_skladek_spolki(
+        cfg,
+        conn,
+        kontekst=kontekst_testowy("nkup"),
+        okres="2026-12",
+        dzisiaj=_DZIS_PO_TERMINIE_SPOLKI,
+    )
+
+
+def test_wplata_po_terminie_domykajaca_odwraca_nkup_w_dniu_wplaty(spolka_z_lista):
+    """Nkup 1769,70 ujęty 30.11.2026. Wpłata 3815,67 w dniu 20.01.2027 (termin 15.01.2027)
+    domyka należne: odwrócenie nkup w okresie 2027, z datą wpłaty, kwota 1769,70
+    (1228,80 + 540,90). Art. 15 ust. 4h i art. 16 ust. 1 pkt 57a CIT (t.j. Dz.U. 2026 poz. 554)."""
+    cfg, conn = spolka_z_lista
+    _ujmij_nkup_2026_12(cfg, conn)
+    wynik = _zaplac(cfg, conn, data_tekst="2027-01-20", kwota_tekst=_SKLADKI_IX_02)
+    assert "odwrócony w dniu wpłaty 20.01.2027" in wynik.komunikat
+    okres_2027 = conn.execute("SELECT id FROM okres_obrotowy WHERE nazwa = '2027'").fetchone()[0]
+    assert _odwrocenia_nkup(conn) == [(okres_2027, "2027-01-20", 176970)]
+
+
+def test_wplata_po_terminie_bez_nkup_nie_odwraca_niczego(spolka_z_lista):
+    cfg, conn = spolka_z_lista
+    wynik = _zaplac(cfg, conn, data_tekst="2027-01-20", kwota_tekst=_SKLADKI_IX_02)
+    assert "odwrócony" not in wynik.komunikat
+    assert _odwrocenia_nkup(conn) == []
+
+
+def test_odwrocenie_nkup_dopiero_przy_domknieciu_wplat_po_terminie(spolka_z_lista):
+    """3000,00 (20.01) nie domyka należnych 3815,67: nkup zostaje. Reszta 815,67 (25.01)
+    domyka: odwrócenie w dniu 25.01.2027, nie wcześniej."""
+    cfg, conn = spolka_z_lista
+    _ujmij_nkup_2026_12(cfg, conn)
+    pierwsza = _zaplac(cfg, conn, data_tekst="2027-01-20", kwota_tekst="3000,00")
+    assert "odwrócony" not in pierwsza.komunikat
+    assert _odwrocenia_nkup(conn) == []
+    druga = _zaplac(cfg, conn, data_tekst="2027-01-25", kwota_tekst="815,67")
+    assert "odwrócony w dniu wpłaty 25.01.2027" in druga.komunikat
+    assert [(data, kwota) for _, data, kwota in _odwrocenia_nkup(conn)] == [("2027-01-25", 176970)]
+
+
+def test_nkup_po_pelnej_wplacie_po_terminie_odmowa_bez_zapisu(spolka_z_lista):
+    """Składki zapłacone po terminie w całości są kosztem w dniu wpłaty: nkup już nie powstaje."""
+    cfg, conn = spolka_z_lista
+    _zaplac(cfg, conn, data_tekst="2027-01-20", kwota_tekst=_SKLADKI_IX_02)
+    with pytest.raises(NieprawidloweDaneError, match="nkup nie powstaje"):
+        _ujmij_nkup_2026_12(cfg, conn)
+    assert _roznice_nkup(conn) == 0
+
+
 # --- Kod QR składek płatnika (plan E3c, kryterium 3) ------------------------------------
 
 
@@ -413,17 +477,74 @@ def test_jdg_wplata_w_terminie_daje_kol15_w_miesiacu_naleznosci(jdg_z_pracownica
     ).fetchone()[0] == wynik.kpir_wpis_id
 
 
-def test_jdg_wplata_po_terminie_bez_wpisu_kol15_i_z_komunikatem(jdg_z_pracownica):
-    """Plan E3c (kryterium 1, wpłata 21.01 → wpis w 2027-01) przeczy tekstowi art. 22 ust. 6bb
-    zdanie drugie: po terminie stosuje się art. 23 ust. 1 pkt 55a i ust. 3d PIT, a ust. 3d
-    wyłącza FP, FS i FGŚP na tej samej zasadzie i nie mówi nic o miesiącu zapłaty. Program
-    więc nie księguje; wpłata trafia do rejestru, a decyzję podejmuje właściciel."""
+def _remanent_2027(conn) -> None:
+    kpir_model.zapisz_remanent_poczatkowy(
+        conn, rok=2027, data_spisu=date(2027, 1, 1), wartosc=Decimal("0")
+    )
+
+
+def test_jdg_wplata_po_terminie_daje_kol15_w_miesiacu_wplaty(jdg_z_pracownica):
+    """Termin JDG 20.01.2027 (art. 47 u.s.u.s.). Wpłata 4876,67 w dniu 21.01.2027 domyka
+    należne po terminie, więc składki płatnika (pracownica 1228,80) są kosztem w miesiącu
+    wpłaty, czyli w 2027-01. Art. 22 ust. 6bb zdanie drugie w zw. z art. 23 ust. 1 pkt 55a
+    PIT (t.j. Dz.U. 2026 poz. 592): składka zapłacona po terminie nie jest już nieopłacona."""
     cfg, conn = jdg_z_pracownica
+    _remanent_2027(conn)
     kpir_przed = _liczba(conn, "SELECT COUNT(*) FROM kpir_wpis")
     wynik = _zaplac(cfg, conn, data_tekst="2027-01-21", kwota_tekst=_IX_02_JDG)
+    assert wynik.kpir_wpis_id is not None
+    assert _liczba(conn, "SELECT COUNT(*) FROM kpir_wpis") == kpir_przed + 1
+    rok, miesiac, data_zdarzenia, kol15 = conn.execute(
+        "SELECT rok, miesiac, data_zdarzenia, kol15_pozostale_wydatki FROM kpir_wpis WHERE id = ?",
+        (wynik.kpir_wpis_id,),
+    ).fetchone()
+    assert (rok, miesiac, data_zdarzenia) == (2027, "2027-01", "2027-01-21")
+    assert Decimal(kol15) == Decimal("1228.80")
+    assert conn.execute(
+        "SELECT kpir_wpis_id FROM wplata WHERE id = ?", (wynik.wplata_id,)
+    ).fetchone()[0] == wynik.kpir_wpis_id
+    assert "po terminie" in wynik.komunikat
+
+
+def test_jdg_wplata_po_terminie_czesciowa_bez_wpisu_z_komunikatem(jdg_z_pracownica):
+    """Wpłata 3000,00 po terminie nie domyka należnych 4876,67: wpisu nie ma, bo program nie
+    wie, która część składek jest opłacona (art. 22 ust. 6bb zdanie drugie PIT)."""
+    cfg, conn = jdg_z_pracownica
+    kpir_przed = _liczba(conn, "SELECT COUNT(*) FROM kpir_wpis")
+    wynik = _zaplac(cfg, conn, data_tekst="2027-01-21", kwota_tekst="3000,00")
     assert wynik.kpir_wpis_id is None
     assert _liczba(conn, "SELECT COUNT(*) FROM kpir_wpis") == kpir_przed
     assert _liczba(conn, "SELECT COUNT(*) FROM wplata") == 1
+    assert "nie powstaje" in wynik.komunikat
+    assert "art. 22 ust. 6bb" in wynik.komunikat
+
+
+def test_jdg_wplaty_po_terminie_domykajaca_daje_kol15_w_miesiacu_domkniecia(jdg_z_pracownica):
+    """3000,00 (21.01) nie domyka, 1876,67 (25.01) domyka 4876,67: kol. 15 wchodzi w miesiącu
+    domknięcia, 2027-01, z kwotą składek płatnika z listy (1228,80)."""
+    cfg, conn = jdg_z_pracownica
+    _remanent_2027(conn)
+    pierwsza = _zaplac(cfg, conn, data_tekst="2027-01-21", kwota_tekst="3000,00")
+    assert pierwsza.kpir_wpis_id is None
+    druga = _zaplac(cfg, conn, data_tekst="2027-01-25", kwota_tekst="1876,67")
+    assert druga.kpir_wpis_id is not None
+    miesiac, kol15 = conn.execute(
+        "SELECT miesiac, kol15_pozostale_wydatki FROM kpir_wpis WHERE id = ?",
+        (druga.kpir_wpis_id,),
+    ).fetchone()
+    assert miesiac == "2027-01"
+    assert Decimal(kol15) == Decimal("1228.80")
+
+
+def test_jdg_wplata_po_terminie_czesc_do_terminu_odmowa_wpisu(jdg_z_pracownica):
+    """Do terminu wpłacono 1000,00, resztę po terminie: program nie wie, która część jest
+    opłacona, więc kol. 15 nie powstaje (art. 22 ust. 6bb zdanie drugie PIT)."""
+    cfg, conn = jdg_z_pracownica
+    kpir_przed = _liczba(conn, "SELECT COUNT(*) FROM kpir_wpis")
+    _zaplac(cfg, conn, data_tekst="2027-01-10", kwota_tekst="1000,00")
+    wynik = _zaplac(cfg, conn, data_tekst="2027-01-21", kwota_tekst="3876,67")
+    assert wynik.kpir_wpis_id is None
+    assert _liczba(conn, "SELECT COUNT(*) FROM kpir_wpis") == kpir_przed
     assert "nie powstaje" in wynik.komunikat
     assert "art. 22 ust. 6bb" in wynik.komunikat
 

@@ -3774,8 +3774,8 @@ def zaplac_skladki_platnika(
     data_tekst: str,
     kwota_tekst: str,
 ) -> uslugi_place.WynikWplatyPlatnika:
-    """„Wpłata składek”: rejestr wpłat, dekret w spółce, wpis kol. 15 w JDG tylko przy
-    wpłacie w terminie. Okno, strona i CLI dostają ten sam wynik."""
+    """„Wpłata składek”: rejestr wpłat, dekret w spółce, wpis kol. 15 w JDG w miesiącu
+    należności (wpłaty w terminie) albo wpłaty (po terminie). Okno, strona i CLI dostają ten sam wynik."""
     return uslugi_place.zaplac_skladki_platnika(
         cfg,
         conn,
