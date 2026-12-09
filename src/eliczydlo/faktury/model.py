@@ -858,7 +858,13 @@ class DaneFaktury:
 
     @property
     def netto_pln_kpir(self) -> Decimal:
-        """Przychód do KPiR w złotych, po kursie KPiR (art. 11a ustawy o PIT)."""
+        """Przychód do KPiR w złotych, po kursie KPiR (art. 11a ustawy o PIT).
+        Dla ROZ to pełne netto zamówienia, nie pozostała część z sum faktury:
+        zaliczka nie jest przychodem (art. 14 ust. 3 pkt 1 ustawy o PIT), a
+        przychód powstaje przy wykonaniu usługi — suma faktury ROZ jest już
+        pomniejszona o zaliczki i ta idzie do VAT (art. 106f ust. 3)."""
+        if self.rozliczone_zaliczki:
+            return self.netto_do_przychodu
         return sum(self._netto_w_zlotych(self.kurs_pit).values(), Decimal("0.00"))
 
     @property

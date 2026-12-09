@@ -173,6 +173,31 @@ def conn(tmp_path):
     polaczenie.close()
 
 
+@pytest.fixture
+def cfg(tmp_path):
+    """Minimalna konfiguracja JDG: `_przygotuj_korekte` i `niezaksiegowane`
+    biorą `Konfiguracja` od main (zamknięcie miesiąca, tor ksiąg), a ten plik
+    testowy sprawdza odmowy i rejestry, nie konfigurację."""
+    from eliczydlo.core.config import Konfiguracja
+
+    return Konfiguracja(
+        katalog_glowny=tmp_path,
+        dane_surowe={
+            "baza": {"migracja_przy_starcie": True},
+            "harmonogram": {"system": "schtasks"},
+            "firma": {"nip": "1234563218", "nazwa": "Testowa JDG", "forma_prawna": "jdg"},
+            "dzialalnosc": {"data_rozpoczecia": date(2026, 1, 1)},
+            "sciezki": {"biezace": "biezace", "eksport": "eksport"},
+            "sekrety": {"zrodlo": "dpapi", "katalog": str(tmp_path / "sekrety-nieistniejace")},
+            "ksef": {
+                "srodowisko_domyslne": "test",
+                "srodowiska": {"test": {"base_url": "https://mock-ksef.test/api/v2"}},
+            },
+            "podatki": {"nip_pracodawcow": []},
+        },
+    )
+
+
 def _zapisz_xml(conn, tmp_path: Path, faktura_id: int, dane: DaneFaktury) -> None:
     """XML faktury tak, jak zapisuje go `faktury.wystaw`, i wskazanie na niego w bazie. Rejestr VAT
     i odtwarzanie rozliczenia czytają kwoty z tego dokumentu (`faktury.odtworz`)."""
@@ -451,6 +476,7 @@ def test_korekta_zaliczki_po_rozliczeniu_odmawia_i_wskazuje_kor_roz(conn, tmp_pa
     )
     with pytest.raises(FakturyError, match="korektę faktury rozliczeniowej \\(KOR_ROZ\\)"):
         faktury_uslugi._przygotuj_korekte(
+            cfg,
             conn,
             numer_korygowanej="ZAL/2026/1",
             nowe_netto=None,

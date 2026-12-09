@@ -38,6 +38,30 @@ def conn(tmp_path):
     yield polaczenie
     polaczenie.close()
 
+@pytest.fixture
+def cfg(tmp_path):
+    """Minimalna konfiguracja JDG: `niezaksiegowane` bierze `Konfiguracja` od
+    main (predykat zamknięcia miesiąca), a ten plik sprawdza kwoty i rejestry,
+    nie konfigurację."""
+    from eliczydlo.core.config import Konfiguracja
+
+    return Konfiguracja(
+        katalog_glowny=tmp_path,
+        dane_surowe={
+            "baza": {"migracja_przy_starcie": True},
+            "harmonogram": {"system": "schtasks"},
+            "firma": {"nip": "1234563218", "nazwa": "Testowa JDG", "forma_prawna": "jdg"},
+            "dzialalnosc": {"data_rozpoczecia": date(2026, 1, 1)},
+            "sciezki": {"biezace": "biezace", "eksport": "eksport"},
+            "sekrety": {"zrodlo": "dpapi", "katalog": str(tmp_path / "sekrety-nieistniejace")},
+            "ksef": {
+                "srodowisko_domyslne": "test",
+                "srodowiska": {"test": {"base_url": "https://mock-ksef.test/api/v2"}},
+            },
+            "podatki": {"nip_pracodawcow": []},
+        },
+    )
+
 
 def _podmiot(nip: str, nazwa: str) -> Podmiot:
     return Podmiot(nip=nip, nazwa=nazwa, adres_l1="ul. Testowa 1", adres_l2="00-001 Testowo")
@@ -231,7 +255,7 @@ def test_zaliczka_nie_trafia_do_wpisow_brakujacych_w_kpir(conn, tmp_path):
     rv_model.zasilanie_sprzedaz(conn, faktura_id)
     # Zaliczka ma wiersz w rejestrze VAT i brak wpisu w KPiR z założenia: nie
     # może być zgłoszona jako niezaksięgowana.
-    assert [f for f in niezaksiegowane(conn) if f.numer.startswith("ZAL/")] == []
+    assert [f for f in niezaksiegowane(cfg, conn) if f.numer.startswith("ZAL/")] == []
 
 
 # --- migracja 0067: straż kluczy obcych ---------------------------------------
