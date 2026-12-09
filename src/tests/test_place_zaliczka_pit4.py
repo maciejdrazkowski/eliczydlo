@@ -460,7 +460,8 @@ def test_krok6_wplata_pit4_zmniejsza_zostalo_o_zaplacona_kwote(spolka):
     assert pit4.zaplacono == Decimal("1000")
     assert pit4.status == "czesciowo"
     assert po.zarejestrowano - przed.zarejestrowano == Decimal("1000")
-    assert po.pozostalo - przed.pozostalo == _KROK6_PIT4_KWOTA + _KROK6_DRA_KWOTA - Decimal("1000")
+    # `przed` jest już po zatwierdzeniu listy: wpłata 1000 zmniejsza zostaje dokładnie o 1000.
+    assert po.pozostalo - przed.pozostalo == -Decimal("1000")
 
 
 def test_krok6_qr_niesie_te_sama_kwote_co_pozycja(spolka):
