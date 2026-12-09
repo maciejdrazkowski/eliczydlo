@@ -49,6 +49,7 @@ if TYPE_CHECKING:
     from eliczydlo.core.config import Konfiguracja
     from eliczydlo.core.kontekst import Kontekst
     from eliczydlo.kpir import model as kpir_model
+    from eliczydlo.uslugi.ile_odlozyc import Skladnik as SkladnikIleOdlozyc
     from eliczydlo.uslugi.zaleglosci import Zaleglosci
 
 
@@ -227,7 +228,15 @@ _KPIR_EKSPORTUJ_POZA_BRAMA: frozenset[str] = frozenset({"srodki-trwale"})
 # na poleceniu. Od argument ten przyjmuje także `zaliczka_cit`
 #:   (migracja 0037) i to dodatkowo umacnia wyjątek: ewidencja wpłat jest
 #:   JEDNA dla obu form prawnych, tak samo jak jedna jest tabela `wplata`.
-_PODATKI_POZA_BRAMA: frozenset[str] = frozenset({"reguly", "gotowosc", "wplata", "urzady"})
+#:
+#: * `ile-odlozyc` — odczyt rezerwy i zestawienia „należne a wpłacone":
+#:   VAT płacą obie formy prawne, a dla spółki zestawienie liczy
+#:   zaliczki CIT, więc bramka KPiR odrzuciłaby ekran, który dla tej
+#:   formy prawnej jest właśnie przeznaczony. Funkcja jest czystym
+#:   odczytem i nie zapisuje niczego.
+_PODATKI_POZA_BRAMA: frozenset[str] = frozenset(
+    {"reguly", "gotowosc", "wplata", "urzady", "ile-odlozyc"}
+)
 
 
 def _zmiana_srodowiska_cli(cfg, args: argparse.Namespace, *, dla_jpk: bool = False) -> str | None:
@@ -3838,6 +3847,62 @@ def _polecenie_podatki_gotowosc(args: argparse.Namespace) -> int:
     for wiersz in rejestr_regul.raport_gotowosci(na_dzien):
         print(wiersz)
     return 1 if rejestr_regul.brakujace(na_dzien) else 0
+
+
+def _skladnik_cli(skladnik: SkladnikIleOdlozyc) -> str:
+    """Napis składnika „Ile odłożyć” dla terminalu: kwota albo
+    „nie dotyczy”/„—” z powodem w nawiasie — powód ma zobaczyć człowiek,
+    nie zniknąć w strukturze."""
+    napis = skladnik.napis()
+    if skladnik.status == "kwota":
+        return napis
+    return f"{napis} ({skladnik.powod})"
+
+
+def _polecenie_podatki_ile_odlozyc(args: argparse.Namespace) -> int:
+    """`podatki ile-odlozyc` — rezerwa miesiąca przy wpłatach klientów
+    i zestawienie „należne a wpłacone" za rok okresu. Czysty odczyt,
+    wspólna funkcja domenowa z ekranem okna i strony."""
+    from eliczydlo.uslugi import ile_odlozyc as uslugi_ile_odlozyc
+
+    na_dzien = date.fromisoformat(args.na_dzien) if args.na_dzien else date.today()
+    cfg, conn = _otworz_baze(args)
+    try:
+        dane = uslugi_ile_odlozyc.ile_odlozyc(
+            cfg, conn, args.okres, dzisiaj=na_dzien
+        )
+        zestawienie = uslugi_ile_odlozyc.zestawienie_roczne(
+            cfg, conn, int(args.okres[:4]), dzisiaj=na_dzien
+        )
+    finally:
+        conn.close()
+
+    print(f"Ile odłożyć — {dane.okres}")
+    if dane.wplaty:
+        print("Wpłaty klientów w wyciągach:")
+        for w in dane.wplaty:
+            faktura = w.faktura or "bez dopasowanej faktury"
+            print(f"  {w.data}  {w.kwota_tekst:>14}  {faktura}  VAT: {w.vat_tekst}")
+    else:
+        print("Wpłaty klientów w wyciągach: brak w tym miesiącu.")
+    print("Rezerwa miesiąca:")
+    print(f"  VAT z dopasowanych wpłat: {_skladnik_cli(dane.vat)}")
+    print(f"  PIT — zaliczka miesiąca:  {_skladnik_cli(dane.pit)}")
+    print(f"  Składka zdrowotna:        {_skladnik_cli(dane.zdrowotna)}")
+    print(f"  Odłóż razem:              {_skladnik_cli(dane.razem)}")
+    for uwaga in dane.uwagi:
+        print(f"  Uwaga: {uwaga}")
+
+    print()
+    print(f"Należne a wpłacone w {zestawienie.rok} (należne do {zestawienie.do_miesiaca or '—'}):")
+    for wz in zestawienie.wiersze:
+        print(
+            f"  {wz.nazwa:<20} należne {_skladnik_cli(wz.nalezne):<24}"
+            f"wpłacone {wz.wplacone_tekst():>12} — {wz.roznica_tekst}"
+        )
+    for uwaga in zestawienie.uwagi:
+        print(f"  Uwaga: {uwaga}")
+    return 0
 
 
 def _polecenie_faktury_odrzucone(args: argparse.Namespace) -> int:
@@ -9269,6 +9334,21 @@ def _uruchom(argv: list[str] | None = None) -> int:
         help="dzień, o którego gotowość pytamy; domyślnie dzisiaj",
     )
     gotowosc_parser.set_defaults(podatki_polecenie="gotowosc")
+    ile_odlozyc_parser = podatki_sub.add_parser(
+        "ile-odlozyc",
+        help=(
+            "rezerwa podatkowa przy wpłatach klientów i zestawienie "
+            "należne a wpłacone w roku"
+        ),
+    )
+    ile_odlozyc_parser.add_argument("--okres", required=True, metavar="YYYY-MM")
+    ile_odlozyc_parser.add_argument(
+        "--na-dzien",
+        default=None,
+        dest="na_dzien",
+        metavar="YYYY-MM-DD",
+        help="dzień szacunku w opisie; domyślnie dzisiaj",
+    )
 
     zaliczka_parser = podatki_sub.add_parser(
         "zaliczka", help="wygeneruj wydruk zaliczki PIT-36L i danych do DRA za dany miesiąc"
@@ -11491,6 +11571,8 @@ def _uruchom(argv: list[str] | None = None) -> int:
             return _polecenie_podatki_urzady(args)
         if args.podatki_polecenie == "gotowosc":
             return _polecenie_podatki_gotowosc(args)
+        if args.podatki_polecenie == "ile-odlozyc":
+            return _polecenie_podatki_ile_odlozyc(args)
         if args.podatki_polecenie == "zaliczka":
             return _polecenie_podatki_zaliczka(args)
         if args.podatki_polecenie == "pit36l":

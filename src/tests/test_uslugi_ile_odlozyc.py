@@ -1,0 +1,699 @@
+"""Testy `uslugi.ile_odlozyc`: rezerwa przy wpłatach klienta i zestawienie
+należne a wpłacone na dziś.
+
+LICZBY POLICZONE RĘCZNIE (stawki 2026 z `rejestr_regul`: PIT liniowy
+19%, skala 12% z kwotą zmniejszającą 3600 zł roczną, składka zdrowotna
+4,9% liniowy / 9% skala z minimum 314,96 zł do stycznia 2026 włącznie i
+432,54 zł od lutego 2026):
+
+* wpłata 1230 zł rozlicza fakturę netto 1000 zł + VAT 230 zł;
+  działalność od 2026-01-01, bez wpłat podatkowych, więc odliczenie
+  zaliczki = 0.
+* PIT liniowy za marzec: 1000 × 19% = 190,00 zł (zaokrąglenie do pełnych
+  złotych nie rusza kwoty). Warunek: w ewidencji wpłat nie ma składki
+  zdrowotnej zapłaconej do marca — odliczeniu podlega wyłącznie składka
+  faktycznie zapłacona (art. 30c ust. 2 ustawy o PIT); zaliczka spada o 19%
+  kwoty odliczenia.
+* ten sam miesiąc ze składką zdrowotną 432,54 zł zapłaconą 15.03.2026
+  (za luty): podstawa 1000 − 432,54 = 567,46 zł zaokrąglona do 567 zł (art. 63 § 1 OP),
+  567 × 19% = 107,73 zł, zaokrąglone do pełnych złotych = 108,00 zł; razem 230,00 + 108,00 + 432,54 = 770,54 zł.
+* PIT skala za marzec: max(0, 1000 × 12% − 3600) = 0,00 zł — kwota
+  zmniejszająca odejmowana w pełnej wysokości od pierwszego miesiąca
+  z podstawą (patrz docstring `obliczenia.zaliczka_narastajaco_calkowita_skala`).
+* składka za marzec: podstawa = dochód LUTEGO = 0, więc minimum
+  składkowe na 2026-03-01 = 432,54 zł (obie formy).
+* rezerwa miesiąca liniowy: 230,00 + 190,00 + 432,54 = 852,54 zł;
+  skala: 230,00 + 0,00 + 432,54 = 662,54 zł.
+* zestawienie 2026 na 2026-03-25 (należne styczeń–marzec): VAT 230,00 zł;
+  PIT 0 + 0 + 190,00 = 190,00 zł; składka 314,96 (styczeń, minimum na
+  2026-01-01, podstawa grudnia 2025 = 0) + 432,54 + 432,54 = 1180,04 zł.
+* przypadek nieznany: brak profilu podatkowego — PIT i składka „—"
+  z powodem, VAT nadal policzony z faktury.
+"""
+
+from __future__ import annotations
+
+from datetime import date
+from decimal import Decimal
+
+import pytest
+
+from eliczydlo.bledy import NieprawidloweDaneError, PodatkiError
+from eliczydlo.core import db
+from eliczydlo.core.config import Konfiguracja
+from eliczydlo.jpk import dane as jpk_dane
+from eliczydlo.podatki import wplaty
+from eliczydlo.uslugi import cit as uslugi_cit
+from eliczydlo.uslugi import ile_odlozyc as uslugi_ile_odlozyc
+from eliczydlo.uslugi import podatki as uslugi_podatki
+from tests.conftest import NIP_TESTOWY, oznacz_podmiot, zasiej_zbieg_tytulow
+from tests.pomocnicze_ile_odlozyc import (
+    START_SPOLKI,
+    faktura_z_vatem,
+    ustal_kartoteke_cit,
+    wplata_klienta,
+    zapisz_profil,
+    zaksieguj_marzec,
+    zbuduj_spolke,
+)
+
+_DZISIAJ = date(2026, 3, 25)
+
+
+def _cfg(tmp_path) -> Konfiguracja:
+    return Konfiguracja(
+        katalog_glowny=tmp_path,
+        dane_surowe={
+            "baza": {"migracja_przy_starcie": True},
+            "harmonogram": {"system": "schtasks"},
+            "firma": {"nazwa": "Testowa Firma", "nip": "1122003017", "forma_prawna": "jdg"},
+            "dzialalnosc": {"data_rozpoczecia": date(2026, 1, 1)},
+            "sciezki": {"eksport": "eksport", "biezace": "biezace"},
+            "jpk": {},
+        },
+    )
+
+
+@pytest.fixture
+def conn(tmp_path):
+    polaczenie = db.polacz(tmp_path / "test.db")
+    db.migruj(polaczenie)
+    oznacz_podmiot(polaczenie)
+    zasiej_zbieg_tytulow(polaczenie)
+    yield polaczenie
+    polaczenie.close()
+
+
+# --- rezerwa miesiąca -----------------------------------------------------
+
+
+def test_rezerwa_miesiaca_z_wplata_vat_pit_liniowy_i_zdrowotna(tmp_path, conn):
+    """Miesiąc z wpłatą brutto 1230 zł (VAT 23%, PIT liniowy, zdrowotna):
+    230,00 + 190,00 + 432,54 = 852,54 zł — liczby policzone w docstringu
+    modułu."""
+    cfg = _cfg(tmp_path)
+    zapisz_profil(conn)
+    zaksieguj_marzec(conn)
+    wplata_klienta(conn, faktura_id=1)
+
+    dane = uslugi_ile_odlozyc.ile_odlozyc(cfg, conn, "2026-03", dzisiaj=_DZISIAJ)
+
+    assert len(dane.wplaty) == 1
+    w = dane.wplaty[0]
+    assert w.kwota_tekst == "1230,00 zł"
+    assert w.faktura == "FV/2026/1"
+    assert w.vat_tekst == "230,00 zł"
+    assert dane.vat.status == "kwota" and dane.vat.kwota == Decimal("230.00")
+    assert dane.pit.status == "kwota" and dane.pit.kwota == Decimal("190.00")
+    assert dane.zdrowotna.status == "kwota"
+    assert dane.zdrowotna.kwota == Decimal("432.54")
+    assert dane.razem.status == "kwota" and dane.razem.kwota == Decimal("852.54")
+
+
+def test_rezerwa_miesiaca_skala_zaliczka_zero_z_kwota_zmniejszajaca(tmp_path, conn):
+    """Skala: podstawa 1000 zł daje 120 zł podatku, kwota zmniejszająca
+    3600 zł odjmowana w całości → zaliczka 0,00; razem 662,54 zł."""
+    cfg = _cfg(tmp_path)
+    zapisz_profil(conn, forma="skala")
+    zaksieguj_marzec(conn)
+    wplata_klienta(conn, faktura_id=1)
+
+    dane = uslugi_ile_odlozyc.ile_odlozyc(cfg, conn, "2026-03", dzisiaj=_DZISIAJ)
+
+    assert dane.pit.status == "kwota" and dane.pit.kwota == Decimal("0")
+    assert dane.zdrowotna.kwota == Decimal("432.54")
+    assert dane.razem.kwota == Decimal("662.54")
+
+
+def test_rezerwa_wplata_bez_faktury_ma_vat_nieznana_i_zatiera_razem(tmp_path, conn):
+    """Wpłata bez dopasowanej faktury: VAT „nieznana" z powodem, a razem
+    NIE jest sumą z zerem w miejscu niewiadomej."""
+    cfg = _cfg(tmp_path)
+    zapisz_profil(conn)
+    zaksieguj_marzec(conn)
+    wplata_klienta(conn, faktura_id=None, kwota="500.00", data="2026-03-21")
+
+    dane = uslugi_ile_odlozyc.ile_odlozyc(cfg, conn, "2026-03", dzisiaj=_DZISIAJ)
+
+    assert dane.vat.status == "nieznana"
+    assert "nie jest dopasowana" in dane.vat.powod
+    assert dane.razem.status == "nieznana"
+    assert dane.razem.napis() == "—"
+
+
+def test_rezerwa_brak_profilu_to_nieznana_nie_gadanie_liniowego(tmp_path, conn):
+    """Brak profilu: silnik ma fallback „liniowy", ale rezerwa ma odpowiadać
+    „nieznana" z powodem — VAT z faktury nadal jest policzony."""
+    cfg = _cfg(tmp_path)
+    zaksieguj_marzec(conn)
+    wplata_klienta(conn, faktura_id=1)
+
+    dane = uslugi_ile_odlozyc.ile_odlozyc(cfg, conn, "2026-03", dzisiaj=_DZISIAJ)
+
+    assert dane.vat.kwota == Decimal("230.00")
+    assert dane.pit.status == "nieznana"
+    assert "profil podatkowy" in dane.pit.powod
+    assert dane.zdrowotna.status == "nieznana"
+    assert dane.razem.status == "nieznana"
+
+
+def test_rezerwa_pit_liniowy_odlicza_zaplacona_skladke(tmp_path, conn):
+    """Składka zdrowotna ZAPŁACONA 15.03.2026 za luty (432,54 zł) wchodzi do
+    odliczenia od podstawy zaliczki marca (art. 30c ust. 2 ustawy o PIT):
+    podstawa 1000,00 − 432,54 = 567,46 zł, zaokrąglona do 567 zł, 567 × 19%
+    = 107,73 zł, zaokrąglone do pełnych złotych = 108,00 zł. Składka należna za marzec zostaje 432,54 zł, więc razem
+    230,00 + 108,00 + 432,54 = 770,54 zł."""
+    cfg = _cfg(tmp_path)
+    zapisz_profil(conn)
+    zaksieguj_marzec(conn)
+    wplata_klienta(conn, faktura_id=1)
+    wplaty.zapisz(
+        conn,
+        rodzaj=wplaty.RODZAJ_SKLADKA_ZDROWOTNA,
+        data_wplaty=date(2026, 3, 15),
+        okres="2026-02",
+        kwota=Decimal("432.54"),
+    )
+
+    dane = uslugi_ile_odlozyc.ile_odlozyc(cfg, conn, "2026-03", dzisiaj=_DZISIAJ)
+
+    assert dane.pit.status == "kwota" and dane.pit.kwota == Decimal("108")
+    assert dane.zdrowotna.kwota == Decimal("432.54")
+    assert dane.razem.kwota == Decimal("770.54")
+
+
+def test_rezerwa_ryczalt_to_nieznana_z_powodem(tmp_path, conn):
+    """Ryczałt: silnik zaliczki zna tylko liniowy i skalę, więc PIT i składka
+    są „nieznana” z nazwą formy w powodzie, a VAT z faktury zostaje policzony."""
+    cfg = _cfg(tmp_path)
+    zapisz_profil(conn, forma="ryczalt")
+    zaksieguj_marzec(conn)
+    wplata_klienta(conn, faktura_id=1)
+
+    dane = uslugi_ile_odlozyc.ile_odlozyc(cfg, conn, "2026-03", dzisiaj=_DZISIAJ)
+
+    assert dane.vat.kwota == Decimal("230.00")
+    assert dane.pit.status == "nieznana" and "'ryczalt'" in dane.pit.powod
+    assert dane.zdrowotna.status == "nieznana"
+    assert dane.razem.status == "nieznana"
+
+
+def test_zmiana_formy_w_roku_to_nieznana_z_miesiacem(tmp_path, conn):
+    """Liniowy do 28.02, skala od 01.03: silnik liczy narastająco jedną formą,
+    więc marzec (przebieg przez obie formy) jest „nieznana”, a zestawienie
+    mówi, który miesiąc odmówił."""
+    cfg = _cfg(tmp_path)
+    zapisz_profil(conn, forma="liniowy", do=date(2026, 2, 28))
+    zapisz_profil(conn, forma="skala", od=date(2026, 3, 1))
+    zaksieguj_marzec(conn)
+
+    dane = uslugi_ile_odlozyc.zestawienie_roczne(cfg, conn, 2026, dzisiaj=_DZISIAJ)
+
+    pit = dane.wiersze[1]
+    assert pit.nalezne.status == "nieznana"
+    assert "2026-03" in pit.nalezne.powod
+    rezerwa = uslugi_ile_odlozyc.ile_odlozyc(cfg, conn, "2026-03", dzisiaj=_DZISIAJ)
+    assert rezerwa.pit.status == "nieznana"
+
+
+def test_odmowa_spoza_zbioru_wychodzi_w_gore(tmp_path, conn, monkeypatch):
+    """Odmowa, której ekran nie przewidział (kod spoza `_KODY_NIEZNANEJ`), nie
+    staje się „nieznana”: wyjątek leci dalej, bo to błąd, nie stan."""
+    cfg = _cfg(tmp_path)
+    zapisz_profil(conn)
+    zaksieguj_marzec(conn)
+
+    def _odmowa(*_args, **_kwargs):
+        raise PodatkiError("odmowa testowa", kod="podatki.nieprzewidziana_testowa")
+
+    monkeypatch.setattr(uslugi_podatki, "dane_zaliczki", _odmowa)
+
+    with pytest.raises(PodatkiError) as blad:
+        uslugi_ile_odlozyc.ile_odlozyc(cfg, conn, "2026-03", dzisiaj=_DZISIAJ)
+    assert blad.value.kod == "podatki.nieprzewidziana_testowa"
+
+
+# --- zestawienie należne a wpłacone ----------------------------------------
+
+
+def test_zestawienie_2026_do_marca_liczby_recznie(tmp_path, conn):
+    cfg = _cfg(tmp_path)
+    zapisz_profil(conn)
+    zaksieguj_marzec(conn)
+
+    dane = uslugi_ile_odlozyc.zestawienie_roczne(cfg, conn, 2026, dzisiaj=_DZISIAJ)
+
+    assert dane.do_miesiaca == "2026-03"
+    vat, pit, zdrowotna, cit = dane.wiersze
+    assert vat.nalezne.kwota == Decimal("230.00")
+    assert vat.wplacone == Decimal("0")
+    assert vat.roznica_tekst == "brakuje 230,00 zł"
+    assert pit.nalezne.kwota == Decimal("190.00")
+    assert pit.roznica_tekst == "brakuje 190,00 zł"
+    assert zdrowotna.nalezne.kwota == Decimal("1180.04")
+    assert zdrowotna.roznica_tekst == "brakuje 1180,04 zł"
+    assert cit.nalezne.status == "nie_dotyczy"
+    assert cit.roznica_tekst == "nie dotyczy"
+
+
+def test_zestawienie_wplacone_odejmuje_od_naleznych(tmp_path, conn):
+    """Wpłata VAT 230 zł ZA marzec i PIT 190 zł ZA marzec domykają dwie
+    różnice do zera; składka zostaje niedopłacona (1180,04 − 432,54)."""
+    cfg = _cfg(tmp_path)
+    zapisz_profil(conn)
+    zaksieguj_marzec(conn)
+    wplaty.zapisz(
+        conn,
+        rodzaj=wplaty.RODZAJ_VAT,
+        data_wplaty=date(2026, 4, 15),
+        okres="2026-03",
+        kwota=Decimal("230.00"),
+    )
+    wplaty.zapisz(
+        conn,
+        rodzaj=wplaty.RODZAJ_ZALICZKA_PIT,
+        data_wplaty=date(2026, 4, 15),
+        okres="2026-03",
+        kwota=Decimal("190.00"),
+    )
+    wplaty.zapisz(
+        conn,
+        rodzaj=wplaty.RODZAJ_SKLADKA_ZDROWOTNA,
+        data_wplaty=date(2026, 4, 15),
+        okres="2026-02",
+        kwota=Decimal("432.54"),
+    )
+
+    dane = uslugi_ile_odlozyc.zestawienie_roczne(cfg, conn, 2026, dzisiaj=_DZISIAJ)
+
+    vat, pit, zdrowotna, _cit = dane.wiersze
+    assert vat.roznica_tekst == "wyrównane"
+    assert pit.roznica_tekst == "wyrównane"
+    assert zdrowotna.wplacone == Decimal("432.54")
+    assert zdrowotna.roznica_tekst == "brakuje 747,50 zł"
+    assert zdrowotna.roznica == Decimal("747.50")
+
+
+def test_zestawienie_miesiace_przyszle_nie_sa_wliczane(tmp_path, conn):
+    """Na 2026-03-25 należne liczone są do marca, choć rejestr VAT ma
+    kwoty tylko w marcu; uwaga mówi do kiedy liczono."""
+    cfg = _cfg(tmp_path)
+    zapisz_profil(conn)
+
+    dane = uslugi_ile_odlozyc.zestawienie_roczne(cfg, conn, 2026, dzisiaj=_DZISIAJ)
+
+    assert dane.do_miesiaca == "2026-03"
+    vat = dane.wiersze[0]
+    assert vat.nalezne.kwota == Decimal("0")
+    assert any("2026-03" in u for u in dane.uwagi)
+
+
+def test_zestawienie_roku_przyszlego_odmawia_kwot(tmp_path, conn):
+    cfg = _cfg(tmp_path)
+    zapisz_profil(conn)
+
+    dane = uslugi_ile_odlozyc.zestawienie_roczne(
+        cfg, conn, 2027, dzisiaj=_DZISIAJ
+    )
+
+    assert all(w.nalezne.status == "nieznana" for w in dane.wiersze)
+
+
+def test_vat_nalezny_zgadza_sie_z_p51_rejestru(tmp_path, conn):
+    """Kotwica na źródło VAT: należne zestawienia = suma P_51 miesięcy
+    z `jpk.dane.zbierz`, czyli ta sama liczba co na Płatnościach."""
+    cfg = _cfg(tmp_path)
+    zapisz_profil(conn)
+    zaksieguj_marzec(conn)
+
+    dane = uslugi_ile_odlozyc.zestawienie_roczne(cfg, conn, 2026, dzisiaj=_DZISIAJ)
+
+    p_51_marzec = jpk_dane.zbierz(conn, "2026-03").p_51_do_zaplaty
+    assert p_51_marzec == Decimal("230.00")
+    assert dane.wiersze[0].nalezne.kwota == p_51_marzec
+
+
+# --- wiele wpłat, wpływy, odmowy i spółka z kartoteką CIT -------------------
+
+
+def test_dwie_wplaty_jednej_faktury_daja_vat_raz(tmp_path, conn):
+    """Faktura brutto 1230 zł (VAT 230 zł) rozliczona dwiema wpłatami
+    w tym samym miesiącu (600 zł i 630 zł). VAT liczy się raz: 230,00 zł, nie
+    460,00 zł. Wiersz to faktura z sumą wpłat, nie dwie pozycje z tym samym VAT-em."""
+    cfg = _cfg(tmp_path)
+    zapisz_profil(conn)
+    zaksieguj_marzec(conn)
+    wplata_klienta(conn, faktura_id=1, kwota="600.00", data="2026-03-20")
+    wplata_klienta(conn, faktura_id=1, kwota="630.00", data="2026-03-21")
+
+    dane = uslugi_ile_odlozyc.ile_odlozyc(cfg, conn, "2026-03", dzisiaj=_DZISIAJ)
+
+    assert dane.vat.status == "kwota" and dane.vat.kwota == Decimal("230.00")
+    assert len(dane.wplaty) == 1
+    assert dane.wplaty[0].kwota_tekst == "1230,00 zł"
+    assert dane.wplaty[0].faktura == "FV/2026/1, wpłat: 2"
+    assert dane.razem.kwota == Decimal("852.54")
+
+
+def test_wplata_czesciowa_faktury_to_vat_nieznana_z_kwota_brutto(tmp_path, conn):
+    """Wpłata 600 zł za fakturę brutto 1230 zł: VAT nie jest pewny, bo faktura nie
+    została opłacona w całości. Powód podaje obie kwoty; razem nie udaje sumy
+    z niewiadomą."""
+    cfg = _cfg(tmp_path)
+    zapisz_profil(conn)
+    zaksieguj_marzec(conn)
+    wplata_klienta(conn, faktura_id=1, kwota="600.00")
+
+    dane = uslugi_ile_odlozyc.ile_odlozyc(cfg, conn, "2026-03", dzisiaj=_DZISIAJ)
+
+    assert dane.vat.status == "nieznana"
+    assert "600,00" in dane.vat.powod and "1230,00" in dane.vat.powod
+    assert dane.wplaty[0].vat_tekst == "—"
+    assert dane.razem.status == "nieznana"
+
+
+def test_wyplyw_oznaczony_brak_dopasowania_nie_wchodzi_do_rezerwy(tmp_path, conn):
+    """Wpływ oznaczony w wyciągu jako „brak dopasowania” (np. zwrot z urzędu) nie
+    jest wpłatą klienta: nie robi wiersza, nie psuje VAT-u z faktury i jest
+    wymieniony w uwagach."""
+    cfg = _cfg(tmp_path)
+    zapisz_profil(conn)
+    zaksieguj_marzec(conn)
+    wplata_klienta(conn, faktura_id=1)
+    zwrot = wplata_klienta(conn, faktura_id=None, kwota="500.00", data="2026-03-21")
+    conn.execute("INSERT INTO wyciag_pozycja_bez_dopasowania (pozycja_id) VALUES (?)", (zwrot,))
+    conn.commit()
+
+    dane = uslugi_ile_odlozyc.ile_odlozyc(cfg, conn, "2026-03", dzisiaj=_DZISIAJ)
+
+    assert len(dane.wplaty) == 1
+    assert dane.vat.status == "kwota" and dane.vat.kwota == Decimal("230.00")
+    assert dane.razem.kwota == Decimal("852.54")
+    # Uwaga podaje liczbę i KWOTĘ wyłączoną z rezerwy, nie samo zdanie.
+    assert any("brak dopasowania" in uwaga and "1 na kwotę 500,00 zł" in uwaga for uwaga in dane.uwagi)
+
+
+def test_faktura_w_walucie_obcej_nie_daje_pewnego_vat(tmp_path, conn):
+    """Faktura w EUR z wpłatą liczbowo równą brutto: kwota VAT jest w walucie faktury,
+    wpłata z wyciągu w złotych, więc zrównanie liczb nic nie dowodzi. VAT ma być
+    „nieznana” z powodem, a nie 230,00 zł."""
+    cfg = _cfg(tmp_path)
+    zapisz_profil(conn)
+    zaksieguj_marzec(conn)
+    conn.execute("UPDATE faktura_sprzedazy SET waluta = 'EUR' WHERE id = 1")
+    wplata_klienta(conn, faktura_id=1)
+    conn.commit()
+
+    dane = uslugi_ile_odlozyc.ile_odlozyc(cfg, conn, "2026-03", dzisiaj=_DZISIAJ)
+
+    assert dane.vat.status == "nieznana"
+    assert "walucie EUR" in dane.vat.powod
+    assert dane.razem.status == "nieznana"
+
+
+def test_miesiac_bez_wplat_klientow_ma_uwage_o_imporcie_wyciagu(tmp_path, conn):
+    """Brak wpłat w miesiącu może znaczyć, że wyciąg nie został zaimportowany. Zero VAT-u
+    z wyciągów nie jest wtedy faktem, więc uwaga każe sprawdzić import."""
+    cfg = _cfg(tmp_path)
+    zapisz_profil(conn)
+    zaksieguj_marzec(conn)
+    conn.commit()
+
+    dane = uslugi_ile_odlozyc.ile_odlozyc(cfg, conn, "2026-03", dzisiaj=_DZISIAJ)
+
+    assert any(u.startswith("Brak wpłat klientów w tym miesiącu") for u in dane.uwagi)
+
+
+def test_wplyw_dopasowany_do_faktury_zakupu_nie_zgasza_razem(tmp_path, conn):
+    """Zwrot od dostawcy dopasowany do FAKTURY ZAKUPU (`faktura_zakupu_id`) nie jest
+    wpłatą klienta. Bez wyłączenia dałby wiersz bez faktury sprzedaży i
+    VAT „nieznana” z fałszywym powodem, a „razem” zgasłoby. Ma być 230,00 zł
+    i 852,54 zł, a uwaga podaje liczbę wpływów zakupowych."""
+    cfg = _cfg(tmp_path)
+    zapisz_profil(conn)
+    zaksieguj_marzec(conn)
+    wplata_klienta(conn, faktura_id=1)
+    conn.execute(
+        """
+        INSERT INTO faktura_zakupu (
+            id, nr_ksef, numer_faktury, sprzedawca_nip, sprzedawca_nazwa, nabywca_nip,
+            data_wystawienia, data_przyjecia_ksef, data_nadania_numeru,
+            data_trwalego_zapisu, netto, vat, brutto, waluta, sciezka_xml,
+            status_walidacji_xsd, status_ksiegowania
+        ) VALUES (1, 'KSEF-ZAKUP-1', 'FV/Z/1/2026', '1112223344', 'Dostawca Testowy', '1122003017',
+                  '2026-03-05', '2026-03-05', '2026-03-05', '2026-03-05', '1000.00', '230.00',
+                  '1230.00', 'PLN', 'x.xml', 'ok', 'niezaksiegowana')
+        """
+    )
+    zwrot = wplata_klienta(conn, faktura_id=None, kwota="1230.00", data="2026-03-22")
+    conn.execute("UPDATE wyciag_pozycja SET faktura_zakupu_id = 1 WHERE id = ?", (zwrot,))
+    conn.commit()
+
+    dane = uslugi_ile_odlozyc.ile_odlozyc(cfg, conn, "2026-03", dzisiaj=_DZISIAJ)
+
+    assert len(dane.wplaty) == 1
+    assert dane.vat.status == "kwota" and dane.vat.kwota == Decimal("230.00")
+    assert dane.razem.kwota == Decimal("852.54")
+    assert any("do faktury zakupu: 1" in uwaga for uwaga in dane.uwagi)
+
+
+def test_wydatek_z_wyciagu_nie_wchodzi_do_wplat_ani_do_vat(tmp_path, conn):
+    """Wydatek to ujemna pozycja bez faktury. Bez filtra wpływów zrobiłby z niej
+    wiersz bez VAT-u i zmieniłby rezerwę miesiąca w „nieznana”, choć klient
+    zapłacił 1230 zł."""
+    cfg = _cfg(tmp_path)
+    zapisz_profil(conn)
+    zaksieguj_marzec(conn)
+    wplata_klienta(conn, faktura_id=1)
+    wplata_klienta(conn, faktura_id=None, kwota="-250.00", data="2026-03-22")
+
+    dane = uslugi_ile_odlozyc.ile_odlozyc(cfg, conn, "2026-03", dzisiaj=_DZISIAJ)
+
+    assert len(dane.wplaty) == 1
+    assert dane.vat.status == "kwota" and dane.vat.kwota == Decimal("230.00")
+    assert dane.razem.kwota == Decimal("852.54")
+
+
+def test_okres_bez_formatu_rrrr_mm_to_odmowa_domenowa(tmp_path, conn):
+    """„2026-3” porównane jako tekst dawałoby puste wpłaty i zero VAT-u tam, gdzie
+    wpłaty są. Usługa odmawia kodem, nie zgaduje."""
+    cfg = _cfg(tmp_path)
+    zapisz_profil(conn)
+
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        uslugi_ile_odlozyc.ile_odlozyc(cfg, conn, "2026-3", dzisiaj=_DZISIAJ)
+
+    assert blad.value.kod == "ile_odlozyc.okres_niepoprawny"
+
+
+def test_brak_stawek_na_rok_to_nieznana_pit_i_zdrowotna(tmp_path, conn):
+    """Miesiąc 2028-01 bez modułu stawek na rok: `podatki.brak_stawek_dla_roku`
+    daje „nieznana” dla PIT i składki, nie zero."""
+    cfg = _cfg(tmp_path)
+    zapisz_profil(conn)
+
+    dane = uslugi_ile_odlozyc.ile_odlozyc(cfg, conn, "2028-01", dzisiaj=date(2028, 1, 15))
+
+    assert dane.pit.status == "nieznana"
+    assert dane.zdrowotna.status == "nieznana"
+    assert dane.razem.status == "nieznana"
+
+
+def test_brak_okresu_ubezpieczenia_to_nieznana_pit_i_zdrowotna(tmp_path, conn):
+    """Bez okresu ubezpieczenia program nie zna kodu tytułu ani podstawy zdrowotnej
+    (`podatki.brak_okresu_ubezpieczenia`): PIT i składka są „nieznana”."""
+    cfg = _cfg(tmp_path)
+    zapisz_profil(conn)
+    zaksieguj_marzec(conn)
+    # Zakres składek i ulgi wiszą na okresie kluczem obcym: najpierw one.
+    conn.execute("DELETE FROM zakres_skladek_okresu")
+    conn.execute("DELETE FROM ulga_skladkowa")
+    conn.execute("DELETE FROM okres_ubezpieczenia")
+    conn.commit()
+
+    dane = uslugi_ile_odlozyc.ile_odlozyc(cfg, conn, "2026-03", dzisiaj=_DZISIAJ)
+
+    assert dane.pit.status == "nieznana"
+    assert dane.zdrowotna.status == "nieznana"
+
+
+def test_zakres_skladek_inny_kod_tytulu_to_nieznana(tmp_path, conn):
+    """Okres ubezpieczenia z kodem tytułu innym niż 05 10 xx
+    (`podatki.zakres_skladek_nieobslugiwany`): program nie policzy tych składek."""
+    cfg = _cfg(tmp_path)
+    zapisz_profil(conn)
+    zaksieguj_marzec(conn)
+    conn.execute("UPDATE okres_ubezpieczenia SET kod_tytulu = '011000'")
+    conn.commit()
+
+    dane = uslugi_ile_odlozyc.ile_odlozyc(cfg, conn, "2026-03", dzisiaj=_DZISIAJ)
+
+    assert dane.pit.status == "nieznana"
+    assert dane.zdrowotna.status == "nieznana"
+
+
+@pytest.mark.parametrize(
+    "kod",
+    [
+        "podatki.brak_stawek_dla_roku",
+        "podatki.brak_reguly",
+        "podatki.forma_opodatkowania_nieobslugiwana",
+        "podatki.brak_okresu_ubezpieczenia",
+        "podatki.zakres_skladek_nieobslugiwany",
+    ],
+)
+def test_kazdy_kod_odmowy_silnika_jest_nieznana_nie_wyjatkiem(tmp_path, conn, monkeypatch, kod):
+    """Każdy kod z `_KODY_NIEZNANEJ` zamienia PIT i składkę w „nieznana” z powodem.
+    Usunięcie kodu z listy przepuści wyjątek i ten test czerwienieje."""
+    cfg = _cfg(tmp_path)
+    zapisz_profil(conn)
+    zaksieguj_marzec(conn)
+
+    def _odmowa(*_args, **_kwargs):
+        raise PodatkiError("odmowa testowa", kod=kod)
+
+    monkeypatch.setattr(uslugi_podatki, "dane_zaliczki", _odmowa)
+
+    dane = uslugi_ile_odlozyc.ile_odlozyc(cfg, conn, "2026-03", dzisiaj=_DZISIAJ)
+
+    assert dane.pit.status == "nieznana" and dane.pit.powod
+    assert dane.zdrowotna.status == "nieznana"
+    assert dane.razem.status == "nieznana"
+
+
+# --- zestawienie CIT (spółka z kartoteką) -----------------------------------
+
+
+def _cfg_spolki(katalog, *, start: date = START_SPOLKI) -> Konfiguracja:
+    return Konfiguracja(
+        katalog_glowny=katalog,
+        dane_surowe={
+            "baza": {"migracja_przy_starcie": True},
+            "harmonogram": {"system": "schtasks"},
+            "firma": {"nazwa": "Testowa sp. z o.o.", "nip": NIP_TESTOWY, "forma_prawna": "sp_zoo"},
+            "dzialalnosc": {"data_rozpoczecia": start},
+            "sciezki": {"eksport": "eksport", "biezace": "biezace"},
+            "jpk": {},
+        },
+    )
+
+
+@pytest.fixture
+def spolka(tmp_path):
+    conn = zbuduj_spolke(tmp_path / "spolka")
+    yield conn
+    conn.close()
+
+
+def test_zestawienie_spolki_cit_nalezne_to_podatek_a_zaliczka_odejmuje_sie_raz(tmp_path, spolka):
+    """Należne CIT to podatek narastająco do marca: dochód 10 000 zł
+    × 9% = 900,00 zł. Zaliczka zapłacona 300,00 zł odejmuje się RAZ, w różnicy:
+    brakuje 600,00 zł. Gdyby należne były saldem (`do_zaplaty` = 600,00 zł), ta
+    sama wpłata odjęłaby się drugi raz i brakowałoby 300,00 zł."""
+    cfg = _cfg_spolki(tmp_path / "spolka")
+    ustal_kartoteke_cit(spolka)
+    wplaty.zapisz(
+        spolka,
+        rodzaj=wplaty.RODZAJ_ZALICZKA_CIT,
+        data_wplaty=date(2027, 3, 20),
+        okres="2027-03",
+        kwota=Decimal("300.00"),
+    )
+
+    dane = uslugi_ile_odlozyc.zestawienie_roczne(cfg, spolka, 2027, dzisiaj=date(2027, 3, 25))
+
+    assert dane.do_miesiaca == "2027-03"
+    cit = dane.wiersze[3]
+    assert cit.nalezne.status == "kwota" and cit.nalezne.kwota == Decimal("900.00")
+    assert cit.wplacone == Decimal("300.00")
+    assert cit.roznica_tekst == "brakuje 600,00 zł"
+
+
+def test_cit_okres_dluzszy_niz_rok_wplaty_z_tego_samego_okresu_odejmuja_sie(tmp_path):
+    """Pierwszy okres społki 2026-10..2027-12 (15 miesięcy, niekalendarzowy). Za
+    2026-10..2026-12 zapłacono po 100 zł (300 zł). Zestawienie roku 2027 musi
+    odjąć te wpłaty: należne 900,00 zł (dochod 10 000 zł × 9%), brakuje 600,00 zł.
+    Gdyby wpłacone liczyły się tylko z roku kalendarzowego 2027, brakowałoby 900,00 zł,
+    czyli zapłacona zaliczka wypadłaby z rozliczenia."""
+    cfg = _cfg_spolki(tmp_path / "spolka", start=date(2026, 10, 1))
+    conn = zbuduj_spolke(
+        tmp_path / "spolka",
+        od=date(2026, 10, 1),
+        do=date(2027, 12, 31),
+        nazwa_okresu="2026/2027",
+    )
+    try:
+        ustal_kartoteke_cit(conn, od=date(2026, 10, 1))
+        for miesiac, dzien in (("2026-10", date(2026, 11, 20)), ("2026-11", date(2026, 12, 20)), ("2026-12", date(2027, 1, 20))):
+            wplaty.zapisz(
+                conn,
+                rodzaj=wplaty.RODZAJ_ZALICZKA_CIT,
+                data_wplaty=dzien,
+                okres=miesiac,
+                kwota=Decimal("100.00"),
+            )
+
+        dane = uslugi_ile_odlozyc.zestawienie_roczne(cfg, conn, 2027, dzisiaj=date(2027, 3, 25))
+
+        cit = dane.wiersze[3]
+        assert cit.nalezne.kwota == Decimal("900.00")
+        assert cit.wplacone == Decimal("300.00")
+        assert cit.roznica_tekst == "brakuje 600,00 zł"
+    finally:
+        conn.close()
+
+
+def test_rezerwa_spolki_razem_to_vat_bo_pit_i_skladka_nie_dotycza(tmp_path, spolka):
+    """Rezerwa miesiąca społki (ekran `ile_odlozyc`, nie zestawienie): PIT i składka
+    „nie dotyczą”, więc „Odłóż razem” to sam VAT z wpłaty klienta, 230,00 zł. „nie dotyczy”
+    to prawdziwe zero, a nie „nieznana”, więc razem nie gaśnie."""
+    cfg = _cfg_spolki(tmp_path / "spolka")
+    faktura_id = faktura_z_vatem(spolka, numer="FV/2027/1", data="2027-03-10", rok=2027)
+    wplata_klienta(spolka, faktura_id=faktura_id, data="2027-03-20")
+
+    dane = uslugi_ile_odlozyc.ile_odlozyc(cfg, spolka, "2027-03", dzisiaj=date(2027, 3, 25))
+
+    assert dane.vat.kwota == Decimal("230.00")
+    assert dane.pit.status == "nie_dotyczy" and dane.zdrowotna.status == "nie_dotyczy"
+    assert dane.razem.status == "kwota" and dane.razem.kwota == Decimal("230.00")
+
+
+def test_cit_spolki_bez_kartoteki_to_nieznana_nie_zero(tmp_path, spolka):
+    """Spółka bez kartoteki CIT (`podatki.profil_cit_nieustalony`): należne CIT są
+    „nieznana”, nie zerem i nie wyjątkiem ekranu."""
+    cfg = _cfg_spolki(tmp_path / "spolka")
+
+    dane = uslugi_ile_odlozyc.zestawienie_roczne(cfg, spolka, 2027, dzisiaj=date(2027, 3, 25))
+
+    assert dane.wiersze[3].nalezne.status == "nieznana"
+
+
+def test_cit_odmowa_dnia_poza_okresem_to_nieznana(tmp_path, spolka, monkeypatch):
+    """`podatki.cit_dzien_poza_okresem` z silnika zaliczki CIT to „nieznana” z
+    powodem, tak jak brak kartoteki. Odmowa wstrzyknięta przez monkeypatch: domena
+    nie daje prostego wejścia, które wywoła ją od strony miesiąca."""
+    cfg = _cfg_spolki(tmp_path / "spolka")
+    ustal_kartoteke_cit(spolka)
+
+    def _odmowa(*_args, **_kwargs):
+        raise PodatkiError("dzień poza okresem", kod="podatki.cit_dzien_poza_okresem")
+
+    monkeypatch.setattr(uslugi_cit, "zaliczka", _odmowa)
+
+    dane = uslugi_ile_odlozyc.zestawienie_roczne(cfg, spolka, 2027, dzisiaj=date(2027, 3, 25))
+
+    assert dane.wiersze[3].nalezne.status == "nieznana"
+
+
+def test_cit_miesiac_bez_okresu_obrotowego_to_nieznana_z_powodem(tmp_path, spolka):
+    """Rok 2028 (dziś 15.01.2028) nie ma okresu obrotowego: okres spółki kończy się
+    31.12.2027, więc zaliczka CIT nie ma w czym się liczyć. Należne są „nieznana”
+    z powodem, a nie zerem."""
+    cfg = _cfg_spolki(tmp_path / "spolka")
+    ustal_kartoteke_cit(spolka)
+
+    dane = uslugi_ile_odlozyc.zestawienie_roczne(cfg, spolka, 2028, dzisiaj=date(2028, 1, 15))
+
+    cit = dane.wiersze[3]
+    assert cit.nalezne.status == "nieznana"
+    assert "okresu obrotowego" in cit.nalezne.powod
