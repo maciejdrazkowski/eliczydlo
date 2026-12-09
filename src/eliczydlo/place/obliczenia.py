@@ -27,9 +27,12 @@ ZLOTO = Decimal("1")
 ZERO = Decimal("0.00")
 
 #: Pary płci i progu wiekowego wyłączenia z FP/FS (art. 261 ustawy o rynku
-#: pracy i służbach zatrudnienia) i z FGŚP (art. 9b ust. 2 ustawy o ochronie
-#: roszczeń pracowniczych — „pracownikiem" jest tam też zleceniobiorca z
-#: obowiązkowym E/R, art. 10).
+#: pracy i służbach zatrudnienia, t.j. Dz.U. 2026 poz. 1575 — art. 261: „składki
+#: na Fundusz Pracy opłaca się za osoby ..., które nie osiągnęły wieku wynoszącego
+#: co najmniej 55 lat w przypadku kobiet i co najmniej 60 lat w przypadku
+#: mężczyzn") i z FGŚP (art. 9b ust. 2 ustawy o ochronie roszczeń pracowniczych,
+#: t.j. Dz.U. 2026 poz. 186 — „pracownikiem" jest tam też zleceniobiorca z
+#: obowiązkowym E/R, art. 10, bez ustępu).
 PROG_WIEKOWY: dict[str, int] = {"kobieta": 55, "mezczyzna": 60}
 
 
@@ -223,8 +226,11 @@ def wylicz(
     )
 
     # FP i FS: od podstawy E/R nie niższej niż minimalne wynagrodzenie
-    # (art. 259 ust. 1-2 ustawy o rynku pracy), jedną kwotą sumy stóp;
-    # po progu wiekowym nie nalicza się (art. 261).
+    # (art. 259 ust. 2 ustawy o rynku pracy i służbach zatrudnienia,
+    # t.j. Dz.U. 2026 poz. 1575: „... obowiązek opłacania składek na Fundusz
+    # Pracy powstaje wtedy, gdy łączna kwota stanowiąca podstawę wymiaru
+    # składek ... wynosi co najmniej minimalne wynagrodzenie za pracę”),
+    # jedną kwotą sumy stóp; po progu wiekowym nie nalicza się (art. 261).
     if podstawa >= stawki.minimalne_wynagrodzenie and not zwolnienie_wiekowe:
         fp_fs = _grosz(podstawa * stawki.stawka_fp_fs)
     else:
@@ -232,8 +238,12 @@ def wylicz(
 
     # FGŚP od wypłat będących podstawą E/R, bez progu minimalnego wynagrodzenia
     # i bez limitu 30-krotności (art. 29 ust. 1 ustawy o ochronie roszczeń
-    # pracowniczych); stawka z ustawy budżetowej. Zero przy braku E/R
-    # (powołanie, student) i po progu wiekowym (art. 9b ust. 2).
+    # pracowniczych, t.j. Dz.U. 2026 poz. 186: „Składkę na Fundusz ustala się
+    # od wypłat stanowiących podstawę wymiaru składek na ubezpieczenia
+    # emerytalne i rentowe bez stosowania ograniczenia, o którym mowa
+    # w art. 19 ust. 1 ustawy ... o systemie ubezpieczeń społecznych”);
+    # stawka z ustawy budżetowej (art. 29 ust. 2). Zero przy braku E/R
+    # (powołanie, student — art. 10) i po progu wiekowym (art. 9b ust. 2).
     if podstawa > ZERO and not zwolnienie_wiekowe:
         fgsp = _grosz(podstawa * stawki.stawka_fgsp)
     else:

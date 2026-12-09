@@ -216,9 +216,11 @@ def test_pracownik_6000_od_utworzenia_do_zatwierdzenia(tmp_path, conn, kontekst)
 
 def test_zlecenie_3000_fp_zero_i_koszt_3540_90(tmp_path, conn, kontekst):
     # E2a.2: zlecenie 3000,00 bez chorobowego, KUP 20%, bez PIT-2.
-    # FP+FS 0,00 (podstawa 3000 < 4806), FGŚP 3,00 (0,10% × 3000; zleceniobiorca
-    # z obowiązkowym E/R jest „pracownikiem" ustawy o ochronie roszczeń,
-    # art. 10), koszt pracodawcy 3000 + 292,80 + 195,00 + 50,10 + 3,00 = 3540,90.
+    # FP+FS 0,00 (podstawa 3000 < 4806 — art. 259 ust. 2, Dz.U. 2026
+    # poz. 1575), FGŚP 3,00 (0,10% × 3000; zleceniobiorca
+    # z obowiązkowym E/R jest „pracownikiem" ustawy o ochronie roszczeń
+    # pracowniczych, art. 10, t.j. Dz.U. 2026 poz. 186), koszt pracodawcy
+    # 3000 + 292,80 + 195,00 + 50,10 + 3,00 = 3540,90.
     cfg = _cfg(tmp_path)
     umowa_id = _umowa(cfg, conn, kontekst, pesel=PESEL_ZLECENIUSZ, rodzaj="umowa_zlecenia")
     _stopa(cfg, conn, kontekst)
@@ -237,10 +239,14 @@ def test_zlecenie_3000_fp_zero_i_koszt_3540_90(tmp_path, conn, kontekst):
 
 def test_zarzad_2000_zaliczka_zero_koszt_same_brutto(tmp_path, conn, kontekst):
     # E2a.3: powołanie (kod 22 50) 2000,00, KUP podstawowe (250 zł — art. 22
-    # ust. 9 pkt 5 ustawy o PIT odsyła do ust. 2 pkt 1), PIT-2. Podstawa PIT
+    # ust. 9 pkt 5 ustawy o PIT, t.j. Dz.U. 2026 poz. 592: „z tytułów
+    # określonych w art. 13 pkt 7 i 9 w wysokości określonej w ust. 2 pkt 1”),
+    # PIT-2. Podstawa PIT
     # 1750 → podatek 210 − 300 (1/12 × 3600) → zaliczka 0 (nie ujemna).
     # Zdrowotna 9% × 2000 = 180,00; netto 1820,00; podstawa społeczna 0,00,
-    # więc FP/FS/FGŚP 0,00 (art. 259 ust. 1; art. 29 ust. 1 u.o.r.p.).
+    # więc FP/FS/FGŚP 0,00 (art. 259 ust. 1, Dz.U. 2026 poz. 1575;
+    # art. 29 ust. 1 ustawy o ochronie roszczeń pracowniczych, Dz.U. 2026
+    # poz. 186).
     cfg = _cfg(tmp_path)
     umowa_id = _umowa(
         cfg, conn, kontekst, pesel=PESEL_ZARZAD, rodzaj="powolanie",
@@ -263,9 +269,10 @@ def test_zarzad_2000_zaliczka_zero_koszt_same_brutto(tmp_path, conn, kontekst):
 
 def test_student_zlecenie_bez_er_fgsp_zero(tmp_path, conn, kontekst):
     # Zlecenie bez obowiązku E/R (studentka do 26 lat, art. 6 ust. 4 i art. 12
-    # ust. 1 u.s.u.s.): podstawa E/R nie istnieje, więc FGŚP = 0,00 mimo
-    # dodatniego brutto. Podstawa FGŚP są wypłaty będące podstawą E/R
-    # (art. 29 ust. 1 ustawy o ochronie roszczeń pracowniczych), a
+    # ust. 1 u.s.u.s., t.j. Dz.U. 2026 poz. 1474): podstawa E/R nie istnieje,
+    # więc FGŚP = 0,00 mimo dodatniego brutto. Podstawa FGŚP są wypłaty
+    # będące podstawą E/R — art. 29 ust. 1 ustawy o ochronie roszczeń
+    # pracowniczych (t.j. Dz.U. 2026 poz. 186), a
     # „pracownikiem" tej ustawy jest osoba z zlecenia tylko jeżeli podlega
     # obowiązkowi E/R (art. 10).
     cfg = _cfg(tmp_path)

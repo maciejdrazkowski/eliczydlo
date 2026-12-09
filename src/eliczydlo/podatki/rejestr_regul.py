@@ -750,13 +750,21 @@ REGULY: tuple[Regula, ...] = (
             "0,10% podstawy wymiaru składek na ubezpieczenia emerytalne "
             "i rentowe; art. 29 ust. 1-2 ustawy z 13.07.2006 r. o ochronie "
             "roszczeń pracowniczych w razie niewypłacalności pracodawcy "
-            "(t.j. Dz.U. 2025 poz. 433): składka od wypłat będących "
+            "(t.j. Dz.U. 2026 poz. 186): składka od wypłat będących "
             "podstawą E/R bez limitu 30-krotności, wysokość w ustawie "
             "budżetowej. Pracownikiem tej ustawy jest też zleceniobiorca "
-            "z obowiązkowym E/R (art. 10), zwolnienie wiekowe 55/60 — "
-            "art. 9b ust. 2. Na 2027 r. ustawy budżetowej w Dz.U. jeszcze "
-            "nie ma — program odmawia do ogłoszenia. Sprawdzone 09.12.2026 "
-            "(PDF obu aktów)"
+            "z obowiązkowym E/R — art. 10 (t.j. Dz.U. 2026 poz. 186): "
+            "„Pracownikiem, o którym mowa w art. 9, jest osoba fizyczna, "
+            "która ... wykonuje pracę ... na podstawie umowy agencyjnej "
+            "lub umowy zlecenia ... – jeżeli z tego tytułu podlega "
+            "obowiązkowi ubezpieczeń emerytalnego i rentowych”; "
+            "zwolnienie wiekowe 55/60 — art. 9b ust. 2: „nie opłaca "
+            "składek na Fundusz za pracowników, którzy osiągnęli wiek "
+            "wynoszący co najmniej 55 lat dla kobiet i co najmniej "
+            "60 lat dla mężczyzn”. Na 2027 r. ustawy budżetowej w Dz.U. "
+            "jeszcze nie ma — program odmawia do ogłoszenia. "
+            "Sprawdzone 09.12.2026 (PDF obu aktów, status ELI: 433 "
+            "wygasła 18.02.2026, nowszy t.j. poz. 186)"
         ),
     ),
     # Roczny limit dochodu dla Małego ZUS Plus (art. 18c ust. 1 u.s.u.s.),
@@ -1497,8 +1505,9 @@ GDZIE_SZUKAC: dict[str, str] = {
     FGSP_STAWKA: (
         "art. 27 ustawy budżetowej na dany rok na podstawie art. 29 ust. 2 "
         "ustawy o ochronie roszczeń pracowniczych w razie niewypłacalności "
-        "pracodawcy. Na 2027 r. — jak przy fp_stawka: program odmawia do "
-        "ogłoszenia ustawy budżetowej"
+        "pracodawcy (t.j. Dz.U. 2026 poz. 186; zleceniobiorca z obowiązkowym "
+        "E/R jest „pracownikiem” tej ustawy — art. 10). Na 2027 r. — jak "
+        "przy fp_stawka: program odmawia do ogłoszenia ustawy budżetowej"
     ),
     ZUS_UDZIAL_EMERYTALNY_UBEZPIECZONEGO: (
         "art. 16 ust. 1 pkt 12 ustawy o systemie ubezpieczeń społecznych "

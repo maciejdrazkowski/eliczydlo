@@ -48,18 +48,31 @@ def _wylicz(**zmiany):
 def test_pracownik_6000_kwoty_z_przepisu():
     # Brutto 6000,00, KUP podstawowe 250 zł, PIT-2, pełny miesiąc, stopa 1,67%.
     # - społeczne ubezpieczonego: 6000 × 9,76% = 585,60; × 1,5% = 90,00;
-    #   × 2,45% = 147,00 (art. 16 ust. 1 pkt 12, ust. 1b, ust. 2 u.s.u.s.,
-    #   stawki z art. 22 ust. 1);
+    #   × 2,45% = 147,00. Podział wg art. 16 u.s.u.s. (t.j. Dz.U. 2026
+    #   poz. 1474): art. 16 ust. 1 pkt 12 — „finansują z własnych środków,
+    #   w równych częściach, ubezpieczeni i płatnicy składek”; art. 16 ust. 1b —
+    #   „Składki na ubezpieczenia rentowe ... finansują z własnych środków,
+    #   w wysokości 1,5 % podstawy wymiaru ubezpieczeni i w wysokości
+    #   6,5 % podstawy wymiaru płatnicy składek”; chorobowe finansuje
+    #   w całości ubezpieczony (art. 16 ust. 2; stopy z art. 22 ust. 1);
     # - zdrowotna: 9% × (6000 − 822,60) = 9% × 5177,40 = 465,966 → 465,97
     #   (art. 81 ust. 1 u.ś.o.z.);
     # - podstawa PIT: 6000 − 822,60 − 250 = 4927,40 → 4927 zł (art. 41 ust. 1
     #   ustawy o PIT, zaokrąglenie art. 63 § 1 OP);
-    # - zaliczka: 12% × 4927 = 591,24 − 300 (1/12 × 3600, art. 32 ust. 6 na
-    #   oświadczenie PIT-2) = 291,24 → 291 zł;
+    # - zaliczka: 12% × 4927 = 591,24 − 300 (1/12 × 3600) = 291,24 → 291 zł;
+    #   art. 32 ust. 6 ustawy o PIT (t.j. Dz.U. 2026 poz. 592): „zaliczki za
+    #   wszystkie miesiące roku podatkowego wynoszą 12 % dochodu uzyskane-
+    #   go w danym miesiącu od tego płatnika i są dodatkowo pomniejszane za
+    #   każdy miesiąc o kwotę stanowiącą 1/12 kwoty zmniejszającej podatek
+    #   w przypadku oświadczenia ...” (oświadczenie PIT-2);
     # - netto: 6000 − 822,60 − 465,97 − 291 = 4420,43;
     # - płatnik: 585,60 + 390,00 (6,5%) + 100,20 (1,67% × 6000) + FP+FS
-    #   2,45% × 6000 = 147,00 (podstawa 6000 ≥ 4806, art. 259 ust. 1-2) +
-    #   FGŚP 0,10% × 6000 = 6,00 (art. 27 ustawy budżetowej 2026);
+    #   2,45% × 6000 = 147,00 (podstawa 6000 ≥ 4806 — art. 259 ust. 2 ustawy
+    #   o rynku pracy i służbach zatrudnienia, t.j. Dz.U. 2026 poz. 1575:
+    #   „... łączna kwota stanowiąca podstawę wymiaru składek ... wynosi
+    #   co najmniej minimalne wynagrodzenie za pracę”) +
+    #   FGŚP 0,10% × 6000 = 6,00 (art. 27 ustawy budżetowej na 2026,
+    #   Dz.U. 2026 poz. 62);
     # - koszt pracodawcy: 6000 + 1228,80 = 7228,80.
     w = _wylicz()
     assert w.emerytalne_ubezpieczonego == Decimal("585.60")
@@ -83,15 +96,24 @@ def test_zlecenie_3000_bez_chorobowego_bez_pit2():
     # Brutto 3000,00, zakres bez chorobowego, KUP 20%, bez PIT-2.
     # - społeczne: 3000 × 9,76% = 292,80; × 1,5% = 45,00 (razem 337,80);
     # - zdrowotna: 9% × 2662,20 = 239,598 → 239,60;
-    # - KUP: 20% × 2662,20 = 532,44 (art. 22 ust. 9 pkt 4 ustawy o PIT —
-    #   od przychodu POMNIESZONEGO o składki E/R/C);
+    # - KUP: 20% × 2662,20 = 532,44 — art. 22 ust. 9 pkt 4 ustawy o PIT
+    #   (t.j. Dz.U. 2026 poz. 592): „z tytułów określonych w art. 13 pkt 2,
+    #   4–6 i 8 – w wysokości 20 % uzyskanego przychodu, z tym że koszty te
+    #   oblicza się od przychodu pomniejszonego o potrącone przez płatnika
+    #   w danym miesiącu składki na ubezpieczenia emerytalne i rentowe oraz
+    #   na ubezpieczenie chorobowe”;
     # - podstawa PIT: 3000 − 337,80 − 532,44 = 2129,76 → 2130 zł;
     # - zaliczka: 12% × 2130 = 255,60 → 256 zł (bez pomniejszenia);
     # - netto: 3000 − 337,80 − 239,60 − 256 = 2166,60;
     # - płatnik: 292,80 + 195,00 + 50,10 + FP+FS 0,00 (podstawa 3000 < 4806,
-    #   art. 259 ust. 2) + FGŚP 0,10% × 3000 = 3,00 (art. 10 ustawy o ochronie
-    #   roszczeń pracowniczych: zleceniobiorca z obowiązkowym E/R jest
-    #   „pracownikiem" tej ustawy);
+    #   art. 259 ust. 2, t.j. Dz.U. 2026 poz. 1575) + FGŚP 0,10% × 3000 =
+    #   3,00. Zleceniobiorca z obowiązkowym E/R jest „pracownikiem" ustawy
+    #   o ochronie roszczeń pracowniczych — art. 10 (bez ustępu), t.j.
+    #   Dz.U. 2026 poz. 186: „Pracownikiem, o którym mowa w art. 9, jest
+    #   osoba fizyczna, która ... wykonuje pracę na podstawie ... umowy
+    #   agencyjnej lub umowy zlecenia albo innej umowy o świadczenie usług
+    #   ... – jeżeli z tego tytułu podlega obowiązkowi ubezpieczeń
+    #   emerytalnego i rentowych”;
     # - koszt pracodawcy: 3000 + 537,90 = 3540,90.
     w = _wylicz(
         brutto=Decimal("3000.00"),
@@ -130,8 +152,11 @@ def test_powolanie_2000_tylko_zdrowotna():
     # wynosi 0,00, a FP, FS i FGŚP nie przysługują (brak podstawy E/R —
     # art. 259 ust. 1 ustawy o rynku pracy; art. 29 ust. 1 ustawy o ochronie
     # roszczeń pracowniczych).
-    # KUP wynagrodzenia z art. 13 pkt 7: 250 zł z art. 22 ust. 2 pkt 1 przez
-    # odesłanie w art. 22 ust. 9 pkt 5 ustawy o PIT.
+    # KUP wynagrodzenia z art. 13 pkt 7: 250 zł z art. 22 ust. 2 pkt 1
+    # („wynoszą 250 zł miesięcznie, a za rok podatkowy łącznie niewięcej niż
+    # 3000 zł ...” — t.j. Dz.U. 2026 poz. 592) przez odesłanie w art. 22
+    # ust. 9 pkt 5: „z tytułów określonych w art. 13 pkt 7 i 9 w wysokości
+    # określonej w ust. 2 pkt 1”.
     # Zaliczka: podstawa 2000 − 250 = 1750 → 12% = 210 zł, pomniejszenie
     # na oświadczeniu PIT-2 (art. 41 ust. 1b w zw. z art. 32 ust. 6 ustawy
     # o PIT: 1/12 × 3600 = 300 zł) daje −90 → zaliczka 0 (nie jest ujemna).
@@ -158,10 +183,16 @@ def test_powolanie_2000_tylko_zdrowotna():
 
 
 def test_zwolnienie_wiekowe_55_zeruje_fp_fs_i_fgsp():
-    # Kobieta 57 lat na pierwszy dzień miesiąca: FP i FS nie nalicza się
-    # (art. 261 ustawy o rynku pracy), FGŚP też nie (art. 9b ust. 2 ustawy
-    # o ochronie roszczeń pracowniczych). Pozostałe kwoty jak dla pracownika
-    # z pierwszego testu.
+    # Kobieta 57 lat na pierwszy dzień miesiąca: FP i FS nie nalicza się —
+    # art. 261 ustawy o rynku pracy i służbach zatrudnienia (t.j. Dz.U. 2026
+    # poz. 1575): „Obowiązkowe składki na Fundusz Pracy opłaca się za osoby
+    # wymienione w art. 259 ust. 1, które nie osiągnęły wieku wynoszącego
+    # co najmniej 55 lat w przypadku kobiet i co najmniej 60 lat w przypadku
+    # mężczyzn”; FGŚP też nie — art. 9b ust. 2 ustawy o ochronie roszczeń
+    # pracowniczych (t.j. Dz.U. 2026 poz. 186): „Pracodawca, o którym mowa
+    # w art. 9, nie opłaca składek na Fundusz za pracowników, którzy osiągnęli
+    # wiek wynoszący co najmniej 55 lat dla kobiet i co najmniej 60 lat dla
+    # mężczyzn”. Pozostałe kwoty jak dla pracownika z pierwszego testu.
     w = _wylicz(
         plec=obliczenia.plec_z_pesel(PESEL_KOBIETA_57_LAT),
         urodzenie=kartoteka.data_urodzenia_z_pesel(PESEL_KOBIETA_57_LAT),
@@ -176,11 +207,15 @@ def test_zwolnienie_wiekowe_55_zeruje_fp_fs_i_fgsp():
 
 def test_zlecenie_bez_obowiazku_er_ma_fgsp_zero():
     # Studentka do 26 lat na zleceniu: tylko zdrowotne (art. 6 ust. 4 i
-    # art. 12 ust. 1 u.s.u.s.), więc NIE MA podstawy E/R i FGŚP wynosi 0,00 —
-    # składka FGŚP idzie od wypłat będących podstawą E/R (art. 29 ust. 1
-    # ustawy o ochronie roszczeń pracowniczych), a „pracownikiem" tej ustawy
+    # art. 12 ust. 1 u.s.u.s., t.j. Dz.U. 2026 poz. 1474), więc NIE MA
+    # podstawy E/R i FGŚP wynosi 0,00. Składka FGŚP idzie od wypłat będących
+    # podstawą E/R — art. 29 ust. 1 ustawy o ochronie roszczeń pracowniczych
+    # (t.j. Dz.U. 2026 poz. 186): „Składkę na Fundusz ustala się od wypłat
+    # stanowiących podstawę wymiaru składek na ubezpieczenia emerytalne
+    # i rentowe bez stosowania ograniczenia ...”, a „pracownikiem" tej ustawy
     # jest osoba z zlecenia tylko jeżeli podlega obowiązkowi E/R (art. 10).
-    # Brak obowiązku E/R wyłącza też FP/FS (art. 259 ust. 1).
+    # Brak obowiązku E/R wyłącza też FP/FS (art. 259 ust. 1, Dz.U. 2026
+    # poz. 1575).
     w = _wylicz(
         brutto=Decimal("1500.00"),
         zakres=("zdrowotne",),
@@ -197,8 +232,12 @@ def test_zlecenie_bez_obowiazku_er_ma_fgsp_zero():
 
 def test_prog_fp_rowny_minimum_daje_skladke():
     # Podstawa DOKŁADNIE równa minimalnemu wynagrodzeniu (4806 zł w 2026)
-    # osiąga próg art. 259 ust. 2 („nie niższa od minimalnego wynagrodzenia"):
-    # FP+FS = 2,45% × 4806 = 117,747 → 117,75; FGŚP bez progu: 4,806 → 4,81.
+    # osiąga próg art. 259 ust. 2 ustawy o rynku pracy i służbach
+    # zatrudnienia (t.j. Dz.U. 2026 poz. 1575): „... łączna kwota stanowiąca
+    # podstawę wymiaru składek, ustalona zgodnie z ust. 1, wynosi co
+    # najmniej minimalne wynagrodzenie za pracę” — próg jest WŁĄCZONY
+    # („co najmniej”), więc FP+FS = 2,45% × 4806 = 117,747 → 117,75;
+    # FGŚP bez progu: 4,806 → 4,81.
     w = _wylicz(brutto=Decimal("4806.00"), kup="brak", pit2=False)
     assert w.fp_fs == Decimal("117.75")
     assert w.fgsp == Decimal("4.81")
@@ -208,8 +247,9 @@ def test_prog_fp_rowny_minimum_daje_skladke():
 
 
 def test_zaokraglenie_podstawy_pit_do_pelnych_zlotych():
-    # Art. 63 § 1 OP: końcówki poniżej 50 gr pomijane, 50 gr i więcej w górę.
-    # 4927,40 → 4927; 2129,76 → 2130 (dwa przypadki z testów powyżej).
+    # Art. 63 § 1 ustawy — Ordynacja podatkowa (konwencja cytatu w repo, bez
+    # wydania t.j.; patrz WYNIK): końcówki poniżej 50 gr pomijane, 50 gr
+    # i więcej w górę. 4927,40 → 4927; 2129,76 → 2130 (dwa przypadki powyżej).
     w = _wylicz(brutto=Decimal("6000.00"), pit2=True)
     assert w.podstawa_pit == Decimal("4927")
     w = _wylicz(
@@ -240,5 +280,5 @@ def test_brak_reguly_na_rok_2027_odmawia():
 
 def test_stawki_licza_kwote_zmniejszajaca_z_rocznej():
     # 1/12 × 3600 = 300 zł — pomniejszenie zaliczki przy PIT-2 (art. 32 ust. 6
-    # ustawy o PIT).
+    # ustawy o PIT, t.j. Dz.U. 2026 poz. 592; kwota roczna z art. 27 ust. 1).
     assert STAWKI.kwota_zmniejszajaca_miesieczna == Decimal("300.00")
