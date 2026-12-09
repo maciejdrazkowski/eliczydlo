@@ -7,6 +7,13 @@
 # okna pomija się sam (`pytest.importorskip`), a testy uderzające w prawdziwe
 # usługi wyłącza `addopts` w `src/pyproject.toml`. Dlatego nie ma tu `-m`:
 # nadpisałoby `addopts` i włączyło testy `ksef_test`, `rclone_test` i `siec_test`.
+# Całość nie mieści się już w jednym jobie: bieg `main` 48249381529 został
+# anulowany po 45 min 15 s, zanim doszedł do końca. Job `testy` biegnie więc
+# w 6 równoległych częściach. Podział liczy w czasie biegu skrypt
+# `scripts/podziel_testy.py` z pełnej listy zebranych testów
+# (`pytest --collect-only -q`), więc nowy plik testów wpada do części sam,
+# bez ręcznej listy plików, a każdy test trafia dokładnie do jednej części.
+# Zupełność i rozłączność sumy części pilnuje job `testy-podsumowanie`.
 #
 # Job `okno` instaluje PySide6 (extras `gui`) i biegnie wyłącznie testy z markerem
 # `gui`, szeregowo, na platformie `offscreen`. Bez niego kod okna nie miałby
@@ -57,8 +64,9 @@ permissions:
   contents: read
 
 # Repozytorium jest publiczne, więc minuty standardowych runnerów GitHuba są
-# bezpłatne. Bieg rusza tylko z pusha na `main` i ręcznie, bez macierzy i
-# bez harmonogramu.
+# bezpłatne. Bieg rusza tylko z pusha na `main` i ręcznie; job testów bez okna
+# biegnie w macierzy równoległych części, pozostałe joby są pojedyncze, bez
+# harmonogramu.
 # Kolejny push na tę samą gałąź anuluje poprzedni bieg.
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -66,13 +74,92 @@ concurrency:
 
 jobs:
   testy:
-    name: pytest bez okna (Python 3.14)
+    name: pytest bez okna, część ${{ matrix.czesc }} (Python 3.14)
     runs-on: ubuntu-24.04
     if: ${{ !startsWith(github.ref_name, 'mut-') }}
-    # Job trwa na runnerze ubuntu-24.04 ok. 20 do 31 minut, wliczając instalację
-    # zależności. Limit 45 minut to zapas na wahania runnera. Bieg, który go
-    # przekracza, zwykle stoi na zawieszonym teście, a nie na zbyt krótkim limicie.
-    timeout-minutes: 45
+    # Cały zestaw bez okna przestał mieścić się w limicie 45 minut (bieg `main`
+    # 48249381529 anulowany po 45 min 15 s), więc biegnie w kilku równoległych
+    # częściach. Liczbę części zmienia się w dwóch miejscach, które muszą się
+    # zgadzać: lista `czesc` niżej i `CZESCI` w środowisku. `fail-fast` jest
+    # wyłączone, żeby padnięcie jednej części nie zabierało wyników pozostałych.
+    strategy:
+      fail-fast: false
+      matrix:
+        czesc: [1, 2, 3, 4, 5, 6]
+    # Część to ułamek dawnego joba, ale limit 30 minut zostaje jako twardy
+    # zapas; przekroczenie go przez którąś część to sygnał, że podział trzeba
+    # przerobić (więcej części), a nie podwyższyć limit.
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: src
+    env:
+      PYTHONUNBUFFERED: "1"
+      PYTHONDONTWRITEBYTECODE: "1"
+      PIP_DISABLE_PIP_VERSION_CHECK: "1"
+      # Liczba części testów bez okna; musi zgadzać się z listą `czesc` wyżej.
+      CZESCI: "6"
+    steps:
+      - name: Pobranie repozytorium
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+
+      - name: Python 3.14 (wersja produkcyjna)
+        uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6.3.0
+        with:
+          python-version: "3.14"
+          cache: pip
+          cache-dependency-path: |
+            src/requirements.lock
+            src/requirements-web.lock
+
+      - name: Zależności z zamków
+        run: |
+          python -m pip install -r requirements-web.lock
+          python -m pip install --no-deps -e .
+          # Serwer MCP (`eliczydlo mcp`) to zależność opcjonalna, którą żaden
+          # zamek nie niesie; jego testy biegną w tym workflow, więc pakiet
+          # musi być zainstalowany jawnie. Wersja przypięta do tej, na której
+          # testy przechodzą: zakres z pyproject pozwoliłby CI na nowsze 1.x bez zmiany kodu.
+          python -m pip install "mcp==1.30.0"
+
+      - name: Podział i testy części ${{ matrix.czesc }}
+        # Podział liczy w czasie biegu skrypt `scripts/podziel_testy.py`
+        # z pełnej listy zebranych testów (z `addopts` z `pyproject.toml`,
+        # więc znaczniki `ksef_test`/`rclone_test`/`siec_test` wypadają jak
+        # w zwykłym biegu; dlatego nie ma tu `-m`). Ten sam zbiór plików
+        # testów daje zawsze ten sam podział, a nowy plik testów wpada do
+        # którejś części bez ręcznej listy. Część biegnie po PEŁNYM zebraniu
+        # (`pytest` bez argumentów pozycyjnych, jak zwykły bieg) z flagami
+        # `--deselect` dla plików pozostałych części: pytest odznacza dopiero
+        # PO zebraniu, więc kontekst importów jest identyczny z pełnym biegiem.
+        # Przekazanie samej listy plików części w argv zmieniłoby zbieranie
+        # i wywalałoby część modułów (szczegóły w `scripts/podziel_testy.py`).
+        # Lista testów części idzie do artefaktu jako dowód zupełności dla
+        # joba `testy-podsumowanie`.
+        run: |
+          ODRZUC=$(python scripts/podziel_testy.py --z "$CZESCI" --czesc ${{ matrix.czesc }} --odrzuc --lista "../artefakty/czesc-${{ matrix.czesc }}-testy.txt")
+          python -m pytest -q -p no:cacheprovider -rs --durations=15 $ODRZUC
+
+      - name: Lista testów części (dowód zupełności)
+        # `always()`: lista ma wylądować w artefaktach także przy czerwonym
+        # teście, bo pokazuje, co ta część dostała do biegu.
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: testy-czesc-${{ matrix.czesc }}
+          path: artefakty/czesc-${{ matrix.czesc }}-testy.txt
+          if-no-files-found: error
+
+  testy-podsumowanie:
+    name: suma części pytest bez okna = pełny zbiór testów
+    runs-on: ubuntu-24.04
+    needs: [testy]
+    # `!cancelled()`: gdy jakaś część padnie, job dochodzi do bramki i czerwienieje
+    # wprost z powodem, zamiast pokazywać „skipped” obok czerwonej części.
+    if: ${{ !cancelled() && !startsWith(github.ref_name, 'mut-') }}
+    timeout-minutes: 20
     defaults:
       run:
         working-directory: src
@@ -99,14 +186,28 @@ jobs:
         run: |
           python -m pip install -r requirements-web.lock
           python -m pip install --no-deps -e .
-          # Serwer MCP (`eliczydlo mcp`) to zależność opcjonalna, którą żaden
-          # zamek nie niesie; jego testy biegną w tym workflow, więc pakiet
-          # musi być zainstalowany jawnie. Wersja przypięta do tej, na której
-          # testy przechodzą: zakres z pyproject pozwoliłby CI na nowsze 1.x bez zmiany kodu.
+          # Serwer MCP: ta sama przypięta wersja co w jobie `testy`. Bez niej
+          # zbiór zebranych testów z pełnego zestawu rozjechałby się z częściami.
           python -m pip install "mcp==1.30.0"
 
-      - name: Testy
-        run: python -m pytest -q -p no:cacheprovider -rs --durations=15
+      - name: Listy testów części
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: testy-czesc-*
+          merge-multiple: true
+          path: artefakty
+
+      - name: Wszystkie części muszą się skończyć sukcesem
+        if: ${{ needs.testy.result != 'success' }}
+        run: |
+          echo "::error::Części pytest bez okna zakończyły się wynikiem ${{ needs.testy.result }} (oczekiwano success); suma części bez zielonych części nie dowodzi niczego."
+          exit 1
+
+      - name: Suma części = pełny zbiór zebranych testów
+        # Dowód, że podział objął każdy zebrany test dokładnie raz: suma list
+        # zapisanych przez części musi równać się `pytest --collect-only -q`
+        # bez podziału (bez braków, bez powtórek i bez niczego ponadto).
+        run: python scripts/podziel_testy.py --sprawdz ../artefakty
 
   okno:
     name: pytest okna (PySide6, szeregowo, Python 3.14)
