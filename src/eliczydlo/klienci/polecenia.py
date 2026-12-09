@@ -3831,15 +3831,22 @@ def dodaj_nkup_reczny(
     *,
     kontekst: Kontekst,
     okres_obrotowy_id: int,
-    data_ujecia: date,
+    data_tekst: str,
     kwota_tekst: str,
     opis: str,
     podstawa_prawna: str,
     dra: str | None,
     dekret_id: int | None = None,
 ) -> int:
-    """Ręczny nkup spółki z wiązaniem DRA (ta sama funkcja dla CLI, okna i strony).
+    """Ręczny nkup spółki z wiązaniem DRA (ta sama funkcja dla okna i strony; CLI woła
+    funkcję domenową wprost). Data i kwota przychodzą jako napisy i są parsowane tutaj.
     Zwraca id różnicy; odmowy wychodzą jako `NieprawidloweDaneError`."""
+    try:
+        data_ujecia = date.fromisoformat(data_tekst)
+    except ValueError:
+        raise NieprawidloweDaneError(
+            f"Data ujęcia „{data_tekst}” ma postać RRRR-MM-DD.", kod="cit.roznica"
+        ) from None
     return uslugi_place.dodaj_nkup_reczny(
         conn,
         kontekst=kontekst,

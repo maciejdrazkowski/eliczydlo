@@ -23,6 +23,30 @@
     {% else %}
     {{ komunikat("uwaga", brak_okresu) }}
     {% endif %}
+    {% if okresy %}
+    <h3>Nkup składek płatnika (ręcznie)</h3>
+    <p class="przypis">Nkup wiąże się z okresem DRA. Bez niego, przy DRA bez zatwierdzonej listy płatnika albo przy DRA, za którą nkup już jest, program odmawia i nic nie zapisuje.</p>
+    <form method="post" action="/cit/roznica/nkup" hx-post="/cit/roznica/nkup" hx-target="#wynik-nkup">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <input type="hidden" name="token_operacji" value="{{ token_nkup }}">
+      <div class="pole"><label for="nkup-okres">Okres obrotowy</label>
+      <select id="nkup-okres" name="okres_id" required>
+        {% for o in okresy %}<option value="{{ o.id }}">{{ o.etykieta }}</option>{% endfor %}
+      </select></div>
+      <div class="pole"><label for="nkup-data">Data ujęcia</label>
+      <input type="date" id="nkup-data" name="data_ujecia" required></div>
+      <div class="pole"><label for="nkup-kwota">Kwota (zł)</label>
+      <input type="text" id="nkup-kwota" name="kwota" placeholder="np. 1769,70" required></div>
+      <div class="pole"><label for="nkup-opis">Opis</label>
+      <input type="text" id="nkup-opis" name="opis" required></div>
+      <div class="pole"><label for="nkup-podstawa">Podstawa prawna</label>
+      <input type="text" id="nkup-podstawa" name="podstawa_prawna" required></div>
+      <div class="pole"><label for="nkup-dra">Okres DRA (RRRR-MM)</label>
+      <input type="text" id="nkup-dra" name="dra" pattern="[0-9]{4}-[0-9]{2}" placeholder="RRRR-MM" required></div>
+      <button type="submit">Ujmij nkup</button>
+    </form>
+    <div id="wynik-nkup" aria-live="polite"></div>
+    {% endif %}
   </section>
 </div>
 
