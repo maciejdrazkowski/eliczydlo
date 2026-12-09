@@ -351,7 +351,17 @@ def test_flaga_posrednika_tylko_na_wdt_z_numerem_vat_ue(cfg_i_baza):
 
 
 def test_termin_vat_ue_przypada_na_25_i_przesuwa_sie_na_dzien_roboczy():
-    # 25.10.2026 to niedziela; art. 12 § 5 Ordynacji przesuwa na poniedziałek 26.10.
+    # Art. 100 ust. 3 ustawy o VAT (Dz.U. 2026 poz. 1263): „Informacje
+    # podsumowujące składa się za okresy miesięczne, za pomocą środków
+    # komunikacji elektronicznej, w terminie do 25. dnia miesiąca
+    # następującego po miesiącu, w którym: 1) powstał obowiązek podatkowy
+    # z tytułu dokonania transakcji, o których mowa w ust. 1 pkt 1–4".
+    # Art. 12 § 5 Ordynacji podatkowej (Dz.U. 2026 poz. 622, t.j.):
+    # „Jeżeli ostatni dzień terminu przypada na sobotę lub dzień ustawowo
+    # wolny od pracy, za ostatni dzień terminu uważa się następny dzień po
+    # dniu lub dniach wolnych od pracy, chyba że ustawy podatkowe stanowią
+    # inaczej" — ustawa o VAT wyjątku dla art. 100 ust. 3 nie przewiduje.
+    # 25.10.2026 to niedziela; termin przesuwa się na poniedziałek 26.10.
     termin = terminarz_model.termin_vat_ue("2026-09")
     assert termin.data_ustawowa == date(2026, 10, 25)
     assert termin.data == date(2026, 10, 26)

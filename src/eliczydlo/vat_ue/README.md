@@ -55,10 +55,24 @@ Odmowy (wyjątek `VatUeError`, nie cicha pozycja):
 ## Termin
 
 25. dzień miesiąca następującego po miesiącu, w którym powstał obowiązek
-podatkowy (art. 100 ust. 3 ustawy o VAT), przesuwany na dzień roboczy tak
-jak pozostałe terminy terminarza (przykład z testów: 25.10.2026 to niedziela,
-więc skrzynka pokazuje 26.10.2026). Skrzynka pracy pokazuje pozycję
-`vat-ue:<okres>` dopóki informacja nie jest odnotowana jako złożona.
+podatkowy — art. 100 ust. 3 ustawy o VAT (Dz.U. 2026 poz. 1263):
+„Informacje podsumowujące składa się za okresy miesięczne, za pomocą środków
+komunikacji elektronicznej, w terminie do 25. dnia miesiąca następującego
+po miesiącu, w którym: 1) powstał obowiązek podatkowy z tytułu dokonania
+transakcji, o których mowa w ust. 1 pkt 1–4". Dzień wolny przesuwa termin
+na następny dzień po dniach wolnych — art. 12 § 5 Ordynacji podatkowej
+(Dz.U. 2026 poz. 622, t.j.): „Jeżeli ostatni dzień terminu przypada na
+sobotę lub dzień ustawowo wolny od pracy, za ostatni dzień terminu uważa
+się następny dzień po dniu lub dniach wolnych od pracy, chyba że ustawy
+podatkowe stanowią inaczej"; ustawa o VAT wyjątku dla art. 100 ust. 3 nie
+przewiduje (przykład z testów: 25.10.2026 to niedziela, więc skrzynka
+pokazuje 26.10.2026). Skrzynka pracy pokazuje pozycję `vat-ue:<okres>`
+dopóki informacja nie jest odnotowana jako złożona.
+
+Korektę reguluje art. 101 ustawy o VAT: „W przypadku stwierdzenia
+jakichkolwiek błędów w złożonej informacji podsumowującej podmiot, który
+złożył informację podsumowującą, jest obowiązany złożyć niezwłocznie
+korektę tej informacji za pomocą środków komunikacji elektronicznej."
 
 ## Schematy i poza zakresem
 
