@@ -1002,7 +1002,7 @@ def wznow_plan_faktury(
             kod="kartoteka.wznow_stan_faktury",
         )
 
-    if any(f.faktura_id == faktura_id for f in uslugi_faktury.niezaksiegowane(conn)):
+    if any(f.faktura_id == faktura_id for f in uslugi_faktury.niezaksiegowane(cfg, conn)):
         try:
             kody_gtu = rv_model.kody_gtu(plan.gtu or "")
         except ValueError as blad:
