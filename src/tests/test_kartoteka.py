@@ -623,6 +623,63 @@ def _baza_do_wystawienia(repo: Path, capsys) -> None:
     capsys.readouterr()
 
 
+def _faktura_spolki_bez_ksiegowania(conn: sqlite3.Connection, *, data: date) -> int:
+    """Faktura spółki `offline` z pozycją i dowodem, bez dekretu i bez
+    rejestru VAT — stan, w jakim przerwane wystawienie planu zostawia bazę:
+    `wystaw` zarezerwował numer i zapisał wiersz, a transakcja z dekretacją
+    się nie dokonała."""
+    cur = conn.execute(
+        """
+        INSERT INTO faktura_sprzedazy (
+            numer, rok, nr_w_roku, data_wystawienia, data_sprzedazy,
+            sprzedawca_nip, nabywca_nip, nabywca_nazwa, tryb_vat,
+            netto, vat, brutto, status, tryb_wystawienia, sciezka_xml
+        ) VALUES (?, 2027, 1, ?, ?, ?, ?, ?, 'vat', ?, ?, ?, 'offline', 'offline', ?)
+        """,
+        (
+            "FV/2027/1",
+            data.isoformat(),
+            data.isoformat(),
+            NIP_TESTOWY,
+            NIP_TESTOWY,
+            "Najemca Sp. z o.o.",
+            "6000.00",
+            "1380.00",
+            "7380.00",
+            "20_BIEZACE/2027/sprzedaz/FV_2027_1.xml",
+        ),
+    )
+    faktura_id = int(cur.lastrowid or 0)
+    conn.execute(
+        """
+        INSERT INTO pozycja_faktury_sprzedazy (
+            faktura_id, lp, nazwa, ilosc, jm, cena_netto, wartosc_netto,
+            stawka_vat, kwota_vat, wartosc_brutto
+        ) VALUES (?, 1, 'Najem biura', '2', 'mies', '3000.00', '6000.00',
+                  '23', '1380.00', '7380.00')
+        """,
+        (faktura_id,),
+    )
+    conn.execute(
+        """
+        INSERT INTO dokument (
+            rodzaj, numer_dokumentu, kontrahent_nip, data_dokumentu,
+            kwota_brutto, sciezka, zrodlo, encja_typ, encja_id
+        ) VALUES ('faktura_sprzedazy', 'FV/2027/1', ?, ?, ?, ?, 'wystawienie',
+                  'faktura_sprzedazy', ?)
+        """,
+        (
+            NIP_TESTOWY,
+            data.isoformat(),
+            "7380.00",
+            "20_BIEZACE/2027/sprzedaz/FV_2027_1.xml",
+            faktura_id,
+        ),
+    )
+    conn.commit()
+    return faktura_id
+
+
 def _plan_spolki(conn: sqlite3.Connection, *, data: date) -> int:
     """Plan faktury spółki na `data`: pola w kształcie, który zostawia
     `faktury podobna` — formularz przy zatwierdzeniu wymaga też waluty,
@@ -734,6 +791,61 @@ def test_plan_na_ksiegach_handlowych_wystawia_dekretuje_i_zasila_rejestr_vat(spo
         "SELECT status, numer FROM plan_faktury WHERE id = ?", (plan_id,)
     ).fetchone()
     assert status == "wystawiona" and numer == wynik.wystawienie.numer
+
+
+def test_wznow_planu_spolki_dokoncza_dekretacje(spolka):
+    """Wznowienie planu spółki domyka księgowanie TOREM KSIĄG: dekret,
+    rozrachunek i rejestr VAT zamiast wpisu KPiR (szóste rozgałęzienie
+    adapterów po torze). Stan przerwanego wystawienia: plan `wystawiana`
+    z fakturą `offline`, która nie dostała dekretu ani rejestru, bo
+    transakcja z dekretacją się nie dokonała. Termin rozrachunku liczy
+    `termin_z_planu` od daty faktury: 10.03 + 14 dni = 24.03.2027."""
+    from eliczydlo.klienci import polecenia
+    from eliczydlo.ksiegi import dekretacja as ksiegi_dekretacja
+    from eliczydlo.ksiegi import dziennik as ksiegi_dziennik
+
+    cfg, conn = spolka
+    data = date(2027, 3, 10)
+    faktura_id = _faktura_spolki_bez_ksiegowania(conn, data=data)
+    plan_id = _plan_spolki(conn, data=data)
+    conn.execute(
+        "UPDATE plan_faktury SET status = 'wystawiana', faktura_id = ?, "
+        "numer = 'FV/2027/1', zaktualizowano_ts = '2026-12-08T07:00:00Z' "
+        "WHERE id = ?",
+        (faktura_id, plan_id),
+    )
+    conn.commit()
+
+    wynik = polecenia.wznow_plan_faktury(
+        cfg, conn, plan_id, kontekst=kontekst_testowy("wznowienie planu spółki")
+    )
+
+    assert wynik.stan == "wystawiona"
+    status, numer = conn.execute(
+        "SELECT status, numer FROM plan_faktury WHERE id = ?", (plan_id,)
+    ).fetchone()
+    assert status == "wystawiona" and numer == "FV/2027/1"
+    # Dekret powstaje podpięty pod dowód faktury i jest zbilansowany
+    # kwotami faktury (2 × 3000.00 przy 23%).
+    dokument_id = int(
+        conn.execute(
+            "SELECT id FROM dokument WHERE encja_typ = 'faktura_sprzedazy' "
+            "AND encja_id = ?",
+            (faktura_id,),
+        ).fetchone()[0]
+    )
+    dekret = ksiegi_dekretacja.dekret_dokumentu(conn, dokument_id)
+    assert dekret is not None
+    zapisy = ksiegi_dziennik.pozycje_dekretu(conn, int(dekret["id"]))
+    assert [(p.konto_numer, p.strona, p.kwota) for p in zapisy] == [
+        (f"200.{NIP_TESTOWY}", "Wn", Decimal("7380.00")),
+        ("700", "Ma", Decimal("6000.00")),
+        ("221", "Ma", Decimal("1380.00")),
+    ]
+    assert conn.execute(
+        "SELECT count(*) FROM rejestr_vat_sprzedaz WHERE faktura_sprzedazy_id = ?",
+        (faktura_id,),
+    ).fetchone()[0] == 1
 
 
 def test_podobna_przygotowuje_plan_a_wystaw_z_planu_wystawia_i_ksieguje(repo, capsys):
