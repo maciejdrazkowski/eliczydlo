@@ -97,6 +97,7 @@ from eliczydlo.ksef.dosylka import (
     termin_dosylki_offline24,
 )
 from eliczydlo.place import kartoteka as place_kartoteka
+from eliczydlo.place import lista as place_lista
 from eliczydlo.podatki import deklaracja as podatki_deklaracja
 from eliczydlo.podatki import rejestr_regul
 from eliczydlo.podatki import profil as podatki_profil
@@ -709,6 +710,18 @@ def _ostatni_zakonczony_okres(
     return max(zakonczone, key=lambda o: o.data_do)
 
 
+def _terminy_pit4r(conn: sqlite3.Connection) -> list[tuple[date, str]]:
+    """Termin PIT-4R za każdy rok, w którym jest zatwierdzona lista płac z wypłatą.
+
+    Bez zatwierdzonej listy za rok nie ma czego wykazać, więc nie ma i terminu."""
+    lata = {
+        lista.data_wyplaty.year
+        for lista in place_lista.lista_list(conn)
+        if lista.status == place_lista.STATUS_ZATWIERDZONA
+    }
+    return terminarz_model.pit4r_roczny(sorted(lata))
+
+
 def _terminy_spolki(
     cfg: Konfiguracja, conn: sqlite3.Connection, dzisiaj: date
 ) -> tuple[list[terminarz_model.Termin], tuple[_BrakTerminu, ...]]:
@@ -731,6 +744,7 @@ def _terminy_spolki(
     nieprzesuwane: list[tuple[date, str]] = []
     if zaliczka is not None:
         przesuwane.append(zaliczka)
+    przesuwane.extend(_terminy_pit4r(conn))
 
     zakonczony = _ostatni_zakonczony_okres(conn, dzisiaj)
     if zakonczony is None:
@@ -881,6 +895,7 @@ def terminy_podmiotu(
                     terminarz_model.TERMIN_JPK_PKPIR_2026,
                     *przesuwane,
                     *uslugi_tpr.terminy_tpr(cfg, conn),
+                    *_terminy_pit4r(conn),
                 ),
                 terminy_jednorazowe_nieprzesuwane=tuple(nieprzesuwane),
             ),

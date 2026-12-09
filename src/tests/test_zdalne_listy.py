@@ -336,6 +336,11 @@ def test_argumenty_plikowe_golden():
     assert [(a.parametr, a.rodzaj, a.zastepca) for a in ZAPISY["zarejestruj_zalacznik_roczny"].pliki] == [
         ("sciezka", BAJTY_ZASTEPUJA_WYWOLANIE, "zarejestruj_zalacznik_roczny_z_bajtow")
     ]
+    # PIT-4R: plik składa płatnik na laptopie, więc idzie bajtami; zastępca jest w ZAPISY.
+    assert [(a.parametr, a.rodzaj, a.zastepca) for a in ZAPISY["odnotuj_pit4r"].pliki] == [
+        ("plik", BAJTY_ZASTEPUJA_WYWOLANIE, "odnotuj_pit4r_z_bajtow")
+    ]
+    assert "odnotuj_pit4r_z_bajtow" in ZAPISY
     for nazwa in (
         "wyslij_zeznanie_testowo_edeklaracje",
         "sprawdz_status_zeznania_testowo_edeklaracje",

@@ -346,6 +346,21 @@ def tpr_jdg(lata_z_tp: Sequence[int]) -> list[tuple[date, str]]:
     ]
 
 
+def pit4r_roczny(lata_z_lista_plac: Sequence[int]) -> list[tuple[date, str]]:
+    """Terminy PIT-4R (data ustawowa, opis) dla lat, w których są zatwierdzone listy płac.
+
+    Art. 42 ust. 1a ustawy o PIT: deklaracja w terminie do końca stycznia roku następującego
+    po roku podatkowym. Data ustawowa to 31 stycznia; przesunięcie na dzień roboczy robi
+    `najblizsze` (art. 12 § 5 Ordynacji podatkowej)."""
+    return [
+        (
+            date(rok + 1, 1, 31),
+            f"PIT-4R za {rok} r. — roczna deklaracja o zaliczkach płatnika (urząd skarbowy)",
+        )
+        for rok in sorted(set(lata_z_lista_plac))
+    ]
+
+
 def najblizsze(
     od_daty: date,
     *,

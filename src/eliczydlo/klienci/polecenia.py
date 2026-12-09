@@ -3694,6 +3694,55 @@ def pozycje_listy_plac(
     return uslugi_place.pozycje_listy_plac(conn, lista_id)
 
 
+def zbuduj_pit4r(
+    cfg: Konfiguracja, conn: sqlite3.Connection, *, rok: int, dzisiaj: date
+) -> tuple[bytes, str]:
+    """Plik XML PIT-4R za rok z zatwierdzonych list płac (zwalidowany XSD) i wydruk kontrolny."""
+    return uslugi_place.zbuduj_pit4r(cfg, conn, rok=rok, dzisiaj=dzisiaj)
+
+
+def odnotuj_pit4r(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    rok: int,
+    plik: Path,
+    zlozono: str,
+) -> int:
+    """Odnotowanie złożenia PIT-4R w rejestrze złożeń; zwraca id wpisu."""
+    return uslugi_place.odnotuj_pit4r(
+        conn, kontekst=kontekst, rok=rok, plik=plik, zlozono=zlozono
+    )
+
+
+def odnotuj_pit4r_z_bajtow(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    rok: int,
+    nazwa: str,
+    zawartosc: bytes,
+    zlozono: str,
+) -> int:
+    """Okno/strona nie ma ścieżki laptopa: bajty pliku PIT-4R zapisuje wykonawca w
+    `biezace/<rok>/pit4r/` pod nazwą `{12 znaków SHA-256}-{nazwa}` (ta sama treść =
+    ta sama ścieżka) i odnotowuje złożenie z tego pliku, więc SHA-256 w rejestrze
+    liczy program z bajtów. Nazwa to sama nazwa pliku; rozszerzenie musi być `.xml`."""
+    czysta = Path(nazwa.replace("\\", "/")).name
+    if not czysta or czysta in {".", ".."} or Path(czysta).suffix.lower() != ".xml":
+        raise ValueError(f"Plik PIT-4R „{czysta}”: oczekiwany jest plik .xml.")
+    if not zawartosc:
+        raise ValueError(f"Plik PIT-4R „{czysta}” jest pusty.")
+    katalog = cfg.sciezka("biezace") / str(rok) / "pit4r"
+    sciezka = katalog / f"{hashlib.sha256(zawartosc).hexdigest()[:12]}-{czysta}"
+    if not sciezka.exists():
+        katalog.mkdir(parents=True, exist_ok=True)
+        sciezka.write_bytes(zawartosc)
+    return odnotuj_pit4r(cfg, conn, kontekst=kontekst, rok=rok, plik=sciezka, zlozono=zlozono)
+
+
 # --- Rachunki bankowe ---
 #
 # `uslugi.bank.dodaj_rachunek`/`ustaw_rachunek_domyslny`/`dezaktywuj_
