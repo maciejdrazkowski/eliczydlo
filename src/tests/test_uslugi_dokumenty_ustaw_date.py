@@ -23,10 +23,17 @@ from pathlib import Path
 import pytest
 
 from eliczydlo.core import db
+from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core.transakcja import transakcja
 from eliczydlo.kpir import zamkniecie as kpir_zamkniecie
 from eliczydlo.uslugi import dokumenty as uslugi_dokumenty
 from tests.conftest import oznacz_podmiot
+
+# Forma jdg: predykat zamknięcia idzie wtedy po KPiR, czyli po tej samej
+# pieczęci, którą testy niżej zakładają przez `kpir_zamkniecie.zamknij_miesiac`.
+_CFG_JDG = Konfiguracja(
+    katalog_glowny=Path("."), dane_surowe={"firma": {"forma_prawna": "jdg"}}
+)
 
 @pytest.fixture
 def conn(tmp_path):
@@ -70,7 +77,7 @@ def test_dokument_bez_daty_dostaje_date(conn, tmp_path, kontekst):
     )
 
     uslugi_dokumenty.ustaw_date(
-        conn, dokument_id, data_dokumentu="2026-08-15", kontekst=kontekst
+        _CFG_JDG, conn, dokument_id, data_dokumentu="2026-08-15", kontekst=kontekst
     )
 
     assert _data_w_bazie(conn, dokument_id) == "2026-08-15"
@@ -81,7 +88,7 @@ def test_dokument_z_bledna_data_dostaje_poprawke(conn, tmp_path, kontekst):
     )
 
     uslugi_dokumenty.ustaw_date(
-        conn, dokument_id, data_dokumentu="2026-08-31", kontekst=kontekst
+        _CFG_JDG, conn, dokument_id, data_dokumentu="2026-08-31", kontekst=kontekst
     )
 
     assert _data_w_bazie(conn, dokument_id) == "2026-08-31"
@@ -92,7 +99,7 @@ def test_udana_zmiana_zostawia_slad_w_dzienniku(conn, tmp_path, kontekst):
     )
 
     uslugi_dokumenty.ustaw_date(
-        conn, dokument_id, data_dokumentu="2026-08-09", kontekst=kontekst
+        _CFG_JDG, conn, dokument_id, data_dokumentu="2026-08-09", kontekst=kontekst
     )
 
     conn.row_factory = sqlite3.Row
@@ -111,7 +118,7 @@ def test_udana_zmiana_zostawia_slad_w_dzienniku(conn, tmp_path, kontekst):
 def test_nieistniejacy_dokument_rzuca_value_error(conn, kontekst):
     with pytest.raises(ValueError, match="999"):
         uslugi_dokumenty.ustaw_date(
-            conn, 999, data_dokumentu="2026-08-15", kontekst=kontekst
+            _CFG_JDG, conn, 999, data_dokumentu="2026-08-15", kontekst=kontekst
         )
 
 def test_dokument_zaksiegowany_odmawia_zmiany_daty(conn, tmp_path, kontekst):
@@ -140,7 +147,7 @@ def test_dokument_zaksiegowany_odmawia_zmiany_daty(conn, tmp_path, kontekst):
         uslugi_dokumenty.DokumentyError, match=f"#{dokument_id}"
     ):
         uslugi_dokumenty.ustaw_date(
-            conn, dokument_id, data_dokumentu="2026-09-01", kontekst=kontekst
+            _CFG_JDG, conn, dokument_id, data_dokumentu="2026-09-01", kontekst=kontekst
         )
 
     assert _data_w_bazie(conn, dokument_id) == "2026-08-01"
@@ -157,7 +164,7 @@ def test_obecna_data_w_zamknietym_miesiacu_odmawia_wyprowadzenia(conn, tmp_path,
 
     with pytest.raises(uslugi_dokumenty.DokumentyError, match="2026-07"):
         uslugi_dokumenty.ustaw_date(
-            conn, dokument_id, data_dokumentu="2026-08-01", kontekst=kontekst
+            _CFG_JDG, conn, dokument_id, data_dokumentu="2026-08-01", kontekst=kontekst
         )
 
     assert _data_w_bazie(conn, dokument_id) == "2026-07-20"
@@ -174,7 +181,7 @@ def test_nowa_data_w_zamknietym_miesiacu_odmawia_wprowadzenia(conn, tmp_path, ko
 
     with pytest.raises(uslugi_dokumenty.DokumentyError, match="2026-07"):
         uslugi_dokumenty.ustaw_date(
-            conn, dokument_id, data_dokumentu="2026-07-15", kontekst=kontekst
+            _CFG_JDG, conn, dokument_id, data_dokumentu="2026-07-15", kontekst=kontekst
         )
 
     assert _data_w_bazie(conn, dokument_id) == "2026-08-01"
@@ -188,7 +195,7 @@ def test_zmiana_miedzy_dwoma_otwartymi_miesiacami_dziala(conn, tmp_path, konteks
     )
 
     uslugi_dokumenty.ustaw_date(
-        conn, dokument_id, data_dokumentu="2026-09-01", kontekst=kontekst
+        _CFG_JDG, conn, dokument_id, data_dokumentu="2026-09-01", kontekst=kontekst
     )
 
     assert _data_w_bazie(conn, dokument_id) == "2026-09-01"
@@ -213,7 +220,7 @@ def test_zly_zapis_daty_to_odmowa_a_data_w_bazie_bez_zmian(conn, tmp_path, konte
 
     with pytest.raises(ValueError, match="Data dokumentu"):
         uslugi_dokumenty.ustaw_date(
-            conn, dokument_id, data_dokumentu=zla_data, kontekst=kontekst
+            _CFG_JDG, conn, dokument_id, data_dokumentu=zla_data, kontekst=kontekst
         )
 
     assert _data_w_bazie(conn, dokument_id) == "2026-08-01"

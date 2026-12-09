@@ -96,7 +96,7 @@ from eliczydlo.core.transakcja import transakcja
 from eliczydlo.jpk import bramka as jpk_bramka
 from eliczydlo.jpk import dane as jpk_dane
 from eliczydlo.kpir import widok as kpir_widok
-from eliczydlo.kpir import zamkniecie as kpir_zamkniecie
+from eliczydlo.uslugi.zamkniecie_okresu import czy_miesiac_zamkniety, okres_obrotowy_miesiaca
 from eliczydlo.ksef import widok as ksef_widok
 from eliczydlo.ksiegi import model as ksiegi_model
 from eliczydlo.podatki import cit as podatki_cit
@@ -455,29 +455,6 @@ def _granice_miesiaca(okres: str) -> tuple[date, date]:
         date(rok, miesiac, 1),
         date(rok, miesiac, calendar.monthrange(rok, miesiac)[1]),
     )
-
-
-def _okres_obrotowy_miesiaca(
-    conn: sqlite3.Connection, okres: str
-) -> ksiegi_model.OkresObrotowy | None:
-    """Okres obrotowy, do którego należy miesiąc `okres` — albo `None`.
-
-    Pytany jest OSTATNI dzień miesiąca, a dopiero gdy ten wypadnie poza
-    okresami — pierwszy. Kolejność nie jest obojętna: pierwszy okres
-    obrotowy spółki wolno połączyć z rokiem następnym (`ksiegi.model
-    .otworz_okres`, decyzja), więc miesiąc przecięty granicą okresów
-    należy do tego, w którym się KOŃCZY — tam trafiają dekrety z jego
-    końcówki i tam liczy się zaliczka narastająco.
-
-    `None` znaczy „miesiąc poza wszystkimi okresami" i jest odpowiedzią
-    PRAWDZIWĄ, nie brakiem: spółka bez otwartego okresu obrotowego nie ma
-    czego domykać. Wołający ma to pokazać zdaniem, nie podstawić okresu
-    najbliższego — patrz `_problemy_ksiag` niżej."""
-    pierwszy, ostatni = _granice_miesiaca(okres)
-    znaleziony = ksiegi_model.okres_dla_daty(conn, ostatni)
-    if znaleziony is not None:
-        return znaleziony
-    return ksiegi_model.okres_dla_daty(conn, pierwszy)
 
 
 def _miesiace_okresu_obrotowego(okres: ksiegi_model.OkresObrotowy) -> list[str]:
@@ -1093,7 +1070,7 @@ def _problemy_kontrola(
     faktury_bez_wpisu = (
         uslugi_ksiegi_dokumenty.niezaksiegowane_w_ksiegach(conn)
         if ksiegi_handlowe
-        else uslugi_faktury.niezaksiegowane(conn)
+        else uslugi_faktury.niezaksiegowane(cfg, conn)
     )
     for faktura in faktury_bez_wpisu:
         # `miesiac is None` znaczy „faktura bez daty wystawienia" — kolumna
@@ -1169,7 +1146,7 @@ def _problemy_kontrola(
 
     if ksiegi_handlowe:
         problemy.extend(
-            _problemy_ksiag(conn, okres, _okres_obrotowy_miesiaca(conn, okres))
+            _problemy_ksiag(conn, okres, okres_obrotowy_miesiaca(conn, okres))
         )
 
     return problemy
@@ -1369,12 +1346,9 @@ def stan_miesiaca(
     rok = int(okres[:4])
     ksiegi_handlowe = _prowadzi_ksiegi(cfg)
     okres_obrotowy = (
-        _okres_obrotowy_miesiaca(conn, okres) if ksiegi_handlowe else None
+        okres_obrotowy_miesiaca(conn, okres) if ksiegi_handlowe else None
     )
-    if ksiegi_handlowe:
-        zamkniety = okres_obrotowy is not None and okres_obrotowy.status == "zamkniety"
-    else:
-        zamkniety = kpir_zamkniecie.czy_zamkniety(conn, okres)
+    zamkniety = czy_miesiac_zamkniety(cfg, conn, okres)
     poza_zakresem = okres < cfg.data_rozpoczecia.strftime("%Y-%m")
 
     problemy_1 = _problemy_dokumenty(cfg, conn, okres, rok)
@@ -1822,7 +1796,7 @@ def _zaliczka_cit_lub_powod(
     go po swojemu, więc miesiąc przecięty granicą okresów może tam
     jeszcze odpaść. Przepuszczenie tego wyjątku zabrałoby właścicielowi
     cały ekran wyliczeń za pytanie o jeden miesiąc."""
-    okres_obrotowy = _okres_obrotowy_miesiaca(conn, okres)
+    okres_obrotowy = okres_obrotowy_miesiaca(conn, okres)
     if okres_obrotowy is None:
         return None, (
             f"Miesiąc {okres} nie należy do żadnego okresu obrotowego — nie ma "
@@ -1856,7 +1830,7 @@ def _miesiace_zaliczek_lub_powod(
     Powód jest KRÓTKI, bo trafia do `ZobowiazanieDoZaplaty.nazwa` —
     długie zdanie z podstawą prawną stoi w `_zaliczka_cit_lub_powod`,
     które wypełnia kartę kroku"""
-    okres_obrotowy = _okres_obrotowy_miesiaca(conn, okres)
+    okres_obrotowy = okres_obrotowy_miesiaca(conn, okres)
     if okres_obrotowy is None:
         return (), "miesiąc poza okresami obrotowymi (`ksiegi okres otworz`)"
     try:
@@ -2884,7 +2858,7 @@ def _sciezka_zestawienia_ksiag(
     chcielibyśmy mieć"."""
     if eksport is None:
         return None
-    okres_obrotowy = _okres_obrotowy_miesiaca(conn, okres)
+    okres_obrotowy = okres_obrotowy_miesiaca(conn, okres)
     if okres_obrotowy is None:
         return None
     _, sciezka = uslugi_eksport.zestawienie_okresu_do_eksportu(
@@ -3128,7 +3102,7 @@ def podsumowanie_zamkniecia(
 
     ksiegi_handlowe = _prowadzi_ksiegi(cfg)
     okres_obrotowy = (
-        _okres_obrotowy_miesiaca(conn, okres) if ksiegi_handlowe else None
+        okres_obrotowy_miesiaca(conn, okres) if ksiegi_handlowe else None
     )
 
     conn.row_factory = sqlite3.Row

@@ -470,7 +470,7 @@ def _wystaw_z_awaria_po_wysylce(conn, cfg, monkeypatch) -> int:
 def test_awaria_po_wysylce_zostawia_fakture_wykrywalna(conn, cfg, monkeypatch):
     faktura_id = _wystaw_z_awaria_po_wysylce(conn, cfg, monkeypatch)
 
-    braki = uslugi_faktury.niezaksiegowane(conn)
+    braki = uslugi_faktury.niezaksiegowane(cfg, conn)
     assert [f.faktura_id for f in braki] == [faktura_id]
 
     f = braki[0]
@@ -491,7 +491,7 @@ def test_dokonczenie_ksiegowania_domyka_oba_braki(conn, cfg, monkeypatch, kontek
 
     assert wynik.kpir_wpis_id is not None
     assert wynik.rejestr_vat_id is not None
-    assert uslugi_faktury.niezaksiegowane(conn) == []
+    assert uslugi_faktury.niezaksiegowane(cfg, conn) == []
 
     conn.row_factory = sqlite3.Row
     wpis = conn.execute(
@@ -519,7 +519,7 @@ def test_dokonczenie_nie_dubluje_tego_co_juz_jest(conn, cfg, monkeypatch, kontek
             (faktura_id,),
         )
 
-    braki = uslugi_faktury.niezaksiegowane(conn)
+    braki = uslugi_faktury.niezaksiegowane(cfg, conn)
     assert len(braki) == 1
     assert braki[0].brak_kpir is False
     assert braki[0].brak_rejestru_vat is True
@@ -541,7 +541,7 @@ def test_dokonczenie_w_zamknietym_miesiacu_prowadzi_przez_storno(
     faktura_id = _wystaw_z_awaria_po_wysylce(conn, cfg, monkeypatch)
     kpir_zamkniecie.zamknij_miesiac(conn, "2026-08")
 
-    assert uslugi_faktury.niezaksiegowane(conn)[0].miesiac_zamkniety is True
+    assert uslugi_faktury.niezaksiegowane(cfg, conn)[0].miesiac_zamkniety is True
 
     with pytest.raises(uslugi_faktury.FakturyError) as e:
         uslugi_faktury.dokoncz_ksiegowanie(cfg, conn, faktura_id, kontekst=kontekst)
@@ -576,7 +576,7 @@ def test_faktura_zaksiegowana_normalnie_nie_trafia_na_liste(conn, cfg, kontekst)
             kontekst=kontekst,
         )
 
-    assert uslugi_faktury.niezaksiegowane(conn) == []
+    assert uslugi_faktury.niezaksiegowane(cfg, conn) == []
 
 def test_wystaw_i_zaksieguj_przenosi_rachunek_do_pdf_nie_tylko_do_wystaw(conn, cfg, kontekst):
     """`uslugi.faktury.wystaw_i_zaksieguj` woła `zbuduj_dane` PONOWNIE po

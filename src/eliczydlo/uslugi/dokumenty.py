@@ -58,7 +58,7 @@ from eliczydlo.core.kontekst import Kontekst
 from eliczydlo.core.transakcja import po_wycofaniu, transakcja
 from eliczydlo.dokumenty import model
 from eliczydlo.dokumenty.model import Dokument
-from eliczydlo.kpir import zamkniecie as kpir_zamkniecie
+from eliczydlo.uslugi.zamkniecie_okresu import czy_miesiac_zamkniety
 from eliczydlo.uslugi.wejscie import operacja
 
 
@@ -514,6 +514,7 @@ _ZAPIS_DATY = re.compile(r"\d{4}-\d{2}-\d{2}")
 
 
 def ustaw_date(
+    cfg: Konfiguracja,
     conn: sqlite3.Connection,
     dokument_id: int,
     *,
@@ -578,7 +579,7 @@ def ustaw_date(
             ("Obecna", dokument.data_dokumentu),
             ("Nowa", data_dokumentu),
         ):
-            if wartosc and kpir_zamkniecie.czy_zamkniety(conn, wartosc[:7]):
+            if wartosc and czy_miesiac_zamkniety(cfg, conn, wartosc[:7]):
                 raise DokumentyError(
                     f"{etykieta} data dokumentu #{dokument_id} ({wartosc}) należy "
                     f"do miesiąca {wartosc[:7]}, a ten jest już zamknięty. "

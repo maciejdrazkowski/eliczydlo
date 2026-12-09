@@ -44,7 +44,6 @@ from eliczydlo.dokumenty.model import Dokument
 from eliczydlo.jpk import dane as jpk_dane
 from eliczydlo.kpir import srodki_trwale as kpir_srodki_trwale
 from eliczydlo.kpir import stan as kpir_stan
-from eliczydlo.kpir import zamkniecie as kpir_zamkniecie
 from eliczydlo.kpir import zamkniecie_roku as kpir_zamkniecie_roku
 from eliczydlo.ksiegi import model as ksiegi_model
 from eliczydlo.podatki import (
@@ -73,6 +72,7 @@ from eliczydlo.uslugi import dokumenty as uslugi_dokumenty
 from eliczydlo.uslugi import faktury as uslugi_faktury
 from eliczydlo.uslugi import ksiegi_dokumenty as uslugi_ksiegi_dokumenty
 from eliczydlo.uslugi import kpir as uslugi_kpir
+from eliczydlo.uslugi import zamkniecie_okresu
 from eliczydlo.uslugi.wejscie import operacja
 from eliczydlo.zlozenia import model as zlozenia_model
 
@@ -2494,7 +2494,7 @@ def _pozycja_kompletnosc_dokumentow(
     faktury_bez_wpisu = (
         uslugi_ksiegi_dokumenty.niezaksiegowane_w_ksiegach(conn)
         if uslugi_ksiegi_dokumenty.prowadzi_ksiegi_handlowe(cfg)
-        else uslugi_faktury.niezaksiegowane(conn)
+        else uslugi_faktury.niezaksiegowane(cfg, conn)
     )
     dokumenty_lezace = uslugi_dokumenty.lezace_bez_ksiegowania(conn)
 
@@ -2523,6 +2523,7 @@ def _pozycja_kompletnosc_dokumentow(
 
 
 def _brama_rozliczenia_rocznego(
+    cfg: Konfiguracja,
     conn: sqlite3.Connection,
     rok: int,
     *,
@@ -2553,7 +2554,7 @@ def _brama_rozliczenia_rocznego(
             "roczne przygotowuje się po jego zakończeniu — wcześniej byłoby "
             "liczbą wyglądającą na wynik, a nim niebędącą."
         )
-    if not kpir_zamkniecie.czy_zamkniety(conn, f"{rok}-12"):
+    if not zamkniecie_okresu.czy_miesiac_zamkniety(cfg, conn, f"{rok}-12"):
         return (
             f"Dostępne po zaksięgowaniu wszystkich dokumentów za grudzień {rok} "
             "oraz zamknięciu miesiąca."
@@ -2566,7 +2567,7 @@ def _brama_rozliczenia_rocznego(
 
 
 def _brakujace_elementy(
-    conn: sqlite3.Connection, rok: int
+    cfg: Konfiguracja, conn: sqlite3.Connection, rok: int
 ) -> tuple[BrakujacyElement, ...]:
     """Karta „⚠ Brakujące elementy” listy kontrolnej roku — dwa elementy, każdy
     pokazywany wyłącznie wtedy, gdy naprawdę brakuje.
@@ -2583,7 +2584,7 @@ def _brakujace_elementy(
                 etykieta_akcji="Dodaj remanent końcowy",
             )
         )
-    if not kpir_zamkniecie.czy_zamkniety(conn, f"{rok}-12"):
+    if not zamkniecie_okresu.czy_miesiac_zamkniety(cfg, conn, f"{rok}-12"):
         brakujace.append(
             BrakujacyElement(
                 tytul="Dokumenty grudniowe",
@@ -2717,13 +2718,14 @@ def dane_rozliczenia_rocznego(
         dochod=dochod,
         pozycje=pozycje,
         brama=_brama_rozliczenia_rocznego(
+            cfg,
             conn,
             rok,
             dzis=dzis,
             rok_zamkniety=rok_zamkniety,
             suma_kontrolna=suma_kontrolna,
         ),
-        brakujace=_brakujace_elementy(conn, rok),
+        brakujace=_brakujace_elementy(cfg, conn, rok),
         zalaczniki=zalaczniki,
         rok_zamkniety=rok_zamkniety,
         suma_kontrolna=suma_kontrolna,

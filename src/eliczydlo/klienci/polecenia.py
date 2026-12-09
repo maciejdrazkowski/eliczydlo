@@ -150,6 +150,7 @@ from eliczydlo.uslugi import kpir as uslugi_kpir
 from eliczydlo.uslugi import ksiegi as uslugi_ksiegi
 from eliczydlo.uslugi import ksiegi_dokumenty as uslugi_ksiegi_dokumenty
 from eliczydlo.uslugi import kursy as uslugi_kursy
+from eliczydlo.uslugi import zamkniecie_okresu as uslugi_zamkniecie_okresu
 from eliczydlo.uslugi import prognoza_gotowki as uslugi_prognoza_gotowki
 from eliczydlo.uslugi import os_podatkow as uslugi_os_podatkow
 from eliczydlo.uslugi import podatki as uslugi_podatki
@@ -2213,7 +2214,7 @@ def ustaw_date_dokumentu(
     kontekst: Kontekst,
 ) -> None:
     uslugi_dokumenty.ustaw_date(
-        conn, dokument_id, data_dokumentu=data_dokumentu, kontekst=kontekst
+        cfg, conn, dokument_id, data_dokumentu=data_dokumentu, kontekst=kontekst
     )
 
 
@@ -3024,7 +3025,7 @@ def domknij_miesiac(
 class GotowoscRoku:
     """Widok „czy wolno zamknąć rok" złożony WYŁĄCZNIE z istniejących
     odczytów (`kpir.zamkniecie_roku.wartosc_remanentu`/`miesiace_roku`,
-    `kpir.model.czy_miesiac_zamkniety`) plus wynik dwóch bramek, które i
+    `uslugi.zamkniecie_okresu.czy_miesiac_zamkniety`) plus wynik dwóch bramek, które i
     tak zawoła `uslugi.kpir.zamknij_rok_i_eksportuj`
     (`kpir.zamkniecie_roku.waliduj_kompletnosc_roku` przez `zamknij_rok`,
     `uslugi.rozliczenie.waliduj_gotowosc_roku` bezpośrednio). Ten typ
@@ -3080,7 +3081,7 @@ def pobierz_gotowosc_roku(
     # osobno tutaj — inny adapter, inne wywołanie `miesiace_roku`.
     try:
         miesiace = tuple(
-            (okres, kpir_model.czy_miesiac_zamkniety(conn, okres))
+            (okres, uslugi_zamkniecie_okresu.czy_miesiac_zamkniety(cfg, conn, okres))
             for okres in kpir_zamkniecie_roku.miesiace_roku(conn, rok)
         )
     except KpirError:

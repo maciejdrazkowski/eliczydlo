@@ -378,7 +378,7 @@ def test_korekta_fv_2026_2_pierwsze_uzycie(cfg, conn, ksef, fv2, monkeypatch):
     assert odswiezenie.zapisano and odswiezenie.powod_odmowy is None
 
     # Faktura i korekta nie zostały na liście niezaksięgowanych.
-    assert uslugi_faktury.niezaksiegowane(conn) == []
+    assert uslugi_faktury.niezaksiegowane(cfg, conn) == []
 
 def test_jpk_v7m_z_korekta_przechodzi_xsd(cfg, conn, ksef, fv2):
     _koryguj(cfg, conn, ksef)
@@ -418,7 +418,7 @@ def test_dokonczenie_przerwanej_korekty_ksieguje_ja_jak_korekte(cfg, conn, ksef,
         _koryguj(cfg, conn, ksef)
     monkeypatch.undo()
 
-    [brak] = uslugi_faktury.niezaksiegowane(conn)
+    [brak] = uslugi_faktury.niezaksiegowane(cfg, conn)
     assert brak.numer == "FK/2026/1" and brak.brak_kpir and brak.brak_rejestru_vat
 
     wynik = uslugi_faktury.dokoncz_ksiegowanie(cfg, conn, brak.faktura_id, kontekst=kontekst_testowy("dokończ"))

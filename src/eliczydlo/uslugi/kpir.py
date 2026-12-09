@@ -34,6 +34,7 @@ from eliczydlo.kpir import zamkniecie_roku as kpir_zamkniecie_roku
 from eliczydlo.rejestr_vat import model as rv_model
 from eliczydlo.rejestr_vat.model import PrawoDoOdliczenia
 from eliczydlo.uslugi import rozliczenie as uslugi_rozliczenie
+from eliczydlo.uslugi import zamkniecie_okresu
 from eliczydlo.uslugi.eksport import eksportuj_po_zmianie
 from eliczydlo.uslugi.wejscie import operacja
 
@@ -769,12 +770,13 @@ def _liczba_wpisow_zamkniec_miesiaca(conn: sqlite3.Connection) -> dict[str, int 
 
 
 def _wiersz_miesiaca(
+    cfg: Konfiguracja,
     conn: sqlite3.Connection,
     okres: str,
     stan_miesiecy: dict[str, kpir_stan.StanMiesiaca],
     liczba_wpisow_wg_okresu: dict[str, int | None],
 ) -> WierszZamkniecia:
-    zamkniety = kpir_zamkniecie.czy_zamkniety(conn, okres)
+    zamkniety = zamkniecie_okresu.czy_miesiac_zamkniety(cfg, conn, okres)
     wiersz_db = conn.execute(
         "SELECT zamknieto_ts, suma_kontrolna_kpir, wersja_regul "
         "FROM zamkniecie_miesiaca WHERE okres = ?",
@@ -809,7 +811,7 @@ def dane_zamkniec(cfg: Konfiguracja, conn: sqlite3.Connection, rok: int) -> Dane
     Nic nie mutuje. Dotąd najbliższe były trzy osobne rzeczy, żadna
     niewystarczająca: `kpir.stan.stan_ksiegi`
     (miesiące tylko z wpisami, bez daty zamknięcia i pieczęci),
-    `kpir.zamkniecie.czy_zamkniety` (jedno `bool` na wywołanie),
+    `uslugi.zamkniecie_okresu.czy_miesiac_zamkniety` (jedno `bool` na wywołanie),
     `kpir.zamkniecie_roku.czy_rok_zamkniety` (jedno `bool`). Ta funkcja
     składa je razem z bezpośrednim odczytem kolumn `zamkniecie_miesiaca`/
     `zamkniecie_roku`, których żadna istniejąca funkcja nie odsłaniała
@@ -826,7 +828,9 @@ def dane_zamkniec(cfg: Konfiguracja, conn: sqlite3.Connection, rok: int) -> Dane
     else:
         start_miesiac = cfg.data_rozpoczecia.month if rok == cfg.data_rozpoczecia.year else 1
         miesiace = tuple(
-            _wiersz_miesiaca(conn, f"{rok}-{m:02d}", stan_miesiecy, liczba_wpisow_wg_okresu)
+            _wiersz_miesiaca(
+                cfg, conn, f"{rok}-{m:02d}", stan_miesiecy, liczba_wpisow_wg_okresu
+            )
             for m in range(start_miesiac, 13)
         )
 

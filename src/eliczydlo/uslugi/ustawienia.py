@@ -31,7 +31,7 @@ from eliczydlo.core import dziennik
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core.kontekst import Kontekst
 from eliczydlo.core.transakcja import transakcja
-from eliczydlo.kpir import zamkniecie as kpir_zamkniecie
+from eliczydlo.uslugi.zamkniecie_okresu import czy_miesiac_zamkniety
 from eliczydlo.podatki import urzedy as podatki_urzedy
 from eliczydlo.uslugi.wejscie import operacja
 
@@ -252,7 +252,7 @@ def zapisz_dane_firmy(
         ) from blad
 
     okres = obowiazuje_od.strftime("%Y-%m")
-    if kpir_zamkniecie.czy_zamkniety(conn, okres):
+    if czy_miesiac_zamkniety(cfg, conn, okres):
         raise UstawieniaError(
             f"Miesiąc {okres} jest już zamknięty — zmiana ustawień "
             f"obowiązująca od {obowiazuje_od.isoformat()} nie może cofać "
