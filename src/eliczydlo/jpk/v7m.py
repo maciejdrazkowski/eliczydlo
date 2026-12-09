@@ -432,6 +432,7 @@ def generuj(
     cfg: Konfiguracja,
     okres: str,
     *,
+    wykluczone_zakupy: frozenset[int] = frozenset(),
     data_wytworzenia: datetime | None = None,
 ) -> WynikGeneracji:
     """Orkiestracja pełnego łańcucha `jpk v7m --okres`: zbiera dane
@@ -456,7 +457,7 @@ def generuj(
     dysku XML z danymi, których w bazie nie ma — a przy powtórnym
     generowaniu poprzedni, poprawny plik byłby już nadpisany."""
     with transakcja(conn):
-        dane = jpk_dane.zbierz(conn, okres)
+        dane = jpk_dane.zbierz(conn, okres, wykluczone_zakupy=wykluczone_zakupy)
         wytworzenie = data_wytworzenia or zegar.teraz()
 
         rok_okresu, miesiac_okresu = int(okres[:4]), int(okres[5:7])

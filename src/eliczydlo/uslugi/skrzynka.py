@@ -85,10 +85,12 @@ import sqlite3
 from collections.abc import Callable
 from dataclasses import dataclass, replace
 from datetime import UTC, date, datetime, timedelta
+from decimal import Decimal
 from typing import Literal
 
 from eliczydlo.bledy import PodatkiError
 from eliczydlo.core.config import Konfiguracja
+from eliczydlo.core.kwoty import formatuj_kwote
 from eliczydlo.ksiegi import model as ksiegi_model
 from eliczydlo.kpir.stan import stan_ksiegi
 from eliczydlo.ksef.dosylka import (
@@ -1813,6 +1815,82 @@ def _pozycja_nieustalona(
     )
 
 
+def _pozycje_naliczonego_przed_utrata(
+    cfg: Konfiguracja, conn: sqlite3.Connection, rok: int
+) -> tuple[PozycjaSkrzynki, ...]:
+    """Zakupy z prawem do odliczenia, których VAT przypada na okres przed dniem utraty
+    zwolnienia. Nie wchodzą do P_48 ani do JPK (ta sama funkcja co P_48), więc
+    decyzja o ich odliczeniu należy do właściciela. Jedna pozycja na miesiąc."""
+    wiersze = uslugi_zwolnienie_vat.naliczony_przed_utrata(cfg, conn, rok)
+    pozycje: list[PozycjaSkrzynki] = []
+    for okres in sorted({w.okres for w in wiersze}):
+        grupa = [w for w in wiersze if w.okres == okres]
+        suma = sum((w.vat for w in grupa), Decimal("0"))
+        pozycje.append(
+            PozycjaSkrzynki(
+                identyfikator=f"vat-naliczony-przed-utrata:{okres}",
+                kategoria="Do decyzji",
+                waga="Wysoki",
+                tytul=f"Naliczony VAT {okres}: zakupy sprzed utraty zwolnienia poza P_48",
+                zdanie=(
+                    "Zakupy z wpływem przed dniem utraty zwolnienia z VAT ("
+                    f"{grupa[0].dzien_utraty.isoformat()}) nie wchodzą do P_48 ani do JPK: "
+                    "w ich okresie czynności były zwolnione, a prawo do odliczenia "
+                    "przysługuje tylko w zakresie czynności opodatkowanych (art. 86 ust. 1 "
+                    "ustawy o VAT). Wyłączone: "
+                    + "; ".join(w.zdanie() for w in grupa)
+                    + f". Razem {formatuj_kwote(suma)} zł."
+                ),
+                termin=None,
+                termin_tekst="",
+                zrodlo="VAT",
+                cel_nawigacji="VAT i JPK",
+                naprawa=(
+                    "Program nie wie, z czym związany jest zakup. Jeśli towar był "
+                    "niewykorzystany w dniu utraty i nabyty z zamiarem czynności "
+                    "opodatkowanych, odliczenie wymaga decyzji właściciela (art. 91 ust. 7 "
+                    "i 7d ustawy o VAT); program go nie dokonuje. Usługi zużyte przed utratą "
+                    "nie mają tej ścieżki."
+                ),
+            )
+        )
+    return tuple(pozycje)
+
+
+def _pozycje_zw_po_utracie(
+    cfg: Konfiguracja, conn: sqlite3.Connection, rok: int
+) -> tuple[PozycjaSkrzynki, ...]:
+    """Faktury z trybem zwolnienia z art. 113, na których sprzedaż wystawiono stawką
+    „zw” od dnia utraty zwolnienia (art. 113 ust. 5). Od tego dnia sprzedaż podlega VAT,
+    więc faktura wymaga korekty z VAT (art. 106j ust. 1 pkt 1). Program jej nie koryguje."""
+    wiersze = uslugi_zwolnienie_vat.zw_po_utracie(cfg, conn, rok)
+    if not wiersze:
+        return ()
+    return (
+        PozycjaSkrzynki(
+            identyfikator=f"vat-zw-po-utracie:{rok}",
+            kategoria="Do decyzji",
+            waga="Wysoki",
+            tytul=f"{len(wiersze)} faktur zw po utracie zwolnienia z VAT w {rok} r.",
+            zdanie=(
+                f"Zwolnienie z VAT straciło moc od {wiersze[0].dzien_utraty.isoformat()} "
+                "(art. 113 ust. 5 ustawy o VAT), a poniżej sprzedaż wystawiono stawką „zw”, "
+                "czyli bez VAT: "
+                + "; ".join(w.zdanie() for w in wiersze)
+                + ". Od tej czynności sprzedaż podlega VAT."
+            ),
+            termin=None,
+            termin_tekst="",
+            zrodlo="VAT",
+            cel_nawigacji="VAT i JPK",
+            naprawa=(
+                "Wystaw faktury korygujące z VAT do wymienionych faktur (art. 106j ust. 1 "
+                "pkt 1 ustawy o VAT). Program nie koryguje faktur automatycznie."
+            ),
+        ),
+    )
+
+
 def _pozycje_limitu_vat(
     cfg: Konfiguracja, conn: sqlite3.Connection, rok: int, dzisiaj: date
 ) -> tuple[PozycjaSkrzynki, ...]:
@@ -2694,6 +2772,8 @@ def skrzynka_pracy(
         ("Umowy i polisy", lambda: _pozycje_umow(cfg, conn, dzisiaj)),
         ("Stawki na nowy rok", lambda: _pozycje_stawek(cfg, dzisiaj)),
         ("Limit zwolnienia VAT", lambda: _pozycje_limitu_vat(cfg, conn, rok, dzisiaj)),
+        ("Naliczony VAT przed utratą", lambda: _pozycje_naliczonego_przed_utrata(cfg, conn, rok)),
+        ("Faktury zw po utracie", lambda: _pozycje_zw_po_utracie(cfg, conn, rok)),
         ("KSeF od 2027", lambda: _pozycje_zmian_ksef(conn, dzisiaj)),
         ("Biała lista", lambda: _pozycje_bialej_listy(conn)),
         ("Zapłaty zakupów", lambda: _pozycje_zaplat_zakupow(conn, dzisiaj)),

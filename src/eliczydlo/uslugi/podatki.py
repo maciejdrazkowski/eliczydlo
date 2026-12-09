@@ -74,6 +74,7 @@ from eliczydlo.uslugi import faktury as uslugi_faktury
 from eliczydlo.uslugi import ksiegi_dokumenty as uslugi_ksiegi_dokumenty
 from eliczydlo.uslugi import kpir as uslugi_kpir
 from eliczydlo.uslugi import zamkniecie_okresu
+from eliczydlo.uslugi import zwolnienie_vat as uslugi_zwolnienie_vat
 from eliczydlo.uslugi.wejscie import operacja
 from eliczydlo.zlozenia import model as zlozenia_model
 
@@ -1254,7 +1255,9 @@ def dane_platnosci(
                 f"poz. 1263). Mikrorachunek: {_INSTRUKCJA_MIKRORACHUNEK.format(nip=nip)}"
             )
     else:
-        kwota_vat = jpk_dane.zbierz(conn, okres).p_51_do_zaplaty
+        kwota_vat = jpk_dane.zbierz(
+            conn, okres, wykluczone_zakupy=uslugi_zwolnienie_vat.wykluczone_zakupy(cfg, conn, okres)
+        ).p_51_do_zaplaty
         symbol_vat = podatki_mikrorachunek.SYMBOL_VAT_MIESIECZNY
         instrukcja_vat = _INSTRUKCJA_MIKRORACHUNEK.format(nip=nip)
 

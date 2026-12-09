@@ -288,11 +288,21 @@ def _kod_kraju_tin_sprzedaz(rodzaj_id: str, kod_kraju: str) -> str | None:
     return prefiks_vat_ue(kod_kraju)
 
 
-def zbierz(conn: sqlite3.Connection, okres: str) -> DaneOkresuJPK:
+def zbierz(
+    conn: sqlite3.Connection,
+    okres: str,
+    *,
+    wykluczone_zakupy: frozenset[int] = frozenset(),
+) -> DaneOkresuJPK:
     """Zbiera wszystkie wiersze `rejestr_vat_sprzedaz`/`rejestr_vat_zakup`
     danego okresu ('YYYY-MM') i P_39 (nadwyżka z poprzedniej deklaracji —
     P_62 zapisany dla poprzedniego okresu w `jpk_v7m_deklaracja`, 0 gdy
-    brak wcześniejszej deklaracji)."""
+    brak wcześniejszej deklaracji).
+
+    `wykluczone_zakupy` to id `faktura_zakupu_id` zakupów, których VAT nie wchodzi
+    do P_48 ani do ewidencji (wyliczy je `uslugi.zwolnienie_vat.wykluczone_zakupy`
+    dla miesiąca utraty zwolnienia). Wywołania spoza warstwy usług bez utraty
+    zwolnienia zostawiają pusty zbiór."""
     conn.row_factory = sqlite3.Row
 
     # Kod kraju nabywcy i rodzaj identyfikatora są na fakturze, nie w rejestrze.
@@ -360,6 +370,7 @@ def zbierz(conn: sqlite3.Connection, okres: str) -> DaneOkresuJPK:
         (okres,),
     ).fetchall()
     zakup = []
+    wiersze_zakup = [w for w in wiersze_zakup if w["faktura_zakupu_id"] not in wykluczone_zakupy]
     for lp, w in enumerate(wiersze_zakup, start=1):
         kwoty = {k: _dec(w[k]) for k in _KOLUMNY_ZAKUP_K if w[k] is not None}
         zakup.append(
