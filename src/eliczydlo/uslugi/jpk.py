@@ -243,7 +243,8 @@ def _wymagaj_metody_kwartalnej(
             "ustawy o VAT, t.j. Dz.U. 2026 poz. 1263).\n"
             "CO UZUPEŁNIĆ: ekran kartoteki „Profile podatkowe” — dodaj profil "
             "czynnego podatnika VAT z częstotliwością JPK „kwartalna”, obejmujący "
-            f"ten okres, po czym wygeneruj JPK_V7K ponownie.",
+            f"ten okres, po czym wygeneruj JPK_V7K ponownie.\n"
+            + podatki_profil.ZDANIE_O_ZMIANIE_METODY,
             kod="jpk.v7k_brak_profilu",
         )
     if not metoda:
@@ -284,7 +285,8 @@ def _wymagaj_metody_miesiecznej(
             "ustawy o VAT, t.j. Dz.U. 2026 poz. 1263).\n"
             "CO UZUPEŁNIĆ: ekran kartoteki „Profile podatkowe” — dodaj profil "
             "czynnego podatnika VAT z częstotliwością JPK, obejmujący ten okres, "
-            "po czym wygeneruj JPK_V7M ponownie.",
+            "po czym wygeneruj JPK_V7M ponownie.\n"
+            + podatki_profil.ZDANIE_O_ZMIANIE_METODY,
             kod="jpk.v7m_brak_profilu",
         )
     if metoda:

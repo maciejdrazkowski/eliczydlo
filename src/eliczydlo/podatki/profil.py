@@ -400,9 +400,16 @@ def dni_okresu(okres: str, od_dzialalnosci: date) -> tuple[date, date]:
     tej pary rozjechałyby się przy pierwszej zmianie."""
     rok, miesiac = int(okres[:4]), int(okres[5:7])
     pierwszy = date(rok, miesiac, 1)
+    return max(pierwszy, od_dzialalnosci), _ostatni_dzien_okresu(okres)
+
+
+def _ostatni_dzien_okresu(okres: str) -> date:
+    """Ostatni dzień miesiąca `okres` ('RRRR-MM') — wspólny dla `dni_okresu`
+    i wczesnej gałęzi „okres przed działalnością” w `jpk_dotyczy_okresu`
+    oraz `jpk_kwartalny`, żeby obie liczyły go identycznie."""
+    rok, miesiac = int(okres[:4]), int(okres[5:7])
     rok_n, miesiac_n = (rok + 1, 1) if miesiac == 12 else (rok, miesiac + 1)
-    ostatni = date(rok_n, miesiac_n, 1) - timedelta(days=1)
-    return max(pierwszy, od_dzialalnosci), ostatni
+    return date(rok_n, miesiac_n, 1) - timedelta(days=1)
 
 
 #: Zdanie, które każde miejsce pokazuje, gdy VAT i JPK w okresie nie
@@ -413,6 +420,20 @@ TEKST_VAT_NIE_DOTYCZY = (
     "„niezarejestrowany”, więc nie ma wpłaty VAT ani deklaracji JPK."
 )
 
+#: Zdanie doklejane do komunikatów „metoda nieznana” (`None` z
+#: `jpk_kwartalny`): rozróżnia brak profilu od zmiany częstotliwości
+#: w miesiącu, żeby instrukcja „uzupełnij profil” nie kazała dopisywać
+#: profili tam, gdzie profil jest, a dni czynne mają różne częstotliwości
+#: (art. 99 ust. 3 ustawy o VAT: metoda zmienia się od pierwszego dnia
+#: kwartału). Jedno źródło tekstu jak `TEKST_VAT_NIE_DOTYCZY`.
+ZDANIE_O_ZMIANIE_METODY = (
+    "Gdy w tym miesiącu zmieniła się częstotliwość JPK, program celowo nie "
+    "wybiera metody: dni czynne mają wtedy różne częstotliwości, a metoda "
+    "zmienia się od pierwszego dnia kwartału (art. 99 ust. 3 ustawy o VAT) — "
+    "popraw wtedy datę obowiązowania profilu w kartoteki (ekran „Profile "
+    "podatkowe”)."
+)
+
 
 def jpk_dotyczy_okresu(
     conn: sqlite3.Connection, okres: str, od_dzialalnosci: date
@@ -420,9 +441,18 @@ def jpk_dotyczy_okresu(
     """Czy za `okres` obowiązuje JPK VAT (V7M albo V7K): `True`, gdy profil
     mówi „czynny” w którymkolwiek dniu okresu (rejestracja w trakcie miesiąca
     obejmuje cały miesiąc); `False`, gdy profil jest znany i nieczynny we
-    wszystkich dniach (zwolniony albo niezarejestrowany: VAT nie dotyczy);
+    wszystkich dniach (zwolniony albo niezarejestrowany: VAT nie dotyczy),
+    a także gdy CAŁY okres kończy się przed rozpoczęciem działalności —
+    podatnik jeszcze nie istniał, więc o jego stan nie pyta się w ogóle;
     `None`, gdy w którymś dniu profilu brak i żaden dzień nie jest czynny.
     Wołający NIE zamienia `None` na `False` (reguła twarda 5)."""
+    # Okres sprzed działalności trzeba odrzucić PRZED pytaniem o profile:
+    # `dni_okresu` przycina pierwszy dzień do `od_dzialalnosci`, więc bez tej
+    # gałęzi para dni się odwraca (pierwszy po ostatnim) i profil czynny
+    # zaczynający się PO okresie dawał tu „czynny”, czyli metodę za miesiąc,
+    # w którym podatnik jeszcze nie działał.
+    if _ostatni_dzien_okresu(okres) < od_dzialalnosci:
+        return False
     statusy: list[str | None] = []
     for dzien in dni_okresu(okres, od_dzialalnosci):
         try:
@@ -451,13 +481,22 @@ def jpk_kwartalny(
     - którykolwiek dzień nie ma profilu (program nie zgaduje),
     - żaden dzień nie jest czynny (wtedy wołający pyta najpierw
       `jpk_dotyczy_okresu`),
-    - dni czynne mają różne częstotliwości (zmiana w trakcie miesiąca).
+    - dni czynne mają różne częstotliwości (zmiana w trakcie miesiąca),
+    - cały okres kończy się przed rozpoczęciem działalności (podatnik
+      jeszcze nie istniał; `jpk_dotyczy_okresu` mówi wtedy `False`, więc
+      wołający zwykle w ogóle tu nie dociera).
     Wołający przy `None` ODMAWIA wyboru metody z komunikatem o tym, co
     uzupełnić. Nigdy nie zamienia `None` na ciche założenie miesięczne.
 
     Publiczna, bo tę samą wiedzę o metodzie podatnika pokazują ekran VAT
     i JPK, płatności, terminarz i zaległości: jedno miejsce decyduje, czy
     miesiąca dotyczy JPK_V7M, czy JPK_V7K."""
+    # Okres sprzed działalności: metody nie wolno wybrać, bo para dni
+    # z `dni_okresu` jest odwrócona (pierwszy przycięty do
+    # `od_dzialalnosci` wypada po ostatnim) i czytałaby częstotliwość
+    # z profilu sprzed okresu — to samo założenie, które `None` zamyka.
+    if _ostatni_dzien_okresu(okres) < od_dzialalnosci:
+        return None
     metody: set[str] = set()
     for dzien in dni_okresu(okres, od_dzialalnosci):
         try:

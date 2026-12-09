@@ -319,6 +319,46 @@ def test_v7m_generacja_odmawia_bez_metody_z_okresu(tmp_path, conn, kontekst):
     assert conn.execute("SELECT COUNT(*) FROM jpk_v7m_deklaracja").fetchone()[0] == 0
 
 
+def test_v7m_generacja_przy_zmianie_czestotliwosci_w_miesiacu_nazywa_przyczyne(
+    tmp_path, conn, kontekst
+):
+    """Kwartalna do 14.08, miesięczna od 15.08 (obie czynne): sierpień ma dni
+    obu metod, więc `jpk_kwartalny` daje `None` i generacja V7M odmawia. Komunikat
+    ma nazywać zmianę częstotliwości, nie tylko kaść „dodaj profil” — profil
+    czynny obejmuje cały okres, instrukcja „uzupełnij profil” byłaby fałszywa
+    (art. 99 ust. 3 ustawy o VAT: metoda zmienia się od pierwszego dnia kwartału).
+    Wiersze zakładam wprost: `zaplanuj_zmiane` odmawia zmiany metody poza
+    początkiem kwartału, a ten niespójny stan danych to właśnie przypadek,
+    który komunikat ma opisać."""
+    from eliczydlo.podatki import profil as podatki_profil
+
+    cfg = _cfg(tmp_path)
+    conn.execute("DELETE FROM profil_podatkowy")
+    conn.commit()
+    wspolne = dict(
+        forma_opodatkowania="liniowy",
+        status_vat="czynny",
+        kod_urzedu_skarbowego="0202",
+        nazwa_urzedu="Urząd Skarbowy w Bolesławcu",
+        adres_urzedu="ul. Testowa 1, 00-001 Warszawa",
+    )
+    podatki_profil.zapisz(
+        conn, obowiazuje_od=date(2026, 1, 1), obowiazuje_do=date(2026, 8, 14),
+        czestotliwosc_jpk="kwartalna", **wspolne,
+    )
+    podatki_profil.zapisz(
+        conn, obowiazuje_od=date(2026, 8, 15),
+        czestotliwosc_jpk="miesieczna", **wspolne,
+    )
+
+    with pytest.raises(VatJpkError) as info:
+        uslugi_jpk.generuj_v7m(cfg, conn, "2026-08", kontekst=kontekst)
+
+    assert info.value.kod == "jpk.v7m_brak_profilu"
+    assert "zmieniła się częstotliwość JPK" in str(info.value)
+    assert conn.execute("SELECT COUNT(*) FROM jpk_v7m_deklaracja").fetchone()[0] == 0
+
+
 def test_v7k_metoda_miesieczna_odmawia_bez_wiersza_proby(tmp_path, conn, kontekst):
     cfg = _cfg(tmp_path)
     _profil_v7k(conn, czestotliwosc="miesieczna")

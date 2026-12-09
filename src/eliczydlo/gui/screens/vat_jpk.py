@@ -122,7 +122,8 @@ _BRAK_METODY_HTML = (
     "częstotliwością (miesięczna albo kwartalna, art. 99 ust. 2 i 3 ustawy "
     "o VAT, Dz.U. 2026 poz. 1263). Generowanie, podgląd i wysyłka JPK są "
     "wyłączone. CO UZUPEŁNIĆ: ekran kartoteki „Profile podatkowe” — dodaj "
-    "profil czynnego podatnika obejmujący ten okres."
+    "profil czynnego podatnika obejmujący ten okres. "
+    + podatki_profil.ZDANIE_O_ZMIANIE_METODY
 )
 
 #: Dodatek na etykietę statusu VAT, gdy profil mówi zwolniony albo

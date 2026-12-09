@@ -462,7 +462,8 @@ def zaleglosci(
                     "JPK_V7M: żaden profil podatkowy obejmujący cały okres nie "
                     "mówi „czynny” — program nie może wybrać metody JPK (miesięczna "
                     "albo kwartalna, art. 99 ust. 2 i 3 ustawy o VAT). Uzupełnij "
-                    "profil w kartoteki (ekran „Profile podatkowe”) i sprawdź ponownie",
+                    "profil w kartoteki (ekran „Profile podatkowe”) i sprawdź "
+                    "ponownie. " + podatki_profil.ZDANIE_O_ZMIANIE_METODY,
                 )
             )
             continue

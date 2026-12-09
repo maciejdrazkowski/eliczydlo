@@ -113,7 +113,8 @@ def _blad_wysylki_v7k(stan: str) -> str:
 
 _BRAK_METODY_WYSYLKI = (
     "Metoda rozliczenia VAT nieznana (brak profilu obejmującego cały okres) — "
-    "wysyłka JPK jest wyłączona. Uzupełnij profil na ekranie kartoteki „Profile podatkowe”."
+    "wysyłka JPK jest wyłączona. Uzupełnij profil na ekranie kartoteki "
+    "„Profile podatkowe”. " + podatki_profil.ZDANIE_O_ZMIANIE_METODY
 )
 
 

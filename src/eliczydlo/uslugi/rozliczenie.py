@@ -1924,7 +1924,7 @@ def _kwoty_vat_wg_metody(
                 f"Brak profilu podatkowego obejmującego cały okres {okres} — program "
                 "nie może rozstrzygnąć metody (miesięczna albo kwartalna, art. 99 "
                 "ust. 2 i 3 ustawy o VAT). Uzupełnij profil w kartoteki (ekran "
-                "„Profile podatkowe”)."
+                "„Profile podatkowe”). " + podatki_profil.ZDANIE_O_ZMIANIE_METODY
             ),
         )
     if metoda:
@@ -2327,7 +2327,7 @@ def _pozycja_jpk(
                 f"Brak profilu podatkowego obejmującego cały okres {okres} — program "
                 "nie może rozstrzygnąć metody (miesięczna albo kwartalna, art. 99 "
                 "ust. 2 i 3 ustawy o VAT). Uzupełnij profil w kartoteki (ekran "
-                "„Profile podatkowe”)."
+                "„Profile podatkowe”). " + podatki_profil.ZDANIE_O_ZMIANIE_METODY
             ),
         )
     return _pozycja_jpk_vat(conn, okres, kwartalna=metoda)

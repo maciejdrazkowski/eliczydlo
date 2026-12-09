@@ -330,6 +330,23 @@ def test_jpk_kwartalny_dzien_nieczynny_nie_dokleda_metody(conn):
 
     assert profil.jpk_kwartalny(conn, "2026-08", _OD_DZIALALNOSCI) is True
 
+
+def test_okres_przed_dzialalnoscia_vat_nie_dotyczy_a_metody_nie_ma(conn):
+    """Okres całkiem przed rozpoczęciem działalności (od 15.08): lipiec
+    kończy się 31.07, więc podatnik jeszcze nie istniał —
+    `jpk_dotyczy_okresu` daje `False` (VAT nie dotyczy), a `jpk_kwartalny`
+    `None`. `dni_okresu` przycina pierwszy dzień do od_działalności, więc
+    bez tej gałęzi para dni się odwraca (pierwszy po ostatnim) i czynny
+    profil od 15.08 dawał dla lipca „czynny”, czyli metodę sprzed
+    działalności. Miesiąc rejestracji obejmuje cały miesiąc (True)."""
+    _zapisz(conn, obowiazuje_od=date(2026, 8, 15), status_vat="czynny",
+            czestotliwosc_jpk="kwartalna")
+
+    assert profil.jpk_dotyczy_okresu(conn, "2026-08", date(2026, 8, 15)) is True
+    assert profil.jpk_dotyczy_okresu(conn, "2026-07", date(2026, 8, 15)) is False
+    assert profil.jpk_dotyczy_okresu(conn, "2026-06", date(2026, 8, 15)) is False
+    assert profil.jpk_kwartalny(conn, "2026-07", date(2026, 8, 15)) is None
+
 # --- czynny_w_okresie: granice okresu, pierwszy i ostatni dzień włącznie ---
 
 
