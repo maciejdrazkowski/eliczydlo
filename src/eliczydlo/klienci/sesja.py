@@ -193,20 +193,24 @@ def otworz_baze_do_odczytu(cfg: Konfiguracja) -> sqlite3.Connection:
             "zakłada `eliczydlo serwis migruj`.",
             kod="baza.baza_nieprzygotowana",
         )
-    conn = sqlite3.connect(
-        f"{sciezka.resolve().as_uri()}?mode=ro", uri=True, isolation_level=None
-    )
+    try:
+        conn = sqlite3.connect(
+            f"{sciezka.resolve().as_uri()}?mode=ro", uri=True, isolation_level=None
+        )
+    except (sqlite3.Error, ValueError) as exc:
+        # Ścieżka sieciowa (UNC) daje w URI autorytet spoza `localhost`, którego
+        # SQLite na Windows może nie przyjąć (nieprzetestowane na Windows). Błąd
+        # połączenia ma własny kod, nie ogólny wyjątek.
+        raise BazaError(
+            "Nie da się otworzyć pliku bazy do odczytu. Serwer MCP czyta bazę "
+            "tylko z dysku lokalnego tego komputera, bez ścieżek sieciowych (UNC).\n"
+            "CO ZROBIĆ: wskaż bazę na dysku lokalnym w [sciezki] baza_danych w config.toml.",
+            kod="baza.nieczytelna",
+        ) from exc
     try:
         conn.execute("PRAGMA query_only = 1")
         conn.execute(f"PRAGMA busy_timeout = {int(db.DOMYSLNY_BUSY_TIMEOUT_MS)}")
-        try:
-            oczekujace = db.oczekujace_migracje(conn)
-        except sqlite3.DatabaseError as exc:
-            raise BazaError(
-                "Plik bazy nie jest bazą programu albo nie da się go odczytać.\n"
-                "CO ZROBIĆ: sprawdź [sciezki] baza_danych w config.toml.",
-                kod="baza.nieczytelna",
-            ) from exc
+        oczekujace = db.oczekujace_migracje(conn)
         if oczekujace:
             raise BazaError(
                 f"Baza czeka na {len(oczekujace)} migracji ({', '.join(oczekujace)}). "
@@ -216,6 +220,14 @@ def otworz_baze_do_odczytu(cfg: Konfiguracja) -> sqlite3.Connection:
                 kod="baza.baza_nieprzygotowana",
             )
         db.zapewnij_baze_nie_wyprzedzila_programu(conn)
+    except sqlite3.DatabaseError as exc:
+        # Plik, który nie jest bazą (albo uszkodzony), wychodzi przy pierwszym zapytaniu.
+        conn.close()
+        raise BazaError(
+            "Plik bazy nie jest bazą programu albo nie da się go odczytać.\n"
+            "CO ZROBIĆ: sprawdź [sciezki] baza_danych w config.toml.",
+            kod="baza.nieczytelna",
+        ) from exc
     except BaseException:
         conn.close()
         raise

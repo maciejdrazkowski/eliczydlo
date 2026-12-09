@@ -37,11 +37,13 @@ from __future__ import annotations
 import json
 import re
 import sys
+import tempfile
 import traceback
+from collections.abc import Sequence
 from dataclasses import dataclass, fields, is_dataclass
 from datetime import date, datetime
 from decimal import Decimal
-from pathlib import PurePath
+from pathlib import Path, PurePath
 from typing import Any
 
 from eliczydlo.bledy import BladProgramuError, KonfiguracjaError, NieprawidloweDaneError
@@ -300,20 +302,58 @@ def _nazwa_pliku(sciezka: str) -> str:
     return re.split(r"[\\/]", sciezka)[-1]
 
 
-#: Ścieżka w tekście komunikatu: `/katalog/...` albo `C:\katalog\...`, zaczynająca
-#: się na początku tekstu, po spacji albo nawiasie. Numer `FV/2026/1` nie jest
-#: ścieżką, bo ukośnik stoi przy literze albo cyfrze.
-_SCIEZKA_W_TEKSCIE = re.compile(r"(?<![\w/])(?:[A-Za-z]:)?[\\/][^\s'\"“”„,;()\[\]]+")
+_SLOWO = r"[^\\/\s'\"“”„,;()\[\]]+"
+
+#: Ścieżka w tekście komunikatu, gdy nie da się jej rozpoznać po korzeniu z configu:
+#: `/katalog/...`, `C:\katalog\...`, `\\serwer\udział\...`, `.\...`, `./...`, `~/...`.
+#: Segment katalogu może mieć dwa słowa (`Jan Kowalski` w `C:\Users\Jan Kowalski\...`,
+#: nazwa konta Windows), ostatni segment nie ma spacji, więc zdanie po ścieżce zostaje.
+#: Numer `FV/2026/1` nie jest ścieżką: ukośnik stoi przy literze albo cyfrze.
+_SCIEZKA_W_TEKSCIE = re.compile(
+    r"(?<![\w/\\.~])(?:[A-Za-z]:|\.{1,2}|~)?[\\/]+"
+    rf"(?:{_SLOWO}(?: {_SLOWO})?[\\/]+)*{_SLOWO}"
+)
 
 
-def _bez_sciezek(tekst: str) -> str:
+def _korzenie(cfg: Konfiguracja) -> list[str]:
+    """Ścieżki, które program zna z configu, katalogu domowego i tymczasowego,
+    w zapisie systemowym i z `/`, najdłuższe pierwsze. Zamienia się je na
+    znacznik PRZED regułą kształtu: tylko one wiernie niosą spacje (nazwa konta
+    w `C:\\Users\\Jan Kowalski`), a z samego kształtu nie widać, gdzie taka
+    ścieżka się kończy."""
+    kandydaci: list[Path] = [cfg.katalog_glowny, Path.home(), Path(tempfile.gettempdir())]
+    if cfg.sciezka_config is not None:
+        kandydaci.append(cfg.sciezka_config)
+    for klucz, wartosc in cfg.dane_surowe.get("sciezki", {}).items():
+        if isinstance(wartosc, str):
+            kandydaci.append(cfg.sciezka(klucz))
+    korzenie: set[str] = set()
+    for kandydat in kandydaci:
+        bezwzgledna = kandydat.resolve()
+        if bezwzgledna.parent == bezwzgledna:
+            # Korzeń dysku albo `/`: zamieniłby cały tekst komunikatu.
+            continue
+        korzenie.update({str(bezwzgledna), bezwzgledna.as_posix()})
+    return sorted(korzenie, key=len, reverse=True)
+
+
+def _bez_sciezek(tekst: str, korzenie: Sequence[str] = ()) -> str:
+    """Najpierw znane korzenie razem z ogonem ścieżki, potem reguła kształtu jako
+    druga siatka. Korzeń kończy się na granicy nazwy, więc `/tmp` nie zjada
+    `/tmpfoo`."""
+    if korzenie:
+        alternatywy = "|".join(re.escape(korzen) for korzen in korzenie)
+        korzen_re = re.compile(
+            rf"(?:{alternatywy})(?!\w)(?:[\\/][^\s'\"“”„,;()\[\]]*)?"
+        )
+        tekst = korzen_re.sub("<ścieżka>", tekst)
     return _SCIEZKA_W_TEKSCIE.sub("<ścieżka>", tekst)
 
 
-def _komunikat_odmowy(odmowa: BladProgramuError) -> str:
+def _komunikat_odmowy(odmowa: BladProgramuError, korzenie: Sequence[str] = ()) -> str:
     """Odmowa domenowa dla klienta MCP: kod i treść bez ścieżek. Treść
     z pełnymi ścieżkami zostaje w programie."""
-    return f"{odmowa.kod or 'bez kodu'}: {_bez_sciezek(str(odmowa))}"
+    return f"{odmowa.kod or 'bez kodu'}: {_bez_sciezek(str(odmowa), korzenie)}"
 
 
 async def _odczyt_dla_klienta(
@@ -330,7 +370,7 @@ async def _odczyt_dla_klienta(
     try:
         return await to_thread.run_sync(_wykonaj_narzedzie, cfg, nazwa, argumenty)
     except BladProgramuError as odmowa:
-        raise ValueError(_komunikat_odmowy(odmowa)) from None
+        raise ValueError(_komunikat_odmowy(odmowa, _korzenie(cfg))) from None
     except Exception:
         traceback.print_exc(file=sys.stderr)
         raise RuntimeError(
@@ -360,6 +400,14 @@ def _wykonaj_narzedzie(
     return json.dumps(_do_json(wynik), ensure_ascii=False)
 
 
+def _brak_pakietu_mcp(blad: ImportError) -> bool:
+    """Prawda, gdy brakuje samego pakietu `mcp` (albo jego podmodułu). Zainstalowany
+    pakiet z błędem w środku (zepsuta instalacja, nie ta wersja) to inny komunikat."""
+    if not isinstance(blad, ModuleNotFoundError):
+        return False
+    return blad.name == "mcp" or (blad.name or "").startswith("mcp.")
+
+
 def uruchom(sciezka_config: str | None = None) -> int:
     """`eliczydlo mcp`: pętla protokołu MCP na stdio, do zamknięcia łącza
     przez klienta. Zwraca kod wyjścia procesu.
@@ -372,13 +420,20 @@ def uruchom(sciezka_config: str | None = None) -> int:
         import mcp.types as typy
         from mcp.server.lowlevel import Server as SerwerMcp
         from mcp.server.stdio import stdio_server
-    except ImportError:
-        print(
-            "BŁĄD: serwer MCP wymaga pakietu `mcp` (oficjalny SDK protokołu). "
-            "Z katalogu src zainstaluj dodatek: pip install -e \".[mcp]\" "
-            "(opis w docs/MCP-ODCZYT.md).",
-            file=sys.stderr,
-        )
+    except ImportError as blad:
+        if _brak_pakietu_mcp(blad):
+            print(
+                "BŁĄD: serwer MCP wymaga pakietu `mcp` (oficjalny SDK protokołu). "
+                "Z katalogu src zainstaluj dodatek: pip install -e \".[mcp]\" "
+                "(opis w docs/MCP-ODCZYT.md).",
+                file=sys.stderr,
+            )
+        else:
+            print(
+                "BŁĄD: pakiet `mcp` jest zainstalowany, ale nie daje się z niego wczytać "
+                f"({blad}). Zainstaluj go ponownie: pip install --force-reinstall \"mcp>=1.30.0,<2\".",
+                file=sys.stderr,
+            )
         return 1
     try:
         cfg = core_config.wczytaj(sciezka_config=sciezka_config)

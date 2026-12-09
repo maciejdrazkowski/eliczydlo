@@ -88,6 +88,14 @@ jobs:
         run: |
           python -m pip install -r requirements-gui.lock
           python -m pip install "pyinstaller==$env:PYINSTALLER_WERSJA" "pyinstaller-hooks-contrib==$env:PYINSTALLER_HOOKS_WERSJA"
+          # Serwer MCP (`eliczydlo mcp`) ma pakiet `mcp` w tej samej wersji co testy
+          # (`tests.yml`). Pakiety, do których mcp sięga, dostają wersje z zamka sieci
+          # (`requirements-web.lock`), bez jego linii `-r`, żeby program miał te samą treść
+          # co testowane środowisko.
+          $ograniczenia = Join-Path $env:RUNNER_TEMP 'ograniczenia-mcp.txt'
+          Get-Content requirements-web.lock | Where-Object { $_ -notmatch '^\s*-' } | Set-Content -Path $ograniczenia -Encoding utf8
+          python -m pip install -c $ograniczenia "mcp==1.30.0"
+          if ($LASTEXITCODE -ne 0) { throw "pip install mcp: kod $LASTEXITCODE" }
 
       - name: Wersja programu
         id: wersja
@@ -124,6 +132,61 @@ jobs:
         run: |
           & "../build/dist/$env:PAKIET_KATALOG/$env:PAKIET_CLI.exe" --help
           if ($LASTEXITCODE -ne 0) { throw "--help: kod $LASTEXITCODE" }
+
+      - name: Serwer MCP w zbudowanym programie (pakiet mcp w dist)
+        run: |
+          $exe = (Resolve-Path "../build/dist/$env:PAKIET_KATALOG/$env:PAKIET_CLI.exe").Path
+          & $exe mcp --help
+          if ($LASTEXITCODE -ne 0) { throw "mcp --help: kod $LASTEXITCODE" }
+          # Klient jak prawdziwy host MCP: wysyła initialize, czeka na odpowiedź, dopiero
+          # potem wysyła tools/list i zamyka wejście po odpowiedzi na nie. Zamknięcie wejścia
+          # zaraz po wysłaniu wszystkiego kasuje odpowiedzi w SDK (mcp 1.30 zamyka strumień
+          # zapisu przy EOF), więc taki test byłby fałszywie czerwony. Serwer kończy się kodem 0,
+          # gdy pakiet `mcp` się wczytał i protokół działa; bez pakietu wraca kodem 1.
+          # Konfiguracja jest minimalna: lista narzędzi jej nie czyta.
+          $katalog = Join-Path $env:RUNNER_TEMP 'mcp-start'
+          New-Item -ItemType Directory -Force -Path $katalog | Out-Null
+          $config = Join-Path $katalog 'config.toml'
+          Set-Content -Path $config -Value '[firma]', 'nip = "1122003017"' -Encoding utf8
+          $psi = [System.Diagnostics.ProcessStartInfo]::new()
+          $psi.FileName = $exe
+          $psi.Arguments = "--config `"$config`" mcp"
+          $psi.UseShellExecute = $false
+          $psi.RedirectStandardInput = $true
+          $psi.RedirectStandardOutput = $true
+          $psi.RedirectStandardError = $true
+          $utf8bez_bom = [System.Text.UTF8Encoding]::new($false)
+          $psi.StandardInputEncoding = $utf8bez_bom
+          $psi.StandardOutputEncoding = $utf8bez_bom
+          $psi.StandardErrorEncoding = $utf8bez_bom
+          $p = [System.Diagnostics.Process]::Start($psi)
+          $p.StandardInput.NewLine = "`n"
+          $bledy = $p.StandardError.ReadToEndAsync()
+          function Odczytaj-Linie($proces) {
+            $zadanie = $proces.StandardOutput.ReadLineAsync()
+            if (-not $zadanie.Wait(30000)) { $proces.Kill(); throw 'serwer MCP nie odpowiedział w 30 s' }
+            if ($null -eq $zadanie.Result) { throw "serwer MCP zamknął wyjście bez odpowiedzi (kod $($proces.ExitCode))" }
+            return $zadanie.Result
+          }
+          $p.StandardInput.WriteLine('{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"ci","version":"0"}}}')
+          $p.StandardInput.Flush()
+          $init = Odczytaj-Linie $p
+          if ($init -notmatch '"id"\s*:\s*1\b') { $p.Kill(); throw "initialize bez odpowiedzi id 1: $init" }
+          $p.StandardInput.WriteLine('{"jsonrpc":"2.0","method":"notifications/initialized"}')
+          $p.StandardInput.WriteLine('{"jsonrpc":"2.0","id":2,"method":"tools/list"}')
+          $p.StandardInput.Flush()
+          $lista = $null
+          while ($null -eq $lista) {
+            $linia = Odczytaj-Linie $p
+            if ($linia -match '"id"\s*:\s*2\b') { $lista = $linia }
+          }
+          if ($lista -notmatch '"name"\s*:\s*"pulpit"') { $p.Kill(); throw "tools/list bez narzędzia pulpit: $lista" }
+          $p.StandardInput.Close()
+          if (-not $p.WaitForExit(30000)) { $p.Kill(); throw 'serwer MCP nie zakończył się po zamknięciu wejścia' }
+          $bledy.Wait() | Out-Null
+          if ($bledy.Result) { Write-Host $bledy.Result }
+          if ($p.ExitCode -ne 0) { throw "eliczydlo mcp (tools/list): kod $($p.ExitCode)" }
+          Write-Host "OK: serwer MCP w programie zwraca listę narzędzi"
 
       - name: Licencje zależności do katalogu programu (pip-licenses)
         run: |
