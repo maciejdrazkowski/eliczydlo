@@ -152,6 +152,7 @@ from eliczydlo.podatki import pit36l_roczny
 from eliczydlo.podatki import skladka_roczna
 from eliczydlo.podatki.cit import RODZAJE_ROZNIC
 from eliczydlo.podatki import danina_solidarnosciowa
+from eliczydlo.podatki import wplaty as podatki_wplaty
 from eliczydlo.podatki.danina_solidarnosciowa import DaninaSolidarnosciowa
 from eliczydlo.podatki.pit36l_roczny import DaneRoczneP36L
 from eliczydlo.podatki.rejestr_regul import Regula
@@ -5910,6 +5911,70 @@ def odnotuj_zlozenie_dra_kedu(
         plik_zlozony=uslugi_zus.sciezka_pliku(cfg, okres),
         oczekiwany_sha256=oczekiwany_sha256,
     )
+
+
+# --- DRA i RCA płatnika z osobami zgłoszonymi (KEDU 5.7: ZUSDRA + ZUSRCA) ---
+
+#: Rodzaj zobowiązania kroku 6 dla składek płatnika (rachunek składkowy ZUS): to
+#: przekazuje okno i strona do `zapisz_kod_qr_przelewu`, bez własnej stałej.
+RODZAJ_QR_SKLADEK_PLATNIKA = podatki_wplaty.RODZAJ_SKLADKI_ZUS_PLATNIKA
+
+
+def wymog_dra_rca_platnika(
+    cfg: Konfiguracja, conn: sqlite3.Connection, okres: str, *, kontekst: Kontekst
+) -> uslugi_zus.WymogDraRca:
+    """Czy za `okres` płatnik składa DRA i RCA. `zdanie` (tekst z usługi) idzie na
+    okno i stronę bez przeróbki; przy braku osób zgłoszonych podaje powód. Odczyt."""
+    return uslugi_zus.wymog_dra_rca(conn, okres)
+
+
+def zapisz_dra_rca_kedu(
+    cfg: Konfiguracja, conn: sqlite3.Connection, okres: str, *, kontekst: Kontekst
+) -> uslugi_zus.PlikDraRcaKedu:
+    """Plik KEDU 5.7 płatnika z osobami zgłoszonymi za `okres`: ta sama funkcja co CLI
+    `zus dra-rca-kedu --okres`. Zapisuje plik w `20_BIEZACE/<rok>/zus/`, waliduje XSD
+    i niczego nie wysyła. Odmowa (brak osób, brak zatwierdzonej listy, zła stopa)
+    wychodzi wyjątkiem bez pliku."""
+    return uslugi_zus.dra_rca_kedu_platnika(cfg, conn, okres, dzis=date.today())
+
+
+def wydruk_kontrolny_dra_rca_kedu(wynik: uslugi_zus.PlikDraRcaKedu) -> str:
+    """Wydruk kontrolny pliku z `zapisz_dra_rca_kedu` (sumy IV.37, VI.07, VII.03, IX.02,
+    ścieżka, SHA-256). Bez PESEL-u i nazwisk: idzie na ekran, do okna i na stronę."""
+    return uslugi_zus.opis_wyniku_platnika(wynik)
+
+
+def odnotuj_zlozenie_dra_rca_kedu(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    okres: str,
+    *,
+    kontekst: Kontekst,
+    zlozono: str,
+    identyfikator: str | None,
+    oczekiwany_sha256: str,
+) -> int:
+    """Wpis w rejestrze złożeń za `okres` dla pliku DRA płatnika zaimportowanego do
+    ePłatnika. Ten sam kanał i rodzaj co owner DRA (`ZUS DRA`), więc terminarz widzi
+    złożenie. Program liczy SHA-256 z pliku na dysku; inny plik to odmowa bez wpisu."""
+    return uslugi_zlozenia.odnotuj(
+        conn,
+        kontekst=kontekst,
+        kanal=uslugi_zus.KANAL_ZLOZENIA,
+        rodzaj=uslugi_zus.RODZAJ_ZLOZENIA,
+        zlozono=zlozono,
+        status="wyslane",
+        zrodlo="recznie",
+        okres=okres,
+        identyfikator=identyfikator,
+        plik_zlozony=uslugi_zus.sciezka_pliku_platnika(cfg, okres),
+        oczekiwany_sha256=oczekiwany_sha256,
+    )
+
+
+def wydruk_kod_qr_przelewu(wynik: uslugi_przelew_qr.KodPrzelewu) -> str:
+    """Tekst pod kodem QR (`uslugi.przelew_qr.opis_wyniku`): ten sam co CLI."""
+    return uslugi_przelew_qr.opis_wyniku(wynik)
 
 
 # --- VAT-UE i VAT-UEK (art. 100-101 ustawy o VAT) ---

@@ -82,6 +82,7 @@ from eliczydlo.gui.dialogi_edeklaracje import (
     opis_wyniku,
 )
 from eliczydlo.gui.dialogi_dra_kedu import PanelDraKedu
+from eliczydlo.gui.dialogi_dra_rca import PanelDraRcaPlatnika
 from eliczydlo.gui.dialogi_pit36l_xml import PanelXmlPit36l
 from eliczydlo.gui.pliki_zdalne import PanelPlikowSerwera, opis_pliku
 from eliczydlo.gui.powloka import (
@@ -530,6 +531,9 @@ class EkranPodatki(QWidget):
         # --- plik DRA w KEDU 5.7 (panel w osobnym module) ---
         self.panel_dra_kedu = PanelDraKedu(cfg, watek)
         uklad.addWidget(self.panel_dra_kedu)
+        # --- DRA i RCA płatnika z osobami zgłoszonymi, obok DRA właściciela ---
+        self.panel_dra_rca = PanelDraRcaPlatnika(cfg, watek)
+        uklad.addWidget(self.panel_dra_rca)
 
         # --- PIT-36L roczny ---
 

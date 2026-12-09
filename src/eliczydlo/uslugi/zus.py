@@ -368,6 +368,38 @@ def sciezka_pliku_platnika(cfg: Konfiguracja, okres: str) -> Path:
 
 
 @dataclass(frozen=True)
+class WymogDraRca:
+    """Predykat DRA płatnika z osobami zgłoszonymi za `okres`. `zdanie` to tekst
+    dla okna, strony i CLI; przy braku osób mówi, dlaczego DRA nie jest wymagana."""
+
+    okres: str
+    wymagana: bool
+    zdanie: str
+
+
+def wymog_dra_rca(conn: sqlite3.Connection, okres: str) -> WymogDraRca:
+    """Wymagana DRA z osobami zgłoszonymi, gdy umowa z kodem tytułu nachodzi na
+    `okres` (`place_kartoteka.czy_platnik_skladek`, ta sama reguła, którą `dra_kedu`
+    odmawia przy osobach). Bez takiej umowy nie ma kogo zgłaszać: nieodpłatne
+    powołanie i właściciel JDG bez pracowników nie liczą się w RCA."""
+    kedu.sprawdz_okres(okres)
+    if place_kartoteka.czy_platnik_skladek(conn, okres):
+        return WymogDraRca(
+            okres=okres,
+            wymagana=True,
+            zdanie=f"DRA i RCA płatnika za {okres} jest wymagana: w tym miesiącu płatnik ma osoby zgłoszone.",
+        )
+    return WymogDraRca(
+        okres=okres,
+        wymagana=False,
+        zdanie=(
+            f"DRA i RCA płatnika za {okres} nie jest wymagana: brak osób zgłoszonych, "
+            "bo żadna umowa z kodem tytułu nie obejmuje tego miesiąca."
+        ),
+    )
+
+
+@dataclass(frozen=True)
 class PlikDraRcaKedu:
     """Wynik `dra_rca_kedu_platnika`: zapisany plik, jego SHA-256 i sumy z
     bloków DRA. Bez PESEL-u i nazwisk: wynik idzie na ekran."""
@@ -664,6 +696,11 @@ def dra_rca_kedu_platnika(
     kedu.sprawdz_okres(okres)
     sciezka = sciezka_pliku_platnika(cfg, okres)
     try:
+        # Przed listami: spółka albo JDG bez osób zgłoszonych nie ma czego składać,
+        # a odmowa ma powód z predykatu, nie „brak listy”.
+        wymog = wymog_dra_rca(conn, okres)
+        if not wymog.wymagana:
+            raise NieprawidloweDaneError(wymog.zdanie, kod="zus.dra_rca_brak_osob")
         dane = _dane_platnika(cfg, conn, okres, dzis)
         xml = kedu_platnika.buduj_xml(dane, katalog_xsd=cfg.sciezka("xsd"))
         skrot = hashlib.sha256(xml).hexdigest()

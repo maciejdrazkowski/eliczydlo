@@ -380,13 +380,47 @@ def test_jdg_stara_dra_wlasciciela_odmawia_przy_osobach(tmp_path, conn, kontekst
 
 
 def test_jdg_bez_zatwierdzonej_listy_odmowa_bez_pliku(tmp_path, conn, kontekst):
+    # Jest pracownica z kodem tytułu w grudniu, więc DRA z osobami wchodzi, a listy nie ma.
     cfg = _cfg(tmp_path, forma="jdg")
     _wlasciciel_jdg(conn)
     _stopa(cfg, conn, kontekst)
+    _umowa(cfg, conn, kontekst, imie="Anna", nazwisko="Testowa")
 
+    assert uslugi_zus.wymog_dra_rca(conn, "2026-12").wymagana is True
     with pytest.raises(NieprawidloweDaneError) as blad:
         uslugi_zus.dra_rca_kedu_platnika(cfg, conn, "2026-12", dzis=DZIS)
     assert blad.value.kod == "zus.dra_rca_brak_listy"
+    assert not uslugi_zus.sciezka_pliku_platnika(cfg, "2026-12").exists()
+
+
+def test_wymog_z_osobami_jest_wymagany(tmp_path, conn, kontekst):
+    cfg = _cfg(tmp_path)
+    _trzy_osoby_zatwierdzone(cfg, conn, kontekst)
+
+    wymog = uslugi_zus.wymog_dra_rca(conn, "2026-12")
+    assert wymog.wymagana is True
+    assert wymog.okres == "2026-12"
+    assert wymog.zdanie == (
+        "DRA i RCA płatnika za 2026-12 jest wymagana: w tym miesiącu płatnik ma osoby zgłoszone."
+    )
+
+
+def test_bez_osob_wymog_mowi_nie_jest_wymagana_i_odmowa_ma_ten_sam_powod(tmp_path, conn, kontekst):
+    # Właściciel JDG bez pracowników: nie ma kogo zgłaszać, więc DRA z osobami nie wchodzi.
+    cfg = _cfg(tmp_path, forma="jdg")
+    _wlasciciel_jdg(conn)
+
+    wymog = uslugi_zus.wymog_dra_rca(conn, "2026-12")
+    assert wymog.wymagana is False
+    assert wymog.zdanie == (
+        "DRA i RCA płatnika za 2026-12 nie jest wymagana: brak osób zgłoszonych, "
+        "bo żadna umowa z kodem tytułu nie obejmuje tego miesiąca."
+    )
+
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        uslugi_zus.dra_rca_kedu_platnika(cfg, conn, "2026-12", dzis=DZIS)
+    assert blad.value.kod == "zus.dra_rca_brak_osob"
+    assert str(blad.value) == wymog.zdanie
     assert not uslugi_zus.sciezka_pliku_platnika(cfg, "2026-12").exists()
 
 

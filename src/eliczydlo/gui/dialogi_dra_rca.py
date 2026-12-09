@@ -1,0 +1,359 @@
+"""Panel „DRA i RCA płatnika” na ekranie Podatki, obok panelu DRA właściciela.
+
+Każdy przycisk woła adapter z `gui/polecenia` (ten sam, co CLI i strona):
+wymóg (`wymog_dra_rca_platnika`), plik KEDU z osobami (`zapisz_dra_rca_kedu`),
+odnotowanie złożenia, wpłata składek (`zaplac_skladki_platnika`, czyli `place
+wplata`), nkup spółki (`ujmij_nkup_skladek_spolki`) i kod QR składek na rachunek
+ZUS (`zapisz_kod_qr_przelewu` z `RODZAJ_QR_SKLADEK_PLATNIKA`). Okno niczego nie
+liczy: pokazuje zdanie wymogu, wydruk, kwoty i komunikaty usługi.
+
+Dla spółki albo JDG bez osób zgłoszonych w miesiącu wymóg mówi, że DRA nie jest
+wymagana, i podaje powód z usługi; przyciski pliku są wtedy wyłączone."""
+
+from __future__ import annotations
+
+from datetime import date
+
+from PySide6.QtCore import QDate, Qt
+from PySide6.QtWidgets import (
+    QGroupBox,
+    QHBoxLayout,
+    QLabel,
+    QLineEdit,
+    QPlainTextEdit,
+    QPushButton,
+    QVBoxLayout,
+    QWidget,
+)
+
+from eliczydlo.core.config import Konfiguracja
+from eliczydlo.gui import polecenia
+from eliczydlo.gui.dialogi import PowlokaEkranu, pokaz_blad_domenowy
+from eliczydlo.gui.pliki_zdalne import PrzyciskPlikuSerwera, opis_pliku
+from eliczydlo.gui.watek_bazy import WatekBazy
+from eliczydlo.uslugi.place import WynikWplatyPlatnika
+from eliczydlo.uslugi.zus import PlikDraRcaKedu, WymogDraRca
+
+_POL_WYMOG = "dra_rca_wymog"
+_POL_PLIK = "dra_rca_plik"
+_POL_ODNOTUJ = "dra_rca_odnotuj"
+_POL_WPLATA = "dra_rca_wplata"
+_POL_NKUP = "dra_rca_nkup"
+_POL_QR = "dra_rca_qr"
+_POLECENIA = (_POL_WYMOG, _POL_PLIK, _POL_ODNOTUJ, _POL_WPLATA, _POL_NKUP, _POL_QR)
+
+_ZDANIE_PUSTE = (
+    "Najpierw sprawdź wymóg dla wybranego miesiąca. Plik powstaje po kliknięciu: "
+    "program zapisuje deklarację ZUS DRA z osobami zgłoszonymi (ZUSDRA i ZUSRCA) "
+    "z zatwierdzonych list płac, sprawdza ją schematem XSD i pokazuje wydruk kontrolny."
+)
+
+
+class PanelDraRcaPlatnika(QGroupBox):
+    """Grupa „DRA i RCA płatnika” z wymogiem, plikiem KEDU, odnotowaniem, wpłatą
+    składek, nkupem spółki i kodem QR składek. Każdy wynik to wynik usługi."""
+
+    def __init__(self, cfg: Konfiguracja, watek: WatekBazy, parent: QWidget | None = None) -> None:
+        super().__init__("DRA i RCA płatnika (KEDU 5.7) z osobami zgłoszonymi", parent)
+        self._watek = watek
+        self._kontekst = PowlokaEkranu(self, watek, cfg.firma_nip, lambda _entity_id: self.wyczysc())
+        self.ostatni_plik: PlikDraRcaKedu | None = None
+        self._okres_pliku = ""
+
+        self._pole_okres = QLineEdit(QDate.currentDate().addMonths(-1).toString("yyyy-MM"))
+        self._pole_okres.setObjectName("dra_rca_okres")
+        self._pole_okres.setToolTip("Miesiąc deklaracji w formacie RRRR-MM.")
+        self._przycisk_wymogu = QPushButton("Sprawdź wymóg DRA i RCA")
+        self._przycisk_wymogu.setObjectName("dra_rca_wymog_przycisk")
+
+        uklad_okresu = QHBoxLayout()
+        uklad_okresu.addWidget(QLabel("Miesiąc (RRRR-MM):"))
+        uklad_okresu.addWidget(self._pole_okres)
+        uklad_okresu.addWidget(self._przycisk_wymogu)
+        uklad_okresu.addStretch()
+
+        self._wymog = QLabel()
+        self._wymog.setObjectName("dra_rca_wymog")
+        self._wymog.setWordWrap(True)
+        self._wymog.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+
+        # --- plik KEDU ---
+        self._przycisk = QPushButton("Plik DRA i RCA płatnika za miesiąc")
+        self._przycisk.setObjectName("dra_rca_przycisk")
+        self._przycisk.setEnabled(False)
+
+        uklad_pliku = QHBoxLayout()
+        uklad_pliku.addWidget(self._przycisk)
+        uklad_pliku.addStretch()
+
+        self._komunikat = QLabel(_ZDANIE_PUSTE)
+        self._komunikat.setWordWrap(True)
+        self._komunikat.setObjectName("dra_rca_komunikat")
+        self._komunikat.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+
+        self._sciezka = QLabel()
+        self._sciezka.setObjectName("dra_rca_sciezka")
+        self._sciezka.setWordWrap(True)
+        self._sciezka.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+        self._sha256 = QLabel()
+        self._sha256.setObjectName("dra_rca_sha256")
+        self._sha256.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+
+        self._otworz_plik = PrzyciskPlikuSerwera(watek, self, nazwa_rodzaju="plik DRA i RCA płatnika")
+        self._otworz_plik.setObjectName("dra_rca_otworz_plik")
+
+        self._wydruk = QPlainTextEdit()
+        self._wydruk.setObjectName("dra_rca_wydruk")
+        self._wydruk.setReadOnly(True)
+        self._wydruk.setMinimumHeight(160)
+
+        self._pole_zlozono = QLineEdit(date.today().isoformat())
+        self._pole_zlozono.setObjectName("dra_rca_zlozono")
+        self._pole_zlozono.setToolTip("Data złożenia (RRRR-MM-DD).")
+        self._pole_identyfikator = QLineEdit()
+        self._pole_identyfikator.setObjectName("dra_rca_identyfikator")
+        self._pole_identyfikator.setPlaceholderText("identyfikator (opcjonalnie)")
+        self._przycisk_odnotuj = QPushButton("Odnotuj złożenie tego pliku")
+        self._przycisk_odnotuj.setObjectName("dra_rca_odnotuj")
+        self._przycisk_odnotuj.setEnabled(False)
+        self._wynik_odnotowania = QLabel()
+        self._wynik_odnotowania.setObjectName("dra_rca_wynik_odnotowania")
+        self._wynik_odnotowania.setWordWrap(True)
+
+        self._pasek_odnotowania = QWidget()
+        uklad_odnotowania = QHBoxLayout(self._pasek_odnotowania)
+        uklad_odnotowania.setContentsMargins(0, 0, 0, 0)
+        uklad_odnotowania.addWidget(QLabel("Złożono:"))
+        uklad_odnotowania.addWidget(self._pole_zlozono)
+        uklad_odnotowania.addWidget(self._pole_identyfikator)
+        uklad_odnotowania.addWidget(self._przycisk_odnotuj)
+        uklad_odnotowania.addStretch()
+
+        # --- wpłata składek płatnika ---
+        self._pole_data_wplaty = QLineEdit(date.today().isoformat())
+        self._pole_data_wplaty.setObjectName("dra_rca_data_wplaty")
+        self._pole_data_wplaty.setToolTip("Data wpłaty (RRRR-MM-DD).")
+        self._pole_kwota_wplaty = QLineEdit()
+        self._pole_kwota_wplaty.setObjectName("dra_rca_kwota_wplaty")
+        self._pole_kwota_wplaty.setPlaceholderText("kwota wpłaty, np. 3815,67")
+        self._przycisk_wplaty = QPushButton("Zapisz wpłatę składek płatnika")
+        self._przycisk_wplaty.setObjectName("dra_rca_wplata")
+        self._wynik_wplaty = QLabel()
+        self._wynik_wplaty.setObjectName("dra_rca_wynik_wplaty")
+        self._wynik_wplaty.setWordWrap(True)
+
+        uklad_wplaty = QHBoxLayout()
+        uklad_wplaty.addWidget(QLabel("Data wpłaty:"))
+        uklad_wplaty.addWidget(self._pole_data_wplaty)
+        uklad_wplaty.addWidget(QLabel("Kwota (zł):"))
+        uklad_wplaty.addWidget(self._pole_kwota_wplaty)
+        uklad_wplaty.addWidget(self._przycisk_wplaty)
+        uklad_wplaty.addStretch()
+
+        # --- nkup spółki i kod QR składek ---
+        self._przycisk_nkup = QPushButton("Ujmij nkup składek spółki")
+        self._przycisk_nkup.setObjectName("dra_rca_nkup")
+        self._wynik_nkupu = QLabel()
+        self._wynik_nkupu.setObjectName("dra_rca_wynik_nkupu")
+        self._wynik_nkupu.setWordWrap(True)
+        self._przycisk_qr = QPushButton("Kod QR składek na rachunek ZUS")
+        self._przycisk_qr.setObjectName("dra_rca_qr")
+        self._wynik_qr = QLabel()
+        self._wynik_qr.setObjectName("dra_rca_wynik_qr")
+        self._wynik_qr.setWordWrap(True)
+        self._wynik_qr.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+
+        uklad = QVBoxLayout(self)
+        uklad.addLayout(uklad_okresu)
+        uklad.addWidget(self._wymog)
+        uklad.addLayout(uklad_pliku)
+        uklad.addWidget(self._komunikat)
+        uklad.addWidget(self._sciezka)
+        uklad.addWidget(self._sha256)
+        uklad.addWidget(self._otworz_plik)
+        uklad.addWidget(self._wydruk)
+        uklad.addWidget(self._pasek_odnotowania)
+        uklad.addWidget(self._wynik_odnotowania)
+        uklad.addLayout(uklad_wplaty)
+        uklad.addWidget(self._wynik_wplaty)
+        uklad.addWidget(self._przycisk_nkup)
+        uklad.addWidget(self._wynik_nkupu)
+        uklad.addWidget(self._przycisk_qr)
+        uklad.addWidget(self._wynik_qr)
+        self._pokaz_wynik(False)
+
+        self._przycisk_wymogu.clicked.connect(self._sprawdz_wymog)
+        self._przycisk.clicked.connect(self._zapisz_plik)
+        self._przycisk_odnotuj.clicked.connect(self._odnotuj)
+        self._przycisk_wplaty.clicked.connect(self._zaplac)
+        self._przycisk_nkup.clicked.connect(self._ujmij_nkup)
+        self._przycisk_qr.clicked.connect(self._kod_qr)
+        self._watek.wynik_gotowy.connect(self._wynik_gotowy)
+        for pole in _POLECENIA:
+            self._watek.router_bledow.zarejestruj(pole, self._blad)
+
+    def wyczysc(self) -> None:
+        """Stan jak tuż po zbudowaniu — też po przełączeniu podmiotu."""
+        self.ostatni_plik = None
+        self._okres_pliku = ""
+        self._wymog.clear()
+        self._komunikat.setText(_ZDANIE_PUSTE)
+        self._wynik_odnotowania.clear()
+        self._wynik_wplaty.clear()
+        self._wynik_nkupu.clear()
+        self._wynik_qr.clear()
+        self._pokaz_wynik(False)
+        self._przycisk.setEnabled(False)
+        self._przycisk_wymogu.setEnabled(True)
+        self._przycisk_wplaty.setEnabled(True)
+        self._przycisk_nkup.setEnabled(True)
+        self._przycisk_qr.setEnabled(True)
+
+    def _pokaz_wynik(self, widoczny: bool) -> None:
+        self._sciezka.setVisible(widoczny)
+        self._sha256.setVisible(widoczny)
+        self._wydruk.setVisible(widoczny)
+        self._pasek_odnotowania.setVisible(widoczny)
+        self._przycisk_odnotuj.setEnabled(widoczny and self.ostatni_plik is not None)
+        if not widoczny:
+            self._otworz_plik.ustaw_plik(None)
+
+    def _okres(self) -> str:
+        return self._pole_okres.text().strip()
+
+    def _sprawdz_wymog(self) -> None:
+        okres = self._okres()
+        self._przycisk_wymogu.setEnabled(False)
+        self._kontekst.wyslij(
+            self._watek, _POL_WYMOG, polecenia.wymog_dra_rca_platnika, okres, opis=f"Wymóg DRA i RCA za {okres}"
+        )
+
+    def _zapisz_plik(self) -> None:
+        okres = self._okres()
+        self._przycisk.setEnabled(False)
+        self.ostatni_plik = None
+        self._otworz_plik.ustaw_plik(None)
+        self._przycisk_odnotuj.setEnabled(False)
+        self._wynik_odnotowania.clear()
+        self._kontekst.wyslij(
+            self._watek, _POL_PLIK, polecenia.zapisz_dra_rca_kedu, okres, opis=f"Plik DRA i RCA płatnika za {okres}"
+        )
+
+    def _odnotuj(self) -> None:
+        if self.ostatni_plik is None:
+            return
+        self._przycisk_odnotuj.setEnabled(False)
+        self._kontekst.wyslij(
+            self._watek,
+            _POL_ODNOTUJ,
+            polecenia.odnotuj_zlozenie_dra_rca_kedu,
+            self._okres_pliku,
+            opis=f"Odnotowanie złożenia DRA i RCA za {self._okres_pliku}",
+            zlozono=self._pole_zlozono.text().strip(),
+            identyfikator=self._pole_identyfikator.text().strip() or None,
+            oczekiwany_sha256=self.ostatni_plik.sha256,
+        )
+
+    def _zaplac(self) -> None:
+        okres = self._okres()
+        self._przycisk_wplaty.setEnabled(False)
+        self._kontekst.wyslij(
+            self._watek,
+            _POL_WPLATA,
+            polecenia.zaplac_skladki_platnika,
+            okres=okres,
+            opis=f"Wpłata składek płatnika za {okres}",
+            data_tekst=self._pole_data_wplaty.text().strip(),
+            kwota_tekst=self._pole_kwota_wplaty.text().strip(),
+        )
+
+    def _ujmij_nkup(self) -> None:
+        okres = self._okres()
+        self._przycisk_nkup.setEnabled(False)
+        self._kontekst.wyslij(
+            self._watek,
+            _POL_NKUP,
+            polecenia.ujmij_nkup_skladek_spolki,
+            okres=okres,
+            opis=f"Nkup składek płatnika za {okres}",
+            dzisiaj=date.today(),
+        )
+
+    def _kod_qr(self) -> None:
+        okres = self._okres()
+        self._przycisk_qr.setEnabled(False)
+        self._kontekst.wyslij(
+            self._watek,
+            _POL_QR,
+            polecenia.zapisz_kod_qr_przelewu,
+            okres,
+            polecenia.RODZAJ_QR_SKLADEK_PLATNIKA,
+            opis=f"Kod QR składek płatnika za {okres}",
+        )
+
+    def _wynik_gotowy(self, id_polecenia: object, wynik: object) -> None:
+        if id_polecenia not in _POLECENIA:
+            return
+        if not self._kontekst.przyjmij(id_polecenia):
+            return
+        if id_polecenia == _POL_WYMOG:
+            assert isinstance(wynik, WymogDraRca)
+            self._przycisk_wymogu.setEnabled(True)
+            self._wymog.setText(wynik.zdanie)
+            self._przycisk.setEnabled(wynik.wymagana)
+        elif id_polecenia == _POL_PLIK:
+            assert isinstance(wynik, PlikDraRcaKedu)
+            self._przycisk.setEnabled(True)
+            self.ostatni_plik = wynik
+            self._okres_pliku = wynik.okres
+            self._komunikat.setText(
+                "Plik zapisany i zwalidowany schematem XSD KEDU 5.7. Sprawdź wydruk kontrolny poniżej."
+            )
+            plik = opis_pliku(wynik.sciezka, tryb_zdalny=self._watek.tryb_zdalny)
+            self._sciezka.setText(f"Plik: {plik}")
+            self._otworz_plik.ustaw_plik(wynik.sciezka)
+            self._sha256.setText(f"SHA-256: {wynik.sha256}")
+            self._wydruk.setPlainText(polecenia.wydruk_kontrolny_dra_rca_kedu(wynik))
+            self._pokaz_wynik(True)
+        elif id_polecenia == _POL_ODNOTUJ:
+            self._wynik_odnotowania.setText(
+                f"Odnotowano złożenie ZUS DRA za {self._okres_pliku} (wpis #{wynik} w rejestrze złożeń)."
+            )
+        elif id_polecenia == _POL_WPLATA:
+            assert isinstance(wynik, WynikWplatyPlatnika)
+            self._przycisk_wplaty.setEnabled(True)
+            self._wynik_wplaty.setText(wynik.komunikat)
+        elif id_polecenia == _POL_NKUP:
+            self._przycisk_nkup.setEnabled(True)
+            self._wynik_nkupu.setText(f"Nkup składek płatnika ujęty (różnica podatkowa #{wynik}).")
+        else:
+            self._przycisk_qr.setEnabled(True)
+            self._wynik_qr.setText(polecenia.wydruk_kod_qr_przelewu(wynik))
+
+    def _blad(self, id_polecenia: object, wyjatek: BaseException) -> None:
+        if not self._kontekst.przyjmij(id_polecenia):
+            return
+        notatki = "".join(f" {n}" for n in getattr(wyjatek, "__notes__", ()))
+        tekst = f"{wyjatek}{notatki}"
+        if id_polecenia == _POL_WYMOG:
+            self._przycisk_wymogu.setEnabled(True)
+            self._wymog.setText(f"Wymóg nie sprawdzony. {tekst}")
+        elif id_polecenia == _POL_PLIK:
+            self._przycisk.setEnabled(True)
+            self.ostatni_plik = None
+            self._okres_pliku = ""
+            self._komunikat.setText(f"Plik DRA i RCA płatnika nie powstał. {tekst}")
+            self._pokaz_wynik(False)
+        elif id_polecenia == _POL_ODNOTUJ:
+            self._przycisk_odnotuj.setEnabled(self.ostatni_plik is not None)
+            self._wynik_odnotowania.setText(f"Wpis nie powstał. {tekst}")
+        elif id_polecenia == _POL_WPLATA:
+            self._przycisk_wplaty.setEnabled(True)
+            self._wynik_wplaty.setText(f"Wpłata nie zapisana. {tekst}")
+        elif id_polecenia == _POL_NKUP:
+            self._przycisk_nkup.setEnabled(True)
+            self._wynik_nkupu.setText(f"Nkup nie ujęty. {tekst}")
+        else:
+            self._przycisk_qr.setEnabled(True)
+            self._wynik_qr.setText(f"Kod QR nie powstał. {tekst}")
+        pokaz_blad_domenowy(self, wyjatek)
