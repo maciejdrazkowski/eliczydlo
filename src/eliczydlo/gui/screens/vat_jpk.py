@@ -65,6 +65,8 @@ from PySide6.QtWidgets import (
     QScrollArea,
     QSizePolicy,
     QSpinBox,
+    QTableWidget,
+    QTableWidgetItem,
     QTableView,
     QVBoxLayout,
     QWidget,
@@ -97,6 +99,8 @@ _POL_GENERUJ_V7M = "vat_jpk_generuj_v7m"
 _POL_GENERUJ_PKPIR = "vat_jpk_generuj_pkpir"
 _POL_GENERUJ_ST = "vat_jpk_generuj_st"
 _POL_UZGODNIJ = "vat_jpk_uzgodnij"
+_POL_ZAKUPY = "vat_jpk_zakupy_przed_utrata"
+_POL_ZWIAZEK = "vat_jpk_zwiazek_zakupu"
 _POL_WYSLIJ = "vat_jpk_wyslij"
 _POL_PODGLAD_JPK = "vat_jpk_podglad_jpk"
 _POL_PODGLAD_JPK_PLIK = "vat_jpk_podglad_jpk_plik"
@@ -387,6 +391,32 @@ class EkranVatJpk(QWidget):
         uklad_grupy_okres.addWidget(self._tabela_zakup)
         uklad.addWidget(self._grupa_okres)
 
+        # --- zakupy sprzed utraty zwolnienia (art. 91 ust. 7d) ---
+        self._rok_zakupow: int | None = None
+        self._tabela_zakupow = QTableWidget(0, 4)
+        self._tabela_zakupow.setHorizontalHeaderLabels(["Dowód", "Okres", "Wpływ", "Decyzja"])
+        self._tabela_zakupow.setSelectionBehavior(QTableWidget.SelectionBehavior.SelectRows)
+        self._tabela_zakupow.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
+        self._przycisk_zwiazek = QPushButton("Związany ze sprzedażą opodatkowaną")
+        self._przycisk_zwiazek.clicked.connect(self._ustaw_zwiazek)
+        self._przycisk_cofnij_zwiazek = QPushButton("Cofnij decyzję")
+        self._przycisk_cofnij_zwiazek.clicked.connect(self._cofnij_zwiazek)
+        pasek_zakupow = QHBoxLayout()
+        pasek_zakupow.addWidget(self._przycisk_zwiazek)
+        pasek_zakupow.addWidget(self._przycisk_cofnij_zwiazek)
+        pasek_zakupow.addStretch()
+        self._grupa_zakupow = QGroupBox("Zakupy sprzed utraty zwolnienia (art. 91 ust. 7d)")
+        uklad_zakupow = QVBoxLayout(self._grupa_zakupow)
+        etykieta_zakupow = QLabel(
+            "Zakup z wpływem przed dniem utraty nie wchodzi do P_48 w swoim okresie. "
+            "Oznaczenie przenosi jego VAT do P_48 miesiąca utraty; to Twoje oświadczenie."
+        )
+        etykieta_zakupow.setWordWrap(True)
+        uklad_zakupow.addWidget(etykieta_zakupow)
+        uklad_zakupow.addWidget(self._tabela_zakupow)
+        uklad_zakupow.addLayout(pasek_zakupow)
+        uklad.addWidget(self._grupa_zakupow)
+
         # --- JPK_PKPiR za rok ---
 
         self._selektor_rok_pkpir = QSpinBox()
@@ -465,6 +495,8 @@ class EkranVatJpk(QWidget):
         router = self._watek.router_bledow
         router.zarejestruj(_POL_STATUS_VAT, self._blad)
         router.zarejestruj(_POL_REJESTRY, self._blad)
+        router.zarejestruj(_POL_ZAKUPY, self._blad)
+        router.zarejestruj(_POL_ZWIAZEK, self._blad)
         router.zarejestruj(_POL_GENERUJ_V7M, self._blad)
         router.zarejestruj(_POL_UZGODNIJ, self._blad)
         router.zarejestruj(_POL_PODGLAD_JPK, self._blad)
@@ -566,6 +598,8 @@ class EkranVatJpk(QWidget):
         self._kontekst.wyslij(
             self._watek, _POL_REJESTRY, polecenia.pobierz_dane_okresu_jpk, okres
         )
+        self._rok_zakupow = int(okres[:4])
+        self._odswiez_zakupy()
         # Metoda (kwartalna albo miesięczna) rozstrzyga, którego JPK dotyczy
         # ten miesiąc — czytana ZAWSZE razem z rejestrami, żeby przyciski
         # i wysyłka nie mogły być opisane innym rodzajem pliku niż ten, który
@@ -659,6 +693,65 @@ class EkranVatJpk(QWidget):
             polecenia.generuj_jpk_v7m,
             okres,
             opis=f"Wygenerowanie JPK_V7M za okres {okres}",
+        )
+
+    def _odswiez_zakupy(self) -> None:
+        if self._rok_zakupow is None:
+            return
+        self._kontekst.wyslij(
+            self._watek,
+            _POL_ZAKUPY,
+            polecenia.pobierz_zakupy_przed_utrata,
+            self._rok_zakupow,
+        )
+
+    def _pokaz_zakupy(self, zakupy: tuple) -> None:
+        self._tabela_zakupow.setRowCount(len(zakupy))
+        for wiersz, z in enumerate(zakupy):
+            wplyw = z.data_wplywu.isoformat() if z.data_wplywu is not None else "brak daty"
+            decyzja = (
+                f"z dnia {z.data_decyzji.isoformat()}"
+                if z.data_decyzji is not None
+                else "bez decyzji"
+            )
+            for kolumna, tekst in enumerate((z.dowod, z.okres, wplyw, decyzja)):
+                pozycja = QTableWidgetItem(tekst)
+                if kolumna == 0:
+                    pozycja.setData(Qt.ItemDataRole.UserRole, z.faktura_zakupu_id)
+                self._tabela_zakupow.setItem(wiersz, kolumna, pozycja)
+
+    def _zaznaczony_zakup_id(self) -> int | None:
+        zaznaczone = self._tabela_zakupow.selectionModel().selectedRows()
+        if not zaznaczone:
+            QMessageBox.warning(self, "Brak zaznaczenia", "Zaznacz zakup w tabeli.")
+            return None
+        pozycja = self._tabela_zakupow.item(zaznaczone[0].row(), 0)
+        if pozycja is None:
+            return None
+        return int(pozycja.data(Qt.ItemDataRole.UserRole))
+
+    def _ustaw_zwiazek(self) -> None:
+        id_zakupu = self._zaznaczony_zakup_id()
+        if id_zakupu is None:
+            return
+        self._kontekst.wyslij(
+            self._watek,
+            _POL_ZWIAZEK,
+            polecenia.ustaw_zwiazek_zakupu,
+            id_zakupu,
+            opis=f"Decyzja: zakup {id_zakupu} związany ze sprzedażą opodatkowaną",
+        )
+
+    def _cofnij_zwiazek(self) -> None:
+        id_zakupu = self._zaznaczony_zakup_id()
+        if id_zakupu is None:
+            return
+        self._kontekst.wyslij(
+            self._watek,
+            _POL_ZWIAZEK,
+            polecenia.cofnij_zwiazek_zakupu,
+            id_zakupu,
+            opis=f"Cofnięcie decyzji o zakupie {id_zakupu}",
         )
 
     def _uzgodnij(self) -> None:
@@ -944,6 +1037,11 @@ class EkranVatJpk(QWidget):
             if not isinstance(wynik, DaneOkresuJPK):
                 return
             self._pokaz_dane_okresu(wynik)
+        elif id_polecenia == _POL_ZAKUPY:
+            if isinstance(wynik, tuple):
+                self._pokaz_zakupy(wynik)
+        elif id_polecenia == _POL_ZWIAZEK:
+            self._odswiez_zakupy()
         elif id_polecenia == _POL_METODA:
             if wynik is not None and not isinstance(wynik, str):
                 return

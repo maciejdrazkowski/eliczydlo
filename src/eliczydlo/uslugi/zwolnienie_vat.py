@@ -40,12 +40,17 @@ from datetime import date, timedelta
 from decimal import ROUND_DOWN, ROUND_HALF_UP, Decimal
 from typing import TYPE_CHECKING, cast
 
-from eliczydlo.bledy import PodatkiError
+from eliczydlo.bledy import NieprawidloweDaneError, PodatkiError
+from eliczydlo.core import dziennik, zegar
 from eliczydlo.core.config import Konfiguracja
+from eliczydlo.core.kontekst import Kontekst
 from eliczydlo.core.kwoty import formatuj_kwote
+from eliczydlo.core.transakcja import transakcja
+from eliczydlo.jpk.dane import BRAK_KOREKT, KorektyZakupu
 from eliczydlo.podatki import momenty as podatki_momenty
 from eliczydlo.podatki import profil as podatki_profil
 from eliczydlo.podatki import rejestr_regul
+from eliczydlo.uslugi.wejscie import operacja
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -69,7 +74,10 @@ __all__ = [
     "ostrzezenia_dla_faktury",
     "poziom_tekstem",
     "status_vat_na_dzien",
-    "wykluczone_zakupy",
+    "cofnij_zwiazek_zakupu",
+    "korekty_kwartalu",
+    "korekty_zakupu",
+    "ustaw_zwiazek_zakupu",
     "z_ostrzezeniami_limitu",
     "zw_po_utracie",
 ]
@@ -783,6 +791,9 @@ class NaliczonyPrzedUtrata:
     data_wplywu: date | None
     vat: Decimal
     dzien_utraty: date
+    #: Dzień decyzji właściciela z `ustaw_zwiazek_zakupu` (art. 91 ust. 7d), `None`
+    #: gdy decyzji nie ma i zakup czeka w pozycji „Do decyzji”.
+    data_decyzji: date | None = None
 
     def zdanie(self) -> str:
         wplyw = self.data_wplywu.isoformat() if self.data_wplywu is not None else "brak daty wpływu"
@@ -842,6 +853,8 @@ def naliczony_przed_utrata(
     Program nie wie, czy taki towar był niewykorzystany w dniu utraty i nabyty z
     zamiarem czynności opodatkowanych (art. 91 ust. 7 i 7d); to decyzja
     właściciela, dlatego zakup idzie do pozycji „Do decyzji”, a nie do odliczenia.
+    Decyzja (`ustaw_zwiazek_zakupu`) przenosi jego VAT do P_48 miesiąca utraty
+    (`korekty_zakupu`); okres zakupu w rejestrze zostaje bez zmian.
     Wpływ bez daty (`NULL`) też jest wyłączany: nie wiadomo, po której stronie dnia
     utraty leży."""
     dzien_utraty = _dzien_bez_zwolnienia(cfg, conn, rok)
@@ -849,13 +862,16 @@ def naliczony_przed_utrata(
         return ()
     dane = _rok(cfg, conn, rok)
     wiersze = conn.execute(
-        "SELECT faktura_zakupu_id, okres, dowod_zakupu, data_wplywu, k_41, k_43 "
-        "FROM rejestr_vat_zakup WHERE okres LIKE ? AND prawo_do_odliczenia != 'brak' "
-        "ORDER BY okres, faktura_zakupu_id",
+        "SELECT r.faktura_zakupu_id, r.okres, r.dowod_zakupu, r.data_wplywu, r.k_41, r.k_43, "
+        "z.data_decyzji "
+        "FROM rejestr_vat_zakup r "
+        "LEFT JOIN zakup_zwiazany_ze_sprzedaza z ON z.faktura_zakupu_id = r.faktura_zakupu_id "
+        "WHERE r.okres LIKE ? AND r.prawo_do_odliczenia != 'brak' "
+        "ORDER BY r.okres, r.faktura_zakupu_id",
         (f"{rok:04d}-%",),
     ).fetchall()
     wynik: list[NaliczonyPrzedUtrata] = []
-    for faktura_id, okres, dowod, wplyw, k_41, k_43 in wiersze:
+    for faktura_id, okres, dowod, wplyw, k_41, k_43, decyzja in wiersze:
         data_wplywu: date | None = None
         if wplyw is not None:
             data_wplywu = date.fromisoformat(wplyw)
@@ -875,19 +891,145 @@ def naliczony_przed_utrata(
                 data_wplywu=data_wplywu,
                 vat=vat.quantize(_GROSZ),
                 dzien_utraty=dzien_utraty,
+                data_decyzji=date.fromisoformat(decyzja) if decyzja is not None else None,
             )
         )
     return tuple(wynik)
 
 
-def wykluczone_zakupy(cfg: Konfiguracja, conn: sqlite3.Connection, okres: str) -> frozenset[int]:
-    """Id zakupów `okres` ('RRRR-MM') wyłączonych z p_48 i z JPK. Jedno źródło dla
-    P_48 (`jpk.dane.zbierz`), pozycji skrzynki i tekstu VAT do zapłaty."""
-    return frozenset(
+def korekty_zakupu(cfg: Konfiguracja, conn: sqlite3.Connection, okres: str) -> KorektyZakupu:
+    """Wyłączenia i dopisania zakupów dla P_48 miesiąca `okres` ('RRRR-MM').
+
+    Jedno źródło dla `jpk.dane.zbierz` (P_48 i ewidencja), pozycji skrzynki i tekstu
+    VAT do zapłaty. Zakup sprzed utraty wyłącza się z własnego okresu, chyba że
+    właściciel go ustalił i jego okres to miesiąc utraty. Ustalony zakup z wcześniejszego
+    okresu dopisuje się do P_48 miesiąca utraty: art. 91 ust. 7d, korekta w deklaracji
+    za okres, w którym wystąpiła zmiana."""
+    wiersze = naliczony_przed_utrata(cfg, conn, int(okres[:4]))
+    if not wiersze:
+        return BRAK_KOREKT
+    miesiac_utraty = wiersze[0].dzien_utraty.isoformat()[:7]
+    wykluczone = frozenset(
         w.faktura_zakupu_id
-        for w in naliczony_przed_utrata(cfg, conn, int(okres[:4]))
-        if w.okres == okres
+        for w in wiersze
+        if w.okres == okres and not (w.data_decyzji is not None and okres == miesiac_utraty)
     )
+    dopisane = frozenset(
+        w.faktura_zakupu_id
+        for w in wiersze
+        if okres == miesiac_utraty and w.data_decyzji is not None and w.okres != miesiac_utraty
+    )
+    return KorektyZakupu(wykluczone=wykluczone, dopisane=dopisane)
+
+
+def korekty_kwartalu(
+    cfg: Konfiguracja, conn: sqlite3.Connection, okres: str
+) -> dict[str, KorektyZakupu]:
+    """`korekty_zakupu` dla trzech miesięcy kwartału, którego częścią jest `okres`.
+    JPK_V7K sumuje ewidencje tych miesięcy, więc kwartalne kwoty muszą liczyć ten sam
+    zbiór co miesięczne ewidencje."""
+    rok, miesiac = int(okres[:4]), int(okres[5:7])
+    pierwszy = (miesiac - 1) // 3 * 3 + 1
+    return {
+        f"{rok:04d}-{m:02d}": korekty_zakupu(cfg, conn, f"{rok:04d}-{m:02d}")
+        for m in range(pierwszy, pierwszy + 3)
+    }
+
+
+def _zakup_przed_utrata(
+    cfg: Konfiguracja, conn: sqlite3.Connection, faktura_zakupu_id: int
+) -> NaliczonyPrzedUtrata:
+    """Zakup, który może dostać decyzję właściciela: wpływ przed dniem utraty w okresie
+    zwolnienia. Odmawia z komunikatem, gdy zakup tego nie spełnia (program nie zgaduje)."""
+    wiersz = conn.execute(
+        "SELECT okres FROM rejestr_vat_zakup WHERE faktura_zakupu_id = ?",
+        (faktura_zakupu_id,),
+    ).fetchone()
+    if wiersz is None:
+        raise NieprawidloweDaneError(
+            f"Faktura zakupu {faktura_zakupu_id} nie ma wiersza w rejestrze VAT zakupów "
+            "(brak prawa do odliczenia albo faktura nie zasilona)."
+        )
+    if conn.execute(
+        "SELECT 1 FROM srodek_trwaly WHERE faktura_zakupu_id = ?", (faktura_zakupu_id,)
+    ).fetchone() is not None:
+        raise NieprawidloweDaneError(
+            "Zakup środka trwałego nie ma tej ścieżki: korekta w okresie zmiany dla środków "
+            "trwałych idzie wg art. 91 ust. 7a ustawy o VAT, a program jej nie liczy."
+        )
+    for w in naliczony_przed_utrata(cfg, conn, int(wiersz[0][:4])):
+        if w.faktura_zakupu_id == faktura_zakupu_id:
+            return w
+    raise NieprawidloweDaneError(
+        "Zakup nie jest wyłączony z P_48: wpływ przypada w dniu utraty albo później, "
+        "albo w okresie, w którym status VAT był czynny. Nie ma czego ustalać."
+    )
+
+
+def ustaw_zwiazek_zakupu(
+    cfg: Konfiguracja, conn: sqlite3.Connection, faktura_zakupu_id: int, *, kontekst: Kontekst
+) -> None:
+    """Właściciel oznacza zakup sprzed utraty jako związany ze sprzedażą opodatkowaną
+    (art. 91 ust. 7d ustawy o VAT). Od tej chwili jego VAT wchodzi do P_48 miesiąca
+    utraty. Program nie sprawdza, czy towar był zużyty do dnia utraty: to oświadczenie
+    właściciela, bo art. 91 ust. 7d wymaga, by towar był niewykorzystany zgodnie z
+    zamiarem do dnia zmiany. Zostawia wpis w dzienniku."""
+    with operacja(conn, kontekst):
+        with transakcja(conn):
+            wiersz = _zakup_przed_utrata(cfg, conn, faktura_zakupu_id)
+            if wiersz.data_decyzji is not None:
+                raise NieprawidloweDaneError(
+                    f"Zakup {wiersz.dowod} ma już decyzję z dnia {wiersz.data_decyzji.isoformat()}."
+                )
+            dzis = zegar.teraz().date()
+            conn.execute(
+                "INSERT INTO zakup_zwiazany_ze_sprzedaza (faktura_zakupu_id, data_decyzji) "
+                "VALUES (?, ?)",
+                (faktura_zakupu_id, dzis.isoformat()),
+            )
+            dziennik.zapisz(
+                conn,
+                operacja="zakup_zwiazany_ze_sprzedaza_ustawiony",
+                encja="zakup_zwiazany_ze_sprzedaza",
+                encja_id=faktura_zakupu_id,
+                dane_po={
+                    "dowod_zakupu": wiersz.dowod,
+                    "okres_zakupu": wiersz.okres,
+                    "dzien_utraty": wiersz.dzien_utraty.isoformat(),
+                    "data_decyzji": dzis.isoformat(),
+                },
+            )
+
+
+def cofnij_zwiazek_zakupu(
+    cfg: Konfiguracja, conn: sqlite3.Connection, faktura_zakupu_id: int, *, kontekst: Kontekst
+) -> None:
+    """Cofa decyzję z `ustaw_zwiazek_zakupu`: VAT zakupu wraca poza P_48 miesiąca utraty.
+    Wpis w dzienniku niesie treść decyzji sprzed cofnięcia, bo po usunięciu wiersza
+    nie ma jej już nigdzie indziej."""
+    with operacja(conn, kontekst):
+        with transakcja(conn):
+            wiersz = _zakup_przed_utrata(cfg, conn, faktura_zakupu_id)
+            if wiersz.data_decyzji is None:
+                raise NieprawidloweDaneError(
+                    f"Zakup {wiersz.dowod} nie ma decyzji do cofnięcia."
+                )
+            conn.execute(
+                "DELETE FROM zakup_zwiazany_ze_sprzedaza WHERE faktura_zakupu_id = ?",
+                (faktura_zakupu_id,),
+            )
+            dziennik.zapisz(
+                conn,
+                operacja="zakup_zwiazany_ze_sprzedaza_cofniety",
+                encja="zakup_zwiazany_ze_sprzedaza",
+                encja_id=faktura_zakupu_id,
+                dane_przed={
+                    "dowod_zakupu": wiersz.dowod,
+                    "okres_zakupu": wiersz.okres,
+                    "dzien_utraty": wiersz.dzien_utraty.isoformat(),
+                    "data_decyzji": wiersz.data_decyzji.isoformat(),
+                },
+            )
 
 
 def zw_po_utracie(cfg: Konfiguracja, conn: sqlite3.Connection, rok: int) -> tuple[ZwPoUtracie, ...]:

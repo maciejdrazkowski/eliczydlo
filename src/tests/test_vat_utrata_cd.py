@@ -35,7 +35,9 @@ from eliczydlo.rejestr_vat import model as rv
 from eliczydlo.uslugi import podsumowanie
 from eliczydlo.uslugi import skrzynka as uslugi_skrzynka
 from eliczydlo.uslugi import zwolnienie_vat as uslugi_zwolnienie_vat
-from tests.conftest import NIP_TESTOWY, oznacz_podmiot, zasiej_zbieg_tytulow
+from eliczydlo.bledy import NieprawidloweDaneError
+from eliczydlo.core import dziennik
+from tests.conftest import NIP_TESTOWY, kontekst_testowy, oznacz_podmiot, zasiej_zbieg_tytulow
 from tests.test_rejestr_vat_model import _dodaj_fakture_sprzedazy
 
 OKRES = "2026-08"
@@ -151,10 +153,11 @@ def test_zakup_przed_utrata_nie_wchodzi_do_p48_zakup_w_dniu_utraty_wchodzi(cfg_c
     _zakup(conn, numer="F/Z2", wplyw="2026-08-05", netto="2000.00", vat="460.00")
     _zakup(conn, numer="F/Z3", wplyw="2026-08-10", netto="1000.00", vat="230.00")
 
-    wykluczone = uslugi_zwolnienie_vat.wykluczone_zakupy(cfg, conn, OKRES)
-    assert wykluczone == frozenset({z1})
+    korekty = uslugi_zwolnienie_vat.korekty_zakupu(cfg, conn, OKRES)
+    assert korekty.wykluczone == frozenset({z1})
+    assert korekty.dopisane == frozenset()
 
-    dane_okresu = jpk_dane.zbierz(conn, OKRES, wykluczone_zakupy=wykluczone)
+    dane_okresu = jpk_dane.zbierz(conn, OKRES, korekty=korekty)
     assert dane_okresu.p_48_podatek_naliczony == Decimal("690")
     assert len(dane_okresu.zakup) == 2
 
@@ -224,4 +227,128 @@ def test_bez_przekroczenia_nie_ma_zakupow_do_wylaczenia_ani_zw(cfg_conn):
 
     assert uslugi_zwolnienie_vat.naliczony_przed_utrata(cfg, conn, 2026) == ()
     assert uslugi_zwolnienie_vat.zw_po_utracie(cfg, conn, 2026) == ()
-    assert uslugi_zwolnienie_vat.wykluczone_zakupy(cfg, conn, OKRES) == frozenset()
+    assert uslugi_zwolnienie_vat.korekty_zakupu(cfg, conn, OKRES) == jpk_dane.BRAK_KOREKT
+
+
+def _scenariusz_utraty(conn: sqlite3.Connection) -> int:
+    """Sprzedaż jak w pierwszym teście: D = 05.08.2026, P_38 = 11 500,00 zł.
+    Zwraca id zakupu Z1 (wpływ 03.08, VAT 920,00): jedyny wyłączony w sierpniu."""
+    _sprzedaz(conn, numer="FV/2026/1", data="2026-08-01", stawka="zw", netto="200000.00", vat="0.00", tryb_zwolniony=True)
+    _sprzedaz(conn, numer="FV/2026/2", data="2026-08-05", stawka="23", netto="50000.00", vat="11500.00")
+    z1 = _zakup(conn, numer="F/Z1", wplyw="2026-08-03", netto="4000.00", vat="920.00")
+    _zakup(conn, numer="F/Z2", wplyw="2026-08-05", netto="2000.00", vat="460.00")
+    _zakup(conn, numer="F/Z3", wplyw="2026-08-10", netto="1000.00", vat="230.00")
+    return z1
+
+
+def test_ustalony_zakup_z_sierpnia_wchodzi_do_p48_miesiaca_utraty(cfg_conn):
+    """Liczby ręcznie. Ten sam scenariusz co wyżej: Z1 (wpływ 03.08, VAT 920,00) wchodzi
+    po decyzji właściciela (art. 91 ust. 7d: korekta w deklaracji za miesiąc zmiany, czyli
+    sierpień). P_48 = 920 + 460 + 230 = 1 610,00. P_51 = 11 500 − 1 610 = 9 890,00 zł,
+    to ta sama kwota, co bez jakiegokolwiek wyłączenia, bo decyzja przywraca odliczenie.
+    Zakup zostaje w swoim okresie (sierpień), więc nic nie dopisuje się z innego miesiąca."""
+    cfg, conn = cfg_conn
+    z1 = _scenariusz_utraty(conn)
+    uslugi_zwolnienie_vat.ustaw_zwiazek_zakupu(cfg, conn, z1, kontekst=kontekst_testowy("zakup sprzed utraty"))
+
+    korekty = uslugi_zwolnienie_vat.korekty_zakupu(cfg, conn, OKRES)
+    assert korekty.wykluczone == frozenset()
+    assert korekty.dopisane == frozenset()
+
+    dane_okresu = jpk_dane.zbierz(conn, OKRES, korekty=korekty)
+    assert dane_okresu.p_48_podatek_naliczony == Decimal("1610")
+    assert len(dane_okresu.zakup) == 3
+    assert _pozycja_vat(cfg, conn, OKRES).kwota == Decimal("9890")
+
+    skrzynka = uslugi_skrzynka.skrzynka_pracy(cfg, conn, okres=OKRES, rok=2026, dzisiaj=date(2026, 9, 1))
+    assert not [p for p in skrzynka.pozycje if p.identyfikator == f"vat-naliczony-przed-utrata:{OKRES}"]
+
+
+def test_ustalony_zakup_z_wczesniejszego_okresu_przechodzi_do_p48_miesiaca_utraty(cfg_conn):
+    """Liczby ręcznie. Zakup Z0 z 10.03.2026 (netto 500,00, VAT 115,00), wpływ w okresie
+    zwolnienia, sprzed utraty. Bez decyzji wyłączony z marca i nieobecny w sierpniu.
+    Po decyzji nadal nie wchodzi do P_48 marca (w marcu czynności były zwolnione), a wchodzi
+    do P_48 sierpnia, miesiąca utraty (art. 91 ust. 7d). P_48 sierpnia = 460 + 230 + 115 = 805,00
+    (Z1 bez decyzji nadal wyłączony). P_51 sierpnia = 11 500 − 805 = 10 695,00 zł."""
+    cfg, conn = cfg_conn
+    _scenariusz_utraty(conn)
+    z0 = _zakup(conn, numer="F/Z0", wplyw="2026-03-10", netto="500.00", vat="115.00")
+
+    assert uslugi_zwolnienie_vat.korekty_zakupu(cfg, conn, "2026-03").wykluczone == frozenset({z0})
+    assert jpk_dane.zbierz(conn, "2026-03", korekty=uslugi_zwolnienie_vat.korekty_zakupu(cfg, conn, "2026-03")).p_48_podatek_naliczony == Decimal("0")
+
+    uslugi_zwolnienie_vat.ustaw_zwiazek_zakupu(cfg, conn, z0, kontekst=kontekst_testowy("zakup z marca"))
+
+    marzec = uslugi_zwolnienie_vat.korekty_zakupu(cfg, conn, "2026-03")
+    assert marzec.wykluczone == frozenset({z0})
+    assert jpk_dane.zbierz(conn, "2026-03", korekty=marzec).p_48_podatek_naliczony == Decimal("0")
+
+    sierpien = uslugi_zwolnienie_vat.korekty_zakupu(cfg, conn, OKRES)
+    assert sierpien.dopisane == frozenset({z0})
+    dane_okresu = jpk_dane.zbierz(conn, OKRES, korekty=sierpien)
+    assert dane_okresu.p_48_podatek_naliczony == Decimal("805")
+    assert _pozycja_vat(cfg, conn, OKRES).kwota == Decimal("10695")
+
+
+def test_kwartal_jpk_v7k_liczy_wykluczenia_i_decyzje_tak_samo_jak_miesieczny(cfg_conn):
+    """Liczby ręcznie. JPK_V7K za III kwartał (deklaracja za wrzesień, okres 2026-09).
+    Sierpień ma zakupy Z1 (920), Z2 (460), Z3 (230). Bez decyzji wyłączony Z1: P_48 = 690.
+    Bez jakichkolwiek korekt byłoby 1 610. Po decyzji o Z1: P_48 = 1 610. Ta sama funkcja
+    `korekty_kwartalu` co dla miesięcznika, więc kwartał nie liczy osobno."""
+    cfg, conn = cfg_conn
+    z1 = _scenariusz_utraty(conn)
+
+    kwartal = jpk_dane.zbierz_kwartal(
+        conn, "2026-09", korekty=uslugi_zwolnienie_vat.korekty_kwartalu(cfg, conn, "2026-09")
+    )
+    assert kwartal.kwartal_dane.p_48_podatek_naliczony == Decimal("690")
+    assert len(kwartal.kwartal_dane.zakup) == 2
+
+    uslugi_zwolnienie_vat.ustaw_zwiazek_zakupu(cfg, conn, z1, kontekst=kontekst_testowy("zakup kwartalny"))
+    kwartal = jpk_dane.zbierz_kwartal(
+        conn, "2026-09", korekty=uslugi_zwolnienie_vat.korekty_kwartalu(cfg, conn, "2026-09")
+    )
+    assert kwartal.kwartal_dane.p_48_podatek_naliczony == Decimal("1610")
+    assert len(kwartal.kwartal_dane.zakup) == 3
+
+
+def test_cofniecie_decyzji_wraca_wylaczenie_i_zostawia_wpisy_w_dzienniku(cfg_conn):
+    """Ustawienie i cofnięcie decyzji: P_48 wraca do 690,00, a dziennik niesie oba zdarzenia.
+    Treść decyzji sprzed cofnięcia jest w `dane_przed`, bo po usunięciu wiersza nie ma jej
+    nigdzie indziej."""
+    cfg, conn = cfg_conn
+    z1 = _scenariusz_utraty(conn)
+    kontekst = kontekst_testowy("zakup sprzed utraty")
+    uslugi_zwolnienie_vat.ustaw_zwiazek_zakupu(cfg, conn, z1, kontekst=kontekst)
+    uslugi_zwolnienie_vat.cofnij_zwiazek_zakupu(cfg, conn, z1, kontekst=kontekst)
+
+    korekty = uslugi_zwolnienie_vat.korekty_zakupu(cfg, conn, OKRES)
+    assert korekty.wykluczone == frozenset({z1})
+    assert jpk_dane.zbierz(conn, OKRES, korekty=korekty).p_48_podatek_naliczony == Decimal("690")
+
+    wpisy = dziennik.wpisy(conn, encja="zakup_zwiazany_ze_sprzedaza")
+    assert [w["operacja"] for w in wpisy] == [
+        "zakup_zwiazany_ze_sprzedaza_ustawiony",
+        "zakup_zwiazany_ze_sprzedaza_cofniety",
+    ]
+
+
+def test_decyzja_odmawia_zakupu_po_dniu_utraty_i_drugiej_decyzji(cfg_conn):
+    """Zakup Z2 z wpływem 05.08 (= D) jest po utracie: podlega VAT od początku, nie ma
+    czego ustalać, więc program odmawia i nie zapisuje nic. Drugie ustawienie tego samego
+    zakupu też jest odmową. Cofnięcie zakupu bez decyzji również."""
+    cfg, conn = cfg_conn
+    z1 = _scenariusz_utraty(conn)
+    z2 = conn.execute("SELECT faktura_zakupu_id FROM rejestr_vat_zakup WHERE dowod_zakupu = 'F/Z2'").fetchone()[0]
+    kontekst = kontekst_testowy("odmowy")
+
+    with pytest.raises(NieprawidloweDaneError):
+        uslugi_zwolnienie_vat.ustaw_zwiazek_zakupu(cfg, conn, z2, kontekst=kontekst)
+    assert conn.execute("SELECT COUNT(*) FROM zakup_zwiazany_ze_sprzedaza").fetchone()[0] == 0
+
+    uslugi_zwolnienie_vat.ustaw_zwiazek_zakupu(cfg, conn, z1, kontekst=kontekst)
+    with pytest.raises(NieprawidloweDaneError):
+        uslugi_zwolnienie_vat.ustaw_zwiazek_zakupu(cfg, conn, z1, kontekst=kontekst)
+    with pytest.raises(NieprawidloweDaneError):
+        uslugi_zwolnienie_vat.cofnij_zwiazek_zakupu(cfg, conn, z2, kontekst=kontekst)
+    assert conn.execute("SELECT COUNT(*) FROM zakup_zwiazany_ze_sprzedaza").fetchone()[0] == 1

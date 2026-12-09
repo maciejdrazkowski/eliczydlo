@@ -1929,7 +1929,9 @@ def _kwoty_vat_wg_metody(
             ),
         )
     if metoda:
-        kwartal = jpk_dane.zbierz_kwartal(conn, okres)
+        kwartal = jpk_dane.zbierz_kwartal(
+            conn, okres, korekty=uslugi_zwolnienie_vat.korekty_kwartalu(cfg, conn, okres)
+        )
         if int(okres[5:7]) % 3 == 0:
             return (
                 kwartal.kwartal_dane.p_51_do_zaplaty,
@@ -2659,7 +2661,7 @@ def _dane_jpk_miesiaca(cfg: Konfiguracja, conn: sqlite3.Connection, okres: str) 
     """Ewidencja miesiąca tak, jak trafi do P_48, P_51 i pliku JPK_V7M: bez zakupów
     wyłączonych z odliczenia przez utratę zwolnienia (art. 86 ust. 1 ustawy o VAT)."""
     return jpk_dane.zbierz(
-        conn, okres, wykluczone_zakupy=uslugi_zwolnienie_vat.wykluczone_zakupy(cfg, conn, okres)
+        conn, okres, korekty=uslugi_zwolnienie_vat.korekty_zakupu(cfg, conn, okres)
     )
 
 

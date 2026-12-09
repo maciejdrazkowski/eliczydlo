@@ -2132,6 +2132,76 @@ def _polecenie_podatki_profil_pokaz(args: argparse.Namespace) -> int:
     return 0
 
 
+def _polecenie_podatki_zwiazek_lista(args: argparse.Namespace) -> int:
+    """`podatki zwiazek-zakupu lista [--rok]` — zakupy z VAT naliczonym przed utratą
+    zwolnienia i ich decyzja: ta sama funkcja co ekran VAT i JPK oraz strona."""
+    from datetime import date as _date
+
+    from eliczydlo.core.kwoty import formatuj_kwote
+    from eliczydlo.uslugi import zwolnienie_vat as uslugi_zwolnienie_vat
+
+    cfg, conn = _otworz_baze(args)
+    rok = args.rok if args.rok is not None else _date.today().year
+    zakupy = uslugi_zwolnienie_vat.naliczony_przed_utrata(cfg, conn, rok)
+    if not zakupy:
+        print(f"Brak zakupów sprzed utraty zwolnienia w {rok} r.")
+    for z in zakupy:
+        decyzja = (
+            f"decyzja z {z.data_decyzji.isoformat()}" if z.data_decyzji is not None else "bez decyzji"
+        )
+        print(
+            f"id={z.faktura_zakupu_id}  {z.dowod}  okres {z.okres}  "
+            f"VAT {formatuj_kwote(z.vat)} zł  {decyzja}"
+        )
+    conn.close()
+    return 0
+
+
+def _polecenie_podatki_zwiazek_ustaw(args: argparse.Namespace) -> int:
+    from eliczydlo.bledy import NieprawidloweDaneError
+    from eliczydlo.uslugi import zwolnienie_vat as uslugi_zwolnienie_vat
+
+    cfg, conn = _otworz_baze(args)
+    try:
+        uslugi_zwolnienie_vat.ustaw_zwiazek_zakupu(
+            cfg,
+            conn,
+            args.faktura_zakupu,
+            kontekst=_kontekst(cfg, f"podatki zwiazek-zakupu ustaw {args.faktura_zakupu}"),
+        )
+    except NieprawidloweDaneError as e:
+        print(f"BŁĄD: {e}")
+        conn.close()
+        return 1
+    print(
+        f"Zakup id={args.faktura_zakupu} związany ze sprzedażą opodatkowaną: "
+        "jego VAT wejdzie do P_48 miesiąca utraty."
+    )
+    conn.close()
+    return 0
+
+
+def _polecenie_podatki_zwiazek_cofnij(args: argparse.Namespace) -> int:
+    from eliczydlo.bledy import NieprawidloweDaneError
+    from eliczydlo.uslugi import zwolnienie_vat as uslugi_zwolnienie_vat
+
+    cfg, conn = _otworz_baze(args)
+    try:
+        uslugi_zwolnienie_vat.cofnij_zwiazek_zakupu(
+            cfg,
+            conn,
+            args.faktura_zakupu,
+            kontekst=_kontekst(cfg, f"podatki zwiazek-zakupu cofnij {args.faktura_zakupu}"),
+        )
+    except NieprawidloweDaneError as e:
+        print(f"BŁĄD: {e}")
+        conn.close()
+        return 1
+    print(f"Cofnięto decyzję o zakupie id={args.faktura_zakupu}.")
+    conn.close()
+    return 0
+
+
 def _polecenie_podatki_profil_status(args: argparse.Namespace) -> int:
     """`podatki profil status [--na-dzien]` — status VAT na dzień: ta sama funkcja
     co okno VAT i JPK i strona (`uslugi.zwolnienie_vat.status_vat_na_dzien`).
@@ -11391,6 +11461,34 @@ def _uruchom(argv: list[str] | None = None) -> int:
         "--na-dzien", default=None, dest="na_dzien", metavar="RRRR-MM-DD", help="domyślnie dzisiaj"
     )
 
+    zwiazek_parser = podatki_sub.add_parser(
+        "zwiazek-zakupu",
+        help=(
+            "zakupy sprzed utraty zwolnienia z VAT: lista i decyzja „związany ze sprzedażą "
+            "opodatkowaną” (art. 91 ust. 7d)"
+        ),
+    )
+    zwiazek_sub = zwiazek_parser.add_subparsers(dest="zwiazek_polecenie")
+    zwiazek_lista = zwiazek_sub.add_parser(
+        "lista", help="zakupy z VAT naliczonym przed utratą zwolnienia i ich decyzje"
+    )
+    zwiazek_lista.add_argument(
+        "--rok", type=int, default=None, help="rok zakupów, domyślnie bieżący"
+    )
+    zwiazek_ustaw = zwiazek_sub.add_parser(
+        "ustaw",
+        help="oznacz zakup jako związany ze sprzedażą opodatkowaną: VAT wejdzie do P_48 miesiąca utraty",
+    )
+    zwiazek_ustaw.add_argument(
+        "--faktura-zakupu", type=int, required=True, metavar="ID",
+        help="id zakupu z `podatki zwiazek-zakupu lista`",
+    )
+    zwiazek_cofnij = zwiazek_sub.add_parser("cofnij", help="cofnij decyzję o zakupie")
+    zwiazek_cofnij.add_argument(
+        "--faktura-zakupu", type=int, required=True, metavar="ID",
+        help="id zakupu z `podatki zwiazek-zakupu lista`",
+    )
+
     pit36l_parser = podatki_sub.add_parser(
         "pit36l",
         help="dane roczne do PIT-36L i PIT/B — do ręcznego przepisania w e-US",
@@ -14166,6 +14264,13 @@ def _uruchom(argv: list[str] | None = None) -> int:
                 return _polecenie_podatki_profil_historia(args)
             if args.profil_polecenie == "status":
                 return _polecenie_podatki_profil_status(args)
+        if args.podatki_polecenie == "zwiazek-zakupu":
+            if args.zwiazek_polecenie == "lista":
+                return _polecenie_podatki_zwiazek_lista(args)
+            if args.zwiazek_polecenie == "ustaw":
+                return _polecenie_podatki_zwiazek_ustaw(args)
+            if args.zwiazek_polecenie == "cofnij":
+                return _polecenie_podatki_zwiazek_cofnij(args)
 
     if args.polecenie == "rozliczenie":
         # BEZ `_brama_kpir`: to świadome zdjęcie odmowy, nie jej przeoczenie.

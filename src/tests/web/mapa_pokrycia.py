@@ -78,6 +78,8 @@ MAPA: dict[str, Wpis] = {
     # ekran faktur zakupu, sekcja "Reguły zakupu" pod tor KPiR.
     "dodaj_regule_zakupu": Wpis("faktury_zakup", "2"),
     "usun_regule_zakupu": Wpis("faktury_zakup", "2"),
+    "ustaw_zwiazek_zakupu": Wpis("vat_jpk", "4"),
+    "cofnij_zwiazek_zakupu": Wpis("vat_jpk", "4"),
     "odrzuc_propozycje_reguly": Wpis("faktury_zakup", "2"),
     "wyslij_fakture_email": Wpis("faktury_sprzedaz", "2"),
     "zbuduj_teke_ksiegowa": Wpis("dokumenty", "2"),

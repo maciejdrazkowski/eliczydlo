@@ -25,11 +25,14 @@ from pathlib import Path
 
 import pytest
 
+from decimal import Decimal
+
 from eliczydlo.core.xsd import WalidatorXSD
 from eliczydlo.klienci import polecenia
 from eliczydlo.podatki import profil as podatki_profil
 from eliczydlo.klienci import sesja as sesja_bazy
 from eliczydlo.web.srodowisko_ksef import srodowisko_domyslne
+from tests.test_vat_utrata_cd import _scenariusz_utraty
 from tests.web.dane_ekranow import ROK, liczba, rok_gotowy_do_zamkniecia
 from tests.web.mapa_pokrycia import pokrywa_mutacje
 from tests.web.pomocnicze import zaloguj
@@ -66,6 +69,63 @@ def zamrozone_wytworzenie(monkeypatch):
 
 def _dane(csrf, **reszta):
     return {"csrf": csrf, "token_operacji": TOKEN, **reszta}
+
+
+@pokrywa_mutacje("ustaw_zwiazek_zakupu", "cofnij_zwiazek_zakupu")
+def test_decyzja_o_zakupie_przed_utrata_na_stronie_przenosi_vat_do_p48_i_cofa_sie(
+    klient, konto, zegar, ustawienia, baza_ksiegowa
+):
+    """Scenariusz z `test_vat_utrata_cd` (D = 05.08.2026, zakup Z1 z wpływem 03.08, VAT 920).
+    Bez decyzji P_48 sierpnia = 460 + 230 = 690. POST „ustaw” zapisuje decyzję w tabeli,
+    wpis w dzienniku i daje P_48 = 1 610. POST „cofnij” wraca do 690 i zostawia drugi wpis."""
+    okres_sierpien = "2026-08"
+    podatki_profil.zapisz(
+        baza_ksiegowa,
+        obowiazuje_od=date(2026, 1, 1),
+        forma_opodatkowania="liniowy",
+        status_vat="zwolniony",
+        czestotliwosc_jpk="miesieczna",
+        kod_urzedu_skarbowego="0202",
+        nazwa_urzedu="Urząd Skarbowy W Bolesławcu",
+        adres_urzedu="ul. Testowa 1",
+    )
+    z1 = _scenariusz_utraty(baza_ksiegowa)
+    csrf = zaloguj(klient, zegar)
+
+    def p48() -> Decimal:
+        dane = polecenia.pobierz_dane_okresu_jpk(
+            ustawienia.cfg, baza_ksiegowa, okres_sierpien, kontekst=_kontekst(ustawienia)
+        )
+        return dane.p_48_podatek_naliczony
+
+    assert p48() == Decimal("690")
+    strona = klient.get(f"/vat-jpk?okres={OKRES}")
+    assert "F/Z1" in strona.text
+
+    odp = klient.post(
+        "/vat-jpk/zwiazek-zakupu",
+        data=_dane(csrf, okres=OKRES, faktura_zakupu_id=str(z1), akcja="ustaw"),
+    )
+    assert odp.status_code == 200, odp.text[:300]
+    assert "Cofnij decyzję" in odp.text
+    assert liczba(baza_ksiegowa, "SELECT count(*) FROM zakup_zwiazany_ze_sprzedaza") == 1
+    assert liczba(
+        baza_ksiegowa,
+        "SELECT count(*) FROM dziennik_zdarzen WHERE operacja = 'zakup_zwiazany_ze_sprzedaza_ustawiony'",
+    ) == 1
+    assert p48() == Decimal("1610")
+
+    odp = klient.post(
+        "/vat-jpk/zwiazek-zakupu",
+        data=_dane(csrf, okres=OKRES, faktura_zakupu_id=str(z1), akcja="cofnij"),
+    )
+    assert odp.status_code == 200, odp.text[:300]
+    assert liczba(baza_ksiegowa, "SELECT count(*) FROM zakup_zwiazany_ze_sprzedaza") == 0
+    assert liczba(
+        baza_ksiegowa,
+        "SELECT count(*) FROM dziennik_zdarzen WHERE operacja = 'zakup_zwiazany_ze_sprzedaza_cofniety'",
+    ) == 1
+    assert p48() == Decimal("690")
 
 
 def test_widok_okresu_zgadza_sie_z_adapterem_a_wysylka_nie_dotyczy(klient, konto, zegar, ustawienia, baza_ksiegowa):

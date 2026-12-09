@@ -57,6 +57,42 @@
     </div>
     {{ formularz_wgrywania("/vat-jpk/podglad-plik", token_podgladu, "plik-podglad-jpk", ".xml", "8 MiB", "Podgląd JPK_V7M z pliku", [("typ", "jpk")]) }}
     {% endif %}
+    {% if zakupy_przed_utrata %}
+    <section class="karta" id="zakupy-przed-utrata">
+      <div class="karta-naglowek"><h2>Zakupy sprzed utraty zwolnienia (art. 91 ust. 7d)</h2></div>
+      <p class="przytlumiony">Zakup z wpływem przed dniem utraty zwolnienia nie wchodzi do P_48 w swoim okresie. Oznaczenie „związany ze sprzedażą opodatkowaną” przenosi jego VAT do P_48 miesiąca utraty. To Twoje oświadczenie: towar był niewykorzystany do dnia utraty i nabyty z zamiarem czynności opodatkowanych.</p>
+      <div class="tabela-przewijana">
+      <table class="tabela">
+        <thead><tr><th>Dowód</th><th>Okres</th><th>Wpływ</th><th>VAT</th><th>Decyzja</th></tr></thead>
+        <tbody>
+        {% for z in zakupy_przed_utrata %}
+          <tr>
+            <td>{{ z.dowod }}</td>
+            <td>{{ z.okres }}</td>
+            <td>{{ z.wplyw }}</td>
+            <td>{{ z.vat }} zł</td>
+            <td>
+              <form method="post" action="/vat-jpk/zwiazek-zakupu">
+                <input type="hidden" name="csrf" value="{{ csrf }}">
+                <input type="hidden" name="token_operacji" value="{{ z.token }}">
+                <input type="hidden" name="okres" value="{{ okres }}">
+                <input type="hidden" name="faktura_zakupu_id" value="{{ z.faktura_zakupu_id }}">
+                {% if z.data_decyzji %}
+                <input type="hidden" name="akcja" value="cofnij">
+                <button type="submit">Cofnij decyzję z {{ z.data_decyzji }}</button>
+                {% else %}
+                <input type="hidden" name="akcja" value="ustaw">
+                <button type="submit">Związany ze sprzedażą opodatkowaną</button>
+                {% endif %}
+              </form>
+            </td>
+          </tr>
+        {% endfor %}
+        </tbody>
+      </table>
+      </div>
+    </section>
+    {% endif %}
     {% if raport %}
     {{ komunikat("ok" if raport_zgodne else "uwaga", "Uzgodnienie KPIR ↔ JPK") }}
     <pre class="raport">{{ raport }}</pre>

@@ -845,7 +845,7 @@ def generuj_v7m(
             conn,
             cfg,
             okres,
-            wykluczone_zakupy=uslugi_zwolnienie_vat.wykluczone_zakupy(cfg, conn, okres),
+            korekty=uslugi_zwolnienie_vat.korekty_zakupu(cfg, conn, okres),
             data_wytworzenia=data_wytworzenia,
         )
 
@@ -869,7 +869,13 @@ def generuj_v7k(
     da — generator nie miałby czego składać."""
     with operacja(conn, kontekst):
         _wymagaj_metody_kwartalnej(conn, cfg, okres)
-        return jpk_v7k.generuj(conn, cfg, okres, data_wytworzenia=data_wytworzenia)
+        return jpk_v7k.generuj(
+            conn,
+            cfg,
+            okres,
+            korekty=uslugi_zwolnienie_vat.korekty_kwartalu(cfg, conn, okres),
+            data_wytworzenia=data_wytworzenia,
+        )
 
 
 def generuj_pkpir(

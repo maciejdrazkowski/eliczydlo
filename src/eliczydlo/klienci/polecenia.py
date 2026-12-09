@@ -2620,7 +2620,7 @@ def pobierz_dane_okresu_jpk(
     return jpk_zbierz(
         conn,
         okres,
-        wykluczone_zakupy=uslugi_zwolnienie_vat.wykluczone_zakupy(cfg, conn, okres),
+        korekty=uslugi_zwolnienie_vat.korekty_zakupu(cfg, conn, okres),
     )
 
 
@@ -2633,7 +2633,32 @@ def pobierz_dane_kwartalu_v7k(
     w deklaracji kwartalnej (miesięczne P_51 z `pobierz_dane_okresu_jpk`
     kłamałyby o treści pliku za miesiąc 3 kwartału). Odczyt, niczego nie
     zapisuje."""
-    return jpk_zbierz_kwartal(conn, okres)
+    return jpk_zbierz_kwartal(
+        conn, okres, korekty=uslugi_zwolnienie_vat.korekty_kwartalu(cfg, conn, okres)
+    )
+
+
+def pobierz_zakupy_przed_utrata(
+    cfg: Konfiguracja, conn: sqlite3.Connection, rok: int, *, kontekst: Kontekst
+) -> tuple[uslugi_zwolnienie_vat.NaliczonyPrzedUtrata, ...]:
+    """Zakupy `rok` z VAT naliczonym przed dniem utraty zwolnienia, z decyzją albo bez
+    (art. 91 ust. 7d). Ekran VAT i JPK, strona i CLI czytają ten sam zbiór. Odczyt."""
+    return uslugi_zwolnienie_vat.naliczony_przed_utrata(cfg, conn, rok)
+
+
+def ustaw_zwiazek_zakupu(
+    cfg: Konfiguracja, conn: sqlite3.Connection, faktura_zakupu_id: int, *, kontekst: Kontekst
+) -> None:
+    """Decyzja właściciela: zakup sprzed utraty jest związany ze sprzedażą opodatkowaną.
+    Ta sama usługa co CLI (`podatki zwiazek-zakupu ustaw`) i strona."""
+    uslugi_zwolnienie_vat.ustaw_zwiazek_zakupu(cfg, conn, faktura_zakupu_id, kontekst=kontekst)
+
+
+def cofnij_zwiazek_zakupu(
+    cfg: Konfiguracja, conn: sqlite3.Connection, faktura_zakupu_id: int, *, kontekst: Kontekst
+) -> None:
+    """Cofnięcie decyzji z `ustaw_zwiazek_zakupu`. Ta sama usługa co CLI i strona."""
+    uslugi_zwolnienie_vat.cofnij_zwiazek_zakupu(cfg, conn, faktura_zakupu_id, kontekst=kontekst)
 
 
 def generuj_jpk_v7m(
