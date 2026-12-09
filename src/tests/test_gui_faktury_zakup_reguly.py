@@ -99,7 +99,16 @@ def _ekran(qtbot, cfg, watek, pomost_zadan) -> EkranFakturyZakupu:
     stan = StanAplikacji(rok_domyslny=2026, srodowisko_domyslne="test", entity_id=_NIP_FIRMY)
     ekran = EkranFakturyZakupu(cfg, watek, stan)
     qtbot.addWidget(ekran)
-    with qtbot.waitSignal(pomost_zadan.wynik_gotowy, timeout=5000):
+    # Odświeżenie zleca listę i, dla JDG, reguły i propozycje. Czekamy na
+    # komplet: bez tego zaległy wynik reguł wypadłby jako „wynik zaksięgowania”
+    # w kolejnym czekaniu (kontrakt pomostu, `czekaj_na` w fikstury_qt).
+    with pomost_zadan.czekaj_na(
+        qtbot,
+        ekran_modul._POL_LISTA,
+        ekran_modul._POL_REGULY,
+        ekran_modul._POL_PROPOZYCJE_REGUL,
+        timeout=5000,
+    ):
         ekran.odswiez()
     return ekran
 
@@ -183,7 +192,7 @@ def test_okno_pokazuje_zdanie_o_koszcie_srodka_z_wyniku_uslugi(
         ekran_modul.QMessageBox, "information", lambda *a, **k: komunikaty.append(a[-1])
     )
 
-    with qtbot.waitSignal(pomost_zadan.wynik_gotowy, timeout=10000):
+    with pomost_zadan.czekaj_na(qtbot, ekran_modul._POL_ZAKSIEGUJ, timeout=10000):
         ekran._zaksieguj()
 
     assert len(komunikaty) == 1, "po udanym księgowaniu okno ma pokazać jeden komunikat"
