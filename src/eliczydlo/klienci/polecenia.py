@@ -1235,7 +1235,7 @@ def wznow_plan_faktury(
     # obowiązkowy, reguła 5 — program go nie zgaduje). To szóste rozgałęzienie
     # po torze w tym pliku (nagłówek, punkt 6). Termin dekretu liczy
     # `termin_z_planu` od daty wystawienia FAKTURY — ta sama formuła co przy
-    # zatwierdzeniu planu, więc rozrachunek dostaje ten termin, o którym
+    # zatwierdzaniu planu — rozrachunek dostaje ten termin, o którym
     # zdecydował właściciel.
     ksiegi_handlowe = uslugi_ksiegi_dokumenty.prowadzi_ksiegi_handlowe(cfg)
     nieukonczone = (
