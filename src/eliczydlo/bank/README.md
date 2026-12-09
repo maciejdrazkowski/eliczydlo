@@ -190,8 +190,12 @@ składkowy ZUS z configu `[zus]` (składka zdrowotna) albo reguła tytułu.
 Propozycja niczego nie księguje.
 
 - Podatek: rodzaj wpłaty i okres z tytułu, tylko gdy odczyt jest jednoznaczny
-  (jeden symbol formularza, jeden okres RRMM). Symbol to cały token: `PIT-36L`,
-  `PIT 36L`, `VAT-7`, `JPK-V7M`. `PIT-4R` i `CIT 6R` to inne formularze.
+  (jeden symbol formularza, jeden okres RRMM albo RRKk). Symbol to cały token:
+  `PIT-36L`, `PIT 36L`, `CIT-8`, `VAT-7`, `JPK-V7M`, `JPK-V7K`, `VAT-7K`.
+  Okres kwartalny (`26K03` albo `26K3`) czytany jest wyłącznie z symbolem VAT
+  i oznacza jedyną wpłatę kwartału: ewidencja dostaje miesiąc 3 kwartału
+  (art. 103 ust. 2 ustawy o VAT). Z zaliczkami PIT/CIT okres kwartalny nie
+  wnosi rodzaju wpłaty. `PIT-4R` i `CIT 6R` to inne formularze.
 - ZUS: przelew może obejmować kilka składek, więc zatwierdzenie wymaga kwoty
   składki zdrowotnej z tego przelewu (bez wartości domyślnej, dodatniej, nie większej
   od przelewu) i okresu podanego przy zatwierdzeniu. Tytuł ZUS nie daje okresu.

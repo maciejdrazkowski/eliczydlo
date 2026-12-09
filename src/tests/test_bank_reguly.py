@@ -104,6 +104,53 @@ def test_tytul_kwartalny_nie_daje_okresu_miesiecznego():
     assert okres is None
 
 
+def test_tytul_jpk_v7k_kwartalny_daje_vat_i_miesiac_trzeciego_kwartalu():
+    """Kwartalny przelew VAT (`podatki.mikrorachunek.tytul_przelewu`:
+    symbol JPK-V7K i okres `RRKk`) rozpoznawany jest jak miesięczny JPK-V7M.
+    Okres wpłaty liczy się ręcznie z przepisu art. 103 ust. 2 ustawy o VAT:
+    kwartalnik płaci RAZ za kwartał, więc ewidencja dostaje miesiąc 3
+    kwartału — `26K03` to III kwartał 2026, czyli `2026-09` (3 × 3), a
+    `26K1`/`26K01` to I kwartał, czyli `2026-03`."""
+    assert bank_reguly._z_tytulu("JPK-V7K 26K03 / NIP 1122003017", podatek=True)[:2] == (
+        "vat",
+        "2026-09",
+    )
+    # Skrócona postać okresu kwartału (jedna cyfra) też jest z rozporządzenia.
+    assert bank_reguly._z_tytulu("JPK-V7K 26K3 / NIP 1122003017", podatek=True)[:2] == (
+        "vat",
+        "2026-09",
+    )
+    assert bank_reguly._z_tytulu("JPK-V7K 26K01", podatek=True)[:2] == ("vat", "2026-03")
+    # Dawny symbol kwartalnej deklaracji VAT daje tę samą klasę wpłaty.
+    assert bank_reguly._z_tytulu("VAT-7K 26K03", podatek=True)[:2] == ("vat", "2026-09")
+
+
+def test_tytul_jpk_v7k_bez_okresu_kwartalu_daje_rodzaj_bez_okresu():
+    """Symbol kwartalny sam w sobie nie wymyśla okresu: bez `RRKk` propozycja
+    dostaje rodzaj `vat` z pustym okresem, jak miesięczny JPK-V7M bez `RRM M`;
+    okres użytkownik podaje przy zatwierdzaniu."""
+    assert bank_reguly._z_tytulu("JPK-V7K / NIP 1122003017", podatek=True)[:2] == (
+        "vat",
+        None,
+    )
+
+
+def test_tytul_kwartalny_bez_symbolu_vat_nie_wnosi_rodzaju_ni_okresu():
+    """Okres kwartału przy zaliczce miesięcznej (PIT, CIT) to ten sam błąd
+    zapisu, co `26K1`: kwartalna dopłata zapisana jako zaliczka miesięczna
+    nie dostaje ani rodzaju, ani okresu — postać dwucyfrowa `26K03` (wzór MF
+    z objaśnień) zatrzymuje odczyt tak samo jak skrócona `26K1`."""
+    assert bank_reguly._z_tytulu("Zaliczka CIT 26K03", podatek=True)[:2] == (None, None)
+    assert bank_reguly._z_tytulu("Zaliczka PPL 26K03 / NIP 1122003017", podatek=True)[:2] == (
+        None,
+        None,
+    )
+    assert bank_reguly._z_tytulu("Zaliczka CIT za I kwartał 26K1", podatek=True)[:2] == (
+        None,
+        None,
+    )
+
+
 def test_tytul_niejednoznaczny_nie_daje_niczego():
     rodzaj_wplaty, okres, opis = bank_reguly._z_tytulu("PPL 26M10 i JPK-V7M 26M11", podatek=True)
     assert rodzaj_wplaty is None
@@ -340,6 +387,63 @@ def test_zatwierdzenie_podatku_z_okresem_z_tytulu_tworzy_wplate(cfg, conn):
     assert decyzja["decyzja"] == "zatwierdzona"
     assert decyzja["wplata_id"] == wynik.wplata_id
     assert pozycja_id not in [p.pozycja_id for p in bank_reguly.propozycje(cfg, conn)]
+
+
+def test_propozycja_kwartalnego_vat_ma_rodzaj_i_okres_kwartalu_z_tytulu(cfg, conn):
+    """Kwartalny przelew VAT jest dla rozpoznania tak samo czytelny jak
+    miesięczny: cecha mikrorachunku daje rodzaj `podatek`, a tytuł
+    `JPK-V7K 26K03` daje rodzaj wpłaty `vat` i okres kwartału `2026-09`
+    (III kwartał 2026 → miesiąc 3 kwartału, art. 103 ust. 2 ustawy o VAT)."""
+    pozycja_id = _pozycja(
+        conn, kwota=Decimal("-2540.00"), opis="JPK-V7K 26K03 / NIP 1122003017", rachunek=MIKRO
+    )
+    propozycja = bank_reguly.zbadaj(
+        cfg, _wiersz(conn, pozycja_id), bank_reguly.reguly(conn)
+    )
+    assert propozycja is not None
+    assert propozycja.rodzaj == "podatek"
+    assert propozycja.rodzaj_wplaty == "vat"
+    assert propozycja.okres == "2026-09"
+    assert "odczytano rodzaj wpłaty „vat”" in propozycja.uzasadnienie
+    assert "okres 2026-09" in propozycja.uzasadnienie
+
+
+def test_zatwierdzenie_kwartalnego_vat_tworzy_wplate_za_miesiac_trzeciego_kwartalu(cfg, conn):
+    """Zatwierdzenie idzie tą samą usługą co miesięczny przelew: wpłata
+    rodzaju `vat` ląduje w ewidencji za miesiąc 3 kwartału (`2026-09`), czyli
+    tam, gdzie `uslugi.zaleglosci` i `uslugi.podatki.dane_platnosci` pytają
+    o wpłatę kwartalnika."""
+    pozycja_id = _pozycja(
+        conn, kwota=Decimal("-2540.00"), opis="JPK-V7K 26K03 / NIP 1122003017", rachunek=MIKRO
+    )
+    wynik = uslugi_bank.zatwierdz_propozycje(
+        cfg,
+        conn,
+        pozycja_id,
+        kontekst=kontekst_testowy("zatwierdzenie kwartalnej wpłaty VAT"),
+    )
+    assert wynik.rodzaj_wplaty == "vat"
+    assert wynik.okres == "2026-09"
+    assert wynik.wplata_id is not None
+    wiersz = wplaty.lista(conn, rodzaj=wplaty.RODZAJ_VAT)[0]
+    assert wiersz.okres == "2026-09"
+    assert wiersz.kwota == Decimal("2540.00")
+
+
+def test_zatwierdzenie_kwartalnego_vat_bez_okresu_w_tytule_odmawia(cfg, conn):
+    """Sam symbol kwartalny okresu nie wymyśla: bez `RRKk` zatwierdzenie
+    odmawia (`bank.propozycja_brak_okresu`), jak miesięczny tytuł bez
+    `RRM M` — użytkownik podaje okres przy zatwierdzeniu."""
+    pozycja_id = _pozycja(conn, kwota=Decimal("-2540.00"), opis="JPK-V7K / NIP 1122003017", rachunek=MIKRO)
+    with pytest.raises(BankError, match="Okres wpłaty"):
+        uslugi_bank.zatwierdz_propozycje(
+            cfg,
+            conn,
+            pozycja_id,
+            kontekst=kontekst_testowy("kwartalny bez okresu w tytule"),
+        )
+    assert bank_reguly.decyzja_pozycji(conn, pozycja_id) is None
+    assert wplaty.lista(conn) == []
 
 
 def test_zatwierdzenie_bez_okresu_w_tytule_odmawia_a_okres_w_pozycji_dziala(cfg, conn):
@@ -1236,6 +1340,30 @@ def test_skladka_po_zlozeniu_dra_da_sie_usunac_bo_dra_nie_czyta_wplat(cfg, conn)
     )
     _usun(cfg, conn, wplata_id)
     assert wplata_id not in _id_wplat(conn, wplaty.RODZAJ_SKLADKA_ZDROWOTNA)
+
+
+def test_wplata_vat_po_zlozeniu_jpk_v7k_da_sie_usunac_bo_jpk_nie_czyta_wplat(cfg, conn):
+    """Decyzja (odstępstwo od HIGH 2, decyzja właściciela 4): deklaracja JPK
+    deklaruje należny VAT i nie czyta wpłat — program liczy P_51 z rejestrów.
+    Złożenie kwartalnego JPK_V7K (odnotowane nowym kanałem `jpk_v7k`, który
+    predykat `WARUNEK_JPK_V7K` liczy tak samo jak wysyłkę programu) nie
+    blokuje usunięcia ani zapisu wpłaty VAT za miesiąc kwartału; odmowa
+    zostawiłaby błędną wpłatę bez drogi naprawy, jak przy DRA."""
+    _zloz(conn, kanal="jpk_v7k", rodzaj="JPK_V7K", okres="2026-09")
+    wplata_id = wplaty.zapisz(
+        conn, rodzaj=wplaty.RODZAJ_VAT, data_wplaty=date(2026, 10, 20), okres="2026-09", kwota=Decimal("2540.00")
+    )
+    _usun(cfg, conn, wplata_id)
+    assert wplata_id not in _id_wplat(conn, wplaty.RODZAJ_VAT)
+    nowa = _zapisz(
+        cfg,
+        conn,
+        rodzaj=wplaty.RODZAJ_VAT,
+        data_tekst="2026-10-21",
+        okres="2026-09",
+        kwota_tekst="2540,00",
+    )
+    assert _id_wplat(conn, wplaty.RODZAJ_VAT) == [nowa]
 
 
 def test_cofniecie_odrzucenia_wraca_pozycje_do_nierozliczonych_z_dziennikiem(cfg, conn):

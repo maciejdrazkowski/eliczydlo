@@ -20,9 +20,14 @@ propozycji wpisu:
   w numerze rachunku.
 
 Dla podatku czytany jest TYTUŁ przelewu: symbol formularza (`PPL`,
-`PIT-36L`, `CIT-8`, `JPK-V7M`, `VAT-7`, Dz.U. 2025 poz. 1305 i pole 11 kodu
-QR programu) daje rodzaj wpłaty, a okres `RRM M` (np. `26M11`,
-objaśnienia MF do wzoru polecenia, Dz.U. 2026 poz. 537) daje okres wpłaty.
+`PIT-36L`, `CIT-8`, `JPK-V7M`, `JPK-V7K`, `VAT-7`, `VAT-7K`, Dz.U. 2025
+poz. 1305 i pole 11 kodu QR programu) daje rodzaj wpłaty, a okres `RRM M`
+(np. `26M11`, objaśnienia MF do wzoru polecenia, Dz.U. 2026 poz. 537)
+daje okres wpłaty; kwartalny okres `RRKk` (np. `26K03`, ten sam wzór)
+daje go kwartalnikowi VAT: jedyna wpłata kwartału ląduje w ewidencji za
+miesiąc 3 kwartału (art. 103 ust. 2 ustawy o VAT), tak samo czyta ją
+`uslugi.zaleglosci`. Symbol kwartalny bez okresu kwartału daje rodzaj
+bez okresu, jak miesięczny bez `RRM M`.
 KAŻDY z nich tylko wtedy, gdy w tytule jest jeden, jednoznaczny odczyt.
 Dla ZUS tytuł nie daje ani rodzaju, ani okresu: rozporządzenie 537 dotyczy
 przelewów do organów podatkowych, a składkowy tytuł ZUS tego formatu nie ma.
@@ -77,10 +82,20 @@ _LACZNIKI_UNICODE = re.compile(r"[\u2010-\u2015\u2212]")
 #: Wszystko inne (spacja, kropka, ukośnik, podkreślenie) jest separatorem.
 _TOKEN = re.compile(r"[^\W_]+(?:-[^\W_]+)*")
 
-#: Okres inny niż miesięczny w tytule: roczny `26R` albo kwartalny `26K1`.
-#: Dopłata roczna albo kwartalna zapisana jako zaliczka miesięczna byłaby
-#: błędem, więc taki tytuł nie wnosi rodzaju wpłaty.
-_OKRES_NIEMIESIECZNY = re.compile(r"\b\d{2}(?:r|k[1-4])\b")
+#: Okres inny niż miesięczny w tytule: roczny `26R` albo kwartalny `RRKk`
+#: (`26K03` wg wzoru MF i skrócony `26K3`). Dopłata roczna albo kwartalna
+#: zapisana jako zaliczka miesięczna byłaby błędem, więc taki tytuł nie
+#: wnosi rodzaju wpłaty — wyjątkiem jest wyłącznie klasa `vat` z okresem
+#: kwartału: kwartalna wpłata VAT istnieje (art. 103 ust. 2 ustawy o VAT).
+#: Wzór `26K03` (dwie cyfry kwartału) nie pasował tu do skróconego wzoru
+#: `k[1-4]` i zsuwał się przez kontrolę; `k\d{1,2}` łapie obie postawy.
+_OKRES_NIEMIESIECZNY = re.compile(r"\b\d{2}(?:r|k\d{1,2})\b")
+
+#: Okres kwartalny w tytule z numerem kwartału 1-4, obie postacie wzoru MF:
+#: `26K03` i skrócona `26K3`. Kwartał spoza 1-4 (np. literówka `26K5`) tu
+#: nie pasuje, więc nadal zatrzymuje rodzaj przez `_OKRES_NIEMIESIECZNY`,
+#: ale okresu nie podaje.
+_OKRES_KWARTALNY = re.compile(r"\b(\d{2})k(0[1-4]|[1-4])\b")
 
 #: Numer rachunku w opisie przelewu: 26 cyfr, z prefiksem PL i spacjami
 #(„PL61 1090 1014 …") albo bez nich. Prefiks PL bywa przyklejony do cyfr
@@ -92,15 +107,18 @@ _RE_RACHUNEK_W_OPISIE = re.compile(r"(?:PL ?|(?<!\d))(\d{2} ?(?:\d{4} ?){5}\d{4}
 def _klasy_symboli(tytul_znorm: str) -> set[str]:
     """Klasy wpłat podatku (`zaliczka_pit`, `zaliczka_cit`, `vat`) wskazane
     symbolami formularza w tytule. Symbol to CAŁY token: `PPL`, `PIT-36L`
-    albo `PIT 36L`, `CIT-8` albo `CIT 8`, `JPK-V7M`, `VAT-7`. Symbole MF z
-    wykazu rodzajów na mikrorachunek (Dz.U. 2025 poz. 1305, od 1.01.2027
-    Dz.U. 2026 poz. 1510, te same symbole) i pola 11 kodu QR programu.
+    albo `PIT 36L`, `CIT-8` albo `CIT 8`, `JPK-V7M`, `JPK-V7K`, `VAT-7`,
+    `VAT-7K`. Symbole MF z wykazu rodzajów na mikrorachunek (Dz.U. 2025
+    poz. 1305, od 1.01.2027 Dz.U. 2026 poz. 1510, te same symbole) i pola
+    11 kodu QR programu; kwartalny JPK-V7K daje tę samą klasę wpłaty VAT co
+    miesięczny JPK-V7M — program prowadzi jedną ewidencję wpłat rodzaju
+    `vat` dla obu metod rozliczenia.
 
     Goły `PIT` albo `CIT`, także z okresem `RRMM`, nie daje rodzaju: wg
     rozporządzenia (Dz.U. 2026 poz. 537, załącznik 2, pole 12 pkt 2) symbol
     PIT/CIT bez formularza wpisuje się przy płatności z decyzji, postanowienia
     albo tytułu wykonawczego, a taka płatność nie jest zaliczką. `PIT 4R`,
-    `PIT-38`, `CIT-6R` to inne formularze. `VAT-7K`, `DRA` i goły `VAT` nic nie
+    `PIT-38`, `CIT-6R` to inne formularze. `DRA` i goły `VAT` nic nie
     wnoszą."""
     tokeny = _TOKEN.findall(_LACZNIKI_UNICODE.sub("-", tytul_znorm))
     klasy: set[str] = set()
@@ -110,9 +128,13 @@ def _klasy_symboli(tytul_znorm: str) -> set[str]:
             klasy.add("zaliczka_pit")
         elif token == "cit-8" or (token == "cit" and nastepny == "8"):
             klasy.add("zaliczka_cit")
-        elif token == "jpk-v7m" or (token == "jpk" and nastepny == "v7m"):
+        elif token in ("jpk-v7m", "jpk-v7k") or (
+            token == "jpk" and nastepny in ("v7m", "v7k")
+        ):
             klasy.add("vat")
-        elif token == "vat-7" or (token == "vat" and nastepny == "7"):
+        elif token in ("vat-7", "vat-7k") or (
+            token == "vat" and nastepny in ("7", "7k")
+        ):
             klasy.add("vat")
     return klasy
 
@@ -301,9 +323,9 @@ def zapisz_decyzje(
 def _z_tytulu(tytul: str | None, *, podatek: bool) -> tuple[str | None, str | None, str]:
     """Klasy symbolów i okres odczytane z tytułu: (rodzaj_wplaty, okres,
     opis). KAŻDY z dwóch składników wraca tylko, gdy odczyt jest
-    jednoznaczny — jeden symbol i jeden okres `RRM M` w tytule; dwa
-    symbole albo dwa okresy to brak odczytu, bo wybranie jednego z nich
-    byłoby zgadywaniem."""
+    jednoznaczny — jeden symbol i jeden okres (`RRM M`, dla kwartalnika
+    VAT `RRKk`) w tytule; dwa symbole albo dwa okresy to brak odczytu, bo
+    wybranie jednego z nich byłoby zgadywaniem."""
     # Tylko podatek ma rodzaj i okres z tytułu; ZUS (stały rodzaj, bez okresu)
     # i prowizja (bez rodzaju wpłaty) nie dostają zdania o tytule.
     if not podatek:
@@ -318,10 +340,28 @@ def _z_tytulu(tytul: str | None, *, podatek: bool) -> tuple[str | None, str | No
         nr_miesiaca = int(miesiac)
         if 1 <= nr_miesiaca <= 12:
             okresy.add(f"20{rok}-{miesiac}")
+    kwartaly: set[str] = set()
+    for rok, kwartal in _OKRES_KWARTALNY.findall(znorm):
+        # Kwartalnik VAT płaci RAZ za kwartał, do 25. dnia miesiąca po
+        # kwartale (art. 103 ust. 2 ustawy o VAT), więc wpłata kwartału
+        # `RRKk` ląduje w ewidencji za miesiąc 3 kwartału — ten sam okres,
+        # po który pyta `uslugi.zaleglosci` i `uslugi.podatki.dane_platnosci`.
+        kwartaly.add(f"20{rok}-{int(kwartal) * 3:02d}")
 
     niemiesieczny = _OKRES_NIEMIESIECZNY.search(znorm) is not None
-    rodzaj_wplaty = next(iter(klasy)) if len(klasy) == 1 and not niemiesieczny else None
-    okres = next(iter(okresy)) if len(okresy) == 1 else None
+    rodzaj_wplaty: str | None
+    okres: str | None
+    if klasy == {"vat"} and len(kwartaly) == 1 and not okresy:
+        # Kwartalny VAT (symbol JPK-V7K albo VAT-7K z okresem kwartału) to
+        # poprawny tytuł kwartalnika, nie dopłata zapisana jako zaliczka
+        # miesięczna — rodzaj i okres idą do propozycji tak samo jak przy
+        # miesięcznym JPK-V7M. Bez klasy `vat` okres kwartału niczego nie
+        # wnosi: zaliczki PIT i CIT są miesięczne.
+        rodzaj_wplaty = "vat"
+        okres = next(iter(kwartaly))
+    else:
+        rodzaj_wplaty = next(iter(klasy)) if len(klasy) == 1 and not niemiesieczny else None
+        okres = next(iter(okresy)) if len(okresy) == 1 else None
     fragmenty: list[str] = []
     fragmenty.append(
         f"z tytułu odczytano rodzaj wpłaty „{rodzaj_wplaty}”"

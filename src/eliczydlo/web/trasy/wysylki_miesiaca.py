@@ -39,7 +39,13 @@ router = APIRouter()
 EKRAN = Ekran(klucz="wysylki_miesiaca", sciezka="/wysylki")
 
 #: Napisy dla kluczy z usług: na ekranie nie ma surowych kodów (`zus_dra`, `zakonczony`).
-ETYKIETY_KANALOW = {"zus_dra": "ZUS (DRA)", "edeklaracje": "e-Deklaracje", "ceidg": "CEIDG", "inny": "Inny"}
+ETYKIETY_KANALOW = {
+    "zus_dra": "ZUS (DRA)",
+    "edeklaracje": "e-Deklaracje",
+    "ceidg": "CEIDG",
+    "jpk_v7k": "JPK_V7K (kwartalny)",
+    "inny": "Inny",
+}
 ETYKIETY_STATUSOW_ZLOZEN = {"wyslane": "Wysłane", "przyjete": "Przyjęte", "odrzucone": "Odrzucone"}
 RODZAJE_STATUSOW_ZLOZEN = {"wyslane": "info", "przyjete": "ok", "odrzucone": "blad"}
 ETYKIETY_ETAPOW = {"oczekuje": "Oczekuje", "w_toku": "W toku", "zakonczony": "Zakończony", "blad": "Błąd"}

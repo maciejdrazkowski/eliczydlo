@@ -259,3 +259,41 @@ def test_dokument_roczny_wymaga_okresu_rrrr(
             zlozono="2027-04-20",
         )
     assert model.lista(conn) == ()
+
+
+def test_kanal_jpk_v7k_zapisuje_sie_i_liczy_w_predykacie(conn: sqlite3.Connection) -> None:
+    """Kanał `jpk_v7k` (migracja 0081) ma wartość zgodną z gałęzą widoku
+    `v_zlozenie` dla wysyłek programu (migracja 0057), więc predykat
+    `WARUNEK_JPK_V7K` (`kanal = 'jpk_v7k' OR rodzaj = 'JPK_V7K'`) czyta
+    ręcznie odnotowane złożenie kwartalnego JPK_V7K tak samo jak wysyłkę
+    programu — po kanale, nie tylko po rodzaju."""
+    model.zapisz(
+        conn,
+        kanal="jpk_v7k",
+        rodzaj="JPK_V7K",
+        okres="2026-09",
+        zlozono="2026-10-27",
+    )
+    wpis = model.lista(conn, kanal="jpk_v7k")[0]
+    assert wpis.rodzaj == "JPK_V7K" and wpis.okres == "2026-09"
+    assert model.czy_zlozono(conn, kanal="jpk_v7k", rodzaj="JPK_V7K", okres="2026-09")
+    assert model.zlozono_warunkiem(conn, model.WARUNEK_JPK_V7K, "2026-09")
+
+
+def test_odmawia_kanalu_jpk_v7m_ktory_kanal_w_rejestrze_nie_istnieje(
+    conn: sqlite3.Connection,
+) -> None:
+    """Kanał dodaje tylko kwartalny tor: miesięczny JPK_V7M odnotowuje się
+    o kanale 'inny' (predykat `WARUNEK_JPK` czyta go po rodzaju), więc
+    'jpk_v7m' pozostaje kanałem wyłącznie widoku wysyłek programu."""
+    with pytest.raises(NieprawidloweDaneError, match="kanal"):
+        model.czy_zlozono(conn, kanal="jpk_v7m", rodzaj="JPK_V7M", okres="2026-08")
+    with pytest.raises(NieprawidloweDaneError, match="kanal"):
+        model.zapisz(
+            conn,
+            kanal="jpk_v7m",
+            rodzaj="JPK_V7M",
+            okres="2026-08",
+            zlozono="2026-09-25",
+        )
+    assert model.lista(conn) == ()

@@ -38,7 +38,13 @@ import sqlite3
 from dataclasses import dataclass
 
 #: Kanały, którymi dokument trafia do urzędu poza torami JPK i KSeF.
-KANALY: tuple[str, ...] = ("zus_dra", "edeklaracje", "ceidg", "inny")
+#: Kanały, którymi dokument trafia do urzędu poza torami JPK i KSeF, plus
+#: `jpk_v7k` — ręczne odnotowanie kwartalnego JPK_V7K złożonego poza
+#: programem. Wartość jest ta sama, którą widok `v_zlozenie` (migracja 0057)
+#: nadaje wysyłkom programu, więc predykat złożenia
+#: (`WARUNEK_JPK_V7K`: `kanal = 'jpk_v7k' OR rodzaj = 'JPK_V7K'`) czyta
+#: złożenie z obu torów tak samo.
+KANALY: tuple[str, ...] = ("zus_dra", "edeklaracje", "ceidg", "jpk_v7k", "inny")
 
 #: Stany złożenia. `wyslane` znaczy „poszło i czeka", `przyjete` —
 #: „urząd potwierdził", `odrzucone` — „wróciło z błędem".
