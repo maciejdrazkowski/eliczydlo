@@ -104,6 +104,21 @@ def spolka(tmp_path: Path):
         conn, kontekst=kontekst, nazwa="2026", data_od=_START, data_do=_KONIEC
     )
     uslugi_ksiegi.zasiej_plan_kont(conn, kontekst=kontekst, obowiazuje_od=_START)
+    # Bez polityki rachunkowości `zamknij_okres` odmawia (program nie zgaduje wariantu).
+    uslugi_ksiegi.ustal_polityke_rachunkowosci(
+        conn,
+        kontekst=kontekst,
+        obowiazuje_od=_START,
+        uchwala_data=date(2025, 12, 15),
+        uchwala_oznaczenie="Uchwała nr 1/2026 Zgromadzenia Wspólników",
+        zalacznik_sprawozdania="5",
+        wariant_rzis="porownawczy",
+        odroczony_podatek="pominiety",
+        amortyzacja_bilansowa="rowna_podatkowej",
+        prog_istotnosci_rmk=Decimal("500.00"),
+        leasing="podatkowy",
+        rachunek_przeplywow="pominiety",
+    )
     uslugi_cit.ustal_profil(
         conn,
         kontekst=kontekst,
@@ -179,10 +194,13 @@ def _zaksieguj(cfg, conn, lista_id: int) -> None:
 
 
 def _wpisy_kpir(conn) -> list[sqlite3.Row]:
+    """Wpisy listy płac w KPiR. Remanent początkowy też jest wpisem `kpir_wpis`
+    (zrodlo_typ 'remanent_poczatkowy'), więc filtr zostaje przy `dowod_wewnetrzny`."""
     conn.row_factory = sqlite3.Row
     return conn.execute(
         "SELECT id, rok, miesiac, data_zdarzenia, kol14_wynagrodzenia, kol15_pozostale_wydatki, "
-        "kol16_razem_wydatki, zrodlo_typ, zrodlo_id FROM kpir_wpis"
+        "kol16_razem_wydatki, zrodlo_typ, zrodlo_id FROM kpir_wpis "
+        "WHERE zrodlo_typ = 'dowod_wewnetrzny'"
     ).fetchall()
 
 
