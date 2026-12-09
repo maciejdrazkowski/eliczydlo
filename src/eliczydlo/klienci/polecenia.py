@@ -841,7 +841,17 @@ def wystaw_fakture_z_planu(
     def zbuduj_dane_planu(numer: str) -> DaneFaktury:
         # `wystaw` woła to PO rezerwacji numeru, a PRZED otwarciem próby KSeF:
         # plan dostaje swoją fakturę, zanim cokolwiek wyjdzie do KSeF.
-        uslugi_kartoteka.zwiaz_plan_z_faktura(conn, plan_id, numer)
+        # PRZED numerem woła to też próba budowy treści do walidacji serii,
+        # XSD i — na torze spółki — waluty, z numerem o właściwym kształcie,
+        # dla którego wiersza faktury jeszcze nie ma; `zwiaz_plan_z_faktura`
+        # odmawia wtedy kodem `kartoteka.brak_faktury` i ta odmowa nie jest
+        # treściowa. Wiązanie następuje przy pierwszym wołaniu z numerem
+        # zarezerwowanym i jest idempotentne przy kolejnych.
+        try:
+            uslugi_kartoteka.zwiaz_plan_z_faktura(conn, plan_id, numer)
+        except FakturyError as blad:
+            if blad.kod != "kartoteka.brak_faktury":
+                raise
         return zbuduj_dane(numer)
 
     migawka = uslugi_kartoteka.migawka_ksef(conn)
