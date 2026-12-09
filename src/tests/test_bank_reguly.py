@@ -107,10 +107,27 @@ def test_tytul_kwartalny_nie_daje_okresu_miesiecznego():
 def test_tytul_jpk_v7k_kwartalny_daje_vat_i_miesiac_trzeciego_kwartalu():
     """Kwartalny przelew VAT (`podatki.mikrorachunek.tytul_przelewu`:
     symbol JPK-V7K i okres `RRKk`) rozpoznawany jest jak miesięczny JPK-V7M.
-    Okres wpłaty liczy się ręcznie z przepisu art. 103 ust. 2 ustawy o VAT:
-    kwartalnik płaci RAZ za kwartał, więc ewidencja dostaje miesiąc 3
-    kwartału — `26K03` to III kwartał 2026, czyli `2026-09` (3 × 3), a
-    `26K1`/`26K01` to I kwartał, czyli `2026-03`."""
+
+    Cytaty ze źródła (sprawdzone w tekście aktów przez API ELI Sejmu):
+    - Dz.U. 2026 poz. 1263 (jednolity tekst ustawy o VAT), art. 103 ust. 2:
+      „Podatnicy, o których mowa w art. 99 ust. 2 i 3, są obowiązani, bez
+      wezwania naczelnika urzędu skarbowego, do obliczania i wpłacania
+      podatku za okresy kwartalne w terminie do 25. dnia miesiąca
+      następującego po kwartale, w którym powstał obowiązek podatkowy, na
+      rachunek urzędu skarbowego, z zastrzeżeniem ust. 3 i 4 oraz art. 33."
+      Kwartalnik płaci więc RAZ za kwartał, a ewidencja wpłat programu
+      prowadzi wpłatę kwartału za miesiąc 3 kwartału — `26K03` to III
+      kwartał 2026, czyli `2026-09` (3 × 3), a `26K1`/`26K01` to I kwartał,
+      czyli `2026-03`.
+    - Dz.U. 2025 poz. 1305 (wykaz rodzajów wpłat na mikrorachunek, część
+      III, Lp. 1): „JPK-V7K wynikający z deklaracji kwartalnej o podatku od
+      towarów i usług" (Lp. 2: JPK-V7M — miesięcznej; Lp. 5: VAT-7K —
+      kwartalnej dla podatku od towarów i usług); od nowego rozporządzenia
+      (Dz.U. 2026 poz. 1510, wykaz część IV, Lp. 1) symbol jest ten sam.
+    - Dz.U. 2026 poz. 537 (objaśnienia do wzoru polecenia przelewu, pole 11):
+      „Należy wpisać, jakiego okresu dotyczy dokonywana wpłata (bez znaków
+      rozdzielających): R – rok, K – kwartał, M – miesiąc"; przykład
+      objaśnień: „za 3 kwartał 2025 r., należy wpisać – 25K03"."""
     assert bank_reguly._z_tytulu("JPK-V7K 26K03 / NIP 1122003017", podatek=True)[:2] == (
         "vat",
         "2026-09",
@@ -139,7 +156,10 @@ def test_tytul_kwartalny_bez_symbolu_vat_nie_wnosi_rodzaju_ni_okresu():
     """Okres kwartału przy zaliczce miesięcznej (PIT, CIT) to ten sam błąd
     zapisu, co `26K1`: kwartalna dopłata zapisana jako zaliczka miesięczna
     nie dostaje ani rodzaju, ani okresu — postać dwucyfrowa `26K03` (wzór MF
-    z objaśnień) zatrzymuje odczyt tak samo jak skrócona `26K1`."""
+    z objaśnień) zatrzymuje odczyt tak samo jak skrócona `26K1`. Kwartalna
+    wpłata istnieje tylko po stronie VAT (Dz.U. 2026 poz. 1263, art. 103
+    ust. 2 — cytat w test_tytul_jpk_v7k_kwartalny_daje_vat_i_miesiac_
+    trzeciego_kwartalu), a zaliczki PIT i CIT płaci się miesięcznie."""
     assert bank_reguly._z_tytulu("Zaliczka CIT 26K03", podatek=True)[:2] == (None, None)
     assert bank_reguly._z_tytulu("Zaliczka PPL 26K03 / NIP 1122003017", podatek=True)[:2] == (
         None,
@@ -393,7 +413,9 @@ def test_propozycja_kwartalnego_vat_ma_rodzaj_i_okres_kwartalu_z_tytulu(cfg, con
     """Kwartalny przelew VAT jest dla rozpoznania tak samo czytelny jak
     miesięczny: cecha mikrorachunku daje rodzaj `podatek`, a tytuł
     `JPK-V7K 26K03` daje rodzaj wpłaty `vat` i okres kwartału `2026-09`
-    (III kwartał 2026 → miesiąc 3 kwartału, art. 103 ust. 2 ustawy o VAT)."""
+    (III kwartał 2026 → miesiąc 3 kwartału; Dz.U. 2026 poz. 1263, art. 103
+    ust. 2 — cytat w test_tytul_jpk_v7k_kwartalny_daje_vat_i_miesiac_
+    trzeciego_kwartalu)."""
     pozycja_id = _pozycja(
         conn, kwota=Decimal("-2540.00"), opis="JPK-V7K 26K03 / NIP 1122003017", rachunek=MIKRO
     )
@@ -412,7 +434,9 @@ def test_zatwierdzenie_kwartalnego_vat_tworzy_wplate_za_miesiac_trzeciego_kwarta
     """Zatwierdzenie idzie tą samą usługą co miesięczny przelew: wpłata
     rodzaju `vat` ląduje w ewidencji za miesiąc 3 kwartału (`2026-09`), czyli
     tam, gdzie `uslugi.zaleglosci` i `uslugi.podatki.dane_platnosci` pytają
-    o wpłatę kwartalnika."""
+    o wpłatę kwartalnika. Cytat przepisu: Dz.U. 2026 poz. 1263, art. 103
+    ust. 2 — patrz test_tytul_jpk_v7k_kwartalny_daje_vat_i_miesiac_
+    trzeciego_kwartalu."""
     pozycja_id = _pozycja(
         conn, kwota=Decimal("-2540.00"), opis="JPK-V7K 26K03 / NIP 1122003017", rachunek=MIKRO
     )
