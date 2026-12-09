@@ -28,7 +28,7 @@ from eliczydlo.core import dziennik
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core.kontekst import Kontekst
 from eliczydlo.core.plik_wyniku import zapisz_wpis_z_plikiem
-from eliczydlo.core.transakcja import transakcja
+from eliczydlo.core.transakcja import po_zatwierdzeniu, transakcja
 from eliczydlo.core.xsd import WalidatorXSD
 from eliczydlo.jpk import bramka as jpk_bramka
 from eliczydlo.jpk import podglad as jpk_podglad
