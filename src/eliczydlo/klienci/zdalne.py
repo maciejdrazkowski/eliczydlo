@@ -205,6 +205,7 @@ _ZAPISY_PROSTE: tuple[str, ...] = (
     "generuj_jpk_v7m",
     "importuj_mt940_i_eksportuj",
     "odlicz_strate",
+    "odnotuj_pit4r",
     "odnotuj_zlozenie",
     "odnotuj_zlozenie_dra_kedu",
     "odnotuj_zlozenie_vat_ue",

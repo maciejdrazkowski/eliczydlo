@@ -9133,11 +9133,11 @@ def _polecenie_place_pit4r_zbuduj(args: argparse.Namespace) -> int:
     from pathlib import Path
 
     from eliczydlo.bledy import KonfiguracjaError, NieprawidloweDaneError, PodatkiError
-    from eliczydlo.klienci import polecenia
+    from eliczydlo.uslugi import place as uslugi_place
 
     cfg, conn = _otworz_baze(args)
     try:
-        xml, wydruk = polecenia.zbuduj_pit4r(cfg, conn, rok=args.rok, dzisiaj=date.today())
+        xml, wydruk = uslugi_place.zbuduj_pit4r(cfg, conn, rok=args.rok, dzisiaj=date.today())
     except (NieprawidloweDaneError, PodatkiError, KonfiguracjaError) as e:
         print(f"ODMOWA: {e}")
         return 1
@@ -9154,12 +9154,11 @@ def _polecenie_place_pit4r_odnotuj(args: argparse.Namespace) -> int:
     from pathlib import Path
 
     from eliczydlo.bledy import NieprawidloweDaneError
-    from eliczydlo.klienci import polecenia
+    from eliczydlo.uslugi import place as uslugi_place
 
     cfg, conn = _otworz_baze(args)
     try:
-        id_wpisu = polecenia.odnotuj_pit4r(
-            cfg,
+        id_wpisu = uslugi_place.odnotuj_pit4r(
             conn,
             kontekst=_kontekst(cfg, "place pit4r odnotuj"),
             rok=args.rok,
@@ -13198,7 +13197,7 @@ def _uruchom(argv: list[str] | None = None) -> int:
         "pit4r",
         help="płatnik: roczna deklaracja PIT-4R z zatwierdzonych list płac (art. 42 ust. 1a u.p.d.o.f.)",
     )
-    place_pit4r_sub = place_pit4r_parser.add_subparsers(dest="place_pit4r_polecenie")
+    place_pit4r_sub = place_pit4r_parser.add_subparsers(dest="place_pit4r_polecenie", required=True)
     place_pit4r_zbuduj = place_pit4r_sub.add_parser(
         "zbuduj", help="zapisuje XML PIT-4R za rok (walidowany XSD) i wypisuje wydruk kontrolny"
     )
@@ -14154,7 +14153,8 @@ def _uruchom(argv: list[str] | None = None) -> int:
     if args.polecenie == "place" and args.place_polecenie == "pit4r" and args.place_pit4r_polecenie is not None:
         if args.place_pit4r_polecenie == "zbuduj":
             return _polecenie_place_pit4r_zbuduj(args)
-        return _polecenie_place_pit4r_odnotuj(args)
+        if args.place_pit4r_polecenie == "odnotuj":
+            return _polecenie_place_pit4r_odnotuj(args)
     if args.polecenie == "pit37" and args.pit37_polecenie is not None:
         # Dochody osoby fizycznej spoza firmy — spółka dostaje odmowę
         # przed otwarciem bazy, jak grupa `podatki`.

@@ -39,6 +39,8 @@ from tests.conftest import NIP_TESTOWY, oznacz_podmiot
 PESEL_PRACOWNIK = "90010100009"  # 1990-01-01, mężczyzna
 PESEL_ZLECENIUSZ = "85122000017"  # 1985-12-20, mężczyzna
 NS = "{http://crd.gov.pl/wzor/2023/11/07/12978/}"
+# Dzieci `OsobaFizyczna` (TIdentyfikatorOsobyFizycznej2) są w przestrzeni typów wspólnych.
+ETD = "{http://crd.gov.pl/xml/schematy/dziedzinowe/mf/2022/09/13/eD/DefinicjeTypy/}"
 XSD_DIR: Path = SCHEMATY_XSD_DOMYSLNE
 
 
@@ -200,9 +202,9 @@ def test_jdg_z_pracownikiem_podpisuje_sie_osoba_fizyczna(tmp_path, conn, konteks
     root = etree.fromstring(xml)
     osoba = root.find(f"{NS}Podmiot1/{NS}OsobaFizyczna")
     assert osoba is not None
-    assert osoba.find(f"{NS}NIP").text == NIP_TESTOWY
-    assert osoba.find(f"{NS}ImiePierwsze").text == "Anna"
-    assert osoba.find(f"{NS}DataUrodzenia").text == "1980-05-05"
+    assert osoba.find(f"{ETD}NIP").text == NIP_TESTOWY
+    assert osoba.find(f"{ETD}ImiePierwsze").text == "Anna"
+    assert osoba.find(f"{ETD}DataUrodzenia").text == "1980-05-05"
     assert root.find(f"{NS}Podmiot1/{NS}OsobaNiefizyczna") is None
     assert _pola(xml)["P_32"] == "291"
 
@@ -277,7 +279,7 @@ def test_xsd_przyjmuje_osobe_fizyczna_jdg_w_podmiot1():
     root = etree.fromstring(xml)
     osoba = root.find(f"{NS}Podmiot1/{NS}OsobaFizyczna")
     assert osoba is not None
-    assert osoba.find(f"{NS}DataUrodzenia").text == "1980-05-05"
+    assert osoba.find(f"{ETD}DataUrodzenia").text == "1980-05-05"
     assert root.find(f"{NS}Podmiot1/{NS}OsobaNiefizyczna") is None
 
 

@@ -37,6 +37,8 @@ from eliczydlo.core.xsd import WalidatorXSD
 
 PLIK_XSD = "PIT-4R(13)_v1-0E_schemat.xsd"
 PRZESTRZEN_NAZW = "http://crd.gov.pl/wzor/2023/11/07/12978/"
+#: Typy wspólne (`TIdentyfikatorOsobyFizycznej2`): dzieci `OsobaFizyczna` idą w tej przestrzeni.
+PRZESTRZEN_ETD = "http://crd.gov.pl/xml/schematy/dziedzinowe/mf/2022/09/13/eD/DefinicjeTypy/"
 MIESIECY = 12
 
 _NAZWY_MIESIECY = (
@@ -160,7 +162,14 @@ def buduj_xml(
             e.text = tekst
         return e
 
-    root = etree.Element(f"{{{PRZESTRZEN_NAZW}}}Deklaracja", nsmap={None: PRZESTRZEN_NAZW})
+    def el_etd(parent: etree._Element, nazwa: str, tekst: str) -> etree._Element:
+        e = etree.SubElement(parent, f"{{{PRZESTRZEN_ETD}}}{nazwa}")
+        e.text = tekst
+        return e
+
+    root = etree.Element(
+        f"{{{PRZESTRZEN_NAZW}}}Deklaracja", nsmap={None: PRZESTRZEN_NAZW, "etd": PRZESTRZEN_ETD}
+    )
     naglowek = el(root, "Naglowek")
     el(
         naglowek,
@@ -179,10 +188,10 @@ def buduj_xml(
     podmiot = el(root, "Podmiot1", rola="Płatnik")
     if isinstance(platnik, PlatnikFizyczny):
         osoba = el(podmiot, "OsobaFizyczna")
-        el(osoba, "NIP", platnik.nip)
-        el(osoba, "ImiePierwsze", platnik.imie)
-        el(osoba, "Nazwisko", platnik.nazwisko)
-        el(osoba, "DataUrodzenia", platnik.data_urodzenia.isoformat())
+        el_etd(osoba, "NIP", platnik.nip)
+        el_etd(osoba, "ImiePierwsze", platnik.imie)
+        el_etd(osoba, "Nazwisko", platnik.nazwisko)
+        el_etd(osoba, "DataUrodzenia", platnik.data_urodzenia.isoformat())
     else:
         osoba = el(podmiot, "OsobaNiefizyczna")
         el(osoba, "NIP", platnik.nip)

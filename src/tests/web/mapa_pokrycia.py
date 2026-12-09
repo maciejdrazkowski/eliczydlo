@@ -174,6 +174,9 @@ MAPA: dict[str, Wpis] = {
     "utworz_liste_plac": Wpis("kartoteka_placowa", "5b"),
     "dodaj_pozycje_listy_plac": Wpis("kartoteka_placowa", "5b"),
     "zatwierdz_liste_plac": Wpis("kartoteka_placowa", "5b"),
+    # PIT-4R ma ekran dopiero w E5d, a `ETAPY` go nie zna: do czasu E5d wskazuje
+    # ekran listy płac, z której deklaracja powstaje. E5d zmienia ten wpis.
+    "odnotuj_pit4r": Wpis("kartoteka_placowa", "5b"),
     "dodaj_rachunek": Wpis("rachunki_bankowe", "5"),
     "ustaw_rachunek_domyslny": Wpis("rachunki_bankowe", "5"),
     "dezaktywuj_rachunek": Wpis("rachunki_bankowe", "5"),
