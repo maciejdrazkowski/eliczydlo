@@ -3,9 +3,17 @@
 Zakres: płatnik z pracownikami i zleceniobiorcami oraz członkami zarządu
 z wynagrodzeniem (kody 01 10 xx, 04 11 xx, 22 50 xx). Jeden plik zawiera
 jedną deklarację ZUSDRA (sumy wszystkich osób) i jeden raport ZUSRCA z blokiem
-III na każdą parę osoba + kod tytułu. Moduł niczego nie liczy poza sumami
-kontrolnymi formularza; składki przychodzą gotowe z zatwierdzonych pozycji
-listy płac (`place.lista`), a sumy DRA są wyprowadzane z tych bloków.
+III na każdą parę osoba + kod tytułu. Płatnikiem jest spółka (nazwa skrócona
+w II.p6) albo JDG z pracownikami (osoba fizyczna w II.p3, p7–p9); właściciel
+JDG jest wtedy jednym z bloków III z kodem swojego okresu ubezpieczenia.
+Moduł niczego nie liczy poza sumami kontrolnymi formularza; składki
+przychodzą gotowe z zatwierdzonych pozycji listy płac (`place.lista`) albo
+z kartoteki właściciela (`uslugi.zus`), a sumy DRA są wyprowadzane z tych
+bloków.
+
+Wypadkowa właściciela JDG idzie w kolumnę płatnika (IV.20, IV.26, IV.27),
+bo RCA III.B ma jedno pole wypadkowej, p14, a III.B p29 musi zgadzać się z
+IV.37. Kolumna ubezpieczonego IV.23 zostaje zerowa także dla właściciela.
 
 Źródła elementów i pól (niczego spoza nich):
 
@@ -107,15 +115,28 @@ class OsobaRca:
 
 
 @dataclass(frozen=True)
+class PlatnikOsoba:
+    """Płatnik będący osobą fizyczną (JDG): II.p3 PESEL, II.p7–p9 nazwisko,
+    imię i data urodzenia, tak jak w deklaracji właściciela (`kedu.buduj_xml`)."""
+
+    pesel: str
+    nazwisko: str
+    imie: str
+    data_urodzenia: date
+
+
+@dataclass(frozen=True)
 class DaneDraRca:
     """Wszystko, co wchodzi do pliku płatnika. `stopa_wypadkowa` to tekst
     w postaci '1.67' (tak trzyma ją kartoteka), `fp_fs` i `fgsp` to sumy
-    z pozycji list za cały okres."""
+    z pozycji list za cały okres. Płatnik to dokładnie jedno z dwóch:
+    `nazwa_skrocona` (spółka, II.p6) albo `platnik_osoba` (JDG)."""
 
     okres: str
     nip: str
     regon: str | None
-    nazwa_skrocona: str
+    nazwa_skrocona: str | None
+    platnik_osoba: PlatnikOsoba | None
     stopa_wypadkowa: str
     fp_fs: Decimal
     fgsp: Decimal
@@ -173,6 +194,12 @@ def buduj_xml(dane: DaneDraRca, *, katalog_xsd: Path) -> bytes:
             f"Brak osób zgłaszanych w DRA za {dane.okres}: plik bez bloku RCA nie powstaje.",
             kod="zus.dra_rca_brak_osob",
         )
+    if (dane.nazwa_skrocona is None) == (dane.platnik_osoba is None):
+        raise NieprawidloweDaneError(
+            "Płatnik DRA ma być albo spółką z nazwą skróconą, albo osobą fizyczną, "
+            "a nie obiema naraz ani żadną.",
+            kod="zus.dra_rca_platnik",
+        )
 
     ub_em = _suma(o.emerytalne_ub for o in dane.osoby)
     ub_re = _suma(o.rentowe_ub for o in dane.osoby)
@@ -197,6 +224,20 @@ def buduj_xml(dane: DaneDraRca, *, katalog_xsd: Path) -> bytes:
             e.text = tekst
         return e
 
+    def identyfikacja_platnika(blok: etree._Element) -> None:
+        # II płatnika w DRA i w RCA ma ten sam kształt, więc jeden zapis.
+        el(blok, "p1", dane.nip)
+        if dane.regon:
+            el(blok, "p2", dane.regon)
+        if dane.platnik_osoba is None:
+            el(blok, "p6", dane.nazwa_skrocona)
+        else:
+            osoba_fizyczna = dane.platnik_osoba
+            el(blok, "p3", osoba_fizyczna.pesel)
+            el(blok, "p7", osoba_fizyczna.nazwisko.upper())
+            el(blok, "p8", osoba_fizyczna.imie.upper())
+            el(blok, "p9", osoba_fizyczna.data_urodzenia.isoformat())
+
     root = etree.Element(f"{{{ns}}}KEDU", nsmap={None: ns}, wersja_schematu=WERSJA_SCHEMATU)
     naglowek = el(root, "naglowek.KEDU")
     program = el(naglowek, "program")
@@ -211,11 +252,7 @@ def buduj_xml(dane: DaneDraRca, *, katalog_xsd: Path) -> bytes:
     el(identyfikator, "p1", "01")
     el(identyfikator, "p2", dane.okres)
 
-    blok_ii = el(dra, "II")
-    el(blok_ii, "p1", dane.nip)
-    if dane.regon:
-        el(blok_ii, "p2", dane.regon)
-    el(blok_ii, "p6", dane.nazwa_skrocona)
+    identyfikacja_platnika(el(dra, "II"))
 
     blok_iii = el(dra, "III")
     el(blok_iii, "p1", str(liczba_osob))
@@ -285,11 +322,7 @@ def buduj_xml(dane: DaneDraRca, *, katalog_xsd: Path) -> bytes:
     identyfikator_rca = el(blok_rca_i, "p1")
     el(identyfikator_rca, "p1", "01")
     el(identyfikator_rca, "p2", dane.okres)
-    blok_rca_ii = el(rca, "II")
-    el(blok_rca_ii, "p1", dane.nip)
-    if dane.regon:
-        el(blok_rca_ii, "p2", dane.regon)
-    el(blok_rca_ii, "p6", dane.nazwa_skrocona)
+    identyfikacja_platnika(el(rca, "II"))
 
     for nr, osoba in enumerate(dane.osoby, start=1):
         blok = el(rca, "III", id_bloku=str(nr))

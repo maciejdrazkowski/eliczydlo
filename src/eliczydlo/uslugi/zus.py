@@ -121,8 +121,8 @@ def dra_kedu(
     kod tytułu poza zakresem generatora
     (`podatki.zakres_skladek_nieobslugiwany`), osoby zgłaszane przez
     płatnika w tym miesiącu (`zus.dra_kedu_osoby` — deklaracja
-    właściciela nie opisuje obowiązków wobec nich, a DRA i RCA płatnika
-    oraz tor JDG z pracownikami nie są jeszcze w programie), niezgodność
+    właściciela nie opisuje obowiązków wobec nich; DRA z osobami, także
+    właściciela JDG z pracownikami, robi `dra_rca_kedu_platnika`), niezgodność
     z XSD. Po odmowie wcześniejszy plik tego okresu dostaje
     nazwę `….nieaktualny`, żeby stare kwoty nie leżały pod nazwą bieżącej
     deklaracji.
@@ -149,9 +149,8 @@ def dra_kedu(
                 "właściciela z tytułu 05 10/05 12 (i zbiegu). Jedna deklaracja "
                 "opisałaby tylko jego, choć obowiązek raportowy obejmuje też te "
                 "osoby (art. 46 i 47 ustawy o systemie ubezpieczeń społecznych). "
-                "DRA z osobami zgłoszonymi (z RCA) robi `zus dra-rca-kedu` dla spółki; "
-                "tor JDG z pracownikami nie jest jeszcze w programie, więc DRA za ten "
-                "miesiąc nie powstanie.",
+                "DRA z osobami zgłoszonymi (z RCA), także z właścicielem JDG, robi "
+                "`zus dra-rca-kedu`; ta deklaracja za ten miesiąc nie powstanie.",
                 kod="zus.dra_kedu_osoby",
             )
         return _dra_kedu_zapisz(cfg, conn, okres, dzis, sciezka)
@@ -196,21 +195,10 @@ def _platnik(conn: sqlite3.Connection) -> podatki_ubezpieczenie.Ubezpieczony:
     return wlasciciele[0]
 
 
-def _dra_kedu_zapisz(
-    cfg: Konfiguracja,
-    conn: sqlite3.Connection,
-    okres: str,
-    dzis: date,
-    sciezka: Path,
-) -> PlikDraKedu:
-    sprawdz_okres_w_zakresie_dzialalnosci(cfg, okres)
-    pierwszy_dzien = date(int(okres[:4]), int(okres[5:7]), 1)
-    # Reguły przed modułem stawek: brak przepisów na okres ma wyjść jako
-    # `podatki.brak_reguly` z nazwą reguły, nie jako brak pliku stawek.
-    podstawa_minimalna = rejestr_regul.wartosc(
-        rejestr_regul.PODSTAWA_MINIMALNA_SKLADKI_ZDROWOTNEJ, pierwszy_dzien
-    )
-
+def _dane_podatnika(cfg: Konfiguracja) -> tuple[str, str, date]:
+    """Imię, nazwisko i data urodzenia z `[podatnik]`: DRA identyfikuje płatnika
+    osobą fizyczną, więc bez nich nie ma bloku II. Komunikaty nie zawierają
+    wartości, bo to dane osobowe."""
     imie = cfg.podatnik_imie.strip()
     nazwisko = cfg.podatnik_nazwisko.strip()
     if not imie or not nazwisko:
@@ -223,19 +211,22 @@ def _dra_kedu_zapisz(
     except ValueError:
         # Bez wartości w komunikacie: to dana osobowa, a komunikat idzie na stronę.
         raise KonfiguracjaError(
-            "config.toml [podatnik] data_urodzenia: zły format RRRR-MM-DD.", kod="konfiguracja.podatnik_data_urodzenia_format"
+            "config.toml [podatnik] data_urodzenia: zły format RRRR-MM-DD.",
+            kod="konfiguracja.podatnik_data_urodzenia_format",
         ) from None
-    platnik = _platnik(conn)
-    if not platnik.pesel:
-        raise NieprawidloweDaneError("Brak PESEL płatnika w kartotece ubezpieczonych.", kod="zus.dra_kedu")
-    kedu.sprawdz_pesel(platnik.pesel, data_urodzenia)
-    # Tryb składek z kartoteki: jeden rozsądek dla DRA, PIT i okna — kod
-    # tytułu okresu rozstrzyga, czy DRA ma same zdrowotne (zbieg z etatem
-    # 05 10/05 12 z zakresem wyłącznie zdrowotnym, ulga na start 05 40),
-    # czy pełne społeczne (pełny ZUS 05 10/05 12 z podstawą, preferencyjna
-    # 05 70/05 72, Mały ZUS Plus 05 90/05 92). Brak okresu i 05 11
-    # (współpracujący) odmawiają w środku, zanim cokolwiek trafi do pliku.
-    tryb = podatki_skladki_spoleczne.tryb_skladek_w_miesiacu(conn, okres)
+    return imie, nazwisko, data_urodzenia
+
+
+def _zdrowotna_wlasciciela(
+    conn: sqlite3.Connection,
+    okres: str,
+    tryb: podatki_skladki_spoleczne.SkladkiSpoleczne,
+    podstawa_minimalna: Decimal,
+) -> tuple[deklaracja.SkladkaZaMiesiacWgProfilu, Decimal]:
+    """Składka zdrowotna właściciela za `okres` i jej podstawa (dochód, nie mniej
+    niż podstawa minimalna). Ta sama dla `dra_kedu` i dla właściciela w DRA
+    płatnika, żeby obie deklaracje niosły te same kwoty."""
+    pierwszy_dzien = date(int(okres[:4]), int(okres[5:7]), 1)
     wynik = deklaracja.skladka_za_miesiac_wg_profilu(
         conn, okres, skladki_spoleczne=tryb.odliczenie_pit
     )
@@ -252,6 +243,37 @@ def _dra_kedu_zapisz(
             f"Składka {wynik.skladka} zł z modułu deklaracji nie zgadza się z "
             f"podstawą {podstawa} zł × {wynik.stopa} (oczekiwano {oczekiwana} zł).", kod="zus.dra_kedu"
         )
+    return wynik, podstawa
+
+
+def _dra_kedu_zapisz(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    okres: str,
+    dzis: date,
+    sciezka: Path,
+) -> PlikDraKedu:
+    sprawdz_okres_w_zakresie_dzialalnosci(cfg, okres)
+    pierwszy_dzien = date(int(okres[:4]), int(okres[5:7]), 1)
+    # Reguły przed modułem stawek: brak przepisów na okres ma wyjść jako
+    # `podatki.brak_reguly` z nazwą reguły, nie jako brak pliku stawek.
+    podstawa_minimalna = rejestr_regul.wartosc(
+        rejestr_regul.PODSTAWA_MINIMALNA_SKLADKI_ZDROWOTNEJ, pierwszy_dzien
+    )
+
+    imie, nazwisko, data_urodzenia = _dane_podatnika(cfg)
+    platnik = _platnik(conn)
+    if not platnik.pesel:
+        raise NieprawidloweDaneError("Brak PESEL płatnika w kartotece ubezpieczonych.", kod="zus.dra_kedu")
+    kedu.sprawdz_pesel(platnik.pesel, data_urodzenia)
+    # Tryb składek z kartoteki: jeden rozsądek dla DRA, PIT i okna — kod
+    # tytułu okresu rozstrzyga, czy DRA ma same zdrowotne (zbieg z etatem
+    # 05 10/05 12 z zakresem wyłącznie zdrowotnym, ulga na start 05 40),
+    # czy pełne społeczne (pełny ZUS 05 10/05 12 z podstawą, preferencyjna
+    # 05 70/05 72, Mały ZUS Plus 05 90/05 92). Brak okresu i 05 11
+    # (współpracujący) odmawiają w środku, zanim cokolwiek trafi do pliku.
+    tryb = podatki_skladki_spoleczne.tryb_skladek_w_miesiacu(conn, okres)
+    wynik, podstawa = _zdrowotna_wlasciciela(conn, okres, tryb, podstawa_minimalna)
 
     dane = DaneDRA(
         okres=okres,
@@ -334,8 +356,8 @@ def opis_wyniku(wynik: PlikDraKedu) -> str:
 
 # --- DRA płatnika z osobami zgłoszonymi (KEDU 5.7: ZUSDRA + ZUSRCA) ---
 #
-# Obok pliku właściciela z `dra_kedu`, nie zamiast niego: płatnik spółki z
-# osobami w kartotece składa tę deklarację, a `dra_kedu` ją odmawia.
+# Obok pliku właściciela z `dra_kedu`, nie zamiast niego: płatnik (spółka
+# albo JDG) z osobami w kartotece składa tę deklarację, a `dra_kedu` ją odmawia.
 
 _ZERO = Decimal("0.00")
 
@@ -446,6 +468,54 @@ def _zbierz_osoby(
     return zbiory, fp_fs, fgsp
 
 
+def _platnik_jdg(
+    cfg: Konfiguracja, conn: sqlite3.Connection, okres: str
+) -> tuple[kedu_platnika.PlatnikOsoba, _ZbiorOsoby, Decimal, Decimal]:
+    """Właściciel JDG z pracownikami (E3d) jako płatnik składek za siebie. Jego
+    blok III niesie składki z `tryb_skladek_w_miesiacu` i zdrowotną z
+    `deklaracja.skladka_za_miesiac_wg_profilu`, czyli te same kwoty, które
+    `dra_kedu` wpisuje do własnej deklaracji. Zwraca tożsamość płatnika (II,
+    osoba fizyczna), blok właściciela, FP+FS i FGŚ z `tryb` (FGŚ przy
+    samozatrudnieniu to 0,00)."""
+    uslugi_kpir.wymagaj_kpir(cfg)
+    sprawdz_okres_w_zakresie_dzialalnosci(cfg, okres)
+    imie, nazwisko, data_urodzenia = _dane_podatnika(cfg)
+    platnik = _platnik(conn)
+    if not platnik.pesel:
+        raise NieprawidloweDaneError(
+            "Brak PESEL płatnika w kartotece ubezpieczonych.", kod="zus.dra_kedu"
+        )
+    kedu.sprawdz_pesel(platnik.pesel, data_urodzenia)
+    tryb = podatki_skladki_spoleczne.tryb_skladek_w_miesiacu(conn, okres)
+    pierwszy_dzien = date(int(okres[:4]), int(okres[5:7]), 1)
+    minimalna = rejestr_regul.wartosc(
+        rejestr_regul.PODSTAWA_MINIMALNA_SKLADKI_ZDROWOTNEJ, pierwszy_dzien
+    )
+    wynik, podstawa = _zdrowotna_wlasciciela(conn, okres, tryb, minimalna)
+    tozsamosc = kedu_platnika.PlatnikOsoba(
+        pesel=platnik.pesel, nazwisko=nazwisko, imie=imie, data_urodzenia=data_urodzenia
+    )
+    wlasciciel = _ZbiorOsoby(
+        nazwisko=nazwisko,
+        imie=imie,
+        pesel=platnik.pesel,
+        kod=tryb.kod_tytulu,
+        wymiar_pelny=False,
+        podstawa_er=tryb.podstawa,
+        podstawa_chorobowa=tryb.podstawa_chorobowej,
+        podstawa_wypadkowa=tryb.podstawa,
+        emerytalne_ub=tryb.emerytalne,
+        rentowe_ub=tryb.rentowe,
+        chorobowe_ub=tryb.chorobowe,
+        # RCA III.B nie ma wypadkowej finansowanej przez ubezpieczonego: jedyne
+        # pole wypadkowej (p14) i p29 = IV.37 wymagają, żeby składka weszła tu.
+        wypadkowe_pl=tryb.wypadkowe,
+        podstawa_zdrowotna=podstawa,
+        zdrowotna=wynik.skladka,
+    )
+    return tozsamosc, wlasciciel, tryb.fp_fs, tryb.fgsp
+
+
 def _sprawdz_umowy_bez_pozycji(
     conn: sqlite3.Connection, miesiac: str, zatwierdzone: list[place_lista.ListaPlac]
 ) -> None:
@@ -474,18 +544,12 @@ def _sprawdz_umowy_bez_pozycji(
 def _dane_platnika(
     cfg: Konfiguracja, conn: sqlite3.Connection, okres: str, dzis: date
 ) -> kedu_platnika.DaneDraRca:
-    """Dane DRA z zatwierdzonych list o wypłacie w `okres`. Odmowa, gdy: forma
-    nie jest spółką, lista za ten miesiąc jest robocza (jej pozycje wypadłyby
-    z sum), nie ma zatwierdzonej listy, listy mają różne miesiące należności
-    (jedna DRA niesie jedną stopę wypadkową), a stopy nie ma na koniec miesiąca
-    należności. Program nie zgaduje stopy."""
-    if cfg.forma_prawna != "sp_zoo":
-        raise NieprawidloweDaneError(
-            "DRA z osobami zgłoszonymi przez płatnika dotyczy spółki (sp_zoo), a "
-            f"config.toml ma forma_prawna = {cfg.forma_prawna!r}. Tor JDG z "
-            "pracownikami nie jest jeszcze w programie.",
-            kod="zus.dra_rca_forma",
-        )
+    """Dane DRA z zatwierdzonych list o wypłacie w `okres`. Odmowa, gdy: lista za
+    ten miesiąc jest robocza (jej pozycje wypadłyby z sum), nie ma zatwierdzonej
+    listy, listy mają różne miesiące należności (jedna DRA niesie jedną stopę
+    wypadkową), a stopy nie ma na koniec miesiąca należności. Program nie zgaduje
+    stopy. Dla JDG w sumach jest też właściciel (`_platnik_jdg`); płatnikiem spółki
+    jest nazwa skrócona z configu."""
     listy = [
         lista
         for lista in place_lista.lista_list(conn)
@@ -529,6 +593,17 @@ def _dane_platnika(
         raise NieprawidloweDaneError(
             "Zatwierdzone listy nie mają żadnej pozycji.", kod="zus.dra_rca_brak_pozycji"
         )
+    platnik_osoba: kedu_platnika.PlatnikOsoba | None = None
+    nazwa_skrocona: str | None = None
+    if cfg.forma_prawna == "jdg":
+        platnik_osoba, wlasciciel, fp_wlasciciela, fgsp_wlasciciela = _platnik_jdg(cfg, conn, okres)
+        # PESEL właściciela nie wejdzie na listę jako pracownik: kartoteka odmawia
+        # umowy na PESEL z rolą 'wlasciciel' (`place.osoba`), więc klucz nie zderzy się.
+        zbiory[(wlasciciel.pesel, wlasciciel.kod)] = wlasciciel
+        fp_fs += fp_wlasciciela
+        fgsp += fgsp_wlasciciela
+    else:
+        nazwa_skrocona = cfg.zus_nazwa_skrocona_platnika
     osoby = tuple(
         kedu_platnika.OsobaRca(
             nazwisko=z.nazwisko,
@@ -554,7 +629,8 @@ def _dane_platnika(
         okres=okres,
         nip=cfg.firma_nip,
         regon=cfg.firma_regon,
-        nazwa_skrocona=cfg.zus_nazwa_skrocona_platnika,
+        nazwa_skrocona=nazwa_skrocona,
+        platnik_osoba=platnik_osoba,
         stopa_wypadkowa=f"{Decimal(stopa.stopa):.2f}",
         fp_fs=fp_fs,
         fgsp=fgsp,
@@ -571,7 +647,8 @@ def dra_rca_kedu_platnika(
 ) -> PlikDraRcaKedu:
     """Plik KEDU 5.7 płatnika z osobami zgłoszonymi za `okres` (miesiąc wypłaty
     zatwierdzonych list): ZUSDRA z sumami i jeden ZUSRCA z blokiem III na każdą
-    parę osoba + kod tytułu. Zwalidowany XSD przed zapisem; sumy DRA sprawdza
+    parę osoba + kod tytułu. Płatnik to spółka albo JDG; właściciel JDG wchodzi
+    do sum jako osoba za siebie. Zwalidowany XSD przed zapisem; sumy DRA sprawdza
     `kedu_platnika.buduj_xml` względem RCA.
 
     Odmawia bez zapisu pliku (kody `zus.dra_rca_*`, brak nazwy skróconej w
