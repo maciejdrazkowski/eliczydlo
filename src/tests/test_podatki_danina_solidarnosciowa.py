@@ -204,7 +204,13 @@ def test_ponizej_progu_wydruk_mowi_wprost_ze_nie_nalezna(conn: sqlite3.Connectio
 @pytest.mark.parametrize("forma", ["skala", "liniowy"])
 def test_powyzej_progu_liczy_4_procent_nadwyzki(conn: sqlite3.Connection, forma: str):
     """Działalność 1 300 000 zł i PIT-11 90 000 zł (100 000 minus 10 000).
-    Ręcznie: 1 300 000 + 90 000 = 1 390 000; nadwyżka 390 000; 390 000 x 4% = 15 600 zł (bez reszty).
+    Stawka i próg: art. 30h ust. 1 i 2 ustawy o PIT (Dz.U. 2026 poz. 592, t.j.):
+    „w wysokości 4 % podstawy obliczenia tej daniny"; „Podstawę obliczenia
+    daniny solidarnościowej stanowi nadwyżka ponad 1 000 000 zł sumy dochodów
+    podlegających opodatkowaniu na zasadach określonych w art. 27 ust. 1, 9 i 9a,
+    art. 30b, art. 30c oraz art. 30f po ich pomniejszeniu o: 1) kwoty składek, o
+    których mowa w art. 26 ust. 1 pkt 2 i 2a (...)". Ręcznie: 1 300 000 + 90 000
+    = 1 390 000; nadwyżka 390 000; 390 000 x 4% = 15 600 zł (bez reszty).
     Na liniowym bez wpłaconej składki zdrowotnej podstawa działalności = dochód."""
     rok = 2026
     _rok_dzialalnosci(conn, rok, forma=forma, przychod="1300000.00")
@@ -282,7 +288,13 @@ def test_sumuje_wszystkie_wpisy_pit11_z_roznych_zrodel(conn: sqlite3.Connection)
     assert dane.danina_nalezna == Decimal("15600")
 
 
-# --- zaokrąglenie: suma raz, do pełnych złotych (art. 63 § 1 Ordynacji) ----
+# --- zaokrąglenie: suma raz, do pełnych złotych ----------------------------
+# art. 63 § 1 Ordynacji podatkowej (Dz.U. 2026 poz. 622, t.j.): „Podstawy
+# opodatkowania, kwoty podatków (...) zaokrągla się do pełnych złotych w ten
+# sposób, że końcówki kwot wynoszące mniej niż 50 groszy pomija się, a końcówki
+# kwot wynoszące 50 i więcej groszy podwyższa się do pełnych złotych"; do daniny
+# stosuje go art. 30i ust. 1 ustawy o PIT (Dz.U. 2026 poz. 592, t.j.): „Do daniny
+# solidarnościowej stosuje się odpowiednio przepisy Ordynacji podatkowej".
 
 
 @pytest.mark.parametrize(
@@ -330,8 +342,13 @@ def test_suma_zaokraglana_raz_polowka_w_gore(
 def test_danina_zaokraglana_do_zlotych_w_gore_od_polowy(
     conn: sqlite3.Connection, nadwyzka: int, danina: Decimal
 ):
-    """Kwota daniny (nie tylko podstawa) idzie do pełnych złotych: art. 63 § 1
-    Ordynacji przez art. 30i ust. 1 ustawy o PIT. Podstawa 1 000 000 + nadwyżka."""
+    """Kwota daniny (nie tylko podstawa) idzie do pełnych złotych: art. 30i
+    ust. 1 ustawy o PIT (Dz.U. 2026 poz. 592): „Do daniny solidarnościowej
+    stosuje się odpowiednio przepisy Ordynacji podatkowej", a w niej art. 63 § 1
+    (Dz.U. 2026 poz. 622): „kwoty podatków (...) zaokrągla się do pełnych złotych
+    w ten sposób, że końcówki kwot wynoszące mniej niż 50 groszy pomija się,
+    a końcówki kwot wynoszące 50 i więcej groszy podwyższa się do pełnych
+    złotych". Podstawa 1 000 000 + nadwyżka."""
     rok = 2026
     _rok_dzialalnosci(conn, rok, przychod=str(1000000 + nadwyzka) + ".00")
     _umowa_pit11(conn, rok, dochod="0.00", skladki="0.00")

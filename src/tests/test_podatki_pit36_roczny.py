@@ -382,12 +382,17 @@ def test_strata_z_dzialalnosci_nie_kompensuje_dochodu_z_pracy(conn: sqlite3.Conn
     rok kompletny remanentami zero) i umowa o pracę 50 000 zł (PIT-11, zaliczka
     i składki zero).
 
-    Ręcznie: strata to nie dochód (art. 9 ust. 1a i 2 ustawy o PIT) i obniża
-    tylko dochód z TEGO SAMEGO źródła w latach następnych (art. 9 ust. 3), więc
-    `pit36_roczny` bierze `max(dochod_roczny, 0)` = 0 i podstawa skali łącznej
-    to 0 + 50 000 = 50 000 zł (art. 27 ust. 1). Podatek 50 000 × 12% − 3 600
-    = 2 400 zł; zaliczki zero, więc do dopłaty 2 400 zł (art. 45 ust. 4 pkt 1).
-    Bez `max` podstawa byłaby 40 000 zł i podatek 1 200 zł."""
+    Ręcznie: strata to nie dochód (art. 9 ust. 1a i 2 ustawy o PIT, Dz.U. 2026
+    poz. 592, t.j.: „Jeżeli koszty uzyskania przekraczają sumę przychodów,
+    różnica jest stratą ze źródła przychodów") i obniża tylko dochód z TEGO
+    SAMEGO źródła w latach następnych (art. 9 ust. 3: „obniżyć dochód uzyskany
+    z tego źródła w najbliższych kolejno po sobie następujących pięciu latach
+    podatkowych"), więc `pit36_roczny` bierze `max(dochod_roczny, 0)` = 0
+    i podstawa skali łącznej to 0 + 50 000 = 50 000 zł (art. 27 ust. 1 przez
+    art. 9 ust. 1a: suma „dochodów z wszystkich źródeł przychodów"). Podatek
+    50 000 × 12% − 3 600 = 2 400 zł; zaliczki zero, więc do dopłaty 2 400 zł
+    (art. 45 ust. 4 pkt 1). Bez `max` podstawa byłaby 40 000 zł i podatek
+    1 200 zł."""
     rok = 2026
     _profil_skala(conn)
     _remanent_poczatkowy(conn, rok)
@@ -466,8 +471,12 @@ def test_zaokraglenie_podstawy_raz_na_sumie_a_nie_osobno(conn: sqlite3.Connectio
     inną złotówkę podatku niż zaokrąglenie RAZ na sumie.
 
     Ręcznie: suma 150 001,00 zł, zaokrąglona RAZ do 150 001 zł (art. 63 § 1
-    Ordynacji podatkowej). Osobne zaokrąglenie składników dałoby 100 001 +
-    50 001 = 150 002 zł — o złotówkę więcej.
+    Ordynacji podatkowej, Dz.U. 2026 poz. 622, t.j.: „Podstawy opodatkowania,
+    kwoty podatków (...) zaokrągla się do pełnych złotych w ten sposób, że
+    końcówki kwot wynoszące mniej niż 50 groszy pomija się, a końcówki kwot
+    wynoszące 50 i więcej groszy podwyższa się do pełnych złotych"). Osobne
+    zaokrąglenie składników dałoby 100 001 + 50 001 = 150 002 zł — o złotówkę
+    więcej.
 
     Podatek ponad progiem 120 000 zł (art. 27 ust. 1): 120 000 × 12% − 3 600
     + (podstawa − 120 000) × 32%. Na 150 001 zł: 10 800 + 30 001 × 32% =
