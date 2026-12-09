@@ -168,6 +168,11 @@ nip_pracodawcow = []
 # configu, zanim plik DRA powstanie).
 # producent_programu = "kowalski.example"
 
+# Nazwa skrócona płatnika (DRA i RCA, pole II.p6, do 31 znaków), tak jak figuruje
+# w ePpłatniku. Wymagana przez `zus dra-rca-kedu` (społka z osobami zgłoszonymi);
+# brak wpisu to odmowa, program nie zgaduje nazwy (core.config.zus_nazwa_skrocona_platnika).
+# nazwa_skrocona_platnika = "PRZYKLAD SP Z O O"
+
 # Numer rachunku składkowego (NRS) płatnika w ZUS — nadaje go ZUS indywidualnie, jeden
 # rachunek na wszystkie składki, także zdrowotną (przepisz z decyzji ZUS albo z PUE/eZUS;
 # poniżej puste, żeby nie wyglądał na prawdziwy). Kod QR przelewu składki zdrowotnej

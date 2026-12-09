@@ -1,0 +1,343 @@
+"""Plik KEDU 5.7 płatnika składek: deklaracja ZUS DRA i imienne raporty RCA.
+
+Zakres: płatnik z pracownikami i zleceniobiorcami oraz członkami zarządu
+z wynagrodzeniem (kody 01 10 xx, 04 11 xx, 22 50 xx). Jeden plik zawiera
+jedną deklarację ZUSDRA (sumy wszystkich osób) i jeden raport ZUSRCA z blokiem
+III na każdą parę osoba + kod tytułu. Moduł niczego nie liczy poza sumami
+kontrolnymi formularza; składki przychodzą gotowe z zatwierdzonych pozycji
+listy płac (`place.lista`), a sumy DRA są wyprowadzane z tych bloków.
+
+Źródła elementów i pól (niczego spoza nich):
+
+* schemat `core/schematy_xsd/kedu_5_7.xsd` (namespace
+  `http://www.zus.pl/2026/KEDU_5_7`; typy `t_DRA`, `t_RCA`, `t_DDORCA`);
+* Załącznik nr 1 do specyfikacji EWD 2.27 („Zakres informacyjny dokumentu
+  ZUS DRA” i „ZUS RCA”, ZUS BIP: Wymagania dla oprogramowania
+  interfejsowego), rozdziały DRA I–XIII i RCA I–IV, III.A–III.C;
+* wzorcowy `DRA_RCA.xml` z zestawu testowego ZUS dla wymiaru czasu pracy
+  (001/001 przy umowie o pracę) i dla zgodności łącznej składki
+  (RCA III.B p29 sumuje się do DRA IV.37).
+
+Pola pomijane i dlaczego:
+
+* blok X i XI (deklaracja dochodu i forma opodatkowania) — dotyczą osoby
+  opłacającej składki wyłącznie za siebie, a płatnik spółki takiej nie ma;
+* RCA III.D, III.E, III.F oraz pola budżetu i PFRON — program ich nie liczy,
+  a XSD ich nie wymaga (minOccurs=0);
+* pola PPK (III.B p27, p28) — kartoteka obsługuje tylko `nie_uczestniczy`
+  (`place.kartoteka.PPK_OBSLUGIWANE`), więc nie ma czego wpisać;
+* III.B p28 (324,43 zł we wzorcowym DRA_RCA.xml ZUS) — znaczenia nie ma
+  w tekście Załącznika 1; pole nie jest wypełniane, do potwierdzenia;
+* pozostałe pola bloku III.B z zerową kwotą są pomijane: XSD ma je jako
+  opcjonalne (minOccurs=0).
+"""
+
+from __future__ import annotations
+
+import re
+from collections.abc import Iterable
+from dataclasses import dataclass
+from datetime import date
+from decimal import Decimal
+from pathlib import Path
+
+from lxml import etree
+
+from eliczydlo.bledy import NieprawidloweDaneError
+from eliczydlo.core.xsd import WalidatorXSD
+from eliczydlo.zus.kedu import PLIK_XSD, PRZESTRZEN_NAZW, TERMIN_PRZESYLANIA, WERSJA_SCHEMATU, _kwota
+
+_ZERO = Decimal("0.00")
+_OKRES = re.compile(r"\d{4}-(0[1-9]|1[0-2])")
+#: Wymiar czasu pracy zapisany w RCA III.B p3 dla umowy o pracę (licznik/mianownik
+#: w postaci trzech cyfr, jak we wzorcowym DRA_RCA.xml ZUS). Zleceniobiorca i
+#: członek zarządu nie mają wymiaru czasu pracy, więc bloku nie wypełnia się.
+_WYMIAR_PELNY = ("001", "001")
+
+
+@dataclass(frozen=True)
+class OsobaRca:
+    """Blok ZUSRCA III: jedna osoba i jeden kod tytułu w miesiącu, z sumami
+    wszystkich jej pozycji tego kodu. Kwoty są gotowe (po zaokrągleniach
+    listy); moduł ich nie przelicza."""
+
+    nazwisko: str
+    imie: str
+    pesel: str
+    kod_tytulu: str
+    #: Umowa o pracę: blok III.B p3 (wymiar czasu pracy 1/1).
+    wymiar_pelny: bool
+    #: III.B p4: podstawa składek emerytalnej i rentowej; 0 gdy brak E/R.
+    podstawa_emerytalna: Decimal
+    #: III.B p5: podstawa składki chorobowej; 0 gdy brak chorobowego.
+    podstawa_chorobowa: Decimal
+    #: III.B p6: podstawa składki wypadkowej; 0 gdy brak wypadkowego.
+    podstawa_wypadkowa: Decimal
+    #: III.B p7 — składka emerytalna finansowana przez ubezpieczonego.
+    emerytalne_ub: Decimal
+    #: III.B p8 — składka rentowa finansowana przez ubezpieczonego.
+    rentowe_ub: Decimal
+    #: III.B p9 — składka chorobowa finansowana przez ubezpieczonego.
+    chorobowe_ub: Decimal
+    #: III.B p11 — składka emerytalna finansowana przez płatnika.
+    emerytalne_pl: Decimal
+    #: III.B p12 — składka rentowa finansowana przez płatnika.
+    rentowe_pl: Decimal
+    #: III.B p14 — składka wypadkowa finansowana przez płatnika (wypadkowa
+    #: nie ma części ubezpieczonego).
+    wypadkowe_pl: Decimal
+    #: III.C p1 — podstawa wymiaru składki zdrowotnej.
+    podstawa_zdrowotna: Decimal
+    #: III.C p4 — składka zdrowotna finansowana przez ubezpieczonego.
+    zdrowotna: Decimal
+
+    def skladki_spoleczne(self) -> Decimal:
+        """III.B p29: łączna kwota składek społecznych, ubezpieczonego i płatnika."""
+        return (
+            self.emerytalne_ub
+            + self.rentowe_ub
+            + self.chorobowe_ub
+            + self.emerytalne_pl
+            + self.rentowe_pl
+            + self.wypadkowe_pl
+        )
+
+
+@dataclass(frozen=True)
+class DaneDraRca:
+    """Wszystko, co wchodzi do pliku płatnika. `stopa_wypadkowa` to tekst
+    w postaci '1.67' (tak trzyma ją kartoteka), `fp_fs` i `fgsp` to sumy
+    z pozycji list za cały okres."""
+
+    okres: str
+    nip: str
+    regon: str | None
+    nazwa_skrocona: str
+    stopa_wypadkowa: str
+    fp_fs: Decimal
+    fgsp: Decimal
+    osoby: tuple[OsobaRca, ...]
+    data_wypelnienia: date
+    producent: str
+    symbol: str
+    wersja: str
+
+
+def _suma(wartosci: Iterable[Decimal]) -> Decimal:
+    return sum(wartosci, _ZERO)
+
+
+def _dziesietna(wezel: etree._Element, xpath: str) -> Decimal:
+    """Wartość elementu z XML-u, już po zbudowaniu, sprawdzona niezależnie od
+    sum policzonych w Pythonie."""
+    znalezione = wezel.xpath(xpath, namespaces={"k": PRZESTRZEN_NAZW})
+    if len(znalezione) != 1:
+        raise NieprawidloweDaneError(f"Brak jednoznacznego pola {xpath} w KEDU płatnika.", kod="zus.dra_rca_kedu")
+    return Decimal(znalezione[0].text)
+
+
+def _suma_wezlow(wezel: etree._Element, xpath: str) -> Decimal:
+    return sum((Decimal(e.text) for e in wezel.xpath(xpath, namespaces={"k": PRZESTRZEN_NAZW})), _ZERO)
+
+
+def _kontrola_sum(root: etree._Element) -> None:
+    """Sumy DRA i RCA liczone z ZAPISANEGO XML-u: Σ RCA = DRA pole po polu
+    (III.B p29 = IV.37, III.C p4 = VI.02) i IX.02 = IV.37 + VI.07 + VII.03.
+    Rozjazd to odmowa, nie plik."""
+    iv_37 = _dziesietna(root, "/k:KEDU/k:ZUSDRA/k:IV/k:p37")
+    vi_02 = _dziesietna(root, "/k:KEDU/k:ZUSDRA/k:VI/k:p2")
+    vi_07 = _dziesietna(root, "/k:KEDU/k:ZUSDRA/k:VI/k:p7")
+    vii_03 = _dziesietna(root, "/k:KEDU/k:ZUSDRA/k:VII/k:p3")
+    ix_02 = _dziesietna(root, "/k:KEDU/k:ZUSDRA/k:IX/k:p2")
+    rca_29 = _suma_wezlow(root, "/k:KEDU/k:ZUSRCA/k:III/k:B/k:p29")
+    rca_zdr = _suma_wezlow(root, "/k:KEDU/k:ZUSRCA/k:III/k:C/k:p4")
+    if rca_29 != iv_37 or rca_zdr != vi_02 or vi_07 != vi_02 or ix_02 != iv_37 + vi_07 + vii_03:
+        raise NieprawidloweDaneError(
+            f"Sumy płatnika nie zgadzają się: RCA składki {rca_29} zł, DRA IV.37 {iv_37} zł, "
+            f"RCA zdrowotna {rca_zdr} zł, DRA VI.07 {vi_07} zł, IX.02 {ix_02} zł. "
+            "Plik nie powstał.",
+            kod="zus.dra_rca_niezgodne_sumy",
+        )
+
+
+def buduj_xml(dane: DaneDraRca, *, katalog_xsd: Path) -> bytes:
+    """KEDU z deklaracją DRA płatnika i raportem RCA, zwalidowany XSD przed
+    zwróceniem (reguła twarda 8). Deterministyczny: te same dane dają te same bajty."""
+    if not _OKRES.fullmatch(dane.okres):
+        raise NieprawidloweDaneError(f"Okres {dane.okres!r} nie ma postaci RRRR-MM.", kod="zus.dra_rca_kedu")
+    if not dane.osoby:
+        raise NieprawidloweDaneError(
+            f"Brak osób zgłaszanych w DRA za {dane.okres}: plik bez bloku RCA nie powstaje.",
+            kod="zus.dra_rca_brak_osob",
+        )
+
+    ub_em = _suma(o.emerytalne_ub for o in dane.osoby)
+    ub_re = _suma(o.rentowe_ub for o in dane.osoby)
+    ub_ch = _suma(o.chorobowe_ub for o in dane.osoby)
+    pl_em = _suma(o.emerytalne_pl for o in dane.osoby)
+    pl_re = _suma(o.rentowe_pl for o in dane.osoby)
+    pl_wy = _suma(o.wypadkowe_pl for o in dane.osoby)
+    zdrowotna = _suma(o.zdrowotna for o in dane.osoby)
+    liczba_osob = len({o.pesel for o in dane.osoby})
+
+    e_razem = ub_em + pl_em
+    r_razem = ub_re + pl_re
+    spol_razem = e_razem + r_razem + ub_ch + pl_wy
+    fp_fgsp = dane.fp_fs + dane.fgsp
+    ix_02 = spol_razem + zdrowotna + fp_fgsp
+
+    ns = PRZESTRZEN_NAZW
+
+    def el(parent: etree._Element, nazwa: str, tekst: str | None = None, **atr: str) -> etree._Element:
+        e = etree.SubElement(parent, f"{{{ns}}}{nazwa}", **atr)
+        if tekst is not None:
+            e.text = tekst
+        return e
+
+    root = etree.Element(f"{{{ns}}}KEDU", nsmap={None: ns}, wersja_schematu=WERSJA_SCHEMATU)
+    naglowek = el(root, "naglowek.KEDU")
+    program = el(naglowek, "program")
+    el(program, "producent", dane.producent)
+    el(program, "symbol", dane.symbol)
+    el(program, "wersja", dane.wersja)
+
+    dra = el(root, "ZUSDRA", id_dokumentu="1")
+    blok_i = el(dra, "I")
+    el(blok_i, "p1", TERMIN_PRZESYLANIA)
+    identyfikator = el(blok_i, "p2")
+    el(identyfikator, "p1", "01")
+    el(identyfikator, "p2", dane.okres)
+
+    blok_ii = el(dra, "II")
+    el(blok_ii, "p1", dane.nip)
+    if dane.regon:
+        el(blok_ii, "p2", dane.regon)
+    el(blok_ii, "p6", dane.nazwa_skrocona)
+
+    blok_iii = el(dra, "III")
+    el(blok_iii, "p1", str(liczba_osob))
+    el(blok_iii, "p3", dane.stopa_wypadkowa)
+
+    # IV: kolumny z EWD 2.27 — p1–p3 E, p4–p6 ubezpieczonego, p7–p9 płatnika;
+    # p19–p21 chorobowa i wypadkowa, p22–p24 ubezpieczonego, p25–p27 płatnika;
+    # p37 to kwota do przekazania. Wypadkowa płaci wyłącznie płatnik (p23 = 0).
+    wartosci_iv: dict[str, Decimal] = {
+        "p1": e_razem,
+        "p2": r_razem,
+        "p3": e_razem + r_razem,
+        "p4": ub_em,
+        "p5": ub_re,
+        "p6": ub_em + ub_re,
+        "p7": pl_em,
+        "p8": pl_re,
+        "p9": pl_em + pl_re,
+        "p19": ub_ch,
+        "p20": pl_wy,
+        "p21": ub_ch + pl_wy,
+        "p22": ub_ch,
+        "p23": _ZERO,
+        "p24": ub_ch,
+        "p25": _ZERO,
+        "p26": pl_wy,
+        "p27": pl_wy,
+        "p37": spol_razem,
+    }
+    blok_iv = el(dra, "IV")
+    for nr in range(1, 38):
+        el(blok_iv, f"p{nr}", _kwota(f"IV.{nr:02d}", wartosci_iv.get(f"p{nr}", _ZERO)))
+
+    blok_v = el(dra, "V")
+    for nr in range(1, 6):
+        el(blok_v, f"p{nr}", _kwota(f"V.{nr:02d}", _ZERO))
+
+    # VI: zdrowotna finansowana przez ubezpieczonych (p2), do przekazania p5,
+    # kwota do zapłaty p7 (p6 nie wypełnia się).
+    blok_vi = el(dra, "VI")
+    el(blok_vi, "p1", _kwota("VI.01", _ZERO))
+    el(blok_vi, "p2", _kwota("VI.02", zdrowotna))
+    el(blok_vi, "p3", _kwota("VI.03", _ZERO))
+    el(blok_vi, "p4", _kwota("VI.04", _ZERO))
+    el(blok_vi, "p5", _kwota("VI.05", zdrowotna))
+    el(blok_vi, "p7", _kwota("VI.07", zdrowotna))
+
+    blok_vii = el(dra, "VII")
+    el(blok_vii, "p1", _kwota("VII.01", dane.fp_fs))
+    el(blok_vii, "p2", _kwota("VII.02", dane.fgsp))
+    el(blok_vii, "p3", _kwota("VII.03", fp_fgsp))
+
+    blok_viii = el(dra, "VIII")
+    el(blok_viii, "p1", "0")
+    el(blok_viii, "p2", "0")
+    el(blok_viii, "p3", _kwota("VIII.03", _ZERO))
+
+    blok_ix = el(dra, "IX")
+    el(blok_ix, "p1", _kwota("IX.01", _ZERO))
+    el(blok_ix, "p2", _kwota("IX.02", ix_02))
+
+    blok_xiii = el(dra, "XIII")
+    el(blok_xiii, "p1", dane.data_wypelnienia.isoformat())
+
+    rca = el(root, "ZUSRCA", id_dokumentu="2")
+    blok_rca_i = el(rca, "I")
+    identyfikator_rca = el(blok_rca_i, "p1")
+    el(identyfikator_rca, "p1", "01")
+    el(identyfikator_rca, "p2", dane.okres)
+    blok_rca_ii = el(rca, "II")
+    el(blok_rca_ii, "p1", dane.nip)
+    if dane.regon:
+        el(blok_rca_ii, "p2", dane.regon)
+    el(blok_rca_ii, "p6", dane.nazwa_skrocona)
+
+    for nr, osoba in enumerate(dane.osoby, start=1):
+        blok = el(rca, "III", id_bloku=str(nr))
+        dane_osoby = el(blok, "A")
+        el(dane_osoby, "p1", osoba.nazwisko.upper())
+        el(dane_osoby, "p2", osoba.imie.upper())
+        el(dane_osoby, "p3", "P")
+        el(dane_osoby, "p4", osoba.pesel)
+
+        skladki = el(blok, "B")
+        kod = el(skladki, "p1")
+        el(kod, "p1", osoba.kod_tytulu[:4])
+        el(kod, "p2", osoba.kod_tytulu[4])
+        el(kod, "p3", osoba.kod_tytulu[5])
+        if osoba.wymiar_pelny:
+            wymiar = el(skladki, "p3")
+            el(wymiar, "p1", _WYMIAR_PELNY[0])
+            el(wymiar, "p2", _WYMIAR_PELNY[1])
+        if osoba.podstawa_emerytalna:
+            el(skladki, "p4", _kwota("III.B p4", osoba.podstawa_emerytalna))
+        if osoba.podstawa_chorobowa:
+            el(skladki, "p5", _kwota("III.B p5", osoba.podstawa_chorobowa))
+        if osoba.podstawa_wypadkowa:
+            el(skladki, "p6", _kwota("III.B p6", osoba.podstawa_wypadkowa))
+        for pole, kwota, nazwa in (
+            ("p7", osoba.emerytalne_ub, "III.B p7"),
+            ("p8", osoba.rentowe_ub, "III.B p8"),
+            ("p9", osoba.chorobowe_ub, "III.B p9"),
+            ("p11", osoba.emerytalne_pl, "III.B p11"),
+            ("p12", osoba.rentowe_pl, "III.B p12"),
+            ("p14", osoba.wypadkowe_pl, "III.B p14"),
+        ):
+            if kwota:
+                el(skladki, pole, _kwota(nazwa, kwota))
+        el(skladki, "p29", _kwota("III.B p29", osoba.skladki_spoleczne()))
+
+        zdrowotna_osoby = el(blok, "C")
+        el(zdrowotna_osoby, "p1", _kwota("III.C p1", osoba.podstawa_zdrowotna))
+        el(zdrowotna_osoby, "p4", _kwota("III.C p4", osoba.zdrowotna))
+
+    blok_rca_iv = el(rca, "IV")
+    el(blok_rca_iv, "p1", dane.data_wypelnienia.isoformat())
+
+    _kontrola_sum(root)
+
+    tresc = b'<?xml version="1.0" encoding="UTF-8"?>\n' + etree.tostring(root, encoding="UTF-8")
+    wynik = WalidatorXSD(katalog_xsd / PLIK_XSD).waliduj(tresc)
+    if not wynik.ok:
+        raise NieprawidloweDaneError(
+            f"KEDU płatnika za {dane.okres} nie przechodzi schematu {PLIK_XSD} — "
+            "plik nie powstał:\n  " + "\n  ".join(wynik.bledy[:10]),
+            kod="zus.dra_rca_niezgodna_z_schematem",
+        )
+    return tresc
