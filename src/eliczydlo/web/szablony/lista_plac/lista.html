@@ -1,0 +1,87 @@
+{% extends "baza.html" %}
+{% from "wspolne/makra.html" import tabela, komunikat with context %}
+{% from "kartoteki/_pola.html" import pole, formularz with context %}
+{% block tytul %}Lista płac{% endblock %}
+{% block style %}<link rel="stylesheet" href="{{ statyka('ekrany/kartoteki.css') }}">{% endblock %}
+{% block podtytul %}<p class="podtytul">Listy płac za miesiąc należności: pozycje, wydruk, zatwierdzenie i zaksięgowanie. Kwoty liczy program, na stronie są z bazy.</p>{% endblock %}
+{% block tresc %}
+<div class="kafelki kafelki-wiersz">
+  {% for podpis, wartosc in kafelki %}<div class="kafelek"><div class="podpis">{{ podpis }}</div><div class="wartosc">{{ wartosc }}</div></div>{% endfor %}
+</div>
+
+<section aria-labelledby="naglowek-listy">
+  <div class="karta-naglowek"><h2 id="naglowek-listy"><svg class="ikona" aria-hidden="true"><use href="{{ statyka('ikony.svg') }}#ludzie"/></svg>Listy płac</h2></div>
+  {% if not wiersze_list %}
+  {{ komunikat("uwaga", "Brak list płac. Dodaj listę poniżej; kwoty liczy program, a wydruk pochodzi z bazy.") }}
+  {% else %}
+  {{ tabela(kolumny_list, wiersze_list, "Brak list płac.") }}
+  <p class="przytlumiony">Pokaż listę:
+    {% for l in wiersze_list %}<a href="/lista-plac?lista={{ l.id }}">{{ l.numer }}</a>{% if not loop.last %}, {% endif %}{% endfor %}
+  </p>
+  {% endif %}
+</section>
+
+{% if wybrana %}
+<section aria-labelledby="naglowek-pozycje">
+  <div class="karta-naglowek"><h2 id="naglowek-pozycje"><svg class="ikona" aria-hidden="true"><use href="{{ statyka('ikony.svg') }}#kalkulator"/></svg>Pozycje listy nr {{ wybrana.numer }} ({{ wybrana.miesiac }})</h2></div>
+  {% if wybrana.pusta %}
+  {{ komunikat("uwaga", "Lista nie ma pozycji. Zatwierdzenie i księgowanie bez pozycji są odmową.") }}
+  {% else %}
+  {{ tabela(kolumny_pozycji, wiersze_pozycji, "Brak pozycji.") }}
+  {% endif %}
+</section>
+
+<section aria-labelledby="naglowek-wydruk">
+  <div class="karta-naglowek"><h2 id="naglowek-wydruk">Wydruk listy</h2></div>
+  <pre class="wydruk" aria-label="Wydruk listy płac">{{ wydruk }}</pre>
+</section>
+{% endif %}
+
+<section aria-labelledby="naglowek-zmiany">
+  <div class="karta-naglowek"><h2 id="naglowek-zmiany"><svg class="ikona" aria-hidden="true"><use href="{{ statyka('ikony.svg') }}#plus"/></svg>Czynności</h2></div>
+  <details class="sekcja">
+    <summary>Nowa lista płac</summary>
+    <p class="przytlumiony">Lista powstaje robocza. Miesiąc i data wypłaty są obowiązkowe; numer jest nieobowiązkowy.</p>
+    {% call formularz("/lista-plac/utworz", "wynik-utworz", token_utworz, "Utwórz listę") %}
+      {{ pole("miesiac", "Miesiąc należności", podpowiedz="RRRR-MM") }}
+      {{ pole("data_wyplaty", "Data wypłaty", podpowiedz="RRRR-MM-DD") }}
+      {{ pole("numer", "Numer listy", wymagane=False, podpowiedz="np. 11/2026") }}
+    {% endcall %}
+  </details>
+
+  {% if wybrana and wybrana.robocza %}
+  <details class="sekcja">
+    <summary>Dodaj pozycję</summary>
+    <p class="przytlumiony">Kwota brutto w złotych z przecinkiem (np. 6000,00). Data rachunku tylko dla zlecenia i zarządu; nie wpisuj jej przy umowie o pracę.</p>
+    {% call formularz("/lista-plac/pozycja", "wynik-pozycja", token_pozycja, "Dodaj pozycję") %}
+      <input type="hidden" name="lista_id" value="{{ wybrana.id }}">
+      <p class="pole"><label for="pozycja-umowa">Osoba i umowa</label>
+      <select id="pozycja-umowa" name="umowa_id" required>
+        <option value="">— wybierz —</option>
+        {% for wartosc, napis in osoby %}<option value="{{ wartosc }}">{{ napis }}</option>{% endfor %}
+      </select></p>
+      {{ pole("brutto", "Brutto (zł)", podpowiedz="np. 6000,00") }}
+      {{ pole("data_rachunku", "Data rachunku", wymagane=False, podpowiedz="RRRR-MM-DD, tylko zlecenie i zarząd") }}
+    {% endcall %}
+  </details>
+
+  <details class="sekcja">
+    <summary>Zatwierdź listę</summary>
+    <p class="przytlumiony">Po zatwierdzeniu pozycje się nie zmieniają, a kod tytułu każdej umowy zostaje przybity z kartoteki na dzień zatwierdzenia.</p>
+    {% call formularz("/lista-plac/zatwierdz", "wynik-zatwierdz", token_zatwierdz, "Zatwierdź listę") %}
+      <input type="hidden" name="lista_id" value="{{ wybrana.id }}">
+    {% endcall %}
+  </details>
+  {% endif %}
+
+  {% if wybrana and wybrana.zatwierdzona and not wybrana.zaksiegowana %}
+  <details class="sekcja">
+    <summary>Zaksięguj listę</summary>
+    <p class="przytlumiony">Księgowanie tworzy wpis KPiR albo dekret i nie da się go powtórzyć. Tor księgowy wybiera program.</p>
+    {% call formularz("/lista-plac/zaksieguj", "wynik-zaksieguj", token_zaksieguj, "Zaksięguj listę") %}
+      <input type="hidden" name="lista_id" value="{{ wybrana.id }}">
+    {% endcall %}
+  </details>
+  {% endif %}
+</section>
+{% endblock %}

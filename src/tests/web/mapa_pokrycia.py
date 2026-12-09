@@ -173,16 +173,16 @@ MAPA: dict[str, Wpis] = {
     "skoryguj_umowe_placowa": Wpis("kartoteka_placowa", "5"),
     "zakoncz_stope_wypadkowa": Wpis("kartoteka_placowa", "5"),
     "skoryguj_stope_wypadkowa": Wpis("kartoteka_placowa", "5"),
-    # Listy płac (E2a): ekran na stronie dojdzie z oknami płac (etap 5b,
-    # otwarty — wiring i testy HTTP żąda dopiero jego zamknięcie).
-    "utworz_liste_plac": Wpis("kartoteka_placowa", "5b"),
-    "dodaj_pozycje_listy_plac": Wpis("kartoteka_placowa", "5b"),
-    "zatwierdz_liste_plac": Wpis("kartoteka_placowa", "5b"),
-    "zaksieguj_liste_plac": Wpis("kartoteka_placowa", "5b"),
-    # PIT-4R ma ekran dopiero w E5d, a `ETAPY` go nie zna: do czasu E5d wskazuje
-    # ekran listy płac, z której deklaracja powstaje. E5d zmienia ten wpis.
-    "odnotuj_pit4r": Wpis("kartoteka_placowa", "5b"),
-    "odnotuj_pit4r_z_bajtow": Wpis("kartoteka_placowa", "5b"),
+    # Lista płac (E5b): okno i strona, testy w `test_gui_lista_plac.py` i
+    # `web/test_web_lista_plac.py`.
+    "utworz_liste_plac": Wpis("lista_plac", "5b"),
+    "dodaj_pozycje_listy_plac": Wpis("lista_plac", "5b"),
+    "zatwierdz_liste_plac": Wpis("lista_plac", "5b"),
+    "zaksieguj_liste_plac": Wpis("lista_plac", "5b"),
+    # PIT-4R i PIT-11 mają ekran dopiero w E5d (etap "5d", jeszcze otwarty), więc
+    # ich odnotowanie nie jest jeszcze wpięte na stronę i nie blokuje zamknięcia 5b.
+    "odnotuj_pit4r": Wpis("lista_plac", "5d"),
+    "odnotuj_pit4r_z_bajtow": Wpis("lista_plac", "5d"),
     "dodaj_rachunek": Wpis("rachunki_bankowe", "5"),
     "ustaw_rachunek_domyslny": Wpis("rachunki_bankowe", "5"),
     "dezaktywuj_rachunek": Wpis("rachunki_bankowe", "5"),

@@ -76,6 +76,9 @@ ODCZYTY_LOKALNE: frozenset[str] = frozenset(
     {
         "lista_stop_wypadkowych",
         "lista_umow_placowych",
+        "lista_list_plac",
+        "pozycje_listy_plac",
+        "wydruk_listy_plac",
         "faktury_zakupu_do_przyjecia_srodka",
         "opisz_danine",
         "pobierz_dane_danina_solidarnosciowa",

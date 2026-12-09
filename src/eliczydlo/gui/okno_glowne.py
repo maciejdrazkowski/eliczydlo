@@ -60,6 +60,7 @@ from eliczydlo.gui.screens.ksiega import EkranKsiega
 from eliczydlo.gui.screens.ksiegi_dziennik import EkranDziennik
 from eliczydlo.gui.screens.ksiegi_obroty_salda import EkranObrotySalda
 from eliczydlo.gui.screens.ksiegi_plan_kont import EkranPlanKont
+from eliczydlo.gui.screens.lista_plac import EkranListaPlac
 from eliczydlo.gui.screens.pit11_danina import EkranPit11Danina
 from eliczydlo.gui.screens.podatki import EkranPodatki
 from eliczydlo.gui.screens.profile_podatkowe import EkranProfilePodatkowe
@@ -342,6 +343,12 @@ _GRUPY: tuple[Grupa, ...] = (
             Pozycja("Osoby i umowy", "kartoteki", "kartoteka_placowa"),
             Pozycja("Import historii", "historia", "import_historii"),
         ),
+    ),
+    Grupa(
+        "Płace",
+        "ludzie",
+        "",
+        (Pozycja("Lista płac", "ludzie", "lista_plac"),),
     ),
     Grupa("Historia", "historia", "historia"),
 )
@@ -665,6 +672,7 @@ class OknoGlowne(QMainWindow):
             EkranProfileUbezpieczeniowe(cfg, watek) if kpir else None
         )
         self._ekran_kartoteka_placowa = EkranKartotekaPlacowa(cfg, watek)
+        self._ekran_lista_plac = EkranListaPlac(cfg, watek)
         self._ekran_vat_jpk = EkranVatJpk(cfg, watek, stan)
         self._ekran_vat_ue = EkranVatUe(cfg, watek)
         self._ekran_ustawienia = EkranUstawienia(cfg, watek, stan)
@@ -731,6 +739,7 @@ class OknoGlowne(QMainWindow):
             "profile_podatkowe": self._ekran_profile_podatkowe,
             "profile_ubezpieczeniowe": self._ekran_profile_ubezpieczeniowe,
             "kartoteka_placowa": self._ekran_kartoteka_placowa,
+            "lista_plac": self._ekran_lista_plac,
             "vat_jpk": self._ekran_vat_jpk,
             "vat_ue": self._ekran_vat_ue,
             "ustawienia": self._ekran_ustawienia,
