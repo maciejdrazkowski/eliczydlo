@@ -198,8 +198,10 @@ def zapisz(
     kwota: Decimal,
     uwagi: str | None = None,
     dokument_id: int | None = None,
+    dekret_id: int | None = None,
 ) -> int:
-    """Zapisuje jedną wpłatę i zwraca jej `id`.
+    """Zapisuje jedną wpłatę i zwraca jej `id`. `dekret_id` wiąże wpłatę z dekretem
+    zapłaty (spółka); migracja 0084 nie pozwala łączyć go z `kpir_wpis_id`.
 
     Kwota musi być dodatnia. Zwrot nadpłaty z ZUS albo z urzędu NIE jest
     wpłatą ujemną — gdyby kiedyś trzeba go było ewidencjonować, będzie to
@@ -214,9 +216,9 @@ def zapisz(
 
     with transakcja(conn):
         kursor = conn.execute(
-            "INSERT INTO wplata (rodzaj, data_wplaty, okres, kwota, uwagi, dokument_id) "
-            "VALUES (?, ?, ?, ?, ?, ?)",
-            (rodzaj, data_wplaty.isoformat(), okres, str(kwota), uwagi, dokument_id),
+            "INSERT INTO wplata (rodzaj, data_wplaty, okres, kwota, uwagi, dokument_id, dekret_id) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?)",
+            (rodzaj, data_wplaty.isoformat(), okres, str(kwota), uwagi, dokument_id, dekret_id),
         )
         id_nowej = wymagany_lastrowid(kursor)
     return id_nowej
