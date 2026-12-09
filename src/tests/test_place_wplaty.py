@@ -423,6 +423,91 @@ def test_nkup_po_pelnej_wplacie_po_terminie_odmowa_bez_zapisu(spolka_z_lista):
     assert _roznice_nkup(conn) == 0
 
 
+_PODSTAWA_NKUP_RECZNY = "art. 15 ust. 4h i art. 16 ust. 1 pkt 57a ustawy o CIT"
+
+
+def _dodaj_nkup_reczny(conn, *, dra, kwota=Decimal("1769.70")):
+    okres_2026 = _liczba(conn, "SELECT id FROM okres_obrotowy WHERE nazwa = '2026'")
+    return uslugi_place.dodaj_nkup_reczny(
+        conn,
+        kontekst=kontekst_testowy("nkup ręczny"),
+        okres_obrotowy_id=okres_2026,
+        data_ujecia=date(2026, 11, 30),
+        kwota=kwota,
+        opis="nkup ręczny: składki płatnika za 2026-11",
+        podstawa_prawna=_PODSTAWA_NKUP_RECZNY,
+        dra=dra,
+    )
+
+
+def test_nkup_reczny_z_dra_wiaze_sie_i_odwraca_sie_po_wplacie(spolka_z_lista):
+    """Ręczny nkup 1769,70 (1228,80 + 540,90, składki z listy za 2026-11) wiązany z DRA 2026-12
+    przez `nkup_dra`. Wpłata 3815,67 w dniu 20.01.2027 (termin 15.01.2027) domyka należne,
+    więc odwraca ten nkup. Bez wiązania odwrócenie by nie zaszło. Art. 15 ust. 4h i art. 16
+    ust. 1 pkt 57a CIT (t.j. Dz.U. 2026 poz. 554)."""
+    cfg, conn = spolka_z_lista
+    roznica_id = _dodaj_nkup_reczny(conn, dra="2026-12")
+    assert tuple(
+        conn.execute("SELECT rodzaj, kwota_grosze FROM roznica_podatkowa WHERE id = ?", (roznica_id,)).fetchone()
+    ) == ("nkup", 176970)
+    assert conn.execute(
+        "SELECT dra_okres FROM nkup_dra WHERE roznica_id = ?", (roznica_id,)
+    ).fetchone()[0] == "2026-12"
+
+    wynik = _zaplac(cfg, conn, data_tekst="2027-01-20", kwota_tekst=_SKLADKI_IX_02)
+    assert "odwrócony w dniu wpłaty 20.01.2027" in wynik.komunikat
+    okres_2027 = _liczba(conn, "SELECT id FROM okres_obrotowy WHERE nazwa = '2027'")
+    assert _odwrocenia_nkup(conn) == [(okres_2027, "2027-01-20", 176970)]
+
+
+def test_nkup_reczny_po_nkup_automatycznym_tej_samej_dra_odmowa_bez_duplikatu(spolka_z_lista):
+    """Wiązanie jest po identyfikatorze DRA, więc ręczny nkup za 2026-12 blokuje późniejszy
+    automatyczny (i odwrotnie): jedna DRA, jeden nkup."""
+    cfg, conn = spolka_z_lista
+    _dodaj_nkup_reczny(conn, dra="2026-12")
+    with pytest.raises(NieprawidloweDaneError, match="już ujęty"):
+        _ujmij_nkup_2026_12(cfg, conn)
+    assert _roznice_nkup(conn) == 1
+    assert _liczba(conn, "SELECT COUNT(*) FROM nkup_dra") == 1
+
+
+def test_nkup_reczny_drugi_za_ta_sama_dra_odmowa_bez_wiersza(spolka_z_lista):
+    _, conn = spolka_z_lista
+    _dodaj_nkup_reczny(conn, dra="2026-12")
+    with pytest.raises(NieprawidloweDaneError, match="już ujęty"):
+        _dodaj_nkup_reczny(conn, dra="2026-12", kwota=Decimal("100.00"))
+    assert _roznice_nkup(conn) == 1
+    assert _liczba(conn, "SELECT COUNT(*) FROM nkup_dra") == 1
+
+
+def test_nkup_reczny_bez_dra_odmowa_bez_wiersza(spolka_z_lista):
+    _, conn = spolka_z_lista
+    with pytest.raises(NieprawidloweDaneError, match="Nkup wymaga okresu DRA"):
+        _dodaj_nkup_reczny(conn, dra=None)
+    assert _roznice_nkup(conn) == 0
+    assert _liczba(conn, "SELECT COUNT(*) FROM nkup_dra") == 0
+
+
+def test_nkup_reczny_dra_bez_listy_platnika_odmowa_bez_wiersza(spolka_z_lista):
+    """DRA 2027-01 nie ma zatwierdzonej listy w tej spółce (jest tylko lista za 2026-11 z
+    wypłatą w 2026-12): nie ma składek płatnika, z którymi nkup mógłby się związać."""
+    _, conn = spolka_z_lista
+    with pytest.raises(NieprawidloweDaneError, match="Brak zatwierdzonej listy z wypłatą w 2027-01"):
+        _dodaj_nkup_reczny(conn, dra="2027-01")
+    assert _roznice_nkup(conn) == 0
+    assert _liczba(conn, "SELECT COUNT(*) FROM nkup_dra") == 0
+
+
+def test_nkup_reczny_zla_kwota_nie_zostawia_wiazania(spolka_z_lista):
+    """Kwota zerowa odmawia w ewidencji (przed zapisem), więc nie zostaje ani wiersz różnicy,
+    ani wiersz wiązania `nkup_dra`."""
+    _, conn = spolka_z_lista
+    with pytest.raises(NieprawidloweDaneError):
+        _dodaj_nkup_reczny(conn, dra="2026-12", kwota=Decimal("0"))
+    assert _roznice_nkup(conn) == 0
+    assert _liczba(conn, "SELECT COUNT(*) FROM nkup_dra") == 0
+
+
 def _zaplac_dra(cfg, conn, *, okres: str, data_tekst: str, kwota_tekst: str):
     return uslugi_place.zaplac_skladki_platnika(
         cfg,

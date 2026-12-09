@@ -1982,6 +1982,66 @@ def ujmij_nkup_skladek_spolki(
     return roznica_id
 
 
+def dodaj_nkup_reczny(
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    okres_obrotowy_id: int,
+    data_ujecia: date,
+    kwota: Decimal,
+    opis: str,
+    podstawa_prawna: str,
+    dra: str | None,
+    dekret_id: int | None = None,
+) -> int:
+    """Ręczna korekta nkup spółki (`cit roznica dodaj --rodzaj nkup --dra RRRR-MM`).
+
+    Odwrócenie nkup po wpłacie znajduje nkup po identyfikatorze DRA w `nkup_dra`, więc
+    wiązanie jest częścią zapisu: wiersz różnicy i wiersz `nkup_dra` powstają w jednej
+    transakcji. Odmowy przed zapisem: brak okresu DRA, zły format, DRA bez zatwierdzonej
+    listy płatnika w tym miesiącu, DRA, za którą nkup już jest. Zwraca id różnicy."""
+    if dra is None:
+        raise NieprawidloweDaneError(
+            "Nkup wymaga okresu DRA (--dra RRRR-MM). Bez niego program nie wie, za które "
+            "składki płatnika ma odwrócić nkup po wpłacie.",
+            kod="place.nkup",
+        )
+    if not re.fullmatch(r"\d{4}-\d{2}", dra) or not 1 <= int(dra[5:]) <= 12:
+        raise NieprawidloweDaneError(
+            f"Okres DRA „{dra}” ma postać RRRR-MM, na przykład 2026-12.", kod="place.nkup"
+        )
+    if not _listy_dra(conn, dra):
+        raise NieprawidloweDaneError(
+            f"Brak zatwierdzonej listy z wypłatą w {dra}: nie ma DRA płatnika, z którą nkup "
+            "mógłby się związać.",
+            kod="place.nkup",
+        )
+    juz = conn.execute(
+        "SELECT COUNT(*) FROM nkup_dra WHERE dra_okres = ?", (dra,)
+    ).fetchone()[0]
+    if juz:
+        raise NieprawidloweDaneError(
+            f"nkup za DRA {dra} jest już ujęty. Drugi nkup za tę samą DRA to odmowa, nie duplikat.",
+            kod="place.nkup",
+        )
+    with transakcja(conn):
+        roznica_id = uslugi_cit.zapisz_roznice(
+            conn,
+            kontekst=kontekst,
+            okres_id=okres_obrotowy_id,
+            data_ujecia=data_ujecia,
+            rodzaj="nkup",
+            kwota=kwota,
+            opis=opis,
+            podstawa_prawna=podstawa_prawna,
+            dekret_id=dekret_id,
+        )
+        conn.execute(
+            "INSERT INTO nkup_dra (roznica_id, dra_okres) VALUES (?, ?)", (roznica_id, dra)
+        )
+    return roznica_id
+
+
 def odczytaj_liste_plac(conn: sqlite3.Connection, lista_id: int) -> ListaPlac | None:
     return lista_plac.odczytaj_liste(conn, lista_id)
 

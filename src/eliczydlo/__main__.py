@@ -1768,28 +1768,57 @@ def _polecenie_cit_roznica_dodaj(args: argparse.Namespace) -> int:
     koszt niestanowiący kosztu uzyskania przychodu zwiększa dochód
     zawsze, a nie czasem. Argument „kierunek" pozwoliłby wpisać go
     sprzecznie z rodzajem."""
+    from eliczydlo.bledy import NieprawidloweDaneError
     from eliczydlo.core.kwoty import parsuj_kwote
     from eliczydlo.podatki.cit import RODZAJE_ROZNIC
     from eliczydlo.uslugi import cit as uslugi_cit
+    from eliczydlo.uslugi import place as uslugi_place
 
     cfg, conn = _otworz_baze(args)
-    roznica_id = uslugi_cit.zapisz_roznice(
-        conn,
-        kontekst=_kontekst(cfg, f"cit roznica dodaj {args.rodzaj}"),
-        okres_id=args.okres,
-        data_ujecia=date.fromisoformat(args.data),
-        rodzaj=args.rodzaj,
-        kwota=parsuj_kwote(args.kwota),
-        opis=args.opis,
-        podstawa_prawna=args.podstawa_prawna,
-        dekret_id=args.dekret,
-    )
+    kontekst = _kontekst(cfg, f"cit roznica dodaj {args.rodzaj}")
+    try:
+        if args.rodzaj == "nkup":
+            # Ta sama funkcja domenowa, którą woła adapter okna i strony. Nkup wiąże
+            # się z DRA w tej samej transakcji; bez DRA usługa odmawia.
+            roznica_id = uslugi_place.dodaj_nkup_reczny(
+                conn,
+                kontekst=kontekst,
+                okres_obrotowy_id=args.okres,
+                data_ujecia=date.fromisoformat(args.data),
+                kwota=parsuj_kwote(args.kwota),
+                opis=args.opis,
+                podstawa_prawna=args.podstawa_prawna,
+                dra=args.dra,
+                dekret_id=args.dekret,
+            )
+        else:
+            if args.dra is not None:
+                raise NieprawidloweDaneError(
+                    "--dra dotyczy wyłącznie rodzaju nkup: okres DRA wiąże się tylko z nkup "
+                    "składek płatnika.",
+                    kod="cit.roznica",
+                )
+            roznica_id = uslugi_cit.zapisz_roznice(
+                conn,
+                kontekst=kontekst,
+                okres_id=args.okres,
+                data_ujecia=date.fromisoformat(args.data),
+                rodzaj=args.rodzaj,
+                kwota=parsuj_kwote(args.kwota),
+                opis=args.opis,
+                podstawa_prawna=args.podstawa_prawna,
+                dekret_id=args.dekret,
+            )
+    except NieprawidloweDaneError as e:
+        print(f"ODMOWA: {e}")
+        return 1
+    finally:
+        conn.close()
     opis_rodzaju = RODZAJE_ROZNIC[args.rodzaj]
     print(
         f"Korekta {roznica_id}: {opis_rodzaju.nazwa} — {args.kwota} zł, "
         f"{opis_rodzaju.kierunek} dochód podatkowy."
     )
-    conn.close()
     return 0
 
 
@@ -11204,6 +11233,12 @@ def _uruchom(argv: list[str] | None = None) -> int:
             "przychod_podatkowy_spoza_ksiag",
         ],
         help="kierunek korekty wynika z rodzaju i nie jest osobnym argumentem",
+    )
+    cit_roznica_dodaj.add_argument(
+        "--dra",
+        metavar="RRRR-MM",
+        default=None,
+        help="okres DRA płatnika, za który ujmujesz nkup (wymagany dla --rodzaj nkup)",
     )
     cit_roznica_dodaj.add_argument("--kwota", required=True, help="zawsze DODATNIA")
     cit_roznica_dodaj.add_argument("--opis", required=True)

@@ -14,13 +14,15 @@ from __future__ import annotations
 
 from typing import Any
 
-from fastapi import APIRouter, HTTPException, Request
+from fastapi import APIRouter, Form, HTTPException, Request
 from fastapi.responses import Response
 
 from eliczydlo.klienci import polecenia
+from eliczydlo.web import operacje
 from eliczydlo.web.ekrany import Ekran, Kolumna, KontekstEkranu, otworz, strona_ekranu
 from eliczydlo.web.formaty import opis_odmowy
 from eliczydlo.web.okres import okres_z_napisu
+from eliczydlo.web.okres_miesiaca import odpowiedz_wyniku
 
 router = APIRouter()
 EKRAN = Ekran(klucz="cit", sciezka="/cit")
@@ -101,6 +103,7 @@ def _widok(kon: KontekstEkranu, miesiac: str | None, okres_id: int | None) -> tu
         "okresy": [{"id": str(o.okres_id), "etykieta": o.etykieta} for o in okresy],
         "miesiac": miesiac or "",
         "okres_id": "" if okres_id is None else str(okres_id),
+        "token_nkup": operacje.nowy_token(),
         "zaliczka": None,
         "roczne": None,
         "kolumny_rocznych": _KOLUMNY_ROCZNE,
@@ -149,6 +152,43 @@ def _widok(kon: KontekstEkranu, miesiac: str | None, okres_id: int | None) -> tu
         widok["blad"] = opis_odmowy(blad)
         status = 409
     return widok, status
+
+
+@router.post("/cit/roznica/nkup")
+def dodaj_nkup(
+    request: Request,
+    token_operacji: str = Form(""),
+    okres_id: str = Form(""),
+    data_ujecia: str = Form(""),
+    kwota: str = Form(""),
+    opis: str = Form(""),
+    podstawa_prawna: str = Form(""),
+    dra: str = Form(""),
+) -> Response:
+    """Ręczny nkup spółki z okresem DRA. Napisy idą wprost do adaptera (ta sama funkcja, co
+    CLI i okno); odmowa usługi (brak DRA, DRA bez listy, DRA z nkup) wraca komunikatem,
+    a ewidencja zostaje bez wiersza."""
+    if not okres_id.strip().isdigit():
+        raise HTTPException(status_code=400, detail="Zły numer okresu obrotowego.")
+    operacje.sprawdz_token(token_operacji)
+    numer_dra = dra.strip()
+    with otworz(request, EKRAN) as kon:
+
+        def wykonaj() -> dict[str, str]:
+            id_roznicy = polecenia.dodaj_nkup_reczny(
+                kon.conn,
+                kontekst=kon.kontekst(f"strona: nkup ręczny za DRA {numer_dra or 'brak'}"),
+                okres_obrotowy_id=int(okres_id),
+                data_tekst=data_ujecia,
+                kwota_tekst=kwota,
+                opis=opis,
+                podstawa_prawna=podstawa_prawna,
+                dra=numer_dra or None,
+            )
+            return {"tekst": f"Ujęto nkup (różnica nr {id_roznicy}) i związano go z DRA {numer_dra}."}
+
+        wynik, stan = operacje.jednorazowo(kon.ust, "cit_nkup_reczny", token_operacji, wykonaj)
+    return odpowiedz_wyniku(request, "Ewidencja różnic", wynik, stan)
 
 
 @router.get(EKRAN.sciezka)

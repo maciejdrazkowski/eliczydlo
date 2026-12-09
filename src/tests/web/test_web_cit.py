@@ -24,7 +24,9 @@ from eliczydlo.klienci import sesja as sesja_bazy
 from eliczydlo.uslugi import cit as uslugi_cit
 from eliczydlo.uslugi import ksiegi as uslugi_ksiegi
 from tests.web.dane_ekranow import ROK, liczba
+from tests.web.mapa_pokrycia import pokrywa_mutacje
 from tests.web.pomocnicze import zaloguj
+from tests.web.pomocnicze_ekranow import TOKEN
 
 SPOLKA = pytest.mark.parametrize("forma_prawna", ["sp_zoo"])
 
@@ -142,3 +144,37 @@ def test_odmowa_uslugi_to_zdanie_bez_nazwy_wyjatku(
     tekst = html.unescape(odp.text)
     assert "Miesiąc 2031-01 leży poza okresami obrotowymi." in tekst
     assert "MiesiacPozaOkresemError" not in tekst and "Error:" not in tekst
+
+
+@SPOLKA
+@pokrywa_mutacje("dodaj_nkup_reczny")
+@pytest.mark.parametrize(
+    ("dra", "komunikat"),
+    [
+        ("", "Nkup wymaga okresu DRA"),
+        ("2026-12", "Brak zatwierdzonej listy z wypłatą w 2026-12"),
+    ],
+)
+def test_nkup_reczny_na_stronie_odmawia_bez_wiersza(
+    klient, csrf_sesji, konto, zegar, ustawienia, baza_ksiegowa, forma_prawna, dra, komunikat
+):
+    """POST formularza nkup odmawia bez DRA i przy DRA bez zatwierdzonej listy płatnika.
+    Skutek: komunikat na stronie, zero wierszy nkup w ewidencji i zero wierszy wiązania."""
+    okres_id = _okres_i_kartoteka(ustawienia, baza_ksiegowa)
+    odp = klient.post(
+        "/cit/roznica/nkup",
+        data={
+            "csrf": csrf_sesji,
+            "token_operacji": TOKEN,
+            "okres_id": str(okres_id),
+            "data_ujecia": "2026-11-30",
+            "kwota": "1769,70",
+            "opis": "nkup ręczny",
+            "podstawa_prawna": "art. 15 ust. 4h ustawy o CIT",
+            "dra": dra,
+        },
+    )
+    assert odp.status_code == 200
+    assert komunikat in html.unescape(odp.text)
+    assert liczba(baza_ksiegowa, "SELECT count(*) FROM roznica_podatkowa WHERE rodzaj = 'nkup'") == 0
+    assert liczba(baza_ksiegowa, "SELECT count(*) FROM nkup_dra") == 0

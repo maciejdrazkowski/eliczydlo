@@ -200,6 +200,7 @@ MAPA: dict[str, Wpis] = {
     "odnotuj_zlozenie_dra_rca_kedu": Wpis("podatki", "5c"),
     "zaplac_skladki_platnika": Wpis("podatki", "5c"),
     "ujmij_nkup_skladek_spolki": Wpis("podatki", "5c"),
+    "dodaj_nkup_reczny": Wpis("cit", "5c"),
     "dodaj_rachunek": Wpis("rachunki_bankowe", "5"),
     "ustaw_rachunek_domyslny": Wpis("rachunki_bankowe", "5"),
     "dezaktywuj_rachunek": Wpis("rachunki_bankowe", "5"),

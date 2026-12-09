@@ -141,6 +141,51 @@ def test_profil_pokaz_wypisuje_stawke_i_jej_zrodlo(spolka: Path, capsys) -> None
     assert "protokół ZW nr 3/2027" in wyjscie
 
 
+@pytest.mark.parametrize("dodatkowe, komunikat", [
+    ([], "Nkup wymaga okresu DRA"),
+    (["--dra", "2026-12"], "Brak zatwierdzonej listy z wypłatą w 2026-12"),
+    (["--dra", "2026-13"], "ma postać RRRR-MM"),
+])
+def test_nkup_reczny_odmawia_bez_wiersza_gdy_dra_nieprawidlowa(
+    spolka: Path, capsys, dodatkowe: list[str], komunikat: str
+) -> None:
+    """Nkup bez okresu DRA, z okresem bez zatwierdzonej listy płatnika albo z
+    błędnym okresem nie ma z czym się związać: program odmawia, a ewidencja
+    zostaje pusta (pusta lista to twierdzenie, że nic nie ujęto)."""
+    kod = main([
+        "--config", str(spolka), "cit", "roznica", "dodaj",
+        "--okres", "1", "--data", "2027-05-12", "--rodzaj", "nkup",
+        "--kwota", "500,00", "--opis", "Reprezentacja",
+        "--podstawa-prawna", "art. 15 ust. 4h ustawy o CIT",
+        *dodatkowe,
+    ])
+    wyjscie = capsys.readouterr().out
+
+    assert kod == 1
+    assert "ODMOWA" in wyjscie and komunikat in wyjscie
+    assert "Traceback" not in wyjscie
+
+    assert main(["--config", str(spolka), "cit", "roznica", "lista", "--okres", "1"]) == 0
+    assert "dochód podatkowy równa się wynikowi rachunkowemu" in capsys.readouterr().out
+
+
+def test_dra_przy_rodzaju_innym_niz_nkup_odmawia(spolka: Path, capsys) -> None:
+    """`--dra` wiąże się wyłącznie z nkup: przy innym rodzaju program odmawia zamiast
+    po cichu zignorować okres."""
+    kod = main([
+        "--config", str(spolka), "cit", "roznica", "dodaj",
+        "--okres", "1", "--data", "2027-05-12", "--rodzaj", "przychod_niepodatkowy",
+        "--kwota", "500,00", "--opis", "Dywidenda", "--dra", "2026-12",
+        "--podstawa-prawna", "art. 12 ust. 1 ustawy o CIT",
+    ])
+    wyjscie = capsys.readouterr().out
+
+    assert kod == 1
+    assert "--dra dotyczy wyłącznie rodzaju nkup" in wyjscie
+    assert main(["--config", str(spolka), "cit", "roznica", "lista", "--okres", "1"]) == 0
+    assert "dochód podatkowy równa się wynikowi rachunkowemu" in capsys.readouterr().out
+
+
 def test_pusta_ewidencja_roznic_mowi_wprost_co_to_znaczy(
     spolka: Path, capsys
 ) -> None:
@@ -160,13 +205,13 @@ def test_zaliczka_wypisuje_caly_rachunek_a_nie_sama_kwote(
     sprawdzenie przejścia od wyniku ksiąg do dochodu podatkowego jest
     całą treścią pracy przy CIT.
 
-    Scenariusz: przychód 10 000, NKUP 500. Wynik rachunkowy 9 500,
+    Scenariusz: przychód 10 000, korekta zwiększająca 500. Wynik rachunkowy 9 500,
     dochód podatkowy 10 000, podatek 9% = 900 zł."""
     assert main([
         "--config", str(spolka), "cit", "roznica", "dodaj",
-        "--okres", "1", "--data", "2027-05-12", "--rodzaj", "nkup",
-        "--kwota", "500,00", "--opis", "Reprezentacja",
-        "--podstawa-prawna", "art. 16 ust. 1 pkt 28 ustawy o CIT",
+        "--okres", "1", "--data", "2027-05-12", "--rodzaj", "przychod_podatkowy_spoza_ksiag",
+        "--kwota", "500,00", "--opis", "Przychód spoza ksiąg",
+        "--podstawa-prawna", "art. 12 ust. 1 ustawy o CIT",
     ]) == 0
     capsys.readouterr()
 
@@ -189,9 +234,9 @@ def test_roczne_drukuje_do_20_biezace_i_mowi_ze_nie_jest_deklaracja(
     brak."""
     assert main([
         "--config", str(spolka), "cit", "roznica", "dodaj",
-        "--okres", "1", "--data", "2027-05-12", "--rodzaj", "nkup",
-        "--kwota", "500,00", "--opis", "Reprezentacja",
-        "--podstawa-prawna", "art. 16 ust. 1 pkt 28 ustawy o CIT",
+        "--okres", "1", "--data", "2027-05-12", "--rodzaj", "przychod_podatkowy_spoza_ksiag",
+        "--kwota", "500,00", "--opis", "Przychód spoza ksiąg",
+        "--podstawa-prawna", "art. 12 ust. 1 ustawy o CIT",
     ]) == 0
     capsys.readouterr()
 

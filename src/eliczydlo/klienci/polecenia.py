@@ -3827,6 +3827,40 @@ def ujmij_nkup_skladek_spolki(
     )
 
 
+def dodaj_nkup_reczny(
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    okres_obrotowy_id: int,
+    data_tekst: str,
+    kwota_tekst: str,
+    opis: str,
+    podstawa_prawna: str,
+    dra: str | None,
+    dekret_id: int | None = None,
+) -> int:
+    """Ręczny nkup spółki z wiązaniem DRA (ta sama funkcja dla okna i strony; CLI woła
+    funkcję domenową wprost). Data i kwota przychodzą jako napisy i są parsowane tutaj.
+    Zwraca id różnicy; odmowy wychodzą jako `NieprawidloweDaneError`."""
+    try:
+        data_ujecia = date.fromisoformat(data_tekst)
+    except ValueError:
+        raise NieprawidloweDaneError(
+            f"Data ujęcia „{data_tekst}” ma postać RRRR-MM-DD.", kod="cit.roznica"
+        ) from None
+    return uslugi_place.dodaj_nkup_reczny(
+        conn,
+        kontekst=kontekst,
+        okres_obrotowy_id=okres_obrotowy_id,
+        data_ujecia=data_ujecia,
+        kwota=parsuj_kwote(kwota_tekst),
+        opis=opis,
+        podstawa_prawna=podstawa_prawna,
+        dra=dra,
+        dekret_id=dekret_id,
+    )
+
+
 def wydruk_listy_plac(
     cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst, lista_id: int
 ) -> str:
