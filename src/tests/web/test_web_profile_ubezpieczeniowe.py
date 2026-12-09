@@ -181,3 +181,17 @@ def test_skladka_reczna_za_pierwszy_miesiac_zapisuje_wiersz(
     powtorka = klient.post(f"{URL}/skladka-reczna", data=dane)
     assert "nie została wykonana drugi raz" in powtorka.text
     assert len(wiersze(ustawienia, "SELECT id FROM skladka_reczna_miesiaca")) == 1
+
+
+def test_pracownik_ma_etykiete_osoby_zglaszanej_przez_platnika(klient, konto, csrf_sesji):
+    """Rola „pracownik" kryje każdą osobę zgłaszaną przez płatnika
+    (pracownika, zleceniobiorcę, członka zarządu z powołaniem): rodzaj
+    stosunku niesie `umowa_placowa.rodzaj`, nie rola. Etykieta w nagłówku
+    osoby i w formularzu musi mówić o zgłaszanej osobie, nie „Pracownik"."""
+    _osoba(klient, csrf_sesji, rola="pracownik")
+
+    odp = klient.get(URL)
+    assert odp.status_code == 200
+    assert "440514••••• · Osoba zgłaszana przez płatnika · aktywny" in odp.text
+    assert "<span>Osoba zgłaszana przez płatnika</span>" in odp.text
+    assert "<span>Pracownik</span>" not in odp.text

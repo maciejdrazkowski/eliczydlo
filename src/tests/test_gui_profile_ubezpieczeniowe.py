@@ -582,3 +582,38 @@ def test_adapter_zapisz_skladke_reczna_mutuje(watek_gotowy):
     conn.close()
     assert id_wpisu > 0
     assert [tuple(w) for w in wiersze] == [("2026-07", "1234.56")]
+
+
+# --- etykieta roli „pracownik" (osoba zgłaszana przez płatnika) ----------
+
+
+def test_tabela_pokazuje_osobe_zglaszana_przez_platnika(qtbot, watek_gotowy):
+    """Rola „pracownik" kryje każdą osobę zgłaszaną przez płatnika
+    (pracownika, zleceniobiorcę, członka zarządu z powołaniem): rodzaj
+    stosunku niesie `umowa_placowa.rodzaj`, nie rola. Kolumna „Rola"
+    w tabeli osób pokazuje więc osobę zgłaszaną przez płatnika,
+    nie „Pracownik"."""
+    cfg, watek, sciezka_bazy = watek_gotowy
+    conn = db.polacz(sciezka_bazy)
+    try:
+        _zapisz_osobe_wprost(conn, rola="pracownik")
+    finally:
+        conn.close()
+
+    ekran = EkranProfileUbezpieczeniowe(cfg, watek)
+    qtbot.addWidget(ekran)
+    _pokaz_i_czekaj(qtbot, ekran)
+
+    assert ekran._tabela_osoby.item(0, 3).text() == "Osoba zgłaszana przez płatnika"
+
+
+def test_dialog_profilu_odczytuje_rola_pracownik_z_etykieta_zglaszanej(qtbot):
+    """Formularz „Dodaj profil ubezpieczonego" ma pozycję o tej samej
+    etykiecie co tabela, a wysyła dalej niezmienioną wartość „pracownik"."""
+    dialog = _ProfilUbezpieczonegoDialog()
+    qtbot.addWidget(dialog)
+    indeks = dialog._rola.findData("pracownik")
+    assert indeks != -1
+    assert dialog._rola.itemText(indeks) == "Osoba zgłaszana przez płatnika"
+    dialog._rola.setCurrentIndex(indeks)
+    assert dialog.rola() == "pracownik"

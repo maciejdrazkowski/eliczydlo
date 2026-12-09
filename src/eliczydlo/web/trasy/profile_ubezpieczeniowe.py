@@ -23,7 +23,11 @@ from eliczydlo.web.ekrany import Ekran, Kolumna, KontekstEkranu, otworz, strona_
 router = APIRouter()
 EKRAN = Ekran(klucz="profile_ubezpieczeniowe", sciezka="/profile-ubezpieczeniowe")
 
-ROLE = (("wlasciciel", "Właściciel"), ("osoba_wspolpracujaca", "Osoba współpracująca"), ("pracownik", "Pracownik"))
+# Rola „pracownik" kryje każdą osobę zgłaszaną przez płatnika (pracownik,
+# zleceniobiorca, członek zarządu z powołania) — rodzaj stosunku niesie
+# `umowa_placowa.rodzaj`, nie rola (migracja 0073); etykieta „Pracownik"
+# kłamałaby o zleceniobiorcy i nieodpłatnym zarządzie.
+ROLE = (("wlasciciel", "Właściciel"), ("osoba_wspolpracujaca", "Osoba współpracująca"), ("pracownik", "Osoba zgłaszana przez płatnika"))
 PODSTAWY_ZDROWOTNEJ = (("dochod", "Dochód"), ("przychod", "Przychód"), ("ryczalt", "Ryczałt"))
 SKLADKI = (
     ("emerytalne", "Emerytalne"),
