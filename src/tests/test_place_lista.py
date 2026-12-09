@@ -345,7 +345,7 @@ def test_zarzad_bez_wpisanego_pola_odmawia_liste(tmp_path, conn, kontekst):
     )
     conn.execute("UPDATE umowa_placowa SET zarzad_inny_platnik = NULL WHERE id = ?", (umowa_id,))
     lista_id = _lista(cfg, conn, kontekst)
-    with pytest.raises(NieprawidloweDaneError, match="nie ma wpisanego"):
+    with pytest.raises(NieprawidloweDaneError, match="nie ma wpisane, czy"):
         uslugi_place.dodaj_pozycje_listy_plac(
             cfg, conn, kontekst=kontekst, lista_id=lista_id, umowa_id=umowa_id,
             brutto_tekst="5000,00",

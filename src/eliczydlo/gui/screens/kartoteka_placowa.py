@@ -219,6 +219,18 @@ class _DodajUmoweDialog(QDialog):
             return
         self.accept()
 
+    def _odswiez_kup(self) -> None:
+        """Lista KUP z usługi dla wybranego rodzaju i odpłatności. Bez obu wyborów zostaje „— wybierz —”."""
+        rodzaj = _wybrane(self._rodzaj)
+        odplatnosc = _wybrane(self._odplatnosc)
+        self._kup.clear()
+        self._kup.addItem("— wybierz —", userData=_WYBIERZ)
+        if rodzaj is None or odplatnosc is None:
+            return
+        etykiety = dict(_KUP)
+        for kup in opcje_kup(rodzaj, wynagradzany=odplatnosc == "tak"):
+            self._kup.addItem(etykiety[kup], userData=kup)
+
     def dane(self) -> dict[str, object]:
         return {
             "imie": self._imie.text().strip(),
@@ -273,18 +285,6 @@ class _SkorygujUmoweDialog(_DodajUmoweDialog):
         self._oswiadczenie_data.setText(
             umowa.oswiadczenie_data.isoformat() if umowa.oswiadczenie_data else ""
         )
-
-    def _odswiez_kup(self) -> None:
-        """Lista KUP z usługi dla wybranego rodzaju i odpłatności. Bez obu wyborów zostaje „— wybierz —”."""
-        rodzaj = _wybrane(self._rodzaj)
-        odplatnosc = _wybrane(self._odplatnosc)
-        self._kup.clear()
-        self._kup.addItem("— wybierz —", userData=_WYBIERZ)
-        if rodzaj is None or odplatnosc is None:
-            return
-        etykiety = dict(_KUP)
-        for kup in opcje_kup(rodzaj, wynagradzany=odplatnosc == "tak"):
-            self._kup.addItem(etykiety[kup], userData=kup)
 
     @staticmethod
     def _ustaw_combo(combo: QComboBox, wartosc: str) -> None:
