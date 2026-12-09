@@ -108,6 +108,7 @@ from eliczydlo.terminarz import model as terminarz_model
 from eliczydlo.uslugi import ksiegi_dokumenty as uslugi_ksiegi_dokumenty
 from eliczydlo.uslugi import podatki as uslugi_podatki
 from eliczydlo.uslugi import zus as uslugi_zus
+from eliczydlo.uslugi import zwolnienie_vat as uslugi_zwolnienie_vat
 from eliczydlo.zlozenia.model import (
     WARUNEK_DRA,
     WARUNEK_JPK,
@@ -578,7 +579,9 @@ def zaleglosci(
                 )
             )
         try:
-            nalezny_vat = jpk_dane.zbierz(conn, okres).p_51_do_zaplaty
+            nalezny_vat = jpk_dane.zbierz(
+                conn, okres, wykluczone_zakupy=uslugi_zwolnienie_vat.wykluczone_zakupy(cfg, conn, okres)
+            ).p_51_do_zaplaty
         except Exception as blad:  # noqa: BLE001 — szeroko celowo, jak wyżej
             nie_sprawdzono.append(
                 Nieustalone(

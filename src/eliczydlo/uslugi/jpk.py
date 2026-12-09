@@ -39,6 +39,7 @@ from eliczydlo.jpk import szyfrowanie as jpk_szyfrowanie
 from eliczydlo.jpk import v7m as jpk_v7m
 from eliczydlo.jpk.bramka import TrybAutoryzacji, WynikWysylkiJPK
 from eliczydlo.uslugi import rozliczenie as uslugi_rozliczenie
+from eliczydlo.uslugi import zwolnienie_vat as uslugi_zwolnienie_vat
 from eliczydlo.podatki import profil as podatki_profil
 from eliczydlo.uslugi.wejscie import operacja
 
@@ -840,7 +841,13 @@ def generuj_v7m(
     """
     with operacja(conn, kontekst):
         _wymagaj_metody_miesiecznej(conn, cfg, okres)
-        return jpk_v7m.generuj(conn, cfg, okres, data_wytworzenia=data_wytworzenia)
+        return jpk_v7m.generuj(
+            conn,
+            cfg,
+            okres,
+            wykluczone_zakupy=uslugi_zwolnienie_vat.wykluczone_zakupy(cfg, conn, okres),
+            data_wytworzenia=data_wytworzenia,
+        )
 
 
 def generuj_v7k(

@@ -53,6 +53,7 @@ from eliczydlo.podatki import wplaty
 from eliczydlo.uslugi import cit as uslugi_cit
 from eliczydlo.uslugi import ksiegi_dokumenty
 from eliczydlo.uslugi import podatki as uslugi_podatki
+from eliczydlo.uslugi import zwolnienie_vat as uslugi_zwolnienie_vat
 from eliczydlo.uslugi.okres_dzialalnosci import (
     sprawdz_okres_w_zakresie_dzialalnosci,
 )
@@ -548,13 +549,16 @@ def _miesiace_zakresu(cfg: Konfiguracja, rok: int, do_m: int) -> list[str]:
     return [f"{rok}-{m:02d}" for m in range(start, do_m + 1)]
 
 
-def _vat_nalezny(conn: sqlite3.Connection, rok: int, do_m: int) -> Decimal:
+def _vat_nalezny(cfg: Konfiguracja, conn: sqlite3.Connection, rok: int, do_m: int) -> Decimal:
     """Suma P_51 miesięcy styczeń..`do_m` — ta sama wielkość, którą
     pokazuje zakładka Płatności i krok 4/6. Puste rejestry miesiąca to
     prawdziwe zero należnego."""
     suma = Decimal("0")
     for m in range(1, do_m + 1):
-        suma += jpk_dane.zbierz(conn, f"{rok}-{m:02d}").p_51_do_zaplaty
+        okres = f"{rok}-{m:02d}"
+        suma += jpk_dane.zbierz(
+            conn, okres, wykluczone_zakupy=uslugi_zwolnienie_vat.wykluczone_zakupy(cfg, conn, okres)
+        ).p_51_do_zaplaty
     return suma
 
 
@@ -652,7 +656,12 @@ def zestawienie_roczne(
     do_m = dzis.month if rok == dzis.year else 12
     do_miesiaca = f"{rok}-{do_m:02d}"
 
-    vat_nalezne = Skladnik.kwota_z(_vat_nalezny(conn, rok, do_m))
+    # Brak stawki limitu albo przekroczenie bez pewnego wyniku: należny VAT
+    # nie jest znany, więc wiersz jest „nieznany” z powodem, a nie zerem.
+    try:
+        vat_nalezne = Skladnik.kwota_z(_vat_nalezny(cfg, conn, rok, do_m))
+    except PodatkiError as blad:
+        vat_nalezne = Skladnik.nieznana(str(blad))
     vat_wplacone = wplaty.suma_zaplacona_za_okresy_do(
         conn, rodzaj=wplaty.RODZAJ_VAT, rok=rok, do_miesiaca=f"{rok}-12"
     )

@@ -2617,7 +2617,11 @@ def pobierz_dane_okresu_jpk(
     `jpk.dane.zbierz`, ten sam wywoływany
     wewnątrz `jpk.v7m.generuj`, więc to, co ekran pokazuje jako
     "rejestr", jest DOKŁADNIE tym, co pójdzie do wygenerowanego JPK_V7M."""
-    return jpk_zbierz(conn, okres)
+    return jpk_zbierz(
+        conn,
+        okres,
+        wykluczone_zakupy=uslugi_zwolnienie_vat.wykluczone_zakupy(cfg, conn, okres),
+    )
 
 
 def pobierz_dane_kwartalu_v7k(

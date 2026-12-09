@@ -61,12 +61,17 @@ __all__ = [
     "Przekroczenie",
     "UtrataPrawaWRoku",
     "UtrataWRoku",
+    "NaliczonyPrzedUtrata",
+    "ZwPoUtracie",
     "licznik",
     "limit_roku",
+    "naliczony_przed_utrata",
     "ostrzezenia_dla_faktury",
     "poziom_tekstem",
     "status_vat_na_dzien",
+    "wykluczone_zakupy",
     "z_ostrzezeniami_limitu",
+    "zw_po_utracie",
 ]
 
 #: Poziomy zużycia limitu, od najspokojniejszego. „Cisza" nie daje pozycji
@@ -762,3 +767,161 @@ def z_ostrzezeniami_limitu(
         return dane
 
     return zbuduj, ostrzezenia
+
+
+@dataclass(frozen=True)
+class NaliczonyPrzedUtrata:
+    """Zakup z prawem do odliczenia, którego VAT przypada na okres przed dniem
+    utraty zwolnienia. W dniu wpływu faktury czynności były zwolnione (albo
+    program nie wie, czym firma była), więc ten VAT nie wchodzi do p_48 ani do
+    JPK (art. 86 ust. 1 ustawy o VAT, odliczenie tylko w zakresie czynności
+    opodatkowanych; okres rozliczeniowy wg art. 86 ust. 10b pkt 1)."""
+
+    faktura_zakupu_id: int
+    okres: str
+    dowod: str
+    data_wplywu: date | None
+    vat: Decimal
+    dzien_utraty: date
+
+    def zdanie(self) -> str:
+        wplyw = self.data_wplywu.isoformat() if self.data_wplywu is not None else "brak daty wpływu"
+        return f"{self.dowod} (wpływ {wplyw}, VAT {formatuj_kwote(self.vat)} zł)"
+
+
+@dataclass(frozen=True)
+class ZwPoUtracie:
+    """Sprzedaż stawką „zw” na fakturze z trybem zwolnienia z art. 113, wystawiona
+    od dnia, od którego zwolnienia nie ma (art. 113 ust. 5). Od tego dnia sprzedaż
+    podlega VAT, więc faktura wymaga korekty z VAT (art. 106j ust. 1 pkt 1)."""
+
+    numer: str
+    dzien: date
+    netto: Decimal
+    dzien_utraty: date
+
+    def zdanie(self) -> str:
+        return f"{self.numer} z dnia {self.dzien.isoformat()} ({formatuj_kwote(self.netto)} zł netto)"
+
+
+def _dzien_bez_zwolnienia(cfg: Konfiguracja, conn: sqlite3.Connection, rok: int) -> date | None:
+    """Dzień, od którego w `rok` zwolnienia z art. 113 nie ma. `None`: w roku nie
+    ma utraty, a rok nie ma limitu w rejestrze wtedy, gdy firma jest czynna na
+    koniec roku (wtedy żadna sprzedaż nie była zwolniona, więc nie ma czego
+    wyłączać). Utrata z roku poprzedniego: zwolnienia nie ma od 1 stycznia
+    (art. 113 ust. 1 i 11)."""
+    if utrata_z_roku_poprzedniego(cfg, conn, rok=rok) is not None:
+        return date(rok, 1, 1)
+    try:
+        dane = _rok(cfg, conn, rok)
+    except PodatkiError as blad:
+        if blad.kod != _KOD_BRAK_STAWEK:
+            raise
+        if podatki_profil.status_vat_biezacy(cfg, conn, date(rok, 12, 31)) == "czynny":
+            return None
+        raise
+    if dane.przekroczenie is None or dane.ocena is None:
+        # Ocena `None` to przekroczenie, po którym zwolnienia nie straciła (VAT
+        # był już od początku miesiąca przekroczenia albo od 1 stycznia): nie ma
+        # okresu zwolnionego do wyłączania.
+        return None
+    return dane.przekroczenie.data
+
+
+def naliczony_przed_utrata(
+    cfg: Konfiguracja, conn: sqlite3.Connection, rok: int
+) -> tuple[NaliczonyPrzedUtrata, ...]:
+    """Zakupy `rok` z prawem do odliczenia, których wpływ przypadł przed dniem
+    utraty, a status VAT w dniu wpływu nie był `czynny`.
+
+    Zakup z wpływem w dniu utraty albo później nie jest tu wyłączany: od dnia
+    utraty każda sprzedaż podlega VAT (art. 113 ust. 5), więc towar nabyty dla
+    niej ma prawo do odliczenia (art. 86 ust. 1 i 10 ustawy o VAT). Zakup przed
+    dniem utraty w okresie zwolnienia nie ma przypisanych czynności opodatkowanych
+    w chwili powstania prawa do odliczenia, więc jego VAT nie wchodzi do p_48.
+    Program nie wie, czy taki towar był niewykorzystany w dniu utraty i nabyty z
+    zamiarem czynności opodatkowanych (art. 91 ust. 7 i 7d); to decyzja
+    właściciela, dlatego zakup idzie do pozycji „Do decyzji”, a nie do odliczenia.
+    Wpływ bez daty (`NULL`) też jest wyłączany: nie wiadomo, po której stronie dnia
+    utraty leży."""
+    dzien_utraty = _dzien_bez_zwolnienia(cfg, conn, rok)
+    if dzien_utraty is None:
+        return ()
+    dane = _rok(cfg, conn, rok)
+    wiersze = conn.execute(
+        "SELECT faktura_zakupu_id, okres, dowod_zakupu, data_wplywu, k_41, k_43 "
+        "FROM rejestr_vat_zakup WHERE okres LIKE ? AND prawo_do_odliczenia != 'brak' "
+        "ORDER BY okres, faktura_zakupu_id",
+        (f"{rok:04d}-%",),
+    ).fetchall()
+    wynik: list[NaliczonyPrzedUtrata] = []
+    for faktura_id, okres, dowod, wplyw, k_41, k_43 in wiersze:
+        data_wplywu: date | None = None
+        if wplyw is not None:
+            data_wplywu = date.fromisoformat(wplyw)
+            if data_wplywu >= dzien_utraty:
+                continue
+            if _status_na_dzien(cfg, conn, data_wplywu, dane) == "czynny":
+                continue
+        vat = _ZERO
+        for kwota in (k_41, k_43):
+            if kwota is not None:
+                vat += Decimal(str(kwota))
+        wynik.append(
+            NaliczonyPrzedUtrata(
+                faktura_zakupu_id=int(faktura_id),
+                okres=str(okres),
+                dowod=str(dowod),
+                data_wplywu=data_wplywu,
+                vat=vat.quantize(_GROSZ),
+                dzien_utraty=dzien_utraty,
+            )
+        )
+    return tuple(wynik)
+
+
+def wykluczone_zakupy(cfg: Konfiguracja, conn: sqlite3.Connection, okres: str) -> frozenset[int]:
+    """Id zakupów `okres` ('RRRR-MM') wyłączonych z p_48 i z JPK. Jedno źródło dla
+    P_48 (`jpk.dane.zbierz`), pozycji skrzynki i tekstu VAT do zapłaty."""
+    return frozenset(
+        w.faktura_zakupu_id
+        for w in naliczony_przed_utrata(cfg, conn, int(okres[:4]))
+        if w.okres == okres
+    )
+
+
+def zw_po_utracie(cfg: Konfiguracja, conn: sqlite3.Connection, rok: int) -> tuple[ZwPoUtracie, ...]:
+    """Sprzedaże `rok` ze stawką „zw” na fakturach z trybem zwolnienia z art. 113,
+    wystawione od dnia, od którego zwolnienia nie ma (art. 113 ust. 5 ustawy o VAT:
+    „zwolnienie traci moc począwszy od czynności, którą przekroczono tę kwotę”).
+    Taka sprzedaż podlega VAT, więc wymaga korekty z VAT (art. 106j ust. 1 pkt 1).
+    Program tych faktur nie koryguje; lista trafia do skrzynki."""
+    dzien_utraty = _dzien_bez_zwolnienia(cfg, conn, rok)
+    if dzien_utraty is None:
+        return ()
+    wiersze = conn.execute(
+        "SELECT r.dowod_sprzedazy, r.data_wystawienia, r.data_sprzedazy, r.k_10, f.usluga_budowlana "
+        "FROM rejestr_vat_sprzedaz r "
+        "JOIN faktura_sprzedazy f ON f.id = r.faktura_sprzedazy_id "
+        "WHERE r.okres LIKE ? AND r.k_10 IS NOT NULL AND f.tryb_vat = 'zwolniony_113' "
+        "ORDER BY r.id",
+        (f"{rok:04d}-%",),
+    ).fetchall()
+    wynik: list[ZwPoUtracie] = []
+    for dowod, wystawienie, sprzedaz, netto, usluga_budowlana in wiersze:
+        wykonanie = date.fromisoformat(sprzedaz or wystawienie)
+        dzien = podatki_momenty.data_obowiazku_vat(
+            wykonanie,
+            date.fromisoformat(wystawienie),
+            usluga_budowlana=bool(usluga_budowlana),
+        )
+        if dzien >= dzien_utraty:
+            wynik.append(
+                ZwPoUtracie(
+                    numer=str(dowod),
+                    dzien=dzien,
+                    netto=Decimal(str(netto)).quantize(_GROSZ),
+                    dzien_utraty=dzien_utraty,
+                )
+            )
+    return tuple(sorted(wynik, key=lambda z: (z.dzien, z.numer)))

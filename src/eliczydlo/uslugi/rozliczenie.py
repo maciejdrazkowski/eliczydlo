@@ -1916,7 +1916,7 @@ def _kwoty_vat_wg_metody(
         )
     metoda = podatki_profil.jpk_kwartalny(conn, okres, cfg.data_rozpoczecia)
     if metoda is None:
-        dane_miesiaca = jpk_dane.zbierz(conn, okres)
+        dane_miesiaca = _dane_jpk_miesiaca(cfg, conn, okres)
         return (
             None,
             dane_miesiaca.p_37_suma_podstaw,
@@ -1941,7 +1941,7 @@ def _kwoty_vat_wg_metody(
                     "deklaracja kwartalna idzie w pliku JPK_V7K za ten miesiąc."
                 ),
             )
-        dane_miesiaca = jpk_dane.zbierz(conn, okres)
+        dane_miesiaca = _dane_jpk_miesiaca(cfg, conn, okres)
         return (
             Decimal("0"),
             dane_miesiaca.p_37_suma_podstaw,
@@ -1953,7 +1953,7 @@ def _kwoty_vat_wg_metody(
                 "za ostatni miesiąc kwartału."
             ),
         )
-    dane_miesiaca = jpk_dane.zbierz(conn, okres)
+    dane_miesiaca = _dane_jpk_miesiaca(cfg, conn, okres)
     return (
         dane_miesiaca.p_51_do_zaplaty,
         dane_miesiaca.p_37_suma_podstaw,
@@ -2655,6 +2655,14 @@ def _tytul_przelewu_vat(
     )
 
 
+def _dane_jpk_miesiaca(cfg: Konfiguracja, conn: sqlite3.Connection, okres: str) -> jpk_dane.DaneOkresuJPK:
+    """Ewidencja miesiąca tak, jak trafi do P_48, P_51 i pliku JPK_V7M: bez zakupów
+    wyłączonych z odliczenia przez utratę zwolnienia (art. 86 ust. 1 ustawy o VAT)."""
+    return jpk_dane.zbierz(
+        conn, okres, wykluczone_zakupy=uslugi_zwolnienie_vat.wykluczone_zakupy(cfg, conn, okres)
+    )
+
+
 def _zobowiazanie_vat(
     conn: sqlite3.Connection,
     cfg: Konfiguracja,
@@ -2696,7 +2704,7 @@ def _zobowiazanie_vat(
             # Utrata w okresie: VAT jest należny mimo profilu „zwolniony".
             # Metody JPK z profilu nie ma (dni są zwolnione), więc kwota idzie
             # prosto z rejestru miesiąca (p_51), jak tor miesięczny.
-            dane_miesiaca = jpk_dane.zbierz(conn, okres)
+            dane_miesiaca = _dane_jpk_miesiaca(cfg, conn, okres)
             return ZobowiazanieDoZaplaty(
                 rodzaj=wplaty.RODZAJ_VAT,
                 nazwa="VAT",
