@@ -230,6 +230,9 @@ def test_powolanie_bez_wynagrodzenia_bez_kodu_i_bez_zakresu(conn, kontekst, tmp_
         ("powołanie bez wynagrodzenia z kodem", {"rodzaj": "powolanie", "wynagradzany": False, "kod_tytulu": "225000", "kup": "brak"}),
         ("umowa bez kodu", {"kod_tytulu": None}),
         ("KUP nie pasuje do umowy o pracę", {"kup": "procent20"}),
+        # Art. 22 ust. 9 pkt 5 ustawy o PIT: zarząd ma kwotę z ust. 2 pkt 1 (250 zł), nie 300 zł z pkt 3.
+        ("zarząd z KUP 300 zł (dojazd pracownika)", {"rodzaj": "powolanie", "kup": "podwyzszone"}),
+        ("zarząd z wynagrodzeniem bez KUP", {"rodzaj": "powolanie", "kup": "brak"}),
         ("PPK uczestniczy", {"ppk": "uczestniczy"}),
         ("chorobowe dobrowolne dla pracownika", {"dobrowolne_chorobowe": True}),
         ("umowa o pracę jako nieodpłatna", {"wynagradzany": False}),

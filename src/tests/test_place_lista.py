@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import sqlite3
 from datetime import date
+from decimal import Decimal
 
 import pytest
 
@@ -267,6 +268,31 @@ def test_zarzad_2000_zaliczka_zero_koszt_same_brutto(tmp_path, conn, kontekst):
     assert kwoty["netto"] == "1820.00"
     assert (kwoty["fp_fs"], kwoty["fgsp"]) == ("0.00", "0.00")
     assert kwoty["koszt_pracodawcy"] == "2000.00"
+
+
+@pytest.mark.parametrize("pit2, zaliczka, netto", [(False, "570", "3980"), (True, "270", "4280")])
+def test_zarzad_5000_kup_250_zaliczka_12_procent(tmp_path, conn, kontekst, pit2, zaliczka, netto):
+    # Członek zarządu, powołanie z wynagrodzeniem 5000,00 (kod 22 50). Art. 13 pkt 7 ustawy o PIT,
+    # KUP 250 zł: art. 22 ust. 9 pkt 5 („z tytułów określonych w art. 13 pkt 7 i 9 w wysokości
+    # określonej w ust. 2 pkt 1”), t.j. Dz.U. 2026 poz. 592. Art. 41 ust. 1: zaliczka w najniższej
+    # stawce ze skali (art. 27 ust. 1, 12%) od przychodu pomniejszonego o KUP i o składki społeczne.
+    # Ręcznie: podstawa PIT 5000 − 250 = 4750; 12% = 570,00. Z PIT-2 (art. 31b ust. 1) − 300 = 270.
+    # Zdrowotna 9% z 5000 = 450,00 nie wchodzi do podstawy PIT (art. 41 ust. 1 odlicza tylko składki
+    # z art. 26 ust. 1 pkt 2 lit. b). Netto 5000 − 450 − zaliczka. Koszt płatnika = brutto, bo składek E/R i FP nie ma.
+    cfg = _cfg(tmp_path)
+    umowa_id = _umowa(cfg, conn, kontekst, pesel=PESEL_ZARZAD, rodzaj="powolanie", pit2=pit2)
+    lista_id = _lista(cfg, conn, kontekst)
+    pozycja_id = uslugi_place.dodaj_pozycje_listy_plac(
+        cfg, conn, kontekst=kontekst, lista_id=lista_id, umowa_id=umowa_id,
+        brutto_tekst="5000,00",
+    )
+    kwoty = _kwoty(conn, pozycja_id)
+    assert Decimal(kwoty["kup"]) == Decimal("250")
+    assert Decimal(kwoty["podstawa_pit"]) == Decimal("4750")
+    assert Decimal(kwoty["zaliczka"]) == Decimal(zaliczka)
+    assert Decimal(kwoty["zdrowotna"]) == Decimal("450")
+    assert Decimal(kwoty["netto"]) == Decimal(netto)
+    assert Decimal(kwoty["koszt_pracodawcy"]) == Decimal("5000")
 
 
 def test_student_zlecenie_bez_er_fgsp_zero(tmp_path, conn, kontekst):

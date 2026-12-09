@@ -155,13 +155,19 @@ def zakres_skladek_dla(
 
 
 def kup_dozwolone(rodzaj: str, *, wynagradzany: bool) -> tuple[str, ...]:
-    """Koszty uzyskania przychodu, jakie wolno wpisać do umowy danego rodzaju."""
+    """Koszty uzyskania przychodu, jakie wolno wpisać do umowy danego rodzaju.
+
+    Członek zarządu z wynagrodzeniem ma koszty z art. 22 ust. 9 pkt 5 ustawy o PIT,
+    czyli kwotę z ust. 2 pkt 1 (250 zł miesięcznie). Ustawa nie odsyła tu do ust. 2 pkt 3
+    (300 zł dla dojazdu do zakładu pracy), więc 300 zł i brak kosztów nie wchodzą w grę:
+    koszty są z mocy ustawy, a nie z wyboru płatnika.
+    """
     if rodzaj == "umowa_o_prace":
         return ("podstawowe", "podwyzszone")
     if rodzaj == "umowa_zlecenia":
         return ("procent20", "brak")
-    if wynagradzany:
-        return ("podstawowe", "podwyzszone", "brak")
+    if rodzaj == "powolanie" and wynagradzany:
+        return ("podstawowe",)
     return ("brak",)
 
 
