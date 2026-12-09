@@ -69,6 +69,7 @@ def _umowa(cfg, conn, kontekst, *, pesel=PESEL_PRACOWNIK, rodzaj="umowa_o_prace"
         "wynagradzany": True,
         "kod_tytulu": domyslne["kod_tytulu"],
         "kup": domyslne["kup"],
+        "zarzad_inny_platnik": None if rodzaj != "powolanie" else False,
         "pit2": False,
         "ppk": "nie_uczestniczy",
         "dobrowolne_chorobowe": False,
@@ -293,6 +294,78 @@ def test_zarzad_5000_kup_250_zaliczka_12_procent(tmp_path, conn, kontekst, pit2,
     assert Decimal(kwoty["zdrowotna"]) == Decimal("450")
     assert Decimal(kwoty["netto"]) == Decimal(netto)
     assert Decimal(kwoty["koszt_pracodawcy"]) == Decimal("5000")
+
+
+def test_zarzad_u_innego_platnika_odmawia_pozycji_bez_zapisu(tmp_path, conn, kontekst):
+    # Art. 22 ust. 9 pkt 5 w zw. z art. 13 pkt 7 ustawy o PIT i ust. 2 pkt 2 (Dz.U. 2026 poz. 592):
+    # gdy członek zarządu uzyskuje takie przychody od więcej niż jednego podmiotu, koszty „nie mogą
+    # przekroczyć łącznie 4500 zł za rok podatkowy”. Program nie zna przychodu u innego płatnika,
+    # więc nie liczy 250 zł miesięcznie i nie zgaduje limitu: pozycja nie powstaje.
+    cfg = _cfg(tmp_path)
+    umowa_id = _umowa(
+        cfg, conn, kontekst, pesel=PESEL_ZARZAD, rodzaj="powolanie", zarzad_inny_platnik=True,
+    )
+    lista_id = _lista(cfg, conn, kontekst)
+    with pytest.raises(NieprawidloweDaneError, match="4500 zł za rok podatkowy"):
+        uslugi_place.dodaj_pozycje_listy_plac(
+            cfg, conn, kontekst=kontekst, lista_id=lista_id, umowa_id=umowa_id,
+            brutto_tekst="5000,00",
+        )
+    assert conn.execute("SELECT COUNT(*) FROM pozycja_listy_plac").fetchone()[0] == 0
+
+
+def test_zatwierdzenie_odmawia_gdy_zarzad_zmieniony_na_tak_po_pozycji(tmp_path, conn, kontekst):
+    # Korekta umowy na „tak” po dopisaniu pozycji: korekta przechodzi, ale zatwierdzenie listy
+    # odmawia, bo pozycja liczona przy „nie” nie może wejść do PIT-4R ani do DRA.
+    cfg = _cfg(tmp_path)
+    umowa_id = _umowa(
+        cfg, conn, kontekst, pesel=PESEL_ZARZAD, rodzaj="powolanie", zarzad_inny_platnik=False,
+    )
+    lista_id = _lista(cfg, conn, kontekst)
+    uslugi_place.dodaj_pozycje_listy_plac(
+        cfg, conn, kontekst=kontekst, lista_id=lista_id, umowa_id=umowa_id,
+        brutto_tekst="5000,00",
+    )
+    uslugi_place.skoryguj_umowe_placowa(
+        cfg, conn, kontekst=kontekst, umowa_id=umowa_id, rodzaj="powolanie",
+        obowiazuje_od_tekst="2026-01-01", obowiazuje_do_tekst=None, wynagradzany=True,
+        kod_tytulu="225000", kup="podstawowe", pit2=False, ppk="nie_uczestniczy",
+        dobrowolne_chorobowe=False, zarzad_inny_platnik=True,
+    )
+    with pytest.raises(NieprawidloweDaneError, match="4500 zł za rok podatkowy"):
+        uslugi_place.zatwierdz_liste_plac(cfg, conn, kontekst=kontekst, lista_id=lista_id)
+
+
+def test_zarzad_bez_wpisanego_pola_odmawia_liste(tmp_path, conn, kontekst):
+    # Wiersz powołania bez odpowiedzi (po migracji 0086 wiersze sprzed niej) ma NULL: lista
+    # odmawia i nie zakłada „nie”.
+    cfg = _cfg(tmp_path)
+    umowa_id = _umowa(
+        cfg, conn, kontekst, pesel=PESEL_ZARZAD, rodzaj="powolanie", zarzad_inny_platnik=False,
+    )
+    conn.execute("UPDATE umowa_placowa SET zarzad_inny_platnik = NULL WHERE id = ?", (umowa_id,))
+    lista_id = _lista(cfg, conn, kontekst)
+    with pytest.raises(NieprawidloweDaneError, match="nie ma wpisanego"):
+        uslugi_place.dodaj_pozycje_listy_plac(
+            cfg, conn, kontekst=kontekst, lista_id=lista_id, umowa_id=umowa_id,
+            brutto_tekst="5000,00",
+        )
+
+
+def test_zarzad_pole_wymagane_dla_powolania_i_zakazane_dla_pracy(tmp_path, conn, kontekst):
+    cfg = _cfg(tmp_path)
+    with pytest.raises(NieprawidloweDaneError, match="Podaj, czy członek zarządu"):
+        _umowa(cfg, conn, kontekst, pesel=PESEL_ZARZAD, rodzaj="powolanie", zarzad_inny_platnik=None)
+    with pytest.raises(NieprawidloweDaneError, match="dotyczy wyłącznie powołania"):
+        _umowa(cfg, conn, kontekst, rodzaj="umowa_o_prace", zarzad_inny_platnik=False)
+    assert conn.execute("SELECT COUNT(*) FROM umowa_placowa").fetchone()[0] == 0
+
+
+def test_kup_dla_powolania_listuje_usluga():
+    # Art. 22 ust. 9 pkt 5 ustawy o PIT: zarząd z wynagrodzeniem ma 250 zł (ust. 2 pkt 1), bez
+    # wynagrodzenia tylko „brak”. Lista KUP idzie z usługi, nie z okna.
+    assert uslugi_place.opcje_kup("powolanie", wynagradzany=True) == ("podstawowe",)
+    assert uslugi_place.opcje_kup("powolanie", wynagradzany=False) == ("brak",)
 
 
 def test_student_zlecenie_bez_er_fgsp_zero(tmp_path, conn, kontekst):

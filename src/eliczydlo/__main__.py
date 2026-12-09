@@ -9214,6 +9214,7 @@ def _polecenie_place_umowa_dodaj(args: argparse.Namespace) -> int:
             kup=args.kup,
             pit2=args.pit2 == "tak",
             ppk=args.ppk,
+            zarzad_inny_platnik=None if args.zarzad_inny_platnik is None else args.zarzad_inny_platnik == "tak",
             dobrowolne_chorobowe=args.chorobowe,
             oswiadczenie=args.oswiadczenie,
             oswiadczenie_data_tekst=args.oswiadczenie_data,
@@ -9420,6 +9421,7 @@ def _polecenie_place_umowa_skoryguj(args: argparse.Namespace) -> int:
             kup=args.kup,
             pit2=args.pit2 == "tak",
             ppk=args.ppk,
+            zarzad_inny_platnik=None if args.zarzad_inny_platnik is None else args.zarzad_inny_platnik == "tak",
             dobrowolne_chorobowe=args.chorobowe,
             oswiadczenie=args.oswiadczenie,
             oswiadczenie_data_tekst=args.oswiadczenie_data,
@@ -13388,6 +13390,10 @@ def _uruchom(argv: list[str] | None = None) -> int:
     )
     place_umowa_dodaj.add_argument("--pit2", required=True, choices=["tak", "nie"])
     place_umowa_dodaj.add_argument(
+        "--zarzad-inny-platnik", default=None, choices=["tak", "nie"],
+        help="tylko powołanie, wymagane: członek zarządu także u innego płatnika",
+    )
+    place_umowa_dodaj.add_argument(
         "--ppk", required=True, choices=["nie_uczestniczy", "uczestniczy"]
     )
     place_umowa_dodaj.add_argument(
@@ -13431,6 +13437,10 @@ def _uruchom(argv: list[str] | None = None) -> int:
         "--kup", required=True, choices=["podstawowe", "podwyzszone", "procent20", "brak"]
     )
     place_umowa_skoryguj.add_argument("--pit2", required=True, choices=["tak", "nie"])
+    place_umowa_skoryguj.add_argument(
+        "--zarzad-inny-platnik", default=None, choices=["tak", "nie"],
+        help="tylko powołanie, wymagane: członek zarządu także u innego płatnika",
+    )
     place_umowa_skoryguj.add_argument("--ppk", required=True, choices=["nie_uczestniczy", "uczestniczy"])
     place_umowa_skoryguj.add_argument("--bez-wynagrodzenia", action="store_true")
     place_umowa_skoryguj.add_argument("--chorobowe", action="store_true")

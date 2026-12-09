@@ -149,7 +149,7 @@ def _trzy_osoby_zatwierdzone(cfg, conn, kontekst) -> None:
         (
             _umowa(
                 cfg, conn, kontekst, imie="Piotr", nazwisko="Zarzad",
-                pesel=PESEL_ZARZAD, rodzaj="powolanie", kod_tytulu="225000",
+                pesel=PESEL_ZARZAD, rodzaj="powolanie", zarzad_inny_platnik=False, kod_tytulu="225000",
             ),
             "2000.00",
         ),
@@ -430,6 +430,7 @@ def test_powolanie_bez_wynagrodzenia_przepuszczone_bez_pozycji(tmp_path, conn, k
     _umowa(
         cfg, conn, kontekst, imie="Piotr", nazwisko="Nieplatny", pesel=PESEL_ZARZAD,
         rodzaj="powolanie", wynagradzany=False, kod_tytulu=None, kup="brak",
+        zarzad_inny_platnik=False,
     )
     uslugi_place.zatwierdz_liste_plac(cfg, conn, kontekst=kontekst, lista_id=lista_id)
 

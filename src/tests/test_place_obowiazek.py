@@ -139,6 +139,7 @@ def test_spolka_z_powlaniem_bez_wynagrodzenia_nie_ma_pozycji_dra(
         nazwisko="Niewynagradzany",
         pesel="85051200005",
         rodzaj="powolanie",
+        zarzad_inny_platnik=False,
         obowiazuje_od_tekst="2026-11-01",
         obowiazuje_do_tekst=None,
         wynagradzany=False,

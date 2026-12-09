@@ -46,7 +46,12 @@ from eliczydlo.gui.powloka import (
     zastosuj_wyglad_tabeli,
 )
 from eliczydlo.gui.watek_bazy import WatekBazy
-from eliczydlo.uslugi.place import PODPOWIEDZ_ZRODLA_STOPY, StopaWypadkowa, UmowaPlacowa
+from eliczydlo.uslugi.place import (
+    PODPOWIEDZ_ZRODLA_STOPY,
+    StopaWypadkowa,
+    UmowaPlacowa,
+    opcje_kup,
+)
 
 _POL_UMOWY = "kartoteka_placowa_umowy"
 _POL_STOPY = "kartoteka_placowa_stopy"
@@ -94,6 +99,7 @@ _KUP: tuple[tuple[str, str], ...] = (
     ("brak", "Brak"),
 )
 _PIT2: tuple[tuple[str, str], ...] = (("tak", "Tak"), ("nie", "Nie"))
+_ZARZAD_INNY: tuple[tuple[str, str], ...] = (("tak", "Tak"), ("nie", "Nie"))
 _PPK: tuple[tuple[str, str], ...] = (
     ("nie_uczestniczy", "Nie uczestniczy"),
     ("uczestniczy", "Uczestniczy"),
@@ -149,7 +155,11 @@ class _DodajUmoweDialog(QDialog):
         self._rodzaj = _combo(_RODZAJE)
         self._odplatnosc = _combo(_ODPLATNOSC)
         self._kod = _combo(_KODY)
-        self._kup = _combo(_KUP)
+        # KUP układa usługa dla rodzaju i odpłatności (`opcje_kup`), więc lista startuje pusta.
+        self._kup = _combo(())
+        self._zarzad_inny = _combo(_ZARZAD_INNY)
+        self._rodzaj.currentIndexChanged.connect(self._odswiez_kup)
+        self._odplatnosc.currentIndexChanged.connect(self._odswiez_kup)
         self._pit2 = _combo(_PIT2)
         self._ppk = _combo(_PPK)
         self._chorobowe = QCheckBox("Dobrowolne chorobowe (tylko umowa zlecenia)")
@@ -167,6 +177,7 @@ class _DodajUmoweDialog(QDialog):
         uklad_formularza.addRow("Obowiązuje od:", self._od)
         uklad_formularza.addRow("Obowiązuje do:", self._do)
         uklad_formularza.addRow("KUP:", self._kup)
+        uklad_formularza.addRow("Członek zarządu u innego płatnika:", self._zarzad_inny)
         uklad_formularza.addRow("PIT-2:", self._pit2)
         uklad_formularza.addRow("PPK:", self._ppk)
         uklad_formularza.addRow("", self._chorobowe)
@@ -222,6 +233,9 @@ class _DodajUmoweDialog(QDialog):
             "kod_tytulu": _wybrane(self._kod),
             "kup": _wybrane(self._kup),
             "pit2": _wybrane(self._pit2) == "tak",
+            "zarzad_inny_platnik": None
+            if _wybrane(self._zarzad_inny) is None
+            else _wybrane(self._zarzad_inny) == "tak",
             "ppk": _wybrane(self._ppk),
             "dobrowolne_chorobowe": self._chorobowe.isChecked(),
             "oswiadczenie": _wybrane(self._oswiadczenie),
@@ -248,6 +262,10 @@ class _SkorygujUmoweDialog(_DodajUmoweDialog):
         self._ustaw_combo(self._odplatnosc, "tak" if umowa.wynagradzany else "nie")
         self._ustaw_combo(self._kod, umowa.kod_tytulu or "")
         self._ustaw_combo(self._kup, umowa.kup)
+        self._ustaw_combo(
+            self._zarzad_inny,
+            "" if umowa.zarzad_inny_platnik is None else "tak" if umowa.zarzad_inny_platnik else "nie",
+        )
         self._ustaw_combo(self._pit2, "tak" if umowa.pit2 else "nie")
         self._ustaw_combo(self._ppk, umowa.ppk)
         self._chorobowe.setChecked("chorobowe" in umowa.zakres and umowa.rodzaj == "umowa_zlecenia")
@@ -255,6 +273,18 @@ class _SkorygujUmoweDialog(_DodajUmoweDialog):
         self._oswiadczenie_data.setText(
             umowa.oswiadczenie_data.isoformat() if umowa.oswiadczenie_data else ""
         )
+
+    def _odswiez_kup(self) -> None:
+        """Lista KUP z usługi dla wybranego rodzaju i odpłatności. Bez obu wyborów zostaje „— wybierz —”."""
+        rodzaj = _wybrane(self._rodzaj)
+        odplatnosc = _wybrane(self._odplatnosc)
+        self._kup.clear()
+        self._kup.addItem("— wybierz —", userData=_WYBIERZ)
+        if rodzaj is None or odplatnosc is None:
+            return
+        etykiety = dict(_KUP)
+        for kup in opcje_kup(rodzaj, wynagradzany=odplatnosc == "tak"):
+            self._kup.addItem(etykiety[kup], userData=kup)
 
     @staticmethod
     def _ustaw_combo(combo: QComboBox, wartosc: str) -> None:

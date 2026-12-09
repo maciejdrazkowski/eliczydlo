@@ -90,6 +90,7 @@ def _umowa(cfg, conn, kontekst, *, pesel=PESEL_PRACOWNIK, rodzaj="umowa_o_prace"
         "wynagradzany": True,
         "kod_tytulu": domyslne["kod_tytulu"],
         "kup": domyslne["kup"],
+        "zarzad_inny_platnik": None if rodzaj != "powolanie" else False,
         "pit2": rodzaj == "umowa_o_prace",
         "ppk": "nie_uczestniczy",
         "dobrowolne_chorobowe": False,

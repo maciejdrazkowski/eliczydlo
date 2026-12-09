@@ -75,6 +75,7 @@ class _Pola:
     zakres: tuple[str, ...]
     oswiadczenie: str | None
     oswiadczenie_data: date | None
+    zarzad_inny_platnik: bool | None
 
 
 def _data(tekst: str, pole: str) -> date:
@@ -178,6 +179,7 @@ def _sprawdz_pola_umowy(
     dobrowolne_chorobowe: bool,
     oswiadczenie: str | None,
     oswiadczenie_data_tekst: str | None,
+    zarzad_inny_platnik: bool | None,
 ) -> _Pola:
     """Wszystkie odmowy dotyczące samej umowy, bez dostępu do bazy. Zwraca pola
     gotowe do zapisu. Wspólne dla zapisu i korekty."""
@@ -194,6 +196,19 @@ def _sprawdz_pola_umowy(
     if do is not None and do < od:
         raise NieprawidloweDaneError(
             "Data końca umowy jest wcześniejsza niż jej początek.", kod="place.okres"
+        )
+
+    if rodzaj == "powolanie":
+        if zarzad_inny_platnik is None:
+            raise NieprawidloweDaneError(
+                "Podaj, czy członek zarządu jest także u innego płatnika (tak albo nie). "
+                "Od tego zależy limit z art. 22 ust. 2 pkt 2 ustawy o PIT, więc program nie zgaduje.",
+                kod="place.zarzad",
+            )
+    elif zarzad_inny_platnik is not None:
+        raise NieprawidloweDaneError(
+            "Pole „członek zarządu u innego płatnika” dotyczy wyłącznie powołania.",
+            kod="place.zarzad",
         )
 
     if rodzaj != "powolanie" and not wynagradzany:
@@ -279,6 +294,7 @@ def _sprawdz_pola_umowy(
         zakres=zakres,
         oswiadczenie=oswiadczenie,
         oswiadczenie_data=oswiadczenie_dzien,
+        zarzad_inny_platnik=zarzad_inny_platnik,
     )
 
 
@@ -362,6 +378,7 @@ def _slownik_umowy(
     ppk: str,
     oswiadczenie: str | None,
     oswiadczenie_data: date | None,
+    zarzad_inny_platnik: bool | None,
     zakres: tuple[str, ...],
 ) -> dict[str, object]:
     """Stan umowy do dziennika. PESEL tu nie trafia."""
@@ -377,6 +394,7 @@ def _slownik_umowy(
         "ppk": ppk,
         "oswiadczenie": oswiadczenie,
         "oswiadczenie_data": None if oswiadczenie_data is None else oswiadczenie_data.isoformat(),
+        "zarzad_inny_platnik": zarzad_inny_platnik,
         "zakres": list(zakres),
     }
 
@@ -400,6 +418,7 @@ def zapisz_umowe_placowa(
     dobrowolne_chorobowe: bool,
     oswiadczenie: str | None = None,
     oswiadczenie_data_tekst: str | None = None,
+    zarzad_inny_platnik: bool | None = None,
 ) -> int:
     """Wpisuje umowę osoby zgłaszanej przez płatnika i zwraca jej `id`.
 
@@ -421,6 +440,7 @@ def zapisz_umowe_placowa(
         dobrowolne_chorobowe=dobrowolne_chorobowe,
         oswiadczenie=oswiadczenie,
         oswiadczenie_data_tekst=oswiadczenie_data_tekst,
+        zarzad_inny_platnik=zarzad_inny_platnik,
     )
     osoba = kartoteka.znajdz_osobe(conn, pola.pesel)
     if osoba is not None:
@@ -454,6 +474,7 @@ def zapisz_umowe_placowa(
                 ppk=ppk,
                 oswiadczenie=pola.oswiadczenie,
                 oswiadczenie_data=pola.oswiadczenie_data,
+                zarzad_inny_platnik=pola.zarzad_inny_platnik,
                 zakres=pola.zakres,
             )
         except sqlite3.IntegrityError as blad:
@@ -475,6 +496,7 @@ def zapisz_umowe_placowa(
                 ppk=ppk,
                 oswiadczenie=pola.oswiadczenie,
                 oswiadczenie_data=pola.oswiadczenie_data,
+                zarzad_inny_platnik=pola.zarzad_inny_platnik,
                 zakres=pola.zakres,
             ),
         )
@@ -498,6 +520,7 @@ def skoryguj_umowe_placowa(
     dobrowolne_chorobowe: bool,
     oswiadczenie: str | None = None,
     oswiadczenie_data_tekst: str | None = None,
+    zarzad_inny_platnik: bool | None = None,
 ) -> None:
     """Korekta umowy: wszystkie pola poza osobą, z tymi samymi odmowami co przy zapisie.
     Zmiana, która dotyka okresu rozliczonego w DRA, jest odmową z nazwanym okresem."""
@@ -518,6 +541,7 @@ def skoryguj_umowe_placowa(
         dobrowolne_chorobowe=dobrowolne_chorobowe,
         oswiadczenie=oswiadczenie,
         oswiadczenie_data_tekst=oswiadczenie_data_tekst,
+        zarzad_inny_platnik=zarzad_inny_platnik,
     )
     _sprawdz_nakladanie(conn, stara.ubezpieczony_id, rodzaj, pola.od, pola.do, pomin_id=umowa_id)
     _sprawdz_dra(conn, przed=(stara.obowiazuje_od, stara.obowiazuje_do), po=(pola.od, pola.do))
@@ -537,6 +561,7 @@ def skoryguj_umowe_placowa(
                 ppk=ppk,
                 oswiadczenie=pola.oswiadczenie,
                 oswiadczenie_data=pola.oswiadczenie_data,
+                zarzad_inny_platnik=pola.zarzad_inny_platnik,
                 zakres=pola.zakres,
             )
         except sqlite3.IntegrityError as blad:
@@ -558,6 +583,7 @@ def skoryguj_umowe_placowa(
                 ppk=stara.ppk,
                 oswiadczenie=stara.oswiadczenie,
                 oswiadczenie_data=stara.oswiadczenie_data,
+                zarzad_inny_platnik=stara.zarzad_inny_platnik,
                 zakres=stara.zakres,
             ),
             dane_po=_slownik_umowy(
@@ -572,6 +598,7 @@ def skoryguj_umowe_placowa(
                 ppk=ppk,
                 oswiadczenie=pola.oswiadczenie,
                 oswiadczenie_data=pola.oswiadczenie_data,
+                zarzad_inny_platnik=pola.zarzad_inny_platnik,
                 zakres=pola.zakres,
             ),
         )
@@ -764,6 +791,36 @@ def zakoncz_stope_wypadkowa(
 
 def lista_umow_placowych(conn: sqlite3.Connection) -> list[UmowaPlacowa]:
     return kartoteka.lista_umow(conn)
+
+
+def opcje_kup(rodzaj: str, *, wynagradzany: bool) -> tuple[str, ...]:
+    """KUP, które usługa dopuszcza dla tego rodzaju umowy. Okno i strona pokazują tylko te:
+    listę układa usługa, nie klient."""
+    return kartoteka.kup_dozwolone(rodzaj, wynagradzany=wynagradzany)
+
+
+def _sprawdz_zarzad_u_innego_platnika(umowa: UmowaPlacowa) -> None:
+    """Członek zarządu także u innego płatnika: odmowa listy płac. Koszty z art. 22 ust. 9
+    pkt 5 w zw. z art. 13 pkt 7 ustawy o PIT podlegają łącznemu limitowi 4500 zł za rok
+    podatkowy (art. 22 ust. 2 pkt 2), a przychodu u innego płatnika program nie zna, więc
+    250 zł miesięcznie z ust. 2 pkt 1 nie da się bezpiecznie policzyć. Brak wpisanego pola to
+    też odmowa, bo program nie zgaduje."""
+    if umowa.rodzaj != "powolanie":
+        return
+    if umowa.zarzad_inny_platnik is None:
+        raise NieprawidloweDaneError(
+            f"Umowa nr {umowa.id} (powołanie) nie ma wpisane, czy członek zarządu jest także "
+            "u innego płatnika. Popraw umowę przed listą.",
+            kod="place.zarzad",
+        )
+    if umowa.zarzad_inny_platnik:
+        raise NieprawidloweDaneError(
+            f"Umowa nr {umowa.id}: członek zarządu jest także u innego płatnika. Koszty z art. 22 "
+            "ust. 9 pkt 5 w zw. z art. 13 pkt 7 ustawy o PIT podlegają łącznemu limitowi "
+            "„nie mogą przekroczyć łącznie 4500 zł za rok podatkowy” (art. 22 ust. 2 pkt 2), "
+            "a program nie zna przychodów u innego płatnika. Lista płac nie powstaje.",
+            kod="place.zarzad",
+        )
 
 
 def lista_stop_wypadkowych(conn: sqlite3.Connection) -> list[StopaWypadkowa]:
@@ -1029,6 +1086,7 @@ def dodaj_pozycje_listy_plac(
         raise NieprawidloweDaneError(
             f"Nie ma umowy płacowej nr {umowa_id}.", kod="place.umowa"
         )
+    _sprawdz_zarzad_u_innego_platnika(umowa)
     brutto = _kwota(brutto_tekst, "Brutto")
     data_rachunku: date | None = None
     if data_rachunku_tekst is not None and data_rachunku_tekst.strip():
@@ -1110,6 +1168,10 @@ def zatwierdz_liste_plac(
             kod="place.lista",
         )
     dnia = dzisiaj if dzisiaj is not None else date.today()
+    for pozycja in pozycje:
+        umowa_pozycji = kartoteka.pobierz_umowe(conn, pozycja.umowa_id)
+        if umowa_pozycji is not None:
+            _sprawdz_zarzad_u_innego_platnika(umowa_pozycji)
 
     # Miesiąc DRA i PIT to miesiąc wypłaty (przychód powstaje w dniu wypłaty);
     # złożona DRA za ten miesiąc jest rozliczona i pozycje nie mogą jej zmienić.

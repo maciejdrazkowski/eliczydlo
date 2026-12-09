@@ -78,6 +78,29 @@
     }
   });
 
+  // KUP w kartotece płacowej: każda opcja z `data-dla` niesie zestaw „rodzaj/odpłatność”, w którym
+  // usługa dopuszcza tę stopę. Skrypt tylko włącza i wyłącza opcje według tego zestawu; odmowę przy zapisie daje usługa.
+  function odswiezKupPlacowe(pole) {
+    var formularz = pole.closest("form");
+    if (!formularz) return;
+    var rodzaj = formularz.querySelector('select[name="rodzaj"]');
+    var odplatnosc = formularz.querySelector('select[name="odplatnosc"]');
+    var kup = formularz.querySelector('select[name="kup"]');
+    if (!rodzaj || !odplatnosc || !kup) return;
+    var klucz = rodzaj.value && odplatnosc.value ? rodzaj.value + "/" + odplatnosc.value : "";
+    for (var i = 0; i < kup.options.length; i++) {
+      var opcja = kup.options[i];
+      if (!opcja.hasAttribute("data-dla")) continue;
+      var dopuszczona = klucz !== "" && (" " + opcja.getAttribute("data-dla") + " ").indexOf(" " + klucz + " ") !== -1;
+      opcja.hidden = !dopuszczona;
+      opcja.disabled = !dopuszczona;
+    }
+    if (kup.selectedIndex > 0 && kup.options[kup.selectedIndex].disabled) kup.value = "";
+  }
+  document.addEventListener("change", function (e) {
+    if (e.target.matches('select[name="rodzaj"], select[name="odplatnosc"]')) odswiezKupPlacowe(e.target);
+  });
+
   // htmx domyślnie nie podmienia odpowiedzi 4xx. Cel z atrybutem data-pokaz-odmowe (np. wynik
   // wysyłki testowej na stronie pliku XML PIT-36L) dostaje też odmowę 400/404/409 z tekstem powodu.
   document.addEventListener("htmx:beforeSwap", function (e) {
