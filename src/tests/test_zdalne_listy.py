@@ -11,7 +11,7 @@ z kodu (AST), nie przepisywanych ręcznie:
 - sygnatury adapterów: opis argumentów dokładanych na serwerze i plikowych
   zgadza się z parametrami (`httpx.Client`, `Path`, `Callable`).
 
-Golden `ZAPISY_OKNA` to zapisy okna z inwentarza wiersz po wierszu (83 adapterów
+Golden `ZAPISY_OKNA` to zapisy okna z inwentarza wiersz po wierszu (87 adapterów
 w oknie z `gui/**`), przepisane jako dane niezależne od klasyfikatora.
 """
 
@@ -42,7 +42,7 @@ from tests.test_architektura import PACKAGE_ROOT, _parsuj
 MODULY_POLECEN = {"eliczydlo.gui.polecenia", "eliczydlo.klienci.polecenia"}
 BAJTOWE = {BAJTY_PRZEZ_ZAPIS, BAJTY_ZASTEPUJA_WYWOLANIE}
 
-#: Zapisy okna z inwentarza (tabela wywołań okna, 83 wiersze; pięć z nich to zapisy
+#: Zapisy okna z inwentarza (tabela wywołań okna, 87 wierszy; pięć z nich to zapisy
 #: ewidencji strat z lat ubiegłych, art. 9 ust. 3, a trzy — PIT-11 i daniny).
 #: Odnotowanie
 #: złożenia DRA w KEDU (`odnotuj_zlozenie_dra_kedu`) ma w wierszu poleceń tylko
@@ -101,6 +101,10 @@ ZAPISY_OKNA = frozenset(
         "zamknij_miesiac",
         "zamknij_rok",
         "zapisz_dra_kedu",
+        "zapisz_dra_rca_kedu",
+        "odnotuj_zlozenie_dra_rca_kedu",
+        "zaplac_skladki_platnika",
+        "ujmij_nkup_skladek_spolki",
         "zapisz_informacje_pit11",
         "zapisz_kod_qr_przelewu",
         "zapisz_okres_ubezpieczenia",
@@ -276,7 +280,7 @@ def test_zapisy_nie_obejmuja_funkcji_niemutujacych():
 
 
 def test_zapisy_okna_z_inwentarza_sa_zapisami_albo_maja_zastepce():
-    assert len(ZAPISY_OKNA) == 83
+    assert len(ZAPISY_OKNA) == 87
     assert ZAPISY_OKNA <= MUTUJACE
     assert ZAPISY_OKNA <= set(UZYCIA)
     assert not sorted(ZAPISY_OKNA - set(ZAPISY) - set(ZASTEPOWANE_ZDALNIE))

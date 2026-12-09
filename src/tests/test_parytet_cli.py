@@ -72,6 +72,11 @@ _HISTORIA = (
     "`dane/eksport/dziennik-zdarzen.jsonl` albo z bazy"
 )
 _TYLKO_OKNO: dict[Klucz, str] = {
+    ("eliczydlo.uslugi.zus", "wymog_dra_rca"): (
+        "predykat „DRA i RCA płatnika wchodzi za miesiąc” (okno i strona pokazują zdanie przed "
+        "plikiem); tylko odczyt. CLI `zus dra-rca-kedu` dostaje ten sam powód jako odmowę "
+        "`dra_rca_kedu_platnika`, bo ta funkcja sprawdza wymóg pierwsza."
+    ),
     ("eliczydlo.uslugi.place", "wiersze_pit11"): (
         "stan PIT-11 za rok na osobę (tabela na oknie i na stronie); tylko SELECT, bez zapisu. "
         "Wystawienie PIT-11 w CLI (`place pit11`) pokazuje ten sam stan, gdy odmawia partii."
@@ -247,6 +252,11 @@ _TYLKO_OKNO: dict[Klucz, str] = {
     ("eliczydlo.uslugi.zus", "sciezka_pliku"): (
         "miejsce pliku DRA do odnotowania złożenia; CLI "
         "wypisuje tę ścieżkę w `zus dra-kedu` i przyjmuje ją w `zlozenia "
+        "dodaj --plik-zlozony`"
+    ),
+    ("eliczydlo.uslugi.zus", "sciezka_pliku_platnika"): (
+        "miejsce pliku DRA płatnika do odnotowania złożenia; CLI wypisuje tę ścieżkę "
+        "w `zus dra-rca-kedu` (przez `opis_wyniku_platnika`) i przyjmuje ją w `zlozenia "
         "dodaj --plik-zlozony`"
     ),
     ("eliczydlo.uslugi.jpk", "podglad_v7k_wygenerowanego"): (

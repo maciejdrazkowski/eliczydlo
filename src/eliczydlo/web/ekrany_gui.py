@@ -31,8 +31,9 @@ TOR_KSIEGI_HANDLOWE = "ksiegi_handlowe"
 #: ETAPY_ZAMKNIETE, bo jeszcze nie jest domknięty.
 # "5b": okno i strona Lista płac (utworzenie, pozycje, wydruk, zatwierdzenie,
 #: księgowanie). Zamknięty w tym samym etapie co ekran.
-# "5c": wpłaty składek płatnika, nkup spółki i QR składek (funkcje `place wplata`
-#: i `place nkup`): etap otwarty, okno i strona jeszcze ich nie wołają.
+# "5c": panel „DRA i RCA płatnika” na Podatkach (okno i strona): plik KEDU z osobami,
+#: odnotowanie, wpłata składek (`place wplata`), nkup spółki i kod QR składek.
+#: Testy w `test_gui_dra_rca_platnika.py` i `web/test_web_dra_rca_platnika.py`.
 # "5d": PIT-4R i PIT-11 (E5d): okno i strona, testy w `test_gui_deklaracje_place.py`
 #: i `web/test_web_deklaracje_place.py`.
 ETAPY = ("1e", "2", "3", "4", "5", "5b", "5c", "5d", "w3")
@@ -58,6 +59,8 @@ ETAPY_ZAMKNIETE.add("5")
 ETAPY_ZAMKNIETE.add("5b")
 # --- (PIT-4R i PIT-11 płatnika: okno i strona) ---
 ETAPY_ZAMKNIETE.add("5d")
+# --- (DRA i RCA płatnika na Podatkach: okno i strona) ---
+ETAPY_ZAMKNIETE.add("5c")
 
 
 @dataclass(frozen=True)
@@ -160,6 +163,13 @@ ELEMENTY: tuple[ElementGui, ...] = (
     ),
     ElementGui(
         "dialogi_dra_kedu", "dialogi", "gui/dialogi_dra_kedu.py", "Zapis DRA za miesiąc w KEDU 5.7 i odnotowanie złożenia", "w3"
+    ),
+    ElementGui(
+        "dialogi_dra_rca",
+        "dialogi",
+        "gui/dialogi_dra_rca.py",
+        "DRA i RCA płatnika: wymóg, plik KEDU, odnotowanie, wpłata składek, nkup i QR",
+        "5c",
     ),
     ElementGui("dialogi_srodki_trwale", "dialogi", "gui/dialogi_srodki_trwale.py", "Dialogi środków trwałych", "4"),
     ElementGui("eksport_ksiegi", "akcja_menu", "gui/okno_glowne.py", "Akcja „Eksportuj księgę” (okno_glowne._eksportuj_ksiege)", "1e"),
