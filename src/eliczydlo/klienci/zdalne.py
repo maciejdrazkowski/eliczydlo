@@ -243,6 +243,7 @@ _ZAPISY_PROSTE: tuple[str, ...] = (
     "sprawdz_aktualizacje_programu",
     "sprawdz_integralnosc_bazy",
     "ujmij_nkup_skladek_spolki",
+    "dodaj_nkup_reczny",
     "ustaw_adres_pit11",
     "ustaw_date_dokumentu",
     "ustaw_posrednika_vat_ue",

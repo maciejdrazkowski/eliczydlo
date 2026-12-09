@@ -196,6 +196,7 @@ MAPA: dict[str, Wpis] = {
     # Wpłaty składek płatnika (E3c, etap 5c): okno i strona jeszcze ich nie wołają.
     "zaplac_skladki_platnika": Wpis("platnosci_miesiaca", "5c"),
     "ujmij_nkup_skladek_spolki": Wpis("podatki", "5c"),
+    "dodaj_nkup_reczny": Wpis("podatki", "5c"),
     "dodaj_rachunek": Wpis("rachunki_bankowe", "5"),
     "ustaw_rachunek_domyslny": Wpis("rachunki_bankowe", "5"),
     "dezaktywuj_rachunek": Wpis("rachunki_bankowe", "5"),
