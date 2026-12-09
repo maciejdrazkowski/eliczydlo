@@ -96,6 +96,7 @@ from eliczydlo.ksef.dosylka import (
     termin_dosylki_niedostepnosci,
     termin_dosylki_offline24,
 )
+from eliczydlo.place import kartoteka as place_kartoteka
 from eliczydlo.podatki import deklaracja as podatki_deklaracja
 from eliczydlo.podatki import rejestr_regul
 from eliczydlo.podatki import profil as podatki_profil
@@ -118,6 +119,7 @@ from eliczydlo.uslugi import rozliczenie as uslugi_rozliczenie
 from eliczydlo.uslugi import tpr as uslugi_tpr
 from eliczydlo.uslugi import umowy as uslugi_umowy
 from eliczydlo.uslugi import zaleglosci as uslugi_zaleglosci
+from eliczydlo.uslugi import zus as uslugi_zus
 from eliczydlo.uslugi import zwolnienie_vat as uslugi_zwolnienie_vat
 
 __all__ = [
@@ -751,7 +753,10 @@ def _terminy_spolki(
 
     terminy = najblizsze(
         dzisiaj,
-        reguly_cykliczne=_reguly_jpk(cfg, conn, dzisiaj),
+        reguly_cykliczne=(
+            *_reguly_jpk(cfg, conn, dzisiaj),
+            *_reguly_dra(cfg, conn, dzisiaj),
+        ),
         terminy_jednorazowe=tuple(przesuwane),
         terminy_jednorazowe_nieprzesuwane=tuple(nieprzesuwane),
     )
@@ -789,6 +794,27 @@ def _reguly_jpk(
         )
         return (regula,)
     return (terminarz_model.REGULA_JPK_VAT,)
+
+
+def _reguly_dra(
+    cfg: Konfiguracja, conn: sqlite3.Connection, dzisiaj: date
+) -> tuple[tuple[int, str], ...]:
+    """Reguła DRA i RCA toru ksiąg albo nic — dzień wg FORMY PRAWNEJ
+    (`uslugi.zus.regula_dra_terminu`: 15. osoba prawna, 20. pozostałe),
+    a pozycja tylko wtedy, gdy kartoteka płacowa ma w miesiącu, którego ten
+    termin dotyczy, kogoś do zgłoszenia (`place.kartoteka
+    .czy_platnik_skladek`). Podmiot bez osób zgłoszonych nie jest płatnikiem
+    składek (art. 4 pkt 2 ustawy o systemie ubezpieczeń społecznych) i
+    żadnej deklaracji nie składa — termin zmyślony byłby dokładnie tym,
+    czym były trzy cudze terminy, które spółka dostawała kiedyś z katalogu."""
+    regula = uslugi_zus.regula_dra_terminu(cfg)
+    termin = najblizsze(
+        dzisiaj, reguly_cykliczne=(regula,), terminy_jednorazowe=()
+    )[0]
+    pierwszy = termin.data_ustawowa.replace(day=1)
+    okres = _okres_z_daty(pierwszy - timedelta(days=1))
+    dotyczy = place_kartoteka.czy_platnik_skladek(conn, okres)
+    return () if dotyczy is False else (regula,)
 
 
 def _terminy_zmian_ksef(dzisiaj: date) -> tuple[terminarz_model.Termin, ...]:

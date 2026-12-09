@@ -20,9 +20,11 @@ from eliczydlo.bledy import KonfiguracjaError, NieprawidloweDaneError
 from eliczydlo import __version__
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core.pliki import oznacz_plik_nieaktualny
+from eliczydlo.place import kartoteka as place_kartoteka
 from eliczydlo.podatki import deklaracja, rejestr_regul
 from eliczydlo.podatki import skladki_spoleczne as podatki_skladki_spoleczne
 from eliczydlo.podatki import ubezpieczenie as podatki_ubezpieczenie
+from eliczydlo.terminarz import model as terminarz_model
 from eliczydlo.uslugi import kpir as uslugi_kpir
 from eliczydlo.uslugi import zlozenia as uslugi_zlozenia
 from eliczydlo.uslugi.okres_dzialalnosci import sprawdz_okres_w_zakresie_dzialalnosci
@@ -71,6 +73,25 @@ def sciezka_pliku(cfg: Konfiguracja, okres: str) -> Path:
     return cfg.sciezka("biezace") / okres[:4] / "zus" / f"{okres}-dra-01-kedu.xml"
 
 
+def regula_dra_terminu(cfg: Konfiguracja) -> tuple[int, str]:
+    """Reguła DNIA deklaracji rozliczeniowej podmiotu: (15, …) dla płatnika
+    z osobowością prawną, (20, …) dla pozostałych — art. 47 ust. 1 pkt 3
+    i pkt 4 ustawy o systemie ubezpieczeń społecznych (t.j. Dz.U. 2026
+    poz. 199, sprawdzone w ELI), komentarz przy stałych w
+    `terminarz.model`.
+
+    Dzień wynika z OSOBOWOŚCI PRAWNEJ płatnika, nie z tego, jaką księgę
+    prowadzi: działalność gospodarcza prowadząca pełne księgi rachunkowe
+    nadal składa do 20., spółka z o.o. — do 15. Dlatego pytanie idzie o
+    formę prawną podmiotu (`cfg.forma_prawna` odmawia, gdy jej nie zna),
+    a nie o predykat toru księgowego: tor rozstrzyga, KTÓRE terminy
+    podmiot dostaje, forma — KTÓREGO dnia.
+    """
+    if cfg.forma_prawna == "sp_zoo":
+        return terminarz_model.REGULA_DRA_OSOBY_PRAWNEJ
+    return terminarz_model.REGULA_DRA
+
+
 def dra_kedu(
     cfg: Konfiguracja, conn: sqlite3.Connection, okres: str, *, dzis: date
 ) -> PlikDraKedu:
@@ -96,8 +117,11 @@ def dra_kedu(
     (`podatki.brak_reguly` z nazwą reguły), brak danych płatnika
     (`zus.dra_kedu`, `KonfiguracjaError`, `podatki.brak_okresu_ubezpieczenia`),
     kod tytułu poza zakresem generatora
-    (`podatki.zakres_skladek_nieobslugiwany`), niezgodność z XSD. Po
-    odmowie wcześniejszy plik tego okresu dostaje
+    (`podatki.zakres_skladek_nieobslugiwany`), osoby zgłaszane przez
+    płatnika w tym miesiącu (`zus.dra_kedu_osoby` — deklaracja
+    właściciela nie opisuje obowiązków wobec nich, a DRA i RCA płatnika
+    oraz tor JDG z pracownikami nie są jeszcze w programie), niezgodność
+    z XSD. Po odmowie wcześniejszy plik tego okresu dostaje
     nazwę `….nieaktualny`, żeby stare kwoty nie leżały pod nazwą bieżącej
     deklaracji.
 
@@ -112,6 +136,21 @@ def dra_kedu(
     uslugi_kpir.wymagaj_kpir(cfg)
     sciezka = sciezka_pliku(cfg, okres)
     try:
+        # Wewnątrz try: odmowa przechodzi przez tę samą ścieżkę co każda
+        # inna, więc wcześniejszy plik tego okresu schodzi na nazwę
+        # `….nieaktualny` (komentarz niżej) i nie zostaje pod nazwą
+        # bieżącej deklaracji.
+        if place_kartoteka.czy_platnik_skladek(conn, okres):
+            raise NieprawidloweDaneError(
+                f"Kartoteka płacowa ma osoby zgłaszane przez płatnika w miesiącu "
+                f"{okres}, a ten generator buduje wyłącznie deklarację "
+                "właściciela z tytułu 05 10/05 12 (i zbiegu). Jedna deklaracja "
+                "opisałaby tylko jego, choć obowiązek raportowy obejmuje też te "
+                "osoby (art. 46 i 47 ustawy o systemie ubezpieczeń społecznych). "
+                "DRA i RCA płatnika oraz tor JDG z pracownikami nie są jeszcze "
+                "w programie, więc DRA za ten miesiąc nie powstanie.",
+                kod="zus.dra_kedu_osoby",
+            )
         return _dra_kedu_zapisz(cfg, conn, okres, dzis, sciezka)
     except BaseException as e:
         if _plik_jest_zlozony(conn, okres, sciezka):
