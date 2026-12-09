@@ -285,7 +285,9 @@ def _wlasciciel_jdg(conn: sqlite3.Connection) -> None:
         conn,
         ubezpieczony_id=uid,
         kod_tytulu="05 10 00",
-        obowiazuje_od=date(2026, 7, 14),
+        # Od 1.01, jak `data_rozpoczecia` w configu: zaliczka PIT za grudzień liczy składki
+        # narastająco od stycznia, a okres od 14.07 zostawiał styczeń bez tytułu (odmowa).
+        obowiazuje_od=date(2026, 1, 1),
         obowiazuje_do=None,
         podstawa_zdrowotnej="dochod",
         zakres_skladek=("emerytalne", "rentowe", "chorobowe", "wypadkowe"),

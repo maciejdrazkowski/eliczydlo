@@ -18,7 +18,7 @@ from eliczydlo.gui.watek_bazy import WatekBazy
 class EkranDraRcaPlatnika(QWidget):
     def __init__(self, cfg: Konfiguracja, watek: WatekBazy, parent=None) -> None:
         super().__init__(parent)
-        self.panel = PanelDraRcaPlatnika(cfg, watek)
+        self.panel = PanelDraRcaPlatnika(cfg, watek, miejsce="place")
 
         tresc = QWidget()
         uklad_tresci = QVBoxLayout(tresc)
