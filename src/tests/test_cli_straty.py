@@ -63,6 +63,7 @@ def _zasiej_rok_2026_z_dochodem(repo: Path, dochod: str) -> None:
         rok=2026,
         miesiac="2026-01",
         data_zdarzenia=date(2026, 1, 10),
+        kraj_kontrahenta="PL",
         nip_kontrahenta="9990001122",
         nazwa_kontrahenta="Kontrahent",
         opis="Faktura 1",

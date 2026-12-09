@@ -719,6 +719,7 @@ def _rok_i_strata_dla_okna(conn: sqlite3.Connection) -> None:
         rok=ROK_STRAT,
         miesiac=f"{ROK_STRAT}-01",
         data_zdarzenia=date(ROK_STRAT, 1, 10),
+        kraj_kontrahenta="PL",
         nip_kontrahenta="9990001122",
         nazwa_kontrahenta="Kontrahent",
         opis="Faktura 1",
