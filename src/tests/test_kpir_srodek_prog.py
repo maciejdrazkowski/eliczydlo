@@ -334,7 +334,7 @@ def test_srodek_czesciowe_bez_proporcji_odmawia_bez_wpisu(conn, cfg):
 
 
 def test_korekta_ze_znakiem_minus_nie_wchodzi_jako_srodek(conn, cfg):
-    f = _faktura(conn, nr="K1", netto="-12300.00", vat="-2829.00")
+    f = _faktura(conn, nr="SK13", netto="-12300.00", vat="-2829.00")
     with pytest.raises(NieprawidloweDaneError, match="korygująca"):
         _ksieguj(conn, cfg, f, srodek=True)
     liczba = conn.execute(

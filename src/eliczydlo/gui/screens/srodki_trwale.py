@@ -412,7 +412,7 @@ class EkranSrodkiTrwale(QWidget):
             self._zaslona.ukryj()
 
     def _przyjmij_srodek(self) -> None:
-        # Dwa etapy: najpierw lista faktur z wątku roboczego, dopiero potem
+        # Dwa kroki: najpierw lista faktur z wątku roboczego, dopiero potem
         # dialog (ekran nie czyta bazy sam, reguła wątku).
         self._ustaw_zajety(True)
         self._kontekst.wyslij(
