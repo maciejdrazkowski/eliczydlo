@@ -107,7 +107,7 @@ _KOLUMNY_DO_PRZEJRZENIA = ("Kwota", "Opis", "Podpowiedź programu")
 def _opis_kandydata(wiersz: WierszDoPrzejrzenia) -> str:
     kandydat = wiersz.kandydat
     if kandydat is None:
-        return "brak propozycji"
+        return wiersz.powod_braku or "brak propozycji"
     return f"faktura {kandydat.typ} {kandydat.numer} ({kandydat.pewnosc}, {kandydat.powod})"
 
 

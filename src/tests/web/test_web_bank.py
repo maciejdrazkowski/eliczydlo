@@ -66,6 +66,13 @@ def test_widok_banku_zgodny_z_adapterem(klient, csrf_sesji, ustawienia, baza_ksi
 
 @pokrywa_mutacje("dopasuj_wyciag_i_eksportuj")
 def test_dopasowanie_automatyczne_zapisuje_dopasowanie_i_eksport(klient, csrf_sesji, ustawienia, baza_ksiegowa):
+    # Rachunek własny "PL0" w PLN: dopasowanie porownuje kwoty tylko w walucie rachunku.
+    baza_ksiegowa.execute(
+        "INSERT INTO rachunek_bankowy (wlasciciel_typ, wlasciciel_nip, wlasciciel_nazwa, iban, "
+        "nazwa_banku, waluta, zrodlo, aktywny, domyslny) "
+        "VALUES ('wlasny', NULL, 'Testowa firma', 'PL0', NULL, 'PLN', 'recznie', 1, 0)"
+    )
+    baza_ksiegowa.commit()
     faktura_id = _dodaj_fakture_sprzedazy(baza_ksiegowa, numer="FV/2026/1")
     pozycja_id = _dodaj_pozycje(baza_ksiegowa, kwota=Decimal("1230.00"), opis="Zaplata za FV/2026/1 dziekuje")
     niepewna_id = _dodaj_pozycje(baza_ksiegowa, kwota=Decimal("77.00"), opis="nikt nie wie za co fala3")

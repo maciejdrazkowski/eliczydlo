@@ -247,3 +247,31 @@ def test_tor_ksiag_odmawia_potwierdzeniu_9a(spolka: Path, capsys) -> None:
 
     assert _ile(spolka, "faktura_sprzedazy") == 0
     assert _ile(spolka, "dekret") == 0
+
+
+def test_spolka_waluta_obca_odmawia_w_cli_przed_numerem(spolka: Path, capsys) -> None:
+    """Księgi handlowe nie przeliczają kwot na złote, więc faktura w EUR z CLI to odmowa przed numerem.
+    Odmowa stoi w domenie (`wystaw_zadekretuj_i_zasil_rejestr`), więc obowiązuje też bez okna i strony.
+
+    Dowód z bazy: brak faktury i dekretu, a nie tylko komunikat."""
+    kod = main([
+        "--config", str(spolka), "faktury", "wystaw",
+        "--rok", "2027", "--data", "2027-03-10", "--miejsce", "Gdańsk",
+        "--sprzedawca-adres-l1", "ul. Testowa 1", "--sprzedawca-adres-l2", "80-000 Gdańsk",
+        "--nip", "1111111111", "--nazwa", "Muster GmbH",
+        "--adres-l1", "Hauptstr. 1", "--adres-l2", "10115 Berlin",
+        "--nabywca-kraj", "DE", "--nabywca-rodzaj-id", "vat_ue",
+        "--waluta", "EUR",
+        "--kurs-vat", "4.2500", "--tabela-vat", "171/A/NBP/2027", "--data-kursu-vat", "2027-03-09",
+        "--kurs-pit", "4.2600", "--tabela-pit", "171/A/NBP/2027", "--data-kursu-pit", "2027-03-09",
+        "--pozycja", "Dostawa towaru:1:szt:1000.00:0 WDT",
+        "--tryb-vat", "vat", "--tryb", "offline", "--awaria", "niedostepnosc",
+        "--termin", _TERMIN,
+    ])
+
+    assert kod == 1
+    wydruk = capsys.readouterr().out
+    assert "BŁĄD:" in wydruk
+    assert "księgach handlowych" in wydruk
+    assert _ile(spolka, "faktura_sprzedazy") == 0
+    assert _ile(spolka, "dekret") == 0

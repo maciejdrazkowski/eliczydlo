@@ -60,6 +60,7 @@ def _ksieguj_sprzedaz(baza) -> None:
             rok=2026,
             miesiac=_OKRES,
             data_zdarzenia=date.fromisoformat(data),
+            kraj_kontrahenta="PL",
             nip_kontrahenta=NIP_POWIAZANY,
             nazwa_kontrahenta=NAZWA_POWIAZANY,
             opis=numer,

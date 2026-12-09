@@ -41,7 +41,14 @@ from typing import TYPE_CHECKING
 from eliczydlo.bledy import BladFormularzaFakturyError, KonfiguracjaError, NieprawidloweDaneError
 from eliczydlo.core import config as core_config
 from eliczydlo.core.kwoty import parsuj_kwote
-from eliczydlo.faktury.model import DaneFaktury, Podmiot, PozycjaFaktury, TrybVAT
+from eliczydlo.faktury.model import (
+    DaneFaktury,
+    KursNbp,
+    Podmiot,
+    PozycjaFaktury,
+    RodzajIdentyfikatora,
+    TrybVAT,
+)
 
 if TYPE_CHECKING:
     # `Decimal` tylko dla adnotacji (reguła 3: `klienci/**` nie importuje
@@ -58,6 +65,11 @@ _MAKS_512 = 512
 _MAKS_256 = 256
 
 _TRYBY_VAT: tuple[TrybVAT, ...] = ("vat", "zwolniony_113")
+_RODZAJE_IDENTYFIKATORA: dict[str, RodzajIdentyfikatora] = {
+    "nip": "nip",
+    "vat_ue": "vat_ue",
+    "nr_id": "nr_id",
+}
 
 _ZALACZNIK_15_TAK = frozenset({"1", "tak", "true"})
 _ZALACZNIK_15_NIE = frozenset({"0", "nie", "false"})
@@ -102,6 +114,20 @@ class PolaFaktury:
     tryb_vat: str
     usluga_budowlana: bool = False
     termin_platnosci: str | date | None = None
+    #: Waluta faktury (`Fa/KodWaluty`). "PLN" = faktura krajowa, bez kursów.
+    waluta: str = "PLN"
+    #: Kod kraju nabywcy i rodzaj jego identyfikatora (`nip`, `vat_ue`, `nr_id`).
+    nabywca_kod_kraju: str = "PL"
+    nabywca_rodzaj_id: str = "nip"
+    #: Kurs NBP do VAT (art. 31a ustawy o VAT) i kurs do KPiR (art. 11a ustawy
+    #: o PIT): kurs, numer tabeli i data publikacji, każde jako napis z formularza.
+    #: Zatwierdza je wysyłający (okno, strona, CLI) — program ich nie wpisuje.
+    kurs_vat: str | None = None
+    tabela_vat: str | None = None
+    data_publikacji_vat: str | date | None = None
+    kurs_pit: str | None = None
+    tabela_pit: str | None = None
+    data_publikacji_pit: str | date | None = None
 
 
 def sprzedawca_z_konfiguracji(cfg: Konfiguracja) -> tuple[str, str]:
@@ -235,6 +261,48 @@ def pozycje_z_wierszy(
     return tuple(pozycje)
 
 
+def _napis_lub_brak(wartosc: str | None) -> str | None:
+    if wartosc is None:
+        return None
+    wynik = wartosc.strip()
+    return wynik or None
+
+
+def _kurs_nbp(
+    opis: str,
+    waluta: str,
+    kurs: str | None,
+    tabela: str | None,
+    data_publikacji: str | date | None,
+) -> KursNbp | None:
+    """Kurs NBP z napisów formularza: trzy pola (kurs, numer tabeli, data
+    publikacji) albo żadne. Brak któregoś z trzech przy wpisanych pozostałych
+    to odmowa — kursu bez tabeli nie da się sprawdzić, a program nie uzupełnia
+    go sam (reguła 5)."""
+    kurs_t = _napis_lub_brak(kurs)
+    tabela_t = _napis_lub_brak(tabela)
+    data_t: str | date | None = (
+        _napis_lub_brak(data_publikacji) if isinstance(data_publikacji, str) else data_publikacji
+    )
+    if kurs_t is None and tabela_t is None and data_t is None:
+        return None
+    if kurs_t is None or tabela_t is None or data_t is None:
+        raise BladFormularzaFakturyError(
+            f"kurs {opis}",
+            "kurs NBP wymaga trzech pól: kursu, numeru tabeli i daty publikacji.")
+    try:
+        wartosc = parsuj_kwote(kurs_t)
+    except NieprawidloweDaneError as e:
+        raise BladFormularzaFakturyError(f"kurs {opis}", f"„{kurs_t}” nie jest liczbą.") from e
+    data_publikacji_d = _data(f"data publikacji kursu {opis}", data_t)
+    try:
+        return KursNbp(
+            waluta=waluta, kurs=wartosc, tabela=tabela_t, data_publikacji=data_publikacji_d
+        )
+    except ValueError as e:
+        raise BladFormularzaFakturyError(f"kurs {opis}", str(e)) from e
+
+
 def przygotuj_dane_faktury(
     pola: PolaFaktury, pozycje: tuple[PozycjaFaktury, ...]
 ) -> Callable[[str], DaneFaktury]:
@@ -255,18 +323,38 @@ def przygotuj_dane_faktury(
         termin = _data("termin płatności", pola.termin_platnosci)
 
     miejsce = _tekst("miejsce wystawienia", pola.miejsce_wystawienia, maks=_MAKS_256)
+    kod_kraju_nabywcy = _tekst("kod kraju nabywcy", pola.nabywca_kod_kraju, maks=2)
+    if not re.fullmatch(r"[A-Z]{2}", kod_kraju_nabywcy):
+        raise BladFormularzaFakturyError(
+            "kod kraju nabywcy", f"„{kod_kraju_nabywcy}” nie jest dwuliterowym kodem ISO.")
+    kurs_vat = _kurs_nbp("VAT", pola.waluta, pola.kurs_vat, pola.tabela_vat, pola.data_publikacji_vat)
+    kurs_pit = _kurs_nbp("KPiR", pola.waluta, pola.kurs_pit, pola.tabela_pit, pola.data_publikacji_pit)
     sprzedawca = Podmiot(
         nip=_tekst("NIP sprzedawcy", pola.sprzedawca_nip),
         nazwa=_tekst("nazwa sprzedawcy", pola.sprzedawca_nazwa, maks=_MAKS_512),
         adres_l1=_tekst("adres sprzedawcy, linia 1", pola.sprzedawca_adres_l1, maks=_MAKS_512),
         adres_l2=_tekst("adres sprzedawcy, linia 2", pola.sprzedawca_adres_l2, maks=_MAKS_512),
     )
-    nabywca = Podmiot(
-        nip=_tekst("NIP nabywcy", pola.nabywca_nip),
-        nazwa=_tekst("nazwa nabywcy", pola.nabywca_nazwa, maks=_MAKS_512),
-        adres_l1=_tekst("adres nabywcy, linia 1", pola.nabywca_adres_l1, maks=_MAKS_512),
-        adres_l2=_tekst("adres nabywcy, linia 2", pola.nabywca_adres_l2, maks=_MAKS_512),
-    )
+    nabywca_nip = _tekst("NIP nabywcy", pola.nabywca_nip)
+    nabywca_nazwa = _tekst("nazwa nabywcy", pola.nabywca_nazwa, maks=_MAKS_512)
+    nabywca_adres_l1 = _tekst("adres nabywcy, linia 1", pola.nabywca_adres_l1, maks=_MAKS_512)
+    nabywca_adres_l2 = _tekst("adres nabywcy, linia 2", pola.nabywca_adres_l2, maks=_MAKS_512)
+    rodzaj_id = _RODZAJE_IDENTYFIKATORA.get(pola.nabywca_rodzaj_id)
+    if rodzaj_id is None:
+        raise BladFormularzaFakturyError(
+            "rodzaj identyfikatora nabywcy",
+            f"musi być jednym z {list(_RODZAJE_IDENTYFIKATORA)}, otrzymano {pola.nabywca_rodzaj_id!r}.")
+    try:
+        nabywca = Podmiot(
+            nip=nabywca_nip,
+            nazwa=nabywca_nazwa,
+            adres_l1=nabywca_adres_l1,
+            adres_l2=nabywca_adres_l2,
+            kod_kraju=kod_kraju_nabywcy,
+            rodzaj_id=rodzaj_id,
+        )
+    except ValueError as e:
+        raise BladFormularzaFakturyError("nabywca", str(e)) from e
     tryb: TrybVAT
     if pola.tryb_vat == "vat":
         tryb = "vat"
@@ -288,6 +376,9 @@ def przygotuj_dane_faktury(
             usluga_budowlana=bool(pola.usluga_budowlana),
             pozycje=pozycje,
             termin_platnosci=termin,
+            waluta=pola.waluta,
+            kurs=kurs_vat,
+            kurs_pit=kurs_pit,
         )
 
     try:

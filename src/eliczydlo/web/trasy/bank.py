@@ -135,7 +135,8 @@ def dopasuj(request: Request, token_operacji: str = Form("")) -> Response:
                 kon.cfg, kon.conn, kontekst=kon.kontekst("strona: dopasowanie automatyczne wyciągu")
             )
             przejrzenie = "; ".join(
-                f"pozycja #{w.pozycja_id}, {kwota(w.kwota)}, {w.opis} — {_opis_kandydata(w.kandydat)}"
+                f"pozycja #{w.pozycja_id}, {kwota(w.kwota)}, {w.opis} — "
+                + (_opis_kandydata(w.kandydat) if w.kandydat is not None else w.powod_braku or "brak propozycji")
                 for w in wynik.do_przejrzenia
             )
             tekst = (

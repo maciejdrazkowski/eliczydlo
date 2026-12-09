@@ -101,10 +101,11 @@ def zaksieguj_przychod_z_faktury(
         rok=dzien_przychodu.year,
         miesiac=okres_miesieczny(dzien_przychodu),
         data_zdarzenia=dzien_przychodu,
+        kraj_kontrahenta=dane.nabywca.kod_kraju,
         nip_kontrahenta=dane.nabywca.nip,
         nazwa_kontrahenta=dane.nabywca.nazwa,
         opis=f"Faktura {wynik.numer}",
-        kwota_netto=dane.netto,
+        kwota_netto=dane.netto_pln_kpir,
         nip_pracodawcow=cfg.nip_pracodawcow,
         nr_ksef=wynik.nr_ksef,
         potwierdzono_9a=potwierdzono_9a,
@@ -166,6 +167,7 @@ class FakturaNiezaksiegowana:
     netto: Decimal
     nabywca_nip: str
     nabywca_nazwa: str
+    nabywca_kod_kraju: str
     potwierdzono_9a: bool
     brak_kpir: bool
     brak_rejestru_vat: bool
@@ -192,9 +194,10 @@ SELECT
     f.data_wystawienia  AS data_wystawienia,
     f.status            AS status,
     f.nr_ksef           AS nr_ksef,
-    f.netto             AS netto,
+    COALESCE(f.netto_pln_kpir, f.netto) AS netto,
     f.nabywca_nip       AS nabywca_nip,
     f.nabywca_nazwa     AS nabywca_nazwa,
+    f.nabywca_kod_kraju AS nabywca_kod_kraju,
     f.potwierdzono_9a   AS potwierdzono_9a,
     (k.id IS NULL)      AS brak_kpir,
     (r.id IS NULL)      AS brak_rejestru_vat
@@ -267,6 +270,7 @@ def niezaksiegowane(conn: sqlite3.Connection) -> list[FakturaNiezaksiegowana]:
                 netto=Decimal(w["netto"] or "0"),
                 nabywca_nip=w["nabywca_nip"] or "",
                 nabywca_nazwa=w["nabywca_nazwa"] or "",
+                nabywca_kod_kraju=w["nabywca_kod_kraju"],
                 potwierdzono_9a=bool(w["potwierdzono_9a"]),
                 brak_kpir=bool(w["brak_kpir"]),
                 brak_rejestru_vat=bool(w["brak_rejestru_vat"]),
@@ -413,6 +417,7 @@ def dokoncz_ksiegowanie(
                             rok=faktura.rok,
                             miesiac=miesiac,
                             data_zdarzenia=data_wystawienia,
+                            kraj_kontrahenta=faktura.nabywca_kod_kraju,
                             nip_kontrahenta=faktura.nabywca_nip,
                             nazwa_kontrahenta=faktura.nabywca_nazwa,
                             opis=f"Faktura {faktura.numer}",
@@ -673,7 +678,9 @@ def wystaw_i_zaksieguj(
                         data_wystawienia=dane.data_wystawienia,
                         nabywca_nip=dane.nabywca.nip,
                         nabywca_nazwa=dane.nabywca.nazwa,
-                        netto=dane.netto,
+                        # KPiR jest w złotych: dla faktury w walucie to przychód po kursie
+                        # art. 11a ustawy o PIT, nie netto w walucie faktury.
+                        netto=dane.netto_pln_kpir,
                         slad_dziennika="faktura_zaksiegowanie",
                     ), kod="faktury.w_zamknietym_miesiacu") from zamkniety
 
@@ -787,7 +794,7 @@ def _zaksieguj_korekte_w_kpir(cfg: Konfiguracja, conn: sqlite3.Connection, faktu
     w = conn.execute(
         """
         SELECT k.numer, k.nr_ksef, k.netto, k.typ_korekty, k.data_wystawienia,
-               k.nabywca_nip, k.nabywca_nazwa, k.potwierdzono_9a,
+               k.nabywca_nip, k.nabywca_nazwa, k.nabywca_kod_kraju, k.potwierdzono_9a,
                f.id AS korygowana_id, f.numer AS numer_korygowanej
           FROM faktura_sprzedazy AS k
           JOIN faktura_sprzedazy AS f ON f.id = k.koryguje_fakture_id
@@ -818,6 +825,7 @@ def _zaksieguj_korekte_w_kpir(cfg: Konfiguracja, conn: sqlite3.Connection, faktu
         rok=rok,
         miesiac=miesiac,
         data_zdarzenia=data_zdarzenia,
+        kraj_kontrahenta=w["nabywca_kod_kraju"],
         nip_kontrahenta=w["nabywca_nip"],
         nazwa_kontrahenta=w["nabywca_nazwa"],
         opis=f"Korekta {w['numer']} do {w['numer_korygowanej']}",
@@ -842,8 +850,8 @@ def _przygotuj_korekte(
     """Wszystkie odmowy korekty — przed rezerwacją numeru (reguła 8)."""
     conn.row_factory = sqlite3.Row
     f = conn.execute(
-        "SELECT id, seria, status, nr_ksef, data_wystawienia, potwierdzono_9a "
-        "FROM faktura_sprzedazy WHERE numer = ?",
+        "SELECT id, seria, status, nr_ksef, data_wystawienia, potwierdzono_9a, "
+        "waluta, nabywca_kod_kraju FROM faktura_sprzedazy WHERE numer = ?",
         (numer_korygowanej,),
     ).fetchone()
     if f is None:
@@ -860,6 +868,16 @@ def _przygotuj_korekte(
             "'przyjeta', z numerem KSeF) — korekta wskazuje ją numerem KSeF. "
             "Faktura odrzucona dostaje fakturę zastępczą (`faktury wystaw --zastepuje`), "
             "nie korektę.", kod="faktury.korekta_niedozwolona")
+    # Odtworzenie treści z XML nie czyta waluty ani identyfikatora nabywcy
+    # zagranicznego, więc stan „przed” byłby zbudowany z PLN i polskiego NIP-u.
+    # Odmowa przed rezerwacją numeru, nie błąd po wysyłce.
+    if f["waluta"] != "PLN" or f["nabywca_kod_kraju"] != "PL":
+        raise FakturyError(
+            f"Korekta faktury {numer_korygowanej} w walucie {f['waluta']!r} albo dla "
+            f"nabywcy spoza Polski ({f['nabywca_kod_kraju']!r}) nie jest jeszcze "
+            "obsługiwana: program nie odtwarza z XML waluty ani identyfikatora nabywcy "
+            "zagranicznego. Nic nie zostało wysłane ani zarezerwowane.",
+            kod="faktury.korekta_niedozwolona")
     juz = conn.execute(
         "SELECT numer, status FROM faktura_sprzedazy "
         "WHERE koryguje_fakture_id = ? AND status IN ('wyslana', 'przyjeta', 'offline')",

@@ -137,6 +137,7 @@ def test_dopisanie_wiersza_po_zrzucie_nie_jest_bledem(cfg, baza_z_ksiega, tmp_pa
         rok=2026,
         miesiac="2026-08",
         data_zdarzenia=date(2026, 8, 20),
+        kraj_kontrahenta="PL",
         nip_kontrahenta="1111111111",
         nazwa_kontrahenta="Gmina Testowa",
         opis="Usługa po zrzucie",

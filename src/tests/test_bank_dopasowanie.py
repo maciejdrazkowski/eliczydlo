@@ -20,8 +20,23 @@ from tests.test_rejestr_vat_model import _dodaj_fakture_zakupu
 def conn(tmp_path):
     polaczenie = db.polacz(tmp_path / "test.db")
     db.migruj(polaczenie)
+    _rachunek_wlasny(polaczenie, "PL0", "PLN")
     yield polaczenie
     polaczenie.close()
+
+
+def _rachunek_wlasny(conn: sqlite3.Connection, iban: str, waluta: str | None) -> None:
+    """Rachunek własny w kartotece: to z niego program bierze walutę wyciągu."""
+    conn.execute(
+        """
+        INSERT INTO rachunek_bankowy
+            (wlasciciel_typ, wlasciciel_nip, wlasciciel_nazwa, iban,
+             nazwa_banku, waluta, zrodlo, aktywny, domyslny)
+        VALUES ('wlasny', NULL, 'Testowa firma', ?, NULL, ?, 'recznie', 1, 0)
+        """,
+        (iban, waluta),
+    )
+    conn.commit()
 
 
 def _dodaj_fakture_sprzedazy(
@@ -33,6 +48,7 @@ def _dodaj_fakture_sprzedazy(
     nabywca_nazwa: str = "Gmina Testowa",
     pozycje: tuple[tuple[str, str, str], ...] = (("23", "1000.00", "230.00"),),
     koryguje: int | None = None,
+    waluta: str = "PLN",
 ) -> int:
     """Wariant LOKALNY, celowo inny niż `tests.test_rejestr_vat_model`:
     tamten hardkoduje netto/vat/brutto NAGŁÓWKA na '0' (bo `rejestr_vat`
@@ -53,13 +69,14 @@ def _dodaj_fakture_sprzedazy(
         INSERT INTO faktura_sprzedazy (
             numer, rok, nr_w_roku, data_wystawienia, data_sprzedazy,
             sprzedawca_nip, nabywca_nip, nabywca_nazwa, nabywca_adres,
-            tryb_vat, netto, vat, brutto, status, seria, koryguje_fakture_id, typ_korekty
+            tryb_vat, netto, vat, brutto, status, seria, koryguje_fakture_id, typ_korekty,
+            waluta
         ) VALUES (?, ?, ?, ?, ?, '1122003017', '1111111111', ?, 'ul. Testowa 1',
-                  'vat', ?, ?, ?, ?, ?, ?, ?)
+                  'vat', ?, ?, ?, ?, ?, ?, ?, ?)
         """,
         (
             numer, rok, nr_w_roku, data, data, nabywca_nazwa, str(netto_suma), str(vat_suma), str(brutto_suma), status,
-            seria, koryguje, None if koryguje is None else 2,
+            seria, koryguje, None if koryguje is None else 2, waluta,
         ),
     )
     faktura_id = db.wymagany_lastrowid(cur)
@@ -91,6 +108,90 @@ def _dodaj_pozycje(conn, **nadpisania) -> int:
     pozycja = bank_model.PozycjaWyciagu(**domyslne)
     raport = bank_model.importuj(conn, [pozycja])
     return raport.zaimportowane[0]
+
+
+def test_brak_dopasowania_gdy_waluta_rachunku_nieznana(conn):
+    # NULL waluty rachunku to nie PLN: program nie zgaduje i nie dopasowuje.
+    _rachunek_wlasny(conn, "PL99", None)
+    _dodaj_fakture_sprzedazy(conn, numer="FV/2026/1", pozycje=(("23", "1000.00", "230.00"),))
+    pozycja_id = _dodaj_pozycje(
+        conn, rachunek_wlasny="PL99", kwota=Decimal("1230.00"), opis="Zaplata za FV/2026/1"
+    )
+
+    assert dop.dopasuj_pozycje(conn, pozycja_id) is None
+
+
+def test_powod_braku_gdy_rachunek_bez_waluty_w_kartotece(conn):
+    _rachunek_wlasny(conn, "PL99", None)
+    _dodaj_fakture_sprzedazy(conn, numer="FV/2026/1", pozycje=(("23", "1000.00", "230.00"),))
+    _dodaj_pozycje(conn, rachunek_wlasny="PL99", kwota=Decimal("1230.00"), opis="Zaplata za FV/2026/1")
+
+    raport = dop.dopasuj_wszystkie(conn)
+
+    assert [w.kandydat for w in raport.do_przejrzenia] == [None]
+    assert "nie ma waluty" in raport.do_przejrzenia[0].powod_braku
+
+
+def test_powod_braku_gdy_rachunku_nie_ma_w_kartotece(conn):
+    _dodaj_fakture_sprzedazy(conn, numer="FV/2026/1", pozycje=(("23", "1000.00", "230.00"),))
+    _dodaj_pozycje(conn, rachunek_wlasny="PL98", kwota=Decimal("1230.00"), opis="Zaplata za FV/2026/1")
+
+    raport = dop.dopasuj_wszystkie(conn)
+
+    assert "nie ma w kartotece" in raport.do_przejrzenia[0].powod_braku
+
+
+def test_ustawienie_waluty_rachunku_bez_waluty_odblokowuje_dopasowanie(conn):
+    from eliczydlo.bank import rachunki as bank_rachunki
+
+    _rachunek_wlasny(conn, "PL99", None)
+    faktura_id = _dodaj_fakture_sprzedazy(
+        conn, numer="FV/2026/1", pozycje=(("23", "1000.00", "230.00"),)
+    )
+    pozycja_id = _dodaj_pozycje(
+        conn, rachunek_wlasny="PL99", kwota=Decimal("1230.00"), opis="Zaplata za FV/2026/1"
+    )
+    assert dop.dopasuj_pozycje(conn, pozycja_id) is None
+
+    rachunek_id = conn.execute("SELECT id FROM rachunek_bankowy WHERE iban = 'PL99'").fetchone()[0]
+    bank_rachunki.ustaw_walute_rachunku(conn, rachunek_id, "PLN")
+
+    kandydat = dop.dopasuj_pozycje(conn, pozycja_id)
+    assert kandydat is not None
+    assert kandydat.faktura_id == faktura_id
+
+    # Znanej waluty nie zmienia się w miejscu: dopasowania liczono w PLN.
+    with pytest.raises(BankError, match="ma już walutę PLN"):
+        bank_rachunki.ustaw_walute_rachunku(conn, rachunek_id, "EUR")
+
+
+def test_faktura_w_obcej_walucie_nie_dopasowana_do_rachunku_pln(conn):
+    # Kwota wyciągu w PLN nie jest kwotą faktury w EUR, nawet przy tym samym brutto.
+    _dodaj_fakture_sprzedazy(
+        conn, numer="FV/2026/1", pozycje=(("0 WDT", "1000.00", "0.00"),), waluta="EUR"
+    )
+    pozycja_id = _dodaj_pozycje(conn, kwota=Decimal("1000.00"), opis="Zaplata za FV/2026/1")
+
+    assert dop.dopasuj_pozycje(conn, pozycja_id) is None
+
+
+def test_faktura_eur_dopasowana_do_rachunku_eur_po_kwocie_w_walucie(conn):
+    _rachunek_wlasny(conn, "DE89370400440532013000", "EUR")
+    faktura_id = _dodaj_fakture_sprzedazy(
+        conn, numer="FV/2026/1", pozycje=(("0 WDT", "1000.00", "0.00"),), waluta="EUR"
+    )
+    pozycja_id = _dodaj_pozycje(
+        conn,
+        rachunek_wlasny="DE89370400440532013000",
+        kwota=Decimal("1000.00"),
+        opis="Zaplata za FV/2026/1",
+    )
+
+    kandydat = dop.dopasuj_pozycje(conn, pozycja_id)
+
+    assert kandydat is not None
+    assert kandydat.faktura_id == faktura_id
+    assert kandydat.pewnosc == "pewne"
 
 
 # --- sprzedaż (wpłaty) ---

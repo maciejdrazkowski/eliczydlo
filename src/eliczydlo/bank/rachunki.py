@@ -34,6 +34,7 @@ algorytm co ISO 13616 IBAN), a nie tylko długość i prefiks.
 
 from __future__ import annotations
 
+import re
 import sqlite3
 
 from eliczydlo.bledy import BankError
@@ -258,6 +259,31 @@ def wstaw_rachunek(
         ),
     )
     return int(kursor.lastrowid or 0)
+
+
+def ustaw_walute_rachunku(conn: sqlite3.Connection, rachunek_id: int, waluta: str) -> None:
+    """Zapisuje walutę rachunku, który jej nie ma (wyciąg CSV walutę pomija). Odmawia dla znanej
+    waluty, nieznanego albo dezaktywowanego rachunku i dla kodu innego niż trzy wielkie litery (ISO 4217)."""
+    if not re.fullmatch(r"[A-Z]{3}", waluta):
+        raise BankError(f"Waluta {waluta!r} nie jest trzyliterowym kodem ISO 4217.", kod="bank.waluta")
+    wiersz = conn.execute(
+        "SELECT waluta, aktywny FROM rachunek_bankowy WHERE id = ?", (rachunek_id,)
+    ).fetchone()
+    if wiersz is None:
+        raise BankError(f"Nie ma rachunku bankowego #{rachunek_id}.", kod="bank.rachunek_bankowy")
+    znana, aktywny = wiersz[0], wiersz[1]
+    if not aktywny:
+        raise BankError(
+            f"Rachunek #{rachunek_id} jest dezaktywowany; walutę ustawia się na aktywnym.",
+            kod="bank.rachunek_bankowy",
+        )
+    if znana is not None:
+        raise BankError(
+            f"Rachunek #{rachunek_id} ma już walutę {znana}. Znanej waluty się nie zmienia: "
+            "dopasowania liczono w niej.",
+            kod="bank.rachunek_bankowy",
+        )
+    conn.execute("UPDATE rachunek_bankowy SET waluta = ? WHERE id = ?", (waluta, rachunek_id))
 
 
 def ustaw_domyslny_rachunek(conn: sqlite3.Connection, rachunek_id: int) -> None:

@@ -132,6 +132,8 @@ class WynikWystawienia:
     #: `offline` (brak uwierzytelnienia w ogóle) i w normalnym przebiegu
     #: online (DPAPI/self-signed testowy).
     ostrzezenia_bezpieczenstwa: list[str] = field(default_factory=list)
+    #: Przypomnienie o informacji podsumowującej VAT UE przy 0 WDT i np II (`DaneFaktury.ostrzezenia_vat_ue`).
+    ostrzezenia_vat_ue: list[str] = field(default_factory=list)
 
 
 def _sprawdz_zastepowana(conn: sqlite3.Connection, faktura_id: int) -> None:
@@ -346,15 +348,27 @@ def wystaw(
     dane = replace(dane, rachunek_iban=rachunek_iban, rachunek_bank=rachunek_bank)
 
     #: NIE `print` tutaj — funkcja domenowa nie ma odbiorcy na
-    # stdout (GUI nigdy go nie widzi), a `weryfikacja.ostrzezenia` już
+    # stdout (GUI nigdy go nie widzi), a ostrzeżenia z wykazu już
     # jedzie do wołającego jako pole wyniku (`WynikWystawienia
     # .ostrzezenia_bialej_listy` niżej) — CLI je stamtąd wypisuje
     # (`__main__.py::_polecenie_faktury_wystaw`), GUI stamtąd może.
     # Wypisanie TU byłoby drugim, cichszym kanałem tej samej informacji,
     # widocznym wyłącznie temu, kto akurat patrzy w terminal.
-    weryfikacja = bialalista.sprawdz(
-        dane.nabywca.nip, na_dzien=dane.data_wystawienia, client=http
-    )
+    # Wykaz VAT zna tylko NIP. Numer VAT UE albo identyfikator nabywcy spoza UE nie
+    # jest NIP-em, więc nie idzie do wykazu jako NIP.
+    if dane.nabywca.rodzaj_id == "nip":
+        weryfikacja = bialalista.sprawdz(
+            dane.nabywca.nip, na_dzien=dane.data_wystawienia, client=http
+        )
+        biala_lista_stan = {
+            "znaleziony": weryfikacja.znaleziony,
+            "status_vat": weryfikacja.status_vat,
+            "blad": weryfikacja.blad,
+        }
+        ostrzezenia_bialej = weryfikacja.ostrzezenia
+    else:
+        biala_lista_stan = {"nie_dotyczy": "nabywca bez NIP, wykaz VAT nie zna jego numeru"}
+        ostrzezenia_bialej = []
 
     xml_bytes = buduj_fa3(dane)
     xsd_sciezka = cfg.sciezka("xsd") / "schemat_FA(3)_v1-0E.xsd"
@@ -374,6 +388,10 @@ def wystaw(
                 data_wystawienia = ?, data_sprzedazy = ?, sprzedawca_nip = ?,
                 nabywca_nip = ?, nabywca_nazwa = ?, nabywca_adres = ?, tryb_vat = ?,
                 netto = ?, vat = ?, brutto = ?, sciezka_xml = ?,
+                waluta = ?, netto_pln_kpir = ?,
+                kurs_nbp = ?, tabela_nbp = ?, data_publikacji_kursu = ?,
+                kurs_pit_nbp = ?, tabela_pit_nbp = ?, data_publikacji_pit_kursu = ?,
+                nabywca_kod_kraju = ?, nabywca_rodzaj_id = ?,
                 weryfikacja_bialej_listy = ?, tryb_wystawienia = ?,
                 potwierdzono_9a = ?, usluga_budowlana = ?,
                 zastepuje_fakture_id = ?,
@@ -395,14 +413,17 @@ def wystaw(
                 str(dane.vat),
                 str(dane.brutto),
                 str(sciezka_xml),
-                json.dumps(
-                    {
-                        "znaleziony": weryfikacja.znaleziony,
-                        "status_vat": weryfikacja.status_vat,
-                        "blad": weryfikacja.blad,
-                    },
-                    ensure_ascii=False,
-                ),
+                dane.waluta,
+                str(dane.netto_pln_kpir),
+                str(dane.kurs.kurs) if dane.kurs is not None else None,
+                dane.kurs.tabela if dane.kurs is not None else None,
+                dane.kurs.data_publikacji.isoformat() if dane.kurs is not None else None,
+                str(dane.kurs_pit.kurs) if dane.kurs_pit is not None else None,
+                dane.kurs_pit.tabela if dane.kurs_pit is not None else None,
+                dane.kurs_pit.data_publikacji.isoformat() if dane.kurs_pit is not None else None,
+                dane.nabywca.kod_kraju,
+                dane.nabywca.rodzaj_id,
+                json.dumps(biala_lista_stan, ensure_ascii=False),
                 tryb,
                 1 if potwierdzono_9a else 0,
                 1 if dane.usluga_budowlana else 0,
@@ -528,9 +549,10 @@ def wystaw(
             nr_ksef=None,
             sciezka_xml=sciezka_xml,
             sciezka_upo=None,
-            ostrzezenia_bialej_listy=weryfikacja.ostrzezenia,
+            ostrzezenia_bialej_listy=ostrzezenia_bialej,
             rachunek_iban=rachunek_iban,
             rachunek_bank=rachunek_bank,
+            ostrzezenia_vat_ue=list(dane.ostrzezenia_vat_ue),
         )
 
     srodowisko = srodowisko or cfg.ksef_srodowisko_domyslne
@@ -676,8 +698,9 @@ def wystaw(
         nr_ksef=wynik_wysylki.nr_ksef,
         sciezka_xml=sciezka_xml,
         sciezka_upo=sciezka_upo,
-        ostrzezenia_bialej_listy=weryfikacja.ostrzezenia,
+        ostrzezenia_bialej_listy=ostrzezenia_bialej,
         rachunek_iban=rachunek_iban,
         rachunek_bank=rachunek_bank,
         ostrzezenia_bezpieczenstwa=list(sesja.ostrzezenia_bezpieczenstwa),
+        ostrzezenia_vat_ue=list(dane.ostrzezenia_vat_ue),
     )

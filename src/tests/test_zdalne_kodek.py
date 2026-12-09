@@ -191,6 +191,18 @@ def _adnotacje_adapterow(nazwy: tuple[str, ...]) -> list[tuple[Any, types.Module
 #: Pola napisowe z walidacją w `__post_init__` dataclass.
 _NAPISY_SZCZEGOLNE = {"stawka_vat": "23"}
 
+# Pola dataclass z regułami w `__post_init__` (`Podmiot`, `KursNbp`, `DaneFaktury`): generator
+# nie zna reguł, więc klucz to (nazwa klasy, nazwa pola). Klucz po samej nazwie pola zaśmiecałby
+# inne klasy o tym samym polu (np. `waluta` w `DaneFaktury` musi być PLN bez kursów).
+_POLA_KLASY: dict[tuple[str, str], Any] = {
+    ("Podmiot", "kod_kraju"): "PL",
+    ("KursNbp", "waluta"): "EUR",
+    ("KursNbp", "tabela"): "172/A/NBP/2026",
+    ("DaneFaktury", "waluta"): "PLN",
+    ("DaneFaktury", "kurs"): None,
+    ("DaneFaktury", "kurs_pit"): None,
+}
+
 def _fikcyjna_wartosc(adnotacja: Any, modul: types.ModuleType, nazwa_pola: str = "") -> Any:
     """Wartość fikcyjna zgodna z adnotacją (dla dataclass: rekurencyjnie)."""
     adnotacja = _adnotacja(adnotacja, modul)
@@ -232,9 +244,14 @@ def _fikcyjna_wartosc(adnotacja: Any, modul: types.ModuleType, nazwa_pola: str =
         return None
     if dataclasses.is_dataclass(adnotacja):
         wewnetrzny = sys.modules[adnotacja.__module__]
+        klucz = adnotacja.__name__
         return adnotacja(
             **{
-                p.name: _fikcyjna_wartosc(p.type, wewnetrzny, p.name)
+                p.name: (
+                    _POLA_KLASY[(klucz, p.name)]
+                    if (klucz, p.name) in _POLA_KLASY
+                    else _fikcyjna_wartosc(p.type, wewnetrzny, p.name)
+                )
                 for p in dataclasses.fields(adnotacja)
                 if p.init
             }

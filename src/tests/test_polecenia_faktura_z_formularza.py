@@ -50,6 +50,9 @@ POLA = {
     "nabywca_adres_l2": "00-002 Testowo",
     "tryb_vat": "zwolniony_113",
     "usluga_budowlana": False,
+    "waluta": "PLN",
+    "nabywca_kod_kraju": "PL",
+    "nabywca_rodzaj_id": "nip",
 }
 POZYCJE = [
     {"nazwa": "Usługa testowa", "ilosc": "2", "jm": "szt", "cena_netto": "500,00", "stawka_vat": "zw", "zalacznik_15": False}
@@ -228,3 +231,57 @@ def test_podsumowanie_odmawia_zlego_formularza_zanim_cokolwiek_pojdzie_do_kolejk
             pola=POLA,
             pozycje=[{**POZYCJE[0], "ilosc": "abc"}],
         )
+
+
+_KURSY_WDT = {
+    "kurs_vat": "4,2500",
+    "tabela_vat": "164/A/NBP/2026",
+    "data_publikacji_vat": "2026-08-24",
+    "kurs_pit": "4,2600",
+    "tabela_pit": "164/A/NBP/2026",
+    "data_publikacji_pit": "2026-08-24",
+}
+POLA_WDT = {
+    **POLA,
+    "waluta": "EUR",
+    "nabywca_kod_kraju": "DE",
+    "nabywca_rodzaj_id": "vat_ue",
+    "tryb_vat": "vat",
+    **_KURSY_WDT,
+}
+POZYCJE_WDT = [
+    {"nazwa": "Usługa testowa", "ilosc": "2", "jm": "szt", "cena_netto": "500,00", "stawka_vat": "0 WDT", "zalacznik_15": False}
+]
+
+
+def test_wdt_w_eur_z_napisow_zostawia_wiersz_z_dwoma_kursami_i_xsd(cfg, conn):
+    wynik = _wystaw(cfg, conn, kontekst_testowy("WDT z formularza"), pola=POLA_WDT, pozycje=POZYCJE_WDT)
+
+    wystawienie = wynik.wystawienie
+    assert wystawienie.status == "offline"
+    waluta, kraj, rodzaj, tabela, data_kursu, kurs, kurs_pit, netto_pln, brutto = conn.execute(
+        "SELECT waluta, nabywca_kod_kraju, nabywca_rodzaj_id, tabela_nbp, data_publikacji_kursu, "
+        "kurs_nbp, kurs_pit_nbp, netto_pln_kpir, brutto FROM faktura_sprzedazy WHERE id = ?",
+        (wystawienie.faktura_id,),
+    ).fetchone()
+    assert (waluta, kraj, rodzaj, tabela, data_kursu) == ("EUR", "DE", "vat_ue", "164/A/NBP/2026", "2026-08-24")
+    assert Decimal(kurs) == Decimal("4.2500") and Decimal(kurs_pit) == Decimal("4.2600")
+    # kwota faktury w walucie; do KPiR idzie przeliczenie kursem z art. 11a PIT: 1000 EUR x 4,2600
+    assert Decimal(brutto) == Decimal("1000.00")
+    assert Decimal(netto_pln) == Decimal("4260.00")
+
+    walidacja = WalidatorXSD(cfg.sciezka("xsd") / "schemat_FA(3)_v1-0E.xsd").waliduj(wystawienie.sciezka_xml)
+    assert walidacja.ok, walidacja.bledy
+
+
+def test_faktura_w_walucie_bez_kursow_to_odmowa_a_numer_nie_jest_rezerwowany(cfg, conn):
+    bez_kursow = {k: v for k, v in POLA_WDT.items() if k not in _KURSY_WDT}
+    with pytest.raises(formularze_faktury.BladFormularzaFakturyError, match="dwóch kursów NBP"):
+        _wystaw(cfg, conn, kontekst_testowy(), pola=bez_kursow, pozycje=POZYCJE_WDT)
+    assert _liczba(conn, "SELECT count(*) FROM faktura_sprzedazy") == 0
+
+
+def test_nabywca_vat_ue_z_prefiksem_kraju_to_odmowa_a_numer_nie_jest_rezerwowany(cfg, conn):
+    with pytest.raises(formularze_faktury.BladFormularzaFakturyError, match="bez prefiksu"):
+        _wystaw(cfg, conn, kontekst_testowy(), pola=POLA_WDT, pozycje=POZYCJE_WDT, nabywca_nip="DE123456789")
+    assert _liczba(conn, "SELECT count(*) FROM faktura_sprzedazy") == 0

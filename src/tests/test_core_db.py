@@ -92,6 +92,7 @@ def test_migruj_jest_idempotentny(conn: sqlite3.Connection):
         "0055_import_historii_faktur",
         "0056_okres_podstawa_deklarowana",
         "0064_monitoring_potwierdzenia",
+        "0065_sprzedaz_zagraniczna",
         "0066_ryczalt_ewidencja",
         "0070_skladka_reczna_miesiaca",
     ]

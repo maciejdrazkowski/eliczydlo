@@ -47,6 +47,13 @@ _NIP_B = "1111111111"
 def conn(tmp_path: Path):
     polaczenie = db.polacz(tmp_path / "ksiegi.db")
     db.migruj(polaczenie)
+    # Rachunek własny "PL0" w PLN: dopasowanie porownuje kwoty tylko w walucie rachunku.
+    polaczenie.execute(
+        "INSERT INTO rachunek_bankowy (wlasciciel_typ, wlasciciel_nip, wlasciciel_nazwa, iban, "
+        "nazwa_banku, waluta, zrodlo, aktywny, domyslny) "
+        "VALUES ('wlasny', NULL, 'Testowa firma', 'PL0', NULL, 'PLN', 'recznie', 1, 0)"
+    )
+    polaczenie.commit()
     plan_kont.zasiej_plan_kont(polaczenie, obowiazuje_od=_START)
     model.otworz_okres(polaczenie, nazwa="2027", data_od=_START, data_do=_KONIEC)
     yield polaczenie

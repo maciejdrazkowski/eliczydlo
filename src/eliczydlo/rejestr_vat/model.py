@@ -21,6 +21,7 @@ from decimal import ROUND_HALF_UP, Decimal
 from typing import Literal
 
 from eliczydlo.core.transakcja import transakcja
+from eliczydlo.faktury.model import przelicz_na_pln
 from eliczydlo.kpir.model import NAZWA_SPRZEDAWCY_TESTOWEGO
 from eliczydlo.podatki.momenty import data_obowiazku_vat, dzien_w_polsce, okres_miesieczny
 
@@ -35,12 +36,20 @@ _GROSZ = Decimal("0.01")
 #: `SprzedazWiersz` w `JPK_V7M(3)_schemat.xsd`. Stawka "0" i "zw" mają
 #: tylko kolumnę podstawy (podatek zawsze 0, schema nie przewiduje dla
 #: nich osobnego pola podatku).
-_KOLUMNY_STAWKI: dict[str, tuple[str, str | None]] = {
-    "23": ("k_19", "k_20"),
-    "8": ("k_17", "k_18"),
-    "5": ("k_15", "k_16"),
-    "0": ("k_13", None),
-    "zw": ("k_10", None),
+#: Stawki zagraniczne (migracja 0065): "np II" (usługi z art. 100 ust. 1 pkt 4)
+#: wpisuje się w K_11 i w K_12 jednocześnie. Że K_12 jest pozycją „w tym” względem
+#: K_11, to wniosek z sumy P_37 (XSD nie mówi tego wprost), do potwierdzenia
+#: objaśnieniami MF do JPK_V7M(3).
+_KOLUMNY_STAWKI: dict[str, tuple[tuple[str, ...], str | None]] = {
+    "23": (("k_19",), "k_20"),
+    "8": (("k_17",), "k_18"),
+    "5": (("k_15",), "k_16"),
+    "0": (("k_13",), None),
+    "zw": (("k_10",), None),
+    "0 WDT": (("k_21",), None),
+    "0 EX": (("k_22",), None),
+    "np I": (("k_11",), None),
+    "np II": (("k_11", "k_12"), None),
 }
 
 # Kody GTU z ust. 3 rozporządzenia MF z 15.10.2019 (JPK_V7M, pola
@@ -158,12 +167,25 @@ def zasilanie_sprzedaz(
                 vat + znak * _dec(p["kwota_vat"]),
             )
 
-        wartosci_kolumn: dict[str, str] = {}
+        # Faktura w walucie obcej: podstawa i VAT w złotych po kursie VAT z faktury,
+        # tym samym wzorem co `faktury.model.DaneFaktury.netto_pln_per_stawka` i
+        # `vat_pln_per_stawka` (art. 106e ust. 11 ustawy o VAT).
+        kurs = None if faktura["kurs_nbp"] is None else _dec(faktura["kurs_nbp"])
+        wartosci_kolumn_dec: dict[str, Decimal] = {}
         for stawka, (netto, vat) in sumy.items():
-            kol_podstawa, kol_podatek = _KOLUMNY_STAWKI[stawka]
-            wartosci_kolumn[kol_podstawa] = str(_zaokr(netto))
+            kol_podstawy, kol_podatek = _KOLUMNY_STAWKI[stawka]
+            podstawa = _zaokr(netto) if kurs is None else przelicz_na_pln(netto, kurs)
+            for kol_podstawa in kol_podstawy:
+                wartosci_kolumn_dec[kol_podstawa] = (
+                    wartosci_kolumn_dec.get(kol_podstawa, Decimal("0")) + podstawa
+                )
             if kol_podatek is not None:
-                wartosci_kolumn[kol_podatek] = str(_zaokr(vat))
+                wartosci_kolumn_dec[kol_podatek] = (
+                    _zaokr(vat) if kurs is None else przelicz_na_pln(vat, kurs)
+                )
+        wartosci_kolumn: dict[str, str] = {
+            kol: str(wartosc) for kol, wartosc in wartosci_kolumn_dec.items()
+        }
 
         # Okres deklaracji wyznacza MOMENT POWSTANIA OBOWIĄZKU
         # PODATKOWEGO, a ten przy usługach budowlanych na rzecz
@@ -183,11 +205,15 @@ def zasilanie_sprzedaz(
             faktura["data_sprzedazy"] or faktura["data_wystawienia"]
         )
         data_wystawienia = date.fromisoformat(faktura["data_wystawienia"])
+        # WDT (stawka 0 WDT) ma obowiązek z art. 20 ust. 1: okres to miesiąc wystawienia
+        # albo 15. dzień następnego miesiąca, a nie miesiąc dostawy.
+        wdt = any(p["stawka_vat"] == "0 WDT" for p in pozycje)
         okres = okres_miesieczny(
             data_obowiazku_vat(
                 data_wykonania,
                 data_wystawienia,
                 usluga_budowlana=bool(faktura["usluga_budowlana"]),
+                wewnatrzwspolnotowa_dostawa=wdt,
             )
         )
         if faktura["seria"] == "FK":

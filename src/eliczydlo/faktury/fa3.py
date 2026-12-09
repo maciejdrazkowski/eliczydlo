@@ -23,7 +23,7 @@ from datetime import datetime
 
 from lxml import etree
 
-from eliczydlo.faktury.model import _GRUPA_STAWKI, DaneFaktury
+from eliczydlo.faktury.model import _GRUPA_STAWKI, DaneFaktury, Podmiot, prefiks_vat_ue
 
 _NS_MAIN = "http://crd.gov.pl/wzor/2025/06/25/13775/"
 _NS_ETD = "http://crd.gov.pl/xml/schematy/dziedzinowe/mf/2022/01/05/eD/DefinicjeTypy/"
@@ -35,6 +35,21 @@ def _el(parent: etree._Element, tag: str, text: object = None, **attrib: str) ->
     if text is not None:
         e.text = str(text)
     return e
+
+
+def _dane_identyfikacyjne_nabywcy(dane_id: etree._Element, nabywca: Podmiot) -> None:
+    """Wybór identyfikatora nabywcy w `TPodmiot2` (xsd:choice): NIP krajowy,
+    `KodUE` + `NrVatUE` dla nabywcy z UE (WDT, np I), `KodKraju` + `NrID` dla
+    nabywcy spoza UE (eksport). Napis `nip` niesie wtedy odpowiedni numer bez
+    prefiksu kraju, a prefiks dokłada się tutaj."""
+    if nabywca.rodzaj_id == "nip":
+        _el(dane_id, "NIP", nabywca.nip)
+    elif nabywca.rodzaj_id == "vat_ue":
+        _el(dane_id, "KodUE", prefiks_vat_ue(nabywca.kod_kraju))
+        _el(dane_id, "NrVatUE", nabywca.nip)
+    else:
+        _el(dane_id, "KodKraju", nabywca.kod_kraju)
+        _el(dane_id, "NrID", nabywca.nip)
 
 
 def _kod_stawki_linii(stawka: str) -> str:
@@ -141,7 +156,7 @@ def buduj_fa3(dane: DaneFaktury, data_wytworzenia: datetime | None = None) -> by
 
     podmiot2 = etree.SubElement(root, "Podmiot2")
     dane_id2 = etree.SubElement(podmiot2, "DaneIdentyfikacyjne")
-    _el(dane_id2, "NIP", dane.nabywca.nip)
+    _dane_identyfikacyjne_nabywcy(dane_id2, dane.nabywca)
     _el(dane_id2, "Nazwa", dane.nabywca.nazwa)
     adres2 = etree.SubElement(podmiot2, "Adres")
     _el(adres2, "KodKraju", dane.nabywca.kod_kraju)
@@ -151,7 +166,7 @@ def buduj_fa3(dane: DaneFaktury, data_wytworzenia: datetime | None = None) -> by
     _el(podmiot2, "GV", "2")  # faktura nie dotyczy członka grupy VAT
 
     fa = etree.SubElement(root, "Fa")
-    _el(fa, "KodWaluty", "PLN")
+    _el(fa, "KodWaluty", dane.waluta)
     _el(fa, "P_1", dane.data_wystawienia.isoformat())
     _el(fa, "P_1M", dane.miejsce_wystawienia)
     _el(fa, "P_2", dane.numer)
@@ -177,7 +192,8 @@ def buduj_fa3(dane: DaneFaktury, data_wytworzenia: datetime | None = None) -> by
     adnotacje = etree.SubElement(fa, "Adnotacje")
     _el(adnotacje, "P_16", "2")  # metoda kasowa: nie
     _el(adnotacje, "P_17", "2")  # samofakturowanie: nie
-    _el(adnotacje, "P_18", "2")  # odwrotne obciążenie: nie
+    # Odwrotne obciążenie (XSD: "1" gdy nabywca rozlicza podatek): tylko np II, art. 100 ust. 1 pkt 4.
+    _el(adnotacje, "P_18", "1" if dane.czy_odwrotne_obciazenie else "2")
     # Obowiązkowy MPP (zadanie, art. 106e ust. 1 pkt 18a
     # ustawy o VAT): "1" gdy jakakolwiek pozycja jest z załącznika nr 15
     # ORAZ wartość brutto CAŁEJ faktury przekracza próg — patrz
@@ -212,6 +228,11 @@ def buduj_fa3(dane: DaneFaktury, data_wytworzenia: datetime | None = None) -> by
         _el(wiersz, "P_9A", str(pozycja.cena_netto))
         _el(wiersz, "P_11", str(pozycja.wartosc_netto))
         _el(wiersz, "P_12", _kod_stawki_linii(pozycja.stawka_vat))
+        # `KursWaluty` na wierszu (sekwencja `FaWiersz`: po `Procedura`, przed
+        # `StanPrzed`) — kurs, po którym liczy się podstawa w złotych
+        # (dział VI ustawy o VAT). Faktura w PLN nie ma go wcale.
+        if dane.kurs is not None:
+            _el(wiersz, "KursWaluty", str(dane.kurs.kurs))
         if pozycja.stan_przed:
             # Ostatni element sekwencji `FaWiersz` w schemie (po `P_12`,
             # `P_12_XII`, `P_12_Zal_15`, `KwotaAkcyzy`, `GTU`, `Procedura`,

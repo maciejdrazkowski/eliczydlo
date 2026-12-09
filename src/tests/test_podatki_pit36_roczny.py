@@ -65,6 +65,7 @@ def _zaksieguj_przychod(conn: sqlite3.Connection, miesiac: str, kwota: str, nr: 
         rok=int(miesiac[:4]),
         miesiac=miesiac,
         data_zdarzenia=date.fromisoformat(f"{miesiac}-10"),
+        kraj_kontrahenta="PL",
         nip_kontrahenta="9990001122",
         nazwa_kontrahenta="Kontrahent",
         opis=f"Faktura {nr}",

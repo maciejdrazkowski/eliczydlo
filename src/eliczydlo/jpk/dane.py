@@ -17,6 +17,8 @@ import sqlite3
 from dataclasses import dataclass
 from decimal import ROUND_HALF_UP, Decimal
 
+from eliczydlo.faktury.model import prefiks_vat_ue
+
 _ZERO = Decimal("0")
 _ZLOTY = Decimal("1")
 
@@ -110,6 +112,22 @@ class DaneOkresuJPK:
         return sum((w.kwoty.get("k_20", _ZERO) for w in self.sprzedaz), _ZERO)
 
     @property
+    def k_11(self) -> Decimal:
+        return sum((w.kwoty.get("k_11", _ZERO) for w in self.sprzedaz), _ZERO)
+
+    @property
+    def k_12(self) -> Decimal:
+        return sum((w.kwoty.get("k_12", _ZERO) for w in self.sprzedaz), _ZERO)
+
+    @property
+    def k_21(self) -> Decimal:
+        return sum((w.kwoty.get("k_21", _ZERO) for w in self.sprzedaz), _ZERO)
+
+    @property
+    def k_22(self) -> Decimal:
+        return sum((w.kwoty.get("k_22", _ZERO) for w in self.sprzedaz), _ZERO)
+
+    @property
     def k_27(self) -> Decimal:
         return sum((w.kwoty.get("k_27", _ZERO) for w in self.sprzedaz), _ZERO)
 
@@ -170,13 +188,16 @@ class DaneOkresuJPK:
     def p_37_suma_podstaw(self) -> Decimal:
         """"Łączna wysokość podstawy opodatkowania. Suma kwot z P_10, P_11,
         P_13, P_15, P_17, P_19, P_21, P_22, P_23, P_25, P_27, P_29, P_31"
-        — u nas P_10(=k_10)+P_13(=k_13)+P_15(=k_15)+P_17(=k_17)+P_19(=k_19)
-        + P_27(=k_27)+P_29(=k_29) (import usług), reszta zawsze 0. Każde
-        pole w pełnych złotych."""
+        — u nas P_10(=k_10)+P_11(=k_11)+P_13(=k_13)+P_15(=k_15)+P_17(=k_17)
+        +P_19(=k_19)+P_21(=k_21)+P_22(=k_22)+P_27(=k_27)+P_29(=k_29) (import
+        usług), reszta zawsze 0. Każde pole w pełnych złotych."""
         return sum(
             (
                 pole_deklaracji(k)
-                for k in (self.k_10, self.k_13, self.k_15, self.k_17, self.k_19, self.k_27, self.k_29)
+                for k in (
+                    self.k_10, self.k_11, self.k_13, self.k_15, self.k_17, self.k_19,
+                    self.k_21, self.k_22, self.k_27, self.k_29,
+                )
             ),
             _ZERO,
         )
@@ -236,7 +257,13 @@ def _dec(wartosc: object) -> Decimal:
     return wartosc if isinstance(wartosc, Decimal) else Decimal(str(wartosc))
 
 
-_KOLUMNY_SPRZEDAZ_K = ("k_10", "k_13", "k_15", "k_16", "k_17", "k_18", "k_19", "k_20")
+#: K_12 (art. 100 ust. 1 pkt 4) jest pozycją „w tym” względem K_11 (wniosek z sumy P_37,
+#: do potwierdzenia objaśnieniami MF): P_37 i podgląd
+#: sumują K_11, a nie K_12 (XSD: P_37 = suma P_10, P_11, P_13, … bez P_12).
+_KOLUMNY_SPRZEDAZ_K = (
+    "k_10", "k_11", "k_12", "k_13", "k_15", "k_16", "k_17", "k_18", "k_19", "k_20",
+    "k_21", "k_22",
+)
 _KOLUMNY_IMPORT_USLUG_K = ("k_27", "k_28", "k_29", "k_30")
 _KOLUMNY_ZAKUP_K = ("k_40", "k_41", "k_42", "k_43")
 _GTU_POLA = tuple(f"gtu_{i:02d}" for i in range(1, 14))
@@ -249,6 +276,16 @@ def _poprzedni_okres(okres: str) -> str:
     return f"{rok}-{miesiac - 1:02d}"
 
 
+def _kod_kraju_tin_sprzedaz(rodzaj_id: str, kod_kraju: str) -> str | None:
+    """`KodKrajuNadaniaTIN` nabywcy sprzedaży. Tylko numer VAT UE niesie kod kraju
+    nadania (prefiks VAT UE, czyli EL dla Grecji, bo schema wyklucza GR). Nabywca
+    krajowy ma NIP bez kodu, a numer spoza UE nie ma kodu kraju w konwencji
+    zakupu (`rejestr_vat.import_uslug`), więc element się pomija."""
+    if rodzaj_id != "vat_ue":
+        return None
+    return prefiks_vat_ue(kod_kraju)
+
+
 def zbierz(conn: sqlite3.Connection, okres: str) -> DaneOkresuJPK:
     """Zbiera wszystkie wiersze `rejestr_vat_sprzedaz`/`rejestr_vat_zakup`
     danego okresu ('YYYY-MM') i P_39 (nadwyżka z poprzedniej deklaracji —
@@ -256,8 +293,12 @@ def zbierz(conn: sqlite3.Connection, okres: str) -> DaneOkresuJPK:
     brak wcześniejszej deklaracji)."""
     conn.row_factory = sqlite3.Row
 
+    # Kod kraju nabywcy i rodzaj identyfikatora są na fakturze, nie w rejestrze.
     wiersze_sprzedaz = conn.execute(
-        "SELECT * FROM rejestr_vat_sprzedaz WHERE okres = ? ORDER BY faktura_sprzedazy_id",
+        "SELECT w.*, f.nabywca_kod_kraju, f.nabywca_rodzaj_id "
+        "FROM rejestr_vat_sprzedaz w "
+        "LEFT JOIN faktura_sprzedazy f ON f.id = w.faktura_sprzedazy_id "
+        "WHERE w.okres = ? ORDER BY w.faktura_sprzedazy_id",
         (okres,),
     ).fetchall()
     sprzedaz = []
@@ -277,6 +318,9 @@ def zbierz(conn: sqlite3.Connection, okres: str) -> DaneOkresuJPK:
                 gtu=gtu,
                 tp=bool(w["tp"]),
                 kwoty=kwoty,
+                kod_kraju_tin=_kod_kraju_tin_sprzedaz(
+                    w["nabywca_rodzaj_id"], w["nabywca_kod_kraju"]
+                ),
             )
         )
 

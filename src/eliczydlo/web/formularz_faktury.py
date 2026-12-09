@@ -52,7 +52,23 @@ ETYKIETY_TRYBOW = {
     "zwolniony_113": "Zwolnienie podmiotowe (art. 113)",
     "vat": "Czynny podatnik VAT",
 }
-ETYKIETY_STAWEK = {"23": "23%", "8": "8%", "5": "5%", "0": "0%", "zw": "zw."}
+ETYKIETY_STAWEK = {
+    "23": "23%",
+    "8": "8%",
+    "5": "5%",
+    "0": "0%",
+    "zw": "zw.",
+    "0 WDT": "0% WDT",
+    "0 EX": "0% eksport",
+    "np I": "np I",
+    "np II": "np II",
+}
+#: Rodzaj identyfikatora nabywcy (`Podmiot.rodzaj_id` w domenie). Etykiety dla przełącznika.
+ETYKIETY_RODZAJOW_ID = {
+    "nip": "NIP krajowy",
+    "vat_ue": "Numer VAT UE (nabywca z UE)",
+    "nr_id": "Identyfikator podatkowy spoza UE",
+}
 
 
 @dataclass(frozen=True)
@@ -125,6 +141,15 @@ async def formularz_faktury(
     gtu: list[str] = Form([]),
     sprzedawca_adres_l1: str = Form(""),
     sprzedawca_adres_l2: str = Form(""),
+    waluta: str = Form(""),
+    nabywca_kod_kraju: str = Form(""),
+    nabywca_rodzaj_id: str = Form(""),
+    kurs_vat: str = Form(""),
+    tabela_vat: str = Form(""),
+    data_publikacji_vat: str = Form(""),
+    kurs_pit: str = Form(""),
+    tabela_pit: str = Form(""),
+    data_publikacji_pit: str = Form(""),
     poz_nazwa: list[str] = Form([]),
     poz_ilosc: list[str] = Form([]),
     poz_jm: list[str] = Form([]),
@@ -141,7 +166,27 @@ async def formularz_faktury(
     kolumny = (poz_nazwa, poz_ilosc, poz_jm, poz_cena_netto, poz_stawka_vat, poz_zalacznik_15)
     if len({len(k) for k in kolumny}) != 1:
         raise HTTPException(status_code=400, detail="Wiersze pozycji są niekompletne (różna liczba pól).")
+    # Brak waluty, kraju albo rodzaju identyfikatora to odmowa, nie wartość domyślna:
+    # program nie zgaduje, że faktura jest krajowa.
+    if not waluta.strip():
+        raise HTTPException(status_code=400, detail="Pole „waluta”: podaj kod waluty (PLN dla faktury krajowej).")
+    if not nabywca_kod_kraju.strip():
+        raise HTTPException(status_code=400, detail="Pole „kraj nabywcy”: podaj dwuliterowy kod kraju.")
+    if nabywca_rodzaj_id.strip() not in ETYKIETY_RODZAJOW_ID:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Pole „rodzaj identyfikatora nabywcy”: wybierz jedną z wartości {list(ETYKIETY_RODZAJOW_ID)}.",
+        )
     pola: dict[str, Any] = {
+        "waluta": waluta.strip(),
+        "nabywca_kod_kraju": nabywca_kod_kraju.strip(),
+        "nabywca_rodzaj_id": nabywca_rodzaj_id.strip(),
+        "kurs_vat": kurs_vat,
+        "tabela_vat": tabela_vat,
+        "data_publikacji_vat": data_publikacji_vat,
+        "kurs_pit": kurs_pit,
+        "tabela_pit": tabela_pit,
+        "data_publikacji_pit": data_publikacji_pit,
         "nabywca_nazwa": nabywca_nazwa,
         "nabywca_adres_l1": nabywca_adres_l1,
         "nabywca_adres_l2": nabywca_adres_l2,

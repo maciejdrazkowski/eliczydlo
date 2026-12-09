@@ -41,6 +41,7 @@ def _przychod(conn: sqlite3.Connection, miesiac: str, kwota: str) -> None:
         rok=int(miesiac[:4]),
         miesiac=miesiac,
         data_zdarzenia=date(int(miesiac[:4]), int(miesiac[5:7]), 15),
+        kraj_kontrahenta="PL",
         nip_kontrahenta="1111111111",
         nazwa_kontrahenta="Kontrahent Testowy",
         opis="Usługa programistyczna",

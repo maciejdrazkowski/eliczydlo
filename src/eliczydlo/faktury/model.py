@@ -10,12 +10,37 @@ przełącznik to `tryb_vat="vat"`, bez zmiany kodu.
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass
 from datetime import date
 from decimal import ROUND_HALF_UP, Decimal
 from typing import Literal
 
+from eliczydlo.podatki.momenty import data_obowiazku_vat, data_przychodu_pit
+from eliczydlo.terminarz.swieta import ostatni_dzien_roboczy_przed
+
 TrybVAT = Literal["vat", "zwolniony_113"]
+
+#: Rodzaj identyfikatora nabywcy w `Podmiot2/DaneIdentyfikacyjne` FA(3):
+#: `nip` (krajowy NIP), `vat_ue` (`KodUE` + `NrVatUE`, nabywca z UE),
+#: `nr_id` (`KodKraju` + `NrID`, nabywca spoza UE albo bez numeru VAT UE).
+RodzajIdentyfikatora = Literal["nip", "vat_ue", "nr_id"]
+RODZAJE_IDENTYFIKATORA: tuple[str, ...] = ("nip", "vat_ue", "nr_id")
+
+#: Państwa członkowskie UE (kod ISO 3166-1 alfa-2, w tym PL). Greckim prefiksem
+#: VAT UE jest "EL", a nie kod ISO "GR" — mapowanie w `prefiks_vat_ue`.
+KRAJE_UE: frozenset[str] = frozenset(
+    {
+        "AT", "BE", "BG", "CY", "CZ", "DE", "DK", "EE", "ES", "FI", "FR", "GR", "HR",
+        "HU", "IE", "IT", "LT", "LU", "LV", "MT", "NL", "PL", "PT", "RO", "SE", "SI", "SK",
+    }
+)
+_PREFIKS_VAT_UE_INNE_NIZ_ISO: dict[str, str] = {"GR": "EL"}
+
+
+def prefiks_vat_ue(kod_kraju: str) -> str:
+    """Prefiks numeru VAT UE (`KodUE`) dla kodu kraju ISO."""
+    return _PREFIKS_VAT_UE_INNE_NIZ_ISO.get(kod_kraju, kod_kraju)
 
 #: `Fa/TypKorekty` FA(3) (`TTypKorekty` w schemie): 1 — korekta skutkująca
 #: w dacie ujęcia faktury pierwotnej, 2 — w dacie wystawienia faktury
@@ -24,10 +49,14 @@ TypKorekty = Literal[1, 2, 3]
 TYPY_KOREKTY: tuple[int, ...] = (1, 2, 3)
 
 #: Kody stawek dopuszczone w tym generatorze — podzbiór pełnego
-#: wyliczenia `TStawkaPodatku` ze schemy FA(3) (schemat dopuszcza też
-#: WDT/eksport/marżę/odwrotne obciążenie — poza zakresem: sprzedaż
-#: wyłącznie B2B/B2G krajowa).
-STAWKI_DOPUSZCZONE = ("23", "8", "5", "0", "zw")
+#: wyliczenia `TStawkaPodatku` ze schemy FA(3). Kod to wprost wartość P_12
+#: (poza "0", które w XML idzie jako "0 KR"). Marża i odwrotne obciążenie
+#: pozostają poza zakresem.
+#: `STAWKI_ZAGRANICZNE` (0 WDT, 0 EX, np I, np II) nie mają podatku w PLN,
+#: więc są jedynymi dopuszczonymi w fakturze w walucie obcej.
+STAWKI_Z_VAT: tuple[str, ...] = ("23", "8", "5")
+STAWKI_ZAGRANICZNE: tuple[str, ...] = ("0 WDT", "0 EX", "np I", "np II")
+STAWKI_DOPUSZCZONE = ("23", "8", "5", "0", "zw", *STAWKI_ZAGRANICZNE)
 
 #: Próg obowiązkowego mechanizmu podzielonej płatności (MPP) — art. 108a
 #: ust. 1a ustawy o VAT: "kwota należności ogółem" (czyli wartość BRUTTO
@@ -56,12 +85,23 @@ _GRUPA_STAWKI: dict[str, tuple[str, bool]] = {
     "8": ("2", True),
     "5": ("3", True),
     "0": ("6_1", False),
+    "0 WDT": ("6_2", False),
+    "0 EX": ("6_3", False),
     "zw": ("7", False),
+    "np I": ("8", False),
+    "np II": ("9", False),
 }
 
 
 def _zaokr(wartosc: Decimal) -> Decimal:
     return wartosc.quantize(_GROSZ, rounding=ROUND_HALF_UP)
+
+
+def przelicz_na_pln(kwota: Decimal, kurs: Decimal) -> Decimal:
+    """Kwota w walucie faktury przeliczona na złote po kursie NBP, z
+    zaokrągleniem do grosza. Jedyne miejsce tego przelicznika: faktura
+    (`netto_pln`), rejestr VAT i KPiR liczą z niego, więc nie rozjadą się."""
+    return _zaokr(kwota * kurs)
 
 
 @dataclass(frozen=True)
@@ -100,7 +140,7 @@ class PozycjaFaktury:
 
     @property
     def _stawka_procent(self) -> Decimal:
-        if self.stawka_vat in ("zw", "0"):
+        if self.stawka_vat not in STAWKI_Z_VAT:
             return Decimal("0")
         return Decimal(self.stawka_vat) / Decimal("100")
 
@@ -189,6 +229,87 @@ def podsumuj_pozycje(pozycje: tuple["PozycjaFaktury", ...]) -> Sumy:
     )
 
 
+def dzien_powstania_kursu_vat(
+    data_sprzedazy: date,
+    data_wystawienia: date,
+    *,
+    usluga_budowlana: bool,
+    wdt: bool = False,
+) -> date:
+    """Dzień, przed którym liczy się kurs VAT (art. 31a ust. 1 i 2 ustawy o VAT):
+    wcześniejszy z dnia powstania obowiązku podatkowego (`momenty.data_obowiazku_vat`)
+    i dnia wystawienia faktury. Tabela kursu pochodzi z dnia roboczego PRZED tym
+    dniem (`dzien_kursu_vat`). To ten dzień przekazuje się do `kursy.nbp.pobierz`,
+    który sam cofa się o dzień roboczy.
+
+    `wdt=True` to wewnątrzwspólnotowa dostawa towarów: obowiązek powstaje z chwilą
+    wystawienia, najpóźniej 15. dnia miesiąca po dostawie (art. 20 ust. 1)."""
+    obowiazek = data_obowiazku_vat(
+        data_sprzedazy,
+        data_wystawienia,
+        usluga_budowlana=usluga_budowlana,
+        wewnatrzwspolnotowa_dostawa=wdt,
+    )
+    return min(obowiazek, data_wystawienia)
+
+
+def dzien_kursu_vat(
+    data_sprzedazy: date,
+    data_wystawienia: date,
+    *,
+    usluga_budowlana: bool,
+    wdt: bool = False,
+) -> date:
+    """Data tabeli NBP, z której musi pochodzić kurs VAT: ostatni dzień roboczy przed
+    `dzien_powstania_kursu_vat` (art. 31a ust. 1 i 2 ustawy o VAT)."""
+    return ostatni_dzien_roboczy_przed(
+        dzien_powstania_kursu_vat(
+            data_sprzedazy, data_wystawienia, usluga_budowlana=usluga_budowlana, wdt=wdt
+        )
+    )
+
+
+def dzien_powstania_kursu_pit(data_sprzedazy: date, data_wystawienia: date) -> date:
+    """Dzień uzyskania przychodu w PIT (`momenty.data_przychodu_pit`), przed którym
+    liczy się kurs KPiR. Tak jak przy VAT, kurs pochodzi z dnia roboczego przed nim."""
+    return data_przychodu_pit(data_sprzedazy, data_wystawienia)
+
+
+def dzien_kursu_pit(data_sprzedazy: date, data_wystawienia: date) -> date:
+    """Data tabeli NBP dla KPiR: ostatni dzień roboczy przed dniem uzyskania przychodu
+    (art. 11a ust. 1 ustawy o PIT)."""
+    return ostatni_dzien_roboczy_przed(dzien_powstania_kursu_pit(data_sprzedazy, data_wystawienia))
+
+
+@dataclass(frozen=True)
+class KursNbp:
+    """Kurs średni NBP zatwierdzony przez użytkownika dla faktury w walucie
+    obcej (art. 31a ustawy o VAT): kurs, numer tabeli A i data jej publikacji.
+    Program nie wpisuje go sam — propozycję daje `kursy.nbp.pobierz`."""
+
+    waluta: str
+    kurs: Decimal
+    tabela: str
+    data_publikacji: date
+
+    def __post_init__(self) -> None:
+        if not re.fullmatch(r"[A-Z]{3}", self.waluta) or self.waluta == "PLN":
+            raise ValueError(f"Kurs NBP dotyczy waluty obcej, otrzymano {self.waluta!r}.")
+        if not self.kurs.is_finite() or self.kurs <= 0:
+            raise ValueError("Kurs NBP musi być skończoną liczbą dodatnią.")
+        # Kurs trafia do `KursWaluty` FA(3): zwykły zapis dziesiętny, do 6 miejsc po
+        # przecinku (`fractionDigits=6`, wzorzec `-?([1-9]\d{0,15}|0)(\.\d{1,6})?`).
+        if not re.fullmatch(r"(?:[1-9]\d{0,15}|0)(?:\.\d{1,6})?", str(self.kurs)):
+            raise ValueError(
+                f"Kurs NBP {self.kurs} ma więcej niż 6 miejsc po przecinku albo zapis z wykładnikiem; "
+                "KSeF przyjmuje zwykły zapis dziesiętny do 6 miejsc."
+            )
+        if not re.fullmatch(r"\d{1,3}/A/NBP/\d{4}", self.tabela):
+            raise ValueError(
+                f"Numer tabeli NBP {self.tabela!r} nie ma kształtu '173/A/NBP/2026'."
+            )
+
+
 @dataclass(frozen=True)
 class Podmiot:
     nip: str
@@ -196,6 +317,36 @@ class Podmiot:
     adres_l1: str
     adres_l2: str
     kod_kraju: str = "PL"
+    #: Jaki identyfikator niesie pole `nip` (przy nabywcy zagranicznym to
+    #: numer VAT UE albo inny identyfikator podatkowy, bez prefiksu kraju w
+    #: `KodUE`/`KodKraju`, który buduje `faktury.fa3`).
+    rodzaj_id: RodzajIdentyfikatora = "nip"
+
+    def __post_init__(self) -> None:
+        if self.rodzaj_id not in RODZAJE_IDENTYFIKATORA:
+            raise ValueError(f"Nieznany rodzaj identyfikatora {self.rodzaj_id!r}.")
+        if self.kod_kraju == "PL" and self.rodzaj_id != "nip":
+            raise ValueError("Podmiot krajowy (PL) ma NIP, nie zagraniczny identyfikator.")
+        if self.kod_kraju != "PL" and self.rodzaj_id == "nip":
+            raise ValueError(
+                "Podmiot zagraniczny nie ma NIP: podaj numer VAT UE (nabywca z UE) "
+                "albo inny identyfikator podatkowy (spoza UE)."
+            )
+        if self.rodzaj_id == "vat_ue" and self.kod_kraju not in KRAJE_UE:
+            raise ValueError(
+                f"Numer VAT UE wymaga kraju z UE, otrzymano {self.kod_kraju!r}."
+            )
+        if self.rodzaj_id == "vat_ue":
+            # Wzorzec NrVatUE z XSD FA(3): 1-12 znaków, cyfry i wielkie litery, bez spacji.
+            if not re.fullmatch(r"[0-9A-Z+*]{1,12}", self.nip):
+                raise ValueError(
+                    f"Numer VAT UE {self.nip!r} ma zły kształt: 1-12 cyfr i wielkich liter, bez spacji i myślników."
+                )
+            prefiks = prefiks_vat_ue(self.kod_kraju)
+            if self.nip.startswith(prefiks):
+                raise ValueError(
+                    f"Numer VAT UE podaje się bez prefiksu kraju, a {self.nip!r} zaczyna się od {prefiks!r}."
+                )
 
 
 @dataclass(frozen=True)
@@ -276,10 +427,21 @@ class DaneFaktury:
     #: `NrWierszaFa`: dla każdej korygowanej pozycji najpierw wiersz
     #: `stan_przed=True`, potem wiersz po korekcie (patrz `faktury.fa3`).
     korekta: DaneKorekty | None = None
+    #: Waluta faktury (`Fa/KodWaluty`). "PLN" to faktura krajowa bez kursu;
+    #: inna waluta wymaga `kurs` i pozycji z `STAWKI_ZAGRANICZNE`.
+    waluta: str = "PLN"
+    #: Kurs NBP zatwierdzony dla faktury w walucie obcej (art. 31a ustawy o VAT):
+    #: podstawa VAT i rejestru sprzedaży.
+    kurs: KursNbp | None = None
+    #: Kurs NBP dla KPiR (art. 11a ust. 1 ustawy o PIT): dzień poprzedzający
+    #: dzień uzyskania przychodu. Osobny od `kurs`, bo podstawa inna.
+    kurs_pit: KursNbp | None = None
 
     def __post_init__(self) -> None:
         if not self.pozycje:
             raise ValueError("Faktura musi mieć co najmniej jedną pozycję.")
+        self._sprawdz_walute()
+        self._sprawdz_nabywce_wzgledem_stawek()
         if self.korekta is None and any(p.stan_przed for p in self.pozycje):
             raise ValueError(
                 "Wiersz „stan przed korektą” (StanPrzed) jest dozwolony wyłącznie "
@@ -303,6 +465,167 @@ class DaneFaktury:
                     "Faktura w trybie 'vat' nie może mieć pozycji ze stawką 'zw' — "
                     "użyj tryb_vat='zwolniony_113', jeśli sprzedaż jest zwolniona."
                 )
+
+    @property
+    def czy_wdt(self) -> bool:
+        """Faktura dokumentuje wewnątrzwspólnotową dostawę towarów (stawka 0 WDT)."""
+        return any(p.stawka_vat == "0 WDT" for p in self.pozycje)
+
+    @property
+    def czy_odwrotne_obciazenie(self) -> bool:
+        """Usługa z art. 100 ust. 1 pkt 4 (np II): podatek rozlicza usługobiorca, więc
+        na fakturze jest napis „odwrotne obciążenie” (art. 106e ust. 1 pkt 18) i P_18 = 1."""
+        return any(p.stawka_vat == "np II" for p in self.pozycje)
+
+    @property
+    def ostrzezenia_vat_ue(self) -> tuple[str, ...]:
+        """Ostrzeżenia przy stawkach 0 WDT i np II. Program nie składa informacji podsumowującej
+        i nie sprawdza numeru VAT UE w VIES, więc może tylko przypomnieć o tym obowiązku:
+        art. 100 ust. 1 pkt 1 i 4 oraz ust. 3 ustawy o VAT (termin: 25. dzień miesiąca następującego
+        po okresie). Stawka 0% WDT zależy też od rejestracji sprzedawcy jako podatnika VAT UE (art. 42 ust. 1)."""
+        ostrzezenia: list[str] = []
+        if self.czy_wdt:
+            ostrzezenia.append(
+                "faktura z 0 WDT: stawka 0% wymaga, że sprzedawca jest zarejestrowany jako podatnik VAT UE "
+                "i nabywca ma ważny numer VAT UE (art. 42 ust. 1 ustawy o VAT). Program tego nie sprawdza w VIES."
+            )
+        if self.czy_odwrotne_obciazenie:
+            ostrzezenia.append(
+                "faktura z np II (usługa z art. 28b): podatek rozlicza nabywca, a program nie sprawdza rejestracji."
+            )
+        if ostrzezenia:
+            ostrzezenia.append(
+                "informację podsumowującą VAT UE składasz sam (art. 100 ust. 1 pkt 1 i 4 ustawy o VAT), "
+                "do 25. dnia miesiąca następującego po okresie (art. 100 ust. 3)."
+            )
+        return tuple(ostrzezenia)
+
+    def _sprawdz_walute(self) -> None:
+        if not re.fullmatch(r"[A-Z]{3}", self.waluta):
+            raise ValueError(f"Kod waluty {self.waluta!r} nie jest trzyliterowym kodem ISO 4217.")
+        if self.waluta == "PLN":
+            if self.kurs is not None or self.kurs_pit is not None:
+                raise ValueError("Faktura w PLN nie ma kursów NBP.")
+            return
+        if self.kurs is None or self.kurs_pit is None:
+            raise ValueError(
+                f"Faktura w walucie {self.waluta} wymaga dwóch kursów NBP: do VAT "
+                "(art. 31a ustawy o VAT) i do KPiR (art. 11a ustawy o PIT)."
+            )
+        for kurs in (self.kurs, self.kurs_pit):
+            if kurs.waluta != self.waluta:
+                raise ValueError(
+                    f"Kurs dotyczy waluty {kurs.waluta}, a faktura jest w {self.waluta}."
+                )
+        # Kurs VAT: tabela z ostatniego dnia roboczego przed dniem powstania
+        # obowiązku podatkowego albo wystawienia faktury (art. 31a ust. 1 i 2).
+        # WDT ma własną regułę obowiązku (art. 20 ust. 1), więc faktura z WDT
+        # musi być jednorodna: samą WDT albo bez niej.
+        wdt = self.czy_wdt
+        if wdt and any(p.stawka_vat != "0 WDT" for p in self.pozycje):
+            raise ValueError(
+                "Faktura z WDT (stawka 0 WDT) nie może mieć innych stawek w tej samej "
+                "fakturze: obowiązek WDT (art. 20 ust. 1 ustawy o VAT) liczy się inaczej "
+                "niż dla pozostałych czynności, a kurs jest jeden."
+            )
+        oczekiwany_vat = dzien_kursu_vat(
+            self.data_sprzedazy,
+            self.data_wystawienia,
+            usluga_budowlana=self.usluga_budowlana,
+            wdt=wdt,
+        )
+        if self.kurs.data_publikacji != oczekiwany_vat:
+            raise ValueError(
+                f"Kurs VAT musi pochodzić z tabeli NBP z dnia {oczekiwany_vat.isoformat()} "
+                "(ostatni dzień roboczy przed dniem powstania obowiązku podatkowego albo "
+                "wystawienia faktury, art. 31a ust. 1 i 2 ustawy o VAT), a podano tabelę "
+                f"z dnia {self.kurs.data_publikacji.isoformat()}."
+            )
+        # Kurs KPiR: tabela z ostatniego dnia roboczego przed dniem uzyskania
+        # przychodu (art. 11a ust. 1 ustawy o PIT).
+        oczekiwany_pit = dzien_kursu_pit(self.data_sprzedazy, self.data_wystawienia)
+        if self.kurs_pit.data_publikacji != oczekiwany_pit:
+            raise ValueError(
+                f"Kurs KPiR musi pochodzić z tabeli NBP z dnia {oczekiwany_pit.isoformat()} "
+                "(ostatni dzień roboczy przed dniem uzyskania przychodu, art. 11a ust. 1 "
+                f"ustawy o PIT), a podano tabelę z dnia {self.kurs_pit.data_publikacji.isoformat()}."
+            )
+        if self.korekta is not None:
+            raise ValueError("Korekta faktury w walucie obcej nie jest jeszcze obsługiwana.")
+        if self.tryb_vat != "vat":
+            raise ValueError("Faktura w walucie obcej wymaga trybu VAT, nie zwolnienia z art. 113.")
+        zle = sorted({p.stawka_vat for p in self.pozycje if p.stawka_vat not in STAWKI_ZAGRANICZNE})
+        if zle:
+            raise ValueError(
+                f"Faktura w walucie obcej przyjmuje tylko stawki {list(STAWKI_ZAGRANICZNE)}, "
+                f"a podano {zle}. Stawki z podatkiem w walucie obcej nie są obsługiwane."
+            )
+        if any(p.zalacznik_15 for p in self.pozycje):
+            raise ValueError(
+                "Załącznik nr 15 w fakturze w walucie obcej nie jest obsługiwany "
+                "(próg MPP liczy się w złotych)."
+            )
+
+    def _sprawdz_nabywce_wzgledem_stawek(self) -> None:
+        stawki = {p.stawka_vat for p in self.pozycje}
+        nabywca = self.nabywca
+        if "0 WDT" in stawki and nabywca.rodzaj_id != "vat_ue":
+            raise ValueError(
+                "WDT (stawka 0 WDT, art. 42 ustawy o VAT) wymaga nabywcy z numerem VAT UE."
+            )
+        if "0 EX" in stawki and (
+            nabywca.kod_kraju in KRAJE_UE or nabywca.rodzaj_id != "nr_id"
+        ):
+            raise ValueError(
+                "Eksport (stawka 0 EX, art. 41 ust. 4 ustawy o VAT) wymaga nabywcy spoza UE "
+                "z identyfikatorem podatkowym (NrID)."
+            )
+        if {"np I", "np II"} & stawki and nabywca.kod_kraju == "PL":
+            raise ValueError("Stawki np I i np II dotyczą nabywcy spoza Polski.")
+        if "np II" in stawki and (nabywca.rodzaj_id != "vat_ue" or nabywca.kod_kraju not in KRAJE_UE):
+            raise ValueError(
+                "Stawka np II (art. 100 ust. 1 pkt 4 ustawy o VAT) dotyczy usług na rzecz "
+                "podatnika z numerem VAT UE z innego państwa członkowskiego. Dla pozostałych "
+                "nabywców zagranicznych właściwa jest np I."
+            )
+
+    def _netto_w_zlotych(self, kurs: KursNbp | None) -> dict[str, Decimal]:
+        netto = {stawka: n for stawka, (n, _vat) in self.sumy_per_stawka().items()}
+        if kurs is None:
+            return netto
+        return {stawka: przelicz_na_pln(n, kurs.kurs) for stawka, n in netto.items()}
+
+    def netto_pln_per_stawka(self) -> dict[str, Decimal]:
+        """Podstawa opodatkowania per stawka w złotych, po kursie VAT. Ten sam
+        wzór liczy rejestr VAT (`rejestr_vat.model`), więc faktura i rejestr
+        nie rozjadą się o grosz."""
+        return self._netto_w_zlotych(self.kurs)
+
+    @property
+    def netto_pln(self) -> Decimal:
+        """Podstawa w złotych po kursie VAT (rejestr sprzedaży)."""
+        return sum(self.netto_pln_per_stawka().values(), Decimal("0.00"))
+
+    def vat_pln_per_stawka(self) -> dict[str, Decimal]:
+        """Podatek per stawka w złotych po kursie VAT. Art. 106e ust. 11 ustawy o VAT:
+        kwoty podatku w walucie obcej wykazuje się w złotych po zasadach przeliczania
+        podstawy. Ten sam wzór liczy rejestr VAT. Dla PLN to kwoty faktury."""
+        vat = {stawka: v for stawka, (_netto, v) in self.sumy_per_stawka().items()}
+        if self.kurs is None:
+            return vat
+        return {stawka: przelicz_na_pln(v, self.kurs.kurs) for stawka, v in vat.items()}
+
+    @property
+    def vat_pln(self) -> Decimal:
+        """Podatek w złotych (suma per stawka); dla PLN równy `vat`."""
+        if self.kurs is None:
+            return self.vat
+        return sum(self.vat_pln_per_stawka().values(), Decimal("0.00"))
+
+    @property
+    def netto_pln_kpir(self) -> Decimal:
+        """Przychód do KPiR w złotych, po kursie KPiR (art. 11a ustawy o PIT)."""
+        return sum(self._netto_w_zlotych(self.kurs_pit).values(), Decimal("0.00"))
 
     @property
     def _sumy(self) -> Sumy:

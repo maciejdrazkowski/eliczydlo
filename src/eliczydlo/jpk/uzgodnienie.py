@@ -55,6 +55,11 @@ def _dec(wartosc: object) -> Decimal:
     return wartosc if isinstance(wartosc, Decimal) else Decimal(str(wartosc))
 
 
+#: Kolumny sprzedaży z rejestru, które składają się na P_37 (JPK_V7M): K_11 zawiera np II,
+#: a K_12 jest jego częścią, więc K_12 celowo nie wchodzi do podstawy.
+_KOLUMNY_PODSTAWY = ("k_10", "k_11", "k_13", "k_15", "k_17", "k_19", "k_21", "k_22")
+
+
 def uzgodnij(conn: sqlite3.Connection, okres: str) -> RaportUzgodnienia:
     conn.row_factory = sqlite3.Row
 
@@ -65,20 +70,25 @@ def uzgodnij(conn: sqlite3.Connection, okres: str) -> RaportUzgodnienia:
     ).fetchall()
     suma_kpir = sum((_dec(w["kol9_wartosc_sprzedanych_towarow"]) for w in wpisy_kpir), Decimal("0"))
 
-    faktury_w_rejestrze = {
-        r["faktura_sprzedazy_id"]: _dec(r["k_10"]) + _dec(r["k_13"]) + _dec(r["k_15"])
-        + _dec(r["k_17"]) + _dec(r["k_19"])
-        for r in conn.execute(
-            "SELECT faktura_sprzedazy_id, k_10, k_13, k_15, k_17, k_19 "
-            "FROM rejestr_vat_sprzedaz WHERE okres = ?",
-            (okres,),
-        ).fetchall()
-    }
-    suma_jpk = sum(faktury_w_rejestrze.values(), Decimal("0"))
+    faktury_w_rejestrze: dict[int, tuple[Decimal, str, Decimal]] = {}
+    for r in conn.execute(
+        "SELECT r.faktura_sprzedazy_id, r.k_10, r.k_11, r.k_13, r.k_15, r.k_17, r.k_19, "
+        "r.k_21, r.k_22, f.waluta, f.netto_pln_kpir "
+        "FROM rejestr_vat_sprzedaz AS r "
+        "JOIN faktura_sprzedazy AS f ON f.id = r.faktura_sprzedazy_id "
+        "WHERE r.okres = ?",
+        (okres,),
+    ).fetchall():
+        podstawa = sum((_dec(r[k]) for k in _KOLUMNY_PODSTAWY), Decimal("0"))
+        faktury_w_rejestrze[r["faktura_sprzedazy_id"]] = (
+            podstawa, r["waluta"], _dec(r["netto_pln_kpir"]),
+        )
+    suma_jpk = sum((p for p, _, _ in faktury_w_rejestrze.values()), Decimal("0"))
 
     wyjasnienia: list[str] = []
     suma_wyjasniona = Decimal("0")
     faktury_dopasowane: set[int] = set()
+    kpir_na_fakture: dict[int, Decimal] = {}
 
     for w in wpisy_kpir:
         kwota = _dec(w["kol9_wartosc_sprzedanych_towarow"])
@@ -98,14 +108,35 @@ def uzgodnij(conn: sqlite3.Connection, okres: str) -> RaportUzgodnienia:
                 f"{faktura_id} — BRAK w rejestrze VAT za ten okres (zasil: rejestr_vat.zasilanie_sprzedaz)."
             )
             continue
+        kpir_na_fakture[faktura_id] = kpir_na_fakture.get(faktura_id, Decimal("0")) + kwota
         faktury_dopasowane.add(faktura_id)
 
-    for faktura_id, kwota in faktury_w_rejestrze.items():
+    for faktura_id, (podstawa, waluta, pit) in faktury_w_rejestrze.items():
         if faktura_id not in faktury_dopasowane:
             wyjasnienia.append(
-                f"rejestr_vat_sprzedaz faktura_sprzedazy_id={faktura_id}: {kwota} zł — "
+                f"rejestr_vat_sprzedaz faktura_sprzedazy_id={faktura_id}: {podstawa} zł — "
                 "BRAK odpowiadającego wpisu KPIR (kol.9) za ten okres."
             )
+            continue
+        if waluta == "PLN":
+            continue
+        # Faktura w walucie obcej: KPiR liczy przychód po kursie PIT (art. 11a ust. 1 ustawy
+        # o PIT), rejestr po kursie VAT (art. 31a ust. 1 i 2 ustawy o VAT). Różnica to skutek
+        # dwóch kursów, ale tylko wtedy, gdy KPiR ma kwotę z kursu PIT zapisanego na fakturze.
+        # Inna kwota w KPiR to błąd zapisu i zostaje niewyjaśniona.
+        kpir = kpir_na_fakture[faktura_id]
+        if kpir != pit:
+            wyjasnienia.append(
+                f"faktura_sprzedazy_id={faktura_id} w walucie {waluta}: KPiR {kpir} zł nie zgadza "
+                f"się z kursem PIT z faktury ({pit} zł) — różnica NIEWYJAŚNIONA."
+            )
+            continue
+        roznica_kursowa = kpir - podstawa
+        suma_wyjasniona += roznica_kursowa
+        wyjasnienia.append(
+            f"faktura_sprzedazy_id={faktura_id} w walucie {waluta}: KPiR {kpir} zł (kurs PIT), "
+            f"JPK {podstawa} zł (kurs VAT), różnica kursowa {roznica_kursowa} zł."
+        )
 
     roznica = suma_kpir - suma_jpk
     roznica_niewyjasniona = roznica - suma_wyjasniona

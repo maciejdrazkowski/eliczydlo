@@ -46,11 +46,12 @@ from fastapi import APIRouter, Depends, Form, HTTPException, Query, Request
 from fastapi.responses import Response
 from markupsafe import Markup
 
-from eliczydlo.bledy import (
-    BladFormularzaFakturyError,
-    KolejkaError,
+from eliczydlo.bledy import BladFormularzaFakturyError, KolejkaError
+from eliczydlo.faktury.model import (
+    STAWKI_DOPUSZCZONE,
+    dzien_powstania_kursu_pit,
+    dzien_powstania_kursu_vat,
 )
-from eliczydlo.faktury.model import STAWKI_DOPUSZCZONE
 from eliczydlo.klienci import polecenia
 from eliczydlo.rejestr_vat.model import OPISY_GTU
 from eliczydlo.uslugi import kolejka
@@ -77,6 +78,7 @@ from eliczydlo.web.komponenty import (
     zakladki_miesiecy,
 )
 from eliczydlo.web.formularz_faktury import (
+    ETYKIETY_RODZAJOW_ID,
 
     ETYKIETY_STAWEK,
     ETYKIETY_TRYBOW,
@@ -235,6 +237,72 @@ def zapytaj_ksef(request: Request, proba_id: int, token_operacji: str = Form("")
     return fragment_zadania(request, zadanie)
 
 
+@router.post("/faktury-sprzedaz/kurs-nbp")
+def pobierz_kurs_nbp(
+    request: Request,
+    token_kurs_nbp: str = Form(""),
+    rodzaj: str = Form(""),
+    waluta: str = Form(""),
+    data_wystawienia: str = Form(""),
+    data_sprzedazy: str = Form(""),
+    usluga_budowlana: str = Form("nie"),
+    poz_stawka_vat: list[str] = Form([]),
+) -> Response:
+    """Kurs NBP do kursu VAT albo KPiR: ZLECENIE workerowi (strona nie ma sieci).
+    Dzień szukania wyznacza domena, tak samo jak w oknie: `dzien_powstania_kursu_vat`
+    dla VAT (art. 31a ust. 1 i 2 ustawy o VAT) i `dzien_powstania_kursu_pit` dla KPiR
+    (art. 11a ust. 1 ustawy o PIT). Usługa budowlana przesuwa obowiązek na datę
+    wystawienia, a WDT (stawka 0 WDT na pozycji) ma własną regułę z art. 20 ust. 1.
+    Wynik to propozycja do RĘCZNEGO przepisania w polach kursu: trasa nie dotyka pól
+    formularza."""
+    token = operacje.sprawdz_token(token_kurs_nbp)
+    kod = waluta.strip().upper()
+    if not kod or kod == "PLN":
+        return fragment_zadania(
+            request, None, blad="Faktura w PLN nie ma kursu NBP. Podaj walutę, np. EUR.", status=400
+        )
+    if rodzaj not in ("vat", "pit"):
+        return fragment_zadania(request, None, blad="Nieznany rodzaj kursu.", status=400)
+    try:
+        wystawienie = date.fromisoformat(data_wystawienia.strip())
+        sprzedaz = date.fromisoformat(data_sprzedazy.strip())
+    except ValueError:
+        return fragment_zadania(
+            request,
+            None,
+            blad="Podaj datę wystawienia i datę sprzedaży, żeby wyznaczyć dzień kursu.",
+            status=400,
+        )
+    if usluga_budowlana not in ("tak", "nie"):
+        return fragment_zadania(
+            request, None, blad="Pole „usługa budowlana” ma wartość tak albo nie.", status=400
+        )
+    if rodzaj == "vat":
+        dzien = dzien_powstania_kursu_vat(
+            sprzedaz,
+            wystawienie,
+            usluga_budowlana=usluga_budowlana == "tak",
+            wdt="0 WDT" in poz_stawka_vat,
+        )
+    else:
+        dzien = dzien_powstania_kursu_pit(sprzedaz, wystawienie)
+    with otworz(request, EKRAN) as kon:
+        try:
+            zadanie = kolejka.zlec(
+                kon.conn,
+                token,
+                "kurs_nbp_pobierz",
+                {"waluta": kod, "na_dzien": dzien.isoformat()},
+                kontekst=kon.kontekst(
+                    f"strona: pobranie kursu NBP ({rodzaj}) dla {kod} z dnia {dzien.isoformat()}"
+                ),
+            )
+        except KolejkaError as blad:
+            status = 409 if blad.kod == "kolejka.konflikt_tokenu" else 400
+            return fragment_zadania(request, None, blad=str(blad), status=status)
+    return fragment_zadania(request, zadanie)
+
+
 @router.post("/faktury-sprzedaz/proby/{proba_id}/zapisz")
 def zapisz_stan_recznie(
     request: Request,
@@ -329,11 +397,13 @@ def _ctx_kreatora(
         "wiersze": uzupelnione,
         "stawki": _stawki_widoku(),
         "tryby_vat": [{"wartosc": t, "etykieta": ETYKIETY_TRYBOW.get(t, t)} for t in TRYBY_VAT],
+        "rodzaje_id": [{"wartosc": r, "etykieta": e} for r, e in ETYKIETY_RODZAJOW_ID.items()],
         "kontrahenci": [{"nip": k.nip, "nazwa": k.nazwa or ""} for k in kontrahenci],
         "tor_ksiegi": dostepny(TOR_KSIEGI_HANDLOWE, kon.cfg),
         "baner_wznowienia": baner_wznowienia,
         "blad": blad,
         "token_nip": operacje.nowy_token(),
+        "token_kurs_nbp": operacje.nowy_token(),
     }
 
 
@@ -358,6 +428,15 @@ def _pola_startowe(kon: Any) -> dict[str, str]:
         "usluga_budowlana": "nie",
         "sprzedawca_adres_l1": "",
         "sprzedawca_adres_l2": "",
+        "waluta": "PLN",
+        "nabywca_kod_kraju": "PL",
+        "nabywca_rodzaj_id": "nip",
+        "kurs_vat": "",
+        "tabela_vat": "",
+        "data_publikacji_vat": "",
+        "kurs_pit": "",
+        "tabela_pit": "",
+        "data_publikacji_pit": "",
     }
 
 

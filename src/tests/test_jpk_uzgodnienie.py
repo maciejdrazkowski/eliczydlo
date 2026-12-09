@@ -38,6 +38,7 @@ def _zaksieguj_przychod_z_faktury(conn: sqlite3.Connection, faktura_id: int, kwo
         rok=2026,
         miesiac=_OKRES,
         data_zdarzenia=date.fromisoformat(faktura["data_wystawienia"]),
+        kraj_kontrahenta=faktura["nabywca_kod_kraju"],
         nip_kontrahenta=faktura["nabywca_nip"],
         nazwa_kontrahenta=faktura["nabywca_nazwa"],
         opis=f"Faktura {faktura['numer']}",
@@ -46,6 +47,43 @@ def _zaksieguj_przychod_z_faktury(conn: sqlite3.Connection, faktura_id: int, kwo
         nr_ksef=faktura["nr_ksef"],
         zrodlo_id=faktura_id,
     )
+
+
+def _wdt_w_eur(conn: sqlite3.Connection, *, kwota_kpir: str, netto_pln_kpir: str) -> int:
+    """WDT 1000 EUR: rejestr liczy podstawę po kursie VAT 4,2500 (4250,00 zł), KPiR po kursie PIT
+    4,2600 (4260,00 zł) zapisanym na fakturze w `netto_pln_kpir`."""
+    faktura_id = _dodaj_fakture_sprzedazy(
+        conn, data="2026-10-05", pozycje=(("0 WDT", "1000.00", "0.00"),)
+    )
+    conn.execute(
+        "UPDATE faktura_sprzedazy SET waluta = 'EUR', kurs_nbp = '4.2500', netto_pln_kpir = ?, "
+        "nabywca_kod_kraju = 'DE', nabywca_rodzaj_id = 'vat_ue' WHERE id = ?",
+        (netto_pln_kpir, faktura_id),
+    )
+    conn.commit()
+    rv.zasilanie_sprzedaz(conn, faktura_id)
+    _zaksieguj_przychod_z_faktury(conn, faktura_id, kwota_kpir)
+    return faktura_id
+
+
+def test_wdt_w_eur_roznica_kursowa_wyjasniona_gdy_kpir_zgodny_z_kursem_pit(conn):
+    _wdt_w_eur(conn, kwota_kpir="4260.00", netto_pln_kpir="4260.00")
+
+    raport = uzgodnienie.uzgodnij(conn, _OKRES)
+    assert raport.suma_kpir_kol9 == Decimal("4260.00")
+    assert raport.suma_jpk_netto_sprzedaz == Decimal("4250.00")
+    assert raport.roznica_niewyjasniona == Decimal("0")
+    assert raport.zgodne is True
+    assert any("różnica kursowa 10.00" in linia for linia in raport.wyjasnienia)
+
+
+def test_wdt_w_eur_kwota_kpir_spoza_kursu_pit_zostaje_niewyjasniona(conn):
+    # KPiR 4000,00 przy kursie PIT z faktury 4260,00: to błąd zapisu, nie różnica kursowa.
+    _wdt_w_eur(conn, kwota_kpir="4000.00", netto_pln_kpir="4260.00")
+
+    raport = uzgodnienie.uzgodnij(conn, _OKRES)
+    assert raport.zgodne is False
+    assert raport.roznica_niewyjasniona == Decimal("-250.00")
 
 
 def test_zgodne_gdy_kpir_i_jpk_sie_pokrywaja(conn):

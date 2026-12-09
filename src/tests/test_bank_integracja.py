@@ -31,6 +31,14 @@ FAKTURY_W_FIXTURE = (
 
 
 def _dodaj_wszystkie_faktury(conn: sqlite3.Connection) -> dict[str, int]:
+    # Rachunek własny z pliku MT940 (`:25:`) w kartotece, w walucie wyciągu
+    # (`:60F:C260901PLN`). Bez waluty rachunku program nie dopasowuje pozycji.
+    conn.execute(
+        "INSERT INTO rachunek_bankowy (wlasciciel_typ, wlasciciel_nip, wlasciciel_nazwa, "
+        "iban, nazwa_banku, waluta, zrodlo, aktywny, domyslny) "
+        "VALUES ('wlasny', NULL, 'Firma Testowa', 'PL61109010140000071219812874', NULL, 'PLN', "
+        "'recznie', 1, 0)"
+    )
     # Rozbicie brutto na jedną pozycję ze stawką 23%, tak żeby netto+vat
     # dały z powrotem dokładnie tę samą kwotę brutto co w fixture (netto =
     # brutto/1.23 zaokrąglone do grosza, vat = reszta do brutto).

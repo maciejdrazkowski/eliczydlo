@@ -601,6 +601,7 @@ def zaksieguj_przychod(
     rok: int,
     miesiac: str,
     data_zdarzenia: date,
+    kraj_kontrahenta: str,
     nip_kontrahenta: str,
     nazwa_kontrahenta: str,
     opis: str,
@@ -619,7 +620,10 @@ def zaksieguj_przychod(
     ZABLOKOWANE (wyjątek, żaden wiersz nie powstaje). Potwierdzenie jest
     odnotowywane w dzienniku zdarzeń.
     """
-    stop_9a.sprawdz(nip_kontrahenta, nip_pracodawcow, potwierdzono=potwierdzono_9a)
+    # Art. 9a dotyczy kontrahentów krajowych (NIP). Numer VAT UE albo inny identyfikator
+    # zagranicznego kontrahenta nie jest NIP-em, więc nie wolno go porównywać z NIP-ami.
+    if kraj_kontrahenta == "PL":
+        stop_9a.sprawdz(nip_kontrahenta, nip_pracodawcow, potwierdzono=potwierdzono_9a)
 
     # Remanent, otwartość miesiąca i kolejne Lp. czytają stan bazy — muszą
     # dzielić transakcję z zapisem, inaczej równoległy pisarz zamknie miesiąc
@@ -634,7 +638,9 @@ def zaksieguj_przychod(
         kol11 = kol9 + kol10
         kolumny.waliduj_razem_przychod(kol9, kol10, kol11)
 
-        kol5 = f"PL{nip_kontrahenta}"
+        # Kol. 5: kod kraju ISO i identyfikator bez prefiksu (dla PL: "PL" + NIP). JPK_PKPiR
+        # rozbija te dwa znaki na K_4A (kod kraju) i K_4B (numer).
+        kol5 = f"{kraj_kontrahenta}{nip_kontrahenta}"
         kolumny.waliduj_regule_5_do_7(kol5, None, None)
 
         lp = _nastepny_lp(conn, rok)

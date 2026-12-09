@@ -124,11 +124,17 @@ def _podmiot(element: etree._Element, nip_opcjonalny: bool = False) -> Podmiot:
     Sprzedawca zawsze musi mieć NIP."""
     dane_id = _wymagany(element.find("f:DaneIdentyfikacyjne", _NS), "DaneIdentyfikacyjne")
     adres = _wymagany(element.find("f:Adres", _NS), "Adres")
-    nip = (
-        ""
-        if nip_opcjonalny and dane_id.find("f:NIP", _NS) is None
-        else _tekst(dane_id, "f:NIP")
-    )
+    if nip_opcjonalny and dane_id.find("f:NIP", _NS) is None:
+        # Nabywca bez NIP: krajowy (BrakID) dostaje pusty NIP. Nabywca spoza Polski odmawia
+        # z powodem: XML nie niesie waluty ani kursów, więc PDF byłby fałszywy, a nie tylko niepełny.
+        if _tekst(adres, "f:KodKraju") != "PL":
+            raise ValueError(
+                "XML FA(3): nabywca zagraniczny bez NIP (numer VAT UE albo NrID). Odtworzenie PDF "
+                "takiej faktury nie jest obsługiwane."
+            )
+        nip = ""
+    else:
+        nip = _tekst(dane_id, "f:NIP")
     return Podmiot(
         nip=nip,
         nazwa=_tekst(dane_id, "f:Nazwa"),

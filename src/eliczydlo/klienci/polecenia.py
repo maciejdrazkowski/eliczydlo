@@ -485,6 +485,9 @@ def wystaw_fakture(
             tp=tp,
             http=http,
         )
+    # Księgi handlowe (spółka) księgują kwoty jak złote: dekret i rozrachunek
+    # wzięłyby kwotę w walucie za złotówki. Odmowa przed numerem i wysyłką.
+    uslugi_ksiegi_dokumenty.sprawdz_walute_ksiegowa(zbuduj_dane("PROBA").waluta)
     return uslugi_ksiegi_dokumenty.wystaw_zadekretuj_i_zasil_rejestr(
         cfg,
         conn,
@@ -517,6 +520,22 @@ _POLA_NAGLOWKA_FAKTURY = frozenset(
         "nabywca_adres_l2",
         "tryb_vat",
         "usluga_budowlana",
+    }
+)
+#: Pola walutowe (faktura w walucie obcej, art. 31a VAT i art. 11a PIT). Brak
+#: wpisu znaczy fakturę krajową w PLN, nabywcę z Polski z NIP — to jest jedyna
+#: wartość domyślna tej warstwy, a kurs bez wszystkich trzech pól jest odmową.
+_POLA_WALUTOWE_FAKTURY = frozenset(
+    {
+        "waluta",
+        "nabywca_kod_kraju",
+        "nabywca_rodzaj_id",
+        "kurs_vat",
+        "tabela_vat",
+        "data_publikacji_vat",
+        "kurs_pit",
+        "tabela_pit",
+        "data_publikacji_pit",
     }
 )
 _POLA_POZYCJI_FAKTURY = frozenset({"nazwa", "ilosc", "jm", "cena_netto", "stawka_vat", "zalacznik_15"})
@@ -560,12 +579,15 @@ def _przygotuj_dane_z_formularza(
     ten adapter tylko układa jej argumenty. Nieznane albo
     brakujące pole to odmowa (`BladFormularzaFakturyError`), nie wartość
     domyślna (reguła 5)."""
-    nieznane = sorted(set(pola) - _POLA_NAGLOWKA_FAKTURY)
+    nieznane = sorted(set(pola) - _POLA_NAGLOWKA_FAKTURY - _POLA_WALUTOWE_FAKTURY)
     if nieznane:
         raise BladFormularzaFakturyError(
             "faktura", f"nieznane pola nagłówka: {', '.join(nieznane)}."
         )
-    brak = sorted(pole for pole in _POLA_NAGLOWKA_FAKTURY - {"usluga_budowlana"} if pole not in pola)
+    # Waluta, kod kraju i rodzaj identyfikatora nabywcy są wymagane jawnie: brak to
+    # odmowa, a nie faktura krajowa w PLN (reguła 5). Kursy są opcjonalne (patrz niżej).
+    wymagane = (_POLA_NAGLOWKA_FAKTURY | {"waluta", "nabywca_kod_kraju", "nabywca_rodzaj_id"}) - {"usluga_budowlana"}
+    brak = sorted(pole for pole in wymagane if pole not in pola)
     if brak:
         raise BladFormularzaFakturyError(
             "faktura", f"brakuje pól nagłówka: {', '.join(brak)}."
@@ -590,10 +612,25 @@ def _przygotuj_dane_z_formularza(
             tryb_vat=str(pola["tryb_vat"]),
             usluga_budowlana=bool(pola.get("usluga_budowlana", False)),
             termin_platnosci=termin,
+            waluta=str(pola["waluta"]),
+            nabywca_kod_kraju=str(pola["nabywca_kod_kraju"]),
+            nabywca_rodzaj_id=str(pola["nabywca_rodzaj_id"]),
+            kurs_vat=_napis_opcjonalny(pola.get("kurs_vat")),
+            tabela_vat=_napis_opcjonalny(pola.get("tabela_vat")),
+            data_publikacji_vat=_napis_opcjonalny(pola.get("data_publikacji_vat")),
+            kurs_pit=_napis_opcjonalny(pola.get("kurs_pit")),
+            tabela_pit=_napis_opcjonalny(pola.get("tabela_pit")),
+            data_publikacji_pit=_napis_opcjonalny(pola.get("data_publikacji_pit")),
         ),
         pozycje_faktury,
     )
     return zbuduj_dane, pozycje_faktury
+
+
+def _napis_opcjonalny(wartosc: Any) -> str | None:
+    """Pole opcjonalne z napisów: `None` albo napis (liczby z JSON-u też
+    przechodzą przez `str`, a odczyt kwoty robi `formularze_faktury`)."""
+    return None if wartosc is None else str(wartosc)
 
 
 def wystaw_fakture_z_formularza(

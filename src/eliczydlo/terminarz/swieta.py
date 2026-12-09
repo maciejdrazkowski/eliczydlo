@@ -72,3 +72,16 @@ def swieta_ustawowe(rok: int) -> frozenset[date]:
     if rok >= 2025:
         swieta.append(date(rok, 12, 24))
     return frozenset(swieta)
+
+
+def ostatni_dzien_roboczy_przed(dzien: date) -> date:
+    """Ostatni dzień roboczy poprzedzający `dzien` (sam `dzien` się nie liczy):
+    pomija soboty, niedziele i dni ustawowo wolne od pracy, także te z
+    poprzedniego roku. Tak liczy art. 31a ust. 1 i 2 ustawy o VAT (kurs NBP
+    z ostatniego dnia roboczego poprzedzającego dzień powstania obowiązku
+    podatkowego albo wystawienia faktury) oraz art. 11a ust. 1 ustawy o PIT
+    (dzień roboczy przed dniem uzyskania przychodu)."""
+    kandydat = dzien - timedelta(days=1)
+    while kandydat.weekday() >= 5 or kandydat in swieta_ustawowe(kandydat.year):
+        kandydat -= timedelta(days=1)
+    return kandydat
