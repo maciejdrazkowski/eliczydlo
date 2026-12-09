@@ -9127,6 +9127,48 @@ def _polecenie_place_stopa_lista(args: argparse.Namespace) -> int:
     return 0
 
 
+def _polecenie_place_lista_spis(args: argparse.Namespace) -> int:
+    """`place lista spis` — listy płac, od najnowszej; czysty odczyt."""
+    from eliczydlo.uslugi import place as uslugi_place
+
+    _cfg, conn = _otworz_baze(args)
+    try:
+        listy = uslugi_place.lista_list_plac(conn)
+    finally:
+        conn.close()
+    if not listy:
+        print("Brak list płac w kartotece.")
+        return 0
+    for l in listy:
+        print(
+            f"#{l.id}  {l.miesiac_naleznosci}  wypłata {l.data_wyplaty.isoformat()}"
+            f"  {l.status}"
+            + (f"  nr {l.numer}" if l.numer else "")
+        )
+    return 0
+
+
+def _polecenie_place_lista_pozycje(args: argparse.Namespace) -> int:
+    """`place lista pozycje` — kwoty pozycji jednej listy; czysty odczyt."""
+    from eliczydlo.uslugi import place as uslugi_place
+
+    _cfg, conn = _otworz_baze(args)
+    try:
+        pozycje = uslugi_place.pozycje_listy_plac(conn, args.lista)
+    finally:
+        conn.close()
+    if not pozycje:
+        print(f"Lista nr {args.lista} nie ma pozycji.")
+        return 0
+    for p in pozycje:
+        print(
+            f"#{p.id}  umowa {p.umowa_id}  brutto {p.brutto}"
+            f"  netto {p.netto}  zaliczka {p.zaliczka}"
+            f"  koszt pracodawcy {p.koszt_pracodawcy}"
+        )
+    return 0
+
+
 def _polecenie_place_umowa_skoryguj(args: argparse.Namespace) -> int:
     """`place umowa skoryguj` — zmiana pól umowy. Odmowa, gdy zmiana dotyka okresu rozliczonego w DRA."""
     from eliczydlo.uslugi import place as uslugi_place
@@ -13131,6 +13173,11 @@ def _uruchom(argv: list[str] | None = None) -> int:
         "wydruk", help="wydruk listy z kwotami zapisanymi w bazie"
     )
     place_lista_wydruk.add_argument("--lista", type=int, required=True)
+    place_lista_sub.add_parser("spis", help="listy płac, od najnowszej")
+    place_lista_pozycje = place_lista_sub.add_parser(
+        "pozycje", help="kwoty pozycji jednej listy"
+    )
+    place_lista_pozycje.add_argument("--lista", type=int, required=True)
 
     # --- pit37 ---
     from eliczydlo.podatki import pit37 as podatki_pit37
@@ -14034,6 +14081,10 @@ def _uruchom(argv: list[str] | None = None) -> int:
                 return _polecenie_place_lista_zatwierdz(args)
             if args.place_lista_polecenie == "wydruk":
                 return _polecenie_place_lista_wydruk(args)
+            if args.place_lista_polecenie == "spis":
+                return _polecenie_place_lista_spis(args)
+            if args.place_lista_polecenie == "pozycje":
+                return _polecenie_place_lista_pozycje(args)
     if args.polecenie == "pit37" and args.pit37_polecenie is not None:
         # Dochody osoby fizycznej spoza firmy — spółka dostaje odmowę
         # przed otwarciem bazy, jak grupa `podatki`.
