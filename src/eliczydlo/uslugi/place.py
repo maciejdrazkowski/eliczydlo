@@ -1609,7 +1609,8 @@ def zaplac_skladki_platnika(
       (art. 22 ust. 6bb ustawy o PIT, zdanie pierwsze);
     - w miesiącu wpłaty, gdy do terminu nic nie wpłacono, a wpłaty po terminie domykają
       całe należne (art. 22 ust. 6bb zdanie drugie w zw. z art. 23 ust. 1 pkt 55a: składka
-      zapłacona po terminie nie jest już nieopłacona, więc jest kosztem w dniu zapłaty).
+      zapłacona po terminie nie jest już nieopłacona). Że koszt wchodzi w dniu zapłaty, to
+      wykładnia (art. 22 ust. 5c: „w dacie ich poniesienia”), a nie dosłowne brzmienie przepisu.
     Częściowa zapłata nie daje wpisu: program nie wie, która część składek jest opłacona.
 
     Odmowy przed jakimkolwiek zapisem: zły okres, zła data, kwota niedodatnia, zamknięty

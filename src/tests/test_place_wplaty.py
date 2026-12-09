@@ -22,8 +22,8 @@ t.j. Dz.U. 2026 poz. 554 ustawa o CIT):
   ust. 1 pkt 37 oraz art. 22 ust. 6bb, do składek na Fundusz Pracy, Fundusz
   Solidarnościowy oraz Fundusz Gwarantowanych Świadczeń Pracowniczych.” Pkt 55a
   wyłącza z kosztów wyłącznie składki „nieopłacone” do ZUS, więc składka zapłacona po
-  terminie przestaje być nieopłacona i jest kosztem w dniu zapłaty (decyzja właściciela
-  z 09.12.2026, art. 22 ust. 6 w zw. z ust. 5c: koszt w dacie poniesienia).
+  terminie przestaje być nieopłacona. Dzień zapłaty jako dzień poniesienia (art. 22 ust. 5c
+  w zw. z ust. 6) to wykładnia przyjęta decyzją właściciela z 09.12.2026, nie dosłowna norma.
 - art. 15 ust. 4h i art. 16 ust. 1 pkt 57a oraz ust. 7d CIT (t.j. Dz.U. 2026 poz. 554):
   te same zasady dla spółki; nkup z końca miesiąca należności odwraca się w dniu zapłaty,
   która domyka należne po terminie.
