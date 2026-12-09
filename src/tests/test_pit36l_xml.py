@@ -63,6 +63,7 @@ def _dane(rok: int, **nadpisz: Decimal) -> DaneRoczneP36L:
         skladka_zdrowotna_roczna=_D("3000.00"),
         skladka_zdrowotna_zaplacona_w_roku=_D("2450.00"),
         odliczenie_skladki_zdrowotnej=_D("2450.00"),
+        dochod_po_odliczeniu=_D("47549.50"),
         podstawa_przed_strata=_D("47550"),
         strata_odliczona=_D("0"),
         podstawa_opodatkowania=_D("47550"),

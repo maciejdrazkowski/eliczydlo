@@ -174,3 +174,61 @@ def test_inny_rodzaj_ulgi_nie_podlega_limitowi_szesciu_miesiecy(tmp_path, conn):
     )
     assert ulga_id > 0
     assert ub.ulgi_okresu(conn, oid)[0].rodzaj == "maly_zus_plus"
+
+
+# --- zbieg_tytulow_w_roku: granice roku i stanu właściciela (kontrola LOW) -----
+
+
+def _wlasciciel_z_okresem(conn, *, od: date, do: date | None, kod: str = "05 10 00", aktywny: bool = True) -> None:
+    uid = ub.zapisz_ubezpieczonego(
+        conn, imie="Jan", nazwisko="Testowy", pesel="90010100016", rola="wlasciciel"
+    )
+    ub.zapisz_okres(
+        conn,
+        ubezpieczony_id=uid,
+        kod_tytulu=kod,
+        obowiazuje_od=od,
+        obowiazuje_do=do,
+        podstawa_zdrowotnej="dochod",
+        podstawa_deklarowana=None,
+        zakres_skladek=("zdrowotne",),
+    )
+    if not aktywny:
+        conn.execute("UPDATE ubezpieczony SET aktywny = 0 WHERE id = ?", (uid,))
+
+
+@pytest.mark.parametrize(
+    ("od", "do", "oczekiwane"),
+    [
+        # Okres kończy się 31.12 roku poprzedniego: nie przecina 2026.
+        (date(2025, 1, 1), date(2025, 12, 31), False),
+        # Okres zaczyna się 1.01 roku następnego: nie przecina 2026.
+        (date(2027, 1, 1), None, False),
+        # Okres pełnego roku 2026: przecina.
+        (date(2026, 1, 1), date(2026, 12, 31), True),
+        # Okres obowiązujący od 31.12 2026 (jeden dzień roku): przecina.
+        (date(2026, 12, 31), None, True),
+        # Okres obowiązujący do 1.01 2026 (jeden dzień roku): przecina.
+        (date(2025, 6, 1), date(2026, 1, 1), True),
+        # Okres obowiązuje bezterminowo od 2025: przecina.
+        (date(2025, 6, 1), None, True),
+    ],
+)
+def test_zbieg_w_roku_granice_okresu(conn, od: date, do: date | None, oczekiwane: bool):
+    """Okres przecina rok, gdy zaczyna się do 31.12 tego roku i kończy się od
+    1.01 tego roku (albo jest bezterminowy). Ręcznie: 2026-01-01 .. 2026-12-31."""
+    _wlasciciel_z_okresem(conn, od=od, do=do)
+
+    assert ub.zbieg_tytulow_w_roku(conn, 2026) is oczekiwane
+
+
+def test_zbieg_bez_wlasciciela_albo_przy_nieaktywnym_nie_przecina(conn):
+    """Okres 05 10 należy do właściciela. Nieaktywny właściciel nie daje zbiegu."""
+    _wlasciciel_z_okresem(conn, od=date(2026, 1, 1), do=None, aktywny=False)
+
+    assert ub.zbieg_tytulow_w_roku(conn, 2026) is False
+
+
+def test_zbieg_pusta_baza_to_brak_zbiegu(conn):
+    assert ub.zbieg_tytulow_w_roku(conn, 2026) is False
+

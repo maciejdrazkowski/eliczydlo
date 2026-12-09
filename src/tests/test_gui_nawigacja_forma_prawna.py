@@ -93,6 +93,7 @@ POZYCJE_TYLKO_KPIR = (
     "Remanenty",
     "Podatki",
     "Rozliczenie roczne",
+    "PIT-11 i danina",
     "Profile podatkowe",
     "Profile ubezpieczeniowe",
 )
@@ -253,6 +254,7 @@ def test_okno_spolki_w_ogole_nie_buduje_ekranow_kpir(qtbot, dwie_formy, pomost_z
         assert okno._ekran_remanenty is None
         assert okno._ekran_podatki is None
         assert okno._ekran_rozliczenie_roczne is None
+        assert okno._ekran_pit11_danina is None
         assert okno._ekran_profile_podatkowe is None
         assert okno._ekran_profile_ubezpieczeniowe is None
         for klucz in (
@@ -260,6 +262,7 @@ def test_okno_spolki_w_ogole_nie_buduje_ekranow_kpir(qtbot, dwie_formy, pomost_z
             "remanenty",
             "podatki",
             "rozliczenie_roczne",
+            "pit11_danina",
             "profile_podatkowe",
             "profile_ubezpieczeniowe",
         ):

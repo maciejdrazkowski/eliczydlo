@@ -60,6 +60,7 @@ from eliczydlo.gui.screens.ksiega import EkranKsiega
 from eliczydlo.gui.screens.ksiegi_dziennik import EkranDziennik
 from eliczydlo.gui.screens.ksiegi_obroty_salda import EkranObrotySalda
 from eliczydlo.gui.screens.ksiegi_plan_kont import EkranPlanKont
+from eliczydlo.gui.screens.pit11_danina import EkranPit11Danina
 from eliczydlo.gui.screens.podatki import EkranPodatki
 from eliczydlo.gui.screens.profile_podatkowe import EkranProfilePodatkowe
 from eliczydlo.gui.screens.profile_ubezpieczeniowe import EkranProfileUbezpieczeniowe
@@ -306,6 +307,15 @@ _GRUPY: tuple[Grupa, ...] = (
                 "Rozliczenie roczne",
                 "kalendarz",
                 "rozliczenie_roczne",
+                TYLKO_KPIR,
+            ),
+            # Informacje od płatnika (PIT-11, PIT-11A, PIT-40A) i danina
+            # solidarnościowa liczona z nich razem z działalnością: obie
+            # czytają ten sam składnik skali, więc są na jednym ekranie.
+            Pozycja(
+                "PIT-11 i danina",
+                "podatki",
+                "pit11_danina",
                 TYLKO_KPIR,
             ),
         ),
@@ -636,6 +646,7 @@ class OknoGlowne(QMainWindow):
         self._ekran_rozliczenie_roczne = (
             EkranRozliczenieRoczne(cfg, watek) if kpir else None
         )
+        self._ekran_pit11_danina = EkranPit11Danina(cfg, watek) if kpir else None
         self._ekran_faktury = EkranFakturySprzedazy(cfg, watek, stan)
         self._ekran_faktury_zakupu = EkranFakturyZakupu(cfg, watek, stan)
         self._ekran_faktury_zaliczkowe = EkranFakturyZaliczkowej(cfg, watek, stan) if kpir else None
@@ -706,6 +717,7 @@ class OknoGlowne(QMainWindow):
             "zamkniecie_krok7": self._ekran_zamkniecie_krok7,
             "remanenty": self._ekran_remanenty,
             "rozliczenie_roczne": self._ekran_rozliczenie_roczne,
+            "pit11_danina": self._ekran_pit11_danina,
             "faktury_sprzedaz": self._ekran_faktury,
             "faktury_zakup": self._ekran_faktury_zakupu,
             "faktury_zaliczkowe": self._ekran_faktury_zaliczkowe,

@@ -1,23 +1,32 @@
-"""Testy `podatki.danina_solidarnosciowa` — 4% nadwyżki podstawy
-ponad 1 000 000 zł, dla roku o jednolitej formie skala/liniowy. Stan
-„nie należy się" jest tu POZYTYWNYM wynikiem, nie brakiem — testowany na
-równi z rachunkiem samym. Oczekiwane kwoty policzone RĘCZNIE, nie
-testowaną funkcją."""
+"""Testy `podatki.danina_solidarnosciowa`: 4% nadwyżki podstawy ponad 1 000 000 zł.
+
+Podstawa to suma dochodu z działalności (PIT-36 albo PIT-36L) i dochodu z
+PIT-11 po odliczeniu składek społecznych, zaokrąglona RAZ do pełnych złotych
+(art. 63 § 1 ustawy Ordynacja podatkowa). Oczekiwane kwoty policzone RĘCZNIE
+w komentarzach, nie testowaną funkcją. Składki w PIT-11 to dane wejściowe
+testu, a nie wyliczenie programu."""
 
 from __future__ import annotations
 
-from eliczydlo.bledy import KpirError, PodatkiError
 import sqlite3
 from datetime import date
 from decimal import Decimal
 
 import pytest
 
+from eliczydlo.bledy import KpirError, PodatkiError
 from eliczydlo.core import db
 from eliczydlo.kpir import model as kpir_model
 from eliczydlo.kpir import zamkniecie, zamkniecie_roku
-from eliczydlo.podatki import danina_solidarnosciowa, pit36_roczny, profil as podatki_profil, stawki, wplaty
+from eliczydlo.podatki import danina_solidarnosciowa, pit36_roczny, pit37
+from eliczydlo.podatki import profil as podatki_profil
+from eliczydlo.podatki import wplaty
 from tests.conftest import zasiej_zbieg_tytulow
+
+#: Data „dzisiaj” dla zapisu informacji PIT-11 (programu nie wolno czytać zegara
+#: w testach). Musi być późniejsza niż każdy rok, za który wpisujemy PIT-11.
+DZISIAJ = date(2030, 1, 1)
+NIP_PRACODAWCY = "5252248481"
 
 
 @pytest.fixture
@@ -41,9 +50,6 @@ def _profil(
     nazwa_urzedu: str = "Urząd Skarbowy Warszawa-Śródmieście",
     adres_urzedu: str = "ul. Marszałkowska 100/102",
 ) -> int:
-    """Parametry jawne, nie `**nadpisz` + `dict.update` — ten sam powód co
-    `_profil_skala` w `test_podatki_pit36_roczny.py`: nowy plik nie ma
-    powodu przenosić cudzego długu mypy."""
     return podatki_profil.zapisz(
         conn,
         obowiazuje_od=obowiazuje_od,
@@ -108,108 +114,288 @@ def _wplac_zdrowotna(conn: sqlite3.Connection, rok: int, kwota_miesieczna: str) 
         )
 
 
+def _rok_dzialalnosci(
+    conn: sqlite3.Connection,
+    rok: int,
+    *,
+    forma: str = "skala",
+    przychod: str = "1300000.00",
+) -> None:
+    """Rok z jednym przychodem z działalności, bez remanentów i bez składek
+    z działalności (zbieg 05 10 z fixture `conn`)."""
+    _profil(conn, forma_opodatkowania=forma)
+    _remanent_poczatkowy(conn, rok)
+    _zaksieguj_przychod(conn, f"{rok}-01", przychod, 1)
+    _zamknij_rok(conn, rok)
+
+
+def _umowa_pit11(
+    conn: sqlite3.Connection,
+    rok: int,
+    *,
+    dochod: str = "100000.00",
+    skladki: str = "10000.00",
+    koszty: str = "0.00",
+    rodzaj: str = "PIT-11",
+    zrodlo: str = "stosunek_pracy",
+    platnik: str = "Pracodawca Testowy sp. z o.o.",
+    nip: str = NIP_PRACODAWCY,
+) -> int:
+    """Wpis PIT-11 od płatnika: kwoty jak na dokumencie (test podaje je wprost)."""
+    dochod_d = Decimal(dochod)
+    koszty_d = Decimal(koszty)
+    return pit37.zapisz(
+        conn,
+        rok=rok,
+        rodzaj_informacji=rodzaj,
+        platnik_nazwa=platnik,
+        platnik_nip=nip,
+        zrodlo=zrodlo,
+        przychod=dochod_d + koszty_d,
+        koszty_uzyskania=koszty_d,
+        dochod=dochod_d,
+        zaliczka=Decimal("11000.00"),
+        skladki_spoleczne=Decimal(skladki),
+        dzisiaj=DZISIAJ,
+    )
+
+
 # --- stan normalny: "nie należy się" -------------------------------------
 
 
 def test_ponizej_progu_danina_nie_jest_nalezna(conn: sqlite3.Connection):
-    """Ten stan jest OCZEKIWANY dla jednoosobowej działalności — nie jest
-    brzegowym przypadkiem, jest tym, co program w praktyce pokaże."""
+    """Działalność 50 000 zł i umowa 100 000 zł minus składki 10 000 zł.
+    Ręcznie: 50 000 + 90 000 = 140 000; poniżej progu 1 000 000 zł."""
     rok = 2026
-    _profil(conn, forma_opodatkowania="skala")
-    _remanent_poczatkowy(conn, rok)
-    _zaksieguj_przychod(conn, f"{rok}-01", "50000.00", 1)
-    _zamknij_rok(conn, rok)
+    _rok_dzialalnosci(conn, rok, przychod="50000.00")
+    _umowa_pit11(conn, rok)
 
     dane = danina_solidarnosciowa.wylicz(conn, rok)
 
     assert dane.forma == "skala"
-    assert dane.podstawa_zrodlowa == Decimal("50000")
-    assert dane.prog == Decimal("1000000")
-    assert dane.stawka == Decimal("0.04")
+    assert dane.podstawa_dzialalnosci == Decimal("50000")
+    assert dane.podstawa_pit11 == Decimal("90000.00")
+    assert dane.podstawa_zrodlowa == Decimal("140000")
     assert dane.nadwyzka == Decimal("0")
-    assert dane.danina_nalezna == Decimal("0.00")
     assert dane.czy_nalezna is False
 
 
 def test_ponizej_progu_wydruk_mowi_wprost_ze_nie_nalezna(conn: sqlite3.Connection):
     """Milcząca funkcja zwracająca zero jest nie do odróżnienia od
-    funkcji, która się nie policzyła — wydruk ma to nazwać."""
+    funkcji, która się nie policzyła. Wydruk ma to nazwać i pokazać obie
+    części podstawy."""
     rok = 2026
-    _profil(conn, forma_opodatkowania="skala")
-    _remanent_poczatkowy(conn, rok)
-    _zaksieguj_przychod(conn, f"{rok}-01", "50000.00", 1)
-    _zamknij_rok(conn, rok)
+    _rok_dzialalnosci(conn, rok, przychod="50000.00")
+    _umowa_pit11(conn, rok)
 
     dane = danina_solidarnosciowa.wylicz(conn, rok)
     wydruk = danina_solidarnosciowa.formatuj_wydruk(dane)
 
     assert "NIE JEST należna" in wydruk
-    assert "50000" in wydruk
+    assert "140000" in wydruk
     assert "1000000" in wydruk
-    # Wynik z danych programu, nie „brak danych”: program nie zna dochodu z pracy.
-    assert "nie brak danych" not in wydruk
-    assert "program nie zna" in wydruk
+    assert "Dochód z PIT-11" in wydruk
+    assert "Dochód z działalności" in wydruk
 
 
 # --- stan normalny: danina należna, obie formy ----------------------------
 
 
-def test_powyzej_progu_skala_liczy_4_procent_nadwyzki(conn: sqlite3.Connection):
+@pytest.mark.parametrize("forma", ["skala", "liniowy"])
+def test_powyzej_progu_liczy_4_procent_nadwyzki(conn: sqlite3.Connection, forma: str):
+    """Działalność 1 300 000 zł i PIT-11 90 000 zł (100 000 minus 10 000).
+    Ręcznie: 1 300 000 + 90 000 = 1 390 000; nadwyżka 390 000; 390 000 x 4% = 15 600 zł (bez reszty).
+    Na liniowym bez wpłaconej składki zdrowotnej podstawa działalności = dochód."""
     rok = 2026
-    _profil(conn, forma_opodatkowania="skala")
-    _remanent_poczatkowy(conn, rok)
-    _zaksieguj_przychod(conn, f"{rok}-01", "1300000.00", 1)
-    _zamknij_rok(conn, rok)
+    _rok_dzialalnosci(conn, rok, forma=forma, przychod="1300000.00")
+    _umowa_pit11(conn, rok)
 
     dane = danina_solidarnosciowa.wylicz(conn, rok)
 
-    assert dane.forma == "skala"
-    assert dane.podstawa_zrodlowa == Decimal("1300000")
-    assert dane.nadwyzka == Decimal("300000")
-    # 300 000 × 4% = 12 000,00.
-    assert dane.danina_nalezna == Decimal("12000.00")
+    assert dane.forma == forma
+    assert dane.podstawa_zrodlowa == Decimal("1390000")
+    assert dane.nadwyzka == Decimal("390000")
+    assert dane.danina_nalezna == Decimal("15600")
     assert dane.czy_nalezna is True
 
 
-def test_powyzej_progu_liniowy_liczy_4_procent_nadwyzki(conn: sqlite3.Connection):
+def test_powyzej_progu_wydruk_pokazuje_kwote_i_oba_skladniki(conn: sqlite3.Connection):
     rok = 2026
-    _profil(conn, forma_opodatkowania="liniowy")
-    _remanent_poczatkowy(conn, rok)
-    _zaksieguj_przychod(conn, f"{rok}-01", "1300000.00", 1)
-    _zamknij_rok(conn, rok)
-
-    dane = danina_solidarnosciowa.wylicz(conn, rok)
-
-    assert dane.forma == "liniowy"
-    # PIT-36L bez żadnej wpłaconej składki zdrowotnej: podstawa = dochód,
-    # bez odliczenia (odliczenie_skladki_zdrowotnej == 0 tutaj).
-    assert dane.podstawa_zrodlowa == Decimal("1300000")
-    assert dane.nadwyzka == Decimal("300000")
-    assert dane.danina_nalezna == Decimal("12000.00")
-    assert dane.czy_nalezna is True
-
-
-def test_powyzej_progu_wydruk_pokazuje_kwote_i_rachunek(conn: sqlite3.Connection):
-    rok = 2026
-    _profil(conn, forma_opodatkowania="skala")
-    _remanent_poczatkowy(conn, rok)
-    _zaksieguj_przychod(conn, f"{rok}-01", "1300000.00", 1)
-    _zamknij_rok(conn, rok)
+    _rok_dzialalnosci(conn, rok, przychod="1300000.00")
+    _umowa_pit11(conn, rok)
 
     dane = danina_solidarnosciowa.wylicz(conn, rok)
     wydruk = danina_solidarnosciowa.formatuj_wydruk(dane)
 
     assert "NALEŻNA" in wydruk
-    assert "12000.00" in wydruk
-    assert "300000" in wydruk
+    assert "15600 zł" in wydruk
+    assert "390000" in wydruk
+    assert "Dochód z działalności" in wydruk
+    assert "Dochód z PIT-11" in wydruk
+    assert "Suma przed zaokrągleniem" in wydruk
 
 
-# --- odmowy: rok o formie niejednolitej ------------------------------------
+# --- numeryczne efekty z zadania: działalność liniowa 700 000 + umowa --------
+
+
+@pytest.mark.parametrize("forma", ["liniowy", "skala"])
+def test_dzialalnosc_700000_i_umowa_400000_minus_skladki(conn: sqlite3.Connection, forma: str):
+    """Działalność 700 000 zł, umowa o pracę 400 000 zł z PIT-11, składki
+    społeczne z PIT-11 54 840 zł (dane wejściowe testu).
+    Ręcznie: 700 000 + (400 000 - 54 840) = 700 000 + 345 160 = 1 045 160;
+    nadwyżka 45 160; 45 160 x 4% = 1 806,40, do pełnych złotych 1 806. Ta sama kwota na obu formach,
+    bo składnik z PIT-11 jest zawsze skalą."""
+    rok = 2026
+    _rok_dzialalnosci(conn, rok, forma=forma, przychod="700000.00")
+    _umowa_pit11(conn, rok, dochod="400000.00", skladki="54840.00")
+
+    dane = danina_solidarnosciowa.wylicz(conn, rok)
+
+    assert dane.podstawa_dzialalnosci == Decimal("700000")
+    assert dane.podstawa_pit11 == Decimal("345160.00")
+    assert dane.podstawa_zrodlowa == Decimal("1045160")
+    assert dane.nadwyzka == Decimal("45160")
+    assert dane.danina_nalezna == Decimal("1806")
+
+
+def test_sumuje_wszystkie_wpisy_pit11_z_roznych_zrodel(conn: sqlite3.Connection):
+    """Dwa wpisy: umowa o pracę 60 000 - 6 000 i inne źródło (PIT-11A, np. zasiłek
+    z ZUS) 40 000 - 4 000. Ręcznie: 54 000 + 36 000 = 90 000. Działalność
+    1 300 000 + 90 000 = 1 390 000; danina 15 600,00."""
+    rok = 2026
+    _rok_dzialalnosci(conn, rok, przychod="1300000.00")
+    _umowa_pit11(conn, rok, dochod="60000.00", skladki="6000.00")
+    _umowa_pit11(
+        conn,
+        rok,
+        dochod="40000.00",
+        skladki="4000.00",
+        rodzaj="PIT-11A",
+        zrodlo="inne_zrodla",
+        platnik="ZUS",
+        nip="1070000434",
+    )
+
+    dane = danina_solidarnosciowa.wylicz(conn, rok)
+
+    assert dane.podstawa_pit11 == Decimal("90000.00")
+    assert dane.danina_nalezna == Decimal("15600")
+
+
+# --- zaokrąglenie: suma raz, do pełnych złotych (art. 63 § 1 Ordynacji) ----
+
+
+@pytest.mark.parametrize(
+    ("dochod", "skladki", "podstawa"),
+    [
+        # 1 000 000 + 1 000,50 = 1 001 000,50: połówka w górę, do 1 001 001.
+        ("1000.70", "0.20", Decimal("1001001")),
+        # 1 000 000 + 1 000,49 = 1 001 000,49: w dół, do 1 001 000.
+        ("1000.69", "0.20", Decimal("1001000")),
+    ],
+)
+def test_suma_zaokraglana_raz_polowka_w_gore(
+    conn: sqlite3.Connection,
+    dochod: str,
+    skladki: str,
+    podstawa: Decimal,
+):
+    """Zaokrąglenie dotyczy SUMY, nie składników. Przy połówce grosza
+    ROUND_HALF_UP idzie w górę; ROUND_HALF_EVEN dałby 1 001 000 zamiast 1 001 001.
+    Test sprawdza PODSTAWĘ; kwotę daniny z tych wariantów pilnuje test
+    zaokrąglenia daniny poniżej.
+    Ręcznie: 1 000 000 + (1 000,70 - 0,20) = 1 001 000,50, w górę do 1 001 001."""
+    rok = 2026
+    _rok_dzialalnosci(conn, rok, przychod="1000000.00")
+    _umowa_pit11(conn, rok, dochod=dochod, skladki=skladki)
+
+    dane = danina_solidarnosciowa.wylicz(conn, rok)
+
+    assert dane.podstawa_zrodlowa == podstawa
+
+
+@pytest.mark.parametrize(
+    ("nadwyzka", "danina"),
+    [
+        # 12 x 4% = 0,48 zł: do pełnych złotych w dół. Obcięcie do złotych (floor)
+        # dałoby to samo, więc przypadek sam tego nie rozróżnia.
+        (12, Decimal("0")),
+        # 13 x 4% = 0,52 zł: w górę do 1 zł (art. 63 § 1 OP). Wynik z groszami
+        # (0,52) i obcięciem do złotych (0) dałby co innego; zaokrąglenie daje 1.
+        (13, Decimal("1")),
+        # 37 x 4% = 1,48 zł: do 1 zł.
+        (37, Decimal("1")),
+    ],
+)
+def test_danina_zaokraglana_do_zlotych_w_gore_od_polowy(
+    conn: sqlite3.Connection, nadwyzka: int, danina: Decimal
+):
+    """Kwota daniny (nie tylko podstawa) idzie do pełnych złotych: art. 63 § 1
+    Ordynacji przez art. 30i ust. 1 ustawy o PIT. Podstawa 1 000 000 + nadwyżka."""
+    rok = 2026
+    _rok_dzialalnosci(conn, rok, przychod=str(1000000 + nadwyzka) + ".00")
+    _umowa_pit11(conn, rok, dochod="0.00", skladki="0.00")
+
+    dane = danina_solidarnosciowa.wylicz(conn, rok)
+
+    assert dane.nadwyzka == Decimal(nadwyzka)
+    assert dane.danina_nalezna == danina
+
+
+# --- odmowy: PIT-11 przy zbiegu tytułów ------------------------------------
+
+
+def test_odmawia_gdy_zbieg_bez_pit11_nie_podaje_zera(conn: sqlite3.Connection):
+    """Zbieg 05 10 w roku bez PIT-11 z umowy: odmowa z kodem, nie zero.
+    Zero byłoby zaniżeniem o dochód z umowy."""
+    rok = 2026
+    _rok_dzialalnosci(conn, rok, przychod="1300000.00")
+
+    with pytest.raises(PodatkiError) as blad:
+        danina_solidarnosciowa.wylicz(conn, rok)
+
+    assert blad.value.kod == "podatki.brak_pit11_umowa_o_prace"
+
+
+def test_odmawia_gdy_jest_tylko_emerytura_bez_umowy_o_prace(conn: sqlite3.Connection):
+    """PIT-40A (emerytura) nie zastępuje PIT-11 z umowy o pracę: zbieg wymaga
+    dochodu z umowy."""
+    rok = 2026
+    _rok_dzialalnosci(conn, rok, przychod="1300000.00")
+    _umowa_pit11(
+        conn,
+        rok,
+        rodzaj="PIT-40A",
+        zrodlo="emerytura_renta",
+        platnik="ZUS",
+        nip="1070000434",
+    )
+
+    with pytest.raises(PodatkiError) as blad:
+        danina_solidarnosciowa.wylicz(conn, rok)
+
+    assert blad.value.kod == "podatki.brak_pit11_umowa_o_prace"
+
+
+def test_odmawia_przy_ujemnym_dochodzie_pit11(conn: sqlite3.Connection):
+    """Strata w PIT-11 nie ma miejsca w podstawie daniny za ten rok: program
+    nie wie, jak ją ująć, więc odmawia."""
+    rok = 2026
+    _rok_dzialalnosci(conn, rok, przychod="1300000.00")
+    _umowa_pit11(conn, rok, dochod="-500.00", koszty="500.00", skladki="0.00")
+
+    with pytest.raises(PodatkiError) as blad:
+        danina_solidarnosciowa.wylicz(conn, rok)
+
+    assert blad.value.kod == "podatki.pit11_dochod_ujemny"
+
+
+# --- odmowy: rok o formie niejednolitej, kompletność i stawki --------------
 
 
 def test_odmawia_dla_roku_o_formie_mieszanej(conn: sqlite3.Connection):
     rok = 2026
-    _profil(conn, forma_opodatkowania="skala", obowiazuje_do=date(rok, 6, 30))
+    _profil(conn, forma_opodatkowania="skala")
     podatki_profil.zaplanuj_zmiane(
         conn,
         obowiazuje_od=date(rok, 7, 1),
@@ -223,6 +409,7 @@ def test_odmawia_dla_roku_o_formie_mieszanej(conn: sqlite3.Connection):
     _remanent_poczatkowy(conn, rok)
     _zaksieguj_przychod(conn, f"{rok}-01", "1300000.00", 1)
     _zamknij_rok(conn, rok)
+    _umowa_pit11(conn, rok)
 
     with pytest.raises(PodatkiError) as wyjatek:
         danina_solidarnosciowa.wylicz(conn, rok)
@@ -231,9 +418,8 @@ def test_odmawia_dla_roku_o_formie_mieszanej(conn: sqlite3.Connection):
 
 
 def test_odmawia_dla_roku_na_ryczalcie(conn: sqlite3.Connection):
-    """Forma JEDNOLITA przez cały rok, ale inna niż skala/liniowy — danina
-    sumuje tylko te dwie z definicji art. 30h ust. 2, więc
-    ryczałt odmawia dokładnie tak samo jak forma mieszana."""
+    """Forma JEDNOLITA przez cały rok, ale inna niż skala/liniowy: danina
+    liczy tylko te dwie z art. 30h ust. 2, więc ryczałt odmawia."""
     rok = 2026
     _profil(conn, forma_opodatkowania="ryczalt")
     _remanent_poczatkowy(conn, rok)
@@ -242,9 +428,6 @@ def test_odmawia_dla_roku_na_ryczalcie(conn: sqlite3.Connection):
 
     with pytest.raises(PodatkiError, match="ryczalt"):
         danina_solidarnosciowa.wylicz(conn, rok)
-
-
-# --- odmowy: kompletność i stawki -------------------------------------------
 
 
 def test_odmawia_dla_roku_z_niezamknietym_miesiacem(conn: sqlite3.Connection):
@@ -264,80 +447,43 @@ def test_odmawia_dla_roku_bez_modulu_stawek(conn: sqlite3.Connection):
 
 
 def test_stawki_sprawdzane_przed_kompletnoscia(conn: sqlite3.Connection):
-    """Ten sam porządek odmów co `pit36_roczny.wylicz`/`pit36l_roczny
-    .wylicz` — brak modułu stawek ma przebić się PRZED odczytem
-    remanentów, nawet gdy baza jest zupełnie pusta."""
+    """Ten sam porządek odmów co `pit36_roczny.wylicz`: brak modułu stawek ma
+    przebić się PRZED odczytem remanentów, nawet gdy baza jest pusta."""
     with pytest.raises(PodatkiError):
         danina_solidarnosciowa.wylicz(conn, 2028)
 
 
-# --- spójność z pit36_roczny -----------------------------------------------
+# --- spójność z pit36_roczny i brak dubla z PIT-11 --------------------------
 
 
-def test_podstawa_zrodlowa_to_dokladnie_podstawa_z_pit36_roczny(conn: sqlite3.Connection):
-    """Jedno źródło liczby — danina nie ma własnej kopii wzoru skali."""
+def test_podstawa_dzialalnosci_to_dokladnie_dochod_z_pit36_roczny(conn: sqlite3.Connection):
+    """Jedno źródło liczby dla działalności: danina bierze `dochod_dzialalnosci`
+    z PIT-36 przed zaokrągleniem, a składnik PIT-11 z tego samego odczytu co PIT-36.
+    Podstawa daniny = podstawa PIT-36 (działalność + PIT-11), bo obie liczą się z tej
+    samej sumy."""
     rok = 2026
     _profil(conn, forma_opodatkowania="skala")
     _remanent_poczatkowy(conn, rok, wartosc="1000")
     _zaksieguj_przychod(conn, f"{rok}-01", "1300000.00", 1)
     _zamknij_rok(conn, rok, remanent_koncowy="200")
+    _umowa_pit11(conn, rok)
 
     dane_pit36 = pit36_roczny.wylicz(conn, rok)
     dane_danina = danina_solidarnosciowa.wylicz(conn, rok)
 
+    assert dane_danina.podstawa_dzialalnosci == dane_pit36.dochod_dzialalnosci
     assert dane_danina.podstawa_zrodlowa == dane_pit36.podstawa_opodatkowania
 
 
-# --- zaokrąglenie -----------------------------------------------
-
-
-def test_danina_nalezna_nadwyzka_realistyczna_dokladna_kwota(conn: sqlite3.Connection):
-    """Uwaga, nie tylko test: `danina_nalezna` w tym module
-    deklaruje ROUND_HALF_UP do pełnego grosza (`quantize(_GROSZ,
-    rounding=ROUND_HALF_UP)` na `nadwyzka * stawka_daniny`), ale
-    `nadwyzka` NIGDY nie jest niczym innym niż CAŁKOWITĄ liczbą złotych
-    w prawdziwym potoku: `podstawa_zrodlowa` pochodzi WYŁĄCZNIE z
-    `pit36_roczny.wylicz.podstawa_opodatkowania` albo
-    `pit36l_roczny.wylicz.podstawa_opodatkowania` — OBIE już
-    zaokrąglone do pełnych złotych (`_ZLOTY`) w SWOICH modułach, zanim
-    ten moduł je zobaczy (patrz ich własne testy). `prog` (1 000 000
-    zł) jest też całkowity. Różnica dwóch liczb całkowitych jest
-    całkowita, a stawka_daniny = 4% = 0,04 ma dokładnie DWA miejsca po
-    przecinku — całkowita_liczba × 0,04 ma WIĘC ZAWSZE co najwyżej dwa
-    miejsca po przecinku (0,04 = 4/100, żadna wielokrotność całkowita nie
-    wytwarza trzeciej cyfry), więc `quantize(_GROSZ, ...)` w tej funkcji
-    nigdy nie ma nic do rozstrzygnięcia — to jest operacja tożsamościowa
-    na już-czystej liczbie, niezależnie od wybranego trybu.
-
-    Sprawdzone przeszukaniem: dla KAŻDEJ całkowitej `nadwyzka` i
-    stawki 0,04, `(nadwyzka * Decimal("0.04")).quantize(GROSZ,
-    ROUND_HALF_UP)` daje TEN SAM wynik co z `ROUND_HALF_EVEN` — nie
-    istnieje wejście przechodzące przez `pit36_roczny`/`pit36l_roczny`,
-    które wylądowałoby na połowie grosza w TYM module. Mutacja
-    dowodowa zadania na tym pliku ma więc PRZEWIDYWALNIE nie
-    poczerwienić żadnego testu w tym pliku — to jest przewidywanie samo
-    w sobie, zgłoszone właścicielowi, nie coś do naprawienia w tej
-    karcie (produkcyjny kod jest dziś poprawny: liczba WYCHODZI dobra
-    przy KAŻDYM trybie, bo zaokrąglenie nigdy się nie uruchamia
-    realnie).
-
-    Test niżej i tak sprawdza dokładną kwotę przez PRAWDZIWĄ arytmetykę
-    (nowy scenariusz, nie powtórka istniejących wyżej), żeby przynajmniej
-    ta wartość miała dowód liczbowy, skoro dowodu na tryb zaokrąglenia
-    nie da się tu zbudować."""
+def test_pit36_roczny_nie_liczy_pracy_podwojnie(conn: sqlite3.Connection):
+    """PIT-36 dodaje PIT-11 dokładnie raz: 1 300 000 zł działalności plus 90 000 zł
+    z umowy o pracę (`_umowa_pit11`) daje 1 390 000 zł. Podwójne liczenie dałoby
+    1 480 000 zł i zawyżyłoby podatek oraz daninę."""
     rok = 2026
-    _profil(conn, forma_opodatkowania="skala")
-    _remanent_poczatkowy(conn, rok)
-    _zaksieguj_przychod(conn, f"{rok}-01", "2450000.00", 1)
-    _zamknij_rok(conn, rok)
+    _rok_dzialalnosci(conn, rok, przychod="1300000.00")
+    _umowa_pit11(conn, rok)
 
-    dane = danina_solidarnosciowa.wylicz(conn, rok)
-
-    assert dane.podstawa_zrodlowa == Decimal("2450000")
-    assert dane.nadwyzka == Decimal("1450000")
-    # 1 450 000 x 4% = 58 000,00 dokładnie — żadnej cyfry po drugim
-    # miejscu po przecinku, więc quantize niżej nie ma czego zaokrąglać.
-    assert dane.danina_nalezna == Decimal("58000.00")
+    assert pit36_roczny.wylicz(conn, rok).podstawa_opodatkowania == Decimal("1390000")
 
 
 # --- rok 2027: podstawa po Dz.U. 2026 poz. 1585 (art. 30h ust. 2 i 2a) ------
@@ -345,102 +491,98 @@ def test_danina_nalezna_nadwyzka_realistyczna_dokladna_kwota(conn: sqlite3.Conne
 
 def test_skala_2027_wplaty_zdrowotnej_nie_pomniejszaja_podstawy_daniny(conn: sqlite3.Connection):
     """Od daniny za rok 2027 katalog pomniejszeń jest zamknięty (ust. 2a).
-    Składka zdrowotna z art. 30c ust. 2 pkt 2 dotyczy dochodu liniowego;
-    program jej na skali nie odlicza. Wpłacone 18 000 zł nie zmienia więc
-    podstawy 1 200 000 zł. Ręcznie: 1 200 000 - 1 000 000 = 200 000;
-    200 000 x 4% = 8 000,00. Art. 30c ust. 2 pkt 2 lit. a obejmuje tę składkę
-    tylko z działalności liniowej, więc wynik wynika z ustawy."""
+    Składka zdrowotna z art. 30c ust. 2 pkt 2 dotyczy dochodu liniowego,
+    program jej na skali nie odlicza. Wpłacone 18 000 zł nie zmienia podstawy.
+    Ręcznie: 1 200 000 + 90 000 = 1 290 000; 290 000 x 4% = 11 600,00."""
     rok = 2027
-    _profil(conn, forma_opodatkowania="skala")
-    _remanent_poczatkowy(conn, rok)
-    _zaksieguj_przychod(conn, f"{rok}-01", "1200000.00", 1)
-    _zamknij_rok(conn, rok)
+    _rok_dzialalnosci(conn, rok, przychod="1200000.00")
     _wplac_zdrowotna(conn, rok, "1500.00")
+    _umowa_pit11(conn, rok)
 
     dane = danina_solidarnosciowa.wylicz(conn, rok)
 
     assert dane.forma == "skala"
-    assert dane.podstawa_zrodlowa == Decimal("1200000")
-    assert dane.nadwyzka == Decimal("200000")
-    assert dane.danina_nalezna == Decimal("8000.00")
+    assert dane.podstawa_dzialalnosci == Decimal("1200000")
+    assert dane.podstawa_zrodlowa == Decimal("1290000")
+    assert dane.nadwyzka == Decimal("290000")
+    assert dane.danina_nalezna == Decimal("11600")
 
 
 def test_skala_2026_wplaty_zdrowotnej_nie_pomniejszaja_podstawy_daniny(conn: sqlite3.Connection):
     """Ten sam przepis co dla 2027: składka z art. 30c ust. 2 pkt 2 lit. a
     dotyczy tylko działalności liniowej, więc na skali w 2026 też nic nie
-    odlicza. Ręcznie: 1 200 000 - 1 000 000 = 200 000; 200 000 x 4% = 8 000,00."""
+    odlicza. Ręcznie: 1 200 000 + 90 000 = 1 290 000; 290 000 x 4% = 11 600,00."""
     rok = 2026
-    _profil(conn, forma_opodatkowania="skala")
-    _remanent_poczatkowy(conn, rok)
-    _zaksieguj_przychod(conn, f"{rok}-01", "1200000.00", 1)
-    _zamknij_rok(conn, rok)
+    _rok_dzialalnosci(conn, rok, przychod="1200000.00")
     _wplac_zdrowotna(conn, rok, "1500.00")
+    _umowa_pit11(conn, rok)
 
     dane = danina_solidarnosciowa.wylicz(conn, rok)
 
     assert dane.forma == "skala"
-    assert dane.podstawa_zrodlowa == Decimal("1200000")
-    assert dane.danina_nalezna == Decimal("8000.00")
+    assert dane.podstawa_dzialalnosci == Decimal("1200000")
+    assert dane.podstawa_zrodlowa == Decimal("1290000")
+    assert dane.danina_nalezna == Decimal("11600")
 
 
 def test_liniowy_2026_odlicza_zdrowotna_tylko_do_limitu_art_30c_ust_2_pkt_2(conn: sqlite3.Connection):
     """Składka zapłacona 18 000 zł, limit roczny 14 100 zł (rok 2026).
-    Ręcznie: podstawa 1 200 000 - 14 100 = 1 185 900; nadwyżka 185 900;
-    danina 185 900 x 4% = 7 436,00. Odliczenie całej wpłaty dałoby 7 280,00,
-    więc test rozstrzyga, że liczy się kwota odliczona, a nie zapłacona."""
+    Ręcznie: działalność 1 200 000 - 14 100 = 1 185 900; z PIT-11 90 000:
+    1 275 900; nadwyżka 275 900; danina 275 900 x 4% = 11 036,00.
+    Odliczenie całej wpłaty dałoby 11 072,00, więc test rozstrzyga limit."""
     rok = 2026
-    _profil(conn, forma_opodatkowania="liniowy")
-    _remanent_poczatkowy(conn, rok)
-    _zaksieguj_przychod(conn, f"{rok}-01", "1200000.00", 1)
-    _zamknij_rok(conn, rok)
+    _rok_dzialalnosci(conn, rok, forma="liniowy", przychod="1200000.00")
     _wplac_zdrowotna(conn, rok, "1500.00")
+    _umowa_pit11(conn, rok)
 
     dane = danina_solidarnosciowa.wylicz(conn, rok)
 
     assert dane.forma == "liniowy"
-    assert dane.podstawa_zrodlowa == Decimal("1185900")
-    assert dane.nadwyzka == Decimal("185900")
-    assert dane.danina_nalezna == Decimal("7436.00")
+    assert dane.podstawa_dzialalnosci == Decimal("1185900")
+    assert dane.podstawa_zrodlowa == Decimal("1275900")
+    assert dane.nadwyzka == Decimal("275900")
+    assert dane.danina_nalezna == Decimal("11036")
 
 
 def test_liniowy_2027_odlicza_zdrowotna_do_limitu_2027(conn: sqlite3.Connection):
     """Ten sam scenariusz co dla 2026, limit roczny 15 100 zł z rejestru (2027).
-    Ręcznie: podstawa 1 200 000 - 15 100 = 1 184 900; nadwyżka 184 900;
-    danina 184 900 x 4% = 7 396,00."""
+    Ręcznie: 1 200 000 - 15 100 = 1 184 900; z PIT-11 90 000: 1 274 900;
+    nadwyżka 274 900; danina 274 900 x 4% = 10 996,00."""
     rok = 2027
-    _profil(conn, forma_opodatkowania="liniowy")
-    _remanent_poczatkowy(conn, rok)
-    _zaksieguj_przychod(conn, f"{rok}-01", "1200000.00", 1)
-    _zamknij_rok(conn, rok)
+    _rok_dzialalnosci(conn, rok, forma="liniowy", przychod="1200000.00")
     _wplac_zdrowotna(conn, rok, "1500.00")
+    _umowa_pit11(conn, rok)
 
     dane = danina_solidarnosciowa.wylicz(conn, rok)
 
     assert dane.forma == "liniowy"
-    assert dane.podstawa_zrodlowa == Decimal("1184900")
-    assert dane.nadwyzka == Decimal("184900")
-    assert dane.danina_nalezna == Decimal("7396.00")
+    assert dane.podstawa_dzialalnosci == Decimal("1184900")
+    assert dane.podstawa_zrodlowa == Decimal("1274900")
+    assert dane.nadwyzka == Decimal("274900")
+    assert dane.danina_nalezna == Decimal("10996")
+
+
+# --- wydruk: pozycje z kierunkiem błędu, bez zastrzeżenia o umowie ----------
 
 
 def _punkt_wydruku(wydruk: str, poczatek: str) -> str:
     """Jeden punkt listy wydruku (od „- “ do następnego punktu), który
     zaczyna się od `poczatek`. Kierunek błędu sprawdza się w tym punkcie,
-    a nie w całym wydruku: samo słowo ZAWYŻONA gdzieś w wydruku nie mówi,
-    przy której pozycji stoi."""
+    a nie w całym wydruku."""
     punkty = [p for p in wydruk.split("\n- ") if p.startswith(poczatek)]
     assert len(punkty) == 1, poczatek
     return punkty[0]
 
 
-def test_wydruk_2027_nazywa_straty_ip_box_i_dochod_z_umowy_o_prace(conn: sqlite3.Connection):
+def test_wydruk_2027_nazywa_straty_ip_box_i_nie_zaklada_umowy_jako_zastrzezenia(
+    conn: sqlite3.Connection,
+):
     """Pozycje, których program nie liczy, mają być w wydruku z kierunkiem
-    błędu, a nie cichym zerem. Stary akapit o składkach z art. 30h ust. 3
-    (zła numeracja) ma zniknąć."""
+    błędu. Zastrzeżenie o dochodzie ze skali z innych źródeł znika, bo PIT-11
+    jest już w podstawie."""
     rok = 2027
-    _profil(conn, forma_opodatkowania="skala")
-    _remanent_poczatkowy(conn, rok)
-    _zaksieguj_przychod(conn, f"{rok}-01", "1200000.00", 1)
-    _zamknij_rok(conn, rok)
+    _rok_dzialalnosci(conn, rok, przychod="1200000.00")
+    _umowa_pit11(conn, rok)
 
     wydruk = danina_solidarnosciowa.formatuj_wydruk(
         danina_solidarnosciowa.wylicz(conn, rok)
@@ -448,11 +590,12 @@ def test_wydruk_2027_nazywa_straty_ip_box_i_dochod_z_umowy_o_prace(conn: sqlite3
 
     assert "art. 30h ust. 3" not in wydruk
     assert "art. 30c ust. 2 pkt 2 lit. a" in wydruk
+    assert "Dochodów ze skali z innych źródeł" not in wydruk
+    assert "program nie zna" not in wydruk
     assert "pomniejszają podstawę daniny" in _punkt_wydruku(wydruk, "Straty z art. 9")
-    assert "IP Box" in _punkt_wydruku(wydruk, "Dochodu z kapitałów")
-    assert "ZANIŻONA" in _punkt_wydruku(wydruk, "Dochodu z kapitałów")
+    assert "IP Box" in _punkt_wydruku(wydruk, "Dochód z kapitałów")
+    assert "ZANIŻONA" in _punkt_wydruku(wydruk, "Dochód z kapitałów")
     assert "odmawia" in _punkt_wydruku(wydruk, "Składki społeczne z działalności")
-    assert "ZANIŻONA" in _punkt_wydruku(wydruk, "Dochodów ze skali z innych źródeł")
 
 
 def test_wydruk_liniowy_2026_mowi_o_odliczeniu_i_stratach_nierozstrzygnietych(
@@ -462,10 +605,8 @@ def test_wydruk_liniowy_2026_mowi_o_odliczeniu_i_stratach_nierozstrzygnietych(
     limitu, a straty za 2026 nie pomniejszają podstawy daniny. Kwota tego nie pokaże,
     więc sprawdzają to zdania w treści."""
     rok = 2026
-    _profil(conn, forma_opodatkowania="liniowy")
-    _remanent_poczatkowy(conn, rok)
-    _zaksieguj_przychod(conn, f"{rok}-01", "1200000.00", 1)
-    _zamknij_rok(conn, rok)
+    _rok_dzialalnosci(conn, rok, forma="liniowy", przychod="1200000.00")
+    _umowa_pit11(conn, rok)
 
     wydruk = danina_solidarnosciowa.formatuj_wydruk(
         danina_solidarnosciowa.wylicz(conn, rok)
@@ -476,6 +617,43 @@ def test_wydruk_liniowy_2026_mowi_o_odliczeniu_i_stratach_nierozstrzygnietych(
     assert "Na liniowym odlicza się składkę zdrowotną" in zwykly
     assert "Składka zdrowotna na skali:" in zwykly
     assert "NIE pomniejszają podstawy daniny" in _punkt_wydruku(wydruk, "Straty z art. 9")
+
+
+def test_zastrzezenia_sa_w_wydruku_takze_gdy_danina_sie_nie_nalezy(conn: sqlite3.Connection):
+    """Zastrzeżenia (dochody spoza programu, straty, małżonek,
+    PIT-40A) dotyczą też wyniku „nie należy się”, bo dochód spoza programu
+    może przesunąć podstawę ponad próg. Wydruk ma je zawsze."""
+    rok = 2026
+    _rok_dzialalnosci(conn, rok, przychod="50000.00")
+    _umowa_pit11(conn, rok)
+
+    dane = danina_solidarnosciowa.wylicz(conn, rok)
+    wydruk = danina_solidarnosciowa.formatuj_wydruk(dane)
+
+    assert dane.czy_nalezna is False
+    assert "NIE JEST należna" in wydruk
+    assert "## Zastrzeżenia" in wydruk
+    assert "Dochód z kapitałów" in _punkt_wydruku(wydruk, "Dochód z kapitałów")
+    assert "małżonkiem" in _punkt_wydruku(wydruk, "Wspólne rozliczenie")
+    assert "PIT-40A" in _punkt_wydruku(wydruk, "Wpisy PIT-40A")
+
+
+def test_zastrzezenia_jedna_lista_dla_wydruku_i_ekranow(conn: sqlite3.Connection):
+    """Okno i strona biorą zastrzeżenia z tej samej funkcji co wydruk: tekst
+    nie może się rozjechać między nimi."""
+    rok = 2026
+    _rok_dzialalnosci(conn, rok, przychod="1300000.00")
+    _umowa_pit11(conn, rok)
+
+    dane = danina_solidarnosciowa.wylicz(conn, rok)
+    wydruk = danina_solidarnosciowa.formatuj_wydruk(dane)
+
+    for punkt in danina_solidarnosciowa.zastrzezenia(dane):
+        assert punkt in wydruk
+    assert danina_solidarnosciowa.rozstrzygniecie(dane) == "Danina należna: 15600 zł."
+
+
+# --- odmowa przy innym tytule ubezpieczenia --------------------------------
 
 
 @pytest.fixture
@@ -496,10 +674,7 @@ def test_odmawia_dla_innego_tytulu_ubezpieczenia_nie_podaje_kwoty(
     05 10. Przy innym kodzie program nie podaje daniny z zerowymi składkami:
     `wylicz` odmawia kodem, którym odmawia zaliczka PIT i DRA."""
     rok = 2026
-    _profil(conn_bez_zbiegu, forma_opodatkowania="skala")
-    _remanent_poczatkowy(conn_bez_zbiegu, rok)
-    _zaksieguj_przychod(conn_bez_zbiegu, f"{rok}-01", "1200000.00", 1)
-    _zamknij_rok(conn_bez_zbiegu, rok)
+    _rok_dzialalnosci(conn_bez_zbiegu, rok, przychod="1200000.00")
 
     with pytest.raises(PodatkiError) as blad:
         danina_solidarnosciowa.wylicz(conn_bez_zbiegu, rok)

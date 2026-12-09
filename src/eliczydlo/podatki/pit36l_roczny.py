@@ -66,12 +66,21 @@ class DaneRoczneP36L:
     #: odliczenia — art. 30c ust. 2 ustawy o PIT.
     skladka_zdrowotna_zaplacona_w_roku: Decimal
     odliczenie_skladki_zdrowotnej: Decimal
-    #: Podstawa PRZED odliczeniem straty z lat ubiegłych (dochod minus składka zdrowotna,
-    #: zaokrąglona do pełnych złotych). To podstawa daniny solidarnościowej za rok 2026,
-    #: bo art. 30h ust. 2 w brzmieniu z Dz.U. 2026 poz. 592 nie wymienia straty z art. 9.
+    #: Dochód z działalności PO odliczeniu składki zdrowotnej, NIE zaokrąglony
+    #: i nie mniej niż zero. Danina solidarnościowa dodaje do niego dochód z
+    #: PIT-11 i zaokrągla sumę raz (art. 63 Ordynacji podatkowej).
+    dochod_po_odliczeniu: Decimal
+    #: Podstawa PRZED odliczeniem straty z lat ubiegłych (dochód minus składka
+    #: zdrowotna, zaokrąglona do pełnych złotych). To podstawa daniny
+    #: solidarnościowej za rok 2026, bo art. 30h ust. 2 w brzmieniu z Dz.U. 2026
+    #: poz. 592 nie wymienia straty z art. 9.
     podstawa_przed_strata: Decimal
     #: Strata z lat ubiegłych odliczona w tym roku (art. 9 ust. 3), 0.00 gdy brak.
     strata_odliczona: Decimal
+    #: Podstawa liniowa = dochód z działalności po składce zdrowotnej, w pełnych
+    #: złotych. Dochodu ze stosunku pracy z PIT-11 TU NIE MA: PIT-36L (wzór
+    #: PIT-36L(21) i broszura za 2025 r.) nie ma pozycji na dochód z umowy o pracę,
+    #: więc go nie łączy. Opodatkowany skalą dochód z pracy jest poza tym wzorem.
     podstawa_opodatkowania: Decimal
     podatek_nalezny_roczny: Decimal
     #: Zaliczki NALEŻNE za rok, narastająco z księgi.
@@ -197,6 +206,13 @@ def wylicz(conn: sqlite3.Connection, rok: int) -> DaneRoczneP36L:
         skladka_zaplacona, limit_roczny=modul.SKLADKA_ZDROWOTNA_LIMIT_ODLICZENIA_ROCZNY
     )
 
+    # Dochód po odliczeniu składki, NIE zaokrąglony: danina solidarnościowa
+    # dodaje do niego składnik z PIT-11 i zaokrągla sumę raz.
+    dochod_po_odliczeniu = obliczenia.dochod_po_odliczeniu_skladki(
+        dochod_roczny,
+        skladka_zaplacona,
+        limit_roczny=modul.SKLADKA_ZDROWOTNA_LIMIT_ODLICZENIA_ROCZNY,
+    )
     # Zaokrąglenia zeznania rocznego (art. 63 § 1 Ordynacji podatkowej) idą
     # tymi samymi funkcjami co zaliczka miesięczna: `podstawa_zaliczki`
     # zaokrągla podstawę, `podatek_liniowy` podatek od niej. Drugiej kopii
@@ -242,6 +258,7 @@ def wylicz(conn: sqlite3.Connection, rok: int) -> DaneRoczneP36L:
         skladka_zdrowotna_roczna=skladka_zdrowotna_roczna,
         skladka_zdrowotna_zaplacona_w_roku=skladka_zaplacona,
         odliczenie_skladki_zdrowotnej=odliczenie,
+        dochod_po_odliczeniu=dochod_po_odliczeniu,
         podstawa_przed_strata=podstawa_przed_strata,
         strata_odliczona=strata_odliczona,
         podstawa_opodatkowania=podstawa_opodatkowania,

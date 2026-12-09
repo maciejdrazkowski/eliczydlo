@@ -75,6 +75,23 @@ def odliczenie_skladki_zdrowotnej(
     )
 
 
+def dochod_po_odliczeniu_skladki(
+    dochod_narastajaco: Decimal,
+    suma_skladki_zdrowotnej_zaplaconej_narastajaco: Decimal,
+    *,
+    limit_roczny: Decimal,
+) -> Decimal:
+    """Dochód narastająco po odliczeniu składki zdrowotnej (w granicach
+    limitu), nie mniej niż zero, NIE zaokrąglony. To jedyne miejsce tego
+    odejmowania: `podstawa_zaliczki` zaokrągla tę samą wielkość do złotych,
+    a danina solidarnościowa dodaje ją nieobciążoną do składnika z PIT-11 i
+    zaokrągla sumę raz (art. 63 § 1 Ordynacji podatkowej)."""
+    odliczenie = odliczenie_skladki_zdrowotnej(
+        suma_skladki_zdrowotnej_zaplaconej_narastajaco, limit_roczny=limit_roczny
+    )
+    return max(dochod_narastajaco - odliczenie, Decimal("0.00"))
+
+
 def podstawa_zaliczki(
     dochod_narastajaco: Decimal,
     suma_skladki_zdrowotnej_zaplaconej_narastajaco: Decimal,
@@ -90,10 +107,11 @@ def podstawa_zaliczki(
     30c ust. 2 ustawy o PIT podaje podstawę już po odliczeniu składki.
     Podatek liczony od podstawy z groszami dawałby inny wynik (1313,20 zł
     → 250 zł, a 1313 zł → 249 zł przy 19%)."""
-    odliczenie = odliczenie_skladki_zdrowotnej(
-        suma_skladki_zdrowotnej_zaplaconej_narastajaco, limit_roczny=limit_roczny
+    podstawa = dochod_po_odliczeniu_skladki(
+        dochod_narastajaco,
+        suma_skladki_zdrowotnej_zaplaconej_narastajaco,
+        limit_roczny=limit_roczny,
     )
-    podstawa = max(dochod_narastajaco - odliczenie, Decimal("0.00"))
     return podstawa.quantize(_ZLOTY, rounding=ROUND_HALF_UP)
 
 

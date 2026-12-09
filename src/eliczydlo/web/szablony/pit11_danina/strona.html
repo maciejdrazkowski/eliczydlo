@@ -1,0 +1,63 @@
+{% extends "baza.html" %}
+{% from "wspolne/makra.html" import tabela, komunikat, wybor_roku, dane with context %}
+{% from "kartoteki/_pola.html" import pole, wybor, formularz with context %}
+{% block tytul %}PIT-11 i danina{% endblock %}
+{% block style %}<link rel="stylesheet" href="{{ statyka('ekrany/kartoteki.css') }}">{% endblock %}
+{% block podtytul %}<p class="podtytul">Informacje od płatnika za rok i danina solidarnościowa liczona z nich razem z działalnością.</p>{% endblock %}
+{% block tresc %}
+{{ wybor_roku(rok, lata) }}
+<section id="informacje" aria-labelledby="naglowek-informacje">
+  <div class="karta-naglowek"><h2 id="naglowek-informacje"><svg class="ikona" aria-hidden="true"><use href="{{ statyka('ikony.svg') }}#plik"/></svg>Informacje od płatnika za {{ rok }}</h2></div>
+  {% if wiersze %}
+    {{ tabela(kolumny, wiersze, "Brak informacji.") }}
+  {% else %}
+    {{ komunikat("uwaga", werdykt) }}
+  {% endif %}
+  <details class="sekcja">
+    <summary>Dodaj informację od płatnika</summary>
+    <p class="przytlumiony">Kwoty przepisz z dokumentu płatnika. Puste pole to odmowa, a zero trzeba wpisać jawnie.</p>
+    {% call formularz("/pit11-danina/dodaj", "wynik-dodaj", token_dodaj, "Dodaj informację") %}
+      <input type="hidden" name="rok" value="{{ rok }}">
+      {{ wybor("rodzaj_informacji", "Rodzaj informacji", rodzaje) }}
+      {{ pole("platnik_nazwa", "Płatnik") }}
+      {{ pole("platnik_nip", "NIP płatnika") }}
+      {{ wybor("zrodlo", "Źródło przychodu", zrodla) }}
+      {{ pole("przychod", "Przychód", podpowiedz="np. 1234,56", tryb="decimal") }}
+      {{ pole("koszty", "Koszty uzyskania", podpowiedz="np. 0,00", tryb="decimal") }}
+      {{ pole("dochod", "Dochód", podpowiedz="np. 1234,56", tryb="decimal") }}
+      {{ pole("zaliczka", "Zaliczka pobrana przez płatnika", podpowiedz="np. 0,00", tryb="decimal") }}
+      {{ pole("skladki", "Składki społeczne", podpowiedz="np. 0,00", tryb="decimal") }}
+      {{ pole("uwagi", "Uwagi", wymagane=False) }}
+    {% endcall %}
+  </details>
+  {% if opcje_usun %}
+  <details class="sekcja">
+    <summary>Usuń informację</summary>
+    <p class="przytlumiony">Treść usuniętej informacji zostaje w dzienniku zdarzeń.</p>
+    {% call formularz("/pit11-danina/usun", "wynik-usun", token_usun, "Usuń informację") %}
+      <input type="hidden" name="rok" value="{{ rok }}">
+      {{ wybor("id_informacji", "Informacja", opcje_usun, prefiks="usun-") }}
+    {% endcall %}
+  </details>
+  {% endif %}
+</section>
+
+<section id="danina" aria-labelledby="naglowek-danina">
+  <div class="karta-naglowek"><h2 id="naglowek-danina"><svg class="ikona" aria-hidden="true"><use href="{{ statyka('ikony.svg') }}#podatek"/></svg>Danina solidarnościowa za {{ rok }}</h2></div>
+  {% if odmowa_daniny %}
+    {{ komunikat("blad", odmowa_daniny) }}
+  {% elif pary %}
+    <p class="kwota-duza">{{ rozstrzygniecie }}</p>
+    <div class="dane-podatkowe">{{ dane(pary) }}</div>
+    <h3>Czego ta liczba nie obejmuje</h3>
+    <ul>{% for punkt in zastrzezenia %}<li>{{ punkt }}</li>{% endfor %}</ul>
+    <details class="sekcja">
+      <summary>Zapisz wydruk daniny</summary>
+      <p class="przytlumiony">Wydruk trafia do katalogu deklaracji roku. Program niczego nie wysyła.</p>
+      {% call formularz("/pit11-danina/wydruk", "wynik-wydruk", token_wydruk, "Zapisz wydruk daniny") %}
+        <input type="hidden" name="rok" value="{{ rok }}">
+      {% endcall %}
+    </details>
+  {% endif %}
+</section>
+{% endblock %}

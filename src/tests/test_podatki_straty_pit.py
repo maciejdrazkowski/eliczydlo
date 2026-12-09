@@ -17,6 +17,7 @@ from eliczydlo.podatki import danina_solidarnosciowa, deklaracja, pit36_roczny, 
 from tests.test_podatki_danina_solidarnosciowa import (  # noqa: F401 — fixtura `conn` i zapisy roku z tamtego modułu
     _profil,
     _remanent_poczatkowy,
+    _umowa_pit11,
     _wplac_zdrowotna,
     _zaksieguj_przychod,
     _zamknij_rok,
@@ -86,11 +87,13 @@ def test_danina_2026_nie_odlicza_straty_podstawa_przed_odliczeniem(conn):
 def test_danina_2027_odlicza_straty_podstawa_po_odliczeniu(conn):
     rok = 2027
     _rok_z_dochodem(conn, rok, "skala", "80000.00")
+    _umowa_pit11(conn, rok)  # PIT-11: dochód 90 000 po składkach (zbieg wymaga wpisu)
     strata = _strata_2025(conn)
     straty.wstaw_odliczenie(conn, strata_id=strata, rok=rok, kwota=D("50000"), jednorazowe=False)
 
     dane = danina_solidarnosciowa.wylicz(conn, rok)
-    assert dane.podstawa_zrodlowa == D("30000")
+    # (80 000 − 50 000) + 90 000 z PIT-11 = 120 000, zaokrąglone raz.
+    assert dane.podstawa_zrodlowa == D("120000")
 
 
 def test_wydruk_pit36_przy_odliczeniu_straty_mowi_o_zaliczkach(conn):
@@ -293,14 +296,16 @@ def test_danina_2026_kwota_liczona_z_podstawy_przed_odliczeniem(conn):
 def test_danina_2027_kwota_liczona_z_podstawy_po_odliczeniu(conn):
     # Ten sam układ za 2027: podstawa daniny PO odliczeniu straty (Dz.U. 2026
     # poz. 1585, art. 1 pkt 14 lit. a w zw. z art. 4 ust. 1 pkt 4 — stosowane
-    # po raz pierwszy do daniny z terminem zapłaty 2.05.2028):
-    # (1 550 000 − 1 000 000) × 4% = 22 000,00 zł.
+    # po raz pierwszy do daniny z terminem zapłaty 2.05.2028).
     rok = 2027
     _rok_z_dochodem(conn, rok, "skala", "1600000.00")
+    _umowa_pit11(conn, rok)  # PIT-11: dochód 90 000 po składkach (zbieg wymaga wpisu)
     strata = _strata_2025(conn)
     straty.wstaw_odliczenie(conn, strata_id=strata, rok=rok, kwota=D("50000"), jednorazowe=False)
 
     dane = danina_solidarnosciowa.wylicz(conn, rok)
-    assert dane.podstawa_zrodlowa == D("1550000")
-    assert dane.nadwyzka == D("550000")
-    assert dane.danina_nalezna == D("22000")
+    # Podstawa PO odliczeniu straty, z dochodem z PIT-11: (1 600 000 − 50 000)
+    # + 90 000 = 1 640 000; nadwyżka 640 000 × 4% = 25 600 zł.
+    assert dane.podstawa_zrodlowa == D("1640000")
+    assert dane.nadwyzka == D("640000")
+    assert dane.danina_nalezna == D("25600")

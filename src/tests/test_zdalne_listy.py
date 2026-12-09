@@ -11,7 +11,7 @@ z kodu (AST), nie przepisywanych ręcznie:
 - sygnatury adapterów: opis argumentów dokładanych na serwerze i plikowych
   zgadza się z parametrami (`httpx.Client`, `Path`, `Callable`).
 
-Golden `ZAPISY_OKNA` to zapisy okna z inwentarza wiersz po wierszu (79 adapterów
+Golden `ZAPISY_OKNA` to zapisy okna z inwentarza wiersz po wierszu (82 adapterów
 w oknie z `gui/**`), przepisane jako dane niezależne od klasyfikatora.
 """
 
@@ -42,8 +42,9 @@ from tests.test_architektura import PACKAGE_ROOT, _parsuj
 MODULY_POLECEN = {"eliczydlo.gui.polecenia", "eliczydlo.klienci.polecenia"}
 BAJTOWE = {BAJTY_PRZEZ_ZAPIS, BAJTY_ZASTEPUJA_WYWOLANIE}
 
-#: Zapisy okna z inwentarza (tabela wywołań okna, 78 wierszy; pięć z nich to zapisy
-#: ewidencji strat z lat ubiegłych, art. 9 ust. 3). Odnotowanie
+#: Zapisy okna z inwentarza (tabela wywołań okna, 82 wierszy; pięć z nich to zapisy
+#: ewidencji strat z lat ubiegłych, art. 9 ust. 3, a cztery — PIT-11 i daniny).
+#: Odnotowanie
 #: złożenia DRA w KEDU (`odnotuj_zlozenie_dra_kedu`) ma w wierszu poleceń tylko
 #: przybliżenie `zlozenia dodaj`, patrz `test_odnotowanie_dra_kedu_ma_swoje_wywolanie_w_cli`.
 ZAPISY_OKNA = frozenset(
@@ -100,6 +101,7 @@ ZAPISY_OKNA = frozenset(
         "zamknij_miesiac",
         "zamknij_rok",
         "zapisz_dra_kedu",
+        "zapisz_informacje_pit11",
         "zapisz_kod_qr_przelewu",
         "zapisz_okres_ubezpieczenia",
         "zapisz_profil_podatkowy",
@@ -111,6 +113,7 @@ ZAPISY_OKNA = frozenset(
         "zapisz_ulge_skladkowa",
         "zapisz_ustawienia_firmy",
         "zapisz_wplate",
+        "zapisz_wydruk_danina_solidarnosciowa",
         "zapisz_wydruk_pit36l",
         "zapisz_wydruk_skladki",
         "zapisz_wydruk_zaliczki",
@@ -126,6 +129,7 @@ ZAPISY_OKNA = frozenset(
         "zrob_kopie_zapasowa",
         "usun_odliczenie_straty",
         "usun_strate",
+        "usun_informacje_pit11",
         "usun_wplate",
         "wylicz_strate_z_ksiag",
     }
@@ -272,7 +276,7 @@ def test_zapisy_nie_obejmuja_funkcji_niemutujacych():
 
 
 def test_zapisy_okna_z_inwentarza_sa_zapisami_albo_maja_zastepce():
-    assert len(ZAPISY_OKNA) == 80  # 79 z main + oznacz_zakup_jako_nie_srodek
+    assert len(ZAPISY_OKNA) == 83
     assert ZAPISY_OKNA <= MUTUJACE
     assert ZAPISY_OKNA <= set(UZYCIA)
     assert not sorted(ZAPISY_OKNA - set(ZAPISY) - set(ZASTEPOWANE_ZDALNIE))

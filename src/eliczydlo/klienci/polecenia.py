@@ -84,7 +84,7 @@ if TYPE_CHECKING:
 from eliczydlo.bank import reguly as bank_reguly
 from eliczydlo.bank import salda as bank_salda
 from eliczydlo.bank.dopasowanie import Kandydat, PozycjaNierozliczona, WierszDoPrzejrzenia
-from eliczydlo.bledy import FakturyError, KpirError, KsiegiError
+from eliczydlo.bledy import FakturyError, KonfiguracjaError, KpirError, KsiegiError, NieprawidloweDaneError
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core.kontekst import Kontekst
 from eliczydlo.core.kwoty import formatuj_kwote, formatuj_procent, parsuj_kwote
@@ -145,10 +145,13 @@ from eliczydlo.ksef.pull import WynikPull
 from eliczydlo.ksef.widok import WierszFakturyZakupu, faktury_zakupu_roku
 from eliczydlo.kursy.nbp import WynikKursu
 from eliczydlo.podatki import deklaracja as podatki_deklaracja
+from eliczydlo.podatki import pit37 as podatki_pit37
 from eliczydlo.podatki import profil as podatki_profil
 from eliczydlo.podatki import pit36l_roczny
 from eliczydlo.podatki import skladka_roczna
 from eliczydlo.podatki.cit import RODZAJE_ROZNIC
+from eliczydlo.podatki import danina_solidarnosciowa
+from eliczydlo.podatki.danina_solidarnosciowa import DaninaSolidarnosciowa
 from eliczydlo.podatki.pit36l_roczny import DaneRoczneP36L
 from eliczydlo.podatki.rejestr_regul import Regula
 from eliczydlo.rejestr_vat import model as rv_model
@@ -178,6 +181,7 @@ from eliczydlo.uslugi import zamkniecie_okresu as uslugi_zamkniecie_okresu
 from eliczydlo.uslugi import prognoza_gotowki as uslugi_prognoza_gotowki
 from eliczydlo.uslugi import os_podatkow as uslugi_os_podatkow
 from eliczydlo.uslugi import place as uslugi_place
+from eliczydlo.uslugi import pit37 as uslugi_pit37
 from eliczydlo.uslugi import podatki as uslugi_podatki
 from eliczydlo.uslugi import podmiot as uslugi_podmiot
 from eliczydlo.uslugi import podsumowanie as uslugi_podsumowanie
@@ -2391,6 +2395,133 @@ def pobierz_os_podatkow(
     `pobierz_dane_rozliczenia_rocznego` — fakt czasu wykonania, nie dana
     z formularza."""
     return uslugi_os_podatkow.os_podatkow(cfg, conn, rok, dzisiaj=date.today())
+
+# --- PIT-11 (informacje od płatnika) i danina solidarnościowa ---
+
+#: Wybór w formularzu informacji od płatnika: rodzaje dokumentu i źródła
+#: przychodu z ich napisami. Okno i strona czytają je stąd, nie z modułu podatków.
+RODZAJE_INFORMACJI_PIT11: tuple[str, ...] = podatki_pit37.RODZAJE_INFORMACJI
+ZRODLA_PIT11: tuple[str, ...] = podatki_pit37.ZRODLA
+NAZWY_ZRODEL_PIT11: dict[str, str] = podatki_pit37.NAZWY_ZRODEL
+
+#: Stan roku bez informacji od płatnika. Okno i strona pokazują ten sam tekst;
+#: `{rok}` wypełnia wołający. Zbieg tytułów to PIT-11 z umowy o pracę, nie zgadywanie.
+KOMUNIKAT_BRAK_PIT11 = (
+    "Za rok {rok} nie ma informacji od płatnika. Przy zbiegu tytułów (umowa o pracę i działalność) "
+    "program wymaga PIT-11 z umowy o pracę i bez niego odmówi daniny."
+)
+
+
+#: Odmowa programu, którą ekran PIT-11 pokazuje POD wynikiem daniny (stan roku),
+#: a nie w oknie błędu. Okno i strona łapią tę samą krotkę. Błąd bazy, połączenia
+#: i błąd programu nie są odmową: idą dalej jak zwykle.
+KLASY_ODMOWY_DANINY: tuple[type[BaseException], ...] = (
+    KonfiguracjaError,
+    KpirError,
+    NieprawidloweDaneError,
+    PodatkiError,
+)
+
+
+@dataclass(frozen=True)
+class OpisDaniny:
+    """Wynik daniny w napisach dla ekranów. Okno i strona tylko układają te
+    pola, nic nie liczą i nie przepisują zastrzeżeń."""
+
+    #: Pary (etykieta, napis) w kolejności wyświetlania; bez zdania wyniku.
+    pary: tuple[tuple[str, str], ...]
+    #: Zdanie wyniku: „Danina należna: N zł.” albo „Danina się nie należy: …”.
+    rozstrzygniecie: str
+    #: Czego liczba nie obejmuje; ten sam tekst w wydruku.
+    zastrzezenia: tuple[str, ...]
+
+
+def opisz_danine(dane: DaninaSolidarnosciowa) -> OpisDaniny:
+    """Napisy wyniku daniny z domeny: kwoty przez `formatuj_kwote`, zdanie i
+    zastrzeżenia z `podatki.danina_solidarnosciowa`. Ten sam tekst co wydruk."""
+    pary = (
+        ("Forma opodatkowania działalności", dane.forma),
+        ("Dochód z działalności (przed zaokrągleniem)", f"{formatuj_kwote(dane.podstawa_dzialalnosci)} zł"),
+        ("Dochód z PIT-11 po składkach społecznych", f"{formatuj_kwote(dane.podstawa_pit11)} zł"),
+        ("Podstawa (suma zaokrąglona do pełnych złotych)", f"{formatuj_kwote(dane.podstawa_zrodlowa)} zł"),
+        ("Próg", f"{formatuj_kwote(dane.prog)} zł"),
+        ("Nadwyżka ponad próg", f"{formatuj_kwote(dane.nadwyzka)} zł"),
+    )
+    return OpisDaniny(
+        pary=pary,
+        rozstrzygniecie=danina_solidarnosciowa.rozstrzygniecie(dane),
+        zastrzezenia=danina_solidarnosciowa.zastrzezenia(dane),
+    )
+
+
+def pobierz_informacje_pit11(
+    cfg: Konfiguracja, conn: sqlite3.Connection, rok: int, *, kontekst: Kontekst
+) -> tuple[uslugi_pit37.InformacjaPit, ...]:
+    """Informacje od płatników za `rok`. Rok bez wpisów to pusta krotka:
+    brak PIT-11 jest stanem ewidencji, a nie odmową."""
+    return tuple(uslugi_pit37.lista_informacji(cfg, conn, rok=rok))
+
+
+def zapisz_informacje_pit11(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    rok: int,
+    rodzaj_informacji: str,
+    platnik_nazwa: str,
+    platnik_nip: str,
+    zrodlo: str,
+    przychod_tekst: str,
+    koszty_tekst: str,
+    dochod_tekst: str,
+    zaliczka_tekst: str,
+    skladki_tekst: str,
+    uwagi: str | None = None,
+) -> int:
+    """Zapisuje informację od płatnika przepisaną z dokumentu. Kwoty idą
+    napisami, bo parsuje je usługa: każdy klient odmawia tym samym
+    komunikatem (ta sama funkcja co CLI `pit37 informacja-dodaj`)."""
+    return uslugi_pit37.zapisz_informacje(
+        cfg,
+        conn,
+        kontekst=kontekst,
+        rok=rok,
+        rodzaj_informacji=rodzaj_informacji,
+        platnik_nazwa=platnik_nazwa,
+        platnik_nip=platnik_nip,
+        zrodlo=zrodlo,
+        przychod_tekst=przychod_tekst,
+        koszty_tekst=koszty_tekst,
+        dochod_tekst=dochod_tekst,
+        zaliczka_tekst=zaliczka_tekst,
+        skladki_tekst=skladki_tekst,
+        uwagi=uwagi,
+    )
+
+
+def usun_informacje_pit11(
+    cfg: Konfiguracja, conn: sqlite3.Connection, id_informacji: int, *, kontekst: Kontekst
+) -> None:
+    """Usuwa błędnie przepisaną informację. Jej treść zostaje w dzienniku
+    zdarzeń (`dane_przed`), więc pomyłkę widać po fakcie."""
+    uslugi_pit37.usun_informacje(cfg, conn, id_informacji, kontekst=kontekst)
+
+
+def pobierz_dane_danina_solidarnosciowa(
+    cfg: Konfiguracja, conn: sqlite3.Connection, rok: int, *, kontekst: Kontekst
+) -> DaninaSolidarnosciowa:
+    """Danina za `rok`. Odmowy (brak PIT-11 przy zbiegu, strata, forma
+    niejednolita) wychodzą wyjątkiem z kodem, bez kwoty zastępczej."""
+    return uslugi_podatki.pobierz_dane_danina_solidarnosciowa(cfg, conn, rok)
+
+
+def zapisz_wydruk_danina_solidarnosciowa(
+    cfg: Konfiguracja, conn: sqlite3.Connection, rok: int, *, kontekst: Kontekst
+) -> Path:
+    """Wydruk daniny za `rok` w katalogu deklaracji roku. Ta sama funkcja co
+    CLI `podatki danina-solidarnosciowa --rok`."""
+    return uslugi_podatki.zapisz_wydruk_danina_solidarnosciowa(cfg, conn, rok)
 
 
 # --- VAT i JPK ---

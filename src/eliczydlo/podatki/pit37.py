@@ -10,8 +10,9 @@ wierszy powstaje zestawienie pozycji zeznania ze skali, zsumowanych per
 liniowo idzie do odrębnego zeznania (PIT-36L) i nie łączy się z
 dochodami ze skali (podstawa sprawdzona w ELI, zapis w
 akapit „Wynik ELI").
-Ten moduł nie importuje `kpir` i nie czyta żadnej tabeli poza
-`informacja_pit` — zestawienie nie ma skąd wziąć dochodu firmy.
+Ten moduł nie importuje `kpir`: zestawienie nie ma skąd wziąć dochodu
+firmy. Czyta `informacja_pit` oraz `okres_ubezpieczenia` (zbieg tytułów przy
+składniku skali, patrz `skladnik_skali`).
 
 **Program niczego tu nie wylicza.** Przychód, koszty uzyskania, dochód,
 zaliczka i składki społeczne pochodzą z dokumentu płatnika i wpisuje je
@@ -26,7 +27,7 @@ pisanym przez warstwę usług)."""
 
 from __future__ import annotations
 
-from eliczydlo.bledy import NieprawidloweDaneError
+from eliczydlo.bledy import NieprawidloweDaneError, PodatkiError
 import sqlite3
 from dataclasses import dataclass
 from datetime import date
@@ -34,6 +35,7 @@ from decimal import Decimal
 
 from eliczydlo.core.db import wymagany_lastrowid
 from eliczydlo.core.transakcja import transakcja
+from eliczydlo.podatki import ubezpieczenie
 
 #: Rodzaje informacji od płatnika — nazwy formularzy, pod którymi
 #: dokument przychodzi. Nazwy NIE zostały sprawdzone w źródle
@@ -282,6 +284,70 @@ def lista(
         parametry.append(rok)
     sql += " ORDER BY rok, zrodlo, id"
     return [_z_wiersza(r) for r in conn.execute(sql, parametry).fetchall()]
+
+
+def informacje_roku(conn: sqlite3.Connection, rok: int) -> list[InformacjaPit]:
+    """Wszystkie informacje od płatników za `rok`, bez kontroli daty (ta
+    należy do `lista`). Wołający musi sam ręczyć za rok, np. moduł stawek
+    daniny odmawia roku bez stawek, zanim tu dojdzie."""
+    return [
+        _z_wiersza(r)
+        for r in conn.execute(
+            f"SELECT {_KOLUMNY} FROM informacja_pit WHERE rok = ? ORDER BY zrodlo, id",
+            (rok,),
+        ).fetchall()
+    ]
+
+
+@dataclass(frozen=True)
+class SkladnikZPracy:
+    """Wpisy skali za rok (PIT-11, PIT-11A, PIT-40A) zsumowane do jednego
+    składnika podstawy PIT-36 i daniny. Kwoty w groszach, bez zaokrąglania:
+    zaokrągla wołający, raz, na sumie podstaw."""
+
+    #: Suma (dochód minus składki społeczne) wszystkich wpisów.
+    podstawa: Decimal
+    #: Suma zaliczek pobranych przez płatników; od podatku odlicza się je
+    #: w zeznaniu (art. 45 ust. 4 pkt 1 ustawy o PIT).
+    zaliczki: Decimal
+
+
+def skladnik_skali(conn: sqlite3.Connection, rok: int) -> SkladnikZPracy:
+    """Składnik skali z informacji od płatników za `rok`.
+
+    Odmawia (program nie zgaduje, brak danych to odmowa):
+    - gdy którykolwiek wpis ma dochód ujemny: program nie wie, jak strata
+      z tego źródła wchodzi do podstawy (`podatki.pit11_dochod_ujemny`);
+    - gdy przy zbiegu tytułów 05 10 w roku nie ma wpisu z umowy o pracę
+      (`podatki.brak_pit11_umowa_o_prace`). Zero byłoby zaniżeniem.
+
+    Bez zbiegu i bez wpisów wynik to zero: zwykła działalność bez umowy.
+    Wołają go `pit36_roczny.wylicz` (skala łączna) i `danina_solidarnosciowa`."""
+    informacje = informacje_roku(conn, rok)
+    for informacja in informacje:
+        if informacja.dochod < 0:
+            raise PodatkiError(
+                f"Informacja od płatnika nr {informacja.id} za {rok} ma dochód ujemny "
+                f"({informacja.dochod} zł). Program nie wie, jak ta strata wchodzi do "
+                "podstawy za ten rok, więc nie poda kwoty. Sprawdź kwoty z informacji "
+                "od płatnika.",
+                kod="podatki.pit11_dochod_ujemny",
+            )
+    ma_umowe = any(i.zrodlo == ZRODLO_STOSUNEK_PRACY for i in informacje)
+    if not ma_umowe and ubezpieczenie.zbieg_tytulow_w_roku(conn, rok):
+        raise PodatkiError(
+            f"Za {rok} masz zbieg tytułów 05 10 (umowa o pracę obok działalności), "
+            "ale w programie nie ma informacji PIT-11 z tej umowy. Dochód z umowy "
+            "wchodzi do podstawy zeznania (skala łączna, art. 27 ust. 1), więc bez "
+            "PIT-11 program nie poda kwoty: wynik byłby zaniżony. Wpisz PIT-11 "
+            "(`pit37 informacja-dodaj`).",
+            kod="podatki.brak_pit11_umowa_o_prace",
+        )
+    zero = Decimal("0")
+    return SkladnikZPracy(
+        podstawa=sum((i.dochod - i.skladki_spoleczne for i in informacje), zero),
+        zaliczki=sum((i.zaliczka for i in informacje), zero),
+    )
 
 
 def zestawienie(conn: sqlite3.Connection, rok: int, *, dzisiaj: date) -> ZestawieniePit37:

@@ -15,7 +15,7 @@ import pytest
 from eliczydlo.core import db
 from eliczydlo.kpir import model as kpir_model
 from eliczydlo.kpir import zamkniecie, zamkniecie_roku
-from eliczydlo.podatki import pit36l_roczny, profil as podatki_profil, stawki, wplaty
+from eliczydlo.podatki import pit36l_roczny, pit37, profil as podatki_profil, stawki, wplaty
 from tests.conftest import zasiej_zbieg_tytulow
 
 
@@ -333,6 +333,46 @@ def test_podatek_nalezny_polowa_zlotego_z_parzystej_podstawy_rozroznia_tryb(conn
     assert dane.odliczenie_skladki_zdrowotnej == Decimal("0")
     assert dane.podstawa_opodatkowania == Decimal("150")
     assert dane.podatek_nalezny_roczny == Decimal("29")
+
+
+def test_pit36l_nie_laczy_dochodu_z_pracy(conn: sqlite3.Connection):
+    """Liniowy PIT-36L nie ma pozycji na dochód z umowy o pracę: wpis PIT-11 na
+    50 000 zł nie zmienia ani podstawy, ani podatku, ani kwoty do zapłaty.
+    Dochód z pracy wchodzi do PIT-36 na skali i do daniny (art. 30h)."""
+    rok = 2026
+    _profil_liniowy(conn, obowiazuje_od=date(rok, 1, 1))
+    kpir_model.zapisz_remanent_poczatkowy(
+        conn, rok=rok, data_spisu=date(rok, 1, 1), wartosc=Decimal("0")
+    )
+    _zaksieguj_przychod(conn, f"{rok}-01", "60000.00", 1)
+    for m in range(1, 13):
+        zamkniecie.zamknij_miesiac(conn, f"{rok}-{m:02d}")
+    zamkniecie_roku.zapisz_remanent_koncowy(
+        conn, rok=rok, data_spisu=date(rok, 12, 31), wartosc=Decimal("0")
+    )
+    przed = pit36l_roczny.wylicz(conn, rok)
+
+    pit37.zapisz(
+        conn,
+        rok=rok,
+        rodzaj_informacji="PIT-11",
+        platnik_nazwa="Pracodawca testowy",
+        platnik_nip="5252248481",
+        zrodlo=pit37.ZRODLO_STOSUNEK_PRACY,
+        przychod=Decimal("50000"),
+        koszty_uzyskania=Decimal("0"),
+        dochod=Decimal("50000"),
+        zaliczka=Decimal("2400"),
+        skladki_spoleczne=Decimal("0"),
+        dzisiaj=date(2030, 1, 1),
+    )
+    po = pit36l_roczny.wylicz(conn, rok)
+
+    assert przed.podstawa_opodatkowania == Decimal("60000")
+    assert przed.podatek_nalezny_roczny == Decimal("11400")
+    assert po.podstawa_opodatkowania == przed.podstawa_opodatkowania
+    assert po.podatek_nalezny_roczny == przed.podatek_nalezny_roczny
+    assert po.kwota_do_doplaty == przed.kwota_do_doplaty
 
 
 def test_odmawia_dla_roku_o_formie_mieszanej(conn: sqlite3.Connection):
