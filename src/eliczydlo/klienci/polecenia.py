@@ -3784,11 +3784,20 @@ def pozycje_listy_plac(
     return uslugi_place.pozycje_listy_plac(conn, lista_id)
 
 
-def zbuduj_pit4r(
-    cfg: Konfiguracja, conn: sqlite3.Connection, *, rok: int, dzisiaj: date
-) -> tuple[bytes, str]:
-    """Plik XML PIT-4R za rok z zatwierdzonych list płac (zwalidowany XSD) i wydruk kontrolny."""
-    return uslugi_place.zbuduj_pit4r(cfg, conn, rok=rok, dzisiaj=dzisiaj)
+def zapisz_pit4r(
+    cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst, rok: int
+) -> uslugi_place.PlikPit4R:
+    """„Zapisz PIT-4R”: XML za rok z zatwierdzonych list (XSD sprawdzony) i wydruk kontrolny.
+    Ta sama usługa co CLI `place pit4r zbuduj`; plik nazwany SHA-256 leży w `biezace/<rok>/pit4r/`.
+    Rok bez zakończenia to odmowa z usługi. Dzisiejsza data idzie do usługi tu, nie z formularza."""
+    return uslugi_place.zapisz_pit4r(cfg, conn, rok=rok, dzisiaj=date.today())
+
+
+def lista_pit11(
+    cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst, rok: int
+) -> tuple[uslugi_place.WierszPit11, ...]:
+    """Czysty odczyt stanu PIT-11 za rok na osobę (adres, urząd, czy wydana). Bez PESEL-u."""
+    return uslugi_place.wiersze_pit11(conn, rok)
 
 
 def ustaw_adres_pit11(
@@ -3874,14 +3883,19 @@ def wystaw_pit11(
     *,
     kontekst: Kontekst,
     rok: int,
-    katalog: str,
     pesel: str | None = None,
 ) -> list[uslugi_place.WynikPit11]:
     """„Wystaw PIT-11”: pliki informacji za rok z zatwierdzonych list (jedna osoba
-    po `pesel`, albo wszyscy). Partia jest odrzucana w całości, gdy któraś osoba nie
-    ma adresu, urzędu, wydanej już informacji albo wzorem nie przechodzi XSD."""
+    po `pesel`, albo wszyscy) w `biezace/<rok>/pit11/`. Partia jest odrzucana w całości,
+    gdy któraś osoba nie ma adresu, urzędu, wydanej już informacji albo wzorem nie
+    przechodzi XSD. Katalog wybiera serwer, bo okno nie zna ścieżek serwera."""
     return uslugi_place.wystaw_pit11(
-        cfg, conn, kontekst=kontekst, rok=rok, katalog=Path(katalog), pesel=pesel
+        cfg,
+        conn,
+        kontekst=kontekst,
+        rok=rok,
+        katalog=cfg.sciezka("biezace") / str(rok) / "pit11",
+        pesel=pesel,
     )
 
 

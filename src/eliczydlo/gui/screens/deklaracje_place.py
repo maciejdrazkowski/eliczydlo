@@ -1,0 +1,430 @@
+"""Ekran „Płace > PIT-4R i PIT-11" — roczne deklaracje płatnika i informacje PIT-11.
+
+Czynności: zapis XML PIT-4R z wydrukiem kontrolnym, odnotowanie złożenia z wybranego
+pliku, adres zamieszkania i kod urzędu do PIT-11, wystawienie informacji PIT-11.
+Ekran niczego nie liczy: pliki, wydruki i stan osób czyta przez `gui.polecenia`
+(adaptery `klienci/polecenia.py`), a odmowy usługi wracają jako błąd domenowy.
+Rok podaje użytkownik; program nie wybiera roku za niego. PIT-4R i PIT-11 składa
+płatnik sam, więc ekran nie wysyła niczego do urzędu.
+"""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+from PySide6.QtWidgets import (
+    QAbstractItemView,
+    QDialog,
+    QDialogButtonBox,
+    QFileDialog,
+    QFormLayout,
+    QHBoxLayout,
+    QHeaderView,
+    QInputDialog,
+    QLabel,
+    QLineEdit,
+    QMessageBox,
+    QPlainTextEdit,
+    QPushButton,
+    QScrollArea,
+    QTableWidget,
+    QTableWidgetItem,
+    QVBoxLayout,
+    QWidget,
+)
+
+from eliczydlo.core.config import Konfiguracja
+from eliczydlo.gui import polecenia, styl
+from eliczydlo.gui.dialogi import PowlokaEkranu, pokaz_blad_domenowy
+from eliczydlo.gui.powloka import (
+    Karta,
+    KafelekLiczby,
+    NakladkaZajetosci,
+    naglowek_ekranu,
+    zastosuj_wyglad_tabeli,
+)
+from eliczydlo.gui.watek_bazy import WatekBazy
+from eliczydlo.uslugi.place import PlikPit4R, WierszPit11, WynikPit11
+
+_POL_STAN = "deklaracje_place_stan"
+_POL_ZAPISZ = "deklaracje_place_zapisz_pit4r"
+_POL_ODNOTUJ = "deklaracje_place_odnotuj_pit4r"
+_POL_ADRES = "deklaracje_place_adres_pit11"
+_POL_WYSTAW = "deklaracje_place_wystaw_pit11"
+
+_KOLUMNY_PIT11 = ("Osoba", "PESEL", "Adres zamieszkania", "Urząd skarbowy", "Informacja wydana")
+
+_UWAGA_ROK = "Podaj rok podatkowy, np. 2026. Program nie wybiera roku za ciebie."
+
+
+def _owin(uklad: QHBoxLayout) -> QWidget:
+    """Owija poziomy pasek przycisków w `QWidget`, żeby dało się go dodać do `Karta`."""
+    pojemnik = QWidget()
+    pojemnik.setLayout(uklad)
+    return pojemnik
+
+
+def _rok_z_pola(tekst: str) -> int | None:
+    """Rok z pola; pusty albo cudzy napis to brak roku, nie zgadywanie."""
+    czysty = tekst.strip()
+    return int(czysty) if czysty.isdigit() else None
+
+
+class _AdresDialog(QDialog):
+    """„Adres do PIT-11": PESEL, miejscowość, kod pocztowy i kod urzędu są obowiązkowe.
+    Reszta adresu jest opcjonalna; usługa i tak waliduje dane przed zapisem."""
+
+    _WYMAGANE = ("PESEL", "miejscowość", "kod pocztowy", "kod urzędu")
+    _OPCJONALNE = ("województwo", "powiat", "gmina", "ulica", "nr domu", "nr lokalu")
+
+    def __init__(self, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self.setWindowTitle("Adres do PIT-11")
+        self._pola: dict[str, QLineEdit] = {}
+        formularz = QFormLayout()
+        for etykieta in (*self._WYMAGANE, *self._OPCJONALNE):
+            pole = QLineEdit()
+            self._pola[etykieta] = pole
+            napis = etykieta[:1].upper() + etykieta[1:]
+            formularz.addRow(napis + ("" if etykieta in self._OPCJONALNE else " *"), pole)
+        przyciski = QDialogButtonBox(
+            QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel
+        )
+        przyciski.accepted.connect(self._zatwierdz)
+        przyciski.rejected.connect(self.reject)
+        uklad = QVBoxLayout(self)
+        uklad.addLayout(formularz)
+        uklad.addWidget(przyciski)
+
+    def _zatwierdz(self) -> None:
+        braki = [e for e in self._WYMAGANE if not self._pola[e].text().strip()]
+        if braki:
+            QMessageBox.warning(self, "Adres do PIT-11", "Uzupełnij: " + ", ".join(braki) + ".")
+            return
+        self.accept()
+
+    def dane(self) -> dict[str, str]:
+        return {
+            "pesel": self._pola["PESEL"].text().strip(),
+            "miejscowosc": self._pola["miejscowość"].text().strip(),
+            "kod_pocztowy": self._pola["kod pocztowy"].text().strip(),
+            "kod_urzedu": self._pola["kod urzędu"].text().strip(),
+            "wojewodztwo": self._pola["województwo"].text().strip() or None,
+            "powiat": self._pola["powiat"].text().strip() or None,
+            "gmina": self._pola["gmina"].text().strip() or None,
+            "ulica": self._pola["ulica"].text().strip() or None,
+            "nr_domu": self._pola["nr domu"].text().strip() or None,
+            "nr_lokalu": self._pola["nr lokalu"].text().strip() or None,
+        }
+
+
+class EkranDeklaracjePlace(QWidget):
+    def __init__(self, cfg: Konfiguracja, watek: WatekBazy, parent=None) -> None:
+        super().__init__(parent)
+        self._cfg = cfg
+        self._watek = watek
+        self._kontekst = PowlokaEkranu(self, watek, cfg.firma_nip, self._podmiot_zmieniony)
+        self._stan: tuple[WierszPit11, ...] = ()
+        self._zajety = False
+
+        self._naglowek = naglowek_ekranu("Płace — PIT-4R i PIT-11")
+
+        # zasłona zajętości — rodzic `self`, wzorzec `lista_plac.py`.
+        self._zaslona = NakladkaZajetosci(self)
+
+        self._kafelek_osoby = KafelekLiczby("Osób z wypłatami", "kartoteki", styl.AKCENT)
+        self._kafelek_bez_adresu = KafelekLiczby("Bez adresu lub urzędu", "oczekuje", styl.TEKST_DRUGORZEDNY)
+        self._kafelek_wydane = KafelekLiczby("Informacji wydanych", "sukces", styl.SUKCES)
+
+        self._pole_rok = QLineEdit()
+        self._pole_rok.setPlaceholderText("RRRR, np. 2026")
+        self._pole_rok.setMaximumWidth(140)
+        self._przycisk_rok = QPushButton("Pokaż rok")
+        self._przycisk_rok.clicked.connect(self._pokaz_rok)
+        self._werdykt_roku = QLabel(_UWAGA_ROK)
+        self._werdykt_roku.setWordWrap(True)
+
+        self._tabela_pit11 = QTableWidget(0, len(_KOLUMNY_PIT11))
+        self._tabela_pit11.setHorizontalHeaderLabels(_KOLUMNY_PIT11)
+        zastosuj_wyglad_tabeli(self._tabela_pit11)
+        self._tabela_pit11.setSelectionMode(QAbstractItemView.SelectionMode.NoSelection)
+        self._tabela_pit11.horizontalHeader().setSectionResizeMode(0, QHeaderView.ResizeMode.Stretch)
+
+        self._przycisk_zapisz = QPushButton("Zapisz PIT-4R…")
+        self._przycisk_zapisz.setProperty("rola", "glowny")
+        self._przycisk_zapisz.clicked.connect(self._zapisz_pit4r)
+        self._przycisk_odnotuj = QPushButton("Odnotuj złożenie PIT-4R…")
+        self._przycisk_odnotuj.clicked.connect(self._odnotuj_pit4r)
+        self._przycisk_adres = QPushButton("Adres do PIT-11…")
+        self._przycisk_adres.clicked.connect(self._ustaw_adres)
+        self._przycisk_wystaw = QPushButton("Wystaw PIT-11…")
+        self._przycisk_wystaw.clicked.connect(self._wystaw_pit11)
+
+        pasek_pit4r = QHBoxLayout()
+        pasek_pit4r.addWidget(self._przycisk_zapisz)
+        pasek_pit4r.addWidget(self._przycisk_odnotuj)
+        pasek_pit4r.addStretch()
+
+        pasek_pit11 = QHBoxLayout()
+        pasek_pit11.addWidget(self._przycisk_adres)
+        pasek_pit11.addWidget(self._przycisk_wystaw)
+        pasek_pit11.addStretch()
+
+        pasek_roku = QHBoxLayout()
+        pasek_roku.addWidget(self._pole_rok)
+        pasek_roku.addWidget(self._przycisk_rok)
+        pasek_roku.addStretch()
+
+        self._wydruk = QPlainTextEdit()
+        self._wydruk.setReadOnly(True)
+        self._wydruk.setPlaceholderText("Wydruk kontrolny PIT-4R pojawi się po zapisie.")
+        self._werdykt_wyniku = QLabel()
+        self._werdykt_wyniku.setWordWrap(True)
+
+        kafelki = QHBoxLayout()
+        kafelki.setSpacing(styl.ODSTEP_M)
+        for kafelek in (self._kafelek_osoby, self._kafelek_bez_adresu, self._kafelek_wydane):
+            kafelki.addWidget(kafelek)
+
+        karta_roku = Karta("Rok podatkowy")
+        karta_roku.dodaj(_owin(pasek_roku))
+        karta_roku.dodaj(self._werdykt_roku)
+
+        karta_pit4r = Karta("PIT-4R (płatnik)")
+        karta_pit4r.dodaj(_owin(pasek_pit4r))
+        karta_pit4r.dodaj(self._werdykt_wyniku)
+        karta_pit4r.dodaj(self._wydruk)
+
+        karta_pit11 = Karta("PIT-11 (osoby z wypłatami)")
+        karta_pit11.dodaj(self._tabela_pit11)
+        karta_pit11.dodaj(_owin(pasek_pit11))
+
+        tresc = QWidget()
+        uklad_tresci = QVBoxLayout(tresc)
+        uklad_tresci.setSpacing(styl.ODSTEP_L)
+        uklad_tresci.addWidget(self._naglowek)
+        uklad_tresci.addWidget(karta_roku)
+        uklad_tresci.addLayout(kafelki)
+        uklad_tresci.addWidget(karta_pit4r)
+        uklad_tresci.addWidget(karta_pit11)
+
+        # Obszar przewijania: karty razem mogą przerosnąć 1180 × 820.
+        przewijanie = QScrollArea()
+        przewijanie.setWidget(tresc)
+        przewijanie.setWidgetResizable(True)
+        przewijanie.setFrameShape(QScrollArea.Shape.NoFrame)
+
+        uklad = QVBoxLayout(self)
+        uklad.setContentsMargins(0, 0, 0, 0)
+        uklad.addWidget(przewijanie)
+
+        self._watek.wynik_gotowy.connect(self._wynik_gotowy)
+        router = self._watek.router_bledow
+        for id_polecenia in (_POL_STAN, _POL_ZAPISZ, _POL_ODNOTUJ, _POL_ADRES, _POL_WYSTAW):
+            router.zarejestruj(id_polecenia, self._blad)
+
+        self._odswiez_przyciski()
+
+    # --- rok i odczyt stanu ---
+
+    def _rok_albo_komunikat(self) -> int | None:
+        rok = _rok_z_pola(self._pole_rok.text())
+        if rok is None:
+            self._werdykt_roku.setText(_UWAGA_ROK)
+        return rok
+
+    def _pokaz_rok(self) -> None:
+        if self._rok_albo_komunikat() is None:
+            self._czysc_widoki()
+            return
+        self._czytaj_stan()
+
+    def _czytaj_stan(self) -> None:
+        rok = self._rok_albo_komunikat()
+        if rok is None:
+            return
+        self._ustaw_zajety(True)
+        self._kontekst.wyslij(
+            self._watek,
+            _POL_STAN,
+            polecenia.lista_pit11,
+            opis=f"PIT-11: stan roku {rok}.",
+            rok=rok,
+        )
+
+    def _podmiot_zmieniony(self, entity_id: str) -> None:
+        # Zlecenie w locie z opuszczonego podmiotu nie wróci tutaj (`przyjmij`
+        # je odrzuci), więc zasłona zdejmowana jest jawnie. Wzorzec: `lista_plac.py`.
+        self._zaslona.ukryj()
+        self._zajety = False
+        self._czysc_widoki()
+        self._odswiez_przyciski()
+
+    def _czysc_widoki(self) -> None:
+        self._stan = ()
+        self._tabela_pit11.setRowCount(0)
+        self._werdykt_wyniku.setText("")
+        self._wydruk.setPlainText("")
+        for kafelek in (self._kafelek_osoby, self._kafelek_bez_adresu, self._kafelek_wydane):
+            kafelek.ustaw_nieznana()
+
+    # --- routing wyników ---
+
+    def _wynik_gotowy(self, id_polecenia: object, wynik: object) -> None:
+        if not self._kontekst.przyjmij(id_polecenia):
+            return
+        self._ustaw_zajety(False)
+        if id_polecenia == _POL_STAN:
+            self._pokaz_stan(wynik)  # type: ignore[arg-type]
+        elif id_polecenia == _POL_ZAPISZ:
+            self._pokaz_zapis_pit4r(wynik)  # type: ignore[arg-type]
+        elif id_polecenia == _POL_ODNOTUJ:
+            self._werdykt_wyniku.setText(f"Odnotowano złożenie PIT-4R (wpis rejestru nr {wynik}).")
+        elif id_polecenia == _POL_ADRES:
+            self._werdykt_wyniku.setText("Zapisano adres zamieszkania i kod urzędu skarbowego do PIT-11.")
+            self._czytaj_stan()
+        elif id_polecenia == _POL_WYSTAW:
+            self._pokaz_wystawione(wynik)  # type: ignore[arg-type]
+            self._czytaj_stan()
+
+    def _pokaz_stan(self, stan: tuple[WierszPit11, ...]) -> None:
+        self._stan = stan
+        self._tabela_pit11.setRowCount(len(stan))
+        for i, w in enumerate(stan):
+            kolumny = (
+                f"{w.imie} {w.nazwisko}",
+                w.pesel_zamaskowany,
+                "wpisany" if w.adres_wpisany else "brak",
+                w.kod_urzedu or "brak",
+                "tak" if w.wydana else "nie",
+            )
+            for kolumna, tekst in enumerate(kolumny):
+                self._tabela_pit11.setItem(i, kolumna, QTableWidgetItem(tekst))
+        self._kafelek_osoby.ustaw(str(len(stan)))
+        self._kafelek_bez_adresu.ustaw(
+            str(sum(1 for w in stan if not w.adres_wpisany or not w.kod_urzedu))
+        )
+        self._kafelek_wydane.ustaw(str(sum(1 for w in stan if w.wydana)))
+        self._werdykt_roku.setText(
+            "Brak osób z zatwierdzonymi wypłatami w tym roku." if not stan else ""
+        )
+
+    def _pokaz_zapis_pit4r(self, plik: PlikPit4R) -> None:
+        self._werdykt_wyniku.setText(
+            f"Zapisano PIT-4R za {plik.rok} r.: {plik.sciezka}\nSHA-256: {plik.sha256}"
+        )
+        self._wydruk.setPlainText(plik.wydruk)
+
+    def _pokaz_wystawione(self, wyniki: list[WynikPit11]) -> None:
+        linie = [f"Wystawiono PIT-11: {len(wyniki)} plik(ów)."]
+        linie.extend(f"{w.sciezka.name}, SHA-256 {w.sha256}" for w in wyniki)
+        linie.append("Informację wysyła płatnik do urzędu i podatnika; wysyłkę odnotuj ręcznie.")
+        self._werdykt_wyniku.setText("\n".join(linie))
+
+    def _blad(self, id_polecenia: object, wyjatek: BaseException) -> None:
+        if not self._kontekst.przyjmij(id_polecenia):
+            return
+        self._ustaw_zajety(False)
+        pokaz_blad_domenowy(self, wyjatek)
+
+    # --- stan przycisków i zasłona ---
+
+    def _odswiez_przyciski(self) -> None:
+        wolne = not self._zajety
+        self._przycisk_rok.setEnabled(wolne)
+        self._przycisk_zapisz.setEnabled(wolne)
+        self._przycisk_odnotuj.setEnabled(wolne)
+        self._przycisk_adres.setEnabled(wolne)
+        self._przycisk_wystaw.setEnabled(wolne)
+
+    def _ustaw_zajety(self, zajety: bool) -> None:
+        self._zajety = zajety
+        self._odswiez_przyciski()
+        if zajety:
+            self._zaslona.pokaz("Wczytywanie danych…")
+        else:
+            self._zaslona.ukryj()
+
+    # --- akcje ---
+
+    def _zapisz_pit4r(self) -> None:
+        rok = self._rok_albo_komunikat()
+        if rok is None:
+            return
+        self._ustaw_zajety(True)
+        self._kontekst.wyslij(
+            self._watek,
+            _POL_ZAPISZ,
+            polecenia.zapisz_pit4r,
+            opis=f"PIT-4R za {rok} r.",
+            rok=rok,
+        )
+
+    def _odnotuj_pit4r(self) -> None:
+        rok = self._rok_albo_komunikat()
+        if rok is None:
+            return
+        sciezka, _ = QFileDialog.getOpenFileName(self, "Plik XML PIT-4R", "", "XML (*.xml)")
+        if not sciezka:
+            return
+        zlozono, ok = QInputDialog.getText(
+            self, "Odnotowanie PIT-4R", "Kiedy złożono (RRRR-MM-DD GG:MM):"
+        )
+        if not ok:
+            return
+        if not zlozono.strip():
+            QMessageBox.warning(self, "Odnotowanie PIT-4R", "Uzupełnij: kiedy złożono.")
+            return
+        self._ustaw_zajety(True)
+        self._kontekst.wyslij(
+            self._watek,
+            _POL_ODNOTUJ,
+            polecenia.odnotuj_pit4r,
+            opis=f"Odnotowanie złożenia PIT-4R za {rok} r.",
+            rok=rok,
+            plik=Path(sciezka),
+            zlozono=zlozono.strip(),
+        )
+
+    def _ustaw_adres(self) -> None:
+        if self._rok_albo_komunikat() is None:
+            return
+        dialog = _AdresDialog(parent=self)
+        if dialog.exec() != QDialog.DialogCode.Accepted:
+            return
+        self._ustaw_zajety(True)
+        self._kontekst.wyslij(
+            self._watek,
+            _POL_ADRES,
+            polecenia.ustaw_adres_pit11,
+            opis="Adres do PIT-11.",
+            **dialog.dane(),
+        )
+
+    def _wystaw_pit11(self) -> None:
+        rok = self._rok_albo_komunikat()
+        if rok is None:
+            return
+        pesel, ok = QInputDialog.getText(
+            self, "Wystaw PIT-11", "PESEL jednej osoby (pusty = wszystkie osoby z wypłatami):"
+        )
+        if not ok:
+            return
+        zakres = f"osoby o PESEL {pesel.strip()}" if pesel.strip() else "wszystkich osób z wypłatami"
+        odpowiedz = QMessageBox.question(
+            self,
+            "Wystawienie PIT-11",
+            f"Wystawić PIT-11 za {rok} r. dla {zakres}? Partia z jednym brakiem adresu "
+            "albo urzędu nie wychodzi w całości.",
+        )
+        if odpowiedz != QMessageBox.StandardButton.Yes:
+            return
+        self._ustaw_zajety(True)
+        self._kontekst.wyslij(
+            self._watek,
+            _POL_WYSTAW,
+            polecenia.wystaw_pit11,
+            opis=f"PIT-11 za {rok} r.",
+            rok=rok,
+            pesel=pesel.strip() or None,
+        )
