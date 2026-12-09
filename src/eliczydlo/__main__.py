@@ -9316,6 +9316,23 @@ def _polecenie_place_lista_pozycja(args: argparse.Namespace) -> int:
     return 0
 
 
+def _polecenie_place_lista_zaksieguj(args: argparse.Namespace) -> int:
+    from eliczydlo.uslugi import place as uslugi_place
+
+    cfg, conn = _otworz_baze(args)
+    try:
+        uslugi_place.zaksieguj_liste_plac(
+            cfg, conn, kontekst=_kontekst(cfg, "place lista zaksieguj"), lista_id=args.lista
+        )
+    except NieprawidloweDaneError as e:
+        print(f"ODMOWA: {e}")
+        return 1
+    finally:
+        conn.close()
+    print(f"Zaksięgowano listę płac nr {args.lista}.")
+    return 0
+
+
 def _polecenie_place_lista_zatwierdz(args: argparse.Namespace) -> int:
     from eliczydlo.uslugi import place as uslugi_place
 
@@ -13198,6 +13215,11 @@ def _uruchom(argv: list[str] | None = None) -> int:
         "zatwierdz", help="zamknij listę: bez powrotu i bez edycji"
     )
     place_lista_zatwierdz.add_argument("--lista", type=int, required=True)
+    place_lista_zaksieguj = place_lista_sub.add_parser(
+        "zaksieguj",
+        help="księguj zatwierdzoną listę: wpis KPiR (JDG) albo dekret (spółka)",
+    )
+    place_lista_zaksieguj.add_argument("--lista", type=int, required=True)
     place_lista_wydruk = place_lista_sub.add_parser(
         "wydruk", help="wydruk listy z kwotami zapisanymi w bazie"
     )
@@ -14110,6 +14132,8 @@ def _uruchom(argv: list[str] | None = None) -> int:
                 return _polecenie_place_lista_pozycja(args)
             if args.place_lista_polecenie == "zatwierdz":
                 return _polecenie_place_lista_zatwierdz(args)
+            if args.place_lista_polecenie == "zaksieguj":
+                return _polecenie_place_lista_zaksieguj(args)
             if args.place_lista_polecenie == "wydruk":
                 return _polecenie_place_lista_wydruk(args)
             if args.place_lista_polecenie == "spis":

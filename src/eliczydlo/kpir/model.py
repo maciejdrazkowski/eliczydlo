@@ -760,6 +760,77 @@ def zaksieguj_przychod(
     return wpis_id
 
 
+def zaksieguj_wynagrodzenia_listy(
+    conn: sqlite3.Connection,
+    *,
+    rok: int,
+    miesiac: str,
+    data_zdarzenia: date,
+    numer_dowodu: str,
+    opis: str,
+    kol14: Decimal,
+    zrodlo_id: int,
+) -> int:
+    """Jeden wpis KPiR kol. 14 (wynagrodzenia) za listę płac, zrodlo_typ
+    'dowod_wewnetrzny' (CHECK 0003). Kol. 15 zostaje zerem: składki płatnika
+    dojdą w osobnym etapie. Miesiąc wpisu wyznacza wołający (miesiąc należności),
+    nie data wypłaty.
+    """
+    with transakcja(conn):
+        _ustaw_row_factory(conn)
+        wymagaj_remanent(conn, rok)
+        wymagaj_miesiac_otwarty(conn, miesiac)
+
+        kol15 = Decimal("0")
+        kol16 = kol14 + kol15
+        kolumny.waliduj_razem_wydatki(kol14, kol15, kol16)
+
+        lp = _nastepny_lp(conn, rok)
+        zero = _fmt(Decimal("0"))
+        cur = conn.execute(
+            """
+            INSERT INTO kpir_wpis (
+                rok, lp, miesiac, data_zdarzenia, kol4_nr_dowodu, kol8_opis,
+                kol9_wartosc_sprzedanych_towarow, kol10_pozostale_przychody,
+                kol11_razem_przychod, kol12_zakup_towarow,
+                kol13_koszty_uboczne_zakupu, kol14_wynagrodzenia,
+                kol15_pozostale_wydatki, kol16_razem_wydatki, kol18_koszty_br,
+                zrodlo_typ, zrodlo_id
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'dowod_wewnetrzny', ?)
+            """,
+            (
+                rok,
+                lp,
+                miesiac,
+                data_zdarzenia.isoformat(),
+                numer_dowodu,
+                opis,
+                zero,
+                zero,
+                zero,
+                zero,
+                zero,
+                _fmt(kol14),
+                _fmt(kol15),
+                _fmt(kol16),
+                zero,
+                zrodlo_id,
+            ),
+        )
+        wpis_id = db.wymagany_lastrowid(cur)
+        dziennik.zapisz(
+            conn,
+            operacja="ksiegowanie_listy_plac_kpir",
+            encja="kpir_wpis",
+            dane_po={
+                "kpir_wpis_id": wpis_id,
+                "lista_plac_id": zrodlo_id,
+                "kol14": _fmt(kol14),
+            },
+        )
+    return wpis_id
+
+
 def suma_przychodu(conn: sqlite3.Connection, miesiac: str) -> Decimal:
     _ustaw_row_factory(conn)
     rows = conn.execute(
