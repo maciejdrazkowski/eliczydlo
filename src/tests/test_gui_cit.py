@@ -497,3 +497,128 @@ def test_brak_kartoteki_wyszarza_akcje_zaliczki_z_powodem(
     finally:
         watek.zatrzymaj()
         watek.wait()
+
+
+# --- nkup ręczny w zakładce „Różnice”: formularz wiąże się z okresem ekranu ---
+
+
+def _wypelnij_nkup(ekran, *, data: str, dra: str) -> None:
+    ekran._pole_nkup_data.setText(data)
+    ekran._pole_nkup_kwota.setText("1769,70")
+    ekran._pole_nkup_opis.setText("nkup ręczny: składki płatnika")
+    ekran._pole_nkup_podstawa.setText("art. 15 ust. 4h ustawy o CIT")
+    ekran._pole_nkup_dra.setText(dra)
+
+
+def test_formularz_nkupu_czeka_na_okres_i_komplet_pol(qtbot, dwa_podmioty_jdg_i_spolka, pomost_zadan):
+    """Przycisk „Ujmij nkup” działa dopiero przy okresie z ewidencji i wszystkich polach.
+    Pusta data, kwota czy DRA nie dostaje wartości domyślnej (reguła 5 AGENTS.md)."""
+    dwa = dwa_podmioty_jdg_i_spolka
+    _otworz_okres(dwa.spolka.sciezka_bazy, dwa.spolka.entity_id)
+    okno, watek = _okno(qtbot, pomost_zadan, dwa.spolka)
+    try:
+        ekran = okno._ekran_cit
+        assert ekran is not None
+        assert not ekran._przycisk_nkup.isEnabled()
+
+        with pomost_zadan.czekaj_na(qtbot, cit_modul._POL_ROZNICE, timeout=10000):
+            ekran.odswiez_roznice()
+        assert isinstance(ekran._okres_roznice_id, int)
+        assert not ekran._przycisk_nkup.isEnabled()
+
+        _wypelnij_nkup(ekran, data="2027-01-15", dra="2027-01")
+        assert ekran._przycisk_nkup.isEnabled()
+        ekran._pole_nkup_dra.clear()
+        assert not ekran._przycisk_nkup.isEnabled()
+    finally:
+        watek.zatrzymaj()
+        watek.wait()
+
+
+def test_przycisk_nkupu_przekazuje_napisy_do_adaptera(
+    qtbot, dwa_podmioty_jdg_i_spolka, pomost_zadan, monkeypatch
+):
+    """Formularz woła NAZWANY adapter `polecenia.dodaj_nkup_reczny` (ten sam co CLI i strona)
+    z napisami 1:1, okresem z ekranu i dzisiejszą datą. Spy zastępuje tylko adapter; po wyniku
+    formularz pokazuje numer różnicy, czyści pola i odświeża ewidencję."""
+    dwa = dwa_podmioty_jdg_i_spolka
+    _otworz_okres(dwa.spolka.sciezka_bazy, dwa.spolka.entity_id)
+    okno, watek = _okno(qtbot, pomost_zadan, dwa.spolka)
+    try:
+        ekran = okno._ekran_cit
+        assert ekran is not None
+        with pomost_zadan.czekaj_na(qtbot, cit_modul._POL_ROZNICE, timeout=10000):
+            ekran.odswiez_roznice()
+        okres_id = ekran._okres_roznice_id
+        assert okres_id is not None
+
+        wolania: list[dict] = []
+
+        def _spy_adapter(cfg, conn, *, kontekst, **kwargs):
+            wolania.append(kwargs)
+            return 42
+
+        monkeypatch.setattr(polecenia, "dodaj_nkup_reczny", _spy_adapter)
+
+        _wypelnij_nkup(ekran, data="2027-01-15", dra="2027-01")
+        with pomost_zadan.czekaj_na(
+            qtbot, cit_modul._POL_NKUP, cit_modul._POL_ROZNICE, timeout=10000
+        ):
+            ekran._przycisk_nkup.click()
+
+        assert len(wolania) == 1
+        assert isinstance(wolania[0].pop("dzisiaj"), date)
+        assert wolania[0] == {
+            "okres_obrotowy_id": okres_id,
+            "data_tekst": "2027-01-15",
+            "kwota_tekst": "1769,70",
+            "opis": "nkup ręczny: składki płatnika",
+            "podstawa_prawna": "art. 15 ust. 4h ustawy o CIT",
+            "dra": "2027-01",
+        }
+        assert "nr 42" in ekran._etykieta_nkup_stan.text()
+        assert ekran._pole_nkup_data.text() == ""
+        assert not ekran._przycisk_nkup.isEnabled()
+    finally:
+        watek.zatrzymaj()
+        watek.wait()
+
+
+def test_odmowa_nkupu_na_ekranie_nie_zostawia_wiersza(
+    qtbot, dwa_podmioty_jdg_i_spolka, pomost_zadan, monkeypatch
+):
+    """Odmowa usługi (DRA 2027-01 bez zatwierdzonej listy płatnika) wraca do okna komunikatem.
+    W bazie nie ma wiersza nkup ani wiązania `nkup_dra`, a przycisk wraca, żeby poprawić DRA."""
+    dwa = dwa_podmioty_jdg_i_spolka
+    _otworz_okres(dwa.spolka.sciezka_bazy, dwa.spolka.entity_id)
+    okno, watek = _okno(qtbot, pomost_zadan, dwa.spolka)
+    bledy: list[str] = []
+    monkeypatch.setattr(
+        cit_modul,
+        "pokaz_blad_domenowy",
+        lambda _rodzic, wyjatek: bledy.append(str(wyjatek)),
+    )
+    try:
+        ekran = okno._ekran_cit
+        assert ekran is not None
+        with pomost_zadan.czekaj_na(qtbot, cit_modul._POL_ROZNICE, timeout=10000):
+            ekran.odswiez_roznice()
+
+        _wypelnij_nkup(ekran, data="2027-01-15", dra="2027-01")
+        ekran._przycisk_nkup.click()
+        qtbot.waitUntil(lambda: len(bledy) == 1, timeout=10000)
+
+        assert "Brak zatwierdzonej listy z wypłatą w 2027-01" in bledy[0]
+        assert ekran._przycisk_nkup.isEnabled()
+    finally:
+        watek.zatrzymaj()
+        watek.wait()
+
+    conn = db.polacz(dwa.spolka.sciezka_bazy)
+    try:
+        assert conn.execute(
+            "SELECT COUNT(*) FROM roznica_podatkowa WHERE rodzaj = 'nkup'"
+        ).fetchone()[0] == 0
+        assert conn.execute("SELECT COUNT(*) FROM nkup_dra").fetchone()[0] == 0
+    finally:
+        conn.close()
