@@ -72,7 +72,8 @@ _PRZESUNIECIE_STULECIA: tuple[tuple[int, int], ...] = (
 _SQL_UMOWY = (
     "SELECT u.id, u.ubezpieczony_id, p.imie, p.nazwisko, p.pesel, u.rodzaj, "
     "u.obowiazuje_od, u.obowiazuje_do, u.wynagradzany, u.kod_tytulu, u.kup, "
-    "u.pit2, u.ppk, u.oswiadczenie_innego_tytulu, u.oswiadczenie_data "
+    "u.pit2, u.ppk, u.oswiadczenie_innego_tytulu, u.oswiadczenie_data, "
+    "u.zarzad_inny_platnik "
     "FROM umowa_placowa AS u JOIN ubezpieczony AS p ON p.id = u.ubezpieczony_id "
 )
 _SQL_KOLEJNOSC_UMOW = " ORDER BY p.nazwisko, p.imie, u.obowiazuje_od, u.id"
@@ -98,6 +99,7 @@ class UmowaPlacowa:
     ppk: str
     oswiadczenie: str | None
     oswiadczenie_data: date | None
+    zarzad_inny_platnik: bool | None
     zakres: tuple[str, ...]
 
 
@@ -139,7 +141,9 @@ def zakres_skladek_dla(
     ust. 1 u.s.u.s.) i zdrowotne; chorobowe zależy od oświadczenia (art. 6 ust. 1 pkt 4
     u.s.u.s.). Student do 26 lat (art. 6 ust. 4) zostaje bez emerytalnego i rentowego,
     a przez art. 12 ust. 1 także bez wypadkowego; zdrowotne zostaje. Powołanie
-    z wynagrodzeniem podlega tylko zdrowotnemu."""
+    z wynagrodzeniem podlega tylko zdrowotnemu: art. 66 ust. 1 pkt 35a ustawy o świadczeniach
+    opieki zdrowotnej (t.j. Dz.U. 2025 poz. 1461). Ustawa o systemie ubezpieczeń społecznych
+    (t.j. Dz.U. 2026 poz. 1474) nie wymienia członka zarządu w art. 6 ust. 1 ani w art. 8."""
     if oswiadczenie == "zbieg_z_etatem":
         raise NieprawidloweDaneError(KOMUNIKAT_ZBIEG_Z_ETATEM, kod="place.oswiadczenie")
     if rodzaj == "umowa_o_prace":
@@ -269,6 +273,7 @@ def _z_wiersza(conn: sqlite3.Connection, w: tuple) -> UmowaPlacowa:
         ppk=w[12],
         oswiadczenie=w[13],
         oswiadczenie_data=None if w[14] is None else date.fromisoformat(w[14]),
+        zarzad_inny_platnik=None if w[15] is None else bool(w[15]),
         zakres=_zakres(conn, umowa_id),
     )
 
@@ -371,6 +376,7 @@ def wstaw_umowe(
     ppk: str,
     oswiadczenie: str | None,
     oswiadczenie_data: date | None,
+    zarzad_inny_platnik: bool | None,
     zakres: tuple[str, ...],
 ) -> int:
     """Zapisuje umowę i jej zakres składek. Wywołuje to wyłącznie `uslugi.place`
@@ -378,8 +384,8 @@ def wstaw_umowe(
     kursor = conn.execute(
         "INSERT INTO umowa_placowa (ubezpieczony_id, rodzaj, obowiazuje_od, "
         "obowiazuje_do, wynagradzany, kod_tytulu, kup, pit2, ppk, "
-        "oswiadczenie_innego_tytulu, oswiadczenie_data) "
-        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        "oswiadczenie_innego_tytulu, oswiadczenie_data, zarzad_inny_platnik) "
+        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
         (
             ubezpieczony_id,
             rodzaj,
@@ -392,6 +398,7 @@ def wstaw_umowe(
             ppk,
             oswiadczenie,
             None if oswiadczenie_data is None else oswiadczenie_data.isoformat(),
+            None if zarzad_inny_platnik is None else int(zarzad_inny_platnik),
         ),
     )
     umowa_id = wymagany_lastrowid(kursor)
@@ -416,6 +423,7 @@ def aktualizuj_umowe(
     ppk: str,
     oswiadczenie: str | None,
     oswiadczenie_data: date | None,
+    zarzad_inny_platnik: bool | None,
     zakres: tuple[str, ...],
 ) -> None:
     """Korekta pól umowy i jej zakresu. Wyzwalacz nakładania pilnuje zmiany dat
@@ -423,7 +431,8 @@ def aktualizuj_umowe(
     conn.execute(
         "UPDATE umowa_placowa SET rodzaj = ?, obowiazuje_od = ?, obowiazuje_do = ?, "
         "wynagradzany = ?, kod_tytulu = ?, kup = ?, pit2 = ?, ppk = ?, "
-        "oswiadczenie_innego_tytulu = ?, oswiadczenie_data = ? WHERE id = ?",
+        "oswiadczenie_innego_tytulu = ?, oswiadczenie_data = ?, zarzad_inny_platnik = ? "
+        "WHERE id = ?",
         (
             rodzaj,
             od.isoformat(),
@@ -435,6 +444,7 @@ def aktualizuj_umowe(
             ppk,
             oswiadczenie,
             None if oswiadczenie_data is None else oswiadczenie_data.isoformat(),
+            None if zarzad_inny_platnik is None else int(zarzad_inny_platnik),
             umowa_id,
         ),
     )

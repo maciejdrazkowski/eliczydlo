@@ -19,7 +19,7 @@ from fastapi import APIRouter, Form, Request
 from fastapi.responses import Response
 
 from eliczydlo.klienci import polecenia
-from eliczydlo.uslugi.place import PODPOWIEDZ_ZRODLA_STOPY
+from eliczydlo.uslugi.place import PODPOWIEDZ_ZRODLA_STOPY, opcje_kup
 from eliczydlo.web import operacje
 from eliczydlo.web.akcje import uruchom, uzupelnij
 from eliczydlo.web.ekrany import Ekran, Kolumna, KontekstEkranu, otworz, strona_ekranu
@@ -33,6 +33,7 @@ _RODZAJE = (
     ("powolanie", "Powołanie (członek zarządu)"),
 )
 _ODPLATNOSC = (("tak", "Tak, wypłacana"), ("nie", "Nie, nieodpłatna"))
+_ZARZAD_INNY = (("tak", "Tak"), ("nie", "Nie"))
 _KODY = (
     ("011000", "011000 — umowa o pracę"),
     ("041100", "041100 — umowa zlecenia"),
@@ -79,6 +80,23 @@ def _etykieta(wartosci: tuple[tuple[str, str], ...], klucz: str) -> str:
 def _kod_z_formularza(kod_tytulu: str) -> str | None:
     """`brak` w formularzu to nieodpłatne powołanie, czyli brak kodu."""
     return None if kod_tytulu == "brak" else kod_tytulu
+
+
+def _opcje_kup_z_uslugi() -> tuple[tuple[str, str, str], ...]:
+    """KUP z usługi dla formularza: każda opcja niesie zestaw „rodzaj/odpłatność”, w którym
+    usługa ją dopuszcza. Strona tylko to odczytuje; odmowę przy zapisie daje usługa."""
+    dla: dict[str, list[str]] = {kup: [] for kup, _ in _KUP}
+    for rodzaj, _ in _RODZAJE:
+        for odplatnosc, _ in _ODPLATNOSC:
+            for kup in opcje_kup(rodzaj, wynagradzany=odplatnosc == "tak"):
+                dla[kup].append(f"{rodzaj}/{odplatnosc}")
+    return tuple((kup, etykieta, " ".join(dla[kup])) for kup, etykieta in _KUP)
+
+
+def _zarzad_z_formularza(wartosc: str) -> bool | None:
+    """Pole „członek zarządu u innego płatnika”: brak wyboru to `None`, a usługa odmawia,
+    gdy go brak przy powołaniu."""
+    return {"tak": True, "nie": False}.get(wartosc)
 
 
 @router.get(EKRAN.sciezka)
@@ -154,7 +172,8 @@ def kartoteka_placowa(request: Request) -> Response:
             "opcje_rodzaju": _RODZAJE,
             "opcje_odplatnosci": _ODPLATNOSC,
             "opcje_kodu": _KODY,
-            "opcje_kup": _KUP,
+            "opcje_kup": _opcje_kup_z_uslugi(),
+            "opcje_zarzadu_inny": _ZARZAD_INNY,
             "opcje_pit2": _PIT2,
             "opcje_ppk": _PPK,
             "opcje_oswiadczenia": _OSWIADCZENIA,
@@ -181,6 +200,7 @@ def dodaj_umowe(
     kod_tytulu: str = Form(""),
     kup: str = Form(""),
     pit2: str = Form(""),
+    zarzad_inny_platnik: str = Form(""),
     ppk: str = Form(""),
     obowiazuje_od: str = Form(""),
     obowiazuje_do: str = Form(""),
@@ -219,6 +239,7 @@ def dodaj_umowe(
             kod_tytulu=_kod_z_formularza(kod_tytulu),
             kup=kup,
             pit2=pit2 == "tak",
+            zarzad_inny_platnik=_zarzad_z_formularza(zarzad_inny_platnik),
             ppk=ppk,
             dobrowolne_chorobowe=bool(dobrowolne_chorobowe),
             oswiadczenie=oswiadczenie or None,
@@ -247,6 +268,7 @@ def skoryguj_umowe(
     kod_tytulu: str = Form(""),
     kup: str = Form(""),
     pit2: str = Form(""),
+    zarzad_inny_platnik: str = Form(""),
     ppk: str = Form(""),
     obowiazuje_od: str = Form(""),
     obowiazuje_do: str = Form(""),
@@ -278,6 +300,7 @@ def skoryguj_umowe(
             kod_tytulu=_kod_z_formularza(kod_tytulu),
             kup=kup,
             pit2=pit2 == "tak",
+            zarzad_inny_platnik=_zarzad_z_formularza(zarzad_inny_platnik),
             ppk=ppk,
             dobrowolne_chorobowe=bool(dobrowolne_chorobowe),
             oswiadczenie=oswiadczenie or None,

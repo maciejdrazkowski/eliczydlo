@@ -166,6 +166,7 @@ _DANE_POWOLANIA = {
     "kod_tytulu": "225000",
     "kup": "podstawowe",
     "pit2": True,
+    "zarzad_inny_platnik": False,
     "ppk": "nie_uczestniczy",
     "dobrowolne_chorobowe": False,
     "oswiadczenie": None,

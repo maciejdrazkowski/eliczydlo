@@ -4,11 +4,20 @@
 {% block tytul %}Osoby i umowy{% endblock %}
 {% block style %}<link rel="stylesheet" href="{{ statyka('ekrany/kartoteki.css') }}">{% endblock %}
 {% block podtytul %}<p class="podtytul">Osoby zgłaszane przez płatnika, ich umowy i stopa wypadkowa. PESEL na stronie tylko zamaskowany.</p>{% endblock %}
-{% macro wybierz(nazwa, etykieta, opcje, prefiks="") %}
+{% macro wybierz(nazwa, etykieta, opcje, prefiks="", wymagane=True) %}
 <p class="pole"><label for="{{ prefiks ~ nazwa }}">{{ etykieta }}</label>
-<select id="{{ prefiks ~ nazwa }}" name="{{ nazwa }}" required>
+<select id="{{ prefiks ~ nazwa }}" name="{{ nazwa }}"{% if wymagane %} required{% endif %}>
   <option value="">— wybierz —</option>
   {% for wartosc, napis in opcje %}<option value="{{ wartosc }}">{{ napis }}</option>{% endfor %}
+</select></p>
+{% endmacro %}
+{# KUP: opcja niesie zestaw „rodzaj/odpłatność”, w którym usługa ją dopuszcza. Na starcie
+   wszystkie opcje są ukryte i wyłączone; skrypt w ui.js włącza je po wyborze rodzaju i odpłatności. #}
+{% macro wybierz_kup(opcje, prefiks="") %}
+<p class="pole"><label for="{{ prefiks }}kup">KUP</label>
+<select id="{{ prefiks }}kup" name="kup" required>
+  <option value="">— wybierz —</option>
+  {% for wartosc, napis, dla in opcje %}<option value="{{ wartosc }}" data-dla="{{ dla }}" hidden disabled>{{ napis }}</option>{% endfor %}
 </select></p>
 {% endmacro %}
 {% block tresc %}
@@ -47,7 +56,8 @@
       {{ wybierz("kod_tytulu", "Kod tytułu", opcje_kodu) }}
       {{ pole("obowiazuje_od", "Obowiązuje od", podpowiedz="RRRR-MM-DD") }}
       {{ pole("obowiazuje_do", "Obowiązuje do", wymagane=False, podpowiedz="RRRR-MM-DD, puste gdy trwa") }}
-      {{ wybierz("kup", "KUP", opcje_kup) }}
+      {{ wybierz_kup(opcje_kup) }}
+      {{ wybierz("zarzad_inny_platnik", "Członek zarządu także u innego płatnika (tylko powołanie)", opcje_zarzadu_inny, wymagane=False) }}
       {{ wybierz("pit2", "PIT-2", opcje_pit2) }}
       {{ wybierz("ppk", "PPK", opcje_ppk) }}
       <p class="pole"><label class="zaznacz"><input type="checkbox" name="dobrowolne_chorobowe" value="1"> Dobrowolne chorobowe (tylko umowa zlecenia)</label></p>
@@ -66,7 +76,8 @@
       {{ wybierz("kod_tytulu", "Kod tytułu", opcje_kodu, prefiks="skoryguj-") }}
       {{ pole("obowiazuje_od", "Obowiązuje od", podpowiedz="RRRR-MM-DD", prefiks="skoryguj-") }}
       {{ pole("obowiazuje_do", "Obowiązuje do", wymagane=False, podpowiedz="RRRR-MM-DD, puste gdy trwa", prefiks="skoryguj-") }}
-      {{ wybierz("kup", "KUP", opcje_kup, prefiks="skoryguj-") }}
+      {{ wybierz_kup(opcje_kup, prefiks="skoryguj-") }}
+      {{ wybierz("zarzad_inny_platnik", "Członek zarządu także u innego płatnika (tylko powołanie)", opcje_zarzadu_inny, prefiks="skoryguj-", wymagane=False) }}
       {{ wybierz("pit2", "PIT-2", opcje_pit2, prefiks="skoryguj-") }}
       {{ wybierz("ppk", "PPK", opcje_ppk, prefiks="skoryguj-") }}
       <p class="pole"><label class="zaznacz"><input type="checkbox" name="dobrowolne_chorobowe" value="1"> Dobrowolne chorobowe (tylko umowa zlecenia)</label></p>

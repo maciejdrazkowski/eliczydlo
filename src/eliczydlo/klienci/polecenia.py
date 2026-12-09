@@ -3531,6 +3531,7 @@ def zapisz_umowe_placowa(
     dobrowolne_chorobowe: bool,
     oswiadczenie: str | None = None,
     oswiadczenie_data_tekst: str | None = None,
+    zarzad_inny_platnik: bool | None = None,
 ) -> int:
     """„+ Dodaj umowę płacową”: osoba z kartoteki i jej umowa w jednej
     czynności. Odmowy (kod niezgodny z rodzajem, nakładanie się umów, PPK,
@@ -3553,6 +3554,7 @@ def zapisz_umowe_placowa(
         dobrowolne_chorobowe=dobrowolne_chorobowe,
         oswiadczenie=oswiadczenie,
         oswiadczenie_data_tekst=oswiadczenie_data_tekst,
+        zarzad_inny_platnik=zarzad_inny_platnik,
     )
 
 
@@ -3573,6 +3575,7 @@ def skoryguj_umowe_placowa(
     dobrowolne_chorobowe: bool,
     oswiadczenie: str | None = None,
     oswiadczenie_data_tekst: str | None = None,
+    zarzad_inny_platnik: bool | None = None,
 ) -> None:
     """„Skoryguj umowę”: pola umowy z tymi samymi odmowami co przy zapisie. Odmowa,
     gdy zmiana dotyka okresu rozliczonego w DRA."""
@@ -3592,6 +3595,7 @@ def skoryguj_umowe_placowa(
         dobrowolne_chorobowe=dobrowolne_chorobowe,
         oswiadczenie=oswiadczenie,
         oswiadczenie_data_tekst=oswiadczenie_data_tekst,
+        zarzad_inny_platnik=zarzad_inny_platnik,
     )
 
 
