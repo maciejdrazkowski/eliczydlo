@@ -37,17 +37,15 @@ from eliczydlo.uslugi import kolejka
 from eliczydlo.web import operacje
 from eliczydlo.web.ekrany import Ekran, Kolumna, KontekstEkranu, lata_do_wyboru, otworz, rok_z_napisu, strona_ekranu
 from eliczydlo.web.formaty import (
-
     ODMOWY_DOMENOWE,
+    SKROT_SHA256,
     WALUTA,
     kwota,
     kwota_do_przelewu,
     kwota_lub_tekst,
-    SKROTSKROT_SHA256,
     odmowa_xml,
 )
 from eliczydlo.web.okres_miesiaca import (
-
     nawigacja_okresu,
     nazwa_miesiaca,
     odczyt_lub_odmowa,
