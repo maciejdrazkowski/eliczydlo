@@ -81,6 +81,7 @@ def test_zapis_pit4r_przed_koncem_roku_to_odmowa_bez_pliku(
 
     assert "komunikat-blad" in odp.text, odp.text
     assert not list(ustawienia.cfg.sciezka("biezace").rglob("PIT-4R*.xml"))
+    assert wiersze(ustawienia, "SELECT count(*) FROM zlozenie") == [(0,)]
 
 
 @pokrywa_mutacje("odnotuj_pit4r", "odnotuj_pit4r_z_bajtow")
@@ -101,7 +102,7 @@ def test_odnotowanie_pit4r_z_wgranego_pliku_zapisuje_plik_i_wpis(
     assert odp.status_code == 200, odp.text
     assert "Odnotowano złożenie PIT-4R za 2026" in tekst_widoczny(odp.text)
     katalog = ustawienia.cfg.sciezka("biezace") / "2026" / "pit4r"
-    pliki = list(katalog.glob("*-PIT_4R_2026.xml"))
+    pliki = list(katalog.glob("*-PIT-4R_2026.xml"))
     assert len(pliki) == 1 and pliki[0].read_bytes() == XML_PIT4R
     assert wiersze(ustawienia, "SELECT rodzaj, okres, kanal, zrodlo FROM zlozenie") == [
         ("PIT-4R", "2026", "inny", "recznie")
@@ -109,7 +110,9 @@ def test_odnotowanie_pit4r_z_wgranego_pliku_zapisuje_plik_i_wpis(
 
 
 @pokrywa_mutacje("ustaw_adres_pit11")
-def test_adres_pit11_bez_miejscowosci_to_odmowa(klient, konto, csrf_sesji):
+def test_adres_pit11_bez_miejscowosci_to_odmowa(klient, konto, csrf_sesji, ustawienia):
+    _umowa(klient, csrf_sesji)
+
     odp = _post(
         klient,
         csrf_sesji,
@@ -122,10 +125,11 @@ def test_adres_pit11_bez_miejscowosci_to_odmowa(klient, konto, csrf_sesji):
 
     assert "komunikat-blad" in odp.text, odp.text
     assert "miejscowość" in tekst_widoczny(odp.text)
+    assert wiersze(ustawienia, "SELECT count(*) FROM ubezpieczony WHERE adres_miejscowosc IS NOT NULL") == [(0,)]
 
 
 @pokrywa_mutacje("ustaw_adres_pit11")
-def test_adres_pit11_zapisuje_adres_osoby(klient, konto, csrf_sesji):
+def test_adres_pit11_zapisuje_adres_osoby(klient, konto, csrf_sesji, ustawienia):
     _umowa(klient, csrf_sesji)
 
     odp = _post(
@@ -143,6 +147,11 @@ def test_adres_pit11_zapisuje_adres_osoby(klient, konto, csrf_sesji):
     assert odp.status_code == 200, odp.text
     assert "Zapisano adres zamieszkania" in tekst_widoczny(odp.text)
     assert "komunikat-blad" not in odp.text
+    assert wiersze(
+        ustawienia,
+        "SELECT adres_miejscowosc, adres_kod_pocztowy, kod_urzedu_skarbowego FROM ubezpieczony "
+        "WHERE adres_miejscowosc IS NOT NULL",
+    ) == [("Warszawa", "00-950", "0202")]
 
 
 @pokrywa_mutacje("wystaw_pit11")
@@ -153,3 +162,4 @@ def test_wystawienie_pit11_bez_zatwierdzonych_wyplat_nie_zapisuje_plikow(
 
     assert odp.status_code == 200, odp.text
     assert not list(ustawienia.cfg.sciezka("biezace").rglob("*.xml"))
+    assert wiersze(ustawienia, "SELECT count(*) FROM informacja_pit11_wydana") == [(0,)]

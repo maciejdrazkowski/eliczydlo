@@ -103,7 +103,7 @@ class _AdresDialog(QDialog):
             return
         self.accept()
 
-    def dane(self) -> dict[str, str]:
+    def dane(self) -> dict[str, str | None]:
         return {
             "pesel": self._pola["PESEL"].text().strip(),
             "miejscowosc": self._pola["miejscowość"].text().strip(),

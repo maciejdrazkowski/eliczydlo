@@ -9389,6 +9389,25 @@ def _polecenie_place_pit4r_zbuduj(args: argparse.Namespace) -> int:
     return 0
 
 
+def _polecenie_place_pit4r_zapisz(args: argparse.Namespace) -> int:
+    """`place pit4r zapisz --rok RRRR` — XML PIT-4R w katalogu programu (`biezace/<rok>/pit4r/`),
+    tak jak przycisk „Zapisz PIT-4R” w oknie i na stronie."""
+    from eliczydlo.bledy import KonfiguracjaError, NieprawidloweDaneError, PodatkiError
+    from eliczydlo.uslugi import place as uslugi_place
+
+    cfg, conn = _otworz_baze(args)
+    try:
+        plik = uslugi_place.zapisz_pit4r(cfg, conn, rok=args.rok, dzisiaj=date.today())
+    except (NieprawidloweDaneError, PodatkiError, KonfiguracjaError) as e:
+        print(f"ODMOWA: {e}")
+        return 1
+    finally:
+        conn.close()
+    print(plik.wydruk)
+    print(f"Zapisano {plik.sciezka} (SHA-256 {plik.sha256}).")
+    return 0
+
+
 def _polecenie_place_pit4r_odnotuj(args: argparse.Namespace) -> int:
     """`place pit4r odnotuj --rok RRRR --plik PLIK --zlozono ...` — wpis w rejestrze złożeń."""
     from pathlib import Path
@@ -13529,6 +13548,10 @@ def _uruchom(argv: list[str] | None = None) -> int:
     )
     place_pit4r_zbuduj.add_argument("--rok", type=int, required=True)
     place_pit4r_zbuduj.add_argument("--plik", required=True, help="plik wynikowy XML")
+    place_pit4r_zapisz = place_pit4r_sub.add_parser(
+        "zapisz", help="zapisuje XML PIT-4R za rok w katalogu programu i wypisuje wydruk kontrolny"
+    )
+    place_pit4r_zapisz.add_argument("--rok", type=int, required=True)
     place_pit4r_odnotuj = place_pit4r_sub.add_parser(
         "odnotuj", help="odnotowuje złożenie pliku PIT-4R w rejestrze złożeń (SHA-256 z pliku)"
     )
@@ -14533,6 +14556,8 @@ def _uruchom(argv: list[str] | None = None) -> int:
     if args.polecenie == "place" and args.place_polecenie == "pit4r" and args.place_pit4r_polecenie is not None:
         if args.place_pit4r_polecenie == "zbuduj":
             return _polecenie_place_pit4r_zbuduj(args)
+        if args.place_pit4r_polecenie == "zapisz":
+            return _polecenie_place_pit4r_zapisz(args)
         if args.place_pit4r_polecenie == "odnotuj":
             return _polecenie_place_pit4r_odnotuj(args)
     if args.polecenie == "pit37" and args.pit37_polecenie is not None:

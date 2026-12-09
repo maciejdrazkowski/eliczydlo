@@ -32,7 +32,7 @@ def _cfg(tmp_path) -> Konfiguracja:
             "harmonogram": {"system": "schtasks"},
             "firma": {"nazwa": "Testowa sp. z o.o.", "nip": NIP_TESTOWY, "forma_prawna": "sp_zoo"},
             "dzialalnosc": {"data_rozpoczecia": date(2026, 1, 1)},
-            "sciezki": {"eksport": "eksport", "baza_danych": "test.db"},
+            "sciezki": {"eksport": "eksport", "biezace": "biezace", "baza_danych": "test.db"},
             "ksef": {"srodowisko_domyslne": "test"},
             "podatki": {},
             "jpk": {},
