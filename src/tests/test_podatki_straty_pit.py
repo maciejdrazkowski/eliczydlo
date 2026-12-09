@@ -27,6 +27,16 @@ from tests.test_podatki_danina_solidarnosciowa import (  # noqa: F401 — fixtur
 D = Decimal
 
 
+@pytest.fixture(autouse=True)
+def _pit11_zerowe_2026(conn):
+    """PIT-11 z umowy o pracę za 2026 z zerami (zbieg 05 10 sieje fixtura
+    `conn` z modułu daniny): scalony PIT-36 skali wymaga wpisu przy zbiegu,
+    a testy straty liczą wyłącznie działalność. Testy daniny za 2027 wpisują
+    PIT-11 za swój rok osobno (`_umowa_pit11(conn, rok)`)."""
+    from tests.conftest import zasiej_pit11_bez_wyplat
+
+    zasiej_pit11_bez_wyplat(conn, rok=2026)
+
 def _strata_2025(conn) -> int:
     return straty.wstaw_strate(
         conn,

@@ -80,6 +80,7 @@ def test_widok_pit36l_pokazuje_strate_i_podstawe_przed_odliczeniem():
         skladka_zdrowotna_roczna=Decimal("0.00"),
         skladka_zdrowotna_zaplacona_w_roku=Decimal("0.00"),
         odliczenie_skladki_zdrowotnej=Decimal("0.00"),
+        dochod_po_odliczeniu=Decimal("80000.00"),
         podstawa_przed_strata=Decimal("80000"),
         strata_odliczona=Decimal("50000.00"),
         podstawa_opodatkowania=Decimal("30000"),
