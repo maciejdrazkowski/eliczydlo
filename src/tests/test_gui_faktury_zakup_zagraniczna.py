@@ -24,6 +24,7 @@ from PySide6.QtWidgets import QDialog
 from eliczydlo.core import config as core_config
 from eliczydlo.core import db
 from eliczydlo.gui import dialogi_ksef as dialogi_ksef_modul
+from eliczydlo.gui.screens import faktury_zakup as ekran_modul
 from eliczydlo.gui.screens.faktury_zakup import EkranFakturyZakupu
 from eliczydlo.gui.stan_aplikacji import StanAplikacji
 from eliczydlo.gui.watek_bazy import WatekBazy
@@ -91,7 +92,13 @@ def _ekran_z_oknem(qtbot, cfg, watek, pomost_zadan, monkeypatch, *, z_kursem: bo
     stan = StanAplikacji(rok_domyslny=2026, srodowisko_domyslne="test")
     ekran = EkranFakturyZakupu(cfg, watek, stan)
     qtbot.addWidget(ekran)
-    with qtbot.waitSignal(pomost_zadan.wynik_gotowy, timeout=5000):
+    with pomost_zadan.czekaj_na(
+        qtbot,
+        ekran_modul._POL_LISTA,
+        ekran_modul._POL_REGULY,
+        ekran_modul._POL_PROPOZYCJE_REGUL,
+        timeout=5000,
+    ):
         ekran.odswiez()
 
     otwarte: list[dialogi_ksef_modul.ZakupZagranicznyDialog] = []

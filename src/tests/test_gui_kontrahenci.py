@@ -24,6 +24,7 @@ from eliczydlo.core import db
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.gui import polecenia
 from eliczydlo.gui.model_kontrahenci import ModelKontrahenci
+from eliczydlo.gui.screens import kontrahenci as ekran_modul
 from eliczydlo.gui.screens.kontrahenci import EkranKontrahenci
 from eliczydlo.gui.watek_bazy import WatekBazy
 from eliczydlo.kontrahenci import cache as kontrahenci_cache
@@ -102,7 +103,14 @@ def test_lista_pusta_na_starcie(qtbot, watek_gotowy, pomost_zadan):
     ekran = EkranKontrahenci(cfg, watek)
     qtbot.addWidget(ekran)
 
-    with qtbot.waitSignal(pomost_zadan.wynik_gotowy, timeout=5000):
+    with pomost_zadan.czekaj_na(
+        qtbot,
+        ekran_modul._POL_LISTA,
+        ekran_modul._POL_DO_ZAPLATY,
+        ekran_modul._POL_WIERSZE_KONTRAHENTOW,
+        ekran_modul._POL_LICZNIKI,
+        timeout=5000,
+    ):
         ekran.odswiez()
 
     assert ekran._model.rowCount() == 0
@@ -119,7 +127,14 @@ def test_lista_pusta_pokazuje_zdanie_nie_nic(qtbot, watek_gotowy, pomost_zadan):
     ekran = EkranKontrahenci(cfg, watek)
     qtbot.addWidget(ekran)
 
-    with qtbot.waitSignal(pomost_zadan.wynik_gotowy, timeout=5000):
+    with pomost_zadan.czekaj_na(
+        qtbot,
+        ekran_modul._POL_LISTA,
+        ekran_modul._POL_DO_ZAPLATY,
+        ekran_modul._POL_WIERSZE_KONTRAHENTOW,
+        ekran_modul._POL_LICZNIKI,
+        timeout=5000,
+    ):
         ekran.odswiez()
 
     assert ekran._model.rowCount() == 0
@@ -142,7 +157,14 @@ def test_lista_pokazuje_zapisanych_kontrahentow(qtbot, watek_gotowy, pomost_zada
     ekran = EkranKontrahenci(cfg, watek)
     qtbot.addWidget(ekran)
 
-    with qtbot.waitSignal(pomost_zadan.wynik_gotowy, timeout=5000):
+    with pomost_zadan.czekaj_na(
+        qtbot,
+        ekran_modul._POL_LISTA,
+        ekran_modul._POL_DO_ZAPLATY,
+        ekran_modul._POL_WIERSZE_KONTRAHENTOW,
+        ekran_modul._POL_LICZNIKI,
+        timeout=5000,
+    ):
         ekran.odswiez()
 
     assert ekran._model.rowCount() == 1
@@ -322,7 +344,14 @@ def test_sprawdz_nip_odswieza_liste(qtbot, watek_gotowy, pomost_zadan, monkeypat
     )
     ekran = EkranKontrahenci(cfg, watek)
     qtbot.addWidget(ekran)
-    with qtbot.waitSignal(pomost_zadan.wynik_gotowy, timeout=5000):
+    with pomost_zadan.czekaj_na(
+        qtbot,
+        ekran_modul._POL_LISTA,
+        ekran_modul._POL_DO_ZAPLATY,
+        ekran_modul._POL_WIERSZE_KONTRAHENTOW,
+        ekran_modul._POL_LICZNIKI,
+        timeout=5000,
+    ):
         ekran.odswiez()
     assert ekran._model.rowCount() == 1
 
@@ -355,7 +384,14 @@ def test_sprawdz_nip_usluga_niedostepna_pokazuje_stan_6_nie_nieznaleziony(
     )
     ekran = EkranKontrahenci(cfg, watek)
     qtbot.addWidget(ekran)
-    with qtbot.waitSignal(pomost_zadan.wynik_gotowy, timeout=5000):
+    with pomost_zadan.czekaj_na(
+        qtbot,
+        ekran_modul._POL_LISTA,
+        ekran_modul._POL_DO_ZAPLATY,
+        ekran_modul._POL_WIERSZE_KONTRAHENTOW,
+        ekran_modul._POL_LICZNIKI,
+        timeout=5000,
+    ):
         ekran.odswiez()
     assert ekran._model.rowCount() == 1
     assert ekran._status_bialej_listy.text() == ""
@@ -1116,7 +1152,14 @@ def test_sprawdz_gus_odswieza_liste(qtbot, watek_gotowy, pomost_zadan, monkeypat
     )
     ekran = EkranKontrahenci(cfg, watek)
     qtbot.addWidget(ekran)
-    with qtbot.waitSignal(pomost_zadan.wynik_gotowy, timeout=5000):
+    with pomost_zadan.czekaj_na(
+        qtbot,
+        ekran_modul._POL_LISTA,
+        ekran_modul._POL_DO_ZAPLATY,
+        ekran_modul._POL_WIERSZE_KONTRAHENTOW,
+        ekran_modul._POL_LICZNIKI,
+        timeout=5000,
+    ):
         ekran.odswiez()
     assert ekran._model.rowCount() == 1
 

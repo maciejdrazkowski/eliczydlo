@@ -809,12 +809,16 @@ def test_przycisk_dokancza_ksiegowanie_bez_dotykania_ksef(
     _odswiez_i_poczekaj(qtbot, pomost_zadan, ekran)
     ekran._tabela.selectRow(0)
 
-    # Bezpieczne bez `check_params_cb`: klik zleca WYŁĄCZNIE `_POL_DOKONCZ`
-    # (jedno zadanie) — `_wynik_gotowy` woła `self.odswiez` dopiero W
-    # ODPOWIEDZI na ten sygnał, więc żadne inne zlecenie nie może
-    # wyprzedzić go w kolejce wątku bazy i zostać złapane tu przez
-    # pomyłkę.
-    with qtbot.waitSignal(pomost_zadan.wynik_gotowy, timeout=10000):
+    # Klik zleca `_POL_DOKONCZ`, a jego odpowiedź woła `self.odswiez` (lista
+    # i próby KSeF). Czekamy na komplet tych trzech zleceń, nie na pierwszy
+    # sygnał, bo inaczej odpowiedź odświeżenia wpadłaby w kolejne czekanie.
+    with pomost_zadan.czekaj_na(
+        qtbot,
+        ekran_modul._POL_DOKONCZ,
+        ekran_modul._POL_LISTA,
+        ekran_modul._POL_PROBY_KSEF,
+        timeout=10000,
+    ):
         ekran._przycisk_dokoncz.click()
 
     # Redundantne odświeżenie (patrz komentarz `_z_dysku` niżej) — ten sam

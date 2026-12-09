@@ -21,13 +21,13 @@ zebranych testów, żaden test w dwóch częściach) pilnuje job
 
 Użycie w `tests.yml` (z katalogu `src/`):
 
-    # flagi --deselect dla plików POZA częścią 2 z 6 (pytest zbiera wtedy
+    # flagi --deselect dla plików POZA częścią 2 z 7 (pytest zbiera wtedy
     # pełny zestaw i dopiero po zebraniu odznacza resztę — kontekst
     # importów identyczny ze zwykłym biegiem; lista plików części w argv
     # psuje zbieranie, bo część modułów gubi wtedy widoczność fixtures
     # z conftest, np. `forma_prawna` z `tests/web/conftest.py`),
     # identyfikatory testów części do pliku (dowód zupełności):
-    python scripts/podziel_testy.py --z 6 --czesc 2 --odrzuc --lista ../artefakty/czesc-2-testy.txt
+    python scripts/podziel_testy.py --z 7 --czesc 2 --odrzuc --lista ../artefakty/czesc-2-testy.txt
     # kontrola po wszystkich częściach:
     python scripts/podziel_testy.py --sprawdz ../artefakty
 """

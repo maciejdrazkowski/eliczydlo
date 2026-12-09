@@ -24,6 +24,7 @@ from PySide6.QtWidgets import QDialog, QPushButton
 from eliczydlo.core import db
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.gui import dialogi_srodki_trwale as dialogi_modul
+from eliczydlo.gui.screens import srodki_trwale as ekran_modul
 from eliczydlo.gui.model_srodki_trwale import ModelSrodkiTrwale
 from eliczydlo.gui.screens.srodki_trwale import (
     _POL_LISTA_FAKTUR,
@@ -295,15 +296,16 @@ def test_zaksieguj_odpis_z_ekranu(qtbot, tmp_path, watek_gotowy, pomost_zadan, m
         "eliczydlo.gui.screens.srodki_trwale.QMessageBox.information", lambda *a, **k: None
     )
 
-    with qtbot.waitSignal(pomost_zadan.wynik_gotowy, timeout=5000):
+    with pomost_zadan.czekaj_na(
+        qtbot, ekran_modul._POL_ZAKSIEGUJ_ODPIS, ekran_modul._POL_LISTA, timeout=5000
+    ):
         ekran._przycisk_zaksieguj.click()
 
     import sqlite3
 
-    # `_z_dysku`, NIE `watek.conn`: `_POL_ZAKSIEGUJ_ODPIS` (zlecone
-    # kliknięciem wyżej) sam woła w handlerze `self.odswiez` — czyli
-    # zleca jeszcze `_POL_LISTA`, na które `waitSignal` wyżej NIE czeka
-    # (patrz docstring `_z_dysku`).
+    # `_z_dysku`, NIE `watek.conn`: odpowiedź na zaksięgowanie (i jej
+    # odświeżenie listy) jest już w czekaniu wyżej, a odczyt idzie
+    # świeżym połączeniem (patrz docstring `_z_dysku`).
     def _odczyt(c):
         c.row_factory = sqlite3.Row
         return c.execute(
@@ -394,14 +396,15 @@ def test_zbadz_skladnik_z_ekranu(qtbot, tmp_path, watek_gotowy, pomost_zadan, mo
         "eliczydlo.gui.screens.srodki_trwale.QMessageBox.information", lambda *a, **k: None
     )
 
-    with qtbot.waitSignal(pomost_zadan.wynik_gotowy, timeout=5000):
+    with pomost_zadan.czekaj_na(
+        qtbot, ekran_modul._POL_ZBADZ, ekran_modul._POL_LISTA, timeout=5000
+    ):
         ekran._przycisk_zbadz.click()
 
     import sqlite3
 
-    # `_z_dysku`, NIE `watek.conn`: `_POL_ZBADZ` (zlecone kliknięciem
-    # wyżej) sam woła w handlerze `self.odswiez` — czyli zleca jeszcze
-    # `_POL_LISTA`, na które `waitSignal` wyżej NIE czeka (patrz docstring
+    # `_z_dysku`, NIE `watek.conn`: odpowiedź na zbycie (i jej odświeżenie listy)
+    # jest już w czekaniu wyżej, a odczyt idzie świeżym połączeniem (patrz docstring
     # `_z_dysku`).
     def _odczyt(c):
         c.row_factory = sqlite3.Row
@@ -478,14 +481,15 @@ def test_uzupelnij_metadane_jpk_st_z_ekranu(qtbot, tmp_path, watek_gotowy, pomos
         "eliczydlo.gui.screens.srodki_trwale.QMessageBox.information", lambda *a, **k: None
     )
 
-    with qtbot.waitSignal(pomost_zadan.wynik_gotowy, timeout=5000):
+    with pomost_zadan.czekaj_na(
+        qtbot, ekran_modul._POL_JPK_ST, ekran_modul._POL_LISTA, timeout=5000
+    ):
         ekran._przycisk_jpk_st.click()
 
     import sqlite3
 
-    # `_z_dysku`, NIE `watek.conn`: `_POL_JPK_ST` (zlecone kliknięciem
-    # wyżej) sam woła w handlerze `self.odswiez` — czyli zleca jeszcze
-    # `_POL_LISTA`, na które `waitSignal` wyżej NIE czeka (patrz docstring
+    # `_z_dysku`, NIE `watek.conn`: odpowiedź na JPK_ST (i jej odświeżenie listy)
+    # jest już w czekaniu wyżej, a odczyt idzie świeżym połączeniem (patrz docstring
     # `_z_dysku`).
     def _odczyt(c):
         c.row_factory = sqlite3.Row

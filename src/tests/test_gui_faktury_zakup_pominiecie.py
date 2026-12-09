@@ -100,7 +100,13 @@ def _ekran(qtbot, cfg, watek, pomost_zadan) -> EkranFakturyZakupu:
     stan = StanAplikacji(rok_domyslny=2026, srodowisko_domyslne="test", entity_id=_NIP)
     ekran = EkranFakturyZakupu(cfg, watek, stan)
     qtbot.addWidget(ekran)
-    with qtbot.waitSignal(pomost_zadan.wynik_gotowy, timeout=5000):
+    with pomost_zadan.czekaj_na(
+        qtbot,
+        ekran_modul._POL_LISTA,
+        ekran_modul._POL_REGULY,
+        ekran_modul._POL_PROPOZYCJE_REGUL,
+        timeout=5000,
+    ):
         ekran.odswiez()
     return ekran
 
@@ -149,7 +155,15 @@ def test_przycisk_wola_te_sama_funkcje_uslugowa_co_cli(
     monkeypatch.setattr(uslugi_ksef, "pomin_fakture_zakupu", _przechwyc)
     monkeypatch.setattr(ekran_modul, "PominFaktureZakupuDialog", _DialogZPowodem)
 
-    with qtbot.waitSignal(pomost_zadan.wynik_gotowy, timeout=5000):
+    # Pominięcie (i cofnięcie) odświeża listę, reguły i propozycje, więc czekamy na komplet.
+    with pomost_zadan.czekaj_na(
+        qtbot,
+        ekran_modul._POL_POMIN,
+        ekran_modul._POL_LISTA,
+        ekran_modul._POL_REGULY,
+        ekran_modul._POL_PROPOZYCJE_REGUL,
+        timeout=5000,
+    ):
         ekran._przycisk_pomin.click()
 
     assert wolania == [(1, "wydatek prywatny")]
@@ -226,7 +240,15 @@ def test_droga_powrotna_istnieje_w_oknie(qtbot, watek_gotowy, pomost_zadan, monk
         return cfg_.sciezka("eksport") / "faktury-zakup.csv"
 
     monkeypatch.setattr(uslugi_ksef, "cofnij_pominiecie", _przechwyc)
-    with qtbot.waitSignal(pomost_zadan.wynik_gotowy, timeout=5000):
+    # Pominięcie (i cofnięcie) odświeża listę, reguły i propozycje, więc czekamy na komplet.
+    with pomost_zadan.czekaj_na(
+        qtbot,
+        ekran_modul._POL_POMIN,
+        ekran_modul._POL_LISTA,
+        ekran_modul._POL_REGULY,
+        ekran_modul._POL_PROPOZYCJE_REGUL,
+        timeout=5000,
+    ):
         ekran._przycisk_pomin.click()
 
     assert wolania == [1]

@@ -343,7 +343,9 @@ def test_rok_bez_wpisow_pokazuje_stan_pusty_nie_okno_bledu(
     ekran = EkranZamkniecia(cfg, watek, stan)
     qtbot.addWidget(ekran)
 
-    with qtbot.waitSignal(pomost_zadan.wynik_gotowy, timeout=5000):
+    with pomost_zadan.czekaj_na(
+        qtbot, ekran_modul._POL_MIESIACE_ROKU, ekran_modul._POL_GOTOWOSC_ROKU, timeout=5000
+    ):
         ekran.odswiez()
     qtbot.wait(50)
 
@@ -380,7 +382,9 @@ def test_checklist_miesiaca_i_przycisk_gotowy_do_zamkniecia(qtbot, tmp_path, pom
         ekran = EkranZamkniecia(cfg, watek, stan)
         qtbot.addWidget(ekran)
 
-        with qtbot.waitSignal(pomost_zadan.wynik_gotowy, timeout=5000):
+        with pomost_zadan.czekaj_na(
+            qtbot, ekran_modul._POL_MIESIACE_ROKU, ekran_modul._POL_GOTOWOSC_ROKU, timeout=5000
+        ):
             ekran.odswiez()
         qtbot.waitUntil(lambda: ekran._tabela_miesiac.rowCount() == 7, timeout=5000)
 
@@ -424,7 +428,9 @@ def test_zamkniecie_miesiaca_mutuje_i_odswieza(qtbot, tmp_path, pomost_zadan, mo
         ekran = EkranZamkniecia(cfg, watek, stan)
         qtbot.addWidget(ekran)
 
-        with qtbot.waitSignal(pomost_zadan.wynik_gotowy, timeout=5000):
+        with pomost_zadan.czekaj_na(
+            qtbot, ekran_modul._POL_MIESIACE_ROKU, ekran_modul._POL_GOTOWOSC_ROKU, timeout=5000
+        ):
             ekran.odswiez()
 
         # Domyślnie wybrany jest ostatni miesiąc roku (grudzień, bez
@@ -500,7 +506,9 @@ def test_zamkniecie_roku_mutuje(qtbot, tmp_path, pomost_zadan, monkeypatch):
         ekran = EkranZamkniecia(cfg, watek, stan)
         qtbot.addWidget(ekran)
 
-        with qtbot.waitSignal(pomost_zadan.wynik_gotowy, timeout=5000):
+        with pomost_zadan.czekaj_na(
+            qtbot, ekran_modul._POL_MIESIACE_ROKU, ekran_modul._POL_GOTOWOSC_ROKU, timeout=5000
+        ):
             ekran.odswiez()
         qtbot.waitUntil(lambda: ekran._przycisk_zamknij_rok.isEnabled(), timeout=5000)
 
@@ -550,7 +558,9 @@ def test_bramka_remanentow_widoczna_przed_kliknieciem_rok_pusty(
     ekran = EkranZamkniecia(cfg, watek, stan)
     qtbot.addWidget(ekran)
 
-    with qtbot.waitSignal(pomost_zadan.wynik_gotowy, timeout=5000):
+    with pomost_zadan.czekaj_na(
+        qtbot, ekran_modul._POL_MIESIACE_ROKU, ekran_modul._POL_GOTOWOSC_ROKU, timeout=5000
+    ):
         ekran.odswiez()
     qtbot.waitUntil(
         lambda: ekran._przycisk_remanent_poczatkowy.isEnabled(), timeout=5000
@@ -573,7 +583,9 @@ def test_bramka_remanentu_poczatkowego_zablokowana_gdy_sa_wczesniejsze_wpisy(
         ekran = EkranZamkniecia(cfg, watek, stan)
         qtbot.addWidget(ekran)
 
-        with qtbot.waitSignal(pomost_zadan.wynik_gotowy, timeout=5000):
+        with pomost_zadan.czekaj_na(
+            qtbot, ekran_modul._POL_MIESIACE_ROKU, ekran_modul._POL_GOTOWOSC_ROKU, timeout=5000
+        ):
             ekran.odswiez()
         qtbot.waitUntil(lambda: ekran._gotowosc_roku is not None, timeout=5000)
 
@@ -592,7 +604,9 @@ def test_wpisanie_remanentu_poczatkowego_z_ekranu_mutuje_i_odswieza(
     ekran = EkranZamkniecia(cfg, watek, stan)
     qtbot.addWidget(ekran)
 
-    with qtbot.waitSignal(pomost_zadan.wynik_gotowy, timeout=5000):
+    with pomost_zadan.czekaj_na(
+        qtbot, ekran_modul._POL_MIESIACE_ROKU, ekran_modul._POL_GOTOWOSC_ROKU, timeout=5000
+    ):
         ekran.odswiez()
     qtbot.waitUntil(
         lambda: ekran._przycisk_remanent_poczatkowy.isEnabled(), timeout=5000
@@ -664,7 +678,9 @@ def test_wpisanie_remanentu_koncowego_z_ekranu_mutuje_i_odswieza(
         ekran = EkranZamkniecia(cfg, watek, stan)
         qtbot.addWidget(ekran)
 
-        with qtbot.waitSignal(pomost_zadan.wynik_gotowy, timeout=5000):
+        with pomost_zadan.czekaj_na(
+            qtbot, ekran_modul._POL_MIESIACE_ROKU, ekran_modul._POL_GOTOWOSC_ROKU, timeout=5000
+        ):
             ekran.odswiez()
         qtbot.waitUntil(
             lambda: ekran._przycisk_remanent_koncowy.isEnabled(), timeout=5000
@@ -740,7 +756,9 @@ def test_remanent_koncowy_z_pozycji_ekranu_daje_poprawny_dochod_roczny_po_zamkni
         ekran = EkranZamkniecia(cfg, watek, stan)
         qtbot.addWidget(ekran)
 
-        with qtbot.waitSignal(pomost_zadan.wynik_gotowy, timeout=5000):
+        with pomost_zadan.czekaj_na(
+            qtbot, ekran_modul._POL_MIESIACE_ROKU, ekran_modul._POL_GOTOWOSC_ROKU, timeout=5000
+        ):
             ekran.odswiez()
         qtbot.waitUntil(
             lambda: ekran._przycisk_remanent_koncowy.isEnabled(), timeout=5000
@@ -841,7 +859,9 @@ def test_remanent_koncowy_spis_pusty_z_ekranu_daje_poprawny_dochod_roczny_po_zam
         ekran = EkranZamkniecia(cfg, watek, stan)
         qtbot.addWidget(ekran)
 
-        with qtbot.waitSignal(pomost_zadan.wynik_gotowy, timeout=5000):
+        with pomost_zadan.czekaj_na(
+            qtbot, ekran_modul._POL_MIESIACE_ROKU, ekran_modul._POL_GOTOWOSC_ROKU, timeout=5000
+        ):
             ekran.odswiez()
         qtbot.waitUntil(
             lambda: ekran._przycisk_remanent_koncowy.isEnabled(), timeout=5000

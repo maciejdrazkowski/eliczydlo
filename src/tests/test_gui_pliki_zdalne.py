@@ -349,7 +349,9 @@ def test_test_odtworzenia_nie_wysyla_katalogu_z_laptopa(qtbot, okno, monkeypatch
     ekran = EkranCentrumBackup(okno.cfg, okno.watek)
     qtbot.addWidget(ekran)
     monkeypatch.setattr(backup_modul, "potwierdz_nieodwracalne", lambda *a, **k: True)
-    with qtbot.waitSignal(okno.watek.wynik_gotowy, timeout=60000):
+    with okno.pomost.czekaj_na(
+        qtbot, backup_modul._POL_KOPIA, backup_modul._POL_STAN, timeout=60000
+    ):
         ekran._przycisk_kopia.click()
     qtbot.waitUntil(lambda: ekran._model.rowCount() == 1, timeout=60000)
 
