@@ -3787,6 +3787,41 @@ def zbuduj_pit4r(
     return uslugi_place.zbuduj_pit4r(cfg, conn, rok=rok, dzisiaj=dzisiaj)
 
 
+def ustaw_adres_pit11(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    pesel: str,
+    miejscowosc: str,
+    kod_pocztowy: str,
+    kod_urzedu: str,
+    wojewodztwo: str | None = None,
+    powiat: str | None = None,
+    gmina: str | None = None,
+    ulica: str | None = None,
+    nr_domu: str | None = None,
+    nr_lokalu: str | None = None,
+) -> None:
+    """„Adres do PIT-11”: adres zamieszkania i kod urzędu skarbowego osoby.
+    Odmowy (brak miejscowości, zły kod, urząd spoza wykazu) wychodzą z usługi."""
+    uslugi_place.ustaw_adres_podatnika(
+        cfg,
+        conn,
+        kontekst=kontekst,
+        pesel=pesel,
+        miejscowosc=miejscowosc,
+        kod_pocztowy=kod_pocztowy,
+        kod_urzedu=kod_urzedu,
+        wojewodztwo=wojewodztwo,
+        powiat=powiat,
+        gmina=gmina,
+        ulica=ulica,
+        nr_domu=nr_domu,
+        nr_lokalu=nr_lokalu,
+    )
+
+
 def odnotuj_pit4r(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,
@@ -3827,6 +3862,23 @@ def odnotuj_pit4r_z_bajtow(
         katalog.mkdir(parents=True, exist_ok=True)
         sciezka.write_bytes(zawartosc)
     return odnotuj_pit4r(cfg, conn, kontekst=kontekst, rok=rok, plik=sciezka, zlozono=zlozono)
+
+
+def wystaw_pit11(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    rok: int,
+    katalog: Path,
+    pesel: str | None = None,
+) -> list[uslugi_place.WynikPit11]:
+    """„Wystaw PIT-11”: pliki informacji za rok z zatwierdzonych list (jedna osoba
+    po `pesel`, albo wszyscy). Partia jest odrzucana w całości, gdy któraś osoba nie
+    ma adresu, urzędu, wydanej już informacji albo wzorem nie przechodzi XSD."""
+    return uslugi_place.wystaw_pit11(
+        cfg, conn, kontekst=kontekst, rok=rok, katalog=katalog, pesel=pesel
+    )
 
 
 # --- Rachunki bankowe ---
