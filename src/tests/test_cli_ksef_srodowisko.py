@@ -361,7 +361,11 @@ def test_jpk_wyslij_z_flaga_nie_zapisuje_sladu_ksef(repo, capsys, monkeypatch):
     )
 
     assert kod == 0
-    assert "OSTRZEŻENIE" in capsys.readouterr().out
+    wydruk = capsys.readouterr().out
+    # Szew `dla_jpk=True` w `_zmiana_srodowiska_cli`: bez niego ostrzeżenie
+    # wróciłoby do tekstu o KSeF, a testy na poziomie usługi tego nie widzą.
+    assert "KSeF" not in wydruk
+    assert "OSTRZEŻENIE" in wydruk
     assert _wiersz_dziennika(repo) is None
     assert _brak_trwalego_przelaczenia(repo)
 
