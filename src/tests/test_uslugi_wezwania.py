@@ -16,8 +16,8 @@ import pytest
 from eliczydlo.bledy import FakturyError, NieprawidloweDaneError
 from eliczydlo.core import db
 from eliczydlo.core.config import Konfiguracja
-from eliczydlo.faktury.model import DaneFaktury, Podmiot, PozycjaFaktury
-from eliczydlo.faktury.odtworz import buduj_fa3
+from eliczydlo.faktury.model import DaneFaktury, DaneKorekty, Podmiot, PozycjaFaktury
+from eliczydlo.faktury.odtworz import buduj_fa3, odtworz_z_bazy
 from eliczydlo.uslugi import wezwania
 from tests.conftest import NIP_TESTOWY, kontekst_testowy, oznacz_podmiot
 
@@ -92,7 +92,27 @@ def _zasiej_fakture(
     data_wystawienia: date = date(2026, 6, 10),
     brutto: str = "1000.00",
     iban: str | None = "PL61109010140000071219812874",
+    korekta: DaneKorekty | None = None,
 ) -> int:
+    if korekta is None:
+        pozycje = (
+            PozycjaFaktury(
+                nazwa="Usługa", ilosc=Decimal("1"), jm="szt",
+                cena_netto=Decimal("1000.00"), stawka_vat="zw",
+            ),
+        )
+    else:
+        # Faktura korygująca: wiersz stanu przed korektą i wiersz po korekcie.
+        pozycje = (
+            PozycjaFaktury(
+                nazwa="Usługa", ilosc=Decimal("1"), jm="szt",
+                cena_netto=Decimal("1000.00"), stawka_vat="zw", stan_przed=True,
+            ),
+            PozycjaFaktury(
+                nazwa="Usługa", ilosc=Decimal("1"), jm="szt",
+                cena_netto=Decimal("800.00"), stawka_vat="zw",
+            ),
+        )
     dane = DaneFaktury(
         numer=numer,
         data_wystawienia=data_wystawienia,
@@ -101,16 +121,9 @@ def _zasiej_fakture(
         sprzedawca=_SPRZEDAWCA,
         nabywca=_NABYWCA,
         tryb_vat="zwolniony_113",
-        pozycje=(
-            PozycjaFaktury(
-                nazwa="Usługa",
-                ilosc=Decimal("1"),
-                jm="szt",
-                cena_netto=Decimal("1000.00"),
-                stawka_vat="zw",
-            ),
-        ),
+        pozycje=pozycje,
         termin_platnosci=termin if z_terminem else None,
+        korekta=korekta,
     )
     sciezka_xml = tmp_path / f"{numer.replace('/', '_')}.xml"
     sciezka_xml.write_bytes(buduj_fa3(dane, data_wytworzenia=_WYTWORZENIE))
@@ -134,16 +147,17 @@ def _zasiej_fakture(
         ),
     )
     faktura_id = int(kursor.lastrowid or 0)
-    conn.execute(
-        """
-        INSERT INTO pozycja_faktury_sprzedazy (
-            faktura_id, lp, nazwa, ilosc, jm, cena_netto, wartosc_netto,
-            stawka_vat, kwota_vat, wartosc_brutto, zalacznik_15
-        ) VALUES (?, 1, 'Usługa', '1', 'szt', '1000.00', '1000.00', 'zw',
-                  '0.00', '1000.00', 0)
-        """,
-        (faktura_id,),
-    )
+    for lp, pozycja in enumerate(pozycje, start=1):
+        wartosc = str(pozycja.cena_netto * (-1 if pozycja.stan_przed else 1))
+        conn.execute(
+            """
+            INSERT INTO pozycja_faktury_sprzedazy (
+                faktura_id, lp, nazwa, ilosc, jm, cena_netto, wartosc_netto,
+                stawka_vat, kwota_vat, wartosc_brutto, zalacznik_15
+            ) VALUES (?, ?, 'Usługa', '1', 'szt', ?, ?, 'zw', '0.00', ?, 0)
+            """,
+            (faktura_id, lp, str(pozycja.cena_netto), wartosc, wartosc),
+        )
     conn.commit()
     return faktura_id
 
@@ -305,25 +319,25 @@ def test_wystaw_z_rekompensata_wymaga_zatwierdzonego_kursu(conn, cfg, tmp_path):
     with pytest.raises(NieprawidloweDaneError, match="kursu euro"):
         _wystaw(
             cfg, conn, faktura_id, na_dzien=NA_DZIEN, z_rekompensata=True,
-            kurs_tekst="", tabela="041/A/NBP/2026", data_kursu_tekst="2026-05-29",
+            kurs_tekst="", tabela="103/A/NBP/2026", data_kursu_tekst="2026-05-29",
             kontekst=kontekst_testowy(),
         )
     with pytest.raises(NieprawidloweDaneError, match="tabeli NBP"):
         _wystaw(
             cfg, conn, faktura_id, na_dzien=NA_DZIEN, z_rekompensata=True,
-            kurs_tekst="4,32", tabela="", data_kursu_tekst="2026-05-29",
+            kurs_tekst="4,2322", tabela="", data_kursu_tekst="2026-05-29",
             kontekst=kontekst_testowy(),
         )
     with pytest.raises(NieprawidloweDaneError, match="RRRR-MM-DD"):
         _wystaw(
             cfg, conn, faktura_id, na_dzien=NA_DZIEN, z_rekompensata=True,
-            kurs_tekst="4,32", tabela="041/A/NBP/2026", data_kursu_tekst="30.06.2026",
+            kurs_tekst="4,2322", tabela="103/A/NBP/2026", data_kursu_tekst="30.06.2026",
             kontekst=kontekst_testowy(),
         )
     with pytest.raises(NieprawidloweDaneError, match="nie jest dodatni"):
         _wystaw(
             cfg, conn, faktura_id, na_dzien=NA_DZIEN, z_rekompensata=True,
-            kurs_tekst="0,00", tabela="041/A/NBP/2026", data_kursu_tekst="2026-05-29",
+            kurs_tekst="0,00", tabela="103/A/NBP/2026", data_kursu_tekst="2026-05-29",
             kontekst=kontekst_testowy(),
         )
 
@@ -339,23 +353,23 @@ def test_wystaw_z_rekompensata_przelicza_euro_na_zl_i_wpisuje_kurs_do_dziennika(
         faktura_id,
         na_dzien=NA_DZIEN,
         z_rekompensata=True,
-        kurs_tekst="4,32",
-        tabela="041/A/NBP/2026",
+        kurs_tekst="4,2322",
+        tabela="103/A/NBP/2026",
         data_kursu_tekst="2026-05-29",
         kontekst=kontekst_testowy(),
     )
 
-    assert wynik.rekompensata == Decimal("172.80")
-    assert wynik.razem == Decimal("1180.34")
-    assert wynik.kurs == "4,32"
-    assert wynik.kurs_tabela == "041/A/NBP/2026"
+    assert wynik.rekompensata == Decimal("169.29")
+    assert wynik.razem == Decimal("1176.83")
+    assert wynik.kurs == "4,2322"
+    assert wynik.kurs_tabela == "103/A/NBP/2026"
     assert wynik.kurs_dzien == date(2026, 5, 29)
     wpis = conn.execute(
         "SELECT dane_po FROM dziennik_zdarzen WHERE operacja = 'wezwanie_wystawiono' "
         "ORDER BY id DESC LIMIT 1"
     ).fetchone()[0]
-    assert '"kurs_tabela": "041/A/NBP/2026"' in wpis
-    assert '"kurs": "4.32"' in wpis
+    assert '"kurs_tabela": "103/A/NBP/2026"' in wpis
+    assert '"kurs": "4.2322"' in wpis
 
 
 def test_wystaw_odmowa_nie_zostawia_sladu(conn, cfg, tmp_path):
@@ -481,16 +495,32 @@ def test_nabywca_bez_nip_dostaje_odmowe_przed_zapisem(conn, cfg, tmp_path, zamie
     )
 
 
-def _zasiej_korekte(conn: sqlite3.Connection, tmp_path: Path, faktura_id: int, status: str) -> None:
-    """Korekta FK do `faktura_id` w podanym statusie. Schemat (migracja 0041)
+def _zasiej_korekte(conn: sqlite3.Connection, tmp_path: Path, faktura_id: int, status: str) -> int:
+    """Korekta FK do `faktura_id` w podanym statusie, z prawdziwym XML korekty
+    (RodzajFaktury=KOR). Zwykły XML FA dałby `dane.korekta` puste i odmowa
+    `wezwanie.korekta` nie miałaby czego sprawdzać. Schemat (migracja 0041)
     wymaga dla serii FK i `koryguje_fakture_id`, i `typ_korekty`."""
-    korekta_id = _zasiej_fakture(conn, tmp_path, numer="FK/2026/7/1", status=status)
+    korekta_id = _zasiej_fakture(
+        conn,
+        tmp_path,
+        numer="FK/2026/7/1",
+        status=status,
+        brutto="-200.00",
+        korekta=DaneKorekty(
+            przyczyna="Obniżenie ceny usługi",
+            typ=1,
+            data_wystawienia_korygowanej=date(2026, 6, 10),
+            numer_korygowanej="FV/2026/7/1",
+            nr_ksef_korygowanej="NRKSEF-TESTOWY-1",
+        ),
+    )
     conn.execute(
         "UPDATE faktura_sprzedazy SET seria = 'FK', koryguje_fakture_id = ?, typ_korekty = 1 "
         "WHERE id = ?",
         (faktura_id, korekta_id),
     )
     conn.commit()
+    return korekta_id
 
 
 @pytest.mark.parametrize("status_korekty", ["wyslana", "przyjeta", "offline"])
@@ -526,6 +556,29 @@ def test_korekta_poza_obrotem_nie_blokuje_wezwania(conn, cfg, tmp_path):
     assert propozycja.zaleglosc == Decimal("1000.00")
 
 
+def test_wezwanie_nie_powstaje_dla_faktury_korygujacej(conn, cfg, tmp_path):
+    """Faktura korygująca (XML RodzajFaktury=KOR) nie dostaje wezwania: jej
+    zaległość to różnica, a wezwanie liczy się dla faktury podstawowej.
+    Odmowa idzie przed zapisem, także przez wystawienie."""
+    faktura_id = _zasiej_fakture(conn, tmp_path)
+    korekta_id = _zasiej_korekte(conn, tmp_path, faktura_id, "przyjeta")
+    assert odtworz_z_bazy(conn, korekta_id).korekta is not None
+    wpisow_przed = int(conn.execute("SELECT count(*) FROM dziennik_zdarzen").fetchone()[0])
+
+    with pytest.raises(FakturyError) as przygotowanie:
+        wezwania.przygotuj(cfg, conn, korekta_id, NA_DZIEN, kontekst=kontekst_testowy())
+    assert przygotowanie.value.kod == "wezwanie.korekta"
+
+    with pytest.raises(FakturyError) as wystawienie:
+        _wystaw(cfg, conn, korekta_id, na_dzien=NA_DZIEN, kontekst=kontekst_testowy())
+    assert wystawienie.value.kod == "wezwanie.korekta"
+
+    assert (
+        int(conn.execute("SELECT count(*) FROM dziennik_zdarzen").fetchone()[0])
+        == wpisow_przed
+    )
+
+
 def test_data_publikacji_kursu_musi_byc_dniem_z_art_10_ust_1a(conn, cfg, tmp_path):
     """Termin 29.06 daje wymagalność 30.06, więc kurs
     z ostatniego dnia roboczego maja, czyli 29.05.2026 (pt). Inna data
@@ -536,7 +589,7 @@ def test_data_publikacji_kursu_musi_byc_dniem_z_art_10_ust_1a(conn, cfg, tmp_pat
     with pytest.raises(NieprawidloweDaneError, match="2026-05-29"):
         _wystaw(
             cfg, conn, faktura_id, na_dzien=NA_DZIEN, z_rekompensata=True,
-            kurs_tekst="4,32", tabela="041/A/NBP/2026", data_kursu_tekst="2026-05-28",
+            kurs_tekst="4,2322", tabela="103/A/NBP/2026", data_kursu_tekst="2026-05-28",
             kontekst=kontekst_testowy(),
         )
 

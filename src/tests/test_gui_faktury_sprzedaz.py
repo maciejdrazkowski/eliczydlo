@@ -1396,8 +1396,8 @@ def test_wezwanie_z_okna_zapisuje_pdf_i_wpis_dziennika(
         lambda self: {
             "na_dzien": date(2026, 7, 19),
             "z_rekompensata": True,
-            "kurs_tekst": "4,32",
-            "tabela": "041/A/NBP/2026",
+            "kurs_tekst": "4,2963",
+            "tabela": "124/A/NBP/2026",
             "data_kursu_tekst": "2026-06-30",
             "termin_dni": 7,
             "zalozenia_potwierdzone": True,
@@ -1452,6 +1452,7 @@ def _propozycja_wezwania() -> PropozycjaWezwania:
         rekompensata_euro=Decimal("40"),
         rekompensata_prog="wartość świadczenia nie przekracza 5 000 zł",
         dzien_pobrania_kursu=date(2026, 6, 1),
+        dzien_publikacji_kursu=date(2026, 5, 29),
         rachunek="PL61109010140000071219812874",
         rachunek_bank=None,
     )

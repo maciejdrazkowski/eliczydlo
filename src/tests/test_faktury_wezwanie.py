@@ -9,7 +9,8 @@ okresy, bo obwieszczenia ogłaszają stawki na pół roku."""
 
 from __future__ import annotations
 
-from datetime import date
+from dataclasses import replace
+from datetime import date, timedelta
 from decimal import Decimal
 
 import pytest
@@ -140,11 +141,11 @@ def test_dokument_zawiera_wyliczenie_rachunek_i_podstawe(tmp_path):
         termin_platnosci=date(2026, 7, 10),
         zaleglosc=Decimal("10000.00"),
         odsetki=odsetki,
-        rekompensata=Decimal("172.80"),
+        rekompensata=Decimal("171.85"),
         rekompensata_euro=Decimal("40"),
         rekompensata_prog="wartość świadczenia nie przekracza 5 000 zł",
-        kurs=Decimal("4.32"),
-        kurs_tabela="041/A/NBP/2026",
+        kurs=Decimal("4.2963"),
+        kurs_tabela="124/A/NBP/2026",
         kurs_dzien=date(2026, 6, 30),
         termin_zaplaty=date(2026, 7, 26),
         data_wezwania=date(2026, 7, 19),
@@ -165,7 +166,7 @@ def test_dokument_zawiera_wyliczenie_rachunek_i_podstawe(tmp_path):
     tresc = cel.read_bytes()
     assert tresc.startswith(b"%PDF-")
     assert b"IBMPlexSans" in tresc
-    assert dane.razem == Decimal("10206.70")
+    assert dane.razem == Decimal("10205.75")
 
     drugi = tmp_path / "wezwanie-drugi.pdf"
     assert wezwanie.zbuduj_pdf(dane, drugi).read_bytes() == tresc
@@ -205,7 +206,7 @@ def test_rekompensata_w_tresci_pokazuje_kurs_tabele_i_dzien_publikacji():
     druku. Kurs NBP idzie z czterema miejscami, jak go ogłasza NBP, a nie
     zaokrąglony do grosza."""
     odsetki = wezwanie.odsetki_handlowe(
-        Decimal("1000.00"), date(2026, 6, 30), date(2026, 7, 19)
+        Decimal("1000.00"), date(2026, 6, 29), date(2026, 7, 19)
     )
     dane = DaneWezwania(
         wierzyciel_nazwa="Wierzyciel sp. z o.o.",
@@ -219,11 +220,11 @@ def test_rekompensata_w_tresci_pokazuje_kurs_tabele_i_dzien_publikacji():
         termin_platnosci=date(2026, 6, 29),
         zaleglosc=Decimal("1000.00"),
         odsetki=odsetki,
-        rekompensata=Decimal("172.80"),
+        rekompensata=Decimal("169.29"),
         rekompensata_euro=Decimal("40"),
         rekompensata_prog="wartość świadczenia nie przekracza 5 000 zł",
-        kurs=Decimal("4.3200"),
-        kurs_tabela="041/A/NBP/2026",
+        kurs=Decimal("4.2322"),
+        kurs_tabela="103/A/NBP/2026",
         kurs_dzien=date(2026, 5, 29),
         termin_zaplaty=date(2026, 7, 26),
         data_wezwania=date(2026, 7, 19),
@@ -235,10 +236,11 @@ def test_rekompensata_w_tresci_pokazuje_kurs_tabele_i_dzien_publikacji():
     teksty = [b.tekst for b in wezwanie.bloki_wezwania(dane) if b.rodzaj == "akapit"]
 
     rekompensata = next(t for t in teksty if t.startswith("Rekompensata"))
-    assert "4,3200" in rekompensata
-    assert "041/A/NBP/2026" in rekompensata
+    assert "4,2322" in rekompensata
+    assert "103/A/NBP/2026" in rekompensata
     assert "2026-05-29" in rekompensata
-    assert "172,80 zł" in rekompensata
+    assert "169,29 zł" in rekompensata
+    assert dane.razem == Decimal("1176.83")
     assert any("prosimy dokonać do dnia 2026-07-26" in t for t in teksty)
     assert any(t.startswith("Razem do zapłaty na dzień 2026-07-19") for t in teksty)
 
@@ -267,4 +269,109 @@ def test_bez_rekompensaty_dokument_nie_wspomina_kursu_nbp():
     teksty = [b.tekst for b in wezwanie.bloki_wezwania(dane) if b.rodzaj == "akapit"]
 
     assert not any("NBP" in t or "euro" in t for t in teksty)
+
+
+def _wezwanie_z_rekompensata() -> DaneWezwania:
+    """Wezwanie za 1000 zł z dniem wymagalności w czerwcu i naliczeniem w lipcu:
+    odsetki w dwóch okresach (14% i 13,75%), rekompensata z kursem 4,2322 z tabeli
+    103/A/NBP/2026. Liczone ręcznie: odsetki 7,54 zł, rekompensata 169,29 zł,
+    razem 1176,83 zł."""
+    odsetki = wezwanie.odsetki_handlowe(
+        Decimal("1000.00"), date(2026, 6, 29), date(2026, 7, 19)
+    )
+    return DaneWezwania(
+        wierzyciel_nazwa="Wierzyciel sp. z o.o.",
+        wierzyciel_nip="1122003017",
+        wierzyciel_adres="ul. Wierzyciela 1, 00-001 Testowo",
+        dluznik_nazwa="Dłużnik sp. z o.o.",
+        dluznik_nip="1111111111",
+        dluznik_adres="ul. Dłużnika 2, 00-002 Testowo",
+        numer_faktury="FV/2026/7/1",
+        data_wystawienia=date(2026, 6, 10),
+        termin_platnosci=date(2026, 6, 29),
+        zaleglosc=Decimal("1000.00"),
+        odsetki=odsetki,
+        rekompensata=Decimal("169.29"),
+        rekompensata_euro=Decimal("40"),
+        rekompensata_prog="wartość świadczenia nie przekracza 5 000 zł",
+        kurs=Decimal("4.2322"),
+        kurs_tabela="103/A/NBP/2026",
+        kurs_dzien=date(2026, 5, 29),
+        termin_zaplaty=date(2026, 7, 26),
+        data_wezwania=date(2026, 7, 19),
+        miejsce="Testowo",
+        rachunek="PL61109010140000071219812874",
+        rachunek_bank="Bank Testowy",
+    )
+
+
+def _akapity(dane: DaneWezwania) -> list[str]:
+    return [b.tekst for b in wezwanie.bloki_wezwania(dane) if b.rodzaj == "akapit"]
+
+
+def test_blok_stron_faktury_i_rachunku_stoja_w_kolejnosci_druku():
+    """Wierzyciel stoi przed dłużnikiem, a numer faktury, daty, zaległość i rachunek
+    mają swoje akapity. Zamiana stron, zły rachunek albo zły numer faktury
+    zmieniają tę kolejność albo treść, więc test ją przypina."""
+    dane = _wezwanie_z_rekompensata()
+    teksty = _akapity(dane)
+
+    i_dluznik = teksty.index("Dłużnik:")
+    assert teksty.index("Wierzyciel sp. z o.o.") < teksty.index("NIP 1122003017") < i_dluznik
+    assert teksty.index("Dłużnik sp. z o.o.") > i_dluznik
+    assert teksty.index("NIP 1111111111") > i_dluznik
+    faktura = next(t for t in teksty if t.startswith("Faktura FV/2026/7/1 z dnia 2026-06-10 na kwotę "))
+    assert faktura.endswith(" zł nie została zapłacona w terminie płatności 2026-06-29.")
+    i_rachunek = teksty.index("PL61109010140000071219812874")
+    assert teksty[i_rachunek - 1] == (
+        "Zapłaty zaległości wraz z odsetkami i rekompensatą prosimy dokonać do dnia 2026-07-26 na rachunek:"
+    )
+    assert teksty[i_rachunek + 1] == "Bank Testowy"
+
+
+def test_tabela_okresow_ma_stawke_kwote_i_razem():
+    dane = _wezwanie_z_rekompensata()
+    tabele = [b for b in wezwanie.bloki_wezwania(dane) if b.rodzaj == "tabela"]
+
+    assert len(tabele) == 1
+    assert [[tekst for _, tekst in wiersz] for wiersz in tabele[0].wiersze] == [
+        ["Okres", "Dni", "Stawka roczna", "Kwota"],
+        ["2026-06-30 – 2026-06-30", "1", "14,00%", "0,38 zł"],
+        ["2026-07-01 – 2026-07-19", "19", "13,75%", "7,16 zł"],
+        ["Razem odsetki", "", "", "7,54 zł"],
+    ]
+    assert dane.razem == Decimal("1176.83")
+
+
+def test_naglowek_z_miejscem_i_bez_miejsca():
+    dane = _wezwanie_z_rekompensata()
+
+    assert _akapity(dane)[0] == "Testowo, dnia 2026-07-19"
+    assert _akapity(replace(dane, miejsce=None))[0] == "dnia 2026-07-19"
+
+
+def test_zdanie_o_odsetkach_dziennych_w_biezacym_oknie():
+    """Naliczenie w środku okna stawki: zdanie podaje stawkę i kwotę dzienną.
+    1000 zł po 13,75% to 0,38 zł dziennie."""
+    assert (
+        "Odsetki naliczane są nadal po dniu 2026-07-19, do dnia zapłaty, według stawki "
+        "13,75% rocznie: około 0,38 zł za każdy dzień opóźnienia."
+    ) in _akapity(_wezwanie_z_rekompensata())
+
+
+def test_zdanie_o_dalszych_odsetkach_na_koncu_okna_nie_podaje_stawki():
+    """Naliczenie w ostatnim dniu okna obwieszczenia: dzień po nim ma inną stawkę
+    albo stawkę jeszcze nieogłoszoną, więc zdanie nie podaje stawki ani kwoty dziennej.
+    Dotyczy to też końca roku, bo następny rok ma własne obwieszczenie."""
+    for naliczenie in (date(2026, 6, 30), date(2026, 12, 31)):
+        odsetki = wezwanie.odsetki_handlowe(
+            Decimal("1000.00"), naliczenie - timedelta(days=1), naliczenie
+        )
+        dane = replace(_wezwanie_z_rekompensata(), odsetki=odsetki)
+        zdanie = next(t for t in _akapity(dane) if t.startswith("Odsetki naliczane są nadal"))
+
+        assert zdanie == (
+            f"Odsetki naliczane są nadal po dniu {naliczenie.isoformat()}, do dnia zapłaty. "
+            "Stawkę na kolejne dni podaje kolejne obwieszczenie w Monitorze Polskim."
+        )
 

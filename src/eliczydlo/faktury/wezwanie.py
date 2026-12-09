@@ -119,6 +119,10 @@ class OkresOdsetek:
     dni: int
     stopa: Decimal
     kwota: Decimal
+    #: Fragment kończy się końcem okna obwieszczenia albo końcem roku
+    #: kalendarzowego: dzień po nim ma inną stawkę albo stawkę, której
+    #: program jeszcze nie zna.
+    koniec_okna: bool
 
     @property
     def stopa_procent(self) -> str:
@@ -169,8 +173,16 @@ def odsetki_handlowe(kwota: Decimal, termin: date, na_dzien: date) -> Odsetki:
         czesci = (
             kwota * stopa * Decimal(dni) / Decimal(dzielnik_roku(dzien.year))
         ).quantize(_GROSZ, rounding=ROUND_HALF_UP)
+        koniec_okna = koniec == regula.obowiazuje_do or koniec == date(dzien.year, 12, 31)
         okresy.append(
-            OkresOdsetek(od=dzien, do=koniec, dni=dni, stopa=stopa, kwota=czesci)
+            OkresOdsetek(
+                od=dzien,
+                do=koniec,
+                dni=dni,
+                stopa=stopa,
+                kwota=czesci,
+                koniec_okna=koniec_okna,
+            )
         )
         suma += czesci
         dzien = koniec + timedelta(days=1)
@@ -351,6 +363,25 @@ def _wiersze_odsetek(dane: DaneWezwania) -> tuple[tuple[tuple[str, str], ...], .
     return tuple(wiersze)
 
 
+def _zdanie_o_dalszych_odsetkach(dane: DaneWezwania) -> str:
+    """Zdanie o odsetkach po dniu naliczenia. Stawka i kwota dzienna są w nim
+    tylko wtedy, gdy stawka obowiązuje także po tym dniu. Na końcu okna
+    obwieszczenia dzień po naliczeniu ma inną stawkę albo stawkę, której
+    program jeszcze nie zna, więc zdanie odsyła do kolejnego obwieszczenia."""
+    poczatek = (
+        f"Odsetki naliczane są nadal po dniu {_dzien(dane.odsetki.do)}, do dnia zapłaty"
+    )
+    if dane.odsetki.okresy[-1].koniec_okna:
+        return (
+            f"{poczatek}. Stawkę na kolejne dni podaje kolejne obwieszczenie "
+            "w Monitorze Polskim."
+        )
+    return (
+        f"{poczatek}, według stawki {dane.odsetki.okresy[-1].stopa_procent} rocznie: "
+        f"około {_kwota(_dzienne_odsetki(dane))} zł za każdy dzień opóźnienia."
+    )
+
+
 def bloki_wezwania(dane: DaneWezwania) -> tuple[Blok, ...]:
     """Cała treść wezwania w kolejności druku. Zdania o rekompensacie
     pojawiają się tylko przy rekompensacie; bez niej dokument nie mówi
@@ -397,12 +428,7 @@ def bloki_wezwania(dane: DaneWezwania) -> tuple[Blok, ...]:
         ),
         Blok("tabela", wiersze=_wiersze_odsetek(dane)),
         _odstep(4),
-        _akapit(
-            "zwykla",
-            f"Odsetki naliczane są nadal po dniu {_dzien(dane.odsetki.do)}, do dnia "
-            f"zapłaty, według stawki {dane.odsetki.okresy[-1].stopa_procent} rocznie: "
-            f"około {_kwota(_dzienne_odsetki(dane))} zł za każdy dzień opóźnienia.",
-        ),
+        _akapit("zwykla", _zdanie_o_dalszych_odsetkach(dane)),
         _odstep(4),
     ]
     if dane.rekompensata is not None:

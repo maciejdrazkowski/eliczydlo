@@ -790,7 +790,7 @@ def wezwanie_propozycja(request: Request, faktura_id: int, na_dzien: str = Query
         blad = ""
         okresy: list[dict[str, str]] = []
         suma_odsetek = zaleglosc = ""
-        prog = dzien_kursu = ""
+        prog = dzien_kursu = dzien_publikacji = ""
         ostrzezenia: list[str] = []
         zalozenia: list[str] = []
         try:
@@ -814,6 +814,7 @@ def wezwanie_propozycja(request: Request, faktura_id: int, na_dzien: str = Query
                 f"({propozycja.rekompensata_prog})"
             )
             dzien_kursu = propozycja.dzien_pobrania_kursu.isoformat()
+            dzien_publikacji = propozycja.dzien_publikacji_kursu.isoformat()
             ostrzezenia = list(propozycja.ostrzezenia)
             zalozenia = list(propozycja.zalozenia)
     return strona_ekranu(
@@ -828,6 +829,7 @@ def wezwanie_propozycja(request: Request, faktura_id: int, na_dzien: str = Query
             "suma_odsetek": suma_odsetek,
             "prog": prog,
             "dzien_kursu": dzien_kursu,
+            "dzien_publikacji": dzien_publikacji,
             "ostrzezenia": ostrzezenia,
             "zalozenia": zalozenia,
             "na_dzien": na_dzien.strip(),
