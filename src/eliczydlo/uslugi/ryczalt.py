@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import contextlib
 import hashlib
+import json
 import re
 import sqlite3
 from dataclasses import dataclass
@@ -404,30 +405,88 @@ def ewidencja(conn: sqlite3.Connection, rok: int) -> EwidencjaRyczaltu:
     return EwidencjaRyczaltu(rok=rok, wiersze=_wiersze(conn, date(rok, 1, 1), date(rok, 12, 31)))
 
 
-def _sprawdz_pierwsze_zlozenie(conn: sqlite3.Connection, *, od: date, do: date, dzisiaj: date) -> None:
-    """Pierwsze złożenie (CelZlozenia 1) to cały rok podatkowy, zakończony, za który
-    podatnik podlega obowiązkowi. Każdy inny przypadek to odmowa przed zapisem pliku."""
+def _sprawdz_zamkniety_rok_z_obowiazkiem(
+    conn: sqlite3.Connection,
+    *,
+    od: date,
+    do: date,
+    dzisiaj: date,
+    nazwa: str,
+    cel: str,
+    kod: str,
+) -> None:
+    """Wspólne warunki CelZlozenia 1 i 2: okres to cały rok podatkowy, rok jest zakończony i podatnik
+    podlega obowiązkowi za ten rok. `nazwa` i `cel` idą do komunikatu, `kod` to przedrostek kodu błędu.
+    Każdy przypadek to odmowa przed zapisem pliku."""
     rok = od.year
     if od != date(rok, 1, 1) or do != date(rok, 12, 31):
         raise NieprawidloweDaneError(
-            f"Pierwsze złożenie (CelZlozenia 1) obejmuje cały rok podatkowy: od 1 stycznia "
-            f"do 31 grudnia {rok}. Podany okres nie jest całym rokiem. Plik za okres bez tej "
-            "flagi ma CelZlozenia 0 (na żądanie).",
-            kod="ryczalt.pierwsze_zlozenie_niepelny_rok",
+            f"{nazwa} ({cel}) obejmuje cały rok podatkowy: od 1 stycznia do 31 grudnia {rok}. "
+            "Podany okres nie jest całym rokiem. Plik za okres bez tej flagi ma CelZlozenia 0 (na żądanie).",
+            kod=f"{kod}_niepelny_rok",
         )
     if dzisiaj <= do:
         raise NieprawidloweDaneError(
-            f"Rok {rok} nie jest zakończony (dziś {dzisiaj.isoformat()}). Pierwsze złożenie "
+            f"Rok {rok} nie jest zakończony (dziś {dzisiaj.isoformat()}). {nazwa} "
             "przysługuje po zakończeniu roku podatkowego.",
-            kod="ryczalt.pierwsze_zlozenie_rok_niezakonczony",
+            kod=f"{kod}_rok_niezakonczony",
         )
     profil = podatki_profil.obowiazujacy_na_koniec_roku(conn, rok)
     if not _obowiazek_jpk_ewp(profil, rok):
         raise NieprawidloweDaneError(
             f"Podatnik nie podlega obowiązkowi JPK_EWP(4) za {rok} r. Obowiązek: za 2026 r. "
             "tylko przy JPK_V7M (VAT czynny, rozliczenie miesięczne), od 2027 r. dla każdego "
-            "podatnika ryczałtu. Plik z CelZlozenia 1 nie został zapisany.",
-            kod="ryczalt.pierwsze_zlozenie_bez_obowiazku",
+            f"podatnika ryczałtu. Plik z {cel} nie został zapisany.",
+            kod=f"{kod}_bez_obowiazku",
+        )
+
+
+def _jest_pierwszy_plik(conn: sqlite3.Connection, *, od: date, do: date) -> bool:
+    """Czy dziennik ma zapisany plik CelZlozenia 1 za dokładnie ten okres. Dziennik trzyma
+    `dane_po` jako JSON, więc czytamy go tutaj, a nie zapytaniem po polach JSON."""
+    for (dane,) in conn.execute("SELECT dane_po FROM dziennik_zdarzen WHERE operacja = 'ryczalt_jpk_ewp_zapisz'"):
+        zapis = json.loads(dane) if dane else {}
+        if (
+            zapis.get("cel_zlozenia") == jpk_ewp.CEL_PIERWSZE_ZLOZENIE
+            and zapis.get("od") == od.isoformat()
+            and zapis.get("do") == do.isoformat()
+        ):
+            return True
+    return False
+
+
+def _sprawdz_pierwsze_zlozenie(conn: sqlite3.Connection, *, od: date, do: date, dzisiaj: date) -> None:
+    """Pierwsze złożenie (CelZlozenia 1): cały rok podatkowy, zakończony, z obowiązkiem."""
+    _sprawdz_zamkniety_rok_z_obowiazkiem(
+        conn,
+        od=od,
+        do=do,
+        dzisiaj=dzisiaj,
+        nazwa="Pierwsze złożenie",
+        cel="CelZlozenia 1",
+        kod="ryczalt.pierwsze_zlozenie",
+    )
+
+
+def _sprawdz_korekte_jpk(conn: sqlite3.Connection, *, od: date, do: date, dzisiaj: date) -> None:
+    """Korekta JPK_EWP (CelZlozenia 2) zastępuje obligatoryjny plik za rok, który wcześniej
+    zapisano z CelZlozenia 1. Broszura MF: kod 2 dotyczy wyłącznie obligatoryjnego JPK, więc
+    oprócz warunków pierwszego złożenia wymaga pierwszego pliku za ten rok w dzienniku."""
+    _sprawdz_zamkniety_rok_z_obowiazkiem(
+        conn,
+        od=od,
+        do=do,
+        dzisiaj=dzisiaj,
+        nazwa="Korekta JPK_EWP",
+        cel="CelZlozenia 2",
+        kod="ryczalt.korekta",
+    )
+    if not _jest_pierwszy_plik(conn, od=od, do=do):
+        raise NieprawidloweDaneError(
+            f"Korekta JPK_EWP (CelZlozenia 2) za {od.year} r. koryguje plik CelZlozenia 1, a w dzienniku "
+            "nie ma zapisanego pierwszego pliku za ten rok. Najpierw zapisz plik z flagą pierwszego "
+            "złożenia.",
+            kod="ryczalt.korekta_bez_pierwotnego",
         )
 
 
@@ -441,6 +500,7 @@ def zapisz_jpk_ewp(
     data_wytworzenia: datetime,
     dzisiaj: date,
     pierwsze_zlozenie: bool,
+    korekta: bool = False,
 ) -> WynikJpkEwp:
     """Generuje JPK_EWP(4) za okres [od, do], waliduje go wobec schematu MF i zapisuje
     plik. Okres obejmuje jeden rok podatkowy. Okres bez wpisów to odmowa: schemat wymaga
@@ -449,6 +509,10 @@ def zapisz_jpk_ewp(
     `pierwsze_zlozenie` daje CelZlozenia 1 (obligatoryjne złożenie po raz pierwszy).
     Wymaga pełnego, zakończonego roku, za który podatnik podlega obowiązkowi. Bez tej flagi
     plik ma CelZlozenia 0 (na żądanie).
+
+    `korekta` daje CelZlozenia 2: korektę obligatoryjnego pliku za rok, który wcześniej
+    zapisano z CelZlozenia 1. Ma te same warunki okresu i obowiązku co pierwsze złożenie,
+    a dodatkowo wymaga pierwszego pliku w dzienniku. Obu flag naraz nie przyjmuje.
 
     Plik nazywa się z okresem i celem, więc ponowne wygenerowanie tego samego okresu
     i celu nadpisuje plik, a inny cel tworzy osobny plik. Każdy zapis ma wpis w dzienniku
@@ -464,9 +528,19 @@ def zapisz_jpk_ewp(
             "więc wygeneruj osobno za każdy rok.",
             kod="ryczalt.okres_przez_lata",
         )
-    cel = jpk_ewp.CEL_PIERWSZE_ZLOZENIE if pierwsze_zlozenie else jpk_ewp.CEL_NA_ZADANIE
-    if pierwsze_zlozenie:
+    if pierwsze_zlozenie and korekta:
+        raise NieprawidloweDaneError(
+            "Pierwsze złożenie (CelZlozenia 1) i korekta (CelZlozenia 2) to różne cele. Wybierz jeden.",
+            kod="ryczalt.cel_sprzeczny",
+        )
+    if korekta:
+        cel = jpk_ewp.CEL_KOREKTA
+        _sprawdz_korekte_jpk(conn, od=od, do=do, dzisiaj=dzisiaj)
+    elif pierwsze_zlozenie:
+        cel = jpk_ewp.CEL_PIERWSZE_ZLOZENIE
         _sprawdz_pierwsze_zlozenie(conn, od=od, do=do, dzisiaj=dzisiaj)
+    else:
+        cel = jpk_ewp.CEL_NA_ZADANIE
 
     wybrane = tuple(
         jpk_ewp.WierszEWP(

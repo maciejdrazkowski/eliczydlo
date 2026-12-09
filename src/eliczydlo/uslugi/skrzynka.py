@@ -1412,7 +1412,7 @@ def _pozycje_umow(
 
 #: Klucze rejestru, które liczy OSOBA FIZYCZNA: PIT (w tym ryczałt od
 #: przychodów ewidencjonowanych, art. 12 ustawy o PIT, tylko osoba fizyczna),
-#: składka zdrowotna i
+#: składka zdrowotna (także ryczałtu, art. 81 ust. 2e-2f) i
 #: ZUS (ulga na start, minimalne wynagrodzenie i stawki składek społecznych
 #: z działalności), FP i FS (stawki z ustawy budżetowej). Moduł `stawki_{rok}` czyta ich część, więc brak
 #: jednego z nich zamyka moduł dla osoby fizycznej. Spółka ich nie czyta, więc
@@ -1441,6 +1441,11 @@ _KLUCZE_OSOBY_FIZYCZNEJ = frozenset(
         rejestr_regul.RYCZALT_STAWKA_PKT_5,
         rejestr_regul.RYCZALT_STAWKA_PKT_6,
         rejestr_regul.RYCZALT_STAWKA_PKT_7,
+        rejestr_regul.RYCZALT_ZDROWOTNA_PROG_NISKI,
+        rejestr_regul.RYCZALT_ZDROWOTNA_PROG_WYSOKI,
+        rejestr_regul.RYCZALT_ZDROWOTNA_PROCENT_NISKI,
+        rejestr_regul.RYCZALT_ZDROWOTNA_PROCENT_SREDNI,
+        rejestr_regul.RYCZALT_ZDROWOTNA_PROCENT_WYSOKI,
         rejestr_regul.ZUS_PROGNOZOWANE_WYNAGRODZENIE,
         rejestr_regul.ZUS_KWOTA_OGRANICZENIA_ROCZNEJ,
         rejestr_regul.ZUS_STAWKA_EMERYTALNA,

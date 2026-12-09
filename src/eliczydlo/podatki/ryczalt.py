@@ -10,7 +10,7 @@ stały, żeby okno i strona rozpoznawały ją bez czytania treści.
 from __future__ import annotations
 
 from datetime import date
-from decimal import Decimal
+from decimal import ROUND_HALF_UP, Decimal
 
 from eliczydlo.bledy import PodatkiError
 from eliczydlo.podatki import rejestr_regul as rr
@@ -79,3 +79,76 @@ def stawka_procent_tekst(stawka: Decimal) -> str:
     Format `f` zamiast `str`: `Decimal("10")` po `normalize()` daje `1E+1`,
     a schemat JPK_EWP(4) w polu K_9 takiej notacji nie przyjmie."""
     return format((stawka * 100).normalize(), "f")
+
+
+KOD_BRAK_PRZECIETNEGO_WYNAGRODZENIA = "ryczalt.brak_przecietnego_wynagrodzenia"
+
+#: Przeciętne miesięczne wynagrodzenie w sektorze przedsiębiorstw w IV kwartale
+#: roku poprzedniego (art. 5 pkt 31 ustawy o świadczeniach), podstawa składki
+#: zdrowotnej ryczałtu za dany rok składki. Kwotę ogłasza Prezes GUS w M.P.
+#: Obwieszczenie za IV kwartał roku R wychodzi w styczniu R+1, więc składka za R+1
+#: nie może się policzyć wcześniej. Rok bez wpisu odmawia. Kwoty nie ma w
+#: rejestrze reguł (`podatki/rejestr_regul.py`): brak na rok oznaczałby brak
+#: całego roku dla `podatki/stawki.py`.
+PRZECIETNE_WYNAGRODZENIE_IV_KW: dict[int, Decimal] = {
+    # Obwieszczenie Prezesa GUS z 22.01.2026, M.P. 2026 poz. 117: 9228,64 zł.
+    2026: Decimal("9228.64"),
+}
+
+_GROSZ = Decimal("0.01")
+
+
+def przecietne_wynagrodzenie_iv_kw(rok: int) -> Decimal:
+    """Kwota z obwieszczenia GUS dla składki zdrowotnej ryczałtu za `rok`. Rok bez wpisu odmawia."""
+    wartosc_roku = PRZECIETNE_WYNAGRODZENIE_IV_KW.get(rok)
+    if wartosc_roku is None:
+        raise PodatkiError(
+            f"Składka zdrowotna ryczałtu za {rok} r. liczy się od przeciętnego wynagrodzenia "
+            f"w IV kwartale {rok - 1} r. (obwieszczenie Prezesa GUS w Monitorze Polskim, art. 5 pkt 31 "
+            f"ustawy o świadczeniach). Program nie ma tej kwoty. Obwieszczenie ogłasza się w styczniu "
+            f"{rok} r.; po publikacji kwotę dopisuje się do PRZECIETNE_WYNAGRODZENIE_IV_KW. "
+            "Nie liczy się kwotą z innego roku.",
+            kod=KOD_BRAK_PRZECIETNEGO_WYNAGRODZENIA,
+        )
+    return wartosc_roku
+
+
+def _procent_przecietnego(przychody_narastajaco: Decimal, na_dzien: date) -> Decimal:
+    """Procent przeciętnego wynagrodzenia dla przychodów narastająco (art. 81 ust. 2e i 2f):
+    do progu niskiego (włącznie) 60 %, powyżej niskiego do wysokiego (włącznie) 100 %,
+    powyżej wysokiego 180 %."""
+    if przychody_narastajaco <= rr.wartosc(rr.RYCZALT_ZDROWOTNA_PROG_NISKI, na_dzien):
+        return rr.wartosc(rr.RYCZALT_ZDROWOTNA_PROCENT_NISKI, na_dzien)
+    if przychody_narastajaco <= rr.wartosc(rr.RYCZALT_ZDROWOTNA_PROG_WYSOKI, na_dzien):
+        return rr.wartosc(rr.RYCZALT_ZDROWOTNA_PROCENT_SREDNI, na_dzien)
+    return rr.wartosc(rr.RYCZALT_ZDROWOTNA_PROCENT_WYSOKI, na_dzien)
+
+
+def skladka_zdrowotna_ryczalt_miesieczna(rok: int, przychody_narastajaco: Decimal) -> Decimal:
+    """Składka za jeden miesiąc podlegania ubezpieczeniu (art. 81 ust. 2f ustawy o świadczeniach).
+
+    `przychody_narastajaco` to przychody z działalności od 1 stycznia do końca miesiąca, za który
+    składka. Przepis mówi „od początku roku kalendarzowego” i nie wskazuje końca okresu; przyjęto
+    koniec miesiąca, którego składka dotyczy. Podstawa to procent przeciętnego wynagrodzenia
+    z IV kwartału roku poprzedniego, składka to 9 % podstawy (art. 79 ust. 1). Kwoty do grosza."""
+    na_dzien = date(rok, 1, 1)
+    wynagrodzenie = przecietne_wynagrodzenie_iv_kw(rok)
+    procent = _procent_przecietnego(przychody_narastajaco, na_dzien)
+    podstawa = (wynagrodzenie * procent).quantize(_GROSZ, rounding=ROUND_HALF_UP)
+    stawka = rr.wartosc(rr.SKLADKA_ZDROWOTNA_STAWKA_OGOLNA, na_dzien)
+    return (podstawa * stawka).quantize(_GROSZ, rounding=ROUND_HALF_UP)
+
+
+def podstawa_roczna_zdrowotna_ryczalt(rok: int, miesiace: int, przychody_roku: Decimal) -> Decimal:
+    """Roczna podstawa wymiaru składki zdrowotnej ryczałtu (art. 81 ust. 2e): liczba miesięcy
+    podlegania ubezpieczeniu razy kwota z procentem przeciętnego wynagrodzenia dla przychodów roku.
+    Zaokrąglenie do grosza po mnożeniu."""
+    if not 0 <= miesiace <= 12:
+        raise PodatkiError(
+            f"Liczba miesięcy podlegania ubezpieczeniu musi być z zakresu 0–12, podano {miesiace}.",
+            kod="ryczalt.zdrowotna_miesiace",
+        )
+    na_dzien = date(rok, 1, 1)
+    wynagrodzenie = przecietne_wynagrodzenie_iv_kw(rok)
+    procent = _procent_przecietnego(przychody_roku, na_dzien)
+    return (wynagrodzenie * procent * miesiace).quantize(_GROSZ, rounding=ROUND_HALF_UP)
