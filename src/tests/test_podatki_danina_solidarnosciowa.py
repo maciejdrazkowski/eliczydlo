@@ -288,6 +288,46 @@ def test_sumuje_wszystkie_wpisy_pit11_z_roznych_zrodel(conn: sqlite3.Connection)
     assert dane.danina_nalezna == Decimal("15600")
 
 
+def test_pit11a_i_pit40a_od_tego_samego_platnika_wchodza_do_sumy_osobno(
+    conn: sqlite3.Connection,
+):
+    """Płatnik o NIP 1070000434 wystawia PIT-11A (dochód 40 000 minus składki 4 000)
+    i PIT-40A (dochód 20 000, bez składek). Umowa o pracę PIT-11: 100 000 minus
+    składki 10 000. Art. 30h ust. 2 w zw. z art. 27 ust. 1 i art. 9 ust. 1a ustawy o PIT
+    (Dz.U. 2026 poz. 592): suma dochodów ze wszystkich źródeł. Każdy wpis wchodzi
+    osobno; program nie wykrywa powtórzeń (to jest zastrzeżenie w wydruku).
+    Ręcznie: 90 000 + 36 000 + 20 000 = 146 000; działalność 1 300 000 + 146 000 =
+    1 446 000; nadwyżka 446 000; 446 000 x 4% = 17 840,00."""
+    rok = 2026
+    _rok_dzialalnosci(conn, rok, przychod="1300000.00")
+    _umowa_pit11(conn, rok)
+    _umowa_pit11(
+        conn,
+        rok,
+        dochod="40000.00",
+        skladki="4000.00",
+        rodzaj="PIT-11A",
+        zrodlo="inne_zrodla",
+        platnik="ZUS",
+        nip="1070000434",
+    )
+    _umowa_pit11(
+        conn,
+        rok,
+        dochod="20000.00",
+        skladki="0.00",
+        rodzaj="PIT-40A",
+        zrodlo="emerytura_renta",
+        platnik="ZUS",
+        nip="1070000434",
+    )
+
+    dane = danina_solidarnosciowa.wylicz(conn, rok)
+
+    assert dane.podstawa_pit11 == Decimal("146000.00")
+    assert dane.danina_nalezna == Decimal("17840")
+
+
 # --- zaokrąglenie: suma raz, do pełnych złotych ----------------------------
 # art. 63 § 1 Ordynacji podatkowej (Dz.U. 2026 poz. 622, t.j.): „Podstawy
 # opodatkowania, kwoty podatków (...) zaokrągla się do pełnych złotych w ten
@@ -653,6 +693,43 @@ def test_zastrzezenia_sa_w_wydruku_takze_gdy_danina_sie_nie_nalezy(conn: sqlite3
     assert "Dochód z kapitałów" in _punkt_wydruku(wydruk, "Dochód z kapitałów")
     assert "małżonkiem" in _punkt_wydruku(wydruk, "Wspólne rozliczenie")
     assert "PIT-40A" in _punkt_wydruku(wydruk, "Wpisy PIT-40A")
+
+
+def test_wydruk_skali_wspolne_rozliczenie_wskazuje_art_6_a_nie_art_27(conn: sqlite3.Connection):
+    """Wspólne rozliczenie (art. 6 ust. 2) i samotny rodzic (art. 6 ust. 4c–4d) to sposoby
+    obliczenia podatku skalą. Art. 30h ust. 2 nie odsyła do art. 6, więc wydruk nie może
+    przypisywać tej zmiany art. 27 ust. 9 i 9a: te dotyczą dochodów z zagranicy, które
+    danina bierze do podstawy (art. 30h ust. 2 w zw. z art. 27 ust. 9 i 9a, poz. 592)."""
+    rok = 2026
+    _rok_dzialalnosci(conn, rok, przychod="50000.00")
+    _umowa_pit11(conn, rok)
+
+    dane = danina_solidarnosciowa.wylicz(conn, rok)
+    wydruk = danina_solidarnosciowa.formatuj_wydruk(dane)
+
+    punkt = _punkt_wydruku(wydruk, "Wspólne rozliczenie")
+    assert "art. 6 ust. 2" in punkt
+    assert "art. 6 ust. 4c" in punkt
+    assert "nie odsyła do art. 6" in punkt
+    assert "art. 27 ust. 9" not in punkt
+    assert "art. 27 ust. 9 i 9a" in _punkt_wydruku(wydruk, "Dochody z zagranicy")
+
+
+def test_wydruk_liniowego_mowi_ze_wspolne_rozliczenie_nie_ma_zastosowania(conn: sqlite3.Connection):
+    """Na liniowym art. 6 ust. 8 pkt 1 lit. a wyłącza wspólne rozliczenie i samotnego
+    rodzica, gdy któryś z małżonków, rodzic albo dziecko stosuje art. 30c (poz. 592).
+    Wydruk liniowego ma to powiedzieć wprost, bez odsyłania do skali."""
+    rok = 2026
+    _rok_dzialalnosci(conn, rok, forma="liniowy", przychod="50000.00")
+    _umowa_pit11(conn, rok)
+
+    dane = danina_solidarnosciowa.wylicz(conn, rok)
+    wydruk = danina_solidarnosciowa.formatuj_wydruk(dane)
+
+    punkt = _punkt_wydruku(wydruk, "Wspólne rozliczenie")
+    assert "art. 6 ust. 8 pkt 1 lit. a" in punkt
+    assert "nie mają zastosowania" in punkt
+    assert "nie odsyła do art. 6" not in punkt
 
 
 def test_zastrzezenia_jedna_lista_dla_wydruku_i_ekranow(conn: sqlite3.Connection):
