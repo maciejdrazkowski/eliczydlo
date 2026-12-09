@@ -478,16 +478,18 @@ def test_dwa_nkup_w_roznych_miesiacach_wplata_odwraca_tylko_swoj(spolka_z_lista)
         dzisiaj=date(2027, 2, 16),
     )
     assert _liczba(conn, "SELECT COUNT(*) FROM nkup_dra") == 2
-    assert conn.execute(
-        "SELECT kwota_grosze, data_ujecia FROM roznica_podatkowa WHERE id = ?", (nkup_2027,)
-    ).fetchone() == (176970, "2026-12-31")
+    assert tuple(
+        conn.execute(
+            "SELECT kwota_grosze, data_ujecia FROM roznica_podatkowa WHERE id = ?", (nkup_2027,)
+        ).fetchone()
+    ) == (176970, "2026-12-31")
 
     wynik = _zaplac_dra(cfg, conn, okres="2027-01", data_tekst="2027-02-20", kwota_tekst=_SKLADKI_IX_02)
     assert "odwrócony w dniu wpłaty 20.02.2027" in wynik.komunikat
     okres_2027 = conn.execute("SELECT id FROM okres_obrotowy WHERE nazwa = '2027'").fetchone()[0]
     assert _odwrocenia_nkup(conn) == [(okres_2027, "2027-02-20", 176970)]
     wiazanie = conn.execute("SELECT nkup_roznica_id FROM odwrocenie_nkup").fetchall()
-    assert wiazanie == [(nkup_2027,)]
+    assert [tuple(w) for w in wiazanie] == [(nkup_2027,)]
     assert nkup_2026 != nkup_2027
     assert _roznice_nkup(conn) == 2
 

@@ -239,12 +239,12 @@ def test_migracja_0087_wiaze_stare_nkup_i_odwrocenie_z_dra_po_opisie(tmp_path):
         "SELECT n.dra_okres, r.kwota_grosze FROM nkup_dra AS n "
         "JOIN roznica_podatkowa AS r ON r.id = n.roznica_id"
     ).fetchall()
-    assert wiazania == [("2026-12", 176970)]
+    assert [tuple(w) for w in wiazania] == [("2026-12", 176970)]
     odwrocenia = conn.execute(
         "SELECT n.dra_okres FROM odwrocenie_nkup AS o "
         "JOIN nkup_dra AS n ON n.roznica_id = o.nkup_roznica_id"
     ).fetchall()
-    assert odwrocenia == [("2026-12",)]
+    assert [tuple(w) for w in odwrocenia] == [("2026-12",)]
     conn.close()
 
 
