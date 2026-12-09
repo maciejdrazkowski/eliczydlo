@@ -960,6 +960,37 @@ def test_okres_przed_pierwszym_profilem_bierze_status_z_configu(tmp_path: Path):
     assert not any(u.startswith(("VAT nie dotyczy", "Pozycji VAT")) for u in sierpien.uwagi)
 
 
+def test_okres_czesciowo_bez_profilu_daje_zdanie_o_nieustalonym_vat(tmp_path: Path):
+    """Config „czynny", profil niezarejestrowany od 15.08: sierpień jest
+    częściowo bez profilu, więc `czynny_w_okresie` daje `None` — podsumowanie
+    dopisuje zdanie `TEKST_VAT_NIEUSTALONY` i nie dotyka zobowiązań: nie
+    zdejmuje pozycji VAT (kwota nieznana), ani jej nie wymyśla."""
+    _ustaw_config(tmp_path)
+    cfg = core_config.wczytaj(sciezka_config=str(tmp_path / "config.toml"))
+    conn = db.polacz(tmp_path / "dane" / "k.db")
+    try:
+        db.migruj(conn)
+        zasiej_zbieg_tytulow(conn)
+        oznacz_podmiot(conn)
+        podatki_profil.zapisz(
+            conn,
+            obowiazuje_od=date(2026, 8, 15),
+            forma_opodatkowania="liniowy",
+            status_vat="niezarejestrowany",
+            czestotliwosc_jpk="miesieczna",
+            kod_urzedu_skarbowego="0202",
+            nazwa_urzedu="Urząd Skarbowy W Bolesławcu",
+            adres_urzedu="ul. Testowa 1",
+        )
+        _wpis(conn, okres="2026-08", przychod="800.00")
+        sierpien = podsumowanie.dane_podsumowania(cfg, conn, "2026-08", dzisiaj=date(2026, 12, 7))
+    finally:
+        conn.close()
+
+    assert any(u.startswith("Stan VAT w tym okresie") for u in sierpien.uwagi)
+    assert "VAT" in [p.nazwa for p in sierpien.zobowiazania]
+
+
 def test_otwarte_wczesniejsze_miesiace_rosnaco_w_polu_i_w_zdaniu(tmp_path: Path):
     """Działalność od 1 czerwca, czerwiec i lipiec otwarte, sierpień zamknięty.
     Lista otwartych wcześniejszych idzie rosnąco, tak samo w polu i w zdaniu;

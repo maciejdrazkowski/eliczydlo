@@ -88,14 +88,14 @@ _SZABLON_XML = (
 )
 
 
-def _cfg(tmp_path) -> Konfiguracja:
+def _cfg(tmp_path, *, status_vat: str = "niezarejestrowany") -> Konfiguracja:
     return Konfiguracja(
         katalog_glowny=tmp_path,
         dane_surowe={
             "baza": {"migracja_przy_starcie": True},
             "harmonogram": {"system": "schtasks"},
             "firma": {"nazwa": "Testowa Firma", "nip": "1122003017", "forma_prawna": "jdg"},
-            "dzialalnosc": {"data_rozpoczecia": date(2026, 1, 1)},
+            "dzialalnosc": {"data_rozpoczecia": date(2026, 1, 1), "status_vat": status_vat},
             "sciezki": {"eksport": "eksport", "biezace": "biezace"},
             "jpk": {},
         },
@@ -289,12 +289,13 @@ def test_saldo_bierze_najswiezsze_saldo_po_rachunku(tmp_path, conn):
     assert dane.okno_90.prognoza == Decimal("210.00")
     bez_kwoty_wplat = [p for p in dane.bez_kwoty if p.rodzaj == "wpłata"]
     # Nic tu nie jest zamknięte, więc stoją wszystkie wpłaty trzech otwartych
-    # miesięcy, których kwota nie jest znana: PIT i VAT każdego z nich oraz
-    # składka grudnia i stycznia. Składka listopada jest opłacona (zarejestrowana).
+    # miesięcy, których kwota nie jest znana: PIT każdego z nich oraz
+    # składka grudnia i stycznia. Składka listopada jest opłacona
+    # (zarejestrowana). Pozycji VAT nie ma: config mówi „niezarejestrowany",
+    # więc VAT nie dotyczy i terminu wpłaty VAT nie ma.
     oczekiwane = [
-        f"{nazwa} za {okres}"
+        f"PIT-36L za {okres}"
         for okres in ("2026-11", "2026-12", "2027-01")
-        for nazwa in ("PIT-36L", "VAT")
     ] + ["Składka zdrowotna za 2026-12", "Składka zdrowotna za 2027-01"]
     assert sorted(p.opis.split(" — ")[0] for p in bez_kwoty_wplat) == sorted(oczekiwane)
     assert all("zamknij miesiąc w kroku 7" in p.opis for p in bez_kwoty_wplat)
@@ -370,17 +371,22 @@ def test_kwoty_z_platnosci_miesiaca_szacunek_dla_miesiaca_otwartego(tmp_path, co
     assert dane.okno_90.prognoza == Decimal("-987.62")
 
 
-def test_brak_profilu_zaleglosci_nie_sprawdzono_w_uwagach(tmp_path, conn):
-    """Brak profilu podatkowego: zaległości JPK/VAT nie da się ustalić, więc
-    okres trafia do `nie_sprawdzono` i do uwag prognozy — nie do milczenia."""
-    cfg = _cfg(tmp_path)
+def test_bez_profilu_config_czynny_metoda_nieznana_w_uwagach(tmp_path, conn):
+    """Config „czynny", profilów brak: VAT dotyczy z configu, ale metody z
+    profilu wybrać się nie da, więc okres trafia do `nie_sprawdzono` i do
+    uwag prognozy — nie do milczenia. Przy configu „niezarejestrowany"
+    VAT po prostu nie dotyczy i uwag o JPK nie ma."""
+    cfg = _cfg(tmp_path, status_vat="czynny")
     _zaksieguj_listopad(conn)
 
     dane = uslugi_prognoza.prognoza_gotowki(cfg, conn, dzisiaj=_NA_DZIEN)
 
-    assert any(
-        "żaden profil podatkowy nie obejmuje" in u for u in dane.uwagi
+    assert any("nie może wybrać metody" in u for u in dane.uwagi)
+
+    bez_vat = uslugi_prognoza.prognoza_gotowki(
+        _cfg(tmp_path / "niezarejestrowany"), conn, dzisiaj=_NA_DZIEN
     )
+    assert not any("JPK_V7M" in u for u in bez_vat.uwagi)
 
 
 def test_brak_stawek_dla_roku_odmowa_w_uwagach(tmp_path, conn):

@@ -68,7 +68,7 @@ def test_kalendarz_jdg_zapisuje_plik_i_wypisuje_sciezke(
     assert plik.read_bytes().startswith(b"BEGIN:VCALENDAR\r\n")
     assert "Zapisano:" in wyjscie and str(plik) in wyjscie
     assert "SHA-256:" in wyjscie
-    assert "14 wydarzeń" in wyjscie
+    assert "10 wydarzeń" in wyjscie
 
 
 def test_kalendarz_odmawia_gdy_od_jest_po_do_bez_pliku(
@@ -106,7 +106,7 @@ def test_kalendarz_odmawia_zly_napis_daty_nazywajac_go(
     assert not _plik(jdg).exists()
 
 
-def test_kalendarz_spolki_ma_jpk_i_nie_ma_dra(
+def test_kalendarz_spolki_bez_rejestracji_vat_bez_jpk_i_dra(
     spolka: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     assert main(["--config", str(spolka), "rozliczenie", "kalendarz", *_OKRES]) == 0
@@ -115,5 +115,5 @@ def test_kalendarz_spolki_ma_jpk_i_nie_ma_dra(
 
     bajty = _plik(spolka).read_bytes()
     assert b"ZUS DRA" not in bajty
-    assert b"JPK_V7" in bajty
+    assert b"JPK_V7" not in bajty
     assert b"PIT-36L" not in bajty

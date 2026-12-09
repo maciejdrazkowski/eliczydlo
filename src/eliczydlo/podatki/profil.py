@@ -685,6 +685,7 @@ def czynny_w_okresie(
         return False
     pierwszy = max(pierwszy_dzien, od_dzialalnosci)
     dzien_z_profilem = False
+    dzien_bez_profilu = False
     dzien = pierwszy
     while dzien <= ostatni_dzien:
         try:
@@ -692,13 +693,16 @@ def czynny_w_okresie(
         except PodatkiError as blad:
             if blad.kod != "podatki.brak_profilu":
                 raise
+            dzien_bez_profilu = True
         else:
             dzien_z_profilem = True
             if status == "czynny":
                 return True
         dzien += timedelta(days=1)
-    if dzien_z_profilem:
+    if dzien_z_profilem and dzien_bez_profilu:
         return None
+    if dzien_z_profilem:
+        return False
     return status_vat_biezacy(cfg, conn, pierwszy) == "czynny"
 
 

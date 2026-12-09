@@ -31,10 +31,17 @@ _UPO_BYTES = b"<UPO>tresc-testowa</UPO>"
 _PRZYKLAD_MF = Path(__file__).resolve().parent / "golden" / "jpk_v7m3_przyklad-mf.xml"
 
 
-def _cfg(tmp_path: Path, *, forma_prawna: str | None = "jdg") -> Konfiguracja:
+def _cfg(
+    tmp_path: Path,
+    *,
+    forma_prawna: str | None = "jdg",
+    status_vat: str | None = None,
+) -> Konfiguracja:
     """`forma_prawna="jdg"` domyślnie, bo nowy kontrakt bramki pyta o formę
     przy KAŻDEJ wysyłce (`sprawdz_tryb_autoryzacji`); `None` buduje config
-    bez klucza — dla testu odmowy podmiotu bez ustalonej formy."""
+    bez klucza — dla testu odmowy podmiotu bez ustalonej formy. `status_vat`
+    trafia do `[dzialalnosc]` (źródło zapasowe predykatu VAT dla dni bez
+    profilu); bez niego config odpowiada „niezarejestrowany"."""
     firma: dict[str, str] = {"nip": "1122003017", "nazwa": "Testowa Firma"}
     if forma_prawna is not None:
         firma["forma_prawna"] = forma_prawna
@@ -55,7 +62,7 @@ def _cfg(tmp_path: Path, *, forma_prawna: str | None = "jdg") -> Konfiguracja:
             # `waliduj_gotowosc_wysylki` (V-9) czyta `cfg.data_rozpoczecia`
             # przez `stan_miesiaca` — bez tego klucza KAŻDA wysyłka w tym
             # pliku kończyłaby się `KeyError`, nie tylko testy V-9.
-            "dzialalnosc": {"data_rozpoczecia": date(2026, 7, 14)},
+            "dzialalnosc": {"data_rozpoczecia": date(2026, 7, 14), "status_vat": status_vat or "niezarejestrowany"},
             "jpk": {
                 "kwota_przychodu_2024": "50000.00",
                 "srodowisko_domyslne": "test",
@@ -305,9 +312,11 @@ def test_v7m_odmawia_przy_metodzie_z_okresu_bez_wiersza_proby(
 
 
 def test_v7m_generacja_odmawia_bez_metody_z_okresu(tmp_path, conn, kontekst):
-    """Brak profilu obejmującego okres (`None`) to odmowa generacji, nie zgadnięta
-    metoda miesięczna. Profil zaczyna się dopiero 1.09, a okres to sierpień."""
-    cfg = _cfg(tmp_path)
+    """Okres częściowo objęty profilem i bez dnia czynnego (`None`) to odmowa
+    generacji, nie zgadnięta metoda miesięczna. Config mówi „czynny", profil
+    zaczyna się dopiero 1.09, a okres to sierpień — dni bez profilu nie wolno
+    domykać configiem, bo obok nich są dni, które profil już opisuje."""
+    cfg = _cfg(tmp_path, status_vat="czynny")
     conn.execute("DELETE FROM profil_podatkowy")
     conn.commit()
     _profil_v7m_od(conn, status_vat="czynny", czestotliwosc="miesieczna", od=date(2026, 9, 1))

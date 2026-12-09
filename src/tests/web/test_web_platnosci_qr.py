@@ -99,6 +99,9 @@ def test_kod_qr_jest_bajt_w_bajt_taki_jak_z_cli_i_zostawia_wpis_dziennika(
 def test_przycisk_jest_w_wierszach_tabeli(klient, csrf_sesji, ustawienia, baza_ksiegowa):
     from tests.web.pomocnicze_miesiaca import zasiej_przychod
 
+    # Profil czynny MIESIĘCZNY: bez niego okres bez profilu i config
+    # „niezarejestrowany" nie ma wiersza VAT, do którego przycisk należy.
+    _zasiej_profil_miesieczny(baza_ksiegowa)
     zasiej_przychod(ustawienia.cfg, baza_ksiegowa)
     odp = klient.get(f"/platnosci?okres={OKRES}")
     assert odp.status_code == 200

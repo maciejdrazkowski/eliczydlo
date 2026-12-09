@@ -69,7 +69,7 @@ def _cfg(tmp_path, *, kod_urzedu_skarbowego: str | None = KOD_URZEDU_W_WYKAZIE) 
                 "data_urodzenia": "1990-01-01",
                 "email": "test@example.com",
             },
-            "dzialalnosc": {"data_rozpoczecia": date(ROK, 7, 14)},
+            "dzialalnosc": {"data_rozpoczecia": date(ROK, 7, 14), "status_vat": "czynny"},
             "sciezki": {"eksport": "eksport", "baza_danych": "test.db", "biezace": "biezace"},
             "ksef": {"srodowisko_domyslne": "test"},
             "podatki": {},
