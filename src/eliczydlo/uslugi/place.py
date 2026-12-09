@@ -1698,15 +1698,14 @@ def _odwroc_nkup_po_wplacie(
     if not ((zaplacono - kwota) < nalezne <= zaplacono):
         return None
     nkup = conn.execute(
-        "SELECT kwota_grosze FROM roznica_podatkowa WHERE rodzaj = 'nkup' AND opis LIKE ?",
-        (f"nkup: składki płatnika za % (DRA {okres}) nieopłacone w terminie %",),
+        "SELECT r.id, r.kwota_grosze FROM nkup_dra AS n "
+        "JOIN roznica_podatkowa AS r ON r.id = n.roznica_id WHERE n.dra_okres = ?",
+        (okres,),
     ).fetchone()
     if nkup is None:
         return None
     juz = conn.execute(
-        "SELECT COUNT(*) FROM roznica_podatkowa WHERE rodzaj = 'koszt_podatkowy_spoza_ksiag' "
-        "AND opis LIKE ?",
-        (f"odwrócenie nkup: %(DRA {okres})%",),
+        "SELECT COUNT(*) FROM odwrocenie_nkup WHERE nkup_roznica_id = ?", (nkup[0],)
     ).fetchone()[0]
     if juz:
         return None
@@ -1717,19 +1716,24 @@ def _odwroc_nkup_po_wplacie(
             "gdzie wejść.",
             kod="place.nkup",
         )
-    return uslugi_cit.zapisz_roznice(
+    odwrocenie_id = uslugi_cit.zapisz_roznice(
         conn,
         kontekst=kontekst,
         okres_id=okres_obrotowy.id,
         data_ujecia=data,
         rodzaj="koszt_podatkowy_spoza_ksiag",
-        kwota=Decimal(nkup[0]) / 100,
+        kwota=Decimal(nkup[1]) / 100,
         opis=(
             f"odwrócenie nkup: składki płatnika za {listy[0].miesiac_naleznosci} "
             f"(DRA {okres}) zapłacone {data:%d.%m.%Y}"
         ),
         podstawa_prawna=PODSTAWA_ODWROCENIA_NKUP,
     )
+    conn.execute(
+        "INSERT INTO odwrocenie_nkup (roznica_id, nkup_roznica_id) VALUES (?, ?)",
+        (odwrocenie_id, nkup[0]),
+    )
+    return odwrocenie_id
 
 
 def _zapisz_wplate_bez_wpisu(
@@ -1968,16 +1972,14 @@ def ujmij_nkup_skladek_spolki(
         )
     opis = f"nkup: składki płatnika za {miesiac} (DRA {okres}) nieopłacone w terminie {termin:%d.%m.%Y}"
     juz = conn.execute(
-        "SELECT COUNT(*) FROM roznica_podatkowa WHERE okres_id = ? AND rodzaj = 'nkup' AND opis = ?",
-        (okres_obrotowy.id, opis),
+        "SELECT COUNT(*) FROM nkup_dra WHERE dra_okres = ?", (okres,)
     ).fetchone()[0]
     if juz:
         raise NieprawidloweDaneError(
-            f"nkup za DRA {okres} jest już ujęty w okresie {okres_obrotowy.nazwa}. Ponowne "
-            "ujęcie to odmowa, nie duplikat.",
+            f"nkup za DRA {okres} jest już ujęty. Ponowne ujęcie to odmowa, nie duplikat.",
             kod="place.nkup",
         )
-    return uslugi_cit.zapisz_roznice(
+    roznica_id = uslugi_cit.zapisz_roznice(
         conn,
         kontekst=kontekst,
         okres_id=okres_obrotowy.id,
@@ -1987,6 +1989,10 @@ def ujmij_nkup_skladek_spolki(
         opis=opis,
         podstawa_prawna=PODSTAWA_NKUP_SKLADEK,
     )
+    conn.execute(
+        "INSERT INTO nkup_dra (roznica_id, dra_okres) VALUES (?, ?)", (roznica_id, okres)
+    )
+    return roznica_id
 
 
 def odczytaj_liste_plac(conn: sqlite3.Connection, lista_id: int) -> ListaPlac | None:
