@@ -116,6 +116,12 @@ _DANE: tuple[str, ...] = (
     "eliczydlo.jpk.dane:DaneOkresuJPK",
     "eliczydlo.jpk.dane:WierszSprzedazy",
     "eliczydlo.jpk.dane:WierszZakupu",
+    "eliczydlo.jpk.kr_pd:DaneKrPd",
+    "eliczydlo.jpk.kr_pd:DekretKr",
+    "eliczydlo.jpk.kr_pd:Podmiot",
+    "eliczydlo.jpk.kr_pd:Siedziba",
+    "eliczydlo.jpk.kr_pd:WierszZoisKr",
+    "eliczydlo.jpk.kr_pd:ZapisKr",
     "eliczydlo.jpk.podglad:PodgladJPK",
     "eliczydlo.jpk.podglad:PodgladUPO",
     "eliczydlo.jpk.podglad:PoleDeklaracji",
@@ -205,6 +211,8 @@ _DANE: tuple[str, ...] = (
     "eliczydlo.uslugi.wezwania:PropozycjaWezwania",
     "eliczydlo.uslugi.wezwania:WynikWezwania",
     "eliczydlo.uslugi.zus:PlikDraKedu",
+    "eliczydlo.uslugi.jpk_kr_pd:StanZer",
+    "eliczydlo.uslugi.jpk_kr_pd:WynikGeneracjiKrPd",
 )
 
 #: Wyjątki odtwarzane jako ta sama klasa, jako `(modul:Klasa, tryb)`.
@@ -245,6 +253,7 @@ _WYJATKI: tuple[tuple[str, str], ...] = (
     ("eliczydlo.bledy:BladFormularzaFakturyError", "atrybuty"),
     ("eliczydlo.bledy:DeklaracjeError", "atrybuty"),
     ("eliczydlo.bledy:KonfiguracjaError", "atrybuty"),
+    ("eliczydlo.bledy:KsiegiError", "atrybuty"),
     ("eliczydlo.bledy:NieprawidloweDaneError", "atrybuty"),
     ("eliczydlo.bledy:OdpytywanieUPOError", "atrybuty"),
     ("eliczydlo.bledy:OknoError", "atrybuty"),

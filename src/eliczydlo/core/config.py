@@ -301,6 +301,56 @@ class Konfiguracja:
         return wartosc
 
     @property
+    def firma_osoba_odpowiedzialna(self) -> str:
+        """Osoba odpowiedzialna za treść zapisów (D_9 w JPK_KR_PD, art. 14
+        ust. 4 UoR). Jedna osoba dla wszystkich dekretów: program nie zna ich
+        autorów, więc wartość jest ustawieniem podmiotu. Po obcięciu spacji
+        niepusta i co najwyżej 256 znaków (TZnakowyJPK)."""
+        wartosc = str(self.dane_surowe.get("firma", {}).get("osoba_odpowiedzialna", "")).strip()
+        if not wartosc:
+            raise KonfiguracjaError(
+                "config.toml [firma] osoba_odpowiedzialna nie jest ustawiona. "
+                "Wymaga jej JPK_KR_PD (D_9): wpisz osobę odpowiedzialną za zapisy.",
+                kod="konfiguracja.firma_osoba_odpowiedzialna",
+            )
+        if len(wartosc) > 256:
+            raise KonfiguracjaError(
+                "config.toml [firma] osoba_odpowiedzialna ma więcej niż 256 znaków.",
+                kod="konfiguracja.firma_osoba_odpowiedzialna",
+            )
+        return wartosc
+
+    @property
+    def firma_siedziba(self) -> dict[str, str | None]:
+        """Adres siedziby do Podmiot1/Adres/AdresPol w JPK_KR_PD, z kluczy
+        `[firma] siedziba_*`. Brak któregoś wymaganego klucza to odmowa z
+        listą WSZYSTKICH brakujących naraz. Program nie zgaduje adresu i nie
+        wstawia wypełniacza. KodKraju schemat ustala jako stałe PL, więc
+        klucza na to nie ma."""
+        firma = self.dane_surowe.get("firma", {})
+        wymagane = (
+            "siedziba_wojewodztwo",
+            "siedziba_powiat",
+            "siedziba_gmina",
+            "siedziba_miejscowosc",
+            "siedziba_kod_pocztowy",
+            "siedziba_nr_domu",
+        )
+        opcjonalne = ("siedziba_ulica", "siedziba_nr_lokalu")
+        brak = [k for k in wymagane if not str(firma.get(k, "")).strip()]
+        if brak:
+            raise KonfiguracjaError(
+                "config.toml [firma] nie ma adresu siedziby wymaganego w JPK_KR_PD: "
+                + ", ".join(brak)
+                + ". Uzupełnij wszystkie naraz; program nie zgaduje adresu.",
+                kod="konfiguracja.firma_siedziba",
+            )
+        return {
+            klucz.removeprefix("siedziba_"): (str(firma.get(klucz, "")).strip() or None)
+            for klucz in (*wymagane, *opcjonalne)
+        }
+
+    @property
     def data_rozpoczecia(self) -> date:
         """Data rozpoczęcia działalności z config.toml [dzialalnosc]
         data_rozpoczecia — tomllib parsuje literał TOML `YYYY-MM-DD`

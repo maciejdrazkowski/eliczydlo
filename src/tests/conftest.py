@@ -327,6 +327,14 @@ DATA_ROZPOCZECIA_TESTOWA = date(2026, 1, 1)
 _UZUPELNIENIA_KONFIGURACJI: dict[str, str] = {
     "adres": "ul. Testowa 1, 00-001 Testowo",
     "kod_urzedu_skarbowego": "0202",
+    # siedziba w AdresPol (JPK_KR_PD) i osoba odpowiedzialna za zapisy (D_9)
+    "siedziba_wojewodztwo": "pomorskie",
+    "siedziba_powiat": "gdanski",
+    "siedziba_gmina": "Gdansk",
+    "siedziba_miejscowosc": "Gdansk",
+    "siedziba_kod_pocztowy": "80-000",
+    "siedziba_nr_domu": "1",
+    "osoba_odpowiedzialna": "Jan Testowy",
     # galaz JDG
     "imie": "Jan",
     "nazwisko": "Testowy",

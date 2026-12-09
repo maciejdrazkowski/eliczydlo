@@ -86,6 +86,18 @@ forma_prawna = "{forma_prawna}"
 # Adres siedziby — używany w JPK_PKPiR (K_5B) dla wierszy księgi BEZ
 # kontrahenta. DO UZUPEŁNIENIA.
 adres = ""
+# Siedziba w rozbiciu na pola AdresPol (JPK_KR_PD). Spółka uzupełnia wszystkie
+# naraz; program nie zgaduje adresu. DO UZUPEŁNIENIA.
+siedziba_wojewodztwo = ""
+siedziba_powiat = ""
+siedziba_gmina = ""
+siedziba_miejscowosc = ""
+siedziba_kod_pocztowy = ""
+siedziba_nr_domu = ""
+siedziba_ulica = ""
+siedziba_nr_lokalu = ""
+# Osoba odpowiedzialna za treść zapisów (JPK_KR_PD, D_9). DO UZUPEŁNIENIA.
+osoba_odpowiedzialna = ""
 
 {blok_tozsamosc}
 [dzialalnosc]
@@ -363,6 +375,11 @@ _POLA_WYMAGANE_FORMY: dict[str, tuple[tuple[str, str], ...]] = {
         # wypisana, bo `zaloz_podmiot` odmawia pustej nazwy — jest wypełniona
         # od pierwszej sekundy życia pliku, więc brakiem być nie może.
         ("[spolka] email", "spolka_email"),
+        # JPK_KR_PD (sp_zoo) bierze adres siedziby i osobę odpowiedzialną za
+        # zapisy. Bez nich generator odmawia, więc lista braków musi je pokazać
+        # właścicielowi już przy zakładaniu, a nie dopiero przy pierwszym pliku.
+        ("[firma] siedziba_* (wojewodztwo, powiat, gmina, miejscowosc, kod_pocztowy, nr_domu)", "firma_siedziba"),
+        ("[firma] osoba_odpowiedzialna", "firma_osoba_odpowiedzialna"),
     ),
 }
 

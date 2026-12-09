@@ -41,6 +41,7 @@ IKONY_EKRANOW: dict[str, str] = {
     "podatki": "podatek",
     "ryczalt": "podatek",
     "cit": "podatek",
+    "jpk_kr_pd": "ksiega",
     "vat_jpk": "plik",
     "ile_odlozyc": "portfel",
     "rozliczenie_roczne": "kalendarz-ok",

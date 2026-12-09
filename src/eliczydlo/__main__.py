@@ -2576,6 +2576,113 @@ def _polecenie_jpk_v7m(args: argparse.Namespace) -> int:
     return 0
 
 
+def _jpk_kr_pd_generuj(args: argparse.Namespace) -> int:
+    """JPK_KR_PD(1) za zamknięty okres. Woła usługę wprost, jak pozostałe
+    polecenia JPK. Odmowa generatora to komunikat i kod wyjścia 1."""
+    from eliczydlo.bledy import BladProgramuError
+    from eliczydlo.uslugi import jpk_kr_pd as uslugi_jpk_kr_pd
+
+    cfg, conn = _otworz_baze(args)
+    try:
+        wynik = uslugi_jpk_kr_pd.generuj(
+            cfg,
+            conn,
+            args.okres_id,
+            kontekst=_kontekst(cfg, "jpk kr-pd generuj"),
+            nadpisz=args.nadpisz,
+        )
+    except BladProgramuError as blad:
+        print(f"BŁĄD: {blad}")
+        conn.close()
+        return 1
+    zapisy = sum(len(d.zapisy) for d in wynik.dane.dzienniki)
+    print(f"Zapisano JPK_KR_PD: {wynik.sciezka_xml}")
+    print(f"  dekrety: {len(wynik.dane.dzienniki)}, zapisy: {zapisy}")
+    for ostrzezenie in wynik.ostrzezenia:
+        print(f"OSTRZEŻENIE: {ostrzezenie}")
+    conn.close()
+    return 0
+
+
+def _jpk_kr_pd_podglad(args: argparse.Namespace) -> int:
+    """Stan zer w RPD i podgląd sum z pliku za okres. Sumy liczone z pliku."""
+    from eliczydlo.bledy import BladProgramuError
+    from eliczydlo.uslugi import jpk_kr_pd as uslugi_jpk_kr_pd
+
+    cfg, conn = _otworz_baze(args)
+    try:
+        stan = uslugi_jpk_kr_pd.stan_zer(cfg, conn, args.okres_id)
+        print("Pola RPD równe zero: " + (", ".join(stan.zera) or "brak"))
+        if stan.do_potwierdzenia:
+            print("Do potwierdzenia w dzienniku: " + ", ".join(stan.do_potwierdzenia))
+        podglad = uslugi_jpk_kr_pd.podglad_zapisanego(cfg, conn, args.okres_id)
+    except BladProgramuError as blad:
+        print(f"BŁĄD: {blad}")
+        conn.close()
+        return 1
+    print(f"JPK_KR_PD: {podglad.okres_od} – {podglad.okres_do}, urząd {podglad.kod_urzedu}")
+    print(f"  dekrety: {podglad.liczba_dekretow}, zapisy: {podglad.liczba_zapisow}")
+    print(f"  C_1={podglad.c_1} C_2={podglad.c_2} C_3={podglad.c_3} C_4={podglad.c_4} C_5={podglad.c_5}")
+    for pole, wartosc in podglad.rpd.items():
+        print(f"  RPD {pole} = {wartosc}")
+    for niezgodnosc in podglad.niezgodnosci:
+        print(f"NIEZGODNOŚĆ: {niezgodnosc}")
+    if not podglad.niezgodnosci:
+        print("Sumy kontrolne zgodne z zapisami.")
+    conn.close()
+    return 0
+
+
+def _jpk_kr_pd_potwierdz_zakres(args: argparse.Namespace) -> int:
+    """Potwierdzenie zakresu spółki, którego program nie wykrywa (wpis w dzienniku)."""
+    from eliczydlo.bledy import BladProgramuError
+    from eliczydlo.uslugi import jpk_kr_pd as uslugi_jpk_kr_pd
+
+    zakresy = [z.strip() for z in args.zakresy.split(",") if z.strip()]
+    cfg, conn = _otworz_baze(args)
+    try:
+        uslugi_jpk_kr_pd.potwierdz_zakres(
+            cfg,
+            conn,
+            args.okres_id,
+            zakresy,
+            kontekst=_kontekst(cfg, "jpk kr-pd potwierdz-zakres"),
+        )
+    except BladProgramuError as blad:
+        print(f"BŁĄD: {blad}")
+        conn.close()
+        return 1
+    print(f"Potwierdzono zakres w dzienniku: {', '.join(zakresy)}")
+    conn.close()
+    return 0
+
+
+def _jpk_kr_pd_potwierdz_zera(args: argparse.Namespace) -> int:
+    """Potwierdzenie zer w polach RPD za zamknięty okres (wpis w dzienniku)."""
+    from eliczydlo.bledy import BladProgramuError
+    from eliczydlo.uslugi import jpk_kr_pd as uslugi_jpk_kr_pd
+
+    pola = [p.strip() for p in args.pola.split(",") if p.strip()]
+    cfg, conn = _otworz_baze(args)
+    try:
+        stan = uslugi_jpk_kr_pd.potwierdz_zera(
+            cfg,
+            conn,
+            args.okres_id,
+            pola,
+            kontekst=_kontekst(cfg, "jpk kr-pd potwierdz-zera"),
+        )
+    except BladProgramuError as blad:
+        print(f"BŁĄD: {blad}")
+        conn.close()
+        return 1
+    print(f"Potwierdzono zera w dzienniku: {', '.join(pola)}")
+    if stan.do_potwierdzenia:
+        print(f"Jeszcze do potwierdzenia: {', '.join(stan.do_potwierdzenia)}")
+    conn.close()
+    return 0
+
+
 def _polecenie_jpk_wyslij(args: argparse.Namespace) -> int:
     from eliczydlo.core import config as core_config
     from eliczydlo.core.plik_wyniku import PlikWynikuError
@@ -11206,6 +11313,34 @@ def _uruchom(argv: list[str] | None = None) -> int:
         help="tylko wypisz P_1–P_4 na stdout, bez zapisu pliku i bez walidacji XSD",
     )
 
+    jpk_kr_pd_parser = jpk_sub.add_parser(
+        "kr-pd",
+        help="JPK_KR_PD(1) spółki z o.o. na księgach handlowych: generuj, podglad, potwierdz-zera",
+    )
+    kr_pd_sub = jpk_kr_pd_parser.add_subparsers(dest="jpk_kr_pd_polecenie", required=True)
+    kr_pd_generuj = kr_pd_sub.add_parser("generuj", help="wygeneruj plik za zamknięty okres obrotowy")
+    kr_pd_generuj.add_argument("--okres-id", type=int, required=True)
+    kr_pd_generuj.add_argument(
+        "--nadpisz",
+        action="store_true",
+        help="nadpisz istniejący plik za okres (zapisywane w dzienniku zdarzeń)",
+    )
+    kr_pd_podglad = kr_pd_sub.add_parser("podglad", help="podgląd pliku za okres: sumy z pliku wobec zapisów")
+    kr_pd_podglad.add_argument("--okres-id", type=int, required=True)
+    kr_pd_zera = kr_pd_sub.add_parser(
+        "potwierdz-zera", help="potwierdź zero w polach RPD za zamknięty okres (wpis w dzienniku)"
+    )
+    kr_pd_zera.add_argument("--okres-id", type=int, required=True)
+    kr_pd_zera.add_argument("--pola", required=True, metavar="K_1,K_3", help="pola RPD z zerem, po przecinku")
+    kr_pd_zakres = kr_pd_sub.add_parser(
+        "potwierdz-zakres",
+        help="potwierdź zakres spółki, którego program nie wykrywa (CIT estoński, załącznik nr 3)",
+    )
+    kr_pd_zakres.add_argument("--okres-id", type=int, required=True)
+    kr_pd_zakres.add_argument(
+        "--zakresy", required=True, metavar="cit_estonski,zalacznik_3", help="zakresy do potwierdzenia, po przecinku"
+    )
+
     jpk_st_parser = jpk_sub.add_parser(
         "st",
         help="wygeneruj JPK_ST(1) — ewidencję środków trwałych i WNiP za rok podatkowy",
@@ -12800,6 +12935,14 @@ def _uruchom(argv: list[str] | None = None) -> int:
             return _polecenie_jpk_przenies_upo(args)
         if args.jpk_polecenie == "zamknij-probe":
             return _polecenie_jpk_zamknij_probe(args)
+        if args.jpk_polecenie == "kr-pd" and args.jpk_kr_pd_polecenie == "generuj":
+            return _jpk_kr_pd_generuj(args)
+        if args.jpk_polecenie == "kr-pd" and args.jpk_kr_pd_polecenie == "podglad":
+            return _jpk_kr_pd_podglad(args)
+        if args.jpk_polecenie == "kr-pd" and args.jpk_kr_pd_polecenie == "potwierdz-zera":
+            return _jpk_kr_pd_potwierdz_zera(args)
+        if args.jpk_polecenie == "kr-pd" and args.jpk_kr_pd_polecenie == "potwierdz-zakres":
+            return _jpk_kr_pd_potwierdz_zakres(args)
 
     if args.polecenie == "bank":
         if args.bank_polecenie in ("import-mt940", "import-csv"):

@@ -1,0 +1,61 @@
+{% extends "baza.html" %}
+{% from "wspolne/makra.html" import tabela, komunikat, dane %}
+{% block tytul %}JPK_KR_PD{% endblock %}
+{% block podtytul %}<p class="podtytul">Plik JPK_KR_PD(1) spółki z o.o. za zamknięty okres obrotowy: zera w RPD, generowanie i podgląd sum z pliku.</p>{% endblock %}
+{% block tresc %}
+{% if blad %}{{ komunikat("blad", blad) }}{% endif %}
+{% if sukces %}{{ komunikat("info", sukces) }}{% endif %}
+{% for ostrzezenie in ostrzezenia %}{{ komunikat("uwaga", ostrzezenie) }}{% endfor %}
+
+<section aria-labelledby="naglowek-okres">
+  <div class="karta-naglowek"><h2 id="naglowek-okres">Okres obrotowy</h2></div>
+  <form method="get" class="w-wierszu">
+    <div class="pole"><label for="okres_id">Okres obrotowy</label>
+    <select id="okres_id" name="okres_id" required>
+      <option value="">— wybierz okres obrotowy —</option>
+      {% for o in okresy %}<option value="{{ o.id }}"{% if o.id == okres_id %} selected{% endif %}>{{ o.etykieta }}</option>{% endfor %}
+    </select></div>
+    <button type="submit">Pokaż</button>
+  </form>
+</section>
+
+{% if okres_id %}
+<section aria-labelledby="naglowek-zera">
+  <div class="karta-naglowek"><h2 id="naglowek-zera">Zera w RPD</h2></div>
+  {% if zera %}
+    <p>Pola RPD równe zero: {{ zera|join(", ") }}.</p>
+    {% if do_potwierdzenia %}
+    <form method="post" action="/jpk-kr-pd/potwierdz-zera">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <input type="hidden" name="token_operacji" value="{{ token_zera }}">
+      <input type="hidden" name="okres_id" value="{{ okres_id }}">
+      <fieldset class="pole wybor-segmenty"><legend>Potwierdź zero (wpis w dzienniku zdarzeń)</legend>
+      {% for pole in do_potwierdzenia %}<label><input type="checkbox" name="pola" value="{{ pole }}" checked><span>{{ pole }}</span></label>{% endfor %}
+      </fieldset>
+      <button type="submit">Potwierdź zera w dzienniku</button>
+    </form>
+    {% else %}
+    {{ komunikat("info", "Wszystkie zera w RPD są już potwierdzone w dzienniku.") }}
+    {% endif %}
+  {% else %}
+    {{ komunikat("info", "Żadne pole RPD nie ma wartości zero.") }}
+  {% endif %}
+</section>
+
+<section aria-labelledby="naglowek-plik">
+  <div class="karta-naglowek"><h2 id="naglowek-plik">Plik JPK_KR_PD</h2></div>
+  <form method="post" action="/jpk-kr-pd/generuj">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <input type="hidden" name="token_operacji" value="{{ token_generuj }}">
+    <input type="hidden" name="okres_id" value="{{ okres_id }}">
+    <label><input type="checkbox" name="nadpisz" value="1"> Nadpisz istniejący plik (zapisane w dzienniku zdarzeń)</label>
+    <button type="submit">Wygeneruj JPK_KR_PD</button>
+  </form>
+  {% if podglad %}
+    {{ dane(podglad) }}
+    {% for niezgodnosc in niezgodnosci %}{{ komunikat("blad", niezgodnosc) }}{% endfor %}
+    {% if not niezgodnosci %}{{ komunikat("info", "Sumy kontrolne pliku zgodne z zapisami.") }}{% endif %}
+  {% endif %}
+</section>
+{% endif %}
+{% endblock %}

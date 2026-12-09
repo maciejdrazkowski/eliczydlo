@@ -75,13 +75,14 @@ from typing import Callable
 
 import pytest
 
-from eliczydlo.bledy import KonfiguracjaError
+from eliczydlo.bledy import KonfiguracjaError, KsiegiError
 from eliczydlo.core import config as core_config
 from eliczydlo.core import db
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.podatki import rejestr_regul
 from eliczydlo.uslugi import faktury as uslugi_faktury
 from eliczydlo.uslugi import inicjacja
+from eliczydlo.uslugi import jpk_kr_pd as uslugi_jpk_kr_pd
 from eliczydlo.uslugi import kpir as uslugi_kpir
 from eliczydlo.uslugi import podatki as uslugi_podatki
 from tests.conftest import NIP_TESTOWY, kontekst_testowy
@@ -3098,3 +3099,71 @@ def test_regula_21_przepuszcza_odczyty():
             "    return sesja.otworz_baze_do_odczytu(cfg)\n"
         )
     ) == []
+
+
+# ---------------------------------------------------------------------
+# Reguła 8, lustro dla JPK_KR_PD: dokument jest tylko dla spółki z o.o.
+# JDG (KPiR) dostaje odmowę W USŁUDZE, przed jakimkolwiek odczytem ksiąg
+# i zapisem, tak jak spółka przed funkcjami KPiR. Bez tego lustra brama
+# mogłaby zniknąć z `uslugi.jpk_kr_pd` i żaden test by tego nie zauważył.
+# ---------------------------------------------------------------------
+
+#: Funkcje `uslugi.jpk_kr_pd` pod bramą spółki: każda odmawia JDG.
+_R8_JPK_KR_PD_POD_BRAMA: dict[str, Callable[[Konfiguracja, sqlite3.Connection], object]] = {
+    "generuj": lambda cfg, conn: uslugi_jpk_kr_pd.generuj(
+        cfg, conn, 1, kontekst=kontekst_testowy("reguła 8 JPK_KR_PD")
+    ),
+    "potwierdz_zera": lambda cfg, conn: uslugi_jpk_kr_pd.potwierdz_zera(
+        cfg, conn, 1, ["K_1"], kontekst=kontekst_testowy("reguła 8 JPK_KR_PD")
+    ),
+    "potwierdz_zakres": lambda cfg, conn: uslugi_jpk_kr_pd.potwierdz_zakres(
+        cfg, conn, 1, ["cit_estonski"], kontekst=kontekst_testowy("reguła 8 JPK_KR_PD")
+    ),
+    "stan_zer": lambda cfg, conn: uslugi_jpk_kr_pd.stan_zer(cfg, conn, 1),
+    "podglad_zapisanego": lambda cfg, conn: uslugi_jpk_kr_pd.podglad_zapisanego(cfg, conn, 1),
+}
+
+#: Funkcje publiczne `uslugi.jpk_kr_pd` BEZ bramy, z powodem.
+_R8_JPK_KR_PD_BEZ_BRAMY: dict[str, str] = {
+    "podglad_z_bajtow": "podgląd bajtów wskazanego pliku; nie czyta ksiąg ani bazy",
+}
+
+
+@pytest.fixture
+def jdg_r8(tmp_path: Path):
+    """Syntetyczny JDG na KPiR, założony procedurą startu jak `spolka_r8`."""
+    wynik = inicjacja.zaloz_podmiot(
+        tmp_path / "jdg",
+        kontekst=kontekst_testowy("reguła 8: założenie JDG"),
+        nip=NIP_TESTOWY,
+        nazwa="Reguła 8 JDG",
+        data_rozpoczecia=_R8_START,
+        forma_prawna="jdg",
+    )
+    cfg = core_config.wczytaj(sciezka_config=wynik.plik_config)
+    conn = db.polacz(wynik.sciezka_bazy)
+    yield cfg, conn
+    conn.close()
+
+
+@pytest.mark.parametrize("nazwa", sorted(_R8_JPK_KR_PD_POD_BRAMA))
+def test_regula_8_jpk_kr_pd_odmawia_jdg_przed_odczytem_i_zapisem(nazwa, jdg_r8):
+    cfg, conn = jdg_r8
+    przed = _stan_bazy(conn)
+
+    with pytest.raises(KsiegiError) as blad:
+        _R8_JPK_KR_PD_POD_BRAMA[nazwa](cfg, conn)
+
+    assert blad.value.kod == "ksiegi.jpk_kr_pd_tor_kpir"
+    assert _stan_bazy(conn) == przed, (
+        f"`{nazwa}` odmówiła JDG, ale ZMIENIŁA stan bazy: brama musi paść PRZED zapisem."
+    )
+
+
+def test_regula_8_jpk_kr_pd_listy_wyczerpuja_publiczne_funkcje():
+    publiczne = _publiczne(uslugi_jpk_kr_pd)
+    opisane = set(_R8_JPK_KR_PD_POD_BRAMA) | set(_R8_JPK_KR_PD_BEZ_BRAMY)
+    assert publiczne == opisane, (
+        "Nowa publiczna funkcja `uslugi.jpk_kr_pd` musi trafić do jednej z list "
+        f"reguły 8 (różnica: {sorted(publiczne ^ opisane)})."
+    )
