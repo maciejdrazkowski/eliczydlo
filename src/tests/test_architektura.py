@@ -1240,6 +1240,20 @@ _R8_KPIR_POD_BRAMA: dict[str, Callable[[Konfiguracja, sqlite3.Connection], objec
         dokument="FV 1/2027",
     ),
     "drukuj_ksiege": lambda cfg, conn: uslugi_kpir.drukuj_ksiege(cfg, conn, 2027),
+    "dodaj_regule_zakupu": lambda cfg, conn: uslugi_kpir.dodaj_regule_zakupu(
+        cfg,
+        conn,
+        kontekst=kontekst_testowy("reguła 8 KPiR"),
+        sprzedawca_nip=NIP_TESTOWY,
+        kolumna_kosztu="15",
+        prawo_do_odliczenia="pelne",
+    ),
+    "odrzuc_propozycje_reguly": lambda cfg, conn: uslugi_kpir.odrzuc_propozycje_reguly(
+        cfg, conn, NIP_TESTOWY, kontekst=kontekst_testowy("reguła 8 KPiR")
+    ),
+    "usun_regule_zakupu": lambda cfg, conn: uslugi_kpir.usun_regule_zakupu(
+        cfg, conn, 0, kontekst=kontekst_testowy("reguła 8 KPiR")
+    ),
 }
 
 #: Funkcje `uslugi.kpir` BEZ bramy, z powodem. Powód jest częścią listy,
@@ -1273,6 +1287,12 @@ _R8_KPIR_BEZ_BRAMY: dict[str, str] = {
     "oznacz_zakup_jako_nie_srodek": (
         "zapis tylko do dziennika (zakup_nie_srodek), koszt w KPiR nie zmienia się; nie księguje"
     ),
+    "podpowiedz_reguly_zakupu": (
+        "odczyt reguły podpowiadanej przy księgowaniu — reguła nigdy nie "
+        "księguje sama, więc spółce nie ma co odmawiać"
+    ),
+    "propozycje_regul_zakupu": "odczyt propozycji reguł — licznik decyzji, nic nie zapisuje",
+    "reguly_zakupow": "odczyt listy reguł księgowania zakupu — nic nie zapisuje",
 }
 
 #: Funkcje `uslugi.faktury` pod bramą — cztery, wszystkie z toru KPiR.

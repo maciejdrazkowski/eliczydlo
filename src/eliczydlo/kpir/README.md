@@ -1,0 +1,43 @@
+# kpir — księga przychodów i rozchodów
+
+## Koszt zakupu i VAT nieodliczony
+
+Koszt zakupu z faktury KSeF w kolumnie KPiR (12–15) to netto plus VAT, którego
+program nie odlicza (`rejestr_vat.model.vat_nieodliczony`). Źródło: art. 23 ust. 1
+pkt 43 lit. a tiret drugie ustawy o PIT (Dz.U. 2026 poz. 592): podatek naliczony
+nie jest kosztem tylko w tej części, w której przysługuje jego odliczenie.
+Odliczenie `brak` daje VAT cały w kosztach, `częściowe` (proporcja, np. 50% dla
+pojazdu z art. 86a ustawy o VAT) daje resztę po proporcji, `pełne` nic.
+
+Środek trwały (flaga `srodek_trwaly`) dzieli się progiem `PROG_SRODKA_TRWALEGO`
+(10 000 zł) z art. 22d ust. 1 PIT, liczonym od wartości początkowej (netto plus
+VAT nieodliczony, art. 22g ust. 3):
+
+- do progu włącznie koszt wchodzi w miesiącu zakupu, razem z VAT nieodliczonym,
+- powyżej progu koszt w KPiR wynosi zero, a koszt liczą odpisy z ewidencji
+  środków trwałych; wynik niesie wartość początkową i zdanie o przyjęciu środka.
+
+Zakup spoza KSeF nie ma VAT nieodliczonego w tej regule; jego polski VAT wchodzi
+do kosztu tylko przez `vat_obcy_do_kosztow` (odmowa kodem
+`kpir.vat_obcy_do_kosztow`, gdy podano inną kwotę).
+
+Korekta zakupu bez flagi środka ma ujemny VAT nieodliczony i zmniejsza koszt
+razem z netto. Korekta oznaczona jako środek trwały jest odmawiana przed zapisem.
+
+## Reguły księgowania zakupu (`kpir reguly-zakupu`)
+
+Reguła na sprzedawcę (NIP): kolumna KPiR, prawo do odliczenia VAT i flaga środka.
+Reguła tylko PODPOWIADA przy księgowaniu, nie księguje sama: wpis KPiR i rejestr
+VAT powstają wyłącznie z decyzji użytkownika.
+
+Propozycja zapisania reguły pojawia się po N jednakowych decyzjach dla tego
+samego NIP. N to `[kpir] prog_reguly_zakupu` w `config.toml`, bez wartości
+domyślnej: brak klucza wyłącza propozycje. Odrzucenie propozycji dotyczy decyzji,
+nie sprzedawcy.
+
+## Samochód osobowy w użytku mieszanym
+
+Limit 75% kosztów używania samochodu osobowego w użytku mieszanym (art. 23 ust. 1
+pkt 46a ustawy o PIT: 25% wydatków wyłączone, gdy samochód służy też do celów
+niezwiązanych z działalnością) jest po stronie użytkownika: program go nie modeluje,
+a do kosztu w 100% wchodzi także połowa VAT z art. 86a.

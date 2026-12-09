@@ -16,16 +16,17 @@
 {% if tor_kpir %}
 <section>
   <h3>Zaksięguj do KPiR</h3>
+  {% if regula %}<p class="przytlumiony">Reguła zakupu dla NIP {{ regula.nip }} podpowiada wartości poniżej — zmiana pól jest Twoją decyzją, reguła niczego nie księguje sama.</p>{% endif %}
   <form method="post" action="/faktury-zakup/{{ f.id }}/zaksieguj" hx-post="/faktury-zakup/{{ f.id }}/zaksieguj" hx-target="#wynik-zaksieguj">
     <input type="hidden" name="csrf" value="{{ csrf }}">
     <input type="hidden" name="token_operacji" value="{{ token_zaksieguj }}">
     <label for="miesiac">Miesiąc księgi (RRRR-MM)</label>
     <input type="month" id="miesiac" name="miesiac" value="{{ f.miesiac }}" required>
-    {{ wybor_segmentow("kolumna_kosztu", "Kolumna kosztu", kolumny_kosztu, "15") }}
-    {{ wybor_segmentow("odliczenie", "Prawo do odliczenia VAT", odliczenia, "pelne") }}
+    {{ wybor_segmentow("kolumna_kosztu", "Kolumna kosztu", kolumny_kosztu, regula.kolumna if regula else "15") }}
+    {{ wybor_segmentow("odliczenie", "Prawo do odliczenia VAT", odliczenia, regula.odliczenie if regula else "pelne") }}
     <label for="proporcja">Proporcja odliczenia (%) — tylko dla odliczenia częściowego</label>
-    <input type="text" id="proporcja" name="proporcja" inputmode="decimal" placeholder="np. 86">
-    {{ wybor_segmentow("srodek_trwaly", "Faktura dotyczy środka trwałego", (("nie", "Nie"), ("tak", "Tak")), "nie") }}
+    <input type="text" id="proporcja" name="proporcja" inputmode="decimal" placeholder="np. 86"{% if regula and regula.proporcja_procent %} value="{{ regula.proporcja_procent }}"{% endif %}>
+    {{ wybor_segmentow("srodek_trwaly", "Faktura dotyczy środka trwałego", (("nie", "Nie"), ("tak", "Tak")), regula.srodek_trwaly if regula else "nie") }}
     <button type="submit">Zaksięguj</button>
   </form>
   <div id="wynik-zaksieguj" aria-live="polite"></div>

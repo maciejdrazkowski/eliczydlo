@@ -63,12 +63,13 @@ from PySide6.QtWidgets import (
 )
 
 from eliczydlo.core.config import Konfiguracja
-from eliczydlo.core.kwoty import formatuj_kwote, parsuj_procent
+from eliczydlo.core.kwoty import formatuj_kwote, formatuj_procent, parsuj_procent
 from eliczydlo.gui.dialogi import OknoPotwierdzenia, PowlokaEkranu
 from eliczydlo.gui.pole_daty import PoleDatyBezWartosciPoczatkowej
 from eliczydlo.gui.watek_bazy import WatekBazy
 from eliczydlo.klienci import polecenia
 from eliczydlo.ksef.pull import WynikPull
+from eliczydlo.kpir.reguly import RegulaZakupu
 from eliczydlo.ksef.widok import WierszFakturyZakupu
 from eliczydlo.kursy.nbp import WynikKursu
 from eliczydlo.uslugi.ustawienia import ostrzezenie_zmiany_srodowiska
@@ -191,7 +192,12 @@ class RaportPullDialog(QDialog):
 
 
 class ZaksiegujZakupDialog(QDialog):
-    def __init__(self, wiersz: WierszFakturyZakupu, parent: QWidget | None = None) -> None:
+    def __init__(
+        self,
+        wiersz: WierszFakturyZakupu,
+        parent: QWidget | None = None,
+        regula: RegulaZakupu | None = None,
+    ) -> None:
         super().__init__(parent)
         self.setWindowTitle(f"Zaksięguj fakturę zakupu {wiersz.numer_faktury}")
 
@@ -213,6 +219,21 @@ class ZaksiegujZakupDialog(QDialog):
         self._combo_odliczenie.currentIndexChanged.connect(self._odliczenie_zmienione)
 
         self._checkbox_srodek_trwaly = QCheckBox("Faktura dotyczy środka trwałego")
+
+        # Podpowiedź reguły księgowania (migracja 0061): reguła WSTAWIA
+        # swoje wartości do pól zamiast domyślników, ale decyzja zostaje
+        # przy użytkowniku — każde pole da się zmienić przed księgowaniem,
+        # a reguła nigdy nie księguje sama.
+        if regula is not None:
+            indeks_kolumny = self._combo_kolumna.findData(regula.kolumna_kosztu)
+            if indeks_kolumny >= 0:
+                self._combo_kolumna.setCurrentIndex(indeks_kolumny)
+            indeks_odliczenia = self._combo_odliczenie.findData(regula.prawo_do_odliczenia)
+            if indeks_odliczenia >= 0:
+                self._combo_odliczenie.setCurrentIndex(indeks_odliczenia)
+            if regula.proporcja is not None:
+                self._pole_proporcja.setText(formatuj_procent(regula.proporcja))
+            self._checkbox_srodek_trwaly.setChecked(regula.srodek_trwaly)
 
         formularz = QFormLayout()
         formularz.addRow("Miesiąc księgi (RRRR-MM):", self._pole_miesiac)
@@ -260,6 +281,102 @@ class ZaksiegujZakupDialog(QDialog):
         użytkownika w `core.kwoty`) na nieparsowalny tekst — wołający
         (ekran) łapie ten wyjątek i pokazuje go w oknie ostrzeżenia,
         zamiast wysyłać niepoprawną wartość na wątek roboczy."""
+        if self._combo_odliczenie.currentData() != "czesciowe":
+            return None
+        return parsuj_procent(self._pole_proporcja.text())
+
+    def srodek_trwaly(self) -> bool:
+        return self._checkbox_srodek_trwaly.isChecked()
+
+
+class RegulaZakupuDialog(QDialog):
+    """Ręczne zapisanie reguły księgowania zakupu dla NIP sprzedawcy
+    (migracja 0061) — ta sama treść, którą program proponuje sam po N
+    jednakowych decyzjach, tu wpisana z ręki. Przycisk „Zapisz" jest
+    wyłączony, dopóki NIP nie ma dziesięciu cyfr; resztę waliduje
+    `kpir.reguly.wstaw_regule` przed zapisem (odliczenie częściowe bez
+    proporcji jest odmawiane w usłudze, komunikat wraca przez
+    `router_bledow`)."""
+
+    def __init__(self, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self.setWindowTitle("Nowa reguła księgowania zakupu")
+
+        etykieta_nip = QLabel("NIP sprzedawcy (10 cyfr):")
+        self._pole_nip = QLineEdit()
+        self._pole_nip.setInputMask("0000000000")
+        self._pole_nip.setPlaceholderText("np. 1234567890")
+
+        self._combo_kolumna = QComboBox()
+        for kod, etykieta in _KOLUMNY_KOSZTU:
+            self._combo_kolumna.addItem(etykieta, kod)
+        self._combo_kolumna.setCurrentIndex(3)
+
+        self._combo_odliczenie = QComboBox()
+        for kod, etykieta in _ODLICZENIA:
+            self._combo_odliczenie.addItem(etykieta, kod)
+
+        self._pole_proporcja = QLineEdit()
+        self._pole_proporcja.setPlaceholderText("np. 50 (%) — tylko dla odliczenia częściowego")
+        self._pole_proporcja.setEnabled(False)
+        self._combo_odliczenie.currentIndexChanged.connect(self._odliczenie_zmienione)
+
+        self._checkbox_srodek_trwaly = QCheckBox("Reguła podpowiada środek trwały")
+
+        przyciski = QDialogButtonBox(
+            QDialogButtonBox.StandardButton.Cancel | QDialogButtonBox.StandardButton.Ok
+        )
+        przycisk_zapisz = przyciski.button(QDialogButtonBox.StandardButton.Ok)
+        przycisk_zapisz.setText("Zapisz regułę")
+        przycisk_zapisz.setProperty("rola", "glowny")
+        przycisk_zapisz.setEnabled(False)
+        self._przycisk_zapisz = przycisk_zapisz
+        przyciski.button(QDialogButtonBox.StandardButton.Cancel).setText("Anuluj")
+        przyciski.accepted.connect(self.accept)
+        przyciski.rejected.connect(self.reject)
+
+        formularz = QFormLayout()
+        formularz.addRow(etykieta_nip, self._pole_nip)
+        formularz.addRow("Kolumna kosztu:", self._combo_kolumna)
+        formularz.addRow("Prawo do odliczenia VAT:", self._combo_odliczenie)
+        formularz.addRow("Proporcja odliczenia:", self._pole_proporcja)
+        formularz.addRow("", self._checkbox_srodek_trwaly)
+
+        uklad = QVBoxLayout(self)
+        uklad.addWidget(
+            QLabel(
+                "Reguła PODPOWIEDZA te wartości przy księgowaniu faktur tego\n"
+                "sprzedawcy i nigdy nie księguje sama — wpis powstaje tylko\n"
+                "z decyzji użytkownika."
+            )
+        )
+        uklad.addLayout(formularz)
+        uklad.addWidget(przyciski)
+
+        self._pole_nip.textChanged.connect(self._kompletnosc)
+        self._kompletnosc()
+
+    def _odliczenie_zmienione(self, _indeks: int) -> None:
+        self._pole_proporcja.setEnabled(self._combo_odliczenie.currentData() == "czesciowe")
+
+    def _kompletnosc(self, *_a: object) -> None:
+        nip = self._pole_nip.text().replace(" ", "")
+        self._przycisk_zapisz.setEnabled(nip.isdigit() and len(nip) == 10)
+
+    def sprzedawca_nip(self) -> str:
+        return self._pole_nip.text().replace(" ", "")
+
+    def kolumna_kosztu(self) -> str:
+        return str(self._combo_kolumna.currentData())
+
+    def odliczenie(self) -> str:
+        return str(self._combo_odliczenie.currentData())
+
+    def proporcja(self):
+        """`None`, gdy prawo do odliczenia nie jest 'czesciowe' — inaczej
+        `Decimal` z `core.kwoty.parsuj_procent` (ułamek 0-1). Rzuca
+        `NieprawidloweDaneError` na nieparsowalny tekst — wołający
+        (ekran) łapie go i pokazuje w oknie ostrzeżenia."""
         if self._combo_odliczenie.currentData() != "czesciowe":
             return None
         return parsuj_procent(self._pole_proporcja.text())

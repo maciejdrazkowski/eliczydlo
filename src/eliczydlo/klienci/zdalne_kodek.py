@@ -147,6 +147,8 @@ _DANE: tuple[str, ...] = (
     "eliczydlo.kpir.model:CiaglaoscRemanentow",
     "eliczydlo.kpir.model:PozycjaRemanentu",
     "eliczydlo.kpir.srodki_trwale:WynikZbycia",
+    "eliczydlo.kpir.reguly:PropozycjaReguly",
+    "eliczydlo.kpir.reguly:RegulaZakupu",
     "eliczydlo.ksef.certyfikaty:WynikWniosku",
     "eliczydlo.ksef.pull:WynikPull",
     "eliczydlo.ksef.rozstrzygnij:WynikRozstrzygniecia",

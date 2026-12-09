@@ -19,13 +19,15 @@ from datetime import date
 from decimal import Decimal
 from pathlib import Path
 
-from eliczydlo.bledy import KonfiguracjaError, NieprawidloweDaneError
+from eliczydlo.bledy import KpirError, KonfiguracjaError, NieprawidloweDaneError
 from eliczydlo.core import dziennik
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core.kontekst import Kontekst
 from eliczydlo.core.transakcja import transakcja
 from eliczydlo.kpir import eksport as kpir_eksport
 from eliczydlo.kpir import model as kpir_model
+from eliczydlo.kpir import reguly as kpir_reguly
+from eliczydlo.kpir.reguly import PropozycjaReguly, RegulaZakupu
 from eliczydlo.kpir import srodki_trwale as kpir_srodki_trwale
 from eliczydlo.kpir import stan as kpir_stan
 from eliczydlo.kpir import wydruk as kpir_wydruk
@@ -146,6 +148,14 @@ class WynikZaksiegowaniaZakupu:
     wartosc_powyzej_progu: bool
     #: Jedyny tekst o koszcie dla CLI, okna i strony; `None` przy odfiltrowaniu.
     opis_kosztu: str | None
+    #: Propozycja zapisania reguły księgowania po tej decyzji, gdy liczba
+    #: identycznych decyzji dla tego NIP osiągnęła `[kpir] prog_reguly_
+    #: zakupu`. `None`, gdy progu nie ma, próg nie został osiągnięty, reguła
+    #: już istnieje albo propozycję odrzucono. Czysty odczyt po transakcji.
+    propozycja_reguly: PropozycjaReguly | None = None
+    #: Zdanie o VAT nieodliczonym, który przy środku powyżej progu idzie do
+    #: wartości początkowej, a nie do kosztu KPiR. `None`, gdy nie ma czego pokazać.
+    informacja: str | None = None
 
 
 def opis_kosztu_zakupu(wynik: kpir_model.WynikKsiegowaniaFaktury) -> str:
@@ -294,29 +304,31 @@ def _vat_nieodliczony_z_faktury(
     odliczenie: PrawoDoOdliczenia,
     proporcja: Decimal | None,
 ) -> Decimal:
-    """VAT z faktury KSeF, którego nie odlicza się, wchodzi do wartości początkowej
-    środka (art. 22g ust. 3 ustawy o PIT), więc liczy się do progu art. 22d ust. 1
-    tylko dla środka. Zakup spoza KSeF nie ma tu VAT do wliczenia: jego kwotę do
-    kosztu wybiera model KPiR (`vat_obcy_do_kosztow`). Błąd walidacji odliczenia
-    wychodzi jak błąd rejestru VAT, przed zapisem wpisu."""
-    if not srodek_trwaly:
-        return Decimal("0")
+    """VAT z faktury KSeF, którego program nie odlicza (art. 23 ust. 1 pkt 43
+    lit. a tiret drugie ustawy o PIT). Ta kwota idzie do kosztu KPiR razem z
+    netto, a przy środku trwałym powyżej progu wchodzi do wartości początkowej
+    (art. 22g ust. 3). Prawo do odliczenia waliduje się zawsze, przed zapisem
+    wpisu. Zakup spoza KSeF ma własną regułę (`vat_obcy_do_kosztow`), więc
+    daje zero."""
     wiersz = conn.execute(
         "SELECT zrodlo, netto, vat FROM faktura_zakupu WHERE id = ?", (faktura_zakupu_id,)
     ).fetchone()
-    if wiersz is None or wiersz[0] != "ksef":
+    if wiersz is None:
         return Decimal("0")
-    if Decimal(wiersz[1]) < 0 or Decimal(wiersz[2]) < 0:
+    try:
+        nieodliczony = rv_model.vat_nieodliczony(Decimal(wiersz[2]), odliczenie, proporcja)
+    except ValueError as e:
+        raise NieprawidloweDaneError(str(e), kod="kpir.blad_rejestru_vat") from e
+    if wiersz[0] != "ksef":
+        return Decimal("0")
+    if srodek_trwaly and (Decimal(wiersz[1]) < 0 or Decimal(wiersz[2]) < 0):
         raise NieprawidloweDaneError(
             "Faktura korygująca (ujemna kwota) nie może być oznaczona jako środek "
             "trwały: program nie liczy wartości początkowej korekty zakupu środka. "
             "Korektę rozstrzyga się ręcznie.",
             kod="kpir.korekta_srodka_trwalego",
         )
-    try:
-        return rv_model.vat_nieodliczony(Decimal(wiersz[2]), odliczenie, proporcja)
-    except ValueError as e:
-        raise NieprawidloweDaneError(str(e), kod="kpir.blad_rejestru_vat") from e
+    return nieodliczony
 
 
 def zaksieguj_zakup_i_eksportuj(
@@ -381,15 +393,196 @@ def zaksieguj_zakup_i_eksportuj(
                 raise NieprawidloweDaneError(str(e), kod="kpir.blad_rejestru_vat") from e
 
         eksport = eksportuj_po_zmianie(cfg, conn, int(miesiac[:4]))
+        # VAT nieodliczony przy środku powyżej progu idzie do wartości początkowej,
+        # nie do kosztu: użytkownik dostaje o tym zdanie po księgowaniu.
+        informacja = (
+            kpir_reguly.informacja_vat_w_wartosci_poczatkowej(vat_nieodliczony)
+            if srodek_trwaly and ksiegowanie.wartosc_powyzej_progu and vat_nieodliczony > 0
+            else None
+        )
+        # Propozycja reguły to czysty odczyt PO transakcji: licznik jednakowych
+        # decyzji czyta stan PO zapisie tego księgowania, a sama propozycja
+        # niczego nie zapisuje — zapisanie reguły to osobna decyzja
+        # użytkownika. NIP sprzedawcy bierze stąd, z faktury; zakup spoza
+        # KSeF nie ma NIP i propozycji nie ma.
+        nip_sprzedawcy = conn.execute(
+            "SELECT sprzedawca_nip FROM faktura_zakupu WHERE id = ?",
+            (faktura_zakupu_id,),
+        ).fetchone()
+        propozycja = _propozycja_po_decyzji(
+            cfg, conn, nip_sprzedawcy[0] if nip_sprzedawcy is not None else None
+        )
         return WynikZaksiegowaniaZakupu(
             wpis_id=ksiegowanie.wpis_id,
             rejestr_vat_id=rv_id,
             eksport=eksport,
+            propozycja_reguly=propozycja,
+            informacja=informacja,
             koszt_w_kpir=ksiegowanie.koszt_w_kpir,
             wartosc_poczatkowa=ksiegowanie.wartosc_poczatkowa,
             wartosc_powyzej_progu=ksiegowanie.wartosc_powyzej_progu,
             opis_kosztu=opis_kosztu_zakupu(ksiegowanie),
         )
+
+
+# --- Reguły księgowania zakupu według NIP sprzedawcy (migracja 0061) ---
+#
+# Rozpoznanie i licznik jednakowych decyzji liczy `kpir.reguly` (czysty
+# odczyt), a ten moduł okleja decyzje użytkownika kopertą
+# `operacja`/`transakcja`/`dziennik` — ten sam podział co przy
+# księgowaniu wyżej. Reguła tylko podpowiada przy księgowaniu; wpis
+# KPiR i rejestr VAT powstają wyłącznie z decyzji użytkownika w
+# `zaksieguj_zakup_i_eksportuj`.
+
+
+def _propozycja_po_decyzji(
+    cfg: Konfiguracja, conn: sqlite3.Connection, sprzedawca_nip: str | None
+) -> PropozycjaReguly | None:
+    """Propozycja reguły dla sprzedawcy właśnie zaksięgowanej faktury —
+    czysty odczyt PO transakcji. `None`, gdy config nie ma progu (bez
+    `[kpir] prog_reguly_zakupu` propozycji nie ma nigdy), NIP nie da się
+    odczytać (zakup spoza KSeF nie ma polskiego NIP sprzedawcy) albo
+    licznik nie osiągnął progu. Odczyt propozycji nigdy nie przerywa
+    księgowania, które już się wydarzyło."""
+    prog = cfg.prog_reguly_zakupu
+    if prog is None or sprzedawca_nip is None or not sprzedawca_nip.strip():
+        return None
+    try:
+        return kpir_reguly.propozycja_dla(conn, sprzedawca_nip, prog)
+    except KpirError:
+        return None
+
+
+def reguly_zakupow(conn: sqlite3.Connection) -> tuple[RegulaZakupu, ...]:
+    """Reguły księgowania zakupu zapisane przez właściciela. Czysty
+    ODCZYT (nie przyjmuje `Kontekst`, nie wchodzi w `operacja`) — może
+    rysować ekran i listę reguł."""
+    return kpir_reguly.reguly(conn)
+
+
+def podpowiedz_reguly_zakupu(
+    conn: sqlite3.Connection, sprzedawca_nip: str | None
+) -> RegulaZakupu | None:
+    """Reguła podpowiadana przy księgowaniu dla NIP sprzedawcy. Czysty
+    ODCZYT. NIP nieczytelny (faktura spoza KSeF) to brak podpowiedzi,
+    nie błąd."""
+    if sprzedawca_nip is None or not sprzedawca_nip.strip():
+        return None
+    try:
+        return kpir_reguly.regula_dla(conn, sprzedawca_nip)
+    except KpirError:
+        return None
+
+
+def propozycje_regul_zakupu(
+    cfg: Konfiguracja, conn: sqlite3.Connection
+) -> tuple[PropozycjaReguly, ...]:
+    """Aktualne propozycje reguł — sprzedawcy, których jednakowe decyzje
+    osiągnęły próg z configu. Bez `[kpir] prog_reguly_zakupu` lista jest
+    zawsze pusta. Czysty ODCZYT."""
+    return kpir_reguly.propozycje(conn, cfg.prog_reguly_zakupu)
+
+
+def dodaj_regule_zakupu(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    sprzedawca_nip: str,
+    kolumna_kosztu: str,
+    prawo_do_odliczenia: str,
+    proporcja: Decimal | None = None,
+    srodek_trwaly: bool = False,
+) -> int:
+    """Dopisuje regułę księgowania zakupu (`regula_zakupu`) i zostawia
+    wpis w dzienniku. Walidacja NIP, kolumny, odliczenia i proporcji w
+    `kpir.reguly.wstaw_regule`, przed zapisem."""
+    wymagaj_kpir(cfg)
+    with operacja(conn, kontekst):
+        with transakcja(conn):
+            regula_id = kpir_reguly.wstaw_regule(
+                conn,
+                sprzedawca_nip=sprzedawca_nip,
+                kolumna_kosztu=kolumna_kosztu,
+                prawo_do_odliczenia=prawo_do_odliczenia,
+                proporcja=proporcja,
+                srodek_trwaly=srodek_trwaly,
+            )
+            dziennik.zapisz(
+                conn,
+                operacja="regula_zakupu_dodana",
+                encja="regula_zakupu",
+                encja_id=regula_id,
+                dane_po={
+                    "sprzedawca_nip": sprzedawca_nip,
+                    "kolumna_kosztu": kolumna_kosztu,
+                    "prawo_do_odliczenia": prawo_do_odliczenia,
+                    "proporcja": str(proporcja) if proporcja is not None else None,
+                    "srodek_trwaly": srodek_trwaly,
+                },
+            )
+            return regula_id
+
+
+def usun_regule_zakupu(
+    cfg: Konfiguracja, conn: sqlite3.Connection, regula_id: int, *, kontekst: Kontekst
+) -> None:
+    """Usuwa regułę księgowania i zostawia wpis w dzienniku z jej pełnym
+    stanem sprzed usunięcia (`dane_przed` jest jedynym egzemplarzem tej
+    treści po skasowaniu wiersza)."""
+    wymagaj_kpir(cfg)
+    with operacja(conn, kontekst):
+        with transakcja(conn):
+            usunieta = next(
+                (r for r in kpir_reguly.reguly(conn) if r.regula_id == regula_id), None
+            )
+            kpir_reguly.usun_regule(conn, regula_id)
+            dziennik.zapisz(
+                conn,
+                operacja="regula_zakupu_usunieta",
+                encja="regula_zakupu",
+                encja_id=regula_id,
+                dane_przed={
+                    "sprzedawca_nip": usunieta.sprzedawca_nip if usunieta else None,
+                    "kolumna_kosztu": usunieta.kolumna_kosztu if usunieta else None,
+                    "prawo_do_odliczenia": (
+                        usunieta.prawo_do_odliczenia if usunieta else None
+                    ),
+                    "proporcja": (
+                        str(usunieta.proporcja) if usunieta and usunieta.proporcja else None
+                    ),
+                    "srodek_trwaly": usunieta.srodek_trwaly if usunieta else None,
+                },
+            )
+
+
+def odrzuc_propozycje_reguly(
+    cfg: Konfiguracja, conn: sqlite3.Connection, sprzedawca_nip: str, *, kontekst: Kontekst
+) -> None:
+    """Odrzuca propozycję reguły dla sprzedawcy — dopóki decyzja zostaje
+    w bazie, ta sama propozycja nie wraca na listę. Dziennik zapisuje
+    treść odrzuconej propozycji, żeby po fakcie dało się stwierdzić, CO
+    odrzucono."""
+    wymagaj_kpir(cfg)
+    with operacja(conn, kontekst):
+        with transakcja(conn):
+            propozycja = kpir_reguly.odrzuc(conn, sprzedawca_nip, prog=cfg.prog_reguly_zakupu)
+            dziennik.zapisz(
+                conn,
+                operacja="regula_zakupu_propozycja_odrzucona",
+                encja="odrzucona_propozycja_reguly",
+                encja_id=None,
+                dane_po={
+                    "sprzedawca_nip": propozycja.sprzedawca_nip,
+                    "kolumna_kosztu": propozycja.kolumna_kosztu,
+                    "prawo_do_odliczenia": propozycja.prawo_do_odliczenia,
+                    "proporcja": (
+                        str(propozycja.proporcja) if propozycja.proporcja is not None else None
+                    ),
+                    "srodek_trwaly": propozycja.srodek_trwaly,
+                    "liczba_decyzji": propozycja.liczba_decyzji,
+                },
+            )
 
 
 @dataclass(frozen=True)

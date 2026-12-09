@@ -802,6 +802,39 @@ class Konfiguracja:
             )
         return wartosc
 
+    @property
+    def prog_reguly_zakupu(self) -> int | None:
+        """Po ilu identycznych decyzjach księgowania zakupu dla tego
+        samego NIP sprzedawcy program MOŻE zaproponować zapisanie reguły
+        (`kpir.reguly.propozycje`), z `config.toml [kpir] prog_reguly_
+        zakupu`.
+
+        Bez klucza w configu zwraca `None` i propozycji nie ma NIGDY —
+        to świadomy brak domyślnej wartości, nie luka: licznik bez progu
+        musiałby sam rozstrzygnąć, po której decyzji użytkownik „już
+        zdecydował", czyli zgadywać. Użytkownik włącza podpowiedzi
+        własną liczbą (przykład w config.toml), a reguła i tak wchodzi
+        dopiero po jego zatwierdzeniu. Wartość ma być całkowitą dodatnią
+        flagą TOML; napis w cudzysłowie i flaga prawda/fałsz są odmawiane
+        na odczycie configu, zanim cokolwiek policzy licznik."""
+        wartosc = self.dane_surowe.get("kpir", {}).get("prog_reguly_zakupu")
+        if wartosc is None:
+            return None
+        if isinstance(wartosc, bool) or not isinstance(wartosc, int):
+            raise KonfiguracjaError(
+                "config.toml [kpir] prog_reguly_zakupu ma być liczbą "
+                "całkowitą bez cudzysłowu (np. 3), nie napisem ani flagą "
+                f"true/false — jest: {wartosc!r}.",
+                kod="konfiguracja.prog_reguly_zakupu_typ",
+            )
+        if wartosc < 1:
+            raise KonfiguracjaError(
+                "config.toml [kpir] prog_reguly_zakupu ma być liczbą "
+                f"dodatnią (przynajmniej 1), a jest: {wartosc}.",
+                kod="konfiguracja.prog_reguly_zakupu_wartosc",
+            )
+        return wartosc
+
 
 def wczytaj(
     katalog_glowny: Path | None = None,

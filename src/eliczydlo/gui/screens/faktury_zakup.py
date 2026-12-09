@@ -11,16 +11,18 @@ pull z KSeF i zaksięgowanie idą przez `self._kontekst.wyslij`
 from __future__ import annotations
 
 from functools import partial
-
 import httpx
 from PySide6.QtCore import QUrl
 from PySide6.QtGui import QDesktopServices
 from PySide6.QtWidgets import (
-
+    QAbstractItemView,
     QHBoxLayout,
     QHeaderView,
+    QLabel,
     QMessageBox,
     QPushButton,
+    QTableWidget,
+    QTableWidgetItem,
     QTableView,
     QVBoxLayout,
     QWidget,
@@ -31,10 +33,10 @@ from eliczydlo.core.config import Konfiguracja
 from eliczydlo.gui import polecenia
 from eliczydlo.gui.dialogi import PowlokaEkranu, pokaz_blad_domenowy
 from eliczydlo.gui.dialogi_ksef import (
-
     PobierzZKSeFDialog,
     PominFaktureZakupuDialog,
     RaportPullDialog,
+    RegulaZakupuDialog,
     ZadekretujFaktureZakupuDialog,
     ZaksiegujZakupDialog,
     ZakupZagranicznyDialog,
@@ -42,7 +44,6 @@ from eliczydlo.gui.dialogi_ksef import (
 from eliczydlo.gui.model_faktur_zakupu import ModelFakturZakupu
 from eliczydlo.gui.pliki_zdalne import PobieraczPlikow
 from eliczydlo.gui.powloka import (
-
     STAN_INFORMACJA,
     STAN_WYMAGA_UWAGI,
     NakladkaZajetosci,
@@ -52,6 +53,7 @@ from eliczydlo.gui.powloka import (
 )
 from eliczydlo.gui.stan_aplikacji import StanAplikacji
 from eliczydlo.gui.watek_bazy import WatekBazy
+from eliczydlo.kpir.reguly import PropozycjaReguly, RegulaZakupu, opis_decyzji
 from eliczydlo.uslugi.ksiegi_dokumenty import prowadzi_ksiegi_handlowe
 
 _POL_LISTA = "faktury_zakupu_lista"
@@ -60,12 +62,21 @@ _POL_ZAKSIEGUJ = "faktury_zakupu_zaksieguj"
 _POL_ZADEKRETUJ = "faktury_zakupu_zadekretuj"
 _POL_POMIN = "faktury_zakupu_pomin"
 _POL_ZAGRANICZNY = "faktury_zakupu_zagraniczny"
+_POL_REGULY = "faktury_zakupu_reguly"
+_POL_PROPOZYCJE_REGUL = "faktury_zakupu_propozycje_regul"
+_POL_REGULA_DODAJ = "faktury_zakupu_regula_dodaj"
+_POL_REGULA_USUN = "faktury_zakupu_regula_usun"
+_POL_PROPOZYCJA_ODRZUC = "faktury_zakupu_propozycja_odrzuc"
 
 #: Etykiety JEDNEGO przycisku przełączającego (nie dwóch obok siebie).
 #: Droga powrotna musi być w oknie: ekran, który wchodzi w stan i sam
 #: z niego nie wychodzi, zmusza właściciela do otwarcia konsoli po
 #: pomyłkowym kliknięciu — reguła 4 działa w obie strony.
 _ETYKIETA_POMIN = "Nie księguję"
+_KOLUMNY_REGUL = ("NIP sprzedawcy", "Podpowiedź")
+_KOLUMNY_PROPOZYCJI_REGUL = ("Sprzedawca", "NIP", "Powtarzająca się decyzja", "Decyzji")
+
+
 _ETYKIETA_COFNIJ = "Jednak księguję"
 
 #: Kolumna "Sprzedawca" (indeks 2 — patrz `ModelFakturZakupu._NAGLOWKI`)
@@ -115,6 +126,13 @@ class EkranFakturyZakupu(QWidget):
         #: odczytać z modelu ani z zaznaczenia, więc jako jedyny jest
         #: PAMIĘTANY. Reszta stanu przycisków jest wyliczana za każdym
         #: razem, patrz `_ustaw_stan_przyciskow`.
+        self._zajety = False
+        #: Reguły i propozycje reguł ostatniego `odswiez` — reguła dla
+        #: zaznaczonej faktury wypełnia dialog księgowania (podpowiedź,
+        #: nie decyzja). Uzupełniane przez `_POL_REGULY`/`_POL_PROPOZYCJE_
+        #: REGUL`, nigdy z domysłu.
+        self._reguly: tuple[RegulaZakupu, ...] = ()
+        self._propozycje_regul: tuple[PropozycjaReguly, ...] = ()
         self._zajety = False
 
         # `naglowek_ekranu` (rola `tytul-ekranu`) zamiast
@@ -213,6 +231,12 @@ class EkranFakturyZakupu(QWidget):
         uklad.addWidget(self._pusty_stan_siec)
         uklad.addWidget(self._pusty_stan)
         uklad.addWidget(self._tabela)
+        self._panel_regul = self._buduj_panel_regul()
+        # Reguły i propozycje są treścią toru KPiR (kolumna KPiR, odliczenie
+        # VAT) — spółka z księgami handlowymi ich nie widzi, jak przycisku
+        # „Zaksięguj do KPIR".
+        self._panel_regul.setVisible(not self._ksiegi_handlowe)
+        uklad.addWidget(self._panel_regul)
         self._odswiez_widocznosc_stanow()
 
         # Rodzic jest `self` (żyje tak długo, jak ekran) — patrz pułapka
@@ -238,6 +262,213 @@ class EkranFakturyZakupu(QWidget):
         router.zarejestruj(_POL_ZADEKRETUJ, self._blad)
         router.zarejestruj(_POL_POMIN, self._blad)
         router.zarejestruj(_POL_ZAGRANICZNY, self._blad)
+        router.zarejestruj(_POL_REGULY, self._blad)
+        router.zarejestruj(_POL_PROPOZYCJE_REGUL, self._blad)
+        router.zarejestruj(_POL_REGULA_DODAJ, self._blad)
+        router.zarejestruj(_POL_REGULA_USUN, self._blad)
+        router.zarejestruj(_POL_PROPOZYCJA_ODRZUC, self._blad)
+
+    def _buduj_panel_regul(self) -> QWidget:
+        """Panel reguł księgowania zakupu (migracja 0061): tabela reguł
+        z usuwaniem i ręcznym dodaniem, tabela propozycji (pojawiają się,
+        gdy config ma `[kpir] prog_reguly_zakupu`) z zapisem i odrzuceniem.
+        Reguła PODPOWIEDZA przy księgowaniu i nigdy nie księguje sama."""
+        tytul = QLabel("Reguły księgowania zakupu")
+
+        self._tabela_regul = QTableWidget(0, len(_KOLUMNY_REGUL))
+        self._tabela_regul.setHorizontalHeaderLabels(_KOLUMNY_REGUL)
+        self._tabela_regul.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
+        zastosuj_wyglad_tabeli(self._tabela_regul)
+        naglowek_tabeli = self._tabela_regul.horizontalHeader()
+        naglowek_tabeli.setSectionResizeMode(0, QHeaderView.ResizeMode.ResizeToContents)
+        naglowek_tabeli.setSectionResizeMode(1, QHeaderView.ResizeMode.Stretch)
+        self._tabela_regul.selectionModel().selectionChanged.connect(
+            self._ustaw_stan_przyciskow
+        )
+
+        self._przycisk_regula_dodaj = QPushButton("Nowa reguła…")
+        self._przycisk_regula_usun = QPushButton("Usuń")
+        self._przycisk_regula_usun.setEnabled(False)
+        pasek_regul = QHBoxLayout()
+        pasek_regul.addWidget(self._przycisk_regula_dodaj)
+        pasek_regul.addWidget(self._przycisk_regula_usun)
+        pasek_regul.addStretch()
+
+        tytul_propozycji = QLabel("Propozycje reguł (po N jednakowych decyzjach)")
+        self._tabela_propozycji = QTableWidget(0, len(_KOLUMNY_PROPOZYCJI_REGUL))
+        self._tabela_propozycji.setHorizontalHeaderLabels(_KOLUMNY_PROPOZYCJI_REGUL)
+        self._tabela_propozycji.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
+        zastosuj_wyglad_tabeli(self._tabela_propozycji)
+        naglowek_propozycji = self._tabela_propozycji.horizontalHeader()
+        naglowek_propozycji.setSectionResizeMode(0, QHeaderView.ResizeMode.Stretch)
+        naglowek_propozycji.setSectionResizeMode(1, QHeaderView.ResizeMode.ResizeToContents)
+        naglowek_propozycji.setSectionResizeMode(2, QHeaderView.ResizeMode.Stretch)
+        naglowek_propozycji.setSectionResizeMode(3, QHeaderView.ResizeMode.ResizeToContents)
+        self._tabela_propozycji.selectionModel().selectionChanged.connect(
+            self._ustaw_stan_przyciskow
+        )
+
+        self._przycisk_propozycja_zapisz = QPushButton("Zapisz regułę")
+        self._przycisk_propozycja_zapisz.setEnabled(False)
+        self._przycisk_propozycja_odrzuc = QPushButton("Odrzuć")
+        self._przycisk_propozycja_odrzuc.setEnabled(False)
+        pasek_propozycji = QHBoxLayout()
+        pasek_propozycji.addWidget(self._przycisk_propozycja_zapisz)
+        pasek_propozycji.addWidget(self._przycisk_propozycja_odrzuc)
+        pasek_propozycji.addStretch()
+
+        self._przycisk_regula_dodaj.clicked.connect(self._dodaj_regule)
+        self._przycisk_regula_usun.clicked.connect(self._usun_regule)
+        self._przycisk_propozycja_zapisz.clicked.connect(self._zapisz_propozycje)
+        self._przycisk_propozycja_odrzuc.clicked.connect(self._odrzuc_propozycje)
+
+        panel = QWidget()
+        uklad_panelu = QVBoxLayout(panel)
+        uklad_panelu.setContentsMargins(0, 0, 0, 0)
+        uklad_panelu.addWidget(tytul)
+        uklad_panelu.addWidget(self._tabela_regul)
+        uklad_panelu.addLayout(pasek_regul)
+        uklad_panelu.addWidget(tytul_propozycji)
+        uklad_panelu.addWidget(self._tabela_propozycji)
+        uklad_panelu.addLayout(pasek_propozycji)
+        wyjasnienie = QLabel(
+            "Reguła PODPOWIEDZA te wartości w oknie księgowania (i w CLI, i na "
+            "stronie) i nigdy nie księguje sama — wpis powstaje wyłącznie z "
+            "Twojej decyzji. Propozycje pojawiają się dopiero, gdy config.toml "
+            "ma klucz [kpir] prog_reguly_zakupu."
+        )
+        wyjasnienie.setWordWrap(True)
+        uklad_panelu.addWidget(wyjasnienie)
+        return panel
+
+    def _zaznaczona_regula(self) -> RegulaZakupu | None:
+        indeksy = self._tabela_regul.selectionModel().selectedRows()
+        if not indeksy or indeksy[0].row() >= len(self._reguly):
+            return None
+        return self._reguly[indeksy[0].row()]
+
+    def _zaznaczona_propozycja(self) -> PropozycjaReguly | None:
+        indeksy = self._tabela_propozycji.selectionModel().selectedRows()
+        if not indeksy or indeksy[0].row() >= len(self._propozycje_regul):
+            return None
+        return self._propozycje_regul[indeksy[0].row()]
+
+    def _wypelnij_tabele_regul(self) -> None:
+        tabela = self._tabela_regul
+        tabela.setRowCount(0)
+        for regula in self._reguly:
+            wiersz = tabela.rowCount()
+            tabela.insertRow(wiersz)
+            tabela.setItem(wiersz, 0, QTableWidgetItem(regula.sprzedawca_nip))
+            tabela.setItem(
+                wiersz,
+                1,
+                QTableWidgetItem(
+                    opis_decyzji(
+                        regula.kolumna_kosztu,
+                        regula.prawo_do_odliczenia,
+                        regula.proporcja,
+                        regula.srodek_trwaly,
+                    )
+                ),
+            )
+        self._ustaw_stan_przyciskow()
+
+    def _wypelnij_tabele_propozycji(self) -> None:
+        tabela = self._tabela_propozycji
+        tabela.setRowCount(0)
+        for p in self._propozycje_regul:
+            wiersz = tabela.rowCount()
+            tabela.insertRow(wiersz)
+            tabela.setItem(wiersz, 0, QTableWidgetItem(p.sprzedawca_nazwa or ""))
+            tabela.setItem(wiersz, 1, QTableWidgetItem(p.sprzedawca_nip))
+            tabela.setItem(
+                wiersz,
+                2,
+                QTableWidgetItem(
+                    opis_decyzji(
+                        p.kolumna_kosztu,
+                        p.prawo_do_odliczenia,
+                        p.proporcja,
+                        p.srodek_trwaly,
+                    )
+                ),
+            )
+            tabela.setItem(wiersz, 3, QTableWidgetItem(str(p.liczba_decyzji)))
+        self._ustaw_stan_przyciskow()
+
+    def _dodaj_regule(self) -> None:
+        dialog = RegulaZakupuDialog(self)
+        if dialog.exec() != RegulaZakupuDialog.DialogCode.Accepted:
+            return
+        try:
+            proporcja = dialog.proporcja()
+        except NieprawidloweDaneError as e:
+            QMessageBox.warning(self, "Nieprawidłowa proporcja", str(e))
+            return
+        self._ustaw_zajety(True)
+        self._kontekst.wyslij(
+            self._watek,
+            _POL_REGULA_DODAJ,
+            polecenia.dodaj_regule_zakupu,
+            opis=f"Zapis reguły księgowania zakupu dla NIP {dialog.sprzedawca_nip()}",
+            sprzedawca_nip=dialog.sprzedawca_nip(),
+            kolumna_kosztu=dialog.kolumna_kosztu(),
+            prawo_do_odliczenia=dialog.odliczenie(),
+            proporcja=proporcja,
+            srodek_trwaly=dialog.srodek_trwaly(),
+        )
+
+    def _usun_regule(self) -> None:
+        regula = self._zaznaczona_regula()
+        if regula is None:
+            return
+        odpowiedz = QMessageBox.question(
+            self,
+            "Usunąć regułę?",
+            f"Usunąć regułę dla NIP {regula.sprzedawca_nip}?\n"
+            "Księgowanie tego sprzedawcy wraca bez podpowiedzi.",
+        )
+        if odpowiedz != QMessageBox.StandardButton.Yes:
+            return
+        self._ustaw_zajety(True)
+        self._kontekst.wyslij(
+            self._watek,
+            _POL_REGULA_USUN,
+            polecenia.usun_regule_zakupu,
+            regula.regula_id,
+            opis=f"Usunięcie reguły księgowania zakupu dla NIP {regula.sprzedawca_nip}",
+        )
+
+    def _zapisz_propozycje(self) -> None:
+        p = self._zaznaczona_propozycja()
+        if p is None:
+            return
+        self._ustaw_zajety(True)
+        self._kontekst.wyslij(
+            self._watek,
+            _POL_REGULA_DODAJ,
+            polecenia.dodaj_regule_zakupu,
+            opis=f"Zapis reguły księgowania zakupu z propozycji dla NIP {p.sprzedawca_nip}",
+            sprzedawca_nip=p.sprzedawca_nip,
+            kolumna_kosztu=p.kolumna_kosztu,
+            prawo_do_odliczenia=p.prawo_do_odliczenia,
+            proporcja=p.proporcja,
+            srodek_trwaly=p.srodek_trwaly,
+        )
+
+    def _odrzuc_propozycje(self) -> None:
+        p = self._zaznaczona_propozycja()
+        if p is None:
+            return
+        self._ustaw_zajety(True)
+        self._kontekst.wyslij(
+            self._watek,
+            _POL_PROPOZYCJA_ODRZUC,
+            polecenia.odrzuc_propozycje_reguly,
+            p.sprzedawca_nip,
+            opis=f"Odrzucenie propozycji reguły dla NIP {p.sprzedawca_nip}",
+        )
 
     def odswiez(self) -> None:
         rok = self._stan.rok_podatkowy
@@ -252,6 +483,14 @@ class EkranFakturyZakupu(QWidget):
         self._kontekst.wyslij(
             self._watek, _POL_LISTA, polecenia.pobierz_faktury_zakupu, rok
         )
+        if not self._ksiegi_handlowe:
+            # Reguły i propozycje to odczyty toru KPiR; spółka ich nie ma,
+            # więc nie zleca się nawet odczytu (na pustej tabeli spółka
+            # zobaczyłaby błędne „brak reguł" zamiast braku panelu).
+            self._kontekst.wyslij(self._watek, _POL_REGULY, polecenia.pobierz_reguly_zakupu)
+            self._kontekst.wyslij(
+                self._watek, _POL_PROPOZYCJE_REGUL, polecenia.pobierz_propozycje_regul_zakupu
+            )
 
     def _podmiot_zmieniony(self, entity_id: str) -> None:
         """Przełączenie podmiotu czyści listę NATYCHMIAST. Odświeżenie
@@ -303,6 +542,38 @@ class EkranFakturyZakupu(QWidget):
             self._wyczysc_siec_niedostepna()
             dialog = RaportPullDialog(wynik, parent=self)  # type: ignore[arg-type]
             dialog.exec()
+            self.odswiez()
+        elif id_polecenia == _POL_ZAKSIEGUJ:
+            self._ustaw_zajety(False)
+            self._pokaz_wynik_zaksiegowania(wynik)
+            self.odswiez()
+        elif id_polecenia == _POL_REGULY:
+            self._reguly = tuple(wynik)  # type: ignore[arg-type]
+            self._wypelnij_tabele_regul()
+        elif id_polecenia == _POL_PROPOZYCJE_REGUL:
+            self._propozycje_regul = tuple(wynik)  # type: ignore[arg-type]
+            self._wypelnij_tabele_propozycji()
+        elif id_polecenia == _POL_REGULA_DODAJ:
+            self._ustaw_zajety(False)
+            QMessageBox.information(
+                self,
+                "Reguła zapisana",
+                f"Zapisano regułę księgowania id={wynik} — podpowie przy "
+                "kolejnych księgowaniach tego sprzedawcy (nie księguje sama).",
+            )
+            self.odswiez()
+        elif id_polecenia == _POL_REGULA_USUN:
+            self._ustaw_zajety(False)
+            QMessageBox.information(self, "Reguła usunięta", "Reguła księgowania usunięta.")
+            self.odswiez()
+        elif id_polecenia == _POL_PROPOZYCJA_ODRZUC:
+            self._ustaw_zajety(False)
+            QMessageBox.information(
+                self,
+                "Propozycja odrzucona",
+                "Propozycja odrzucona — nie wróci, dopóki decyzje księgowania "
+                "wyglądają tak samo.",
+            )
             self.odswiez()
         elif id_polecenia == _POL_ZAKSIEGUJ:
             self._ustaw_zajety(False)
@@ -360,6 +631,16 @@ class EkranFakturyZakupu(QWidget):
         # ekranie.
         if not self._kontekst.przyjmij(id_polecenia):
             return
+        if id_polecenia in (
+            _POL_PULL,
+            _POL_ZAKSIEGUJ,
+            _POL_ZADEKRETUJ,
+            _POL_ZAGRANICZNY,
+            _POL_REGULA_DODAJ,
+            _POL_REGULA_USUN,
+            _POL_PROPOZYCJA_ODRZUC,
+        ):
+            self._ustaw_zajety(False)
         if id_polecenia in (_POL_PULL, _POL_ZAKSIEGUJ, _POL_ZADEKRETUJ, _POL_ZAGRANICZNY):
             self._ustaw_zajety(False)
         if id_polecenia == _POL_PULL and isinstance(wyjatek, httpx.TransportError):
@@ -469,6 +750,15 @@ class EkranFakturyZakupu(QWidget):
             and wiersz is not None
             and (wiersz.pominieta or wiersz.status_ksiegowania == "niezaksiegowana")
         )
+        self._przycisk_regula_usun.setEnabled(wolny and self._zaznaczona_regula() is not None)
+        propozycja_wybrana = self._zaznaczona_propozycja() is not None
+        self._przycisk_propozycja_zapisz.setEnabled(wolny and propozycja_wybrana)
+        self._przycisk_propozycja_odrzuc.setEnabled(wolny and propozycja_wybrana)
+        self._przycisk_pomin.setEnabled(
+            wolny
+            and wiersz is not None
+            and (wiersz.pominieta or wiersz.status_ksiegowania == "niezaksiegowana")
+        )
 
     def _otworz_xml(self) -> None:
         wiersz = self._zaznaczony_wiersz()
@@ -500,7 +790,13 @@ class EkranFakturyZakupu(QWidget):
         wiersz = self._zaznaczony_wiersz()
         if wiersz is None or not wiersz.mozna_zaksiegowac:
             return
-        dialog = ZaksiegujZakupDialog(wiersz, parent=self)
+        # Podpowiedź reguły dla NIP sprzedawcy z ostatniego odświeżenia:
+        # reguła WYPEŁNIA pola dialogu, decyzja zostaje przy użytkowniku.
+        regula = next(
+            (r for r in self._reguly if r.sprzedawca_nip == (wiersz.sprzedawca_nip or "")),
+            None,
+        )
+        dialog = ZaksiegujZakupDialog(wiersz, parent=self, regula=regula)
         if dialog.exec() != ZaksiegujZakupDialog.DialogCode.Accepted:
             return
         if not dialog.miesiac():
@@ -639,7 +935,53 @@ class EkranFakturyZakupu(QWidget):
         if wynik.rejestr_vat_id is not None:
             tresc += f"\nZasilono rejestr VAT (zakup): id={wynik.rejestr_vat_id}."
         tresc += f"\n{wynik.opis_kosztu}"
+        if wynik.informacja is not None:
+            tresc += f"\n{wynik.informacja}"
         QMessageBox.information(self, "Zaksięgowano", tresc)
+        self._zaproponuj_regule(wynik)
+
+    def _zaproponuj_regule(self, wynik) -> None:
+        """Propozycja reguły PO udanym księgowaniu (licznik jednakowych
+        decyzji w `kpir.reguly`). Zapisanie i odrzucenie są decyzjami
+        użytkownika; „Zostaw" niczego nie zapisuje — propozycja wróci na
+        liście przy następnym odświeżeniu."""
+        p = getattr(wynik, "propozycja_reguly", None)
+        if p is None:
+            return
+        pytanie = QMessageBox(self)
+        pytanie.setWindowTitle("Propozycja reguły księgowania zakupu")
+        pytanie.setText(
+            f"{p.liczba_decyzji} jednakowych decyzji księgowania dla NIP "
+            f"{p.sprzedawca_nip} ({opis_decyzji(p.kolumna_kosztu, p.prawo_do_odliczenia, p.proporcja, p.srodek_trwaly)}).\n\n"
+            "Zapisać regułę? Podpowie te wartości przy kolejnych fakturach "
+            "tego sprzedawcy (i nigdy nie księguje sama)."
+        )
+        przycisk_zapisz = pytanie.addButton("Zapisz regułę", QMessageBox.ButtonRole.YesRole)
+        przycisk_odrzuc = pytanie.addButton("Odrzuć propozycję", QMessageBox.ButtonRole.NoRole)
+        pytanie.addButton("Zostaw propozycję", QMessageBox.ButtonRole.RejectRole)
+        pytanie.exec()
+        if pytanie.clickedButton() is przycisk_zapisz:
+            self._ustaw_zajety(True)
+            self._kontekst.wyslij(
+                self._watek,
+                _POL_REGULA_DODAJ,
+                polecenia.dodaj_regule_zakupu,
+                opis=f"Zapis reguły księgowania zakupu z propozycji dla NIP {p.sprzedawca_nip}",
+                sprzedawca_nip=p.sprzedawca_nip,
+                kolumna_kosztu=p.kolumna_kosztu,
+                prawo_do_odliczenia=p.prawo_do_odliczenia,
+                proporcja=p.proporcja,
+                srodek_trwaly=p.srodek_trwaly,
+            )
+        elif pytanie.clickedButton() is przycisk_odrzuc:
+            self._ustaw_zajety(True)
+            self._kontekst.wyslij(
+                self._watek,
+                _POL_PROPOZYCJA_ODRZUC,
+                polecenia.odrzuc_propozycje_reguly,
+                p.sprzedawca_nip,
+                opis=f"Odrzucenie propozycji reguły dla NIP {p.sprzedawca_nip}",
+            )
 
     def _pokaz_wynik_zagraniczny(self, wynik) -> None:
         QMessageBox.information(

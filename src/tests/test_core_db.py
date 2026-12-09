@@ -95,6 +95,7 @@ def test_migruj_jest_idempotentny(conn: sqlite3.Connection):
         "0057_jpk_v7k",
         "0059_reguly_bankowe",
         "0060_rozjazd_salda_decyzja",
+        "0061_reguly_zakupu",
         "0064_monitoring_potwierdzenia",
         "0065_sprzedaz_zagraniczna",
         "0066_ryczalt_ewidencja",

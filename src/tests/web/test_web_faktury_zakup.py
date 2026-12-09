@@ -564,3 +564,146 @@ def test_cala_droga_kursu_awaria_sieci_daje_zdanie_o_ponowieniu(
         )
         == 0
     )
+
+
+# --- Reguły księgowania zakupu według NIP sprzedawcy (migracja 0061) ---
+
+
+@pokrywa_mutacje("dodaj_regule_zakupu")
+@JDG
+def test_regula_zapisana_na_stronie_zostaje_w_bazie_i_w_dzienniku(
+    klient, csrf_sesji, baza_ksiegowa, ustawienia
+):
+    odp = klient.post(
+        "/faktury-zakup/regula-dodaj",
+        data={
+            **_podstawa(csrf_sesji),
+            "nip": "1112223344",
+            "kolumna_kosztu": "15",
+            "odliczenie": "pelne",
+            "proporcja": "",
+            "srodek_trwaly": "nie",
+        },
+    )
+
+    assert odp.status_code == 200, odp.text
+    assert "Reguła #1 zapisana" in odp.text
+    assert wiersz(
+        ustawienia,
+        "SELECT sprzedawca_nip, kolumna_kosztu, prawo_do_odliczenia, "
+        "srodek_trwaly, proporcja_odliczenia FROM regula_zakupu",
+    ) == ("1112223344", "15", "pelne", 0, None)
+    assert (
+        liczba(
+            ustawienia,
+            "SELECT count(*) FROM dziennik_zdarzen WHERE operacja = "
+            "'regula_zakupu_dodana' AND encja = 'regula_zakupu'",
+        )
+        == 1
+    )
+    # Druga reguła dla tego samego NIP jest odmawiana: zmiana decyzji to
+    # usunięcie starej reguły i zapis nowej, nie cicha podmiana podpowiedzi.
+    drugi = klient.post(
+        "/faktury-zakup/regula-dodaj",
+        data={
+            **_podstawa(csrf_sesji, "token-regula-dodaj-2"),
+            "nip": "1112223344",
+            "kolumna_kosztu": "12",
+            "odliczenie": "brak",
+            "proporcja": "",
+            "srodek_trwaly": "nie",
+        },
+    )
+    assert drugi.status_code == 200, drugi.text
+    assert "już istnieje" in drugi.text
+    assert liczba(ustawienia, "SELECT count(*) FROM regula_zakupu") == 1
+
+
+@pokrywa_mutacje("usun_regule_zakupu")
+@JDG
+def test_regula_usunieta_na_stronie_znika_i_zostawia_pelny_stan_w_dzienniku(
+    klient, csrf_sesji, baza_ksiegowa, ustawienia
+):
+    polecenia.dodaj_regule_zakupu(
+        ustawienia.cfg,
+        baza_ksiegowa,
+        kontekst=kontekst_testowy("zasiew reguły"),
+        sprzedawca_nip="1112223344",
+        kolumna_kosztu="15",
+        prawo_do_odliczenia="pelne",
+    )
+
+    odp = klient.post(
+        "/faktury-zakup/regula-usun",
+        data={**_podstawa(csrf_sesji), "regula_id": "1"},
+    )
+
+    assert odp.status_code == 200, odp.text
+    assert liczba(ustawienia, "SELECT count(*) FROM regula_zakupu") == 0
+    assert (
+        liczba(
+            ustawienia,
+            "SELECT count(*) FROM dziennik_zdarzen WHERE operacja = "
+            "'regula_zakupu_usunieta' AND encja = 'regula_zakupu'",
+        )
+        == 1
+    )
+    # Nieznane id to odmowa z treścią, nie ciche nicnierobienie.
+    drugi = klient.post(
+        "/faktury-zakup/regula-usun",
+        data={**_podstawa(csrf_sesji, "token-regula-usun-2"), "regula_id": "99"},
+    )
+    assert drugi.status_code == 200, drugi.text
+    assert "Brak reguły księgowania" in drugi.text
+
+
+@pokrywa_mutacje("odrzuc_propozycje_reguly")
+@JDG
+def test_propozycja_odrzucona_na_stronie_zostaje_w_bazie_i_nie_wraca(
+    klient, csrf_sesji, baza_ksiegowa, ustawienia
+):
+    ustawienia.cfg.dane_surowe["kpir"] = {"prog_reguly_zakupu": 2}
+    dane_testowe.zasiej_kpir(ustawienia.cfg, baza_ksiegowa)
+    for numer in (1, 2):
+        faktura_id = wstaw_fakture_zakupu(
+            baza_ksiegowa,
+            faktura_id=numer,
+            nr_ksef=f"KSEF-Z{numer}",
+            numer=f"FV/Z/{numer}",
+        )
+        polecenia.zaksieguj_fakture_zakupu(
+            ustawienia.cfg,
+            baza_ksiegowa,
+            faktura_id,
+            kontekst=kontekst_testowy(f"księgowanie {numer}"),
+            miesiac="2026-08",
+            kolumna_kosztu="15",
+            odliczenie="pelne",
+        )
+    assert polecenia.pobierz_propozycje_regul_zakupu(
+        ustawienia.cfg, baza_ksiegowa, kontekst=kontekst_testowy()
+    ) != ()
+
+    odp = klient.post(
+        "/faktury-zakup/propozycja-odrzuc",
+        data={**_podstawa(csrf_sesji), "nip": "1112223344"},
+    )
+
+    assert odp.status_code == 200, odp.text
+    assert wiersz(
+        ustawienia,
+        "SELECT sprzedawca_nip, kolumna_kosztu, prawo_do_odliczenia FROM "
+        "odrzucona_propozycja_reguly",
+    ) == ("1112223344", "15", "pelne")
+    assert (
+        liczba(
+            ustawienia,
+            "SELECT count(*) FROM dziennik_zdarzen WHERE operacja = "
+            "'regula_zakupu_propozycja_odrzucona'",
+        )
+        == 1
+    )
+    # Ta sama propozycja nie wraca na listę, dopóki decyzje wyglądają tak samo.
+    assert polecenia.pobierz_propozycje_regul_zakupu(
+        ustawienia.cfg, baza_ksiegowa, kontekst=kontekst_testowy()
+    ) == ()
