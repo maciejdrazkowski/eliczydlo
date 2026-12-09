@@ -403,7 +403,7 @@ def test_vat_przekroczenie_bez_profilu_przy_czynnym_w_config_to_nieznany(tmp_pat
     # To samo zdanie co wspólny typ, nie parafraza: jedno źródło tekstu dla
     # skrzynki, osi i podsumowania.
     assert vat.powod == licznik.zdanie()
-    assert "Nie wiadomo, od kiedy firma jest czynnym podatnikiem VAT" in (vat.powod or "")
+    assert "program nie orzeka o utracie" in (vat.powod or "")
 
 
 def test_vat_utrata_w_roku_z_profilem_to_pozycja_po_progu(tmp_path, conn):

@@ -36,7 +36,11 @@ def repo(tmp_path: Path) -> Path:
         "[podatnik]\n"
         'imie = "Jan"\nnazwisko = "Kowalski"\n'
         'data_urodzenia = "1990-01-01"\nemail = "test@example.com"\n'
-        "[dzialalnosc]\ndata_rozpoczecia = 2026-07-14\n"
+        # Start 1 stycznia: pełny limit 240 000 zł roku (art. 113 ust. 9 pomniejsza
+        # go proporcją dopiero dla startu w trakcie roku), więc zasiew 239 000,00 zł
+        # sam jeszcze nie przekracza limitu i przekroczenie robi dopiero wystawiana
+        # faktura 2 000,00 zł.
+        "[dzialalnosc]\ndata_rozpoczecia = 2026-01-01\n"
         '[sciezki]\nbaza_danych = "dane/k.db"\neksport = "dane/eksport"\n'
         'biezace = "biezace"\n'
         '[ksef]\nsrodowisko_domyslne = "test"\n'

@@ -37,6 +37,7 @@ from eliczydlo.klienci import formularze_faktury, polecenia
 from eliczydlo.kpir import model as kpir_model
 from eliczydlo.rejestr_vat import model as rv
 from tests.conftest import kontekst_testowy, oznacz_podmiot, wstaw_rachunek_wlasny_domyslny
+from tests.test_rejestr_vat_model import _dodaj_fakture_sprzedazy
 
 NIP_NABYWCY = "1111111111"
 
