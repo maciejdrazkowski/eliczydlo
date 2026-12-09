@@ -209,7 +209,7 @@ def test_wystaw_z_adresem_zapisuje_plik_i_rejestr_bez_pesel(tmp_path, conn, kont
 
 def test_dwa_miesiace_pracownika_i_zleceniobiorca_przez_usluge(tmp_path, conn, kontekst):
     # Liczby z planu E4c, policzone ręcznie (stopa wypadkowa 1,67%, rok 2026).
-    # Pracownik, brutto 6000,00 w każdej z dwóch list (wypłaty 2026-11-10 i 2026-12-10):
+    # Pracownik z PIT-2, brutto 6000,00 w każdej z dwóch list (wypłaty 2026-11-10 i 2026-12-10):
     #   KUP 250 miesięcznie: „wynoszą 250 zł miesięcznie” (u.p.d.o.f. art. 22 ust. 2 pkt 1,
     #   Dz.U. 2026 poz. 592, PDF s. 127);
     #   składki E 585,60 + R 90,00 + C 147,00 = 822,60;
@@ -225,7 +225,7 @@ def test_dwa_miesiace_pracownika_i_zleceniobiorca_przez_usluge(tmp_path, conn, k
     #   zaliczka 12% × 2130 = 255,60 → 256, bez kwoty zmniejszającej (zlecenie, PIT-2 nie).
     cfg = _cfg(tmp_path)
     _stopa(cfg, conn, kontekst)
-    pracownik = _umowa(cfg, conn, kontekst)
+    pracownik = _umowa(cfg, conn, kontekst, pit2=True)
     zleceniobiorca = _umowa(
         cfg, conn, kontekst, pesel=PESEL_ZLECENIUSZ, rodzaj="umowa_zlecenia",
         imie="Jan", nazwisko="Przykladowy",
