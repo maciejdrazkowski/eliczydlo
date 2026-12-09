@@ -554,7 +554,8 @@ def test_zamkniety_miesiac_zobowiazania_z_terminami_i_rachunkami(cfg_conn):
     assert (
         f"PIT-36L: {formatuj_kwote(wynik.zaliczka_biezaca)} zł, "
         "termin 2026-09-21. "
-        f"Przelew na {MIKRO} (URZĄD SKARBOWY W BOLESŁAWCU), "
+        f"Przelew na {MIKRO} (Urząd Skarbowy w Bolesławcu, ul. Testowa 1, "
+        "00-001 Warszawa), "
         f"tytuł: „PPL 26M08 / NIP {NIP_TESTOWY}”. Zapłacono: 0,00 zł."
     ) in akapity
     assert (
@@ -565,7 +566,8 @@ def test_zamkniety_miesiac_zobowiazania_z_terminami_i_rachunkami(cfg_conn):
     ) in akapity
     assert (
         "VAT: 0,00 zł, termin 2026-09-25. "
-        f"Przelew na {MIKRO} (URZĄD SKARBOWY W BOLESŁAWCU), "
+        f"Przelew na {MIKRO} (Urząd Skarbowy w Bolesławcu, ul. Testowa 1, "
+        "00-001 Warszawa), "
         f"tytuł: „JPK-V7M 26M08 / NIP {NIP_TESTOWY}”. Zapłacono: 0,00 zł."
     ) in akapity
     assert dane.sumy == SumyZobowiazan(
