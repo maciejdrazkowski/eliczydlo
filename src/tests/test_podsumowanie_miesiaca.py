@@ -580,8 +580,9 @@ def test_zamkniety_miesiac_zobowiazania_z_terminami_i_rachunkami(cfg_conn):
 
 @pytest.mark.parametrize("status", ["niezarejestrowany", "zwolniony"])
 def test_firma_bez_vat_nie_dostaje_pozycji_vat(tmp_path: Path, status: str):
-    """Status VAT bez odliczenia (art. 113: `niezarejestrowany` albo `zwolniony`):
-    podsumowanie nie podaje pozycji VAT, jej terminu ani tytułu JPK_V7M, tylko
+    """Status VAT bez odliczenia (art. 113: `niezarejestrowany` albo `zwolniony`)
+    bez utraty w tym okresie: podsumowanie nie podaje pozycji VAT, jej terminu ani
+    tytułu JPK_V7M, tylko
     zdanie z powodem ze statusu, a „razem” to suma PIT i składki. `zwolniony`
     config.toml nie umie wyrazić, więc status idzie z profilu podatkowego."""
     _ustaw_config(tmp_path)
@@ -868,7 +869,11 @@ def test_utrata_zwolnienia_w_roku_zostawia_pozycje_vat(tmp_path: Path):
     """Profil zwolniony obejmuje cały sierpień, a sprzedaż rejestru przekroczyła
     limit 5 sierpnia (239 000 + 2 000 = 241 000 > 240 000): status na koniec
     okresu to `utrata`, więc sprzedaż okresu podlega VAT — pozycja VAT zostaje,
-    a zdania o braku VAT nie ma."""
+    a zdania o braku VAT nie ma. Przepis (Dz.U. 2026 poz. 1263, art. 113
+    ust. 5): „Jeżeli wartość sprzedaży zwolnionej od podatku na podstawie
+    ust. 1 przekroczy kwotę, o której mowa w ust. 1, zwolnienie traci moc
+    począwszy od czynności, którą przekroczono tę kwotę." — od tego dnia
+    sprzedaż podlega VAT, więc krok 6 nie może pisać „nie dotyczy"."""
     _ustaw_config(tmp_path)
     cfg = core_config.wczytaj(sciezka_config=str(tmp_path / "config.toml"))
     conn = db.polacz(tmp_path / "dane" / "k.db")

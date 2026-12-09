@@ -115,6 +115,7 @@ from eliczydlo.uslugi import ksef as uslugi_ksef
 from eliczydlo.uslugi import ksiegi as uslugi_ksiegi
 from eliczydlo.uslugi import ksiegi_dokumenty as uslugi_ksiegi_dokumenty
 from eliczydlo.uslugi import podatki as uslugi_podatki
+from eliczydlo.uslugi import zwolnienie_vat as uslugi_zwolnienie_vat
 from eliczydlo.uslugi.wejscie import operacja
 
 
@@ -2622,6 +2623,20 @@ def _tytul_przelewu_vat(
     które urząd księguje na niewłaściwym zobowiązaniu."""
     metoda = podatki_profil.jpk_kwartalny(conn, okres, cfg.data_rozpoczecia)
     if metoda is None:
+        # Utrata zwolnienia w okresie (art. 113 ust. 5, Dz.U. 2026 poz. 1263):
+        # sprzedaż od dnia utraty podlega VAT i obowiązek deklaracji powstaje
+        # od tego dnia, więc deklaracją za ten miesiąc jest JPK_V7M — tytuł
+        # miesięczny, bez czekania na uzupełnienie profilu.
+        rok, miesiac = int(okres[:4]), int(okres[5:7])
+        if (
+            uslugi_zwolnienie_vat.status_vat_na_dzien(
+                cfg, conn, date(rok, miesiac, calendar.monthrange(rok, miesiac)[1])
+            )
+            == "utrata"
+        ):
+            return podatki_mikrorachunek.tytul_przelewu(
+                podatki_mikrorachunek.SYMBOL_VAT_MIESIECZNY, rok=rok, miesiac=miesiac, nip=nip
+            )
         return (
             f"VAT za {okres}: uzupełnij profil podatkowy (ekran „Profile podatkowe”), "
             "żeby program mógł złożyć tytuł przelewu — symbol i okres zależą od "
@@ -2657,6 +2672,14 @@ def _zobowiazanie_vat(
 
     `None` dla VAT NIE DOTYCZY (profil zwolniony albo niezarejestrowany): nie
     ma wiersza ani kwoty, a zdanie o tym niesie `_informacja_vat` Płatności.
+    Wyjątek: utrata zwolnienia W OKRESIE (art. 113 ust. 5 ustawy o VAT, Dz.U.
+    2026 poz. 1263: „Jeżeli wartość sprzedaży zwolnionej od podatku na
+    podstawie ust. 1 przekroczy kwotę, o której mowa w ust. 1, zwolnienie
+    traci moc począwszy od czynności, którą przekroczono tę kwotę.") —
+    sprzedaż od dnia utraty podlega VAT, więc pozycja zostaje, choć profil
+    obejmuje okres samym „zwolniony": status VAT na koniec okresu rozstrzyga
+    (`uslugi.zwolnienie_vat.status_vat_na_dzien`), bo czyta rejestr sprzedaży,
+    nie sam profil.
     `None` także dla KWARTALNIKA poza miesiącem 3 kwartału: wpłata VAT w
     tych miesiącach NIE istnieje (art. 103 ust. 2 ustawy o VAT, t.j.
     Dz.U. 2026 poz. 1263), więc pozycji nie ma w ogóle — jak zaliczka CIT
@@ -2666,6 +2689,27 @@ def _zobowiazanie_vat(
     tym, co uzupełnić — nigdy miesięczną liczbę ani tytuł „JPK-V7M
     RRmm" sklejony z założenia."""
     if podatki_profil.jpk_dotyczy_okresu(conn, okres, cfg.data_rozpoczecia) is False:
+        rok = int(okres[:4])
+        miesiac = int(okres[5:7])
+        ostatni = date(rok, miesiac, calendar.monthrange(rok, miesiac)[1])
+        if uslugi_zwolnienie_vat.status_vat_na_dzien(cfg, conn, ostatni) == "utrata":
+            # Utrata w okresie: VAT jest należny mimo profilu „zwolniony".
+            # Metody JPK z profilu nie ma (dni są zwolnione), więc kwota idzie
+            # prosto z rejestru miesiąca (p_51), jak tor miesięczny.
+            dane_miesiaca = jpk_dane.zbierz(conn, okres)
+            return ZobowiazanieDoZaplaty(
+                rodzaj=wplaty.RODZAJ_VAT,
+                nazwa="VAT",
+                kwota_tekst=f"{formatuj_kwote(dane_miesiaca.p_51_do_zaplaty)} zł",
+                termin=termin,
+                odbiorca=odbiorca,
+                rachunek=rachunek,
+                tytul_przelewu=_tytul_przelewu_vat(cfg, conn, okres, nip),
+                zaplacono_tekst=f"{formatuj_kwote(wplacono)} zł",
+                status=_status_zobowiazania(dane_miesiaca.p_51_do_zaplaty, wplacono),
+                kwota=dane_miesiaca.p_51_do_zaplaty,
+                zaplacono=wplacono,
+            )
         return None
     kwota = _kwoty_vat_wg_metody(conn, cfg, okres)[0]
     metoda = podatki_profil.jpk_kwartalny(conn, okres, cfg.data_rozpoczecia)
