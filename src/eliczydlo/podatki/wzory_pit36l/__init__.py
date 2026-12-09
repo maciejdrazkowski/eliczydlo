@@ -40,6 +40,9 @@ class WzorPit36L:
     pitb_wersja_schemy: str
     #: Adres wzoru w CRD — skąd jest schemat i objaśnienia (`styl.xsl`).
     zrodlo: str
+    #: Czy pozycje straty z lat ubiegłych (poz. 38 i 39) są sprawdzone na tym
+    #: schemacie. Bez tego generator odmawia zeznania z odliczoną stratą.
+    pozycje_straty_zweryfikowane: bool
 
 
 def wzor_dla_roku(rok: int) -> WzorPit36L:

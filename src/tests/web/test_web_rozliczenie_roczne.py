@@ -20,10 +20,14 @@ usunięcie sprawdzenia `zawartosc.startswith(sygnatury)` → czerwony
 from __future__ import annotations
 
 from datetime import date
+from decimal import Decimal
 from pathlib import Path
 
 import pytest
 
+from eliczydlo.kpir import model as kpir_model
+from eliczydlo.kpir import zamkniecie as kpir_zamkniecie
+from eliczydlo.kpir import zamkniecie_roku
 from eliczydlo.klienci import polecenia
 from eliczydlo.klienci import sesja as sesja_bazy
 from eliczydlo.web import ekrany
@@ -257,3 +261,136 @@ def test_tor_spolki_nie_ma_tego_ekranu(klient, konto, zegar, ustawienia, forma_p
     csrf = zaloguj(klient, zegar)
     assert klient.get(f"/rozliczenie-roczne?rok={ROK}").status_code == 404
     assert _wgraj(klient, csrf, "a.pdf", PDF).status_code == 404
+
+
+# --- straty z lat ubiegłych (art. 9 ust. 3) ---
+
+
+def _straty(klient, csrf: str, sciezka: str, token: str, **pola: str):
+    """POST jednej operacji strat; każdy zapis dostaje własny token, bo ten sam token zwróciłby wynik poprzedniego."""
+    dane = {"csrf": csrf, "token_operacji": token, "rok": str(ROK), **pola}
+    return klient.post(f"/rozliczenie-roczne/straty/{sciezka}", data=dane)
+
+
+def _wpis_przychodowy(conn, miesiac: str, kwota: int) -> None:
+    """Jeden wpis KPiR z przychodem (dowód wewnętrzny): kol10 i kol11 to ta sama kwota."""
+    lp = conn.execute("SELECT COALESCE(MAX(lp), 0) + 1 FROM kpir_wpis WHERE rok = ?", (ROK,)).fetchone()[0]
+    conn.execute(
+        """
+        INSERT INTO kpir_wpis (
+            rok, lp, miesiac, data_zdarzenia, kol4_nr_dowodu, kol6_nazwa, kol7_adres, kol8_opis,
+            kol9_wartosc_sprzedanych_towarow, kol10_pozostale_przychody, kol11_razem_przychod,
+            kol12_zakup_towarow, kol13_koszty_uboczne_zakupu, kol14_wynagrodzenia, kol15_pozostale_wydatki,
+            kol16_razem_wydatki, kol17_wolna, kol18_koszty_br, kol19_uwagi, zrodlo_typ, miesiac_zamkniety
+        ) VALUES (?, ?, ?, ?, 'RECZNY/2', 'Odbiorca', 'ul. Testowa 2', 'wpis przychodowy testowy',
+                  0, ?, ?, 0, 0, 0, 0, 0, 0, 0, '', 'dowod_wewnetrzny', 0)
+        """,
+        (ROK, lp, miesiac, f"{miesiac}-15", kwota, kwota),
+    )
+    conn.commit()
+
+
+def _rok_z_przychodem(conn, kwota: int) -> None:
+    """Rok kompletny (oba remanenty, dwanaście miesięcy zamkniętych) z dochodem `kwota` zł."""
+    kpir_model.zapisz_remanent_poczatkowy(conn, rok=ROK, data_spisu=date(ROK, 1, 1), wartosc=Decimal("0"))
+    _wpis_przychodowy(conn, f"{ROK}-01", kwota)
+    for numer in range(1, 13):
+        kpir_zamkniecie.zamknij_miesiac(conn, f"{ROK}-{numer:02d}")
+    zamkniecie_roku.zapisz_remanent_koncowy(conn, rok=ROK, data_spisu=date(ROK, 12, 31), wartosc=Decimal("0"))
+
+
+@pokrywa_mutacje("dodaj_strate")
+def test_dodanie_straty_z_zeznania_zapisuje_wiersz_i_dziennik(klient, konto, zegar, ustawienia, baza_ksiegowa):
+    csrf = zaloguj(klient, zegar)
+    przed = liczba(baza_ksiegowa, "SELECT count(*) FROM dziennik_zdarzen")
+    odp = _straty(klient, csrf, "dodaj", "token-straty-dodaj-0123456789abcdef",
+                  rok_powstania="2025", kwota="100000,00", odliczono_przed="0", uwagi="")
+    assert odp.status_code == 200, odp.text
+    assert "Zapisano stratę" in odp.text
+    wiersz = baza_ksiegowa.execute("SELECT rok_powstania, kwota, pochodzenie FROM strata_z_lat").fetchone()
+    assert tuple(wiersz) == (2025, "100000.00", "reczne")
+    assert liczba(baza_ksiegowa, "SELECT count(*) FROM dziennik_zdarzen") > przed
+
+
+@pokrywa_mutacje("wylicz_strate_z_ksiag")
+def test_wyliczenie_straty_z_ksiag_zapisuje_strate_z_dochodu_ujemnego(
+    klient, konto, zegar, ustawienia, baza_ksiegowa
+):
+    rok_gotowy_do_zamkniecia(baza_ksiegowa)  # wpis kosztowy 100 zł: dochód roku −100 zł
+    csrf = zaloguj(klient, zegar)
+    odp = _straty(klient, csrf, "z-ksiag", "token-straty-zksiag-0123456789abcdef",
+                  rok_powstania=str(ROK), odliczono_przed="0")
+    assert odp.status_code == 200, odp.text
+    wiersz = baza_ksiegowa.execute("SELECT rok_powstania, kwota, pochodzenie FROM strata_z_lat").fetchone()
+    assert tuple(wiersz) == (ROK, "100.00", "ksiegi")
+
+
+@pokrywa_mutacje("odlicz_strate")
+def test_odliczenie_ponad_polowe_odmowa_bez_zapisu_a_w_granicy_zapisuje(
+    klient, konto, zegar, ustawienia, baza_ksiegowa
+):
+    """Strata 100 000 zł z 2025 i dochód 80 000 zł w 2026: najwyżej 50 000 zł."""
+    _rok_z_przychodem(baza_ksiegowa, 80000)
+    csrf = zaloguj(klient, zegar)
+    _straty(klient, csrf, "dodaj", "token-straty-odlicz-dodaj-0123456789abcdef",
+            rok_powstania="2025", kwota="100000,00", odliczono_przed="0", uwagi="")
+    strata_id = baza_ksiegowa.execute("SELECT id FROM strata_z_lat").fetchone()[0]
+
+    zle = _straty(klient, csrf, "odlicz", "token-straty-odlicz-zle-0123456789abcdef",
+                  strata=str(strata_id), kwota="60000,00", jednorazowe="")
+    assert "najwyżej 50000,00 zł" in zle.text
+    assert liczba(baza_ksiegowa, "SELECT count(*) FROM strata_odliczenie") == 0
+
+    dobre = _straty(klient, csrf, "odlicz", "token-straty-odlicz-dobre-0123456789abcdef",
+                    strata=str(strata_id), kwota="50000,00", jednorazowe="")
+    assert dobre.status_code == 200, dobre.text
+    wiersz = baza_ksiegowa.execute("SELECT strata_id, rok, kwota, jednorazowe FROM strata_odliczenie").fetchone()
+    assert tuple(wiersz) == (strata_id, ROK, "50000.00", 0)
+
+
+@pokrywa_mutacje("usun_odliczenie_straty")
+def test_usuniecie_odliczenia_wymaga_pisemnego_potwierdzenia(klient, konto, zegar, ustawienia, baza_ksiegowa):
+    _rok_z_przychodem(baza_ksiegowa, 80000)
+    csrf = zaloguj(klient, zegar)
+    _straty(klient, csrf, "dodaj", "token-straty-usunod-dodaj-0123456789abcdef",
+            rok_powstania="2025", kwota="100000,00", odliczono_przed="0", uwagi="")
+    strata_id = baza_ksiegowa.execute("SELECT id FROM strata_z_lat").fetchone()[0]
+    _straty(klient, csrf, "odlicz", "token-straty-usunod-odlicz-0123456789abcdef",
+            strata=str(strata_id), kwota="50000,00", jednorazowe="")
+    odliczenie_id = baza_ksiegowa.execute("SELECT id FROM strata_odliczenie").fetchone()[0]
+
+    zle = _straty(klient, csrf, "odliczenie-usun", "token-straty-usunod-zle-0123456789abcdef",
+                  odliczenie_id=str(odliczenie_id), potwierdzenie="usuń")
+    assert zle.status_code == 400
+    assert liczba(baza_ksiegowa, "SELECT count(*) FROM strata_odliczenie") == 1
+
+    dobre = _straty(klient, csrf, "odliczenie-usun", "token-straty-usunod-dobre-0123456789abcdef",
+                    odliczenie_id=str(odliczenie_id), potwierdzenie=f"USUŃ ODLICZENIE {odliczenie_id}")
+    assert dobre.status_code == 200, dobre.text
+    assert liczba(baza_ksiegowa, "SELECT count(*) FROM strata_odliczenie") == 0
+
+
+@pokrywa_mutacje("usun_strate")
+def test_usuniecie_straty_z_odliczeniem_odmowa_a_bez_odliczen_usuwa_wiersz(
+    klient, konto, zegar, ustawienia, baza_ksiegowa
+):
+    _rok_z_przychodem(baza_ksiegowa, 80000)
+    csrf = zaloguj(klient, zegar)
+    _straty(klient, csrf, "dodaj", "token-straty-usun-dodaj-0123456789abcdef",
+            rok_powstania="2025", kwota="100000,00", odliczono_przed="0", uwagi="")
+    strata_id = baza_ksiegowa.execute("SELECT id FROM strata_z_lat").fetchone()[0]
+    _straty(klient, csrf, "odlicz", "token-straty-usun-odlicz-0123456789abcdef",
+            strata=str(strata_id), kwota="50000,00", jednorazowe="")
+
+    odmowa = _straty(klient, csrf, "usun", "token-straty-usun-odmowa-0123456789abcdef",
+                     strata_id=str(strata_id), potwierdzenie=f"USUŃ STRATĘ {strata_id}")
+    assert "Usuń je najpierw" in odmowa.text
+    assert liczba(baza_ksiegowa, "SELECT count(*) FROM strata_z_lat") == 1
+
+    odliczenie_id = baza_ksiegowa.execute("SELECT id FROM strata_odliczenie").fetchone()[0]
+    _straty(klient, csrf, "odliczenie-usun", "token-straty-usun-odliczenie-0123456789abcdef",
+            odliczenie_id=str(odliczenie_id), potwierdzenie=f"USUŃ ODLICZENIE {odliczenie_id}")
+    dobre = _straty(klient, csrf, "usun", "token-straty-usun-dobre-0123456789abcdef",
+                    strata_id=str(strata_id), potwierdzenie=f"USUŃ STRATĘ {strata_id}")
+    assert dobre.status_code == 200, dobre.text
+    assert liczba(baza_ksiegowa, "SELECT count(*) FROM strata_z_lat") == 0

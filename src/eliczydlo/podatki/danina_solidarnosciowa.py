@@ -18,8 +18,9 @@ Od daniny za rok 2027 katalog i ust. 2a pochodzą z ustawy
 (Dz.U. 2026 poz. 1585, art. 1 pkt 14 lit. a i b; art. 4 ust. 1 pkt 4: po
 raz pierwszy do daniny z terminem zapłaty 2.05.2028). Do daniny za rok 2026
 obowiązuje ust. 2 z t.j. Dz.U. 2026 poz. 592. Program nie odlicza niczego
-spoza katalogu, więc ust. 2a nie zmienia jego wyniku. Straty i IP Box
-zmieniają podstawę, a program ich nie ma (sekcje niżej).
+spoza katalogu, więc ust. 2a nie zmienia jego wyniku. IP Box zmienia
+podstawę od daniny za 2027, a program go nie prowadzi. Straty z art. 9 program
+odlicza w PIT i uwzględnia w daninie zgodnie z sekcją niżej.
 
 ## Zakres: odliczenia od dochodu (art. 30h ust. 2 pkt 1; od daniny za rok 2027 lit. b i c)
 
@@ -38,13 +39,14 @@ obejmuje składkę tylko z działalności opodatkowanej liniowo. Mówi o tym
 
 ## Zakres: straty (art. 9), IP Box i ust. 2a
 
-Od daniny za rok 2027 straty z art. 9 pomniejszają podstawę wprost
-(art. 30h ust. 2 pkt 1 lit. a i pkt 2 w brzmieniu z Dz.U. 2026 poz.
-1585). Ust. 2a zamyka katalog pomniejszeń: poza wymienionymi w ust. 2 nie
-pomniejsza się niczego. Program nie ma ewidencji strat z lat ubiegłych, także dla
-PIT-36 i PIT-36L, więc straty nie pomniejszają podstawy w żadnym roku. Za
-rok 2026 dawne brzmienie ust. 2 strat nie wymienia; program nie rozstrzyga,
-czy odliczać je w tym roku.
+Za rok 2026 strata z art. 9 NIE pomniejsza podstawy daniny: art. 30h ust. 2 w
+brzmieniu z Dz.U. 2026 poz. 592 wymienia tylko składki i kwoty z art. 30f ust. 5.
+Program liczy więc podstawę PRZED odliczeniem straty
+(`podstawa_przed_strata` w PIT-36 i PIT-36L). Od daniny za rok 2027 strata
+pomniejsza podstawę (art. 30h ust. 2 pkt 1 lit. a w brzmieniu z Dz.U. 2026
+poz. 1585, po raz pierwszy do daniny z terminem zapłaty 2.05.2028); wtedy
+podstawą jest `podstawa_opodatkowania` z PIT. Ust. 2a zamyka katalog
+pomniejszeń: poza wymienionymi w ust. 2 nie pomniejsza się niczego.
 
 IP Box (art. 30ca ust. 3) wchodzi do podstawy od daniny za rok 2027.
 Program nie prowadzi IP Box, więc ten dochód jest w obliczeniu nieobecny.
@@ -112,10 +114,10 @@ class DaninaSolidarnosciowa:
     #: Forma jednolita całego roku, tak jak rozstrzygnięta przez
     #: `pit36_roczny.formy_wystepujace_w_roku` — 'skala' albo 'liniowy'.
     forma: str
-    #: `podstawa_opodatkowania` z `DaneRoczneP36`/`DaneRoczneP36L` tej
-    #: formy — patrz "Rok o mieszanej formie" w docstringu modułu dla
-    #: uzasadnienia, dlaczego to dziś jest CAŁA suma kategorii, które program
-    #: prowadzi (skala i liniowy),
+    #: Podstawa z `DaneRoczneP36`/`DaneRoczneP36L` tej formy: przed odliczeniem
+    #: straty za rok 2026, po odliczeniu od 2027 (`_podstawa_daniny`). Forma —
+    #: patrz "Rok o mieszanej formie" w docstringu modułu dla uzasadnienia, dlaczego
+    #: to dziś jest CAŁA suma kategorii, które program prowadzi (skala i liniowy),
     #: nie jeden z dwóch składników.
     podstawa_zrodlowa: Decimal
     prog: Decimal
@@ -132,6 +134,25 @@ class DaninaSolidarnosciowa:
         `formatuj_wydruk`, który mówi to wprost, z progiem i podstawą,
         zamiast pokazać samo „0,00 zł" nie do odróżnienia od błędu."""
         return self.danina_nalezna > 0
+
+
+#: Pierwszy rok, od którego strata z art. 9 pomniejsza podstawę daniny: Dz.U. 2026
+#: poz. 1585, art. 1 pkt 14 lit. a (nowe brzmienie art. 30h ust. 2 z pkt 1 lit. a) w
+#: zw. z art. 4 ust. 1 pkt 4 — stosuje się po raz pierwszy do daniny z terminem zapłaty
+#: 2 maja 2028 r., czyli do daniny za 2027. Za rok 2026 strata nie pomniejsza podstawy.
+ROK_PIERWSZEJ_DANINY_ZE_STRATA = 2027
+
+
+def _podstawa_daniny(
+    pit: pit36_roczny.DaneRoczneP36 | pit36l_roczny.DaneRoczneP36L, rok: int
+) -> Decimal:
+    """Podstawa daniny z rocznego rozliczenia. Za rok przed
+    `ROK_PIERWSZEJ_DANINY_ZE_STRATA` to dochód PRZED odliczeniem straty z
+    art. 9 (art. 30h ust. 2 w brzmieniu z Dz.U. 2026 poz. 592 nie wymienia
+    straty). Od tego roku to podstawa PO odliczeniu straty."""
+    if rok < ROK_PIERWSZEJ_DANINY_ZE_STRATA:
+        return pit.podstawa_przed_strata
+    return pit.podstawa_opodatkowania
 
 
 def wylicz(conn: sqlite3.Connection, rok: int) -> DaninaSolidarnosciowa:
@@ -159,12 +180,13 @@ def wylicz(conn: sqlite3.Connection, rok: int) -> DaninaSolidarnosciowa:
     kpir_zamkniecie_roku.waliduj_kompletnosc_roku(conn, rok)
 
     formy = pit36_roczny.formy_wystepujace_w_roku(conn, rok)
+    pit: pit36_roczny.DaneRoczneP36 | pit36l_roczny.DaneRoczneP36L
     if formy == {"skala"}:
         forma = "skala"
-        podstawa_zrodlowa = pit36_roczny.wylicz(conn, rok).podstawa_opodatkowania
+        pit = pit36_roczny.wylicz(conn, rok)
     elif formy == {"liniowy"}:
         forma = "liniowy"
-        podstawa_zrodlowa = pit36l_roczny.wylicz(conn, rok).podstawa_opodatkowania
+        pit = pit36l_roczny.wylicz(conn, rok)
     else:
         raise PodatkiError(
             f"Rok {rok} obejmuje formę/formy opodatkowania {sorted(formy)!r} — "
@@ -174,6 +196,8 @@ def wylicz(conn: sqlite3.Connection, rok: int) -> DaninaSolidarnosciowa:
             "sekcja \"Rok o mieszanej formie\" — to samo ograniczenie co "
             "`pit36_roczny`/`pit36l_roczny`/`skladka_roczna`, nie nowe).", kod="podatki.rok_o_formie_niejednolitej"
         )
+
+    podstawa_zrodlowa = _podstawa_daniny(pit, rok)
 
     # Dzień odczytu progu/stawki — 1 grudnia `rok`, TEN SAM dzień, na
     # który `pit36_roczny.wylicz`/`pit36l_roczny.wylicz` czytają progi
@@ -224,6 +248,19 @@ def formatuj_wydruk(dane: DaninaSolidarnosciowa) -> str:
     — wydruk mówi to WPROST, z progiem i policzoną podstawą, zamiast
     ciszy nie do odróżnienia od błędu wyliczenia."""
     forma_nazwa = "skala podatkowa" if dane.forma == "skala" else "podatek liniowy"
+    if dane.rok < ROK_PIERWSZEJ_DANINY_ZE_STRATA:
+        opis_podstawy = "przed odliczeniem straty z art. 9"
+        zdanie_o_stracie = (
+            f"Straty z art. 9 za rok {dane.rok} NIE pomniejszają podstawy daniny (art. 30h ust. 2 "
+            "w brzmieniu z Dz.U. 2026 poz. 592 ich nie wymienia). Podstawa jest więc PRZED odliczeniem "
+            "straty, nawet gdy PIT-36 albo PIT-36L odlicza stratę z lat ubiegłych."
+        )
+    else:
+        opis_podstawy = "po odliczeniu straty z art. 9"
+        zdanie_o_stracie = (
+            "Straty z art. 9 odliczone w roku pomniejszają podstawę daniny (art. 30h ust. 2 pkt 1 lit. a "
+            "w brzmieniu z Dz.U. 2026 poz. 1585). Program odlicza je z tej samej podstawy co PIT."
+        )
 
     if not dane.czy_nalezna:
         werdykt = (
@@ -256,7 +293,7 @@ DSF-1 do urzędu — poniższe dane służą do ręcznego przepisania.
 | Pozycja | Kwota |
 |---|---|
 | Forma opodatkowania roku | {forma_nazwa} |
-| Podstawa obliczenia (= `podstawa_opodatkowania` z rozliczenia rocznego {"PIT-36" if dane.forma == "skala" else "PIT-36L"}) | {dane.podstawa_zrodlowa} zł |
+| Podstawa obliczenia (z rozliczenia rocznego {"PIT-36" if dane.forma == "skala" else "PIT-36L"}, {opis_podstawy}) | {dane.podstawa_zrodlowa} zł |
 | Próg (art. 30h ust. 2) | {dane.prog} zł |
 | Nadwyżka ponad próg | {dane.nadwyzka} zł |
 | Stawka (art. 30h ust. 1) | {dane.stawka * 100}% |
@@ -272,11 +309,7 @@ program NIE ujmuje poniższego:
   kontrolowanej (art. 30f) i, od daniny za rok 2027, z IP Box
   (art. 30ca ust. 3). Program nie prowadzi ewidencji tych dochodów. Kwota jest przez to
   ZANIŻONA, jeżeli podatnik takie dochody miał.
-- Straty z art. 9. Od daniny za rok 2027 pomniejszają podstawę (art. 30h ust.
-  2 pkt 1 lit. a i pkt 2 w brzmieniu z Dz.U. 2026 poz. 1585). Program nie ma
-  ewidencji strat, więc za rok 2027 kwota jest ZAWYŻONA o pomniejszenie, którego
-  nie zna. Za rok 2026 dawne brzmienie ust. 2 strat nie wymienia; program nie
-  ewidencjonuje strat i nie rozstrzyga, czy dochód z tego roku jest już po ich odliczeniu.
+- {zdanie_o_stracie}
 - Składki społeczne z działalności (art. 26 ust. 1 pkt 2 i 2a). Program
   przyjmuje je jako zero, bo przy zbiegu tytułów z umową o pracę ich nie ma.
   Przy innym tytule ubezpieczenia program odmawia obliczenia i nie podaje kwoty.

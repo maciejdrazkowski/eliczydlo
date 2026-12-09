@@ -55,7 +55,7 @@ from datetime import date
 from decimal import Decimal
 
 from eliczydlo.kpir import zamkniecie_roku as kpir_zamkniecie_roku
-from eliczydlo.podatki import deklaracja, obliczenia, rejestr_regul, stawki
+from eliczydlo.podatki import deklaracja, obliczenia, rejestr_regul, stawki, straty
 
 
 @dataclass(frozen=True)
@@ -67,12 +67,16 @@ class DaneRoczneP36:
     remanent_koncowy: Decimal
     korekta_remanentowa: Decimal
     dochod_roczny: Decimal
-    #: Podstawa opodatkowania = dochód roczny, zaokrąglony do pełnych
-    # złotych. BEZ odliczenia składki
-    #: zdrowotnej — na skali, od 2022 r., składka zdrowotna nie
-    #: pomniejsza podstawy (patrz docstring modułu, punkt 1). Pole nadal
-    #: nazwane tak samo jak w `DaneRoczneP36L`, żeby GUI mogło czytać obie
-    #: struktury tym samym kluczem, gdyby kiedyś chciało.
+    #: Dochód roczny zaokrąglony do pełnych złotych, PRZED odliczeniem straty
+    #: z lat ubiegłych. To podstawa daniny solidarnościowej za rok 2026: art. 30h
+    #: ust. 2 w brzmieniu z Dz.U. 2026 poz. 592 nie wymienia straty z art. 9.
+    podstawa_przed_strata: Decimal
+    #: Strata z lat ubiegłych odliczona w tym roku (art. 9 ust. 3), 0.00 gdy brak.
+    strata_odliczona: Decimal
+    #: Podstawa opodatkowania = dochód roczny po odliczeniu straty, zaokrąglony
+    #: do pełnych złotych. BEZ odliczenia składki zdrowotnej — na skali, od
+    #: 2022 r., składka zdrowotna nie pomniejsza podstawy (patrz docstring
+    #: modułu, punkt 1). Pole nazwane tak samo jak w `DaneRoczneP36L`.
     podstawa_opodatkowania: Decimal
     podatek_nalezny_roczny: Decimal
     #: Zaliczki NALEŻNE za rok, narastająco z księgi (wg wzoru skali —
@@ -185,7 +189,12 @@ def wylicz(conn: sqlite3.Connection, rok: int) -> DaneRoczneP36:
     # do pełnych złotych") — ten sam moment zaokrąglenia co w
     # `pit36l_roczny.wylicz`. BEZ odliczenia składki zdrowotnej (punkt 1
     # docstringu modułu — Polski Ład, od 2022 r., dotyczy skali).
-    podstawa_opodatkowania = obliczenia.podstawa_skali(dochod_roczny)
+    # Strata z lat ubiegłych obniża dochód roku ze źródła (art. 9 ust. 3). Kwota
+    # już jest sprawdzona przez `straty.odliczone_w_roku`: w całości wobec ksiąg
+    # i limitów, a suma nie przekracza dochodu roku.
+    strata_odliczona = straty.odliczone_w_roku(conn, rok)
+    podstawa_przed_strata = obliczenia.podstawa_skali(dochod_roczny)
+    podstawa_opodatkowania = obliczenia.podstawa_skali(dochod_roczny - strata_odliczona)
     # Ta sama funkcja, którą `wylicz_narastajaco` woła dla zaliczki
     # miesiąc po miesiącu — tu wywołana RAZ, na podstawie już
     # skorygowanej remanentowo, zamiast na dochodzie narastająco
@@ -212,6 +221,8 @@ def wylicz(conn: sqlite3.Connection, rok: int) -> DaneRoczneP36:
         remanent_koncowy=remanent_koncowy,
         korekta_remanentowa=korekta_remanentowa,
         dochod_roczny=dochod_roczny,
+        podstawa_przed_strata=podstawa_przed_strata,
+        strata_odliczona=strata_odliczona,
         podstawa_opodatkowania=podstawa_opodatkowania,
         podatek_nalezny_roczny=podatek_nalezny_roczny,
         zaliczki_nalezne_rocznie=zaliczki_nalezne_rocznie,
@@ -227,6 +238,9 @@ def formatuj_wydruk(dane: DaneRoczneP36) -> str:
     Formatowanie osobno od wyliczenia, zgodnie z tą samą zasadą."""
     kierunek = "DOPŁATA do urzędu" if dane.kwota_do_doplaty >= 0 else "NADPŁATA (zwrot)"
     kwota_kierunku = abs(dane.kwota_do_doplaty)
+    zdanie_o_zaliczkach = (
+        straty.ZASTRZEZENIE_ZALICZKI_PRZY_STRACIE + "\n\n" if dane.strata_odliczona != 0 else ""
+    )
 
     return f"""# Dane do PIT-36 + PIT/B za rok {dane.rok}
 
@@ -253,6 +267,8 @@ odliczenie składki zdrowotnej dotyczy wyłącznie podatku liniowego (art.
 
 | Pozycja | Kwota |
 |---|---|
+| Podstawa przed odliczeniem straty (zaokrąglona do pełnych zł) | {dane.podstawa_przed_strata} zł |
+| Strata z lat ubiegłych odliczona (art. 9 ust. 3) | {dane.strata_odliczona} zł |
 | Podstawa opodatkowania (zaokrąglona do pełnych zł) | {dane.podstawa_opodatkowania} zł |
 | **Podatek należny roczny** | **{dane.podatek_nalezny_roczny} zł** |
 | Zaliczki należne za rok (narastająco) | {dane.zaliczki_nalezne_rocznie} zł |
@@ -267,7 +283,7 @@ zapłacone pochodzą z ewidencji wpłat (`podatki wplata`) — program zna
 wyłącznie wpłaty tam wpisane, nie pobiera salda z e-US ani stanu
 mikrorachunku podatkowego.
 
-Zaliczki liczą się PER OKRES, nie kasowo: zaliczka za grudzień, płatna
+{zdanie_o_zaliczkach}Zaliczki liczą się PER OKRES, nie kasowo: zaliczka za grudzień, płatna
 do 20 stycznia, należy do TEGO roku — tak samo jak w rozliczeniu
 liniowca (PIT-36L).
 """

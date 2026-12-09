@@ -19,7 +19,10 @@ def liczba(conn: sqlite3.Connection, sql: str, *parametry: object) -> int:
 
 
 def wpis_kosztowy(conn: sqlite3.Connection, miesiac: str, rok: int = ROK) -> None:
-    """Jeden wpis KPiR (dowód wewnętrzny) w miesiącu `miesiac` (`RRRR-MM`)."""
+    """Jeden wpis KPiR (dowód wewnętrzny) w miesiącu `miesiac` (`RRRR-MM`).
+
+    Kol. 12 = 100 zł, kol. 16 = kol. 14 + kol. 15 = 0 (`kpir.kolumny.waliduj_razem_wydatki`).
+    """
     lp = conn.execute("SELECT COALESCE(MAX(lp), 0) + 1 FROM kpir_wpis WHERE rok = ?", (rok,)).fetchone()[0]
     conn.execute(
         """
@@ -28,7 +31,7 @@ def wpis_kosztowy(conn: sqlite3.Connection, miesiac: str, rok: int = ROK) -> Non
             kol9_wartosc_sprzedanych_towarow, kol10_pozostale_przychody, kol11_razem_przychod,
             kol12_zakup_towarow, kol13_koszty_uboczne_zakupu, kol14_wynagrodzenia, kol15_pozostale_wydatki,
             kol16_razem_wydatki, kol17_wolna, kol18_koszty_br, kol19_uwagi, zrodlo_typ, miesiac_zamkniety
-        ) VALUES (?, ?, ?, ?, 'RECZNY/1', 'Dostawca', 'ul. Testowa 1', 'wpis testowy', 0, 0, 0, 100, 0, 0, 0, 100,
+        ) VALUES (?, ?, ?, ?, 'RECZNY/1', 'Dostawca', 'ul. Testowa 1', 'wpis testowy', 0, 0, 0, 100, 0, 0, 0, 0,
                   0, 0, '', 'dowod_wewnetrzny', 0)
         """,
         (rok, lp, miesiac, f"{miesiac}-15"),

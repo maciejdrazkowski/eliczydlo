@@ -49,4 +49,80 @@
   {{ formularz_wgrywania("/rozliczenie-roczne/zalacznik", token_zalacznika, "plik", akceptuj, limit_tekst, "Dodaj załącznik", [("rok", rok)]) }}
   {% endif %}
 </section>
+
+<section aria-labelledby="naglowek-straty">
+  <div class="karta-naglowek"><h2 id="naglowek-straty">Straty z lat ubiegłych (art. 9 ust. 3)</h2></div>
+  {{ komunikat("uwaga", "Strata obniża dochód tego źródła w kolejnych pięciu latach: w każdym roku najwyżej 50% straty, albo jednorazowo do 5 000 000 zł (wtedy 50% dotyczy pozostałych lat). Stratę wpisuje się z zeznania albo wylicza z zamkniętych ksiąg; program nie zgaduje.") }}
+  {% if straty.wiersze %}
+  <table>
+    <thead><tr><th>Rok powstania</th><th>Strata</th><th>Skąd</th><th>Odliczono przed programem</th><th>Pozostało</th><th>Najwyżej za {{ rok }} (do 50%)</th><th>Najwyżej za {{ rok }} (jednorazowo)</th><th>Odliczenia</th><th></th></tr></thead>
+    <tbody>
+    {% for w in straty.wiersze %}
+      <tr>
+        <td>{{ w.rok }}</td><td>{{ w.kwota }}</td><td>{{ w.skad }}</td><td>{{ w.przed }}</td><td>{{ w.pozostalo }}</td>
+        <td>{{ w.maks_udzial }}</td><td>{{ w.maks_jednorazowo }}</td>
+        <td>
+          {% for o in w.odliczenia %}
+          <form method="post" action="/rozliczenie-roczne/straty/odliczenie-usun">
+            <span>{{ o.tekst }}</span>
+            <input type="hidden" name="csrf" value="{{ csrf }}">
+            <input type="hidden" name="token_operacji" value="{{ o.token }}">
+            <input type="hidden" name="rok" value="{{ rok }}">
+            <input type="hidden" name="odliczenie_id" value="{{ o.id }}">
+            <label>Aby usunąć, wpisz: <code>USUŃ ODLICZENIE {{ o.id }}</code> <input name="potwierdzenie" required autocomplete="off"></label>
+            <button type="submit">Usuń odliczenie</button>
+          </form>
+          {% else %}—{% endfor %}
+        </td>
+        <td>
+          <form method="post" action="/rozliczenie-roczne/straty/usun">
+            <input type="hidden" name="csrf" value="{{ csrf }}">
+            <input type="hidden" name="token_operacji" value="{{ w.token_usun }}">
+            <input type="hidden" name="rok" value="{{ rok }}">
+            <input type="hidden" name="strata_id" value="{{ w.id }}">
+            <label>Aby usunąć, wpisz: <code>USUŃ STRATĘ {{ w.id }}</code> <input name="potwierdzenie" required autocomplete="off"></label>
+            <button type="submit">Usuń stratę</button>
+          </form>
+        </td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  {% else %}
+  <p>Brak strat w ewidencji.</p>
+  {% endif %}
+
+  <h3>Dodaj stratę z zeznania</h3>
+  <form method="post" action="/rozliczenie-roczne/straty/dodaj">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <input type="hidden" name="token_operacji" value="{{ straty.token_dodaj }}">
+    <input type="hidden" name="rok" value="{{ rok }}">
+    <label>Rok powstania straty <input name="rok_powstania" required inputmode="numeric"></label>
+    <label>Strata (zł) <input name="kwota" required inputmode="decimal"></label>
+    <label>Odliczono przed programem (zł; wpisz 0, gdy nic) <input name="odliczono_przed" required inputmode="decimal"></label>
+    <label>Uwagi <input name="uwagi"></label>
+    <button type="submit">Zapisz stratę</button>
+  </form>
+
+  <h3>Wylicz stratę z zamkniętych ksiąg</h3>
+  <form method="post" action="/rozliczenie-roczne/straty/z-ksiag">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <input type="hidden" name="token_operacji" value="{{ straty.token_z_ksiag }}">
+    <input type="hidden" name="rok" value="{{ rok }}">
+    <label>Rok powstania straty <input name="rok_powstania" required inputmode="numeric"></label>
+    <label>Odliczono przed programem (zł; wpisz 0, gdy nic) <input name="odliczono_przed" required inputmode="decimal"></label>
+    <button type="submit">Wylicz z ksiąg</button>
+  </form>
+
+  <h3>Odlicz stratę za {{ rok }}</h3>
+  <form method="post" action="/rozliczenie-roczne/straty/odlicz">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <input type="hidden" name="token_operacji" value="{{ straty.token_odlicz }}">
+    <input type="hidden" name="rok" value="{{ rok }}">
+    <label>Numer straty (z tabeli) <input name="strata" required inputmode="numeric"></label>
+    <label>Kwota odliczenia (zł) <input name="kwota" required inputmode="decimal"></label>
+    <label><input type="checkbox" name="jednorazowe" value="1"> jednorazowo do 5 000 000 zł (art. 9 ust. 3 pkt 2)</label>
+    <button type="submit">Odlicz</button>
+  </form>
+</section>
 {% endblock %}

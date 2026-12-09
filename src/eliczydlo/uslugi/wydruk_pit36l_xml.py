@@ -38,6 +38,8 @@ def wydruk_kontrolny(wynik: ZeznaniePit36LXml) -> str:
         "| Poz. | Opis | Kwota |",
         "|---|---|---|",
     ]
+    for tekst in wynik.pozycje.tekstowe:
+        linie.append(f"| {tekst.poz} | {tekst.tekst} | — |")
     for poz in wynik.pozycje.zeznanie:
         linie.append(f"| {poz.poz} | {poz.opis} | {formatuj_kwote(poz.kwota)} zł |")
     for poz in wynik.pozycje.pitb:

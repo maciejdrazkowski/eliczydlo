@@ -60,3 +60,35 @@ def test_opis_odmowy_dodaje_wstep_wedlug_klasy_wyjatku_a_nie_jej_nazwy():
     assert opis_odmowy(RokNiekompletnyBlad("brak 03", kod="kpir.rok_niekompletny")).startswith("Rok nie jest jeszcze kompletny. ")
     assert opis_odmowy(RuntimeError("Miesiąc zamknięty")) == "Miesiąc zamknięty."
     assert opis_odmowy(KpirError("brak 03")) == "brak 03."
+
+
+def test_widok_pit36l_pokazuje_strate_i_podstawe_przed_odliczeniem():
+    # Strata 50 000 zł z lat ubiegłych odliczona od dochodu 80 000 zł: widok pokazuje
+    # podstawę przed odliczeniem (80 000 zł) obok podstawy po odliczeniu (30 000 zł),
+    # a wiersz straty jest w tym samym formacie co reszta liczb.
+    from eliczydlo.podatki.pit36l_roczny import DaneRoczneP36L
+    from eliczydlo.web.trasy.podatki import _widok_pit36l
+
+    dane = DaneRoczneP36L(
+        rok=2026,
+        przychod_roczny=Decimal("80000.00"),
+        koszty_roczne=Decimal("0.00"),
+        remanent_poczatkowy=Decimal("0"),
+        remanent_koncowy=Decimal("0"),
+        korekta_remanentowa=Decimal("0"),
+        dochod_roczny=Decimal("80000.00"),
+        skladka_zdrowotna_roczna=Decimal("0.00"),
+        skladka_zdrowotna_zaplacona_w_roku=Decimal("0.00"),
+        odliczenie_skladki_zdrowotnej=Decimal("0.00"),
+        podstawa_przed_strata=Decimal("80000"),
+        strata_odliczona=Decimal("50000.00"),
+        podstawa_opodatkowania=Decimal("30000"),
+        podatek_nalezny_roczny=Decimal("5700"),
+        zaliczki_nalezne_rocznie=Decimal("5700"),
+        zaliczki_zaplacone_rocznie=Decimal("0"),
+        kwota_do_doplaty=Decimal("5700"),
+    )
+    pary = dict(_widok_pit36l(dane)["pary"])
+    assert pary["Podstawa przed odliczeniem straty"] == kwota(Decimal("80000"))
+    assert pary["Strata z lat ubiegłych odliczona"] == kwota(Decimal("50000"))
+    assert pary["Podstawa opodatkowania"] == kwota(Decimal("30000"))

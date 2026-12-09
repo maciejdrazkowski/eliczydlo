@@ -211,6 +211,8 @@ def _widok_pit36l(dane: Any) -> dict[str, Any]:
             ("Korekta remanentowa", kwota(dane.korekta_remanentowa)),
             ("Dochód roczny", kwota(dane.dochod_roczny)),
             ("Składka zdrowotna roczna", kwota(dane.skladka_zdrowotna_roczna)),
+            ("Podstawa przed odliczeniem straty", kwota(dane.podstawa_przed_strata)),
+            ("Strata z lat ubiegłych odliczona", kwota(dane.strata_odliczona)),
             ("Podstawa opodatkowania", kwota(dane.podstawa_opodatkowania)),
             ("Podatek należny roczny", kwota(dane.podatek_nalezny_roczny)),
             ("Zaliczki należne rocznie", kwota(dane.zaliczki_nalezne_rocznie)),

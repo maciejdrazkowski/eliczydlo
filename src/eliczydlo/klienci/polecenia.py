@@ -61,6 +61,8 @@ if TYPE_CHECKING:
 
     import httpx
 
+    from eliczydlo.uslugi.straty import WierszStraty
+
     from eliczydlo.ksiegi.model import OkresObrotowy
     from eliczydlo.ksiegi.sprawozdanie import (
         WierszSprawozdania as WierszSprawozdaniaDomeny,
@@ -206,6 +208,7 @@ from eliczydlo.uslugi import import_historii as uslugi_import_historii
 from eliczydlo.uslugi import monitoring as uslugi_monitoring
 from eliczydlo.uslugi import ryczalt as uslugi_ryczalt
 from eliczydlo.uslugi import skrzynka as uslugi_skrzynka
+from eliczydlo.uslugi import straty as uslugi_straty
 from eliczydlo.uslugi.ustawienia import DaneFirmy, WynikZapisu, ZmianaUstawienia
 
 
@@ -4165,6 +4168,96 @@ def ostrzezenie_zmiany_srodowiska_ksef(stare: str, nowe: str) -> str | None:
     """Zdanie o skutku przełączenia środowiska KSeF (`None`, gdy nic się
     nie zmienia) — jedno źródło dla okna, wiersza poleceń i strony."""
     return uslugi_ustawienia.ostrzezenie_zmiany_srodowiska(stare, nowe)
+
+
+# --- Straty z lat ubiegłych (art. 9 ust. 3 PIT) ---
+#
+# Okno i strona wołają te same funkcje co CLI `straty` (reguła 4 AGENTS.md).
+# Każda funkcja to przełożenie argumentów na `uslugi.straty`; limity, okres i
+# sumę sprawdza `podatki.straty`, nie adapter.
+
+
+def pobierz_straty_na_rok(
+    cfg: Konfiguracja, conn: sqlite3.Connection, *, rok: int, kontekst: Kontekst
+) -> tuple[WierszStraty, ...]:
+    """Ewidencja dla okna i strony: straty z odliczeniami i najwyższymi kwotami za `rok`."""
+    return uslugi_straty.wiersze_roku(cfg, conn, rok)
+
+
+def dodaj_strate(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    rok_powstania: int,
+    kwota: str | None,
+    odliczono_przed: str | None,
+    uwagi: str | None,
+    kontekst: Kontekst,
+) -> int:
+    """Strata przepisana z zeznania: ta sama funkcja co `straty dodaj`."""
+    return uslugi_straty.dodaj_strate(
+        cfg,
+        conn,
+        kontekst=kontekst,
+        rok_powstania=rok_powstania,
+        kwota_tekst=kwota,
+        odliczono_przed_tekst=odliczono_przed,
+        uwagi=uwagi,
+    )
+
+
+def wylicz_strate_z_ksiag(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    rok_powstania: int,
+    odliczono_przed: str | None,
+    kontekst: Kontekst,
+) -> int:
+    """Strata wyliczona z zamkniętych ksiąg roku: ta sama funkcja co `straty z-ksiag`."""
+    return uslugi_straty.wylicz_z_ksiag(
+        cfg,
+        conn,
+        kontekst=kontekst,
+        rok_powstania=rok_powstania,
+        odliczono_przed_tekst=odliczono_przed,
+    )
+
+
+def odlicz_strate(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    strata_id: int,
+    rok: int,
+    kwota: str | None,
+    jednorazowe: bool,
+    kontekst: Kontekst,
+) -> int:
+    """Odliczenie straty za `rok`: ta sama funkcja co `straty odlicz`."""
+    return uslugi_straty.odlicz(
+        cfg,
+        conn,
+        kontekst=kontekst,
+        strata_id=strata_id,
+        rok=rok,
+        kwota_tekst=kwota,
+        jednorazowe=jednorazowe,
+    )
+
+
+def usun_odliczenie_straty(
+    cfg: Konfiguracja, conn: sqlite3.Connection, *, odliczenie_id: int, kontekst: Kontekst
+) -> None:
+    """Usunięcie błędnie wpisanego odliczenia: ta sama funkcja co `straty usun-odliczenie`."""
+    uslugi_straty.usun_odliczenie(cfg, conn, kontekst=kontekst, odliczenie_id=odliczenie_id)
+
+
+def usun_strate(
+    cfg: Konfiguracja, conn: sqlite3.Connection, *, strata_id: int, kontekst: Kontekst
+) -> None:
+    """Usunięcie straty bez odliczeń: ta sama funkcja co `straty usun`."""
+    uslugi_straty.usun_strate(cfg, conn, kontekst=kontekst, strata_id=strata_id)
 
 
 # --- XML PIT-36L ---

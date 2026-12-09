@@ -49,11 +49,12 @@ from hashlib import sha256
 #: mało, żeby o zakresie wyrokować — trzeba sprawdzić realnych wołających.
 #:
 #: `ROCZNY` obejmuje daninę solidarnościową: to rozliczenie z art. 30h
-#: liczone od PODSTAWY ROCZNEJ (`podatki/danina_solidarnosciowa.py`) oraz
-#: progi i procenty składki zdrowotnej ryczałtu (art. 81 ust. 2e-2f). Do
-#: nich żaden miesięczny moduł (`obliczenia.py`, `deklaracja.py`,
-#: `uslugi/rozliczenie.py`) się nie odwołuje; gdy któryś zacznie, zakres
-#: trzeba przenieść, bo zmieni to stempel miesiąca.
+#: liczone od PODSTAWY ROCZNEJ (`podatki/danina_solidarnosciowa.py`), progi
+#: i procenty składki zdrowotnej ryczałtu (art. 81 ust. 2e-2f) oraz ewidencję
+#: strat z lat ubiegłych (art. 9 ust. 3, `podatki/straty.py`). Do nich żaden
+#: miesięczny moduł (`obliczenia.py`, `deklaracja.py`, `uslugi/rozliczenie.py`)
+#: się nie odwołuje; gdy któryś zacznie, zakres trzeba przenieść, bo zmieni
+#: to stempel miesiąca.
 # `CIT` — reguła toru podatku dochodowego od osób prawnych (
 # i macierzy). Trzeci zakres, a nie `MIESIECZNY`, i to
 #: jest rozstrzygnięcie, nie porządkowanie: `wersja_regul` odpowiada
@@ -160,6 +161,13 @@ PIT_SKALA_KWOTA_ZMNIEJSZAJACA_ROCZNA = "pit_skala_kwota_zmniejszajaca_roczna"
 #: niezależne liczby, które ustawa mogłaby kiedyś zmienić osobno.
 PIT_DANINA_SOLIDARNOSCIOWA_PROG = "pit_danina_solidarnosciowa_prog"
 PIT_DANINA_SOLIDARNOSCIOWA_STAWKA = "pit_danina_solidarnosciowa_stawka"
+#: Ewidencja strat z lat ubiegłych — art. 9 ust. 3 ustawy o PIT. Trzy klucze,
+#: bo udział w roku, limit jednorazowego odliczenia i liczba lat to trzy
+#: niezależne liczby tego samego ustępu. Zakres ROCZNY: liczą je wyłącznie
+#: rozliczenia roczne (PIT-36, PIT-36L), nie zaliczki miesięczne.
+PIT_STRATA_UDZIAL_ROCZNY = "pit_strata_udzial_roczny"
+PIT_STRATA_LIMIT_JEDNORAZOWY = "pit_strata_limit_jednorazowy"
+PIT_STRATA_LATA = "pit_strata_lata"
 # CIT klasyczny (decyzja budujemy CIT
 #: klasyczny, estońskiego nie). Dwie stawki, dwa klucze — to są dwie
 #: niezależne liczby z dwóch punktów tego samego ustępu i ustawa
@@ -850,6 +858,49 @@ REGULY: tuple[Regula, ...] = (
         zakres=ZAKRES_ROCZNY,
     ),
     Regula(
+        klucz=PIT_STRATA_UDZIAL_ROCZNY,
+        wartosc=Decimal("0.5"),
+        obowiazuje_od=date(2026, 1, 1),
+        obowiazuje_do=None,
+        zrodlo=(
+            "art. 9 ust. 3 pkt 1 i 2 ustawy o PIT (t.j. Dz.U. 2026 poz. 592): "
+            "kwota obniżenia w którymkolwiek roku nie może przekroczyć 50% "
+            "wysokości straty; w pkt 2 ten limit dotyczy pozostałych lat po roku "
+            "jednorazowego odliczenia. Data od 1.01.2026 to pierwszy rok, dla "
+            "którego tekst sprawdzono; wcześniejsze lata nie są w programie. "
+            "Nowele 2026 r. przejrzane pod kątem art. 9 ust. 3 (Dz.U. poz. 779, 846, 1079, "
+            "1098, 1123, 1287, 1347, 1354, 1371, 1585) tego ustępu nie zmieniają; "
+            "nowela Dz.U. 2026 poz. 1585 tego ustępu nie zmienia (przywołuje go w art. 30h). Sprawdzone 07.12.2026"
+        ),
+        zakres=ZAKRES_ROCZNY,
+    ),
+    Regula(
+        klucz=PIT_STRATA_LIMIT_JEDNORAZOWY,
+        wartosc=Decimal("5000000"),
+        obowiazuje_od=date(2026, 1, 1),
+        obowiazuje_do=None,
+        zrodlo=(
+            "art. 9 ust. 3 pkt 2 ustawy o PIT (t.j. Dz.U. 2026 poz. 592): "
+            "jednorazowe obniżenie dochodu o kwotę nieprzekraczającą 5 000 000 zł "
+            "w jednym z pięciu lat. Zakres dat jak przy PIT_STRATA_UDZIAL_ROCZNY. "
+            "Sprawdzone 07.12.2026"
+        ),
+        zakres=ZAKRES_ROCZNY,
+    ),
+    Regula(
+        klucz=PIT_STRATA_LATA,
+        wartosc=Decimal("5"),
+        obowiazuje_od=date(2026, 1, 1),
+        obowiazuje_do=None,
+        zrodlo=(
+            "art. 9 ust. 3 pkt 1 i 2 ustawy o PIT (t.j. Dz.U. 2026 poz. 592): "
+            "odliczenie w najbliższych kolejno po sobie następujących pięciu latach "
+            "podatkowych po roku powstania straty. Zakres dat jak przy "
+            "PIT_STRATA_UDZIAL_ROCZNY. Sprawdzone 07.12.2026"
+        ),
+        zakres=ZAKRES_ROCZNY,
+    ),
+    Regula(
         klucz=CIT_STAWKA_PODSTAWOWA,
         wartosc=Decimal("0.19"),
         obowiazuje_od=date(2004, 1, 1),
@@ -1229,6 +1280,9 @@ GDZIE_SZUKAC: dict[str, str] = {
     ),
     PIT_DANINA_SOLIDARNOSCIOWA_PROG: "art. 30h ust. 2 ustawy o PIT",
     PIT_DANINA_SOLIDARNOSCIOWA_STAWKA: "art. 30h ust. 1 ustawy o PIT",
+    PIT_STRATA_UDZIAL_ROCZNY: "art. 9 ust. 3 pkt 1 i 2 ustawy o PIT (udział 50% straty w roku)",
+    PIT_STRATA_LIMIT_JEDNORAZOWY: "art. 9 ust. 3 pkt 2 ustawy o PIT (limit jednorazowego odliczenia)",
+    PIT_STRATA_LATA: "art. 9 ust. 3 pkt 1 i 2 ustawy o PIT (liczba lat odliczenia straty)",
     CIT_STAWKA_PODSTAWOWA: "art. 19 ust. 1 ustawy o CIT",
     MINIMALNE_WYNAGRODZENIE: (
         "rozporządzenie Rady Ministrów o minimalnym wynagrodzeniu na dany "

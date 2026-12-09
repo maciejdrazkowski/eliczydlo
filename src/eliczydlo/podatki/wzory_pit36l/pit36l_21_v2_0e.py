@@ -18,4 +18,5 @@ WZOR = WzorPit36L(
     pitb_wariant="23",
     pitb_wersja_schemy="1-0E",
     zrodlo="http://crd.gov.pl/wzor/2026/09/17/14379/",
+    pozycje_straty_zweryfikowane=True,
 )
