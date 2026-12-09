@@ -1819,9 +1819,15 @@ def _pozycje_naliczonego_przed_utrata(
     cfg: Konfiguracja, conn: sqlite3.Connection, rok: int
 ) -> tuple[PozycjaSkrzynki, ...]:
     """Zakupy z prawem do odliczenia, których VAT przypada na okres przed dniem utraty
-    zwolnienia. Nie wchodzą do P_48 ani do JPK (ta sama funkcja co P_48), więc
-    decyzja o ich odliczeniu należy do właściciela. Jedna pozycja na miesiąc."""
-    wiersze = uslugi_zwolnienie_vat.naliczony_przed_utrata(cfg, conn, rok)
+    zwolnienia i nie mają jeszcze decyzji właściciela. Nie wchodzą do P_48 ani do JPK
+    (ta sama funkcja co P_48), więc decyzja o ich odliczeniu należy do właściciela.
+    Zakup z decyzją zniknie z tej listy: jego VAT wszedł już do P_48 miesiąca utraty.
+    Jedna pozycja na miesiąc."""
+    wiersze = [
+        w
+        for w in uslugi_zwolnienie_vat.naliczony_przed_utrata(cfg, conn, rok)
+        if w.data_decyzji is None
+    ]
     pozycje: list[PozycjaSkrzynki] = []
     for okres in sorted({w.okres for w in wiersze}):
         grupa = [w for w in wiersze if w.okres == okres]
@@ -1848,9 +1854,9 @@ def _pozycje_naliczonego_przed_utrata(
                 naprawa=(
                     "Program nie wie, z czym związany jest zakup. Jeśli towar był "
                     "niewykorzystany w dniu utraty i nabyty z zamiarem czynności "
-                    "opodatkowanych, odliczenie wymaga decyzji właściciela (art. 91 ust. 7 "
-                    "i 7d ustawy o VAT); program go nie dokonuje. Usługi zużyte przed utratą "
-                    "nie mają tej ścieżki."
+                    "opodatkowanych, oznacz zakup na ekranie „VAT i JPK” (art. 91 ust. 7 "
+                    "i 7d ustawy o VAT): jego VAT wejdzie do P_48 miesiąca utraty. Bez "
+                    "decyzji zakup zostaje poza P_48."
                 ),
             )
         )

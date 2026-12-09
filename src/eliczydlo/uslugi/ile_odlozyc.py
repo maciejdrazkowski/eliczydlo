@@ -557,7 +557,7 @@ def _vat_nalezny(cfg: Konfiguracja, conn: sqlite3.Connection, rok: int, do_m: in
     for m in range(1, do_m + 1):
         okres = f"{rok}-{m:02d}"
         suma += jpk_dane.zbierz(
-            conn, okres, wykluczone_zakupy=uslugi_zwolnienie_vat.wykluczone_zakupy(cfg, conn, okres)
+            conn, okres, korekty=uslugi_zwolnienie_vat.korekty_zakupu(cfg, conn, okres)
         ).p_51_do_zaplaty
     return suma
 

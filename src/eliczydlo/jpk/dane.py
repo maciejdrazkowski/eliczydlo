@@ -13,7 +13,9 @@ P_41/P_43) zawsze wychodzą zerowe/pominięte."""
 
 from __future__ import annotations
 
+import json
 import sqlite3
+from collections.abc import Mapping
 from dataclasses import dataclass
 from decimal import ROUND_HALF_UP, Decimal
 
@@ -21,6 +23,22 @@ from eliczydlo.faktury.model import prefiks_vat_ue
 
 _ZERO = Decimal("0")
 _ZLOTY = Decimal("1")
+
+
+@dataclass(frozen=True)
+class KorektyZakupu:
+    """Zakupy, których VAT w P_48 odbiega od rejestru (art. 91 ust. 7d ustawy o VAT).
+
+    `wykluczone`: id `faktura_zakupu_id` zakupów tego okresu, których VAT nie wchodzi
+    do P_48 ani do ewidencji. `dopisane`: id zakupów z innego okresu, których VAT
+    wchodzi do P_48 tego okresu (korekta w miesiącu zmiany). Wylicza je
+    `uslugi.zwolnienie_vat.korekty_zakupu`; moduł JPK nie zna zasad utraty zwolnienia."""
+
+    wykluczone: frozenset[int] = frozenset()
+    dopisane: frozenset[int] = frozenset()
+
+
+BRAK_KOREKT = KorektyZakupu()
 
 
 def pole_deklaracji(kwota: Decimal) -> Decimal:
@@ -292,17 +310,16 @@ def zbierz(
     conn: sqlite3.Connection,
     okres: str,
     *,
-    wykluczone_zakupy: frozenset[int] = frozenset(),
+    korekty: KorektyZakupu = BRAK_KOREKT,
 ) -> DaneOkresuJPK:
     """Zbiera wszystkie wiersze `rejestr_vat_sprzedaz`/`rejestr_vat_zakup`
     danego okresu ('YYYY-MM') i P_39 (nadwyżka z poprzedniej deklaracji —
     P_62 zapisany dla poprzedniego okresu w `jpk_v7m_deklaracja`, 0 gdy
     brak wcześniejszej deklaracji).
 
-    `wykluczone_zakupy` to id `faktura_zakupu_id` zakupów, których VAT nie wchodzi
-    do P_48 ani do ewidencji (wyliczy je `uslugi.zwolnienie_vat.wykluczone_zakupy`
-    dla miesiąca utraty zwolnienia). Wywołania spoza warstwy usług bez utraty
-    zwolnienia zostawiają pusty zbiór."""
+    `korekty` wyłącza z P_48 i ewidencji zakupy okresu i dopisuje zakupy z innych
+    okresów (wylicza `uslugi.zwolnienie_vat.korekty_zakupu`). Wywołania spoza warstwy
+    usług bez utraty zwolnienia zostawiają `BRAK_KOREKT`."""
     conn.row_factory = sqlite3.Row
 
     # Kod kraju nabywcy i rodzaj identyfikatora są na fakturze, nie w rejestrze.
@@ -365,12 +382,13 @@ def zbierz(
     # Faktury zakupu BEZ prawa do odliczenia nie wchodzą do ewidencji JPK
     # (rejestr_vat/README.md — brak podstawy do wykazania K_40-K_43).
     wiersze_zakup = conn.execute(
-        "SELECT * FROM rejestr_vat_zakup WHERE okres = ? AND prawo_do_odliczenia != 'brak' "
+        "SELECT * FROM rejestr_vat_zakup WHERE (okres = ? OR faktura_zakupu_id IN "
+        "(SELECT value FROM json_each(?))) AND prawo_do_odliczenia != 'brak' "
         "ORDER BY faktura_zakupu_id",
-        (okres,),
+        (okres, json.dumps(sorted(korekty.dopisane))),
     ).fetchall()
     zakup = []
-    wiersze_zakup = [w for w in wiersze_zakup if w["faktura_zakupu_id"] not in wykluczone_zakupy]
+    wiersze_zakup = [w for w in wiersze_zakup if w["faktura_zakupu_id"] not in korekty.wykluczone]
     for lp, w in enumerate(wiersze_zakup, start=1):
         kwoty = {k: _dec(w[k]) for k in _KOLUMNY_ZAKUP_K if w[k] is not None}
         zakup.append(
@@ -470,7 +488,9 @@ class DaneKwartaluV7K:
         return self.kwartal_dane.cel_zlozenia
 
 
-def zbierz_kwartal(conn: sqlite3.Connection, okres: str) -> DaneKwartaluV7K:
+def zbierz_kwartal(
+    conn: sqlite3.Connection, okres: str, *, korekty: Mapping[str, KorektyZakupu] | None = None
+) -> DaneKwartaluV7K:
     """Zbiera dane pliku JPK_V7K za miesiąc `okres` ('YYYY-MM').
 
     Kwoty deklaracji kwartalnej to sumy ewidencji TRZECH miesięcy
@@ -489,7 +509,10 @@ def zbierz_kwartal(conn: sqlite3.Connection, okres: str) -> DaneKwartaluV7K:
     conn.row_factory = sqlite3.Row
 
     miesiace = _miesiace_kwartalu(okres)
-    dane_miesiecy = [zbierz(conn, m) for m in miesiace]
+    korekty_miesiecy = korekty or {}
+    dane_miesiecy = [
+        zbierz(conn, m, korekty=korekty_miesiecy.get(m, BRAK_KOREKT)) for m in miesiace
+    ]
     miesiac_dane = dane_miesiecy[miesiace.index(okres)]
 
     rok, miesiac = (int(x) for x in okres.split("-"))

@@ -244,6 +244,7 @@ def generuj(
     cfg: Konfiguracja,
     okres: str,
     *,
+    korekty: dict[str, jpk_dane.KorektyZakupu] | None = None,
     data_wytworzenia: datetime | None = None,
 ) -> WynikGeneracjiV7K:
     """Orkiestracja pełnego łańcucha `jpk v7k --okres`: zbiera dane pliku
@@ -256,7 +257,7 @@ def generuj(
     `jpk.v7m.generuj`, oba powody (idempotencja roboczego pliku przed
     wysyłką, spójny snapshot rejestrów) przenoszą się słowo w słowo."""
     with transakcja(conn):
-        dane = jpk_dane.zbierz_kwartal(conn, okres)
+        dane = jpk_dane.zbierz_kwartal(conn, okres, korekty=korekty)
         wytworzenie = data_wytworzenia or datetime.now()
 
         rok_okresu, miesiac_okresu = int(okres[:4]), int(okres[5:7])

@@ -2620,7 +2620,7 @@ def pobierz_dane_okresu_jpk(
     return jpk_zbierz(
         conn,
         okres,
-        wykluczone_zakupy=uslugi_zwolnienie_vat.wykluczone_zakupy(cfg, conn, okres),
+        korekty=uslugi_zwolnienie_vat.korekty_zakupu(cfg, conn, okres),
     )
 
 
@@ -2633,7 +2633,9 @@ def pobierz_dane_kwartalu_v7k(
     w deklaracji kwartalnej (miesięczne P_51 z `pobierz_dane_okresu_jpk`
     kłamałyby o treści pliku za miesiąc 3 kwartału). Odczyt, niczego nie
     zapisuje."""
-    return jpk_zbierz_kwartal(conn, okres)
+    return jpk_zbierz_kwartal(
+        conn, okres, korekty=uslugi_zwolnienie_vat.korekty_kwartalu(cfg, conn, okres)
+    )
 
 
 def generuj_jpk_v7m(

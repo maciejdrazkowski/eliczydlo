@@ -1246,7 +1246,9 @@ def dane_platnosci(
                 "miesiącu 3 kwartału."
             )
         else:
-            kwota_vat = jpk_dane.zbierz_kwartal(conn, okres).kwartal_dane.p_51_do_zaplaty
+            kwota_vat = jpk_dane.zbierz_kwartal(
+                conn, okres, korekty=uslugi_zwolnienie_vat.korekty_kwartalu(cfg, conn, okres)
+            ).kwartal_dane.p_51_do_zaplaty
             symbol_vat = podatki_mikrorachunek.SYMBOL_VAT_KWARTALNY
             instrukcja_vat = (
                 "Jedyna wpłata VAT za kwartał — kwota z pola P_51 deklaracji kwartalnej "
@@ -1256,7 +1258,7 @@ def dane_platnosci(
             )
     else:
         kwota_vat = jpk_dane.zbierz(
-            conn, okres, wykluczone_zakupy=uslugi_zwolnienie_vat.wykluczone_zakupy(cfg, conn, okres)
+            conn, okres, korekty=uslugi_zwolnienie_vat.korekty_zakupu(cfg, conn, okres)
         ).p_51_do_zaplaty
         symbol_vat = podatki_mikrorachunek.SYMBOL_VAT_MIESIECZNY
         instrukcja_vat = _INSTRUKCJA_MIKRORACHUNEK.format(nip=nip)

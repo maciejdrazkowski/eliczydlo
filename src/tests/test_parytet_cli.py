@@ -78,7 +78,7 @@ _TYLKO_OKNO: dict[Klucz, str] = {
         "`faktury rozliczenie` podaje numery, adapter rozwiązuje je sam"
     ),
     ("eliczydlo.core.kwoty", "formatuj_procent"): _POMOCNIK,
-    ("eliczydlo.uslugi.zwolnienie_vat", "wykluczone_zakupy"): (
+    ("eliczydlo.uslugi.zwolnienie_vat", "korekty_zakupu"): (
         "odczyt zbioru zakupów wyłączonych z P_48 (tylko SELECT, bez zapisu); okno "
         "woła go przy podglądzie JPK, a CLI dostaje ten sam zbiór przez "
         "`uslugi.jpk.generuj_v7m` i `uslugi.rozliczenie`, więc plik i liczby są te same"

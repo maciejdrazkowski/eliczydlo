@@ -404,7 +404,7 @@ def test_vat_nalezny_bez_wplaty_to_zaleglosc_z_kwota_a_wplata_ja_zdejmuje(tmp_pa
     _oplac_wszystko(cfg, conn, ["2026-07", "2026-08", "2026-09"])
     monkeypatch.setattr(uslugi_zaleglosci.jpk_dane,
         "zbierz",
-        lambda conn, okres, *, wykluczone_zakupy: SimpleNamespace(p_51_do_zaplaty=Decimal("230")),
+        lambda conn, okres, *, korekty: SimpleNamespace(p_51_do_zaplaty=Decimal("230")),
     )
 
     wynik = uslugi_zaleglosci.zaleglosci(cfg, conn, dzisiaj=DZIS)
@@ -458,7 +458,7 @@ def test_wyjatek_z_jpk_zbierz_to_nie_sprawdzono_a_nie_zaleglosc_vat(tmp_path, co
         _dra(conn, okres)
     _oplac_wszystko(cfg, conn, ["2026-07", "2026-08", "2026-09"])
 
-    def awaria(conn, okres, *, wykluczone_zakupy):
+    def awaria(conn, okres, *, korekty):
         raise ValueError("rejestr VAT niespójny")
 
     monkeypatch.setattr(uslugi_zaleglosci.jpk_dane, "zbierz", awaria)
@@ -681,7 +681,7 @@ def _rejestr_z_vat_miesiecznym_i_kwartalnym(monkeypatch) -> None:
     monkeypatch.setattr(
         uslugi_zaleglosci.jpk_dane,
         "zbierz",
-        lambda conn, okres, *, wykluczone_zakupy: SimpleNamespace(p_51_do_zaplaty=Decimal("230")),
+        lambda conn, okres, *, korekty: SimpleNamespace(p_51_do_zaplaty=Decimal("230")),
     )
     monkeypatch.setattr(
         uslugi_zaleglosci.jpk_dane,
