@@ -686,7 +686,7 @@ def _rejestr_z_vat_miesiecznym_i_kwartalnym(monkeypatch) -> None:
     monkeypatch.setattr(
         uslugi_zaleglosci.jpk_dane,
         "zbierz_kwartal",
-        lambda conn, okres: SimpleNamespace(
+        lambda conn, okres, *, korekty: SimpleNamespace(
             kwartal_dane=SimpleNamespace(p_51_do_zaplaty=Decimal("500"))
         ),
     )
@@ -759,7 +759,7 @@ def test_kwartal_wyjatek_przy_liczeniu_wplaty_to_nie_sprawdzono_nie_zaleglosc(
     cfg = _cfg(tmp_path)
     _zasiej_kwartal_bez_wplat(cfg, conn)
 
-    def uszkodzony_rejestr(conn, okres):
+    def uszkodzony_rejestr(conn, okres, *, korekty):
         raise RuntimeError("uszkodzony rejestr")
 
     monkeypatch.setattr(uslugi_zaleglosci.jpk_dane, "zbierz_kwartal", uszkodzony_rejestr)

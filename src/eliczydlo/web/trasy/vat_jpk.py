@@ -136,6 +136,26 @@ def _kwoty_wg_stawek(kwoty: dict[str, Any]) -> str:
     return ", ".join(f"{kod.upper()}={kwota(wartosc)}" for kod, wartosc in sorted(kwoty.items()))
 
 
+def _zakupy_przed_utrata(kon: KontekstEkranu, rok: int) -> list[dict[str, Any]]:
+    """Zakupy sprzed utraty zwolnienia do decyzji właściciela (art. 91 ust. 7d). Ta sama
+    lista co CLI `podatki zwiazek-zakupu lista`; strona pokazuje napisy, kwot nie liczy."""
+    zakupy = polecenia.pobierz_zakupy_przed_utrata(
+        kon.cfg, kon.conn, rok, kontekst=kon.kontekst("VAT i JPK: zakupy przed utratą")
+    )
+    return [
+        {
+            "faktura_zakupu_id": z.faktura_zakupu_id,
+            "dowod": z.dowod,
+            "okres": z.okres,
+            "wplyw": z.data_wplywu.isoformat() if z.data_wplywu is not None else "brak daty",
+            "vat": kwota(z.vat),
+            "data_decyzji": z.data_decyzji.isoformat() if z.data_decyzji is not None else "",
+            "token": operacje.nowy_token(),
+        }
+        for z in zakupy
+    ]
+
+
 def _widok(
     kon: KontekstEkranu, okres: str | None, rok: int, *, blad: str = "", uzgodnienie: bool = False
 ) -> dict[str, Any]:
@@ -166,6 +186,7 @@ def _widok(
         "token_wysylki_v7k": operacje.nowy_token(),
         "token_pkpir": operacje.nowy_token(),
         "token_st": operacje.nowy_token(),
+        "zakupy_przed_utrata": _zakupy_przed_utrata(kon, rok),
         "token_wysylki": operacje.nowy_token(),
         "token_podgladu": operacje.nowy_token(),
     }
@@ -287,6 +308,34 @@ def generuj_v7m(request: Request, token_operacji: str = Form(""), okres: str = F
                 kon.cfg, kon.conn, napis, kontekst=kon.kontekst(f"strona: JPK_V7M za {napis}")
             ).sciezka_xml,
         )
+
+
+@router.post("/vat-jpk/zwiazek-zakupu")
+def zwiazek_zakupu(
+    request: Request,
+    token_operacji: str = Form(""),
+    faktura_zakupu_id: str = Form(""),
+    akcja: str = Form(""),
+    okres: str = Form(""),
+) -> Response:
+    """Decyzja właściciela o zakupie sprzed utraty (art. 91 ust. 7d): ustaw albo cofnij.
+    Ta sama usługa co CLI i okno; odmowa (np. zakup po dniu utraty) wraca jako 409."""
+    operacje.sprawdz_token(token_operacji)
+    napis = okres_z_napisu(okres) if okres.strip() else None
+    with otworz(request, EKRAN) as kon:
+        kontekst = kon.kontekst(f"strona: zakup sprzed utraty ({akcja})")
+        try:
+            if not faktura_zakupu_id.isdigit():
+                raise ValueError("Brak numeru zakupu w formularzu.")
+            if akcja == "ustaw":
+                polecenia.ustaw_zwiazek_zakupu(kon.cfg, kon.conn, int(faktura_zakupu_id), kontekst=kontekst)
+            elif akcja == "cofnij":
+                polecenia.cofnij_zwiazek_zakupu(kon.cfg, kon.conn, int(faktura_zakupu_id), kontekst=kontekst)
+            else:
+                raise ValueError("Nieznana czynność wobec zakupu.")
+        except Exception as blad:  # noqa: BLE001 — odmowa decyzji jest wynikiem strony, nie awarią
+            return _strona(request, kon, napis, kon.rok_biezacy, blad=opis_odmowy(blad), status=409)
+        return _strona(request, kon, napis, kon.rok_biezacy)
 
 
 @router.post("/vat-jpk/generuj-pkpir")
