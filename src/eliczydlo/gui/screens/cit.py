@@ -55,6 +55,7 @@ mówi to wprost pod tytułem zakładki, zamiast przemilczeć."""
 
 from __future__ import annotations
 
+import functools
 from datetime import date
 
 from PySide6.QtWidgets import (
@@ -450,17 +451,21 @@ class EkranCit(QWidget):
             return
         self._przycisk_nkup.setEnabled(False)
         self._zaslona.pokaz("Ujmowanie nkup…")
-        self._kontekst.wyslij(
-            self._watek,
-            _POL_NKUP,
+        dra = self._pole_nkup_dra.text().strip()
+        # `opis` w `wyslij` to etykieta operacji, a `opis` korekty idzie do adaptera. Adapter
+        # wiążemy przez `partial`, żeby oba opisy nie zderzyły się na jednym argumencie.
+        polecenie = functools.partial(
             polecenia.dodaj_nkup_reczny,
             okres_obrotowy_id=okres_id,
             data_tekst=self._pole_nkup_data.text().strip(),
             kwota_tekst=self._pole_nkup_kwota.text().strip(),
             opis=self._pole_nkup_opis.text().strip(),
             podstawa_prawna=self._pole_nkup_podstawa.text().strip(),
-            dra=self._pole_nkup_dra.text().strip(),
+            dra=dra,
             dzisiaj=date.today(),
+        )
+        self._kontekst.wyslij(
+            self._watek, _POL_NKUP, polecenie, opis=f"Nkup ręczny za DRA {dra}"
         )
 
     def _pokaz_nkup(self, id_roznicy: object) -> None:
