@@ -51,6 +51,7 @@ _KOLUMNY_POZYCJI = (
     "umowa_placowa_id",
     *KWOTY_POZYCJI,
     "kod_tytulu",
+    "data_rachunku",
 )
 
 
@@ -64,7 +65,10 @@ class ListaPlac:
     numer: str
     status: str
     nieobecnosci: str
-    kpir_wpis_id: int | None
+    #: Wpis KPiR wynagrodzeń pracowniczych (miesiąc należności).
+    kpir_wpis_pracownikow_id: int | None
+    #: Wpis KPiR zleceń i zarządu (dzień dowodu); tylko lista mieszana albo sama zlecenia.
+    kpir_wpis_zlecenia_id: int | None
     dekret_id: int | None
     zatwierdzono_dnia: date | None = None
 
@@ -96,6 +100,8 @@ class PozycjaListy:
     koszt_pracodawcy: Decimal
 
     kod_tytulu: str | None
+    #: Data rachunku zlecenia albo zarządu (dowód kosztu w KPiR); None, gdy nie wpisano.
+    data_rachunku: date | None = None
 
 
 def wstaw_liste(
@@ -122,15 +128,16 @@ def _z_wiersza_listy(w: tuple) -> ListaPlac:
         numer=w[3],
         status=w[4],
         nieobecnosci=w[5],
-        kpir_wpis_id=None if w[6] is None else int(w[6]),
-        dekret_id=None if w[7] is None else int(w[7]),
-        zatwierdzono_dnia=None if w[8] is None else date.fromisoformat(w[8]),
+        kpir_wpis_pracownikow_id=None if w[6] is None else int(w[6]),
+        kpir_wpis_zlecenia_id=None if w[7] is None else int(w[7]),
+        dekret_id=None if w[8] is None else int(w[8]),
+        zatwierdzono_dnia=None if w[9] is None else date.fromisoformat(w[9]),
     )
 
 
 _SQL_LISTY = (
     "SELECT id, miesiac_naleznosci, data_wyplaty, numer, status, nieobecnosci, "
-    "kpir_wpis_id, dekret_id, zatwierdzono_dnia FROM lista_plac"
+    "kpir_wpis_pracownikow_id, kpir_wpis_zlecenia_id, dekret_id, zatwierdzono_dnia FROM lista_plac"
 )
 
 
@@ -153,10 +160,19 @@ def zatwierdz(conn: sqlite3.Connection, lista_id: int, dnia: date) -> None:
     )
 
 
-def ustaw_kpir_wpis(conn: sqlite3.Connection, lista_id: int, kpir_wpis_id: int) -> None:
-    """Wiąże listę z wpisem KPiR. CHECK w tabeli zabrania drugiego wiązania (dekretu)."""
+def ustaw_wpisy_kpir(
+    conn: sqlite3.Connection,
+    lista_id: int,
+    *,
+    pracownikow_id: int | None,
+    zlecenia_id: int | None,
+) -> None:
+    """Wiąże listę z wpisami KPiR (pracownicy, zlecenia i zarząd). CHECK w tabeli
+    zabrania wiązania KPiR razem z dekretem."""
     conn.execute(
-        "UPDATE lista_plac SET kpir_wpis_id = ? WHERE id = ?", (kpir_wpis_id, lista_id)
+        "UPDATE lista_plac SET kpir_wpis_pracownikow_id = ?, kpir_wpis_zlecenia_id = ? "
+        "WHERE id = ?",
+        (pracownikow_id, zlecenia_id, lista_id),
     )
 
 
@@ -171,6 +187,7 @@ def wstaw_pozycje(
     lista_plac_id: int,
     umowa_id: int,
     kwoty: dict[str, Decimal],
+    data_rachunku: date | None,
 ) -> int:
     """Zapisuje pozycję z kwotami `place.obliczenia.WynikPozycji` jako słownikiem
     po nazwach z `KWOTY_POZYCJI`. Kod tytułu wstawia dopiero zatwierdzenie."""
@@ -178,9 +195,14 @@ def wstaw_pozycje(
     placeholdery = ", ".join("?" for _ in KWOTY_POZYCJI)
     wartosci = [str(kwoty[nazwa]) for nazwa in KWOTY_POZYCJI]
     kursor = conn.execute(
-        f"INSERT INTO pozycja_listy_plac (lista_plac_id, umowa_placowa_id, {kolumny}) "
-        f"VALUES (?, ?, {placeholdery})",
-        (lista_plac_id, umowa_id, *wartosci),
+        f"INSERT INTO pozycja_listy_plac (lista_plac_id, umowa_placowa_id, {kolumny}, "
+        f"data_rachunku) VALUES (?, ?, {placeholdery}, ?)",
+        (
+            lista_plac_id,
+            umowa_id,
+            *wartosci,
+            None if data_rachunku is None else data_rachunku.isoformat(),
+        ),
     )
     return wymagany_lastrowid(kursor)
 
@@ -197,12 +219,15 @@ def _z_wiersza_pozycji(w: tuple) -> PozycjaListy:
         nazwa: Decimal(w[indeks])
         for indeks, nazwa in enumerate(KWOTY_POZYCJI, start=3)
     }
+    # `kod_tytulu` i `data_rachunku` są ostatnimi kolumnami `_KOLUMNY_POZYCJI`.
+    kod_tytulu, data_rachunku = w[-2], w[-1]
     return PozycjaListy(
         id=int(w[0]),
         lista_plac_id=int(w[1]),
         umowa_id=int(w[2]),
         **wartosci,
-        kod_tytulu=None if w[-1] is None else str(w[-1]),
+        kod_tytulu=None if kod_tytulu is None else str(kod_tytulu),
+        data_rachunku=None if data_rachunku is None else date.fromisoformat(data_rachunku),
     )
 
 

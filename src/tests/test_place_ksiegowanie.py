@@ -26,6 +26,11 @@ Dekret spółki (Wn = Ma):
   Ma 224 = 291 + 256 = 547,00.
   Suma Wn = 10769,70 = suma Ma (6587,03 + 3635,67 + 547,00).
 
+Lista mieszana (pracownik 6000,00 za 2026-11, wypłata 2026-12-10; zleceniobiorca 3000,00
+z datą rachunku 2026-12-03, a zatwierdzenie listy 2026-12-09):
+  wpis pracowniczy: data 2026-11-30 (art. 22 ust. 6ba), kol. 14 = 6000,00;
+  wpis zleceniowy: data 2026-12-03 (art. 22 ust. 6b, dowód = rachunek), kol. 14 = 3000,00.
+
 Dane fikcyjne: PESEL-e z poprawną cyfrą kontrolną, nazwiska wymyślone.
 """
 
@@ -51,6 +56,7 @@ from tests.conftest import NIP_TESTOWY, kontekst_testowy, oznacz_podmiot
 
 PESEL_PRACOWNIK = "90010100009"  # 1990-01-01, mężczyzna
 PESEL_ZLECENIUSZ = "85122000017"  # 1985-12-20, mężczyzna
+PESEL_DRUGI_ZLECENIUSZ = "01231500345"  # 2001-03-15, fikcyjny, druga osoba na zleceniu
 
 _START = date(2026, 1, 1)
 _KONIEC = date(2026, 12, 31)
@@ -163,7 +169,14 @@ def _stopa(cfg, conn) -> None:
     )
 
 
-def _lista_zatwierdzona(cfg, conn, pozycje: list[tuple[int, str]], *, data_wyplaty: str) -> int:
+def _lista_zatwierdzona(
+    cfg,
+    conn,
+    pozycje: list[tuple[int, str]],
+    *,
+    data_wyplaty: str,
+    rachunki: dict[int, str] | None = None,
+) -> int:
     lista_id = uslugi_place.utworz_liste_plac(
         cfg,
         conn,
@@ -180,6 +193,7 @@ def _lista_zatwierdzona(cfg, conn, pozycje: list[tuple[int, str]], *, data_wypla
             lista_id=lista_id,
             umowa_id=umowa_id,
             brutto_tekst=brutto,
+            data_rachunku_tekst=(rachunki or {}).get(umowa_id),
         )
     uslugi_place.zatwierdz_liste_plac(
         cfg, conn, kontekst=kontekst_testowy("zatwierdzenie"), lista_id=lista_id, dzisiaj=_DZIS
@@ -246,9 +260,11 @@ def test_jdg_pracownik_w_terminie_wpis_kpir_w_miesiacu_naleznosci(jdg):
     assert Decimal(wpis["kol16_razem_wydatki"]) == Decimal("6000")
     assert (wpis["zrodlo_typ"], wpis["zrodlo_id"]) == ("dowod_wewnetrzny", lista_id)
     powiazanie = conn.execute(
-        "SELECT kpir_wpis_id, dekret_id FROM lista_plac WHERE id = ?", (lista_id,)
+        "SELECT kpir_wpis_pracownikow_id, kpir_wpis_zlecenia_id, dekret_id "
+        "FROM lista_plac WHERE id = ?",
+        (lista_id,),
     ).fetchone()
-    assert tuple(powiazanie) == (wpis["id"], None)
+    assert tuple(powiazanie) == (wpis["id"], None, None)
 
 
 def test_jdg_wyplata_po_terminie_to_odmowa_bez_wpisu(jdg):
@@ -266,13 +282,15 @@ def test_jdg_wyplata_po_terminie_to_odmowa_bez_wpisu(jdg):
     assert "ust. 6ba" in str(blad.value)
 
     assert _wpisy_kpir(conn) == []
-    assert conn.execute(
-        "SELECT kpir_wpis_id FROM lista_plac WHERE id = ?", (lista_id,)
-    ).fetchone()[0] is None
+    assert tuple(conn.execute(
+        "SELECT kpir_wpis_pracownikow_id, kpir_wpis_zlecenia_id FROM lista_plac WHERE id = ?",
+        (lista_id,),
+    ).fetchone()) == (None, None)
 
 
 def test_jdg_zlecenie_wpis_kpir_w_dniu_dowodu_niezaleznie_od_wyplaty(jdg):
-    """Zlecenie (art. 13 pkt 8) nie wchodzi do art. 22 ust. 6ba. Działa ust. 6b:
+    """Zlecenie nie jest przychodem ze stosunku pracy (art. 12 ust. 1) ani członkostwem
+    w spółdzielni (art. 12 ust. 6), więc nie wchodzi do art. 22 ust. 6ba. Działa ust. 6b:
     koszt w dniu „wystawienia faktury (rachunku) lub innego dowodu stanowiącego
     podstawę do zaksięgowania (ujęcia) kosztu”. Lista nie ma daty rachunku, więc
     dowodem jest zatwierdzenie listy (2026-12-09). Wypłata 2026-12-11 nie ma tu
@@ -316,9 +334,68 @@ def test_jdg_zlecenie_w_zamknietym_miesiacu_dowodu_to_odmowa(jdg):
     assert _wpisy_kpir(conn) == []
 
 
-def test_jdg_lista_mieszana_to_odmowa_bez_wpisu(jdg):
-    """Jeden wpis KPiR wiąże jedną datę. Pracownik (ust. 6ba) i zleceniobiorca
-    (ust. 6b) mają różne daty, więc lista mieszana nie księguje się w KPiR."""
+def test_jdg_zlecenie_z_rachunkiem_dowodem_jest_rachunek(jdg):
+    """Art. 22 ust. 6b u.p.d.o.f.: koszt w dniu „wystawienia faktury (rachunku) lub innego
+    dowodu”. Rachunek 2026-12-03 jest dowodem, więc wpis idzie na 2026-12-03, a nie na
+    dzień zatwierdzenia (2026-12-09). Kol. 14 = 3000,00; wiązanie w kolumnie zleceń."""
+    cfg, conn = jdg
+    umowa = _umowa(cfg, conn, pesel=PESEL_ZLECENIUSZ, rodzaj="umowa_zlecenia",
+                   kod="041100", kup="procent20", pit2=False)
+    _stopa(cfg, conn)
+    lista_id = _lista_zatwierdzona(
+        cfg, conn, [(umowa, "3000,00")], data_wyplaty="2026-12-11",
+        rachunki={umowa: "2026-12-03"},
+    )
+
+    _zaksieguj(cfg, conn, lista_id)
+
+    wpisy = _wpisy_kpir(conn)
+    assert len(wpisy) == 1
+    wpis = wpisy[0]
+    assert (wpis["rok"], wpis["miesiac"]) == (2026, "2026-12")
+    assert wpis["data_zdarzenia"] == "2026-12-03"
+    assert Decimal(wpis["kol14_wynagrodzenia"]) == Decimal("3000")
+    assert tuple(conn.execute(
+        "SELECT kpir_wpis_pracownikow_id, kpir_wpis_zlecenia_id, dekret_id "
+        "FROM lista_plac WHERE id = ?", (lista_id,),
+    ).fetchone()) == (None, wpis["id"], None)
+
+
+def test_jdg_lista_mieszana_dwa_wpisy_kpir(jdg):
+    """Art. 22 ust. 6ba (pracownik, miesiąc należności, wypłata 2026-12-10 w terminie) i ust. 6b
+    (zleceniobiorca, dowód = rachunek 2026-12-03). Dwa wpisy KPiR, każdy z własnym wiązaniem:
+    pracowniczy 2026-11-30 kol. 14 = 6000,00; zleceniowy 2026-12-03 kol. 14 = 3000,00."""
+    cfg, conn = jdg
+    pracownik = _umowa(cfg, conn, pesel=PESEL_PRACOWNIK, rodzaj="umowa_o_prace",
+                       kod="011000", kup="podstawowe", pit2=True)
+    zleceniobiorca = _umowa(cfg, conn, pesel=PESEL_ZLECENIUSZ, rodzaj="umowa_zlecenia",
+                            kod="041100", kup="procent20", pit2=False)
+    _stopa(cfg, conn)
+    lista_id = _lista_zatwierdzona(
+        cfg, conn, [(pracownik, "6000,00"), (zleceniobiorca, "3000,00")],
+        data_wyplaty="2026-12-10", rachunki={zleceniobiorca: "2026-12-03"},
+    )
+
+    _zaksieguj(cfg, conn, lista_id)
+
+    wpisy = {wpis["miesiac"]: wpis for wpis in _wpisy_kpir(conn)}
+    assert sorted(wpisy) == ["2026-11", "2026-12"]
+    praca, zlecenie = wpisy["2026-11"], wpisy["2026-12"]
+    assert praca["data_zdarzenia"] == "2026-11-30"
+    assert Decimal(praca["kol14_wynagrodzenia"]) == Decimal("6000")
+    assert zlecenie["data_zdarzenia"] == "2026-12-03"
+    assert Decimal(zlecenie["kol14_wynagrodzenia"]) == Decimal("3000")
+    for wpis in (praca, zlecenie):
+        assert (wpis["zrodlo_typ"], wpis["zrodlo_id"]) == ("dowod_wewnetrzny", lista_id)
+    assert tuple(conn.execute(
+        "SELECT kpir_wpis_pracownikow_id, kpir_wpis_zlecenia_id, dekret_id "
+        "FROM lista_plac WHERE id = ?", (lista_id,),
+    ).fetchone()) == (praca["id"], zlecenie["id"], None)
+
+
+def test_jdg_lista_mieszana_bez_rachunku_dowodem_zatwierdzenie(jdg):
+    """Bez daty rachunku dowód zleceń to dzień zatwierdzenia (2026-12-09, art. 22 ust. 6b),
+    tak jak w liście bez rachunku. Wpis pracowniczy zostaje w 2026-11."""
     cfg, conn = jdg
     pracownik = _umowa(cfg, conn, pesel=PESEL_PRACOWNIK, rodzaj="umowa_o_prace",
                        kod="011000", kup="podstawowe", pit2=True)
@@ -330,9 +407,114 @@ def test_jdg_lista_mieszana_to_odmowa_bez_wpisu(jdg):
         data_wyplaty="2026-12-10",
     )
 
-    with pytest.raises(NieprawidloweDaneError, match="miesza"):
+    _zaksieguj(cfg, conn, lista_id)
+
+    wpisy = {wpis["miesiac"]: wpis for wpis in _wpisy_kpir(conn)}
+    assert wpisy["2026-11"]["data_zdarzenia"] == "2026-11-30"
+    assert wpisy["2026-12"]["data_zdarzenia"] == "2026-12-09"
+
+
+def test_jdg_lista_mieszana_pracownik_po_terminie_odmawia_cala_liste(jdg):
+    """Wypłata pracownika 2026-12-11 jest po terminie (art. 22 ust. 6ba). Odmowa dotyczy
+    całej listy: zleceniowy wpis byłby zapisany, a lista zostałaby w połowie."""
+    cfg, conn = jdg
+    pracownik = _umowa(cfg, conn, pesel=PESEL_PRACOWNIK, rodzaj="umowa_o_prace",
+                       kod="011000", kup="podstawowe", pit2=True)
+    zleceniobiorca = _umowa(cfg, conn, pesel=PESEL_ZLECENIUSZ, rodzaj="umowa_zlecenia",
+                            kod="041100", kup="procent20", pit2=False)
+    _stopa(cfg, conn)
+    lista_id = _lista_zatwierdzona(
+        cfg, conn, [(pracownik, "6000,00"), (zleceniobiorca, "3000,00")],
+        data_wyplaty="2026-12-11", rachunki={zleceniobiorca: "2026-12-03"},
+    )
+
+    with pytest.raises(NieprawidloweDaneError, match="po terminie"):
         _zaksieguj(cfg, conn, lista_id)
     assert _wpisy_kpir(conn) == []
+    assert tuple(conn.execute(
+        "SELECT kpir_wpis_pracownikow_id, kpir_wpis_zlecenia_id FROM lista_plac WHERE id = ?",
+        (lista_id,),
+    ).fetchone()) == (None, None)
+
+
+def test_jdg_lista_mieszana_zamkniety_miesiac_zlecenia_odmawia_obu_wpisow(jdg):
+    """Miesiąc 2026-12 (dowód zlecenia) jest zamknięty, 2026-11 (pracownik) otwarty.
+    Odmowa przed zapisem: żaden z dwóch wpisów nie powstaje."""
+    cfg, conn = jdg
+    pracownik = _umowa(cfg, conn, pesel=PESEL_PRACOWNIK, rodzaj="umowa_o_prace",
+                       kod="011000", kup="podstawowe", pit2=True)
+    zleceniobiorca = _umowa(cfg, conn, pesel=PESEL_ZLECENIUSZ, rodzaj="umowa_zlecenia",
+                            kod="041100", kup="procent20", pit2=False)
+    _stopa(cfg, conn)
+    lista_id = _lista_zatwierdzona(
+        cfg, conn, [(pracownik, "6000,00"), (zleceniobiorca, "3000,00")],
+        data_wyplaty="2026-12-10", rachunki={zleceniobiorca: "2026-12-03"},
+    )
+    conn.execute(
+        "INSERT INTO zamkniecie_miesiaca (okres, suma_kontrolna_kpir, wersja_regul) "
+        "VALUES (?, ?, ?)",
+        ("2026-12", "przychod=0;koszty=0", None),
+    )
+
+    with pytest.raises(NieprawidloweDaneError, match="zamknięty"):
+        _zaksieguj(cfg, conn, lista_id)
+    assert _wpisy_kpir(conn) == []
+
+
+def test_jdg_rachunki_zlecen_rozne_to_odmowa(jdg):
+    """Jeden wpis KPiR wiąże jedną datę dowódu: dwa rachunki z różnych dni to odmowa."""
+    cfg, conn = jdg
+    pierwszy = _umowa(cfg, conn, pesel=PESEL_ZLECENIUSZ, rodzaj="umowa_zlecenia",
+                      kod="041100", kup="procent20", pit2=False)
+    drugi = _umowa(cfg, conn, pesel=PESEL_DRUGI_ZLECENIUSZ, rodzaj="umowa_zlecenia",
+                   kod="041100", kup="procent20", pit2=False)
+    _stopa(cfg, conn)
+    lista_id = _lista_zatwierdzona(
+        cfg, conn, [(pierwszy, "3000,00"), (drugi, "1500,00")],
+        data_wyplaty="2026-12-11",
+        rachunki={pierwszy: "2026-12-03", drugi: "2026-12-04"},
+    )
+
+    with pytest.raises(NieprawidloweDaneError, match="różne daty rachunku"):
+        _zaksieguj(cfg, conn, lista_id)
+    assert _wpisy_kpir(conn) == []
+
+
+def test_jdg_rachunek_tylko_na_czesci_zlecen_to_odmowa(jdg):
+    """Rachunek na jednej z dwóch pozycji zleceń to odmowa: drugi wpis nie ma dowodu."""
+    cfg, conn = jdg
+    pierwszy = _umowa(cfg, conn, pesel=PESEL_ZLECENIUSZ, rodzaj="umowa_zlecenia",
+                      kod="041100", kup="procent20", pit2=False)
+    drugi = _umowa(cfg, conn, pesel=PESEL_DRUGI_ZLECENIUSZ, rodzaj="umowa_zlecenia",
+                   kod="041100", kup="procent20", pit2=False)
+    _stopa(cfg, conn)
+    lista_id = _lista_zatwierdzona(
+        cfg, conn, [(pierwszy, "3000,00"), (drugi, "1500,00")],
+        data_wyplaty="2026-12-11", rachunki={pierwszy: "2026-12-03"},
+    )
+
+    with pytest.raises(NieprawidloweDaneError, match="a część nie"):
+        _zaksieguj(cfg, conn, lista_id)
+    assert _wpisy_kpir(conn) == []
+
+
+def test_rachunek_przy_wynagrodzeniu_pracownika_to_odmowa_przy_dodawaniu(jdg):
+    """Pracownik nie ma rachunku: odmowa przy dopisywaniu pozycji, lista pozostaje pusta."""
+    cfg, conn = jdg
+    umowa = _umowa(cfg, conn, pesel=PESEL_PRACOWNIK, rodzaj="umowa_o_prace",
+                   kod="011000", kup="podstawowe", pit2=True)
+    _stopa(cfg, conn)
+    lista_id = uslugi_place.utworz_liste_plac(
+        cfg, conn, kontekst=kontekst_testowy("lista"), miesiac_tekst=_MIESIAC,
+        data_wyplaty_tekst="2026-12-10", numer_tekst="11/2026",
+    )
+
+    with pytest.raises(NieprawidloweDaneError, match="nie ma rachunku"):
+        uslugi_place.dodaj_pozycje_listy_plac(
+            cfg, conn, kontekst=kontekst_testowy("pozycja"), lista_id=lista_id,
+            umowa_id=umowa, brutto_tekst="6000,00", data_rachunku_tekst="2026-12-03",
+        )
+    assert uslugi_place.pozycje_listy_plac(conn, lista_id) == []
 
 
 def test_jdg_zamkniety_miesiac_to_odmowa_bez_wpisu(jdg):
@@ -429,9 +611,10 @@ def test_spolka_dekret_wn_rowne_ma_i_kwoty_z_przepisu(spolka):
     wn = sum(v for (_, s), v in obroty.items() if s == "Wn")
     ma = sum(v for (_, s), v in obroty.items() if s == "Ma")
     assert wn == ma == 1076970
-    assert conn.execute(
-        "SELECT kpir_wpis_id FROM lista_plac WHERE id = ?", (lista_id,)
-    ).fetchone()[0] is None
+    assert tuple(conn.execute(
+        "SELECT kpir_wpis_pracownikow_id, kpir_wpis_zlecenia_id FROM lista_plac WHERE id = ?",
+        (lista_id,),
+    ).fetchone()) == (None, None)
     assert _wpisy_kpir(conn) == []
 
 
