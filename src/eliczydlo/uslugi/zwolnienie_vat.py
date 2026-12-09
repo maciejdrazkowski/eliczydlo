@@ -494,16 +494,17 @@ def _limit_roku_poprzedniego(cfg: Konfiguracja, rok: int) -> Decimal:
 
 
 def utrata_z_roku_poprzedniego(
-    cfg: Konfiguracja, conn: sqlite3.Connection, *, rok: int, dzisiaj: date
+    cfg: Konfiguracja, conn: sqlite3.Connection, *, rok: int
 ) -> UtrataPrawaWRoku | None:
     """Zwolnienie z art. 113 ust. 1 nie przysługuje w `rok`, bo suma roku `rok - 1`
     przekroczyła limit (ust. 1 i 11). Jedno źródło dla licznika, statusu na dzień,
     ostrzeżenia przy fakturze, skrzynki i osi progu.
 
-    Dla podatnika czynnego na `dzisiaj` zwraca `None`: jego zwolnienie już nie
-    działa. Brak stawek roku poprzedniego też `None`, a nie zgadywany wynik."""
-    status = podatki_profil.status_vat_biezacy(cfg, conn, dzisiaj)
-    if status == "czynny" or cfg.data_rozpoczecia.year > rok - 1:
+    Odpowiedź nie zależy od statusu na dziś: rejestracja VAT-R po dniu utraty
+    nie przywraca zwolnienia (ust. 11), a `status_vat_na_dzien` czyta statusy
+    dni sprzed rejestracji. Brak stawek roku poprzedniego też `None`, a nie
+    zgadywany wynik."""
+    if cfg.data_rozpoczecia.year > rok - 1:
         return None
     try:
         limit_poprzedni = _limit_roku_poprzedniego(cfg, rok - 1)
@@ -535,7 +536,7 @@ def licznik(
     Dla czynnego dziś podatnika zwraca tylko utratę w roku: jego zwolnienie już
     nie działa, więc licznik zużycia byłby pozorem. Status czytany przez
     `podatki.profil.status_vat_biezacy` na `dzisiaj`."""
-    utrata_poprzednia = utrata_z_roku_poprzedniego(cfg, conn, rok=rok, dzisiaj=dzisiaj)
+    utrata_poprzednia = utrata_z_roku_poprzedniego(cfg, conn, rok=rok)
     if utrata_poprzednia is not None:
         return utrata_poprzednia
     czynny = podatki_profil.status_vat_biezacy(cfg, conn, dzisiaj) == "czynny"
@@ -562,9 +563,7 @@ def status_vat_na_dzien(cfg: Konfiguracja, conn: sqlite3.Connection, dzien: date
     `utrata` (zwolnienie straciło moc, a VAT-R nie była zgłoszona przed dniem
     utraty) i `nieustalony` (program nie wie, czym firma była w tym dniu).
     Bez utraty w roku wynik to status z profilu na `dzien`."""
-    utrata_poprzednia = utrata_z_roku_poprzedniego(
-        cfg, conn, rok=dzien.year, dzisiaj=date.today()
-    )
+    utrata_poprzednia = utrata_z_roku_poprzedniego(cfg, conn, rok=dzien.year)
     if utrata_poprzednia is not None:
         return _status_po_utracie_z_roku_poprzedniego(cfg, conn, dzien)
     try:
@@ -678,9 +677,7 @@ def ostrzezenia_dla_faktury(cfg: Konfiguracja, conn: sqlite3.Connection, dane: D
     dzien = podatki_momenty.data_obowiazku_vat(
         wykonanie, dane.data_wystawienia, usluga_budowlana=dane.usluga_budowlana
     )
-    utrata_poprzednia = utrata_z_roku_poprzedniego(
-        cfg, conn, rok=dzien.year, dzisiaj=date.today()
-    )
+    utrata_poprzednia = utrata_z_roku_poprzedniego(cfg, conn, rok=dzien.year)
     if utrata_poprzednia is not None:
         return _ostrzezenie_po_utracie_z_roku_poprzedniego(cfg, conn, dzien, utrata_poprzednia)
     try:
