@@ -199,6 +199,32 @@ def test_podglad_bez_okresu_i_pliku_odmawia(repo, capsys):
     assert "--plik" in przechwycone.err
 
 
+def test_podglad_upo_testowego_tylko_na_jawne_srodowisko(repo, capsys):
+    """UPO z bramki testowej MF nie jest złożeniem: zwykły podgląd go nie
+    pokazuje, a `--srodowisko test` pokazuje z napisem o braku mocy złożenia."""
+    _zasiej_i_wygeneruj(repo)
+    plik = repo / "upo-test.xml"
+    plik.write_bytes(_UPO)
+    polaczenie = _polacz(repo)
+    polaczenie.execute(
+        "INSERT INTO jpk_v7m_wysylka (okres, tryb_autoryzacji, srodowisko, status, "
+        "numer_referencyjny, upo_ref, sciezka_upo) "
+        "VALUES (?, 'dane_autoryzujace', 'test', 'przetworzone', "
+        "'ABCD1234567890EFGH234567890IJKL', 'UPO-1', ?)",
+        (_OKRES, str(plik)),
+    )
+    polaczenie.commit()
+    polaczenie.close()
+
+    assert _uruchom(repo, "jpk", "podglad-upo", "--okres", _OKRES) == 1
+    assert "nie ma jeszcze UPO" in capsys.readouterr().out
+
+    assert _uruchom(repo, "jpk", "podglad-upo", "--okres", _OKRES, "--srodowisko", "test") == 0
+    wyjscie = capsys.readouterr().out
+    assert wyjscie.startswith("Środowisko TEST, bez mocy złożenia")
+    assert "ABCD1234567890EFGH234567890IJKL" in wyjscie
+
+
 def test_podglad_okresu_bez_wygenerowanego_pliku_odmawia(repo, capsys):
     kod = _uruchom(repo, "jpk", "podglad", "--okres", "2026-12")
     wyjscie = capsys.readouterr().out

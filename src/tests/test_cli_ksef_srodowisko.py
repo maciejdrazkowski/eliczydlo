@@ -60,6 +60,7 @@ def _repo(tmp_path: Path, *, srodowisko_domyslne: str) -> Path:
         '[sciezki]\nbaza_danych = "dane/k.db"\neksport = "dane/eksport"\n'
         'biezace = "biezace"\n'
         '[jpk]\nkod_urzedu_skarbowego = "0202"\n'
+        f'srodowisko_domyslne = "{srodowisko_domyslne}"\n'
         f'[ksef]\nsrodowisko_domyslne = "{srodowisko_domyslne}"\n',
         encoding="utf-8",
     )
@@ -308,6 +309,7 @@ def _atrapa_jpk_udana(cfg, conn, okres, **kwargs):
     assert kwargs["srodowisko"] == "prod"
     return WynikWysylkiIZapisu(
         okres=okres,
+        srodowisko=kwargs["srodowisko"],
         wynik=WynikWysylkiJPK(
             numer_referencyjny="REF-1",
             status_kod=200,
@@ -341,7 +343,10 @@ def test_jpk_wyslij_srodowisko_prod_bez_flagi_odmawia(repo, capsys, monkeypatch)
     assert _wiersz_dziennika(repo) is None
     assert _brak_trwalego_przelaczenia(repo)
 
-def test_jpk_wyslij_z_flaga_wysyla_i_zapisuje_slad_jednorazowy(repo, capsys, monkeypatch):
+def test_jpk_wyslij_z_flaga_nie_zapisuje_sladu_ksef(repo, capsys, monkeypatch):
+    """JPK ma własne środowisko (`[jpk] srodowisko_domyslne`): jednorazowe
+    `--srodowisko` przy `jpk wyslij` nie tworzy śladu `ksef_srodowisko_jednorazowe`,
+    bo bramka MF nie jest KSeF. Ostrzeżenie o bramce MF jest wypisane."""
     monkeypatch.setattr(uslugi_jpk, "wyslij_v7m_i_zapisz", _atrapa_jpk_udana)
 
     kod = _uruchom(
@@ -356,13 +361,12 @@ def test_jpk_wyslij_z_flaga_wysyla_i_zapisuje_slad_jednorazowy(repo, capsys, mon
     )
 
     assert kod == 0
-    assert "OSTRZEŻENIE" in capsys.readouterr().out
-
-    wiersz = _wiersz_dziennika(repo)
-    assert wiersz is not None
-    dane_przed, dane_po = wiersz
-    assert '"test"' in dane_przed
-    assert '"prod"' in dane_po
+    wydruk = capsys.readouterr().out
+    # Szew `dla_jpk=True` w `_zmiana_srodowiska_cli`: bez niego ostrzeżenie
+    # wróciłoby do tekstu o KSeF, a testy na poziomie usługi tego nie widzą.
+    assert "KSeF" not in wydruk
+    assert "OSTRZEŻENIE" in wydruk
+    assert _wiersz_dziennika(repo) is None
     assert _brak_trwalego_przelaczenia(repo)
 
 def test_jpk_wyslij_bez_jawnego_srodowiska_nie_wymaga_flagi(repo, capsys, monkeypatch):

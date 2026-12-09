@@ -17,7 +17,8 @@ Obrona jak we wzorze: wyłącznie metoda CONNECT; nazwa rozwiązywana RAZ i każ
 musi być publiczny (prywatne, loopback, link-local, multicast i zarezerwowane odpadają, także
 w postaci IPv4-mapped), a połączenie idzie na SPRAWDZONY adres, nie na nazwę (bez drugiego
 zapytania DNS, więc bez DNS rebinding); limity połączeń i czasów. Odmowy trafiają do logu
-(host, port, powód), nigdy nagłówek z hasłem.
+(host, port, powód), nigdy nagłówek z hasłem. Przepuszczenie przez wzorzec magazynu
+trafia do logu z nazwą hosta (INFO), bez hasła.
 
 Plik listy: jeden wpis na wiersz, `host[:port[,port...]]` albo `wzorzec:<nazwa>`, `#` zaczyna
 komentarz, bez portu 443.
@@ -95,8 +96,16 @@ class ListaDomen:
         porty = self.dokladne.get(host)
         if porty is not None:
             return porty
-        if any(WZORCE_MAGAZYNOW[nazwa].search(host) for nazwa in self.wzorce):
+        if self.wzorzec_hosta(host) is not None:
             return frozenset({DOMYSLNY_PORT})
+        return None
+
+    def wzorzec_hosta(self, host: str) -> str | None:
+        """Nazwa wzorca z listy, któremu pasuje `host`, albo None. Wywołujący pyta o to
+        tylko dla hosta spoza listy dokładnych nazw, bo to on decyduje o logu przepuszczenia."""
+        for nazwa in sorted(self.wzorce):
+            if WZORCE_MAGAZYNOW[nazwa].search(host):
+                return nazwa
         return None
 
 
@@ -301,6 +310,15 @@ class Proxy:
         except Odmowa as o:
             await self._odmow(w, o.kod, f"CONNECT {host[:100]}:{port}: {o.powod}")
             return
+        if host not in self.domeny.dokladne:
+            # Wzorzec magazynu jest szeroki (numery hostów): nazwa hosta w logu pokazuje,
+            # które magazyny wysyłka faktycznie używa.
+            log.info(
+                "CONNECT przez wzorzec magazynu %s: %s:%s",
+                self.domeny.wzorzec_hosta(host),
+                host,
+                port,
+            )
         cel_r: asyncio.StreamReader | None = None
         cel_w: asyncio.StreamWriter | None = None
         for ip in adresy:  # na SPRAWDZONY adres, nigdy ponownie na nazwę

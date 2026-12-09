@@ -604,6 +604,8 @@ def test_usluga_czyta_upo_z_dysku_i_z_wiersza_wysylki(conn, cfg, tmp_path: Path)
     plik.write_bytes(_UPO)
     assert uslugi_jpk.podglad_upo_z_pliku(plik) == uslugi_jpk.podglad_upo_z_bajtow(plik.name, _UPO)
     assert uslugi_jpk.podglad_upo_wysylki(conn, _OKRES) is None
+    # Wysyłka na bramkę testową nie jest złożeniem: bez jawnego środowiska UPO testowe
+    # nie wychodzi, a na żądanie niesie napis, że nie ma mocy złożenia.
     conn.execute(
         "INSERT INTO jpk_v7m_wysylka (okres, tryb_autoryzacji, srodowisko, status, numer_referencyjny, "
         "upo_ref, sciezka_upo, komunikat_bledu) VALUES (?, 'token_eus', 'test', 'przetworzone', "
@@ -611,6 +613,23 @@ def test_usluga_czyta_upo_z_dysku_i_z_wiersza_wysylki(conn, cfg, tmp_path: Path)
         (_OKRES, str(plik)),
     )
     conn.commit()
-    wynik = uslugi_jpk.podglad_upo_wysylki(conn, _OKRES)
+    assert uslugi_jpk.podglad_upo_wysylki(conn, _OKRES) is None
+    wynik = uslugi_jpk.podglad_upo_wysylki(conn, _OKRES, "test")
     assert wynik is not None
     assert wynik.numer_referencyjny == "ABCD1234567890EFGH234567890IJKL"
+    assert wynik.uwaga == uslugi_jpk.UWAGA_SRODOWISKO_TEST
+    assert wynik.tekst().startswith("Środowisko TEST, bez mocy złożenia")
+    # Złożenie produkcyjne ma SWÓJ plik (bez znacznika), nie ten sam: wspólny plik
+    # byłby odmową zapisu (`_straz_pliku_upo`), a nie stanem, który podgląd ma przyjmować.
+    prod_plik = tmp_path / "JPK_V7M_2026-10-UPO.xml"
+    prod_plik.write_bytes(_UPO)
+    conn.execute(
+        "INSERT INTO jpk_v7m_wysylka (okres, tryb_autoryzacji, srodowisko, status, numer_referencyjny, "
+        "upo_ref, sciezka_upo, komunikat_bledu) VALUES (?, 'token_eus', 'prod', 'przetworzone', "
+        "'ABCD1234567890EFGH234567890IJKL', 'UPO-2', ?, NULL)",
+        (_OKRES, str(prod_plik)),
+    )
+    conn.commit()
+    prod = uslugi_jpk.podglad_upo_wysylki(conn, _OKRES)
+    assert prod is not None
+    assert prod.uwaga is None

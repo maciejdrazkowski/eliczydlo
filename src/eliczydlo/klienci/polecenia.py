@@ -1683,11 +1683,16 @@ def podglad_jpk_z_bajtow(
 
 
 def podglad_upo_wysylki(
-    cfg: Konfiguracja, conn: sqlite3.Connection, okres: str, *, kontekst: Kontekst
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    okres: str,
+    *,
+    kontekst: Kontekst,
+    srodowisko: str = "prod",
 ) -> PodgladUPO | None:
-    """Podgląd UPO ostatniej wysyłki JPK_V7M za `okres`; `None`, gdy za ten
-    okres nie ma jeszcze UPO."""
-    return uslugi_jpk.podglad_upo_wysylki(conn, okres)
+    """Podgląd UPO ostatniej wysyłki JPK_V7M za `okres` na bramkę `srodowisko`;
+    `None`, gdy za ten okres nie ma jeszcze UPO. Domyślnie tylko złożenie produkcyjne."""
+    return uslugi_jpk.podglad_upo_wysylki(conn, okres, srodowisko)
 
 
 def podglad_upo_z_bajtow(

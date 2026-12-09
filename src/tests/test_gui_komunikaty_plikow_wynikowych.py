@@ -151,7 +151,8 @@ def _upo_jpk(qtbot, cfg, watek, tmp, komunikaty, _mp):
     ekran._wynik_gotowy(
         vat_jpk_modul._POL_WYSLIJ,
         _wynik(
-            WynikWysylkiIZapisu, okres="2026-03", wynik=SimpleNamespace(numer_referencyjny="REF"),
+            WynikWysylkiIZapisu, okres="2026-03", srodowisko="prod",
+            wynik=SimpleNamespace(numer_referencyjny="REF"),
             status="przyjete", sciezka_upo=upo,
         ),
     )

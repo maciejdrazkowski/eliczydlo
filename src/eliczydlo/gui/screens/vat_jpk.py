@@ -40,8 +40,8 @@ OTWARTĄ (`proba_wysylki_jpk.zakonczono_ts IS NULL`) zamiast zapisać wynik —
 program nie wie, czy żądanie dotarło do urzędu (komentarz w
 `uslugi/jpk.py`: timeout i zerwane połączenie wyglądają po stronie klienta
 identycznie). `_blad` odróżnia to od zwykłej odmowy bramki (`jpk.bramka`)
-(bramka ODPOWIEDZIAŁA odrzuceniem — zawsze zapisuje rozstrzygnięty wiersz
-'odrzucone', to zwykły błąd domenowy, stan 5): dla `httpx.RequestError`
+(bramka ODPOWIEDZIAŁA odrzuceniem i zapisuje wiersz 'odrzucone' w
+`jpk_v7m_wysylka`, to zwykły błąd domenowy, stan 5; próba zostaje otwarta): dla `httpx.RequestError`
 ekran NIE pokazuje modalnego okna, tylko trwałe zdanie przy przycisku
 `Wyślij do e-bramki` i wyłącza go, żeby nie dać wysłać na ślepo drugi raz.
 Rejestry i wygenerowany plik XML zostają na ekranie bez zmian — to dane
@@ -87,7 +87,7 @@ from eliczydlo.jpk.pkpir import WynikGeneracjiPKPIR
 from eliczydlo.jpk.st import WynikGeneracjiST
 from eliczydlo.jpk.uzgodnienie import RaportUzgodnienia
 from eliczydlo.jpk.v7m import WynikGeneracji
-from eliczydlo.uslugi.jpk import WynikWysylkiIZapisu
+from eliczydlo.uslugi.jpk import UWAGA_SRODOWISKO_TEST, WynikWysylkiIZapisu, srodowisko_wysylki_jpk
 
 _POL_STATUS_VAT = "vat_jpk_status_vat"
 _POL_REJESTRY = "vat_jpk_rejestry"
@@ -595,7 +595,7 @@ class EkranVatJpk(QWidget):
         if self._ostatni_wynik_v7m is None:
             return
         okres = self._ostatni_wynik_v7m.okres
-        srodowisko = self._stan.ksef_srodowisko
+        srodowisko = srodowisko_wysylki_jpk(self._cfg)
         dialog = PotwierdzenieWysylkiJPKDialog(
             okres,
             self._ostatni_wynik_v7m.dane,
@@ -777,6 +777,8 @@ class EkranVatJpk(QWidget):
             if wynik.sciezka_upo:
                 tekst += f"\nUPO: {self._opis_pliku(wynik.sciezka_upo)}"
                 self._panel_upo.ustaw_pliki([wynik.sciezka_upo])
+            if wynik.srodowisko == "test":
+                tekst += f"\n{UWAGA_SRODOWISKO_TEST}"
             QMessageBox.information(self, "Wysłano do e-bramki", tekst)
         elif id_polecenia == _POL_GENERUJ_PKPIR:
             self._przycisk_generuj_pkpir.setEnabled(True)
@@ -842,7 +844,7 @@ class EkranVatJpk(QWidget):
             # `httpx.RequestError` i jego podklasy (`ConnectError`,
             # `TimeoutException`, ...) — odróżnione od odmowy `jpk.bramka`,
             # które opisuje ODPOWIEDŹ bramki (odrzucenie), zawsze już
-            # rozstrzygniętą i zapisaną. Tylko ten pierwszy przypadek
+            # zapisaną w `jpk_v7m_wysylka`. Tylko ten pierwszy przypadek
             # dostaje trwałe zdanie na ekranie zamiast modalnego okna —
             # to sytuacja bez rozstrzygnięcia, nie jednorazowy błąd.
             if isinstance(wyjatek, httpx.RequestError):

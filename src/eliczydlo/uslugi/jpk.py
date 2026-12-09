@@ -16,7 +16,7 @@ kompozycji — CLI jest w tym samym kroku przepięte na wołanie tej funkcji.
 from __future__ import annotations
 
 import sqlite3
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime
 from pathlib import Path
 
@@ -37,6 +37,179 @@ from eliczydlo.jpk import v7m as jpk_v7m
 from eliczydlo.jpk.bramka import TrybAutoryzacji, WynikWysylkiJPK
 from eliczydlo.uslugi import rozliczenie as uslugi_rozliczenie
 from eliczydlo.uslugi.wejscie import operacja
+
+#: Napis przy każdym wyniku z bramki testowej MF: podgląd UPO, wynik wysyłki,
+#: ostrzeżenie CLI i potwierdzenie w oknie. Wysyłka testowa nie składa
+#: deklaracji, więc każdy wynik z tej bramki mówi to wprost.
+UWAGA_SRODOWISKO_TEST = (
+    "Środowisko TEST, bez mocy złożenia: wysyłka poszła na bramkę testową MF. "
+    "Plik nie jest złożeniem deklaracji JPK_V7M."
+)
+UWAGA_SRODOWISKO_PROD = (
+    "Środowisko PROD: wysyłka składa deklarację JPK_V7M w urzędzie przez bramkę "
+    "produkcyjną MF. Skutek jest nieodwracalny."
+)
+
+
+def srodowisko_wysylki_jpk(cfg: Konfiguracja) -> str:
+    """Bramka, na którą idzie wysyłka JPK_V7M bez jawnego wyboru: `[jpk]
+    srodowisko_domyslne`. Okno, strona i CLI biorĄ ją TU, a nie z `[ksef]` ani
+    z paska KSeF, bo bramka e-Dokumenty MF to nie KSeF."""
+    return cfg.jpk_srodowisko_domyslne
+
+
+def ostrzezenie_zmiany_srodowiska_jpk(stare: str, nowe: str) -> str | None:
+    """Ostrzeżenie dla jawnego `--srodowisko` przy `jpk wyslij`, albo `None`, gdy
+    `nowe` jest środowiskiem, na które wysyłka i tak poszłaby bez flagi (`stare`).
+    Tekst mówi o bramce MF: JPK nie ma mocy dokumentu KSeF."""
+    if stare == nowe:
+        return None
+    return UWAGA_SRODOWISKO_TEST if nowe == "test" else UWAGA_SRODOWISKO_PROD
+
+
+def nazwa_xml_wysylki(okres: str, srodowisko: str) -> str:
+    """Nazwa pliku XML podawana bramce w `FileName` i w metadanych. Testowa wysyłka niesie
+    znacznik `-TEST-` tak jak jej UPO, więc plik z bramki testowej nie wygląda na złożenie.
+    Treść XML jest ta sama, zmienia się tylko nazwa."""
+    jpk_bramka.sprawdz_srodowisko(srodowisko)
+    znacznik = "" if srodowisko == "prod" else "-TEST"
+    return f"JPK_V7M_{okres}{znacznik}.xml"
+
+
+def nazwa_upo(okres: str, srodowisko: str) -> str:
+    """Nazwa pliku UPO wysyłki. Testowe UPO niesie znacznik `-TEST-`, więc nie da się
+    go pomylić z potwierdzeniem złożenia, a nie nadpisze UPO produkcyjnego za ten
+    sam okres."""
+    jpk_bramka.sprawdz_srodowisko(srodowisko)
+    znacznik = "" if srodowisko == "prod" else "-TEST"
+    return f"JPK_V7M_{okres}{znacznik}-UPO.xml"
+
+
+def _straz_pliku_upo(conn: sqlite3.Connection, okres: str, srodowisko: str) -> None:
+    """Odmowa wysyłki, gdy plik UPO tego środowiska jest już wskazany przez wiersz
+    `jpk_v7m_wysylka` z INNEGO środowiska. Zapis UPO nadpisałby wtedy plik, na który
+    patrzy tamten wiersz: UPO testowe podpisane jako produkcyjne albo odwrotnie.
+    Sprawdzane przed wysyłką, zanim cokolwiek wyjdzie, więc odmowa nie zostawia śladu."""
+    nazwa = nazwa_upo(okres, srodowisko)
+    # `sciezka_upo` zapisana jest bezwzględnie; dopasowanie po nazwie pliku nie zależy od
+    # tego, jaką postać napisu ta ścieżka miała w chwili zapisu.
+    cudzy = conn.execute(
+        "SELECT srodowisko FROM jpk_v7m_wysylka "
+        "WHERE okres = ? AND srodowisko <> ? AND sciezka_upo IS NOT NULL "
+        "AND (sciezka_upo = ? OR sciezka_upo LIKE '%/' || ?) LIMIT 1",
+        (okres, srodowisko, nazwa, nazwa),
+    ).fetchone()
+    if cudzy is not None:
+        raise VatJpkError(
+            f"Plik UPO {nazwa} jest już wskazany przez wysyłkę na bramkę "
+            f"{cudzy[0]} za {okres}. Zapis UPO dla {srodowisko} nadpisałby to potwierdzenie "
+            "i jest odmawiany. Nie wysyłaj ponownie: sprawdź wiersz jpk_v7m_wysylka i plik "
+            "oraz wykonaj `jpk przenies-upo` (przeniesienie starego UPO testowego).",
+            kod="jpk.upo_kolizja_srodowisk",
+        )
+
+
+@dataclass(frozen=True)
+class WynikPrzeniesieniaUPO:
+    #: (id wiersza, stara ścieżka, nowa ścieżka) dla przeniesionych plików testowych.
+    przeniesione: tuple[tuple[int, str, str], ...]
+    #: wiersze, które już wskazują plik z `-TEST-` (przebieg ponowny: nic do zrobienia).
+    juz_przeniesione: int
+
+
+def przenies_stare_upo_testowe(cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst) -> WynikPrzeniesieniaUPO:
+    """Serwis: UPO z wysyłki testowej zapisane przed poprawką mają nazwę bez znacznika
+    (`JPK_V7M_<okres>-UPO.xml`), tę samą co produkcyjne. Polecenie przenosi każdy taki
+    plik na `JPK_V7M_<okres>-TEST-UPO.xml` i poprawia `sciezka_upo` w wierszu testowym.
+
+    Bezpieczne do ponownego uruchomienia: wiersz wskazujący już plik z `-TEST-` jest
+    pomijany. Odmawia, gdy plik docelowy już istnieje (nic nie nadpisuje). Plik produkcyjny
+    NIE jest ruszany: wiersz produkcyjny wskazuje tę samą nazwę, więc przenosi się tylko
+    plik, na który patrzy wiersz `srodowisko='test'`, i tylko gdy nikt inny go nie wskazuje."""
+    with operacja(conn, kontekst):
+        conn.row_factory = sqlite3.Row
+        wiersze = conn.execute(
+            "SELECT id, okres, sciezka_upo FROM jpk_v7m_wysylka "
+            "WHERE srodowisko = 'test' AND sciezka_upo IS NOT NULL"
+        ).fetchall()
+        przeniesione: list[tuple[int, str, str]] = []
+        juz = 0
+        for wiersz in wiersze:
+            stara = Path(wiersz["sciezka_upo"])
+            if "-TEST-" in stara.name:
+                juz += 1
+                continue
+            nowa = stara.with_name(nazwa_upo(wiersz["okres"], "test"))
+            if nowa.exists():
+                raise VatJpkError(
+                    f"Plik {nowa} już istnieje — przeniesienie UPO testowego za {wiersz['okres']} "
+                    "odmawia, żeby nie nadpisać cudzego potwierdzenia. Sprawdź oba pliki ręcznie.",
+                    kod="jpk.upo_przeniesienie_kolizja",
+                )
+            if not stara.exists():
+                raise VatJpkError(
+                    f"Brak pliku UPO testowego {stara} (wiersz jpk_v7m_wysylka id={wiersz['id']}).",
+                    kod="jpk.upo_przeniesienie_brak_pliku",
+                )
+            # Plik dostaje nową nazwę przez przeniesienie (zachowuje bajty), a dopiero potem
+            # zmienia się wiersz, więc przerwanie w połowie zostawia wiersz wskazujący stary plik,
+            # który następne uruchomienie przeniesie.
+            stara.replace(nowa)
+            with transakcja(conn):
+                conn.execute(
+                    "UPDATE jpk_v7m_wysylka SET sciezka_upo = ? WHERE id = ?",
+                    (str(nowa), wiersz["id"]),
+                )
+                dziennik.zapisz(
+                    conn,
+                    operacja="jpk_upo_przeniesione",
+                    encja="jpk_v7m_wysylka",
+                    encja_id=wiersz["id"],
+                    dane_przed={"sciezka_upo": str(stara)},
+                    dane_po={"sciezka_upo": str(nowa), "okres": wiersz["okres"]},
+                )
+            przeniesione.append((wiersz["id"], str(stara), str(nowa)))
+    return WynikPrzeniesieniaUPO(przeniesione=tuple(przeniesione), juz_przeniesione=juz)
+
+
+def zamknij_probe_odrzucona(
+    conn: sqlite3.Connection, okres: str, srodowisko: str, *, kontekst: Kontekst
+) -> int:
+    """Serwis: zamyka nierozstrzygniętą próbę wysyłki jako odrzuconą, gdy operator
+    SPRAWDZIŁ w e-Urzędzie Skarbowym, że deklaracja za `okres` nie jest zarejestrowana.
+    Wymaga tego, bo otwarta próba blokuje każdą kolejną wysyłkę za okres i środowisko;
+    zamknięcie bez sprawdzenia mogłoby dać drugą deklarację w urzędzie. Zapis w dzienniku
+    niesie treść pierwotnej próby, żeby ślad nie został nadpisany. Zwraca id zamkniętej próby."""
+    with operacja(conn, kontekst):
+        with transakcja(conn):
+            wiersz = nierozstrzygnieta_proba(conn, okres, srodowisko)
+            if wiersz is None:
+                raise VatJpkError(
+                    f"Nie ma nierozstrzygniętej próby wysyłki za {okres} na bramkę {srodowisko}.",
+                    kod="jpk.brak_nierozstrzygnietej_proby",
+                )
+            proba_id = int(wiersz["id"])
+            conn.execute(
+                "UPDATE proba_wysylki_jpk SET zakonczono_ts = "
+                "strftime('%Y-%m-%dT%H:%M:%fZ', 'now'), wynik = 'odrzucone' WHERE id = ?",
+                (proba_id,),
+            )
+            dziennik.zapisz(
+                conn,
+                operacja="jpk_proba_zamknieta_recznie",
+                encja="proba_wysylki_jpk",
+                encja_id=proba_id,
+                dane_przed={
+                    "okres": okres,
+                    "srodowisko": srodowisko,
+                    "szczegoly": wiersz["szczegoly"],
+                },
+                dane_po={
+                    "wynik": "odrzucone",
+                    "potwierdzenie": "operator sprawdził w e-Urzędzie Skarbowym, że deklaracja nie jest zarejestrowana",
+                },
+            )
+    return proba_id
 
 
 def nierozstrzygnieta_proba(
@@ -78,6 +251,7 @@ def nierozstrzygnieta_proba(
 @dataclass(frozen=True)
 class WynikWysylkiIZapisu:
     okres: str
+    srodowisko: str
     wynik: WynikWysylkiJPK
     status: str
     sciezka_upo: Path | None
@@ -99,7 +273,9 @@ def wyslij_v7m_i_zapisz(
     (operacja nieodwracalna, idzie do urzędu). Odrzucenie przez bramkę
     (`jpk.bramka`) jest też zapisywane jako wiersz
     'odrzucone' (audyt próby), po czym wyjątek propaguje się dalej BEZ
-    zmiany typu.
+    zmiany typu. Odmowa proxy przed FinishUpload (`jpk.proxy_odmowa`) zamyka próbę
+    jako 'odrzucone' bez wiersza `jpk_v7m_wysylka`; odmowa w odpytywaniu o status
+    zostawia próbę otwartą, bo bramka mogła już przyjąć deklarację.
 
     ## Dlaczego wysyłka leży POZA transakcją
 
@@ -145,6 +321,7 @@ def wyslij_v7m_i_zapisz(
             # jej warunkiem).
             base_url = cfg.jpk_bramka_base_url(srodowisko)
             jpk_bramka.sprawdz_srodowisko(srodowisko)
+            _straz_pliku_upo(conn, okres, srodowisko)
 
             # Odmowa trybu autoryzacji niedostępnego dla tej formy prawnej
             # — w tym samym miejscu i z tego samego powodu, co
@@ -227,7 +404,9 @@ def wyslij_v7m_i_zapisz(
                 srodowisko=srodowisko,
                 tryb_autoryzacji=tryb_autoryzacji,
                 client=client,
-                sciezka_xml=sciezka_xml,
+                # Bajty XML bierze bramka z `xml_bytes`; ścieżka niesie tylko nazwę w
+                # `FileName` i paczce, więc testowa wysyłka ma znacznik `-TEST-` bez kopii pliku.
+                sciezka_xml=sciezka_xml.with_name(nazwa_xml_wysylki(okres, srodowisko)),
             )
         except Exception as blad_wysylki:
             # Wyjątek z warstwy transportu (zerwane połączenie, timeout) nie
@@ -236,11 +415,13 @@ def wyslij_v7m_i_zapisz(
             # To samo dotyczy `TimeoutError` z wyczerpanego pollingu statusu:
             # numer referencyjny istnieje, wyniku brak. Próba zostaje
             # OTWARTA; zapisujemy wyłącznie treść błędu, do diagnozy.
-            # `VatJpkError` z kodem `jpk.bramka` jest wprost przeciwny —
-            # bramka ODPOWIEDZIAŁA odmowną decyzją, więc oprócz treści błędu
-            # rejestr złożeń dostaje wiersz 'odrzucone' (audyt okresu).
-            # Odmowy PRZED sesją (`jpk.szyfrowanie.*`, `jpk.metadane.*`)
-            # nie dostają wiersza 'odrzucone': sesja urzędu nie powstała.
+            # `VatJpkError` z kodem `KOD_ODRZUCENIE` jest wprost przeciwny:
+            # bramka ODPOWIEDZIAŁA jawną decyzją odmowną, więc próba zamyka
+            # się jako odrzucona, a rejestr złożeń dostaje wiersz 'odrzucone'
+            # z treścią odpowiedzi. Każdy inny błąd bramki (5xx, odpowiedź bez
+            # kodu, Put Blob, Status bez decyzji) zostaje otwarty: deklaracja
+            # mogła dojść. Odmowy PRZED sesją (`jpk.szyfrowanie.*`,
+            # `jpk.metadane.*`) nie dostają wiersza 'odrzucone'.
             with transakcja(conn):
                 conn.execute(
                     "UPDATE proba_wysylki_jpk SET szczegoly = ? WHERE id = ?",
@@ -248,7 +429,20 @@ def wyslij_v7m_i_zapisz(
                 )
                 if (
                     isinstance(blad_wysylki, VatJpkError)
-                    and blad_wysylki.kod == "jpk.bramka"
+                    and blad_wysylki.kod in (jpk_bramka.KOD_PROXY_ODMOWA, jpk_bramka.KOD_ODRZUCENIE)
+                ):
+                    # Odmowa proxy przed FinishUpload i jawne odrzucenie przez bramkę
+                    # zamykają próbę jako odrzuconą: sesja nie dała ważnego wyniku, a
+                    # ślad zostaje w `proba_wysylki_jpk` z treścią błędu.
+                    conn.execute(
+                        "UPDATE proba_wysylki_jpk SET zakonczono_ts = "
+                        "strftime('%Y-%m-%dT%H:%M:%fZ', 'now'), wynik = 'odrzucone' "
+                        "WHERE id = ?",
+                        (proba_id,),
+                    )
+                if (
+                    isinstance(blad_wysylki, VatJpkError)
+                    and blad_wysylki.kod == jpk_bramka.KOD_ODRZUCENIE
                 ):
                     # Rejestr złożeń dostaje wiersz 'odrzucone' — bramka
                     # odpowiedziała, więc jest co pokazać w historii okresu.
@@ -273,7 +467,7 @@ def wyslij_v7m_i_zapisz(
         upo_xml = wynik.upo_xml
         if upo_xml is not None:
             katalog = cfg.sciezka("biezace") / str(int(okres[:4])) / "jpk"
-            sciezka_upo = katalog / f"JPK_V7M_{okres}-UPO.xml"
+            sciezka_upo = katalog / nazwa_upo(okres, srodowisko)
 
         status = "przetworzone" if wynik.przetworzone else "wyslane"
         with transakcja(conn):
@@ -319,7 +513,13 @@ def wyslij_v7m_i_zapisz(
                 },
             )
 
-        return WynikWysylkiIZapisu(okres=okres, wynik=wynik, status=status, sciezka_upo=sciezka_upo)
+        return WynikWysylkiIZapisu(
+            okres=okres,
+            srodowisko=srodowisko,
+            wynik=wynik,
+            status=status,
+            sciezka_upo=sciezka_upo,
+        )
 
 
 def generuj_v7m(
@@ -473,16 +673,25 @@ def podglad_upo_z_bajtow(nazwa_pliku: str, bajty: bytes) -> jpk_podglad.PodgladU
     return jpk_podglad.przejrz_upo(bajty, nazwa_pliku=nazwa_pliku)
 
 
-def podglad_upo_wysylki(conn: sqlite3.Connection, okres: str) -> jpk_podglad.PodgladUPO | None:
-    """Podgląd UPO ostatniej wysyłki za `okres`, która ma zapisane UPO;
-    `None`, gdy za ten okres nie ma jeszcze UPO (nie wysłano albo urząd
-    nie przyjął)."""
+def podglad_upo_wysylki(
+    conn: sqlite3.Connection, okres: str, srodowisko: str = "prod"
+) -> jpk_podglad.PodgladUPO | None:
+    """Podgląd UPO ostatniej wysyłki za `okres` na bramkę `srodowisko`; `None`,
+    gdy za ten okres nie ma jeszcze UPO (nie wysłano albo urząd nie przyjął).
+
+    Domyślnie tylko `prod`: złożenie istnieje wyłącznie na bramce produkcyjnej.
+    UPO testowe pokazuje się na jawne żądanie i zawsze z napisem `UWAGA_SRODOWISKO_TEST`."""
+    jpk_bramka.sprawdz_srodowisko(srodowisko)
     conn.row_factory = sqlite3.Row
     wiersz = conn.execute(
         "SELECT sciezka_upo FROM jpk_v7m_wysylka "
-        "WHERE okres = ? AND sciezka_upo IS NOT NULL ORDER BY id DESC LIMIT 1",
-        (okres,),
+        "WHERE okres = ? AND srodowisko = ? AND sciezka_upo IS NOT NULL "
+        "ORDER BY id DESC LIMIT 1",
+        (okres, srodowisko),
     ).fetchone()
     if wiersz is None:
         return None
-    return podglad_upo_z_pliku(Path(wiersz["sciezka_upo"]))
+    upo = podglad_upo_z_pliku(Path(wiersz["sciezka_upo"]))
+    if srodowisko == "prod":
+        return upo
+    return replace(upo, uwaga=UWAGA_SRODOWISKO_TEST)

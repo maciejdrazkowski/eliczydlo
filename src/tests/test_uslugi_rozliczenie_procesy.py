@@ -32,7 +32,7 @@ def cfg_conn(tmp_path: Path):
         '[sciezki]\nbaza_danych = "dane/k.db"\neksport = "dane/eksport"\n'
         'biezace = "biezace"\n'
         # BEZ "xsd": Konfiguracja.sciezka("xsd") ma domyślną wartość (spakowany katalog schem), a ten test jej nie nadpisuje.
-        '[jpk]\nkod_urzedu_skarbowego = "0202"\n',
+        '[jpk]\nkod_urzedu_skarbowego = "0202"\nsrodowisko_domyslne = "test"\n',
         encoding="utf-8",
     )
     cfg = core_config.wczytaj(sciezka_config=str(tmp_path / "config.toml"))

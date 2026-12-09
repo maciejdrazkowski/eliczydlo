@@ -592,3 +592,26 @@ def test_dialog_jpk_pokazuje_jedyny_tryb_i_zastrzezenie_formy(qtbot, forma):
         assert "spółka PIT-u nie składa" in zdanie.text()
     else:
         assert zdanie is None
+
+
+@pytest.mark.parametrize("srodowisko", ["test", "prod"])
+def test_dialog_jpk_nazywa_bramke_mf_zamiast_ksef(qtbot, srodowisko):
+    """Potwierdzenie wysyłki JPK może mówić tylko o bramce MF: test nie składa
+    deklaracji (napis o braku mocy złożenia), prod jest nieodwracalny. Słowa KSeF
+    nie ma w żadnym z tych wariantów."""
+    dane = DaneOkresuJPK(
+        okres="2026-03",
+        sprzedaz=(),
+        zakup=(),
+        p_39_nadwyzka_z_poprzedniej=Decimal("0.00"),
+    )
+    dialog = PotwierdzenieWysylkiJPKDialog("2026-03", dane, srodowisko, forma_prawna="jdg")
+    qtbot.addWidget(dialog)
+    teksty = " ".join(etykieta.text() for etykieta in dialog.findChildren(QLabel))
+    assert "KSeF" not in teksty
+    if srodowisko == "test":
+        assert "Środowisko TEST, bez mocy złożenia" in teksty
+        assert "NIEODWRACALNA" not in teksty
+    else:
+        assert "NIEODWRACALNA" in teksty
+        assert "bez mocy złożenia" not in teksty

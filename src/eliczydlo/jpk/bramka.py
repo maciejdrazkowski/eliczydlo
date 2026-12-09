@@ -31,6 +31,13 @@ e-Dokumenty przyjmuje dokument autoryzujący albo podpis, nie token.
 Spółka z o.o. (brak danych osobowych do autoryzacji) dostaje odmowę w
 ``sprawdz_tryb_autoryzacji`` z drogą wyjścia na podpis zewnętrzny.
 
+Odmowa proxy wyjścia (CONNECT odrzucony, httpx rzuca ``ProxyError``) jest rozstrzygana
+krok po kroku. Do FinishUpload włącznie deklaracja nie została zgłoszona (bramka nie dostała
+FinishUpload, sesja nie została domknięta),
+więc zwracany jest ``VatJpkError`` z kodem ``jpk.proxy_odmowa`` (próba zamyka się jako
+odrzucona). W odpytywaniu o status deklaracja mogła już dojść do urzędu, więc to samo
+zdarzenie daje ``jpk.proxy_nierozstrzygniete`` i próba zostaje otwarta.
+
 Testy: przepływ biegnie na atrapie transportu (``httpx.MockTransport``);
 bieg na środowisku testowym MF jest osobnym testem ``siec_test``.
 """
@@ -42,7 +49,8 @@ import time
 from dataclasses import dataclass
 from datetime import date
 from pathlib import Path
-from typing import Literal
+from typing import Any, Literal
+from urllib.parse import urlsplit
 
 import httpx
 
@@ -77,6 +85,21 @@ _PRZETWARZANE_DO = 199
 #: Kody ostateczne odpowiedzi Status.
 _KOD_PRZYJETO = 200
 _KOD_NIEZNANY_NUMER = 300
+
+#: Odmowa proxy przed FinishUpload: deklaracja nie została zgłoszona (FinishUpload nie
+#: doszedł). `uslugi.jpk` zamyka po niej próbę jako odrzuconą.
+KOD_PROXY_ODMOWA = "jpk.proxy_odmowa"
+#: Ta sama odmowa podczas odpytywania o status, czyli po FinishUpload: bramka mogła
+#: już przyjąć deklarację, więc próba zostaje nierozstrzygnięta.
+KOD_PROXY_NIEROZSTRZYGNIETE = "jpk.proxy_nierozstrzygniete"
+#: Jawne odrzucenie deklaracji przez bramkę: werdykt w Status (kod z przedziału 300+)
+#: albo odpowiedź 4xx z kodem bramki na InitUpload/FinishUpload. Bramka odpowiedziała
+#: decyzją, więc `uslugi.jpk` zamyka próbę jako odrzuconą i zapisuje treść odpowiedzi.
+KOD_ODRZUCENIE = "jpk.bramka.odrzucenie"
+#: Każdy inny błąd po stronie bramki (5xx, odpowiedź bez JSON-a, brak wymaganego pola,
+#: rozjazd adresów uploadu, błąd Put Blob, Status bez kodu): nie wiadomo, czy deklaracja
+#: doszła, więc próba zostaje otwarta.
+KOD_BRAMKA = "jpk.bramka"
 
 
 @dataclass(frozen=True)
@@ -215,13 +238,16 @@ def _init_upload(
     init_upload: bytes,
 ) -> tuple[str, list[InstrukcjaUploadu]]:
     """Krok 1: otwarcie sesji wysyłki metadanymi InitUpload."""
-    odpowiedz = http.post(
+    odpowiedz = _zadanie(
+        http,
+        "POST",
         f"{base_url}/api/Storage/InitUploadSigned",
+        kod_proxy=KOD_PROXY_ODMOWA,
         content=init_upload,
         headers={"Content-Type": "application/xml"},
     )
     if odpowiedz.status_code >= 400:
-        raise _blad_odpowiedzi(odpowiedz, "InitUpload")
+        raise _blad_odpowiedzi(odpowiedz, "InitUpload", decyzja=True)
     dane = odpowiedz.json()
     numer = dane.get("ReferenceNumber")
     if not isinstance(numer, str) or not numer.strip():
@@ -270,17 +296,19 @@ def _wyslij_czesci(
             f"Bramka zwróciła {len(instrukcje)} adresów uploadu, a metadane "
             "deklarują 1 część — rozjazd między InitUpload a odpowiedzią "
             "bramki.",
-            kod="jpk.bramka",
+            kod=KOD_BRAMKA,
         )
     instrukcja = instrukcje[0]
-    odpowiedz = http.request(
+    odpowiedz = _zadanie(
+        http,
         instrukcja.metoda,
         instrukcja.url,
+        kod_proxy=KOD_PROXY_ODMOWA,
         content=paczka.zaszyfrowane,
         headers=instrukcja.nagłówki,
     )
     if odpowiedz.status_code >= 400:
-        raise _blad_odpowiedzi(odpowiedz, "Put Blob")
+        raise _blad_odpowiedzi(odpowiedz, "Put Blob", decyzja=False)
 
 
 def _zakoncz(
@@ -290,15 +318,18 @@ def _zakoncz(
     instrukcje: list[InstrukcjaUploadu],
 ) -> None:
     """Krok 3: domknięcie sesji listą nazw blobów (FinishUpload)."""
-    odpowiedz = http.post(
+    odpowiedz = _zadanie(
+        http,
+        "POST",
         f"{base_url}/api/Storage/FinishUpload",
+        kod_proxy=KOD_PROXY_ODMOWA,
         json={
             "ReferenceNumber": numer_referencyjny,
             "AzureBlobNameList": [i.nazwa_bloba for i in instrukcje],
         },
     )
     if odpowiedz.status_code >= 400:
-        raise _blad_odpowiedzi(odpowiedz, "FinishUpload")
+        raise _blad_odpowiedzi(odpowiedz, "FinishUpload", decyzja=True)
 
 
 def _status(
@@ -312,8 +343,12 @@ def _status(
     dokumencie): takie pytanie nie rozstrzyga i trafia w budżet prób.
     Odpowiedź 4xx bez czytelnego statusu jest natomiast ostateczna —
     adres albo kontrakt nie działa i odpytywanie nic nie zmieni."""
-    odpowiedz = http.get(
+    odpowiedz = _zadanie(
+        http,
+        "GET",
         f"{base_url}/api/Storage/Status/{numer_referencyjny}",
+        kod_proxy=KOD_PROXY_NIEROZSTRZYGNIETE,
+        numer=numer_referencyjny,
         headers={"Accept": "application/json"},
     )
     try:
@@ -333,7 +368,7 @@ def _status(
     # awaria serwera, nie decyzja o dokumencie: zwraca ``None`` i trafia
     # w budżet prób, dokładnie jak odpowiedź bez JSON-a.
     if 400 <= odpowiedz.status_code < 500:
-        raise _blad_odpowiedzi(odpowiedz, "Status")
+        raise _blad_odpowiedzi(odpowiedz, "Status", decyzja=False)
     return None
 
 
@@ -346,7 +381,7 @@ def _czekaj_na_status(
 ) -> tuple[int, str, str, str | None]:
     """Krok 4: polling do wyniku ostatecznego albo wyczerpania budżetu.
 
-    Odmowa urzędu (kod 300 albo 4xx) to `VatJpkError` (kod `jpk.bramka`)
+    Odmowa urzędu (kod 300 albo 4xx) to `VatJpkError` (kod `jpk.bramka.odrzucenie`)
     z opisem i
     szczegółami urzędu. Wyczerpany budżet to `TimeoutError`: wynik
     pozostaje NIEZNANY (deklaracja może być wciąż przetwarzana albo
@@ -364,7 +399,7 @@ def _czekaj_na_status(
                     f"Bramka e-Dokumenty zakończyła przetwarzanie "
                     f"deklaracji odmownie (Status {kod}: {opis})."
                     + (f" Szczegóły urzędu: {details}" if details else ""),
-                    kod="jpk.bramka",
+                    kod=KOD_ODRZUCENIE,
                 )
             widziano_w_toku = True
         if próba < proby - 1 and odstep_s > 0:
@@ -384,6 +419,69 @@ def _czekaj_na_status(
     )
 
 
+def _zadanie(
+    http: httpx.Client,
+    metoda: str,
+    url: str,
+    *,
+    kod_proxy: str,
+    numer: str | None = None,
+    **kwargs: Any,
+) -> httpx.Response:
+    """Jedno żądanie do bramki albo magazynu. Odmowa proxy zamienia się w
+    `VatJpkError` z nazwą hosta, treścią błędu z httpcore i wskazówką; pozostałe
+    błędy transportu lecą bez zmian, bo one nie rozstrzygają, czy żądanie doszło."""
+    try:
+        return http.request(metoda, url, **kwargs)
+    except httpx.ProxyError as blad:
+        host = urlsplit(url).hostname or url
+        raise VatJpkError(
+            _komunikat_proxy(host, kod_proxy, str(blad), numer=numer), kod=kod_proxy
+        ) from blad
+
+
+def _komunikat_proxy(host: str, kod: str, szczegol: str, *, numer: str | None = None) -> str:
+    """Czytelna odmowa proxy. `szczegol` to treść wyjątku (np. `407 Proxy Authentication
+    Required` albo `403 Forbidden`), bo od niej zależy wskazówka: 403 to lista domen, 407 to
+    poswiadczenia proxy, a odmowa bez kodu zostaje ogoólna."""
+    przyczyna = _przyczyna_proxy(szczegol)
+    if kod == KOD_PROXY_ODMOWA:
+        return (
+            f"Proxy wyjścia odmówiło połączenia z {host} ({szczegol}). Deklaracja "
+            "JPK_V7M nie została zgłoszona: sesja w bramce MF nie została domknięta "
+            "(FinishUpload nie doszedł), więc bramka nie dostała sygnału zakończenia. "
+            f"CO ZROBIĆ: {przyczyna}"
+        )
+    zdanie_numeru = f" (numer referencyjny {numer})" if numer else ""
+    return (
+        f"Proxy wyjścia odmówiło połączenia z {host} ({szczegol}) podczas odpytywania o status "
+        f"deklaracji{zdanie_numeru}. Bramka MF mogła już przyjąć deklarację, więc próba zostaje "
+        "nierozstrzygnięta: nie wysyłaj deklaracji ponownie. CO ZROBIĆ: sprawdź w "
+        "e-Urzędzie Skarbowym, czy deklaracja za ten okres jest zarejestrowana."
+    )
+
+
+def _przyczyna_proxy(szczegol: str) -> str:
+    """Wskazówka dla operatora zależna od kodu, który proxy zwróciło w CONNECT."""
+    if "407" in szczegol:
+        return (
+            "proxy wymaga uwierzytelnienia (407): sprawdź hasło proxy w "
+            "secrets.toml i restart eliczydlo-proxy, a nie listy domen"
+        )
+    if "403" in szczegol:
+        return (
+            "proxy odrzuciło host (403): sprawdź, czy host jest na liście "
+            "/etc/eliczydlo/proxy-domeny.txt; hosty usługi e-Dokumenty wpisz dokładnie, "
+            "a magazyny Azure Blob MF wzorcem: wzorzec:mf-magazyn-jpk (produkcja) albo "
+            "wzorzec:mf-magazyn-jpk-tst (test). Po zmianie listy zrestartuj eliczydlo-proxy "
+            "i ponów wysyłkę"
+        )
+    return (
+        "sprawdź, czy host jest na liście /etc/eliczydlo/proxy-domeny.txt i czy proxy "
+        "działa; po zmianie zrestartuj eliczydlo-proxy i ponów wysyłkę"
+    )
+
+
 def _upo_bajty(upo: str) -> bytes:
     """Pole Upo odpowiedzi Status: XML potwierdzenia albo Base64 jego
     bajtów (obie formy widzieli integratorzy w różnych wersjach usługi)."""
@@ -393,26 +491,31 @@ def _upo_bajty(upo: str) -> bytes:
     return base64.b64decode(czyste.encode("ascii"))
 
 
-def _blad_odpowiedzi(odpowiedz: httpx.Response, krok: str) -> VatJpkError:
-    """Odmowa z odpowiedzi HTTP: JSON bramki (Code/Message/RequestId)
-    albo surowe ciało (Azure Blob zwraca XML błędu)."""
+def _blad_odpowiedzi(odpowiedz: httpx.Response, krok: str, *, decyzja: bool) -> VatJpkError:
+    """Odmowa z odpowiedzi HTTP: JSON bramki (Code/Message/RequestId) albo surowe
+    ciało (Azure Blob zwraca XML błędu).
+
+    `decyzja=True` to odpowiedź bramki z kodem i treścią 4xx (jawna odmowa, np.
+    złe metadane): kod `KOD_ODRZUCENIE`, próba zamyka się jako odrzucona. 5xx, odpowiedź
+    bez JSON-a i błędy Put Blob to nie decyzja: `KOD_BRAMKA`, próba zostaje otwarta."""
     try:
         dane = odpowiedz.json()
     except ValueError:
         dane = None
-    if isinstance(dane, dict):
+    jawne_odrzucenie = decyzja and 400 <= odpowiedz.status_code < 500
+    if isinstance(dane, dict) and dane.get("Code") is not None:
         komunikat = dane.get("Message") or dane.get("Description") or ""
         zlecenie = dane.get("RequestId", "")
         return VatJpkError(
             f"{krok}: bramka e-Dokumenty odpowiedziała HTTP "
             f"{odpowiedz.status_code} (Code={dane.get('Code')}): {komunikat}"
             + (f", RequestId={zlecenie}" if zlecenie else ""),
-            kod="jpk.bramka",
+            kod=KOD_ODRZUCENIE if jawne_odrzucenie else KOD_BRAMKA,
         )
     treść = odpowiedz.text.strip().replace("\n", " ")[:200]
     return VatJpkError(
         f"{krok}: serwer odpowiedział HTTP {odpowiedz.status_code}: {treść}",
-        kod="jpk.bramka",
+        kod=KOD_BRAMKA,
     )
 
 
@@ -423,5 +526,5 @@ def _nieoczekiwana_odpowiedz(
         f"{krok}: bramka e-Dokumenty nie zwróciła pola {pole} (HTTP "
         f"{odpowiedz.status_code}) — odpowiedź nie pasuje do kontraktu "
         "usługi.",
-        kod="jpk.bramka",
+        kod=KOD_BRAMKA,
     )

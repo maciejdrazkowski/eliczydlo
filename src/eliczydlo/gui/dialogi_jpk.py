@@ -36,6 +36,7 @@ from PySide6.QtWidgets import (
 from eliczydlo.core.kwoty import formatuj_kwote
 from eliczydlo.gui.dialogi import OknoPotwierdzenia
 from eliczydlo.jpk.dane import DaneOkresuJPK
+from eliczydlo.uslugi.jpk import UWAGA_SRODOWISKO_TEST
 
 #: (kod, etykieta) — tryby `jpk.bramka.TrybAutoryzacji`. Na dziś jeden:
 #: dane autoryzujące osoby fizycznej.
@@ -93,7 +94,10 @@ class PotwierdzenieWysylkiJPKDialog(OknoPotwierdzenia):
                 f"{formatuj_kwote(dane.p_62_do_przeniesienia)} zł"
             )
         skutki += f"\nŚrodowisko: {srodowisko.upper()}"
-        skutki += "\nWysyłka do e-bramki JPK_VAT jest NIEODWRACALNA — idzie do urzędu."
+        if srodowisko == "test":
+            skutki += f"\n{UWAGA_SRODOWISKO_TEST}"
+        else:
+            skutki += "\nWysyłka do e-bramki JPK_VAT jest NIEODWRACALNA — idzie do urzędu."
         super().__init__(
             parent,
             "Potwierdź wysyłkę JPK_V7M do e-bramki",

@@ -55,6 +55,7 @@ def _cfg(tmp_path: Path, *, forma_prawna: str | None = "jdg") -> Konfiguracja:
             "dzialalnosc": {"data_rozpoczecia": date(2026, 7, 14)},
             "jpk": {
                 "kwota_przychodu_2024": "50000.00",
+                "srodowisko_domyslne": "test",
                 # `base_url_demo` obecny ŚWIADOMIE: bez niego odmowę
                 # nieznanego środowiska dałby już odczyt adresu, a test
                 # ma mierzyć `jpk.bramka.sprawdz_srodowisko`.
@@ -131,6 +132,11 @@ def _mock_handler_odrzucenie(request: httpx.Request) -> httpx.Response:
     if request.url.path == "/api/Storage/InitUploadSigned":
         return httpx.Response(400, json={"Code": 20001, "Message": "Metadane odrzucone"})
     raise AssertionError(f"nieoczekiwane żądanie: {request.method} {request.url}")
+
+
+def _mock_handler_nie_wolno(request: httpx.Request) -> httpx.Response:
+    """Każde żądanie to błąd: test używa go tam, gdzie straż ma odmówić przed siecią."""
+    raise AssertionError(f"żądanie nie powinno dojść do bramki: {request.method} {request.url}")
 
 
 def _mock_handler_zerwane_polaczenie(request: httpx.Request) -> httpx.Response:
@@ -214,6 +220,8 @@ def test_wysylka_sukces_zapisuje_upo_i_wiersz_wysylki(tmp_path, conn, kontekst):
     assert wynik.wynik.numer_referencyjny == _REF
     assert wynik.sciezka_upo is not None
     assert wynik.sciezka_upo.read_bytes() == _UPO_BYTES
+    assert wynik.sciezka_upo.name == "JPK_V7M_2026-08-TEST-UPO.xml"
+    assert wynik.srodowisko == "test"
 
     conn.row_factory = sqlite3.Row
     wiersz = conn.execute(
@@ -329,6 +337,101 @@ def test_zamknieta_proba_nie_blokuje_kolejnej_wysylki(tmp_path, conn, kontekst):
     assert len(_proby(conn)) == 2
 
 
+# --- odmowa proxy wyjścia (CONNECT) --------------------------------------
+
+
+def _mock_handler_proxy_odmawia(warunek):
+    """Proxy wyjścia odrzuca CONNECT dla żądań spełniających `warunek(sciezka)`;
+    reszta przebiega jak udana wysyłka."""
+
+    def obsluz(request: httpx.Request) -> httpx.Response:
+        if warunek(request.url.path):
+            raise httpx.ProxyError("CONNECT odrzucony przez proxy (403)", request=request)
+        return _mock_handler_sukces(request)
+
+    return obsluz
+
+
+@pytest.mark.parametrize(
+    ("warunek", "host", "kod", "zamknieta"),
+    [
+        (lambda p: p == "/api/Storage/InitUploadSigned", "mock-bramka.test", "jpk.proxy_odmowa", True),
+        (lambda p: p.endswith(".zip"), "magazyn.test", "jpk.proxy_odmowa", True),
+        (lambda p: p == "/api/Storage/FinishUpload", "mock-bramka.test", "jpk.proxy_odmowa", True),
+        (
+            lambda p: p.startswith("/api/Storage/Status/"),
+            "mock-bramka.test",
+            "jpk.proxy_nierozstrzygniete",
+            False,
+        ),
+    ],
+    ids=["init", "put-blob", "finish-upload", "status"],
+)
+def test_odmowa_proxy_rozstrzyga_probe_wedlug_kroku(
+    tmp_path, conn, kontekst, warunek, host, kod, zamknieta
+):
+    """Odmowa CONNECT przed FinishUpload: treść nie wyszła, próba zamyka się
+    jako odrzucona z kodem i hostem. Odmowa przy Status: bramka mogła już
+    przyjąć deklarację, więc próba zostaje otwarta i blokuje ponowną wysyłkę."""
+    cfg = _cfg(tmp_path)
+    _wstaw_deklaracje(conn, tmp_path, "2026-08")
+
+    with httpx.Client(transport=httpx.MockTransport(_mock_handler_proxy_odmawia(warunek))) as client:
+        with pytest.raises(VatJpkError) as blad:
+            uslugi_jpk.wyslij_v7m_i_zapisz(
+                cfg, conn, "2026-08", srodowisko="test", client=client, kontekst=kontekst
+            )
+
+    assert blad.value.kod == kod
+    assert host in str(blad.value)
+    if zamknieta:
+        assert "/etc/eliczydlo/proxy-domeny.txt" in str(blad.value)
+    else:
+        assert "nie wysyłaj deklaracji ponownie" in str(blad.value)
+
+    proby = _proby(conn)
+    assert len(proby) == 1
+    assert kod in proby[0]["szczegoly"]
+    assert host in proby[0]["szczegoly"]
+    # Żadnego wiersza złożenia: sesja bramki nie dała wyniku.
+    assert conn.execute("SELECT COUNT(*) FROM jpk_v7m_wysylka").fetchone()[0] == 0
+    if zamknieta:
+        assert proby[0]["zakonczono_ts"] is not None
+        assert proby[0]["wynik"] == "odrzucone"
+        assert uslugi_jpk.nierozstrzygnieta_proba(conn, "2026-08", "test") is None
+    else:
+        assert proby[0]["zakonczono_ts"] is None
+        assert uslugi_jpk.nierozstrzygnieta_proba(conn, "2026-08", "test") is not None
+
+
+# --- nazwa UPO i ostrzeżenie środowiska JPK ----------------------------------
+
+
+def test_nazwa_upo_testowego_niesie_znacznik_srodowiska():
+    assert uslugi_jpk.nazwa_upo("2026-11", "prod") == "JPK_V7M_2026-11-UPO.xml"
+    assert uslugi_jpk.nazwa_upo("2026-11", "test") == "JPK_V7M_2026-11-TEST-UPO.xml"
+
+
+def test_ostrzezenie_zmiany_jpk_mowi_o_bramce_mf_nie_o_ksef():
+    ostrzezenie = uslugi_jpk.ostrzezenie_zmiany_srodowiska_jpk("prod", "test")
+    assert ostrzezenie is not None
+    assert "bramk" in ostrzezenie
+    assert "bez mocy złożenia" in ostrzezenie
+    assert "KSeF" not in ostrzezenie
+
+
+def test_ostrzezenie_zmiany_jpk_na_prod_mowi_o_nieodwracalnosci():
+    ostrzezenie = uslugi_jpk.ostrzezenie_zmiany_srodowiska_jpk("test", "prod")
+    assert ostrzezenie is not None
+    assert "nieodwracaln" in ostrzezenie
+    assert "KSeF" not in ostrzezenie
+
+
+@pytest.mark.parametrize("srodowisko", ["test", "prod"])
+def test_ostrzezenie_zmiany_jpk_brak_gdy_bez_zmiany(srodowisko):
+    assert uslugi_jpk.ostrzezenie_zmiany_srodowiska_jpk(srodowisko, srodowisko) is None
+
+
 # --- bramka V-9 na treść księgi ----------------------------------------------
 
 
@@ -431,3 +534,226 @@ def test_config_bez_formy_prawnej_te_odmawia_na_danych_autoryzujacych(
         )
 
     assert _proby(conn) == []
+
+
+# --- poprawki z kontroli: środowisko JPK, odrzucenie, znacznik, UPO ---------
+
+
+def test_srodowisko_wysylki_jpk_czyta_sekcje_jpk_nie_ksef(tmp_path):
+    """JPK ma własne środowisko w `[jpk] srodowisko_domyslne`: zmiana `[ksef]` nie
+    może go przestawić, bo bramka e-Dokumenty MF to nie KSeF."""
+    cfg = _cfg(tmp_path)
+    cfg.dane_surowe["jpk"]["srodowisko_domyslne"] = "prod"
+    cfg.dane_surowe["ksef"] = {"srodowisko_domyslne": "test"}
+    assert uslugi_jpk.srodowisko_wysylki_jpk(cfg) == "prod"
+
+
+def test_brak_jpk_srodowisko_domyslne_odmawia_z_nazwa_klucza(tmp_path):
+    """Brak klucza to odmowa z jego nazwą; program nie dziedziczy `[ksef]`."""
+    cfg = _cfg(tmp_path)
+    cfg.dane_surowe["jpk"].pop("srodowisko_domyslne")
+    cfg.dane_surowe["ksef"] = {"srodowisko_domyslne": "prod"}
+    with pytest.raises(KonfiguracjaError, match="srodowisko_domyslne"):
+        uslugi_jpk.srodowisko_wysylki_jpk(cfg)
+
+
+def test_nazwa_xml_wysylki_testowej_niesie_znacznik_i_miesci_sie_w_wzorcu(tmp_path):
+    """Plik wysyłany na bramkę testową ma `-TEST-` w nazwie; mieści się w wzorcu
+    schemy InitUpload (5-55 znaków, [a-zA-Z0-9_.-])."""
+    assert uslugi_jpk.nazwa_xml_wysylki("2026-11", "prod") == "JPK_V7M_2026-11.xml"
+    assert uslugi_jpk.nazwa_xml_wysylki("2026-11", "test") == "JPK_V7M_2026-11-TEST.xml"
+    from eliczydlo.jpk import szyfrowanie as jpk_sz
+
+    assert jpk_sz.czysta_nazwa_pliku(uslugi_jpk.nazwa_xml_wysylki("2026-11", "test")) == (
+        "JPK_V7M_2026-11-TEST.xml"
+    )
+
+
+def _mock_handler_init_status(kod_http: int, cialo: dict | None, tekst: str | None = None):
+    """InitUpload zwraca zadaną odmowę; reszta nie powinna dojść do bramki."""
+
+    def obsluz(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/api/Storage/InitUploadSigned":
+            if cialo is not None:
+                return httpx.Response(kod_http, json=cialo)
+            return httpx.Response(kod_http, text=tekst or "")
+        raise AssertionError(f"nieoczekiwane żądanie: {request.method} {request.url}")
+
+    return obsluz
+
+
+@pytest.mark.parametrize(
+    ("kod_http", "cialo", "tekst", "zamknieta", "kod_bledu"),
+    [
+        # Jawna odmowa z kodem bramki (4xx, JSON z Code): decyzja, próba zamknięta.
+        (400, {"Code": 20001, "Message": "Metadane odrzucone"}, None, True, "jpk.bramka.odrzucenie"),
+        # 5xx z JSON-em i kodem: awaria serwera, nie decyzja o dokumencie, próba otwarta.
+        (503, {"Code": 50301, "Message": "Przeci\u0105\u017cenie"}, None, False, "jpk.bramka"),
+        # 5xx bez JSON-a: nie decyzja, próba otwarta.
+        (500, None, "Internal error", False, "jpk.bramka"),
+    ],
+    ids=["4xx-z-kodem-zamyka", "5xx-z-kodem-otwiera", "5xx-bez-json-otwiera"],
+)
+def test_odpowiedz_bramki_rozstrzyga_probe_wedlug_decyzji(
+    tmp_path, conn, kontekst, kod_http, cialo, tekst, zamknieta, kod_bledu
+):
+    """Tylko jawna odmowa bramki (4xx z kodem) zamyka próbę jako odrzuconą i
+    zapisuje treść odpowiedzi. 5xx i odpowiedź bez JSON-a zostawiają próbę otwartą,
+    bo deklaracja mogła dojść."""
+    cfg = _cfg(tmp_path)
+    _wstaw_deklaracje(conn, tmp_path, "2026-08")
+
+    with httpx.Client(transport=httpx.MockTransport(_mock_handler_init_status(kod_http, cialo, tekst))) as client:
+        with pytest.raises(VatJpkError) as blad:
+            uslugi_jpk.wyslij_v7m_i_zapisz(cfg, conn, "2026-08", srodowisko="test", client=client, kontekst=kontekst)
+
+    assert blad.value.kod == kod_bledu
+    proby = _proby(conn)
+    assert len(proby) == 1
+    assert conn.execute("SELECT COUNT(*) FROM jpk_v7m_wysylka").fetchone()[0] == (1 if zamknieta else 0)
+    if zamknieta:
+        assert proby[0]["zakonczono_ts"] is not None
+        assert proby[0]["wynik"] == "odrzucone"
+        assert "Metadane odrzucone" in proby[0]["szczegoly"]
+        assert uslugi_jpk.nierozstrzygnieta_proba(conn, "2026-08", "test") is None
+    else:
+        assert proby[0]["zakonczono_ts"] is None
+        assert uslugi_jpk.nierozstrzygnieta_proba(conn, "2026-08", "test") is not None
+
+
+@pytest.mark.parametrize(
+    ("kod_proxy", "wskazowka"),
+    [
+        ("407 Proxy Authentication Required", "uwierzytelnienia (407)"),
+        ("403 Forbidden", "odrzuci\u0142o host (403)"),
+    ],
+    ids=["407", "403"],
+)
+def test_odmowa_proxy_nazywa_kod_i_wskazowke_innej_tresci(tmp_path, conn, kontekst, kod_proxy, wskazowka):
+    """407 to hasło do proxy, 403 to lista domen: operator dostaje wskazówkę zależną
+    od kodu, a treść wyjątku z httpcore trafia do komunikatu."""
+
+    def obsluz(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/api/Storage/InitUploadSigned":
+            raise httpx.ProxyError(kod_proxy, request=request)
+        raise AssertionError(f"nieoczekiwane żądanie: {request.method} {request.url}")
+
+    cfg = _cfg(tmp_path)
+    _wstaw_deklaracje(conn, tmp_path, "2026-08")
+    with httpx.Client(transport=httpx.MockTransport(obsluz)) as client:
+        with pytest.raises(VatJpkError) as blad:
+            uslugi_jpk.wyslij_v7m_i_zapisz(cfg, conn, "2026-08", srodowisko="test", client=client, kontekst=kontekst)
+
+    assert kod_proxy in str(blad.value)
+    assert wskazowka in str(blad.value)
+
+
+def test_straz_upo_odmawia_gdy_plik_wskazany_przez_inne_srodowisko(tmp_path, conn, kontekst):
+    """Stary wiersz testowy wskazuje plik o nazwie produkcyjnej (`JPK_V7M_<okres>-UPO.xml`).
+    Wysyłka produkcyjna nie może go nadpisać: straż odmawia przed siecią, bez wiersza próby."""
+    cfg = _cfg(tmp_path)
+    _wstaw_deklaracje(conn, tmp_path, "2026-08")
+    katalog = cfg.sciezka("biezace") / "2026" / "jpk"
+    katalog.mkdir(parents=True)
+    plik_stary = katalog / "JPK_V7M_2026-08-UPO.xml"
+    plik_stary.write_bytes(b"<UPO>testowe</UPO>")
+    conn.execute(
+        "INSERT INTO jpk_v7m_wysylka (okres, tryb_autoryzacji, srodowisko, status, sciezka_upo) "
+        "VALUES ('2026-08', 'dane_autoryzujace', 'test', 'przetworzone', ?)",
+        (str(plik_stary),),
+    )
+    conn.commit()
+
+    with httpx.Client(transport=httpx.MockTransport(_mock_handler_nie_wolno)) as client:
+        with pytest.raises(VatJpkError, match="jpk.upo_kolizja_srodowisk|nadpisa") as blad:
+            uslugi_jpk.wyslij_v7m_i_zapisz(
+                cfg, conn, "2026-08", srodowisko="prod", client=client, kontekst=kontekst
+            )
+
+    assert blad.value.kod == "jpk.upo_kolizja_srodowisk"
+    assert plik_stary.read_bytes() == b"<UPO>testowe</UPO>"
+    assert _proby(conn) == []
+
+
+def test_przenies_stare_upo_przenosi_plik_i_jest_idempotentne(tmp_path, conn, kontekst):
+    """Stare UPO testowe (bez `-TEST-`) przenoszone na nazwę z znacznikiem, wiersz
+    dostaje nową ścieżkę, dziennik notuje zmianę; drugie uruchomienie nic nie robi."""
+    cfg = _cfg(tmp_path)
+    katalog = cfg.sciezka("biezace") / "2026" / "jpk"
+    katalog.mkdir(parents=True)
+    stary = katalog / "JPK_V7M_2026-08-UPO.xml"
+    stary.write_bytes(b"<UPO>testowe</UPO>")
+    _wstaw_deklaracje(conn, tmp_path, "2026-08")
+    conn.execute(
+        "INSERT INTO jpk_v7m_wysylka (okres, tryb_autoryzacji, srodowisko, status, sciezka_upo) "
+        "VALUES ('2026-08', 'dane_autoryzujace', 'test', 'przetworzone', ?)",
+        (str(stary),),
+    )
+    conn.commit()
+
+    pierwszy = uslugi_jpk.przenies_stare_upo_testowe(cfg, conn, kontekst=kontekst)
+    assert len(pierwszy.przeniesione) == 1
+    assert not stary.exists()
+    nowy = katalog / "JPK_V7M_2026-08-TEST-UPO.xml"
+    assert nowy.read_bytes() == b"<UPO>testowe</UPO>"
+    wiersz = conn.execute("SELECT sciezka_upo FROM jpk_v7m_wysylka").fetchone()
+    assert wiersz[0] == str(nowy)
+    wpisy = conn.execute(
+        "SELECT COUNT(*) FROM dziennik_zdarzen WHERE operacja = 'jpk_upo_przeniesione'"
+    ).fetchone()[0]
+    assert wpisy == 1
+
+    drugi = uslugi_jpk.przenies_stare_upo_testowe(cfg, conn, kontekst=kontekst)
+    assert drugi.przeniesione == ()
+    assert drugi.juz_przeniesione == 1
+    assert nowy.read_bytes() == b"<UPO>testowe</UPO>"
+
+
+def test_przenies_stare_upo_odmawia_gdy_cel_istnieje(tmp_path, conn, kontekst):
+    """Nic nie nadpisuje: gdy plik z `-TEST-` już leży, przeniesienie odmawia."""
+    cfg = _cfg(tmp_path)
+    katalog = cfg.sciezka("biezace") / "2026" / "jpk"
+    katalog.mkdir(parents=True)
+    stary = katalog / "JPK_V7M_2026-08-UPO.xml"
+    stary.write_bytes(b"<UPO>stare</UPO>")
+    cel = katalog / "JPK_V7M_2026-08-TEST-UPO.xml"
+    cel.write_bytes(b"<UPO>inne</UPO>")
+    _wstaw_deklaracje(conn, tmp_path, "2026-08")
+    conn.execute(
+        "INSERT INTO jpk_v7m_wysylka (okres, tryb_autoryzacji, srodowisko, status, sciezka_upo) "
+        "VALUES ('2026-08', 'dane_autoryzujace', 'test', 'przetworzone', ?)",
+        (str(stary),),
+    )
+    conn.commit()
+
+    with pytest.raises(VatJpkError, match="już istnieje"):
+        uslugi_jpk.przenies_stare_upo_testowe(cfg, conn, kontekst=kontekst)
+    assert stary.read_bytes() == b"<UPO>stare</UPO>"
+    assert cel.read_bytes() == b"<UPO>inne</UPO>"
+
+
+def test_zamknij_probe_wymaga_nierozstrzygnietej_proby_i_zapisuje_dziennik(tmp_path, conn, kontekst):
+    """Zamknięcie ręczne zamyka tylko otwartą próbę jako odrzuconą i zostawia ślad
+    w dzienniku z treścią pierwotnego błędu; bez próby odmawia."""
+    cfg = _cfg(tmp_path)
+    _wstaw_deklaracje(conn, tmp_path, "2026-08")
+    with pytest.raises(VatJpkError, match="jpk.brak_nierozstrzygnietej_proby|Nie ma"):
+        uslugi_jpk.zamknij_probe_odrzucona(conn, "2026-08", "test", kontekst=kontekst)
+
+    conn.execute(
+        "INSERT INTO proba_wysylki_jpk (okres, srodowisko, tryb_autoryzacji, szczegoly) "
+        "VALUES ('2026-08', 'test', 'dane_autoryzujace', 'jpk.bramka: 503')"
+    )
+    conn.commit()
+    proba_id = uslugi_jpk.zamknij_probe_odrzucona(conn, "2026-08", "test", kontekst=kontekst)
+
+    proby = _proby(conn)
+    assert proby[0]["id"] == proba_id
+    assert proby[0]["zakonczono_ts"] is not None
+    assert proby[0]["wynik"] == "odrzucone"
+    assert uslugi_jpk.nierozstrzygnieta_proba(conn, "2026-08", "test") is None
+    wpis = conn.execute(
+        "SELECT dane_przed, dane_po FROM dziennik_zdarzen WHERE operacja = 'jpk_proba_zamknieta_recznie'"
+    ).fetchone()
+    assert wpis is not None
+    assert "jpk.bramka: 503" in wpis[0]

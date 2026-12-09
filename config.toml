@@ -186,6 +186,9 @@ kwota_przychodu_2024 = "24500.00"
 # Kod właściwego urzędu skarbowego (Naglowek/KodUrzedu w JPK_V7M); lista w KodyUrzedowSkarbowych_v8-0E.xsd.
 # core.config odmawia zwrócić wartość, dopóki pole jest puste.
 kod_urzedu_skarbowego = "0202"
+# Bramka MF, na którą idzie wysyłka JPK_V7M bez jawnego --srodowisko: "test" albo "prod".
+# Osobno od [ksef]: JPK nie dziedziczy środowiska KSeF. Brak klucza to odmowa programu.
+srodowisko_domyslne = "test"
 
 [jpk.bramka]
 # Hosty usługi e-Dokumenty MF (klient dopisuje ścieżki /api/Storage/...).

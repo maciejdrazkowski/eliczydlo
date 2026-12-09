@@ -95,6 +95,7 @@ base_url = "https://api-test.ksef.mf.gov.pl/api/v2"
 [jpk]
 kwota_przychodu_2024 = "50000.00"
 kod_urzedu_skarbowego = "{_KOD_URZEDU_TESTOWY}"
+srodowisko_domyslne = "test"
 
 [jpk.bramka]
 base_url_test = "https://mock-bramka.test"
