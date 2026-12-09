@@ -249,6 +249,11 @@ _TYLKO_OKNO: dict[Klucz, str] = {
         "wypisuje tę ścieżkę w `zus dra-kedu` i przyjmuje ją w `zlozenia "
         "dodaj --plik-zlozony`"
     ),
+    ("eliczydlo.uslugi.zus", "sciezka_pliku_platnika"): (
+        "miejsce pliku DRA płatnika do odnotowania złożenia; CLI wypisuje tę ścieżkę "
+        "w `zus dra-rca-kedu` (przez `opis_wyniku_platnika`) i przyjmuje ją w `zlozenia "
+        "dodaj --plik-zlozony`"
+    ),
     ("eliczydlo.uslugi.jpk", "podglad_v7k_wygenerowanego"): (
         "podgląd JPK_V7K wygenerowanego za okres (tylko do odczytu); "
         "CLI czyta ten sam plik przez `jpk podglad --plik`"
