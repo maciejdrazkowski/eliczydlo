@@ -220,21 +220,38 @@ def zastrzezenia(dane: DaninaSolidarnosciowa) -> tuple[str, ...]:
             "Podstawa jest więc PRZED odliczeniem straty, nawet gdy PIT-36 albo "
             "PIT-36L odlicza stratę z lat ubiegłych."
         )
+    if dane.forma == "liniowy":
+        wspolne = (
+            "Wspólne rozliczenie z małżonkiem (art. 6 ust. 2) i samotne wychowywanie dziecka "
+            "(art. 6 ust. 4c–4d) nie mają zastosowania do przychodów opodatkowanych liniowo: "
+            "art. 6 ust. 8 pkt 1 lit. a wyłącza te sposoby, gdy któryś z małżonków, rodzic albo "
+            "dziecko stosuje art. 30c. Program ich nie oblicza."
+        )
+    else:
+        wspolne = (
+            "Wspólne rozliczenie z małżonkiem (art. 6 ust. 2) i samotne wychowywanie dziecka "
+            "(art. 6 ust. 4c–4d) to sposoby obliczenia podatku skalą. Art. 30h ust. 2 nie odsyła "
+            "do art. 6, a program liczy daninę od dochodów jednej osoby i nie wie, czy taki "
+            "przypadek zachodzi. Przy takim rozliczeniu sprawdź kwotę daniny ręcznie."
+        )
     pozycje: list[str] = [
         "Dochód z kapitałów pieniężnych (art. 30b), z zagranicznej jednostki "
         "kontrolowanej (art. 30f) i, od daniny za rok 2027, z IP Box (art. 30ca ust. 3). "
         "Program nie prowadzi ewidencji tych dochodów. Kwota jest przez to ZANIŻONA, "
         "jeżeli podatnik takie dochody miał.",
+        "Dochody z zagranicy łączone z krajowymi z odliczeniem podatku zapłaconego za granicą "
+        "(art. 27 ust. 9 i 9a) wchodzą do podstawy daniny (art. 30h ust. 2). Program ich nie "
+        "prowadzi, więc kwota jest zaniżona, jeżeli takie dochody były.",
         strata_punkt,
         "Składki społeczne z działalności (art. 26 ust. 1 pkt 2 i 2a). Program przyjmuje je "
         "jako zero, bo przy zbiegu tytułów z umową o pracę ich nie ma. Przy innym tytule "
         "ubezpieczenia program odmawia obliczenia i nie podaje kwoty.",
-        "Wspólne rozliczenie z małżonkiem i samotne wychowywanie dziecka (art. 27 ust. 9 "
-        "i 9a) zmienia podstawę daniny, jeżeli dotyczy podatnika. Program nie ma tych danych "
-        "i nie wie, czy ten przypadek zachodzi.",
-        "Wpisy PIT-40A (roczne obliczenie podatku organu rentowego) są dodawane do sumy "
-        "tak jak PIT-11 i PIT-11A. Program nie sprawdza, czy ten sam przychód nie jest "
-        "w dwóch dokumentach. Przed złożeniem zeznania porównaj wpisy z dokumentami płatnika.",
+        wspolne,
+        "Wpisy PIT-40A (roczne obliczenie podatku organu rentowego), PIT-11A i PIT-11 wchodzą do "
+        "sumy każdy osobno, także od tego samego płatnika. Program nie sprawdza, czy ten sam "
+        "przychód nie jest w dwóch dokumentach ani warunku z art. 30h ust. 3 pkt 1 (dochody z "
+        "rocznego obliczenia podatku liczą się, gdy podatek z niego wynikający jest należny). "
+        "Przed złożeniem zeznania porównaj wpisy z dokumentami płatnika.",
     ]
     return tuple(pozycje)
 
