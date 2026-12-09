@@ -446,6 +446,31 @@ def _zbierz_osoby(
     return zbiory, fp_fs, fgsp
 
 
+def _sprawdz_umowy_bez_pozycji(
+    conn: sqlite3.Connection, miesiac: str, zatwierdzone: list[place_lista.ListaPlac]
+) -> None:
+    """Umowa z kodem tytułu i zakresem składek, nachodząca na miesiąc należności,
+    musi mieć pozycję na zatwierdzonej liście. Bez pozycji DRA pominęłaby osobę po
+    cichu. Umowy bez obowiązku (nieodpłatne powołanie, pusty zakres) wolno pominąć:
+    kartoteka nie daje im składek."""
+    ujete = {
+        pozycja.umowa_id
+        for lista in zatwierdzone
+        for pozycja in place_lista.pozycje_listy(conn, lista.id)
+    }
+    for umowa in place_kartoteka.umowy_w_miesiacu(conn, miesiac):
+        if umowa.kod_tytulu is None or not umowa.zakres or umowa.id in ujete:
+            continue
+        raise NieprawidloweDaneError(
+            f"{umowa.imie} {umowa.nazwisko}: umowa ({umowa.rodzaj}) od "
+            f"{umowa.obowiazuje_od.isoformat()} z kodem tytułu {umowa.kod_tytulu} "
+            f"obejmuje miesiąc {miesiac}, a nie ma jej na zatwierdzonych listach płac. "
+            "DRA pominęłaby tę osobę po cichu: dopisz ją do listy albo popraw umowę "
+            "w kartotece.",
+            kod="zus.dra_rca_brak_pozycji_umowy",
+        )
+
+
 def _dane_platnika(
     cfg: Konfiguracja, conn: sqlite3.Connection, okres: str, dzis: date
 ) -> kedu_platnika.DaneDraRca:
@@ -498,6 +523,7 @@ def _dane_platnika(
             "miesiąca należności). Program nie zgaduje stopy: zapisz ją w Płacach.",
             kod="zus.dra_rca_brak_stopy",
         )
+    _sprawdz_umowy_bez_pozycji(conn, miesiac, zatwierdzone)
     zbiory, fp_fs, fgsp = _zbierz_osoby(conn, zatwierdzone)
     if not zbiory:
         raise NieprawidloweDaneError(
