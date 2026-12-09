@@ -137,6 +137,33 @@ def zasiej_zbieg_tytulow(
         podstawa_deklarowana=None,
     )
 
+
+def zasiej_koszt_kpir(conn, miesiac: str, kwota) -> None:
+    """Koszt w KPiR (kol. 15, pozostałe wydatki) bez faktury zakupu: tak powstaje
+    strata w miesiącu. `kwota` to dodatnia liczba (int albo Decimal). Wołać przed
+    zamknięciem miesiąca, bo zamknięty miesiąc nie przyjmuje wpisów."""
+    rok = int(miesiac[:4])
+    lp = conn.execute(
+        "SELECT COALESCE(MAX(lp), 0) + 1 FROM kpir_wpis WHERE rok = ?", (rok,)
+    ).fetchone()[0]
+    conn.execute(
+        """
+        INSERT INTO kpir_wpis (
+            rok, lp, miesiac, data_zdarzenia, kol4_nr_dowodu, kol6_nazwa,
+            kol7_adres, kol8_opis, kol9_wartosc_sprzedanych_towarow,
+            kol10_pozostale_przychody, kol11_razem_przychod,
+            kol12_zakup_towarow, kol13_koszty_uboczne_zakupu,
+            kol14_wynagrodzenia, kol15_pozostale_wydatki,
+            kol16_razem_wydatki, kol17_wolna, kol18_koszty_br, kol19_uwagi,
+            zrodlo_typ, miesiac_zamkniety
+        ) VALUES (?, ?, ?, ?, 'RECZNY/1', 'Dostawca', 'ul. Testowa 1', 'koszt',
+                  0, 0, 0, 0, 0, 0, ?, ?, 0, 0, '', 'dowod_wewnetrzny', 0)
+        """,
+        (rok, lp, miesiac, f"{miesiac}-15", str(kwota), str(kwota)),
+    )
+    conn.commit()
+
+
 def zasiej_zbieg_tytulow_w_pliku(sciezka_bazy) -> None:
     """`zasiej_zbieg_tytulow` dla testu CLI, który dostaje sam plik bazy:
     zakłada schemat, zapisuje okres i zamyka połączenie."""

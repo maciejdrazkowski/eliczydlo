@@ -35,7 +35,8 @@ from eliczydlo.podatki import deklaracja, rejestr_regul, stawki, stawki_2027, wp
 from eliczydlo.uslugi import podatki as uslugi_podatki
 from eliczydlo.uslugi import zus as uslugi_zus
 from tests.test_uslugi_podatki_skladka_i_platnosci import _cfg, conn  # noqa: F401 — fikstura `conn`
-from tests.test_zaliczka_od_stycznia import _koszt, _profil, _przychod, _remanenty
+from tests.test_zaliczka_od_stycznia import _profil, _przychod, _remanenty
+from tests.conftest import zasiej_koszt_kpir
 from tests.test_zus_kedu import _baza
 
 #: Rok, na który program dziś nie ma modułu stawek ani reguł rejestru.
@@ -146,7 +147,7 @@ def _ksiega_2027(conn: sqlite3.Connection) -> None:
     _profil(conn, "liniowy", date(2026, 1, 1))
     _przychod(conn, "2027-01", "60000")
     _przychod(conn, "2027-02", "5000")
-    _koszt(conn, "2027-02", "5000")
+    zasiej_koszt_kpir(conn, "2027-02", "5000")
     _przychod(conn, "2027-03", "10000")
 
 
@@ -261,7 +262,7 @@ def test_dra_za_marzec_2027_minimalna_skladka_nowego_roku_skladkowego(tmp_path):
         _remanenty(conn, 2027)
         _przychod(conn, "2027-01", "60000")
         _przychod(conn, "2027-02", "5000")
-        _koszt(conn, "2027-02", "5000")
+        zasiej_koszt_kpir(conn, "2027-02", "5000")
         luty = uslugi_zus.dra_kedu(cfg, conn, "2027-02", dzis=date(2027, 3, 10))
         marzec = uslugi_zus.dra_kedu(cfg, conn, "2027-03", dzis=date(2027, 4, 10))
     finally:

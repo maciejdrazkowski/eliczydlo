@@ -20,7 +20,7 @@ from eliczydlo.terminarz import model as terminarz_model
 from eliczydlo.uslugi import podatki as uslugi_podatki
 from eliczydlo.uslugi import zaleglosci as uslugi_zaleglosci
 from eliczydlo.zlozenia import model as zlozenia_model
-from tests.conftest import zasiej_zbieg_tytulow
+from tests.conftest import zasiej_koszt_kpir, zasiej_zbieg_tytulow
 
 DZIS = date(2026, 10, 27)
 
@@ -802,25 +802,111 @@ def test_zaliczka_wplata_przed_terminem_obnizajaca_do_progu_nie_daje_zaleglosci(
     assert _pozycje_zaliczki(uslugi_zaleglosci.zaleglosci(cfg, conn, dzisiaj=DZIS_PO_DWOCH)) == []
 
 
-def test_zaliczka_strata_w_kolejnym_miesiacu_nie_zdejmuje_wczesniejszej_zaleglosci(tmp_path, conn, monkeypatch
-):
-    # Lipiec: 1500 zł po terminie. W sierpniu strata obniża podatek
-    # narastająco do 800 zł, ale zaliczka za sierpień wynosi 0, więc suma
-    # należnych zostaje 1500 i zaległość za lipiec nie znika. Wrzesień znowu
-    # powyżej progu: suma należnych 2000, dług obejmuje lipcowy, więc kwota to
-    # największa z niewpłaconych, nie ich suma.
+# --- strata na prawdziwej bazie: KPiR -> silnik -> zaległość -----------------
+#
+# Bez stubów `dane_zaliczki`: wpisy KPiR przechodzą przez silnik miesięczny, a
+# jego `zaliczki_nalezne_narastajaco` trafia do zaległości. Liniowy 19 %, bez
+# składki zdrowotnej (brak wpłat, odliczenie 0). Kwoty liczone ręcznie w testach.
+
+
+def _przychod(conn: sqlite3.Connection, miesiac: str, kwota: str) -> None:
+    kpir_model.zaksieguj_przychod(
+        conn,
+        rok=2026,
+        miesiac=miesiac,
+        data_zdarzenia=date.fromisoformat(f"{miesiac}-10"),
+        kraj_kontrahenta="PL",
+        nip_kontrahenta="9990001122",
+        nazwa_kontrahenta="Kontrahent",
+        opis="Faktura",
+        kwota_netto=Decimal(kwota),
+        nip_pracodawcow=[],
+    )
+
+
+def _kpir_1900_i_strata(conn: sqlite3.Connection) -> None:
+    """VIII dochód 10 000 (podatek 1 900 = zaliczka 1 900), IX koszt 13 000:
+    dochód narastająco −3 000, podatek i zaliczka 0, a suma należnych 1 900."""
+    kpir_model.zapisz_remanent_poczatkowy(
+        conn, rok=2026, data_spisu=date(2026, 7, 14), wartosc=Decimal("0")
+    )
+    _przychod(conn, "2026-08", "10000")
+    zasiej_koszt_kpir(conn, "2026-09", 13000)
+
+
+def _silnik_policzyl_zaliczke(wynik: uslugi_zaleglosci.Zaleglosci) -> None:
+    """`zaleglosci` łapie wyjątek z silnika do `nie_sprawdzono`, więc test łańcucha
+    musi wykluczyć, że zaliczka w ogóle nie została policzona."""
+    assert [
+        n for n in wynik.nie_sprawdzono if n.obowiazek == "składka zdrowotna i zaliczka PIT"
+    ] == []
+
+
+def test_strata_po_dochodzie_nie_zdejmuje_zaleglosci_na_prawdziwej_bazie(tmp_path, conn):
+    # VIII: zaliczka 1 900, termin za sierpień (20.09 wypada w niedzielę, więc
+    # przesunięty na poniedziałek 21.09). IX: dochód
+    # narastająco −3 000, podatek i zaliczka 0, suma należnych zostaje 1 900.
+    # Zaległość za VIII trwa: strata obniża podatek, nie sumę należnych.
     cfg = _cfg(tmp_path)
     _profile_vat_od_wrzesnia(conn)
-    _nalezne_narastajaco(monkeypatch, {"2026-07": "1500", "2026-08": "1500", "2026-09": "1500"})
+    _kpir_1900_i_strata(conn)
 
-    pozycje = _pozycje_zaliczki(uslugi_zaleglosci.zaleglosci(cfg, conn, dzisiaj=DZIS))
-    assert [(z.okres, z.brakuje, z.termin) for z in pozycje] == [
-        ("2026-07", Decimal("1500"), date(2026, 8, 20))
+    silnik = uslugi_podatki.dane_zaliczki(cfg, conn, "2026-09").wynik
+    assert (silnik.zaliczki_nalezne_narastajaco, silnik.zaliczka_biezaca) == (
+        Decimal("1900"),
+        Decimal("0"),
+    )
+
+    wynik = uslugi_zaleglosci.zaleglosci(cfg, conn, dzisiaj=DZIS)
+    _silnik_policzyl_zaliczke(wynik)
+    assert [(z.obowiazek, z.okres, z.brakuje, z.termin) for z in _pozycje_zaliczki(wynik)] == [
+        ("Zaliczka PIT-36L", "2026-08", Decimal("1900"), date(2026, 9, 21))
     ]
 
-    _nalezne_narastajaco(monkeypatch, {"2026-07": "1500", "2026-08": "1500", "2026-09": "2000"})
-    pozycje = _pozycje_zaliczki(uslugi_zaleglosci.zaleglosci(cfg, conn, dzisiaj=DZIS))
-    assert [(z.okres, z.brakuje) for z in pozycje] == [("2026-07", Decimal("2000"))]
+
+def test_wplata_po_terminie_zmniejsza_zaleglosc_a_strata_jej_nie_zdejmuje(tmp_path, conn):
+    # Wpłata 700 zł ZA VIII dnia 25.09 (po terminie 21.09) nie cofa obowiązku:
+    # 1 900 − 700 = 1 200. Termin za IX (20.10) widzi tę samą wpłatę: 1 900 − 700
+    # = 1 200 > 1 000, więc kwota ta sama, a okres zostaje VIII.
+    cfg = _cfg(tmp_path)
+    _profile_vat_od_wrzesnia(conn)
+    _kpir_1900_i_strata(conn)
+    _wplata_zaliczki(conn, date(2026, 9, 25), "2026-08", "700")
+
+    wynik = uslugi_zaleglosci.zaleglosci(cfg, conn, dzisiaj=DZIS)
+    _silnik_policzyl_zaliczke(wynik)
+    assert [(z.okres, z.brakuje, z.termin) for z in _pozycje_zaliczki(wynik)] == [
+        ("2026-08", Decimal("1200"), date(2026, 9, 21))
+    ]
+
+
+def test_strata_w_srodku_roku_pod_progiem_nie_daje_zaleglosci_a_grudzien_tak(tmp_path, conn):
+    # Przykład pod progiem na bazie: VIII +5 000 (zaliczka 950), IX −8 000 (dochód −3 000,
+    # zaliczka 0, suma 950), X +5 000 (dochód 2 000, podatek 380), XI +1 000
+    # (dochód 3 000, podatek 570), XII +5 000 (dochód 8 000, podatek 1 520, zaliczka
+    # 570, suma 1 520). Suma nie przekracza 1 000 zł do listopada, więc w październiku
+    # nic nie zalega. Na termin 20.01.2027 suma 1 520 > 1 000 i nic nie wpłacono:
+    # zalega cała suma, okres 2026-12.
+    cfg = _cfg(tmp_path)
+    _profile_vat_od_wrzesnia(conn)
+    kpir_model.zapisz_remanent_poczatkowy(
+        conn, rok=2026, data_spisu=date(2026, 7, 14), wartosc=Decimal("0")
+    )
+    _przychod(conn, "2026-08", "5000")
+    zasiej_koszt_kpir(conn, "2026-09", 8000)
+    _przychod(conn, "2026-10", "5000")
+    _przychod(conn, "2026-11", "1000")
+    _przychod(conn, "2026-12", "5000")
+
+    w_pazdzierniku = uslugi_zaleglosci.zaleglosci(cfg, conn, dzisiaj=DZIS)
+    _silnik_policzyl_zaliczke(w_pazdzierniku)
+    assert _pozycje_zaliczki(w_pazdzierniku) == []
+
+    po_terminie_grudnia = uslugi_zaleglosci.zaleglosci(cfg, conn, dzisiaj=date(2027, 1, 21))
+    _silnik_policzyl_zaliczke(po_terminie_grudnia)
+    assert [
+        (z.okres, z.brakuje, z.termin) for z in _pozycje_zaliczki(po_terminie_grudnia)
+    ] == [("2026-12", Decimal("1520"), date(2027, 1, 20))]
 
 
 def test_zaliczka_nazwa_zalezy_od_formy_opodatkowania(tmp_path, conn, monkeypatch):
