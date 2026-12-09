@@ -31,9 +31,11 @@ TOR_KSIEGI_HANDLOWE = "ksiegi_handlowe"
 #: ETAPY_ZAMKNIETE, bo jeszcze nie jest domknięty.
 # "5b": okno i strona Lista płac (utworzenie, pozycje, wydruk, zatwierdzenie,
 #: księgowanie). Zamknięty w tym samym etapie co ekran.
+# "5c": wpłaty składek płatnika, nkup spółki i QR składek (funkcje `place wplata`
+#: i `place nkup`): etap otwarty, okno i strona jeszcze ich nie wołają.
 # "5d": PIT-4R i PIT-11 (E5d): okno i strona, testy w `test_gui_deklaracje_place.py`
 #: i `web/test_web_deklaracje_place.py`.
-ETAPY = ("1e", "2", "3", "4", "5", "5b", "5d", "w3")
+ETAPY = ("1e", "2", "3", "4", "5", "5b", "5c", "5d", "w3")
 
 #: Etapy, w których WSZYSTKIE elementy tabeli mają już odpowiednik na
 # stronie; test egzekwuje to dla każdego etapu z tego zbioru (ekran

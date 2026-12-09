@@ -88,6 +88,15 @@ def spolka(tmp_path: Path):
     uslugi_ksiegi.otworz_okres_obrotowy(
         conn, kontekst=kontekst, nazwa="2026", data_od=_START, data_do=_KONIEC
     )
+    # Wpłaty za DRA 2026-12 wpadają w styczniu 2027 (termin 15.01 / 20.01): dekret
+    # takiej wpłaty potrzebuje okresu obrotowego, który ją obejmuje.
+    uslugi_ksiegi.otworz_okres_obrotowy(
+        conn,
+        kontekst=kontekst,
+        nazwa="2027",
+        data_od=date(2027, 1, 1),
+        data_do=date(2027, 12, 31),
+    )
     uslugi_ksiegi.zasiej_plan_kont(conn, kontekst=kontekst, obowiazuje_od=_START)
     uslugi_ksiegi.ustal_polityke_rachunkowosci(
         conn,
@@ -422,11 +431,13 @@ def test_jdg_wplata_po_terminie_bez_wpisu_kol15_i_z_komunikatem(jdg_z_pracownica
 def test_jdg_czesc_do_terminu_nie_daje_kol15_a_dopelnienie_w_terminie_tak(jdg_z_pracownica):
     """Do terminu muszą być opłacone CAŁE składki (art. 22 ust. 6bb, zdanie pierwsze)."""
     cfg, conn = jdg_z_pracownica
+    kpir_przed = _liczba(conn, "SELECT COUNT(*) FROM kpir_wpis")
     pierwsza = _zaplac(cfg, conn, data_tekst="2027-01-10", kwota_tekst="4000,00")
     assert pierwsza.kpir_wpis_id is None
+    assert _liczba(conn, "SELECT COUNT(*) FROM kpir_wpis") == kpir_przed
     druga = _zaplac(cfg, conn, data_tekst="2027-01-20", kwota_tekst="876,67")
     assert druga.kpir_wpis_id is not None
-    assert _liczba(conn, "SELECT COUNT(*) FROM kpir_wpis") == 1
+    assert _liczba(conn, "SELECT COUNT(*) FROM kpir_wpis") == kpir_przed + 1
 
 
 def test_jdg_kolejna_wplata_po_ujeciu_nie_dubluje_kol15(jdg_z_pracownica):
