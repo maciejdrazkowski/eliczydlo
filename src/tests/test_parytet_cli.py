@@ -90,7 +90,6 @@ _TYLKO_OKNO: dict[Klucz, str] = {
         "podgląd danych JPK przed generacją; `jpk v7m` zbiera je sam w "
         "funkcji generującej"
     ),
-    ("eliczydlo.kontrahenci.cache", "wszyscy"): _WIDOK,
     ("eliczydlo.uslugi.zamkniecie_okresu", "czy_miesiac_zamkniety"): (
         "odczyt zamknięcia miesiąca do listy miesięcy w widoku gotowości roku; "
         "ten sam predykat czyta CLI przez `rozliczenie.stan_miesiaca`, który go woła"

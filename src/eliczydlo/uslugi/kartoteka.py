@@ -209,6 +209,13 @@ def _plan_z_danych(
         "nabywca_adres_l2": dane.nabywca.adres_l2,
         "tryb_vat": dane.tryb_vat,
         "usluga_budowlana": dane.usluga_budowlana,
+        # Waluta, kod kraju i rodzaj identyfikatora przechodzą ze źródła
+        # jak reszta nagłówka: formularz przy zatwierdzeniu wymaga ich
+        # jawnie (`_przygotuj_dane_z_formularza` odmawia bez nich), a
+        # źródło ma prawdziwe wartości, więc plan ich nie dopowiada.
+        "waluta": dane.waluta,
+        "nabywca_kod_kraju": dane.nabywca.kod_kraju,
+        "nabywca_rodzaj_id": dane.nabywca.rodzaj_id,
     }
 
 
@@ -565,6 +572,14 @@ def przygotuj_plany_cykliczne(
                             "nabywca_adres_l2": szablon.nabywca_adres_l2,
                             "tryb_vat": szablon.tryb_vat,
                             "usluga_budowlana": szablon.usluga_budowlana,
+                            # Szablon cykliczny jest krajowy (tryb_vat zna tylko
+                            # 'vat' i 'zwolniony_113'), więc nagłówek walutowy
+                            # ma te same wartości, które `faktury wystaw`
+                            # przyjmuje domyślnie w wierszu poleceń; formularz
+                            # przy zatwierdzeniu wymaga go jawnie.
+                            "waluta": "PLN",
+                            "nabywca_kod_kraju": "PL",
+                            "nabywca_rodzaj_id": "nip",
                         },
                         pozycje=[dict(w) for w in szablon.pozycje],
                         termin_platnosci_dni=szablon.termin_platnosci_dni,
