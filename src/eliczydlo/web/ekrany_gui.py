@@ -29,11 +29,11 @@ TOR_KSIEGI_HANDLOWE = "ksiegi_handlowe"
 # "w3": bramka TESTOWA e-Deklaracji na
 #: karcie Podatki (wysyłka, status, UPO). Etap otwarty: nie jest w
 #: ETAPY_ZAMKNIETE, bo jeszcze nie jest domknięty.
-# "5b": okna i strona list płac (funkcje `place lista`): etap otwarty,
-#: funkcje adaptera (utworz/dodaj pozycję/zatwierdź) dopiero tu trafią
-#: na ekran kartoteki płacowej; wiring i testy HTTP żąda dopiero
-#: zamknięcie etapu.
-ETAPY = ("1e", "2", "3", "4", "5", "5b", "w3")
+# "5b": okno i strona Lista płac (utworzenie, pozycje, wydruk, zatwierdzenie,
+#: księgowanie). Zamknięty w tym samym etapie co ekran.
+# "5d": PIT-4R i PIT-11 (E5d); ekran jeszcze nie istnieje, więc etap otwarty
+#: i jego funkcje (`odnotuj_pit4r`) nie są jeszcze wpięte na stronę.
+ETAPY = ("1e", "2", "3", "4", "5", "5b", "5d", "w3")
 
 #: Etapy, w których WSZYSTKIE elementy tabeli mają już odpowiednik na
 # stronie; test egzekwuje to dla każdego etapu z tego zbioru (ekran
@@ -52,6 +52,8 @@ ETAPY_ZAMKNIETE.add("3")
 ETAPY_ZAMKNIETE.add("4")
 # --- (kartoteki, księgi handlowe, centrum) ---
 ETAPY_ZAMKNIETE.add("5")
+# --- (lista płac: okno i strona) ---
+ETAPY_ZAMKNIETE.add("5b")
 
 
 @dataclass(frozen=True)
@@ -127,6 +129,7 @@ EKRANY: tuple[EkranGui, ...] = (
     EkranGui("profile_ubezpieczeniowe", "profile_ubezpieczeniowe", "Profile ubezpieczeniowe", "Kartoteki", TOR_KPIR, "5"),
     EkranGui("kartoteka_placowa", "kartoteka_placowa", "Osoby i umowy", "Kartoteki", TOR_OBA, "5"),
     EkranGui("import_historii", "import_historii", "Import historii", "Kartoteki", TOR_OBA, "5"),
+    EkranGui("lista_plac", "lista_plac", "Lista płac", "Płace", TOR_OBA, "5b"),
     EkranGui("historia", "historia", "Historia", "", TOR_OBA, "1e"),
     EkranGui("centrum_podmioty", "centrum_podmioty", "Podmioty", "Centrum systemu", TOR_OBA, "5"),
     EkranGui("centrum_ustawienia_firmy", "centrum_ustawienia_firmy", "Ustawienia firmy", "Centrum systemu", TOR_OBA, "5"),

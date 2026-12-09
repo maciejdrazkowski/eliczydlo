@@ -3758,7 +3758,7 @@ def zaksieguj_liste_plac(
 
 
 def wydruk_listy_plac(
-    cfg: Konfiguracja, conn: sqlite3.Connection, *, lista_id: int
+    cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst, lista_id: int
 ) -> str:
     """Tekst wydruku listy z kwotami z bazy — okno i strona pokazują dokładnie
     ten sam napis co CLI."""
@@ -3773,9 +3773,10 @@ def lista_list_plac(
 
 
 def pozycje_listy_plac(
-    cfg: Konfiguracja, conn: sqlite3.Connection, *, lista_id: int
+    cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst, lista_id: int
 ) -> list[uslugi_place.PozycjaListy]:
-    """Czysty odczyt pozycji jednej listy (kwoty jako Decimal)."""
+    """Czysty odczyt pozycji jednej listy (kwoty jako Decimal). Wątek okna przekazuje
+    `kontekst` każdemu adapterowi, więc parametr jest w sygnaturze mimo braku użycia."""
     return uslugi_place.pozycje_listy_plac(conn, lista_id)
 
 

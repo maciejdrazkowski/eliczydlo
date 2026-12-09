@@ -1352,6 +1352,16 @@ def _pozycje_dekretu(pozycje: list[PozycjaListy]) -> list[PozycjaDekretu]:
     ]
 
 
+def czy_zaksiegowana(lista: ListaPlac) -> bool:
+    """Lista ma wpis KPiR albo dekret. Okno i strona pokazują ją jako zaksięgowaną,
+    a ponowne księgowanie jest odmową (ten sam warunek co w `zaksieguj_liste_plac`)."""
+    return (
+        lista.kpir_wpis_pracownikow_id is not None
+        or lista.kpir_wpis_zlecenia_id is not None
+        or lista.dekret_id is not None
+    )
+
+
 def zaksieguj_liste_plac(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,
@@ -1374,11 +1384,7 @@ def zaksieguj_liste_plac(
             f"Lista płac nr {lista_id} jest robocza. Księgować można tylko zatwierdzoną listę.",
             kod="place.lista",
         )
-    if (
-        lista.kpir_wpis_pracownikow_id is not None
-        or lista.kpir_wpis_zlecenia_id is not None
-        or lista.dekret_id is not None
-    ):
+    if czy_zaksiegowana(lista):
         raise NieprawidloweDaneError(
             f"Lista płac nr {lista_id} jest już zaksięgowana. Ponowne zaksięgowanie "
             "to odmowa, nie duplikat.",

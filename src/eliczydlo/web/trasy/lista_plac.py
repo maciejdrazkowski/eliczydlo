@@ -1,0 +1,282 @@
+"""Lista płac płatnika — odpowiednik `gui/screens/lista_plac.py`.
+
+Odczyt: `polecenia.lista_list_plac`, `polecenia.pozycje_listy_plac`,
+`polecenia.wydruk_listy_plac` i `polecenia.lista_umow_placowych` (osoby do
+wyboru przy pozycji). Czynności jak w oknie: utworzenie listy, dodanie
+pozycji z datą rachunku, zatwierdzenie i zaksięgowanie. Strona niczego nie
+liczy: kwoty pochodzą z usługi (wydruk i pozycje), a odmowy usługi wracają
+jako komunikat. Wydruk na stronie to ten sam tekst co w oknie i w CLI.
+"""
+
+from __future__ import annotations
+
+from fastapi import APIRouter, Form, Query, Request
+from fastapi.responses import Response
+
+from eliczydlo.klienci import polecenia
+from eliczydlo.uslugi.place import STATUS_ROBOCZY, STATUS_ZATWIERDZONA, ListaPlac, czy_zaksiegowana
+from eliczydlo.web import formaty, operacje
+from eliczydlo.web.akcje import uruchom, uzupelnij
+from eliczydlo.web.ekrany import Ekran, Kolumna, KontekstEkranu, otworz, strona_ekranu
+
+router = APIRouter()
+EKRAN = Ekran(klucz="lista_plac", sciezka="/lista-plac")
+
+_RODZAJE = (
+    ("umowa_o_prace", "Umowa o pracę"),
+    ("umowa_zlecenia", "Umowa zlecenia"),
+    ("powolanie", "Powołanie (członek zarządu)"),
+)
+
+KOLUMNY_LIST = (
+    Kolumna("numer", "Numer"),
+    Kolumna("miesiac", "Miesiąc należności"),
+    Kolumna("wyplata", "Wypłata"),
+    Kolumna("status", "Status"),
+    Kolumna("zatwierdzono", "Zatwierdzono"),
+    Kolumna("ksiegowanie", "Księgowanie"),
+)
+KOLUMNY_POZYCJI = (
+    Kolumna("osoba", "Osoba"),
+    Kolumna("rodzaj", "Rodzaj"),
+    Kolumna("kod", "Kod tytułu"),
+    Kolumna("brutto", "Brutto"),
+    Kolumna("zdrowotna", "Zdrowotna"),
+    Kolumna("zaliczka", "Zaliczka"),
+    Kolumna("netto", "Netto"),
+    Kolumna("koszt", "Koszt pracodawcy"),
+    Kolumna("rachunek", "Data rachunku"),
+)
+
+
+def _etykieta(wartosci: tuple[tuple[str, str], ...], klucz: str) -> str:
+    return dict(wartosci).get(klucz, klucz)
+
+
+def _id(tekst: str, nazwa: str) -> int:
+    """Identyfikator z formularza; pusty albo cudzy napis to odmowa, nie zgadywanie."""
+    if not tekst.strip().isdigit():
+        raise ValueError(f"Pole „{nazwa}”: wybierz pozycję z listy.")
+    return int(tekst)
+
+
+def _ksiegowanie(lista: ListaPlac) -> str:
+    if czy_zaksiegowana(lista):
+        return "księgi (dekret)" if lista.dekret_id is not None else "KPiR"
+    return "nie zaksięgowana" if lista.status == STATUS_ZATWIERDZONA else "—"
+
+
+@router.get(EKRAN.sciezka)
+def lista_plac(request: Request, lista: str = Query("")) -> Response:
+    with otworz(request, EKRAN) as kon:
+        listy = polecenia.lista_list_plac(
+            kon.cfg, kon.conn, kontekst=kon.kontekst("lista płac: listy")
+        )
+        umowy = polecenia.lista_umow_placowych(
+            kon.cfg, kon.conn, kontekst=kon.kontekst("lista płac: umowy")
+        )
+        wybrana = next((l for l in listy if str(l.id) == lista.strip()), None)
+        if wybrana is None and listy:
+            wybrana = listy[0]
+        pozycje = []
+        wydruk = ""
+        if wybrana is not None:
+            pozycje = polecenia.pozycje_listy_plac(
+                kon.cfg,
+                kon.conn,
+                kontekst=kon.kontekst("lista płac: pozycje"),
+                lista_id=wybrana.id,
+            )
+            wydruk = polecenia.wydruk_listy_plac(
+                kon.cfg,
+                kon.conn,
+                kontekst=kon.kontekst("lista płac: wydruk"),
+                lista_id=wybrana.id,
+            )
+        osoby = {u.id: u for u in umowy}
+        wiersze_list = [
+            {
+                "numer": l.numer or str(l.id),
+                "miesiac": l.miesiac_naleznosci,
+                "wyplata": l.data_wyplaty.isoformat(),
+                "status": "robocza" if l.status == STATUS_ROBOCZY else "zatwierdzona",
+                "zatwierdzono": "—" if l.zatwierdzono_dnia is None else l.zatwierdzono_dnia.isoformat(),
+                "ksiegowanie": _ksiegowanie(l),
+                "id": str(l.id),
+            }
+            for l in listy
+        ]
+        wiersze_pozycji = []
+        for p in pozycje:
+            u = osoby.get(p.umowa_id)
+            wiersze_pozycji.append(
+                {
+                    "osoba": f"{u.imie} {u.nazwisko}" if u is not None else f"umowa nr {p.umowa_id}",
+                    "rodzaj": _etykieta(_RODZAJE, u.rodzaj) if u is not None else "—",
+                    "kod": p.kod_tytulu or "—",
+                    "brutto": formaty.kwota_do_przelewu(p.brutto),
+                    "zdrowotna": formaty.kwota_do_przelewu(p.zdrowotna),
+                    "zaliczka": formaty.kwota_do_przelewu(p.zaliczka),
+                    "netto": formaty.kwota_do_przelewu(p.netto),
+                    "koszt": formaty.kwota_do_przelewu(p.koszt_pracodawcy),
+                    "rachunek": "—" if p.data_rachunku is None else p.data_rachunku.isoformat(),
+                }
+            )
+        robocza = wybrana is not None and wybrana.status == STATUS_ROBOCZY
+        zatwierdzona = wybrana is not None and wybrana.status == STATUS_ZATWIERDZONA
+        kafelki = (
+            ("List płac", str(len(listy))),
+            ("Roboczych", str(sum(1 for l in listy if l.status == STATUS_ROBOCZY))),
+            ("Zatwierdzonych", str(sum(1 for l in listy if l.status == STATUS_ZATWIERDZONA))),
+        )
+        osoby_do_pozycji = [
+            (str(u.id), f"{u.imie} {u.nazwisko} — {u.pesel_zamaskowany} — {_etykieta(_RODZAJE, u.rodzaj)}")
+            for u in umowy
+        ]
+    return strona_ekranu(
+        request,
+        kon,
+        "lista_plac/lista.html",
+        {
+            "kafelki": kafelki,
+            "kolumny_list": KOLUMNY_LIST,
+            "wiersze_list": wiersze_list,
+            "wybrana": None if wybrana is None else {
+                "id": str(wybrana.id),
+                "numer": wybrana.numer or str(wybrana.id),
+                "miesiac": wybrana.miesiac_naleznosci,
+                "robocza": robocza,
+                "zatwierdzona": zatwierdzona,
+                "zaksiegowana": czy_zaksiegowana(wybrana),
+                "pusta": not pozycje,
+            },
+            "kolumny_pozycji": KOLUMNY_POZYCJI,
+            "wiersze_pozycji": wiersze_pozycji,
+            "wydruk": wydruk,
+            "osoby": osoby_do_pozycji,
+            "opcje_umowy_brak": not umowy,
+            "token_utworz": operacje.nowy_token(),
+            "token_pozycja": operacje.nowy_token(),
+            "token_zatwierdz": operacje.nowy_token(),
+            "token_zaksieguj": operacje.nowy_token(),
+        },
+    )
+
+
+@router.post(f"{EKRAN.sciezka}/utworz")
+def utworz_liste(
+    request: Request,
+    token_operacji: str = Form(""),
+    miesiac: str = Form(""),
+    data_wyplaty: str = Form(""),
+    numer: str = Form(""),
+) -> Response:
+    def wykonaj(kon: KontekstEkranu) -> str:
+        uzupelnij({"miesiąc należności": miesiac, "data wypłaty": data_wyplaty})
+        lista_id = polecenia.utworz_liste_plac(
+            kon.cfg,
+            kon.conn,
+            kontekst=kon.kontekst("strona: nowa lista płac"),
+            miesiac_tekst=miesiac.strip(),
+            data_wyplaty_tekst=data_wyplaty.strip(),
+            numer_tekst=numer.strip(),
+        )
+        return f"Utworzono listę płac nr {lista_id}."
+
+    return uruchom(
+        request,
+        EKRAN,
+        operacja="lista_plac_utworz",
+        tytul="Nowa lista płac",
+        token=token_operacji,
+        wykonaj=wykonaj,
+        odswiez=EKRAN.sciezka,
+    )
+
+
+@router.post(f"{EKRAN.sciezka}/pozycja")
+def dodaj_pozycje(
+    request: Request,
+    token_operacji: str = Form(""),
+    lista_id: str = Form(""),
+    umowa_id: str = Form(""),
+    brutto: str = Form(""),
+    data_rachunku: str = Form(""),
+) -> Response:
+    def wykonaj(kon: KontekstEkranu) -> str:
+        uzupelnij({"umowa": umowa_id, "brutto": brutto})
+        lid = _id(lista_id, "lista płac")
+        polecenia.dodaj_pozycje_listy_plac(
+            kon.cfg,
+            kon.conn,
+            kontekst=kon.kontekst(f"strona: pozycja listy płac nr {lid}"),
+            lista_id=lid,
+            umowa_id=_id(umowa_id, "umowa"),
+            brutto_tekst=brutto.strip(),
+            data_rachunku_tekst=data_rachunku.strip() or None,
+        )
+        return f"Dodano pozycję do listy nr {lid}."
+
+    return uruchom(
+        request,
+        EKRAN,
+        operacja="lista_plac_dodaj_pozycje",
+        tytul="Pozycja listy płac",
+        token=token_operacji,
+        wykonaj=wykonaj,
+        odswiez=EKRAN.sciezka,
+    )
+
+
+@router.post(f"{EKRAN.sciezka}/zatwierdz")
+def zatwierdz_liste(
+    request: Request,
+    token_operacji: str = Form(""),
+    lista_id: str = Form(""),
+) -> Response:
+    def wykonaj(kon: KontekstEkranu) -> str:
+        lid = _id(lista_id, "lista płac")
+        polecenia.zatwierdz_liste_plac(
+            kon.cfg,
+            kon.conn,
+            kontekst=kon.kontekst(f"strona: zatwierdzenie listy płac nr {lid}"),
+            lista_id=lid,
+        )
+        return f"Zatwierdzono listę płac nr {lid}."
+
+    return uruchom(
+        request,
+        EKRAN,
+        operacja="lista_plac_zatwierdz",
+        tytul="Zatwierdzenie listy płac",
+        token=token_operacji,
+        wykonaj=wykonaj,
+        odswiez=EKRAN.sciezka,
+    )
+
+
+@router.post(f"{EKRAN.sciezka}/zaksieguj")
+def zaksieguj_liste(
+    request: Request,
+    token_operacji: str = Form(""),
+    lista_id: str = Form(""),
+) -> Response:
+    def wykonaj(kon: KontekstEkranu) -> str:
+        lid = _id(lista_id, "lista płac")
+        polecenia.zaksieguj_liste_plac(
+            kon.cfg,
+            kon.conn,
+            kontekst=kon.kontekst(f"strona: zaksięgowanie listy płac nr {lid}"),
+            lista_id=lid,
+        )
+        return f"Zaksięgowano listę płac nr {lid}."
+
+    return uruchom(
+        request,
+        EKRAN,
+        operacja="lista_plac_zaksieguj",
+        tytul="Zaksięgowanie listy płac",
+        token=token_operacji,
+        wykonaj=wykonaj,
+        odswiez=EKRAN.sciezka,
+    )

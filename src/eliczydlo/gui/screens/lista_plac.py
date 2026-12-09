@@ -1,0 +1,597 @@
+"""Ekran „Płace > Lista płac" — listy płac płatnika (spółka i JDG z pracownikami).
+
+Lista za miesiąc należności: utworzenie, pozycje (umowa i brutto), wydruk,
+zatwierdzenie i zaksięgowanie. Ekran niczego nie liczy. Pozycje i wydruk czyta z
+bazy przez `gui.polecenia` (`pozycje_listy_plac`, `wydruk_listy_plac`); wydruk to
+ten sam tekst co w wierszu poleceń. Kwoty w tabeli pozycji formatuje ta sama
+funkcja co wydruk (`core.kwoty.formatuj_kwote`), więc liczby na ekranie są równe
+liczbom na wydruku.
+
+Odmowy usługi (lista zatwierdzona, zamknięty miesiąc, data rachunku przy
+wynagrodzeniu pracownika, zlecenie pod ryczałtem i inne) wracają jako błąd
+domenowy z komunikatem. Okno ich nie obchodzi i niczego nie zgaduje.
+"""
+
+from __future__ import annotations
+
+from datetime import date
+
+from PySide6.QtWidgets import (
+    QAbstractItemView,
+    QComboBox,
+    QDialog,
+    QDialogButtonBox,
+    QFormLayout,
+    QHBoxLayout,
+    QHeaderView,
+    QLabel,
+    QLineEdit,
+    QMessageBox,
+    QPlainTextEdit,
+    QPushButton,
+    QScrollArea,
+    QTableWidget,
+    QTableWidgetItem,
+    QVBoxLayout,
+    QWidget,
+)
+
+from eliczydlo.core.config import Konfiguracja
+from eliczydlo.core.kwoty import formatuj_kwote
+from eliczydlo.gui import polecenia, styl
+from eliczydlo.gui.dialogi import PowlokaEkranu, pokaz_blad_domenowy
+from eliczydlo.gui.powloka import (
+    Karta,
+    KafelekLiczby,
+    NakladkaZajetosci,
+    naglowek_ekranu,
+    zastosuj_wyglad_tabeli,
+)
+from eliczydlo.gui.watek_bazy import WatekBazy
+from eliczydlo.uslugi.place import (
+    STATUS_ROBOCZY,
+    STATUS_ZATWIERDZONA,
+    ListaPlac,
+    PozycjaListy,
+    UmowaPlacowa,
+    czy_zaksiegowana,
+)
+
+_POL_LISTY = "lista_plac_listy"
+_POL_UMOWY = "lista_plac_umowy"
+_POL_POZYCJE = "lista_plac_pozycje"
+_POL_WYDRUK = "lista_plac_wydruk"
+_POL_UTWORZ = "lista_plac_utworz"
+_POL_DODAJ_POZYCJE = "lista_plac_dodaj_pozycje"
+_POL_ZATWIERDZ = "lista_plac_zatwierdz"
+_POL_ZAKSIEGUJ = "lista_plac_zaksieguj"
+
+_KOLUMNY_LIST = (
+    "Numer",
+    "Miesiąc należności",
+    "Wypłata",
+    "Status",
+    "Zatwierdzono",
+    "Księgowanie",
+)
+_KOLUMNY_POZYCJI = (
+    "Osoba",
+    "Rodzaj",
+    "Kod tytułu",
+    "Brutto",
+    "Zdrowotna",
+    "Zaliczka",
+    "Netto",
+    "Koszt pracodawcy",
+    "Data rachunku",
+)
+_RODZAJE = {
+    "umowa_o_prace": "Umowa o pracę",
+    "umowa_zlecenia": "Umowa zlecenia",
+    "powolanie": "Powołanie (członek zarządu)",
+}
+
+
+def _owin(uklad: QHBoxLayout) -> QWidget:
+    """Owija poziomy pasek przycisków w `QWidget`, żeby dało się go dodać do `Karta`."""
+    pojemnik = QWidget()
+    pojemnik.setLayout(uklad)
+    return pojemnik
+
+
+def _data_tekst(dzien: date | None) -> str:
+    return "—" if dzien is None else dzien.isoformat()
+
+
+def _status_tekst(lista: ListaPlac) -> str:
+    return "robocza" if lista.status == STATUS_ROBOCZY else "zatwierdzona"
+
+
+def _ksiegowanie_tekst(lista: ListaPlac) -> str:
+    if czy_zaksiegowana(lista):
+        return "KPiR" if lista.dekret_id is None else "księgi (dekret)"
+    return "nie zaksięgowana" if lista.status == STATUS_ZATWIERDZONA else "—"
+
+
+class _NowaListaDialog(QDialog):
+    """„+ Nowa lista…" — miesiąc należności i data wypłaty. Puste pola nie dostają
+    wartości domyślnej: lista bez miesiąca albo daty to odmowa, nie zgadywanie."""
+
+    def __init__(self, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self.setWindowTitle("Nowa lista płac")
+        self._miesiac = QLineEdit()
+        self._miesiac.setPlaceholderText("RRRR-MM")
+        self._wyplata = QLineEdit()
+        self._wyplata.setPlaceholderText("RRRR-MM-DD")
+        self._numer = QLineEdit()
+        self._numer.setPlaceholderText("nieobowiązkowy, np. 11/2026")
+
+        uklad_formularza = QFormLayout()
+        uklad_formularza.addRow("Miesiąc należności:", self._miesiac)
+        uklad_formularza.addRow("Data wypłaty:", self._wyplata)
+        uklad_formularza.addRow("Numer listy:", self._numer)
+        przyciski = QDialogButtonBox(
+            QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel
+        )
+        przyciski.accepted.connect(self._sprobuj_zaakceptowac)
+        przyciski.rejected.connect(self.reject)
+
+        uklad = QVBoxLayout(self)
+        uklad.addLayout(uklad_formularza)
+        uklad.addWidget(przyciski)
+
+    def _sprobuj_zaakceptowac(self) -> None:
+        brakujace: list[str] = []
+        if not self._miesiac.text().strip():
+            brakujace.append("miesiąc należności")
+        if not self._wyplata.text().strip():
+            brakujace.append("data wypłaty")
+        if brakujace:
+            QMessageBox.warning(self, "Brak danych", "Uzupełnij: " + ", ".join(brakujace) + ".")
+            return
+        self.accept()
+
+    def dane(self) -> dict[str, object]:
+        return {
+            "miesiac_tekst": self._miesiac.text().strip(),
+            "data_wyplaty_tekst": self._wyplata.text().strip(),
+            "numer_tekst": self._numer.text().strip(),
+        }
+
+
+class _DodajPozycjeDialog(QDialog):
+    """„+ Dodaj pozycję…" — umowa z kartoteki i brutto. Data rachunku jest tylko dla
+    zlecenia i zarządu (usługa odrzuca ją przy wynagrodzeniu pracownika)."""
+
+    def __init__(self, umowy: tuple[UmowaPlacowa, ...], parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self.setWindowTitle("Dodaj pozycję listy płac")
+        self._umowa = QComboBox()
+        self._umowa.addItem("— wybierz —", None)
+        for umowa in umowy:
+            etykieta = (
+                f"{umowa.imie} {umowa.nazwisko} — {umowa.pesel_zamaskowany} — "
+                f"{_RODZAJE.get(umowa.rodzaj, umowa.rodzaj)} od {umowa.obowiazuje_od.isoformat()}"
+            )
+            self._umowa.addItem(etykieta, umowa.id)
+        self._brutto = QLineEdit()
+        self._brutto.setPlaceholderText("np. 6000,00")
+        self._rachunek = QLineEdit()
+        self._rachunek.setPlaceholderText("RRRR-MM-DD, tylko zlecenie i zarząd (nieobowiązkowa)")
+
+        uklad_formularza = QFormLayout()
+        uklad_formularza.addRow("Umowa:", self._umowa)
+        uklad_formularza.addRow("Brutto (zł):", self._brutto)
+        uklad_formularza.addRow("Data rachunku:", self._rachunek)
+        przyciski = QDialogButtonBox(
+            QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel
+        )
+        przyciski.accepted.connect(self._sprobuj_zaakceptowac)
+        przyciski.rejected.connect(self.reject)
+
+        uklad = QVBoxLayout(self)
+        uklad.addLayout(uklad_formularza)
+        uklad.addWidget(przyciski)
+
+    def _sprobuj_zaakceptowac(self) -> None:
+        brakujace: list[str] = []
+        if self._umowa.currentData() is None:
+            brakujace.append("umowa")
+        if not self._brutto.text().strip():
+            brakujace.append("brutto")
+        if brakujace:
+            QMessageBox.warning(self, "Brak danych", "Uzupełnij: " + ", ".join(brakujace) + ".")
+            return
+        self.accept()
+
+    def dane(self) -> dict[str, object]:
+        return {
+            "umowa_id": self._umowa.currentData(),
+            "brutto_tekst": self._brutto.text().strip(),
+            "data_rachunku_tekst": self._rachunek.text().strip() or None,
+        }
+
+
+class EkranListaPlac(QWidget):
+    def __init__(self, cfg: Konfiguracja, watek: WatekBazy, parent=None) -> None:
+        super().__init__(parent)
+        self._cfg = cfg
+        self._watek = watek
+        self._kontekst = PowlokaEkranu(self, watek, cfg.firma_nip, self._podmiot_zmieniony)
+        self._listy: tuple[ListaPlac, ...] = ()
+        self._pozycje: tuple[PozycjaListy, ...] = ()
+        self._umowy: tuple[UmowaPlacowa, ...] = ()
+        #: Odczyty, na które ekran jeszcze czeka. Zasłona znika dopiero, gdy przyjdą
+        #: wszystkie (lista, umowy, a przy wybranej liście pozycje i wydruk).
+        self._oczekiwane: set[str] = set()
+        self._zajety = False
+
+        self._naglowek = naglowek_ekranu("Płace — Lista płac")
+
+        # zasłona zajętości — rodzic `self`, wzorzec `kartoteka_placowa.py`.
+        self._zaslona = NakladkaZajetosci(self)
+
+        self._kafelek_list = KafelekLiczby("List płac", "kartoteki", styl.AKCENT)
+        self._kafelek_robocze = KafelekLiczby("Roboczych", "oczekuje", styl.TEKST_DRUGORZEDNY)
+        self._kafelek_zatwierdzone = KafelekLiczby("Zatwierdzonych", "sukces", styl.SUKCES)
+
+        self._tabela_list = QTableWidget(0, len(_KOLUMNY_LIST))
+        self._tabela_list.setHorizontalHeaderLabels(_KOLUMNY_LIST)
+        zastosuj_wyglad_tabeli(self._tabela_list)
+        self._tabela_list.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
+        self._tabela_list.horizontalHeader().setSectionResizeMode(
+            0, QHeaderView.ResizeMode.Stretch
+        )
+        self._tabela_list.selectionModel().selectionChanged.connect(self._selekcja_zmieniona)
+
+        self._tabela_pozycji = QTableWidget(0, len(_KOLUMNY_POZYCJI))
+        self._tabela_pozycji.setHorizontalHeaderLabels(_KOLUMNY_POZYCJI)
+        zastosuj_wyglad_tabeli(self._tabela_pozycji)
+        self._tabela_pozycji.horizontalHeader().setSectionResizeMode(
+            0, QHeaderView.ResizeMode.Stretch
+        )
+
+        self._werdykt_list = QLabel()
+        self._werdykt_list.setWordWrap(True)
+        self._werdykt_pozycji = QLabel()
+        self._werdykt_pozycji.setWordWrap(True)
+
+        self._wydruk = QPlainTextEdit()
+        self._wydruk.setReadOnly(True)
+        self._wydruk.setPlaceholderText("Wydruk pojawi się po wybraniu listy.")
+
+        self._przycisk_nowa = QPushButton("+ Nowa lista…")
+        self._przycisk_nowa.setProperty("rola", "glowny")
+        self._przycisk_nowa.clicked.connect(self._nowa_lista)
+        self._przycisk_zatwierdz = QPushButton("Zatwierdź listę…")
+        self._przycisk_zatwierdz.clicked.connect(self._zatwierdz)
+        self._przycisk_zaksieguj = QPushButton("Zaksięguj listę…")
+        self._przycisk_zaksieguj.clicked.connect(self._zaksieguj)
+        self._przycisk_pozycja = QPushButton("+ Dodaj pozycję…")
+        self._przycisk_pozycja.clicked.connect(self._dodaj_pozycje)
+
+        pasek_list = QHBoxLayout()
+        pasek_list.addWidget(self._przycisk_nowa)
+        pasek_list.addWidget(self._przycisk_zatwierdz)
+        pasek_list.addWidget(self._przycisk_zaksieguj)
+        pasek_list.addStretch()
+
+        pasek_pozycji = QHBoxLayout()
+        pasek_pozycji.addWidget(self._przycisk_pozycja)
+        pasek_pozycji.addStretch()
+
+        kafelki = QHBoxLayout()
+        kafelki.setSpacing(styl.ODSTEP_M)
+        for kafelek in (self._kafelek_list, self._kafelek_robocze, self._kafelek_zatwierdzone):
+            kafelki.addWidget(kafelek)
+
+        karta_list = Karta("Listy płac")
+        karta_list.dodaj(_owin(pasek_list))
+        karta_list.dodaj(self._tabela_list)
+        karta_list.dodaj(self._werdykt_list)
+
+        karta_pozycji = Karta("Pozycje wybranej listy")
+        karta_pozycji.dodaj(_owin(pasek_pozycji))
+        karta_pozycji.dodaj(self._tabela_pozycji)
+        karta_pozycji.dodaj(self._werdykt_pozycji)
+
+        karta_wydruku = Karta("Wydruk listy")
+        karta_wydruku.dodaj(self._wydruk)
+
+        tresc = QWidget()
+        uklad_tresci = QVBoxLayout(tresc)
+        uklad_tresci.setSpacing(styl.ODSTEP_L)
+        uklad_tresci.addWidget(self._naglowek)
+        uklad_tresci.addLayout(kafelki)
+        uklad_tresci.addWidget(karta_list)
+        uklad_tresci.addWidget(karta_pozycji)
+        uklad_tresci.addWidget(karta_wydruku)
+
+        # Obszar przewijania: karty z tabelami razem mogą przerosnąć 1180 × 820.
+        przewijanie = QScrollArea()
+        przewijanie.setWidget(tresc)
+        przewijanie.setWidgetResizable(True)
+        przewijanie.setFrameShape(QScrollArea.Shape.NoFrame)
+
+        uklad = QVBoxLayout(self)
+        uklad.setContentsMargins(0, 0, 0, 0)
+        uklad.addWidget(przewijanie)
+
+        self._watek.wynik_gotowy.connect(self._wynik_gotowy)
+        router = self._watek.router_bledow
+        for id_polecenia in (
+            _POL_LISTY,
+            _POL_UMOWY,
+            _POL_POZYCJE,
+            _POL_WYDRUK,
+            _POL_UTWORZ,
+            _POL_DODAJ_POZYCJE,
+            _POL_ZATWIERDZ,
+            _POL_ZAKSIEGUJ,
+        ):
+            router.zarejestruj(id_polecenia, self._blad)
+
+        # Dopiero TERAZ, po `connect`/rejestracji routera — jak w pozostałych ekranach.
+        self._pokaz()
+
+    # --- pobieranie danych ---
+
+    def _pokaz(self) -> None:
+        self._oczekiwane = {_POL_LISTY, _POL_UMOWY}
+        self._ustaw_zajety(True)
+        self._kontekst.wyslij(self._watek, _POL_LISTY, polecenia.lista_list_plac)
+        self._kontekst.wyslij(self._watek, _POL_UMOWY, polecenia.lista_umow_placowych)
+
+    def _czytaj_wybrana(self) -> None:
+        """Pozycje i wydruk wybranej listy. Bez wybranej listy tabele są puste."""
+        lista = self._zaznaczona_lista()
+        if lista is None:
+            self._pozycje = ()
+            self._tabela_pozycji.setRowCount(0)
+            self._werdykt_pozycji.setText("")
+            self._wydruk.setPlainText("")
+            return
+        self._oczekiwane.update({_POL_POZYCJE, _POL_WYDRUK})
+        self._kontekst.wyslij(
+            self._watek, _POL_POZYCJE, polecenia.pozycje_listy_plac, lista_id=lista.id
+        )
+        self._kontekst.wyslij(
+            self._watek, _POL_WYDRUK, polecenia.wydruk_listy_plac, lista_id=lista.id
+        )
+
+    def _podmiot_zmieniony(self, entity_id: str) -> None:
+        # Zlecenie w locie z opuszczonego podmiotu nie wróci tutaj (`przyjmij`
+        # je odrzuci), więc zasłona zdejmowana jest jawnie, zanim ruszy ponowne
+        # wczytanie. Wzorzec: `kartoteka_placowa.py::_podmiot_zmieniony`.
+        self._zaslona.ukryj()
+        self._oczekiwane.clear()
+        self._listy = ()
+        self._pozycje = ()
+        self._umowy = ()
+        self._wyczysc_widoki()
+        self._pokaz()
+
+    def _wyczysc_widoki(self) -> None:
+        # Czyszczenie tabel zmienia zaznaczenie; sygnały modelu są wyłączone, żeby
+        # nie uruchomić odczytu dla listy, której już nie ma.
+        model = self._tabela_list.selectionModel()
+        model.blockSignals(True)
+        self._tabela_list.setRowCount(0)
+        model.blockSignals(False)
+        self._tabela_pozycji.setRowCount(0)
+        self._werdykt_list.setText("")
+        self._werdykt_pozycji.setText("")
+        self._wydruk.setPlainText("")
+        for kafelek in (self._kafelek_list, self._kafelek_robocze, self._kafelek_zatwierdzone):
+            kafelek.ustaw_nieznana()
+
+    # --- routing wyników ---
+
+    def _wynik_gotowy(self, id_polecenia: object, wynik: object) -> None:
+        if not self._kontekst.przyjmij(id_polecenia):
+            return
+        if id_polecenia == _POL_LISTY:
+            self._pokaz_listy(wynik)  # type: ignore[arg-type]
+            self._oczekiwane.discard(_POL_LISTY)
+            self._czytaj_wybrana()
+        elif id_polecenia == _POL_UMOWY:
+            self._umowy = wynik  # type: ignore[assignment]
+            self._oczekiwane.discard(_POL_UMOWY)
+            self._pokaz_pozycje()
+        elif id_polecenia == _POL_POZYCJE:
+            self._pozycje = wynik  # type: ignore[assignment]
+            self._oczekiwane.discard(_POL_POZYCJE)
+            self._pokaz_pozycje()
+        elif id_polecenia == _POL_WYDRUK:
+            self._wydruk.setPlainText(wynik)  # type: ignore[arg-type]
+            self._oczekiwane.discard(_POL_WYDRUK)
+        elif id_polecenia in (_POL_UTWORZ, _POL_DODAJ_POZYCJE, _POL_ZATWIERDZ, _POL_ZAKSIEGUJ):
+            # Zapis przeładowuje listy, umowy i wybraną listę; zasłona zdejmie się po nich.
+            self._pokaz()
+            return
+        if not self._oczekiwane:
+            self._ustaw_zajety(False)
+
+    def _pokaz_listy(self, listy: tuple[ListaPlac, ...]) -> None:
+        poprzednia = self._zaznaczona_lista()
+        model = self._tabela_list.selectionModel()
+        model.blockSignals(True)
+        self._listy = listy
+        self._tabela_list.setRowCount(len(listy))
+        for i, lista in enumerate(listy):
+            kolumny = (
+                lista.numer or str(lista.id),
+                lista.miesiac_naleznosci,
+                lista.data_wyplaty.isoformat(),
+                _status_tekst(lista),
+                _data_tekst(lista.zatwierdzono_dnia),
+                _ksiegowanie_tekst(lista),
+            )
+            for kolumna, tekst in enumerate(kolumny):
+                self._tabela_list.setItem(i, kolumna, QTableWidgetItem(tekst))
+        # Zaznaczenie wraca na tę samą listę, jeśli nadal istnieje; inaczej pierwsza od góry
+        # (lista jest sortowana od najnowszej).
+        self._tabela_list.clearSelection()
+        wiersz = next((i for i, l in enumerate(listy) if poprzednia is not None and l.id == poprzednia.id), 0)
+        if listy:
+            self._tabela_list.selectRow(wiersz)
+        model.blockSignals(False)
+
+        self._kafelek_list.ustaw(str(len(listy)))
+        self._kafelek_robocze.ustaw(str(sum(1 for l in listy if l.status == STATUS_ROBOCZY)))
+        self._kafelek_zatwierdzone.ustaw(str(sum(1 for l in listy if l.status == STATUS_ZATWIERDZONA)))
+        self._werdykt_list.setText(
+            ""
+            if listy
+            else (
+                "Brak list płac. Dodaj listę przyciskiem „+ Nowa lista…”; kwoty liczy program, "
+                "a wydruk pochodzi z bazy."
+            )
+        )
+        self._odswiez_przyciski()
+
+    def _pokaz_pozycje(self) -> None:
+        """Tabela pozycji wybranej listy. Woła się po odczycie pozycji i po odczycie umów,
+        bo nazwisko osoby bierze się z umów: kolejność wyników nie jest gwarantowana."""
+        umowy = {u.id: u for u in self._umowy}
+        pozycje = self._pozycje
+        self._tabela_pozycji.setRowCount(len(pozycje))
+        for i, p in enumerate(pozycje):
+            umowa = umowy.get(p.umowa_id)
+            kolumny = (
+                f"{umowa.imie} {umowa.nazwisko}" if umowa is not None else f"umowa nr {p.umowa_id}",
+                _RODZAJE.get(umowa.rodzaj, "—") if umowa is not None else "—",
+                p.kod_tytulu or "—",
+                formatuj_kwote(p.brutto),
+                formatuj_kwote(p.zdrowotna),
+                formatuj_kwote(p.zaliczka),
+                formatuj_kwote(p.netto),
+                formatuj_kwote(p.koszt_pracodawcy),
+                _data_tekst(p.data_rachunku),
+            )
+            for kolumna, tekst in enumerate(kolumny):
+                self._tabela_pozycji.setItem(i, kolumna, QTableWidgetItem(tekst))
+        lista = self._zaznaczona_lista()
+        self._werdykt_pozycji.setText(
+            ""
+            if lista is None or pozycje
+            else "Lista nie ma pozycji. Zatwierdzenie i księgowanie bez pozycji są odmową."
+        )
+
+    def _blad(self, id_polecenia: object, wyjatek: BaseException) -> None:
+        if not self._kontekst.przyjmij(id_polecenia):
+            return
+        self._oczekiwane.clear()
+        self._ustaw_zajety(False)
+        pokaz_blad_domenowy(self, wyjatek)
+
+    # --- selekcja i stan przycisków ---
+
+    def _zaznaczona_lista(self) -> ListaPlac | None:
+        indeksy = self._tabela_list.selectionModel().selectedRows()
+        if not indeksy:
+            return None
+        wiersz = indeksy[0].row()
+        return self._listy[wiersz] if wiersz < len(self._listy) else None
+
+    def _selekcja_zmieniona(self) -> None:
+        self._odswiez_przyciski()
+        self._czytaj_wybrana()
+
+    def _odswiez_przyciski(self) -> None:
+        lista = self._zaznaczona_lista()
+        wolne = not self._zajety
+        robocza = lista is not None and lista.status == STATUS_ROBOCZY
+        zatwierdzona = lista is not None and lista.status == STATUS_ZATWIERDZONA
+        self._przycisk_nowa.setEnabled(wolne)
+        self._przycisk_pozycja.setEnabled(wolne and robocza)
+        self._przycisk_zatwierdz.setEnabled(wolne and robocza)
+        # „Zaksięguj” tylko dla zatwierdzonej listy bez wpisu: drugie księgowanie jest odmową.
+        self._przycisk_zaksieguj.setEnabled(
+            wolne and zatwierdzona and lista is not None and not czy_zaksiegowana(lista)
+        )
+
+    def _ustaw_zajety(self, zajety: bool) -> None:
+        self._zajety = zajety
+        self._odswiez_przyciski()
+        if zajety:
+            self._zaslona.pokaz("Wczytywanie danych…")
+        else:
+            self._zaslona.ukryj()
+
+    # --- akcje ---
+
+    def _nowa_lista(self) -> None:
+        dialog = _NowaListaDialog(parent=self)
+        if dialog.exec() != QDialog.DialogCode.Accepted:
+            return
+        dane = dialog.dane()
+        self._ustaw_zajety(True)
+        self._kontekst.wyslij(
+            self._watek,
+            _POL_UTWORZ,
+            polecenia.utworz_liste_plac,
+            opis=f"Nowa lista płac za {dane['miesiac_tekst']}.",
+            **dane,
+        )
+
+    def _dodaj_pozycje(self) -> None:
+        lista = self._zaznaczona_lista()
+        if lista is None or lista.status != STATUS_ROBOCZY:
+            return
+        dialog = _DodajPozycjeDialog(self._umowy, parent=self)
+        if dialog.exec() != QDialog.DialogCode.Accepted:
+            return
+        self._ustaw_zajety(True)
+        self._kontekst.wyslij(
+            self._watek,
+            _POL_DODAJ_POZYCJE,
+            polecenia.dodaj_pozycje_listy_plac,
+            opis=f"Pozycja listy płac nr {lista.numer or lista.id}.",
+            lista_id=lista.id,
+            **dialog.dane(),
+        )
+
+    def _zatwierdz(self) -> None:
+        lista = self._zaznaczona_lista()
+        if lista is None or lista.status != STATUS_ROBOCZY:
+            return
+        odpowiedz = QMessageBox.question(
+            self,
+            "Zatwierdzenie listy",
+            f"Zatwierdzić listę nr {lista.numer or lista.id} za {lista.miesiac_naleznosci}? "
+            "Po zatwierdzeniu pozycje się nie zmienią, a kod tytułu każdej umowy zostanie "
+            "przybity z kartoteki na dzień zatwierdzenia.",
+        )
+        if odpowiedz != QMessageBox.StandardButton.Yes:
+            return
+        self._ustaw_zajety(True)
+        self._kontekst.wyslij(
+            self._watek,
+            _POL_ZATWIERDZ,
+            polecenia.zatwierdz_liste_plac,
+            opis=f"Zatwierdzenie listy płac nr {lista.numer or lista.id}.",
+            lista_id=lista.id,
+        )
+
+    def _zaksieguj(self) -> None:
+        lista = self._zaznaczona_lista()
+        if lista is None or lista.status != STATUS_ZATWIERDZONA or czy_zaksiegowana(lista):
+            return
+        odpowiedz = QMessageBox.question(
+            self,
+            "Zaksięgowanie listy",
+            f"Zaksięgować listę nr {lista.numer or lista.id} za {lista.miesiac_naleznosci}? "
+            "Księgowanie tworzy wpis KPiR albo dekret i nie da się go powtórzyć.",
+        )
+        if odpowiedz != QMessageBox.StandardButton.Yes:
+            return
+        self._ustaw_zajety(True)
+        self._kontekst.wyslij(
+            self._watek,
+            _POL_ZAKSIEGUJ,
+            polecenia.zaksieguj_liste_plac,
+            opis=f"Zaksięgowanie listy płac nr {lista.numer or lista.id}.",
+            lista_id=lista.id,
+        )

@@ -1,0 +1,171 @@
+"""Ekran „Płace — Lista płac" na stronie (`web/trasy/lista_plac.py`).
+
+Czynności idą przez te same adaptery co okno. Test skutku sprawdza wiersz w bazie
+(`wiersze`), a nie tylko napis odpowiedzi. Kwoty na stronie są z usługi: netto
+4420,43 to wynik przepisu z `test_place_ksiegowanie.py` (pracownik 6000,00,
+umowa o pracę, PIT-2, KUP 250, stopa 1,67%).
+"""
+
+from __future__ import annotations
+
+from tests.web.mapa_pokrycia import pokrywa_mutacje
+from tests.web.pomocnicze_ekranow import TOKEN, tekst_widoczny, wiersze
+
+PESEL = "90010100009"
+URL = "/lista-plac"
+KARTOTEKA = "/kartoteka-placowa"
+
+
+def _umowa(klient, csrf, token=TOKEN) -> None:
+    dane = {
+        "csrf": csrf,
+        "token_operacji": token,
+        "imie": "Anna",
+        "nazwisko": "Testowa",
+        "pesel": PESEL,
+        "rodzaj": "umowa_o_prace",
+        "odplatnosc": "tak",
+        "kod_tytulu": "011000",
+        "kup": "podstawowe",
+        "pit2": "tak",
+        "ppk": "nie_uczestniczy",
+        "obowiazuje_od": "2026-01-01",
+        "obowiazuje_do": "",
+    }
+    odp = klient.post(f"{KARTOTEKA}/umowa", data=dane)
+    assert "Zapisano umowę" in odp.text, odp.text
+
+
+def _stopa(klient, csrf) -> None:
+    odp = klient.post(
+        f"{KARTOTEKA}/stopa",
+        data={
+            "csrf": csrf,
+            "token_operacji": TOKEN + "s",
+            "obowiazuje_od": "2026-01-01",
+            "obowiazuje_do": "",
+            "stopa": "1,67",
+            "podstawa": "art. 28 ust. 1 ustawy wypadkowej",
+        },
+    )
+    assert "Zapisano stopę" in odp.text, odp.text
+
+
+def _id_umowy(ustawienia) -> int:
+    return wiersze(ustawienia, "SELECT id FROM umowa_placowa")[0][0]
+
+
+def _utworz(klient, csrf, token, ustawienia) -> int:
+    odp = klient.post(
+        f"{URL}/utworz",
+        data={
+            "csrf": csrf,
+            "token_operacji": token,
+            "miesiac": "2026-11",
+            "data_wyplaty": "2026-12-10",
+            "numer": "11/2026",
+        },
+    )
+    assert "Utworzono listę płac" in odp.text, odp.text
+    return wiersze(ustawienia, "SELECT id FROM lista_plac")[0][0]
+
+
+def _pozycja(klient, csrf, token, lista_id, umowa_id, brutto="6000,00", rachunek=""):
+    return klient.post(
+        f"{URL}/pozycja",
+        data={
+            "csrf": csrf,
+            "token_operacji": token,
+            "lista_id": str(lista_id),
+            "umowa_id": str(umowa_id),
+            "brutto": brutto,
+            "data_rachunku": rachunek,
+        },
+    )
+
+
+def _przygotuj_liste(klient, csrf, ustawienia) -> int:
+    """Umowa, stopa, robocza lista z jedną pozycją 6000,00."""
+    _umowa(klient, csrf)
+    _stopa(klient, csrf)
+    lista_id = _utworz(klient, csrf, TOKEN + "u", ustawienia)
+    odp = _pozycja(klient, csrf, TOKEN + "p", lista_id, _id_umowy(ustawienia))
+    assert "Dodano pozycję" in odp.text, odp.text
+    return lista_id
+
+
+def test_strona_listy_pokazuje_pozycje_z_kwotami_z_uslugi(klient, konto, csrf_sesji, ustawienia):
+    lista_id = _przygotuj_liste(klient, csrf_sesji, ustawienia)
+
+    odp = klient.get(f"{URL}?lista={lista_id}")
+
+    assert odp.status_code == 200
+    tekst = tekst_widoczny(odp.text)
+    assert "Anna Testowa" in tekst
+    assert "6000,00" in tekst
+    assert "4420,43" in tekst
+    assert "robocza" in tekst
+
+
+@pokrywa_mutacje("utworz_liste_plac")
+def test_utworz_liste_zapisuje_robocza_liste(klient, konto, csrf_sesji, ustawienia):
+    _utworz(klient, csrf_sesji, TOKEN + "u", ustawienia)
+
+    assert wiersze(ustawienia, "SELECT miesiac_naleznosci, data_wyplaty, numer, status FROM lista_plac") == [
+        ("2026-11", "2026-12-10", "11/2026", "roboczy")
+    ]
+
+
+@pokrywa_mutacje("dodaj_pozycje_listy_plac")
+def test_druga_pozycja_tej_samej_umowy_to_odmowa_bez_wiersza(klient, konto, csrf_sesji, ustawienia):
+    lista_id = _przygotuj_liste(klient, csrf_sesji, ustawienia)
+
+    odp = _pozycja(klient, csrf_sesji, TOKEN + "p2", lista_id, _id_umowy(ustawienia))
+
+    assert "komunikat-blad" in odp.text, odp.text
+    assert len(wiersze(ustawienia, "SELECT id FROM pozycja_listy_plac")) == 1
+
+
+@pokrywa_mutacje("zatwierdz_liste_plac")
+def test_zatwierdzenie_zmienia_status_i_druga_proba_odmawia(klient, konto, csrf_sesji, ustawienia):
+    lista_id = _przygotuj_liste(klient, csrf_sesji, ustawienia)
+    dane = {"csrf": csrf_sesji, "lista_id": str(lista_id)}
+
+    odp = klient.post(f"{URL}/zatwierdz", data={**dane, "token_operacji": TOKEN + "z"})
+    assert "Zatwierdzono listę płac" in odp.text, odp.text
+    assert wiersze(ustawienia, "SELECT status FROM lista_plac WHERE id = ?", (lista_id,)) == [
+        ("zatwierdzona",)
+    ]
+
+    odp = klient.post(f"{URL}/zatwierdz", data={**dane, "token_operacji": TOKEN + "z2"})
+    assert "komunikat-blad" in odp.text, odp.text
+    assert wiersze(ustawienia, "SELECT status FROM lista_plac WHERE id = ?", (lista_id,)) == [
+        ("zatwierdzona",)
+    ]
+
+
+@pokrywa_mutacje("zaksieguj_liste_plac")
+def test_zaksieguj_robocza_lista_to_odmowa_bez_dekretu_i_wpisu(klient, konto, csrf_sesji, ustawienia):
+    lista_id = _przygotuj_liste(klient, csrf_sesji, ustawienia)
+
+    odp = klient.post(
+        f"{URL}/zaksieguj",
+        data={"csrf": csrf_sesji, "token_operacji": TOKEN + "k", "lista_id": str(lista_id)},
+    )
+
+    assert "komunikat-blad" in odp.text, odp.text
+    assert wiersze(
+        ustawienia,
+        "SELECT dekret_id, kpir_wpis_pracownikow_id, kpir_wpis_zlecenia_id FROM lista_plac WHERE id = ?",
+        (lista_id,),
+    ) == [(None, None, None)]
+
+
+def test_pusty_identyfikator_listy_to_komunikat_bez_zapisu(klient, konto, csrf_sesji, ustawienia):
+    odp = klient.post(
+        f"{URL}/zatwierdz",
+        data={"csrf": csrf_sesji, "token_operacji": TOKEN + "e", "lista_id": ""},
+    )
+
+    assert "komunikat-blad" in odp.text, odp.text
+    assert wiersze(ustawienia, "SELECT id FROM lista_plac") == []

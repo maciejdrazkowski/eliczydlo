@@ -1,0 +1,226 @@
+"""Ekran „Płace — Lista płac" na prawdziwym `WatekBazy`.
+
+Odczyty idą przez watek roboczy, więc test łapie zły podpis adaptera. Dane zasiane
+są przez usługę `uslugi.place`, a ekran ma pokazać to, co zapisała usługa. Kwoty
+w tabeli pozycji i wydruk na ekranie muszą być równe wydrukowi z usługi."""
+
+from __future__ import annotations
+
+from datetime import date
+
+import pytest
+
+pytest.importorskip("PySide6", reason="test GUI wymaga PySide6 (extras `gui`)")
+pytestmark = pytest.mark.gui
+
+from PySide6.QtWidgets import QDialog, QMessageBox
+
+from eliczydlo.core import db
+from eliczydlo.core.config import Konfiguracja
+from eliczydlo.gui import polecenia
+from eliczydlo.gui.screens import lista_plac as modul_ekranu
+from eliczydlo.gui.screens.lista_plac import EkranListaPlac, _DodajPozycjeDialog
+from eliczydlo.gui.watek_bazy import WatekBazy
+from eliczydlo.uslugi import place as uslugi_place
+from tests.conftest import NIP_TESTOWY, kontekst_testowy, oznacz_podmiot
+
+PESEL = "90010100009"
+
+
+def _cfg(tmp_path) -> Konfiguracja:
+    return Konfiguracja(
+        katalog_glowny=tmp_path,
+        dane_surowe={
+            "baza": {"migracja_przy_starcie": True},
+            "harmonogram": {"system": "schtasks"},
+            "firma": {"nazwa": "Testowa sp. z o.o.", "nip": NIP_TESTOWY, "forma_prawna": "sp_zoo"},
+            "dzialalnosc": {"data_rozpoczecia": date(2026, 1, 1)},
+            "sciezki": {"eksport": "eksport", "baza_danych": "test.db"},
+            "ksef": {"srodowisko_domyslne": "test"},
+            "podatki": {},
+            "jpk": {},
+        },
+    )
+
+
+def _zasiej(cfg: Konfiguracja, sciezka_bazy) -> int:
+    """Umowa o pracę, stopa 1,67% i robocza lista z pozycją 6000,00. Zwraca id listy."""
+    conn = db.polacz(sciezka_bazy)
+    db.migruj(conn)
+    oznacz_podmiot(conn)
+    kontekst = kontekst_testowy("zasiew listy")
+    umowa = uslugi_place.zapisz_umowe_placowa(
+        cfg,
+        conn,
+        kontekst=kontekst,
+        imie="Anna",
+        nazwisko="Testowa",
+        pesel=PESEL,
+        rodzaj="umowa_o_prace",
+        obowiazuje_od_tekst="2026-01-01",
+        obowiazuje_do_tekst=None,
+        wynagradzany=True,
+        kod_tytulu="011000",
+        kup="podstawowe",
+        pit2=True,
+        ppk="nie_uczestniczy",
+        dobrowolne_chorobowe=False,
+    )
+    uslugi_place.zapisz_stope_wypadkowa(
+        cfg,
+        conn,
+        kontekst=kontekst,
+        obowiazuje_od_tekst="2026-01-01",
+        obowiazuje_do_tekst=None,
+        stopa_tekst="1,67",
+        podstawa="art. 28 ust. 1 ustawy wypadkowej",
+    )
+    lista_id = uslugi_place.utworz_liste_plac(
+        cfg,
+        conn,
+        kontekst=kontekst,
+        miesiac_tekst="2026-11",
+        data_wyplaty_tekst="2026-12-10",
+        numer_tekst="11/2026",
+    )
+    uslugi_place.dodaj_pozycje_listy_plac(
+        cfg,
+        conn,
+        kontekst=kontekst,
+        lista_id=lista_id,
+        umowa_id=umowa,
+        brutto_tekst="6000,00",
+    )
+    conn.close()
+    return lista_id
+
+
+@pytest.fixture
+def watek_z_lista(qtbot, tmp_path, pomost_zadan):
+    cfg = _cfg(tmp_path)
+    sciezka_bazy = tmp_path / "test.db"
+    lista_id = _zasiej(cfg, sciezka_bazy)
+    watek = WatekBazy(cfg, sciezka_bazy)
+    pomost_zadan.sledz(watek)
+    with qtbot.waitSignal(watek.gotowy, timeout=5000):
+        watek.start()
+    yield cfg, watek, sciezka_bazy, lista_id
+    watek.zatrzymaj()
+    watek.wait()
+
+
+def _czekaj_na_odczyt(qtbot, ekran: EkranListaPlac) -> None:
+    qtbot.waitUntil(lambda: not ekran._oczekiwane, timeout=5000)
+
+
+def _wybierz_liste(qtbot, ekran: EkranListaPlac, lista_id: int) -> None:
+    """Zaznaczenie listy po id, tak jak klik w tabeli, z czekaniem na pozycje."""
+    wiersz = next(i for i, l in enumerate(ekran._listy) if l.id == lista_id)
+    ekran._tabela_list.selectRow(wiersz)
+    _czekaj_na_odczyt(qtbot, ekran)
+
+
+def test_okno_pokazuje_pozycje_i_wydruk_jak_usluga(qtbot, watek_z_lista):
+    cfg, watek, sciezka_bazy, lista_id = watek_z_lista
+    ekran = EkranListaPlac(cfg, watek)
+    qtbot.addWidget(ekran)
+    _czekaj_na_odczyt(qtbot, ekran)
+    _wybierz_liste(qtbot, ekran, lista_id)
+
+    assert ekran._tabela_list.rowCount() == 1
+    assert ekran._tabela_list.item(0, 3).text() == "robocza"
+    assert ekran._tabela_pozycji.rowCount() == 1
+    assert ekran._tabela_pozycji.item(0, 0).text() == "Anna Testowa"
+    assert ekran._tabela_pozycji.item(0, 3).text() == "6000,00"
+    assert ekran._tabela_pozycji.item(0, 6).text() == "4420,43"
+
+    conn = db.polacz(sciezka_bazy)
+    try:
+        wydruk = polecenia.wydruk_listy_plac(
+            cfg, conn, kontekst=kontekst_testowy("wydruk"), lista_id=lista_id
+        )
+    finally:
+        conn.close()
+    assert ekran._wydruk.toPlainText() == wydruk
+
+
+def test_zaksieguj_nieaktywny_dla_roboczej_a_pozycja_aktywna(qtbot, watek_z_lista):
+    cfg, watek, _sciezka, lista_id = watek_z_lista
+    ekran = EkranListaPlac(cfg, watek)
+    qtbot.addWidget(ekran)
+    _czekaj_na_odczyt(qtbot, ekran)
+    _wybierz_liste(qtbot, ekran, lista_id)
+
+    assert ekran._przycisk_pozycja.isEnabled()
+    assert ekran._przycisk_zatwierdz.isEnabled()
+    assert not ekran._przycisk_zaksieguj.isEnabled()
+
+
+def test_zatwierdzenie_z_okna_odblokowuje_zaksieguj(qtbot, monkeypatch, watek_z_lista):
+    cfg, watek, _sciezka, lista_id = watek_z_lista
+    ekran = EkranListaPlac(cfg, watek)
+    qtbot.addWidget(ekran)
+    _czekaj_na_odczyt(qtbot, ekran)
+    _wybierz_liste(qtbot, ekran, lista_id)
+
+    class _PytanieTak:
+        StandardButton = QMessageBox.StandardButton
+
+        @staticmethod
+        def question(*_args, **_kwargs):
+            return QMessageBox.StandardButton.Yes
+
+    monkeypatch.setattr(modul_ekranu, "QMessageBox", _PytanieTak)
+    ekran._zatwierdz()
+
+    qtbot.waitUntil(
+        lambda: ekran._zaznaczona_lista() is not None
+        and ekran._zaznaczona_lista().status == "zatwierdzona",
+        timeout=5000,
+    )
+    _czekaj_na_odczyt(qtbot, ekran)
+    assert ekran._przycisk_zaksieguj.isEnabled()
+    assert not ekran._przycisk_zatwierdz.isEnabled()
+
+
+def test_dialog_pozycji_z_powtorzona_umowa_pokazuje_odmowe_bez_wiersza(
+    qtbot, tmp_path, pomost_zadan, monkeypatch
+):
+    cfg = _cfg(tmp_path)
+    sciezka_bazy = tmp_path / "test.db"
+    lista_id = _zasiej(cfg, sciezka_bazy)
+    conn = db.polacz(sciezka_bazy)
+    umowa_id = uslugi_place.lista_umow_placowych(conn)[0].id
+    conn.close()
+    watek = WatekBazy(cfg, sciezka_bazy)
+    pomost_zadan.sledz(watek)
+    with qtbot.waitSignal(watek.gotowy, timeout=5000):
+        watek.start()
+    try:
+        ekran = EkranListaPlac(cfg, watek)
+        qtbot.addWidget(ekran)
+        _czekaj_na_odczyt(qtbot, ekran)
+        _wybierz_liste(qtbot, ekran, lista_id)
+
+        odmowy: list[BaseException] = []
+        monkeypatch.setattr(
+            modul_ekranu, "pokaz_blad_domenowy", lambda _rodzic, wyjatek: odmowy.append(wyjatek)
+        )
+        monkeypatch.setattr(_DodajPozycjeDialog, "exec", lambda self: QDialog.DialogCode.Accepted)
+        monkeypatch.setattr(
+            _DodajPozycjeDialog,
+            "dane",
+            lambda self: {"umowa_id": umowa_id, "brutto_tekst": "6000,00", "data_rachunku_tekst": None},
+        )
+        ekran._dodaj_pozycje()
+        qtbot.waitUntil(lambda: bool(odmowy), timeout=5000)
+
+        assert ekran._tabela_pozycji.rowCount() == 1
+        conn = db.polacz(sciezka_bazy)
+        try:
+            assert conn.execute("SELECT count(*) FROM pozycja_listy_plac").fetchone()[0] == 1
+        finally:
+            conn.close()
+    finally:
+        watek.zatrzymaj()
+        watek.wait()
