@@ -458,12 +458,15 @@ def test_nieznany_zakres_odmawia_przy_potwierdzeniu(spolka_jpk):
 
 
 def test_konto_bez_znacznika_odmawia_bez_pliku_i_bez_wpisu(spolka_jpk):
-    # Konto 210 traci znacznik: generator ma odmówić, a nie zgadywać mapowanie.
+    # Konto 400 (zakup idzie na Wn 400) traci znacznik: generator ma odmówić,
+    # a nie zgadywać mapowanie. Odmowa dotyczy kont z obrotami, bo tylko one
+    # dostają wiersz ZOiS i pole S_12_1; znacznik konta bez obrotów nie trafia
+    # do pliku, więc jego brak nie może blokować generowania.
     cfg, conn, okres_id = spolka_jpk
     _dodaj_dekrety_testowe(conn, kontekst_testowy(_KONTEKST_TESTU))
     ksiegi.zamknij_okres(conn, kontekst=kontekst_testowy(_KONTEKST_TESTU), okres_id=okres_id)
     _potwierdz_wszystkie_zera(cfg, conn, okres_id)
-    ksiegi.ustaw_znacznik_jpk_kr(conn, kontekst=kontekst_testowy(_KONTEKST_TESTU), numer="210", znacznik=None)
+    ksiegi.ustaw_znacznik_jpk_kr(conn, kontekst=kontekst_testowy(_KONTEKST_TESTU), numer="400", znacznik=None)
     _odmowa_bez_skutku(cfg, conn, okres_id, "ksiegi.jpk_kr_pd_brak_znacznika")
 
 
@@ -472,7 +475,7 @@ def test_znacznik_spoza_slownika_odmawia_bez_pliku_i_bez_wpisu(spolka_jpk):
     _dodaj_dekrety_testowe(conn, kontekst_testowy(_KONTEKST_TESTU))
     ksiegi.zamknij_okres(conn, kontekst=kontekst_testowy(_KONTEKST_TESTU), okres_id=okres_id)
     _potwierdz_wszystkie_zera(cfg, conn, okres_id)
-    ksiegi.ustaw_znacznik_jpk_kr(conn, kontekst=kontekst_testowy(_KONTEKST_TESTU), numer="210", znacznik="NIEMA_TAKIEGO")
+    ksiegi.ustaw_znacznik_jpk_kr(conn, kontekst=kontekst_testowy(_KONTEKST_TESTU), numer="400", znacznik="NIEMA_TAKIEGO")
     _odmowa_bez_skutku(cfg, conn, okres_id, "ksiegi.jpk_kr_pd_znacznik_spoza_slownika")
 
 
