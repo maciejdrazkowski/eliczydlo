@@ -423,6 +423,90 @@ def test_nkup_po_pelnej_wplacie_po_terminie_odmowa_bez_zapisu(spolka_z_lista):
     assert _roznice_nkup(conn) == 0
 
 
+def _zaplac_dra(cfg, conn, *, okres: str, data_tekst: str, kwota_tekst: str):
+    return uslugi_place.zaplac_skladki_platnika(
+        cfg,
+        conn,
+        kontekst=kontekst_testowy("wpłata składek"),
+        okres=okres,
+        data_tekst=data_tekst,
+        kwota_tekst=kwota_tekst,
+    )
+
+
+def _druga_lista_anny(cfg, conn) -> None:
+    """Druga DRA (lista za 2026-12, wypłata 10.01.2027, DRA 2027-01): sama Anna, 6000 zł.
+    Składki płatnika 1228,80 (E 585,60 + R 390,00 + W 100,20 + FP+FS 147,00 + FGŚP 6,00),
+    IX.02 2517,37: ręcznie, jak w `test_zus_kedu_platnika` (ta sama stawka w 2026)."""
+    umowa_anny = next(
+        u.id for u in uslugi_place.lista_umow_placowych(conn) if u.imie == "Anna"
+    )
+    lista_id = uslugi_place.utworz_liste_plac(
+        cfg,
+        conn,
+        kontekst=kontekst_testowy("lista płac"),
+        miesiac_tekst="2026-12",
+        data_wyplaty_tekst="2027-01-10",
+        numer_tekst="12/2026",
+    )
+    uslugi_place.dodaj_pozycje_listy_plac(
+        cfg,
+        conn,
+        kontekst=kontekst_testowy("lista płac"),
+        lista_id=lista_id,
+        umowa_id=umowa_anny,
+        brutto_tekst="6000.00",
+    )
+    uslugi_place.zatwierdz_liste_plac(
+        cfg, conn, kontekst=kontekst_testowy("lista płac"), lista_id=lista_id
+    )
+
+
+def test_dwa_nkup_w_roznych_miesiacach_wplata_odwraca_tylko_swoj(spolka_z_lista):
+    """Dwie DRA, dwa nkup, każdy wiązany przez `nkup_dra`. Nkup DRA 2026-12 = 1769,70 (ujęty
+    30.11.2026). Nkup DRA 2027-01 = 1228,80 (ujęty 31.12.2026, termin 15.02.2027, art. 47 ust. 1
+    pkt 3 u.s.u.s.). Wpłata 2517,37 w dniu 20.02.2027 domyka DRA 2027-01 i odwraca tylko jej nkup.
+    Art. 15 ust. 4h i art. 16 ust. 1 pkt 57a CIT (t.j. Dz.U. 2026 poz. 554)."""
+    cfg, conn = spolka_z_lista
+    nkup_2026 = _ujmij_nkup_2026_12(cfg, conn)
+    _druga_lista_anny(cfg, conn)
+    nkup_2027 = uslugi_place.ujmij_nkup_skladek_spolki(
+        cfg,
+        conn,
+        kontekst=kontekst_testowy("nkup"),
+        okres="2027-01",
+        dzisiaj=date(2027, 2, 16),
+    )
+    assert _liczba(conn, "SELECT COUNT(*) FROM nkup_dra") == 2
+    assert conn.execute(
+        "SELECT kwota_grosze, data_ujecia FROM roznica_podatkowa WHERE id = ?", (nkup_2027,)
+    ).fetchone() == (122880, "2026-12-31")
+
+    wynik = _zaplac_dra(cfg, conn, okres="2027-01", data_tekst="2027-02-20", kwota_tekst="2517,37")
+    assert "odwrócony w dniu wpłaty 20.02.2027" in wynik.komunikat
+    okres_2027 = conn.execute("SELECT id FROM okres_obrotowy WHERE nazwa = '2027'").fetchone()[0]
+    assert _odwrocenia_nkup(conn) == [(okres_2027, "2027-02-20", 122880)]
+    wiazanie = conn.execute("SELECT nkup_roznica_id FROM odwrocenie_nkup").fetchall()
+    assert wiazanie == [(nkup_2027,)]
+    assert nkup_2026 != nkup_2027
+    assert _roznice_nkup(conn) == 2
+
+
+def test_reczna_zmiana_opisu_nkup_nie_psuje_odwrocenia(spolka_z_lista):
+    """Opis nkup poprawiony ręcznie w bazie nie odbiera odwrócenia: wiązanie idzie przez
+    `nkup_dra` (identyfikator DRA), a nie przez tekst opisu."""
+    cfg, conn = spolka_z_lista
+    roznica_id = _ujmij_nkup_2026_12(cfg, conn)
+    conn.execute(
+        "UPDATE roznica_podatkowa SET opis = 'nkup poprawiony ręcznie' WHERE id = ?",
+        (roznica_id,),
+    )
+    wynik = _zaplac(cfg, conn, data_tekst="2027-01-20", kwota_tekst=_SKLADKI_IX_02)
+    assert "odwrócony w dniu wpłaty 20.01.2027" in wynik.komunikat
+    assert [(data, kwota) for _, data, kwota in _odwrocenia_nkup(conn)] == [("2027-01-20", 176970)]
+    assert _liczba(conn, "SELECT COUNT(*) FROM odwrocenie_nkup") == 1
+
+
 # --- Kod QR składek płatnika (plan E3c, kryterium 3) ------------------------------------
 
 

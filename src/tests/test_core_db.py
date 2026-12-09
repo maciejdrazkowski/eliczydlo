@@ -113,6 +113,7 @@ def test_migruj_jest_idempotentny(conn: sqlite3.Connection):
         "0083_lista_mieszana_dwa_wpisy",
         "0084_wplata_platnika",
         "0086_zarzad_inny_platnik",
+        "0087_nkup_powiazanie",
     ]
     assert druga_runda == []  # nic nowego do zastosowania
 
@@ -192,6 +193,58 @@ def test_migracja_0067_przenosi_kolumny_sprzedazy_zagranicznej_z_0065(tmp_path):
         "SELECT kurs_nbp, nabywca_kod_kraju, nabywca_rodzaj_id, netto_przychodu"
         "  FROM faktura_sprzedazy WHERE numer = 'FV/2026/2'"
     ).fetchone() == ("4.2500", "DE", "vat_ue", None)
+    conn.close()
+
+
+def test_migracja_0087_wiaze_stare_nkup_i_odwrocenie_z_dra_po_opisie(tmp_path):
+    """0087 wiąże wiersze sprzed migracji tym samym wzorcem opisu, który program pisał.
+    Nkup z ręcznym opisem zostaje bez wiązania: DRA nie da się z niego odczytać bez zgadywania."""
+    katalog = tmp_path / "do_0086"
+    katalog.mkdir()
+    for plik in db.dostepne_migracje():
+        if plik.stem != "0087_nkup_powiazanie":
+            shutil.copy(plik, katalog / plik.name)
+    conn = db.polacz(tmp_path / "przed0087.db")
+    db.migruj(conn, katalog=katalog)
+    conn.execute(
+        "INSERT INTO okres_obrotowy (nazwa, data_od, data_do) VALUES "
+        "('2026', '2026-01-01', '2026-12-31'), ('2027', '2027-01-01', '2027-12-31')"
+    )
+    okres_2026, okres_2027 = [
+        w[0] for w in conn.execute("SELECT id FROM okres_obrotowy ORDER BY id").fetchall()
+    ]
+    podstawa = "art. 15 ust. 4h ustawy o CIT"
+    conn.executemany(
+        "INSERT INTO roznica_podatkowa (okres_id, data_ujecia, rodzaj, kwota_grosze, opis, "
+        "podstawa_prawna) VALUES (?, ?, ?, ?, ?, ?)",
+        [
+            (
+                okres_2026, "2026-11-30", "nkup", 176970,
+                "nkup: składki płatnika za 2026-11 (DRA 2026-12) nieopłacone w terminie 15.01.2027",
+                podstawa,
+            ),
+            (okres_2026, "2026-11-30", "nkup", 5000, "nkup dopisany ręcznie", podstawa),
+            (
+                okres_2027, "2027-01-20", "koszt_podatkowy_spoza_ksiag", 176970,
+                "odwrócenie nkup: składki płatnika za 2026-11 (DRA 2026-12) zapłacone 20.01.2027",
+                podstawa,
+            ),
+        ],
+    )
+    conn.commit()
+
+    db.migruj(conn)
+
+    wiazania = conn.execute(
+        "SELECT n.dra_okres, r.kwota_grosze FROM nkup_dra AS n "
+        "JOIN roznica_podatkowa AS r ON r.id = n.roznica_id"
+    ).fetchall()
+    assert wiazania == [("2026-12", 176970)]
+    odwrocenia = conn.execute(
+        "SELECT n.dra_okres FROM odwrocenie_nkup AS o "
+        "JOIN nkup_dra AS n ON n.roznica_id = o.nkup_roznica_id"
+    ).fetchall()
+    assert odwrocenia == [("2026-12",)]
     conn.close()
 
 
