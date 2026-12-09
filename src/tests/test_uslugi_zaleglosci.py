@@ -25,13 +25,13 @@ from tests.conftest import zasiej_koszt_kpir, zasiej_zbieg_tytulow
 DZIS = date(2026, 10, 27)
 
 
-def _cfg(tmp_path) -> Konfiguracja:
+def _cfg(tmp_path, *, status_vat: str = "niezarejestrowany") -> Konfiguracja:
     return Konfiguracja(katalog_glowny=tmp_path,
         dane_surowe={
             "baza": {"migracja_przy_starcie": True},
             "harmonogram": {"system": "schtasks"},
             "firma": {"nazwa": "Testowa Firma", "nip": "1122003017", "forma_prawna": "jdg"},
-            "dzialalnosc": {"data_rozpoczecia": date(2026, 7, 14)},
+            "dzialalnosc": {"data_rozpoczecia": date(2026, 7, 14), "status_vat": status_vat},
             "sciezki": {"eksport": "eksport", "biezace": "biezace"},
             "jpk": {},
         },
@@ -232,18 +232,33 @@ def test_przed_wrzesniem_brak_jpk_v7m(tmp_path, conn):
     wynik = uslugi_zaleglosci.zaleglosci(cfg, conn, dzisiaj=date(2026, 9, 30))
 
     assert all(z.obowiazek != "JPK_V7M" for z in wynik.pozycje)
-    assert podatki_profil.jpk_dotyczy_okresu(conn, "2026-08", date(2026, 7, 14)) is False
-    assert podatki_profil.jpk_dotyczy_okresu(conn, "2026-09", date(2026, 7, 14)) is True
+    assert podatki_profil.jpk_dotyczy_okresu(cfg, conn, "2026-08", date(2026, 7, 14)) is False
+    assert podatki_profil.jpk_dotyczy_okresu(cfg, conn, "2026-09", date(2026, 7, 14)) is True
 
 
-def test_brak_profilu_to_nie_sprawdzono_a_nie_brak_obowiazku(tmp_path, conn):
-    cfg = _cfg(tmp_path)
+def test_brak_profilu_config_czynny_to_nie_sprawdzono(tmp_path, conn):
+    """Brak profili przy configu „czynny": za dni bez profilu odpowiada
+    config, więc VAT dotyczy — ale metody z profilu wybrać się nie da, więc
+    okresy trafiają do `nie_sprawdzono`, nigdy cicho na tor miesięczny."""
+    cfg = _cfg(tmp_path, status_vat="czynny")
 
     wynik = uslugi_zaleglosci.zaleglosci(cfg, conn, dzisiaj=DZIS)
 
     assert all(z.obowiazek != "JPK_V7M" for z in wynik.pozycje)
     assert [n.okres for n in wynik.nie_sprawdzono] == ["2026-07", "2026-08", "2026-09"]
     assert all(n.obowiazek == "JPK_V7M" and "JPK_V7M" in n.powod for n in wynik.nie_sprawdzono)
+
+
+def test_brak_profilu_config_niezarejestrowany_to_vat_nie_dotyczy(tmp_path, conn):
+    """Brak profili przy configu „niezarejestrowany" (domyślnym): config
+    odpowiada za okresy sprzed pierwszego profilu, więc VAT nie dotyczy —
+    ani pozycji, ani „nie sprawdzono"."""
+    cfg = _cfg(tmp_path)
+
+    wynik = uslugi_zaleglosci.zaleglosci(cfg, conn, dzisiaj=DZIS)
+
+    assert all(z.obowiazek != "JPK_V7M" for z in wynik.pozycje)
+    assert all(n.obowiazek != "JPK_V7M" for n in wynik.nie_sprawdzono)
 
 
 def test_czysty_odczyt_nie_mutuje_bazy(tmp_path, conn):
@@ -356,7 +371,7 @@ def test_data_rozpoczecia_w_polowie_miesiaca_jpk_dotyczy_pierwszego_okresu(tmp_p
     cfg = _cfg(tmp_path)  # działalność od 2026-07-14
     _profil_vat(conn, od=date(2026, 7, 14), do=None, status_vat="czynny")
 
-    assert podatki_profil.jpk_dotyczy_okresu(conn, "2026-07", date(2026, 7, 14)) is True
+    assert podatki_profil.jpk_dotyczy_okresu(cfg, conn, "2026-07", date(2026, 7, 14)) is True
 
     wynik = uslugi_zaleglosci.zaleglosci(cfg, conn, dzisiaj=date(2026, 8, 26))
 
@@ -364,18 +379,19 @@ def test_data_rozpoczecia_w_polowie_miesiaca_jpk_dotyczy_pierwszego_okresu(tmp_p
     assert wynik.nie_sprawdzono == ()
 
 
-def test_profil_zmieniony_w_trakcie_miesiaca_liczy_sie_po_pierwszym_i_ostatnim_dniu(conn):
+def test_profil_zmieniony_w_trakcie_miesiaca_liczy_sie_po_pierwszym_i_ostatnim_dniu(tmp_path, conn):
     start = date(2026, 7, 14)
+    cfg = _cfg(tmp_path)
     # Rejestracja 15.09: pierwszy dzień września niezarejestrowany, ostatni czynny.
     _profil_vat(conn, od=start, do=date(2026, 9, 14), status_vat="niezarejestrowany")
     _profil_vat(conn, od=date(2026, 9, 15), do=date(2026, 10, 14), status_vat="czynny")
     # Wyrejestrowanie 15.10: pierwszy dzień października czynny, ostatni nie.
     _profil_vat(conn, od=date(2026, 10, 15), do=None, status_vat="niezarejestrowany")
 
-    assert podatki_profil.jpk_dotyczy_okresu(conn, "2026-08", start) is False
-    assert podatki_profil.jpk_dotyczy_okresu(conn, "2026-09", start) is True
-    assert podatki_profil.jpk_dotyczy_okresu(conn, "2026-10", start) is True
-    assert podatki_profil.jpk_dotyczy_okresu(conn, "2026-11", start) is False
+    assert podatki_profil.jpk_dotyczy_okresu(cfg, conn, "2026-08", start) is False
+    assert podatki_profil.jpk_dotyczy_okresu(cfg, conn, "2026-09", start) is True
+    assert podatki_profil.jpk_dotyczy_okresu(cfg, conn, "2026-10", start) is True
+    assert podatki_profil.jpk_dotyczy_okresu(cfg, conn, "2026-11", start) is False
 
 
 def test_vat_nalezny_bez_wplaty_to_zaleglosc_z_kwota_a_wplata_ja_zdejmuje(tmp_path, conn, monkeypatch

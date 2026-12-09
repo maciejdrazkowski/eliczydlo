@@ -28,14 +28,18 @@ def _zasiej_podmiot(
     *,
     status_vat: str = "czynny",
     od: date = date(2026, 7, 14),
+    status_vat_w_configu: str | None = None,
 ):
     (tmp_path / "dane").mkdir()
+    dzialalnosc_status = (
+        "" if status_vat_w_configu is None else f"status_vat = '{status_vat_w_configu}'\n"
+    )
     (tmp_path / "config.toml").write_text(
         f'[baza]\nmigracja_przy_starcie = true\n\n[harmonogram]\nsystem = "schtasks"\n\n[firma]\nnip = "{NIP_TESTOWY}"\nnazwa = "Testowa"\nforma_prawna = "jdg"\n'
         "[podatnik]\n"
         'imie = "Jan"\nnazwisko = "Kowalski"\n'
         'data_urodzenia = "1990-01-01"\nemail = "test@example.com"\n'
-        "[dzialalnosc]\ndata_rozpoczecia = 2026-07-14\n"
+        f"[dzialalnosc]\ndata_rozpoczecia = 2026-07-14\n{dzialalnosc_status}"
         '[sciezki]\nbaza_danych = "dane/k.db"\neksport = "dane/eksport"\n'
         'biezace = "biezace"\n'
         # BEZ "xsd": Konfiguracja.sciezka("xsd") ma domyślną wartość (spakowany katalog schem), a ten test jej nie nadpisuje.

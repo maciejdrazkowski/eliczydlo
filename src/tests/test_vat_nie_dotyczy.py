@@ -38,8 +38,11 @@ def zwolniony(tmp_path):
 
 @pytest.fixture
 def bez_profilu(tmp_path):
-    # Profil dopiero od 2030 r.: rok 2026 nie ma żadnego profilu.
-    cfg, conn = _zasiej_podmiot(tmp_path, "miesieczna", od=date(2030, 1, 1))
+    # Profil dopiero od 2030 r.: rok 2026 nie ma żadnego profilu. Config mówi
+    # „czynny", więc za dni bez profilu odpowiada config — i VAT dotyczy.
+    cfg, conn = _zasiej_podmiot(
+        tmp_path, "miesieczna", od=date(2030, 1, 1), status_vat_w_configu="czynny"
+    )
     yield cfg, conn
     conn.close()
 
@@ -69,14 +72,31 @@ def _vat(dane):
 
 def test_profil_zwolniony_to_nie_dotyczy_a_metody_nie_zgadujemy(zwolniony):
     _cfg, conn = zwolniony
-    assert podatki_profil.jpk_dotyczy_okresu(conn, "2026-08", OD_DZIALALNOSCI) is False
+    assert podatki_profil.jpk_dotyczy_okresu(_cfg, conn, "2026-08", OD_DZIALALNOSCI) is False
     assert podatki_profil.jpk_kwartalny(conn, "2026-08", OD_DZIALALNOSCI) is None
 
 
-def test_brak_profilu_to_none_w_obu_funkcjach(bez_profilu):
+def test_brak_profilu_config_czynny_dotyczy_a_metody_nie_zgadujemy(bez_profilu):
+    """Cały okres sprzed pierwszego profilu: status bierze się z configu
+    („czynny" w fixture), więc VAT dotyczy, ale metody z profilu wybrać się
+    nie da (`None`)."""
     _cfg, conn = bez_profilu
-    assert podatki_profil.jpk_dotyczy_okresu(conn, "2026-08", OD_DZIALALNOSCI) is None
+    assert podatki_profil.jpk_dotyczy_okresu(_cfg, conn, "2026-08", OD_DZIALALNOSCI) is True
     assert podatki_profil.jpk_kwartalny(conn, "2026-08", OD_DZIALALNOSCI) is None
+
+
+def test_brak_profilu_config_niezarejestrowany_nie_dotyczy(tmp_path):
+    """Ten sam okres sprzed pierwszego profilu przy configu
+    „niezarejestrowany" (domyślnym): config odpowiada też tu, więc VAT nie
+    dotyczy — bez prośby o profil i bez „nie wiem"."""
+    cfg, conn = _zasiej_podmiot(tmp_path, "miesieczna", od=date(2030, 1, 1))
+    try:
+        assert (
+            podatki_profil.jpk_dotyczy_okresu(cfg, conn, "2026-08", OD_DZIALALNOSCI)
+            is False
+        )
+    finally:
+        conn.close()
 
 
 def test_zmiana_metody_w_trakcie_miesiaca_daje_none_a_nie_cicha_metoda(bez_profilu):
@@ -105,7 +125,7 @@ def test_zmiana_metody_w_trakcie_miesiaca_daje_none_a_nie_cicha_metoda(bez_profi
     )
     assert podatki_profil.jpk_kwartalny(conn, "2026-07", OD_DZIALALNOSCI) is True
     assert podatki_profil.jpk_kwartalny(conn, "2026-08", OD_DZIALALNOSCI) is None
-    assert podatki_profil.jpk_dotyczy_okresu(conn, "2026-08", OD_DZIALALNOSCI) is True
+    assert podatki_profil.jpk_dotyczy_okresu(_cfg, conn, "2026-08", OD_DZIALALNOSCI) is True
     assert podatki_profil.jpk_kwartalny(conn, "2026-09", OD_DZIALALNOSCI) is False
 
 

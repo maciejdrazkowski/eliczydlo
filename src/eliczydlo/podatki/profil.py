@@ -405,8 +405,8 @@ def dni_okresu(okres: str, od_dzialalnosci: date) -> tuple[date, date]:
 
 def _ostatni_dzien_okresu(okres: str) -> date:
     """Ostatni dzień miesiąca `okres` ('RRRR-MM') — wspólny dla `dni_okresu`
-    i wczesnej gałęzi „okres przed działalnością” w `jpk_dotyczy_okresu`
-    oraz `jpk_kwartalny`, żeby obie liczyły go identycznie."""
+    i wczesnej gałęzi „okres przed działalnością” w `jpk_kwartalny`, żeby
+    obie liczyły go identycznie."""
     rok, miesiac = int(okres[:4]), int(okres[5:7])
     rok_n, miesiac_n = (rok + 1, 1) if miesiac == 12 else (rok, miesiac + 1)
     return date(rok_n, miesiac_n, 1) - timedelta(days=1)
@@ -433,39 +433,39 @@ ZDANIE_O_ZMIANIE_METODY = (
     "popraw wtedy datę obowiązowania profilu w kartoteki (ekran „Profile "
     "podatkowe”)."
 )
+#: Zdanie o stanie VAT, którego program NIE rozstrzygnął (`None` z
+#: `czynny_w_okresie` niżej): okres częściowo objęty profilami, bez dnia
+#: czynnego. Jedno źródło tekstu jak `TEKST_VAT_NIE_DOTYCZY` wyżej.
+TEKST_VAT_NIEUSTALONY = (
+    "Stan VAT w tym okresie program rozstrzygnął na „nie wiem”: część dni "
+    "okresu nie ma profilu podatkowego, a przy dniach z profilem program "
+    "nie czyta statusu z config.toml. Uzupełnij profil w kartoteki "
+    "(ekran „Profile podatkowe”), obejmujący cały okres."
+)
+
+
 
 
 def jpk_dotyczy_okresu(
-    conn: sqlite3.Connection, okres: str, od_dzialalnosci: date
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    okres: str,
+    od_dzialalnosci: date,
 ) -> bool | None:
-    """Czy za `okres` obowiązuje JPK VAT (V7M albo V7K): `True`, gdy profil
-    mówi „czynny” w którymkolwiek dniu okresu (rejestracja w trakcie miesiąca
-    obejmuje cały miesiąc); `False`, gdy profil jest znany i nieczynny we
-    wszystkich dniach (zwolniony albo niezarejestrowany: VAT nie dotyczy),
-    a także gdy CAŁY okres kończy się przed rozpoczęciem działalności —
-    podatnik jeszcze nie istniał, więc o jego stan nie pyta się w ogóle;
-    `None`, gdy w którymś dniu profilu brak i żaden dzień nie jest czynny.
+    """Czy za `okres` obowiązuje JPK VAT (V7M albo V7K) — to samo pytanie co
+    `czynny_w_okresie` niżej, w granicach miesiąca z `dni_okresu` (pierwszy
+    dzień przycięty do `od_dzialalnosci`, ostatni dzień miesiąca). Jeden
+    predykat pod obiema nazwami: ekran zaległości i ekran VAT/JPK nie mogą
+    dostać dwóch różnych odpowiedzi o tym samym miesiącu.
     Wołający NIE zamienia `None` na `False` (reguła twarda 5)."""
-    # Okres sprzed działalności trzeba odrzucić PRZED pytaniem o profile:
-    # `dni_okresu` przycina pierwszy dzień do `od_dzialalnosci`, więc bez tej
-    # gałęzi para dni się odwraca (pierwszy po ostatnim) i profil czynny
-    # zaczynający się PO okresie dawał tu „czynny”, czyli metodę za miesiąc,
-    # w którym podatnik jeszcze nie działał.
-    if _ostatni_dzien_okresu(okres) < od_dzialalnosci:
-        return False
-    statusy: list[str | None] = []
-    for dzien in dni_okresu(okres, od_dzialalnosci):
-        try:
-            statusy.append(obowiazujacy(conn, dzien).status_vat)
-        except PodatkiError as blad:
-            if blad.kod != "podatki.brak_profilu":
-                raise
-            statusy.append(None)
-    if "czynny" in statusy:
-        return True
-    if None in statusy:
-        return None
-    return False
+    pierwszy, ostatni = dni_okresu(okres, od_dzialalnosci)
+    return czynny_w_okresie(
+        cfg,
+        conn,
+        pierwszy_dzien=pierwszy,
+        ostatni_dzien=ostatni,
+        od_dzialalnosci=od_dzialalnosci,
+    )
 
 
 def jpk_kwartalny(
@@ -654,24 +654,52 @@ def czynny_w_okresie(
     *,
     pierwszy_dzien: date,
     ostatni_dzien: date,
-) -> bool:
+    od_dzialalnosci: date,
+) -> bool | None:
     """Czy podatnik był czynnym podatnikiem VAT w KTÓRYMKOLWIEK dniu okresu
-    `pierwszy_dzien`..`ostatni_dzien` (oba włącznie).
+    `pierwszy_dzien`..`ostatni_dzien` (oba włącznie) — JEDEN predykat dla
+    pozycji VAT podsumowania i dla `jpk_dotyczy_okresu` wyżej, więc ten sam
+    obowiązek VAT za ten sam miesiąc dostaje wszędzie tę samą odpowiedź.
 
     Zmiana statusu w środku okresu nie wybiera jednego dnia. Firma
     wyrejestrowana od 15 października była czynna do 14 października, więc
     październik nadal ma pozycję VAT. Firma zarejestrowana od 15 października
     nie była czynna we wrześniu, więc wrzesień jej nie ma.
 
-    Każdy dzień idzie przez `status_vat_biezacy`. Dzień bez profilu liczy się
-    z `config.toml` tak samo jak tam: dla okresu sprzed pierwszego profilu
-    status pochodzi z configu, a nie z profilu."""
-    dzien = pierwszy_dzien
+    Pierwszy dzień jest przycięty do `od_dzialalnosci`: dni PRZED rozpoczęciem
+    działalności (miesiąc startu firmy) nie czytają configu, bo profil od
+    rozpoczęcia opisuje stan od pierwszego dnia istnienia podatnika.
+
+    Tri-stan i fallback do `config.toml` rozchodzą się tak:
+    - ŻADEN dzień okna nie ma profilu (cały okres sprzed pierwszego profilu):
+      status daje `status_vat_biezacy`, czyli config — jedyne źródło opisujące
+      te dni.
+    - Każdy dzień ma profil: liczą się wyłącznie profile.
+    - Okres MIESZANY (część dni z profilem, część bez) i żaden dzień z
+      profilem nie jest czynny: `None` — program nie dokłada do dni, które
+      profil już opisuje, statusu z configu „na dziś”. Wołający NIE zamienia
+      `None` na `False` (reguła twarda 5)."""
+    # Okres sprzed działalności: podatnik jeszcze nie istniał, o jego stan
+    # nie pyta się w ogóle.
+    if ostatni_dzien < od_dzialalnosci:
+        return False
+    pierwszy = max(pierwszy_dzien, od_dzialalnosci)
+    dzien_z_profilem = False
+    dzien = pierwszy
     while dzien <= ostatni_dzien:
-        if status_vat_biezacy(cfg, conn, dzien) == "czynny":
-            return True
+        try:
+            status = obowiazujacy(conn, dzien).status_vat
+        except PodatkiError as blad:
+            if blad.kod != "podatki.brak_profilu":
+                raise
+        else:
+            dzien_z_profilem = True
+            if status == "czynny":
+                return True
         dzien += timedelta(days=1)
-    return False
+    if dzien_z_profilem:
+        return None
+    return status_vat_biezacy(cfg, conn, pierwszy) == "czynny"
 
 
 def kod_urzedu_dla_okresu(

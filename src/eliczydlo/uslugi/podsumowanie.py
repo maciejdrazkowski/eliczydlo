@@ -14,7 +14,7 @@ z funkcji, które program ma:
 | wiersz sum „Do zapłaty” | `_sumy_zobowiazan`: należne, zapłacono i zostaje z tych samych pozycji po filtrze VAT, liczone raz |
 | porównanie z poprzednim miesiącem | te same funkcje dla miesiąca poprzedniego |
 | otwarte sprawy | `uslugi.skrzynka.skrzynka_pracy` |
-| pozycja VAT (czy jest) | `podatki.profil.czynny_w_okresie`: czynny w którymkolwiek dniu okresu, a dla okresu trwającego do dziś |
+| pozycja VAT (czy jest) | `podatki.profil.czynny_w_okresie`: czynny w którymkolwiek dniu okresu, a dla okresu trwającego do dziś; `None` (stanu nie umiał rozstrzygnąć) dostaje zdanie `TEKST_VAT_NIEUSTALONY`, zobowiązań nie dotyka |
 | czy miesiąc jest zamknięty | `uslugi.zamkniecie_okresu.czy_miesiac_zamkniety` dla miesiąca i każdego wcześniejszego od początku roku (albo od rozpoczęcia działalności) — oznaczenie „wstępne" dostaje miesiąc, gdy którykolwiek z nich jest otwarty |
 
 Tekst składa się z szablonów zdań (`tekst_podsumowania`) z liczb, które
@@ -376,28 +376,33 @@ def dane_podsumowania(
         )
 
     # VAT tylko dla podatnika czynnego w KTÓRYMKOLWIEK dniu okresu (dla okresu,
-    # który trwa, do dziś). Dla pozostałych nie ma pozycji VAT, terminu ani
-    # tytułu JPK_V7M, więc podsumowanie ich nie podaje, a sumy składa z
-    # pozostałych pozycji. Firma, która zmieniła status w środku miesiąca,
-    # zachowuje pozycję VAT tego miesiąca, bo obowiązek VAT za ten miesiąc
-    # powstał, gdy była czynna. Zdanie o braku wyjaśnia status z końca okresu.
+    # który trwa, do dziś). Tri-stan `czynny_w_okresie`: False — pozycji VAT
+    # nie ma i zdanie o tym niesie status z końca okresu; None — program nie
+    # umiał rozstrzygnąć stanu VAT (okres częściowo bez profilu), więc
+    # podsumowanie podaje tylko zdanie o tym, a zobowiązań nie dotyka: nie
+    # zdejmuje pozycji VAT, której nie umie wykluczyć, i nie wymyśla jej.
     koniec = min(dzisiaj, _ostatni_dzien_okresu(okres))
     status_konca = uslugi_zwolnienie_vat.status_vat_na_dzien(cfg, conn, koniec)
     # Utrata zwolnienia (art. 113 ust. 5) i brak profilu nie wykluczają VAT w okresie:
     # od dnia utraty sprzedaż podlega VAT, a przy braku profilu nie wiadomo. Pozycję
     # VAT zdejmujemy tylko, gdy status końca okresu i brak czynności mówią o braku VAT.
-    if status_konca == "nieustalony":
-        uwagi.append(_zdanie_bez_vat(status_konca))
-    vat_w_okresie = status_konca == "utrata" or podatki_profil.czynny_w_okresie(
+    stan_vat = podatki_profil.czynny_w_okresie(
         cfg,
         conn,
         pierwszy_dzien=_pierwszy_dzien_okresu(okres),
         ostatni_dzien=koniec,
+        od_dzialalnosci=cfg.data_rozpoczecia,
     )
-    if not vat_w_okresie and status_konca != "nieustalony":
+    if status_konca == "utrata":
+        stan_vat = True
+    if status_konca == "nieustalony":
+        uwagi.append(_zdanie_bez_vat(status_konca))
+    elif stan_vat is False:
         uwagi.append(_zdanie_bez_vat(status_konca))
         if zobowiazania:
             zobowiazania = tuple(p for p in zobowiazania if p.rodzaj != wplaty.RODZAJ_VAT)
+    elif stan_vat is None:
+        uwagi.append(podatki_profil.TEKST_VAT_NIEUSTALONY)
 
     # Porównanie z poprzednim miesiącem — te same funkcje dla miesiąca
     # poprzedniego, więc porównanie pokazuje DOKŁADNIE te kwoty, które
