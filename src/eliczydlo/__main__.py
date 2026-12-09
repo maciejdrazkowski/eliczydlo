@@ -34,6 +34,7 @@ from eliczydlo.bledy import (
     VatJpkError,
 )
 from eliczydlo import __version__
+from eliczydlo.kpir.reguly import RegulaZakupu, zdanie_propozycji
 from eliczydlo.zlozenia.model import (
 
     KANALY as ZLOZENIA_KANALY,
@@ -537,6 +538,11 @@ def _polecenie_kpir_zaksieguj_zakup(args: argparse.Namespace) -> int:
 
     cfg, conn = _otworz_baze(args)
     try:
+        # Podpowiedź reguły to czysty odczyt PRZED księgowaniem; wpis i
+        # rejestr VAT powstają z parametrów polecenia, nie z reguły.
+        regula = _podpowiedz_dla_faktury(conn, args.faktura_id)
+        if regula is not None:
+            print(_zdanie_reguly_zakupu(regula))
         wynik = uslugi_kpir.zaksieguj_zakup_i_eksportuj(
             cfg,
             conn,
@@ -574,12 +580,168 @@ def _polecenie_kpir_zaksieguj_zakup(args: argparse.Namespace) -> int:
     print(f"Zaksięgowano fakturę zakupu id={args.faktura_id} jako kpir_wpis id={wynik.wpis_id}.")
     if wynik.opis_kosztu:
         print(f"  {wynik.opis_kosztu}")
+    if wynik.informacja is not None:
+        print(wynik.informacja)
+    if wynik.propozycja_reguly is not None:
+        print(zdanie_propozycji(wynik.propozycja_reguly))
     if wynik.rejestr_vat_id is not None:
         print(f"  zasilono rejestr VAT (zakup): rejestr_vat_zakup id={wynik.rejestr_vat_id}")
 
     _wypisz_eksport(wynik.eksport)
     conn.close()
     return 0
+
+
+def _zdanie_reguly_zakupu(regula: RegulaZakupu) -> str:
+    from eliczydlo.kpir.reguly import opis_decyzji
+
+    return (
+        f"Reguła zakupu dla NIP {regula.sprzedawca_nip} podpowiada: "
+        + opis_decyzji(
+            regula.kolumna_kosztu,
+            regula.prawo_do_odliczenia,
+            regula.proporcja,
+            regula.srodek_trwaly,
+        )
+        + "."
+    )
+
+
+
+
+def _podpowiedz_dla_faktury(
+    conn: sqlite3.Connection, faktura_id: int
+) -> RegulaZakupu | None:
+    """Reguła dla NIP sprzedawcy faktury albo `None`. Czysty odczyt;
+    brak NIP (faktura spoza KSeF) to brak podpowiedzi."""
+    from eliczydlo.uslugi import kpir as uslugi_kpir
+
+    wiersz = conn.execute(
+        "SELECT sprzedawca_nip FROM faktura_zakupu WHERE id = ?", (faktura_id,)
+    ).fetchone()
+    if wiersz is None:
+        return None
+    return uslugi_kpir.podpowiedz_reguly_zakupu(conn, wiersz[0])
+
+
+def _polecenie_kpir_reguly_zakupu_lista(args: argparse.Namespace) -> int:
+    from eliczydlo.kpir.reguly import opis_decyzji
+    from eliczydlo.uslugi import kpir as uslugi_kpir
+
+    cfg, conn = _otworz_baze(args)
+    for regula in uslugi_kpir.reguly_zakupow(conn):
+        print(
+            f"#{regula.regula_id} NIP {regula.sprzedawca_nip}: "
+            + opis_decyzji(
+                regula.kolumna_kosztu,
+                regula.prawo_do_odliczenia,
+                regula.proporcja,
+                regula.srodek_trwaly,
+            )
+        )
+    prog = cfg.prog_reguly_zakupu
+    if prog is None:
+        print(
+            "Propozycje reguł są wyłączone: config.toml nie ma "
+            "[kpir] prog_reguly_zakupu, czyli liczby jednakowych "
+            "decyzji, po której program może ZAPROPONOWAĆ regułę do "
+            "zatwierdzenia. Regułę zapisuje się ręcznie poleceniem "
+            "`kpir reguly-zakupu zapisz`."
+        )
+    else:
+        propozycje = uslugi_kpir.propozycje_regul_zakupu(cfg, conn)
+        if not propozycje:
+            print(f"Brak nowych propozycji (próg: {prog} jednakowych decyzji).")
+        for propozycja in propozycje:
+            print(zdanie_propozycji(propozycja))
+    conn.close()
+    return 0
+
+
+def _polecenie_kpir_reguly_zakupu_podpowiedz(args: argparse.Namespace) -> int:
+    cfg, conn = _otworz_baze(args)
+    regula = _podpowiedz_dla_faktury(conn, args.faktura_id)
+    print(
+        _zdanie_reguly_zakupu(regula)
+        if regula is not None
+        else "Brak reguły dla tego sprzedawcy — księgowanie bez podpowiedzi."
+    )
+    conn.close()
+    return 0
+
+
+def _polecenie_kpir_reguly_zakupu_zapisz(args: argparse.Namespace) -> int:
+    from decimal import Decimal
+
+    from eliczydlo.bledy import KpirError
+    from eliczydlo.uslugi import kpir as uslugi_kpir
+
+    cfg, conn = _otworz_baze(args)
+    try:
+        regula_id = uslugi_kpir.dodaj_regule_zakupu(
+            cfg,
+            conn,
+            kontekst=_kontekst(cfg, f"kpir reguly-zakupu zapisz {args.nip}"),
+            sprzedawca_nip=args.nip,
+            kolumna_kosztu=args.kolumna,
+            prawo_do_odliczenia=args.odliczenie,
+            proporcja=Decimal(args.proporcja) if args.proporcja else None,
+            srodek_trwaly=args.srodek_trwaly,
+        )
+        print(f"Zapisano regułę księgowania zakupu id={regula_id} dla NIP {args.nip}.")
+        conn.close()
+        return 0
+    except (KpirError, ValueError) as e:
+        # Nieczytelna --proporcja (`decimal.InvalidOperation`) i odmowy
+        # walidacji reguły (`kpir.regula_*`).
+        print(f"BŁĄD: {e}")
+        conn.close()
+        return 1
+
+
+def _polecenie_kpir_reguly_zakupu_usun(args: argparse.Namespace) -> int:
+    from eliczydlo.bledy import KpirError
+    from eliczydlo.uslugi import kpir as uslugi_kpir
+
+    cfg, conn = _otworz_baze(args)
+    try:
+        uslugi_kpir.usun_regule_zakupu(
+            cfg,
+            conn,
+            args.id,
+            kontekst=_kontekst(cfg, f"kpir reguly-zakupu usun {args.id}"),
+        )
+        print(f"Usunięto regułę księgowania zakupu id={args.id}.")
+        conn.close()
+        return 0
+    except KpirError as e:
+        print(f"BŁĄD: {e}")
+        conn.close()
+        return 1
+
+
+def _polecenie_kpir_reguly_zakupu_odrzuc(args: argparse.Namespace) -> int:
+    from eliczydlo.bledy import KpirError
+    from eliczydlo.uslugi import kpir as uslugi_kpir
+
+    cfg, conn = _otworz_baze(args)
+    try:
+        uslugi_kpir.odrzuc_propozycje_reguly(
+            cfg,
+            conn,
+            args.nip,
+            kontekst=_kontekst(cfg, f"kpir reguly-zakupu odrzuc {args.nip}"),
+        )
+        print(
+            f"Odrzucono propozycję reguły dla NIP {args.nip} — nie wróci, "
+            "dopóki decyzje księgowania wyglądają tak samo."
+        )
+        conn.close()
+        return 0
+    except KpirError as e:
+        print(f"BŁĄD: {e}")
+        conn.close()
+        return 1
 
 
 def _polecenie_kpir_zaksieguj_zakup_zagraniczny(args: argparse.Namespace) -> int:
@@ -10073,6 +10235,68 @@ def _uruchom(argv: list[str] | None = None) -> int:
         ),
     )
 
+    reguly_zakupu_parser = kpir_sub.add_parser(
+        "reguly-zakupu",
+        help="reguły księgowania zakupu według NIP sprzedawcy (podpowiedzi, nie same księgowanie)",
+    )
+    reguly_zakupu_sub = reguly_zakupu_parser.add_subparsers(dest="reguly_zakupu_polecenie")
+
+    reguly_zakupu_sub.add_parser(
+        "lista",
+        help="zapisane reguły i propozycje reguł po N jednakowych decyzjach",
+    )
+    reguly_podpowiedz = reguly_zakupu_sub.add_parser(
+        "podpowiedz",
+        help="co podpowiada reguła przy księgowaniu tej faktury (albo że nic)",
+    )
+    reguly_podpowiedz.add_argument("--faktura-id", type=int, required=True)
+
+    reguly_zapisz = reguly_zakupu_sub.add_parser(
+        "zapisz",
+        help="zapisz regułę księgowania dla NIP sprzedawcy (z propozycji albo ręcznie)",
+    )
+    reguly_zapisz.add_argument("--nip", required=True, help="NIP sprzedawcy, 10 cyfr")
+    reguly_zapisz.add_argument(
+        "--kolumna",
+        required=True,
+        choices=["12", "13", "14", "15"],
+        help="kolumna kosztu KPIR podpowiadana przy księgowaniu",
+    )
+    reguly_zapisz.add_argument(
+        "--odliczenie",
+        required=True,
+        choices=["pelne", "czesciowe", "brak"],
+        help="prawo do odliczenia VAT podpowiadane przy księgowaniu",
+    )
+    reguly_zapisz.add_argument(
+        "--proporcja",
+        default=None,
+        help=(
+            "proporcja odliczenia jako ułamek 0<p<1 (np. 0.5 dla pojazdu "
+            "osobowego używanego częściowo do działalności, art. 86a ustawy "
+            "o VAT) — tylko z --odliczenie czesciowe"
+        ),
+    )
+    reguly_zapisz.add_argument(
+        "--srodek-trwaly",
+        action="store_true",
+        help="reguła podpowiada środek trwały (rejestr VAT: K_40/K_41)",
+    )
+
+    reguly_usun = reguly_zakupu_sub.add_parser("usun", help="usuń regułę księgowania")
+    reguly_usun.add_argument(
+        "--id", type=int, required=True, help="id reguły z `kpir reguly-zakupu lista`"
+    )
+
+    reguly_odrzuc = reguly_zakupu_sub.add_parser(
+        "odrzuc",
+        help=(
+            "odrzuć propozycję reguły dla NIP — nie wróci, dopóki decyzje "
+            "księgowania wyglądają tak samo"
+        ),
+    )
+    reguly_odrzuc.add_argument("--nip", required=True, help="NIP sprzedawcy, 10 cyfr")
+
     zagraniczny_parser = zaksieguj_sub.add_parser(
         "zakup-zagraniczny",
         help="dodaj i zaksięguj fakturę zagranicznego usługodawcy spoza KSeF (import usług, KPIR w zł)",
@@ -13589,6 +13813,17 @@ def _uruchom(argv: list[str] | None = None) -> int:
                 return _polecenie_kpir_zaksieguj_zakup_zagraniczny(args)
             if args.zaksieguj_typ == "przychod":
                 return _polecenie_kpir_zaksieguj_przychod(args)
+        if args.kpir_polecenie == "reguly-zakupu":
+            if args.reguly_zakupu_polecenie == "lista":
+                return _polecenie_kpir_reguly_zakupu_lista(args)
+            if args.reguly_zakupu_polecenie == "podpowiedz":
+                return _polecenie_kpir_reguly_zakupu_podpowiedz(args)
+            if args.reguly_zakupu_polecenie == "zapisz":
+                return _polecenie_kpir_reguly_zakupu_zapisz(args)
+            if args.reguly_zakupu_polecenie == "usun":
+                return _polecenie_kpir_reguly_zakupu_usun(args)
+            if args.reguly_zakupu_polecenie == "odrzuc":
+                return _polecenie_kpir_reguly_zakupu_odrzuc(args)
         if args.kpir_polecenie == "zamknij":
             return _polecenie_kpir_zamknij(args)
         if args.kpir_polecenie == "status":

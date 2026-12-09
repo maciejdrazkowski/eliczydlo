@@ -74,6 +74,11 @@ MAPA: dict[str, Wpis] = {
     "wystaw_wezwanie_do_zaplaty": Wpis("faktury_sprzedaz", "2"),
     "pomin_fakture_zakupu": Wpis("faktury_zakup", "2"),
     "cofnij_pominiecie_faktury_zakupu": Wpis("faktury_zakup", "2"),
+    # Reguły księgowania zakupu według NIP sprzedawcy (migracja 0061):
+    # ekran faktur zakupu, sekcja "Reguły zakupu" pod tor KPiR.
+    "dodaj_regule_zakupu": Wpis("faktury_zakup", "2"),
+    "usun_regule_zakupu": Wpis("faktury_zakup", "2"),
+    "odrzuc_propozycje_reguly": Wpis("faktury_zakup", "2"),
     "wyslij_fakture_email": Wpis("faktury_sprzedaz", "2"),
     "zbuduj_teke_ksiegowa": Wpis("dokumenty", "2"),
     "zadekretuj_fakture_zakupu": Wpis("faktury_zakup", "2"),

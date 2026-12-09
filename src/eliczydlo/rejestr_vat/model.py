@@ -331,6 +331,8 @@ def _okres_i_oznaczenia_korekty(
 
 
 def _waliduj_odliczenie(prawo_do_odliczenia: PrawoDoOdliczenia, proporcja: Decimal | None) -> None:
+    """Spójność prawa do odliczenia z proporcją. Jedno miejsce dla rejestru
+    VAT i dla kosztu KPiR (`vat_nieodliczony`)."""
     if prawo_do_odliczenia == "czesciowe":
         if proporcja is None or not (Decimal("0") < proporcja < Decimal("1")):
             raise ValueError(
@@ -347,11 +349,14 @@ def vat_nieodliczony(
     vat: Decimal, prawo_do_odliczenia: PrawoDoOdliczenia, proporcja: Decimal | None = None
 ) -> Decimal:
     """Kwota VAT z faktury, której program NIE odlicza: cała przy `'brak'`,
-    reszta po proporcji przy `'czesciowe'`, zero przy `'pelne'`.
+    reszta po proporcji przy `'czesciowe'` (dla pojazdu art. 86a ust. 1:
+    50%), zero przy `'pelne'`.
 
-    To ta sama zaokrąglona kwota, którą `zasilanie_zakup` zostawia poza K_41/
+    Ta sama zaokrąglona kwota, którą `zasilanie_zakup` zostawia poza K_41/
     K_43. Art. 22g ust. 3 ustawy o PIT wlicza ją do wartości początkowej
     środka trwałego, a art. 22d ust. 1 porównuje wartość początkową z progiem.
+    Poza środkiem trwałym koszt KPiR czerpi tę samą kwotę: art. 23 ust. 1
+    pkt 43 lit. a tiret drugie ustawy o PIT (Dz.U. 2026 poz. 592).
     """
     _waliduj_odliczenie(prawo_do_odliczenia, proporcja)
     kwota = _zaokr(_dec(vat))

@@ -1,0 +1,476 @@
+"""Reguły księgowania zakupu według NIP sprzedawcy (migracja 0061):
+`kpir.reguly` liczy propozycje po N jednakowych decyzjach, `uslugi.kpir`
+okleja decyzje użytkownika (zapis, usunięcie, odrzucenie propozycji)
+kopertą `operacja`/`transakcja`/`dziennik`. Reguła podpowiada przy
+księgowaniu i nigdy nie księguje sama."""
+
+from __future__ import annotations
+
+import json
+import sqlite3
+from datetime import date
+from decimal import Decimal
+from pathlib import Path
+
+import pytest
+from eliczydlo.bledy import KpirError, KonfiguracjaError
+from eliczydlo.core import db, dziennik
+from eliczydlo.core.config import Konfiguracja
+from eliczydlo.core.transakcja import transakcja
+from eliczydlo.kpir import model as kpir_model
+from eliczydlo.kpir import reguly as kpir_reguly
+from eliczydlo.rejestr_vat import model as rv_model
+from eliczydlo.uslugi import kpir as uslugi_kpir
+from tests.conftest import kontekst_testowy, oznacz_podmiot
+
+NIP_DOSTAWCY = "1112223344"
+
+
+@pytest.fixture
+def conn(tmp_path):
+    polaczenie = db.polacz(tmp_path / "test.db")
+    db.migruj(polaczenie)
+    oznacz_podmiot(polaczenie)
+    kpir_model.zapisz_remanent_poczatkowy(
+        polaczenie, rok=2026, data_spisu=date(2026, 7, 14), wartosc=Decimal("0")
+    )
+    yield polaczenie
+    polaczenie.close()
+
+
+@pytest.fixture
+def cfg(tmp_path) -> Konfiguracja:
+    return Konfiguracja(
+        katalog_glowny=tmp_path,
+        dane_surowe={
+            "baza": {"migracja_przy_starcie": True},
+            "harmonogram": {"system": "schtasks"},
+            "firma": {"nip": "1122003017", "nazwa": "kowalski.example Jan Kowalski", "forma_prawna": "jdg"},
+            "dzialalnosc": {"data_rozpoczecia": date(2026, 7, 14)},
+            "sciezki": {"biezace": "biezace", "eksport": "eksport"},
+            "kpir": {"prog_reguly_zakupu": 2},
+        },
+    )
+
+
+
+def _wstaw_fakture_zakupu(
+    conn: sqlite3.Connection,
+    *,
+    nr_ksef: str,
+    sprzedawca_nip: str = NIP_DOSTAWCY,
+    sprzedawca_nazwa: str = "Dostawca Testowy",
+) -> int:
+    cur = conn.execute(
+        """
+        INSERT INTO faktura_zakupu (
+            nr_ksef, numer_faktury, sprzedawca_nip, sprzedawca_nazwa, nabywca_nip,
+            data_wystawienia, data_przyjecia_ksef, data_nadania_numeru,
+            data_trwalego_zapisu, netto, vat, brutto, waluta, sciezka_xml
+        ) VALUES (?, ?, ?, ?, '1122003017', '2026-08-05', '2026-08-05',
+                  '2026-08-05', '2026-08-05', '1000.00', '230.00', '1230.00',
+                  'PLN', 'zakup.xml')
+        """,
+        (nr_ksef, f"FV/{nr_ksef}", sprzedawca_nip, sprzedawca_nazwa),
+    )
+    conn.commit()
+    return db.wymagany_lastrowid(cur)
+
+
+def _zaksieguj(
+    conn: sqlite3.Connection,
+    *,
+    nr_ksef: str,
+    nip: str = NIP_DOSTAWCY,
+    kolumna: str = "15",
+    odliczenie: str = "pelne",
+    proporcja: Decimal | None = None,
+    srodek_trwaly: bool = False,
+) -> int:
+    """Jedna decyzja księgowania: ta sama para funkcji co w
+    `uslugi.kpir.zaksieguj_zakup_i_eksportuj`, bez eksportu (testy
+    licznika nie czytają plików)."""
+    faktura_id = _wstaw_fakture_zakupu(conn, nr_ksef=nr_ksef, sprzedawca_nip=nip)
+    with transakcja(conn):
+        wpis_id = kpir_model.zaksieguj_fakture_zakupu(
+            conn, faktura_id, miesiac="2026-08", kolumna_kosztu=kolumna
+        )
+        rv_model.zasilanie_zakup(
+            conn,
+            faktura_id,
+            prawo_do_odliczenia=odliczenie,
+            proporcja=proporcja,
+            srodek_trwaly=srodek_trwaly,
+        )
+    assert wpis_id is not None
+    return wpis_id
+
+
+def _kod(blad: KpirError) -> str:
+    assert blad.kod is not None
+    return str(blad.kod)
+
+
+# --- reguły użytkownika -----------------------------------------------------
+
+
+def test_regula_zapisuje_sie_i_odczytuje_po_nip(conn):
+    regula_id = kpir_reguly.wstaw_regule(
+        conn,
+        sprzedawca_nip="111-222 33 44",
+        kolumna_kosztu="15",
+        prawo_do_odliczenia="pelne",
+    )
+    reguly = kpir_reguly.reguly(conn)
+    assert [r.regula_id for r in reguly] == [regula_id]
+    assert reguly[0].sprzedawca_nip == NIP_DOSTAWCY  # spacje i myślnik znormalizowane
+    assert reguly[0].proporcja is None
+    assert reguly[0].srodek_trwaly is False
+    podpowiedz = kpir_reguly.regula_dla(conn, NIP_DOSTAWCY)
+    assert podpowiedz is not None
+    assert podpowiedz.kolumna_kosztu == "15"
+    assert kpir_reguly.regula_dla(conn, "9998887776") is None
+
+
+def test_odmowy_walidacji_przed_zapisem(conn):
+    with pytest.raises(KpirError) as blad:
+        kpir_reguly.wstaw_regule(
+            conn, sprzedawca_nip="12345", kolumna_kosztu="15", prawo_do_odliczenia="pelne"
+        )
+    assert _kod(blad.value) == "kpir.regula_zly_nip"
+    with pytest.raises(KpirError) as blad:
+        kpir_reguly.wstaw_regule(
+            conn, sprzedawca_nip=NIP_DOSTAWCY, kolumna_kosztu="16", prawo_do_odliczenia="pelne"
+        )
+    assert _kod(blad.value) == "kpir.regula_kolumna"
+    with pytest.raises(KpirError) as blad:
+        kpir_reguly.wstaw_regule(
+            conn, sprzedawca_nip=NIP_DOSTAWCY, kolumna_kosztu="15", prawo_do_odliczenia="polowne"
+        )
+    assert _kod(blad.value) == "kpir.regula_odliczenie"
+    with pytest.raises(KpirError) as blad:
+        kpir_reguly.wstaw_regule(
+            conn, sprzedawca_nip=NIP_DOSTAWCY, kolumna_kosztu="15", prawo_do_odliczenia="czesciowe"
+        )
+    assert _kod(blad.value) == "kpir.regula_brak_proporcji"
+    with pytest.raises(KpirError) as blad:
+        kpir_reguly.wstaw_regule(
+            conn,
+            sprzedawca_nip=NIP_DOSTAWCY,
+            kolumna_kosztu="15",
+            prawo_do_odliczenia="czesciowe",
+            proporcja=Decimal("1"),
+        )
+    assert _kod(blad.value) == "kpir.regula_proporcja"
+    with pytest.raises(KpirError) as blad:
+        kpir_reguly.wstaw_regule(
+            conn,
+            sprzedawca_nip=NIP_DOSTAWCY,
+            kolumna_kosztu="15",
+            prawo_do_odliczenia="pelne",
+            proporcja=Decimal("0.5"),
+        )
+    assert _kod(blad.value) == "kpir.regula_proporcja_zbedna"
+    assert kpir_reguly.reguly(conn) == ()
+
+
+def test_druga_regula_dla_tego_nipu_jest_odmawiana(conn):
+    kpir_reguly.wstaw_regule(
+        conn, sprzedawca_nip=NIP_DOSTAWCY, kolumna_kosztu="15", prawo_do_odliczenia="pelne"
+    )
+    with pytest.raises(KpirError) as blad:
+        kpir_reguly.wstaw_regule(
+            conn, sprzedawca_nip=NIP_DOSTAWCY, kolumna_kosztu="12", prawo_do_odliczenia="brak"
+        )
+    assert _kod(blad.value) == "kpir.regula_istnieje"
+
+
+def test_regula_czesciowa_trzyma_proporcje_jako_ulamek(conn):
+    kpir_reguly.wstaw_regule(
+        conn,
+        sprzedawca_nip=NIP_DOSTAWCY,
+        kolumna_kosztu="14",
+        prawo_do_odliczenia="czesciowe",
+        proporcja=Decimal("0.5"),
+        srodek_trwaly=True,
+    )
+    regula = kpir_reguly.regula_dla(conn, NIP_DOSTAWCY)
+    assert regula is not None
+    assert regula.proporcja == Decimal("0.5")
+    assert regula.srodek_trwaly is True
+
+
+def test_usun_regule_i_odmowa_nieznanego_id(conn):
+    regula_id = kpir_reguly.wstaw_regule(
+        conn, sprzedawca_nip=NIP_DOSTAWCY, kolumna_kosztu="13", prawo_do_odliczenia="brak"
+    )
+    kpir_reguly.usun_regule(conn, regula_id)
+    assert kpir_reguly.reguly(conn) == ()
+    with pytest.raises(KpirError) as blad:
+        kpir_reguly.usun_regule(conn, regula_id)
+    assert _kod(blad.value) == "kpir.regula_nieznana"
+
+
+# --- licznik jednakowych decyzji --------------------------------------------
+
+
+def test_bez_progu_propozycji_nie_ma_nigdy(conn):
+    for numer in range(4):
+        _zaksieguj(conn, nr_ksef=f"K{numer}")
+    assert kpir_reguly.propozycje(conn, None) == ()
+
+
+def test_propozycja_dopiero_po_osiagnieciu_progu(conn):
+    _zaksieguj(conn, nr_ksef="K1")
+    assert kpir_reguly.propozycje(conn, 2) == ()
+    _zaksieguj(conn, nr_ksef="K2")
+    propozycje = kpir_reguly.propozycje(conn, 2)
+    assert len(propozycje) == 1
+    p = propozycje[0]
+    assert p.sprzedawca_nip == NIP_DOSTAWCY
+    assert p.kolumna_kosztu == "15"
+    assert p.prawo_do_odliczenia == "pelne"
+    assert p.liczba_decyzji == 2
+
+
+def test_rozne_decyzje_licza_sie_osobno(conn):
+    _zaksieguj(conn, nr_ksef="K1")
+    _zaksieguj(conn, nr_ksef="K2", kolumna="12")
+    _zaksieguj(conn, nr_ksef="K3", odliczenie="brak")
+    _zaksieguj(conn, nr_ksef="K4", srodek_trwaly=True)
+    assert kpir_reguly.propozycje(conn, 2) == ()
+    # Ta sama decyzja "15/pelne/brak proporcji/nie śr. trwały" dopiero się
+    # powtarza — proporcja i środek trwały są treścią decyzji.
+    _zaksieguj(conn, nr_ksef="K5")
+    propozycje = kpir_reguly.propozycje(conn, 2)
+    assert [p.sprzedawca_nip for p in propozycje] == [NIP_DOSTAWCY]
+    assert propozycje[0].liczba_decyzji == 2
+
+
+def test_propozycja_z_proporcja_porownuje_ulamki_nie_napisy(conn):
+    # 0.5 i 0.50 to ta sama proporcja: decyzje liczą się razem.
+    _zaksieguj(
+        conn, nr_ksef="K1", odliczenie="czesciowe", proporcja=Decimal("0.5")
+    )
+    _zaksieguj(
+        conn, nr_ksef="K2", odliczenie="czesciowe", proporcja=Decimal("0.50")
+    )
+    propozycje = kpir_reguly.propozycje(conn, 2)
+    assert len(propozycje) == 1
+    assert propozycje[0].proporcja == Decimal("0.5")
+
+
+def test_regula_zapisana_zamyka_propozycje(conn):
+    for numer in range(2):
+        _zaksieguj(conn, nr_ksef=f"K{numer}")
+    assert len(kpir_reguly.propozycje(conn, 2)) == 1
+    kpir_reguly.wstaw_regule(
+        conn, sprzedawca_nip=NIP_DOSTAWCY, kolumna_kosztu="15", prawo_do_odliczenia="pelne"
+    )
+    assert kpir_reguly.propozycje(conn, 2) == ()
+
+
+def test_odrzucona_propozycja_nie_wraca_az_do_zmiany_decyzji(conn):
+    for numer in range(2):
+        _zaksieguj(conn, nr_ksef=f"K{numer}")
+    odrzucona = kpir_reguly.odrzuc(conn, NIP_DOSTAWCY, prog=2)
+    assert odrzucona.liczba_decyzji == 2
+    assert kpir_reguly.propozycje(conn, 2) == ()
+    # Trzecia taka sama decyzja nie przywraca odrzuconej propozycji.
+    _zaksieguj(conn, nr_ksef="K3")
+    assert kpir_reguly.propozycje(conn, 2) == ()
+    # Zmiana decyzji (inna kolumna) jest nową sytuacją i może wrócić.
+    _zaksieguj(conn, nr_ksef="K4", kolumna="12")
+    _zaksieguj(conn, nr_ksef="K5", kolumna="12")
+    propozycje = kpir_reguly.propozycje(conn, 2)
+    assert [p.kolumna_kosztu for p in propozycje] == ["12"]
+
+
+def test_odrzucenie_bez_propozycji_jest_odmawiane(conn):
+    _zaksieguj(conn, nr_ksef="K1")
+    with pytest.raises(KpirError) as blad:
+        kpir_reguly.odrzuc(conn, NIP_DOSTAWCY, prog=2)
+    assert _kod(blad.value) == "kpir.propozycja_brak"
+
+
+def test_zapisana_regula_kasuje_odrzucona_propozycje(conn):
+    for numer in range(2):
+        _zaksieguj(conn, nr_ksef=f"K{numer}")
+    kpir_reguly.odrzuc(conn, NIP_DOSTAWCY, prog=2)
+    # Właściciel zmienia zdanie: zapisuje regułę po wszystkich decyzjach.
+    kpir_reguly.wstaw_regule(
+        conn, sprzedawca_nip=NIP_DOSTAWCY, kolumna_kosztu="15", prawo_do_odliczenia="pelne"
+    )
+    liczba = conn.execute("SELECT COUNT(*) FROM odrzucona_propozycja_reguly").fetchone()[0]
+    assert liczba == 0
+
+
+def test_regula_innej_decyzji_nie_odwoluje_odrzucenia(conn):
+    # Właściciel odrzucił podpowiedź 15/pelne, a potem ręcznie zapisał
+    # regułę 12/brak: świadome "nie" dla 15/pelne zostaje i ta propozycja
+    # nie wraca po kolejnych księgowaniach tego sprzedawcy.
+    for numer in range(2):
+        _zaksieguj(conn, nr_ksef=f"K{numer}")
+    kpir_reguly.odrzuc(conn, NIP_DOSTAWCY, prog=2)
+    kpir_reguly.wstaw_regule(
+        conn, sprzedawca_nip=NIP_DOSTAWCY, kolumna_kosztu="12", prawo_do_odliczenia="brak"
+    )
+    assert kpir_reguly.propozycje(conn, 2) == ()
+    _zaksieguj(conn, nr_ksef="K9")
+    assert kpir_reguly.propozycje(conn, 2) == ()
+
+
+# --- warstwa usług -----------------------------------------------------------
+
+
+def test_podpowiedz_uslug_jest_czysta_i_wybacza_nip(conn):
+    kpir_reguly.wstaw_regule(
+        conn, sprzedawca_nip=NIP_DOSTAWCY, kolumna_kosztu="15", prawo_do_odliczenia="pelne"
+    )
+    regula = uslugi_kpir.podpowiedz_reguly_zakupu(conn, NIP_DOSTAWCY)
+    assert regula is not None
+    assert regula.kolumna_kosztu == "15"
+    assert uslugi_kpir.podpowiedz_reguly_zakupu(conn, None) is None
+    assert uslugi_kpir.podpowiedz_reguly_zakupu(conn, "IE1234567FA") is None
+
+
+def test_dodaj_regule_zostawia_wpis_w_dzienniku(conn, cfg):
+    regula_id = uslugi_kpir.dodaj_regule_zakupu(
+        cfg,
+        conn,
+        kontekst=kontekst_testowy(),
+        sprzedawca_nip=NIP_DOSTAWCY,
+        kolumna_kosztu="15",
+        prawo_do_odliczenia="pelne",
+    )
+    wpisy = [
+        w
+        for w in dziennik.wpisy(conn, encja="regula_zakupu")
+        if w["operacja"] == "regula_zakupu_dodana"
+    ]
+    assert [w["encja_id"] for w in wpisy] == [regula_id]
+
+
+def test_usun_regule_zostawia_pelny_stan_w_dzienniku(conn, cfg):
+    regula_id = uslugi_kpir.dodaj_regule_zakupu(
+        cfg,
+        conn,
+        kontekst=kontekst_testowy(),
+        sprzedawca_nip=NIP_DOSTAWCY,
+        kolumna_kosztu="15",
+        prawo_do_odliczenia="pelne",
+    )
+    uslugi_kpir.usun_regule_zakupu(cfg, conn, regula_id, kontekst=kontekst_testowy())
+    wpisy = [
+        w
+        for w in dziennik.wpisy(conn, encja="regula_zakupu")
+        if w["operacja"] == "regula_zakupu_usunieta"
+    ]
+    assert len(wpisy) == 1
+    przed = json.loads(wpisy[0]["dane_przed"])
+    assert przed["sprzedawca_nip"] == NIP_DOSTAWCY
+    assert przed["kolumna_kosztu"] == "15"
+
+
+def test_odrzuc_propozycji_usluga_zostawia_slad(conn, cfg):
+    for numer in range(2):
+        _zaksieguj(conn, nr_ksef=f"K{numer}")
+    uslugi_kpir.odrzuc_propozycje_reguly(cfg, conn, NIP_DOSTAWCY, kontekst=kontekst_testowy())
+    wpisy = dziennik.wpisy(conn, encja="odrzucona_propozycja_reguly")
+    assert len(wpisy) == 1
+    assert wpisy[0]["operacja"] == "regula_zakupu_propozycja_odrzucona"
+
+
+def test_zaksieguj_zakup_zwraca_propozycje_w_wyniku(conn, cfg):
+    for numer in range(2):
+        wynik = uslugi_kpir.zaksieguj_zakup_i_eksportuj(
+            cfg,
+            conn,
+            _wstaw_fakture_zakupu(conn, nr_ksef=f"K{numer}"),
+            kontekst=kontekst_testowy(),
+            miesiac="2026-08",
+            kolumna_kosztu="15",
+            odliczenie="pelne",
+        )
+    assert wynik.propozycja_reguly is not None
+    assert wynik.propozycja_reguly.liczba_decyzji == 2
+    assert wynik.propozycja_reguly.sprzedawca_nip == NIP_DOSTAWCY
+
+
+def test_zaksieguj_zakup_bez_progu_w_configu_nie_proponuje(conn, tmp_path):
+    cfg = Konfiguracja(
+        katalog_glowny=tmp_path,
+        dane_surowe={
+            "baza": {"migracja_przy_starcie": True},
+            "harmonogram": {"system": "schtasks"},
+            "firma": {"nip": "1122003017", "nazwa": "kowalski.example Jan Kowalski", "forma_prawna": "jdg"},
+            "dzialalnosc": {"data_rozpoczecia": date(2026, 7, 14)},
+            "sciezki": {"biezace": "biezace", "eksport": "eksport"},
+        },
+    )
+    wynik = uslugi_kpir.zaksieguj_zakup_i_eksportuj(
+        cfg,
+        conn,
+        _wstaw_fakture_zakupu(conn, nr_ksef="K1"),
+        kontekst=kontekst_testowy(),
+        miesiac="2026-08",
+        kolumna_kosztu="15",
+        odliczenie="pelne",
+    )
+    assert wynik.wpis_id is not None
+    assert wynik.propozycja_reguly is None
+
+
+def test_prog_reguly_zakupu_odczyt_configu(tmp_path):
+    dane = {"sciezki": {}}
+
+    def konfiguracja(kpir: dict) -> Konfiguracja:
+        return Konfiguracja(katalog_glowny=tmp_path, dane_surowe={**dane, "kpir": kpir})
+
+    assert konfiguracja({"prog_reguly_zakupu": 3}).prog_reguly_zakupu == 3
+    assert Konfiguracja(katalog_glowny=tmp_path, dane_surowe=dict(dane)).prog_reguly_zakupu is None
+    with pytest.raises(KonfiguracjaError):
+        konfiguracja({"prog_reguly_zakupu": "3"}).prog_reguly_zakupu
+    with pytest.raises(KonfiguracjaError):
+        konfiguracja({"prog_reguly_zakupu": 0}).prog_reguly_zakupu
+
+
+@pytest.mark.parametrize(
+    ("prawo", "proporcja", "srodek", "oczekiwany"),
+    [
+        # Zdanie dla środka z VAT nieodliczonym mówi o progu, nie o jednym miejscu dla VAT.
+        (
+            "czesciowe",
+            Decimal("0.5"),
+            True,
+            "kolumna 13, odliczenie VAT: częściowe, proporcja 50,00%, "
+            "środek trwały: tak; VAT nieodliczony idzie do kosztu KPiR, a gdy wartość "
+            "początkowa przekracza 10000 zł, do wartości początkowej środka "
+            "(art. 22d ust. 1, art. 22g ust. 3 ustawy o PIT)",
+        ),
+        (
+            "brak",
+            None,
+            True,
+            "kolumna 13, odliczenie VAT: brak prawa do odliczenia, "
+            "środek trwały: tak; VAT nieodliczony idzie do kosztu KPiR, a gdy wartość "
+            "początkowa przekracza 10000 zł, do wartości początkowej środka "
+            "(art. 22d ust. 1, art. 22g ust. 3 ustawy o PIT)",
+        ),
+        # Przy pełnym odliczeniu nie ma VAT nieodliczonego do wpisania w wartość.
+        (
+            "pelne",
+            None,
+            True,
+            "kolumna 13, odliczenie VAT: pełne, środek trwały: tak",
+        ),
+        (
+            "brak",
+            None,
+            False,
+            "kolumna 13, odliczenie VAT: brak prawa do odliczenia, środek trwały: nie",
+        ),
+    ],
+)
+def test_opis_decyzji_podstawa_vat_w_wartosci_poczatkowej(prawo, proporcja, srodek, oczekiwany):
+    assert kpir_reguly.opis_decyzji("13", prawo, proporcja, srodek) == oczekiwany

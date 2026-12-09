@@ -36,6 +36,7 @@ from markupsafe import Markup
 from eliczydlo.bledy import KolejkaError, NieprawidloweDaneError
 from eliczydlo.core.kwoty import parsuj_procent
 from eliczydlo.klienci import polecenia
+from eliczydlo.kpir.reguly import opis_decyzji, zdanie_propozycji
 from eliczydlo.uslugi import kolejka
 from eliczydlo.web import operacje
 from eliczydlo.web.ekrany import (
@@ -61,6 +62,7 @@ from eliczydlo.web.komponenty import (
 from eliczydlo.web.pobieranie import dozwolone_korzenie, odpowiedz_plikiem
 from eliczydlo.web.srodowisko_ksef import srodowisko_ksef
 from eliczydlo.web.trasy.zadania import fragment_zadania
+from eliczydlo.web.okres_miesiaca import odpowiedz_wyniku
 from eliczydlo.web.wynik_operacji import data_iso, odpowiedz_operacji, okres_z_napisu
 
 router = APIRouter()
@@ -93,6 +95,41 @@ ODLICZENIA = (
 )
 _KODY_ODLICZEN = frozenset(k for k, _ in ODLICZENIA)
 _KODY_KOLUMN = frozenset(k for k, _ in KOLUMNY_KOSZTU)
+
+#: Zapisy środek trwały w formularzu reguły — jak przy księgowaniu.
+_TAK_NIE = (("nie", "Nie"), ("tak", "Tak"))
+
+
+
+def _wiersz_reguly(r: Any) -> dict[str, str]:
+    """Wiersz reguły do szablonu: NIP, opis decyzji, token jednorazowy."""
+    return {
+        "id": str(r.regula_id),
+        "nip": r.sprzedawca_nip,
+        "opis": opis_decyzji(r.kolumna_kosztu, r.prawo_do_odliczenia, r.proporcja, r.srodek_trwaly),
+        "token": operacje.nowy_token(),
+    }
+
+
+def _wiersz_propozycji_reguly(p: Any) -> dict[str, str]:
+    """Wiersz propozycji reguły do szablonu: sprzedawca, treść decyzji,
+    licznik jednakowych decyzji i pola do formularza zapisu reguły."""
+    opis = opis_decyzji(p.kolumna_kosztu, p.prawo_do_odliczenia, p.proporcja, p.srodek_trwaly)
+    return {
+        "nip": p.sprzedawca_nip,
+        "nazwa": tekst(p.sprzedawca_nazwa),
+        "opis": opis,
+        "liczba": str(p.liczba_decyzji),
+        "kolumna": p.kolumna_kosztu,
+        "odliczenie": p.prawo_do_odliczenia,
+        "proporcja": str(p.proporcja) if p.proporcja is not None else "",
+        # Formularz reguły przyjmuje proporcję jako PROCENT (parsuj_procent);
+        # ułamek zamienia trasa, nie szablon.
+        "proporcja_procent": str(p.proporcja * 100) if p.proporcja is not None else "",
+        "srodek_trwaly": "tak" if p.srodek_trwaly else "nie",
+        "token_zapisz": operacje.nowy_token(),
+        "token_odrzuc": operacje.nowy_token(),
+    }
 
 
 def widok_wiersza(w: Any, rok: str) -> dict[str, Any]:
@@ -136,6 +173,23 @@ def faktury_zakup(request: Request) -> Response:
         widok = [widok_wiersza(w, str(rok)) for w in wiersze if w_miesiacu(w.data_wystawienia, miesiac)]
         zakladki = zakladki_miesiecy([w.data_wystawienia for w in wiersze], EKRAN.sciezka, str(rok), miesiac)
         srodowisko = srodowisko_ksef(kon.sesja, kon.cfg)
+        # Reguły i propozycje to odczyty toru KPiR (reguła kluczem jest NIP
+        # sprzedawcy i kolumna KPiR) — spółka ich nie ma.
+        kpir = dostepny(TOR_KPIR, kon.cfg)
+        reguly_zakupow = (
+            polecenia.pobierz_reguly_zakupu(
+                kon.cfg, kon.conn, kontekst=kon.kontekst("faktury zakupu: reguły księgowania")
+            )
+            if kpir
+            else ()
+        )
+        propozycje_regul = (
+            polecenia.pobierz_propozycje_regul_zakupu(
+                kon.cfg, kon.conn, kontekst=kon.kontekst("faktury zakupu: propozycje reguł")
+            )
+            if kpir
+            else ()
+        )
     return strona_ekranu(
         request,
         kon,
@@ -154,6 +208,11 @@ def faktury_zakup(request: Request) -> Response:
             "token_kurs_nbp": operacje.nowy_token(),
             "tor_kpir": dostepny(TOR_KPIR, kon.cfg),
             "kolumny_kosztu": KOLUMNY_KOSZTU,
+            "reguly_zakupow": [_wiersz_reguly(r) for r in reguly_zakupow],
+            "propozycje_regul": [_wiersz_propozycji_reguly(p) for p in propozycje_regul],
+            "token_regula": operacje.nowy_token(),
+            "tak_nie": _TAK_NIE,
+            "odliczenia": ODLICZENIA,
         },
     )
 
@@ -328,6 +387,16 @@ def szczegoly(request: Request, faktura_id: int) -> Response:
         }
         ksiegi_handlowe = dostepny(TOR_KSIEGI_HANDLOWE, kon.cfg)
         kpir = dostepny(TOR_KPIR, kon.cfg)
+        # Podpowiedź reguły to czysty odczyt: formularz księgowania startuje
+        # z wartościami reguły, decyzja i tak należy do użytkownika (reguła
+        # nigdy nie księguje sama).
+        regula = (
+            polecenia.pobierz_podpowiedz_reguly_zakupu(
+                kon.cfg, kon.conn, w.sprzedawca_nip, kontekst=kon.kontekst("faktury zakupu: podpowiedź reguły")
+            )
+            if kpir and w.mozna_zaksiegowac
+            else None
+        )
     return strona_ekranu(
         request,
         kon,
@@ -339,6 +408,21 @@ def szczegoly(request: Request, faktura_id: int) -> Response:
             "tor_ksiegi": ksiegi_handlowe,
             "kolumny_kosztu": KOLUMNY_KOSZTU,
             "odliczenia": ODLICZENIA,
+            "regula": None
+            if regula is None
+            else {
+                "kolumna": regula.kolumna_kosztu,
+                "odliczenie": regula.prawo_do_odliczenia,
+                "proporcja": str(regula.proporcja) if regula.proporcja is not None else "",
+                # Formularz przyjmuje proporcję jako PROCENT (86 → 0.86 przez
+                # parsuj_procent), reguła trzyma ułamek — przelicza trasa,
+                # nie szablon (szablony nie mają arytmetyki).
+                "proporcja_procent": str(regula.proporcja * 100)
+                if regula.proporcja is not None
+                else "",
+                "srodek_trwaly": "tak" if regula.srodek_trwaly else "nie",
+                "nip": regula.sprzedawca_nip,
+            },
             "token_zaksieguj": operacje.nowy_token(),
             "token_zadekretuj": operacje.nowy_token(),
             "token_pomin": operacje.nowy_token(),
@@ -393,6 +477,10 @@ def _opis_zaksiegowania(wynik: Any) -> str:
     zdanie = f"Zaksięgowano jako kpir_wpis id={wynik.wpis_id}."
     if wynik.rejestr_vat_id is not None:
         zdanie += f" Zasilono rejestr VAT (zakup): id={wynik.rejestr_vat_id}."
+    if wynik.informacja is not None:
+        zdanie += f" {wynik.informacja}"
+    if wynik.propozycja_reguly is not None:
+        zdanie += f" {zdanie_propozycji(wynik.propozycja_reguly)}"
     return f"{zdanie} {wynik.opis_kosztu}"
 
 
@@ -521,3 +609,122 @@ def cofnij_pominiecie(request: Request, faktura_id: int, token_operacji: str = F
 
         wynik, stan = operacje.jednorazowo(kon.ust, "zakup_cofnij_pominiecie", token_operacji, wykonaj)
     return odpowiedz_operacji(request, "Cofnięcie pominięcia", wynik, stan)
+
+
+# --- Reguły księgowania zakupu według NIP sprzedawcy (migracja 0061) ---
+#
+# Reguła podpowiada przy księgowaniu i nigdy nie księguje sama: zapis
+# reguły, usunięcie i odrzucenie propozycji to decyzje użytkownika,
+# wpisy trafiają do dziennika zdarzeń. Propozycje powstają dopiero, gdy
+# config ma `[kpir] prog_reguly_zakupu`; bez progu lista jest pusta.
+
+
+def _proporcja_reguly(odliczenie: str, napis: str) -> Any:
+    """`None` poza odliczeniem częściowym, inaczej `Decimal` z
+    `core.kwoty.parsuj_procent` — ta sama droga co przy księgowaniu."""
+    if odliczenie != "czesciowe":
+        return None
+    try:
+        return parsuj_procent(napis)
+    except NieprawidloweDaneError as blad:
+        raise HTTPException(status_code=400, detail=f"Proporcja odliczenia: {blad}") from blad
+
+
+@router.post("/faktury-zakup/regula-dodaj")
+def dodaj_regule(
+    request: Request,
+    token_operacji: str = Form(""),
+    nip: str = Form(""),
+    kolumna_kosztu: str = Form(""),
+    odliczenie: str = Form(""),
+    proporcja: str = Form(""),
+    srodek_trwaly: str = Form(""),
+) -> Response:
+    """Zapis reguły księgowania (ręcznie albo z propozycji — formularz z
+    propozycji przesyła te same pola wypełnione treścią propozycji).
+    Walidacja NIP, kolumny, odliczenia i proporcji idzie z
+    `kpir.reguly.wstaw_regule`."""
+    nip_cyfry = nip.strip()
+    kolumna = kolumna_kosztu.strip()
+    if kolumna not in _KODY_KOLUMN:
+        raise HTTPException(status_code=400, detail="Wybierz kolumnę kosztu księgi (12–15).")
+    prawo = _odliczenie(odliczenie)
+    ulamek = _proporcja_reguly(prawo, proporcja)
+    trwaly = _tak_nie(srodek_trwaly, "środek trwały")
+    with otworz(request, EKRAN) as kon:
+        _wymagaj_toru(kon, TOR_KPIR, "Reguły księgowania zakupu")
+
+        def wykonaj() -> dict[str, str]:
+            regula_id = polecenia.dodaj_regule_zakupu(
+                kon.cfg,
+                kon.conn,
+                kontekst=kon.kontekst(f"strona: zapis reguły księgowania zakupu dla NIP {nip_cyfry}"),
+                sprzedawca_nip=nip_cyfry,
+                kolumna_kosztu=kolumna,
+                prawo_do_odliczenia=prawo,
+                proporcja=ulamek,
+                srodek_trwaly=trwaly,
+            )
+            return {"tekst": f"Reguła #{regula_id} zapisana — podpowie przy księgowaniu faktur NIP {nip_cyfry}."}
+
+        wynik, stan = operacje.jednorazowo(
+            kon.ust, f"zakup_regula_dodaj:{nip_cyfry}", token_operacji, wykonaj
+        )
+    return odpowiedz_wyniku(request, "Zapis reguły księgowania zakupu", wynik, stan)
+
+
+@router.post("/faktury-zakup/regula-usun")
+def usun_regule(
+    request: Request,
+    token_operacji: str = Form(""),
+    regula_id: str = Form(""),
+) -> Response:
+    """Usunięcie reguły księgowania (jak CLI `kpir reguly-zakupu usun`);
+    nieznane id to odmowa `kpir.regula_nieznana`."""
+    if not regula_id.strip().isdigit():
+        raise HTTPException(status_code=400, detail="Zły identyfikator reguły.")
+    identyfikator = int(regula_id)
+    with otworz(request, EKRAN) as kon:
+        _wymagaj_toru(kon, TOR_KPIR, "Reguły księgowania zakupu")
+
+        def wykonaj() -> dict[str, str]:
+            polecenia.usun_regule_zakupu(
+                kon.cfg,
+                kon.conn,
+                identyfikator,
+                kontekst=kon.kontekst(f"strona: usunięcie reguły księgowania zakupu #{identyfikator}"),
+            )
+            return {"tekst": f"Reguła #{identyfikator} usunięta — księgowanie tego sprzedawcy wraca bez podpowiedzi."}
+
+        wynik, stan = operacje.jednorazowo(
+            kon.ust, f"zakup_regula_usun:{identyfikator}", token_operacji, wykonaj
+        )
+    return odpowiedz_wyniku(request, "Usunięcie reguły księgowania zakupu", wynik, stan)
+
+
+@router.post("/faktury-zakup/propozycja-odrzuc")
+def odrzuc_propozycje(
+    request: Request,
+    token_operacji: str = Form(""),
+    nip: str = Form(""),
+) -> Response:
+    """Odrzucenie propozycji reguły (jak CLI `kpir reguly-zakupu odrzuc`):
+    ta sama propozycja nie wróci, dopóki decyzje księgowania wyglądają
+    tak samo."""
+    nip_cyfry = nip.strip()
+    with otworz(request, EKRAN) as kon:
+        _wymagaj_toru(kon, TOR_KPIR, "Reguły księgowania zakupu")
+
+        def wykonaj() -> dict[str, str]:
+            polecenia.odrzuc_propozycje_reguly(
+                kon.cfg,
+                kon.conn,
+                nip_cyfry,
+                kontekst=kon.kontekst(f"strona: odrzucenie propozycji reguły dla NIP {nip_cyfry}"),
+            )
+            return {"tekst": f"Propozycja reguły dla NIP {nip_cyfry} odrzucona — nie wróci, dopóki decyzje wyglądają tak samo."}
+
+        wynik, stan = operacje.jednorazowo(
+            kon.ust, f"zakup_propozycja_odrzuc:{nip_cyfry}", token_operacji, wykonaj
+        )
+    return odpowiedz_wyniku(request, "Odrzucenie propozycji reguły", wynik, stan)

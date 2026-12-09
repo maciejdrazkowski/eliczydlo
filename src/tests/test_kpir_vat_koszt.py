@@ -1,0 +1,287 @@
+"""VAT nieodliczony w koszcie KPiR: art. 23 ust. 1 pkt 43 lit. a tiret
+drugie ustawy o PIT (Dz.U. 2026 poz. 592): VAT, którego nie odliczono,
+nie powiększa wartości środka, więc jest kosztem. Środek trwały powyżej
+progu 10 000 zł (art. 22d ust. 1) nie ma kosztu w KPiR: ten VAT wchodzi
+do wartości początkowej (art. 22g ust. 3). Pojazd z art. 86a ust. 1: 50%
+VAT odliczone, 50% w koszcie."""
+
+from __future__ import annotations
+
+import json
+import sqlite3
+from datetime import date
+from decimal import Decimal
+
+import pytest
+from eliczydlo.bledy import KpirError, NieprawidloweDaneError
+from eliczydlo.core import db
+from eliczydlo.core.config import Konfiguracja
+from eliczydlo.kpir import model as kpir_model
+from eliczydlo.rejestr_vat import model as rv_model
+from eliczydlo.uslugi import kpir as uslugi_kpir
+from tests.conftest import kontekst_testowy, oznacz_podmiot
+
+NIP_DOSTAWCY = "1112223344"
+POLOWA = Decimal("0.5")
+
+
+@pytest.fixture
+def conn(tmp_path):
+    polaczenie = db.polacz(tmp_path / "test.db")
+    db.migruj(polaczenie)
+    oznacz_podmiot(polaczenie)
+    kpir_model.zapisz_remanent_poczatkowy(
+        polaczenie, rok=2026, data_spisu=date(2026, 7, 14), wartosc=Decimal("0")
+    )
+    yield polaczenie
+    polaczenie.close()
+
+
+@pytest.fixture
+def cfg(tmp_path) -> Konfiguracja:
+    return Konfiguracja(
+        katalog_glowny=tmp_path,
+        dane_surowe={
+            "baza": {"migracja_przy_starcie": True},
+            "harmonogram": {"system": "schtasks"},
+            "firma": {"nip": "1122003017", "nazwa": "kowalski.example Jan Kowalski", "forma_prawna": "jdg"},
+            "dzialalnosc": {"data_rozpoczecia": date(2026, 7, 14)},
+            "sciezki": {"biezace": "biezace", "eksport": "eksport"},
+        },
+    )
+
+
+def _faktura(
+    conn: sqlite3.Connection,
+    *,
+    nr: str,
+    netto: str,
+    vat: str,
+    zrodlo: str = "ksef",
+) -> int:
+    cur = conn.execute(
+        """
+        INSERT INTO faktura_zakupu (
+            nr_ksef, numer_faktury, sprzedawca_nip, sprzedawca_nazwa, nabywca_nip,
+            data_wystawienia, data_przyjecia_ksef, data_nadania_numeru,
+            data_trwalego_zapisu, netto, vat, brutto, waluta, sciezka_xml, zrodlo
+        ) VALUES (?, ?, ?, 'Dostawca Testowy', '1122003017', '2026-08-05', '2026-08-05',
+                  '2026-08-05', '2026-08-05', ?, ?, ?, 'PLN', 'zakup.xml', ?)
+        """,
+        (nr, f"FV/{nr}", NIP_DOSTAWCY, netto, vat, str(Decimal(netto) + Decimal(vat)), zrodlo),
+    )
+    conn.commit()
+    return db.wymagany_lastrowid(cur)
+
+
+def _ksieguj(
+    conn: sqlite3.Connection,
+    cfg: Konfiguracja,
+    faktura_id: int,
+    *,
+    odliczenie: str,
+    proporcja: Decimal | None = None,
+    srodek: bool = False,
+) -> uslugi_kpir.WynikZaksiegowaniaZakupu:
+    return uslugi_kpir.zaksieguj_zakup_i_eksportuj(
+        cfg,
+        conn,
+        faktura_id,
+        kontekst=kontekst_testowy(),
+        miesiac="2026-08",
+        kolumna_kosztu="13",
+        odliczenie=odliczenie,
+        proporcja=proporcja,
+        srodek_trwaly=srodek,
+    )
+
+
+def _kol13(conn: sqlite3.Connection, faktura_id: int) -> Decimal:
+    wiersz = conn.execute(
+        "SELECT kol13_koszty_uboczne_zakupu FROM kpir_wpis "
+        "WHERE zrodlo_typ = 'faktura_zakupu' AND zrodlo_id = ?",
+        (faktura_id,),
+    ).fetchone()
+    return Decimal(wiersz[0])
+
+
+def _rejestr(conn: sqlite3.Connection, faktura_id: int) -> tuple[Decimal | None, ...]:
+    wiersz = conn.execute(
+        "SELECT k_40, k_41, k_42, k_43 FROM rejestr_vat_zakup WHERE faktura_zakupu_id = ?",
+        (faktura_id,),
+    ).fetchone()
+    return tuple(Decimal(w) if w is not None else None for w in wiersz)
+
+
+def _srodek_w_rejestrze(conn: sqlite3.Connection, faktura_id: int) -> int:
+    wiersz = conn.execute(
+        "SELECT srodek_trwaly FROM rejestr_vat_zakup WHERE faktura_zakupu_id = ?",
+        (faktura_id,),
+    ).fetchone()
+    return wiersz[0]
+
+
+@pytest.mark.parametrize(
+    ("odliczenie", "proporcja", "kol13"),
+    [
+        ("pelne", None, "1000.00"),
+        ("brak", None, "1230.00"),
+        ("czesciowe", POLOWA, "1115.00"),
+    ],
+)
+def test_kol13_zawiera_vat_nieodliczony_dla_kazdego_odliczenia(conn, cfg, odliczenie, proporcja, kol13):
+    f = _faktura(conn, nr="K1", netto="1000.00", vat="230.00")
+    _ksieguj(conn, cfg, f, odliczenie=odliczenie, proporcja=proporcja)
+    assert _kol13(conn, f) == Decimal(kol13)
+
+
+def test_zwykly_zakup_brak_wchodzi_do_kpir_bez_informacji(conn, cfg):
+    f = _faktura(conn, nr="K9", netto="1000.00", vat="230.00")
+    wynik = _ksieguj(conn, cfg, f, odliczenie="brak")
+    assert _kol13(conn, f) == Decimal("1230.00")
+    assert wynik.informacja is None
+
+
+def test_art_86a_polowa_vat_w_koszcie_polowa_w_odliczeniu(conn, cfg):
+    f = _faktura(conn, nr="K2", netto="1000.00", vat="230.00")
+    _ksieguj(conn, cfg, f, odliczenie="czesciowe", proporcja=POLOWA)
+    assert _rejestr(conn, f) == (None, None, Decimal("1000.00"), Decimal("115.00"))
+    assert _kol13(conn, f) == Decimal("1115.00")
+
+
+def test_koszt_plus_odliczenie_daje_caly_vat_z_grosza_zaokraglonego(conn, cfg):
+    # 0,03 zł × 0,5 = 0,015 → 0,02 (ROUND_HALF_UP): do odliczenia 0,02, w koszcie 0,01.
+    f = _faktura(conn, nr="K3", netto="1000.00", vat="0.03")
+    _ksieguj(conn, cfg, f, odliczenie="czesciowe", proporcja=POLOWA)
+    k_42, k_43 = _rejestr(conn, f)[2:]
+    assert k_43 == Decimal("0.02")
+    assert _kol13(conn, f) - Decimal("1000.00") == Decimal("0.03") - k_43
+
+
+def test_srodek_do_progu_brak_vat_nieodliczony_wchodzi_do_kpir(conn, cfg):
+    # Wartość początkowa 1000,00 + 230,00 = 1230,00 nie przekracza 10 000 zł, więc
+    # koszt powstaje od razu w miesiącu zakupu (art. 22d ust. 1 PIT): kol. 13 = 1230,00.
+    f = _faktura(conn, nr="K4", netto="1000.00", vat="230.00")
+    wynik = _ksieguj(conn, cfg, f, odliczenie="brak", srodek=True)
+    assert _kol13(conn, f) == Decimal("1230.00")
+    assert _rejestr(conn, f) == (None, None, None, None)
+    assert _srodek_w_rejestrze(conn, f) == 1
+    assert wynik.wartosc_powyzej_progu is False
+    assert wynik.informacja is None
+
+
+def test_srodek_do_progu_czesciowe_netto_i_nieodliczony_w_kpir(conn, cfg):
+    # 1000,00 + nieodliczone 115,00 = 1115,00 (połowa z 230,00 odliczona w K_41).
+    f = _faktura(conn, nr="K5", netto="1000.00", vat="230.00")
+    wynik = _ksieguj(conn, cfg, f, odliczenie="czesciowe", proporcja=POLOWA, srodek=True)
+    assert _kol13(conn, f) == Decimal("1115.00")
+    assert _rejestr(conn, f) == (Decimal("1000.00"), Decimal("115.00"), None, None)
+    assert wynik.informacja is None
+
+
+def test_srodek_pelne_bez_nieodliczonego_vat(conn, cfg):
+    f = _faktura(conn, nr="K6", netto="1000.00", vat="230.00")
+    wynik = _ksieguj(conn, cfg, f, odliczenie="pelne", srodek=True)
+    assert _kol13(conn, f) == Decimal("1000.00")
+    assert _rejestr(conn, f) == (Decimal("1000.00"), Decimal("230.00"), None, None)
+    assert wynik.informacja is None
+
+
+def test_srodek_powyzej_progu_vat_nieodliczony_idzie_do_wartosci_poczatkowej(conn, cfg):
+    # 9000,00 + nieodliczone 2070,00 = 11 070,00 > 10 000 zł: koszt w KPiR zero,
+    # VAT w wartości początkowej (art. 22g ust. 3 PIT), koszt odpisami z ewidencji.
+    f = _faktura(conn, nr="K10", netto="9000.00", vat="2070.00")
+    wynik = _ksieguj(conn, cfg, f, odliczenie="brak", srodek=True)
+    assert _kol13(conn, f) == Decimal("0")
+    assert wynik.wartosc_powyzej_progu is True
+    assert wynik.wartosc_poczatkowa == Decimal("11070.00")
+    assert wynik.informacja is not None
+    assert "2070,00 zł" in wynik.informacja
+    assert "art. 22g ust. 3" in wynik.informacja
+    assert "11070.00" in wynik.opis_kosztu
+    assert "odpisami" in wynik.opis_kosztu
+
+
+def test_wpis_kpir_i_dziennik_podaja_vat_nieodliczony(conn, cfg):
+    # Opis wpisu ma mówić, ile z kol. 13 to VAT nieodliczony (kol. 13 > netto),
+    # a zdarzenie dziennika ma pole `vat_nieodliczony` (dowód w bazie, nie sam status).
+    f = _faktura(conn, nr="K11", netto="1000.00", vat="230.00")
+    wynik = _ksieguj(conn, cfg, f, odliczenie="brak")
+    opis = conn.execute("SELECT kol8_opis FROM kpir_wpis WHERE id = ?", (wynik.wpis_id,)).fetchone()[0]
+    assert "w tym VAT nieodliczony 230,00 zł" in opis
+    dane = conn.execute(
+        "SELECT dane_po FROM dziennik_zdarzen "
+        "WHERE operacja = 'ksiegowanie_faktury_zakupu' ORDER BY id DESC LIMIT 1"
+    ).fetchone()[0]
+    assert json.loads(dane)["vat_nieodliczony"] == "230.00"
+
+
+def test_zla_proporcja_przy_srodku_odmawia_przed_zapisem(conn, cfg):
+    f = _faktura(conn, nr="K8", netto="1000.00", vat="230.00")
+    with pytest.raises(NieprawidloweDaneError):
+        _ksieguj(conn, cfg, f, odliczenie="czesciowe", proporcja=None, srodek=True)
+    wpisy = conn.execute(
+        "SELECT COUNT(*) FROM kpir_wpis WHERE zrodlo_typ = 'faktura_zakupu' AND zrodlo_id = ?",
+        (f,),
+    ).fetchone()
+    assert wpisy[0] == 0
+    rejestr = conn.execute(
+        "SELECT COUNT(*) FROM rejestr_vat_zakup WHERE faktura_zakupu_id = ?", (f,)
+    ).fetchone()
+    assert rejestr[0] == 0
+
+
+@pytest.mark.parametrize(
+    ("vat", "odliczenie", "proporcja", "oczekiwane"),
+    [
+        ("230.00", "pelne", None, "0.00"),
+        ("230.00", "brak", None, "230.00"),
+        ("230.00", "czesciowe", POLOWA, "115.00"),
+        ("0.03", "czesciowe", POLOWA, "0.01"),
+        ("0.07", "czesciowe", POLOWA, "0.03"),
+        ("0.00", "brak", None, "0.00"),
+    ],
+)
+def test_vat_nieodliczony_wartosci_brzegowe(vat, odliczenie, proporcja, oczekiwane):
+    assert rv_model.vat_nieodliczony(Decimal(vat), odliczenie, proporcja) == Decimal(oczekiwane)
+
+
+@pytest.mark.parametrize(
+    ("odliczenie", "proporcja"),
+    [
+        ("czesciowe", None),
+        ("czesciowe", Decimal("0")),
+        ("czesciowe", Decimal("1")),
+        ("pelne", POLOWA),
+    ],
+)
+def test_vat_nieodliczony_odmawia_zlej_proporcji(odliczenie, proporcja):
+    with pytest.raises(ValueError):
+        rv_model.vat_nieodliczony(Decimal("230"), odliczenie, proporcja)
+
+
+def test_zakup_spoza_ksef_nie_przyjmuje_vat_nieodliczonego(conn):
+    f = _faktura(conn, nr="POZA-KSEF/X/1", netto="1000.00", vat="230.00", zrodlo="poza_ksef")
+    with pytest.raises(KpirError, match="vat_obcy_do_kosztow") as blad:
+        kpir_model.zaksieguj_fakture_zakupu(
+            conn, f, miesiac="2026-08", kolumna_kosztu="13", vat_nieodliczony=Decimal("230.00")
+        )
+    assert blad.value.kod == "kpir.vat_obcy_do_kosztow"
+
+
+def test_zakup_spoza_ksef_przez_usluge_nie_bierze_vat_nieodliczonego(conn, cfg):
+    f = _faktura(conn, nr="POZA-KSEF/X/2", netto="1000.00", vat="230.00", zrodlo="poza_ksef")
+    conn.execute("UPDATE faktura_zakupu SET netto_pln = '1000.00' WHERE id = ?", (f,))
+    conn.commit()
+    wynik = _ksieguj(conn, cfg, f, odliczenie="brak")
+    assert wynik.wpis_id is not None
+    assert _kol13(conn, f) == Decimal("1000.00")
+    assert wynik.informacja is None
+
+
+def test_srodek_netto_powyzej_progu_nie_wchodzi_do_kpir_jako_koszt(conn, cfg):
+    # 20 000,00 netto > 10 000 zł: koszt odpisami, nie w miesiącu zakupu (art. 22d ust. 1 PIT).
+    # Przy `pelne` wartość początkowa to samo netto.
+    f = _faktura(conn, nr="K7", netto="20000.00", vat="4600.00")
+    _ksieguj(conn, cfg, f, odliczenie="pelne", srodek=True)
+    assert _kol13(conn, f) == Decimal("0")

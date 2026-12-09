@@ -57,6 +57,17 @@ model_sprzedazy = "B2B_B2G"
 # przyjęciu zgłoszenia VAT-R przez urząd.
 status_vat = "czynny"
 
+# Reguły księgowania zakupu (migracja 0061): po N jednakowych decyzjach
+# księgowania dla tego samego NIP sprzedawcy program MOŻE ZAPROPONOWAĆ
+# regułę (kolumna KPiR + prawo do odliczenia VAT + środek trwały). Reguła
+# tylko PODPOWIEDZA przy księgowaniu — wpis powstaje wyłącznie z decyzji
+# użytkownika. Klucz jest domyślnie NIEOBECNY i wtedy propozycji nie ma
+# nigdy: licznik bez progu musiałby sam zgadywać, po której decyzji
+# "już zdecydowano". Włącz własną liczbą (odmowa dla napisów, flag i 0):
+#
+# [kpir]
+# prog_reguly_zakupu = 3
+
 [sciezki]
 # Wszystkie ścieżki względne wobec katalogu głównego repo.
 baza_danych = "dane/eliczydlo.db"

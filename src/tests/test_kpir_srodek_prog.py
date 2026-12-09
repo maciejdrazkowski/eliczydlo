@@ -201,8 +201,9 @@ def test_srodek_12300_koszt_idzie_odpisem_wedlug_stawki_raz(conn, cfg):
         # Grosz ponad próg: koszt znika z KPiR.
         ("10000.01", "2300.00", "pelne", None, "0.00"),
         ("9999.99", "2299.99", "pelne", None, "9999.99"),
-        # Wartość początkowa 10 000,00 zł przez VAT nieodliczony: nadal koszt.
-        ("9999.99", "0.01", "brak", None, "9999.99"),
+        # Wartość początkowa 10 000,00 zł przez VAT nieodliczony: nadal koszt, a koszt to
+        # netto plus cały VAT nieodliczony (VAT nieodliczony idzie do kosztu także bez flagi).
+        ("9999.99", "0.01", "brak", None, "10000.00"),
         # Wartość początkowa 10 000,01 zł: powyżej progu.
         ("9999.99", "0.02", "brak", None, "0.00"),
         # Brak odliczenia: 9 000 zł netto + 2 070 zł VAT nieodliczonego = 11 070 zł.
@@ -212,7 +213,7 @@ def test_srodek_12300_koszt_idzie_odpisem_wedlug_stawki_raz(conn, cfg):
         # Połowa VAT nieodliczona: 1 035 zł, wartość 10 035 zł.
         ("9000.00", "2070.00", "czesciowe", POLOWA, "0.00"),
         # Zaokrąglenie: 0,03 × 0,5 = 0,015 → 0,02 odliczone, 0,01 nieodliczone, wartość 10 000,00 zł.
-        ("9999.99", "0.03", "czesciowe", POLOWA, "9999.99"),
+        ("9999.99", "0.03", "czesciowe", POLOWA, "10000.00"),
     ],
 )
 def test_prog_liczy_sie_od_wartosci_poczatkowej_z_vat_nieodliczonym(

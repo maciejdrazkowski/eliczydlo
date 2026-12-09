@@ -58,6 +58,88 @@
   <div id="wynik-zagraniczna" aria-live="polite"></div>
   <div id="wynik-kurs-nbp" aria-live="polite"></div>
 </section>
+  <section id="reguly-zakupu" aria-labelledby="naglowek-reguly">
+    <h2 id="naglowek-reguly">Reguły zakupu</h2>
+    <p class="przytlumiony">Reguła dla NIP sprzedawcy podpowiada kolumnę KPiR, prawo do odliczenia VAT (pojazd używany częściowo do działalności to odliczenie częściowe z proporcją, art. 86a ustawy o VAT) i środek trwały przy księgowaniu. Nigdy nie księguje sama: wpis powstaje wyłącznie z decyzji na fakturze. Propozycje pojawiają się po N jednakowych decyzjach, jeśli config.toml ma klucz [kpir] prog_reguly_zakupu.</p>
+    {% if reguly_zakupow %}
+    <div class="tabela-przewijana">
+      <table class="tabela" id="tabela-regul">
+        <thead><tr><th scope="col">NIP sprzedawcy</th><th scope="col">Podpowiedź</th><th scope="col"><span class="wizualnie-ukryty">Działanie</span></th></tr></thead>
+        <tbody>
+        {% for r in reguly_zakupow %}
+          <tr>
+            <td data-label="NIP">{{ r.nip }}</td>
+            <td data-label="Podpowiedź">{{ r.opis }}</td>
+            <td class="kolumna-akcji">
+              <form method="post" action="/faktury-zakup/regula-usun" hx-post="/faktury-zakup/regula-usun" hx-target="#wynik-regula">
+                <input type="hidden" name="csrf" value="{{ csrf }}">
+                <input type="hidden" name="token_operacji" value="{{ r.token }}">
+                <input type="hidden" name="regula_id" value="{{ r.id }}">
+                <button type="submit" class="drugorzedny">Usuń</button>
+              </form>
+            </td>
+          </tr>
+        {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% else %}
+    <p class="pusty-stan">Brak reguł księgowania — każde księgowanie biegnie bez podpowiedzi.</p>
+    {% endif %}
+    <div id="wynik-regula" aria-live="polite"></div>
+
+    {% if propozycje_regul %}
+    <h3>Propozycje reguł</h3>
+    <p class="przytlumiony">Program policzył powtarzające się decyzje księgowania. Zapisanie reguły jest Twoją decyzją; odrzucona propozycja nie wróci, dopóki decyzje wyglądają tak samo.</p>
+    <div class="tabela-przewijana">
+      <table class="tabela" id="tabela-propozycji">
+        <thead><tr><th scope="col">Sprzedawca</th><th scope="col">NIP</th><th scope="col">Powtarzająca się decyzja</th><th scope="col" class="liczba">Decyzji</th><th scope="col"><span class="wizualnie-ukryty">Działanie</span></th></tr></thead>
+        <tbody>
+        {% for p in propozycje_regul %}
+          <tr>
+            <td data-label="Sprzedawca">{{ p.nazwa }}</td>
+            <td data-label="NIP">{{ p.nip }}</td>
+            <td data-label="Decyzja">{{ p.opis }}</td>
+            <td data-label="Decyzji" class="liczba">{{ p.liczba }}</td>
+            <td class="kolumna-akcji">
+              <form method="post" action="/faktury-zakup/regula-dodaj" hx-post="/faktury-zakup/regula-dodaj" hx-target="#wynik-regula">
+                <input type="hidden" name="csrf" value="{{ csrf }}">
+                <input type="hidden" name="token_operacji" value="{{ p.token_zapisz }}">
+                <input type="hidden" name="nip" value="{{ p.nip }}">
+                <input type="hidden" name="kolumna_kosztu" value="{{ p.kolumna }}">
+                <input type="hidden" name="odliczenie" value="{{ p.odliczenie }}">
+                <input type="hidden" name="proporcja" value="{{ p.proporcja_procent }}">
+                <input type="hidden" name="srodek_trwaly" value="{{ p.srodek_trwaly }}">
+                <button type="submit">Zapisz regułę</button>
+              </form>
+              <form method="post" action="/faktury-zakup/propozycja-odrzuc" hx-post="/faktury-zakup/propozycja-odrzuc" hx-target="#wynik-regula">
+                <input type="hidden" name="csrf" value="{{ csrf }}">
+                <input type="hidden" name="token_operacji" value="{{ p.token_odrzuc }}">
+                <input type="hidden" name="nip" value="{{ p.nip }}">
+                <button type="submit" class="drugorzedny">Odrzuć</button>
+              </form>
+            </td>
+          </tr>
+        {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% endif %}
+
+    <h3>Dodaj regułę ręcznie</h3>
+    <form method="post" action="/faktury-zakup/regula-dodaj" hx-post="/faktury-zakup/regula-dodaj" hx-target="#wynik-regula">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <input type="hidden" name="token_operacji" value="{{ token_regula }}">
+      <label for="r_nip">NIP sprzedawcy (10 cyfr)</label>
+      <input type="text" id="r_nip" name="nip" inputmode="numeric" required>
+      {{ wybor_segmentow("kolumna_kosztu", "Kolumna kosztu", kolumny_kosztu, "15") }}
+      {{ wybor_segmentow("odliczenie", "Prawo do odliczenia VAT", odliczenia, "pelne") }}
+      <label for="r_proporcja">Proporcja odliczenia (%) — tylko dla odliczenia częściowego</label>
+      <input type="text" id="r_proporcja" name="proporcja" inputmode="decimal" placeholder="np. 50">
+      {{ wybor_segmentow("srodek_trwaly", "Środek trwały", tak_nie, "nie") }}
+      <button type="submit">Zapisz regułę</button>
+    </form>
+  </section>
 {% endif %}
 
 <section>

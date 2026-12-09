@@ -137,6 +137,7 @@ from eliczydlo.kpir.srodki_trwale import (
 from eliczydlo.kpir import model as kpir_model
 from eliczydlo.kpir import zamkniecie_roku as kpir_zamkniecie_roku
 from eliczydlo.kpir.widok import WierszKpir, wiersze_roku
+from eliczydlo.kpir.reguly import PropozycjaReguly, RegulaZakupu
 from eliczydlo.ksiegi import model as ksiegi_model
 from eliczydlo.ksef import certyfikaty as ksef_certyfikaty
 from eliczydlo.ksef import proba as ksef_proba
@@ -1651,6 +1652,88 @@ def zaksieguj_fakture_zakupu(
         proporcja=proporcja,
         srodek_trwaly=srodek_trwaly,
     )
+
+
+# --- Reguły księgowania zakupu według NIP sprzedawcy (migracja 0061) ---
+#
+# Okno, strona i CLI wołają te same funkcje `uslugi.kpir`, co księgowanie
+# wyżej: reguły, podpowiedź i propozycje są czystymi odczytami
+# (`kpir.reguly`), decyzje użytkownika idą przez `dodaj_regule_zakupu`,
+# `usun_regule_zakupu` i `odrzuc_propozycje_reguly` w kopercie
+# `operacja`/`transakcja`/`dziennik`. Sieci tu nie ma — kolejka
+# `uslugi.kolejka.zlec` nie jest potrzebna. Reguła podpowiada przy
+# księgowaniu i nigdy nie księguje sama.
+
+
+def pobierz_reguly_zakupu(
+    cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst
+) -> tuple[RegulaZakupu, ...]:
+    """Czysty odczyt reguł księgowania zakupu (`uslugi.kpir.reguly_
+    zakupow`), sygnatura jednolita z resztą wątku roboczego."""
+    del cfg, kontekst
+    return uslugi_kpir.reguly_zakupow(conn)
+
+
+def pobierz_podpowiedz_reguly_zakupu(
+    cfg: Konfiguracja, conn: sqlite3.Connection, sprzedawca_nip: str | None, *, kontekst: Kontekst
+) -> RegulaZakupu | None:
+    """Czysty odczyt podpowiedzi przy księgowaniu (`uslugi.kpir
+    .podpowiedz_reguly_zakupu`): reguła dla NIP sprzedawcy albo `None`."""
+    del cfg, kontekst
+    return uslugi_kpir.podpowiedz_reguly_zakupu(conn, sprzedawca_nip)
+
+
+def pobierz_propozycje_regul_zakupu(
+    cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst
+) -> tuple[PropozycjaReguly, ...]:
+    """Czysty odczyt propozycji reguł (`uslugi.kpir.propozycje_regul_
+    zakupu`): sprzedawcy po N jednakowych decyzjach; bez progu w configu
+    lista jest zawsze pusta."""
+    return uslugi_kpir.propozycje_regul_zakupu(cfg, conn)
+
+
+def dodaj_regule_zakupu(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    sprzedawca_nip: str,
+    kolumna_kosztu: str,
+    prawo_do_odliczenia: str,
+    proporcja: Decimal | None = None,
+    srodek_trwaly: bool = False,
+) -> int:
+    """Mutacja — okno/strona/CLI: `uslugi.kpir.dodaj_regule_zakupu` z
+    wpisem w dzienniku. Odmowy złego NIP, kolumny, odliczenia i proporcji
+    przechodzą jak każdy błąd domenowy (`router_bledow`); reguła po
+    zapisie tylko PODPOWIEDZA, nigdy nie księguje sama."""
+    return uslugi_kpir.dodaj_regule_zakupu(
+        cfg,
+        conn,
+        kontekst=kontekst,
+        sprzedawca_nip=sprzedawca_nip,
+        kolumna_kosztu=kolumna_kosztu,
+        prawo_do_odliczenia=prawo_do_odliczenia,
+        proporcja=proporcja,
+        srodek_trwaly=srodek_trwaly,
+    )
+
+
+def usun_regule_zakupu(
+    cfg: Konfiguracja, conn: sqlite3.Connection, regula_id: int, *, kontekst: Kontekst
+) -> None:
+    """Mutacja — `uslugi.kpir.usun_regule_zakupu`; nieznane id to odmowa
+    `kpir.regula_nieznana`, nie ciche nicnierobienie."""
+    uslugi_kpir.usun_regule_zakupu(cfg, conn, regula_id, kontekst=kontekst)
+
+
+def odrzuc_propozycje_reguly(
+    cfg: Konfiguracja, conn: sqlite3.Connection, sprzedawca_nip: str, *, kontekst: Kontekst
+) -> None:
+    """Mutacja — `uslugi.kpir.odrzuc_propozycje_reguly`: dopóki decyzja
+    zostaje w bazie, ta sama propozycja nie wraca na listę. Brak
+    propozycji dla NIP to odmowa `kpir.propozycja_brak`."""
+    uslugi_kpir.odrzuc_propozycje_reguly(cfg, conn, sprzedawca_nip, kontekst=kontekst)
 
 
 def dodaj_zakup_zagraniczny(

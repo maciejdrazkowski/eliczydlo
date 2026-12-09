@@ -76,4 +76,6 @@ wprost z WYSOKOŚCI kwoty w `K_41`/`K_43` względem netto zakupu w `K_40`/`K_42`
 wybiera parametr `srodek_trwaly`. Koszt KPiR środka o wartości początkowej
 powyżej 10 000 zł (netto + VAT nieodliczony) nie idzie do kolumn kosztowych:
 liczą go odpisy z ewidencji ŚT w `kpir` (art. 22d ust. 1 PIT). Do progu
-włącznie koszt wchodzi jak dotąd.
+włącznie koszt wchodzi jak dotąd. Ten sam próg liczy `kpir` dla każdego zakupu
+z flagą środka; VAT nieodliczony w kosztach KPiR (art. 23 ust. 1 pkt 43 lit. a
+tiret drugie PIT) opisuje `kpir/README.md`.

@@ -23,8 +23,13 @@ from typing import Any, Literal
 from eliczydlo.bledy import KpirError
 
 from eliczydlo.core import db, dziennik, stop_9a
+from eliczydlo.core.kwoty import formatuj_kwote
 from eliczydlo.core.transakcja import transakcja
 from eliczydlo.kpir import kolumny
+#: Kolumny kosztu pochodzą z `kolumny.KOLUMNY_KOSZTU` (jedno źródło
+#: prawdy razem z `kpir.reguly`, które tymi samymi czterema wartościami
+#: zapisuje reguły księgowania zakupu).
+_KOLUMNY_KOSZTU = set(kolumny.KOLUMNY_KOSZTU)
 
 #: Sprzedawca syntetycznej faktury testowej trwale obecnej na
 # api-test.ksef.mf.gov.pl (AGENTS.md: "Nie może
@@ -32,7 +37,6 @@ from eliczydlo.kpir import kolumny
 #: odfiltrowana").
 NAZWA_SPRZEDAWCY_TESTOWEGO = "Seed Test Sprzedawca"
 
-_KOLUMNY_KOSZTU = {"12", "13", "14", "15"}
 
 #: Próg art. 22d ust. 1 ustawy o PIT. Składnik o wartości początkowej (art. 22g,
 #: z VAT nieodliczonym) powyżej tej kwoty nie jest kosztem w miesiącu zakupu:
@@ -511,7 +515,9 @@ def zaksieguj_fakture_zakupu(
     """
     if kolumna_kosztu not in _KOLUMNY_KOSZTU:
         raise ValueError(f"Nieprawidłowa kolumna kosztu: {kolumna_kosztu!r}")
-    if vat_nieodliczony < 0:
+    # Ujemny VAT nieodliczony jest legalny przy korekcie zakupu bez środka (koszt maleje
+    # razem z netto), ale środek z korektą nie ma wartości początkowej do policzenia.
+    if srodek_trwaly and vat_nieodliczony < 0:
         raise ValueError(f"VAT nieodliczony nie może być ujemny: {vat_nieodliczony}")
 
     # Odczyt faktury, kontrola `status_ksiegowania`, remanent i otwartość
@@ -549,6 +555,12 @@ def zaksieguj_fakture_zakupu(
         wymagaj_miesiac_otwarty(conn, miesiac)
 
         poza_ksef = row["zrodlo"] == "poza_ksef"
+        if poza_ksef and vat_nieodliczony != 0:
+            raise KpirError(
+                "VAT do kosztu zakupu spoza KSeF idzie z `vat_obcy_do_kosztow`, "
+                "nie z `vat_nieodliczony`.",
+                kod="kpir.vat_obcy_do_kosztow",
+            )
         if poza_ksef:
             # Faktura spoza KSeF (import usług, migracja 0050): koszt liczy się
             # w złotych po kursie NBP, a dzień poniesienia kosztu to data
@@ -570,7 +582,10 @@ def zaksieguj_fakture_zakupu(
         wartosc_do_progu = kwota_netto + (vat_nieodliczony if srodek_trwaly else zero)
         wartosc_powyzej_progu = wartosc_do_progu > PROG_SRODKA_TRWALEGO
         koszt_w_kpir = not (srodek_trwaly and wartosc_powyzej_progu)
-        kwota_kosztu = kwota_netto if koszt_w_kpir else zero
+        # VAT nieodliczony idzie do kosztu razem z netto (art. 23 ust. 1 pkt 43
+        # lit. a tiret drugie ustawy o PIT). Przy środku powyżej progu koszt jest
+        # zerem: ten VAT wchodzi wtedy do wartości początkowej (art. 22g ust. 3).
+        kwota_kosztu = kwota_netto + vat_nieodliczony if koszt_w_kpir else zero
         kol12 = kwota_kosztu if kolumna_kosztu == "12" else zero
         kol13 = kwota_kosztu if kolumna_kosztu == "13" else zero
         kol14 = kwota_kosztu if kolumna_kosztu == "14" else zero
@@ -579,6 +594,13 @@ def zaksieguj_fakture_zakupu(
         kolumny.waliduj_razem_wydatki(kol14, kol15, kol16)
 
         ogon_progu = "" if koszt_w_kpir else _OPIS_SRODKA_POWYZEJ_PROGU
+        # Koszt KPiR z VAT nieodliczonym: opis wpisu podaje tę kwotę, bo kolumna
+        # kosztu jest wyższa od netto faktury.
+        ogon_vat = (
+            f", w tym VAT nieodliczony {formatuj_kwote(vat_nieodliczony)} zł"
+            if koszt_w_kpir and vat_nieodliczony != 0
+            else ""
+        )
         if poza_ksef:
             kol3 = None
             kol5 = row["dostawca_nr_vat"]
@@ -597,7 +619,9 @@ def zaksieguj_fakture_zakupu(
         else:
             kol3 = row["nr_ksef"]
             kol5 = f"PL{row['sprzedawca_nip']}" if row["sprzedawca_nip"] else None
-            opis_zdarzenia = _opis_zakupu("Zakup — ", _nazwa_sprzedawcy(row), ogon_progu)
+            opis_zdarzenia = _opis_zakupu(
+                "Zakup — ", _nazwa_sprzedawcy(row), ogon_vat + ogon_progu
+            )
         kolumny.waliduj_regule_5_do_7(kol5, None, None)
 
         lp = _nastepny_lp(conn, rok)
@@ -651,6 +675,7 @@ def zaksieguj_fakture_zakupu(
                 "kwota": _fmt(kwota_netto),
                 "koszt_w_kpir": _fmt(kwota_kosztu),
                 "srodek_trwaly": srodek_trwaly,
+                "vat_nieodliczony": _fmt(vat_nieodliczony),
             },
         )
     return WynikKsiegowaniaFaktury(

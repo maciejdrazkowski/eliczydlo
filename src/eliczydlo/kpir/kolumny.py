@@ -60,6 +60,14 @@ KOLUMNY: tuple[Kolumna, ...] = (
     Kolumna(19, "Uwagi", "Uwagi"),
 )
 
+#: Numery kolumn kosztu (wydatków), na które księguje się faktura zakupu:
+#: `kpir.model.zaksieguj_fakture_zakupu` przyjmuje dokładnie jedną z nich
+#: w `kolumna_kosztu`, a reguły księgowania zakupu (`kpir.reguly`) i
+#: migrująca je tabela `regula_zakupu` operują tymi samymi czterema
+#: wartościami. Napisy, nie liczby: kolumna podróżuje jako wartość wyboru
+#: w formularzach i jako pole bazy.
+KOLUMNY_KOSZTU: tuple[str, ...] = ("12", "13", "14", "15")
+
 # Reguła kolumn 5-7: jeśli wypełniona kolumna 5
 #: (identyfikator podatkowy), kolumny 6 i 7 pozostają puste — i odwrotnie.
 #: Nie dotyczy przychodu z raportów fiskalnych i dowodów wewnętrznych
