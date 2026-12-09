@@ -31,6 +31,7 @@ czerwony `test_testy_pokrycia_sprawdzaja_skutek`; (3) skasowanie wpisu
 from __future__ import annotations
 
 import ast
+import functools
 from pathlib import Path
 
 import pytest
@@ -108,6 +109,9 @@ def _wolane_w_adapterze(nazwa: str, publiczne: set[str]) -> set[str]:
     return set()
 
 
+# Wynik zależy tylko od plików w repo, a test parametryzowany woła obie funkcje
+# ponad sto razy; ponowny skan AST przy każdym parametrze trwał kilkanaście minut.
+@functools.cache
 def funkcje_wpiete_w_trasy() -> set[str]:
     """Funkcje adaptera wołane z jakiegokolwiek pliku `web/**` (AST, po
     rozwiązaniu importów): wprost (`polecenia.<funkcja>(…)`) albo przez
@@ -133,6 +137,9 @@ def funkcje_wpiete_w_trasy() -> set[str]:
     return wynik
 
 
+# Wynik zależy tylko od plików w repo, a test parametryzowany woła obie funkcje
+# ponad sto razy; ponowny skan AST przy każdym parametrze trwał kilkanaście minut.
+@functools.cache
 def pokrycie_mutacji() -> dict[str, list[tuple[str, str]]]:
     """funkcja adaptera → [(plik::test, tekst ciała testu)] z dekoratorów
     `@pokrywa_mutacje` w `tests/web/test_*.py`."""
