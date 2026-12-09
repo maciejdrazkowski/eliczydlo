@@ -32,6 +32,7 @@ from eliczydlo.gui.dialogi import PowlokaEkranu, pokaz_blad_domenowy
 from eliczydlo.gui.pliki_zdalne import PrzyciskPlikuSerwera, opis_pliku
 from eliczydlo.gui.watek_bazy import WatekBazy
 from eliczydlo.uslugi.place import WynikWplatyPlatnika
+from eliczydlo.uslugi.przelew_qr import KodPrzelewu
 from eliczydlo.uslugi.zus import PlikDraRcaKedu, WymogDraRca
 
 _POL_WYMOG = "dra_rca_wymog"
@@ -327,6 +328,7 @@ class PanelDraRcaPlatnika(QGroupBox):
             self._przycisk_nkup.setEnabled(True)
             self._wynik_nkupu.setText(f"Nkup składek płatnika ujęty (różnica podatkowa #{wynik}).")
         else:
+            assert isinstance(wynik, KodPrzelewu)
             self._przycisk_qr.setEnabled(True)
             self._wynik_qr.setText(polecenia.wydruk_kod_qr_przelewu(wynik))
 
