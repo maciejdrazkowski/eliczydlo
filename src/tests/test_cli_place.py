@@ -234,7 +234,7 @@ def test_lista_plac_utworz_pozycja_zatwierdz_wydruk_przez_cli(repo, monkeypatch,
     # Kwoty z przepisu (E2a.1, PIT-2): netto i koszt pracodawcy na wydruku.
     assert "4420,43" in wyjscie and "7228,80" in wyjscie
     assert "zatwierdzona" in wyjscie
-    assert _zapytaj(
+    assert tuple(_zapytaj(
         repo, "SELECT brutto, netto, koszt_pracodawcy FROM pozycja_listy_plac"
-    )[0] == ("6000.00", "4420.43", "7228.80")
+    )[0]) == ("6000.00", "4420.43", "7228.80")
     assert len(_dziennik(repo, "lista_plac_zatwierdzona")) == 1

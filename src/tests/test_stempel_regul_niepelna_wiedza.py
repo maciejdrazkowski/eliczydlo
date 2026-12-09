@@ -126,9 +126,18 @@ def test_stemple_juz_lezace_w_bazie_daja_sie_nadal_odtworzyc():
     rocznej podstawy ZUS dostały koniec okien 31.12.2027; obie daty
     testowe są w ich
     oknach, więc skróty znów się zmieniły (nowe wartości policzone
+    wprost `wersja_regul` na tym stosie). Najnowsza zmiana (płace E2a):
+    do rejestru doszły klucze płacowe — udziały E/R w składkach
+    (`zus_udzial_emerytalny_*`, `zus_udzial_rentowy_*`, art. 16 u.s.u.s.,
+    bezterminowe), KUP (`kup_podstawowe` 250 zł, `kup_podwyzszone` 300 zł,
+    `kup_procent_zlecenia` 20%, art. 22 ustawy o PIT, bezterminowe) i
+    `fgsp_stawka` 0,10% tylko na 2026 r. (art. 27 ustawy budżetowej na
+    podstawie art. 29 ust. 2 ustawy o ochronie roszczeń pracowniczych,
+    Dz.U. 2026 poz. 62 i poz. 186). Obie daty testowe są w oknach
+    nowych reguł, więc skrót znów się zmienił (wartość policzona
     wprost `wersja_regul` na tym stosie)."""
-    assert rejestr_regul.wersja_regul(DZIEN_PELNY) == "13896d5a5625c2b0"
-    assert rejestr_regul.wersja_regul(DZIEN_SPRZED_REJESTRU) == "080bd2d8fac8030a"
+    assert rejestr_regul.wersja_regul(DZIEN_PELNY) == "d98f418dac918b37"
+    assert rejestr_regul.wersja_regul(DZIEN_SPRZED_REJESTRU) == "a793463aebf89d32"
 
 
 def test_brak_zamierzony_nie_podwaza_stempla():
@@ -236,9 +245,10 @@ def test_zamkniecie_miesiaca_znanego_stempluje_bez_znacznika(conn: sqlite3.Conne
     trybem co w `test_stemple_juz_lezace_w_bazie_daja_sie_nadal_odtworzyc`
     wyżej — patrz tamten komentarz (dołożyły reguły skali i limit
     ulgi na start do rejestru, oba progi wcześniejsze niż 2026-07; potem
-    fp_stawka 1,0% i fs_stawka 1,45% oraz zus_mzp_limit_rocznej_bazy)."""
+    fp_stawka 1,0% i fs_stawka 1,45% oraz zus_mzp_limit_rocznej_bazy; teraz
+    klucze płacowe E2a — udziały E/R, KUP i fgsp_stawka, patrz wyżej)."""
     zamkniecie.zamknij_miesiac(conn, "2026-07")
 
     stempel = _stempel_zamkniecia(conn, "2026-07")
-    assert stempel == "13896d5a5625c2b0"
+    assert stempel == "d98f418dac918b37"
     assert rejestr_regul.czy_stempel_niepelny(stempel) is False

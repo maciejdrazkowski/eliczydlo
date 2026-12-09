@@ -28,8 +28,12 @@ TOR_KSIEGI_HANDLOWE = "ksiegi_handlowe"
 
 # "w3": bramka TESTOWA e-Deklaracji na
 #: karcie Podatki (wysyłka, status, UPO). Etap otwarty: nie jest w
-# ETAPY_ZAMKNIETE, bo jeszcze nie jest domknięty.
-ETAPY = ("1e", "2", "3", "4", "5", "w3")
+#: ETAPY_ZAMKNIETE, bo jeszcze nie jest domknięty.
+# "5b": okna i strona list płac (funkcje `place lista`): etap otwarty,
+#: funkcje adaptera (utworz/dodaj pozycję/zatwierdź) dopiero tu trafią
+#: na ekran kartoteki płacowej; wiring i testy HTTP żąda dopiero
+#: zamknięcie etapu.
+ETAPY = ("1e", "2", "3", "4", "5", "5b", "w3")
 
 #: Etapy, w których WSZYSTKIE elementy tabeli mają już odpowiednik na
 # stronie; test egzekwuje to dla każdego etapu z tego zbioru (ekran

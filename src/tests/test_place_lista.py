@@ -261,7 +261,7 @@ def test_zarzad_2000_zaliczka_zero_koszt_same_brutto(tmp_path, conn, kontekst):
     assert kwoty["podstawa_spoeczna"] == "0.00"
     assert kwoty["zdrowotna"] == "180.00"
     assert kwoty["podstawa_pit"] == "1750"
-    assert kwoty["zaliczka"] == "0"
+    assert kwoty["zaliczka"] == "0.00"
     assert kwoty["netto"] == "1820.00"
     assert (kwoty["fp_fs"], kwoty["fgsp"]) == ("0.00", "0.00")
     assert kwoty["koszt_pracodawcy"] == "2000.00"
@@ -275,11 +275,13 @@ def test_student_zlecenie_bez_er_fgsp_zero(tmp_path, conn, kontekst):
     # pracowniczych (t.j. Dz.U. 2026 poz. 186), a
     # „pracownikiem" tej ustawy jest osoba z zlecenia tylko jeżeli podlega
     # obowiązkowi E/R (art. 10).
+    # Umowa studentki musi mieć datę końca przed 26. urodzinami
+    # (PESEL 052615... → ur. 2005-06-15, granica 2031-06-15).
     cfg = _cfg(tmp_path)
     umowa_id = _umowa(
         cfg, conn, kontekst, pesel=PESEL_STUDENTKA, rodzaj="umowa_zlecenia",
-        od="2026-10-01", kup="procent20", oswiadczenie="student_do_26",
-        oswiadczenie_data_tekst="2026-10-01",
+        od="2026-10-01", do="2031-06-14", kup="procent20",
+        oswiadczenie="student_do_26", oswiadczenie_data_tekst="2026-10-01",
     )
     _stopa(cfg, conn, kontekst)
     lista_id = _lista(cfg, conn, kontekst)
