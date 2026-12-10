@@ -189,7 +189,7 @@ def test_spolka_z_pracownikiem_termin_15_i_zaleglosc(tmp_path, conn, kontekst):
         (p.okres, p.czego_brak, p.termin, p.termin_ustawowy, p.dni_po_terminie)
         for p in zalegle
     ] == [("2026-11", "złożenie", date(2026, 12, 15), date(2026, 12, 15), 1)]
-    assert "zus_dra" in zalegle[0].naprawa and "2026-11" in zalegle[0].naprawa
+    assert "zus dra-rca-kedu-zlozenie" in zalegle[0].naprawa and "2026-11" in zalegle[0].naprawa
 
     # Skrzynka pokazuje tę samą prawdę z tego samego źródła.
     pozycje = uslugi_skrzynka.skrzynka_pracy(cfg, conn, dzisiaj=_DZISIAJ_PO_TERMINIE)

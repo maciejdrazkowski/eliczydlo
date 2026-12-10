@@ -73,7 +73,11 @@ def _cfg(tmp_path, *, nip_pracodawcow: list[str] | None = ["1234567890"]) -> Kon
                 "email": "test@example.com",
             },
             "dzialalnosc": {"data_rozpoczecia": date(ROK, 7, 14)},
-            "sciezki": {"eksport": "eksport", "baza_danych": "test.db"},
+            "sciezki": {
+                "biezace": "biezace",
+                "eksport": "eksport",
+                "baza_danych": "test.db",
+            },
             "ksef": {"srodowisko_domyslne": "test"},
             "podatki": podatki,
             "jpk": {

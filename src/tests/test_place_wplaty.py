@@ -878,7 +878,7 @@ def test_jdg_v02_daje_kol10_w_miesiacu_zlozenia(jdg_z_pracownica):
     _remanent_2027(conn)
     wynik = _zloz_dra_wynik(cfg, conn)
     zlozenie_id = wynik.zlozenie_id
-    assert "ujête w KPiR, kolumna 10" in wynik.zdanie
+    assert "ujęte w KPiR, kolumna 10" in wynik.zdanie
     kpir_wpis_id, dekret_id, przyczyna, kwota, data = conn.execute(
         "SELECT kpir_wpis_id, dekret_id, przyczyna_braku, kwota, data_zdarzenia "
         "FROM wynagrodzenie_platnika_dra"
@@ -905,7 +905,7 @@ def test_jdg_zamkniety_miesiac_bez_wpisu_z_przyczyna(jdg_z_pracownica):
     kpir_przed = _liczba(conn, "SELECT COUNT(*) FROM kpir_wpis")
     wynik = _zloz_dra_wynik(cfg, conn)
     assert _liczba(conn, "SELECT COUNT(*) FROM kpir_wpis") == kpir_przed
-    assert "NIE jest ujête w księgach" in wynik.zdanie and "2027-01 jest zamknięty" in wynik.zdanie
+    assert "NIE jest ujęte w księgach" in wynik.zdanie and "2027-01 jest zamknięty" in wynik.zdanie
     kpir_wpis_id, przyczyna = conn.execute(
         "SELECT kpir_wpis_id, przyczyna_braku FROM wynagrodzenie_platnika_dra"
     ).fetchone()
