@@ -77,10 +77,13 @@ def uruchom(
     token: str,
     wykonaj: Callable[[KontekstEkranu], str | Sequence[str] | Wynik],
     odswiez: str = "",
+    odswiez_sam: bool = False,
 ) -> Response:
     """Operacja lokalna najwyżej raz na `token` (powtórka dostaje wynik
     pierwszego wykonania). Odmowa operacji jest wynikiem (klasa `blad`),
-    a nie 500. `odswiez` = adres widoku do przeładowania po zmianie."""
+    a nie 500. `odswiez` = adres widoku do przeładowania po zmianie.
+    `odswiez_sam` (po udanej zmianie) przeładowuje widok sam, przez `HX-Refresh`,
+    zamiast linku: lista, która zmieniła się przez tę operację, nie czeka na kliknięcie."""
     with otworz(request, ekran) as kon:
 
         def zrob() -> dict[str, object]:
@@ -90,7 +93,7 @@ def uruchom(
             return {"linie": [wynik] if isinstance(wynik, str) else list(wynik)}
 
         wynik, stan = operacje.jednorazowo(kon.ust, operacja, token, zrob)
-    return SZABLONY.TemplateResponse(
+    odpowiedz = SZABLONY.TemplateResponse(
         request,
         "kartoteki/_wynik.html",
         {
@@ -103,6 +106,9 @@ def uruchom(
         },
         status_code=409 if stan == "w_toku" else 200,
     )
+    if odswiez_sam and odswiez and "blad" not in wynik and stan == "wykonano":
+        odpowiedz.headers["HX-Refresh"] = "true"
+    return odpowiedz
 
 
 KOLUMNY_HISTORII = (

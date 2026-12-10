@@ -140,23 +140,59 @@ def test_wplata_skladek_z_cli_zapisuje_wiersz_i_dekret_spolki(spolka_z_lista, ca
     assert "składki ZUS płatnika" in capsys.readouterr().out
 
 
-def test_wplata_skladek_z_plikiem_odmowa_bez_wiersza(spolka_z_lista, tmp_path, capsys):
+def _wiersz_wplaty_z_dokumentem(cfg) -> tuple[int, str, str, str, str]:
+    conn = db.polacz(cfg.sciezka("baza_danych"))
+    try:
+        return conn.execute(
+            "SELECT w.id, w.dokument_id, w.uwagi, d.sciezka, d.encja_typ || ':' || d.encja_id "
+            "FROM wplata AS w JOIN dokument AS d ON d.id = w.dokument_id WHERE w.rodzaj = ?",
+            (RODZAJ,),
+        ).fetchone()
+    finally:
+        conn.close()
+
+
+def test_wplata_skladek_z_plikiem_i_uwagami_kopia_w_rejestrze_i_powiazanie(spolka_z_lista, tmp_path, capsys):
+    """Potwierdzenie przelewu idzie jak przy innych wpłatach: kopia w rejestrze dokumentów,
+    wiersz wpłaty wskazuje ją przez `dokument_id`, dokument jest powiązany z wpłatą."""
     cfg, conn = spolka_z_lista
     conn.close()
     potwierdzenie = tmp_path / "przelew.pdf"
-    potwierdzenie.write_bytes(b"%PDF-1.4\n")
+    potwierdzenie.write_bytes(b"%PDF-1.4\nprzelew 15.01\n")
 
     kod = main(
         [
             "--config", str(cfg.plik_config), "podatki", "wplata", "dodaj",
             "--rodzaj", RODZAJ, "--data", "2027-01-15", "--okres", OKRES, "--kwota", "3815,67",
-            "--plik", str(potwierdzenie),
+            "--plik", str(potwierdzenie), "--uwagi", "przelew 15.01",
         ]
     )
 
+    assert kod == 0
+    assert "Potwierdzenie przelewu zapisane" in capsys.readouterr().out
+    wplata_id, dokument_id, uwagi, sciezka, encja = _wiersz_wplaty_z_dokumentem(cfg)
+    assert uwagi == "przelew 15.01"
+    assert encja == f"wplata:{wplata_id}"
+    assert Path(sciezka).read_bytes() == potwierdzenie.read_bytes()
+
+
+def test_wplata_skladek_ten_sam_plik_drugi_raz_odmowa_bez_wiersza(spolka_z_lista, tmp_path, capsys):
+    cfg, conn = spolka_z_lista
+    conn.close()
+    potwierdzenie = tmp_path / "przelew.pdf"
+    potwierdzenie.write_bytes(b"%PDF-1.4\nprzelew 15.01\n")
+    argumenty = [
+        "--config", str(cfg.plik_config), "place", "wplata",
+        "--okres", OKRES, "--data", "2027-01-15", "--kwota", "3815,67", "--plik", str(potwierdzenie),
+    ]
+    assert main(argumenty) == 0
+    assert "Potwierdzenie przelewu zapisane" in capsys.readouterr().out
+
+    kod = main(argumenty)
+
     assert kod == 1
     assert "ODMOWA" in capsys.readouterr().out
-    assert _liczba_wplat(cfg) == 0
+    assert _liczba_wplat(cfg) == 1
 
 
 def test_wplata_skladek_z_cli_zerowa_kwota_odmowa_bez_wiersza(spolka_z_lista, capsys):

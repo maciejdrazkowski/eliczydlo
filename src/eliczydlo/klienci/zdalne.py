@@ -309,7 +309,7 @@ _ZAPISY_PROSTE: tuple[str, ...] = (
     "zapisz_wydruk_skladki",
     "zapisz_wydruk_zaliczki",
     "zapisz_xml_pit36l",
-    "zaplac_skladki_platnika",
+    "zaplac_skladki_platnika_z_bajtow",
     "zaplanuj_zmiane_profilu_podatkowego",
     "zarejestruj_zalacznik_roczny_z_bajtow",
     "zatwierdz_dopasowanie",
@@ -377,6 +377,10 @@ _ZAPISY_Z_OPISEM: dict[str, OpisZapisu] = {
         pliki=(
             ArgumentPlikowy("sciezka", BAJTY_ZASTEPUJA_WYWOLANIE, "zarejestruj_zalacznik_roczny_z_bajtow"),
         ),
+    ),
+    # Potwierdzenie przelewu składek płatnika: plik idzie bajtami, jak przy PIT-4R.
+    "zaplac_skladki_platnika": OpisZapisu(
+        pliki=(ArgumentPlikowy("plik", BAJTY_ZASTEPUJA_WYWOLANIE, "zaplac_skladki_platnika_z_bajtow"),),
     ),
     # PIT-4R składa płatnik na laptopie: plik idzie bajtami, program liczy SHA-256 z nich.
     "odnotuj_pit4r": OpisZapisu(

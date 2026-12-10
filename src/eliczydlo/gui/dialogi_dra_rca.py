@@ -14,11 +14,14 @@ wymagana, i podaje powód z usługi; przyciski pliku są wtedy wyłączone."""
 from __future__ import annotations
 
 from datetime import date
+from pathlib import Path
 
 from PySide6.QtCore import QDate, Qt
+from PySide6.QtGui import QShowEvent
 from PySide6.QtWidgets import (
     QAbstractItemView,
     QComboBox,
+    QFileDialog,
     QGroupBox,
     QHBoxLayout,
     QHeaderView,
@@ -165,6 +168,14 @@ class PanelDraRcaPlatnika(QGroupBox):
         self._pole_kwota_wplaty = QLineEdit()
         self._pole_kwota_wplaty.setObjectName("dra_rca_kwota_wplaty")
         self._pole_kwota_wplaty.setPlaceholderText("kwota wpłaty, np. 3815,67")
+        self._pole_uwagi_wplaty = QLineEdit()
+        self._pole_uwagi_wplaty.setObjectName("dra_rca_uwagi_wplaty")
+        self._pole_uwagi_wplaty.setPlaceholderText("uwagi (nieobowiązkowe)")
+        self._pole_plik_wplaty = QLineEdit()
+        self._pole_plik_wplaty.setObjectName("dra_rca_plik_wplaty")
+        self._pole_plik_wplaty.setPlaceholderText("potwierdzenie przelewu (nieobowiązkowe)")
+        self._przycisk_plik_wplaty = QPushButton("Wybierz…")
+        self._przycisk_plik_wplaty.setObjectName("dra_rca_plik_wplaty_wybierz")
         self._przycisk_wplaty = QPushButton("Zapisz wpłatę składek płatnika")
         self._przycisk_wplaty.setObjectName("dra_rca_wplata")
         self._wynik_wplaty = QLabel()
@@ -176,6 +187,11 @@ class PanelDraRcaPlatnika(QGroupBox):
         uklad_wplaty.addWidget(self._pole_data_wplaty)
         uklad_wplaty.addWidget(QLabel("Kwota (zł):"))
         uklad_wplaty.addWidget(self._pole_kwota_wplaty)
+        uklad_wplaty.addWidget(QLabel("Uwagi:"))
+        uklad_wplaty.addWidget(self._pole_uwagi_wplaty)
+        uklad_wplaty.addWidget(QLabel("Potwierdzenie:"))
+        uklad_wplaty.addWidget(self._pole_plik_wplaty)
+        uklad_wplaty.addWidget(self._przycisk_plik_wplaty)
         uklad_wplaty.addWidget(self._przycisk_wplaty)
         uklad_wplaty.addStretch()
 
@@ -266,6 +282,7 @@ class PanelDraRcaPlatnika(QGroupBox):
         self._przycisk.clicked.connect(self._zapisz_plik)
         self._przycisk_odnotuj.clicked.connect(self._odnotuj)
         self._przycisk_wplaty.clicked.connect(self._zaplac)
+        self._przycisk_plik_wplaty.clicked.connect(self._wybierz_plik_wplaty)
         self._przycisk_zasilku.clicked.connect(self._dopisz_zasilek)
         self._przycisk_usun_nieobecnosc.clicked.connect(self._usun_nieobecnosc)
         self._tabela_nieobecnosci.selectionModel().selectionChanged.connect(self._odswiez_usuwanie)
@@ -300,6 +317,12 @@ class PanelDraRcaPlatnika(QGroupBox):
         self._przycisk_nkup.setEnabled(True)
         self._przycisk_qr.setEnabled(True)
         self._odswiez_umowy()
+
+    def showEvent(self, zdarzenie: QShowEvent) -> None:
+        """Wpis 331 dodaje ekran listy płac, a zasiłek i usunięcie zmieniają ten panel, więc przy każdym
+        pokazaniu panelu lista nieobecności czyta się od nowa, bez klikania „Sprawdź wymóg DRA i RCA”."""
+        super().showEvent(zdarzenie)
+        self._odswiez_nieobecnosci()
 
     def _pokaz_wynik(self, widoczny: bool) -> None:
         self._sciezka.setVisible(widoczny)
@@ -348,8 +371,8 @@ class PanelDraRcaPlatnika(QGroupBox):
         self._odswiez_nieobecnosci()
 
     def _odswiez_nieobecnosci(self) -> None:
-        """Lista nieobecności, które DRA za miesiąc niesie (czytanie na wątku bazy). Nowe wpisy
-        z listy płac widać tu po kliknięciu „Sprawdź wymóg DRA i RCA”."""
+        """Lista nieobecności, które DRA za miesiąc niesie (czytanie na wątku bazy). Odświeża się
+        przy pokazaniu panelu, po dopisaniu zasiłku i po usunięciu wpisu; bez „Sprawdź wymóg”."""
         okres = self._okres()
         self._kontekst.wyslij(
             self._watek,
@@ -443,7 +466,18 @@ class PanelDraRcaPlatnika(QGroupBox):
             opis=f"Wpłata składek płatnika za {okres}",
             data_tekst=self._pole_data_wplaty.text().strip(),
             kwota_tekst=self._pole_kwota_wplaty.text().strip(),
+            uwagi=self._pole_uwagi_wplaty.text().strip() or None,
+            plik=self._plik_wplaty(),
         )
+
+    def _plik_wplaty(self) -> Path | None:
+        tekst = self._pole_plik_wplaty.text().strip()
+        return Path(tekst) if tekst else None
+
+    def _wybierz_plik_wplaty(self) -> None:
+        sciezka, _ = QFileDialog.getOpenFileName(self, "Potwierdzenie przelewu składek płatnika", "", "Wszystkie pliki (*)")
+        if sciezka:
+            self._pole_plik_wplaty.setText(sciezka)
 
     def _dopisz_zasilek(self) -> None:
         umowa_id = self._zasilek_umowa.currentData()
@@ -519,6 +553,8 @@ class PanelDraRcaPlatnika(QGroupBox):
             assert isinstance(wynik, WynikWplatyPlatnika)
             self._przycisk_wplaty.setEnabled(True)
             self._wynik_wplaty.setText(wynik.komunikat)
+            self._pole_uwagi_wplaty.clear()
+            self._pole_plik_wplaty.clear()
         elif pole == _POL_NKUP:
             self._przycisk_nkup.setEnabled(True)
             self._wynik_nkupu.setText(f"Nkup składek płatnika ujęty (różnica podatkowa #{wynik}).")
@@ -542,6 +578,7 @@ class PanelDraRcaPlatnika(QGroupBox):
             assert isinstance(wynik, int)
             self._przycisk_zasilku.setEnabled(True)
             self._wynik_zasilku.setText(f"Dopisano zasiłek ZUS nr {wynik}.")
+            self._odswiez_nieobecnosci()
         else:
             assert isinstance(wynik, KodPrzelewu)
             self._przycisk_qr.setEnabled(True)

@@ -1972,13 +1972,6 @@ def _polecenie_podatki_wplata_dodaj(args: argparse.Namespace) -> int:
     if args.rodzaj == wplaty.RODZAJ_SKLADKI_ZUS_PLATNIKA:
         # Zwykły zapis wiersza nie tworzy dekretu spółki ani kol. 15 JDG, więc składki
         # płatnika idą tą samą drogą co ekran DRA. Ta droga nie przyjmuje potwierdzenia
-        # ani uwag: odmowa, zamiast cichego zgubienia pola.
-        if args.plik is not None or args.uwagi is not None:
-            print(
-                "ODMOWA: składki płatnika (DRA) nie przyjmują --plik ani --uwagi: "
-                "ekran DRA ich nie zapisuje."
-            )
-            return 1
         return _zaplac_skladki_platnika(args, "podatki wpłata dodaj")
 
     cfg, conn = _otworz_baze(args)
@@ -9844,6 +9837,8 @@ def _zaplac_skladki_platnika(args: argparse.Namespace, komenda: str) -> int:
     """Wpłata składek płatnika (DRA) przez `uslugi.place.zaplac_skladki_platnika`, tę
     samą funkcję, którą woła ekran DRA i strona. Idą tędy `place wplata` oraz
     `podatki wplata dodaj --rodzaj skladki_zus_platnika`."""
+    from pathlib import Path
+
     from eliczydlo.uslugi import place as uslugi_place
 
     cfg, conn = _otworz_baze(args)
@@ -9855,13 +9850,23 @@ def _zaplac_skladki_platnika(args: argparse.Namespace, komenda: str) -> int:
             okres=args.okres,
             data_tekst=args.data,
             kwota_tekst=args.kwota,
+            uwagi=args.uwagi,
+            plik=None if args.plik is None else Path(args.plik),
         )
+    except DuplikatDokumentuError as e:
+        print(f"ODMOWA: {e}")
+        return 1
     except NieprawidloweDaneError as e:
         print(f"ODMOWA: {e}")
+        return 1
+    except (FileNotFoundError, DokumentyError) as e:
+        print(f"BŁĄD: {e}")
         return 1
     finally:
         conn.close()
     print(wynik.komunikat)
+    if args.plik is not None:
+        print("Potwierdzenie przelewu zapisane w dane/zalaczniki/ i w rejestrze dokumentów.")
     return 0
 
 
@@ -13894,6 +13899,12 @@ def _uruchom(argv: list[str] | None = None) -> int:
     place_wplata_parser.add_argument("--okres", required=True, metavar="RRRR-MM", help="DRA za miesiąc wypłat list")
     place_wplata_parser.add_argument("--data", required=True, metavar="RRRR-MM-DD", help="data wpłaty")
     place_wplata_parser.add_argument("--kwota", required=True, metavar="ZŁ", help="kwota wpłaty, np. 3815,67")
+    place_wplata_parser.add_argument("--uwagi", default=None)
+    place_wplata_parser.add_argument(
+        "--plik",
+        default=None,
+        help="potwierdzenie przelewu (PDF, skan): kopia trafia do dane/zalaczniki/, nie do gita",
+    )
     place_zasilek_parser = place_sub.add_parser(
         "zasilek-zus", help="zasiłek chorobowy wypłacany przez ZUS (liczba z kartoteki, art. 61 ust. 2) w ZUSRSA"
     )

@@ -348,6 +348,11 @@ def test_argumenty_plikowe_golden():
         ("plik", BAJTY_ZASTEPUJA_WYWOLANIE, "odnotuj_pit4r_z_bajtow")
     ]
     assert "odnotuj_pit4r_z_bajtow" in ZAPISY
+    # Potwierdzenie przelewu składek płatnika: plik idzie bajtami, zastępca jest w ZAPISY.
+    assert [(a.parametr, a.rodzaj, a.zastepca) for a in ZAPISY["zaplac_skladki_platnika"].pliki] == [
+        ("plik", BAJTY_ZASTEPUJA_WYWOLANIE, "zaplac_skladki_platnika_z_bajtow")
+    ]
+    assert "zaplac_skladki_platnika_z_bajtow" in ZAPISY
     for nazwa in (
         "wyslij_zeznanie_testowo_edeklaracje",
         "sprawdz_status_zeznania_testowo_edeklaracje",

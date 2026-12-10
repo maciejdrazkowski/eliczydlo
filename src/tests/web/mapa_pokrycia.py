@@ -204,6 +204,8 @@ MAPA: dict[str, Wpis] = {
     "usun_nieobecnosc_listy_plac": Wpis("dra_rca_platnika", "5c"),
     "usun_nieobecnosc_zus_rsa": Wpis("dra_rca_platnika", "5c"),
     "zaplac_skladki_platnika": Wpis("dra_rca_platnika", "5c"),
+    # Wpłata ze strony z potwierdzeniem idzie bajtami (`zaplac_skladki_platnika_z_bajtow`), a ta funkcja woła `zaplac_skladki_platnika`.
+    "zaplac_skladki_platnika_z_bajtow": Wpis("dra_rca_platnika", "5c"),
     "ujmij_nkup_skladek_spolki": Wpis("dra_rca_platnika", "5c"),
     # Zasiłek ZUS (313) do ZUSRSA płatnika: panel DRA i RCA na stronie i w oknie, ta sama usługa co `place zasilek-zus dodaj`.
     "dodaj_nieobecnosc_zus_rsa": Wpis("dra_rca_platnika", "5c"),

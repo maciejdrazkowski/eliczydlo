@@ -189,6 +189,35 @@ def test_wplata_w_terminie_daje_kol15_w_miesiacu_naleznosci_raz_na_token(
     assert [Decimal(k[0]) for k in kol15] == [Decimal("1228.80")]
 
 
+@pokrywa_mutacje("zaplac_skladki_platnika_z_bajtow")
+def test_wplata_z_potwierdzeniem_z_przegladarki_to_wiersz_z_dokumentem_i_uwagami(
+    klient, csrf_sesji, ustawienia, baza_ksiegowa
+):
+    """Potwierdzenie przelewu z przeglądarki idzie jak `place wplata --plik --uwagi`: kopia w rejestrze
+    dokumentów, wiersz wpłaty z `dokument_id` i uwagami. Kwota jak w teście wpłaty w terminie."""
+    _przygotuj(ustawienia, baza_ksiegowa)
+    bajty = b"%PDF-1.4\nprzelew 20.01\n"
+
+    odp = klient.post(
+        "/dra-rca-platnika/wplata",
+        data={
+            "csrf": csrf_sesji, "token_operacji": TOKEN_2, "okres": OKRES,
+            "data_wplaty": "2027-01-20", "kwota_wplaty": "4876,67", "uwagi": "przelew 20.01",
+        },
+        files={"plik": ("przelew.pdf", bajty, "application/pdf")},
+    )
+
+    assert odp.status_code == 200, odp.text
+    assert _liczba_wplat_platnika(baza_ksiegowa) == 1
+    uwagi, sciezka = baza_ksiegowa.execute(
+        "SELECT w.uwagi, d.sciezka FROM wplata AS w JOIN dokument AS d ON d.id = w.dokument_id "
+        "WHERE w.rodzaj = ?",
+        (podatki_wplaty.RODZAJ_SKLADKI_ZUS_PLATNIKA,),
+    ).fetchone()
+    assert uwagi == "przelew 20.01"
+    assert Path(sciezka).read_bytes() == bajty
+
+
 @pokrywa_mutacje("ujmij_nkup_skladek_spolki")
 def test_nkup_w_jdg_to_odmowa_bez_wpisu(klient, csrf_sesji, ustawienia, baza_ksiegowa):
     _przygotuj(ustawienia, baza_ksiegowa)
@@ -236,6 +265,8 @@ def test_zasilek_zus_z_strony_i_z_cli_to_ten_sam_wiersz_i_ta_sama_odmowa(
     )
     assert odp.status_code == 200, odp.text
     assert "Dopisano zasiłek ZUS nr 2 za należności 2026-11." in tekst_strony(odp)
+    # Lista zasiłków na stronie odnawia się sama po zapisie.
+    assert odp.headers.get("HX-Refresh") == "true"
 
     assert wiersze(
         baza_ksiegowa,
@@ -272,6 +303,7 @@ def test_zasilek_zus_z_strony_i_z_cli_to_ten_sam_wiersz_i_ta_sama_odmowa(
     )
     assert odp_odmowy.status_code == 200
     assert "wychodzi poza miesiąc 2026-11" in tekst_strony(odp_odmowy)
+    assert "HX-Refresh" not in odp_odmowy.headers
     assert baza_ksiegowa.execute("SELECT COUNT(*) FROM nieobecnosc_zus_rsa").fetchone()[0] == 2
 
 
@@ -315,6 +347,8 @@ def test_nieobecnosc_listy_widna_na_dra_i_usuwa_sie_przed_pozycja(klient, csrf_s
     )
     assert odp.status_code == 200, odp.text
     assert f"Usunięto nieobecność nr {nieobecnosc_id} z listy płac." in tekst_strony(odp)
+    # Lista nieobecności w panelu przeładowuje się sama, bez „Odśwież widok” i bez „Sprawdź wymóg”.
+    assert odp.headers.get("HX-Refresh") == "true"
     assert baza_ksiegowa.execute("SELECT COUNT(*) FROM nieobecnosc_listy_plac").fetchone()[0] == 0
 
 
@@ -338,6 +372,7 @@ def test_zasilek_zus_widny_na_dra_i_usuwa_sie_przed_zlozeniem(klient, csrf_sesji
     )
     assert odp.status_code == 200, odp.text
     assert f"Usunięto zasiłek ZUS nr {zasilek_id} z ZUSRSA." in tekst_strony(odp)
+    assert odp.headers.get("HX-Refresh") == "true"
     assert baza_ksiegowa.execute("SELECT COUNT(*) FROM nieobecnosc_zus_rsa").fetchone()[0] == 0
 
 

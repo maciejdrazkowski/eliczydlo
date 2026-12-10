@@ -3850,6 +3850,8 @@ def zaplac_skladki_platnika(
     okres: str,
     data_tekst: str,
     kwota_tekst: str,
+    uwagi: str | None = None,
+    plik: Path | None = None,
 ) -> uslugi_place.WynikWplatyPlatnika:
     """„Wpłata składek”: rejestr wpłat, dekret w spółce, wpis kol. 15 w JDG w miesiącu
     należności (wpłaty w terminie) albo wpłaty (po terminie). Okno, strona i CLI dostają ten sam wynik."""
@@ -3860,6 +3862,46 @@ def zaplac_skladki_platnika(
         okres=okres,
         data_tekst=data_tekst,
         kwota_tekst=kwota_tekst,
+        uwagi=uwagi,
+        plik=plik,
+    )
+
+
+def zaplac_skladki_platnika_z_bajtow(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    okres: str,
+    data_tekst: str,
+    kwota_tekst: str,
+    nazwa: str,
+    zawartosc: bytes,
+    uwagi: str | None = None,
+) -> uslugi_place.WynikWplatyPlatnika:
+    """Strona i okno zdalne nie mają ścieżki laptopa: bajty potwierdzenia zapisuje wykonawca w
+    `biezace/wplaty-platnika/` pod nazwą `{12 znaków SHA-256}-{nazwa}` (ta sama treść = ta sama
+    ścieżka) i wskazuje ten plik usłudze, która kopiuje go do rejestru dokumentów. Nazwa to sama
+    nazwa pliku; pusta nazwa albo pusta zawartość to odmowa przed zapisem."""
+    czysta = Path(nazwa.replace("\\", "/")).name
+    if not czysta or czysta in {".", ".."}:
+        raise NieprawidloweDaneError("Potwierdzenie przelewu bez nazwy pliku.", kod="place.wplata")
+    if not zawartosc:
+        raise NieprawidloweDaneError(f"Potwierdzenie przelewu „{czysta}” jest puste.", kod="place.wplata")
+    katalog = cfg.sciezka("biezace") / "wplaty-platnika"
+    sciezka = katalog / f"{hashlib.sha256(zawartosc).hexdigest()[:12]}-{czysta}"
+    if not sciezka.exists():
+        katalog.mkdir(parents=True, exist_ok=True)
+        sciezka.write_bytes(zawartosc)
+    return zaplac_skladki_platnika(
+        cfg,
+        conn,
+        kontekst=kontekst,
+        okres=okres,
+        data_tekst=data_tekst,
+        kwota_tekst=kwota_tekst,
+        uwagi=uwagi,
+        plik=sciezka,
     )
 
 
