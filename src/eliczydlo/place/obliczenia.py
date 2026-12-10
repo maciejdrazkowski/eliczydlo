@@ -176,7 +176,7 @@ def wylicz(
     )
     if wynagrodzenie_chorobowe < ZERO or wynagrodzenie_chorobowe > brutto:
         raise ValueError("Wynagrodzenie chorobowe musi mieścić się w brutto.")
-    if wynagrodzenie_chorobowe and not skladki_spoleczne:
+    if wynagrodzenie_chorobowe and not skladki_spoeczne:
         raise ValueError("Wynagrodzenie chorobowe wymaga zakresu składek społecznych.")
     # Wynagrodzenie za czas niezdolności do pracy z powodu choroby (kod 331 w RSA)
     # nie wchodzi do podstawy emerytalnej, rentowej, chorobowej, wypadkowej, FP,
@@ -187,7 +187,7 @@ def wylicz(
     # (t.j. Dz.U. 2026 poz. 186). Zdrowotna liczy się od brutto: art. 81 ust. 5
     # u.św.o.z. (t.j. Dz.U. 2025 poz. 1461) nie stosuje wyłączenia wynagrodzenia za
     # czas niezdolności. Kwotę wylicza wypłacający (art. 92 KP), program jej nie zgaduje.
-    podstawa = brutto - wynagrodzenie_chorobowe if skladki_spoleczne else ZERO
+    podstawa = brutto - wynagrodzenie_chorobowe if skladki_spoeczne else ZERO
 
     e_u = _grosz(podstawa * stawki.udzial_emerytalny_ubezpieczonego) \
         if "emerytalne" in zakres else ZERO
