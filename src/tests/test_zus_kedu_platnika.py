@@ -428,9 +428,16 @@ def test_jdg_z_pracownikiem_wlasciciel_w_tej_samej_dra(tmp_path, conn, kontekst)
     assert _pole(xml, "/k:KEDU/k:ZUSDRA/k:IX/k:p2") == "4876.67"
     assert _pole(xml, "/k:KEDU/k:ZUSDRA/k:VII/k:p1") == "285.47"
     assert _pole(xml, "/k:KEDU/k:ZUSDRA/k:VII/k:p3") == "291.47"
-    # Wypadkowa właściciela (94,39) w kolumnie płatnika razem z wypadkową Anny (100,20).
+    # Wypadkowa właściciela (94,39 = 5652 × 1,67 %) finansowana przez niego samego (art. 16 ust. 4
+    # pkt 1 u.s.u.s.): IV.23. Wypadkowa Anny (100,20, art. 16 ust. 3): IV.26. IV.20 = 94,39 + 100,20.
+    # Chorobowa ubezpieczonych (IV.19 = IV.22): właściciel 138,47 + Anna 147,00 (6000 × 2,45 %) = 285,47.
+    # IV.21 = 285,47 + 94,39 + 100,20 = 480,06. IV.24 = 285,47 + 94,39 = 379,86.
+    assert _pole(xml, "/k:KEDU/k:ZUSDRA/k:IV/k:p19") == "285.47"
     assert _pole(xml, "/k:KEDU/k:ZUSDRA/k:IV/k:p20") == "194.59"
-    assert _pole(xml, "/k:KEDU/k:ZUSDRA/k:IV/k:p23") == "0.00"
+    assert _pole(xml, "/k:KEDU/k:ZUSDRA/k:IV/k:p21") == "480.06"
+    assert _pole(xml, "/k:KEDU/k:ZUSDRA/k:IV/k:p23") == "94.39"
+    assert _pole(xml, "/k:KEDU/k:ZUSDRA/k:IV/k:p24") == "379.86"
+    assert _pole(xml, "/k:KEDU/k:ZUSDRA/k:IV/k:p26") == "100.20"
 
     # Dwa bloki RCA: właściciel z kodem swojego okresu i Anna z kodem 01 10 00.
     wlasciciel = _blok_rca(xml, PESEL_WLASCICIEL)
@@ -442,7 +449,8 @@ def test_jdg_z_pracownikiem_wlasciciel_w_tej_samej_dra(tmp_path, conn, kontekst)
     assert _pole(wlasciciel, "k:B/k:p7") == "1103.27"
     assert _pole(wlasciciel, "k:B/k:p8") == "452.16"
     assert _pole(wlasciciel, "k:B/k:p9") == "138.47"
-    assert _pole(wlasciciel, "k:B/k:p14") == "94.39"
+    assert _pole(wlasciciel, "k:B/k:p10") == "94.39"
+    assert wlasciciel.xpath("k:B/k:p14", namespaces=NS) == []
     assert _pole(wlasciciel, "k:B/k:p29") == "1788.29"
     assert _pole(wlasciciel, "k:C/k:p1") == "4806.00"
     assert _pole(wlasciciel, "k:C/k:p4") == "432.54"
@@ -450,6 +458,9 @@ def test_jdg_z_pracownikiem_wlasciciel_w_tej_samej_dra(tmp_path, conn, kontekst)
     assert _pole(anna, "k:B/k:p1/k:p1") == "0110"
     assert _pole(anna, "k:B/k:p29") == "1898.40"
     assert _pole(anna, "k:C/k:p4") == "465.97"
+    assert _pole(anna, "k:B/k:p9") == "147.00"
+    assert _pole(anna, "k:B/k:p14") == "100.20"
+    assert anna.xpath("k:B/k:p10", namespaces=NS) == []
 
     # Te same dane dają te same bajty.
     assert uslugi_zus.dra_rca_kedu_platnika(cfg, conn, "2026-12", dzis=DZIS).sha256 == wynik.sha256

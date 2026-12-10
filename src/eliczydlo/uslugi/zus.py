@@ -523,6 +523,7 @@ class _ZbiorOsoby:
     emerytalne_pl: Decimal = _ZERO
     rentowe_pl: Decimal = _ZERO
     wypadkowe_pl: Decimal = _ZERO
+    wypadkowe_ub: Decimal = _ZERO
     podstawa_zdrowotna: Decimal = _ZERO
     zdrowotna: Decimal = _ZERO
 
@@ -624,9 +625,9 @@ def _platnik_jdg(
         emerytalne_ub=tryb.emerytalne,
         rentowe_ub=tryb.rentowe,
         chorobowe_ub=tryb.chorobowe,
-        # RCA III.B nie ma wypadkowej finansowanej przez ubezpieczonego: jedyne
-        # pole wypadkowej (p14) i p29 = IV.37 wymagają, żeby składka weszła tu.
-        wypadkowe_pl=tryb.wypadkowe,
+        # Wypadkową właściciela finansuje sam (art. 16 ust. 4 pkt 1 u.s.u.s.), więc idzie do
+        # III.B p10 i IV.23, a nie do p14 (płatnik) jak wypadkowa pracownika.
+        wypadkowe_ub=tryb.wypadkowe,
         podstawa_zdrowotna=podstawa,
         zdrowotna=wynik.skladka,
     )
@@ -860,6 +861,7 @@ def _dane_platnika(
             emerytalne_pl=z.emerytalne_pl,
             rentowe_pl=z.rentowe_pl,
             wypadkowe_pl=z.wypadkowe_pl,
+            wypadkowe_ub=z.wypadkowe_ub,
             podstawa_zdrowotna=z.podstawa_zdrowotna,
             zdrowotna=z.zdrowotna,
         )
