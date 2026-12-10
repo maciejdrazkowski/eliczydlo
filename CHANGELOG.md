@@ -59,6 +59,7 @@ Plik prowadzi zmiany widoczne dla użytkownika, od wersji 0.1.0. Nowe wpisy traf
 
 ### Zmieniono
 
+- Złożenie DRA płatnika odnotowuje się jedną drogą, `zus dra-rca-kedu-zlozenie --sha256 <skrót z wydruku>`, z tym samym warunkiem SHA-256 co okno i strona. `zlozenia dodaj --rodzaj 'ZUS DRA'` za okres z plikiem DRA płatnika odmawia. Wynik odnotowania pokazuje, czy wynagrodzenie płatnika (V.02) weszło do KPiR albo dekretu, a gdy miesiąc jest zamknięty, podaje przyczynę.
 - Każda wpłata podatku albo składki (`podatki wplata dodaj`, wpłata składek płatnika `place wplata`) zapisuje wiersz i wpis `wplata_zapisana` w dzienniku zdarzeń jedną funkcją, `uslugi.podatki.zapisz_wiersz_wplaty`.
 - Członek zarządu z wynagrodzeniem (powołanie) ma KUP 250 zł miesięcznie z art. 22 ust. 9 pkt 5 ustawy o PIT; program odmawia dla niego KUP 300 zł (dojazd, tylko pracownik) i KUP „brak”, bo koszty wynikają z ustawy. Zaliczka liczy się z art. 41 ust. 1 w PIT-4R wierszu 3 razem ze zleceniami.
 - README i strona: wysyłka JPK_V7M do bramki działa tylko na środowisku testowym, plik do urzędu wysyła się ręcznie.

@@ -397,6 +397,29 @@ def sciezka_pliku_platnika(cfg: Konfiguracja, okres: str) -> Path:
     return cfg.sciezka("biezace") / okres[:4] / "zus" / f"{okres}-dra-platnika-kedu.xml"
 
 
+def sprawdz_reczne_zlozenie(cfg: Konfiguracja, *, kanal: str, rodzaj: str, okres: str | None) -> None:
+    """Odmowa `zlozenia dodaj --rodzaj 'ZUS DRA'` (i tego samego wpisu z okna i strony), gdy za `okres`
+    jest plik DRA płatnika.
+
+    Płatnik składa DRA przez `zus dra-rca-kedu-zlozenie`: ta droga sprawdza SHA-256 pliku i ujmuje
+    wynagrodzenie płatnika (V.02). Ręczny wpis tego by nie zrobił. Bez pliku płatnika ten rodzaj zostaje
+    dla DRA właściciela bez płatnika. Zły okres odrzuca rejestr złożeń, więc tu jest przepuszczany."""
+    if kanal != KANAL_ZLOZENIA or rodzaj != RODZAJ_ZLOZENIA or okres is None:
+        return
+    try:
+        sciezka = sciezka_pliku_platnika(cfg, okres)
+    except NieprawidloweDaneError:
+        return
+    if sciezka.is_file():
+        raise NieprawidloweDaneError(
+            f"Za {okres} jest plik DRA płatnika ({sciezka.name}), więc złożenie DRA odnotowuje się "
+            f"poleceniem `zus dra-rca-kedu-zlozenie --okres {okres} --zlozono <data> --sha256 <SHA-256 "
+            "z wydruku>`. Ono sprawdza ten plik i ujmuje wynagrodzenie płatnika (V.02); ręczny wpis tego "
+            "nie robi.",
+            kod="zus.dra_platnika_inna_droga",
+        )
+
+
 @dataclass(frozen=True)
 class WymogDraRca:
     """Predykat DRA płatnika z osobami zgłoszonymi za `okres`. `zdanie` to tekst

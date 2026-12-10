@@ -3899,9 +3899,11 @@ def _polecenie_zlozenia_dodaj(args: argparse.Namespace) -> int:
     from pathlib import Path
 
     from eliczydlo.uslugi import zlozenia as uslugi_zlozenia
+    from eliczydlo.uslugi import zus as uslugi_zus
 
     cfg, conn = _otworz_baze(args)
     try:
+        uslugi_zus.sprawdz_reczne_zlozenie(cfg, kanal=args.kanal, rodzaj=args.rodzaj, okres=args.okres)
         id_wpisu = uslugi_zlozenia.odnotuj(
             conn,
             kontekst=_kontekst(cfg, f"zlozenia dodaj {args.kanal} {args.rodzaj}"),
@@ -5768,29 +5770,26 @@ def _polecenie_zus_dra_rca_kedu_zlozenie(args: argparse.Namespace) -> int:
     """`zus dra-rca-kedu-zlozenie --okres RRRR-MM --zlozono RRRR-MM-DD`: odnotowanie złożenia DRA
     płatnika z osobami zgłoszonymi i ujęcie wynagrodzenia płatnika (V.02) w księgach. Ta sama
     funkcja co w oknie i na stronie (`uslugi.wynagrodzenie_platnika.odnotuj_zlozenie_dra_rca`),
-    bez skrótu z wydruku: wiersz poleceń go nie niesie (`test_zdalne_listy`)."""
+    `--sha256` to skrót z wydruku `zus dra-rca-kedu`: ten sam warunek co w oknie i na stronie."""
     from eliczydlo.uslugi import wynagrodzenie_platnika as uslugi_wynagrodzenie
 
     cfg, conn = _otworz_baze(args)
     try:
-        zlozenie_id = uslugi_wynagrodzenie.odnotuj_zlozenie_dra_rca(
+        wynik = uslugi_wynagrodzenie.odnotuj_zlozenie_dra_rca(
             cfg,
             conn,
             kontekst=_kontekst(cfg, f"zus dra-rca-kedu-zlozenie {args.okres}"),
             okres=args.okres,
             zlozono=args.zlozono,
             identyfikator=args.identyfikator,
+            oczekiwany_sha256=args.sha256,
         )
     except (NieprawidloweDaneError, ValueError) as blad:
         print(str(blad), file=sys.stderr)
         return 1
     finally:
         conn.close()
-    print(
-        f"Odnotowano złożenie #{zlozenie_id}: DRA {args.okres} ({args.zlozono}). "
-        "Wynagrodzenie płatnika (V.02) jest ujęte w księgach, gdy V.02 jest większe od zera. "
-        "Bez skrótu z wydruku program nie porównuje pliku z tym, który złożono."
-    )
+    print(wynik.zdanie)
     return 0
 
 
@@ -13518,6 +13517,12 @@ def _uruchom(argv: list[str] | None = None) -> int:
     zus_dra_rca_zlozenie_parser.add_argument("--okres", required=True, metavar="RRRR-MM")
     zus_dra_rca_zlozenie_parser.add_argument("--zlozono", required=True, metavar="RRRR-MM-DD")
     zus_dra_rca_zlozenie_parser.add_argument("--identyfikator", default=None)
+    zus_dra_rca_zlozenie_parser.add_argument(
+        "--sha256",
+        required=True,
+        metavar="SHA-256",
+        help="skrót pliku z wydruku `zus dra-rca-kedu`; inny plik na dysku to odmowa",
+    )
 
     zlozenia_lista_parser = zlozenia_sub.add_parser(
         "lista", help="wpisy rejestru ręcznego"

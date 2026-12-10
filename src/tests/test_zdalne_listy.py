@@ -380,15 +380,20 @@ def test_dane_poufne_to_parametry_adaptera_i_tylko_kwota_przychodu():
 def test_odnotowanie_dra_kedu_ma_swoje_wywolanie_w_cli():
     """Adapter z okna `odnotuj_zlozenie_dra_kedu` odpowiada poleceniu
     `zlozenia dodaj --kanal zus_dra --rodzaj "ZUS DRA" --plik-zlozony …`;
-    wiersz poleceń nie niesie skrótu `oczekiwany_sha256`, którym adapter
-    broni się przed podmianą pliku."""
+    ręczny wpis `zlozenia dodaj` nie niesie skrótu `oczekiwany_sha256`, którym adapter broni się
+    przed podmianą pliku. Skrót niesie dopiero `zus dra-rca-kedu-zlozenie --sha256` (ta sama
+    reguła co w oknie). Sprawdzane jest tylko ciało `_polecenie_zlozenia_dodaj`, nie cały plik."""
     from eliczydlo.uslugi import zus
 
     assert zus.KANAL_ZLOZENIA == "zus_dra"
     assert zus.RODZAJ_ZLOZENIA == "ZUS DRA"
-    cli = (PACKAGE_ROOT / "__main__.py").read_bytes().decode("utf-8")
-    assert '"--plik-zlozony"' in cli
-    assert "oczekiwany_sha256" not in cli
+    zrodlo = (PACKAGE_ROOT / "__main__.py").read_bytes().decode("utf-8")
+    assert '"--plik-zlozony"' in zrodlo
+    drzewo = ast.parse(zrodlo)
+    handler = next(
+        w for w in ast.walk(drzewo) if isinstance(w, ast.FunctionDef) and w.name == "_polecenie_zlozenia_dodaj"
+    )
+    assert "oczekiwany_sha256" not in ast.unparse(handler)
     assert "odnotuj_zlozenie_dra_kedu" in ZAPISY
     assert "oczekiwany_sha256" in _parametry(_funkcje_adaptera()["odnotuj_zlozenie_dra_kedu"])
 
