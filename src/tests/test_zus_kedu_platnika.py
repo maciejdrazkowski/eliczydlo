@@ -760,7 +760,7 @@ def test_zasilek_zus_314_wypadkowy_zapisuje_kod_314_bez_dni_i_kwoty(tmp_path, co
 @pytest.mark.parametrize(
     "zmiany, wzorzec",
     [
-        ({"kod_swiadczenia": "311"}, "nie jest obsługiwany"),
+        ({"kod_swiadczenia": "329"}, "nie jest obsługiwany"),
         ({"okres_do_tekst": "2026-12-01"}, "wychodzi poza miesiąc"),
         ({"miesiac_naleznosci": "2026-13"}, "2026-13"),
     ],

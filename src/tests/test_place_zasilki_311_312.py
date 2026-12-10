@@ -96,9 +96,9 @@ def test_kwota_319_standard_70_procent():
     assert z.kwota_zasilku(D("4314.50"), 30, z.stopa_zasilku("319", "standard")) == D("3020.15")
 
 
-def test_kwota_art_30a_815_procent_zaokraglona_w_gore_od_polowki():
-    # 4314,50 × 30 × 0,815 / 30 = 3515,8175 → 3515,82 (połówka w górę).
-    assert z.kwota_zasilku(D("4314.50"), 30, z.stopa_zasilku("311", "art_30a")) == D("3515.82")
+def test_kwota_art_30a_815_procent_zaokraglona_do_grosza():
+    # 4314,50 × 30 × 0,815 / 30 = 4314,50 × 0,815 = 3451,60 + 64,7175 = 3516,3175 → 3516,32.
+    assert z.kwota_zasilku(D("4314.50"), 30, z.stopa_zasilku("311", "art_30a")) == D("3516.32")
 
 
 def test_kwota_opiekunczego_80_procent_za_trzy_dni():
@@ -285,12 +285,12 @@ def test_check_migracji_0098_odrzuca_zly_kod_i_zly_rodzaj(tmp_path, conn, kontek
     [
         # 311 standard: 4314,50 (100 %). V.02 = 4,3145 → 4,31. V.05 = 4318,81. IX.02 = 44054,01 − 4318,81.
         ("311", "standard", "4314.50", "4.31", "4318.81", "39735.20"),
-        # 311 art. 30a: 3515,8175 → 3515,82. V.02 = 3,51582 → 3,52. V.05 = 3519,34. IX.02 = 40534,67.
-        ("311", "art_30a", "3515.82", "3.52", "3519.34", "40534.67"),
+        # 311 art. 30a: 3516,3175 → 3516,32. V.02 = 3,51632 → 3,52. V.05 = 3519,84. IX.02 = 44054,01 − 3519,84 = 40534,17.
+        ("311", "art_30a", "3516.32", "3.52", "3519.84", "40534.17"),
         # 319 standard 70 %: 3020,15. V.02 = 3,02015 → 3,02. V.05 = 3023,17. IX.02 = 41030,84.
         ("319", "standard", "3020.15", "3.02", "3023.17", "41030.84"),
         # 319 art. 30a: jak 311 art. 30a.
-        ("319", "art_30a", "3515.82", "3.52", "3519.34", "40534.67"),
+        ("319", "art_30a", "3516.32", "3.52", "3519.84", "40534.17"),
         # 327 ojcowski 100 %: jak 311 standard.
         ("327", None, "4314.50", "4.31", "4318.81", "39735.20"),
     ],

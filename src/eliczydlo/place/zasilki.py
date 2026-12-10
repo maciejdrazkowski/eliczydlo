@@ -36,10 +36,13 @@ Okres macierzyński i opiekuńczy podaje wołający (daty z jego wniosku); progr
 urlopów z Kodeksu pracy.
 
 Nieobsługiwane w tym module, więc odmowa z nazwanym powodem: podstawa z art. 37 i 38 ust. 2-3
-(niepełne miesiące, miesiące bez wynagrodzenia), podstawa z art. 36 ust. 2 (niezdolność przed
-pełnymi 12 miesiącami) oraz podwyższenie zasiłku macierzyńskiego do świadczenia rodzicielskiego
-(art. 31 ust. 3a, kod 329). Przy pełnym wymiarze (art. 45 ust. 1) zasiłek macierzyński zawsze przekracza
-1000 zł, więc dopłaty program nie wpisuje i nie ma tu odmowy do wykonania.
+(niepełne miesiące, miesiące bez wynagrodzenia) oraz podstawa z art. 36 ust. 2 (niezdolność przed
+pełnymi 12 miesiącami). Poza zakresem, bez odmowy w kodzie, bo program ich nie wpisuje: podwyższenie
+do świadczenia rodzicielskiego (art. 31 ust. 3a-3c, kod 329; przy pełnym wymiarze art. 45 ust. 1
+zasiłek macierzyński zawsze przekracza 1000 zł), 70 % za część urlopu rodzicielskiego zastrzeżoną
+dla drugiego rodzica i za nieużyty urlop w pierwszym roku (art. 31 ust. 3f-3g), jednorazowe wyrównanie
+do 100 % (art. 31 ust. 4) i zmniejszenie przy łączeniu urlopu z pracą (art. 31 ust. 4a). Wariant
+`art_30a` wpisuje wołający; program nie wie, czy wniosek złożono.
 """
 
 from __future__ import annotations
