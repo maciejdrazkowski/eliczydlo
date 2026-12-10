@@ -55,6 +55,9 @@ mówi to wprost pod tytułem zakładki, zamiast przemilczeć."""
 
 from __future__ import annotations
 
+import functools
+from datetime import date
+
 from PySide6.QtWidgets import (
     QComboBox,
     QHBoxLayout,
@@ -100,6 +103,7 @@ _POL_ROZNICE = "cit_roznice"
 _POL_ZALICZKA = "cit_zaliczka"
 _POL_ROCZNE = "cit_roczne"
 _POL_OKRESY = "cit_okresy"
+_POL_NKUP = "cit_nkup"
 
 #: Pierwsza pozycja listy okresów obrotowych — stan „nikt nie wybrał".
 #: Ten sam kształt, co `PoleDatyBezWartosciPoczatkowej` w kreatorze
@@ -206,6 +210,9 @@ class EkranCit(QWidget):
         #: ma") — przycisk wyszarzany na `None` mówiłby o braku, którego
         #: program nie sprawdził (reguła 3).
         self._profil_obecny: bool | None = None
+        #: Okres obrotowy ewidencji różnic na ekranie. Formularz nkupu wiąże się z nim.
+        #: `None` znaczy brak okresu, więc formularz jest wyłączony.
+        self._okres_roznice_id: int | None = None
 
         self._naglowek = naglowek_ekranu("Podatek CIT")
         self._etykieta_zakres = QLabel(_ZAKRES)
@@ -245,6 +252,7 @@ class EkranCit(QWidget):
             _POL_ZALICZKA,
             _POL_ROCZNE,
             _POL_OKRESY,
+            _POL_NKUP,
         ):
             self._watek.router_bledow.zarejestruj(polecenie, self._blad)
 
@@ -358,7 +366,117 @@ class EkranCit(QWidget):
         karta.dodaj(self._etykieta_okres_roznice)
         karta.dodaj(self._stos_roznice, 1)
         karta.dodaj(self._etykieta_roznice_puste)
+
+        widok = QWidget()
+        uklad = QVBoxLayout(widok)
+        uklad.setContentsMargins(0, 0, 0, 0)
+        uklad.setSpacing(styl.ODSTEP_L)
+        uklad.addWidget(karta, 1)
+        uklad.addWidget(self._zbuduj_nkup())
+        return widok
+
+    def _zbuduj_nkup(self) -> Karta:
+        self._etykieta_okres_nkupu = QLabel("")
+        self._etykieta_okres_nkupu.setProperty("rola", "podpis")
+        self._etykieta_okres_nkupu.setWordWrap(True)
+
+        self._pole_nkup_data = QLineEdit()
+        self._pole_nkup_data.setPlaceholderText("RRRR-MM-DD")
+        self._pole_nkup_kwota = QLineEdit()
+        self._pole_nkup_kwota.setPlaceholderText("np. 1769,70")
+        self._pole_nkup_dra = QLineEdit()
+        self._pole_nkup_dra.setPlaceholderText("RRRR-MM")
+        self._pole_nkup_opis = QLineEdit()
+        self._pole_nkup_podstawa = QLineEdit()
+        self._pola_nkupu = (
+            self._pole_nkup_data,
+            self._pole_nkup_kwota,
+            self._pole_nkup_dra,
+            self._pole_nkup_opis,
+            self._pole_nkup_podstawa,
+        )
+        for pole in self._pola_nkupu:
+            pole.textChanged.connect(self._nkup_pola_zmienione)
+
+        wiersz_dane = QHBoxLayout()
+        for etykieta, pole in (
+            ("Data ujęcia:", self._pole_nkup_data),
+            ("Kwota (zł):", self._pole_nkup_kwota),
+            ("DRA:", self._pole_nkup_dra),
+        ):
+            wiersz_dane.addWidget(QLabel(etykieta))
+            wiersz_dane.addWidget(pole, 1)
+
+        wiersz_opis = QHBoxLayout()
+        for etykieta, pole in (
+            ("Opis:", self._pole_nkup_opis),
+            ("Podstawa prawna:", self._pole_nkup_podstawa),
+        ):
+            wiersz_opis.addWidget(QLabel(etykieta))
+            wiersz_opis.addWidget(pole, 1)
+
+        self._przycisk_nkup = QPushButton("Ujmij nkup")
+        self._przycisk_nkup.setEnabled(False)
+        self._przycisk_nkup.clicked.connect(self._ujmij_nkup)
+        wiersz_przycisk = QHBoxLayout()
+        wiersz_przycisk.addStretch(1)
+        wiersz_przycisk.addWidget(self._przycisk_nkup)
+
+        self._etykieta_nkup_stan = QLabel("")
+        self._etykieta_nkup_stan.setProperty("rola", "podpis")
+        self._etykieta_nkup_stan.setWordWrap(True)
+
+        karta = Karta("Nkup składek płatnika (ręcznie)")
+        karta.dodaj(self._etykieta_okres_nkupu)
+        karta.uklad.addLayout(wiersz_dane)
+        karta.uklad.addLayout(wiersz_opis)
+        karta.uklad.addLayout(wiersz_przycisk)
+        karta.dodaj(self._etykieta_nkup_stan)
         return karta
+
+    def _nkup_pola_zmienione(self, _tekst: str) -> None:
+        self._ustaw_stan_nkupu()
+
+    def _ustaw_stan_nkupu(self) -> None:
+        """Przycisk działa dopiero przy znanym okresie i wypełnionych wszystkich polach.
+        Pusta wartość nie dostaje domyślnej: data, kwota i DRA trafiają do urzędu."""
+        wypelnione = all(pole.text().strip() for pole in self._pola_nkupu)
+        self._przycisk_nkup.setEnabled(
+            self._okres_roznice_id is not None and wypelnione
+        )
+
+    def _ujmij_nkup(self) -> None:
+        okres_id = self._okres_roznice_id
+        if okres_id is None:
+            return
+        self._przycisk_nkup.setEnabled(False)
+        self._zaslona.pokaz("Ujmowanie nkup…")
+        dra = self._pole_nkup_dra.text().strip()
+        # `opis` w `wyslij` to etykieta operacji, a `opis` korekty idzie do adaptera. Adapter
+        # wiążemy przez `partial`, żeby oba opisy nie zderzyły się na jednym argumencie.
+        polecenie = functools.partial(
+            polecenia.dodaj_nkup_reczny,
+            okres_obrotowy_id=okres_id,
+            data_tekst=self._pole_nkup_data.text().strip(),
+            kwota_tekst=self._pole_nkup_kwota.text().strip(),
+            opis=self._pole_nkup_opis.text().strip(),
+            podstawa_prawna=self._pole_nkup_podstawa.text().strip(),
+            dra=dra,
+            dzisiaj=date.today(),
+        )
+        self._kontekst.wyslij(
+            self._watek, _POL_NKUP, polecenie, opis=f"Nkup ręczny za DRA {dra}"
+        )
+
+    def _pokaz_nkup(self, id_roznicy: object) -> None:
+        self._etykieta_nkup_stan.setText(
+            f"Ujęto nkup (różnica nr {id_roznicy}) i związano go z DRA "
+            f"{self._pole_nkup_dra.text().strip()}."
+        )
+        for pole in self._pola_nkupu:
+            pole.clear()
+        self._ustaw_stan_nkupu()
+        self.odswiez_roznice()
 
     def odswiez_roznice(self) -> None:
         self._przycisk_odswiez_roznice.setEnabled(False)
@@ -366,11 +484,19 @@ class EkranCit(QWidget):
         self._kontekst.wyslij(self._watek, _POL_ROZNICE, polecenia.pobierz_roznice_cit)
 
     def _pokaz_roznice(self, dane: DaneRoznicCit) -> None:
+        self._okres_roznice_id = dane.okres_id
+        self._ustaw_stan_nkupu()
         if not dane.okres_nazwa:
+            self._etykieta_okres_nkupu.setText(
+                "Nkup wymaga okresu obrotowego: zakłada go polecenie `ksiegi okres otworz`."
+            )
             self._etykieta_okres_roznice.setText("Okres obrotowy: —")
             self._etykieta_roznice_puste.setVisible(False)
             self._stos_roznice.setCurrentWidget(self._pusty_roznice)
             return
+        self._etykieta_okres_nkupu.setText(
+            f"Nkup wiąże się z okresem obrotowym: {dane.okres_nazwa}"
+        )
         self._etykieta_okres_roznice.setText(f"Okres obrotowy: {dane.okres_nazwa}")
         _wypelnij_roznice(self._tabela_roznice, dane.wiersze)
         self._etykieta_roznice_puste.setVisible(not dane.wiersze)
@@ -576,6 +702,12 @@ class EkranCit(QWidget):
         self._stos_profil.setCurrentWidget(self._pusty_profil)
         self._tabela_historia.setRowCount(0)
         self._etykieta_okres_roznice.setText("Okres obrotowy: —")
+        self._okres_roznice_id = None
+        self._etykieta_nkup_stan.setText("")
+        self._etykieta_okres_nkupu.setText("")
+        for pole in self._pola_nkupu:
+            pole.clear()
+        self._ustaw_stan_nkupu()
         self._tabela_roznice.setRowCount(0)
         self._etykieta_roznice_puste.setVisible(False)
         self._stos_roznice.setCurrentWidget(self._tabela_roznice)
@@ -625,6 +757,9 @@ class EkranCit(QWidget):
             self._pokaz_roczne(wynik)  # type: ignore[arg-type]
         elif id_polecenia == _POL_OKRESY:
             self._pokaz_okresy(wynik)  # type: ignore[arg-type]
+        elif id_polecenia == _POL_NKUP:
+            self._zaslona.ukryj()
+            self._pokaz_nkup(wynik)
 
     def _blad(self, id_polecenia: object, wyjatek: BaseException) -> None:
         if not self._kontekst.przyjmij(id_polecenia):
@@ -635,6 +770,8 @@ class EkranCit(QWidget):
             self._przycisk_odswiez_profil.setEnabled(True)
         elif id_polecenia == _POL_ROZNICE:
             self._przycisk_odswiez_roznice.setEnabled(True)
+        elif id_polecenia == _POL_NKUP:
+            self._ustaw_stan_nkupu()
         elif id_polecenia in (_POL_ZALICZKA, _POL_ROCZNE, _POL_OKRESY):
             self._ustaw_stan_przyciskow_zaliczki()
         pokaz_blad_domenowy(self, wyjatek)

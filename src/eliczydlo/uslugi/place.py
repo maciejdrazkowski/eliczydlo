@@ -1893,22 +1893,18 @@ def _zaplac_skladki_jdg(
     return WynikWplatyPlatnika(wplata_id, kpir_id, komunikat)
 
 
-def ujmij_nkup_skladek_spolki(
-    cfg: Konfiguracja,
-    conn: sqlite3.Connection,
-    *,
-    kontekst: Kontekst,
-    okres: str,
-    dzisiaj: date,
-) -> int:
-    """Różnica podatkowa nkup spółki za składki płatnika z DRA `okres`, których nie
-    opłacono w terminie. Kwota: składki płatnika z list (E_p, R_p, W, FP+FS, FGŚP).
-    Ujmuje się w dniu ostatnim miesiąca należności, w okresie obrotowym tego dnia
-    (`PODSTAWA_NKUP_SKLADEK`). Zwraca id różnicy.
+def _sprawdz_warunki_nkup_dra(
+    cfg: Konfiguracja, conn: sqlite3.Connection, *, okres: str, dzisiaj: date
+) -> tuple[list[ListaPlac], date]:
+    """Warunki nkup składek płatnika za DRA `okres`. JEDNO miejsce: ręczny nkup
+    (`dodaj_nkup_reczny`) i automat (`ujmij_nkup_skladek_spolki`) wołają tę funkcję,
+    więc warunki nie mogą rozjechać się w dwóch kopiach.
 
-    Odmowy przed zapisem: JDG (CIT dotyczy spółki), brak listy, termin jeszcze nie minął,
-    składki zapłacone w terminie albo w całości po terminie, częściowa zapłata do terminu (nie wiadomo, która część
-    składek nie została zapłacona), brak okresu obrotowego, już ujęte."""
+    Odmowy przed jakimkolwiek zapisem, bez wiersza: JDG (nkup dotyczy spółki), brak
+    zatwierdzonej listy z wypłatą w `okres`, termin DRA jeszcze nie minął, składki zapłacone
+    w terminie w całości, częściowa zapłata do terminu (program nie wie, która część składek
+    nie została opłacona), składki zapłacone po terminie w całości (koszt wchodzi w miesiącu
+    wpłaty), nkup za tę DRA już ujęty. Zwraca zatwierdzone listy DRA i termin."""
     if not ksiegi_dokumenty.prowadzi_ksiegi_handlowe(cfg):
         raise NieprawidloweDaneError(
             "nkup składek dotyczy spółki (CIT). JDG rozlicza się w PIT, więc ten wpis nie powstaje.",
@@ -1948,6 +1944,33 @@ def ujmij_nkup_skladek_spolki(
             "miesiącu wpłaty, nkup nie powstaje (art. 15 ust. 4h ustawy o CIT).",
             kod="place.nkup",
         )
+    juz = conn.execute(
+        "SELECT COUNT(*) FROM nkup_dra WHERE dra_okres = ?", (okres,)
+    ).fetchone()[0]
+    if juz:
+        raise NieprawidloweDaneError(
+            f"nkup za DRA {okres} jest już ujęty. Ponowne ujęcie to odmowa, nie duplikat.",
+            kod="place.nkup",
+        )
+    return listy, termin
+
+
+def ujmij_nkup_skladek_spolki(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    okres: str,
+    dzisiaj: date,
+) -> int:
+    """Różnica podatkowa nkup spółki za składki płatnika z DRA `okres`, których nie
+    opłacono w terminie. Kwota: składki płatnika z list (E_p, R_p, W, FP+FS, FGŚP).
+    Ujmuje się w dniu ostatnim miesiąca należności, w okresie obrotowym tego dnia
+    (`PODSTAWA_NKUP_SKLADEK`). Warunki i odmowy: `_sprawdz_warunki_nkup_dra`.
+
+    Różnica i wiązanie `nkup_dra` idą w JEDNEJ transakcji: błąd przy wiązaniu nie zostawia
+    różnicy bez DRA, którą odwrócenie po wpłacie by nie znalazło. Zwraca id różnicy."""
+    listy, termin = _sprawdz_warunki_nkup_dra(cfg, conn, okres=okres, dzisiaj=dzisiaj)
     kwota = _skladki_platnika_listy(conn, listy)
     miesiac = listy[0].miesiac_naleznosci
     _, ostatni = kartoteka.granice_miesiaca(miesiac)
@@ -1958,31 +1981,25 @@ def ujmij_nkup_skladek_spolki(
             kod="place.nkup",
         )
     opis = f"nkup: składki płatnika za {miesiac} (DRA {okres}) nieopłacone w terminie {termin:%d.%m.%Y}"
-    juz = conn.execute(
-        "SELECT COUNT(*) FROM nkup_dra WHERE dra_okres = ?", (okres,)
-    ).fetchone()[0]
-    if juz:
-        raise NieprawidloweDaneError(
-            f"nkup za DRA {okres} jest już ujęty. Ponowne ujęcie to odmowa, nie duplikat.",
-            kod="place.nkup",
+    with transakcja(conn):
+        roznica_id = uslugi_cit.zapisz_roznice(
+            conn,
+            kontekst=kontekst,
+            okres_id=okres_obrotowy.id,
+            data_ujecia=ostatni,
+            rodzaj="nkup",
+            kwota=kwota,
+            opis=opis,
+            podstawa_prawna=PODSTAWA_NKUP_SKLADEK,
         )
-    roznica_id = uslugi_cit.zapisz_roznice(
-        conn,
-        kontekst=kontekst,
-        okres_id=okres_obrotowy.id,
-        data_ujecia=ostatni,
-        rodzaj="nkup",
-        kwota=kwota,
-        opis=opis,
-        podstawa_prawna=PODSTAWA_NKUP_SKLADEK,
-    )
-    conn.execute(
-        "INSERT INTO nkup_dra (roznica_id, dra_okres) VALUES (?, ?)", (roznica_id, okres)
-    )
+        conn.execute(
+            "INSERT INTO nkup_dra (roznica_id, dra_okres) VALUES (?, ?)", (roznica_id, okres)
+        )
     return roznica_id
 
 
 def dodaj_nkup_reczny(
+    cfg: Konfiguracja,
     conn: sqlite3.Connection,
     *,
     kontekst: Kontekst,
@@ -1992,14 +2009,16 @@ def dodaj_nkup_reczny(
     opis: str,
     podstawa_prawna: str,
     dra: str | None,
+    dzisiaj: date,
     dekret_id: int | None = None,
 ) -> int:
     """Ręczna korekta nkup spółki (`cit roznica dodaj --rodzaj nkup --dra RRRR-MM`).
 
-    Odwrócenie nkup po wpłacie znajduje nkup po identyfikatorze DRA w `nkup_dra`, więc
-    wiązanie jest częścią zapisu: wiersz różnicy i wiersz `nkup_dra` powstają w jednej
-    transakcji. Odmowy przed zapisem: brak okresu DRA, zły format, DRA bez zatwierdzonej
-    listy płatnika w tym miesiącu, DRA, za którą nkup już jest. Zwraca id różnicy."""
+    Warunki DRA te same co w automacie (`_sprawdz_warunki_nkup_dra`), więc ręczny nkup nie
+    zostanie ujęty za DRA, której składki zapłacono w terminie. Odwrócenie nkup po wpłacie
+    znajduje nkup po identyfikatorze DRA w `nkup_dra`, więc wiązanie jest częścią zapisu:
+    wiersz różnicy i wiersz `nkup_dra` powstają w jednej transakcji. Data ujęcia musi leżeć
+    w podanym okresie obrotowym, bo `zapisz_roznice` tego nie sprawdza. Zwraca id różnicy."""
     if dra is None:
         raise NieprawidloweDaneError(
             "Nkup wymaga okresu DRA (--dra RRRR-MM). Bez niego program nie wie, za które "
@@ -2010,18 +2029,12 @@ def dodaj_nkup_reczny(
         raise NieprawidloweDaneError(
             f"Okres DRA „{dra}” ma postać RRRR-MM, na przykład 2026-12.", kod="place.nkup"
         )
-    if not _listy_dra(conn, dra):
+    _sprawdz_warunki_nkup_dra(cfg, conn, okres=dra, dzisiaj=dzisiaj)
+    okres = ksiegi_model.okres_po_id(conn, okres_obrotowy_id)
+    if not okres.data_od <= data_ujecia <= okres.data_do:
         raise NieprawidloweDaneError(
-            f"Brak zatwierdzonej listy z wypłatą w {dra}: nie ma DRA płatnika, z którą nkup "
-            "mógłby się związać.",
-            kod="place.nkup",
-        )
-    juz = conn.execute(
-        "SELECT COUNT(*) FROM nkup_dra WHERE dra_okres = ?", (dra,)
-    ).fetchone()[0]
-    if juz:
-        raise NieprawidloweDaneError(
-            f"nkup za DRA {dra} jest już ujęty. Drugi nkup za tę samą DRA to odmowa, nie duplikat.",
+            f"Data ujęcia {data_ujecia:%d.%m.%Y} nie leży w okresie obrotowym „{okres.nazwa}” "
+            f"({okres.data_od:%d.%m.%Y}–{okres.data_do:%d.%m.%Y}): nkup nie ma tam gdzie wejść.",
             kod="place.nkup",
         )
     with transakcja(conn):

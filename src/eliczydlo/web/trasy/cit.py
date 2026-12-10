@@ -12,6 +12,7 @@ strona nie liczy, tylko pokazuje formularz. To NIE jest deklaracja CIT-8.
 
 from __future__ import annotations
 
+from datetime import date
 from typing import Any
 
 from fastapi import APIRouter, Form, HTTPException, Request
@@ -176,6 +177,7 @@ def dodaj_nkup(
 
         def wykonaj() -> dict[str, str]:
             id_roznicy = polecenia.dodaj_nkup_reczny(
+                kon.cfg,
                 kon.conn,
                 kontekst=kon.kontekst(f"strona: nkup ręczny za DRA {numer_dra or 'brak'}"),
                 okres_obrotowy_id=int(okres_id),
@@ -184,6 +186,7 @@ def dodaj_nkup(
                 opis=opis,
                 podstawa_prawna=podstawa_prawna,
                 dra=numer_dra or None,
+                dzisiaj=date.today(),
             )
             return {"tekst": f"Ujęto nkup (różnica nr {id_roznicy}) i związano go z DRA {numer_dra}."}
 

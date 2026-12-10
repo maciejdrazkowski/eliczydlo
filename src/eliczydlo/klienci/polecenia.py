@@ -3828,6 +3828,7 @@ def ujmij_nkup_skladek_spolki(
 
 
 def dodaj_nkup_reczny(
+    cfg: Konfiguracja,
     conn: sqlite3.Connection,
     *,
     kontekst: Kontekst,
@@ -3837,6 +3838,7 @@ def dodaj_nkup_reczny(
     opis: str,
     podstawa_prawna: str,
     dra: str | None,
+    dzisiaj: date,
     dekret_id: int | None = None,
 ) -> int:
     """Ręczny nkup spółki z wiązaniem DRA (ta sama funkcja dla okna i strony; CLI woła
@@ -3849,6 +3851,7 @@ def dodaj_nkup_reczny(
             f"Data ujęcia „{data_tekst}” ma postać RRRR-MM-DD.", kod="cit.roznica"
         ) from None
     return uslugi_place.dodaj_nkup_reczny(
+        cfg,
         conn,
         kontekst=kontekst,
         okres_obrotowy_id=okres_obrotowy_id,
@@ -3857,6 +3860,7 @@ def dodaj_nkup_reczny(
         opis=opis,
         podstawa_prawna=podstawa_prawna,
         dra=dra,
+        dzisiaj=dzisiaj,
         dekret_id=dekret_id,
     )
 
@@ -5537,6 +5541,9 @@ class DaneRoznicCit:
     #: sentynel, co w `DaneSprawozdania`.
     okres_nazwa: str
     wiersze: tuple[WierszRoznicyCit, ...]
+    #: Okres, którego dotyczą wiersze; `None` przy braku okresu. Formularz nkup na ekranie
+    #: wiąże nkup z tym okresem, więc ekran nie zgaduje go po nazwie.
+    okres_id: int | None
 
 
 @dataclass(frozen=True)
@@ -5625,7 +5632,7 @@ def pobierz_roznice_cit(
     `DaneSprawozdania`/`pobierz_sprawozdanie`)."""
     okres = _okres_ostatni(conn)
     if okres is None:
-        return DaneRoznicCit("", ())
+        return DaneRoznicCit("", (), None)
     wiersze = tuple(
         WierszRoznicyCit(
             data_ujecia=r.data_ujecia.isoformat(),
@@ -5637,7 +5644,7 @@ def pobierz_roznice_cit(
         )
         for r in uslugi_cit.roznice(conn, okres_id=okres.id)
     )
-    return DaneRoznicCit(okres.nazwa, wiersze)
+    return DaneRoznicCit(okres.nazwa, wiersze, okres.id)
 
 
 def policz_zaliczke_cit(

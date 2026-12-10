@@ -1781,6 +1781,7 @@ def _polecenie_cit_roznica_dodaj(args: argparse.Namespace) -> int:
             # Ta sama funkcja domenowa, którą woła adapter okna i strony. Nkup wiąże
             # się z DRA w tej samej transakcji; bez DRA usługa odmawia.
             roznica_id = uslugi_place.dodaj_nkup_reczny(
+                cfg,
                 conn,
                 kontekst=kontekst,
                 okres_obrotowy_id=args.okres,
@@ -1789,6 +1790,7 @@ def _polecenie_cit_roznica_dodaj(args: argparse.Namespace) -> int:
                 opis=args.opis,
                 podstawa_prawna=args.podstawa_prawna,
                 dra=args.dra,
+                dzisiaj=date.today(),
                 dekret_id=args.dekret,
             )
         else:
