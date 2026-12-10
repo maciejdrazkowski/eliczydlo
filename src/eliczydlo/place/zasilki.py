@@ -1,7 +1,7 @@
 """Zasiłek chorobowy wypłacany przez płatnika: wymiar i kwota.
 
 Czyste funkcje na `Decimal`, bez `sqlite3`. Wszystkie odmowy wyrażone są
-wyjątkiem `ZasilekOdmowa`, który wydaje ten moduł; usługa i ekrany mają
+wyjątkiem `NieprawidloweDaneError`, który wydaje ten moduł; usługa i ekrany mają
 przekazać jego komunikat dalej bez zgadywania wartości.
 
 Podstawy przepisów (ustawa z dnia 25 czerwca 1999 r. o świadczeniach
@@ -36,6 +36,8 @@ from __future__ import annotations
 from collections.abc import Sequence
 from decimal import ROUND_HALF_UP, Decimal
 
+from eliczydlo.bledy import NieprawidloweDaneError
+
 GROSZ = Decimal("0.01")
 
 #: art. 36 ust. 1: 12 miesięcy kalendarzowych poprzedzających miesiąc niezdolności.
@@ -50,10 +52,6 @@ STOPA_ZASILKU_PODSTAWOWA = Decimal("0.80")
 ODLICZENIE_NA_ZASILEK = Decimal("0.1371")
 #: art. 61 ust. 1 pkt 1: płatnik wypłaca zasiłki, gdy zgłasza powyżej 20 ubezpieczonych.
 PROG_LICZBY_UBEZPIECZONYCH = 20
-
-
-class ZasilekOdmowa(ValueError):
-    """Zasiłku nie da się policzyć z podanych danych; komunikat mówi dlaczego."""
 
 
 def _grosz(kwota: Decimal) -> Decimal:
@@ -75,7 +73,7 @@ def wynagrodzenie_do_podstawy(
     """
     wynik = podstawa_spoeczna - emerytalne_ubezpieczonego - rentowe_ubezpieczonego - chorobowe_ubezpieczonego
     if wynik < 0:
-        raise ZasilekOdmowa("Składki potrącone z miesiąca są większe niż podstawa składek.")
+        raise NieprawidloweDaneError("Składki potrącone z miesiąca są większe niż podstawa składek.")
     return wynik
 
 
@@ -92,12 +90,12 @@ def podstawa_wymiaru(
     wynagrodzenia przy art. 38 ust. 2-3 wymaga uzupełnień, których ten moduł nie robi.
     """
     if len(wynagrodzenia) != MIESIECY_PODSTAWY:
-        raise ZasilekOdmowa(
+        raise NieprawidloweDaneError(
             f"Podstawa wymaga {MIESIECY_PODSTAWY} pełnych miesięcy wynagrodzenia z zatwierdzonych list, "
             f"a jest {len(wynagrodzenia)}."
         )
     if any(w <= 0 for w in wynagrodzenia):
-        raise ZasilekOdmowa(
+        raise NieprawidloweDaneError(
             "W którymś z 12 miesięcy nie ma wynagrodzenia. Wymiar z art. 38 ust. 2-3 "
             "nie jest obsługiwany."
         )
@@ -117,9 +115,9 @@ def kwota_zasilku_chorobowego(podstawa: Decimal, dni: int) -> Decimal:
     nie dziennej stawki, żeby suma dni nie gubiła groszy.
     """
     if podstawa <= 0:
-        raise ZasilekOdmowa("Podstawa wymiaru musi być dodatnia.")
+        raise NieprawidloweDaneError("Podstawa wymiaru musi być dodatnia.")
     if not 1 <= dni <= NAJWIECEJ_DNI_W_MIESIACU_KALENDARZOWYM:
-        raise ZasilekOdmowa(f"Liczba dni zasiłkowych w miesiącu musi być w przedziale 1-31, jest {dni}.")
+        raise NieprawidloweDaneError(f"Liczba dni zasiłkowych w miesiącu musi być w przedziale 1-31, jest {dni}.")
     return _grosz(podstawa * dni * STOPA_ZASILKU_PODSTAWOWA / DNI_W_MIESIACU_ZASILKOWYM)
 
 
@@ -131,12 +129,12 @@ def sprawdz_prog_platnika(liczba_ubezpieczonych_na_30_listopada: int) -> None:
     pierwszego miesiąca zgłoszenia (ust. 2), czego ten moduł nie robi.
     """
     if liczba_ubezpieczonych_na_30_listopada == 0:
-        raise ZasilekOdmowa(
+        raise NieprawidloweDaneError(
             "Płatnik nie miał nikogo zgłoszonego do chorobowego na 30 listopada; "
             "próg z art. 61 ust. 2 zdanie drugie nie jest obsługiwany."
         )
     if liczba_ubezpieczonych_na_30_listopada <= PROG_LICZBY_UBEZPIECZONYCH:
-        raise ZasilekOdmowa(
+        raise NieprawidloweDaneError(
             f"Płatnik zgłaszał {liczba_ubezpieczonych_na_30_listopada} ubezpieczonych do chorobowego, "
             f"a art. 61 ust. 1 pkt 1 każe wypłacać zasiłek przy ponad {PROG_LICZBY_UBEZPIECZONYCH}. "
             "Zasiłek wypłaca ZUS (art. 61 ust. 1 pkt 2 lit. a)."

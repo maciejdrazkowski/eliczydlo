@@ -14,6 +14,7 @@ from decimal import Decimal
 
 import pytest
 
+from eliczydlo.bledy import NieprawidloweDaneError
 from eliczydlo.place import zasilki as z
 
 D = Decimal
@@ -27,7 +28,7 @@ def test_wynagrodzenie_po_skladkach_to_przychod_art_3_pkt_3():
 
 
 def test_wynagrodzenie_po_skladkach_nie_moze_byc_ujemne():
-    with pytest.raises(z.ZasilekOdmowa, match="większe niż podstawa"):
+    with pytest.raises(NieprawidloweDaneError, match="większe niż podstawa"):
         z.wynagrodzenie_do_podstawy(D("100.00"), D("50.00"), D("50.00"), D("1.00"))
 
 
@@ -55,14 +56,14 @@ def test_bez_dolnej_granicy_przy_niepelnym_wymiarze():
 
 def test_odmowa_gdy_brak_dwunastu_miesiecy():
     # art. 36 ust. 1: 12 miesięcy. Przy 11 wpisach program nie dzieli przez 11 ani nie uzupełnia.
-    with pytest.raises(z.ZasilekOdmowa, match="12 pełnych miesięcy"):
+    with pytest.raises(NieprawidloweDaneError, match="12 pełnych miesięcy"):
         z.podstawa_wymiaru([D("4000.00")] * 11, minimalne_wynagrodzenie=D("4806.00"), pelny_wymiar=True)
 
 
 def test_odmowa_gdy_w_miesiacu_brak_wynagrodzenia():
     # art. 38 ust. 2-3 wymagają uzupełnień, których program nie robi.
     wynagrodzenia = [D("4000.00")] * 11 + [D("0")]
-    with pytest.raises(z.ZasilekOdmowa, match="art. 38 ust. 2-3"):
+    with pytest.raises(NieprawidloweDaneError, match="art. 38 ust. 2-3"):
         z.podstawa_wymiaru(wynagrodzenia, minimalne_wynagrodzenie=D("4806.00"), pelny_wymiar=True)
 
 
@@ -83,18 +84,18 @@ def test_zaokraglenie_do_grosza_polowkowe_w_gore():
 
 @pytest.mark.parametrize("dni", [0, 32])
 def test_odmowa_liczby_dni_poza_przedzialem(dni):
-    with pytest.raises(z.ZasilekOdmowa, match="1-31"):
+    with pytest.raises(NieprawidloweDaneError, match="1-31"):
         z.kwota_zasilku_chorobowego(D("4314.50"), dni)
 
 
 def test_odmowa_zerowej_podstawy():
-    with pytest.raises(z.ZasilekOdmowa, match="dodatnia"):
+    with pytest.raises(NieprawidloweDaneError, match="dodatnia"):
         z.kwota_zasilku_chorobowego(D("0"), 3)
 
 
 def test_prog_art_61_przy_dwudziestu_ubezpieczonych_zasilek_wyplaca_zus():
     # art. 61 ust. 1 pkt 1: płatnik wypłaca przy powyżej 20; przy 20 już nie.
-    with pytest.raises(z.ZasilekOdmowa, match="Zasiłek wypłaca ZUS"):
+    with pytest.raises(NieprawidloweDaneError, match="Zasiłek wypłaca ZUS"):
         z.sprawdz_prog_platnika(20)
 
 
@@ -103,5 +104,5 @@ def test_prog_art_61_przy_dwudziestu_jeden_platnik_wyplaca():
 
 
 def test_prog_art_61_ust_2_gdy_brak_zgloszen_na_30_listopada():
-    with pytest.raises(z.ZasilekOdmowa, match="art. 61 ust. 2"):
+    with pytest.raises(NieprawidloweDaneError, match="art. 61 ust. 2"):
         z.sprawdz_prog_platnika(0)
