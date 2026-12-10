@@ -41,10 +41,12 @@ from pathlib import Path
 
 import pytest
 
+from eliczydlo.__main__ import main
 from eliczydlo.bledy import NieprawidloweDaneError, PodatkiError
 from eliczydlo.core import config as core_config
 from eliczydlo.core import db
 from eliczydlo.core.config import Konfiguracja
+from eliczydlo.klienci import polecenia
 from eliczydlo.ksiegi import dziennik as ksiegi_dziennik
 from eliczydlo.kpir import model as kpir_model
 from eliczydlo.kpir import zamkniecie as kpir_zamkniecie
@@ -843,12 +845,18 @@ def _plik_dra_v02(v02: str | None) -> bytes:
     ).encode("utf-8")
 
 
-def _zloz_dra(cfg, conn, *, v02: str | None = _V02, okres: str = "2026-12") -> int:
-    """Zapisuje plik DRA na dysk i odnotowuje złożenie wraz z ujęciem V.02. Zwraca id złożenia."""
+def _zapisz_plik_platnika(cfg, okres: str = "2026-12", v02: str = _V02) -> bytes:
+    """Zapisuje plik DRA płatnika na dysk (bez złożenia) i zwraca jego bajty."""
     sciezka = uslugi_zus.sciezka_pliku_platnika(cfg, okres)
     sciezka.parent.mkdir(parents=True, exist_ok=True)
     plik = _plik_dra_v02(v02)
     sciezka.write_bytes(plik)
+    return plik
+
+
+def _zloz_dra_wynik(cfg, conn, *, v02: str | None = _V02, okres: str = "2026-12"):
+    """Zapisuje plik DRA i odnotowuje złożenie z ujêciem V.02. Zwraca pełny wynik (id i zdanie)."""
+    plik = _zapisz_plik_platnika(cfg, okres, v02)
     return uslugi_wynagrodzenie.odnotuj_zlozenie_dra_rca(
         cfg,
         conn,
@@ -860,10 +868,17 @@ def _zloz_dra(cfg, conn, *, v02: str | None = _V02, okres: str = "2026-12") -> i
     )
 
 
+def _zloz_dra(cfg, conn, *, v02: str | None = _V02, okres: str = "2026-12") -> int:
+    """Jak `_zloz_dra_wynik`, zwraca id złożenia."""
+    return _zloz_dra_wynik(cfg, conn, v02=v02, okres=okres).zlozenie_id
+
+
 def test_jdg_v02_daje_kol10_w_miesiacu_zlozenia(jdg_z_pracownica):
     cfg, conn = jdg_z_pracownica
     _remanent_2027(conn)
-    zlozenie_id = _zloz_dra(cfg, conn)
+    wynik = _zloz_dra_wynik(cfg, conn)
+    zlozenie_id = wynik.zlozenie_id
+    assert "ujęte w KPiR, kolumna 10" in wynik.zdanie
     kpir_wpis_id, dekret_id, przyczyna, kwota, data = conn.execute(
         "SELECT kpir_wpis_id, dekret_id, przyczyna_braku, kwota, data_zdarzenia "
         "FROM wynagrodzenie_platnika_dra"
@@ -888,14 +903,109 @@ def test_jdg_zamkniety_miesiac_bez_wpisu_z_przyczyna(jdg_z_pracownica):
     _remanent_2027(conn)
     kpir_zamkniecie.zamknij_miesiac(conn, "2027-01")
     kpir_przed = _liczba(conn, "SELECT COUNT(*) FROM kpir_wpis")
-    _zloz_dra(cfg, conn)
+    wynik = _zloz_dra_wynik(cfg, conn)
     assert _liczba(conn, "SELECT COUNT(*) FROM kpir_wpis") == kpir_przed
+    assert "NIE jest ujęte w księgach" in wynik.zdanie and "2027-01 jest zamknięty" in wynik.zdanie
     kpir_wpis_id, przyczyna = conn.execute(
         "SELECT kpir_wpis_id, przyczyna_braku FROM wynagrodzenie_platnika_dra"
     ).fetchone()
     assert kpir_wpis_id is None
     assert "2027-01 jest zamknięty" in przyczyna
     assert "DRA 2026-12" in przyczyna
+
+
+def test_reczny_wpis_zus_dra_odmawia_przy_pliku_platnika(spolka):
+    """Okno, strona i `zlozenia dodaj` mają jedną regułę: ręczne „ZUS DRA” za okres z plikiem płatnika
+    to odmowa bez wpisu. Bez pliku ten sam wpis przechodzi, bo to DRA właściciela bez płatnika."""
+    cfg, conn = spolka
+    _zapisz_plik_platnika(cfg)
+    sciezka = uslugi_zus.sciezka_pliku_platnika(cfg, "2026-12")
+    wpis = dict(
+        kanal="zus_dra",
+        rodzaj="ZUS DRA",
+        zlozono=_ZLOZONO_DRA,
+        status="wyslane",
+        okres="2026-12",
+        identyfikator=None,
+        kwota=None,
+        sciezka_potwierdzenia=None,
+        uwagi=None,
+    )
+    with pytest.raises(NieprawidloweDaneError, match="zus dra-rca-kedu-zlozenie"):
+        polecenia.odnotuj_zlozenie(cfg, conn, kontekst=kontekst_testowy("ręczny wpis"), **wpis)
+    assert _liczba(conn, "SELECT COUNT(*) FROM zlozenie") == 0
+
+    sciezka.unlink()
+    polecenia.odnotuj_zlozenie(cfg, conn, kontekst=kontekst_testowy("ręczny wpis"), **wpis)
+    assert _liczba(conn, "SELECT COUNT(*) FROM zlozenie WHERE kanal = 'zus_dra' AND okres = '2026-12'") == 1
+
+
+def test_cli_zlozenia_dodaj_odmawia_zus_dra_przy_pliku_platnika(spolka, capsys):
+    cfg, conn = spolka
+    _zapisz_plik_platnika(cfg)
+    kod = main(
+        [
+            "--config",
+            str(cfg.plik_config),
+            "zlozenia",
+            "dodaj",
+            "--kanal",
+            "zus_dra",
+            "--rodzaj",
+            "ZUS DRA",
+            "--okres",
+            "2026-12",
+            "--zlozono",
+            _ZLOZONO_DRA,
+        ]
+    )
+    assert kod == 1
+    assert "zus dra-rca-kedu-zlozenie" in capsys.readouterr().err
+    assert _liczba(conn, "SELECT COUNT(*) FROM zlozenie") == 0
+
+
+def test_odnotowanie_platnika_z_innym_skrotem_nie_zostawia_wpisu(spolka):
+    """SHA-256 z wydruku musi zgadzać się z plikiem na dysku; odmowa nie zostawia ani złożenia, ani ujęcia."""
+    cfg, conn = spolka
+    _zapisz_plik_platnika(cfg)
+    with pytest.raises(NieprawidloweDaneError, match="inny SHA-256"):
+        uslugi_wynagrodzenie.odnotuj_zlozenie_dra_rca(
+            cfg,
+            conn,
+            kontekst=kontekst_testowy("złożenie DRA"),
+            okres="2026-12",
+            zlozono=_ZLOZONO_DRA,
+            identyfikator=None,
+            oczekiwany_sha256="0" * 64,
+        )
+    assert _liczba(conn, "SELECT COUNT(*) FROM zlozenie") == 0
+    assert _liczba(conn, "SELECT COUNT(*) FROM wynagrodzenie_platnika_dra") == 0
+
+
+def test_cli_zlozenie_platnika_sprawdza_sha256_i_pokazuje_ujecie(spolka, capsys):
+    """`zus dra-rca-kedu-zlozenie` ma ten sam warunek co okno: skrót z wydruku musi zgadzać się z plikiem.
+    Skrót liczy `hashlib` w teście, nie program. Zdanie o V.02 idzie z usługi, jak w oknie i na stronie."""
+    cfg, conn = spolka
+    plik = _zapisz_plik_platnika(cfg)
+    argumenty = [
+        "--config",
+        str(cfg.plik_config),
+        "zus",
+        "dra-rca-kedu-zlozenie",
+        "--okres",
+        "2026-12",
+        "--zlozono",
+        _ZLOZONO_DRA,
+    ]
+    assert main([*argumenty, "--sha256", "0" * 64]) == 1
+    assert "inny SHA-256" in capsys.readouterr().err
+    assert _liczba(conn, "SELECT COUNT(*) FROM zlozenie") == 0
+
+    assert main([*argumenty, "--sha256", hashlib.sha256(plik).hexdigest()]) == 0
+    wyjscie = capsys.readouterr().out
+    assert "Odnotowano złożenie ZUS DRA płatnika za 2026-12" in wyjscie
+    assert "ujęte w księgach (dekret #" in wyjscie
+    assert _liczba(conn, "SELECT COUNT(*) FROM wynagrodzenie_platnika_dra") == 1
 
 
 def test_spolka_v02_dekret_wn225_ma760_kwota_z_pliku(spolka):

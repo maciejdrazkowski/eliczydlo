@@ -44,6 +44,7 @@ from eliczydlo.gui.powloka import zastosuj_wyglad_tabeli
 from eliczydlo.gui.watek_bazy import WatekBazy
 from eliczydlo.uslugi.place import WpisNieobecnosci, WynikWplatyPlatnika
 from eliczydlo.uslugi.przelew_qr import KodPrzelewu
+from eliczydlo.uslugi.wynagrodzenie_platnika import WynikZlozeniaDra
 from eliczydlo.uslugi.zus import PlikDraRcaKedu, WymogDraRca
 
 _POL_WYMOG = "dra_rca_wymog"
@@ -546,9 +547,8 @@ class PanelDraRcaPlatnika(QGroupBox):
             self._wydruk.setPlainText(polecenia.wydruk_kontrolny_dra_rca_kedu(wynik))
             self._pokaz_wynik(True)
         elif pole == _POL_ODNOTUJ:
-            self._wynik_odnotowania.setText(
-                f"Odnotowano złożenie ZUS DRA za {self._okres_pliku} (wpis #{wynik} w rejestrze złożeń)."
-            )
+            assert isinstance(wynik, WynikZlozeniaDra)
+            self._wynik_odnotowania.setText(wynik.zdanie)
         elif pole == _POL_WPLATA:
             assert isinstance(wynik, WynikWplatyPlatnika)
             self._przycisk_wplaty.setEnabled(True)

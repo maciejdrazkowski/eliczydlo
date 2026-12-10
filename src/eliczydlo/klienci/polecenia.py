@@ -4566,6 +4566,7 @@ def odnotuj_zlozenie(
     wpis z okna powstaje dlatego, że człowiek złożył dokument w cudzym
     portalu. Wartość `'program'` należy do torów, które program wysyła
     sam, i nie wolno jej wyklikać."""
+    uslugi_zus.sprawdz_reczne_zlozenie(cfg, kanal=kanal, rodzaj=rodzaj, okres=okres)
     return uslugi_zlozenia.odnotuj(
         conn,
         kontekst=kontekst,
@@ -6356,7 +6357,7 @@ def odnotuj_zlozenie_dra_rca_kedu(
     zlozono: str,
     identyfikator: str | None,
     oczekiwany_sha256: str,
-) -> int:
+) -> uslugi_wynagrodzenie.WynikZlozeniaDra:
     """Wpis w rejestrze złożeń za `okres` dla pliku DRA płatnika zaimportowanego do
     ePłatnika. Ten sam kanał i rodzaj co owner DRA (`ZUS DRA`), więc terminarz widzi
     złożenie. Program liczy SHA-256 z pliku na dysku; inny plik to odmowa bez wpisu."""

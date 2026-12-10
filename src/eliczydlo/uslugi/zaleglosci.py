@@ -196,6 +196,26 @@ def _wplacono(conn: sqlite3.Connection, rodzaj: str, okres: str) -> Decimal:
     )
 
 
+#: Polecenie pod pozycją „ZUS DRA / złożenie” za DRA właściciela bez płatnika.
+_POLECENIE_ZLOZENIA_WLASCICIELA = (
+    "python -m eliczydlo zlozenia dodaj --kanal zus_dra --rodzaj 'ZUS DRA' --okres {okres} "
+    "--zlozono <data z potwierdzenia>"
+)
+#: Polecenie za miesiąc, w którym kartoteka ma kogo zgłosić: tylko ono sprawdza SHA-256 i ujmuje V.02.
+_POLECENIE_ZLOZENIA_PLATNIKA = (
+    "python -m eliczydlo zus dra-rca-kedu-zlozenie --okres {okres} --zlozono <data z potwierdzenia> "
+    "--sha256 <SHA-256 z wydruku zus dra-rca-kedu>"
+)
+
+
+def _polecenie_zlozenia_dra(conn: sqlite3.Connection, okres: str) -> str:
+    """Płatnik składek za `okres` składa DRA przez `zus dra-rca-kedu-zlozenie`, bo zlozenia dodaj
+    odmawia przy pliku płatnika (`uslugi.zus.sprawdz_reczne_zlozenie`). Reszta to DRA właściciela."""
+    if place_kartoteka.czy_platnik_skladek(conn, okres):
+        return _POLECENIE_ZLOZENIA_PLATNIKA.format(okres=okres)
+    return _POLECENIE_ZLOZENIA_WLASCICIELA.format(okres=okres)
+
+
 def _pozycja(
     obowiazek: str,
     czego_brak: str,
@@ -309,9 +329,7 @@ def zaleglosci(
                         okres,
                         termin,
                         dzisiaj,
-                        "python -m eliczydlo zlozenia dodaj --kanal zus_dra "
-                        f"--rodzaj 'ZUS DRA' --okres {okres} "
-                        "--zlozono <data z potwierdzenia>",
+                        _polecenie_zlozenia_dra(conn, okres),
                     )
                 )
             try:
@@ -471,9 +489,7 @@ def zaleglosci(
                     okres,
                     termin,
                     dzisiaj,
-                    "python -m eliczydlo zlozenia dodaj --kanal zus_dra "
-                    f"--rodzaj 'ZUS DRA' --okres {okres} "
-                    "--zlozono <data z potwierdzenia>",
+                    _polecenie_zlozenia_dra(conn, okres),
                 )
             )
 

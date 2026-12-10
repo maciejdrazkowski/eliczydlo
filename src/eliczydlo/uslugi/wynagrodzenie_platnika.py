@@ -19,6 +19,7 @@ odnotowanie tej samej DRA nie księguje po raz drugi; inna kwota niż w księdze
 from __future__ import annotations
 
 import sqlite3
+from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal
 
@@ -40,6 +41,17 @@ from eliczydlo.uslugi.wejscie import operacja
 
 SCHEMAT_DEKRETU = "wynagrodzenie_platnika"
 _NAZWA_BLOKU_DRA = "ZUSDRA"
+
+
+@dataclass(frozen=True)
+class WynikZlozeniaDra:
+    """Wynik `odnotuj_zlozenie_dra_rca`: id złożenia i zdanie o V.02, takie samo w konsoli, oknie i na stronie.
+
+    Zdanie mówi, gdzie wynagrodzenie trafiło (KPiR, dekret) albo dlaczego nie trafiło (zamknięty
+    miesiąc, zero w pliku)."""
+
+    zlozenie_id: int
+    zdanie: str
 
 
 def wynagrodzenie_z_pliku_dra(plik: bytes) -> Decimal:
@@ -150,6 +162,29 @@ def ujmij_po_zlozeniu_dra(
     return wiersz_id
 
 
+def _zdanie_ujecia(conn: sqlite3.Connection, okres: str) -> str:
+    """Co z V.02 za `okres` zrobiono: ujęte w KPiR albo dekretem, nieujęte z przyczyną.
+
+    Czyta wiersz `wynagrodzenie_platnika_dra`, a nie wynik `ujmij_po_zlozeniu_dra`, bo ten zwraca
+    tylko id: przyczyna zamkniętego miesiąca zostaje w bazie i stąd trafia do zdania."""
+    wiersz = conn.execute(
+        "SELECT kwota, kpir_wpis_id, dekret_id, przyczyna_braku FROM wynagrodzenie_platnika_dra "
+        "WHERE okres = ?",
+        (okres,),
+    ).fetchone()
+    if wiersz is None:
+        return "Wynagrodzenie płatnika (V.02) w złożonym pliku wynosi 0 zł: nie ma czego ująć."
+    kwota, kpir_wpis_id, dekret_id, przyczyna = wiersz
+    if przyczyna is not None:
+        return f"Wynagrodzenie płatnika {Decimal(kwota):.2f} zł NIE jest ujęte w księgach: {przyczyna}."
+    if kpir_wpis_id is not None:
+        return (
+            f"Wynagrodzenie płatnika {Decimal(kwota):.2f} zł ujęte w KPiR, kolumna 10 "
+            f"(wpis #{kpir_wpis_id})."
+        )
+    return f"Wynagrodzenie płatnika {Decimal(kwota):.2f} zł ujęte w księgach (dekret #{dekret_id})."
+
+
 def odnotuj_zlozenie_dra_rca(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,
@@ -158,14 +193,14 @@ def odnotuj_zlozenie_dra_rca(
     okres: str,
     zlozono: str,
     identyfikator: str | None,
-    oczekiwany_sha256: str | None = None,
-) -> int:
+    oczekiwany_sha256: str,
+) -> WynikZlozeniaDra:
     """Odnotowanie złożenia DRA płatnika z osobami zgłoszonymi i ujęcie V.02 w jednej transakcji.
 
     Ujęcie czyta ten sam plik, którego SHA-256 sprawdziło złożenie, więc księguje się to, co
     poszło do ZUS. Odmowa ujęcia cofa też złożenie: nie zostaje wpis w rejestrze bez księgowania,
-    a wołający poprawia dane i odnotowuje ponownie. `oczekiwany_sha256=None` (wiersz poleceń, bez
-    skrótu z wydruku) pomija tylko porównanie skrótu, jak w `uslugi.zlozenia.odnotuj`. Zwraca id złożenia."""
+    a wołający poprawia dane i odnotowuje ponownie. `oczekiwany_sha256` to skrót z wydruku `zus dra-rca-kedu`:
+    konsola, okno i strona mają ten sam warunek, jak w `uslugi.zlozenia.odnotuj`. Zwraca `WynikZlozeniaDra`."""
     sciezka = uslugi_zus.sciezka_pliku_platnika(cfg, okres)
     with transakcja(conn):
         zlozenie_id = uslugi_zlozenia.odnotuj(
@@ -190,4 +225,10 @@ def odnotuj_zlozenie_dra_rca(
             zlozono=date.fromisoformat(zlozono),
             plik_dra=sciezka.read_bytes(),
         )
-    return zlozenie_id
+    return WynikZlozeniaDra(
+        zlozenie_id=zlozenie_id,
+        zdanie=(
+            f"Odnotowano złożenie ZUS DRA płatnika za {okres} (wpis #{zlozenie_id} w rejestrze złożeń). "
+            + _zdanie_ujecia(conn, okres)
+        ),
+    )
