@@ -262,34 +262,39 @@ def test_nazwa_skrocona_ponad_31_znakow_odmowa(tmp_path):
 
 
 @pytest.mark.parametrize(
-    "zasilek_do, umowa_do, odmowa",
+    "umowa_od, zasilek_od, zasilek_do, umowa_do, odmowa",
     [
         # Zasiłek przez cały miesiąc: Jan nie ma pozycji na liście i wchodzi tylko do RSA.
-        ("2026-11-30", None, False),
+        ("2026-01-01", "2026-11-01", "2026-11-30", None, False),
         # Zasiłek do 15.11, a 16.–30.11 bez pozycji i bez zasiłku: luka, DRA odmawia.
-        ("2026-11-15", None, True),
+        ("2026-01-01", "2026-11-01", "2026-11-15", None, True),
         # Umowa kończy się 20.11; zasiłek do 20.11 pokrywa cały jej czas w listopadzie.
-        ("2026-11-20", "2026-11-20", False),
+        ("2026-01-01", "2026-11-01", "2026-11-20", "2026-11-20", False),
         # Umowa do 20.11, zasiłek do 19.11: 20.11 to luka mimo końca umowy.
-        ("2026-11-19", "2026-11-20", True),
+        ("2026-01-01", "2026-11-01", "2026-11-19", "2026-11-20", True),
+        # Umowa od 16.11 (zatrudnienie w połowie miesiąca): zasiłek od 16.11 do 30.11 pokrywa cały jej czas.
+        ("2026-11-16", "2026-11-16", "2026-11-30", None, False),
+        # Ta sama umowa od 16.11, zasiłek tylko do 29.11: 30.11 to luka.
+        ("2026-11-16", "2026-11-16", "2026-11-29", None, True),
     ],
 )
 def test_pracownik_caly_aktywny_czas_na_zasilku_wchodzi_tylko_do_rsa(
-    tmp_path, conn, kontekst, zasilek_do, umowa_do, odmowa
+    tmp_path, conn, kontekst, umowa_od, zasilek_od, zasilek_do, umowa_do, odmowa
 ):
     # Stawki i sumy jak w `test_powolanie_bez_wynagrodzenia_przepuszczone_bez_pozycji`: Anna
     # (6000 zł, E2a) sama na liście, więc IV.37 = 1898,40, VI.07 = 465,97, VII.03 = 147 + 6,
     # IX.02 = 2517,37. Jan (umowa o pracę, kod 01 10 00, zasiłek ZUS 313 od 1.11.2026) nie
-    # wchodzi do tych sum, bo nie ma wynagrodzenia z listy. Art. 61 ust. 2 nie grozi: od 1.01.2026
-    # są dwie osoby z chorobowym, a na 30.11.2025 nikogo nie było.
+    # wchodzi do tych sum, bo nie ma wynagrodzenia z listy. Art. 61 ust. 2: na 30.11.2025 nikogo nie
+    # było, a w pierwszym miesiącu zgłoszenia (2026-01) są co najwyżej dwie osoby, więc ≤ 20 i ZUS wypłaca.
     cfg = _cfg(tmp_path)
     _anna_zatwierdzona(cfg, conn, kontekst)
     pesel_jana = _pesel_nr(1)
     jan = _osoba(
-        cfg, conn, kontekst, 1, imie="Jan", nazwisko="Zasilkowy", obowiazuje_do_tekst=umowa_do
+        cfg, conn, kontekst, 1, imie="Jan", nazwisko="Zasilkowy",
+        obowiazuje_od_tekst=umowa_od, obowiazuje_do_tekst=umowa_do,
     )
     uslugi_place.dodaj_nieobecnosc_zus_rsa(
-        cfg, conn, kontekst=kontekst, **_zasilek(jan, okres_od_tekst="2026-11-01", okres_do_tekst=zasilek_do)
+        cfg, conn, kontekst=kontekst, **_zasilek(jan, okres_od_tekst=zasilek_od, okres_do_tekst=zasilek_do)
     )
 
     if odmowa:
@@ -317,7 +322,7 @@ def test_pracownik_caly_aktywny_czas_na_zasilku_wchodzi_tylko_do_rsa(
     assert _pole(blok, "k:A/k:p4") == pesel_jana
     assert _pole(blok, "k:B/k:p1/k:p1") == "0110"
     assert _pole(blok, "k:B/k:p2") == "313"
-    assert _pole(blok, "k:B/k:p3") == "2026-11-01"
+    assert _pole(blok, "k:B/k:p3") == zasilek_od
     assert _pole(blok, "k:B/k:p4") == zasilek_do
 
 
