@@ -30,6 +30,7 @@ VI.07 898,51, VII.03 291,47, IX.02 4876,67 = 2359,30 (właściciel) + 2517,37 (A
 from __future__ import annotations
 
 import hashlib
+import json
 import sqlite3
 from datetime import date
 from decimal import Decimal
@@ -585,15 +586,52 @@ def _zasilek(umowa_id: int, **zmiany) -> dict:
         "kod_swiadczenia": "313",
         "okres_od_tekst": "2026-11-02",
         "okres_do_tekst": "2026-11-04",
-        "zgloszonych_do_chorobowego_tekst": "12",
     }
     dane.update(zmiany)
     return dane
 
 
+def _pesel_nr(nr: int) -> str:
+    # Osoba urodzona 1 stycznia 1980 (800101): numer w pozycjach 7-9, cyfra płci w 10.,
+    # suma kontrolna z wag 1,3,7,9,1,3,7,9,1,3 (ta sama reguła co PESEL_PRACOWNIK).
+    cyfry = [int(c) for c in f"800101{nr:03d}0"]
+    wagi = (1, 3, 7, 9, 1, 3, 7, 9, 1, 3)
+    kontrolna = (10 - sum(c * w for c, w in zip(cyfry, wagi)) % 10) % 10
+    return "".join(str(c) for c in cyfry) + str(kontrolna)
+
+
+def _osoba(cfg, conn, kontekst, nr: int, **kw) -> int:
+    return _umowa(
+        cfg,
+        conn,
+        kontekst,
+        **{"imie": "Osoba", "nazwisko": f"Nr{nr}", "pesel": _pesel_nr(nr), **kw},
+    )
+
+
+def _zatrudnij(cfg, conn, kontekst, *, ile: int, od: str = "2025-01-01") -> list[int]:
+    """`ile` osób z umową o pracę od `od`, bez końca; zwraca id umów w kolejności numerów.
+    Woła się raz na test, bo stopa wypadkowa jest zapisywana raz."""
+    _stopa(cfg, conn, kontekst)
+    return [_osoba(cfg, conn, kontekst, nr, obowiazuje_od_tekst=od) for nr in range(1, ile + 1)]
+
+
+def _dziennik_zasilku(conn) -> dict:
+    (dane,) = conn.execute(
+        "SELECT dane_po FROM dziennik_zdarzen WHERE operacja = 'nieobecnosc_zus_rsa_dodana'"
+    ).fetchone()
+    return json.loads(dane)
+
+
+def _liczba_zasilkow(conn) -> int:
+    return conn.execute("SELECT COUNT(*) FROM nieobecnosc_zus_rsa").fetchone()[0]
+
+
 def test_zasilek_zus_313_w_zusrsa_bez_dni_i_kwoty(tmp_path, conn, kontekst):
-    # Płatnik z 12 zgłoszonymi do chorobowego (art. 61 ust. 1 pkt 2 lit. a ustawy zasiłkowej:
-    # do 20 wypłaca ZUS). Zasiłek za listopad 2026-11-02..04 idzie w ZUSRSA kodem 313 i okresem.
+    # Jedna osoba (Anna) od 1 stycznia 2026. Na 30 listopada 2025 nikogo nie zgłoszono, więc liczy
+    # się pierwszy miesiąc zgłoszenia, styczeń 2026, z jedną osobą (art. 61 ust. 2 zdanie drugie).
+    # 1 nie przekracza 20, więc ZUS wypłaca. Zasiłek za listopad 2026-11-02..04 idzie w ZUSRSA
+    # kodem 313 i okresem.
     # III.B p5 (dni) i p6 (kwota) są opcjonalne w XSD (kedu_5_7.xsd, t_DDORSA_B), więc
     # ich nie ma w bloku. Plik DRA za grudzień (okres wypłaty) niesie listopadową listę.
     cfg = _cfg(tmp_path)
@@ -619,8 +657,6 @@ def test_zasilek_zus_313_w_zusrsa_bez_dni_i_kwoty(tmp_path, conn, kontekst):
 @pytest.mark.parametrize(
     "zmiany, wzorzec",
     [
-        ({"zgloszonych_do_chorobowego_tekst": "21"}, "wypłaca zasiłek"),
-        ({"zgloszonych_do_chorobowego_tekst": "0"}, "art. 61 ust. 2"),
         ({"kod_swiadczenia": "314"}, "314"),
         ({"kod_swiadczenia": "311"}, "nie jest obsługiwany"),
         ({"okres_do_tekst": "2026-12-01"}, "wychodzi poza miesiąc"),
@@ -644,3 +680,82 @@ def test_zasilek_zus_nakladajacy_sie_okres_odmawia(tmp_path, conn, kontekst):
             cfg, conn, kontekst=kontekst, **_zasilek(umowa_id, okres_od_tekst="2026-11-04")
         )
     assert conn.execute("SELECT COUNT(*) FROM nieobecnosc_zus_rsa").fetchone()[0] == 1
+
+
+def test_art_61_ust_2_dwadziescia_osob_na_30_listopada_zus_wyplaca(tmp_path, conn, kontekst):
+    # Stan na 30.11.2025 (zasiłek za 2026 rok): 20 osób z umową o pracę i chorobowym. 20 nie
+    # przekracza progu „powyżej 20” (art. 61 ust. 1 pkt 1), więc wpis przechodzi z liczbą 20.
+    cfg = _cfg(tmp_path)
+    umowy = _zatrudnij(cfg, conn, kontekst, ile=20)
+    uslugi_place.dodaj_nieobecnosc_zus_rsa(cfg, conn, kontekst=kontekst, **_zasilek(umowy[0]))
+    zapis = _dziennik_zasilku(conn)
+    assert zapis["zgloszonych_do_chorobowego"] == 20
+    assert zapis["podstawa_liczby"] == "stan na 2025-11-30"
+    assert _liczba_zasilkow(conn) == 1
+
+
+def test_art_61_ust_2_dwadziescia_jeden_osob_na_30_listopada_platnik_wyplaca(tmp_path, conn, kontekst):
+    # 21 osób na 30.11.2025 przekracza 20, więc zasiłek wypłaca płatnik. Program odmawia (DRA bez pola).
+    cfg = _cfg(tmp_path)
+    umowy = _zatrudnij(cfg, conn, kontekst, ile=21)
+    with pytest.raises(NieprawidloweDaneError, match="stan na 2025-11-30.*wypłaca zasiłek"):
+        uslugi_place.dodaj_nieobecnosc_zus_rsa(cfg, conn, kontekst=kontekst, **_zasilek(umowy[0]))
+    assert _liczba_zasilkow(conn) == 0
+
+
+def test_umowa_zakonczona_przed_30_listopada_sie_nie_liczy(tmp_path, conn, kontekst):
+    # 20 osób aktywnych 30.11.2025 i jedna, której umowa kończy się 29.11.2025. Na dzień stanu
+    # jest 20, nie 21: zakończona umowa nie obejmuje 30.11.
+    cfg = _cfg(tmp_path)
+    umowy = _zatrudnij(cfg, conn, kontekst, ile=20)
+    _osoba(cfg, conn, kontekst, 21, obowiazuje_od_tekst="2025-01-01", obowiazuje_do_tekst="2025-11-29")
+    uslugi_place.dodaj_nieobecnosc_zus_rsa(cfg, conn, kontekst=kontekst, **_zasilek(umowy[0]))
+    assert _dziennik_zasilku(conn)["zgloszonych_do_chorobowego"] == 20
+
+
+@pytest.mark.parametrize("dobrowolne, wpis_przechodzi", [(False, True), (True, False)])
+def test_zlecenie_liczy_sie_tylko_z_dobrowolnym_chorobowym(tmp_path, conn, kontekst, dobrowolne, wpis_przechodzi):
+    # 20 pracowników plus zleceniobiorca. Bez dobrowolnego chorobowego zlecenie nie wchodzi do
+    # liczby: 20, zasiłek przechodzi. Z dobrowolnym chorobowym liczba to 21: odmowa.
+    cfg = _cfg(tmp_path)
+    umowy = _zatrudnij(cfg, conn, kontekst, ile=20)
+    _osoba(
+        cfg,
+        conn,
+        kontekst,
+        21,
+        rodzaj="umowa_zlecenia",
+        kod_tytulu="041100",
+        kup="procent20",
+        obowiazuje_od_tekst="2025-01-01",
+        dobrowolne_chorobowe=dobrowolne,
+    )
+    if wpis_przechodzi:
+        uslugi_place.dodaj_nieobecnosc_zus_rsa(cfg, conn, kontekst=kontekst, **_zasilek(umowy[0]))
+        assert _dziennik_zasilku(conn)["zgloszonych_do_chorobowego"] == 20
+    else:
+        with pytest.raises(NieprawidloweDaneError, match="wypłaca zasiłek"):
+            uslugi_place.dodaj_nieobecnosc_zus_rsa(cfg, conn, kontekst=kontekst, **_zasilek(umowy[0]))
+        assert _liczba_zasilkow(conn) == 0
+
+
+def test_art_61_ust_2_zdanie_drugie_gdy_na_30_listopada_nikogo_pierwszy_miesiac_zgloszenia(
+    tmp_path, conn, kontekst
+):
+    # Na 30.11.2025 nikogo, bo 21 osób zaczyna umowy 1.12.2025. Liczy się pierwszy miesiąc
+    # zgłoszenia, grudzień 2025, z 21 osobami: zasiłek wypłaca płatnik (art. 61 ust. 2 zdanie drugie).
+    cfg = _cfg(tmp_path)
+    umowy = _zatrudnij(cfg, conn, kontekst, ile=21, od="2025-12-01")
+    with pytest.raises(NieprawidloweDaneError, match="pierwszy miesiąc zgłoszenia 2025-12"):
+        uslugi_place.dodaj_nieobecnosc_zus_rsa(cfg, conn, kontekst=kontekst, **_zasilek(umowy[0]))
+    assert _liczba_zasilkow(conn) == 0
+
+
+def test_art_61_ust_2_zdanie_drugie_dwadziescia_osob_zus_wyplaca(tmp_path, conn, kontekst):
+    # To samo co wyżej z 20 osobami od 1.12.2025: liczba z grudnia to 20, więc ZUS wypłaca.
+    cfg = _cfg(tmp_path)
+    umowy = _zatrudnij(cfg, conn, kontekst, ile=20, od="2025-12-01")
+    uslugi_place.dodaj_nieobecnosc_zus_rsa(cfg, conn, kontekst=kontekst, **_zasilek(umowy[0]))
+    zapis = _dziennik_zasilku(conn)
+    assert zapis["zgloszonych_do_chorobowego"] == 20
+    assert zapis["podstawa_liczby"] == "pierwszy miesiąc zgłoszenia 2025-12"

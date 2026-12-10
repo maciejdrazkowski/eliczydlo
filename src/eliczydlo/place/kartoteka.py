@@ -329,6 +329,32 @@ def pobierz_umowe(conn: sqlite3.Connection, umowa_id: int) -> UmowaPlacowa | Non
     return None if w is None else _z_wiersza(conn, w)
 
 
+def liczba_zgloszonych_do_chorobowego(conn: sqlite3.Connection, od: date, do: date) -> int:
+    """Osoby, których umowa z chorobową składką (obowiązkową albo dobrowolną) obejmuje
+    choć jeden dzień z `[od, do]`. Liczą się osoby, nie umowy: art. 61 ust. 2 ustawy
+    zasiłkowej liczy ubezpieczonych, więc człowiek z dwiema umowami to jeden.
+    Osoba na tytule właściciela (art. 61 ust. 1 pkt 2 lit. b) nie ma tu umowy i się nie liczy."""
+    wynik = conn.execute(
+        "SELECT COUNT(DISTINCT u.ubezpieczony_id) FROM umowa_placowa AS u "
+        "JOIN zakres_skladek_umowy AS z ON z.umowa_placowa_id = u.id AND z.skladka = 'chorobowe' "
+        "WHERE u.obowiazuje_od <= ? AND COALESCE(u.obowiazuje_do, ?) >= ?",
+        (do.isoformat(), _KONIEC_SWIATA, od.isoformat()),
+    ).fetchone()
+    return int(wynik[0])
+
+
+def pierwszy_poczatek_chorobowego_po(conn: sqlite3.Connection, dzien: date) -> date | None:
+    """Najwcześniejszy początek umowy z chorobową składką, który wypada po `dzien`,
+    albo `None`, gdy takiej umowy nie ma."""
+    wynik = conn.execute(
+        "SELECT MIN(u.obowiazuje_od) FROM umowa_placowa AS u "
+        "JOIN zakres_skladek_umowy AS z ON z.umowa_placowa_id = u.id AND z.skladka = 'chorobowe' "
+        "WHERE u.obowiazuje_od > ?",
+        (dzien.isoformat(),),
+    ).fetchone()
+    return None if wynik[0] is None else date.fromisoformat(wynik[0])
+
+
 def lista_umow(conn: sqlite3.Connection) -> list[UmowaPlacowa]:
     wiersze = conn.execute(_SQL_UMOWY + _SQL_KOLEJNOSC_UMOW.strip()).fetchall()
     return [_z_wiersza(conn, w) for w in wiersze]
