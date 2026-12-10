@@ -50,6 +50,7 @@ from eliczydlo.jpk.dane import BRAK_KOREKT, KorektyZakupu
 from eliczydlo.podatki import momenty as podatki_momenty
 from eliczydlo.podatki import profil as podatki_profil
 from eliczydlo.podatki import rejestr_regul
+from eliczydlo.podatki import status_vat as podatki_status_vat
 from eliczydlo.uslugi.wejscie import operacja
 
 if TYPE_CHECKING:
@@ -412,7 +413,7 @@ def _pierwsze_przekroczenie(wiersze: tuple[_Wiersz, ...], limit: Decimal) -> Prz
     return None
 
 
-def _poczatek_czynnosci(profile: tuple[podatki_profil.ProfilPodatkowy, ...], indeks: int) -> date:
+def _poczatek_czynnosci(profile: tuple[podatki_status_vat.OkresVat, ...], indeks: int) -> date:
     """Początek nieprzerwanego ciągu profili „czynny" kończącego się na profilu
     `indeks`. Dwa sąsiednie profile „czynny" to jeden okres VAT, więc zmiana
     danych w połowie okresu nie przesuwa początku VAT."""
@@ -433,7 +434,7 @@ def _poczatek_czynnosci(profile: tuple[podatki_profil.ProfilPodatkowy, ...], ind
 
 def _ocena_w_roku(
     cfg: Konfiguracja,
-    profile: tuple[podatki_profil.ProfilPodatkowy, ...],
+    profile: tuple[podatki_status_vat.OkresVat, ...],
     rok: int,
     przekroczenie: Przekroczenie,
 ) -> UtrataWRoku | NieustalonaUtrata | None:
@@ -500,8 +501,8 @@ def _rok(cfg: Konfiguracja, conn: sqlite3.Connection, rok: int) -> _Rok:
     )
 
 
-def _profile_rosnaco(conn: sqlite3.Connection) -> tuple[podatki_profil.ProfilPodatkowy, ...]:
-    return tuple(sorted(podatki_profil.lista(conn), key=lambda p: p.obowiazuje_od))
+def _profile_rosnaco(conn: sqlite3.Connection) -> tuple[podatki_status_vat.OkresVat, ...]:
+    return tuple(sorted(podatki_status_vat.okresy(conn), key=lambda p: p.obowiazuje_od))
 
 
 def _limit_roku_poprzedniego(cfg: Konfiguracja, rok: int) -> Decimal:
@@ -607,13 +608,10 @@ def _status_po_utracie_z_roku_poprzedniego(
     obowiązuje, a w pozostałych przypadkach `utrata` (zwolnienia nie ma, a VAT-R
     nie była zgłoszona przed dniem utraty, art. 96 ust. 5 pkt 2). Brak profilu
     obejmującego `dzien` to `nieustalony`: program nie wie, czym firma była."""
-    try:
-        profil = podatki_profil.obowiazujacy(conn, dzien)
-    except PodatkiError as blad:
-        if blad.kod != "podatki.brak_profilu":
-            raise
+    okres = podatki_status_vat.na_dzien(conn, dzien)
+    if okres is None:
         return "nieustalony"
-    if profil.status_vat == "czynny":
+    if okres.status_vat == "czynny":
         return "czynny"
     return "utrata"
 
@@ -634,11 +632,9 @@ def _deklarowany(cfg: Konfiguracja, conn: sqlite3.Connection, dzien: date) -> st
     """Status z profilu obejmującego `dzien`. Bez profilu: `niezarejestrowany`
     z konfiguracji (brak VAT-R jest tu pewny), a `czynny` z konfiguracji bez
     daty to `None`, bo nie wiadomo, od kiedy."""
-    try:
-        return podatki_profil.obowiazujacy(conn, dzien).status_vat
-    except PodatkiError as blad:
-        if blad.kod != "podatki.brak_profilu":
-            raise
+    okres = podatki_status_vat.na_dzien(conn, dzien)
+    if okres is not None:
+        return okres.status_vat
     if cfg.status_vat == "niezarejestrowany":
         return "niezarejestrowany"
     return None

@@ -1,0 +1,185 @@
+"""Kartoteka statusu VAT spółki (migracja 0093) i jeden odczyt statusu dla obu form.
+
+Daty i statusy są wpisane ręcznie, bez liczenia w kodzie testowanym. Spółka z
+configiem `status_vat = "niezarejestrowany"` dostaje kartotekę `czynny` od
+1 marca 2027 r. Przed tą datą obowiązuje config, po niej kartoteka.
+"""
+
+from __future__ import annotations
+
+import sqlite3
+from datetime import date
+from pathlib import Path
+
+import pytest
+
+from eliczydlo.bledy import KonfiguracjaError, NieprawidloweDaneError, PodatkiError
+from eliczydlo.core import config as core_config
+from eliczydlo.core import db
+from eliczydlo.podatki import profil as podatki_profil
+from eliczydlo.podatki import status_vat as podatki_status_vat
+from eliczydlo.uslugi import inicjacja
+from eliczydlo.uslugi import vat_spolki as uslugi_vat_spolki
+from tests.conftest import NIP_TESTOWY, kontekst_testowy, oznacz_podmiot
+
+_START = date(2027, 1, 1)
+
+
+@pytest.fixture
+def conn(tmp_path: Path):
+    polaczenie = db.polacz(tmp_path / "test.db")
+    db.migruj(polaczenie)
+    oznacz_podmiot(polaczenie)
+    yield polaczenie
+    polaczenie.close()
+
+
+def _zaloz(tmp_path: Path, nazwa_katalogu: str, forma_prawna: str):
+    wynik = inicjacja.zaloz_podmiot(
+        tmp_path / nazwa_katalogu,
+        kontekst=kontekst_testowy("kartoteka statusu VAT: założenie"),
+        nip=NIP_TESTOWY,
+        nazwa="Testowa",
+        data_rozpoczecia=_START,
+        forma_prawna=forma_prawna,
+    )
+    cfg = core_config.wczytaj(sciezka_config=wynik.plik_config)
+    polaczenie = db.polacz(wynik.sciezka_bazy)
+    return cfg, polaczenie
+
+
+@pytest.fixture
+def spolka(tmp_path: Path):
+    cfg, polaczenie = _zaloz(tmp_path, "spolka", "sp_zoo")
+    yield cfg, polaczenie
+    polaczenie.close()
+
+
+@pytest.fixture
+def jdg(tmp_path: Path):
+    cfg, polaczenie = _zaloz(tmp_path, "jdg", "jdg")
+    yield cfg, polaczenie
+    polaczenie.close()
+
+
+def _ile(conn: sqlite3.Connection, tabela: str) -> int:
+    return int(conn.execute(f"SELECT COUNT(*) FROM {tabela}").fetchone()[0])  # noqa: S608
+
+
+def test_ustal_domyka_poprzednia_i_otwiera_nowa(conn):
+    podatki_status_vat.ustal_spolki(
+        conn, obowiazuje_od=date(2027, 1, 1), status_vat="niezarejestrowany", podstawa="założenie spółki"
+    )
+    podatki_status_vat.ustal_spolki(
+        conn, obowiazuje_od=date(2027, 7, 1), status_vat="czynny", podstawa="VAT-R przyjęty 20.06.2027"
+    )
+
+    okresy = podatki_status_vat.kartoteka_spolki(conn)
+
+    assert [(o.obowiazuje_od, o.obowiazuje_do, o.status_vat) for o in okresy] == [
+        (date(2027, 1, 1), date(2027, 6, 30), "niezarejestrowany"),
+        (date(2027, 7, 1), None, "czynny"),
+    ]
+
+
+def test_na_dzien_zwraca_okres_obejmujacy_dzien(conn):
+    podatki_status_vat.ustal_spolki(
+        conn, obowiazuje_od=date(2027, 1, 1), status_vat="niezarejestrowany", podstawa="założenie"
+    )
+    podatki_status_vat.ustal_spolki(
+        conn, obowiazuje_od=date(2027, 7, 1), status_vat="czynny", podstawa="VAT-R"
+    )
+
+    assert podatki_status_vat.na_dzien(conn, date(2026, 12, 31)) is None
+    assert podatki_status_vat.na_dzien(conn, date(2027, 6, 30)).status_vat == "niezarejestrowany"
+    assert podatki_status_vat.na_dzien(conn, date(2027, 7, 1)).status_vat == "czynny"
+
+
+def test_nowy_okres_nie_moze_zaczac_sie_przed_otwartym(conn):
+    podatki_status_vat.ustal_spolki(
+        conn, obowiazuje_od=date(2027, 1, 1), status_vat="niezarejestrowany", podstawa="założenie"
+    )
+
+    with pytest.raises(NieprawidloweDaneError, match="nie wcześniej"):
+        podatki_status_vat.ustal_spolki(
+            conn, obowiazuje_od=date(2027, 1, 1), status_vat="czynny", podstawa="VAT-R"
+        )
+
+    assert _ile(conn, "profil_vat_spolki") == 1
+
+
+@pytest.mark.parametrize(
+    ("status", "podstawa"),
+    [
+        ("zwolniony_113", "zwolnienie z art. 113"),
+        ("zwolniony", "   "),
+    ],
+    ids=["status_spoza_zbioru", "pusta_podstawa"],
+)
+def test_odmawia_zlego_statusu_i_pustej_podstawy(conn, status, podstawa):
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        podatki_status_vat.ustal_spolki(
+            conn, obowiazuje_od=date(2027, 1, 1), status_vat=status, podstawa=podstawa
+        )
+
+    assert blad.value.kod == "podatki.status_vat_spolki"
+    assert _ile(conn, "profil_vat_spolki") == 0
+
+
+def test_obie_kartoteki_naraz_odmawiaja_odczytu(conn):
+    podatki_profil.zapisz(
+        conn,
+        obowiazuje_od=date(2027, 1, 1),
+        forma_opodatkowania="liniowy",
+        status_vat="czynny",
+        czestotliwosc_jpk="miesieczna",
+        kod_urzedu_skarbowego="2213",
+        nazwa_urzedu="Urząd Skarbowy",
+        adres_urzedu="ul. Testowa 1",
+    )
+    podatki_status_vat.ustal_spolki(
+        conn, obowiazuje_od=date(2027, 1, 1), status_vat="zwolniony", podstawa="zwolnienie"
+    )
+
+    with pytest.raises(PodatkiError) as blad:
+        podatki_status_vat.okresy(conn)
+
+    assert blad.value.kod == "podatki.vat_dwie_kartoteki"
+
+
+def test_status_biezacy_czyta_kartoteke_spolki_a_przed_nia_config(spolka):
+    cfg, conn = spolka
+    uslugi_vat_spolki.ustal(
+        cfg,
+        conn,
+        kontekst=kontekst_testowy("kartoteka statusu VAT: VAT-R"),
+        obowiazuje_od=date(2027, 3, 1),
+        status_vat="czynny",
+        podstawa="VAT-R przyjęty 20.02.2027",
+    )
+
+    # Config spółki mówi „niezarejestrowany” (szablon `uslugi.inicjacja`). Przed
+    # kartoteką nie ma okresu, więc config jest źródłem zapasowym.
+    assert podatki_profil.status_vat_biezacy(cfg, conn, date(2027, 2, 28)) == "niezarejestrowany"
+    assert podatki_profil.status_vat_biezacy(cfg, conn, date(2027, 3, 1)) == "czynny"
+
+
+def test_jdg_nie_zapisze_ani_nie_odczyta_kartoteki_spolki(jdg):
+    cfg, conn = jdg
+    przed = _ile(conn, "profil_vat_spolki")
+
+    with pytest.raises(KonfiguracjaError) as zapis:
+        uslugi_vat_spolki.ustal(
+            cfg,
+            conn,
+            kontekst=kontekst_testowy("kartoteka statusu VAT: JDG"),
+            obowiazuje_od=_START,
+            status_vat="zwolniony",
+            podstawa="zwolnienie z art. 113",
+        )
+    with pytest.raises(KonfiguracjaError) as odczyt:
+        uslugi_vat_spolki.lista(cfg, conn)
+
+    assert zapis.value.kod == "konfiguracja.forma_prawna_bez_ksieg"
+    assert odczyt.value.kod == "konfiguracja.forma_prawna_bez_ksieg"
+    assert _ile(conn, "profil_vat_spolki") == przed == 0

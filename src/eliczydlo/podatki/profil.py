@@ -63,6 +63,7 @@ from datetime import date, timedelta
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core.db import wymagany_lastrowid
 from eliczydlo.core.transakcja import transakcja
+from eliczydlo.podatki import status_vat as kartoteka_vat
 from eliczydlo.podatki import urzedy
 
 FORMY_OPODATKOWANIA: tuple[str, ...] = ("liniowy", "skala", "ryczalt")
@@ -642,10 +643,8 @@ def status_vat_biezacy(cfg: Konfiguracja, conn: sqlite3.Connection, na_dzien: da
     zapisu tego zdania — sprawdź, czy nadal aktualne, zanim uwierzysz mu
     na słowo). Gdy zejdzie, to zdanie i to w komentarzu sekcji wyżej
     wracają do pełnej postaci „jedyny czytelnik”."""
-    try:
-        return obowiazujacy(conn, na_dzien).status_vat
-    except PodatkiError:
-        return cfg.status_vat
+    okres = kartoteka_vat.na_dzien(conn, na_dzien)
+    return cfg.status_vat if okres is None else okres.status_vat
 
 
 def czynny_w_okresie(
@@ -688,15 +687,12 @@ def czynny_w_okresie(
     dzien_bez_profilu = False
     dzien = pierwszy
     while dzien <= ostatni_dzien:
-        try:
-            status = obowiazujacy(conn, dzien).status_vat
-        except PodatkiError as blad:
-            if blad.kod != "podatki.brak_profilu":
-                raise
+        okres = kartoteka_vat.na_dzien(conn, dzien)
+        if okres is None:
             dzien_bez_profilu = True
         else:
             dzien_z_profilem = True
-            if status == "czynny":
+            if okres.status_vat == "czynny":
                 return True
         dzien += timedelta(days=1)
     if dzien_z_profilem and dzien_bez_profilu:
