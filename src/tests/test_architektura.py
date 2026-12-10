@@ -85,6 +85,8 @@ from eliczydlo.uslugi import inicjacja
 from eliczydlo.uslugi import jpk_kr_pd as uslugi_jpk_kr_pd
 from eliczydlo.uslugi import kpir as uslugi_kpir
 from eliczydlo.uslugi import podatki as uslugi_podatki
+from eliczydlo.uslugi.wejscie import operacja
+from eliczydlo.core.transakcja import transakcja
 from tests.conftest import NIP_TESTOWY, kontekst_testowy
 
 SRC_ROOT = Path(__file__).resolve().parents[1]
@@ -957,6 +959,8 @@ _R8_JAWNIE_WSPOLNE: dict[str, Callable[[Konfiguracja, sqlite3.Connection], objec
         kwota_tekst="1000,00",
         uwagi=None,
     ),
+    # Wiersz wpłaty dla obu form (składki płatnika, zaliczki): bez bramy, jak `zapisz_wplate`.
+    "zapisz_wiersz_wplaty": lambda cfg, conn: _r8_zapisz_wiersz_wplaty(conn),
     "usun_wplate": lambda cfg, conn: uslugi_podatki.usun_wplate(
         cfg,
         conn,
@@ -1045,6 +1049,24 @@ def _stan_bazy(conn: sqlite3.Connection) -> dict[str, tuple[int, str]]:
     return stan
 
 
+def _r8_zapisz_wiersz_wplaty(conn: sqlite3.Connection) -> int:
+    """Wiersz wpłaty bez `uslugi.podatki.zapisz_wplate`. Funkcja zapisu wiersza sama nie
+    otwiera operacji (kontekst dziennika), więc wołający otwiera ją tak jak ta usługa."""
+    kontekst = kontekst_testowy("reguła 8")
+    with operacja(conn, kontekst), transakcja(conn):
+        return uslugi_podatki.zapisz_wiersz_wplaty(
+            conn,
+            kontekst=kontekst,
+            rodzaj="zaliczka_cit",
+            data_wplaty=date(2027, 3, 20),
+            okres=_R8_OKRES,
+            kwota=Decimal("1000.00"),
+            uwagi=None,
+            dokument_id=None,
+            ponownie_uzyty=False,
+        )
+
+
 @pytest.mark.parametrize("nazwa", sorted(_R8_POD_BRAMA))
 def test_regula_8_funkcje_pod_brama_odmawiaja_spolce(nazwa, spolka_r8):
     """Reguła 8, lista A: każda z 20 funkcji `uslugi.podatki` liczących
@@ -1072,7 +1094,7 @@ def test_regula_8_funkcje_pod_brama_odmawiaja_spolce(nazwa, spolka_r8):
 
 @pytest.mark.parametrize("nazwa", sorted(_R8_JAWNIE_WSPOLNE))
 def test_regula_8_funkcje_jawnie_wspolne_przepuszczaja_spolke(nazwa, spolka_r8):
-    """Reguła 8, lista B: pięć funkcji `uslugi.podatki` NIE MA prawa
+    """Reguła 8, lista B: siedem funkcji `uslugi.podatki` NIE MA prawa
     odmówić spółce. Bez tej listy poprzedni test kusiłby do
     „zbramkujmy wszystko i będzie zielono" — a wtedy spółka straciłaby
     jedyne miejsce, w którym zapisuje wpłatę VAT i zaliczki CIT.
@@ -1143,8 +1165,8 @@ def test_regula_8_obie_listy_wyczerpuja_publiczne_funkcje_modulu():
         f"  bez przypisania (dopisz do jednej z list, z powodem): {sorted(publiczne - opisane)}\n"
         f"  na liście, a nie ma ich w module (wykreśl): {sorted(opisane - publiczne)}"
     )
-    assert len(_R8_POD_BRAMA) == 22 and len(_R8_JAWNIE_WSPOLNE) == 6, (
-        "Zestawienie wylicza 20 funkcji pod bramą i 5 jawnie wspólnych; "
+    assert len(_R8_POD_BRAMA) == 22 and len(_R8_JAWNIE_WSPOLNE) == 7, (
+        "Zestawienie wylicza 22 funkcje pod bramą i 7 jawnie wspólnych; "
         "ręczna suma składek za pierwszy niepełny miesiąc "
         "`zapisz_skladke_reczna` jest pod bramą, bo zapisuje składkę "
         "przedsiębiorcy, a spółka jej nie ma; "
