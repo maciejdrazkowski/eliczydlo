@@ -60,7 +60,7 @@
   {% endif %}
   <div id="wynik-nieobecnosci-platnika" aria-live="polite"></div>
   <h4>Zasiłek ZUS za miesiąc należności</h4>
-  <p class="przytlumiony">Zasiłek wpisuje się do ZUSRSA płatnika kodem i okresem. Pracownik, którego cały czas aktywny w miesiącu jest takim zasiłkiem, nie ma pozycji na liście płac i nie wchodzi do sum DRA. Macierzyński, opiekuńczy i chorobowy wymagają pól, które program nie zgaduje: wariant wniosku, data wniosku z art. 30a, rodzaj opieki, oświadczenie z art. 34 i wiek dziecka.</p>
+  <p class="przytlumiony">Zasiłek wpisuje się do ZUSRSA płatnika kodem i okresem. Pracownik, którego cały czas aktywny w miesiącu jest takim zasiłkiem, nie ma pozycji na liście płac i nie wchodzi do sum DRA. Macierzyński, opiekuńczy i chorobowy wymagają pól, które program nie zgaduje: wariant wniosku, data wniosku z art. 30a, rodzaj opieki, oświadczenie z art. 34, wiek dziecka i przy podwyższeniu odpowiedź o zasiłku dla bezrobotnych.</p>
   {% if dra_rca.zasilek_umowy %}
   <form method="post" action="/dra-rca-platnika/zasilek" hx-post="/dra-rca-platnika/zasilek" hx-target="#wynik-zasilku-platnika">
     <input type="hidden" name="csrf" value="{{ csrf }}">
@@ -148,6 +148,14 @@
           {% for kod, opis in dra_rca.przypadki_art_31 %}
           <option value="{{ kod }}">{{ opis }}</option>
           {% endfor %}
+        </select>
+      </div>
+      <div class="pole">
+        <label for="zasilek-bezrobotny-platnika">Matka pobiera zasiłek dla bezrobotnych w okresie z art. 225 ust. 1 ustawy o rynku pracy, w ciągu 30 dni po jego końcu albo w przedłużeniu (art. 17c ust. 6; wymagane przy podwyższeniu 311, 319, 327)</label>
+        <select id="zasilek-bezrobotny-platnika" name="pobiera_zasilek_bezrobotnych">
+          <option value="">wybierz odpowiedź</option>
+          <option value="nie">nie</option>
+          <option value="tak">tak</option>
         </select>
       </div>
     </div>

@@ -1554,11 +1554,6 @@ _KLUCZE_OSOBY_FIZYCZNEJ = frozenset(
         rejestr_regul.KUP_PODWYZSZONE,
         rejestr_regul.KUP_PROCENT_ZLECENIA,
         rejestr_regul.FGSP_STAWKA,
-        # Podwyższenie zasiłku macierzyńskiego do świadczenia rodzicielskiego (art. 31 ust. 3a-3c ustawy
-        # zasiłkowej, kwota z art. 17c ust. 5 ustawy o świadczeniach rodzinnych) czyta `uslugi.place` wprost z
-        # rejestru przy zasiłkach płatnika, tak jak FGSŁ przy listach płac: karta JDG, bez pozycji spółki.
-        # Na 2027 kwoty nie ma (zakodowana tylko na 2026), więc karta grudniowa to zgłasza.
-        rejestr_regul.SWIADCZENIE_RODZICIELSKIE_MIESIECZNE,
     }
 )
 #: Klucze, które liczy SPÓŁKA: stawki CIT. `podatki.cit` czyta je wprost
@@ -1571,10 +1566,14 @@ _KLUCZE_SPOLKI = frozenset(
 #: moduł stawek roku. Odsetki za opóźnienie w transakcjach handlowych są stopą
 #: dla transakcji obu form; ich zakres to okna półroczne, więc leżą poza
 #: gotowością roku (`rejestr_regul._klucze_gotowosci`) i karta ich nie zgłasza.
+# Kwota świadczenia rodzicielskiego (art. 17c ust. 5 ustawy o świadczeniach rodzinnych) jest wspólna: płatnikiem
+# zasiłku macierzyńskiego może być spółka, a `uslugi.place` czyta ją wprost z rejestru przy podwyższeniu (art. 31 ust. 3a
+# ustawy zasiłkowej) dla obu form. Kwota jest bezterminowa, więc brak jej na rok następny się nie zdarza.
 _KLUCZE_WSPOLNE = frozenset(
     {
         rejestr_regul.LIMIT_ZWOLNIENIA_VAT_ART113,
         rejestr_regul.ODSETEKI_HANDLOWE_STOPA,
+        rejestr_regul.SWIADCZENIE_RODZICIELSKIE_MIESIECZNE,
     }
 )
 
@@ -1594,7 +1593,7 @@ def _pozycje_stawek(cfg: Konfiguracja, dzisiaj: date) -> tuple[PozycjaSkrzynki, 
     Który podatek brakuje w zdaniu, zależy od formy prawnej tym samym
     predykatem co reszta programu. Każda forma czyta swoje stawki inną drogą:
     osoba fizyczna przez moduł `stawki_{rok}` (PIT, składka zdrowotna, ZUS),
-    spółka wprost z rejestru (CIT i limit zwolnienia z VAT). Brak jednej drogi
+    spółka wprost z rejestru (CIT, limit zwolnienia z VAT i kwota świadczenia rodzicielskiego). Brak jednej drogi
     nie zamyka drugiej."""
     if dzisiaj.month != 12:
         return ()
@@ -1647,7 +1646,7 @@ def _stawki_spolki(rok: int, dzisiaj: date) -> tuple[PozycjaSkrzynki, ...]:
     )
     naprawa = (
         f"Zaktualizuj program do wersji z wartościami na {rok} r. (rejestr reguł "
-        f"podatki/rejestr_regul.py: CIT i limit zwolnienia z VAT); stan reguł "
+        f"podatki/rejestr_regul.py: CIT, limit zwolnienia z VAT, kwota świadczenia rodzicielskiego); stan reguł "
         f"sprawdź: python -m eliczydlo podatki gotowosc --na-dzien {rok}-01-01"
     )
     return (_pozycja_stawek(rok, dzisiaj, tytul, zdanie, naprawa),)

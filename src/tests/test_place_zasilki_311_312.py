@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import shutil
 import sqlite3
+from dataclasses import replace
 from datetime import date
 from decimal import Decimal
 
@@ -509,15 +510,20 @@ def test_podwyzszenie_do_swiadczenia_rodzicielskiego_liczone_recznie():
     assert z.podwyzszenie_do_swiadczenia_rodzicielskiego(D("823.45"), D("1000.00"), 7) == D("41.20")
     # Miesięczna kwota równa albo wyższa od świadczenia: podwyższenia nie ma.
     assert z.podwyzszenie_do_swiadczenia_rodzicielskiego(D("1000.00"), D("1000.00"), 30) == D("0.00")
+    # Art. 31 ust. 3a podwyższa zasiłek do wysokości świadczenia, bez zaliczki PIT: przepis jej nie wymienia,
+    # więc brak 200,00 wchodzi do kwoty w całości, bez pomniejszenia.
     assert z.podwyzszenie_do_swiadczenia_rodzicielskiego(D("2902.93"), D("1000.00"), 30) == D("0.00")
 
 
-def test_swiadczenie_rodzicielskie_w_rejestrze_tylko_na_2026():
-    # Tekst jednolity Dz.U. 2026 poz. 1240, art. 17c ust. 5: 1000,00 zł. Na 2027 brak reguły: program odmawia.
+def test_swiadczenie_rodzicielskie_w_rejestrze_bezterminowe():
+    # Tekst jednolity Dz.U. 2026 poz. 1240, art. 17c ust. 5: 1000,00 zł miesięcznie, „z uwzględnieniem ust. 6”.
+    # Ust. 5 nie ma wskaźnika waloryzacji, więc kwota nie wygasa z końcem roku: 2027 i 2028 mają ją bez luki.
+    # Przed 1.01.2026 rejestr jej nie zna i program odmawia. Dz.U. 2026 poz. 1542 (wejście 31.12.2027) nie zmienia art. 17c.
     klucz = rejestr_regul.SWIADCZENIE_RODZICIELSKIE_MIESIECZNE
-    assert rejestr_regul.wartosc(klucz, date(2026, 11, 1)) == D("1000.00")
+    for dzien in (date(2026, 11, 1), date(2027, 1, 1), date(2028, 6, 1), date(2035, 6, 1)):
+        assert rejestr_regul.wartosc(klucz, dzien) == D("1000.00")
     with pytest.raises(PodatkiError):
-        rejestr_regul.wartosc(klucz, date(2027, 1, 1))
+        rejestr_regul.wartosc(klucz, date(2025, 12, 31))
 
 
 def test_zasilek_macierzynski_ponad_1000_zl_bez_podwyzszenia_w_dzienniku(tmp_path, conn, kontekst):
@@ -539,6 +545,92 @@ def test_zasilek_macierzynski_ponad_1000_zl_bez_podwyzszenia_w_dzienniku(tmp_pat
     )
     assert conn.execute("SELECT kwota FROM nieobecnosc_zus_rsa").fetchone() == ("4314.50",)
     assert _dziennik_zasilku(conn)["podwyzszenie_art_31_3a"] == "0.00"
+
+
+def _swiadczenie_rodzicielskie_testowe(monkeypatch: pytest.MonkeyPatch, kwota: str) -> None:
+    # Przy pełnym wymiarze podstawa to co najmniej 4147,04 zł (art. 45 ust. 1), więc przy kwocie 1000,00 zł podwyższenia
+    # nie ma nigdy (70 % to 2902,93 zł). Żeby sprawdzić odpowiedź o zasiłku dla bezrobotnych, kwota w rejestrze idzie
+    # do 5000,00 zł. To kwota testowa, nie przepis: liczba 5000,00 nie jest wartością art. 17c ust. 5.
+    nowe = tuple(
+        replace(regula, wartosc=D(kwota)) if regula.klucz == rejestr_regul.SWIADCZENIE_RODZICIELSKIE_MIESIECZNE else regula
+        for regula in rejestr_regul.REGULY
+    )
+    monkeypatch.setattr(rejestr_regul, "REGULY", nowe)
+
+
+def test_podwyzszenie_bez_odpowiedzi_o_zasilku_dla_bezrobotnych_odmawia(
+    tmp_path, conn, kontekst, monkeypatch
+):
+    # Podstawa 4314,50 (311 standard), świadczenie 5000,00: podwyższenie 5000,00 − 4314,50 = 685,50 za 30 dni.
+    # Bez odpowiedzi art. 17c ust. 6 odmowa przed zapisem: zero wierszy w ZUSRSA.
+    _swiadczenie_rodzicielskie_testowe(monkeypatch, "5000.00")
+    cfg = _cfg(tmp_path)
+    umowy = _platnik_21_osob_z_dwunastoma_listami(cfg, conn, kontekst)
+    with pytest.raises(NieprawidloweDaneError, match="wymaga odpowiedzi") as wyjatek:
+        uslugi_place.dodaj_nieobecnosc_zus_rsa(
+            cfg,
+            conn,
+            kontekst=kontekst,
+            **_zasilek(umowy[0], kod_swiadczenia="311", okres_od_tekst="2026-11-01", okres_do_tekst="2026-11-30",
+                       wariant_wniosku="standard"),
+        )
+    assert wyjatek.value.kod == "place.nieobecnosci"
+    assert conn.execute("SELECT COUNT(*) FROM nieobecnosc_zus_rsa").fetchone() == (0,)
+
+
+def test_podwyzszenie_przy_tak_odmawia_bo_program_nie_zna_roznicy(tmp_path, conn, kontekst, monkeypatch):
+    # Art. 17c ust. 6: przy zasiłku dla bezrobotnych świadczenie to różnica z tym zasiłkiem minus zaliczka PIT.
+    # Kwoty tego zasiłku program nie ma, więc „tak” odmawia i zasiłek nie zostaje zapisany.
+    _swiadczenie_rodzicielskie_testowe(monkeypatch, "5000.00")
+    cfg = _cfg(tmp_path)
+    umowy = _platnik_21_osob_z_dwunastoma_listami(cfg, conn, kontekst)
+    with pytest.raises(NieprawidloweDaneError, match="zasiłek dla bezrobotnych") as wyjatek:
+        uslugi_place.dodaj_nieobecnosc_zus_rsa(
+            cfg,
+            conn,
+            kontekst=kontekst,
+            **_zasilek(umowy[0], kod_swiadczenia="311", okres_od_tekst="2026-11-01", okres_do_tekst="2026-11-30",
+                       wariant_wniosku="standard", pobiera_zasilek_dla_bezrobotnych=True),
+        )
+    assert "art. 17c ust. 6" in str(wyjatek.value)
+    assert conn.execute("SELECT COUNT(*) FROM nieobecnosc_zus_rsa").fetchone() == (0,)
+
+
+def test_podwyzszenie_przy_nie_liczy_i_zapisuje_odpowiedz(tmp_path, conn, kontekst, monkeypatch):
+    # Przy „nie” ustawa zasiłkowa art. 31 ust. 3a działa jak napisana: 4314,50 + 685,50 = 5000,00 za 30 dni.
+    # Odpowiedź wraca w wierszu i w dzienniku; kolumna przyjmuje tylko 0 albo 1 (migracja 0102).
+    _swiadczenie_rodzicielskie_testowe(monkeypatch, "5000.00")
+    cfg = _cfg(tmp_path)
+    umowy = _platnik_21_osob_z_dwunastoma_listami(cfg, conn, kontekst)
+    uslugi_place.dodaj_nieobecnosc_zus_rsa(
+        cfg,
+        conn,
+        kontekst=kontekst,
+        **_zasilek(umowy[0], kod_swiadczenia="311", okres_od_tekst="2026-11-01", okres_do_tekst="2026-11-30",
+                   wariant_wniosku="standard", pobiera_zasilek_dla_bezrobotnych=False),
+    )
+    assert conn.execute(
+        "SELECT liczba_dni, kwota, pobiera_zasilek_dla_bezrobotnych FROM nieobecnosc_zus_rsa"
+    ).fetchone() == (30, "5000.00", 0)
+    assert _dziennik_zasilku(conn)["podwyzszenie_art_31_3a"] == "685.50"
+    assert _dziennik_zasilku(conn)["pobiera_zasilek_dla_bezrobotnych"] is False
+    with pytest.raises(sqlite3.IntegrityError):
+        conn.execute("UPDATE nieobecnosc_zus_rsa SET pobiera_zasilek_dla_bezrobotnych = 2")
+
+
+def test_pytanie_o_zasilek_dla_bezrobotnych_tylko_przy_macierzynskim(tmp_path, conn, kontekst):
+    # Kod 312 nie ma podwyższenia, więc odpowiedź o zasiłku dla bezrobotnych jest błędem wołającego, a nie danymi.
+    cfg = _cfg(tmp_path)
+    umowy = _platnik_21_osob_z_dwunastoma_listami(cfg, conn, kontekst)
+    with pytest.raises(NieprawidloweDaneError, match="dotyczy tylko zasiłku macierzyńskiego"):
+        uslugi_place.dodaj_nieobecnosc_zus_rsa(
+            cfg,
+            conn,
+            kontekst=kontekst,
+            **_zasilek(umowy[0], kod_swiadczenia="312", rodzaj_opieki="dziecko_do_8",
+                       inni_czlonkowie_moga_opiekowac=False, pobiera_zasilek_dla_bezrobotnych=False),
+        )
+    assert conn.execute("SELECT COUNT(*) FROM nieobecnosc_zus_rsa").fetchone() == (0,)
 
 
 def test_migracja_0101_przenosi_stary_rodzaj_na_2b_i_przyjmuje_nowe(tmp_path):

@@ -314,6 +314,7 @@ def zasilek_zus_platnika(
     wniosek_30a_data: str = Form(""),
     data_porodu: str = Form(""),
     przypadek_art_31: str = Form(""),
+    pobiera_zasilek_bezrobotnych: str = Form(""),
 ) -> Response:
     """Zasiłek ZUS za miesiąc należności do ZUSRSA: ta sama usługa co `place zasilek-zus dodaj`
     i okno. Kod domyślnie 313; pola 312, wariant 311/319 i przypadek art. 31 idą z formularza. Napisy idą
@@ -323,6 +324,7 @@ def zasilek_zus_platnika(
     operacje.sprawdz_token(token_operacji)
     kod = kod_swiadczenia.strip() or polecenia.KOD_ZASILKU_ZUS
     dziecko = _tak_nie_albo_brak(dziecko_do_2_lat)
+    bezrobotny = _tak_nie_albo_brak(pobiera_zasilek_bezrobotnych)
     with otworz(request, EKRAN) as kon:
 
         def wykonaj() -> dict[str, str]:
@@ -341,6 +343,7 @@ def zasilek_zus_platnika(
                 wniosek_30a_data_tekst=wniosek_30a_data.strip() or None,
                 data_porodu_tekst=data_porodu.strip() or None,
                 przypadek_art_31=przypadek_art_31.strip() or None,
+                pobiera_zasilek_dla_bezrobotnych=bezrobotny,
                 kontekst=kon.kontekst(f"strona: zasiłek ZUS {kod} za {miesiac_naleznosci.strip()}"),
             )
             return {"tekst": f"Dopisano zasiłek ZUS nr {id_zasilku} za należności {miesiac_naleznosci.strip()}."}

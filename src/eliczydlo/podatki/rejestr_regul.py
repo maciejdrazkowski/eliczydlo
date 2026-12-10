@@ -295,17 +295,21 @@ FGSP_STAWKA = "fgsp_stawka"
 ZUS_MZP_LIMIT_ROCZNEJ_BAZY = "zus_mzp_limit_rocznej_bazy"
 REGULY: tuple[Regula, ...] = (
     # Art. 17c ust. 5 ustawy o świadczeniach rodzinnych (t.j. Dz.U. 2026 poz. 1240, stan prawny na 5.08.2026):
-    # 1000,00 zł miesięcznie. Zakres ROCZNY, nie MIESIĘCZNY: zasiłki ZUS płatnika nie wchodzą do stempla KPiR.
+    # 1000,00 zł miesięcznie, bez wskaźnika waloryzacji, więc reguła jest bezterminowa: nie wymaga wpisu na
+    # każdy rok, a rok 2027 nie jest luką. Zmiana tej kwoty w ustawie wymaga ręcznego domknięcia reguły datą
+    # (`StanKlucza.bezterminowa`). Dz.U. 2026 poz. 1542 wchodzi w życie 31.12.2027, ale jego art. 11 zmienia
+    # tylko art. 3 pkt 1 lit. c ustawy o świadczeniach rodzinnych, nie art. 17c. Zakres ROCZNY, nie MIESIĘCZNY:
+    # zasiłki ZUS płatnika nie wchodzą do stempla KPiR.
     Regula(
         klucz=SWIADCZENIE_RODZICIELSKIE_MIESIECZNE,
         wartosc=Decimal("1000.00"),
         obowiazuje_od=date(2026, 1, 1),
-        obowiazuje_do=date(2026, 12, 31),
+        obowiazuje_do=None,
         zrodlo=(
             "art. 17c ust. 5 ustawy z dnia 28 listopada 2003 r. o świadczeniach rodzinnych (t.j. Dz.U. 2026 "
             "poz. 1240, stan prawny na 5.08.2026): świadczenie rodzicielskie przysługuje w wysokości 1000,00 zł "
-            "miesięcznie. Podwyższenie zasiłku macierzyńskiego do tej kwoty: art. 31 ust. 3a ustawy zasiłkowej "
-            "(t.j. Dz.U. 2026 poz. 854)."
+            "miesięcznie, bez waloryzacji. Podwyższenie zasiłku macierzyńskiego do tej kwoty: art. 31 ust. 3a "
+            "ustawy zasiłkowej (t.j. Dz.U. 2026 poz. 854)."
         ),
         zakres=ZAKRES_ROCZNY,
     ),

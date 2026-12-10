@@ -84,8 +84,8 @@ def test_grudzien_2026_ostrzega_ze_stawkami_fp_fs_nieznanymi_w_2027(
     """`dzisiaj` = date(2026, 12, 1): rok 2027 ma moduł `stawki_2027` i
     komplet reguł PODATKOWYCH (Dz.U. 2026 poz. 1213, M.P. 2026 poz. 1163),
     ale stawki FP i FS są zbudżetowane tylko na 2026 r., więc na 2027 r.
-    brakuje ich i kwoty świadczenia rodzicielskiego (zakodowanej tylko na 2026 r.),
-    a skrzynka każe zdobyć ustawę budżetową na 2027."""
+    brakuje ich, a skrzynka każe zdobyć ustawę budżetową na 2027. Kwota świadczenia
+    rodzicielskiego jest bezterminowa, więc na 2027 jej nie brakuje."""
     (pozycja,) = skrzynka._pozycje_stawek(cfg, GRUDZIEN_2026)
     (sylwester,) = skrzynka._pozycje_stawek(cfg, SYLWESTER_2026)
 
@@ -95,7 +95,7 @@ def test_grudzien_2026_ostrzega_ze_stawkami_fp_fs_nieznanymi_w_2027(
     assert "fp_stawka" in pozycja.zdanie
     assert "2027-01 do 2027-12" in pozycja.zdanie
     assert "fs_stawka" in pozycja.zdanie
-    assert "swiadczenie_rodzicielskie_miesieczne" in pozycja.zdanie
+    assert "swiadczenie_rodzicielskie_miesieczne" not in pozycja.zdanie
     assert "ustawy budżetowej" in pozycja.zdanie
     assert "program odmawia" in pozycja.zdanie
     assert sylwester.identyfikator == pozycja.identyfikator
@@ -261,6 +261,27 @@ def test_brak_limitu_vat_dotyka_obu_form(
     (pozycja_jdg,) = skrzynka._pozycje_stawek(cfg, GRUDZIEN_2026)
     assert pozycja_jdg.tytul == "Niekompletne stawki podatkowe na 2027 r."
     assert rejestr_regul.LIMIT_ZWOLNIENIA_VAT_ART113 in pozycja_jdg.zdanie
+
+
+def test_brak_kwoty_swiadczenia_rodzicielskiego_dotyka_obu_form(
+    monkeypatch: pytest.MonkeyPatch,
+    cfg: Konfiguracja,  # noqa: F811
+    spolka: Podmiot,  # noqa: F811
+):
+    """Kwota z art. 17c ust. 5 ustawy o świadczeniach rodzinnych jest wspólna: płatnikiem zasiłku
+    macierzyńskiego może być spółka, a podwyższenie z art. 31 ust. 3a czyta ją z rejestru dla obu form.
+    Gdy kwoty na 2027 r. zabraknie, pozycję z jej nazwą dostają obie formy, a nie tylko JDG."""
+    bez_okresu_rejestru(
+        monkeypatch, rejestr_regul.SWIADCZENIE_RODZICIELSKIE_MIESIECZNE, *CALY_2027
+    )
+
+    (pozycja_spolki,) = skrzynka._pozycje_stawek(spolka.cfg, GRUDZIEN_2026)
+    assert pozycja_spolki.tytul == "Niekompletne stawki na 2027 r. dla spółki"
+    assert rejestr_regul.SWIADCZENIE_RODZICIELSKIE_MIESIECZNE in pozycja_spolki.zdanie
+    assert "PIT" not in pozycja_spolki.zdanie
+
+    (pozycja_jdg,) = skrzynka._pozycje_stawek(cfg, GRUDZIEN_2026)
+    assert rejestr_regul.SWIADCZENIE_RODZICIELSKIE_MIESIECZNE in pozycja_jdg.zdanie
 
 
 def test_opis_braku_nazywa_plik_tylko_gdy_pliku_nie_ma():
