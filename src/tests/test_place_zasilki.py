@@ -1,0 +1,108 @@
+"""Zasiłek chorobowy płatnika: wymiar, kwota i odmowy (`eliczydlo.place.zasilki`).
+
+Przepisy: ustawa zasiłkowa, jednolity tekst Dz.U. 2026 poz. 854, art. 3 pkt 3-4,
+art. 11 ust. 1 i 5, art. 36 ust. 1 i 3, art. 38 ust. 1, art. 45 ust. 1,
+art. 61 ust. 1 pkt 1-2 i ust. 2. Każda liczba oczekiwana policzona ręcznie
+w komentarzu przy teście, niezależnie od kodu.
+
+Dane fikcyjne; minimalne wynagrodzenie 4806,00 zł to wartość użyta tylko w teście.
+"""
+
+from __future__ import annotations
+
+from decimal import Decimal
+
+import pytest
+
+from eliczydlo.bledy import NieprawidloweDaneError
+from eliczydlo.place import zasilki as z
+
+D = Decimal
+
+
+def test_wynagrodzenie_po_skladkach_to_przychod_art_3_pkt_3():
+    # art. 3 pkt 3: 5000,00 − emerytalne 488,00 (9,76 %) − rentowe 75,00 (1,5 %)
+    # − chorobowe 122,50 (2,45 %) = 4314,50.
+    wynik = z.wynagrodzenie_do_podstawy(D("5000.00"), D("488.00"), D("75.00"), D("122.50"))
+    assert wynik == D("4314.50")
+
+
+def test_wynagrodzenie_po_skladkach_nie_moze_byc_ujemne():
+    with pytest.raises(NieprawidloweDaneError, match="większe niż podstawa"):
+        z.wynagrodzenie_do_podstawy(D("100.00"), D("50.00"), D("50.00"), D("1.00"))
+
+
+def test_podstawa_to_srednia_z_dwunastu_miesiecy_art_36_i_38():
+    # 6 × 4000,00 + 6 × 5000,00 = 54000,00; 54000,00 / 12 = 4500,00.
+    wynagrodzenia = [D("4000.00")] * 6 + [D("5000.00")] * 6
+    podstawa = z.podstawa_wymiaru(wynagrodzenia, minimalne_wynagrodzenie=D("4806.00"), pelny_wymiar=True)
+    assert podstawa == D("4500.00")
+
+
+def test_dolna_granica_art_45_przy_pelnym_wymiarze():
+    # 4806,00 × (1 − 0,1371) = 4806,00 × 0,8629 = 4147,0974 → 4147,10.
+    # Średnia 4000,00 jest niższa, więc podstawa to 4147,10.
+    wynagrodzenia = [D("4000.00")] * 12
+    podstawa = z.podstawa_wymiaru(wynagrodzenia, minimalne_wynagrodzenie=D("4806.00"), pelny_wymiar=True)
+    assert podstawa == D("4147.10")
+
+
+def test_bez_dolnej_granicy_przy_niepelnym_wymiarze():
+    # art. 45 ust. 1 dotyczy wyłącznie pełnego wymiaru: przy niepełnym zostaje średnia 4000,00.
+    wynagrodzenia = [D("4000.00")] * 12
+    podstawa = z.podstawa_wymiaru(wynagrodzenia, minimalne_wynagrodzenie=D("4806.00"), pelny_wymiar=False)
+    assert podstawa == D("4000.00")
+
+
+def test_odmowa_gdy_brak_dwunastu_miesiecy():
+    # art. 36 ust. 1: 12 miesięcy. Przy 11 wpisach program nie dzieli przez 11 ani nie uzupełnia.
+    with pytest.raises(NieprawidloweDaneError, match="12 pełnych miesięcy"):
+        z.podstawa_wymiaru([D("4000.00")] * 11, minimalne_wynagrodzenie=D("4806.00"), pelny_wymiar=True)
+
+
+def test_odmowa_gdy_w_miesiacu_brak_wynagrodzenia():
+    # art. 38 ust. 2-3 wymagają uzupełnień, których program nie robi.
+    wynagrodzenia = [D("4000.00")] * 11 + [D("0")]
+    with pytest.raises(NieprawidloweDaneError, match="art. 38 ust. 2-3"):
+        z.podstawa_wymiaru(wynagrodzenia, minimalne_wynagrodzenie=D("4806.00"), pelny_wymiar=True)
+
+
+def test_kwota_pelnego_miesiaca_to_80_procent_podstawy_art_11():
+    # art. 11 ust. 5: 30 dni to miesiąc. 4314,50 / 30 × 30 × 0,8 = 3451,60.
+    assert z.kwota_zasilku_chorobowego(D("4314.50"), 30) == D("3451.60")
+
+
+def test_kwota_za_trzy_dni_art_36_ust_3():
+    # Dzień = 4314,50 / 30. Trzy dni: 4314,50 × 3 × 0,8 / 30 = 10354,80 / 30 = 345,16.
+    assert z.kwota_zasilku_chorobowego(D("4314.50"), 3) == D("345.16")
+
+
+def test_zaokraglenie_do_grosza_polowkowe_w_gore():
+    # 1000,00 × 1 × 0,8 / 30 = 26,6666… → 26,67.
+    assert z.kwota_zasilku_chorobowego(D("1000.00"), 1) == D("26.67")
+
+
+@pytest.mark.parametrize("dni", [0, 32])
+def test_odmowa_liczby_dni_poza_przedzialem(dni):
+    with pytest.raises(NieprawidloweDaneError, match="1-31"):
+        z.kwota_zasilku_chorobowego(D("4314.50"), dni)
+
+
+def test_odmowa_zerowej_podstawy():
+    with pytest.raises(NieprawidloweDaneError, match="dodatnia"):
+        z.kwota_zasilku_chorobowego(D("0"), 3)
+
+
+def test_prog_art_61_przy_dwudziestu_ubezpieczonych_zasilek_wyplaca_zus():
+    # art. 61 ust. 1 pkt 1: płatnik wypłaca przy powyżej 20; przy 20 już nie.
+    with pytest.raises(NieprawidloweDaneError, match="Zasiłek wypłaca ZUS"):
+        z.sprawdz_prog_platnika(20)
+
+
+def test_prog_art_61_przy_dwudziestu_jeden_platnik_wyplaca():
+    assert z.sprawdz_prog_platnika(21) is None
+
+
+def test_prog_art_61_ust_2_gdy_brak_zgloszen_na_30_listopada():
+    with pytest.raises(NieprawidloweDaneError, match="art. 61 ust. 2"):
+        z.sprawdz_prog_platnika(0)
