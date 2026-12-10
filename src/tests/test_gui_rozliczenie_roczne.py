@@ -568,16 +568,19 @@ def test_dodanie_zalacznika_mutuje_baze_i_odswieza_ekran(
         assert _liczba_dokumentow(sciezka_bazy) == 0
         assert ekran._przycisk_zalacznik.isEnabled()
 
-        ekran._przycisk_zalacznik.click()
-        qtbot.waitUntil(lambda: _liczba_dokumentow(sciezka_bazy) == 1, timeout=5000)
-        qtbot.waitUntil(lambda: len(wywolania_danych) == 2, timeout=5000)
-
-        # Odświeżenie jest zlecone (adapter wywołany), ale odpowiedź może jeszcze
-        # nie dojść do ekranu.
-        qtbot.waitUntil(
-            lambda: ekran._pusty_zalaczniki.text() == "Nie dodano żadnego załącznika rocznego.",
-            timeout=5000,
-        )
+        # Po rejestracji zlecone są trzy odpowiedzi: zapis załącznika i odświeżenie
+        # danych oraz strat. Tekst „Nie dodano…” jest już ustawiony przez pierwsze
+        # ładowanie, więc nie nadaje się na dowód odświeżenia — czekamy na komplet.
+        with pomost_zadan.czekaj_na(
+            qtbot,
+            ekran_modul._POL_ZALACZNIK,
+            ekran_modul._POL_DANE,
+            ekran_modul._POL_STRATY,
+        ):
+            ekran._przycisk_zalacznik.click()
+        assert _liczba_dokumentow(sciezka_bazy) == 1
+        assert wywolania_danych == [ROK, ROK]
+        assert ekran._pusty_zalaczniki.text() == "Nie dodano żadnego załącznika rocznego."
         assert ekran._tabela_zalacznikow.rowCount() == 0
     finally:
         watek.zatrzymaj()
@@ -787,8 +790,11 @@ def test_odliczenie_ponad_polowe_odmowa_w_oknie_nie_zapisuje(
     )
     try:
         _formularz_odliczenia_przyjmuje(monkeypatch, "60000")
-        ekran._przycisk_odlicz.click()
-        qtbot.waitUntil(lambda: len(zapadka_okien_bledu) == 1, timeout=5000)
+        # Odmowa wraca z wątku jako błąd polecenia zapisu straty, nie jako wynik,
+        # więc czekamy na sygnał błędu z pomostu, a nie na okno.
+        with qtbot.waitSignal(pomost_zadan.blad, timeout=5000):
+            ekran._przycisk_odlicz.click()
+        assert len(zapadka_okien_bledu) == 1
         assert zapadka_okien_bledu[0].tytul == "podatki.strata_limit_udzialu"
         assert _odliczenia_w_bazie(sciezka_bazy) == []
         assert "za 2026" not in ekran._tabela_strat.item(0, 8).text()
