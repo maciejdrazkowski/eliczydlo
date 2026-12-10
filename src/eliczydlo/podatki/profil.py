@@ -616,10 +616,10 @@ def obowiazujacy_dla_okresu(
 # jeszcze nie ma. `cfg` jest tu wyjątkiem od reguły „ten moduł jest
 # conn-only” z docstringu na górze pliku — wyjątkiem celowym i jedynym.
 #
-# UWAGA — „jedyny czytelnik” NIE jest dziś prawdą dla `status_vat`: patrz
-# zastrzeżenie w docstringu `status_vat_biezacy` niżej. Nie pisz tu
-# ponownie „jedyne miejsce”, dopóki ten drugi czytelnik istnieje — fałszywe
-# zdanie w komentarzu jest gorsze niż jego brak.
+# Czytelnicy `cfg.status_vat` w programie sięgają po config TYLKO dla dni,
+# których żadna kartoteka VAT nie obejmuje: ta funkcja, `czynny_w_okresie`
+# (przez nią) i `uslugi.zwolnienie_vat` (gałąź bez okresu). Szczegóły w
+# docstringu `status_vat_biezacy` niżej.
 def status_vat_biezacy(cfg: Konfiguracja, conn: sqlite3.Connection, na_dzien: date) -> str:
     """Status VAT na `na_dzien`, z pierwszeństwem profilu nad
     `config.toml` (— patrz komentarz sekcji wyżej).
@@ -634,15 +634,10 @@ def status_vat_biezacy(cfg: Konfiguracja, conn: sqlite3.Connection, na_dzien: da
     ma zniknąć. Rozbieżność znika razem z właściwością, nie
     wcześniej.
 
-    NIE jest to jeszcze jedyny czytelnik `cfg.status_vat` w programie:
-    `gui/screens/vat_jpk.py:297` dalej czyta właściwość WPROST, z
-    pominięciem tej funkcji — ten ekran działa synchronicznie na wątku
-    GUI, bez `conn`, więc podmiana wymaga przeprowadzenia przez wzorzec
-    poleceń (`gui.polecenia`/`gui.watek_bazy`), nie samej zamiany
-    wywołania. Przepięcie jest zadaniem **** (nieukończone na dzień
-    zapisu tego zdania — sprawdź, czy nadal aktualne, zanim uwierzysz mu
-    na słowo). Gdy zejdzie, to zdanie i to w komentarzu sekcji wyżej
-    wracają do pełnej postaci „jedyny czytelnik”."""
+    Config jest tu źródłem zapasowym: czyta go wyłącznie wtędy, gdy
+    kartoteka VAT nie obejmuje `na_dzien`. Baner ekranu VAT i JPK idzie innym
+    torem: `polecenia.pobierz_status_vat_biezacy` -> `uslugi.zwolnienie_vat
+    .status_vat_na_dzien`, który ma własny fallback do configu."""
     okres = kartoteka_vat.na_dzien(conn, na_dzien)
     return cfg.status_vat if okres is None else okres.status_vat
 

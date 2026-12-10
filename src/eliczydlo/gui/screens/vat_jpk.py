@@ -25,9 +25,9 @@ Baner idzie przez `polecenia.pobierz_status_vat_biezacy`
 (`uslugi.zwolnienie_vat.status_vat_na_dzien`: profil podatkowy PIERWSZEŃSTWEM
 nad `config.toml`, a przy utracie zwolnienia `utrata` albo `nieustalony`) — jak KAŻDE inne czytanie
 tego ekranu, przez wątek roboczy, nie synchronicznie w konstruktorze.
-`config.toml` pozostaje dziś jedynym źródłem w praktyce (tabela
-`profil_podatkowy` jest pusta, dopóki nikt nie zapisze profilu na ekranie
-„Profile podatkowe”), ale ekran o tym nie zakłada sam.
+Źródłem jest kartoteka: `profil_podatkowy` (JDG) albo `profil_vat_spolki`
+(spółka). `config.toml` jest zapasowy i obowiązuje tylko dla dni, których
+żadna kartoteka nie obejmuje; ekran o tym nie zakłada sam.
 
 ## Stan 6 — bramka JPK niedostępna
 
