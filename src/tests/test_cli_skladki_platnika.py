@@ -131,6 +131,7 @@ def test_wplata_skladek_z_cli_zapisuje_wiersz_i_dekret_spolki(spolka_z_lista, ca
         ma = {p.konto_numer: p.kwota for p in pozycje if p.strona == "Ma"}
         assert wn == {"225": Decimal("3815.67")}
         assert ma == {"130": Decimal("3815.67")}
+        _asercje_wpisu_wplaty(conn)
     finally:
         conn.close()
 
@@ -138,6 +139,42 @@ def test_wplata_skladek_z_cli_zapisuje_wiersz_i_dekret_spolki(spolka_z_lista, ca
         ["--config", str(cfg.plik_config), "podatki", "wplata", "lista", "--rodzaj", RODZAJ]
     ) == 0
     assert "składki ZUS płatnika" in capsys.readouterr().out
+
+
+def _asercje_wpisu_wplaty(conn) -> str:
+    """Wiersz wpłaty składek ma dokładnie jeden wpis `wplata_zapisana` w dzienniku, w tym samym
+    formacie co `podatki wplata dodaj`. Zwraca `dane_po` wpisu."""
+    wplata_id = conn.execute("SELECT id FROM wplata WHERE rodzaj = ?", (RODZAJ,)).fetchone()[0]
+    wpisy = conn.execute(
+        "SELECT encja_id, dane_po FROM dziennik_zdarzen "
+        "WHERE operacja = 'wplata_zapisana' AND encja = 'wplata'"
+    ).fetchall()
+    assert [w[0] for w in wpisy] == [wplata_id]
+    assert '"rodzaj": "skladki_zus_platnika"' in wpisy[0][1]
+    return wpisy[0][1]
+
+
+def test_place_wplata_z_cli_zapisuje_wpis_dziennika(spolka_z_lista, capsys):
+    """`place wplata` (CLI) idzie tą samą funkcją co ekran DRA i `podatki wplata dodaj`, więc
+    zapisuje ten sam wpis `wplata_zapisana`, a uwagi z wiersza poleceń trafiają do wpisu."""
+    cfg, conn = spolka_z_lista
+    conn.close()
+
+    kod = main(
+        [
+            "--config", str(cfg.plik_config), "place", "wplata",
+            "--okres", OKRES, "--data", "2027-01-15", "--kwota", "3815,67", "--uwagi", "przelew CLI",
+        ]
+    )
+
+    assert kod == 0
+    conn = db.polacz(cfg.sciezka("baza_danych"))
+    try:
+        dane_po = _asercje_wpisu_wplaty(conn)
+    finally:
+        conn.close()
+    assert '"okres": "2026-12"' in dane_po
+    assert '"uwagi": "przelew CLI"' in dane_po
 
 
 def _wiersz_wplaty_z_dokumentem(cfg) -> tuple[int, str, str, str, str]:

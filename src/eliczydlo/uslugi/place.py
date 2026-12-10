@@ -55,6 +55,7 @@ from eliczydlo.podatki import wplaty as podatki_wplaty
 from eliczydlo.uslugi import cit as uslugi_cit
 from eliczydlo.uslugi import dokumenty as uslugi_dokumenty
 from eliczydlo.uslugi import ksiegi_dokumenty
+from eliczydlo.uslugi import podatki as uslugi_podatki
 from eliczydlo.uslugi import zamkniecie_okresu
 from eliczydlo.uslugi import zus as uslugi_zus
 from eliczydlo.uslugi import zlozenia as uslugi_zlozenia
@@ -2266,32 +2267,28 @@ def _zapisz_wplate_skladek(
     wskazuje ją przez `dokument_id`. Wołający ma otwartą transakcję, więc kopia i wiersz
     powstają razem albo wcale."""
     dokument_id: int | None = None
+    ponownie_uzyty = False
     if plik is not None:
-        dokument_id = uslugi_dokumenty.kopia_dla_wpisu(
+        kopia = uslugi_dokumenty.kopia_dla_wpisu(
             cfg, conn, plik, kontekst=kontekst, data_dokumentu=data.isoformat()
-        ).dokument_id
-    wplata_id = podatki_wplaty.zapisz(
+        )
+        dokument_id = kopia.dokument_id
+        ponownie_uzyty = kopia.ponownie_uzyty
+    # Ta sama funkcja co `podatki wplata dodaj` i ekran wpłat: wiersz, wpis `wplata_zapisana`
+    # i wiązanie kopii w jednej transakcji wołającego.
+    return uslugi_podatki.zapisz_wiersz_wplaty(
         conn,
+        kontekst=kontekst,
         rodzaj=podatki_wplaty.RODZAJ_SKLADKI_ZUS_PLATNIKA,
         data_wplaty=data,
         okres=okres,
         kwota=kwota,
-        uwagi=(uwagi or "").strip() or None,
+        uwagi=uwagi,
         dokument_id=dokument_id,
+        ponownie_uzyty=ponownie_uzyty,
         dekret_id=dekret_id,
         kpir_wpis_id=kpir_wpis_id,
     )
-    if dokument_id is not None:
-        # Wpłatę wiąże wiersz wpłaty (`dokument_id` wyżej), stąd `wiazanie_wpisu` jak w `uslugi.podatki`.
-        uslugi_dokumenty.powiaz_z_encja(
-            conn,
-            dokument_id,
-            encja_typ="wplata",
-            encja_id=wplata_id,
-            kontekst=kontekst,
-            wiazanie_wpisu=True,
-        )
-    return wplata_id
 
 
 def _zapisz_wplate_bez_wpisu(

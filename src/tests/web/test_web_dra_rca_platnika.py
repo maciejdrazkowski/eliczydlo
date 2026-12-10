@@ -183,6 +183,7 @@ def test_wplata_w_terminie_daje_kol15_w_miesiacu_naleznosci_raz_na_token(
     assert odp.status_code == 200, odp.text
     assert powtorka.status_code == 200
     assert _liczba_wplat_platnika(baza_ksiegowa) == 1
+    assert liczba_dziennika(baza_ksiegowa, "wplata_zapisana") == 1
     kol15 = baza_ksiegowa.execute(
         "SELECT kol15_pozostale_wydatki FROM kpir_wpis WHERE miesiac = '2026-11'"
     ).fetchall()
@@ -216,6 +217,12 @@ def test_wplata_z_potwierdzeniem_z_przegladarki_to_wiersz_z_dokumentem_i_uwagami
     ).fetchone()
     assert uwagi == "przelew 20.01"
     assert Path(sciezka).read_bytes() == bajty
+    assert liczba_dziennika(baza_ksiegowa, "wplata_zapisana") == 1
+    dane_po = baza_ksiegowa.execute(
+        "SELECT dane_po FROM dziennik_zdarzen WHERE operacja = 'wplata_zapisana'"
+    ).fetchone()[0]
+    assert '"rodzaj": "skladki_zus_platnika"' in dane_po
+    assert '"uwagi": "przelew 20.01"' in dane_po
 
 
 @pokrywa_mutacje("ujmij_nkup_skladek_spolki")
