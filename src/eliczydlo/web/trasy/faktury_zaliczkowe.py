@@ -1,7 +1,7 @@
 """Ekran „Faktura zaliczkowa i rozliczeniowa” (ZAL i ROZ).
 
 Strona zleca wystawienie przez kolejkę (`faktura_zaliczkowa`), tak jak kreator FV: wysyłka do KSeF
-idzie wyłącznie przez workera, środowisko bierze z sesji, a odmowy (zły zestaw, spółka, numer
+idzie wyłącznie przez workera, środowisko bierze z sesji, a odmowy (zły zestaw, numer
 zaliczki) wychodzą PRZED kolejką i nie zużywają tokenu operacji. Ten sam adapter co okno i CLI
 (`klienci.polecenia.wystaw_zaliczke_z_formularza`).
 """
@@ -68,6 +68,7 @@ def wystaw(
     stawka_zaliczki: str = Form(""),
     data_otrzymania: str = Form(""),
     zaliczki: str = Form(""),
+    termin: str = Form(""),
 ) -> Response:
     """Krok 2 kreatora: zlecenie wystawienia ZAL albo ROZ workerowi. Każda odmowa
     (rodzaj, formularz, potwierdzenie) wychodzi PRZED kolejką i nie zużywa tokenu."""
@@ -118,6 +119,7 @@ def wystaw(
             )
         else:
             parametry["zaliczki"] = zaliczki
+            parametry["termin"] = termin
         try:
             zadanie = kolejka.zlec(
                 kon.conn,

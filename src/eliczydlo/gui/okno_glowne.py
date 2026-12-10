@@ -219,7 +219,7 @@ _GRUPY: tuple[Grupa, ...] = (
             Pozycja("Dokumenty miesiąca", "dokumenty", "dokumenty"),
             Pozycja("Faktury sprzedaży", "wysylki", "faktury_sprzedaz"),
             Pozycja("Faktury zakupu", "platnosci", "faktury_zakup"),
-            Pozycja("Faktura zaliczkowa i rozliczeniowa", "platnosci", "faktury_zaliczkowe", TYLKO_KPIR),
+            Pozycja("Faktura zaliczkowa i rozliczeniowa", "platnosci", "faktury_zaliczkowe"),
         ),
     ),
     Grupa("Bank", "bank", "bank"),
@@ -421,9 +421,7 @@ _CELE_SKRZYNKI: dict[str, str] = {
 _CELE_SKRZYNKI_KSIEGI_HANDLOWE: dict[str, str | None] = {
     "Podatki i deklaracje": "vat_jpk",
     "Rozliczenie roczne": None,
-    # Ekran ZAL/ROZ istnieje tylko dla KPiR (`EkranFakturyZaliczkowej` jest `None`
-    # dla ksiąg handlowych), więc przycisk nawigacji nie prowadzi nigdzie.
-    "Faktura zaliczkowa i rozliczeniowa": None,
+    "Faktura zaliczkowa i rozliczeniowa": "faktury_zaliczkowe",
 }
 
 
@@ -664,7 +662,7 @@ class OknoGlowne(QMainWindow):
         self._ekran_pit11_danina = EkranPit11Danina(cfg, watek) if kpir else None
         self._ekran_faktury = EkranFakturySprzedazy(cfg, watek, stan)
         self._ekran_faktury_zakupu = EkranFakturyZakupu(cfg, watek, stan)
-        self._ekran_faktury_zaliczkowe = EkranFakturyZaliczkowej(cfg, watek, stan) if kpir else None
+        self._ekran_faktury_zaliczkowe = EkranFakturyZaliczkowej(cfg, watek, stan)
         self._ekran_kontrahenci = EkranKontrahenci(cfg, watek)
         self._ekran_import_historii = EkranImportHistorii(cfg, watek)
         self._ekran_srodki_trwale = EkranSrodkiTrwale(cfg, watek)

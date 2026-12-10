@@ -153,6 +153,7 @@ PARAMETRY: dict[str, dict[str, str]] = {
         "stawka": "str?",
         "data_otrzymania": "str?",
         "zaliczki": "str?",
+        "termin": "str?",
         "tryb": "str?",
     },
     "ksef_rozstrzygnij_probe": {"proba_id": "int"},

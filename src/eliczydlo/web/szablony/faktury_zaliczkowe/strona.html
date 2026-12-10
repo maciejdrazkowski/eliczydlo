@@ -1,7 +1,7 @@
 {% extends "baza.html" %}
 {% from "kartoteki/_pola.html" import pole with context %}
 {% block tytul %}Faktura zaliczkowa i rozliczeniowa{% endblock %}
-{% block podtytul %}<p class="podtytul">Zaliczka (ZAL) przy zapłacie przed wykonaniem usługi i faktura rozliczeniowa (ROZ) z odliczeniem zaliczek. Tylko w KPiR.</p>{% endblock %}
+{% block podtytul %}<p class="podtytul">Zaliczka (ZAL) przy zapłacie przed wykonaniem usługi i faktura rozliczeniowa (ROZ) z odliczeniem zaliczek. Dla KPiR i spółki z o.o.</p>{% endblock %}
 {% block tresc %}
 <section aria-labelledby="naglowek-wystaw">
   <div class="karta-naglowek"><h2 id="naglowek-wystaw">Wystaw dokument</h2></div>
@@ -40,6 +40,7 @@
     {{ pole("data_otrzymania", "Data otrzymania zapłaty", typ="date", wymagane=False) }}
     <h3>Zaliczki do rozliczenia (tylko dla ROZ)</h3>
     {{ pole("zaliczki", "Numery faktur zaliczkowych po przecinku, np. ZAL/2026/1", wymagane=False) }}
+    {{ pole("termin", "Termin płatności rozrachunku (tylko ROZ w księgach spółki)", typ="date", wymagane=False) }}
     <label for="potwierdzenie">Aby potwierdzić, wpisz: <code>WYSLIJ {{ srodowisko|upper }} NIP-NABYWCY</code> (NIP nabywcy bez myślników i spacji)</label>
     <input type="text" id="potwierdzenie" name="potwierdzenie" required autocomplete="off" autocapitalize="off" spellcheck="false">
     <button type="submit" class="nieodwracalny">Wystaw i wyślij do KSeF</button>

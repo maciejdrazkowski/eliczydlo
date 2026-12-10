@@ -98,6 +98,11 @@ Rola = Literal[
     # kłamstwa o tym, kto tu decyduje.
     "amortyzacja",
     "umorzenie",
+    # Zaliczka otrzymana od odbiorcy (konto 201): zobowiązanie do czasu dostawy,
+    # nie przychód: przychód to wzrost kapitału własnego (art. 3 ust. 1 pkt 30 ustawy
+    # o rachunkowości), a zaliczka zwiększa wyłącznie zobowiązanie. Schematy ZAL i ROZ
+    # niosą tę rolę, nie `naleznosc`.
+    "zaliczka",
 ]
 
 #: Która kwota dokumentu wypełnia wiersz. Lista skończona i zamknięta —
@@ -239,6 +244,43 @@ SCHEMATY: Mapping[str, SchematDekretu] = {
             ),
             WierszSchematu(
                 rola="srodki_pieniezne", strona="Ma", zrodlo="brutto", konto="130"
+            ),
+        ),
+    ),
+    # Zaliczka (ZAL, spółka). Dwa dekrety z jednej faktury ZAL: wpłata na rachunek
+    # (brutto, bez dokumentu, bo wpłata jest zdarzeniem kasowym) i VAT należny od
+    # zaliczki (art. 106f ust. 1 pkt 3 i art. 19a ust. 8 ustawy o VAT: obowiązek z chwilą
+    # otrzymania zapłaty). Konto 201 jest zobowiązaniem wobec odbiorcy, nie rozrachunkiem.
+    "zaliczka_wplata": SchematDekretu(
+        nazwa="zaliczka_wplata",
+        opis="Wpłata zaliczki od odbiorcy na rachunek bieżący",
+        wiersze=(
+            WierszSchematu(rola="srodki_pieniezne", strona="Wn", zrodlo="brutto", konto="130"),
+            WierszSchematu(rola="zaliczka", strona="Ma", zrodlo="brutto", konto="201"),
+        ),
+    ),
+    "zaliczka_faktura": SchematDekretu(
+        nazwa="zaliczka_faktura",
+        opis="Faktura zaliczkowa: VAT należny od otrzymanej zaliczki",
+        wiersze=(
+            WierszSchematu(rola="zaliczka", strona="Wn", zrodlo="vat", konto="201"),
+            WierszSchematu(rola="vat_nalezny", strona="Ma", zrodlo="vat", konto="221"),
+        ),
+    ),
+    # Rozliczenie zaliczek w fakturze ROZ: zdejmuje zobowiązanie 201 wobec odbiorcy
+    # i zdejmuje z należności kwotę netto zaliczek (rozrachunek „rozlicza”).
+    "rozliczenie_zaliczki": SchematDekretu(
+        nazwa="rozliczenie_zaliczki",
+        opis="Rozliczenie zaliczek w fakturze rozliczeniowej",
+        wiersze=(
+            WierszSchematu(rola="zaliczka", strona="Wn", zrodlo="netto", konto="201"),
+            WierszSchematu(
+                rola="naleznosc",
+                strona="Ma",
+                zrodlo="netto",
+                konto=rozrachunki.KONTO_ODBIORCY,
+                analityka_nip=True,
+                rozrachunek="rozlicza",
             ),
         ),
     ),

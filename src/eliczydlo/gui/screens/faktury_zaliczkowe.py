@@ -1,4 +1,4 @@
-"""Ekran „Faktura zaliczkowa i rozliczeniowa” (ZAL i ROZ), tylko tor KPiR.
+"""Ekran „Faktura zaliczkowa i rozliczeniowa” (ZAL i ROZ) dla KPiR i spółki.
 
 Wystawienie idzie przez ten sam adapter co strona i CLI (`klienci.polecenia
 .wystaw_zaliczke_z_formularza`), w wątku roboczym. Ekran nie zna kwot (`Decimal`

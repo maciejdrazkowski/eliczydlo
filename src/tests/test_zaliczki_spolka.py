@@ -1,0 +1,331 @@
+"""Zaliczka (ZAL) i rozliczenie (ROZ) w księgach spółki: dekret i salda.
+
+Podmiot to spółka założona procedurą startu, jak w `test_uslugi_ksiegi_dokumenty`.
+Każda liczba oczekiwana jest policzona ręcznie tutaj, a nie odczytana z funkcji
+testowanej. Stawka 23%. Podatek zaliczki K_P = Z_B × 23 / 123, zaokrąglony do
+grosza (art. 106f ust. 1 pkt 3 ustawy o VAT, wzór w `faktury.model.DaneZaliczki`).
+
+Salda liczone są z tabeli `zapis` (suma Wn i suma Ma osobno), nie z
+`obroty_i_salda`, który jest drugą implementacją tej samej arytmetyki. Jedyne
+sprawdzenie zbiorcze, `obroty_i_salda(...).sprawdz()`, dodaje się na końcu.
+"""
+
+from __future__ import annotations
+
+import sqlite3
+from datetime import date
+from decimal import Decimal
+from pathlib import Path
+
+import pytest
+
+from eliczydlo.bledy import KsiegiError
+from eliczydlo.core import config as core_config
+from eliczydlo.core import db
+from eliczydlo.core.config import Konfiguracja
+from eliczydlo.faktury.model import DaneFaktury, DaneZaliczki, Podmiot, PozycjaFaktury, ZaliczkaRozliczana
+from eliczydlo.ksiegi import dziennik as ksiegi_dziennik
+from eliczydlo.ksiegi import plan_kont as ksiegi_plan_kont
+from eliczydlo.uslugi import faktury as uslugi_faktury
+from eliczydlo.uslugi import inicjacja
+from eliczydlo.uslugi import ksiegi as uslugi_ksiegi
+from eliczydlo.uslugi import ksiegi_dokumenty
+from tests.conftest import NIP_TESTOWY, kontekst_testowy, wstaw_rachunek_wlasny_domyslny
+
+_START = date(2027, 1, 1)
+_KONIEC = date(2027, 12, 31)
+#: Dzień otrzymania zapłaty zaliczki (art. 19a ust. 8 ustawy o VAT) i wystawienia ZAL.
+_ZAPLATA = date(2027, 3, 20)
+#: Dzień dostawy, w którym wystawiono fakturę ROZ.
+_DOSTAWA = date(2027, 4, 5)
+_TERMIN = date(2027, 4, 20)
+_NIP_ODBIORCY = "1111111111"
+_KONTO_ODBIORCY = f"200.{_NIP_ODBIORCY}"
+_KONTO_ZALICZEK = "201"
+
+_SPRZEDAWCA = Podmiot(
+    nip=NIP_TESTOWY,
+    nazwa="Testowa sp. z o.o.",
+    adres_l1="ul. Testowa 1",
+    adres_l2="00-001 Warszawa",
+)
+_NABYWCA = Podmiot(
+    nip=_NIP_ODBIORCY,
+    nazwa="Gmina Testowa",
+    adres_l1="ul. Urzędowa 5",
+    adres_l2="00-002 Testowo",
+)
+#: Zamówienie: 1000,00 zł netto, 23% VAT, brutto 1230,00 zł.
+_POZYCJE = (
+    PozycjaFaktury(
+        nazwa="Usługa testowa",
+        ilosc=Decimal("1"),
+        jm="szt",
+        cena_netto=Decimal("1000.00"),
+        stawka_vat="23",
+    ),
+)
+
+
+@pytest.fixture
+def spolka(tmp_path: Path) -> tuple[Konfiguracja, sqlite3.Connection]:
+    """Spółka z o.o. z okresem obrotowym 2027 i zasianym planem kont (z pliku wzorcowego)."""
+    wynik = inicjacja.zaloz_podmiot(
+        tmp_path / "spolka",
+        kontekst=kontekst_testowy("założenie spółki"),
+        nip=NIP_TESTOWY,
+        nazwa="Testowa sp. z o.o.",
+        data_rozpoczecia=_START,
+        forma_prawna="sp_zoo",
+    )
+    cfg = core_config.wczytaj(sciezka_config=wynik.plik_config)
+    conn = db.polacz(wynik.sciezka_bazy)
+    kontekst = kontekst_testowy("przygotowanie ksiąg")
+    uslugi_ksiegi.otworz_okres_obrotowy(
+        conn, kontekst=kontekst, nazwa="2027", data_od=_START, data_do=_KONIEC
+    )
+    uslugi_ksiegi.zasiej_plan_kont(conn, kontekst=kontekst, obowiazuje_od=_START)
+    wstaw_rachunek_wlasny_domyslny(
+        conn, iban="PL27114020040000300201355387", nazwa_banku="mBank",
+        wlasciciel_nazwa="Testowa sp. z o.o.",
+    )
+    yield cfg, conn
+    conn.close()
+
+
+def _obroty(conn: sqlite3.Connection, konto: str) -> tuple[Decimal, Decimal]:
+    """(suma Wn, suma Ma) konta w złotych, z tabeli `zapis`."""
+    wn, ma = conn.execute(
+        "SELECT COALESCE(SUM(CASE WHEN strona = 'Wn' THEN kwota_grosze END), 0), "
+        "COALESCE(SUM(CASE WHEN strona = 'Ma' THEN kwota_grosze END), 0) "
+        "FROM zapis WHERE konto_numer = ?",
+        (konto,),
+    ).fetchone()
+    return Decimal(wn) / 100, Decimal(ma) / 100
+
+
+def _pozycje(conn: sqlite3.Connection, dekret_id: int) -> list[tuple[str, str, Decimal]]:
+    return [
+        (p.konto_numer, p.strona, p.kwota)
+        for p in ksiegi_dziennik.pozycje_dekretu(conn, dekret_id)
+    ]
+
+
+def _zal(numer: str, kwota_zaplaty: str) -> DaneFaktury:
+    return DaneFaktury(
+        numer=numer,
+        data_wystawienia=_ZAPLATA,
+        data_sprzedazy=_ZAPLATA,
+        miejsce_wystawienia="Warszawa",
+        sprzedawca=_SPRZEDAWCA,
+        nabywca=_NABYWCA,
+        tryb_vat="vat",
+        pozycje=_POZYCJE,
+        zaliczka=DaneZaliczki(
+            kwota_zaplaty=Decimal(kwota_zaplaty), stawka="23", data_otrzymania=_ZAPLATA
+        ),
+    )
+
+
+def _roz(numer: str, zaliczki: tuple[ZaliczkaRozliczana, ...]) -> DaneFaktury:
+    return DaneFaktury(
+        numer=numer,
+        data_wystawienia=_DOSTAWA,
+        data_sprzedazy=_DOSTAWA,
+        miejsce_wystawienia="Warszawa",
+        sprzedawca=_SPRZEDAWCA,
+        nabywca=_NABYWCA,
+        tryb_vat="vat",
+        pozycje=_POZYCJE,
+        rozliczone_zaliczki=zaliczki,
+    )
+
+
+def test_plan_wzorcowy_ma_konto_zaliczek_otrzymanych(
+    spolka: tuple[Konfiguracja, sqlite3.Connection],
+) -> None:
+    """Zasiew z pliku wzorcowego wpisuje 201 jako zobowiązanie (Ma), nie przychód."""
+    _cfg, conn = spolka
+    konto = ksiegi_plan_kont.konto(conn, _KONTO_ZALICZEK)
+    assert konto is not None
+    assert (konto.zespol, konto.rodzaj, konto.typ_salda) == (2, "bilansowe", "Ma")
+    assert konto.nazwa == "Zaliczki otrzymane od odbiorców"
+
+
+def test_migracja_0092_dopisuje_konto_201_do_istniejacego_planu(
+    spolka: tuple[Konfiguracja, sqlite3.Connection],
+) -> None:
+    """Plan sprzed migracji nie ma 201. Migracja je dopisuje, nie zmienia innych wierszy
+    i przy drugim uruchomieniu nic nie dokłada."""
+    _cfg, conn = spolka
+    sciezka = Path(__file__).resolve().parents[1] / "eliczydlo" / "core" / "migrations" / "0092_zaliczki_spolka.sql"
+    conn.execute("DELETE FROM konto WHERE numer = ?", (_KONTO_ZALICZEK,))
+    przed = conn.execute("SELECT numer, nazwa, typ_salda, obowiazuje_od FROM konto ORDER BY numer").fetchall()
+
+    conn.executescript(sciezka.read_text(encoding="utf-8"))
+    po_pierwszym = conn.execute("SELECT numer, nazwa, typ_salda, obowiazuje_od FROM konto ORDER BY numer").fetchall()
+    conn.executescript(sciezka.read_text(encoding="utf-8"))
+    po_drugim = conn.execute("SELECT numer, nazwa, typ_salda, obowiazuje_od FROM konto ORDER BY numer").fetchall()
+
+    wiersz_201 = [tuple(w) for w in po_pierwszym if w[0] == _KONTO_ZALICZEK]
+    assert wiersz_201 == [(_KONTO_ZALICZEK, "Zaliczki otrzymane od odbiorców", "Ma", str(_START))]
+    assert [tuple(w) for w in po_pierwszym if w[0] != _KONTO_ZALICZEK] == [tuple(w) for w in przed]
+    assert po_drugim == po_pierwszym
+
+
+def test_zaliczka_wpisuje_wplate_i_vat_bez_przychodu(
+    spolka: tuple[Konfiguracja, sqlite3.Connection],
+) -> None:
+    """ZAL na 1230,00 zł brutto (zaliczka 100% zamówienia, stawka 23%).
+
+    Ręcznie: K_P = 1230 × 23 / 123 = 230,00 zł; netto zaliczki = 1000,00 zł.
+    Wpłata: Wn 130 1230,00 / Ma 201 1230,00. Faktura ZAL: Wn 201 230,00 / Ma 221 230,00.
+    Saldo 201 po zaliczce = 1230 − 230 = 1000 zł (Ma), czyli netto, które zostaje do
+    rozliczenia. Przychód 700 nie rusza się: zaliczka nie jest przychodem."""
+    cfg, conn = spolka
+    wynik = ksiegi_dokumenty.wystaw_zadekretuj_i_zasil_rejestr(
+        cfg,
+        conn,
+        lambda numer: _zal(numer, "1230.00"),
+        kontekst=kontekst_testowy("wystawienie ZAL"),
+        rok=2027,
+        nabywca_nip=_NIP_ODBIORCY,
+        termin=None,
+        tryb="offline",
+        offline_przypadek="niedostepnosc",
+        seria="ZAL",
+    )
+
+    assert _pozycje(conn, wynik.dekret_id) == [
+        (_KONTO_ZALICZEK, "Wn", Decimal("230.00")),
+        ("221", "Ma", Decimal("230.00")),
+    ]
+    assert len(wynik.dekrety_dodatkowe) == 1
+    assert _pozycje(conn, wynik.dekrety_dodatkowe[0]) == [
+        ("130", "Wn", Decimal("1230.00")),
+        (_KONTO_ZALICZEK, "Ma", Decimal("1230.00")),
+    ]
+    assert wynik.rozrachunek_id is None
+    assert _obroty(conn, _KONTO_ZALICZEK) == (Decimal("230.00"), Decimal("1230.00"))
+    assert _obroty(conn, "700") == (Decimal("0"), Decimal("0"))
+    assert _obroty(conn, "221") == (Decimal("0"), Decimal("230.00"))
+
+    okres = uslugi_ksiegi.okresy(conn)[0]
+    uslugi_ksiegi.obroty_i_salda(conn, okres_id=okres.id).sprawdz()
+
+
+def test_rozliczenie_zdejmuje_zaliczke_i_zostawia_dopłate_w_rozrachunku(
+    spolka: tuple[Konfiguracja, sqlite3.Connection],
+) -> None:
+    """Zaliczka 615,00 zł brutto (K_P = 615 × 23 / 123 = 115,00; netto = 500,00), potem ROZ
+    na zamówienie 1000,00 zł netto / 1230,00 zł brutto.
+
+    Ręcznie, ROZ:
+      VAT należny od dopłaty = 615 × 23 / 123 = 115,00 (VAT z XML, rejestr to samo).
+      Netto dopłaty = 615 − 115 = 500,00; netto zaliczki = 500,00.
+      Faktura ROZ: Wn 200 1115,00 (615 dopłaty + 500 netto zaliczki) /
+                   Ma 700 1000,00 (przychód z pełnego netto zamówienia) /
+                   Ma 221 115,00 (VAT tylko od dopłaty).
+      Rozliczenie: Wn 201 500,00 / Ma 200 500,00.
+    Po wszystkim: 201 = 0 (615 Ma wpłaty = 115 VAT + 500 rozliczenia); 221 Ma = 230,00
+    (115 ZAL + 115 ROZ = VAT zamówienia 1230 − 1000); 700 Ma = 1000,00; 130 Wn = 615,00;
+    rozrachunek odbiorcy otwarty na 615,00 (kwota do zapłaty z faktury)."""
+    cfg, conn = spolka
+    zal = ksiegi_dokumenty.wystaw_zadekretuj_i_zasil_rejestr(
+        cfg,
+        conn,
+        lambda numer: _zal(numer, "615.00"),
+        kontekst=kontekst_testowy("wystawienie ZAL"),
+        rok=2027,
+        nabywca_nip=_NIP_ODBIORCY,
+        termin=None,
+        tryb="offline",
+        offline_przypadek="niedostepnosc",
+        seria="ZAL",
+    )
+    zal_id = zal.wystawienie.faktura_id
+    zal_numer = zal.wystawienie.numer
+
+    def zbuduj_roz(numer: str) -> DaneFaktury:
+        return _roz(numer, uslugi_faktury.zaliczki_do_rozliczenia(conn, (zal_id,)))
+
+    roz = ksiegi_dokumenty.wystaw_zadekretuj_i_zasil_rejestr(
+        cfg,
+        conn,
+        zbuduj_roz,
+        kontekst=kontekst_testowy("wystawienie ROZ"),
+        rok=2027,
+        nabywca_nip=_NIP_ODBIORCY,
+        termin=_TERMIN,
+        tryb="offline",
+        offline_przypadek="niedostepnosc",
+        seria="ROZ",
+        zaliczki_ids=(zal_id,),
+    )
+
+    assert zal_numer != roz.wystawienie.numer
+    assert _pozycje(conn, roz.dekret_id) == [
+        (_KONTO_ODBIORCY, "Wn", Decimal("1115.00")),
+        ("700", "Ma", Decimal("1000.00")),
+        ("221", "Ma", Decimal("115.00")),
+    ]
+    assert roz.rozrachunek_id is not None
+    assert len(roz.dekrety_dodatkowe) == 1
+    assert _pozycje(conn, roz.dekrety_dodatkowe[0]) == [
+        (_KONTO_ZALICZEK, "Wn", Decimal("500.00")),
+        (_KONTO_ODBIORCY, "Ma", Decimal("500.00")),
+    ]
+
+    assert _obroty(conn, _KONTO_ZALICZEK) == (Decimal("615.00"), Decimal("615.00"))
+    assert _obroty(conn, "700") == (Decimal("0"), Decimal("1000.00"))
+    assert _obroty(conn, "221") == (Decimal("0"), Decimal("230.00"))
+    assert _obroty(conn, "130") == (Decimal("615.00"), Decimal("0"))
+    wn_odbiorca, ma_odbiorca = _obroty(conn, _KONTO_ODBIORCY)
+    assert wn_odbiorca - ma_odbiorca == Decimal("615.00")
+    rozliczone = conn.execute("SELECT COALESCE(SUM(kwota_grosze), 0) FROM rozliczenie_rozrachunku").fetchone()[0]
+    assert Decimal(rozliczone) / 100 == Decimal("500.00")
+
+    okres = uslugi_ksiegi.okresy(conn)[0]
+    uslugi_ksiegi.obroty_i_salda(conn, okres_id=okres.id).sprawdz()
+
+
+def test_roz_bez_terminu_odmawia_przed_numerem(
+    spolka: tuple[Konfiguracja, sqlite3.Connection],
+) -> None:
+    """Rozrachunek ROZ wymaga terminu płatności. Brak terminu to odmowa przed numerem:
+    nie powstaje ani faktura, ani dekret."""
+    cfg, conn = spolka
+    zal = ksiegi_dokumenty.wystaw_zadekretuj_i_zasil_rejestr(
+        cfg,
+        conn,
+        lambda numer: _zal(numer, "615.00"),
+        kontekst=kontekst_testowy("wystawienie ZAL"),
+        rok=2027,
+        nabywca_nip=_NIP_ODBIORCY,
+        termin=None,
+        tryb="offline",
+        offline_przypadek="niedostepnosc",
+        seria="ZAL",
+    )
+    zal_id = zal.wystawienie.faktura_id
+    faktury_przed = conn.execute("SELECT COUNT(*) FROM faktura_sprzedazy").fetchone()[0]
+    dekrety_przed = conn.execute("SELECT COUNT(*) FROM dekret").fetchone()[0]
+
+    with pytest.raises(KsiegiError) as blad:
+        ksiegi_dokumenty.wystaw_zadekretuj_i_zasil_rejestr(
+            cfg,
+            conn,
+            lambda numer: _roz(numer, uslugi_faktury.zaliczki_do_rozliczenia(conn, (zal_id,))),
+            kontekst=kontekst_testowy("wystawienie ROZ"),
+            rok=2027,
+            nabywca_nip=_NIP_ODBIORCY,
+            termin=None,
+            tryb="offline",
+            offline_przypadek="niedostepnosc",
+            seria="ROZ",
+            zaliczki_ids=(zal_id,),
+        )
+
+    assert blad.value.kod == "ksiegi.termin_niewskazany"
+    assert conn.execute("SELECT COUNT(*) FROM faktura_sprzedazy").fetchone()[0] == faktury_przed
+    assert conn.execute("SELECT COUNT(*) FROM dekret").fetchone()[0] == dekrety_przed

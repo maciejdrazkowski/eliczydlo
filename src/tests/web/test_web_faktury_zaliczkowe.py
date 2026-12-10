@@ -1,12 +1,11 @@
 """Ekran „Faktura zaliczkowa i rozliczeniowa” (ZAL i ROZ) na stronie: zlecenie przez kolejkę.
 
 Skutek mierzony w bazie po POST: wiersz `kolejka_zadan` z rodzajem `faktura_zaliczkowa` i stanem
-`oczekuje` (numer rezerwuje dopiero worker), zero wierszy `faktura_sprzedazy`. Spółka (`sp_zoo`)
-dostaje odmowę PRZED kolejką i bez śladu w bazie: ZAL i ROZ są tylko w KPiR.
+`oczekuje` (numer rezerwuje dopiero worker), zero wierszy `faktura_sprzedazy`. Ta sama droga dla
+KPiR (`jdg`) i spółki (`sp_zoo`): ekran jest `TOR_OBA`, jak faktury sprzedaży.
 
-MUTACJA-DOWOD: usunięcie odmowy dla spółki w `klienci/polecenia.py::wystaw_zaliczke_lub_rozliczenie`
-→ czerwony `test_spolka_nie_dostaje_zlecenia_zaliczki`; zamiana `"faktura_zaliczkowa"` na inny
-rodzaj w `trasy/faktury_zaliczkowe.py` → czerwony `test_zal_zleca_zadanie_jeden_raz_na_token`.
+MUTACJA-DOWOD: zamiana `"faktura_zaliczkowa"` na inny rodzaj w `trasy/faktury_zaliczkowe.py`
+→ czerwony `test_zal_zleca_zadanie_jeden_raz_na_token`.
 """
 
 from __future__ import annotations
@@ -63,7 +62,7 @@ def _formularz_zal(csrf: str, **zmiany: str) -> dict[str, str]:
 
 
 @pokrywa_mutacje("wystaw_zaliczke_lub_rozliczenie", "wystaw_zaliczke_z_formularza")
-@JDG
+@DWA_TORY
 def test_zal_zleca_zadanie_jeden_raz_na_token(klient, csrf_sesji, ustawienia, forma_prawna):
     srodowisko = _srodowisko_na_stronie(klient.get("/faktury-zaliczkowe").text)
     dane = _formularz_zal(csrf_sesji, potwierdzenie=f"WYSLIJ {srodowisko} {NIP}")
@@ -83,19 +82,7 @@ def test_zal_zleca_zadanie_jeden_raz_na_token(klient, csrf_sesji, ustawienia, fo
 
 
 @pokrywa_mutacje("wystaw_zaliczke_lub_rozliczenie", "wystaw_zaliczke_z_formularza")
-@pytest.mark.parametrize("forma_prawna", ["sp_zoo"])
-def test_spolka_nie_dostaje_zlecenia_zaliczki(klient, csrf_sesji, ustawienia, forma_prawna):
-    """Spolka z o.o. (ksiegi handlowe): ekran jest TOR_KPIR, wiec `otworz` odpowiada 404 przed
-    kolejka i przed numeracja. Zadnego wiersza `faktura_zaliczkowa`, zadnej faktury."""
-    odp: Any = klient.post("/faktury-zaliczkowe/wystaw", data=_formularz_zal(csrf_sesji))
-
-    assert odp.status_code == 404
-    assert liczba(ustawienia, "SELECT count(*) FROM kolejka_zadan WHERE rodzaj = 'faktura_zaliczkowa'") == 0
-    assert liczba(ustawienia, "SELECT count(*) FROM faktura_sprzedazy") == 0
-
-
-@pokrywa_mutacje("wystaw_zaliczke_lub_rozliczenie", "wystaw_zaliczke_z_formularza")
-@JDG
+@DWA_TORY
 def test_zle_potwierdzenie_nie_zleca_zadania(klient, csrf_sesji, ustawienia, forma_prawna):
     """Bez wpisanej frazy `WYSLIJ <ŚRODOWISKO> <NIP>` odmowa PRZED kolejką i bez zużycia tokenu."""
     odp = klient.post("/faktury-zaliczkowe/wystaw", data=_formularz_zal(csrf_sesji, potwierdzenie="zle"))

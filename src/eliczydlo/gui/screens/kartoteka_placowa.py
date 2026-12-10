@@ -50,6 +50,7 @@ from eliczydlo.uslugi.place import (
     PODPOWIEDZ_ZRODLA_STOPY,
     StopaWypadkowa,
     UmowaPlacowa,
+    inne_zrodla_umowy,
     opcje_kup,
 )
 
@@ -73,6 +74,7 @@ _KOLUMNY_UMOW = (
     "KUP",
     "PIT-2",
     "PPK",
+    "Inne źródła",
 )
 _KOLUMNY_STOP = ("Od", "Do", "Stopa", "Źródło")
 
@@ -608,6 +610,7 @@ class EkranKartotekaPlacowa(QWidget):
                 _etykieta(_KUP, u.kup),
                 "tak" if u.pit2 else "nie",
                 _etykieta(_PPK, u.ppk),
+                inne_zrodla_umowy(u),
             )
             for kolumna, tekst in enumerate(kolumny):
                 self._tabela_umow.setItem(i, kolumna, QTableWidgetItem(tekst))

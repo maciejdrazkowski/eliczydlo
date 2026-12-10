@@ -19,7 +19,7 @@ from fastapi import APIRouter, Form, Request
 from fastapi.responses import Response
 
 from eliczydlo.klienci import polecenia
-from eliczydlo.uslugi.place import PODPOWIEDZ_ZRODLA_STOPY, opcje_kup
+from eliczydlo.uslugi.place import PODPOWIEDZ_ZRODLA_STOPY, inne_zrodla_umowy, opcje_kup
 from eliczydlo.web import operacje
 from eliczydlo.web.akcje import uruchom, uzupelnij
 from eliczydlo.web.ekrany import Ekran, Kolumna, KontekstEkranu, otworz, strona_ekranu
@@ -64,6 +64,7 @@ KOLUMNY_UMOW = (
     Kolumna("kup", "KUP"),
     Kolumna("pit2", "PIT-2"),
     Kolumna("ppk", "PPK"),
+    Kolumna("inne_zrodla", "Inne źródła"),
 )
 KOLUMNY_STOP = (
     Kolumna("od", "Od"),
@@ -120,6 +121,7 @@ def kartoteka_placowa(request: Request) -> Response:
                 "kup": _etykieta(_KUP, u.kup),
                 "pit2": "tak" if u.pit2 else "nie",
                 "ppk": _etykieta(_PPK, u.ppk),
+                "inne_zrodla": inne_zrodla_umowy(u),
             }
             for u in umowy
         ]

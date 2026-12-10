@@ -76,7 +76,7 @@ from typing import Callable, Mapping
 
 import httpx
 
-from eliczydlo.bledy import BladFormularzaFakturyError, FakturyError, KonfiguracjaError
+from eliczydlo.bledy import BladFormularzaFakturyError, FakturyError, KonfiguracjaError, KsiegiError
 from eliczydlo.core import dziennik as core_dziennik
 from eliczydlo.core.config import FORMY_PRAWNE, RODZAJ_KSIEGI, Konfiguracja
 from eliczydlo.core.kontekst import Kontekst
@@ -84,6 +84,7 @@ from eliczydlo.core.transakcja import po_zatwierdzeniu, transakcja
 from eliczydlo.faktury import wystaw as faktury_wystaw
 from eliczydlo.faktury import wizualizacja
 from eliczydlo.faktury.model import DaneFaktury
+from eliczydlo.faktury.numeracja import Seria
 from eliczydlo.faktury.widok import WierszFaktury, faktury_roku
 from eliczydlo.faktury.wystaw import (
     OfflinePrzypadek,
@@ -815,6 +816,9 @@ class WynikWystawieniaIZadekretowania:
     rozrachunek_id: int | None
     konto_rozrachunkowe: str | None
     rejestr_vat_id: int
+    #: Dekrety pomocnicze tej samej faktury: wpłata zaliczki (ZAL) albo rozliczenie zaliczek (ROZ).
+    #: Pusto dla FV.
+    dekrety_dodatkowe: tuple[int, ...] = ()
 
 
 def sprawdz_walute_ksiegowa(waluta: str) -> None:
@@ -831,6 +835,133 @@ def sprawdz_walute_ksiegowa(waluta: str) -> None:
         )
 
 
+def _zadekretuj_fakture(
+    conn: sqlite3.Connection,
+    *,
+    seria: Seria,
+    dane: DaneFaktury,
+    dokument_id: int,
+    termin: date | None,
+    konta: Mapping[str, str] | None,
+) -> tuple[ksiegi_dekretacja.WynikDekretacji, tuple[int, ...]]:
+    """Dekret faktury spółki i jego dekrety pomocnicze, wszystko w tej samej transakcji.
+
+    FV: sprzedaż krajowa (netto, VAT, brutto z faktury).
+
+    ZAL: wpłata zaliczki na rachunek (bez dokumentu, bo wpłata to zdarzenie kasowe), a na
+    dokumencie faktury VAT należny od zaliczki. Data operacji obu to dzień otrzymania zapłaty
+    (art. 19a ust. 8 ustawy o VAT). Kwoty z `DaneZaliczki`, ten sam wzór co w XML i rejestrze.
+
+    ROZ: sprzedaż na kwotę pozostałą z faktury, powiększoną o netto zaliczek, plus
+    rozliczenie zaliczek. Dzięki powiększeniu rozrachunek po rozliczeniu wynosi dokładnie
+    kwotę do zapłaty z faktury, a VAT należny jest tylko od dołącza, zgodnie z XML. Rozliczenie
+    zdejmuje konto zaliczek (201) i rozrachunek odbiorcy.
+    """
+    numer = dane.numer
+    kwoty = KwotyDokumentu(netto=dane.netto, vat=dane.vat, brutto=dane.brutto)
+    data_zaksiegowania = max(dane.data_sprzedazy, dane.data_wystawienia)
+    if seria == "FV":
+        dekret = ksiegi_dekretacja.zadekretuj(
+            conn,
+            wzor=ksiegi_dekretacja.schemat("sprzedaz_krajowa"),
+            kwoty=kwoty,
+            data_operacji=dane.data_sprzedazy,
+            data_zaksiegowania=data_zaksiegowania,
+            opis=f"Faktura {numer}",
+            nip=dane.nabywca.nip,
+            nazwa_kontrahenta=dane.nabywca.nazwa,
+            dokument_id=dokument_id,
+            termin=termin,
+            konta=konta,
+        )
+        return dekret, ()
+    if seria == "ZAL":
+        zaliczka = dane.zaliczka
+        if zaliczka is None:
+            raise KsiegiError(
+                f"Faktura ZAL {numer} nie niesie kwoty zaliczki, więc nie ma czego zadekretować.",
+                kod="ksiegi.dokument_niespojny",
+            )
+        data_zaplaty = zaliczka.data_otrzymania
+        data_zaksiegowania_zal = max(data_zaplaty, dane.data_wystawienia)
+        wplata = ksiegi_dekretacja.zadekretuj(
+            conn,
+            wzor=ksiegi_dekretacja.schemat("zaliczka_wplata"),
+            kwoty=kwoty,
+            data_operacji=data_zaplaty,
+            data_zaksiegowania=data_zaksiegowania_zal,
+            opis=f"Wpłata zaliczki na fakturę {numer}",
+            dokument_id=None,
+            konta=konta,
+        )
+        dekret = ksiegi_dekretacja.zadekretuj(
+            conn,
+            wzor=ksiegi_dekretacja.schemat("zaliczka_faktura"),
+            kwoty=kwoty,
+            data_operacji=data_zaplaty,
+            data_zaksiegowania=data_zaksiegowania_zal,
+            opis=f"Faktura zaliczkowa {numer}",
+            dokument_id=dokument_id,
+            konta=konta,
+        )
+        return dekret, (wplata.dekret_id,)
+    if seria != "ROZ":
+        raise KsiegiError(
+            f"Seria {seria} nie ma dekretu w księgach spółki.", kod="ksiegi.dokument_niespojny"
+        )
+    if termin is None:
+        raise KsiegiError(
+            "Faktura ROZ otwiera rozrachunek z odbiorcą, a terminu płatności nie podano.",
+            kod="ksiegi.termin_niewskazany",
+        )
+    netto_zaliczek = sum(
+        (z.zaliczka.netto for z in dane.rozliczone_zaliczki), Decimal("0.00")
+    )
+    dekret = ksiegi_dekretacja.zadekretuj(
+        conn,
+        wzor=ksiegi_dekretacja.schemat("sprzedaz_krajowa"),
+        kwoty=KwotyDokumentu(
+            netto=dane.netto + netto_zaliczek,
+            vat=dane.vat,
+            brutto=dane.brutto + netto_zaliczek,
+        ),
+        data_operacji=dane.data_sprzedazy,
+        data_zaksiegowania=data_zaksiegowania,
+        opis=f"Faktura {numer}",
+        nip=dane.nabywca.nip,
+        nazwa_kontrahenta=dane.nabywca.nazwa,
+        dokument_id=dokument_id,
+        termin=termin,
+        konta=konta,
+    )
+    rozliczenie = ksiegi_dekretacja.zadekretuj(
+        conn,
+        wzor=ksiegi_dekretacja.schemat("rozliczenie_zaliczki"),
+        kwoty=KwotyDokumentu(
+            netto=netto_zaliczek, vat=Decimal("0.00"), brutto=netto_zaliczek
+        ),
+        data_operacji=dane.data_sprzedazy,
+        data_zaksiegowania=data_zaksiegowania,
+        opis=f"Rozliczenie zaliczek w fakturze {numer}",
+        nip=dane.nabywca.nip,
+        nazwa_kontrahenta=dane.nabywca.nazwa,
+        dokument_id=None,
+        konta=konta,
+    )
+    if dekret.rozrachunek_id is None or rozliczenie.zapis_rozrachunkowy_id is None:
+        raise KsiegiError(
+            f"Rozliczenie faktury ROZ {numer} nie znalazło rozrachunku do zdjęcia.",
+            kod="ksiegi.dokument_niespojny",
+        )
+    ksiegi_rozrachunki.rozlicz(
+        conn,
+        rozrachunek_id=dekret.rozrachunek_id,
+        zapis_id=rozliczenie.zapis_rozrachunkowy_id,
+        kwota=netto_zaliczek,
+    )
+    return dekret, (rozliczenie.dekret_id,)
+
+
 def wystaw_zadekretuj_i_zasil_rejestr(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,
@@ -839,7 +970,7 @@ def wystaw_zadekretuj_i_zasil_rejestr(
     kontekst: Kontekst,
     rok: int,
     nabywca_nip: str,
-    termin: date,
+    termin: date | None,
     tryb: TrybWystawienia = "online",
     offline_przypadek: OfflinePrzypadek | None = None,
     srodowisko: str | None = None,
@@ -848,6 +979,8 @@ def wystaw_zadekretuj_i_zasil_rejestr(
     tp: bool = False,
     konta: Mapping[str, str] | None = None,
     http: httpx.Client | None = None,
+    seria: Seria = "FV",
+    zaliczki_ids: tuple[int, ...] = (),
 ) -> WynikWystawieniaIZadekretowania:
     """Wystawienie faktury, wysyłka (albo tryb offline24), zapis PDF,
     DEKRET w dzienniku księgowań, rozrachunek z odbiorcą, zasilenie
@@ -878,6 +1011,12 @@ def wystaw_zadekretuj_i_zasil_rejestr(
     zostawał pusty po `faktury wystaw`."""
     wymagaj_ksiegi_handlowe(cfg)
     sprawdz_walute_ksiegowa(zbuduj_dane("PROBA").waluta)
+    # Termin rozrachunku ROZ jest wymagany PRZED numerem i wysyłką (reguła 8).
+    if seria == "ROZ" and termin is None:
+        raise KsiegiError(
+            "Faktura ROZ otwiera rozrachunek z odbiorcą, a terminu płatności nie podano.",
+            kod="ksiegi.termin_niewskazany",
+        )
     # Szata graficzna PDF czytana PRZED wysyłką do KSeF: zły wpis [faktura]
     # w config.toml ma odmówić, zanim faktura trafi do rejestru krajowego,
     # a nie zostawić jej tam bez wizualizacji.
@@ -894,6 +1033,8 @@ def wystaw_zadekretuj_i_zasil_rejestr(
             srodowisko=srodowisko,
             potwierdzono_9a=False,
             zastepuje_fakture_id=zastepuje_fakture_id,
+            seria=seria,
+            zaliczki_ids=zaliczki_ids,
             http=http,
         )
 
@@ -935,17 +1076,10 @@ def wystaw_zadekretuj_i_zasil_rejestr(
             dokument_id = _dowod_faktury(
                 conn, encja_typ="faktura_sprzedazy", encja_id=wynik.faktura_id
             )
-            dekret = ksiegi_dekretacja.zadekretuj(
+            dekret, dekrety_dodatkowe = _zadekretuj_fakture(
                 conn,
-                wzor=ksiegi_dekretacja.schemat("sprzedaz_krajowa"),
-                kwoty=KwotyDokumentu(
-                    netto=dane.netto, vat=dane.vat, brutto=dane.brutto
-                ),
-                data_operacji=dane.data_sprzedazy,
-                data_zaksiegowania=max(dane.data_sprzedazy, dane.data_wystawienia),
-                opis=f"Faktura {wynik.numer}",
-                nip=dane.nabywca.nip,
-                nazwa_kontrahenta=dane.nabywca.nazwa,
+                seria=seria,
+                dane=dane,
                 dokument_id=dokument_id,
                 termin=termin,
                 konta=konta,
@@ -975,6 +1109,7 @@ def wystaw_zadekretuj_i_zasil_rejestr(
             rozrachunek_id=dekret.rozrachunek_id,
             konto_rozrachunkowe=dekret.konto_rozrachunkowe,
             rejestr_vat_id=rejestr_vat_id,
+            dekrety_dodatkowe=dekrety_dodatkowe,
         )
 
 

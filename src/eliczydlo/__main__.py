@@ -2782,6 +2782,12 @@ def _dodaj_argumenty_zaliczkowe(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("--rok", type=int, required=True)
     parser.add_argument("--data", default=None, metavar="YYYY-MM-DD", help="data wystawienia, domyślnie dziś")
     parser.add_argument("--miejsce", required=True, help="miejsce wystawienia (P_1M)")
+    parser.add_argument(
+        "--termin",
+        default=None,
+        metavar="YYYY-MM-DD",
+        help="termin płatności rozrachunku: wymagany dla ROZ w księgach spółki, zabroniony dla ZAL",
+    )
     parser.add_argument("--sprzedawca-adres-l1", required=True)
     parser.add_argument("--sprzedawca-adres-l2", required=True)
     parser.add_argument("--nip", required=True, help="NIP nabywcy")
@@ -2885,6 +2891,7 @@ def _polecenie_faktury_zaliczkowa(args: argparse.Namespace) -> int:
             srodowisko=args.srodowisko,
             zaliczka=zaliczka,
             zaliczki_ids=zaliczki_ids,
+            termin=date.fromisoformat(args.termin) if args.termin else None,
             tryb=args.tryb,
         )
     except FakturaOdrzuconaError as e:
@@ -2909,7 +2916,11 @@ def _polecenie_faktury_zaliczkowa(args: argparse.Namespace) -> int:
         print(f"  UPO: {wystawienie.sciezka_upo}")
     print(f"  PDF: {wynik.sciezka_pdf}")
     print(f"  zasilono rejestr VAT (sprzedaż): rejestr_vat_sprzedaz id={wynik.rejestr_vat_id}")
-    if wynik.kpir_wpis_id is None:
+    from eliczydlo.uslugi.ksiegi_dokumenty import WynikWystawieniaIZadekretowania
+
+    if isinstance(wynik, WynikWystawieniaIZadekretowania):
+        print(f"  dekret: {wynik.dekret_id}; dekrety pomocnicze: {list(wynik.dekrety_dodatkowe)}")
+    elif wynik.kpir_wpis_id is None:
         print("  KPiR: brak wpisu (zaliczka nie jest przychodem, art. 14 ust. 3 pkt 1 PIT)")
     else:
         print(f"  zaksięgowano w KPiR: kpir_wpis id={wynik.kpir_wpis_id}")
@@ -12344,7 +12355,7 @@ def _uruchom(argv: list[str] | None = None) -> int:
     )
 
     zaliczka_parser = faktury_sub.add_parser(
-        "zaliczka", help="wystaw fakturę zaliczkową ZAL (zapłata przed wykonaniem; tylko KPiR, JDG)"
+        "zaliczka", help="wystaw fakturę zaliczkową ZAL (zapłata przed wykonaniem; KPiR, JDG i spółka)"
     )
     _dodaj_argumenty_zaliczkowe(zaliczka_parser)
     zaliczka_parser.add_argument(
@@ -12359,7 +12370,7 @@ def _uruchom(argv: list[str] | None = None) -> int:
     )
 
     rozliczenie_parser = faktury_sub.add_parser(
-        "rozliczenie", help="wystaw fakturę rozliczeniową ROZ z odliczeniem zaliczek (tylko KPiR, JDG)"
+        "rozliczenie", help="wystaw fakturę rozliczeniową ROZ z odliczeniem zaliczek (KPiR, JDG i spółka)"
     )
     _dodaj_argumenty_zaliczkowe(rozliczenie_parser)
     rozliczenie_parser.add_argument(
