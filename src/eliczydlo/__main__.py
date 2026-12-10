@@ -12350,7 +12350,7 @@ def _uruchom(argv: list[str] | None = None) -> int:
     )
 
     zaliczka_parser = faktury_sub.add_parser(
-        "zaliczka", help="wystaw fakturę zaliczkową ZAL (zapłata przed wykonaniem; tylko KPiR, JDG)"
+        "zaliczka", help="wystaw fakturę zaliczkową ZAL (zapłata przed wykonaniem; KPiR, JDG i spółka)"
     )
     _dodaj_argumenty_zaliczkowe(zaliczka_parser)
     zaliczka_parser.add_argument(

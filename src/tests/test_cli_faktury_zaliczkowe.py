@@ -1,8 +1,9 @@
-"""Faktury zaliczkowe przez wiersz polece\u0144 na sp\u00f3\u0142ce z o.o.: odmowa przed numeracj\u0105.
+"""Faktury zaliczkowe przez wiersz polecenia na spółce z o.o.
 
-`faktury zaliczka` i `faktury rozliczenie` id\u0105 t\u0105 sam\u0105 drog\u0105 co okno i strona (adapter
-`klienci.polecenia.wystaw_zaliczke_lub_rozliczenie`). Sp\u00f3\u0142ka nie ma dekretacji zaliczek, wi\u0119c
-odmowa pada PRZED rezerwacj\u0105 numeru i wysy\u0142k\u0105. Dow\u00f3d czyta baz\u0119 SELECT-em po odmowie."""
+`faktury zaliczka` i `faktury rozliczenie` idą tą samą drogą co okno i strona (adapter
+`klienci.polecenia.wystaw_zaliczke_lub_rozliczenie`). Odmowy KPiR dla spółki już nie ma;
+dekret ZAL i ROZ sprawdzają `tests/test_zaliczki_spolka.py`. Tutaj zostaje to, że rozliczenie
+z nieistniejącą zaliczką nie rezerwuje numeru."""
 
 from __future__ import annotations
 
@@ -33,16 +34,6 @@ def _ile(plik: Path, tabela: str) -> int:
         return int(conn.execute(f"SELECT COUNT(*) FROM {tabela}").fetchone()[0])
     finally:
         conn.close()
-
-
-def test_zal_na_spolce_odmawia_przed_numeracja(spolka, capsys):
-    kod = main(
-        ["--config", str(spolka), "faktury", "zaliczka", *_WSPOLNE, "--kwota-zaplaty", "1230.00", "--stawka", "23"]
-    )
-    assert kod == 1
-    assert "tylko w KPiR" in capsys.readouterr().out
-    assert _ile(spolka, "faktura_sprzedazy") == 0
-    assert _ile(spolka, "kpir_wpis") == 0
 
 
 def test_rozliczenie_na_spolce_nie_rezerwuje_numeru(spolka, capsys):
