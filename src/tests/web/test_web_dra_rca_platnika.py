@@ -11,6 +11,7 @@ wydruku ani `web.db`.
 from __future__ import annotations
 
 import hashlib
+import json
 import re
 from datetime import date
 from decimal import Decimal
@@ -21,9 +22,9 @@ import pytest
 from eliczydlo.kpir import model as kpir_model
 from eliczydlo.podatki import wplaty as podatki_wplaty
 from tests.conftest import kontekst_testowy
-from tests.test_zus_kedu_platnika import _anna_zatwierdzona, _wlasciciel_jdg
+from tests.test_zus_kedu_platnika import _anna_zatwierdzona, _pesel_nr, _umowa, _wlasciciel_jdg
 from tests.web.mapa_pokrycia import pokrywa_mutacje
-from tests.web.pomocnicze_miesiaca import TOKEN, liczba_dziennika, tekst_strony, uruchom_cli
+from tests.web.pomocnicze_miesiaca import TOKEN, liczba_dziennika, tekst_strony, uruchom_cli, wiersze
 
 PESEL_WLASCICIEL = "75031500005"
 OKRES = "2026-12"
@@ -208,6 +209,80 @@ def test_kod_qr_skladek_platnika_to_png_i_wpis_dziennika(klient, csrf_sesji, ust
     assert "attachment" in odp.headers["content-disposition"]
     assert odp.content.startswith(b"\x89PNG\r\n\x1a\n")
     assert liczba_dziennika(baza_ksiegowa, "qr_przelew_zapisany") == przed + 1
+
+
+@pokrywa_mutacje("dodaj_nieobecnosc_zus_rsa")
+def test_zasilek_zus_z_strony_i_z_cli_to_ten_sam_wiersz_i_ta_sama_odmowa(
+    klient, csrf_sesji, ustawienia, podmiot_web, baza_ksiegowa, capsys
+):
+    """Parytet strony i CLI: ten sam wiersz `nieobecnosc_zus_rsa` i ten sam wpis dziennika (poza id
+    pracownika), ta sama odmowa bez wiersza. Art. 61 ust. 2 na 30.11.2025 nikogo nie ma, więc liczy
+    się pierwszy miesiąc zgłoszenia 2026-01 z dwiema osobami (Anna i Jan), 2 ≤ 20: ZUS wypłaca."""
+    kontekst = kontekst_testowy("parytet zasiłku ZUS")
+    anna = _umowa(ustawienia.cfg, baza_ksiegowa, kontekst)
+    jan = _umowa(ustawienia.cfg, baza_ksiegowa, kontekst, imie="Jan", nazwisko="Zasilkowy", pesel=_pesel_nr(1))
+    baza_ksiegowa.commit()
+
+    kod, wyjscie = uruchom_cli(
+        podmiot_web, capsys, "place", "zasilek-zus", "dodaj", "--umowa", str(anna), "--miesiac", "2026-11",
+        "--kod", "313", "--od", "2026-11-02", "--do", "2026-11-04",
+    )
+    assert kod == 0, wyjscie
+
+    odp = _post(
+        klient, csrf_sesji, "/dra-rca-platnika/zasilek", token=TOKEN, okres=OKRES, umowa_id=str(jan),
+        miesiac_naleznosci="2026-11", okres_od="2026-11-02", okres_do="2026-11-04",
+    )
+    assert odp.status_code == 200, odp.text
+    assert "Dopisano zasiłek ZUS nr 2 za należności 2026-11." in tekst_strony(odp)
+
+    assert wiersze(
+        baza_ksiegowa,
+        "SELECT umowa_placowa_id, miesiac_naleznosci, kod_swiadczenia, okres_od, okres_do "
+        "FROM nieobecnosc_zus_rsa ORDER BY id",
+    ) == [(anna, "2026-11", "313", "2026-11-02", "2026-11-04"), (jan, "2026-11", "313", "2026-11-02", "2026-11-04")]
+    dzienniki = [
+        json.loads(dane)
+        for (dane,) in baza_ksiegowa.execute(
+            "SELECT dane_po FROM dziennik_zdarzen WHERE operacja = 'nieobecnosc_zus_rsa_dodana' ORDER BY rowid"
+        ).fetchall()
+    ]
+    assert [d["umowa_placowa_id"] for d in dzienniki] == [anna, jan]
+    bez_umowy = [{k: v for k, v in d.items() if k != "umowa_placowa_id"} for d in dzienniki]
+    assert bez_umowy[0] == bez_umowy[1] == {
+        "miesiac_naleznosci": "2026-11",
+        "kod_swiadczenia": "313",
+        "okres_od": "2026-11-02",
+        "okres_do": "2026-11-04",
+        "zgloszonych_do_chorobowego": 2,
+        "podstawa_liczby": "pierwszy miesiąc zgłoszenia 2026-01",
+    }
+
+    # Ta sama odmowa: zasiłek wychodzący poza listopad. CLI i strona mówią to samo i nic nie zapisują.
+    kod, wyjscie = uruchom_cli(
+        podmiot_web, capsys, "place", "zasilek-zus", "dodaj", "--umowa", str(anna), "--miesiac", "2026-11",
+        "--kod", "313", "--od", "2026-11-02", "--do", "2026-12-01",
+    )
+    assert kod == 1
+    assert "wychodzi poza miesiąc 2026-11" in wyjscie
+    odp_odmowy = _post(
+        klient, csrf_sesji, "/dra-rca-platnika/zasilek", token=TOKEN_2, okres=OKRES, umowa_id=str(anna),
+        miesiac_naleznosci="2026-11", okres_od="2026-11-02", okres_do="2026-12-01",
+    )
+    assert odp_odmowy.status_code == 200
+    assert "wychodzi poza miesiąc 2026-11" in tekst_strony(odp_odmowy)
+    assert baza_ksiegowa.execute("SELECT COUNT(*) FROM nieobecnosc_zus_rsa").fetchone()[0] == 2
+
+
+def test_zasilek_zus_bez_pracownika_i_zle_okresy_nie_zapisuja_wiersza(klient, csrf_sesji, baza_ksiegowa):
+    odp = _post(klient, csrf_sesji, "/dra-rca-platnika/zasilek", okres=OKRES, umowa_id="", miesiac_naleznosci="2026-11")
+    assert odp.status_code == 400
+    assert _post(
+        klient, csrf_sesji, "/dra-rca-platnika/zasilek", token=TOKEN_2, okres=OKRES, umowa_id="nie-liczba",
+        miesiac_naleznosci="2026-11",
+    ).status_code == 400
+    assert klient.get("/dra-rca-platnika/zasilek").status_code == 405
+    assert baza_ksiegowa.execute("SELECT COUNT(*) FROM nieobecnosc_zus_rsa").fetchone()[0] == 0
 
 
 def test_zle_wejscie_i_tylko_post(klient, csrf_sesji):

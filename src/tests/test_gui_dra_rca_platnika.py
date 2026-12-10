@@ -186,3 +186,30 @@ def test_nkup_w_jdg_pokazuje_odmowe_i_nic_nie_zapisuje(
     liczba = conn.execute("SELECT COUNT(*) FROM roznica_podatkowa WHERE rodzaj = 'nkup'").fetchone()[0]
     conn.close()
     assert liczba == 0
+
+
+def test_zasilek_zus_w_oknie_zapisuje_wiersz_jak_w_usludze(qtbot, tmp_path, pomost_zadan, zamknij_watek):
+    # Okno woła `dodaj_nieobecnosc_zus_rsa`, tę samą usługę co strona i CLI: jeden wiersz dla Anny
+    # (pracownica z zatwierdzonej listy), 2–4.11.2026, kod 313. Parytet z CLI i stroną jest w
+    # `test_web_dra_rca_platnika.py`.
+    _cfg_, watek, ekran, sciezka_bazy = _ekran(qtbot, tmp_path, pomost_zadan)
+    zamknij_watek.append(watek)
+    panel = ekran.panel_dra_rca
+    qtbot.waitUntil(lambda: panel._zasilek_umowa.count() > 1, timeout=10000)
+    panel._zasilek_umowa.setCurrentIndex(1)
+    panel._zasilek_miesiac.setText("2026-11")
+    panel._zasilek_od.setText("2026-11-02")
+    panel._zasilek_do.setText("2026-11-04")
+
+    panel._przycisk_zasilku.click()
+    qtbot.waitUntil(lambda: panel._wynik_zasilku.text() != "", timeout=10000)
+
+    assert panel._wynik_zasilku.text() == "Dopisano zasiłek ZUS nr 1."
+    conn = db.polacz(sciezka_bazy)
+    try:
+        wiersze = conn.execute(
+            "SELECT kod_swiadczenia, miesiac_naleznosci, okres_od, okres_do FROM nieobecnosc_zus_rsa"
+        ).fetchall()
+    finally:
+        conn.close()
+    assert [tuple(w) for w in wiersze] == [("313", "2026-11", "2026-11-02", "2026-11-04")]

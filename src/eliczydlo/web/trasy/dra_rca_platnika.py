@@ -6,7 +6,8 @@ mu ten sam wymóg i te same tokeny.
 
 Trasy wołają te same adaptery co okno i CLI: plik (`zapisz_dra_rca_kedu`, CLI `zus dra-rca-kedu`),
 odnotowanie (`odnotuj_zlozenie_dra_rca_kedu`), wpłata (`zaplac_skladki_platnika`), nkup
-(`ujmij_nkup_skladek_spolki`) i kod QR składek. Wymóg i odmowa pochodzą z usługi; strona nie
+(`ujmij_nkup_skladek_spolki`), zasiłek ZUS do RSA (`dodaj_nieobecnosc_zus_rsa`) i kod QR składek.
+Wymóg i odmowa pochodzą z usługi; strona nie
 rozstrzyga, czy DRA za miesiąc wchodzi.
 """
 
@@ -46,14 +47,22 @@ def stan_panelu(kon: KontekstEkranu, miesiac: str) -> dict[str, Any]:
             kon.cfg, kon.conn, miesiac, kontekst=kon.kontekst("DRA i RCA płatnika: wymóg")
         )
     )
+    umowy = polecenia.lista_umow_placowych(kon.cfg, kon.conn, kontekst=kon.kontekst("DRA i RCA płatnika: umowy"))
     return {
         "zdanie": wymog.zdanie if wymog is not None else "",
         "wymagana": wymog.wymagana if wymog is not None else False,
         "odmowa": odmowa,
         "token_pliku": operacje.nowy_token(),
         "token_wplaty": operacje.nowy_token(),
+        "token_zasilku": operacje.nowy_token(),
         "token_nkupu": operacje.nowy_token(),
         "token_qr": operacje.nowy_token(),
+        "zasilek_umowy": [
+            {"id": umowa.id, "etykieta": f"{umowa.imie} {umowa.nazwisko} — {umowa.pesel_zamaskowany}"}
+            for umowa in umowy
+        ],
+        "zasilek_miesiac": polecenia.miesiac_naleznosci_dla_dra(miesiac),
+        "kod_zasilku": polecenia.KOD_ZASILKU_ZUS,
     }
 
 
@@ -214,6 +223,46 @@ def zaplac_skladki_platnika_strona(
 
         wynik, stan = operacje.jednorazowo(kon.ust, "platnik_wplata", token_operacji, wykonaj)
     return odpowiedz_wyniku(request, "Wpłata składek płatnika", wynik, stan)
+
+
+def _id_umowy(tekst: str) -> int:
+    if not tekst.strip().isdigit():
+        raise HTTPException(status_code=400, detail="Wybierz pracownika z listy.")
+    return int(tekst)
+
+
+@router.post(f"{EKRAN.sciezka}/zasilek")
+def zasilek_zus_platnika(
+    request: Request,
+    token_operacji: str = Form(""),
+    okres: str = Form(""),
+    umowa_id: str = Form(""),
+    miesiac_naleznosci: str = Form(""),
+    okres_od: str = Form(""),
+    okres_do: str = Form(""),
+) -> Response:
+    """Zasiłek ZUS (313) za miesiąc należności do ZUSRSA: ta sama usługa co `place zasilek-zus dodaj`
+    i okno. Napisy idą prosto do usługi; odmowa wraca jako komunikat."""
+    okres_formularza(okres)
+    id_umowy = _id_umowy(umowa_id)
+    operacje.sprawdz_token(token_operacji)
+    with otworz(request, EKRAN) as kon:
+
+        def wykonaj() -> dict[str, str]:
+            id_zasilku = polecenia.dodaj_nieobecnosc_zus_rsa(
+                kon.cfg,
+                kon.conn,
+                umowa_id=id_umowy,
+                miesiac_naleznosci=miesiac_naleznosci.strip(),
+                kod_swiadczenia=polecenia.KOD_ZASILKU_ZUS,
+                okres_od_tekst=okres_od.strip(),
+                okres_do_tekst=okres_do.strip(),
+                kontekst=kon.kontekst(f"strona: zasiłek ZUS za {miesiac_naleznosci.strip()}"),
+            )
+            return {"tekst": f"Dopisano zasiłek ZUS nr {id_zasilku} za należności {miesiac_naleznosci.strip()}."}
+
+        wynik, stan = operacje.jednorazowo(kon.ust, "dra_rca_zasilek", token_operacji, wykonaj)
+    return odpowiedz_wyniku(request, "Zasiłek ZUS płatnika", wynik, stan)
 
 
 @router.post(f"{EKRAN.sciezka}/nkup")

@@ -4,7 +4,8 @@ Każdy przycisk woła adapter z `gui/polecenia` (ten sam, co CLI i strona):
 wymóg (`wymog_dra_rca_platnika`), plik KEDU z osobami (`zapisz_dra_rca_kedu`),
 odnotowanie złożenia, wpłata składek (`zaplac_skladki_platnika`, czyli `place
 wplata`), nkup spółki (`ujmij_nkup_skladek_spolki`) i kod QR składek na rachunek
-ZUS (`zapisz_kod_qr_przelewu` z `RODZAJ_QR_SKLADEK_PLATNIKA`). Okno niczego nie
+ZUS (`zapisz_kod_qr_przelewu` z `RODZAJ_QR_SKLADEK_PLATNIKA`), zasiłek ZUS 313 do ZUSRSA
+(`dodaj_nieobecnosc_zus_rsa`, ta sama usługa co `place zasilek-zus dodaj`). Okno niczego nie
 liczy: pokazuje zdanie wymogu, wydruk, kwoty i komunikaty usługi.
 
 Dla spółki albo JDG bez osób zgłoszonych w miesiącu wymóg mówi, że DRA nie jest
@@ -16,6 +17,7 @@ from datetime import date
 
 from PySide6.QtCore import QDate, Qt
 from PySide6.QtWidgets import (
+    QComboBox,
     QGroupBox,
     QHBoxLayout,
     QLabel,
@@ -26,6 +28,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from eliczydlo.bledy import NieprawidloweDaneError
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.gui import polecenia
 from eliczydlo.gui.dialogi import PowlokaEkranu, pokaz_blad_domenowy
@@ -41,7 +44,9 @@ _POL_ODNOTUJ = "dra_rca_odnotuj"
 _POL_WPLATA = "dra_rca_wplata"
 _POL_NKUP = "dra_rca_nkup"
 _POL_QR = "dra_rca_qr"
-_POLECENIA = (_POL_WYMOG, _POL_PLIK, _POL_ODNOTUJ, _POL_WPLATA, _POL_NKUP, _POL_QR)
+_POL_UMOWY = "dra_rca_umowy"
+_POL_ZASILEK = "dra_rca_zasilek"
+_POLECENIA = (_POL_WYMOG, _POL_PLIK, _POL_ODNOTUJ, _POL_WPLATA, _POL_NKUP, _POL_QR, _POL_UMOWY, _POL_ZASILEK)
 
 _ZDANIE_PUSTE = (
     "Najpierw sprawdź wymóg dla wybranego miesiąca. Plik powstaje po kliknięciu: "
@@ -154,6 +159,36 @@ class PanelDraRcaPlatnika(QGroupBox):
         uklad_wplaty.addWidget(self._przycisk_wplaty)
         uklad_wplaty.addStretch()
 
+        # --- zasiłek ZUS (313) do ZUSRSA: pracownik, miesiąc należności, okres ---
+        self._zasilek_umowa = QComboBox()
+        self._zasilek_umowa.setObjectName("dra_rca_zasilek_umowa")
+        self._zasilek_miesiac = QLineEdit(polecenia.miesiac_naleznosci_dla_dra(self._pole_okres.text()))
+        self._zasilek_miesiac.setObjectName("dra_rca_zasilek_miesiac")
+        self._zasilek_miesiac.setToolTip("Miesiąc należności (RRRR-MM), za który ZUS wypłacał zasiłek.")
+        self._zasilek_od = QLineEdit()
+        self._zasilek_od.setObjectName("dra_rca_zasilek_od")
+        self._zasilek_od.setPlaceholderText("od (RRRR-MM-DD)")
+        self._zasilek_do = QLineEdit()
+        self._zasilek_do.setObjectName("dra_rca_zasilek_do")
+        self._zasilek_do.setPlaceholderText("do (RRRR-MM-DD)")
+        self._przycisk_zasilku = QPushButton("Dopisz zasiłek ZUS (313)")
+        self._przycisk_zasilku.setObjectName("dra_rca_zasilek")
+        self._wynik_zasilku = QLabel()
+        self._wynik_zasilku.setObjectName("dra_rca_wynik_zasilku")
+        self._wynik_zasilku.setWordWrap(True)
+
+        uklad_zasilku = QHBoxLayout()
+        uklad_zasilku.addWidget(QLabel("Pracownik:"))
+        uklad_zasilku.addWidget(self._zasilek_umowa)
+        uklad_zasilku.addWidget(QLabel("Należności (RRRR-MM):"))
+        uklad_zasilku.addWidget(self._zasilek_miesiac)
+        uklad_zasilku.addWidget(QLabel("Od:"))
+        uklad_zasilku.addWidget(self._zasilek_od)
+        uklad_zasilku.addWidget(QLabel("Do:"))
+        uklad_zasilku.addWidget(self._zasilek_do)
+        uklad_zasilku.addWidget(self._przycisk_zasilku)
+        uklad_zasilku.addStretch()
+
         # --- nkup spółki i kod QR składek ---
         self._przycisk_nkup = QPushButton("Ujmij nkup składek spółki")
         self._przycisk_nkup.setObjectName("dra_rca_nkup")
@@ -180,6 +215,8 @@ class PanelDraRcaPlatnika(QGroupBox):
         uklad.addWidget(self._wynik_odnotowania)
         uklad.addLayout(uklad_wplaty)
         uklad.addWidget(self._wynik_wplaty)
+        uklad.addLayout(uklad_zasilku)
+        uklad.addWidget(self._wynik_zasilku)
         uklad.addWidget(self._przycisk_nkup)
         uklad.addWidget(self._wynik_nkupu)
         uklad.addWidget(self._przycisk_qr)
@@ -190,11 +227,13 @@ class PanelDraRcaPlatnika(QGroupBox):
         self._przycisk.clicked.connect(self._zapisz_plik)
         self._przycisk_odnotuj.clicked.connect(self._odnotuj)
         self._przycisk_wplaty.clicked.connect(self._zaplac)
+        self._przycisk_zasilku.clicked.connect(self._dopisz_zasilek)
         self._przycisk_nkup.clicked.connect(self._ujmij_nkup)
         self._przycisk_qr.clicked.connect(self._kod_qr)
         self._watek.wynik_gotowy.connect(self._wynik_gotowy)
         for pole in _POLECENIA:
             self._watek.router_bledow.zarejestruj(self._id(pole), self._blad)
+        self._odswiez_umowy()
 
     def wyczysc(self) -> None:
         """Stan jak tuż po zbudowaniu — też po przełączeniu podmiotu."""
@@ -204,14 +243,17 @@ class PanelDraRcaPlatnika(QGroupBox):
         self._komunikat.setText(_ZDANIE_PUSTE)
         self._wynik_odnotowania.clear()
         self._wynik_wplaty.clear()
+        self._wynik_zasilku.clear()
         self._wynik_nkupu.clear()
         self._wynik_qr.clear()
         self._pokaz_wynik(False)
         self._przycisk.setEnabled(False)
         self._przycisk_wymogu.setEnabled(True)
         self._przycisk_wplaty.setEnabled(True)
+        self._przycisk_zasilku.setEnabled(True)
         self._przycisk_nkup.setEnabled(True)
         self._przycisk_qr.setEnabled(True)
+        self._odswiez_umowy()
 
     def _pokaz_wynik(self, widoczny: bool) -> None:
         self._sciezka.setVisible(widoczny)
@@ -241,8 +283,18 @@ class PanelDraRcaPlatnika(QGroupBox):
             return id_polecenia[1]
         return None
 
+    def _odswiez_umowy(self) -> None:
+        """Lista pracowników do zasiłku z kartoteki płacowej (czytanie na wątku bazy)."""
+        self._kontekst.wyslij(
+            self._watek, self._id(_POL_UMOWY), polecenia.lista_umow_placowych, opis="Lista pracowników do zasiłku ZUS"
+        )
+
     def _sprawdz_wymog(self) -> None:
         okres = self._okres()
+        try:
+            self._zasilek_miesiac.setText(polecenia.miesiac_naleznosci_dla_dra(okres))
+        except NieprawidloweDaneError:
+            pass  # zły okres pokaże odmowę wymogu niżej; miesiąc zasiłku zostaje taki, jaki był
         self._przycisk_wymogu.setEnabled(False)
         self._kontekst.wyslij(
             self._watek, self._id(_POL_WYMOG), polecenia.wymog_dra_rca_platnika, okres, opis=f"Wymóg DRA i RCA za {okres}"
@@ -285,6 +337,25 @@ class PanelDraRcaPlatnika(QGroupBox):
             opis=f"Wpłata składek płatnika za {okres}",
             data_tekst=self._pole_data_wplaty.text().strip(),
             kwota_tekst=self._pole_kwota_wplaty.text().strip(),
+        )
+
+    def _dopisz_zasilek(self) -> None:
+        umowa_id = self._zasilek_umowa.currentData()
+        if umowa_id is None:
+            self._wynik_zasilku.setText("Wybierz pracownika z listy.")
+            return
+        miesiac = self._zasilek_miesiac.text().strip()
+        self._przycisk_zasilku.setEnabled(False)
+        self._kontekst.wyslij(
+            self._watek,
+            self._id(_POL_ZASILEK),
+            polecenia.dodaj_nieobecnosc_zus_rsa,
+            opis=f"Zasiłek ZUS za {miesiac}",
+            umowa_id=umowa_id,
+            miesiac_naleznosci=miesiac,
+            kod_swiadczenia=polecenia.KOD_ZASILKU_ZUS,
+            okres_od_tekst=self._zasilek_od.text().strip(),
+            okres_do_tekst=self._zasilek_do.text().strip(),
         )
 
     def _ujmij_nkup(self) -> None:
@@ -345,6 +416,16 @@ class PanelDraRcaPlatnika(QGroupBox):
         elif pole == _POL_NKUP:
             self._przycisk_nkup.setEnabled(True)
             self._wynik_nkupu.setText(f"Nkup składek płatnika ujęty (różnica podatkowa #{wynik}).")
+        elif pole == _POL_UMOWY:
+            assert isinstance(wynik, list)
+            self._zasilek_umowa.clear()
+            self._zasilek_umowa.addItem("— wybierz —", None)
+            for umowa in wynik:
+                self._zasilek_umowa.addItem(f"{umowa.imie} {umowa.nazwisko} — {umowa.pesel_zamaskowany}", umowa.id)
+        elif pole == _POL_ZASILEK:
+            assert isinstance(wynik, int)
+            self._przycisk_zasilku.setEnabled(True)
+            self._wynik_zasilku.setText(f"Dopisano zasiłek ZUS nr {wynik}.")
         else:
             assert isinstance(wynik, KodPrzelewu)
             self._przycisk_qr.setEnabled(True)
@@ -374,6 +455,11 @@ class PanelDraRcaPlatnika(QGroupBox):
         elif pole == _POL_NKUP:
             self._przycisk_nkup.setEnabled(True)
             self._wynik_nkupu.setText(f"Nkup nie ujęty. {tekst}")
+        elif pole == _POL_UMOWY:
+            self._wynik_zasilku.setText(f"Lista pracowników nie wczytana. {tekst}")
+        elif pole == _POL_ZASILEK:
+            self._przycisk_zasilku.setEnabled(True)
+            self._wynik_zasilku.setText(f"Zasiłek nie dopisany. {tekst}")
         else:
             self._przycisk_qr.setEnabled(True)
             self._wynik_qr.setText(f"Kod QR nie powstał. {tekst}")
