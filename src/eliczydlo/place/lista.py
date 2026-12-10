@@ -349,22 +349,39 @@ def wstaw_nieobecnosc(
     return wymagany_lastrowid(kursor)
 
 
+_KOLUMNY_NIEOBECNOSCI = (
+    "id, lista_plac_id, umowa_placowa_id, kod_swiadczenia, okres_od, okres_do, liczba_dni, kwota"
+)
+
+
+def _z_wiersza_nieobecnosci(w: tuple) -> NieobecnoscListy:
+    return NieobecnoscListy(
+        id=int(w[0]),
+        lista_plac_id=int(w[1]),
+        umowa_id=int(w[2]),
+        kod_swiadczenia=str(w[3]),
+        okres_od=date.fromisoformat(w[4]),
+        okres_do=date.fromisoformat(w[5]),
+        liczba_dni=int(w[6]),
+        kwota=Decimal(w[7]),
+    )
+
+
 def nieobecnosci_listy(conn: sqlite3.Connection, lista_id: int) -> list[NieobecnoscListy]:
     wiersze = conn.execute(
-        "SELECT id, lista_plac_id, umowa_placowa_id, kod_swiadczenia, okres_od, okres_do, "
-        "liczba_dni, kwota FROM nieobecnosc_listy_plac WHERE lista_plac_id = ? ORDER BY id",
+        f"SELECT {_KOLUMNY_NIEOBECNOSCI} FROM nieobecnosc_listy_plac WHERE lista_plac_id = ? ORDER BY id",
         (lista_id,),
     ).fetchall()
-    return [
-        NieobecnoscListy(
-            id=int(w[0]),
-            lista_plac_id=int(w[1]),
-            umowa_id=int(w[2]),
-            kod_swiadczenia=str(w[3]),
-            okres_od=date.fromisoformat(w[4]),
-            okres_do=date.fromisoformat(w[5]),
-            liczba_dni=int(w[6]),
-            kwota=Decimal(w[7]),
-        )
-        for w in wiersze
-    ]
+    return [_z_wiersza_nieobecnosci(w) for w in wiersze]
+
+
+def odczytaj_nieobecnosc(conn: sqlite3.Connection, nieobecnosc_id: int) -> NieobecnoscListy | None:
+    w = conn.execute(
+        f"SELECT {_KOLUMNY_NIEOBECNOSCI} FROM nieobecnosc_listy_plac WHERE id = ?",
+        (nieobecnosc_id,),
+    ).fetchone()
+    return None if w is None else _z_wiersza_nieobecnosci(w)
+
+
+def usun_nieobecnosc(conn: sqlite3.Connection, nieobecnosc_id: int) -> None:
+    conn.execute("DELETE FROM nieobecnosc_listy_plac WHERE id = ?", (nieobecnosc_id,))

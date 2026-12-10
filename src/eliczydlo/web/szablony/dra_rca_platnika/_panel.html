@@ -31,6 +31,26 @@
     <button type="submit">Zapisz wpłatę składek płatnika</button>
   </form>
   <div id="wynik-wplaty-platnika" aria-live="polite"></div>
+  <h4>Nieobecności w DRA za {{ miesiac }}</h4>
+  <p class="przytlumiony">Wynagrodzenie za czas choroby (331) z list wypłaconych w tym miesiącu i zasiłki ZUS (313) za miesiąc należności, które DRA niesie. Wpis z roboczej listy albo zasiłek bez złożonej DRA usuwa się tutaj; wpisu złożonej DRA program nie rusza.</p>
+  {% if dra_rca.odmowa_nieobecnosci %}
+    {{ komunikat("blad", "Nieobecności nie zostały odczytane. " ~ dra_rca.odmowa_nieobecnosci) }}
+  {% elif dra_rca.nieobecnosci %}
+  <ul class="lista-nieobecnosci">
+    {% for wpis in dra_rca.nieobecnosci %}
+    <li>{{ wpis.osoba }}, kod {{ wpis.kod }}, {{ wpis.okres }}, {{ wpis.opis }}
+      {% if wpis.usuwalny %}
+      {{ formularz_operacji(wpis.akcja, "wynik-nieobecnosci-platnika", wpis.token, "Usuń", [("okres", miesiac), ("nieobecnosc_id", wpis.id)]) }}
+      {% else %}
+      <span class="przytlumiony">Nie do usunięcia: {{ wpis.powod }}</span>
+      {% endif %}
+    </li>
+    {% endfor %}
+  </ul>
+  {% else %}
+  <p>Za ten miesiąc DRA nie niesie nieobecności.</p>
+  {% endif %}
+  <div id="wynik-nieobecnosci-platnika" aria-live="polite"></div>
   <h4>Zasiłek ZUS (313) za miesiąc należności</h4>
   <p class="przytlumiony">Chorobowy wypłacany przez ZUS wpisuje się do ZUSRSA płatnika kodem i okresem. Pracownik, którego cały czas aktywny w miesiącu jest takim zasiłkiem, nie ma pozycji na liście płac i nie wchodzi do sum DRA.</p>
   {% if dra_rca.zasilek_umowy %}

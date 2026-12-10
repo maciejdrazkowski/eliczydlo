@@ -184,6 +184,8 @@ MAPA: dict[str, Wpis] = {
     # `web/test_web_lista_plac.py`.
     "utworz_liste_plac": Wpis("lista_plac", "5b"),
     "dodaj_pozycje_listy_plac": Wpis("lista_plac", "5b"),
+    # Nieobecność 331 na roboczej liście (okno i strona, ta sama usługa co `place lista nieobecnosc`).
+    "dodaj_nieobecnosc_listy_plac": Wpis("lista_plac", "5b"),
     "zatwierdz_liste_plac": Wpis("lista_plac", "5b"),
     "zaksieguj_liste_plac": Wpis("lista_plac", "5b"),
     # PIT-4R i PIT-11 płatnika (E5d): okno i strona, testy w `test_web_deklaracje_place.py`.
@@ -198,6 +200,9 @@ MAPA: dict[str, Wpis] = {
     # `test_gui_dra_rca_platnika.py` i `web/test_web_dra_rca_platnika*.py`.
     "zapisz_dra_rca_kedu": Wpis("dra_rca_platnika", "5c"),
     "odnotuj_zlozenie_dra_rca_kedu": Wpis("dra_rca_platnika", "5c"),
+    # Lista nieobecności DRA: usunięcie wpisu z roboczej listy i zasiłku ZUS przed złożeniem DRA.
+    "usun_nieobecnosc_listy_plac": Wpis("dra_rca_platnika", "5c"),
+    "usun_nieobecnosc_zus_rsa": Wpis("dra_rca_platnika", "5c"),
     "zaplac_skladki_platnika": Wpis("dra_rca_platnika", "5c"),
     "ujmij_nkup_skladek_spolki": Wpis("dra_rca_platnika", "5c"),
     # Zasiłek ZUS (313) do ZUSRSA płatnika: panel DRA i RCA na stronie i w oknie, ta sama usługa co `place zasilek-zus dodaj`.

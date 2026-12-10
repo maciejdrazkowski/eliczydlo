@@ -46,6 +46,11 @@
       {{ pole("miesiac", "Miesiąc należności", podpowiedz="RRRR-MM") }}
       {{ pole("data_wyplaty", "Data wypłaty", podpowiedz="RRRR-MM-DD") }}
       {{ pole("numer", "Numer listy", wymagane=False, podpowiedz="np. 11/2026") }}
+      <p class="pole"><label for="nowa-nieobecnosci">Nieobecności na liście (331)</label>
+      <select id="nowa-nieobecnosci" name="nieobecnosci">
+        <option value="brak" selected>brak: lista bez nieobecności</option>
+        <option value="wystepuja">wystepuja: są nieobecności do wpisania przed pozycjami</option>
+      </select></p>
     {% endcall %}
   </details>
 
@@ -62,6 +67,23 @@
       </select></p>
       {{ pole("brutto", "Brutto (zł)", podpowiedz="np. 6000,00") }}
       {{ pole("data_rachunku", "Data rachunku", wymagane=False, podpowiedz="RRRR-MM-DD, tylko zlecenie i zarząd") }}
+    {% endcall %}
+  </details>
+
+  <details class="sekcja">
+    <summary>Nieobecność: choroba (kod 331)</summary>
+    <p class="przytlumiony">Wynagrodzenie za czas choroby płatnika z listy. Wpisz je przed pozycją tej umowy, bo jego kwota wchodzi do liczenia. Okres musi mieścić się w miesiącu należności. Listę z oświadczeniem „brak” program odrzuci z powodem.</p>
+    {% call formularz("/lista-plac/nieobecnosc", "wynik-nieobecnosc", token_nieobecnosc, "Dopisz nieobecność") %}
+      <input type="hidden" name="lista_id" value="{{ wybrana.id }}">
+      <p class="pole"><label for="nieobecnosc-umowa">Pracownik i umowa</label>
+      <select id="nieobecnosc-umowa" name="umowa_id" required>
+        <option value="">— wybierz —</option>
+        {% for wartosc, napis in osoby %}<option value="{{ wartosc }}">{{ napis }}</option>{% endfor %}
+      </select></p>
+      {{ pole("okres_od", "Od (RRRR-MM-DD)", podpowiedz="pierwszy dzień nieobecności") }}
+      {{ pole("okres_do", "Do (RRRR-MM-DD)", podpowiedz="ostatni dzień nieobecności") }}
+      {{ pole("liczba_dni", "Liczba dni", podpowiedz="dni zasiłkowe z RSA") }}
+      {{ pole("kwota", "Wynagrodzenie za te dni (zł)", podpowiedz="np. 1000,00") }}
     {% endcall %}
   </details>
 

@@ -72,3 +72,12 @@ def dla_umowy_w_miesiacu(
         (umowa_id, miesiac_naleznosci),
     ).fetchall()
     return tuple(_z_wiersza(w) for w in wiersze)
+
+
+def odczytaj(conn: sqlite3.Connection, zasilek_id: int) -> ZasilekZus | None:
+    w = conn.execute(f"SELECT {_KOLUMNY} FROM nieobecnosc_zus_rsa WHERE id = ?", (zasilek_id,)).fetchone()
+    return None if w is None else _z_wiersza(w)
+
+
+def usun(conn: sqlite3.Connection, zasilek_id: int) -> None:
+    conn.execute("DELETE FROM nieobecnosc_zus_rsa WHERE id = ?", (zasilek_id,))

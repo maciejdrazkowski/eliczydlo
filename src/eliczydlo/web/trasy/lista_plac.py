@@ -157,6 +157,7 @@ def lista_plac(request: Request, lista: str = Query("")) -> Response:
             "opcje_umowy_brak": not umowy,
             "token_utworz": operacje.nowy_token(),
             "token_pozycja": operacje.nowy_token(),
+            "token_nieobecnosc": operacje.nowy_token(),
             "token_zatwierdz": operacje.nowy_token(),
             "token_zaksieguj": operacje.nowy_token(),
         },
@@ -170,6 +171,7 @@ def utworz_liste(
     miesiac: str = Form(""),
     data_wyplaty: str = Form(""),
     numer: str = Form(""),
+    nieobecnosci: str = Form("brak"),
 ) -> Response:
     def wykonaj(kon: KontekstEkranu) -> str:
         uzupelnij({"miesiąc należności": miesiac, "data wypłaty": data_wyplaty})
@@ -180,6 +182,7 @@ def utworz_liste(
             miesiac_tekst=miesiac.strip(),
             data_wyplaty_tekst=data_wyplaty.strip(),
             numer_tekst=numer.strip(),
+            nieobecnosci=nieobecnosci.strip(),
         )
         return f"Utworzono listę płac nr {lista_id}."
 
@@ -222,6 +225,48 @@ def dodaj_pozycje(
         EKRAN,
         operacja="lista_plac_dodaj_pozycje",
         tytul="Pozycja listy płac",
+        token=token_operacji,
+        wykonaj=wykonaj,
+        odswiez=EKRAN.sciezka,
+    )
+
+
+@router.post(f"{EKRAN.sciezka}/nieobecnosc")
+def dodaj_nieobecnosc(
+    request: Request,
+    token_operacji: str = Form(""),
+    lista_id: str = Form(""),
+    umowa_id: str = Form(""),
+    okres_od: str = Form(""),
+    okres_do: str = Form(""),
+    liczba_dni: str = Form(""),
+    kwota: str = Form(""),
+) -> Response:
+    """Nieobecność listy (chorobowe, 331): ta sama funkcja co CLI `place lista nieobecnosc`.
+    Rodzaj stały, bo strona ma tylko chorobę; odmowa wraca jako komunikat."""
+
+    def wykonaj(kon: KontekstEkranu) -> str:
+        uzupelnij({"umowa": umowa_id, "od": okres_od, "do": okres_do, "liczba dni": liczba_dni, "kwota": kwota})
+        lid = _id(lista_id, "lista płac")
+        nowy_id = polecenia.dodaj_nieobecnosc_listy_plac(
+            kon.cfg,
+            kon.conn,
+            kontekst=kon.kontekst(f"strona: nieobecność listy płac nr {lid}"),
+            lista_id=lid,
+            umowa_id=_id(umowa_id, "umowa"),
+            rodzaj=polecenia.RODZAJ_NIEOBECNOSCI_CHOROBA,
+            okres_od_tekst=okres_od.strip(),
+            okres_do_tekst=okres_do.strip(),
+            liczba_dni_tekst=liczba_dni.strip(),
+            kwota_tekst=kwota.strip(),
+        )
+        return f"Dopisano nieobecność nr {nowy_id} do listy nr {lid}."
+
+    return uruchom(
+        request,
+        EKRAN,
+        operacja="lista_plac_nieobecnosc",
+        tytul="Nieobecność na liście płac",
         token=token_operacji,
         wykonaj=wykonaj,
         odswiez=EKRAN.sciezka,
