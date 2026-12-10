@@ -1070,6 +1070,10 @@ def test_platnik_powyzej_20_zasilek_wypadkowy_314_w_dra_jako_v03_z_xsd(tmp_path,
     assert _pole(bloki_rsa[0], "k:B/k:p5") == "3"
     assert _pole(bloki_rsa[0], "k:B/k:p6") == "431.45"
     assert wynik.zasilki_do_potracenia == Decimal("431.45")
+    # IX.02 ręcznie: IV.37 33222,00 + VI.07 8154,51 + VII.03 2677,50 (105000 × 2,55 %) − V.05 431,45 = 43622,56.
+    assert _pole(xml, "/k:KEDU/k:ZUSDRA/k:VII/k:p3") == "2677.50"
+    assert _pole(xml, "/k:KEDU/k:ZUSDRA/k:IX/k:p2") == "43622.56"
+    assert wynik.do_zaplaty == Decimal("43622.56")
 
 
 def test_v05_obejmuje_zasilki_wypadkowe_v03():

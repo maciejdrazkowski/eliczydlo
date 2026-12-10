@@ -207,6 +207,7 @@ def _kontrola_sum(root: etree._Element) -> None:
     ix_02 = _dziesietna(root, "/k:KEDU/k:ZUSDRA/k:IX/k:p2")
     v_01 = _dziesietna(root, "/k:KEDU/k:ZUSDRA/k:V/k:p1")
     v_02 = _dziesietna(root, "/k:KEDU/k:ZUSDRA/k:V/k:p2")
+    v_03 = _dziesietna(root, "/k:KEDU/k:ZUSDRA/k:V/k:p3")
     v_05 = _dziesietna(root, "/k:KEDU/k:ZUSDRA/k:V/k:p5")
     rca_29 = _suma_wezlow(root, "/k:KEDU/k:ZUSRCA/k:III/k:B/k:p29")
     rca_zdr = _suma_wezlow(root, "/k:KEDU/k:ZUSRCA/k:III/k:C/k:p4")
@@ -214,12 +215,13 @@ def _kontrola_sum(root: etree._Element) -> None:
         rca_29 != iv_37
         or rca_zdr != vi_02
         or vi_07 != vi_02
-        or v_05 != v_01 + v_02
+        or v_05 != v_01 + v_02 + v_03
         or ix_02 != iv_37 + vi_07 + vii_03 - v_05
     ):
         raise NieprawidloweDaneError(
             f"Sumy płatnika nie zgadzają się: RCA składki {rca_29} zł, DRA IV.37 {iv_37} zł, "
-            f"RCA zdrowotna {rca_zdr} zł, DRA VI.07 {vi_07} zł, V.05 {v_05} zł, IX.02 {ix_02} zł. "
+            f"RCA zdrowotna {rca_zdr} zł, DRA VI.07 {vi_07} zł, V.05 {v_05} zł (V.01 + V.02 + V.03), "
+            f"IX.02 {ix_02} zł. "
             "Plik nie powstał.",
             kod="zus.dra_rca_niezgodne_sumy",
         )
