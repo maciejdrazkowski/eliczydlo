@@ -95,6 +95,7 @@ def _umowa(
         pit2=False,
         ppk="nie_uczestniczy",
         dobrowolne_chorobowe=False,
+        wymiar_etatu="1/1" if rodzaj == "umowa_o_prace" else None,
     )
 
 
@@ -230,6 +231,7 @@ def test_spolka_po_koncu_umowy_nie_ma_dalszej_pozycji_dra(tmp_path, conn, kontek
         pit2=False,
         ppk="nie_uczestniczy",
         dobrowolne_chorobowe=False,
+        wymiar_etatu="1/1",
     )
     # DRA za listopad (termin 15.12.2026) jeszcze obowiązuje…
     terminy = uslugi_skrzynka.terminy_podmiotu(cfg, conn, dzisiaj=_DZISIAJ_GRUDZIEN)

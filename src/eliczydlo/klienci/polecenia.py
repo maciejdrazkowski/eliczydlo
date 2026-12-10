@@ -3744,10 +3744,11 @@ def zapisz_umowe_placowa(
     oswiadczenie: str | None = None,
     oswiadczenie_data_tekst: str | None = None,
     zarzad_inny_platnik: bool | None = None,
+    wymiar_etatu: str | None = None,
 ) -> int:
-    """„+ Dodaj umowę płacową”: osoba z kartoteki i jej umowa w jednej
+    """„+ Dodaj umowę płatną”: osoba z kartoteki i jej umowa w jednej
     czynności. Odmowy (kod niezgodny z rodzajem, nakładanie się umów, PPK,
-    powołanie w jednoosobowej działalności) wychodzą jako wyjątki usługi."""
+    powołanie w jednoosobowej działalności, brak wymiaru etatu przy umowie o pracę) wychodzą jako wyjątki usługi."""
     return uslugi_place.zapisz_umowe_placowa(
         cfg,
         conn,
@@ -3767,6 +3768,7 @@ def zapisz_umowe_placowa(
         oswiadczenie=oswiadczenie,
         oswiadczenie_data_tekst=oswiadczenie_data_tekst,
         zarzad_inny_platnik=zarzad_inny_platnik,
+        wymiar_etatu=wymiar_etatu,
     )
 
 
@@ -3788,6 +3790,7 @@ def skoryguj_umowe_placowa(
     oswiadczenie: str | None = None,
     oswiadczenie_data_tekst: str | None = None,
     zarzad_inny_platnik: bool | None = None,
+    wymiar_etatu: str | None = None,
 ) -> None:
     """„Skoryguj umowę”: pola umowy z tymi samymi odmowami co przy zapisie. Odmowa,
     gdy zmiana dotyka okresu rozliczonego w DRA."""
@@ -3808,6 +3811,7 @@ def skoryguj_umowe_placowa(
         oswiadczenie=oswiadczenie,
         oswiadczenie_data_tekst=oswiadczenie_data_tekst,
         zarzad_inny_platnik=zarzad_inny_platnik,
+        wymiar_etatu=wymiar_etatu,
     )
 
 

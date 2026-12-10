@@ -40,6 +40,7 @@ def _umowa(klient, csrf) -> None:
             "nazwisko": "Testowa",
             "pesel": PESEL,
             "rodzaj": "umowa_o_prace",
+            "wymiar_etatu": "1/1",
             "odplatnosc": "tak",
             "kod_tytulu": "011000",
             "kup": "podstawowe",

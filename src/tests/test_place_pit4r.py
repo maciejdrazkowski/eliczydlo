@@ -76,9 +76,9 @@ def conn(tmp_path):
 
 def _umowa(cfg, conn, kontekst, *, pesel=PESEL_PRACOWNIK, rodzaj="umowa_o_prace", **kw) -> int:
     domyslne = {
-        "umowa_o_prace": {"kod_tytulu": "011000", "kup": "podstawowe"},
-        "umowa_zlecenia": {"kod_tytulu": "041100", "kup": "procent20"},
-        "powolanie": {"kod_tytulu": "225000", "kup": "podstawowe"},
+        "umowa_o_prace": {"kod_tytulu": "011000", "kup": "podstawowe", "wymiar_etatu": "1/1"},
+        "umowa_zlecenia": {"kod_tytulu": "041100", "kup": "procent20", "wymiar_etatu": None},
+        "powolanie": {"kod_tytulu": "225000", "kup": "podstawowe", "wymiar_etatu": None},
     }[rodzaj]
     argumenty = {
         "imie": "Anna",
@@ -94,6 +94,7 @@ def _umowa(cfg, conn, kontekst, *, pesel=PESEL_PRACOWNIK, rodzaj="umowa_o_prace"
         "pit2": rodzaj == "umowa_o_prace",
         "ppk": "nie_uczestniczy",
         "dobrowolne_chorobowe": False,
+        "wymiar_etatu": domyslne["wymiar_etatu"],
     }
     argumenty.update(kw)
     return uslugi_place.zapisz_umowe_placowa(cfg, conn, kontekst=kontekst, **argumenty)

@@ -57,6 +57,7 @@
       {{ pole("obowiazuje_od", "Obowiązuje od", podpowiedz="RRRR-MM-DD") }}
       {{ pole("obowiazuje_do", "Obowiązuje do", wymagane=False, podpowiedz="RRRR-MM-DD, puste gdy trwa") }}
       {{ wybierz_kup(opcje_kup) }}
+      {{ pole("wymiar_etatu", "Wymiar etatu (tylko umowa o pracę, wymagane)", wymagane=False, podpowiedz="licznik/mianownik, np. 1/2") }}
       {{ wybierz("zarzad_inny_platnik", "Członek zarządu także u innego płatnika (tylko powołanie)", opcje_zarzadu_inny, wymagane=False) }}
       {{ wybierz("pit2", "PIT-2", opcje_pit2) }}
       {{ wybierz("ppk", "PPK", opcje_ppk) }}
@@ -77,6 +78,7 @@
       {{ pole("obowiazuje_od", "Obowiązuje od", podpowiedz="RRRR-MM-DD", prefiks="skoryguj-") }}
       {{ pole("obowiazuje_do", "Obowiązuje do", wymagane=False, podpowiedz="RRRR-MM-DD, puste gdy trwa", prefiks="skoryguj-") }}
       {{ wybierz_kup(opcje_kup, prefiks="skoryguj-") }}
+      {{ pole("wymiar_etatu", "Wymiar etatu (tylko umowa o pracę, wymagane)", wymagane=False, prefiks="skoryguj-", podpowiedz="licznik/mianownik, np. 1/2") }}
       {{ wybierz("zarzad_inny_platnik", "Członek zarządu także u innego płatnika (tylko powołanie)", opcje_zarzadu_inny, prefiks="skoryguj-", wymagane=False) }}
       {{ wybierz("pit2", "PIT-2", opcje_pit2, prefiks="skoryguj-") }}
       {{ wybierz("ppk", "PPK", opcje_ppk, prefiks="skoryguj-") }}

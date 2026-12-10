@@ -91,6 +91,7 @@ class _Pola:
     oswiadczenie: str | None
     oswiadczenie_data: date | None
     zarzad_inny_platnik: bool | None
+    wymiar_etatu: str | None
 
 
 def _data(tekst: str, pole: str) -> date:
@@ -195,6 +196,7 @@ def _sprawdz_pola_umowy(
     oswiadczenie: str | None,
     oswiadczenie_data_tekst: str | None,
     zarzad_inny_platnik: bool | None,
+    wymiar_etatu_tekst: str | None,
 ) -> _Pola:
     """Wszystkie odmowy dotyczące samej umowy, bez dostępu do bazy. Zwraca pola
     gotowe do zapisu. Wspólne dla zapisu i korekty."""
@@ -224,6 +226,21 @@ def _sprawdz_pola_umowy(
         raise NieprawidloweDaneError(
             "Pole „członek zarządu u innego płatnika” dotyczy wyłącznie powołania.",
             kod="place.zarzad",
+        )
+
+    wymiar_etatu: str | None = None
+    if rodzaj == "umowa_o_prace":
+        if wymiar_etatu_tekst is None or not wymiar_etatu_tekst.strip():
+            raise NieprawidloweDaneError(
+                "Podaj wymiar etatu umowy o pracę jako ułamek, np. 1/1 albo 1/2. Od niego zależy minimum "
+                "z art. 45 ust. 1 ustawy zasiłkowej i wymiar w DRA, więc program nie zgaduje.",
+                kod="place.wymiar",
+            )
+        wymiar_etatu = kartoteka.normalizuj_wymiar(wymiar_etatu_tekst)
+    elif wymiar_etatu_tekst is not None and wymiar_etatu_tekst.strip():
+        raise NieprawidloweDaneError(
+            "Wymiar etatu dotyczy wyłącznie umowy o pracę.",
+            kod="place.wymiar",
         )
 
     if rodzaj != "powolanie" and not wynagradzany:
@@ -310,6 +327,7 @@ def _sprawdz_pola_umowy(
         oswiadczenie=oswiadczenie,
         oswiadczenie_data=oswiadczenie_dzien,
         zarzad_inny_platnik=zarzad_inny_platnik,
+        wymiar_etatu=wymiar_etatu,
     )
 
 
@@ -394,6 +412,7 @@ def _slownik_umowy(
     oswiadczenie: str | None,
     oswiadczenie_data: date | None,
     zarzad_inny_platnik: bool | None,
+    wymiar_etatu: str | None,
     zakres: tuple[str, ...],
 ) -> dict[str, object]:
     """Stan umowy do dziennika. PESEL tu nie trafia."""
@@ -410,8 +429,52 @@ def _slownik_umowy(
         "oswiadczenie": oswiadczenie,
         "oswiadczenie_data": None if oswiadczenie_data is None else oswiadczenie_data.isoformat(),
         "zarzad_inny_platnik": zarzad_inny_platnik,
+        "wymiar_etatu": wymiar_etatu,
         "zakres": list(zakres),
     }
+
+
+def _uzupelnia_wymiar_1_1(
+    stara: kartoteka.UmowaPlacowa,
+    pola: _Pola,
+    *,
+    rodzaj: str,
+    wynagradzany: bool,
+    kup: str,
+    pit2: bool,
+    ppk: str,
+) -> bool:
+    """Czy korekta tylko wpisuje brakujący wymiar 1/1 w umowie sprzed migracji 0104.
+
+    Okresy rozliczone w DRA z tej umowy złożono przed tą zmianą, gdy program wpisywał do III.B p3
+    pełny etat (1/1) bez pytania. Wpisanie 1/1 więc nie zmienia tego, co poszło do ZUS. Każda inna
+    zmiana pola albo wymiar inny niż 1/1 wraca pod regułę DRA, bo wtedy zmieniałby złożoną deklarację."""
+    if stara.wymiar_etatu is not None or pola.wymiar_etatu != "1/1":
+        return False
+    return (
+        stara.rodzaj == rodzaj
+        and stara.obowiazuje_od == pola.od
+        and stara.obowiazuje_do == pola.do
+        and stara.wynagradzany == wynagradzany
+        and stara.kod_tytulu == pola.kod
+        and stara.kup == kup
+        and stara.pit2 == pit2
+        and stara.ppk == ppk
+        and stara.oswiadczenie == pola.oswiadczenie
+        and stara.oswiadczenie_data == pola.oswiadczenie_data
+        and stara.zarzad_inny_platnik == pola.zarzad_inny_platnik
+        and sorted(stara.zakres) == sorted(pola.zakres)
+    )
+
+
+def opis_wymiaru(umowa: kartoteka.UmowaPlacowa) -> str:
+    """Wymiar etatu na ekran. Umowa o pracę bez wymiaru (wiersz sprzed migracji 0104) dostaje wprost
+    „uzupełnij wymiar”, a nie domyślne 1/1."""
+    if umowa.rodzaj != "umowa_o_prace":
+        return "—"
+    if umowa.wymiar_etatu is None:
+        return "uzupełnij wymiar"
+    return umowa.wymiar_etatu
 
 
 def zapisz_umowe_placowa(
@@ -434,6 +497,7 @@ def zapisz_umowe_placowa(
     oswiadczenie: str | None = None,
     oswiadczenie_data_tekst: str | None = None,
     zarzad_inny_platnik: bool | None = None,
+    wymiar_etatu: str | None = None,
 ) -> int:
     """Wpisuje umowę osoby zgłaszanej przez płatnika i zwraca jej `id`.
 
@@ -456,6 +520,7 @@ def zapisz_umowe_placowa(
         oswiadczenie=oswiadczenie,
         oswiadczenie_data_tekst=oswiadczenie_data_tekst,
         zarzad_inny_platnik=zarzad_inny_platnik,
+        wymiar_etatu_tekst=wymiar_etatu,
     )
     osoba = kartoteka.znajdz_osobe(conn, pola.pesel)
     if osoba is not None:
@@ -490,6 +555,7 @@ def zapisz_umowe_placowa(
                 oswiadczenie=pola.oswiadczenie,
                 oswiadczenie_data=pola.oswiadczenie_data,
                 zarzad_inny_platnik=pola.zarzad_inny_platnik,
+                wymiar_etatu=pola.wymiar_etatu,
                 zakres=pola.zakres,
             )
         except sqlite3.IntegrityError as blad:
@@ -512,6 +578,7 @@ def zapisz_umowe_placowa(
                 oswiadczenie=pola.oswiadczenie,
                 oswiadczenie_data=pola.oswiadczenie_data,
                 zarzad_inny_platnik=pola.zarzad_inny_platnik,
+                wymiar_etatu=pola.wymiar_etatu,
                 zakres=pola.zakres,
             ),
         )
@@ -536,6 +603,7 @@ def skoryguj_umowe_placowa(
     oswiadczenie: str | None = None,
     oswiadczenie_data_tekst: str | None = None,
     zarzad_inny_platnik: bool | None = None,
+    wymiar_etatu: str | None = None,
 ) -> None:
     """Korekta umowy: wszystkie pola poza osobą, z tymi samymi odmowami co przy zapisie.
     Zmiana, która dotyka okresu rozliczonego w DRA, jest odmową z nazwanym okresem."""
@@ -557,9 +625,11 @@ def skoryguj_umowe_placowa(
         oswiadczenie=oswiadczenie,
         oswiadczenie_data_tekst=oswiadczenie_data_tekst,
         zarzad_inny_platnik=zarzad_inny_platnik,
+        wymiar_etatu_tekst=wymiar_etatu,
     )
     _sprawdz_nakladanie(conn, stara.ubezpieczony_id, rodzaj, pola.od, pola.do, pomin_id=umowa_id)
-    _sprawdz_dra(conn, przed=(stara.obowiazuje_od, stara.obowiazuje_do), po=(pola.od, pola.do))
+    if not _uzupelnia_wymiar_1_1(stara, pola, rodzaj=rodzaj, wynagradzany=wynagradzany, kup=kup, pit2=pit2, ppk=ppk):
+        _sprawdz_dra(conn, przed=(stara.obowiazuje_od, stara.obowiazuje_do), po=(pola.od, pola.do))
 
     with operacja(conn, kontekst), transakcja(conn):
         try:
@@ -577,6 +647,7 @@ def skoryguj_umowe_placowa(
                 oswiadczenie=pola.oswiadczenie,
                 oswiadczenie_data=pola.oswiadczenie_data,
                 zarzad_inny_platnik=pola.zarzad_inny_platnik,
+                wymiar_etatu=pola.wymiar_etatu,
                 zakres=pola.zakres,
             )
         except sqlite3.IntegrityError as blad:
@@ -599,6 +670,7 @@ def skoryguj_umowe_placowa(
                 oswiadczenie=stara.oswiadczenie,
                 oswiadczenie_data=stara.oswiadczenie_data,
                 zarzad_inny_platnik=stara.zarzad_inny_platnik,
+                wymiar_etatu=stara.wymiar_etatu,
                 zakres=stara.zakres,
             ),
             dane_po=_slownik_umowy(
@@ -614,6 +686,7 @@ def skoryguj_umowe_placowa(
                 oswiadczenie=pola.oswiadczenie,
                 oswiadczenie_data=pola.oswiadczenie_data,
                 zarzad_inny_platnik=pola.zarzad_inny_platnik,
+                wymiar_etatu=pola.wymiar_etatu,
                 zakres=pola.zakres,
             ),
         )
@@ -1304,13 +1377,21 @@ def _podstawa_zasilku(
 ) -> Decimal:
     """Podstawa wymiaru zasiłku pracownika z 12 miesięcy list (art. 36, 38 ust. 1, 45 ust. 1).
 
-    Minimum z art. 45 ust. 1 jest na dzień początku niezdolności. Pełny wymiar: program zna
-    tylko umowę o pracę, a ta w kartotece jest pełnym wymiarem (`wymiar_pelny` w `uslugi.zus`)."""
+    Minimum z art. 45 ust. 1 jest na dzień początku niezdolności i dotyczy wyłącznie pracy w pełnym
+    wymiarze czasu pracy, więc wymiar bierze się z umowy. Brak wymiaru to odmowa, a nie domyślny pełny etat."""
+    umowa = kartoteka.pobierz_umowe(conn, umowa_id)
+    if umowa is None or umowa.wymiar_etatu is None:
+        raise NieprawidloweDaneError(
+            "Zasiłek liczy się od wymiaru etatu, a ta umowa w kartotece go nie ma: uzupełnij wymiar "
+            "(np. 1/1 albo 1/2). Program nie zakłada pełnego etatu.",
+            kod="place.wymiar",
+        )
     minimalne = rejestr_regul.wartosc(rejestr_regul.MINIMALNE_WYNAGRODZENIE, na_dzien)
     return place_zasilki.podstawa_wymiaru(
         _wynagrodzenia_12_miesiecy(conn, umowa_id, miesiac),
         minimalne_wynagrodzenie=minimalne,
-        pelny_wymiar=True,
+        # Wymiar zapisany w umowie jest zredukowany (`normalizuj_wymiar`), więc pełny etat to dokładnie "1/1".
+        pelny_wymiar=umowa.wymiar_etatu == "1/1",
     )
 
 

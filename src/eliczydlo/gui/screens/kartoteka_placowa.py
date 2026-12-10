@@ -52,6 +52,7 @@ from eliczydlo.uslugi.place import (
     UmowaPlacowa,
     inne_zrodla_umowy,
     opcje_kup,
+    opis_wymiaru,
 )
 
 _POL_UMOWY = "kartoteka_placowa_umowy"
@@ -67,6 +68,7 @@ _KOLUMNY_UMOW = (
     "Osoba",
     "PESEL",
     "Rodzaj",
+    "Wymiar etatu",
     "Od",
     "Do",
     "Kod tytułu",
@@ -168,6 +170,8 @@ class _DodajUmoweDialog(QDialog):
         self._oswiadczenie = _combo(_OSWIADCZENIA)
         self._oswiadczenie_data = QLineEdit()
         self._oswiadczenie_data.setPlaceholderText("RRRR-MM-DD — tylko z oświadczeniem")
+        self._wymiar = QLineEdit()
+        self._wymiar.setPlaceholderText("licznik/mianownik, np. 1/2 — tylko umowa o pracę")
 
         uklad_formularza = QFormLayout()
         uklad_formularza.addRow("Imię:", self._imie)
@@ -179,6 +183,7 @@ class _DodajUmoweDialog(QDialog):
         uklad_formularza.addRow("Obowiązuje od:", self._od)
         uklad_formularza.addRow("Obowiązuje do:", self._do)
         uklad_formularza.addRow("KUP:", self._kup)
+        uklad_formularza.addRow("Wymiar etatu:", self._wymiar)
         uklad_formularza.addRow("Członek zarządu u innego płatnika:", self._zarzad_inny)
         uklad_formularza.addRow("PIT-2:", self._pit2)
         uklad_formularza.addRow("PPK:", self._ppk)
@@ -254,6 +259,7 @@ class _DodajUmoweDialog(QDialog):
             "dobrowolne_chorobowe": self._chorobowe.isChecked(),
             "oswiadczenie": _wybrane(self._oswiadczenie),
             "oswiadczenie_data_tekst": self._oswiadczenie_data.text().strip() or None,
+            "wymiar_etatu": self._wymiar.text().strip() or None,
         }
 
 
@@ -282,6 +288,7 @@ class _SkorygujUmoweDialog(_DodajUmoweDialog):
         )
         self._ustaw_combo(self._pit2, "tak" if umowa.pit2 else "nie")
         self._ustaw_combo(self._ppk, umowa.ppk)
+        self._wymiar.setText(umowa.wymiar_etatu or "")
         self._chorobowe.setChecked("chorobowe" in umowa.zakres and umowa.rodzaj == "umowa_zlecenia")
         self._ustaw_combo(self._oswiadczenie, umowa.oswiadczenie or "")
         self._oswiadczenie_data.setText(
@@ -603,6 +610,7 @@ class EkranKartotekaPlacowa(QWidget):
                 f"{u.imie} {u.nazwisko}",
                 u.pesel_zamaskowany,
                 _etykieta(_RODZAJE, u.rodzaj),
+                opis_wymiaru(u),
                 u.obowiazuje_od.isoformat(),
                 u.obowiazuje_do.isoformat() if u.obowiazuje_do else "trwa",
                 u.kod_tytulu or "—",

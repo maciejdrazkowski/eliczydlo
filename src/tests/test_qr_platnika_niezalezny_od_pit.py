@@ -144,6 +144,7 @@ def _pracownica_zatwierdzona(cfg, conn, kontekst) -> None:
         pit2=True,
         ppk="nie_uczestniczy",
         dobrowolne_chorobowe=False,
+        wymiar_etatu="1/1",
     )
     uslugi_place.dodaj_pozycje_listy_plac(
         cfg,

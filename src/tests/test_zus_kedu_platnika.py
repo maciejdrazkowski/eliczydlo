@@ -133,6 +133,7 @@ def _umowa(cfg, conn, kontekst, **kw) -> int:
             "pit2": False,
             "ppk": "nie_uczestniczy",
             "dobrowolne_chorobowe": False,
+            "wymiar_etatu": "1/1" if kw.get("rodzaj", "umowa_o_prace") == "umowa_o_prace" else None,
             **kw,
         },
     )
@@ -1266,7 +1267,7 @@ def _wlasciciel_kwiecien(roczna: kedu_platnika.RocznaSkladkaWlasciciela | None) 
         imie="JAN",
         pesel=PESEL_WLASCICIEL,
         kod_tytulu="051000",
-        wymiar_pelny=False,
+        wymiar=None,
         podstawa_emerytalna=Decimal("5652.00"),
         podstawa_chorobowa=Decimal("5652.00"),
         podstawa_wypadkowa=Decimal("5652.00"),

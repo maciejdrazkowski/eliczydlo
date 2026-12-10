@@ -49,9 +49,9 @@ def conn(tmp_path):
 
 def _umowa(cfg, conn, kontekst, *, pesel=PESEL_A, rodzaj="umowa_o_prace", od="2026-01-01", do=None, **kw):
     domyslne = {
-        "umowa_o_prace": {"kod_tytulu": "011000", "kup": "podstawowe"},
-        "umowa_zlecenia": {"kod_tytulu": "041100", "kup": "procent20"},
-        "powolanie": {"kod_tytulu": "225000", "kup": "podstawowe"},
+        "umowa_o_prace": {"kod_tytulu": "011000", "kup": "podstawowe", "wymiar_etatu": "1/1"},
+        "umowa_zlecenia": {"kod_tytulu": "041100", "kup": "procent20", "wymiar_etatu": None},
+        "powolanie": {"kod_tytulu": "225000", "kup": "podstawowe", "wymiar_etatu": None},
     }[rodzaj]
     argumenty = {
         "imie": "Anna",
@@ -67,6 +67,7 @@ def _umowa(cfg, conn, kontekst, *, pesel=PESEL_A, rodzaj="umowa_o_prace", od="20
         "pit2": False,
         "ppk": "nie_uczestniczy",
         "dobrowolne_chorobowe": False,
+        "wymiar_etatu": domyslne["wymiar_etatu"],
     }
     argumenty.update(kw)
     return uslugi_place.zapisz_umowe_placowa(cfg, conn, kontekst=kontekst, **argumenty)
@@ -550,6 +551,7 @@ def test_korekta_umowy_w_dra_to_odmowa_z_okresem(conn, kontekst, tmp_path):
             pit2=False,
             ppk="nie_uczestniczy",
             dobrowolne_chorobowe=False,
+            wymiar_etatu="1/1",
         )
     assert uslugi_place.lista_umow_placowych(conn)[0].obowiazuje_do is None
 
@@ -575,6 +577,7 @@ def test_odrzucone_zlozenie_dra_nie_blokuje_korekty(conn, kontekst, tmp_path):
         pit2=False,
         ppk="nie_uczestniczy",
         dobrowolne_chorobowe=False,
+        wymiar_etatu="1/1",
     )
     assert uslugi_place.lista_umow_placowych(conn)[0].obowiazuje_do == date(2026, 2, 28)
 

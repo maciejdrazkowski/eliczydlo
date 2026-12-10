@@ -69,6 +69,7 @@ def _zasiej_umowe_pracownika(cfg: Konfiguracja, sciezka_bazy) -> None:
         pit2=True,
         ppk="nie_uczestniczy",
         dobrowolne_chorobowe=False,
+        wymiar_etatu="1/1",
     )
     conn.close()
 
@@ -109,10 +110,11 @@ def test_okno_pokazuje_umowe_z_zamaskowanym_pesel(qtbot, watek_z_umowa):
     assert ekran._tabela_umow.rowCount() == 1
     assert ekran._tabela_umow.item(0, 0).text() == "Anna Testowa"
     assert ekran._tabela_umow.item(0, 1).text() == "900101•••••"
-    assert ekran._tabela_umow.item(0, 5).text() == "011000"
+    assert ekran._tabela_umow.item(0, 3).text() == "1/1"
+    assert ekran._tabela_umow.item(0, 6).text() == "011000"
     # Zakres składek z bazy, w kolejności alfabetycznej (`ORDER BY skladka`).
     assert (
-        ekran._tabela_umow.item(0, 6).text()
+        ekran._tabela_umow.item(0, 7).text()
         == "chorobowe, emerytalne, rentowe, wypadkowe, zdrowotne"
     )
     # PESEL w całości nie trafia do żadnej komórki tabeli.
@@ -143,7 +145,7 @@ def test_zakonczona_umowa_nie_ma_zakoncz_w_selekcji(qtbot, watek_z_umowa):
     _czekaj_na_odczyt(qtbot, ekran)
     ekran._tabela_umow.selectRow(0)
     assert not ekran._przycisk_zakoncz.isEnabled()
-    assert ekran._tabela_umow.item(0, 4).text() == "2026-06-30"
+    assert ekran._tabela_umow.item(0, 5).text() == "2026-06-30"
 
 
 def _monkeypatch_dialog(monkeypatch, klasa, *, wynik: QDialog.DialogCode, **pola):

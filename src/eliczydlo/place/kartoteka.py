@@ -14,6 +14,7 @@ część wołających czyta to samo połączenie jako krotki.
 from __future__ import annotations
 
 import calendar
+import math
 import re
 import sqlite3
 from dataclasses import dataclass
@@ -73,7 +74,7 @@ _SQL_UMOWY = (
     "SELECT u.id, u.ubezpieczony_id, p.imie, p.nazwisko, p.pesel, u.rodzaj, "
     "u.obowiazuje_od, u.obowiazuje_do, u.wynagradzany, u.kod_tytulu, u.kup, "
     "u.pit2, u.ppk, u.oswiadczenie_innego_tytulu, u.oswiadczenie_data, "
-    "u.zarzad_inny_platnik "
+    "u.zarzad_inny_platnik, u.wymiar_etatu "
     "FROM umowa_placowa AS u JOIN ubezpieczony AS p ON p.id = u.ubezpieczony_id "
 )
 _SQL_KOLEJNOSC_UMOW = " ORDER BY p.nazwisko, p.imie, u.obowiazuje_od, u.id"
@@ -100,6 +101,9 @@ class UmowaPlacowa:
     oswiadczenie: str | None
     oswiadczenie_data: date | None
     zarzad_inny_platnik: bool | None
+    #: Wymiar etatu jako „licznik/mianownik” (np. „1/2”); `None` tylko dla wierszy sprzed migracji 0104
+    #: i dla umów innych niż o pracę.
+    wymiar_etatu: str | None
     zakres: tuple[str, ...]
 
 
@@ -247,6 +251,30 @@ def normalizuj_stope(tekst: str) -> str:
     return kanoniczna
 
 
+_WYMIAR = re.compile(r"\s*([0-9]{1,3})\s*/\s*([0-9]{1,3})\s*")
+
+
+def normalizuj_wymiar(tekst: str) -> str:
+    """`'2/4'` -> `'1/2'`: wymiar etatu jako ułamek zredukowany, w postaci „licznik/mianownik”.
+
+    Odmowa dla wszystkiego, co nie jest ułamkiem z zakresem (0, 1]: program nie zna etatu
+    większego niż pełny, a zero etatu nie ma wynagrodzenia z art. 45 ust. 1."""
+    dopasowanie = _WYMIAR.fullmatch(tekst)
+    if dopasowanie is None:
+        raise NieprawidloweDaneError(
+            f"Wymiar etatu „{tekst}” nie jest ułamkiem licznik/mianownik (np. 1/1 albo 1/2).",
+            kod="place.wymiar",
+        )
+    licznik, mianownik = int(dopasowanie[1]), int(dopasowanie[2])
+    if mianownik == 0 or not 0 < licznik <= mianownik:
+        raise NieprawidloweDaneError(
+            f"Wymiar etatu „{tekst}” jest poza zakresem (0, 1]: licznik musi być dodatni i nie większy niż mianownik.",
+            kod="place.wymiar",
+        )
+    nod = math.gcd(licznik, mianownik)
+    return f"{licznik // nod}/{mianownik // nod}"
+
+
 def _zakres(conn: sqlite3.Connection, umowa_id: int) -> tuple[str, ...]:
     wiersze = conn.execute(
         "SELECT skladka FROM zakres_skladek_umowy WHERE umowa_placowa_id = ? ORDER BY skladka",
@@ -274,6 +302,7 @@ def _z_wiersza(conn: sqlite3.Connection, w: tuple) -> UmowaPlacowa:
         oswiadczenie=w[13],
         oswiadczenie_data=None if w[14] is None else date.fromisoformat(w[14]),
         zarzad_inny_platnik=None if w[15] is None else bool(w[15]),
+        wymiar_etatu=w[16],
         zakres=_zakres(conn, umowa_id),
     )
 
@@ -414,6 +443,7 @@ def wstaw_umowe(
     oswiadczenie: str | None,
     oswiadczenie_data: date | None,
     zarzad_inny_platnik: bool | None,
+    wymiar_etatu: str | None,
     zakres: tuple[str, ...],
 ) -> int:
     """Zapisuje umowę i jej zakres składek. Wywołuje to wyłącznie `uslugi.place`
@@ -421,8 +451,8 @@ def wstaw_umowe(
     kursor = conn.execute(
         "INSERT INTO umowa_placowa (ubezpieczony_id, rodzaj, obowiazuje_od, "
         "obowiazuje_do, wynagradzany, kod_tytulu, kup, pit2, ppk, "
-        "oswiadczenie_innego_tytulu, oswiadczenie_data, zarzad_inny_platnik) "
-        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        "oswiadczenie_innego_tytulu, oswiadczenie_data, zarzad_inny_platnik, wymiar_etatu) "
+        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
         (
             ubezpieczony_id,
             rodzaj,
@@ -436,6 +466,7 @@ def wstaw_umowe(
             oswiadczenie,
             None if oswiadczenie_data is None else oswiadczenie_data.isoformat(),
             None if zarzad_inny_platnik is None else int(zarzad_inny_platnik),
+            wymiar_etatu,
         ),
     )
     umowa_id = wymagany_lastrowid(kursor)
@@ -461,6 +492,7 @@ def aktualizuj_umowe(
     oswiadczenie: str | None,
     oswiadczenie_data: date | None,
     zarzad_inny_platnik: bool | None,
+    wymiar_etatu: str | None,
     zakres: tuple[str, ...],
 ) -> None:
     """Korekta pól umowy i jej zakresu. Wyzwalacz nakładania pilnuje zmiany dat
@@ -468,8 +500,8 @@ def aktualizuj_umowe(
     conn.execute(
         "UPDATE umowa_placowa SET rodzaj = ?, obowiazuje_od = ?, obowiazuje_do = ?, "
         "wynagradzany = ?, kod_tytulu = ?, kup = ?, pit2 = ?, ppk = ?, "
-        "oswiadczenie_innego_tytulu = ?, oswiadczenie_data = ?, zarzad_inny_platnik = ? "
-        "WHERE id = ?",
+        "oswiadczenie_innego_tytulu = ?, oswiadczenie_data = ?, zarzad_inny_platnik = ?, "
+        "wymiar_etatu = ? WHERE id = ?",
         (
             rodzaj,
             od.isoformat(),
@@ -482,6 +514,7 @@ def aktualizuj_umowe(
             oswiadczenie,
             None if oswiadczenie_data is None else oswiadczenie_data.isoformat(),
             None if zarzad_inny_platnik is None else int(zarzad_inny_platnik),
+            wymiar_etatu,
             umowa_id,
         ),
     )
