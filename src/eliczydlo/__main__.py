@@ -5765,11 +5765,10 @@ def _polecenie_zus_dra_rca_kedu(args: argparse.Namespace) -> int:
 
 
 def _polecenie_zus_dra_rca_kedu_zlozenie(args: argparse.Namespace) -> int:
-    """`zus dra-rca-kedu-zlozenie --okres RRRR-MM --zlozono RRRR-MM-DD --sha256 HEX`: odnotowanie
-    złożenia DRA płatnika z osobami zgłoszonymi i ujęcie wynagrodzenia płatnika (V.02) w księgach.
-    Ta sama funkcja co w oknie i na stronie (`uslugi.wynagrodzenie_platnika
-    .odnotuj_zlozenie_dra_rca`). SHA-256 to skrót z wydruku `zus dra-rca-kedu`: program liczy
-    skrót pliku na dysku i odmawia, gdy to inny plik."""
+    """`zus dra-rca-kedu-zlozenie --okres RRRR-MM --zlozono RRRR-MM-DD`: odnotowanie złożenia DRA
+    płatnika z osobami zgłoszonymi i ujęcie wynagrodzenia płatnika (V.02) w księgach. Ta sama
+    funkcja co w oknie i na stronie (`uslugi.wynagrodzenie_platnika.odnotuj_zlozenie_dra_rca`),
+    bez skrótu z wydruku: wiersz poleceń go nie niesie (`test_zdalne_listy`)."""
     from eliczydlo.uslugi import wynagrodzenie_platnika as uslugi_wynagrodzenie
 
     cfg, conn = _otworz_baze(args)
@@ -5781,7 +5780,6 @@ def _polecenie_zus_dra_rca_kedu_zlozenie(args: argparse.Namespace) -> int:
             okres=args.okres,
             zlozono=args.zlozono,
             identyfikator=args.identyfikator,
-            oczekiwany_sha256=args.sha256,
         )
     except (NieprawidloweDaneError, ValueError) as blad:
         print(str(blad), file=sys.stderr)
@@ -5790,7 +5788,8 @@ def _polecenie_zus_dra_rca_kedu_zlozenie(args: argparse.Namespace) -> int:
         conn.close()
     print(
         f"Odnotowano złożenie #{zlozenie_id}: DRA {args.okres} ({args.zlozono}). "
-        "Wynagrodzenie płatnika (V.02) jest ujęte w księgach, gdy V.02 jest większe od zera."
+        "Wynagrodzenie płatnika (V.02) jest ujęte w księgach, gdy V.02 jest większe od zera. "
+        "Bez skrótu z wydruku program nie porównuje pliku z tym, który złożono."
     )
     return 0
 
@@ -13518,7 +13517,6 @@ def _uruchom(argv: list[str] | None = None) -> int:
     )
     zus_dra_rca_zlozenie_parser.add_argument("--okres", required=True, metavar="RRRR-MM")
     zus_dra_rca_zlozenie_parser.add_argument("--zlozono", required=True, metavar="RRRR-MM-DD")
-    zus_dra_rca_zlozenie_parser.add_argument("--sha256", required=True, metavar="HEX")
     zus_dra_rca_zlozenie_parser.add_argument("--identyfikator", default=None)
 
     zlozenia_lista_parser = zlozenia_sub.add_parser(

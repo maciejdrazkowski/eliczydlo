@@ -158,13 +158,14 @@ def odnotuj_zlozenie_dra_rca(
     okres: str,
     zlozono: str,
     identyfikator: str | None,
-    oczekiwany_sha256: str,
+    oczekiwany_sha256: str | None = None,
 ) -> int:
     """Odnotowanie złożenia DRA płatnika z osobami zgłoszonymi i ujęcie V.02 w jednej transakcji.
 
     Ujęcie czyta ten sam plik, którego SHA-256 sprawdziło złożenie, więc księguje się to, co
     poszło do ZUS. Odmowa ujęcia cofa też złożenie: nie zostaje wpis w rejestrze bez księgowania,
-    a wołający poprawia dane i odnotowuje ponownie. Zwraca id złożenia."""
+    a wołający poprawia dane i odnotowuje ponownie. `oczekiwany_sha256=None` (wiersz poleceń, bez
+    skrótu z wydruku) pomija tylko porównanie skrótu, jak w `uslugi.zlozenia.odnotuj`. Zwraca id złożenia."""
     sciezka = uslugi_zus.sciezka_pliku_platnika(cfg, okres)
     with transakcja(conn):
         zlozenie_id = uslugi_zlozenia.odnotuj(
