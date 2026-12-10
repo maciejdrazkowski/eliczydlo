@@ -63,7 +63,9 @@ def _platnik_21_osob(cfg, conn, kontekst, *, wymiar_osoby_1: str, brutto_osoby_1
     return umowy
 
 
-def _zasilek_319_listopad(cfg, conn, kontekst, umowa_id: int, okres_do_tekst: str) -> None:
+def _zasilek_319_listopad(
+    cfg, conn, kontekst, umowa_id: int, *, okres_od_tekst: str, okres_do_tekst: str
+) -> None:
     uslugi_place.dodaj_nieobecnosc_zus_rsa(
         cfg,
         conn,
@@ -71,7 +73,7 @@ def _zasilek_319_listopad(cfg, conn, kontekst, umowa_id: int, okres_do_tekst: st
         **_zasilek(
             umowa_id,
             kod_swiadczenia="319",
-            okres_od_tekst="2026-11-01",
+            okres_od_tekst=okres_od_tekst,
             okres_do_tekst=okres_do_tekst,
             wariant_wniosku="standard",
             pobiera_zasilek_dla_bezrobotnych=False,
@@ -161,7 +163,9 @@ def test_zasilek_319_na_pol_etatu_bez_minimum_i_z_dodatnim_podwyzszeniem(tmp_pat
     cfg = _cfg(tmp_path)
     umowy = _platnik_21_osob(cfg, conn, kontekst, wymiar_osoby_1="1/2", brutto_osoby_1="1200.00")
 
-    _zasilek_319_listopad(cfg, conn, kontekst, umowy[0], okres_do_tekst="2026-11-30")
+    _zasilek_319_listopad(
+        cfg, conn, kontekst, umowy[0], okres_od_tekst="2026-11-01", okres_do_tekst="2026-11-30"
+    )
 
     assert conn.execute("SELECT liczba_dni, kwota FROM nieobecnosc_zus_rsa").fetchone() == (30, "1000.00")
     assert _dziennik_zasilku(conn)["podwyzszenie_art_31_3a"] == "275.16"
@@ -174,7 +178,9 @@ def test_zasilek_319_na_pelny_etat_stosuje_minimum_z_art_45(tmp_path, conn, kont
     cfg = _cfg(tmp_path)
     umowy = _platnik_21_osob(cfg, conn, kontekst, wymiar_osoby_1="1/1", brutto_osoby_1="1200.00")
 
-    _zasilek_319_listopad(cfg, conn, kontekst, umowy[0], okres_do_tekst="2026-11-30")
+    _zasilek_319_listopad(
+        cfg, conn, kontekst, umowy[0], okres_od_tekst="2026-11-01", okres_do_tekst="2026-11-30"
+    )
 
     assert conn.execute("SELECT kwota FROM nieobecnosc_zus_rsa").fetchone() == ("2902.97",)
     assert _dziennik_zasilku(conn)["podwyzszenie_art_31_3a"] == "0.00"
@@ -208,7 +214,9 @@ def test_dra_wpisuje_wymiar_1_2_do_iii_b_p3_i_zasilek_319_z_podwyzszeniem(tmp_pa
     # III.B p3 osoby nr 1 to 1/2 (licznik 001, mianownik 002). Osoby nr 2–21 mają 1/1 (001 i 001).
     cfg = _cfg(tmp_path)
     umowy = _platnik_21_osob(cfg, conn, kontekst, wymiar_osoby_1="1/2", brutto_osoby_1="1200.00")
-    _zasilek_319_listopad(cfg, conn, kontekst, umowy[0], okres_do_tekst="2026-11-04")
+    _zasilek_319_listopad(
+        cfg, conn, kontekst, umowy[0], okres_od_tekst="2026-11-02", okres_do_tekst="2026-11-04"
+    )
     _lista_zatwierdzona(
         cfg,
         conn,

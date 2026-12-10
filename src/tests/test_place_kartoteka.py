@@ -551,6 +551,7 @@ def test_korekta_umowy_w_dra_to_odmowa_z_okresem(conn, kontekst, tmp_path):
             pit2=False,
             ppk="nie_uczestniczy",
             dobrowolne_chorobowe=False,
+            wymiar_etatu="1/1",
         )
     assert uslugi_place.lista_umow_placowych(conn)[0].obowiazuje_do is None
 
@@ -576,6 +577,7 @@ def test_odrzucone_zlozenie_dra_nie_blokuje_korekty(conn, kontekst, tmp_path):
         pit2=False,
         ppk="nie_uczestniczy",
         dobrowolne_chorobowe=False,
+        wymiar_etatu="1/1",
     )
     assert uslugi_place.lista_umow_placowych(conn)[0].obowiazuje_do == date(2026, 2, 28)
 
