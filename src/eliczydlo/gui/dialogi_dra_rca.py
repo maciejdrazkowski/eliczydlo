@@ -70,7 +70,7 @@ _KOLUMNY_NIEOBECNOSCI = ("Osoba", "Kod", "Okres", "Wpis", "Usuwanie")
 
 _ZDANIE_PUSTE = (
     "Najpierw sprawdź wymóg dla wybranego miesiąca. Plik powstaje po kliknięciu: "
-    "program zapisuje deklarację ZUS DRA z osobami zgłoszonymi (ZUSDRA i ZUSRCA) "
+    "program zapisuje deklarację ZUS DRA z osobami zgłoszonymi (ZUSDRA, a ZUSRCA i ZUSRSA, gdy są osoby i nieobecności) "
     "z zatwierdzonych list płac, sprawdza ją schematem XSD i pokazuje wydruk kontrolny."
 )
 

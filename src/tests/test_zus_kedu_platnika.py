@@ -878,23 +878,28 @@ def _jan_caly_listopad_na_zasilku(cfg, conn, kontekst) -> int:
 
 def test_wszyscy_na_zasilku_dra_bez_listy_przechodzi_z_zerowymi_sumami(tmp_path, conn, kontekst):
     # Ręcznie: zasiłek płaci ZUS, więc płatnik nie odprowadza składek od tej osoby. IV.37, VI.07,
-    # VII.03 i IX.02 są zerami. Jan jest w RCA z zerowym blokiem III, a zasiłek w ZUSRSA z kodem 313.
+    # VII.03 i IX.02 są zerami. Jan nie ma pozycji na liście, więc nie wchodzi do RCA (ani z zerem,
+    # ani wcale); zasiłek 313 niesie ZUSRSA. DRA ma ZUSDRA z zerowymi sumami i zero osób w III.p1.
     cfg = _cfg(tmp_path)
     _jan_caly_listopad_na_zasilku(cfg, conn, kontekst)
 
     wynik = uslugi_zus.dra_rca_kedu_platnika(cfg, conn, "2026-12", dzis=DZIS)
 
     assert wynik.sciezka.exists()  # przeszedł schemat KEDU, inaczej `buduj_xml` odmówiłby
-    assert wynik.liczba_osob == 1
+    assert wynik.liczba_osob == 0
     assert wynik.skladki_spoleczne == Decimal("0")
     assert wynik.zdrowotna == Decimal("0")
     assert wynik.fp_fs_fgsp == Decimal("0")
     assert wynik.do_zaplaty == Decimal("0")
     xml = etree.fromstring(wynik.xml)
     assert Decimal(_pole(xml, "/k:KEDU/k:ZUSDRA/k:IV/k:p37")) == 0
-    assert len(xml.xpath("/k:KEDU/k:ZUSRCA/k:III", namespaces=NS)) == 1
+    assert _pole(xml, "/k:KEDU/k:ZUSDRA/k:III/k:p1") == "0"
+    assert xml.xpath("/k:KEDU/k:ZUSRCA", namespaces=NS) == []
     bloki_rsa = xml.xpath("/k:KEDU/k:ZUSRSA/k:III", namespaces=NS)
     assert len(bloki_rsa) == 1
+    assert _pole(xml, "/k:KEDU/k:ZUSRSA/k:I/k:p1/k:p2") == "2026-12"
+    # Bez RCA numer dokumentu RSA to kolejny po ZUSDRA, bez dziury (2, nie 3).
+    assert xml.xpath("/k:KEDU/k:ZUSRSA", namespaces=NS)[0].get("id_dokumentu") == "2"
     assert _pole(bloki_rsa[0], "k:B/k:p2") == "313"
     assert _pole(bloki_rsa[0], "k:B/k:p3") == "2026-11-01"
     assert _pole(bloki_rsa[0], "k:B/k:p4") == "2026-11-30"

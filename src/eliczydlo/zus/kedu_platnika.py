@@ -2,8 +2,11 @@
 
 Zakres: płatnik z pracownikami i zleceniobiorcami oraz członkami zarządu
 z wynagrodzeniem (kody 01 10 xx, 04 11 xx, 22 50 xx). Jeden plik zawiera
-jedną deklarację ZUSDRA (sumy wszystkich osób) i jeden raport ZUSRCA z blokiem
-III na każdą parę osoba + kod tytułu. Gdy są nieobecności z wynagrodzeniem za czas
+jedną deklarację ZUSDRA (sumy wszystkich osób) i, gdy są osoby z pozycją na liście,
+jeden raport ZUSRCA z blokiem III na każdą parę osoba + kod tytułu. Osoba, której cały
+czas pokrywa zasiłek ZUS, nie ma bloku RCA: jej okres niesie ZUSRSA. Bez żadnej osoby
+w RCA DRA ma zerowe sumy i tylko RSA; XSD (`t_KEDU`) wymaga jednego elementu z wyboru, a ZUSDRA go spełnia.
+Gdy są nieobecności z wynagrodzeniem za czas
 choroby, plik niesie też jeden ZUSRSA z blokiem III na każdą nieobecność (kod 331), a zasiłki wypłacane przez ZUS (kod 313) bez dni i kwoty.
 Płatnikiem jest spółka (nazwa skrócona w II.p6) albo JDG z pracownikami (osoba fizyczna w II.p3, p7–p9); właściciel
 JDG jest wtedy jednym z bloków III z kodem swojego okresu ubezpieczenia.
@@ -224,9 +227,9 @@ def buduj_xml(dane: DaneDraRca, *, katalog_xsd: Path) -> bytes:
     zwróceniem (reguła twarda 8). Deterministyczny: te same dane dają te same bajty."""
     if not _OKRES.fullmatch(dane.okres):
         raise NieprawidloweDaneError(f"Okres {dane.okres!r} nie ma postaci RRRR-MM.", kod="zus.dra_rca_kedu")
-    if not dane.osoby:
+    if not dane.osoby and not dane.nieobecnosci:
         raise NieprawidloweDaneError(
-            f"Brak osób zgłaszanych w DRA za {dane.okres}: plik bez bloku RCA nie powstaje.",
+            f"Brak osób zgłaszanych w DRA za {dane.okres}: ani RCA, ani RSA nie ma czego nieść.",
             kod="zus.dra_rca_brak_osob",
         )
     if (dane.nazwa_skrocona is None) == (dane.platnik_osoba is None):
@@ -352,61 +355,66 @@ def buduj_xml(dane: DaneDraRca, *, katalog_xsd: Path) -> bytes:
     blok_xiii = el(dra, "XIII")
     el(blok_xiii, "p1", dane.data_wypelnienia.isoformat())
 
-    rca = el(root, "ZUSRCA", id_dokumentu="2")
-    blok_rca_i = el(rca, "I")
-    identyfikator_rca = el(blok_rca_i, "p1")
-    el(identyfikator_rca, "p1", "01")
-    el(identyfikator_rca, "p2", dane.okres)
-    identyfikacja_platnika(el(rca, "II"))
+    # ZUSRCA tylko gdy są osoby z pozycją na liście: XSD wymaga w RCA co najmniej jednego
+    # bloku III, więc pusty RCA nie przejdzie. Numer dokumentu idzie po kolei, bez dziury.
+    nastepny_id = 2
+    if dane.osoby:
+        rca = el(root, "ZUSRCA", id_dokumentu=str(nastepny_id))
+        nastepny_id += 1
+        blok_rca_i = el(rca, "I")
+        identyfikator_rca = el(blok_rca_i, "p1")
+        el(identyfikator_rca, "p1", "01")
+        el(identyfikator_rca, "p2", dane.okres)
+        identyfikacja_platnika(el(rca, "II"))
 
-    for nr, osoba in enumerate(dane.osoby, start=1):
-        blok = el(rca, "III", id_bloku=str(nr))
-        dane_osoby = el(blok, "A")
-        el(dane_osoby, "p1", osoba.nazwisko.upper())
-        el(dane_osoby, "p2", osoba.imie.upper())
-        el(dane_osoby, "p3", "P")
-        el(dane_osoby, "p4", osoba.pesel)
+        for nr, osoba in enumerate(dane.osoby, start=1):
+            blok = el(rca, "III", id_bloku=str(nr))
+            dane_osoby = el(blok, "A")
+            el(dane_osoby, "p1", osoba.nazwisko.upper())
+            el(dane_osoby, "p2", osoba.imie.upper())
+            el(dane_osoby, "p3", "P")
+            el(dane_osoby, "p4", osoba.pesel)
 
-        skladki = el(blok, "B")
-        kod = el(skladki, "p1")
-        el(kod, "p1", osoba.kod_tytulu[:4])
-        el(kod, "p2", osoba.kod_tytulu[4])
-        el(kod, "p3", osoba.kod_tytulu[5])
-        if osoba.wymiar_pelny:
-            wymiar = el(skladki, "p3")
-            el(wymiar, "p1", _WYMIAR_PELNY[0])
-            el(wymiar, "p2", _WYMIAR_PELNY[1])
-        if osoba.podstawa_emerytalna:
-            el(skladki, "p4", _kwota("III.B p4", osoba.podstawa_emerytalna))
-        if osoba.podstawa_chorobowa:
-            el(skladki, "p5", _kwota("III.B p5", osoba.podstawa_chorobowa))
-        if osoba.podstawa_wypadkowa:
-            el(skladki, "p6", _kwota("III.B p6", osoba.podstawa_wypadkowa))
-        for pole, kwota, nazwa in (
-            ("p7", osoba.emerytalne_ub, "III.B p7"),
-            ("p8", osoba.rentowe_ub, "III.B p8"),
-            ("p9", osoba.chorobowe_ub, "III.B p9"),
-            ("p11", osoba.emerytalne_pl, "III.B p11"),
-            ("p12", osoba.rentowe_pl, "III.B p12"),
-            ("p14", osoba.wypadkowe_pl, "III.B p14"),
-        ):
-            if kwota:
-                el(skladki, pole, _kwota(nazwa, kwota))
-        el(skladki, "p29", _kwota("III.B p29", osoba.skladki_spoleczne()))
+            skladki = el(blok, "B")
+            kod = el(skladki, "p1")
+            el(kod, "p1", osoba.kod_tytulu[:4])
+            el(kod, "p2", osoba.kod_tytulu[4])
+            el(kod, "p3", osoba.kod_tytulu[5])
+            if osoba.wymiar_pelny:
+                wymiar = el(skladki, "p3")
+                el(wymiar, "p1", _WYMIAR_PELNY[0])
+                el(wymiar, "p2", _WYMIAR_PELNY[1])
+            if osoba.podstawa_emerytalna:
+                el(skladki, "p4", _kwota("III.B p4", osoba.podstawa_emerytalna))
+            if osoba.podstawa_chorobowa:
+                el(skladki, "p5", _kwota("III.B p5", osoba.podstawa_chorobowa))
+            if osoba.podstawa_wypadkowa:
+                el(skladki, "p6", _kwota("III.B p6", osoba.podstawa_wypadkowa))
+            for pole, kwota, nazwa in (
+                ("p7", osoba.emerytalne_ub, "III.B p7"),
+                ("p8", osoba.rentowe_ub, "III.B p8"),
+                ("p9", osoba.chorobowe_ub, "III.B p9"),
+                ("p11", osoba.emerytalne_pl, "III.B p11"),
+                ("p12", osoba.rentowe_pl, "III.B p12"),
+                ("p14", osoba.wypadkowe_pl, "III.B p14"),
+            ):
+                if kwota:
+                    el(skladki, pole, _kwota(nazwa, kwota))
+            el(skladki, "p29", _kwota("III.B p29", osoba.skladki_spoleczne()))
 
-        zdrowotna_osoby = el(blok, "C")
-        el(zdrowotna_osoby, "p1", _kwota("III.C p1", osoba.podstawa_zdrowotna))
-        el(zdrowotna_osoby, "p4", _kwota("III.C p4", osoba.zdrowotna))
+            zdrowotna_osoby = el(blok, "C")
+            el(zdrowotna_osoby, "p1", _kwota("III.C p1", osoba.podstawa_zdrowotna))
+            el(zdrowotna_osoby, "p4", _kwota("III.C p4", osoba.zdrowotna))
 
-    blok_rca_iv = el(rca, "IV")
-    el(blok_rca_iv, "p1", dane.data_wypelnienia.isoformat())
+        blok_rca_iv = el(rca, "IV")
+        el(blok_rca_iv, "p1", dane.data_wypelnienia.isoformat())
 
     # RSA: imienny raport o nieobecnościach z wynagrodzeniem płatnika (kod 331) i o zasiłkach,
     # które wypłaca ZUS (kod 313, bez dni i kwoty). Osoba tylko z zasiłkiem nie ma bloku RCA.
     # Jeden ZUSRSA na cały plik, jeden blok III na każdą nieobecność; III.B p1
     # to kod tytułu w tym samym kształcie co w RCA (4+1+1 cyfry).
     if dane.nieobecnosci:
-        rsa = el(root, "ZUSRSA", id_dokumentu="3")
+        rsa = el(root, "ZUSRSA", id_dokumentu=str(nastepny_id))
         blok_rsa_i = el(rsa, "I")
         identyfikator_rsa = el(blok_rsa_i, "p1")
         el(identyfikator_rsa, "p1", "01")
