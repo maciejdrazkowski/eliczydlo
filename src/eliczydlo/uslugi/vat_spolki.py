@@ -18,7 +18,6 @@ from datetime import date
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core.kontekst import Kontekst
 from eliczydlo.podatki import status_vat as podatki_status_vat
-from eliczydlo.podatki.status_vat import OkresVat
 from eliczydlo.uslugi import zwolnienie_vat as uslugi_zwolnienie_vat
 from eliczydlo.uslugi.ksiegi_dokumenty import wymagaj_ksiegi_handlowe
 from eliczydlo.uslugi.wejscie import operacja
@@ -86,10 +85,3 @@ def dane(cfg: Konfiguracja, conn: sqlite3.Connection, *, dzisiaj: date) -> DaneK
         status_na_dzien=status,
         zrodlo=zrodlo,
     )
-
-
-def lista(cfg: Konfiguracja, conn: sqlite3.Connection) -> tuple[OkresVat, ...]:
-    """Okresy kartoteki statusu VAT spółki, od najstarszego. Odmawia JDG:
-    kartoteka spółki nie jest jego kartoteką (jego status jest w profilu)."""
-    wymagaj_ksiegi_handlowe(cfg)
-    return podatki_status_vat.kartoteka_spolki(conn)

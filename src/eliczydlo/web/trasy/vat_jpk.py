@@ -54,7 +54,7 @@ router = APIRouter()
 EKRAN = Ekran(
     klucz="vat_jpk",
     sciezka="/vat-jpk",
-    pokrywa=("dialogi_jpk",),
+    pokrywa=("dialogi_jpk", "dialogi_vat_spolki"),
     limity_wgrywania={"/vat-jpk/podglad-plik": ekrany.LIMIT_PODGLAD_JPK},
 )
 

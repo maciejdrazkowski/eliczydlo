@@ -1807,24 +1807,28 @@ def _polecenie_vat_spolki_ustal(args: argparse.Namespace) -> int:
 
 
 def _polecenie_vat_spolki_lista(args: argparse.Namespace) -> int:
-    """`vat-spolki lista` — okresy kartoteki statusu VAT spółki."""
+    """`vat-spolki lista` — okresy kartoteki statusu VAT spółki i status na dziś.
+
+    Ta sama usługa `uslugi.vat_spolki.dane` co okno i strona „VAT i JPK”: wiersz i zdanie
+    o źródle statusu są identyczne na wszystkich trzech miejscach."""
+    from datetime import date as _date
+
     from eliczydlo.bledy import KonfiguracjaError
     from eliczydlo.uslugi import vat_spolki as uslugi_vat_spolki
 
     cfg, conn = _otworz_baze(args)
     try:
-        okresy = uslugi_vat_spolki.lista(cfg, conn)
+        dane = uslugi_vat_spolki.dane(cfg, conn, dzisiaj=_date.today())
     except KonfiguracjaError as e:
         print(f"ODMOWA: {e}")
         return 1
     finally:
         conn.close()
-    if not okresy:
+    if not dane.wiersze:
         print("Kartoteka statusu VAT spółki jest pusta. Zapisz ją poleceniem `vat-spolki ustal`.")
-        return 0
-    for okres in okresy:
-        do = "nadal" if okres.obowiazuje_do is None else okres.obowiazuje_do.isoformat()
-        print(f"{okres.obowiazuje_od.isoformat()} — {do}: {okres.status_vat}")
+    for od, do, status in dane.wiersze:
+        print(f"{od} — {do}: {status}")
+    print(dane.zrodlo)
     return 0
 
 

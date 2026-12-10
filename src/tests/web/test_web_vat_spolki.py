@@ -21,7 +21,8 @@ from eliczydlo.__main__ import main
 from tests.web.mapa_pokrycia import pokrywa_mutacje
 from tests.web.pomocnicze_miesiaca import TOKEN
 
-OD = "2027-03-01"
+#: Od dnia rozpoczęcia spółki, żeby okres obejmował dzień dzisiejszy (CLI i strona liczą status na dziś).
+OD = "2026-01-01"
 
 
 @pytest.fixture
@@ -63,9 +64,11 @@ def test_zapis_na_stronie_jest_ten_sam_wiersz_co_w_cli(klient, csrf_sesji, podmi
     assert "Zapisano kartotekę statusu VAT spółki" in odp.text
     capsys.readouterr()
     assert _cli(podmiot_web, "vat-spolki", "lista") == 0
-    assert capsys.readouterr().out.strip().splitlines() == ["2027-03-01 — nadal: czynny"]
+    wyjscie = capsys.readouterr().out.strip().splitlines()
+    assert wyjscie[0] == "2026-01-01 — nadal: czynny"
+    assert wyjscie[1].startswith("Status VAT na dziś: czynny. Źródło: kartoteka")
     strona = klient.get("/vat-jpk").text
-    assert _wiersz_na_stronie("2027-03-01", "nadal", "czynny") in strona
+    assert _wiersz_na_stronie("2026-01-01", "nadal", "czynny") in strona
 
 
 def test_bez_kartoteki_strona_mowi_ze_obowiazuje_status_z_configu(klient, csrf_sesji):

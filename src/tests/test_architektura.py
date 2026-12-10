@@ -3257,7 +3257,6 @@ _R8_VAT_SPOLKI_POD_BRAMA: dict[str, Callable[[Konfiguracja, sqlite3.Connection],
         status_vat="zwolniony",
         podstawa="reguła 8",
     ),
-    "lista": lambda cfg, conn: uslugi_vat_spolki.lista(cfg, conn),
     "dane": lambda cfg, conn: uslugi_vat_spolki.dane(cfg, conn, dzisiaj=_R8_START),
 }
 
@@ -3292,7 +3291,7 @@ def test_regula_8_vat_spolki_przepuszcza_spolke(spolka_r8):
     )
 
     assert kartoteka_id >= 1
-    assert [o.status_vat for o in uslugi_vat_spolki.lista(cfg, conn)] == ["zwolniony"]
+    assert [w[2] for w in uslugi_vat_spolki.dane(cfg, conn, dzisiaj=_R8_START).wiersze] == ["zwolniony"]
 
 
 def test_regula_8_vat_spolki_listy_wyczerpuja_publiczne_funkcje():

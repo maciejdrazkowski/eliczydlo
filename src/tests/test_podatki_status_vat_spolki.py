@@ -178,7 +178,7 @@ def test_jdg_nie_zapisze_ani_nie_odczyta_kartoteki_spolki(jdg):
             podstawa="zwolnienie z art. 113",
         )
     with pytest.raises(KonfiguracjaError) as odczyt:
-        uslugi_vat_spolki.lista(cfg, conn)
+        uslugi_vat_spolki.dane(cfg, conn, dzisiaj=_START)
 
     assert zapis.value.kod == "konfiguracja.forma_prawna_bez_ksieg"
     assert odczyt.value.kod == "konfiguracja.forma_prawna_bez_ksieg"
