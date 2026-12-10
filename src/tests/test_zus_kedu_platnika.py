@@ -51,7 +51,7 @@ from eliczydlo.uslugi import podatki as uslugi_podatki
 from eliczydlo.uslugi import zus as uslugi_zus
 from eliczydlo.zus import kedu_platnika
 from eliczydlo.zus.kedu import PRZESTRZEN_NAZW
-from tests.conftest import NIP_TESTOWY, oznacz_podmiot
+from tests.conftest import NIP_TESTOWY, oznacz_podmiot, zasiej_ksiege_2025_z_nadplata
 
 PESEL_PRACOWNIK = "90010100009"  # 1990-01-01, jak w test_place_lista.py
 PESEL_ZLECENIUSZ = "85122000017"  # 1985-12-20, jak w test_place_lista.py
@@ -65,7 +65,12 @@ KATALOG_XSD = Path(eliczydlo.__file__).parent / "core" / "schematy_xsd"
 
 
 def _cfg(
-    tmp_path, *, forma: str = "sp_zoo", nazwa: str | None = NAZWA, pobiera: bool | None = True
+    tmp_path,
+    *,
+    forma: str = "sp_zoo",
+    nazwa: str | None = NAZWA,
+    pobiera: bool | None = True,
+    rozpoczecie: date = date(2026, 1, 1),
 ) -> Konfiguracja:
     zus = {} if nazwa is None else {"nazwa_skrocona_platnika": nazwa}
     if pobiera is not None:
@@ -76,7 +81,7 @@ def _cfg(
             "baza": {"migracja_przy_starcie": True},
             "harmonogram": {"system": "schtasks"},
             "firma": {"nazwa": "Testowa Spółka", "nip": NIP_TESTOWY, "forma_prawna": forma},
-            "dzialalnosc": {"data_rozpoczecia": date(2026, 1, 1)},
+            "dzialalnosc": {"data_rozpoczecia": rozpoczecie},
             "sciezki": {"eksport": "eksport", "biezace": "biezace"},
             "zus": zus,
             # Płatnik JDG to osoba fizyczna: DRA bierze II.p7–p9 z tej sekcji.
@@ -1335,8 +1340,10 @@ def test_kwiecien_jdg_iii_f_przechodzi_xsd_i_sumy_policzone_recznie():
     assert _pole(xml, "/k:KEDU/k:ZUSRCA/k:III/k:C/k:p4") == "432.54"  # składka za miesiąc, bez dopłaty
 
 
-def test_zwrot_rocznego_rozliczenia_odmawia_bez_pliku():
-    # Suma miesięcznych 5190,00 > składka roczna 2940,00: nadpłata 2250,00 wymaga IX.01, którego nie ma.
+def test_zwrot_rocznego_rozliczenia_idzie_do_iii_f_p20_p29():
+    # Suma miesięcznych 5190,00 > składka roczna 2940,00: nadpłata 2250,00 w bloku III.F (p20, p29), bez p19 i p28.
+    # Poradnik ZUS DRA (przypis 18): jedna kwota, do zwrotu (p. 29). Przypis 8: ZUS zalicza nadpłatę z urzędu, więc
+    # VI.02 i IX.02 zostają jak za samą składkę za kwiecień: VI.02 = 432,54; IX.02 = 1788,29 + 432,54 + 138,47 = 2359,30.
     roczna = kedu_platnika.RocznaSkladkaWlasciciela(
         rok=2025,
         dochod=Decimal("60000.00"),
@@ -1345,9 +1352,75 @@ def test_zwrot_rocznego_rozliczenia_odmawia_bez_pliku():
         suma_miesiecznych=Decimal("5190.00"),
         zbycie_wliczone=False,
     )
-    with pytest.raises(NieprawidloweDaneError, match="nie jest obsługiwany") as blad:
-        kedu_platnika.buduj_xml(_dane_jdg_kwiecien(roczna), katalog_xsd=KATALOG_XSD)
-    assert blad.value.kod == "zus.dra_rca_roczne_zwrot"
+    dane = _dane_jdg_kwiecien(roczna)
+    xml = etree.fromstring(kedu_platnika.buduj_xml(dane, katalog_xsd=KATALOG_XSD))
+
+    assert _pole(xml, "/k:KEDU/k:ZUSRCA/k:III/k:F/k:p20") == "2250.00"
+    assert _pole(xml, "/k:KEDU/k:ZUSRCA/k:III/k:F/k:p29") == "2250.00"
+    assert xml.xpath("/k:KEDU/k:ZUSRCA/k:III/k:F/k:p19", namespaces=NS) == []
+    assert xml.xpath("/k:KEDU/k:ZUSRCA/k:III/k:F/k:p28", namespaces=NS) == []
+    assert _pole(xml, "/k:KEDU/k:ZUSDRA/k:VI/k:p2") == "432.54"
+    assert _pole(xml, "/k:KEDU/k:ZUSDRA/k:IX/k:p2") == "2359.30"
+    assert kedu_platnika.kwota_do_zaplaty(dane) == Decimal("2359.30")
+
+
+def _wlasciciel_zbieg_od_2025(conn: sqlite3.Connection) -> None:
+    """Właściciel 05 10 00 od 1.01.2025 z zakresem wyłącznie zdrowotnym (zbieg z etatem, `tryb_skladek_w_miesiacu`):
+    bez składek społecznych i FP/FS z działalności, więc IV.37 i VII.03 nioszą tylko pracowniczkę. Składka
+    zdrowotna właściciela liczy się jak zawsze z dochodu poprzedniego miesiąca (tu 0, czyli minimum 432,54)."""
+    uid = podatki_ubezpieczenie.zapisz_ubezpieczonego(
+        conn, imie="Jan", nazwisko="Testowy", pesel=PESEL_WLASCICIEL, rola="wlasciciel"
+    )
+    podatki_ubezpieczenie.zapisz_okres(
+        conn,
+        ubezpieczony_id=uid,
+        kod_tytulu="05 10 00",
+        obowiazuje_od=date(2025, 1, 1),
+        obowiazuje_do=None,
+        podstawa_zdrowotnej="dochod",
+        zakres_skladek=("zdrowotne",),
+        podstawa_deklarowana=None,
+    )
+
+
+def test_jdg_kwiecien_z_pracownica_zwrot_z_ksiegi_2025_bez_atrapy(tmp_path, conn, kontekst):
+    # Bez monkeypatch: roczne rozliczenie liczy `rozliczenie_roczne_skladki` z księgi 2025 w bazie testowej
+    # (`zasiej_ksiege_2025_z_nadplata`: dochód 60000,00, miesięcy 5000,00 po 12). Ręcznie:
+    # III.F p16 = 60000,00 (większa z dochodu i minimum 38494,50), p17 = 3464,51, p18 = 3779,52, p20 = p29 = 315,01.
+    # Miesięczne kwoty jak w `test_jdg_kwiecien_z_pracownica_iii_f_w_dra_platnika`, ale bez składek właściciela (zbieg):
+    # IV.37 = Anna 1898,40; VI.07 = 432,54 (właściciel) + 465,97 (Anna) = 898,51; VII.03 = 147,00 + 6,00 = 153,00;
+    # IX.02 = 1898,40 + 898,51 + 153,00 = 2949,91. Nadpłata nie zmienia VI ani IX (poradnik ZUS DRA, przypis 8).
+    cfg = _cfg(tmp_path, forma="jdg", rozpoczecie=date(2025, 1, 1))
+    _wlasciciel_zbieg_od_2025(conn)
+    zasiej_ksiege_2025_z_nadplata(conn)
+    _stopa(cfg, conn, kontekst)
+    umowa_id = _umowa(cfg, conn, kontekst, imie="Anna", nazwisko="Testowa")
+    _lista_zatwierdzona(cfg, conn, kontekst, "2026-03", [(umowa_id, "6000.00")])
+
+    wynik = uslugi_zus.dra_rca_kedu_platnika(cfg, conn, "2026-04", dzis=DZIS)
+
+    assert wynik.liczba_osob == 2
+    assert wynik.skladki_spoleczne == Decimal("1898.40")
+    assert wynik.zdrowotna == Decimal("898.51")
+    assert wynik.doplata_roczna == Decimal("0.00")
+    assert wynik.zwrot_roczny == Decimal("315.01")
+    assert wynik.fp_fs_fgsp == Decimal("153.00")
+    assert wynik.do_zaplaty == Decimal("2949.91")
+
+    xml = etree.fromstring(wynik.xml)
+    assert _pole(xml, "/k:KEDU/k:ZUSDRA/k:VI/k:p2") == "898.51"
+    assert _pole(xml, "/k:KEDU/k:ZUSDRA/k:IX/k:p2") == "2949.91"
+    assert xml.xpath("/k:KEDU/k:ZUSDRA/k:XII", namespaces=NS) == []
+    wlasciciel = _blok_rca(xml, PESEL_WLASCICIEL)
+    assert _pole(wlasciciel, "k:F/k:p1") == "2025"
+    assert _pole(wlasciciel, "k:F/k:p14") == "60000.00"
+    assert _pole(wlasciciel, "k:F/k:p16") == "60000.00"
+    assert _pole(wlasciciel, "k:F/k:p17") == "3464.51"
+    assert _pole(wlasciciel, "k:F/k:p18") == "3779.52"
+    assert _pole(wlasciciel, "k:F/k:p20") == "315.01"
+    assert _pole(wlasciciel, "k:F/k:p29") == "315.01"
+    assert wlasciciel.xpath("k:F/k:p19", namespaces=NS) == []
+    assert wlasciciel.xpath("k:F/k:p28", namespaces=NS) == []
 
 
 def _rozliczenie_2025_doplata() -> skladka_roczna.RozliczenieRoczneSkladki:
@@ -1443,7 +1516,7 @@ def test_jdg_kwiecien_z_pracownikiem_reczny_wpis_dra_wlasciciela_odmawia(tmp_pat
 
 
 def test_jdg_bez_pracownikow_kwiecien_reczny_wpis_dra_wlasciciela_przechodzi(tmp_path, conn, kontekst):
-    # Bez osób zgłoszonych kwiecień nie ma bloku XII w generatorze, więc ręczny wpis jest jedyną drogą.
+    # Ręczny wpis odnotowuje złożoną DRA bez budowania pliku, więc działa również bez osób zgłoszonych (tam kwiecień buduje blok XII w `zus dra-kedu`).
     cfg = _cfg(tmp_path, forma="jdg")
     _wlasciciel_jdg(conn)
 

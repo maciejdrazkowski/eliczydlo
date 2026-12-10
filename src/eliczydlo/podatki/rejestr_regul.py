@@ -415,6 +415,23 @@ REGULY: tuple[Regula, ...] = (
             "był ogłoszony 06.12.2026. Sprawdzone 06.12.2026"
         ),
     ),
+    # Roczna podstawa minimalna za rok składkowy 2025: 75% minimalnego wynagrodzenia, bo art. 4
+    # ustawy z 6.12.2024 (Dz.U. 2024 poz. 1915) obniżył ją na ten jeden rok składkowy (pkt 1 lit. b
+    # i pkt 1 lit. c: iloczyn liczby miesięcy i 75% minimalnego wynagrodzenia z pierwszego dnia roku
+    # składkowego, czyli 4666 zł z Dz.U. 2024 poz. 1362 § 1). Mnożona przez miesiące roku dochodu
+    # w `skladka_roczna.wylicz`: 3499,50 × 12 = 41 994,00 zł.
+    Regula(
+        klucz=PODSTAWA_MINIMALNA_SKLADKI_ZDROWOTNEJ,
+        wartosc=Decimal("3499.50"),
+        obowiazuje_od=date(2025, 2, 1),
+        obowiazuje_do=date(2026, 1, 31),
+        zrodlo=(
+            "rok składkowy 01.02.2025–31.01.2026: 75% minimalnego wynagrodzenia (4 666,00 zł, Dz.U. 2024 "
+            "poz. 1362 § 1) = 3 499,50 zł; art. 4 pkt 1 lit. b i c ustawy z 6.12.2024 (Dz.U. 2024 poz. 1915) "
+            "— jednorazowe obniżenie na ten rok składkowy; poradnik ZUS DRA, rozdział o rocznej podstawie: "
+            "„mnożąc kwotę 75% minimalnego wynagrodzenia przez liczbę miesięcy”. Sprawdzone 10.12.2026"
+        ),
+    ),
     Regula(
         klucz=PODSTAWA_MINIMALNA_SKLADKI_ZDROWOTNEJ,
         wartosc=Decimal("4806.00"),
@@ -1994,10 +2011,11 @@ def wersja_regul(na_dzien: date) -> str:
     było widać bez liczenia czegokolwiek).
 
     Liczy się przy tym wyłącznie brak z NIEWIEDZY (`nieznane_przepisy`),
-    nie każdy brak. Styczeń 2026 nie zna podstawy minimalnej i nigdy
-    poznać nie miał — stempluje się więc dalej gołym skrótem, tym samym
-    co przed tą zmianą. To warunek, żeby stemple już leżące w bazie dały
-    się nadal odtworzyć i porównać, a nie tylko odczytać.
+    nie każdy brak. Brak zamierzony (`przepisow_jeszcze_nie_znamy` == False) stempluje się
+    gołym skrótem, tak jak przed tą zmianą, żeby stemple już leżące w bazie dały się
+    nadal odtworzyć i porównać. Styczeń 2026 nie jest już takim brakiem: podstawa 3499,50 zł
+    na sezon 2025/2026 jest w rejestrze (art. 4 ustawy z 6.12.2024), więc stempel tego dnia
+    zmienił skład, a nie tylko znacznik.
 
     TYLKO ZAKRES MIESIĘCZNY WCHODZI DO TREŚCI. Reguła o
     `zakres=ZAKRES_ROCZNY` (dziś: danina solidarnościowa,) realnie

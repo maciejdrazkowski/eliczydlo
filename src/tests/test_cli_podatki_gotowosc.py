@@ -66,15 +66,13 @@ def test_dzien_w_pelni_znany_konczy_sie_zerem(capsys):
     assert "BRAK " not in wydruk
 
 
-def test_brak_zamierzony_jest_nazwany_inaczej_niz_brak_z_niewiedzy(capsys):
-    """15.01.2026 nie ma podstawy minimalnej i mieć jej nie miał —
-    rok składkowy 2025/2026 program liczy gotową kwotą minimum. Gdyby
-    wydruk opisywał ten brak tak samo jak brak kwot na 2028 r.,
-    właściciel poszedłby szukać czegoś, czego nie ma po co szukać."""
-    main(["podatki", "gotowosc", "--na-dzien", "2026-01-15"])
+def test_styczen_2026_ma_pelna_wiedze_bez_brakow(capsys):
+    """15.01.2026 należy do sezonu 2025/2026: podstawa minimalna 3499,50 zł jest w rejestrze,
+    więc wydruk nie ma żadnego braku."""
+    assert main(["podatki", "gotowosc", "--na-dzien", "2026-01-15"]) == 0
 
     wydruk = capsys.readouterr().out
-    assert "nie ma czego szukać" in wydruk
+    assert "Wszystkie 52 kluczy mają zakodowaną wartość" in wydruk
     assert "DO ZDOBYCIA" not in wydruk
 
 

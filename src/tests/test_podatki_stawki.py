@@ -192,18 +192,10 @@ def test_braki_roku_lacza_ciagle_miesiace_w_zakres_a_nieciagle_listuja():
     assert nieciagle == "2028-01, 2028-12"
 
 
-def test_braki_roku_nie_ukrywa_braku_zamierzonego_ale_nikt_o_niego_nie_pyta():
-    """Styczeń 2026 nie ma podstawy minimalnej i mieć jej nie miał: rok
-    składkowy 2025/2026 program liczy gotową kwotą minimum (314,96 zł) z
-    komunikatu ZUS. `braki_roku` wypisuje to jak każdy inny brak, bo
-    filtruje według rejestru, nie według intencji — dlatego pytanie o
-    gotowość roku stawia tylko pozycja skrzynki na rok NASTĘPNY, a
-    `podatki gotowosc` rozróżnia brak zamierzony osobno (`raport_gotowosci`)."""
-    assert stawki.braki_roku(2026) == (
-        stawki.BrakKluczaWRoku(
-            klucz=rejestr_regul.PODSTAWA_MINIMALNA_SKLADKI_ZDROWOTNEJ, miesiace=(1,)
-        ),
-    )
+def test_braki_roku_2026_i_2027():
+    """Styczeń 2026 należy do sezonu 2025/2026, którego podstawa minimalna (3499,50 zł, art. 4 ustawy
+    z 6.12.2024) jest w rejestrze, więc rok 2026 nie ma braków. Brak na 2027 to kwoty nieogłoszone."""
+    assert stawki.braki_roku(2026) == ()
     assert stawki.braki_roku(2027) == (
         stawki.BrakKluczaWRoku(
             klucz=rejestr_regul.FGSP_STAWKA, miesiace=tuple(range(1, 13))
