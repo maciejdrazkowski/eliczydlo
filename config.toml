@@ -184,6 +184,11 @@ nip_pracodawcow = []
 # brak wpisu to odmowa, program nie zgaduje nazwy (core.config.zus_nazwa_skrocona_platnika).
 # nazwa_skrocona_platnika = "PRZYKLAD SP Z O O"
 
+# Decyzja płatnika o wynagrodzeniu od zasiłku chorobowego (DRA V.02: 0,1 % kwoty zasiłku 313,
+# § 1 rozporządzenia MPiPS z 14.12.1998, Dz.U. 1998 nr 153 poz. 1005). Potrzebna tylko, gdy płatnik
+# wypłaca zasiłek (ponad 20 ubezpieczonych); brak wpisu przy takim zasiłku to odmowa, program nie zgaduje.
+# platnik_pobiera_wynagrodzenie = true
+
 # Numer rachunku składkowego (NRS) płatnika w ZUS — nadaje go ZUS indywidualnie, jeden
 # rachunek na wszystkie składki, także zdrowotną (przepisz z decyzji ZUS albo z PUE/eZUS;
 # poniżej puste, żeby nie wyglądał na prawdziwy). Kod QR przelewu składki zdrowotnej

@@ -23,6 +23,7 @@ from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core.pliki import oznacz_plik_nieaktualny
 from eliczydlo.place import kartoteka as place_kartoteka
 from eliczydlo.place import zasilek_zus as place_zasilek_zus
+from eliczydlo.place import zasilki as place_zasilki
 from eliczydlo.place import lista as place_lista
 from eliczydlo.podatki import deklaracja, rejestr_regul
 from eliczydlo.podatki import skladki_spoleczne as podatki_skladki_spoleczne
@@ -457,7 +458,9 @@ class PlikDraRcaKedu:
     zdrowotna: Decimal
     #: VII.03: FP i FS łącznie z FGŚP.
     fp_fs_fgsp: Decimal
-    #: IX.02: do zapłaty = IV.37 + VI.07 + VII.03.
+    #: V.05: suma wypłaconych przez płatnika zasiłków do potrącenia (0 bez zasiłków).
+    zasilki_do_potracenia: Decimal
+    #: IX.02: do zapłaty = IV.37 + VI.07 + VII.03 − V.05 (`kedu_platnika.kwota_do_zaplaty`).
     do_zaplaty: Decimal
 
 
@@ -725,8 +728,8 @@ def _nieobecnosci_zus_rsa(conn: sqlite3.Connection, miesiac: str) -> tuple[kedu_
                 kod_swiadczenia=zasilek.kod_swiadczenia,
                 okres_od=zasilek.okres_od,
                 okres_do=zasilek.okres_do,
-                liczba_dni=None,
-                kwota=None,
+                liczba_dni=zasilek.liczba_dni,
+                kwota=zasilek.kwota,
             )
         )
     return tuple(wynik)
@@ -822,6 +825,29 @@ def _dane_platnika(
         )
         for z in sorted(zbiory.values(), key=lambda z: (z.nazwisko, z.imie, z.pesel, z.kod))
     )
+    # Zasiłki wypłacone przez płatnika za ten sam miesiąc należności, które DRA rozlicza (V.01),
+    # i wynagrodzenie płatnika od nich (V.02). Zasiłek bez kwoty płaci ZUS, więc nie wchodzi tu.
+    zasilki = place_zasilek_zus.dla_miesiaca(conn, miesiac)
+    zasilki_chorobowe = sum(
+        (z.kwota for z in zasilki if z.kwota is not None and z.kod_swiadczenia == "313"),
+        Decimal("0"),
+    )
+    # V.02: wynagrodzenie od zasiłków 313, przy których płatnik zdecydował je pobrać (art. 3 ust. 2 u.s.u.s.,
+    # § 1 rozporządzenia z 14.12.1998). Jedną decyzję za miesiąc pilnuje zapis zasiłku.
+    wynagrodzenie_podstawa = sum(
+        (
+            z.kwota
+            for z in zasilki
+            if z.kwota is not None and z.kod_swiadczenia == "313" and z.pobiera_wynagrodzenie
+        ),
+        Decimal("0"),
+    )
+    # V.03: zasiłki wypadkowe (314) wypłacone przez płatnika; bez wynagrodzenia (art. 3 ust. 2 u.s.u.s.
+    # dotyczy tylko świadczeń z ubezpieczenia chorobowego).
+    zasilki_wypadkowe = sum(
+        (z.kwota for z in zasilki if z.kwota is not None and z.kod_swiadczenia == "314"),
+        Decimal("0"),
+    )
     return kedu_platnika.DaneDraRca(
         okres=okres,
         nip=cfg.firma_nip,
@@ -837,6 +863,9 @@ def _dane_platnika(
         symbol=SYMBOL_PROGRAMU,
         wersja=__version__,
         nieobecnosci=_nieobecnosci_rsa(conn, zatwierdzone) + _nieobecnosci_zus_rsa(conn, miesiac),
+        zasilki_chorobowe=zasilki_chorobowe,
+        zasilki_wypadkowe=zasilki_wypadkowe,
+        wynagrodzenie_od_zasilkow=place_zasilki.wynagrodzenie_platnika_od_zasilkow(wynagrodzenie_podstawa),
     )
 
 
@@ -888,7 +917,8 @@ def dra_rca_kedu_platnika(
         skladki_spoleczne=skladki,
         zdrowotna=zdrowotna,
         fp_fs_fgsp=fp_fgsp,
-        do_zaplaty=skladki + zdrowotna + fp_fgsp,
+        zasilki_do_potracenia=kedu_platnika.suma_v05(dane),
+        do_zaplaty=kedu_platnika.kwota_do_zaplaty(dane),
     )
 
 
@@ -901,6 +931,7 @@ def opis_wyniku_platnika(wynik: PlikDraRcaKedu) -> str:
             f"Składki społeczne (IV.37): {wynik.skladki_spoleczne:.2f} zł",
             f"Składka zdrowotna (VI.07): {wynik.zdrowotna:.2f} zł",
             f"FP, FS i FGŚP (VII.03): {wynik.fp_fs_fgsp:.2f} zł",
+            f"Zasiłki do potrącenia (V.05): {wynik.zasilki_do_potracenia:.2f} zł",
             f"Do zapłaty (IX.02): {wynik.do_zaplaty:.2f} zł",
             f"Zapisano: {wynik.sciezka}",
             f"SHA-256: {wynik.sha256}",

@@ -41,9 +41,37 @@ def _wylicz(**zmiany):
         "pierwszy_dzien": MIESIAC,
         "stawki": STAWKI,
         "wynagrodzenie_chorobowe": Decimal("0"),
+        "zasilek_platnika": Decimal("0"),
     }
     argumenty.update(zmiany)
     return obliczenia.wylicz(**argumenty)
+
+
+def test_zasilek_platnika_wchodzi_do_zaliczki_i_netto_poza_skladki():
+    # Ten sam pracownik co w pierwszym teście (brutto 6000,00, KUP 250 zł, PIT-2) plus zasiłek
+    # 1000,00 zł wypłacony przez płatnika (art. 20 ust. 2 ustawy o PIT: przychód z innych źródeł).
+    # - składki społeczne bez zmian: 822,60 (zasiłek nie wchodzi do podstawy, art. 18 ust. 2 u.s.u.s.);
+    # - zdrowotna bez zmian: 9% × (6000 − 822,60) = 465,97 (zasiłek nie wchodzi do podstawy zdrowotnej);
+    # - podstawa PIT: 6000 + 1000 − 822,60 − 250 = 5927,40 → 5927 zł;
+    # - zaliczka: 12% × 5927 = 711,24 − 300 = 411,24 → 411 zł (różnica do 291 zł bez zasiłku
+    #   to 12% × 1000 zł = 120 zł);
+    # - netto: 6000 + 1000 − 822,60 − 465,97 − 411 = 5300,43 zł.
+    # Koszt pracodawcy nie zmienia się: zasiłek płatnika zwraca płatnikowi z DRA (V.05).
+    bez_zasilku = _wylicz()
+    w = _wylicz(zasilek_platnika=Decimal("1000.00"))
+    assert w.zasilek_platnika == Decimal("1000.00")
+    assert w.podstawa_spoeczna == Decimal("6000.00")
+    assert w.podstawa_zdrowotnej == bez_zasilku.podstawa_zdrowotnej
+    assert w.zdrowotna == Decimal("465.97")
+    assert w.podstawa_pit == Decimal("5927")
+    assert w.zaliczka == Decimal("411")
+    assert w.netto == Decimal("5300.43")
+    assert w.koszt_pracodawcy == bez_zasilku.koszt_pracodawcy
+
+
+def test_zasilek_platnika_ujemny_odmowa():
+    with pytest.raises(ValueError, match="ujemny"):
+        _wylicz(zasilek_platnika=Decimal("-1"))
 
 
 def test_pracownik_6000_kwoty_z_przepisu():

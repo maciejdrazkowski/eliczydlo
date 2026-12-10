@@ -1,10 +1,11 @@
-"""Zasiłek chorobowy wypłacany przez ZUS, zgłaszany w ZUSRSA kodem i okresem.
+"""Zasiłek chorobowy zgłaszany w ZUSRSA kodem i okresem, bez listy płac.
 
-Osobno od listy płac: zasiłek nie jest wynagrodzeniem płatnika, więc nie ma liczby dni
-(RSA III.B p5) ani kwoty (III.B p6) i nie wchodzi do liczenia listy. Klucz to miesiąc
-należności, tak jak u nieobecności listy (daty zasiłku leżą w tym miesiącu); plik DRA
-z tym miesiącem idzie w miesiącu wypłaty. Tabela `nieobecnosc_zus_rsa` (migracja 0090).
-Odmowy i reguły są w `uslugi.place`.
+Dwa tory: zasiłek wypłacany przez ZUS (płatnik do 20 ubezpieczonych, art. 61 ust. 1 pkt 2 lit. a)
+nie ma dni ani kwoty w ZUSRSA (migracja 0090); zasiłek wypłacany przez płatnika (ponad 20) ma dni
+(III.B p5) i kwotę (III.B p6) z `place.zasilki`, a DRA rozlicza kwotę ze składek (migracja 0091).
+Oba tory są poza `nieobecnosc_listy_plac`: zasiłek nie jest wynagrodzeniem płatnika. Klucz to
+miesiąc należności, tak jak u nieobecności listy (daty zasiłku leżą w tym miesiącu); plik DRA
+z tym miesiącem idzie w miesiącu wypłaty. Odmowy i reguły są w `uslugi.place`.
 """
 
 from __future__ import annotations
@@ -12,8 +13,12 @@ from __future__ import annotations
 import sqlite3
 from dataclasses import dataclass
 from datetime import date
+from decimal import Decimal
 
-_KOLUMNY = "id, umowa_placowa_id, miesiac_naleznosci, kod_swiadczenia, okres_od, okres_do"
+_KOLUMNY = (
+    "id, umowa_placowa_id, miesiac_naleznosci, kod_swiadczenia, okres_od, okres_do, liczba_dni, kwota, "
+    "pobiera_wynagrodzenie"
+)
 
 
 @dataclass(frozen=True)
@@ -24,6 +29,11 @@ class ZasilekZus:
     kod_swiadczenia: str
     okres_od: date
     okres_do: date
+    #: Dni zasiłkowe (III.B p5) i kwota (III.B p6); oba puste dla zasiłku wypłacanego przez ZUS.
+    liczba_dni: int | None
+    kwota: Decimal | None
+    #: Czy płatnik dopisuje wynagrodzenie od tego zasiłku (DRA V.02); zawsze False dla zasiłku z ZUS.
+    pobiera_wynagrodzenie: bool
 
 
 def _z_wiersza(w: tuple) -> ZasilekZus:
@@ -34,6 +44,9 @@ def _z_wiersza(w: tuple) -> ZasilekZus:
         kod_swiadczenia=w[3],
         okres_od=date.fromisoformat(w[4]),
         okres_do=date.fromisoformat(w[5]),
+        liczba_dni=w[6],
+        kwota=None if w[7] is None else Decimal(w[7]),
+        pobiera_wynagrodzenie=bool(w[8]),
     )
 
 
@@ -45,12 +58,25 @@ def wstaw(
     kod_swiadczenia: str,
     okres_od: date,
     okres_do: date,
+    liczba_dni: int | None,
+    kwota: Decimal | None,
+    pobiera_wynagrodzenie: bool,
 ) -> int:
     kursor = conn.execute(
         "INSERT INTO nieobecnosc_zus_rsa "
-        "(umowa_placowa_id, miesiac_naleznosci, kod_swiadczenia, okres_od, okres_do) "
-        "VALUES (?, ?, ?, ?, ?)",
-        (umowa_id, miesiac_naleznosci, kod_swiadczenia, okres_od.isoformat(), okres_do.isoformat()),
+        "(umowa_placowa_id, miesiac_naleznosci, kod_swiadczenia, okres_od, okres_do, liczba_dni, kwota, "
+        "pobiera_wynagrodzenie) "
+        "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+        (
+            umowa_id,
+            miesiac_naleznosci,
+            kod_swiadczenia,
+            okres_od.isoformat(),
+            okres_do.isoformat(),
+            liczba_dni,
+            None if kwota is None else str(kwota),
+            int(pobiera_wynagrodzenie),
+        ),
     )
     return int(kursor.lastrowid or 0)
 

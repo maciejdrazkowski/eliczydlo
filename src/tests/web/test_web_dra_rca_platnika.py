@@ -295,6 +295,10 @@ def test_zasilek_zus_z_strony_i_z_cli_to_ten_sam_wiersz_i_ta_sama_odmowa(
         "okres_do": "2026-11-04",
         "zgloszonych_do_chorobowego": 2,
         "podstawa_liczby": "pierwszy miesiąc zgłoszenia 2026-01",
+        "platnik_wyplaca": False,
+        "liczba_dni": None,
+        "kwota": None,
+        "pobiera_wynagrodzenie": False,
     }
 
     # Ta sama odmowa: zasiłek wychodzący poza listopad. CLI i strona mówią to samo i nic nie zapisują.
