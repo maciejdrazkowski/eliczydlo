@@ -218,9 +218,15 @@ def termin_wniosku_30a(data_porodu: date) -> date:
 
 def podwyzszenie_do_swiadczenia_rodzicielskiego(kwota_miesieczna: Decimal, swiadczenie: Decimal, dni: int) -> Decimal:
     """Art. 31 ust. 3a i 3c: gdy miesięczna kwota zasiłku macierzyńskiego jest niższa niż świadczenie rodzicielskie,
-    zasiłek podwyższa się do tej kwoty. Za część miesiąca podwyższenie ustala się proporcjonalnie do okresu,
-    liczonego w 30-dniowym miesiącu zasiłkowym (art. 11 ust. 5). Zwraca samo podwyższenie za `dni`, które
-    dolicza się do kwoty zasiłku.
+    zasiłek podwyższa się do tej kwoty. Za część miesiąca podwyższenie ustala się proporcjonalnie do okresu
+    (art. 31 ust. 3c). Zwraca samo podwyższenie za `dni`, które dolicza się do kwoty zasiłku.
+
+    Ust. 3a nie wymienia zaliczki na podatek, więc podwyższenie nie jest pomniejszane o zaliczkę PIT.
+
+    Dzielnik 30 dni nie wynika z przepisów wprost. Art. 31 ust. 3c mówi tylko „proporcjonalnie”, a art. 11 ust. 5
+    (miesiąc to 30 dni) dotyczy zasiłku chorobowego; art. 31 ust. 5 do zasiłku macierzyńskiego włącza art. 11 ust. 4,
+    nie ust. 5. Program przyjmuje 30 dni jako konwencję zasiłkową, tak jak dla kwoty za dni, i zaokrągla do grosza
+    z połówką w górę; ustawa zasiłkowa tego zaokrąglenia nie podaje.
     """
     brak = swiadczenie - kwota_miesieczna
     if brak <= 0:

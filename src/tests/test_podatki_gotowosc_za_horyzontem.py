@@ -130,7 +130,6 @@ def test_inwentarz_nazywa_brakujace_reguly_na_luty_2028():
         rejestr_regul.MINIMALNE_WYNAGRODZENIE,
         rejestr_regul.ZUS_KWOTA_OGRANICZENIA_ROCZNEJ,
         rejestr_regul.ZUS_PROGNOZOWANE_WYNAGRODZENIE,
-        rejestr_regul.SWIADCZENIE_RODZICIELSKIE_MIESIECZNE,
     }, (
         "brakuje dokładnie tego, co ZUS i Minister Finansów ogłaszają co "
         "roku (minimalne wynagrodzenie to to samo coroczne rozporządzenie "
@@ -139,8 +138,6 @@ def test_inwentarz_nazywa_brakujace_reguly_na_luty_2028():
         "na koniec 2027 r. oraz FP, FS i FGŚ z ustaw budżetowych za rok "
         "2026 (FGŚ na podstawie art. 29 ust. 2 ustawy o ochronie roszczeń "
         "pracowniczych), którą 06.12.2026 jeszcze nie ogłoszono (trzy klucze); "
-        "kwoty świadczenia rodzicielskiego z art. 17c ust. 5 ustawy o świadczeniach "
-        "rodzinnych, zakodowanej tylko na 2026 r.; "
         "stawki ustawowe "
         "(19%, 4,9%, 9%) są bezterminowe"
     )
@@ -206,7 +203,6 @@ def test_styczen_2028_zna_jeszcze_minimum_skladki_nie_zna_limitu():
         rejestr_regul.LIMIT_ZWOLNIENIA_VAT_ART113,
         rejestr_regul.MINIMALNE_WYNAGRODZENIE,
         rejestr_regul.SKLADKA_ZDROWOTNA_LIMIT_ODLICZENIA_ROCZNY,
-        rejestr_regul.SWIADCZENIE_RODZICIELSKIE_MIESIECZNE,
         rejestr_regul.ZUS_KWOTA_OGRANICZENIA_ROCZNEJ,
         rejestr_regul.ZUS_PROGNOZOWANE_WYNAGRODZENIE,
     ), (
@@ -234,12 +230,11 @@ def test_styczen_2027_liczy_sie_jeszcze_kwota_roku_skladkowego_2026_2027():
     assert rejestr_regul.wartosc(
         rejestr_regul.SKLADKA_ZDROWOTNA_LIMIT_ODLICZENIA_ROCZNY, STYCZEN_2027
     ) == Decimal("15100.00")
-    # Świadczenie rodzicielskie (art. 17c ust. 5) zakodowane tylko na 2026 r.: na 2027 r. brak kwoty.
+    # Świadczenie rodzicielskie (art. 17c ust. 5) jest bezterminowe, więc na 2027 r. kwoty nie brakuje.
     assert rejestr_regul.brakujace(STYCZEN_2027) == (
         rejestr_regul.FGSP_STAWKA,
         rejestr_regul.FP_STAWKA,
         rejestr_regul.FS_STAWKA,
-        rejestr_regul.SWIADCZENIE_RODZICIELSKIE_MIESIECZNE,
     )
 
 
@@ -262,8 +257,7 @@ def test_raport_gotowosci_mowi_wprost_o_odmowie_i_nazywa_zrodla():
     assert "ODMÓWI" not in czysty
     assert "BRAK " not in czysty
 
-    # Od 2027 r. brakuje FP+FS (ustawy budżetowe) i kwoty świadczenia rodzicielskiego
-    # (zakodowanej tylko na 2026) — raport mówi to wprost i każe szukać ustawy budżetowej.
+    # Od 2027 r. brakuje FP+FS (ustawy budżetowe) — raport mówi to wprost i każe szukać ustawy budżetowej.
     czeka_na_ustawe = "\n".join(rejestr_regul.raport_gotowosci(date(2027, 7, 1)))
     assert "ODMÓWI" in czeka_na_ustawe
     assert "fp_stawka" in czeka_na_ustawe
@@ -291,14 +285,13 @@ def test_modul_stawek_na_rok_nie_moze_wyprzedzic_rejestru():
         # ochronie roszczeń pracowniczych), które na rok przyszły jeszcze
         # nie muszą być ogłoszone, a moduł stawek (składka zdrowotna)
         # żadnej z tych trzech nie czyta. Kwota świadczenia rodzicielskiego (art. 17c
-        # ust. 5) jest zakodowana tylko na 2026 r. i też nie wchodzi do modułu.
+        # ust. 5) jest bezterminowa i też nie wchodzi do modułu.
         # Odmowę za FP/FS bierze `_skladka_fp_fs`, nie moduł stawek.
         braki = rejestr_regul.brakujace(date(rok, 7, 1))
         assert set(braki) <= {
             rejestr_regul.FGSP_STAWKA,
             rejestr_regul.FP_STAWKA,
             rejestr_regul.FS_STAWKA,
-            rejestr_regul.SWIADCZENIE_RODZICIELSKIE_MIESIECZNE,
         }, (
             f"rok {rok} uznany za dostępny, ale rejestr nie zna na niego "
             f"reguł: {', '.join(braki)}"

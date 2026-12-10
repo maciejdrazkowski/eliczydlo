@@ -243,6 +243,12 @@ class PanelDraRcaPlatnika(QGroupBox):
         self._zasilek_przypadek.addItem("przypadek art. 31: nie dotyczy", None)
         for przypadek, opis in polecenia.OPISY_PRZYPADKOW_ART_31:
             self._zasilek_przypadek.addItem(opis, przypadek)
+        # Brak wyboru to brak odpowiedzi: przy podwyższeniu usługa odmawia, nie zakłada „nie”.
+        self._zasilek_bezrobotny = QComboBox()
+        self._zasilek_bezrobotny.setObjectName("dra_rca_zasilek_bezrobotny")
+        self._zasilek_bezrobotny.addItem("zasiłek dla bezrobotnych (art. 17c ust. 6): wybierz", None)
+        self._zasilek_bezrobotny.addItem("nie", False)
+        self._zasilek_bezrobotny.addItem("tak", True)
         self._przycisk_zasilku = QPushButton("Dopisz zasiłek ZUS")
         self._przycisk_zasilku.setObjectName("dra_rca_zasilek")
         self._wynik_zasilku = QLabel()
@@ -282,6 +288,7 @@ class PanelDraRcaPlatnika(QGroupBox):
         uklad_zasilku.addWidget(self._zasilek_wniosek30a)
         uklad_zasilku.addWidget(self._zasilek_porod)
         uklad_zasilku.addWidget(self._zasilek_przypadek)
+        uklad_zasilku.addWidget(self._zasilek_bezrobotny)
         uklad_zasilku.addWidget(self._przycisk_zasilku)
         uklad_zasilku.addStretch()
 
@@ -547,6 +554,7 @@ class PanelDraRcaPlatnika(QGroupBox):
             wniosek_30a_data_tekst=self._zasilek_wniosek30a.text().strip(),
             data_porodu_tekst=self._zasilek_porod.text().strip(),
             przypadek_art_31=self._zasilek_przypadek.currentData(),
+            pobiera_zasilek_dla_bezrobotnych=self._zasilek_bezrobotny.currentData(),
         )
 
     def _ujmij_nkup(self) -> None:

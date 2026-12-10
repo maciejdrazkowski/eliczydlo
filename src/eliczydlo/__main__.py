@@ -9852,6 +9852,9 @@ def _polecenie_place_zasilek_zus(args: argparse.Namespace) -> int:
             wniosek_30a_data_tekst=args.wniosek_30a_data,
             data_porodu_tekst=args.data_porodu,
             przypadek_art_31=args.przypadek_art_31,
+            pobiera_zasilek_dla_bezrobotnych=None
+            if args.pobiera_zasilek_bezrobotnych is None
+            else args.pobiera_zasilek_bezrobotnych == "tak",
         )
     except NieprawidloweDaneError as e:
         print(f"ODMOWA: {e}")
@@ -14129,6 +14132,14 @@ def _uruchom(argv: list[str] | None = None) -> int:
         "--przypadek-art-31",
         choices=tuple(place_zasilki_modul.PRZYPADKI_ART_31),
         help="przypadek art. 31 ustawy zasiłkowej, którego program nie liczy: zgłoszenie daje odmowę z przepisem",
+    )
+    place_zasilek_dodaj.add_argument(
+        "--pobiera-zasilek-bezrobotnych",
+        choices=("tak", "nie"),
+        help=(
+            "tylko 311, 319, 327 przy podwyższeniu (art. 31 ust. 3a): czy matka pobiera zasiłek dla bezrobotnych "
+            "(art. 17c ust. 6); tak i brak odpowiedzi odmawiają"
+        ),
     )
     place_zasilek_usun = place_zasilek_sub.add_parser(
         "usun", help="usuń zasiłek z ZUSRSA, dopóki DRA za jego miesiąc nie jest złożona"
