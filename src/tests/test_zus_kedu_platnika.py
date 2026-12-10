@@ -1034,7 +1034,10 @@ def test_platnik_powyzej_20_zasilek_liczony_z_podstawy_i_odmowa_dra_bez_v02(tmp_
 
     _lista_zatwierdzona(cfg, conn, kontekst, "2026-11", [(umowa, "5000.00") for umowa in umowy])
     assert conn.execute(
-        "SELECT zasilek_platnika FROM pozycja_listy_plac WHERE umowa_placowa_id = ?", (umowy[0],)
+        "SELECT p.zasilek_platnika FROM pozycja_listy_plac AS p "
+        "JOIN lista_plac AS l ON l.id = p.lista_plac_id "
+        "WHERE p.umowa_placowa_id = ? AND l.miesiac_naleznosci = '2026-11'",
+        (umowy[0],),
     ).fetchone() == ("345.16",)
 
     with pytest.raises(NieprawidloweDaneError, match="stawki") as blad:
