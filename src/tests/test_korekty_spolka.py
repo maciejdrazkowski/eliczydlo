@@ -44,7 +44,6 @@ _KSEF_NUMERY = [
     "1122003017-20270320-1A2B3C400001-11",
     "1122003017-20270410-1A2B3C400002-12",
     "1122003017-20270405-1A2B3C400003-13",
-    "1122003017-20270410-1A2B3C400004-14",
 ]
 #: Data korekty, wspólna dla obu testów (po dacie faktur, typ 2).
 _DATA_KOREKTY = date(2027, 4, 10)
@@ -138,7 +137,8 @@ def test_korekta_zal_storno_i_nowa_wplata_wedlug_stanu_po_korekcie(spolka, ksef)
 
     xml = korekta.wystawienie.sciezka_xml.read_bytes()
     assert etree.fromstring(xml).findtext(".//f:RodzajFaktury", namespaces=_NS) == "KOR_ZAL"
-    assert _KSEF_NUMERY[0].encode() in xml
+    # XML korekty niesie numer KSeF korygowanej ZAL (nie numer własny korekty, którego przed wysyłką nie ma).
+    assert etree.fromstring(xml).findtext(".//f:NrKSeFFaKorygowanej", namespaces=_NS) == _KSEF_NUMERY[0]
 
 
 def test_korekta_roz_storno_domyka_rozrachunek_i_otwiera_nowy(spolka, ksef) -> None:
@@ -205,7 +205,7 @@ def test_korekta_roz_storno_domyka_rozrachunek_i_otwiera_nowy(spolka, ksef) -> N
 
     xml = korekta.wystawienie.sciezka_xml.read_bytes()
     assert etree.fromstring(xml).findtext(".//f:RodzajFaktury", namespaces=_NS) == "KOR_ROZ"
-    assert _KSEF_NUMERY[2].encode() in xml
+    assert etree.fromstring(xml).findtext(".//f:NrKSeFFaKorygowanej", namespaces=_NS) == _KSEF_NUMERY[1]
 
 
 def test_korekta_roz_bez_terminu_odmawia_przed_numerem(spolka, ksef) -> None:

@@ -2943,6 +2943,7 @@ def _polecenie_faktury_koryguj(args: argparse.Namespace) -> int:
     from eliczydlo.uslugi import faktury as uslugi_faktury
     from eliczydlo.uslugi import ksiegi_dokumenty as uslugi_ksiegi_dokumenty
     from eliczydlo.uslugi.faktury import WynikWystawieniaIZaksiegowania
+    from eliczydlo.uslugi.ksiegi_dokumenty import WynikWystawieniaIZadekretowania
 
     if (args.pozycja is None) == (args.kwota_zaplaty is None):
         print("BŁĄD: korektę podaje się --pozycja (FV i ROZ) albo --kwota-zaplaty (ZAL), dokładnie jedno.")
@@ -2974,6 +2975,7 @@ def _polecenie_faktury_koryguj(args: argparse.Namespace) -> int:
 
     kontekst = _kontekst(cfg, "faktury koryguj")
     data_wystawienia = args.data or date.today()
+    wynik: WynikWystawieniaIZaksiegowania | WynikWystawieniaIZadekretowania
     try:
         if ksiegi_handlowe:
             wynik = uslugi_ksiegi_dokumenty.koryguj_zadekretuj_i_zasil_rejestr(
@@ -3009,6 +3011,13 @@ def _polecenie_faktury_koryguj(args: argparse.Namespace) -> int:
         PodatkiError,
     ) as e:
         print(f"ODMOWA: {e}")
+        conn.close()
+        return 1
+    except KsiegiError as e:
+        # Odmowa księgowa: przed numerem (np. ROZ bez `--termin`) albo po wysyłce, gdy
+        # dekret się nie zapisał. Ten drugi przypadek domyka `faktury niezaksiegowane`.
+        print(f"BŁĄD: {e}")
+        print("  Jeśli korekta trafiła już do KSeF, domknij ją przez `faktury niezaksiegowane`.")
         conn.close()
         return 1
     except FakturaOdrzuconaError as e:
