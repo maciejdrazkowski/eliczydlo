@@ -493,6 +493,7 @@ def test_platnik_powyzej_20_zasilek_macierzynski_v01_v02_ix02(
             okres_od_tekst="2026-11-01",
             okres_do_tekst="2026-11-30",
             wariant_wniosku=wariant,
+            wniosek_30a_data_tekst="2026-10-30" if wariant == "art_30a" else None,
         ),
     )
     assert conn.execute("SELECT liczba_dni, kwota FROM nieobecnosc_zus_rsa").fetchone() == (30, kwota)
