@@ -1,4 +1,4 @@
--- Migracja 0092, dwie rzeczy zasiłku płatnika:
+-- Migracja 0095, dwie rzeczy zasiłku płatnika:
 --
 -- 1. Kod 314 (zasiłek wypadkowy, ustawa wypadkowa art. 9 ust. 1: 100 % podstawy) wchodzi do
 --    `nieobecnosc_zus_rsa`. SQLite nie zmienia CHECK przez ALTER, więc tabela jest przebudowywana
