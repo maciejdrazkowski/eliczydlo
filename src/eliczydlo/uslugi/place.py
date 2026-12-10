@@ -2282,8 +2282,14 @@ def _zapisz_wplate_skladek(
         kpir_wpis_id=kpir_wpis_id,
     )
     if dokument_id is not None:
+        # Wpłatę wiąże wiersz wpłaty (`dokument_id` wyżej), stąd `wiazanie_wpisu` jak w `uslugi.podatki`.
         uslugi_dokumenty.powiaz_z_encja(
-            conn, dokument_id, encja_typ="wplata", encja_id=wplata_id, kontekst=kontekst
+            conn,
+            dokument_id,
+            encja_typ="wplata",
+            encja_id=wplata_id,
+            kontekst=kontekst,
+            wiazanie_wpisu=True,
         )
     return wplata_id
 
