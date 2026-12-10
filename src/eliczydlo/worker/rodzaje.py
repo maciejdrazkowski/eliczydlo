@@ -21,6 +21,7 @@ ADAPTERY: dict[str, str] = {
     "faktura_wystaw_z_planu": "wystaw_fakture_z_planu",
     "faktura_wznow_planu": "wznow_plan_faktury",
     "faktura_zaliczkowa": "wystaw_zaliczke_z_formularza",
+    "faktura_korekta": "koryguj_fakture_z_formularza",
     "ksef_rozstrzygnij_probe": "rozstrzygnij_probe_ksef",
     "jpk_wyslij_v7m": "wyslij_jpk_v7m",
     "ksef_wniosek_certyfikat": "wniosek_certyfikat_ksef",

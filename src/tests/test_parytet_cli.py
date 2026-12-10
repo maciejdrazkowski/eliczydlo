@@ -518,6 +518,7 @@ _ADAPTERY_Z_DROGA_CLI = frozenset(
         (_MODUL_ADAPTERA, "zaplanuj_podobna"),
         (_MODUL_ADAPTERA, "przygotuj_plany_cykliczne"),
         (_MODUL_ADAPTERA, "pobierz_zalegle_terminy"),
+        (_MODUL_ADAPTERA, "koryguj_fakture"),
     }
 )
 

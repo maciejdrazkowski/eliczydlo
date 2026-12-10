@@ -1,0 +1,129 @@
+"""`faktury koryguj` dla spółki z o.o.: sukces z mockiem KSeF i wydruk dekretów (brief, pkt 3).
+
+Korygowana jest ZAL/2027/1 na 615,00 zł brutto (wcześniej 1230,00 zł). Ręcznie, zgodnie z
+`test_korekty_spolka.test_korekta_zal_storno_i_nowa_wplata_wedlug_stanu_po_korekcie`:
+nowy dekret wpłaty to Wn 130 615,00 / Ma 201 615,00, nowy dekret faktury to Wn 201 115,00 /
+Ma 221 115,00. Salda po korekcie: 130 = 615,00; 201 = -500,00; 221 = -115,00.
+
+Wysyłki idą przez `_KSeF` (ten sam mock co w testach usługi). CLI nie przyjmuje `http=`, więc
+fabryka `httpx.Client` dostaje transport mocka; żadnego ruchu sieciowego.
+"""
+
+from __future__ import annotations
+
+from datetime import date
+from decimal import Decimal
+from pathlib import Path
+
+import httpx
+import pytest
+
+from eliczydlo.__main__ import main
+from eliczydlo.core import config as core_config
+from eliczydlo.core import db
+from eliczydlo.uslugi import inicjacja
+from eliczydlo.uslugi import ksiegi as uslugi_ksiegi
+from eliczydlo.uslugi import ksiegi_dokumenty
+from tests.conftest import NIP_TESTOWY, kontekst_testowy, wstaw_rachunek_wlasny_domyslny
+from tests.test_faktury_korekta import _KSeF
+from tests.test_korekty_spolka import _saldo
+from tests.test_zaliczki_spolka import _KONIEC, _NIP_ODBIORCY, _START, _zal
+
+#: Numery KSeF kolejnych wysyłek: ZAL = pierwsza, korekta = druga.
+_KSEF_NUMERY = [
+    "1122003017-20270320-1A2B3C400001-11",
+    "1122003017-20270410-1A2B3C400002-12",
+]
+
+
+@pytest.fixture
+def spolka_pliki(tmp_path: Path) -> tuple[Path, Path]:
+    """Spółka z okresem 2027 i planem kont, jak fixture `spolka`, ale zwraca ścieżki, bo CLI
+    czyta podmiot z configu, a nie z obiektów testu."""
+    wynik = inicjacja.zaloz_podmiot(
+        tmp_path / "spolka",
+        kontekst=kontekst_testowy("założenie spółki"),
+        nip=NIP_TESTOWY,
+        nazwa="Testowa sp. z o.o.",
+        data_rozpoczecia=_START,
+        forma_prawna="sp_zoo",
+    )
+    conn = db.polacz(wynik.sciezka_bazy)
+    kontekst = kontekst_testowy("przygotowanie ksiąg")
+    uslugi_ksiegi.otworz_okres_obrotowy(conn, kontekst=kontekst, nazwa="2027", data_od=_START, data_do=_KONIEC)
+    uslugi_ksiegi.zasiej_plan_kont(conn, kontekst=kontekst, obowiazuje_od=_START)
+    wstaw_rachunek_wlasny_domyslny(
+        conn,
+        iban="PL27114020040000300201355387",
+        nazwa_banku="mBank",
+        wlasciciel_nazwa="Testowa sp. z o.o.",
+    )
+    conn.close()
+    return wynik.plik_config, wynik.sciezka_bazy
+
+
+def test_cli_koryguj_zal_spolki_sukces_wypisuje_dekrety(spolka_pliki, monkeypatch, capsys):
+    plik, sciezka_bazy = spolka_pliki
+    cfg = core_config.wczytaj(sciezka_config=plik)
+    mock = _KSeF(_KSEF_NUMERY)
+    transport = httpx.MockTransport(mock)
+
+    conn = db.polacz(sciezka_bazy)
+    with httpx.Client(transport=transport) as client:
+        zal = ksiegi_dokumenty.wystaw_zadekretuj_i_zasil_rejestr(
+            cfg,
+            conn,
+            lambda numer: _zal(numer, "1230.00"),
+            kontekst=kontekst_testowy("wystawienie ZAL"),
+            rok=2027,
+            nabywca_nip=_NIP_ODBIORCY,
+            termin=None,
+            tryb="online",
+            seria="ZAL",
+            http=client,
+        )
+    numer_zal = zal.wystawienie.numer
+    assert zal.wystawienie.nr_ksef == _KSEF_NUMERY[0]
+    conn.close()
+
+    oryginalny = httpx.Client
+
+    def fabryka(*args, **kwargs):
+        kwargs["transport"] = transport
+        return oryginalny(*args, **kwargs)
+
+    monkeypatch.setattr(httpx, "Client", fabryka)
+    kod = main(
+        [
+            "--config",
+            str(plik),
+            "faktury",
+            "koryguj",
+            "--faktura",
+            numer_zal,
+            "--kwota-zaplaty",
+            "615.00",
+            "--przyczyna",
+            "zmniejszenie zaliczki",
+            "--typ-korekty",
+            "2",
+            "--data",
+            "2027-04-10",
+        ]
+    )
+    wyjscie = capsys.readouterr().out
+    assert kod == 0, wyjscie
+
+    assert f"Wystawiono fakturę korygującą FK/2027/1 do {numer_zal} — status: przyjeta" in wyjscie
+    assert f"numer KSeF: {_KSEF_NUMERY[1]}" in wyjscie
+    assert "  dekret " in wyjscie
+    assert "    Wn 130 615.00" in wyjscie
+    assert "    Ma 201 615.00" in wyjscie
+    assert "    Wn 201 115.00" in wyjscie
+    assert "    Ma 221 115.00" in wyjscie
+
+    conn = db.polacz(sciezka_bazy)
+    assert _saldo(conn, "130") == Decimal("615.00")
+    assert _saldo(conn, "201") == Decimal("-500.00")
+    assert _saldo(conn, "221") == Decimal("-115.00")
+    conn.close()

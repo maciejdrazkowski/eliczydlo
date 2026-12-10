@@ -23,6 +23,7 @@ IKONY_EKRANOW: dict[str, str] = {
     "faktury_sprzedaz": "faktura-sprzedaz",
     "faktury_zakup": "faktura-zakup",
     "faktury_zaliczkowe": "faktura-sprzedaz",
+    "faktury_korekty": "faktura-sprzedaz",
     "bank": "bank",
     "prognoza_gotowki": "portfel",
     "kontrola_miesiaca": "kontrola",
