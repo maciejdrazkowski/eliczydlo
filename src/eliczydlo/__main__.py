@@ -13351,7 +13351,7 @@ def _uruchom(argv: list[str] | None = None) -> int:
     zus_dra_kedu_parser.add_argument("--okres", required=True, metavar="RRRR-MM")
     zus_dra_rca_kedu_parser = zus_sub.add_parser(
         "dra-rca-kedu",
-        help="DRA płatnika z osobami zgłoszonymi (ZUSDRA + ZUSRCA) z zatwierdzonych "
+        help="DRA płatnika z osobami zgłoszonymi (ZUSDRA, ZUSRCA i ZUSRSA, gdy są) z zatwierdzonych "
         "list płac jako plik KEDU 5.7; program nie wysyła",
     )
     zus_dra_rca_kedu_parser.add_argument("--okres", required=True, metavar="RRRR-MM")

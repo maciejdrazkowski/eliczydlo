@@ -657,29 +657,15 @@ def _wszystkie_na_zasilku(conn: sqlite3.Connection, miesiac: str) -> bool:
     return bool(umowy) and all(_caly_aktywny_czas_na_zasilku(conn, u, miesiac) for u in umowy)
 
 
-def _osoby_na_zasilku(
-    conn: sqlite3.Connection, miesiac: str
-) -> dict[tuple[str, str], _ZbiorOsoby]:
-    """Osoby na zasiłku przez cały czas z zerowymi składkami. Bez żadnej pozycji listy XSD
-    wymaga co najmniej jednego bloku III w RCA, więc takie osoby wchodzą do RCA z zerem: zasiłek
-    płaci ZUS, a płatnik od niego składek nie odprowadza."""
-    zbiory: dict[tuple[str, str], _ZbiorOsoby] = {}
-    for umowa in _umowy_z_obowiazkiem(conn, miesiac):
-        kod = umowa.kod_tytulu
-        if kod is None:
-            continue
-        pesel = place_kartoteka.pesel_osoby(conn, umowa.ubezpieczony_id)
-        zbiory.setdefault(
-            (pesel, kod),
-            _ZbiorOsoby(
-                nazwisko=umowa.nazwisko,
-                imie=umowa.imie,
-                pesel=pesel,
-                kod=kod,
-                wymiar_pelny=umowa.rodzaj == "umowa_o_prace",
-            ),
-        )
-    return zbiory
+def _osoby_do_rca(
+    conn: sqlite3.Connection, miesiac: str, zatwierdzone: list[place_lista.ListaPlac]
+) -> tuple[dict[tuple[str, str], _ZbiorOsoby], Decimal, Decimal]:
+    """Jedna reguła, kto wchodzi do RCA, dla płatnika z listą i bez listy: tylko osoba z pozycją
+    na zatwierdzonej liście. Umowa za `miesiac`, której każdy dzień pokrywa zasiłek ZUS, nie ma
+    pozycji, więc nie wchodzi do RCA: jej okres niesie RSA. Luka w zasiłku odmawia wcześniej,
+    w `_sprawdz_umowy_bez_pozycji`. Bez listy zbiór jest pusty, a sumy zerowe."""
+    _sprawdz_umowy_bez_pozycji(conn, miesiac, zatwierdzone)
+    return _zbierz_osoby(conn, zatwierdzone)
 
 
 def _nieobecnosci_rsa(
@@ -797,17 +783,13 @@ def _dane_platnika(
             "miesiąca należności). Program nie zgaduje stopy: zapisz ją w Płacach.",
             kod="zus.dra_rca_brak_stopy",
         )
-    if zatwierdzone:
-        _sprawdz_umowy_bez_pozycji(conn, miesiac, zatwierdzone)
-        zbiory, fp_fs, fgsp = _zbierz_osoby(conn, zatwierdzone)
-        if not zbiory:
-            raise NieprawidloweDaneError(
-                "Zatwierdzone listy nie mają żadnej pozycji.", kod="zus.dra_rca_brak_pozycji"
-            )
-    else:
-        zbiory = _osoby_na_zasilku(conn, miesiac)
-        fp_fs = _ZERO
-        fgsp = _ZERO
+    zbiory, fp_fs, fgsp = _osoby_do_rca(conn, miesiac, zatwierdzone)
+    # Pusty zbiór RCA jest poprawny tylko wtedy, gdy są umowy z obowiązkiem (`_osoby_do_rca`
+    # pilnuje, że każda z nich jest cała na zasiłku). Bez żadnej takiej umowy nie ma kogo zgłosić.
+    if not zbiory and not _umowy_z_obowiazkiem(conn, miesiac):
+        raise NieprawidloweDaneError(
+            "Zatwierdzone listy nie mają żadnej pozycji.", kod="zus.dra_rca_brak_pozycji"
+        )
     platnik_osoba: kedu_platnika.PlatnikOsoba | None = None
     nazwa_skrocona: str | None = None
     if cfg.forma_prawna == "jdg":
@@ -869,8 +851,9 @@ def dra_rca_kedu_platnika(
     cfg: Konfiguracja, conn: sqlite3.Connection, okres: str, *, dzis: date
 ) -> PlikDraRcaKedu:
     """Plik KEDU 5.7 płatnika z osobami zgłoszonymi za `okres` (miesiąc wypłaty
-    zatwierdzonych list): ZUSDRA z sumami i jeden ZUSRCA z blokiem III na każdą
-    parę osoba + kod tytułu. Płatnik to spółka albo JDG; właściciel JDG wchodzi
+    zatwierdzonych list): ZUSDRA z sumami, ZUSRCA z blokiem III na każdą parę osoba + kod
+    tytułu z pozycją na liście (osoba tylko na zasiłku ZUS jest w RSA) i ZUSRSA, gdy są
+    nieobecności. Płatnik to spółka albo JDG; właściciel JDG wchodzi
     do sum jako osoba za siebie. Zwalidowany XSD przed zapisem; sumy DRA sprawdza
     `kedu_platnika.buduj_xml` względem RCA.
 
