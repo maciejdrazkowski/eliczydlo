@@ -136,6 +136,7 @@ PODSTAWA_MINIMALNA_SKLADKI_ZDROWOTNEJ = "podstawa_minimalna_skladki_zdrowotnej"
 #: `PODSTAWA_MINIMALNA_SKLADKI_ZDROWOTNEJ`: tamta obowiązuje w roku
 #: składkowym od lutego do stycznia i służy kwocie składki.
 MINIMALNE_WYNAGRODZENIE = "minimalne_wynagrodzenie"
+SWIADCZENIE_RODZICIELSKIE_MIESIECZNE = "swiadczenie_rodzicielskie_miesieczne"
 SKLADKA_ZDROWOTNA_LIMIT_ODLICZENIA_ROCZNY = "skladka_zdrowotna_limit_odliczenia_roczny"
 #: Składka zdrowotna ryczałtu, art. 81 ust. 2e i 2f ustawy o świadczeniach.
 #: Progi przychodów narastająco od 1 stycznia i procent przeciętnego
@@ -293,6 +294,21 @@ FGSP_STAWKA = "fgsp_stawka"
 #: i ust. 7 u.s.u.s.), proporcjonalny do dni prowadzenia działalności.
 ZUS_MZP_LIMIT_ROCZNEJ_BAZY = "zus_mzp_limit_rocznej_bazy"
 REGULY: tuple[Regula, ...] = (
+    # Art. 17c ust. 5 ustawy o świadczeniach rodzinnych (t.j. Dz.U. 2026 poz. 1240, stan prawny na 5.08.2026):
+    # 1000,00 zł miesięcznie. Zakres ROCZNY, nie MIESIĘCZNY: zasiłki ZUS płatnika nie wchodzą do stempla KPiR.
+    Regula(
+        klucz=SWIADCZENIE_RODZICIELSKIE_MIESIECZNE,
+        wartosc=Decimal("1000.00"),
+        obowiazuje_od=date(2026, 1, 1),
+        obowiazuje_do=date(2026, 12, 31),
+        zrodlo=(
+            "art. 17c ust. 5 ustawy z dnia 28 listopada 2003 r. o świadczeniach rodzinnych (t.j. Dz.U. 2026 "
+            "poz. 1240, stan prawny na 5.08.2026): świadczenie rodzicielskie przysługuje w wysokości 1000,00 zł "
+            "miesięcznie. Podwyższenie zasiłku macierzyńskiego do tej kwoty: art. 31 ust. 3a ustawy zasiłkowej "
+            "(t.j. Dz.U. 2026 poz. 854)."
+        ),
+        zakres=ZAKRES_ROCZNY,
+    ),
     Regula(
         klucz=PIT_LINIOWY_STAWKA,
         wartosc=Decimal("0.19"),
@@ -1608,6 +1624,11 @@ GDZIE_SZUKAC: dict[str, str] = {
         "(roczny limit dochodu/przychodu dla Małego ZUS Plus, "
         "proporcjonalny do dni — ust. 7); stała ustawowa, nie ogłaszana "
         "co roku"
+    ),
+    SWIADCZENIE_RODZICIELSKIE_MIESIECZNE: (
+        "art. 17c ust. 5 ustawy o świadczeniach rodzinnych (t.j. Dz.U. 2026 poz. 1240): "
+        "1000,00 zł miesięcznie; próg podwyższenia zasiłku macierzyńskiego z art. 31 ust. 3a "
+        "ustawy zasiłkowej"
     ),
     CIT_STAWKA_OBNIZONA: "art. 19 ust. 1 ustawy o CIT",
     LIMIT_ZWOLNIENIA_VAT_ART113: (

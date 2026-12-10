@@ -99,8 +99,9 @@ def test_gotowosc_roku_2027_brakuje_fgsp_oraz_fp_i_fs():
     a razem z nimi od płac E2a dołączyła stawka FGŚP — też z ustawy
     budżetowej, na podstawie art. 29 ust. 2 ustawy o ochronie roszczeń
     pracowniczych (`fgsp_stawka`, art. 27 budżetowej na 2026, Dz.U. 2026
-    poz. 62). Na cały rok 2027 program żadnej z nich nie zna — i to są
-    jedyne braki tego roku."""
+    poz. 62). Na cały rok 2027 program żadnej z nich nie zna. Kwota świadczenia
+    rodzicielskiego (art. 17c ust. 5 ustawy o świadczeniach rodzinnych) jest
+    zakodowana tylko na 2026 r., więc na 2027 też brakuje. To są jedyne braki tego roku."""
     gotowosc = stawki.gotowosc_roku(2027)
 
     assert gotowosc.modul_dostepny is True
@@ -109,22 +110,24 @@ def test_gotowosc_roku_2027_brakuje_fgsp_oraz_fp_i_fs():
         (rejestr_regul.FGSP_STAWKA, tuple(range(1, 13))),
         (rejestr_regul.FP_STAWKA, tuple(range(1, 13))),
         (rejestr_regul.FS_STAWKA, tuple(range(1, 13))),
+        (rejestr_regul.SWIADCZENIE_RODZICIELSKIE_MIESIECZNE, tuple(range(1, 13))),
     ]
     opis = gotowosc.opis_brakow()
     assert "fgsp_stawka" in opis
     assert "fp_stawka" in opis
     assert "fs_stawka" in opis
+    assert "swiadczenie_rodzicielskie_miesieczne" in opis
     assert "2027-01 do 2027-12" in opis
     assert "ustawy budżetowej" in opis
     assert "program odmawia" in opis
 
 
-def test_gotowosc_roku_2028_bez_modulu_i_z_dziesiecioma_brakami():
+def test_gotowosc_roku_2028_bez_modulu_i_z_jedenastoma_brakami():
     """Nowe braki rokolarne to stawka FGŚP od płac E2a (art. 29 ust. 2
     ustawy o ochronie roszczeń pracowniczych), limit zwolnienia z VAT,
     minimalne
     wynagrodzenie, FP z FS (dwa klucze), prognoza i kwota ograniczenia
-    rocznej podstawy ZUS: reguły mają okna z końcem 31.12, więc grudzień
+    rocznej podstawy ZUS, kwota świadczenia rodzicielskiego (zakodowana na 2026): reguły mają okna z końcem 31.12, więc grudzień
     2027 pyta o 2028."""
     gotowosc = stawki.gotowosc_roku(2028)
 
@@ -161,6 +164,10 @@ def test_gotowosc_roku_2028_bez_modulu_i_z_dziesiecioma_brakami():
         ),
         (rejestr_regul.SKLADKA_ZDROWOTNA_MINIMUM, tuple(range(2, 13))),
         (
+            rejestr_regul.SWIADCZENIE_RODZICIELSKIE_MIESIECZNE,
+            tuple(range(1, 13)),
+        ),
+        (
             rejestr_regul.ZUS_KWOTA_OGRANICZENIA_ROCZNEJ,
             tuple(range(1, 13)),
         ),
@@ -178,6 +185,7 @@ def test_gotowosc_roku_2028_bez_modulu_i_z_dziesiecioma_brakami():
     assert "fp_stawka" in opis
     assert "fs_stawka" in opis
     assert "skladka_zdrowotna_minimum" in opis
+    assert "swiadczenie_rodzicielskie_miesieczne" in opis
     assert "2028-02 do 2028-12" in opis
     assert "2028-01 do 2028-12" in opis
 
@@ -211,5 +219,8 @@ def test_braki_roku_nie_ukrywa_braku_zamierzonego_ale_nikt_o_niego_nie_pyta():
         ),
         stawki.BrakKluczaWRoku(
             klucz=rejestr_regul.FS_STAWKA, miesiace=tuple(range(1, 13))
+        ),
+        stawki.BrakKluczaWRoku(
+            klucz=rejestr_regul.SWIADCZENIE_RODZICIELSKIE_MIESIECZNE, miesiace=tuple(range(1, 13))
         ),
     )

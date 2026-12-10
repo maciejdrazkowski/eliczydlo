@@ -38,18 +38,19 @@ urlopów z Kodeksu pracy.
 Nieobsługiwane w tym module, więc odmowa z nazwanym powodem: podstawa z art. 37 i 38 ust. 2-3
 (niepełne miesiące, miesiące bez wynagrodzenia) oraz podstawa z art. 36 ust. 2 (niezdolność przed
 pełnymi 12 miesiącami). Przypadków, których program nie liczy, usługa nie wpisuje: odmawia z nazwanym przepisem, zanim
-powstanie kwota (`PRZYPADKI_ART_31`, kod 329 w `KODY_POZA_ZAKRESEM`). Dotyczy to podwyższenia do
-świadczenia rodzicielskiego (art. 31 ust. 3a-3c), 70 % za część urlopu rodzicielskiego zastrzeżoną dla
+powstanie kwota (`PRZYPADKI_ART_31`, kod 329 w `KODY_POZA_ZAKRESEM`). Dotyczy to 70 % za część urlopu rodzicielskiego zastrzeżoną dla
 drugiego rodzica i za nieużyty urlop w pierwszym roku (art. 31 ust. 3f-3g), zasiłku ojca przy matce
 nieobjętej ubezpieczeniem (ust. 3h), jednorazowego wyrównania do 100 % (ust. 4) i zmniejszenia przy
-łączeniu urlopu z pracą (ust. 4a). Wariant `art_30a` wymaga daty złożenia wniosku, czyli oświadczenia
-wołającego (art. 30a ust. 1); program nie wie sam, czy wniosek złożono.
+łączeniu urlopu z pracą (ust. 4a). Podwyższenie do świadczenia rodzicielskiego (art. 31 ust. 3a i 3c) program
+liczy sam (`podwyzszenie_do_swiadczenia_rodzicielskiego`), w kwocie zasiłku. Wariant `art_30a` wymaga daty porodu
+i daty złożenia wniosku; program liczy termin z art. 30a ust. 1 (21 dni po porodzie) i odmawia po terminie. Samo oświadczenie wołającego o dacie wniosku nie wystarcza: program sprawdza termin
+sam, a bez daty porodu odmawia.
 """
 
 from __future__ import annotations
 
 from collections.abc import Sequence
-from datetime import date
+from datetime import date, timedelta
 from decimal import ROUND_HALF_UP, Decimal
 
 from eliczydlo.bledy import NieprawidloweDaneError
@@ -87,7 +88,6 @@ KODY_Z_UBEZPIECZENIA_CHOROBOWEGO = ("311", "312", "313", "319", "327")
 WARIANTY_MACIERZYNSKIE = ("standard", "art_30a")
 #: Przypadki art. 31, których program nie liczy (311, 319, 327). Zgłoszony przypadek to odmowa.
 PRZYPADKI_ART_31: dict[str, str] = {
-    "3a": "art. 31 ust. 3a-3c: podwyższenie do świadczenia rodzicielskiego",
     "3f": "art. 31 ust. 3f: 70 % za część urlopu rodzicielskiego zastrzeżoną dla drugiego rodzica",
     "3g": "art. 31 ust. 3g: 70 % za nieużyty urlop rodzicielski w pierwszym roku życia dziecka",
     "3h": "art. 31 ust. 3h: zasiłek ojca, gdy matka nie jest objęta ubezpieczeniem chorobowym",
@@ -96,7 +96,7 @@ PRZYPADKI_ART_31: dict[str, str] = {
 }
 #: Kody RSA spoza zakresu programu, z nazwanym przepisem odmowy (kod 329: art. 31 ust. 3a-3c).
 KODY_POZA_ZAKRESEM: dict[str, str] = {
-    "329": "dopłata do świadczenia rodzicielskiego z art. 31 ust. 3a-3c ustawy zasiłkowej, której program nie liczy",
+    "329": "osobna wypłata podwyższenia do świadczenia rodzicielskiego po zasiłku (art. 31 ust. 3a-3c ustawy zasiłkowej); program wlicza podwyższenie w kwotę zasiłku",
 }
 
 #: Rodzaj opieki (312, art. 32 ust. 1 ustawy zasiłkowej) i grupa limitu art. 33 ust. 1: `A` to
@@ -104,7 +104,10 @@ KODY_POZA_ZAKRESEM: dict[str, str] = {
 RODZAJE_OPIEKI: dict[str, tuple[str, int]] = {
     "dziecko_do_8": ("A", 60),
     "chore_dziecko_do_14": ("A", 60),
-    "dziecko_niepelnosprawne": ("B", 30),
+    # Pkt 2a: chore dziecko z orzeczeniem; wyjątek z art. 34 dotyczy go przy wieku do 2 lat ("chorym dzieckiem").
+    # Pkt 2b: dziecko z orzeczeniem bez słowa o chorobie; wyjątek z art. 34 go nie obejmuje.
+    "dziecko_niepelnosprawne_2a": ("B", 30),
+    "dziecko_niepelnosprawne_2b": ("B", 30),
     "inny_czlonek": ("C", 14),
 }
 #: Art. 33 ust. 2: łącznie 60 dni w roku, a 30, gdy opieka dotyczy tylko grup B i C.
@@ -200,6 +203,29 @@ def wynagrodzenie_platnika_od_zasilkow(kwota_zasilkow: Decimal) -> Decimal:
     if kwota_zasilkow < 0:
         raise NieprawidloweDaneError("Kwota zasiłków nie może być ujemna.", kod="place.zasilek")
     return _grosz(kwota_zasilkow * STOPA_WYNAGRODZENIA_PLATNIKA)
+
+
+#: Art. 31 ust. 1-3 i ust. 3a-3c: zasiłek macierzyński, do którego stosuje się podwyższenie do świadczenia rodzicielskiego.
+KODY_ZASILKU_MACIERZYNSKIEGO = ("311", "319", "327")
+#: Art. 30a ust. 1 ustawy zasiłkowej: wniosek z art. 30a składa się niepóźniej niż 21 dni po porodzie.
+TERMIN_WNIOSKU_30A_DNI = 21
+
+
+def termin_wniosku_30a(data_porodu: date) -> date:
+    """Ostatni dzień, w którym wniosek z art. 30a ust. 1 jest jeszcze w terminie: dzień porodu plus 21 dni."""
+    return data_porodu + timedelta(days=TERMIN_WNIOSKU_30A_DNI)
+
+
+def podwyzszenie_do_swiadczenia_rodzicielskiego(kwota_miesieczna: Decimal, swiadczenie: Decimal, dni: int) -> Decimal:
+    """Art. 31 ust. 3a i 3c: gdy miesięczna kwota zasiłku macierzyńskiego jest niższa niż świadczenie rodzicielskie,
+    zasiłek podwyższa się do tej kwoty. Za część miesiąca podwyższenie ustala się proporcjonalnie do okresu,
+    liczonego w 30-dniowym miesiącu zasiłkowym (art. 11 ust. 5). Zwraca samo podwyższenie za `dni`, które
+    dolicza się do kwoty zasiłku.
+    """
+    brak = swiadczenie - kwota_miesieczna
+    if brak <= 0:
+        return Decimal("0.00")
+    return _grosz(brak * dni / DNI_W_MIESIACU_ZASILKOWYM)
 
 
 def platnik_wyplaca_zasilki(liczba_ubezpieczonych: int) -> bool:

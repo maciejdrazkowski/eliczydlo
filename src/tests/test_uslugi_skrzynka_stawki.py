@@ -84,7 +84,8 @@ def test_grudzien_2026_ostrzega_ze_stawkami_fp_fs_nieznanymi_w_2027(
     """`dzisiaj` = date(2026, 12, 1): rok 2027 ma moduł `stawki_2027` i
     komplet reguł PODATKOWYCH (Dz.U. 2026 poz. 1213, M.P. 2026 poz. 1163),
     ale stawki FP i FS są zbudżetowane tylko na 2026 r., więc na 2027 r.
-    są jedyne braki — skrzynka każe zdobyć ustawę budżetową na 2027."""
+    brakuje ich i kwoty świadczenia rodzicielskiego (zakodowanej tylko na 2026 r.),
+    a skrzynka każe zdobyć ustawę budżetową na 2027."""
     (pozycja,) = skrzynka._pozycje_stawek(cfg, GRUDZIEN_2026)
     (sylwester,) = skrzynka._pozycje_stawek(cfg, SYLWESTER_2026)
 
@@ -94,6 +95,7 @@ def test_grudzien_2026_ostrzega_ze_stawkami_fp_fs_nieznanymi_w_2027(
     assert "fp_stawka" in pozycja.zdanie
     assert "2027-01 do 2027-12" in pozycja.zdanie
     assert "fs_stawka" in pozycja.zdanie
+    assert "swiadczenie_rodzicielskie_miesieczne" in pozycja.zdanie
     assert "ustawy budżetowej" in pozycja.zdanie
     assert "program odmawia" in pozycja.zdanie
     assert sylwester.identyfikator == pozycja.identyfikator

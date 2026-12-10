@@ -312,6 +312,7 @@ def zasilek_zus_platnika(
     wariant_wniosku: str = Form(""),
     dziecko_do_2_lat: str = Form(""),
     wniosek_30a_data: str = Form(""),
+    data_porodu: str = Form(""),
     przypadek_art_31: str = Form(""),
 ) -> Response:
     """Zasiłek ZUS za miesiąc należności do ZUSRSA: ta sama usługa co `place zasilek-zus dodaj`
@@ -338,6 +339,7 @@ def zasilek_zus_platnika(
                 wariant_wniosku=wariant_wniosku.strip() or None,
                 dziecko_do_2_lat=dziecko,
                 wniosek_30a_data_tekst=wniosek_30a_data.strip() or None,
+                data_porodu_tekst=data_porodu.strip() or None,
                 przypadek_art_31=przypadek_art_31.strip() or None,
                 kontekst=kon.kontekst(f"strona: zasiłek ZUS {kod} za {miesiac_naleznosci.strip()}"),
             )

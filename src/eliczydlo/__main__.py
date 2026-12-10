@@ -9850,6 +9850,7 @@ def _polecenie_place_zasilek_zus(args: argparse.Namespace) -> int:
             wariant_wniosku=args.wariant,
             dziecko_do_2_lat=None if args.dziecko_do_2_lat is None else args.dziecko_do_2_lat == "tak",
             wniosek_30a_data_tekst=args.wniosek_30a_data,
+            data_porodu_tekst=args.data_porodu,
             przypadek_art_31=args.przypadek_art_31,
         )
     except NieprawidloweDaneError as e:
@@ -14090,7 +14091,7 @@ def _uruchom(argv: list[str] | None = None) -> int:
         "--kod",
         required=True,
         choices=uslugi_place.KODY_ZASILKU_ZUS + tuple(place_zasilki_modul.KODY_POZA_ZAKRESEM),
-        help="kod świadczenia RSA: 311, 319, 327 macierzyński; 312 opiekuńczy; 313 chorobowy; 314 wypadkowy; 329 odmawia (art. 31 ust. 3a-3c)",
+        help="kod świadczenia RSA: 311, 319, 327 macierzyński; 312 opiekuńczy; 313 chorobowy; 314 wypadkowy; 329 odmawia (osobna wypłata podwyższenia, art. 31 ust. 3a-3c)",
     )
     place_zasilek_dodaj.add_argument("--od", required=True, metavar="RRRR-MM-DD")
     place_zasilek_dodaj.add_argument("--do", required=True, metavar="RRRR-MM-DD")
@@ -14113,6 +14114,11 @@ def _uruchom(argv: list[str] | None = None) -> int:
         "--dziecko-do-2-lat",
         choices=("tak", "nie"),
         help="tylko 312 przy innych członkach (art. 34) i rodzaju chore_dziecko_do_14: czy dziecko ma do 2 lat",
+    )
+    place_zasilek_dodaj.add_argument(
+        "--data-porodu",
+        metavar="RRRR-MM-DD",
+        help="tylko wariant art_30a: data porodu; od niej liczy się termin wniosku (21 dni, art. 30a ust. 1)",
     )
     place_zasilek_dodaj.add_argument(
         "--wniosek-30a-data",

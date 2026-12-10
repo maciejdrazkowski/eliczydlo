@@ -235,6 +235,9 @@ class PanelDraRcaPlatnika(QGroupBox):
         self._zasilek_wniosek30a = QLineEdit()
         self._zasilek_wniosek30a.setObjectName("dra_rca_zasilek_wniosek30a")
         self._zasilek_wniosek30a.setPlaceholderText("wniosek art. 30a złożony w terminie: data (RRRR-MM-DD)")
+        self._zasilek_porod = QLineEdit()
+        self._zasilek_porod.setObjectName("dra_rca_zasilek_porod")
+        self._zasilek_porod.setPlaceholderText("data porodu, tylko wariant art. 30a: RRRR-MM-DD")
         self._zasilek_przypadek = QComboBox()
         self._zasilek_przypadek.setObjectName("dra_rca_zasilek_przypadek")
         self._zasilek_przypadek.addItem("przypadek art. 31: nie dotyczy", None)
@@ -277,6 +280,7 @@ class PanelDraRcaPlatnika(QGroupBox):
         uklad_zasilku.addWidget(self._zasilek_inni)
         uklad_zasilku.addWidget(self._zasilek_dziecko)
         uklad_zasilku.addWidget(self._zasilek_wniosek30a)
+        uklad_zasilku.addWidget(self._zasilek_porod)
         uklad_zasilku.addWidget(self._zasilek_przypadek)
         uklad_zasilku.addWidget(self._przycisk_zasilku)
         uklad_zasilku.addStretch()
@@ -541,6 +545,7 @@ class PanelDraRcaPlatnika(QGroupBox):
             wariant_wniosku=self._zasilek_wariant.currentData(),
             dziecko_do_2_lat=self._zasilek_dziecko.currentData(),
             wniosek_30a_data_tekst=self._zasilek_wniosek30a.text().strip(),
+            data_porodu_tekst=self._zasilek_porod.text().strip(),
             przypadek_art_31=self._zasilek_przypadek.currentData(),
         )
 

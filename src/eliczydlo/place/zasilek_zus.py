@@ -17,7 +17,7 @@ from decimal import Decimal
 
 _KOLUMNY = (
     "id, umowa_placowa_id, miesiac_naleznosci, kod_swiadczenia, okres_od, okres_do, liczba_dni, kwota, "
-    "pobiera_wynagrodzenie, rodzaj_opieki, wariant_wniosku, dziecko_do_2_lat, wniosek_30a_data"
+    "pobiera_wynagrodzenie, rodzaj_opieki, wariant_wniosku, dziecko_do_2_lat, wniosek_30a_data, data_porodu"
 )
 
 
@@ -42,6 +42,8 @@ class ZasilekZus:
     dziecko_do_2_lat: bool | None
     #: Data złożenia wniosku z art. 30a (wariant `art_30a`); None dla pozostałych wariantów.
     wniosek_30a_data: date | None
+    #: Data porodu (311 i 319 z wariantem `art_30a`): od niej liczy się termin wniosku z art. 30a ust. 1.
+    data_porodu: date | None
 
 
 def _z_wiersza(w: tuple) -> ZasilekZus:
@@ -59,6 +61,7 @@ def _z_wiersza(w: tuple) -> ZasilekZus:
         wariant_wniosku=w[10],
         dziecko_do_2_lat=None if w[11] is None else bool(w[11]),
         wniosek_30a_data=None if w[12] is None else date.fromisoformat(w[12]),
+        data_porodu=None if w[13] is None else date.fromisoformat(w[13]),
     )
 
 
@@ -77,12 +80,13 @@ def wstaw(
     wariant_wniosku: str | None,
     dziecko_do_2_lat: bool | None,
     wniosek_30a_data: date | None,
+    data_porodu: date | None,
 ) -> int:
     kursor = conn.execute(
         "INSERT INTO nieobecnosc_zus_rsa "
         "(umowa_placowa_id, miesiac_naleznosci, kod_swiadczenia, okres_od, okres_do, liczba_dni, kwota, "
-        "pobiera_wynagrodzenie, rodzaj_opieki, wariant_wniosku, dziecko_do_2_lat, wniosek_30a_data) "
-        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        "pobiera_wynagrodzenie, rodzaj_opieki, wariant_wniosku, dziecko_do_2_lat, wniosek_30a_data, data_porodu) "
+        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
         (
             umowa_id,
             miesiac_naleznosci,
@@ -96,6 +100,7 @@ def wstaw(
             wariant_wniosku,
             None if dziecko_do_2_lat is None else int(dziecko_do_2_lat),
             None if wniosek_30a_data is None else wniosek_30a_data.isoformat(),
+            None if data_porodu is None else data_porodu.isoformat(),
         ),
     )
     return int(kursor.lastrowid or 0)
