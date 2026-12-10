@@ -1,0 +1,108 @@
+"""Kartoteka statusu VAT spółki na stronie „VAT i JPK” (tor ksiąg handlowych).
+
+Strona i CLI `vat-spolki` idą przez tę samą usługę (`uslugi.vat_spolki`): wiersz,
+który strona pokazuje po zapisie z formularza, jest dokładnie wierszem `vat-spolki lista`.
+Brak kartoteki: strona mówi, że obowiązuje status z configu, a zdanie składa usługa.
+JDG nie dostaje sekcji, a zapis od JDG to odmowa usługi, zanim cokolwiek zapisze.
+
+MUTACJA-DOWOD: w `web/trasy/vat_jpk.py::ustal_kartoteke_spolki` zamiana
+`obowiazuje_od_tekst` na stałą datę → czerwony
+`test_zapis_na_stronie_jest_ten_sam_wiersz_co_w_cli`. Po cofnięciu zielono.
+"""
+
+from __future__ import annotations
+
+import re
+from pathlib import Path
+
+import pytest
+
+from eliczydlo.__main__ import main
+from tests.web.mapa_pokrycia import pokrywa_mutacje
+from tests.web.pomocnicze_miesiaca import TOKEN
+
+OD = "2027-03-01"
+
+
+@pytest.fixture
+def forma_prawna() -> str:
+    return "sp_zoo"
+
+
+def _post(klient, csrf, *, od: str = OD, status: str = "czynny", podstawa: str = "VAT-R przyjęty 20.02.2027"):
+    return klient.post(
+        "/vat-jpk/spolka/ustal",
+        data={
+            "csrf": csrf,
+            "token_operacji": TOKEN,
+            "obowiazuje_od": od,
+            "status_vat": status,
+            "podstawa": podstawa,
+        },
+    )
+
+
+def _cli(podmiot_web: Path, *argv: str) -> int:
+    return main(["--config", str(podmiot_web), *argv])
+
+
+def _wiersz_na_stronie(od: str, do: str, status: str) -> str:
+    """Wiersz tabeli kartoteki tak, jak go rysuje makro `tabela` (kolejność kolumn ze strony)."""
+    return (
+        f'<td data-label="Obowiązuje od">{od}</td>'
+        f'<td data-label="Obowiązuje do">{do}</td>'
+        f'<td data-label="Status VAT">{status}</td>'
+    )
+
+
+@pokrywa_mutacje("ustal_kartoteke_vat_spolki")
+def test_zapis_na_stronie_jest_ten_sam_wiersz_co_w_cli(klient, csrf_sesji, podmiot_web, capsys):
+    odp = _post(klient, csrf_sesji)
+
+    assert odp.status_code == 200
+    assert "Zapisano kartotekę statusu VAT spółki" in odp.text
+    capsys.readouterr()
+    assert _cli(podmiot_web, "vat-spolki", "lista") == 0
+    assert capsys.readouterr().out.strip().splitlines() == ["2027-03-01 — nadal: czynny"]
+    strona = klient.get("/vat-jpk").text
+    assert _wiersz_na_stronie("2027-03-01", "nadal", "czynny") in strona
+
+
+def test_bez_kartoteki_strona_mowi_ze_obowiazuje_status_z_configu(klient, csrf_sesji):
+    strona = klient.get("/vat-jpk").text
+
+    assert (
+        "Kartoteki statusu VAT spółki na dziś nie ma, więc obowiązuje status z config.toml"
+        in strona
+    )
+    assert "Status VAT na dziś: niezarejestrowany." in strona
+
+
+def test_formularz_statusu_ma_wymagane_przelaczniki(klient, csrf_sesji):
+    strona = klient.get("/vat-jpk").text
+    sekcja = strona[strona.index('id="naglowek-vat-spolki"') :]
+
+    radia = re.findall(r'<input type="radio"[^>]*>', sekcja)
+    assert len(radia) == 3 and all(" required" in r for r in radia)
+
+
+def test_data_w_zlym_formacie_to_odmowa_bez_zapisu(klient, csrf_sesji, podmiot_web, capsys):
+    odp = _post(klient, csrf_sesji, od="2027-13-01")
+
+    assert "komunikat-blad" in odp.text
+    capsys.readouterr()
+    assert _cli(podmiot_web, "vat-spolki", "lista") == 0
+    assert "jest pusta" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("forma_prawna", ["jdg"])
+def test_jdg_nie_widzi_kartoteki_i_nie_zapisze_jej(klient, csrf_sesji, podmiot_web, capsys):
+    strona = klient.get("/vat-jpk").text
+    assert "Kartoteka statusu VAT spółki" not in strona
+
+    odp = _post(klient, csrf_sesji)
+
+    assert "komunikat-blad" in odp.text
+    capsys.readouterr()
+    assert _cli(podmiot_web, "vat-spolki", "lista") == 1
+    assert "ODMOWA" in capsys.readouterr().out

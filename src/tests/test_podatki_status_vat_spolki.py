@@ -183,3 +183,53 @@ def test_jdg_nie_zapisze_ani_nie_odczyta_kartoteki_spolki(jdg):
     assert zapis.value.kod == "konfiguracja.forma_prawna_bez_ksieg"
     assert odczyt.value.kod == "konfiguracja.forma_prawna_bez_ksieg"
     assert _ile(conn, "profil_vat_spolki") == przed == 0
+
+
+def test_dane_dla_ekranu_z_kartoteka_obejmujaca_dzien(spolka):
+    """Kartoteka `czynny` od 1 marca 2027 r. obejmuje 10 marca: zdanie mówi, że źródłem
+    jest kartoteka, a nie config (config spółki: „niezarejestrowany”)."""
+    cfg, conn = spolka
+    uslugi_vat_spolki.ustal(
+        cfg,
+        conn,
+        kontekst=kontekst_testowy("kartoteka statusu VAT: ekran"),
+        obowiazuje_od=date(2027, 3, 1),
+        status_vat="czynny",
+        podstawa="VAT-R przyjęty 20.02.2027",
+    )
+
+    dane = uslugi_vat_spolki.dane(cfg, conn, dzisiaj=date(2027, 3, 10))
+
+    assert dane.wiersze == (("2027-03-01", "nadal", "czynny"),)
+    assert dane.status_na_dzien == "czynny"
+    assert dane.zrodlo == "Status VAT na dziś: czynny. Źródło: kartoteka statusu VAT spółki."
+
+
+def test_dane_przed_kartoteka_mowia_ze_obowiazuje_config(spolka):
+    cfg, conn = spolka
+    uslugi_vat_spolki.ustal(
+        cfg,
+        conn,
+        kontekst=kontekst_testowy("kartoteka statusu VAT: ekran przed"),
+        obowiazuje_od=date(2027, 3, 1),
+        status_vat="czynny",
+        podstawa="VAT-R przyjęty 20.02.2027",
+    )
+
+    dane = uslugi_vat_spolki.dane(cfg, conn, dzisiaj=date(2027, 2, 28))
+
+    assert dane.wiersze == (("2027-03-01", "nadal", "czynny"),)
+    assert dane.status_na_dzien == "niezarejestrowany"
+    assert dane.zrodlo == (
+        "Status VAT na dziś: niezarejestrowany. Kartoteki statusu VAT spółki na dziś nie ma, "
+        "więc obowiązuje status z config.toml ([dzialalnosc] status_vat)."
+    )
+
+
+def test_dane_pusta_kartoteka_nie_ma_wierszy(spolka):
+    cfg, conn = spolka
+
+    dane = uslugi_vat_spolki.dane(cfg, conn, dzisiaj=date(2027, 2, 28))
+
+    assert dane.wiersze == ()
+    assert dane.status_na_dzien == "niezarejestrowany"

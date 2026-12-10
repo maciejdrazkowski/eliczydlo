@@ -78,6 +78,7 @@ from eliczydlo.gui import polecenia
 from eliczydlo.podatki import profil as podatki_profil
 from eliczydlo.gui.dialogi import PowlokaEkranu, pokaz_blad_domenowy
 from eliczydlo.gui.dialogi_jpk import PodgladJPKDialog, PotwierdzenieWysylkiJPKDialog
+from eliczydlo.gui.dialogi_vat_spolki import PanelKartotekiVatSpolki
 from eliczydlo.gui.pliki_zdalne import PanelPlikowSerwera, opis_pliku
 from eliczydlo.gui.powloka import naglowek_ekranu, zastosuj_wyglad_tabeli
 from eliczydlo.gui.stan_aplikacji import StanAplikacji
@@ -301,6 +302,10 @@ class EkranVatJpk(QWidget):
         self._etykieta_status_vat.setWordWrap(True)
         self._etykieta_status_vat.setObjectName("vat_jpk_status_vat")
         uklad.addWidget(self._etykieta_status_vat)
+
+        # Tor ksiąg handlowych: panel sam się chowa u JDG i wtedy nie czyta niczego.
+        self._panel_vat_spolki = PanelKartotekiVatSpolki(cfg, watek)
+        uklad.addWidget(self._panel_vat_spolki)
 
         # --- Rejestry VAT + JPK_V7M za okres ---
 
@@ -997,6 +1002,7 @@ class EkranVatJpk(QWidget):
         for panel in (self._panel_v7m, self._panel_upo, self._panel_pkpir, self._panel_st):
             panel.wyczysc()
         self._zapytaj_o_status_vat()
+        self._panel_vat_spolki.odswiez()
 
     def _ustaw_przyciski_generowania(self) -> None:
         """Jedyne miejsce, które wylicza dostępność czterech przycisków
