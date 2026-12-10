@@ -15,9 +15,15 @@ przychodzą gotowe z zatwierdzonych pozycji listy płac (`place.lista`) albo
 z kartoteki właściciela (`uslugi.zus`), a sumy DRA są wyprowadzane z tych
 bloków.
 
-Wypadkowa właściciela JDG idzie w kolumnę płatnika (IV.20, IV.26, IV.27),
-bo RCA III.B ma jedno pole wypadkowej, p14, a III.B p29 musi zgadzać się z
-IV.37. Kolumna ubezpieczonego IV.23 zostaje zerowa także dla właściciela.
+Wypadkowa rozdziela się według tego, kto ją finansuje (jedna reguła dla
+całego pliku):
+
+* właściciel JDG finansuje wypadkową z własnych środków (art. 16 ust. 4 pkt 1
+  u.s.u.s.): RCA III.B p10 i DRA IV.23 („finansowane przez ubezpieczonych”);
+* pracownik (art. 16 ust. 3 u.s.u.s.): RCA III.B p14 i DRA IV.26
+  („finansowane przez płatnika składek”).
+
+IV.20 i IV.21 niosą sumę obu części, a III.B p29 musi zgadzać się z IV.37.
 
 Źródła elementów i pól (niczego spoza nich):
 
@@ -98,13 +104,16 @@ class OsobaRca:
     emerytalne_pl: Decimal
     #: III.B p12 — składka rentowa finansowana przez płatnika.
     rentowe_pl: Decimal
-    #: III.B p14 — składka wypadkowa finansowana przez płatnika (wypadkowa
-    #: nie ma części ubezpieczonego).
+    #: III.B p14 — składka wypadkowa finansowana przez płatnika (pracownik,
+    #: art. 16 ust. 3 u.s.u.s.).
     wypadkowe_pl: Decimal
     #: III.C p1 — podstawa wymiaru składki zdrowotnej.
     podstawa_zdrowotna: Decimal
     #: III.C p4 — składka zdrowotna finansowana przez ubezpieczonego.
     zdrowotna: Decimal
+    #: III.B p10 — składka wypadkowa finansowana przez ubezpieczonego: właściciel
+    #: JDG (art. 16 ust. 4 pkt 1 u.s.u.s.). Dla pracownika 0.
+    wypadkowe_ub: Decimal = _ZERO
 
     def skladki_spoleczne(self) -> Decimal:
         """III.B p29: łączna kwota składek społecznych, ubezpieczonego i płatnika."""
@@ -112,6 +121,7 @@ class OsobaRca:
             self.emerytalne_ub
             + self.rentowe_ub
             + self.chorobowe_ub
+            + self.wypadkowe_ub
             + self.emerytalne_pl
             + self.rentowe_pl
             + self.wypadkowe_pl
@@ -239,7 +249,13 @@ def kwota_do_zaplaty(dane: DaneDraRca) -> Decimal:
     Ta sama suma, którą wpisuje `buduj_xml`, więc zaległość wpłaty i plik nie rozjadą się.
     Ujemny wynik to zasiłki większe niż składki: zwrot z ZUS (IX.01) nie jest obsługiwany, więc odmowa."""
     spoleczne = _suma(
-        o.emerytalne_ub + o.rentowe_ub + o.chorobowe_ub + o.emerytalne_pl + o.rentowe_pl + o.wypadkowe_pl
+        o.emerytalne_ub
+        + o.rentowe_ub
+        + o.chorobowe_ub
+        + o.wypadkowe_ub
+        + o.emerytalne_pl
+        + o.rentowe_pl
+        + o.wypadkowe_pl
         for o in dane.osoby
     )
     zdrowotna = _suma(o.zdrowotna for o in dane.osoby)
@@ -276,13 +292,14 @@ def buduj_xml(dane: DaneDraRca, *, katalog_xsd: Path) -> bytes:
     ub_ch = _suma(o.chorobowe_ub for o in dane.osoby)
     pl_em = _suma(o.emerytalne_pl for o in dane.osoby)
     pl_re = _suma(o.rentowe_pl for o in dane.osoby)
+    ub_wy = _suma(o.wypadkowe_ub for o in dane.osoby)
     pl_wy = _suma(o.wypadkowe_pl for o in dane.osoby)
     zdrowotna = _suma(o.zdrowotna for o in dane.osoby)
     liczba_osob = len({o.pesel for o in dane.osoby})
 
     e_razem = ub_em + pl_em
     r_razem = ub_re + pl_re
-    spol_razem = e_razem + r_razem + ub_ch + pl_wy
+    spol_razem = e_razem + r_razem + ub_ch + ub_wy + pl_wy
     fp_fgsp = dane.fp_fs + dane.fgsp
     ix_02 = kwota_do_zaplaty(dane)
 
@@ -329,8 +346,9 @@ def buduj_xml(dane: DaneDraRca, *, katalog_xsd: Path) -> bytes:
     el(blok_iii, "p3", dane.stopa_wypadkowa)
 
     # IV: kolumny z EWD 2.27 — p1–p3 E, p4–p6 ubezpieczonego, p7–p9 płatnika;
-    # p19–p21 chorobowa i wypadkowa, p22–p24 ubezpieczonego, p25–p27 płatnika;
-    # p37 to kwota do przekazania. Wypadkowa płaci wyłącznie płatnik (p23 = 0).
+    # p19–p21 chorobowa i wypadkowa (suma), p22–p24 przez ubezpieczonych, p25–p27 przez płatnika;
+    # p37 to kwota do przekazania. Wypadkowa właściciela idzie do p23 (art. 16 ust. 4 pkt 1),
+    # wypadkowa pracownika do p26 (art. 16 ust. 3); p20 i p21 to sumy obu części.
     wartosci_iv: dict[str, Decimal] = {
         "p1": e_razem,
         "p2": r_razem,
@@ -342,11 +360,11 @@ def buduj_xml(dane: DaneDraRca, *, katalog_xsd: Path) -> bytes:
         "p8": pl_re,
         "p9": pl_em + pl_re,
         "p19": ub_ch,
-        "p20": pl_wy,
-        "p21": ub_ch + pl_wy,
+        "p20": ub_wy + pl_wy,
+        "p21": ub_ch + ub_wy + pl_wy,
         "p22": ub_ch,
-        "p23": _ZERO,
-        "p24": ub_ch,
+        "p23": ub_wy,
+        "p24": ub_ch + ub_wy,
         "p25": _ZERO,
         "p26": pl_wy,
         "p27": pl_wy,
@@ -431,6 +449,7 @@ def buduj_xml(dane: DaneDraRca, *, katalog_xsd: Path) -> bytes:
                 ("p7", osoba.emerytalne_ub, "III.B p7"),
                 ("p8", osoba.rentowe_ub, "III.B p8"),
                 ("p9", osoba.chorobowe_ub, "III.B p9"),
+                ("p10", osoba.wypadkowe_ub, "III.B p10"),
                 ("p11", osoba.emerytalne_pl, "III.B p11"),
                 ("p12", osoba.rentowe_pl, "III.B p12"),
                 ("p14", osoba.wypadkowe_pl, "III.B p14"),

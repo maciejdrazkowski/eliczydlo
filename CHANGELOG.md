@@ -57,6 +57,7 @@ Plik prowadzi zmiany widoczne dla użytkownika, od wersji 0.1.0. Nowe wpisy traf
 - DRA: miesiąc poprzedzający ze stratą nie blokuje już deklaracji. W bloku XI dochód wynosi 0,00 zł, podstawa wymiaru to minimalne wynagrodzenie, a składka jest minimalna, zgodnie z FAQ ZUS.
 - Danina solidarnościowa: wydruk nazywa wprost, czego nie liczy: straty z art. 9, IP Box, dochód ze skali z innych źródeł niż działalność (w tym z umowy o pracę) i składki społeczne z działalności. Wyjaśnia też, że składka zdrowotna na skali nie jest odliczana zgodnie z ustawą (art. 30c ust. 2 pkt 2 lit. a obejmuje tylko działalność liniową). Dotychczasowe zdanie o składkach społecznych z błędnym ustępem art. 30h ust. 3 zostało usunięte. Kwoty nie zmieniają się. Od daniny za rok 2027 straty pomniejszają podstawę, a IP Box do niej wchodzi (Dz.U. 2026 poz. 1585). Program nie ewidencjonuje strat ani IP Box.
 - Profile ubezpieczeniowe (okno i strona): osoba z rolą „pracownik" widnieje teraz jako „Osoba zgłaszana przez płatnika". Ta sama rola kryje pracownika, zleceniobiorcę i członka zarządu z powołaniem — rodzaj stosunku pokazuje umowa w „Osobach i umowach", nie rola. Kwoty i liczby nie zmieniają się.
+- DRA płatnika z pracownikami i właścicielem JDG: wypadkowa właściciela idzie do kolumny ubezpieczonego (IV.23 i RCA III.B p10), a nie płatnika (IV.26 i RCA III.B p14), bo właściciel finansuje ją sam (art. 16 ust. 4 pkt 1 ustawy o systemie ubezpieczeń społecznych, Dz.U. 2026 poz. 1474). Wypadkowa pracownika bez zmian (art. 16 ust. 3). Sumy IV.37 i IX.02 się nie zmieniają.
 
 ### Zmieniono
 

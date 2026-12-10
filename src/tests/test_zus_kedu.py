@@ -172,6 +172,9 @@ def test_d2_dra_pelny_zus_bez_zbiegu_wrzesien_2026(
     assert _pole(x, "/k:KEDU/k:ZUSDRA/k:IV/k:p3") == "1555.43"
     assert _pole(x, "/k:KEDU/k:ZUSDRA/k:IV/k:p19") == "138.47"
     assert _pole(x, "/k:KEDU/k:ZUSDRA/k:IV/k:p20") == "94.39"
+    # Właściciel finansuje wypadkową sam (art. 16 ust. 4 pkt 1 u.s.u.s.): kolumna ubezpieczonego.
+    assert _pole(x, "/k:KEDU/k:ZUSDRA/k:IV/k:p23") == "94.39"
+    assert _pole(x, "/k:KEDU/k:ZUSDRA/k:IV/k:p26") == "0.00"
     assert _pole(x, "/k:KEDU/k:ZUSDRA/k:IV/k:p37") == "1788.29"
     assert _pole(x, "/k:KEDU/k:ZUSDRA/k:VI/k:p2") == "432.54"
     assert _pole(x, "/k:KEDU/k:ZUSDRA/k:VI/k:p7") == "432.54"
