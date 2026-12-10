@@ -10,9 +10,10 @@ from __future__ import annotations
 import contextlib
 import hashlib
 import os
+import re
 import sqlite3
 from dataclasses import dataclass
-from datetime import date
+from datetime import date, timedelta
 from decimal import ROUND_HALF_UP, Decimal
 from pathlib import Path
 
@@ -387,6 +388,7 @@ def opis_wyniku(wynik: PlikDraKedu) -> str:
 # albo JDG) z osobami w kartotece składa tę deklarację, a `dra_kedu` ją odmawia.
 
 _ZERO = Decimal("0.00")
+_OKRES_MIESIAC = re.compile(r"\d{4}-(0[1-9]|1[0-2])")
 
 
 def sciezka_pliku_platnika(cfg: Konfiguracja, okres: str) -> Path:
@@ -424,6 +426,19 @@ def wymog_dra_rca(conn: sqlite3.Connection, okres: str) -> WymogDraRca:
             "bo żadna umowa z kodem tytułu nie obejmuje tego miesiąca."
         ),
     )
+
+
+def miesiac_naleznosci_dla_dra(okres: str) -> str:
+    """Miesiąc należności, za który DRA za `okres` (miesiąc wypłaty) niesie listy: poprzedni
+    kalendarzowy. To tylko podpowiedź pola formularza; zapis zasiłku przyjmuje każdy miesiąc.
+    Nie stosuje odmowy kwietniowej z `kedu.sprawdz_okres`: kwiecień jako okres DRA odmawia
+    dopiero deklaracja, a podpowiedź dla marca ma być policzona."""
+    if not _OKRES_MIESIAC.fullmatch(okres):
+        raise NieprawidloweDaneError(f"Okres {okres!r} nie ma postaci RRRR-MM.", kod="zus.dra_kedu")
+    rok, miesiac = int(okres[:4]), int(okres[5:7])
+    if miesiac == 1:
+        return f"{rok - 1:04d}-12"
+    return f"{rok:04d}-{miesiac - 1:02d}"
 
 
 @dataclass(frozen=True)
@@ -575,13 +590,37 @@ def _platnik_jdg(
     return tozsamosc, wlasciciel, tryb.fp_fs, tryb.fgsp
 
 
+def _pokrywa_zasilek(zasilki: tuple[place_zasilek_zus.ZasilekZus, ...], od: date, do: date) -> bool:
+    """Czy zasiłki pokrywają każdy dzień `od`–`do` bez luki. Zasiłki jednej umowy w jednym
+    miesiącu mogą sąsiadować (1–15 i 16–30), więc liczy się ciągłość, nie pojedynczy wpis."""
+    nastepny = od
+    for zasilek in sorted(zasilki, key=lambda z: z.okres_od):
+        if zasilek.okres_od > nastepny:
+            return False
+        nastepny = max(nastepny, zasilek.okres_do + timedelta(days=1))
+    return nastepny > do
+
+
+def _caly_aktywny_czas_na_zasilku(
+    conn: sqlite3.Connection, umowa: place_kartoteka.UmowaPlacowa, miesiac: str
+) -> bool:
+    """Każdy dzień umowy w `miesiac` jest zasiłkiem ZUS wpisanym w ZUSRSA. Taka osoba nie
+    ma wynagrodzenia na liście, więc nie ma pozycji RCA: wchodzi tylko do RSA. Dzień poza
+    zasiłkiem to nadal luka, a DRA by ją pominęła po cichu."""
+    pierwszy, ostatni = place_kartoteka.granice_miesiaca(miesiac)
+    od = max(umowa.obowiazuje_od, pierwszy)
+    do = min(umowa.obowiazuje_do or ostatni, ostatni)
+    zasilki = place_zasilek_zus.dla_umowy_w_miesiacu(conn, umowa.id, miesiac)
+    return _pokrywa_zasilek(zasilki, od, do)
+
+
 def _sprawdz_umowy_bez_pozycji(
     conn: sqlite3.Connection, miesiac: str, zatwierdzone: list[place_lista.ListaPlac]
 ) -> None:
     """Umowa z kodem tytułu i zakresem składek, nachodząca na miesiąc należności,
-    musi mieć pozycję na zatwierdzonej liście. Bez pozycji DRA pominęłaby osobę po
-    cichu. Umowy bez obowiązku (nieodpłatne powołanie, pusty zakres) wolno pominąć:
-    kartoteka nie daje im składek."""
+    musi mieć pozycję na zatwierdzonej liście albo być w całości zasiłkiem ZUS (wtedy
+    wchodzi do RSA). Bez tego DRA pominęłaby osobę po cichu. Umowy bez obowiązku
+    (nieodpłatne powołanie, pusty zakres) wolno pominąć: kartoteka nie daje im składek."""
     ujete = {
         pozycja.umowa_id
         for lista in zatwierdzone
@@ -589,6 +628,8 @@ def _sprawdz_umowy_bez_pozycji(
     }
     for umowa in place_kartoteka.umowy_w_miesiacu(conn, miesiac):
         if umowa.kod_tytulu is None or not umowa.zakres or umowa.id in ujete:
+            continue
+        if _caly_aktywny_czas_na_zasilku(conn, umowa, miesiac):
             continue
         raise NieprawidloweDaneError(
             f"{umowa.imie} {umowa.nazwisko}: umowa ({umowa.rodzaj}) od "

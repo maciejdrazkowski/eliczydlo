@@ -401,7 +401,8 @@ def buduj_xml(dane: DaneDraRca, *, katalog_xsd: Path) -> bytes:
     blok_rca_iv = el(rca, "IV")
     el(blok_rca_iv, "p1", dane.data_wypelnienia.isoformat())
 
-    # RSA: imienny raport o nieobecnościach z wynagrodzeniem płatnika (kod 331).
+    # RSA: imienny raport o nieobecnościach z wynagrodzeniem płatnika (kod 331) i o zasiłkach,
+    # które wypłaca ZUS (kod 313, bez dni i kwoty). Osoba tylko z zasiłkiem nie ma bloku RCA.
     # Jeden ZUSRSA na cały plik, jeden blok III na każdą nieobecność; III.B p1
     # to kod tytułu w tym samym kształcie co w RCA (4+1+1 cyfry).
     if dane.nieobecnosci:

@@ -31,6 +31,41 @@
     <button type="submit">Zapisz wpłatę składek płatnika</button>
   </form>
   <div id="wynik-wplaty-platnika" aria-live="polite"></div>
+  <h4>Zasiłek ZUS (313) za miesiąc należności</h4>
+  <p class="przytlumiony">Chorobowy wypłacany przez ZUS wpisuje się do ZUSRSA płatnika kodem i okresem. Pracownik, którego cały czas aktywny w miesiącu jest takim zasiłkiem, nie ma pozycji na liście płac i nie wchodzi do sum DRA.</p>
+  {% if dra_rca.zasilek_umowy %}
+  <form method="post" action="/dra-rca-platnika/zasilek" hx-post="/dra-rca-platnika/zasilek" hx-target="#wynik-zasilku-platnika">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <input type="hidden" name="token_operacji" value="{{ dra_rca.token_zasilku }}">
+    <input type="hidden" name="okres" value="{{ miesiac }}">
+    <div class="pola-zasilku">
+      <div class="pole">
+        <label for="zasilek-umowa-platnika">Pracownik</label>
+        <select id="zasilek-umowa-platnika" name="umowa_id" required>
+          {% for umowa in dra_rca.zasilek_umowy %}
+          <option value="{{ umowa.id }}">{{ umowa.etykieta }}</option>
+          {% endfor %}
+        </select>
+      </div>
+      <div class="pole">
+        <label for="zasilek-miesiac-platnika">Miesiąc należności (RRRR-MM)</label>
+        <input type="text" id="zasilek-miesiac-platnika" name="miesiac_naleznosci" value="{{ dra_rca.zasilek_miesiac }}" required autocomplete="off">
+      </div>
+      <div class="pole">
+        <label for="zasilek-od-platnika">Od</label>
+        <input type="date" id="zasilek-od-platnika" name="okres_od" required>
+      </div>
+      <div class="pole">
+        <label for="zasilek-do-platnika">Do</label>
+        <input type="date" id="zasilek-do-platnika" name="okres_do" required>
+      </div>
+    </div>
+    <button type="submit">Dopisz zasiłek ZUS</button>
+  </form>
+  {% else %}
+  <p>Nie ma pracowników w kartotece płacowej, więc nie ma komu wpisać zasiłku.</p>
+  {% endif %}
+  <div id="wynik-zasilku-platnika" aria-live="polite"></div>
   {{ formularz_operacji("/dra-rca-platnika/nkup", "wynik-nkupu-platnika", dra_rca.token_nkupu, "Ujmij nkup składek spółki", [("okres", miesiac)]) }}
   <div id="wynik-nkupu-platnika" aria-live="polite"></div>
   {{ przycisk_pobrania("/dra-rca-platnika/qr", dra_rca.token_qr, "Kod QR składek na rachunek ZUS", [("okres", miesiac)]) }}

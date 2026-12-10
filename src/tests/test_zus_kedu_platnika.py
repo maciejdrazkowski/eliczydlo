@@ -261,6 +261,82 @@ def test_nazwa_skrocona_ponad_31_znakow_odmowa(tmp_path):
     assert blad.value.kod == "konfiguracja.zus_nazwa_skrocona_dlugosc"
 
 
+@pytest.mark.parametrize(
+    "zasilek_do, umowa_do, odmowa",
+    [
+        # Zasiłek przez cały miesiąc: Jan nie ma pozycji na liście i wchodzi tylko do RSA.
+        ("2026-11-30", None, False),
+        # Zasiłek do 15.11, a 16.–30.11 bez pozycji i bez zasiłku: luka, DRA odmawia.
+        ("2026-11-15", None, True),
+        # Umowa kończy się 20.11; zasiłek do 20.11 pokrywa cały jej czas w listopadzie.
+        ("2026-11-20", "2026-11-20", False),
+        # Umowa do 20.11, zasiłek do 19.11: 20.11 to luka mimo końca umowy.
+        ("2026-11-19", "2026-11-20", True),
+    ],
+)
+def test_pracownik_caly_aktywny_czas_na_zasilku_wchodzi_tylko_do_rsa(
+    tmp_path, conn, kontekst, zasilek_do, umowa_do, odmowa
+):
+    # Stawki i sumy jak w `test_powolanie_bez_wynagrodzenia_przepuszczone_bez_pozycji`: Anna
+    # (6000 zł, E2a) sama na liście, więc IV.37 = 1898,40, VI.07 = 465,97, VII.03 = 147 + 6,
+    # IX.02 = 2517,37. Jan (umowa o pracę, kod 01 10 00, zasiłek ZUS 313 od 1.11.2026) nie
+    # wchodzi do tych sum, bo nie ma wynagrodzenia z listy. Art. 61 ust. 2 nie grozi: od 1.01.2026
+    # są dwie osoby z chorobowym, a na 30.11.2025 nikogo nie było.
+    cfg = _cfg(tmp_path)
+    _anna_zatwierdzona(cfg, conn, kontekst)
+    pesel_jana = _pesel_nr(1)
+    jan = _osoba(
+        cfg, conn, kontekst, 1, imie="Jan", nazwisko="Zasilkowy", obowiazuje_do_tekst=umowa_do
+    )
+    uslugi_place.dodaj_nieobecnosc_zus_rsa(
+        cfg, conn, kontekst=kontekst, **_zasilek(jan, okres_od_tekst="2026-11-01", okres_do_tekst=zasilek_do)
+    )
+
+    if odmowa:
+        with pytest.raises(NieprawidloweDaneError) as blad:
+            uslugi_zus.dra_rca_kedu_platnika(cfg, conn, "2026-12", dzis=DZIS)
+        assert blad.value.kod == "zus.dra_rca_brak_pozycji_umowy"
+        assert "Jan Zasilkowy" in str(blad.value)
+        assert not uslugi_zus.sciezka_pliku_platnika(cfg, "2026-12").exists()
+        return
+
+    wynik = uslugi_zus.dra_rca_kedu_platnika(cfg, conn, "2026-12", dzis=DZIS)
+    assert wynik.sciezka.exists()  # przeszedł schemat KEDU, inaczej `buduj_xml` odmówiłby
+    assert wynik.liczba_osob == 1
+    assert wynik.skladki_spoleczne == Decimal("1898.40")
+    assert wynik.zdrowotna == Decimal("465.97")
+    assert wynik.fp_fs_fgsp == Decimal("153.00")
+    assert wynik.do_zaplaty == Decimal("2517.37")
+
+    xml = etree.fromstring(wynik.xml)
+    assert _pole(xml, "/k:KEDU/k:ZUSDRA/k:IV/k:p37") == "1898.40"
+    assert len(xml.xpath("/k:KEDU/k:ZUSRCA/k:III", namespaces=NS)) == 1
+    bloki_rsa = xml.xpath("/k:KEDU/k:ZUSRSA/k:III", namespaces=NS)
+    assert len(bloki_rsa) == 1
+    blok = bloki_rsa[0]
+    assert _pole(blok, "k:A/k:p4") == pesel_jana
+    assert _pole(blok, "k:B/k:p1/k:p1") == "0110"
+    assert _pole(blok, "k:B/k:p2") == "313"
+    assert _pole(blok, "k:B/k:p3") == "2026-11-01"
+    assert _pole(blok, "k:B/k:p4") == zasilek_do
+
+
+@pytest.mark.parametrize(
+    "okres, miesiac",
+    [("2026-12", "2026-11"), ("2026-01", "2025-12"), ("2026-04", "2026-03")],
+)
+def test_podpowiedz_miesiaca_naleznosci_to_poprzedni_miesiac_takze_dla_kwietnia(okres, miesiac):
+    # Kwiecień jako okres DRA odmawia deklaracja (blok XII), ale podpowiedź dla formularza
+    # zasiłku to tylko kalendarz: poprzedni miesiąc, bez odmowy.
+    assert uslugi_zus.miesiac_naleznosci_dla_dra(okres) == miesiac
+
+
+def test_podpowiedz_miesiaca_odrzuca_zly_okres():
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        uslugi_zus.miesiac_naleznosci_dla_dra("2026-13")
+    assert blad.value.kod == "zus.dra_kedu"
+
+
 def _wlasciciel_jdg(conn: sqlite3.Connection) -> None:
     """Właściciel 05 10 na pełnym ZUS, podstawa 5652,00, jak d2 w test_zus_kedu.py.
 

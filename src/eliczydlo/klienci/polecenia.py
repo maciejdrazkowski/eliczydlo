@@ -5986,6 +5986,42 @@ def odnotuj_zlozenie_dra_kedu(
 RODZAJ_QR_SKLADEK_PLATNIKA = podatki_wplaty.RODZAJ_SKLADKI_ZUS_PLATNIKA
 
 
+#: Kod świadczenia zasiłku ZUS w ZUSRSA (III.B p2). Okno i strona podają go z tej stałej, nie z ręki.
+KOD_ZASILKU_ZUS = uslugi_place.KOD_ZASILKU_ZUS
+
+
+def dodaj_nieobecnosc_zus_rsa(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    umowa_id: int,
+    miesiac_naleznosci: str,
+    kod_swiadczenia: str,
+    okres_od_tekst: str,
+    okres_do_tekst: str,
+) -> int:
+    """Zasiłek ZUS za miesiąc należności do ZUSRSA płatnika: ta sama funkcja co CLI
+    `place zasilek-zus dodaj`. Okno i strona przekazują napisy z formularza bez przeróbki.
+    Odmowa (kod inny niż 313, okres poza miesiącem, nakładanie, ponad 20 ubezpieczonych)
+    wychodzi wyjątkiem bez wiersza."""
+    return uslugi_place.dodaj_nieobecnosc_zus_rsa(
+        cfg,
+        conn,
+        kontekst=kontekst,
+        umowa_id=umowa_id,
+        miesiac_naleznosci=miesiac_naleznosci,
+        kod_swiadczenia=kod_swiadczenia,
+        okres_od_tekst=okres_od_tekst,
+        okres_do_tekst=okres_do_tekst,
+    )
+
+
+def miesiac_naleznosci_dla_dra(okres: str) -> str:
+    """Podpowiedź miesiąca należności w formularzu zasiłku: poprzedni względem miesiąca DRA."""
+    return uslugi_zus.miesiac_naleznosci_dla_dra(okres)
+
+
 def wymog_dra_rca_platnika(
     cfg: Konfiguracja, conn: sqlite3.Connection, okres: str, *, kontekst: Kontekst
 ) -> uslugi_zus.WymogDraRca:
