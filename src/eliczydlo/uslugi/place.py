@@ -1341,6 +1341,7 @@ def dodaj_nieobecnosc_zus_rsa(
     data_porodu_tekst: str | None = None,
     przypadek_art_31: str | None = None,
     pobiera_zasilek_dla_bezrobotnych: bool | None = None,
+    kwota_zasilku_bezrobotnego_tekst: str | None = None,
 ) -> int:
     """Zgłasza w ZUSRSA zasiłek ZUS: chorobowy 313, wypadkowy 314, macierzyński 311, 319, 327, opiekuńczy 312.
 
@@ -1359,8 +1360,10 @@ def dodaj_nieobecnosc_zus_rsa(
     z art. 30a (`wniosek_30a_data_tekst`) i przypadki art. 31 (`przypadek_art_31`, kod 329) odmawiają z nazwanym
     przepisem, zanim powstanie kwota. Podwyższenie do świadczenia rodzicielskiego (art. 31 ust. 3a-3c) wlicza się w kwotę zasiłku
 z kodem 311, 319 i 327. Gdy to podwyższenie wychodzi (kwota dodatnia, płatnik ponad 20 ubezpieczonych), pole
-    `pobiera_zasilek_dla_bezrobotnych` (art. 17c ust. 6 ustawy o świadczeniach rodzinnych) musi być podane jako „nie”;
-    „tak” i brak odpowiedzi odmawiają. Przy innych kodach pole jest puste.
+    `pobiera_zasilek_dla_bezrobotnych` (art. 17c ust. 6 ustawy o świadczeniach rodzinnych) musi być podane, gdy
+    podwyższenie wychodzi; przy „tak” wymagana jest kwota zasiłku dla bezrobotnych po zaliczce na PIT
+    (`kwota_zasilku_bezrobotnego_tekst`). Wtedy świadczenie z art. 31 ust. 3a to różnica z tej kwoty, a nie 1000,00 zł.
+    Brak kwoty przy „tak” odmawia. Przy innych kodach pola są puste.
     """
     umowa = kartoteka.pobierz_umowe(conn, umowa_id)
     if umowa is None:
@@ -1384,12 +1387,16 @@ z kodem 311, 319 i 327. Gdy to podwyższenie wychodzi (kwota dodatnia, płatnik 
             kod="place.nieobecnosci",
         )
     _sprawdz_przypadek_art_31(kod_swiadczenia, przypadek_art_31)
-    if pobiera_zasilek_dla_bezrobotnych is not None and kod_swiadczenia not in place_zasilki.KODY_ZASILKU_MACIERZYNSKIEGO:
+    kwota_bezrobotnego_wpisana = (kwota_zasilku_bezrobotnego_tekst or "").strip()
+    if (
+        pobiera_zasilek_dla_bezrobotnych is not None or kwota_bezrobotnego_wpisana
+    ) and kod_swiadczenia not in place_zasilki.KODY_ZASILKU_MACIERZYNSKIEGO:
         raise NieprawidloweDaneError(
             "Pytanie o zasiłek dla bezrobotnych (art. 17c ust. 6 ustawy o świadczeniach rodzinnych) dotyczy "
             "tylko zasiłku macierzyńskiego 311, 319 i 327.",
             kod="place.nieobecnosci",
         )
+    kwota_bezrobotnego = _kwota_zasilku_bezrobotnego(pobiera_zasilek_dla_bezrobotnych, kwota_bezrobotnego_wpisana)
     pierwszy, ostatni = kartoteka.granice_miesiaca(miesiac_naleznosci)
     okres_od = _data(okres_od_tekst, "Początek zasiłku")
     okres_do = _data(okres_do_tekst, "Koniec zasiłku")
@@ -1427,12 +1434,22 @@ z kodem 311, 319 i 327. Gdy to podwyższenie wychodzi (kwota dodatnia, płatnik 
             # Art. 31 ust. 3a i 3c: miesięczna kwota zasiłku poniżej świadczenia rodzicielskiego podwyższana do tej kwoty,
             # za część miesiąca proporcjonalnie. Kwota zasiłku, która idzie do DRA, zawiera podwyższenie (RSA: kod 311).
             swiadczenie = rejestr_regul.wartosc(rejestr_regul.SWIADCZENIE_RODZICIELSKIE_MIESIECZNE, okres_od)
+            if kwota_bezrobotnego is not None:
+                # Art. 17c ust. 6: przy zasiłku dla bezrobotnych świadczenie to różnica z tym zasiłkiem, a nie 1000,00 zł.
+                swiadczenie = place_zasilki.swiadczenie_przy_zasilku_bezrobotnym(swiadczenie, kwota_bezrobotnego)
             miesieczna = place_zasilki.kwota_zasilku(podstawa, place_zasilki.DNI_W_MIESIACU_ZASILKOWYM, stopa)
             podwyzszenie_art_31 = place_zasilki.podwyzszenie_do_swiadczenia_rodzicielskiego(
                 miesieczna, swiadczenie, liczba_dni
             )
-            if podwyzszenie_art_31 > 0:
-                _sprawdz_zasilek_dla_bezrobotnych(pobiera_zasilek_dla_bezrobotnych)
+            if podwyzszenie_art_31 > 0 and pobiera_zasilek_dla_bezrobotnych is None:
+                # Art. 31 ust. 3a: podwyższenie wymaga odpowiedzi o zasiłek dla bezrobotnych (art. 17c ust. 6). Bez
+                # odpowiedzi odmowa, nie zakładamy „nie”.
+                raise NieprawidloweDaneError(
+                    "Podwyższenie zasiłku macierzyńskiego do świadczenia rodzicielskiego (art. 31 ust. 3a) wymaga "
+                    "odpowiedzi, czy matka pobiera zasiłek dla bezrobotnych w okresie z art. 225 ust. 1 ustawy o rynku pracy, "
+                    "w ciągu 30 dni po jego końcu albo w przedłużeniu (art. 17c ust. 6). Bez odpowiedzi program odmawia.",
+                    kod="place.nieobecnosci",
+                )
             kwota = kwota + podwyzszenie_art_31
     wynagrodzenie_od_zasilku = False
     if platnik_wyplaca and kod_swiadczenia in place_zasilki.KODY_Z_UBEZPIECZENIA_CHOROBOWEGO:
@@ -1478,6 +1495,7 @@ z kodem 311, 319 i 327. Gdy to podwyższenie wychodzi (kwota dodatnia, płatnik 
             wniosek_30a_data=wniosek_30a,
             data_porodu=porod,
             pobiera_zasilek_dla_bezrobotnych=pobiera_zasilek_dla_bezrobotnych,
+            kwota_zasilku_bezrobotnego=kwota_bezrobotnego,
         )
         dziennik.zapisz(
             conn,
@@ -1502,6 +1520,7 @@ z kodem 311, 319 i 327. Gdy to podwyższenie wychodzi (kwota dodatnia, płatnik 
                 "wniosek_30a_data": None if wniosek_30a is None else wniosek_30a.isoformat(),
                 "data_porodu": None if porod is None else porod.isoformat(),
                 "pobiera_zasilek_dla_bezrobotnych": pobiera_zasilek_dla_bezrobotnych,
+                "kwota_zasilku_bezrobotnego": None if kwota_bezrobotnego is None else str(kwota_bezrobotnego),
                 "podwyzszenie_art_31_3a": None if podwyzszenie_art_31 is None else str(podwyzszenie_art_31),
             },
         )
@@ -1602,26 +1621,27 @@ def _sprawdz_przypadek_art_31(kod_swiadczenia: str, przypadek: str | None) -> No
     )
 
 
-def _sprawdz_zasilek_dla_bezrobotnych(pobiera: bool | None) -> None:
-    """Art. 17c ust. 6 ustawy o świadczeniach rodzinnych (t.j. Dz.U. 2026 poz. 1240): kobieta pobierająca zasiłek dla
-    bezrobotnych w okresie z art. 225 ust. 1 ustawy o rynku pracy, w ciągu 30 dni po jego końcu albo w przedłużeniu z art.
-    225 ust. 2, dostaje świadczenie rodzicielskie tylko w wysokości różnicy z tym zasiłkiem pomniejszonym o zaliczkę PIT.
-    Podwyższenie zasiłku (art. 31 ust. 3a ustawy zasiłkowej) bierze kwotę z tego świadczenia, więc przy „tak”
-    program nie zna kwoty różnicy i odmawia, a bez odpowiedzi nie zakłada „nie”."""
-    if pobiera is None:
-        raise NieprawidloweDaneError(
-            "Podwyższenie zasiłku macierzyńskiego do świadczenia rodzicielskiego (art. 31 ust. 3a) wymaga odpowiedzi, "
-            "czy matka pobiera zasiłek dla bezrobotnych w okresie z art. 225 ust. 1 ustawy o rynku pracy, w ciągu 30 dni "
-            "po jego końcu albo w przedłużeniu (art. 17c ust. 6). Bez odpowiedzi program odmawia.",
-            kod="place.nieobecnosci",
-        )
-    if pobiera:
+def _kwota_zasilku_bezrobotnego(pobiera: bool | None, wpisana: str) -> Decimal | None:
+    """Art. 17c ust. 6 ustawy o świadczeniach rodzinnych (t.j. Dz.U. 2026 poz. 1240): kwota zasiłku dla bezrobotnych
+    po zaliczce na PIT, potrzebna tylko przy odpowiedzi „tak”. Przy „tak” brak kwoty odmawia, bo program nie zgaduje
+    wysokości zasiłku. Kwota przy „nie” albo bez odpowiedzi jest błędem wołającego: nie ma czego liczyć."""
+    if pobiera is not True:
+        if wpisana:
+            raise NieprawidloweDaneError(
+                "Kwota zasiłku dla bezrobotnych (art. 17c ust. 6 ustawy o świadczeniach rodzinnych) podawana jest "
+                "tylko przy odpowiedzi „tak”.",
+                kod="place.nieobecnosci",
+            )
+        return None
+    if not wpisana:
         raise NieprawidloweDaneError(
             "Matka pobiera zasiłek dla bezrobotnych (art. 17c ust. 6 ustawy o świadczeniach rodzinnych): świadczenie "
-            "rodzicielskie przysługuje w wysokości różnicy z tym zasiłkiem pomniejszonym o zaliczkę PIT. Program nie zna "
-            "kwoty zasiłku dla bezrobotnych, więc nie wylicza podwyższenia i zasiłek nie zostaje zapisany.",
+            "rodzicielskie przysługuje w wysokości różnicy z tym zasiłkiem pomniejszonym o zaliczkę na PIT. "
+            "Program nie zna tej kwoty, więc bez kwoty zasiłku dla bezrobotnych po zaliczce odmawia i zasiłek nie zostaje "
+            "zapisany.",
             kod="place.nieobecnosci",
         )
+    return place_zasilki.zasilek_bezrobotny_po_zaliczce(parsuj_kwote(wpisana))
 
 
 def _sprawdz_wniosek_30a(

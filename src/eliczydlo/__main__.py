@@ -9855,6 +9855,7 @@ def _polecenie_place_zasilek_zus(args: argparse.Namespace) -> int:
             pobiera_zasilek_dla_bezrobotnych=None
             if args.pobiera_zasilek_bezrobotnych is None
             else args.pobiera_zasilek_bezrobotnych == "tak",
+            kwota_zasilku_bezrobotnego_tekst=args.kwota_zasilku_bezrobotnego,
         )
     except NieprawidloweDaneError as e:
         print(f"ODMOWA: {e}")
@@ -14139,6 +14140,14 @@ def _uruchom(argv: list[str] | None = None) -> int:
         help=(
             "tylko 311, 319, 327 przy podwyższeniu (art. 31 ust. 3a): czy matka pobiera zasiłek dla bezrobotnych "
             "(art. 17c ust. 6); tak i brak odpowiedzi odmawiają"
+        ),
+    )
+    place_zasilek_dodaj.add_argument(
+        "--kwota-zasilku-bezrobotnego",
+        metavar="KWOTA",
+        help=(
+            "tylko z `--pobiera-zasilek-bezrobotnych tak`: kwota zasiłku dla bezrobotnych pomniejszona o zaliczkę "
+            "na PIT (art. 17c ust. 6); program liczy z niej różnic do świadczenia rodzicielskiego, bez kwoty odmawia"
         ),
     )
     place_zasilek_usun = place_zasilek_sub.add_parser(

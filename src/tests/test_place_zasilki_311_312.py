@@ -14,7 +14,6 @@ from __future__ import annotations
 
 import shutil
 import sqlite3
-from dataclasses import replace
 from datetime import date
 from decimal import Decimal
 
@@ -547,44 +546,39 @@ def test_zasilek_macierzynski_ponad_1000_zl_bez_podwyzszenia_w_dzienniku(tmp_pat
     assert _dziennik_zasilku(conn)["podwyzszenie_art_31_3a"] == "0.00"
 
 
-def _swiadczenie_rodzicielskie_testowe(monkeypatch: pytest.MonkeyPatch, kwota: str) -> None:
-    # Przy pełnym wymiarze podstawa to co najmniej 4147,04 zł (art. 45 ust. 1), więc przy kwocie 1000,00 zł podwyższenia
-    # nie ma nigdy (70 % to 2902,93 zł). Żeby sprawdzić odpowiedź o zasiłku dla bezrobotnych, kwota w rejestrze idzie
-    # do 5000,00 zł. To kwota testowa, nie przepis: liczba 5000,00 nie jest wartością art. 17c ust. 5.
-    nowe = tuple(
-        replace(regula, wartosc=D(kwota)) if regula.klucz == rejestr_regul.SWIADCZENIE_RODZICIELSKIE_MIESIECZNE else regula
-        for regula in rejestr_regul.REGULY
-    )
-    monkeypatch.setattr(rejestr_regul, "REGULY", nowe)
+def test_art_17c_ust_6_roznica_liczona_z_wpisanej_kwoty():
+    # Art. 17c ust. 6 ustawy o świadczeniach rodzinnych: świadczenie w wysokości różnicy między 1000,00 zł (ust. 5)
+    # a kwotą zasiłku dla bezrobotnych pomniejszoną o zaliczkę na PIT. Ręcznie: 1000,00 − 350,00 = 650,00.
+    # Zasiłek równy albo wyższy od 1000,00 daje zero, zasiłek zerowy daje całe 1000,00.
+    assert z.swiadczenie_przy_zasilku_bezrobotnym(D("1000.00"), D("350.00")) == D("650.00")
+    assert z.swiadczenie_przy_zasilku_bezrobotnym(D("1000.00"), D("1000.00")) == D("0.00")
+    assert z.swiadczenie_przy_zasilku_bezrobotnym(D("1000.00"), D("1200.00")) == D("0.00")
+    assert z.swiadczenie_przy_zasilku_bezrobotnym(D("1000.00"), D("0")) == D("1000.00")
+    # 1000,00 − 349,996 = 650,004, zaokrąglone do grosza: 650,00.
+    assert z.swiadczenie_przy_zasilku_bezrobotnym(D("1000.00"), D("349.996")) == D("650.00")
 
 
-def test_podwyzszenie_bez_odpowiedzi_o_zasilku_dla_bezrobotnych_odmawia(
-    tmp_path, conn, kontekst, monkeypatch
-):
-    # Podstawa 4314,50 (311 standard), świadczenie 5000,00: podwyższenie 5000,00 − 4314,50 = 685,50 za 30 dni.
-    # Bez odpowiedzi art. 17c ust. 6 odmowa przed zapisem: zero wierszy w ZUSRSA.
-    _swiadczenie_rodzicielskie_testowe(monkeypatch, "5000.00")
+def test_art_17c_ust_6_kwota_wpisu_zaokraglona_i_ujemna_odmawia():
+    # 349,996 zaokrąglone do grosza w górę od połówki to 350,00. Kwota ujemna to błąd wpisu.
+    assert z.zasilek_bezrobotny_po_zaliczce(D("349.996")) == D("350.00")
+    with pytest.raises(NieprawidloweDaneError, match="nie może być ujemna"):
+        z.zasilek_bezrobotny_po_zaliczce(D("-1.00"))
+
+
+def test_art_17c_ust_6_podwyzszenie_z_roznicy_liczone_recznie():
+    # Zasiłek macierzyński 300,00 zł miesięcznie to dana wejściowa testu, nie stawka. Świadczenie 650,00 (jak
+    # wyżej): brak 350,00 za pełny miesiąc, za 15 dni 350 × 15 / 30 = 175,00 (art. 31 ust. 3a i 3c).
+    swiadczenie = z.swiadczenie_przy_zasilku_bezrobotnym(D("1000.00"), D("350.00"))
+    assert z.podwyzszenie_do_swiadczenia_rodzicielskiego(D("300.00"), swiadczenie, 30) == D("350.00")
+    assert z.podwyzszenie_do_swiadczenia_rodzicielskiego(D("300.00"), swiadczenie, 15) == D("175.00")
+
+
+def test_przy_tak_bez_kwoty_zasilku_bezrobotnego_odmawia_bez_wiersza(tmp_path, conn, kontekst):
+    # Art. 17c ust. 6: „tak” bez kwoty zasiłku po zaliczce to odmowa, nie zgadywanie. Odmowa idzie przed podwyższeniem,
+    # więc działa także tam, gdzie podwyższenia nie ma (podstawa pełnego wymiaru daje 311 ponad 1000,00 zł).
     cfg = _cfg(tmp_path)
     umowy = _platnik_21_osob_z_dwunastoma_listami(cfg, conn, kontekst)
-    with pytest.raises(NieprawidloweDaneError, match="wymaga odpowiedzi") as wyjatek:
-        uslugi_place.dodaj_nieobecnosc_zus_rsa(
-            cfg,
-            conn,
-            kontekst=kontekst,
-            **_zasilek(umowy[0], kod_swiadczenia="311", okres_od_tekst="2026-11-01", okres_do_tekst="2026-11-30",
-                       wariant_wniosku="standard"),
-        )
-    assert wyjatek.value.kod == "place.nieobecnosci"
-    assert conn.execute("SELECT COUNT(*) FROM nieobecnosc_zus_rsa").fetchone() == (0,)
-
-
-def test_podwyzszenie_przy_tak_odmawia_bo_program_nie_zna_roznicy(tmp_path, conn, kontekst, monkeypatch):
-    # Art. 17c ust. 6: przy zasiłku dla bezrobotnych świadczenie to różnica z tym zasiłkiem minus zaliczka PIT.
-    # Kwoty tego zasiłku program nie ma, więc „tak” odmawia i zasiłek nie zostaje zapisany.
-    _swiadczenie_rodzicielskie_testowe(monkeypatch, "5000.00")
-    cfg = _cfg(tmp_path)
-    umowy = _platnik_21_osob_z_dwunastoma_listami(cfg, conn, kontekst)
-    with pytest.raises(NieprawidloweDaneError, match="zasiłek dla bezrobotnych") as wyjatek:
+    with pytest.raises(NieprawidloweDaneError, match="art. 17c ust. 6") as wyjatek:
         uslugi_place.dodaj_nieobecnosc_zus_rsa(
             cfg,
             conn,
@@ -592,14 +586,52 @@ def test_podwyzszenie_przy_tak_odmawia_bo_program_nie_zna_roznicy(tmp_path, conn
             **_zasilek(umowy[0], kod_swiadczenia="311", okres_od_tekst="2026-11-01", okres_do_tekst="2026-11-30",
                        wariant_wniosku="standard", pobiera_zasilek_dla_bezrobotnych=True),
         )
-    assert "art. 17c ust. 6" in str(wyjatek.value)
+    assert wyjatek.value.kod == "place.nieobecnosci"
+    assert "bez kwoty" in str(wyjatek.value)
     assert conn.execute("SELECT COUNT(*) FROM nieobecnosc_zus_rsa").fetchone() == (0,)
 
 
-def test_podwyzszenie_przy_nie_liczy_i_zapisuje_odpowiedz(tmp_path, conn, kontekst, monkeypatch):
-    # Przy „nie” ustawa zasiłkowa art. 31 ust. 3a działa jak napisana: 4314,50 + 685,50 = 5000,00 za 30 dni.
-    # Odpowiedź wraca w wierszu i w dzienniku; kolumna przyjmuje tylko 0 albo 1 (migracja 0102).
-    _swiadczenie_rodzicielskie_testowe(monkeypatch, "5000.00")
+@pytest.mark.parametrize("pobiera", [None, False])
+def test_kwota_zasilku_bezrobotnego_bez_odpowiedzi_tak_odmawia(tmp_path, conn, kontekst, pobiera):
+    # Kwota podana przy „nie” albo bez odpowiedzi nie ma czego liczyć: odmowa przed zapisem.
+    cfg = _cfg(tmp_path)
+    umowy = _platnik_21_osob_z_dwunastoma_listami(cfg, conn, kontekst)
+    with pytest.raises(NieprawidloweDaneError, match="tylko przy odpowiedzi „tak”"):
+        uslugi_place.dodaj_nieobecnosc_zus_rsa(
+            cfg,
+            conn,
+            kontekst=kontekst,
+            **_zasilek(umowy[0], kod_swiadczenia="311", okres_od_tekst="2026-11-01", okres_do_tekst="2026-11-30",
+                       wariant_wniosku="standard", pobiera_zasilek_dla_bezrobotnych=pobiera,
+                       kwota_zasilku_bezrobotnego_tekst="350,00"),
+        )
+    assert conn.execute("SELECT COUNT(*) FROM nieobecnosc_zus_rsa").fetchone() == (0,)
+
+
+def test_przy_tak_z_kwota_zapisuje_kwote_i_odpowiedz(tmp_path, conn, kontekst):
+    # Podstawa 4314,50 (311 standard), 30 dni: kwota 4314,50. Różnica 1000,00 − 350,00 = 650,00 nie przekracza 4314,50,
+    # więc podwyższenie wychodzi zero (art. 31 ust. 3a) i zasiłek zostaje 4314,50. Test sprawdza zapis, nie kwotę podwyższenia:
+    # ta przy podstawie pełnego wymiaru nie wychodzi dodatnia, co pokazuje test wyżej.
+    cfg = _cfg(tmp_path)
+    umowy = _platnik_21_osob_z_dwunastoma_listami(cfg, conn, kontekst)
+    uslugi_place.dodaj_nieobecnosc_zus_rsa(
+        cfg,
+        conn,
+        kontekst=kontekst,
+        **_zasilek(umowy[0], kod_swiadczenia="311", okres_od_tekst="2026-11-01", okres_do_tekst="2026-11-30",
+                   wariant_wniosku="standard", pobiera_zasilek_dla_bezrobotnych=True,
+                   kwota_zasilku_bezrobotnego_tekst="350,00"),
+    )
+    assert conn.execute(
+        "SELECT liczba_dni, kwota, pobiera_zasilek_dla_bezrobotnych, kwota_zasilku_bezrobotnego FROM nieobecnosc_zus_rsa"
+    ).fetchone() == (30, "4314.50", 1, "350.00")
+    assert _dziennik_zasilku(conn)["podwyzszenie_art_31_3a"] == "0.00"
+    assert _dziennik_zasilku(conn)["kwota_zasilku_bezrobotnego"] == "350.00"
+
+
+def test_przy_nie_zapisuje_odpowiedz_bez_kwoty(tmp_path, conn, kontekst):
+    # Przy „nie” kwota zasiłku dla bezrobotnych zostaje pusta. Kolumna odpowiedzi przyjmuje tylko 0 albo 1 (migracja 0102),
+    # a kwota tylko przy „tak” (migracja 0103).
     cfg = _cfg(tmp_path)
     umowy = _platnik_21_osob_z_dwunastoma_listami(cfg, conn, kontekst)
     uslugi_place.dodaj_nieobecnosc_zus_rsa(
@@ -610,12 +642,14 @@ def test_podwyzszenie_przy_nie_liczy_i_zapisuje_odpowiedz(tmp_path, conn, kontek
                    wariant_wniosku="standard", pobiera_zasilek_dla_bezrobotnych=False),
     )
     assert conn.execute(
-        "SELECT liczba_dni, kwota, pobiera_zasilek_dla_bezrobotnych FROM nieobecnosc_zus_rsa"
-    ).fetchone() == (30, "5000.00", 0)
-    assert _dziennik_zasilku(conn)["podwyzszenie_art_31_3a"] == "685.50"
+        "SELECT liczba_dni, kwota, pobiera_zasilek_dla_bezrobotnych, kwota_zasilku_bezrobotnego FROM nieobecnosc_zus_rsa"
+    ).fetchone() == (30, "4314.50", 0, None)
+    assert _dziennik_zasilku(conn)["podwyzszenie_art_31_3a"] == "0.00"
     assert _dziennik_zasilku(conn)["pobiera_zasilek_dla_bezrobotnych"] is False
     with pytest.raises(sqlite3.IntegrityError):
         conn.execute("UPDATE nieobecnosc_zus_rsa SET pobiera_zasilek_dla_bezrobotnych = 2")
+    with pytest.raises(sqlite3.IntegrityError):
+        conn.execute("UPDATE nieobecnosc_zus_rsa SET kwota_zasilku_bezrobotnego = '350.00'")
 
 
 def test_pytanie_o_zasilek_dla_bezrobotnych_tylko_przy_macierzynskim(tmp_path, conn, kontekst):
