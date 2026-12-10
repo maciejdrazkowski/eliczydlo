@@ -303,6 +303,8 @@ def test_zasilek_zus_z_strony_i_z_cli_to_ten_sam_wiersz_i_ta_sama_odmowa(
         "wariant_wniosku": None,
         "dziecko_do_2_lat": None,
         "wniosek_30a_data": None,
+        "data_porodu": None,
+        "podwyzszenie_art_31_3a": None,
     }
 
     # Ta sama odmowa: zasiłek wychodzący poza listopad. CLI i strona mówią to samo i nic nie zapisują.

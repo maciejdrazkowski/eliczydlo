@@ -12,14 +12,17 @@ IX.02 = 44054,01 − V.05. V.02 = 0,1 % kwoty zasiłku, zaokrąglenie do grosza 
 
 from __future__ import annotations
 
+import shutil
 import sqlite3
+from datetime import date
 from decimal import Decimal
 
 import pytest
 from lxml import etree
 
-from eliczydlo.bledy import NieprawidloweDaneError
+from eliczydlo.bledy import NieprawidloweDaneError, PodatkiError
 from eliczydlo.core import db
+from eliczydlo.podatki import rejestr_regul
 from eliczydlo.place import zasilki as z
 from eliczydlo.uslugi import place as uslugi_place
 from eliczydlo.uslugi import zus as uslugi_zus
@@ -113,9 +116,9 @@ def test_limit_opieki_grupa_a_60_dni_granica():
 
 
 def test_limit_opieki_grupa_b_30_dni_granica():
-    z.sprawdz_limit_opieki({"dziecko_niepelnosprawne": 30})
+    z.sprawdz_limit_opieki({"dziecko_niepelnosprawne_2b": 30})
     with pytest.raises(NieprawidloweDaneError, match="grupy B"):
-        z.sprawdz_limit_opieki({"dziecko_niepelnosprawne": 31})
+        z.sprawdz_limit_opieki({"dziecko_niepelnosprawne_2b": 31})
 
 
 def test_limit_opieki_grupa_c_14_dni_granica():
@@ -133,9 +136,9 @@ def test_limit_opieki_lacznie_60_gdy_jest_grupa_a():
 
 def test_limit_opieki_bez_grupy_a_30_dni_lacznie():
     # 20 dni B + 10 dni C = 30 wolno; 20 + 11 = 31 nie (art. 33 ust. 2, zdanie drugie).
-    z.sprawdz_limit_opieki({"dziecko_niepelnosprawne": 20, "inny_czlonek": 10})
+    z.sprawdz_limit_opieki({"dziecko_niepelnosprawne_2a": 20, "inny_czlonek": 10})
     with pytest.raises(NieprawidloweDaneError, match="łączny limit"):
-        z.sprawdz_limit_opieki({"dziecko_niepelnosprawne": 20, "inny_czlonek": 11})
+        z.sprawdz_limit_opieki({"dziecko_niepelnosprawne_2a": 20, "inny_czlonek": 11})
 
 
 # --- usługa: przyjęcie danych, odmowy bez wiersza, zapis --------------------------------------------
@@ -251,8 +254,10 @@ def test_312_chore_dziecko_do_2_lat_przy_innych_czlonkach_przechodzi_wyjatek_z_a
         ("chore_dziecko_do_14", True, False, "Art. 34"),
         # Zdanie drugie dotyczy tylko chorego dziecka; pkt 1 (zamknięcie placówki) go nie ma.
         ("dziecko_do_8", True, True, "Art. 34"),
-        # Pkt 2a-2b nie są rozdzielone w programie, a pkt 2b nie mówi o chorobie: bez wyjątku.
-        ("dziecko_niepelnosprawne", True, True, "Art. 34"),
+        # Pkt 2b nie mówi o chorobie, więc wyjątek z art. 34 go nie obejmuje, nawet przy wieku do 2 lat.
+        ("dziecko_niepelnosprawne_2b", True, True, "Art. 34"),
+        # Pkt 2a to chore dziecko z orzeczeniem: wyjątek jest, ale tylko przy wieku do 2 lat.
+        ("dziecko_niepelnosprawne_2a", True, False, "Art. 34"),
         # Pole wieku przy braku innych członków nie dotyczy i nie przechodzi.
         ("chore_dziecko_do_14", False, True, "tylko opieki nad chorym dzieckiem"),
     ],
@@ -279,11 +284,11 @@ def test_312_pole_wieku_dziecka_odmawia_bez_wiersza_poza_wyjatkiem(
 
 
 def test_311_art_30a_bez_daty_wniosku_odmawia_bez_wiersza(tmp_path, conn, kontekst):
-    # Art. 30a ust. 1: wniosek składa się niepóźniej niż 21 dni po porodzie. Program nie zna daty porodu,
-    # więc bez oświadczenia (daty złożenia) wariant 81,5 % (art. 31 ust. 3) nie wchodzi.
+    # Art. 30a ust. 1: wniosek składa się niepóźniej niż 21 dni po porodzie; bez daty porodu termin się nie liczy,
+    # więc wariant 81,5 % (art. 31 ust. 3) bez daty porodu nie wchodzi.
     cfg = _cfg(tmp_path)
     jan = _opiekun(cfg, conn, kontekst)
-    with pytest.raises(NieprawidloweDaneError, match="wniosek z art. 30a złożony w terminie"):
+    with pytest.raises(NieprawidloweDaneError, match="wymaga daty porodu"):
         uslugi_place.dodaj_nieobecnosc_zus_rsa(
             cfg, conn, kontekst=kontekst, **_zasilek(jan, kod_swiadczenia="311", wariant_wniosku="art_30a")
         )
@@ -304,18 +309,51 @@ def test_311_art_30a_z_data_wniosku_zapisuje_date(tmp_path, conn, kontekst):
             kod_swiadczenia="311",
             wariant_wniosku="art_30a",
             wniosek_30a_data_tekst="2026-10-30",
+            data_porodu_tekst="2026-10-20",
         ),
     )
     assert conn.execute(
-        "SELECT wariant_wniosku, wniosek_30a_data FROM nieobecnosc_zus_rsa"
-    ).fetchone() == ("art_30a", "2026-10-30")
+        "SELECT wariant_wniosku, wniosek_30a_data, data_porodu FROM nieobecnosc_zus_rsa"
+    ).fetchone() == ("art_30a", "2026-10-30", "2026-10-20")
     assert _dziennik_zasilku(conn)["wniosek_30a_data"] == "2026-10-30"
+    assert _dziennik_zasilku(conn)["data_porodu"] == "2026-10-20"
+
+
+@pytest.mark.parametrize(
+    "wniosek, przechodzi",
+    [
+        # Art. 30a ust. 1: 21 dni po porodzie 20.10.2026 to 10.11.2026, ostatni dzień w terminie.
+        ("2026-11-10", True),
+        # 11.11.2026 to 22. dzień po porodzie: po terminie, odmowa bez wiersza.
+        ("2026-11-11", False),
+    ],
+)
+def test_311_art_30a_termin_wniosku_21_dni_po_porodzie(tmp_path, conn, kontekst, wniosek, przechodzi):
+    cfg = _cfg(tmp_path)
+    jan = _opiekun(cfg, conn, kontekst)
+    dane = _zasilek(
+        jan,
+        kod_swiadczenia="311",
+        wariant_wniosku="art_30a",
+        wniosek_30a_data_tekst=wniosek,
+        data_porodu_tekst="2026-10-20",
+    )
+    if not przechodzi:
+        with pytest.raises(NieprawidloweDaneError, match="po terminie"):
+            uslugi_place.dodaj_nieobecnosc_zus_rsa(cfg, conn, kontekst=kontekst, **dane)
+        assert _liczba_zasilkow(conn) == 0
+        return
+    uslugi_place.dodaj_nieobecnosc_zus_rsa(cfg, conn, kontekst=kontekst, **dane)
+    assert conn.execute("SELECT wniosek_30a_data, data_porodu FROM nieobecnosc_zus_rsa").fetchone() == (
+        wniosek,
+        "2026-10-20",
+    )
 
 
 def test_data_wniosku_30a_odmawia_przy_standardzie_i_przy_312(tmp_path, conn, kontekst):
     cfg = _cfg(tmp_path)
     jan = _opiekun(cfg, conn, kontekst)
-    with pytest.raises(NieprawidloweDaneError, match="dotyczy tylko wariantu art_30a"):
+    with pytest.raises(NieprawidloweDaneError, match="tylko wariantu art_30a"):
         uslugi_place.dodaj_nieobecnosc_zus_rsa(
             cfg,
             conn,
@@ -324,7 +362,7 @@ def test_data_wniosku_30a_odmawia_przy_standardzie_i_przy_312(tmp_path, conn, ko
                 jan, kod_swiadczenia="311", wariant_wniosku="standard", wniosek_30a_data_tekst="2026-10-30"
             ),
         )
-    with pytest.raises(NieprawidloweDaneError, match="dotyczy tylko wariantu art_30a"):
+    with pytest.raises(NieprawidloweDaneError, match="tylko wariantu art_30a"):
         uslugi_place.dodaj_nieobecnosc_zus_rsa(
             cfg,
             conn,
@@ -343,7 +381,6 @@ def test_data_wniosku_30a_odmawia_przy_standardzie_i_przy_312(tmp_path, conn, ko
 @pytest.mark.parametrize(
     "przypadek, fragment",
     [
-        ("3a", "ust. 3a-3c"),
         ("3f", "ust. 3f:"),
         ("3g", "ust. 3g:"),
         ("3h", "ust. 3h:"),
@@ -460,6 +497,76 @@ def test_check_migracji_0098_odrzuca_zly_kod_i_zly_rodzaj(tmp_path, conn, kontek
         )
 
 
+# --- podwyższenie art. 31 ust. 3a-3c, rejestr i migracja 0101 ----------------------------------------
+
+
+def test_podwyzszenie_do_swiadczenia_rodzicielskiego_liczone_recznie():
+    # Art. 17c ust. 5 ustawy o świadczeniach rodzinnych: 1000,00 zł miesięcznie. Miesiąc 800,00 to brak 200,00:
+    # pełny miesiąc daje 200,00, a 15 dni 200 × 15 / 30 = 100,00 (art. 31 ust. 3c).
+    assert z.podwyzszenie_do_swiadczenia_rodzicielskiego(D("800.00"), D("1000.00"), 30) == D("200.00")
+    assert z.podwyzszenie_do_swiadczenia_rodzicielskiego(D("800.00"), D("1000.00"), 15) == D("100.00")
+    # Brak 176,55 za 7 dni: 176,55 × 7 / 30 = 41,195, po zaokrągleniu w górę od połówki 41,20.
+    assert z.podwyzszenie_do_swiadczenia_rodzicielskiego(D("823.45"), D("1000.00"), 7) == D("41.20")
+    # Miesięczna kwota równa albo wyższa od świadczenia: podwyższenia nie ma.
+    assert z.podwyzszenie_do_swiadczenia_rodzicielskiego(D("1000.00"), D("1000.00"), 30) == D("0.00")
+    assert z.podwyzszenie_do_swiadczenia_rodzicielskiego(D("2902.93"), D("1000.00"), 30) == D("0.00")
+
+
+def test_swiadczenie_rodzicielskie_w_rejestrze_tylko_na_2026():
+    # Tekst jednolity Dz.U. 2026 poz. 1240, art. 17c ust. 5: 1000,00 zł. Na 2027 brak reguły: program odmawia.
+    klucz = rejestr_regul.SWIADCZENIE_RODZICIELSKIE_MIESIECZNE
+    assert rejestr_regul.wartosc(klucz, date(2026, 11, 1)) == D("1000.00")
+    with pytest.raises(PodatkiError):
+        rejestr_regul.wartosc(klucz, date(2027, 1, 1))
+
+
+def test_zasilek_macierzynski_ponad_1000_zl_bez_podwyzszenia_w_dzienniku(tmp_path, conn, kontekst):
+    # Podstawa pełnego wymiaru to co najmniej 4147,04 zł (art. 45 ust. 1), więc 311 wychodzi ponad 1000 zł:
+    # podwyższenie jest zerem, a kwota zasiłku bez zmian (4314,50 jak w teście płatnika).
+    cfg = _cfg(tmp_path)
+    umowy = _platnik_21_osob_z_dwunastoma_listami(cfg, conn, kontekst)
+    uslugi_place.dodaj_nieobecnosc_zus_rsa(
+        cfg,
+        conn,
+        kontekst=kontekst,
+        **_zasilek(
+            umowy[0],
+            kod_swiadczenia="311",
+            okres_od_tekst="2026-11-01",
+            okres_do_tekst="2026-11-30",
+            wariant_wniosku="standard",
+        ),
+    )
+    assert conn.execute("SELECT kwota FROM nieobecnosc_zus_rsa").fetchone() == ("4314.50",)
+    assert _dziennik_zasilku(conn)["podwyzszenie_art_31_3a"] == "0.00"
+
+
+def test_migracja_0101_przenosi_stary_rodzaj_na_2b_i_przyjmuje_nowe(tmp_path):
+    # Baza w stanie sprzed 0101: kopia katalogu migracji bez 0101. Wiersz ze starym rodzajem przechodzi na pkt 2b.
+    katalog = tmp_path / "migracje"
+    shutil.copytree(db.MIGRACJE_DIR, katalog, ignore=shutil.ignore_patterns("0101_*"))
+    polaczenie = db.polacz(tmp_path / "stara.db")
+    try:
+        db.migruj(polaczenie, katalog)
+        polaczenie.execute("PRAGMA foreign_keys = OFF")
+        polaczenie.execute(
+            "INSERT INTO nieobecnosc_zus_rsa (umowa_placowa_id, miesiac_naleznosci, kod_swiadczenia, "
+            "okres_od, okres_do, rodzaj_opieki) "
+            "VALUES (1, '2026-11', '312', '2026-11-02', '2026-11-04', 'dziecko_niepelnosprawne')"
+        )
+        db.migruj(polaczenie)
+        assert polaczenie.execute("SELECT rodzaj_opieki FROM nieobecnosc_zus_rsa").fetchone() == (
+            "dziecko_niepelnosprawne_2b",
+        )
+        polaczenie.execute("UPDATE nieobecnosc_zus_rsa SET rodzaj_opieki = 'dziecko_niepelnosprawne_2a'")
+        with pytest.raises(sqlite3.IntegrityError):
+            polaczenie.execute("UPDATE nieobecnosc_zus_rsa SET rodzaj_opieki = 'dziecko_niepelnosprawne'")
+        with pytest.raises(sqlite3.IntegrityError):
+            polaczenie.execute("UPDATE nieobecnosc_zus_rsa SET data_porodu = '2026-13-01'")
+    finally:
+        polaczenie.close()
+
+
 # --- płatnik powyżej 20: kwota, V.01, V.02, V.05, IX.02 i XSD ----------------------------------------
 
 
@@ -494,6 +601,7 @@ def test_platnik_powyzej_20_zasilek_macierzynski_v01_v02_ix02(
             okres_do_tekst="2026-11-30",
             wariant_wniosku=wariant,
             wniosek_30a_data_tekst="2026-10-30" if wariant == "art_30a" else None,
+            data_porodu_tekst="2026-10-20" if wariant == "art_30a" else None,
         ),
     )
     assert conn.execute("SELECT liczba_dni, kwota FROM nieobecnosc_zus_rsa").fetchone() == (30, kwota)

@@ -112,7 +112,8 @@
           <option value="">nie dotyczy</option>
           <option value="dziecko_do_8">dziecko do 8 lat (art. 32 ust. 1 pkt 1)</option>
           <option value="chore_dziecko_do_14">chore dziecko do 14 lat (pkt 2)</option>
-          <option value="dziecko_niepelnosprawne">dziecko z orzeczeniem o znacznym stopniu niepełnosprawności (pkt 2a-2b)</option>
+          <option value="dziecko_niepelnosprawne_2a">dziecko z orzeczeniem o znacznym stopniu niepełnosprawności, chore (pkt 2a)</option>
+          <option value="dziecko_niepelnosprawne_2b">dziecko z orzeczeniem o znacznym stopniu niepełnosprawności (pkt 2b)</option>
           <option value="inny_czlonek">inny członek rodziny (pkt 3)</option>
         </select>
       </div>
@@ -125,7 +126,7 @@
         </select>
       </div>
       <div class="pole">
-        <label for="zasilek-dziecko-platnika">Dziecko do 2 lat (312 przy innych członkach, art. 34; tylko chore dziecko do 14 lat)</label>
+        <label for="zasilek-dziecko-platnika">Dziecko do 2 lat (312 przy innych członkach, art. 34; tylko chore dziecko do 14 lat i pkt 2a)</label>
         <select id="zasilek-dziecko-platnika" name="dziecko_do_2_lat">
           <option value="">nie dotyczy</option>
           <option value="nie">nie</option>
@@ -135,6 +136,10 @@
       <div class="pole">
         <label for="zasilek-wniosek-30a-platnika">Wniosek z art. 30a złożony w terminie: data złożenia (wariant 81,5 %)</label>
         <input type="date" id="zasilek-wniosek-30a-platnika" name="wniosek_30a_data">
+      </div>
+      <div class="pole">
+        <label for="zasilek-porod-platnika">Data porodu (wariant 81,5 %: termin wniosku to 21 dni po porodzie, art. 30a ust. 1)</label>
+        <input type="date" id="zasilek-porod-platnika" name="data_porodu">
       </div>
       <div class="pole">
         <label for="zasilek-przypadek-platnika">Przypadek art. 31 (311, 319, 327; program go nie liczy)</label>
