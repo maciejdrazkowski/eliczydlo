@@ -196,6 +196,53 @@ def zasiej_koszt_kpir(conn, miesiac: str, kwota) -> None:
     conn.commit()
 
 
+def zasiej_ksiege_2025_z_nadplata(conn) -> None:
+    """Księga roku 2025 jednoosobowej działalności, na której liczy się roczne rozliczenie składki
+    zdrowotnej za rok składkowy 2025/2026 (`uslugi.podatki.rozliczenie_roczne_skladki`), bez atrapy.
+
+    Liniowy od 1.01.2025; przychód 5000,00 w każdym z dwunastu miesięcy, zero kosztów, remanenty zerowe,
+    wszystkie miesiące zamknięte. Ręcznie: dochód roczny 60000,00. Składki miesięczne, każda za miesiąc
+    poprzedni (art. 81 ust. 2c): 4,9 % × 5000,00 = 245,00 < minimum 314,96, więc 12 × 314,96 = 3779,52.
+    Składka roczna = max(4,9 % × 60000,00 = 2940,00; 9 % × (3499,50 × 11 miesięcy 2025 = 38494,50)
+    = 3464,505 → 3464,51) = 3464,51. Nadpłata 3779,52 − 3464,51 = 315,01."""
+    from eliczydlo.kpir import model as kpir_model
+    from eliczydlo.kpir import zamkniecie, zamkniecie_roku
+    from eliczydlo.podatki import profil as podatki_profil
+
+    podatki_profil.zapisz(
+        conn,
+        obowiazuje_od=date(2025, 1, 1),
+        obowiazuje_do=None,
+        forma_opodatkowania="liniowy",
+        status_vat="czynny",
+        czestotliwosc_jpk="miesieczna",
+        kod_urzedu_skarbowego="1435",
+        nazwa_urzedu="Urząd Skarbowy Warszawa-Śródmieście",
+        adres_urzedu="ul. Marszałkowska 100/102",
+    )
+    kpir_model.zapisz_remanent_poczatkowy(
+        conn, rok=2025, data_spisu=date(2025, 1, 1), wartosc=Decimal("0")
+    )
+    for m in range(1, 13):
+        miesiac = f"2025-{m:02d}"
+        kpir_model.zaksieguj_przychod(
+            conn,
+            rok=2025,
+            miesiac=miesiac,
+            data_zdarzenia=date(2025, m, 15),
+            kraj_kontrahenta="PL",
+            nip_kontrahenta="1111111111",
+            nazwa_kontrahenta="Kontrahent Testowy",
+            opis="Usługa programistyczna",
+            kwota_netto=Decimal("5000.00"),
+            nip_pracodawcow=[],
+        )
+        zamkniecie.zamknij_miesiac(conn, miesiac)
+    zamkniecie_roku.zapisz_remanent_koncowy(
+        conn, rok=2025, data_spisu=date(2025, 12, 31), wartosc=Decimal("0")
+    )
+
+
 def zasiej_zbieg_tytulow_w_pliku(sciezka_bazy) -> None:
     """`zasiej_zbieg_tytulow` dla testu CLI, który dostaje sam plik bazy:
     zakłada schemat, zapisuje okres i zamyka połączenie."""

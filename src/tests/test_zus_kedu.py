@@ -30,7 +30,8 @@ from eliczydlo.podatki import ubezpieczenie as podatki_ubezpieczenie
 from eliczydlo.uslugi import zlozenia as uslugi_zlozenia
 from eliczydlo.uslugi import zus as uslugi_zus
 from eliczydlo.zus import kedu
-from tests.conftest import XSD_DIR, kontekst_testowy, oznacz_podmiot
+from eliczydlo.zus.kedu import RocznaSkladkaWlasciciela
+from tests.conftest import XSD_DIR, kontekst_testowy, oznacz_podmiot, zasiej_ksiege_2025_z_nadplata
 from tests.test_pit36l_xml import _config
 
 FIXTURE = Path(__file__).parent / "fixtures" / "kedu" / "dra_2026-09_anonim.xml"
@@ -50,6 +51,7 @@ def _baza(
     data_urodzenia: str = "1944-05-14",
     zakres: tuple[str, ...] = ("zdrowotne",),
     podstawa_deklarowana: str | None = None,
+    od: date = date(2026, 7, 14),
 ):
     plik_config = _config(tmp_path)
     # Data urodzenia zgodna z PESEL-em testowym (DRA sprawdza zgodność).
@@ -60,6 +62,13 @@ def _baza(
             ),
             encoding="utf-8",
         )
+    # Start działalności = początek okresu właściciela; kwiecień roczny potrzebuje księgi od 2025 r.
+    plik_config.write_text(
+        plik_config.read_text(encoding="utf-8").replace(
+            "data_rozpoczecia = 2026-07-14", f"data_rozpoczecia = {od.isoformat()}"
+        ),
+        encoding="utf-8",
+    )
     cfg = core_config.wczytaj(sciezka_config=plik_config)
     conn = db.polacz(cfg.sciezka("baza_danych"))
     db.migruj(conn)
@@ -71,7 +80,7 @@ def _baza(
             conn,
             ubezpieczony_id=uid,
             kod_tytulu=kod_tytulu,
-            obowiazuje_od=date(2026, 7, 14),
+            obowiazuje_od=od,
             obowiazuje_do=None,
             podstawa_zdrowotnej="dochod",
             zakres_skladek=zakres,
@@ -227,13 +236,56 @@ def test_cli_kod_inny_niz_0510_odmowa_zdaniem_o_zakresie(tmp_path: Path, capsys)
     assert not _sciezka(cfg, "2026-09").exists()
 
 
-@pytest.mark.parametrize("okres", ["2026-04", "2027-04"])
-def test_kwiecien_odmowa_brak_wzoru(tmp_path: Path, okres: str):
-    _plik_config, cfg, conn = _baza(tmp_path)
-    with pytest.raises(NieprawidloweDaneError, match="XII"):
-        uslugi_zus.dra_kedu(cfg, conn, okres, dzis=DZIS)
+def test_kwiecien_jdg_bez_pracownikow_zwrot_w_bloku_xii_z_ksiegi_2025(tmp_path: Path):
+    # Ksiega 2025 z `zasiej_ksiege_2025_z_nadplata`: składka roczna 3464,51, suma miesięcznych 3779,52,
+    # nadpłata 315,01. Poradnik ZUS DRA (przypis 8): nadpłatę ZUS zalicza z urzędu na poczet składek, więc
+    # blok XII ją wykazuje (p20, p29), a IX.02 i VI.02 zostają 432,54 (składka za marzec z minimum).
+    _plik_config, cfg, conn = _baza(tmp_path, od=date(2025, 1, 1))
+    zasiej_ksiege_2025_z_nadplata(conn)
+    wynik = uslugi_zus.dra_kedu(cfg, conn, "2026-04", dzis=DZIS)
     conn.close()
-    assert not _sciezka(cfg, okres).parent.exists()
+
+    xml = etree.fromstring(wynik.xml)
+    assert _pole(xml, "/k:KEDU/k:ZUSDRA/k:XII/k:p1") == "2025"
+    assert _pole(xml, "/k:KEDU/k:ZUSDRA/k:XII/k:p14") == "60000.00"
+    assert _pole(xml, "/k:KEDU/k:ZUSDRA/k:XII/k:p16") == "60000.00"
+    assert _pole(xml, "/k:KEDU/k:ZUSDRA/k:XII/k:p17") == "3464.51"
+    assert _pole(xml, "/k:KEDU/k:ZUSDRA/k:XII/k:p18") == "3779.52"
+    assert _pole(xml, "/k:KEDU/k:ZUSDRA/k:XII/k:p20") == "315.01"
+    assert _pole(xml, "/k:KEDU/k:ZUSDRA/k:XII/k:p29") == "315.01"
+    assert xml.xpath("/k:KEDU/k:ZUSDRA/k:XII/k:p19", namespaces=NS) == []
+    assert xml.xpath("/k:KEDU/k:ZUSDRA/k:XII/k:p28", namespaces=NS) == []
+    assert _pole(xml, "/k:KEDU/k:ZUSDRA/k:VI/k:p2") == "432.54"
+    assert wynik.do_zaplaty == Decimal("432.54")
+    assert wynik.roczna is not None and wynik.roczna.zwrot == Decimal("315.01")
+
+
+def test_xii_doplata_wchodzi_do_vi_i_ix_a_wykazana_jest_w_xii():
+    # Dopłata 940,00 (składka roczna 2940,00 − suma miesięcznych 2000,00): VI.02 = 432,54 + 940,00 = 1372,54,
+    # IX.02 = VI.07 1372,54 (IV i VII puste). Poradnik ZUS DRA, blok XIII: „Wysokość dopłaty należy również
+    # wykazać w blokach VI i IX”. W XII p19 i p28 po 940,00.
+    roczna = RocznaSkladkaWlasciciela(
+        rok=2025,
+        dochod=Decimal("60000.00"),
+        podstawa=Decimal("60000.00"),
+        skladka_roczna=Decimal("2940.00"),
+        suma_miesiecznych=Decimal("2000.00"),
+        zbycie_wliczone=False,
+    )
+    xml = etree.fromstring(
+        kedu.buduj_xml(_dane_dra(okres="2026-04", roczna=roczna), katalog_xsd=XSD_DIR)
+    )
+    assert _pole(xml, "/k:KEDU/k:ZUSDRA/k:VI/k:p2") == "1372.54"
+    assert _pole(xml, "/k:KEDU/k:ZUSDRA/k:IX/k:p2") == "1372.54"
+    assert _pole(xml, "/k:KEDU/k:ZUSDRA/k:XII/k:p19") == "940.00"
+    assert _pole(xml, "/k:KEDU/k:ZUSDRA/k:XII/k:p28") == "940.00"
+    assert xml.xpath("/k:KEDU/k:ZUSDRA/k:XII/k:p20", namespaces=NS) == []
+
+
+def test_xii_bez_rozliczenia_w_kwietniu_odmowa():
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        kedu.buduj_xml(_dane_dra(okres="2026-04"), katalog_xsd=XSD_DIR)
+    assert blad.value.kod == "zus.dra_xii_brak_rozliczenia"
 
 
 def test_okres_przed_startem_dzialalnosci_odmowa(tmp_path: Path):

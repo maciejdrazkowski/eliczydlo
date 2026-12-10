@@ -45,7 +45,8 @@ Pola pomijane i dlaczego:
 * RCA III.F (roczne rozliczenie składki zdrowotnej) tylko u właściciela JDG z pracownikami
   w kwietniu: poradnik ZUS DRA, „w ZUS RCA (blok III.F), jeżeli opłacasz składki za inne osoby”.
   Dopłata z tego rozliczenia wchodzi do VI.02 i IX.02 (ten sam blok poradnika: „Wysokość dopłaty
-  należy również wykazać w blokach VI i IX”); zwrot odmawia, bo IX.01 nie jest obsługiwany;
+  należy również wykazać w blokach VI i IX”); zwrot idzie tylko do III.F p20 i p29 (przypis 8 poradnika:
+  nadpłatę zalicza ZUS z urzędu), VI i IX zostają bez zmian;
 * III.B p27 (obniżenie podstawy w pracowniczym programie emerytalnym) i p28
   (wpłata w ramach pracowniczego planu kapitałowego finansowana przez płatnika,
   EWD 2.27, Załącznik 1, s. 13). Kartoteka obsługuje tylko `nie_uczestniczy`
@@ -70,7 +71,15 @@ from lxml import etree
 
 from eliczydlo.bledy import NieprawidloweDaneError
 from eliczydlo.core.xsd import WalidatorXSD
-from eliczydlo.zus.kedu import PLIK_XSD, PRZESTRZEN_NAZW, TERMIN_PRZESYLANIA, WERSJA_SCHEMATU, _kwota
+from eliczydlo.zus.kedu import (
+    PLIK_XSD,
+    PRZESTRZEN_NAZW,
+    TERMIN_PRZESYLANIA,
+    WERSJA_SCHEMATU,
+    RocznaSkladkaWlasciciela,
+    _kwota,
+    zapisz_blok_rocznego,
+)
 
 _ZERO = Decimal("0.00")
 _OKRES = re.compile(r"\d{4}-(0[1-9]|1[0-2])")
@@ -78,36 +87,6 @@ _OKRES = re.compile(r"\d{4}-(0[1-9]|1[0-2])")
 #: w postaci trzech cyfr, jak we wzorcowym DRA_RCA.xml ZUS). Zleceniobiorca i
 #: członek zarządu nie mają wymiaru czasu pracy, więc bloku nie wypełnia się.
 _WYMIAR_PELNY = ("001", "001")
-
-
-@dataclass(frozen=True)
-class RocznaSkladkaWlasciciela:
-    """Blok ZUSRCA III.F: roczne rozliczenie składki zdrowotnej właściciela JDG za rok składkowy
-    zaczęty w roku `rok`. Kwoty gotowe z usługi rozliczeń (liniowy); moduł ich nie liczy poza
-    różnicą do dopłaty i zwrotu."""
-
-    #: III.F p1: rok, za który jest rozliczenie.
-    rok: int
-    #: III.F p14: dochód z działalności za rok (bez zbycia, jeśli nie wliczone).
-    dochod: Decimal
-    #: III.F p16: roczna podstawa wymiaru: dochód, nie niższy niż minimalna roczna podstawa.
-    podstawa: Decimal
-    #: III.F p17: roczna składka.
-    skladka_roczna: Decimal
-    #: III.F p18: suma miesięcznych należnych składek za rok składkowy.
-    suma_miesiecznych: Decimal
-    #: III.F p15: właściciel świadomie doliczył zbycie do podstawy (art. 81 ust. 2ze u.ś.o.z.).
-    zbycie_wliczone: bool
-
-    @property
-    def doplata(self) -> Decimal:
-        """III.F p19 (p28): składka roczna wyższa od sumy miesięcznych."""
-        return max(self.skladka_roczna - self.suma_miesiecznych, _ZERO)
-
-    @property
-    def zwrot(self) -> Decimal:
-        """III.F p20: nadpłata do zwrotu. Program jej nie obsługuje (IX.01), więc generator odmawia."""
-        return max(self.suma_miesiecznych - self.skladka_roczna, _ZERO)
 
 
 @dataclass(frozen=True)
@@ -322,14 +301,6 @@ def buduj_xml(dane: DaneDraRca, *, katalog_xsd: Path) -> bytes:
     zwróceniem (reguła twarda 8). Deterministyczny: te same dane dają te same bajty."""
     if not _OKRES.fullmatch(dane.okres):
         raise NieprawidloweDaneError(f"Okres {dane.okres!r} nie ma postaci RRRR-MM.", kod="zus.dra_rca_kedu")
-    for osoba in dane.osoby:
-        if osoba.roczna is not None and osoba.roczna.zwrot > 0:
-            raise NieprawidloweDaneError(
-                f"Roczne rozliczenie składki za {osoba.roczna.rok} wychodzi do zwrotu "
-                f"({osoba.roczna.zwrot} zł): zwrot z ZUS (IX.01, III.F p20) nie jest obsługiwany. "
-                "Plik nie powstał.",
-                kod="zus.dra_rca_roczne_zwrot",
-            )
     if not dane.osoby and not dane.nieobecnosci:
         raise NieprawidloweDaneError(
             f"Brak osób zgłaszanych w DRA za {dane.okres}: ani RCA, ani RSA nie ma czego nieść.",
@@ -518,20 +489,7 @@ def buduj_xml(dane: DaneDraRca, *, katalog_xsd: Path) -> bytes:
             el(zdrowotna_osoby, "p4", _kwota("III.C p4", osoba.zdrowotna))
 
             if osoba.roczna is not None:
-                # III.F w kolejności pól XSD (t_RRSR): p13 przed p14, p19 i p28 na końcu.
-                roczna = osoba.roczna
-                blok_f = el(blok, "F")
-                el(blok_f, "p1", str(roczna.rok))
-                el(blok_f, "p13", "true")
-                el(blok_f, "p14", _kwota("III.F p14", roczna.dochod))
-                if roczna.zbycie_wliczone:
-                    el(blok_f, "p15", "true")
-                el(blok_f, "p16", _kwota("III.F p16", roczna.podstawa))
-                el(blok_f, "p17", _kwota("III.F p17", roczna.skladka_roczna))
-                el(blok_f, "p18", _kwota("III.F p18", roczna.suma_miesiecznych))
-                if roczna.doplata > 0:
-                    el(blok_f, "p19", _kwota("III.F p19", roczna.doplata))
-                    el(blok_f, "p28", _kwota("III.F p28", roczna.doplata))
+                zapisz_blok_rocznego(el(blok, "F"), osoba.roczna, oznaczenie="III.F")
 
         blok_rca_iv = el(rca, "IV")
         el(blok_rca_iv, "p1", dane.data_wypelnienia.isoformat())

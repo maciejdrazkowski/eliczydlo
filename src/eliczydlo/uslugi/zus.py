@@ -69,6 +69,8 @@ class PlikDraKedu:
     do_zaplaty: Decimal = Decimal("0.00")
     #: Sześć cyfr bez spacji (np. '051000'), z okresu ubezpieczenia płatnika.
     kod_tytulu: str = ""
+    #: Roczne rozliczenie składki zdrowotnej (blok XII), tylko w kwietniu; None poza kwietniem.
+    roczna: kedu.RocznaSkladkaWlasciciela | None = None
 
 
 def sciezka_pliku(cfg: Konfiguracja, okres: str) -> Path:
@@ -142,8 +144,7 @@ def dra_kedu(
     bez wpisu w configu domena projektu (`eliczydlo.pl`) — ograniczenia
     pola i wartość domyślną opisuje `core.config.zus_producent_programu`.
 
-    Odmawia bez zapisu pliku: format okresu i kwiecień
-    (`zus.brak_wzoru_kedu`), okres przed startem działalności
+    Odmawia bez zapisu pliku: format okresu, okres przed startem działalności
     (`KonfiguracjaError`), brak reguł na okres
     (`podatki.brak_reguly` z nazwą reguły), brak danych płatnika
     (`zus.dra_kedu`, `KonfiguracjaError`, `podatki.brak_okresu_ubezpieczenia`),
@@ -182,7 +183,6 @@ def dra_kedu(
                 "`zus dra-rca-kedu`; ta deklaracja za ten miesiąc nie powstanie.",
                 kod="zus.dra_kedu_osoby",
             )
-        kedu.sprawdz_okres_dra_xii(okres)
         return _dra_kedu_zapisz(cfg, conn, okres, dzis, sciezka)
     except BaseException as e:
         _oznacz_nieaktualny(e, conn, okres, sciezka)
@@ -304,6 +304,12 @@ def _dra_kedu_zapisz(
     # (współpracujący) odmawiają w środku, zanim cokolwiek trafi do pliku.
     tryb = podatki_skladki_spoleczne.tryb_skladek_w_miesiacu(conn, okres)
     wynik, podstawa = _zdrowotna_wlasciciela(conn, okres, tryb, podstawa_minimalna)
+    # Kwiecień niesie roczne rozliczenie w bloku XII (poradnik ZUS DRA); ta sama kwota co III.F w RCA.
+    roczna = (
+        _roczne_rozliczenie_wlasciciela(cfg, conn, okres, dzis, tryb.kod_tytulu)
+        if okres.endswith("-04")
+        else None
+    )
 
     dane = DaneDRA(
         okres=okres,
@@ -335,6 +341,7 @@ def _dra_kedu_zapisz(
         producent=cfg.zus_producent_programu,
         symbol=SYMBOL_PROGRAMU,
         wersja=__version__,
+        roczna=roczna,
     )
     xml = kedu.buduj_xml(dane, katalog_xsd=cfg.sciezka("xsd"))
     skrot = hashlib.sha256(xml).hexdigest()
@@ -349,8 +356,9 @@ def _dra_kedu_zapisz(
         dochod_podstawy=dane.dochod_podstawy,
         podstawa=podstawa,
         skladka=wynik.skladka,
-        do_zaplaty=tryb.suma_do_zaplaty + wynik.skladka,
+        do_zaplaty=tryb.suma_do_zaplaty + wynik.skladka + (roczna.doplata if roczna is not None else _ZERO),
         kod_tytulu=tryb.kod_tytulu,
+        roczna=roczna,
     )
 
 
@@ -377,10 +385,21 @@ def opis_wyniku(wynik: PlikDraKedu) -> str:
             f"Podstawa składki zdrowotnej: {wynik.podstawa:.2f} zł",
             f"Do zapłaty (IX.02): {wynik.do_zaplaty:.2f} zł, w tym składka "
             f"zdrowotna {wynik.skladka:.2f} zł",
+            *_wiersze_rocznego(wynik.roczna),
             f"Zapisano: {wynik.sciezka}",
             f"SHA-256: {wynik.sha256}",
             ZDANIE_IMPORT_EPLATNIKA,
         )
+    )
+
+
+def _wiersze_rocznego(roczna: kedu.RocznaSkladkaWlasciciela | None) -> tuple[str, ...]:
+    """Blok XII w wydruku: dopłata wchodzi do VI.07 i IX.02, nadpłata nie pomniejsza ich (przypis 8 poradnika)."""
+    if roczna is None:
+        return ()
+    return (
+        f"Roczne rozliczenie (XII): dopłata {roczna.doplata:.2f} zł, nadpłata {roczna.zwrot:.2f} zł "
+        "(nadpłata: ZUS zaliczy ją z urzędu albo zwróci po wniosku płatnika)",
     )
 
 
@@ -410,7 +429,7 @@ def sprawdz_dra_wlasciciela(cfg: Konfiguracja, conn: sqlite3.Connection, okres: 
 
     Dotyczy też kwietnia: płatnik z osobami składa za kwiecień DRA z blokiem III.F (roczne rozliczenie),
     więc ręczny wpis za kwiecień z osobami jest odmową tak samo jak w innych miesiącach. Kwiecień bez
-    osób i bez pliku płatnika zostaje ręcznym wpisem DRA właściciela (bloku XII generator nie buduje)."""
+    osób zostaje jak w innych miesiącach: DRA właściciela z blokiem XII (`zus dra-kedu`) albo ręczny wpis."""
     kedu.sprawdz_format_okresu(okres)
     if not (
         place_kartoteka.czy_platnik_skladek(conn, okres)
@@ -475,8 +494,7 @@ def wymog_dra_rca(conn: sqlite3.Connection, okres: str) -> WymogDraRca:
 def miesiac_naleznosci_dla_dra(okres: str) -> str:
     """Miesiąc należności, za który DRA za `okres` (miesiąc wypłaty) niesie listy: poprzedni
     kalendarzowy. To tylko podpowiedź pola formularza; zapis zasiłku przyjmuje każdy miesiąc.
-    Nie stosuje odmowy kwietniowej z `kedu.sprawdz_okres_dra_xii`: kwiecień jako okres DRA odmawia
-    dopiero deklaracja, a podpowiedź dla marca ma być policzona."""
+    Nie sprawdza kwietnia: DRA kwietnia niesie blok XII (roczne rozliczenie), a podpowiedź dla marca ma być policzona."""
     if not _OKRES_MIESIAC.fullmatch(okres):
         raise NieprawidloweDaneError(f"Okres {okres!r} nie ma postaci RRRR-MM.", kod="zus.dra_kedu")
     rok, miesiac = int(okres[:4]), int(okres[5:7])
@@ -507,6 +525,9 @@ class PlikDraRcaKedu:
     do_zaplaty: Decimal
     #: Dopłata z rocznego rozliczenia właściciela (III.F p19), już zawarta w VI.07 i IX.02; 0 poza kwietniem.
     doplata_roczna: Decimal = _ZERO
+    #: Nadpłata z rocznego rozliczenia (III.F p20). Nie pomniejsza VI.07 ani IX.02: poradnik ZUS DRA (przypis 8)
+    #: każe ją zaliczyć z urzędu na poczet składek albo zwrócić po wniosku płatnika.
+    zwrot_roczny: Decimal = _ZERO
 
 
 @dataclass
@@ -532,7 +553,7 @@ class _ZbiorOsoby:
     podstawa_zdrowotna: Decimal = _ZERO
     zdrowotna: Decimal = _ZERO
     #: Roczne rozliczenie składki zdrowotnej właściciela (III.F), tylko w kwietniu.
-    roczna: kedu_platnika.RocznaSkladkaWlasciciela | None = None
+    roczna: kedu.RocznaSkladkaWlasciciela | None = None
 
 
 def _dodaj_pozycje(
@@ -645,16 +666,17 @@ def _platnik_jdg(
 
 def _roczne_rozliczenie_wlasciciela(
     cfg: Konfiguracja, conn: sqlite3.Connection, okres: str, dzis: date, kod: str
-) -> kedu_platnika.RocznaSkladkaWlasciciela:
-    """Roczne rozliczenie składki zdrowotnej właściciela za rok składkowy zaczęty w roku poprzedzającym
-    kwiecień, wykazywane w RCA III.F płatnika za kwiecień (poradnik ZUS DRA: „w ZUS RCA (blok III.F), jeżeli
-    opłacasz składki za inne osoby”). Liczy je ta sama usługa co `podatki skladka-roczna` i okno (jedno
-    źródło kwot). Odmawia, gdy właściciel ma inny kod tytułu niż 05 10 00: poradnik wiąże ten blok z tym
+) -> kedu.RocznaSkladkaWlasciciela:
+    """Roczne rozliczenie składki zdrowotnej właściciela za rok składkowy zaczoęty w roku poprzedzającym
+    kwiecień. Wykazuje je DRA właściciela w bloku XII (poradnik ZUS DRA: „w ZUS DRA (blok XII), jeżeli prowadzisz
+    działalność gospodarczą jednoosobowo”) albo RCA III.F płatnika z osobami („w ZUS RCA (blok III.F), jeżeli
+    opłacasz składki za inne osoby”). Liczy je ta sama usługa co `podatki skladka-roczna` i okno (jedno źródło
+    kwot). Odmawia, gdy właściciel ma inny kod tytułu niż 05 10 00: poradnik wiąże ten blok z tym
     kodem, a program nie zgaduje, jak go wykazać przy innym."""
     if kod != "051000":
         raise NieprawidloweDaneError(
-            f"Roczne rozliczenie składki właściciela za {okres} idzie do RCA III.F z kodem tytułu "
-            f"05 10 00, a właściciel ma kod {kod[:2]} {kod[2:4]} {kod[4:]}. Plik nie powstał.",
+            f"Roczne rozliczenie składki właściciela za {okres} idzie do bloku XII DRA albo III.F RCA z kodem "
+            f"tytułu 05 10 00, a właściciel ma kod {kod[:2]} {kod[2:4]} {kod[4:]}. Plik nie powstał.",
             kod="zus.dra_rca_roczne_kod",
         )
     from eliczydlo.uslugi import podatki as uslugi_podatki
@@ -662,7 +684,7 @@ def _roczne_rozliczenie_wlasciciela(
     rozliczenie = uslugi_podatki.rozliczenie_roczne_skladki(
         cfg, conn, rok_skladkowy=int(okres[:4]) - 1, dzis=dzis
     )
-    return kedu_platnika.RocznaSkladkaWlasciciela(
+    return kedu.RocznaSkladkaWlasciciela(
         rok=rozliczenie.rok_skladkowy,
         dochod=rozliczenie.roczna_podstawa,
         # Poradnik ZUS DRA (rozdział o rocznej podstawie): podstawa ustalona z dochodu nie może być
@@ -1012,6 +1034,9 @@ def dra_rca_kedu_platnika(
         doplata_roczna=sum(
             (o.roczna.doplata for o in dane.osoby if o.roczna is not None), _ZERO
         ),
+        zwrot_roczny=sum(
+            (o.roczna.zwrot for o in dane.osoby if o.roczna is not None), _ZERO
+        ),
     )
 
 
@@ -1024,7 +1049,9 @@ def opis_wyniku_platnika(wynik: PlikDraRcaKedu) -> str:
             f"Składki społeczne (IV.37): {wynik.skladki_spoleczne:.2f} zł",
             f"Składka zdrowotna (VI.07): {wynik.zdrowotna:.2f} zł, w tym dopłata z rocznego rozliczenia "
             f"(III.F): {wynik.doplata_roczna:.2f} zł",
-            f"FP, FS i FGŚP (VII.03): {wynik.fp_fs_fgsp:.2f} zł",
+            f"Nadpłata z rocznego rozliczenia (III.F p20): {wynik.zwrot_roczny:.2f} zł, nie pomniejsza VI.07 ani IX.02 "
+            "(ZUS zaliczy ją z urzędu albo zwróci po wniosku płatnika)",
+            f"FP, FS i FGŚ (VII.03): {wynik.fp_fs_fgsp:.2f} zł",
             f"Zasiłki do potrącenia (V.05): {wynik.zasilki_do_potracenia:.2f} zł",
             f"Do zapłaty (IX.02): {wynik.do_zaplaty:.2f} zł",
             f"Zapisano: {wynik.sciezka}",

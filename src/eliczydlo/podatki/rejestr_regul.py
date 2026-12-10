@@ -411,6 +411,23 @@ REGULY: tuple[Regula, ...] = (
             "był ogłoszony 06.12.2026. Sprawdzone 06.12.2026"
         ),
     ),
+    # Roczna podstawa minimalna za rok składkowy 2025: 75% minimalnego wynagrodzenia, bo art. 4
+    # ustawy z 6.12.2024 (Dz.U. 2024 poz. 1915) obniżył ją na ten jeden rok składkowy (pkt 1 lit. b
+    # i pkt 1 lit. c: iloczyn liczby miesięcy i 75% minimalnego wynagrodzenia z pierwszego dnia roku
+    # składkowego, czyli 4666 zł z Dz.U. 2024 poz. 1362 § 1). Mnożona przez miesiące roku dochodu
+    # w `skladka_roczna.wylicz`: 3499,50 × 12 = 41 994,00 zł.
+    Regula(
+        klucz=PODSTAWA_MINIMALNA_SKLADKI_ZDROWOTNEJ,
+        wartosc=Decimal("3499.50"),
+        obowiazuje_od=date(2025, 2, 1),
+        obowiazuje_do=date(2026, 1, 31),
+        zrodlo=(
+            "rok składkowy 01.02.2025–31.01.2026: 75% minimalnego wynagrodzenia (4 666,00 zł, Dz.U. 2024 "
+            "poz. 1362 § 1) = 3 499,50 zł; art. 4 pkt 1 lit. b i c ustawy z 6.12.2024 (Dz.U. 2024 poz. 1915) "
+            "— jednorazowe obniżenie na ten rok składkowy; poradnik ZUS DRA, rozdział o rocznej podstawie: "
+            "„mnożąc kwotę 75% minimalnego wynagrodzenia przez liczbę miesięcy”. Sprawdzone 10.12.2026"
+        ),
+    ),
     Regula(
         klucz=PODSTAWA_MINIMALNA_SKLADKI_ZDROWOTNEJ,
         wartosc=Decimal("4806.00"),
