@@ -41,6 +41,8 @@ def _ekran(qtbot, tmp_path: Path, pomost_zadan, *, z_osobami: bool = True):
     # Dane osoby fizycznej z `[podatnik]` (DRA bierze je z configu), data zgodna z PESEL-em.
     cfg.dane_surowe["podatnik"].update(imie="Jan", nazwisko="Testowy", data_urodzenia=date(1975, 3, 15))
     sciezka_bazy = tmp_path / "test.db"
+    # Kopia potwierdzenia leży obok bazy (`cfg.katalog_zalacznikow`), więc konfiguracja zna jej ścieżkę.
+    cfg.dane_surowe["sciezki"]["baza_danych"] = str(sciezka_bazy)
     conn = db.polacz(sciezka_bazy)
     db.migruj(conn)
     oznacz_podmiot(conn)
