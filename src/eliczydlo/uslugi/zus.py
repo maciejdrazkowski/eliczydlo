@@ -458,7 +458,9 @@ class PlikDraRcaKedu:
     zdrowotna: Decimal
     #: VII.03: FP i FS łącznie z FGŚP.
     fp_fs_fgsp: Decimal
-    #: IX.02: do zapłaty = IV.37 + VI.07 + VII.03.
+    #: V.05: suma wypłaconych przez płatnika zasiłków do potrącenia (0 bez zasiłków).
+    zasilki_do_potracenia: Decimal
+    #: IX.02: do zapłaty = IV.37 + VI.07 + VII.03 − V.05 (`kedu_platnika.kwota_do_zaplaty`).
     do_zaplaty: Decimal
 
 
@@ -897,7 +899,8 @@ def dra_rca_kedu_platnika(
         skladki_spoleczne=skladki,
         zdrowotna=zdrowotna,
         fp_fs_fgsp=fp_fgsp,
-        do_zaplaty=skladki + zdrowotna + fp_fgsp,
+        zasilki_do_potracenia=kedu_platnika.suma_v05(dane),
+        do_zaplaty=kedu_platnika.kwota_do_zaplaty(dane),
     )
 
 
@@ -910,6 +913,7 @@ def opis_wyniku_platnika(wynik: PlikDraRcaKedu) -> str:
             f"Składki społeczne (IV.37): {wynik.skladki_spoleczne:.2f} zł",
             f"Składka zdrowotna (VI.07): {wynik.zdrowotna:.2f} zł",
             f"FP, FS i FGŚP (VII.03): {wynik.fp_fs_fgsp:.2f} zł",
+            f"Zasiłki do potrącenia (V.05): {wynik.zasilki_do_potracenia:.2f} zł",
             f"Do zapłaty (IX.02): {wynik.do_zaplaty:.2f} zł",
             f"Zapisano: {wynik.sciezka}",
             f"SHA-256: {wynik.sha256}",

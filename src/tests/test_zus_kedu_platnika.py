@@ -1036,6 +1036,7 @@ def test_platnik_powyzej_20_zasilek_liczony_z_podstawy_i_rozliczony_w_dra(tmp_pa
     assert _pole(bloki_rsa[0], "k:B/k:p2") == "313"
     assert _pole(bloki_rsa[0], "k:B/k:p5") == "3"
     assert _pole(bloki_rsa[0], "k:B/k:p6") == "345.16"
+    assert wynik.zasilki_do_potracenia == Decimal("345.51")
     assert wynik.do_zaplaty == wynik_bez_zasilku.do_zaplaty - Decimal("345.51")
     assert Decimal(_pole(xml, "/k:KEDU/k:ZUSDRA/k:IX/k:p2")) == wynik.do_zaplaty
 
