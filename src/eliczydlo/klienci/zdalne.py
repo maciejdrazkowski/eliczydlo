@@ -344,6 +344,8 @@ _ZAPISY_Z_OPISEM: dict[str, OpisZapisu] = {
     "wystaw_fakture_z_formularza": OpisZapisu(dokladane_na_serwerze=("http",)),
     # ZAL i ROZ: odpowiednik z napisami formularza (`faktura_zaliczkowa`); klienta KSeF dokłada serwer.
     "wystaw_zaliczke_z_formularza": OpisZapisu(dokladane_na_serwerze=("http",)),
+    # Korekta FV, ZAL i ROZ z napisami (rodzaj kolejki `faktura_korekta`); klienta KSeF dokłada serwer.
+    "koryguj_fakture_z_formularza": OpisZapisu(dokladane_na_serwerze=("http",)),
     # SMTP: transportu okno nie przesyła (`klient` jest wstrzykiwany w
     # testach, na serwerze połączenie buduje sama usługa), a list wychodzi
     # poza księgę — potwierdzenie na liście niżej.
@@ -412,6 +414,7 @@ WYMAGAJA_POTWIERDZENIA: frozenset[str] = frozenset(
         "wznow_plan_faktury",
         "wyslij_jpk_v7k",
         "wystaw_zaliczke_z_formularza",
+        "koryguj_fakture_z_formularza",
         "wyslij_jpk_v7m",
         "zamknij_miesiac",
         "zamknij_rok",
@@ -432,6 +435,8 @@ ZASTEPOWANE_ZDALNIE: Mapping[str, str] = MappingProxyType(
         "wystaw_fakture": "wystaw_fakture_z_formularza",
         # ZAL/ROZ: `zbuduj_dane` to `Callable`, zdalnie idą napisy formularza (ta sama droga).
         "wystaw_zaliczke_lub_rozliczenie": "wystaw_zaliczke_z_formularza",
+        # Korekta: `pozycje` i `kwota_zaplaty` to typy domenowe, zdalnie idą napisy (ta sama droga).
+        "koryguj_fakture": "koryguj_fakture_z_formularza",
     }
 )
 

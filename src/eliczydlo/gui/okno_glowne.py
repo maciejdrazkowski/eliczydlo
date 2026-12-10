@@ -51,6 +51,7 @@ from eliczydlo.gui.screens.dra_rca_platnika import EkranDraRcaPlatnika
 from eliczydlo.gui.screens.dokumenty import EkranDokumenty
 from eliczydlo.gui.screens.faktury_sprzedaz import EkranFakturySprzedazy
 from eliczydlo.gui.screens.faktury_zakup import EkranFakturyZakupu
+from eliczydlo.gui.screens.faktury_korekty import EkranFakturyKorekty
 from eliczydlo.gui.screens.faktury_zaliczkowe import EkranFakturyZaliczkowej
 from eliczydlo.gui.screens.historia import EkranHistoria
 from eliczydlo.gui.screens.import_historii import EkranImportHistorii
@@ -220,6 +221,7 @@ _GRUPY: tuple[Grupa, ...] = (
             Pozycja("Faktury sprzedaży", "wysylki", "faktury_sprzedaz"),
             Pozycja("Faktury zakupu", "platnosci", "faktury_zakup"),
             Pozycja("Faktura zaliczkowa i rozliczeniowa", "platnosci", "faktury_zaliczkowe"),
+            Pozycja("Korekta faktury", "platnosci", "faktury_korekty"),
         ),
     ),
     Grupa("Bank", "bank", "bank"),
@@ -663,6 +665,7 @@ class OknoGlowne(QMainWindow):
         self._ekran_faktury = EkranFakturySprzedazy(cfg, watek, stan)
         self._ekran_faktury_zakupu = EkranFakturyZakupu(cfg, watek, stan)
         self._ekran_faktury_zaliczkowe = EkranFakturyZaliczkowej(cfg, watek, stan)
+        self._ekran_faktury_korekty = EkranFakturyKorekty(cfg, watek, stan)
         self._ekran_kontrahenci = EkranKontrahenci(cfg, watek)
         self._ekran_import_historii = EkranImportHistorii(cfg, watek)
         self._ekran_srodki_trwale = EkranSrodkiTrwale(cfg, watek)
@@ -737,6 +740,7 @@ class OknoGlowne(QMainWindow):
             "faktury_sprzedaz": self._ekran_faktury,
             "faktury_zakup": self._ekran_faktury_zakupu,
             "faktury_zaliczkowe": self._ekran_faktury_zaliczkowe,
+            "faktury_korekty": self._ekran_faktury_korekty,
             "kontrahenci": self._ekran_kontrahenci,
             "import_historii": self._ekran_import_historii,
             "srodki_trwale": self._ekran_srodki_trwale,

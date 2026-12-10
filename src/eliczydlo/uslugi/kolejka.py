@@ -57,6 +57,7 @@ RODZAJE: frozenset[str] = frozenset(
         "faktura_wystaw_z_planu",
         "faktura_wznow_planu",
         "faktura_zaliczkowa",
+        "faktura_korekta",
         "ksef_rozstrzygnij_probe",
         "jpk_wyslij_v7m",
         "jpk_wyslij_v7k",
@@ -155,6 +156,18 @@ PARAMETRY: dict[str, dict[str, str]] = {
         "zaliczki": "str?",
         "termin": "str?",
         "tryb": "str?",
+    },
+    # Korekta FV, ZAL i ROZ (`koryguj_fakture_z_formularza`): pozycje jako `LP:NETTO`, kwota
+    # zapłaty ZAL jako napis, daty jako tekst ISO (adapter je zamienia przed rezerwacją numeru).
+    "faktura_korekta": {
+        "numer_korygowanej": "str",
+        "srodowisko": "str?",
+        "pozycje": "lista?",
+        "kwota_zaplaty": "str?",
+        "przyczyna": "str",
+        "typ_korekty": "int",
+        "data_wystawienia": "str",
+        "termin": "str?",
     },
     "ksef_rozstrzygnij_probe": {"proba_id": "int"},
     "jpk_wyslij_v7m": {"okres": "str", "srodowisko": "str", "tryb_autoryzacji": "str?"},

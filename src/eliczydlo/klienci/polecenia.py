@@ -8,7 +8,7 @@ WYŁĄCZNIE przełożenie argumentów na wywołanie funkcji domenowej — zero
 logiki, zero decyzji, żeby kolejka wątku roboczego mogła wołać wszystko
 jednym, jednolitym protokołem.
 
-OSIEM wyjątków, nazwanych i POLICZONYCH (— nagłówek
+DZIEWIĘĆ wyjątków, nazwanych i POLICZONYCH (— nagłówek
 mówił „DWA", a rozgałęzień było cztery, i dwie funkcje nazywały się
 „DRUGI wyjątek").
 
@@ -28,6 +28,8 @@ mówił „DWA", a rozgałęzień było cztery, i dwie funkcje nazywały się
    `prowadzi_ksiegi_handlowe`: KPiR wpisem, spółka dekretem (wpłata zaliczki,
    VAT od zaliczki, rozliczenie w ROZ). To jedyne wejście do wystawienia ZAL/ROZ,
    więc okno, strona i CLI idą tą samą drogą.
+9. `koryguj_fakture` — korekta FV, ZAL albo ROZ: tor wybiera `prowadzi_ksiegi_handlowe`
+   (KPiR wpisem, spółka storno dekretów i nowym dekretem). Okno, strona i CLI idą tą samą drogą.
 
 Każdy z nich wybiera kompozycję toru księgowego po `cfg`, bo tor KPiR i
 tor ksiąg rachunkowych mają dla tych czynności DWIE różne kompozycje w
@@ -868,6 +870,120 @@ def wystaw_zaliczke_z_formularza(
         zaliczki_ids=zaliczki_ids,
         termin=_data_terminu(termin),
         tryb=tryb,
+        http=http,
+    )
+
+
+def nowe_netto_z_pozycji(wpisy: Sequence[str]) -> dict[int, Decimal]:
+    """`LP:NETTO` (jak `--pozycja` w CLI i wiersze okna) -> {lp: nowa wartość netto}.
+
+    Ten sam numer pozycji dwa razy to sprzeczność, nie nadpisanie: odmowa przed numerem.
+    Kwotę czyta `core.kwoty.parsuj_kwote`, więc przecinek i kropka znaczą to samo."""
+    wynik: dict[int, Decimal] = {}
+    for wpis in wpisy:
+        czesci = wpis.split(":")
+        if len(czesci) != 2:
+            raise BladFormularzaFakturyError("pozycja", f"{wpis!r}: oczekiwano LP:NETTO, np. 1:900.00.")
+        try:
+            lp = int(czesci[0])
+        except ValueError as blad:
+            raise BladFormularzaFakturyError("pozycja", f"{wpis!r}: LP musi być liczbą całkowitą.") from blad
+        netto = parsuj_kwote(czesci[1])
+        if lp in wynik:
+            raise BladFormularzaFakturyError("pozycja", f"pozycja {lp} podana dwa razy.")
+        wynik[lp] = netto
+    return wynik
+
+
+def koryguj_fakture(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    numer_korygowanej: str,
+    nowe_netto: dict[int, Decimal] | None = None,
+    nowa_kwota_zaplaty: Decimal | None = None,
+    przyczyna: str,
+    typ_korekty: int,
+    data_wystawienia: date,
+    termin_platnosci: date | None = None,
+    srodowisko: str | None = None,
+    http: httpx.Client | None = None,
+) -> WynikWystawieniaIZaksiegowania | WynikWystawieniaIZadekretowania:
+    """WYJĄTEK 9 z dziewięciu od zasady „zero decyzji" tego pliku (lista w nagłówku modułu).
+
+    Korekta FV (`nowe_netto`), ZAL (`nowa_kwota_zaplaty`) albo ROZ (`nowe_netto`) w tym samym
+    kształcie co CLI, okno i strona. Tor księgowy wybiera `prowadzi_ksiegi_handlowe`: KPiR
+    idzie do `uslugi.faktury.koryguj_i_zaksieguj`, spółka do
+    `uslugi.ksiegi_dokumenty.koryguj_zadekretuj_i_zasil_rejestr`. Odmowy (także tę, że
+    korygowana nie jest przyjęta w KSeF) wykonują usługi PRZED numerem i wysyłką (reguła 8)."""
+    if uslugi_ksiegi_dokumenty.prowadzi_ksiegi_handlowe(cfg):
+        return uslugi_ksiegi_dokumenty.koryguj_zadekretuj_i_zasil_rejestr(
+            cfg,
+            conn,
+            kontekst=kontekst,
+            numer_korygowanej=numer_korygowanej,
+            nowe_netto=nowe_netto,
+            nowa_kwota_zaplaty=nowa_kwota_zaplaty,
+            przyczyna=przyczyna,
+            typ_korekty=typ_korekty,
+            data_wystawienia=data_wystawienia,
+            termin_platnosci=termin_platnosci,
+            srodowisko=srodowisko,
+            http=http,
+        )
+    return uslugi_faktury.koryguj_i_zaksieguj(
+        cfg,
+        conn,
+        kontekst=kontekst,
+        numer_korygowanej=numer_korygowanej,
+        nowe_netto=nowe_netto,
+        nowa_kwota_zaplaty=nowa_kwota_zaplaty,
+        przyczyna=przyczyna,
+        typ_korekty=typ_korekty,
+        data_wystawienia=data_wystawienia,
+        termin_platnosci=termin_platnosci,
+        srodowisko=srodowisko,
+        http=http,
+    )
+
+
+def koryguj_fakture_z_formularza(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    numer_korygowanej: str,
+    srodowisko: str | None = None,
+    pozycje: Sequence[str] | None = None,
+    kwota_zaplaty: str | None = None,
+    przyczyna: str,
+    typ_korekty: int,
+    data_wystawienia: str,
+    termin: str | None = None,
+    http: httpx.Client | None = None,
+) -> WynikWystawieniaIZaksiegowania | WynikWystawieniaIZadekretowania:
+    """Korekta z NAPISÓW (okno zdalne, strona i kolejka `faktura_korekta`): napisy zamienia na
+    typy PRZED rezerwacją numeru, a potem woła `koryguj_fakture` — ta sama droga co CLI.
+    Zły zapis pozycji, kwoty albo daty to odmowa, nie wartość domyślna (reguła 5)."""
+    nowe_netto = nowe_netto_z_pozycji(pozycje) if pozycje else None
+    kwota = parsuj_kwote(kwota_zaplaty) if kwota_zaplaty is not None and kwota_zaplaty.strip() else None
+    try:
+        data = date.fromisoformat(data_wystawienia.strip())
+    except ValueError as blad:
+        raise BladFormularzaFakturyError("data_wystawienia", "data ma postać RRRR-MM-DD.") from blad
+    return koryguj_fakture(
+        cfg,
+        conn,
+        kontekst=kontekst,
+        numer_korygowanej=numer_korygowanej.strip(),
+        nowe_netto=nowe_netto,
+        nowa_kwota_zaplaty=kwota,
+        przyczyna=przyczyna,
+        typ_korekty=typ_korekty,
+        data_wystawienia=data,
+        termin_platnosci=_data_terminu(termin or ""),
+        srodowisko=srodowisko,
         http=http,
     )
 

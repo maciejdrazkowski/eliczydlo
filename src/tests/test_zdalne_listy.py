@@ -121,6 +121,7 @@ ZAPISY_OKNA = frozenset(
         "zapisz_wydruk_pit36l",
         "zapisz_wydruk_skladki",
         "zapisz_wydruk_zaliczki",
+        "koryguj_fakture_z_formularza",
         "zapisz_xml_pit36l",
         "zaplanuj_zmiane_profilu_podatkowego",
         "zarejestruj_zalacznik_roczny",
@@ -283,7 +284,7 @@ def test_zapisy_nie_obejmuja_funkcji_niemutujacych():
 
 
 def test_zapisy_okna_z_inwentarza_sa_zapisami_albo_maja_zastepce():
-    assert len(ZAPISY_OKNA) == 90
+    assert len(ZAPISY_OKNA) == 91
     assert ZAPISY_OKNA <= MUTUJACE
     assert ZAPISY_OKNA <= set(UZYCIA)
     assert not sorted(ZAPISY_OKNA - set(ZAPISY) - set(ZASTEPOWANE_ZDALNIE))
@@ -300,6 +301,7 @@ def test_adapter_z_callable_nie_jest_na_zadnej_liscie_a_ma_zdalny_odpowiednik():
     assert ZASTEPOWANE_ZDALNIE == {
         "wystaw_fakture": "wystaw_fakture_z_formularza",
         "wystaw_zaliczke_lub_rozliczenie": "wystaw_zaliczke_z_formularza",
+        "koryguj_fakture": "koryguj_fakture_z_formularza",
     }
     assert "wystaw_fakture_z_formularza" in ZAPISY
     assert "wystaw_zaliczke_z_formularza" in ZAPISY

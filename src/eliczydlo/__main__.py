@@ -2816,30 +2816,6 @@ def _polecenie_faktury_wystaw(args: argparse.Namespace) -> int:
     return 0
 
 
-def _parsuj_korekty_pozycji(wpisy: list[str]) -> dict[int, Decimal]:
-    """`--pozycja LP:NETTO` polecenia `faktury koryguj` -> {lp: nowa
-    wartość netto}. Ten sam numer pozycji dwa razy to sprzeczność, nie
-    nadpisanie — odmowa."""
-    from decimal import Decimal
-
-    wynik: dict[int, Decimal] = {}
-    for wpis in wpisy:
-        czesci = wpis.split(":")
-        if len(czesci) != 2:
-            raise ValueError(f"--pozycja {wpis!r}: oczekiwano LP:NETTO, np. 1:900.00.")
-        try:
-            lp = int(czesci[0])
-            netto = Decimal(czesci[1].strip().replace(",", "."))
-        except (ValueError, ArithmeticError) as blad:
-            raise ValueError(f"--pozycja {wpis!r}: LP musi być liczbą całkowitą, NETTO kwotą.") from blad
-        if not netto.is_finite():
-            raise ValueError(f"--pozycja {wpis!r}: NETTO musi być kwotą.")
-        if lp in wynik:
-            raise ValueError(f"--pozycja: pozycja {lp} podana dwa razy.")
-        wynik[lp] = netto
-    return wynik
-
-
 def _dodaj_argumenty_zaliczkowe(parser: argparse.ArgumentParser) -> None:
     """Wspólne argumenty `faktury zaliczka` i `faktury rozliczenie`: nabywca, sprzedawca, pozycje
     ZAMÓWIENIA i bramka środowiska KSeF, tak jak w `faktury wystaw`."""
@@ -2998,14 +2974,10 @@ def _polecenie_faktury_koryguj(args: argparse.Namespace) -> int:
     różnicy. Tor wybiera tutaj `uslugi.ksiegi_dokumenty.prowadzi_ksiegi_handlowe` (reguła 10):
     KPiR idzie do `uslugi.faktury.koryguj_i_zaksieguj`, spółka do
     `uslugi.ksiegi_dokumenty.koryguj_zadekretuj_i_zasil_rejestr`."""
-    from eliczydlo.core import stop_9a
-    from eliczydlo.faktury import numeracja
-    from eliczydlo.faktury import wystaw as faktury_wystaw
-    from eliczydlo.rejestr_vat import model as rv_model
-    from decimal import Decimal
-
-    from eliczydlo.uslugi import faktury as uslugi_faktury
-    from eliczydlo.uslugi import ksiegi_dokumenty as uslugi_ksiegi_dokumenty
+    from eliczydlo.bledy import NieprawidloweDaneError
+    from eliczydlo.core.kwoty import parsuj_kwote
+    from eliczydlo.klienci import polecenia
+    from eliczydlo.ksiegi import dziennik as ksiegi_dziennik
     from eliczydlo.uslugi.faktury import WynikWystawieniaIZaksiegowania
     from eliczydlo.uslugi.ksiegi_dokumenty import WynikWystawieniaIZadekretowania
 
@@ -3013,14 +2985,14 @@ def _polecenie_faktury_koryguj(args: argparse.Namespace) -> int:
         print("BŁĄD: korektę podaje się --pozycja (FV i ROZ) albo --kwota-zaplaty (ZAL), dokładnie jedno.")
         return 1
     try:
-        nowe_netto = _parsuj_korekty_pozycji(args.pozycja) if args.pozycja is not None else None
-        nowa_kwota_zaplaty = (
-            Decimal(args.kwota_zaplaty.strip().replace(",", "."))
-            if args.kwota_zaplaty is not None
-            else None
-        )
-    except (ValueError, ArithmeticError) as e:
-        print(f"BŁĄD: {e}")
+        nowe_netto = polecenia.nowe_netto_z_pozycji(args.pozycja) if args.pozycja is not None else None
+    except NieprawidloweDaneError as e:
+        print(f"BŁĄD: --pozycja: {e}")
+        return 1
+    try:
+        nowa_kwota_zaplaty = parsuj_kwote(args.kwota_zaplaty) if args.kwota_zaplaty is not None else None
+    except NieprawidloweDaneError as e:
+        print(f"BŁĄD: --kwota-zaplaty: {e}")
         return 1
 
     cfg, conn = _otworz_baze(args)
@@ -3032,43 +3004,26 @@ def _polecenie_faktury_koryguj(args: argparse.Namespace) -> int:
         conn.close()
         return kod_odmowy
 
-    try:
-        ksiegi_handlowe = uslugi_ksiegi_dokumenty.prowadzi_ksiegi_handlowe(cfg)
-    except KonfiguracjaError as e:
-        return _odmowa_po_otwarciu_bazy(conn, e)
-
     kontekst = _kontekst(cfg, "faktury koryguj")
     data_wystawienia = args.data or date.today()
     wynik: WynikWystawieniaIZaksiegowania | WynikWystawieniaIZadekretowania
     try:
-        if ksiegi_handlowe:
-            wynik = uslugi_ksiegi_dokumenty.koryguj_zadekretuj_i_zasil_rejestr(
-                cfg,
-                conn,
-                kontekst=kontekst,
-                numer_korygowanej=args.faktura,
-                nowe_netto=nowe_netto,
-                nowa_kwota_zaplaty=nowa_kwota_zaplaty,
-                przyczyna=args.przyczyna,
-                typ_korekty=args.typ_korekty,
-                data_wystawienia=data_wystawienia,
-                termin_platnosci=args.termin,
-                srodowisko=args.srodowisko,
-            )
-        else:
-            wynik = uslugi_faktury.koryguj_i_zaksieguj(
-                cfg,
-                conn,
-                kontekst=kontekst,
-                numer_korygowanej=args.faktura,
-                nowe_netto=nowe_netto,
-                nowa_kwota_zaplaty=nowa_kwota_zaplaty,
-                przyczyna=args.przyczyna,
-                typ_korekty=args.typ_korekty,
-                data_wystawienia=data_wystawienia,
-                termin_platnosci=args.termin,
-                srodowisko=args.srodowisko,
-            )
+        # Tor księgowy wybiera adapter (`klienci.polecenia.koryguj_fakture`), tak jak okno i strona.
+        wynik = polecenia.koryguj_fakture(
+            cfg,
+            conn,
+            kontekst=kontekst,
+            numer_korygowanej=args.faktura,
+            nowe_netto=nowe_netto,
+            nowa_kwota_zaplaty=nowa_kwota_zaplaty,
+            przyczyna=args.przyczyna,
+            typ_korekty=args.typ_korekty,
+            data_wystawienia=data_wystawienia,
+            termin_platnosci=args.termin,
+            srodowisko=args.srodowisko,
+        )
+    except KonfiguracjaError as e:
+        return _odmowa_po_otwarciu_bazy(conn, e)
     except (
         FakturyError,
         KsefError,
@@ -3130,7 +3085,11 @@ def _polecenie_faktury_koryguj(args: argparse.Namespace) -> int:
         print(f"  zasilono rejestr VAT (sprzedaż): rejestr_vat_sprzedaz id={wynik.rejestr_vat_id}")
         _wypisz_eksport(wynik.eksport)
     else:
-        print(f"  dekret: {wynik.dekret_id}; dekrety pomocnicze: {list(wynik.dekrety_dodatkowe)}")
+        # Ksiegi spółki: każdy dekret korekty (storno i nowy) wypisany pozycja po pozycji.
+        for dekret_id in (wynik.dekret_id, *wynik.dekrety_dodatkowe):
+            print(f"  dekret {dekret_id}:")
+            for pozycja in ksiegi_dziennik.pozycje_dekretu(conn, dekret_id):
+                print(f"    {pozycja.strona} {pozycja.konto_numer} {pozycja.kwota:.2f}")
         print(f"  zasilono rejestr VAT (sprzedaż): rejestr_vat_sprzedaz id={wynik.rejestr_vat_id}")
     conn.close()
     return 0

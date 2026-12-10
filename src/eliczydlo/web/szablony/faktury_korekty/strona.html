@@ -1,0 +1,30 @@
+{% extends "baza.html" %}
+{% from "kartoteki/_pola.html" import pole with context %}
+{% block tytul %}Korekta faktury{% endblock %}
+{% block podtytul %}<p class="podtytul">Korekta faktury sprzedaży (FV), zaliczkowej (ZAL) albo rozliczeniowej (ROZ). Dla KPiR i spółki z o.o.</p>{% endblock %}
+{% block tresc %}
+<section aria-labelledby="naglowek-korekty">
+  <div class="karta-naglowek"><h2 id="naglowek-korekty">Wystaw korektę</h2></div>
+  <p class="przytlumiony">Korekta wskazuje fakturę korygowaną numerem KSeF i wymaga, żeby była przyjęta w KSeF. Brak tego statusu kończy się odmową przed numerem korekty. FV i ROZ korygujesz pozycjami LP:NETTO, ZAL nową kwotą zapłaty.</p>
+  <form method="post" action="/faktury-korekty/koryguj" hx-post="/faktury-korekty/koryguj" hx-target="#zadanie-korekty" class="nieodwracalne">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <input type="hidden" name="token_operacji" value="{{ token_korekty }}">
+    {{ pole("numer_korygowanej", "Numer faktury korygowanej, np. FV/2026/2") }}
+    <p class="pole"><label for="typ_korekty">Typ korekty (TypKorekty FA(3))</label>
+    <select id="typ_korekty" name="typ_korekty">
+      <option value="1">1 — skutek w dacie ujęcia faktury pierwotnej</option>
+      <option value="2">2 — skutek w dacie wystawienia korekty</option>
+    </select></p>
+    {{ pole("przyczyna", "Przyczyna korekty") }}
+    {{ pole("data_wystawienia", "Data wystawienia korekty", typ="date") }}
+    {{ pole("termin", "Termin płatności (tylko ROZ w księgach spółki)", typ="date", wymagane=False) }}
+    <p class="pole"><label for="pozycje">Pozycje do korekty, po jednej w wierszu, jako LP:NETTO (np. 1:900,00) — dla FV i ROZ</label>
+    <textarea id="pozycje" name="pozycje" rows="4"></textarea></p>
+    {{ pole("kwota_zaplaty", "Nowa kwota otrzymanej zapłaty brutto (tylko ZAL)", wymagane=False, tryb="decimal") }}
+    <label for="potwierdzenie">Aby potwierdzić, wpisz: <code>WYSLIJ {{ srodowisko|upper }} numer faktury korygowanej</code> (np. WYSLIJ {{ srodowisko|upper }} FV/2026/2)</label>
+    <input type="text" id="potwierdzenie" name="potwierdzenie" required autocomplete="off" autocapitalize="off" spellcheck="false">
+    <button type="submit" class="nieodwracalny">Wystaw korektę i wyślij do KSeF</button>
+  </form>
+  <div id="zadanie-korekty" aria-live="polite"></div>
+</section>
+{% endblock %}

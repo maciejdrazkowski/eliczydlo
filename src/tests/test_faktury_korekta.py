@@ -23,7 +23,7 @@ import pytest
 from lxml import etree
 
 from eliczydlo.core import db
-from eliczydlo.bledy import FakturyError
+from eliczydlo.bledy import FakturaOdrzuconaError, FakturyError
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core.xsd import WalidatorXSD
 from eliczydlo.faktury import numeracja
@@ -78,6 +78,31 @@ class _KSeF:
         if sciezka.endswith(f"/sessions/{integracja._SESSREF}/invoices"):
             return httpx.Response(200, json={"invoices": [{"ksefNumber": self.biezacy}]})
         return integracja._mock_handler(request)
+
+
+class _KSeFOdrzuca(_KSeF):
+    """Mock KSeF, w którym wysyłka o numerze `odrzucona_sesja` (od 1) dostaje od KSeF
+    odmowę: status sesji i faktury z kodem 440 zamiast numeru KSeF. Pozostałe
+    wysyłki dostają kolejne numery jak w `_KSeF`."""
+
+    def __init__(self, numery: list[str], odrzucona_sesja: int) -> None:
+        super().__init__(numery)
+        self.odrzucona_sesja = odrzucona_sesja
+        self.liczba_sesji = 0
+
+    def __call__(self, request: httpx.Request) -> httpx.Response:
+        sciezka = request.url.path
+        if sciezka.endswith("/sessions/online"):
+            self.liczba_sesji += 1
+        odrzucona = self.liczba_sesji == self.odrzucona_sesja
+        if odrzucona and sciezka.endswith(f"/sessions/{integracja._SESSREF}"):
+            return httpx.Response(200, json={"status": {"code": 440, "description": "Sesja zakończona niepowodzeniem"}})
+        if odrzucona and sciezka.endswith(f"/sessions/{integracja._SESSREF}/invoices"):
+            return httpx.Response(
+                200,
+                json={"invoices": [{"status": {"code": 440, "description": "Faktura odrzucona", "details": ["Błędne dane"]}}]},
+            )
+        return super().__call__(request)
 
 @pytest.fixture
 def conn(tmp_path):
@@ -462,6 +487,28 @@ def test_odmowa_dla_faktury_nieprzyjetej_w_ksef(cfg, conn, ksef, fv2):
     conn.execute("UPDATE faktura_sprzedazy SET status = 'offline' WHERE numer = 'FV/2026/2'")
     with pytest.raises(FakturyError, match="przyjętą w KSeF"):
         _koryguj(cfg, conn, ksef)
+    assert numeracja.niedokonczony_szkic(conn, 2026, "FK") is None
+
+
+def test_korekta_faktury_odrzuconej_przez_ksef_odmawia_przed_numerem(cfg, conn):
+    """Reguła 8 z mockiem KSeF: KSeF odrzuca drugą wysyłkę (FV/2026/2) statusem 440 zamiast
+    numeru KSeF. Status `odrzucona` zapisuje sama wysyłka, a korekta takiej faktury odmawia
+    PRZED rezerwacją numeru FK i bez wpisu w bazie."""
+    inny = Podmiot(nip="1111111111", nazwa="Gmina Testowa", adres_l1="ul. Urzędowa 5", adres_l2="00-002 Testowo")
+    mock = _KSeFOdrzuca([_KSEF_FV1, _KSEF_FV2, _KSEF_FK1], odrzucona_sesja=2)
+    with httpx.Client(transport=httpx.MockTransport(mock)) as client:
+        _wystaw_fv(cfg, conn, client, nabywca=inny, netto="100.00", dzien=date(2026, 10, 7),
+                   termin=date(2026, 10, 14), tp=False)
+        with pytest.raises(FakturaOdrzuconaError):
+            _wystaw_fv(cfg, conn, client, nabywca=_POWIAZANY, netto="600.00", dzien=date(2026, 10, 10),
+                       termin=date(2026, 10, 17), tp=True)
+        status = conn.execute("SELECT status FROM faktura_sprzedazy WHERE numer = 'FV/2026/2'").fetchone()[0]
+        assert status == "odrzucona"
+
+        przed = _liczba_faktur(conn)
+        with pytest.raises(FakturyError, match="przyjętą w KSeF"):
+            _koryguj(cfg, conn, client)
+    assert _liczba_faktur(conn) == przed
     assert numeracja.niedokonczony_szkic(conn, 2026, "FK") is None
 
 def test_odmowa_drugiej_korekty_i_korekty_korekty(cfg, conn, ksef, fv2):

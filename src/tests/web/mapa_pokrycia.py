@@ -58,6 +58,10 @@ MAPA: dict[str, Wpis] = {
     "wystaw_zaliczke_lub_rozliczenie": Wpis("faktury_zaliczkowe", "2"),
     # Napisy formularza (rodzaj kolejki `faktura_zaliczkowa`): woła `wystaw_zaliczke_lub_rozliczenie`.
     "wystaw_zaliczke_z_formularza": Wpis("faktury_zaliczkowe", "2"),
+    # Korekta FV, ZAL i ROZ: jedna droga dla okna, strony i CLI; tor (KPiR albo spółka) wybiera adapter.
+    "koryguj_fakture": Wpis("faktury_korekty", "2"),
+    # Napisy formularza (rodzaj kolejki `faktura_korekta`): woła `koryguj_fakture`.
+    "koryguj_fakture_z_formularza": Wpis("faktury_korekty", "2"),
     "zadekretuj_fakture_sprzedazy": Wpis("faktury_sprzedaz", "2"),
     "rozstrzygnij_probe_ksef": Wpis("faktury_sprzedaz", "2"),
     "rozstrzygnij_probe_ksef_recznie": Wpis("faktury_sprzedaz", "2"),
