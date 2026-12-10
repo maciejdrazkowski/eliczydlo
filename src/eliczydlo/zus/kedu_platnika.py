@@ -169,6 +169,10 @@ class DaneDraRca:
     producent: str
     symbol: str
     wersja: str
+    #: DRA V.01: zasiłki chorobowe wypłacone przez płatnika za miesiąc należności (suma kwot ZUSRSA).
+    zasilki_chorobowe: Decimal
+    #: DRA V.02: wynagrodzenie płatnika od tych zasiłków (`place.zasilki`); 0 bez zasiłków.
+    wynagrodzenie_od_zasilkow: Decimal
     #: Nieobecności z zatwierdzonych list za okres; pusta krotka = brak ZUSRSA w pliku.
     nieobecnosci: tuple[NieobecnoscRsa, ...] = ()
 
@@ -199,27 +203,51 @@ def _kontrola_sum(root: etree._Element) -> None:
     vi_07 = _dziesietna(root, "/k:KEDU/k:ZUSDRA/k:VI/k:p7")
     vii_03 = _dziesietna(root, "/k:KEDU/k:ZUSDRA/k:VII/k:p3")
     ix_02 = _dziesietna(root, "/k:KEDU/k:ZUSDRA/k:IX/k:p2")
+    v_01 = _dziesietna(root, "/k:KEDU/k:ZUSDRA/k:V/k:p1")
+    v_02 = _dziesietna(root, "/k:KEDU/k:ZUSDRA/k:V/k:p2")
+    v_05 = _dziesietna(root, "/k:KEDU/k:ZUSDRA/k:V/k:p5")
     rca_29 = _suma_wezlow(root, "/k:KEDU/k:ZUSRCA/k:III/k:B/k:p29")
     rca_zdr = _suma_wezlow(root, "/k:KEDU/k:ZUSRCA/k:III/k:C/k:p4")
-    if rca_29 != iv_37 or rca_zdr != vi_02 or vi_07 != vi_02 or ix_02 != iv_37 + vi_07 + vii_03:
+    if (
+        rca_29 != iv_37
+        or rca_zdr != vi_02
+        or vi_07 != vi_02
+        or v_05 != v_01 + v_02
+        or ix_02 != iv_37 + vi_07 + vii_03 - v_05
+    ):
         raise NieprawidloweDaneError(
             f"Sumy płatnika nie zgadzają się: RCA składki {rca_29} zł, DRA IV.37 {iv_37} zł, "
-            f"RCA zdrowotna {rca_zdr} zł, DRA VI.07 {vi_07} zł, IX.02 {ix_02} zł. "
+            f"RCA zdrowotna {rca_zdr} zł, DRA VI.07 {vi_07} zł, V.05 {v_05} zł, IX.02 {ix_02} zł. "
             "Plik nie powstał.",
             kod="zus.dra_rca_niezgodne_sumy",
         )
 
 
+def suma_v05(dane: DaneDraRca) -> Decimal:
+    """DRA V.05: łączna kwota do potrącenia z należnych składek, czyli V.01 + V.02 (V.03 i V.04
+    są zerowe). Poradnik ZUS DRA, blok V: „Łączna kwota do potrącenia (p. 01 + p. 02 + p. 03 + p. 04)”."""
+    return dane.zasilki_chorobowe + dane.wynagrodzenie_od_zasilkow
+
+
 def kwota_do_zaplaty(dane: DaneDraRca) -> Decimal:
     """Kwota należna z DRA płatnika, pole IX.02: składki społeczne (ubezpieczonego
-    i płatnika), zdrowotna i FP+FS+FGŚP. Ta sama suma, którą wpisuje `buduj_xml`,
-    więc zaległość wpłaty i plik nie rozjadą się."""
+    i płatnika), zdrowotna i FP+FS+FGŚP, pomniejszone o V.05 (art. 46 ust. 2 u.s.u.s.).
+    Ta sama suma, którą wpisuje `buduj_xml`, więc zaległość wpłaty i plik nie rozjadą się.
+    Ujemny wynik to zasiłki większe niż składki: zwrot z ZUS (IX.01) nie jest obsługiwany, więc odmowa."""
     spoleczne = _suma(
         o.emerytalne_ub + o.rentowe_ub + o.chorobowe_ub + o.emerytalne_pl + o.rentowe_pl + o.wypadkowe_pl
         for o in dane.osoby
     )
     zdrowotna = _suma(o.zdrowotna for o in dane.osoby)
-    return spoleczne + zdrowotna + dane.fp_fs + dane.fgsp
+    wynik = spoleczne + zdrowotna + dane.fp_fs + dane.fgsp - suma_v05(dane)
+    if wynik < 0:
+        raise NieprawidloweDaneError(
+            f"Zasiłki wypłacone przez płatnika ({suma_v05(dane)} zł w V.05) przewyższają należne składki "
+            f"({spoleczne + zdrowotna + dane.fp_fs + dane.fgsp} zł). Zwrot z ZUS (IX.01) nie jest "
+            "obsługiwany: plik nie powstał.",
+            kod="zus.dra_rca_zasilki_nadwyzka",
+        )
+    return wynik
 
 
 def buduj_xml(dane: DaneDraRca, *, katalog_xsd: Path) -> bytes:
@@ -324,9 +352,14 @@ def buduj_xml(dane: DaneDraRca, *, katalog_xsd: Path) -> bytes:
     for nr in range(1, 38):
         el(blok_iv, f"p{nr}", _kwota(f"IV.{nr:02d}", wartosci_iv.get(f"p{nr}", _ZERO)))
 
+    # V: zasiłki wypłacone przez płatnika (V.01), wynagrodzenie płatnika od nich (V.02) i suma
+    # do potrącenia (V.05). V.03 (wypadkowe) i V.04 (FUS) są zerowe: program ich nie wypłaca.
     blok_v = el(dra, "V")
-    for nr in range(1, 6):
-        el(blok_v, f"p{nr}", _kwota(f"V.{nr:02d}", _ZERO))
+    el(blok_v, "p1", _kwota("V.01", dane.zasilki_chorobowe))
+    el(blok_v, "p2", _kwota("V.02", dane.wynagrodzenie_od_zasilkow))
+    el(blok_v, "p3", _kwota("V.03", _ZERO))
+    el(blok_v, "p4", _kwota("V.04", _ZERO))
+    el(blok_v, "p5", _kwota("V.05", suma_v05(dane)))
 
     # VI: zdrowotna finansowana przez ubezpieczonych (p2), do przekazania p5,
     # kwota do zapłaty p7 (p6 nie wypełnia się).

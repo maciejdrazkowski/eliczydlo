@@ -1233,6 +1233,47 @@ def _liczba_do_art_61_ust_2(conn: sqlite3.Connection, rok: int) -> tuple[int, st
     return liczba, f"pierwszy miesiąc zgłoszenia {od:%Y-%m}"
 
 
+def _wynagrodzenia_12_miesiecy(conn: sqlite3.Connection, umowa_id: int, miesiac: str) -> list[Decimal]:
+    """Wynagrodzenia z zatwierdzonych list za 12 miesięcy kalendarzowych przed `miesiac`
+    (art. 36 ust. 1), każde po odliczeniu składek (art. 3 pkt 3). Miesiąc bez pozycji tej umowy
+    daje zero, a `place.zasilki.podstawa_wymiaru` takie zero odrzuca."""
+    rok, miesiac_nr = int(miesiac[:4]), int(miesiac[5:7])
+    zatwierdzone = [lista for lista in lista_plac.lista_list(conn) if lista.status == STATUS_ZATWIERDZONA]
+    wynik: list[Decimal] = []
+    for wstecz in range(12, 0, -1):
+        rok_m, nr_m = divmod(rok * 12 + miesiac_nr - 1 - wstecz, 12)
+        miesiac_m = f"{rok_m:04d}-{nr_m + 1:02d}"
+        suma = Decimal("0")
+        for lista in zatwierdzone:
+            if lista.miesiac_naleznosci != miesiac_m:
+                continue
+            for pozycja in lista_plac.pozycje_listy(conn, lista.id):
+                if pozycja.umowa_id == umowa_id:
+                    suma += place_zasilki.wynagrodzenie_do_podstawy(
+                        pozycja.podstawa_spoeczna,
+                        pozycja.emerytalne_ubezpieczonego,
+                        pozycja.rentowe_ubezpieczonego,
+                        pozycja.chorobowe_ubezpieczonego,
+                    )
+        wynik.append(suma)
+    return wynik
+
+
+def _podstawa_zasilku(
+    conn: sqlite3.Connection, umowa_id: int, miesiac: str, na_dzien: date
+) -> Decimal:
+    """Podstawa wymiaru zasiłku pracownika z 12 miesięcy list (art. 36, 38 ust. 1, 45 ust. 1).
+
+    Minimum z art. 45 ust. 1 jest na dzień początku niezdolności. Pełny wymiar: program zna
+    tylko umowę o pracę, a ta w kartotece jest pełnym wymiarem (`wymiar_pelny` w `uslugi.zus`)."""
+    minimalne = rejestr_regul.wartosc(rejestr_regul.MINIMALNE_WYNAGRODZENIE, na_dzien)
+    return place_zasilki.podstawa_wymiaru(
+        _wynagrodzenia_12_miesiecy(conn, umowa_id, miesiac),
+        minimalne_wynagrodzenie=minimalne,
+        pelny_wymiar=True,
+    )
+
+
 def dodaj_nieobecnosc_zus_rsa(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,
@@ -1244,14 +1285,15 @@ def dodaj_nieobecnosc_zus_rsa(
     okres_od_tekst: str,
     okres_do_tekst: str,
 ) -> int:
-    """Zgłasza w ZUSRSA zasiłek chorobowy, który wypłaca ZUS.
+    """Zgłasza w ZUSRSA zasiłek chorobowy (kod 313).
 
-    Zasiłek idzie kodem i okresem, bez dni i kwoty (III.B p5 i p6 są opcjonalne w XSD).
     Liczbę ubezpieczonych do chorobowego program bierze z kartoteki (art. 61 ust. 2), nie od
-    wołającego. Odmowy: umowa spoza umowy o pracę, kod inny niż 313, miesiąc spoza RRRR-MM,
-    okres poza miesiącem albo umową, nakładanie na wpisany zasiłek tej umowy, ponad 20
-    ubezpieczonych (płatnik wypłaca zasiłek, a jego rozliczenia w DRA program nie zna:
-    art. 46 ust. 2 u.s.u.s.), brak zgłoszeń do chorobowego.
+    wołającego. Gdy jest do 20, wypłaca ZUS: zasiłek idzie kodem i okresem, bez dni i kwoty
+    (III.B p5 i p6 są opcjonalne w XSD). Gdy jest powyżej 20, wypłaca płatnik: dni i kwota z
+    podstawy z 12 zatwierdzonych list (`place.zasilki`) idą do ZUSRSA, a DRA rozlicza kwotę ze
+    składek (art. 46 ust. 2 u.s.u.s.). Odmowy: umowa spoza umowy o pracę, kod inny niż 313,
+    miesiąc spoza RRRR-MM, okres poza miesiącem albo umową, nakładanie na wpisany zasiłek tej
+    umowy, brak zgłoszeń do chorobowego, podstawa bez 12 miesięcy wynagrodzenia z list.
     """
     umowa = kartoteka.pobierz_umowe(conn, umowa_id)
     if umowa is None:
@@ -1291,14 +1333,14 @@ def dodaj_nieobecnosc_zus_rsa(
         raise NieprawidloweDaneError(
             f"Zasiłek wychodzi poza okres umowy nr {umowa.id}.", kod="place.okres"
         )
-    zgloszonych, podstawa = _liczba_do_art_61_ust_2(conn, pierwszy.year)
-    if place_zasilki.platnik_wyplaca_zasilki(zgloszonych):
-        raise NieprawidloweDaneError(
-            f"Płatnik zgłasza {zgloszonych} ubezpieczonych do chorobowego ({podstawa}), więc wypłaca zasiłek "
-            "(art. 61 ust. 1 pkt 1). Rozliczenie tego zasiłku w DRA (art. 46 ust. 2 u.s.u.s.) wymaga pola "
-            "DRA, którego program nie ma w źródle. Odmowa.",
-            kod="place.zasilek",
-        )
+    zgloszonych, podstawa_liczby = _liczba_do_art_61_ust_2(conn, pierwszy.year)
+    platnik_wyplaca = place_zasilki.platnik_wyplaca_zasilki(zgloszonych)
+    liczba_dni: int | None = None
+    kwota: Decimal | None = None
+    if platnik_wyplaca:
+        liczba_dni = place_zasilki.liczba_dni_zasilkowych(okres_od, okres_do)
+        podstawa = _podstawa_zasilku(conn, umowa_id, miesiac_naleznosci, okres_od)
+        kwota = place_zasilki.kwota_zasilku_chorobowego(podstawa, liczba_dni)
     for istniejacy in place_zasilek_zus.dla_umowy_w_miesiacu(conn, umowa_id, miesiac_naleznosci):
         if okres_od <= istniejacy.okres_do and okres_do >= istniejacy.okres_od:
             raise NieprawidloweDaneError(
@@ -1314,6 +1356,8 @@ def dodaj_nieobecnosc_zus_rsa(
             kod_swiadczenia=kod_swiadczenia,
             okres_od=okres_od,
             okres_do=okres_do,
+            liczba_dni=liczba_dni,
+            kwota=kwota,
         )
         dziennik.zapisz(
             conn,
@@ -1327,7 +1371,10 @@ def dodaj_nieobecnosc_zus_rsa(
                 "okres_od": okres_od.isoformat(),
                 "okres_do": okres_do.isoformat(),
                 "zgloszonych_do_chorobowego": zgloszonych,
-                "podstawa_liczby": podstawa,
+                "podstawa_liczby": podstawa_liczby,
+                "platnik_wyplaca": platnik_wyplaca,
+                "liczba_dni": liczba_dni,
+                "kwota": None if kwota is None else str(kwota),
             },
         )
     return id_nowy

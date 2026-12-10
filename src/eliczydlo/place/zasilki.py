@@ -12,7 +12,8 @@ jednolity tekst Dz.U. 2026 poz. 854):
   rentowej i chorobowej; dla osób innych niż pracownicy odlicza się 13,71 %;
 - art. 11 ust. 1 i 2: miesięczny zasiłek chorobowy wynosi 80 % podstawy,
   a 100 % w wymienionych przypadkach (ciąża, pobranie komórek, wypadek w drodze);
-- art. 11 ust. 4 i 5: zasiłek przysługuje za każdy dzień, a miesiąc to 30 dni;
+- art. 11 ust. 4 i 5: zasiłek przysługuje za każdy dzień, a miesiąc to 30 dni (31. dzień
+  miesiąca nie daje zasiłku);
 - art. 36 ust. 1 i 3: podstawa to przeciętne miesięczne wynagrodzenie za 12
   miesięcy kalendarzowych przed miesiącem niezdolności; za jeden dzień
   jedna trzydziesta tej podstawy;
@@ -33,6 +34,7 @@ zasiłek opiekuńczy i macierzyński, podstawa z art. 37 i 38 ust. 2-3
 from __future__ import annotations
 
 from collections.abc import Sequence
+from datetime import date
 from decimal import ROUND_HALF_UP, Decimal
 
 from eliczydlo.bledy import NieprawidloweDaneError
@@ -43,14 +45,17 @@ GROSZ = Decimal("0.01")
 MIESIECY_PODSTAWY = 12
 #: art. 11 ust. 5 i art. 36 ust. 3: miesiąc zasiłkowy to 30 dni, dzień to 1/30 podstawy.
 DNI_W_MIESIACU_ZASILKOWYM = 30
-#: art. 11 ust. 4: zasiłek przysługuje za każdy dzień, także wolny od pracy.
-NAJWIECEJ_DNI_W_MIESIACU_KALENDARZOWYM = 31
 #: art. 11 ust. 1: podstawowa stopa zasiłku chorobowego.
 STOPA_ZASILKU_PODSTAWOWA = Decimal("0.80")
 #: art. 3 pkt 4 i art. 45 ust. 1: odliczenie 13,71 % od przychodu niepracownika i od minimum.
 ODLICZENIE_NA_ZASILEK = Decimal("0.1371")
 #: art. 61 ust. 1 pkt 1: płatnik wypłaca zasiłki, gdy zgłasza powyżej 20 ubezpieczonych.
 PROG_LICZBY_UBEZPIECZONYCH = 20
+#: Wynagrodzenie płatnika za zasiłek z ubezpieczenia chorobowego (DRA, blok V, pole V.02).
+#: Źródło: poradnik ZUS „DRA deklaracja rozliczeniowa. Jak wypełnić i skorygować” (wydanie
+#: z 2022 r., przykład do bloku V: 447,20 zł × 0,1 % = 0,45 zł). Stawki nie ma w tekście
+#: ustaw w repozytorium; do potwierdzenia w aktualnym poradniku przed produkcją.
+WYNAGRODZENIE_PLATNIKA_OD_ZASILKU = Decimal("0.001")
 
 
 def _grosz(kwota: Decimal) -> Decimal:
@@ -106,6 +111,17 @@ def podstawa_wymiaru(
     return max(srednia, dolna)
 
 
+def liczba_dni_zasilkowych(okres_od: date, okres_do: date) -> int:
+    """Dni zasiłkowe okresu zawartego w jednym miesiącu (art. 11 ust. 4 i 5).
+
+    Liczy się każdy dzień niezdolności, także wolny od pracy, ale miesiąc to 30 dni: dzień 31.
+    miesiąca nie zwiększa zasiłku, więc wynik jest najwyżej 30.
+    """
+    if okres_do < okres_od:
+        raise NieprawidloweDaneError("Koniec zasiłku jest przed jego początkiem.", kod="place.okres")
+    return min((okres_do - okres_od).days + 1, DNI_W_MIESIACU_ZASILKOWYM)
+
+
 def kwota_zasilku_chorobowego(podstawa: Decimal, dni: int) -> Decimal:
     """Zasiłek za `dni` dni niezdolności, stopa 80 % (art. 11 ust. 1, art. 36 ust. 3).
 
@@ -115,9 +131,16 @@ def kwota_zasilku_chorobowego(podstawa: Decimal, dni: int) -> Decimal:
     """
     if podstawa <= 0:
         raise NieprawidloweDaneError("Podstawa wymiaru musi być dodatnia.")
-    if not 1 <= dni <= NAJWIECEJ_DNI_W_MIESIACU_KALENDARZOWYM:
-        raise NieprawidloweDaneError(f"Liczba dni zasiłkowych w miesiącu musi być w przedziale 1-31, jest {dni}.")
+    if not 1 <= dni <= DNI_W_MIESIACU_ZASILKOWYM:
+        raise NieprawidloweDaneError(f"Liczba dni zasiłkowych w miesiącu musi być w przedziale 1-30, jest {dni}.")
     return _grosz(podstawa * dni * STOPA_ZASILKU_PODSTAWOWA / DNI_W_MIESIACU_ZASILKOWYM)
+
+
+def wynagrodzenie_platnika_od_zasilkow(kwota_zasilkow: Decimal) -> Decimal:
+    """DRA V.02: wynagrodzenie płatnika od kwoty zasiłków z ubezpieczenia chorobowego (V.01)."""
+    if kwota_zasilkow < 0:
+        raise NieprawidloweDaneError("Kwota zasiłków nie może być ujemna.", kod="place.zasilek")
+    return _grosz(kwota_zasilkow * WYNAGRODZENIE_PLATNIKA_OD_ZASILKU)
 
 
 def platnik_wyplaca_zasilki(liczba_ubezpieczonych: int) -> bool:

@@ -6281,8 +6281,8 @@ def dodaj_nieobecnosc_zus_rsa(
 ) -> int:
     """Zasiłek ZUS za miesiąc należności do ZUSRSA płatnika: ta sama funkcja co CLI
     `place zasilek-zus dodaj`. Okno i strona przekazują napisy z formularza bez przeróbki.
-    Odmowa (kod inny niż 313, okres poza miesiącem, nakładanie, ponad 20 ubezpieczonych)
-    wychodzi wyjątkiem bez wiersza."""
+    Odmowa (kod inny niż 313, okres poza miesiącem, nakładanie, brak podstawy z 12 list przy
+    płatniku ponad 20 ubezpieczonych) wychodzi wyjątkiem bez wiersza."""
     return uslugi_place.dodaj_nieobecnosc_zus_rsa(
         cfg,
         conn,

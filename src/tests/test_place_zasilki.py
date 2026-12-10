@@ -10,6 +10,7 @@ Dane fikcyjne; minimalne wynagrodzenie 4806,00 zł to wartość użyta tylko w t
 
 from __future__ import annotations
 
+from datetime import date
 from decimal import Decimal
 
 import pytest
@@ -82,10 +83,39 @@ def test_zaokraglenie_do_grosza_polowkowe_w_gore():
     assert z.kwota_zasilku_chorobowego(D("1000.00"), 1) == D("26.67")
 
 
-@pytest.mark.parametrize("dni", [0, 32])
+@pytest.mark.parametrize("dni", [0, 31])
 def test_odmowa_liczby_dni_poza_przedzialem(dni):
-    with pytest.raises(NieprawidloweDaneError, match="1-31"):
+    # art. 11 ust. 5: miesiąc to 30 dni, więc 31 dni zasiłkowych nie istnieje.
+    with pytest.raises(NieprawidloweDaneError, match="1-30"):
         z.kwota_zasilku_chorobowego(D("4314.50"), dni)
+
+
+def test_dni_zasilkowe_okresu_w_miesiacu_art_11_ust_4_i_5():
+    # 2026-11-02..04 to trzy dni. Pełny 31-dniowy październik (1–31) to 30 dni zasiłkowych.
+    assert z.liczba_dni_zasilkowych(date(2026, 11, 2), date(2026, 11, 4)) == 3
+    assert z.liczba_dni_zasilkowych(date(2026, 10, 1), date(2026, 10, 31)) == 30
+    assert z.liczba_dni_zasilkowych(date(2026, 10, 31), date(2026, 10, 31)) == 1
+
+
+def test_dni_zasilkowe_odwrotny_okres_odmawia():
+    with pytest.raises(NieprawidloweDaneError, match="przed jego początkiem"):
+        z.liczba_dni_zasilkowych(date(2026, 11, 4), date(2026, 11, 2))
+
+
+def test_wynagrodzenie_platnika_v02_zaokraglone_do_grosza():
+    # Ten sam zapis co w poradniku ZUS DRA (blok V): 447,20 zł × 0,1 % = 0,4472 → 0,45 zł.
+    assert z.wynagrodzenie_platnika_od_zasilkow(D("447.20")) == D("0.45")
+    # Zasiłek 345,16 zł (test z 4314,50 zł i 3 dni): 345,16 × 0,1 % = 0,34516 → 0,35 zł.
+    assert z.wynagrodzenie_platnika_od_zasilkow(D("345.16")) == D("0.35")
+
+
+def test_wynagrodzenie_platnika_bez_zasilkow_jest_zero():
+    assert z.wynagrodzenie_platnika_od_zasilkow(D("0")) == D("0.00")
+
+
+def test_wynagrodzenie_platnika_odmawia_ujemnej_kwoty():
+    with pytest.raises(NieprawidloweDaneError, match="ujemna"):
+        z.wynagrodzenie_platnika_od_zasilkow(D("-1"))
 
 
 def test_odmowa_zerowej_podstawy():

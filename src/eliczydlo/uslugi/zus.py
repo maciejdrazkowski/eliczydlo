@@ -23,6 +23,7 @@ from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core.pliki import oznacz_plik_nieaktualny
 from eliczydlo.place import kartoteka as place_kartoteka
 from eliczydlo.place import zasilek_zus as place_zasilek_zus
+from eliczydlo.place import zasilki as place_zasilki
 from eliczydlo.place import lista as place_lista
 from eliczydlo.podatki import deklaracja, rejestr_regul
 from eliczydlo.podatki import skladki_spoleczne as podatki_skladki_spoleczne
@@ -725,8 +726,8 @@ def _nieobecnosci_zus_rsa(conn: sqlite3.Connection, miesiac: str) -> tuple[kedu_
                 kod_swiadczenia=zasilek.kod_swiadczenia,
                 okres_od=zasilek.okres_od,
                 okres_do=zasilek.okres_do,
-                liczba_dni=None,
-                kwota=None,
+                liczba_dni=zasilek.liczba_dni,
+                kwota=zasilek.kwota,
             )
         )
     return tuple(wynik)
@@ -822,6 +823,12 @@ def _dane_platnika(
         )
         for z in sorted(zbiory.values(), key=lambda z: (z.nazwisko, z.imie, z.pesel, z.kod))
     )
+    # Zasiłki wypłacone przez płatnika za ten sam miesiąc należności, które DRA rozlicza (V.01),
+    # i wynagrodzenie płatnika od nich (V.02). Zasiłek bez kwoty płaci ZUS, więc nie wchodzi tu.
+    zasilki_chorobowe = sum(
+        (z.kwota for z in place_zasilek_zus.dla_miesiaca(conn, miesiac) if z.kwota is not None),
+        Decimal("0"),
+    )
     return kedu_platnika.DaneDraRca(
         okres=okres,
         nip=cfg.firma_nip,
@@ -837,6 +844,8 @@ def _dane_platnika(
         symbol=SYMBOL_PROGRAMU,
         wersja=__version__,
         nieobecnosci=_nieobecnosci_rsa(conn, zatwierdzone) + _nieobecnosci_zus_rsa(conn, miesiac),
+        zasilki_chorobowe=zasilki_chorobowe,
+        wynagrodzenie_od_zasilkow=place_zasilki.wynagrodzenie_platnika_od_zasilkow(zasilki_chorobowe),
     )
 
 
