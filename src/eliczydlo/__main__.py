@@ -12365,7 +12365,7 @@ def _uruchom(argv: list[str] | None = None) -> int:
     )
 
     rozliczenie_parser = faktury_sub.add_parser(
-        "rozliczenie", help="wystaw fakturę rozliczeniową ROZ z odliczeniem zaliczek (tylko KPiR, JDG)"
+        "rozliczenie", help="wystaw fakturę rozliczeniową ROZ z odliczeniem zaliczek (KPiR, JDG i spółka)"
     )
     _dodaj_argumenty_zaliczkowe(rozliczenie_parser)
     rozliczenie_parser.add_argument(

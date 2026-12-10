@@ -1,7 +1,7 @@
 """Ekran „Faktura zaliczkowa i rozliczeniowa” (ZAL i ROZ).
 
 Strona zleca wystawienie przez kolejkę (`faktura_zaliczkowa`), tak jak kreator FV: wysyłka do KSeF
-idzie wyłącznie przez workera, środowisko bierze z sesji, a odmowy (zły zestaw, spółka, numer
+idzie wyłącznie przez workera, środowisko bierze z sesji, a odmowy (zły zestaw, numer
 zaliczki) wychodzą PRZED kolejką i nie zużywają tokenu operacji. Ten sam adapter co okno i CLI
 (`klienci.polecenia.wystaw_zaliczke_z_formularza`).
 """
