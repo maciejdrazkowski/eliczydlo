@@ -253,20 +253,26 @@ def test_dra_bez_wymiaru_w_umowie_odmawia_z_nazwa_osoby(tmp_path, conn, kontekst
 # --- korekta umowy sprzed migracji 0104 (NULL) przy złożonej DRA ------------------------------------
 
 
-def _umowa_bez_wymiaru_z_zlozona_dra(cfg, conn, kontekst) -> int:
-    """Umowa o pracę od 1.01.2025 z wymiarem NULL, jak wiersz sprzed migracji, i złożona DRA za listopad 2026.
-    Stara DRA wpisywała 1/1 na sztywno, więc korekta do 1/1 nie zmienia tego, co poszło do ZUS."""
-    umowa_id = _osoba(cfg, conn, kontekst, 1, obowiazuje_od_tekst="2025-01-01")
-    conn.execute("UPDATE umowa_placowa SET wymiar_etatu = NULL WHERE id = ?", (umowa_id,))
-    conn.commit()
+def _umowa_bez_wymiaru_z_zlozona_dra(cfg, conn, kontekst, *, wymiar_w_dra: str) -> int:
+    """Umowa o pracy z wymiarem `wymiar_w_dra`, której lista za 2026-11 weszła do DRA płatnika za 2026-12.
+    Plik DRA jest zapisany na dysku, a jego SHA-256 złożony w rejestrze. Potem wymiar NULL, jak wiersz sprzed
+    migracji 0104: korekta do 1/1 przechodzi tylko wtedy, gdy III.B p3 tego pliku wykazuje 1/1."""
+    _stopa_od_2025(cfg, conn, kontekst)
+    umowa_id = _osoba(cfg, conn, kontekst, 1, obowiazuje_od_tekst="2025-01-01", wymiar_etatu=wymiar_w_dra)
+    brutto = "5000.00" if wymiar_w_dra == "1/1" else "2000.00"
+    _lista_zatwierdzona(cfg, conn, kontekst, "2026-11", [(umowa_id, brutto)])
+    wynik = uslugi_zus.dra_rca_kedu_platnika(cfg, conn, "2026-12", dzis=DZIS)
     uslugi_zlozenia.odnotuj(
         conn,
         kontekst=kontekst,
         kanal="zus_dra",
         rodzaj="ZUS DRA",
-        okres="2026-11",
+        okres="2026-12",
         zlozono="2026-12-15",
+        plik_zlozony=wynik.sciezka,
     )
+    conn.execute("UPDATE umowa_placowa SET wymiar_etatu = NULL WHERE id = ?", (umowa_id,))
+    conn.commit()
     return umowa_id
 
 
@@ -290,17 +296,18 @@ def _skoryguj(cfg, conn, kontekst, umowa_id: int, **zmiany) -> None:
 def test_korekta_bez_wymiaru_na_pol_etatu_przy_zlozonej_dra_odmawia(tmp_path, conn, kontekst):
     # 1/2 nie zgadza się z DRA złożoną jako 1/1: zmiana wraca pod regułę DRA i jest odmową.
     cfg = _cfg(tmp_path)
-    umowa_id = _umowa_bez_wymiaru_z_zlozona_dra(cfg, conn, kontekst)
+    umowa_id = _umowa_bez_wymiaru_z_zlozona_dra(cfg, conn, kontekst, wymiar_w_dra="1/1")
     with pytest.raises(NieprawidloweDaneError, match="rozliczony w DRA") as blad:
         _skoryguj(cfg, conn, kontekst, umowa_id, wymiar_etatu="1/2")
     assert blad.value.kod == "place.dra"
     assert conn.execute("SELECT wymiar_etatu FROM umowa_placowa").fetchone() == (None,)
 
 
-def test_korekta_bez_wymiaru_na_pelny_etat_przy_zlozonej_dra_przechodzi(tmp_path, conn, kontekst):
-    # Sama zmiana NULL -> 1/1 przy niezmienionej reszcie: DRA wpisywała 1/1, więc złożona deklaracja się nie zmienia.
+def test_korekta_bez_wymiaru_na_pelny_etat_przy_dra_z_1_1_przechodzi(tmp_path, conn, kontekst):
+    # III.B p3 pliku DRA wykazuje 1/1 dla tej osoby (licznik 001, mianownik 001), a korekta NULL -> 1/1 przy
+    # niezmienionej reszcie nie zmienia tej deklaracji: przechodzi.
     cfg = _cfg(tmp_path)
-    umowa_id = _umowa_bez_wymiaru_z_zlozona_dra(cfg, conn, kontekst)
+    umowa_id = _umowa_bez_wymiaru_z_zlozona_dra(cfg, conn, kontekst, wymiar_w_dra="1/1")
     _skoryguj(cfg, conn, kontekst, umowa_id)
     assert conn.execute("SELECT wymiar_etatu FROM umowa_placowa").fetchone() == ("1/1",)
     assert conn.execute(
@@ -308,10 +315,33 @@ def test_korekta_bez_wymiaru_na_pelny_etat_przy_zlozonej_dra_przechodzi(tmp_path
     ).fetchone() == (1,)
 
 
+def test_korekta_bez_wymiaru_na_pelny_etat_przy_dra_z_1_2_odmawia_z_odeslaniem_do_eplatnika(tmp_path, conn, kontekst):
+    # III.B p3 pliku DRA wykazuje 1/2, a korekta wpisuje 1/1: to zmiana złożonej deklaracji, więc odmowa,
+    # a korekta idzie w ePłatniku. Kartoteka zostaje bez wymiaru.
+    cfg = _cfg(tmp_path)
+    umowa_id = _umowa_bez_wymiaru_z_zlozona_dra(cfg, conn, kontekst, wymiar_w_dra="1/2")
+    with pytest.raises(NieprawidloweDaneError, match="ePłatnik") as blad:
+        _skoryguj(cfg, conn, kontekst, umowa_id)
+    assert blad.value.kod == "place.dra_wymiar"
+    assert "wymiar 1/2" in str(blad.value)
+    assert conn.execute("SELECT wymiar_etatu FROM umowa_placowa").fetchone() == (None,)
+
+
+def test_korekta_bez_wymiaru_na_pelny_etat_bez_pliku_dra_odmawia(tmp_path, conn, kontekst):
+    # Złożona DRA bez pliku na dysku nie ma z czego odczytać III.B p3: odmowa, nie zgadywanie 1/1.
+    cfg = _cfg(tmp_path)
+    umowa_id = _umowa_bez_wymiaru_z_zlozona_dra(cfg, conn, kontekst, wymiar_w_dra="1/1")
+    uslugi_zus.sciezka_pliku_platnika(cfg, "2026-12").unlink()
+    with pytest.raises(NieprawidloweDaneError, match="Nie ma złożonego pliku DRA") as blad:
+        _skoryguj(cfg, conn, kontekst, umowa_id)
+    assert blad.value.kod == "place.dra_wymiar_brak_pliku"
+    assert conn.execute("SELECT wymiar_etatu FROM umowa_placowa").fetchone() == (None,)
+
+
 def test_korekta_bez_wymiaru_z_inna_zmiana_przy_zlozonej_dra_odmawia(tmp_path, conn, kontekst):
     # Wymiar 1/1 jak wyżej, ale z inną zmianą pola (PIT-2): to już zmiana złożonej deklaracji, więc DRA blokuje.
     cfg = _cfg(tmp_path)
-    umowa_id = _umowa_bez_wymiaru_z_zlozona_dra(cfg, conn, kontekst)
+    umowa_id = _umowa_bez_wymiaru_z_zlozona_dra(cfg, conn, kontekst, wymiar_w_dra="1/1")
     with pytest.raises(NieprawidloweDaneError, match="rozliczony w DRA"):
         _skoryguj(cfg, conn, kontekst, umowa_id, pit2=True)
     assert conn.execute("SELECT wymiar_etatu, pit2 FROM umowa_placowa").fetchone() == (None, 0)
