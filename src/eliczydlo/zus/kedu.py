@@ -37,8 +37,9 @@ Pola pomijane i dlaczego:
 * II.p6 (nazwa skrócona) — program nie ma jej w konfiguracji, a pole jest
   opcjonalne; nie zgadujemy brzmienia z rejestru ZUS;
 * III.p3 (stopa wypadkowa), X.p6 — puste na wydruku wzorcowym;
-* XI poza formą obowiązującą w miesiącu, XII (roczne rozliczenie) — patrz
-  `zus.brak_wzoru_kedu`.
+* XI poza formą obowiązującą w miesiącu. XII (roczne rozliczenie) buduje się tylko za kwiecień,
+  z danymi z `RocznaSkladkaWlasciciela` (poradnik ZUS DRA, „w ZUS DRA (blok XII), jeżeli prowadzisz
+  działalność gospodarczą jednoosobowo”); bez nich kwiecień odmawia (`zus.dra_xii_brak_rozliczenia`).
 """
 
 from __future__ import annotations
@@ -88,6 +89,65 @@ _PESEL_STULECIA = {0: 1900, 1: 2000, 2: 2100, 3: 2200, 4: 1800}
 
 
 @dataclass(frozen=True)
+class RocznaSkladkaWlasciciela:
+    """Roczne rozliczenie składki zdrowotnej właściciela JDG za rok składkowy zaczęty w roku `rok`:
+    blok ZUS DRA XII (płatnik bez osób) albo ZUS RCA III.F (płatnik z osobami). Ten sam typ XSD
+    (`t_RRSR`). Kwoty gotowe z usługi rozliczeń (liniowy); moduł ich nie liczy poza różnicą do
+    dopłaty i zwrotu."""
+
+    #: p1: rok, za który jest rozliczenie.
+    rok: int
+    #: p14: dochód z działalności za rok (bez zbycia, jeśli nie wliczone).
+    dochod: Decimal
+    #: p16: roczna podstawa wymiaru: dochód, nie niższy niż minimalna roczna podstawa.
+    podstawa: Decimal
+    #: p17: roczna składka.
+    skladka_roczna: Decimal
+    #: p18: suma miesięcznych należnych składek za rok składkowy.
+    suma_miesiecznych: Decimal
+    #: p15: właściciel świadomie doliczył zbycie do podstawy (art. 81 ust. 2ze u.ś.o.z.).
+    zbycie_wliczone: bool
+
+    @property
+    def doplata(self) -> Decimal:
+        """p19 (p28): składka roczna wyższa od sumy miesięcznych."""
+        return max(self.skladka_roczna - self.suma_miesiecznych, _ZERO)
+
+    @property
+    def zwrot(self) -> Decimal:
+        """p20 (p29): nadpłata z rocznego rozliczenia. Poradnik ZUS DRA (przypis 8) mówi, że ZUS sam
+        zalicza ją z urzędu na poczet bieżących składek, chyba że płatnik złoży wniosek o zwrot, więc
+        program wykazuje ją w bloku rocznym i nie pomniejsza miesięcznych składek ani IX.02."""
+        return max(self.suma_miesiecznych - self.skladka_roczna, _ZERO)
+
+
+def zapisz_blok_rocznego(blok: etree._Element, roczna: RocznaSkladkaWlasciciela, *, oznaczenie: str) -> None:
+    """Pola bloku rocznego (p1–p29 typu `t_RRSR`) w kolejności XSD, do elementu `blok`: `III.F` w RCA
+    albo `XII` w DRA. Wypełnia się tylko jedna para: dopłata (p19, p28) albo zwrot (p20, p29), bo
+    poradnik ZUS DRA (przypis 18) każe podać wyłącznie jedną kwotę: „do dopłaty (p. 28) albo do zwrotu
+    (p. 29)”. Forma jedna, liniowy, więc łączna kwota równa kwocie z formy (p. 19 = p. 28, p. 20 = p. 29)."""
+    ns = PRZESTRZEN_NAZW
+
+    def el(nazwa: str, tekst: str) -> None:
+        etree.SubElement(blok, f"{{{ns}}}{nazwa}").text = tekst
+
+    el("p1", str(roczna.rok))
+    el("p13", "true")
+    el("p14", _kwota(f"{oznaczenie} p14", roczna.dochod))
+    if roczna.zbycie_wliczone:
+        el("p15", "true")
+    el("p16", _kwota(f"{oznaczenie} p16", roczna.podstawa))
+    el("p17", _kwota(f"{oznaczenie} p17", roczna.skladka_roczna))
+    el("p18", _kwota(f"{oznaczenie} p18", roczna.suma_miesiecznych))
+    if roczna.doplata > 0:
+        el("p19", _kwota(f"{oznaczenie} p19", roczna.doplata))
+        el("p28", _kwota(f"{oznaczenie} p28", roczna.doplata))
+    if roczna.zwrot > 0:
+        el("p20", _kwota(f"{oznaczenie} p20", roczna.zwrot))
+        el("p29", _kwota(f"{oznaczenie} p29", roczna.zwrot))
+
+
+@dataclass(frozen=True)
 class DaneDRA:
     """Wszystko, co wchodzi do deklaracji. `forma` to 'liniowy' albo
     'skala' (forma obowiązująca w miesiącu), `dochod_podstawy` to dochód
@@ -130,6 +190,9 @@ class DaneDRA:
     #: dla przedsiębiorcy bez pracowników zawsze 0,00 (art. 9–10 ustawy
     #: o ochronie roszczeń pracowniczych) i pola nie potrzebuje.
     fp_fs: Decimal = Decimal("0.00")
+    #: Roczne rozliczenie składki zdrowotnej właściciela (blok XII). Tylko w kwietniu, bo za kwiecień
+    #: składa się je w DRA; przy innym miesiącu i przy braku w kwietniu buduj_xml odmawia.
+    roczna: RocznaSkladkaWlasciciela | None = None
 
 
 def _kwota(nazwa: str, wartosc: Decimal) -> str:
@@ -174,19 +237,6 @@ def sprawdz_format_okresu(okres: str) -> None:
         raise NieprawidloweDaneError(f"Okres {okres!r} nie ma postaci RRRR-MM.", kod="zus.dra_kedu")
 
 
-def sprawdz_okres_dra_xii(okres: str) -> None:
-    """Odmowy generatora DRA właściciela bez osób: format i kwiecień. Kwiecień niesie roczne
-    rozliczenie w bloku XII, którego ten generator nie buduje. JDG z pracownikami rozlicza się
-    w RCA III.F (`kedu_platnika`), więc tej odmowy nie dotyczy."""
-    sprawdz_format_okresu(okres)
-    if okres.endswith("-04"):
-        raise NieprawidloweDaneError(
-            f"DRA za {okres} zawiera roczne rozliczenie składki zdrowotnej "
-            "(blok XII), którego generator nie buduje. Wypełnij tę deklarację "
-            "w e-Płatniku.", kod="zus.brak_wzoru_kedu"
-        )
-
-
 def dochod_do_bloku_xi(dochod_podstawy: Decimal) -> Decimal:
     """Kwota dochodu miesiąca poprzedzającego wpisywana do bloku XI (p2 na
     skali, p6 na liniowym). Przy stracie 0,00, nie kwota ujemna: ZUS, FAQ
@@ -203,7 +253,18 @@ def buduj_xml(dane: DaneDRA, *, katalog_xsd: Path) -> bytes:
     """KEDU z jedną deklaracją DRA (numer 01, korekty poza zakresem),
     zwalidowany XSD przed zwróceniem (AGENTS.md, reguła twarda 8).
     Deterministyczny: te same dane dają te same bajty."""
-    sprawdz_okres_dra_xii(dane.okres)
+    sprawdz_format_okresu(dane.okres)
+    kwiecien = dane.okres.endswith("-04")
+    if kwiecien and dane.roczna is None:
+        raise NieprawidloweDaneError(
+            f"DRA za {dane.okres} niesie roczne rozliczenie składki zdrowotnej (blok XII), a nie "
+            "podano rozliczenia. Plik nie powstał.", kod="zus.dra_xii_brak_rozliczenia"
+        )
+    if not kwiecien and dane.roczna is not None:
+        raise NieprawidloweDaneError(
+            f"Roczne rozliczenie składki (blok XII) idzie tylko za kwiecień, a DRA za {dane.okres} "
+            "je niesie. Plik nie powstał.", kod="zus.dra_xii_nie_w_kwietniu"
+        )
     kod = dane.kod_tytulu[:4]
     if len(dane.kod_tytulu) != 6 or kod not in KODY_DRA:
         raise NieprawidloweDaneError(
@@ -367,9 +428,12 @@ def buduj_xml(dane: DaneDRA, *, katalog_xsd: Path) -> bytes:
     for nr in range(1, 6):
         el(blok_v, f"p{nr}", zero)
 
+    # VI.02 = składka za miesiąc plus dopłata z rocznego rozliczenia (XII p19); poradnik ZUS DRA, blok XIII:
+    # „Wysokość dopłaty należy również wykazać w blokach VI i IX”. Zwrot w VI nie wchodzi (przypis 8, zob. `RocznaSkladkaWlasciciela.zwrot`).
+    zdrowotna_razem = dane.skladka + (dane.roczna.doplata if dane.roczna is not None else _ZERO)
     blok_vi = el(dra, "VI")
     el(blok_vi, "p1", zero)
-    el(blok_vi, "p2", skladka)
+    el(blok_vi, "p2", _kwota("VI.02", zdrowotna_razem))
     el(blok_vi, "p3", zero)
     el(blok_vi, "p4", zero)
     # Sumy kontrolne z opisów pól formularza liczone z wpisanych elementów:
@@ -449,15 +513,18 @@ def buduj_xml(dane: DaneDRA, *, katalog_xsd: Path) -> bytes:
         do_zaplaty - _suma(blok_iv, "p37") - _suma(blok_vii, "p3")
     )
     if (
-        zdrowotna_w_ix != dane.skladka
-        or _suma(blok_xi, f"p{pierwsze + 3}") != zdrowotna_w_ix
+        zdrowotna_w_ix != zdrowotna_razem
+        or _suma(blok_xi, f"p{pierwsze + 3}") != dane.skladka
     ):
         raise NieprawidloweDaneError(
             f"Sumy DRA za {dane.okres} nie zgadzają się ze składką zdrowotną "
-            f"({dane.skladka} zł): IX.02 = {do_zaplaty} zł, z tego zdrowotna "
+            f"({zdrowotna_razem} zł z dopłatą): IX.02 = {do_zaplaty} zł, z tego zdrowotna "
             f"{zdrowotna_w_ix} zł (IV.37 = {_suma(blok_iv, 'p37')} zł, "
             f"VII.03 = {_suma(blok_vii, 'p3')} zł).", kod="zus.dra_kedu"
         )
+
+    if dane.roczna is not None:
+        zapisz_blok_rocznego(el(dra, "XII"), dane.roczna, oznaczenie="XII")
 
     blok_xiii = el(dra, "XIII")
     el(blok_xiii, "p1", dane.data_wypelnienia.isoformat())
