@@ -35,6 +35,7 @@ from eliczydlo.bledy import (
 )
 from eliczydlo import __version__
 from eliczydlo.kpir.reguly import RegulaZakupu, zdanie_propozycji
+from eliczydlo.podatki import wplaty as podatki_wplaty
 from eliczydlo.zlozenia.model import (
 
     KANALY as ZLOZENIA_KANALY,
@@ -236,8 +237,14 @@ _KPIR_EKSPORTUJ_POZA_BRAMA: frozenset[str] = frozenset({"srodki-trwale"})
 #:   zaliczki CIT, więc bramka KPiR odrzuciłaby ekran, który dla tej
 #:   formy prawnej jest właśnie przeznaczony. Funkcja jest czystym
 #:   odczytem i nie zapisuje niczego.
+#:
+#: * `qr-przelew` — kod QR zobowiązań kroku 6 dla OBU form: ekran Płatności
+#:   (`uslugi.rozliczenie.platnosci_miesiaca`) rozgałęzia się w środku usługi,
+#:   a składki DRA płatnika są w obu torach. Brama KPiR odmawiałaby spółce kodu
+#:   CIT i składek DRA, które jej ekran już pokazuje. Brama idzie po poleceniu, nie
+#:   po `--rodzaj`: odmowa rodzaju spoza zestawu i tak wychodzi z usługi.
 _PODATKI_POZA_BRAMA: frozenset[str] = frozenset(
-    {"reguly", "gotowosc", "wplata", "urzady", "ile-odlozyc"}
+    {"reguly", "gotowosc", "wplata", "urzady", "ile-odlozyc", "qr-przelew"}
 )
 
 
@@ -1961,6 +1968,18 @@ def _polecenie_podatki_wplata_dodaj(args: argparse.Namespace) -> int:
     from eliczydlo.podatki import wplaty
     from eliczydlo.uslugi import dokumenty as uslugi_dokumenty
     from eliczydlo.uslugi import podatki as uslugi_podatki
+
+    if args.rodzaj == wplaty.RODZAJ_SKLADKI_ZUS_PLATNIKA:
+        # Zwykły zapis wiersza nie tworzy dekretu spółki ani kol. 15 JDG, więc składki
+        # płatnika idą tą samą drogą co ekran DRA. Ta droga nie przyjmuje potwierdzenia
+        # ani uwag: odmowa, zamiast cichego zgubienia pola.
+        if args.plik is not None or args.uwagi is not None:
+            print(
+                "ODMOWA: składki płatnika (DRA) nie przyjmują --plik ani --uwagi: "
+                "ekran DRA ich nie zapisuje."
+            )
+            return 1
+        return _zaplac_skladki_platnika(args, "podatki wpłata dodaj")
 
     cfg, conn = _otworz_baze(args)
     try:
@@ -9704,6 +9723,13 @@ def _polecenie_place_lista_pozycja(args: argparse.Namespace) -> int:
 
 
 def _polecenie_place_wplata(args: argparse.Namespace) -> int:
+    return _zaplac_skladki_platnika(args, "place wplata")
+
+
+def _zaplac_skladki_platnika(args: argparse.Namespace, komenda: str) -> int:
+    """Wpłata składek płatnika (DRA) przez `uslugi.place.zaplac_skladki_platnika`, tę
+    samą funkcję, którą woła ekran DRA i strona. Idą tędy `place wplata` oraz
+    `podatki wplata dodaj --rodzaj skladki_zus_platnika`."""
     from eliczydlo.uslugi import place as uslugi_place
 
     cfg, conn = _otworz_baze(args)
@@ -9711,7 +9737,7 @@ def _polecenie_place_wplata(args: argparse.Namespace) -> int:
         wynik = uslugi_place.zaplac_skladki_platnika(
             cfg,
             conn,
-            kontekst=_kontekst(cfg, "place wplata"),
+            kontekst=_kontekst(cfg, komenda),
             okres=args.okres,
             data_tekst=args.data,
             kwota_tekst=args.kwota,
@@ -11386,7 +11412,9 @@ def _uruchom(argv: list[str] | None = None) -> int:
     wplata_dodaj.add_argument(
         "--rodzaj",
         required=True,
-        choices=["skladka_zdrowotna", "zaliczka_pit", "vat", "zaliczka_cit", "zaliczka_pit4"],
+        # Cały zbiór rejestru wpłat. `skladki_zus_platnika` idzie drogą ekranu DRA
+        # (`place wplata`), nie zwykłym zapisem wiersza: patrz handler.
+        choices=list(podatki_wplaty.RODZAJE),
     )
     wplata_dodaj.add_argument(
         "--data",
@@ -11413,13 +11441,11 @@ def _uruchom(argv: list[str] | None = None) -> int:
 
     wplata_lista = wplata_sub.add_parser("lista", help="pokaż ewidencję wpłat")
     wplata_lista.add_argument(
-        # Cztery wartości, nie dwie: `vat` brakowało tu od migracji 0029
-        # (rodzaj dało się ZAPISAĆ, ale nie dało się nim FILTROWAĆ listy),
-        # `zaliczka_cit` dochodzi z migracją 0037. Zbiór jest ten sam, co
-        # w `podatki.wplaty.RODZAJE`.
+        # Ten sam zbiór co `podatki.wplaty.RODZAJE` (przez stałą, nie przez
+        # przepisaną listę): filtr nie odrzuca rodzaju, który rejestr już zawiera.
         "--rodzaj",
         default=None,
-        choices=["skladka_zdrowotna", "zaliczka_pit", "vat", "zaliczka_cit", "zaliczka_pit4"],
+        choices=list(podatki_wplaty.RODZAJE),
     )
     wplata_lista.add_argument(
         "--rok", type=int, default=None, help="filtr po ROKU PRZELEWU, nie po roku okresu"
@@ -13430,7 +13456,7 @@ def _uruchom(argv: list[str] | None = None) -> int:
         # Ten sam zbiór, co w `podatki wplata dodaj --rodzaj` wyżej
         # (i w `podatki.wplaty.RODZAJE`): kod QR powstaje tylko dla
         # zobowiązań, które krok 6 umie policzyć.
-        choices=["skladka_zdrowotna", "zaliczka_pit", "vat", "zaliczka_cit", "zaliczka_pit4"],
+        choices=list(podatki_wplaty.RODZAJE),
     )
     mzp_parser = podatki_sub.add_parser(
         "mzp-podstawa",

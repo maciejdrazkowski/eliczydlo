@@ -1,0 +1,175 @@
+"""Składki płatnika (DRA) w wierszu poleceń: `podatki qr-przelew --rodzaj
+skladki_zus_platnika` i `podatki wplata dodaj --rodzaj skladki_zus_platnika`.
+
+Obie komendy idą tymi funkcjami, które woła ekran DRA: kod QR przez
+`klienci.polecenia.zapisz_kod_qr_przelewu` z `RODZAJ_QR_SKLADEK_PLATNIKA`,
+wpłata przez `uslugi.place.zaplac_skladki_platnika`. Oczekiwana kwota to IX.02
+DRA 2026-12 = 3815,67, liczona ręcznie w nagłówku `test_zus_kedu_platnika.py`
+(fixtura `spolka_z_lista` z `test_place_wplaty.py`), a nie odczyt z programu.
+Kod QR czytany jest dekoderem OpenCV z PNG, jak w `test_przelew_qr.py`.
+Dane fikcyjne: NIP testowy i rachunek składkowy z `test_place_wplaty.py`.
+"""
+
+from __future__ import annotations
+
+import hashlib
+from decimal import Decimal
+from pathlib import Path
+
+import cv2
+import numpy as np
+
+from eliczydlo.__main__ import main
+from eliczydlo.core import db
+from eliczydlo.klienci import polecenia
+from eliczydlo.ksiegi import dziennik as ksiegi_dziennik
+from eliczydlo.podatki import wplaty as podatki_wplaty
+from tests.conftest import NIP_TESTOWY, kontekst_testowy
+from tests.test_place_wplaty import _RACHUNEK_ZUS, spolka, spolka_z_lista  # noqa: F401 (fixtury)
+
+OKRES = "2026-12"
+RODZAJ = podatki_wplaty.RODZAJ_SKLADKI_ZUS_PLATNIKA
+
+
+def _png(cfg) -> Path:
+    return cfg.sciezka("biezace") / "2026" / "przelewy" / f"{OKRES}-qr-przelew-{RODZAJ}.png"
+
+
+def _odczyt_qr(bajty: bytes) -> str:
+    obraz = cv2.imdecode(np.frombuffer(bajty, dtype=np.uint8), cv2.IMREAD_COLOR)
+    assert obraz is not None
+    odczyt, *_ = cv2.QRCodeDetector().detectAndDecode(obraz)
+    return odczyt
+
+
+def _liczba_wplat(cfg) -> int:
+    conn = db.polacz(cfg.sciezka("baza_danych"))
+    try:
+        return conn.execute("SELECT COUNT(*) FROM wplata WHERE rodzaj = ?", (RODZAJ,)).fetchone()[0]
+    finally:
+        conn.close()
+
+
+def test_qr_skladek_z_cli_niesie_kwote_ix02_na_rachunek_zus(spolka_z_lista, capsys):
+    cfg, conn = spolka_z_lista
+    conn.close()
+
+    kod = main(
+        ["--config", str(cfg.plik_config), "podatki", "qr-przelew", "--okres", OKRES, "--rodzaj", RODZAJ]
+    )
+
+    assert kod == 0
+    bajty = _png(cfg).read_bytes()
+    assert bajty.startswith(b"\x89PNG\r\n\x1a\n")
+    # 3815,67 zł to 381567 w polu kwoty; rachunek z sekcji [zus]; tytuł DRA za 2026-12.
+    lancuch = _odczyt_qr(bajty)
+    assert lancuch.startswith(f"|PL|{_RACHUNEK_ZUS}|381567|")
+    assert lancuch.endswith(f"|DRA 26M12 / NIP {NIP_TESTOWY}|||")
+    assert "3815,67 zł" in capsys.readouterr().out
+
+    conn = db.polacz(cfg.sciezka("baza_danych"))
+    try:
+        wpisy = conn.execute(
+            "SELECT COUNT(*) FROM dziennik_zdarzen WHERE operacja = 'qr_przelew_zapisany'"
+        ).fetchone()[0]
+    finally:
+        conn.close()
+    assert wpisy == 1
+
+
+def test_qr_skladek_z_cli_bajt_w_bajt_jak_z_ekranu_dra(spolka_z_lista):
+    cfg, conn = spolka_z_lista
+    conn.close()
+    assert main(
+        ["--config", str(cfg.plik_config), "podatki", "qr-przelew", "--okres", OKRES, "--rodzaj", RODZAJ]
+    ) == 0
+    z_cli = _png(cfg).read_bytes()
+
+    # Ekran DRA (przycisk „Kod QR”) woła ten sam adapter z tym samym rodzajem.
+    conn = db.polacz(cfg.sciezka("baza_danych"))
+    try:
+        wynik = polecenia.zapisz_kod_qr_przelewu(
+            cfg,
+            conn,
+            OKRES,
+            polecenia.RODZAJ_QR_SKLADEK_PLATNIKA,
+            kontekst=kontekst_testowy("ekran DRA"),
+        )
+    finally:
+        conn.close()
+
+    assert wynik.sha256 == hashlib.sha256(z_cli).hexdigest()
+    assert _png(cfg).read_bytes() == z_cli
+
+
+def test_wplata_skladek_z_cli_zapisuje_wiersz_i_dekret_spolki(spolka_z_lista, capsys):
+    cfg, conn = spolka_z_lista
+    conn.close()
+
+    kod = main(
+        [
+            "--config", str(cfg.plik_config), "podatki", "wplata", "dodaj",
+            "--rodzaj", RODZAJ, "--data", "2027-01-15", "--okres", OKRES, "--kwota", "3815,67",
+        ]
+    )
+
+    assert kod == 0
+    # Komunikat wpłaty DRA z usługi (`WynikWplatyPlatnika.komunikat`) pisze kwotę z kropką.
+    assert "Wpłata 3815.67 zł za DRA 2026-12 zapisana" in capsys.readouterr().out
+    conn = db.polacz(cfg.sciezka("baza_danych"))
+    try:
+        rodzaj, data_wplaty, okres, kwota, dekret_id = conn.execute(
+            "SELECT rodzaj, data_wplaty, okres, kwota, dekret_id FROM wplata WHERE rodzaj = ?",
+            (RODZAJ,),
+        ).fetchone()
+        assert (rodzaj, data_wplaty, okres) == (RODZAJ, "2027-01-15", OKRES)
+        assert Decimal(kwota) == Decimal("3815.67")
+        assert dekret_id is not None
+        # Ten sam dekret co ekran DRA: Wn 225 = Ma 130 = 3815,67 (test_place_wplaty.py).
+        pozycje = ksiegi_dziennik.pozycje_dekretu(conn, dekret_id)
+        wn = {p.konto_numer: p.kwota for p in pozycje if p.strona == "Wn"}
+        ma = {p.konto_numer: p.kwota for p in pozycje if p.strona == "Ma"}
+        assert wn == {"225": Decimal("3815.67")}
+        assert ma == {"130": Decimal("3815.67")}
+    finally:
+        conn.close()
+
+    assert main(
+        ["--config", str(cfg.plik_config), "podatki", "wplata", "lista", "--rodzaj", RODZAJ]
+    ) == 0
+    assert "składki ZUS płatnika" in capsys.readouterr().out
+
+
+def test_wplata_skladek_z_plikiem_odmowa_bez_wiersza(spolka_z_lista, tmp_path, capsys):
+    cfg, conn = spolka_z_lista
+    conn.close()
+    potwierdzenie = tmp_path / "przelew.pdf"
+    potwierdzenie.write_bytes(b"%PDF-1.4\n")
+
+    kod = main(
+        [
+            "--config", str(cfg.plik_config), "podatki", "wplata", "dodaj",
+            "--rodzaj", RODZAJ, "--data", "2027-01-15", "--okres", OKRES, "--kwota", "3815,67",
+            "--plik", str(potwierdzenie),
+        ]
+    )
+
+    assert kod == 1
+    assert "ODMOWA" in capsys.readouterr().out
+    assert _liczba_wplat(cfg) == 0
+
+
+def test_wplata_skladek_z_cli_zerowa_kwota_odmowa_bez_wiersza(spolka_z_lista, capsys):
+    cfg, conn = spolka_z_lista
+    conn.close()
+
+    kod = main(
+        [
+            "--config", str(cfg.plik_config), "podatki", "wplata", "dodaj",
+            "--rodzaj", RODZAJ, "--data", "2027-01-15", "--okres", OKRES, "--kwota", "0,00",
+        ]
+    )
+
+    assert kod == 1
+    assert "ODMOWA" in capsys.readouterr().out
+    assert _liczba_wplat(cfg) == 0
