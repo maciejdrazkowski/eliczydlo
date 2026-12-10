@@ -1046,6 +1046,32 @@ def test_platnik_powyzej_20_zasilek_liczony_z_podstawy_i_odmowa_dra_bez_v02(tmp_
     assert not uslugi_zus.sciezka_pliku_platnika(cfg, "2026-12").exists()
 
 
+def test_platnik_powyzej_20_zasilek_wypadkowy_314_w_dra_jako_v03_z_xsd(tmp_path, conn, kontekst):
+    # Ręcznie. Podstawa 4314,50 (jak w teście zasiłku chorobowego, 12 list po 5000,00 brutto).
+    # Zasiłek wypadkowy 3 dni (2–4.11.2026), 100 % podstawy (art. 9 ust. 1 ustawy wypadkowej):
+    # 4314,50 × 3 × 1,00 / 30 = 431,45. DRA: V.01 = 0,00 (brak chorobowego), V.02 = 0,00 (art. 3 ust. 2
+    # u.s.u.s. dotyczy tylko chorobowego, więc 314 nie ma wynagrodzenia płatnika), V.03 = 431,45, V.05 = 431,45.
+    cfg = _cfg(tmp_path)
+    umowy = _platnik_21_osob_z_dwunastoma_listami(cfg, conn, kontekst)
+    uslugi_place.dodaj_nieobecnosc_zus_rsa(cfg, conn, kontekst=kontekst, **_zasilek(umowy[0], kod_swiadczenia="314"))
+    assert conn.execute("SELECT liczba_dni, kwota FROM nieobecnosc_zus_rsa").fetchone() == (3, "431.45")
+    _lista_zatwierdzona(cfg, conn, kontekst, "2026-11", [(umowa, "5000.00") for umowa in umowy])
+
+    wynik = uslugi_zus.dra_rca_kedu_platnika(cfg, conn, "2026-12", dzis=DZIS)
+
+    xml = etree.fromstring(wynik.xml)
+    assert _pole(xml, "/k:KEDU/k:ZUSDRA/k:V/k:p1") == "0.00"
+    assert _pole(xml, "/k:KEDU/k:ZUSDRA/k:V/k:p2") == "0.00"
+    assert _pole(xml, "/k:KEDU/k:ZUSDRA/k:V/k:p3") == "431.45"
+    assert _pole(xml, "/k:KEDU/k:ZUSDRA/k:V/k:p5") == "431.45"
+    bloki_rsa = xml.xpath("/k:KEDU/k:ZUSRSA/k:III", namespaces=NS)
+    assert len(bloki_rsa) == 1
+    assert _pole(bloki_rsa[0], "k:B/k:p2") == "314"
+    assert _pole(bloki_rsa[0], "k:B/k:p5") == "3"
+    assert _pole(bloki_rsa[0], "k:B/k:p6") == "431.45"
+    assert wynik.zasilki_do_potracenia == Decimal("431.45")
+
+
 def test_v05_obejmuje_zasilki_wypadkowe_v03():
     # Poradnik DRA, blok V: V.05 = p. 01 + p. 02 + p. 03 + p. 04. Zasiłek chorobowy 345,16 zł (V.01, bez V.02)
     # plus wypadkowy 431,45 zł (V.03, 3 dni przy 4314,50 zł i 100 %): 345,16 + 431,45 = 776,61 zł.
