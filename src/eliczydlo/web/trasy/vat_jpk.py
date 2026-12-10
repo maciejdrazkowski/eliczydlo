@@ -43,6 +43,7 @@ from eliczydlo.web.ekrany import (
     strona_ekranu,
 )
 from eliczydlo.web.formaty import kwota, opis_odmowy
+from eliczydlo.web.akcje import uruchom
 from eliczydlo.web.okres import okres_z_napisu
 from eliczydlo.web.okres_miesiaca import nawigacja_okresu, nazwa_miesiaca, poprzedni_miesiac
 from eliczydlo.web.pobieranie import dozwolone_korzenie, odpowiedz_plikiem
@@ -53,7 +54,7 @@ router = APIRouter()
 EKRAN = Ekran(
     klucz="vat_jpk",
     sciezka="/vat-jpk",
-    pokrywa=("dialogi_jpk",),
+    pokrywa=("dialogi_jpk", "dialogi_vat_spolki"),
     limity_wgrywania={"/vat-jpk/podglad-plik": ekrany.LIMIT_PODGLAD_JPK},
 )
 
@@ -254,6 +255,34 @@ def _widok(
     return widok
 
 
+_KOLUMNY_KARTOTEKI_SPOLKI = (
+    Kolumna("od", "Obowiązuje od"),
+    Kolumna("do", "Obowiązuje do"),
+    Kolumna("status", "Status VAT"),
+)
+_STATUSY_VAT_SPOLKI = (
+    ("czynny", "Czynny"),
+    ("zwolniony", "Zwolniony"),
+    ("niezarejestrowany", "Niezarejestrowany"),
+)
+
+
+def _kartoteka_spolki(kon: KontekstEkranu) -> dict[str, Any]:
+    """Sekcja kartoteki statusu VAT spółki: wiersze i zdanie o źródle statusu z usługi
+    `polecenia.pobierz_kartoteke_vat_spolki` (ta sama co CLI `vat-spolki lista`)."""
+    dane = polecenia.pobierz_kartoteke_vat_spolki(
+        kon.cfg, kon.conn, kontekst=kon.kontekst("VAT i JPK: kartoteka statusu VAT spółki")
+    )
+    return {
+        "zrodlo": dane.zrodlo,
+        "wiersze": [{"od": od, "do": do, "status": status} for od, do, status in dane.wiersze],
+        "kolumny": _KOLUMNY_KARTOTEKI_SPOLKI,
+        "statusy": _STATUSY_VAT_SPOLKI,
+        "dzisiaj": kon.teraz.date().isoformat(),
+        "token": operacje.nowy_token(),
+    }
+
+
 def _strona(
     request: Request,
     kon: KontekstEkranu,
@@ -264,11 +293,15 @@ def _strona(
     uzgodnienie: bool = False,
     status: int = 200,
 ) -> Response:
+    widok = _widok(kon, okres, rok, blad=blad, uzgodnienie=uzgodnienie)
+    # Tor ksiąg handlowych: jedyny predykat toru strony (`web.ekrany.dostepny`).
+    if dostepny(ekrany_gui.TOR_KSIEGI_HANDLOWE, kon.cfg):
+        widok["kartoteka_spolki"] = _kartoteka_spolki(kon)
     return strona_ekranu(
         request,
         kon,
         "vat_jpk/strona.html",
-        _widok(kon, okres, rok, blad=blad, uzgodnienie=uzgodnienie),
+        widok,
         status=status,
     )
 
@@ -308,6 +341,36 @@ def generuj_v7m(request: Request, token_operacji: str = Form(""), okres: str = F
                 kon.cfg, kon.conn, napis, kontekst=kon.kontekst(f"strona: JPK_V7M za {napis}")
             ).sciezka_xml,
         )
+
+
+@router.post("/vat-jpk/spolka/ustal")
+def ustal_kartoteke_spolki(
+    request: Request,
+    token_operacji: str = Form(""),
+    obowiazuje_od: str = Form(""),
+    status_vat: str = Form(""),
+    podstawa: str = Form(""),
+) -> Response:
+    def wykonaj(kon: KontekstEkranu) -> list[str]:
+        numer = polecenia.ustal_kartoteke_vat_spolki(
+            kon.cfg,
+            kon.conn,
+            kontekst=kon.kontekst(f"strona: kartoteka statusu VAT spółki od {obowiazuje_od.strip()}"),
+            obowiazuje_od_tekst=obowiazuje_od,
+            status_vat=status_vat,
+            podstawa=podstawa,
+        )
+        return [f"Zapisano kartotekę statusu VAT spółki nr {numer}: {status_vat} od {obowiazuje_od.strip()}."]
+
+    return uruchom(
+        request,
+        EKRAN,
+        operacja="vat_spolki_ustal",
+        tytul="Kartoteka statusu VAT spółki",
+        token=token_operacji,
+        wykonaj=wykonaj,
+        odswiez=EKRAN.sciezka,
+    )
 
 
 @router.post("/vat-jpk/zwiazek-zakupu")

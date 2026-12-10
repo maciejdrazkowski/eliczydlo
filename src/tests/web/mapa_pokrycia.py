@@ -150,6 +150,7 @@ MAPA: dict[str, Wpis] = {
     "generuj_jpk_st": Wpis("vat_jpk", "4"),
     "wyslij_jpk_v7k": Wpis("vat_jpk", "4"),
     "wyslij_jpk_v7m": Wpis("vat_jpk", "4"),
+    "ustal_kartoteke_vat_spolki": Wpis("vat_jpk", "4"),
     "generuj_jpk_kr_pd": Wpis("jpk_kr_pd", "4"),
     "potwierdz_zera_jpk_kr_pd": Wpis("jpk_kr_pd", "4"),
     "potwierdz_zakres_jpk_kr_pd": Wpis("jpk_kr_pd", "4"),

@@ -243,6 +243,7 @@ from eliczydlo.uslugi import ryczalt as uslugi_ryczalt
 from eliczydlo.uslugi import skrzynka as uslugi_skrzynka
 from eliczydlo.uslugi import straty as uslugi_straty
 from eliczydlo.uslugi import vat_ue as uslugi_vat_ue
+from eliczydlo.uslugi import vat_spolki as uslugi_vat_spolki
 from eliczydlo.uslugi.ustawienia import DaneFirmy, WynikZapisu, ZmianaUstawienia
 
 
@@ -2242,6 +2243,46 @@ def pobierz_status_vat_biezacy(
     profilu obejmującego dzień). Status z profilu idzie przez `status_vat_biezacy`,
     który bez profilu spada na `config.toml`."""
     return uslugi_zwolnienie_vat.status_vat_na_dzien(cfg, conn, dzisiaj or date.today())
+
+
+def pobierz_kartoteke_vat_spolki(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    dzisiaj: date | None = None,
+) -> uslugi_vat_spolki.DaneKartoteki:
+    """Kartoteka statusu VAT spółki dla okna i strony: ta sama usługa co CLI
+    `vat-spolki lista`. Odmawia JDG przed odczytem."""
+    return uslugi_vat_spolki.dane(cfg, conn, dzisiaj=dzisiaj or date.today())
+
+
+def ustal_kartoteke_vat_spolki(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    obowiazuje_od_tekst: str,
+    status_vat: str,
+    podstawa: str,
+) -> int:
+    """„Zapisz status VAT spółki” z okna i strony: ta sama usługa co CLI
+    `vat-spolki ustal`. Data przychodzi jako napis RRRR-MM-DD z formularza."""
+    try:
+        obowiazuje_od = date.fromisoformat(obowiazuje_od_tekst.strip())
+    except ValueError:
+        raise NieprawidloweDaneError(
+            "Data obowiązywania kartoteki musi mieć postać RRRR-MM-DD.",
+            kod="podatki.status_vat_spolki",
+        ) from None
+    return uslugi_vat_spolki.ustal(
+        cfg,
+        conn,
+        kontekst=kontekst,
+        obowiazuje_od=obowiazuje_od,
+        status_vat=status_vat,
+        podstawa=podstawa,
+    )
 
 
 def pobierz_dane_profili_podatkowych(

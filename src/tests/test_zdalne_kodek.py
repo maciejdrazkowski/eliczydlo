@@ -84,7 +84,12 @@ PARAMETRY_SERWERA = {"cfg", "conn", "kontekst", "client", "http"}
 
 #: Wyniki odczytów liczonych lokalnie na kopii (`uzgodnij_kpir_jpk`): ekran
 #: sprawdza ich klasę, ale nie przychodzą łączem, więc nie ma ich w rejestrze.
-WYNIKI_ODCZYTOW_LOKALNYCH = {"eliczydlo.jpk.uzgodnienie.RaportUzgodnienia"}
+#: Odczyt kartoteki statusu VAT spółki (`pobierz_kartoteke_vat_spolki`) jest w ODCZYTY_LOKALNE,
+#: więc jego wynik też nie przechodzi łączem.
+WYNIKI_ODCZYTOW_LOKALNYCH = {
+    "eliczydlo.jpk.uzgodnienie.RaportUzgodnienia",
+    "eliczydlo.uslugi.vat_spolki.DaneKartoteki",
+}
 
 #: Po porządku klas błędów żadnej: dawne oknowe odmowy (`okno.przelaczenie`,
 #: `okno.brak_polaczenia`, `okno.wynik_nierozstrzygniety`) mieszkają w

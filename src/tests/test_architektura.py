@@ -3257,7 +3257,7 @@ _R8_VAT_SPOLKI_POD_BRAMA: dict[str, Callable[[Konfiguracja, sqlite3.Connection],
         status_vat="zwolniony",
         podstawa="reguła 8",
     ),
-    "lista": lambda cfg, conn: uslugi_vat_spolki.lista(cfg, conn),
+    "dane": lambda cfg, conn: uslugi_vat_spolki.dane(cfg, conn, dzisiaj=_R8_START),
 }
 
 #: Funkcje publiczne `uslugi.vat_spolki` BEZ bramy: brak.
@@ -3291,7 +3291,7 @@ def test_regula_8_vat_spolki_przepuszcza_spolke(spolka_r8):
     )
 
     assert kartoteka_id >= 1
-    assert [o.status_vat for o in uslugi_vat_spolki.lista(cfg, conn)] == ["zwolniony"]
+    assert [w[2] for w in uslugi_vat_spolki.dane(cfg, conn, dzisiaj=_R8_START).wiersze] == ["zwolniony"]
 
 
 def test_regula_8_vat_spolki_listy_wyczerpuja_publiczne_funkcje():
@@ -3301,6 +3301,35 @@ def test_regula_8_vat_spolki_listy_wyczerpuja_publiczne_funkcje():
         "Nowa publiczna funkcja `uslugi.vat_spolki` musi trafić do jednej z list "
         f"reguły 8 (różnica: {sorted(publiczne ^ opisane)})."
     )
+
+
+# Panel „Kartoteka statusu VAT spółki” jest tylko na ekranie VAT i JPK (tor obu ksiąg,
+# a panel sam chowa się u JDG). Każdy nowy ekran z tym panelem to wpis tutaj.
+_R8_EKRANY_Z_PANELEM_VAT_SPOLKI: dict[str, str] = {
+    "vat_jpk": "oba",
+}
+
+
+def _moduly_osadzajace_panel_vat_spolki(korzen: Path) -> set[str]:
+    """Moduły `gui/screens/*.py`, które tworzą `PanelKartotekiVatSpolki(...)` (AST, po nazwie)."""
+    znalezione: set[str] = set()
+    for sciezka in sorted((korzen / "gui" / "screens").glob("*.py")):
+        for wezel in ast.walk(_parsuj(sciezka)):
+            if (
+                isinstance(wezel, ast.Call)
+                and isinstance(wezel.func, ast.Name)
+                and wezel.func.id == "PanelKartotekiVatSpolki"
+            ):
+                znalezione.add(sciezka.stem)
+    return znalezione
+
+
+def test_regula_8_panel_vat_spolki_osadzony_tylko_w_ekranach_z_listy():
+    from eliczydlo.web import ekrany_gui
+
+    assert _moduly_osadzajace_panel_vat_spolki(PACKAGE_ROOT) == set(_R8_EKRANY_Z_PANELEM_VAT_SPOLKI)
+    for klucz, tor in _R8_EKRANY_Z_PANELEM_VAT_SPOLKI.items():
+        assert ekrany_gui.ekran(klucz).tor == tor, klucz
 
 
 # ---------------------------------------------------------------------

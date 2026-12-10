@@ -1,5 +1,6 @@
 {% extends "baza.html" %}
 {% from "wspolne/makra.html" import tabela, komunikat, przycisk_pobrania, formularz_wgrywania with context %}
+{% from "kartoteki/_pola.html" import pole, wybor, formularz with context %}
 {% from "rozliczenie/_wspolne.html" import wybor_okresu %}
 {% block tytul %}VAT i JPK{% endblock %}
 {% block style %}<link rel="stylesheet" href="{{ statyka('ekrany/rozliczenie.css') }}"><link rel="stylesheet" href="{{ statyka('ekrany/vat_jpk.css') }}">{% endblock %}
@@ -140,4 +141,20 @@
     </form>
   </section>
 </div>
+{% if kartoteka_spolki %}
+<section aria-labelledby="naglowek-vat-spolki">
+  <div class="karta-naglowek"><h2 id="naglowek-vat-spolki"><svg class="ikona" aria-hidden="true"><use href="{{ statyka('ikony.svg') }}#teczka"/></svg>Kartoteka statusu VAT spółki</h2></div>
+  {{ komunikat("info", kartoteka_spolki.zrodlo) }}
+  {{ tabela(kartoteka_spolki.kolumny, kartoteka_spolki.wiersze, "Kartoteka nie ma jeszcze okresów. Zapisz pierwszy poniżej.") }}
+  <details class="sekcja" open>
+    <summary>Zapisz status VAT od daty</summary>
+    <p class="przytlumiony">Zakłada okres od wskazanego dnia. Otwarty poprzedni okres zostaje zamknięty dniem poprzedzającym; zamknięte rozliczenia się nie zmieniają.</p>
+    {% call formularz("/vat-jpk/spolka/ustal", "wynik-vat-spolki", kartoteka_spolki.token, "Zapisz kartotekę") %}
+      {{ pole("obowiazuje_od", "Obowiązuje od", kartoteka_spolki.dzisiaj, typ="date", prefiks="vat-spolki-") }}
+      {{ wybor("status_vat", "Status VAT", kartoteka_spolki.statusy, prefiks="vat-spolki-") }}
+      {{ pole("podstawa", "Podstawa (skąd wiadomo)", podpowiedz="np. zgłoszenie VAT-R albo zwolnienie z art. 113", prefiks="vat-spolki-") }}
+    {% endcall %}
+  </details>
+</section>
+{% endif %}
 {% endblock %}
