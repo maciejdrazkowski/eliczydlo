@@ -82,6 +82,7 @@ from eliczydlo.core.config import FORMY_PRAWNE, RODZAJ_KSIEGI, Konfiguracja
 from eliczydlo.core.kontekst import Kontekst
 from eliczydlo.core.transakcja import po_zatwierdzeniu, transakcja
 from eliczydlo.faktury import wystaw as faktury_wystaw
+from eliczydlo.faktury import korekta as faktury_korekta
 from eliczydlo.faktury import wizualizacja
 from eliczydlo.faktury.model import DaneFaktury
 from eliczydlo.faktury.numeracja import Seria
@@ -99,6 +100,7 @@ from eliczydlo.ksiegi.dekretacja import KwotyDokumentu, SchematDekretu
 from eliczydlo.rejestr_vat import model as rv_model
 from eliczydlo.rejestr_vat.model import PrawoDoOdliczenia
 from eliczydlo.uslugi.eksport import eksportuj_po_zmianie
+from eliczydlo.uslugi import faktury as uslugi_faktury
 from eliczydlo.uslugi.faktury import FakturaNiezaksiegowana
 from eliczydlo.uslugi.wejscie import operacja
 
@@ -114,6 +116,7 @@ __all__ = [
     "domknij_rozrachunki_z_wyciagu",
     "niezaksiegowane_w_ksiegach",
     "prowadzi_ksiegi_handlowe",
+    "koryguj_zadekretuj_i_zasil_rejestr",
     "stornuj_dekret_faktury",
     "wiersze_roku_z_brakami_w_ksiegach",
     "wymagaj_ksiegi_handlowe",
@@ -843,6 +846,7 @@ def _zadekretuj_fakture(
     dokument_id: int,
     termin: date | None,
     konta: Mapping[str, str] | None,
+    data_zdarzenia: date | None = None,
 ) -> tuple[ksiegi_dekretacja.WynikDekretacji, tuple[int, ...]]:
     """Dekret faktury spółki i jego dekrety pomocnicze, wszystko w tej samej transakcji.
 
@@ -859,13 +863,18 @@ def _zadekretuj_fakture(
     """
     numer = dane.numer
     kwoty = KwotyDokumentu(netto=dane.netto, vat=dane.vat, brutto=dane.brutto)
-    data_zaksiegowania = max(dane.data_sprzedazy, dane.data_wystawienia)
+    # Korekta (`data_zdarzenia`) datuje wszystkie swoje dekrety dniem wystawienia korekty;
+    # bez niej daty bierze się z faktury, jak przy wystawieniu.
+    data_sprzedazy = dane.data_sprzedazy if data_zdarzenia is None else data_zdarzenia
+    data_zaksiegowania = (
+        max(dane.data_sprzedazy, dane.data_wystawienia) if data_zdarzenia is None else data_zdarzenia
+    )
     if seria == "FV":
         dekret = ksiegi_dekretacja.zadekretuj(
             conn,
             wzor=ksiegi_dekretacja.schemat("sprzedaz_krajowa"),
             kwoty=kwoty,
-            data_operacji=dane.data_sprzedazy,
+            data_operacji=data_sprzedazy,
             data_zaksiegowania=data_zaksiegowania,
             opis=f"Faktura {numer}",
             nip=dane.nabywca.nip,
@@ -882,7 +891,7 @@ def _zadekretuj_fakture(
                 f"Faktura ZAL {numer} nie niesie kwoty zaliczki, więc nie ma czego zadekretować.",
                 kod="ksiegi.dokument_niespojny",
             )
-        data_zaplaty = zaliczka.data_otrzymania
+        data_zaplaty = zaliczka.data_otrzymania if data_zdarzenia is None else data_zdarzenia
         data_zaksiegowania_zal = max(data_zaplaty, dane.data_wystawienia)
         wplata = ksiegi_dekretacja.zadekretuj(
             conn,
@@ -925,7 +934,7 @@ def _zadekretuj_fakture(
             vat=dane.vat,
             brutto=dane.brutto + netto_zaliczek,
         ),
-        data_operacji=dane.data_sprzedazy,
+        data_operacji=data_sprzedazy,
         data_zaksiegowania=data_zaksiegowania,
         opis=f"Faktura {numer}",
         nip=dane.nabywca.nip,
@@ -940,7 +949,7 @@ def _zadekretuj_fakture(
         kwoty=KwotyDokumentu(
             netto=netto_zaliczek, vat=Decimal("0.00"), brutto=netto_zaliczek
         ),
-        data_operacji=dane.data_sprzedazy,
+        data_operacji=data_sprzedazy,
         data_zaksiegowania=data_zaksiegowania,
         opis=f"Rozliczenie zaliczek w fakturze {numer}",
         nip=dane.nabywca.nip,
@@ -1084,6 +1093,12 @@ def wystaw_zadekretuj_i_zasil_rejestr(
                 termin=termin,
                 konta=konta,
             )
+            _zapisz_pomocnicze(
+                conn,
+                seria=seria,
+                faktura_id=wynik.faktura_id,
+                dekrety_dodatkowe=dekrety_dodatkowe,
+            )
             rejestr_vat_id = rv_model.zasilanie_sprzedaz(
                 conn, wynik.faktura_id, gtu=gtu, tp=tp
             )
@@ -1142,6 +1157,261 @@ class PominietaPozycja:
 class WynikDomkniecia:
     domkniete: tuple[DomkniecieRozrachunku, ...]
     pominiete: tuple[PominietaPozycja, ...]
+
+
+#: Rola dekretu pomocniczego, który niesie faktura ZAL (wpłata) albo ROZ (rozliczenie).
+_ROLA_POMOCNICZA: dict[str, ksiegi_dekretacja.RolaPomocnicza] = {
+    "ZAL": "wplata_zaliczki",
+    "ROZ": "rozliczenie_zaliczek",
+}
+
+
+def _zapisz_pomocnicze(
+    conn: sqlite3.Connection,
+    *,
+    seria: Seria,
+    faktura_id: int,
+    dekrety_dodatkowe: tuple[int, ...],
+) -> None:
+    """Wiąże dekret wpłaty zaliczki (ZAL) albo rozliczenia (ROZ) z fakturą, w tej samej
+    transakcji co dekret. Bez tego wiązania korekta nie znajdzie tych dekretów do storna."""
+    if not dekrety_dodatkowe:
+        return
+    rola = _ROLA_POMOCNICZA[seria]
+    for dekret_id in dekrety_dodatkowe:
+        ksiegi_dekretacja.zapisz_pomocniczy(
+            conn, dekret_id=dekret_id, faktura_id=faktura_id, rola=rola
+        )
+
+
+def koryguj_zadekretuj_i_zasil_rejestr(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    numer_korygowanej: str,
+    nowe_netto: Mapping[int, Decimal] | None = None,
+    nowa_kwota_zaplaty: Decimal | None = None,
+    przyczyna: str,
+    typ_korekty: int,
+    data_wystawienia: date,
+    termin_platnosci: date | None = None,
+    srodowisko: str | None = None,
+    konta: Mapping[str, str] | None = None,
+    http: httpx.Client | None = None,
+) -> WynikWystawieniaIZadekretowania:
+    """Faktura korygująca (FK) w księgach spółki: storno dekretów faktury korygowanej i nowy
+    dekret według stanu PO korekcie, wszystko datowane dniem wystawienia korekty.
+
+    Wystawienie, wysyłka do KSeF, PDF i wiersz rejestru VAT są te same co przy KPiR
+    (`uslugi.faktury.koryguj_i_zaksieguj`); zmienia się tylko księgowanie. Każda odmowa
+    (treść i stan przed, termin, rozliczony rozrachunek, brak czynnego dekretu) pada PRZED
+    rezerwacją numeru i wysyłką (reguła 8).
+    """
+    wymagaj_ksiegi_handlowe(cfg)
+    plan = uslugi_faktury._przygotuj_korekte(
+        cfg,
+        conn,
+        numer_korygowanej=numer_korygowanej,
+        nowe_netto=nowe_netto,
+        nowa_kwota_zaplaty=nowa_kwota_zaplaty,
+        przyczyna=przyczyna,
+        typ_korekty=typ_korekty,
+        data_wystawienia=data_wystawienia,
+        termin_platnosci=termin_platnosci,
+        kpir=False,
+    )
+    # FV i ROZ otwierają rozrachunek na nowo, więc termin jest potrzebny przed numerem.
+    if plan.seria != "ZAL" and termin_platnosci is None:
+        raise KsiegiError(
+            f"Korekta faktury {numer_korygowanej} otwiera rozrachunek z odbiorcą na nowo, a terminu "
+            "płatności nie podano. Termin nie wynika z faktury korygowanej i program go nie przenosi.",
+            kod="ksiegi.termin_niewskazany",
+        )
+    dokument_korygowanej = _dowod_faktury(
+        conn, encja_typ="faktura_sprzedazy", encja_id=plan.korygowana_id
+    )
+    glowny = ksiegi_dekretacja.dekret_dokumentu(conn, dokument_korygowanej)
+    if glowny is None:
+        raise KsiegiError(
+            f"Faktura {numer_korygowanej} nie ma czynnego dekretu — nie ma czego stornować.",
+            kod="ksiegi.dokument_bez_dekretu",
+        )
+    rola = _ROLA_POMOCNICZA.get(plan.seria)
+    pomocniczy_id: int | None = None
+    if rola is not None:
+        pomocniczy_id = ksiegi_dekretacja.pomocniczy_czynny(
+            conn, faktura_id=plan.korygowana_id, rola=rola
+        )
+        if pomocniczy_id is None:
+            raise KsiegiError(
+                f"Faktura {numer_korygowanej} nie ma czynnego dekretu pomocniczego (rola "
+                f"{rola!r}), a bez niego nie wiadomo, co stornować. Dekrety sprzed "
+                "migracji 0094 nie są powiązane z fakturą i program ich nie zgaduje.",
+                kod="ksiegi.dokument_bez_dekretu",
+            )
+    if plan.seria != "ZAL":
+        _wymagaj_nierozliczonego_rozrachunku(
+            conn,
+            numer=numer_korygowanej,
+            dekret_glowny_id=int(glowny["id"]),
+            dekret_pomocniczy_id=pomocniczy_id,
+        )
+
+    marka = wizualizacja.marka_z_konfiguracji(cfg)
+    with operacja(conn, kontekst):
+        wynik = faktury_wystaw.wystaw(
+            cfg,
+            conn,
+            plan.zbuduj_dane,
+            rok=data_wystawienia.year,
+            nabywca_nip=plan.nabywca_nip,
+            tryb="online",
+            srodowisko=srodowisko,
+            potwierdzono_9a=plan.potwierdzono_9a,
+            seria="FK",
+            koryguje_fakture_id=plan.korygowana_id,
+            typ_korekty=plan.typ_korekty,
+            zaliczki_ids=plan.zaliczki_ids,
+            http=http,
+        )
+        dane = replace(
+            plan.zbuduj_dane(wynik.numer),
+            rachunek_iban=wynik.rachunek_iban,
+            rachunek_bank=wynik.rachunek_bank,
+        )
+        lp_zmienione = tuple(sorted(nowe_netto)) if nowe_netto is not None else ()
+        stan = faktury_korekta.stan_po_korekcie(plan.korygowana, dane, lp_zmienione)
+        srodowisko_pdf = srodowisko or cfg.ksef_srodowisko_domyslne
+        sciezka_pdf = wynik.sciezka_xml.with_suffix(".pdf")
+
+        with transakcja(conn):
+            core_dziennik.zapisz_probe(
+                conn,
+                operacja="faktura_korygujaca_zaksiegowanie",
+                encja="faktura_sprzedazy",
+                dane_przed={
+                    "faktura_id": wynik.faktura_id,
+                    "numer": wynik.numer,
+                    "nr_ksef": wynik.nr_ksef,
+                    "status_ksef": wynik.status,
+                    "koryguje": numer_korygowanej,
+                },
+            )
+            conn.execute(
+                "UPDATE faktura_sprzedazy SET sciezka_pdf = ? WHERE id = ?",
+                (str(sciezka_pdf), wynik.faktura_id),
+            )
+            dokument_nowej = _dowod_faktury(
+                conn, encja_typ="faktura_sprzedazy", encja_id=wynik.faktura_id
+            )
+            # Storno najpierw: zdejmuje dekret pierwotny i domyka jego rozrachunek. Nowy dekret
+            # otwiera rozrachunek na nowo, więc kolejność nie może zostawić podwójnego salda.
+            storno_glownego = ksiegi_dekretacja.stornuj_dokument(
+                conn,
+                dokument_id=dokument_korygowanej,
+                data_zaksiegowania=data_wystawienia,
+                opis=f"Storno faktury {numer_korygowanej} w korekcie {dane.numer}",
+            )
+            storno_pomocniczego: int | None = None
+            if pomocniczy_id is not None:
+                storno_pomocniczego = ksiegi_dekretacja.stornuj_pomocniczy(
+                    conn,
+                    dekret_id=pomocniczy_id,
+                    data_zaksiegowania=data_wystawienia,
+                    opis=f"Storno dekretu pomocniczego faktury {numer_korygowanej} w korekcie {dane.numer}",
+                )
+            dekret, dekrety_dodatkowe = _zadekretuj_fakture(
+                conn,
+                seria=plan.seria,
+                dane=stan,
+                dokument_id=dokument_nowej,
+                termin=termin_platnosci,
+                konta=konta,
+                data_zdarzenia=data_wystawienia,
+            )
+            _zapisz_pomocnicze(
+                conn,
+                seria=plan.seria,
+                faktura_id=wynik.faktura_id,
+                dekrety_dodatkowe=dekrety_dodatkowe,
+            )
+            rejestr_vat_id = rv_model.zasilanie_sprzedaz(conn, wynik.faktura_id)
+            core_dziennik.zapisz(
+                conn,
+                operacja="faktura_korygujaca_zaksiegowana",
+                encja="faktura_sprzedazy",
+                dane_po={
+                    "faktura_id": wynik.faktura_id,
+                    "numer": wynik.numer,
+                    "koryguje_fakture_id": plan.korygowana_id,
+                    "koryguje": numer_korygowanej,
+                    "typ_korekty": plan.typ_korekty,
+                    "przyczyna": dane.korekta.przyczyna if dane.korekta else None,
+                    "roznica_netto": str(dane.netto),
+                    "roznica_vat": str(dane.vat),
+                    "roznica_brutto": str(dane.brutto),
+                    "storno_dekretu": storno_glownego,
+                    "storno_dekretu_pomocniczego": storno_pomocniczego,
+                    "dekret_id": dekret.dekret_id,
+                    "dekrety_dodatkowe": list(dekrety_dodatkowe),
+                    "rejestr_vat_id": rejestr_vat_id,
+                },
+            )
+            po_zatwierdzeniu(
+                conn,
+                lambda: wizualizacja.generuj_pdf(
+                    dane,
+                    wynik.sciezka_xml.read_bytes(),
+                    srodowisko=srodowisko_pdf,
+                    nr_ksef=wynik.nr_ksef,
+                    sciezka_wyjsciowa=sciezka_pdf,
+                    marka=marka,
+                ),
+            )
+
+        eksportuj_po_zmianie(cfg, conn, data_wystawienia.year)
+
+        return WynikWystawieniaIZadekretowania(
+            wystawienie=wynik,
+            dane=dane,
+            sciezka_pdf=sciezka_pdf,
+            dekret_id=dekret.dekret_id,
+            rozrachunek_id=dekret.rozrachunek_id,
+            konto_rozrachunkowe=dekret.konto_rozrachunkowe,
+            rejestr_vat_id=rejestr_vat_id,
+            dekrety_dodatkowe=dekrety_dodatkowe,
+        )
+
+
+def _wymagaj_nierozliczonego_rozrachunku(
+    conn: sqlite3.Connection,
+    *,
+    numer: str,
+    dekret_glowny_id: int,
+    dekret_pomocniczy_id: int | None,
+) -> None:
+    """Korekta FV i ROZ zamienia rozrachunek na nowy. Rozrachunek już rozliczony wpłatą nie ma
+    gdzie wrócić: program nie przenosi wpłat i nie zgaduje alokacji. Rozliczenie samego ROZ
+    (dekret pomocniczy) jest częścią rozrachunku, nie wpłatą, więc go nie liczy."""
+    liczba = conn.execute(
+        """
+        SELECT COUNT(*)
+          FROM rozliczenie_rozrachunku AS rr
+          JOIN rozrachunek AS r ON r.id = rr.rozrachunek_id
+          JOIN zapis AS z ON z.id = r.zapis_id
+         WHERE z.dekret_id = ?
+           AND rr.zapis_id NOT IN (SELECT id FROM zapis WHERE dekret_id = ?)
+        """,
+        (dekret_glowny_id, -1 if dekret_pomocniczy_id is None else dekret_pomocniczy_id),
+    ).fetchone()[0]
+    if liczba:
+        raise KsiegiError(
+            f"Rozrachunek faktury {numer} jest już rozliczony wpłatą albo zapłatą, więc korekta "
+            "nie ma jak przenieść go na nowy dekret. Program nie zgaduje alokacji wpłat. "
+            "Korektę wykonuje się po zdjęciu rozliczenia.",
+            kod="ksiegi.korekta_rozliczona",
+        )
 
 
 def _rozrachunek_faktury(

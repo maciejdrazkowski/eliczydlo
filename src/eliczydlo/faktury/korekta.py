@@ -260,3 +260,46 @@ def przygotuj_korekte(
         )
 
     return zbuduj_dane
+
+
+def stan_po_korekcie(
+    korygowana: DaneFaktury, korekta: DaneFaktury, lp_zmienione: tuple[int, ...]
+) -> DaneFaktury:
+    """Faktura w stanie PO korekcie, w postaci faktury podstawowej (bez `korekta`).
+
+    Księgi spółki nie księgują różnicy: storno zdejmuje dekret pierwotny w całości, a nowy
+    dekret niesie stan po korekcie, tak jakby faktura została wystawiona z tą treścią. Sumy
+    `korekta` są różnicą „po minus przed”, więc stan po buduje się z `korygowana`, a nie z sum
+    korekty.
+
+    ZAL: nowa zaliczka (`korekta.zaliczka`); sumy liczą się z niej, pozycje zamówienia bez zmian.
+    FV i ROZ: `lp_zmienione` to numery pozycji (rosnąco), w tej samej kolejności co pary wierszy
+    „przed/po” w `korekta.pozycje` (tak zbudował je `przygotuj_korekte`). Pozycja o numerze lp
+    zastępuje się wierszem „po”; pozostałe zostają. Dopasowanie po numerze, a nie po równości
+    wartości, bo dwie identyczne pozycje dałybyś błędne dopasowanie.
+    """
+    if korekta.korekta is None:
+        raise ValueError("stan_po_korekcie: treść nie jest korektą")
+    if korekta.zaliczka is not None:
+        return replace(
+            korygowana,
+            numer=korekta.numer,
+            data_wystawienia=korekta.data_wystawienia,
+            zaliczka=korekta.zaliczka,
+            korekta=None,
+        )
+    if len(korekta.pozycje) != 2 * len(lp_zmienione):
+        raise ValueError("stan_po_korekcie: liczba wierszy korekty nie zgadza się z lp")
+    pozycje = list(korygowana.pozycje)
+    for j, lp in enumerate(lp_zmienione):
+        przed, po = korekta.pozycje[2 * j], korekta.pozycje[2 * j + 1]
+        if not przed.stan_przed or po.stan_przed:
+            raise ValueError("stan_po_korekcie: kolejność wierszy korekty nie jest para przed/po")
+        pozycje[lp - 1] = po
+    return replace(
+        korygowana,
+        numer=korekta.numer,
+        data_wystawienia=korekta.data_wystawienia,
+        pozycje=tuple(pozycje),
+        korekta=None,
+    )

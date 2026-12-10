@@ -464,6 +464,63 @@ def dekret_dokumentu(conn: sqlite3.Connection, dokument_id: int) -> sqlite3.Row 
     ).fetchone()
 
 
+#: Rola dekretu pomocniczego faktury (tabela `dekret_pomocniczy_faktury`, migracja 0094).
+RolaPomocnicza = Literal["wplata_zaliczki", "rozliczenie_zaliczek"]
+
+
+def zapisz_pomocniczy(
+    conn: sqlite3.Connection, *, dekret_id: int, faktura_id: int, rola: RolaPomocnicza
+) -> None:
+    """Wiąże dekret pomocniczy (wpłatę zaliczki albo rozliczenie zaliczek) z fakturą.
+
+    Wołane w tej samej transakcji, która zapisała dekret: bez tego wiązania korekta
+    nie znajdzie dekretu, bo dekret pomocniczy nie niesie `dokument_id`."""
+    conn.execute(
+        "INSERT INTO dekret_pomocniczy_faktury (dekret_id, faktura_id, rola) VALUES (?, ?, ?)",
+        (dekret_id, faktura_id, rola),
+    )
+
+
+def pomocniczy_czynny(
+    conn: sqlite3.Connection, *, faktura_id: int, rola: RolaPomocnicza
+) -> int | None:
+    """Czynny dekret pomocniczy tej roli dla faktury — albo `None`.
+
+    „Czynny” jak w `dekret_dokumentu`: nie jest stornem i nie został stornowany."""
+    wiersz = conn.execute(
+        """
+        SELECT p.dekret_id
+          FROM dekret_pomocniczy_faktury AS p
+          JOIN dekret AS d ON d.id = p.dekret_id
+         WHERE p.faktura_id = ?
+           AND p.rola = ?
+           AND d.storno_do_dekretu_id IS NULL
+           AND d.status IN ('roboczy', 'zatwierdzony')
+         ORDER BY p.dekret_id DESC
+         LIMIT 1
+        """,
+        (faktura_id, rola),
+    ).fetchone()
+    return None if wiersz is None else int(wiersz[0])
+
+
+def stornuj_pomocniczy(
+    conn: sqlite3.Connection,
+    *,
+    dekret_id: int,
+    data_zaksiegowania: date,
+    opis: str,
+) -> int:
+    """Storno czerwone dekretu pomocniczego faktury; zwraca id dekretu storna.
+
+    Dekret pomocniczy nie otwiera rozrachunku: wpłata zaliczki go nie ma, a rozliczenie
+    ROZ zdejmuje już otwarty rozrachunek swoim zapisem. Dlatego zwykłe storno wystarcza,
+    a domykanie rozrachunku (`stornuj_dokument`) dotyczy tylko dekretu głównego."""
+    return dziennik.stornuj_czerwonym(
+        conn, dekret_id=dekret_id, data_zaksiegowania=data_zaksiegowania, opis=opis
+    )
+
+
 def _zapis_konta(
     conn: sqlite3.Connection, dekret_id: int, konto_numer: str
 ) -> int | None:

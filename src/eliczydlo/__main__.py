@@ -2931,17 +2931,27 @@ def _polecenie_faktury_zaliczkowa(args: argparse.Namespace) -> int:
 def _polecenie_faktury_koryguj(args: argparse.Namespace) -> int:
     """`faktury koryguj` — faktura korygująca FA(3) (RodzajFaktury=KOR,
     seria FK) do faktury przyjętej w KSeF, wysyłka do KSeF i księgowanie
-    różnicy (`uslugi.faktury.koryguj_i_zaksieguj`). Tor KPiR — brama w
-    dyspozytorze (`_brama_kpir`)."""
+    różnicy. Tor wybiera `klienci.polecenia.koryguj_fakture`, nie dyspozytor."""
     from eliczydlo.core import stop_9a
     from eliczydlo.faktury import numeracja
     from eliczydlo.faktury import wystaw as faktury_wystaw
     from eliczydlo.rejestr_vat import model as rv_model
-    from eliczydlo.uslugi import faktury as uslugi_faktury
+    from decimal import Decimal
 
+    from eliczydlo.klienci import polecenia
+    from eliczydlo.uslugi.faktury import WynikWystawieniaIZaksiegowania
+
+    if (args.pozycja is None) == (args.kwota_zaplaty is None):
+        print("BŁĄD: korektę podaje się --pozycja (FV i ROZ) albo --kwota-zaplaty (ZAL), dokładnie jedno.")
+        return 1
     try:
-        nowe_netto = _parsuj_korekty_pozycji(args.pozycja)
-    except ValueError as e:
+        nowe_netto = _parsuj_korekty_pozycji(args.pozycja) if args.pozycja is not None else None
+        nowa_kwota_zaplaty = (
+            Decimal(args.kwota_zaplaty.strip().replace(",", "."))
+            if args.kwota_zaplaty is not None
+            else None
+        )
+    except (ValueError, ArithmeticError) as e:
         print(f"BŁĄD: {e}")
         return 1
 
@@ -2955,12 +2965,13 @@ def _polecenie_faktury_koryguj(args: argparse.Namespace) -> int:
         return kod_odmowy
 
     try:
-        wynik = uslugi_faktury.koryguj_i_zaksieguj(
+        wynik = polecenia.koryguj_fakture(
             cfg,
             conn,
             kontekst=_kontekst(cfg, "faktury koryguj"),
             numer_korygowanej=args.faktura,
             nowe_netto=nowe_netto,
+            nowa_kwota_zaplaty=nowa_kwota_zaplaty,
             przyczyna=args.przyczyna,
             typ_korekty=args.typ_korekty,
             data_wystawienia=args.data or date.today(),
@@ -3016,9 +3027,13 @@ def _polecenie_faktury_koryguj(args: argparse.Namespace) -> int:
     for ostrzezenie in wystawienie.ostrzezenia_vat_ue:
         print(f"  UWAGA VAT UE: {ostrzezenie}")
     print(f"  PDF: {wynik.sciezka_pdf}")
-    print(f"  zaksięgowano w KPIR: kpir_wpis id={wynik.kpir_wpis_id}")
-    print(f"  zasilono rejestr VAT (sprzedaż): rejestr_vat_sprzedaz id={wynik.rejestr_vat_id}")
-    _wypisz_eksport(wynik.eksport)
+    if isinstance(wynik, WynikWystawieniaIZaksiegowania):
+        print(f"  zaksięgowano w KPIR: kpir_wpis id={wynik.kpir_wpis_id}")
+        print(f"  zasilono rejestr VAT (sprzedaż): rejestr_vat_sprzedaz id={wynik.rejestr_vat_id}")
+        _wypisz_eksport(wynik.eksport)
+    else:
+        print(f"  dekret: {wynik.dekret_id}; dekrety pomocnicze: {list(wynik.dekrety_dodatkowe)}")
+        print(f"  zasilono rejestr VAT (sprzedaż): rejestr_vat_sprzedaz id={wynik.rejestr_vat_id}")
     conn.close()
     return 0
 
@@ -12297,7 +12312,7 @@ def _uruchom(argv: list[str] | None = None) -> int:
         "koryguj",
         help=(
             "wystaw fakturę korygującą (FA(3) KOR, seria FK/{rok}/{nr}) do faktury "
-            "przyjętej w KSeF, wyślij do KSeF i zaksięguj różnicę (KPiR, rejestr VAT)"
+            "przyjętej w KSeF, wyślij do KSeF i zaksięguj (KPiR albo księgi spółki, rejestr VAT)"
         ),
     )
     koryguj_parser.add_argument(
@@ -12306,12 +12321,20 @@ def _uruchom(argv: list[str] | None = None) -> int:
     koryguj_parser.add_argument(
         "--pozycja",
         action="append",
-        required=True,
         metavar="LP:NETTO",
         help=(
             "nowa wartość netto pozycji LP faktury korygowanej, np. 1:900.00; "
             "powtórz dla każdej korygowanej pozycji. Ilość, jednostka, nazwa i "
             "stawka zostają, cena jednostkowa wynika z nowej wartości"
+        ),
+    )
+    koryguj_parser.add_argument(
+        "--kwota-zaplaty",
+        default=None,
+        metavar="BRUTTO",
+        help=(
+            "korekta faktury ZAL: nowa kwota otrzymanej zapłaty brutto, np. 615.00; "
+            "zamiast --pozycja (FV i ROZ), nie razem z nim"
         ),
     )
     koryguj_parser.add_argument(
@@ -14610,11 +14633,7 @@ def _uruchom(argv: list[str] | None = None) -> int:
         return _polecenie_faktury_zaliczkowa(args)
 
     if args.polecenie == "faktury" and getattr(args, "faktury_polecenie", None) == "koryguj":
-        # Korekta księguje różnicę w KPiR — tor ksiąg rachunkowych korekty
-        # nie ma, więc odmowa przed otwarciem bazy.
-        odmowa = _brama_kpir(args)
-        if odmowa is not None:
-            return odmowa
+        # Tor (KPiR albo księgi spółki) wybiera `klienci.polecenia.koryguj_fakture`.
         return _polecenie_faktury_koryguj(args)
 
     if args.polecenie == "faktury" and (
