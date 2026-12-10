@@ -37,6 +37,7 @@ from pathlib import Path
 from lxml import etree
 
 from eliczydlo.bledy import PodatkiError
+from eliczydlo.core import zegar
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core.transakcja import po_zatwierdzeniu, transakcja
 from eliczydlo.core.xsd import WalidatorXSD
@@ -200,7 +201,7 @@ def buduj_xml(
     return _zbuduj_dokument(
         dane,
         kod_urzedu,
-        data_wytworzenia or datetime.now(),
+        data_wytworzenia or zegar.teraz(),
         lambda root: v7m.podmiot1_osoba_fizyczna(root, nip, imie, nazwisko, data_urodzenia, email),
     )
 
@@ -219,7 +220,7 @@ def buduj_xml_osoba_niefizyczna(
     return _zbuduj_dokument(
         dane,
         kod_urzedu,
-        data_wytworzenia or datetime.now(),
+        data_wytworzenia or zegar.teraz(),
         lambda root: v7m.podmiot1_osoba_niefizyczna(root, nip, pelna_nazwa, email),
     )
 
@@ -258,7 +259,7 @@ def generuj(
     wysyłką, spójny snapshot rejestrów) przenoszą się słowo w słowo."""
     with transakcja(conn):
         dane = jpk_dane.zbierz_kwartal(conn, okres, korekty=korekty)
-        wytworzenie = data_wytworzenia or datetime.now()
+        wytworzenie = data_wytworzenia or zegar.teraz()
 
         rok_okresu, miesiac_okresu = int(okres[:4]), int(okres[5:7])
 
