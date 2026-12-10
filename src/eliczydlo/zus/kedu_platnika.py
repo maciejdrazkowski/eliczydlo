@@ -170,7 +170,7 @@ class DaneDraRca:
     symbol: str
     wersja: str
     #: DRA V.01: zasiłki chorobowe wypłacone przez płatnika za miesiąc należności (suma kwot ZUSRSA).
-    zasilki_chorobowe: Decimal
+    zasilki_z_ubezpieczenia_chorobowego: Decimal
     #: DRA V.02: wynagrodzenie płatnika od tych zasiłków (`place.zasilki`); 0 bez zasiłków.
     wynagrodzenie_od_zasilkow: Decimal
     #: DRA V.03: zasiłki wypadkowe (314) wypłacone przez płatnika; 0 bez zasiłków wypadkowych.
@@ -230,7 +230,7 @@ def _kontrola_sum(root: etree._Element) -> None:
 def suma_v05(dane: DaneDraRca) -> Decimal:
     """DRA V.05: łączna kwota do potrącenia z należnych składek, czyli V.01 + V.02 + V.03 (V.04 jest zerowe).
     Poradnik ZUS DRA, blok V: „Łączna kwota do potrącenia (p. 01 + p. 02 + p. 03 + p. 04)”."""
-    return dane.zasilki_chorobowe + dane.wynagrodzenie_od_zasilkow + dane.zasilki_wypadkowe
+    return dane.zasilki_z_ubezpieczenia_chorobowego + dane.wynagrodzenie_od_zasilkow + dane.zasilki_wypadkowe
 
 
 def kwota_do_zaplaty(dane: DaneDraRca) -> Decimal:
@@ -359,7 +359,7 @@ def buduj_xml(dane: DaneDraRca, *, katalog_xsd: Path) -> bytes:
     # V: zasiłki wypłacone przez płatnika (V.01), wynagrodzenie płatnika od nich (V.02) i suma
     # wypadkowe (V.03) i suma do potrącenia (V.05). V.04 (FUS) jest zerowe: program go nie wypłaca.
     blok_v = el(dra, "V")
-    el(blok_v, "p1", _kwota("V.01", dane.zasilki_chorobowe))
+    el(blok_v, "p1", _kwota("V.01", dane.zasilki_z_ubezpieczenia_chorobowego))
     el(blok_v, "p2", _kwota("V.02", dane.wynagrodzenie_od_zasilkow))
     el(blok_v, "p3", _kwota("V.03", dane.zasilki_wypadkowe))
     el(blok_v, "p4", _kwota("V.04", _ZERO))
@@ -446,8 +446,8 @@ def buduj_xml(dane: DaneDraRca, *, katalog_xsd: Path) -> bytes:
         blok_rca_iv = el(rca, "IV")
         el(blok_rca_iv, "p1", dane.data_wypelnienia.isoformat())
 
-    # RSA: imienny raport o nieobecnościach z wynagrodzeniem płatnika (kod 331) i o zasiłkach,
-    # które wypłaca ZUS (kod 313, bez dni i kwoty). Osoba tylko z zasiłkiem nie ma bloku RCA.
+    # RSA: imienny raport o nieobecnościach z wynagrodzeniem płatnika (kod 331) i o zasiłkach
+    # (311, 312, 313, 314, 319, 327); zasiłek wypłacany przez ZUS idzie bez dni i kwoty. Osoba tylko z zasiłkiem nie ma bloku RCA.
     # Jeden ZUSRSA na cały plik, jeden blok III na każdą nieobecność; III.B p1
     # to kod tytułu w tym samym kształcie co w RCA (4+1+1 cyfry).
     if dane.nieobecnosci:

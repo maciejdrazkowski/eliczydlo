@@ -59,8 +59,8 @@
   <p>Za ten miesiąc DRA nie niesie nieobecności.</p>
   {% endif %}
   <div id="wynik-nieobecnosci-platnika" aria-live="polite"></div>
-  <h4>Zasiłek ZUS (313) za miesiąc należności</h4>
-  <p class="przytlumiony">Chorobowy wypłacany przez ZUS wpisuje się do ZUSRSA płatnika kodem i okresem. Pracownik, którego cały czas aktywny w miesiącu jest takim zasiłkiem, nie ma pozycji na liście płac i nie wchodzi do sum DRA.</p>
+  <h4>Zasiłek ZUS za miesiąc należności</h4>
+  <p class="przytlumiony">Zasiłek wpisuje się do ZUSRSA płatnika kodem i okresem. Pracownik, którego cały czas aktywny w miesiącu jest takim zasiłkiem, nie ma pozycji na liście płac i nie wchodzi do sum DRA. Macierzyński, opiekuńczy i chorobowy wymagają pól, które program nie zgaduje: wariant wniosku, rodzaj opieki i oświadczenie z art. 34.</p>
   {% if dra_rca.zasilek_umowy %}
   <form method="post" action="/dra-rca-platnika/zasilek" hx-post="/dra-rca-platnika/zasilek" hx-target="#wynik-zasilku-platnika">
     <input type="hidden" name="csrf" value="{{ csrf }}">
@@ -86,6 +86,43 @@
       <div class="pole">
         <label for="zasilek-do-platnika">Do</label>
         <input type="date" id="zasilek-do-platnika" name="okres_do" required>
+      </div>
+      <div class="pole">
+        <label for="zasilek-kod-platnika">Kod świadczenia</label>
+        <select id="zasilek-kod-platnika" name="kod_swiadczenia">
+          <option value="313" selected>313 chorobowy</option>
+          <option value="314">314 wypadkowy</option>
+          <option value="311">311 macierzyński (urlop macierzyński)</option>
+          <option value="319">319 macierzyński (urlop rodzicielski)</option>
+          <option value="327">327 macierzyński (urlop ojcowski)</option>
+          <option value="312">312 opiekuńczy</option>
+        </select>
+      </div>
+      <div class="pole">
+        <label for="zasilek-wariant-platnika">Wariant wysokości (311, 319)</label>
+        <select id="zasilek-wariant-platnika" name="wariant_wniosku">
+          <option value="">nie dotyczy</option>
+          <option value="standard">standard (art. 31 ust. 1-2)</option>
+          <option value="art_30a">wniosek z art. 30a: 81,5 %</option>
+        </select>
+      </div>
+      <div class="pole">
+        <label for="zasilek-rodzaj-platnika">Rodzaj opieki (312)</label>
+        <select id="zasilek-rodzaj-platnika" name="rodzaj_opieki">
+          <option value="">nie dotyczy</option>
+          <option value="dziecko_do_8">dziecko do 8 lat (art. 32 ust. 1 pkt 1)</option>
+          <option value="chore_dziecko_do_14">chore dziecko do 14 lat (pkt 2)</option>
+          <option value="dziecko_niepelnosprawne">dziecko z orzeczeniem o znacznym stopniu niepełnosprawności (pkt 2a-2b)</option>
+          <option value="inny_czlonek">inny członek rodziny (pkt 3)</option>
+        </select>
+      </div>
+      <div class="pole">
+        <label for="zasilek-inni-platnika">Inni członkowie gospodarstwa mogą zapewnić opiekę (312, art. 34)</label>
+        <select id="zasilek-inni-platnika" name="inni_czlonkowie">
+          <option value="">nie dotyczy</option>
+          <option value="nie">nie</option>
+          <option value="tak">tak</option>
+        </select>
       </div>
     </div>
     <button type="submit">Dopisz zasiłek ZUS</button>

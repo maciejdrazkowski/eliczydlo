@@ -17,7 +17,7 @@ from decimal import Decimal
 
 _KOLUMNY = (
     "id, umowa_placowa_id, miesiac_naleznosci, kod_swiadczenia, okres_od, okres_do, liczba_dni, kwota, "
-    "pobiera_wynagrodzenie"
+    "pobiera_wynagrodzenie, rodzaj_opieki, wariant_wniosku"
 )
 
 
@@ -34,6 +34,10 @@ class ZasilekZus:
     kwota: Decimal | None
     #: Czy płatnik dopisuje wynagrodzenie od tego zasiłku (DRA V.02); zawsze False dla zasiłku z ZUS.
     pobiera_wynagrodzenie: bool
+    #: Rodzaj opieki (312, art. 32 ust. 1 ustawy zasiłkowej); None dla pozostałych kodów.
+    rodzaj_opieki: str | None
+    #: Wariant wysokości (311 i 319, art. 31 ust. 1-3); None dla pozostałych kodów.
+    wariant_wniosku: str | None
 
 
 def _z_wiersza(w: tuple) -> ZasilekZus:
@@ -47,6 +51,8 @@ def _z_wiersza(w: tuple) -> ZasilekZus:
         liczba_dni=w[6],
         kwota=None if w[7] is None else Decimal(w[7]),
         pobiera_wynagrodzenie=bool(w[8]),
+        rodzaj_opieki=w[9],
+        wariant_wniosku=w[10],
     )
 
 
@@ -61,12 +67,14 @@ def wstaw(
     liczba_dni: int | None,
     kwota: Decimal | None,
     pobiera_wynagrodzenie: bool,
+    rodzaj_opieki: str | None,
+    wariant_wniosku: str | None,
 ) -> int:
     kursor = conn.execute(
         "INSERT INTO nieobecnosc_zus_rsa "
         "(umowa_placowa_id, miesiac_naleznosci, kod_swiadczenia, okres_od, okres_do, liczba_dni, kwota, "
-        "pobiera_wynagrodzenie) "
-        "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+        "pobiera_wynagrodzenie, rodzaj_opieki, wariant_wniosku) "
+        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
         (
             umowa_id,
             miesiac_naleznosci,
@@ -76,6 +84,8 @@ def wstaw(
             liczba_dni,
             None if kwota is None else str(kwota),
             int(pobiera_wynagrodzenie),
+            rodzaj_opieki,
+            wariant_wniosku,
         ),
     )
     return int(kursor.lastrowid or 0)
@@ -96,6 +106,16 @@ def dla_umowy_w_miesiacu(
         f"SELECT {_KOLUMNY} FROM nieobecnosc_zus_rsa "
         "WHERE umowa_placowa_id = ? AND miesiac_naleznosci = ? ORDER BY id",
         (umowa_id, miesiac_naleznosci),
+    ).fetchall()
+    return tuple(_z_wiersza(w) for w in wiersze)
+
+
+def dla_umowy_w_roku(conn: sqlite3.Connection, umowa_id: int, rok: int) -> tuple[ZasilekZus, ...]:
+    """Zasiłki umowy z pierwszego do ostatniego dnia roku kalendarzowego (limit art. 33 ust. 1-2)."""
+    wiersze = conn.execute(
+        f"SELECT {_KOLUMNY} FROM nieobecnosc_zus_rsa "
+        "WHERE umowa_placowa_id = ? AND miesiac_naleznosci LIKE ? ORDER BY id",
+        (umowa_id, f"{rok:04d}-%"),
     ).fetchall()
     return tuple(_z_wiersza(w) for w in wiersze)
 

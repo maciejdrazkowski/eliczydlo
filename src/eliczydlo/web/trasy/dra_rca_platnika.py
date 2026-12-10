@@ -298,12 +298,18 @@ def zasilek_zus_platnika(
     miesiac_naleznosci: str = Form(""),
     okres_od: str = Form(""),
     okres_do: str = Form(""),
+    kod_swiadczenia: str = Form(""),
+    rodzaj_opieki: str = Form(""),
+    inni_czlonkowie: str = Form(""),
+    wariant_wniosku: str = Form(""),
 ) -> Response:
-    """Zasiłek ZUS (313) za miesiąc należności do ZUSRSA: ta sama usługa co `place zasilek-zus dodaj`
-    i okno. Napisy idą prosto do usługi; odmowa wraca jako komunikat."""
+    """Zasiłek ZUS za miesiąc należności do ZUSRSA: ta sama usługa co `place zasilek-zus dodaj`
+    i okno. Kod domyślnie 313; pola 312 i wariant 311/319 idą z formularza. Napisy idą prosto do
+    usługi; odmowa wraca jako komunikat."""
     okres_formularza(okres)
     id_umowy = _id_umowy(umowa_id)
     operacje.sprawdz_token(token_operacji)
+    kod = kod_swiadczenia.strip() or polecenia.KOD_ZASILKU_ZUS
     with otworz(request, EKRAN) as kon:
 
         def wykonaj() -> dict[str, str]:
@@ -312,10 +318,13 @@ def zasilek_zus_platnika(
                 kon.conn,
                 umowa_id=id_umowy,
                 miesiac_naleznosci=miesiac_naleznosci.strip(),
-                kod_swiadczenia=polecenia.KOD_ZASILKU_ZUS,
+                kod_swiadczenia=kod,
                 okres_od_tekst=okres_od.strip(),
                 okres_do_tekst=okres_do.strip(),
-                kontekst=kon.kontekst(f"strona: zasiłek ZUS za {miesiac_naleznosci.strip()}"),
+                rodzaj_opieki=rodzaj_opieki.strip() or None,
+                inni_czlonkowie_moga_opiekowac=None if not inni_czlonkowie.strip() else inni_czlonkowie.strip() == "tak",
+                wariant_wniosku=wariant_wniosku.strip() or None,
+                kontekst=kon.kontekst(f"strona: zasiłek ZUS {kod} za {miesiac_naleznosci.strip()}"),
             )
             return {"tekst": f"Dopisano zasiłek ZUS nr {id_zasilku} za należności {miesiac_naleznosci.strip()}."}
 

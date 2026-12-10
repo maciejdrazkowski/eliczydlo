@@ -1214,12 +1214,28 @@ def _wynagrodzenie_chorobowe(conn: sqlite3.Connection, lista_id: int, umowa_id: 
     )
 
 
-#: Kody zasiłków z ubezpieczenia chorobowego (313) i wypadkowego (314), które ZUSRSA przyjmuje
+#: Kody zasiłków, które ZUSRSA przyjmuje: macierzyński 311, 319, 327, opiekuńczy 312, chorobowy 313,
+#: wypadkowy 314 (załącznik nr 24, część XI).
 #: (Dz.U. 2026 poz. 518, załącznik nr 24, część XI). Zasiłek wypłacany przez ZUS (płatnik do 20) idzie kodem i
 #: okresem; płatnik powyżej 20 podaje też dni i kwotę (art. 61 ust. 1 pkt 1 ustawy zasiłkowej).
-#: Okno i strona zgłaszają tylko 313 (domyślny kod formularza); 314 idzie przez CLI.
+#: Okno i strona zgłaszają domyślnie 313 (kod formularza); pozostałe kody wybiera się w formularzu i w CLI.
 KOD_ZASILKU_ZUS = "313"
-KODY_ZASILKU_ZUS = (KOD_ZASILKU_ZUS, "314")
+KODY_ZASILKU_ZUS = ("311", "312", "313", "314", "319", "327")
+OPISY_KODOW_ZASILKU_ZUS: tuple[tuple[str, str], ...] = (
+    ("313", "313 chorobowy"),
+    ("314", "314 wypadkowy"),
+    ("311", "311 macierzyński (urlop macierzyński)"),
+    ("319", "319 macierzyński (urlop rodzicielski)"),
+    ("327", "327 macierzyński (urlop ojcowski)"),
+    ("312", "312 opiekuńczy"),
+)
+#: Rodzaje opieki z art. 32 ust. 1 ustawy zasiłkowej, z opisami dla okna i formularza.
+OPISY_RODZAJOW_OPIEKI: tuple[tuple[str, str], ...] = (
+    ("dziecko_do_8", "dziecko do 8 lat (art. 32 ust. 1 pkt 1)"),
+    ("chore_dziecko_do_14", "chore dziecko do 14 lat (pkt 2)"),
+    ("dziecko_niepelnosprawne", "dziecko z orzeczeniem o znacznym stopniu niepełnosprawności (pkt 2a-2b)"),
+    ("inny_czlonek", "inny członek rodziny (pkt 3)"),
+)
 
 
 def _liczba_do_art_61_ust_2(conn: sqlite3.Connection, rok: int) -> tuple[int, str]:
@@ -1312,8 +1328,14 @@ def dodaj_nieobecnosc_zus_rsa(
     okres_od_tekst: str,
     okres_do_tekst: str,
     pobiera_wynagrodzenie: bool | None = None,
+    rodzaj_opieki: str | None = None,
+    inni_czlonkowie_moga_opiekowac: bool | None = None,
+    wariant_wniosku: str | None = None,
 ) -> int:
-    """Zgłasza w ZUSRSA zasiłek chorobowy (kod 313) albo wypadkowy (kod 314).
+    """Zgłasza w ZUSRSA zasiłek ZUS: chorobowy 313, wypadkowy 314, macierzyński 311, 319, 327, opiekuńczy 312.
+
+    `rodzaj_opieki` i `inni_czlonkowie_moga_opiekowac` są wymagane przy 312 (art. 32 ust. 1 i art. 34),
+    a `wariant_wniosku` przy 311 i 319 (art. 31 ust. 1-3). Przy innych kodach są puste.
 
     Liczbę ubezpieczonych do chorobowego program bierze z kartoteki (art. 61 ust. 2), nie od
     wołającego. Gdy jest do 20, wypłaca ZUS: zasiłek idzie kodem i okresem, bez dni i kwoty
@@ -1332,14 +1354,6 @@ def dodaj_nieobecnosc_zus_rsa(
         raise NieprawidloweDaneError(
             "Zasiłek ZUS w RSA dotyczy pracownika z umową o pracę. Zleceniobiorca i członek "
             "zarządu nie mają tej ścieżki.",
-            kod="place.nieobecnosci",
-        )
-    if kod_swiadczenia in ("311", "312"):
-        raise NieprawidloweDaneError(
-            f"Zasiłek kodem {kod_swiadczenia} nie jest obsługiwany. Macierzyński (311) ma okres zależny od "
-            "porodu i przypadków z art. 29 ust. 3-6 ustawy zasiłkowej (Dz.U. 2026 poz. 854, s. 9-10), a "
-            "opiekuńczy (312) ma dni zależne od wieku dziecka (art. 33 ust. 1 pkt 1 i 1a, s. 13). "
-            "Program nie zna tych danych, więc odmawia bez zgadywania.",
             kod="place.nieobecnosci",
         )
     if kod_swiadczenia not in KODY_ZASILKU_ZUS:
@@ -1365,6 +1379,12 @@ def dodaj_nieobecnosc_zus_rsa(
         raise NieprawidloweDaneError(
             f"Zasiłek wychodzi poza okres umowy nr {umowa.id}.", kod="place.okres"
         )
+    _sprawdz_pola_kodu(kod_swiadczenia, rodzaj_opieki, inni_czlonkowie_moga_opiekowac)
+    # Stopa i wariant sprawdzają się przed każdym zapisem: brak wariantu przy 311 i 319 to odmowa także
+    # wtedy, gdy ZUS wypłaca zasiłek i kwoty nie liczymy.
+    stopa = place_zasilki.stopa_zasilku(kod_swiadczenia, wariant_wniosku)
+    if kod_swiadczenia == "312" and rodzaj_opieki is not None:
+        _sprawdz_limit_opieki(conn, umowa_id, rodzaj_opieki, okres_od, okres_do)
     zgloszonych, podstawa_liczby = _liczba_do_art_61_ust_2(conn, pierwszy.year)
     platnik_wyplaca = place_zasilki.platnik_wyplaca_zasilki(zgloszonych)
     liczba_dni: int | None = None
@@ -1372,19 +1392,14 @@ def dodaj_nieobecnosc_zus_rsa(
     if platnik_wyplaca:
         liczba_dni = place_zasilki.liczba_dni_zasilkowych(okres_od, okres_do)
         podstawa = _podstawa_zasilku(conn, umowa_id, miesiac_naleznosci, okres_od)
-        stopa = (
-            place_zasilki.STOPA_ZASILKU_PODSTAWOWA
-            if kod_swiadczenia == "313"
-            else place_zasilki.STOPA_ZASILKU_WYPADKOWEGO
-        )
         kwota = place_zasilki.kwota_zasilku(podstawa, liczba_dni, stopa)
     wynagrodzenie_od_zasilku = False
-    if platnik_wyplaca and kod_swiadczenia == "313":
+    if platnik_wyplaca and kod_swiadczenia in place_zasilki.KODY_Z_UBEZPIECZENIA_CHOROBOWEGO:
         wynagrodzenie_od_zasilku = _pobiera_wynagrodzenie(cfg, pobiera_wynagrodzenie)
         decyzje = {
             z.pobiera_wynagrodzenie
             for z in place_zasilek_zus.dla_miesiaca(conn, miesiac_naleznosci)
-            if z.kwota is not None and z.kod_swiadczenia == "313"
+            if z.kwota is not None and z.kod_swiadczenia in place_zasilki.KODY_Z_UBEZPIECZENIA_CHOROBOWEGO
         }
         if decyzje - {wynagrodzenie_od_zasilku}:
             raise NieprawidloweDaneError(
@@ -1416,6 +1431,8 @@ def dodaj_nieobecnosc_zus_rsa(
             liczba_dni=liczba_dni,
             kwota=kwota,
             pobiera_wynagrodzenie=wynagrodzenie_od_zasilku,
+            rodzaj_opieki=rodzaj_opieki,
+            wariant_wniosku=wariant_wniosku,
         )
         dziennik.zapisz(
             conn,
@@ -1434,9 +1451,65 @@ def dodaj_nieobecnosc_zus_rsa(
                 "liczba_dni": liczba_dni,
                 "kwota": None if kwota is None else str(kwota),
                 "pobiera_wynagrodzenie": wynagrodzenie_od_zasilku,
+                "rodzaj_opieki": rodzaj_opieki,
+                "wariant_wniosku": wariant_wniosku,
             },
         )
     return id_nowy
+
+
+def _sprawdz_pola_kodu(
+    kod_swiadczenia: str,
+    rodzaj_opieki: str | None,
+    inni_czlonkowie_moga_opiekowac: bool | None,
+) -> None:
+    """Pola tylko zasiłku opiekuńczego (312): rodzaj z art. 32 ust. 1 i odmowa z art. 34.
+
+    Program nie zgaduje, czyja to opieka, więc rodzaj i oświadczenie o innych członkach muszą być podane.
+    Przy innym kodzie te pola są puste.
+    """
+    if kod_swiadczenia == "312":
+        if rodzaj_opieki not in place_zasilki.RODZAJE_OPIEKI:
+            raise NieprawidloweDaneError(
+                "Zasiłek opiekuńczy (312) wymaga rodzaju opieki z art. 32 ust. 1 ustawy zasiłkowej: "
+                + ", ".join(place_zasilki.RODZAJE_OPIEKI)
+                + ".",
+                kod="place.nieobecnosci",
+            )
+        if inni_czlonkowie_moga_opiekowac is None:
+            raise NieprawidloweDaneError(
+                "Zasiłek opiekuńczy (312) wymaga oświadczenia, czy poza ubezpieczonym są w tym gospodarstwie "
+                "inni członkowie rodziny mogący zapewnić opiekę (art. 34).",
+                kod="place.nieobecnosci",
+            )
+        if inni_czlonkowie_moga_opiekowac:
+            raise NieprawidloweDaneError(
+                "Art. 34 ustawy zasiłkowej: zasiłek opiekuńczy nie przysługuje, gdy inny członek rodziny "
+                "we wspólnym gospodarstwie może zapewnić opiekę. Wyjątek dla chorego dziecka do 2 lat "
+                "program nie rozpoznaje, więc odmawia.",
+                kod="place.nieobecnosci",
+            )
+        return
+    if rodzaj_opieki is not None or inni_czlonkowie_moga_opiekowac is not None:
+        raise NieprawidloweDaneError(
+            f"Rodzaj opieki i art. 34 dotyczą tylko zasiłku opiekuńczego (312), a kod {kod_swiadczenia} ich nie ma.",
+            kod="place.nieobecnosci",
+        )
+
+
+def _sprawdz_limit_opieki(
+    conn: sqlite3.Connection, umowa_id: int, rodzaj_opieki: str, okres_od: date, okres_do: date
+) -> None:
+    """Art. 33: dni zasiłkowe 312 tej umowy w roku nowego zasiłku, z nim włącznie, nie przekraczają limitów.
+    Dni liczy się jak przy 313 (art. 11 ust. 4-5), z wpisów, także tych, których ZUS wypłaca."""
+    dni: dict[str, int] = {}
+    for istniejacy in place_zasilek_zus.dla_umowy_w_roku(conn, umowa_id, okres_od.year):
+        if istniejacy.kod_swiadczenia == "312" and istniejacy.rodzaj_opieki is not None:
+            dni[istniejacy.rodzaj_opieki] = dni.get(istniejacy.rodzaj_opieki, 0) + place_zasilki.liczba_dni_zasilkowych(
+                istniejacy.okres_od, istniejacy.okres_do
+            )
+    dni[rodzaj_opieki] = dni.get(rodzaj_opieki, 0) + place_zasilki.liczba_dni_zasilkowych(okres_od, okres_do)
+    place_zasilki.sprawdz_limit_opieki(dni)
 
 
 def _nastepny_miesiac(okres: str) -> str:

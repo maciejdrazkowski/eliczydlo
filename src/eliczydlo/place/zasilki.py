@@ -1,4 +1,5 @@
-"""Zasiłek chorobowy (313) i wypadkowy (314) wypłacany przez płatnika: wymiar i kwota.
+"""Zasiłki wypłacane przez płatnika: chorobowy (313), macierzyński (311, 319, 327), opiekuńczy (312)
+oraz wypadkowy (314). Wymiar, kwota, limity i wynagrodzenie płatnika.
 
 Czyste funkcje na `Decimal`, bez `sqlite3`. Wszystkie odmowy wyrażone są
 wyjątkiem `NieprawidloweDaneError`, który wydaje ten moduł; usługa i ekrany mają
@@ -29,11 +30,16 @@ Zasiłek wypadkowy (314) ma 100 % podstawy według ustawy z dnia 30 październik
 o ubezpieczeniu społecznym z tytułu wypadków przy pracy i chorób zawodowych (t.j. Dz.U. 2025
 poz. 1644, art. 9 ust. 1 i 3 pkt 1, s. 10; art. 58 w zakresie dni: ustawa zasiłkowa).
 
-Nieobsługiwane w tym module, więc odmowa z nazwanym powodem: zasiłek opiekuńczy (312)
-i macierzyński (311), bo ich okres zależy od danych, których program nie zna (art. 29 ust. 3-6
-i art. 33 ust. 1 ustawy zasiłkowej), podstawa z art. 37 i 38 ust. 2-3 (niepełne miesiące,
-miesiące bez wynagrodzenia) oraz podstawa z art. 36 ust. 2 (niezdolność przed pełnymi
-12 miesiącami).
+Zasiłki 311, 312, 319, 327 (art. 31 ust. 1-3, art. 35 ust. 1, art. 33 ust. 1-2, art. 47 odsyła
+do art. 36-42 i 45) mają tę samą podstawę co 313. Stopy zależą od kodu i wariantu wniosku.
+Okres macierzyński i opiekuńczy podaje wołający (daty z jego wniosku); program nie wylicza
+urlopów z Kodeksu pracy.
+
+Nieobsługiwane w tym module, więc odmowa z nazwanym powodem: podstawa z art. 37 i 38 ust. 2-3
+(niepełne miesiące, miesiące bez wynagrodzenia), podstawa z art. 36 ust. 2 (niezdolność przed
+pełnymi 12 miesiącami) oraz podwyższenie zasiłku macierzyńskiego do świadczenia rodzicielskiego
+(art. 31 ust. 3a, kod 329). Przy pełnym wymiarze (art. 45 ust. 1) zasiłek macierzyński zawsze przekracza
+1000 zł, więc dopłaty program nie wpisuje i nie ma tu odmowy do wykonania.
 """
 
 from __future__ import annotations
@@ -62,11 +68,31 @@ STOPA_ZASILKU_WYPADKOWEGO = Decimal("1.00")
 #: Stopa wynagrodzenia płatnika od zasiłku chorobowego (DRA V.02): § 1 rozporządzenia MPiPS z
 #: 14.12.1998 (Dz.U. 1998 nr 153 poz. 1005), 0,1 % kwoty prawidłowo wypłaconych świadczeń.
 STOPA_WYNAGRODZENIA_PLATNIKA = Decimal("0.001")
-#: Wynagrodzenie płatnika (DRA V.02) od zasiłku chorobowego, § 1 rozporządzenia MPiPS z 14.12.1998
-#: (Dz.U. 1998 nr 153 poz. 1005), wydanego na podstawie art. 3 ust. 2 u.s.u.s.: 0,1 % kwoty
-#: prawidłowo wypłaconych świadczeń. Akt obowiązuje wg ELI (status IN_FORCE, 10.12.2026).
-#: Dotyczy świadczeń „z ubezpieczenia społecznego w razie choroby i macierzyństwa” i art. 3 ust. 2
-#: „z ubezpieczenia chorobowego”, więc zasiłku wypadkowego (314) nie obejmuje.
+#: Art. 31 ust. 1: zasiłek macierzyński za urlop macierzyński, uzupełniający i ojcowski (311, 327).
+STOPA_MACIERZYNSKI_100 = Decimal("1.00")
+#: Art. 31 ust. 2: zasiłek macierzyński za urlop rodzicielski (319).
+STOPA_RODZICIELSKI_70 = Decimal("0.70")
+#: Art. 31 ust. 3: wniosek z art. 30a, 81,5 % za urlop macierzyński i rodzicielski (311 i 319).
+STOPA_WNIOSEK_ART_30A = Decimal("0.815")
+#: Art. 35 ust. 1: miesięczny zasiłek opiekuńczy wynosi 80 % podstawy (312).
+STOPA_OPIEKUNCZEGO = Decimal("0.80")
+
+#: Kody RSA z ubezpieczenia chorobowego (załącznik nr 24, Dz.U. 2026 poz. 518, część XI): DRA V.01 i V.02.
+KODY_Z_UBEZPIECZENIA_CHOROBOWEGO = ("311", "312", "313", "319", "327")
+#: Warianty wysokości zasiłku macierzyńskiego: `standard` (art. 31 ust. 1 i 2) albo `art_30a` (ust. 3).
+WARIANTY_MACIERZYNSKIE = ("standard", "art_30a")
+
+#: Rodzaj opieki (312, art. 32 ust. 1 ustawy zasiłkowej) i grupa limitu art. 33 ust. 1: `A` to
+#: pkt 1 i 2 (60 dni), `B` to pkt 2a i 2b (30 dni), `C` to pkt 3 (14 dni).
+RODZAJE_OPIEKI: dict[str, tuple[str, int]] = {
+    "dziecko_do_8": ("A", 60),
+    "chore_dziecko_do_14": ("A", 60),
+    "dziecko_niepelnosprawne": ("B", 30),
+    "inny_czlonek": ("C", 14),
+}
+#: Art. 33 ust. 2: łącznie 60 dni w roku, a 30, gdy opieka dotyczy tylko grup B i C.
+LIMIT_OPIEKI_LACZNIE = 60
+LIMIT_OPIEKI_BEZ_GRUPY_A = 30
 
 
 def _grosz(kwota: Decimal) -> Decimal:
@@ -173,3 +199,65 @@ def platnik_wyplaca_zasilki(liczba_ubezpieczonych: int) -> bool:
             kod="zasilki.liczba",
         )
     return liczba_ubezpieczonych > PROG_LICZBY_UBEZPIECZONYCH
+
+
+def stopa_zasilku(kod_swiadczenia: str, wariant_wniosku: str | None) -> Decimal:
+    """Stopa zasiłku (procent podstawy za miesiąc) dla kodu RSA i wariantu wniosku.
+
+    313: art. 11 ust. 1 (80 %). 314: ustawa wypadkowa art. 9 ust. 1 (100 %). 312: art. 35 ust. 1 (80 %).
+    327: art. 31 ust. 1 (100 %). 311 i 319 zależą od wariantu, który wpisuje wołający: `standard` to
+    100 % (art. 31 ust. 1) albo 70 % (art. 31 ust. 2), a `art_30a` to 81,5 % (art. 31 ust. 3). Brak
+    wariantu przy 311 i 319 albo wariant przy innym kodzie to odmowa: program nie zgaduje, czy
+    złożono wniosek.
+    """
+    if kod_swiadczenia in ("311", "319"):
+        if wariant_wniosku not in WARIANTY_MACIERZYNSKIE:
+            raise NieprawidloweDaneError(
+                f"Zasiłek macierzyński {kod_swiadczenia} wymaga wariantu wysokości: standard albo art_30a "
+                "(wniosek z art. 30a ustawy zasiłkowej, 81,5 %). Program nie zgaduje, czy wniosek złożono.",
+                kod="place.nieobecnosci",
+            )
+        if wariant_wniosku == "art_30a":
+            return STOPA_WNIOSEK_ART_30A
+        return STOPA_MACIERZYNSKI_100 if kod_swiadczenia == "311" else STOPA_RODZICIELSKI_70
+    if wariant_wniosku is not None:
+        raise NieprawidloweDaneError(
+            f"Wariant wysokości dotyczy tylko zasiłku macierzyńskiego (311, 319), a kod {kod_swiadczenia} go nie ma.",
+            kod="place.nieobecnosci",
+        )
+    if kod_swiadczenia == "327":
+        return STOPA_MACIERZYNSKI_100
+    if kod_swiadczenia == "312":
+        return STOPA_OPIEKUNCZEGO
+    if kod_swiadczenia == "313":
+        return STOPA_ZASILKU_PODSTAWOWA
+    if kod_swiadczenia == "314":
+        return STOPA_ZASILKU_WYPADKOWEGO
+    raise NieprawidloweDaneError(f"Kod świadczenia {kod_swiadczenia} nie ma stopy zasiłku.", kod="place.nieobecnosci")
+
+
+def sprawdz_limit_opieki(dni_w_roku: dict[str, int]) -> None:
+    """Art. 33 ust. 1-2: limity zasiłku opiekuńczego w roku kalendarzowym.
+
+    `dni_w_roku` to dni zasiłkowe (art. 11 ust. 4-5) według rodzaju opieki, z zasiłkami wpisanymi
+    w roku i z nowym zasiłkiem. Grupa A (pkt 1 i 2) ma 60 dni, B (pkt 2a i 2b) 30 dni, C (pkt 3) 14 dni.
+    Łącznie 60 dni, a 30 dni, gdy nie ma grupy A.
+    """
+    grupy: dict[str, int] = {}
+    for rodzaj, dni in dni_w_roku.items():
+        grupa, limit = RODZAJE_OPIEKI[rodzaj]
+        grupy[grupa] = grupy.get(grupa, 0) + dni
+        if grupy[grupa] > limit:
+            raise NieprawidloweDaneError(
+                f"Zasiłek opiekuńczy przekracza limit grupy {grupa} z art. 33 ust. 1 ({limit} dni w roku): "
+                f"wyszłoby {grupy[grupa]} dni.",
+                kod="place.limit_opieki",
+            )
+    razem = sum(dni_w_roku.values())
+    limit_razem = LIMIT_OPIEKI_LACZNIE if "A" in grupy else LIMIT_OPIEKI_BEZ_GRUPY_A
+    if razem > limit_razem:
+        raise NieprawidloweDaneError(
+            f"Zasiłek opiekuńczy przekracza łączny limit roku z art. 33 ust. 2 ({limit_razem} dni): "
+            f"wyszłoby {razem} dni.",
+            kod="place.limit_opieki",
+        )

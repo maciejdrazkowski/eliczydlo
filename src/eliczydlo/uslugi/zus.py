@@ -828,17 +828,25 @@ def _dane_platnika(
     # Zasiłki wypłacone przez płatnika za ten sam miesiąc należności, które DRA rozlicza (V.01),
     # i wynagrodzenie płatnika od nich (V.02). Zasiłek bez kwoty płaci ZUS, więc nie wchodzi tu.
     zasilki = place_zasilek_zus.dla_miesiaca(conn, miesiac)
-    zasilki_chorobowe = sum(
-        (z.kwota for z in zasilki if z.kwota is not None and z.kod_swiadczenia == "313"),
+    # V.01: świadczenia z ubezpieczenia chorobowego (311, 312, 313, 319, 327): art. 2 ustawy zasiłkowej.
+    zasilki_z_ubezpieczenia_chorobowego = sum(
+        (
+            z.kwota
+            for z in zasilki
+            if z.kwota is not None and z.kod_swiadczenia in place_zasilki.KODY_Z_UBEZPIECZENIA_CHOROBOWEGO
+        ),
         Decimal("0"),
     )
-    # V.02: wynagrodzenie od zasiłków 313, przy których płatnik zdecydował je pobrać (art. 3 ust. 2 u.s.u.s.,
-    # § 1 rozporządzenia z 14.12.1998). Jedną decyzję za miesiąc pilnuje zapis zasiłku.
+    # V.02: wynagrodzenie od tych świadczeń, przy których płatnik zdecydował je pobrać (art. 3 ust. 2 u.s.u.s.,
+    # § 1 rozporządzenia z 14.12.1998: świadczenia „w razie choroby i macierzyństwa”). Jedną decyzję
+    # za miesiąc pilnuje zapis zasiłku.
     wynagrodzenie_podstawa = sum(
         (
             z.kwota
             for z in zasilki
-            if z.kwota is not None and z.kod_swiadczenia == "313" and z.pobiera_wynagrodzenie
+            if z.kwota is not None
+            and z.kod_swiadczenia in place_zasilki.KODY_Z_UBEZPIECZENIA_CHOROBOWEGO
+            and z.pobiera_wynagrodzenie
         ),
         Decimal("0"),
     )
@@ -863,7 +871,7 @@ def _dane_platnika(
         symbol=SYMBOL_PROGRAMU,
         wersja=__version__,
         nieobecnosci=_nieobecnosci_rsa(conn, zatwierdzone) + _nieobecnosci_zus_rsa(conn, miesiac),
-        zasilki_chorobowe=zasilki_chorobowe,
+        zasilki_z_ubezpieczenia_chorobowego=zasilki_z_ubezpieczenia_chorobowego,
         zasilki_wypadkowe=zasilki_wypadkowe,
         wynagrodzenie_od_zasilkow=place_zasilki.wynagrodzenie_platnika_od_zasilkow(wynagrodzenie_podstawa),
     )
