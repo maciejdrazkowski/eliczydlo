@@ -87,7 +87,7 @@ from decimal import Decimal
 from pathlib import Path
 from typing import Literal
 
-from eliczydlo.bledy import KonfiguracjaError, NieprawidloweDaneError, PodatkiError, RozliczenieError
+from eliczydlo.bledy import KonfiguracjaError, KpirError, NieprawidloweDaneError, PodatkiError, RozliczenieError
 from eliczydlo.core import dziennik
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core.kontekst import Kontekst
@@ -3028,17 +3028,8 @@ def _zobowiazanie_dra(
     try:
         nalezne = uslugi_zus.kwota_dra_do_zaplaty(cfg, conn, okres, dzien)
     except (NieprawidloweDaneError, KonfiguracjaError) as blad:
-        return ZobowiazanieDoZaplaty(
-            rodzaj=wplaty.RODZAJ_SKLADKI_ZUS_PLATNIKA,
-            nazwa=f"Składki ZUS płatnika (DRA) — {blad}",
-            kwota_tekst=_KWOTA_NIEZNANA,
-            termin="",
-            odbiorca="",
-            rachunek="",
-            tytul_przelewu="",
-            zaplacono_tekst=f"{formatuj_kwote(zaplacono)} zł",
-            status="nieoplacone",
-            zaplacono=zaplacono,
+        return _zobowiazanie_bez_kwoty(
+            wplaty.RODZAJ_SKLADKI_ZUS_PLATNIKA, f"Składki ZUS płatnika (DRA) — {blad}", zaplacono
         )
     return ZobowiazanieDoZaplaty(
         rodzaj=wplaty.RODZAJ_SKLADKI_ZUS_PLATNIKA,
@@ -3130,6 +3121,40 @@ def platnosci_miesiaca(
     return _z_platnikiem(cfg, conn, okres, dzisiaj, bazowe)
 
 
+def _dane_pit_lub_powod(
+    cfg: Konfiguracja, conn: sqlite3.Connection, okres: str
+) -> tuple[uslugi_podatki.DaneZaliczki | None, str]:
+    """`(dane, "")` albo `(None, powód)` — wyliczenie PIT-36L i składki zdrowotnej JDG.
+
+    Wyliczenie narastające sięga od początku roku (albo działalności), więc jeden brak
+    w kartotece, np. właściciel bez okresu ubezpieczenia od stycznia, odmawia tych dwóch
+    pozycji. Odmowy są domenowe i nazwane (`podatki.brak_okresu_ubezpieczenia`,
+    `podatki.brak_stawek_dla_roku`, `kpir.rok_niekompletny` i inne), więc powód idzie do
+    pozycji, a nie na zewnątrz: wyjątek przepuszczony wyżej zabrałby krok 6 razem z VAT
+    i zobowiązaniami płatnika, które liczą się z innych danych."""
+    try:
+        return uslugi_podatki.dane_zaliczki(cfg, conn, okres), ""
+    except (PodatkiError, NieprawidloweDaneError, KpirError) as blad:
+        return None, str(blad)
+
+
+def _zobowiazanie_bez_kwoty(rodzaj: str, nazwa: str, zaplacono: Decimal) -> ZobowiazanieDoZaplaty:
+    """Pozycja, której kwoty program nie umie policzyć: kwota „—”, bez terminu, odbiorcy
+    i przelewu. `nazwa` niesie powód. Zero byłoby twierdzeniem, że nic nie jest należne."""
+    return ZobowiazanieDoZaplaty(
+        rodzaj=rodzaj,
+        nazwa=nazwa,
+        kwota_tekst=_KWOTA_NIEZNANA,
+        termin="",
+        odbiorca="",
+        rachunek="",
+        tytul_przelewu="",
+        zaplacono_tekst=f"{formatuj_kwote(zaplacono)} zł",
+        status="nieoplacone",
+        zaplacono=zaplacono,
+    )
+
+
 def _platnosci_miesiaca_jdg(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,
@@ -3138,11 +3163,14 @@ def _platnosci_miesiaca_jdg(
     dzisiaj: date | None,
 ) -> PlatnosciMiesiaca:
     """Krok 6 JDG: PIT-36L, składka zdrowotna i VAT. Zobowiązania płatnika dokłada
-    `_z_platnikiem` w `platnosci_miesiaca`, tu ich nie ma."""
+    `_z_platnikiem` w `platnosci_miesiaca`, tu ich nie ma.
+
+    Odmowa wyliczenia PIT (`_dane_pit_lub_powod`) zostaje przy pozycjach PIT-36L i składki
+    zdrowotnej. VAT liczy się z rejestru i profilu, więc nie przepada razem z nimi."""
     rok = int(okres[:4])
     miesiac = int(okres[5:7])
-    dane = uslugi_podatki.dane_zaliczki(cfg, conn, okres)
-    wynik = dane.wynik
+    dane, powod_pit = _dane_pit_lub_powod(cfg, conn, okres)
+    wynik = dane.wynik if dane is not None else None
     nip = cfg.firma_nip
     rzymski = _RZYMSKIE_MIESIACE[miesiac]
 
@@ -3175,38 +3203,48 @@ def _platnosci_miesiaca_jdg(
     wplacono_pit = wplaty.sumy_po_okresach(conn, rodzaj=wplaty.RODZAJ_ZALICZKA_PIT, rok=rok).get(
         okres, Decimal("0")
     )
-    pit = ZobowiazanieDoZaplaty(
-        rodzaj=wplaty.RODZAJ_ZALICZKA_PIT,
-        nazwa="PIT-36L",
-        kwota_tekst=f"{formatuj_kwote(wynik.zaliczka_biezaca)} zł",
-        termin=termin_pit_zus,
-        odbiorca=odbiorca_urzedu,
-        rachunek=mikrorachunek,
-        tytul_przelewu=podatki_mikrorachunek.tytul_przelewu(
-            podatki_mikrorachunek.SYMBOL_ZALICZKA_PIT_LINIOWY, rok=rok, miesiac=miesiac, nip=nip
-        ),
-        zaplacono_tekst=f"{formatuj_kwote(wplacono_pit)} zł",
-        status=_status_zobowiazania(wynik.zaliczka_biezaca, wplacono_pit),
-        kwota=wynik.zaliczka_biezaca,
-        zaplacono=wplacono_pit,
-    )
+    if wynik is None:
+        pit = _zobowiazanie_bez_kwoty(
+            wplaty.RODZAJ_ZALICZKA_PIT, f"PIT-36L — {powod_pit}", wplacono_pit
+        )
+    else:
+        pit = ZobowiazanieDoZaplaty(
+            rodzaj=wplaty.RODZAJ_ZALICZKA_PIT,
+            nazwa="PIT-36L",
+            kwota_tekst=f"{formatuj_kwote(wynik.zaliczka_biezaca)} zł",
+            termin=termin_pit_zus,
+            odbiorca=odbiorca_urzedu,
+            rachunek=mikrorachunek,
+            tytul_przelewu=podatki_mikrorachunek.tytul_przelewu(
+                podatki_mikrorachunek.SYMBOL_ZALICZKA_PIT_LINIOWY, rok=rok, miesiac=miesiac, nip=nip
+            ),
+            zaplacono_tekst=f"{formatuj_kwote(wplacono_pit)} zł",
+            status=_status_zobowiazania(wynik.zaliczka_biezaca, wplacono_pit),
+            kwota=wynik.zaliczka_biezaca,
+            zaplacono=wplacono_pit,
+        )
 
     wplacono_skladka = wplaty.sumy_po_okresach(
         conn, rodzaj=wplaty.RODZAJ_SKLADKA_ZDROWOTNA, rok=rok
     ).get(okres, Decimal("0"))
-    skladka = ZobowiazanieDoZaplaty(
-        rodzaj=wplaty.RODZAJ_SKLADKA_ZDROWOTNA,
-        nazwa="Składka zdrowotna",
-        kwota_tekst=f"{formatuj_kwote(wynik.skladka_zdrowotna)} zł",
-        termin=termin_pit_zus,
-        odbiorca="",
-        rachunek="",
-        tytul_przelewu=f"Składka zdrowotna {rzymski} {rok}, NIP {nip}",
-        zaplacono_tekst=f"{formatuj_kwote(wplacono_skladka)} zł",
-        status=_status_zobowiazania(wynik.skladka_zdrowotna, wplacono_skladka),
-        kwota=wynik.skladka_zdrowotna,
-        zaplacono=wplacono_skladka,
-    )
+    if wynik is None:
+        skladka = _zobowiazanie_bez_kwoty(
+            wplaty.RODZAJ_SKLADKA_ZDROWOTNA, f"Składka zdrowotna — {powod_pit}", wplacono_skladka
+        )
+    else:
+        skladka = ZobowiazanieDoZaplaty(
+            rodzaj=wplaty.RODZAJ_SKLADKA_ZDROWOTNA,
+            nazwa="Składka zdrowotna",
+            kwota_tekst=f"{formatuj_kwote(wynik.skladka_zdrowotna)} zł",
+            termin=termin_pit_zus,
+            odbiorca="",
+            rachunek="",
+            tytul_przelewu=f"Składka zdrowotna {rzymski} {rok}, NIP {nip}",
+            zaplacono_tekst=f"{formatuj_kwote(wplacono_skladka)} zł",
+            status=_status_zobowiazania(wynik.skladka_zdrowotna, wplacono_skladka),
+            kwota=wynik.skladka_zdrowotna,
+            zaplacono=wplacono_skladka,
+        )
 
     # VAT: kwota i tytuł wg metody podatnika — te same funkcje, co krok 4
     # i krok 6 spółki (`_zobowiazanie_vat` → `_kwoty_vat_wg_metody` +
@@ -3234,7 +3272,7 @@ def _platnosci_miesiaca_jdg(
     razem: Decimal | None = None
     pozostalo: Decimal | None = None
     kwota_vat = vat.kwota if vat is not None else Decimal("0")
-    if kwota_vat is None:
+    if wynik is None or kwota_vat is None:
         razem_tekst = _KWOTA_NIEZNANA
         pozostalo_tekst = _KWOTA_NIEZNANA
     else:

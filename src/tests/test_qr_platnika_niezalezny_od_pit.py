@@ -1,0 +1,243 @@
+"""QR i pozycja składek płatnika (DRA) oraz zaliczki PIT-4 w płatnościach miesiąca JDG nie
+zależą od odmowy wyliczenia PIT-36L.
+
+Scenariusz: JDG z jedną pracownicą na liście zatwierdzonej za listopad 2026 (wypłata
+10.12.2026). Właściciel ma okres ubezpieczenia od 14.07.2026, a wyliczenie PIT narastająco
+sięga od stycznia, więc `uslugi.podatki.dane_zaliczki` odmawia (`podatki.brak_okresu_ubezpieczenia`).
+Odmowa dotyczy tylko PIT-36L i składki zdrowotnej, nie DRA ani PIT-4.
+
+Liczby oczekiwane policzone ręcznie. Stawki i składki są te same, co w już zielonych testach
+`test_zus_kedu_platnika.py` (właściciel, pracownica) i `test_place_zaliczka_pit4.py` (PIT-4):
+* DRA za 2026-12, IX.02 = właściciel 2359,30 + pracownica 2517,37 = 4876,67 zł.
+  Właściciel (podstawa 5652,00): E 19,52% = 1103,27; R 8% = 452,16; W 1,67% = 94,39;
+  chorobowa 2,45% = 138,47; zdrowotna 9% × 4806,00 = 432,54; razem 2359,30 (FP+FS 138,47
+  wchodzi do VII.03, nie do IX.02). Pracownica 6000,00: IV.37 1898,40, VI.07 465,97,
+  VII.03 153,00 (FP+FS 147,00 i FGŚP 6,00), razem 2517,37.
+* Zaliczka PIT-4 za 2026-12: pracownica 6000,00 z PIT-2, KUP 250, podstawa 6000,00 −
+  822,60 (składki ubezpieczeniowe) − 250,00 = 4927,40 → 4927; 12% = 591,24; − 300 (kwota
+  zmniejszająca z PIT-2) = 291,24 → 291 zł.
+"""
+
+from __future__ import annotations
+
+import sqlite3
+from datetime import date
+from decimal import Decimal
+from pathlib import Path
+
+import pytest
+
+from eliczydlo.bledy import PodatkiError
+from eliczydlo.core import config as core_config
+from eliczydlo.core import db
+from eliczydlo.podatki import profil as podatki_profil
+from eliczydlo.podatki import ubezpieczenie as podatki_ubezpieczenie
+from eliczydlo.podatki import wplaty as podatki_wplaty
+from eliczydlo.uslugi import place as uslugi_place
+from eliczydlo.uslugi import przelew_qr as uslugi_przelew_qr
+from eliczydlo.uslugi import rozliczenie as uslugi_rozliczenie
+from tests.conftest import NIP_TESTOWY, oznacz_podmiot, zasiej_zbieg_tytulow
+
+DZIS = date(2026, 12, 10)
+PESEL_WLASCICIEL = "75031500005"  # 1975-03-15, jak w test_zus_kedu_platnika.py
+PESEL_PRACOWNICA = "90010100009"  # 1990-01-01, jak w test_place_zaliczka_pit4.py
+#: Fikcyjny rachunek składkowy z poprawną sumą kontrolną, jak w test_place_zaliczka_pit4.py.
+RACHUNEK_ZUS = "74101000712222111111111100"
+#: Kwoty w groszach w ciągu ZBP (format z test_place_zaliczka_pit4.py).
+QR_DRA = "|487667|"
+QR_PIT4 = "|29100|"
+
+
+def _config(tmp_path: Path) -> core_config.Konfiguracja:
+    (tmp_path / "dane").mkdir(parents=True)
+    (tmp_path / "config.toml").write_text(
+        '[baza]\nmigracja_przy_starcie = true\n\n[harmonogram]\nsystem = "schtasks"\n\n'
+        f'[firma]\nnip = "{NIP_TESTOWY}"\nnazwa = "Testowa"\nforma_prawna = "jdg"\n'
+        "[podatnik]\n"
+        'imie = "Jan"\nnazwisko = "Testowy"\n'
+        'data_urodzenia = "1975-03-15"\nemail = "test@example.com"\n'
+        "[dzialalnosc]\ndata_rozpoczecia = 2026-01-01\nstatus_vat = 'czynny'\n"
+        '[sciezki]\nbaza_danych = "dane/k.db"\neksport = "dane/eksport"\n'
+        'biezace = "biezace"\n'
+        '[jpk]\nkod_urzedu_skarbowego = "0202"\n'
+        f'[zus]\nrachunek_skladkowy = "{RACHUNEK_ZUS}"\n',
+        encoding="utf-8",
+    )
+    return core_config.wczytaj(sciezka_config=str(tmp_path / "config.toml"))
+
+
+@pytest.fixture
+def jdg(tmp_path: Path):
+    cfg = _config(tmp_path)
+    conn = db.polacz(tmp_path / "dane" / "k.db")
+    db.migruj(conn)
+    zasiej_zbieg_tytulow(conn)
+    oznacz_podmiot(conn)
+    yield cfg, conn
+    conn.close()
+
+
+def _profil(conn: sqlite3.Connection) -> None:
+    """Profil czynny miesięczny od 1.01: VAT ma znaną metodę, więc jego pozycja ma kwotę."""
+    podatki_profil.zapisz(
+        conn,
+        obowiazuje_od=date(2026, 1, 1),
+        forma_opodatkowania="liniowy",
+        status_vat="czynny",
+        czestotliwosc_jpk="miesieczna",
+        kod_urzedu_skarbowego="0202",
+        nazwa_urzedu="URZĄD SKARBOWY W BOLESŁAWCU",
+        adres_urzedu="ul. Testowa 1, 00-001 Warszawa",
+    )
+
+
+def _wlasciciel(conn: sqlite3.Connection, *, od: date) -> None:
+    """Właściciel 05 10 na pełnym ZUS, podstawa 5652,00 — ta sama kartoteka co
+    `test_zus_kedu_platnika.py::_wlasciciel_jdg`, ale okres od `od`, nie od 1.01."""
+    uid = podatki_ubezpieczenie.zapisz_ubezpieczonego(
+        conn, imie="Jan", nazwisko="Testowy", pesel=PESEL_WLASCICIEL, rola="wlasciciel"
+    )
+    podatki_ubezpieczenie.zapisz_okres(
+        conn,
+        ubezpieczony_id=uid,
+        kod_tytulu="05 10 00",
+        obowiazuje_od=od,
+        obowiazuje_do=None,
+        podstawa_zdrowotnej="dochod",
+        zakres_skladek=("emerytalne", "rentowe", "chorobowe", "wypadkowe"),
+        podstawa_deklarowana="5652.00",
+    )
+
+
+def _pracownica_zatwierdzona(cfg, conn, kontekst) -> None:
+    """Pracownica 6000,00 z PIT-2 (KUP podstawowe), lista za 2026-11, wypłata 10.12.2026."""
+    uslugi_place.zapisz_stope_wypadkowa(
+        cfg,
+        conn,
+        kontekst=kontekst,
+        obowiazuje_od_tekst="2026-01-01",
+        obowiazuje_do_tekst=None,
+        stopa_tekst="1,67",
+        podstawa="art. 28 ust. 1 ustawy wypadkowej",
+    )
+    lista_id = uslugi_place.utworz_liste_plac(
+        cfg,
+        conn,
+        kontekst=kontekst,
+        miesiac_tekst="2026-11",
+        data_wyplaty_tekst="2026-12-10",
+        numer_tekst="11/2026",
+    )
+    umowa_id = uslugi_place.zapisz_umowe_placowa(
+        cfg,
+        conn,
+        kontekst=kontekst,
+        imie="Anna",
+        nazwisko="Testowa",
+        pesel=PESEL_PRACOWNICA,
+        rodzaj="umowa_o_prace",
+        obowiazuje_od_tekst="2026-01-01",
+        obowiazuje_do_tekst=None,
+        wynagradzany=True,
+        kod_tytulu="011000",
+        kup="podstawowe",
+        pit2=True,
+        ppk="nie_uczestniczy",
+        dobrowolne_chorobowe=False,
+    )
+    uslugi_place.dodaj_pozycje_listy_plac(
+        cfg,
+        conn,
+        kontekst=kontekst,
+        lista_id=lista_id,
+        umowa_id=umowa_id,
+        brutto_tekst="6000.00",
+    )
+    uslugi_place.zatwierdz_liste_plac(cfg, conn, kontekst=kontekst, lista_id=lista_id)
+
+
+def _pozycja(wynik, rodzaj: str):
+    znalezione = [p for p in wynik.pozycje if p.rodzaj == rodzaj]
+    assert len(znalezione) == 1, rodzaj
+    return znalezione[0]
+
+
+def test_odmowa_pit_nie_blokuje_qr_dra_ani_zaliczki_pit4(jdg, kontekst):
+    cfg, conn = jdg
+    _profil(conn)
+    _wlasciciel(conn, od=date(2026, 7, 14))
+    _pracownica_zatwierdzona(cfg, conn, kontekst)
+
+    wynik = uslugi_rozliczenie.platnosci_miesiaca(cfg, conn, "2026-12", dzisiaj=DZIS)
+
+    # PIT-36L i składka zdrowotna: własna odmowa z powodem, kwota nieznana.
+    pit = _pozycja(wynik, podatki_wplaty.RODZAJ_ZALICZKA_PIT)
+    assert pit.kwota is None
+    assert pit.kwota_tekst == "—"
+    assert pit.nazwa.startswith("PIT-36L — ")
+    skladka = _pozycja(wynik, podatki_wplaty.RODZAJ_SKLADKA_ZDROWOTNA)
+    assert skladka.kwota is None
+    # Suma z nieznanym składnikiem nie jest sumą.
+    assert wynik.razem is None
+    assert wynik.razem_tekst == "—"
+
+    # Pozostałe pozycje liczą się z własnych danych, nie z odmowy PIT.
+    assert _pozycja(wynik, podatki_wplaty.RODZAJ_SKLADKI_ZUS_PLATNIKA).kwota == Decimal("4876.67")
+    assert _pozycja(wynik, podatki_wplaty.RODZAJ_ZALICZKA_PIT4).kwota == Decimal("291")
+    assert _pozycja(wynik, podatki_wplaty.RODZAJ_VAT).kwota is not None
+
+    wynik_dra = uslugi_przelew_qr.generuj(
+        cfg,
+        conn,
+        "2026-12",
+        podatki_wplaty.RODZAJ_SKLADKI_ZUS_PLATNIKA,
+        kontekst=kontekst,
+        dzisiaj=DZIS,
+    )
+    assert wynik_dra.kwota == Decimal("4876.67")
+    assert wynik_dra.rachunek == RACHUNEK_ZUS
+    assert QR_DRA in wynik_dra.lancuch
+
+    wynik_pit4 = uslugi_przelew_qr.generuj(
+        cfg,
+        conn,
+        "2026-12",
+        podatki_wplaty.RODZAJ_ZALICZKA_PIT4,
+        kontekst=kontekst,
+        dzisiaj=DZIS,
+    )
+    assert wynik_pit4.kwota == Decimal("291")
+    assert QR_PIT4 in wynik_pit4.lancuch
+
+    # Kod QR PIT-36L nadal odmawia, ale z własnym kodem, nie zabiera pozostałych.
+    with pytest.raises(PodatkiError) as blad:
+        uslugi_przelew_qr.generuj(
+            cfg,
+            conn,
+            "2026-12",
+            podatki_wplaty.RODZAJ_ZALICZKA_PIT,
+            kontekst=kontekst,
+            dzisiaj=DZIS,
+        )
+    assert blad.value.kod == "przelew_qr.kwota_nieznana"
+
+
+def test_firma_bez_listy_nie_ma_pozycji_platnika_nawet_gdy_pit_odmawia(jdg, kontekst):
+    cfg, conn = jdg
+    _profil(conn)
+    _wlasciciel(conn, od=date(2026, 7, 14))
+
+    wynik = uslugi_rozliczenie.platnosci_miesiaca(cfg, conn, "2026-12", dzisiaj=DZIS)
+
+    assert _pozycja(wynik, podatki_wplaty.RODZAJ_ZALICZKA_PIT).kwota is None
+    assert [p.rodzaj for p in wynik.pozycje if p.rodzaj in uslugi_rozliczenie.RODZAJE_PLATNIKA] == []
+    with pytest.raises(PodatkiError) as blad:
+        uslugi_przelew_qr.generuj(
+            cfg,
+            conn,
+            "2026-12",
+            podatki_wplaty.RODZAJ_SKLADKI_ZUS_PLATNIKA,
+            kontekst=kontekst,
+            dzisiaj=DZIS,
+        )
+    assert blad.value.kod == "przelew_qr.brak_pozycji"
