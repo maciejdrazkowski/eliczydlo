@@ -742,10 +742,20 @@ def test_zasilek_zus_313_w_zusrsa_bez_dni_i_kwoty(tmp_path, conn, kontekst):
     assert blok.xpath("k:B/k:p6", namespaces=NS) == []
 
 
+def test_zasilek_zus_314_wypadkowy_zapisuje_kod_314_bez_dni_i_kwoty(tmp_path, conn, kontekst):
+    # Zasiłek wypadkowy (ustawa wypadkowa art. 9 ust. 1: 100 % podstawy). Jedna osoba, więc ZUS wypłaca
+    # (art. 61 ust. 1 pkt 2 lit. a ustawy zasiłkowej): w ZUSRSA kod 314 i okres, bez dni i kwoty.
+    cfg = _cfg(tmp_path)
+    umowa_id = _umowa_anny(cfg, conn, kontekst)
+    uslugi_place.dodaj_nieobecnosc_zus_rsa(cfg, conn, kontekst=kontekst, **_zasilek(umowa_id, kod_swiadczenia="314"))
+    assert conn.execute(
+        "SELECT kod_swiadczenia, liczba_dni, kwota FROM nieobecnosc_zus_rsa"
+    ).fetchone() == ("314", None, None)
+
+
 @pytest.mark.parametrize(
     "zmiany, wzorzec",
     [
-        ({"kod_swiadczenia": "314"}, "314"),
         ({"kod_swiadczenia": "311"}, "nie jest obsługiwany"),
         ({"okres_do_tekst": "2026-12-01"}, "wychodzi poza miesiąc"),
         ({"miesiac_naleznosci": "2026-13"}, "2026-13"),
@@ -999,46 +1009,38 @@ def _lista_zatwierdzona(cfg, conn, kontekst, miesiac: str, pozycje: list[tuple[i
 
 def _platnik_21_osob_z_dwunastoma_listami(cfg, conn, kontekst) -> list[int]:
     """21 pracowników od 1.01.2025. Pierwszy ma 5000,00 brutto w każdym z 12 miesięcy przed
-    listopadem 2026 (podstawa z art. 36) i w listopadzie. Pozostali 20 ma pozycję tylko na liście
-    listopada 2026, bo DRA za ten miesiąc wymaga pozycji każdej osoby z obowiązkiem."""
+    listopadem 2026 (podstawa z art. 36). Listy listopada nie zakłada: zasiłek za listopad wpisuje się
+    przed pozycjami tego miesiąca, a wołający dodaje listę po nim."""
     _stopa_od_2025(cfg, conn, kontekst)
     umowy = [_osoba(cfg, conn, kontekst, nr, obowiazuje_od_tekst="2025-01-01") for nr in range(1, 22)]
     miesiace = ["2025-11", "2025-12"] + [f"2026-{m:02d}" for m in range(1, 11)]
     for miesiac in miesiace:
         _lista_zatwierdzona(cfg, conn, kontekst, miesiac, [(umowy[0], "5000.00")])
-    _lista_zatwierdzona(cfg, conn, kontekst, "2026-11", [(umowa, "5000.00") for umowa in umowy])
     return umowy
 
 
-def test_platnik_powyzej_20_zasilek_liczony_z_podstawy_i_rozliczony_w_dra(tmp_path, conn, kontekst):
+def test_platnik_powyzej_20_zasilek_liczony_z_podstawy_i_odmowa_dra_bez_v02(tmp_path, conn, kontekst):
     # Ręcznie. Podstawa: brutto 5000,00 − emerytalne 488,00 (9,76 %) − rentowe 75,00 (1,5 %) −
     # chorobowe 122,50 (2,45 %) = 4314,50 w każdym z 12 miesięcy (art. 3 pkt 3, art. 36 ust. 1, art. 38 ust. 1).
     # Średnia 4314,50 jest wyżej niż minimum 4806,00 × 0,8629 = 4147,10 (art. 45 ust. 1).
     # Zasiłek za 3 dni (2–4.11.2026): 4314,50 × 3 × 0,8 / 30 = 345,16 (art. 11 ust. 1 i 5, art. 36 ust. 3).
-    # DRA V.01 = 345,16; V.02 = 345,16 × 0,1 % = 0,34516 → 0,35 (poradnik ZUS DRA, blok V);
-    # V.05 = 345,16 + 0,35 = 345,51, i IX.02 spada o tę kwotę (art. 46 ust. 2 u.s.u.s.).
+    # Zasiłek wchodzi do ZUSRSA z dniami i kwotą oraz na listę listopada jako przychód z innych źródeł.
+    # DRA odmawia: V.02 nie ma stawki w źródle (art. 3 ust. 2 u.s.u.s.), więc plik nie powstaje.
     cfg = _cfg(tmp_path)
     umowy = _platnik_21_osob_z_dwunastoma_listami(cfg, conn, kontekst)
-
-    wynik_bez_zasilku = uslugi_zus.dra_rca_kedu_platnika(cfg, conn, "2026-12", dzis=DZIS)
 
     uslugi_place.dodaj_nieobecnosc_zus_rsa(cfg, conn, kontekst=kontekst, **_zasilek(umowy[0]))
     assert conn.execute("SELECT liczba_dni, kwota FROM nieobecnosc_zus_rsa").fetchone() == (3, "345.16")
 
-    wynik = uslugi_zus.dra_rca_kedu_platnika(cfg, conn, "2026-12", dzis=DZIS)
+    _lista_zatwierdzona(cfg, conn, kontekst, "2026-11", [(umowa, "5000.00") for umowa in umowy])
+    assert conn.execute(
+        "SELECT zasilek_platnika FROM pozycja_listy_plac WHERE umowa_placowa_id = ?", (umowy[0],)
+    ).fetchone() == ("345.16",)
 
-    xml = etree.fromstring(wynik.xml)
-    assert _pole(xml, "/k:KEDU/k:ZUSDRA/k:V/k:p1") == "345.16"
-    assert _pole(xml, "/k:KEDU/k:ZUSDRA/k:V/k:p2") == "0.35"
-    assert _pole(xml, "/k:KEDU/k:ZUSDRA/k:V/k:p5") == "345.51"
-    bloki_rsa = xml.xpath("/k:KEDU/k:ZUSRSA/k:III", namespaces=NS)
-    assert len(bloki_rsa) == 1
-    assert _pole(bloki_rsa[0], "k:B/k:p2") == "313"
-    assert _pole(bloki_rsa[0], "k:B/k:p5") == "3"
-    assert _pole(bloki_rsa[0], "k:B/k:p6") == "345.16"
-    assert wynik.zasilki_do_potracenia == Decimal("345.51")
-    assert wynik.do_zaplaty == wynik_bez_zasilku.do_zaplaty - Decimal("345.51")
-    assert Decimal(_pole(xml, "/k:KEDU/k:ZUSDRA/k:IX/k:p2")) == wynik.do_zaplaty
+    with pytest.raises(NieprawidloweDaneError, match="stawki") as blad:
+        uslugi_zus.dra_rca_kedu_platnika(cfg, conn, "2026-12", dzis=DZIS)
+    assert "V.02" in str(blad.value)
+    assert not uslugi_zus.sciezka_pliku_platnika(cfg, "2026-12").exists()
 
 
 def test_v05_obejmuje_zasilki_wypadkowe_v03():
