@@ -53,6 +53,7 @@ from eliczydlo.podatki import ubezpieczenie as podatki_ubezpieczenie
 from eliczydlo.podatki import urzedy
 from eliczydlo.podatki import wplaty as podatki_wplaty
 from eliczydlo.uslugi import cit as uslugi_cit
+from eliczydlo.uslugi import dokumenty as uslugi_dokumenty
 from eliczydlo.uslugi import ksiegi_dokumenty
 from eliczydlo.uslugi import zamkniecie_okresu
 from eliczydlo.uslugi import zus as uslugi_zus
@@ -2094,6 +2095,8 @@ def zaplac_skladki_platnika(
     okres: str,
     data_tekst: str,
     kwota_tekst: str,
+    uwagi: str | None = None,
+    plik: Path | None = None,
 ) -> WynikWplatyPlatnika:
     """Wpłata składek płatnika za DRA `okres` (miesiąc wypłaty list) na rachunek
     składkowy ZUS. Zwraca id wpłaty, id wpisu KPiR (jeśli powstał) i komunikat.
@@ -2115,7 +2118,11 @@ def zaplac_skladki_platnika(
 
     Odmowy przed jakimkolwiek zapisem: zły okres, zła data, kwota niedodatnia, zamknięty
     miesiąc wpłaty w spółce, a w JDG także brak możliwości policzenia należnego DRA przy
-    zatwierdzonych listach (program nie zgaduje należnego)."""
+    zatwierdzonych listach (program nie zgaduje należnego).
+
+    `plik` to potwierdzenie przelewu, `uwagi` wolny tekst. Oba idą do wpłaty jak w
+    `uslugi.podatki.zapisz_wplate`: kopia w rejestrze dokumentów i wiersz wpłaty wskazujący ją
+    przez `dokument_id`, w tej samej transakcji co wpłata."""
     podatki_wplaty.sprawdz_okres(okres)
     data = podatki_wplaty.parsuj_date_wplaty(data_tekst)
     kwota = parsuj_kwote(kwota_tekst)
@@ -2125,7 +2132,9 @@ def zaplac_skladki_platnika(
         )
     opis = f"Wpłata składek ZUS płatnika za {okres}"
     if not ksiegi_dokumenty.prowadzi_ksiegi_handlowe(cfg):
-        return _zaplac_skladki_jdg(cfg, conn, kontekst=kontekst, okres=okres, data=data, kwota=kwota)
+        return _zaplac_skladki_jdg(
+            cfg, conn, kontekst=kontekst, okres=okres, data=data, kwota=kwota, uwagi=uwagi, plik=plik
+        )
     miesiac = data.strftime("%Y-%m")
     if zamkniecie_okresu.czy_miesiac_zamkniety(cfg, conn, miesiac):
         raise NieprawidloweDaneError(
@@ -2144,12 +2153,15 @@ def zaplac_skladki_platnika(
                 PozycjaDekretu(konto_numer="130", strona="Ma", kwota=kwota, opis=opis),
             ],
         )
-        wplata_id = podatki_wplaty.zapisz(
+        wplata_id = _zapisz_wplate_skladek(
+            cfg,
             conn,
-            rodzaj=podatki_wplaty.RODZAJ_SKLADKI_ZUS_PLATNIKA,
-            data_wplaty=data,
+            kontekst=kontekst,
+            data=data,
             okres=okres,
             kwota=kwota,
+            uwagi=uwagi,
+            plik=plik,
             dekret_id=dekret_id,
         )
         odwrocenie_id = _odwroc_nkup_po_wplacie(
@@ -2236,23 +2248,62 @@ def _odwroc_nkup_po_wplacie(
     return odwrocenie_id
 
 
+def _zapisz_wplate_skladek(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    data: date,
+    okres: str,
+    kwota: Decimal,
+    uwagi: str | None,
+    plik: Path | None,
+    dekret_id: int | None = None,
+    kpir_wpis_id: int | None = None,
+) -> int:
+    """Wiersz wpłaty składek płatnika. Potwierdzenie przelewu (`plik`) idzie jak w
+    `uslugi.podatki.zapisz_wplate`: kopia trafia do rejestru dokumentów, a wiersz wpłaty
+    wskazuje ją przez `dokument_id`. Wołający ma otwartą transakcję, więc kopia i wiersz
+    powstają razem albo wcale."""
+    dokument_id: int | None = None
+    if plik is not None:
+        dokument_id = uslugi_dokumenty.kopia_dla_wpisu(
+            cfg, conn, plik, kontekst=kontekst, data_dokumentu=data.isoformat()
+        ).dokument_id
+    wplata_id = podatki_wplaty.zapisz(
+        conn,
+        rodzaj=podatki_wplaty.RODZAJ_SKLADKI_ZUS_PLATNIKA,
+        data_wplaty=data,
+        okres=okres,
+        kwota=kwota,
+        uwagi=(uwagi or "").strip() or None,
+        dokument_id=dokument_id,
+        dekret_id=dekret_id,
+        kpir_wpis_id=kpir_wpis_id,
+    )
+    if dokument_id is not None:
+        uslugi_dokumenty.powiaz_z_encja(
+            conn, dokument_id, encja_typ="wplata", encja_id=wplata_id, kontekst=kontekst
+        )
+    return wplata_id
+
+
 def _zapisz_wplate_bez_wpisu(
+    cfg: Konfiguracja,
     conn: sqlite3.Connection,
     kontekst: Kontekst,
     *,
     okres: str,
     data: date,
     kwota: Decimal,
+    uwagi: str | None,
+    plik: Path | None,
     przyczyna: str,
 ) -> WynikWplatyPlatnika:
     """Wpłata w rejestrze bez wpisu KPiR; `przyczyna` mówi, czemu kol. 15 nie powstaje."""
     with operacja(conn, kontekst), transakcja(conn):
-        wplata_id = podatki_wplaty.zapisz(
-            conn,
-            rodzaj=podatki_wplaty.RODZAJ_SKLADKI_ZUS_PLATNIKA,
-            data_wplaty=data,
-            okres=okres,
-            kwota=kwota,
+        wplata_id = _zapisz_wplate_skladek(
+            cfg, conn, kontekst=kontekst, data=data, okres=okres, kwota=kwota, uwagi=uwagi, plik=plik
         )
     return WynikWplatyPlatnika(
         wplata_id,
@@ -2270,16 +2321,14 @@ def _zaplac_skladki_jdg(
     okres: str,
     data: date,
     kwota: Decimal,
+    uwagi: str | None,
+    plik: Path | None,
 ) -> WynikWplatyPlatnika:
     listy = _listy_dra(conn, okres)
     if not listy:
         with operacja(conn, kontekst), transakcja(conn):
-            wplata_id = podatki_wplaty.zapisz(
-                conn,
-                rodzaj=podatki_wplaty.RODZAJ_SKLADKI_ZUS_PLATNIKA,
-                data_wplaty=data,
-                okres=okres,
-                kwota=kwota,
+            wplata_id = _zapisz_wplate_skladek(
+                cfg, conn, kontekst=kontekst, data=data, okres=okres, kwota=kwota, uwagi=uwagi, plik=plik
             )
         return WynikWplatyPlatnika(
             wplata_id,
@@ -2293,12 +2342,8 @@ def _zaplac_skladki_jdg(
     wplaty = _wplaty_skladek(conn, okres)
     if any(kpir is not None for _, _, kpir in wplaty):
         with operacja(conn, kontekst), transakcja(conn):
-            wplata_id = podatki_wplaty.zapisz(
-                conn,
-                rodzaj=podatki_wplaty.RODZAJ_SKLADKI_ZUS_PLATNIKA,
-                data_wplaty=data,
-                okres=okres,
-                kwota=kwota,
+            wplata_id = _zapisz_wplate_skladek(
+                cfg, conn, kontekst=kontekst, data=data, okres=okres, kwota=kwota, uwagi=uwagi, plik=plik
             )
         return WynikWplatyPlatnika(
             wplata_id, None, f"Wpłata {kwota} zł za DRA {okres} zapisana. Kol. 15 za ten okres "
@@ -2312,8 +2357,11 @@ def _zaplac_skladki_jdg(
     if data <= termin:
         if do_terminu < nalezne:
             return _zapisz_wplate_bez_wpisu(
+                cfg,
                 conn,
                 kontekst,
+                uwagi=uwagi,
+                plik=plik,
                 okres=okres,
                 data=data,
                 kwota=kwota,
@@ -2329,8 +2377,11 @@ def _zaplac_skladki_jdg(
     else:
         if do_terminu > 0:
             return _zapisz_wplate_bez_wpisu(
+                cfg,
                 conn,
                 kontekst,
+                uwagi=uwagi,
+                plik=plik,
                 okres=okres,
                 data=data,
                 kwota=kwota,
@@ -2343,8 +2394,11 @@ def _zaplac_skladki_jdg(
             )
         if zaplacono < nalezne:
             return _zapisz_wplate_bez_wpisu(
+                cfg,
                 conn,
                 kontekst,
+                uwagi=uwagi,
+                plik=plik,
                 okres=okres,
                 data=data,
                 kwota=kwota,
@@ -2363,8 +2417,11 @@ def _zaplac_skladki_jdg(
 
     if zamkniecie_okresu.czy_miesiac_zamkniety(cfg, conn, miesiac_wpisu):
         return _zapisz_wplate_bez_wpisu(
+            cfg,
             conn,
             kontekst,
+            uwagi=uwagi,
+            plik=plik,
             okres=okres,
             data=data,
             kwota=kwota,
@@ -2383,12 +2440,15 @@ def _zaplac_skladki_jdg(
             kol15=kol15,
             zrodlo_id=listy[0].id,
         )
-        wplata_id = podatki_wplaty.zapisz(
+        wplata_id = _zapisz_wplate_skladek(
+            cfg,
             conn,
-            rodzaj=podatki_wplaty.RODZAJ_SKLADKI_ZUS_PLATNIKA,
-            data_wplaty=data,
+            kontekst=kontekst,
+            data=data,
             okres=okres,
             kwota=kwota,
+            uwagi=uwagi,
+            plik=plik,
             kpir_wpis_id=kpir_id,
         )
     if data <= termin:

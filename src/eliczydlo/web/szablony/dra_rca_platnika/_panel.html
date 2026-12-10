@@ -14,7 +14,7 @@
     {% endif %}
   {% endif %}
   <h4>Wpłata składek płatnika</h4>
-  <form method="post" action="/dra-rca-platnika/wplata" hx-post="/dra-rca-platnika/wplata" hx-target="#wynik-wplaty-platnika">
+  <form method="post" action="/dra-rca-platnika/wplata" hx-post="/dra-rca-platnika/wplata" hx-encoding="multipart/form-data" enctype="multipart/form-data" hx-target="#wynik-wplaty-platnika">
     <input type="hidden" name="csrf" value="{{ csrf }}">
     <input type="hidden" name="token_operacji" value="{{ dra_rca.token_wplaty }}">
     <input type="hidden" name="okres" value="{{ miesiac }}">
@@ -26,6 +26,14 @@
       <div class="pole">
         <label for="kwota-wplaty-platnika">Kwota (zł)</label>
         <input type="text" id="kwota-wplaty-platnika" name="kwota_wplaty" inputmode="decimal" required autocomplete="off">
+      </div>
+      <div class="pole">
+        <label for="uwagi-wplaty-platnika">Uwagi</label>
+        <input type="text" id="uwagi-wplaty-platnika" name="uwagi" autocomplete="off">
+      </div>
+      <div class="pole">
+        <label for="plik-wplaty-platnika">Potwierdzenie przelewu (PDF albo skan, nieobowiązkowe)</label>
+        <input type="file" id="plik-wplaty-platnika" name="plik" accept=".pdf,.jpg,.jpeg,.png">
       </div>
     </div>
     <button type="submit">Zapisz wpłatę składek płatnika</button>

@@ -26,9 +26,10 @@ from eliczydlo.gui.stan_aplikacji import StanAplikacji
 from eliczydlo.gui.watek_bazy import WatekBazy
 from eliczydlo.kpir import model as kpir_model
 from eliczydlo.podatki import wplaty as podatki_wplaty
+from eliczydlo.uslugi import place as uslugi_place
 from tests.conftest import kontekst_testowy, oznacz_podmiot
 from tests.test_gui_podatki_pit36l_xml import _cfg
-from tests.test_zus_kedu_platnika import _anna_zatwierdzona, _wlasciciel_jdg
+from tests.test_zus_kedu_platnika import _anna_zatwierdzona, _umowa_anny, _wlasciciel_jdg
 
 PESEL_WLASCICIEL = "75031500005"
 OKRES = "2026-12"
@@ -245,3 +246,81 @@ def test_usuniecie_zasilku_w_oknie_z_listy_nieobecnosci_dra(qtbot, tmp_path, pom
     finally:
         conn.close()
     assert liczba == 0
+
+
+def test_zasilek_w_oknie_odswieza_liste_bez_sprawdz_wymog(qtbot, tmp_path, pomost_zadan, zamknij_watek):
+    # Dopisany zasiłek pojawia się na liście nieobecności DRA sam, bez „Sprawdź wymóg DRA i RCA”.
+    _cfg_, watek, ekran, _sciezka_bazy = _ekran(qtbot, tmp_path, pomost_zadan)
+    zamknij_watek.append(watek)
+    panel = ekran.panel_dra_rca
+    qtbot.waitUntil(lambda: panel._zasilek_umowa.count() > 1, timeout=10000)
+    panel._pole_okres.setText(OKRES)
+    panel._zasilek_umowa.setCurrentIndex(1)
+    panel._zasilek_miesiac.setText("2026-11")
+    panel._zasilek_od.setText("2026-11-02")
+    panel._zasilek_do.setText("2026-11-04")
+
+    panel._przycisk_zasilku.click()
+
+    qtbot.waitUntil(lambda: panel._tabela_nieobecnosci.rowCount() == 1, timeout=10000)
+    assert panel._nieobecnosci[0].kod == "313"
+
+
+def test_331_dodana_na_liscie_widna_w_panelu_po_pokazaniu(qtbot, tmp_path, pomost_zadan, zamknij_watek):
+    # 331 wpisuje ekran listy płac (inna usługa, inny widok). Po ponownym pokazaniu panelu DRA lista
+    # czyta się od nowa: wpis jest bez klikania „Sprawdź wymóg”.
+    cfg, watek, ekran, sciezka_bazy = _ekran(qtbot, tmp_path, pomost_zadan, z_osobami=False)
+    zamknij_watek.append(watek)
+    kontekst = kontekst_testowy("DRA: 331 na liście, okno")
+    conn = db.polacz(sciezka_bazy)
+    try:
+        anna = _umowa_anny(cfg, conn, kontekst)
+        lista_id = uslugi_place.utworz_liste_plac(
+            cfg, conn, kontekst=kontekst, miesiac_tekst="2026-11", data_wyplaty_tekst="2026-12-10",
+            numer_tekst="11/2026", nieobecnosci="wystepuja",
+        )
+        uslugi_place.dodaj_nieobecnosc_listy_plac(
+            cfg, conn, kontekst=kontekst, lista_id=lista_id, umowa_id=anna, rodzaj="choroba",
+            okres_od_tekst="2026-11-01", okres_do_tekst="2026-11-03", liczba_dni_tekst="3", kwota_tekst="1000,00",
+        )
+        conn.commit()
+    finally:
+        conn.close()
+    panel = ekran.panel_dra_rca
+    panel._pole_okres.setText(OKRES)
+    ekran.show()
+    panel.hide()
+
+    panel.show()
+
+    qtbot.waitUntil(lambda: panel._tabela_nieobecnosci.rowCount() == 1, timeout=10000)
+
+
+def test_wplata_w_oknie_z_potwierdzeniem_zapisuje_dokument_i_uwagi(qtbot, tmp_path, pomost_zadan, zamknij_watek):
+    _cfg_, watek, ekran, sciezka_bazy = _ekran(qtbot, tmp_path, pomost_zadan)
+    zamknij_watek.append(watek)
+    panel = ekran.panel_dra_rca
+    potwierdzenie = tmp_path / "przelew.pdf"
+    potwierdzenie.write_bytes(b"%PDF-1.4\nprzelew 20.01\n")
+    panel._pole_okres.setText(OKRES)
+    panel._pole_data_wplaty.setText("2027-01-20")
+    panel._pole_kwota_wplaty.setText("4876,67")
+    panel._pole_uwagi_wplaty.setText("przelew 20.01")
+    panel._pole_plik_wplaty.setText(str(potwierdzenie))
+
+    panel._przycisk_wplaty.click()
+    qtbot.waitUntil(lambda: panel._wynik_wplaty.text() != "", timeout=10000)
+
+    assert "nie zapisana" not in panel._wynik_wplaty.text()
+    conn = db.polacz(sciezka_bazy)
+    try:
+        wiersz = conn.execute(
+            "SELECT w.uwagi, d.sciezka FROM wplata AS w JOIN dokument AS d ON d.id = w.dokument_id "
+            "WHERE w.rodzaj = ?",
+            (podatki_wplaty.RODZAJ_SKLADKI_ZUS_PLATNIKA,),
+        ).fetchone()
+    finally:
+        conn.close()
+    assert wiersz is not None
+    assert wiersz[0] == "przelew 20.01"
+    assert Path(wiersz[1]).read_bytes() == potwierdzenie.read_bytes()

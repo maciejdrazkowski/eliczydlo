@@ -254,11 +254,14 @@ def okres_formularza(okres: str) -> str:
     return okres_ok
 
 
-def odpowiedz_wyniku(request: Request, tytul: str, wynik: dict[str, Any], stan: str) -> Response:
+def odpowiedz_wyniku(
+    request: Request, tytul: str, wynik: dict[str, Any], stan: str, *, odswiez_widok: bool = False
+) -> Response:
     """Fragment `_wynik.html` dla operacji lokalnej z tokenem:
     odmowa (`blad` w wyniku) ma status 200 jak w pulpicie, a trwająca
-    operacja (`w_toku`) 409."""
-    return SZABLONY.TemplateResponse(
+    operacja (`w_toku`) 409. `odswiez_widok` po udanej zmianie przeładowuje
+    widok przez `HX-Refresh`, żeby lista na nim nie czekała na kliknięcie."""
+    odpowiedz = SZABLONY.TemplateResponse(
         request,
         "_wynik.html",
         {
@@ -269,3 +272,6 @@ def odpowiedz_wyniku(request: Request, tytul: str, wynik: dict[str, Any], stan: 
         },
         status_code=409 if stan == "w_toku" else 200,
     )
+    if odswiez_widok and "blad" not in wynik and stan == "wykonano":
+        odpowiedz.headers["HX-Refresh"] = "true"
+    return odpowiedz

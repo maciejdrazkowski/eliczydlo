@@ -15,7 +15,8 @@ from __future__ import annotations
 
 from typing import Any
 
-from fastapi import APIRouter, Form, HTTPException, Request
+from fastapi import APIRouter, File, Form, HTTPException, Request, UploadFile
+from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import Response
 
 from eliczydlo.klienci import polecenia
@@ -33,11 +34,16 @@ from eliczydlo.web.okres_miesiaca import (
     wykonaj_lub_409,
 )
 from eliczydlo.web.pobieranie import dozwolone_korzenie, odpowiedz_plikiem
+from eliczydlo.web.wgrywanie import wczytaj_plik
 
 router = APIRouter()
 EKRAN = Ekran(klucz="dra_rca_platnika", sciezka="/dra-rca-platnika", pokrywa=("dialogi_dra_rca",))
 
 _ODMOWA = "Plik DRA i RCA płatnika nie powstał. "
+
+#: Potwierdzenie przelewu składek z przeglądarki: PDF albo skan, jak `place wplata --plik`.
+LIMIT_POTWIERDZENIA = 10 * 1024 * 1024
+ROZSZERZENIA_POTWIERDZENIA = frozenset({".pdf", ".jpg", ".jpeg", ".png"})
 
 
 def stan_panelu(kon: KontekstEkranu, miesiac: str) -> dict[str, Any]:
@@ -223,32 +229,58 @@ def odnotuj_dra_rca(
 
 
 @router.post(f"{EKRAN.sciezka}/wplata")
-def zaplac_skladki_platnika_strona(
+async def zaplac_skladki_platnika_strona(
     request: Request,
     token_operacji: str = Form(""),
     okres: str = Form(""),
     data_wplaty: str = Form(""),
     kwota_wplaty: str = Form(""),
+    uwagi: str = Form(""),
+    plik: UploadFile | None = File(None),
 ) -> Response:
-    """Wpłata składek płatnika: ta sama usługa co `place wplata` i okno. Napisy
-    idą prosto do usługi; odmowa wraca jako komunikat."""
+    """Wpłata składek płatnika: ta sama usługa co `place wplata` i okno. Napisy idą
+    prosto do usługi. Potwierdzenie przelewu (nieobowiązkowe) przychodzi z uploadu i idzie
+    jak w CLI; odmowa wraca jako komunikat."""
     okres_napis = okres_formularza(okres)
     operacje.sprawdz_token(token_operacji)
-    with otworz(request, EKRAN) as kon:
+    potwierdzenie: tuple[str, bytes] | None = None
+    if plik is not None and plik.filename:
+        potwierdzenie = await wczytaj_plik(plik, limit=LIMIT_POTWIERDZENIA, rozszerzenia=ROZSZERZENIA_POTWIERDZENIA)
 
-        def wykonaj() -> dict[str, str]:
-            wplata = polecenia.zaplac_skladki_platnika(
-                kon.cfg,
-                kon.conn,
-                okres=okres_napis,
-                data_tekst=data_wplaty,
-                kwota_tekst=kwota_wplaty,
-                kontekst=kon.kontekst(f"strona: wpłata składek płatnika za {okres_napis}"),
-            )
-            return {"tekst": wplata.komunikat}
+    def zapisz() -> Response:
+        with otworz(request, EKRAN) as kon:
 
-        wynik, stan = operacje.jednorazowo(kon.ust, "platnik_wplata", token_operacji, wykonaj)
-    return odpowiedz_wyniku(request, "Wpłata składek płatnika", wynik, stan)
+            def wykonaj() -> dict[str, str]:
+                kontekst = kon.kontekst(f"strona: wpłata składek płatnika za {okres_napis}")
+                if potwierdzenie is None:
+                    wplata = polecenia.zaplac_skladki_platnika(
+                        kon.cfg,
+                        kon.conn,
+                        okres=okres_napis,
+                        data_tekst=data_wplaty,
+                        kwota_tekst=kwota_wplaty,
+                        uwagi=uwagi or None,
+                        kontekst=kontekst,
+                    )
+                else:
+                    nazwa, bajty = potwierdzenie
+                    wplata = polecenia.zaplac_skladki_platnika_z_bajtow(
+                        kon.cfg,
+                        kon.conn,
+                        okres=okres_napis,
+                        data_tekst=data_wplaty,
+                        kwota_tekst=kwota_wplaty,
+                        nazwa=nazwa,
+                        zawartosc=bajty,
+                        uwagi=uwagi or None,
+                        kontekst=kontekst,
+                    )
+                return {"tekst": wplata.komunikat}
+
+            wynik, stan = operacje.jednorazowo(kon.ust, "platnik_wplata", token_operacji, wykonaj)
+        return odpowiedz_wyniku(request, "Wpłata składek płatnika", wynik, stan)
+
+    return await run_in_threadpool(zapisz)
 
 
 def _id_umowy(tekst: str) -> int:
@@ -288,7 +320,7 @@ def zasilek_zus_platnika(
             return {"tekst": f"Dopisano zasiłek ZUS nr {id_zasilku} za należności {miesiac_naleznosci.strip()}."}
 
         wynik, stan = operacje.jednorazowo(kon.ust, "dra_rca_zasilek", token_operacji, wykonaj)
-    return odpowiedz_wyniku(request, "Zasiłek ZUS płatnika", wynik, stan)
+    return odpowiedz_wyniku(request, "Zasiłek ZUS płatnika", wynik, stan, odswiez_widok=True)
 
 
 def _id_wpisu(tekst: str) -> int:
@@ -327,6 +359,7 @@ def usun_nieobecnosc_listy(
         token=token_operacji,
         wykonaj=wykonaj,
         odswiez=f"{EKRAN.sciezka}?okres={okres_napis}",
+        odswiez_sam=True,
     )
 
 
@@ -359,6 +392,7 @@ def usun_nieobecnosc_zus(
         token=token_operacji,
         wykonaj=wykonaj,
         odswiez=f"{EKRAN.sciezka}?okres={okres_napis}",
+        odswiez_sam=True,
     )
 
 

@@ -23,14 +23,18 @@ from __future__ import annotations
 import json
 import re
 from dataclasses import dataclass, field
+from datetime import date
+from decimal import Decimal
 
 import pytest
 
 from eliczydlo.faktury.model import podsumuj_pozycje
 from eliczydlo.klienci import formularze_faktury, polecenia
+from eliczydlo.rejestr_vat import model as rv
 from eliczydlo.web.formaty import kwota
 from eliczydlo.worker import petla
 from tests.conftest import kontekst_testowy
+from tests.test_rejestr_vat_model import _dodaj_fakture_sprzedazy
 from tests.web import dane_testowe
 from tests.web.dane_faktur import TOKEN, liczba, wiersze
 from tests.web.mapa_pokrycia import pokrywa_mutacje
@@ -468,6 +472,59 @@ def test_cala_droga_formularz_kolejka_worker_i_dane_faktury_z_napisow(
     token = odp.text.split("/zadania/")[1].split('"')[0]
     tekst = tekst_widoczny(klient.get(f"/zadania/{token}").text)
     assert "Faktura FV/2026/1: status przyjeta, numer KSeF: KSEF-TEST-1." in tekst
+
+
+_IBAN_WLASNY = "PL61109010140000071219812874"
+
+
+@JDG
+def test_odmowa_limitu_vat_zadanie_konczy_sie_bledem_z_powodem_na_stronie(
+    klient, csrf_sesji, ustawienia, baza_ksiegowa, forma_prawna
+):
+    """Odmowa zwolnionej faktury po przekroczeniu limitu (art. 113 ust. 5 ustawy o VAT)
+    idzie kanałem webowym: zadanie kończy się stanem `blad`, powód widać na stronie zadania,
+    a numer nie zostaje zarezerwowany. Liczby liczone ręcznie: rejestr 239 000,00 zł netto
+    (sprzedaż 5 sierpnia 2026), faktura 2 × 1 000,00 zł = 2 000,00 zł netto, razem
+    241 000,00 zł ponad limit roku 240 000,00 zł (start 1 stycznia 2026, limit pełny)."""
+    polecenia.dodaj_rachunek(
+        ustawienia.cfg,
+        baza_ksiegowa,
+        kontekst=kontekst_testowy(),
+        wlasciciel_nazwa="Firma Testowa",
+        iban=_IBAN_WLASNY,
+        domyslny=True,
+    )
+    # Remanent początkowy z pustym spisem: ten sam zapis co `kpir remanent --spis-pusty`.
+    polecenia.zapisz_remanent_poczatkowy(
+        ustawienia.cfg,
+        baza_ksiegowa,
+        2026,
+        date(2026, 1, 1),
+        Decimal("0.00"),
+        pozycje=[],
+        kontekst=kontekst_testowy(),
+    )
+    faktura_id = _dodaj_fakture_sprzedazy(
+        baza_ksiegowa,
+        numer="FV/2026/1",
+        data="2026-08-05",
+        pozycje=(("23", "239000.00", "0.00"),),
+    )
+    rv.zasilanie_sprzedaz(baza_ksiegowa, faktura_id)
+
+    netto = ["1000,00", ""]
+    html = klient.post("/faktury-sprzedaz/nowa/podsumowanie", data=_formularz(csrf_sesji, poz_cena_netto=netto)).text
+    odp = klient.post("/faktury-sprzedaz/nowa/wystaw", data=_dane_wystawienia(csrf_sesji, html, poz_cena_netto=netto))
+    assert odp.status_code == 200, odp.text
+
+    zadanie = petla.obsluz_jedno(ustawienia.cfg, baza_ksiegowa)
+    assert zadanie is not None and zadanie.stan == "blad", zadanie
+    token = odp.text.split("/zadania/")[1].split('"')[0]
+    tekst = tekst_widoczny(klient.get(f"/zadania/{token}").text)
+    assert "Ta sprzedaż przekroczyłaby limit zwolnienia z VAT" in tekst
+    assert "241000,00 z 240000,00 zł" in tekst
+    # Odmowa padła przed rezerwacją numeru: w rejestrze została tylko faktura zasiewu.
+    assert liczba(ustawienia, "SELECT count(*) FROM faktura_sprzedazy") == 1
 
 
 def _ukryte_pola(html: str) -> list[tuple[str, str]]:
