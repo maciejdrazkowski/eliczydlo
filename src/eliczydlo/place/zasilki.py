@@ -234,6 +234,31 @@ def podwyzszenie_do_swiadczenia_rodzicielskiego(kwota_miesieczna: Decimal, swiad
     return _grosz(brak * dni / DNI_W_MIESIACU_ZASILKOWYM)
 
 
+def zasilek_bezrobotny_po_zaliczce(kwota: Decimal) -> Decimal:
+    """Art. 17c ust. 6 ustawy o świadczeniach rodzinnych: kwota zasiłku dla bezrobotnych pomniejszona o zaliczkę na PIT,
+    zaokrąglona do grosza. Program nie liczy zaliczki od zasiłku, więc kwota przychodzi od wołającego i nie jest
+    zgadywana. Ujemna kwota to błąd wpisu.
+    """
+    if kwota < 0:
+        raise NieprawidloweDaneError(
+            "Kwota zasiłku dla bezrobotnych nie może być ujemna.", kod="zasilki.bezrobotny"
+        )
+    return _grosz(kwota)
+
+
+def swiadczenie_przy_zasilku_bezrobotnym(swiadczenie: Decimal, zasilek_po_zaliczce: Decimal) -> Decimal:
+    """Art. 17c ust. 6 ustawy o świadczeniach rodzinnych (t.j. Dz.U. 2026 poz. 1240): gdy matka pobiera zasiłek dla
+    bezrobotnych w okresie z art. 225 ust. 1 ustawy o rynku pracy (albo w ciągu 30 dni po jego końcu, albo w przedłużeniu
+    z art. 225 ust. 2), świadczenie rodzicielskie przysługuje „w wysokości różnicy między kwotą świadczenia rodzicielskiego
+    a kwotą pobieranego zasiłku dla bezrobotnych pomniejszonego o zaliczkę na podatek dochodowy”.
+
+    `swiadczenie` to kwota z art. 17c ust. 5 (1000,00 zł), `zasilek_po_zaliczce` to zasiłek już pomniejszony o zaliczkę,
+    czyli kwota, którą wpisał wołający. Różnica nie schodzi poniżej zera: zasiłek równy albo wyższy od świadczenia
+    daje 0,00, bo nie ma świadczenia w ujemnej wysokości.
+    """
+    return _grosz(max(swiadczenie - zasilek_po_zaliczce, Decimal("0")))
+
+
 def platnik_wyplaca_zasilki(liczba_ubezpieczonych: int) -> bool:
     """Art. 61 ust. 1 pkt 1 i 2 lit. a oraz ust. 2: czy płatnik wypłaca zasiłek.
 

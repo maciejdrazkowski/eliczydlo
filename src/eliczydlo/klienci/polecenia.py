@@ -6300,12 +6300,13 @@ def dodaj_nieobecnosc_zus_rsa(
     data_porodu_tekst: str | None = None,
     przypadek_art_31: str | None = None,
     pobiera_zasilek_dla_bezrobotnych: bool | None = None,
+    kwota_zasilku_bezrobotnego_tekst: str | None = None,
 ) -> int:
     """Zasiłek ZUS za miesiąc należności do ZUSRSA płatnika: ta sama funkcja co CLI
     `place zasilek-zus dodaj`. Okno i strona przekazują napisy z formularza bez przeróbki.
     Pola `rodzaj_opieki`, `inni_czlonkowie_moga_opiekowac` i `dziecko_do_2_lat` (312), `wariant_wniosku`
     i `wniosek_30a_data_tekst` oraz `data_porodu_tekst` (311, 319) oraz `przypadek_art_31` (311, 319, 327) idą z formularza,
-    a przy innych kodach są puste. Odpowiedź o zasiłku dla bezrobotnych (art. 17c ust. 6) idzie z formularza dla 311, 319 i 327.
+    a przy innych kodach są puste. Odpowiedź o zasiłku dla bezrobotnych (art. 17c ust. 6) i jej kwota przy „tak” idą z formularza dla 311, 319 i 327.
     Odmowa (kod spoza listy, okres poza miesiącem,
     nakładanie, brak podstawy z 12 list przy płatniku ponad 20 ubezpieczonych, limit art. 33) wychodzi
     wyjątkiem bez wiersza."""
@@ -6326,6 +6327,7 @@ def dodaj_nieobecnosc_zus_rsa(
         data_porodu_tekst=data_porodu_tekst,
         przypadek_art_31=przypadek_art_31,
         pobiera_zasilek_dla_bezrobotnych=pobiera_zasilek_dla_bezrobotnych,
+        kwota_zasilku_bezrobotnego_tekst=kwota_zasilku_bezrobotnego_tekst,
     )
 
 

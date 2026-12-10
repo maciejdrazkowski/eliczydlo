@@ -305,6 +305,7 @@ def test_zasilek_zus_z_strony_i_z_cli_to_ten_sam_wiersz_i_ta_sama_odmowa(
         "wniosek_30a_data": None,
         "data_porodu": None,
         "pobiera_zasilek_dla_bezrobotnych": None,
+        "kwota_zasilku_bezrobotnego": None,
         "podwyzszenie_art_31_3a": None,
     }
 
@@ -421,6 +422,32 @@ def test_zasilek_zus_pytanie_o_zasilek_dla_bezrobotnych_idzie_do_uslugi(klient, 
     assert odp.status_code == 200, odp.text
     assert "dotyczy tylko zasiłku macierzyńskiego" in tekst_strony(odp)
     assert baza_ksiegowa.execute("SELECT COUNT(*) FROM nieobecnosc_zus_rsa").fetchone()[0] == 0
+
+
+def test_zasilek_zus_kwota_zasilku_bezrobotnego_z_formularza(klient, csrf_sesji, ustawienia, baza_ksiegowa):
+    """„Tak” i kwota zasiłku dla bezrobotnych z formularza idą do tej samej usługi co CLI. Bez kwoty przy „tak”
+    odmowa bez wiersza; z kwotą wiersz z odpowiedzią i kwotą po zaliczce. Jan jest sam w 2026-01, więc ZUS wypłaca
+    i zasiłek nie wchodzi w kwotę DRA."""
+    kontekst = kontekst_testowy("formularz zasiłku bezrobotnego kwota")
+    jan = _umowa(ustawienia.cfg, baza_ksiegowa, kontekst, imie="Jan", nazwisko="Opiekun", pesel=_pesel_nr(1))
+    baza_ksiegowa.commit()
+    wspolne = dict(
+        okres=OKRES, umowa_id=str(jan), miesiac_naleznosci="2026-11", okres_od="2026-11-02", okres_do="2026-11-04",
+        kod_swiadczenia="311", wariant_wniosku="standard", pobiera_zasilek_bezrobotnych="tak",
+    )
+
+    odp = _post(klient, csrf_sesji, "/dra-rca-platnika/zasilek", **wspolne)
+    assert odp.status_code == 200, odp.text
+    assert "bez kwoty zasiłku dla bezrobotnych" in tekst_strony(odp)
+    assert baza_ksiegowa.execute("SELECT COUNT(*) FROM nieobecnosc_zus_rsa").fetchone()[0] == 0
+
+    odp = _post(klient, csrf_sesji, "/dra-rca-platnika/zasilek", token=TOKEN_2, kwota_zasilku_bezrobotnego="350,00", **wspolne)
+    assert odp.status_code == 200, odp.text
+    assert "Dopisano zasiłek ZUS nr 1 za należności 2026-11." in tekst_strony(odp)
+    assert wiersze(
+        baza_ksiegowa,
+        "SELECT kod_swiadczenia, pobiera_zasilek_dla_bezrobotnych, kwota_zasilku_bezrobotnego FROM nieobecnosc_zus_rsa",
+    ) == [("311", 1, "350.00")]
 
 
 @pokrywa_mutacje("usun_nieobecnosc_listy_plac")
