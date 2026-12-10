@@ -843,6 +843,40 @@ def zaksieguj_skladki_platnika_listy(
     )
 
 
+def zaksieguj_wynagrodzenie_platnika(
+    conn: sqlite3.Connection,
+    *,
+    rok: int,
+    miesiac: str,
+    data_zdarzenia: date,
+    numer_dowodu: str,
+    opis: str,
+    kwota: Decimal,
+) -> int:
+    """Jeden wpis KPiR kol. 10 „Pozostałe przychody” za wynagrodzenie płatnika od zasiłków (DRA
+    V.02). Art. 14 ust. 2 pkt 10 lit. c ustawy o PIT wymienia je wprost wśród przychodów
+    z działalności gospodarczej, poza ust. 1, więc idzie do kol. 10, nie do kol. 9 (sprzedaż).
+    Miesiąc wpisu wyznacza wołający: miesiąc złożenia DRA (dzień otrzymania zapłaty, art. 14
+    ust. 1i). Źródłem jest DRA: wiąże ją wiersz `wynagrodzenie_platnika_dra`, więc
+    `zrodlo_id` zostaje pusty.
+    """
+    return _zapisz_wpis(
+        conn,
+        rok=rok,
+        miesiac=miesiac,
+        data_zdarzenia=data_zdarzenia,
+        numer_dowodu=numer_dowodu,
+        opis=opis,
+        kol9=Decimal("0"),
+        kol10=kwota,
+        kol14=Decimal("0"),
+        kol15=Decimal("0"),
+        zrodlo_id=None,
+        operacja="ksiegowanie_wynagrodzenia_platnika_kpir",
+        dane_dziennika={"kol10": _fmt(kwota)},
+    )
+
+
 def _zapisz_wpis_listy(
     conn: sqlite3.Connection,
     *,
@@ -855,11 +889,46 @@ def _zapisz_wpis_listy(
     kol15: Decimal,
     zrodlo_id: int,
 ) -> int:
+    return _zapisz_wpis(
+        conn,
+        rok=rok,
+        miesiac=miesiac,
+        data_zdarzenia=data_zdarzenia,
+        numer_dowodu=numer_dowodu,
+        opis=opis,
+        kol9=Decimal("0"),
+        kol10=Decimal("0"),
+        kol14=kol14,
+        kol15=kol15,
+        zrodlo_id=zrodlo_id,
+        operacja="ksiegowanie_listy_plac_kpir",
+        dane_dziennika={"lista_plac_id": zrodlo_id, "kol14": _fmt(kol14), "kol15": _fmt(kol15)},
+    )
+
+
+def _zapisz_wpis(
+    conn: sqlite3.Connection,
+    *,
+    rok: int,
+    miesiac: str,
+    data_zdarzenia: date,
+    numer_dowodu: str,
+    opis: str,
+    kol9: Decimal,
+    kol10: Decimal,
+    kol14: Decimal,
+    kol15: Decimal,
+    zrodlo_id: int | None,
+    operacja: str,
+    dane_dziennika: dict[str, str | int | None],
+) -> int:
     with transakcja(conn):
         _ustaw_row_factory(conn)
         wymagaj_remanent(conn, rok)
         wymagaj_miesiac_otwarty(conn, miesiac)
 
+        kol11 = kol9 + kol10
+        kolumny.waliduj_razem_przychod(kol9, kol10, kol11)
         kol16 = kol14 + kol15
         kolumny.waliduj_razem_wydatki(kol14, kol15, kol16)
 
@@ -883,9 +952,9 @@ def _zapisz_wpis_listy(
                 data_zdarzenia.isoformat(),
                 numer_dowodu,
                 opis,
-                zero,
-                zero,
-                zero,
+                _fmt(kol9),
+                _fmt(kol10),
+                _fmt(kol11),
                 zero,
                 zero,
                 _fmt(kol14),
@@ -898,14 +967,9 @@ def _zapisz_wpis_listy(
         wpis_id = db.wymagany_lastrowid(cur)
         dziennik.zapisz(
             conn,
-            operacja="ksiegowanie_listy_plac_kpir",
+            operacja=operacja,
             encja="kpir_wpis",
-            dane_po={
-                "kpir_wpis_id": wpis_id,
-                "lista_plac_id": zrodlo_id,
-                "kol14": _fmt(kol14),
-                "kol15": _fmt(kol15),
-            },
+            dane_po={"kpir_wpis_id": wpis_id, **dane_dziennika},
         )
     return wpis_id
 

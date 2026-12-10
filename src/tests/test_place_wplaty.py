@@ -33,6 +33,7 @@ Dane fikcyjne: NIP testowy z `tests.conftest`, rachunek składkowy z `test_przel
 
 from __future__ import annotations
 
+import hashlib
 import sqlite3
 from datetime import date
 from decimal import Decimal
@@ -46,13 +47,16 @@ from eliczydlo.core import db
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.ksiegi import dziennik as ksiegi_dziennik
 from eliczydlo.kpir import model as kpir_model
+from eliczydlo.kpir import zamkniecie as kpir_zamkniecie
 from eliczydlo.podatki import wplaty as podatki_wplaty
 from eliczydlo.uslugi import cit as uslugi_cit
 from eliczydlo.uslugi import inicjacja
 from eliczydlo.uslugi import ksiegi as uslugi_ksiegi
 from eliczydlo.uslugi import place as uslugi_place
 from eliczydlo.uslugi import przelew_qr as uslugi_przelew_qr
+from eliczydlo.uslugi import wynagrodzenie_platnika as uslugi_wynagrodzenie
 from eliczydlo.uslugi import zaleglosci as uslugi_zaleglosci
+from eliczydlo.uslugi import zus as uslugi_zus
 from tests.conftest import NIP_TESTOWY, kontekst_testowy, oznacz_podmiot
 from tests.test_zus_kedu_platnika import (
     _anna_zatwierdzona,
@@ -816,3 +820,148 @@ def test_jdg_kolejna_wplata_po_ujeciu_nie_dubluje_kol15(jdg_z_pracownica):
     assert dodatkowa.kpir_wpis_id is None
     assert "już jest w KPiR" in dodatkowa.komunikat
     assert _liczba(conn, "SELECT COUNT(*) FROM kpir_wpis") == kpir_po_pierwszej
+
+
+# --- Wynagrodzenie płatnika od zasiłków (DRA V.02) w księgach --------------------------
+#
+# Liczby ręcznie: zasiłek 345,16 zł (test_zus_kedu_platnika), V.02 = 0,1 % × 345,16 = 0,34516
+# → 0,35 zł. Przychód w dniu złożenia DRA 2026-12, czyli 15.01.2027 (art. 14 ust. 1i PIT,
+# art. 12 ust. 3e CIT). Spółka: Wn 225 / Ma 760, 35 gr. JDG: kol. 10 KPiR (art. 14 ust. 2
+# pkt 10 lit. c PIT), nie kol. 9. Plik DRA w teście to minimalny blok ZUSDRA/V z polem V.02.
+
+_V02 = "0.35"
+_ZLOZONO_DRA = "2027-01-15"
+
+
+def _plik_dra_v02(v02: str | None) -> bytes:
+    """Plik DRA z blokiem V (V.02 = `v02`). Bez `v02` plik nie ma pola V.02 w ogóle."""
+    if v02 is None:
+        return b'<?xml version="1.0"?><KEDU><ZUSDRA><IX><p2>3815.67</p2></IX></ZUSDRA></KEDU>'
+    return (
+        '<?xml version="1.0"?><KEDU><ZUSDRA><V><p1>345.16</p1>'
+        f"<p2>{v02}</p2><p5>345.51</p5></V></ZUSDRA></KEDU>"
+    ).encode("utf-8")
+
+
+def _zloz_dra(cfg, conn, *, v02: str | None = _V02, okres: str = "2026-12") -> int:
+    """Zapisuje plik DRA na dysk i odnotowuje złożenie wraz z ujęciem V.02. Zwraca id złożenia."""
+    sciezka = uslugi_zus.sciezka_pliku_platnika(cfg, okres)
+    sciezka.parent.mkdir(parents=True, exist_ok=True)
+    plik = _plik_dra_v02(v02)
+    sciezka.write_bytes(plik)
+    return uslugi_wynagrodzenie.odnotuj_zlozenie_dra_rca(
+        cfg,
+        conn,
+        kontekst=kontekst_testowy("złożenie DRA"),
+        okres=okres,
+        zlozono=_ZLOZONO_DRA,
+        identyfikator=f"ZUS-DRA-{okres}",
+        oczekiwany_sha256=hashlib.sha256(plik).hexdigest(),
+    )
+
+
+def test_jdg_v02_daje_kol10_w_miesiacu_zlozenia(jdg_z_pracownica):
+    cfg, conn = jdg_z_pracownica
+    _remanent_2027(conn)
+    zlozenie_id = _zloz_dra(cfg, conn)
+    kpir_wpis_id, dekret_id, przyczyna, kwota, data = conn.execute(
+        "SELECT kpir_wpis_id, dekret_id, przyczyna_braku, kwota, data_zdarzenia "
+        "FROM wynagrodzenie_platnika_dra"
+    ).fetchone()
+    assert (dekret_id, przyczyna, kwota, data) == (None, None, "0.35", "2027-01-15")
+    assert conn.execute("SELECT zlozenie_id FROM wynagrodzenie_platnika_dra").fetchone()[0] == zlozenie_id
+    rok, miesiac, kol9, kol10, kol15 = conn.execute(
+        "SELECT rok, miesiac, kol9_wartosc_sprzedanych_towarow, kol10_pozostale_przychody, "
+        "kol15_pozostale_wydatki FROM kpir_wpis WHERE id = ?",
+        (kpir_wpis_id,),
+    ).fetchone()
+    assert (rok, miesiac) == (2027, "2027-01")
+    assert Decimal(kol10) == Decimal("0.35")
+    assert Decimal(kol9) == Decimal("0")
+    assert Decimal(kol15) == Decimal("0")
+    assert _liczba(conn, "SELECT COUNT(*) FROM dekret") == 0
+
+
+def test_jdg_zamkniety_miesiac_bez_wpisu_z_przyczyna(jdg_z_pracownica):
+    """Złożenie w zamkniętym 2027-01: wpisu KPiR nie ma, a przyczyna zostaje w wierszu, a nie znika."""
+    cfg, conn = jdg_z_pracownica
+    _remanent_2027(conn)
+    kpir_zamkniecie.zamknij_miesiac(conn, "2027-01")
+    kpir_przed = _liczba(conn, "SELECT COUNT(*) FROM kpir_wpis")
+    _zloz_dra(cfg, conn)
+    assert _liczba(conn, "SELECT COUNT(*) FROM kpir_wpis") == kpir_przed
+    kpir_wpis_id, przyczyna = conn.execute(
+        "SELECT kpir_wpis_id, przyczyna_braku FROM wynagrodzenie_platnika_dra"
+    ).fetchone()
+    assert kpir_wpis_id is None
+    assert "2027-01 jest zamknięty" in przyczyna
+    assert "DRA 2026-12" in przyczyna
+
+
+def test_spolka_v02_dekret_wn225_ma760_kwota_z_pliku(spolka):
+    cfg, conn = spolka
+    _zloz_dra(cfg, conn)
+    dekret_id, data_operacji = conn.execute(
+        "SELECT d.id, d.data_operacji FROM wynagrodzenie_platnika_dra AS w "
+        "JOIN dekret AS d ON d.id = w.dekret_id"
+    ).fetchone()
+    assert data_operacji == "2027-01-15"
+    zapisy = conn.execute(
+        "SELECT konto_numer, strona, kwota_grosze FROM zapis WHERE dekret_id = ? ORDER BY lp",
+        (dekret_id,),
+    ).fetchall()
+    assert [tuple(z) for z in zapisy] == [("225", "Wn", 35), ("760", "Ma", 35)]
+    assert _liczba(conn, "SELECT COUNT(*) FROM kpir_wpis") == 0
+
+
+def test_spolka_ponowne_ujecie_tej_samej_dra_nie_dubluje(spolka):
+    cfg, conn = spolka
+    zlozenie_id = _zloz_dra(cfg, conn)
+    dekrety = _liczba(conn, "SELECT COUNT(*) FROM dekret")
+    wiersz_id = uslugi_wynagrodzenie.ujmij_po_zlozeniu_dra(
+        cfg,
+        conn,
+        kontekst=kontekst_testowy("ponowne ujęcie"),
+        okres="2026-12",
+        zlozenie_id=zlozenie_id,
+        zlozono=date(2027, 1, 15),
+        plik_dra=_plik_dra_v02(_V02),
+    )
+    assert wiersz_id == conn.execute("SELECT id FROM wynagrodzenie_platnika_dra").fetchone()[0]
+    assert _liczba(conn, "SELECT COUNT(*) FROM dekret") == dekrety
+
+
+def test_spolka_inna_kwota_w_pliku_odmowa_bez_drugiego_dekretu(spolka):
+    cfg, conn = spolka
+    zlozenie_id = _zloz_dra(cfg, conn)
+    dekrety = _liczba(conn, "SELECT COUNT(*) FROM dekret")
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        uslugi_wynagrodzenie.ujmij_po_zlozeniu_dra(
+            cfg,
+            conn,
+            kontekst=kontekst_testowy("ponowne ujęcie"),
+            okres="2026-12",
+            zlozenie_id=zlozenie_id,
+            zlozono=date(2027, 1, 15),
+            plik_dra=_plik_dra_v02("0.36"),
+        )
+    assert blad.value.kod == "place.wynagrodzenie_ujete_inaczej"
+    assert _liczba(conn, "SELECT COUNT(*) FROM dekret") == dekrety
+
+
+def test_zerowe_v02_zlozenie_bez_ujecia(spolka):
+    cfg, conn = spolka
+    _zloz_dra(cfg, conn, v02="0.00")
+    assert _liczba(conn, "SELECT COUNT(*) FROM zlozenie") == 1
+    assert _liczba(conn, "SELECT COUNT(*) FROM wynagrodzenie_platnika_dra") == 0
+    assert _liczba(conn, "SELECT COUNT(*) FROM dekret") == 0
+
+
+def test_plik_bez_v02_odmowa_cofa_zlozenie(spolka):
+    """Brak pola V.02 to odmowa, a nie zero: złożenie nie zostaje w rejestrze bez ujęcia."""
+    cfg, conn = spolka
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        _zloz_dra(cfg, conn, v02=None)
+    assert blad.value.kod == "place.wynagrodzenie_plik"
+    assert _liczba(conn, "SELECT COUNT(*) FROM zlozenie") == 0
+    assert _liczba(conn, "SELECT COUNT(*) FROM wynagrodzenie_platnika_dra") == 0
