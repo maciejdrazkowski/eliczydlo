@@ -1,0 +1,192 @@
+"""Wynagrodzenie płatnika od zasiłków (DRA V.02) w księgach: jeden predykat dla obu torów.
+
+Kiedy: w dniu złożenia DRA, w której wynagrodzenie potrącono z należnych składek. Przychód
+powstaje w dniu otrzymania zapłaty (art. 14 ust. 1i ustawy o PIT, art. 12 ust. 3e CIT), a § 2-3
+rozporządzenia MPiPS z 14.12.1998 (Dz.U. 1998 nr 153 poz. 1005) każą je potrącić z należnych
+składek w deklaracji za miesiąc wypłaty. Sam zapis pliku nie jest potrąceniem, dlatego ujęcie
+idzie przy odnotowaniu złożenia (`klienci.polecenia.odnotuj_zlozenie_dra_rca_kedu`).
+
+Ile: V.02 z pliku, który został złożony (jego SHA-256 sprawdza `uslugi.zlozenia`), a nie z bieżących
+danych: po zapisie zasiłki mogły się zmienić, a księguje się to, co poszło do ZUS.
+
+Gdzie: JDG → wpis KPiR kol. 10 (art. 14 ust. 2 pkt 10 lit. c PIT); spółka → dekret Wn 225 / Ma 760.
+Tor wybiera `prowadzi_ksiegi_handlowe`, tak jak przy każdym innym dokumencie.
+
+Idempotencja: jeden wiersz `wynagrodzenie_platnika_dra` na DRA (`okres` UNIQUE). Drugie
+odnotowanie tej samej DRA nie księguje po raz drugi; inna kwota niż w księdze to odmowa.
+"""
+
+from __future__ import annotations
+
+import sqlite3
+from datetime import date
+from decimal import Decimal
+
+from lxml import etree
+
+from eliczydlo.bledy import NieprawidloweDaneError
+from eliczydlo.core import db, dziennik
+from eliczydlo.core.config import Konfiguracja
+from eliczydlo.core.kontekst import Kontekst
+from eliczydlo.core.transakcja import transakcja
+from eliczydlo.kpir import model as kpir_model
+from eliczydlo.ksiegi import dekretacja as ksiegi_dekretacja
+from eliczydlo.ksiegi.dekretacja import KwotyDokumentu
+from eliczydlo.uslugi import ksiegi_dokumenty
+from eliczydlo.uslugi import zamkniecie_okresu
+from eliczydlo.uslugi import zlozenia as uslugi_zlozenia
+from eliczydlo.uslugi import zus as uslugi_zus
+from eliczydlo.uslugi.wejscie import operacja
+
+SCHEMAT_DEKRETU = "wynagrodzenie_platnika"
+_NAZWA_BLOKU_DRA = "ZUSDRA"
+
+
+def wynagrodzenie_z_pliku_dra(plik: bytes) -> Decimal:
+    """V.02 z pliku DRA płatnika: pole `p2` bloku `V` w `ZUSDRA` (KEDU 5.7).
+
+    Plik bez tego pola to odmowa, a nie zero: zero zna się tylko z bloku, który jest w pliku."""
+    wezly = etree.fromstring(plik).xpath(
+        f"//*[local-name()='{_NAZWA_BLOKU_DRA}']/*[local-name()='V']/*[local-name()='p2']"
+    )
+    if len(wezly) != 1 or wezly[0].text is None:
+        raise NieprawidloweDaneError(
+            "W pliku DRA nie ma pola V.02 (wynagrodzenie płatnika od zasiłków), więc program nie "
+            "wie, ile księgować.",
+            kod="place.wynagrodzenie_plik",
+        )
+    return Decimal(wezly[0].text)
+
+
+def ujmij_po_zlozeniu_dra(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    okres: str,
+    zlozenie_id: int,
+    zlozono: date,
+    plik_dra: bytes,
+) -> int | None:
+    """Księguje V.02 złożonej DRA za `okres` i zwraca id wiersza `wynagrodzenie_platnika_dra`.
+
+    Zwraca `None`, gdy V.02 w złożonym pliku wynosi zero: nie ma czego księgować. Miesiąc
+    zamknięty nie blokuje złożenia: wiersz powstaje z `przyczyna_braku`, a ujęcie trzeba
+    wpisać ręcznie. Wynik i odmowy są w jednej transakcji ze złożeniem (`klienci.polecenia`)."""
+    kwota = wynagrodzenie_z_pliku_dra(plik_dra)
+    if kwota == Decimal("0"):
+        return None
+    istniejacy = conn.execute(
+        "SELECT id, kwota FROM wynagrodzenie_platnika_dra WHERE okres = ?", (okres,)
+    ).fetchone()
+    if istniejacy is not None:
+        if Decimal(istniejacy[1]) != kwota:
+            raise NieprawidloweDaneError(
+                f"Wynagrodzenie płatnika za DRA {okres} jest już ujęte w księgach kwotą "
+                f"{istniejacy[1]} zł, a złożony plik ma {kwota:.2f} zł. Program nie księguje "
+                "drugi raz; różnicę trzeba wyjaśnić ręcznie.",
+                kod="place.wynagrodzenie_ujete_inaczej",
+            )
+        return int(istniejacy[0])
+
+    miesiac = zlozono.strftime("%Y-%m")
+    opis = f"Wynagrodzenie płatnika za zasiłki (DRA {okres}, potrącone {zlozono:%d.%m.%Y})"
+    kpir_wpis_id: int | None = None
+    dekret_id: int | None = None
+    przyczyna: str | None = None
+    with operacja(conn, kontekst), transakcja(conn):
+        if zamkniecie_okresu.czy_miesiac_zamkniety(cfg, conn, miesiac):
+            przyczyna = (
+                f"miesiąc {miesiac} jest zamknięty: wynagrodzenie płatnika za DRA {okres} trzeba "
+                "ująć ręcznie"
+            )
+        elif ksiegi_dokumenty.prowadzi_ksiegi_handlowe(cfg):
+            wynik = ksiegi_dekretacja.zadekretuj(
+                conn,
+                wzor=ksiegi_dekretacja.schemat(SCHEMAT_DEKRETU),
+                kwoty=KwotyDokumentu(netto=kwota, vat=Decimal("0"), brutto=kwota),
+                data_operacji=zlozono,
+                data_zaksiegowania=zlozono,
+                opis=opis,
+            )
+            dekret_id = wynik.dekret_id
+        else:
+            kpir_wpis_id = kpir_model.zaksieguj_wynagrodzenie_platnika(
+                conn,
+                rok=zlozono.year,
+                miesiac=miesiac,
+                data_zdarzenia=zlozono,
+                numer_dowodu=f"DRA {okres}",
+                opis=opis,
+                kwota=kwota,
+            )
+        cur = conn.execute(
+            "INSERT INTO wynagrodzenie_platnika_dra "
+            "(okres, zlozenie_id, kwota, data_zdarzenia, kpir_wpis_id, dekret_id, przyczyna_braku) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?)",
+            (
+                okres,
+                zlozenie_id,
+                f"{kwota:.2f}",
+                zlozono.isoformat(),
+                kpir_wpis_id,
+                dekret_id,
+                przyczyna,
+            ),
+        )
+        wiersz_id = db.wymagany_lastrowid(cur)
+        dziennik.zapisz(
+            conn,
+            operacja="wynagrodzenie_platnika_ujeto",
+            encja="wynagrodzenie_platnika_dra",
+            dane_po={
+                "okres": okres,
+                "kwota": f"{kwota:.2f}",
+                "kpir_wpis_id": kpir_wpis_id,
+                "dekret_id": dekret_id,
+                "przyczyna_braku": przyczyna,
+            },
+        )
+    return wiersz_id
+
+
+def odnotuj_zlozenie_dra_rca(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    okres: str,
+    zlozono: str,
+    identyfikator: str | None,
+    oczekiwany_sha256: str,
+) -> int:
+    """Odnotowanie złożenia DRA płatnika z osobami zgłoszonymi i ujęcie V.02 w jednej transakcji.
+
+    Ujęcie czyta ten sam plik, którego SHA-256 sprawdziło złożenie, więc księguje się to, co
+    poszło do ZUS. Odmowa ujęcia cofa też złożenie: nie zostaje wpis w rejestrze bez księgowania,
+    a wołający poprawia dane i odnotowuje ponownie. Zwraca id złożenia."""
+    sciezka = uslugi_zus.sciezka_pliku_platnika(cfg, okres)
+    with transakcja(conn):
+        zlozenie_id = uslugi_zlozenia.odnotuj(
+            conn,
+            kontekst=kontekst,
+            kanal=uslugi_zus.KANAL_ZLOZENIA,
+            rodzaj=uslugi_zus.RODZAJ_ZLOZENIA,
+            zlozono=zlozono,
+            status="wyslane",
+            zrodlo="recznie",
+            okres=okres,
+            identyfikator=identyfikator,
+            plik_zlozony=sciezka,
+            oczekiwany_sha256=oczekiwany_sha256,
+        )
+        ujmij_po_zlozeniu_dra(
+            cfg,
+            conn,
+            kontekst=kontekst,
+            okres=okres,
+            zlozenie_id=zlozenie_id,
+            zlozono=date.fromisoformat(zlozono),
+            plik_dra=sciezka.read_bytes(),
+        )
+    return zlozenie_id

@@ -195,6 +195,7 @@ from eliczydlo.uslugi import rozliczenie as uslugi_rozliczenie
 from eliczydlo.uslugi import zakupy_zagraniczne as uslugi_zakupy_zagraniczne
 from eliczydlo.uslugi import wezwania as uslugi_wezwania
 from eliczydlo.uslugi import zlozenia as uslugi_zlozenia
+from eliczydlo.uslugi import wynagrodzenie_platnika as uslugi_wynagrodzenie
 from eliczydlo.uslugi import ustawienia as uslugi_ustawienia
 from eliczydlo.uslugi import wydruk_pit36l_xml as uslugi_wydruk_pit36l_xml
 from eliczydlo.uslugi import zus as uslugi_zus
@@ -6359,17 +6360,13 @@ def odnotuj_zlozenie_dra_rca_kedu(
     """Wpis w rejestrze złożeń za `okres` dla pliku DRA płatnika zaimportowanego do
     ePłatnika. Ten sam kanał i rodzaj co owner DRA (`ZUS DRA`), więc terminarz widzi
     złożenie. Program liczy SHA-256 z pliku na dysku; inny plik to odmowa bez wpisu."""
-    return uslugi_zlozenia.odnotuj(
+    return uslugi_wynagrodzenie.odnotuj_zlozenie_dra_rca(
+        cfg,
         conn,
         kontekst=kontekst,
-        kanal=uslugi_zus.KANAL_ZLOZENIA,
-        rodzaj=uslugi_zus.RODZAJ_ZLOZENIA,
-        zlozono=zlozono,
-        status="wyslane",
-        zrodlo="recznie",
         okres=okres,
+        zlozono=zlozono,
         identyfikator=identyfikator,
-        plik_zlozony=uslugi_zus.sciezka_pliku_platnika(cfg, okres),
         oczekiwany_sha256=oczekiwany_sha256,
     )
 

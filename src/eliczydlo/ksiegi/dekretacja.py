@@ -154,7 +154,8 @@ class SchematDekretu:
 
 #: Konta wzięte wprost z `plan_kont_wzorcowy.csv` — 200 (odbiorcy), 210
 #: (dostawcy), 221 (VAT należny), 222 (VAT naliczony), 130 (rachunek
-#: bieżący), 700 (przychody ze sprzedaży usług). Ich zmiana jest zmianą
+#: bieżący), 700 (przychody ze sprzedaży usług), 225 (rozrachunki z ZUS),
+#: 760 (pozostałe przychody operacyjne). Ich zmiana jest zmianą
 #: JEDNEJ litery w tym pliku i nie dotyka żadnej funkcji.
 #:
 #: Cztery schematy dokumentowe i pieniężne: dwa dokumentowe (faktura
@@ -300,6 +301,18 @@ SCHEMATY: Mapping[str, SchematDekretu] = {
             # umorzeń, a nie po Ma konta 010 — wartość początkowa w
             # księdze zostaje nietknięta i widać obie liczby naraz.
             WierszSchematu(rola="umorzenie", strona="Ma", zrodlo="netto", konto="070"),
+        ),
+    ),
+    # Wynagrodzenie płatnika od zasiłków (DRA V.02, § 1 rozporządzenia z 14.12.1998): należność od ZUS,
+    # potrącona z należnych składek, na 225 „Rozrachunki z ZUS”, przychód na 760 „Pozostałe przychody
+    # operacyjne”. Bez VAT: czy to czynność opodatkowana, nie rozstrzyga tekst (decyzja księgowego),
+    # więc wołający podaje `KwotyDokumentu(netto=kwota, vat=0, brutto=kwota)`, jak przy amortyzacji.
+    "wynagrodzenie_platnika": SchematDekretu(
+        nazwa="wynagrodzenie_platnika",
+        opis="Wynagrodzenie płatnika od zasiłków (DRA V.02), potrącone z należnych składek",
+        wiersze=(
+            WierszSchematu(rola="naleznosc", strona="Wn", zrodlo="netto", konto="225"),
+            WierszSchematu(rola="przychod", strona="Ma", zrodlo="netto", konto="760"),
         ),
     ),
 }
