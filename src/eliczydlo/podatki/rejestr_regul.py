@@ -417,6 +417,20 @@ REGULY: tuple[Regula, ...] = (
     # kwoty — po wygaśnięciu okna program odmawia, nie liczy z zeszłorocznej.
     Regula(
         klucz=MINIMALNE_WYNAGRODZENIE,
+        wartosc=Decimal("4666.00"),
+        obowiazuje_od=date(2025, 1, 1),
+        obowiazuje_do=date(2025, 12, 31),
+        zrodlo=(
+            "§ 1 rozporządzenia Rady Ministrów z 12.09.2024 r. w sprawie "
+            "wysokości minimalnego wynagrodzenia za pracę w 2025 r. (Dz.U. "
+            "2024 poz. 1362): od 1 stycznia 2025 r. 4666 zł. Próg odsetek "
+            "w ZUS to 1% tej kwoty (art. 23 ust. 1a ustawy o systemie "
+            "ubezpieczeń społecznych). Sprawdzone 10.12.2026 wg doradcy "
+            "(odczyt PDF rozporządzenia)"
+        ),
+    ),
+    Regula(
+        klucz=MINIMALNE_WYNAGRODZENIE,
         wartosc=Decimal("4806.00"),
         obowiazuje_od=date(2026, 1, 1),
         obowiazuje_do=date(2026, 12, 31),
@@ -491,6 +505,19 @@ REGULY: tuple[Regula, ...] = (
     # ogłasza GO RAZEM z kwotą ograniczenia rocznej podstawy.
     Regula(
         klucz=ZUS_PROGNOZOWANE_WYNAGRODZENIE,
+        wartosc=Decimal("8673.00"),
+        obowiazuje_od=date(2025, 1, 1),
+        obowiazuje_do=date(2025, 12, 31),
+        zrodlo=(
+            "obwieszczenie Ministra Rodziny, Pracy i Polityki Społecznej "
+            "z 10.12.2024 r. w sprawie kwoty ograniczenia rocznej podstawy "
+            "wymiaru składek na rok 2025 (M.P. 2024 poz. 1051): 8 673 zł, "
+            "zgodnie z art. 24 ustawy budżetowej na 2025 (Dz.U. 2025 poz. 63). "
+            "Sprawdzone 10.12.2026 wg doradcy (odczyt PDF obwieszczenia)"
+        ),
+    ),
+    Regula(
+        klucz=ZUS_PROGNOZOWANE_WYNAGRODZENIE,
         wartosc=Decimal("9420.00"),
         obowiazuje_od=date(2026, 1, 1),
         obowiazuje_do=date(2026, 12, 31),
@@ -527,6 +554,19 @@ REGULY: tuple[Regula, ...] = (
     # Kwota ograniczenia rocznej podstawy wymiaru (art. 19 ust. 1 i 10
     # u.s.u.s.) — 30-krotność prognozowanego wynagrodzenia, ogłoszona
     # WPROST tymi samymi obwieszczeniami co wynagrodzenie wyżej.
+    Regula(
+        klucz=ZUS_KWOTA_OGRANICZENIA_ROCZNEJ,
+        wartosc=Decimal("260190.00"),
+        obowiazuje_od=date(2025, 1, 1),
+        obowiazuje_do=date(2025, 12, 31),
+        zrodlo=(
+            "obwieszczenie MRiPS z 10.12.2024 r. (M.P. 2024 poz. 1051): "
+            "kwota ograniczenia rocznej podstawy wymiaru składek "
+            "emerytalnych i rentowych w 2025 r. wynosi 260 190 zł (30 × "
+            "8 673 zł, art. 19 ust. 1 i 10 u.s.u.s.). Sprawdzone 10.12.2026 "
+            "wg doradcy (odczyt PDF obwieszczenia)"
+        ),
+    ),
     Regula(
         klucz=ZUS_KWOTA_OGRANICZENIA_ROCZNEJ,
         wartosc=Decimal("282600.00"),
@@ -705,6 +745,24 @@ REGULY: tuple[Regula, ...] = (
     # sejmowy 3150, a druk aktem nie jest) — reguł nie wolno założyć,
     # program odmówi za każdy miesiąc 2027 i czeka na ogłoszenie
     # (w 2026 r. ustawa: uchwalona 9.01, ogłoszona 20.01).
+    # Stawki 2025 z ustawy budżetowej na 2025 (Dz.U. 2025 poz. 63, ELI
+    # DU/2025/63, validFrom 2025-01-01, status: wygaśnięcie aktu 31.12.2025).
+    # Moc wsteczna od 1.01.2025 (art. 39 ustawy). Bez tych okien zatwierdzenie
+    # listy za 2025 r. odmawia, a podstawa zasiłku z 12 miesięcy (art. 36 ust. 1
+    # ustawy zasiłkowej) nie do policzenia. Stawka 1,0% + 1,45% = 2,45% i 0,10%
+    # jak w 2026.
+    Regula(
+        klucz=FP_STAWKA,
+        wartosc=Decimal("0.010"),
+        obowiazuje_od=date(2025, 1, 1),
+        obowiazuje_do=date(2025, 12, 31),
+        zrodlo=(
+            "art. 25 ustawy budżetowej na rok 2025 (Dz.U. 2025 poz. 63): "
+            "składka na Fundusz Pracy 1,0% podstawy wymiaru (art. 104 ust. 2 "
+            "ustawy o promocji zatrudnienia i instytucjach rynku pracy). "
+            "Sprawdzone 10.12.2026: akt w ELI, treść PDF odczytana."
+        ),
+    ),
     Regula(
         klucz=FP_STAWKA,
         wartosc=Decimal("0.010"),
@@ -717,6 +775,18 @@ REGULY: tuple[Regula, ...] = (
             "ustawy o rynku pracy i służbach zatrudnienia (t.j. Dz.U. 2026 "
             "poz. 1575), a wysokość stawki na dany rok — ustawa budżetowa "
             "(art. 260). Sprawdzone 06.12.2026"
+        ),
+    ),
+    Regula(
+        klucz=FS_STAWKA,
+        wartosc=Decimal("0.0145"),
+        obowiazuje_od=date(2025, 1, 1),
+        obowiazuje_do=date(2025, 12, 31),
+        zrodlo=(
+            "art. 26 ustawy budżetowej na rok 2025 (Dz.U. 2025 poz. 63): "
+            "składka na Fundusz Solidarnościowy 1,45% podstawy wymiaru "
+            "(art. 4 ust. 2 ustawy o Funduszu Solidarnościowym). "
+            "Sprawdzone 10.12.2026: akt w ELI, treść PDF odczytana."
         ),
     ),
     Regula(
@@ -740,6 +810,18 @@ REGULY: tuple[Regula, ...] = (
     # art. 27 ustawy budżetowej ustala JEDNĄ stawkę 0,10% podstawy
     # wymiaru składek emerytalnych i rentowych — podział na 0,67/0,13/0,10
     # według liczby pracowników uchylono (art. 29 ust. 3 uchylony).
+    Regula(
+        klucz=FGSP_STAWKA,
+        wartosc=Decimal("0.001"),
+        obowiazuje_od=date(2025, 1, 1),
+        obowiazuje_do=date(2025, 12, 31),
+        zrodlo=(
+            "art. 27 ustawy budżetowej na rok 2025 (Dz.U. 2025 poz. 63): "
+            "0,10% podstawy wymiaru składek emerytalnych i rentowych "
+            "(art. 29 ust. 2 ustawy o ochronie roszczeń pracowniczych). "
+            "Sprawdzone 10.12.2026: akt w ELI, treść PDF odczytana."
+        ),
+    ),
     Regula(
         klucz=FGSP_STAWKA,
         wartosc=Decimal("0.001"),
