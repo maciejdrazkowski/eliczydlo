@@ -170,6 +170,15 @@ def test_wplata_w_terminie_zapisuje_wplate_i_kol15_w_miesiacu_naleznosci(
         conn.close()
     assert liczba == 1
     assert [Decimal(k[0]) for k in kol15] == [Decimal("1228.80")]
+    conn = db.polacz(sciezka_bazy)
+    try:
+        wpisy = conn.execute(
+            "SELECT dane_po FROM dziennik_zdarzen WHERE operacja = 'wplata_zapisana'"
+        ).fetchall()
+    finally:
+        conn.close()
+    assert len(wpisy) == 1
+    assert '"rodzaj": "skladki_zus_platnika"' in wpisy[0][0]
 
 
 def test_nkup_w_jdg_pokazuje_odmowe_i_nic_nie_zapisuje(

@@ -351,6 +351,66 @@ def dane_ewidencji_wplat(
     )
 
 
+def zapisz_wiersz_wplaty(
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    rodzaj: str,
+    data_wplaty: date,
+    okres: str,
+    kwota: Decimal,
+    uwagi: str | None,
+    dokument_id: int | None,
+    ponownie_uzyty: bool,
+    dekret_id: int | None = None,
+    kpir_wpis_id: int | None = None,
+) -> int:
+    """Jedyna droga zapisu wiersza wpłaty: wiersz `wplata`, wpis `wplata_zapisana`
+    w `dziennik_zdarzen` i wiązanie kopii dokumentu. Każda wpłata (zwykła z
+    `podatki wplata dodaj`, składki płatnika z CLI, okna i strony) idzie tędy, więc
+    wpis ma jeden format. Wołający ma otwartą transakcję i kontekst: wiersz, wpis
+    i wiązanie powstają razem albo wcale."""
+    okres_oczyszczony = okres.strip()
+    uwagi_oczyszczone = (uwagi or "").strip() or None
+    id_nowy = wplaty.zapisz(
+        conn,
+        rodzaj=rodzaj,
+        data_wplaty=data_wplaty,
+        okres=okres_oczyszczony,
+        kwota=kwota,
+        uwagi=uwagi_oczyszczone,
+        dokument_id=dokument_id,
+        dekret_id=dekret_id,
+        kpir_wpis_id=kpir_wpis_id,
+    )
+    dziennik.zapisz(
+        conn,
+        operacja="wplata_zapisana",
+        encja="wplata",
+        encja_id=id_nowy,
+        dane_po={
+            "rodzaj": rodzaj,
+            "data_wplaty": data_wplaty.isoformat(),
+            "okres": okres_oczyszczony,
+            "kwota": str(kwota),
+            "uwagi": uwagi_oczyszczone,
+            "dokument_id": dokument_id,
+            "dokument_ponownie_uzyty": ponownie_uzyty,
+        },
+    )
+    # Kopia przypięta do wpłaty nie jest dokumentem leżącym bez księgowania.
+    if dokument_id is not None:
+        uslugi_dokumenty.powiaz_z_encja(
+            conn,
+            dokument_id,
+            encja_typ="wplata",
+            encja_id=id_nowy,
+            kontekst=kontekst,
+            wiazanie_wpisu=True,
+        )
+    return id_nowy
+
+
 def zapisz_wplate(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,
@@ -412,42 +472,17 @@ def zapisz_wplate(
             )
             dokument_id = kopia.dokument_id
             ponownie_uzyty = kopia.ponownie_uzyty
-        id_nowy = wplaty.zapisz(
+        return zapisz_wiersz_wplaty(
             conn,
+            kontekst=kontekst,
             rodzaj=rodzaj,
             data_wplaty=data_wplaty,
             okres=okres_oczyszczony,
             kwota=kwota,
             uwagi=uwagi_oczyszczone,
             dokument_id=dokument_id,
+            ponownie_uzyty=ponownie_uzyty,
         )
-        dziennik.zapisz(
-            conn,
-            operacja="wplata_zapisana",
-            encja="wplata",
-            encja_id=id_nowy,
-            dane_po={
-                "rodzaj": rodzaj,
-                "data_wplaty": data_wplaty.isoformat(),
-                "okres": okres_oczyszczony,
-                "kwota": str(kwota),
-                "uwagi": uwagi_oczyszczone,
-                "dokument_id": dokument_id,
-                "dokument_ponownie_uzyty": ponownie_uzyty,
-            },
-        )
-        # Kopia przypięta do wpłaty nie jest dokumentem leżącym bez
-        # księgowania.
-        if dokument_id is not None:
-            uslugi_dokumenty.powiaz_z_encja(
-                conn,
-                dokument_id,
-                encja_typ="wplata",
-                encja_id=id_nowy,
-                kontekst=kontekst,
-                wiazanie_wpisu=True,
-            )
-        return id_nowy
 
 
 def _zeznanie_obejmujace_wplate(
