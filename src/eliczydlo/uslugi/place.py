@@ -1196,6 +1196,13 @@ def _liczba_do_art_61_ust_2(conn: sqlite3.Connection, rok: int) -> tuple[int, st
     liczba = kartoteka.liczba_zgloszonych_do_chorobowego(conn, stan, stan)
     if liczba > 0:
         return liczba, f"stan na {stan.isoformat()}"
+    if kartoteka.chorobowe_zaczete_do(conn, stan):
+        raise NieprawidloweDaneError(
+            f"Na {stan.isoformat()} nikogo nie ma w chorobowym, ale płatnik zgłaszał kogoś wcześniej. "
+            "Zdanie drugie art. 61 ust. 2 liczy pierwszy miesiąc zgłoszenia, a przy wcześniejszych "
+            "zgłoszeniach program nie rozstrzyga, który to miesiąc. Odmowa, bez zgadywania.",
+            kod="place.zasilek",
+        )
     pierwszy = kartoteka.pierwszy_poczatek_chorobowego_po(conn, stan)
     if pierwszy is None:
         raise NieprawidloweDaneError(

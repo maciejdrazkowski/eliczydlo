@@ -609,11 +609,16 @@ def _osoba(cfg, conn, kontekst, nr: int, **kw) -> int:
     )
 
 
-def _zatrudnij(cfg, conn, kontekst, *, ile: int, od: str = "2025-01-01") -> list[int]:
-    """`ile` osób z umową o pracę od `od`, bez końca; zwraca id umów w kolejności numerów.
-    Woła się raz na test, bo stopa wypadkowa jest zapisywana raz."""
+def _zatrudnij(
+    cfg, conn, kontekst, *, ile: int, od: str = "2025-01-01", do: str | None = None
+) -> list[int]:
+    """`ile` osób z umową o pracę od `od` do `do` (bez końca, gdy None); zwraca id umów
+    w kolejności numerów. Woła się raz na test, bo stopa wypadkowa jest zapisywana raz."""
     _stopa(cfg, conn, kontekst)
-    return [_osoba(cfg, conn, kontekst, nr, obowiazuje_od_tekst=od) for nr in range(1, ile + 1)]
+    return [
+        _osoba(cfg, conn, kontekst, nr, obowiazuje_od_tekst=od, obowiazuje_do_tekst=do)
+        for nr in range(1, ile + 1)
+    ]
 
 
 def _dziennik_zasilku(conn) -> dict:
@@ -748,6 +753,18 @@ def test_art_61_ust_2_zdanie_drugie_gdy_na_30_listopada_nikogo_pierwszy_miesiac_
     umowy = _zatrudnij(cfg, conn, kontekst, ile=21, od="2025-12-01")
     with pytest.raises(NieprawidloweDaneError, match="pierwszy miesiąc zgłoszenia 2025-12"):
         uslugi_place.dodaj_nieobecnosc_zus_rsa(cfg, conn, kontekst=kontekst, **_zasilek(umowy[0]))
+    assert _liczba_zasilkow(conn) == 0
+
+
+def test_art_61_ust_2_zdanie_drugie_przy_wczesniejszych_zgloszeniach_odmowa(tmp_path, conn, kontekst):
+    # 20 osób zgłoszonych do 30.06.2025, a na 30.11.2025 nikogo. Zdanie drugie dotyczy miesiąca
+    # pierwszego zgłoszenia, a płatnik zgłaszał już w 2025 roku: tekst nie wskazuje, czy liczy się
+    # czerwiec 2025, czy późniejsze zgłoszenie. Program nie wybiera, więc odmawia.
+    cfg = _cfg(tmp_path)
+    _zatrudnij(cfg, conn, kontekst, ile=20, do="2025-06-30")
+    umowa_id = _osoba(cfg, conn, kontekst, 21, obowiazuje_od_tekst="2026-01-01")
+    with pytest.raises(NieprawidloweDaneError, match="nie rozstrzyga"):
+        uslugi_place.dodaj_nieobecnosc_zus_rsa(cfg, conn, kontekst=kontekst, **_zasilek(umowa_id))
     assert _liczba_zasilkow(conn) == 0
 
 

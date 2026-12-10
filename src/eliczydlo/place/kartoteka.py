@@ -343,6 +343,17 @@ def liczba_zgloszonych_do_chorobowego(conn: sqlite3.Connection, od: date, do: da
     return int(wynik[0])
 
 
+def chorobowe_zaczete_do(conn: sqlite3.Connection, dzien: date) -> bool:
+    """Czy płatnik zgłaszał kogoś do chorobowego do `dzien` włącznie, także przez umowy już wygasłe."""
+    wynik = conn.execute(
+        "SELECT 1 FROM umowa_placowa AS u "
+        "JOIN zakres_skladek_umowy AS z ON z.umowa_placowa_id = u.id AND z.skladka = 'chorobowe' "
+        "WHERE u.obowiazuje_od <= ? LIMIT 1",
+        (dzien.isoformat(),),
+    ).fetchone()
+    return wynik is not None
+
+
 def pierwszy_poczatek_chorobowego_po(conn: sqlite3.Connection, dzien: date) -> date | None:
     """Najwcześniejszy początek umowy z chorobową składką, który wypada po `dzien`,
     albo `None`, gdy takiej umowy nie ma."""
