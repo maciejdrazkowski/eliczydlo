@@ -114,7 +114,8 @@ def test_wplata_skladek_z_cli_zapisuje_wiersz_i_dekret_spolki(spolka_z_lista, ca
     )
 
     assert kod == 0
-    assert "3815,67" in capsys.readouterr().out
+    # Komunikat wpłaty DRA z usługi (`WynikWplatyPlatnika.komunikat`) pisze kwotę z kropką.
+    assert "Wpłata 3815.67 zł za DRA 2026-12 zapisana" in capsys.readouterr().out
     conn = db.polacz(cfg.sciezka("baza_danych"))
     try:
         rodzaj, data_wplaty, okres, kwota, dekret_id = conn.execute(

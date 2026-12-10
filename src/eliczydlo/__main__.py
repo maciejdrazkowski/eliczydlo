@@ -237,8 +237,14 @@ _KPIR_EKSPORTUJ_POZA_BRAMA: frozenset[str] = frozenset({"srodki-trwale"})
 #:   zaliczki CIT, więc bramka KPiR odrzuciłaby ekran, który dla tej
 #:   formy prawnej jest właśnie przeznaczony. Funkcja jest czystym
 #:   odczytem i nie zapisuje niczego.
+#:
+#: * `qr-przelew` — kod QR zobowiązań kroku 6 dla OBU form: ekran Płatności
+#:   (`uslugi.rozliczenie.platnosci_miesiaca`) rozgałęzia się w środku usługi,
+#:   a składki DRA płatnika są w obu torach. Brama KPiR odmawiałaby spółce kodu
+#:   CIT i składek DRA, które jej ekran już pokazuje. Brama idzie po poleceniu, nie
+#:   po `--rodzaj`: odmowa rodzaju spoza zestawu i tak wychodzi z usługi.
 _PODATKI_POZA_BRAMA: frozenset[str] = frozenset(
-    {"reguly", "gotowosc", "wplata", "urzady", "ile-odlozyc"}
+    {"reguly", "gotowosc", "wplata", "urzady", "ile-odlozyc", "qr-przelew"}
 )
 
 

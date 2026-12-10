@@ -262,6 +262,9 @@ def test_jdg_dostaje_odmowe_na_torze_ksiag(
         ("podatki", "wplata", "lista"),
         # Almanach przepisów — nie mówi nic o TYM podmiocie.
         ("podatki", "reguly"),
+        # Kod QR zobowiązań kroku 6 dla obu form: ekran Płatności pokazuje spółce
+        # CIT i składki DRA, więc bramka KPiR nie może jej odmawiać całej komendy.
+        ("podatki", "qr-przelew", "--okres", "2027-01", "--rodzaj", "skladki_zus_platnika"),
         # Proces miesięczny jest JEDEN dla obu form od 
         #: `uslugi.rozliczenie.stan_miesiaca` rozgałęzia
         # się w środku i liczy spółce jej własne siedem kroków, a nie
