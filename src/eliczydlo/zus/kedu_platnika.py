@@ -3,8 +3,9 @@
 Zakres: płatnik z pracownikami i zleceniobiorcami oraz członkami zarządu
 z wynagrodzeniem (kody 01 10 xx, 04 11 xx, 22 50 xx). Jeden plik zawiera
 jedną deklarację ZUSDRA (sumy wszystkich osób) i jeden raport ZUSRCA z blokiem
-III na każdą parę osoba + kod tytułu. Płatnikiem jest spółka (nazwa skrócona
-w II.p6) albo JDG z pracownikami (osoba fizyczna w II.p3, p7–p9); właściciel
+III na każdą parę osoba + kod tytułu. Gdy są nieobecności z wynagrodzeniem za czas
+choroby, plik niesie też jeden ZUSRSA z blokiem III na każdą nieobecność (kod 331).
+Płatnikiem jest spółka (nazwa skrócona w II.p6) albo JDG z pracownikami (osoba fizyczna w II.p3, p7–p9); właściciel
 JDG jest wtedy jednym z bloków III z kodem swojego okresu ubezpieczenia.
 Moduł niczego nie liczy poza sumami kontrolnymi formularza; składki
 przychodzą gotowe z zatwierdzonych pozycji listy płac (`place.lista`) albo
@@ -126,6 +127,24 @@ class PlatnikOsoba:
 
 
 @dataclass(frozen=True)
+class NieobecnoscRsa:
+    """Blok ZUSRSA III: jedna nieobecność jednej osoby z listy. Kwota to wynagrodzenie
+    wypłacone za `liczba_dni` dni (III.B p6); moduł jej nie przelicza."""
+
+    nazwisko: str
+    imie: str
+    pesel: str
+    #: Kod tytułu z pozycji tej umowy, ten sam, który idzie do RCA.
+    kod_tytulu: str
+    #: III.B p2: kod świadczenia/przerwy (trzy cyfry, np. 331).
+    kod_swiadczenia: str
+    okres_od: date
+    okres_do: date
+    liczba_dni: int
+    kwota: Decimal
+
+
+@dataclass(frozen=True)
 class DaneDraRca:
     """Wszystko, co wchodzi do pliku płatnika. `stopa_wypadkowa` to tekst
     w postaci '1.67' (tak trzyma ją kartoteka), `fp_fs` i `fgsp` to sumy
@@ -145,6 +164,8 @@ class DaneDraRca:
     producent: str
     symbol: str
     wersja: str
+    #: Nieobecności z zatwierdzonych list za okres; pusta krotka = brak ZUSRSA w pliku.
+    nieobecnosci: tuple[NieobecnoscRsa, ...] = ()
 
 
 def _suma(wartosci: Iterable[Decimal]) -> Decimal:
@@ -377,6 +398,35 @@ def buduj_xml(dane: DaneDraRca, *, katalog_xsd: Path) -> bytes:
 
     blok_rca_iv = el(rca, "IV")
     el(blok_rca_iv, "p1", dane.data_wypelnienia.isoformat())
+
+    # RSA: imienny raport o nieobecnościach z wynagrodzeniem płatnika (kod 331).
+    # Jeden ZUSRSA na cały plik, jeden blok III na każdą nieobecność; III.B p1
+    # to kod tytułu w tym samym kształcie co w RCA (4+1+1 cyfry).
+    if dane.nieobecnosci:
+        rsa = el(root, "ZUSRSA", id_dokumentu="3")
+        blok_rsa_i = el(rsa, "I")
+        identyfikator_rsa = el(blok_rsa_i, "p1")
+        el(identyfikator_rsa, "p1", "01")
+        el(identyfikator_rsa, "p2", dane.okres)
+        identyfikacja_platnika(el(rsa, "II"))
+        for nr, nieobecnosc in enumerate(dane.nieobecnosci, start=1):
+            blok = el(rsa, "III", id_bloku=str(nr))
+            dane_osoby = el(blok, "A")
+            el(dane_osoby, "p1", nieobecnosc.nazwisko.upper())
+            el(dane_osoby, "p2", nieobecnosc.imie.upper())
+            el(dane_osoby, "p3", "P")
+            el(dane_osoby, "p4", nieobecnosc.pesel)
+            okres_b = el(blok, "B")
+            kod = el(okres_b, "p1")
+            el(kod, "p1", nieobecnosc.kod_tytulu[:4])
+            el(kod, "p2", nieobecnosc.kod_tytulu[4])
+            el(kod, "p3", nieobecnosc.kod_tytulu[5])
+            el(okres_b, "p2", nieobecnosc.kod_swiadczenia)
+            el(okres_b, "p3", nieobecnosc.okres_od.isoformat())
+            el(okres_b, "p4", nieobecnosc.okres_do.isoformat())
+            el(okres_b, "p5", str(nieobecnosc.liczba_dni))
+            el(okres_b, "p6", _kwota(f"RSA III.B p6 (blok {nr})", nieobecnosc.kwota))
+        el(el(rsa, "XI"), "p1", dane.data_wypelnienia.isoformat())
 
     _kontrola_sum(root)
 

@@ -148,6 +148,7 @@ class WynikPozycji:
 def wylicz(
     *,
     brutto: Decimal,
+    wynagrodzenie_chorobowe: Decimal,
     zakres: tuple[str, ...],
     kup: str,
     pit2: bool,
@@ -157,7 +158,8 @@ def wylicz(
     pierwszy_dzien: date,
     stawki: Stawki,
 ) -> WynikPozycji:
-    """Kwoty jednej pozycji listy za PEŁNY miesiąc, bez nieobecności.
+    """Kwoty jednej pozycji listy za PEŁNY miesiąc. Nieobecność wchodzi tylko przez
+    `wynagrodzenie_chorobowe` (wynagrodzenie za czas choroby z listy), bez zmiany okresu.
 
     `zakres` to składki z kartoteki umowy (0073). Podstawa społeczna
     (emerytalno-rentowo-wypadkowa, art. 20 ust. 1-2 u.s.u.s.) istnieje tylko
@@ -172,7 +174,20 @@ def wylicz(
         or "wypadkowe" in zakres
         or "chorobowe" in zakres
     )
-    podstawa = brutto if skladki_spoeczne else ZERO
+    if wynagrodzenie_chorobowe < ZERO or wynagrodzenie_chorobowe > brutto:
+        raise ValueError("Wynagrodzenie chorobowe musi mieścić się w brutto.")
+    if wynagrodzenie_chorobowe and not skladki_spoeczne:
+        raise ValueError("Wynagrodzenie chorobowe wymaga zakresu składek społecznych.")
+    # Wynagrodzenie za czas niezdolności do pracy z powodu choroby (kod 331 w RSA)
+    # nie wchodzi do podstawy emerytalnej, rentowej, chorobowej, wypadkowej, FP,
+    # FS ani FGŚP: art. 18 ust. 2 u.s.u.s. (t.j. Dz.U. 2026 poz. 1474: „nie
+    # uwzględnia się wynagrodzenia za czas niezdolności do pracy wskutek choroby”),
+    # art. 20 ust. 1 u.s.u.s. (podstawa chorobowego i wypadkowego to podstawa E+R),
+    # art. 259 ust. 1 u.r.p.s.s. (t.j. Dz.U. 2026 poz. 1575) i art. 29 ust. 1 u.o.r.p.
+    # (t.j. Dz.U. 2026 poz. 186). Zdrowotna liczy się od brutto: art. 81 ust. 5
+    # u.św.o.z. (t.j. Dz.U. 2025 poz. 1461) nie stosuje wyłączenia wynagrodzenia za
+    # czas niezdolności. Kwotę wylicza wypłacający (art. 92 KP), program jej nie zgaduje.
+    podstawa = brutto - wynagrodzenie_chorobowe if skladki_spoeczne else ZERO
 
     e_u = _grosz(podstawa * stawki.udzial_emerytalny_ubezpieczonego) \
         if "emerytalne" in zakres else ZERO

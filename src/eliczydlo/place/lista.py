@@ -22,6 +22,16 @@ from eliczydlo.core.db import wymagany_lastrowid
 STATUS_ROBOCZY = "roboczy"
 STATUS_ZATWIERDZONA = "zatwierdzona"
 
+#: Oświadczenie o nieobecnościach na liście (CHECK w 0089): 'brak' nie dopuszcza
+#: nieobecności, 'wystepuja' wymaga ich przy zatwierdzeniu.
+NIEOBECNOSCI_BRAK = "brak"
+NIEOBECNOSCI_WYSTEPUJA = "wystepuja"
+NIEOBECNOSCI_WARTOSCI: tuple[str, ...] = (NIEOBECNOSCI_BRAK, NIEOBECNOSCI_WYSTEPUJA)
+
+#: Kod świadczenia/przerwy z raportu RSA dla wynagrodzenia za czas niezdolności
+#: do pracy z powodu choroby, finansowanego przez pracodawcę (wykaz kodów ZUS).
+KOD_SWIADCZENIA_CHOROBA = "331"
+
 #: Kolumny kwot pozycji w kolejności zapisu i odczytu. Jedna lista nazw służy
 #: do INSERT-a, SELECT-a i budowy `PozycjaListy`, więc dodanie kwoty to zmiana
 #: w jednym miejscu plus migracja.
@@ -294,3 +304,67 @@ def zaliczki_pit4_po_miesiacu_wyplaty(conn: sqlite3.Connection) -> dict[str, Dec
         okres = str(data_wyplaty)[:7]
         sumy[okres] = sumy.get(okres, Decimal(0)) + Decimal(zaliczka)
     return {okres: suma for okres, suma in sumy.items() if suma > 0}
+
+
+@dataclass(frozen=True)
+class NieobecnoscListy:
+    """Nieobecność jednej umowy w liście: okres w miesiącu należności, liczba dni
+    i wynagrodzenie wypłacone za te dni (RSA III.B)."""
+
+    id: int
+    lista_plac_id: int
+    umowa_id: int
+    kod_swiadczenia: str
+    okres_od: date
+    okres_do: date
+    liczba_dni: int
+    kwota: Decimal
+
+
+def wstaw_nieobecnosc(
+    conn: sqlite3.Connection,
+    *,
+    lista_plac_id: int,
+    umowa_id: int,
+    kod_swiadczenia: str,
+    okres_od: date,
+    okres_do: date,
+    liczba_dni: int,
+    kwota: Decimal,
+) -> int:
+    kursor = conn.execute(
+        "INSERT INTO nieobecnosc_listy_plac (lista_plac_id, umowa_placowa_id, "
+        "kod_swiadczenia, okres_od, okres_do, liczba_dni, kwota) "
+        "VALUES (?, ?, ?, ?, ?, ?, ?)",
+        (
+            lista_plac_id,
+            umowa_id,
+            kod_swiadczenia,
+            okres_od.isoformat(),
+            okres_do.isoformat(),
+            liczba_dni,
+            str(kwota),
+        ),
+    )
+    return wymagany_lastrowid(kursor)
+
+
+def nieobecnosci_listy(conn: sqlite3.Connection, lista_id: int) -> list[NieobecnoscListy]:
+    wiersze = conn.execute(
+        "SELECT id, lista_plac_id, umowa_placowa_id, kod_swiadczenia, okres_od, okres_do, "
+        "liczba_dni, kwota FROM nieobecnosc_listy_plac WHERE lista_plac_id = ? ORDER BY id",
+        (lista_id,),
+    ).fetchall()
+    return [
+        NieobecnoscListy(
+            id=int(w[0]),
+            lista_plac_id=int(w[1]),
+            umowa_id=int(w[2]),
+            kod_swiadczenia=str(w[3]),
+            okres_od=date.fromisoformat(w[4]),
+            okres_do=date.fromisoformat(w[5]),
+            liczba_dni=int(w[6]),
+            kwota=Decimal(w[7]),
+        )
+        for w in wiersze
+    ]

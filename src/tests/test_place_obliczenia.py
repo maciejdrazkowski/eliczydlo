@@ -40,6 +40,7 @@ def _wylicz(**zmiany):
         "urodzenie": kartoteka.data_urodzenia_z_pesel(PESEL_MEZCZYZNA),
         "pierwszy_dzien": MIESIAC,
         "stawki": STAWKI,
+        "wynagrodzenie_chorobowe": Decimal("0"),
     }
     argumenty.update(zmiany)
     return obliczenia.wylicz(**argumenty)
@@ -90,6 +91,58 @@ def test_pracownik_6000_kwoty_z_przepisu():
     assert w.fp_fs == Decimal("147.00")
     assert w.fgsp == Decimal("6.00")
     assert w.koszt_pracodawcy == Decimal("7228.80")
+
+
+def test_chorobowe_1000_wyjmowane_z_podstawy_skladek_nie_z_zdrowotnej():
+    # Brutto 6000,00, z tego 1000,00 wynagrodzenia za czas choroby (kod 331, 3 dni listopada).
+    # Podstawa społeczna = 6000 − 1000 = 5000 (art. 18 ust. 2 u.s.u.s., t.j. Dz.U. 2026
+    # poz. 1474: „nie uwzględnia się wynagrodzenia za czas niezdolności do pracy wskutek choroby”).
+    # - ub: E 5000 × 9,76% = 488,00; R 5000 × 1,5% = 75,00; chorobowe 5000 × 2,45% = 122,50;
+    # - płatnik: E 488,00; R 5000 × 6,5% = 325,00; wypadkowe 5000 × 1,67% = 83,50;
+    # - FP+FS 5000 × 2,45% = 122,50 (5000 ≥ 4806); FGŚP 5000 × 0,10% = 5,00.
+    # - zdrowotna od brutto po składkach społecznych (art. 81 ust. 1 u.ś.o.z.):
+    #   (6000 − 685,50) × 9% = 5314,50 × 9% = 478,305 → 478,31 (art. 81 ust. 5 nie wyłącza
+    #   wynagrodzenia za czas niezdolności).
+    # - PIT: 6000 − 685,50 − 250 = 5064,50 → 5065 zł; zaliczka 12% × 5065 = 607,80 − 300
+    #   = 307,80 → 308 zł (pit2).
+    # - netto: 6000 − 685,50 − 478,31 − 308 = 4528,19.
+    w = _wylicz(wynagrodzenie_chorobowe=Decimal("1000.00"))
+    assert w.podstawa_spoeczna == Decimal("5000")
+    assert w.emerytalne_ubezpieczonego == Decimal("488.00")
+    assert w.rentowe_ubezpieczonego == Decimal("75.00")
+    assert w.chorobowe_ubezpieczonego == Decimal("122.50")
+    assert w.emerytalne_platnika == Decimal("488.00")
+    assert w.rentowe_platnika == Decimal("325.00")
+    assert w.wypadkowe_platnika == Decimal("83.50")
+    assert w.fp_fs == Decimal("122.50")
+    assert w.fgsp == Decimal("5.00")
+    assert w.podstawa_zdrowotnej == Decimal("5314.50")
+    assert w.zdrowotna == Decimal("478.31")
+    assert w.podstawa_pit == Decimal("5065")
+    assert w.zaliczka == Decimal("308")
+    assert w.netto == Decimal("4528.19")
+    assert w.koszt_pracodawcy == Decimal("7024.00")
+
+
+def test_chorobowe_zmniejsza_podstawe_ponizej_minimum_zeruje_fp_fs():
+    # Brutto 5000,00, choroba 500,00: podstawa 4500 < 4806 (art. 259 ust. 2 ustawy o rynku pracy,
+    # t.j. Dz.U. 2026 poz. 1575), więc FP i FS nie wchodzą. FGŚP nadal od podstawy E/R:
+    # 4500 × 0,10% = 4,50. Bez choroby ta sama umowa płaci FP+FS 5000 × 2,45% = 122,50.
+    w = _wylicz(brutto=Decimal("5000.00"), wynagrodzenie_chorobowe=Decimal("500.00"))
+    assert w.podstawa_spoeczna == Decimal("4500")
+    assert w.fp_fs == Decimal("0.00")
+    assert w.fgsp == Decimal("4.50")
+    assert _wylicz(brutto=Decimal("5000.00")).fp_fs == Decimal("122.50")
+
+
+def test_chorobowe_odmowa_gdy_wieksze_od_brutto_albo_bez_skladek():
+    with pytest.raises(ValueError, match="mieścić się w brutto"):
+        _wylicz(wynagrodzenie_chorobowe=Decimal("6000.01"))
+    with pytest.raises(ValueError, match="zakresu składek"):
+        _wylicz(
+            zakres=("zdrowotne",), kup="podstawowe", stopa_wypadkowa=None,
+            wynagrodzenie_chorobowe=Decimal("100.00"),
+        )
 
 
 def test_zlecenie_3000_bez_chorobowego_bez_pit2():
