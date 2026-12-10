@@ -45,7 +45,7 @@ PESEL_PRACOWNICA = "90010100009"  # 1990-01-01, jak w test_place_zaliczka_pit4.p
 RACHUNEK_ZUS = "74101000712222111111111100"
 #: Kwoty w groszach w ciągu ZBP (format z test_place_zaliczka_pit4.py).
 QR_DRA = "|487667|"
-QR_PIT4 = "|29100|"
+QR_PIT4 = "|029100|"
 
 
 def _config(tmp_path: Path) -> core_config.Konfiguracja:
