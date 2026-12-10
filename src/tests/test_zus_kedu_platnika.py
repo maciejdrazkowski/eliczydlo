@@ -469,6 +469,62 @@ def test_jdg_stara_dra_wlasciciela_odmawia_przy_osobach(tmp_path, conn, kontekst
     assert not uslugi_zus.sciezka_pliku(cfg, "2026-12").exists()
 
 
+def _reczny_wpis_zus_dra() -> dict:
+    """Wpis ZUS DRA z `zlozenia dodaj` (ten sam, co okno i strona), bez pliku płatnika."""
+    return dict(
+        kanal="zus_dra",
+        rodzaj="ZUS DRA",
+        zlozono="2027-01-15",
+        status="wyslane",
+        okres="2026-12",
+        identyfikator=None,
+        kwota=None,
+        sciezka_potwierdzenia=None,
+        uwagi=None,
+    )
+
+
+def test_jdg_z_pracownikiem_dra_wlasciciela_odmawia_obiema_drogami(tmp_path, conn, kontekst):
+    # Właściciel z pracownicą w grudniu jest blokiem III w DRA płatnika. Odnotowanie jego DRA
+    # odmawia z odesłaniem do płatnika: i przez plik właściciela (okno, strona), i przez ręczny wpis
+    # (`zlozenia dodaj`). Obie odmowy zostawiają zero wierszy, czy plik płatnika już leży, czy nie.
+    cfg = _cfg(tmp_path, forma="jdg")
+    _wlasciciel_jdg(conn)
+    _anna_zatwierdzona(cfg, conn, kontekst)
+
+    def _odmowa_obu_drog() -> None:
+        with pytest.raises(NieprawidloweDaneError) as plik:
+            polecenia.odnotuj_zlozenie_dra_kedu(
+                cfg, conn, "2026-12", kontekst=kontekst, zlozono="2027-01-15",
+                identyfikator=None, oczekiwany_sha256="0" * 64,
+            )
+        assert plik.value.kod == "zus.dra_platnika_inna_droga"
+        assert "dra-rca-kedu-zlozenie" in str(plik.value)
+        with pytest.raises(NieprawidloweDaneError) as reczny:
+            polecenia.odnotuj_zlozenie(cfg, conn, kontekst=kontekst, **_reczny_wpis_zus_dra())
+        assert reczny.value.kod == "zus.dra_platnika_inna_droga"
+        assert conn.execute("SELECT COUNT(*) FROM zlozenie").fetchone()[0] == 0
+
+    _odmowa_obu_drog()  # bez pliku płatnika: odmowa z odesłaniem do płatnika
+    uslugi_zus.dra_rca_kedu_platnika(cfg, conn, "2026-12", dzis=DZIS)
+    _odmowa_obu_drog()  # z plikiem płatnika na dysku ta sama odmowa
+
+
+def test_jdg_bez_pracownikow_reczny_wpis_dra_wlasciciela_przechodzi(tmp_path, conn, kontekst):
+    # Bez osób zgłoszonych DRA właściciela zostaje przy sobie: nie ma płatnika, do którego
+    # można by odesłać, więc ręczny wpis przechodzi. Podstawa: art. 47 ust. 2 u.s.u.s.
+    # (Dz.U. 2026 poz. 1474, ze źródła): płatnik opłacający składki wyłącznie za siebie „przesyła jedynie
+    # deklarację rozliczeniową”.
+    cfg = _cfg(tmp_path, forma="jdg")
+    _wlasciciel_jdg(conn)
+
+    polecenia.odnotuj_zlozenie(cfg, conn, kontekst=kontekst, **_reczny_wpis_zus_dra())
+
+    assert conn.execute(
+        "SELECT COUNT(*) FROM zlozenie WHERE kanal = 'zus_dra' AND okres = '2026-12'"
+    ).fetchone()[0] == 1
+
+
 def test_jdg_bez_zatwierdzonej_listy_odmowa_bez_pliku(tmp_path, conn, kontekst):
     # Jest pracownica z kodem tytułu w grudniu, więc DRA z osobami wchodzi, a listy nie ma.
     cfg = _cfg(tmp_path, forma="jdg")

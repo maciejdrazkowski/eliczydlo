@@ -397,27 +397,44 @@ def sciezka_pliku_platnika(cfg: Konfiguracja, okres: str) -> Path:
     return cfg.sciezka("biezace") / okres[:4] / "zus" / f"{okres}-dra-platnika-kedu.xml"
 
 
-def sprawdz_reczne_zlozenie(cfg: Konfiguracja, *, kanal: str, rodzaj: str, okres: str | None) -> None:
-    """Odmowa `zlozenia dodaj --rodzaj 'ZUS DRA'` (i tego samego wpisu z okna i strony), gdy za `okres`
-    jest plik DRA płatnika.
+def sprawdz_dra_wlasciciela(cfg: Konfiguracja, conn: sqlite3.Connection, okres: str) -> None:
+    """Odmowa odnotowania DRA właściciela za `okres` (okno, strona, `zlozenia dodaj`), gdy płatnik ma
+    w tym miesiącu osoby zgłoszone albo plik DRA płatnika już leży na dysku.
 
-    Płatnik składa DRA przez `zus dra-rca-kedu-zlozenie`: ta droga sprawdza SHA-256 pliku i ujmuje
-    wynagrodzenie płatnika (V.02). Ręczny wpis tego by nie zrobił. Bez pliku płatnika ten rodzaj zostaje
-    dla DRA właściciela bez płatnika. Zły okres odrzuca rejestr złożeń, więc tu jest przepuszczany."""
+    Taki miesiąc składa jedna DRA płatnika (art. 47 ust. 1 ustawy o systemie ubezpieczeń społecznych,
+    Dz.U. 2026 poz. 1474); właściciel JDG z pracownikami jest w niej blokiem III. Wpis ręczny nie
+    sprawdza pliku i nie ujmuje wynagrodzenia płatnika (V.02), więc nie może stać obok. Reguła nie
+    zależy od formy prawnej: kto ma osoby zgłoszone, składa DRA płatnika. Bez osób i bez pliku zostaje
+    DRA właściciela, który opłaca składki wyłącznie za siebie (art. 47 ust. 2 tej ustawy)."""
+    kedu.sprawdz_okres(okres)
+    if not (
+        place_kartoteka.czy_platnik_skladek(conn, okres)
+        or sciezka_pliku_platnika(cfg, okres).is_file()
+    ):
+        return
+    raise NieprawidloweDaneError(
+        f"Za {okres} DRA składa płatnik z osobami zgłoszonymi (także właściciel JDG z pracownikami): "
+        f"`zus dra-rca-kedu --okres {okres}`, a po imporcie `zus dra-rca-kedu-zlozenie --okres {okres} "
+        "--zlozono <data> --sha256 <SHA-256 z wydruku>`. Ręczny wpis tego nie robi: nie sprawdza pliku "
+        "i nie ujmuje wynagrodzenia płatnika (V.02).",
+        kod="zus.dra_platnika_inna_droga",
+    )
+
+
+def sprawdz_reczne_zlozenie(
+    cfg: Konfiguracja, conn: sqlite3.Connection, *, kanal: str, rodzaj: str, okres: str | None
+) -> None:
+    """`zlozenia dodaj --rodzaj 'ZUS DRA'` i ten sam wpis z okna i strony: odmowa według
+    `sprawdz_dra_wlasciciela`. Zły okres przepuszczamy, bo rejestr złożeń odrzuca go sam. Kwiecień też:
+    generator DRA nie buduje kwietnia (blok XII), więc nie ma pliku płatnika, do którego dałoby się
+    odesłać, a ręczny wpis zostaje jedyną drogą."""
     if kanal != KANAL_ZLOZENIA or rodzaj != RODZAJ_ZLOZENIA or okres is None:
         return
     try:
-        sciezka = sciezka_pliku_platnika(cfg, okres)
+        kedu.sprawdz_okres(okres)
     except NieprawidloweDaneError:
         return
-    if sciezka.is_file():
-        raise NieprawidloweDaneError(
-            f"Za {okres} jest plik DRA płatnika ({sciezka.name}), więc złożenie DRA odnotowuje się "
-            f"poleceniem `zus dra-rca-kedu-zlozenie --okres {okres} --zlozono <data> --sha256 <SHA-256 "
-            "z wydruku>`. Ono sprawdza ten plik i ujmuje wynagrodzenie płatnika (V.02); ręczny wpis tego "
-            "nie robi.",
-            kod="zus.dra_platnika_inna_droga",
-        )
+    sprawdz_dra_wlasciciela(cfg, conn, okres)
 
 
 @dataclass(frozen=True)

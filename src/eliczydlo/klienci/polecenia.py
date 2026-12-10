@@ -4566,7 +4566,7 @@ def odnotuj_zlozenie(
     wpis z okna powstaje dlatego, że człowiek złożył dokument w cudzym
     portalu. Wartość `'program'` należy do torów, które program wysyła
     sam, i nie wolno jej wyklikać."""
-    uslugi_zus.sprawdz_reczne_zlozenie(cfg, kanal=kanal, rodzaj=rodzaj, okres=okres)
+    uslugi_zus.sprawdz_reczne_zlozenie(cfg, conn, kanal=kanal, rodzaj=rodzaj, okres=okres)
     return uslugi_zlozenia.odnotuj(
         conn,
         kontekst=kontekst,
@@ -6243,7 +6243,16 @@ def odnotuj_zlozenie_dra_kedu(
     liczy SHA-256 pliku z dysku; `oczekiwany_sha256` to skrót z wydruku,
     który widział właściciel — inny plik na dysku to odmowa
     (`zlozenia.plik_zlozony_zmieniony`) bez wpisu. `zrodlo` na sztywno
-    `'recznie'`: import i wysyłkę zrobił człowiek."""
+    `'recznie'`: import i wysyłkę zrobił człowiek. Odmowa, gdy płatnik ma w tym miesiącu
+    osoby zgłoszone albo plik DRA płatnika już leży na dysku: wtedy DRA składa płatnik
+    (ta sama kontrola co CLI: `uslugi.zus.sprawdz_reczne_zlozenie`), a odmowa nie zostawia wpisu."""
+    uslugi_zus.sprawdz_reczne_zlozenie(
+        cfg,
+        conn,
+        kanal=uslugi_zus.KANAL_ZLOZENIA,
+        rodzaj=uslugi_zus.RODZAJ_ZLOZENIA,
+        okres=okres,
+    )
     return uslugi_zlozenia.odnotuj(
         conn,
         kontekst=kontekst,
