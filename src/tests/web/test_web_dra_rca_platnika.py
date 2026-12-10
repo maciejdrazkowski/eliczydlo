@@ -298,6 +298,7 @@ def test_zasilek_zus_z_strony_i_z_cli_to_ten_sam_wiersz_i_ta_sama_odmowa(
         "platnik_wyplaca": False,
         "liczba_dni": None,
         "kwota": None,
+        "pobiera_wynagrodzenie": False,
     }
 
     # Ta sama odmowa: zasiłek wychodzący poza listopad. CLI i strona mówią to samo i nic nie zapisują.
