@@ -27,7 +27,7 @@ import httpx
 import pytest
 
 from eliczydlo.core import db
-from eliczydlo.bledy import PodatkiError
+from eliczydlo.bledy import FakturyError, PodatkiError
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core.kontekst import Kontekst
 
@@ -205,11 +205,10 @@ def test_stop_9a_przez_adapter_formularza_blokuje_przed_rezerwacja_numeru(cfg, c
     assert wynik.wystawienie.status == "offline"
 
 
-def test_ostrzezenie_limitu_vat_trafia_do_wyniku_adaptera(cfg, conn):
-    """Kanał okna: rejestr ma już 239 000,00 zł netto (FV/2026/1 z 5 sierpnia),
-    a wystawiana faktura 2 000,00 zł (ręcznie: 239 000 + 2 000 = 241 000 >
-    240 000) przekracza limit, więc `WynikWystawienia.ostrzezenia_limitu_vat`
-    dostaje treść, którą okno pokazuje w oknie dialogowym."""
+def test_odmowa_limitu_vat_przed_numerem_w_adapterze_formularza(cfg, conn):
+    """Kanał okna i strony: rejestr ma już 239 000,00 zł netto (FV/2026/1 z 5 sierpnia),
+    a wystawiana faktura 2 000,00 zł (239 000 + 2 000 = 241 000 > 240 000) to sprzedaż
+    zwolniona ponad limit (art. 113 ust. 5): adapter odmawia przed rezerwacją numeru."""
     faktura_id = _dodaj_fakture_sprzedazy(
         conn,
         numer="FV/2026/1",
@@ -219,11 +218,9 @@ def test_ostrzezenie_limitu_vat_trafia_do_wyniku_adaptera(cfg, conn):
     rv.zasilanie_sprzedaz(conn, faktura_id)
     pozycja_2000 = [{**POZYCJE[0], "ilosc": "1", "cena_netto": "2000,00"}]
 
-    wynik = _wystaw(cfg, conn, kontekst_testowy(), pozycje=pozycja_2000)
-
-    ostrzezenia = wynik.wystawienie.ostrzezenia_limitu_vat
-    assert len(ostrzezenia) == 1
-    assert "241000,00 z 240000,00 zł" in ostrzezenia[0]
+    with pytest.raises(FakturyError, match="241000,00 z 240000,00 zł"):
+        _wystaw(cfg, conn, kontekst_testowy(), pozycje=pozycja_2000)
+    assert _liczba(conn, "SELECT count(*) FROM faktura_sprzedazy") == 1
 
 def test_podsumowanie_to_sumy_z_modelu_a_9a_to_ten_sam_predykat(cfg, conn):
     podsumowanie = polecenia.podsumuj_fakture_z_formularza(

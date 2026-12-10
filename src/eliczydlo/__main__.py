@@ -2482,7 +2482,7 @@ def _wystaw_fakture_w_ksiegach(
     # tak samo jak w adapterze (`klienci/polecenia.py`).
     try:
         ksiegi_dokumenty.sprawdz_walute_ksiegowa(zbuduj_dane("PROBA").waluta)
-    except BladFormularzaFakturyError as e:
+    except (BladFormularzaFakturyError, FakturyError) as e:
         conn.close()
         print(f"BŁĄD: {e}")
         return 1

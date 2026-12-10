@@ -399,6 +399,24 @@ def test_danina_zaokraglana_do_zlotych_w_gore_od_polowy(
     assert dane.danina_nalezna == danina
 
 
+def test_nadwyzka_dajaca_zero_po_zaokragleniu_nie_mowi_ze_prog_nieprzekroczony(conn: sqlite3.Connection):
+    """Podstawa 1 000 012 zł: nadwyżka 12 zł, 4% = 0,48 zł, w dół do 0 zł (art. 63 § 1 OP).
+    Wydruk i rozstrzygnięcie nie mogą twierdzić, że podstawa nie przekracza progu."""
+    rok = 2026
+    _rok_dzialalnosci(conn, rok, przychod="1000012.00")
+    _umowa_pit11(conn, rok, dochod="0.00", skladki="0.00")
+
+    dane = danina_solidarnosciowa.wylicz(conn, rok)
+    wydruk = " ".join(danina_solidarnosciowa.formatuj_wydruk(dane).split())
+
+    assert dane.nadwyzka == Decimal("12")
+    assert dane.danina_nalezna == Decimal("0")
+    assert "NIE PRZEKRACZA" not in wydruk
+    assert "PRZEKRACZA próg" in wydruk
+    assert "nie przekracza" not in danina_solidarnosciowa.rozstrzygniecie(dane)
+    assert "przekracza próg o 12 zł" in danina_solidarnosciowa.rozstrzygniecie(dane)
+
+
 # --- odmowy: PIT-11 przy zbiegu tytułów ------------------------------------
 
 
