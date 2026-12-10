@@ -21,6 +21,7 @@ from eliczydlo import __version__
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core.pliki import oznacz_plik_nieaktualny
 from eliczydlo.place import kartoteka as place_kartoteka
+from eliczydlo.place import zasilek_zus as place_zasilek_zus
 from eliczydlo.place import lista as place_lista
 from eliczydlo.podatki import deklaracja, rejestr_regul
 from eliczydlo.podatki import skladki_spoleczne as podatki_skladki_spoleczne
@@ -636,6 +637,33 @@ def _nieobecnosci_rsa(
     return tuple(sorted(wynik, key=lambda n: (n.nazwisko, n.imie, n.pesel, n.okres_od)))
 
 
+def _nieobecnosci_zus_rsa(conn: sqlite3.Connection, miesiac: str) -> tuple[kedu_platnika.NieobecnoscRsa, ...]:
+    """Zasiłki wypłacane przez ZUS za miesiąc należności `miesiac` (bez listy płac). Kod tytułu z umowy, ta
+    sama osoba co w RCA. Brak dni i kwoty: III.B p5 i p6 są opcjonalne (XSD)."""
+    wynik: list[kedu_platnika.NieobecnoscRsa] = []
+    for zasilek in place_zasilek_zus.dla_miesiaca(conn, miesiac):
+        umowa = place_kartoteka.pobierz_umowe(conn, zasilek.umowa_id)
+        if umowa is None or umowa.kod_tytulu is None:
+            raise NieprawidloweDaneError(
+                f"Zasiłek {zasilek.id} wskazuje umowę bez kodu tytułu: RSA nie ma czego zgłosić.",
+                kod="zus.dra_rca_brak_kodu",
+            )
+        wynik.append(
+            kedu_platnika.NieobecnoscRsa(
+                nazwisko=umowa.nazwisko,
+                imie=umowa.imie,
+                pesel=place_kartoteka.pesel_osoby(conn, umowa.ubezpieczony_id),
+                kod_tytulu=umowa.kod_tytulu,
+                kod_swiadczenia=zasilek.kod_swiadczenia,
+                okres_od=zasilek.okres_od,
+                okres_do=zasilek.okres_do,
+                liczba_dni=None,
+                kwota=None,
+            )
+        )
+    return tuple(wynik)
+
+
 def _dane_platnika(
     cfg: Konfiguracja, conn: sqlite3.Connection, okres: str, dzis: date
 ) -> kedu_platnika.DaneDraRca:
@@ -734,7 +762,7 @@ def _dane_platnika(
         producent=cfg.zus_producent_programu,
         symbol=SYMBOL_PROGRAMU,
         wersja=__version__,
-        nieobecnosci=_nieobecnosci_rsa(conn, zatwierdzone),
+        nieobecnosci=_nieobecnosci_rsa(conn, zatwierdzone) + _nieobecnosci_zus_rsa(conn, miesiac),
     )
 
 

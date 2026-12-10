@@ -9726,6 +9726,31 @@ def _polecenie_place_lista_nieobecnosc(args: argparse.Namespace) -> int:
     return 0
 
 
+def _polecenie_place_zasilek_zus(args: argparse.Namespace) -> int:
+    from eliczydlo.uslugi import place as uslugi_place
+
+    cfg, conn = _otworz_baze(args)
+    try:
+        nowy_id = uslugi_place.dodaj_nieobecnosc_zus_rsa(
+            cfg,
+            conn,
+            kontekst=_kontekst(cfg, "place zasilek-zus dodaj"),
+            umowa_id=args.umowa,
+            miesiac_naleznosci=args.miesiac,
+            kod_swiadczenia=args.kod,
+            okres_od_tekst=args.od,
+            okres_do_tekst=args.do,
+            zgloszonych_do_chorobowego_tekst=args.zgloszonych,
+        )
+    except NieprawidloweDaneError as e:
+        print(f"ODMOWA: {e}")
+        return 1
+    finally:
+        conn.close()
+    print(f"Dopisano zasiłek nr {nowy_id} za należności {args.miesiac}.")
+    return 0
+
+
 def _polecenie_place_lista_pozycja(args: argparse.Namespace) -> int:
     from eliczydlo.uslugi import place as uslugi_place
 
@@ -13807,6 +13832,22 @@ def _uruchom(argv: list[str] | None = None) -> int:
     place_wplata_parser.add_argument("--okres", required=True, metavar="RRRR-MM", help="DRA za miesiąc wypłat list")
     place_wplata_parser.add_argument("--data", required=True, metavar="RRRR-MM-DD", help="data wpłaty")
     place_wplata_parser.add_argument("--kwota", required=True, metavar="ZŁ", help="kwota wpłaty, np. 3815,67")
+    place_zasilek_parser = place_sub.add_parser(
+        "zasilek-zus", help="zasiłek chorobowy wypłacany przez ZUS (płatnik do 20 zgłoszonych) w ZUSRSA"
+    )
+    place_zasilek_sub = place_zasilek_parser.add_subparsers(dest="place_zasilek_polecenie", required=True)
+    place_zasilek_dodaj = place_zasilek_sub.add_parser("dodaj", help="wpisz zasiłek umowy za miesiąc pliku RSA")
+    place_zasilek_dodaj.add_argument("--umowa", type=int, required=True)
+    place_zasilek_dodaj.add_argument(
+        "--miesiac", required=True, metavar="RRRR-MM", help="miesiąc należności, jak w liście płac"
+    )
+    place_zasilek_dodaj.add_argument("--kod", required=True, metavar="313", help="kod świadczenia, obsługiwany 313")
+    place_zasilek_dodaj.add_argument("--od", required=True, metavar="RRRR-MM-DD")
+    place_zasilek_dodaj.add_argument("--do", required=True, metavar="RRRR-MM-DD")
+    place_zasilek_dodaj.add_argument(
+        "--zgloszonych", required=True, metavar="N",
+        help="osoby zgłoszone do chorobowego na 30 listopada poprzedniego roku (art. 61 ust. 2)",
+    )
     place_nkup_parser = place_sub.add_parser(
         "nkup", help="spółka: składki płatnika nieopłacone w terminie DRA jako nkup (CIT)"
     )
@@ -14815,6 +14856,8 @@ def _uruchom(argv: list[str] | None = None) -> int:
                 return _polecenie_place_stopa_lista(args)
         if args.place_polecenie == "wplata":
             return _polecenie_place_wplata(args)
+        if args.place_polecenie == "zasilek-zus":
+            return _polecenie_place_zasilek_zus(args)
         if args.place_polecenie == "nkup":
             return _polecenie_place_nkup(args)
         if args.place_polecenie == "lista":

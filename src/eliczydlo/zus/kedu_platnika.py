@@ -4,7 +4,7 @@ Zakres: płatnik z pracownikami i zleceniobiorcami oraz członkami zarządu
 z wynagrodzeniem (kody 01 10 xx, 04 11 xx, 22 50 xx). Jeden plik zawiera
 jedną deklarację ZUSDRA (sumy wszystkich osób) i jeden raport ZUSRCA z blokiem
 III na każdą parę osoba + kod tytułu. Gdy są nieobecności z wynagrodzeniem za czas
-choroby, plik niesie też jeden ZUSRSA z blokiem III na każdą nieobecność (kod 331).
+choroby, plik niesie też jeden ZUSRSA z blokiem III na każdą nieobecność (kod 331), a zasiłki wypłacane przez ZUS (kod 313) bez dni i kwoty.
 Płatnikiem jest spółka (nazwa skrócona w II.p6) albo JDG z pracownikami (osoba fizyczna w II.p3, p7–p9); właściciel
 JDG jest wtedy jednym z bloków III z kodem swojego okresu ubezpieczenia.
 Moduł niczego nie liczy poza sumami kontrolnymi formularza; składki
@@ -140,8 +140,10 @@ class NieobecnoscRsa:
     kod_swiadczenia: str
     okres_od: date
     okres_do: date
-    liczba_dni: int
-    kwota: Decimal
+    #: III.B p5, dni zasiłkowe. None dla zasiłku wypłacanego przez ZUS (XSD: minOccurs=0).
+    liczba_dni: int | None
+    #: III.B p6, wynagrodzenie za te dni. None dla zasiłku wypłacanego przez ZUS.
+    kwota: Decimal | None
 
 
 @dataclass(frozen=True)
@@ -424,8 +426,10 @@ def buduj_xml(dane: DaneDraRca, *, katalog_xsd: Path) -> bytes:
             el(okres_b, "p2", nieobecnosc.kod_swiadczenia)
             el(okres_b, "p3", nieobecnosc.okres_od.isoformat())
             el(okres_b, "p4", nieobecnosc.okres_do.isoformat())
-            el(okres_b, "p5", str(nieobecnosc.liczba_dni))
-            el(okres_b, "p6", _kwota(f"RSA III.B p6 (blok {nr})", nieobecnosc.kwota))
+            if nieobecnosc.liczba_dni is not None:
+                el(okres_b, "p5", str(nieobecnosc.liczba_dni))
+            if nieobecnosc.kwota is not None:
+                el(okres_b, "p6", _kwota(f"RSA III.B p6 (blok {nr})", nieobecnosc.kwota))
         el(el(rsa, "XI"), "p1", dane.data_wypelnienia.isoformat())
 
     _kontrola_sum(root)

@@ -95,14 +95,14 @@ def test_odmowa_zerowej_podstawy():
 
 def test_prog_art_61_przy_dwudziestu_ubezpieczonych_zasilek_wyplaca_zus():
     # art. 61 ust. 1 pkt 1: płatnik wypłaca przy powyżej 20; przy 20 już nie.
-    with pytest.raises(NieprawidloweDaneError, match="Zasiłek wypłaca ZUS"):
-        z.sprawdz_prog_platnika(20)
+    assert z.platnik_wyplaca_zasilki(20) is False
+    assert z.platnik_wyplaca_zasilki(1) is False
 
 
 def test_prog_art_61_przy_dwudziestu_jeden_platnik_wyplaca():
-    assert z.sprawdz_prog_platnika(21) is None
+    assert z.platnik_wyplaca_zasilki(21) is True
 
 
 def test_prog_art_61_ust_2_gdy_brak_zgloszen_na_30_listopada():
     with pytest.raises(NieprawidloweDaneError, match="art. 61 ust. 2"):
-        z.sprawdz_prog_platnika(0)
+        z.platnik_wyplaca_zasilki(0)
