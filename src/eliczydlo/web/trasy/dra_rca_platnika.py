@@ -95,6 +95,7 @@ def stan_panelu(kon: KontekstEkranu, miesiac: str) -> dict[str, Any]:
         ],
         "zasilek_miesiac": polecenia.miesiac_naleznosci_dla_dra(miesiac),
         "kod_zasilku": polecenia.KOD_ZASILKU_ZUS,
+        "przypadki_art_31": polecenia.OPISY_PRZYPADKOW_ART_31,
     }
 
 
@@ -280,6 +281,16 @@ async def zaplac_skladki_platnika_strona(
     return await run_in_threadpool(zapisz)
 
 
+def _tak_nie_albo_brak(tekst: str) -> bool | None:
+    """Pole tak/nie z formularza: pusty napis to brak odpowiedzi, inny napis to 400, nie zgadywanie."""
+    wartosc = tekst.strip()
+    if wartosc == "":
+        return None
+    if wartosc not in ("tak", "nie"):
+        raise HTTPException(status_code=400, detail="Odpowiedz tak albo nie.")
+    return wartosc == "tak"
+
+
 def _id_umowy(tekst: str) -> int:
     if not tekst.strip().isdigit():
         raise HTTPException(status_code=400, detail="Wybierz pracownika z listy.")
@@ -299,14 +310,18 @@ def zasilek_zus_platnika(
     rodzaj_opieki: str = Form(""),
     inni_czlonkowie: str = Form(""),
     wariant_wniosku: str = Form(""),
+    dziecko_do_2_lat: str = Form(""),
+    wniosek_30a_data: str = Form(""),
+    przypadek_art_31: str = Form(""),
 ) -> Response:
     """Zasiłek ZUS za miesiąc należności do ZUSRSA: ta sama usługa co `place zasilek-zus dodaj`
-    i okno. Kod domyślnie 313; pola 312 i wariant 311/319 idą z formularza. Napisy idą prosto do
-    usługi; odmowa wraca jako komunikat."""
+    i okno. Kod domyślnie 313; pola 312, wariant 311/319 i przypadek art. 31 idą z formularza. Napisy idą
+    prosto do usługi; odmowa wraca jako komunikat."""
     okres_formularza(okres)
     id_umowy = _id_umowy(umowa_id)
     operacje.sprawdz_token(token_operacji)
     kod = kod_swiadczenia.strip() or polecenia.KOD_ZASILKU_ZUS
+    dziecko = _tak_nie_albo_brak(dziecko_do_2_lat)
     with otworz(request, EKRAN) as kon:
 
         def wykonaj() -> dict[str, str]:
@@ -321,6 +336,9 @@ def zasilek_zus_platnika(
                 rodzaj_opieki=rodzaj_opieki.strip() or None,
                 inni_czlonkowie_moga_opiekowac=None if not inni_czlonkowie.strip() else inni_czlonkowie.strip() == "tak",
                 wariant_wniosku=wariant_wniosku.strip() or None,
+                dziecko_do_2_lat=dziecko,
+                wniosek_30a_data_tekst=wniosek_30a_data.strip() or None,
+                przypadek_art_31=przypadek_art_31.strip() or None,
                 kontekst=kon.kontekst(f"strona: zasiłek ZUS {kod} za {miesiac_naleznosci.strip()}"),
             )
             return {"tekst": f"Dopisano zasiłek ZUS nr {id_zasilku} za należności {miesiac_naleznosci.strip()}."}

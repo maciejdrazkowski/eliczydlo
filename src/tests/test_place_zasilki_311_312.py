@@ -218,6 +218,189 @@ def test_pola_312_nie_przechodza_przy_innym_kodzie(tmp_path, conn, kontekst):
     assert _liczba_zasilkow(conn) == 0
 
 
+def test_312_chore_dziecko_do_2_lat_przy_innych_czlonkach_przechodzi_wyjatek_z_art_34(tmp_path, conn, kontekst):
+    # Art. 34 zdanie drugie ustawy zasiłkowej (Dz.U. 2026 poz. 854): „Nie dotyczy to jednak opieki sprawowanej
+    # nad chorym dzieckiem w wieku do 2 lat.” Jan jest sam w 2026-01 (1 ≤ 20), więc ZUS wypłaca. Wiersz niesie
+    # rodzaj opieki (pkt 2) i pole wieku dziecka, mimo że inni członkowie mogą się opiekować.
+    cfg = _cfg(tmp_path)
+    jan = _opiekun(cfg, conn, kontekst)
+    uslugi_place.dodaj_nieobecnosc_zus_rsa(
+        cfg,
+        conn,
+        kontekst=kontekst,
+        **_zasilek(
+            jan,
+            kod_swiadczenia="312",
+            rodzaj_opieki="chore_dziecko_do_14",
+            inni_czlonkowie_moga_opiekowac=True,
+            dziecko_do_2_lat=True,
+        ),
+    )
+    assert conn.execute(
+        "SELECT kod_swiadczenia, rodzaj_opieki, dziecko_do_2_lat, wniosek_30a_data FROM nieobecnosc_zus_rsa"
+    ).fetchone() == ("312", "chore_dziecko_do_14", 1, None)
+    assert _dziennik_zasilku(conn)["dziecko_do_2_lat"] is True
+
+
+@pytest.mark.parametrize(
+    "rodzaj, inni, dziecko, komunikat",
+    [
+        # Chore dziecko bez odpowiedzi o wieku: program nie zgaduje, czy wyjątek się stosuje.
+        ("chore_dziecko_do_14", True, None, "wymaga pola"),
+        # Dziecko ma ukończone 2 lata: wyjątek z art. 34 zdanie drugie nie zachodzi.
+        ("chore_dziecko_do_14", True, False, "Art. 34"),
+        # Zdanie drugie dotyczy tylko chorego dziecka; pkt 1 (zamknięcie placówki) go nie ma.
+        ("dziecko_do_8", True, True, "Art. 34"),
+        # Pkt 2a-2b nie są rozdzielone w programie, a pkt 2b nie mówi o chorobie: bez wyjątku.
+        ("dziecko_niepelnosprawne", True, True, "Art. 34"),
+        # Pole wieku przy braku innych członków nie dotyczy i nie przechodzi.
+        ("chore_dziecko_do_14", False, True, "tylko opieki nad chorym dzieckiem"),
+    ],
+)
+def test_312_pole_wieku_dziecka_odmawia_bez_wiersza_poza_wyjatkiem(
+    tmp_path, conn, kontekst, rodzaj, inni, dziecko, komunikat
+):
+    cfg = _cfg(tmp_path)
+    jan = _opiekun(cfg, conn, kontekst)
+    with pytest.raises(NieprawidloweDaneError, match=komunikat):
+        uslugi_place.dodaj_nieobecnosc_zus_rsa(
+            cfg,
+            conn,
+            kontekst=kontekst,
+            **_zasilek(
+                jan,
+                kod_swiadczenia="312",
+                rodzaj_opieki=rodzaj,
+                inni_czlonkowie_moga_opiekowac=inni,
+                dziecko_do_2_lat=dziecko,
+            ),
+        )
+    assert _liczba_zasilkow(conn) == 0
+
+
+def test_311_art_30a_bez_daty_wniosku_odmawia_bez_wiersza(tmp_path, conn, kontekst):
+    # Art. 30a ust. 1: wniosek składa się niepóźniej niż 21 dni po porodzie. Program nie zna daty porodu,
+    # więc bez oświadczenia (daty złożenia) wariant 81,5 % (art. 31 ust. 3) nie wchodzi.
+    cfg = _cfg(tmp_path)
+    jan = _opiekun(cfg, conn, kontekst)
+    with pytest.raises(NieprawidloweDaneError, match="wniosek z art. 30a złożony w terminie"):
+        uslugi_place.dodaj_nieobecnosc_zus_rsa(
+            cfg, conn, kontekst=kontekst, **_zasilek(jan, kod_swiadczenia="311", wariant_wniosku="art_30a")
+        )
+    assert _liczba_zasilkow(conn) == 0
+
+
+def test_311_art_30a_z_data_wniosku_zapisuje_date(tmp_path, conn, kontekst):
+    # Wniosek złożony 30.10.2026, przed urlopem od 2.11.2026. Jan jest sam (ZUS wypłaca), więc kwota nie idzie
+    # do ZUSRSA, a data wniosku i wariant zostają w wierszu i w dzienniku.
+    cfg = _cfg(tmp_path)
+    jan = _opiekun(cfg, conn, kontekst)
+    uslugi_place.dodaj_nieobecnosc_zus_rsa(
+        cfg,
+        conn,
+        kontekst=kontekst,
+        **_zasilek(
+            jan,
+            kod_swiadczenia="311",
+            wariant_wniosku="art_30a",
+            wniosek_30a_data_tekst="2026-10-30",
+        ),
+    )
+    assert conn.execute(
+        "SELECT wariant_wniosku, wniosek_30a_data FROM nieobecnosc_zus_rsa"
+    ).fetchone() == ("art_30a", "2026-10-30")
+    assert _dziennik_zasilku(conn)["wniosek_30a_data"] == "2026-10-30"
+
+
+def test_data_wniosku_30a_odmawia_przy_standardzie_i_przy_312(tmp_path, conn, kontekst):
+    cfg = _cfg(tmp_path)
+    jan = _opiekun(cfg, conn, kontekst)
+    with pytest.raises(NieprawidloweDaneError, match="dotyczy tylko wariantu art_30a"):
+        uslugi_place.dodaj_nieobecnosc_zus_rsa(
+            cfg,
+            conn,
+            kontekst=kontekst,
+            **_zasilek(
+                jan, kod_swiadczenia="311", wariant_wniosku="standard", wniosek_30a_data_tekst="2026-10-30"
+            ),
+        )
+    with pytest.raises(NieprawidloweDaneError, match="dotyczy tylko wariantu art_30a"):
+        uslugi_place.dodaj_nieobecnosc_zus_rsa(
+            cfg,
+            conn,
+            kontekst=kontekst,
+            **_zasilek(
+                jan,
+                kod_swiadczenia="312",
+                rodzaj_opieki="dziecko_do_8",
+                inni_czlonkowie_moga_opiekowac=False,
+                wniosek_30a_data_tekst="2026-10-30",
+            ),
+        )
+    assert _liczba_zasilkow(conn) == 0
+
+
+@pytest.mark.parametrize(
+    "przypadek, fragment",
+    [
+        ("3a", "ust. 3a-3c"),
+        ("3f", "ust. 3f:"),
+        ("3g", "ust. 3g:"),
+        ("3h", "ust. 3h:"),
+        ("4", "ust. 4:"),
+        ("4a", "ust. 4a:"),
+    ],
+)
+def test_przypadek_art_31_odmawia_z_nazwanym_przepisem_bez_wiersza(
+    tmp_path, conn, kontekst, przypadek, fragment
+):
+    # Przypadki, których program nie liczy: odmowa przed kwotą, z przepisem z ustawy zasiłkowej.
+    cfg = _cfg(tmp_path)
+    jan = _opiekun(cfg, conn, kontekst)
+    with pytest.raises(NieprawidloweDaneError, match=fragment):
+        uslugi_place.dodaj_nieobecnosc_zus_rsa(
+            cfg,
+            conn,
+            kontekst=kontekst,
+            **_zasilek(jan, kod_swiadczenia="311", wariant_wniosku="standard", przypadek_art_31=przypadek),
+        )
+    assert _liczba_zasilkow(conn) == 0
+
+
+def test_kod_329_odmawia_z_art_31_ust_3a_3c_bez_wiersza(tmp_path, conn, kontekst):
+    # Kod 329 (dopłata do świadczenia rodzicielskiego) jest poza zakresem programu i odmawia z przepisem.
+    cfg = _cfg(tmp_path)
+    jan = _opiekun(cfg, conn, kontekst)
+    with pytest.raises(NieprawidloweDaneError, match="art. 31 ust. 3a-3c"):
+        uslugi_place.dodaj_nieobecnosc_zus_rsa(cfg, conn, kontekst=kontekst, **_zasilek(jan, kod_swiadczenia="329"))
+    assert _liczba_zasilkow(conn) == 0
+
+
+def test_przypadek_art_31_nie_przechodzi_przy_chorobowym(tmp_path, conn, kontekst):
+    cfg = _cfg(tmp_path)
+    jan = _opiekun(cfg, conn, kontekst)
+    with pytest.raises(NieprawidloweDaneError, match="dotyczą tylko zasiłku macierzyńskiego"):
+        uslugi_place.dodaj_nieobecnosc_zus_rsa(
+            cfg, conn, kontekst=kontekst, **_zasilek(jan, przypadek_art_31="3f")
+        )
+    assert _liczba_zasilkow(conn) == 0
+
+
+def test_check_migracji_0100_odrzuca_zla_flage_i_date_wniosku(tmp_path, conn, kontekst):
+    cfg = _cfg(tmp_path)
+    jan = _opiekun(cfg, conn, kontekst)
+    uslugi_place.dodaj_nieobecnosc_zus_rsa(
+        cfg,
+        conn,
+        kontekst=kontekst,
+        **_zasilek(jan, kod_swiadczenia="312", rodzaj_opieki="dziecko_do_8", inni_czlonkowie_moga_opiekowac=False),
+    )
+    with pytest.raises(sqlite3.IntegrityError):
+        conn.execute("UPDATE nieobecnosc_zus_rsa SET dziecko_do_2_lat = 2")
+    with pytest.raises(sqlite3.IntegrityError):
+        conn.execute("UPDATE nieobecnosc_zus_rsa SET wniosek_30a_data = '2026-13-01'")
+
+
 def test_311_bez_wariantu_odmawia_bez_wiersza(tmp_path, conn, kontekst):
     cfg = _cfg(tmp_path)
     jan = _opiekun(cfg, conn, kontekst)

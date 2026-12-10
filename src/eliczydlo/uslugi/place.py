@@ -1238,6 +1238,10 @@ OPISY_RODZAJOW_OPIEKI: tuple[tuple[str, str], ...] = (
 )
 
 
+#: Przypadki art. 31, których program nie liczy, z opisami dla okna i formularza.
+OPISY_PRZYPADKOW_ART_31: tuple[tuple[str, str], ...] = tuple(place_zasilki.PRZYPADKI_ART_31.items())
+
+
 def _liczba_do_art_61_ust_2(conn: sqlite3.Connection, rok: int) -> tuple[int, str]:
     """Liczba ubezpieczonych zgłoszonych do chorobowego dla zasiłków roku `rok` i jej podstawa.
 
@@ -1331,6 +1335,9 @@ def dodaj_nieobecnosc_zus_rsa(
     rodzaj_opieki: str | None = None,
     inni_czlonkowie_moga_opiekowac: bool | None = None,
     wariant_wniosku: str | None = None,
+    dziecko_do_2_lat: bool | None = None,
+    wniosek_30a_data_tekst: str | None = None,
+    przypadek_art_31: str | None = None,
 ) -> int:
     """Zgłasza w ZUSRSA zasiłek ZUS: chorobowy 313, wypadkowy 314, macierzyński 311, 319, 327, opiekuńczy 312.
 
@@ -1345,7 +1352,9 @@ def dodaj_nieobecnosc_zus_rsa(
     miesiąc spoza RRRR-MM, okres poza miesiącem albo umową, nakładanie na wpisany zasiłek tej
     umowy, brak zgłoszeń do chorobowego, podstawa bez 12 miesięcy wynagrodzenia z list. Przy zasiłku 313 wypłacanym przez płatnika decyzja o
     wynagrodzeniu (DRA V.02) bierze się z `pobiera_wynagrodzenie` albo z configu; brak klucza, a też
-    zasiłki z inną decyzją za ten sam miesiąc, to odmowa.
+    zasiłki z inną decyzją za ten sam miesiąc, to odmowa. Art. 34 zdanie drugie (`dziecko_do_2_lat`), wniosek
+    z art. 30a (`wniosek_30a_data_tekst`) i przypadki art. 31 (`przypadek_art_31`, kod 329) odmawiają z nazwanym
+    przepisem, zanim powstanie kwota.
     """
     umowa = kartoteka.pobierz_umowe(conn, umowa_id)
     if umowa is None:
@@ -1356,12 +1365,19 @@ def dodaj_nieobecnosc_zus_rsa(
             "zarządu nie mają tej ścieżki.",
             kod="place.nieobecnosci",
         )
+    if kod_swiadczenia in place_zasilki.KODY_POZA_ZAKRESEM:
+        raise NieprawidloweDaneError(
+            f"Kod świadczenia „{kod_swiadczenia}” nie jest obsługiwany w zasiłku ZUS: "
+            f"{place_zasilki.KODY_POZA_ZAKRESEM[kod_swiadczenia]}. Zasiłek nie zostaje zapisany.",
+            kod="place.nieobecnosci",
+        )
     if kod_swiadczenia not in KODY_ZASILKU_ZUS:
         raise NieprawidloweDaneError(
             f"Kod świadczenia „{kod_swiadczenia}” nie jest obsługiwany w zasiłku ZUS. "
             f"Obsługiwane: {', '.join(KODY_ZASILKU_ZUS)}.",
             kod="place.nieobecnosci",
         )
+    _sprawdz_przypadek_art_31(kod_swiadczenia, przypadek_art_31)
     pierwszy, ostatni = kartoteka.granice_miesiaca(miesiac_naleznosci)
     okres_od = _data(okres_od_tekst, "Początek zasiłku")
     okres_do = _data(okres_do_tekst, "Koniec zasiłku")
@@ -1379,10 +1395,11 @@ def dodaj_nieobecnosc_zus_rsa(
         raise NieprawidloweDaneError(
             f"Zasiłek wychodzi poza okres umowy nr {umowa.id}.", kod="place.okres"
         )
-    _sprawdz_pola_kodu(kod_swiadczenia, rodzaj_opieki, inni_czlonkowie_moga_opiekowac)
+    _sprawdz_pola_kodu(kod_swiadczenia, rodzaj_opieki, inni_czlonkowie_moga_opiekowac, dziecko_do_2_lat)
     # Stopa i wariant sprawdzają się przed każdym zapisem: brak wariantu przy 311 i 319 to odmowa także
     # wtedy, gdy ZUS wypłaca zasiłek i kwoty nie liczymy.
     stopa = place_zasilki.stopa_zasilku(kod_swiadczenia, wariant_wniosku)
+    wniosek_30a = _sprawdz_wniosek_30a(wariant_wniosku, wniosek_30a_data_tekst)
     if kod_swiadczenia == "312" and rodzaj_opieki is not None:
         _sprawdz_limit_opieki(conn, umowa_id, rodzaj_opieki, okres_od, okres_do)
     zgloszonych, podstawa_liczby = _liczba_do_art_61_ust_2(conn, pierwszy.year)
@@ -1433,6 +1450,8 @@ def dodaj_nieobecnosc_zus_rsa(
             pobiera_wynagrodzenie=wynagrodzenie_od_zasilku,
             rodzaj_opieki=rodzaj_opieki,
             wariant_wniosku=wariant_wniosku,
+            dziecko_do_2_lat=dziecko_do_2_lat,
+            wniosek_30a_data=wniosek_30a,
         )
         dziennik.zapisz(
             conn,
@@ -1453,6 +1472,8 @@ def dodaj_nieobecnosc_zus_rsa(
                 "pobiera_wynagrodzenie": wynagrodzenie_od_zasilku,
                 "rodzaj_opieki": rodzaj_opieki,
                 "wariant_wniosku": wariant_wniosku,
+                "dziecko_do_2_lat": dziecko_do_2_lat,
+                "wniosek_30a_data": None if wniosek_30a is None else wniosek_30a.isoformat(),
             },
         )
     return id_nowy
@@ -1462,8 +1483,14 @@ def _sprawdz_pola_kodu(
     kod_swiadczenia: str,
     rodzaj_opieki: str | None,
     inni_czlonkowie_moga_opiekowac: bool | None,
+    dziecko_do_2_lat: bool | None,
 ) -> None:
     """Pola tylko zasiłku opiekuńczego (312): rodzaj z art. 32 ust. 1 i odmowa z art. 34.
+
+    Art. 34 zdanie drugie: wyjątek dotyczy wyłącznie opieki nad chorym dzieckiem w wieku do 2 lat. Dlatego
+    przy innych członkach gospodarstwa pytamy o wiek dziecka tylko przy rodzaju `chore_dziecko_do_14` (pkt 2),
+    a dla pozostałych rodzajów odmawiamy wprost. Pkt 2a-2b (`dziecko_niepelnosprawne`) nie są rozdzielone
+    w programie, a pkt 2b nie mówi o chorobie, więc tu wyjątku nie ma.
 
     Program nie zgaduje, czyja to opieka, więc rodzaj i oświadczenie o innych członkach muszą być podane.
     Przy innym kodzie te pola są puste.
@@ -1482,19 +1509,85 @@ def _sprawdz_pola_kodu(
                 "inni członkowie rodziny mogący zapewnić opiekę (art. 34).",
                 kod="place.nieobecnosci",
             )
-        if inni_czlonkowie_moga_opiekowac:
+        if inni_czlonkowie_moga_opiekowac is False:
+            if dziecko_do_2_lat is not None:
+                raise NieprawidloweDaneError(
+                    "Pole „dziecko do 2 lat” dotyczy tylko opieki nad chorym dzieckiem, gdy poza ubezpieczonym "
+                    "są inni członkowie rodziny (art. 34).",
+                    kod="place.nieobecnosci",
+                )
+            return
+        if rodzaj_opieki != "chore_dziecko_do_14":
             raise NieprawidloweDaneError(
                 "Art. 34 ustawy zasiłkowej: zasiłek opiekuńczy nie przysługuje, gdy inny członek rodziny "
-                "we wspólnym gospodarstwie może zapewnić opiekę. Wyjątek dla chorego dziecka do 2 lat "
-                "program nie rozpoznaje, więc odmawia.",
+                "we wspólnym gospodarstwie może zapewnić opiekę. Wyjątek dotyczy tylko chorego dziecka w wieku "
+                "do 2 lat, a przy tym rodzaju opieki program go nie rozpoznaje.",
+                kod="place.nieobecnosci",
+            )
+        if dziecko_do_2_lat is None:
+            raise NieprawidloweDaneError(
+                "Opieka nad chorym dzieckiem, gdy inni członkowie gospodarstwa mogą się nim zajać, wymaga pola "
+                "„dziecko do 2 lat” (art. 34 zdanie drugie): tak albo nie.",
+                kod="place.nieobecnosci",
+            )
+        if not dziecko_do_2_lat:
+            raise NieprawidloweDaneError(
+                "Art. 34 ustawy zasiłkowej: wyjątek dla chorego dziecka dotyczy tylko dziecka w wieku do 2 lat, "
+                "a to dziecko ma ukończone 2 lata. Zasiłek opiekuńczy nie przysługuje, bo inny członek rodziny "
+                "może zapewnić opiekę.",
                 kod="place.nieobecnosci",
             )
         return
-    if rodzaj_opieki is not None or inni_czlonkowie_moga_opiekowac is not None:
+    if rodzaj_opieki is not None or inni_czlonkowie_moga_opiekowac is not None or dziecko_do_2_lat is not None:
         raise NieprawidloweDaneError(
             f"Rodzaj opieki i art. 34 dotyczą tylko zasiłku opiekuńczego (312), a kod {kod_swiadczenia} ich nie ma.",
             kod="place.nieobecnosci",
         )
+
+
+def _sprawdz_przypadek_art_31(kod_swiadczenia: str, przypadek: str | None) -> None:
+    """Art. 31 ust. 3a-3c, 3f-3h, 4 i 4a: przypadek, którego program nie liczy. Zgłoszenie to zawsze odmowa
+    z nazwanym przepisem, zanim powstanie kwota, więc bez wiersza: zasiłek liczony bez tego przepisu byłby błędny."""
+    if przypadek is None:
+        return
+    opis = place_zasilki.PRZYPADKI_ART_31.get(przypadek)
+    if opis is None:
+        raise NieprawidloweDaneError(
+            f"Przypadek art. 31 „{przypadek}” nie jest znany. Dopuszczalne: "
+            + ", ".join(place_zasilki.PRZYPADKI_ART_31)
+            + ".",
+            kod="place.nieobecnosci",
+        )
+    if kod_swiadczenia not in ("311", "319", "327"):
+        raise NieprawidloweDaneError(
+            f"Przypadki art. 31 dotyczą tylko zasiłku macierzyńskiego (311, 319, 327), a kod {kod_swiadczenia} ich nie ma.",
+            kod="place.nieobecnosci",
+        )
+    raise NieprawidloweDaneError(
+        f"Program nie liczy tego przypadku: {opis}. Zasiłek nie zostaje zapisany; tę część rozliczenia trzeba policzyć poza programem.",
+        kod="place.nieobecnosci",
+    )
+
+
+def _sprawdz_wniosek_30a(wariant: str | None, data_tekst: str | None) -> date | None:
+    """Art. 30a ust. 1 i art. 31 ust. 3: wariant 81,5 % wymaga wniosku złożonego w terminie (niepóźny niż 21 dni po
+    porodzie). Program nie zna daty porodu, więc wołający podaje datę złożenia wniosku jako oświadczenie. Bez niej
+    odmowa; data przy innym wariancie to też odmowa."""
+    if wariant != "art_30a":
+        if data_tekst is not None and data_tekst.strip():
+            raise NieprawidloweDaneError(
+                "Data wniosku z art. 30a dotyczy tylko wariantu art_30a (81,5 %).",
+                kod="place.nieobecnosci",
+            )
+        return None
+    if data_tekst is None or not data_tekst.strip():
+        raise NieprawidloweDaneError(
+            "Wariant 81,5 % (art. 31 ust. 3) wymaga oświadczenia „wniosek z art. 30a złożony w terminie”: "
+            "podaj datę złożenia wniosku (niepóźniej niż 21 dni po porodzie, art. 30a ust. 1). "
+            "Bez oświadczenia program nie wie, czy wniosek złożono, i odmawia.",
+            kod="place.nieobecnosci",
+        )
+    return _data(data_tekst, "Data złożenia wniosku z art. 30a")
 
 
 def _sprawdz_limit_opieki(

@@ -60,7 +60,7 @@
   {% endif %}
   <div id="wynik-nieobecnosci-platnika" aria-live="polite"></div>
   <h4>Zasiłek ZUS za miesiąc należności</h4>
-  <p class="przytlumiony">Zasiłek wpisuje się do ZUSRSA płatnika kodem i okresem. Pracownik, którego cały czas aktywny w miesiącu jest takim zasiłkiem, nie ma pozycji na liście płac i nie wchodzi do sum DRA. Macierzyński, opiekuńczy i chorobowy wymagają pól, które program nie zgaduje: wariant wniosku, rodzaj opieki i oświadczenie z art. 34.</p>
+  <p class="przytlumiony">Zasiłek wpisuje się do ZUSRSA płatnika kodem i okresem. Pracownik, którego cały czas aktywny w miesiącu jest takim zasiłkiem, nie ma pozycji na liście płac i nie wchodzi do sum DRA. Macierzyński, opiekuńczy i chorobowy wymagają pól, które program nie zgaduje: wariant wniosku, data wniosku z art. 30a, rodzaj opieki, oświadczenie z art. 34 i wiek dziecka.</p>
   {% if dra_rca.zasilek_umowy %}
   <form method="post" action="/dra-rca-platnika/zasilek" hx-post="/dra-rca-platnika/zasilek" hx-target="#wynik-zasilku-platnika">
     <input type="hidden" name="csrf" value="{{ csrf }}">
@@ -122,6 +122,27 @@
           <option value="">nie dotyczy</option>
           <option value="nie">nie</option>
           <option value="tak">tak</option>
+        </select>
+      </div>
+      <div class="pole">
+        <label for="zasilek-dziecko-platnika">Dziecko do 2 lat (312 przy innych członkach, art. 34; tylko chore dziecko do 14 lat)</label>
+        <select id="zasilek-dziecko-platnika" name="dziecko_do_2_lat">
+          <option value="">nie dotyczy</option>
+          <option value="nie">nie</option>
+          <option value="tak">tak</option>
+        </select>
+      </div>
+      <div class="pole">
+        <label for="zasilek-wniosek-30a-platnika">Wniosek z art. 30a złożony w terminie: data złożenia (wariant 81,5 %)</label>
+        <input type="date" id="zasilek-wniosek-30a-platnika" name="wniosek_30a_data">
+      </div>
+      <div class="pole">
+        <label for="zasilek-przypadek-platnika">Przypadek art. 31 (311, 319, 327; program go nie liczy)</label>
+        <select id="zasilek-przypadek-platnika" name="przypadek_art_31">
+          <option value="">nie dotyczy</option>
+          {% for kod, opis in dra_rca.przypadki_art_31 %}
+          <option value="{{ kod }}">{{ opis }}</option>
+          {% endfor %}
         </select>
       </div>
     </div>

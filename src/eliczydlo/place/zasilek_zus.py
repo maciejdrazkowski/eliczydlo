@@ -17,7 +17,7 @@ from decimal import Decimal
 
 _KOLUMNY = (
     "id, umowa_placowa_id, miesiac_naleznosci, kod_swiadczenia, okres_od, okres_do, liczba_dni, kwota, "
-    "pobiera_wynagrodzenie, rodzaj_opieki, wariant_wniosku"
+    "pobiera_wynagrodzenie, rodzaj_opieki, wariant_wniosku, dziecko_do_2_lat, wniosek_30a_data"
 )
 
 
@@ -38,6 +38,10 @@ class ZasilekZus:
     rodzaj_opieki: str | None
     #: Wariant wysokości (311 i 319, art. 31 ust. 1-3); None dla pozostałych kodów.
     wariant_wniosku: str | None
+    #: Wyjątek z art. 34 (312): True, gdy chore dziecko ma do 2 lat; None, gdy pole nie dotyczy.
+    dziecko_do_2_lat: bool | None
+    #: Data złożenia wniosku z art. 30a (wariant `art_30a`); None dla pozostałych wariantów.
+    wniosek_30a_data: date | None
 
 
 def _z_wiersza(w: tuple) -> ZasilekZus:
@@ -53,6 +57,8 @@ def _z_wiersza(w: tuple) -> ZasilekZus:
         pobiera_wynagrodzenie=bool(w[8]),
         rodzaj_opieki=w[9],
         wariant_wniosku=w[10],
+        dziecko_do_2_lat=None if w[11] is None else bool(w[11]),
+        wniosek_30a_data=None if w[12] is None else date.fromisoformat(w[12]),
     )
 
 
@@ -69,12 +75,14 @@ def wstaw(
     pobiera_wynagrodzenie: bool,
     rodzaj_opieki: str | None,
     wariant_wniosku: str | None,
+    dziecko_do_2_lat: bool | None,
+    wniosek_30a_data: date | None,
 ) -> int:
     kursor = conn.execute(
         "INSERT INTO nieobecnosc_zus_rsa "
         "(umowa_placowa_id, miesiac_naleznosci, kod_swiadczenia, okres_od, okres_do, liczba_dni, kwota, "
-        "pobiera_wynagrodzenie, rodzaj_opieki, wariant_wniosku) "
-        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        "pobiera_wynagrodzenie, rodzaj_opieki, wariant_wniosku, dziecko_do_2_lat, wniosek_30a_data) "
+        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
         (
             umowa_id,
             miesiac_naleznosci,
@@ -86,6 +94,8 @@ def wstaw(
             int(pobiera_wynagrodzenie),
             rodzaj_opieki,
             wariant_wniosku,
+            None if dziecko_do_2_lat is None else int(dziecko_do_2_lat),
+            None if wniosek_30a_data is None else wniosek_30a_data.isoformat(),
         ),
     )
     return int(kursor.lastrowid or 0)

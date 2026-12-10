@@ -37,12 +37,13 @@ urlopów z Kodeksu pracy.
 
 Nieobsługiwane w tym module, więc odmowa z nazwanym powodem: podstawa z art. 37 i 38 ust. 2-3
 (niepełne miesiące, miesiące bez wynagrodzenia) oraz podstawa z art. 36 ust. 2 (niezdolność przed
-pełnymi 12 miesiącami). Poza zakresem, bez odmowy w kodzie, bo program ich nie wpisuje: podwyższenie
-do świadczenia rodzicielskiego (art. 31 ust. 3a-3c, kod 329; przy pełnym wymiarze art. 45 ust. 1
-zasiłek macierzyński zawsze przekracza 1000 zł), 70 % za część urlopu rodzicielskiego zastrzeżoną
-dla drugiego rodzica i za nieużyty urlop w pierwszym roku (art. 31 ust. 3f-3g), jednorazowe wyrównanie
-do 100 % (art. 31 ust. 4) i zmniejszenie przy łączeniu urlopu z pracą (art. 31 ust. 4a). Wariant
-`art_30a` wpisuje wołający; program nie wie, czy wniosek złożono.
+pełnymi 12 miesiącami). Przypadków, których program nie liczy, usługa nie wpisuje: odmawia z nazwanym przepisem, zanim
+powstanie kwota (`PRZYPADKI_ART_31`, kod 329 w `KODY_POZA_ZAKRESEM`). Dotyczy to podwyższenia do
+świadczenia rodzicielskiego (art. 31 ust. 3a-3c), 70 % za część urlopu rodzicielskiego zastrzeżoną dla
+drugiego rodzica i za nieużyty urlop w pierwszym roku (art. 31 ust. 3f-3g), zasiłku ojca przy matce
+nieobjętej ubezpieczeniem (ust. 3h), jednorazowego wyrównania do 100 % (ust. 4) i zmniejszenia przy
+łączeniu urlopu z pracą (ust. 4a). Wariant `art_30a` wymaga daty złożenia wniosku, czyli oświadczenia
+wołającego (art. 30a ust. 1); program nie wie sam, czy wniosek złożono.
 """
 
 from __future__ import annotations
@@ -84,6 +85,19 @@ STOPA_OPIEKUNCZEGO = Decimal("0.80")
 KODY_Z_UBEZPIECZENIA_CHOROBOWEGO = ("311", "312", "313", "319", "327")
 #: Warianty wysokości zasiłku macierzyńskiego: `standard` (art. 31 ust. 1 i 2) albo `art_30a` (ust. 3).
 WARIANTY_MACIERZYNSKIE = ("standard", "art_30a")
+#: Przypadki art. 31, których program nie liczy (311, 319, 327). Zgłoszony przypadek to odmowa.
+PRZYPADKI_ART_31: dict[str, str] = {
+    "3a": "art. 31 ust. 3a-3c: podwyższenie do świadczenia rodzicielskiego",
+    "3f": "art. 31 ust. 3f: 70 % za część urlopu rodzicielskiego zastrzeżoną dla drugiego rodzica",
+    "3g": "art. 31 ust. 3g: 70 % za nieużyty urlop rodzicielski w pierwszym roku życia dziecka",
+    "3h": "art. 31 ust. 3h: zasiłek ojca, gdy matka nie jest objęta ubezpieczeniem chorobowym",
+    "4": "art. 31 ust. 4: jednorazowe wyrównanie zasiłku macierzyńskiego do 100 % na wniosek",
+    "4a": "art. 31 ust. 4a: zmniejszenie zasiłku przy łączeniu urlopu rodzicielskiego z pracą",
+}
+#: Kody RSA spoza zakresu programu, z nazwanym przepisem odmowy (kod 329: art. 31 ust. 3a-3c).
+KODY_POZA_ZAKRESEM: dict[str, str] = {
+    "329": "dopłata do świadczenia rodzicielskiego z art. 31 ust. 3a-3c ustawy zasiłkowej, której program nie liczy",
+}
 
 #: Rodzaj opieki (312, art. 32 ust. 1 ustawy zasiłkowej) i grupa limitu art. 33 ust. 1: `A` to
 #: pkt 1 i 2 (60 dni), `B` to pkt 2a i 2b (30 dni), `C` to pkt 3 (14 dni).

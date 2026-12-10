@@ -227,6 +227,57 @@ def test_zasilek_zus_w_oknie_zapisuje_wiersz_jak_w_usludze(qtbot, tmp_path, pomo
     assert [tuple(w) for w in wiersze] == [("313", "2026-11", "2026-11-02", "2026-11-04")]
 
 
+def test_zasilek_312_i_311_art_30a_w_oknie_przez_usluge(qtbot, tmp_path, pomost_zadan, zamknij_watek):
+    # Okno dopisuje 312 dla chorego dziecka do 14 lat przy innych członkach, z odpowiedzią „dziecko do 2 lat: tak”
+    # (art. 34 zdanie drugie). Potem 311 z wariantem art. 30a: bez daty wniosku odmowa, z datą wiersz. Wszystko
+    # przez `dodaj_nieobecnosc_zus_rsa`, tę samą usługę co CLI i strona.
+    _cfg_, watek, ekran, sciezka_bazy = _ekran(qtbot, tmp_path, pomost_zadan)
+    zamknij_watek.append(watek)
+    panel = ekran.panel_dra_rca
+    qtbot.waitUntil(lambda: panel._zasilek_umowa.count() > 1, timeout=10000)
+    panel._zasilek_umowa.setCurrentIndex(1)
+    panel._zasilek_miesiac.setText("2026-11")
+    panel._zasilek_od.setText("2026-11-02")
+    panel._zasilek_do.setText("2026-11-04")
+    panel._zasilek_kod.setCurrentIndex(panel._zasilek_kod.findData("312"))
+    panel._zasilek_rodzaj.setCurrentIndex(panel._zasilek_rodzaj.findData("chore_dziecko_do_14"))
+    panel._zasilek_inni.setCurrentIndex(panel._zasilek_inni.findData(True))
+    panel._zasilek_dziecko.setCurrentIndex(panel._zasilek_dziecko.findData(True))
+
+    panel._przycisk_zasilku.click()
+    qtbot.waitUntil(lambda: panel._wynik_zasilku.text() != "", timeout=10000)
+    assert panel._wynik_zasilku.text() == "Dopisano zasiłek ZUS nr 1."
+
+    # 311 bez pól 312: rodzaj, inni członkowie i wiek dziecka wracają do „nie dotyczy”.
+    panel._zasilek_kod.setCurrentIndex(panel._zasilek_kod.findData("311"))
+    panel._zasilek_rodzaj.setCurrentIndex(0)
+    panel._zasilek_inni.setCurrentIndex(0)
+    panel._zasilek_dziecko.setCurrentIndex(0)
+    panel._zasilek_wariant.setCurrentIndex(panel._zasilek_wariant.findData("art_30a"))
+    panel._zasilek_od.setText("2026-11-10")
+    panel._zasilek_do.setText("2026-11-11")
+    panel._przycisk_zasilku.click()
+    qtbot.waitUntil(lambda: panel._wynik_zasilku.text() != "Dopisano zasiłek ZUS nr 1.", timeout=10000)
+    assert "wniosek z art. 30a złożony w terminie" in panel._wynik_zasilku.text()
+
+    panel._zasilek_wniosek30a.setText("2026-10-30")
+    panel._przycisk_zasilku.click()
+    qtbot.waitUntil(lambda: panel._wynik_zasilku.text() == "Dopisano zasiłek ZUS nr 2.", timeout=10000)
+
+    conn = db.polacz(sciezka_bazy)
+    try:
+        wiersze = conn.execute(
+            "SELECT kod_swiadczenia, rodzaj_opieki, dziecko_do_2_lat, wariant_wniosku, wniosek_30a_data "
+            "FROM nieobecnosc_zus_rsa ORDER BY id"
+        ).fetchall()
+    finally:
+        conn.close()
+    assert [tuple(w) for w in wiersze] == [
+        ("312", "chore_dziecko_do_14", 1, None, None),
+        ("311", None, None, "art_30a", "2026-10-30"),
+    ]
+
+
 def test_usuniecie_zasilku_w_oknie_z_listy_nieobecnosci_dra(qtbot, tmp_path, pomost_zadan, zamknij_watek):
     # Zasiłek dopisany w oknie wchodzi do listy nieobecności DRA za grudzień (miesiąc wypłaty). Usunięcie
     # zaznaczonego wiersza idzie tą samą usługą co `place zasilek-zus usun`: wiersz w ZUSRSA znika.

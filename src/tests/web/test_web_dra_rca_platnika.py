@@ -362,6 +362,44 @@ def test_zasilek_zus_312_z_formularza_zapisuje_rodzaj_i_odmawia_bez_oswiadczenia
     assert baza_ksiegowa.execute("SELECT COUNT(*) FROM nieobecnosc_zus_rsa").fetchone()[0] == 1
 
 
+def test_zasilek_zus_312_pole_wieku_i_przypadek_art_31_z_formularza(klient, csrf_sesji, ustawienia, baza_ksiegowa):
+    """Pole „dziecko do 2 lat” (art. 34 zdanie drugie) i przypadek art. 31 idą z formularza do tej samej usługi co
+    okno i CLI. Bez odpowiedzi o wieku odmowa bez wiersza; z odpowiedzią wiersz 312; przypadek art. 31 to odmowa
+    z przepisem."""
+    kontekst = kontekst_testowy("formularz zasiłku 312 wiek dziecka")
+    jan = _umowa(ustawienia.cfg, baza_ksiegowa, kontekst, imie="Jan", nazwisko="Opiekun", pesel=_pesel_nr(1))
+    baza_ksiegowa.commit()
+
+    odp = _post(
+        klient, csrf_sesji, "/dra-rca-platnika/zasilek", okres=OKRES, umowa_id=str(jan),
+        miesiac_naleznosci="2026-11", okres_od="2026-11-02", okres_do="2026-11-04",
+        kod_swiadczenia="312", rodzaj_opieki="chore_dziecko_do_14", inni_czlonkowie="tak",
+    )
+    assert odp.status_code == 200, odp.text
+    assert "wymaga pola" in tekst_strony(odp)
+    assert baza_ksiegowa.execute("SELECT COUNT(*) FROM nieobecnosc_zus_rsa").fetchone()[0] == 0
+
+    odp = _post(
+        klient, csrf_sesji, "/dra-rca-platnika/zasilek", token=TOKEN_2, okres=OKRES, umowa_id=str(jan),
+        miesiac_naleznosci="2026-11", okres_od="2026-11-02", okres_do="2026-11-04",
+        kod_swiadczenia="312", rodzaj_opieki="chore_dziecko_do_14", inni_czlonkowie="tak",
+        dziecko_do_2_lat="tak",
+    )
+    assert "Dopisano zasiłek ZUS nr 1 za należności 2026-11." in tekst_strony(odp)
+    assert wiersze(
+        baza_ksiegowa, "SELECT kod_swiadczenia, rodzaj_opieki, dziecko_do_2_lat FROM nieobecnosc_zus_rsa"
+    ) == [("312", "chore_dziecko_do_14", 1)]
+
+    odp = _post(
+        klient, csrf_sesji, "/dra-rca-platnika/zasilek", token="c" * 32, okres=OKRES, umowa_id=str(jan),
+        miesiac_naleznosci="2026-11", okres_od="2026-11-10", okres_do="2026-11-11",
+        kod_swiadczenia="311", wariant_wniosku="standard", przypadek_art_31="3f",
+    )
+    assert odp.status_code == 200, odp.text
+    assert "Program nie liczy tego przypadku: art. 31 ust. 3f:" in tekst_strony(odp)
+    assert baza_ksiegowa.execute("SELECT COUNT(*) FROM nieobecnosc_zus_rsa").fetchone()[0] == 1
+
+
 @pokrywa_mutacje("usun_nieobecnosc_listy_plac")
 def test_nieobecnosc_listy_widna_na_dra_i_usuwa_sie_przed_pozycja(klient, csrf_sesji, ustawienia, baza_ksiegowa):
     """Panel DRA pokazuje 331 z listy o wypłacie w miesiącu DRA. Usunięcie idzie tą samą usługą co
