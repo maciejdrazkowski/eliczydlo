@@ -571,3 +571,76 @@ def test_bez_nieobecnosci_brak_zusrsa(tmp_path, conn, kontekst):
 
     xml = etree.fromstring(wynik.xml)
     assert xml.xpath("/k:KEDU/k:ZUSRSA", namespaces=NS) == []
+
+
+def _umowa_anny(cfg, conn, kontekst) -> int:
+    _stopa(cfg, conn, kontekst)
+    return _umowa(cfg, conn, kontekst, imie="Anna", nazwisko="Testowa")
+
+
+def _zasilek(umowa_id: int, **zmiany) -> dict:
+    dane = {
+        "umowa_id": umowa_id,
+        "miesiac_naleznosci": "2026-11",
+        "kod_swiadczenia": "313",
+        "okres_od_tekst": "2026-11-02",
+        "okres_do_tekst": "2026-11-04",
+        "zgloszonych_do_chorobowego_tekst": "12",
+    }
+    dane.update(zmiany)
+    return dane
+
+
+def test_zasilek_zus_313_w_zusrsa_bez_dni_i_kwoty(tmp_path, conn, kontekst):
+    # Płatnik z 12 zgłoszonymi do chorobowego (art. 61 ust. 1 pkt 2 lit. a ustawy zasiłkowej:
+    # do 20 wypłaca ZUS). Zasiłek za listopad 2026-11-02..04 idzie w ZUSRSA kodem 313 i okresem.
+    # III.B p5 (dni) i p6 (kwota) są opcjonalne w XSD (kedu_5_7.xsd, t_DDORSA_B), więc
+    # ich nie ma w bloku. Plik DRA za grudzień (okres wypłaty) niesie listopadową listę.
+    cfg = _cfg(tmp_path)
+    _anna_zatwierdzona(cfg, conn, kontekst)
+    umowa_id = conn.execute("SELECT id FROM umowa_placowa").fetchone()[0]
+    uslugi_place.dodaj_nieobecnosc_zus_rsa(cfg, conn, kontekst=kontekst, **_zasilek(umowa_id))
+
+    wynik = uslugi_zus.dra_rca_kedu_platnika(cfg, conn, "2026-12", dzis=DZIS)
+
+    xml = etree.fromstring(wynik.xml)
+    bloki = xml.xpath("/k:KEDU/k:ZUSRSA/k:III", namespaces=NS)
+    assert len(bloki) == 1
+    blok = bloki[0]
+    assert _pole(blok, "k:A/k:p4") == PESEL_PRACOWNIK
+    assert _pole(blok, "k:B/k:p1/k:p1") == "0110"
+    assert _pole(blok, "k:B/k:p2") == "313"
+    assert _pole(blok, "k:B/k:p3") == "2026-11-02"
+    assert _pole(blok, "k:B/k:p4") == "2026-11-04"
+    assert blok.xpath("k:B/k:p5", namespaces=NS) == []
+    assert blok.xpath("k:B/k:p6", namespaces=NS) == []
+
+
+@pytest.mark.parametrize(
+    "zmiany, wzorzec",
+    [
+        ({"zgloszonych_do_chorobowego_tekst": "21"}, "wypłaca zasiłek"),
+        ({"zgloszonych_do_chorobowego_tekst": "0"}, "art. 61 ust. 2"),
+        ({"kod_swiadczenia": "314"}, "314"),
+        ({"kod_swiadczenia": "311"}, "nie jest obsługiwany"),
+        ({"okres_do_tekst": "2026-12-01"}, "wychodzi poza miesiąc"),
+        ({"miesiac_naleznosci": "2026-13"}, "2026-13"),
+    ],
+)
+def test_zasilek_zus_odmowa_nie_zapisuje_wiersza(tmp_path, conn, kontekst, zmiany, wzorzec):
+    cfg = _cfg(tmp_path)
+    umowa_id = _umowa_anny(cfg, conn, kontekst)
+    with pytest.raises(NieprawidloweDaneError, match=wzorzec):
+        uslugi_place.dodaj_nieobecnosc_zus_rsa(cfg, conn, kontekst=kontekst, **_zasilek(umowa_id, **zmiany))
+    assert conn.execute("SELECT COUNT(*) FROM nieobecnosc_zus_rsa").fetchone()[0] == 0
+
+
+def test_zasilek_zus_nakladajacy_sie_okres_odmawia(tmp_path, conn, kontekst):
+    cfg = _cfg(tmp_path)
+    umowa_id = _umowa_anny(cfg, conn, kontekst)
+    uslugi_place.dodaj_nieobecnosc_zus_rsa(cfg, conn, kontekst=kontekst, **_zasilek(umowa_id))
+    with pytest.raises(NieprawidloweDaneError, match="nachodzi"):
+        uslugi_place.dodaj_nieobecnosc_zus_rsa(
+            cfg, conn, kontekst=kontekst, **_zasilek(umowa_id, okres_od_tekst="2026-11-04")
+        )
+    assert conn.execute("SELECT COUNT(*) FROM nieobecnosc_zus_rsa").fetchone()[0] == 1

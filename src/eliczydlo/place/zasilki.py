@@ -121,21 +121,18 @@ def kwota_zasilku_chorobowego(podstawa: Decimal, dni: int) -> Decimal:
     return _grosz(podstawa * dni * STOPA_ZASILKU_PODSTAWOWA / DNI_W_MIESIACU_ZASILKOWYM)
 
 
-def sprawdz_prog_platnika(liczba_ubezpieczonych_na_30_listopada: int) -> None:
+def platnik_wyplaca_zasilki(liczba_ubezpieczonych_na_30_listopada: int) -> bool:
     """Art. 61 ust. 1 pkt 1 i 2 lit. a oraz ust. 2: czy płatnik wypłaca zasiłek.
 
     Liczba to osoby zgłoszone do ubezpieczenia chorobowego według stanu na
     30 listopada poprzedniego roku. Przy zerze zgłoszeń ustawa liczy od
-    pierwszego miesiąca zgłoszenia (ust. 2), czego ten moduł nie robi.
+    pierwszego miesiąca zgłoszenia (ust. 2), czego ten moduł nie robi, więc zero
+    jest odmową, a nie wynikiem. Ponad 20 wypłaca płatnik (True), do 20 wypłaca ZUS (False).
     """
     if liczba_ubezpieczonych_na_30_listopada == 0:
         raise NieprawidloweDaneError(
             "Płatnik nie miał nikogo zgłoszonego do chorobowego na 30 listopada; "
-            "próg z art. 61 ust. 2 zdanie drugie nie jest obsługiwany."
+            "próg z art. 61 ust. 2 zdanie drugie nie jest obsługiwany.",
+            kod="zasilki.prog_zero",
         )
-    if liczba_ubezpieczonych_na_30_listopada <= PROG_LICZBY_UBEZPIECZONYCH:
-        raise NieprawidloweDaneError(
-            f"Płatnik zgłaszał {liczba_ubezpieczonych_na_30_listopada} ubezpieczonych do chorobowego, "
-            f"a art. 61 ust. 1 pkt 1 każe wypłacać zasiłek przy ponad {PROG_LICZBY_UBEZPIECZONYCH}. "
-            "Zasiłek wypłaca ZUS (art. 61 ust. 1 pkt 2 lit. a)."
-        )
+    return liczba_ubezpieczonych_na_30_listopada > PROG_LICZBY_UBEZPIECZONYCH

@@ -44,6 +44,8 @@ from eliczydlo.place.lista import PozycjaListy as PozycjaListy
 from eliczydlo.podatki import kody_tytulu
 from eliczydlo.podatki import pit4r
 from eliczydlo.podatki import profil as podatki_profil
+from eliczydlo.place import zasilek_zus as place_zasilek_zus
+from eliczydlo.place import zasilki as place_zasilki
 from eliczydlo.podatki import rejestr_regul
 from eliczydlo.podatki import pit11 as podatki_pit11
 from eliczydlo.podatki import ubezpieczenie as podatki_ubezpieczenie
@@ -1176,6 +1178,118 @@ def _wynagrodzenie_chorobowe(conn: sqlite3.Connection, lista_id: int, umowa_id: 
         ),
         Decimal(0),
     )
+
+
+#: Kod zasiłku wypłacanego przez ZUS, który ta wersja zgłasza w ZUSRSA bez dni i kwoty
+#: (Dz.U. 2026 poz. 518, załącznik nr 24, część XI). 314 (ubezpieczenie wypadkowe) jest odmową.
+KOD_ZASILKU_ZUS = "313"
+
+
+def dodaj_nieobecnosc_zus_rsa(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    umowa_id: int,
+    miesiac_naleznosci: str,
+    kod_swiadczenia: str,
+    okres_od_tekst: str,
+    okres_do_tekst: str,
+    zgloszonych_do_chorobowego_tekst: str,
+) -> int:
+    """Zgłasza w ZUSRSA zasiłek chorobowy, który wypłaca ZUS (płatnik do 20 zgłoszonych).
+
+    Zasiłek idzie kodem i okresem, bez dni i kwoty (III.B p5 i p6 są opcjonalne w XSD).
+    Odmowy: umowa spoza umowy o pracę, kod inny niż 313, miesiąc spoza RRRR-MM, okres
+    poza miesiącem albo umową, nakładanie na wpisany zasiłek tej umowy, liczba
+    zgłoszonych do chorobowego zero (art. 61 ust. 2) albo ponad 20 (płatnik wypłaca
+    zasiłek, a jego rozliczenia w DRA program nie zna: art. 46 ust. 2 u.s.u.s.).
+    """
+    umowa = kartoteka.pobierz_umowe(conn, umowa_id)
+    if umowa is None:
+        raise NieprawidloweDaneError(f"Nie ma umowy płacowej nr {umowa_id}.", kod="place.umowa")
+    if umowa.rodzaj != "umowa_o_prace":
+        raise NieprawidloweDaneError(
+            "Zasiłek ZUS w RSA dotyczy pracownika z umową o pracę. Zleceniobiorca i członek "
+            "zarządu nie mają tej ścieżki.",
+            kod="place.nieobecnosci",
+        )
+    if kod_swiadczenia == "314":
+        raise NieprawidloweDaneError(
+            "Zasiłek z ubezpieczenia wypadkowego (kod 314) nie jest obsługiwany: jego próg i zasady "
+            "nie są ustalone ze źródła w tej wersji.",
+            kod="place.nieobecnosci",
+        )
+    if kod_swiadczenia != KOD_ZASILKU_ZUS:
+        raise NieprawidloweDaneError(
+            f"Kod świadczenia „{kod_swiadczenia}” nie jest obsługiwany w zasiłku ZUS. "
+            f"Obsługiwany: {KOD_ZASILKU_ZUS}.",
+            kod="place.nieobecnosci",
+        )
+    pierwszy, ostatni = kartoteka.granice_miesiaca(miesiac_naleznosci)
+    okres_od = _data(okres_od_tekst, "Początek zasiłku")
+    okres_do = _data(okres_do_tekst, "Koniec zasiłku")
+    if okres_od > okres_do:
+        raise NieprawidloweDaneError("Koniec zasiłku jest przed jego początkiem.", kod="place.okres")
+    if okres_od < pierwszy or okres_do > ostatni:
+        raise NieprawidloweDaneError(
+            f"Zasiłek {okres_od.isoformat()}–{okres_do.isoformat()} wychodzi poza miesiąc {miesiac_naleznosci}. "
+            "Każdy wpis dotyczy jednego miesiąca należności.",
+            kod="place.okres",
+        )
+    if umowa.obowiazuje_od > okres_od or (
+        umowa.obowiazuje_do is not None and umowa.obowiazuje_do < okres_do
+    ):
+        raise NieprawidloweDaneError(
+            f"Zasiłek wychodzi poza okres umowy nr {umowa.id}.", kod="place.okres"
+        )
+    try:
+        zgloszonych = int(zgloszonych_do_chorobowego_tekst.strip())
+    except ValueError as blad:
+        raise NieprawidloweDaneError(
+            f"Liczba zgłoszonych do chorobowego: „{zgloszonych_do_chorobowego_tekst}” nie jest liczbą całkowitą.",
+            kod="place.zasilek",
+        ) from blad
+    if zgloszonych < 0:
+        raise NieprawidloweDaneError("Liczba zgłoszonych do chorobowego nie może być ujemna.", kod="place.zasilek")
+    if place_zasilki.platnik_wyplaca_zasilki(zgloszonych):
+        raise NieprawidloweDaneError(
+            f"Płatnik zgłasza {zgloszonych} ubezpieczonych do chorobowego, więc wypłaca zasiłek "
+            "(art. 61 ust. 1 pkt 1). Rozliczenie tego zasiłku w DRA (art. 46 ust. 2 u.s.u.s.) wymaga pola "
+            "DRA, którego program nie ma w źródle. Odmowa.",
+            kod="place.zasilek",
+        )
+    for istniejacy in place_zasilek_zus.dla_umowy_w_miesiacu(conn, umowa_id, miesiac_naleznosci):
+        if okres_od <= istniejacy.okres_do and okres_do >= istniejacy.okres_od:
+            raise NieprawidloweDaneError(
+                f"Zasiłek nachodzi na wpisany już zasiłek tej umowy "
+                f"({istniejacy.okres_od.isoformat()}–{istniejacy.okres_do.isoformat()}).",
+                kod="place.okres",
+            )
+    with operacja(conn, kontekst), transakcja(conn):
+        id_nowy = place_zasilek_zus.wstaw(
+            conn,
+            umowa_id=umowa_id,
+            miesiac_naleznosci=miesiac_naleznosci,
+            kod_swiadczenia=kod_swiadczenia,
+            okres_od=okres_od,
+            okres_do=okres_do,
+        )
+        dziennik.zapisz(
+            conn,
+            operacja="nieobecnosc_zus_rsa_dodana",
+            encja="nieobecnosc_zus_rsa",
+            encja_id=id_nowy,
+            dane_po={
+                "umowa_placowa_id": umowa_id,
+                "miesiac_naleznosci": miesiac_naleznosci,
+                "kod_swiadczenia": kod_swiadczenia,
+                "okres_od": okres_od.isoformat(),
+                "okres_do": okres_do.isoformat(),
+                "zgloszonych_do_chorobowego": zgloszonych,
+            },
+        )
+    return id_nowy
 
 
 def dodaj_nieobecnosc_listy_plac(
