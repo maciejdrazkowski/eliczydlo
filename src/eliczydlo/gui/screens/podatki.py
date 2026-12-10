@@ -532,7 +532,7 @@ class EkranPodatki(QWidget):
         self.panel_dra_kedu = PanelDraKedu(cfg, watek)
         uklad.addWidget(self.panel_dra_kedu)
         # --- DRA i RCA płatnika z osobami zgłoszonymi, obok DRA właściciela ---
-        self.panel_dra_rca = PanelDraRcaPlatnika(cfg, watek)
+        self.panel_dra_rca = PanelDraRcaPlatnika(cfg, watek, miejsce="podatki")
         uklad.addWidget(self.panel_dra_rca)
 
         # --- PIT-36L roczny ---

@@ -37,26 +37,27 @@ from eliczydlo.uslugi import kolejka
 from eliczydlo.web import operacje
 from eliczydlo.web.ekrany import Ekran, Kolumna, KontekstEkranu, lata_do_wyboru, otworz, rok_z_napisu, strona_ekranu
 from eliczydlo.web.formaty import (
-
     ODMOWY_DOMENOWE,
+    SKROT_SHA256,
     WALUTA,
     kwota,
     kwota_do_przelewu,
     kwota_lub_tekst,
-    opis_odmowy,
+    odmowa_xml,
 )
 from eliczydlo.web.okres_miesiaca import (
-
     nawigacja_okresu,
     nazwa_miesiaca,
     odczyt_lub_odmowa,
     odpowiedz_wyniku,
     okres_ekranu,
+    okres_formularza,
     okres_z_napisu,
     wykonaj_lub_409,
 )
 from eliczydlo.web.pobieranie import dozwolone_korzenie, odpowiedz_plikiem
 from eliczydlo.web.podsumowania_zadan import NIE_JEST_ZLOZENIEM
+from eliczydlo.web.trasy.dra_rca_platnika import stan_panelu
 from eliczydlo.web.trasy.zadania import fragment_zadania
 from eliczydlo.web.wgrywanie import wczytaj_plik
 
@@ -339,9 +340,6 @@ def _strona(
     pliki_zeznan, odm_plikow = odczyt_lub_odmowa(
         lambda: polecenia.pliki_zeznan_edeklaracji(kon.cfg, kon.conn, rok, kontekst=kp)
     )
-    wymog_rca, odm_wymogu_rca = odczyt_lub_odmowa(
-        lambda: polecenia.wymog_dra_rca_platnika(kon.cfg, kon.conn, miesiac, kontekst=kp)
-    )
     kontekst: dict[str, Any] = {
         "miesiac": miesiac,
         "miesiac_nazwa": nazwa_miesiaca(miesiac),
@@ -391,15 +389,7 @@ def _strona(
         "zdanie_wysylki_xml": polecenia.ZDANIE_WYSYLKA_XML_PIT36L,  # 
         "token_dra_kedu": operacje.nowy_token(),  # 
         "zdanie_importu_dra": polecenia.ZDANIE_IMPORT_DRA_KEDU,  # 
-        "dra_rca": {
-            "zdanie": wymog_rca.zdanie if wymog_rca is not None else "",
-            "wymagana": wymog_rca.wymagana if wymog_rca is not None else False,
-            "odmowa": odm_wymogu_rca,
-            "token_pliku": operacje.nowy_token(),
-            "token_wplaty": operacje.nowy_token(),
-            "token_nkupu": operacje.nowy_token(),
-            "token_qr": operacje.nowy_token(),
-        },
+        "dra_rca": stan_panelu(kon, miesiac),
         "tokeny_wydrukow": {
             "zaliczka": operacje.nowy_token(),
             "skladka": operacje.nowy_token(),
@@ -540,24 +530,6 @@ def wydruk_pit36l(request: Request, rok: str = Form(""), token_operacji: str = F
 # .jednorazowo`, bo wydruk niesie dane osobowe (nazwisko, NIP, adres), a
 # `web.db` ich nie przechowuje; powtórny POST zapisuje te same bajty.
 
-_SHA256 = re.compile(r"[0-9a-f]{64}")
-
-
-def _odmowa_xml(
-    blad: BaseException, *, wstep: str = "Plik XML nie powstał. ", polecenie_cli: str = "podatki pit36l-xml"
-) -> str:
-    """Odmowa domeny dla strony: tylko pierwszy wiersz komunikatu. Dalsze
-    wiersze błędu schematu XSD mogą cytować wartości z pliku (NIP, nazwisko,
-    datę urodzenia, PESEL w DRA), więc zostają w wierszu poleceń."""
-    tresc = opis_odmowy(blad)
-    pierwszy, reszta = tresc.partition("\n")[::2]
-    if reszta:
-        pierwszy = pierwszy.rstrip(":. ") + f". Szczegóły podaje wiersz poleceń (`{polecenie_cli}`)."
-    # Notatki usługi (`add_note`), np. że poprzedni plik dostał nazwę „.nieaktualny”.
-    notatki = "".join(f" {n}" for n in getattr(blad, "__notes__", ()))
-    return wstep + pierwszy + notatki
-
-
 def _strona_xml(
     request: Request,
     kon: KontekstEkranu,
@@ -620,7 +592,7 @@ def plik_xml_pit36l(request: Request, rok: str = Form(""), token_operacji: str =
                 kontekst=kon.kontekst(f"strona: plik XML PIT-36L za {rok_zeznania}"),
             )
         except ODMOWY_DOMENOWE as blad:
-            return _strona_xml(request, kon, rok_zeznania, blad=_odmowa_xml(blad), status=409)
+            return _strona_xml(request, kon, rok_zeznania, blad=odmowa_xml(blad), status=409)
         return _strona_xml(request, kon, rok_zeznania, wynik=wynik)
 
 
@@ -638,7 +610,7 @@ def pobierz_xml_pit36l(
     (jak CLI): przy odmowie poprzedni plik z tego roku dostaje nazwę
     `.nieaktualny` i strona pokazuje o tym notatkę usługi."""
     rok_zeznania = _rok_formularza(rok)
-    if not _SHA256.fullmatch(sha256):
+    if not SKROT_SHA256.fullmatch(sha256):
         raise HTTPException(status_code=400, detail="Zły skrót SHA-256 pliku.")
     operacje.sprawdz_token(token_operacji)
     with otworz(request, EKRAN) as kon:
@@ -650,7 +622,7 @@ def pobierz_xml_pit36l(
                 kontekst=kon.kontekst(f"strona: pobranie pliku XML PIT-36L za {rok_zeznania}"),
             )
         except ODMOWY_DOMENOWE as blad:
-            return _strona_xml(request, kon, rok_zeznania, blad=_odmowa_xml(blad), status=409)
+            return _strona_xml(request, kon, rok_zeznania, blad=odmowa_xml(blad), status=409)
         if wynik.sha256 != sha256:
             return _strona_xml(
                 request,
@@ -707,16 +679,9 @@ def _strona_dra(
     return strona_ekranu(request, kon, "podatki/dra_kedu.html", kontekst, status=status)
 
 
-def _okres_formularza(okres: str) -> str:
-    okres_dra = okres_z_napisu(okres or None, "")
-    if not okres_dra:
-        raise HTTPException(status_code=400, detail="Brak okresu (RRRR-MM).")
-    return okres_dra
-
-
 @router.post("/podatki/dra-kedu")
 def plik_dra_kedu(request: Request, okres: str = Form(""), token_operacji: str = Form("")) -> Response:
-    okres_dra = _okres_formularza(okres)
+    okres_dra = okres_formularza(okres)
     operacje.sprawdz_token(token_operacji)
     with otworz(request, EKRAN) as kon:
         try:
@@ -724,7 +689,7 @@ def plik_dra_kedu(request: Request, okres: str = Form(""), token_operacji: str =
                 kon.cfg, kon.conn, okres_dra, kontekst=kon.kontekst(f"strona: plik DRA KEDU za {okres_dra}")
             )
         except ODMOWY_DOMENOWE as blad:
-            odmowa = _odmowa_xml(blad, wstep=_ODMOWA_DRA, polecenie_cli="zus dra-kedu")
+            odmowa = odmowa_xml(blad, wstep=_ODMOWA_DRA, polecenie_cli="zus dra-kedu")
             return _strona_dra(request, kon, okres_dra, blad=odmowa, status=409)
         return _strona_dra(request, kon, okres_dra, wynik=wynik)
 
@@ -739,8 +704,8 @@ def pobierz_dra_kedu(
     """Oddaje plik DRA zapisany na nowo tą samą funkcją; inny SHA-256 niż na
     wydruku, który widział właściciel, to 409 z nowym wydrukiem zamiast
     pliku (jak przy pliku XML PIT-36L)."""
-    okres_dra = _okres_formularza(okres)
-    if not _SHA256.fullmatch(sha256):
+    okres_dra = okres_formularza(okres)
+    if not SKROT_SHA256.fullmatch(sha256):
         raise HTTPException(status_code=400, detail="Zły skrót SHA-256 pliku.")
     operacje.sprawdz_token(token_operacji)
     with otworz(request, EKRAN) as kon:
@@ -749,7 +714,7 @@ def pobierz_dra_kedu(
                 kon.cfg, kon.conn, okres_dra, kontekst=kon.kontekst(f"strona: pobranie pliku DRA KEDU za {okres_dra}")
             )
         except ODMOWY_DOMENOWE as blad:
-            odmowa = _odmowa_xml(blad, wstep=_ODMOWA_DRA, polecenie_cli="zus dra-kedu")
+            odmowa = odmowa_xml(blad, wstep=_ODMOWA_DRA, polecenie_cli="zus dra-kedu")
             return _strona_dra(request, kon, okres_dra, blad=odmowa, status=409)
         if wynik.sha256 != sha256:
             return _strona_dra(
@@ -777,8 +742,8 @@ def odnotuj_dra_kedu(
 ) -> Response:
     """Wpis w rejestrze złożeń dla pliku DRA zaimportowanego do ePłatnika.
     Plik na dysku o innym SHA-256 niż na wydruku to odmowa bez wpisu."""
-    okres_dra = _okres_formularza(okres)
-    if not _SHA256.fullmatch(sha256):
+    okres_dra = okres_formularza(okres)
+    if not SKROT_SHA256.fullmatch(sha256):
         raise HTTPException(status_code=400, detail="Zły skrót SHA-256 pliku.")
     if not zlozono.strip():
         raise HTTPException(status_code=400, detail="Podaj datę złożenia (RRRR-MM-DD).")
@@ -802,198 +767,6 @@ def odnotuj_dra_kedu(
 
         wynik, stan = operacje.jednorazowo(kon.ust, "dra_kedu_odnotuj", token_operacji, wykonaj)
     return odpowiedz_wyniku(request, "Rejestr złożeń", wynik, stan)
-
-
-# --- DRA i RCA płatnika (osoby zgłoszone) w KEDU 5.7 ---
-#
-# Ta sama para co DRA właściciela: `POST /podatki/dra-rca` zapisuje plik i
-# pokazuje wydruk, `…/pobierz` oddaje go (409 przy innym SHA-256), `…/odnotuj`
-# wpisuje złożenie. Dalej wpłata składek płatnika (`place wplata`), nkup spółki
-# (`place nkup`) i kod QR składek na rachunek ZUS. Wymóg i odmowa pochodzą z usługi;
-# strona nie rozstrzyga, czy DRA za miesiąc wchodzi.
-
-_ODMOWA_DRA_RCA = "Plik DRA i RCA płatnika nie powstał. "
-
-
-def _strona_dra_rca(
-    request: Request,
-    kon: KontekstEkranu,
-    okres: str,
-    *,
-    wynik: Any = None,
-    blad: str = "",
-    status: int = 200,
-) -> Response:
-    kontekst: dict[str, Any] = {
-        "okres": okres,
-        "blad": blad,
-        "wydruk": polecenia.wydruk_kontrolny_dra_rca_kedu(wynik) if wynik is not None else "",
-        "sciezka": str(wynik.sciezka) if wynik is not None else "",
-        "sha256": wynik.sha256 if wynik is not None else "",
-        "token_pobrania": operacje.nowy_token(),
-        "token_odnotowania": operacje.nowy_token(),
-        "dzis": kon.teraz.date().isoformat(),
-        "powrot": "/podatki" + _adres(okres, "skladka"),
-    }
-    return strona_ekranu(request, kon, "podatki/dra_rca.html", kontekst, status=status)
-
-
-@router.post("/podatki/dra-rca")
-def plik_dra_rca(request: Request, okres: str = Form(""), token_operacji: str = Form("")) -> Response:
-    okres_rca = _okres_formularza(okres)
-    operacje.sprawdz_token(token_operacji)
-    with otworz(request, EKRAN) as kon:
-        try:
-            wynik = polecenia.zapisz_dra_rca_kedu(
-                kon.cfg, kon.conn, okres_rca, kontekst=kon.kontekst(f"strona: plik DRA i RCA płatnika za {okres_rca}")
-            )
-        except ODMOWY_DOMENOWE as blad:
-            odmowa = _odmowa_xml(blad, wstep=_ODMOWA_DRA_RCA, polecenie_cli="zus dra-rca-kedu")
-            return _strona_dra_rca(request, kon, okres_rca, blad=odmowa, status=409)
-        return _strona_dra_rca(request, kon, okres_rca, wynik=wynik)
-
-
-@router.post("/podatki/dra-rca/pobierz")
-def pobierz_dra_rca(
-    request: Request,
-    okres: str = Form(""),
-    sha256: str = Form(""),
-    token_operacji: str = Form(""),
-) -> Response:
-    """Oddaje plik DRA i RCA zapisany na nowo tą samą funkcją; inny SHA-256 niż
-    na wydruku to 409 z nowym wydrukiem zamiast pliku."""
-    okres_rca = _okres_formularza(okres)
-    if not _SHA256.fullmatch(sha256):
-        raise HTTPException(status_code=400, detail="Zły skrót SHA-256 pliku.")
-    operacje.sprawdz_token(token_operacji)
-    with otworz(request, EKRAN) as kon:
-        try:
-            wynik = polecenia.zapisz_dra_rca_kedu(
-                kon.cfg, kon.conn, okres_rca, kontekst=kon.kontekst(f"strona: pobranie pliku DRA i RCA za {okres_rca}")
-            )
-        except ODMOWY_DOMENOWE as blad:
-            odmowa = _odmowa_xml(blad, wstep=_ODMOWA_DRA_RCA, polecenie_cli="zus dra-rca-kedu")
-            return _strona_dra_rca(request, kon, okres_rca, blad=odmowa, status=409)
-        if wynik.sha256 != sha256:
-            return _strona_dra_rca(
-                request,
-                kon,
-                okres_rca,
-                wynik=wynik,
-                blad=(
-                    "Dane zmieniły się od wygenerowania pliku (inny SHA-256) — plik zapisano na nowo. "
-                    "Sprawdź wydruk kontrolny poniżej i pobierz plik jeszcze raz."
-                ),
-                status=409,
-            )
-        return odpowiedz_plikiem(wynik.sciezka, korzenie=dozwolone_korzenie(kon.cfg))
-
-
-@router.post("/podatki/dra-rca/odnotuj")
-def odnotuj_dra_rca(
-    request: Request,
-    okres: str = Form(""),
-    sha256: str = Form(""),
-    zlozono: str = Form(""),
-    identyfikator: str = Form(""),
-    token_operacji: str = Form(""),
-) -> Response:
-    """Wpis w rejestrze złożeń dla pliku DRA i RCA zaimportowanego do ePłatnika.
-    Plik na dysku o innym SHA-256 niż na wydruku to odmowa bez wpisu."""
-    okres_rca = _okres_formularza(okres)
-    if not _SHA256.fullmatch(sha256):
-        raise HTTPException(status_code=400, detail="Zły skrót SHA-256 pliku.")
-    if not zlozono.strip():
-        raise HTTPException(status_code=400, detail="Podaj datę złożenia (RRRR-MM-DD).")
-    operacje.sprawdz_token(token_operacji)
-    with otworz(request, EKRAN) as kon:
-
-        def wykonaj() -> dict[str, str]:
-            id_wpisu = polecenia.odnotuj_zlozenie_dra_rca_kedu(
-                kon.cfg,
-                kon.conn,
-                okres_rca,
-                kontekst=kon.kontekst(f"strona: odnotowanie złożenia DRA i RCA za {okres_rca}"),
-                zlozono=zlozono.strip(),
-                identyfikator=identyfikator.strip() or None,
-                oczekiwany_sha256=sha256,
-            )
-            return {
-                "tekst": f"Odnotowano złożenie ZUS DRA płatnika za {okres_rca} (wpis #{id_wpisu} w rejestrze "
-                f"złożeń, SHA-256 pliku {sha256})."
-            }
-
-        wynik, stan = operacje.jednorazowo(kon.ust, "dra_rca_odnotuj", token_operacji, wykonaj)
-    return odpowiedz_wyniku(request, "Rejestr złożeń", wynik, stan)
-
-
-@router.post("/podatki/platnika/wplata")
-def zaplac_skladki_platnika_strona(
-    request: Request,
-    token_operacji: str = Form(""),
-    okres: str = Form(""),
-    data_wplaty: str = Form(""),
-    kwota_wplaty: str = Form(""),
-) -> Response:
-    """Wpłata składek płatnika: ta sama usługa co `place wplata` i okno. Napisy
-    idą prosto do usługi; odmowa wraca jako komunikat."""
-    okres_napis = _okres_formularza(okres)
-    operacje.sprawdz_token(token_operacji)
-    with otworz(request, EKRAN) as kon:
-
-        def wykonaj() -> dict[str, str]:
-            wplata = polecenia.zaplac_skladki_platnika(
-                kon.cfg,
-                kon.conn,
-                okres=okres_napis,
-                data_tekst=data_wplaty,
-                kwota_tekst=kwota_wplaty,
-                kontekst=kon.kontekst(f"strona: wpłata składek płatnika za {okres_napis}"),
-            )
-            return {"tekst": wplata.komunikat}
-
-        wynik, stan = operacje.jednorazowo(kon.ust, "platnik_wplata", token_operacji, wykonaj)
-    return odpowiedz_wyniku(request, "Wpłata składek płatnika", wynik, stan)
-
-
-@router.post("/podatki/platnika/nkup")
-def ujmij_nkup_platnika(request: Request, token_operacji: str = Form(""), okres: str = Form("")) -> Response:
-    """Nkup składek spółki za miesiąc (`place nkup`): ta sama usługa co okno."""
-    okres_napis = _okres_formularza(okres)
-    operacje.sprawdz_token(token_operacji)
-    with otworz(request, EKRAN) as kon:
-
-        def wykonaj() -> dict[str, str]:
-            id_roznicy = polecenia.ujmij_nkup_skladek_spolki(
-                kon.cfg,
-                kon.conn,
-                okres=okres_napis,
-                dzisiaj=kon.teraz.date(),
-                kontekst=kon.kontekst(f"strona: nkup składek płatnika za {okres_napis}"),
-            )
-            return {"tekst": f"Nkup składek płatnika ujęty (różnica podatkowa #{id_roznicy})."}
-
-        wynik, stan = operacje.jednorazowo(kon.ust, "platnik_nkup", token_operacji, wykonaj)
-    return odpowiedz_wyniku(request, "Nkup składek spółki", wynik, stan)
-
-
-@router.post("/podatki/platnika/qr")
-def kod_qr_platnika(request: Request, okres: str = Form(""), token_operacji: str = Form("")) -> Response:
-    """Kod QR przelewu składek płatnika na rachunek ZUS (PNG jako załącznik). Rodzaj
-    stały: strona nie wybiera pozycji, bo składki płatnika to jedna pozycja."""
-    okres_napis = _okres_formularza(okres)
-    operacje.sprawdz_token(token_operacji)
-    with otworz(request, EKRAN) as kon:
-        wynik = wykonaj_lub_409(
-            lambda: polecenia.zapisz_kod_qr_przelewu(
-                kon.cfg,
-                kon.conn,
-                okres_napis,
-                polecenia.RODZAJ_QR_SKLADEK_PLATNIKA,
-                kontekst=kon.kontekst(f"strona: kod QR składek płatnika za {okres_napis}"),
-            )
-        )
-        return odpowiedz_plikiem(wynik.sciezka, korzenie=dozwolone_korzenie(kon.cfg))
 
 
 def _odpowiedz_zlecenia(request: Request, zlec: Callable[[], kolejka.Zadanie]) -> Response:
@@ -1029,7 +802,7 @@ def wyslij_edeklaracje(
     (cel `data-pokaz-odmowe` pokazuje powód), nie surowy JSON."""
     try:
         rok_zeznania = _rok_formularza(rok)
-        if sha256 and not _SHA256.fullmatch(sha256):
+        if sha256 and not SKROT_SHA256.fullmatch(sha256):
             raise HTTPException(status_code=400, detail="Zły skrót SHA-256 pliku.")
         token = operacje.sprawdz_token(token_operacji)
     except HTTPException as blad:

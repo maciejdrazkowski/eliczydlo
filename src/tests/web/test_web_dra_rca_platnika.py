@@ -1,4 +1,4 @@
-"""DRA i RCA płatnika na stronie Podatki (KEDU 5.7 z osobami zgłoszonymi).
+"""DRA i RCA płatnika na stronie (KEDU 5.7 z osobami zgłoszonymi): ekran „Płace” i panel na Podatkach (JDG).
 
 Trasy wołają te same adaptery co okno i CLI: plik (`zapisz_dra_rca_kedu`, CLI
 `zus dra-rca-kedu`), odnotowanie (`odnotuj_zlozenie_dra_rca_kedu`), wpłata
@@ -80,8 +80,8 @@ def test_strona_pokazuje_wymog_i_przyciski_gdy_sa_osoby(klient, csrf_sesji, usta
     tekst = tekst_strony(odp)
     assert "DRA i RCA płatnika za 2026-12 jest wymagana" in tekst
     assert f"Plik DRA i RCA płatnika za {OKRES}" in tekst
-    assert 'action="/podatki/dra-rca"' in odp.text
-    assert 'action="/podatki/platnika/wplata"' in odp.text
+    assert 'action="/dra-rca-platnika/plik"' in odp.text
+    assert 'action="/dra-rca-platnika/wplata"' in odp.text
     assert PESEL_WLASCICIEL not in odp.text
 
 
@@ -95,9 +95,9 @@ def test_bez_osob_strona_mowi_ze_dra_nie_jest_wymagana_a_plik_odmawia(
     tekst = tekst_strony(odp)
     assert "DRA i RCA płatnika za 2026-12 nie jest wymagana" in tekst
     assert "brak osób zgłoszonych" in tekst
-    assert 'action="/podatki/dra-rca"' not in odp.text
+    assert 'action="/dra-rca-platnika/plik"' not in odp.text
 
-    odmowa = _post(klient, csrf_sesji, "/podatki/dra-rca", okres=OKRES)
+    odmowa = _post(klient, csrf_sesji, "/dra-rca-platnika/plik", okres=OKRES)
     assert odmowa.status_code == 409
     assert "Plik DRA i RCA płatnika nie powstał" in tekst_strony(odmowa)
     assert "nie jest wymagana" in tekst_strony(odmowa)
@@ -110,7 +110,7 @@ def test_plik_jak_z_cli_i_wydruk_z_sumami_bez_peselu(
 ):
     _przygotuj(ustawienia, baza_ksiegowa)
 
-    odp = _post(klient, csrf_sesji, "/podatki/dra-rca", okres=OKRES)
+    odp = _post(klient, csrf_sesji, "/dra-rca-platnika/plik", okres=OKRES)
 
     assert odp.status_code == 200, odp.text
     plik = _plik(ustawienia.cfg)
@@ -130,17 +130,17 @@ def test_plik_jak_z_cli_i_wydruk_z_sumami_bez_peselu(
 
 def test_pobranie_oddaje_plik_i_odmawia_przy_innym_sha256(klient, csrf_sesji, ustawienia, baza_ksiegowa):
     _przygotuj(ustawienia, baza_ksiegowa)
-    assert _post(klient, csrf_sesji, "/podatki/dra-rca", okres=OKRES).status_code == 200
+    assert _post(klient, csrf_sesji, "/dra-rca-platnika/plik", okres=OKRES).status_code == 200
     plik = _plik(ustawienia.cfg)
     sha = hashlib.sha256(plik.read_bytes()).hexdigest()
 
-    odp = _post(klient, csrf_sesji, "/podatki/dra-rca/pobierz", okres=OKRES, sha256=sha)
+    odp = _post(klient, csrf_sesji, "/dra-rca-platnika/pobierz", okres=OKRES, sha256=sha)
     assert odp.status_code == 200
     assert "attachment" in odp.headers["content-disposition"]
     assert PLIK in odp.headers["content-disposition"]
     assert odp.content == plik.read_bytes()
 
-    inny = _post(klient, csrf_sesji, "/podatki/dra-rca/pobierz", okres=OKRES, sha256="0" * 64)
+    inny = _post(klient, csrf_sesji, "/dra-rca-platnika/pobierz", okres=OKRES, sha256="0" * 64)
     assert inny.status_code == 409
     assert "inny SHA-256" in tekst_strony(inny) and sha in tekst_strony(inny)
 
@@ -150,12 +150,12 @@ def test_odnotowanie_zapisuje_wpis_zus_dra_z_sha256_pliku_raz_na_token(
     klient, csrf_sesji, ustawienia, baza_ksiegowa
 ):
     _przygotuj(ustawienia, baza_ksiegowa)
-    assert _post(klient, csrf_sesji, "/podatki/dra-rca", okres=OKRES).status_code == 200
+    assert _post(klient, csrf_sesji, "/dra-rca-platnika/plik", okres=OKRES).status_code == 200
     sha = hashlib.sha256(_plik(ustawienia.cfg).read_bytes()).hexdigest()
     pola = {"okres": OKRES, "sha256": sha, "zlozono": "2027-01-15", "identyfikator": "ePlatnik-2"}
 
-    odp = _post(klient, csrf_sesji, "/podatki/dra-rca/odnotuj", token=TOKEN_2, **pola)
-    powtorka = _post(klient, csrf_sesji, "/podatki/dra-rca/odnotuj", token=TOKEN_2, **pola)
+    odp = _post(klient, csrf_sesji, "/dra-rca-platnika/odnotuj", token=TOKEN_2, **pola)
+    powtorka = _post(klient, csrf_sesji, "/dra-rca-platnika/odnotuj", token=TOKEN_2, **pola)
 
     assert odp.status_code == 200, odp.text
     assert "Odnotowano złożenie ZUS DRA płatnika za 2026-12" in tekst_strony(odp)
@@ -175,8 +175,8 @@ def test_wplata_w_terminie_daje_kol15_w_miesiacu_naleznosci_raz_na_token(
     _przygotuj(ustawienia, baza_ksiegowa)
     pola = {"okres": OKRES, "data_wplaty": "2027-01-20", "kwota_wplaty": "4876,67"}
 
-    odp = _post(klient, csrf_sesji, "/podatki/platnika/wplata", token=TOKEN_2, **pola)
-    powtorka = _post(klient, csrf_sesji, "/podatki/platnika/wplata", token=TOKEN_2, **pola)
+    odp = _post(klient, csrf_sesji, "/dra-rca-platnika/wplata", token=TOKEN_2, **pola)
+    powtorka = _post(klient, csrf_sesji, "/dra-rca-platnika/wplata", token=TOKEN_2, **pola)
 
     assert odp.status_code == 200, odp.text
     assert powtorka.status_code == 200
@@ -191,7 +191,7 @@ def test_wplata_w_terminie_daje_kol15_w_miesiacu_naleznosci_raz_na_token(
 def test_nkup_w_jdg_to_odmowa_bez_wpisu(klient, csrf_sesji, ustawienia, baza_ksiegowa):
     _przygotuj(ustawienia, baza_ksiegowa)
 
-    odp = _post(klient, csrf_sesji, "/podatki/platnika/nkup", okres=OKRES)
+    odp = _post(klient, csrf_sesji, "/dra-rca-platnika/nkup", okres=OKRES)
 
     assert odp.status_code == 200
     assert "dotyczy spółki" in tekst_strony(odp)
@@ -202,7 +202,7 @@ def test_kod_qr_skladek_platnika_to_png_i_wpis_dziennika(klient, csrf_sesji, ust
     _przygotuj(ustawienia, baza_ksiegowa)
     przed = liczba_dziennika(baza_ksiegowa, "qr_przelew_zapisany")
 
-    odp = _post(klient, csrf_sesji, "/podatki/platnika/qr", okres=OKRES)
+    odp = _post(klient, csrf_sesji, "/dra-rca-platnika/qr", okres=OKRES)
 
     assert odp.status_code == 200, odp.text
     assert "attachment" in odp.headers["content-disposition"]
@@ -211,7 +211,7 @@ def test_kod_qr_skladek_platnika_to_png_i_wpis_dziennika(klient, csrf_sesji, ust
 
 
 def test_zle_wejscie_i_tylko_post(klient, csrf_sesji):
-    assert _post(klient, csrf_sesji, "/podatki/dra-rca", okres="").status_code == 400
-    assert _post(klient, csrf_sesji, "/podatki/dra-rca", token="krotki", okres=OKRES).status_code == 400
-    assert klient.get("/podatki/dra-rca").status_code == 405
-    assert klient.get("/podatki/platnika/wplata").status_code == 405
+    assert _post(klient, csrf_sesji, "/dra-rca-platnika/plik", okres="").status_code == 400
+    assert _post(klient, csrf_sesji, "/dra-rca-platnika/plik", token="krotki", okres=OKRES).status_code == 400
+    assert klient.get("/dra-rca-platnika/plik").status_code == 405
+    assert klient.get("/dra-rca-platnika/wplata").status_code == 405

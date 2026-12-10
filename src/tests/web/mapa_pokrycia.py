@@ -193,13 +193,13 @@ MAPA: dict[str, Wpis] = {
     "odnotuj_pit4r_z_bajtow": Wpis("deklaracje_place", "5d"),
     "ustaw_adres_pit11": Wpis("deklaracje_place", "5d"),
     "wystaw_pit11": Wpis("deklaracje_place", "5d"),
-    # Panel „DRA i RCA płatnika” na Podatkach (E5c, etap 5c): plik KEDU z osobami,
+    # Ekran „Płace > DRA i RCA płatnika” (E5c, etap 5c, tor obu ksiąg): plik KEDU z osobami,
     # odnotowanie, wpłata składek płatnika (E3c), nkup spółki. Testy w
-    # `test_gui_dra_rca_platnika.py` i `web/test_web_dra_rca_platnika.py`.
-    "zapisz_dra_rca_kedu": Wpis("podatki", "5c"),
-    "odnotuj_zlozenie_dra_rca_kedu": Wpis("podatki", "5c"),
-    "zaplac_skladki_platnika": Wpis("podatki", "5c"),
-    "ujmij_nkup_skladek_spolki": Wpis("podatki", "5c"),
+    # `test_gui_dra_rca_platnika.py` i `web/test_web_dra_rca_platnika*.py`.
+    "zapisz_dra_rca_kedu": Wpis("dra_rca_platnika", "5c"),
+    "odnotuj_zlozenie_dra_rca_kedu": Wpis("dra_rca_platnika", "5c"),
+    "zaplac_skladki_platnika": Wpis("dra_rca_platnika", "5c"),
+    "ujmij_nkup_skladek_spolki": Wpis("dra_rca_platnika", "5c"),
     "dodaj_nkup_reczny": Wpis("cit", "5c"),
     "dodaj_rachunek": Wpis("rachunki_bankowe", "5"),
     "ustaw_rachunek_domyslny": Wpis("rachunki_bankowe", "5"),

@@ -3215,3 +3215,50 @@ def test_regula_8_jpk_kr_pd_listy_wyczerpuja_publiczne_funkcje():
         "Nowa publiczna funkcja `uslugi.jpk_kr_pd` musi trafić do jednej z list "
         f"reguły 8 (różnica: {sorted(publiczne ^ opisane)})."
     )
+
+
+# ---------------------------------------------------------------------
+# Reguła 22: panel „DRA i RCA płatnika” osadza tylko ekrany z listy imiennej,
+# a jeden z nich jest w torze obu ksiąg
+#
+# Ekran Podatki jest w torze KPiR, więc bez ekranu w torze obu ksiąg spółka
+# nie składałaby DRA i RCA płatnika za miesiąc z osobami zgłoszonymi. Nowy ekran
+# z panelem to nowy wpis w tej liście, a nie `if` po formie prawnej w kliencie.
+# ---------------------------------------------------------------------
+
+#: Klucz ekranu -> tor (wartości `TOR_KPIR` i `TOR_OBA` z `web/ekrany_gui.py`).
+_R22_EKRANY_Z_PANELEM: dict[str, str] = {
+    "podatki": "kpir",
+    "dra_rca_platnika": "oba",
+}
+
+
+def _moduly_osadzajace_panel(korzen: Path) -> set[str]:
+    """Moduły `gui/screens/*.py`, które wołają `PanelDraRcaPlatnika(...)` (AST, po nazwie)."""
+    znalezione: set[str] = set()
+    for sciezka in sorted((korzen / "gui" / "screens").glob("*.py")):
+        for wezel in ast.walk(_parsuj(sciezka)):
+            if (
+                isinstance(wezel, ast.Call)
+                and isinstance(wezel.func, ast.Name)
+                and wezel.func.id == "PanelDraRcaPlatnika"
+            ):
+                znalezione.add(sciezka.stem)
+    return znalezione
+
+
+def test_regula_22_panel_dra_rca_osadza_tylko_ekrany_z_listy():
+    assert _moduly_osadzajace_panel(PACKAGE_ROOT) == set(_R22_EKRANY_Z_PANELEM), (
+        "Panel „DRA i RCA płatnika” osadzony w ekranie spoza listy reguły 22 "
+        "(dopisz ekran do `_R22_EKRANY_Z_PANELEM` razem z jego torem)."
+    )
+
+
+def test_regula_22_ekran_z_panelem_w_torze_obu_ksiag():
+    from eliczydlo.web import ekrany_gui
+
+    for klucz, tor in _R22_EKRANY_Z_PANELEM.items():
+        assert ekrany_gui.ekran(klucz).tor == tor, klucz
+    assert ekrany_gui.TOR_OBA in _R22_EKRANY_Z_PANELEM.values(), (
+        "Żaden ekran z panelem nie jest w torze obu ksiąg: spółka nie złoży DRA i RCA płatnika."
+    )

@@ -1,0 +1,256 @@
+"""DRA i RCA płatnika (osoby zgłoszone, KEDU 5.7) — odpowiednik `gui/screens/dra_rca_platnika.py`.
+
+Ekran „Płace > DRA i RCA płatnika” jest w torze obu ksiąg, więc spółka dostaje go tu, a nie na
+Podatkach (tor KPiR). Panel tej samej treści zostaje na Podatkach dla JDG; `stan_panelu` daje
+mu ten sam wymóg i te same tokeny.
+
+Trasy wołają te same adaptery co okno i CLI: plik (`zapisz_dra_rca_kedu`, CLI `zus dra-rca-kedu`),
+odnotowanie (`odnotuj_zlozenie_dra_rca_kedu`), wpłata (`zaplac_skladki_platnika`), nkup
+(`ujmij_nkup_skladek_spolki`) i kod QR składek. Wymóg i odmowa pochodzą z usługi; strona nie
+rozstrzyga, czy DRA za miesiąc wchodzi.
+"""
+
+from __future__ import annotations
+
+from typing import Any
+
+from fastapi import APIRouter, Form, HTTPException, Request
+from fastapi.responses import Response
+
+from eliczydlo.klienci import polecenia
+from eliczydlo.web import operacje
+from eliczydlo.web.ekrany import Ekran, KontekstEkranu, otworz, strona_ekranu
+from eliczydlo.web.formaty import ODMOWY_DOMENOWE, SKROT_SHA256, odmowa_xml
+from eliczydlo.web.okres_miesiaca import (
+    nawigacja_okresu,
+    nazwa_miesiaca,
+    odczyt_lub_odmowa,
+    odpowiedz_wyniku,
+    okres_ekranu,
+    okres_formularza,
+    wykonaj_lub_409,
+)
+from eliczydlo.web.pobieranie import dozwolone_korzenie, odpowiedz_plikiem
+
+router = APIRouter()
+EKRAN = Ekran(klucz="dra_rca_platnika", sciezka="/dra-rca-platnika", pokrywa=("dialogi_dra_rca",))
+
+_ODMOWA = "Plik DRA i RCA płatnika nie powstał. "
+
+
+def stan_panelu(kon: KontekstEkranu, miesiac: str) -> dict[str, Any]:
+    """Wymóg za miesiąc (zdanie z usługi albo odmowa) i tokeny czterech akcji panelu.
+    Ten sam słownik dostają Podatki (JDG) i ekran DRA i RCA płatnika."""
+    wymog, odmowa = odczyt_lub_odmowa(
+        lambda: polecenia.wymog_dra_rca_platnika(
+            kon.cfg, kon.conn, miesiac, kontekst=kon.kontekst("DRA i RCA płatnika: wymóg")
+        )
+    )
+    return {
+        "zdanie": wymog.zdanie if wymog is not None else "",
+        "wymagana": wymog.wymagana if wymog is not None else False,
+        "odmowa": odmowa,
+        "token_pliku": operacje.nowy_token(),
+        "token_wplaty": operacje.nowy_token(),
+        "token_nkupu": operacje.nowy_token(),
+        "token_qr": operacje.nowy_token(),
+    }
+
+
+@router.get(EKRAN.sciezka)
+def dra_rca_platnika(request: Request) -> Response:
+    with otworz(request, EKRAN) as kon:
+        miesiac = okres_ekranu(request, kon.teraz)
+        dra_rca = stan_panelu(kon, miesiac)
+    return strona_ekranu(
+        request,
+        kon,
+        "dra_rca_platnika/ekran.html",
+        {
+            "miesiac": miesiac,
+            "miesiac_nazwa": nazwa_miesiaca(miesiac),
+            "nawigacja_miesiaca": nawigacja_okresu(miesiac),
+            "dra_rca": dra_rca,
+        },
+    )
+
+
+def _strona_pliku(
+    request: Request,
+    kon: KontekstEkranu,
+    okres: str,
+    *,
+    wynik: Any = None,
+    blad: str = "",
+    status: int = 200,
+) -> Response:
+    kontekst: dict[str, Any] = {
+        "okres": okres,
+        "blad": blad,
+        "wydruk": polecenia.wydruk_kontrolny_dra_rca_kedu(wynik) if wynik is not None else "",
+        "sciezka": str(wynik.sciezka) if wynik is not None else "",
+        "sha256": wynik.sha256 if wynik is not None else "",
+        "token_pobrania": operacje.nowy_token(),
+        "token_odnotowania": operacje.nowy_token(),
+        "dzis": kon.teraz.date().isoformat(),
+        "powrot": f"{EKRAN.sciezka}?okres={okres}",
+    }
+    return strona_ekranu(request, kon, "dra_rca_platnika/plik.html", kontekst, status=status)
+
+
+@router.post(f"{EKRAN.sciezka}/plik")
+def plik_dra_rca(request: Request, okres: str = Form(""), token_operacji: str = Form("")) -> Response:
+    okres_rca = okres_formularza(okres)
+    operacje.sprawdz_token(token_operacji)
+    with otworz(request, EKRAN) as kon:
+        try:
+            wynik = polecenia.zapisz_dra_rca_kedu(
+                kon.cfg, kon.conn, okres_rca, kontekst=kon.kontekst(f"strona: plik DRA i RCA płatnika za {okres_rca}")
+            )
+        except ODMOWY_DOMENOWE as blad:
+            odmowa = odmowa_xml(blad, wstep=_ODMOWA, polecenie_cli="zus dra-rca-kedu")
+            return _strona_pliku(request, kon, okres_rca, blad=odmowa, status=409)
+        return _strona_pliku(request, kon, okres_rca, wynik=wynik)
+
+
+@router.post(f"{EKRAN.sciezka}/pobierz")
+def pobierz_dra_rca(
+    request: Request,
+    okres: str = Form(""),
+    sha256: str = Form(""),
+    token_operacji: str = Form(""),
+) -> Response:
+    """Oddaje plik DRA i RCA zapisany na nowo tą samą funkcją; inny SHA-256 niż
+    na wydruku to 409 z nowym wydrukiem zamiast pliku."""
+    okres_rca = okres_formularza(okres)
+    if not SKROT_SHA256.fullmatch(sha256):
+        raise HTTPException(status_code=400, detail="Zły skrót SHA-256 pliku.")
+    operacje.sprawdz_token(token_operacji)
+    with otworz(request, EKRAN) as kon:
+        try:
+            wynik = polecenia.zapisz_dra_rca_kedu(
+                kon.cfg, kon.conn, okres_rca, kontekst=kon.kontekst(f"strona: pobranie pliku DRA i RCA za {okres_rca}")
+            )
+        except ODMOWY_DOMENOWE as blad:
+            odmowa = odmowa_xml(blad, wstep=_ODMOWA, polecenie_cli="zus dra-rca-kedu")
+            return _strona_pliku(request, kon, okres_rca, blad=odmowa, status=409)
+        if wynik.sha256 != sha256:
+            return _strona_pliku(
+                request,
+                kon,
+                okres_rca,
+                wynik=wynik,
+                blad=(
+                    "Dane zmieniły się od wygenerowania pliku (inny SHA-256) — plik zapisano na nowo. "
+                    "Sprawdź wydruk kontrolny poniżej i pobierz plik jeszcze raz."
+                ),
+                status=409,
+            )
+        return odpowiedz_plikiem(wynik.sciezka, korzenie=dozwolone_korzenie(kon.cfg))
+
+
+@router.post(f"{EKRAN.sciezka}/odnotuj")
+def odnotuj_dra_rca(
+    request: Request,
+    okres: str = Form(""),
+    sha256: str = Form(""),
+    zlozono: str = Form(""),
+    identyfikator: str = Form(""),
+    token_operacji: str = Form(""),
+) -> Response:
+    """Wpis w rejestrze złożeń dla pliku DRA i RCA zaimportowanego do ePłatnika.
+    Plik na dysku o innym SHA-256 niż na wydruku to odmowa bez wpisu."""
+    okres_rca = okres_formularza(okres)
+    if not SKROT_SHA256.fullmatch(sha256):
+        raise HTTPException(status_code=400, detail="Zły skrót SHA-256 pliku.")
+    if not zlozono.strip():
+        raise HTTPException(status_code=400, detail="Podaj datę złożenia (RRRR-MM-DD).")
+    operacje.sprawdz_token(token_operacji)
+    with otworz(request, EKRAN) as kon:
+
+        def wykonaj() -> dict[str, str]:
+            id_wpisu = polecenia.odnotuj_zlozenie_dra_rca_kedu(
+                kon.cfg,
+                kon.conn,
+                okres_rca,
+                kontekst=kon.kontekst(f"strona: odnotowanie złożenia DRA i RCA za {okres_rca}"),
+                zlozono=zlozono.strip(),
+                identyfikator=identyfikator.strip() or None,
+                oczekiwany_sha256=sha256,
+            )
+            return {
+                "tekst": f"Odnotowano złożenie ZUS DRA płatnika za {okres_rca} (wpis #{id_wpisu} w rejestrze "
+                f"złożeń, SHA-256 pliku {sha256})."
+            }
+
+        wynik, stan = operacje.jednorazowo(kon.ust, "dra_rca_odnotuj", token_operacji, wykonaj)
+    return odpowiedz_wyniku(request, "Rejestr złożeń", wynik, stan)
+
+
+@router.post(f"{EKRAN.sciezka}/wplata")
+def zaplac_skladki_platnika_strona(
+    request: Request,
+    token_operacji: str = Form(""),
+    okres: str = Form(""),
+    data_wplaty: str = Form(""),
+    kwota_wplaty: str = Form(""),
+) -> Response:
+    """Wpłata składek płatnika: ta sama usługa co `place wplata` i okno. Napisy
+    idą prosto do usługi; odmowa wraca jako komunikat."""
+    okres_napis = okres_formularza(okres)
+    operacje.sprawdz_token(token_operacji)
+    with otworz(request, EKRAN) as kon:
+
+        def wykonaj() -> dict[str, str]:
+            wplata = polecenia.zaplac_skladki_platnika(
+                kon.cfg,
+                kon.conn,
+                okres=okres_napis,
+                data_tekst=data_wplaty,
+                kwota_tekst=kwota_wplaty,
+                kontekst=kon.kontekst(f"strona: wpłata składek płatnika za {okres_napis}"),
+            )
+            return {"tekst": wplata.komunikat}
+
+        wynik, stan = operacje.jednorazowo(kon.ust, "platnik_wplata", token_operacji, wykonaj)
+    return odpowiedz_wyniku(request, "Wpłata składek płatnika", wynik, stan)
+
+
+@router.post(f"{EKRAN.sciezka}/nkup")
+def ujmij_nkup_platnika(request: Request, token_operacji: str = Form(""), okres: str = Form("")) -> Response:
+    """Nkup składek spółki za miesiąc (`place nkup`): ta sama usługa co okno."""
+    okres_napis = okres_formularza(okres)
+    operacje.sprawdz_token(token_operacji)
+    with otworz(request, EKRAN) as kon:
+
+        def wykonaj() -> dict[str, str]:
+            id_roznicy = polecenia.ujmij_nkup_skladek_spolki(
+                kon.cfg,
+                kon.conn,
+                okres=okres_napis,
+                dzisiaj=kon.teraz.date(),
+                kontekst=kon.kontekst(f"strona: nkup składek płatnika za {okres_napis}"),
+            )
+            return {"tekst": f"Nkup składek płatnika ujęty (różnica podatkowa #{id_roznicy})."}
+
+        wynik, stan = operacje.jednorazowo(kon.ust, "platnik_nkup", token_operacji, wykonaj)
+    return odpowiedz_wyniku(request, "Nkup składek spółki", wynik, stan)
+
+
+@router.post(f"{EKRAN.sciezka}/qr")
+def kod_qr_platnika(request: Request, okres: str = Form(""), token_operacji: str = Form("")) -> Response:
+    """Kod QR przelewu składek płatnika na rachunek ZUS (PNG jako załącznik). Rodzaj
+    stały: strona nie wybiera pozycji, bo składki płatnika to jedna pozycja."""
+    okres_napis = okres_formularza(okres)
+    operacje.sprawdz_token(token_operacji)
+    with otworz(request, EKRAN) as kon:
+        wynik = wykonaj_lub_409(
+            lambda: polecenia.zapisz_kod_qr_przelewu(
+                kon.cfg,
+                kon.conn,
+                okres_napis,
+                polecenia.RODZAJ_QR_SKLADEK_PLATNIKA,
+                kontekst=kon.kontekst(f"strona: kod QR składek płatnika za {okres_napis}"),
+            )
+        )
+        return odpowiedz_plikiem(wynik.sciezka, korzenie=dozwolone_korzenie(kon.cfg))

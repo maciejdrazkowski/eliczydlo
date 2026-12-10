@@ -17,10 +17,10 @@
     </dl>
     <h3>Wydruk kontrolny</h3>
     <pre class="wydruk-kontrolny">{{ wydruk }}</pre>
-    {{ przycisk_pobrania("/podatki/dra-rca/pobierz", token_pobrania, "Pobierz plik KEDU", [("okres", okres), ("sha256", sha256)]) }}
+    {{ przycisk_pobrania("/dra-rca-platnika/pobierz", token_pobrania, "Pobierz plik KEDU", [("okres", okres), ("sha256", sha256)]) }}
     <h3>Odnotuj złożenie</h3>
     <p>Po imporcie tego pliku do ePłatnika i wysyłce do ZUS zapisz złożenie w rejestrze. Program sprawdzi, że plik na dysku ma SHA-256 z wydruku powyżej.</p>
-    <form method="post" action="/podatki/dra-rca/odnotuj" hx-post="/podatki/dra-rca/odnotuj" hx-target="#wynik-odnotowania-dra-rca">
+    <form method="post" action="/dra-rca-platnika/odnotuj" hx-post="/dra-rca-platnika/odnotuj" hx-target="#wynik-odnotowania-dra-rca">
       <input type="hidden" name="csrf" value="{{ csrf }}">
       <input type="hidden" name="token_operacji" value="{{ token_odnotowania }}">
       <input type="hidden" name="okres" value="{{ okres }}">
@@ -32,6 +32,6 @@
     {# data-pokaz-odmowe: ui.js wstawia też odpowiedzi 400/409 (htmx domyślnie ich nie podmienia). #}
     <div id="wynik-odnotowania-dra-rca" data-pokaz-odmowe aria-live="polite"></div>
   {% endif %}
-  <p><a href="{{ powrot }}">Wróć do ekranu Podatki</a></p>
+  <p><a href="{{ powrot }}">Wróć do ekranu DRA i RCA płatnika</a></p>
 </section>
 {% endblock %}

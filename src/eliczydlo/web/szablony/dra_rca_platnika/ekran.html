@@ -1,0 +1,9 @@
+{% extends "baza.html" %}
+{% from "rozliczenie/_wspolne.html" import wybor_okresu %}
+{% block tytul %}DRA i RCA płatnika{% endblock %}
+{% block style %}<link rel="stylesheet" href="{{ statyka('ekrany/rozliczenie.css') }}">{% endblock %}
+{% block podtytul %}<p class="podtytul">Miesiąc rozliczeniowy: {{ miesiac_nazwa }} · osoby zgłoszone w deklaracji ZUS DRA i RCA płatnika</p>{% endblock %}
+{% block akcje %}{{ wybor_okresu(miesiac, nawigacja_miesiaca) }}{% endblock %}
+{% block tresc %}
+{% include "dra_rca_platnika/_panel.html" %}
+{% endblock %}

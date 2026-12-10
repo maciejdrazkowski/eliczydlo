@@ -54,9 +54,12 @@ class PanelDraRcaPlatnika(QGroupBox):
     """Grupa „DRA i RCA płatnika” z wymogiem, plikiem KEDU, odnotowaniem, wpłatą
     składek, nkupem spółki i kodem QR składek. Każdy wynik to wynik usługi."""
 
-    def __init__(self, cfg: Konfiguracja, watek: WatekBazy, parent: QWidget | None = None) -> None:
+    def __init__(
+        self, cfg: Konfiguracja, watek: WatekBazy, miejsce: str, parent: QWidget | None = None
+    ) -> None:
         super().__init__("DRA i RCA płatnika (KEDU 5.7) z osobami zgłoszonymi", parent)
         self._watek = watek
+        self._miejsce = miejsce
         self._kontekst = PowlokaEkranu(self, watek, cfg.firma_nip, lambda _entity_id: self.wyczysc())
         self.ostatni_plik: PlikDraRcaKedu | None = None
         self._okres_pliku = ""
@@ -191,7 +194,7 @@ class PanelDraRcaPlatnika(QGroupBox):
         self._przycisk_qr.clicked.connect(self._kod_qr)
         self._watek.wynik_gotowy.connect(self._wynik_gotowy)
         for pole in _POLECENIA:
-            self._watek.router_bledow.zarejestruj(pole, self._blad)
+            self._watek.router_bledow.zarejestruj(self._id(pole), self._blad)
 
     def wyczysc(self) -> None:
         """Stan jak tuż po zbudowaniu — też po przełączeniu podmiotu."""
@@ -222,11 +225,27 @@ class PanelDraRcaPlatnika(QGroupBox):
     def _okres(self) -> str:
         return self._pole_okres.text().strip()
 
+    def _id(self, pole: str) -> tuple[str, str]:
+        """Identyfikator zlecenia tego miejsca. Panel na Podatkach i na ekranie Płace stoją w
+        jednym oknie, a router przyjmuje jednego właściciela na `id`, więc każde miejsce ma własne."""
+        return (self._miejsce, pole)
+
+    def _pole(self, id_polecenia: object) -> str | None:
+        """Pole zlecenia tego panelu albo None, gdy zlecenie jest z drugiego miejsca."""
+        if (
+            isinstance(id_polecenia, tuple)
+            and len(id_polecenia) == 2
+            and id_polecenia[0] == self._miejsce
+            and id_polecenia[1] in _POLECENIA
+        ):
+            return id_polecenia[1]
+        return None
+
     def _sprawdz_wymog(self) -> None:
         okres = self._okres()
         self._przycisk_wymogu.setEnabled(False)
         self._kontekst.wyslij(
-            self._watek, _POL_WYMOG, polecenia.wymog_dra_rca_platnika, okres, opis=f"Wymóg DRA i RCA za {okres}"
+            self._watek, self._id(_POL_WYMOG), polecenia.wymog_dra_rca_platnika, okres, opis=f"Wymóg DRA i RCA za {okres}"
         )
 
     def _zapisz_plik(self) -> None:
@@ -237,7 +256,7 @@ class PanelDraRcaPlatnika(QGroupBox):
         self._przycisk_odnotuj.setEnabled(False)
         self._wynik_odnotowania.clear()
         self._kontekst.wyslij(
-            self._watek, _POL_PLIK, polecenia.zapisz_dra_rca_kedu, okres, opis=f"Plik DRA i RCA płatnika za {okres}"
+            self._watek, self._id(_POL_PLIK), polecenia.zapisz_dra_rca_kedu, okres, opis=f"Plik DRA i RCA płatnika za {okres}"
         )
 
     def _odnotuj(self) -> None:
@@ -246,7 +265,7 @@ class PanelDraRcaPlatnika(QGroupBox):
         self._przycisk_odnotuj.setEnabled(False)
         self._kontekst.wyslij(
             self._watek,
-            _POL_ODNOTUJ,
+            self._id(_POL_ODNOTUJ),
             polecenia.odnotuj_zlozenie_dra_rca_kedu,
             self._okres_pliku,
             opis=f"Odnotowanie złożenia DRA i RCA za {self._okres_pliku}",
@@ -260,7 +279,7 @@ class PanelDraRcaPlatnika(QGroupBox):
         self._przycisk_wplaty.setEnabled(False)
         self._kontekst.wyslij(
             self._watek,
-            _POL_WPLATA,
+            self._id(_POL_WPLATA),
             polecenia.zaplac_skladki_platnika,
             okres=okres,
             opis=f"Wpłata składek płatnika za {okres}",
@@ -273,7 +292,7 @@ class PanelDraRcaPlatnika(QGroupBox):
         self._przycisk_nkup.setEnabled(False)
         self._kontekst.wyslij(
             self._watek,
-            _POL_NKUP,
+            self._id(_POL_NKUP),
             polecenia.ujmij_nkup_skladek_spolki,
             okres=okres,
             opis=f"Nkup składek płatnika za {okres}",
@@ -285,7 +304,7 @@ class PanelDraRcaPlatnika(QGroupBox):
         self._przycisk_qr.setEnabled(False)
         self._kontekst.wyslij(
             self._watek,
-            _POL_QR,
+            self._id(_POL_QR),
             polecenia.zapisz_kod_qr_przelewu,
             okres,
             polecenia.RODZAJ_QR_SKLADEK_PLATNIKA,
@@ -293,16 +312,15 @@ class PanelDraRcaPlatnika(QGroupBox):
         )
 
     def _wynik_gotowy(self, id_polecenia: object, wynik: object) -> None:
-        if id_polecenia not in _POLECENIA:
+        pole = self._pole(id_polecenia)
+        if pole is None or not self._kontekst.przyjmij(id_polecenia):
             return
-        if not self._kontekst.przyjmij(id_polecenia):
-            return
-        if id_polecenia == _POL_WYMOG:
+        if pole == _POL_WYMOG:
             assert isinstance(wynik, WymogDraRca)
             self._przycisk_wymogu.setEnabled(True)
             self._wymog.setText(wynik.zdanie)
             self._przycisk.setEnabled(wynik.wymagana)
-        elif id_polecenia == _POL_PLIK:
+        elif pole == _POL_PLIK:
             assert isinstance(wynik, PlikDraRcaKedu)
             self._przycisk.setEnabled(True)
             self.ostatni_plik = wynik
@@ -316,15 +334,15 @@ class PanelDraRcaPlatnika(QGroupBox):
             self._sha256.setText(f"SHA-256: {wynik.sha256}")
             self._wydruk.setPlainText(polecenia.wydruk_kontrolny_dra_rca_kedu(wynik))
             self._pokaz_wynik(True)
-        elif id_polecenia == _POL_ODNOTUJ:
+        elif pole == _POL_ODNOTUJ:
             self._wynik_odnotowania.setText(
                 f"Odnotowano złożenie ZUS DRA za {self._okres_pliku} (wpis #{wynik} w rejestrze złożeń)."
             )
-        elif id_polecenia == _POL_WPLATA:
+        elif pole == _POL_WPLATA:
             assert isinstance(wynik, WynikWplatyPlatnika)
             self._przycisk_wplaty.setEnabled(True)
             self._wynik_wplaty.setText(wynik.komunikat)
-        elif id_polecenia == _POL_NKUP:
+        elif pole == _POL_NKUP:
             self._przycisk_nkup.setEnabled(True)
             self._wynik_nkupu.setText(f"Nkup składek płatnika ujęty (różnica podatkowa #{wynik}).")
         else:
@@ -333,26 +351,27 @@ class PanelDraRcaPlatnika(QGroupBox):
             self._wynik_qr.setText(polecenia.wydruk_kod_qr_przelewu(wynik))
 
     def _blad(self, id_polecenia: object, wyjatek: BaseException) -> None:
-        if not self._kontekst.przyjmij(id_polecenia):
+        pole = self._pole(id_polecenia)
+        if pole is None or not self._kontekst.przyjmij(id_polecenia):
             return
         notatki = "".join(f" {n}" for n in getattr(wyjatek, "__notes__", ()))
         tekst = f"{wyjatek}{notatki}"
-        if id_polecenia == _POL_WYMOG:
+        if pole == _POL_WYMOG:
             self._przycisk_wymogu.setEnabled(True)
             self._wymog.setText(f"Wymóg nie sprawdzony. {tekst}")
-        elif id_polecenia == _POL_PLIK:
+        elif pole == _POL_PLIK:
             self._przycisk.setEnabled(True)
             self.ostatni_plik = None
             self._okres_pliku = ""
             self._komunikat.setText(f"Plik DRA i RCA płatnika nie powstał. {tekst}")
             self._pokaz_wynik(False)
-        elif id_polecenia == _POL_ODNOTUJ:
+        elif pole == _POL_ODNOTUJ:
             self._przycisk_odnotuj.setEnabled(self.ostatni_plik is not None)
             self._wynik_odnotowania.setText(f"Wpis nie powstał. {tekst}")
-        elif id_polecenia == _POL_WPLATA:
+        elif pole == _POL_WPLATA:
             self._przycisk_wplaty.setEnabled(True)
             self._wynik_wplaty.setText(f"Wpłata nie zapisana. {tekst}")
-        elif id_polecenia == _POL_NKUP:
+        elif pole == _POL_NKUP:
             self._przycisk_nkup.setEnabled(True)
             self._wynik_nkupu.setText(f"Nkup nie ujęty. {tekst}")
         else:
