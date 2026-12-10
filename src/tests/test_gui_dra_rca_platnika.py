@@ -256,25 +256,42 @@ def test_zasilek_312_i_311_art_30a_w_oknie_przez_usluge(qtbot, tmp_path, pomost_
     panel._zasilek_wariant.setCurrentIndex(panel._zasilek_wariant.findData("art_30a"))
     panel._zasilek_od.setText("2026-11-10")
     panel._zasilek_do.setText("2026-11-11")
+    # Bez daty porodu program nie liczy terminu z art. 30a ust. 1 i odmawia.
+    przed = panel._wynik_zasilku.text()
     panel._przycisk_zasilku.click()
-    qtbot.waitUntil(lambda: panel._wynik_zasilku.text() != "Dopisano zasiłek ZUS nr 1.", timeout=10000)
+    qtbot.waitUntil(lambda: panel._wynik_zasilku.text() != przed, timeout=10000)
+    assert "wymaga daty porodu" in panel._wynik_zasilku.text()
+
+    # Z datą porodu, bez daty wniosku: odmowa z nazwanym oświadczeniem.
+    panel._zasilek_porod.setText("2026-10-20")
+    przed = panel._wynik_zasilku.text()
+    panel._przycisk_zasilku.click()
+    qtbot.waitUntil(lambda: panel._wynik_zasilku.text() != przed, timeout=10000)
     assert "wniosek z art. 30a złożony w terminie" in panel._wynik_zasilku.text()
 
+    # Wniosek 11.11.2026 to 22. dzień po porodzie 20.10.2026: po terminie, bez wiersza.
+    panel._zasilek_wniosek30a.setText("2026-11-11")
+    przed = panel._wynik_zasilku.text()
+    panel._przycisk_zasilku.click()
+    qtbot.waitUntil(lambda: panel._wynik_zasilku.text() != przed, timeout=10000)
+    assert "jest po terminie" in panel._wynik_zasilku.text()
+
     panel._zasilek_wniosek30a.setText("2026-10-30")
+    przed = panel._wynik_zasilku.text()
     panel._przycisk_zasilku.click()
     qtbot.waitUntil(lambda: panel._wynik_zasilku.text() == "Dopisano zasiłek ZUS nr 2.", timeout=10000)
 
     conn = db.polacz(sciezka_bazy)
     try:
         wiersze = conn.execute(
-            "SELECT kod_swiadczenia, rodzaj_opieki, dziecko_do_2_lat, wariant_wniosku, wniosek_30a_data "
+            "SELECT kod_swiadczenia, rodzaj_opieki, dziecko_do_2_lat, wariant_wniosku, wniosek_30a_data, data_porodu "
             "FROM nieobecnosc_zus_rsa ORDER BY id"
         ).fetchall()
     finally:
         conn.close()
     assert [tuple(w) for w in wiersze] == [
-        ("312", "chore_dziecko_do_14", 1, None, None),
-        ("311", None, None, "art_30a", "2026-10-30"),
+        ("312", "chore_dziecko_do_14", 1, None, None, None),
+        ("311", None, None, "art_30a", "2026-10-30", "2026-10-20"),
     ]
 
 

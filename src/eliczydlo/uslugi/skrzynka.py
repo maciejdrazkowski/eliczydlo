@@ -1554,6 +1554,11 @@ _KLUCZE_OSOBY_FIZYCZNEJ = frozenset(
         rejestr_regul.KUP_PODWYZSZONE,
         rejestr_regul.KUP_PROCENT_ZLECENIA,
         rejestr_regul.FGSP_STAWKA,
+        # Podwyższenie zasiłku macierzyńskiego do świadczenia rodzicielskiego (art. 31 ust. 3a-3c ustawy
+        # zasiłkowej, kwota z art. 17c ust. 5 ustawy o świadczeniach rodzinnych) czyta `uslugi.place` wprost z
+        # rejestru przy zasiłkach płatnika, tak jak FGSŁ przy listach płac: karta JDG, bez pozycji spółki.
+        # Na 2027 kwoty nie ma (zakodowana tylko na 2026), więc karta grudniowa to zgłasza.
+        rejestr_regul.SWIADCZENIE_RODZICIELSKIE_MIESIECZNE,
     }
 )
 #: Klucze, które liczy SPÓŁKA: stawki CIT. `podatki.cit` czyta je wprost
