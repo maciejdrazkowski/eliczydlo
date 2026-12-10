@@ -9848,6 +9848,9 @@ def _polecenie_place_zasilek_zus(args: argparse.Namespace) -> int:
             rodzaj_opieki=args.rodzaj_opieki,
             inni_czlonkowie_moga_opiekowac=None if args.inni_czlonkowie is None else args.inni_czlonkowie == "tak",
             wariant_wniosku=args.wariant,
+            dziecko_do_2_lat=None if args.dziecko_do_2_lat is None else args.dziecko_do_2_lat == "tak",
+            wniosek_30a_data_tekst=args.wniosek_30a_data,
+            przypadek_art_31=args.przypadek_art_31,
         )
     except NieprawidloweDaneError as e:
         print(f"ODMOWA: {e}")
@@ -14086,8 +14089,8 @@ def _uruchom(argv: list[str] | None = None) -> int:
     place_zasilek_dodaj.add_argument(
         "--kod",
         required=True,
-        choices=uslugi_place.KODY_ZASILKU_ZUS,
-        help="kod świadczenia RSA: 311, 319, 327 macierzyński; 312 opiekuńczy; 313 chorobowy; 314 wypadkowy",
+        choices=uslugi_place.KODY_ZASILKU_ZUS + tuple(place_zasilki_modul.KODY_POZA_ZAKRESEM),
+        help="kod świadczenia RSA: 311, 319, 327 macierzyński; 312 opiekuńczy; 313 chorobowy; 314 wypadkowy; 329 odmawia (art. 31 ust. 3a-3c)",
     )
     place_zasilek_dodaj.add_argument("--od", required=True, metavar="RRRR-MM-DD")
     place_zasilek_dodaj.add_argument("--do", required=True, metavar="RRRR-MM-DD")
@@ -14105,6 +14108,21 @@ def _uruchom(argv: list[str] | None = None) -> int:
         "--wariant",
         choices=place_zasilki_modul.WARIANTY_MACIERZYNSKIE,
         help="tylko 311 i 319: standard (art. 31 ust. 1-2) albo art_30a (wniosek, 81,5 %%, art. 31 ust. 3)",
+    )
+    place_zasilek_dodaj.add_argument(
+        "--dziecko-do-2-lat",
+        choices=("tak", "nie"),
+        help="tylko 312 przy innych członkach (art. 34) i rodzaju chore_dziecko_do_14: czy dziecko ma do 2 lat",
+    )
+    place_zasilek_dodaj.add_argument(
+        "--wniosek-30a-data",
+        metavar="RRRR-MM-DD",
+        help="tylko wariant art_30a: data złożenia wniosku, oświadczenie „wniosek z art. 30a złożony w terminie”",
+    )
+    place_zasilek_dodaj.add_argument(
+        "--przypadek-art-31",
+        choices=tuple(place_zasilki_modul.PRZYPADKI_ART_31),
+        help="przypadek art. 31 ustawy zasiłkowej, którego program nie liczy: zgłoszenie daje odmowę z przepisem",
     )
     place_zasilek_usun = place_zasilek_sub.add_parser(
         "usun", help="usuń zasiłek z ZUSRSA, dopóki DRA za jego miesiąc nie jest złożona"

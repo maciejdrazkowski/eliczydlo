@@ -227,6 +227,19 @@ class PanelDraRcaPlatnika(QGroupBox):
         self._zasilek_inni.addItem("inni członkowie (art. 34): nie dotyczy", None)
         self._zasilek_inni.addItem("nie", False)
         self._zasilek_inni.addItem("tak", True)
+        self._zasilek_dziecko = QComboBox()
+        self._zasilek_dziecko.setObjectName("dra_rca_zasilek_dziecko")
+        self._zasilek_dziecko.addItem("dziecko do 2 lat (art. 34): nie dotyczy", None)
+        self._zasilek_dziecko.addItem("nie", False)
+        self._zasilek_dziecko.addItem("tak", True)
+        self._zasilek_wniosek30a = QLineEdit()
+        self._zasilek_wniosek30a.setObjectName("dra_rca_zasilek_wniosek30a")
+        self._zasilek_wniosek30a.setPlaceholderText("wniosek art. 30a złożony w terminie: data (RRRR-MM-DD)")
+        self._zasilek_przypadek = QComboBox()
+        self._zasilek_przypadek.setObjectName("dra_rca_zasilek_przypadek")
+        self._zasilek_przypadek.addItem("przypadek art. 31: nie dotyczy", None)
+        for przypadek, opis in polecenia.OPISY_PRZYPADKOW_ART_31:
+            self._zasilek_przypadek.addItem(opis, przypadek)
         self._przycisk_zasilku = QPushButton("Dopisz zasiłek ZUS")
         self._przycisk_zasilku.setObjectName("dra_rca_zasilek")
         self._wynik_zasilku = QLabel()
@@ -262,6 +275,9 @@ class PanelDraRcaPlatnika(QGroupBox):
         uklad_zasilku.addWidget(self._zasilek_wariant)
         uklad_zasilku.addWidget(self._zasilek_rodzaj)
         uklad_zasilku.addWidget(self._zasilek_inni)
+        uklad_zasilku.addWidget(self._zasilek_dziecko)
+        uklad_zasilku.addWidget(self._zasilek_wniosek30a)
+        uklad_zasilku.addWidget(self._zasilek_przypadek)
         uklad_zasilku.addWidget(self._przycisk_zasilku)
         uklad_zasilku.addStretch()
 
@@ -523,6 +539,9 @@ class PanelDraRcaPlatnika(QGroupBox):
             rodzaj_opieki=self._zasilek_rodzaj.currentData(),
             inni_czlonkowie_moga_opiekowac=self._zasilek_inni.currentData(),
             wariant_wniosku=self._zasilek_wariant.currentData(),
+            dziecko_do_2_lat=self._zasilek_dziecko.currentData(),
+            wniosek_30a_data_tekst=self._zasilek_wniosek30a.text().strip(),
+            przypadek_art_31=self._zasilek_przypadek.currentData(),
         )
 
     def _ujmij_nkup(self) -> None:
