@@ -9740,7 +9740,6 @@ def _polecenie_place_zasilek_zus(args: argparse.Namespace) -> int:
             kod_swiadczenia=args.kod,
             okres_od_tekst=args.od,
             okres_do_tekst=args.do,
-            zgloszonych_do_chorobowego_tekst=args.zgloszonych,
         )
     except NieprawidloweDaneError as e:
         print(f"ODMOWA: {e}")
@@ -13833,7 +13832,7 @@ def _uruchom(argv: list[str] | None = None) -> int:
     place_wplata_parser.add_argument("--data", required=True, metavar="RRRR-MM-DD", help="data wpłaty")
     place_wplata_parser.add_argument("--kwota", required=True, metavar="ZŁ", help="kwota wpłaty, np. 3815,67")
     place_zasilek_parser = place_sub.add_parser(
-        "zasilek-zus", help="zasiłek chorobowy wypłacany przez ZUS (płatnik do 20 zgłoszonych) w ZUSRSA"
+        "zasilek-zus", help="zasiłek chorobowy wypłacany przez ZUS (liczba z kartoteki, art. 61 ust. 2) w ZUSRSA"
     )
     place_zasilek_sub = place_zasilek_parser.add_subparsers(dest="place_zasilek_polecenie", required=True)
     place_zasilek_dodaj = place_zasilek_sub.add_parser("dodaj", help="wpisz zasiłek umowy za miesiąc pliku RSA")
@@ -13844,10 +13843,6 @@ def _uruchom(argv: list[str] | None = None) -> int:
     place_zasilek_dodaj.add_argument("--kod", required=True, metavar="313", help="kod świadczenia, obsługiwany 313")
     place_zasilek_dodaj.add_argument("--od", required=True, metavar="RRRR-MM-DD")
     place_zasilek_dodaj.add_argument("--do", required=True, metavar="RRRR-MM-DD")
-    place_zasilek_dodaj.add_argument(
-        "--zgloszonych", required=True, metavar="N",
-        help="osoby zgłoszone do chorobowego na 30 listopada poprzedniego roku (art. 61 ust. 2)",
-    )
     place_nkup_parser = place_sub.add_parser(
         "nkup", help="spółka: składki płatnika nieopłacone w terminie DRA jako nkup (CIT)"
     )

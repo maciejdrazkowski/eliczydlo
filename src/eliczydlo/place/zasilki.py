@@ -26,9 +26,8 @@ jednolity tekst Dz.U. 2026 poz. 854):
 
 Nieobsługiwane w tym module, więc odmowa z nazwanym powodem: zasiłek 100 %,
 zasiłek opiekuńczy i macierzyński, podstawa z art. 37 i 38 ust. 2-3
-(niepełne miesiące, miesiące bez wynagrodzenia), podstawa z art. 36 ust. 2
-(niezdolność przed pełnymi 12 miesiącami) oraz przypadek płatnika bez zgłoszeń
-na 30 listopada (art. 61 ust. 2 zdanie drugie).
+(niepełne miesiące, miesiące bez wynagrodzenia) oraz podstawa z art. 36 ust. 2
+(niezdolność przed pełnymi 12 miesiącami).
 """
 
 from __future__ import annotations
@@ -121,18 +120,17 @@ def kwota_zasilku_chorobowego(podstawa: Decimal, dni: int) -> Decimal:
     return _grosz(podstawa * dni * STOPA_ZASILKU_PODSTAWOWA / DNI_W_MIESIACU_ZASILKOWYM)
 
 
-def platnik_wyplaca_zasilki(liczba_ubezpieczonych_na_30_listopada: int) -> bool:
+def platnik_wyplaca_zasilki(liczba_ubezpieczonych: int) -> bool:
     """Art. 61 ust. 1 pkt 1 i 2 lit. a oraz ust. 2: czy płatnik wypłaca zasiłek.
 
-    Liczba to osoby zgłoszone do ubezpieczenia chorobowego według stanu na
-    30 listopada poprzedniego roku. Przy zerze zgłoszeń ustawa liczy od
-    pierwszego miesiąca zgłoszenia (ust. 2), czego ten moduł nie robi, więc zero
-    jest odmową, a nie wynikiem. Ponad 20 wypłaca płatnik (True), do 20 wypłaca ZUS (False).
+    Liczbę ustala usługa z kartoteki (stan na 30 listopada poprzedniego roku albo,
+    przy zerze, pierwszy miesiąc zgłoszenia, ust. 2 zdanie drugie). Tu zero nie ma
+    znaczenia progowego, więc jest błędem wołającego, a nie wynikiem "ZUS wypłaca".
+    Ponad 20 wypłaca płatnik (True), do 20 wypłaca ZUS (False).
     """
-    if liczba_ubezpieczonych_na_30_listopada == 0:
+    if liczba_ubezpieczonych < 1:
         raise NieprawidloweDaneError(
-            "Płatnik nie miał nikogo zgłoszonego do chorobowego na 30 listopada; "
-            "próg z art. 61 ust. 2 zdanie drugie nie jest obsługiwany.",
-            kod="zasilki.prog_zero",
+            "Liczba ubezpieczonych do chorobowego musi być dodatnia: program nie wylicza progu z zera.",
+            kod="zasilki.liczba",
         )
-    return liczba_ubezpieczonych_na_30_listopada > PROG_LICZBY_UBEZPIECZONYCH
+    return liczba_ubezpieczonych > PROG_LICZBY_UBEZPIECZONYCH

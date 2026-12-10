@@ -103,6 +103,7 @@ def test_prog_art_61_przy_dwudziestu_jeden_platnik_wyplaca():
     assert z.platnik_wyplaca_zasilki(21) is True
 
 
-def test_prog_art_61_ust_2_gdy_brak_zgloszen_na_30_listopada():
-    with pytest.raises(NieprawidloweDaneError, match="art. 61 ust. 2"):
+def test_zero_nie_ustala_progu_liczbe_daje_kartoteka_art_61_ust_2():
+    # Zero to brak liczby, nie wynik „ZUS wypłaca”: liczy ją usługa z kartoteki.
+    with pytest.raises(NieprawidloweDaneError, match="dodatnia"):
         z.platnik_wyplaca_zasilki(0)

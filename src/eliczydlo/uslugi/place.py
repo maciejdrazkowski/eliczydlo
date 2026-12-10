@@ -1185,6 +1185,36 @@ def _wynagrodzenie_chorobowe(conn: sqlite3.Connection, lista_id: int, umowa_id: 
 KOD_ZASILKU_ZUS = "313"
 
 
+def _liczba_do_art_61_ust_2(conn: sqlite3.Connection, rok: int) -> tuple[int, str]:
+    """Liczba ubezpieczonych zgłoszonych do chorobowego dla zasiłków roku `rok` i jej podstawa.
+
+    Art. 61 ust. 2: stan na 30 listopada roku poprzedniego. Gdy na ten dzień nikogo nie ma,
+    liczba z pierwszego miesiąca, w którym płatnik zgłosił kogoś do chorobowego (zdanie
+    dalsze). Brak takiego zgłoszenia to odmowa: program nie zgaduje progu.
+    """
+    stan = date(rok - 1, 11, 30)
+    liczba = kartoteka.liczba_zgloszonych_do_chorobowego(conn, stan, stan)
+    if liczba > 0:
+        return liczba, f"stan na {stan.isoformat()}"
+    if kartoteka.chorobowe_zaczete_do(conn, stan):
+        raise NieprawidloweDaneError(
+            f"Na {stan.isoformat()} nikogo nie ma w chorobowym, ale płatnik zgłaszał kogoś wcześniej. "
+            "Zdanie drugie art. 61 ust. 2 liczy pierwszy miesiąc zgłoszenia, a przy wcześniejszych "
+            "zgłoszeniach program nie rozstrzyga, który to miesiąc. Odmowa, bez zgadywania.",
+            kod="place.zasilek",
+        )
+    pierwszy = kartoteka.pierwszy_poczatek_chorobowego_po(conn, stan)
+    if pierwszy is None:
+        raise NieprawidloweDaneError(
+            f"Na {stan.isoformat()} nikogo nie zgłoszono do chorobowego, a późniejszego zgłoszenia "
+            "nie ma. Art. 61 ust. 2 nie daje liczby, więc program nie ustala progu.",
+            kod="place.zasilek",
+        )
+    od, do = kartoteka.granice_miesiaca(f"{pierwszy:%Y-%m}")
+    liczba = kartoteka.liczba_zgloszonych_do_chorobowego(conn, od, do)
+    return liczba, f"pierwszy miesiąc zgłoszenia {od:%Y-%m}"
+
+
 def dodaj_nieobecnosc_zus_rsa(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,
@@ -1195,15 +1225,15 @@ def dodaj_nieobecnosc_zus_rsa(
     kod_swiadczenia: str,
     okres_od_tekst: str,
     okres_do_tekst: str,
-    zgloszonych_do_chorobowego_tekst: str,
 ) -> int:
-    """Zgłasza w ZUSRSA zasiłek chorobowy, który wypłaca ZUS (płatnik do 20 zgłoszonych).
+    """Zgłasza w ZUSRSA zasiłek chorobowy, który wypłaca ZUS.
 
     Zasiłek idzie kodem i okresem, bez dni i kwoty (III.B p5 i p6 są opcjonalne w XSD).
-    Odmowy: umowa spoza umowy o pracę, kod inny niż 313, miesiąc spoza RRRR-MM, okres
-    poza miesiącem albo umową, nakładanie na wpisany zasiłek tej umowy, liczba
-    zgłoszonych do chorobowego zero (art. 61 ust. 2) albo ponad 20 (płatnik wypłaca
-    zasiłek, a jego rozliczenia w DRA program nie zna: art. 46 ust. 2 u.s.u.s.).
+    Liczbę ubezpieczonych do chorobowego program bierze z kartoteki (art. 61 ust. 2), nie od
+    wołającego. Odmowy: umowa spoza umowy o pracę, kod inny niż 313, miesiąc spoza RRRR-MM,
+    okres poza miesiącem albo umową, nakładanie na wpisany zasiłek tej umowy, ponad 20
+    ubezpieczonych (płatnik wypłaca zasiłek, a jego rozliczenia w DRA program nie zna:
+    art. 46 ust. 2 u.s.u.s.), brak zgłoszeń do chorobowego.
     """
     umowa = kartoteka.pobierz_umowe(conn, umowa_id)
     if umowa is None:
@@ -1243,18 +1273,10 @@ def dodaj_nieobecnosc_zus_rsa(
         raise NieprawidloweDaneError(
             f"Zasiłek wychodzi poza okres umowy nr {umowa.id}.", kod="place.okres"
         )
-    try:
-        zgloszonych = int(zgloszonych_do_chorobowego_tekst.strip())
-    except ValueError as blad:
-        raise NieprawidloweDaneError(
-            f"Liczba zgłoszonych do chorobowego: „{zgloszonych_do_chorobowego_tekst}” nie jest liczbą całkowitą.",
-            kod="place.zasilek",
-        ) from blad
-    if zgloszonych < 0:
-        raise NieprawidloweDaneError("Liczba zgłoszonych do chorobowego nie może być ujemna.", kod="place.zasilek")
+    zgloszonych, podstawa = _liczba_do_art_61_ust_2(conn, pierwszy.year)
     if place_zasilki.platnik_wyplaca_zasilki(zgloszonych):
         raise NieprawidloweDaneError(
-            f"Płatnik zgłasza {zgloszonych} ubezpieczonych do chorobowego, więc wypłaca zasiłek "
+            f"Płatnik zgłasza {zgloszonych} ubezpieczonych do chorobowego ({podstawa}), więc wypłaca zasiłek "
             "(art. 61 ust. 1 pkt 1). Rozliczenie tego zasiłku w DRA (art. 46 ust. 2 u.s.u.s.) wymaga pola "
             "DRA, którego program nie ma w źródle. Odmowa.",
             kod="place.zasilek",
@@ -1287,6 +1309,7 @@ def dodaj_nieobecnosc_zus_rsa(
                 "okres_od": okres_od.isoformat(),
                 "okres_do": okres_do.isoformat(),
                 "zgloszonych_do_chorobowego": zgloszonych,
+                "podstawa_liczby": podstawa,
             },
         )
     return id_nowy
