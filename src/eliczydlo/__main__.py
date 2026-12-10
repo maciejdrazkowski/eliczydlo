@@ -9666,7 +9666,8 @@ def _polecenie_place_lista_utworz(args: argparse.Namespace) -> int:
             kontekst=_kontekst(cfg, "place lista utworz"),
             miesiac_tekst=args.miesiac,
             data_wyplaty_tekst=args.data_wyplaty,
-            numer_tekst=args.numer,
+            numer_tekst=args.numer or "",
+            nieobecnosci=args.nieobecnosci,
         )
     except NieprawidloweDaneError as e:
         print(f"ODMOWA: {e}")
@@ -9677,6 +9678,32 @@ def _polecenie_place_lista_utworz(args: argparse.Namespace) -> int:
         f"Utworzono listę płac nr {nowy_id} za {args.miesiac} "
         f"(wypłata {args.data_wyplaty}). Dodaj pozycje: `place lista pozycja`."
     )
+    return 0
+
+
+def _polecenie_place_lista_nieobecnosc(args: argparse.Namespace) -> int:
+    from eliczydlo.uslugi import place as uslugi_place
+
+    cfg, conn = _otworz_baze(args)
+    try:
+        nowy_id = uslugi_place.dodaj_nieobecnosc_listy_plac(
+            cfg,
+            conn,
+            kontekst=_kontekst(cfg, "place lista nieobecnosc"),
+            lista_id=args.lista,
+            umowa_id=args.umowa,
+            rodzaj=args.rodzaj,
+            okres_od_tekst=args.od,
+            okres_do_tekst=args.do,
+            liczba_dni_tekst=args.dni,
+            kwota_tekst=args.kwota,
+        )
+    except NieprawidloweDaneError as e:
+        print(f"ODMOWA: {e}")
+        return 1
+    finally:
+        conn.close()
+    print(f"Dopisano nieobecność nr {nowy_id} do listy nr {args.lista}.")
     return 0
 
 
@@ -13771,6 +13798,10 @@ def _uruchom(argv: list[str] | None = None) -> int:
         help="miesiąc wypłaty rozstrzyga o miesiącu DRA i zaliczki PIT",
     )
     place_lista_utworz.add_argument("--numer", default=None, help="numer własny listy")
+    place_lista_utworz.add_argument(
+        "--nieobecnosci", default="brak", choices=["brak", "wystepuja"],
+        help="oświadczenie o nieobecnościach: 'brak' albo 'wystepuja' (wtedy wpisz nieobecności przed pozycjami)",
+    )
     place_lista_pozycja = place_lista_sub.add_parser(
         "pozycja", help="dolicz pozycję dla umowy na roboczej liście"
     )
@@ -13782,6 +13813,23 @@ def _uruchom(argv: list[str] | None = None) -> int:
         default=None,
         metavar="RRRR-MM-DD",
         help="data rachunku zlecenia albo zarządu (dowód kosztu w KPiR); bez niej dowódem dzień zatwierdzenia listy",
+    )
+    place_lista_nieobecnosc = place_lista_sub.add_parser(
+        "nieobecnosc",
+        help="wpisz nieobecność umowy na liście 'wystepuja', przed jej pozycją",
+    )
+    place_lista_nieobecnosc.add_argument("--lista", type=int, required=True)
+    place_lista_nieobecnosc.add_argument("--umowa", type=int, required=True)
+    place_lista_nieobecnosc.add_argument(
+        "--rodzaj", required=True, choices=["choroba"],
+        help="choroba: wynagrodzenie za czas choroby z listy (RSA, kod 331)",
+    )
+    place_lista_nieobecnosc.add_argument("--od", required=True, metavar="RRRR-MM-DD")
+    place_lista_nieobecnosc.add_argument("--do", required=True, metavar="RRRR-MM-DD")
+    place_lista_nieobecnosc.add_argument("--dni", required=True, metavar="N", help="liczba dni zasiłkowych z RSA")
+    place_lista_nieobecnosc.add_argument(
+        "--kwota", required=True, metavar="KWOTA",
+        help="wynagrodzenie wypłacone za te dni, np. 1000,00",
     )
     place_lista_zatwierdz = place_lista_sub.add_parser(
         "zatwierdz", help="zamknij listę: bez powrotu i bez edycji"
@@ -14748,6 +14796,8 @@ def _uruchom(argv: list[str] | None = None) -> int:
                 return _polecenie_place_lista_utworz(args)
             if args.place_lista_polecenie == "pozycja":
                 return _polecenie_place_lista_pozycja(args)
+            if args.place_lista_polecenie == "nieobecnosc":
+                return _polecenie_place_lista_nieobecnosc(args)
             if args.place_lista_polecenie == "zatwierdz":
                 return _polecenie_place_lista_zatwierdz(args)
             if args.place_lista_polecenie == "zaksieguj":

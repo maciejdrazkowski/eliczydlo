@@ -854,9 +854,9 @@ STATUS_ZATWIERDZONA = lista_plac.STATUS_ZATWIERDZONA
 PROG_RYCZALTU_ZLECENIA = Decimal("200")
 
 ODMOWA_NIEOBECNOSCI = (
-    "Oświadczenie o nieobecnościach może mieć tylko wartość „brak”. Nieobecności, "
-    "wynagrodzenie chorobowe i zasiłki (raport RSA) są poza zakresem programu do czasu "
-    "osobnej warstwy, więc lista z nieobecnością nie powstaje."
+    "Oświadczenie o nieobecnościach może mieć wartość „brak” albo „wystepuja”. "
+    "Inne wartości nie są obsługiwane; zasiłki ZUS i przerwy w opłacaniu składek "
+    "(raport RSA) są poza zakresem programu."
 )
 
 
@@ -881,8 +881,8 @@ def _okres_wyplaty(data_wyplaty: date) -> str:
 
 def _sprawdz_zakrywa_miesiac(umowa: UmowaPlacowa, pierwszy: date, ostatni: date) -> None:
     """Pozycja wymaga umowy obejmującej CAŁY miesiąc należności: program liczy
-    składki za pełny miesiąc, a nieobecności (które zmieniałyby podstawę i
-    wymagały RSA) są odmową."""
+    składki za pełny miesiąc. Niepełny miesiąc (urlop bezpłatny, FP w przeliczeniu
+    na okres miesiąca) jest odmową; wynagrodzenie za czas choroby wchodzi przez brutto."""
     if umowa.obowiazuje_od > pierwszy or (
         umowa.obowiazuje_do is not None and umowa.obowiazuje_do < ostatni
     ):
@@ -952,6 +952,7 @@ def _licz_pozycje(
     *,
     umowa: UmowaPlacowa,
     brutto: Decimal,
+    wynagrodzenie_chorobowe: Decimal,
     pierwszy: date,
     ostatni: date,
     rok_wyplaty: int,
@@ -997,10 +998,18 @@ def _licz_pozycje(
             )
         stopa = Decimal(zapis.stopa) / Decimal(100)
 
+    if wynagrodzenie_chorobowe > brutto:
+        raise NieprawidloweDaneError(
+            f"Wynagrodzenie za czas choroby ({wynagrodzenie_chorobowe} zł) jest większe "
+            f"od brutto pozycji ({brutto} zł). Brutto ma obejmować całe wynagrodzenie, "
+            "w tym chorobowe.",
+            kod="place.nieobecnosci",
+        )
     stawki = obliczenia.Stawki.z_rejestru(pierwszy)
     pesel = kartoteka.pesel_osoby(conn, umowa.ubezpieczony_id)
     wynik = obliczenia.wylicz(
         brutto=brutto,
+        wynagrodzenie_chorobowe=wynagrodzenie_chorobowe,
         zakres=umowa.zakres,
         kup=umowa.kup,
         pit2=umowa.pit2,
@@ -1038,7 +1047,7 @@ def utworz_liste_plac(
 ) -> int:
     """Otwiera listę płac za miesiąc należności z datą wypłaty. Status `roboczy`;
     pozycje dochodzą osobno, zatwierdzenie zamyka dokument."""
-    if nieobecnosci != "brak":
+    if nieobecnosci not in lista_plac.NIEOBECNOSCI_WARTOSCI:
         raise NieprawidloweDaneError(ODMOWA_NIEOBECNOSCI, kod="place.nieobecnosci")
     pierwszy, _ = kartoteka.granice_miesiaca(miesiac_tekst.strip())
     data_wyplaty = _data(data_wyplaty_tekst, "Data wypłaty")
@@ -1048,6 +1057,7 @@ def utworz_liste_plac(
             miesiac_naleznosci=pierwszy.strftime("%Y-%m"),
             data_wyplaty=data_wyplaty,
             numer=numer_tekst,
+            nieobecnosci=nieobecnosci,
         )
         dziennik.zapisz(
             conn,
@@ -1113,6 +1123,7 @@ def dodaj_pozycje_listy_plac(
         conn,
         umowa=umowa,
         brutto=brutto,
+        wynagrodzenie_chorobowe=_wynagrodzenie_chorobowe(conn, lista_id, umowa_id),
         pierwszy=pierwszy,
         ostatni=ostatni,
         rok_wyplaty=lista.data_wyplaty.year,
@@ -1147,6 +1158,179 @@ def dodaj_pozycje_listy_plac(
         return id_nowy
 
 
+#: Rodzaje nieobecności z listy, które program liczy i zgłasza w RSA: nazwa z CLI
+#: i wejścia usługi -> kod świadczenia/przerwy z wykazu ZUS.
+RODZAJE_NIEOBECNOSCI: dict[str, str] = {
+    "choroba": lista_plac.KOD_SWIADCZENIA_CHOROBA,
+}
+
+
+def _wynagrodzenie_chorobowe(conn: sqlite3.Connection, lista_id: int, umowa_id: int) -> Decimal:
+    """Suma wynagrodzenia za czas choroby wpisanego na tę listę dla tej umowy.
+    Liczy ją `dodaj_pozycje_listy_plac`, więc sumy nie wpisuje wołający."""
+    return sum(
+        (
+            n.kwota
+            for n in lista_plac.nieobecnosci_listy(conn, lista_id)
+            if n.umowa_id == umowa_id
+        ),
+        Decimal(0),
+    )
+
+
+def dodaj_nieobecnosc_listy_plac(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    lista_id: int,
+    umowa_id: int,
+    rodzaj: str,
+    okres_od_tekst: str,
+    okres_do_tekst: str,
+    liczba_dni_tekst: str,
+    kwota_tekst: str,
+) -> int:
+    """Wpisuje nieobecność umowy na roboczej liście z oświadczeniem 'wystepuja'.
+    Nieobecność wchodzi do liczenia pozycji, więc musi być wpisana PRZED pozycją tej
+    umowy. Odmowy: lista z 'brak' albo zatwierdzona, umowa spoza umowy o pracę, nieznany
+    rodzaj, okres poza miesiącem albo poza umową, nakładanie, liczba dni spoza okresu,
+    kwota bez groszów albo ≤ 0. Program nie wylicza wynagrodzenia za czas choroby: kwotę
+    podaje płatnik z listy, a program sprawdza jej spójność z brutto."""
+    lista = lista_plac.odczytaj_liste(conn, lista_id)
+    if lista is None:
+        raise NieprawidloweDaneError(f"Nie ma listy płac nr {lista_id}.", kod="place.lista")
+    if lista.status != STATUS_ROBOCZY:
+        raise NieprawidloweDaneError(
+            f"Lista płac nr {lista_id} jest zatwierdzona: nieobecności do niej już się nie dopisuje.",
+            kod="place.lista",
+        )
+    if lista.nieobecnosci != lista_plac.NIEOBECNOSCI_WYSTEPUJA:
+        raise NieprawidloweDaneError(
+            "Lista ma oświadczenie „brak”, więc nieobecności do niej nie wchodzą. "
+            "Otwórz listę z „wystepuja”.",
+            kod="place.nieobecnosci",
+        )
+    umowa = kartoteka.pobierz_umowe(conn, umowa_id)
+    if umowa is None:
+        raise NieprawidloweDaneError(f"Nie ma umowy płacowej nr {umowa_id}.", kod="place.umowa")
+    if umowa.rodzaj != "umowa_o_prace":
+        raise NieprawidloweDaneError(
+            "Wynagrodzenie za czas choroby wypłaca się z umowy o pracę. Zleceniobiorca "
+            "i członek zarządu nie mają w tym torze nieobecności.",
+            kod="place.nieobecnosci",
+        )
+    kod_swiadczenia = RODZAJE_NIEOBECNOSCI.get(rodzaj)
+    if kod_swiadczenia is None:
+        raise NieprawidloweDaneError(
+            f"Nieznany rodzaj nieobecności „{rodzaj}”. Obsługiwany: "
+            f"{', '.join(sorted(RODZAJE_NIEOBECNOSCI))}.",
+            kod="place.nieobecnosci",
+        )
+    okres_od = _data(okres_od_tekst, "Początek nieobecności")
+    okres_do = _data(okres_do_tekst, "Koniec nieobecności")
+    pierwszy, ostatni = kartoteka.granice_miesiaca(lista.miesiac_naleznosci)
+    if okres_od > okres_do:
+        raise NieprawidloweDaneError("Koniec nieobecności jest przed jej początkiem.", kod="place.okres")
+    if okres_od < pierwszy or okres_do > ostatni:
+        raise NieprawidloweDaneError(
+            f"Nieobecność {okres_od.isoformat()}–{okres_do.isoformat()} wychodzi poza miesiąc "
+            f"należności {lista.miesiac_naleznosci}. Każda lista opisuje jeden miesiąc.",
+            kod="place.okres",
+        )
+    if umowa.obowiazuje_od > okres_od or (
+        umowa.obowiazuje_do is not None and umowa.obowiazuje_do < okres_do
+    ):
+        raise NieprawidloweDaneError(
+            f"Nieobecność wychodzi poza okres umowy nr {umowa.id}.", kod="place.okres"
+        )
+    try:
+        liczba_dni = int(liczba_dni_tekst.strip())
+    except ValueError as blad:
+        raise NieprawidloweDaneError(
+            f"Liczba dni nieobecności: „{liczba_dni_tekst}” nie jest liczbą całkowitą.",
+            kod="place.okres",
+        ) from blad
+    kalendarzowe = (okres_do - okres_od).days + 1
+    if not 1 <= liczba_dni <= kalendarzowe:
+        raise NieprawidloweDaneError(
+            f"Liczba dni {liczba_dni} nie mieści się w okresie {okres_od.isoformat()}–"
+            f"{okres_do.isoformat()} ({kalendarzowe} dni kalendarzowych).",
+            kod="place.okres",
+        )
+    kwota = _kwota(kwota_tekst, "Wynagrodzenie za nieobecność")
+    if kwota != kwota.quantize(Decimal("0.01")):
+        raise NieprawidloweDaneError(
+            f"Wynagrodzenie za nieobecność „{kwota_tekst}” ma więcej niż dwa miejsca po przecinku.",
+            kod="place.kwota",
+        )
+    for istniejaca in lista_plac.nieobecnosci_listy(conn, lista_id):
+        if istniejaca.umowa_id == umowa_id and (
+            okres_od <= istniejaca.okres_do and okres_do >= istniejaca.okres_od
+        ):
+            raise NieprawidloweDaneError(
+                f"Nieobecność nachodzi na wpisaną już nieobecność tej umowy "
+                f"({istniejaca.okres_od.isoformat()}–{istniejaca.okres_do.isoformat()}).",
+                kod="place.okres",
+            )
+    if any(p.umowa_id == umowa_id for p in lista_plac.pozycje_listy(conn, lista_id)):
+        raise NieprawidloweDaneError(
+            f"Umowa nr {umowa_id} ma już pozycję na tej liście policzoną bez tej "
+            "nieobecności. Nieobecność wpisuje się przed pozycją, bo jej kwota wchodzi do liczenia.",
+            kod="place.nieobecnosci",
+        )
+    with operacja(conn, kontekst), transakcja(conn):
+        id_nowy = lista_plac.wstaw_nieobecnosc(
+            conn,
+            lista_plac_id=lista_id,
+            umowa_id=umowa_id,
+            kod_swiadczenia=kod_swiadczenia,
+            okres_od=okres_od,
+            okres_do=okres_do,
+            liczba_dni=liczba_dni,
+            kwota=kwota,
+        )
+        dziennik.zapisz(
+            conn,
+            operacja="nieobecnosc_listy_plac_dodana",
+            encja="nieobecnosc_listy_plac",
+            encja_id=id_nowy,
+            dane_po={
+                "lista_plac_id": lista_id,
+                "umowa_placowa_id": umowa_id,
+                "kod_swiadczenia": kod_swiadczenia,
+                "okres_od": okres_od.isoformat(),
+                "okres_do": okres_do.isoformat(),
+                "liczba_dni": liczba_dni,
+                "kwota": str(kwota),
+            },
+        )
+        return id_nowy
+
+
+def _sprawdz_nieobecnosci_przed_zatwierdzeniem(
+    conn: sqlite3.Connection, lista: ListaPlac, pozycje: list[PozycjaListy]
+) -> None:
+    """Oświadczenie 'wystepuja' wymaga nieobecności, a każda nieobecność ma pozycję
+    na tej liście. Odwrotnie: nieobecność bez pozycji nie trafiłaby do ani do wypłaty,
+    ani do RSA."""
+    nieobecnosci = lista_plac.nieobecnosci_listy(conn, lista.id)
+    if lista.nieobecnosci == lista_plac.NIEOBECNOSCI_WYSTEPUJA and not nieobecnosci:
+        raise NieprawidloweDaneError(
+            f"Lista nr {lista.id} oświadcza nieobecności, a żadnej nie wpisano. Wpisz nieobecność "
+            "albo zmień lista na „brak”: program nie zgaduje.",
+            kod="place.nieobecnosci",
+        )
+    ujete = {p.umowa_id for p in pozycje}
+    for n in nieobecnosci:
+        if n.umowa_id not in ujete:
+            raise NieprawidloweDaneError(
+                f"Nieobecność umowy nr {n.umowa_id} nie ma pozycji na liście nr {lista.id}. "
+                "Dopisz pozycję tej umowy albo usuń nieobecność.",
+                kod="place.nieobecnosci",
+            )
+
+
 def zatwierdz_liste_plac(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,
@@ -1177,6 +1361,7 @@ def zatwierdz_liste_plac(
             "z wypłatami, nie pustkę.",
             kod="place.lista",
         )
+    _sprawdz_nieobecnosci_przed_zatwierdzeniem(conn, lista, pozycje)
     dnia = dzisiaj if dzisiaj is not None else date.today()
     for pozycja in pozycje:
         umowa_pozycji = kartoteka.pobierz_umowe(conn, pozycja.umowa_id)

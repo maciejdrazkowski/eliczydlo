@@ -481,3 +481,93 @@ def test_powolanie_bez_wynagrodzenia_przepuszczone_bez_pozycji(tmp_path, conn, k
     assert len(xml.xpath("/k:KEDU/k:ZUSRCA/k:III", namespaces=NS)) == 1
     assert b"NIEPLATNY" not in wynik.xml
     assert wynik.sciezka.exists()
+
+
+def _anna_z_chorobowym(cfg, conn, kontekst) -> None:
+    """Anna 6000 zł (E2a) z chorobą 3 dni listopada, wynagrodzenie 1000,00 (kod 331)."""
+    _stopa(cfg, conn, kontekst)
+    lista_id = uslugi_place.utworz_liste_plac(
+        cfg,
+        conn,
+        kontekst=kontekst,
+        miesiac_tekst="2026-11",
+        data_wyplaty_tekst="2026-12-10",
+        numer_tekst="11/2026",
+        nieobecnosci="wystepuja",
+    )
+    umowa_id = _umowa(cfg, conn, kontekst, imie="Anna", nazwisko="Testowa")
+    uslugi_place.dodaj_nieobecnosc_listy_plac(
+        cfg, conn, kontekst=kontekst, lista_id=lista_id, umowa_id=umowa_id,
+        rodzaj="choroba", okres_od_tekst="2026-11-01", okres_do_tekst="2026-11-03",
+        liczba_dni_tekst="3", kwota_tekst="1000,00",
+    )
+    uslugi_place.dodaj_pozycje_listy_plac(
+        cfg, conn, kontekst=kontekst, lista_id=lista_id, umowa_id=umowa_id,
+        brutto_tekst="6000.00",
+    )
+    uslugi_place.zatwierdz_liste_plac(cfg, conn, kontekst=kontekst, lista_id=lista_id)
+
+
+def test_nieobecnosc_chorobowa_w_zusrsa_i_sumy_dra(tmp_path, conn, kontekst):
+    # Podstawa 5000 (6000 − 1000 chorobowego; art. 18 ust. 2 u.s.u.s.). RCA III.B p29 =
+    # ub E 488,00 + R 75,00 + chorobowe 122,50 + płatnik E 488,00 + R 325,00 + W 83,50 = 1582,00.
+    # Zdrowotna (6000 − 685,50) × 9% = 478,305 → 478,31. FP+FS 122,50 + FGŚP 5,00 = VII.03 127,50.
+    # IV.37 = 1582,00; IX.02 = 1582,00 + 478,31 + 127,50 = 2187,81.
+    # ZUSRSA: kod 331, III.B p6 = 1000,00 (wynagrodzenie płatnika za 3 dni, RSA III.B p2–p6).
+    cfg = _cfg(tmp_path)
+    _anna_z_chorobowym(cfg, conn, kontekst)
+
+    wynik = uslugi_zus.dra_rca_kedu_platnika(cfg, conn, "2026-12", dzis=DZIS)
+
+    assert wynik.skladki_spoleczne == Decimal("1582.00")
+    assert wynik.zdrowotna == Decimal("478.31")
+    assert wynik.fp_fs_fgsp == Decimal("127.50")
+    assert wynik.do_zaplaty == Decimal("2187.81")
+
+    xml = etree.fromstring(wynik.xml)
+    assert _pole(xml, "/k:KEDU/k:ZUSDRA/k:IV/k:p37") == "1582.00"
+    assert _pole(xml, "/k:KEDU/k:ZUSDRA/k:VI/k:p7") == "478.31"
+    assert _pole(xml, "/k:KEDU/k:ZUSDRA/k:VII/k:p3") == "127.50"
+    assert _pole(xml, "/k:KEDU/k:ZUSDRA/k:IX/k:p2") == "2187.81"
+
+    anna = _blok_rca(xml, PESEL_PRACOWNIK)
+    assert _pole(anna, "k:B/k:p29") == "1582.00"
+    assert _pole(anna, "k:C/k:p4") == "478.31"
+
+    # Jeden ZUSRSA z jednym blokiem III na nieobecność.
+    rsa = xml.xpath("/k:KEDU/k:ZUSRSA", namespaces=NS)
+    assert len(rsa) == 1
+    assert _pole(xml, "/k:KEDU/k:ZUSRSA/k:I/k:p1/k:p1") == "01"
+    assert _pole(xml, "/k:KEDU/k:ZUSRSA/k:I/k:p1/k:p2") == _pole(
+        xml, "/k:KEDU/k:ZUSRCA/k:I/k:p1/k:p2"
+    )
+    assert _pole(xml, "/k:KEDU/k:ZUSRSA/k:II/k:p6") == NAZWA
+    assert _pole(xml, "/k:KEDU/k:ZUSRSA/k:XI/k:p1") == _pole(
+        xml, "/k:KEDU/k:ZUSRCA/k:IV/k:p1"
+    )
+    bloki = xml.xpath("/k:KEDU/k:ZUSRSA/k:III", namespaces=NS)
+    assert len(bloki) == 1
+    blok = bloki[0]
+    assert _pole(blok, "k:A/k:p1") == "TESTOWA"
+    assert _pole(blok, "k:A/k:p2") == "ANNA"
+    assert _pole(blok, "k:A/k:p3") == "P"
+    assert _pole(blok, "k:A/k:p4") == PESEL_PRACOWNIK
+    assert _pole(blok, "k:B/k:p1/k:p1") == "0110"
+    assert _pole(blok, "k:B/k:p1/k:p2") == "0"
+    assert _pole(blok, "k:B/k:p1/k:p3") == "0"
+    assert _pole(blok, "k:B/k:p2") == "331"
+    assert _pole(blok, "k:B/k:p3") == "2026-11-01"
+    assert _pole(blok, "k:B/k:p4") == "2026-11-03"
+    assert _pole(blok, "k:B/k:p5") == "3"
+    assert _pole(blok, "k:B/k:p6") == "1000.00"
+
+
+def test_bez_nieobecnosci_brak_zusrsa(tmp_path, conn, kontekst):
+    # Plik bez nieobecności nie niesie ZUSRSA: zmiana dotyczy tylko płatników z chorobą.
+    cfg = _cfg(tmp_path)
+    _anna_zatwierdzona(cfg, conn, kontekst)
+
+    wynik = uslugi_zus.dra_rca_kedu_platnika(cfg, conn, "2026-12", dzis=DZIS)
+
+    xml = etree.fromstring(wynik.xml)
+    assert xml.xpath("/k:KEDU/k:ZUSRSA", namespaces=NS) == []

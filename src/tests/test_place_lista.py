@@ -576,3 +576,188 @@ def test_zla_kwota_bez_zapisu(tmp_path, conn, kontekst):
                 brutto_tekst=zla,
             )
     assert conn.execute("SELECT COUNT(*) FROM pozycja_listy_plac").fetchone()[0] == 0
+
+
+# --- nieobecności na liście (E3e): choroba, kod 331 ------------------------------
+
+def _lista_z_nieobecnosciami(cfg, conn, kontekst) -> int:
+    return uslugi_place.utworz_liste_plac(
+        cfg,
+        conn,
+        kontekst=kontekst,
+        miesiac_tekst="2026-11",
+        data_wyplaty_tekst="2026-12-10",
+        numer_tekst="11/2026",
+        nieobecnosci="wystepuja",
+    )
+
+
+def _chorobowe(cfg, conn, kontekst, lista_id, umowa_id, *, od="2026-11-01", do="2026-11-03",
+               dni="3", kwota="1000,00", rodzaj="choroba"):
+    return uslugi_place.dodaj_nieobecnosc_listy_plac(
+        cfg,
+        conn,
+        kontekst=kontekst,
+        lista_id=lista_id,
+        umowa_id=umowa_id,
+        rodzaj=rodzaj,
+        okres_od_tekst=od,
+        okres_do_tekst=do,
+        liczba_dni_tekst=dni,
+        kwota_tekst=kwota,
+    )
+
+
+def _liczba_nieobecnosci(conn) -> int:
+    return conn.execute("SELECT COUNT(*) FROM nieobecnosc_listy_plac").fetchone()[0]
+
+
+def test_nieobecnosc_chorobowa_zmniejsza_podstawe_w_pozycji(tmp_path, conn, kontekst):
+    # Wartości z przepisu, jak w test_place_obliczenia.py: brutto 6000, choroba 1000 (3 dni),
+    # podstawa 5000; zdrowotna od 5314,50 → 478,31; PIT-2 wyłączony (pit2=False):
+    # podstawa PIT 5064,50 → 5065, zaliczka 12% × 5065 = 607,80 → 608; netto 4228,19;
+    # koszt pracodawcy 6000 + 488 + 325 + 83,50 + 122,50 + 5 = 7024,00.
+    cfg = _cfg(tmp_path)
+    umowa_id = _umowa(cfg, conn, kontekst)
+    _stopa(cfg, conn, kontekst)
+    lista_id = _lista_z_nieobecnosciami(cfg, conn, kontekst)
+    _chorobowe(cfg, conn, kontekst, lista_id, umowa_id)
+    pozycja_id = uslugi_place.dodaj_pozycje_listy_plac(
+        cfg, conn, kontekst=kontekst, lista_id=lista_id, umowa_id=umowa_id,
+        brutto_tekst="6000,00",
+    )
+    kwoty = _kwoty(conn, pozycja_id)
+    assert Decimal(kwoty["podstawa_spoeczna"]) == Decimal("5000")
+    assert Decimal(kwoty["emerytalne_ubezpieczonego"]) == Decimal("488.00")
+    assert Decimal(kwoty["rentowe_ubezpieczonego"]) == Decimal("75.00")
+    assert Decimal(kwoty["chorobowe_ubezpieczonego"]) == Decimal("122.50")
+    assert Decimal(kwoty["podstawa_zdrowotnej"]) == Decimal("5314.50")
+    assert Decimal(kwoty["zdrowotna"]) == Decimal("478.31")
+    assert Decimal(kwoty["podstawa_pit"]) == Decimal("5065")
+    assert Decimal(kwoty["zaliczka"]) == Decimal("608")
+    assert Decimal(kwoty["netto"]) == Decimal("4228.19")
+    assert Decimal(kwoty["fp_fs"]) == Decimal("122.50")
+    assert Decimal(kwoty["koszt_pracodawcy"]) == Decimal("7024.00")
+
+
+def test_nieobecnosc_zapisana_z_kwota_i_dniami(tmp_path, conn, kontekst):
+    cfg = _cfg(tmp_path)
+    umowa_id = _umowa(cfg, conn, kontekst)
+    lista_id = _lista_z_nieobecnosciami(cfg, conn, kontekst)
+    nieobecnosc_id = _chorobowe(cfg, conn, kontekst, lista_id, umowa_id)
+    wiersz = conn.execute(
+        "SELECT kod_swiadczenia, okres_od, okres_do, liczba_dni, kwota "
+        "FROM nieobecnosc_listy_plac WHERE id = ?",
+        (nieobecnosc_id,),
+    ).fetchone()
+    assert tuple(wiersz) == ("331", "2026-11-01", "2026-11-03", 3, "1000.00")
+
+
+def test_nieobecnosc_odmowa_na_liscie_z_brak(tmp_path, conn, kontekst):
+    cfg = _cfg(tmp_path)
+    umowa_id = _umowa(cfg, conn, kontekst)
+    _stopa(cfg, conn, kontekst)
+    lista_id = _lista(cfg, conn, kontekst)
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        _chorobowe(cfg, conn, kontekst, lista_id, umowa_id)
+    assert blad.value.kod == "place.nieobecnosci"
+    assert _liczba_nieobecnosci(conn) == 0
+
+
+def test_nieobecnosc_tylko_dla_umowy_o_prace(tmp_path, conn, kontekst):
+    cfg = _cfg(tmp_path)
+    zlecenie_id = _umowa(
+        cfg, conn, kontekst, rodzaj="umowa_zlecenia", pesel=PESEL_ZLECENIUSZ,
+    )
+    lista_id = _lista_z_nieobecnosciami(cfg, conn, kontekst)
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        _chorobowe(cfg, conn, kontekst, lista_id, zlecenie_id)
+    assert blad.value.kod == "place.nieobecnosci"
+    assert _liczba_nieobecnosci(conn) == 0
+
+
+def test_nieobecnosc_odmowa_zlego_okresu_i_dni(tmp_path, conn, kontekst):
+    cfg = _cfg(tmp_path)
+    umowa_id = _umowa(cfg, conn, kontekst)
+    lista_id = _lista_z_nieobecnosciami(cfg, conn, kontekst)
+    # Więcej dni niż kalendarzowo w okresie (3 dni).
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        _chorobowe(cfg, conn, kontekst, lista_id, umowa_id, dni="4")
+    assert blad.value.kod == "place.okres"
+    # Okres zaczyna się przed miesiącem należności.
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        _chorobowe(cfg, conn, kontekst, lista_id, umowa_id, od="2026-10-30", do="2026-11-01", dni="2")
+    assert blad.value.kod == "place.okres"
+    # Rodzaj spoza wykazu (zasiłki ZUS są poza zakresem E3e).
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        _chorobowe(cfg, conn, kontekst, lista_id, umowa_id, rodzaj="zasilek_chorobowy")
+    assert blad.value.kod == "place.nieobecnosci"
+    assert _liczba_nieobecnosci(conn) == 0
+
+
+def test_nieobecnosc_wieksza_niz_brutto_odmawia_pozycji(tmp_path, conn, kontekst):
+    cfg = _cfg(tmp_path)
+    umowa_id = _umowa(cfg, conn, kontekst)
+    _stopa(cfg, conn, kontekst)
+    lista_id = _lista_z_nieobecnosciami(cfg, conn, kontekst)
+    _chorobowe(cfg, conn, kontekst, lista_id, umowa_id, kwota="7000,00")
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        uslugi_place.dodaj_pozycje_listy_plac(
+            cfg, conn, kontekst=kontekst, lista_id=lista_id, umowa_id=umowa_id,
+            brutto_tekst="6000,00",
+        )
+    assert blad.value.kod == "place.nieobecnosci"
+    assert conn.execute("SELECT COUNT(*) FROM pozycja_listy_plac").fetchone()[0] == 0
+
+
+def test_nieobecnosc_po_pozycji_odmawia(tmp_path, conn, kontekst):
+    # Pozycja liczona bez choroby nie może wejść do listy z nieobecnością: kwota
+    # chorobowego zmieniłaby podstawę, więc wpis przychodzi PRZED pozycją.
+    cfg = _cfg(tmp_path)
+    umowa_id = _umowa(cfg, conn, kontekst)
+    _stopa(cfg, conn, kontekst)
+    lista_id = _lista_z_nieobecnosciami(cfg, conn, kontekst)
+    uslugi_place.dodaj_pozycje_listy_plac(
+        cfg, conn, kontekst=kontekst, lista_id=lista_id, umowa_id=umowa_id,
+        brutto_tekst="6000,00",
+    )
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        _chorobowe(cfg, conn, kontekst, lista_id, umowa_id)
+    assert blad.value.kod == "place.nieobecnosci"
+    assert _liczba_nieobecnosci(conn) == 0
+
+
+def test_zatwierdzenie_wystepuja_bez_nieobecnosci_odmawia(tmp_path, conn, kontekst):
+    cfg = _cfg(tmp_path)
+    umowa_id = _umowa(cfg, conn, kontekst)
+    _stopa(cfg, conn, kontekst)
+    lista_id = _lista_z_nieobecnosciami(cfg, conn, kontekst)
+    uslugi_place.dodaj_pozycje_listy_plac(
+        cfg, conn, kontekst=kontekst, lista_id=lista_id, umowa_id=umowa_id,
+        brutto_tekst="6000,00",
+    )
+    with pytest.raises(NieprawidloweDaneError, match="żadnej nie wpisano") as blad:
+        uslugi_place.zatwierdz_liste_plac(cfg, conn, kontekst=kontekst, lista_id=lista_id)
+    assert blad.value.kod == "place.nieobecnosci"
+    status = conn.execute("SELECT status FROM lista_plac WHERE id = ?", (lista_id,)).fetchone()[0]
+    assert status == "roboczy"
+
+
+def test_zatwierdzenie_odmawia_nieobecnosci_bez_pozycji(tmp_path, conn, kontekst):
+    # Jan ma chorobę na liście, ale nie ma pozycji: taka nieobecność nie trafiłaby ani do
+    # wypłaty, ani do RSA, więc lista się nie zamyka.
+    cfg = _cfg(tmp_path)
+    anna_id = _umowa(cfg, conn, kontekst)
+    jan_id = _umowa(cfg, conn, kontekst, pesel=PESEL_ZLECENIUSZ, imie="Jan", nazwisko="Drugi")
+    _stopa(cfg, conn, kontekst)
+    lista_id = _lista_z_nieobecnosciami(cfg, conn, kontekst)
+    _chorobowe(cfg, conn, kontekst, lista_id, jan_id)
+    uslugi_place.dodaj_pozycje_listy_plac(
+        cfg, conn, kontekst=kontekst, lista_id=lista_id, umowa_id=anna_id,
+        brutto_tekst="6000,00",
+    )
+    with pytest.raises(NieprawidloweDaneError, match="nie ma pozycji") as blad:
+        uslugi_place.zatwierdz_liste_plac(cfg, conn, kontekst=kontekst, lista_id=lista_id)
+    assert blad.value.kod == "place.nieobecnosci"
+    status = conn.execute("SELECT status FROM lista_plac WHERE id = ?", (lista_id,)).fetchone()[0]
+    assert status == "roboczy"

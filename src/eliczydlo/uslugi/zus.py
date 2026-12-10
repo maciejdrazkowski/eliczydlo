@@ -599,6 +599,43 @@ def _sprawdz_umowy_bez_pozycji(
         )
 
 
+def _nieobecnosci_rsa(
+    conn: sqlite3.Connection, zatwierdzone: list[place_lista.ListaPlac]
+) -> tuple[kedu_platnika.NieobecnoscRsa, ...]:
+    """Nieobecności zatwierdzonych list na blok ZUSRSA. Osoba z nazwiska i PESEL-u z
+    kartoteki, kod tytułu z pozycji tej umowy na tej liście (ten sam, co w RCA)."""
+    wynik: list[kedu_platnika.NieobecnoscRsa] = []
+    for lista in zatwierdzone:
+        kody = {p.umowa_id: p.kod_tytulu for p in place_lista.pozycje_listy(conn, lista.id)}
+        for n in place_lista.nieobecnosci_listy(conn, lista.id):
+            umowa = place_kartoteka.pobierz_umowe(conn, n.umowa_id)
+            if umowa is None:
+                raise NieprawidloweDaneError(
+                    f"Nieobecność {n.id} wskazuje nieistniejącą umowę.",
+                    kod="zus.dra_rca_brak_umowy",
+                )
+            kod = kody.get(n.umowa_id)
+            if kod is None:
+                raise NieprawidloweDaneError(
+                    f"Nieobecność {n.id} nie ma pozycji umowy na liście: RSA nie ma kodu tytułu.",
+                    kod="zus.dra_rca_brak_kodu",
+                )
+            wynik.append(
+                kedu_platnika.NieobecnoscRsa(
+                    nazwisko=umowa.nazwisko,
+                    imie=umowa.imie,
+                    pesel=place_kartoteka.pesel_osoby(conn, umowa.ubezpieczony_id),
+                    kod_tytulu=kod,
+                    kod_swiadczenia=n.kod_swiadczenia,
+                    okres_od=n.okres_od,
+                    okres_do=n.okres_do,
+                    liczba_dni=n.liczba_dni,
+                    kwota=n.kwota,
+                )
+            )
+    return tuple(sorted(wynik, key=lambda n: (n.nazwisko, n.imie, n.pesel, n.okres_od)))
+
+
 def _dane_platnika(
     cfg: Konfiguracja, conn: sqlite3.Connection, okres: str, dzis: date
 ) -> kedu_platnika.DaneDraRca:
@@ -697,6 +734,7 @@ def _dane_platnika(
         producent=cfg.zus_producent_programu,
         symbol=SYMBOL_PROGRAMU,
         wersja=__version__,
+        nieobecnosci=_nieobecnosci_rsa(conn, zatwierdzone),
     )
 
 
