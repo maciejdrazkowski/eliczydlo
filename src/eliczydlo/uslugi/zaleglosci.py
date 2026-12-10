@@ -210,7 +210,7 @@ _POLECENIE_ZLOZENIA_PLATNIKA = (
 
 def _polecenie_zlozenia_dra(conn: sqlite3.Connection, okres: str) -> str:
     """Płatnik składek za `okres` składa DRA przez `zus dra-rca-kedu-zlozenie`, bo zlozenia dodaj
-    odmawia przy pliku płatnika (`uslugi.zus.sprawdz_reczne_zlozenie`). Reszta to DRA właściciela."""
+    odmawia, gdy płatnik ma osoby zgłoszone (`uslugi.zus.sprawdz_dra_wlasciciela`). Reszta to DRA właściciela."""
     if place_kartoteka.czy_platnik_skladek(conn, okres):
         return _POLECENIE_ZLOZENIA_PLATNIKA.format(okres=okres)
     return _POLECENIE_ZLOZENIA_WLASCICIELA.format(okres=okres)
