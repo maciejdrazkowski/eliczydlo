@@ -13,6 +13,7 @@ numer,nazwa,rodzaj,typ_salda,numer_nadrzedny,znacznik_jpk_kr
 139,Kredyty bankowe,bilansowe,Ma,,
 149,Środki pieniężne w drodze,bilansowe,dwustronne,,
 200,Rozrachunki z odbiorcami,bilansowe,dwustronne,,
+201,Zaliczki otrzymane od odbiorców,bilansowe,Ma,,
 210,Rozrachunki z dostawcami,bilansowe,dwustronne,,
 220,Rozrachunki publicznoprawne pozostałe,bilansowe,dwustronne,,
 221,VAT należny,bilansowe,Ma,,

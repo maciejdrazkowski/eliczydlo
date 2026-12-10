@@ -24,10 +24,10 @@ mówił „DWA", a rozgałęzień było cztery, i dwie funkcje nazywały się
 7. `wystaw_fakture_z_planu` — sprawdzenie przed numerem po torze faktury:
    owijka KPiR albo lustro toru ksiąg (`uslugi.ksiegi_dokumenty
    .sprawdz_przed_numerem`).
-8. `wystaw_zaliczke_lub_rozliczenie` — ZAL i ROZ istnieją tylko w KPiR, więc
-   spółka dostaje odmowę (`faktury.zaliczka_tylko_kpir`) PRZED rezerwacją
-   numeru i wysyłką. To jedyne wejście do wystawienia ZAL/ROZ, więc odmowa
-   zostaje tu, a nie tylko w powłoce: okno i CLI nie mogą jej ominąć.
+8. `wystaw_zaliczke_lub_rozliczenie` — ZAL i ROZ idą torem wybranym po
+   `prowadzi_ksiegi_handlowe`: KPiR wpisem, spółka dekretem (wpłata zaliczki,
+   VAT od zaliczki, rozliczenie w ROZ). To jedyne wejście do wystawienia ZAL/ROZ,
+   więc okno, strona i CLI idą tą samą drogą.
 
 Każdy z nich wybiera kompozycję toru księgowego po `cfg`, bo tor KPiR i
 tor ksiąg rachunkowych mają dla tych czynności DWIE różne kompozycje w
@@ -691,6 +691,16 @@ def _napis_opcjonalny(wartosc: Any) -> str | None:
     return None if wartosc is None else str(wartosc)
 
 
+def _data_terminu(napis: str) -> date | None:
+    """Termin płatności z napisu formularza: pusty znaczy brak terminu, zły format to odmowa."""
+    if not napis.strip():
+        return None
+    try:
+        return date.fromisoformat(napis.strip())
+    except ValueError as blad:
+        raise BladFormularzaFakturyError("termin", "termin płatności ma postać RRRR-MM-DD.") from blad
+
+
 def wystaw_zaliczke_lub_rozliczenie(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,
@@ -703,21 +713,22 @@ def wystaw_zaliczke_lub_rozliczenie(
     srodowisko: str | None = None,
     zaliczka: DaneZaliczkiFaktury | None = None,
     zaliczki_ids: tuple[int, ...] = (),
+    termin: date | None = None,
     tryb: TrybWystawienia = "online",
     http: httpx.Client | None = None,
-) -> WynikWystawieniaIZaksiegowania:
-    """Faktura zaliczkowa (ZAL) albo rozliczeniowa (ROZ) w podmiocie prowadzącym KPiR.
+) -> WynikWystawieniaIZaksiegowania | WynikWystawieniaIZadekretowania:
+    """Faktura zaliczkowa (ZAL) albo rozliczeniowa (ROZ) w podmiocie prowadzącym KPiR
+    albo księgi handlowe spółki.
 
-    Jedyne miejsce, przez które okno, strona i CLI wystawiają ZAL i ROZ. Odmowa dla
-    spółki pada PRZED rezerwacją numeru i wysyłką: tor ksiąg handlowych nie ma
-    dekretacji zaliczek, a `wystaw_zadekretuj_i_zasil_rejestr` nie zna serii ZAL i ROZ.
-    ZAL niesie kwotę zapłaty (`zaliczka`), ROZ listę zaliczek (`zaliczki_ids`); żadnego
-    z nich nie wolno podać w złym zestawie."""
-    if uslugi_ksiegi_dokumenty.prowadzi_ksiegi_handlowe(cfg):
+    Jedyne miejsce, przez które okno, strona i CLI wystawiają ZAL i ROZ. Tor wybiera
+    `prowadzi_ksiegi_handlowe`: KPiR zapisuje wpis, spółka dekret (wpłata zaliczki, VAT
+    od zaliczki, rozliczenie w ROZ). ZAL niesie kwotę zapłaty (`zaliczka`), ROZ listę
+    zaliczek (`zaliczki_ids`); dla ROZ w spółce `termin` płatności jest wymagany przed
+    numerem. Żadnego z pól nie wolno podać w złym zestawie."""
+    if rodzaj == "ZAL" and termin is not None:
         raise FakturyError(
-            "Faktury zaliczkowe i rozliczeniowe są obsługiwane tylko w KPiR (JDG). "
-            "Dla spółki dekretacja zaliczek nie jest jeszcze zrobiona, więc dokument nie zostaje wystawiony.",
-            kod="faktury.zaliczka_tylko_kpir",
+            "Faktura ZAL nie ma terminu płatności: zapłata zaliczki jest już otrzymana.",
+            kod="faktury.zaliczka_zly_zestaw",
         )
     if rodzaj == "ZAL":
         if zaliczka is None or zaliczki_ids:
@@ -742,6 +753,21 @@ def wystaw_zaliczke_lub_rozliczenie(
     def zbuduj(numer: str) -> DaneFaktury:
         return dolacz(zbuduj_dane(numer))
 
+    if uslugi_ksiegi_dokumenty.prowadzi_ksiegi_handlowe(cfg):
+        return uslugi_ksiegi_dokumenty.wystaw_zadekretuj_i_zasil_rejestr(
+            cfg,
+            conn,
+            zbuduj,
+            kontekst=kontekst,
+            rok=rok,
+            nabywca_nip=nabywca_nip,
+            termin=termin,
+            tryb=tryb,
+            srodowisko=srodowisko,
+            seria=rodzaj,
+            zaliczki_ids=zaliczki_ids,
+            http=http,
+        )
     return uslugi_faktury.wystaw_i_zaksieguj(
         cfg,
         conn,
@@ -772,9 +798,10 @@ def wystaw_zaliczke_z_formularza(
     stawka: str | None = None,
     data_otrzymania: str | None = None,
     zaliczki: str = "",
+    termin: str = "",
     tryb: TrybWystawienia = "online",
     http: httpx.Client | None = None,
-) -> WynikWystawieniaIZaksiegowania:
+) -> WynikWystawieniaIZaksiegowania | WynikWystawieniaIZadekretowania:
     """ZAL albo ROZ z NAPISÓW formularza: droga strony i kolejki (`faktura_zaliczkowa`), tak jak
     `wystaw_fakture_z_formularza` dla FV. Napisy zamienia na typy domenowe PRZED rezerwacją numeru;
     zły format kwoty, daty albo numeru zaliczki to odmowa, nie wartość domyślna (reguła 5)."""
@@ -838,6 +865,7 @@ def wystaw_zaliczke_z_formularza(
         srodowisko=srodowisko,
         zaliczka=zaliczka,
         zaliczki_ids=zaliczki_ids,
+        termin=_data_terminu(termin),
         tryb=tryb,
         http=http,
     )

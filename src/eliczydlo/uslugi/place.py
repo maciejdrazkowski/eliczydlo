@@ -806,6 +806,21 @@ def lista_umow_placowych(conn: sqlite3.Connection) -> list[UmowaPlacowa]:
     return kartoteka.lista_umow(conn)
 
 
+BRAK_DANYCH_INNE_ZRODLA = "brak danych, uzupełnij"
+
+
+def inne_zrodla_umowy(umowa: UmowaPlacowa) -> str:
+    """Kolumna „Inne źródła” listy umów (członek zarządu u innego płatnika).
+
+    Tylko powołanie ma tę wartość. Stare powołanie bez zapisanej odpowiedzi
+    ma NULL: to brak danych, nie „nie”, więc program nie zgaduje."""
+    if umowa.rodzaj != "powolanie":
+        return "—"
+    if umowa.zarzad_inny_platnik is None:
+        return BRAK_DANYCH_INNE_ZRODLA
+    return "tak" if umowa.zarzad_inny_platnik else "nie"
+
+
 def opcje_kup(rodzaj: str, *, wynagradzany: bool) -> tuple[str, ...]:
     """KUP, które usługa dopuszcza dla tego rodzaju umowy. Okno i strona pokazują tylko te:
     listę układa usługa, nie klient."""

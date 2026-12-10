@@ -68,6 +68,7 @@ def wystaw(
     stawka_zaliczki: str = Form(""),
     data_otrzymania: str = Form(""),
     zaliczki: str = Form(""),
+    termin: str = Form(""),
 ) -> Response:
     """Krok 2 kreatora: zlecenie wystawienia ZAL albo ROZ workerowi. Każda odmowa
     (rodzaj, formularz, potwierdzenie) wychodzi PRZED kolejką i nie zużywa tokenu."""
@@ -118,6 +119,7 @@ def wystaw(
             )
         else:
             parametry["zaliczki"] = zaliczki
+            parametry["termin"] = termin
         try:
             zadanie = kolejka.zlec(
                 kon.conn,
