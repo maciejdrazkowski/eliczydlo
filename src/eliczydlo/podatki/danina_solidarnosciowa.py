@@ -200,6 +200,11 @@ def rozstrzygniecie(dane: DaninaSolidarnosciowa) -> str:
     należy się” jest wynikiem, nie brakiem, więc mówi wprost, czego dotyczy."""
     if dane.czy_nalezna:
         return f"Danina należna: {dane.danina_nalezna} zł."
+    if dane.nadwyzka > 0:
+        return (
+            f"Danina wynosi 0 zł: podstawa przekracza próg o {dane.nadwyzka} zł, "
+            "ale 4% tej nadwyżki po zaokrągleniu do pełnych złotych (art. 63 § 1 Ordynacji) daje 0 zł."
+        )
     return "Danina się nie należy: podstawa nie przekracza progu."
 
 
@@ -273,11 +278,21 @@ def formatuj_wydruk(dane: DaninaSolidarnosciowa) -> str:
             "zaokrąglone do pełnych złotych (art. 63 § 1 Ordynacji podatkowej)."
         )
     else:
+        if dane.nadwyzka > 0:
+            opis = (
+                f"Podstawa obliczenia daniny ({dane.podstawa_zrodlowa} zł) PRZEKRACZA próg "
+                f"{dane.prog} zł o {dane.nadwyzka} zł, ale 4% tej nadwyżki po zaokrągleniu "
+                "do pełnych złotych (art. 63 § 1 Ordynacji podatkowej) daje 0 zł."
+            )
+        else:
+            opis = (
+                f"Podstawa obliczenia daniny ({dane.podstawa_zrodlowa} zł) NIE PRZEKRACZA "
+                f"progu {dane.prog} zł (art. 30h ust. 2 ustawy o PIT), więc nadwyżka wynosi "
+                "0 zł i danina wynosi 0 zł."
+            )
         werdykt = (
             f"## Danina solidarnościowa NIE JEST należna za rok {dane.rok}\n\n"
-            f"Podstawa obliczenia daniny ({dane.podstawa_zrodlowa} zł) NIE PRZEKRACZA "
-            f"progu {dane.prog} zł (art. 30h ust. 2 ustawy o PIT), więc nadwyżka wynosi "
-            "0 zł i danina wynosi 0 zł. Podstawa to dochód z działalności "
+            f"{opis} Podstawa to dochód z działalności "
             "i z umowy o pracę (PIT-11), obie części w tabeli niżej."
         )
 

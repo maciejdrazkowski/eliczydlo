@@ -20,6 +20,7 @@ from types import SimpleNamespace
 
 import pytest
 
+from eliczydlo.bledy import FakturyError
 from eliczydlo.core import config as core_config
 from eliczydlo.core import db
 from eliczydlo.podatki import profil as podatki_profil
@@ -968,19 +969,24 @@ def test_nieustalona_utrata_bez_profilu_nie_zgaduje_czynny_od_stycznia(conn, tmp
     assert pozycja.tytul == "Nie wiadomo, od kiedy firma jest czynnym podatnikiem VAT"
 
 
-def test_ostrzezenie_sprzedaza_ponad_limit_po_wystawieniu(conn, tmp_path: Path):
-    # Wszystkie kanały (okno, strona, CLI) pokazują ostrzeżenie przy fakturze,
-    # która już powstała, więc tekst każe skorygować z VAT i złożyć VAT-R jak
-    # najszybciej, a nie „wystaw ją z VAT przed wysyłką".
+def test_odmowa_sprzedaz_ponad_limit_przed_numerem(conn, tmp_path: Path):
+    # Sprzedaż zwolniona, która sama przekracza limit (art. 113 ust. 5), ma VAT: program
+    # odmawia jej jako zwolnionej, zanim powstanie numer. Ostrzeżenia tu nie ma.
     _profil_zwolniony(conn)
     _sprzedaz(conn, "23", "200000.00", numer="FV/2026/1", data="2026-08-20")
-    ostrzezenia = zwolnienie_vat.ostrzezenia_dla_faktury(
+    odmowa = zwolnienie_vat.odmowa_zw_po_przekroczeniu(
         _cfg(tmp_path), conn, _faktura_do_ostrzezenia(date(2026, 9, 15), "40001.00")
     )
-    assert len(ostrzezenia) == 1
-    assert "przekroczyła limit" in ostrzezenia[0]
-    assert "korekty z VAT" in ostrzezenia[0]
-    assert "jak najszybciej" in ostrzezenia[0]
+    assert odmowa is not None
+    assert "przekroczyłaby limit" in odmowa
+    assert "240000,00 zł" in odmowa
+    assert "podlega VAT" in odmowa
+    assert (
+        zwolnienie_vat.ostrzezenia_dla_faktury(
+            _cfg(tmp_path), conn, _faktura_do_ostrzezenia(date(2026, 9, 15), "40001.00")
+        )
+        == ()
+    )
 
 
 def test_ostrzezenie_nie_pada_przy_rowno_limitowi(conn, tmp_path: Path):
@@ -995,14 +1001,15 @@ def test_ostrzezenie_nie_pada_przy_rowno_limitowi(conn, tmp_path: Path):
     )
 
 
-def test_faktura_zwolniona_po_utracie_bez_vat_r_jest_ostrzezona(conn, tmp_path: Path):
+def test_faktura_zwolniona_po_utracie_bez_vat_r_jest_odmowana(conn, tmp_path: Path):
     _profil_zwolniony(conn)
     _sprzedaz_przed_i_po_15_wrzesnia(conn)
-    ostrzezenia = zwolnienie_vat.ostrzezenia_dla_faktury(
+    odmowa = zwolnienie_vat.odmowa_zw_po_przekroczeniu(
         _cfg(tmp_path), conn, _faktura_do_ostrzezenia(date(2026, 9, 20), "1000.00")
     )
-    assert len(ostrzezenia) == 1
-    assert "nie może być wystawiona bez VAT" in ostrzezenia[0]
+    assert odmowa is not None
+    assert "2026-09-15" in odmowa
+    assert "podlega VAT" in odmowa
 
 
 def test_faktura_w_dniu_utraty_z_profil_czynny_od_tego_dnia_ma_ostrzezenie_o_vat_r(
@@ -1016,12 +1023,12 @@ def test_faktura_w_dniu_utraty_z_profil_czynny_od_tego_dnia_ma_ostrzezenie_o_vat
     # każe sprawdzić termin złożenia, zamiast pokazywać zwykłe „czynny".
     _zwolniony_do_14_wrzesnia_czynny_od_15(conn)
     _sprzedaz_przed_i_po_15_wrzesnia(conn)
-    ostrzezenia = zwolnienie_vat.ostrzezenia_dla_faktury(
+    odmowa = zwolnienie_vat.odmowa_zw_po_przekroczeniu(
         _cfg(tmp_path), conn, _faktura_do_ostrzezenia(date(2026, 9, 15), "1000.00")
     )
-    assert len(ostrzezenia) == 1
-    assert "zaczyna VAT od tego samego dnia" in ostrzezenia[0]
-    assert "PRZED dniem utraty" in ostrzezenia[0]
+    assert odmowa is not None
+    assert "zaczyna VAT od tego samego dnia" in odmowa
+    assert "PRZED dniem utraty" in odmowa
 
 
 def test_utrata_bez_profilu_na_dzien_przekroczenia_czyta_pozniejsza_rejestracje(
@@ -1053,9 +1060,9 @@ def test_faktura_z_vat_nie_dostaje_ostrzezen_limitu(conn, tmp_path: Path):
     )
 
 
-def test_z_ostrzezeniami_limitu_zbiera_ostrzezenie_przed_wysylka(conn, tmp_path: Path):
-    # Okno, web i CLI wystawiają fakturę tym samym owijaczem: ostrzeżenie o
-    # limicie powstaje przy budowie danych, czyli przed wysyłką do KSeF.
+def test_z_ostrzezeniami_limitu_odmawia_przed_numerem(conn, tmp_path: Path):
+    # Okno, web i CLI wystawiają fakturę tym samym owijaczem: odmowa limitu zapada przy
+    # budowie danych, czyli przed rezerwacją numeru i wysyłką do KSeF.
     # Suma 239 000,00 zł + 2 000,00 zł = 241 000,00 zł > 240 000,00 zł.
     _profil_zwolniony(conn)
     _sprzedaz(conn, "23", "239000.00", numer="FV/2026/1", data="2026-08-05")
@@ -1063,9 +1070,9 @@ def test_z_ostrzezeniami_limitu_zbiera_ostrzezenie_przed_wysylka(conn, tmp_path:
         _cfg(tmp_path), conn, lambda numer: _faktura_do_ostrzezenia(DZISIAJ, "2000.00")
     )
     assert ostrzezenia == []
-    zbuduj("FV/2026/2")
-    assert len(ostrzezenia) == 1
-    assert "241000,00 z 240000,00 zł" in ostrzezenia[0]
+    with pytest.raises(FakturyError, match="241000,00 z 240000,00 zł"):
+        zbuduj("FV/2026/2")
+    assert ostrzezenia == []
 
 
 # --- utrata z roku poprzedniego (art. 113 ust. 1 i 11) ----------------------
@@ -1102,19 +1109,19 @@ def test_przejscie_roku_status_utrata_od_1_stycznia(conn, tmp_path: Path):
     assert zwolnienie_vat.status_vat_na_dzien(cfg, conn, date(2026, 1, 2)) == "utrata"
 
 
-def test_przejscie_roku_faktura_zwolniona_2_stycznia_ma_ostrzezenie(conn, tmp_path: Path):
-    # Ta sama sytuacja co wyżej: faktura zwolniona z dnia 2.01.2026 podlega VAT.
-    # Ostrzeżenie pada po wystawieniu, więc mówi, że korekta z VAT jest potrzebna.
+def test_przejscie_roku_faktura_zwolniona_2_stycznia_odmowa(conn, tmp_path: Path):
+    # Ta sama sytuacja co wyżej: faktura zwolniona z dnia 2.01.2026 podlega VAT,
+    # więc program odmawia wystawienia jej bez VAT.
     _profil_zwolniony(conn, od=date(2025, 1, 1))
     _sprzedaz(conn, "23", "250000.00", numer="FV/2025/1", data="2025-09-05")
     cfg = _cfg(tmp_path, data_rozpoczecia=date(2024, 1, 1))
-    ostrzezenia = zwolnienie_vat.ostrzezenia_dla_faktury(
+    odmowa = zwolnienie_vat.odmowa_zw_po_przekroczeniu(
         cfg, conn, _faktura_do_ostrzezenia(date(2026, 1, 2), "1000.00")
     )
-    assert len(ostrzezenia) == 1
-    assert "nie przysługuje w 2026 r." in ostrzezenia[0]
-    assert "250000,00" in ostrzezenia[0]
-    assert "skorygować z VAT" in ostrzezenia[0]
+    assert odmowa is not None
+    assert "nie przysługuje w 2026 r." in odmowa
+    assert "250000,00" in odmowa
+    assert "podlega VAT" in odmowa
 
 
 def test_przejscie_roku_bez_utraty_nie_ostrzega_2_stycznia(conn, tmp_path: Path):
@@ -1146,15 +1153,16 @@ def test_przejscie_roku_suma_2026_daje_utrate_od_2027(conn, tmp_path: Path):
     _profil_zwolniony(conn, od=date(2026, 1, 1))
     _sprzedaz(conn, "23", "250000.00", numer="FV/2026/1", data="2026-09-05")
     cfg = _cfg(tmp_path, data_rozpoczecia=date(2025, 1, 1))
-    ostrzezenia_2026 = zwolnienie_vat.ostrzezenia_dla_faktury(
+    odmowa_2026 = zwolnienie_vat.odmowa_zw_po_przekroczeniu(
         cfg, conn, _faktura_do_ostrzezenia(date(2026, 12, 31), "1000.00")
     )
-    assert all("nie przysługuje w 2027 r." not in o for o in ostrzezenia_2026)
-    ostrzezenia = zwolnienie_vat.ostrzezenia_dla_faktury(
+    assert odmowa_2026 is not None
+    assert "nie przysługuje w 2027 r." not in odmowa_2026
+    odmowa = zwolnienie_vat.odmowa_zw_po_przekroczeniu(
         cfg, conn, _faktura_do_ostrzezenia(date(2027, 1, 2), "1000.00")
     )
-    assert len(ostrzezenia) == 1
-    assert "nie przysługuje w 2027 r." in ostrzezenia[0]
+    assert odmowa is not None
+    assert "nie przysługuje w 2027 r." in odmowa
 
 
 def test_utrata_z_roku_poprzedniego_status_idzie_za_profilem_dnia(conn, tmp_path: Path):

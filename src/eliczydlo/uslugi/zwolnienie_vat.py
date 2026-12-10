@@ -40,7 +40,7 @@ from datetime import date, timedelta
 from decimal import ROUND_DOWN, ROUND_HALF_UP, Decimal
 from typing import TYPE_CHECKING, cast
 
-from eliczydlo.bledy import NieprawidloweDaneError, PodatkiError
+from eliczydlo.bledy import FakturyError, NieprawidloweDaneError, PodatkiError
 from eliczydlo.core import dziennik, zegar
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core.kontekst import Kontekst
@@ -71,6 +71,7 @@ __all__ = [
     "licznik",
     "limit_roku",
     "naliczony_przed_utrata",
+    "odmowa_zw_po_przekroczeniu",
     "ostrzezenia_dla_faktury",
     "poziom_tekstem",
     "status_vat_na_dzien",
@@ -653,35 +654,24 @@ def poziom_tekstem(poziom: str) -> str:
     }[poziom]
 
 
-def _ostrzezenie_po_utracie_z_roku_poprzedniego(
-    cfg: Konfiguracja,
-    conn: sqlite3.Connection,
-    dzien: date,
-    utrata: UtrataPrawaWRoku,
-) -> tuple[str, ...]:
-    """Ostrzeżenie dla faktury zwolnionej w roku po utracie zwolnienia z roku
-    poprzedniego. Pada po wystawieniu: faktura bez VAT już trafiła do KSeF, więc
-    tekst mówi, co z nią zrobić (korekta z VAT), a nie co zrobić przed wystawieniem."""
-    status = _status_po_utracie_z_roku_poprzedniego(cfg, conn, dzien)
-    if status == "czynny":
-        return (
-            f"Zwolnienie z VAT nie przysługuje w {dzien.year} r.: suma {dzien.year - 1} r. "
-            f"({formatuj_kwote(utrata.suma)} z {formatuj_kwote(utrata.limit)} zł) przekroczyła "
-            "limit (art. 113 ust. 1 i 11 ustawy o VAT). Profil ma VAT od 1 stycznia, więc "
-            "ta sprzedaż ma VAT.",
-        )
-    if status == "nieustalony":
-        return (
-            f"Nie wiadomo, czym firma była 1 stycznia {dzien.year} r.: suma {dzien.year - 1} r. "
-            "przekroczyła limit, a żaden profil nie obejmuje tego dnia. Sprawdź profil, "
-            "zanim uznasz fakturę bez VAT za poprawną.",
-        )
+def _dzien_obowiazku_faktury(dane: DaneFaktury) -> date:
+    """Dzień obowiązku podatkowego faktury (art. 19a), ten sam co okres w rejestrze."""
+    wykonanie = dane.data_sprzedazy or dane.data_wystawienia
+    return podatki_momenty.data_obowiazku_vat(
+        wykonanie, dane.data_wystawienia, usluga_budowlana=dane.usluga_budowlana
+    )
+
+
+def _ostrzezenie_nieustalone_po_utracie(cfg: Konfiguracja, conn: sqlite3.Connection, dzien: date) -> tuple[str, ...]:
+    """Ostrzeżenie dla faktury zwolnionej w roku po utracie zwolnienia z roku poprzedniego,
+    gdy program nie wie, czym firma była tego dnia. Znany status daje odmowę
+    (`odmowa_zw_po_przekroczeniu`), nie ostrzeżenie."""
+    if _status_po_utracie_z_roku_poprzedniego(cfg, conn, dzien) != "nieustalony":
+        return ()
     return (
-        f"Zwolnienie z VAT nie przysługuje w {dzien.year} r.: suma {dzien.year - 1} r. "
-        f"({formatuj_kwote(utrata.suma)} z {formatuj_kwote(utrata.limit)} zł) przekroczyła "
-        "limit (art. 113 ust. 1 i 11 ustawy o VAT), a VAT-R nie była zgłoszona przed "
-        "1 stycznia (art. 96 ust. 5 pkt 2). Ta sprzedaż nie może być wystawiona bez VAT: "
-        "wystawiona bez VAT trafiła już do KSeF, więc trzeba ją skorygować z VAT.",
+        f"Nie wiadomo, czym firma była 1 stycznia {dzien.year} r.: suma {dzien.year - 1} r. "
+        "przekroczyła limit, a żaden profil nie obejmuje tego dnia. Sprawdź profil, "
+        "zanim uznasz fakturę bez VAT za poprawną.",
     )
 
 
@@ -697,13 +687,9 @@ def ostrzezenia_dla_faktury(cfg: Konfiguracja, conn: sqlite3.Connection, dane: D
     napisane wprost. Ostrzeżenia nie blokują wystawienia."""
     if dane.tryb_vat != "zwolniony_113":
         return ()
-    wykonanie = dane.data_sprzedazy or dane.data_wystawienia
-    dzien = podatki_momenty.data_obowiazku_vat(
-        wykonanie, dane.data_wystawienia, usluga_budowlana=dane.usluga_budowlana
-    )
-    utrata_poprzednia = utrata_z_roku_poprzedniego(cfg, conn, rok=dzien.year)
-    if utrata_poprzednia is not None:
-        return _ostrzezenie_po_utracie_z_roku_poprzedniego(cfg, conn, dzien, utrata_poprzednia)
+    dzien = _dzien_obowiazku_faktury(dane)
+    if utrata_z_roku_poprzedniego(cfg, conn, rok=dzien.year) is not None:
+        return _ostrzezenie_nieustalone_po_utracie(cfg, conn, dzien)
     try:
         rok = _rok(cfg, conn, dzien.year)
     except PodatkiError as blad:
@@ -714,48 +700,78 @@ def ostrzezenia_dla_faktury(cfg: Konfiguracja, conn: sqlite3.Connection, dane: D
             "roku). Sprawdź limit, zanim wystawisz fakturę bez VAT.",
         )
     status = _status_na_dzien(cfg, conn, dzien, rok)
-    ocena = rok.ocena
     if status == "nieustalony":
         return (
             f"Nie wiadomo, czym firma była w dniu {dzien.isoformat()}: profil podatkowy "
             "tego dnia nie obejmuje, a w konfiguracji jest status „czynny”. Sprawdź "
             "profil przed wystawieniem faktury bez VAT.",
         )
+    return ()
+
+
+def odmowa_zw_po_przekroczeniu(cfg: Konfiguracja, conn: sqlite3.Connection, dane: DaneFaktury) -> str | None:
+    """Treść odmowy dla faktury zwolnionej (`zwolniony_113`), która wypada po przekroczeniu
+    limitu albo sama go przekracza (art. 113 ust. 5 ustawy o VAT: zwolnienie traci moc od
+    czynności, którą przekroczono kwotę). Taka sprzedaż podlega VAT, więc program nie
+    wystawia jej jako zwolnionej i nie zgaduje stawki. Odmowa pada przed rezerwacją numeru.
+    Dokument już wystawiony program nie przelicza. Brak stawek roku i nieustalony status to
+    ostrzeżenia (`ostrzezenia_dla_faktury`), nie odmowa."""
+    if dane.tryb_vat != "zwolniony_113":
+        return None
+    dzien = _dzien_obowiazku_faktury(dane)
+    utrata_poprzednia = utrata_z_roku_poprzedniego(cfg, conn, rok=dzien.year)
+    if utrata_poprzednia is not None:
+        if _status_po_utracie_z_roku_poprzedniego(cfg, conn, dzien) == "nieustalony":
+            return None
+        return (
+            f"Zwolnienie z VAT nie przysługuje w {dzien.year} r. (art. 113 ust. 1 i 11 ustawy "
+            f"o VAT): suma {dzien.year - 1} r. ({formatuj_kwote(utrata_poprzednia.suma)} z "
+            f"{formatuj_kwote(utrata_poprzednia.limit)} zł) przekroczyła limit. Sprzedaż z dnia "
+            f"{dzien.isoformat()} podlega VAT, więc nie wystawia się jej bez VAT."
+        )
+    try:
+        rok = _rok(cfg, conn, dzien.year)
+    except PodatkiError as blad:
+        if blad.kod != _KOD_BRAK_STAWEK:
+            raise
+        return None
+    status = _status_na_dzien(cfg, conn, dzien, rok)
+    ocena = rok.ocena
+    if status == "nieustalony":
+        return None
     if isinstance(ocena, UtrataWRoku) and dzien >= ocena.przekroczenie.data:
         if status == "utrata":
             return (
                 f"Zwolnienie z VAT straciło moc od {ocena.przekroczenie.data.isoformat()} "
                 "(art. 113 ust. 5 ustawy o VAT), a VAT-R nie była zgłoszona przed tym "
-                "dniem. Ta sprzedaż nie może być wystawiona bez VAT. Wystaw ją z VAT "
-                "i złóż aktualizację VAT-R (art. 96 ust. 5 pkt 2) jak najszybciej.",
+                f"dniem. Sprzedaż z dnia {dzien.isoformat()} podlega VAT, więc nie wystawia się "
+                "jej jako zwolnionej. Aktualizację VAT-R złożyć jak najszybciej (art. 96 ust. 5 pkt 2)."
             )
         if ocena.zadeklarowany_od == ocena.przekroczenie.data:
-            # Zgłoszenie z dniem równym dniu utraty nie dowodzi terminu:
-            # art. 96 ust. 5 pkt 2 każe złożyć VAT-R PRZED dniem utraty, więc
-            # tego dnia nie wolno pokazywać jako zwykłego „czynny" bez zastrzeżenia.
+            # Zgłoszenie z dniem równym dniu utraty nie dowodzi terminu: art. 96 ust. 5 pkt 2
+            # każe złożyć VAT-R PRZED dniem utraty.
             return (
                 f"Zwolnienie z VAT straciło moc od {ocena.przekroczenie.data.isoformat()} "
                 "(art. 113 ust. 5 ustawy o VAT), a profil podatkowy zaczyna VAT od tego "
                 "samego dnia: art. 96 ust. 5 pkt 2 wymaga zgłoszenia aktualizacji VAT-R "
-                "PRZED dniem utraty, więc sprawdź, czy została złożona w terminie. Ta "
-                f"sprzedaż z dnia {dzien.isoformat()} podlega VAT: wystaw ją z VAT.",
+                "PRZED dniem utraty, więc sprawdź, czy została złożona w terminie. Sprzedaż "
+                f"z dnia {dzien.isoformat()} podlega VAT, więc nie wystawia się jej jako zwolnionej."
             )
         return (
             f"Zwolnienie z VAT nie działa od {ocena.przekroczenie.data.isoformat()} "
-            "(art. 113 ust. 5 ustawy o VAT). Ta sprzedaż z dnia "
-            f"{dzien.isoformat()} podlega VAT: wystaw ją z VAT.",
+            "(art. 113 ust. 5 ustawy o VAT). Sprzedaż z dnia "
+            f"{dzien.isoformat()} podlega VAT, więc nie wystawia się jej jako zwolnionej."
         )
     if status in ("zwolniony", "niezarejestrowany"):
         suma_po = _suma(tuple(w for w in rok.wiersze if w.dzien <= dzien)) + dane.netto
         if suma_po > rok.limit:
             return (
-                "Ta sprzedaż przekroczyła limit zwolnienia z VAT: suma narastająco po niej "
+                "Ta sprzedaż przekroczyłaby limit zwolnienia z VAT: suma narastająco po niej "
                 f"{formatuj_kwote(suma_po)} z {formatuj_kwote(rok.limit)} zł. Według rejestru, "
                 "bez wyłączeń z art. 113 ust. 2. Od tej czynności zwolnienie traci moc "
-                "(art. 113 ust. 5), więc wystawiona bez VAT wymaga korekty z VAT, "
-                "a aktualizację VAT-R trzeba złożyć jak najszybciej (art. 96 ust. 5 pkt 2).",
+                "(art. 113 ust. 5), więc faktura podlega VAT i nie wystawia się jej jako zwolnionej."
             )
-    return ()
+    return None
 
 
 def z_ostrzezeniami_limitu(
@@ -765,12 +781,15 @@ def z_ostrzezeniami_limitu(
 ) -> tuple[Callable[[str], DaneFaktury], list[str]]:
     """Owija `zbuduj_dane` sprawdzeniem limitu zwolnienia. Okno, web i CLI
     wystawiają fakturę tym samym owijaczem: ostrzeżenia powstają przy budowie
-    danych, czyli przed wysyłką do KSeF. Zwrócona lista jest uzupełniana
+    danych, czyli przed rezerwacją numeru i wysyłką do KSeF. Odmowa limitu jest wyjątkiem, nie ostrzeżeniem. Zwrócona lista jest uzupełniana
     przy każdym wywołaniu funkcji owijającej."""
     ostrzezenia: list[str] = []
 
     def zbuduj(numer: str) -> DaneFaktury:
         dane = zbuduj_dane(numer)
+        odmowa = odmowa_zw_po_przekroczeniu(cfg, conn, dane)
+        if odmowa is not None:
+            raise FakturyError(odmowa, kod="uslugi.zwolnienie_vat.limit_zwolnienia")
         ostrzezenia[:] = ostrzezenia_dla_faktury(cfg, conn, dane)
         return dane
 

@@ -1,12 +1,11 @@
-"""`faktury wystaw` z wiersza poleceń — ostrzeżenie o limicie zwolnienia z VAT
-dociera do TERMINALU: przy udanym wystawieniu i przy BŁĘDZIE wysyłki.
+"""`faktury wystaw` z wiersza poleceń — odmowa wystawienia zwolnionej faktury po
+przekroczeniu limitu zwolnienia z VAT (art. 113 ust. 5 ustawy o VAT) dociera do
+TERMINALU jako BŁĄD, a numer faktury nie zostaje zarezerwowany.
 
-Do tej zmiany CLI wywoływało `uslugi.faktury` z gołym `zbuduj_dane`, więc
-„OSTRZEŻENIE (limit zwolnienia z VAT)" mogła pokazać tylko strona i okno.
 Tu idzie przez `main(argv)` — tę samą drogę co właściciel; wzorzec z
 `test_cli_faktury_wystaw_ostrzezenie_bialej_listy.py`. Liczby: rejestr ma
 239 000,00 zł netto, wystawiana faktura 2 000,00 zł, razem 241 000,00 zł
-ponad limitem 240 000,00 zł (art. 113 ust. 1). Tryb offline nie dotyka sieci
+ponad limitem 240 000,00 zł. Tryb offline nie dotyka sieci
 (zablokowanej i tak przez autouse `_zablokuj_siec_httpx` w `conftest.py`).
 """
 
@@ -19,9 +18,7 @@ import pytest
 
 from eliczydlo.__main__ import main
 from eliczydlo.core import db
-from eliczydlo.faktury import wystaw as faktury_wystaw
 from eliczydlo.rejestr_vat import model as rv
-from eliczydlo.uslugi import faktury as uslugi_faktury
 from tests.conftest import NIP_TESTOWY
 from tests.test_rejestr_vat_model import _dodaj_fakture_sprzedazy
 
@@ -57,7 +54,7 @@ def _uruchom(repo: Path, *argv: str) -> int:
 def _zasil_limit(repo: Path, netto: str = "239000.00") -> None:
     """Rejestr VAT tuż pod limitem (239 000,00 zł z 240 000,00 zł): każda
     wystawiana faktura zwolniona z netto 2 000,00 zł sama przekracza limit
-    (art. 113 ust. 5), więc ostrzeżenie pada przy jej wystawieniu."""
+    (art. 113 ust. 5), więc program jej nie wystawia jako zwolnionej."""
     conn: sqlite3.Connection = db.polacz(repo / "dane" / "k.db")
     try:
         db.migruj(conn)
@@ -104,7 +101,7 @@ def _wystaw_fakture_offline(repo: Path) -> int:
     )
 
 
-def test_ostrzezenie_limitu_vat_trafia_na_terminal_przy_udanym_wystawieniu(repo, capsys):
+def test_odmowa_limitu_vat_trafia_na_terminal_i_nie_rezerwuje_numeru(repo, capsys):
     _uruchom(
         repo, "bank", "rachunek", "dodaj", "--nazwa", "Firma Testowa",
         "--iban", _IBAN_WLASNY, "--domyslny",
@@ -120,42 +117,14 @@ def test_ostrzezenie_limitu_vat_trafia_na_terminal_przy_udanym_wystawieniu(repo,
 
     kod = _wystaw_fakture_offline(repo)
 
-    assert kod == 0
-    wydruk = capsys.readouterr().out
-    assert "OSTRZEŻENIE (limit zwolnienia z VAT):" in wydruk
-    assert "241000,00 z 240000,00 zł" in wydruk
-
-
-def test_ostrzezenie_limitu_vat_trafia_na_terminal_przy_bledzie_wysylki(
-    repo, capsys, monkeypatch
-):
-    """`zbuduj_dane` biegnie (i zbiera ostrzeżenie) także wtedy, gdy wysyłka
-    kończy się `FakturyError`: faktura o zmierzonej sprzedaży ponad limit już
-    istnieje w tym przebiegu, więc CLI nie może uciszyć ostrzeżenia przez
-    odmowę wysyłki."""
-
-    def _odmowa_wysylki(cfg, conn, zbuduj_dane, **kwargs):
-        zbuduj_dane("FV/2026/2")
-        raise faktury_wystaw.FakturyError(
-            "atrapa: wysyłka nie powiodła się", kod="faktury.wystaw_faktury",
-        )
-
-    monkeypatch.setattr(uslugi_faktury, "wystaw_i_zaksieguj", _odmowa_wysylki)
-    _uruchom(
-        repo, "bank", "rachunek", "dodaj", "--nazwa", "Firma Testowa",
-        "--iban", _IBAN_WLASNY, "--domyslny",
-    )
-    _uruchom(
-        repo, "kpir", "remanent", "--rok", "2026", "--data", "2026-01-01",
-        "--wartosc", "0", "--spis-pusty",
-    )
-    _zasil_limit(repo)
-    capsys.readouterr()
-
-    kod = _wystaw_fakture_offline(repo)
-
     assert kod == 1
     wydruk = capsys.readouterr().out
-    assert "BŁĄD: atrapa: wysyłka nie powiodła się" in wydruk
-    assert "OSTRZEŻENIE (limit zwolnienia z VAT):" in wydruk
+    assert "BŁĄD: Ta sprzedaż przekroczyłaby limit zwolnienia z VAT" in wydruk
     assert "241000,00 z 240000,00 zł" in wydruk
+    assert "Wystawiono fakturę" not in wydruk
+    conn: sqlite3.Connection = db.polacz(repo / "dane" / "k.db")
+    try:
+        # Tylko faktura zasiewu: odmowa padła przed rezerwacją numeru i wysyłką.
+        assert conn.execute("SELECT count(*) FROM faktura_sprzedazy").fetchone()[0] == 1
+    finally:
+        conn.close()
