@@ -72,12 +72,12 @@ def test_okno_glowne_startuje_i_pokazuje_wszystkie_ekrany(qtbot, watek_gotowy):
     qtbot.addWidget(okno)
 
     # Pozycje nawigacji dla KPIR (JDG), policzone ręcznie z `_GRUPY` i
-    # `_GRUPY_DOLNE` w `okno_glowne.py`: Pulpit 1, Skrzynka pracy 1, Dokumenty 4 (z fakturą zaliczkową),
+    # `_GRUPY_DOLNE` w `okno_glowne.py`: Pulpit 1, Skrzynka pracy 1, Dokumenty 5 (z fakturą zaliczkową i korektą),
     # Bank 1, Prognoza gotówki 1, Rozliczenie miesiąca 6 (z Podsumowaniem i Zamknięciem),
     # Księgowość 4, Podatki i deklaracje 7 (z Ryczałtem, VAT-UE, Rozliczeniem rocznym,
     # PIT-11 i daniną oraz Ile odłożyć), Kartoteki 6 (z Osobami i umowami oraz Importem historii),
-    # Płace 3 (Lista płac, DRA i RCA płatnika, PIT-4R i PIT-11; oba tory), Historia 1, razem 35, plus Centrum systemu 5, razem 40.
-    assert okno._nawigacja.count() == 40
+    # Płace 3 (Lista płac, DRA i RCA płatnika, PIT-4R i PIT-11; oba tory), Historia 1, razem 36, plus Centrum systemu 5, razem 41.
+    assert okno._nawigacja.count() == 41
     assert "TEST" in okno.windowTitle()
     assert "Testowa Firma" in okno.windowTitle()
 

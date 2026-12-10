@@ -62,7 +62,8 @@ def test_korekta_zleca_zadanie_jeden_raz_na_token(klient, csrf_sesji, ustawienia
     assert parametry["numer_korygowanej"] == NUMER
     assert parametry["typ_korekty"] == 1
     assert parametry["pozycje"] == ["1:900,00"]
-    assert parametry["srodowisko"] == srodowisko
+    # `srodowisko_ksef` zwraca wartość z SRODOWISKA ("test"/"prod"); strona pokazuje ją wielkimi literami
+    assert parametry["srodowisko"] == "test"
     assert parametry["kwota_zaplaty"] is None
     # strona niczego nie wysłała: numer korekty rezerwuje dopiero worker
     assert liczba(ustawienia, "SELECT count(*) FROM faktura_sprzedazy") == 0
