@@ -74,7 +74,7 @@ class PlikDraKedu:
 def sciezka_pliku(cfg: Konfiguracja, okres: str) -> Path:
     """Miejsce pliku DRA za `okres`; okres spoza RRRR-MM to odmowa, zanim
     trafi do ścieżki (strona podaje go z formularza)."""
-    kedu.sprawdz_okres(okres)
+    kedu.sprawdz_format_okresu(okres)
     return cfg.sciezka("biezace") / okres[:4] / "zus" / f"{okres}-dra-01-kedu.xml"
 
 
@@ -163,7 +163,7 @@ def dra_kedu(
     `.2`, `.3`, …). Strata w miesiącu poprzedzającym: w XI dochód 0,00,
     podstawa minimalna, składka minimalna (`kedu.dochod_do_bloku_xi`, FAQ
     ZUS); `PlikDraKedu.dochod_podstawy` zostaje faktyczny, ujemny."""
-    kedu.sprawdz_okres(okres)
+    kedu.sprawdz_format_okresu(okres)
     uslugi_kpir.wymagaj_kpir(cfg)
     sciezka = sciezka_pliku(cfg, okres)
     try:
@@ -182,6 +182,7 @@ def dra_kedu(
                 "`zus dra-rca-kedu`; ta deklaracja za ten miesiąc nie powstanie.",
                 kod="zus.dra_kedu_osoby",
             )
+        kedu.sprawdz_okres_dra_xii(okres)
         return _dra_kedu_zapisz(cfg, conn, okres, dzis, sciezka)
     except BaseException as e:
         _oznacz_nieaktualny(e, conn, okres, sciezka)
@@ -393,7 +394,7 @@ _OKRES_MIESIAC = re.compile(r"\d{4}-(0[1-9]|1[0-2])")
 
 
 def sciezka_pliku_platnika(cfg: Konfiguracja, okres: str) -> Path:
-    kedu.sprawdz_okres(okres)
+    kedu.sprawdz_format_okresu(okres)
     return cfg.sciezka("biezace") / okres[:4] / "zus" / f"{okres}-dra-platnika-kedu.xml"
 
 
@@ -405,8 +406,12 @@ def sprawdz_dra_wlasciciela(cfg: Konfiguracja, conn: sqlite3.Connection, okres: 
     Dz.U. 2026 poz. 1474); właściciel JDG z pracownikami jest w niej blokiem III. Wpis ręczny nie
     sprawdza pliku i nie ujmuje wynagrodzenia płatnika (V.02), więc nie może stać obok. Reguła nie
     zależy od formy prawnej: kto ma osoby zgłoszone, składa DRA płatnika. Bez osób i bez pliku zostaje
-    DRA właściciela, który opłaca składki wyłącznie za siebie (art. 47 ust. 2 tej ustawy)."""
-    kedu.sprawdz_okres(okres)
+    DRA właściciela, który opłaca składki wyłącznie za siebie (art. 47 ust. 2 tej ustawy).
+
+    Dotyczy też kwietnia: płatnik z osobami składa za kwiecień DRA z blokiem III.F (roczne rozliczenie),
+    więc ręczny wpis za kwiecień z osobami jest odmową tak samo jak w innych miesiącach. Kwiecień bez
+    osób i bez pliku płatnika zostaje ręcznym wpisem DRA właściciela (bloku XII generator nie buduje)."""
+    kedu.sprawdz_format_okresu(okres)
     if not (
         place_kartoteka.czy_platnik_skladek(conn, okres)
         or sciezka_pliku_platnika(cfg, okres).is_file()
@@ -425,13 +430,11 @@ def sprawdz_reczne_zlozenie(
     cfg: Konfiguracja, conn: sqlite3.Connection, *, kanal: str, rodzaj: str, okres: str | None
 ) -> None:
     """`zlozenia dodaj --rodzaj 'ZUS DRA'` i ten sam wpis z okna i strony: odmowa według
-    `sprawdz_dra_wlasciciela`. Zły okres przepuszczamy, bo rejestr złożeń odrzuca go sam. Kwiecień też:
-    generator DRA nie buduje kwietnia (blok XII), więc nie ma pliku płatnika, do którego dałoby się
-    odesłać, a ręczny wpis zostaje jedyną drogą."""
+    `sprawdz_dra_wlasciciela`. Zły okres przepuszczamy, bo rejestr złożeń odrzuca go sam."""
     if kanal != KANAL_ZLOZENIA or rodzaj != RODZAJ_ZLOZENIA or okres is None:
         return
     try:
-        kedu.sprawdz_okres(okres)
+        kedu.sprawdz_format_okresu(okres)
     except NieprawidloweDaneError:
         return
     sprawdz_dra_wlasciciela(cfg, conn, okres)
@@ -452,7 +455,7 @@ def wymog_dra_rca(conn: sqlite3.Connection, okres: str) -> WymogDraRca:
     `okres` (`place_kartoteka.czy_platnik_skladek`, ta sama reguła, którą `dra_kedu`
     odmawia przy osobach). Bez takiej umowy nie ma kogo zgłaszać: nieodpłatne
     powołanie i właściciel JDG bez pracowników nie liczą się w RCA."""
-    kedu.sprawdz_okres(okres)
+    kedu.sprawdz_format_okresu(okres)
     if place_kartoteka.czy_platnik_skladek(conn, okres):
         return WymogDraRca(
             okres=okres,
@@ -472,7 +475,7 @@ def wymog_dra_rca(conn: sqlite3.Connection, okres: str) -> WymogDraRca:
 def miesiac_naleznosci_dla_dra(okres: str) -> str:
     """Miesiąc należności, za który DRA za `okres` (miesiąc wypłaty) niesie listy: poprzedni
     kalendarzowy. To tylko podpowiedź pola formularza; zapis zasiłku przyjmuje każdy miesiąc.
-    Nie stosuje odmowy kwietniowej z `kedu.sprawdz_okres`: kwiecień jako okres DRA odmawia
+    Nie stosuje odmowy kwietniowej z `kedu.sprawdz_okres_dra_xii`: kwiecień jako okres DRA odmawia
     dopiero deklaracja, a podpowiedź dla marca ma być policzona."""
     if not _OKRES_MIESIAC.fullmatch(okres):
         raise NieprawidloweDaneError(f"Okres {okres!r} nie ma postaci RRRR-MM.", kod="zus.dra_kedu")
@@ -502,6 +505,8 @@ class PlikDraRcaKedu:
     zasilki_do_potracenia: Decimal
     #: IX.02: do zapłaty = IV.37 + VI.07 + VII.03 − V.05 (`kedu_platnika.kwota_do_zaplaty`).
     do_zaplaty: Decimal
+    #: Dopłata z rocznego rozliczenia właściciela (III.F p19), już zawarta w VI.07 i IX.02; 0 poza kwietniem.
+    doplata_roczna: Decimal = _ZERO
 
 
 @dataclass
@@ -526,6 +531,8 @@ class _ZbiorOsoby:
     wypadkowe_ub: Decimal = _ZERO
     podstawa_zdrowotna: Decimal = _ZERO
     zdrowotna: Decimal = _ZERO
+    #: Roczne rozliczenie składki zdrowotnej właściciela (III.F), tylko w kwietniu.
+    roczna: kedu_platnika.RocznaSkladkaWlasciciela | None = None
 
 
 def _dodaj_pozycje(
@@ -587,7 +594,7 @@ def _zbierz_osoby(
 
 
 def _platnik_jdg(
-    cfg: Konfiguracja, conn: sqlite3.Connection, okres: str
+    cfg: Konfiguracja, conn: sqlite3.Connection, okres: str, dzis: date
 ) -> tuple[kedu_platnika.PlatnikOsoba, _ZbiorOsoby, Decimal, Decimal]:
     """Właściciel JDG z pracownikami (E3d) jako płatnik składek za siebie. Jego
     blok III niesie składki z `tryb_skladek_w_miesiacu` i zdrowotną z
@@ -631,7 +638,40 @@ def _platnik_jdg(
         podstawa_zdrowotna=podstawa,
         zdrowotna=wynik.skladka,
     )
+    if okres.endswith("-04"):
+        wlasciciel.roczna = _roczne_rozliczenie_wlasciciela(cfg, conn, okres, dzis, tryb.kod_tytulu)
     return tozsamosc, wlasciciel, tryb.fp_fs, tryb.fgsp
+
+
+def _roczne_rozliczenie_wlasciciela(
+    cfg: Konfiguracja, conn: sqlite3.Connection, okres: str, dzis: date, kod: str
+) -> kedu_platnika.RocznaSkladkaWlasciciela:
+    """Roczne rozliczenie składki zdrowotnej właściciela za rok składkowy zaczęty w roku poprzedzającym
+    kwiecień, wykazywane w RCA III.F płatnika za kwiecień (poradnik ZUS DRA: „w ZUS RCA (blok III.F), jeżeli
+    opłacasz składki za inne osoby”). Liczy je ta sama usługa co `podatki skladka-roczna` i okno (jedno
+    źródło kwot). Odmawia, gdy właściciel ma inny kod tytułu niż 05 10 00: poradnik wiąże ten blok z tym
+    kodem, a program nie zgaduje, jak go wykazać przy innym."""
+    if kod != "051000":
+        raise NieprawidloweDaneError(
+            f"Roczne rozliczenie składki właściciela za {okres} idzie do RCA III.F z kodem tytułu "
+            f"05 10 00, a właściciel ma kod {kod[:2]} {kod[2:4]} {kod[4:]}. Plik nie powstał.",
+            kod="zus.dra_rca_roczne_kod",
+        )
+    from eliczydlo.uslugi import podatki as uslugi_podatki
+
+    rozliczenie = uslugi_podatki.rozliczenie_roczne_skladki(
+        cfg, conn, rok_skladkowy=int(okres[:4]) - 1, dzis=dzis
+    )
+    return kedu_platnika.RocznaSkladkaWlasciciela(
+        rok=rozliczenie.rok_skladkowy,
+        dochod=rozliczenie.roczna_podstawa,
+        # Poradnik ZUS DRA (rozdział o rocznej podstawie): podstawa ustalona z dochodu nie może być
+        # niższa od minimalnej rocznej podstawy, więc w III.F p16 idzie większa z dwóch.
+        podstawa=max(rozliczenie.roczna_podstawa, rozliczenie.minimalna_roczna_podstawa),
+        skladka_roczna=rozliczenie.skladka_roczna,
+        suma_miesiecznych=rozliczenie.suma_skladek_naleznych,
+        zbycie_wliczone=rozliczenie.zbycie_wliczone,
+    )
 
 
 def _pokrywa_zasilek(zasilki: tuple[place_zasilek_zus.ZasilekZus, ...], od: date, do: date) -> bool:
@@ -837,7 +877,7 @@ def _dane_platnika(
     platnik_osoba: kedu_platnika.PlatnikOsoba | None = None
     nazwa_skrocona: str | None = None
     if cfg.forma_prawna == "jdg":
-        platnik_osoba, wlasciciel, fp_wlasciciela, fgsp_wlasciciela = _platnik_jdg(cfg, conn, okres)
+        platnik_osoba, wlasciciel, fp_wlasciciela, fgsp_wlasciciela = _platnik_jdg(cfg, conn, okres, dzis)
         # PESEL właściciela nie wejdzie na listę jako pracownik: kartoteka odmawia
         # umowy na PESEL z rolą 'wlasciciel' (`place.osoba`), więc klucz nie zderzy się.
         zbiory[(wlasciciel.pesel, wlasciciel.kod)] = wlasciciel
@@ -864,6 +904,7 @@ def _dane_platnika(
             wypadkowe_ub=z.wypadkowe_ub,
             podstawa_zdrowotna=z.podstawa_zdrowotna,
             zdrowotna=z.zdrowotna,
+            roczna=z.roczna,
         )
         for z in sorted(zbiory.values(), key=lambda z: (z.nazwisko, z.imie, z.pesel, z.kod))
     )
@@ -939,7 +980,7 @@ def dra_rca_kedu_platnika(
     Odmawia bez zapisu pliku (kody `zus.dra_rca_*`, brak nazwy skróconej w
     configu, niezgodność z XSD). Złożony plik jest nietykalny jak w
     `dra_kedu`; wcześniejszy plik tego okresu dostaje `….nieaktualny`."""
-    kedu.sprawdz_okres(okres)
+    kedu.sprawdz_format_okresu(okres)
     sciezka = sciezka_pliku_platnika(cfg, okres)
     try:
         # Przed listami: spółka albo JDG bez osób zgłoszonych nie ma czego składać,
@@ -956,7 +997,6 @@ def dra_rca_kedu_platnika(
         _oznacz_nieaktualny(e, conn, okres, sciezka)
         raise
     skladki = sum((o.skladki_spoleczne() for o in dane.osoby), _ZERO)
-    zdrowotna = sum((o.zdrowotna for o in dane.osoby), _ZERO)
     fp_fgsp = dane.fp_fs + dane.fgsp
     return PlikDraRcaKedu(
         okres=okres,
@@ -965,10 +1005,13 @@ def dra_rca_kedu_platnika(
         xml=xml,
         liczba_osob=len({o.pesel for o in dane.osoby}),
         skladki_spoleczne=skladki,
-        zdrowotna=zdrowotna,
+        zdrowotna=kedu_platnika.zdrowotna_do_przekazania(dane),
         fp_fs_fgsp=fp_fgsp,
         zasilki_do_potracenia=kedu_platnika.suma_v05(dane),
         do_zaplaty=kedu_platnika.kwota_do_zaplaty(dane),
+        doplata_roczna=sum(
+            (o.roczna.doplata for o in dane.osoby if o.roczna is not None), _ZERO
+        ),
     )
 
 
@@ -979,7 +1022,8 @@ def opis_wyniku_platnika(wynik: PlikDraRcaKedu) -> str:
             f"ZUS DRA 01 za {wynik.okres} z osobami zgłoszonymi (KEDU 5.7): "
             f"osób {wynik.liczba_osob}",
             f"Składki społeczne (IV.37): {wynik.skladki_spoleczne:.2f} zł",
-            f"Składka zdrowotna (VI.07): {wynik.zdrowotna:.2f} zł",
+            f"Składka zdrowotna (VI.07): {wynik.zdrowotna:.2f} zł, w tym dopłata z rocznego rozliczenia "
+            f"(III.F): {wynik.doplata_roczna:.2f} zł",
             f"FP, FS i FGŚP (VII.03): {wynik.fp_fs_fgsp:.2f} zł",
             f"Zasiłki do potrącenia (V.05): {wynik.zasilki_do_potracenia:.2f} zł",
             f"Do zapłaty (IX.02): {wynik.do_zaplaty:.2f} zł",

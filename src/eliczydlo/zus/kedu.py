@@ -168,10 +168,17 @@ def sprawdz_pesel(pesel: str, data_urodzenia: date) -> None:
         )
 
 
-def sprawdz_okres(okres: str) -> None:
-    """Odmowy zależne od samego okresu (format, kwiecień)."""
+def sprawdz_format_okresu(okres: str) -> None:
+    """Format RRRR-MM. Sam format nie decyduje, którym generatorem DRA za okres się zajmiemy."""
     if not _OKRES.fullmatch(okres):
         raise NieprawidloweDaneError(f"Okres {okres!r} nie ma postaci RRRR-MM.", kod="zus.dra_kedu")
+
+
+def sprawdz_okres_dra_xii(okres: str) -> None:
+    """Odmowy generatora DRA właściciela bez osób: format i kwiecień. Kwiecień niesie roczne
+    rozliczenie w bloku XII, którego ten generator nie buduje. JDG z pracownikami rozlicza się
+    w RCA III.F (`kedu_platnika`), więc tej odmowy nie dotyczy."""
+    sprawdz_format_okresu(okres)
     if okres.endswith("-04"):
         raise NieprawidloweDaneError(
             f"DRA za {okres} zawiera roczne rozliczenie składki zdrowotnej "
@@ -196,7 +203,7 @@ def buduj_xml(dane: DaneDRA, *, katalog_xsd: Path) -> bytes:
     """KEDU z jedną deklaracją DRA (numer 01, korekty poza zakresem),
     zwalidowany XSD przed zwróceniem (AGENTS.md, reguła twarda 8).
     Deterministyczny: te same dane dają te same bajty."""
-    sprawdz_okres(dane.okres)
+    sprawdz_okres_dra_xii(dane.okres)
     kod = dane.kod_tytulu[:4]
     if len(dane.kod_tytulu) != 6 or kod not in KODY_DRA:
         raise NieprawidloweDaneError(

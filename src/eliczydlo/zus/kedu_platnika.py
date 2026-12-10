@@ -40,8 +40,12 @@ Pola pomijane i dlaczego:
 
 * blok X i XI (deklaracja dochodu i forma opodatkowania) — dotyczą osoby
   opłacającej składki wyłącznie za siebie, a płatnik spółki takiej nie ma;
-* RCA III.D, III.E, III.F oraz pola budżetu i PFRON — program ich nie liczy,
+* RCA III.D, III.E oraz pola budżetu i PFRON — program ich nie liczy,
   a XSD ich nie wymaga (minOccurs=0);
+* RCA III.F (roczne rozliczenie składki zdrowotnej) tylko u właściciela JDG z pracownikami
+  w kwietniu: poradnik ZUS DRA, „w ZUS RCA (blok III.F), jeżeli opłacasz składki za inne osoby”.
+  Dopłata z tego rozliczenia wchodzi do VI.02 i IX.02 (ten sam blok poradnika: „Wysokość dopłaty
+  należy również wykazać w blokach VI i IX”); zwrot odmawia, bo IX.01 nie jest obsługiwany;
 * III.B p27 (obniżenie podstawy w pracowniczym programie emerytalnym) i p28
   (wpłata w ramach pracowniczego planu kapitałowego finansowana przez płatnika,
   EWD 2.27, Załącznik 1, s. 13). Kartoteka obsługuje tylko `nie_uczestniczy`
@@ -74,6 +78,36 @@ _OKRES = re.compile(r"\d{4}-(0[1-9]|1[0-2])")
 #: w postaci trzech cyfr, jak we wzorcowym DRA_RCA.xml ZUS). Zleceniobiorca i
 #: członek zarządu nie mają wymiaru czasu pracy, więc bloku nie wypełnia się.
 _WYMIAR_PELNY = ("001", "001")
+
+
+@dataclass(frozen=True)
+class RocznaSkladkaWlasciciela:
+    """Blok ZUSRCA III.F: roczne rozliczenie składki zdrowotnej właściciela JDG za rok składkowy
+    zaczęty w roku `rok`. Kwoty gotowe z usługi rozliczeń (liniowy); moduł ich nie liczy poza
+    różnicą do dopłaty i zwrotu."""
+
+    #: III.F p1: rok, za który jest rozliczenie.
+    rok: int
+    #: III.F p14: dochód z działalności za rok (bez zbycia, jeśli nie wliczone).
+    dochod: Decimal
+    #: III.F p16: roczna podstawa wymiaru: dochód, nie niższy niż minimalna roczna podstawa.
+    podstawa: Decimal
+    #: III.F p17: roczna składka.
+    skladka_roczna: Decimal
+    #: III.F p18: suma miesięcznych należnych składek za rok składkowy.
+    suma_miesiecznych: Decimal
+    #: III.F p15: właściciel świadomie doliczył zbycie do podstawy (art. 81 ust. 2ze u.ś.o.z.).
+    zbycie_wliczone: bool
+
+    @property
+    def doplata(self) -> Decimal:
+        """III.F p19 (p28): składka roczna wyższa od sumy miesięcznych."""
+        return max(self.skladka_roczna - self.suma_miesiecznych, _ZERO)
+
+    @property
+    def zwrot(self) -> Decimal:
+        """III.F p20: nadpłata do zwrotu. Program jej nie obsługuje (IX.01), więc generator odmawia."""
+        return max(self.suma_miesiecznych - self.skladka_roczna, _ZERO)
 
 
 @dataclass(frozen=True)
@@ -114,6 +148,8 @@ class OsobaRca:
     #: III.B p10 — składka wypadkowa finansowana przez ubezpieczonego: właściciel
     #: JDG (art. 16 ust. 4 pkt 1 u.s.u.s.). Dla pracownika 0.
     wypadkowe_ub: Decimal = _ZERO
+    #: III.F: roczne rozliczenie składki zdrowotnej. Tylko właściciel JDG w kwietniu; dla pozostałych None.
+    roczna: RocznaSkladkaWlasciciela | None = None
 
     def skladki_spoleczne(self) -> Decimal:
         """III.B p29: łączna kwota składek społecznych, ubezpieczonego i płatnika."""
@@ -220,7 +256,10 @@ def _kontrola_sum(root: etree._Element) -> None:
     v_03 = _dziesietna(root, "/k:KEDU/k:ZUSDRA/k:V/k:p3")
     v_05 = _dziesietna(root, "/k:KEDU/k:ZUSDRA/k:V/k:p5")
     rca_29 = _suma_wezlow(root, "/k:KEDU/k:ZUSRCA/k:III/k:B/k:p29")
-    rca_zdr = _suma_wezlow(root, "/k:KEDU/k:ZUSRCA/k:III/k:C/k:p4")
+    # VI.02 = składka zdrowotna z III.C p4 plus dopłata z rocznego rozliczenia (III.F p19).
+    rca_zdr = _suma_wezlow(root, "/k:KEDU/k:ZUSRCA/k:III/k:C/k:p4") + _suma_wezlow(
+        root, "/k:KEDU/k:ZUSRCA/k:III/k:F/k:p19"
+    )
     if (
         rca_29 != iv_37
         or rca_zdr != vi_02
@@ -243,6 +282,14 @@ def suma_v05(dane: DaneDraRca) -> Decimal:
     return dane.zasilki_z_ubezpieczenia_chorobowego + dane.wynagrodzenie_od_zasilkow + dane.zasilki_wypadkowe
 
 
+def zdrowotna_do_przekazania(dane: DaneDraRca) -> Decimal:
+    """VI.02: składka zdrowotna za miesiąc plus dopłata z rocznego rozliczenia właściciela (III.F p19).
+    Poradnik ZUS DRA, blok XIII: „Wysokość dopłaty należy również wykazać w blokach VI i IX”."""
+    return _suma(
+        o.zdrowotna + (o.roczna.doplata if o.roczna is not None else _ZERO) for o in dane.osoby
+    )
+
+
 def kwota_do_zaplaty(dane: DaneDraRca) -> Decimal:
     """Kwota należna z DRA płatnika, pole IX.02: składki społeczne (ubezpieczonego
     i płatnika), zdrowotna i FP+FS+FGŚP, pomniejszone o V.05 (art. 46 ust. 2 u.s.u.s.).
@@ -258,7 +305,7 @@ def kwota_do_zaplaty(dane: DaneDraRca) -> Decimal:
         + o.wypadkowe_pl
         for o in dane.osoby
     )
-    zdrowotna = _suma(o.zdrowotna for o in dane.osoby)
+    zdrowotna = zdrowotna_do_przekazania(dane)
     wynik = spoleczne + zdrowotna + dane.fp_fs + dane.fgsp - suma_v05(dane)
     if wynik < 0:
         raise NieprawidloweDaneError(
@@ -275,6 +322,14 @@ def buduj_xml(dane: DaneDraRca, *, katalog_xsd: Path) -> bytes:
     zwróceniem (reguła twarda 8). Deterministyczny: te same dane dają te same bajty."""
     if not _OKRES.fullmatch(dane.okres):
         raise NieprawidloweDaneError(f"Okres {dane.okres!r} nie ma postaci RRRR-MM.", kod="zus.dra_rca_kedu")
+    for osoba in dane.osoby:
+        if osoba.roczna is not None and osoba.roczna.zwrot > 0:
+            raise NieprawidloweDaneError(
+                f"Roczne rozliczenie składki za {osoba.roczna.rok} wychodzi do zwrotu "
+                f"({osoba.roczna.zwrot} zł): zwrot z ZUS (IX.01, III.F p20) nie jest obsługiwany. "
+                "Plik nie powstał.",
+                kod="zus.dra_rca_roczne_zwrot",
+            )
     if not dane.osoby and not dane.nieobecnosci:
         raise NieprawidloweDaneError(
             f"Brak osób zgłaszanych w DRA za {dane.okres}: ani RCA, ani RSA nie ma czego nieść.",
@@ -294,7 +349,7 @@ def buduj_xml(dane: DaneDraRca, *, katalog_xsd: Path) -> bytes:
     pl_re = _suma(o.rentowe_pl for o in dane.osoby)
     ub_wy = _suma(o.wypadkowe_ub for o in dane.osoby)
     pl_wy = _suma(o.wypadkowe_pl for o in dane.osoby)
-    zdrowotna = _suma(o.zdrowotna for o in dane.osoby)
+    zdrowotna = zdrowotna_do_przekazania(dane)
     liczba_osob = len({o.pesel for o in dane.osoby})
 
     e_razem = ub_em + pl_em
@@ -461,6 +516,22 @@ def buduj_xml(dane: DaneDraRca, *, katalog_xsd: Path) -> bytes:
             zdrowotna_osoby = el(blok, "C")
             el(zdrowotna_osoby, "p1", _kwota("III.C p1", osoba.podstawa_zdrowotna))
             el(zdrowotna_osoby, "p4", _kwota("III.C p4", osoba.zdrowotna))
+
+            if osoba.roczna is not None:
+                # III.F w kolejności pól XSD (t_RRSR): p13 przed p14, p19 i p28 na końcu.
+                roczna = osoba.roczna
+                blok_f = el(blok, "F")
+                el(blok_f, "p1", str(roczna.rok))
+                el(blok_f, "p13", "true")
+                el(blok_f, "p14", _kwota("III.F p14", roczna.dochod))
+                if roczna.zbycie_wliczone:
+                    el(blok_f, "p15", "true")
+                el(blok_f, "p16", _kwota("III.F p16", roczna.podstawa))
+                el(blok_f, "p17", _kwota("III.F p17", roczna.skladka_roczna))
+                el(blok_f, "p18", _kwota("III.F p18", roczna.suma_miesiecznych))
+                if roczna.doplata > 0:
+                    el(blok_f, "p19", _kwota("III.F p19", roczna.doplata))
+                    el(blok_f, "p28", _kwota("III.F p28", roczna.doplata))
 
         blok_rca_iv = el(rca, "IV")
         el(blok_rca_iv, "p1", dane.data_wypelnienia.isoformat())

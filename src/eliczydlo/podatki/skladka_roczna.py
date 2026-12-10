@@ -452,7 +452,8 @@ Przychód {r.przychod_zbycia_majatku} zł i koszt {r.koszt_zbycia_majatku} zł z
 zbycia składników majątku zostały doliczone do rocznej podstawy wymiaru.
 Ustawa wyłącza je z niej z urzędu (art. 81 ust. 2zd pkt 3); doliczenie jest
 prawem, nie obowiązkiem — art. 81 ust. 2ze — i **wymaga oświadczenia w
-dokumencie rozliczeniowym**: blok XII ZUS DRA, pole 15 (podatek liniowy).
+dokumencie rozliczeniowym**: blok XII ZUS DRA (JDG bez pracowników) albo blok III.F
+ZUS RCA w DRA płatnika za kwiecień (JDG z pracownikami), pole 15 (podatek liniowy).
 Bez tego oświadczenia kwota z tego wydruku nie zgadza się z tym, co ZUS
 policzy sam.
 
@@ -471,7 +472,7 @@ wyżej są policzone bez zbycia i tak zostaje.
 Obie kwoty zostają w dochodzie do PODATKU i nie wchodzą do podstawy
 SKŁADKI. Wyłączenie jest obowiązkowe. Jeżeli mimo to chcesz je doliczyć do
 podstawy rocznej — wolno, ale świadomie i z oświadczeniem w bloku XII ZUS
-DRA (art. 81 ust. 2ze): policz to poleceniem z opcją
+DRA albo w III.F ZUS RCA (art. 81 ust. 2ze): policz to poleceniem z opcją
 `--wlicz-zbycie-majatku`.
 """
 
@@ -500,7 +501,7 @@ o interpretację indywidualną.
 
 Dokument roboczy wygenerowany programem. Program NIE wysyła niczego do ZUS
 — poniższe kwoty służą do ręcznego wypełnienia bloku rozliczenia rocznego
-w ZUS DRA.
+w ZUS DRA (blok XII) albo w ZUS RCA (blok III.F, JDG z pracownikami, za kwiecień).
 
 ## Składki miesięczne (art. 81 ust. 2c, 2i)
 
