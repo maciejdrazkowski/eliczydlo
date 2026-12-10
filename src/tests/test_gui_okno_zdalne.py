@@ -8,6 +8,7 @@ sprawdza ten sam widżet bez stanu kopii."""
 
 from __future__ import annotations
 
+import re
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 from typing import Any
@@ -20,6 +21,7 @@ pytestmark = pytest.mark.gui
 from eliczydlo.core import db
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.gui.okno_glowne import OknoGlowne
+from eliczydlo.gui.screens import pulpit as pulpit_modul
 from eliczydlo.gui.screens.pulpit import EkranPulpit
 from eliczydlo.gui.stan_aplikacji import StanAplikacji
 from eliczydlo.gui.stan_kopii import StanKopii
@@ -105,6 +107,29 @@ def _godzina(chwila: datetime) -> str:
     return chwila.astimezone().strftime("%H:%M")
 
 
+def _czas_kopii(chwila: datetime) -> str:
+    """Godzina kopii w napisie: HH:MM, a gdy kopia jest z innego dnia lokalnego
+    niż chwila odczytu, dopisek „dd.mm” (`stan_kopii._chwila`). Regułę dnia
+    pinują testy `test_gui_stan_kopii.py` na stałym czasie. Tu kopia z serwera
+    ma czas realny, więc bieg przechodzący północ zmieniłby tylko ten dopisek."""
+    return r"(?:\d{2}\.\d{2} )?" + re.escape(_godzina(chwila))
+
+
+# Południe czasu lokalnego: kopia sprzed 3 minut jest tego samego dnia lokalnego
+# w każdej strefie, więc napis stopki nie zależy od godziny biegu testu.
+_TERAZ_PULPITU = datetime(2026, 12, 10, 12, 0).astimezone()
+
+
+@pytest.fixture
+def staly_zegar_pulpitu(monkeypatch):
+    class _StalyZegar(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return _TERAZ_PULPITU.astimezone(tz)
+
+    monkeypatch.setattr(pulpit_modul, "datetime", _StalyZegar)
+
+
 # --- stopka pulpitu ----------------------------------------------------------
 
 
@@ -118,10 +143,10 @@ def test_stopka_pulpitu_na_lokalnej_bazie_mowi_o_lokalnej_bazie(qtbot):
     )
 
 
-def test_stopka_pulpitu_z_kopia_serwera_idzie_za_stanem_kopii(qtbot):
+def test_stopka_pulpitu_z_kopia_serwera_idzie_za_stanem_kopii(qtbot, staly_zegar_pulpitu):
     ekran = EkranPulpit()
     qtbot.addWidget(ekran)
-    pobrano = datetime.now(UTC) - timedelta(minutes=3)
+    pobrano = _TERAZ_PULPITU - timedelta(minutes=3)
     ekran.ustaw_stan_kopii(StanKopii(pobrano=pobrano))
     assert ekran._etykieta_zrodla.text() == f"Źródło: kopia ksiąg z serwera z {_godzina(pobrano)}. Ładowanie…"
     ekran.pokaz_dane(_dane_pulpitu())
@@ -156,8 +181,8 @@ def test_okno_zdalne_pokazuje_w_stopce_pulpitu_kopie_z_serwera_jak_pasek(serwer:
     serwer.qtbot.waitUntil(lambda: "rok 2026" in etykieta.text(), timeout=60000)
     pobrano = watek.aktualny_stan_kopii.pobrano
     assert pobrano is not None
-    assert etykieta.text().startswith(f"Źródło: kopia ksiąg z serwera z {_godzina(pobrano)}, rok 2026.")
-    assert f"Kopia z {_godzina(pobrano)}" in okno._pasek_kopii.tekst()
+    assert re.match(rf"Źródło: kopia ksiąg z serwera z {_czas_kopii(pobrano)}, rok 2026\.", etykieta.text())
+    assert re.search(rf"Kopia z {_czas_kopii(pobrano)}", okno._pasek_kopii.tekst())
     # Zerwane połączenie przy „Odśwież kopię”: pasek i stopka mówią to samo.
     watek.lacze.rozlaczone = True
     okno._pasek_kopii.przycisk_odswiez.click()
