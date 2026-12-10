@@ -154,6 +154,7 @@ def _umowa(cfg, conn, *, pesel, rodzaj, kod, kup, pit2, wynagradzany=True) -> in
         pit2=pit2,
         ppk="nie_uczestniczy",
         dobrowolne_chorobowe=False,
+        wymiar_etatu="1/1" if rodzaj == "umowa_o_prace" else None,
     )
 
 

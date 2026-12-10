@@ -35,6 +35,7 @@ def _umowa(klient, csrf, token=TOKEN, **zmiany):
         "ppk": "nie_uczestniczy",
         "obowiazuje_od": "2026-01-01",
         "obowiazuje_do": "",
+        "wymiar_etatu": "1/1" if zmiany.get("rodzaj", "umowa_o_prace") == "umowa_o_prace" else "",
     }
     return klient.post(f"{URL}/umowa", data={**dane, **zmiany})
 
@@ -190,6 +191,7 @@ def test_korekta_umowy_zmienia_wiersz_i_zostawia_dziennik(klient, konto, csrf_se
             "token_operacji": TOKEN + "skoryguj",
             "umowa_id": str(umowa_id),
             "rodzaj": "umowa_o_prace",
+            "wymiar_etatu": "1/1",
             "odplatnosc": "tak",
             "kod_tytulu": "011000",
             "kup": "podwyzszone",

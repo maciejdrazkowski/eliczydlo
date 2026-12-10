@@ -73,7 +73,7 @@ def _dodaj_umowe(repo, monkeypatch, pesel, *argv):
 def test_umowa_dodaj_zapisuje_wiersz_zakres_i_dziennik(repo, monkeypatch, capsys):
     assert _dodaj_umowe(
         repo, monkeypatch, PESEL_ANNA,
-        "--imie", "Anna", "--nazwisko", "Testowa", "--rodzaj", "umowa_o_prace",
+        "--imie", "Anna", "--nazwisko", "Testowa", "--rodzaj", "umowa_o_prace", "--wymiar-etatu", "1/1",
         "--od", "2026-01-01", "--kod", "011000", "--kup", "podstawowe",
         "--pit2", "tak", "--ppk", "nie_uczestniczy",
     ) == 0
@@ -91,7 +91,7 @@ def test_umowa_dodaj_bez_peselu_na_wejsciu_odmawia_bez_zapisu(repo, monkeypatch)
     monkeypatch.setattr("sys.stdin", io.StringIO(""))
     assert _uruchom(
         repo, "place", "umowa", "dodaj",
-        "--imie", "Anna", "--nazwisko", "Testowa", "--rodzaj", "umowa_o_prace",
+        "--imie", "Anna", "--nazwisko", "Testowa", "--rodzaj", "umowa_o_prace", "--wymiar-etatu", "1/1",
         "--od", "2026-01-01", "--kod", "011000", "--kup", "podstawowe",
         "--pit2", "nie", "--ppk", "nie_uczestniczy",
     ) == 1
@@ -102,7 +102,7 @@ def test_umowa_dodaj_bez_peselu_na_wejsciu_odmawia_bez_zapisu(repo, monkeypatch)
 def test_umowa_dodaj_zly_kod_odmawia_komunikatem(repo, monkeypatch, capsys):
     assert _dodaj_umowe(
         repo, monkeypatch, PESEL_ANNA,
-        "--imie", "Anna", "--nazwisko", "Testowa", "--rodzaj", "umowa_o_prace",
+        "--imie", "Anna", "--nazwisko", "Testowa", "--rodzaj", "umowa_o_prace", "--wymiar-etatu", "1/1",
         "--od", "2026-01-01", "--kod", "041100", "--kup", "podstawowe",
         "--pit2", "nie", "--ppk", "nie_uczestniczy",
     ) == 1
@@ -136,7 +136,7 @@ def test_student_bez_daty_konca_odmawia(repo, monkeypatch, capsys):
 def test_umowa_zakoncz_i_lista_przez_cli(repo, monkeypatch, capsys):
     assert _dodaj_umowe(
         repo, monkeypatch, PESEL_ANNA,
-        "--imie", "Anna", "--nazwisko", "Testowa", "--rodzaj", "umowa_o_prace",
+        "--imie", "Anna", "--nazwisko", "Testowa", "--rodzaj", "umowa_o_prace", "--wymiar-etatu", "1/1",
         "--od", "2026-01-01", "--kod", "011000", "--kup", "podstawowe",
         "--pit2", "nie", "--ppk", "nie_uczestniczy",
     ) == 0
@@ -156,14 +156,14 @@ def test_umowa_zakoncz_i_lista_przez_cli(repo, monkeypatch, capsys):
 def test_umowa_skoryguj_przez_cli_zmienia_wiersz(repo, monkeypatch):
     assert _dodaj_umowe(
         repo, monkeypatch, PESEL_ANNA,
-        "--imie", "Anna", "--nazwisko", "Testowa", "--rodzaj", "umowa_o_prace",
+        "--imie", "Anna", "--nazwisko", "Testowa", "--rodzaj", "umowa_o_prace", "--wymiar-etatu", "1/1",
         "--od", "2026-01-01", "--kod", "011000", "--kup", "podstawowe",
         "--pit2", "nie", "--ppk", "nie_uczestniczy",
     ) == 0
     umowa_id = _zapytaj(repo, "SELECT id FROM umowa_placowa")[0][0]
     assert _uruchom(
         repo, "place", "umowa", "skoryguj",
-        "--id", str(umowa_id), "--rodzaj", "umowa_o_prace", "--od", "2026-01-01",
+        "--id", str(umowa_id), "--rodzaj", "umowa_o_prace", "--wymiar-etatu", "1/1", "--od", "2026-01-01",
         "--do", "2026-06-30", "--kod", "011000", "--kup", "podwyzszone",
         "--pit2", "tak", "--ppk", "nie_uczestniczy",
     ) == 0
@@ -209,7 +209,7 @@ def test_stopa_bez_zrodla_odmawia(repo, capsys):
 def test_lista_plac_utworz_pozycja_zatwierdz_wydruk_przez_cli(repo, monkeypatch, capsys):
     assert _dodaj_umowe(
         repo, monkeypatch, PESEL_ANNA,
-        "--imie", "Anna", "--nazwisko", "Testowa", "--rodzaj", "umowa_o_prace",
+        "--imie", "Anna", "--nazwisko", "Testowa", "--rodzaj", "umowa_o_prace", "--wymiar-etatu", "1/1",
         "--od", "2026-01-01", "--kod", "011000", "--kup", "podstawowe",
         "--pit2", "tak", "--ppk", "nie_uczestniczy",
     ) == 0

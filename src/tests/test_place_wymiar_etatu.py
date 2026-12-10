@@ -1,0 +1,317 @@
+"""Wymiar etatu w umowie o pracę (migracja 0104) i jego skutki: minimum z art. 45 ust. 1 tylko przy
+pełnym etacie, odmowy zasiłku i DRA przy braku wymiaru, III.B p3 w DRA oraz korekta umowy z DRA.
+
+Przepisy: ustawa zasiłkowa, t.j. Dz.U. 2026 poz. 854, art. 45 ust. 1 (minimum z art. 45 dotyczy pracy
+w pełnym wymiarze czasu pracy), art. 31 ust. 2 (70 % za urlop rodzicielski, 319), art. 31 ust. 3a i 3c
+(podwyższenie do świadczenia rodzicielskiego 1000,00 zł, art. 17c ust. 5 ustawy o świadczeniach
+rodzinnych). Wartości oczekiwane policzono ręcznie w komentarzach, nie odczytano z programu.
+"""
+
+from __future__ import annotations
+
+import pytest
+from lxml import etree
+
+from eliczydlo.bledy import NieprawidloweDaneError
+from eliczydlo.core import db
+from eliczydlo.place import kartoteka as place_kartoteka
+from eliczydlo.uslugi import place as uslugi_place
+from eliczydlo.uslugi import zlozenia as uslugi_zlozenia
+from eliczydlo.uslugi import zus as uslugi_zus
+from tests.conftest import oznacz_podmiot
+from tests.test_zus_kedu_platnika import (
+    DZIS,
+    _cfg,
+    _dziennik_zasilku,
+    _lista_zatwierdzona,
+    _osoba,
+    _pesel_nr,
+    _pole,
+    _stopa_od_2025,
+    _zasilek,
+)
+
+MIESIACE_PODSTAWY = ["2025-11", "2025-12"] + [f"2026-{m:02d}" for m in range(1, 11)]
+
+
+@pytest.fixture
+def conn(tmp_path):
+    polaczenie = db.polacz(tmp_path / "test.db")
+    db.migruj(polaczenie)
+    oznacz_podmiot(polaczenie)
+    yield polaczenie
+    polaczenie.close()
+
+
+def _platnik_21_osob(cfg, conn, kontekst, *, wymiar_osoby_1: str, brutto_osoby_1: str) -> list[int]:
+    """21 pracowników od 1.01.2025 (powyżej 20, więc płatnik wypłaca zasiłki). Osoba nr 1 ma wymiar
+    `wymiar_osoby_1` i `brutto_osoby_1` na każdej z 12 list przed listopadem 2026; pozostali mają 1/1 i bez list."""
+    _stopa_od_2025(cfg, conn, kontekst)
+    umowy = [
+        _osoba(
+            cfg,
+            conn,
+            kontekst,
+            nr,
+            obowiazuje_od_tekst="2025-01-01",
+            wymiar_etatu=wymiar_osoby_1 if nr == 1 else "1/1",
+        )
+        for nr in range(1, 22)
+    ]
+    for miesiac in MIESIACE_PODSTAWY:
+        _lista_zatwierdzona(cfg, conn, kontekst, miesiac, [(umowy[0], brutto_osoby_1)])
+    return umowy
+
+
+def _zasilek_319_listopad(cfg, conn, kontekst, umowa_id: int, okres_do_tekst: str) -> None:
+    uslugi_place.dodaj_nieobecnosc_zus_rsa(
+        cfg,
+        conn,
+        kontekst=kontekst,
+        **_zasilek(
+            umowa_id,
+            kod_swiadczenia="319",
+            okres_od_tekst="2026-11-01",
+            okres_do_tekst=okres_do_tekst,
+            wariant_wniosku="standard",
+            pobiera_zasilek_dla_bezrobotnych=False,
+        ),
+    )
+
+
+# --- wymiar: normalizacja i odmowy wpisu -------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("wpis", "oczekiwany"),
+    [("1/1", "1/1"), ("1/2", "1/2"), (" 2/4 ", "1/2"), ("3/3", "1/1"), ("10/20", "1/2")],
+)
+def test_wymiar_redukuje_ulamek_do_postaci_licznik_mianownik(wpis, oczekiwany):
+    # 2/4 = 1/2, 10/20 = 1/2 (NWD 2 i 10); spacje wokół ułamka są bez znaczenia.
+    assert place_kartoteka.normalizuj_wymiar(wpis) == oczekiwany
+
+
+@pytest.mark.parametrize("wpis", ["0/1", "3/2", "1/0", "1,5", "pół", "", "1000/1000", "1/2/3"])
+def test_wymiar_spoza_zakresu_0_1_albo_nieulamek_odmawia(wpis):
+    # Zero etatu nie ma wynagrodzenia, etat ponad pełny nie jest obsługiwany, `1,5` nie jest ułamkiem.
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        place_kartoteka.normalizuj_wymiar(wpis)
+    assert blad.value.kod == "place.wymiar"
+
+
+def test_umowa_o_prace_bez_wymiaru_odmawia_bez_wiersza(tmp_path, conn, kontekst):
+    cfg = _cfg(tmp_path)
+    with pytest.raises(NieprawidloweDaneError, match="Podaj wymiar etatu") as blad:
+        uslugi_place.zapisz_umowe_placowa(
+            cfg,
+            conn,
+            kontekst=kontekst,
+            imie="Anna",
+            nazwisko="Testowa",
+            pesel=_pesel_nr(1),
+            rodzaj="umowa_o_prace",
+            obowiazuje_od_tekst="2026-01-01",
+            obowiazuje_do_tekst=None,
+            wynagradzany=True,
+            kod_tytulu="011000",
+            kup="podstawowe",
+            pit2=False,
+            ppk="nie_uczestniczy",
+            dobrowolne_chorobowe=False,
+        )
+    assert blad.value.kod == "place.wymiar"
+    assert conn.execute("SELECT COUNT(*) FROM umowa_placowa").fetchone()[0] == 0
+
+
+def test_wymiar_przy_umowie_zlecenia_odmawia_bez_wiersza(tmp_path, conn, kontekst):
+    cfg = _cfg(tmp_path)
+    with pytest.raises(NieprawidloweDaneError, match="dotyczy wyłącznie umowy o pracę") as blad:
+        uslugi_place.zapisz_umowe_placowa(
+            cfg,
+            conn,
+            kontekst=kontekst,
+            imie="Anna",
+            nazwisko="Testowa",
+            pesel=_pesel_nr(1),
+            rodzaj="umowa_zlecenia",
+            obowiazuje_od_tekst="2026-01-01",
+            obowiazuje_do_tekst=None,
+            wynagradzany=True,
+            kod_tytulu="041100",
+            kup="procent20",
+            pit2=False,
+            ppk="nie_uczestniczy",
+            dobrowolne_chorobowe=False,
+            wymiar_etatu="1/2",
+        )
+    assert blad.value.kod == "place.wymiar"
+    assert conn.execute("SELECT COUNT(*) FROM umowa_placowa").fetchone()[0] == 0
+
+
+# --- zasiłek 319: art. 45 ust. 1 tylko przy pełnym etacie, art. 31 ust. 3a przy 1/2 ----------------
+
+
+def test_zasilek_319_na_pol_etatu_bez_minimum_i_z_dodatnim_podwyzszeniem(tmp_path, conn, kontekst):
+    # Osoba nr 1: 1200,00 brutto miesięcznie. Składki 9,76 % + 1,5 % + 2,45 % = 13,71 % (117,12 + 18,00 + 29,40
+    # = 164,52), więc wynagrodzenie po składkach 1035,48 w każdym z 12 miesięcy (art. 3 pkt 3, art. 36 ust. 1).
+    # Przy 1/2 minimum z art. 45 ust. 1 nie działa: podstawa to 1035,48, nie 4806,00 × 0,8629 = 4147,10.
+    # Zasiłek 319 za cały listopad: 1035,48 × 30 × 0,70 / 30 = 724,836 → 724,84 (art. 31 ust. 2).
+    # Art. 31 ust. 3a i 3c: świadczenie 1000,00 zł, brak 1000,00 − 724,84 = 275,16 za 30 dni, czyli podwyższenie
+    # 275,16 × 30 / 30 = 275,16. Kwota zasiłku 724,84 + 275,16 = 1000,00.
+    cfg = _cfg(tmp_path)
+    umowy = _platnik_21_osob(cfg, conn, kontekst, wymiar_osoby_1="1/2", brutto_osoby_1="1200.00")
+
+    _zasilek_319_listopad(cfg, conn, kontekst, umowy[0], okres_do_tekst="2026-11-30")
+
+    assert conn.execute("SELECT liczba_dni, kwota FROM nieobecnosc_zus_rsa").fetchone() == (30, "1000.00")
+    assert _dziennik_zasilku(conn)["podwyzszenie_art_31_3a"] == "275.16"
+
+
+def test_zasilek_319_na_pelny_etat_stosuje_minimum_z_art_45(tmp_path, conn, kontekst):
+    # Ten sam człowiek przy 1/1: średnia 1035,48 jest niższa niż minimum, więc podstawa to
+    # 4806,00 × (1 − 0,1371) = 4147,10 (art. 45 ust. 1). Zasiłek 319 za cały listopad: 4147,10 × 0,70 = 2902,97,
+    # ponad 1000,00 zł, więc podwyższenia nie ma: 0,00.
+    cfg = _cfg(tmp_path)
+    umowy = _platnik_21_osob(cfg, conn, kontekst, wymiar_osoby_1="1/1", brutto_osoby_1="1200.00")
+
+    _zasilek_319_listopad(cfg, conn, kontekst, umowy[0], okres_do_tekst="2026-11-30")
+
+    assert conn.execute("SELECT kwota FROM nieobecnosc_zus_rsa").fetchone() == ("2902.97",)
+    assert _dziennik_zasilku(conn)["podwyzszenie_art_31_3a"] == "0.00"
+
+
+def test_zasilek_bez_wymiaru_odmawia_przed_zapisem(tmp_path, conn, kontekst):
+    # Wiersz sprzed migracji 0104 ma NULL. Program nie zakłada pełnego etatu: zasiłek z kwotą się nie zapisuje.
+    cfg = _cfg(tmp_path)
+    umowy = _platnik_21_osob(cfg, conn, kontekst, wymiar_osoby_1="1/1", brutto_osoby_1="5000.00")
+    conn.execute("UPDATE umowa_placowa SET wymiar_etatu = NULL WHERE id = ?", (umowy[0],))
+    conn.commit()
+
+    with pytest.raises(NieprawidloweDaneError, match="wymiaru etatu") as blad:
+        uslugi_place.dodaj_nieobecnosc_zus_rsa(
+            cfg,
+            conn,
+            kontekst=kontekst,
+            **_zasilek(umowy[0], kod_swiadczenia="313"),
+        )
+    assert blad.value.kod == "place.wymiar"
+    assert conn.execute("SELECT COUNT(*) FROM nieobecnosc_zus_rsa").fetchone()[0] == 0
+
+
+# --- DRA: III.B p3 z wymiaru umowy, V z zasiłku z podwyższeniem, odmowa przy braku wymiaru ----------
+
+
+def test_dra_wpisuje_wymiar_1_2_do_iii_b_p3_i_zasilek_319_z_podwyzszeniem(tmp_path, conn, kontekst):
+    # Zasiłek 319 za 3 dni (2–4.11.2026) przy podstawie 1035,48:
+    # kwota 1035,48 × 3 × 0,70 / 30 = 72,4836 → 72,48; podwyższenie (1000,00 − 724,84) × 3 / 30 = 27,516 → 27,52;
+    # razem 100,00. V.02 = 0,1 % × 100,00 = 0,10 (§ 1 rozporządzenia MPiPS z 14.12.1998). V.05 = 100,10.
+    # III.B p3 osoby nr 1 to 1/2 (licznik 001, mianownik 002). Osoby nr 2–21 mają 1/1 (001 i 001).
+    cfg = _cfg(tmp_path)
+    umowy = _platnik_21_osob(cfg, conn, kontekst, wymiar_osoby_1="1/2", brutto_osoby_1="1200.00")
+    _zasilek_319_listopad(cfg, conn, kontekst, umowy[0], okres_do_tekst="2026-11-04")
+    _lista_zatwierdzona(
+        cfg,
+        conn,
+        kontekst,
+        "2026-11",
+        [(umowy[0], "1200.00")] + [(umowa, "5000.00") for umowa in umowy[1:]],
+    )
+
+    wynik = uslugi_zus.dra_rca_kedu_platnika(cfg, conn, "2026-12", dzis=DZIS)
+
+    xml = etree.fromstring(wynik.xml)  # buduj_xml waliduje XSD kedu_5_7 przed zwrotem
+    assert _pole(xml, "/k:KEDU/k:ZUSDRA/k:V/k:p1") == "100.00"
+    assert _pole(xml, "/k:KEDU/k:ZUSDRA/k:V/k:p2") == "0.10"
+    assert _pole(xml, "/k:KEDU/k:ZUSDRA/k:V/k:p5") == "100.10"
+    assert _pole(xml, "/k:KEDU/k:ZUSRCA/k:III[k:A/k:p1='NR1']/k:B/k:p3/k:p1") == "001"
+    assert _pole(xml, "/k:KEDU/k:ZUSRCA/k:III[k:A/k:p1='NR1']/k:B/k:p3/k:p2") == "002"
+    assert _pole(xml, "/k:KEDU/k:ZUSRCA/k:III[k:A/k:p1='NR2']/k:B/k:p3/k:p1") == "001"
+    assert _pole(xml, "/k:KEDU/k:ZUSRCA/k:III[k:A/k:p1='NR2']/k:B/k:p3/k:p2") == "001"
+
+
+def test_dra_bez_wymiaru_w_umowie_odmawia_z_nazwa_osoby(tmp_path, conn, kontekst):
+    # Osoba nr 1 ma pozycję na liście listopada, a w kartotece wymiar NULL: DRA nie wpisuje pełnego etatu z góry.
+    cfg = _cfg(tmp_path)
+    umowy = _platnik_21_osob(cfg, conn, kontekst, wymiar_osoby_1="1/1", brutto_osoby_1="5000.00")
+    _lista_zatwierdzona(cfg, conn, kontekst, "2026-11", [(umowa, "5000.00") for umowa in umowy])
+    conn.execute("UPDATE umowa_placowa SET wymiar_etatu = NULL WHERE id = ?", (umowy[0],))
+    conn.commit()
+
+    with pytest.raises(NieprawidloweDaneError, match="nie ma wymiaru etatu") as blad:
+        uslugi_zus.dra_rca_kedu_platnika(cfg, conn, "2026-12", dzis=DZIS)
+    assert blad.value.kod == "zus.dra_wymiar"
+
+
+# --- korekta umowy sprzed migracji 0104 (NULL) przy złożonej DRA ------------------------------------
+
+
+def _umowa_bez_wymiaru_z_zlozona_dra(cfg, conn, kontekst) -> int:
+    """Umowa o pracę od 1.01.2025 z wymiarem NULL, jak wiersz sprzed migracji, i złożona DRA za listopad 2026.
+    Stara DRA wpisywała 1/1 na sztywno, więc korekta do 1/1 nie zmienia tego, co poszło do ZUS."""
+    umowa_id = _osoba(cfg, conn, kontekst, 1, obowiazuje_od_tekst="2025-01-01")
+    conn.execute("UPDATE umowa_placowa SET wymiar_etatu = NULL WHERE id = ?", (umowa_id,))
+    conn.commit()
+    uslugi_zlozenia.odnotuj(
+        conn,
+        kontekst=kontekst,
+        kanal="zus_dra",
+        rodzaj="ZUS DRA",
+        okres="2026-11",
+        zlozono="2026-12-15",
+    )
+    return umowa_id
+
+
+def _skoryguj(cfg, conn, kontekst, umowa_id: int, **zmiany) -> None:
+    dane = {
+        "rodzaj": "umowa_o_prace",
+        "obowiazuje_od_tekst": "2025-01-01",
+        "obowiazuje_do_tekst": None,
+        "wynagradzany": True,
+        "kod_tytulu": "011000",
+        "kup": "podstawowe",
+        "pit2": False,
+        "ppk": "nie_uczestniczy",
+        "dobrowolne_chorobowe": False,
+        "wymiar_etatu": "1/1",
+    }
+    dane.update(zmiany)
+    uslugi_place.skoryguj_umowe_placowa(cfg, conn, kontekst=kontekst, umowa_id=umowa_id, **dane)
+
+
+def test_korekta_bez_wymiaru_na_pol_etatu_przy_zlozonej_dra_odmawia(tmp_path, conn, kontekst):
+    # 1/2 nie zgadza się z DRA złożoną jako 1/1: zmiana wraca pod regułę DRA i jest odmową.
+    cfg = _cfg(tmp_path)
+    umowa_id = _umowa_bez_wymiaru_z_zlozona_dra(cfg, conn, kontekst)
+    with pytest.raises(NieprawidloweDaneError, match="rozliczony w DRA") as blad:
+        _skoryguj(cfg, conn, kontekst, umowa_id, wymiar_etatu="1/2")
+    assert blad.value.kod == "place.dra"
+    assert conn.execute("SELECT wymiar_etatu FROM umowa_placowa").fetchone() == (None,)
+
+
+def test_korekta_bez_wymiaru_na_pelny_etat_przy_zlozonej_dra_przechodzi(tmp_path, conn, kontekst):
+    # Sama zmiana NULL -> 1/1 przy niezmienionej reszcie: DRA wpisywała 1/1, więc złożona deklaracja się nie zmienia.
+    cfg = _cfg(tmp_path)
+    umowa_id = _umowa_bez_wymiaru_z_zlozona_dra(cfg, conn, kontekst)
+    _skoryguj(cfg, conn, kontekst, umowa_id)
+    assert conn.execute("SELECT wymiar_etatu FROM umowa_placowa").fetchone() == ("1/1",)
+    assert conn.execute(
+        "SELECT COUNT(*) FROM dziennik_zdarzen WHERE operacja = 'umowa_placowa_skorygowana'"
+    ).fetchone() == (1,)
+
+
+def test_korekta_bez_wymiaru_z_inna_zmiana_przy_zlozonej_dra_odmawia(tmp_path, conn, kontekst):
+    # Wymiar 1/1 jak wyżej, ale z inną zmianą pola (PIT-2): to już zmiana złożonej deklaracji, więc DRA blokuje.
+    cfg = _cfg(tmp_path)
+    umowa_id = _umowa_bez_wymiaru_z_zlozona_dra(cfg, conn, kontekst)
+    with pytest.raises(NieprawidloweDaneError, match="rozliczony w DRA"):
+        _skoryguj(cfg, conn, kontekst, umowa_id, pit2=True)
+    assert conn.execute("SELECT wymiar_etatu, pit2 FROM umowa_placowa").fetchone() == (None, 0)
+
+
+def test_korekta_wymiaru_1_2_bez_blokady_gdy_okres_nie_jest_rozliczony(tmp_path, conn, kontekst):
+    # Umowa od 1.01.2026 bez złożonej DRA: zmiana wymiaru na 1/2 jest zwykłą korektą.
+    cfg = _cfg(tmp_path)
+    umowa_id = _osoba(cfg, conn, kontekst, 1, obowiazuje_od_tekst="2026-01-01", wymiar_etatu="1/1")
+    _skoryguj(cfg, conn, kontekst, umowa_id, obowiazuje_od_tekst="2026-01-01", wymiar_etatu="1/2")
+    assert conn.execute("SELECT wymiar_etatu FROM umowa_placowa").fetchone() == ("1/2",)

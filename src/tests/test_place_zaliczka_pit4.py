@@ -156,6 +156,7 @@ def _umowy(cfg, conn, kontekst) -> dict[str, int]:
         zarzad_inny_platnik=None,
         pit2=True,
         **wspolne,
+        wymiar_etatu="1/1",
     )
     zlecenie = uslugi_place.zapisz_umowe_placowa(
         cfg,

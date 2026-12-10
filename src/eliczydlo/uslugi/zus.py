@@ -518,7 +518,7 @@ class _ZbiorOsoby:
     imie: str
     pesel: str
     kod: str
-    wymiar_pelny: bool
+    wymiar: tuple[int, int] | None
     podstawa_er: Decimal = _ZERO
     podstawa_chorobowa: Decimal = _ZERO
     podstawa_wypadkowa: Decimal = _ZERO
@@ -533,6 +533,21 @@ class _ZbiorOsoby:
     zdrowotna: Decimal = _ZERO
     #: Roczne rozliczenie składki zdrowotnej właściciela (III.F), tylko w kwietniu.
     roczna: kedu_platnika.RocznaSkladkaWlasciciela | None = None
+
+
+def _wymiar_dra(umowa: place_kartoteka.UmowaPlacowa) -> tuple[int, int] | None:
+    """Wymiar etatu do III.B p3 (licznik, mianownik). Umowa o pracę bez wymiaru to odmowa: DRA
+    nie wpisuje pełnego etatu z góry, bo to byłoby zgadywanie."""
+    if umowa.rodzaj != "umowa_o_prace":
+        return None
+    if umowa.wymiar_etatu is None:
+        raise NieprawidloweDaneError(
+            f"{umowa.imie} {umowa.nazwisko}: umowa o pracę nie ma wymiaru etatu w kartotece, a DRA łączy go "
+            "z III.B p3. Uzupełnij wymiar (np. 1/1 albo 1/2) w kartotece.",
+            kod="zus.dra_wymiar",
+        )
+    licznik, mianownik = umowa.wymiar_etatu.split("/")
+    return int(licznik), int(mianownik)
 
 
 def _dodaj_pozycje(
@@ -579,13 +594,20 @@ def _zbierz_osoby(
             pesel = place_kartoteka.pesel_osoby(conn, umowa.ubezpieczony_id)
             klucz = (pesel, pozycja.kod_tytulu)
             zbior = zbiory.get(klucz)
+            wymiar = _wymiar_dra(umowa)
             if zbior is None:
                 zbior = zbiory[klucz] = _ZbiorOsoby(
                     nazwisko=umowa.nazwisko,
                     imie=umowa.imie,
                     pesel=pesel,
                     kod=pozycja.kod_tytulu,
-                    wymiar_pelny=umowa.rodzaj == "umowa_o_prace",
+                    wymiar=wymiar,
+                )
+            elif zbior.wymiar != wymiar:
+                raise NieprawidloweDaneError(
+                    f"{umowa.imie} {umowa.nazwisko} ma w tym miesiącu dwa różne wymiary etatu w umowach "
+                    "o pracę. DRA wpisuje jeden wymiar na osobę, a program nie wybiera między nimi.",
+                    kod="zus.dra_wymiar",
                 )
             _dodaj_pozycje(zbior, pozycja, umowa.zakres)
             fp_fs += pozycja.fp_fs
@@ -625,7 +647,7 @@ def _platnik_jdg(
         imie=imie,
         pesel=platnik.pesel,
         kod=tryb.kod_tytulu,
-        wymiar_pelny=False,
+        wymiar=None,
         podstawa_er=tryb.podstawa,
         podstawa_chorobowa=tryb.podstawa_chorobowej,
         podstawa_wypadkowa=tryb.podstawa,
@@ -891,7 +913,7 @@ def _dane_platnika(
             imie=z.imie,
             pesel=z.pesel,
             kod_tytulu=z.kod,
-            wymiar_pelny=z.wymiar_pelny,
+            wymiar=z.wymiar,
             podstawa_emerytalna=z.podstawa_er,
             podstawa_chorobowa=z.podstawa_chorobowa,
             podstawa_wypadkowa=z.podstawa_wypadkowa,

@@ -9440,6 +9440,7 @@ def _polecenie_place_umowa_dodaj(args: argparse.Namespace) -> int:
             pit2=args.pit2 == "tak",
             ppk=args.ppk,
             zarzad_inny_platnik=None if args.zarzad_inny_platnik is None else args.zarzad_inny_platnik == "tak",
+            wymiar_etatu=args.wymiar_etatu,
             dobrowolne_chorobowe=args.chorobowe,
             oswiadczenie=args.oswiadczenie,
             oswiadczenie_data_tekst=args.oswiadczenie_data,
@@ -9721,6 +9722,7 @@ def _polecenie_place_umowa_skoryguj(args: argparse.Namespace) -> int:
             pit2=args.pit2 == "tak",
             ppk=args.ppk,
             zarzad_inny_platnik=None if args.zarzad_inny_platnik is None else args.zarzad_inny_platnik == "tak",
+            wymiar_etatu=args.wymiar_etatu,
             dobrowolne_chorobowe=args.chorobowe,
             oswiadczenie=args.oswiadczenie,
             oswiadczenie_data_tekst=args.oswiadczenie_data,
@@ -13965,6 +13967,10 @@ def _uruchom(argv: list[str] | None = None) -> int:
         help="tylko powołanie, wymagane: członek zarządu także u innego płatnika",
     )
     place_umowa_dodaj.add_argument(
+        "--wymiar-etatu", default=None, metavar="L/M",
+        help="tylko umowa o pracę, wymagane: wymiar etatu jako ułamek, np. 1/1 albo 1/2",
+    )
+    place_umowa_dodaj.add_argument(
         "--ppk", required=True, choices=["nie_uczestniczy", "uczestniczy"]
     )
     place_umowa_dodaj.add_argument(
@@ -14011,6 +14017,10 @@ def _uruchom(argv: list[str] | None = None) -> int:
     place_umowa_skoryguj.add_argument(
         "--zarzad-inny-platnik", default=None, choices=["tak", "nie"],
         help="tylko powołanie, wymagane: członek zarządu także u innego płatnika",
+    )
+    place_umowa_skoryguj.add_argument(
+        "--wymiar-etatu", default=None, metavar="L/M",
+        help="tylko umowa o pracę, wymagane: wymiar etatu jako ułamek, np. 1/1 albo 1/2",
     )
     place_umowa_skoryguj.add_argument("--ppk", required=True, choices=["nie_uczestniczy", "uczestniczy"])
     place_umowa_skoryguj.add_argument("--bez-wynagrodzenia", action="store_true")

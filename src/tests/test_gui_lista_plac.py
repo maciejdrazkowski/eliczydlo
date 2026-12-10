@@ -65,6 +65,7 @@ def _zasiej(cfg: Konfiguracja, sciezka_bazy) -> int:
         pit2=True,
         ppk="nie_uczestniczy",
         dobrowolne_chorobowe=False,
+        wymiar_etatu="1/1",
     )
     uslugi_place.zapisz_stope_wypadkowa(
         cfg,

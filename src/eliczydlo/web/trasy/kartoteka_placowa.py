@@ -19,7 +19,7 @@ from fastapi import APIRouter, Form, Request
 from fastapi.responses import Response
 
 from eliczydlo.klienci import polecenia
-from eliczydlo.uslugi.place import PODPOWIEDZ_ZRODLA_STOPY, inne_zrodla_umowy, opcje_kup
+from eliczydlo.uslugi.place import PODPOWIEDZ_ZRODLA_STOPY, inne_zrodla_umowy, opcje_kup, opis_wymiaru
 from eliczydlo.web import operacje
 from eliczydlo.web.akcje import uruchom, uzupelnij
 from eliczydlo.web.ekrany import Ekran, Kolumna, KontekstEkranu, otworz, strona_ekranu
@@ -57,6 +57,7 @@ KOLUMNY_UMOW = (
     Kolumna("osoba", "Osoba"),
     Kolumna("pesel", "PESEL"),
     Kolumna("rodzaj", "Rodzaj"),
+    Kolumna("wymiar", "Wymiar etatu"),
     Kolumna("od", "Od"),
     Kolumna("do", "Do"),
     Kolumna("kod", "Kod tytułu"),
@@ -114,6 +115,7 @@ def kartoteka_placowa(request: Request) -> Response:
                 "osoba": f"{u.imie} {u.nazwisko}",
                 "pesel": u.pesel_zamaskowany,
                 "rodzaj": _etykieta(_RODZAJE, u.rodzaj),
+                "wymiar": opis_wymiaru(u),
                 "od": u.obowiazuje_od.isoformat(),
                 "do": u.obowiazuje_do.isoformat() if u.obowiazuje_do else "trwa",
                 "kod": u.kod_tytulu or "—",
@@ -209,6 +211,7 @@ def dodaj_umowe(
     dobrowolne_chorobowe: str = Form(""),
     oswiadczenie: str = Form(""),
     oswiadczenie_data: str = Form(""),
+    wymiar_etatu: str = Form(""),
 ) -> Response:
     def wykonaj(kon: KontekstEkranu) -> str:
         # PESEL w tej liście jest tylko sprawdzany na obecność; numer nie trafia
@@ -246,6 +249,7 @@ def dodaj_umowe(
             dobrowolne_chorobowe=bool(dobrowolne_chorobowe),
             oswiadczenie=oswiadczenie or None,
             oswiadczenie_data_tekst=oswiadczenie_data.strip() or None,
+            wymiar_etatu=wymiar_etatu.strip() or None,
         )
         return f"Zapisano umowę nr {umowa_id}."
 
@@ -277,6 +281,7 @@ def skoryguj_umowe(
     dobrowolne_chorobowe: str = Form(""),
     oswiadczenie: str = Form(""),
     oswiadczenie_data: str = Form(""),
+    wymiar_etatu: str = Form(""),
 ) -> Response:
     def wykonaj(kon: KontekstEkranu) -> str:
         uzupelnij(
@@ -307,6 +312,7 @@ def skoryguj_umowe(
             dobrowolne_chorobowe=bool(dobrowolne_chorobowe),
             oswiadczenie=oswiadczenie or None,
             oswiadczenie_data_tekst=oswiadczenie_data.strip() or None,
+            wymiar_etatu=wymiar_etatu.strip() or None,
         )
         return f"Skorygowano umowę nr {umowa_id}."
 

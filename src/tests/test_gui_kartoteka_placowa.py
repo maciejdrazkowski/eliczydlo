@@ -69,6 +69,7 @@ def _zasiej_umowe_pracownika(cfg: Konfiguracja, sciezka_bazy) -> None:
         pit2=True,
         ppk="nie_uczestniczy",
         dobrowolne_chorobowe=False,
+        wymiar_etatu="1/1",
     )
     conn.close()
 

@@ -74,11 +74,6 @@ from eliczydlo.zus.kedu import PLIK_XSD, PRZESTRZEN_NAZW, TERMIN_PRZESYLANIA, WE
 
 _ZERO = Decimal("0.00")
 _OKRES = re.compile(r"\d{4}-(0[1-9]|1[0-2])")
-#: Wymiar czasu pracy zapisany w RCA III.B p3 dla umowy o pracę (licznik/mianownik
-#: w postaci trzech cyfr, jak we wzorcowym DRA_RCA.xml ZUS). Zleceniobiorca i
-#: członek zarządu nie mają wymiaru czasu pracy, więc bloku nie wypełnia się.
-_WYMIAR_PELNY = ("001", "001")
-
 
 @dataclass(frozen=True)
 class RocznaSkladkaWlasciciela:
@@ -120,8 +115,9 @@ class OsobaRca:
     imie: str
     pesel: str
     kod_tytulu: str
-    #: Umowa o pracę: blok III.B p3 (wymiar czasu pracy 1/1).
-    wymiar_pelny: bool
+    #: Umowa o pracę: blok III.B p3, wymiar czasu pracy jako (licznik, mianownik) z umowy.
+    #: Zleceniobiorca i członek zarządu nie mają wymiaru czasu pracy, więc `None` i bloku nie ma.
+    wymiar: tuple[int, int] | None
     #: III.B p4: podstawa składek emerytalnej i rentowej; 0 gdy brak E/R.
     podstawa_emerytalna: Decimal
     #: III.B p5: podstawa składki chorobowej; 0 gdy brak chorobowego.
@@ -490,10 +486,10 @@ def buduj_xml(dane: DaneDraRca, *, katalog_xsd: Path) -> bytes:
             el(kod, "p1", osoba.kod_tytulu[:4])
             el(kod, "p2", osoba.kod_tytulu[4])
             el(kod, "p3", osoba.kod_tytulu[5])
-            if osoba.wymiar_pelny:
+            if osoba.wymiar is not None:
                 wymiar = el(skladki, "p3")
-                el(wymiar, "p1", _WYMIAR_PELNY[0])
-                el(wymiar, "p2", _WYMIAR_PELNY[1])
+                el(wymiar, "p1", f"{osoba.wymiar[0]:03d}")
+                el(wymiar, "p2", f"{osoba.wymiar[1]:03d}")
             if osoba.podstawa_emerytalna:
                 el(skladki, "p4", _kwota("III.B p4", osoba.podstawa_emerytalna))
             if osoba.podstawa_chorobowa:
