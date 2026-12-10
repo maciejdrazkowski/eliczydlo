@@ -203,7 +203,7 @@ def buduj_xml(dane: DaneDRA, *, katalog_xsd: Path) -> bytes:
     """KEDU z jedną deklaracją DRA (numer 01, korekty poza zakresem),
     zwalidowany XSD przed zwróceniem (AGENTS.md, reguła twarda 8).
     Deterministyczny: te same dane dają te same bajty."""
-    sprawdz_okres(dane.okres)
+    sprawdz_okres_dra_xii(dane.okres)
     kod = dane.kod_tytulu[:4]
     if len(dane.kod_tytulu) != 6 or kod not in KODY_DRA:
         raise NieprawidloweDaneError(
