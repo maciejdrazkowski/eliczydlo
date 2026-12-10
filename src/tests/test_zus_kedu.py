@@ -93,8 +93,9 @@ def _sciezka(cfg, okres: str) -> Path:
     return cfg.sciezka("biezace") / okres[:4] / "zus" / f"{okres}-dra-01-kedu.xml"
 
 
-def _pole(xml: bytes, xpath: str) -> str:
-    wynik = etree.fromstring(xml).xpath(xpath, namespaces=NS)
+def _pole(xml: bytes | etree._Element, xpath: str) -> str:
+    korzen = etree.fromstring(xml) if isinstance(xml, bytes) else xml
+    wynik = korzen.xpath(xpath, namespaces=NS)
     assert len(wynik) == 1, xpath
     return str(wynik[0].text)
 
@@ -257,7 +258,8 @@ def test_kwiecien_jdg_bez_pracownikow_zwrot_w_bloku_xii_z_ksiegi_2025(tmp_path: 
     assert xml.xpath("/k:KEDU/k:ZUSDRA/k:XII/k:p28", namespaces=NS) == []
     assert _pole(xml, "/k:KEDU/k:ZUSDRA/k:VI/k:p2") == "432.54"
     assert wynik.do_zaplaty == Decimal("432.54")
-    assert wynik.roczna is not None and wynik.roczna.zwrot == Decimal("315.01")
+    assert wynik.zwrot_roczny == Decimal("315.01")
+    assert wynik.doplata_roczna == Decimal("0.00")
 
 
 def test_xii_doplata_wchodzi_do_vi_i_ix_a_wykazana_jest_w_xii():

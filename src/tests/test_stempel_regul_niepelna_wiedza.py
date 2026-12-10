@@ -47,8 +47,9 @@ DZIEN_PELNY = date(2026, 7, 1)
 #: składkowy 2028/2029 nie są ogłoszone.
 DZIEN_ZA_HORYZONTEM = date(2028, 2, 15)
 
-#: Dzień z brakiem ZAMIERZONYM — patrz akapit 3 w nagłówku pliku.
-DZIEN_SPRZED_REJESTRU = date(2026, 1, 15)
+#: Styczeń 2026 należy do sezonu 2025/2026: podstawa 3499,50 zł z art. 4 ustawy z 6.12.2024 (Dz.U. 2024 poz. 1915)
+#: jest w rejestrze, więc dzień jest w pełni znany.
+DZIEN_STYCZNIOWY_2026 = date(2026, 1, 15)
 
 
 def test_stempel_dnia_bez_przepisow_jest_widocznie_inny_niz_stempel_dnia_pelnego():
@@ -137,25 +138,18 @@ def test_stemple_juz_lezace_w_bazie_daja_sie_nadal_odtworzyc():
     nowych reguł, więc skrót znów się zmienił (wartość policzona
     wprost `wersja_regul` na tym stosie)."""
     assert rejestr_regul.wersja_regul(DZIEN_PELNY) == "d98f418dac918b37"
-    assert rejestr_regul.wersja_regul(DZIEN_SPRZED_REJESTRU) == "a793463aebf89d32"
+    assert rejestr_regul.wersja_regul(DZIEN_STYCZNIOWY_2026) == "fb14d247aa282538"
 
 
-def test_brak_zamierzony_nie_podwaza_stempla():
-    """„Reguła nie dotyczy okresu" to nie to samo co „nie znamy przepisów".
-
-    Styczeń 2026 nie ma podstawy minimalnej i mieć jej nie miał. Ten
-    brak jest domknięty — żaden Dziennik Ustaw już go nie wypełni — więc
-    wynik policzony wtedy nie może się od cudzej decyzji zmienić. Ten
-    dzień jest w `brakujace`, bo program faktycznie odmówiłby podania
-    tej jednej kwoty, ale poza `nieznane_przepisy`, bo nie ma tu
-    żadnej niewiedzy do nadrobienia."""
-    assert rejestr_regul.brakujace(DZIEN_SPRZED_REJESTRU) == (
-        rejestr_regul.PODSTAWA_MINIMALNA_SKLADKI_ZDROWOTNEJ,
-    )
-    assert rejestr_regul.nieznane_przepisy(DZIEN_SPRZED_REJESTRU) == ()
+def test_styczen_2026_jest_w_pelni_znany():
+    """Podstawa minimalna na sezon 2025/2026 (3499,50 zł) jest w rejestrze od 1.02.2025 do 31.01.2026,
+    więc styczeń 2026 nie ma braku ani niewiedzy. Wcześniej brak tej reguly odmawiał rozliczenia rocznego
+    za rok 2025, a `brakujace` pokazywało styczeń jako zamierzony brak, co już nie jest prawdą."""
+    assert rejestr_regul.brakujace(DZIEN_STYCZNIOWY_2026) == ()
+    assert rejestr_regul.nieznane_przepisy(DZIEN_STYCZNIOWY_2026) == ()
     assert (
         rejestr_regul.czy_stempel_niepelny(
-            rejestr_regul.wersja_regul(DZIEN_SPRZED_REJESTRU)
+            rejestr_regul.wersja_regul(DZIEN_STYCZNIOWY_2026)
         )
         is False
     )

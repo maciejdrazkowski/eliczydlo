@@ -2007,10 +2007,11 @@ def wersja_regul(na_dzien: date) -> str:
     było widać bez liczenia czegokolwiek).
 
     Liczy się przy tym wyłącznie brak z NIEWIEDZY (`nieznane_przepisy`),
-    nie każdy brak. Styczeń 2026 nie zna podstawy minimalnej i nigdy
-    poznać nie miał — stempluje się więc dalej gołym skrótem, tym samym
-    co przed tą zmianą. To warunek, żeby stemple już leżące w bazie dały
-    się nadal odtworzyć i porównać, a nie tylko odczytać.
+    nie każdy brak. Brak zamierzony (`przepisow_jeszcze_nie_znamy` == False) stempluje się
+    gołym skrótem, tak jak przed tą zmianą, żeby stemple już leżące w bazie dały się
+    nadal odtworzyć i porównać. Styczeń 2026 nie jest już takim brakiem: podstawa 3499,50 zł
+    na sezon 2025/2026 jest w rejestrze (art. 4 ustawy z 6.12.2024), więc stempel tego dnia
+    zmienił skład, a nie tylko znacznik.
 
     TYLKO ZAKRES MIESIĘCZNY WCHODZI DO TREŚCI. Reguła o
     `zakres=ZAKRES_ROCZNY` (dziś: danina solidarnościowa,) realnie

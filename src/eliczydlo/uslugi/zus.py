@@ -69,8 +69,10 @@ class PlikDraKedu:
     do_zaplaty: Decimal = Decimal("0.00")
     #: Sześć cyfr bez spacji (np. '051000'), z okresu ubezpieczenia płatnika.
     kod_tytulu: str = ""
-    #: Roczne rozliczenie składki zdrowotnej (blok XII), tylko w kwietniu; None poza kwietniem.
-    roczna: kedu.RocznaSkladkaWlasciciela | None = None
+    #: Roczne rozliczenie składki zdrowotnej (blok XII), tylko w kwietniu; 0 poza kwietniem.
+    doplata_roczna: Decimal = Decimal("0.00")
+    #: Nadpłata z rocznego rozliczenia (blok XII p20/p29); nie pomniejsza VI.02 ani IX.02 (przypis 8 poradnika).
+    zwrot_roczny: Decimal = Decimal("0.00")
 
 
 def sciezka_pliku(cfg: Konfiguracja, okres: str) -> Path:
@@ -310,6 +312,8 @@ def _dra_kedu_zapisz(
         if okres.endswith("-04")
         else None
     )
+    doplata_roczna = roczna.doplata if roczna is not None else _ZERO
+    zwrot_roczny = roczna.zwrot if roczna is not None else _ZERO
 
     dane = DaneDRA(
         okres=okres,
@@ -356,9 +360,10 @@ def _dra_kedu_zapisz(
         dochod_podstawy=dane.dochod_podstawy,
         podstawa=podstawa,
         skladka=wynik.skladka,
-        do_zaplaty=tryb.suma_do_zaplaty + wynik.skladka + (roczna.doplata if roczna is not None else _ZERO),
+        do_zaplaty=tryb.suma_do_zaplaty + wynik.skladka + doplata_roczna,
         kod_tytulu=tryb.kod_tytulu,
-        roczna=roczna,
+        doplata_roczna=doplata_roczna,
+        zwrot_roczny=zwrot_roczny,
     )
 
 
@@ -385,7 +390,7 @@ def opis_wyniku(wynik: PlikDraKedu) -> str:
             f"Podstawa składki zdrowotnej: {wynik.podstawa:.2f} zł",
             f"Do zapłaty (IX.02): {wynik.do_zaplaty:.2f} zł, w tym składka "
             f"zdrowotna {wynik.skladka:.2f} zł",
-            *_wiersze_rocznego(wynik.roczna),
+            *_wiersze_rocznego(wynik.doplata_roczna, wynik.zwrot_roczny),
             f"Zapisano: {wynik.sciezka}",
             f"SHA-256: {wynik.sha256}",
             ZDANIE_IMPORT_EPLATNIKA,
@@ -393,12 +398,12 @@ def opis_wyniku(wynik: PlikDraKedu) -> str:
     )
 
 
-def _wiersze_rocznego(roczna: kedu.RocznaSkladkaWlasciciela | None) -> tuple[str, ...]:
+def _wiersze_rocznego(doplata: Decimal, zwrot: Decimal) -> tuple[str, ...]:
     """Blok XII w wydruku: dopłata wchodzi do VI.07 i IX.02, nadpłata nie pomniejsza ich (przypis 8 poradnika)."""
-    if roczna is None:
+    if doplata == _ZERO and zwrot == _ZERO:
         return ()
     return (
-        f"Roczne rozliczenie (XII): dopłata {roczna.doplata:.2f} zł, nadpłata {roczna.zwrot:.2f} zł "
+        f"Roczne rozliczenie (XII): dopłata {doplata:.2f} zł, nadpłata {zwrot:.2f} zł "
         "(nadpłata: ZUS zaliczy ją z urzędu albo zwróci po wniosku płatnika)",
     )
 
@@ -1051,7 +1056,7 @@ def opis_wyniku_platnika(wynik: PlikDraRcaKedu) -> str:
             f"(III.F): {wynik.doplata_roczna:.2f} zł",
             f"Nadpłata z rocznego rozliczenia (III.F p20): {wynik.zwrot_roczny:.2f} zł, nie pomniejsza VI.07 ani IX.02 "
             "(ZUS zaliczy ją z urzędu albo zwróci po wniosku płatnika)",
-            f"FP, FS i FGŚ (VII.03): {wynik.fp_fs_fgsp:.2f} zł",
+            f"FP, FS i FGŚP (VII.03): {wynik.fp_fs_fgsp:.2f} zł",
             f"Zasiłki do potrącenia (V.05): {wynik.zasilki_do_potracenia:.2f} zł",
             f"Do zapłaty (IX.02): {wynik.do_zaplaty:.2f} zł",
             f"Zapisano: {wynik.sciezka}",
