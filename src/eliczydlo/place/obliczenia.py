@@ -143,12 +143,16 @@ class WynikPozycji:
     fp_fs: Decimal
     fgsp: Decimal
     koszt_pracodawcy: Decimal
+    #: Zasiłek wypłacony przez płatnika (art. 20 ust. 2 ustawy o PIT): przychód z innych źródeł,
+    #: bez składek społecznych i zdrowotnej, bez KUP. Wchodzi do podstawy zaliczki i do netto.
+    zasilek_platnika: Decimal
 
 
 def wylicz(
     *,
     brutto: Decimal,
     wynagrodzenie_chorobowe: Decimal,
+    zasilek_platnika: Decimal,
     zakres: tuple[str, ...],
     kup: str,
     pit2: bool,
@@ -176,6 +180,8 @@ def wylicz(
     )
     if wynagrodzenie_chorobowe < ZERO or wynagrodzenie_chorobowe > brutto:
         raise ValueError("Wynagrodzenie chorobowe musi mieścić się w brutto.")
+    if zasilek_platnika < ZERO:
+        raise ValueError("Zasiłek płatnika nie może być ujemny.")
     if wynagrodzenie_chorobowe and not skladki_spoeczne:
         raise ValueError("Wynagrodzenie chorobowe wymaga zakresu składek społecznych.")
     # Wynagrodzenie za czas niezdolności do pracy z powodu choroby (kod 331 w RSA)
@@ -218,10 +224,12 @@ def wylicz(
 
     # Podstawa PIT: świadczenie pomniejszone o KUP i o składki społeczne
     # (art. 41 ust. 1 ustawy o PIT), zaokrąglona do pełnych złotych.
-    podstawa_pit = _zlote(brutto - spoleczne_u - kwota_kup)
+    # Zasiłek płatnika (art. 20 ust. 2 ustawy o PIT, przychód z innych źródeł) wchodzi do
+    # przychodu bez składek społecznych (art. 18 ust. 2 u.s.u.s.) i bez KUP.
+    podstawa_pit = _zlote(brutto + zasilek_platnika - spoleczne_u - kwota_kup)
     pomniejszenie = stawki.kwota_zmniejszajaca_miesieczna if pit2 else ZERO
     zaliczka = max(ZERO, _zlote(podstawa_pit * stawki.stawka_pit - pomniejszenie))
-    netto = brutto - spoleczne_u - zdrowotna - zaliczka
+    netto = brutto + zasilek_platnika - spoleczne_u - zdrowotna - zaliczka
 
     e_p = _grosz(podstawa * stawki.udzial_emerytalny_platnika) \
         if "emerytalne" in zakres else ZERO
@@ -283,4 +291,5 @@ def wylicz(
         fp_fs=fp_fs,
         fgsp=fgsp,
         koszt_pracodawcy=koszt_pracodawcy,
+        zasilek_platnika=zasilek_platnika,
     )

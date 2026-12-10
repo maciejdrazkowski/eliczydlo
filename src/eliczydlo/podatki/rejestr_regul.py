@@ -425,8 +425,7 @@ REGULY: tuple[Regula, ...] = (
             "wysokości minimalnego wynagrodzenia za pracę w 2025 r. (Dz.U. "
             "2024 poz. 1362): od 1 stycznia 2025 r. 4666 zł. Próg odsetek "
             "w ZUS to 1% tej kwoty (art. 23 ust. 1a ustawy o systemie "
-            "ubezpieczeń społecznych). Sprawdzone 10.12.2026 wg doradcy "
-            "(odczyt PDF rozporządzenia)"
+            "ubezpieczeń społecznych). Tekst aktu: Dz.U. 2024 poz. 1362, s. 1 PDF."
         ),
     ),
     Regula(
@@ -512,8 +511,8 @@ REGULY: tuple[Regula, ...] = (
             "obwieszczenie Ministra Rodziny, Pracy i Polityki Społecznej "
             "z 10.12.2024 r. w sprawie kwoty ograniczenia rocznej podstawy "
             "wymiaru składek na rok 2025 (M.P. 2024 poz. 1051): 8 673 zł, "
-            "zgodnie z art. 24 ustawy budżetowej na 2025 (Dz.U. 2025 poz. 63). "
-            "Sprawdzone 10.12.2026 wg doradcy (odczyt PDF obwieszczenia)"
+            "zgodnie z art. 24 ustawy budżetowej na 2025 (Dz.U. 2025 poz. 63, s. 4 PDF: "
+            "prognozowane przeciętne miesięczne wynagrodzenie brutto 8 673 zł)."
         ),
     ),
     Regula(
@@ -563,8 +562,7 @@ REGULY: tuple[Regula, ...] = (
             "obwieszczenie MRiPS z 10.12.2024 r. (M.P. 2024 poz. 1051): "
             "kwota ograniczenia rocznej podstawy wymiaru składek "
             "emerytalnych i rentowych w 2025 r. wynosi 260 190 zł (30 × "
-            "8 673 zł, art. 19 ust. 1 i 10 u.s.u.s.). Sprawdzone 10.12.2026 "
-            "wg doradcy (odczyt PDF obwieszczenia)"
+            "8 673 zł, art. 19 ust. 1 i 10 u.s.u.s.). Tekst obwieszczenia: M.P. 2024 poz. 1051, s. 1 PDF."
         ),
     ),
     Regula(
@@ -760,7 +758,7 @@ REGULY: tuple[Regula, ...] = (
             "art. 25 ustawy budżetowej na rok 2025 (Dz.U. 2025 poz. 63): "
             "składka na Fundusz Pracy 1,0% podstawy wymiaru (art. 104 ust. 2 "
             "ustawy o promocji zatrudnienia i instytucjach rynku pracy). "
-            "Sprawdzone 10.12.2026: akt w ELI, treść PDF odczytana."
+            "Tekst aktu: Dz.U. 2025 poz. 63, s. 4 PDF."
         ),
     ),
     Regula(
@@ -786,7 +784,7 @@ REGULY: tuple[Regula, ...] = (
             "art. 26 ustawy budżetowej na rok 2025 (Dz.U. 2025 poz. 63): "
             "składka na Fundusz Solidarnościowy 1,45% podstawy wymiaru "
             "(art. 4 ust. 2 ustawy o Funduszu Solidarnościowym). "
-            "Sprawdzone 10.12.2026: akt w ELI, treść PDF odczytana."
+            "Tekst aktu: Dz.U. 2025 poz. 63, s. 4 PDF."
         ),
     ),
     Regula(
@@ -819,7 +817,7 @@ REGULY: tuple[Regula, ...] = (
             "art. 27 ustawy budżetowej na rok 2025 (Dz.U. 2025 poz. 63): "
             "0,10% podstawy wymiaru składek emerytalnych i rentowych "
             "(art. 29 ust. 2 ustawy o ochronie roszczeń pracowniczych). "
-            "Sprawdzone 10.12.2026: akt w ELI, treść PDF odczytana."
+            "Tekst aktu: Dz.U. 2025 poz. 63, s. 4 PDF."
         ),
     ),
     Regula(

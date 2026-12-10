@@ -967,12 +967,26 @@ def _sprawdz_progi(
         )
 
 
+def _zasilek_platnika_umowy(conn: sqlite3.Connection, umowa_id: int, miesiac_naleznosci: str) -> Decimal:
+    """Suma kwot zasiłków wypłaconych przez płatnika za miesiąc (RSA III.B p6). Zasiłek bez kwoty,
+    wypłacany przez ZUS, nie wchodzi do listy."""
+    return sum(
+        (
+            z.kwota
+            for z in place_zasilek_zus.dla_umowy_w_miesiacu(conn, umowa_id, miesiac_naleznosci)
+            if z.kwota is not None
+        ),
+        Decimal(0),
+    )
+
+
 def _licz_pozycje(
     conn: sqlite3.Connection,
     *,
     umowa: UmowaPlacowa,
     brutto: Decimal,
     wynagrodzenie_chorobowe: Decimal,
+    zasilek_platnika: Decimal,
     pierwszy: date,
     ostatni: date,
     rok_wyplaty: int,
@@ -1030,6 +1044,7 @@ def _licz_pozycje(
     wynik = obliczenia.wylicz(
         brutto=brutto,
         wynagrodzenie_chorobowe=wynagrodzenie_chorobowe,
+        zasilek_platnika=zasilek_platnika,
         zakres=umowa.zakres,
         kup=umowa.kup,
         pit2=umowa.pit2,
@@ -1046,7 +1061,7 @@ def _licz_pozycje(
         conn, umowa, rok_wyplaty=rok_wyplaty, rok_naleznosci=pierwszy.year
     )
     _sprawdz_progi(
-        przychod=przychod_zatw + brutto,
+        przychod=przychod_zatw + brutto + zasilek_platnika,
         podstawa_er=podstawa_zatw + wynik.podstawa_spoeczna,
         prog_skali=stawki.prog_skali,
         ograniczenie_roczne=stawki.ograniczenie_roczne,
@@ -1144,6 +1159,7 @@ def dodaj_pozycje_listy_plac(
         umowa=umowa,
         brutto=brutto,
         wynagrodzenie_chorobowe=_wynagrodzenie_chorobowe(conn, lista_id, umowa_id),
+        zasilek_platnika=_zasilek_platnika_umowy(conn, umowa_id, lista.miesiac_naleznosci),
         pierwszy=pierwszy,
         ostatni=ostatni,
         rok_wyplaty=lista.data_wyplaty.year,
@@ -1198,9 +1214,12 @@ def _wynagrodzenie_chorobowe(conn: sqlite3.Connection, lista_id: int, umowa_id: 
     )
 
 
-#: Kod zasiłku wypłacanego przez ZUS, który ta wersja zgłasza w ZUSRSA bez dni i kwoty
-#: (Dz.U. 2026 poz. 518, załącznik nr 24, część XI). 314 (ubezpieczenie wypadkowe) jest odmową.
+#: Kody zasiłków z ubezpieczenia chorobowego (313) i wypadkowego (314), które ZUSRSA przyjmuje
+#: (Dz.U. 2026 poz. 518, załącznik nr 24, część XI). Zasiłek wypłacany przez ZUS (płatnik do 20) idzie kodem i
+#: okresem; płatnik powyżej 20 podaje też dni i kwotę (art. 61 ust. 1 pkt 1 ustawy zasiłkowej).
+#: Okno i strona zgłaszają tylko 313 (domyślny kod formularza); 314 idzie przez CLI.
 KOD_ZASILKU_ZUS = "313"
+KODY_ZASILKU_ZUS = (KOD_ZASILKU_ZUS, "314")
 
 
 def _liczba_do_art_61_ust_2(conn: sqlite3.Connection, rok: int) -> tuple[int, str]:
@@ -1285,7 +1304,7 @@ def dodaj_nieobecnosc_zus_rsa(
     okres_od_tekst: str,
     okres_do_tekst: str,
 ) -> int:
-    """Zgłasza w ZUSRSA zasiłek chorobowy (kod 313).
+    """Zgłasza w ZUSRSA zasiłek chorobowy (kod 313) albo wypadkowy (kod 314).
 
     Liczbę ubezpieczonych do chorobowego program bierze z kartoteki (art. 61 ust. 2), nie od
     wołającego. Gdy jest do 20, wypłaca ZUS: zasiłek idzie kodem i okresem, bez dni i kwoty
@@ -1304,16 +1323,18 @@ def dodaj_nieobecnosc_zus_rsa(
             "zarządu nie mają tej ścieżki.",
             kod="place.nieobecnosci",
         )
-    if kod_swiadczenia == "314":
+    if kod_swiadczenia in ("311", "312"):
         raise NieprawidloweDaneError(
-            "Zasiłek z ubezpieczenia wypadkowego (kod 314) nie jest obsługiwany: jego próg i zasady "
-            "nie są ustalone ze źródła w tej wersji.",
+            f"Zasiłek kodem {kod_swiadczenia} nie jest obsługiwany. Macierzyński (311) ma okres zależny od "
+            "porodu i przypadków z art. 29 ust. 3-6 ustawy zasiłkowej (Dz.U. 2026 poz. 854, s. 9-10), a "
+            "opiekuńczy (312) ma dni zależne od wieku dziecka (art. 33 ust. 1 pkt 1 i 1a, s. 13). "
+            "Program nie zna tych danych, więc odmawia bez zgadywania.",
             kod="place.nieobecnosci",
         )
-    if kod_swiadczenia != KOD_ZASILKU_ZUS:
+    if kod_swiadczenia not in KODY_ZASILKU_ZUS:
         raise NieprawidloweDaneError(
             f"Kod świadczenia „{kod_swiadczenia}” nie jest obsługiwany w zasiłku ZUS. "
-            f"Obsługiwany: {KOD_ZASILKU_ZUS}.",
+            f"Obsługiwane: {', '.join(KODY_ZASILKU_ZUS)}.",
             kod="place.nieobecnosci",
         )
     pierwszy, ostatni = kartoteka.granice_miesiaca(miesiac_naleznosci)
@@ -1340,7 +1361,12 @@ def dodaj_nieobecnosc_zus_rsa(
     if platnik_wyplaca:
         liczba_dni = place_zasilki.liczba_dni_zasilkowych(okres_od, okres_do)
         podstawa = _podstawa_zasilku(conn, umowa_id, miesiac_naleznosci, okres_od)
-        kwota = place_zasilki.kwota_zasilku_chorobowego(podstawa, liczba_dni)
+        stopa = (
+            place_zasilki.STOPA_ZASILKU_PODSTAWOWA
+            if kod_swiadczenia == "313"
+            else place_zasilki.STOPA_ZASILKU_WYPADKOWEGO
+        )
+        kwota = place_zasilki.kwota_zasilku(podstawa, liczba_dni, stopa)
     for istniejacy in place_zasilek_zus.dla_umowy_w_miesiacu(conn, umowa_id, miesiac_naleznosci):
         if okres_od <= istniejacy.okres_do and okres_do >= istniejacy.okres_od:
             raise NieprawidloweDaneError(
@@ -1348,6 +1374,12 @@ def dodaj_nieobecnosc_zus_rsa(
                 f"({istniejacy.okres_od.isoformat()}–{istniejacy.okres_do.isoformat()}).",
                 kod="place.okres",
             )
+    if kwota is not None and lista_plac.umowa_ma_pozycje_w_miesiacu(conn, umowa_id, miesiac_naleznosci):
+        raise NieprawidloweDaneError(
+            f"Umowa nr {umowa_id} ma już pozycję na liście za {miesiac_naleznosci}, policzoną bez tego "
+            "zasiłku. Zasiłek z kwotą wpisuje się przed pozycją, bo jego kwota wchodzi do zaliczki PIT.",
+            kod="place.nieobecnosci",
+        )
     with operacja(conn, kontekst), transakcja(conn):
         id_nowy = place_zasilek_zus.wstaw(
             conn,
@@ -1799,7 +1831,7 @@ def zatwierdz_liste_plac(
             umowa.ubezpieczony_id, (Decimal(0), Decimal(0))
         )
         po_osobie[umowa.ubezpieczony_id] = (
-            przychod + pozycja.brutto,
+            przychod + pozycja.brutto + pozycja.zasilek_platnika,
             podstawa + pozycja.podstawa_spoeczna,
         )
     for ubezpieczony_id, (przychod, podstawa) in po_osobie.items():
@@ -1992,6 +2024,7 @@ def _pozycje_dekretu(pozycje: list[PozycjaListy]) -> list[PozycjaDekretu]:
         (KONTO_SKLADKI_PLATNIKA, "Wn", platnik, "składki płatnika"),
         (KONTO_ROZRACHUNKI_Z_PRACOWNIKAMI, "Ma", _suma(pozycje, lambda p: p.netto), "netto do wypłaty"),
         (KONTO_ROZRACHUNKI_Z_ZUS, "Ma", zus, "składki ZUS i zdrowotna"),
+        (KONTO_ROZRACHUNKI_Z_ZUS, "Wn", _suma(pozycje, lambda p: p.zasilek_platnika), "zasiłki wypłacone z należności ZUS"),
         (KONTO_ROZRACHUNKI_PIT, "Ma", _suma(pozycje, lambda p: p.zaliczka), "zaliczki PIT"),
     ]
     return [
@@ -3021,7 +3054,7 @@ def _informacja(
     for p in pozycje:
         numer = podatki_pit11.WIERSZ_ZA_RODZAJEM[p.rodzaj]
         s = sumy.setdefault(numer, [Decimal(0), Decimal(0), Decimal(0)])
-        s[0] += p.brutto
+        s[0] += p.brutto + p.zasilek_platnika
         s[1] += p.kup
         s[2] += Decimal(p.zaliczka)
     wiersze = {

@@ -53,6 +53,7 @@ KWOTY_POZYCJI: tuple[str, ...] = (
     "fp_fs",
     "fgsp",
     "koszt_pracodawcy",
+    "zasilek_platnika",
 )
 
 _KOLUMNY_POZYCJI = (
@@ -108,6 +109,7 @@ class PozycjaListy:
     fp_fs: Decimal
     fgsp: Decimal
     koszt_pracodawcy: Decimal
+    zasilek_platnika: Decimal
 
     kod_tytulu: str | None
     #: Data rachunku zlecenia albo zarządu (dowód kosztu w KPiR); None, gdy nie wpisano.
@@ -257,8 +259,9 @@ def narastajaco_osoby(
     rok: int,
     wedlug: str,
 ) -> tuple[Decimal, Decimal]:
-    """(suma brutto, suma podstawy społecznej) osoby z POZYCJI LIST
-    ZATWIERDZONYCH, narastająco w roku kalendarzowym.
+    """(suma przychodu = brutto + zasiłek płatnika, suma podstawy społecznej) osoby z POZYCJI LIST
+    ZATWIERDZONYCH, narastająco w roku kalendarzowym. Zasiłek płatnika to przychód z innych źródeł
+    (art. 20 ust. 2 ustawy o PIT), więc przychód narasta z nim razem; podstawy składek go nie ma.
 
     `wedlug` rozstrzyga, który rok liczy dana kwota: 'data_wyplaty' dla
     przychodów PIT (przychód powstaje w dniu wypłaty) albo
@@ -272,7 +275,7 @@ def narastajaco_osoby(
     # Suma kwot dziesiętnych idzie w Pythonie: SUM() w SQLite zamienia
     # teksty na liczby binarne i grosze mogłyby się rozjechać.
     wiersze = conn.execute(
-        "SELECT p.brutto, p.podstawa_spoeczna "
+        "SELECT p.brutto, p.zasilek_platnika, p.podstawa_spoeczna "
         "FROM pozycja_listy_plac AS p JOIN lista_plac AS l ON l.id = p.lista_plac_id "
         "WHERE l.status = 'zatwierdzona' "
         f"AND substr(l.{wedlug}, 1, 4) = ? "
@@ -281,8 +284,20 @@ def narastajaco_osoby(
         (str(rok), ubezpieczony_id),
     ).fetchall()
     return (
-        sum((Decimal(w[0]) for w in wiersze), Decimal(0)),
-        sum((Decimal(w[1]) for w in wiersze), Decimal(0)),
+        sum((Decimal(w[0]) + Decimal(w[1]) for w in wiersze), Decimal(0)),
+        sum((Decimal(w[2]) for w in wiersze), Decimal(0)),
+    )
+
+
+def umowa_ma_pozycje_w_miesiacu(conn: sqlite3.Connection, umowa_id: int, miesiac_naleznosci: str) -> bool:
+    """Czy umowa ma pozycję na jakiejkolwiek liście (roboczej lub zatwierdzonej) za ten miesiąc."""
+    return (
+        conn.execute(
+            "SELECT 1 FROM pozycja_listy_plac AS p JOIN lista_plac AS l ON l.id = p.lista_plac_id "
+            "WHERE p.umowa_placowa_id = ? AND l.miesiac_naleznosci = ? LIMIT 1",
+            (umowa_id, miesiac_naleznosci),
+        ).fetchone()
+        is not None
     )
 
 

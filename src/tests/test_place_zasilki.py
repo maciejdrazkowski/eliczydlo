@@ -70,24 +70,31 @@ def test_odmowa_gdy_w_miesiacu_brak_wynagrodzenia():
 
 def test_kwota_pelnego_miesiaca_to_80_procent_podstawy_art_11():
     # art. 11 ust. 5: 30 dni to miesiąc. 4314,50 / 30 × 30 × 0,8 = 3451,60.
-    assert z.kwota_zasilku_chorobowego(D("4314.50"), 30) == D("3451.60")
+    assert z.kwota_zasilku(D("4314.50"), 30, z.STOPA_ZASILKU_PODSTAWOWA) == D("3451.60")
 
 
 def test_kwota_za_trzy_dni_art_36_ust_3():
     # Dzień = 4314,50 / 30. Trzy dni: 4314,50 × 3 × 0,8 / 30 = 10354,80 / 30 = 345,16.
-    assert z.kwota_zasilku_chorobowego(D("4314.50"), 3) == D("345.16")
+    assert z.kwota_zasilku(D("4314.50"), 3, z.STOPA_ZASILKU_PODSTAWOWA) == D("345.16")
+
+
+def test_zasilek_wypadkowy_314_to_pelna_podstawa_art_9_ust_1_ustawy_wypadkowej():
+    # Ustawa wypadkowa art. 9 ust. 1: 100% podstawy. Trzy dni: 4314,50 × 3 × 1,00 / 30 = 431,45.
+    # Pełny miesiąc 30 dni: 4314,50 × 30 × 1,00 / 30 = 4314,50.
+    assert z.kwota_zasilku(D("4314.50"), 3, z.STOPA_ZASILKU_WYPADKOWEGO) == D("431.45")
+    assert z.kwota_zasilku(D("4314.50"), 30, z.STOPA_ZASILKU_WYPADKOWEGO) == D("4314.50")
 
 
 def test_zaokraglenie_do_grosza_polowkowe_w_gore():
     # 1000,00 × 1 × 0,8 / 30 = 26,6666… → 26,67.
-    assert z.kwota_zasilku_chorobowego(D("1000.00"), 1) == D("26.67")
+    assert z.kwota_zasilku(D("1000.00"), 1, z.STOPA_ZASILKU_PODSTAWOWA) == D("26.67")
 
 
 @pytest.mark.parametrize("dni", [0, 31])
 def test_odmowa_liczby_dni_poza_przedzialem(dni):
     # art. 11 ust. 5: miesiąc to 30 dni, więc 31 dni zasiłkowych nie istnieje.
     with pytest.raises(NieprawidloweDaneError, match="1-30"):
-        z.kwota_zasilku_chorobowego(D("4314.50"), dni)
+        z.kwota_zasilku(D("4314.50"), dni, z.STOPA_ZASILKU_PODSTAWOWA)
 
 
 def test_dni_zasilkowe_okresu_w_miesiacu_art_11_ust_4_i_5():
@@ -102,11 +109,11 @@ def test_dni_zasilkowe_odwrotny_okres_odmawia():
         z.liczba_dni_zasilkowych(date(2026, 11, 4), date(2026, 11, 2))
 
 
-def test_wynagrodzenie_platnika_v02_zaokraglone_do_grosza():
-    # Ten sam zapis co w poradniku ZUS DRA (blok V): 447,20 zł × 0,1 % = 0,4472 → 0,45 zł.
-    assert z.wynagrodzenie_platnika_od_zasilkow(D("447.20")) == D("0.45")
-    # Zasiłek 345,16 zł (test z 4314,50 zł i 3 dni): 345,16 × 0,1 % = 0,34516 → 0,35 zł.
-    assert z.wynagrodzenie_platnika_od_zasilkow(D("345.16")) == D("0.35")
+def test_wynagrodzenie_platnika_v02_z_zasilkiem_chorobowym_odmowa():
+    # Brak źródła stawki (art. 3 ust. 2 u.s.u.s., Dz.U. 2026 poz. 1474, s. 4): zasiłek 345,16 zł
+    # nie dostaje V.02 z przykładu poradnika (0,1 %). Program odmawia zamiast zgadywać.
+    with pytest.raises(NieprawidloweDaneError, match="nie ma stawki"):
+        z.wynagrodzenie_platnika_od_zasilkow(D("345.16"))
 
 
 def test_wynagrodzenie_platnika_bez_zasilkow_jest_zero():
@@ -120,7 +127,7 @@ def test_wynagrodzenie_platnika_odmawia_ujemnej_kwoty():
 
 def test_odmowa_zerowej_podstawy():
     with pytest.raises(NieprawidloweDaneError, match="dodatnia"):
-        z.kwota_zasilku_chorobowego(D("0"), 3)
+        z.kwota_zasilku(D("0"), 3, z.STOPA_ZASILKU_PODSTAWOWA)
 
 
 def test_prog_art_61_przy_dwudziestu_ubezpieczonych_zasilek_wyplaca_zus():

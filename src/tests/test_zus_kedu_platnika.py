@@ -1041,6 +1041,30 @@ def test_platnik_powyzej_20_zasilek_liczony_z_podstawy_i_rozliczony_w_dra(tmp_pa
     assert Decimal(_pole(xml, "/k:KEDU/k:ZUSDRA/k:IX/k:p2")) == wynik.do_zaplaty
 
 
+def test_v05_obejmuje_zasilki_wypadkowe_v03():
+    # Poradnik DRA, blok V: V.05 = p. 01 + p. 02 + p. 03 + p. 04. Zasiłek chorobowy 345,16 zł (V.01, bez V.02)
+    # plus wypadkowy 431,45 zł (V.03, 3 dni przy 4314,50 zł i 100 %): 345,16 + 431,45 = 776,61 zł.
+    dane = kedu_platnika.DaneDraRca(
+        okres="2026-11",
+        nip=NIP_TESTOWY,
+        regon=None,
+        nazwa_skrocona="Testowa",
+        platnik_osoba=None,
+        stopa_wypadkowa="1.67",
+        fp_fs=Decimal("0.00"),
+        fgsp=Decimal("0.00"),
+        osoby=(),
+        data_wypelnienia=DZIS,
+        producent="Test",
+        symbol="TEST",
+        wersja="0",
+        zasilki_chorobowe=Decimal("345.16"),
+        wynagrodzenie_od_zasilkow=Decimal("0.00"),
+        zasilki_wypadkowe=Decimal("431.45"),
+    )
+    assert kedu_platnika.suma_v05(dane) == Decimal("776.61")
+
+
 def test_zasilki_wieksze_niz_skladki_odmawiaja_bez_zwrotu_z_zus():
     # IX.01 (zwrot z ZUS) nie jest obsługiwany: nadwyżka zasiłków nad składkami to odmowa, nie ujemne IX.02.
     dane = kedu_platnika.DaneDraRca(

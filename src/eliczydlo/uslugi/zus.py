@@ -827,8 +827,15 @@ def _dane_platnika(
     )
     # Zasiłki wypłacone przez płatnika za ten sam miesiąc należności, które DRA rozlicza (V.01),
     # i wynagrodzenie płatnika od nich (V.02). Zasiłek bez kwoty płaci ZUS, więc nie wchodzi tu.
+    zasilki = place_zasilek_zus.dla_miesiaca(conn, miesiac)
     zasilki_chorobowe = sum(
-        (z.kwota for z in place_zasilek_zus.dla_miesiaca(conn, miesiac) if z.kwota is not None),
+        (z.kwota for z in zasilki if z.kwota is not None and z.kod_swiadczenia == "313"),
+        Decimal("0"),
+    )
+    # V.03: zasiłki wypadkowe (314) wypłacone przez płatnika; bez wynagrodzenia (art. 3 ust. 2 u.s.u.s.
+    # dotyczy tylko świadczeń z ubezpieczenia chorobowego).
+    zasilki_wypadkowe = sum(
+        (z.kwota for z in zasilki if z.kwota is not None and z.kod_swiadczenia == "314"),
         Decimal("0"),
     )
     return kedu_platnika.DaneDraRca(
@@ -847,6 +854,7 @@ def _dane_platnika(
         wersja=__version__,
         nieobecnosci=_nieobecnosci_rsa(conn, zatwierdzone) + _nieobecnosci_zus_rsa(conn, miesiac),
         zasilki_chorobowe=zasilki_chorobowe,
+        zasilki_wypadkowe=zasilki_wypadkowe,
         wynagrodzenie_od_zasilkow=place_zasilki.wynagrodzenie_platnika_od_zasilkow(zasilki_chorobowe),
     )
 

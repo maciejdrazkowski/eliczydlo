@@ -1,4 +1,4 @@
-"""Zasiłek chorobowy wypłacany przez płatnika: wymiar i kwota.
+"""Zasiłek chorobowy (313) i wypadkowy (314) wypłacany przez płatnika: wymiar i kwota.
 
 Czyste funkcje na `Decimal`, bez `sqlite3`. Wszystkie odmowy wyrażone są
 wyjątkiem `NieprawidloweDaneError`, który wydaje ten moduł; usługa i ekrany mają
@@ -25,10 +25,15 @@ jednolity tekst Dz.U. 2026 poz. 854):
   do ubezpieczenia chorobowego powyżej 20 ubezpieczonych, według stanu na
   30 listopada poprzedniego roku; przy mniejszej liczbie wypłaca ZUS.
 
-Nieobsługiwane w tym module, więc odmowa z nazwanym powodem: zasiłek 100 %,
-zasiłek opiekuńczy i macierzyński, podstawa z art. 37 i 38 ust. 2-3
-(niepełne miesiące, miesiące bez wynagrodzenia) oraz podstawa z art. 36 ust. 2
-(niezdolność przed pełnymi 12 miesiącami).
+Zasiłek wypadkowy (314) ma 100 % podstawy według ustawy z dnia 30 października 2002 r.
+o ubezpieczeniu społecznym z tytułu wypadków przy pracy i chorób zawodowych (t.j. Dz.U. 2025
+poz. 1644, art. 9 ust. 1 i 3 pkt 1, s. 10; art. 58 w zakresie dni: ustawa zasiłkowa).
+
+Nieobsługiwane w tym module, więc odmowa z nazwanym powodem: zasiłek opiekuńczy (312)
+i macierzyński (311), bo ich okres zależy od danych, których program nie zna (art. 29 ust. 3-6
+i art. 33 ust. 1 ustawy zasiłkowej), podstawa z art. 37 i 38 ust. 2-3 (niepełne miesiące,
+miesiące bez wynagrodzenia) oraz podstawa z art. 36 ust. 2 (niezdolność przed pełnymi
+12 miesiącami).
 """
 
 from __future__ import annotations
@@ -51,11 +56,14 @@ STOPA_ZASILKU_PODSTAWOWA = Decimal("0.80")
 ODLICZENIE_NA_ZASILEK = Decimal("0.1371")
 #: art. 61 ust. 1 pkt 1: płatnik wypłaca zasiłki, gdy zgłasza powyżej 20 ubezpieczonych.
 PROG_LICZBY_UBEZPIECZONYCH = 20
-#: Wynagrodzenie płatnika za zasiłek z ubezpieczenia chorobowego (DRA, blok V, pole V.02).
-#: Źródło: poradnik ZUS „DRA deklaracja rozliczeniowa. Jak wypełnić i skorygować” (wydanie
-#: z 2022 r., przykład do bloku V: 447,20 zł × 0,1 % = 0,45 zł). Stawki nie ma w tekście
-#: ustaw w repozytorium; do potwierdzenia w aktualnym poradniku przed produkcją.
-WYNAGRODZENIE_PLATNIKA_OD_ZASILKU = Decimal("0.001")
+#: Stopa zasiłku wypadkowego (314): 100 % podstawy (art. 9 ust. 1 ustawy wypadkowej, t.j.
+#: Dz.U. 2025 poz. 1644, s. 10). Podstawa jak przy chorobowym (art. 9 ust. 3 pkt 1 tej ustawy).
+STOPA_ZASILKU_WYPADKOWEGO = Decimal("1.00")
+#: Wynagrodzenie płatnika (DRA V.02) od zasiłku chorobowego: NIE MA w programie stawki.
+#: Art. 3 ust. 2 u.s.u.s. (Dz.U. 2026 poz. 1474, s. 4) daje płatnikowi prawo do wynagrodzenia
+#: jako procent kwoty świadczeń, a stopę i tryb rozliczenia ustala rozporządzenie ministra.
+#: Takiego rozporządzenia program nie znalazł w ELI (zapytania 10.12.2026), a poradnik ZUS
+#: podaje 0,1 % tylko jako przykład (447,20 zł × 0,1 %). Brak źródła = odmowa, nie stała.
 
 
 def _grosz(kwota: Decimal) -> Decimal:
@@ -122,25 +130,38 @@ def liczba_dni_zasilkowych(okres_od: date, okres_do: date) -> int:
     return min((okres_do - okres_od).days + 1, DNI_W_MIESIACU_ZASILKOWYM)
 
 
-def kwota_zasilku_chorobowego(podstawa: Decimal, dni: int) -> Decimal:
-    """Zasiłek za `dni` dni niezdolności, stopa 80 % (art. 11 ust. 1, art. 36 ust. 3).
+def kwota_zasilku(podstawa: Decimal, dni: int, stopa: Decimal) -> Decimal:
+    """Zasiłek za `dni` dni niezdolności przy stopie `stopa` (80 % chorobowy, art. 11 ust. 1;
+    100 % wypadkowy, art. 9 ust. 1 ustawy wypadkowej).
 
-    Kwota = podstawa / 30 × dni × 80 %. Pełny miesiąc 30-dniowy daje więc 80 %
-    podstawy (art. 11 ust. 5). Zaokrąglenie do grosza dotyczy wyniku końcowego,
-    nie dziennej stawki, żeby suma dni nie gubiła groszy.
+    Kwota = podstawa / 30 × dni × stopa. Pełny miesiąc 30-dniowy daje więc `stopa` podstawy
+    (art. 11 ust. 5). Zaokrąglenie do grosza dotyczy wyniku końcowego, nie dziennej stawki,
+    żeby suma dni nie gubiła groszy.
     """
     if podstawa <= 0:
         raise NieprawidloweDaneError("Podstawa wymiaru musi być dodatnia.")
     if not 1 <= dni <= DNI_W_MIESIACU_ZASILKOWYM:
         raise NieprawidloweDaneError(f"Liczba dni zasiłkowych w miesiącu musi być w przedziale 1-30, jest {dni}.")
-    return _grosz(podstawa * dni * STOPA_ZASILKU_PODSTAWOWA / DNI_W_MIESIACU_ZASILKOWYM)
+    return _grosz(podstawa * dni * stopa / DNI_W_MIESIACU_ZASILKOWYM)
 
 
 def wynagrodzenie_platnika_od_zasilkow(kwota_zasilkow: Decimal) -> Decimal:
-    """DRA V.02: wynagrodzenie płatnika od kwoty zasiłków z ubezpieczenia chorobowego (V.01)."""
+    """DRA V.02: wynagrodzenie płatnika od kwoty zasiłków CHOROBOWYCH (V.01). Bez zasiłków V.02 wynosi 0.
+
+    Z zasiłkiem chorobowym płatnika stawki nie ma: odmowa (art. 3 ust. 2 u.s.u.s., Dz.U. 2026
+    poz. 1474, s. 4). Wynagrodzenia nie wolno zgadnąć ani wziąć z przykładu poradnika.
+    """
     if kwota_zasilkow < 0:
         raise NieprawidloweDaneError("Kwota zasiłków nie może być ujemna.", kod="place.zasilek")
-    return _grosz(kwota_zasilkow * WYNAGRODZENIE_PLATNIKA_OD_ZASILKU)
+    if kwota_zasilkow == 0:
+        return Decimal("0.00")
+    raise NieprawidloweDaneError(
+        "Płatnik wypłacił zasiłek chorobowy, a wynagrodzenie płatnika (DRA, pole V.02) nie ma "
+        "stawki w programie. Art. 3 ust. 2 u.s.u.s. (Dz.U. 2026 poz. 1474, s. 4) daje płatnikowi "
+        "wynagrodzenie jako procent świadczeń i odsyła stopę do rozporządzenia ministra; program "
+        "takiego rozporządzenia nie znalazł w ELI, więc DRA nie powstaje. Program nie zgaduje stopy.",
+        kod="place.zasilek",
+    )
 
 
 def platnik_wyplaca_zasilki(liczba_ubezpieczonych: int) -> bool:

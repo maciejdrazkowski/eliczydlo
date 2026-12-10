@@ -173,6 +173,8 @@ class DaneDraRca:
     zasilki_chorobowe: Decimal
     #: DRA V.02: wynagrodzenie płatnika od tych zasiłków (`place.zasilki`); 0 bez zasiłków.
     wynagrodzenie_od_zasilkow: Decimal
+    #: DRA V.03: zasiłki wypadkowe (314) wypłacone przez płatnika; 0 bez zasiłków wypadkowych.
+    zasilki_wypadkowe: Decimal = Decimal("0")
     #: Nieobecności z zatwierdzonych list za okres; pusta krotka = brak ZUSRSA w pliku.
     nieobecnosci: tuple[NieobecnoscRsa, ...] = ()
 
@@ -224,9 +226,9 @@ def _kontrola_sum(root: etree._Element) -> None:
 
 
 def suma_v05(dane: DaneDraRca) -> Decimal:
-    """DRA V.05: łączna kwota do potrącenia z należnych składek, czyli V.01 + V.02 (V.03 i V.04
-    są zerowe). Poradnik ZUS DRA, blok V: „Łączna kwota do potrącenia (p. 01 + p. 02 + p. 03 + p. 04)”."""
-    return dane.zasilki_chorobowe + dane.wynagrodzenie_od_zasilkow
+    """DRA V.05: łączna kwota do potrącenia z należnych składek, czyli V.01 + V.02 + V.03 (V.04 jest zerowe).
+    Poradnik ZUS DRA, blok V: „Łączna kwota do potrącenia (p. 01 + p. 02 + p. 03 + p. 04)”."""
+    return dane.zasilki_chorobowe + dane.wynagrodzenie_od_zasilkow + dane.zasilki_wypadkowe
 
 
 def kwota_do_zaplaty(dane: DaneDraRca) -> Decimal:
@@ -353,11 +355,11 @@ def buduj_xml(dane: DaneDraRca, *, katalog_xsd: Path) -> bytes:
         el(blok_iv, f"p{nr}", _kwota(f"IV.{nr:02d}", wartosci_iv.get(f"p{nr}", _ZERO)))
 
     # V: zasiłki wypłacone przez płatnika (V.01), wynagrodzenie płatnika od nich (V.02) i suma
-    # do potrącenia (V.05). V.03 (wypadkowe) i V.04 (FUS) są zerowe: program ich nie wypłaca.
+    # wypadkowe (V.03) i suma do potrącenia (V.05). V.04 (FUS) jest zerowe: program go nie wypłaca.
     blok_v = el(dra, "V")
     el(blok_v, "p1", _kwota("V.01", dane.zasilki_chorobowe))
     el(blok_v, "p2", _kwota("V.02", dane.wynagrodzenie_od_zasilkow))
-    el(blok_v, "p3", _kwota("V.03", _ZERO))
+    el(blok_v, "p3", _kwota("V.03", dane.zasilki_wypadkowe))
     el(blok_v, "p4", _kwota("V.04", _ZERO))
     el(blok_v, "p5", _kwota("V.05", suma_v05(dane)))
 
