@@ -36,7 +36,7 @@ from eliczydlo.podatki import wplaty as podatki_wplaty
 from eliczydlo.uslugi import place as uslugi_place
 from eliczydlo.uslugi import przelew_qr as uslugi_przelew_qr
 from eliczydlo.uslugi import rozliczenie as uslugi_rozliczenie
-from tests.conftest import NIP_TESTOWY, oznacz_podmiot, zasiej_zbieg_tytulow
+from tests.conftest import NIP_TESTOWY, oznacz_podmiot
 
 DZIS = date(2026, 12, 10)
 PESEL_WLASCICIEL = "75031500005"  # 1975-03-15, jak w test_zus_kedu_platnika.py
@@ -71,7 +71,6 @@ def jdg(tmp_path: Path):
     cfg = _config(tmp_path)
     conn = db.polacz(tmp_path / "dane" / "k.db")
     db.migruj(conn)
-    zasiej_zbieg_tytulow(conn)
     oznacz_podmiot(conn)
     yield cfg, conn
     conn.close()

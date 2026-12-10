@@ -390,8 +390,9 @@ def test_bez_profilu_config_czynny_metoda_nieznana_w_uwagach(tmp_path, conn):
 
 
 def test_brak_stawek_dla_roku_odmowa_w_uwagach(tmp_path, conn):
-    """Rok bez zakodowanych stawek: silnik kwot odmawia i odmowa przechodzi
-    w uwagi — żadna pozycja nie dostaje kwoty z powietrza."""
+    """Rok bez zakodowanych stawek: silnik kwot odmawia przy PIT-36L i składce
+    zdrowotnej. Każda z tych pozycji ma własny powód przy pozycji bez kwoty,
+    a miesiąc nie znika w całości; żadna pozycja nie dostaje kwoty z powietrza."""
     dane_surowe = {
         "baza": {"migracja_przy_starcie": True},
         "harmonogram": {"system": "schtasks"},
@@ -404,8 +405,11 @@ def test_brak_stawek_dla_roku_odmowa_w_uwagach(tmp_path, conn):
 
     dane = uslugi_prognoza.prognoza_gotowki(cfg, conn, dzisiaj=date(2028, 1, 5))
 
-    assert any("Wpłaty za 2028-01" in u for u in dane.uwagi)
-    assert any("stawek" in u for u in dane.uwagi)
+    assert not any("Wpłaty za 2028-01" in u for u in dane.uwagi)
+    bez_kwoty_2028 = [p.opis for p in dane.bez_kwoty if "2028-01" in p.opis]
+    assert any("PIT-36L" in o and "stawek" in o for o in bez_kwoty_2028)
+    assert any("Składka zdrowotna" in o and "stawek" in o for o in bez_kwoty_2028)
+    assert not any(w.nazwa.startswith("PIT-36L") for w in dane.wplaty)
 
 
 # --- należności ---------------------------------------------------------------
