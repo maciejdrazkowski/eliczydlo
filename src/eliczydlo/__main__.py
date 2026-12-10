@@ -14857,7 +14857,8 @@ def _uruchom(argv: list[str] | None = None) -> int:
         if args.place_polecenie == "wplata":
             return _polecenie_place_wplata(args)
         if args.place_polecenie == "zasilek-zus":
-            return _polecenie_place_zasilek_zus(args)
+            if args.place_zasilek_polecenie == "dodaj":
+                return _polecenie_place_zasilek_zus(args)
         if args.place_polecenie == "nkup":
             return _polecenie_place_nkup(args)
         if args.place_polecenie == "lista":
