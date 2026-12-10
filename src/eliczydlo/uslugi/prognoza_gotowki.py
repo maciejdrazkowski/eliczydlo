@@ -463,9 +463,12 @@ def _wplaty_miesiaca(
     bez filtra okien i z pozycjami opłaconymi, bo kwota należna jest
     źródłem szacunku niezależnie od tego, czy ją już wpłacono.
 
-    Odmowa silnika kwot (`bledy.PodatkiError`) zdejmuje kwoty pozycji
-    tego miesiąca i przechodzi w `powod` — jak na ekranach: żadna inna
-    odmowa domeny nie jest łapana, więc błąd programu leci w górę."""
+    Odmowa całego wyliczenia `platnosci_miesiaca` (`bledy.PodatkiError`) zwraca
+    pusty wynik i `powod`: pozycje tego miesiąca nie idą ani do wpłat, ani do
+    „bez kwoty”, a powód trafia do `powody` wołającego. Pozycja z kwotą nieznaną
+    (odmowa PIT, składki albo DRA, VAT bez profilu) to nie odmowa miesiąca: idzie dalej,
+    z terminem albo bez terminu do „bez kwoty”, z własnym powodem. Inne wyjątki nie są
+    łapane, więc błąd programu leci w górę."""
     try:
         platnosci = uslugi_rozliczenie.platnosci_miesiaca(
             cfg, conn, okres, dzisiaj=na_dzien

@@ -291,11 +291,11 @@ def generuj(
         )
     pozycja = _pozycja(cfg, conn, okres, rodzaj, dzisiaj=dzisiaj)
     if pozycja.kwota is None or pozycja.zaplacono is None:
+        # Powód z pozycji, nie zgadywany: każda odmowa (PIT, składka, DRA, CIT, VAT bez
+        # profilu) niesie własny tekst, a komunikat ma mówić to, co faktycznie zawiodło.
         raise PodatkiError(
-            f"Kwoty zobowiązania „{pozycja.nazwa}” za {okres} nie da się "
-            "policzyć (brak stawek na ten rok albo profil podatkowy nie rozstrzyga "
-            "metody JPK — uzupełnij kartotekę „Profile podatkowe”) — kod QR bez "
-            "kwoty nie powstanie.",
+            f"Kwoty zobowiązania za {okres} nie da się policzyć. "
+            f"{pozycja.powod_braku_kwoty} Kod QR bez kwoty nie powstanie.",
             kod="przelew_qr.kwota_nieznana",
         )
     do_zaplaty = max(pozycja.kwota - pozycja.zaplacono, Decimal("0"))
