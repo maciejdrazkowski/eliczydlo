@@ -18,6 +18,18 @@ CREATE TABLE IF NOT EXISTS wynagrodzenie_platnika_dra (
     dekret_id INTEGER REFERENCES dekret (id),
     przyczyna_braku TEXT,
     utworzono_ts TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+    entity_id TEXT NOT NULL DEFAULT '',
     CHECK (kpir_wpis_id IS NULL OR dekret_id IS NULL),
     CHECK (kpir_wpis_id IS NOT NULL OR dekret_id IS NOT NULL OR przyczyna_braku IS NOT NULL)
 );
+
+-- Ten sam wzorzec co każda tabela biznesowa (migracja 0016): znacznik podmiotu wypełnia
+-- wyzwalacz, a nie DEFAULT, bo jego wartość jest inna w każdej instalacji.
+CREATE TRIGGER trg_wynagrodzenie_platnika_dra_entity_id
+AFTER INSERT ON wynagrodzenie_platnika_dra
+WHEN NEW.entity_id = '' AND EXISTS (SELECT 1 FROM podmiot)
+BEGIN
+    UPDATE wynagrodzenie_platnika_dra
+       SET entity_id = (SELECT entity_id FROM podmiot)
+     WHERE rowid = NEW.rowid;
+END;
