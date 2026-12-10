@@ -41,6 +41,7 @@ from lxml import etree
 from eliczydlo.bledy import KonfiguracjaError, NieprawidloweDaneError
 from eliczydlo.core import db
 from eliczydlo.core.config import Konfiguracja
+from eliczydlo.klienci import polecenia
 from eliczydlo.podatki import ubezpieczenie as podatki_ubezpieczenie
 from eliczydlo.uslugi import place as uslugi_place
 from eliczydlo.uslugi import zus as uslugi_zus
@@ -857,3 +858,95 @@ def test_art_61_ust_2_zdanie_drugie_dwadziescia_osob_zus_wyplaca(tmp_path, conn,
     zapis = _dziennik_zasilku(conn)
     assert zapis["zgloszonych_do_chorobowego"] == 20
     assert zapis["podstawa_liczby"] == "pierwszy miesiąc zgłoszenia 2025-12"
+
+
+# --- punkt 3: płatnik, którego jedyna osoba jest cały miesiąc na zasiłku, bez listy płac ----------
+
+
+def _jan_caly_listopad_na_zasilku(cfg, conn, kontekst) -> int:
+    """Jedyny pracownik płatnika (umowa o pracę od 1.01.2026, kod 01 10 00) cały listopad 2026 na
+    zasiłku ZUS, bez żadnej listy płac. Zwraca id zasiłku w ZUSRSA."""
+    _stopa(cfg, conn, kontekst)
+    jan = _osoba(cfg, conn, kontekst, 1, imie="Jan", nazwisko="Zasilkowy", obowiazuje_od_tekst="2026-01-01")
+    return uslugi_place.dodaj_nieobecnosc_zus_rsa(
+        cfg,
+        conn,
+        kontekst=kontekst,
+        **_zasilek(jan, okres_od_tekst="2026-11-01", okres_do_tekst="2026-11-30"),
+    )
+
+
+def test_wszyscy_na_zasilku_dra_bez_listy_przechodzi_z_zerowymi_sumami(tmp_path, conn, kontekst):
+    # Ręcznie: zasiłek płaci ZUS, więc płatnik nie odprowadza składek od tej osoby. IV.37, VI.07,
+    # VII.03 i IX.02 są zerami. Jan jest w RCA z zerowym blokiem III, a zasiłek w ZUSRSA z kodem 313.
+    cfg = _cfg(tmp_path)
+    _jan_caly_listopad_na_zasilku(cfg, conn, kontekst)
+
+    wynik = uslugi_zus.dra_rca_kedu_platnika(cfg, conn, "2026-12", dzis=DZIS)
+
+    assert wynik.sciezka.exists()  # przeszedł schemat KEDU, inaczej `buduj_xml` odmówiłby
+    assert wynik.liczba_osob == 1
+    assert wynik.skladki_spoleczne == Decimal("0")
+    assert wynik.zdrowotna == Decimal("0")
+    assert wynik.fp_fs_fgsp == Decimal("0")
+    assert wynik.do_zaplaty == Decimal("0")
+    xml = etree.fromstring(wynik.xml)
+    assert Decimal(_pole(xml, "/k:KEDU/k:ZUSDRA/k:IV/k:p37")) == 0
+    assert len(xml.xpath("/k:KEDU/k:ZUSRCA/k:III", namespaces=NS)) == 1
+    bloki_rsa = xml.xpath("/k:KEDU/k:ZUSRSA/k:III", namespaces=NS)
+    assert len(bloki_rsa) == 1
+    assert _pole(bloki_rsa[0], "k:B/k:p2") == "313"
+    assert _pole(bloki_rsa[0], "k:B/k:p3") == "2026-11-01"
+    assert _pole(bloki_rsa[0], "k:B/k:p4") == "2026-11-30"
+
+
+def test_wszyscy_na_zasilku_z_luka_w_miesiacu_odmawia_bez_pliku(tmp_path, conn, kontekst):
+    # Zasiłek tylko 1–15 listopada: 16–30 Jan pracuje bez listy, więc nie ma czego zgłosić bez wynagrodzenia.
+    cfg = _cfg(tmp_path)
+    _stopa(cfg, conn, kontekst)
+    jan = _osoba(cfg, conn, kontekst, 1, imie="Jan", nazwisko="Zasilkowy", obowiazuje_od_tekst="2026-01-01")
+    uslugi_place.dodaj_nieobecnosc_zus_rsa(
+        cfg, conn, kontekst=kontekst,
+        **_zasilek(jan, okres_od_tekst="2026-11-01", okres_do_tekst="2026-11-15"),
+    )
+
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        uslugi_zus.dra_rca_kedu_platnika(cfg, conn, "2026-12", dzis=DZIS)
+    assert blad.value.kod == "zus.dra_rca_brak_listy"
+    assert not uslugi_zus.sciezka_pliku_platnika(cfg, "2026-12").exists()
+
+
+# --- punkt 2: usuwanie zasiłku ZUS przed złożeniem DRA ------------------------------------
+
+
+def test_usuniecie_zasilku_przed_zlozeniem_dra_oznacza_plik_nieaktualny(tmp_path, conn, kontekst):
+    cfg = _cfg(tmp_path)
+    zasilek_id = _jan_caly_listopad_na_zasilku(cfg, conn, kontekst)
+    wynik = uslugi_zus.dra_rca_kedu_platnika(cfg, conn, "2026-12", dzis=DZIS)
+
+    uslugi_place.usun_nieobecnosc_zus_rsa(cfg, conn, kontekst=kontekst, nieobecnosc_id=zasilek_id)
+
+    assert _liczba_zasilkow(conn) == 0
+    assert not wynik.sciezka.exists()
+    assert wynik.sciezka.with_name(wynik.sciezka.name + ".nieaktualny").exists()
+
+
+def test_usuniecie_zasilku_po_zlozeniu_dra_odmawia_bez_zmiany(tmp_path, conn, kontekst):
+    cfg = _cfg(tmp_path)
+    zasilek_id = _jan_caly_listopad_na_zasilku(cfg, conn, kontekst)
+    wynik = uslugi_zus.dra_rca_kedu_platnika(cfg, conn, "2026-12", dzis=DZIS)
+    polecenia.odnotuj_zlozenie_dra_rca_kedu(
+        cfg,
+        conn,
+        "2026-12",
+        kontekst=kontekst,
+        zlozono="2027-01-15",
+        identyfikator=None,
+        oczekiwany_sha256=wynik.sha256,
+    )
+
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        uslugi_place.usun_nieobecnosc_zus_rsa(cfg, conn, kontekst=kontekst, nieobecnosc_id=zasilek_id)
+    assert blad.value.kod == "place.zasilek"
+    assert _liczba_zasilkow(conn) == 1
+    assert wynik.sciezka.exists()

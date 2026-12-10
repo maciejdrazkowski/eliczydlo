@@ -213,3 +213,35 @@ def test_zasilek_zus_w_oknie_zapisuje_wiersz_jak_w_usludze(qtbot, tmp_path, pomo
     finally:
         conn.close()
     assert [tuple(w) for w in wiersze] == [("313", "2026-11", "2026-11-02", "2026-11-04")]
+
+
+def test_usuniecie_zasilku_w_oknie_z_listy_nieobecnosci_dra(qtbot, tmp_path, pomost_zadan, zamknij_watek):
+    # Zasiłek dopisany w oknie wchodzi do listy nieobecności DRA za grudzień (miesiąc wypłaty). Usunięcie
+    # zaznaczonego wiersza idzie tą samą usługą co `place zasilek-zus usun`: wiersz w ZUSRSA znika.
+    _cfg_, watek, ekran, sciezka_bazy = _ekran(qtbot, tmp_path, pomost_zadan)
+    zamknij_watek.append(watek)
+    panel = ekran.panel_dra_rca
+    qtbot.waitUntil(lambda: panel._zasilek_umowa.count() > 1, timeout=10000)
+    panel._zasilek_umowa.setCurrentIndex(1)
+    panel._zasilek_miesiac.setText("2026-11")
+    panel._zasilek_od.setText("2026-11-02")
+    panel._zasilek_do.setText("2026-11-04")
+    panel._przycisk_zasilku.click()
+    qtbot.waitUntil(lambda: panel._wynik_zasilku.text() != "", timeout=10000)
+
+    panel._pole_okres.setText("2026-12")
+    panel._przycisk_wymogu.click()
+    qtbot.waitUntil(lambda: panel._tabela_nieobecnosci.rowCount() == 1, timeout=10000)
+    panel._tabela_nieobecnosci.selectRow(0)
+    assert panel._przycisk_usun_nieobecnosc.isEnabled()
+
+    panel._przycisk_usun_nieobecnosc.click()
+    qtbot.waitUntil(lambda: panel._wynik_nieobecnosci.text() != "", timeout=10000)
+
+    assert panel._wynik_nieobecnosci.text().startswith("Usunięto nieobecność: ")
+    conn = db.polacz(sciezka_bazy)
+    try:
+        liczba = conn.execute("SELECT COUNT(*) FROM nieobecnosc_zus_rsa").fetchone()[0]
+    finally:
+        conn.close()
+    assert liczba == 0

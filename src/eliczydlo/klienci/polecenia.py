@@ -3730,9 +3730,11 @@ def utworz_liste_plac(
     miesiac_tekst: str,
     data_wyplaty_tekst: str,
     numer_tekst: str = "",
+    nieobecnosci: str = "brak",
 ) -> int:
     """„Nowa lista płac” (robocza, z datą wypłaty): odmowy miesiąca i daty
-    wychodzą jako wyjątki usługi, wiersz powstaje tylko z dziennikiem."""
+    wychodzą jako wyjątki usługi, wiersz powstaje tylko z dziennikiem. `nieobecnosci`
+    to oświadczenie „brak” albo „wystepuja” (wtedy nieobecności z 331 wpisuje się przed pozycjami)."""
     return uslugi_place.utworz_liste_plac(
         cfg,
         conn,
@@ -3740,6 +3742,55 @@ def utworz_liste_plac(
         miesiac_tekst=miesiac_tekst,
         data_wyplaty_tekst=data_wyplaty_tekst,
         numer_tekst=numer_tekst,
+        nieobecnosci=nieobecnosci,
+    )
+
+
+#: Rodzaj nieobecności listy, który okno i strona podają z tej stałej (wynagrodzenie za czas choroby, kod 331).
+RODZAJ_NIEOBECNOSCI_CHOROBA = "choroba"
+
+
+def dodaj_nieobecnosc_listy_plac(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    lista_id: int,
+    umowa_id: int,
+    rodzaj: str,
+    okres_od_tekst: str,
+    okres_do_tekst: str,
+    liczba_dni_tekst: str,
+    kwota_tekst: str,
+) -> int:
+    """Nieobecność (chorobowe, 331) na roboczej liście „wystepuja”, przed pozycją tej umowy: ta sama
+    funkcja co CLI `place lista nieobecnosc`. Okno i strona przekazują napisy z formularza bez przeróbki.
+    Odmowa wychodzi wyjątkiem bez wiersza."""
+    return uslugi_place.dodaj_nieobecnosc_listy_plac(
+        cfg,
+        conn,
+        kontekst=kontekst,
+        lista_id=lista_id,
+        umowa_id=umowa_id,
+        rodzaj=rodzaj,
+        okres_od_tekst=okres_od_tekst,
+        okres_do_tekst=okres_do_tekst,
+        liczba_dni_tekst=liczba_dni_tekst,
+        kwota_tekst=kwota_tekst,
+    )
+
+
+def usun_nieobecnosc_listy_plac(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    nieobecnosc_id: int,
+) -> None:
+    """Usuwa nieobecność listy, dopóki lista jest robocza: ta sama funkcja co CLI
+    `place lista nieobecnosc-usun`. Zatwierdzona lista i pozycja tej umowy to odmowa bez zmiany."""
+    uslugi_place.usun_nieobecnosc_listy_plac(
+        cfg, conn, kontekst=kontekst, nieobecnosc_id=nieobecnosc_id
     )
 
 
@@ -6015,6 +6066,28 @@ def dodaj_nieobecnosc_zus_rsa(
         okres_od_tekst=okres_od_tekst,
         okres_do_tekst=okres_do_tekst,
     )
+
+
+def usun_nieobecnosc_zus_rsa(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    nieobecnosc_id: int,
+) -> None:
+    """Usuwa zasiłek ZUS z ZUSRSA: ta sama funkcja co CLI `place zasilek-zus usun`. Odmowa, gdy DRA
+    za miesiąc, który zasiłek niesie, jest już złożona."""
+    uslugi_place.usun_nieobecnosc_zus_rsa(
+        cfg, conn, kontekst=kontekst, nieobecnosc_id=nieobecnosc_id
+    )
+
+
+def nieobecnosci_miesiaca_dra(
+    cfg: Konfiguracja, conn: sqlite3.Connection, okres: str, *, kontekst: Kontekst
+) -> tuple[uslugi_place.WpisNieobecnosci, ...]:
+    """Odczyt listy nieobecności, które DRA płatnika za `okres` niesie (331 i zasiłki ZUS), z
+    powodem odmowy usunięcia. Ten sam wpis widzi okno i strona; CLI `place nieobecnosci`."""
+    return uslugi_place.nieobecnosci_miesiaca_dra(conn, okres)
 
 
 def miesiac_naleznosci_dla_dra(okres: str) -> str:

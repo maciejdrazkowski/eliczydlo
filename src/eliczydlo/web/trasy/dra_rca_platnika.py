@@ -20,6 +20,7 @@ from fastapi.responses import Response
 
 from eliczydlo.klienci import polecenia
 from eliczydlo.web import operacje
+from eliczydlo.web.akcje import uruchom
 from eliczydlo.web.ekrany import Ekran, KontekstEkranu, otworz, strona_ekranu
 from eliczydlo.web.formaty import ODMOWY_DOMENOWE, SKROT_SHA256, odmowa_xml
 from eliczydlo.web.okres_miesiaca import (
@@ -48,7 +49,32 @@ def stan_panelu(kon: KontekstEkranu, miesiac: str) -> dict[str, Any]:
         )
     )
     umowy = polecenia.lista_umow_placowych(kon.cfg, kon.conn, kontekst=kon.kontekst("DRA i RCA płatnika: umowy"))
+    wpisy, odmowa_wpisow = odczyt_lub_odmowa(
+        lambda: polecenia.nieobecnosci_miesiaca_dra(
+            kon.cfg, kon.conn, miesiac, kontekst=kon.kontekst("DRA i RCA płatnika: nieobecności")
+        )
+    )
     return {
+        "nieobecnosci": [
+            {
+                "zrodlo": wpis.zrodlo,
+                "id": wpis.id,
+                "osoba": wpis.osoba,
+                "kod": wpis.kod,
+                "okres": f"{wpis.okres_od.isoformat()} – {wpis.okres_do.isoformat()}",
+                "opis": wpis.opis,
+                "usuwalny": wpis.usuwalny,
+                "powod": wpis.powod,
+                "akcja": (
+                    "/dra-rca-platnika/nieobecnosc-listy/usun"
+                    if wpis.zrodlo == "lista"
+                    else "/dra-rca-platnika/nieobecnosc-zus/usun"
+                ),
+                "token": operacje.nowy_token(),
+            }
+            for wpis in wpisy or ()
+        ],
+        "odmowa_nieobecnosci": odmowa_wpisow,
         "zdanie": wymog.zdanie if wymog is not None else "",
         "wymagana": wymog.wymagana if wymog is not None else False,
         "odmowa": odmowa,
@@ -263,6 +289,77 @@ def zasilek_zus_platnika(
 
         wynik, stan = operacje.jednorazowo(kon.ust, "dra_rca_zasilek", token_operacji, wykonaj)
     return odpowiedz_wyniku(request, "Zasiłek ZUS płatnika", wynik, stan)
+
+
+def _id_wpisu(tekst: str) -> int:
+    """Numer wpisu z formularza; pusty albo zły napis to 400, nie zgadywanie."""
+    if not tekst.strip().isdigit():
+        raise HTTPException(status_code=400, detail="Wskaż wpis z listy nieobecności.")
+    return int(tekst)
+
+
+@router.post(f"{EKRAN.sciezka}/nieobecnosc-listy/usun")
+def usun_nieobecnosc_listy(
+    request: Request,
+    token_operacji: str = Form(""),
+    okres: str = Form(""),
+    nieobecnosc_id: str = Form(""),
+) -> Response:
+    """Usunięcie nieobecności listy (331) przed zatwierdzeniem listy: ta sama funkcja co CLI
+    `place lista nieobecnosc-usun`. Odmowa usługi wraca jako komunikat, wpis zostaje."""
+    okres_napis = okres_formularza(okres)
+    id_wpisu = _id_wpisu(nieobecnosc_id)
+
+    def wykonaj(kon: KontekstEkranu) -> str:
+        polecenia.usun_nieobecnosc_listy_plac(
+            kon.cfg,
+            kon.conn,
+            kontekst=kon.kontekst(f"strona: usunięcie nieobecności listy nr {id_wpisu}"),
+            nieobecnosc_id=id_wpisu,
+        )
+        return f"Usunięto nieobecność nr {id_wpisu} z listy płac."
+
+    return uruchom(
+        request,
+        EKRAN,
+        operacja="dra_rca_usun_nieobecnosc_listy",
+        tytul="Usunięcie nieobecności z listy płac",
+        token=token_operacji,
+        wykonaj=wykonaj,
+        odswiez=f"{EKRAN.sciezka}?okres={okres_napis}",
+    )
+
+
+@router.post(f"{EKRAN.sciezka}/nieobecnosc-zus/usun")
+def usun_nieobecnosc_zus(
+    request: Request,
+    token_operacji: str = Form(""),
+    okres: str = Form(""),
+    nieobecnosc_id: str = Form(""),
+) -> Response:
+    """Usunięcie zasiłku ZUS z ZUSRSA przed złożeniem DRA za jego miesiąc: ta sama funkcja co CLI
+    `place zasilek-zus usun`. Złożona DRA odmawia z powodem, wpis zostaje."""
+    okres_napis = okres_formularza(okres)
+    id_wpisu = _id_wpisu(nieobecnosc_id)
+
+    def wykonaj(kon: KontekstEkranu) -> str:
+        polecenia.usun_nieobecnosc_zus_rsa(
+            kon.cfg,
+            kon.conn,
+            kontekst=kon.kontekst(f"strona: usunięcie zasiłku ZUS nr {id_wpisu}"),
+            nieobecnosc_id=id_wpisu,
+        )
+        return f"Usunięto zasiłek ZUS nr {id_wpisu} z ZUSRSA."
+
+    return uruchom(
+        request,
+        EKRAN,
+        operacja="dra_rca_usun_nieobecnosc_zus",
+        tytul="Usunięcie zasiłku ZUS",
+        token=token_operacji,
+        wykonaj=wykonaj,
+        odswiez=f"{EKRAN.sciezka}?okres={okres_napis}",
+    )
 
 
 @router.post(f"{EKRAN.sciezka}/nkup")

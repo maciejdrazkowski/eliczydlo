@@ -664,6 +664,51 @@ def test_nieobecnosc_odmowa_na_liscie_z_brak(tmp_path, conn, kontekst):
     assert _liczba_nieobecnosci(conn) == 0
 
 
+def test_usuniecie_nieobecnosci_z_roboczej_listy_przed_pozycja(tmp_path, conn, kontekst):
+    cfg = _cfg(tmp_path)
+    umowa_id = _umowa(cfg, conn, kontekst)
+    lista_id = _lista_z_nieobecnosciami(cfg, conn, kontekst)
+    nieobecnosc_id = _chorobowe(cfg, conn, kontekst, lista_id, umowa_id)
+
+    uslugi_place.usun_nieobecnosc_listy_plac(cfg, conn, kontekst=kontekst, nieobecnosc_id=nieobecnosc_id)
+
+    assert _liczba_nieobecnosci(conn) == 0
+    assert conn.execute(
+        "SELECT COUNT(*) FROM dziennik_zdarzen WHERE operacja = 'nieobecnosc_listy_plac_usunieta'"
+    ).fetchone()[0] == 1
+
+
+def test_usuniecie_nieobecnosci_po_pozycji_tej_umowy_odmawia(tmp_path, conn, kontekst):
+    # Pozycja policzona z tą nieobecnością: usunięcie rozjechałoby kwoty, więc odmowa bez zmiany.
+    cfg = _cfg(tmp_path)
+    umowa_id = _umowa(cfg, conn, kontekst)
+    _stopa(cfg, conn, kontekst)
+    lista_id = _lista_z_nieobecnosciami(cfg, conn, kontekst)
+    nieobecnosc_id = _chorobowe(cfg, conn, kontekst, lista_id, umowa_id)
+    uslugi_place.dodaj_pozycje_listy_plac(
+        cfg, conn, kontekst=kontekst, lista_id=lista_id, umowa_id=umowa_id, brutto_tekst="6000,00",
+    )
+
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        uslugi_place.usun_nieobecnosc_listy_plac(cfg, conn, kontekst=kontekst, nieobecnosc_id=nieobecnosc_id)
+    assert blad.value.kod == "place.lista"
+    assert _liczba_nieobecnosci(conn) == 1
+
+
+def test_odczyt_nieobecnosci_dra_za_miesiac_wyplaty_z_listy(tmp_path, conn, kontekst):
+    # Lista z wypłatą 10.12.2026 niesie 331 na DRA za grudzień. Za listopad (inny miesiąc wypłaty) nic nie ma.
+    cfg = _cfg(tmp_path)
+    umowa_id = _umowa(cfg, conn, kontekst)
+    lista_id = _lista_z_nieobecnosciami(cfg, conn, kontekst)
+    nieobecnosc_id = _chorobowe(cfg, conn, kontekst, lista_id, umowa_id)
+
+    wpisy = uslugi_place.nieobecnosci_miesiaca_dra(conn, "2026-12")
+    assert [(w.zrodlo, w.id, w.kod, w.usuwalny, w.powod) for w in wpisy] == [
+        ("lista", nieobecnosc_id, "331", True, "")
+    ]
+    assert uslugi_place.nieobecnosci_miesiaca_dra(conn, "2026-11") == ()
+
+
 def test_nieobecnosc_tylko_dla_umowy_o_prace(tmp_path, conn, kontekst):
     cfg = _cfg(tmp_path)
     zlecenie_id = _umowa(

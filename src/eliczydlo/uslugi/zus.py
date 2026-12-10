@@ -641,6 +641,47 @@ def _sprawdz_umowy_bez_pozycji(
         )
 
 
+def _umowy_z_obowiazkiem(conn: sqlite3.Connection, miesiac: str) -> list[place_kartoteka.UmowaPlacowa]:
+    """Umowy z kodem tytułu i zakresem składek nachodzące na `miesiac`: te same, które
+    `_sprawdz_umowy_bez_pozycji` wymaga na liście albo w zasiłku."""
+    return [
+        umowa
+        for umowa in place_kartoteka.umowy_w_miesiacu(conn, miesiac)
+        if umowa.kod_tytulu is not None and umowa.zakres
+    ]
+
+
+def _wszystkie_na_zasilku(conn: sqlite3.Connection, miesiac: str) -> bool:
+    """Jest co najmniej jedna osoba z umową za `miesiac` i każda jest cały czas na zasiłku ZUS."""
+    umowy = _umowy_z_obowiazkiem(conn, miesiac)
+    return bool(umowy) and all(_caly_aktywny_czas_na_zasilku(conn, u, miesiac) for u in umowy)
+
+
+def _osoby_na_zasilku(
+    conn: sqlite3.Connection, miesiac: str
+) -> dict[tuple[str, str], _ZbiorOsoby]:
+    """Osoby na zasiłku przez cały czas z zerowymi składkami. Bez żadnej pozycji listy XSD
+    wymaga co najmniej jednego bloku III w RCA, więc takie osoby wchodzą do RCA z zerem: zasiłek
+    płaci ZUS, a płatnik od niego składek nie odprowadza."""
+    zbiory: dict[tuple[str, str], _ZbiorOsoby] = {}
+    for umowa in _umowy_z_obowiazkiem(conn, miesiac):
+        kod = umowa.kod_tytulu
+        if kod is None:
+            continue
+        pesel = place_kartoteka.pesel_osoby(conn, umowa.ubezpieczony_id)
+        zbiory.setdefault(
+            (pesel, kod),
+            _ZbiorOsoby(
+                nazwisko=umowa.nazwisko,
+                imie=umowa.imie,
+                pesel=pesel,
+                kod=kod,
+                wymiar_pelny=umowa.rodzaj == "umowa_o_prace",
+            ),
+        )
+    return zbiory
+
+
 def _nieobecnosci_rsa(
     conn: sqlite3.Connection, zatwierdzone: list[place_lista.ListaPlac]
 ) -> tuple[kedu_platnika.NieobecnoscRsa, ...]:
@@ -728,21 +769,26 @@ def _dane_platnika(
     zatwierdzone = [
         lista for lista in listy if lista.status == place_lista.STATUS_ZATWIERDZONA
     ]
-    if not zatwierdzone:
-        raise NieprawidloweDaneError(
-            f"Nie ma zatwierdzonej listy płac z wypłatą w {okres}: DRA z osobami "
-            "zgłoszonymi nie ma czego zgłosić.",
-            kod="zus.dra_rca_brak_listy",
-        )
-    miesiace = {lista.miesiac_naleznosci for lista in zatwierdzone}
-    if len(miesiace) > 1:
-        raise NieprawidloweDaneError(
-            f"Listy z wypłatą w {okres} mają różne miesiące należności "
-            f"({', '.join(sorted(miesiace))}): jedna DRA niesie jedną stopę "
-            "wypadkową, a program nie dzieli deklaracji.",
-            kod="zus.dra_rca_miesiace",
-        )
-    (miesiac,) = miesiace
+    if zatwierdzone:
+        miesiace = {lista.miesiac_naleznosci for lista in zatwierdzone}
+        if len(miesiace) > 1:
+            raise NieprawidloweDaneError(
+                f"Listy z wypłatą w {okres} mają różne miesiące należności "
+                f"({', '.join(sorted(miesiace))}): jedna DRA niesie jedną stopę "
+                "wypadkową, a program nie dzieli deklaracji.",
+                kod="zus.dra_rca_miesiace",
+            )
+        (miesiac,) = miesiace
+    else:
+        # Bez listy DRA powstaje tylko wtedy, gdy każda osoba z umową za miesiąc należności
+        # jest na zasiłku ZUS przez cały swój czas: wynagrodzenia nie ma, więc listy nie ma.
+        miesiac = miesiac_naleznosci_dla_dra(okres)
+        if not _wszystkie_na_zasilku(conn, miesiac):
+            raise NieprawidloweDaneError(
+                f"Nie ma zatwierdzonej listy płac z wypłatą w {okres}: DRA z osobami "
+                "zgłoszonymi nie ma czego zgłosić.",
+                kod="zus.dra_rca_brak_listy",
+            )
     _, ostatni = place_kartoteka.granice_miesiaca(miesiac)
     stopa = place_kartoteka.stopa_na_dzien(conn, ostatni)
     if stopa is None:
@@ -751,12 +797,17 @@ def _dane_platnika(
             "miesiąca należności). Program nie zgaduje stopy: zapisz ją w Płacach.",
             kod="zus.dra_rca_brak_stopy",
         )
-    _sprawdz_umowy_bez_pozycji(conn, miesiac, zatwierdzone)
-    zbiory, fp_fs, fgsp = _zbierz_osoby(conn, zatwierdzone)
-    if not zbiory:
-        raise NieprawidloweDaneError(
-            "Zatwierdzone listy nie mają żadnej pozycji.", kod="zus.dra_rca_brak_pozycji"
-        )
+    if zatwierdzone:
+        _sprawdz_umowy_bez_pozycji(conn, miesiac, zatwierdzone)
+        zbiory, fp_fs, fgsp = _zbierz_osoby(conn, zatwierdzone)
+        if not zbiory:
+            raise NieprawidloweDaneError(
+                "Zatwierdzone listy nie mają żadnej pozycji.", kod="zus.dra_rca_brak_pozycji"
+            )
+    else:
+        zbiory = _osoby_na_zasilku(conn, miesiac)
+        fp_fs = _ZERO
+        fgsp = _ZERO
     platnik_osoba: kedu_platnika.PlatnikOsoba | None = None
     nazwa_skrocona: str | None = None
     if cfg.forma_prawna == "jdg":

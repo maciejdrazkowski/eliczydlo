@@ -135,6 +135,9 @@ ZAPISY_OKNA = frozenset(
         "usun_strate",
         "usun_informacje_pit11",
         "usun_wplate",
+        "dodaj_nieobecnosc_listy_plac",
+        "usun_nieobecnosc_listy_plac",
+        "usun_nieobecnosc_zus_rsa",
         "wylicz_strate_z_ksiag",
     }
 )
@@ -280,7 +283,7 @@ def test_zapisy_nie_obejmuja_funkcji_niemutujacych():
 
 
 def test_zapisy_okna_z_inwentarza_sa_zapisami_albo_maja_zastepce():
-    assert len(ZAPISY_OKNA) == 87
+    assert len(ZAPISY_OKNA) == 90
     assert ZAPISY_OKNA <= MUTUJACE
     assert ZAPISY_OKNA <= set(UZYCIA)
     assert not sorted(ZAPISY_OKNA - set(ZAPISY) - set(ZASTEPOWANE_ZDALNIE))

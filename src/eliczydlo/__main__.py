@@ -9750,6 +9750,69 @@ def _polecenie_place_zasilek_zus(args: argparse.Namespace) -> int:
     return 0
 
 
+def _polecenie_place_lista_nieobecnosc_usun(args: argparse.Namespace) -> int:
+    from eliczydlo.uslugi import place as uslugi_place
+
+    cfg, conn = _otworz_baze(args)
+    try:
+        uslugi_place.usun_nieobecnosc_listy_plac(
+            cfg,
+            conn,
+            kontekst=_kontekst(cfg, "place lista nieobecnosc-usun"),
+            nieobecnosc_id=args.id,
+        )
+    except NieprawidloweDaneError as e:
+        print(f"ODMOWA: {e}")
+        return 1
+    finally:
+        conn.close()
+    print(f"Usunięto nieobecność nr {args.id} z listy płac.")
+    return 0
+
+
+def _polecenie_place_zasilek_zus_usun(args: argparse.Namespace) -> int:
+    from eliczydlo.uslugi import place as uslugi_place
+
+    cfg, conn = _otworz_baze(args)
+    try:
+        uslugi_place.usun_nieobecnosc_zus_rsa(
+            cfg,
+            conn,
+            kontekst=_kontekst(cfg, "place zasilek-zus usun"),
+            nieobecnosc_id=args.id,
+        )
+    except NieprawidloweDaneError as e:
+        print(f"ODMOWA: {e}")
+        return 1
+    finally:
+        conn.close()
+    print(f"Usunięto zasiłek nr {args.id} z ZUSRSA.")
+    return 0
+
+
+def _polecenie_place_nieobecnosci(args: argparse.Namespace) -> int:
+    from eliczydlo.uslugi import place as uslugi_place
+
+    cfg, conn = _otworz_baze(args)
+    try:
+        wpisy = uslugi_place.nieobecnosci_miesiaca_dra(conn, args.okres)
+    except NieprawidloweDaneError as e:
+        print(f"ODMOWA: {e}")
+        return 1
+    finally:
+        conn.close()
+    if not wpisy:
+        print(f"Za {args.okres} DRA płatnika nie niesie nieobecności.")
+        return 0
+    for wpis in wpisy:
+        stan = "do usunięcia" if wpis.usuwalny else f"nie do usunięcia: {wpis.powod}"
+        print(
+            f"{wpis.zrodlo} nr {wpis.id}: {wpis.osoba}, kod {wpis.kod}, "
+            f"{wpis.okres_od.isoformat()}–{wpis.okres_do.isoformat()}, {wpis.opis}; {stan}"
+        )
+    return 0
+
+
 def _polecenie_place_lista_pozycja(args: argparse.Namespace) -> int:
     from eliczydlo.uslugi import place as uslugi_place
 
@@ -13843,6 +13906,14 @@ def _uruchom(argv: list[str] | None = None) -> int:
     place_zasilek_dodaj.add_argument("--kod", required=True, metavar="313", help="kod świadczenia, obsługiwany 313")
     place_zasilek_dodaj.add_argument("--od", required=True, metavar="RRRR-MM-DD")
     place_zasilek_dodaj.add_argument("--do", required=True, metavar="RRRR-MM-DD")
+    place_zasilek_usun = place_zasilek_sub.add_parser(
+        "usun", help="usuń zasiłek z ZUSRSA, dopóki DRA za jego miesiąc nie jest złożona"
+    )
+    place_zasilek_usun.add_argument("--id", type=int, required=True, help="numer z `place nieobecnosci`")
+    place_nieobecnosci_parser = place_sub.add_parser(
+        "nieobecnosci", help="nieobecności, które DRA płatnika za miesiąc wypłaty niesie (331 i zasiłki ZUS)"
+    )
+    place_nieobecnosci_parser.add_argument("--okres", required=True, metavar="RRRR-MM", help="DRA za miesiąc wypłat list")
     place_nkup_parser = place_sub.add_parser(
         "nkup", help="spółka: składki płatnika nieopłacone w terminie DRA jako nkup (CIT)"
     )
@@ -13893,6 +13964,10 @@ def _uruchom(argv: list[str] | None = None) -> int:
         "--kwota", required=True, metavar="KWOTA",
         help="wynagrodzenie wypłacone za te dni, np. 1000,00",
     )
+    place_lista_nieobecnosc_usun = place_lista_sub.add_parser(
+        "nieobecnosc-usun", help="usuń nieobecność z roboczej listy, dopóki nie ma na niej pozycji tej umowy"
+    )
+    place_lista_nieobecnosc_usun.add_argument("--id", type=int, required=True, help="numer z `place nieobecnosci`")
     place_lista_zatwierdz = place_lista_sub.add_parser(
         "zatwierdz", help="zamknij listę: bez powrotu i bez edycji"
     )
@@ -14854,6 +14929,10 @@ def _uruchom(argv: list[str] | None = None) -> int:
         if args.place_polecenie == "zasilek-zus":
             if args.place_zasilek_polecenie == "dodaj":
                 return _polecenie_place_zasilek_zus(args)
+            if args.place_zasilek_polecenie == "usun":
+                return _polecenie_place_zasilek_zus_usun(args)
+        if args.place_polecenie == "nieobecnosci":
+            return _polecenie_place_nieobecnosci(args)
         if args.place_polecenie == "nkup":
             return _polecenie_place_nkup(args)
         if args.place_polecenie == "lista":
@@ -14863,6 +14942,8 @@ def _uruchom(argv: list[str] | None = None) -> int:
                 return _polecenie_place_lista_pozycja(args)
             if args.place_lista_polecenie == "nieobecnosc":
                 return _polecenie_place_lista_nieobecnosc(args)
+            if args.place_lista_polecenie == "nieobecnosc-usun":
+                return _polecenie_place_lista_nieobecnosc_usun(args)
             if args.place_lista_polecenie == "zatwierdz":
                 return _polecenie_place_lista_zatwierdz(args)
             if args.place_lista_polecenie == "zaksieguj":

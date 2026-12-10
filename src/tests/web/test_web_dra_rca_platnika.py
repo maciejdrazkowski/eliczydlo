@@ -21,6 +21,7 @@ import pytest
 
 from eliczydlo.kpir import model as kpir_model
 from eliczydlo.podatki import wplaty as podatki_wplaty
+from eliczydlo.uslugi import place as uslugi_place
 from tests.conftest import kontekst_testowy
 from tests.test_zus_kedu_platnika import _anna_zatwierdzona, _pesel_nr, _umowa, _wlasciciel_jdg
 from tests.web.mapa_pokrycia import pokrywa_mutacje
@@ -282,6 +283,61 @@ def test_zasilek_zus_bez_pracownika_i_zle_okresy_nie_zapisuja_wiersza(klient, cs
         miesiac_naleznosci="2026-11",
     ).status_code == 400
     assert klient.get("/dra-rca-platnika/zasilek").status_code == 405
+    assert baza_ksiegowa.execute("SELECT COUNT(*) FROM nieobecnosc_zus_rsa").fetchone()[0] == 0
+
+
+@pokrywa_mutacje("usun_nieobecnosc_listy_plac")
+def test_nieobecnosc_listy_widna_na_dra_i_usuwa_sie_przed_pozycja(klient, csrf_sesji, ustawienia, baza_ksiegowa):
+    """Panel DRA pokazuje 331 z listy o wypłacie w miesiącu DRA. Usunięcie idzie tą samą usługą co
+    `place lista nieobecnosc-usun`: przed pozycją tej umowy wiersz znika, a skutek jest w bazie."""
+    _przygotuj(ustawienia, baza_ksiegowa, z_osobami=False)
+    kontekst = kontekst_testowy("DRA: nieobecność listy")
+    anna = _umowa(ustawienia.cfg, baza_ksiegowa, kontekst)
+    lista_id = uslugi_place.utworz_liste_plac(
+        ustawienia.cfg, baza_ksiegowa, kontekst=kontekst, miesiac_tekst="2026-11",
+        data_wyplaty_tekst="2026-12-10", numer_tekst="11/2026", nieobecnosci="wystepuja",
+    )
+    nieobecnosc_id = uslugi_place.dodaj_nieobecnosc_listy_plac(
+        ustawienia.cfg, baza_ksiegowa, kontekst=kontekst, lista_id=lista_id, umowa_id=anna,
+        rodzaj="choroba", okres_od_tekst="2026-11-01", okres_do_tekst="2026-11-03",
+        liczba_dni_tekst="3", kwota_tekst="1000,00",
+    )
+    baza_ksiegowa.commit()
+
+    odp = klient.get(f"/dra-rca-platnika?okres={OKRES}")
+    assert odp.status_code == 200
+    assert "Anna Testowa, kod 331" in tekst_strony(odp)
+    assert 'action="/dra-rca-platnika/nieobecnosc-listy/usun"' in odp.text
+
+    odp = _post(
+        klient, csrf_sesji, "/dra-rca-platnika/nieobecnosc-listy/usun", token=TOKEN_2, okres=OKRES,
+        nieobecnosc_id=str(nieobecnosc_id),
+    )
+    assert odp.status_code == 200, odp.text
+    assert f"Usunięto nieobecność nr {nieobecnosc_id} z listy płac." in tekst_strony(odp)
+    assert baza_ksiegowa.execute("SELECT COUNT(*) FROM nieobecnosc_listy_plac").fetchone()[0] == 0
+
+
+@pokrywa_mutacje("usun_nieobecnosc_zus_rsa")
+def test_zasilek_zus_widny_na_dra_i_usuwa_sie_przed_zlozeniem(klient, csrf_sesji, ustawienia, baza_ksiegowa):
+    _przygotuj(ustawienia, baza_ksiegowa, z_osobami=False)
+    kontekst = kontekst_testowy("DRA: zasiłek do usunięcia")
+    anna = _umowa(ustawienia.cfg, baza_ksiegowa, kontekst)
+    zasilek_id = uslugi_place.dodaj_nieobecnosc_zus_rsa(
+        ustawienia.cfg, baza_ksiegowa, kontekst=kontekst, umowa_id=anna, miesiac_naleznosci="2026-11",
+        kod_swiadczenia="313", okres_od_tekst="2026-11-02", okres_do_tekst="2026-11-04",
+    )
+    baza_ksiegowa.commit()
+
+    odp = klient.get(f"/dra-rca-platnika?okres={OKRES}")
+    assert "zasiłek ZUS za należności 2026-11" in tekst_strony(odp)
+
+    odp = _post(
+        klient, csrf_sesji, "/dra-rca-platnika/nieobecnosc-zus/usun", token=TOKEN_2, okres=OKRES,
+        nieobecnosc_id=str(zasilek_id),
+    )
+    assert odp.status_code == 200, odp.text
+    assert f"Usunięto zasiłek ZUS nr {zasilek_id} z ZUSRSA." in tekst_strony(odp)
     assert baza_ksiegowa.execute("SELECT COUNT(*) FROM nieobecnosc_zus_rsa").fetchone()[0] == 0
 
 

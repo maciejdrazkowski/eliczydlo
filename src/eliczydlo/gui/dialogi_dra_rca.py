@@ -17,13 +17,17 @@ from datetime import date
 
 from PySide6.QtCore import QDate, Qt
 from PySide6.QtWidgets import (
+    QAbstractItemView,
     QComboBox,
     QGroupBox,
     QHBoxLayout,
+    QHeaderView,
     QLabel,
     QLineEdit,
     QPlainTextEdit,
     QPushButton,
+    QTableWidget,
+    QTableWidgetItem,
     QVBoxLayout,
     QWidget,
 )
@@ -33,8 +37,9 @@ from eliczydlo.core.config import Konfiguracja
 from eliczydlo.gui import polecenia
 from eliczydlo.gui.dialogi import PowlokaEkranu, pokaz_blad_domenowy
 from eliczydlo.gui.pliki_zdalne import PrzyciskPlikuSerwera, opis_pliku
+from eliczydlo.gui.powloka import zastosuj_wyglad_tabeli
 from eliczydlo.gui.watek_bazy import WatekBazy
-from eliczydlo.uslugi.place import WynikWplatyPlatnika
+from eliczydlo.uslugi.place import WpisNieobecnosci, WynikWplatyPlatnika
 from eliczydlo.uslugi.przelew_qr import KodPrzelewu
 from eliczydlo.uslugi.zus import PlikDraRcaKedu, WymogDraRca
 
@@ -46,7 +51,22 @@ _POL_NKUP = "dra_rca_nkup"
 _POL_QR = "dra_rca_qr"
 _POL_UMOWY = "dra_rca_umowy"
 _POL_ZASILEK = "dra_rca_zasilek"
-_POLECENIA = (_POL_WYMOG, _POL_PLIK, _POL_ODNOTUJ, _POL_WPLATA, _POL_NKUP, _POL_QR, _POL_UMOWY, _POL_ZASILEK)
+_POL_NIEOBECNOSCI = "dra_rca_nieobecnosci"
+_POL_USUN_NIEOBECNOSC = "dra_rca_usun_nieobecnosc"
+_POLECENIA = (
+    _POL_WYMOG,
+    _POL_PLIK,
+    _POL_ODNOTUJ,
+    _POL_WPLATA,
+    _POL_NKUP,
+    _POL_QR,
+    _POL_UMOWY,
+    _POL_ZASILEK,
+    _POL_NIEOBECNOSCI,
+    _POL_USUN_NIEOBECNOSC,
+)
+
+_KOLUMNY_NIEOBECNOSCI = ("Osoba", "Kod", "Okres", "Wpis", "Usuwanie")
 
 _ZDANIE_PUSTE = (
     "Najpierw sprawdź wymóg dla wybranego miesiąca. Plik powstaje po kliknięciu: "
@@ -177,6 +197,22 @@ class PanelDraRcaPlatnika(QGroupBox):
         self._wynik_zasilku.setObjectName("dra_rca_wynik_zasilku")
         self._wynik_zasilku.setWordWrap(True)
 
+        # --- nieobecności, które DRA za miesiąc niesie: wpis listy (331) albo zasiłek (313) ---
+        self._nieobecnosci: tuple[WpisNieobecnosci, ...] = ()
+        self._usuwany: WpisNieobecnosci | None = None
+        self._tabela_nieobecnosci = QTableWidget(0, len(_KOLUMNY_NIEOBECNOSCI))
+        self._tabela_nieobecnosci.setObjectName("dra_rca_nieobecnosci_tabela")
+        self._tabela_nieobecnosci.setHorizontalHeaderLabels(_KOLUMNY_NIEOBECNOSCI)
+        zastosuj_wyglad_tabeli(self._tabela_nieobecnosci)
+        self._tabela_nieobecnosci.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
+        self._tabela_nieobecnosci.horizontalHeader().setSectionResizeMode(0, QHeaderView.ResizeMode.Stretch)
+        self._przycisk_usun_nieobecnosc = QPushButton("Usuń zaznaczoną nieobecność")
+        self._przycisk_usun_nieobecnosc.setObjectName("dra_rca_usun_nieobecnosc")
+        self._przycisk_usun_nieobecnosc.setEnabled(False)
+        self._wynik_nieobecnosci = QLabel()
+        self._wynik_nieobecnosci.setObjectName("dra_rca_wynik_nieobecnosci")
+        self._wynik_nieobecnosci.setWordWrap(True)
+
         uklad_zasilku = QHBoxLayout()
         uklad_zasilku.addWidget(QLabel("Pracownik:"))
         uklad_zasilku.addWidget(self._zasilek_umowa)
@@ -215,6 +251,9 @@ class PanelDraRcaPlatnika(QGroupBox):
         uklad.addWidget(self._wynik_odnotowania)
         uklad.addLayout(uklad_wplaty)
         uklad.addWidget(self._wynik_wplaty)
+        uklad.addWidget(self._tabela_nieobecnosci)
+        uklad.addWidget(self._przycisk_usun_nieobecnosc)
+        uklad.addWidget(self._wynik_nieobecnosci)
         uklad.addLayout(uklad_zasilku)
         uklad.addWidget(self._wynik_zasilku)
         uklad.addWidget(self._przycisk_nkup)
@@ -228,6 +267,8 @@ class PanelDraRcaPlatnika(QGroupBox):
         self._przycisk_odnotuj.clicked.connect(self._odnotuj)
         self._przycisk_wplaty.clicked.connect(self._zaplac)
         self._przycisk_zasilku.clicked.connect(self._dopisz_zasilek)
+        self._przycisk_usun_nieobecnosc.clicked.connect(self._usun_nieobecnosc)
+        self._tabela_nieobecnosci.selectionModel().selectionChanged.connect(self._odswiez_usuwanie)
         self._przycisk_nkup.clicked.connect(self._ujmij_nkup)
         self._przycisk_qr.clicked.connect(self._kod_qr)
         self._watek.wynik_gotowy.connect(self._wynik_gotowy)
@@ -244,6 +285,11 @@ class PanelDraRcaPlatnika(QGroupBox):
         self._wynik_odnotowania.clear()
         self._wynik_wplaty.clear()
         self._wynik_zasilku.clear()
+        self._wynik_nieobecnosci.clear()
+        self._tabela_nieobecnosci.setRowCount(0)
+        self._nieobecnosci = ()
+        self._usuwany = None
+        self._przycisk_usun_nieobecnosc.setEnabled(False)
         self._wynik_nkupu.clear()
         self._wynik_qr.clear()
         self._pokaz_wynik(False)
@@ -298,6 +344,66 @@ class PanelDraRcaPlatnika(QGroupBox):
         self._przycisk_wymogu.setEnabled(False)
         self._kontekst.wyslij(
             self._watek, self._id(_POL_WYMOG), polecenia.wymog_dra_rca_platnika, okres, opis=f"Wymóg DRA i RCA za {okres}"
+        )
+        self._odswiez_nieobecnosci()
+
+    def _odswiez_nieobecnosci(self) -> None:
+        """Lista nieobecności, które DRA za miesiąc niesie (czytanie na wątku bazy). Nowe wpisy
+        z listy płac widać tu po kliknięciu „Sprawdź wymóg DRA i RCA”."""
+        okres = self._okres()
+        self._kontekst.wyslij(
+            self._watek,
+            self._id(_POL_NIEOBECNOSCI),
+            polecenia.nieobecnosci_miesiaca_dra,
+            okres,
+            opis=f"Nieobecności DRA za {okres}",
+        )
+
+    def _zaznaczona_nieobecnosc(self) -> WpisNieobecnosci | None:
+        indeksy = self._tabela_nieobecnosci.selectionModel().selectedRows()
+        if not indeksy:
+            return None
+        wiersz = indeksy[0].row()
+        return self._nieobecnosci[wiersz] if wiersz < len(self._nieobecnosci) else None
+
+    def _odswiez_usuwanie(self) -> None:
+        wpis = self._zaznaczona_nieobecnosc()
+        self._przycisk_usun_nieobecnosc.setEnabled(wpis is not None and wpis.usuwalny)
+
+    def _pokaz_nieobecnosci(self, wpisy: tuple[WpisNieobecnosci, ...]) -> None:
+        self._nieobecnosci = wpisy
+        self._tabela_nieobecnosci.setRowCount(len(wpisy))
+        for wiersz, wpis in enumerate(wpisy):
+            usuwanie = "do usunięcia" if wpis.usuwalny else f"nie: {wpis.powod}"
+            komorki = (
+                wpis.osoba,
+                wpis.kod,
+                f"{wpis.okres_od.isoformat()} – {wpis.okres_do.isoformat()}",
+                wpis.opis,
+                usuwanie,
+            )
+            for kolumna, tekst in enumerate(komorki):
+                self._tabela_nieobecnosci.setItem(wiersz, kolumna, QTableWidgetItem(tekst))
+        self._odswiez_usuwanie()
+
+    def _usun_nieobecnosc(self) -> None:
+        """Usuwa wpis tylko, gdy usługa go wpuszcza (`usuwalny`); odmowę usługi pokazuje komunikat."""
+        wpis = self._zaznaczona_nieobecnosc()
+        if wpis is None or not wpis.usuwalny:
+            return
+        self._usuwany = wpis
+        self._przycisk_usun_nieobecnosc.setEnabled(False)
+        self._wynik_nieobecnosci.clear()
+        if wpis.zrodlo == "lista":
+            adapter = polecenia.usun_nieobecnosc_listy_plac
+        else:
+            adapter = polecenia.usun_nieobecnosc_zus_rsa
+        self._kontekst.wyslij(
+            self._watek,
+            self._id(_POL_USUN_NIEOBECNOSC),
+            adapter,
+            opis=f"Usunięcie nieobecności: {wpis.osoba}, {wpis.opis}",
+            nieobecnosc_id=wpis.id,
         )
 
     def _zapisz_plik(self) -> None:
@@ -416,6 +522,16 @@ class PanelDraRcaPlatnika(QGroupBox):
         elif pole == _POL_NKUP:
             self._przycisk_nkup.setEnabled(True)
             self._wynik_nkupu.setText(f"Nkup składek płatnika ujęty (różnica podatkowa #{wynik}).")
+        elif pole == _POL_NIEOBECNOSCI:
+            assert isinstance(wynik, tuple)
+            self._pokaz_nieobecnosci(wynik)
+        elif pole == _POL_USUN_NIEOBECNOSC:
+            usuniety, self._usuwany = self._usuwany, None
+            if usuniety is not None:
+                self._wynik_nieobecnosci.setText(
+                    f"Usunięto nieobecność: {usuniety.osoba}, {usuniety.opis}."
+                )
+            self._odswiez_nieobecnosci()
         elif pole == _POL_UMOWY:
             assert isinstance(wynik, list)
             self._zasilek_umowa.clear()
@@ -455,6 +571,13 @@ class PanelDraRcaPlatnika(QGroupBox):
         elif pole == _POL_NKUP:
             self._przycisk_nkup.setEnabled(True)
             self._wynik_nkupu.setText(f"Nkup nie ujęty. {tekst}")
+        elif pole == _POL_NIEOBECNOSCI:
+            self._pokaz_nieobecnosci(())
+            self._wynik_nieobecnosci.setText(f"Nieobecności nie wczytane. {tekst}")
+        elif pole == _POL_USUN_NIEOBECNOSC:
+            self._usuwany = None
+            self._wynik_nieobecnosci.setText(f"Nieobecność nie usunięta. {tekst}")
+            self._odswiez_usuwanie()
         elif pole == _POL_UMOWY:
             self._wynik_zasilku.setText(f"Lista pracowników nie wczytana. {tekst}")
         elif pole == _POL_ZASILEK:

@@ -8,8 +8,11 @@ umowa o pracę, PIT-2, KUP 250, stopa 1,67%).
 
 from __future__ import annotations
 
+from tests.conftest import kontekst_testowy
+from tests.test_zus_kedu_platnika import _osoba
 from tests.web.mapa_pokrycia import pokrywa_mutacje
 from tests.web.pomocnicze_ekranow import TOKEN, tekst_widoczny, wiersze
+from tests.web.pomocnicze_miesiaca import uruchom_cli
 
 PESEL = "90010100009"
 URL = "/lista-plac"
@@ -55,7 +58,7 @@ def _id_umowy(ustawienia) -> int:
     return wiersze(ustawienia, "SELECT id FROM umowa_placowa")[0][0]
 
 
-def _utworz(klient, csrf, token, ustawienia) -> int:
+def _utworz(klient, csrf, token, ustawienia, nieobecnosci: str = "brak") -> int:
     odp = klient.post(
         f"{URL}/utworz",
         data={
@@ -64,6 +67,7 @@ def _utworz(klient, csrf, token, ustawienia) -> int:
             "miesiac": "2026-11",
             "data_wyplaty": "2026-12-10",
             "numer": "11/2026",
+            "nieobecnosci": nieobecnosci,
         },
     )
     assert "Utworzono listę płac" in odp.text, odp.text
@@ -113,6 +117,53 @@ def test_utworz_liste_zapisuje_robocza_liste(klient, konto, csrf_sesji, ustawien
 
     assert wiersze(ustawienia, "SELECT miesiac_naleznosci, data_wyplaty, numer, status FROM lista_plac") == [
         ("2026-11", "2026-12-10", "11/2026", "roboczy")
+    ]
+
+
+@pokrywa_mutacje("dodaj_nieobecnosc_listy_plac")
+def test_nieobecnosc_331_ze_strony_i_z_cli_to_ten_sam_wiersz(
+    klient, konto, csrf_sesji, ustawienia, podmiot_web, baza_ksiegowa, capsys
+):
+    """Parytet strony i CLI: nieobecność 331 na liście „wystepuja” zapisuje ten sam wiersz
+    (`nieobecnosc_listy_plac`, kod 331, kwota z płatnika). Anna z formularza strony, Jan z
+    `place lista nieobecnosc`. Lista musi być utworzona z „wystepuja”, bo „brak” odmawia wpisu."""
+    _umowa(klient, csrf_sesji)
+    jan = _osoba(
+        ustawienia.cfg, baza_ksiegowa, kontekst_testowy("parytet nieobecności 331"), 1,
+        imie="Jan", nazwisko="Chory", obowiazuje_od_tekst="2026-01-01",
+    )
+    baza_ksiegowa.commit()
+    anna = _id_umowy(ustawienia)
+    lista_id = _utworz(klient, csrf_sesji, TOKEN + "u", ustawienia, nieobecnosci="wystepuja")
+
+    odp = klient.post(
+        f"{URL}/nieobecnosc",
+        data={
+            "csrf": csrf_sesji,
+            "token_operacji": TOKEN + "n",
+            "lista_id": str(lista_id),
+            "umowa_id": str(anna),
+            "okres_od": "2026-11-01",
+            "okres_do": "2026-11-03",
+            "liczba_dni": "3",
+            "kwota": "1000,00",
+        },
+    )
+    assert "Dopisano nieobecność" in odp.text, odp.text
+
+    kod, wyjscie = uruchom_cli(
+        podmiot_web, capsys, "place", "lista", "nieobecnosc", "--lista", str(lista_id), "--umowa", str(jan),
+        "--rodzaj", "choroba", "--od", "2026-11-01", "--do", "2026-11-03", "--dni", "3", "--kwota", "1000,00",
+    )
+    assert kod == 0, wyjscie
+
+    assert wiersze(
+        ustawienia,
+        "SELECT umowa_placowa_id, kod_swiadczenia, okres_od, okres_do, liczba_dni, kwota "
+        "FROM nieobecnosc_listy_plac ORDER BY id",
+    ) == [
+        (anna, "331", "2026-11-01", "2026-11-03", 3, "1000.00"),
+        (jan, "331", "2026-11-01", "2026-11-03", 3, "1000.00"),
     ]
 
 

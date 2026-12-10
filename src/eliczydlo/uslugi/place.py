@@ -26,6 +26,7 @@ from eliczydlo.bledy import NieprawidloweDaneError
 from eliczydlo.core import dziennik
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core.kontekst import Kontekst
+from eliczydlo.core.pliki import oznacz_plik_nieaktualny
 from eliczydlo.core.kwoty import formatuj_kwote, parsuj_kwote
 from eliczydlo.core.transakcja import transakcja
 from eliczydlo.kpir import model as kpir_model
@@ -1313,6 +1314,196 @@ def dodaj_nieobecnosc_zus_rsa(
             },
         )
     return id_nowy
+
+
+def _nastepny_miesiac(okres: str) -> str:
+    rok, miesiac = int(okres[:4]), int(okres[5:7])
+    if miesiac == 12:
+        return f"{rok + 1:04d}-01"
+    return f"{rok:04d}-{miesiac + 1:02d}"
+
+
+def _okresy_dra_niosace_zasilek(conn: sqlite3.Connection, miesiac: str) -> set[str]:
+    """DRA, które niosą zasiłki za `miesiac` należności: wypłaty list o tym miesiącu należności
+    oraz miesiąc następny, bo bez listy DRA za miesiąc wypłaty niesie zasiłki poprzedniego
+    (`uslugi.zus.miesiac_naleznosci_dla_dra`)."""
+    okresy = {
+        _okres_wyplaty(lista.data_wyplaty)
+        for lista in lista_plac.lista_list(conn)
+        if lista.miesiac_naleznosci == miesiac
+    }
+    okresy.add(_nastepny_miesiac(miesiac))
+    return okresy
+
+
+def _powod_usuniecia_zasilku(conn: sqlite3.Connection, zasilek: place_zasilek_zus.ZasilekZus) -> str:
+    """Pusty napis, gdy zasiłek wolno usunąć; inaczej powód odmowy. Złożona DRA, która niesie
+    zasiłek, zostaje nietknięta: usunięcie zmieniłoby jej sumy po złożeniu."""
+    for okres in sorted(_okresy_dra_niosace_zasilek(conn, zasilek.miesiac_naleznosci)):
+        if uslugi_zlozenia.czy_zlozono(conn, kanal=KANAL_DRA, rodzaj=RODZAJ_DRA, okres=okres):
+            return (
+                f"DRA za {okres} jest już złożona (rejestr złożeń) i niesie zasiłek za "
+                f"{zasilek.miesiac_naleznosci}. Złożona deklaracja zostaje bez zmian."
+            )
+    return ""
+
+
+def _powod_usuniecia_nieobecnosci_listy(
+    conn: sqlite3.Connection, nieobecnosc: lista_plac.NieobecnoscListy
+) -> str:
+    """Pusty napis, gdy nieobecność listy wolno usunąć: lista robocza i brak pozycji tej umowy
+    na niej. Pozycja liczy się z nieobecnością, więc po jej policzeniu usunięcie rozjechałoby kwoty."""
+    lista = lista_plac.odczytaj_liste(conn, nieobecnosc.lista_plac_id)
+    if lista is None:
+        return "Nie ma listy płac tej nieobecności."
+    if lista.status != STATUS_ROBOCZY:
+        return (
+            f"Lista nr {lista.numer or lista.id} jest zatwierdzona: nieobecności z niej "
+            "się nie usuwa."
+        )
+    if any(p.umowa_id == nieobecnosc.umowa_id for p in lista_plac.pozycje_listy(conn, lista.id)):
+        return (
+            f"Umowa nr {nieobecnosc.umowa_id} ma już pozycję na liście nr {lista.numer or lista.id}, "
+            "policzoną z tą nieobecnością. Pozycji program nie usuwa, więc nieobecności też nie."
+        )
+    return ""
+
+
+def _osoba_umowy(conn: sqlite3.Connection, umowa_id: int) -> str:
+    umowa = kartoteka.pobierz_umowe(conn, umowa_id)
+    return "—" if umowa is None else f"{umowa.imie} {umowa.nazwisko}"
+
+
+@dataclass(frozen=True)
+class WpisNieobecnosci:
+    """Nieobecność, którą DRA płatnika za miesiąc niesie: wpis listy (331) albo zasiłek ZUS (313).
+    `powod` jest pusty, gdy wpis wolno usunąć (`usuwalny`)."""
+
+    zrodlo: str  # "lista" albo "zus"
+    id: int
+    osoba: str
+    kod: str
+    okres_od: date
+    okres_do: date
+    opis: str
+    usuwalny: bool
+    powod: str
+
+
+def nieobecnosci_miesiaca_dra(conn: sqlite3.Connection, okres: str) -> tuple[WpisNieobecnosci, ...]:
+    """Nieobecności, które DRA płatnika za `okres` (miesiąc wypłaty) niesie: wpisy list z wypłatą
+    w `okres` oraz zasiłki ZUS za miesiąc należności z `uslugi.zus.miesiac_naleznosci_dla_dra`.
+    Odczyt dla panelu DRA i RCA w oknie i na stronie; usuwalność liczy ta sama reguła co usuwanie."""
+    wpisy: list[WpisNieobecnosci] = []
+    for lista in lista_plac.lista_list(conn):
+        if _okres_wyplaty(lista.data_wyplaty) != okres:
+            continue
+        stan = "robocza" if lista.status == STATUS_ROBOCZY else "zatwierdzona"
+        for nieobecnosc in lista_plac.nieobecnosci_listy(conn, lista.id):
+            powod = _powod_usuniecia_nieobecnosci_listy(conn, nieobecnosc)
+            wpisy.append(
+                WpisNieobecnosci(
+                    zrodlo="lista",
+                    id=nieobecnosc.id,
+                    osoba=_osoba_umowy(conn, nieobecnosc.umowa_id),
+                    kod=nieobecnosc.kod_swiadczenia,
+                    okres_od=nieobecnosc.okres_od,
+                    okres_do=nieobecnosc.okres_do,
+                    opis=f"lista nr {lista.numer or lista.id}, {stan}",
+                    usuwalny=powod == "",
+                    powod=powod,
+                )
+            )
+    miesiac = uslugi_zus.miesiac_naleznosci_dla_dra(okres)
+    for zasilek in place_zasilek_zus.dla_miesiaca(conn, miesiac):
+        powod = _powod_usuniecia_zasilku(conn, zasilek)
+        wpisy.append(
+            WpisNieobecnosci(
+                zrodlo="zus",
+                id=zasilek.id,
+                osoba=_osoba_umowy(conn, zasilek.umowa_id),
+                kod=zasilek.kod_swiadczenia,
+                okres_od=zasilek.okres_od,
+                okres_do=zasilek.okres_do,
+                opis=f"zasiłek ZUS za należności {miesiac}",
+                usuwalny=powod == "",
+                powod=powod,
+            )
+        )
+    return tuple(wpisy)
+
+
+def usun_nieobecnosc_listy_plac(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    nieobecnosc_id: int,
+) -> None:
+    """Usuwa nieobecność listy płac, dopóki lista jest robocza i nie ma na niej pozycji tej umowy.
+    Odmowa idzie wyjątkiem bez zmiany w bazie; dziennik niesie dane sprzed usunięcia."""
+    nieobecnosc = lista_plac.odczytaj_nieobecnosc(conn, nieobecnosc_id)
+    if nieobecnosc is None:
+        raise NieprawidloweDaneError(
+            f"Nie ma nieobecności listy nr {nieobecnosc_id}.", kod="place.nieobecnosci"
+        )
+    powod = _powod_usuniecia_nieobecnosci_listy(conn, nieobecnosc)
+    if powod:
+        raise NieprawidloweDaneError(powod, kod="place.lista")
+    with operacja(conn, kontekst), transakcja(conn):
+        lista_plac.usun_nieobecnosc(conn, nieobecnosc_id)
+        dziennik.zapisz(
+            conn,
+            operacja="nieobecnosc_listy_plac_usunieta",
+            encja="nieobecnosc_listy_plac",
+            encja_id=nieobecnosc_id,
+            dane_przed={
+                "lista_plac_id": nieobecnosc.lista_plac_id,
+                "umowa_placowa_id": nieobecnosc.umowa_id,
+                "kod_swiadczenia": nieobecnosc.kod_swiadczenia,
+                "okres_od": nieobecnosc.okres_od.isoformat(),
+                "okres_do": nieobecnosc.okres_do.isoformat(),
+                "liczba_dni": nieobecnosc.liczba_dni,
+                "kwota": str(nieobecnosc.kwota),
+            },
+        )
+
+
+def usun_nieobecnosc_zus_rsa(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    nieobecnosc_id: int,
+) -> None:
+    """Usuwa zasiłek ZUS z ZUSRSA, dopóki żadna DRA za miesiąc, który go niesie, nie jest złożona.
+    Po usunięciu plik DRA tych miesięcy, jeśli leży na dysku, dostaje nazwę `.nieaktualny`:
+    nadal zawiera zasiłek, którego już nie ma w bazie."""
+    zasilek = place_zasilek_zus.odczytaj(conn, nieobecnosc_id)
+    if zasilek is None:
+        raise NieprawidloweDaneError(
+            f"Nie ma zasiłku ZUS nr {nieobecnosc_id}.", kod="place.nieobecnosci"
+        )
+    powod = _powod_usuniecia_zasilku(conn, zasilek)
+    if powod:
+        raise NieprawidloweDaneError(powod, kod="place.zasilek")
+    with operacja(conn, kontekst), transakcja(conn):
+        place_zasilek_zus.usun(conn, nieobecnosc_id)
+        dziennik.zapisz(
+            conn,
+            operacja="nieobecnosc_zus_rsa_usunieta",
+            encja="nieobecnosc_zus_rsa",
+            encja_id=nieobecnosc_id,
+            dane_przed={
+                "umowa_placowa_id": zasilek.umowa_id,
+                "miesiac_naleznosci": zasilek.miesiac_naleznosci,
+                "kod_swiadczenia": zasilek.kod_swiadczenia,
+                "okres_od": zasilek.okres_od.isoformat(),
+                "okres_do": zasilek.okres_do.isoformat(),
+            },
+        )
+    for okres in sorted(_okresy_dra_niosace_zasilek(conn, zasilek.miesiac_naleznosci)):
+        oznacz_plik_nieaktualny(uslugi_zus.sciezka_pliku_platnika(cfg, okres), nadpisz_poprzedni=False)
 
 
 def dodaj_nieobecnosc_listy_plac(
