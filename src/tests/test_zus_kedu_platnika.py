@@ -760,7 +760,7 @@ def test_zasilek_zus_314_wypadkowy_zapisuje_kod_314_bez_dni_i_kwoty(tmp_path, co
 @pytest.mark.parametrize(
     "zmiany, wzorzec",
     [
-        ({"kod_swiadczenia": "311"}, "nie jest obsługiwany"),
+        ({"kod_swiadczenia": "329"}, "nie jest obsługiwany"),
         ({"okres_do_tekst": "2026-12-01"}, "wychodzi poza miesiąc"),
         ({"miesiac_naleznosci": "2026-13"}, "2026-13"),
     ],
@@ -1150,7 +1150,7 @@ def test_v05_obejmuje_zasilki_wypadkowe_v03():
         producent="Test",
         symbol="TEST",
         wersja="0",
-        zasilki_chorobowe=Decimal("345.16"),
+        zasilki_z_ubezpieczenia_chorobowego=Decimal("345.16"),
         wynagrodzenie_od_zasilkow=Decimal("0.00"),
         zasilki_wypadkowe=Decimal("431.45"),
     )
@@ -1173,7 +1173,7 @@ def test_zasilki_wieksze_niz_skladki_odmawiaja_bez_zwrotu_z_zus():
         producent="Test",
         symbol="TEST",
         wersja="0",
-        zasilki_chorobowe=Decimal("100.00"),
+        zasilki_z_ubezpieczenia_chorobowego=Decimal("100.00"),
         wynagrodzenie_od_zasilkow=Decimal("0.10"),
     )
     with pytest.raises(NieprawidloweDaneError, match="Zwrot z ZUS") as blad:

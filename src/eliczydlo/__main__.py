@@ -9845,6 +9845,9 @@ def _polecenie_place_zasilek_zus(args: argparse.Namespace) -> int:
             kod_swiadczenia=args.kod,
             okres_od_tekst=args.od,
             okres_do_tekst=args.do,
+            rodzaj_opieki=args.rodzaj_opieki,
+            inni_czlonkowie_moga_opiekowac=None if args.inni_czlonkowie is None else args.inni_czlonkowie == "tak",
+            wariant_wniosku=args.wariant,
         )
     except NieprawidloweDaneError as e:
         print(f"ODMOWA: {e}")
@@ -14069,7 +14072,7 @@ def _uruchom(argv: list[str] | None = None) -> int:
         help="potwierdzenie przelewu (PDF, skan): kopia trafia do dane/zalaczniki/, nie do gita",
     )
     place_zasilek_parser = place_sub.add_parser(
-        "zasilek-zus", help="zasiłek chorobowy wypłacany przez ZUS (liczba z kartoteki, art. 61 ust. 2) w ZUSRSA"
+        "zasilek-zus", help="zasiłek ZUS (chorobowy, wypadkowy, macierzyński, opiekuńczy) w ZUSRSA; wypłacany przez ZUS albo przez płatnika (art. 61 ust. 2)"
     )
     place_zasilek_sub = place_zasilek_parser.add_subparsers(dest="place_zasilek_polecenie", required=True)
     place_zasilek_dodaj = place_zasilek_sub.add_parser("dodaj", help="wpisz zasiłek umowy za miesiąc pliku RSA")
@@ -14077,9 +14080,32 @@ def _uruchom(argv: list[str] | None = None) -> int:
     place_zasilek_dodaj.add_argument(
         "--miesiac", required=True, metavar="RRRR-MM", help="miesiąc należności, jak w liście płac"
     )
-    place_zasilek_dodaj.add_argument("--kod", required=True, metavar="313", help="kod świadczenia, obsługiwany 313")
+    from eliczydlo.place import zasilki as place_zasilki_modul
+    from eliczydlo.uslugi import place as uslugi_place
+
+    place_zasilek_dodaj.add_argument(
+        "--kod",
+        required=True,
+        choices=uslugi_place.KODY_ZASILKU_ZUS,
+        help="kod świadczenia RSA: 311, 319, 327 macierzyński; 312 opiekuńczy; 313 chorobowy; 314 wypadkowy",
+    )
     place_zasilek_dodaj.add_argument("--od", required=True, metavar="RRRR-MM-DD")
     place_zasilek_dodaj.add_argument("--do", required=True, metavar="RRRR-MM-DD")
+    place_zasilek_dodaj.add_argument(
+        "--rodzaj-opieki",
+        choices=tuple(place_zasilki_modul.RODZAJE_OPIEKI),
+        help="tylko 312: rodzaj opieki z art. 32 ust. 1 ustawy zasiłkowej",
+    )
+    place_zasilek_dodaj.add_argument(
+        "--inni-czlonkowie",
+        choices=("tak", "nie"),
+        help="tylko 312: czy poza ubezpieczonym są w gospodarstwie inni członkowie mogący zapewnić opiekę (art. 34)",
+    )
+    place_zasilek_dodaj.add_argument(
+        "--wariant",
+        choices=place_zasilki_modul.WARIANTY_MACIERZYNSKIE,
+        help="tylko 311 i 319: standard (art. 31 ust. 1-2) albo art_30a (wniosek, 81,5 %%, art. 31 ust. 3)",
+    )
     place_zasilek_usun = place_zasilek_sub.add_parser(
         "usun", help="usuń zasiłek z ZUSRSA, dopóki DRA za jego miesiąc nie jest złożona"
     )

@@ -4,8 +4,8 @@ Każdy przycisk woła adapter z `gui/polecenia` (ten sam, co CLI i strona):
 wymóg (`wymog_dra_rca_platnika`), plik KEDU z osobami (`zapisz_dra_rca_kedu`),
 odnotowanie złożenia, wpłata składek (`zaplac_skladki_platnika`, czyli `place
 wplata`), nkup spółki (`ujmij_nkup_skladek_spolki`) i kod QR składek na rachunek
-ZUS (`zapisz_kod_qr_przelewu` z `RODZAJ_QR_SKLADEK_PLATNIKA`), zasiłek ZUS 313 do ZUSRSA
-(`dodaj_nieobecnosc_zus_rsa`, ta sama usługa co `place zasilek-zus dodaj`). Okno niczego nie
+ZUS (`zapisz_kod_qr_przelewu` z `RODZAJ_QR_SKLADEK_PLATNIKA`), zasiłek ZUS do ZUSRSA (kody 311, 312, 313,
+314, 319, 327; `dodaj_nieobecnosc_zus_rsa`, ta sama usługa co `place zasilek-zus dodaj`). Okno niczego nie
 liczy: pokazuje zdanie wymogu, wydruk, kwoty i komunikaty usługi.
 
 Dla spółki albo JDG bez osób zgłoszonych w miesiącu wymóg mówi, że DRA nie jest
@@ -196,7 +196,7 @@ class PanelDraRcaPlatnika(QGroupBox):
         uklad_wplaty.addWidget(self._przycisk_wplaty)
         uklad_wplaty.addStretch()
 
-        # --- zasiłek ZUS (313) do ZUSRSA: pracownik, miesiąc należności, okres ---
+        # --- zasiłek ZUS do ZUSRSA: pracownik, kod, miesiąc należności, okres, pola art. 30a/32/34 ---
         self._zasilek_umowa = QComboBox()
         self._zasilek_umowa.setObjectName("dra_rca_zasilek_umowa")
         self._zasilek_miesiac = QLineEdit(polecenia.miesiac_naleznosci_dla_dra(self._pole_okres.text()))
@@ -208,7 +208,26 @@ class PanelDraRcaPlatnika(QGroupBox):
         self._zasilek_do = QLineEdit()
         self._zasilek_do.setObjectName("dra_rca_zasilek_do")
         self._zasilek_do.setPlaceholderText("do (RRRR-MM-DD)")
-        self._przycisk_zasilku = QPushButton("Dopisz zasiłek ZUS (313)")
+        self._zasilek_kod = QComboBox()
+        self._zasilek_kod.setObjectName("dra_rca_zasilek_kod")
+        for kod, opis in polecenia.OPISY_KODOW_ZASILKU_ZUS:
+            self._zasilek_kod.addItem(opis, kod)
+        self._zasilek_wariant = QComboBox()
+        self._zasilek_wariant.setObjectName("dra_rca_zasilek_wariant")
+        self._zasilek_wariant.addItem("wariant: nie dotyczy", None)
+        self._zasilek_wariant.addItem("standard (art. 31 ust. 1-2)", "standard")
+        self._zasilek_wariant.addItem("wniosek art. 30a: 81,5 %", "art_30a")
+        self._zasilek_rodzaj = QComboBox()
+        self._zasilek_rodzaj.setObjectName("dra_rca_zasilek_rodzaj")
+        self._zasilek_rodzaj.addItem("opieka (312): nie dotyczy", None)
+        for rodzaj, opis in polecenia.OPISY_RODZAJOW_OPIEKI:
+            self._zasilek_rodzaj.addItem(opis, rodzaj)
+        self._zasilek_inni = QComboBox()
+        self._zasilek_inni.setObjectName("dra_rca_zasilek_inni")
+        self._zasilek_inni.addItem("inni członkowie (art. 34): nie dotyczy", None)
+        self._zasilek_inni.addItem("nie", False)
+        self._zasilek_inni.addItem("tak", True)
+        self._przycisk_zasilku = QPushButton("Dopisz zasiłek ZUS")
         self._przycisk_zasilku.setObjectName("dra_rca_zasilek")
         self._wynik_zasilku = QLabel()
         self._wynik_zasilku.setObjectName("dra_rca_wynik_zasilku")
@@ -239,6 +258,10 @@ class PanelDraRcaPlatnika(QGroupBox):
         uklad_zasilku.addWidget(self._zasilek_od)
         uklad_zasilku.addWidget(QLabel("Do:"))
         uklad_zasilku.addWidget(self._zasilek_do)
+        uklad_zasilku.addWidget(self._zasilek_kod)
+        uklad_zasilku.addWidget(self._zasilek_wariant)
+        uklad_zasilku.addWidget(self._zasilek_rodzaj)
+        uklad_zasilku.addWidget(self._zasilek_inni)
         uklad_zasilku.addWidget(self._przycisk_zasilku)
         uklad_zasilku.addStretch()
 
@@ -494,9 +517,12 @@ class PanelDraRcaPlatnika(QGroupBox):
             opis=f"Zasiłek ZUS za {miesiac}",
             umowa_id=umowa_id,
             miesiac_naleznosci=miesiac,
-            kod_swiadczenia=polecenia.KOD_ZASILKU_ZUS,
+            kod_swiadczenia=self._zasilek_kod.currentData(),
             okres_od_tekst=self._zasilek_od.text().strip(),
             okres_do_tekst=self._zasilek_do.text().strip(),
+            rodzaj_opieki=self._zasilek_rodzaj.currentData(),
+            inni_czlonkowie_moga_opiekowac=self._zasilek_inni.currentData(),
+            wariant_wniosku=self._zasilek_wariant.currentData(),
         )
 
     def _ujmij_nkup(self) -> None:

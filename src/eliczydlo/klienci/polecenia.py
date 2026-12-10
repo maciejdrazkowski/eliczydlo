@@ -6268,6 +6268,8 @@ RODZAJ_QR_SKLADEK_PLATNIKA = podatki_wplaty.RODZAJ_SKLADKI_ZUS_PLATNIKA
 
 #: Kod świadczenia zasiłku ZUS w ZUSRSA (III.B p2). Okno i strona podają go z tej stałej, nie z ręki.
 KOD_ZASILKU_ZUS = uslugi_place.KOD_ZASILKU_ZUS
+OPISY_KODOW_ZASILKU_ZUS = uslugi_place.OPISY_KODOW_ZASILKU_ZUS
+OPISY_RODZAJOW_OPIEKI = uslugi_place.OPISY_RODZAJOW_OPIEKI
 
 
 def dodaj_nieobecnosc_zus_rsa(
@@ -6280,11 +6282,16 @@ def dodaj_nieobecnosc_zus_rsa(
     kod_swiadczenia: str,
     okres_od_tekst: str,
     okres_do_tekst: str,
+    rodzaj_opieki: str | None = None,
+    inni_czlonkowie_moga_opiekowac: bool | None = None,
+    wariant_wniosku: str | None = None,
 ) -> int:
     """Zasiłek ZUS za miesiąc należności do ZUSRSA płatnika: ta sama funkcja co CLI
     `place zasilek-zus dodaj`. Okno i strona przekazują napisy z formularza bez przeróbki.
-    Odmowa (kod inny niż 313, okres poza miesiącem, nakładanie, brak podstawy z 12 list przy
-    płatniku ponad 20 ubezpieczonych) wychodzi wyjątkiem bez wiersza."""
+    Pola `rodzaj_opieki`, `inni_czlonkowie_moga_opiekowac` (312) i `wariant_wniosku` (311, 319) idą
+    z formularza, a przy innych kodach są puste. Odmowa (kod spoza listy, okres poza miesiącem,
+    nakładanie, brak podstawy z 12 list przy płatniku ponad 20 ubezpieczonych, limit art. 33) wychodzi
+    wyjątkiem bez wiersza."""
     return uslugi_place.dodaj_nieobecnosc_zus_rsa(
         cfg,
         conn,
@@ -6294,6 +6301,9 @@ def dodaj_nieobecnosc_zus_rsa(
         kod_swiadczenia=kod_swiadczenia,
         okres_od_tekst=okres_od_tekst,
         okres_do_tekst=okres_do_tekst,
+        rodzaj_opieki=rodzaj_opieki,
+        inni_czlonkowie_moga_opiekowac=inni_czlonkowie_moga_opiekowac,
+        wariant_wniosku=wariant_wniosku,
     )
 
 

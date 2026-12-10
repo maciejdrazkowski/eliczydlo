@@ -299,6 +299,8 @@ def test_zasilek_zus_z_strony_i_z_cli_to_ten_sam_wiersz_i_ta_sama_odmowa(
         "liczba_dni": None,
         "kwota": None,
         "pobiera_wynagrodzenie": False,
+        "rodzaj_opieki": None,
+        "wariant_wniosku": None,
     }
 
     # Ta sama odmowa: zasiłek wychodzący poza listopad. CLI i strona mówią to samo i nic nie zapisują.
@@ -327,6 +329,37 @@ def test_zasilek_zus_bez_pracownika_i_zle_okresy_nie_zapisuja_wiersza(klient, cs
     ).status_code == 400
     assert klient.get("/dra-rca-platnika/zasilek").status_code == 405
     assert baza_ksiegowa.execute("SELECT COUNT(*) FROM nieobecnosc_zus_rsa").fetchone()[0] == 0
+
+
+def test_zasilek_zus_312_z_formularza_zapisuje_rodzaj_i_odmawia_bez_oswiadczenia(
+    klient, csrf_sesji, ustawienia, baza_ksiegowa
+):
+    """Pola zasiłku opiekuńczego (312) z formularza idą do usługi: rodzaj opieki i oświadczenie z art. 34.
+    Bez oświadczenia odmowa z komunikatem, bez wiersza. Jan jest sam w 2026-01, więc ZUS wypłaca."""
+    kontekst = kontekst_testowy("formularz zasiłku 312")
+    jan = _umowa(ustawienia.cfg, baza_ksiegowa, kontekst, imie="Jan", nazwisko="Opiekun", pesel=_pesel_nr(1))
+    baza_ksiegowa.commit()
+
+    odp = _post(
+        klient, csrf_sesji, "/dra-rca-platnika/zasilek", okres=OKRES, umowa_id=str(jan),
+        miesiac_naleznosci="2026-11", okres_od="2026-11-02", okres_do="2026-11-04",
+        kod_swiadczenia="312", rodzaj_opieki="dziecko_do_8", inni_czlonkowie="nie",
+    )
+    assert odp.status_code == 200, odp.text
+    assert "Dopisano zasiłek ZUS nr 1 za należności 2026-11." in tekst_strony(odp)
+    assert wiersze(
+        baza_ksiegowa, "SELECT kod_swiadczenia, rodzaj_opieki, wariant_wniosku FROM nieobecnosc_zus_rsa"
+    ) == [("312", "dziecko_do_8", None)]
+
+    odp_bez = _post(
+        klient, csrf_sesji, "/dra-rca-platnika/zasilek", token=TOKEN_2, okres=OKRES, umowa_id=str(jan),
+        miesiac_naleznosci="2026-11", okres_od="2026-11-10", okres_do="2026-11-11",
+        kod_swiadczenia="312", rodzaj_opieki="dziecko_do_8", inni_czlonkowie="",
+    )
+    assert odp_bez.status_code == 200
+    assert "wymaga oświadczenia" in tekst_strony(odp_bez)
+    assert "HX-Refresh" not in odp_bez.headers
+    assert baza_ksiegowa.execute("SELECT COUNT(*) FROM nieobecnosc_zus_rsa").fetchone()[0] == 1
 
 
 @pokrywa_mutacje("usun_nieobecnosc_listy_plac")
