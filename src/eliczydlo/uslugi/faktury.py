@@ -831,6 +831,9 @@ class _PlanKorekty:
     rodzaj_korygowanej: str
     #: ROZ: zaliczki rozliczone przez korygowaną fakturę (korekta rozlicza te same); inaczej ().
     zaliczki_ids: tuple[int, ...]
+    #: Treść korygowanej faktury odtworzona z XML (stan przed korektą); księgi spółki z niej liczą stan po.
+    korygowana: DaneFaktury
+    seria: Seria
 
 
 def _czy_korekta(conn: sqlite3.Connection, faktura_id: int) -> bool:
@@ -956,8 +959,12 @@ def _przygotuj_korekte(
     typ_korekty: int,
     data_wystawienia: date,
     termin_platnosci: date | None,
+    kpir: bool = True,
 ) -> _PlanKorekty:
-    """Wszystkie odmowy korekty — przed rezerwacją numeru (reguła 8)."""
+    """Wszystkie odmowy korekty — przed rezerwacją numeru (reguła 8).
+
+    `kpir=False` dla ksiąg spółki: pominięte są wyłącznie sprawdzenia miesiąca KPiR, bo
+    księgi spółki nie mają wpisu w miesiącu. Reszta (treść, stan przed, JPK) jest wspólna."""
     conn.row_factory = sqlite3.Row
     f = conn.execute(
         "SELECT id, seria, status, nr_ksef, data_wystawienia, potwierdzono_9a, "
@@ -1061,8 +1068,9 @@ def _przygotuj_korekte(
             termin_platnosci=termin_platnosci,
         )
 
-    if f["seria"] == "ZAL":
+    if not kpir or f["seria"] == "ZAL":
         # Zaliczka nie jest w KPiR (art. 14 ust. 3 pkt 1 PIT), więc zamknięty miesiąc KPiR jej nie blokuje.
+        # Księgi spółki (`kpir=False`) nie mają miesiąca KPiR; datę dekretów niesie korekta.
         rok_kpir = data_wystawienia.year
     else:
         rok_kpir, miesiac_kpir, _data = _okres_kpir_korekty(
@@ -1118,6 +1126,8 @@ def _przygotuj_korekte(
         rok_kpir=rok_kpir,
         rodzaj_korygowanej={"FV": "VAT", "ZAL": "ZAL", "ROZ": "ROZ"}[f["seria"]],
         zaliczki_ids=zaliczki_ids,
+        korygowana=korygowana,
+        seria=f["seria"],
     )
 
 
