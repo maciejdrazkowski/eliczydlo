@@ -765,8 +765,12 @@ def _ekran_z_strata_i_zaznaczeniem(qtbot, pomost_zadan, tmp_path):
     )
     ekran = EkranRozliczenieRoczne(cfg, watek)
     qtbot.addWidget(ekran)
-    _pokaz_i_poczekaj(qtbot, pomost_zadan, ekran, rok=ROK_STRAT)
-    qtbot.waitUntil(lambda: ekran._tabela_strat.rowCount() == 1, timeout=5000)
+    # `_zlec_dane` wysyła dwa zlecenia (dane i straty). Czekamy na oba przez pomost:
+    # samo `_POL_DANE` zostawiało wynik strat w kolejce, a tabela strat jest czyszczona
+    # przy każdym odświeżeniu.
+    with pomost_zadan.czekaj_na(qtbot, ekran_modul._POL_DANE, ekran_modul._POL_STRATY):
+        ekran._pole_rok.setText(str(ROK_STRAT))
+        ekran._pokaz()
     ekran._tabela_strat.selectRow(0)
     return cfg, watek, sciezka_bazy, ekran
 
@@ -803,14 +807,19 @@ def test_odliczenie_do_polowy_zapisuje_i_odswieza_ekran(
     )
     try:
         _formularz_odliczenia_przyjmuje(monkeypatch, "50000")
-        ekran._przycisk_odlicz.click()
-        qtbot.waitUntil(lambda: len(zapadka_okien_bledu.statyczne) == 1, timeout=5000)
+        # Po zapisie okno odświeża dane i straty. Tabela strat jest czyszczona na
+        # starcie odświeżenia, więc czekamy na komplet trzech odpowiedzi, nie na tekst komórki.
+        with pomost_zadan.czekaj_na(
+            qtbot,
+            ekran_modul._POL_STRATY_ZAPIS,
+            ekran_modul._POL_DANE,
+            ekran_modul._POL_STRATY,
+        ):
+            ekran._przycisk_odlicz.click()
+        assert len(zapadka_okien_bledu.statyczne) == 1
         assert zapadka_okien_bledu.statyczne[0].tytul == "Straty z lat ubiegłych"
         assert _odliczenia_w_bazie(sciezka_bazy) == [(1, "50000.00", 2026, 0)]
-        qtbot.waitUntil(
-            lambda: "za 2026: 50000,00" in ekran._tabela_strat.item(0, 8).text(),
-            timeout=5000,
-        )
+        assert "za 2026: 50000,00" in ekran._tabela_strat.item(0, 8).text()
     finally:
         watek.zatrzymaj()
         watek.wait()
