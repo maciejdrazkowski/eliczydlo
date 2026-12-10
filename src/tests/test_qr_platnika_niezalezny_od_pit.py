@@ -27,13 +27,14 @@ from pathlib import Path
 
 import pytest
 
-from eliczydlo.bledy import PodatkiError
+from eliczydlo.bledy import NieprawidloweDaneError, PodatkiError
 from eliczydlo.core import config as core_config
 from eliczydlo.core import db
 from eliczydlo.podatki import profil as podatki_profil
 from eliczydlo.podatki import ubezpieczenie as podatki_ubezpieczenie
 from eliczydlo.podatki import wplaty as podatki_wplaty
 from eliczydlo.uslugi import place as uslugi_place
+from eliczydlo.uslugi import podatki as uslugi_podatki
 from eliczydlo.uslugi import przelew_qr as uslugi_przelew_qr
 from eliczydlo.uslugi import rozliczenie as uslugi_rozliczenie
 from tests.conftest import NIP_TESTOWY, oznacz_podmiot
@@ -240,3 +241,75 @@ def test_firma_bez_listy_nie_ma_pozycji_platnika_nawet_gdy_pit_odmawia(jdg, kont
             dzisiaj=DZIS,
         )
     assert blad.value.kod == "przelew_qr.brak_pozycji"
+
+
+def _odmowa_dane_zaliczki(cfg, conn) -> str:
+    """Powód odmowy wyliczenia PIT wprost z `uslugi.podatki.dane_zaliczki` — oczekiwany tekst
+    bierzemy od niezależnego wywołania, nie z funkcji, którą testujemy."""
+    with pytest.raises((PodatkiError, NieprawidloweDaneError)) as oczekiwana:
+        uslugi_podatki.dane_zaliczki(cfg, conn, "2026-12")
+    assert oczekiwana.value.kod == "podatki.brak_okresu_ubezpieczenia"
+    return str(oczekiwana.value)
+
+
+def test_krok4_pokazuje_odmowe_pit_jako_pozycje_z_powodem(jdg):
+    """Wyliczenia JDG (krok 4) nie przerywają się na odmowie PIT: karty PIT i składki niosą
+    powód przy kwocie „—”, VAT liczy się dalej, a suma jest nieznana, nie zerem."""
+    cfg, conn = jdg
+    _profil(conn)
+    _wlasciciel(conn, od=date(2026, 7, 14))
+    powod = _odmowa_dane_zaliczki(cfg, conn)
+
+    wynik = uslugi_rozliczenie.wyliczenia_miesiaca(cfg, conn, "2026-12")
+
+    assert [p.nazwa for p in wynik.pozycje] == ["PIT-36L", "Składka zdrowotna", "VAT"]
+    pit, skladka, vat = wynik.pozycje
+    assert pit.kwota is None and pit.kwota_tekst == "—"
+    assert pit.zastrzezenie == powod
+    assert skladka.kwota is None and skladka.kwota_tekst == "—"
+    assert skladka.zastrzezenie == powod
+    assert vat.kwota is not None
+    assert wynik.razem is None
+    assert wynik.razem_tekst == "—"
+
+
+def test_krok7_nie_przerywa_sie_i_niesie_powod_odmowy_pit(jdg):
+    """Zamknięcie (krok 7) przy odmowie PIT zwraca podsumowanie: wiersz PIT i składki to
+    „nazwa — powód” z myślnikiem, wiersz VAT zostaje bez powodu, a razem jest nieznane."""
+    cfg, conn = jdg
+    _profil(conn)
+    _wlasciciel(conn, od=date(2026, 7, 14))
+    powod = _odmowa_dane_zaliczki(cfg, conn)
+
+    podsumowanie = uslugi_rozliczenie.podsumowanie_zamkniecia(cfg, conn, "2026-12")
+
+    (nazwa_pit, kwota_pit), (nazwa_skladka, kwota_skladka), (nazwa_vat, _) = podsumowanie.kwoty
+    assert nazwa_pit == f"PIT-36L — {powod}"
+    assert nazwa_skladka == f"Składka zdrowotna — {powod}"
+    assert nazwa_vat == "VAT"
+    assert kwota_pit == "—" and kwota_skladka == "—"
+    assert podsumowanie.kwoty_dec[0] is None
+    assert podsumowanie.razem is None
+    assert podsumowanie.razem_tekst == "—"
+
+
+def test_kod_qr_bez_kwoty_cytuje_powod_pozycji_a_nie_stawki(jdg, kontekst):
+    """Kod QR PIT-36L przy odmowie PIT podaje powód tej odmowy. Stary tekst „brak stawek na
+    ten rok albo profil…” był zgadywaniem i przy odmowie okresu ubezpieczenia kłamał."""
+    cfg, conn = jdg
+    _profil(conn)
+    _wlasciciel(conn, od=date(2026, 7, 14))
+    powod = _odmowa_dane_zaliczki(cfg, conn)
+
+    with pytest.raises(PodatkiError) as blad:
+        uslugi_przelew_qr.generuj(
+            cfg,
+            conn,
+            "2026-12",
+            podatki_wplaty.RODZAJ_ZALICZKA_PIT,
+            kontekst=kontekst,
+            dzisiaj=DZIS,
+        )
+    assert blad.value.kod == "przelew_qr.kwota_nieznana"
+    assert powod in str(blad.value)
+    assert "brak stawek" not in str(blad.value)

@@ -127,9 +127,11 @@ def test_miesiac_z_wpisami_nie_jest_pusty_i_ma_trzy_kwoty(tmp_path, conn):
     wyliczenia = rozliczenie.wyliczenia_miesiaca(cfg, conn, OKRES)
 
     assert podsumowanie.pusty is False
-    assert podsumowanie.kwoty == tuple(
+    # Nazwa wiersza kroku 7 może dopisać powód przy kwocie nieznanej; nazwa karty i kwota
+    # muszą być te same co w kroku 4.
+    assert [(n.split(" — ")[0], k) for n, k in podsumowanie.kwoty] == [
         (p.nazwa, p.kwota_tekst) for p in wyliczenia.pozycje
-    )
+    ]
     assert podsumowanie.razem_tekst == wyliczenia.razem_tekst
     assert podsumowanie.ostrzezenie_regul == ""
     assert podsumowanie.wersja_regul != ""
@@ -200,20 +202,17 @@ def test_rok_bez_stawek_daje_myslniki_nie_zera_i_nie_blokuje(tmp_path, conn):
     kwot pokazuje »—«, nigdy zera"* i *„**nie** wyłącza przycisku"*.
 
     Zmierzone przed napisaniem tego testu: `stawki.czy_dostepne(2028)` to
-    `False`, a `wyliczenia_miesiaca` dla 2028 podnosi
-    `podatki.brak_stawek_dla_roku` z wnętrza `uslugi.podatki.dane_zaliczki` —
-    więc `podsumowanie_zamkniecia` MUSI ten wyjątek złapać, inaczej cały
-    ekran (razem z listą kontrolną, która ze stawkami nie ma nic
-    wspólnego) padnie na stanie 5.
+    `False`. Predykat omija wyliczenie, więc ekran nie dochodzi do
+    `dane_zaliczki` dla tego roku; test pilnuje, że stan 9 dalej pokazuje
+    myślniki i pas, a nie wyjątek zabierający cały ekran.
 
     MUTACJA-DOWOD: zamiana `_KWOTA_NIEZNANA` na `"0,00 zł"` w
     gałęzi bez stawek — asercja `"0,00" not in ...` czerwienieje. Zero
     twierdzi „nic nie należne", myślnik mówi „program nie wie"; podmiana
     jednego na drugie jest zmyśleniem kwoty podatkowej.
-    Druga mutacja, którą ten test łapie: usunięcie `except stawki
-    Druga mutacja, którą ten test łapie: usunięcie `except` odmowy `podatki
-    .brak_stawek_dla_roku` z `_kwoty_zamkniecia` — wtedy wywołanie
-    kończy się wyjątkiem, nie wynikiem."""
+    Druga mutacja, którą ten test łapie: usunięcie predykatu `stawki.czy_dostepne(rok)`
+    z `_kwoty_zamkniecia` — wtedy pas stanu 9 znika i asercja o „bez wersji reguł”
+    czerwienieje."""
     cfg = _cfg(tmp_path, data_rozpoczecia=date(ROK, 1, 1))
 
     podsumowanie = rozliczenie.podsumowanie_zamkniecia(cfg, conn, OKRES_BEZ_STAWEK)
@@ -236,7 +235,11 @@ def test_nazwy_kwot_sa_te_same_z_stawkami_i_bez(tmp_path, conn):
     ze_stawkami = rozliczenie.podsumowanie_zamkniecia(cfg, conn, OKRES)
     bez_stawek = rozliczenie.podsumowanie_zamkniecia(cfg, conn, OKRES_BEZ_STAWEK)
 
-    assert [n for n, _ in ze_stawkami.kwoty] == [n for n, _ in bez_stawek.kwoty]
+    # Powód dopisany przy kwocie nieznanej nie zmienia wiersza: porównujemy nazwę karty
+    # sprzed „ — ”.
+    assert [n.split(" — ")[0] for n, _ in ze_stawkami.kwoty] == [
+        n.split(" — ")[0] for n, _ in bez_stawek.kwoty
+    ]
 
 # --- artefakty_miesiaca ------------------------------------------------
 

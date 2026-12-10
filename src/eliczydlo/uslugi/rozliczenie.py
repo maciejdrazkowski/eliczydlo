@@ -2033,8 +2033,9 @@ def wyliczenia_miesiaca(cfg: Konfiguracja, conn: sqlite3.Connection, okres: str)
     """Składa PIT-36L, składkę zdrowotną i VAT w jeden model widoku
     (ekran Wyliczenia).
 
-    PIT-36L i składka idą wprost z `uslugi.podatki.dane_zaliczki` — ta
-    funkcja niczego nie liczy od nowa, tylko
+    PIT-36L i składka idą wprost z `uslugi.podatki.dane_zaliczki`; odmowa tej
+    funkcji (`_dane_pit_lub_powod`) to myślnik w obu kartach z powodem w
+    `zastrzezenie`, a suma jest nieznana. Funkcja niczego nie liczy od nowa, tylko
     formatuje pola `WynikMiesiaca`/`DaneZaliczki` na napisy kwot, tym samym
     wzorcem co `uslugi/podatki.py` (`f"{formatuj_kwote(x)} zł"`).
     Zastrzeżenia (`zastrzezenie_zaliczki`/`zastrzezenie_skladka_
@@ -2088,38 +2089,55 @@ def wyliczenia_miesiaca(cfg: Konfiguracja, conn: sqlite3.Connection, okres: str)
     `nie_dotyczy` w miejsce dwóch kart, których nie ma."""
     if _prowadzi_ksiegi(cfg):
         return _wyliczenia_miesiaca_ksiegi(cfg, conn, okres)
-    dane = uslugi_podatki.dane_zaliczki(cfg, conn, okres)
-    wynik = dane.wynik
+    dane, powod_pit = _dane_pit_lub_powod(cfg, conn, okres)
     kwoty_vat = _kwoty_vat_wg_metody(conn, cfg, okres)
 
-    pit = PozycjaWyliczenia(
-        nazwa="PIT-36L",
-        kwota_tekst=f"{formatuj_kwote(wynik.zaliczka_biezaca)} zł",
-        podstawa_tekst=f"{formatuj_kwote(wynik.dochod_narastajaco)} zł",
-        odliczenia_tekst=f"{formatuj_kwote(dane.odliczenie_skladki_zdrowotnej)} zł",
-        zastrzezenie=dane.zastrzezenie_zaliczki,
-        kwota=wynik.zaliczka_biezaca,
-        podstawa=wynik.dochod_narastajaco,
-        odliczenia=dane.odliczenie_skladki_zdrowotnej,
-    )
-    skladka = PozycjaWyliczenia(
-        nazwa="Składka zdrowotna",
-        kwota_tekst=f"{formatuj_kwote(wynik.skladka_zdrowotna)} zł",
-        podstawa_tekst=f"{formatuj_kwote(wynik.dochod_podstawy_skladki)} zł",
-        odliczenia_tekst="—",
-        zastrzezenie=dane.zastrzezenie_skladka_zdrowotna,
-        kwota=wynik.skladka_zdrowotna,
-        podstawa=wynik.dochod_podstawy_skladki,
-    )
+    if dane is None:
+        # Odmowa `dane_zaliczki` zostaje w obu kartach jako myślnik z powodem: karta bez
+        # kwoty nie może wyglądać jak karta z zerem ani zniknąć z listy.
+        pit = PozycjaWyliczenia(
+            nazwa="PIT-36L",
+            kwota_tekst=_KWOTA_NIEZNANA,
+            podstawa_tekst=_KWOTA_NIEZNANA,
+            odliczenia_tekst=_KWOTA_NIEZNANA,
+            zastrzezenie=powod_pit,
+        )
+        skladka = PozycjaWyliczenia(
+            nazwa="Składka zdrowotna",
+            kwota_tekst=_KWOTA_NIEZNANA,
+            podstawa_tekst=_KWOTA_NIEZNANA,
+            odliczenia_tekst="—",
+            zastrzezenie=powod_pit,
+        )
+    else:
+        wynik = dane.wynik
+        pit = PozycjaWyliczenia(
+            nazwa="PIT-36L",
+            kwota_tekst=f"{formatuj_kwote(wynik.zaliczka_biezaca)} zł",
+            podstawa_tekst=f"{formatuj_kwote(wynik.dochod_narastajaco)} zł",
+            odliczenia_tekst=f"{formatuj_kwote(dane.odliczenie_skladki_zdrowotnej)} zł",
+            zastrzezenie=dane.zastrzezenie_zaliczki,
+            kwota=wynik.zaliczka_biezaca,
+            podstawa=wynik.dochod_narastajaco,
+            odliczenia=dane.odliczenie_skladki_zdrowotnej,
+        )
+        skladka = PozycjaWyliczenia(
+            nazwa="Składka zdrowotna",
+            kwota_tekst=f"{formatuj_kwote(wynik.skladka_zdrowotna)} zł",
+            podstawa_tekst=f"{formatuj_kwote(wynik.dochod_podstawy_skladki)} zł",
+            odliczenia_tekst="—",
+            zastrzezenie=dane.zastrzezenie_skladka_zdrowotna,
+            kwota=wynik.skladka_zdrowotna,
+            podstawa=wynik.dochod_podstawy_skladki,
+        )
     vat = _vat_wyliczenie(kwoty_vat)
 
+    # Suma z nieznanym składnikiem (PIT, składka albo VAT) nie jest sumą: myślnik.
     razem: Decimal | None = None
     kwota_vat = kwoty_vat[0]
-    if kwota_vat is None:
-        razem_tekst = _KWOTA_NIEZNANA
-    else:
-        razem = wynik.zaliczka_biezaca + wynik.skladka_zdrowotna + kwota_vat
-        razem_tekst = f"{formatuj_kwote(razem)} zł"
+    if dane is not None and kwota_vat is not None:
+        razem = dane.wynik.zaliczka_biezaca + dane.wynik.skladka_zdrowotna + kwota_vat
+    razem_tekst = _KWOTA_NIEZNANA if razem is None else f"{formatuj_kwote(razem)} zł"
     wersja = rejestr_regul.wersja_regul(date.fromisoformat(f"{okres}-01"))
 
     return WyliczeniaMiesiaca(
@@ -2419,6 +2437,10 @@ class ZobowiazanieDoZaplaty:
     #: ekran WWW formatuje je sam, a `*_tekst` zostają dla okna i CLI.
     kwota: Decimal | None = None
     zaplacono: Decimal | None = None
+    #: Dlaczego kwoty nie ma (`""`, gdy kwota jest znana). Ten sam powód, który stoi w
+    #: `nazwa` pozycji, bez prefiksu nazwy, żeby komunikat kodu QR mógł go zacytować
+    #: bez powtórzenia nazwy zobowiązania.
+    powod_braku_kwoty: str = ""
 
 
 @dataclass(frozen=True)
@@ -2582,6 +2604,7 @@ def _zobowiazanie_cit(
         return ZobowiazanieDoZaplaty(
             rodzaj=wplaty.RODZAJ_ZALICZKA_CIT,
             nazwa="Zaliczka CIT" + (f" — {powod}" if powod else ""),
+            powod_braku_kwoty=powod,
             kwota_tekst=_KWOTA_NIEZNANA,
             termin=termin,
             odbiorca=odbiorca,
@@ -2722,7 +2745,7 @@ def _zobowiazanie_vat(
                 zaplacono=wplacono,
             )
         return None
-    kwota = _kwoty_vat_wg_metody(conn, cfg, okres)[0]
+    kwota, _, _, powod_kwoty = _kwoty_vat_wg_metody(conn, cfg, okres)
     metoda = podatki_profil.jpk_kwartalny(conn, okres, cfg.data_rozpoczecia)
     if metoda is True:
         if int(okres[5:7]) % 3 != 0:
@@ -2734,6 +2757,7 @@ def _zobowiazanie_vat(
         return ZobowiazanieDoZaplaty(
             rodzaj=wplaty.RODZAJ_VAT,
             nazwa="VAT",
+            powod_braku_kwoty=powod_kwoty,
             kwota_tekst=_KWOTA_NIEZNANA,
             termin=termin,
             odbiorca=odbiorca,
@@ -3029,7 +3053,7 @@ def _zobowiazanie_dra(
         nalezne = uslugi_zus.kwota_dra_do_zaplaty(cfg, conn, okres, dzien)
     except (NieprawidloweDaneError, KonfiguracjaError) as blad:
         return _zobowiazanie_bez_kwoty(
-            wplaty.RODZAJ_SKLADKI_ZUS_PLATNIKA, f"Składki ZUS płatnika (DRA) — {blad}", zaplacono
+            wplaty.RODZAJ_SKLADKI_ZUS_PLATNIKA, "Składki ZUS płatnika (DRA)", str(blad), zaplacono
         )
     return ZobowiazanieDoZaplaty(
         rodzaj=wplaty.RODZAJ_SKLADKI_ZUS_PLATNIKA,
@@ -3138,12 +3162,15 @@ def _dane_pit_lub_powod(
         return None, str(blad)
 
 
-def _zobowiazanie_bez_kwoty(rodzaj: str, nazwa: str, zaplacono: Decimal) -> ZobowiazanieDoZaplaty:
+def _zobowiazanie_bez_kwoty(
+    rodzaj: str, nazwa: str, powod: str, zaplacono: Decimal
+) -> ZobowiazanieDoZaplaty:
     """Pozycja, której kwoty program nie umie policzyć: kwota „—”, bez terminu, odbiorcy
-    i przelewu. `nazwa` niesie powód. Zero byłoby twierdzeniem, że nic nie jest należne."""
+    i przelewu. Powód idzie do `nazwy` (ekran kroku 6) i do `powod_braku_kwoty` (kod QR).
+    Zero byłoby twierdzeniem, że nic nie jest należne."""
     return ZobowiazanieDoZaplaty(
         rodzaj=rodzaj,
-        nazwa=nazwa,
+        nazwa=f"{nazwa} — {powod}",
         kwota_tekst=_KWOTA_NIEZNANA,
         termin="",
         odbiorca="",
@@ -3152,6 +3179,7 @@ def _zobowiazanie_bez_kwoty(rodzaj: str, nazwa: str, zaplacono: Decimal) -> Zobo
         zaplacono_tekst=f"{formatuj_kwote(zaplacono)} zł",
         status="nieoplacone",
         zaplacono=zaplacono,
+        powod_braku_kwoty=powod,
     )
 
 
@@ -3204,9 +3232,7 @@ def _platnosci_miesiaca_jdg(
         okres, Decimal("0")
     )
     if wynik is None:
-        pit = _zobowiazanie_bez_kwoty(
-            wplaty.RODZAJ_ZALICZKA_PIT, f"PIT-36L — {powod_pit}", wplacono_pit
-        )
+        pit = _zobowiazanie_bez_kwoty(wplaty.RODZAJ_ZALICZKA_PIT, "PIT-36L", powod_pit, wplacono_pit)
     else:
         pit = ZobowiazanieDoZaplaty(
             rodzaj=wplaty.RODZAJ_ZALICZKA_PIT,
@@ -3229,7 +3255,7 @@ def _platnosci_miesiaca_jdg(
     ).get(okres, Decimal("0"))
     if wynik is None:
         skladka = _zobowiazanie_bez_kwoty(
-            wplaty.RODZAJ_SKLADKA_ZDROWOTNA, f"Składka zdrowotna — {powod_pit}", wplacono_skladka
+            wplaty.RODZAJ_SKLADKA_ZDROWOTNA, "Składka zdrowotna", powod_pit, wplacono_skladka
         )
     else:
         skladka = ZobowiazanieDoZaplaty(
@@ -3601,6 +3627,15 @@ def artefakty_miesiaca(
     )
 
 
+def _nazwa_kwoty_zamkniecia(pozycja: PozycjaWyliczenia) -> str:
+    """Nazwa wiersza kwot kroku 7. Przy kwocie nieznanej dopisuje powód z karty: wiersz z samym
+    myślnikiem nie mówi, czemu kwoty nie ma, a właściciel nie odróżni wtedy „nie policzono”
+    od „nie dotyczy”. Pierwszy człon nazwy zostaje ten sam co w `_NAZWY_KWOT_ZAMKNIECIA`."""
+    if pozycja.kwota is None and pozycja.zastrzezenie:
+        return f"{pozycja.nazwa} — {pozycja.zastrzezenie}"
+    return pozycja.nazwa
+
+
 def _kwoty_zamkniecia(
     cfg: Konfiguracja, conn: sqlite3.Connection, okres: str, *, poza_zakresem: bool
 ) -> tuple[
@@ -3616,15 +3651,11 @@ def _kwoty_zamkniecia(
     KSIĘGOWĄ, nie podatkową (stan 9; tak samo `kpir.zamkniecie
     .zamknij_miesiac` dopuszcza miesiąc spoza zakresu reguł).
 
-    Wyjątek `podatki.brak_stawek_dla_roku` jest łapany MIMO sprawdzenia
-    predykatem — nie na wszelki wypadek, tylko dlatego, że wyliczenie dla
-    roku bez modułu stawek (2028 r.) podnosi go z wnętrza
-    `uslugi.podatki.dane_zaliczki`. Brak stawek na 2028 r. sprawdza test stawek
-    (`czy_dostepne(2028) is False`). Predykat i wyjątek pytają o to samo,
-    ale predykat pyta o rok okresu, a wyliczenie narastające sięga też
-    innych miesięcy — więc jedna droga bez drugiej zostawia ekran bez
-    listy kontrolnej przy braku, który stan 9 ma pokazywać spokojnym
-    pasem.
+    Brak stawek na rok nie jest tu wyjątkiem: predykat `czy_dostepne` wyłącza
+    wyliczenie przed nim (stan 9), a gdyby stawek zabrakło w miesiącu narastającego
+    wyliczenia, `_dane_pit_lub_powod` zamienia to na myślnik z powodem w pozycji PIT
+    i składki. Ten odczyt nie łapie więc żadnego wyjątku domeny i nie ma czego
+    przepuszczać po cichu.
 
     `poza_zakresem` (stan 4) jest sprawdzany PRZED wyliczeniem i to też
     jest pomiar, nie ostrożność: `podatki.deklaracja.wylicz_narastajaco`
@@ -3662,19 +3693,14 @@ def _kwoty_zamkniecia(
             None,
         )
     if ksiegi_handlowe or stawki.czy_dostepne(rok):
-        try:
-            wyliczenia = wyliczenia_miesiaca(cfg, conn, okres)
-        except PodatkiError as blad:
-            if blad.kod != "podatki.brak_stawek_dla_roku":
-                raise
-        else:
-            return (
-                tuple((p.nazwa, p.kwota_tekst) for p in wyliczenia.pozycje),
-                wyliczenia.razem_tekst,
-                "",
-                tuple(p.kwota for p in wyliczenia.pozycje),
-                wyliczenia.razem,
-            )
+        wyliczenia = wyliczenia_miesiaca(cfg, conn, okres)
+        return (
+            tuple((_nazwa_kwoty_zamkniecia(p), p.kwota_tekst) for p in wyliczenia.pozycje),
+            wyliczenia.razem_tekst,
+            "",
+            tuple(p.kwota for p in wyliczenia.pozycje),
+            wyliczenia.razem,
+        )
     return (
         tuple((nazwa, _KWOTA_NIEZNANA) for nazwa in nazwy_zastepcze),
         _KWOTA_NIEZNANA,
