@@ -8,7 +8,8 @@
 CREATE TABLE IF NOT EXISTS dekret_pomocniczy_faktury (
     dekret_id INTEGER PRIMARY KEY REFERENCES dekret (id),
     faktura_id INTEGER NOT NULL REFERENCES faktura_sprzedazy (id),
-    rola TEXT NOT NULL CHECK (rola IN ('wplata_zaliczki', 'rozliczenie_zaliczek'))
+    rola TEXT NOT NULL CHECK (rola IN ('wplata_zaliczki', 'rozliczenie_zaliczek')),
+    entity_id TEXT NOT NULL DEFAULT ''
 );
 
 CREATE INDEX IF NOT EXISTS ix_dekret_pomocniczy_faktura

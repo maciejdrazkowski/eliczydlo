@@ -38,7 +38,8 @@ from tests.test_zaliczki_spolka import (
 
 _NS = {"f": "http://crd.gov.pl/wzor/2025/06/25/13775/"}
 
-#: Numery KSeF kolejnych wysyłek w teście: ZAL, korekta ZAL, ROZ, korekta ROZ.
+#: Numery KSeF kolejnych wysyłek. Każdy test zaczyna od indeksu 0 (fixture `ksef` jest nowa dla testu):
+#: test korekty ZAL: ZAL=0, korekta=1; test korekty ROZ: ZAL=0, ROZ=1, korekta=2.
 _KSEF_NUMERY = [
     "1122003017-20270320-1A2B3C400001-11",
     "1122003017-20270410-1A2B3C400002-12",
@@ -136,7 +137,7 @@ def test_korekta_zal_storno_i_nowa_wplata_wedlug_stanu_po_korekcie(spolka, ksef)
     _sprawdz_bilans(conn)
 
     xml = korekta.wystawienie.sciezka_xml.read_bytes()
-    assert etree.fromstring(xml).findtext(".//f:RodzajFaktury", namespaces=_NS) == "KOR"
+    assert etree.fromstring(xml).findtext(".//f:RodzajFaktury", namespaces=_NS) == "KOR_ZAL"
     assert _KSEF_NUMERY[0].encode() in xml
 
 
@@ -172,7 +173,7 @@ def test_korekta_roz_storno_domyka_rozrachunek_i_otwiera_nowy(spolka, ksef) -> N
         zaliczki_ids=(zal_id,),
         http=ksef,
     )
-    assert roz.wystawienie.nr_ksef == _KSEF_NUMERY[2]
+    assert roz.wystawienie.nr_ksef == _KSEF_NUMERY[1]
     assert _saldo(conn, "130") == Decimal("615.00")
     assert _saldo(conn, "201") == Decimal("0")
     assert _saldo(conn, "221") == Decimal("-230.00")
@@ -192,7 +193,7 @@ def test_korekta_roz_storno_domyka_rozrachunek_i_otwiera_nowy(spolka, ksef) -> N
         http=ksef,
     )
 
-    assert korekta.wystawienie.nr_ksef == _KSEF_NUMERY[3]
+    assert korekta.wystawienie.nr_ksef == _KSEF_NUMERY[2]
     assert korekta.dekret_id != roz.dekret_id
     assert korekta.rozrachunek_id is not None
     assert _saldo(conn, "130") == Decimal("615.00")
@@ -203,7 +204,7 @@ def test_korekta_roz_storno_domyka_rozrachunek_i_otwiera_nowy(spolka, ksef) -> N
     _sprawdz_bilans(conn)
 
     xml = korekta.wystawienie.sciezka_xml.read_bytes()
-    assert etree.fromstring(xml).findtext(".//f:RodzajFaktury", namespaces=_NS) == "KOR"
+    assert etree.fromstring(xml).findtext(".//f:RodzajFaktury", namespaces=_NS) == "KOR_ROZ"
     assert _KSEF_NUMERY[2].encode() in xml
 
 

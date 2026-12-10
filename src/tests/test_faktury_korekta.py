@@ -572,9 +572,10 @@ def test_cli_koryguj_zly_zapis_pozycji(tmp_path, wywolania, capsys, pozycja):
     assert "BŁĄD: --pozycja" in capsys.readouterr().out
     assert wywolania == []
 
+
 def test_cli_koryguj_spolce_idzie_do_ksiag_nie_do_kpir(tmp_path, wywolania, capsys):
-    """Spółka nie dostaje już odmowy KPiR w dyspozytorze: tor wybiera adapter
-    `klienci.polecenia.koryguj_fakture`. Bez faktury w bazie korekta odmawia przed numerem,
+    """Spółka nie dostaje już odmowy KPiR w dyspozytorze: tor wybiera `_polecenie_faktury_koryguj`
+    (`prowadzi_ksiegi_handlowe`). Bez faktury w bazie korekta odmawia przed numerem,
     a funkcja KPiR nie jest wołana."""
     from eliczydlo.__main__ import main
 

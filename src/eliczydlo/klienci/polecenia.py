@@ -56,7 +56,7 @@ import sqlite3
 from datetime import UTC, date, datetime
 from glob import escape as glob_escape
 from pathlib import Path
-from collections.abc import Mapping, Sequence
+from collections.abc import Sequence
 from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, Any, Callable, Literal
 
@@ -779,58 +779,6 @@ def wystaw_zaliczke_lub_rozliczenie(
         srodowisko=srodowisko,
         seria=rodzaj,
         zaliczki_ids=zaliczki_ids,
-        http=http,
-    )
-
-
-def koryguj_fakture(
-    cfg: Konfiguracja,
-    conn: sqlite3.Connection,
-    *,
-    kontekst: Kontekst,
-    numer_korygowanej: str,
-    nowe_netto: Mapping[int, Decimal] | None = None,
-    nowa_kwota_zaplaty: Decimal | None = None,
-    przyczyna: str,
-    typ_korekty: int,
-    data_wystawienia: date,
-    termin_platnosci: date | None = None,
-    srodowisko: str | None = None,
-    http: httpx.Client | None = None,
-) -> WynikWystawieniaIZaksiegowania | WynikWystawieniaIZadekretowania:
-    """Faktura korygująca (FK) w podmiocie prowadzącym KPiR albo księgi handlowe spółki.
-
-    Jedyne miejsce, przez które CLI `faktury koryguj` woła korektę. Tor wybiera
-    `prowadzi_ksiegi_handlowe`: KPiR zapisuje różnicę przychodu, spółka storno dekretu i nowy
-    dekret według stanu po korekcie. `nowe_netto` to FV i ROZ, `nowa_kwota_zaplaty` to ZAL;
-    zły zestaw to odmowa przed rezerwacją numeru."""
-    if uslugi_ksiegi_dokumenty.prowadzi_ksiegi_handlowe(cfg):
-        return uslugi_ksiegi_dokumenty.koryguj_zadekretuj_i_zasil_rejestr(
-            cfg,
-            conn,
-            kontekst=kontekst,
-            numer_korygowanej=numer_korygowanej,
-            nowe_netto=nowe_netto,
-            nowa_kwota_zaplaty=nowa_kwota_zaplaty,
-            przyczyna=przyczyna,
-            typ_korekty=typ_korekty,
-            data_wystawienia=data_wystawienia,
-            termin_platnosci=termin_platnosci,
-            srodowisko=srodowisko,
-            http=http,
-        )
-    return uslugi_faktury.koryguj_i_zaksieguj(
-        cfg,
-        conn,
-        kontekst=kontekst,
-        numer_korygowanej=numer_korygowanej,
-        nowe_netto=nowe_netto,
-        nowa_kwota_zaplaty=nowa_kwota_zaplaty,
-        przyczyna=przyczyna,
-        typ_korekty=typ_korekty,
-        data_wystawienia=data_wystawienia,
-        termin_platnosci=termin_platnosci,
-        srodowisko=srodowisko,
         http=http,
     )
 

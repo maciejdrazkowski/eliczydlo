@@ -2931,14 +2931,17 @@ def _polecenie_faktury_zaliczkowa(args: argparse.Namespace) -> int:
 def _polecenie_faktury_koryguj(args: argparse.Namespace) -> int:
     """`faktury koryguj` — faktura korygująca FA(3) (RodzajFaktury=KOR,
     seria FK) do faktury przyjętej w KSeF, wysyłka do KSeF i księgowanie
-    różnicy. Tor wybiera `klienci.polecenia.koryguj_fakture`, nie dyspozytor."""
+    różnicy. Tor wybiera tutaj `uslugi.ksiegi_dokumenty.prowadzi_ksiegi_handlowe` (reguła 10):
+    KPiR idzie do `uslugi.faktury.koryguj_i_zaksieguj`, spółka do
+    `uslugi.ksiegi_dokumenty.koryguj_zadekretuj_i_zasil_rejestr`."""
     from eliczydlo.core import stop_9a
     from eliczydlo.faktury import numeracja
     from eliczydlo.faktury import wystaw as faktury_wystaw
     from eliczydlo.rejestr_vat import model as rv_model
     from decimal import Decimal
 
-    from eliczydlo.klienci import polecenia
+    from eliczydlo.uslugi import faktury as uslugi_faktury
+    from eliczydlo.uslugi import ksiegi_dokumenty as uslugi_ksiegi_dokumenty
     from eliczydlo.uslugi.faktury import WynikWystawieniaIZaksiegowania
 
     if (args.pozycja is None) == (args.kwota_zaplaty is None):
@@ -2965,19 +2968,41 @@ def _polecenie_faktury_koryguj(args: argparse.Namespace) -> int:
         return kod_odmowy
 
     try:
-        wynik = polecenia.koryguj_fakture(
-            cfg,
-            conn,
-            kontekst=_kontekst(cfg, "faktury koryguj"),
-            numer_korygowanej=args.faktura,
-            nowe_netto=nowe_netto,
-            nowa_kwota_zaplaty=nowa_kwota_zaplaty,
-            przyczyna=args.przyczyna,
-            typ_korekty=args.typ_korekty,
-            data_wystawienia=args.data or date.today(),
-            termin_platnosci=args.termin,
-            srodowisko=args.srodowisko,
-        )
+        ksiegi_handlowe = uslugi_ksiegi_dokumenty.prowadzi_ksiegi_handlowe(cfg)
+    except KonfiguracjaError as e:
+        return _odmowa_po_otwarciu_bazy(conn, e)
+
+    kontekst = _kontekst(cfg, "faktury koryguj")
+    data_wystawienia = args.data or date.today()
+    try:
+        if ksiegi_handlowe:
+            wynik = uslugi_ksiegi_dokumenty.koryguj_zadekretuj_i_zasil_rejestr(
+                cfg,
+                conn,
+                kontekst=kontekst,
+                numer_korygowanej=args.faktura,
+                nowe_netto=nowe_netto,
+                nowa_kwota_zaplaty=nowa_kwota_zaplaty,
+                przyczyna=args.przyczyna,
+                typ_korekty=args.typ_korekty,
+                data_wystawienia=data_wystawienia,
+                termin_platnosci=args.termin,
+                srodowisko=args.srodowisko,
+            )
+        else:
+            wynik = uslugi_faktury.koryguj_i_zaksieguj(
+                cfg,
+                conn,
+                kontekst=kontekst,
+                numer_korygowanej=args.faktura,
+                nowe_netto=nowe_netto,
+                nowa_kwota_zaplaty=nowa_kwota_zaplaty,
+                przyczyna=args.przyczyna,
+                typ_korekty=args.typ_korekty,
+                data_wystawienia=data_wystawienia,
+                termin_platnosci=args.termin,
+                srodowisko=args.srodowisko,
+            )
     except (
         FakturyError,
         KsefError,
@@ -14633,7 +14658,7 @@ def _uruchom(argv: list[str] | None = None) -> int:
         return _polecenie_faktury_zaliczkowa(args)
 
     if args.polecenie == "faktury" and getattr(args, "faktury_polecenie", None) == "koryguj":
-        # Tor (KPiR albo księgi spółki) wybiera `klienci.polecenia.koryguj_fakture`.
+        # Tor (KPiR albo księgi spółki) wybiera `_polecenie_faktury_koryguj`.
         return _polecenie_faktury_koryguj(args)
 
     if args.polecenie == "faktury" and (
