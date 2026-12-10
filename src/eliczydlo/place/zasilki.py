@@ -59,11 +59,14 @@ PROG_LICZBY_UBEZPIECZONYCH = 20
 #: Stopa zasiłku wypadkowego (314): 100 % podstawy (art. 9 ust. 1 ustawy wypadkowej, t.j.
 #: Dz.U. 2025 poz. 1644, s. 10). Podstawa jak przy chorobowym (art. 9 ust. 3 pkt 1 tej ustawy).
 STOPA_ZASILKU_WYPADKOWEGO = Decimal("1.00")
-#: Wynagrodzenie płatnika (DRA V.02) od zasiłku chorobowego: NIE MA w programie stawki.
-#: Art. 3 ust. 2 u.s.u.s. (Dz.U. 2026 poz. 1474, s. 4) daje płatnikowi prawo do wynagrodzenia
-#: jako procent kwoty świadczeń, a stopę i tryb rozliczenia ustala rozporządzenie ministra.
-#: Takiego rozporządzenia program nie znalazł w ELI (zapytania 10.12.2026), a poradnik ZUS
-#: podaje 0,1 % tylko jako przykład (447,20 zł × 0,1 %). Brak źródła = odmowa, nie stała.
+#: Stopa wynagrodzenia płatnika od zasiłku chorobowego (DRA V.02): § 1 rozporządzenia MPiPS z
+#: 14.12.1998 (Dz.U. 1998 nr 153 poz. 1005), 0,1 % kwoty prawidłowo wypłaconych świadczeń.
+STOPA_WYNAGRODZENIA_PLATNIKA = Decimal("0.001")
+#: Wynagrodzenie płatnika (DRA V.02) od zasiłku chorobowego, § 1 rozporządzenia MPiPS z 14.12.1998
+#: (Dz.U. 1998 nr 153 poz. 1005), wydanego na podstawie art. 3 ust. 2 u.s.u.s.: 0,1 % kwoty
+#: prawidłowo wypłaconych świadczeń. Akt obowiązuje wg ELI (status IN_FORCE, 10.12.2026).
+#: Dotyczy świadczeń „z ubezpieczenia społecznego w razie choroby i macierzyństwa” i art. 3 ust. 2
+#: „z ubezpieczenia chorobowego”, więc zasiłku wypadkowego (314) nie obejmuje.
 
 
 def _grosz(kwota: Decimal) -> Decimal:
@@ -146,22 +149,14 @@ def kwota_zasilku(podstawa: Decimal, dni: int, stopa: Decimal) -> Decimal:
 
 
 def wynagrodzenie_platnika_od_zasilkow(kwota_zasilkow: Decimal) -> Decimal:
-    """DRA V.02: wynagrodzenie płatnika od kwoty zasiłków CHOROBOWYCH (V.01). Bez zasiłków V.02 wynosi 0.
-
-    Z zasiłkiem chorobowym płatnika stawki nie ma: odmowa (art. 3 ust. 2 u.s.u.s., Dz.U. 2026
-    poz. 1474, s. 4). Wynagrodzenia nie wolno zgadnąć ani wziąć z przykładu poradnika.
+    """DRA V.02: wynagrodzenie płatnika od kwoty zasiłków chorobowych (313), do których płatnik
+    dopisał wynagrodzenie. § 1 rozporządzenia z 14.12.1998 (Dz.U. 1998 nr 153 poz. 1005): 0,1 %
+    kwoty prawidłowo wypłaconych świadczeń. Zaokrąglenie do grosza jak wszystkie kwoty DRA
+    (połówka w górę). Bez zasiłków V.02 wynosi 0,00.
     """
     if kwota_zasilkow < 0:
         raise NieprawidloweDaneError("Kwota zasiłków nie może być ujemna.", kod="place.zasilek")
-    if kwota_zasilkow == 0:
-        return Decimal("0.00")
-    raise NieprawidloweDaneError(
-        "Płatnik wypłacił zasiłek chorobowy, a wynagrodzenie płatnika (DRA, pole V.02) nie ma "
-        "stawki w programie. Art. 3 ust. 2 u.s.u.s. (Dz.U. 2026 poz. 1474, s. 4) daje płatnikowi "
-        "wynagrodzenie jako procent świadczeń i odsyła stopę do rozporządzenia ministra; program "
-        "takiego rozporządzenia nie znalazł w ELI, więc DRA nie powstaje. Program nie zgaduje stopy.",
-        kod="place.zasilek",
-    )
+    return _grosz(kwota_zasilkow * STOPA_WYNAGRODZENIA_PLATNIKA)
 
 
 def platnik_wyplaca_zasilki(liczba_ubezpieczonych: int) -> bool:

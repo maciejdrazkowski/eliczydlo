@@ -832,6 +832,16 @@ def _dane_platnika(
         (z.kwota for z in zasilki if z.kwota is not None and z.kod_swiadczenia == "313"),
         Decimal("0"),
     )
+    # V.02: wynagrodzenie od zasiłków 313, przy których płatnik zdecydował je pobrać (art. 3 ust. 2 u.s.u.s.,
+    # § 1 rozporządzenia z 14.12.1998). Jedną decyzję za miesiąc pilnuje zapis zasiłku.
+    wynagrodzenie_podstawa = sum(
+        (
+            z.kwota
+            for z in zasilki
+            if z.kwota is not None and z.kod_swiadczenia == "313" and z.pobiera_wynagrodzenie
+        ),
+        Decimal("0"),
+    )
     # V.03: zasiłki wypadkowe (314) wypłacone przez płatnika; bez wynagrodzenia (art. 3 ust. 2 u.s.u.s.
     # dotyczy tylko świadczeń z ubezpieczenia chorobowego).
     zasilki_wypadkowe = sum(
@@ -855,7 +865,7 @@ def _dane_platnika(
         nieobecnosci=_nieobecnosci_rsa(conn, zatwierdzone) + _nieobecnosci_zus_rsa(conn, miesiac),
         zasilki_chorobowe=zasilki_chorobowe,
         zasilki_wypadkowe=zasilki_wypadkowe,
-        wynagrodzenie_od_zasilkow=place_zasilki.wynagrodzenie_platnika_od_zasilkow(zasilki_chorobowe),
+        wynagrodzenie_od_zasilkow=place_zasilki.wynagrodzenie_platnika_od_zasilkow(wynagrodzenie_podstawa),
     )
 
 

@@ -59,8 +59,12 @@ DZIS = date(2026, 12, 10)
 NS = {"k": PRZESTRZEN_NAZW}
 
 
-def _cfg(tmp_path, *, forma: str = "sp_zoo", nazwa: str | None = NAZWA) -> Konfiguracja:
+def _cfg(
+    tmp_path, *, forma: str = "sp_zoo", nazwa: str | None = NAZWA, pobiera: bool | None = True
+) -> Konfiguracja:
     zus = {} if nazwa is None else {"nazwa_skrocona_platnika": nazwa}
+    if pobiera is not None:
+        zus["platnik_pobiera_wynagrodzenie"] = pobiera
     return Konfiguracja(
         katalog_glowny=tmp_path,
         dane_surowe={
@@ -1019,13 +1023,15 @@ def _platnik_21_osob_z_dwunastoma_listami(cfg, conn, kontekst) -> list[int]:
     return umowy
 
 
-def test_platnik_powyzej_20_zasilek_liczony_z_podstawy_i_odmowa_dra_bez_v02(tmp_path, conn, kontekst):
+def test_platnik_powyzej_20_zasilek_v02_v05_i_ix02_w_dra(tmp_path, conn, kontekst):
     # Ręcznie. Podstawa: brutto 5000,00 − emerytalne 488,00 (9,76 %) − rentowe 75,00 (1,5 %) −
     # chorobowe 122,50 (2,45 %) = 4314,50 w każdym z 12 miesięcy (art. 3 pkt 3, art. 36 ust. 1, art. 38 ust. 1).
     # Średnia 4314,50 jest wyżej niż minimum 4806,00 × 0,8629 = 4147,10 (art. 45 ust. 1).
     # Zasiłek za 3 dni (2–4.11.2026): 4314,50 × 3 × 0,8 / 30 = 345,16 (art. 11 ust. 1 i 5, art. 36 ust. 3).
     # Zasiłek wchodzi do ZUSRSA z dniami i kwotą oraz na listę listopada jako przychód z innych źródeł.
-    # DRA odmawia: V.02 nie ma stawki w źródle (art. 3 ust. 2 u.s.u.s.), więc plik nie powstaje.
+    # V.02 (§ 1 rozporządzenia MPiPS z 14.12.1998, Dz.U. 1998 nr 153 poz. 1005): 0,1 % × 345,16 = 0,34516 → 0,35.
+    # V.05 = V.01 + V.02 = 345,16 + 0,35 = 345,51. IX.02 = IV.37 + VI.07 + VII.03 − V.05 = 33222,00 + 8154,51 +
+    # 2677,50 − 345,51 = 43708,50 (te same składniki co w teście zasiłku 314, z zasiłkiem 313 zamiast 314).
     cfg = _cfg(tmp_path)
     umowy = _platnik_21_osob_z_dwunastoma_listami(cfg, conn, kontekst)
 
@@ -1040,10 +1046,61 @@ def test_platnik_powyzej_20_zasilek_liczony_z_podstawy_i_odmowa_dra_bez_v02(tmp_
         (umowy[0],),
     ).fetchone() == ("345.16",)
 
-    with pytest.raises(NieprawidloweDaneError, match="stawki") as blad:
-        uslugi_zus.dra_rca_kedu_platnika(cfg, conn, "2026-12", dzis=DZIS)
-    assert "V.02" in str(blad.value)
-    assert not uslugi_zus.sciezka_pliku_platnika(cfg, "2026-12").exists()
+    wynik = uslugi_zus.dra_rca_kedu_platnika(cfg, conn, "2026-12", dzis=DZIS)
+
+    xml = etree.fromstring(wynik.xml)
+    assert _pole(xml, "/k:KEDU/k:ZUSDRA/k:V/k:p1") == "345.16"
+    assert _pole(xml, "/k:KEDU/k:ZUSDRA/k:V/k:p2") == "0.35"
+    assert _pole(xml, "/k:KEDU/k:ZUSDRA/k:V/k:p5") == "345.51"
+    assert wynik.zasilki_do_potracenia == Decimal("345.51")
+    assert uslugi_zus.kwota_dra_do_zaplaty(cfg, conn, "2026-12", DZIS) == Decimal("43708.50")
+
+
+def test_v02_przelacznik_nie_pobiera_daje_zero_i_v05_bez_wynagrodzenia(tmp_path, conn, kontekst):
+    # Ręcznie. Płatnik nie dopisuje wynagrodzenia (pobiera_wynagrodzenie=False, jawnie, mimo true w configu):
+    # V.02 = 0,00, V.05 = V.01 = 345,16, IX.02 = 33222,00 + 8154,51 + 2677,50 − 345,16 = 43708,85.
+    cfg = _cfg(tmp_path)
+    umowy = _platnik_21_osob_z_dwunastoma_listami(cfg, conn, kontekst)
+    uslugi_place.dodaj_nieobecnosc_zus_rsa(
+        cfg, conn, kontekst=kontekst, **_zasilek(umowy[0]), pobiera_wynagrodzenie=False
+    )
+    assert _dziennik_zasilku(conn)["pobiera_wynagrodzenie"] is False
+    _lista_zatwierdzona(cfg, conn, kontekst, "2026-11", [(umowa, "5000.00") for umowa in umowy])
+
+    wynik = uslugi_zus.dra_rca_kedu_platnika(cfg, conn, "2026-12", dzis=DZIS)
+
+    xml = etree.fromstring(wynik.xml)
+    assert _pole(xml, "/k:KEDU/k:ZUSDRA/k:V/k:p1") == "345.16"
+    assert _pole(xml, "/k:KEDU/k:ZUSDRA/k:V/k:p2") == "0.00"
+    assert _pole(xml, "/k:KEDU/k:ZUSDRA/k:V/k:p5") == "345.16"
+    assert uslugi_zus.kwota_dra_do_zaplaty(cfg, conn, "2026-12", DZIS) == Decimal("43708.85")
+
+
+def test_v02_bez_klucza_w_configu_odmawia_przy_platniku_wyplacajacym_zasilek(tmp_path, conn, kontekst):
+    # Brak `[zus] platnik_pobiera_wynagrodzenie` przy zasiłku płatnika: odmowa z nazwą klucza, bez wiersza.
+    cfg = _cfg(tmp_path, pobiera=None)
+    umowy = _platnik_21_osob_z_dwunastoma_listami(cfg, conn, kontekst)
+    with pytest.raises(KonfiguracjaError, match="platnik_pobiera_wynagrodzenie") as blad:
+        uslugi_place.dodaj_nieobecnosc_zus_rsa(cfg, conn, kontekst=kontekst, **_zasilek(umowy[0]))
+    assert blad.value.kod == "konfiguracja.zus_pobiera_wynagrodzenie_brak"
+    assert conn.execute("SELECT COUNT(*) FROM nieobecnosc_zus_rsa").fetchone()[0] == 0
+
+
+def test_v02_jedna_decyzja_za_miesiac_odmawia_zasilku_z_inna(tmp_path, conn, kontekst):
+    # Pierwszy zasiłek za listopad idzie z configu (true). Drugi tego samego miesiąca z false odmawia,
+    # bo wynagrodzenie (V.02) jest jedną decyzją za cały miesiąc. Wiersz nie powstaje.
+    cfg = _cfg(tmp_path)
+    umowy = _platnik_21_osob_z_dwunastoma_listami(cfg, conn, kontekst)
+    uslugi_place.dodaj_nieobecnosc_zus_rsa(cfg, conn, kontekst=kontekst, **_zasilek(umowy[0]))
+    with pytest.raises(NieprawidloweDaneError, match="inną decyzją"):
+        uslugi_place.dodaj_nieobecnosc_zus_rsa(
+            cfg,
+            conn,
+            kontekst=kontekst,
+            **_zasilek(umowy[0], okres_od_tekst="2026-11-10", okres_do_tekst="2026-11-11"),
+            pobiera_wynagrodzenie=False,
+        )
+    assert conn.execute("SELECT COUNT(*) FROM nieobecnosc_zus_rsa").fetchone()[0] == 1
 
 
 def test_platnik_powyzej_20_zasilek_wypadkowy_314_w_dra_jako_v03_z_xsd(tmp_path, conn, kontekst):

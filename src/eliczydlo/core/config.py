@@ -781,6 +781,25 @@ class Konfiguracja:
         return nazwa
 
     @property
+    def zus_platnik_pobiera_wynagrodzenie(self) -> bool:
+        """Domyślna decyzja płatnika o wynagrodzeniu od zasiłków (DRA V.02): `[zus] platnik_pobiera_wynagrodzenie`,
+        `true` albo `false`. Czytana tylko przy zasiłku wypłacanym przez płatnika (ponad 20 ubezpieczonych).
+        Brak klucza albo wartość inna niż bool to odmowa: program nie zgaduje decyzji płatnika (reguła 5)."""
+        wartosc = self.dane_surowe.get("zus", {}).get("platnik_pobiera_wynagrodzenie")
+        if wartosc is None:
+            raise KonfiguracjaError(
+                "config.toml [zus] platnik_pobiera_wynagrodzenie nie jest ustawiony, a płatnik wypłaca zasiłek. "
+                "Wpisz true albo false: wynagrodzenie płatnika (DRA V.02, 0,1 %) program nie zgaduje.",
+                kod="konfiguracja.zus_pobiera_wynagrodzenie_brak",
+            )
+        if not isinstance(wartosc, bool):
+            raise KonfiguracjaError(
+                "config.toml [zus] platnik_pobiera_wynagrodzenie ma być true albo false (bez cudzysłowu).",
+                kod="konfiguracja.zus_pobiera_wynagrodzenie_typ",
+            )
+        return wartosc
+
+    @property
     def aktualizacja_sprawdzaj_przy_starcie(self) -> bool:
         """Czy przy starcie okna sprawdzać GitHub Releases o nową wersję.
 

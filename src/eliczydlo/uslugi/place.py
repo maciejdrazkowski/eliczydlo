@@ -1293,6 +1293,14 @@ def _podstawa_zasilku(
     )
 
 
+def _pobiera_wynagrodzenie(cfg: Konfiguracja, jawnie: bool | None) -> bool:
+    """Przełącznik „ppłatnik pobiera wynagrodzenie” (art. 3 ust. 2 u.s.u.s.): jawna wartość wołającego
+    albo domyślna z `[zus] platnik_pobiera_wynagrodzenie`. Brak klucza to odmowa z jego nazwą (reguła 5)."""
+    if jawnie is not None:
+        return jawnie
+    return cfg.zus_platnik_pobiera_wynagrodzenie
+
+
 def dodaj_nieobecnosc_zus_rsa(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,
@@ -1303,6 +1311,7 @@ def dodaj_nieobecnosc_zus_rsa(
     kod_swiadczenia: str,
     okres_od_tekst: str,
     okres_do_tekst: str,
+    pobiera_wynagrodzenie: bool | None = None,
 ) -> int:
     """Zgłasza w ZUSRSA zasiłek chorobowy (kod 313) albo wypadkowy (kod 314).
 
@@ -1312,7 +1321,9 @@ def dodaj_nieobecnosc_zus_rsa(
     podstawy z 12 zatwierdzonych list (`place.zasilki`) idą do ZUSRSA, a DRA rozlicza kwotę ze
     składek (art. 46 ust. 2 u.s.u.s.). Odmowy: umowa spoza umowy o pracę, kod inny niż 313,
     miesiąc spoza RRRR-MM, okres poza miesiącem albo umową, nakładanie na wpisany zasiłek tej
-    umowy, brak zgłoszeń do chorobowego, podstawa bez 12 miesięcy wynagrodzenia z list.
+    umowy, brak zgłoszeń do chorobowego, podstawa bez 12 miesięcy wynagrodzenia z list. Przy zasiłku 313 wypłacanym przez płatnika decyzja o
+    wynagrodzeniu (DRA V.02) bierze się z `pobiera_wynagrodzenie` albo z configu; brak klucza, a też
+    zasiłki z inną decyzją za ten sam miesiąc, to odmowa.
     """
     umowa = kartoteka.pobierz_umowe(conn, umowa_id)
     if umowa is None:
@@ -1367,6 +1378,20 @@ def dodaj_nieobecnosc_zus_rsa(
             else place_zasilki.STOPA_ZASILKU_WYPADKOWEGO
         )
         kwota = place_zasilki.kwota_zasilku(podstawa, liczba_dni, stopa)
+    wynagrodzenie_od_zasilku = False
+    if platnik_wyplaca and kod_swiadczenia == "313":
+        wynagrodzenie_od_zasilku = _pobiera_wynagrodzenie(cfg, pobiera_wynagrodzenie)
+        decyzje = {
+            z.pobiera_wynagrodzenie
+            for z in place_zasilek_zus.dla_miesiaca(conn, miesiac_naleznosci)
+            if z.kwota is not None and z.kod_swiadczenia == "313"
+        }
+        if decyzje - {wynagrodzenie_od_zasilku}:
+            raise NieprawidloweDaneError(
+                f"Za {miesiac_naleznosci} są już zasiłki płatnika z inną decyzją o wynagrodzeniu (DRA V.02). "
+                "Wynagrodzenie płatnika jest jedną decyzją za cały miesiąc, więc nowy zasiłek musi mieć tę samą.",
+                kod="place.zasilek_wynagrodzenie",
+            )
     for istniejacy in place_zasilek_zus.dla_umowy_w_miesiacu(conn, umowa_id, miesiac_naleznosci):
         if okres_od <= istniejacy.okres_do and okres_do >= istniejacy.okres_od:
             raise NieprawidloweDaneError(
@@ -1390,6 +1415,7 @@ def dodaj_nieobecnosc_zus_rsa(
             okres_do=okres_do,
             liczba_dni=liczba_dni,
             kwota=kwota,
+            pobiera_wynagrodzenie=wynagrodzenie_od_zasilku,
         )
         dziennik.zapisz(
             conn,
@@ -1407,6 +1433,7 @@ def dodaj_nieobecnosc_zus_rsa(
                 "platnik_wyplaca": platnik_wyplaca,
                 "liczba_dni": liczba_dni,
                 "kwota": None if kwota is None else str(kwota),
+                "pobiera_wynagrodzenie": wynagrodzenie_od_zasilku,
             },
         )
     return id_nowy

@@ -109,11 +109,13 @@ def test_dni_zasilkowe_odwrotny_okres_odmawia():
         z.liczba_dni_zasilkowych(date(2026, 11, 4), date(2026, 11, 2))
 
 
-def test_wynagrodzenie_platnika_v02_z_zasilkiem_chorobowym_odmowa():
-    # Brak źródła stawki (art. 3 ust. 2 u.s.u.s., Dz.U. 2026 poz. 1474, s. 4): zasiłek 345,16 zł
-    # nie dostaje V.02 z przykładu poradnika (0,1 %). Program odmawia zamiast zgadywać.
-    with pytest.raises(NieprawidloweDaneError, match="nie ma stawki"):
-        z.wynagrodzenie_platnika_od_zasilkow(D("345.16"))
+def test_wynagrodzenie_platnika_v02_0_1_procent_zaokraglone_do_grosza_jak_w_dra():
+    # § 1 rozporządzenia MPiPS z 14.12.1998 (Dz.U. 1998 nr 153 poz. 1005): 0,1 % kwoty prawidłowo wypłaconych
+    # świadczeń. Ręcznie: 345,16 × 0,001 = 0,34516 → 0,35; 447,20 × 0,001 = 0,4472 → 0,45;
+    # 5,00 × 0,001 = 0,005, połówka zaokrąglona w górę do 0,01 (jak każda kwota DRA).
+    assert z.wynagrodzenie_platnika_od_zasilkow(D("345.16")) == D("0.35")
+    assert z.wynagrodzenie_platnika_od_zasilkow(D("447.20")) == D("0.45")
+    assert z.wynagrodzenie_platnika_od_zasilkow(D("5.00")) == D("0.01")
 
 
 def test_wynagrodzenie_platnika_bez_zasilkow_jest_zero():

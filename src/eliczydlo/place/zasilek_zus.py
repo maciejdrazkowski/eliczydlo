@@ -16,7 +16,8 @@ from datetime import date
 from decimal import Decimal
 
 _KOLUMNY = (
-    "id, umowa_placowa_id, miesiac_naleznosci, kod_swiadczenia, okres_od, okres_do, liczba_dni, kwota"
+    "id, umowa_placowa_id, miesiac_naleznosci, kod_swiadczenia, okres_od, okres_do, liczba_dni, kwota, "
+    "pobiera_wynagrodzenie"
 )
 
 
@@ -31,6 +32,8 @@ class ZasilekZus:
     #: Dni zasiłkowe (III.B p5) i kwota (III.B p6); oba puste dla zasiłku wypłacanego przez ZUS.
     liczba_dni: int | None
     kwota: Decimal | None
+    #: Czy płatnik dopisuje wynagrodzenie od tego zasiłku (DRA V.02); zawsze False dla zasiłku z ZUS.
+    pobiera_wynagrodzenie: bool
 
 
 def _z_wiersza(w: tuple) -> ZasilekZus:
@@ -43,6 +46,7 @@ def _z_wiersza(w: tuple) -> ZasilekZus:
         okres_do=date.fromisoformat(w[5]),
         liczba_dni=w[6],
         kwota=None if w[7] is None else Decimal(w[7]),
+        pobiera_wynagrodzenie=bool(w[8]),
     )
 
 
@@ -56,11 +60,13 @@ def wstaw(
     okres_do: date,
     liczba_dni: int | None,
     kwota: Decimal | None,
+    pobiera_wynagrodzenie: bool,
 ) -> int:
     kursor = conn.execute(
         "INSERT INTO nieobecnosc_zus_rsa "
-        "(umowa_placowa_id, miesiac_naleznosci, kod_swiadczenia, okres_od, okres_do, liczba_dni, kwota) "
-        "VALUES (?, ?, ?, ?, ?, ?, ?)",
+        "(umowa_placowa_id, miesiac_naleznosci, kod_swiadczenia, okres_od, okres_do, liczba_dni, kwota, "
+        "pobiera_wynagrodzenie) "
+        "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
         (
             umowa_id,
             miesiac_naleznosci,
@@ -69,6 +75,7 @@ def wstaw(
             okres_do.isoformat(),
             liczba_dni,
             None if kwota is None else str(kwota),
+            int(pobiera_wynagrodzenie),
         ),
     )
     return int(kursor.lastrowid or 0)
