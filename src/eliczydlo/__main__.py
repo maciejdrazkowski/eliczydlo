@@ -14099,7 +14099,7 @@ def _uruchom(argv: list[str] | None = None) -> int:
     place_zasilek_dodaj.add_argument(
         "--wariant",
         choices=place_zasilki_modul.WARIANTY_MACIERZYNSKIE,
-        help="tylko 311 i 319: standard (art. 31 ust. 1-2) albo art_30a (wniosek, 81,5 %, art. 31 ust. 3)",
+        help="tylko 311 i 319: standard (art. 31 ust. 1-2) albo art_30a (wniosek, 81,5 %%, art. 31 ust. 3)",
     )
     place_zasilek_usun = place_zasilek_sub.add_parser(
         "usun", help="usuń zasiłek z ZUSRSA, dopóki DRA za jego miesiąc nie jest złożona"
