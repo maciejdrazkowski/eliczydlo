@@ -35,6 +35,7 @@ from eliczydlo.bledy import (
 )
 from eliczydlo import __version__
 from eliczydlo.kpir.reguly import RegulaZakupu, zdanie_propozycji
+from eliczydlo.podatki import status_vat as podatki_status_vat
 from eliczydlo.podatki import wplaty as podatki_wplaty
 from eliczydlo.zlozenia.model import (
 
@@ -1765,6 +1766,65 @@ def _polecenie_cit_profil_pokaz(args: argparse.Namespace) -> int:
     print(f"  Zaliczki: {karta.czestotliwosc_zaliczek}")
     print(f"  Stawka: {regula.wartosc} ({regula.klucz})")
     print(f"  Źródło stawki: {regula.zrodlo}")
+    return 0
+
+
+def _polecenie_vat_spolki_ustal(args: argparse.Namespace) -> int:
+    """`vat-spolki ustal` — kartoteka statusu VAT spółki z o.o.
+
+    `--podstawa` jest wymagana, bo status VAT decyduje o tym, czy sprzedaż jest
+    zwolniona z art. 113, a program nie sprawdza, skąd spółka ma ten status.
+    Odmowa formy (JDG) przychodzi z bramy w usłudze, przed zapisem."""
+    from eliczydlo.bledy import KonfiguracjaError, NieprawidloweDaneError
+    from eliczydlo.uslugi import vat_spolki as uslugi_vat_spolki
+
+    try:
+        obowiazuje_od = date.fromisoformat(args.od)
+    except ValueError:
+        print(f"ODMOWA: data „{args.od}” nie ma postaci RRRR-MM-DD.")
+        return 1
+    cfg, conn = _otworz_baze(args)
+    try:
+        id_kartoteki = uslugi_vat_spolki.ustal(
+            cfg,
+            conn,
+            kontekst=_kontekst(cfg, f"vat-spolki ustal {args.od}"),
+            obowiazuje_od=obowiazuje_od,
+            status_vat=args.status_vat,
+            podstawa=args.podstawa,
+        )
+    except (KonfiguracjaError, NieprawidloweDaneError) as e:
+        print(f"ODMOWA: {e}")
+        return 1
+    finally:
+        conn.close()
+    print(
+        f"Kartoteka statusu VAT spółki {id_kartoteki} obowiązuje od {args.od}: "
+        f"status {args.status_vat}. Poprzednia, jeśli była, została DOMKNIĘTA dniem "
+        "poprzedzającym."
+    )
+    return 0
+
+
+def _polecenie_vat_spolki_lista(args: argparse.Namespace) -> int:
+    """`vat-spolki lista` — okresy kartoteki statusu VAT spółki."""
+    from eliczydlo.bledy import KonfiguracjaError
+    from eliczydlo.uslugi import vat_spolki as uslugi_vat_spolki
+
+    cfg, conn = _otworz_baze(args)
+    try:
+        okresy = uslugi_vat_spolki.lista(cfg, conn)
+    except KonfiguracjaError as e:
+        print(f"ODMOWA: {e}")
+        return 1
+    finally:
+        conn.close()
+    if not okresy:
+        print("Kartoteka statusu VAT spółki jest pusta. Zapisz ją poleceniem `vat-spolki ustal`.")
+        return 0
+    for okres in okresy:
+        do = "nadal" if okres.obowiazuje_do is None else okres.obowiazuje_do.isoformat()
+        print(f"{okres.obowiazuje_od.isoformat()} — {do}: {okres.status_vat}")
     return 0
 
 
@@ -11435,6 +11495,35 @@ def _uruchom(argv: list[str] | None = None) -> int:
         help="zapisz zestawienie do `20_BIEZACE/{rok}/cit/` jako plik CSV",
     )
 
+    vat_spolki_parser = subparsers.add_parser(
+        "vat-spolki",
+        help="status VAT spółki z o.o. (VAT-R, zwolnienie z art. 113): kartoteka spółki",
+    )
+    vat_spolki_sub = vat_spolki_parser.add_subparsers(dest="vat_spolki_polecenie")
+
+    vat_spolki_ustal = vat_spolki_sub.add_parser(
+        "ustal", help="zapisz status VAT spółki obowiązujący od wskazanego dnia"
+    )
+    vat_spolki_ustal.add_argument("--od", required=True, metavar="RRRR-MM-DD")
+    vat_spolki_ustal.add_argument(
+        "--status-vat",
+        dest="status_vat",
+        required=True,
+        choices=list(podatki_status_vat.STATUSY_VAT_SPOLKI),
+    )
+    vat_spolki_ustal.add_argument(
+        "--podstawa",
+        required=True,
+        help=(
+            "skąd wiadomo, że spółka ma taki status (np. zgłoszenie VAT-R, zwolnienie "
+            "z art. 113); program tego nie sprawdza"
+        ),
+    )
+
+    vat_spolki_lista = vat_spolki_sub.add_parser(
+        "lista", help="kartoteka statusu VAT spółki, od najstarszego okresu"
+    )
+
     monitoring_parser = subparsers.add_parser(
         "monitoring",
         help="kalendarz roczny publikacji przepisowych: stan i potwierdzenie przeglądu",
@@ -14515,6 +14604,12 @@ def _uruchom(argv: list[str] | None = None) -> int:
                 return _polecenie_podatki_zwiazek_ustaw(args)
             if args.zwiazek_polecenie == "cofnij":
                 return _polecenie_podatki_zwiazek_cofnij(args)
+
+    if args.polecenie == "vat-spolki":
+        if args.vat_spolki_polecenie == "ustal":
+            return _polecenie_vat_spolki_ustal(args)
+        if args.vat_spolki_polecenie == "lista":
+            return _polecenie_vat_spolki_lista(args)
 
     if args.polecenie == "rozliczenie":
         # BEZ `_brama_kpir`: to świadome zdjęcie odmowy, nie jej przeoczenie.

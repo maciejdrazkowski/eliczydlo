@@ -1,0 +1,166 @@
+"""Status VAT podmiotu w czasie — jeden odczyt dla obu form prawnych.
+
+Dwie kartoteki trzymają ten sam fakt (czy podmiot jest czynnym podatnikiem
+VAT, zwolnionym z art. 113 czy niezarejestrowany), każda dla innej formy:
+
+* `profil_podatkowy` (migracja 0026) — podatnik PIT (JDG),
+* `profil_vat_spolki` (migracja 0093) — spółka z o.o., która nie ma formy PIT.
+
+Ten moduł czyta je obie przez jedno pytanie: `okresy` i `na_dzien`. Nie
+rozgałęzia się po formie prawnej: tabela, która ma wiersze, mówi, która forma
+prowadzi kartotekę. O tym, KTO może zapisać kartotekę spółki, decyduje
+`uslugi.vat_spolki` (brama formy), nie ten moduł.
+
+Oba zestawy wierszy naraz to błąd danych: dwa statusy tego samego dnia to dwie
+odpowiedzi na pytanie o VAT, a program nie wybiera jednej z nich.
+
+Ten moduł NIE importuje `podatki.profil` (ten importuje go), żeby nie powstał
+cykl. Dlatego czyta tabelę `profil_podatkowy` wprost, tylko trzy kolumny.
+"""
+
+from __future__ import annotations
+
+import sqlite3
+from dataclasses import dataclass
+from datetime import date, timedelta
+
+from eliczydlo.bledy import NieprawidloweDaneError, PodatkiError
+from eliczydlo.core import dziennik as core_dziennik
+from eliczydlo.core.db import wymagany_lastrowid
+from eliczydlo.core.transakcja import transakcja
+
+STATUSY_VAT_SPOLKI: tuple[str, ...] = ("czynny", "zwolniony", "niezarejestrowany")
+
+_TABELA_PROFILU = "profil_podatkowy"
+_TABELA_SPOLKI = "profil_vat_spolki"
+
+
+@dataclass(frozen=True)
+class OkresVat:
+    """Status VAT podmiotu w okresie obowiązywania. `obowiazuje_do` `None`
+    znaczy „obowiązuje nadal”."""
+
+    obowiazuje_od: date
+    obowiazuje_do: date | None
+    status_vat: str
+
+    def obowiazuje(self, dzien: date) -> bool:
+        if dzien < self.obowiazuje_od:
+            return False
+        return self.obowiazuje_do is None or dzien <= self.obowiazuje_do
+
+
+def _czytaj(conn: sqlite3.Connection, tabela: str) -> tuple[OkresVat, ...]:
+    # Nazwa tabeli pochodzi z dwóch stałych powyżej, nie z wejścia użytkownika.
+    wiersze = conn.execute(
+        f"SELECT obowiazuje_od, obowiazuje_do, status_vat FROM {tabela} "  # noqa: S608
+        "ORDER BY obowiazuje_od"
+    ).fetchall()
+    return tuple(
+        OkresVat(
+            obowiazuje_od=date.fromisoformat(str(w[0])),
+            obowiazuje_do=None if w[1] is None else date.fromisoformat(str(w[1])),
+            status_vat=str(w[2]),
+        )
+        for w in wiersze
+    )
+
+
+def kartoteka_spolki(conn: sqlite3.Connection) -> tuple[OkresVat, ...]:
+    """Okresy kartoteki statusu VAT spółki, od najstarszego. Pusta krotka:
+    spółka nie ma kartoteki."""
+    return _czytaj(conn, _TABELA_SPOLKI)
+
+
+def okresy(conn: sqlite3.Connection) -> tuple[OkresVat, ...]:
+    """Wszystkie okresy statusu VAT podmiotu, od najstarszego: z profilu
+    podatkowego (JDG) albo z kartoteki spółki. Pusta krotka: brak obu.
+
+    Wiersze w obu tabelach naraz odmawiają — to dwie odpowiedzi na to samo
+    pytanie o VAT, a program nie zgaduje, która obowiązuje."""
+    z_profilu = _czytaj(conn, _TABELA_PROFILU)
+    z_spolki = _czytaj(conn, _TABELA_SPOLKI)
+    if z_profilu and z_spolki:
+        raise PodatkiError(
+            "Podmiot ma statusy VAT w obu kartotekach naraz: w profilu podatkowym "
+            "(podatnik PIT) i w kartotece statusu VAT spółki. Dwa statusy tego samego "
+            "dnia to dwie odpowiedzi na pytanie o VAT — program nie wybiera żadnej.\n"
+            "CO ZROBIĆ: zostaw jedną kartotekę zgodną z formą prawną podmiotu.",
+            kod="podatki.vat_dwie_kartoteki",
+        )
+    return z_profilu or z_spolki
+
+
+def na_dzien(conn: sqlite3.Connection, dzien: date) -> OkresVat | None:
+    """Okres statusu VAT obejmujący `dzien`, albo `None`, gdy żadna kartoteka
+    go nie obejmuje. `None` jest odpowiedzią prawdziwą: wołający wybiera
+    wtedy zapasowy config, nie zgaduje."""
+    for okres in okresy(conn):
+        if okres.obowiazuje(dzien):
+            return okres
+    return None
+
+
+def ustal_spolki(
+    conn: sqlite3.Connection,
+    *,
+    obowiazuje_od: date,
+    status_vat: str,
+    podstawa: str,
+) -> int:
+    """Zapisuje kartotekę statusu VAT spółki obowiązującą od `obowiazuje_od`
+    i zwraca jej `id`. Otwarta poprzednia zostaje DOMKNIĘTA dniem
+    poprzedzającym, nie nadpisana: rok zamknięty ma zostać przy statusie,
+    który wtedy obowiązywał.
+
+    Bramę formy prawnej stawia `uslugi.vat_spolki`, przed tą funkcją."""
+    if status_vat not in STATUSY_VAT_SPOLKI:
+        raise NieprawidloweDaneError(
+            f"Status VAT „{status_vat}” jest nieznany. Dopuszczalne: "
+            + ", ".join(STATUSY_VAT_SPOLKI) + ".",
+            kod="podatki.status_vat_spolki",
+        )
+    if not podstawa.strip():
+        raise NieprawidloweDaneError(
+            "Kartoteka statusu VAT spółki wymaga podstawy: skąd wiadomo, że spółka "
+            "ma taki status (np. zgłoszenie VAT-R, zwolnienie z art. 113). Wpis bez "
+            "podstawy jest cudzą pamięcią, nie ustaleniem.",
+            kod="podatki.status_vat_spolki",
+        )
+    with transakcja(conn):
+        otwarty = conn.execute(
+            f"SELECT id, obowiazuje_od FROM {_TABELA_SPOLKI} WHERE obowiazuje_do IS NULL"  # noqa: S608
+        ).fetchone()
+        if otwarty is not None:
+            poprzedni_od = date.fromisoformat(str(otwarty[1]))
+            if poprzedni_od >= obowiazuje_od:
+                raise NieprawidloweDaneError(
+                    f"Otwarta kartoteka statusu VAT obowiązuje od {poprzedni_od.isoformat()}, "
+                    f"czyli nie wcześniej niż nowa ({obowiazuje_od.isoformat()}). Nowa zaczyna "
+                    "się PO poprzedniej — inaczej nie dałoby się rozstrzygnąć, który status "
+                    "obowiązuje w dniach wspólnych.",
+                    kod="podatki.status_vat_spolki",
+                )
+            koniec = obowiazuje_od - timedelta(days=1)
+            conn.execute(
+                f"UPDATE {_TABELA_SPOLKI} SET obowiazuje_do = ? WHERE id = ?",  # noqa: S608
+                (koniec.isoformat(), int(otwarty[0])),
+            )
+        cur = conn.execute(
+            f"INSERT INTO {_TABELA_SPOLKI} (obowiazuje_od, obowiazuje_do, status_vat, podstawa) "  # noqa: S608
+            "VALUES (?, NULL, ?, ?)",
+            (obowiazuje_od.isoformat(), status_vat, podstawa.strip()),
+        )
+        kartoteka_id = wymagany_lastrowid(cur)
+        core_dziennik.zapisz(
+            conn,
+            operacja="ustalenie_statusu_vat_spolki",
+            encja=_TABELA_SPOLKI,
+            encja_id=kartoteka_id,
+            dane_po={
+                "obowiazuje_od": obowiazuje_od.isoformat(),
+                "status_vat": status_vat,
+                "podstawa": podstawa.strip(),
+            },
+        )
+    return kartoteka_id

@@ -85,6 +85,7 @@ from eliczydlo.uslugi import inicjacja
 from eliczydlo.uslugi import jpk_kr_pd as uslugi_jpk_kr_pd
 from eliczydlo.uslugi import kpir as uslugi_kpir
 from eliczydlo.uslugi import podatki as uslugi_podatki
+from eliczydlo.uslugi import vat_spolki as uslugi_vat_spolki
 from eliczydlo.uslugi.wejscie import operacja
 from eliczydlo.core.transakcja import transakcja
 from tests.conftest import NIP_TESTOWY, kontekst_testowy
@@ -3235,6 +3236,69 @@ def test_regula_8_jpk_kr_pd_listy_wyczerpuja_publiczne_funkcje():
     opisane = set(_R8_JPK_KR_PD_POD_BRAMA) | set(_R8_JPK_KR_PD_BEZ_BRAMY)
     assert publiczne == opisane, (
         "Nowa publiczna funkcja `uslugi.jpk_kr_pd` musi trafić do jednej z list "
+        f"reguły 8 (różnica: {sorted(publiczne ^ opisane)})."
+    )
+
+
+# ---------------------------------------------------------------------
+# Reguła 8, kartoteka statusu VAT spółki (`uslugi.vat_spolki`): kartoteka jest
+# tylko dla spółki z o.o. JDG ma status VAT w profilu podatkowym (PIT), więc
+# dostaje odmowę W USŁUDZE, przed odczytem i zapisem. Nowa funkcja publiczna
+# tego modułu musi trafić do jednej z list.
+# ---------------------------------------------------------------------
+
+#: Funkcje `uslugi.vat_spolki` pod bramą spółki: każda odmawia JDG.
+_R8_VAT_SPOLKI_POD_BRAMA: dict[str, Callable[[Konfiguracja, sqlite3.Connection], object]] = {
+    "ustal": lambda cfg, conn: uslugi_vat_spolki.ustal(
+        cfg,
+        conn,
+        kontekst=kontekst_testowy("reguła 8 VAT spółki"),
+        obowiazuje_od=_R8_START,
+        status_vat="zwolniony",
+        podstawa="reguła 8",
+    ),
+    "lista": lambda cfg, conn: uslugi_vat_spolki.lista(cfg, conn),
+}
+
+#: Funkcje publiczne `uslugi.vat_spolki` BEZ bramy: brak.
+_R8_VAT_SPOLKI_BEZ_BRAMY: dict[str, str] = {}
+
+
+@pytest.mark.parametrize("nazwa", sorted(_R8_VAT_SPOLKI_POD_BRAMA))
+def test_regula_8_vat_spolki_odmawia_jdg_przed_odczytem_i_zapisem(nazwa, jdg_r8):
+    cfg, conn = jdg_r8
+    przed = _stan_bazy(conn)
+
+    with pytest.raises(KonfiguracjaError) as blad:
+        _R8_VAT_SPOLKI_POD_BRAMA[nazwa](cfg, conn)
+
+    assert blad.value.kod == "konfiguracja.forma_prawna_bez_ksieg"
+    assert _stan_bazy(conn) == przed, (
+        f"`{nazwa}` odmówiła JDG, ale ZMIENIŁA stan bazy: brama musi paść PRZED zapisem."
+    )
+
+
+def test_regula_8_vat_spolki_przepuszcza_spolke(spolka_r8):
+    cfg, conn = spolka_r8
+
+    kartoteka_id = uslugi_vat_spolki.ustal(
+        cfg,
+        conn,
+        kontekst=kontekst_testowy("reguła 8 VAT spółki: zapis"),
+        obowiazuje_od=_R8_START,
+        status_vat="zwolniony",
+        podstawa="reguła 8: zwolnienie z art. 113",
+    )
+
+    assert kartoteka_id >= 1
+    assert [o.status_vat for o in uslugi_vat_spolki.lista(cfg, conn)] == ["zwolniony"]
+
+
+def test_regula_8_vat_spolki_listy_wyczerpuja_publiczne_funkcje():
+    publiczne = _publiczne(uslugi_vat_spolki)
+    opisane = set(_R8_VAT_SPOLKI_POD_BRAMA) | set(_R8_VAT_SPOLKI_BEZ_BRAMY)
+    assert publiczne == opisane, (
+        "Nowa publiczna funkcja `uslugi.vat_spolki` musi trafić do jednej z list "
         f"reguły 8 (różnica: {sorted(publiczne ^ opisane)})."
     )
 
