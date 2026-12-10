@@ -6245,8 +6245,14 @@ def odnotuj_zlozenie_dra_kedu(
     (`zlozenia.plik_zlozony_zmieniony`) bez wpisu. `zrodlo` na sztywno
     `'recznie'`: import i wysyłkę zrobił człowiek. Odmowa, gdy płatnik ma w tym miesiącu
     osoby zgłoszone albo plik DRA płatnika już leży na dysku: wtedy DRA składa płatnik
-    (`uslugi.zus.sprawdz_dra_wlasciciela`), a odmowa nie zostawia wpisu."""
-    uslugi_zus.sprawdz_dra_wlasciciela(cfg, conn, okres)
+    (ta sama kontrola co CLI: `uslugi.zus.sprawdz_reczne_zlozenie`), a odmowa nie zostawia wpisu."""
+    uslugi_zus.sprawdz_reczne_zlozenie(
+        cfg,
+        conn,
+        kanal=uslugi_zus.KANAL_ZLOZENIA,
+        rodzaj=uslugi_zus.RODZAJ_ZLOZENIA,
+        okres=okres,
+    )
     return uslugi_zlozenia.odnotuj(
         conn,
         kontekst=kontekst,
