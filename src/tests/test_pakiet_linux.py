@@ -209,6 +209,37 @@ def test_skrypt_przechodzi_kontrole_skladni_bash(skrypt: Path) -> None:
     assert wynik.returncode == 0, wynik.stderr
 
 
+def test_katalog_pulpitu_bez_katalogu_w_domu_jest_pusty(tmp_path: Path) -> None:
+    # Czysty runner nie ma sesji graficznej: xdg-user-dir wskazuje $HOME/Desktop, którego nie ma, więc skrót
+    # na pulpicie się nie tworzy (instalator wtedy tylko informuje, że skrót jest w menu).
+    dom = tmp_path / "dom"
+    dom.mkdir()
+    wynik = subprocess.run(
+        [BASH, "-c", f'source "{WSPOLNE}"; katalog_pulpitu'],
+        env=_srodowisko(dom, PATH=os.environ.get("PATH", "")),
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert wynik.returncode == 0, wynik.stderr
+    assert wynik.stdout == ""
+
+
+@pytest.mark.skipif(shutil.which("xdg-user-dir") is None, reason="brak xdg-user-dir")
+def test_katalog_pulpitu_z_katalogiem_wskazuje_desktop(tmp_path: Path) -> None:
+    dom = tmp_path / "dom"
+    (dom / "Desktop").mkdir(parents=True)
+    wynik = subprocess.run(
+        [BASH, "-c", f'source "{WSPOLNE}"; katalog_pulpitu'],
+        env=_srodowisko(dom, PATH=os.environ.get("PATH", "")),
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert wynik.returncode == 0, wynik.stderr
+    assert wynik.stdout == f"{dom / 'Desktop'}\n"
+
+
 def test_instalator_zaznacza_wersje_i_zmiane_wyjscia_jedna_linia_ok() -> None:
     tekst = INSTALUJ.read_text(encoding="utf-8")
     assert 'info "OK: $sha, venv -> $nazwa"' in tekst
@@ -230,8 +261,8 @@ def test_workflow_ma_reczne_uruchomienie_i_czysty_ubuntu_2404() -> None:
 
 def test_workflow_wola_kroki_testu_w_kolejnosci() -> None:
     tekst = WORKFLOW.read_text(encoding="utf-8")
-    wywolania = re.findall(r"test_instalatora\.sh (\w+)", tekst)
-    assert wywolania == ["instaluj", "dymny", "nawierzch", "odinstaluj"]
+    wywolania = re.findall(r"test_instalatora\.sh ([\w-]+)", tekst)
+    assert wywolania == ["instaluj", "bez-pulpitu", "dymny", "nawierzch", "odinstaluj"]
 
 
 def test_workflow_instalatora_linux_jest_na_liscie_filtra_tests_yml() -> None:
