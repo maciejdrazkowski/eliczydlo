@@ -138,8 +138,15 @@ sprawdz_instalacje() {
 	pulpit="$(katalog_pulpitu)"
 	wymagaj "jest katalog pulpitu według xdg-user-dir" test -n "$pulpit"
 	wymagaj "jest skrót na pulpicie" test -f "$pulpit/eliczydlo.desktop"
+	# Zaufanie skrótu (metadata::trusted) zapisuje gio tylko przy działającym gvfs. Na czystym runnerze gio
+	# tego nie zapisuje („Setting attribute metadata::trusted not supported”), więc instalator ostrzega. Test
+	# wymaga jednego z dwóch wyników: skrót zaufany, albo ostrzeżenie w dzienniku; cisza nie wchodzi w grę.
 	if command -v gio >/dev/null 2>&1; then
-		wymagaj "skrót na pulpicie jest zaufany (gio)" gio_zaufany "$pulpit/eliczydlo.desktop"
+		if gio_zaufany "$pulpit/eliczydlo.desktop"; then
+			echo "OK: skrót na pulpicie jest zaufany (gio)"
+		else
+			wymagaj "bez zaufania skrótu instalator ostrzega w dzienniku" zawiera "$DZIENNIKI/instalacja-$sha.log" "ostrzeżenie: gio nie oznaczyło skrótu na pulpicie jako zaufanego"
+		fi
 	fi
 }
 
