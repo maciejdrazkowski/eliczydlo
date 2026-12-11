@@ -500,6 +500,18 @@ class DwaPodmioty(NamedTuple):
     rejestr: Path
     sekrety_wspolne: Path
 
+@pytest.fixture(autouse=True)
+def _podmiot_zakladany_jak_na_laptopie(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Podmioty zakładane w testach dostają układ laptopa: `schtasks` i DPAPI,
+    tak jak dotąd.
+
+    Bez tego runner Linuksa dawałby każdemu podmiotowi układ systemd, a testy
+    sekretów i harmonogramu, pisane pod DPAPI, czytałyby poświadczenia, których
+    proces testowy nie ma. Układ Linuksa sprawdza test szablonu wprost, z
+    `zbuduj_config(platforma="linux")`."""
+    monkeypatch.setattr(inicjacja, "_platforma_biezaca", lambda: "win32")
+
+
 @pytest.fixture
 def dwa_podmioty_jdg_i_spolka(tmp_path, _rejestr_podmiotow_pod_tmp) -> DwaPodmioty:
     """JDG i spolka z o.o. obok siebie: dwa katalogi, dwa `config.toml`,

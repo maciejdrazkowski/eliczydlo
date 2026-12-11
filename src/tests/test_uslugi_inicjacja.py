@@ -24,9 +24,9 @@ import pytest
 from eliczydlo.bledy import BazaError, InicjacjaError, KonfiguracjaError
 from eliczydlo.__main__ import main
 from eliczydlo.core import config as core_config
-from eliczydlo.core import db, podmiot as core_podmiot
+from eliczydlo.core import db, podmiot as core_podmiot, sekrety
 from eliczydlo.core.kontekst import Kontekst
-from eliczydlo.uslugi import inicjacja, podmiot as uslugi_podmiot
+from eliczydlo.uslugi import harmonogram, inicjacja, podmiot as uslugi_podmiot
 from eliczydlo.uslugi import rejestr_podmiotow, wejscie
 
 NIP_NOWY = "1132988884"
@@ -932,3 +932,47 @@ def test_inna_zawartosc_niz_log_okna_nadal_blokuje_zalozenie(
         _zaloz(tmp_path, rejestr, katalog=katalog)
 
     assert not (katalog / "config.toml").exists()
+
+
+# --------------------------------------------------------------------------
+# Szablon zależny od platformy
+# --------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("platforma", "system", "zrodlo"),
+    [
+        ("win32", "schtasks", "dpapi"),
+        ("linux", "systemd", "systemd-credentials"),
+    ],
+)
+def test_szablon_wybiera_harmonogram_i_sekrety_wedlug_platformy(
+    tmp_path: Path, platforma: str, system: str, zrodlo: str
+) -> None:
+    """Oczekiwane wartości są z decyzji o szablonie (laptop: Harmonogram
+    zadań Windows i DPAPI; Linux: timery systemd i poświadczenia systemd),
+    nie z funkcji testowanej.
+
+    Dowodem jest plik: `config.toml` czytany przez tomllib ma te wartości,
+    a jego konsumenci (`harmonogram`, `sekrety`) je przyjmują. Podmiot nie
+    zaczyna więc życia z wpisem, który program odmówi przy pierwszym użyciu."""
+    import tomllib
+
+    tresc = inicjacja.zbuduj_config(
+        forma_prawna="jdg",
+        nazwa="Nowa Firma Jan Kowalski",
+        nip=NIP_NOWY,
+        data_rozpoczecia=DATA_STARTU,
+        sekrety_katalog="sekrety",
+        platforma=platforma,
+    )
+    plik = tmp_path / "config.toml"
+    plik.write_text(tresc, encoding="utf-8", newline="\n")
+
+    dane = tomllib.loads(tresc)
+    assert dane["harmonogram"]["system"] == system
+    assert dane["sekrety"]["zrodlo"] == zrodlo
+
+    cfg = core_config.wczytaj(sciezka_config=plik)
+    assert harmonogram.system_harmonogramu(cfg) == system
+    assert sekrety.zrodlo_sekretow(cfg) == zrodlo

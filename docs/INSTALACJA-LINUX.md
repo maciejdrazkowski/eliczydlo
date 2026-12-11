@@ -65,6 +65,8 @@ Po założeniu podmiotu `config.toml` ma pola oznaczone jako do uzupełnienia, a
 
 Szyfrowanie sekretów z Windows (DPAPI) nie istnieje na Linuksie. Hasło do certyfikatu KSeF nie da się więc odczytać lokalnie: program odmawia z komunikatem zamiast zgadywać. Wysyłki do KSeF prowadzi serwer, który trzyma sekrety w poświadczeniach systemd (punkt 9 `INSTALACJA-SERWERA.md`), a okno pracuje z nim przez ssh.
 
+Lokalne sekrety na Linuksie działają tylko w jednostkach systemd z `LoadCredentialEncrypted=`, bo okno uruchomione z menu nie ma katalogu poświadczeń systemd (`$CREDENTIALS_DIRECTORY`). Podmiot założony na Linuksie dostaje `[sekrety] zrodlo = "systemd-credentials"` i `[harmonogram] system = "systemd"`, więc lokalny certyfikat KSeF nie wczyta się w oknie. Praca z księgą na serwerze przez `[zdalny]` sekretów lokalnych nie potrzebuje: wysyłki prowadzi serwer.
+
 ## Praca z księgą na serwerze
 
 Okno może pracować z księgą na własnym serwerze postawionym według [`INSTALACJA-SERWERA.md`](INSTALACJA-SERWERA.md). Księga zostaje jedna, na serwerze: okno pobiera jej kopię i czyta ją tylko do odczytu, a każdy zapis wykonuje serwer. Punkt 10 tamtej instrukcji opisuje, co serwer sprawdza. Okno i serwer muszą mieć tę samą kompilację programu.
