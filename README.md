@@ -13,6 +13,7 @@
 <p align="center">
   <a href="https://eliczydlo.pl">Strona</a> ·
   <a href="docs/INSTALACJA-WINDOWS.md">Instalacja na Windows</a> ·
+  <a href="docs/INSTALACJA-LINUX.md">Instalacja na Linuksie</a> ·
   <a href="docs/INSTALACJA-SERWERA.md">Instalacja na serwerze</a> ·
   <a href="#zrzuty-ekranu">Zrzuty ekranu</a> ·
   <a href="CHANGELOG.md">Historia zmian</a> ·
@@ -157,10 +158,11 @@ Zrzuty pokazują fikcyjne firmy (jednoosobową działalność „Jan Kowalski”
 Dwie gotowe drogi dla użytkownika:
 
 - **Windows:** instalator `.exe`, bez Pythona i bez uprawnień administratora: [`docs/INSTALACJA-WINDOWS.md`](docs/INSTALACJA-WINDOWS.md).
+- **Linux (Ubuntu, Kubuntu):** skrypt `src/packaging/linux/instaluj.sh` dla bieżącego użytkownika, bez roota, z Pythonem 3.14: [`docs/INSTALACJA-LINUX.md`](docs/INSTALACJA-LINUX.md).
 - **Własny serwer:** strona w przeglądarce na serwerze z Linuksem (systemd, Caddy, kopie zapasowe, pobieranie z KSeF według harmonogramu), od czystej maszyny do odinstalowania: [`docs/INSTALACJA-SERWERA.md`](docs/INSTALACJA-SERWERA.md). Potrzebny jest serwer z dostępem root, hosting współdzielony nie wystarczy.
 - **Okno na Windows z księgą na serwerze:** obie drogi naraz. Serwer daje oknu dostęp przez ssh kluczem, który uruchamia wyłącznie `eliczydlo zdalnie` (punkt 10 instrukcji serwera), a okno dostaje w configu sekcję `[zdalny]` (sekcja „Praca z księgą na serwerze” instrukcji Windows). Okno czyta kopię księgi pobraną z serwera, każdy zapis zleca serwerowi, wysyłkę do urzędu dopiero po potwierdzeniu, a bez sieci pracuje tylko do odczytu.
 
-Obie instrukcje sprawdza GitHub Actions na czystych maszynach (`instalator-windows.yml`, `serwer.yml`).
+Instrukcje sprawdza GitHub Actions na czystych maszynach (`instalator-windows.yml`, `instalator-linux.yml`, `serwer.yml`).
 
 Serwer MCP do odczytu (`eliczydlo mcp`, dla klientów MCP, np. aplikacji desktopowych) działa z kodu źródłowego, nie z instalatora. Opis podłączenia: [`docs/MCP-ODCZYT.md`](docs/MCP-ODCZYT.md).
 
