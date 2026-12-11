@@ -1,0 +1,247 @@
+#!/usr/bin/env bash
+# src/packaging/linux/test_instalatora.sh: test instalatora Linux na czystym runnerze w czterech krokach
+# (wzór: src/packaging/windows/test_instalatora.ps1). Każdy krok to osobny krok workflow, więc awaria
+# wskazuje, co zawiodło:
+#   instaluj    instaluj.sh z tego checkoutu: program poza katalogiem danych, polecenia, skróty, environment.d
+#   dymny       CLI --help, okno bez configu (log w dane/logi), podmiot zaloz w katalogu danych, okno na tym configu
+#   nawierzch   instalacja innego commita na wierzch: config i baza zostają, zmienna ustawiona przez
+#               użytkownika nie jest nadpisana, dowiązanie venv wskazuje nowy commit
+#   odinstaluj  odinstalowanie: program znika, config i dane zostają
+#
+#   ZMIENNA_CONFIG=<nazwa> bash src/packaging/linux/test_instalatora.sh <krok>
+#
+# ZMIENNA_CONFIG to nazwa z kodu (`eliczydlo.core.config.ZMIENNA_SRODOWISKOWA_CONFIG`), wczytana w workflow.
+set -euo pipefail
+
+KATALOG="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+REPO="$(cd "$KATALOG/../../.." && pwd)"
+source "$KATALOG/wspolne.sh"
+
+: "${ZMIENNA_CONFIG:?brak ZMIENNA_CONFIG (nazwa zmiennej configu z kodu)}"
+KROK="${1:?użycie: test_instalatora.sh instaluj|dymny|nawierzch|odinstaluj}"
+SEKUNDY_OKNA=12
+NIP_TESTOWY=1234563218
+TMP="${RUNNER_TEMP:-${TMPDIR:-/tmp}}/test-instalatora-linux"
+DZIENNIKI="$TMP/dzienniki"
+mkdir -p "$DZIENNIKI"
+
+wymagaj() {
+	local opis="$1"
+	shift
+	if "$@"; then
+		echo "OK: $opis"
+	else
+		echo "NIE SPEŁNIONE: $opis" >&2
+		exit 1
+	fi
+}
+
+zawiera() {
+	grep -qF -- "$2" "$1"
+}
+
+zawiera_tekst() {
+	grep -qF -- "$2" <<<"$1"
+}
+
+brak_w_pliku() {
+	! grep -qF -- "$2" "$1"
+}
+
+# Uruchomienie z dziennikiem: przy błędzie wypisuje dziennik i kończy test.
+uruchom_z_dziennikiem() {
+	local dziennik="$1"
+	shift
+	if ! "$@" >"$dziennik" 2>&1; then
+		cat "$dziennik" >&2
+		echo "NIE SPEŁNIONE: $(basename "$dziennik") (polecenie: $*)" >&2
+		exit 1
+	fi
+}
+
+# Start okna: czeka do 90 s na gui.log w dane/logi (zimny start), potem SEKUNDY_OKNA na ewentualny upadek.
+# Ustawia ZYJE (1 gdy okno żyje po czasie) i KOD (kod wyjścia, gdy nie żyje).
+uruchom_okno() {
+	local temp="$1" pid i
+	ZYJE=0
+	KOD=""
+	mkdir -p "$temp"
+	env TMPDIR="$temp" QT_QPA_PLATFORM=offscreen "$POLECENIE_OKNO" >"$DZIENNIKI/okno-$(date +%s%N).out" 2>&1 &
+	pid=$!
+	for ((i = 0; i < 90; i++)); do
+		if [ -n "$(find "$DANE/dane/logi" -name gui.log -print -quit 2>/dev/null)" ]; then break; fi
+		kill -0 "$pid" 2>/dev/null || break
+		sleep 1
+	done
+	sleep "$SEKUNDY_OKNA"
+	if kill -0 "$pid" 2>/dev/null; then
+		ZYJE=1
+		kill "$pid" 2>/dev/null || true
+		wait "$pid" 2>/dev/null || true
+	else
+		set +e
+		wait "$pid"
+		KOD=$?
+		set -e
+	fi
+}
+
+gui_log() {
+	find "$DANE/dane/logi" -name 'gui.log*' -print -quit 2>/dev/null
+}
+
+gio_zaufany() {
+	gio info -a metadata::trusted "$1" | grep -q 'metadata::trusted: true'
+}
+
+liczba_venvow() {
+	local tablica=()
+	shopt -s nullglob
+	tablica=("$PROGRAM"/venv-*)
+	shopt -u nullglob
+	echo "${#tablica[@]}"
+}
+
+sha_pliku() {
+	sha256sum "$1" | cut -d' ' -f1
+}
+
+sprawdz_instalacje() {
+	local sha="$1" pulpit
+	wymagaj "instalator kończy się OK z SHA i nazwą venv" zawiera "$DZIENNIKI/instalacja-$sha.log" "instaluj.sh: OK: $sha, venv -> venv-${sha:0:12}"
+	wymagaj "dowiązanie venv wskazuje venv-${sha:0:12}" test "$(readlink "$PROGRAM/venv")" = "venv-${sha:0:12}"
+	wymagaj "WERSJA w venv to SHA z checkoutu" test "$(cat "$PROGRAM/venv/WERSJA")" = "$sha"
+	wymagaj "program jest w katalogu programu, nie w katalogu danych" test ! -e "$DANE/venv"
+	wymagaj "jest polecenie eliczydlo (wiersz poleceń)" test -x "$POLECENIE_CLI"
+	wymagaj "jest polecenie eliczydlo-okno" test -x "$POLECENIE_OKNO"
+	wymagaj "polecenie eliczydlo ustawia zmienną configu, gdy użytkownik nie ma własnej" zawiera "$POLECENIE_CLI" "export $ZMIENNA_CONFIG="
+	wymagaj "plik .desktop ma nazwę eLiczydło" zawiera "$DESKTOP_PLIK" "Name=eLiczydło"
+	wymagaj "plik .desktop ma Categories=Office;Finance;" zawiera "$DESKTOP_PLIK" "Categories=Office;Finance;"
+	wymagaj "jest ikona w hicolor/scalable" test -f "$IKONA_PLIK"
+	wymagaj "environment.d wskazuje config w katalogu danych" zawiera "$ENVIRONMENTD_PLIK" "$ZMIENNA_CONFIG=$DANE/config.toml"
+	pulpit="$(katalog_pulpitu)"
+	wymagaj "jest katalog pulpitu według xdg-user-dir" test -n "$pulpit"
+	wymagaj "jest skrót na pulpicie" test -f "$pulpit/eliczydlo.desktop"
+	if command -v gio >/dev/null 2>&1; then
+		wymagaj "skrót na pulpicie jest zaufany (gio)" gio_zaufany "$pulpit/eliczydlo.desktop"
+	fi
+}
+
+krok_instaluj() {
+	local sha
+	sha="$(git -C "$REPO" rev-parse HEAD)"
+	wymagaj "katalog programu nie istnieje przed instalacją" test ! -e "$PROGRAM"
+	wymagaj "config nie istnieje przed instalacją" test ! -e "$DANE/config.toml"
+	uruchom_z_dziennikiem "$DZIENNIKI/instalacja-$sha.log" bash "$REPO/src/packaging/linux/instaluj.sh" "$REPO"
+	sprawdz_instalacje "$sha"
+	wymagaj "katalog danych istnieje po instalacji" test -d "$DANE"
+}
+
+krok_dymny() {
+	local sha pomoc log temp_bez_configu
+	sha="$(git -C "$REPO" rev-parse HEAD)"
+	pomoc="$("$POLECENIE_CLI" --help)"
+	wymagaj "eliczydlo --help kończy się kodem 0 i zaczyna się od 'usage: eliczydlo'" zawiera_tekst "$pomoc" "usage: eliczydlo"
+
+	# Start bez configu: zmienna wskazuje config.toml, którego jeszcze nie ma. Log ma powstać w dane/logi obok
+	# tego miejsca, nie w katalogu tymczasowym, i zawierać KonfiguracjaError.
+	wymagaj "zmienna $ZMIENNA_CONFIG wskazuje config, którego jeszcze nie ma" test ! -e "$DANE/config.toml"
+	temp_bez_configu="$TMP/bez-configu-temp"
+	rm -rf "$temp_bez_configu"
+	uruchom_okno "$temp_bez_configu"
+	wymagaj "okno bez configu (ekran awaryjny) żyje po $SEKUNDY_OKNA s (kod wyjścia: ${KOD:-brak})" test "$ZYJE" = 1
+	log="$(gui_log)"
+	wymagaj "gui.log powstał w dane/logi obok miejsca configu" test -n "$log"
+	wymagaj "gui.log ma rozpoznany KonfiguracjaError" zawiera "$log" KonfiguracjaError
+	wymagaj "w katalogu tymczasowym nie ma gui.log" test -z "$(find "$temp_bez_configu" -name 'gui.log*' -print -quit)"
+
+	# Podmiot testowy tą samą drogą co u użytkownika (`podmiot zaloz`) w katalogu danych: dane/logi po starcie
+	# bez configu nie blokują założenia. Rejestr podmiotów poza katalogiem danych.
+	export ELICZYDLO_REJESTR="$TMP/podmioty.toml"
+	"$POLECENIE_CLI" podmiot zaloz --katalog "$DANE" --nip "$NIP_TESTOWY" \
+		--nazwa 'Firma Testowa' --data-rozpoczecia 2026-01-01 --forma jdg >"$DZIENNIKI/podmiot-zaloz.log" 2>&1 ||
+		{
+			cat "$DZIENNIKI/podmiot-zaloz.log" >&2
+			echo "NIE SPEŁNIONE: podmiot zaloz kończy się kodem 0" >&2
+			exit 1
+		}
+	unset ELICZYDLO_REJESTR
+	wymagaj "powstał config.toml pod ścieżką ze zmiennej" test -f "$DANE/config.toml"
+	wymagaj "powstała baza testowego podmiotu" test -f "$DANE/dane/eliczydlo.db"
+
+	# Okno na tym configu: żyje co najmniej SEKUNDY_OKNA, a w nowym gui.log nie ma CRITICAL.
+	find "$DANE/dane/logi" -name 'gui.log*' -exec rm -f {} +
+	uruchom_okno "$TMP/temp-z-configiem"
+	wymagaj "okno na configu żyje po $SEKUNDY_OKNA s (kod wyjścia: ${KOD:-brak})" test "$ZYJE" = 1
+	log="$(gui_log)"
+	wymagaj "okno założyło gui.log obok configu" test -n "$log"
+	wymagaj "gui.log nie ma wpisu CRITICAL" brak_w_pliku "$log" CRITICAL
+	echo "dymny dla $sha: OK"
+}
+
+liczba_venvow_wymagana() {
+	wymagaj "zostają dokładnie dwa venvy (bieżący i poprzedni)" test "$(liczba_venvow)" -eq 2
+}
+
+krok_nawierzch() {
+	local stan_config stan_baza stary_venv sha2 klon
+	wymagaj "instalacja z kroku instaluj jest na miejscu" test -L "$PROGRAM/venv"
+	stan_config="$(sha_pliku "$DANE/config.toml")"
+	stan_baza="$(sha_pliku "$DANE/dane/eliczydlo.db")"
+	printf 'dane uzytkownika\n' >"$DANE/znacznik.txt"
+	stary_venv="$(readlink "$PROGRAM/venv")"
+
+	klon="$TMP/klon"
+	rm -rf "$klon"
+	git clone --quiet "$REPO" "$klon"
+	git -C "$klon" -c user.name=eliczydlo-test -c user.email=test@invalid.example commit --quiet --allow-empty \
+		-m "Test: inna kompilacja na wierzch"
+	sha2="$(git -C "$klon" rev-parse HEAD)"
+
+	uruchom_z_dziennikiem "$DZIENNIKI/instalacja-$sha2.log" bash "$klon/src/packaging/linux/instaluj.sh" "$klon"
+	wymagaj "instalator kończy się OK z nowym SHA" zawiera "$DZIENNIKI/instalacja-$sha2.log" "instaluj.sh: OK: $sha2, venv -> venv-${sha2:0:12}"
+	wymagaj "dowiązanie venv wskazuje nowy commit" test "$(readlink "$PROGRAM/venv")" = "venv-${sha2:0:12}"
+	wymagaj "poprzedni venv zostaje (cofnięcie wymiany)" test -d "$PROGRAM/$stary_venv"
+	liczba_venvow_wymagana
+	wymagaj "config bez zmian po instalacji na wierzch" test "$(sha_pliku "$DANE/config.toml")" = "$stan_config"
+	wymagaj "baza bez zmian po instalacji na wierzch" test "$(sha_pliku "$DANE/dane/eliczydlo.db")" = "$stan_baza"
+	wymagaj "plik użytkownika zostaje po instalacji na wierzch" test -f "$DANE/znacznik.txt"
+	wymagaj "eliczydlo --help po instalacji na wierzch" "$POLECENIE_CLI" --help >/dev/null
+	wymagaj "environment.d z instalacji pierwszej zostaje" zawiera "$ENVIRONMENTD_PLIK" "$ZMIENNA_CONFIG=$DANE/config.toml"
+
+	# Własna wartość zmiennej w środowisku instalatora wygrywa: environment.d nie powstaje.
+	rm -f "$ENVIRONMENTD_PLIK"
+	uruchom_z_dziennikiem "$DZIENNIKI/wlasna-zmienna.log" env "$ZMIENNA_CONFIG=$TMP/wlasna/config.toml" \
+		bash "$klon/src/packaging/linux/instaluj.sh" "$klon"
+	wymagaj "przy własnej wartości zmiennej environment.d nie powstaje" test ! -e "$ENVIRONMENTD_PLIK"
+
+	# Przywrócenie zwykłej instalacji (environment.d wraca); ponowna instalacja tej kompilacji nic nie buduje.
+	uruchom_z_dziennikiem "$DZIENNIKI/przywrocenie.log" bash "$klon/src/packaging/linux/instaluj.sh" "$klon"
+	wymagaj "po przywróceniu environment.d wraca" zawiera "$ENVIRONMENTD_PLIK" "$ZMIENNA_CONFIG=$DANE/config.toml"
+	liczba_venvow_wymagana
+	echo "nawierzch dla $sha2: OK"
+}
+
+krok_odinstaluj() {
+	local pulpit
+	pulpit="$(katalog_pulpitu)"
+	uruchom_z_dziennikiem "$DZIENNIKI/odinstalowanie.log" bash "$KATALOG/odinstaluj.sh"
+	wymagaj "katalog programu usunięty" test ! -e "$PROGRAM"
+	wymagaj "polecenie eliczydlo usunięte" test ! -e "$POLECENIE_CLI"
+	wymagaj "polecenie eliczydlo-okno usunięte" test ! -e "$POLECENIE_OKNO"
+	wymagaj "skrót .desktop usunięty" test ! -e "$DESKTOP_PLIK"
+	wymagaj "skrót na pulpicie usunięty" test ! -e "$pulpit/eliczydlo.desktop"
+	wymagaj "ikona usunięta" test ! -e "$IKONA_PLIK"
+	wymagaj "environment.d usunięty" test ! -e "$ENVIRONMENTD_PLIK"
+	wymagaj "config zostaje po odinstalowaniu" test -f "$DANE/config.toml"
+	wymagaj "baza zostaje po odinstalowaniu" test -f "$DANE/dane/eliczydlo.db"
+	wymagaj "plik użytkownika zostaje po odinstalowaniu" test -f "$DANE/znacznik.txt"
+}
+
+case "$KROK" in
+	instaluj) krok_instaluj ;;
+	dymny) krok_dymny ;;
+	nawierzch) krok_nawierzch ;;
+	odinstaluj) krok_odinstaluj ;;
+	*) echo "nieznany krok: $KROK" >&2; exit 2 ;;
+esac

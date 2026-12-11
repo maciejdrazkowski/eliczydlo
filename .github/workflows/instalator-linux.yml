@@ -1,0 +1,102 @@
+# Instalator Linux: instalacja eLiczydła skryptem `src/packaging/linux/instaluj.sh` na czystym runnerze
+# `ubuntu-24.04` i test jego pełnego cyklu: instalacja, test dymny (CLI, okno bez configu i na configu,
+# podmiot zaloz), instalacja innego commita na wierzch (config i baza zostają), odinstalowanie (program znika,
+# config zostaje). Kroki testu są w `src/packaging/linux/test_instalatora.sh`, jeden krok workflow na jeden krok
+# testu, żeby awaria wskazywała, co zawiodło.
+#
+# Bieg rusza przy zmianie plików programu albo instalatora na `main` i ręcznie
+# (`gh workflow run instalator-linux.yml --ref <gałąź>` dla gałęzi roboczej). Kolejny push na tę samą
+# gałąź anuluje poprzedni bieg.
+#
+# Qt bez ekranu: pakiety bibliotek z jobu `okno` w `tests.yml` (PySide6 nie startuje bez nich). Dodane są
+# `xdg-user-dirs` (xdg-user-dir, katalog pulpitu) i `libglib2.0-bin` (gio, oznaczenie zaufania skrótu).
+# Wymagania dla użytkownika opisuje docs/INSTALACJA-LINUX.md.
+
+name: Instalator Linux
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - .github/workflows/instalator-linux.yml
+      - src/eliczydlo/**
+      - src/packaging/linux/**
+      - src/pyproject.toml
+      - src/requirements*.lock
+      - docs/logo.svg
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  instalator:
+    name: instalacja, test dymny, instalacja na wierzch, odinstalowanie (Python 3.14, ubuntu-24.04)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    defaults:
+      run:
+        shell: bash
+    env:
+      PYTHONUNBUFFERED: "1"
+      PYTHONDONTWRITEBYTECODE: "1"
+      PIP_DISABLE_PIP_VERSION_CHECK: "1"
+    steps:
+      - name: Pobranie repozytorium
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+
+      - name: Python 3.14 (wersja produkcyjna)
+        uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6.3.0
+        with:
+          python-version: "3.14"
+
+      - name: Biblioteki Qt, fonty, xdg-user-dir i gio
+        run: |
+          sudo apt-get update
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+            libegl1 libgl1 libxkbcommon0 libx11-6 libfontconfig1 libfreetype6 \
+            libglib2.0-0t64 libglib2.0-bin libdbus-1-3 fonts-dejavu-core xdg-user-dirs
+
+      - name: Polecenie python3.14 (interpreter z setup-python, gdy PATH go nie ma)
+        run: |
+          if ! command -v python3.14 >/dev/null 2>&1; then
+            mkdir -p "$RUNNER_TEMP/bin"
+            ln -sfn "$(command -v python)" "$RUNNER_TEMP/bin/python3.14"
+            echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
+          fi
+          PATH="$RUNNER_TEMP/bin:$PATH" python3.14 -c 'import sys; sys.exit(0 if sys.version_info[:2] == (3, 14) else 1)'
+
+      - name: Nazwa zmiennej configu (jedno źródło w kodzie)
+        working-directory: src
+        run: |
+          zmienna="$(python3.14 -c 'from eliczydlo.core.config import ZMIENNA_SRODOWISKOWA_CONFIG; print(ZMIENNA_SRODOWISKOWA_CONFIG)')"
+          test -n "$zmienna" || { echo "Brak nazwy zmiennej configu"; exit 1; }
+          echo "ZMIENNA_CONFIG=$zmienna" >> "$GITHUB_ENV"
+          echo "Zmienna configu: $zmienna"
+
+      - name: Instalacja skryptem i test instalacji
+        run: bash src/packaging/linux/test_instalatora.sh instaluj
+
+      - name: Eliczydło --help i okno w testach dymnych
+        run: bash src/packaging/linux/test_instalatora.sh dymny
+
+      - name: Instalacja na wierzch (inny commit)
+        run: bash src/packaging/linux/test_instalatora.sh nawierzch
+
+      - name: Odinstalowanie
+        run: bash src/packaging/linux/test_instalatora.sh odinstaluj
+
+      - name: Dzienniki instalatora i okna
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: dzienniki-linux
+          path: ${{ runner.temp }}/test-instalatora-linux/dzienniki
+          if-no-files-found: ignore
+          retention-days: 7

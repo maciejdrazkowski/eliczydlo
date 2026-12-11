@@ -44,6 +44,7 @@ on:
       # `test_pakiet_windows`.
       - src/packaging/**
       - .github/workflows/instalator-windows.yml
+      - .github/workflows/instalator-linux.yml
       # Zależności.
       - src/pyproject.toml
       - src/requirements*.lock
