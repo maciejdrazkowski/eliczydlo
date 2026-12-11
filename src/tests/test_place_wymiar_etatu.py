@@ -327,6 +327,46 @@ def test_korekta_bez_wymiaru_na_pelny_etat_przy_dra_z_1_2_odmawia_z_odeslaniem_d
     assert conn.execute("SELECT wymiar_etatu FROM umowa_placowa").fetchone() == (None,)
 
 
+def _dwie_osoby_z_zlozona_dra_bez_p3_pierwszej(cfg, conn, kontekst) -> int:
+    """Osoba nr 1 z wymiarem NULL (wiersz sprzed migracji 0104) i osoba nr 2 z listą za 2026-11. Złożona DRA
+    płatnika za 2026-12 ma blok ZUSRCA tylko dla osoby nr 2, bo blok powstaje wyłącznie dla osoby z pozycją na
+    liście. Osoba nr 1 nie ma w tym pliku III.B p3. Zwraca id umowy osoby nr 1."""
+    _stopa_od_2025(cfg, conn, kontekst)
+    umowa_id = _osoba(cfg, conn, kontekst, 1, obowiazuje_od_tekst="2025-01-01", wymiar_etatu="1/1")
+    umowa_drugiej = _osoba(cfg, conn, kontekst, 2, obowiazuje_od_tekst="2025-01-01", wymiar_etatu="1/1")
+    _lista_zatwierdzona(cfg, conn, kontekst, "2026-11", [(umowa_drugiej, "5000.00")])
+    wynik = uslugi_zus.dra_rca_kedu_platnika(cfg, conn, "2026-12", dzis=DZIS)
+    uslugi_zlozenia.odnotuj(
+        conn,
+        kontekst=kontekst,
+        kanal="zus_dra",
+        rodzaj="ZUS DRA",
+        okres="2026-12",
+        zlozono="2026-12-15",
+        plik_zlozony=wynik.sciezka,
+    )
+    conn.execute("UPDATE umowa_placowa SET wymiar_etatu = NULL WHERE id = ?", (umowa_id,))
+    conn.commit()
+    return umowa_id
+
+
+def test_korekta_bez_wymiaru_gdy_zlozona_dra_nie_niesie_p3_osoby_odmawia(tmp_path, conn, kontekst):
+    # Złożona DRA za 2026-12 jest w rejestrze i leży na dysku, ale nie ma w niej bloku III.B p3 dla osoby nr 1.
+    # Brak bloku to brak wykazanego wymiaru, więc NULL -> 1/1 odmawia z kodem place.dra_wymiar. Wiersz umowy
+    # zostaje dokładnie taki jak był, a dziennik nie notuje korekty.
+    cfg = _cfg(tmp_path)
+    umowa_id = _dwie_osoby_z_zlozona_dra_bez_p3_pierwszej(cfg, conn, kontekst)
+    przed = conn.execute("SELECT * FROM umowa_placowa WHERE id = ?", (umowa_id,)).fetchone()
+    with pytest.raises(NieprawidloweDaneError, match="ePłatnik") as blad:
+        _skoryguj(cfg, conn, kontekst, umowa_id)
+    assert blad.value.kod == "place.dra_wymiar"
+    assert "nie wykazuje wymiaru" in str(blad.value)
+    assert conn.execute("SELECT * FROM umowa_placowa WHERE id = ?", (umowa_id,)).fetchone() == przed
+    assert conn.execute(
+        "SELECT COUNT(*) FROM dziennik_zdarzen WHERE operacja = 'umowa_placowa_skorygowana'"
+    ).fetchone() == (0,)
+
+
 def test_korekta_bez_wymiaru_na_pelny_etat_bez_pliku_dra_odmawia(tmp_path, conn, kontekst):
     # Złożona DRA bez pliku na dysku nie ma z czego odczytać III.B p3: odmowa, nie zgadywanie 1/1.
     cfg = _cfg(tmp_path)
