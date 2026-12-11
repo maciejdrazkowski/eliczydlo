@@ -2,7 +2,9 @@
 # src/packaging/linux/test_instalatora.sh: test instalatora Linux na czystym runnerze w czterech krokach
 # (wzór: src/packaging/windows/test_instalatora.ps1). Każdy krok to osobny krok workflow, więc awaria
 # wskazuje, co zawiodło:
-#   instaluj    instaluj.sh z tego checkoutu: program poza katalogiem danych, polecenia, skróty, environment.d
+#   instaluj    instaluj.sh z tego checkoutu: program poza katalogiem danych, polecenia, skróty, environment.d,
+#               skrót na pulpicie sesji (katalog pulpitu zakłada xdg-user-dirs-update)
+#   bez-pulpitu instaluj.sh w osobnym domu bez katalogu pulpitu: instalacja przechodzi, skrót tylko w menu
 #   dymny       CLI --help, okno bez configu (log w dane/logi), podmiot zaloz w katalogu danych, okno na tym configu
 #   nawierzch   instalacja innego commita na wierzch: config i baza zostają, zmienna ustawiona przez
 #               użytkownika nie jest nadpisana, dowiązanie venv wskazuje nowy commit
@@ -15,15 +17,26 @@ set -euo pipefail
 
 KATALOG="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO="$(cd "$KATALOG/../../.." && pwd)"
-source "$KATALOG/wspolne.sh"
-
 : "${ZMIENNA_CONFIG:?brak ZMIENNA_CONFIG (nazwa zmiennej configu z kodu)}"
-KROK="${1:?użycie: test_instalatora.sh instaluj|dymny|nawierzch|odinstaluj}"
+KROK="${1:?użycie: test_instalatora.sh instaluj|bez-pulpitu|dymny|nawierzch|odinstaluj}"
 SEKUNDY_OKNA=12
 NIP_TESTOWY=1234563218
 TMP="${RUNNER_TEMP:-${TMPDIR:-/tmp}}/test-instalatora-linux"
 DZIENNIKI="$TMP/dzienniki"
 mkdir -p "$DZIENNIKI"
+
+if [ "$KROK" = bez-pulpitu ]; then
+	# Czysty runner nie ma sesji graficznej, więc katalogu pulpitu nie ma. Ten krok idzie we własnym domu,
+	# bo instalacja zapisuje w HOME, a kroki po `instaluj` potrzebują pulpitu z sesji.
+	# Pamięć podręczna pip zostaje w prawdziwym domu (XDG_CACHE_HOME), żeby drugi venv nie ściągał wszystkiego od nowa.
+	XDG_CACHE_HOME="${XDG_CACHE_HOME:-$HOME/.cache}"
+	HOME="$TMP/dom-bez-pulpitu"
+	XDG_CONFIG_HOME="$HOME/.config"
+	rm -rf "$HOME"
+	mkdir -p "$HOME"
+	export HOME XDG_CACHE_HOME XDG_CONFIG_HOME
+fi
+source "$KATALOG/wspolne.sh"
 
 wymagaj() {
 	local opis="$1"
@@ -125,8 +138,15 @@ sprawdz_instalacje() {
 	pulpit="$(katalog_pulpitu)"
 	wymagaj "jest katalog pulpitu według xdg-user-dir" test -n "$pulpit"
 	wymagaj "jest skrót na pulpicie" test -f "$pulpit/eliczydlo.desktop"
+	# Zaufanie skrótu (metadata::trusted) zapisuje gio tylko przy działającym gvfs. Na czystym runnerze gio
+	# tego nie zapisuje („Setting attribute metadata::trusted not supported”), więc instalator ostrzega. Test
+	# wymaga jednego z dwóch wyników: skrót zaufany, albo ostrzeżenie w dzienniku; cisza nie wchodzi w grę.
 	if command -v gio >/dev/null 2>&1; then
-		wymagaj "skrót na pulpicie jest zaufany (gio)" gio_zaufany "$pulpit/eliczydlo.desktop"
+		if gio_zaufany "$pulpit/eliczydlo.desktop"; then
+			echo "OK: skrót na pulpicie jest zaufany (gio)"
+		else
+			wymagaj "bez zaufania skrótu instalator ostrzega w dzienniku" zawiera "$DZIENNIKI/instalacja-$sha.log" "ostrzeżenie: gio nie oznaczyło skrótu na pulpicie jako zaufanego"
+		fi
 	fi
 }
 
@@ -135,9 +155,28 @@ krok_instaluj() {
 	sha="$(git -C "$REPO" rev-parse HEAD)"
 	wymagaj "katalog programu nie istnieje przed instalacją" test ! -e "$PROGRAM"
 	wymagaj "config nie istnieje przed instalacją" test ! -e "$DANE/config.toml"
+	# Sesja graficzna zakłada katalogi użytkownika (XDG). Czysty runner sesji nie ma, więc robi to
+	# xdg-user-dirs-update: po nim katalog pulpitu istnieje, a instalator ma na nim położyć skrót.
+	wymagaj "narzędzie xdg-user-dirs-update jest w runnerze" command -v xdg-user-dirs-update
+	xdg-user-dirs-update
+	wymagaj "katalog pulpitu sesji istnieje przed instalacją" test -d "$(xdg-user-dir DESKTOP)"
 	uruchom_z_dziennikiem "$DZIENNIKI/instalacja-$sha.log" bash "$REPO/src/packaging/linux/instaluj.sh" "$REPO"
 	sprawdz_instalacje "$sha"
 	wymagaj "katalog danych istnieje po instalacji" test -d "$DANE"
+}
+
+krok_bez_pulpitu() {
+	local sha
+	sha="$(git -C "$REPO" rev-parse HEAD)"
+	wymagaj "w domu testowym nie ma katalogu pulpitu (xdg-user-dir)" test -z "$(katalog_pulpitu)"
+	uruchom_z_dziennikiem "$DZIENNIKI/bez-pulpitu-$sha.log" bash "$REPO/src/packaging/linux/instaluj.sh" "$REPO"
+	wymagaj "instalator kończy się OK bez katalogu pulpitu z SHA i nazwą venv" zawiera "$DZIENNIKI/bez-pulpitu-$sha.log" "instaluj.sh: OK: $sha, venv -> venv-${sha:0:12}"
+	wymagaj "instalator mówi, że skrót jest tylko w menu aplikacji" zawiera "$DZIENNIKI/bez-pulpitu-$sha.log" "brak katalogu pulpitu (xdg-user-dir): skrót jest tylko w menu aplikacji"
+	wymagaj "skrót jest w menu aplikacji" test -f "$DESKTOP_PLIK"
+	wymagaj "nie powstał skrót na pulpicie" test ! -e "$HOME/Desktop/eliczydlo.desktop"
+	wymagaj "polecenie eliczydlo działa bez pulpitu" "$POLECENIE_CLI" --help >/dev/null
+	wymagaj "program jest w katalogu programu" test -L "$PROGRAM/venv"
+	echo "bez-pulpitu dla $sha: OK"
 }
 
 krok_dymny() {
@@ -243,6 +282,7 @@ krok_odinstaluj() {
 
 case "$KROK" in
 	instaluj) krok_instaluj ;;
+	bez-pulpitu) krok_bez_pulpitu ;;
 	dymny) krok_dymny ;;
 	nawierzch) krok_nawierzch ;;
 	odinstaluj) krok_odinstaluj ;;

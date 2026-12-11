@@ -1,7 +1,7 @@
 # Instalator Linux: instalacja eLiczydła skryptem `src/packaging/linux/instaluj.sh` na czystym runnerze
 # `ubuntu-24.04` i test jego pełnego cyklu: instalacja, test dymny (CLI, okno bez configu i na configu,
-# podmiot zaloz), instalacja innego commita na wierzch (config i baza zostają), odinstalowanie (program znika,
-# config zostaje). Kroki testu są w `src/packaging/linux/test_instalatora.sh`, jeden krok workflow na jeden krok
+# podmiot zaloz), instalacja bez katalogu pulpitu (skrót tylko w menu), instalacja innego commita na wierzch
+# (config i baza zostają), odinstalowanie (program znika, config zostaje). Kroki testu są w `src/packaging/linux/test_instalatora.sh`, jeden krok workflow na jeden krok
 # testu, żeby awaria wskazywała, co zawiodło.
 #
 # Bieg rusza przy zmianie plików programu albo instalatora na `main` i ręcznie
@@ -82,6 +82,9 @@ jobs:
 
       - name: Instalacja skryptem i test instalacji
         run: bash src/packaging/linux/test_instalatora.sh instaluj
+
+      - name: Instalacja bez katalogu pulpitu (skrót tylko w menu)
+        run: bash src/packaging/linux/test_instalatora.sh bez-pulpitu
 
       - name: Eliczydło --help i okno w testach dymnych
         run: bash src/packaging/linux/test_instalatora.sh dymny
