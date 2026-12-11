@@ -16,7 +16,7 @@ name: Instalator Linux
 
 on:
   push:
-    branches: [main, instalator-linux-pulpit]
+    branches: [main]
     paths:
       - .github/workflows/instalator-linux.yml
       - src/eliczydlo/**
