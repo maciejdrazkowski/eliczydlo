@@ -328,11 +328,12 @@ def test_korekta_bez_wymiaru_na_pelny_etat_przy_dra_z_1_2_odmawia_z_odeslaniem_d
 
 
 def _dwie_osoby_z_zlozona_dra_bez_p3_pierwszej(cfg, conn, kontekst) -> int:
-    """Osoba nr 1 z wymiarem NULL (wiersz sprzed migracji 0104) i osoba nr 2 z listą za 2026-11. Złożona DRA
-    płatnika za 2026-12 ma blok ZUSRCA tylko dla osoby nr 2, bo blok powstaje wyłącznie dla osoby z pozycją na
-    liście. Osoba nr 1 nie ma w tym pliku III.B p3. Zwraca id umowy osoby nr 1."""
+    """Osoba nr 1 z umową od 1.12.2026 i wymiarem NULL (wiersz sprzed migracji 0104), a osoba nr 2 z umową od
+    1.01.2025 i listą za 2026-11. DRA płatnika za 2026-12 niesie listy za należność 2026-11, więc osoba nr 1
+    nie ma na nich pozycji, a generator nie wymaga dla niej listy (umowa nie obejmuje 2026-11). Plik DRA
+    ma więc blok ZUSRCA tylko dla osoby nr 2, a osoba nr 1 nie ma w nim III.B p3. Zwraca id umowy osoby nr 1."""
     _stopa_od_2025(cfg, conn, kontekst)
-    umowa_id = _osoba(cfg, conn, kontekst, 1, obowiazuje_od_tekst="2025-01-01", wymiar_etatu="1/1")
+    umowa_id = _osoba(cfg, conn, kontekst, 1, obowiazuje_od_tekst="2026-12-01", wymiar_etatu="1/1")
     umowa_drugiej = _osoba(cfg, conn, kontekst, 2, obowiazuje_od_tekst="2025-01-01", wymiar_etatu="1/1")
     _lista_zatwierdzona(cfg, conn, kontekst, "2026-11", [(umowa_drugiej, "5000.00")])
     wynik = uslugi_zus.dra_rca_kedu_platnika(cfg, conn, "2026-12", dzis=DZIS)
@@ -351,14 +352,15 @@ def _dwie_osoby_z_zlozona_dra_bez_p3_pierwszej(cfg, conn, kontekst) -> int:
 
 
 def test_korekta_bez_wymiaru_gdy_zlozona_dra_nie_niesie_p3_osoby_odmawia(tmp_path, conn, kontekst):
-    # Złożona DRA za 2026-12 jest w rejestrze i leży na dysku, ale nie ma w niej bloku III.B p3 dla osoby nr 1.
+    # Złożona DRA za 2026-12 jest w rejestrze i leży na dysku, ale nie ma w niej bloku III.B p3 dla osoby nr 1
+    # Osoba bez bloku ZUSRCA w pliku nie ma w nim wymiaru do odczytania, więc nie ma podstawy do uzupełnienia 1/1.
     # Brak bloku to brak wykazanego wymiaru, więc NULL -> 1/1 odmawia z kodem place.dra_wymiar. Wiersz umowy
     # zostaje dokładnie taki jak był, a dziennik nie notuje korekty.
     cfg = _cfg(tmp_path)
     umowa_id = _dwie_osoby_z_zlozona_dra_bez_p3_pierwszej(cfg, conn, kontekst)
     przed = conn.execute("SELECT * FROM umowa_placowa WHERE id = ?", (umowa_id,)).fetchone()
     with pytest.raises(NieprawidloweDaneError, match="ePłatnik") as blad:
-        _skoryguj(cfg, conn, kontekst, umowa_id)
+        _skoryguj(cfg, conn, kontekst, umowa_id, obowiazuje_od_tekst="2026-12-01")
     assert blad.value.kod == "place.dra_wymiar"
     assert "nie wykazuje wymiaru" in str(blad.value)
     assert conn.execute("SELECT * FROM umowa_placowa WHERE id = ?", (umowa_id,)).fetchone() == przed
