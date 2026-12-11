@@ -25,12 +25,14 @@ wykonał, jest uczciwe; wykonanie połowy z nich po cichu nie jest.
 
 from __future__ import annotations
 
+import sys
 from dataclasses import dataclass
 from datetime import date
 from pathlib import Path
 
 from eliczydlo.bledy import InicjacjaError, KonfiguracjaError
 from eliczydlo.core import config as core_config
+from eliczydlo.core import sekrety as core_sekrety
 from eliczydlo.core import db, dziennik
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core.kontekst import Kontekst
@@ -125,13 +127,9 @@ biezace = "20_BIEZACE"
 migracja_przy_starcie = true
 
 [harmonogram]
-# Jaki system uruchamia zadania w tle: "schtasks" (Windows) | "systemd".
-system = "schtasks"
-
+{blok_harmonogram}
 [sekrety]
-# Skąd program czyta sekrety: "dpapi" (Windows) | "systemd-credentials".
-zrodlo = "dpapi"
-# Certyfikat KSeF jest wydawany NA NIP, a token e-US należy do
+{blok_zrodlo_sekretow}# Certyfikat KSeF jest wydawany NA NIP, a token e-US należy do
 # konkretnego podatnika. Ścieżka względna trzyma je w katalogu tego
 # podmiotu; ścieżka bezwzględna (katalog wspólny) dostaje podkatalog NIP-u.
 katalog = "{sekrety}"
@@ -269,6 +267,53 @@ _BLOKI_SZABLONU: dict[str, dict[str, str]] = {
 }
 
 
+#: Wpisy zależne od platformy, na której zakłada się podmiot. Windows ma
+#: Harmonogram zadań i DPAPI; pozostałe systemy (Linux) mają timery systemd
+#: i poświadczenia systemd. Wartości idą ze stałych `harmonogram` i
+#: `core.sekrety`, nie z napisów wpisanych tu ręcznie, więc zmiana stałej
+#: zmienia też szablon.
+_BLOKI_PLATFORMY: dict[str, dict[str, str]] = {
+    "win32": {
+        "blok_harmonogram": (
+            "# Zakładany na Windows: zadania w tle (pobieranie faktur z KSeF,\n"
+            "# kopie zapasowe) rejestruje Harmonogram zadań Windows.\n"
+            f'system = "{harmonogram.SYSTEM_SCHTASKS}"\n'
+        ),
+        "blok_zrodlo_sekretow": (
+            "# Zakładany na Windows: hasło do pliku .p12 szyfruje DPAPI konta\n"
+            "# Windows, na którym podmiot założono. Odczyta je tylko to konto.\n"
+            f'zrodlo = "{core_sekrety.ZRODLO_DPAPI}"\n'
+        ),
+    },
+    "systemd": {
+        "blok_harmonogram": (
+            "# Zakładany poza Windows (Linux): zadania w tle to timery systemd\n"
+            "# (eliczydlo-ksef-pull-<NIP>.timer, eliczydlo-backup-<NIP>.timer),\n"
+            "# a nie Harmonogram zadań Windows.\n"
+            f'system = "{harmonogram.SYSTEM_SYSTEMD}"\n'
+        ),
+        "blok_zrodlo_sekretow": (
+            "# Zakładany poza Windows (Linux): sekrety czyta z poświadczeń systemd\n"
+            "# ($CREDENTIALS_DIRECTORY, LoadCredentialEncrypted=), bo DPAPI na Linuksie\n"
+            "# nie ma. Poświadczenia dostaje tylko jednostka systemd: okno uruchomione\n"
+            "# z menu nie ma tego katalogu, więc lokalny certyfikat KSeF się w nim\n"
+            "# nie wczyta. Praca z serwerem przez [zdalny] sekretów lokalnych nie\n"
+            "# potrzebuje.\n"
+            f'zrodlo = "{core_sekrety.ZRODLO_SYSTEMD}"\n'
+        ),
+    },
+}
+
+
+def _platforma_biezaca() -> str:
+    """Platforma procesu, z której `zbuduj_config` bierze domyślny wybór.
+
+    Osobna funkcja, a nie `sys.platform` w domyślniku: testy zakładają
+    podmiot laptopowy na każdym runnerze przez jej podmianę, a test
+    szablonu podaje platformę wprost."""
+    return sys.platform
+
+
 def zbuduj_config(
     *,
     forma_prawna: str,
@@ -276,8 +321,14 @@ def zbuduj_config(
     nip: str,
     data_rozpoczecia: date,
     sekrety_katalog: str,
+    platforma: str | None = None,
 ) -> str:
     """Treść `config.toml` nowego podmiotu — gałąź wybrana formą prawną.
+
+    `platforma` wybiera harmonogram i źródło sekretów: `win32` daje
+    `schtasks` i `dpapi`, każda inna wartość `systemd` i
+    `systemd-credentials`. Domyślnie platforma procesu, czyli system, na
+    którym podmiot zakłada się teraz; test może podać inną wprost.
 
     Odmowa przy nieznanej formie pada TUTAJ, a nie przy pierwszym odczycie
     gotowego pliku: plik z `forma_prawna = "spzoo"` byłby poprawnym TOML-em
@@ -296,6 +347,8 @@ def zbuduj_config(
         klucz: wartosc.format(data_rozpoczecia=data_rozpoczecia.isoformat())
         for klucz, wartosc in _BLOKI_SZABLONU[forma_prawna].items()
     }
+    if platforma is None:
+        platforma = _platforma_biezaca()
     tekst = SZABLON_CONFIG.format(
         nazwa=nazwa,
         nip=nip,
@@ -303,6 +356,7 @@ def zbuduj_config(
         data_rozpoczecia=data_rozpoczecia.isoformat(),
         sekrety=sekrety_katalog.replace("\\", "\\\\"),
         **bloki,
+        **_BLOKI_PLATFORMY["win32" if platforma == "win32" else "systemd"],
     )
     # Blok pusty w jednej z gałęzi (np. `[rok_obrotowy]` dla JDG) zostawia po
     # sobie potrójny odstęp. Zwinięcie go tutaj jest tańsze niż utrzymywanie
