@@ -91,7 +91,10 @@ gui_log() {
 }
 
 gio_zaufany() {
-	gio info -a metadata::trusted "$1" | grep -q 'metadata::trusted: true'
+	# Wynik do zmiennej, nie potok: `grep -q` zamykający potok zgłosiłby SIGPIPE jako błąd przy `pipefail`.
+	local info
+	info="$(gio info -a metadata::trusted "$1")"
+	grep -qF 'metadata::trusted: true' <<<"$info"
 }
 
 liczba_venvow() {
