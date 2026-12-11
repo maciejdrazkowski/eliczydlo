@@ -533,3 +533,25 @@ def buduj_xml(dane: DaneDraRca, *, katalog_xsd: Path) -> bytes:
             kod="zus.dra_rca_niezgodna_z_schematem",
         )
     return tresc
+
+
+def wymiary_osoby_w_zapisanym_pliku(
+    xml: bytes, *, pesel: str, kod_tytulu: str | None
+) -> list[tuple[int, int] | None]:
+    """III.B p3 (licznik, mianownik) każdego bloku RCA osoby o tym PESEL i kodzie tytułu w zapisanym pliku
+    płatnika. Czyta sam plik, czyli to, co poszło do ZUS, a nie dane z kartoteki. `None` to blok bez p3
+    (bez wymiaru), a pusta lista to brak bloku tej osoby w pliku. Brak kodu tytułu nie pasuje do żadnego bloku."""
+    ns = {"k": PRZESTRZEN_NAZW}
+    root = etree.fromstring(xml)
+    wynik: list[tuple[int, int] | None] = []
+    for blok in root.xpath("/k:KEDU/k:ZUSRCA/k:III[k:A/k:p4=$pesel]", namespaces=ns, pesel=pesel):
+        kod = "".join(str(blok.xpath(f"string(k:B/k:p1/k:{czesc})", namespaces=ns)) for czesc in ("p1", "p2", "p3"))
+        if kod != kod_tytulu:
+            continue
+        if not blok.xpath("k:B/k:p3", namespaces=ns):
+            wynik.append(None)
+            continue
+        licznik = str(blok.xpath("string(k:B/k:p3/k:p1)", namespaces=ns))
+        mianownik = str(blok.xpath("string(k:B/k:p3/k:p2)", namespaces=ns))
+        wynik.append((int(licznik), int(mianownik)))
+    return wynik

@@ -60,6 +60,7 @@ from eliczydlo.uslugi import zamkniecie_okresu
 from eliczydlo.uslugi import zus as uslugi_zus
 from eliczydlo.uslugi import zlozenia as uslugi_zlozenia
 from eliczydlo.uslugi.wejscie import operacja
+from eliczydlo.zus import kedu_platnika
 
 #: Kanał złożenia DRA w rejestrze `zlozenie` (ten sam, którego używa `uslugi.zus`).
 KANAL_DRA = "zus_dra"
@@ -113,6 +114,25 @@ def _nachodzi(od: date, do: date | None, pierwszy: date, ostatni: date) -> bool:
     return od <= ostatni and (date.max if do is None else do) >= pierwszy
 
 
+def _okresy_dra_nachodzace(conn: sqlite3.Connection, przedzial: tuple[date, date | None]) -> list[str]:
+    """Okresy rozliczone w DRA, które przedział nachodzi, od najwcześniejszego.
+
+    Okres rozliczony to okres ze złożeniem DRA, którego stan nie jest `odrzucone`."""
+    okresy = sorted(
+        {
+            z.okres
+            for z in uslugi_zlozenia.lista(conn, kanal=KANAL_DRA)
+            if z.okres and z.status != STAN_ODRZUCONE
+        }
+    )
+    nachodzace: list[str] = []
+    for okres in okresy:
+        pierwszy, ostatni = kartoteka.granice_miesiaca(okres)
+        if _nachodzi(*przedzial, pierwszy, ostatni):
+            nachodzace.append(okres)
+    return nachodzace
+
+
 def _sprawdz_dra(
     conn: sqlite3.Connection,
     *,
@@ -121,27 +141,20 @@ def _sprawdz_dra(
 ) -> None:
     """Odmowa, gdy zmiana dotyka okresu rozliczonego w DRA.
 
-    Okres rozliczony to okres ze złożeniem DRA, którego stan nie jest `odrzucone`.
     Zmiana dotyka okresu, gdy przedział wiersza sprzed zmiany albo po niej go
     obejmuje. Odmowa nazywa najwcześniejszy taki okres. `przed=None` to nowy wiersz."""
-    okresy = sorted(
-        {
-            z.okres
-            for z in uslugi_zlozenia.lista(conn, kanal=KANAL_DRA)
-            if z.okres and z.status != STAN_ODRZUCONE
-        }
-    )
-    for okres in okresy:
-        pierwszy, ostatni = kartoteka.granice_miesiaca(okres)
-        if (przed is not None and _nachodzi(*przed, pierwszy, ostatni)) or (
-            po is not None and _nachodzi(*po, pierwszy, ostatni)
-        ):
-            raise NieprawidloweDaneError(
-                f"Okres {okres} jest rozliczony w DRA (złożenie jest w rejestrze) i używa tej "
-                "pozycji. Zmiana jest zablokowana, a złożona DRA zostaje bez zmian. Korekta DRA "
-                "jest poza zakresem programu.",
-                kod="place.dra",
-            )
+    dotkniete: set[str] = set()
+    for przedzial in (przed, po):
+        if przedzial is not None:
+            dotkniete.update(_okresy_dra_nachodzace(conn, przedzial))
+    if dotkniete:
+        okres = min(dotkniete)
+        raise NieprawidloweDaneError(
+            f"Okres {okres} jest rozliczony w DRA (złożenie jest w rejestrze) i używa tej "
+            "pozycji. Zmiana jest zablokowana, a złożona DRA zostaje bez zmian. Korekta DRA "
+            "jest poza zakresem programu.",
+            kod="place.dra",
+        )
 
 
 def _sprawdz_nakladanie(
@@ -446,9 +459,9 @@ def _uzupelnia_wymiar_1_1(
 ) -> bool:
     """Czy korekta tylko wpisuje brakujący wymiar 1/1 w umowie sprzed migracji 0104.
 
-    Okresy rozliczone w DRA z tej umowy złożono przed tą zmianą, gdy program wpisywał do III.B p3
-    pełny etat (1/1) bez pytania. Wpisanie 1/1 więc nie zmienia tego, co poszło do ZUS. Każda inna
-    zmiana pola albo wymiar inny niż 1/1 wraca pod regułę DRA, bo wtedy zmieniałby złożoną deklarację."""
+    Tak, gdy cała reszta umowy zostaje. Wtedy o dopuszczeniu decyduje złożona DRA, której III.B p3
+    musi wykazywać 1/1 dla tej osoby (`_sprawdz_wymiar_w_zlozonej_dra`). Każda inna zmiana pola albo
+    wymiar inny niż 1/1 wraca pod regułę DRA, bo wtedy zmieniłaby złożoną deklarację."""
     if stara.wymiar_etatu is not None or pola.wymiar_etatu != "1/1":
         return False
     return (
@@ -465,6 +478,63 @@ def _uzupelnia_wymiar_1_1(
         and stara.zarzad_inny_platnik == pola.zarzad_inny_platnik
         and sorted(stara.zakres) == sorted(pola.zakres)
     )
+
+
+def _wymiary_osoby_w_zlozonej_dra(
+    cfg: Konfiguracja, conn: sqlite3.Connection, okres: str, *, pesel: str, kod: str | None
+) -> list[tuple[int, int] | None]:
+    """III.B p3 tej osoby z pliku DRA płatnika za `okres`, tylko gdy ten plik jest złożony: jego SHA-256
+    jest w rejestrze złożeń bez odrzuconych. Brak takiego pliku to odmowa, bo wymiaru nie ma skąd wziąć."""
+    sciezka = uslugi_zus.sciezka_pliku_platnika(cfg, okres)
+    if not sciezka.is_file():
+        raise _brak_zlozonego_pliku_dra(okres, sciezka)
+    xml = sciezka.read_bytes()
+    skrot = hashlib.sha256(xml).hexdigest()
+    zlozone = {
+        z.sha256_pliku
+        for z in uslugi_zlozenia.lista(conn, kanal=KANAL_DRA, okres=okres)
+        if z.sha256_pliku and z.status != STAN_ODRZUCONE
+    }
+    if skrot not in zlozone:
+        raise _brak_zlozonego_pliku_dra(okres, sciezka)
+    return kedu_platnika.wymiary_osoby_w_zapisanym_pliku(xml, pesel=pesel, kod_tytulu=kod)
+
+
+def _brak_zlozonego_pliku_dra(okres: str, sciezka: Path) -> NieprawidloweDaneError:
+    return NieprawidloweDaneError(
+        f"Nie ma złożonego pliku DRA płatnika za {okres} ({sciezka.name}), więc nie ma z czego odczytać "
+        "wymiaru etatu (III.B p3). Uzupełnienie wymiaru jest możliwe dopiero przy złożonej DRA z tym wymiarem.",
+        kod="place.dra_wymiar_brak_pliku",
+    )
+
+
+def _sprawdz_wymiar_w_zlozonej_dra(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    przedzial: tuple[date, date | None],
+    pesel: str,
+    kod: str | None,
+) -> None:
+    """Uzupełnienie wymiaru NULL na 1/1 przechodzi, gdy każda złożona DRA za okres tej umowy wykazuje dla
+    osoby III.B p3 1/1. Brak p3 tej osoby, inny wymiar albo brak złożonego pliku to odmowa: wymiar DRA
+    zmienia się tylko korektą w ePłatniku, a program jej nie robi (korekta DRA jest poza zakresem)."""
+    for okres in _okresy_dra_nachodzace(conn, przedzial):
+        wymiary = _wymiary_osoby_w_zlozonej_dra(cfg, conn, okres, pesel=pesel, kod=kod)
+        wykazane = [w for w in wymiary if w is not None]
+        if not wykazane or len(wykazane) != len(wymiary):
+            raise NieprawidloweDaneError(
+                f"Złożona DRA za {okres} nie wykazuje wymiaru etatu (III.B p3) tej osoby dla tej umowy, "
+                "więc wymiaru 1/1 nie da się uzupełnić. Korekta DRA jest w ePłatniku.",
+                kod="place.dra_wymiar",
+            )
+        if wykazane != [(1, 1)]:
+            wykazany = ", ".join(f"{licznik}/{mianownik}" for licznik, mianownik in wykazane)
+            raise NieprawidloweDaneError(
+                f"Złożona DRA za {okres} wykazuje dla tej osoby wymiar {wykazany} (III.B p3), a wpisujesz 1/1. "
+                "Program nie zmienia złożonej deklaracji: korekta DRA idzie w ePłatniku.",
+                kod="place.dra_wymiar",
+            )
 
 
 def opis_wymiaru(umowa: kartoteka.UmowaPlacowa) -> str:
@@ -628,7 +698,15 @@ def skoryguj_umowe_placowa(
         wymiar_etatu_tekst=wymiar_etatu,
     )
     _sprawdz_nakladanie(conn, stara.ubezpieczony_id, rodzaj, pola.od, pola.do, pomin_id=umowa_id)
-    if not _uzupelnia_wymiar_1_1(stara, pola, rodzaj=rodzaj, wynagradzany=wynagradzany, kup=kup, pit2=pit2, ppk=ppk):
+    if _uzupelnia_wymiar_1_1(stara, pola, rodzaj=rodzaj, wynagradzany=wynagradzany, kup=kup, pit2=pit2, ppk=ppk):
+        _sprawdz_wymiar_w_zlozonej_dra(
+            cfg,
+            conn,
+            przedzial=(stara.obowiazuje_od, stara.obowiazuje_do),
+            pesel=pesel,
+            kod=pola.kod,
+        )
+    else:
         _sprawdz_dra(conn, przed=(stara.obowiazuje_od, stara.obowiazuje_do), po=(pola.od, pola.do))
 
     with operacja(conn, kontekst), transakcja(conn):
