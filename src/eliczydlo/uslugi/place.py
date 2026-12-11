@@ -60,6 +60,7 @@ from eliczydlo.uslugi import zamkniecie_okresu
 from eliczydlo.uslugi import zus as uslugi_zus
 from eliczydlo.uslugi import zlozenia as uslugi_zlozenia
 from eliczydlo.uslugi.wejscie import operacja
+from eliczydlo.zus import kedu_platnika
 
 #: Kanał złożenia DRA w rejestrze `zlozenie` (ten sam, którego używa `uslugi.zus`).
 KANAL_DRA = "zus_dra"
