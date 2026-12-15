@@ -530,6 +530,7 @@ _MENU_UZYTKOWNIKA: tuple[tuple[str, str] | None, ...] = (
 _POL_PULPIT = "pulpit"
 _POL_KSIEGA = "ksiega"
 _POL_EKSPORT = "eksport_ksiega"
+_POL_NATURA = "ksiega_natura"
 _POL_AKTUALIZACJA = "aktualizacja_sprawdz"
 _POL_AKTUALIZACJA_KOPIA = "aktualizacja_kopia"
 #: Sprawdzenie przy starcie (`[aktualizacja] sprawdzaj_przy_starcie`) ma
@@ -935,6 +936,7 @@ class OknoGlowne(QMainWindow):
         self._ekran_ustawienia.srodowisko_zmienione.connect(self._srodowisko_zmienione)
         if self._ekran_ksiega is not None:
             self._ekran_ksiega.przycisk_eksport.clicked.connect(self._eksportuj_ksiege)
+            self._ekran_ksiega.natura_zadana.connect(self._ustaw_natura_ksiegi)
             # Lustro linii dla `_ekran_pulpit` wyżej — ten sam sygnał, ten
             # sam odbiorca. CTA pustej księgi („Przejdź do pierwszego
             # kroku") emituje KLUCZ ekranu, a `_pokaz_ekran` przyjmuje go
@@ -954,6 +956,7 @@ class OknoGlowne(QMainWindow):
         router.zarejestruj(_POL_PULPIT, self._blad)
         router.zarejestruj(_POL_KSIEGA, self._blad)
         router.zarejestruj(_POL_EKSPORT, self._blad)
+        router.zarejestruj(_POL_NATURA, self._blad)
         router.zarejestruj(_POL_AKTUALIZACJA, self._blad)
         router.zarejestruj(_POL_AKTUALIZACJA_KOPIA, self._blad)
         router.zarejestruj(_POL_AKTUALIZACJA_START, self._blad)
@@ -1066,6 +1069,18 @@ class OknoGlowne(QMainWindow):
         # .ostrzezenie_dla_pulpitu` na Pulpicie celowo systemu NIE pyta).
         # Ekran ładuje się na żądanie: przyciskiem "Uruchom pełny test"
         # albo "Odśwież" po wejściu na zakładkę.
+
+    def _ustaw_natura_ksiegi(self, wpis_id: int, kwota: str) -> None:
+        if self._ekran_ksiega is None:
+            return
+        self._naglowek.status.pracuje("Zapisywanie wynagrodzenia w naturze…")
+        self.kontekst_powloki.wyslij(
+            self._watek,
+            _POL_NATURA,
+            polecenia.ustaw_wynagrodzenie_natura,
+            wpis_id=wpis_id,
+            kwota=kwota,
+        )
 
     def _eksportuj_ksiege(self) -> None:
         # Nieosiągalne bez ekranu KPiR (to jego przycisk wywołuje tę
@@ -1277,6 +1292,11 @@ class OknoGlowne(QMainWindow):
         elif id_polecenia == _POL_KSIEGA and self._ekran_ksiega is not None:
             self._ekran_ksiega.ustaw_wiersze(self._stan.rok_podatkowy, wynik)  # type: ignore[arg-type]
             self._naglowek.status.gotowe("Księga zaktualizowana.")
+        elif id_polecenia == _POL_NATURA:
+            self._naglowek.status.gotowe("Wynagrodzenie w naturze zapisane.")
+            self.kontekst_powloki.wyslij(
+                self._watek, _POL_KSIEGA, polecenia.pobierz_wiersze_ksiegi, self._stan.rok_podatkowy
+            )
         elif id_polecenia == _POL_EKSPORT:
             if self._panel_eksportu_ksiegi is not None:
                 self._panel_eksportu_ksiegi.ustaw_pliki([str(wynik)])

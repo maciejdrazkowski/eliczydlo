@@ -891,6 +891,31 @@ def _polecenie_kpir_zamknij(args: argparse.Namespace) -> int:
     return 0
 
 
+def _polecenie_kpir_natura(args: argparse.Namespace) -> int:
+    """`kpir natura --wpis ID --kwota KWOTA`: wynagrodzenie w naturze, którego koszt jest też w innej
+    kolumnie wpisu (objaśnienie 22 pkt 2 lit. b). Ta sama funkcja co okno i strona."""
+    from eliczydlo.bledy import NieprawidloweDaneError
+    from eliczydlo.uslugi import kpir as uslugi_kpir
+
+    cfg, conn = _otworz_baze(args)
+    try:
+        uslugi_kpir.ustaw_wynagrodzenie_natura(
+            cfg,
+            conn,
+            wpis_id=args.wpis,
+            kwota=args.kwota,
+            kontekst=_kontekst(cfg, "kpir natura"),
+        )
+    except (KpirError, NieprawidloweDaneError) as e:
+        print(f"BŁĄD: {e}")
+        conn.close()
+        return 1
+
+    print(f"Wpis KPiR id={args.wpis}: wynagrodzenie w naturze {args.kwota} zł zapisane.")
+    conn.close()
+    return 0
+
+
 def _polecenie_kpir_status(args: argparse.Namespace) -> int:
     from eliczydlo.kpir import stan as kpir_stan
     from eliczydlo.uslugi import kpir as uslugi_kpir
@@ -10973,6 +10998,13 @@ def _uruchom(argv: list[str] | None = None) -> int:
     status_parser = kpir_sub.add_parser("status", help="pokaż stan księgi (remanent, miesiące, sumy)")
     status_parser.add_argument("--rok", type=int, default=None)
 
+    natura_parser = kpir_sub.add_parser(
+        "natura",
+        help="wynagrodzenie w naturze wpisu: część kol. 14, której koszt jest też w innej kolumnie",
+    )
+    natura_parser.add_argument("--wpis", type=int, required=True, metavar="ID")
+    natura_parser.add_argument("--kwota", required=True, metavar="KWOTA", help="np. 4826,00")
+
     # Do środki trwałe dało się obsłużyć WYŁĄCZNIE z okna —
     # wiersz poleceń nie miał ich wcale. Rozjazd między dwiema drogami do
     # tych samych danych jest sam w sobie usterką: to, co widać w oknie,
@@ -14720,6 +14752,8 @@ def _uruchom(argv: list[str] | None = None) -> int:
                 return _polecenie_kpir_reguly_zakupu_odrzuc(args)
         if args.kpir_polecenie == "zamknij":
             return _polecenie_kpir_zamknij(args)
+        if args.kpir_polecenie == "natura":
+            return _polecenie_kpir_natura(args)
         if args.kpir_polecenie == "status":
             return _polecenie_kpir_status(args)
         if args.kpir_polecenie == "remanent-koncowy":
