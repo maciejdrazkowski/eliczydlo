@@ -1058,25 +1058,22 @@ def miesiace_zaliczek(
 ) -> tuple[str, ...]:
     """Miesiące ('YYYY-MM'), za które okres płaci zaliczkę.
 
-    Kwartał liczony od POCZĄTKU OKRESU, nie od stycznia, i to jest
-    konsekwencja decyzji rok podatkowy spółki jest parą dat, a
-    pierwszy okres wolno połączyć z rokiem następnym. Kwartał przybity
-    do miesięcy 3/6/9/12 opisywałby wyłącznie rok kalendarzowy, a przy
-    okresie zaczętym w lipcu wypadałby w środku pierwszego kwartału tej
-    spółki.
+    Kwartał to kwartał roku KALENDARZOWEGO (art. 25 ust. 1b ustawy o CIT),
+    więc granice kwartałów leżą w marcu, czerwcu, wrześniu i grudniu, także
+    wtedy, gdy rok podatkowy spółki zaczyna się w innym miesiącu. Pierwszy
+    kwartał okresu zaczętego w maju kończy się więc w czerwcu.
 
-    Ostatni, niepełny kwartał ZOSTAJE na liście — okres kończy się
+    Ostatni, niepełny kwartał ZOSTAJE na liście, bo okres kończy się
     rozliczeniem rocznym i miesiąc końcowy jest granicą, do której liczy
     się dochód, niezależnie od tego, ile miesięcy zebrało się od
     poprzedniej zaliczki."""
     miesiace: list[str] = []
     rok, miesiac = okres.data_od.year, okres.data_od.month
-    numer = 0
     while (rok, miesiac) <= (okres.data_do.year, okres.data_do.month):
-        numer += 1
         koniec = _ostatni_dzien_miesiaca(rok, miesiac)
         ostatni = koniec >= okres.data_do
-        if czestotliwosc == "miesieczna" or numer % 3 == 0 or ostatni:
+        koniec_kwartalu = miesiac % 3 == 0
+        if czestotliwosc == "miesieczna" or koniec_kwartalu or ostatni:
             miesiace.append(f"{rok:04d}-{miesiac:02d}")
         rok, miesiac = (rok + 1, 1) if miesiac == 12 else (rok, miesiac + 1)
     return tuple(miesiace)

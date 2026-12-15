@@ -464,8 +464,7 @@ def _pozycje_zamkniec(
 
 
 #: Dopisek do terminów, których plik program W OGÓLE NIE WYTWARZA
-#: (CIT-8, sprawozdanie finansowe, JPK_KR_PD
-#: dla spółki). Bez tego zdania pozycja w skrzynce brzmiałaby jak
+#: (CIT-8, sprawozdanie finansowe). Bez tego zdania pozycja w skrzynce brzmiałaby jak
 #: przypomnienie o kliknięciu w programie, a właściciel musi zrobić ten
 #: dokument POZA nim i wrócić z potwierdzeniem.
 _DOPISEK_BRAK_GENERATORA = (
@@ -759,6 +758,10 @@ def _terminy_spolki(
     przesuwane.extend(_terminy_pit4r(conn))
     przesuwane.extend(_terminy_pit4(conn))
 
+    jpk_kr_pd, brak_jpk_kr_pd = _terminy_jpk_kr_pd(cfg, conn)
+    przesuwane.extend(jpk_kr_pd)
+    braki.extend(brak_jpk_kr_pd)
+
     zakonczony = _ostatni_zakonczony_okres(conn, dzisiaj)
     if zakonczony is None:
         if not ksiegi_model.okresy(conn) and _BRAK_OKRESU not in braki:
@@ -789,6 +792,83 @@ def _terminy_spolki(
         terminy_jednorazowe_nieprzesuwane=tuple(nieprzesuwane),
     )
     return terminy, tuple(braki)
+
+
+#: Okres zaczynający się po tym dniu niesie JPK_KR_PD tylko u spółki na
+#: JPK_V7M (art. 66 ust. 2 pkt 2 ustawy z 29.10.2021 w brzmieniu DU/2023/1059).
+_KONIEC_ROKU_2025 = date(2025, 12, 31)
+#: Okres zaczynający się po tym dniu niesie JPK_KR_PD u każdej spółki (pkt 3).
+_KONIEC_ROKU_2026 = date(2026, 12, 31)
+
+
+def _czy_jpk_v7m(cfg: Konfiguracja, conn: sqlite3.Connection, okres: ksiegi_model.OkresObrotowy) -> bool | None:
+    """Czy spółka płaci VAT miesięcznie (JPK_V7M) w okresie. `None`, gdy profil
+    podatkowy nie pozwala tego rozstrzygnąć. Miesiącem odczytu jest koniec okresu."""
+    klucz = _okres_z_daty(okres.data_do)
+    dotyczy = podatki_profil.jpk_dotyczy_okresu(cfg, conn, klucz, cfg.data_rozpoczecia)
+    if dotyczy is False:
+        return False
+    if dotyczy is None:
+        return None
+    kwartalny = podatki_profil.jpk_kwartalny(conn, klucz, cfg.data_rozpoczecia)
+    if kwartalny is None:
+        return None
+    return not kwartalny
+
+
+def _brak_metody_vat_jpk_kr_pd(nazwa_okresu: str) -> _BrakTerminu:
+    return _BrakTerminu(
+        identyfikator=f"termin:jpk-kr-pd-metoda-vat:{nazwa_okresu}",
+        tytul=f"Nie wiadomo, czy okres {nazwa_okresu} ma przesłać JPK_KR_PD",
+        zdanie=(
+            f"Okres {nazwa_okresu} zaczyna się w 2026 r. Przesłanie ksiąg (JPK_KR_PD) "
+            "dotyczy spółki w tym okresie tylko wtedy, gdy płaci VAT miesięcznie "
+            "(JPK_V7M, art. 66 ust. 2 pkt 2 ustawy z 29.10.2021 w brzmieniu DU/2023/1059). "
+            "Profil podatkowy tego nie rozstrzyga, więc program nie wpisuje terminu."
+        ),
+        cel_nawigacji="Podatki i deklaracje",
+        naprawa=(
+            "python -m eliczydlo podatki profil zapisz --od <RRRR-MM-DD> "
+            "--forma-opodatkowania <liniowy|skala|ryczalt> "
+            "--status-vat <czynny|zwolniony|niezarejestrowany> "
+            "--czestotliwosc-jpk <miesieczna|kwartalna> "
+            "--kod-urzedu-skarbowego <KOD> --nazwa-urzedu <nazwa> "
+            "--adres-urzedu <adres>"
+        ),
+    )
+
+
+def _terminy_jpk_kr_pd(
+    cfg: Konfiguracja, conn: sqlite3.Connection
+) -> tuple[list[tuple[date, str]], list[_BrakTerminu]]:
+    """Terminy przesłania ksiąg JPK_KR_PD (art. 9 ust. 1c i 1e ustawy o CIT) za
+    okresy obrotowe, za które obowiązek już jest, i braki tam, gdzie profil VAT
+    nie pozwala tego rozstrzygnąć.
+
+    Termin to koniec siódmego miesiąca po zakończeniu roku, przesunięty na dzień
+    roboczy przez `najblizsze` (art. 12 Ordynacji podatkowej)."""
+    terminy: list[tuple[date, str]] = []
+    braki: list[_BrakTerminu] = []
+    for okres in ksiegi_model.okresy(conn):
+        if okres.data_od <= _KONIEC_ROKU_2025:
+            continue
+        if okres.data_od <= _KONIEC_ROKU_2026:
+            v7m = _czy_jpk_v7m(cfg, conn, okres)
+            if v7m is None:
+                braki.append(_brak_metody_vat_jpk_kr_pd(okres.nazwa))
+                continue
+            if not v7m:
+                continue
+        rok_t = okres.data_do.year + (1 if okres.data_do.month > 5 else 0)
+        miesiac_t = (okres.data_do.month + 7 - 1) % 12 + 1
+        terminy.append(
+            (
+                _koniec_miesiaca(rok_t, miesiac_t),
+                f"JPK_KR_PD za okres obrotowy {okres.nazwa}: przesłanie ksiąg do "
+                "urzędu skarbowego (art. 9 ust. 1c ustawy o CIT)",
+            )
+        )
+    return terminy, braki
 
 
 def _reguly_jpk(
@@ -932,38 +1012,6 @@ def uwaga_terminow(cfg: Konfiguracja, conn: sqlite3.Connection, dzisiaj: date) -
         return ""
     return " ".join(brak.zdanie for brak in _terminy_spolki(cfg, conn, dzisiaj)[1])
 
-
-def _pozycja_jpk_kr_pd() -> PozycjaSkrzynki:
-    """ — struktura JPK_KR_PD, której program nie wytwarza.
-
-    Pozycja BEZ daty i to jest w niej najważniejsze: podstawa terminu
-    (art. 9 ust. 1c ustawy o CIT) jest w planie CYTOWANA, nie
-    zweryfikowana, a data wpisana na podstawie
-    niesprawdzonego przepisu byłaby dokładnie tym zgadywaniem, którego
-    zakazuje reguła twarda 5. Brak generatora jest natomiast faktem
-    zmierzonym: w `eliczydlo/jpk/` nie ma `kr.py`, a plan kont nosi już
-    kolumnę `znacznik_jpk_kr`."""
-    return PozycjaSkrzynki(
-        identyfikator="brak-funkcji:jpk-kr-pd",
-        kategoria="Do decyzji",
-        waga="Średni",
-        tytul="JPK_KR_PD — program nie wytwarza tego pliku",
-        zdanie=(
-            "Plan kont pozwala oznaczyć konto znacznikiem struktury JPK_KR "
-            "(`ksiegi konto znacznik`), ale program nie ma generatora tej "
-            "struktury i nie zna terminu jej złożenia — podstawa (art. 9 "
-            "ust. 1c ustawy o CIT) nie została jeszcze zweryfikowana. "
-            f"{_DOPISEK_BRAK_GENERATORA}"
-        ),
-        termin=None,
-        termin_tekst="",
-        zrodlo="Terminarz",
-        cel_nawigacji="",
-        naprawa=(
-            "python -m eliczydlo zlozenia dodaj --kanal inny --rodzaj "
-            "'JPK_KR_PD' --zlozono <data z potwierdzenia>"
-        ),
-    )
 
 def _pozycja_konca_poza_ksef(dzisiaj: date) -> tuple[PozycjaSkrzynki, ...]:
     """Karta tylko GRUDNIA 2026: ostatni dzień faktur poza KSeF bez
@@ -1209,7 +1257,7 @@ def _pozycje_towarzyszace(
     cfg: Konfiguracja, conn: sqlite3.Connection, dzisiaj: date
 ) -> tuple[PozycjaSkrzynki, ...]:
     """Pozycje spółki, które NIE SĄ terminami: opisy braków (`_Brak
-    Terminu`) i struktura JPK_KR_PD, której program nie wytwarza.
+    Terminu`).
 
     Zostają w Skrzynce, a nie w `terminy_podmiotu`, bo Pulpit pokazuje
     DATY — powód niepełnej listy dostaje osobno, jednym zdaniem z
@@ -1217,7 +1265,7 @@ def _pozycje_towarzyszace(
     if not uslugi_ksiegi_dokumenty.prowadzi_ksiegi_handlowe(cfg):
         return ()
     braki = _terminy_spolki(cfg, conn, dzisiaj)[1]
-    return tuple(_pozycja_braku_terminu(b) for b in braki) + (_pozycja_jpk_kr_pd(),)
+    return tuple(_pozycja_braku_terminu(b) for b in braki)
 
 
 def _pozycje_zaleglosci(
@@ -2352,6 +2400,49 @@ def _pozycje_srodkow_do_przyjecia(conn: sqlite3.Connection) -> tuple[PozycjaSkrz
     )
 
 
+def _pozycje_polityki_rowna_podatkowej(
+    conn: sqlite3.Connection, dzisiaj: date
+) -> tuple[PozycjaSkrzynki, ...]:
+    """Polityka zapisana z amortyzacją bilansową równą podatkowej, która
+    obowiązuje dziś albo później. Taki wiersz powstał przed zakazem z
+    migracji 0170 i zostaje w bazie, ale społka nie może dalej działać na tej
+    polityce. Zmiana wchodzi od pierwszego dnia roku obrotowego, więc pozycja
+    czeka na decyzję człowieka, a nie na termin."""
+    wiersze = conn.execute(
+        "SELECT id, obowiazuje_od FROM polityka_rachunkowosci "
+        "WHERE amortyzacja_bilansowa = 'rowna_podatkowej' "
+        "AND COALESCE(obowiazuje_do, '9999-12-31') >= ?",
+        (dzisiaj.isoformat(),),
+    ).fetchall()
+    return tuple(
+        PozycjaSkrzynki(
+            identyfikator=f"kontrola:polityka-rowna:{w[0]}",
+            kategoria="Do decyzji",
+            waga="Wysoki",
+            tytul="Polityka: amortyzacja bilansowa równa podatkowej",
+            zdanie=(
+                f"Polityka od {w[1]} ma amortyzację bilansową równą podatkowej. "
+                "Dla spółki kapitałowej ta wartość jest niedozwolona (UoR art. 32 ust. 7 "
+                "i 8 pkt 2), a program nie zapisze jej ponownie. Zmiana polityki obowiązuje "
+                "od pierwszego dnia roku obrotowego (UoR art. 8 ust. 2), więc uchwała może "
+                "zapaść później."
+            ),
+            termin=None,
+            termin_tekst="",
+            zrodlo="Polityka rachunkowości",
+            cel_nawigacji="Księgi",
+            naprawa=(
+                "python -m eliczydlo ksiegi polityka ustal --od <pierwszy dzień roku obrotowego> "
+                "--uchwala-data <RRRR-MM-DD> --uchwala <oznaczenie uchwały> --zalacznik <1|4|5> "
+                "--wariant <porownawczy|kalkulacyjny> --odroczony-podatek <ustalany|pominiety> "
+                "--amortyzacja-bilansowa wlasna --prog-istotnosci <kwota> "
+                "--leasing <podatkowy|bilansowy> --przeplywy <sporzadzany|pominiety>"
+            ),
+        )
+        for w in wiersze
+    )
+
+
 def _poprzedni_okres(okres: str) -> str:
     rok, miesiac = int(okres[:4]), int(okres[5:7])
     rok, miesiac = (rok - 1, 12) if miesiac == 1 else (rok, miesiac - 1)
@@ -2804,6 +2895,7 @@ def skrzynka_pracy(
         ("Biała lista", lambda: _pozycje_bialej_listy(conn)),
         ("Zapłaty zakupów", lambda: _pozycje_zaplat_zakupow(conn, dzisiaj)),
         ("Środki trwałe", lambda: _pozycje_srodkow_do_przyjecia(conn)),
+        ("Polityka rachunkowości", lambda: _pozycje_polityki_rowna_podatkowej(conn, dzisiaj)),
         ("VAT-UE", lambda: _pozycje_vat_ue(conn, okres, dzisiaj)),
         ("Ulga 90 dni", lambda: _pozycje_ulgi_90_dni(cfg, conn, dzisiaj)),
         ("Próg skali", lambda: _pozycje_progu_skali(cfg, conn, dzisiaj)),

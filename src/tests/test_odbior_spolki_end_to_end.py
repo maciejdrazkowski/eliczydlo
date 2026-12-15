@@ -301,7 +301,7 @@ def spolka_po_pelnym_obiegu(tmp_path: Path):
         zalacznik_sprawozdania="5",
         wariant_rzis="porownawczy",
         odroczony_podatek="pominiety",
-        amortyzacja_bilansowa="rowna_podatkowej",
+        amortyzacja_bilansowa="wlasna",
         prog_istotnosci_rmk=Decimal("500.00"),
         leasing="podatkowy",
         rachunek_przeplywow="pominiety",
@@ -1409,16 +1409,16 @@ def test_ogniwo08_skrzynka_spolki_bez_pit_zus_i_jpk_pkpir(
     jako „co najmniej jeden", a nie „co najmniej dwa": na TEJ bazie
     otwarty jest jeden okres obrotowy i żaden się jeszcze nie skończył,
     a terminy roczne (CIT-8, sprawozdanie) liczą się po fixie 
-    pkt 4 z ostatniego ZAKOŃCZONEGO okresu. Pozostaje pozycja JPK_KR_PD,
-    której program nie wytwarza. Liczba 2 z listy wymagałaby
+    pkt 4 z ostatniego ZAKOŃCZONEGO okresu. Termin JPK_KR_PD za 2026 ma datę z okresu.
+    Liczba 2 z listy wymagałaby
     zamkniętego roku poprzedniego, czyli innego przebiegu."""
     wyjscie = przebieg_cli.ogniwo("rozliczenie skrzynka").wyjscie
     assert "PIT-36L" not in wyjscie
     assert "ZUS" not in wyjscie
     assert "JPK_PKPiR" not in wyjscie
     assert "Zaliczka CIT" in wyjscie
-    assert "program nie wytwarza tego pliku" in wyjscie
-    assert wyjscie.count("zlozenia dodaj") >= 1
+    # Profil VAT tej bazy to miesięczny (JPK_V7M), więc JPK_KR_PD za 2026 ma termin z datą.
+    assert "JPK_KR_PD za okres obrotowy 2026" in wyjscie
 
 def test_ogniwo09_pulpit_niesie_te_same_terminy_co_skrzynka(
     przebieg_cli: PrzebiegCli,

@@ -27,6 +27,7 @@ from eliczydlo.core import db
 from eliczydlo.podatki import rejestr_regul
 from eliczydlo.podatki import skladki_spoleczne as podatki_skladki_spoleczne
 from eliczydlo.podatki import ubezpieczenie as podatki_ubezpieczenie
+from eliczydlo.terminarz.model import najblizsze
 from eliczydlo.uslugi import zlozenia as uslugi_zlozenia
 from eliczydlo.uslugi import zus as uslugi_zus
 from eliczydlo.zus import kedu
@@ -839,3 +840,200 @@ def test_dra_nie_bierze_recznej_sumy_za_pierwszy_miesiac(tmp_path: Path):
         uslugi_zus.dra_kedu(cfg, conn, "2026-07", dzis=DZIS)
     conn.close()
     assert not _sciezka(cfg, "2026-07").exists()
+
+
+OSOBA_ZGLOSZENIA = kedu.OsobaZgloszenia(
+    pesel=PESEL_TESTOWY, nazwisko="Testowy", imie="Jan", data_urodzenia=date(1944, 5, 14)
+)
+
+
+def _zgloszenie(rodzaj: str = "ZUA", **zmiany) -> bytes:
+    pola = dict(
+        kod_tytulu="011000",
+        data_powstania=date(2027, 1, 4),
+        nip_platnika="1122003017",
+        producent="p",
+        symbol="s",
+        wersja="1",
+        katalog_xsd=XSD_DIR,
+    )
+    pola.update(zmiany)
+    return kedu.buduj_zgloszenie_xml(rodzaj, OSOBA_ZGLOSZENIA, **pola)
+
+
+def test_termin_zgloszenia_nie_przesuwa_sie_z_soboty_na_poniedzialek():
+    # 2.01.2027 + 7 dni = 9.01.2027, sobota: termin nieprzesuwalny zostaje w sobotę.
+    assert date(2027, 1, 9).weekday() == 5
+    termin = kedu.termin_zgloszenia(date(2027, 1, 2), "ZUA")
+    wynik = najblizsze(
+        date(2027, 1, 1),
+        reguly_cykliczne=(),
+        terminy_jednorazowe=(),
+        terminy_jednorazowe_nieprzesuwane=[termin],
+    )
+    assert [(t.data, t.opis) for t in wynik] == [(date(2027, 1, 9), "ZUA")]
+
+
+def test_termin_zgloszenia_7_dni_od_umowy_od_4_stycznia():
+    # 4.01.2027 (poniedziałek) + 7 dni = 11.01.2027.
+    termin = kedu.termin_zgloszenia(date(2027, 1, 4), "ZUA")
+    assert termin == (date(2027, 1, 11), "ZUA")
+
+
+def test_zua_niesie_date_powstania_platnika_osobe_i_tytul():
+    xml = _zgloszenie()
+    root = etree.fromstring(xml)
+    assert root.findtext("k:ZUSZUA/k:I/k:p3", namespaces=NS) == "2027-01-04"
+    assert root.findtext("k:ZUSZUA/k:II/k:p1", namespaces=NS) == "1122003017"
+    assert root.findtext("k:ZUSZUA/k:III/k:p1", namespaces=NS) == PESEL_TESTOWY
+    assert root.findtext("k:ZUSZUA/k:III/k:p5", namespaces=NS) == "TESTOWY"
+    assert root.findtext("k:ZUSZUA/k:III/k:p6", namespaces=NS) == "JAN"
+    assert root.findtext("k:ZUSZUA/k:III/k:p7", namespaces=NS) == "1944-05-14"
+    # Kod 01 10 00 (011000) rozpada się na 4 znaki podmiotu, prawo do emerytury i niepełnosprawność.
+    assert root.findtext("k:ZUSZUA/k:V/k:p1/k:p1", namespaces=NS) == "0110"
+    assert root.findtext("k:ZUSZUA/k:V/k:p1/k:p2", namespaces=NS) == "0"
+    assert root.findtext("k:ZUSZUA/k:V/k:p1/k:p3", namespaces=NS) == "0"
+
+
+def test_zza_przechodzi_xsd_z_ta_sama_osoba():
+    root = etree.fromstring(_zgloszenie("ZZA"))
+    assert root.find("k:ZUSZZA", NS) is not None
+    assert root.findtext("k:ZUSZZA/k:I/k:p3", namespaces=NS) == "2027-01-04"
+
+
+def test_rud_odmawia_z_kodem_i_kanalem_wedlug_zus_pl():
+    # RUD nie ma typu w kedu_5_7.xsd, więc odmowa niesie kanał z zus.pl (formularz na eZUS).
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        _zgloszenie("RUD")
+    assert blad.value.kod == "zus.zgloszenie_brak_wzoru"
+    assert "kedu_5_7.xsd" in str(blad.value)
+    assert "eZUS" in str(blad.value)
+
+
+def _wyrejestrowanie(kod_tytulu: str = "051000", kod_przyczyny: str = "100") -> bytes:
+    return kedu.buduj_wyrejestrowanie_xml(
+        OSOBA_ZGLOSZENIA,
+        kod_tytulu,
+        date(2027, 9, 30),
+        kod_przyczyny,
+        nip_platnika="1122003017",
+        producent="p",
+        symbol="s",
+        wersja="1",
+        katalog_xsd=XSD_DIR,
+    )
+
+
+def test_zwua_niesie_przyczyne_z_wykazu_i_dzien_po_ostatnim_dniu_tytulu():
+    # Ostatni dzień tytułu 30.09.2027: wyrejestrowanie z dniem następnym, czyli 1.10.2027 (IV p2).
+    root = etree.fromstring(_wyrejestrowanie())
+    assert root.findtext("k:ZUSZWUA/k:I/k:p1", namespaces=NS) == "true"
+    assert root.findtext("k:ZUSZWUA/k:II/k:p1", namespaces=NS) == "1122003017"
+    assert root.findtext("k:ZUSZWUA/k:III/k:p1", namespaces=NS) == PESEL_TESTOWY
+    # Kod 05 10 00 (051000): podmiot 0510, prawo do emerytury 0, stopień niepełnosprawności 0.
+    assert root.findtext("k:ZUSZWUA/k:IV/k:p1/k:p1", namespaces=NS) == "0510"
+    assert root.findtext("k:ZUSZWUA/k:IV/k:p1/k:p2", namespaces=NS) == "0"
+    assert root.findtext("k:ZUSZWUA/k:IV/k:p1/k:p3", namespaces=NS) == "0"
+    assert root.findtext("k:ZUSZWUA/k:IV/k:p2", namespaces=NS) == "2027-10-01"
+    assert root.findtext("k:ZUSZWUA/k:IV/k:p3", namespaces=NS) == "100"
+    assert root.find("k:ZUSZWUA/k:V", NS) is None
+
+
+@pytest.mark.parametrize("kod_przyczyny", ["100", "500", "600", "700", "750", "800"])
+def test_zwua_kazdy_kod_z_wykazu_przechodzi_xsd(kod_przyczyny):
+    root = etree.fromstring(_wyrejestrowanie(kod_przyczyny=kod_przyczyny))
+    assert root.findtext("k:ZUSZWUA/k:IV/k:p3", namespaces=NS) == kod_przyczyny
+
+
+def test_zwua_kod_przyczyny_spoza_wykazu_odmawia():
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        _wyrejestrowanie(kod_przyczyny="200")
+    assert blad.value.kod == "zus.zgloszenie_dane"
+
+
+def test_zwua_pracownika_odmawia_bo_blok_v_nie_jest_wypelniany():
+    # Kod 01 10 00 to pracownik: jego wyrejestrowanie niesie blok V, którego program nie wypełnia.
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        _wyrejestrowanie(kod_tytulu="011000")
+    assert blad.value.kod == "zus.zgloszenie_brak_bloku_v"
+
+
+def test_termin_wyrejestrowania_7_dni_od_ostatniego_dnia_tytulu():
+    # 30.09.2027 + 7 dni = 7.10.2027, czwartek: termin liczy się od dnia ustania tytułu.
+    assert date(2027, 10, 7).weekday() == 3
+    assert kedu.termin_wyrejestrowania(date(2027, 9, 30), "ZWUA") == (date(2027, 10, 7), "ZWUA")
+
+
+WPIS_SPOLKI = kedu.WpisRejestrowy(
+    data_wpisu=date(2027, 2, 10),
+    numer_krs="0000123456",
+    organ="Sąd Rejonowy w Testowie, Wydział Gospodarczy KRS",
+)
+
+
+def _zgloszenie_platnika(**zmiany) -> bytes:
+    pola = dict(
+        nazwa="Testowa Spółka z o.o.",
+        nip_platnika="1122003017",
+        wpis=WPIS_SPOLKI,
+        data_powstania_skladek=date(2027, 1, 4),
+        producent="p",
+        symbol="s",
+        wersja="1",
+        katalog_xsd=XSD_DIR,
+    )
+    pola.update(zmiany)
+    return kedu.buduj_zgloszenie_platnika_xml(**pola)
+
+
+def test_zpa_niesie_date_powstania_skladek_w_bloku_iii_p9_i_przechodzi_xsd():
+    root = etree.fromstring(_zgloszenie_platnika())
+    assert root.findtext("k:ZUSZPA/k:I/k:p1", namespaces=NS) == "true"
+    assert root.findtext("k:ZUSZPA/k:II/k:p1", namespaces=NS) == "1122003017"
+    assert root.findtext("k:ZUSZPA/k:III/k:p1", namespaces=NS) == "Testowa Spółka z o.o."
+    assert root.findtext("k:ZUSZPA/k:III/k:p5", namespaces=NS) == "true"
+    assert root.findtext("k:ZUSZPA/k:III/k:p6", namespaces=NS) == "2027-02-10"
+    assert root.findtext("k:ZUSZPA/k:III/k:p7", namespaces=NS) == "0000123456"
+    assert root.findtext("k:ZUSZPA/k:III/k:p8", namespaces=NS) == "Sąd Rejonowy w Testowie, Wydział Gospodarczy KRS"
+    assert root.findtext("k:ZUSZPA/k:III/k:p9", namespaces=NS) == "2027-01-04"
+    # Pola p2 do p4 (jednostka budżetowa, zakład budżetowy, organ założycielski) zostają puste.
+    for pole in ("p2", "p3", "p4"):
+        assert root.find(f"k:ZUSZPA/k:III/k:{pole}", NS) is None
+
+
+@pytest.mark.parametrize("numer_krs", ["123", "00001234567"])
+def test_zpa_numer_krs_bez_10_cyfr_odmawia(numer_krs):
+    wpis = kedu.WpisRejestrowy(data_wpisu=date(2027, 2, 10), numer_krs=numer_krs, organ="Sąd")
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        _zgloszenie_platnika(wpis=wpis)
+    assert blad.value.kod == "zus.zgloszenie_dane"
+
+
+def test_pesel_z_bledna_cyfra_kontrolna_odmawia():
+    osoba = kedu.OsobaZgloszenia(
+        pesel="44051401459", nazwisko="Testowy", imie="Jan", data_urodzenia=date(1944, 5, 14)
+    )
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        kedu.buduj_zgloszenie_xml(
+            "ZUA", osoba, "011000", date(2027, 1, 4),
+            nip_platnika="1122003017", producent="p", symbol="s", wersja="1", katalog_xsd=XSD_DIR,
+        )
+    assert blad.value.kod == "zus.zgloszenie_dane"
+
+
+def test_data_urodzenia_rozna_od_pesel_odmawia():
+    osoba = kedu.OsobaZgloszenia(
+        pesel=PESEL_TESTOWY, nazwisko="Testowy", imie="Jan", data_urodzenia=date(1944, 5, 15)
+    )
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        kedu.buduj_zgloszenie_xml(
+            "ZUA", osoba, "011000", date(2027, 1, 4),
+            nip_platnika="1122003017", producent="p", symbol="s", wersja="1", katalog_xsd=XSD_DIR,
+        )
+    assert blad.value.kod == "zus.zgloszenie_dane"
+
+
+def test_kod_tytulu_bez_sześciu_cyfr_odmawia():
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        _zgloszenie(kod_tytulu="0110")
+    assert blad.value.kod == "zus.zgloszenie_dane"
