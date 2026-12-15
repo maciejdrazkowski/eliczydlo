@@ -213,6 +213,7 @@ def spolka_jpk(tmp_path: Path):
         conn, kontekst=kontekst, nazwa=str(_ROK),
         data_od=date(_ROK, 1, 1), data_do=date(_ROK, 12, 31),
     )
+    osoba.ustal(conn, nazwa="Anna Testowa", od=date(_ROK, 1, 1))
     ksiegi.ustal_polityke_rachunkowosci(
         conn,
         kontekst=kontekst,
@@ -227,14 +228,6 @@ def spolka_jpk(tmp_path: Path):
         leasing="podatkowy",
         rachunek_przeplywow="pominiety",
     )
-<<<<<<< HEAD
-    okres_id = ksiegi.otworz_okres_obrotowy(
-        conn, kontekst=kontekst, nazwa=str(_ROK),
-        data_od=date(_ROK, 1, 1), data_do=date(_ROK, 12, 31),
-    )
-    osoba.ustal(conn, nazwa="Anna Testowa", od=date(_ROK, 1, 1))
-=======
->>>>>>> origin/main
     # Znaczniki JPK_KR_PD: seed ich nie ma, a każde konto w ZOiS musi je mieć.
     # Kody to WARTOŚCI TESTÓW z TMapKontaPOZ (sprawdzane przez program przy
     # generowaniu). Nie są domyślnym mapowaniem programu: konto 860 po
@@ -508,15 +501,12 @@ def test_drugi_okres_przenosi_salda_zamkniecia_i_przechodzi_xsd(spolka_jpk):
     uslugi_jpk_kr_pd.generuj(
         cfg, conn, okres_2026, kontekst=kontekst, data_wytworzenia=DATA_WYTWORZENIA
     )
-<<<<<<< HEAD
-    osoba.ustal(conn, nazwa="Anna Testowa", od=date(2025, 1, 1))
-    _odmowa_bez_skutku(cfg, conn, okres_id, "ksiegi.jpk_kr_pd_nie_pierwszy_okres")
-=======
 
     okres_2027 = ksiegi.otworz_okres_obrotowy(
         conn, kontekst=kontekst, nazwa="2027",
         data_od=date(2027, 1, 1), data_do=date(2027, 12, 31),
     )
+    osoba.ustal(conn, nazwa="Anna Testowa", od=date(2027, 1, 1))
     ksiegi.zaksieguj_dekret(
         conn,
         kontekst=kontekst,
@@ -549,7 +539,6 @@ def test_najdalszy_koniec_okresu_pierwszy_z_drugiej_polowy_roku_do_konca_nastepn
     assert kr_pd._najdalszy_koniec_okresu(date(2026, 7, 1), pierwszy=True) == date(2027, 12, 31)
     assert kr_pd._najdalszy_koniec_okresu(date(2026, 1, 1), pierwszy=True) == date(2026, 12, 31)
     assert kr_pd._najdalszy_koniec_okresu(date(2027, 7, 1), pierwszy=False) == date(2028, 6, 30)
->>>>>>> origin/main
 
 
 def test_okres_dluzszy_niz_rok_odmawia_bez_pliku_i_bez_wpisu(spolka_jpk):
