@@ -366,7 +366,13 @@ def test_zaplanuj_zmiane_z_ekranu_zaklada_nowy(qtbot, watek_gotowy, monkeypatch)
     assert nowy.obowiazuje_do is None
     assert nowy.forma_opodatkowania == "skala"
     assert nowy.status_vat == "zwolniony"
-    assert nowy.wylaczenia_art113 == ()
+    # Widok `uslugi.podatki.ProfilPodatkowy` nie niesie odpowiedzi o wyłączenia, czytamy ją z bazy.
+    conn = db.polacz(sciezka_bazy)
+    try:
+        zapisany = next(p for p in podatki_profil.lista(conn) if p.id == nowy.id)
+    finally:
+        conn.close()
+    assert zapisany.wylaczenia_art113 == ()
     assert nowy.czestotliwosc_jpk == "kwartalna"
     assert nowy.kod_urzedu_skarbowego == "1435"
     assert nowy.nazwa_urzedu == "US Warszawa-Śródmieście"
