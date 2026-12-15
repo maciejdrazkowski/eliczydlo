@@ -9917,6 +9917,8 @@ def _polecenie_place_zasilek_zus(args: argparse.Namespace) -> int:
             if args.pobiera_zasilek_bezrobotnych is None
             else args.pobiera_zasilek_bezrobotnych == "tak",
             kwota_zasilku_bezrobotnego_tekst=args.kwota_zasilku_bezrobotnego,
+            przyczyna_100=args.przyczyna_100,
+            czas_pracy_tekst=args.czas_pracy,
         )
     except NieprawidloweDaneError as e:
         print(f"ODMOWA: {e}")
@@ -14264,6 +14266,19 @@ def _uruchom(argv: list[str] | None = None) -> int:
         help=(
             "tylko z `--pobiera-zasilek-bezrobotnych tak`: kwota zasiłku dla bezrobotnych pomniejszona o zaliczkę "
             "na PIT (art. 17c ust. 6); program liczy z niej różnic do świadczenia rodzicielskiego, bez kwoty odmawia"
+        ),
+    )
+    place_zasilek_dodaj.add_argument(
+        "--przyczyna-100",
+        choices=tuple(place_zasilki_modul.PRZYCZYNY_ART_11_2),
+        help="tylko 313: przyczyna z art. 11 ust. 2 (brak = 80 %%, ciaza, dawca, wypadek_w_drodze = 100 %%); bez niej odmowa",
+    )
+    place_zasilek_dodaj.add_argument(
+        "--czas-pracy",
+        metavar="TEKST",
+        help=(
+            "zasiłek z podstawy płatnika (ponad 20 ubezpieczonych): za każdy z 12 miesięcy przed miesiącem "
+            "RRRR-MM:tak:KWOTA albo RRRR-MM:nie[:KWOTA], rozdzielone średnikami; KWOTA to uzupełnienie z art. 37 ust. 2"
         ),
     )
     place_zasilek_usun = place_zasilek_sub.add_parser(

@@ -6318,6 +6318,7 @@ KOD_ZASILKU_ZUS = uslugi_place.KOD_ZASILKU_ZUS
 OPISY_KODOW_ZASILKU_ZUS = uslugi_place.OPISY_KODOW_ZASILKU_ZUS
 OPISY_RODZAJOW_OPIEKI = uslugi_place.OPISY_RODZAJOW_OPIEKI
 OPISY_PRZYPADKOW_ART_31 = uslugi_place.OPISY_PRZYPADKOW_ART_31
+OPISY_PRZYCZYN_ART_11_2 = uslugi_place.OPISY_PRZYCZYN_ART_11_2
 
 
 def dodaj_nieobecnosc_zus_rsa(
@@ -6339,6 +6340,8 @@ def dodaj_nieobecnosc_zus_rsa(
     przypadek_art_31: str | None = None,
     pobiera_zasilek_dla_bezrobotnych: bool | None = None,
     kwota_zasilku_bezrobotnego_tekst: str | None = None,
+    przyczyna_100: str | None = None,
+    czas_pracy_tekst: str | None = None,
 ) -> int:
     """Zasiłek ZUS za miesiąc należności do ZUSRSA płatnika: ta sama funkcja co CLI
     `place zasilek-zus dodaj`. Okno i strona przekazują napisy z formularza bez przeróbki.
@@ -6366,6 +6369,8 @@ def dodaj_nieobecnosc_zus_rsa(
         przypadek_art_31=przypadek_art_31,
         pobiera_zasilek_dla_bezrobotnych=pobiera_zasilek_dla_bezrobotnych,
         kwota_zasilku_bezrobotnego_tekst=kwota_zasilku_bezrobotnego_tekst,
+        przyczyna_100=przyczyna_100,
+        czas_pracy_tekst=czas_pracy_tekst,
     )
 
 

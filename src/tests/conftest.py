@@ -618,3 +618,14 @@ if PYSIDE6_DOSTEPNY and os.environ.get("ELICZYDLO_TEST_WATEK") == "zdalny":
     from tests.udawane_lacze_zdalne import utworz_watek_testowy
 
     _przelaczanie_modul.utworz_watek = utworz_watek_testowy  # type: ignore[assignment]
+
+
+def czas_pracy_tak(miesiac: str) -> str:
+    """Odpowiedź „tak” z uzupełnieniem 0,00 za 12 miesięcy przed `miesiac`, w formacie pola usługi
+    (art. 38 ust. 2 pkt 2): wszystkie miesiące wchodzą do średniej."""
+    rok, nr = int(miesiac[:4]), int(miesiac[5:7])
+    wynik = []
+    for wstecz in range(12, 0, -1):
+        rok_m, nr_m = divmod(rok * 12 + nr - 1 - wstecz, 12)
+        wynik.append(f"{rok_m:04d}-{nr_m + 1:02d}:tak:0,00")
+    return ";".join(wynik)
