@@ -242,6 +242,18 @@ def termin_zapisu_przychodu(okres: str) -> date:
     return przesun_na_dzien_roboczy(date(nastepny_rok, nastepny_miesiac, 20))
 
 
+def ostrzezenie_zapisu_przychodu(okres: str, dzisiaj: date) -> str | None:
+    """Zdanie o zapisie przychodu po terminie (`termin_zapisu_przychodu`), `None`, gdy
+    termin jeszcze nie minął. Wpis zostaje w księdze: to tylko ostrzeżenie dla wołającego."""
+    termin = termin_zapisu_przychodu(okres)
+    if dzisiaj <= termin:
+        return None
+    return (
+        f"Przychód za {okres} zapisano po terminie: do {termin.strftime('%d.%m.%Y')} "
+        "(§ 11 ust. 2 rozporządzenia o KPiR, Dz.U. 2025 poz. 1299). Wpis został zapisany."
+    )
+
+
 def _nastepne_wystapienie_cykliczne(od_daty: date, dzien_miesiaca: int) -> tuple[date, date]:
     """Zwraca (data_ustawowa, data_efektywna) najbliższego, jeszcze
     nieminionego wystąpienia reguły cyklicznej `dzien_miesiaca` liczonego

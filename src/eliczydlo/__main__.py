@@ -2836,6 +2836,8 @@ def _polecenie_faktury_wystaw(args: argparse.Namespace) -> int:
         f"  zaksięgowano w KPIR: kpir_wpis id={wynik.kpir_wpis_id} "
         f"(kol. 3 = {wystawienie.nr_ksef or '(puste — uzupełni ksef dosylka)'})"
     )
+    if wynik.ostrzezenie_zapisu is not None:
+        print(f"  OSTRZEŻENIE (termin zapisu KPiR): {wynik.ostrzezenie_zapisu}")
     print(f"  zasilono rejestr VAT (sprzedaż): rejestr_vat_sprzedaz id={wynik.rejestr_vat_id}")
 
     _wypisz_eksport(wynik.eksport)
@@ -3110,6 +3112,8 @@ def _polecenie_faktury_koryguj(args: argparse.Namespace) -> int:
     print(f"  PDF: {_tekst_pdf(wynik.sciezka_pdf)}")
     if isinstance(wynik, WynikWystawieniaIZaksiegowania):
         print(f"  zaksięgowano w KPIR: kpir_wpis id={wynik.kpir_wpis_id}")
+        if wynik.ostrzezenie_zapisu is not None:
+            print(f"  OSTRZEŻENIE: {wynik.ostrzezenie_zapisu}")
         print(f"  zasilono rejestr VAT (sprzedaż): rejestr_vat_sprzedaz id={wynik.rejestr_vat_id}")
         _wypisz_eksport(wynik.eksport)
     else:
@@ -9088,6 +9092,8 @@ def _polecenie_faktury_wystaw_z_planu(args: argparse.Namespace) -> int:
             f"  zaksięgowano w KPIR: kpir_wpis id={wynik.kpir_wpis_id} "
             f"(kol. 3 = {wystawienie.nr_ksef or '(puste — uzupełni ksef dosylka)'})"
         )
+        if wynik.ostrzezenie_zapisu is not None:
+            print(f"  OSTRZEŻENIE (termin zapisu KPiR): {wynik.ostrzezenie_zapisu}")
         print(f"  zasilono rejestr VAT (sprzedaż): rejestr_vat_sprzedaz id={wynik.rejestr_vat_id}")
         _wypisz_eksport(wynik.eksport)
     else:

@@ -69,11 +69,13 @@ zapisu. Termin przypadający na sobotę, niedzielę albo święto przechodzi na 
 roboczy (art. 12 § 5 Ordynacji podatkowej): za 11.2026 to 21.12.2026, bo 20.12.2026
 to niedziela.
 
-Ostrzeżenia nie ma jeszcze na ścieżce wystawienia faktury (`faktury wystaw`).
+Ta sama reguła działa przy wystawieniu faktury (`faktury wystaw`): wpis przychodu dostaje
+ostrzeżenie, gdy dzień zapisu jest po terminie. CLI wypisuje je jako `OSTRZEŻENIE`. Okno
+i strona wystawiania faktur tego zdania jeszcze nie pokazują.
 
 ## Korekta kosztu o VAT po utracie zwolnienia (art. 113 ust. 5 VAT, objaśnienie 15)
 
-`kpir korekta-vat --rok R` zmniejsza koszty KPiR o VAT zakupów sprzed utraty
+`kpir korekta-vat --rok R`, przycisk w oknie KPiR i na stronie KPiR, zmniejsza koszty o VAT zakupów sprzed utraty
 zwolnienia, które właściciel ustalił do odliczenia w miesiącu utraty (art. 91 ust. 7d
 ustawy o VAT). Ten VAT był kosztem, bo w okresie zwolnienia nie było czego odliczać.
 

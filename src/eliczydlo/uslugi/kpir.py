@@ -760,13 +760,7 @@ def zaksieguj_przychod_i_eksportuj(
 def _ostrzezenie_terminu_zapisu(miesiac: str) -> str | None:
     """Zapis przychodu po 20. dniu miesiąca następującego po miesiącu uzyskania to
     tylko ostrzeżenie: wpis zostaje, bo program nie blokuje zapisów, które już są w księdze."""
-    termin = terminarz_model.termin_zapisu_przychodu(miesiac)
-    if zegar.teraz().date() <= termin:
-        return None
-    return (
-        f"Przychód za {miesiac} zapisano po terminie: do {termin.strftime('%d.%m.%Y')} "
-        "(§ 11 ust. 2 rozporządzenia o KPiR, Dz.U. 2025 poz. 1299). Wpis został zapisany."
-    )
+    return terminarz_model.ostrzezenie_zapisu_przychodu(miesiac, zegar.teraz().date())
 
 
 @dataclass(frozen=True)

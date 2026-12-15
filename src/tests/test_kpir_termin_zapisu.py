@@ -69,6 +69,17 @@ def test_termin_zapisu_przychodu_z_przesunieciem_na_dzien_roboczy(okres, termin)
     assert terminarz_model.termin_zapisu_przychodu(okres) == termin
 
 
+@pytest.mark.parametrize(
+    ("dzisiaj", "ma_ostrzezenie"),
+    [(date(2026, 9, 21), False), (date(2026, 9, 22), True)],
+)
+def test_ostrzezenie_zapisu_od_dnia_po_terminie(dzisiaj, ma_ostrzezenie):
+    wynik = terminarz_model.ostrzezenie_zapisu_przychodu("2026-08", dzisiaj)
+    assert (wynik is not None) is ma_ostrzezenie
+    if ma_ostrzezenie:
+        assert "21.09.2026" in wynik
+
+
 def _przychod(conn, cfg, *, miesiac: str = "2026-08"):
     return uslugi_kpir.zaksieguj_przychod_i_eksportuj(
         cfg,

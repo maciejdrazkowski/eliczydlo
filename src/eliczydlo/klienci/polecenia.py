@@ -2196,6 +2196,18 @@ def zakupy_do_ksiegowania(
     return uslugi_kpir.zakupy_do_ksiegowania(conn)
 
 
+def korekta_vat_po_utracie(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    rok: int,
+) -> uslugi_kpir.WynikKorektyVatPoUtracie:
+    return uslugi_kpir.zaksieguj_korekte_vat_po_utracie_i_eksportuj(
+        cfg, conn, kontekst=kontekst, rok=rok
+    )
+
+
 def oznacz_zakup_jako_reprezentacje(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,
