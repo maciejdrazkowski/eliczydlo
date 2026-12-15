@@ -492,6 +492,7 @@ def _profil_vat_spolki(podmiot: Podmiot, czestotliwosc: str) -> None:
         forma_opodatkowania="liniowy",
         status_vat="czynny",
         czestotliwosc_jpk=czestotliwosc,
+        metoda_kasowa=False,
         kod_urzedu_skarbowego="0202",
         nazwa_urzedu="Urząd Skarbowy Testowy",
         adres_urzedu="ul. Testowa 1, 00-001 Warszawa",
