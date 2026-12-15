@@ -579,6 +579,13 @@ def test_roczne_terminy_po_30_kwietnia_ida_na_nastepny_rok():
     assert [d for d, _ in przesuwane] == [date(2028, 4, 30), date(2027, 5, 20), date(2027, 5, 31)]
 
 
+def test_pit36l_za_2027_wypada_2_05_2028():
+    """30.04.2028 to niedziela, 1.05 to święto, więc zeznanie upływa 2.05.2028 (wtorek)."""
+    przesuwane, _ = terminarz_model.roczne_kpir(date(2028, 1, 1))
+
+    assert terminarz_model.przesun_na_dzien_roboczy(przesuwane[0][0]) == date(2028, 5, 2)
+
+
 def test_terminarz_jdg_ma_osobne_dra_pit_i_roczne(tmp_path, conn):
     from eliczydlo.uslugi import skrzynka as uslugi_skrzynka
 
