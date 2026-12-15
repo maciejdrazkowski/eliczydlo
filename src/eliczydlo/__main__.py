@@ -1798,17 +1798,15 @@ def _polecenie_cit_profil_pokaz(args: argparse.Namespace) -> int:
 def _polecenie_korekty_vat(args: argparse.Namespace) -> int:
     """`korekty-vat` — wpisy człowieka do korekt odliczenia. Każde polecenie woła usługę
     `uslugi.korekty_vat`, tę samą co okno i strona (reguła 4 AGENTS.md)."""
-    from datetime import date as _date
-    from decimal import Decimal as _Decimal
-
     from eliczydlo.bledy import KonfiguracjaError, NieprawidloweDaneError
-    from eliczydlo.uslugi import korekty_vat as uslugi_korekty_vat
+    from eliczydlo.klienci import polecenia
 
     cfg, conn = _otworz_baze(args)
     try:
         polecenie = args.korekty_vat_polecenie
         if polecenie == "pojazd":
-            uslugi_korekty_vat.wejscie_pojazdu(
+            polecenia.wpisz_pojazd_vat(
+                cfg,
                 conn,
                 faktura_zakupu_id=args.faktura_zakup,
                 udzial_procent=args.udzial,
@@ -1819,38 +1817,47 @@ def _polecenie_korekty_vat(args: argparse.Namespace) -> int:
             )
             print(f"Pojazd z faktury zakupu #{args.faktura_zakup}: odliczenie {args.udzial} % VAT.")
         elif polecenie == "zmiana-przeznaczenia":
-            zmiana_id = uslugi_korekty_vat.zmiana_przeznaczenia(
+            zmiana_id = polecenia.zmiana_przeznaczenia_vat(
+                cfg,
                 conn,
                 faktura_zakupu_id=args.faktura_zakup,
-                data_zmiany=_date.fromisoformat(args.od),
+                data_zmiany_tekst=args.od,
                 prawo_do_odliczenia=args.prawo,
-                proporcja=_Decimal(args.proporcja) if args.proporcja else None,
+                proporcja_tekst=args.proporcja or "",
                 kontekst=_kontekst(cfg, "korekty-vat zmiana-przeznaczenia"),
             )
             print(f"Zmiana przeznaczenia zapisana (id {zmiana_id}) od {args.od}.")
-            for okres, kwota in uslugi_korekty_vat.korekty_zmiany_przeznaczenia(
-                conn, args.faktura_zakup
-            ).items():
-                print(f"  K_44 {kwota} zł w deklaracji za {okres}")
+            for zdanie in polecenia.zdania_harmonogramu_vat(
+                cfg,
+                conn,
+                args.faktura_zakup,
+                kontekst=_kontekst(cfg, "korekty-vat zmiana-przeznaczenia"),
+            ):
+                print(f"  {zdanie}")
         elif polecenie == "ulga-zle-dlugi":
-            okres = uslugi_korekty_vat.zastosuj_ulge_zle_dlugi(
+            okres = polecenia.zastosuj_ulge_zle_dlugi_vat(
+                cfg,
                 conn,
                 faktura_sprzedazy_id=args.faktura_sprzedaz,
-                dzisiaj=_date.today(),
                 kontekst=_kontekst(cfg, "korekty-vat ulga-zle-dlugi"),
             )
             print(
                 f"Ulga na złe długi zastosowana. Korekta podatku należnego (K_19/K_20 ze znakiem "
                 f"minus) wejdzie do JPK za {okres}."
             )
+        elif polecenie == "proporcja":
+            for zdanie in polecenia.zdania_proporcji_vat(
+                cfg, conn, args.rok, kontekst=_kontekst(cfg, "korekty-vat proporcja")
+            ):
+                print(zdanie)
         elif polecenie == "vat26":
-            terminy = uslugi_korekty_vat.terminy_vat26(conn)
+            terminy = polecenia.terminy_vat26_pojazdow(cfg, conn)
             if not terminy:
                 print("Brak wpisanych pojazdów: nie ma terminów VAT-26.")
             for t in terminy:
                 print(f"{t.termin.isoformat()}  VAT-26 za zakup {t.dowod} (faktura #{t.faktura_zakupu_id})")
         else:
-            print("Podaj polecenie: pojazd, zmiana-przeznaczenia, ulga-zle-dlugi, vat26.")
+            print("Podaj polecenie: pojazd, zmiana-przeznaczenia, ulga-zle-dlugi, proporcja, vat26.")
             return 2
     except (KonfiguracjaError, NieprawidloweDaneError, ArithmeticError) as e:
         print(f"ODMOWA: {e}")
@@ -3189,11 +3196,11 @@ def _polecenie_faktury_koryguj(args: argparse.Namespace) -> int:
 def _polecenie_jpk_v7m(args: argparse.Namespace) -> int:
     from eliczydlo.core import config as core_config
     from eliczydlo.core.plik_wyniku import PlikWynikuError
-    from eliczydlo.uslugi import jpk as uslugi_jpk
+    from eliczydlo.klienci import polecenia
 
     cfg, conn = _otworz_baze(args)
     try:
-        wynik = uslugi_jpk.generuj_v7m(
+        wynik = polecenia.generuj_jpk_v7m(
             cfg,
             conn,
             args.okres,
@@ -11741,6 +11748,10 @@ def _uruchom(argv: list[str] | None = None) -> int:
         "ulga-zle-dlugi", help="zastosuj ulgę na złe długi do faktury sprzedaży (art. 89a)"
     )
     kv_ulga.add_argument("--faktura-sprzedaz", type=int, required=True)
+    kv_proporcja = korekty_vat_sub.add_parser(
+        "proporcja", help="proporcja art. 90 z obrotu roku poprzedniego (ust. 4, 8 i 10)"
+    )
+    kv_proporcja.add_argument("--rok", type=int, required=True)
     korekty_vat_sub.add_parser("vat26", help="terminy VAT-26 dla wpisanych pojazdów (art. 86a ust. 12)")
 
     monitoring_parser = subparsers.add_parser(
@@ -14936,6 +14947,8 @@ def _uruchom(argv: list[str] | None = None) -> int:
         if args.korekty_vat_polecenie == "zmiana-przeznaczenia":
             return _polecenie_korekty_vat(args)
         if args.korekty_vat_polecenie == "ulga-zle-dlugi":
+            return _polecenie_korekty_vat(args)
+        if args.korekty_vat_polecenie == "proporcja":
             return _polecenie_korekty_vat(args)
         if args.korekty_vat_polecenie == "vat26":
             return _polecenie_korekty_vat(args)

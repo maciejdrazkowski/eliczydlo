@@ -91,12 +91,30 @@ wołający:
   do działalności potwierdzonego ewidencją przebiegu; bez tego program odmawia.
   Pozostałe wydatki na pojazd idą z połową VAT. Tabela `rejestr_vat_pojazd`
   (migracja 0164) przechowuje udział. Informację VAT-26 liczy `termin_vat26`:
-  do 25. dnia miesiąca po pierwszym wydatku, nie później niż przesłanie JPK za
-  ten miesiąc. Terminy pokazuje `korekty-vat vat26`.
+  do 25. dnia miesiąca po pierwszym wydatku, a gdy to sobota, niedziela albo
+  święto, do najbliższego dnia roboczego (art. 115 Ordynacji); nie później niż
+  przesłanie JPK za ten miesiąc. Terminy idą do skrzynki i do `korekty-vat vat26`.
   `zasilanie_zakup_pojazdu` to ta sama reguła w postaci funkcji bez zapisu
   pojazdu.
 - **Proporcja** (art. 90 ust. 3 i 4): `proporcja_art90` dzieli obrót z prawem
   do odliczenia przez obrót ogółem i zaokrągla w górę do pełnego procenta.
+  `uslugi.korekty_vat.proporcja_roku` liczy ją z rejestru sprzedaży roku
+  poprzedniego. Z prawem: K_13 (0 %), K_15, K_17, K_19 (stawki), K_21 (WDT),
+  K_22 (eksport). Bez prawa: K_10 (zw) i K_11 (niepodlegające). K_12 to „w tym”
+  z K_11 (stawka „np II”), więc nie wchodzi osobno do mianownika. Obrót poniżej
+  30 000 zł albo brak obrotu to prewspółczynnik szacunkowy z ust. 8 (zawiadomienie
+  do 25. dnia następnego miesiąca): program go nie wylicza, a `korekty-vat proporcja`
+  tylko to mówi. Wyłączenia z ust. 5 i 6 program nie zna, więc wchodzą do obrotu
+  w pełnej wysokości. Ust. 10 pkt 1 (100 %: proporcja powyżej 98 %, nieodliczony
+  VAT w roku poniżej 10 000 zł) i pkt 2 (0 %: proporcja nie wyższa niż 2 %) to
+  prawo podatnika: `korekta_proporcji_ust10` podaje wartość, którą przepis
+  dopuszcza, i nic nie zmienia sama.
+- **Art. 91 ust. 7e (nieliczone w tym kroku)**: podatnik, który korzysta ze zwolnień
+  z art. 43 ust. 1 pkt 3, art. 113 ust. 1 albo art. 113a ust. 1, “może” skorygować
+  podatek naliczony za pozostały okres korekty w deklaracji za ostatni okres, w którym
+  był czynnym podatnikiem VAT. To prawo, nie obowiązek. Kwota zależy od pozostałego
+  okresu korekty środka (ust. 7a, rozkład K_44) i od wyboru podatnika, którego program
+  nie zna. Program tej korekty nie wpisuje i nie liczy.
 - **Korekta środka trwałego** (art. 91 ust. 2, 3 i 7a): człowiek wpisuje zmianę
   prawa do odliczenia poleceniem `korekty-vat zmiana-przeznaczenia` (tabela
   `rejestr_vat_zmiana_przeznaczenia`, migracja 0164). `korekty_zmiany_przeznaczenia`
@@ -113,4 +131,8 @@ wołający:
 - **Korekta nabywcy** (art. 89b ust. 1 i 4): faktura zakupu bez zapłaty w 90 dni
   od terminu daje K_46 ze znakiem minus w okresie minięcia 90 dni; zapłata później
   daje K_47 w okresie zapłaty. Wylicza się sama z dat i dopasowań, bez wpisu
-  człowieka.
+  człowieka. Skrzynka pracy pokazuje każdą taką korektę w okresie jako pozycję
+  „Korekta art. 89b” z terminem wysyłki JPK_V7M za ten okres.
+- **Zmiana przeznaczenia towaru innego niż środek trwały** (art. 91 ust. 7b do
+  7d): `zmiana_przeznaczenia` odmawia (kod `korekty.nie_srodek_trwaly`), bo program
+  liczy tylko korektę środka z ust. 7a.

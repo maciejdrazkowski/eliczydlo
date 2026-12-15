@@ -1,0 +1,189 @@
+"""Korekty odliczenia VAT na stronie „VAT i JPK”: pojazd (art. 86a), zmiana przeznaczenia
+środka (art. 91 ust. 7a) i ulga na złe długi (art. 89a).
+
+Strona woła te same funkcje co CLI `korekty-vat` i okno (`klienci.polecenia`), więc wiersz
+zapisany z formularza jest wierszem, który zapisałoby polecenie. Zwrot nadwyżki przy JPK_V7M
+przechodzi przez tę samą walidację co CLI: nieznany kod to odmowa przed generacją.
+
+MUTACJA-DOWOD: w `web/trasy/vat_jpk.py::korekty_pojazd` usunięcie `bool(przebieg)` z
+`wpisz_pojazd_vat` → czerwony `test_pojazd_z_formularza_zapisuje_wiersz_rejestru` (wiersz
+`rejestr_vat_pojazd` ma inny udział). Po cofnięciu zielono.
+"""
+
+from __future__ import annotations
+
+from datetime import date
+
+from eliczydlo.rejestr_vat import model as rv
+from eliczydlo.uslugi import korekty_vat
+from tests.conftest import kontekst_testowy
+from tests.test_rejestr_vat_model import _dodaj_fakture_sprzedazy, _dodaj_fakture_zakupu
+from tests.web.mapa_pokrycia import pokrywa_mutacje
+from tests.web.pomocnicze_miesiaca import TOKEN
+
+
+def _zakup_srodka(baza, netto: str, vat: str, data: str, prawo: str = "brak") -> int:
+    faktura = _dodaj_fakture_zakupu(baza, netto=netto, vat=vat, data=data, przyjecie_ksef=data)
+    rv.zasilanie_zakup(baza, faktura, prawo_do_odliczenia=prawo, srodek_trwaly=True)
+    return faktura
+
+
+@pokrywa_mutacje("wpisz_pojazd_vat")
+def test_pojazd_z_formularza_zapisuje_wiersz_rejestru(klient, csrf_sesji, baza_ksiegowa):
+    faktura = _dodaj_fakture_zakupu(
+        baza_ksiegowa, netto="1000.00", vat="230.00", data="2027-01-04", przyjecie_ksef="2027-01-04"
+    )
+
+    odp = klient.post(
+        "/vat-jpk/korekty/pojazd",
+        data={
+            "csrf": csrf_sesji,
+            "token_operacji": TOKEN,
+            "faktura_zakupu": str(faktura),
+            "udzial": "50",
+        },
+    )
+
+    assert odp.status_code == 200
+    assert "Pojazd z faktury zakupu" in odp.text
+    wiersze = baza_ksiegowa.execute(
+        "SELECT udzial, przewoz_10_osob, ewidencja_przebiegu FROM rejestr_vat_pojazd WHERE faktura_zakupu_id = ?",
+        (faktura,),
+    ).fetchall()
+    assert [tuple(w) for w in wiersze] == [("0.5", 0, 0)]
+
+
+def test_pojazd_100_procent_bez_podstawy_to_odmowa_bez_wiersza(klient, csrf_sesji, baza_ksiegowa):
+    faktura = _dodaj_fakture_zakupu(
+        baza_ksiegowa, netto="1000.00", vat="230.00", data="2027-01-04", przyjecie_ksef="2027-01-04"
+    )
+
+    odp = klient.post(
+        "/vat-jpk/korekty/pojazd",
+        data={"csrf": csrf_sesji, "token_operacji": TOKEN, "faktura_zakupu": str(faktura), "udzial": "100"},
+    )
+
+    assert "komunikat-blad" in odp.text
+    assert baza_ksiegowa.execute("SELECT COUNT(*) FROM rejestr_vat_pojazd").fetchone()[0] == 0
+
+
+@pokrywa_mutacje("zmiana_przeznaczenia_vat")
+def test_zmiana_przeznaczenia_z_formularza_zapisuje_wpis(klient, csrf_sesji, baza_ksiegowa):
+    faktura = _zakup_srodka(baza_ksiegowa, netto="20000.00", vat="4600.00", data="2026-12-10")
+
+    odp = klient.post(
+        "/vat-jpk/korekty/zmiana",
+        data={
+            "csrf": csrf_sesji,
+            "token_operacji": TOKEN,
+            "faktura_zakupu": str(faktura),
+            "data_zmiany": "2027-01-01",
+            "prawo": "pelne",
+            "proporcja": "",
+        },
+    )
+
+    assert odp.status_code == 200
+    assert "Zmiana przeznaczenia zapisana" in odp.text
+    wpisy = baza_ksiegowa.execute(
+        "SELECT data_zmiany, prawo_do_odliczenia FROM rejestr_vat_zmiana_przeznaczenia WHERE faktura_zakupu_id = ?",
+        (faktura,),
+    ).fetchall()
+    assert [tuple(w) for w in wpisy] == [("2027-01-01", "pelne")]
+
+
+def test_zmiana_z_zla_data_to_odmowa_bez_wpisu(klient, csrf_sesji, baza_ksiegowa):
+    faktura = _zakup_srodka(baza_ksiegowa, netto="20000.00", vat="4600.00", data="2026-12-10")
+
+    odp = klient.post(
+        "/vat-jpk/korekty/zmiana",
+        data={
+            "csrf": csrf_sesji,
+            "token_operacji": TOKEN,
+            "faktura_zakupu": str(faktura),
+            "data_zmiany": "2027-13-01",
+            "prawo": "pelne",
+            "proporcja": "",
+        },
+    )
+
+    assert "komunikat-blad" in odp.text
+    assert baza_ksiegowa.execute("SELECT COUNT(*) FROM rejestr_vat_zmiana_przeznaczenia").fetchone()[0] == 0
+
+
+@pokrywa_mutacje("zastosuj_ulge_zle_dlugi_vat")
+def test_ulga_na_zle_dlugi_bez_terminu_nie_zapisuje_korekty(klient, csrf_sesji, baza_ksiegowa):
+    # Faktura sprzedaży bez terminu płatności w dokumencie: program nie zgaduje 90 dni (art. 89a ust. 1a),
+    # więc odmawia i nie wpisuje ulgi.
+    faktura = _dodaj_fakture_sprzedazy(baza_ksiegowa, data="2026-12-10")
+    rv.zasilanie_sprzedaz(baza_ksiegowa, faktura)
+
+    odp = klient.post(
+        "/vat-jpk/korekty/ulga",
+        data={"csrf": csrf_sesji, "token_operacji": TOKEN, "faktura_sprzedazy": str(faktura)},
+    )
+
+    assert "komunikat-blad" in odp.text
+    assert baza_ksiegowa.execute("SELECT COUNT(*) FROM rejestr_vat_zle_dlugi").fetchone()[0] == 0
+
+
+def test_numer_faktury_z_litera_to_400_przed_usluga(klient, csrf_sesji, baza_ksiegowa):
+    odp = klient.post(
+        "/vat-jpk/korekty/pojazd",
+        data={"csrf": csrf_sesji, "token_operacji": TOKEN, "faktura_zakupu": "12a", "udzial": "50"},
+    )
+
+    assert odp.status_code == 400
+    assert baza_ksiegowa.execute("SELECT COUNT(*) FROM rejestr_vat_pojazd").fetchone()[0] == 0
+
+
+def test_zwrot_nadwyzki_spoza_listy_to_400_przed_generacja(klient, csrf_sesji):
+    odp = klient.post(
+        "/vat-jpk/generuj-v7m",
+        data={
+            "csrf": csrf_sesji,
+            "token_operacji": TOKEN,
+            "okres": "2027-01",
+            "zwrot_termin": "rozliczeniowy-999",
+        },
+    )
+
+    assert odp.status_code == 400
+    assert "Wybierz zwrot" in odp.text
+
+
+def test_proporcja_na_stronie_to_zdania_z_uslugi(klient, csrf_sesji):
+    # Bez obrotu w 2026 proporcja jest szacunkowa (ust. 8): to samo zdanie co `korekty-vat proporcja`.
+    odp = klient.get("/vat-jpk/korekty/proporcja", params={"rok": "2027"})
+
+    assert odp.status_code == 200
+    assert "Proporcja za 2027: szacunkowa (art. 90 ust. 8)" in odp.text
+
+
+def test_harmonogram_k44_na_stronie_po_zmianie_przeznaczenia(klient, csrf_sesji, baza_ksiegowa):
+    faktura = _zakup_srodka(baza_ksiegowa, netto="20000.00", vat="4600.00", data="2026-12-10")
+    korekty_vat.zmiana_przeznaczenia(
+        baza_ksiegowa,
+        faktura_zakupu_id=faktura,
+        data_zmiany=date(2027, 1, 1),
+        prawo_do_odliczenia="pelne",
+        proporcja=None,
+        kontekst=kontekst_testowy(),
+    )
+
+    odp = klient.get("/vat-jpk/korekty/harmonogram", params={"faktura_zakupu": str(faktura)})
+
+    assert odp.status_code == 200
+    assert "K_44 920.00 zł w deklaracji za 2028-01" in odp.text
+
+
+def test_trzy_wpisy_korekt_maja_formularze_na_stronie_vat_i_jpk(klient, csrf_sesji):
+    strona = klient.get("/vat-jpk").text
+
+    for sekcja in ("korekty-pojazd", "korekty-zmiana", "korekty-ulga"):
+        assert f'id="{sekcja}"' in strona
+    assert 'action="/vat-jpk/korekty/pojazd"' in strona
+    assert 'action="/vat-jpk/korekty/zmiana"' in strona
+    assert 'action="/vat-jpk/korekty/ulga"' in strona
+    assert 'action="/vat-jpk/korekty/proporcja"' in strona
+    assert 'action="/vat-jpk/korekty/harmonogram"' in strona

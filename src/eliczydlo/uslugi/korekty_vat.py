@@ -33,6 +33,15 @@ _JEDEN = Decimal("1")
 _GROSZ = Decimal("0.01")
 _PROG_ULGI_DNI = rv_korekty.DNI_ULGI_ZLE_DLUGI
 
+#: Wybór zwrotu nadwyżki z P_53 przy generowaniu JPK_V7M (art. 87 ustawy o VAT). `None` to
+#: przeniesienie na następny okres (P_62). Okno i strona biorą stąd napisy wyboru.
+OPCJE_ZWROTU: tuple[tuple[str | None, str], ...] = (
+    (None, "Bez zwrotu: nadwyżka do przeniesienia (P_62)"),
+    ("rozliczeniowy-25", "Zwrot na rachunek rozliczeniowy w 25 dni (P_56)"),
+    ("vat-25", "Zwrot na rachunek VAT w 25 dni (P_55)"),
+    ("rozliczeniowy-180", "Zwrot na rachunek rozliczeniowy w 180 dni (P_58)"),
+)
+
 #: Kolumny rejestru sprzedaży (K_podstawa, K_podatek) każdej stawki, w której program
 #: może wpisać ulgę. Stawki 0%, zw. i np nie mają podatku należnego do skorygowania.
 _STAWKI_SPRZEDAZY: tuple[tuple[str, str, str], ...] = (
@@ -49,6 +58,23 @@ class TerminVat26:
     faktura_zakupu_id: int
     dowod: str
     termin: date
+
+
+@dataclass(frozen=True)
+class ProporcjaRoku:
+    """Proporcja art. 90 dla roku `rok`, liczona z obrotu roku poprzedzającego (ust. 4).
+
+    `proporcja` to None, gdy obowiązuje prewspółczynnik szacunkowy z ust. 8 (brak obrotu
+    w roku poprzednim albo poniżej 30 000 zł): wtedy szacunek podaje podatnik i zawiadamia
+    urząd. `alternatywa` to wartość z ust. 10, którą przepis pozwala przyjąć zamiast
+    wyliczonej; program jej nie stosuje sam."""
+
+    rok: int
+    obrot_z_prawem: Decimal
+    obrot_calkowity: Decimal
+    proporcja: Decimal | None
+    alternatywa: Decimal | None
+    nieodliczony_w_roku: Decimal
 
 
 def _dec(wartosc: object) -> Decimal:
@@ -221,6 +247,121 @@ def terminy_vat26(conn: sqlite3.Connection) -> tuple[TerminVat26, ...]:
             )
         )
     return tuple(wynik)
+
+
+#: Próg obrotu poprzedniego roku, poniżej którego podatnik liczy proporcję szacunkowo (art. 90 ust. 8).
+PROG_OBROTU_UST8 = Decimal("30000")
+
+
+def _suma_kolumn(wiersz: sqlite3.Row, kolumny: tuple[str, ...]) -> Decimal:
+    return sum((_dec(wiersz[k] or 0) for k in kolumny), _ZERO)
+
+
+def _obroty_roku(conn: sqlite3.Connection, rok: int) -> tuple[Decimal, Decimal]:
+    """Obrót z prawem do odliczenia i obrót ogółem roku `rok` z rejestru sprzedaży, bez VAT.
+
+    Z prawem: sprzedaż opodatkowana 23, 8 i 5 % oraz 0 %, WDT (K_21) i eksport (K_22) (art. 90 ust. 3).
+    Bez prawa: zwolniona (K_10) i niepodlegająca (K_11). K_12 to „w tym” z K_11 (stawka „np II”,
+    rejestr_vat.model), więc nie wchodzi osobno. Wyłączenia z ust. 5 i 6 program nie zna,
+    więc wchodzą do obrotu w pełnej wysokości."""
+    conn.row_factory = sqlite3.Row
+    wiersze = conn.execute(
+        "SELECT * FROM rejestr_vat_sprzedaz WHERE okres >= ? AND okres <= ?",
+        (f"{rok:04d}-01", f"{rok:04d}-12"),
+    ).fetchall()
+    z_prawem = sum(
+        (_suma_kolumn(w, ("k_13", "k_15", "k_17", "k_19", "k_21", "k_22")) for w in wiersze),
+        _ZERO,
+    )
+    bez_prawa = sum(
+        (_suma_kolumn(w, ("k_10", "k_11")) for w in wiersze),
+        _ZERO,
+    )
+    return z_prawem, z_prawem + bez_prawa
+
+
+def _vat_nieodliczony_roku(conn: sqlite3.Connection, rok: int) -> Decimal:
+    """VAT z zakupów roku `rok`, którego program nie odlicza (art. 90 ust. 10 pkt 1)."""
+    conn.row_factory = sqlite3.Row
+    wiersze = conn.execute(
+        "SELECT r.prawo_do_odliczenia, r.proporcja_odliczenia, f.vat AS vat_faktury "
+        "FROM rejestr_vat_zakup r JOIN faktura_zakupu f ON f.id = r.faktura_zakupu_id "
+        "WHERE r.okres >= ? AND r.okres <= ?",
+        (f"{rok:04d}-01", f"{rok:04d}-12"),
+    ).fetchall()
+    return sum(
+        (
+            rv.vat_nieodliczony(
+                _zaokr(_dec(w["vat_faktury"])),
+                w["prawo_do_odliczenia"],
+                _dec(w["proporcja_odliczenia"]) if w["proporcja_odliczenia"] is not None else None,
+            )
+            for w in wiersze
+        ),
+        _ZERO,
+    )
+
+
+def proporcja_roku(conn: sqlite3.Connection, rok: int) -> ProporcjaRoku:
+    """Proporcja art. 90 dla `rok` z obrotu roku poprzedniego (ust. 3 i 4, zaokrąglona w górę).
+
+    Brak obrotu w roku poprzednim albo poniżej 30 000 zł daje `proporcja=None`: wtedy
+    prewspółczynnik szacunkowy (ust. 8) podaje podatnik, a jego zawiadomienie idzie do
+    25. dnia miesiąca po pierwszym zastosowaniu. Odczyt, niczego nie zapisuje."""
+    z_prawem, calkowity = _obroty_roku(conn, rok - 1)
+    nieodliczony = _vat_nieodliczony_roku(conn, rok)
+    if calkowity < PROG_OBROTU_UST8:
+        return ProporcjaRoku(
+            rok=rok,
+            obrot_z_prawem=z_prawem,
+            obrot_calkowity=calkowity,
+            proporcja=None,
+            alternatywa=None,
+            nieodliczony_w_roku=nieodliczony,
+        )
+    proporcja = rv_korekty.proporcja_art90(z_prawem, calkowity)
+    return ProporcjaRoku(
+        rok=rok,
+        obrot_z_prawem=z_prawem,
+        obrot_calkowity=calkowity,
+        proporcja=proporcja,
+        alternatywa=rv_korekty.korekta_proporcji_ust10(proporcja, nieodliczony),
+        nieodliczony_w_roku=nieodliczony,
+    )
+
+
+def zdania_proporcji(p: ProporcjaRoku) -> tuple[str, ...]:
+    """Zdania o proporcji art. 90 dla okna, strony i CLI: jedno miejsce na tekst."""
+    if p.proporcja is None:
+        zdania: tuple[str, ...] = (
+            f"Proporcja za {p.rok}: szacunkowa (art. 90 ust. 8), bo obrót roku poprzedniego to "
+            f"{p.obrot_calkowity} zł, czyli poniżej 30 000 zł albo brak. Podatnik podaje szacunek "
+            "przy zakupie i zawiadamia urząd do 25. dnia miesiąca po pierwszym zastosowaniu.",
+        )
+    else:
+        zdania = (
+            f"Proporcja za {p.rok}: {p.proporcja * 100:.0f} % (art. 90 ust. 4): obrót z prawem "
+            f"{p.obrot_z_prawem} zł z {p.obrot_calkowity} zł roku poprzedniego.",
+        )
+        if p.alternatywa is not None:
+            zdania += (
+                f"Art. 90 ust. 10 pozwala przyjąć {p.alternatywa * 100:.0f} %; "
+                "program tej wartości nie stosuje sam.",
+            )
+    return zdania + (f"Nieodliczony VAT z zakupów roku {p.rok}: {p.nieodliczony_w_roku} zł.",)
+
+
+def zdania_harmonogramu(kwoty: dict[str, Decimal]) -> tuple[str, ...]:
+    """Zdania o K_44 z zmiany przeznaczenia: w której deklaracji i ile (art. 91 ust. 3)."""
+    if not kwoty:
+        return ("Ta faktura nie ma zmiany przeznaczenia: harmonogramu K_44 nie ma.",)
+    return tuple(f"K_44 {kwota} zł w deklaracji za {okres}" for okres, kwota in kwoty.items())
+
+
+def korekty_nabywcy_okresu(conn: sqlite3.Connection, okres: str) -> tuple[WierszZakupu, ...]:
+    """Wiersze korekty nabywcy (art. 89b, K_46 i K_47) z tym okresem, dla skrzynki pracy."""
+    _, zakup = wiersze_okresu(conn, okres)
+    return tuple(w for w in zakup if "k_46" in w.kwoty or "k_47" in w.kwoty)
 
 
 def _data_wyslania_jpk(conn: sqlite3.Connection, okres: str) -> date | None:

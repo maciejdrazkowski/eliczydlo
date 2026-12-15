@@ -12,11 +12,19 @@ from datetime import date, timedelta
 from decimal import ROUND_CEILING, ROUND_HALF_UP, Decimal
 
 from eliczydlo.rejestr_vat import model as rv
+from eliczydlo.terminarz.model import przesun_na_dzien_roboczy
 
 _ZERO = Decimal("0")
 _JEDEN = Decimal("1")
 _PROCENT = Decimal("100")
 _GROSZ = Decimal("0.01")
+
+#: Próg proporcji, powyżej którego art. 90 ust. 10 pkt 1 pozwala uznać ją za 100 %.
+_PROG_PROPORCJI_100 = Decimal("0.98")
+#: Próg proporcji, poniżej którego (włącznie) art. 90 ust. 10 pkt 2 pozwala uznać ją za 0 %.
+_PROG_PROPORCJI_0 = Decimal("0.02")
+#: Nieodliczony VAT w skali roku, poniżej którego obowiązuje ust. 10 pkt 1 (art. 90 ust. 10 pkt 1).
+PROG_NIEODLICZONEGO_UST10 = Decimal("10000")
 
 #: Udział odliczenia VAT z wydatku na pojazd używany także poza działalnością
 #: (art. 86a ust. 1 ustawy o VAT).
@@ -77,18 +85,34 @@ def termin_vat26(pierwszy_wydatek: date, *, data_wyslania_jpk: date | None = Non
     """Termin informacji VAT-26 o pojeździe (art. 86a ust. 12 ustawy o VAT).
 
     Informację składa się do 25. dnia miesiąca następującego po miesiącu
-    pierwszego wydatku na pojazd. Nie później niż w dniu przesłania JPK_V7 za
-    ten okres, więc przy `data_wyslania_jpk` wcześniejszym niż 25. dzień
-    termin jest tą datą. `data_wyslania_jpk` to przesłanie JPK za miesiąc
-    pierwszego wydatku."""
+    pierwszego wydatku na pojazd, a gdy ten dzień wypada w sobotę, niedzielę
+    albo święto, do najbliższego dnia roboczego (art. 115 ustawy Ordynacja
+    podatkowa). Nie później niż w dniu przesłania JPK_V7 za miesiąc pierwszego
+    wydatku, więc przy `data_wyslania_jpk` wcześniejszym niż ten termin liczy się
+    dzień przesłania."""
     rok = pierwszy_wydatek.year
     miesiac = pierwszy_wydatek.month + 1
     if miesiac == 13:
         rok, miesiac = rok + 1, 1
-    termin = date(rok, miesiac, 25)
+    termin = przesun_na_dzien_roboczy(date(rok, miesiac, 25))
     if data_wyslania_jpk is not None and data_wyslania_jpk < termin:
         return data_wyslania_jpk
     return termin
+
+
+def korekta_proporcji_ust10(proporcja: Decimal, nieodliczony_w_roku: Decimal) -> Decimal | None:
+    """Proporcja, którą art. 90 ust. 10 pozwala podatnikowi przyjąć zamiast wyliczonej.
+
+    Pkt 1: proporcja powyżej 98 % i nieodliczony VAT w skali roku poniżej 10 000 zł
+    daje prawo uznać ją za 100 %. Pkt 2: proporcja nie wyższa niż 2 % daje prawo
+    uznać ją za 0 %. To prawo, a nie obowiązek, więc funkcja tylko podaje wartość,
+    którą przepis dopuszcza, i `None`, gdy żadna nie dotyczy. Program jej sam nie
+    stosuje."""
+    if proporcja > _PROG_PROPORCJI_100 and nieodliczony_w_roku < PROG_NIEODLICZONEGO_UST10:
+        return _JEDEN
+    if proporcja <= _PROG_PROPORCJI_0:
+        return _ZERO
+    return None
 
 
 def korekty_art91_ust7a(*, wartosc_netto: Decimal, vat: Decimal, rok_zmiany: int) -> dict[str, Decimal]:

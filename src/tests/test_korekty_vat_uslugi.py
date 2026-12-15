@@ -13,6 +13,7 @@ from eliczydlo.bledy import NieprawidloweDaneError
 from eliczydlo.core import db
 from eliczydlo.faktury import odtworz as faktury_odtworz
 from eliczydlo.jpk import dane as jpk_dane
+from eliczydlo.rejestr_vat import korekty as rv_korekty
 from eliczydlo.rejestr_vat import model as rv
 from eliczydlo.uslugi import korekty_vat
 from tests.conftest import kontekst_testowy, oznacz_podmiot
@@ -168,3 +169,146 @@ def test_zle_dlugi_w_dniu_90_jeszcze_za_wczesnie(conn, monkeypatch):
             kontekst=kontekst_testowy(),
         )
     assert blad.value.kod == "korekty.za_wczesnie"
+
+
+def test_vat26_w_lutym_2027_i_przesuniecie_z_soboty(conn):
+    # Pierwszy wydatek 4.01.2027: 25.02.2027 to czwartek, bez przesunięcia (art. 86a ust. 12).
+    # Gdy JPK za 01.2027 wyszedł 15.02.2027, wcześniejsza wysyłka jest terminem (ust. 12 ostatnie zdanie).
+    # Wydatek 10.08.2027: 25.09.2027 to sobota, więc termin to poniedziałek 27.09.2027 (art. 115 OP).
+    assert rv_korekty.termin_vat26(date(2027, 1, 4)) == date(2027, 2, 25)
+    assert rv_korekty.termin_vat26(date(2027, 1, 4), data_wyslania_jpk=date(2027, 2, 15)) == date(2027, 2, 15)
+    assert rv_korekty.termin_vat26(date(2027, 8, 10)) == date(2027, 9, 27)
+
+
+def test_pojazd_w_rejestrze_ma_terminarz_vat26(conn):
+    faktura = _dodaj_fakture_zakupu(
+        conn, netto="1000.00", vat="230.00", data="2027-01-04", przyjecie_ksef="2027-01-04"
+    )
+    korekty_vat.wejscie_pojazdu(
+        conn,
+        faktura_zakupu_id=faktura,
+        udzial_procent=50,
+        ewidencja_przebiegu=False,
+        przewoz_10_osob=False,
+        srodek_trwaly=False,
+        kontekst=kontekst_testowy(),
+    )
+
+    terminy = korekty_vat.terminy_vat26(conn)
+
+    assert [(t.faktura_zakupu_id, t.termin) for t in terminy] == [(faktura, date(2027, 2, 25))]
+
+
+def test_proporcja_art90_ust4_zaokragla_w_gore_do_procenta():
+    # Obrót z prawem 8 000 zł z 10 000 zł to 80 %. 8 001 zł to 80,01 %, czyli w górę do 81 % (ust. 4).
+    assert rv_korekty.proporcja_art90(Decimal("8000"), Decimal("10000")) == Decimal("0.80")
+    assert rv_korekty.proporcja_art90(Decimal("8001"), Decimal("10000")) == Decimal("0.81")
+
+
+def test_ust10_pkt1_powyzej_98_procent_i_mniej_niz_10000_zl(conn):
+    # Proporcja 99 % i nieodliczony VAT w roku 9 999,99 zł: wolno przyjąć 100 % (ust. 10 pkt 1).
+    # Przy 10 000 zł warunek „mniejsza niż 10 000 zł” nie jest spełniony, więc nic nie wolno.
+    assert rv_korekty.korekta_proporcji_ust10(Decimal("0.99"), Decimal("9999.99")) == Decimal("1")
+    assert rv_korekty.korekta_proporcji_ust10(Decimal("0.99"), Decimal("10000")) is None
+    assert rv_korekty.korekta_proporcji_ust10(Decimal("0.98"), Decimal("100")) is None
+
+
+def test_ust10_pkt2_nie_wiecej_niz_2_procent_daje_zero():
+    # Proporcja 2 % wolno uznać za 0 % (ust. 10 pkt 2); 3 % już nie.
+    assert rv_korekty.korekta_proporcji_ust10(Decimal("0.02"), Decimal("500")) == Decimal("0")
+    assert rv_korekty.korekta_proporcji_ust10(Decimal("0.03"), Decimal("500")) is None
+
+
+def test_proporcja_roku_bez_obrotu_w_roku_poprzednim_to_szacunek_ust8(conn):
+    # Brak sprzedaży w roku poprzednim: obrót poniżej 30 000 zł, więc proporcja jest szacunkowa
+    # (prewspółczynnik, ust. 8). Program jej nie wylicza i nie zgaduje.
+    wynik = korekty_vat.proporcja_roku(conn, 2027)
+
+    assert wynik.proporcja is None
+    assert wynik.alternatywa is None
+
+
+def test_proporcja_roku_z_obrotu_roku_poprzedniego(conn):
+    # 2026: sprzedaż opodatkowana 80 000 zł netto (23 %) i zwolniona 20 000 zł (zw, K_10).
+    # Obrót z prawem 80 000 zł, ogółem 100 000 zł: proporcja 80 % (ust. 3 i 4). Zwolniona liczy
+    # się do mianownika jako bez prawa; gdyby wpadła do licznika, wyszłoby 100 %.
+    # Nieodliczonego VAT w 2027 brak, więc ust. 10 pkt 1 nie dotyczy (proporcja 80 %).
+    faktura_op = _dodaj_fakture_sprzedazy(
+        conn, pozycje=(("23", "80000.00", "18400.00"),), data="2026-06-10"
+    )
+    rv.zasilanie_sprzedaz(conn, faktura_op)
+    faktura_zw = _dodaj_fakture_sprzedazy(
+        conn, numer="FV/2026/2", pozycje=(("zw", "20000.00", "0.00"),), data="2026-07-10"
+    )
+    rv.zasilanie_sprzedaz(conn, faktura_zw)
+
+    wynik = korekty_vat.proporcja_roku(conn, 2027)
+
+    assert wynik.obrot_z_prawem == Decimal("80000.00")
+    assert wynik.obrot_calkowity == Decimal("100000.00")
+    assert wynik.proporcja == Decimal("0.80")
+    assert wynik.alternatywa is None
+
+
+def test_zle_dlugi_zaplata_po_90_dniach_koryguje_w_okresie_minus_i_plus(conn, monkeypatch):
+    # Zakup 1 230 zł brutto (VAT 230 zł), termin 10.01.2027, bez zapłaty: 90 dni to 10.04.2027,
+    # więc K_46 = -230,00 w 04.2027 (art. 89b ust. 1). Zapłata 3.05.2027 idzie po końcu kwietnia
+    # i daje ponowne odliczenie K_47 = +230,00 w 05.2027 (art. 89b ust. 4).
+    faktura = _dodaj_fakture_zakupu(
+        conn, netto="1000.00", vat="230.00", data="2027-01-04", przyjecie_ksef="2027-01-04"
+    )
+    rv.zasilanie_zakup(conn, faktura, prawo_do_odliczenia="pelne")
+    monkeypatch.setattr(
+        faktury_odtworz, "termin_platnosci_zakupu_z_xml", lambda _conn, _id: date(2027, 1, 10)
+    )
+    _, zakup_kwiecien = korekty_vat.wiersze_okresu(conn, "2027-04")
+    assert [w.kwoty for w in zakup_kwiecien] == [{"k_46": Decimal("-230.00")}]
+
+    conn.execute(
+        "INSERT INTO wyciag_pozycja (rachunek_wlasny, data_waluty, kwota, opis, zrodlo_pliku, "
+        "typ_zrodla, hash_pozycji, faktura_zakupu_id) VALUES ('PL', '2027-05-03', '-1230.00', 'x', "
+        "'x', 'mt940', 'hash-89b-zaplata', ?)",
+        (faktura,),
+    )
+    conn.commit()
+
+    _, zakup_maj = korekty_vat.wiersze_okresu(conn, "2027-05")
+    assert [w.kwoty for w in zakup_maj] == [{"k_47": Decimal("230.00")}]
+    assert korekty_vat.korekty_nabywcy_okresu(conn, "2027-05") == tuple(zakup_maj)
+
+
+def test_skrzynka_pokazuje_korekte_89b_w_okresie_jpk(conn, monkeypatch):
+    # Ten sam scenariusz co zap\u0142ata 3.05.2027: K_46 w 04.2027 trafia do skrzynki jako pozycja
+    # z terminem JPK_V7M za 04.2027 (25.05.2027, wtorek). Test pilnuje \u015bcie\u017cki kodu skrzynki.
+    from eliczydlo.uslugi import skrzynka
+
+    faktura = _dodaj_fakture_zakupu(
+        conn, netto="1000.00", vat="230.00", data="2027-01-04", przyjecie_ksef="2027-01-04"
+    )
+    rv.zasilanie_zakup(conn, faktura, prawo_do_odliczenia="pelne")
+    monkeypatch.setattr(
+        faktury_odtworz, "termin_platnosci_zakupu_z_xml", lambda _conn, _id: date(2027, 1, 10)
+    )
+
+    pozycje = skrzynka._pozycje_korekt_nabywcy(conn, "2027-04", date(2027, 4, 20))
+
+    assert len(pozycje) == 1
+    assert pozycje[0].termin == date(2027, 5, 25)
+    assert pozycje[0].identyfikator.startswith("korekta-89b:2027-04:")
+    assert "-230.00" in pozycje[0].zdanie
+
+
+def test_proporcja_roku_liczy_nieodliczony_vat_z_zakupow_i_zdania(conn):
+    # Zakup 2027 bez prawa do odliczenia (VAT 230 zł): nieodliczony VAT w roku to 230 zł. Obrotu
+    # w 2026 brak, więc proporcja szacunkowa, a zdanie mówi, że podatnik zawiadamia urząd.
+    faktura = _dodaj_fakture_zakupu(
+        conn, netto="1000.00", vat="230.00", data="2027-01-04", przyjecie_ksef="2027-01-04"
+    )
+    rv.zasilanie_zakup(conn, faktura, prawo_do_odliczenia="brak")
+
+    wynik = korekty_vat.proporcja_roku(conn, 2027)
+    zdania = korekty_vat.zdania_proporcji(wynik)
+
+    assert wynik.nieodliczony_w_roku == Decimal("230.00")
+    assert zdania[0].startswith("Proporcja za 2027: szacunkowa (art. 90 ust. 8)")
+    assert zdania[-1] == "Nieodliczony VAT z zakupów roku 2027: 230.00 zł."
