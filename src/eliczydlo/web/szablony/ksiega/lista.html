@@ -45,7 +45,7 @@
           <td class="kolumna-akcji"><details class="przelacznik-wiersza"><summary>Szczegóły<span class="wizualnie-ukryty"> wiersza {{ w.lp }}</span></summary></details></td>
         </tr>
         <tr class="szczegoly-wiersza">
-          <td colspan="8"><dl class="dane dane-wiersza">{% for etykieta, wartosc in w.szczegoly %}<dt>{{ etykieta }}</dt><dd>{{ wartosc }}</dd>{% endfor %}</dl></td>
+          <td colspan="8"><dl class="dane dane-wiersza">{% for etykieta, wartosc in w.szczegoly %}<dt>{{ etykieta }}</dt><dd>{{ wartosc }}</dd>{% endfor %}</dl>{% if w.ma_wynagrodzenie %}<form method="post" action="/ksiega/natura" class="formularz-natura"><input type="hidden" name="token_operacji" value="{{ w.token }}"><input type="hidden" name="wpis_id" value="{{ w.id }}"><label>Wynagrodzenie w naturze z kol. 14 (koszt w innej kolumnie), zł <input type="text" name="kwota" inputmode="decimal" required></label> <button type="submit">Zapisz</button></form>{% endif %}</td>
         </tr>
       </tbody>
       {% else %}
