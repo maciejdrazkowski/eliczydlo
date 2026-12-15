@@ -81,8 +81,8 @@ ROZBIEŻNOŚCI SCHEMY Z MODELEM KSIĘGI (ustalone czytaniem wprost
    baza wiedzy: "W pliku JPK_PKPIR nazwa oraz adres kontrahenta są
    obowiązkowe" nawet przy zbiorczym księgowaniu) — ich rekomendacja to
    wpisanie zastępczych danych (np. dane własnej firmy). Program w tym
-   repo tego NIE robi: K_3A i K_5A dostają UCZCIWY fallback (realne
-   dane z księgi — numer wewnętrzny, opis zdarzenia), ale K_5B nie ma
+   repo tego NIE robi: K_3A dostaje UCZCIWY fallback (realne
+   dane z księgi — numer wewnętrzny), K_5A bierze nazwę z cache albo z configu, a K_5B nie ma
    ŻADNEGO realnego źródła danych w `kpir_wpis` dzisiaj (kolumna
    `kol7_adres` istnieje od migracji `0003_kpir.sql`, ale nic jej nie
    zapisuje — `kpir.model.zaksieguj_fakture_zakupu`/`zaksieguj_przychod`
@@ -186,7 +186,7 @@ class DaneRokuPKPIR:
     wiersze: tuple[WierszPKPIR, ...]
     remanent_poczatkowy: Decimal
     remanent_koncowy: Decimal
-    koszty_razem: Decimal  # P_3 = kol.12+13+16 zsumowane za rok
+    koszty_razem: Decimal  # P_3 = koszty uzyskania wg objaśnienia 22 pkt 2 (spisy i wynagrodzenia w naturze)
     dochod: Decimal  # P_4 = kpir.zamkniecie_roku.dochod_roczny
 
 
@@ -231,6 +231,31 @@ def _ustal_adres(
             f"kontrahenta: `kontrahenci sprawdz {nip}`.", kod="jpk.brak_adresu_kontrahenta"
         )
     return rekord.adres
+
+
+def _ustal_nazwe_kontrahenta(
+    conn: sqlite3.Connection,
+    cfg: Konfiguracja,
+    *,
+    lp: int,
+    rok: int,
+    kol5_id_podatkowy_kraj: str | None,
+) -> str:
+    """K_5A (nazwa kontrahenta) dla wiersza krajowego. Wiersz bez kontrahenta (remanent,
+    odpis, koszty B+R) opisuje sam podatnik, więc bierze nazwę firmy z config.toml. Wiersz
+    z NIP-em bierze nazwę z `kontrahenci.cache`: w kolumnie 8 jest opis zdarzenia, a nie nazwa."""
+    if not kol5_id_podatkowy_kraj:
+        return cfg.firma_nazwa
+    _, nip = _rozbij_identyfikator(kol5_id_podatkowy_kraj)
+    assert nip is not None
+    rekord = kontrahenci_cache.pobierz(conn, nip)
+    if rekord is None or not rekord.nazwa:
+        raise VatJpkError(
+            f"Wiersz lp={lp} (rok {rok}): brak nazwy kontrahenta NIP {nip} (K_5A) w cache "
+            f"modułu kontrahenci. Uzupełnij dane kontrahenta: `kontrahenci sprawdz {nip}`.",
+            kod="jpk.brak_nazwy_kontrahenta",
+        )
+    return rekord.nazwa
 
 
 def _kontrahent_zagraniczny(
@@ -280,7 +305,13 @@ def _wiersz_pkpir(conn: sqlite3.Connection, cfg: Konfiguracja, w: sqlite3.Row) -
             zrodlo_id=w["zrodlo_id"],
         )
     else:
-        kol6_nazwa = w["kol6_nazwa"]
+        kol6_nazwa = _ustal_nazwe_kontrahenta(
+            conn,
+            cfg,
+            lp=w["lp"],
+            rok=w["rok"],
+            kol5_id_podatkowy_kraj=w["kol5_id_podatkowy_kraj"],
+        )
         kol7_adres = _ustal_adres(
             conn,
             cfg,
@@ -326,6 +357,9 @@ def zbierz(conn: sqlite3.Connection, cfg: Konfiguracja, rok: int) -> DaneRokuPKP
     NIETKNIĘTE (reguła 5-7), wynik trafia tylko do obiektu w pamięci."""
     conn.row_factory = sqlite3.Row
 
+    # Plik idzie do urzędu, więc dopiero rok z zamkniętymi miesiącami i obydwoma spisami daje
+    # komplet kosztów (odmowa zamiast pliku z otwartym grudniem).
+    kpir_zamkniecie_roku.waliduj_kompletnosc_roku(conn, rok)
     remanent_poczatkowy = kpir_zamkniecie_roku.wartosc_remanentu(conn, rok, "poczatkowy")
     remanent_koncowy = kpir_zamkniecie_roku.wartosc_remanentu(conn, rok, "koncowy")
     if remanent_poczatkowy is None or remanent_koncowy is None:
@@ -333,7 +367,13 @@ def zbierz(conn: sqlite3.Connection, cfg: Konfiguracja, rok: int) -> DaneRokuPKP
             f"Brak remanentu początkowego i/lub końcowego dla roku {rok} — "
             "JPK_PKPiR wymaga obu (P_1/P_2).", kod="kpir.rok_niekompletny"
         )
-    koszty_razem = kpir_zamkniecie_roku.suma_kosztow_rok(conn, rok)
+    # Objaśnienie 22 pkt 2 lit. a i b: spis początkowy i zakupy z kolumn 12 i 13 minus spis końcowy
+    # plus wydatki z kolumny 16, pomniejszone o wynagrodzenia w naturze. `suma_kosztow_rok` już ma
+    # wydatki bez spisów i natury, więc spisy dokładamy tu: początkowy plus, końcowy minus, czyli
+    # minus różnica remanentów.
+    koszty_razem = kpir_zamkniecie_roku.suma_kosztow_rok(conn, rok) - (
+        remanent_koncowy - remanent_poczatkowy
+    )
     dochod = kpir_zamkniecie_roku.dochod_roczny(conn, rok)
 
     rows = conn.execute(
@@ -411,13 +451,17 @@ def _nr_dowodu(w: WierszPKPIR) -> str:
 
 
 def _kontrahent_nazwa(w: WierszPKPIR) -> str:
-    """K_5A (Kontrahent - imię i nazwisko/firma) — WYMAGANY przez schemę,
-    ale `kol6_nazwa` jest celowo NULL, gdy kontrahent jest identyfikowany
-    przez NIP w kol.5 (reguła 5-7). USTALENIE: fallback na kol.8 (opis),
-    który w praktyce zawsze zawiera nazwę kontrahenta wpisaną przez
-    `kpir.model` (np. "Zakup — Dostawca Sp. z o.o."). Patrz ROZBIEŻNOŚCI
-    SCHEMY p.2 w docstringu modułu."""
-    return w.kol6_nazwa or w.kol8_opis
+    """K_5A (Kontrahent - imię i nazwisko/firma) — WYMAGANY przez schemę.
+    `kol6_nazwa` jest celowo puste przy identyfikacji po NIP (reguła 5-7), więc nazwę
+    dostarcza `_ustal_nazwe_kontrahenta`. Opis zdarzenia (kol.8) nie jest nazwą
+    kontrahenta i nigdy nie trafia do K_5A."""
+    if not w.kol6_nazwa:
+        raise VatJpkError(
+            f"Wiersz lp={w.lp} (rok {w.rok}): brak nazwy kontrahenta (K_5A). Generowanie "
+            "JPK_PKPiR PRZERWANE.",
+            kod="jpk.brak_nazwy_kontrahenta",
+        )
+    return w.kol6_nazwa
 
 
 def _kontrahent_adres(w: WierszPKPIR) -> str:
