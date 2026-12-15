@@ -192,6 +192,8 @@ MAPA: dict[str, Wpis] = {
     "dodaj_pozycje_listy_plac": Wpis("lista_plac", "5b"),
     # Nieobecność 331 na roboczej liście (okno i strona, ta sama usługa co `place lista nieobecnosc`).
     "dodaj_nieobecnosc_listy_plac": Wpis("lista_plac", "5b"),
+    "zapisz_ewidencje_czasu_pracy_listy": Wpis("lista_plac", "5b"),
+    "zapisz_ekwiwalent_urlopu_listy": Wpis("lista_plac", "5b"),
     "zatwierdz_liste_plac": Wpis("lista_plac", "5b"),
     "zaksieguj_liste_plac": Wpis("lista_plac", "5b"),
     # PIT-4R i PIT-11 płatnika (E5d): okno i strona, testy w `test_web_deklaracje_place.py`.

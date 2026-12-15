@@ -203,6 +203,8 @@ _DANE: tuple[str, ...] = (
     "eliczydlo.uslugi.mail:WynikWysylkiWiadomosci",
     "eliczydlo.uslugi.place:PlikPit4R",
     "eliczydlo.uslugi.place:WierszPit11",
+    "eliczydlo.uslugi.place:WynikEkwiwalentu",
+    "eliczydlo.uslugi.place:WynikNieobecnosci",
     "eliczydlo.uslugi.place:WynikPit11",
     "eliczydlo.uslugi.place:WynikWplatyPlatnika",
     "eliczydlo.uslugi.podatki:WynikZapisuProfilu",

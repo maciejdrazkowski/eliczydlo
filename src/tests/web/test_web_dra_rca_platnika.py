@@ -23,6 +23,7 @@ from eliczydlo.kpir import model as kpir_model
 from eliczydlo.podatki import wplaty as podatki_wplaty
 from eliczydlo.uslugi import place as uslugi_place
 from tests.conftest import kontekst_testowy
+from tests.test_place_lista import wpis_choroby_na_liscie
 from tests.test_zus_kedu_platnika import _anna_zatwierdzona, _pesel_nr, _umowa, _wlasciciel_jdg
 from tests.web.mapa_pokrycia import pokrywa_mutacje
 from tests.web.pomocnicze_miesiaca import TOKEN, liczba_dziennika, tekst_strony, uruchom_cli, wiersze
@@ -458,16 +459,8 @@ def test_nieobecnosc_listy_widna_na_dra_i_usuwa_sie_przed_pozycja(klient, csrf_s
     `place lista nieobecnosc-usun`: przed pozycją tej umowy wiersz znika, a skutek jest w bazie."""
     _przygotuj(ustawienia, baza_ksiegowa, z_osobami=False)
     kontekst = kontekst_testowy("DRA: nieobecność listy")
-    anna = _umowa(ustawienia.cfg, baza_ksiegowa, kontekst)
-    lista_id = uslugi_place.utworz_liste_plac(
-        ustawienia.cfg, baza_ksiegowa, kontekst=kontekst, miesiac_tekst="2026-11",
-        data_wyplaty_tekst="2026-12-10", numer_tekst="11/2026", nieobecnosci="wystepuja",
-    )
-    nieobecnosc_id = uslugi_place.dodaj_nieobecnosc_listy_plac(
-        ustawienia.cfg, baza_ksiegowa, kontekst=kontekst, lista_id=lista_id, umowa_id=anna,
-        rodzaj="choroba", okres_od_tekst="2026-11-01", okres_do_tekst="2026-11-03",
-        liczba_dni_tekst="3", kwota_tekst="1000,00",
-    )
+    anna = _umowa(ustawienia.cfg, baza_ksiegowa, kontekst, obowiazuje_od_tekst="2025-01-01")
+    nieobecnosc_id = wpis_choroby_na_liscie(ustawienia.cfg, baza_ksiegowa, kontekst, anna)
     baza_ksiegowa.commit()
 
     odp = klient.get(f"/dra-rca-platnika?okres={OKRES}")

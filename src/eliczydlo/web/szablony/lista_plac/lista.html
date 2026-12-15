@@ -72,7 +72,7 @@
 
   <details class="sekcja">
     <summary>Nieobecność: choroba (kod 331)</summary>
-    <p class="przytlumiony">Wynagrodzenie za czas choroby płatnika z listy. Wpisz je przed pozycją tej umowy, bo jego kwota wchodzi do liczenia. Okres musi mieścić się w miesiącu należności. Listę z oświadczeniem „brak” program odrzuci z powodem.</p>
+    <p class="przytlumiony">Wynagrodzenie za czas choroby płatnika z listy liczy program: stawka z przyczyny, podstawa z 12 zatwierdzonych list i limit roku (33 dni, a 14 dni po 50. roku życia). Wpisz to przed pozycją tej umowy. Wymagana jest ewidencja czasu pracy tej umowy (poniżej). Listę z oświadczeniem „brak” program odrzuci z powodem.</p>
     {% call formularz("/lista-plac/nieobecnosc", "wynik-nieobecnosc", token_nieobecnosc, "Dopisz nieobecność") %}
       <input type="hidden" name="lista_id" value="{{ wybrana.id }}">
       <p class="pole"><label for="nieobecnosc-umowa">Pracownik i umowa</label>
@@ -82,8 +82,42 @@
       </select></p>
       {{ pole("okres_od", "Od (RRRR-MM-DD)", podpowiedz="pierwszy dzień nieobecności") }}
       {{ pole("okres_do", "Do (RRRR-MM-DD)", podpowiedz="ostatni dzień nieobecności") }}
-      {{ pole("liczba_dni", "Liczba dni", podpowiedz="dni zasiłkowe z RSA") }}
-      {{ pole("kwota", "Wynagrodzenie za te dni (zł)", podpowiedz="np. 1000,00") }}
+      <p class="pole"><label for="nieobecnosc-przyczyna">Przyczyna</label>
+      <select id="nieobecnosc-przyczyna" name="przyczyna" required>
+        <option value="">— wybierz —</option>
+        {% for klucz, opis in przyczyny %}<option value="{{ klucz }}">{{ opis }}</option>{% endfor %}
+      </select></p>
+      {{ pole("czas_pracy", "Odpowiedzi o czas pracy", podpowiedz="RRRR-MM:tak:KWOTA;RRRR-MM:nie, 12 miesięcy przed należnością") }}
+    {% endcall %}
+  </details>
+
+  <details class="sekcja">
+    <summary>Ewidencja czasu pracy (art. 149 § 1 KP)</summary>
+    <p class="przytlumiony">Godziny przepracowane i wymiar za miesiąc tej listy. Bez ewidencji nie ma wynagrodzenia za czas choroby tej umowy. Ponowny zapis poprawia wpis, dopóki lista jest robocza.</p>
+    {% call formularz("/lista-plac/ewidencja", "wynik-ewidencja", token_ewidencja, "Zapisz ewidencję") %}
+      <input type="hidden" name="lista_id" value="{{ wybrana.id }}">
+      <p class="pole"><label for="ewidencja-umowa">Pracownik i umowa</label>
+      <select id="ewidencja-umowa" name="umowa_id" required>
+        <option value="">— wybierz —</option>
+        {% for wartosc, napis in osoby %}<option value="{{ wartosc }}">{{ napis }}</option>{% endfor %}
+      </select></p>
+      {{ pole("godziny_przepracowane", "Godziny przepracowane", podpowiedz="np. 160,00") }}
+      {{ pole("godziny_wymiaru", "Wymiar godzin w miesiącu", podpowiedz="np. 160,00") }}
+    {% endcall %}
+  </details>
+
+  <details class="sekcja">
+    <summary>Ekwiwalent za niewykorzystany urlop (art. 171 KP)</summary>
+    <p class="przytlumiony">Kwotę liczy program z rozporządzenia urlopowego (§ 18 i 19). Sumę 12 miesięcznych wynagrodzeń z § 15-17 wpisuje płatnik. Ekwiwalent wpisz przed pozycją tej umowy; wchodzi do jej brutto.</p>
+    {% call formularz("/lista-plac/ekwiwalent", "wynik-ekwiwalent", token_ekwiwalent, "Zapisz ekwiwalent") %}
+      <input type="hidden" name="lista_id" value="{{ wybrana.id }}">
+      <p class="pole"><label for="ekwiwalent-umowa">Pracownik i umowa</label>
+      <select id="ekwiwalent-umowa" name="umowa_id" required>
+        <option value="">— wybierz —</option>
+        {% for wartosc, napis in osoby %}<option value="{{ wartosc }}">{{ napis }}</option>{% endfor %}
+      </select></p>
+      {{ pole("dni", "Niewykorzystane dni urlopu", podpowiedz="np. 5") }}
+      {{ pole("suma_wynagrodzen", "Suma 12 miesięcznych wynagrodzeń (zł)", podpowiedz="np. 72000,00") }}
     {% endcall %}
   </details>
 

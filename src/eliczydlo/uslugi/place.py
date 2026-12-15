@@ -16,8 +16,8 @@ import os
 import re
 import sqlite3
 from dataclasses import dataclass
-from datetime import date
-from decimal import Decimal
+from datetime import date, timedelta
+from decimal import ROUND_HALF_UP, Decimal
 from pathlib import Path
 
 from typing import Callable
@@ -36,6 +36,7 @@ from eliczydlo.ksiegi.dziennik import PozycjaDekretu
 from eliczydlo.ksiegi.model import Strona
 from eliczydlo.place import kartoteka
 from eliczydlo.place import lista as lista_plac
+from eliczydlo.place import ekwiwalent as place_ekwiwalent
 from eliczydlo.place import obliczenia
 from eliczydlo.place import pit11 as place_pit11
 from eliczydlo.place.kartoteka import StopaWypadkowa as StopaWypadkowa
@@ -59,6 +60,7 @@ from eliczydlo.uslugi import podatki as uslugi_podatki
 from eliczydlo.uslugi import zamkniecie_okresu
 from eliczydlo.uslugi import zus as uslugi_zus
 from eliczydlo.uslugi import zlozenia as uslugi_zlozenia
+from eliczydlo.terminarz.swieta import swieta_ustawowe
 from eliczydlo.uslugi.wejscie import operacja
 from eliczydlo.zus import kedu_platnika
 
@@ -1304,6 +1306,10 @@ def dodaj_pozycje_listy_plac(
                 "więc pozycja pracownika nie ma rachunku.",
                 kod="place.ksiegowanie",
             )
+    ekwiwalent = lista_plac.ekwiwalent_listy(conn, lista_id, umowa_id)
+    if ekwiwalent is not None:
+        # Ekwiwalent za urlop (art. 171 § 4 Kodeksu pracy) to wynagrodzenie tej wypłaty: składki i zaliczka liczą się od sumy.
+        brutto += ekwiwalent.kwota
     pierwszy, ostatni = kartoteka.granice_miesiaca(lista.miesiac_naleznosci)
     wynik = _licz_pozycje(
         conn,
@@ -1394,6 +1400,14 @@ OPISY_RODZAJOW_OPIEKI: tuple[tuple[str, str], ...] = (
 OPISY_PRZYPADKOW_ART_31: tuple[tuple[str, str], ...] = tuple(place_zasilki.PRZYPADKI_ART_31.items())
 #: Przyczyny z art. 11 ust. 2 dla zasiłku chorobowego 313, z opisami dla okna i formularza.
 OPISY_PRZYCZYN_ART_11_2: tuple[tuple[str, str], ...] = tuple(place_zasilki.PRZYCZYNY_ART_11_2.items())
+#: Przyczyny wynagrodzenia za czas choroby płatnika na liście (art. 92 § 1 pkt 1-3 Kodeksu pracy), z opisami dla okna
+#: i formularza. Klucze są tymi samymi co w `place.zasilki.stopa_wynagrodzenia_chorobowego`.
+OPISY_PRZYCZYN_CHOROBY_LISTY: tuple[tuple[str, str], ...] = (
+    ("brak", "choroba: 80 % wynagrodzenia (art. 92 § 1 pkt 1)"),
+    ("ciaza", "choroba w czasie ciąży: 100 % (art. 92 § 1 pkt 2)"),
+    ("wypadek_w_drodze", "wypadek w drodze do pracy lub z pracy: 100 % (art. 92 § 1 pkt 2)"),
+    ("dawca", "badania albo pobranie komórek, tkanek i narządów: 100 % (art. 92 § 1 pkt 3)"),
+)
 
 
 def _liczba_do_art_61_ust_2(conn: sqlite3.Connection, rok: int) -> tuple[int, str]:
@@ -2135,6 +2149,99 @@ def usun_nieobecnosc_zus_rsa(
         oznacz_plik_nieaktualny(uslugi_zus.sciezka_pliku_platnika(cfg, okres), nadpisz_poprzedni=False)
 
 
+@dataclass(frozen=True)
+class WynikNieobecnosci:
+    """Wpis wynagrodzenia za czas choroby na liście: część dni płaci płatnik (art. 92 § 1 pkt 1-3 Kodeksu pracy),
+    reszta idzie na zasiłek ZUS (art. 92 § 4), którego program nie wpisuje na listę."""
+
+    id: int
+    dni_platnika: int
+    dni_zasilku: int
+    okres_do_platnika: date
+    kwota: Decimal
+
+
+def termin_wyplaty_wynagrodzenia(miesiac_naleznosci: str) -> date:
+    """Ostatni dzień wypłaty wynagrodzenia za `miesiac_naleznosci` (RRRR-MM), art. 85 § 2 i 3 Kodeksu pracy.
+
+    Wynagrodzenie wypłaca się najpóźniej w ciągu pierwszych 10 dni następnego miesiąca. Gdy 10. dzień jest dniem
+    wolnym, wypłatę przesuwa się wstecz. Dzień wolny to sobota, niedziela i święto ustawowe, jak w kalendarzu
+    terminów programu (`terminarz`)."""
+    pierwszy, _ = kartoteka.granice_miesiaca(miesiac_naleznosci)
+    dziesiaty = date(pierwszy.year + (pierwszy.month == 12), pierwszy.month % 12 + 1, DZIEN_TERMINU_WYPLATY)
+    swieta = swieta_ustawowe(dziesiaty.year) | swieta_ustawowe(dziesiaty.year - 1)
+    dzien = dziesiaty
+    while dzien.weekday() >= 5 or dzien in swieta:
+        dzien -= timedelta(days=1)
+    return dzien
+
+
+def _lista_robocza(conn: sqlite3.Connection, lista_id: int) -> ListaPlac:
+    lista = lista_plac.odczytaj_liste(conn, lista_id)
+    if lista is None:
+        raise NieprawidloweDaneError(f"Nie ma listy płac nr {lista_id}.", kod="place.lista")
+    if lista.status != STATUS_ROBOCZY:
+        raise NieprawidloweDaneError(
+            f"Lista płac nr {lista_id} jest zatwierdzona: wpisów do niej już się nie dopisuje.",
+            kod="place.lista",
+        )
+    return lista
+
+
+def _umowa_pracownika(conn: sqlite3.Connection, umowa_id: int, sprawa: str) -> UmowaPlacowa:
+    umowa = kartoteka.pobierz_umowe(conn, umowa_id)
+    if umowa is None:
+        raise NieprawidloweDaneError(f"Nie ma umowy płacowej nr {umowa_id}.", kod="place.umowa")
+    if umowa.rodzaj != "umowa_o_prace":
+        raise NieprawidloweDaneError(
+            f"{sprawa} dotyczy pracownika z umową o pracę. Zleceniobiorca i członek zarządu nie mają tej ścieżki.",
+            kod="place.nieobecnosci",
+        )
+    return umowa
+
+
+def _pozycja_umowy_na_liscie(conn: sqlite3.Connection, lista_id: int, umowa_id: int) -> bool:
+    return any(p.umowa_id == umowa_id for p in lista_plac.pozycje_listy(conn, lista_id))
+
+
+def _godziny(tekst: str, pole: str, *, zero_dozwolone: bool) -> Decimal:
+    """Godziny z dwoma miejscami po przecinku (art. 149 § 1 Kodeksu pracy). Pusty tekst i ujemna wartość to odmowa."""
+    try:
+        godziny = Decimal(str(tekst).strip().replace(" ", "").replace(",", "."))
+    except ArithmeticError as blad:
+        raise NieprawidloweDaneError(f"{pole}: „{tekst}” nie jest liczbą.", kod="place.kwota") from blad
+    if not godziny.is_finite() or godziny < 0 or (godziny == 0 and not zero_dozwolone):
+        raise NieprawidloweDaneError(f"{pole} musi być liczbą {'nieujemną' if zero_dozwolone else 'dodatnią'}.", kod="place.kwota")
+    if godziny != godziny.quantize(Decimal("0.01")):
+        raise NieprawidloweDaneError(f"{pole} ma mieć dwa miejsca po przecinku, a jest „{tekst}”.", kod="place.kwota")
+    # Zapis ma zawsze dwa miejsca po przecinku (CHECK w migracji 0152), także dla „160” bez części ułamkowej.
+    return godziny.quantize(Decimal("0.01"))
+
+
+def _nieujemna_kwota(tekst: str, pole: str) -> Decimal:
+    try:
+        kwota = Decimal(str(tekst).strip().replace(" ", "").replace(",", "."))
+    except ArithmeticError as blad:
+        raise NieprawidloweDaneError(f"{pole}: „{tekst}” nie jest kwotą dziesiętną.", kod="place.kwota") from blad
+    if not kwota.is_finite() or kwota < 0 or kwota != kwota.quantize(Decimal("0.01")):
+        raise NieprawidloweDaneError(
+            f"{pole} musi być kwotą nieujemną z dwoma miejscami po przecinku, a jest „{tekst}”.",
+            kod="place.kwota",
+        )
+    # Zapis ma zawsze dwa miejsca po przecinku (CHECK w migracji 0153), także dla „72000” bez części ułamkowej.
+    return kwota.quantize(Decimal("0.01"))
+
+
+def _dni_tekst(tekst: str, pole: str) -> int:
+    try:
+        dni = int(str(tekst).strip())
+    except ValueError as blad:
+        raise NieprawidloweDaneError(f"{pole}: „{tekst}” nie jest liczbą całkowitą.", kod="place.okres") from blad
+    if dni < 1:
+        raise NieprawidloweDaneError(f"{pole} musi być co najmniej 1.", kod="place.okres")
+    return dni
+
+
 def dodaj_nieobecnosc_listy_plac(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,
@@ -2145,38 +2252,27 @@ def dodaj_nieobecnosc_listy_plac(
     rodzaj: str,
     okres_od_tekst: str,
     okres_do_tekst: str,
-    liczba_dni_tekst: str,
-    kwota_tekst: str,
-) -> int:
-    """Wpisuje nieobecność umowy na roboczej liście z oświadczeniem 'wystepuja'.
-    Nieobecność wchodzi do liczenia pozycji, więc musi być wpisana PRZED pozycją tej
-    umowy. Odmowy: lista z 'brak' albo zatwierdzona, umowa spoza umowy o pracę, nieznany
-    rodzaj, okres poza miesiącem albo poza umową, nakładanie, liczba dni spoza okresu,
-    kwota bez groszów albo ≤ 0. Program nie wylicza wynagrodzenia za czas choroby: kwotę
-    podaje płatnik z listy, a program sprawdza jej spójność z brutto."""
-    lista = lista_plac.odczytaj_liste(conn, lista_id)
-    if lista is None:
-        raise NieprawidloweDaneError(f"Nie ma listy płac nr {lista_id}.", kod="place.lista")
-    if lista.status != STATUS_ROBOCZY:
-        raise NieprawidloweDaneError(
-            f"Lista płac nr {lista_id} jest zatwierdzona: nieobecności do niej już się nie dopisuje.",
-            kod="place.lista",
-        )
+    przyczyna: str | None,
+    czas_pracy_tekst: str | None,
+) -> WynikNieobecnosci:
+    """Wpisuje wynagrodzenie za czas choroby pracownika na roboczej liście „wystepuja”, przed pozycją umowy.
+
+    Kwotę liczy program (art. 92 § 1 i § 2 Kodeksu pracy): podstawa wymiaru z 12 zatwierdzonych list (jak przy
+    zasiłku, `_podstawa_zasilku`) razy dni, stopa 80 % albo 100 % wg przyczyny. Płatnik dostaje tylko dni do limitu
+    roku: 33 dni, a 14 dni po roku ukończenia 50 lat (§ 1 pkt 1 i § 5). Dni ponad limit to zasiłek ZUS, którego
+    program nie wpisuje na listę. Lista bez ewidencji czasu pracy tej umowy to odmowa (art. 149 § 1).
+    Odmowy: lista z „brak” albo zatwierdzona, umowa spoza umowy o pracę, nieznany rodzaj, okres poza miesiącem
+    albo umową, nakładanie, brak ewidencji, brak przyczyny, brak odpowiedzi o czas pracy, limit wyczerpany, pozycja
+    tej umowy już policzona.
+    """
+    lista = _lista_robocza(conn, lista_id)
     if lista.nieobecnosci != lista_plac.NIEOBECNOSCI_WYSTEPUJA:
         raise NieprawidloweDaneError(
             "Lista ma oświadczenie „brak”, więc nieobecności do niej nie wchodzą. "
             "Otwórz listę z „wystepuja”.",
             kod="place.nieobecnosci",
         )
-    umowa = kartoteka.pobierz_umowe(conn, umowa_id)
-    if umowa is None:
-        raise NieprawidloweDaneError(f"Nie ma umowy płacowej nr {umowa_id}.", kod="place.umowa")
-    if umowa.rodzaj != "umowa_o_prace":
-        raise NieprawidloweDaneError(
-            "Wynagrodzenie za czas choroby wypłaca się z umowy o pracę. Zleceniobiorca "
-            "i członek zarządu nie mają w tym torze nieobecności.",
-            kod="place.nieobecnosci",
-        )
+    umowa = _umowa_pracownika(conn, umowa_id, "Wynagrodzenie za czas choroby")
     kod_swiadczenia = RODZAJE_NIEOBECNOSCI.get(rodzaj)
     if kod_swiadczenia is None:
         raise NieprawidloweDaneError(
@@ -2201,26 +2297,7 @@ def dodaj_nieobecnosc_listy_plac(
         raise NieprawidloweDaneError(
             f"Nieobecność wychodzi poza okres umowy nr {umowa.id}.", kod="place.okres"
         )
-    try:
-        liczba_dni = int(liczba_dni_tekst.strip())
-    except ValueError as blad:
-        raise NieprawidloweDaneError(
-            f"Liczba dni nieobecności: „{liczba_dni_tekst}” nie jest liczbą całkowitą.",
-            kod="place.okres",
-        ) from blad
-    kalendarzowe = (okres_do - okres_od).days + 1
-    if not 1 <= liczba_dni <= kalendarzowe:
-        raise NieprawidloweDaneError(
-            f"Liczba dni {liczba_dni} nie mieści się w okresie {okres_od.isoformat()}–"
-            f"{okres_do.isoformat()} ({kalendarzowe} dni kalendarzowych).",
-            kod="place.okres",
-        )
-    kwota = _kwota(kwota_tekst, "Wynagrodzenie za nieobecność")
-    if kwota != kwota.quantize(Decimal("0.01")):
-        raise NieprawidloweDaneError(
-            f"Wynagrodzenie za nieobecność „{kwota_tekst}” ma więcej niż dwa miejsca po przecinku.",
-            kod="place.kwota",
-        )
+    stopa = place_zasilki.stopa_wynagrodzenia_chorobowego(przyczyna)
     for istniejaca in lista_plac.nieobecnosci_listy(conn, lista_id):
         if istniejaca.umowa_id == umowa_id and (
             okres_od <= istniejaca.okres_do and okres_do >= istniejaca.okres_od
@@ -2230,12 +2307,37 @@ def dodaj_nieobecnosc_listy_plac(
                 f"({istniejaca.okres_od.isoformat()}–{istniejaca.okres_do.isoformat()}).",
                 kod="place.okres",
             )
-    if any(p.umowa_id == umowa_id for p in lista_plac.pozycje_listy(conn, lista_id)):
+    if _pozycja_umowy_na_liscie(conn, lista_id, umowa_id):
         raise NieprawidloweDaneError(
             f"Umowa nr {umowa_id} ma już pozycję na tej liście policzoną bez tej "
             "nieobecności. Nieobecność wpisuje się przed pozycją, bo jej kwota wchodzi do liczenia.",
             kod="place.nieobecnosci",
         )
+    if lista_plac.ewidencja_listy(conn, lista_id, umowa_id) is None:
+        raise NieprawidloweDaneError(
+            f"Lista nr {lista_id} nie ma ewidencji czasu pracy umowy nr {umowa_id} (art. 149 § 1 Kodeksu pracy). "
+            "Wpisz ewidencję (`place lista ewidencja`) przed wynagrodzeniem za czas choroby.",
+            kod="place.ewidencja",
+        )
+    pesel = kartoteka.pesel_osoby(conn, umowa.ubezpieczony_id)
+    limit = place_zasilki.limit_dni_chorobowego(
+        kartoteka.data_urodzenia_z_pesel(pesel),
+        okres_od.year,
+        zwykly=int(rejestr_regul.wartosc(rejestr_regul.CHOROBOWE_LIMIT_DNI, okres_od)),
+        po_50=int(rejestr_regul.wartosc(rejestr_regul.CHOROBOWE_LIMIT_DNI_PO_50, okres_od)),
+    )
+    wykorzystane = lista_plac.dni_chorobowe_w_roku(conn, umowa_id, okres_od.year)
+    dni_okresu = (okres_do - okres_od).days + 1
+    dni_platnika = min(dni_okresu, max(limit - wykorzystane, 0))
+    if dni_platnika == 0:
+        raise NieprawidloweDaneError(
+            f"Limit {limit} dni wynagrodzenia za czas choroby w {okres_od.year} r. jest wyczerpany "
+            f"({wykorzystane} dni na listach). Art. 92 § 4 Kodeksu pracy: te dni idą na zasiłek ZUS, nie na listę.",
+            kod="place.nieobecnosci",
+        )
+    podstawa = _podstawa_zasilku(conn, umowa_id, lista.miesiac_naleznosci, okres_od, czas_pracy_tekst)
+    kwota = place_zasilki.kwota_zasilku(podstawa, dni_platnika, stopa)
+    okres_do_platnika = okres_od + timedelta(days=dni_platnika - 1)
     with operacja(conn, kontekst), transakcja(conn):
         id_nowy = lista_plac.wstaw_nieobecnosc(
             conn,
@@ -2243,8 +2345,8 @@ def dodaj_nieobecnosc_listy_plac(
             umowa_id=umowa_id,
             kod_swiadczenia=kod_swiadczenia,
             okres_od=okres_od,
-            okres_do=okres_do,
-            liczba_dni=liczba_dni,
+            okres_do=okres_do_platnika,
+            liczba_dni=dni_platnika,
             kwota=kwota,
         )
         dziennik.zapisz(
@@ -2257,12 +2359,168 @@ def dodaj_nieobecnosc_listy_plac(
                 "umowa_placowa_id": umowa_id,
                 "kod_swiadczenia": kod_swiadczenia,
                 "okres_od": okres_od.isoformat(),
-                "okres_do": okres_do.isoformat(),
-                "liczba_dni": liczba_dni,
+                "okres_do": okres_do_platnika.isoformat(),
+                "liczba_dni": dni_platnika,
+                "dni_zasilku": dni_okresu - dni_platnika,
+                "przyczyna": przyczyna,
+                "podstawa": str(podstawa),
                 "kwota": str(kwota),
             },
         )
-        return id_nowy
+    return WynikNieobecnosci(
+        id=id_nowy,
+        dni_platnika=dni_platnika,
+        dni_zasilku=dni_okresu - dni_platnika,
+        okres_do_platnika=okres_do_platnika,
+        kwota=kwota,
+    )
+
+
+def zapisz_ewidencje_czasu_pracy_listy(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    lista_id: int,
+    umowa_id: int,
+    godziny_przepracowane_tekst: str,
+    godziny_wymiaru_tekst: str,
+) -> int:
+    """Zapisuje ewidencję czasu pracy pracownika za miesiąc należności tej listy (art. 149 § 1 Kodeksu pracy).
+
+    Jedna ewidencja na parę listy i umowy: ponowny zapis ją poprawia, dopóki lista jest robocza. Godziny
+    przepracowane mogą być zerem (cały miesiąc nieobecny), wymiar musi być dodatni. Program ich nie wylicza
+    z kalendarza: wpisuje płatnik.
+    """
+    _lista_robocza(conn, lista_id)
+    umowa = _umowa_pracownika(conn, umowa_id, "Ewidencja czasu pracy")
+    przepracowane = _godziny(godziny_przepracowane_tekst, "Godziny przepracowane", zero_dozwolone=True)
+    wymiar = _godziny(godziny_wymiaru_tekst, "Wymiar godzin", zero_dozwolone=False)
+    istniejaca = lista_plac.ewidencja_listy(conn, lista_id, umowa_id)
+    with operacja(conn, kontekst), transakcja(conn):
+        if istniejaca is None:
+            id_nowy = lista_plac.wstaw_ewidencje(
+                conn,
+                lista_plac_id=lista_id,
+                umowa_id=umowa_id,
+                godziny_przepracowane=przepracowane,
+                godziny_wymiaru=wymiar,
+            )
+            przed = None
+        else:
+            lista_plac.aktualizuj_ewidencje(
+                conn, istniejaca.id, godziny_przepracowane=przepracowane, godziny_wymiaru=wymiar
+            )
+            id_nowy = istniejaca.id
+            przed = {
+                "godziny_przepracowane": str(istniejaca.godziny_przepracowane),
+                "godziny_wymiaru": str(istniejaca.godziny_wymiaru),
+            }
+        dziennik.zapisz(
+            conn,
+            operacja="ewidencja_czasu_pracy_zapisana",
+            encja="ewidencja_czasu_pracy_listy",
+            encja_id=id_nowy,
+            dane_przed=przed,
+            dane_po={
+                "lista_plac_id": lista_id,
+                "umowa_placowa_id": umowa_id,
+                "godziny_przepracowane": str(przepracowane),
+                "godziny_wymiaru": str(wymiar),
+            },
+        )
+    return id_nowy
+
+
+@dataclass(frozen=True)
+class WynikEkwiwalentu:
+    id: int
+    dni: int
+    wspolczynnik: Decimal
+    kwota: Decimal
+
+
+def zapisz_ekwiwalent_urlopu_listy(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    lista_id: int,
+    umowa_id: int,
+    dni_tekst: str,
+    suma_wynagrodzen_tekst: str,
+) -> WynikEkwiwalentu:
+    """Wpisuje ekwiwalent za niewykorzystany urlop na roboczej liście, przed pozycją tej umowy (art. 171 § 1 i 4).
+
+    Program liczy kwotę z rozporządzenia urlopowego (`place.ekwiwalent`): współczynnik z § 19 dla roku listy
+    i wymiaru etatu z umowy, ekwiwalent za dzień z § 18 ust. 1. Sumę 12 miesięcznych wynagrodzeń z § 15-17 podaje
+    płatnik. Kwota wchodzi do brutto pozycji tej umowy, więc idzie w terminie wypłaty wynagrodzenia.
+    Ponowny zapis poprawia wpis, dopóki lista jest robocza i nie ma pozycji tej umowy.
+    """
+    lista = _lista_robocza(conn, lista_id)
+    umowa = _umowa_pracownika(conn, umowa_id, "Ekwiwalent za urlop")
+    if umowa.wymiar_etatu is None:
+        raise NieprawidloweDaneError(
+            "Ekwiwalent liczy się od wymiaru etatu, a ta umowa w kartotece go nie ma: uzupełnij wymiar "
+            "(np. 1/1 albo 1/2). Program nie zakłada pełnego etatu.",
+            kod="place.wymiar",
+        )
+    if _pozycja_umowy_na_liscie(conn, lista_id, umowa_id):
+        raise NieprawidloweDaneError(
+            f"Umowa nr {umowa_id} ma już pozycję na tej liście. Ekwiwalent wpisuje się przed pozycją, bo jego kwota "
+            "wchodzi do brutto.",
+            kod="place.ekwiwalent",
+        )
+    dni = _dni_tekst(dni_tekst, "Liczba dni urlopu")
+    suma = _nieujemna_kwota(suma_wynagrodzen_tekst, "Suma wynagrodzeń z 12 miesięcy")
+    licznik, _, mianownik = umowa.wymiar_etatu.partition("/")
+    wymiar = Decimal(licznik) / Decimal(mianownik)
+    rok = int(lista.miesiac_naleznosci[:4])
+    # Kwota i zapis z tej samej, zaokrąglonej do 10 miejsc wartości współczynnika: wiersz odtwarza się z kolumn.
+    wspolczynnik_zapis = place_ekwiwalent.wspolczynnik_ekwiwalentu(rok, wymiar).quantize(
+        Decimal("0.0000000001"), rounding=ROUND_HALF_UP
+    )
+    kwota = place_ekwiwalent.ekwiwalent_za_dni(suma, wspolczynnik_zapis, dni)
+    istniejacy = lista_plac.ekwiwalent_listy(conn, lista_id, umowa_id)
+    with operacja(conn, kontekst), transakcja(conn):
+        if istniejacy is None:
+            id_nowy = lista_plac.wstaw_ekwiwalent(
+                conn,
+                lista_plac_id=lista_id,
+                umowa_id=umowa_id,
+                dni=dni,
+                suma_wynagrodzen=suma,
+                wspolczynnik=wspolczynnik_zapis,
+                kwota=kwota,
+            )
+            przed = None
+        else:
+            lista_plac.aktualizuj_ekwiwalent(
+                conn,
+                istniejacy.id,
+                dni=dni,
+                suma_wynagrodzen=suma,
+                wspolczynnik=wspolczynnik_zapis,
+                kwota=kwota,
+            )
+            id_nowy = istniejacy.id
+            przed = {"dni": istniejacy.dni, "kwota": str(istniejacy.kwota)}
+        dziennik.zapisz(
+            conn,
+            operacja="ekwiwalent_urlopu_zapisany",
+            encja="ekwiwalent_urlopu_listy",
+            encja_id=id_nowy,
+            dane_przed=przed,
+            dane_po={
+                "lista_plac_id": lista_id,
+                "umowa_placowa_id": umowa_id,
+                "dni": dni,
+                "suma_wynagrodzen": str(suma),
+                "wspolczynnik": str(wspolczynnik_zapis),
+                "kwota": str(kwota),
+            },
+        )
+    return WynikEkwiwalentu(id=id_nowy, dni=dni, wspolczynnik=wspolczynnik_zapis, kwota=kwota)
 
 
 def _sprawdz_nieobecnosci_przed_zatwierdzeniem(
@@ -2419,13 +2677,6 @@ KONTO_ROZRACHUNKI_PIT = "224"
 DZIEN_TERMINU_WYPLATY = 10
 
 
-def _termin_wyplaty(miesiac_naleznosci: str) -> date:
-    rok, miesiac = int(miesiac_naleznosci[:4]), int(miesiac_naleznosci[5:7])
-    if miesiac == 12:
-        return date(rok + 1, 1, DZIEN_TERMINU_WYPLATY)
-    return date(rok, miesiac + 1, DZIEN_TERMINU_WYPLATY)
-
-
 def _suma(pozycje: list[PozycjaListy], pole: Callable[[PozycjaListy], Decimal]) -> Decimal:
     return sum((pole(p) for p in pozycje), Decimal(0))
 
@@ -2474,7 +2725,7 @@ def _wpisy_kpir_listy(
 
     wpis_pracownikow: _WpisKpir | None = None
     if pracownicy:
-        termin = _termin_wyplaty(lista.miesiac_naleznosci)
+        termin = termin_wyplaty_wynagrodzenia(lista.miesiac_naleznosci)
         if lista.data_wyplaty > termin:
             raise NieprawidloweDaneError(
                 f"Wypłata {lista.data_wyplaty.isoformat()} jest po terminie "
