@@ -80,6 +80,10 @@ class PolitykaRachunkowosci:
     prog_istotnosci_rmk: Decimal
     leasing: Leasing
     rachunek_przeplywow: RachunekPrzeplywow
+    #: Analityka konta 405 z częścią emerytalną (B.V „w tym: emerytalne”).
+    #: `None` znaczy, że nie wskazano; sprawozdanie odmawia wtedy tylko przy
+    #: kwocie na koncie 405.
+    konto_emerytalne: str | None
 
     @property
     def uproszczenia(self) -> tuple[str, ...]:
@@ -174,6 +178,7 @@ def _z_wiersza(w: sqlite3.Row) -> PolitykaRachunkowosci:
         rachunek_przeplywow=_dozwolona(
             str(w["rachunek_przeplywow"]), RACHUNEK_PRZEPLYWOW, "rachunek_przeplywow"
         ),
+        konto_emerytalne=None if w["konto_emerytalne"] is None else str(w["konto_emerytalne"]),
     )
 
 
@@ -239,6 +244,7 @@ def ustal(
     prog_istotnosci_rmk: Decimal,
     leasing: Leasing,
     rachunek_przeplywow: RachunekPrzeplywow,
+    konto_emerytalne: str | None = None,
 ) -> int:
     """Zapisuje politykę rachunkowości obowiązującą od wskazanego dnia.
 
@@ -259,6 +265,14 @@ def ustal(
             "zatwierdzającego. Uproszczenia jednostki małej stosuje się na "
             "podstawie uchwały — polityka bez niej jest polityką wymyśloną "
             "przez program."
+        )
+    if konto_emerytalne is not None and (
+        not konto_emerytalne.startswith("405.") or len(konto_emerytalne) <= 4
+    ):
+        raise ValueError(
+            f"Konto emerytalne „{konto_emerytalne}” nie jest analityką konta 405 "
+            "(np. 405.EMER). Część emerytalna składki wykazuje się w analityce, "
+            "bo samo konto 405 to wszystkie ubezpieczenia społeczne."
         )
     if uchwala_data > obowiazuje_od:
         raise ValueError(
@@ -294,8 +308,8 @@ def ustal(
                 obowiazuje_od, obowiazuje_do, uchwala_data, uchwala_oznaczenie,
                 zalacznik_sprawozdania, wariant_rzis, odroczony_podatek,
                 amortyzacja_bilansowa, prog_istotnosci_rmk, leasing,
-                rachunek_przeplywow
-            ) VALUES (?, NULL, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                rachunek_przeplywow, konto_emerytalne
+            ) VALUES (?, NULL, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             (
                 obowiazuje_od.isoformat(),
@@ -308,6 +322,7 @@ def ustal(
                 str(prog_istotnosci_rmk),
                 leasing,
                 rachunek_przeplywow,
+                konto_emerytalne,
             ),
         )
         polityka_id = db.wymagany_lastrowid(cur)
@@ -326,6 +341,7 @@ def ustal(
                 "prog_istotnosci_rmk": str(prog_istotnosci_rmk),
                 "leasing": leasing,
                 "rachunek_przeplywow": rachunek_przeplywow,
+                "konto_emerytalne": konto_emerytalne,
             },
         )
     return polityka_id

@@ -668,6 +668,7 @@ def ustal_polityke_rachunkowosci(
     prog_istotnosci_rmk: Decimal,
     leasing: Leasing,
     rachunek_przeplywow: RachunekPrzeplywow,
+    konto_emerytalne: str | None = None,
 ) -> int:
     """Zapisuje politykę rachunkowości obowiązującą od wskazanego dnia
     Poprzednia zostaje domknięta, nie nadpisana."""
@@ -684,6 +685,7 @@ def ustal_polityke_rachunkowosci(
             prog_istotnosci_rmk=prog_istotnosci_rmk,
             leasing=leasing,
             rachunek_przeplywow=rachunek_przeplywow,
+            konto_emerytalne=konto_emerytalne,
         )
 
 

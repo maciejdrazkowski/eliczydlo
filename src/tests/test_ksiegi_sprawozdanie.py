@@ -167,9 +167,10 @@ def test_bilans_domyka_sie_i_pokazuje_wynik_z_rzis(spolka) -> None:
     # Aktywa: rachunek bieżący i VAT naliczony.
     assert _pozycja(sprawozdanie.aktywa, "B.III") == _KAPITAL + _SPRZEDAZ_BRUTTO
     assert _pozycja(sprawozdanie.aktywa, "B.II") == _USLUGA_VAT
-    # Należność odbiorcy została zapłacona — pozycja zeruje się, a nie
-    # znika: wiersz z zerem jest odpowiedzią, brak wiersza byłby luką.
-    assert _pozycja(sprawozdanie.aktywa, "B.I") == Decimal("0")
+    # Należność odbiorcy została zapłacona: w jedynym roku okresu saldo
+    # wynosi zero, a pozycja zerowa znika (art. 50 ust. 3), więc wiersza
+    # B.I nie ma. Brak roku poprzedniego liczy się przy tym jak zero.
+    assert "B.I" not in [w.pozycja for w in sprawozdanie.aktywa]
 
     # Pasywa: kapitał, zobowiązanie wobec dostawcy razem z VAT-em
     # należnym, i wynik.
@@ -180,7 +181,7 @@ def test_bilans_domyka_sie_i_pokazuje_wynik_z_rzis(spolka) -> None:
     assert _pozycja(sprawozdanie.pasywa, "A.VI") == _WYNIK
 
     # RZiS w wariancie porównawczym: przychód ze sprzedaży i usługi obce.
-    assert _pozycja(sprawozdanie.rzis, "A") == _SPRZEDAZ_NETTO
+    assert _pozycja(sprawozdanie.rzis, "A.I") == _SPRZEDAZ_NETTO
     assert _pozycja(sprawozdanie.rzis, "B.III") == _USLUGA_NETTO
     assert sprawozdanie.wynik_netto == _WYNIK
     assert sprawozdanie.wynik_z_sald == _WYNIK
@@ -298,7 +299,7 @@ def test_wydruk_sprawozdania_ląduje_w_20_biezace(spolka, tmp_path: Path) -> Non
 
     with plik.open("r", encoding="utf-8", newline="") as f:
         wiersze = list(csv.reader(f))
-    assert wiersze[0] == ["czesc", "pozycja", "tytul", "kwota"]
+    assert wiersze[0] == ["czesc", "pozycja", "tytul", "kwota", "kwota_poprzedni"]
     sumy = {w[0]: w[3] for w in wiersze if w[1] == "RAZEM"}
     assert sumy["aktywa"] == sumy["pasywa"] == "6322.00"
     wynik_wiersz = next(w for w in wiersze if w[1] == "WYNIK")

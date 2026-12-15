@@ -60,6 +60,7 @@ Składki ZUS program rozstrzyga z kartoteki ubezpieczeń właściciela (profil u
 **Dla spółki z o.o.**
 - plan kont i dziennik księgowań, dekretacja faktur, rozrachunki, amortyzacja, bilans otwarcia;
 - zamknięcie okresu, sprawozdanie finansowe, polityka rachunkowości;
+- sprawozdanie załącznika nr 5 (wariant porównawczy): kolumna roku poprzedniego, pozycje zerowe w obu latach znikają, wiersze „w tym” pod B.V (emerytalne) i B.VI (wartość sprzedanych towarów); analitykę emerytalną konta 405 wskazuje polityka (`ksiegi polityka ustal --konto-emerytalne 405.<analityka>`), a przy kwocie na koncie 405 bez niej sprawozdanie odmawia;
 - CIT: dochód podatkowy z wyniku bilansowego, zaliczki, dane do CIT-8.
 
 **Wspólne**
