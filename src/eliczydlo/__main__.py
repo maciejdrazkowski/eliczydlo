@@ -2123,16 +2123,6 @@ def _polecenie_podatki_wplata_lista(args: argparse.Namespace) -> int:
     return 0
 
 
-def _wylaczenia_art113(tekst: str | None) -> tuple[str, ...] | None:
-    """`--wylaczenia-art113 brak` to odpowiedź „brak wyłączeń”, `uslugi_prawnicze,doradztwo` to kody,
-    a brak flagi to `None`: bez odpowiedzi. Kody sprawdza `podatki.profil`."""
-    if tekst is None:
-        return None
-    if tekst.strip() == "brak":
-        return ()
-    return tuple(k.strip() for k in tekst.split(",") if k.strip())
-
-
 def _polecenie_podatki_profil_zapisz(args: argparse.Namespace) -> int:
     """`podatki profil zapisz` — zakłada PIERWSZY (albo kolejny, gdy w tej
     chwili nie ma żadnego otwartego) profil podatkowy.
@@ -2161,7 +2151,7 @@ def _polecenie_podatki_profil_zapisz(args: argparse.Namespace) -> int:
             nazwa_urzedu=args.nazwa_urzedu,
             adres_urzedu=args.adres_urzedu,
             nip_urzedu=args.nip_urzedu,
-            wylaczenia_art113=_wylaczenia_art113(args.wylaczenia_art113),
+            wylaczenia_art113=uslugi_podatki.wylaczenia_art113_z_tekstu(args.wylaczenia_art113),
         )
     except (NieprawidloweDaneError, PodatkiError) as e:
         print(f"BŁĄD: {e}")
@@ -2203,7 +2193,7 @@ def _polecenie_podatki_profil_zaplanuj_zmiane(args: argparse.Namespace) -> int:
             nazwa_urzedu=args.nazwa_urzedu,
             adres_urzedu=args.adres_urzedu,
             nip_urzedu=args.nip_urzedu,
-            wylaczenia_art113=_wylaczenia_art113(args.wylaczenia_art113),
+            wylaczenia_art113=uslugi_podatki.wylaczenia_art113_z_tekstu(args.wylaczenia_art113),
         )
     except (NieprawidloweDaneError, PodatkiError) as e:
         print(f"BŁĄD: {e}")

@@ -22,6 +22,7 @@ from eliczydlo.kpir import model as kpir_model
 from eliczydlo.kpir import srodki_trwale
 from eliczydlo.podatki import profil as podatki_profil
 from eliczydlo.rejestr_vat import model as rv
+from eliczydlo.uslugi import podatki as uslugi_podatki
 from eliczydlo.uslugi import skrzynka as uslugi_skrzynka
 from eliczydlo.uslugi import zwolnienie_vat
 from tests.conftest import NIP_TESTOWY, zasiej_zbieg_tytulow
@@ -267,13 +268,26 @@ def test_cli_zwolniony_z_wylaczeniem_odmowa_z_komunikatem(repo, capsys):
     assert "BŁĄD: Status VAT „zwolniony” nie przysługuje" in capsys.readouterr().out
 
 
-def test_cli_zwolniony_bez_odpowiedzi_odmowa_z_poleceniem(repo, capsys):
+def test_cli_zwolniony_bez_odpowiedzi_odmowa_z_podpowiedzia(repo, capsys):
     kod = main(["--config", str(repo / "config.toml"), *_ZAPISZ, "--status-vat", "zwolniony"])
 
     assert kod == 1
     wynik = capsys.readouterr().out
     assert "wymaga odpowiedzi" in wynik
-    assert "--wylaczenia-art113 brak" in wynik
+    assert "„brak”" in wynik
+    assert "uslugi_prawnicze" in wynik
+
+
+def test_pusty_tekst_odpowiedzi_to_brak_odpowiedzi_a_nie_brak_wylaczen():
+    # Pusta odpowiedź z okna albo strony nie może zostać zgadnięta jako „brak wyłączeń”.
+    assert uslugi_podatki.wylaczenia_art113_z_tekstu(None) is None
+    assert uslugi_podatki.wylaczenia_art113_z_tekstu("") is None
+    assert uslugi_podatki.wylaczenia_art113_z_tekstu("   ") is None
+    assert uslugi_podatki.wylaczenia_art113_z_tekstu("brak") == ()
+    assert uslugi_podatki.wylaczenia_art113_z_tekstu(" uslugi_prawnicze, doradztwo ") == (
+        "uslugi_prawnicze",
+        "doradztwo",
+    )
 
 
 def test_cli_zwolniony_z_odpowiedzia_brak_zapisuje_pusta_liste(repo):

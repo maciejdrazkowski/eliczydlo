@@ -186,7 +186,8 @@ def test_adapter_zaplanuj_zmiane_profilu_podatkowego_domyka_i_zaklada_nowy(watek
         kontekst=kontekst_testowy(),
         obowiazuje_od_tekst="2027-01-01",
         forma_opodatkowania="skala",
-        status_vat="czynny",
+        status_vat="zwolniony",
+        wylaczenia_art113=(),
         czestotliwosc_jpk="kwartalna",
         kod_urzedu_skarbowego="1435",
         nazwa_urzedu="US Warszawa-Śródmieście",
@@ -315,7 +316,8 @@ def _zaplanuj_zmiane_z_dialogiem(qtbot, watek, cfg, sciezka_bazy, monkeypatch):
         wynik=QDialog.DialogCode.Accepted,
         obowiazuje_od_tekst="2027-01-01",
         forma_opodatkowania="skala",
-        status_vat="czynny",
+        status_vat="zwolniony",
+        wylaczenia_art113=(),
         czestotliwosc_jpk="kwartalna",
         kod_urzedu_skarbowego="1435",
         nazwa_urzedu="US Warszawa-Śródmieście",
@@ -363,7 +365,8 @@ def test_zaplanuj_zmiane_z_ekranu_zaklada_nowy(qtbot, watek_gotowy, monkeypatch)
     assert nowy.obowiazuje_od == date(2027, 1, 1)
     assert nowy.obowiazuje_do is None
     assert nowy.forma_opodatkowania == "skala"
-    assert nowy.status_vat == "czynny"
+    assert nowy.status_vat == "zwolniony"
+    assert nowy.wylaczenia_art113 == ()
     assert nowy.czestotliwosc_jpk == "kwartalna"
     assert nowy.kod_urzedu_skarbowego == "1435"
     assert nowy.nazwa_urzedu == "US Warszawa-Śródmieście"
@@ -409,7 +412,8 @@ def test_zaplanuj_zmiane_nakladajacej_sie_pokazuje_komunikat_a_nie_wywala_okna(
         # własnym początkiem: baza to odrzuca.
         obowiazuje_od_tekst="2025-06-01",
         forma_opodatkowania="skala",
-        status_vat="czynny",
+        status_vat="zwolniony",
+        wylaczenia_art113=(),
         czestotliwosc_jpk="kwartalna",
         kod_urzedu_skarbowego="1435",
         nazwa_urzedu="US Warszawa-Śródmieście",
@@ -501,3 +505,21 @@ def test_dialog_bez_wyboru_kodu_odmawia_z_komunikatem(qtbot, monkeypatch):
     dialog._sprobuj_zaakceptowac()
     assert ostrzezenia and "kod urzędu skarbowego" in ostrzezenia[0]
     assert dialog.result() != QDialog.DialogCode.Accepted
+
+
+def test_dialog_wylaczenia_art113_aktywne_tylko_przy_zwolnieniu(qtbot):
+    """Odpowiedź o wyłączenia pisze się tylko przy statusie zwolniony; przy innym statusie pole
+    jest nieaktywne i getter oddaje `None`, więc usługa nie dostaje odpowiedzi, o którą nikt nie pyta."""
+    dialog = _ProfilDialog("Test", None, podatki_urzedy.WYKAZ)
+    qtbot.addWidget(dialog)
+    dialog._status_vat.setCurrentIndex(dialog._status_vat.findData("zwolniony"))
+    assert dialog._wylaczenia_art113.isEnabled()
+    dialog._wylaczenia_art113.setText("brak")
+    assert dialog.wylaczenia_art113() == ()
+    dialog._wylaczenia_art113.setText("")
+    assert dialog.wylaczenia_art113() is None
+
+    dialog._status_vat.setCurrentIndex(dialog._status_vat.findData("czynny"))
+    assert not dialog._wylaczenia_art113.isEnabled()
+    dialog._wylaczenia_art113.setText("uslugi_prawnicze")
+    assert dialog.wylaczenia_art113() is None

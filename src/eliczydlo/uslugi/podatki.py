@@ -1581,16 +1581,29 @@ def _ostrzezenia_urzedu_profilu(
     )
 
 
+def wylaczenia_art113_z_tekstu(tekst: str | None) -> tuple[str, ...] | None:
+    """Odpowiedź o wyłączenia z art. 113 ust. 13 z pola tekstowego (CLI, okno, strona).
+
+    Brak tekstu albo same odstępy to brak odpowiedzi (`None`), nie „brak wyłączeń”: program nie
+    zgaduje odpowiedzi za podatnika. `brak` to pusta krotka, reszta to kody po przecinku.
+    Kodów tu nie sprawdza, robi to `podatki.profil` przy zapisie."""
+    if tekst is None or not tekst.strip():
+        return None
+    if tekst.strip() == "brak":
+        return ()
+    return tuple(k.strip() for k in tekst.split(",") if k.strip())
+
+
 def _wymagaj_odpowiedzi_art113(status_vat: str, wylaczenia_art113: tuple[str, ...] | None) -> None:
     """Podatnik zwolniony musi odpowiedzieć, czy jego działalność jest wyłączona z art. 113 ust. 13.
 
     Pytanie dotyczy tylko zwolnienia: przy VAT czynnym przepis go nie wymaga, więc profil bez
-    odpowiedzi zapisuje się bez zmian. Odmowa podaje polecenie, którym odpowiedź dopisuje się
-    od razu, a wiersze zapisane przed tą zmianą zostają bez odpowiedzi i działają dalej."""
+    odpowiedzi zapisuje się bez zmian. Odmowa podaje, jak odpowiedzieć, a wiersze zapisane przed tą
+    zmianą zostają bez odpowiedzi i działają dalej."""
     if status_vat == "zwolniony" and wylaczenia_art113 is None:
         raise NieprawidloweDaneError(
             "Status VAT „zwolniony” wymaga odpowiedzi, czy działalność jest wyłączona z art. 113 ust. 13 "
-            "ustawy o VAT. Powtórz polecenie z --wylaczenia-art113 brak (gdy wyłączeń nie ma) albo z kodami: "
+            "ustawy o VAT. Wpisz „brak”, gdy wyłączeń nie ma, albo rodzaje działalności po przecinku: "
             + ", ".join(WYLACZENIA_ART113_UST13) + ".",
             kod="podatki.profil.brak_odpowiedzi_art113",
         )
