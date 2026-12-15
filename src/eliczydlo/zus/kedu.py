@@ -149,6 +149,20 @@ def zapisz_blok_rocznego(blok: etree._Element, roczna: RocznaSkladkaWlasciciela,
 
 
 @dataclass(frozen=True)
+class DaneDraCz2:
+    """Blok ZUSDRA2 (DRA cz. II) dla osoby opłacającej składki wyłącznie za siebie w
+    Małym ZUS Plus: przychód i dochód z pozarolniczej działalności za rok poprzedni,
+    forma opodatkowania za ten sam rok i podstawa wymiaru na rok DRA (art. 18c ust. 9
+    pkt 2 i art. 46 ust. 4 pkt 3a u.s.u.s.). `forma` to 'liniowy' albo 'skala': obie
+    wpisują się w „opodatkowanie na zasadach ogólnych” (EWD 2.27, blok IV)."""
+
+    przychod: Decimal
+    dochod: Decimal
+    podstawa: Decimal
+    forma: str
+
+
+@dataclass(frozen=True)
 class DaneDRA:
     """Wszystko, co wchodzi do deklaracji. `forma` to 'liniowy' albo
     'skala' (forma obowiązująca w miesiącu), `dochod_podstawy` to dochód
@@ -201,6 +215,9 @@ class DaneDRA:
     #: Roczne rozliczenie składki zdrowotnej właściciela (blok XII). Tylko w kwietniu, bo za kwiecień
     #: składa się je w DRA; przy innym miesiącu i przy braku w kwietniu buduj_xml odmawia.
     roczna: RocznaSkladkaWlasciciela | None = None
+    #: Blok ZUSDRA2 w tym samym KEDU: tylko w DRA za styczeń albo za pierwszy miesiąc Małego
+    #: ZUS Plus w roku (art. 18c ust. 9 pkt 2 u.s.u.s.); `None` poza tymi miesiącami.
+    dra_cz2: DaneDraCz2 | None = None
 
 
 def _kwota(nazwa: str, wartosc: Decimal) -> str:
@@ -257,10 +274,57 @@ def dochod_do_bloku_xi(dochod_podstawy: Decimal) -> Decimal:
     return max(dochod_podstawy, _ZERO)
 
 
+def _zapisz_dra_cz2(root: etree._Element, dane: DaneDRA) -> None:
+    """Blok ZUSDRA2 (DRA cz. II, numer 02 w kolekcji) obok ZUSDRA. Układ wg EWD 2.27,
+    „ZAKRES INFORMACYJNY DOKUMENTU ZUS DRA cz.II” (`ewd227.txt`:467–583): I p1 numer
+    deklaracji i p2 rok podstawy, II dane płatnika, III p1 przychód za rok poprzedni,
+    p2 podstawa na rok, p3 dochód za rok poprzedni, IV kolumny formy opodatkowania
+    (zasady ogólne: p5 przychód, p6 dochód), V data wypełnienia. Typy kwot i zakresy
+    lat sprawdza schemat przy `buduj_xml`."""
+    cz2 = dane.dra_cz2
+    if cz2 is None:
+        raise NieprawidloweDaneError("Brak danych bloku ZUSDRA2.", kod="zus.dra_kedu")
+    if cz2.forma not in ("liniowy", "skala"):
+        raise NieprawidloweDaneError(
+            f"DRA cz. II obsługuje formę zasady ogólne (skala albo liniowy), a podano {cz2.forma!r}.",
+            kod="zus.dra_cz2_forma",
+        )
+    dra2 = etree.SubElement(root, f"{{{PRZESTRZEN_NAZW}}}ZUSDRA2", id_dokumentu="2")
+
+    blok_i = _el(dra2, "I")
+    _el(blok_i, "p1", "01")
+    _el(blok_i, "p2", dane.okres[:4])
+
+    blok_ii = _el(dra2, "II")
+    _el(blok_ii, "p1", dane.nip)
+    if dane.regon:
+        _el(blok_ii, "p2", dane.regon)
+    _el(blok_ii, "p3", dane.pesel)
+    _el(blok_ii, "p7", dane.nazwisko.upper())
+    _el(blok_ii, "p8", dane.imie.upper())
+    _el(blok_ii, "p9", dane.data_urodzenia.isoformat())
+
+    blok_iii = _el(dra2, "III")
+    _el(blok_iii, "p1", _kwota("Przychód za rok poprzedni (III.1)", cz2.przychod))
+    _el(blok_iii, "p2", _kwota("Podstawa na rok (III.2)", cz2.podstawa))
+    _el(blok_iii, "p3", _kwota("Dochód za rok poprzedni (III.3)", cz2.dochod))
+
+    # Karta i ryczałt (p1–p4) nie dotyczą zasad ogólnych: zera, jak w pozostałych blokach DRA.
+    blok_iv = _el(dra2, "IV")
+    zero = _kwota("zero", _ZERO)
+    for nr in range(1, 5):
+        _el(blok_iv, f"p{nr}", zero)
+    _el(blok_iv, "p5", _kwota("Przychód zasady ogólne (IV.5)", cz2.przychod))
+    _el(blok_iv, "p6", _kwota("Dochód zasady ogólne (IV.6)", cz2.dochod))
+
+    _el(_el(dra2, "V"), "p1", dane.data_wypelnienia.isoformat())
+
+
 def buduj_xml(dane: DaneDRA, *, katalog_xsd: Path) -> bytes:
-    """KEDU z jedną deklaracją DRA (numer 01, korekty poza zakresem),
-    zwalidowany XSD przed zwróceniem (AGENTS.md, reguła twarda 8).
-    Deterministyczny: te same dane dają te same bajty."""
+    """KEDU z deklaracją DRA (numer 01, korekty poza zakresem) i, gdy `dane.dra_cz2`
+    jest podane, z blokiem ZUSDRA2 (DRA cz. II, numer 02) w tym samym pliku. Zwalidowany
+    XSD przed zwróceniem (AGENTS.md, reguła twarda 8). Deterministyczny: te same dane
+    dają te same bajty."""
     sprawdz_format_okresu(dane.okres)
     kwiecien = dane.okres.endswith("-04")
     if kwiecien and dane.roczna is None:
@@ -540,6 +604,9 @@ def buduj_xml(dane: DaneDRA, *, katalog_xsd: Path) -> bytes:
 
     blok_xiii = el(dra, "XIII")
     el(blok_xiii, "p1", dane.data_wypelnienia.isoformat())
+
+    if dane.dra_cz2 is not None:
+        _zapisz_dra_cz2(root, dane)
 
     tresc = b'<?xml version="1.0" encoding="UTF-8"?>\n' + etree.tostring(root, encoding="UTF-8")
     wynik = WalidatorXSD(katalog_xsd / PLIK_XSD).waliduj(tresc)

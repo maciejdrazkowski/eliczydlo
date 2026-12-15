@@ -21,11 +21,13 @@ from eliczydlo.bledy import KonfiguracjaError, NieprawidloweDaneError
 from eliczydlo import __version__
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core.pliki import oznacz_plik_nieaktualny
+from eliczydlo.kpir import zamkniecie_roku as kpir_zamkniecie_roku
 from eliczydlo.place import kartoteka as place_kartoteka
 from eliczydlo.place import zasilek_zus as place_zasilek_zus
 from eliczydlo.place import zasilki as place_zasilki
 from eliczydlo.place import lista as place_lista
 from eliczydlo.podatki import deklaracja, rejestr_regul
+from eliczydlo.podatki import profil as podatki_profil
 from eliczydlo.podatki import skladki_spoleczne as podatki_skladki_spoleczne
 from eliczydlo.podatki import ubezpieczenie as podatki_ubezpieczenie
 from eliczydlo.terminarz import model as terminarz_model
@@ -73,6 +75,8 @@ class PlikDraKedu:
     doplata_roczna: Decimal = Decimal("0.00")
     #: Nadpłata z rocznego rozliczenia (blok XII p20/p29); nie pomniejsza VI.02 ani IX.02 (przypis 8 poradnika).
     zwrot_roczny: Decimal = Decimal("0.00")
+    #: Blok ZUSDRA2 (DRA cz. II) w tym pliku; `None`, gdy DRA za ten miesiąc go nie niesie.
+    dra_cz2: kedu.DaneDraCz2 | None = None
 
 
 def sciezka_pliku(cfg: Konfiguracja, okres: str) -> Path:
@@ -131,7 +135,9 @@ def dra_kedu(
     cfg: Konfiguracja, conn: sqlite3.Connection, okres: str, *, dzis: date
 ) -> PlikDraKedu:
     """Plik KEDU 5.7 z deklaracją ZUS DRA nr 01 za `okres` ('RRRR-MM'),
-    zwalidowany XSD przed zapisem (AGENTS.md, reguła twarda 8).
+    zwalidowany XSD przed zapisem (AGENTS.md, reguła twarda 8). W styczniu albo
+    w pierwszym miesiącu Małego ZUS Plus w roku ten sam plik niesie blok ZUSDRA2
+    (DRA cz. II, `_dra_cz2`).
 
     Kwoty: składka zdrowotna z `deklaracja.skladka_za_miesiac_wg_profilu`
     (jedno źródło), podstawa = dochód miesiąca poprzedzającego, nie mniej
@@ -278,6 +284,69 @@ def _zdrowotna_wlasciciela(
     return wynik, podstawa
 
 
+def _pierwszy_miesiac_mzp(conn: sqlite3.Connection, ubezpieczony_id: int, okres: str) -> bool:
+    """Czy `okres` to styczeń albo pierwszy miesiąc Małego ZUS Plus w roku, czyli dzień przed
+    nim nie należy do okresu z kodem 05 90/05 92. Art. 18c ust. 9 pkt 2 u.s.u.s.: DRA cz. II
+    składa się za styczeń albo za pierwszy miesiąc rozpoczęcia lub wznowienia działalności."""
+    if okres.endswith("-01"):
+        return True
+    dzien_wczesniej = date(int(okres[:4]), int(okres[5:7]), 1) - timedelta(days=1)
+    return not any(
+        o.kod_tytulu[:4] in podatki_skladki_spoleczne.KOD_MALY_ZUS_PLUS
+        and o.obowiazuje_od <= dzien_wczesniej
+        and (o.obowiazuje_do is None or o.obowiazuje_do >= dzien_wczesniej)
+        for o in podatki_ubezpieczenie.okresy_osoby(conn, ubezpieczony_id)
+    )
+
+
+def _dra_cz2(
+    conn: sqlite3.Connection,
+    okres: str,
+    platnik: podatki_ubezpieczenie.Ubezpieczony,
+    tryb: podatki_skladki_spoleczne.SkladkiSpoleczne,
+) -> kedu.DaneDraCz2 | None:
+    """Blok ZUSDRA2 za `okres`, albo None, gdy DRA za ten miesiąc go nie niesie.
+
+    Niesie go DRA za styczeń albo za pierwszy miesiąc Małego ZUS Plus w roku, z kodem 05 90/05 92
+    (art. 18c ust. 9 pkt 2 u.s.u.s. w zw. z art. 46 ust. 4 pkt 3a). Dane biorą się z programu, nie
+    z domysłu: przychód i dochód za rok poprzedni z zamkniętego roku KPiR, forma opodatkowania z
+    profilu obowiązującego 31 grudnia tego roku, podstawa z `tryb` (wyliczona i zatwierdzona przez
+    właściciela). Odmowa, gdy forma zmieniała się w roku (program nie rozbija kwot na formy)
+    i gdy rok nie jest zamknięty w KPiR. Ryczałt i karta nie dochodzą tutaj: silnik składki
+    zdrowotnej ich nie liczy, więc DRA za nie nie powstaje wcześniej (`deklaracja`)."""
+    if tryb.kod_tytulu[:4] not in podatki_skladki_spoleczne.KOD_MALY_ZUS_PLUS:
+        return None
+    if not _pierwszy_miesiac_mzp(conn, platnik.id, okres):
+        return None
+    rok_dochodu = int(okres[:4]) - 1
+    poczatek, koniec = date(rok_dochodu, 1, 1), date(rok_dochodu, 12, 31)
+    forma = podatki_profil.obowiazujacy(conn, koniec).forma_opodatkowania
+    formy = {
+        p.forma_opodatkowania
+        for p in podatki_profil.lista(conn)
+        if p.obowiazuje_od <= koniec and (p.obowiazuje_do is None or p.obowiazuje_do >= poczatek)
+    }
+    if len(formy) > 1:
+        raise NieprawidloweDaneError(
+            f"W {rok_dochodu} roku obowiązywało więcej niż jedna forma opodatkowania "
+            f"({', '.join(sorted(formy))}). DRA cz. II za {okres} niesie jedną formę i przychód "
+            "oraz dochód za cały rok, a program nie rozbija tych kwot na formy.",
+            kod="zus.dra_cz2_zmiana_formy",
+        )
+    if not kpir_zamkniecie_roku.czy_rok_zamkniety(conn, rok_dochodu):
+        raise NieprawidloweDaneError(
+            f"Rok {rok_dochodu} nie jest zamknięty w KPiR, a DRA cz. II za {okres} niesie przychód i "
+            "dochód z tego roku. Zamknij rok (`kpir zamknij-rok`); program nie zgaduje tych kwot.",
+            kod="zus.dra_cz2_rok_niezamkniety",
+        )
+    return kedu.DaneDraCz2(
+        przychod=kpir_zamkniecie_roku.suma_przychodu_rok(conn, rok_dochodu),
+        dochod=kpir_zamkniecie_roku.dochod_zapieczetowany(conn, rok_dochodu),
+        podstawa=tryb.podstawa,
+        forma=forma,
+    )
+
+
 def _dra_kedu_zapisz(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,
@@ -314,6 +383,7 @@ def _dra_kedu_zapisz(
     )
     doplata_roczna = roczna.doplata if roczna is not None else _ZERO
     zwrot_roczny = roczna.zwrot if roczna is not None else _ZERO
+    dra_cz2 = _dra_cz2(conn, okres, platnik, tryb)
 
     dane = DaneDRA(
         okres=okres,
@@ -350,6 +420,7 @@ def _dra_kedu_zapisz(
         symbol=SYMBOL_PROGRAMU,
         wersja=__version__,
         roczna=roczna,
+        dra_cz2=dra_cz2,
     )
     xml = kedu.buduj_xml(dane, katalog_xsd=cfg.sciezka("xsd"))
     skrot = hashlib.sha256(xml).hexdigest()
@@ -368,6 +439,7 @@ def _dra_kedu_zapisz(
         kod_tytulu=tryb.kod_tytulu,
         doplata_roczna=doplata_roczna,
         zwrot_roczny=zwrot_roczny,
+        dra_cz2=dra_cz2,
     )
 
 
@@ -395,10 +467,23 @@ def opis_wyniku(wynik: PlikDraKedu) -> str:
             f"Do zapłaty (IX.02): {wynik.do_zaplaty:.2f} zł, w tym składka "
             f"zdrowotna {wynik.skladka:.2f} zł",
             *_wiersze_rocznego(wynik.doplata_roczna, wynik.zwrot_roczny),
+            *_wiersz_cz2(wynik.dra_cz2, wynik.okres),
             f"Zapisano: {wynik.sciezka}",
             f"SHA-256: {wynik.sha256}",
             ZDANIE_IMPORT_EPLATNIKA,
         )
+    )
+
+
+def _wiersz_cz2(cz2: kedu.DaneDraCz2 | None, okres: str) -> tuple[str, ...]:
+    """Blok ZUSDRA2 w wydruku: kwoty, z których program go zbudował (art. 18c ust. 9 pkt 2)."""
+    if cz2 is None:
+        return ()
+    rok_dochodu = int(okres[:4]) - 1
+    return (
+        f"DRA cz. II (ZUSDRA2, art. 18c ust. 9 pkt 2): przychód za {rok_dochodu} {cz2.przychod:.2f} zł, "
+        f"dochód za {rok_dochodu} {cz2.dochod:.2f} zł, forma {cz2.forma}, podstawa na {okres[:4]} "
+        f"{cz2.podstawa:.2f} zł",
     )
 
 
