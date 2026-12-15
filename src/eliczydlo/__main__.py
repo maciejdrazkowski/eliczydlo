@@ -1770,6 +1770,71 @@ def _polecenie_cit_profil_pokaz(args: argparse.Namespace) -> int:
     return 0
 
 
+def _polecenie_korekty_vat(args: argparse.Namespace) -> int:
+    """`korekty-vat` — wpisy człowieka do korekt odliczenia. Każde polecenie woła usługę
+    `uslugi.korekty_vat`, tę samą co okno i strona (reguła 4 AGENTS.md)."""
+    from datetime import date as _date
+    from decimal import Decimal as _Decimal
+
+    from eliczydlo.bledy import KonfiguracjaError, NieprawidloweDaneError
+    from eliczydlo.uslugi import korekty_vat as uslugi_korekty_vat
+
+    cfg, conn = _otworz_baze(args)
+    try:
+        polecenie = args.korekty_vat_polecenie
+        if polecenie == "pojazd":
+            uslugi_korekty_vat.wejscie_pojazdu(
+                conn,
+                faktura_zakupu_id=args.faktura_zakup,
+                udzial_procent=args.udzial,
+                ewidencja_przebiegu=args.ewidencja_przebiegu,
+                przewoz_10_osob=args.przewoz_10_osob,
+                srodek_trwaly=args.srodek_trwaly,
+                kontekst=_kontekst(cfg, "korekty-vat pojazd"),
+            )
+            print(f"Pojazd z faktury zakupu #{args.faktura_zakup}: odliczenie {args.udzial} % VAT.")
+        elif polecenie == "zmiana-przeznaczenia":
+            zmiana_id = uslugi_korekty_vat.zmiana_przeznaczenia(
+                conn,
+                faktura_zakupu_id=args.faktura_zakup,
+                data_zmiany=_date.fromisoformat(args.od),
+                prawo_do_odliczenia=args.prawo,
+                proporcja=_Decimal(args.proporcja) if args.proporcja else None,
+                kontekst=_kontekst(cfg, "korekty-vat zmiana-przeznaczenia"),
+            )
+            print(f"Zmiana przeznaczenia zapisana (id {zmiana_id}) od {args.od}.")
+            for okres, kwota in uslugi_korekty_vat.korekty_zmiany_przeznaczenia(
+                conn, args.faktura_zakup
+            ).items():
+                print(f"  K_44 {kwota} zł w deklaracji za {okres}")
+        elif polecenie == "ulga-zle-dlugi":
+            okres = uslugi_korekty_vat.zastosuj_ulge_zle_dlugi(
+                conn,
+                faktura_sprzedazy_id=args.faktura_sprzedaz,
+                dzisiaj=_date.today(),
+                kontekst=_kontekst(cfg, "korekty-vat ulga-zle-dlugi"),
+            )
+            print(
+                f"Ulga na złe długi zastosowana. Korekta podatku należnego (K_19/K_20 ze znakiem "
+                f"minus) wejdzie do JPK za {okres}."
+            )
+        elif polecenie == "vat26":
+            terminy = uslugi_korekty_vat.terminy_vat26(conn)
+            if not terminy:
+                print("Brak wpisanych pojazdów: nie ma terminów VAT-26.")
+            for t in terminy:
+                print(f"{t.termin.isoformat()}  VAT-26 za zakup {t.dowod} (faktura #{t.faktura_zakupu_id})")
+        else:
+            print("Podaj polecenie: pojazd, zmiana-przeznaczenia, ulga-zle-dlugi, vat26.")
+            return 2
+    except (KonfiguracjaError, NieprawidloweDaneError, ArithmeticError) as e:
+        print(f"ODMOWA: {e}")
+        return 1
+    finally:
+        conn.close()
+    return 0
+
+
 def _polecenie_vat_spolki_ustal(args: argparse.Namespace) -> int:
     """`vat-spolki ustal` — kartoteka statusu VAT spółki z o.o.
 
@@ -3104,7 +3169,11 @@ def _polecenie_jpk_v7m(args: argparse.Namespace) -> int:
     cfg, conn = _otworz_baze(args)
     try:
         wynik = uslugi_jpk.generuj_v7m(
-            cfg, conn, args.okres, kontekst=_kontekst(cfg, "jpk v7m generuj")
+            cfg,
+            conn,
+            args.okres,
+            kontekst=_kontekst(cfg, "jpk v7m generuj"),
+            zwrot_termin=args.zwrot,
         )
     except KonfiguracjaError as e:
         print(f"BŁĄD KONFIGURACJI: {e}")
@@ -3120,6 +3189,8 @@ def _polecenie_jpk_v7m(args: argparse.Namespace) -> int:
     print(f"  P_48 (podatek naliczony): {wynik.dane.p_48_podatek_naliczony}")
     print(f"  P_51 (do zapłaty): {wynik.dane.p_51_do_zaplaty}")
     print(f"  P_53 (nadwyżka naliczonego): {wynik.dane.p_53_nadwyzka_naliczonego}")
+    if wynik.dane.zwrot_termin is not None:
+        print(f"  P_54 (zwrot na rachunek): {wynik.dane.p_54_zwrot}")
     print(f"  P_62 (do przeniesienia): {wynik.dane.p_62_do_przeniesienia}")
     conn.close()
     return 0
@@ -11613,6 +11684,33 @@ def _uruchom(argv: list[str] | None = None) -> int:
         "lista", help="kartoteka statusu VAT spółki, od najstarszego okresu"
     )
 
+    # --- korekty odliczenia VAT (art. 86a, 91 ust. 7a, 89a ustawy o VAT) ---
+    korekty_vat_parser = subparsers.add_parser(
+        "korekty-vat",
+        help="korekty odliczenia VAT: pojazd (art. 86a), zmiana przeznaczenia środka, ulga na złe długi",
+    )
+    korekty_vat_sub = korekty_vat_parser.add_subparsers(dest="korekty_vat_polecenie")
+    kv_pojazd = korekty_vat_sub.add_parser(
+        "pojazd", help="wpisz pojazd z zakupu i udział VAT do odliczenia (art. 86a)"
+    )
+    kv_pojazd.add_argument("--faktura-zakup", type=int, required=True)
+    kv_pojazd.add_argument("--udzial", type=int, choices=[50, 100], required=True, help="procent VAT")
+    kv_pojazd.add_argument("--ewidencja-przebiegu", action="store_true")
+    kv_pojazd.add_argument("--przewoz-10-osob", action="store_true")
+    kv_pojazd.add_argument("--srodek-trwaly", action="store_true")
+    kv_zmiana = korekty_vat_sub.add_parser(
+        "zmiana-przeznaczenia", help="zmiana prawa do odliczenia środka trwałego (art. 91 ust. 7a)"
+    )
+    kv_zmiana.add_argument("--faktura-zakup", type=int, required=True)
+    kv_zmiana.add_argument("--od", required=True, metavar="RRRR-MM-DD")
+    kv_zmiana.add_argument("--prawo", choices=["pelne", "czesciowe", "brak"], required=True)
+    kv_zmiana.add_argument("--proporcja", default=None, metavar="0.5")
+    kv_ulga = korekty_vat_sub.add_parser(
+        "ulga-zle-dlugi", help="zastosuj ulgę na złe długi do faktury sprzedaży (art. 89a)"
+    )
+    kv_ulga.add_argument("--faktura-sprzedaz", type=int, required=True)
+    korekty_vat_sub.add_parser("vat26", help="terminy VAT-26 dla wpisanych pojazdów (art. 86a ust. 12)")
+
     monitoring_parser = subparsers.add_parser(
         "monitoring",
         help="kalendarz roczny publikacji przepisowych: stan i potwierdzenie przeglądu",
@@ -12883,6 +12981,15 @@ def _uruchom(argv: list[str] | None = None) -> int:
 
     jpk_v7m_parser = jpk_sub.add_parser("v7m", help="wygeneruj JPK_V7M za okres z rejestrów VAT")
     jpk_v7m_parser.add_argument("--okres", required=True, metavar="YYYY-MM")
+    jpk_v7m_parser.add_argument(
+        "--zwrot",
+        choices=["rozliczeniowy-25", "vat-25", "rozliczeniowy-180"],
+        default=None,
+        help=(
+            "zwrot nadwyżki z P_53 zamiast przeniesienia: rozliczeniowy-25 (P_56), vat-25 (P_55), "
+            "rozliczeniowy-180 (P_58); bez opcji nadwyżka idzie do przeniesienia (P_62)"
+        ),
+    )
 
     jpk_wyslij_parser = jpk_sub.add_parser("wyslij", help="wyślij wygenerowany JPK_V7M do e-bramki JPK_VAT")
     jpk_wyslij_parser.add_argument("--okres", required=True, metavar="YYYY-MM")
@@ -14788,6 +14895,16 @@ def _uruchom(argv: list[str] | None = None) -> int:
                 return _polecenie_podatki_zwiazek_ustaw(args)
             if args.zwiazek_polecenie == "cofnij":
                 return _polecenie_podatki_zwiazek_cofnij(args)
+
+    if args.polecenie == "korekty-vat":
+        if args.korekty_vat_polecenie == "pojazd":
+            return _polecenie_korekty_vat(args)
+        if args.korekty_vat_polecenie == "zmiana-przeznaczenia":
+            return _polecenie_korekty_vat(args)
+        if args.korekty_vat_polecenie == "ulga-zle-dlugi":
+            return _polecenie_korekty_vat(args)
+        if args.korekty_vat_polecenie == "vat26":
+            return _polecenie_korekty_vat(args)
 
     if args.polecenie == "vat-spolki":
         if args.vat_spolki_polecenie == "ustal":

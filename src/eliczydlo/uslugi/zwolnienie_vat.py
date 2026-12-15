@@ -46,11 +46,12 @@ from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core.kontekst import Kontekst
 from eliczydlo.core.kwoty import formatuj_kwote
 from eliczydlo.core.transakcja import transakcja
-from eliczydlo.jpk.dane import BRAK_KOREKT, KorektyZakupu
+from eliczydlo.jpk.dane import KorektyZakupu
 from eliczydlo.podatki import momenty as podatki_momenty
 from eliczydlo.podatki import profil as podatki_profil
 from eliczydlo.podatki import rejestr_regul
 from eliczydlo.podatki import status_vat as podatki_status_vat
+from eliczydlo.uslugi import korekty_vat as uslugi_korekty_vat
 from eliczydlo.uslugi.wejscie import operacja
 
 if TYPE_CHECKING:
@@ -920,9 +921,10 @@ def korekty_zakupu(cfg: Konfiguracja, conn: sqlite3.Connection, okres: str) -> K
     właściciel go ustalił i jego okres to miesiąc utraty. Ustalony zakup z wcześniejszego
     okresu dopisuje się do P_48 miesiąca utraty: art. 91 ust. 7d, korekta w deklaracji
     za okres, w którym wystąpiła zmiana."""
+    sprzedaz, zakup = uslugi_korekty_vat.wiersze_okresu(conn, okres)
     wiersze = naliczony_przed_utrata(cfg, conn, int(okres[:4]))
     if not wiersze:
-        return BRAK_KOREKT
+        return KorektyZakupu(sprzedaz=sprzedaz, zakup=zakup)
     miesiac_utraty = wiersze[0].dzien_utraty.isoformat()[:7]
     wykluczone = frozenset(
         w.faktura_zakupu_id
@@ -934,7 +936,9 @@ def korekty_zakupu(cfg: Konfiguracja, conn: sqlite3.Connection, okres: str) -> K
         for w in wiersze
         if okres == miesiac_utraty and w.data_decyzji is not None and w.okres != miesiac_utraty
     )
-    return KorektyZakupu(wykluczone=wykluczone, dopisane=dopisane)
+    return KorektyZakupu(
+        wykluczone=wykluczone, dopisane=dopisane, sprzedaz=sprzedaz, zakup=zakup
+    )
 
 
 def korekty_kwartalu(

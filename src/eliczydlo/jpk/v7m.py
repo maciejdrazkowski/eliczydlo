@@ -41,7 +41,14 @@ from eliczydlo.core.transakcja import transakcja
 from eliczydlo.core.xsd import WalidatorXSD
 from eliczydlo.jpk import dane as jpk_dane
 from eliczydlo.jpk import do_bajtow
-from eliczydlo.jpk.dane import DaneKwartaluV7K, DaneOkresuJPK, WierszSprzedazy, WierszZakupu, pole_deklaracji
+from eliczydlo.jpk.dane import (
+    ZWROTY_NADWYZKI,
+    DaneKwartaluV7K,
+    DaneOkresuJPK,
+    WierszSprzedazy,
+    WierszZakupu,
+    pole_deklaracji,
+)
 from eliczydlo.podatki import profil as podatki_profil
 
 _NS_MAIN = "http://crd.gov.pl/wzor/2025/12/19/14090/"
@@ -60,6 +67,9 @@ _KOLEJNOSC_K_SPRZEDAZ = (
     "k_10", "k_11", "k_12", "k_13", "k_15", "k_16", "k_17", "k_18", "k_19", "k_20",
     "k_21", "k_22", "k_27", "k_28", "k_29", "k_30",
 )
+
+#: Kolumny korekt w `ZakupWiersz` po K_40 do K_43, w kolejności schemy.
+_KOLEJNOSC_K_ZAKUPU_KOREKT = ("k_44", "k_45", "k_46", "k_47")
 
 #: USTALENIE (nie z pamięci — wykryte walidacją XSD: `etd:TKwotaC`
 #: (typ wszystkich P_xx w `Deklaracja/PozycjeSzczegolowe`) ma bazę
@@ -240,10 +250,25 @@ def pozycje_szczegolowe(deklaracja: etree._Element, kwoty: DaneOkresuJPK) -> Non
     if kwoty.k_42 or kwoty.k_43:
         element(pozycje, "P_42", kwota_deklaracji(kwoty.k_42))
         element(pozycje, "P_43", kwota_deklaracji(kwoty.k_43))
+    # P_44 do P_47: korekty z K_44 do K_47 (art. 91 ust. 7a, art. 89b). P_46 jest ≤ 0 w
+    # schemie, P_47 ≥ 0; tak wychodzi z ich źródeł.
+    if kwoty.k_44:
+        element(pozycje, "P_44", kwota_deklaracji(kwoty.k_44))
+    if kwoty.k_45:
+        element(pozycje, "P_45", kwota_deklaracji(kwoty.k_45))
+    if kwoty.k_46:
+        element(pozycje, "P_46", kwota_deklaracji(kwoty.k_46))
+    if kwoty.k_47:
+        element(pozycje, "P_47", kwota_deklaracji(kwoty.k_47))
     element(pozycje, "P_48", kwota_deklaracji(kwoty.p_48_podatek_naliczony))
     element(pozycje, "P_51", kwota_deklaracji(kwoty.p_51_do_zaplaty))
     if kwoty.p_53_nadwyzka_naliczonego:
         element(pozycje, "P_53", kwota_deklaracji(kwoty.p_53_nadwyzka_naliczonego))
+    if kwoty.zwrot_termin is not None and kwoty.p_54_zwrot:
+        # P_54 i jedno z P_55, P_56, P_58 to jedna sekwencja schemy: pole terminu zwrotu
+        # idzie za kwotą, a z wyboru wynika, które z nich.
+        element(pozycje, "P_54", kwota_deklaracji(kwoty.p_54_zwrot))
+        element(pozycje, ZWROTY_NADWYZKI[kwoty.zwrot_termin], "1")
     if kwoty.p_62_do_przeniesienia:
         element(pozycje, "P_62", kwota_deklaracji(kwoty.p_62_do_przeniesienia))
 
@@ -315,6 +340,11 @@ def wiersz_zakupu(parent: etree._Element, wiersz: WierszZakupu) -> None:
         if "k_42" in wiersz.kwoty:
             element(w, "K_42", str(wiersz.kwoty["k_42"]))
             element(w, "K_43", str(wiersz.kwoty["k_43"]))
+    # Wiersz korekty niesie tylko K_44 do K_47 (bez K_40 do K_43 tej faktury, bo jej VAT
+    # był już w okresie zakupu).
+    for kolumna_k in _KOLEJNOSC_K_ZAKUPU_KOREKT:
+        if kolumna_k in wiersz.kwoty:
+            element(w, kolumna_k.upper(), str(wiersz.kwoty[kolumna_k]))
 
 
 def ewidencja(root: etree._Element, dane: DaneOkresuJPK) -> None:
@@ -434,6 +464,7 @@ def generuj(
     *,
     korekty: jpk_dane.KorektyZakupu = jpk_dane.BRAK_KOREKT,
     data_wytworzenia: datetime | None = None,
+    zwrot_termin: str | None = None,
 ) -> WynikGeneracji:
     """Orkiestracja pełnego łańcucha `jpk v7m --okres`: zbiera dane
     z rejestrów VAT (`jpk.dane.zbierz`, czysty
@@ -457,7 +488,7 @@ def generuj(
     dysku XML z danymi, których w bazie nie ma — a przy powtórnym
     generowaniu poprzedni, poprawny plik byłby już nadpisany."""
     with transakcja(conn):
-        dane = jpk_dane.zbierz(conn, okres, korekty=korekty)
+        dane = jpk_dane.zbierz(conn, okres, korekty=korekty, zwrot_termin=zwrot_termin)
         wytworzenie = data_wytworzenia or zegar.teraz()
 
         rok_okresu, miesiac_okresu = int(okres[:4]), int(okres[5:7])
@@ -549,8 +580,8 @@ def generuj(
             INSERT INTO jpk_v7m_deklaracja (
                 okres, sciezka_xml, p_37_suma_podstaw, p_38_podatek_nalezny,
                 p_48_podatek_naliczony, p_51_do_zaplaty, p_53_nadwyzka_naliczonego,
-                p_62_do_przeniesienia
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                p_62_do_przeniesienia, p_54_zwrot, zwrot_termin
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             ON CONFLICT (okres) DO UPDATE SET
                 sciezka_xml = excluded.sciezka_xml,
                 p_37_suma_podstaw = excluded.p_37_suma_podstaw,
@@ -559,6 +590,8 @@ def generuj(
                 p_51_do_zaplaty = excluded.p_51_do_zaplaty,
                 p_53_nadwyzka_naliczonego = excluded.p_53_nadwyzka_naliczonego,
                 p_62_do_przeniesienia = excluded.p_62_do_przeniesienia,
+                p_54_zwrot = excluded.p_54_zwrot,
+                zwrot_termin = excluded.zwrot_termin,
                 wygenerowano_ts = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
             """,
             (
@@ -570,6 +603,8 @@ def generuj(
                 str(dane.p_51_do_zaplaty),
                 str(dane.p_53_nadwyzka_naliczonego),
                 str(dane.p_62_do_przeniesienia),
+                str(dane.p_54_zwrot) if dane.zwrot_termin is not None else None,
+                dane.zwrot_termin,
             ),
         )
 

@@ -85,17 +85,32 @@ tiret drugie PIT) opisuje `kpir/README.md`.
 Składniki odliczenia, które wynikają z przepisu, liczy `korekty.py`, a nie
 wołający:
 
-- **Pojazd** (art. 86a): `zasilanie_zakup_pojazdu` daje pełne odliczenie tylko
-  przy przewozie co najmniej 10 osób łącznie z kierowcą albo przy wyłącznym
-  użyciu do działalności potwierdzonym ewidencją przebiegu. Pozostałe wydatki
-  na pojazd idą z połową VAT. Informację VAT-26 liczy `termin_vat26`: do 25.
-  dnia miesiąca po pierwszym wydatku, nie później niż przesłanie JPK za ten
-  miesiąc.
+- **Pojazd** (art. 86a): człowiek wpisuje pojazd z zakupu poleceniem
+  `korekty-vat pojazd` (`uslugi.korekty_vat.wejscie_pojazdu`). Udział 100 %
+  wymaga przewozu co najmniej 10 osób łącznie z kierowcą albo wyłącznego użycia
+  do działalności potwierdzonego ewidencją przebiegu; bez tego program odmawia.
+  Pozostałe wydatki na pojazd idą z połową VAT. Tabela `rejestr_vat_pojazd`
+  (migracja 0164) przechowuje udział. Informację VAT-26 liczy `termin_vat26`:
+  do 25. dnia miesiąca po pierwszym wydatku, nie później niż przesłanie JPK za
+  ten miesiąc. Terminy pokazuje `korekty-vat vat26`.
+  `zasilanie_zakup_pojazdu` to ta sama reguła w postaci funkcji bez zapisu
+  pojazdu.
 - **Proporcja** (art. 90 ust. 3 i 4): `proporcja_art90` dzieli obrót z prawem
   do odliczenia przez obrót ogółem i zaokrągla w górę do pełnego procenta.
-- **Korekta środka trwałego** (art. 91 ust. 2, 3 i 7a): `korekty_art91_ust7a`
-  dla wartości powyżej 15 000 zł daje jedną piątą VAT rocznie przez pięć lat,
-  każdą w styczniu roku następnego. Funkcja liczy kwoty, nie wpisuje ich do
-  JPK.
-- **Ulga na złe długi** (art. 89a ust. 1): `okres_ulgi_zle_dlugi` zwraca okres,
-  w którym upłynęło 90 dni od terminu płatności.
+- **Korekta środka trwałego** (art. 91 ust. 2, 3 i 7a): człowiek wpisuje zmianę
+  prawa do odliczenia poleceniem `korekty-vat zmiana-przeznaczenia` (tabela
+  `rejestr_vat_zmiana_przeznaczenia`, migracja 0164). `korekty_zmiany_przeznaczenia`
+  dla wartości początkowej powyżej 15 000 zł (netto plus VAT nieodliczony) daje
+  jedną piątą różnicy VAT rocznie przez pięć lat, każdą w pierwszym okresie roku
+  następnego, w K_44 (zmniejszenie prawa daje kwoty ze znakiem minus). Kwoty
+  wchodzą do JPK przez `jpk.dane.zbierz`.
+- **Ulga na złe długi wierzyciela** (art. 89a ust. 1): `korekty-vat
+  ulga-zle-dlugi` stosuje ulgę do faktury sprzedaży po 90 dniach od terminu
+  płatności, bez zapłaty w dopasowaniach bankowych. Korekta idzie do K_19 i K_20
+  ze znakiem minus w okresie z `okres_ulgi_zle_dlugi`; zapłata późniejsza daje
+  plus w okresie zapłaty (art. 89a ust. 4). Tabela `rejestr_vat_zle_dlugi`
+  (migracja 0165).
+- **Korekta nabywcy** (art. 89b ust. 1 i 4): faktura zakupu bez zapłaty w 90 dni
+  od terminu daje K_46 ze znakiem minus w okresie minięcia 90 dni; zapłata później
+  daje K_47 w okresie zapłaty. Wylicza się sama z dat i dopasowań, bez wpisu
+  człowieka.
