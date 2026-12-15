@@ -34,9 +34,9 @@ KOLUMNY = (
 )
 
 
-def _wiersze(zrodlo: object) -> list[dict[str, str]]:
+def _wiersze(zrodlo: tuple[polecenia.WierszSprawozdania, ...]) -> list[dict[str, str]]:
     return [
-        {"pozycja": w.pozycja, "tytul": w.tytul, "kwota": w.kwota, "kwota_poprzedni": w.kwota_poprzedni}  # type: ignore[attr-defined]
+        {"pozycja": w.pozycja, "tytul": w.tytul, "kwota": w.kwota, "kwota_poprzedni": w.kwota_poprzedni}
         for w in zrodlo
     ]
 
