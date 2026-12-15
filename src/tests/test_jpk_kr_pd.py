@@ -208,6 +208,10 @@ def spolka_jpk(tmp_path: Path):
     conn = db.polacz(wynik.sciezka_bazy)
     kontekst = kontekst_testowy(_KONTEKST_TESTU)
     ksiegi.zasiej_plan_kont(conn, kontekst=kontekst, obowiazuje_od=date(_ROK, 1, 1))
+    okres_id = ksiegi.otworz_okres_obrotowy(
+        conn, kontekst=kontekst, nazwa=str(_ROK),
+        data_od=date(_ROK, 1, 1), data_do=date(_ROK, 12, 31),
+    )
     ksiegi.ustal_polityke_rachunkowosci(
         conn,
         kontekst=kontekst,
@@ -217,14 +221,10 @@ def spolka_jpk(tmp_path: Path):
         zalacznik_sprawozdania="5",
         wariant_rzis="porownawczy",
         odroczony_podatek="pominiety",
-        amortyzacja_bilansowa="rowna_podatkowej",
+        amortyzacja_bilansowa="wlasna",
         prog_istotnosci_rmk=Decimal("500.00"),
         leasing="podatkowy",
         rachunek_przeplywow="pominiety",
-    )
-    okres_id = ksiegi.otworz_okres_obrotowy(
-        conn, kontekst=kontekst, nazwa=str(_ROK),
-        data_od=date(_ROK, 1, 1), data_do=date(_ROK, 12, 31),
     )
     # Znaczniki JPK_KR_PD: seed ich nie ma, a każde konto w ZOiS musi je mieć.
     # Kody to WARTOŚCI TESTÓW z TMapKontaPOZ (sprawdzane przez program przy
