@@ -40,11 +40,11 @@ import pytest
 from lxml import etree
 
 import eliczydlo
-from eliczydlo.bledy import KonfiguracjaError, NieprawidloweDaneError
+from eliczydlo.bledy import KonfiguracjaError, NieprawidloweDaneError, PodatkiError
 from eliczydlo.core import db
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.klienci import polecenia
-from eliczydlo.podatki import skladka_roczna
+from eliczydlo.podatki import skladka_roczna, skladki_spoleczne
 from eliczydlo.podatki import ubezpieczenie as podatki_ubezpieczenie
 from eliczydlo.uslugi import place as uslugi_place
 from eliczydlo.uslugi import podatki as uslugi_podatki
@@ -103,14 +103,14 @@ def conn(tmp_path):
     polaczenie.close()
 
 
-def _stopa(cfg, conn: sqlite3.Connection, kontekst) -> None:
+def _stopa(cfg, conn: sqlite3.Connection, kontekst, stopa_tekst: str = "1,67") -> None:
     uslugi_place.zapisz_stope_wypadkowa(
         cfg,
         conn,
         kontekst=kontekst,
         obowiazuje_od_tekst="2026-01-01",
         obowiazuje_do_tekst=None,
-        stopa_tekst="1,67",
+        stopa_tekst=stopa_tekst,
         podstawa="art. 28 ust. 1 ustawy wypadkowej",
     )
 
@@ -1529,6 +1529,68 @@ def test_jdg_bez_pracownikow_kwiecien_reczny_wpis_dra_wlasciciela_przechodzi(tmp
     assert conn.execute(
         "SELECT COUNT(*) FROM zlozenie WHERE kanal = 'zus_dra' AND okres = '2026-04'"
     ).fetchone()[0] == 1
+
+
+def _pesel_pracownika(nr: int) -> str:
+    """PESEL z poprawną cyfrą kontrolną: osoba urodzona 1990-01-01, numer porządkowy `nr`."""
+    cyfry = [int(c) for c in f"900101{nr:04d}"]
+    wagi = (1, 3, 7, 9, 1, 3, 7, 9, 1, 3)
+    kontrola = (10 - sum(w * c for w, c in zip(wagi, cyfry)) % 10) % 10
+    return "".join(map(str, cyfry)) + str(kontrola)
+
+
+def _pracownicy_bez_listy(cfg, conn, kontekst, ilu: int) -> list[tuple[int, str]]:
+    return [
+        (
+            _umowa(
+                cfg, conn, kontekst, imie=f"Pracownik{nr}", nazwisko="Testowy",
+                pesel=_pesel_pracownika(nr),
+            ),
+            "6000.00",
+        )
+        for nr in range(1, ilu + 1)
+    ]
+
+
+def test_jdg_z_dziewiecioma_pracownikami_wypadkowa_wlasciciela_wg_stopy_z_zawiadomienia(
+    tmp_path, conn, kontekst
+):
+    # Dziewięciu pracowników i właściciel to 10 ubezpieczonych (art. 28 ust. 2 ustawy wypadkowej), więc
+    # stopa 1,20 % z kartoteki. Ręcznie: 5652,00 × 1,20 % = 67,824, czyli 67,82 zł (przy 1,67 % byłoby 94,39 zł).
+    cfg = _cfg(tmp_path, forma="jdg")
+    _wlasciciel_jdg(conn)
+    _stopa(cfg, conn, kontekst, stopa_tekst="1,20")
+    _lista_zatwierdzona(cfg, conn, kontekst, "2026-11", _pracownicy_bez_listy(cfg, conn, kontekst, 9))
+
+    wynik = uslugi_zus.dra_rca_kedu_platnika(cfg, conn, "2026-12", dzis=DZIS)
+
+    assert wynik.liczba_osob == 10
+    xml = etree.fromstring(wynik.xml)
+    assert _pole(xml, "/k:KEDU/k:ZUSDRA/k:III/k:p3") == "1.20"
+    assert _pole(_blok_rca(xml, PESEL_WLASCICIEL), "k:B/k:p10") == "67.82"
+
+
+def test_jdg_z_osmioma_pracownikami_wypadkowa_wlasciciela_zostaje_przy_1_67(tmp_path, conn, kontekst):
+    # Ośmiu pracowników i właściciel to 9 ubezpieczonych: art. 28 ust. 1 daje stawkę zryczałtowaną, więc
+    # stopa z kartoteki nie zmienia składki właściciela. Ręcznie: 5652,00 × 1,67 % = 94,3884, czyli 94,39 zł.
+    cfg = _cfg(tmp_path, forma="jdg")
+    _wlasciciel_jdg(conn)
+    _stopa(cfg, conn, kontekst, stopa_tekst="1,20")
+    _pracownicy_bez_listy(cfg, conn, kontekst, 8)
+
+    wynik = skladki_spoleczne.tryb_skladek_w_miesiacu(conn, "2026-12")
+
+    assert wynik.wypadkowe == Decimal("94.39")
+
+
+def test_jdg_z_dziewiecioma_pracownikami_bez_stopy_w_kartotece_odmawia(tmp_path, conn, kontekst):
+    cfg = _cfg(tmp_path, forma="jdg")
+    _wlasciciel_jdg(conn)
+    _pracownicy_bez_listy(cfg, conn, kontekst, 9)
+
+    with pytest.raises(PodatkiError, match="Program nie zgaduje stopy") as blad:
+        skladki_spoleczne.tryb_skladek_w_miesiacu(conn, "2026-12")
+    assert blad.value.kod == "podatki.zakres_skladek_nieobslugiwany"
 
 
 def test_roczne_rozliczenie_poza_kodem_0510_odmawia(tmp_path, conn):

@@ -94,6 +94,35 @@ ZAKRES_CIT = "cit"
 
 
 @dataclass(frozen=True)
+class Podstawa:
+    """Miejsce w akcie, z którego bierze się wartość reguły.
+
+    `eli` to identyfikator aktu w ELI, `DU/rok/poz` albo `MP/rok/poz`.
+    Zawsze akt bazowy albo akt z wartością (obwieszczenie, rozporządzenie,
+    ustawa budżetowa), nigdy tekst jednolity: `t.j.` zmienia się co rok,
+    a nowelizacja zostaje w `zrodlo` reguły.
+
+    `jednostka` to jedno miejsce w akcie, zapisane tak:
+
+    * `art. 27 ust. 1`, `art. 4 pkt 1 lit. a`, `art. 18c ust. 7`:
+      artykuł z numerem i literą, po nim opcjonalnie `ust.`, `pkt`
+      (numer z literą) albo `lit.` (jedna litera),
+    * `§ 6 ust. 2`, `§ 1`: paragraf rozporządzenia, po nim opcjonalnie `ust.`,
+    * `pkt 2`: punkt obwieszczenia, który ma numerowane punkty,
+    * `poz. 1098`: obwieszczenie bez numerowanych punktów, wskazane przez
+      pozycję w Monitorze Polskim; podstawę prawną takiego obwieszczenia
+      podaje osobna `Podstawa` z artykułem ustawy.
+
+    Części oddziela się pojedynczą spacją, bez „i" i bez zakresów. Kilka
+    miejsc w akcie to kilka `Podstawa`. Format pilnuje
+    `tests/test_podatki_rejestr_regul.py`.
+    """
+
+    eli: str
+    jednostka: str
+
+
+@dataclass(frozen=True)
 class Regula:
     """Jedna kwota albo stawka z przepisu, ważna w konkretnym oknie dat."""
 
@@ -104,6 +133,10 @@ class Regula:
     #: To NIE to samo co „na pewno nigdy się nie skończy".
     obowiazuje_do: date | None
     zrodlo: str
+    #: Akty, z których bierze się wartość. Brak wartości domyślnej: reguła
+    #: bez podstawy nie jest przepisem. Kilka aktów jest dozwolone, np. akt
+    #: bazowy i ustawa budżetowa dla tej samej stawki.
+    podstawy: tuple[Podstawa, ...]
     #: Czy reguła bierze udział w miesięcznym stemplu `wersja_regul`.
     #: Domyślnie TAK dla każdej reguły — patrz komentarz przy
     #: `ZAKRES_MIESIECZNY`/`ZAKRES_ROCZNY` wyżej, gdzie jest uzasadnienie.
@@ -312,6 +345,10 @@ REGULY: tuple[Regula, ...] = (
             "ustawy zasiłkowej (t.j. Dz.U. 2026 poz. 854)."
         ),
         zakres=ZAKRES_ROCZNY,
+        podstawy=(
+            Podstawa("DU/2003/2255", "art. 17c ust. 5"),
+            Podstawa("DU/1999/636", "art. 31 ust. 3a"),
+        ),
     ),
     Regula(
         klucz=PIT_LINIOWY_STAWKA,
@@ -322,6 +359,9 @@ REGULY: tuple[Regula, ...] = (
             "art. 30c ust. 1 ustawy o PIT (tekst jednolity Dz.U. 2026 poz. "
             "592) — stawka 19% niezmieniona od wprowadzenia podatku "
             "liniowego. Sprawdzone 06.12.2026"
+        ),
+        podstawy=(
+            Podstawa("DU/1991/350", "art. 30c ust. 1"),
         ),
     ),
     Regula(
@@ -334,6 +374,9 @@ REGULY: tuple[Regula, ...] = (
             "finansowanych ze środków publicznych (tekst jednolity Dz.U. "
             "2025 poz. 1461) — 4,9% podstawy wymiaru składki przy "
             "podatku liniowym. Sprawdzone 06.12.2026"
+        ),
+        podstawy=(
+            Podstawa("DU/2004/2135", "art. 79a ust. 1"),
         ),
     ),
     # Stawka OGÓLNA, nie liniowa. Nie służy do liczenia składki
@@ -361,6 +404,9 @@ REGULY: tuple[Regula, ...] = (
             "stempla reguł bez zmiany jakiejkolwiek liczby. "
             "Sprawdzone 06.12.2026 (t.j. i pierwotny akt)"
         ),
+        podstawy=(
+            Podstawa("DU/2004/2135", "art. 79 ust. 1"),
+        ),
     ),
     # Rok składkowy, nie kalendarzowy — to jest ta reguła, dla której
     # cały ten rejestr powstał. Poprzedni rok składkowy jest tu ujęty
@@ -384,6 +430,12 @@ REGULY: tuple[Regula, ...] = (
             "składkowego\"). POTWIERDZONE U ŹRÓDŁA 28.08.2026 — wcześniej "
             "reguła była tu oznaczona jako niepotwierdzona"
         ),
+        podstawy=(
+            Podstawa("DU/2024/1915", "art. 4 pkt 1 lit. a"),
+            Podstawa("DU/2024/1915", "art. 4 pkt 2 lit. a"),
+            Podstawa("DU/2004/2135", "art. 79a ust. 1 pkt 1"),
+            Podstawa("DU/2004/2135", "art. 79 ust. 1"),
+        ),
     ),
     Regula(
         klucz=SKLADKA_ZDROWOTNA_MINIMUM,
@@ -395,6 +447,11 @@ REGULY: tuple[Regula, ...] = (
             "oraz kwoty składki na ubezpieczenie zdrowotne w 2026 r.\" — "
             "9% z 4 806,00 zł za miesiące od lutego 2026 do stycznia 2027; "
             "pobrane ze strony zus.pl 25.08.2026"
+        ),
+        podstawy=(
+            Podstawa("DU/2004/2135", "art. 79a ust. 1 pkt 1"),
+            Podstawa("DU/2004/2135", "art. 81 ust. 2d"),
+            Podstawa("DU/2004/2135", "art. 79 ust. 1"),
         ),
     ),
     Regula(
@@ -414,6 +471,11 @@ REGULY: tuple[Regula, ...] = (
             "Kwota wynika z tych dwóch aktów; komunikat ZUS na 2027 r. nie "
             "był ogłoszony 06.12.2026. Sprawdzone 06.12.2026"
         ),
+        podstawy=(
+            Podstawa("DU/2004/2135", "art. 79a ust. 1 pkt 1"),
+            Podstawa("DU/2004/2135", "art. 81 ust. 2d"),
+            Podstawa("DU/2004/2135", "art. 79 ust. 1"),
+        ),
     ),
     # Roczna podstawa minimalna za rok składkowy 2025: 75% minimalnego wynagrodzenia, bo art. 4
     # ustawy z 6.12.2024 (Dz.U. 2024 poz. 1915) obniżył ją na ten jeden rok składkowy (pkt 1 lit. b
@@ -431,6 +493,12 @@ REGULY: tuple[Regula, ...] = (
             "— jednorazowe obniżenie na ten rok składkowy; poradnik ZUS DRA, rozdział o rocznej podstawie: "
             "„mnożąc kwotę 75% minimalnego wynagrodzenia przez liczbę miesięcy”. Sprawdzone 10.12.2026"
         ),
+        podstawy=(
+            Podstawa("DU/2024/1915", "art. 4 pkt 1 lit. a"),
+            Podstawa("DU/2024/1915", "art. 4 pkt 1 lit. b"),
+            Podstawa("DU/2024/1915", "art. 4 pkt 1 lit. c"),
+            Podstawa("DU/2024/1915", "art. 4 pkt 2 lit. a"),
+        ),
     ),
     Regula(
         klucz=PODSTAWA_MINIMALNA_SKLADKI_ZDROWOTNEJ,
@@ -444,6 +512,9 @@ REGULY: tuple[Regula, ...] = (
             "podstawa ustawowa: art. 79a ust. 1 pkt 1 i art. 81 ust. 2d "
             "u.ś.o.z. Pobrane 25.08.2026, podstawa prawna sprawdzona "
             "28.08.2026"
+        ),
+        podstawy=(
+            Podstawa("DU/2025/1242", "§ 1"),
         ),
     ),
     # Okna tego klucza biegną od 1 stycznia do 31 grudnia, bo tak ustala
@@ -464,6 +535,10 @@ REGULY: tuple[Regula, ...] = (
             "w ZUS to 1% tej kwoty (art. 23 ust. 1a ustawy o systemie "
             "ubezpieczeń społecznych). Tekst aktu: Dz.U. 2024 poz. 1362, s. 1 PDF."
         ),
+        podstawy=(
+            Podstawa("DU/2002/1679", "art. 2 ust. 5"),
+            Podstawa("DU/2024/1362", "§ 1"),
+        ),
     ),
     Regula(
         klucz=MINIMALNE_WYNAGRODZENIE,
@@ -477,6 +552,10 @@ REGULY: tuple[Regula, ...] = (
             "odsetek w ZUS to 1% tej kwoty (art. 23 ust. 1a ustawy o "
             "systemie ubezpieczeń społecznych, t.j. Dz.U. 2026 poz. 1474), "
             "czyli 48,06 zł (§ 1 rozporządzenia, Dz.U. 2025 poz. 1242)."
+        ),
+        podstawy=(
+            Podstawa("DU/2002/1679", "art. 2 ust. 5"),
+            Podstawa("DU/2025/1242", "§ 1"),
         ),
     ),
     Regula(
@@ -492,6 +571,10 @@ REGULY: tuple[Regula, ...] = (
             "systemie ubezpieczeń społecznych), czyli 49,50 zł (§ 1 "
             "rozporządzenia, Dz.U. 2026 poz. 1213)."
         ),
+        podstawy=(
+            Podstawa("DU/2002/1679", "art. 2 ust. 5"),
+            Podstawa("DU/2026/1213", "§ 1"),
+        ),
     ),
     Regula(
         klucz=PODSTAWA_MINIMALNA_SKLADKI_ZDROWOTNEJ,
@@ -505,6 +588,9 @@ REGULY: tuple[Regula, ...] = (
             "01.02.2027 (art. 81 ust. 2), a podstawa nie może być niższa od "
             "100% tego wynagrodzenia (art. 79a ust. 1 pkt 1), t.j. Dz.U. "
             "2025 poz. 1461. Sprawdzone 06.12.2026"
+        ),
+        podstawy=(
+            Podstawa("DU/2026/1213", "§ 1"),
         ),
     ),
     Regula(
@@ -520,6 +606,11 @@ REGULY: tuple[Regula, ...] = (
             "co roku osobnym obwieszczeniem, więc na 2027 r. będzie inna. "
             "Sprawdzone 27.08.2026"
         ),
+        podstawy=(
+            Podstawa("DU/1991/350", "art. 30c ust. 2b"),
+            Podstawa("DU/1991/350", "art. 30c ust. 2c"),
+            Podstawa("MP/2025/1274", "poz. 1274"),
+        ),
     ),
     Regula(
         klucz=SKLADKA_ZDROWOTNA_LIMIT_ODLICZENIA_ROCZNY,
@@ -533,6 +624,11 @@ REGULY: tuple[Regula, ...] = (
             "dochodu, w roku 2027 (M.P. 2026 poz. 1163): 15 100 zł. Podstawa "
             "ogłoszenia: art. 30c ust. 2c ustawy o PIT (t.j. Dz.U. 2026 poz. "
             "592). Sprawdzone 06.12.2026"
+        ),
+        podstawy=(
+            Podstawa("DU/1991/350", "art. 30c ust. 2b"),
+            Podstawa("DU/1991/350", "art. 30c ust. 2c"),
+            Podstawa("MP/2026/1163", "poz. 1163"),
         ),
     ),
     # Prognozowane przeciętne wynagrodzenie (art. 19 ust. 10 u.s.u.s.):
@@ -551,6 +647,10 @@ REGULY: tuple[Regula, ...] = (
             "zgodnie z art. 24 ustawy budżetowej na 2025 (Dz.U. 2025 poz. 63, s. 4 PDF: "
             "prognozowane przeciętne miesięczne wynagrodzenie brutto 8 673 zł)."
         ),
+        podstawy=(
+            Podstawa("DU/1998/887", "art. 19 ust. 10"),
+            Podstawa("MP/2024/1051", "poz. 1051"),
+        ),
     ),
     Regula(
         klucz=ZUS_PROGNOZOWANE_WYNAGRODZENIE,
@@ -564,6 +664,10 @@ REGULY: tuple[Regula, ...] = (
             "2026 oraz przyjętej do jej ustalenia kwoty prognozowanego "
             "przeciętnego wynagrodzenia (M.P. 2025 poz. 1206): 9 420 zł. "
             "PDF pobrany z dziennikustaw.gov.pl 06.12.2026"
+        ),
+        podstawy=(
+            Podstawa("DU/1998/887", "art. 19 ust. 10"),
+            Podstawa("MP/2025/1206", "poz. 1206"),
         ),
     ),
     Regula(
@@ -586,6 +690,10 @@ REGULY: tuple[Regula, ...] = (
             "PONOWNEGO ODCZYTU po ogłoszeniu ustawy budżetowej na 2027 r. "
             "(w 2026 r. ogłoszona 20.01, Dz.U. 2026 poz. 62)"
         ),
+        podstawy=(
+            Podstawa("DU/1998/887", "art. 19 ust. 10"),
+            Podstawa("MP/2026/1098", "poz. 1098"),
+        ),
     ),
     # Kwota ograniczenia rocznej podstawy wymiaru (art. 19 ust. 1 i 10
     # u.s.u.s.) — 30-krotność prognozowanego wynagrodzenia, ogłoszona
@@ -601,6 +709,11 @@ REGULY: tuple[Regula, ...] = (
             "emerytalnych i rentowych w 2025 r. wynosi 260 190 zł (30 × "
             "8 673 zł, art. 19 ust. 1 i 10 u.s.u.s.). Tekst obwieszczenia: M.P. 2024 poz. 1051, s. 1 PDF."
         ),
+        podstawy=(
+            Podstawa("DU/1998/887", "art. 19 ust. 1"),
+            Podstawa("DU/1998/887", "art. 19 ust. 10"),
+            Podstawa("MP/2024/1051", "poz. 1051"),
+        ),
     ),
     Regula(
         klucz=ZUS_KWOTA_OGRANICZENIA_ROCZNEJ,
@@ -612,6 +725,11 @@ REGULY: tuple[Regula, ...] = (
             "kwota ograniczenia rocznej podstawy wymiaru składek emerytalnych "
             "i rentowych w 2026 r. wynosi 282 600 zł (30 × 9 420 zł, "
             "art. 19 ust. 1 i 10 u.s.u.s.). Sprawdzone 06.12.2026"
+        ),
+        podstawy=(
+            Podstawa("DU/1998/887", "art. 19 ust. 1"),
+            Podstawa("DU/1998/887", "art. 19 ust. 10"),
+            Podstawa("MP/2025/1206", "poz. 1206"),
         ),
     ),
     Regula(
@@ -626,6 +744,11 @@ REGULY: tuple[Regula, ...] = (
             "art. 19 ust. 1 i 10 u.s.u.s.). Sprawdzone 06.12.2026. DO "
             "PONOWNEGO ODCZYTU po ogłoszeniu ustawy budżetowej na 2027 r. — "
             "razem z prognozą (art. 19 ust. 1 u.s.u.s.)"
+        ),
+        podstawy=(
+            Podstawa("DU/1998/887", "art. 19 ust. 1"),
+            Podstawa("DU/1998/887", "art. 19 ust. 10"),
+            Podstawa("MP/2026/1098", "poz. 1098"),
         ),
     ),
     # Stawki składek społecznych (art. 22 ust. 1 u.s.u.s.). Stawki nie zmieniały
@@ -642,6 +765,9 @@ REGULY: tuple[Regula, ...] = (
             "(t.j. Dz.U. 2026 poz. 1474): 19,52% podstawy wymiaru na "
             "ubezpieczenie emerytalne. Sprawdzone 06.12.2026 (t.j., strona 44)"
         ),
+        podstawy=(
+            Podstawa("DU/1998/887", "art. 22 ust. 1 pkt 1"),
+        ),
     ),
     Regula(
         klucz=ZUS_STAWKA_RENTOWA,
@@ -652,6 +778,9 @@ REGULY: tuple[Regula, ...] = (
             "art. 22 ust. 1 pkt 2 ustawy o systemie ubezpieczeń społecznych "
             "(t.j. Dz.U. 2026 poz. 1474): 8,00% podstawy wymiaru na "
             "ubezpieczenia rentowe. Sprawdzone 06.12.2026"
+        ),
+        podstawy=(
+            Podstawa("DU/1998/887", "art. 22 ust. 1 pkt 2"),
         ),
     ),
     Regula(
@@ -665,12 +794,16 @@ REGULY: tuple[Regula, ...] = (
             "ubezpieczenie chorobowe (dobrowolne dla przedsiębiorcy, "
             "art. 11 ust. 2). Sprawdzone 06.12.2026"
         ),
+        podstawy=(
+            Podstawa("DU/1998/887", "art. 22 ust. 1 pkt 3"),
+        ),
     ),
-    # Stawka wypadkowa płatnika nie zatrudniającego pracowników:
-    # 50% najwyższej stopy dla grup działalności (art. 28 ust. 1 ustawy
-    # wypadkowej). Najwyższa stopa grupy w obecnym t.j. rozporządzenia
-    # wynosi 3,33%, a ZUS w swoim poradniku (stan prawny 1.01.2026)
-    # ogłasza zryczałtowaną stawkę 1,67% obowiązującą od 1.04.2018 —
+    # Stawka wypadkowa płatnika z do 9 ubezpieczonymi: 50% najwyższej stopy dla
+    # grup działalności (art. 28 ust. 1 ustawy wypadkowej). Od 10 ubezpieczonych
+    # stopę ustala ZUS (art. 28 ust. 2), więc tę wartość bierze się tylko przy
+    # dziewięciu albo mniej. Najwyższa stopa grupy w obecnym t.j. rozporządzenia
+    # wynosi 3,33%, a ZUS w swoim poradniku (stan prawny 1.01.2026) ogłasza zryczałtowaną
+    # stawkę 1,67% obowiązującą od 1.04.2018 —
     # tę ogłoszoną wartość koduje program, a rozjazd 1,665 vs 1,67
     # odnotowano w WYNIK do potwierdzenia.
     Regula(
@@ -690,6 +823,10 @@ REGULY: tuple[Regula, ...] = (
             "„stopa zryczałtowana ... od 1 kwietnia 2018 r. wynosi 1,67%”. "
             "Sprawdzone 06.12.2026 (t.j. obu aktów i poradnik pobrane)"
         ),
+        podstawy=(
+            Podstawa("DU/2002/1673", "art. 28 ust. 1"),
+            Podstawa("DU/2002/1692", "§ 6 ust. 2"),
+        ),
     ),
     # Dolna granica podstawy preferencyjnej (art. 18a ust. 1 u.s.u.s.).
     Regula(
@@ -704,6 +841,9 @@ REGULY: tuple[Regula, ...] = (
             "wynagrodzenia; okres pierwszych 24 miesięcy kalendarzowych "
             "(ust. 1) i warunki wyłączenia (ust. 2) pilnuje zapis ulgi "
             "w kartotece. Sprawdzone 06.12.2026 (t.j., strony 23-24)"
+        ),
+        podstawy=(
+            Podstawa("DU/1998/887", "art. 18a ust. 1"),
         ),
     ),
     # Podział składek społecznych między ubezpieczonego i płatnika
@@ -725,6 +865,10 @@ REGULY: tuple[Regula, ...] = (
             "stawki 19,52% (art. 22 ust. 1 pkt 1), czyli 9,76%. "
             "Sprawdzone 09.12.2026 (PDF t.j.)"
         ),
+        podstawy=(
+            Podstawa("DU/1998/887", "art. 16 ust. 1"),
+            Podstawa("DU/1998/887", "art. 22 ust. 1 pkt 1"),
+        ),
     ),
     Regula(
         klucz=ZUS_UDZIAL_EMERYTALNY_PLATNIKA,
@@ -735,6 +879,10 @@ REGULY: tuple[Regula, ...] = (
             "art. 16 ust. 1 pkt 12 ustawy o systemie ubezpieczeń społecznych "
             "(t.j. Dz.U. 2026 poz. 1474, strona 17): druga równa część "
             "stawki 19,52% — 9,76% po stronie płatnika. Sprawdzone 09.12.2026"
+        ),
+        podstawy=(
+            Podstawa("DU/1998/887", "art. 16 ust. 1"),
+            Podstawa("DU/1998/887", "art. 22 ust. 1 pkt 1"),
         ),
     ),
     Regula(
@@ -747,6 +895,9 @@ REGULY: tuple[Regula, ...] = (
             "(t.j. Dz.U. 2026 poz. 1474, strona 18): rentowe w wysokości "
             "1,5% podstawy wymiaru finansuje ubezpieczony. Sprawdzone 09.12.2026"
         ),
+        podstawy=(
+            Podstawa("DU/1998/887", "art. 16 ust. 1b"),
+        ),
     ),
     Regula(
         klucz=ZUS_UDZIAL_RENTOWY_PLATNIKA,
@@ -757,6 +908,9 @@ REGULY: tuple[Regula, ...] = (
             "art. 16 ust. 1b ustawy o systemie ubezpieczeń społecznych "
             "(t.j. Dz.U. 2026 poz. 1474, strona 18): rentowe w wysokości "
             "6,5% podstawy wymiaru finansuje płatnik. Sprawdzone 09.12.2026"
+        ),
+        podstawy=(
+            Podstawa("DU/1998/887", "art. 16 ust. 1b"),
         ),
     ),
     # Składki na Fundusz Pracy i Fundusz Solidarnościowy — DWA klucze, z
@@ -797,6 +951,10 @@ REGULY: tuple[Regula, ...] = (
             "ustawy o promocji zatrudnienia i instytucjach rynku pracy). "
             "Tekst aktu: Dz.U. 2025 poz. 63, s. 4 PDF."
         ),
+        podstawy=(
+            Podstawa("DU/2025/63", "art. 25"),
+            Podstawa("DU/2025/620", "art. 260"),
+        ),
     ),
     Regula(
         klucz=FP_STAWKA,
@@ -811,6 +969,10 @@ REGULY: tuple[Regula, ...] = (
             "poz. 1575), a wysokość stawki na dany rok — ustawa budżetowa "
             "(art. 260). Sprawdzone 06.12.2026"
         ),
+        podstawy=(
+            Podstawa("DU/2026/62", "art. 25"),
+            Podstawa("DU/2025/620", "art. 260"),
+        ),
     ),
     Regula(
         klucz=FS_STAWKA,
@@ -822,6 +984,10 @@ REGULY: tuple[Regula, ...] = (
             "składka na Fundusz Solidarnościowy 1,45% podstawy wymiaru "
             "(art. 4 ust. 2 ustawy o Funduszu Solidarnościowym). "
             "Tekst aktu: Dz.U. 2025 poz. 63, s. 4 PDF."
+        ),
+        podstawy=(
+            Podstawa("DU/2025/63", "art. 26"),
+            Podstawa("DU/2018/2192", "art. 4 ust. 2"),
         ),
     ),
     Regula(
@@ -837,6 +1003,10 @@ REGULY: tuple[Regula, ...] = (
             "liczy się łącznie sumą stóp i wykazuje w deklaracji w łącznej "
             "kwocie), a wysokość stawki na dany rok — ustawa budżetowa "
             "(art. 4 ust. 2). Sprawdzone 06.12.2026"
+        ),
+        podstawy=(
+            Podstawa("DU/2026/62", "art. 26"),
+            Podstawa("DU/2018/2192", "art. 4 ust. 2"),
         ),
     ),
     # FGŚP — stawka z USTAWY BUDŻETOWEJ (art. 29 ust. 2 ustawy o ochronie
@@ -855,6 +1025,10 @@ REGULY: tuple[Regula, ...] = (
             "0,10% podstawy wymiaru składek emerytalnych i rentowych "
             "(art. 29 ust. 2 ustawy o ochronie roszczeń pracowniczych). "
             "Tekst aktu: Dz.U. 2025 poz. 63, s. 4 PDF."
+        ),
+        podstawy=(
+            Podstawa("DU/2025/63", "art. 27"),
+            Podstawa("DU/2006/1121", "art. 29 ust. 2"),
         ),
     ),
     Regula(
@@ -883,6 +1057,10 @@ REGULY: tuple[Regula, ...] = (
             "Sprawdzone 09.12.2026 (PDF obu aktów, status ELI: 433 "
             "wygasła 18.02.2026, nowszy t.j. poz. 186)"
         ),
+        podstawy=(
+            Podstawa("DU/2026/62", "art. 27"),
+            Podstawa("DU/2006/1121", "art. 29 ust. 2"),
+        ),
     ),
     # Roczny limit dochodu dla Małego ZUS Plus (art. 18c ust. 1 u.s.u.s.),
     # z proporcjonalnym skróceniem do dni prowadzenia działalności
@@ -899,6 +1077,10 @@ REGULY: tuple[Regula, ...] = (
             "(t.j. Dz.U. 2026 poz. 1474, strony 23-24): roczny dochód nie "
             "wyższy niż 120 000 zł; limit proporcjonalny do dni — ust. 7"
         ),
+        podstawy=(
+            Podstawa("DU/1998/887", "art. 18c ust. 1"),
+            Podstawa("DU/1998/887", "art. 18c ust. 7"),
+        ),
     ),
     Regula(
         klucz=RYCZALT_ZDROWOTNA_PROG_NISKI,
@@ -914,6 +1096,10 @@ REGULY: tuple[Regula, ...] = (
             "986, 1007, 1540) nie zmieniają art. 81 ust. 2e-2f"
         ),
         zakres=ZAKRES_ROCZNY,
+        podstawy=(
+            Podstawa("DU/2004/2135", "art. 81 ust. 2e pkt 1"),
+            Podstawa("DU/2004/2135", "art. 81 ust. 2f pkt 1"),
+        ),
     ),
     Regula(
         klucz=RYCZALT_ZDROWOTNA_PROG_WYSOKI,
@@ -927,6 +1113,12 @@ REGULY: tuple[Regula, ...] = (
             "co próg niski, bez zmian w aktach z 2026 r."
         ),
         zakres=ZAKRES_ROCZNY,
+        podstawy=(
+            Podstawa("DU/2004/2135", "art. 81 ust. 2e pkt 2"),
+            Podstawa("DU/2004/2135", "art. 81 ust. 2e pkt 3"),
+            Podstawa("DU/2004/2135", "art. 81 ust. 2f pkt 2"),
+            Podstawa("DU/2004/2135", "art. 81 ust. 2f pkt 3"),
+        ),
     ),
     Regula(
         klucz=RYCZALT_ZDROWOTNA_PROCENT_NISKI,
@@ -939,6 +1131,10 @@ REGULY: tuple[Regula, ...] = (
             "miesięcznego wynagrodzenia w IV kwartale roku poprzedniego"
         ),
         zakres=ZAKRES_ROCZNY,
+        podstawy=(
+            Podstawa("DU/2004/2135", "art. 81 ust. 2e pkt 1"),
+            Podstawa("DU/2004/2135", "art. 81 ust. 2f pkt 1"),
+        ),
     ),
     Regula(
         klucz=RYCZALT_ZDROWOTNA_PROCENT_SREDNI,
@@ -952,6 +1148,10 @@ REGULY: tuple[Regula, ...] = (
             "poprzedniego (100 %)"
         ),
         zakres=ZAKRES_ROCZNY,
+        podstawy=(
+            Podstawa("DU/2004/2135", "art. 81 ust. 2e pkt 2"),
+            Podstawa("DU/2004/2135", "art. 81 ust. 2f pkt 2"),
+        ),
     ),
     Regula(
         klucz=RYCZALT_ZDROWOTNA_PROCENT_WYSOKI,
@@ -964,6 +1164,10 @@ REGULY: tuple[Regula, ...] = (
             "miesięcznego wynagrodzenia w IV kwartale roku poprzedniego"
         ),
         zakres=ZAKRES_ROCZNY,
+        podstawy=(
+            Podstawa("DU/2004/2135", "art. 81 ust. 2e pkt 3"),
+            Podstawa("DU/2004/2135", "art. 81 ust. 2f pkt 3"),
+        ),
     ),
     # Nie kwota, tylko LICZBA MIESIĘCY — ale to jest przepis dokładnie w
     # tym samym sensie co stawka: ma źródło, ma datę początku i może
@@ -982,6 +1186,9 @@ REGULY: tuple[Regula, ...] = (
             "ubezpieczeń społecznych trwa 6 miesięcy od dnia podjęcia "
             "działalności. Sprawdzone 06.12.2026 (Dz.U. 2018 poz. 646, "
             "art. 18 ust. 1)"
+        ),
+        podstawy=(
+            Podstawa("DU/2018/646", "art. 18 ust. 1"),
         ),
     ),
     # Skala podatkowa — cztery liczby jednego przepisu. Obowiązują
@@ -1002,6 +1209,9 @@ REGULY: tuple[Regula, ...] = (
             "stosowana od 1.01.2022 mocą przepisów przejściowych. "
             "Sprawdzone 06.12.2026"
         ),
+        podstawy=(
+            Podstawa("DU/1991/350", "art. 27 ust. 1"),
+        ),
     ),
     Regula(
         klucz=PIT_SKALA_STAWKA_II,
@@ -1017,6 +1227,9 @@ REGULY: tuple[Regula, ...] = (
             "weszłaby do stempla reguł bez zmiany jakiejkolwiek liczby. "
             "Sprawdzone 06.12.2026"
         ),
+        podstawy=(
+            Podstawa("DU/1991/350", "art. 27 ust. 1"),
+        ),
     ),
     Regula(
         klucz=PIT_SKALA_PROG,
@@ -1028,6 +1241,9 @@ REGULY: tuple[Regula, ...] = (
             "podstawy opodatkowania narastająco, powyżej którego nadwyżka "
             "jest opodatkowana drugą stawką. 120 000 zł od 1.01.2022, "
             "niezmieniony do dziś. Sprawdzone 06.12.2026"
+        ),
+        podstawy=(
+            Podstawa("DU/1991/350", "art. 27 ust. 1"),
         ),
     ),
     Regula(
@@ -1048,6 +1264,9 @@ REGULY: tuple[Regula, ...] = (
             "dotyczy wyłącznie poboru przez zakład pracy, art. 32 ust. 3). "
             "Sprawdzone 06.12.2026"
         ),
+        podstawy=(
+            Podstawa("DU/1991/350", "art. 27 ust. 1"),
+        ),
     ),
     # Koszty uzyskania przychodu na liście płac. Kwoty miesięczne z
     # art. 22 ust. 2 ustawy o PIT (250/300 zł, od 1.01.2022 — Polski Ład,
@@ -1067,6 +1286,9 @@ REGULY: tuple[Regula, ...] = (
             "ust. 9 pkt 5 — jest koszt wynagrodzenia członka zarządu "
             "(art. 13 pkt 7). Sprawdzone 09.12.2026"
         ),
+        podstawy=(
+            Podstawa("DU/1991/350", "art. 22 ust. 2 pkt 1"),
+        ),
     ),
     Regula(
         klucz=KUP_PODWYZSZONE,
@@ -1080,6 +1302,9 @@ REGULY: tuple[Regula, ...] = (
             "(limit roczny 3600 zł). Spełnienie warunku deklaruje osoba "
             "w kartotece, program tego nie sprawdza. Sprawdzone 09.12.2026"
         ),
+        podstawy=(
+            Podstawa("DU/1991/350", "art. 22 ust. 2 pkt 3"),
+        ),
     ),
     Regula(
         klucz=KUP_PROCENT_ZLECENIA,
@@ -1091,6 +1316,9 @@ REGULY: tuple[Regula, ...] = (
             "20% przychodu z umów zlecenia (art. 13 pkt 8), liczone od "
             "przychodu pomniejszonego o potrącone w danym miesiącu składki "
             "emerytalne, rentowe i chorobowe. Sprawdzone 09.12.2026"
+        ),
+        podstawy=(
+            Podstawa("DU/1991/350", "art. 22 ust. 9 pkt 4"),
         ),
     ),
     # Danina solidarnościowa — rozdział 6a ustawy o PIT (art. 30h),
@@ -1118,6 +1346,9 @@ REGULY: tuple[Regula, ...] = (
         #: rozliczenie roczne z podstawy rocznej, żaden miesięczny
         # moduł jej nie liczy — patrz komentarz przy ZAKRES_ROCZNY wyżej.
         zakres=ZAKRES_ROCZNY,
+        podstawy=(
+            Podstawa("DU/1991/350", "art. 30h ust. 2"),
+        ),
     ),
     Regula(
         klucz=PIT_DANINA_SOLIDARNOSCIOWA_STAWKA,
@@ -1132,6 +1363,9 @@ REGULY: tuple[Regula, ...] = (
             "Sprawdzone 06.12.2026 (t.j. 592) i 07.12.2026 (poz. 1585)"
         ),
         zakres=ZAKRES_ROCZNY,
+        podstawy=(
+            Podstawa("DU/1991/350", "art. 30h ust. 1"),
+        ),
     ),
     Regula(
         klucz=PIT_STRATA_UDZIAL_ROCZNY,
@@ -1149,6 +1383,10 @@ REGULY: tuple[Regula, ...] = (
             "nowela Dz.U. 2026 poz. 1585 tego ustępu nie zmienia (przywołuje go w art. 30h). Sprawdzone 07.12.2026"
         ),
         zakres=ZAKRES_ROCZNY,
+        podstawy=(
+            Podstawa("DU/1991/350", "art. 9 ust. 3 pkt 1"),
+            Podstawa("DU/1991/350", "art. 9 ust. 3 pkt 2"),
+        ),
     ),
     Regula(
         klucz=PIT_STRATA_LIMIT_JEDNORAZOWY,
@@ -1162,6 +1400,9 @@ REGULY: tuple[Regula, ...] = (
             "Sprawdzone 07.12.2026"
         ),
         zakres=ZAKRES_ROCZNY,
+        podstawy=(
+            Podstawa("DU/1991/350", "art. 9 ust. 3 pkt 2"),
+        ),
     ),
     Regula(
         klucz=PIT_STRATA_LATA,
@@ -1175,6 +1416,10 @@ REGULY: tuple[Regula, ...] = (
             "PIT_STRATA_UDZIAL_ROCZNY. Sprawdzone 07.12.2026"
         ),
         zakres=ZAKRES_ROCZNY,
+        podstawy=(
+            Podstawa("DU/1991/350", "art. 9 ust. 3 pkt 1"),
+            Podstawa("DU/1991/350", "art. 9 ust. 3 pkt 2"),
+        ),
     ),
     Regula(
         klucz=CIT_STAWKA_PODSTAWOWA,
@@ -1189,6 +1434,9 @@ REGULY: tuple[Regula, ...] = (
             "„1) 19 % podstawy opodatkowania"
         ),
         zakres=ZAKRES_CIT,
+        podstawy=(
+            Podstawa("DU/1992/86", "art. 19 ust. 1 pkt 1"),
+        ),
     ),
     Regula(
         klucz=CIT_STAWKA_OBNIZONA,
@@ -1209,6 +1457,9 @@ REGULY: tuple[Regula, ...] = (
             "innych niż z zysków kapitałowych"
         ),
         zakres=ZAKRES_CIT,
+        podstawy=(
+            Podstawa("DU/1992/86", "art. 19 ust. 1 pkt 2"),
+        ),
     ),
     Regula(
         klucz=LIMIT_ZWOLNIENIA_VAT_ART113,
@@ -1226,6 +1477,9 @@ REGULY: tuple[Regula, ...] = (
             "Sprawdzone 06.12.2026"
         ),
         zakres=ZAKRES_INFORMACYJNY,
+        podstawy=(
+            Podstawa("DU/2004/535", "art. 113 ust. 1"),
+        ),
     ),
     Regula(
         klucz=LIMIT_ZWOLNIENIA_VAT_ART113,
@@ -1244,6 +1498,10 @@ REGULY: tuple[Regula, ...] = (
             "Sprawdzone 06.12.2026"
         ),
         zakres=ZAKRES_INFORMACYJNY,
+        podstawy=(
+            Podstawa("DU/2004/535", "art. 113 ust. 1"),
+            Podstawa("DU/2004/535", "art. 113 ust. 1a"),
+        ),
     ),
     # Punkt 1 przed 1.01.2027: wolne zawody (brzmienie z Dz.U. 2025 poz. 843).
     # Koniec okna to granica zmiany z Dz.U. 2026 poz. 1585, nie koniec
@@ -1262,6 +1520,9 @@ REGULY: tuple[Regula, ...] = (
             "stanu prawnego, nie pierwsza data obowiązywania stawki."
         ),
         zakres=ZAKRES_INFORMACYJNY,
+        podstawy=(
+            Podstawa("DU/1998/930", "art. 12 ust. 1 pkt 1"),
+        ),
     ),
     # Punkt 1 od 1.01.2027: art. 3 pkt 3 lit. a ustawy (Dz.U. 2026 poz. 1585)
     # zmienia lit. a na wolne zawody. Lit. b (17% z najmu, dzierżawy
@@ -1280,6 +1541,9 @@ REGULY: tuple[Regula, ...] = (
             "stosuje się do przychodów uzyskanych od 1.01.2027 (art. 4 ust. 1)."
         ),
         zakres=ZAKRES_INFORMACYJNY,
+        podstawy=(
+            Podstawa("DU/1998/930", "art. 12 ust. 1 pkt 1 lit. a"),
+        ),
     ),
     Regula(
         klucz=RYCZALT_STAWKA_PKT_2,
@@ -1293,6 +1557,9 @@ REGULY: tuple[Regula, ...] = (
             "Początek 2022-01-01 to początek kodowanego stanu prawnego."
         ),
         zakres=ZAKRES_INFORMACYJNY,
+        podstawy=(
+            Podstawa("DU/1998/930", "art. 12 ust. 1 pkt 2"),
+        ),
     ),
     Regula(
         klucz=RYCZALT_STAWKA_PKT_2A,
@@ -1307,6 +1574,9 @@ REGULY: tuple[Regula, ...] = (
             "to początek kodowanego stanu prawnego."
         ),
         zakres=ZAKRES_INFORMACYJNY,
+        podstawy=(
+            Podstawa("DU/1998/930", "art. 12 ust. 1 pkt 2a"),
+        ),
     ),
     Regula(
         klucz=RYCZALT_STAWKA_PKT_2B,
@@ -1320,6 +1590,9 @@ REGULY: tuple[Regula, ...] = (
             "komputerowym. Początek 2022-01-01 to początek kodowanego stanu prawnego."
         ),
         zakres=ZAKRES_INFORMACYJNY,
+        podstawy=(
+            Podstawa("DU/1998/930", "art. 12 ust. 1 pkt 2b"),
+        ),
     ),
     Regula(
         klucz=RYCZALT_STAWKA_PKT_3,
@@ -1333,6 +1606,9 @@ REGULY: tuple[Regula, ...] = (
             "własny rachunek. Początek 2022-01-01 to początek kodowanego stanu prawnego."
         ),
         zakres=ZAKRES_INFORMACYJNY,
+        podstawy=(
+            Podstawa("DU/1998/930", "art. 12 ust. 1 pkt 3"),
+        ),
     ),
     Regula(
         klucz=RYCZALT_STAWKA_PKT_5,
@@ -1346,6 +1622,9 @@ REGULY: tuple[Regula, ...] = (
             "Początek 2022-01-01 to początek kodowanego stanu prawnego."
         ),
         zakres=ZAKRES_INFORMACYJNY,
+        podstawy=(
+            Podstawa("DU/1998/930", "art. 12 ust. 1 pkt 5"),
+        ),
     ),
     Regula(
         klucz=RYCZALT_STAWKA_PKT_6,
@@ -1360,6 +1639,9 @@ REGULY: tuple[Regula, ...] = (
             "Początek 2022-01-01 to początek kodowanego stanu prawnego."
         ),
         zakres=ZAKRES_INFORMACYJNY,
+        podstawy=(
+            Podstawa("DU/1998/930", "art. 12 ust. 1 pkt 6"),
+        ),
     ),
     Regula(
         klucz=RYCZALT_STAWKA_PKT_7,
@@ -1373,6 +1655,9 @@ REGULY: tuple[Regula, ...] = (
             "Początek 2022-01-01 to początek kodowanego stanu prawnego."
         ),
         zakres=ZAKRES_INFORMACYJNY,
+        podstawy=(
+            Podstawa("DU/1998/930", "art. 12 ust. 1 pkt 7"),
+        ),
     ),
     Regula(
         klucz=ODSETEKI_HANDLOWE_STOPA,
@@ -1392,6 +1677,10 @@ REGULY: tuple[Regula, ...] = (
             "27.12.2023 r.; okno obowiązywania 1.01.2024–30.06.2024; sprawdzone w ELI 07.12.2026"
         ),
         zakres=ZAKRES_WEZWANIA,
+        podstawy=(
+            Podstawa("DU/2013/403", "art. 11c"),
+            Podstawa("MP/2023/1465", "pkt 2"),
+        ),
     ),
     Regula(
         klucz=ODSETEKI_HANDLOWE_STOPA,
@@ -1411,6 +1700,10 @@ REGULY: tuple[Regula, ...] = (
             "28.06.2024 r.; okno obowiązywania 1.07.2024–31.12.2024; sprawdzone w ELI 07.12.2026"
         ),
         zakres=ZAKRES_WEZWANIA,
+        podstawy=(
+            Podstawa("DU/2013/403", "art. 11c"),
+            Podstawa("MP/2024/546", "pkt 2"),
+        ),
     ),
     Regula(
         klucz=ODSETEKI_HANDLOWE_STOPA,
@@ -1430,6 +1723,10 @@ REGULY: tuple[Regula, ...] = (
             "27.12.2024 r.; okno obowiązywania 1.01.2025–30.06.2025"
         ),
         zakres=ZAKRES_WEZWANIA,
+        podstawy=(
+            Podstawa("DU/2013/403", "art. 11c"),
+            Podstawa("MP/2024/1106", "pkt 2"),
+        ),
     ),
     Regula(
         klucz=ODSETEKI_HANDLOWE_STOPA,
@@ -1446,6 +1743,10 @@ REGULY: tuple[Regula, ...] = (
             "(api.sejm.gov.pl/eli/acts/MP/2025/602)"
         ),
         zakres=ZAKRES_WEZWANIA,
+        podstawy=(
+            Podstawa("DU/2013/403", "art. 11c"),
+            Podstawa("MP/2025/602", "pkt 2"),
+        ),
     ),
     Regula(
         klucz=ODSETEKI_HANDLOWE_STOPA,
@@ -1462,6 +1763,10 @@ REGULY: tuple[Regula, ...] = (
             "(api.sejm.gov.pl/eli/acts/MP/2025/1257)"
         ),
         zakres=ZAKRES_WEZWANIA,
+        podstawy=(
+            Podstawa("DU/2013/403", "art. 11c"),
+            Podstawa("MP/2025/1257", "pkt 2"),
+        ),
     ),
     Regula(
         klucz=ODSETEKI_HANDLOWE_STOPA,
@@ -1480,6 +1785,10 @@ REGULY: tuple[Regula, ...] = (
             "(api.sejm.gov.pl/eli/acts/MP/2026/642)"
         ),
         zakres=ZAKRES_WEZWANIA,
+        podstawy=(
+            Podstawa("DU/2013/403", "art. 11c"),
+            Podstawa("MP/2026/642", "pkt 2"),
+        ),
     ),
 )
 
@@ -1512,13 +1821,6 @@ GDZIE_SZUKAC: dict[str, str] = {
         "rozporządzenie Rady Ministrów o minimalnym wynagrodzeniu (Dziennik "
         "Ustaw); art. 79a ust. 1 pkt 1 i art. 81 ust. 2 ustawy o "
         "świadczeniach opieki zdrowotnej"
-    ),
-    MINIMALNE_WYNAGRODZENIE: (
-        "minimalne wynagrodzenie za pracę na dany rok KALENDARZOWY: "
-        "rozporządzenie Rady Ministrów o minimalnym wynagrodzeniu "
-        "(Dziennik Ustaw); art. 2 ust. 4 ustawy o minimalnym wynagrodzeniu "
-        "za pracę. W programie służy tylko progowi odsetek za zwłokę "
-        "w ZUS: art. 23 ust. 1a ustawy o systemie ubezpieczeń społecznych"
     ),
     SKLADKA_ZDROWOTNA_LIMIT_ODLICZENIA_ROCZNY: (
         "obwieszczenie Ministra Finansów o kwocie składki zdrowotnej "

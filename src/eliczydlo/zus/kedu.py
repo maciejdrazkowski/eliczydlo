@@ -1,4 +1,4 @@
-"""Plik KEDU 5.7 z jedną deklaracją ZUS DRA miesięczną.
+"""Pliki KEDU 5.7: jedna deklaracja ZUS DRA miesięczna oraz zgłoszenia ZUS ZUA i ZZA (`buduj_zgloszenie_xml`).
 
 Zakres: płatnik to ubezpieczony opłacający składki wyłącznie za siebie,
 kod tytułu ubezpieczenia 05 10/05 12 (składki standardowe: przy zbiegu
@@ -47,7 +47,7 @@ from __future__ import annotations
 from eliczydlo.bledy import NieprawidloweDaneError
 import re
 from dataclasses import dataclass
-from datetime import date
+from datetime import date, timedelta
 from decimal import Decimal
 from pathlib import Path
 
@@ -535,5 +535,132 @@ def buduj_xml(dane: DaneDRA, *, katalog_xsd: Path) -> bytes:
         raise NieprawidloweDaneError(
             f"KEDU z DRA za {dane.okres} nie przechodzi schematu {PLIK_XSD} — "
             "plik nie powstał:\n  " + "\n  ".join(wynik.bledy[:10]), kod="zus.dra_niezgodna_z_schematem"
+        )
+    return tresc
+
+
+#: Zgłoszenia, które buduje `buduj_zgloszenie_xml` (DU/2026/518 § 1 ust. 1 pkt 1 i 3): ZUS ZUA
+#: (do ubezpieczeń społecznych i zdrowotnego) i ZUS ZZA (do ubezpieczenia zdrowotnego). Obie
+#: mają ten sam układ bloków I, II, III i V w schemacie, więc jeden generator.
+RODZAJE_ZGLOSZEN = ("ZUA", "ZZA")
+#: Wzory bez generatora i powód odmowy. Wzór ZWUA wymaga kodu przyczyny wyrejestrowania,
+#: którego wykaz nie jest w repozytorium; ZPA ma w bloku III pole o nieustalonym znaczeniu;
+#: RUD nie ma typu w `kedu_5_7.xsd`, więc plik nie przeszedłby walidacji.
+_BRAK_WZORU = {
+    "ZWUA": "Zgłoszenie wyrejestrowania (ZWUA) wymaga kodu przyczyny z wykazu, którego program nie ma.",
+    "ZPA": "Zgłoszenie płatnika (ZPA) ma pole III p9 o nieustalonym znaczeniu, więc program go nie wypełnia.",
+    "RUD": "Zgłoszenie umowy o dzieło (RUD) nie ma typu w schemacie KEDU 5.7, więc program go nie buduje.",
+}
+#: Termin zgłoszenia do ubezpieczeń: 7 dni od daty powstania obowiązku (art. 36 ust. 4 ustawy o
+#: systemie ubezpieczeń społecznych). Termin ustawowy nie podlega przesunięciu na dzień roboczy,
+#: więc idzie przez `terminy_jednorazowe_nieprzesuwane`, a nie przez zasadę art. 12 Ordynacji.
+DNI_NA_ZGLOSZENIE = 7
+
+
+@dataclass(frozen=True)
+class OsobaZgloszenia:
+    """Osoba, której dotyczy zgłoszenie: blok III (`t_DAU`) w ZUA i ZZA."""
+
+    pesel: str
+    nazwisko: str
+    imie: str
+    data_urodzenia: date
+
+
+def termin_zgloszenia(data_powstania: date, opis: str) -> tuple[date, str]:
+    """Termin zgłoszenia ubezpieczeniowego (ZUA, ZZA, ZWUA): 7 dni od daty zdarzenia.
+
+    Zwraca parę `(data, opis)` wprost dla `terminarz.najblizsze(terminy_jednorazowe_nieprzesuwane=...)`.
+    Opis podaje wołający, bo tu wiadomo tylko, jaki to termin, a nie kogo dotyczy w skrzynce.
+    """
+    return data_powstania + timedelta(days=DNI_NA_ZGLOSZENIE), opis
+
+
+def _sprawdz_zgloszenie(osoba: OsobaZgloszenia, nip_platnika: str, kod_tytulu: str) -> None:
+    """Format i zgodność PESEL-u z datą urodzenia zgłaszanej osoby. Komunikaty bez wartości:
+    to dane osobowe, a komunikat trafia na ekran."""
+    pesel = osoba.pesel
+    if len(pesel) != 11 or not (pesel.isascii() and pesel.isdigit()):
+        raise NieprawidloweDaneError("PESEL zgłaszanej osoby nie ma 11 cyfr.", kod="zus.zgloszenie_dane")
+    if not pesel_ma_poprawna_cyfre_kontrolna(pesel):
+        raise NieprawidloweDaneError("PESEL zgłaszanej osoby ma błędną cyfrę kontrolną.", kod="zus.zgloszenie_dane")
+    miesiac_pola = int(pesel[2:4])
+    stulecie = _PESEL_STULECIA.get(miesiac_pola // 20)
+    data = osoba.data_urodzenia
+    if stulecie is None or (
+        stulecie + int(pesel[0:2]), miesiac_pola % 20, int(pesel[4:6])
+    ) != (data.year, data.month, data.day):
+        raise NieprawidloweDaneError(
+            "Data urodzenia zgłaszanej osoby nie zgadza się z datą zakodowaną w PESEL-u.", kod="zus.zgloszenie_dane"
+        )
+    if len(nip_platnika) != 10 or not (nip_platnika.isascii() and nip_platnika.isdigit()):
+        raise NieprawidloweDaneError("NIP płatnika nie ma 10 cyfr.", kod="zus.zgloszenie_dane")
+    if not re.fullmatch(r"\d{6}", kod_tytulu):
+        raise NieprawidloweDaneError(
+            f"Kod tytułu ubezpieczenia {kod_tytulu!r} nie ma 6 cyfr.", kod="zus.zgloszenie_dane"
+        )
+
+
+def buduj_zgloszenie_xml(
+    rodzaj: str,
+    osoba: OsobaZgloszenia,
+    kod_tytulu: str,
+    data_powstania: date,
+    *,
+    nip_platnika: str,
+    producent: str,
+    symbol: str,
+    wersja: str,
+    katalog_xsd: Path,
+) -> bytes:
+    """KEDU z jednym zgłoszeniem ZUA albo ZZA dla `osoba` z kodem `kod_tytulu`.
+
+    `data_powstania` to data powstania obowiązku ubezpieczenia: trafia do bloku I p3 zgłoszenia.
+    Termin, w którym ta data ma zostać zgłoszona, liczy `termin_zgloszenia`. Płatnikiem jest
+    `nip_platnika` (blok II). Blok IV (dane osobowe) i pola klasyfikacji zgłoszenia zostają puste:
+    schemat ich nie wymaga, a ich wartości program nie zna.
+
+    Dla innych rodzajów (ZWUA, ZPA, RUD) funkcja odmawia z powodem z `_BRAK_WZORU`.
+    Wynik przechodzi walidację XSD przed zwróceniem; niezgodny plik nie powstaje.
+    """
+    if rodzaj not in RODZAJE_ZGLOSZEN:
+        raise NieprawidloweDaneError(
+            _BRAK_WZORU.get(rodzaj, f"Nieznany rodzaj zgłoszenia {rodzaj!r}."), kod="zus.zgloszenie_brak_wzoru"
+        )
+    _sprawdz_zgloszenie(osoba, nip_platnika, kod_tytulu)
+
+    ns = PRZESTRZEN_NAZW
+
+    def el(parent: etree._Element, nazwa: str, tekst: str | None = None) -> etree._Element:
+        e = etree.SubElement(parent, f"{{{ns}}}{nazwa}")
+        if tekst is not None:
+            e.text = tekst
+        return e
+
+    root = etree.Element(f"{{{ns}}}KEDU", nsmap={None: ns}, wersja_schematu=WERSJA_SCHEMATU)
+    program = el(el(root, "naglowek.KEDU"), "program")
+    el(program, "producent", producent)
+    el(program, "symbol", symbol)
+    el(program, "wersja", wersja)
+
+    dokument = etree.SubElement(root, f"{{{ns}}}ZUS{rodzaj}", id_dokumentu="1")
+    el(el(dokument, "I"), "p3", data_powstania.isoformat())
+    el(el(dokument, "II"), "p1", nip_platnika)
+    blok_iii = el(dokument, "III")
+    el(blok_iii, "p1", osoba.pesel)
+    el(blok_iii, "p5", osoba.nazwisko.upper())
+    el(blok_iii, "p6", osoba.imie.upper())
+    el(blok_iii, "p7", osoba.data_urodzenia.isoformat())
+    kod = el(el(dokument, "V"), "p1")
+    el(kod, "p1", kod_tytulu[:4])
+    el(kod, "p2", kod_tytulu[4])
+    el(kod, "p3", kod_tytulu[5])
+
+    tresc = b'<?xml version="1.0" encoding="UTF-8"?>\n' + etree.tostring(root, encoding="UTF-8")
+    wynik = WalidatorXSD(katalog_xsd / PLIK_XSD).waliduj(tresc)
+    if not wynik.ok:
+        raise NieprawidloweDaneError(
+            f"Zgłoszenie {rodzaj} nie przechodzi schematu {PLIK_XSD}, plik nie powstał:\n  "
+            + "\n  ".join(wynik.bledy[:10]), kod="zus.zgloszenie_niezgodne_z_schematem"
         )
     return tresc
