@@ -810,11 +810,12 @@ REGULY: tuple[Regula, ...] = (
             Podstawa("DU/1998/887", "art. 22 ust. 1 pkt 3"),
         ),
     ),
-    # Stawka wypadkowa płatnika nie zatrudniającego pracowników:
-    # 50% najwyższej stopy dla grup działalności (art. 28 ust. 1 ustawy
-    # wypadkowej). Najwyższa stopa grupy w obecnym t.j. rozporządzenia
-    # wynosi 3,33%, a ZUS w swoim poradniku (stan prawny 1.01.2026)
-    # ogłasza zryczałtowaną stawkę 1,67% obowiązującą od 1.04.2018 —
+    # Stawka wypadkowa płatnika z do 9 ubezpieczonymi: 50% najwyższej stopy dla
+    # grup działalności (art. 28 ust. 1 ustawy wypadkowej). Od 10 ubezpieczonych
+    # stopę ustala ZUS (art. 28 ust. 2), więc tę wartość bierze się tylko przy
+    # dziewięciu albo mniej. Najwyższa stopa grupy w obecnym t.j. rozporządzenia
+    # wynosi 3,33%, a ZUS w swoim poradniku (stan prawny 1.01.2026) ogłasza zryczałtowaną
+    # stawkę 1,67% obowiązującą od 1.04.2018 —
     # tę ogłoszoną wartość koduje program, a rozjazd 1,665 vs 1,67
     # odnotowano w WYNIK do potwierdzenia.
     Regula(
