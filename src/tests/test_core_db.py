@@ -134,6 +134,7 @@ def test_migruj_jest_idempotentny(conn: sqlite3.Connection):
         "0111_zaplata_bez_rachunku",
         "0114_wynagrodzenie_natura",
         "0116_okres_podstawa_etatu",
+        "0121_zakup_ksef_data_wykonania",
         "0128_uzasadnienie_korekty",
         "0133_roznica_kursowa",
         "0144_import_uslug_obowiazek",

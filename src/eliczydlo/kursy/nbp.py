@@ -7,6 +7,9 @@ prawa sam wpisać pobranej wartości do żadnego dokumentu: wynik to
 PROPOZYCJA do zatwierdzenia, człowiek przepisuje kurs i numer tabeli do
 formularza (`faktura_zakupu.kurs_nbp`, `tabela_nbp`), a księguje dopiero
 zwykła droga `uslugi.zakupy_zagraniczne`.
+Wyjątek: odbiór faktury z KSeF (`ksef.pull`) zapisuje kurs z art. 11a ust. 2 PIT
+razem z fakturą, bo dzień kursu wynika z daty wystawienia na dokumencie, a nie
+z wyboru człowieka. Pozostałe wejścia idą wyłącznie drogą wymienioną wyżej.
 
 Podstawa reguły dnia: art. 31a ustawy o VAT — przelicza się według
 średniego kursu NBP z ostatniego dnia roboczego poprzedzającego dzień

@@ -57,6 +57,7 @@ import csv
 import io
 import sqlite3
 import time
+import xml.etree.ElementTree as ET
 from base64 import b64encode
 from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta, timezone
@@ -66,7 +67,7 @@ from pathlib import Path, PurePosixPath
 
 import httpx
 
-from eliczydlo.bledy import KsefError
+from eliczydlo.bledy import KsefError, NieprawidloweDaneError
 
 from eliczydlo.core import dziennik
 from eliczydlo.core.config import Konfiguracja
@@ -75,6 +76,7 @@ from eliczydlo.dokumenty import model as dokumenty_model
 from eliczydlo.core.plik_wyniku import zapisz_wpis_z_plikiem
 from eliczydlo.core.transakcja import transakcja
 from eliczydlo.core.xsd import WalidatorXSD
+from eliczydlo.kursy import nbp
 from eliczydlo.ksef import auth, ponawianie
 from eliczydlo.ksef.auth import SesjaKSeF
 
@@ -260,6 +262,59 @@ def _kwota_z_json(wartosc: float) -> str:
     return str(Decimal(str(wartosc)).quantize(_GROSZ, rounding=ROUND_HALF_UP))
 
 
+def _dziecko(element: ET.Element, nazwa: str) -> ET.Element | None:
+    """Bezpośredni potomek po nazwie lokalnej, bez przestrzeni nazw FA(3)."""
+    return next((d for d in element if d.tag.rsplit("}", 1)[-1] == nazwa), None)
+
+
+def _data_wykonania(xml_bytes: bytes) -> str | None:
+    """Dzień dostawy albo wykonania z FA(3): P_6, a przy OkresFa jego koniec
+    (P_6_Do). Brak obu daje None. FA(3) wypełnia P_6 tylko wtedy, gdy data
+    różni się od daty wystawienia, więc None znaczy wykonanie w dniu wystawienia.
+    Zepsuty XML też daje None; taka faktura idzie do kwarantanny przez XSD."""
+    try:
+        korzen = ET.fromstring(xml_bytes)
+    except ET.ParseError:
+        return None
+    fa = _dziecko(korzen, "Fa")
+    if fa is None:
+        return None
+    p6 = _dziecko(fa, "P_6")
+    if p6 is not None and p6.text:
+        return p6.text.strip()
+    okres = _dziecko(fa, "OkresFa")
+    if okres is not None:
+        koniec = _dziecko(okres, "P_6_Do")
+        if koniec is not None and koniec.text:
+            return koniec.text.strip()
+    return None
+
+
+def _kurs_dla_faktury(meta: dict, kursy_client: httpx.Client | None) -> nbp.WynikKursu | None:
+    """Kurs średni NBP z art. 11a ust. 2 PIT: z ostatniego dnia roboczego przed
+    wystawieniem faktury, a dzień wybiera `nbp.pobierz`. Dla PLN kursu nie ma.
+    Błąd NBP wraca jako `blad` w wyniku, a faktura zapisuje się bez kursu, więc
+    KPiR ją odmówi, dopóki kurs nie będzie w fakturze."""
+    waluta = meta["currency"]
+    if waluta == "PLN":
+        return None
+    try:
+        return nbp.pobierz(waluta, date.fromisoformat(meta["issueDate"]), client=kursy_client)
+    except NieprawidloweDaneError:
+        return None
+
+
+def _netto_pln(meta: dict, kurs: nbp.WynikKursu | None) -> str | None:
+    """Netto w złotych, do grosza. PLN bez przeliczenia. Dla obcej waluty bez
+    kursu wynik to None, a KPiR tę fakturę odmawia."""
+    netto = _kwota_z_json(meta["netAmount"])
+    if meta["currency"] == "PLN":
+        return netto
+    if kurs is None or kurs.kurs is None:
+        return None
+    return str((Decimal(netto) * kurs.kurs).quantize(_GROSZ, rounding=ROUND_HALF_UP))
+
+
 def _waliduj_xsd(walidator: WalidatorXSD, xml_bytes: bytes) -> tuple[str, list[str]]:
     try:
         wynik = walidator.waliduj(xml_bytes)
@@ -277,6 +332,8 @@ def _wstaw_fakture(
     hash_naglowek: str | None,
     status_xsd: str,
     bledy_xsd: list[str],
+    data_wykonania: str | None,
+    kurs: nbp.WynikKursu | None,
 ) -> None:
     hash_lokalny = b64encode(sha256(xml_bytes).digest()).decode("ascii")
     hash_zgodny = None if hash_naglowek is None else int(hash_lokalny == hash_naglowek)
@@ -289,8 +346,9 @@ def _wstaw_fakture(
             data_wystawienia, data_przyjecia_ksef, data_nadania_numeru, data_trwalego_zapisu,
             netto, vat, brutto, waluta, tryb_wystawienia, rodzaj_faktury,
             sciezka_xml, hash_sha256_ksef, hash_sha256_zgodny,
-            status_walidacji_xsd, bledy_walidacji_xsd
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            status_walidacji_xsd, bledy_walidacji_xsd,
+            data_wykonania, kurs_nbp, tabela_nbp, netto_pln
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         """,
         (
             meta["ksefNumber"],
@@ -313,6 +371,10 @@ def _wstaw_fakture(
             hash_zgodny,
             status_xsd,
             "; ".join(bledy_xsd) if bledy_xsd else None,
+            data_wykonania,
+            kurs.kurs_do_wpisania if kurs is not None and kurs.kurs is not None else None,
+            kurs.tabela if kurs is not None and kurs.kurs is not None else None,
+            _netto_pln(meta, kurs),
         ),
     )
 
@@ -442,11 +504,16 @@ def pull(
     srodowisko: str | None = None,
     od_daty: date | None = None,
     client: httpx.Client | None = None,
+    kursy_client: httpx.Client | None = None,
 ) -> WynikPull:
     """Pobiera faktury zakupowe (Subject2) od punktu ciągłości (albo
     `od_daty`, jeśli podane) do teraz, zapisuje XML, rejestruje w bazie,
     aktualizuje eksport CSV i dziennik zdarzeń. Idempotentne — patrz
     docstring modułu.
+
+    Faktura w walucie obcej dostaje kurs NBP z art. 11a ust. 2 PIT od razu
+    przy odbiorze (`kursy_client` to atrapa dla testów; produkcja zostawia `None`).
+    Brak kursu nie wycofuje odbioru: faktura z KSeF zostaje w bazie, a KPiR ją odmówi.
 
     `conn` otwiera i zamyka WOŁAJĄCY: do tej pory
     `pull` otwierał i migrował bazę sam, z pominięciem
@@ -503,11 +570,13 @@ def pull(
                     xml_bytes, hash_naglowek = _pobierz_fakture_xml(http, base_url, sesja, nr_ksef, conn)
                     sciezka_xml = _sciezka_xml(cfg, meta)
                     status_xsd, bledy_xsd = _waliduj_xsd(walidator, xml_bytes)
+                    kurs = _kurs_dla_faktury(meta, kursy_client)
 
                     with transakcja(conn):
                         _wstaw_fakture(
                             conn, meta, cfg.firma_nip, sciezka_xml, xml_bytes,
                             hash_naglowek, status_xsd, bledy_xsd,
+                            _data_wykonania(xml_bytes), kurs,
                         )
                         if status_xsd == "ok":
                             zapisz_wpis_z_plikiem(
