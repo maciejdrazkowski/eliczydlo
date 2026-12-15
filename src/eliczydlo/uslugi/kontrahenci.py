@@ -12,7 +12,7 @@ import calendar
 import sqlite3
 from dataclasses import dataclass
 from datetime import date
-from decimal import Decimal
+from decimal import Decimal, InvalidOperation
 
 import httpx
 from lxml import etree
@@ -21,6 +21,7 @@ from eliczydlo.bledy import NieprawidloweDaneError
 from eliczydlo.core import dziennik, sekrety
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core.kontekst import Kontekst
+from eliczydlo.core.kwoty import parsuj_kwote
 from eliczydlo.core.transakcja import transakcja
 from eliczydlo.kontrahenci import bialalista, gus, vies
 from eliczydlo.kontrahenci.gus import WynikGus
@@ -582,6 +583,8 @@ class OstrzezenieZaplaty:
 #: dotyczy faktur, które dopiero mają zostać zapłacone.
 OKNO_ZAKUPOW_MIESIACE = 12
 
+_GROSZ = Decimal("0.01")
+
 def rachunki_faktury_zakupu(
     conn: sqlite3.Connection, faktura_zakupu_id: int
 ) -> tuple[str, ...]:
@@ -788,18 +791,16 @@ def zapisz_zaplate_bez_rachunku(
     *,
     faktura_zakupu_id: int,
     data: date,
-    kwota: Decimal,
+    kwota_tekst: str,
     kontekst: Kontekst,
-) -> None:
+) -> Decimal:
     """Zapisuje zapłatę faktury zakupu bez rachunku płatniczego (gotówka).
 
     Taka zapłata nie przechodzi przez wyciąg, więc bez tego zapisu program
-    liczyłby fakturę jako nieopłaconą. Kwota dodatnia."""
-    if kwota <= 0:
-        raise NieprawidloweDaneError(
-            "Kwota zapłaty bez rachunku musi być dodatnia.",
-            kod="zaplata.zle_dane",
-        )
+    liczyłby fakturę jako nieopłaconą. Kwota przychodzi jako napis, bo okno
+    i strona nie importują `decimal`; zwraca zapisaną wartość, żeby wołający
+    pokazał ją bez ponownego parsowania."""
+    kwota = _kwota_zaplaty(kwota_tekst)
     with operacja(conn, kontekst):
         with transakcja(conn):
             if (
@@ -828,6 +829,25 @@ def zapisz_zaplate_bez_rachunku(
                     "kwota": str(kwota),
                 },
             )
+    return kwota
+
+
+def _kwota_zaplaty(tekst: str) -> Decimal:
+    """Dodatnia kwota w złotych i groszach. Zapis z przecinkiem albo kropką
+    rozstrzyga `parsuj_kwote`; ułamek grosza to odmowa, a nie zaokrąglenie,
+    bo zapisana kwota wchodzi do wyliczenia kosztu."""
+    kwota = parsuj_kwote(tekst)
+    try:
+        groszowa = kwota.quantize(_GROSZ)
+    except InvalidOperation:
+        # Kwota większa niż precyzja kontekstu `decimal` nie da się zaokrąglić, więc nie jest w groszach.
+        groszowa = None
+    if groszowa is None or kwota != groszowa or kwota <= 0:
+        raise NieprawidloweDaneError(
+            "Kwota zapłaty bez rachunku musi być dodatnia i podana w złotych i groszach.",
+            kod="zaplata.zle_dane",
+        )
+    return kwota
 
 
 def komunikat_kosztu_faktury(

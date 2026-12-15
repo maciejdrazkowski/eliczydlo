@@ -139,7 +139,7 @@ def test_gotowka_zapisana_w_bazie_wyklucza_koszt(conn):
         conn,
         faktura_zakupu_id=faktura_id,
         data=date(2027, 3, 1),
-        kwota=Decimal("20000.00"),
+        kwota_tekst="20000,00",
         kontekst=kontekst_testowy("gotowka test"),
     )
 
@@ -168,16 +168,39 @@ def test_wplyw_z_wyciagu_nie_jest_zaplata_dostawcy(conn):
     assert wynik.ostrzezenia == ()
 
 
-def test_zaplata_bez_rachunku_musi_miec_dodatnia_kwote(conn):
+@pytest.mark.parametrize("kwota_tekst", ["0", "-5", "12,345", "abc", "", "NaN", "1E+30"])
+def test_zaplata_bez_rachunku_odrzuca_zero_ujemne_ulamek_grosza_i_smieci(conn, kwota_tekst):
+    """Kwota zapisana w bazie wchodzi do wyliczenia kosztu, więc zero, minus,
+    ułamek grosza i napis spoza liczby to odmowa przed jakimkolwiek zapisem."""
     faktura_id = _zasiej_fakture(conn, "20000.00", "2027-02-20", "FZ/6")
     with pytest.raises(NieprawidloweDaneError):
         uslugi_kontrahenci.zapisz_zaplate_bez_rachunku(
             conn,
             faktura_zakupu_id=faktura_id,
             data=date(2027, 3, 1),
-            kwota=Decimal("0"),
-            kontekst=kontekst_testowy("gotowka zero"),
+            kwota_tekst=kwota_tekst,
+            kontekst=kontekst_testowy("gotowka odmowa"),
         )
+    wiersze = conn.execute("SELECT COUNT(*) FROM zaplata_bez_rachunku").fetchone()[0]
+    assert wiersze == 0
+
+
+def test_zaplata_bez_rachunku_zwraca_kwote_z_napisu_z_formularza(conn):
+    """Napis z przecinkiem i spacją tysięcy (zapis z okna) daje tę samą kwotę
+    co `1234.56`; zwrot to kwota zapisana w bazie."""
+    faktura_id = _zasiej_fakture(conn, "2000.00", "2027-02-20", "FZ/7")
+
+    zwrot = uslugi_kontrahenci.zapisz_zaplate_bez_rachunku(
+        conn,
+        faktura_zakupu_id=faktura_id,
+        data=date(2027, 3, 1),
+        kwota_tekst="1 234,56",
+        kontekst=kontekst_testowy("gotowka z napisu"),
+    )
+
+    assert zwrot == Decimal("1234.56")
+    zapisana = conn.execute("SELECT kwota FROM zaplata_bez_rachunku").fetchone()[0]
+    assert zapisana == "1234.56"
 
 
 def test_zaw_nr_odrzuca_rachunek_bez_26_cyfr(conn):

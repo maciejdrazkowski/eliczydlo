@@ -29,11 +29,11 @@ from eliczydlo.klienci import polecenia
 from eliczydlo.kontrahenci.gus import SRODOWISKA
 from eliczydlo.uslugi import kolejka
 from eliczydlo.web import operacje
-from eliczydlo.web.ekrany import Ekran, otworz, strona_ekranu
+from eliczydlo.web.ekrany import Ekran, KontekstEkranu, otworz, strona_ekranu
 from eliczydlo.web.formaty import kwota, tekst
 from eliczydlo.web.operacje import sprawdz_token
 from eliczydlo.web.trasy.zadania import fragment_zadania
-from eliczydlo.web.wynik_operacji import liczba_calkowita
+from eliczydlo.web.wynik_operacji import data_iso, liczba_calkowita, odpowiedz_operacji
 
 router = APIRouter()
 EKRAN = Ekran(klucz="kontrahenci", sciezka="/kontrahenci")
@@ -139,6 +139,8 @@ def kontrahenci(request: Request) -> Response:
             "token_nip": operacje.nowy_token(),
             "token_gus": operacje.nowy_token(),
             "token_vies": operacje.nowy_token(),
+            "token_zaw_nr": operacje.nowy_token(),
+            "token_zaplata": operacje.nowy_token(),
         },
     )
 
@@ -240,6 +242,117 @@ def sprawdz_rachunek(
         except KolejkaError as blad:
             return _blad_zlecenia(request, blad)
     return fragment_zadania(request, zadanie)
+
+def _faktura_z_listy(kon: KontekstEkranu, faktura_id: int):
+    """Faktura z listy „Do zapłaty” albo `None`. ZAW-NR, zapłata gotówką i komunikat
+    kosztu idą tylko z tej listy, tak samo jak w oknie: numer i NIP sprzedawcy biorą się
+    z danych faktury, nie z formularza."""
+    for f in polecenia.pobierz_faktury_do_sprawdzenia_rachunku(
+        kon.cfg, kon.conn, kontekst=kon.kontekst("kontrahenci: faktury do zapłaty")
+    ):
+        if f.faktura_zakupu_id == faktura_id:
+            return f
+    return None
+
+
+@router.post("/kontrahenci/zaw-nr")
+def zapisz_zaw_nr(
+    request: Request,
+    token_operacji: str = Form(""),
+    faktura_zakupu_id: str = Form(""),
+    rachunek: str = Form(""),
+    data_zlozenia: str = Form(""),
+) -> Response:
+    token = sprawdz_token(token_operacji)
+    faktura_id = liczba_calkowita(faktura_zakupu_id, "faktura")
+    rachunek = rachunek.strip()
+    if not rachunek:
+        raise HTTPException(status_code=400, detail="Wpisz numer rachunku, na który zapłacono.")
+    dzien = data_iso(data_zlozenia, "data złożenia ZAW-NR")
+    with otworz(request, EKRAN) as kon:
+        faktura = _faktura_z_listy(kon, faktura_id)
+        if faktura is None:
+            raise HTTPException(status_code=404, detail="Tej faktury nie ma na liście do zapłaty.")
+
+        def wykonaj() -> dict[str, str]:
+            polecenia.zapisz_zawiadomienie_zaw_nr(
+                kon.cfg,
+                kon.conn,
+                faktura.sprzedawca_nip,
+                rachunek,
+                date.fromisoformat(dzien),
+                kontekst=kon.kontekst(f"strona: ZAW-NR dla rachunku dostawcy faktury {faktura.numer_faktury}"),
+            )
+            return {
+                "wynik": "Zapisano złożenie ZAW-NR dla rachunku dostawcy faktury "
+                f"{faktura.numer_faktury} z dnia {dzien}."
+            }
+
+        # Odmowa usługi przed zapisem (zły rachunek) zwalnia token, bo nic nie zostało zapisane.
+        wynik, stan = operacje.jednorazowo(
+            kon.ust, f"kontrahenci_zaw_nr:{faktura_id}", token, wykonaj, odmowa_zwalnia_token=True
+        )
+    return odpowiedz_operacji(request, "Zawiadomienie ZAW-NR", wynik, stan)
+
+
+@router.post("/kontrahenci/zaplata-bez-rachunku")
+def zapisz_zaplate_bez_rachunku(
+    request: Request,
+    token_operacji: str = Form(""),
+    faktura_zakupu_id: str = Form(""),
+    data_zaplaty: str = Form(""),
+    kwota_zl: str = Form("", alias="kwota"),
+) -> Response:
+    token = sprawdz_token(token_operacji)
+    faktura_id = liczba_calkowita(faktura_zakupu_id, "faktura")
+    dzien = data_iso(data_zaplaty, "data zapłaty")
+    with otworz(request, EKRAN) as kon:
+        faktura = _faktura_z_listy(kon, faktura_id)
+        if faktura is None:
+            raise HTTPException(status_code=404, detail="Tej faktury nie ma na liście do zapłaty.")
+
+        def wykonaj() -> dict[str, str]:
+            # Kwota idzie napisem: parsuje ją usługa, strona nie zna `decimal`.
+            zapisana = polecenia.zapisz_zaplate_bez_rachunku(
+                kon.cfg,
+                kon.conn,
+                faktura_id,
+                date.fromisoformat(dzien),
+                kwota_zl.strip(),
+                kontekst=kon.kontekst(f"strona: zapłata bez rachunku za fakturę {faktura.numer_faktury}"),
+            )
+            koszt = polecenia.komunikat_kosztu_faktury(
+                kon.cfg,
+                kon.conn,
+                faktura_id,
+                kontekst=kon.kontekst(f"strona: komunikat kosztu faktury {faktura.numer_faktury}"),
+            )
+            return {
+                "wynik": f"Zapisano zapłatę bez rachunku {kwota(zapisana)} zł z dnia {dzien} "
+                f"za fakturę {faktura.numer_faktury}.\n{koszt.tekst}"
+            }
+
+        wynik, stan = operacje.jednorazowo(
+            kon.ust, f"kontrahenci_zaplata:{faktura_id}", token, wykonaj, odmowa_zwalnia_token=True
+        )
+    return odpowiedz_operacji(request, "Zapłata bez rachunku", wynik, stan)
+
+
+@router.get("/kontrahenci/komunikat-kosztu")
+def komunikat_kosztu(request: Request, faktura_zakupu_id: str = "") -> Response:
+    faktura_id = liczba_calkowita(faktura_zakupu_id, "faktura")
+    with otworz(request, EKRAN) as kon:
+        faktura = _faktura_z_listy(kon, faktura_id)
+        if faktura is None:
+            raise HTTPException(status_code=404, detail="Tej faktury nie ma na liście do zapłaty.")
+        koszt = polecenia.komunikat_kosztu_faktury(
+            kon.cfg,
+            kon.conn,
+            faktura_id,
+            kontekst=kon.kontekst(f"strona: komunikat kosztu faktury {faktura.numer_faktury}"),
+        )
+    return odpowiedz_operacji(request, "Komunikat kosztu", {"wynik": koszt.tekst}, "wykonano")
+
 
 @router.post("/kontrahenci/sprawdz-gus")
 def sprawdz_gus(

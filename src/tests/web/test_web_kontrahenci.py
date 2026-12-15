@@ -332,3 +332,110 @@ def test_formularze_gus_i_vies_na_stronie(klient, csrf_sesji, baza_ksiegowa):
     assert 'action="/kontrahenci/sprawdz-gus"' in odp.text
     assert 'action="/kontrahenci/sprawdz-vies"' in odp.text
     assert 'id="srodowisko-gus"' in odp.text and 'value="test" selected' in odp.text
+
+
+_RACHUNEK_FAKTURY = "61 1090 1014 0000 0712 1981 2874"
+_KOMUNIKAT_ZAPLATY = "Zmniejsz koszty w miesiącu 10.2026 o 24600,00 zł"
+
+
+@pokrywa_mutacje("zapisz_zawiadomienie_zaw_nr")
+@DWA_TORY
+def test_zaw_nr_z_listy_zapisuje_wiersz_a_powtorka_tym_samym_tokenem_nie_dubluje(
+    klient, csrf_sesji, baza_ksiegowa, ustawienia, forma_prawna
+):
+    _zasiej(baza_ksiegowa)
+    dane = {
+        "csrf": csrf_sesji,
+        "token_operacji": TOKEN,
+        "faktura_zakupu_id": "7",
+        "rachunek": _RACHUNEK_FAKTURY,
+        "data_zlozenia": "2026-10-05",
+    }
+
+    pierwszy = klient.post("/kontrahenci/zaw-nr", data=dane)
+    drugi = klient.post("/kontrahenci/zaw-nr", data=dane)
+
+    assert pierwszy.status_code == drugi.status_code == 200, pierwszy.text
+    assert "Zapisano złożenie ZAW-NR dla rachunku dostawcy faktury FV/ZAKUP/DUZA z dnia 2026-10-05" in pierwszy.text
+    # Tokenu użyto dwa razy: drugi POST to powtórka, a nie drugi wpis w rejestrze.
+    assert wiersze(ustawienia, "SELECT nip, rachunek_znormalizowany, data_zlozenia FROM zawiadomienie_zaw_nr") == [
+        ("1112223344", "61109010140000071219812874", "2026-10-05")
+    ]
+    assert liczba(ustawienia, "SELECT count(*) FROM dziennik_zdarzen WHERE operacja = 'zawiadomienie_zaw_nr'") == 1
+
+
+@pokrywa_mutacje("zapisz_zaplate_bez_rachunku")
+@DWA_TORY
+def test_zaplata_bez_rachunku_zapisuje_wiersz_i_pokazuje_komunikat_kosztu(
+    klient, csrf_sesji, baza_ksiegowa, ustawienia, forma_prawna
+):
+    _zasiej(baza_ksiegowa)
+
+    odp = klient.post(
+        "/kontrahenci/zaplata-bez-rachunku",
+        data={
+            "csrf": csrf_sesji,
+            "token_operacji": TOKEN,
+            "faktura_zakupu_id": "7",
+            "data_zaplaty": "2026-10-05",
+            "kwota": "24600,00",
+        },
+    )
+
+    assert odp.status_code == 200, odp.text
+    assert "Zapisano zapłatę bez rachunku" in odp.text
+    # Komunikat to tekst z uslugi; strona nie liczy wyłączenia sama.
+    assert _KOMUNIKAT_ZAPLATY in odp.text
+    assert wiersze(ustawienia, "SELECT faktura_zakupu_id, data, kwota FROM zaplata_bez_rachunku") == [
+        (7, "2026-10-05", "24600.00")
+    ]
+
+
+def test_komunikat_kosztu_na_stronie_to_tekst_adaptera(klient, csrf_sesji, baza_ksiegowa, ustawienia):
+    _zasiej(baza_ksiegowa)
+    odp = klient.get("/kontrahenci/komunikat-kosztu", params={"faktura_zakupu_id": "7"})
+    assert odp.status_code == 200, odp.text
+
+    koszt = polecenia.komunikat_kosztu_faktury(
+        ustawienia.cfg, baza_ksiegowa, 7, kontekst=kontekst_testowy("komunikat na stronie")
+    )
+    assert koszt.tekst.splitlines()[0] in odp.text
+    assert klient.get("/kontrahenci/komunikat-kosztu", params={"faktura_zakupu_id": "999"}).status_code == 404
+
+
+def test_zapisy_zaplaty_poza_lista_albo_z_zlym_polem_to_odmowa_bez_wiersza(klient, csrf_sesji, baza_ksiegowa, ustawienia):
+    _zasiej(baza_ksiegowa)
+    bazowe = {"csrf": csrf_sesji, "token_operacji": TOKEN}
+    zaw = {**bazowe, "rachunek": _RACHUNEK_FAKTURY, "data_zlozenia": "2026-10-05"}
+    zaplata = {**bazowe, "data_zaplaty": "2026-10-05"}
+
+    assert klient.post("/kontrahenci/zaw-nr", data={**zaw, "faktura_zakupu_id": "999"}).status_code == 404
+    assert klient.post("/kontrahenci/zaw-nr", data={**zaw, "faktura_zakupu_id": "7", "rachunek": " "}).status_code == 400
+    assert klient.post(
+        "/kontrahenci/zaw-nr", data={**zaw, "faktura_zakupu_id": "7", "data_zlozenia": "2026-13-05"}
+    ).status_code == 400
+    # Zły rachunek (nie NRB z 26 cyfr) odrzuca usługa, więc odpowiedź to 400 z jej komunikatem.
+    assert klient.post(
+        "/kontrahenci/zaw-nr", data={**zaw, "faktura_zakupu_id": "7", "rachunek": "PL 12 3456"}
+    ).status_code == 400
+    assert klient.post(
+        "/kontrahenci/zaplata-bez-rachunku", data={**zaplata, "faktura_zakupu_id": "x", "kwota": "1"}
+    ).status_code == 400
+    for kwota in ("12,345", "0", "-5", ""):
+        odp = klient.post(
+            "/kontrahenci/zaplata-bez-rachunku", data={**zaplata, "faktura_zakupu_id": "7", "kwota": kwota}
+        )
+        assert odp.status_code == 400, kwota
+    assert liczba(ustawienia, "SELECT count(*) FROM zawiadomienie_zaw_nr") == 0
+    assert liczba(ustawienia, "SELECT count(*) FROM zaplata_bez_rachunku") == 0
+
+
+def test_strona_ma_formularze_zapisu_zaplaty_z_lista_do_zaplaty(klient, csrf_sesji, baza_ksiegowa):
+    _zasiej(baza_ksiegowa)
+    odp = klient.get("/kontrahenci")
+    assert odp.status_code == 200, odp.text
+    assert 'action="/kontrahenci/zaw-nr"' in odp.text
+    assert 'action="/kontrahenci/zaplata-bez-rachunku"' in odp.text
+    assert 'action="/kontrahenci/komunikat-kosztu"' in odp.text
+    assert 'name="kwota"' in odp.text
+    assert 'value="7">FV/ZAKUP/DUZA, ' in odp.text

@@ -3825,25 +3825,17 @@ def _polecenie_kontrahenci_zaplata_bez_rachunku(args: argparse.Namespace) -> int
     zapłatę bez rachunku płatniczego i od razu pokazuje komunikat kosztu
     dla faktury. Taka zapłata nie przechodzi przez wyciąg, więc bez zapisu
     nie istnieje dla programu."""
-    from decimal import Decimal, InvalidOperation
-
     from eliczydlo.core.kwoty import formatuj_kwote
     from eliczydlo.uslugi import kontrahenci as uslugi_kontrahenci
-
-    try:
-        kwota = Decimal(args.kwota)
-    except InvalidOperation:
-        print(f"Niepoprawna kwota: {args.kwota!r}", file=sys.stderr)
-        return 1
 
     cfg, conn = _otworz_baze(args)
     try:
         dzien = date.fromisoformat(args.data) if args.data else date.today()
-        uslugi_kontrahenci.zapisz_zaplate_bez_rachunku(
+        kwota = uslugi_kontrahenci.zapisz_zaplate_bez_rachunku(
             conn,
             faktura_zakupu_id=args.faktura,
             data=dzien,
-            kwota=kwota,
+            kwota_tekst=args.kwota,
             kontekst=_kontekst(cfg, "kontrahenci zaplata bez rachunku"),
         )
         koszt = uslugi_kontrahenci.komunikat_kosztu_faktury(conn, args.faktura)
