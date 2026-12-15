@@ -51,7 +51,7 @@ from eliczydlo.uslugi import podatki as uslugi_podatki
 from eliczydlo.uslugi import zus as uslugi_zus
 from eliczydlo.zus import kedu_platnika
 from eliczydlo.zus.kedu import PRZESTRZEN_NAZW
-from tests.conftest import NIP_TESTOWY, oznacz_podmiot, zasiej_ksiege_2025_z_nadplata
+from tests.conftest import NIP_TESTOWY, czas_pracy_tak, oznacz_podmiot, zasiej_ksiege_2025_z_nadplata
 
 PESEL_PRACOWNIK = "90010100009"  # 1990-01-01, jak w test_place_lista.py
 PESEL_ZLECENIUSZ = "85122000017"  # 1985-12-20, jak w test_place_lista.py
@@ -753,6 +753,9 @@ def _zasilek(umowa_id: int, **zmiany) -> dict:
         "okres_do_tekst": "2026-11-04",
     }
     dane.update(zmiany)
+    if dane["kod_swiadczenia"] == "313":
+        dane.setdefault("przyczyna_100", "brak")
+    dane.setdefault("czas_pracy_tekst", czas_pracy_tak(dane["miesiac_naleznosci"]))
     return dane
 
 
@@ -879,7 +882,7 @@ def test_art_61_ust_2_dwadziescia_jeden_osob_bez_dwunastu_list_odmawia(tmp_path,
     # zatwierdzonych list (art. 36 ust. 1). Bez list nie ma podstawy, więc odmowa przed zapisem.
     cfg = _cfg(tmp_path)
     umowy = _zatrudnij(cfg, conn, kontekst, ile=21)
-    with pytest.raises(NieprawidloweDaneError, match="W którymś z 12 miesięcy nie ma wynagrodzenia"):
+    with pytest.raises(NieprawidloweDaneError, match="wynosi zero"):
         uslugi_place.dodaj_nieobecnosc_zus_rsa(cfg, conn, kontekst=kontekst, **_zasilek(umowy[0]))
     assert _liczba_zasilkow(conn) == 0
 
@@ -915,7 +918,7 @@ def test_zlecenie_liczy_sie_tylko_z_dobrowolnym_chorobowym(tmp_path, conn, konte
         uslugi_place.dodaj_nieobecnosc_zus_rsa(cfg, conn, kontekst=kontekst, **_zasilek(umowy[0]))
         assert _dziennik_zasilku(conn)["zgloszonych_do_chorobowego"] == 20
     else:
-        with pytest.raises(NieprawidloweDaneError, match="W którymś z 12 miesięcy nie ma wynagrodzenia"):
+        with pytest.raises(NieprawidloweDaneError, match="wynosi zero"):
             uslugi_place.dodaj_nieobecnosc_zus_rsa(cfg, conn, kontekst=kontekst, **_zasilek(umowy[0]))
         assert _liczba_zasilkow(conn) == 0
 
@@ -928,7 +931,7 @@ def test_art_61_ust_2_zdanie_drugie_gdy_na_30_listopada_nikogo_pierwszy_miesiac_
     # więc program idzie w ścieżkę kwoty, a bez 12 list odmawia.
     cfg = _cfg(tmp_path)
     umowy = _zatrudnij(cfg, conn, kontekst, ile=21, od="2025-12-01")
-    with pytest.raises(NieprawidloweDaneError, match="W którymś z 12 miesięcy nie ma wynagrodzenia"):
+    with pytest.raises(NieprawidloweDaneError, match="wynosi zero"):
         uslugi_place.dodaj_nieobecnosc_zus_rsa(cfg, conn, kontekst=kontekst, **_zasilek(umowy[0]))
     assert _liczba_zasilkow(conn) == 0
 
@@ -1381,6 +1384,7 @@ def _wlasciciel_zbieg_od_2025(conn: sqlite3.Connection) -> None:
         podstawa_zdrowotnej="dochod",
         zakres_skladek=("zdrowotne",),
         podstawa_deklarowana=None,
+        podstawa_er_z_etatu="5000.00",
     )
 
 

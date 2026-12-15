@@ -199,8 +199,8 @@ _KOLUMNY_STRAT = (
     "Skąd",
     "Odliczono przed programem",
     "Pozostało",
-    "Najwyżej za wybrany rok (do 50%)",
-    "Najwyżej za wybrany rok (jednorazowo)",
+    "Najwyżej za wybrany rok (pkt 1: do udziału)",
+    "Najwyżej za wybrany rok (pkt 2: jednorazowo)",
     "Odliczenia",
 )
 
@@ -214,10 +214,9 @@ _PUSTE_ZALACZNIKI = "Nie dodano żadnego załącznika rocznego."
 
 _PUSTE_STRATY = "Brak strat w ewidencji."
 
-_WSKAZOWKA_STRAT = (
-    "Strata obniża dochód tego źródła w kolejnych pięciu latach: w każdym roku najwyżej 50% straty, "
-    "albo jednorazowo do 5 000 000 zł (wtedy 50% dotyczy pozostałych lat). Program nie zgaduje: gdy księgi "
-    "roku są niekompletne, nie poda najwyższej kwoty, tylko powód."
+#: Druga połowa wskazówki nad tabelą strat; pierwsza (liczby) idzie z rejestru reguł.
+_DOPISEK_STRAT = (
+    "Program nie zgaduje: gdy księgi roku są niekompletne, nie poda najwyższej kwoty, tylko powód."
 )
 
 _WSKAZOWKA_REMANENTU = (
@@ -498,11 +497,11 @@ class EkranRozliczenieRoczne(QWidget):
             przycisk.clicked.connect(akcja)
             pasek_strat.addWidget(przycisk)
         pasek_strat.addStretch()
-        wskazowka_strat = QLabel(_WSKAZOWKA_STRAT)
-        wskazowka_strat.setWordWrap(True)
+        self._wskazowka_strat = QLabel()
+        self._wskazowka_strat.setWordWrap(True)
         grupa_strat = QGroupBox("Straty z lat ubiegłych (art. 9 ust. 3)")
         uklad_strat = QVBoxLayout(grupa_strat)
-        uklad_strat.addWidget(wskazowka_strat)
+        uklad_strat.addWidget(self._wskazowka_strat)
         uklad_strat.addWidget(self._tabela_strat)
         uklad_strat.addWidget(self._pusty_straty)
         uklad_strat.addLayout(pasek_strat)
@@ -893,6 +892,7 @@ class EkranRozliczenieRoczne(QWidget):
     # --- straty z lat ubiegłych (art. 9 ust. 3) ---
 
     def _zlec_straty(self, rok: int) -> None:
+        self._wskazowka_strat.setText(f"{polecenia.wskazowka_strat(rok)} {_DOPISEK_STRAT}")
         self._kontekst.wyslij(
             self._watek,
             _POL_STRATY,
@@ -1007,7 +1007,7 @@ class EkranRozliczenieRoczne(QWidget):
             f"Odlicz stratę #{strata} za {rok}",
             (("kwota", "Kwota odliczenia (zł)"),),
             "Odlicz",
-            pole_wyboru="Jednorazowo do 5 000 000 zł (art. 9 ust. 3 pkt 2), zamiast do 50%",
+            pole_wyboru="Jednorazowo (art. 9 ust. 3 pkt 2), zamiast odliczenia do udziału z pkt 1",
         )
         if dialog.exec() != QDialog.DialogCode.Accepted:
             return

@@ -20,6 +20,12 @@
   {{ pole("nazwa_urzedu", "Nazwa urzędu", prefiks=prefiks) }}
   {{ pole("adres_urzedu", "Adres urzędu", prefiks=prefiks) }}
   {{ pole("nip_urzedu", "NIP urzędu", wymagane=False, podpowiedz="opcjonalnie", prefiks=prefiks) }}
+  {#- Aktywne tylko przy statusie zwolniony: skrypt ui.js wyłącza pole przy innym statusie. -#}
+  <p class="pole"><label for="{{ prefiks }}wylaczenia_art113">Wyłączenia z art. 113 ust. 13</label>
+  <input type="text" id="{{ prefiks }}wylaczenia_art113" name="wylaczenia_art113" placeholder="brak albo kody po przecinku" autocomplete="off" data-przy-statusie="zwolniony"></p>
+  <details class="sekcja"><summary>Kody wyłączeń z art. 113 ust. 13</summary>
+    <ul>{% for kod, opis in wylaczenia_kody %}<li><code>{{ kod }}</code> — {{ opis }}</li>{% endfor %}</ul>
+  </details>
 {% endmacro %}
 {% block tresc %}
 <div class="kafelki kafelki-wiersz">

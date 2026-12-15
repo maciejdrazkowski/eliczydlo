@@ -26,7 +26,7 @@ from eliczydlo.podatki import rejestr_regul
 from eliczydlo.place import zasilki as z
 from eliczydlo.uslugi import place as uslugi_place
 from eliczydlo.uslugi import zus as uslugi_zus
-from tests.conftest import oznacz_podmiot
+from tests.conftest import czas_pracy_tak, oznacz_podmiot
 from tests.test_zus_kedu_platnika import (
     DZIS,
     NS,
@@ -64,7 +64,6 @@ def conn(tmp_path):
         ("319", "art_30a", "0.815"),
         ("327", None, "1.00"),  # urlop ojcowski: 100 %
         ("312", None, "0.80"),  # art. 35 ust. 1: opiekuńczy 80 %
-        ("313", None, "0.80"),  # art. 11 ust. 1
         ("314", None, "1.00"),  # ustawa wypadkowa art. 9 ust. 1
     ],
 )
@@ -85,8 +84,9 @@ def test_zasilek_macierzynski_zly_wariant_odmawia():
 
 @pytest.mark.parametrize("kod", ["313", "312", "314", "327"])
 def test_wariant_tylko_przy_311_i_319(kod):
+    przyczyna = "brak" if kod == "313" else None
     with pytest.raises(NieprawidloweDaneError, match="dotyczy tylko zasiłku macierzyńskiego"):
-        z.stopa_zasilku(kod, "standard")
+        z.stopa_zasilku(kod, "standard", przyczyna)
 
 
 def test_kwota_311_standard_pelny_miesiac_100_procent():
@@ -745,6 +745,111 @@ def test_platnik_powyzej_20_zasilek_macierzynski_v01_v02_ix02(
     assert _pole(bloki_rsa[0], "k:B/k:p5") == "30"
     assert _pole(bloki_rsa[0], "k:B/k:p6") == kwota
     assert uslugi_zus.kwota_dra_do_zaplaty(cfg, conn, "2026-12", DZIS) == D(ix02)
+
+
+def test_313_bez_przyczyny_odmawia_przed_wierszem(tmp_path, conn, kontekst):
+    # Art. 11 ust. 2: bez przyczyny program nie zgaduje 80 % czy 100 %. Odmowa, zero wierszy.
+    cfg = _cfg(tmp_path)
+    umowy = _platnik_21_osob_z_dwunastoma_listami(cfg, conn, kontekst)
+    with pytest.raises(NieprawidloweDaneError, match="wymaga przyczyny"):
+        uslugi_place.dodaj_nieobecnosc_zus_rsa(
+            cfg, conn, kontekst=kontekst, **_zasilek(umowy[0], przyczyna_100=None)
+        )
+    assert conn.execute("SELECT COUNT(*) FROM nieobecnosc_zus_rsa").fetchone() == (0,)
+
+
+def test_313_przyczyna_ciaza_100_procent(tmp_path, conn, kontekst):
+    # Podstawa 4314,50 (12 list po 5000,00 brutto). 10 dni: 4314,50 × 10 × 1,00 / 30 = 1438,1667 → 1438,17.
+    cfg = _cfg(tmp_path)
+    umowy = _platnik_21_osob_z_dwunastoma_listami(cfg, conn, kontekst)
+    uslugi_place.dodaj_nieobecnosc_zus_rsa(
+        cfg,
+        conn,
+        kontekst=kontekst,
+        **_zasilek(umowy[0], przyczyna_100="ciaza", okres_od_tekst="2026-11-02", okres_do_tekst="2026-11-11"),
+    )
+    assert conn.execute("SELECT liczba_dni, kwota, przyczyna_100 FROM nieobecnosc_zus_rsa").fetchone() == (
+        10,
+        "1438.17",
+        "ciaza",
+    )
+
+
+def test_313_przyczyna_brak_80_procent(tmp_path, conn, kontekst):
+    # 4314,50 × 10 × 0,80 / 30 = 1150,5333 → 1150,53.
+    cfg = _cfg(tmp_path)
+    umowy = _platnik_21_osob_z_dwunastoma_listami(cfg, conn, kontekst)
+    uslugi_place.dodaj_nieobecnosc_zus_rsa(
+        cfg,
+        conn,
+        kontekst=kontekst,
+        **_zasilek(umowy[0], przyczyna_100="brak", okres_od_tekst="2026-11-02", okres_do_tekst="2026-11-11"),
+    )
+    assert conn.execute("SELECT kwota, przyczyna_100 FROM nieobecnosc_zus_rsa").fetchone() == ("1150.53", "brak")
+
+
+def test_brak_odpowiedzi_o_czasie_pracy_odmawia_zasilku_platnika(tmp_path, conn, kontekst):
+    # Płatnik ponad 20 bez odpowiedzi „tak”/„nie” za 12 miesięcy: odmowa, nie domyślne „tak”.
+    cfg = _cfg(tmp_path)
+    umowy = _platnik_21_osob_z_dwunastoma_listami(cfg, conn, kontekst)
+    with pytest.raises(NieprawidloweDaneError, match="wymaga odpowiedzi"):
+        uslugi_place.dodaj_nieobecnosc_zus_rsa(
+            cfg, conn, kontekst=kontekst, **_zasilek(umowy[0], czas_pracy_tekst=None)
+        )
+    assert conn.execute("SELECT COUNT(*) FROM nieobecnosc_zus_rsa").fetchone() == (0,)
+
+
+def test_czas_pracy_bez_jednego_miesiaca_odmawia(tmp_path, conn, kontekst):
+    cfg = _cfg(tmp_path)
+    umowy = _platnik_21_osob_z_dwunastoma_listami(cfg, conn, kontekst)
+    tekst = ";".join(czas_pracy_tak("2026-11").split(";")[1:])
+    with pytest.raises(NieprawidloweDaneError, match="Brak odpowiedzi o czas pracy za: 2025-11"):
+        uslugi_place.dodaj_nieobecnosc_zus_rsa(
+            cfg, conn, kontekst=kontekst, **_zasilek(umowy[0], czas_pracy_tekst=tekst)
+        )
+
+
+def test_uzupelnienie_art_37_ust_2_wchodzi_do_podstawy(tmp_path, conn, kontekst):
+    # Ostatni miesiąc „tak” z uzupełnieniem 100,00: (11 × 4314,50 + 4414,50) / 12 = 4322,8333 → 4322,83.
+    # 10 dni przy „brak”: 4322,83 × 10 × 0,80 / 30 = 1152,7547 → 1152,75.
+    cfg = _cfg(tmp_path)
+    umowy = _platnik_21_osob_z_dwunastoma_listami(cfg, conn, kontekst)
+    czesci = czas_pracy_tak("2026-11").split(";")
+    czesci[-1] = "2026-10:tak:100,00"
+    uslugi_place.dodaj_nieobecnosc_zus_rsa(
+        cfg,
+        conn,
+        kontekst=kontekst,
+        **_zasilek(
+            umowy[0],
+            przyczyna_100="brak",
+            okres_od_tekst="2026-11-02",
+            okres_do_tekst="2026-11-11",
+            czas_pracy_tekst=";".join(czesci),
+        ),
+    )
+    assert conn.execute("SELECT kwota FROM nieobecnosc_zus_rsa").fetchone() == ("1152.75",)
+
+
+def test_miesiac_nie_bez_uzupelnienia_wypada_ze_sredniej(tmp_path, conn, kontekst):
+    # Ostatni miesiąc „nie”: 11 miesięcy po 4314,50 daje 4314,50; 4314,50 × 10 × 0,80 / 30 = 1150,53.
+    cfg = _cfg(tmp_path)
+    umowy = _platnik_21_osob_z_dwunastoma_listami(cfg, conn, kontekst)
+    czesci = czas_pracy_tak("2026-11").split(";")
+    czesci[-1] = "2026-10:nie"
+    uslugi_place.dodaj_nieobecnosc_zus_rsa(
+        cfg,
+        conn,
+        kontekst=kontekst,
+        **_zasilek(
+            umowy[0],
+            przyczyna_100="brak",
+            okres_od_tekst="2026-11-02",
+            okres_do_tekst="2026-11-11",
+            czas_pracy_tekst=";".join(czesci),
+        ),
+    )
+    assert conn.execute("SELECT kwota FROM nieobecnosc_zus_rsa").fetchone() == ("1150.53",)
 
 
 def test_platnik_powyzej_20_zasilek_opiekunczy_312_jak_313_v01_v02(tmp_path, conn, kontekst):
