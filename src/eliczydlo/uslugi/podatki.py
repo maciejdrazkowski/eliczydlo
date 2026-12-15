@@ -66,6 +66,7 @@ from eliczydlo.podatki import profil as podatki_profil
 from eliczydlo.podatki import ubezpieczenie as podatki_ubezpieczenie
 from eliczydlo.podatki import urzedy as podatki_urzedy
 from eliczydlo.podatki.deklaracja import WynikMiesiaca
+from eliczydlo.podatki.profil import WYLACZENIA_ART113_UST13
 from eliczydlo.podatki.rejestr_regul import Regula
 from eliczydlo.podatki.wzory_pit36l import WzorPit36L, wzor_dla_roku
 from eliczydlo.terminarz import model as terminarz_model
@@ -1580,6 +1581,21 @@ def _ostrzezenia_urzedu_profilu(
     )
 
 
+def _wymagaj_odpowiedzi_art113(status_vat: str, wylaczenia_art113: tuple[str, ...] | None) -> None:
+    """Podatnik zwolniony musi odpowiedzieć, czy jego działalność jest wyłączona z art. 113 ust. 13.
+
+    Pytanie dotyczy tylko zwolnienia: przy VAT czynnym przepis go nie wymaga, więc profil bez
+    odpowiedzi zapisuje się bez zmian. Odmowa podaje polecenie, którym odpowiedź dopisuje się
+    od razu, a wiersze zapisane przed tą zmianą zostają bez odpowiedzi i działają dalej."""
+    if status_vat == "zwolniony" and wylaczenia_art113 is None:
+        raise NieprawidloweDaneError(
+            "Status VAT „zwolniony” wymaga odpowiedzi, czy działalność jest wyłączona z art. 113 ust. 13 "
+            "ustawy o VAT. Powtórz polecenie z --wylaczenia-art113 brak (gdy wyłączeń nie ma) albo z kodami: "
+            + ", ".join(WYLACZENIA_ART113_UST13) + ".",
+            kod="podatki.profil.brak_odpowiedzi_art113",
+        )
+
+
 def zapisz_profil_podatkowy(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,
@@ -1593,6 +1609,7 @@ def zapisz_profil_podatkowy(
     nazwa_urzedu: str,
     adres_urzedu: str,
     nip_urzedu: str | None = None,
+    wylaczenia_art113: tuple[str, ...] | None = None,
 ) -> WynikZapisuProfilu:
     """`+ Dodaj profil` (kartoteka „Profile podatkowe") — zakłada profil OTWARTY
     (`obowiazuje_do=None`); baza odmówi
@@ -1603,6 +1620,7 @@ def zapisz_profil_podatkowy(
     nazwy urzędu z wykazem `podatki.urzedy`, gdy kod w wykazie jest,
     patrz `_ostrzezenia_urzedu_profilu`."""
     uslugi_kpir.wymagaj_kpir(cfg)
+    _wymagaj_odpowiedzi_art113(status_vat, wylaczenia_art113)
     obowiazuje_od = _parsuj_date_pola(
         obowiazuje_od_tekst,
         blad=NieprawidloweDaneError,
@@ -1619,6 +1637,7 @@ def zapisz_profil_podatkowy(
             nazwa_urzedu=nazwa_urzedu,
             adres_urzedu=adres_urzedu,
             nip_urzedu=nip_urzedu,
+            wylaczenia_art113=wylaczenia_art113,
         )
         dziennik.zapisz(
             conn,
@@ -1649,6 +1668,7 @@ def zaplanuj_zmiane_profilu(
     nazwa_urzedu: str,
     adres_urzedu: str,
     nip_urzedu: str | None = None,
+    wylaczenia_art113: tuple[str, ...] | None = None,
 ) -> WynikZapisuProfilu:
     """`Zaplanuj zmianę profilu` — domyka bieżący otwarty
     profil dniem POPRZEDZAJĄCYM `obowiazuje_od_tekst` i zakłada nowy.
@@ -1660,6 +1680,7 @@ def zaplanuj_zmiane_profilu(
     `zapisz_profil_podatkowy`, patrz jej docstring i
     `_ostrzezenia_urzedu_profilu`."""
     uslugi_kpir.wymagaj_kpir(cfg)
+    _wymagaj_odpowiedzi_art113(status_vat, wylaczenia_art113)
     obowiazuje_od = _parsuj_date_pola(
         obowiazuje_od_tekst,
         blad=NieprawidloweDaneError,
@@ -1676,6 +1697,7 @@ def zaplanuj_zmiane_profilu(
             nazwa_urzedu=nazwa_urzedu,
             adres_urzedu=adres_urzedu,
             nip_urzedu=nip_urzedu,
+            wylaczenia_art113=wylaczenia_art113,
         )
         dziennik.zapisz(
             conn,

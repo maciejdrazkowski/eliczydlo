@@ -186,7 +186,7 @@ def test_adapter_zaplanuj_zmiane_profilu_podatkowego_domyka_i_zaklada_nowy(watek
         kontekst=kontekst_testowy(),
         obowiazuje_od_tekst="2027-01-01",
         forma_opodatkowania="skala",
-        status_vat="zwolniony",
+        status_vat="czynny",
         czestotliwosc_jpk="kwartalna",
         kod_urzedu_skarbowego="1435",
         nazwa_urzedu="US Warszawa-Śródmieście",
@@ -315,7 +315,7 @@ def _zaplanuj_zmiane_z_dialogiem(qtbot, watek, cfg, sciezka_bazy, monkeypatch):
         wynik=QDialog.DialogCode.Accepted,
         obowiazuje_od_tekst="2027-01-01",
         forma_opodatkowania="skala",
-        status_vat="zwolniony",
+        status_vat="czynny",
         czestotliwosc_jpk="kwartalna",
         kod_urzedu_skarbowego="1435",
         nazwa_urzedu="US Warszawa-Śródmieście",
@@ -363,7 +363,7 @@ def test_zaplanuj_zmiane_z_ekranu_zaklada_nowy(qtbot, watek_gotowy, monkeypatch)
     assert nowy.obowiazuje_od == date(2027, 1, 1)
     assert nowy.obowiazuje_do is None
     assert nowy.forma_opodatkowania == "skala"
-    assert nowy.status_vat == "zwolniony"
+    assert nowy.status_vat == "czynny"
     assert nowy.czestotliwosc_jpk == "kwartalna"
     assert nowy.kod_urzedu_skarbowego == "1435"
     assert nowy.nazwa_urzedu == "US Warszawa-Śródmieście"
@@ -409,7 +409,7 @@ def test_zaplanuj_zmiane_nakladajacej_sie_pokazuje_komunikat_a_nie_wywala_okna(
         # własnym początkiem: baza to odrzuca.
         obowiazuje_od_tekst="2025-06-01",
         forma_opodatkowania="skala",
-        status_vat="zwolniony",
+        status_vat="czynny",
         czestotliwosc_jpk="kwartalna",
         kod_urzedu_skarbowego="1435",
         nazwa_urzedu="US Warszawa-Śródmieście",
