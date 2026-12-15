@@ -11,13 +11,12 @@ CREATE TABLE IF NOT EXISTS okres_zawieszenia (
     od TEXT NOT NULL CHECK (date(od) IS od),
 
     -- NULL = zawieszenie bezterminowe (wniosek bez daty wznowienia).
-    do TEXT
-        CHECK (do IS NULL OR date(do) IS do)
-        CHECK (do IS NULL OR do >= od),
-
     -- Minimalny okres zawieszenia z CEIDG: 30 dni (art. 23 ust. 1
     -- ustawy Prawo przedsiębiorców). Dni liczą się włącznie, stąd +1.
-    CHECK (do IS NULL OR julianday(do) - julianday(od) + 1 >= 30),
+    do TEXT
+        CHECK (do IS NULL OR date(do) IS do)
+        CHECK (do IS NULL OR do >= od)
+        CHECK (do IS NULL OR julianday(do) - julianday(od) + 1 >= 30),
 
     -- Skąd wiadomo, że okres jest taki. Wpis bez źródła jest cudzą
     -- pamięcią, nie ustaleniem (jak `podstawa` w `profil_cit`).

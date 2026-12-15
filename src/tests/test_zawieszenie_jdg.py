@@ -27,7 +27,7 @@ from eliczydlo.podatki import deklaracja
 from eliczydlo.podatki import profil as podatki_profil
 from eliczydlo.podatki import skladka_roczna, skladki_spoleczne
 from eliczydlo.uslugi import zawieszenie as uslugi_zawieszenie
-from tests.conftest import kontekst_testowy
+from tests.conftest import kontekst_testowy, oznacz_podmiot
 from tests.test_uslugi_rozliczenie_procesy import _zasiej_podmiot
 
 OD_DZIALALNOSCI = date(2026, 7, 14)
@@ -36,6 +36,7 @@ OD_DZIALALNOSCI = date(2026, 7, 14)
 @pytest.fixture
 def miesieczny(tmp_path):
     cfg, conn = _zasiej_podmiot(tmp_path, "miesieczna")
+    oznacz_podmiot(conn)
     yield cfg, conn
     conn.close()
 
@@ -43,6 +44,7 @@ def miesieczny(tmp_path):
 @pytest.fixture
 def kwartalny(tmp_path):
     cfg, conn = _zasiej_podmiot(tmp_path, "kwartalna")
+    oznacz_podmiot(conn)
     yield cfg, conn
     conn.close()
 
@@ -262,11 +264,12 @@ def test_podstawa_roczna_bez_przychodow_i_kosztow_z_zawieszenia(miesieczny):
 
 def test_cli_dodaje_zawieszenie_i_odmawia_krotkiego(tmp_path, capsys):
     _cfg, conn = _zasiej_podmiot(tmp_path, "miesieczna")
+    oznacz_podmiot(conn)
     conn.close()
     assert (
         main(
             [
-                "--config", str(tmp_path), "podatki", "zawieszenie", "dodaj",
+                "--config", str(tmp_path / "config.toml"), "podatki", "zawieszenie", "dodaj",
                 "--od", "2027-02-01", "--do", "2027-03-31", "--podstawa", "wniosek testowy",
             ]
         )
@@ -276,14 +279,14 @@ def test_cli_dodaje_zawieszenie_i_odmawia_krotkiego(tmp_path, capsys):
     assert (
         main(
             [
-                "--config", str(tmp_path), "podatki", "zawieszenie", "dodaj",
+                "--config", str(tmp_path / "config.toml"), "podatki", "zawieszenie", "dodaj",
                 "--od", "2027-04-01", "--do", "2027-04-10", "--podstawa", "wniosek testowy",
             ]
         )
         == 1
     )
     assert "BŁĄD" in capsys.readouterr().out
-    assert main(["--config", str(tmp_path), "podatki", "zawieszenie", "lista"]) == 0
+    assert main(["--config", str(tmp_path / "config.toml"), "podatki", "zawieszenie", "lista"]) == 0
     wyjscie = capsys.readouterr().out
     assert "1: od 2027-02-01 do 2027-03-31, podstawa: wniosek testowy" in wyjscie
     assert "2027-04-01" not in wyjscie
