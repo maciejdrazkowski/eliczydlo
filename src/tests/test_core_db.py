@@ -131,6 +131,9 @@ def test_migruj_jest_idempotentny(conn: sqlite3.Connection):
         "0103_zasilek_kwota_bezrobotny_art_17c",
         "0104_umowa_wymiar_etatu",
         "0114_wynagrodzenie_natura",
+        "0164_zmiana_przeznaczenia_i_pojazd",
+        "0165_ulga_na_zle_dlugi",
+        "0166_zwrot_nadwyzki_jpk",
         "0170_polityka_bez_rowna_podatkowej",
     ]
     assert druga_runda == []  # nic nowego do zastosowania

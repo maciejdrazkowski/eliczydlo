@@ -17,6 +17,7 @@ import sqlite3
 from dataclasses import dataclass
 from datetime import date, timedelta
 from decimal import ROUND_HALF_UP, Decimal
+from typing import Literal
 
 from eliczydlo.bledy import NieprawidloweDaneError
 from eliczydlo.core.kontekst import Kontekst
@@ -89,7 +90,7 @@ def _waliduj_prawo(prawo: str, proporcja: Decimal | None) -> None:
 
 def _zakup_z_rejestru(conn: sqlite3.Connection, faktura_zakupu_id: int) -> sqlite3.Row:
     conn.row_factory = sqlite3.Row
-    wiersz = conn.execute(
+    wiersz: sqlite3.Row | None = conn.execute(
         "SELECT r.*, f.netto AS netto_faktury, f.vat AS vat_faktury "
         "FROM rejestr_vat_zakup r JOIN faktura_zakupu f ON f.id = r.faktura_zakupu_id "
         "WHERE r.faktura_zakupu_id = ?",
@@ -188,7 +189,7 @@ def wejscie_pojazdu(
                 str(udzial),
             ),
         )
-        prawo = "pelne" if udzial == _JEDEN else "czesciowe"
+        prawo: Literal["pelne", "czesciowe"] = "pelne" if udzial == _JEDEN else "czesciowe"
         rv.zasilanie_zakup(
             conn,
             faktura_zakupu_id,
