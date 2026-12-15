@@ -77,6 +77,11 @@ _TYLKO_OKNO: dict[Klucz, str] = {
         "plikiem); tylko odczyt. CLI `zus dra-rca-kedu` dostaje ten sam powód jako odmowę "
         "`dra_rca_kedu_platnika`, bo ta funkcja sprawdza wymóg pierwsza."
     ),
+    ("eliczydlo.uslugi.zakupy_zagraniczne", "dzien_obowiazku"): (
+        "dzień obowiązku podatkowego importu usług (tylko odczyt daty); okno i strona liczą z niego "
+        "dzień kursu VAT przed pobraniem kursu. CLI nie potrzebuje tej funkcji: zakup zagraniczny "
+        "odmawia bez kursu VAT i podaje w komunikacie ten sam dzień, a `kurs nbp --data` przyjmuje go od użytkownika."
+    ),
     ("eliczydlo.uslugi.place", "wiersze_pit11"): (
         "stan PIT-11 za rok na osobę (tabela na oknie i na stronie); tylko SELECT, bez zapisu. "
         "Wystawienie PIT-11 w CLI (`place pit11`) pokazuje ten sam stan, gdy odmawia partii."

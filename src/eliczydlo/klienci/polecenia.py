@@ -1883,6 +1883,13 @@ def odrzuc_propozycje_reguly(
     uslugi_kpir.odrzuc_propozycje_reguly(cfg, conn, sprzedawca_nip, kontekst=kontekst)
 
 
+def dzien_obowiazku_importu(data_wykonania: str, data_wystawienia: str, data_zaplaty: str) -> date:
+    """Dzień obowiązku podatkowego importu usług: od niego kurs VAT bierze się z
+    ostatniego dnia roboczego przed tym dniem. Okno i strona pobierają kurs VAT dla
+    tego dnia (ta sama funkcja usługowa co CLI, reguła 4)."""
+    return uslugi_zakupy_zagraniczne.dzien_obowiazku(data_wykonania, data_wystawienia, data_zaplaty)
+
+
 def dodaj_zakup_zagraniczny(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,
@@ -1893,12 +1900,16 @@ def dodaj_zakup_zagraniczny(
     kraj_dostawcy: str,
     nr_vat_dostawcy: str,
     data_wystawienia: str,
+    data_wykonania: str,
     data_zaplaty: str,
     waluta: str,
     kwota_netto: str,
     kwota_vat: str | None = None,
     kurs_nbp: str | None = None,
     tabela_nbp: str | None = None,
+    kurs_vat: str | None = None,
+    tabela_vat: str | None = None,
+    usluga_zwolniona: bool | None = None,
     vat_do_kosztow: bool | None = None,
     opis: str | None = None,
     kolumna_kosztu: str = "15",
@@ -1917,12 +1928,16 @@ def dodaj_zakup_zagraniczny(
         kraj_dostawcy=kraj_dostawcy,
         nr_vat_dostawcy=nr_vat_dostawcy,
         data_wystawienia=data_wystawienia,
+        data_wykonania=data_wykonania,
         data_zaplaty=data_zaplaty,
         waluta=waluta,
         kwota_netto=kwota_netto,
         kwota_vat=kwota_vat,
         kurs_nbp=kurs_nbp,
         tabela_nbp=tabela_nbp,
+        kurs_vat=kurs_vat,
+        tabela_vat=tabela_vat,
+        usluga_zwolniona=usluga_zwolniona,
         vat_do_kosztow=vat_do_kosztow,
         opis=opis,
         kolumna_kosztu=kolumna_kosztu,
