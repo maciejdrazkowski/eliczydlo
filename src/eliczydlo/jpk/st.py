@@ -2,14 +2,12 @@
 
 ## Dlaczego ten plik w ogóle istnieje
 
-Sprawdzone u źródła (podatki.gov.pl → „JPK_PD", gov.pl/web/kas
-→ „Struktury JPK w podatkach dochodowych"): obowiązek prowadzenia
-ewidencji środków trwałych **przy użyciu programów komputerowych i
-przesyłania jej strukturą logiczną** wchodzi w życie **1 stycznia
-2026 r. dla podatników obowiązanych przesyłać JPK_V7M** — czyli dla tej
-działalności od pierwszego roku. Plik składa się **po zakończeniu roku
-podatkowego, w terminie do dnia upływu terminu złożenia zeznania**, więc
-razem z JPK_PKPiR i PIT-36L za 2026 r.
+Przesyłanie ewidencji środków trwałych jest roczne: plik składa się po
+zakończeniu roku podatkowego, w terminie do upływu terminu złożenia zeznania
+(art. 24a ust. 1e pkt 1 ustawy o PIT), czyli razem z JPK_PKPiR. Za który rok plik
+jest obowiązkowy, mówi art. 66 ust. 1 ustawy zmieniającej (Dz.U. 2021 poz. 2105):
+od roku 2026 dla podatnika składającego JPK_V7M, od roku 2027 dla pozostałych.
+To rozstrzyga `uslugi.skrzynka._termin_jpk_kpir`, nie ten moduł.
 
 Struktura: `JPK_ST(1)`, `wersjaSchemy="1-2"`, wariant 1, namespace
 `http://jpk.mf.gov.pl/wzor/2024/11/26/11262/` (jeszcze inny niż

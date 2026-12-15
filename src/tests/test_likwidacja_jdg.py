@@ -23,6 +23,7 @@ from eliczydlo.core import db, dziennik
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.jpk import dane as jpk_dane
 from eliczydlo.kpir import model as kpir_model
+from eliczydlo.terminarz import model as terminarz_model
 from eliczydlo.kpir import zamkniecie as kpir_zamkniecie
 from eliczydlo.kpir import zamkniecie_roku
 from eliczydlo.uslugi import skrzynka as uslugi_skrzynka
@@ -224,7 +225,13 @@ def test_pit36l_i_jpk_pkpir_za_rok_zakonczenia_do_2_maja_2028(tmp_path, conn: sq
 
     # 30.04.2028 to niedziela, 1.05 święto: termin przechodzi na wtorek 2.05.2028.
     assert any(t.opis.startswith("Zeznanie PIT-36L za 2027") and t.data == date(2028, 5, 2) for t in terminy)
-    assert any(t.opis.startswith("JPK_PKPiR za 2027") and t.data == date(2028, 5, 2) for t in terminy)
+    # JPK_PKPiR zależy od profilu (`_termin_jpk_kpir`), więc tu sprawdzam sam mechanizm roczny.
+    przesuwane, nieprzesuwane = terminarz_model.roczne_kpir(
+        date(2028, 1, 10), jpk_za_rok=2027, po_zakonczeniu=KONIEC
+    )
+    # Data ustawowa 30.04.2028 (niedziela); przesuniecie na 2.05 robi `najblizsze`.
+    assert [d for d, o in przesuwane if o.startswith("JPK_PKPiR")] == [date(2028, 4, 30)]
+    assert nieprzesuwane == []
 
 
 def test_wykaz_skladnikow_na_dzien_zakonczenia(tmp_path, conn: sqlite3.Connection, kontekst):

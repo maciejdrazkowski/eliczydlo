@@ -34,6 +34,7 @@ from eliczydlo.kpir import stan as kpir_stan
 from eliczydlo.kpir import wydruk as kpir_wydruk
 from eliczydlo.kpir import zamkniecie as kpir_zamkniecie
 from eliczydlo.kpir import zamkniecie_roku as kpir_zamkniecie_roku
+from eliczydlo.podatki.momenty import dzien_w_polsce, okres_miesieczny
 from eliczydlo.rejestr_vat import model as rv_model
 from eliczydlo.rejestr_vat.model import PrawoDoOdliczenia
 from eliczydlo.uslugi import rozliczenie as uslugi_rozliczenie
@@ -165,6 +166,11 @@ def opis_kosztu_zakupu(wynik: kpir_model.WynikKsiegowaniaFaktury) -> str:
     cofnięcia księgowania, bo program takiej operacji nie ma."""
     prog = f"{kpir_model.PROG_SRODKA_TRWALEGO:.0f}"
     koszt = f"Koszt w KPiR: {wynik.koszt_w_kpir:.2f} zł."
+    if wynik.przychod_w_kpir:
+        koszt += (
+            f" Nadwyżka korekty ponad koszty miesiąca, {wynik.przychod_w_kpir:.2f} zł, "
+            "idzie do przychodu w KPiR (art. 22 ust. 7d ustawy o PIT)."
+        )
     if not wynik.wartosc_powyzej_progu:
         return koszt
     if wynik.wartosc_poczatkowa is not None:
@@ -297,6 +303,36 @@ def oznacz_zakup_jako_nie_srodek(
             )
 
 
+def _wymagaj_miesiaca_korekty(
+    conn: sqlite3.Connection, faktura_zakupu_id: int, miesiac: str
+) -> None:
+    """Korekta zakupu z KSeF wchodzi do KPiR w miesiącu, w którym ją otrzymano
+    (art. 22 ust. 7c ustawy o PIT), a nie w miesiącu zakupu. Okres otrzymania
+    wyznacza ten sam dzień w Polsce, który rejestr VAT bierze do prawa do
+    odliczenia (data przyjęcia w KSeF), więc KPiR i rejestr VAT nie rozjadą się."""
+    wiersz = conn.execute(
+        "SELECT rodzaj_faktury, zrodlo, data_przyjecia_ksef, numer_faktury "
+        "FROM faktura_zakupu WHERE id = ?",
+        (faktura_zakupu_id,),
+    ).fetchone()
+    if wiersz is None or wiersz[1] != "ksef" or wiersz[0] not in kpir_model.RODZAJE_KOREKTY_ZAKUPU:
+        return
+    if not wiersz[2]:
+        raise KpirError(
+            f"Faktura korygująca {wiersz[3]} nie ma daty przyjęcia w KSeF, a z niej liczy się "
+            "miesiąc otrzymania korekty. Bez tej daty korekta nie zostanie zaksięgowana.",
+            kod="kpir.korekta_bez_daty_przyjecia",
+        )
+    otrzymano = okres_miesieczny(dzien_w_polsce(wiersz[2]))
+    if miesiac != otrzymano:
+        raise KpirError(
+            f"Faktura korygująca {wiersz[3]} została otrzymana w {otrzymano}. Jej koszt "
+            f"wchodzi do KPiR w miesiącu otrzymania (art. 22 ust. 7c ustawy o PIT), a podano "
+            f"{miesiac}. Zaksięguj korektę w miesiącu {otrzymano}.",
+            kod="kpir.korekta_poza_miesiacem_otrzymania",
+        )
+
+
 def _vat_nieodliczony_z_faktury(
     conn: sqlite3.Connection,
     faktura_zakupu_id: int,
@@ -354,6 +390,7 @@ def zaksieguj_zakup_i_eksportuj(
     wymagaj_kpir(cfg)
     with operacja(conn, kontekst):
         with transakcja(conn):
+            _wymagaj_miesiaca_korekty(conn, faktura_zakupu_id, miesiac)
             vat_nieodliczony = _vat_nieodliczony_z_faktury(
                 conn,
                 faktura_zakupu_id,
