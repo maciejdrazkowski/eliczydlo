@@ -4,10 +4,9 @@ Auth (challenge → XAdES-BES → token sesyjny), pull faktur zakupowych, push F
 offline24. Uwierzytelnianie i pobieranie (`auth.py`, `pull.py`) jest
 zweryfikowane na żywym `api-test.ksef.mf.gov.pl`. Wysyłka
 (`wyslij.py`) i dosyłka faktur offline24 (`dosylka.py`) też
-(patrz sekcje niżej). Jedyny pozostały brak to KOD II (certyfikat offline KSeF) — patrz
-(patrz sekcje niżej). Certyfikat do logowania i certyfikat offline (podpis KOD II) da się
-pozyskać samemu przez API (`certyfikaty.py`, sekcja niżej); brakiem pozostaje samo rysowanie
-KOD II na wydruku — patrz `faktury/README.md`, sekcja "Blokady".
+(patrz sekcje niżej). Certyfikat do logowania i certyfikat offline (podpis KOD II) da się pozyskać przez API
+(`certyfikaty.py`, sekcja niżej). KOD I i KOD II na wydruku liczy `kody_qr.py` (sekcja
+"Kody QR KOD I / KOD II").
 
 ## Wnioski o certyfikaty (`certyfikaty.py`)
 
@@ -37,6 +36,25 @@ Granice wynikające z dokumentacji MF i OpenAPI 2.0:
 Zweryfikowane E2E na żywym `api-test.ksef.mf.gov.pl` (testy `ksef_test` w
 `tests/test_ksef_certyfikaty_e2e.py`): Authentication i Offline kończą plikiem .p12, kolejne
 uwierzytelnienie biegnie z pliku, nie z fallbacku.
+
+## Kody QR KOD I / KOD II (`kody_qr.py`)
+
+KOD I to link do faktury w KSeF: `https://{host}/invoice/{NIP}/{DD-MM-RRRR}/{skrót}`.
+Skrót to SHA-256 pliku faktury w Base64URL bez dopełnienia. Host zależy od środowiska:
+`test` daje `qr-test.ksef.mf.gov.pl`, `demo` daje `qr-demo.ksef.mf.gov.pl`, `prod` daje
+`qr.ksef.mf.gov.pl` (tabela z `kody-qr.md`).
+
+KOD II jest tylko przy fakturze offline (`tryb_wystawienia = 'offline'`):
+`https://{host}/certificate/Nip/{NIP}/{NIP}/{numer seryjny}/{skrót}/{podpis}`. Podpis liczy się
+z ciągu bez `https://` i bez końcowego `/`. ECDSA P-256 daje r || s po 32 bajty (IEEE P1363),
+RSA daje RSASSA-PSS z SHA-256, MGF1 z SHA-256 i solą 32 bajty. Oba w Base64URL bez dopełnienia.
+Numer seryjny to numer X.509 certyfikatu offline w hex, wielkimi literami.
+
+Certyfikat offline czyta się z `ksef-offline-{środowisko}.p12` w katalogu sekretów, bez hasła
+(tak zapisuje go `ksef certyfikat-wniosek --typ offline`). Brak pliku nie blokuje wystawienia,
+ale faktura offline bez numeru KSeF nie dostaje PDF-u (`faktury.wizualizacja.pdf_bez_kodu_ii`).
+Uszkodzony albo nieczytelny plik nie blokuje wystawienia: PDF nie powstaje, a przyczynę
+pokazuje odświeżenie PDF-u przed dosyłką.
 
 ## Dosyłka faktur offline24
 

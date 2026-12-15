@@ -102,9 +102,12 @@ def waliduj_razem_wydatki(kol14: Decimal, kol15: Decimal, kol16: Decimal) -> Non
         )
 
 
-def koszty_do_dochodu(kol12: Decimal, kol13: Decimal, kol16: Decimal) -> Decimal:
-    """Koszty ogółem do wyliczenia dochodu = kol. 12 + kol. 13 + kol. 16 —
+def koszty_do_dochodu(
+    kol12: Decimal, kol13: Decimal, kol16: Decimal, natura: Decimal = Decimal("0")
+) -> Decimal:
+    """Koszty ogółem do wyliczenia dochodu = kol. 12 + kol. 13 + kol. 16 minus
+    wynagrodzenia w naturze ujęte w innej kolumnie (objaśnienie 22 pkt 2 lit. b).
     NIE 'suma 12-16' (kol.16 już zawiera 14+15, doliczenie osobno 14/15
-    policzyłoby je podwójnie; ta funkcja bierze tylko 12, 13 i 16, zgodnie
-    z planem i zadanie)."""
-    return kol12 + kol13 + kol16
+    policzyłoby je podwójnie; ta funkcja bierze tylko 12, 13 i 16).
+    `natura` to część kolumny 14 tego wpisu, której koszt jest też w 12, 13 albo 15."""
+    return kol12 + kol13 + kol16 - natura

@@ -1,4 +1,5 @@
-"""Pliki KEDU 5.7: jedna deklaracja ZUS DRA miesięczna oraz zgłoszenia ZUS ZUA i ZZA (`buduj_zgloszenie_xml`).
+"""Pliki KEDU 5.7: deklaracja ZUS DRA za miesiąc oraz zgłoszenia ZUS: ZUA i ZZA (`buduj_zgloszenie_xml`),
+ZWUA (`buduj_wyrejestrowanie_xml`), ZPA (`buduj_zgloszenie_platnika_xml`).
 
 Zakres: płatnik to ubezpieczony opłacający składki wyłącznie za siebie,
 kod tytułu ubezpieczenia 05 10/05 12 (składki standardowe: przy zbiegu
@@ -539,22 +540,33 @@ def buduj_xml(dane: DaneDRA, *, katalog_xsd: Path) -> bytes:
     return tresc
 
 
-#: Zgłoszenia, które buduje `buduj_zgloszenie_xml` (DU/2026/518 § 1 ust. 1 pkt 1 i 3): ZUS ZUA
-#: (do ubezpieczeń społecznych i zdrowotnego) i ZUS ZZA (do ubezpieczenia zdrowotnego). Obie
-#: mają ten sam układ bloków I, II, III i V w schemacie, więc jeden generator.
+#: Zgłoszenia ZUA i ZZA buduje `buduj_zgloszenie_xml` (DU/2026/518 § 1 ust. 1 pkt 1 i 3). Mają
+#: ten sam układ bloków I, II, III i V w schemacie, więc jeden generator.
 RODZAJE_ZGLOSZEN = ("ZUA", "ZZA")
-#: Wzory bez generatora i powód odmowy. Wzór ZWUA wymaga kodu przyczyny wyrejestrowania,
-#: którego wykaz nie jest w repozytorium; ZPA ma w bloku III pole o nieustalonym znaczeniu;
-#: RUD nie ma typu w `kedu_5_7.xsd`, więc plik nie przeszedłby walidacji.
-_BRAK_WZORU = {
-    "ZWUA": "Zgłoszenie wyrejestrowania (ZWUA) wymaga kodu przyczyny z wykazu, którego program nie ma.",
-    "ZPA": "Zgłoszenie płatnika (ZPA) ma pole III p9 o nieustalonym znaczeniu, więc program go nie wypełnia.",
-    "RUD": "Zgłoszenie umowy o dzieło (RUD) nie ma typu w schemacie KEDU 5.7, więc program go nie buduje.",
-}
+#: Wykaz kodów przyczyny wyrejestrowania ubezpieczonego (ZWUA, blok IV p3, typ
+#: `t_KodPrzyczynyWyrejestrUbezp_B_3`). Źródło: rozporządzenie Ministra Rodziny, Pracy i Polityki
+#: Społecznej z 9 kwietnia 2026 r. (Dz.U. 2026 poz. 518), załącznik nr 24 „Kody wykorzystywane przy
+#: wypełnianiu dokumentów”, pkt VII („Kod przyczyny wyrejestrowania ubezpieczonego”). Kod 100 to
+#: ustanie tytułu do ubezpieczeń, a 500 zgon; pozostałe opisują inne przyczyny z tego samego wykazu.
+KODY_PRZYCZYN_WYREJESTROWANIA = ("100", "500", "600", "700", "750", "800")
+#: Tytuły z grupy 01 to pracownicy (załącznik nr 24, pkt I.1, 01 10 pracownik). Przy wyrejestrowaniu
+#: pracownika ZUS wymaga bloku V (rozwiązanie stosunku pracy), którego program nie wypełnia.
+_GRUPA_PRACOWNIKA = "01"
+#: Zgłoszenie umowy o dzieło (RUD) nie ma typu w `kedu_5_7.xsd`, więc generator go nie buduje.
+#: Kanał według zus.pl (formularz „Zgłoszenie umowy o dzieło”, aktualizacja 30 czerwca 2026 r.):
+#: formularz jest do wypełnienia i wydruku z PDF oraz dostępny na eZUS.
+_RUD_BRAK_WZORU = (
+    "Zgłoszenie umowy o dzieło (RUD) nie ma typu w schemacie kedu_5_7.xsd, więc program go nie buduje. "
+    "Według zus.pl formularz RUD („Zgłoszenie umowy o dzieło”) wypełnia się i drukuje z PDF "
+    "albo wypełnia na eZUS, gdzie jest dostępny."
+)
 #: Termin zgłoszenia do ubezpieczeń: 7 dni od daty powstania obowiązku (art. 36 ust. 4 ustawy o
 #: systemie ubezpieczeń społecznych). Termin ustawowy nie podlega przesunięciu na dzień roboczy,
 #: więc idzie przez `terminy_jednorazowe_nieprzesuwane`, a nie przez zasadę art. 12 Ordynacji.
 DNI_NA_ZGLOSZENIE = 7
+#: Termin zgłoszenia wyrejestrowania: 7 dni od zaistnienia faktu wygaśnięcia tytułu (art. 36 ust. 11
+#: ustawy o systemie ubezpieczeń społecznych).
+DNI_NA_WYREJESTROWANIE = 7
 
 
 @dataclass(frozen=True)
@@ -568,12 +580,22 @@ class OsobaZgloszenia:
 
 
 def termin_zgloszenia(data_powstania: date, opis: str) -> tuple[date, str]:
-    """Termin zgłoszenia ubezpieczeniowego (ZUA, ZZA, ZWUA): 7 dni od daty zdarzenia.
+    """Termin zgłoszenia ZUA i ZZA: 7 dni od daty powstania obowiązku ubezpieczenia.
 
     Zwraca parę `(data, opis)` wprost dla `terminarz.najblizsze(terminy_jednorazowe_nieprzesuwane=...)`.
     Opis podaje wołający, bo tu wiadomo tylko, jaki to termin, a nie kogo dotyczy w skrzynce.
     """
     return data_powstania + timedelta(days=DNI_NA_ZGLOSZENIE), opis
+
+
+def termin_wyrejestrowania(ostatni_dzien_tytulu: date, opis: str) -> tuple[date, str]:
+    """Termin zgłoszenia wyrejestrowania ZWUA: 7 dni od ostatniego dnia tytułu do ubezpieczeń.
+
+    Ustawa liczy od zaistnienia faktu wygaśnięcia tytułu, nie podaje dnia, w którym ten fakt ma być
+    liczony. Liczenie od ostatniego dnia tytułu daje wcześniejszy z dopuszczalnych terminów, więc jest
+    bezpieczne. Zwraca parę `(data, opis)` jak `termin_zgloszenia`.
+    """
+    return ostatni_dzien_tytulu + timedelta(days=DNI_NA_WYREJESTROWANIE), opis
 
 
 def _sprawdz_zgloszenie(osoba: OsobaZgloszenia, nip_platnika: str, kod_tytulu: str) -> None:
@@ -593,12 +615,63 @@ def _sprawdz_zgloszenie(osoba: OsobaZgloszenia, nip_platnika: str, kod_tytulu: s
         raise NieprawidloweDaneError(
             "Data urodzenia zgłaszanej osoby nie zgadza się z datą zakodowaną w PESEL-u.", kod="zus.zgloszenie_dane"
         )
-    if len(nip_platnika) != 10 or not (nip_platnika.isascii() and nip_platnika.isdigit()):
-        raise NieprawidloweDaneError("NIP płatnika nie ma 10 cyfr.", kod="zus.zgloszenie_dane")
+    _sprawdz_nip(nip_platnika)
     if not re.fullmatch(r"\d{6}", kod_tytulu):
         raise NieprawidloweDaneError(
             f"Kod tytułu ubezpieczenia {kod_tytulu!r} nie ma 6 cyfr.", kod="zus.zgloszenie_dane"
         )
+
+
+def _sprawdz_nip(nip_platnika: str) -> None:
+    if len(nip_platnika) != 10 or not (nip_platnika.isascii() and nip_platnika.isdigit()):
+        raise NieprawidloweDaneError("NIP płatnika nie ma 10 cyfr.", kod="zus.zgloszenie_dane")
+
+
+def _el(parent: etree._Element, nazwa: str, tekst: str | None = None) -> etree._Element:
+    e = etree.SubElement(parent, f"{{{PRZESTRZEN_NAZW}}}{nazwa}")
+    if tekst is not None:
+        e.text = tekst
+    return e
+
+
+def _koperta_kedu(rodzaj: str, *, producent: str, symbol: str, wersja: str) -> tuple[etree._Element, etree._Element]:
+    """Korzeń KEDU z nagłówkiem programu i pusty blok `ZUS<rodzaj>`. Zwraca (korzeń, dokument)."""
+    root = etree.Element(f"{{{PRZESTRZEN_NAZW}}}KEDU", nsmap={None: PRZESTRZEN_NAZW}, wersja_schematu=WERSJA_SCHEMATU)
+    program = _el(_el(root, "naglowek.KEDU"), "program")
+    _el(program, "producent", producent)
+    _el(program, "symbol", symbol)
+    _el(program, "wersja", wersja)
+    dokument = etree.SubElement(root, f"{{{PRZESTRZEN_NAZW}}}ZUS{rodzaj}", id_dokumentu="1")
+    return root, dokument
+
+
+def _zapisz_platnika_i_osobe(dokument: etree._Element, nip_platnika: str, osoba: OsobaZgloszenia) -> None:
+    """Blok II (płatnik) i blok III (`t_DAU`, osoba) wspólne dla ZUA, ZZA i ZWUA."""
+    _el(_el(dokument, "II"), "p1", nip_platnika)
+    blok_iii = _el(dokument, "III")
+    _el(blok_iii, "p1", osoba.pesel)
+    _el(blok_iii, "p5", osoba.nazwisko.upper())
+    _el(blok_iii, "p6", osoba.imie.upper())
+    _el(blok_iii, "p7", osoba.data_urodzenia.isoformat())
+
+
+def _zapisz_kod_tytulu(blok: etree._Element, kod_tytulu: str) -> None:
+    """Pole `p1` typu `t_KodTytuluUbezpieczenia_6` w bloku V (ZUA, ZZA) albo IV (ZWUA)."""
+    kod = _el(blok, "p1")
+    _el(kod, "p1", kod_tytulu[:4])
+    _el(kod, "p2", kod_tytulu[4])
+    _el(kod, "p3", kod_tytulu[5])
+
+
+def _waliduj_kedu(root: etree._Element, rodzaj: str, katalog_xsd: Path) -> bytes:
+    tresc = b'<?xml version="1.0" encoding="UTF-8"?>\n' + etree.tostring(root, encoding="UTF-8")
+    wynik = WalidatorXSD(katalog_xsd / PLIK_XSD).waliduj(tresc)
+    if not wynik.ok:
+        raise NieprawidloweDaneError(
+            f"Zgłoszenie {rodzaj} nie przechodzi schematu {PLIK_XSD}, plik nie powstał:\n  "
+            + "\n  ".join(wynik.bledy[:10]), kod="zus.zgloszenie_niezgodne_z_schematem"
+        )
+    return tresc
 
 
 def buduj_zgloszenie_xml(
@@ -620,47 +693,112 @@ def buduj_zgloszenie_xml(
     `nip_platnika` (blok II). Blok IV (dane osobowe) i pola klasyfikacji zgłoszenia zostają puste:
     schemat ich nie wymaga, a ich wartości program nie zna.
 
-    Dla innych rodzajów (ZWUA, ZPA, RUD) funkcja odmawia z powodem z `_BRAK_WZORU`.
-    Wynik przechodzi walidację XSD przed zwróceniem; niezgodny plik nie powstaje.
+    Wyrejestrowanie buduje `buduj_wyrejestrowanie_xml`, zgłoszenie płatnika `buduj_zgloszenie_platnika_xml`.
+    Dla RUD funkcja odmawia z kanałem według zus.pl. Wynik przechodzi walidację XSD przed zwróceniem;
+    niezgodny plik nie powstaje.
     """
+    if rodzaj == "RUD":
+        raise NieprawidloweDaneError(_RUD_BRAK_WZORU, kod="zus.zgloszenie_brak_wzoru")
     if rodzaj not in RODZAJE_ZGLOSZEN:
-        raise NieprawidloweDaneError(
-            _BRAK_WZORU.get(rodzaj, f"Nieznany rodzaj zgłoszenia {rodzaj!r}."), kod="zus.zgloszenie_brak_wzoru"
-        )
+        raise NieprawidloweDaneError(f"Ten generator nie buduje zgłoszenia {rodzaj!r}.", kod="zus.zgloszenie_dane")
     _sprawdz_zgloszenie(osoba, nip_platnika, kod_tytulu)
+    root, dokument = _koperta_kedu(rodzaj, producent=producent, symbol=symbol, wersja=wersja)
+    _el(_el(dokument, "I"), "p3", data_powstania.isoformat())
+    _zapisz_platnika_i_osobe(dokument, nip_platnika, osoba)
+    _zapisz_kod_tytulu(_el(dokument, "V"), kod_tytulu)
+    return _waliduj_kedu(root, rodzaj, katalog_xsd)
 
-    ns = PRZESTRZEN_NAZW
 
-    def el(parent: etree._Element, nazwa: str, tekst: str | None = None) -> etree._Element:
-        e = etree.SubElement(parent, f"{{{ns}}}{nazwa}")
-        if tekst is not None:
-            e.text = tekst
-        return e
+def buduj_wyrejestrowanie_xml(
+    osoba: OsobaZgloszenia,
+    kod_tytulu: str,
+    ostatni_dzien_tytulu: date,
+    kod_przyczyny: str,
+    *,
+    nip_platnika: str,
+    producent: str,
+    symbol: str,
+    wersja: str,
+    katalog_xsd: Path,
+) -> bytes:
+    """KEDU z wyrejestrowaniem ZUS ZWUA osoby `osoba` z tytułu `kod_tytulu`.
 
-    root = etree.Element(f"{{{ns}}}KEDU", nsmap={None: ns}, wersja_schematu=WERSJA_SCHEMATU)
-    program = el(el(root, "naglowek.KEDU"), "program")
-    el(program, "producent", producent)
-    el(program, "symbol", symbol)
-    el(program, "wersja", wersja)
+    `ostatni_dzien_tytulu` to ostatni dzień tytułu do ubezpieczeń. Wyrejestrowanie idzie z dniem następnym
+    (poradnik ZUS ZWUA: pracownik zatrudniony do 12 stycznia 2019 r. wyrejestrowany z dniem 13 stycznia
+    2019 r.), więc ten dzień plus jeden trafia do bloku IV p2. Termin zgłoszenia liczy `termin_wyrejestrowania`.
+    `kod_przyczyny` musi być z `KODY_PRZYCZYN_WYREJESTROWANIA` (blok IV p3); wyboru przyczyny nie robi generator.
 
-    dokument = etree.SubElement(root, f"{{{ns}}}ZUS{rodzaj}", id_dokumentu="1")
-    el(el(dokument, "I"), "p3", data_powstania.isoformat())
-    el(el(dokument, "II"), "p1", nip_platnika)
-    blok_iii = el(dokument, "III")
-    el(blok_iii, "p1", osoba.pesel)
-    el(blok_iii, "p5", osoba.nazwisko.upper())
-    el(blok_iii, "p6", osoba.imie.upper())
-    el(blok_iii, "p7", osoba.data_urodzenia.isoformat())
-    kod = el(el(dokument, "V"), "p1")
-    el(kod, "p1", kod_tytulu[:4])
-    el(kod, "p2", kod_tytulu[4])
-    el(kod, "p3", kod_tytulu[5])
-
-    tresc = b'<?xml version="1.0" encoding="UTF-8"?>\n' + etree.tostring(root, encoding="UTF-8")
-    wynik = WalidatorXSD(katalog_xsd / PLIK_XSD).waliduj(tresc)
-    if not wynik.ok:
+    Osoba z grupy 01 odmawia: wyrejestrowanie pracownika niesie blok V (rozwiązanie stosunku pracy), którego
+    program nie wypełnia. Dla pozostałych tytułów blok V nie jest wypełniany. Wynik przechodzi walidację XSD.
+    """
+    _sprawdz_zgloszenie(osoba, nip_platnika, kod_tytulu)
+    if kod_tytulu.startswith(_GRUPA_PRACOWNIKA):
         raise NieprawidloweDaneError(
-            f"Zgłoszenie {rodzaj} nie przechodzi schematu {PLIK_XSD}, plik nie powstał:\n  "
-            + "\n  ".join(wynik.bledy[:10]), kod="zus.zgloszenie_niezgodne_z_schematem"
+            "Wyrejestrowanie pracownika wymaga bloku V (rozwiązanie stosunku pracy), którego program nie wypełnia.",
+            kod="zus.zgloszenie_brak_bloku_v",
         )
-    return tresc
+    if kod_przyczyny not in KODY_PRZYCZYN_WYREJESTROWANIA:
+        raise NieprawidloweDaneError(
+            f"Kod przyczyny wyrejestrowania {kod_przyczyny!r} nie jest w wykazie z załącznika nr 24.",
+            kod="zus.zgloszenie_dane",
+        )
+    root, dokument = _koperta_kedu("ZWUA", producent=producent, symbol=symbol, wersja=wersja)
+    _el(_el(dokument, "I"), "p1", "true")
+    _zapisz_platnika_i_osobe(dokument, nip_platnika, osoba)
+    blok_iv = _el(dokument, "IV")
+    _zapisz_kod_tytulu(blok_iv, kod_tytulu)
+    _el(blok_iv, "p2", (ostatni_dzien_tytulu + timedelta(days=1)).isoformat())
+    _el(blok_iv, "p3", kod_przyczyny)
+    return _waliduj_kedu(root, "ZWUA", katalog_xsd)
+
+
+@dataclass(frozen=True)
+class WpisRejestrowy:
+    """Wpis spółki do KRS: bloki III p6 do p8 zgłoszenia ZPA."""
+
+    #: p6: data wpisu do rejestru.
+    data_wpisu: date
+    #: p7: numer KRS, 10 cyfr.
+    numer_krs: str
+    #: p8: nazwa organu rejestrowego, czyli sądu rejestrowego.
+    organ: str
+
+
+def buduj_zgloszenie_platnika_xml(
+    *,
+    nazwa: str,
+    nip_platnika: str,
+    wpis: WpisRejestrowy,
+    data_powstania_skladek: date,
+    producent: str,
+    symbol: str,
+    wersja: str,
+    katalog_xsd: Path,
+) -> bytes:
+    """KEDU ze zgłoszeniem płatnika składek ZUS ZPA dla spółki wpisanej do KRS.
+
+    `data_powstania_skladek` trafia do bloku III p9, czyli „Data powstania obowiązku opłacania składek”
+    z formularza ZUS ZPA. Bloku III p2 do p4 nie wypełnia się (jednostka budżetowa, zakład budżetowy, organ
+    założycielski): generator buduje zgłoszenie spółki, a te pola dotyczą podmiotów innych niż spółka.
+    Blok I zaznacza zgłoszenie. Wynik przechodzi walidację XSD przed zwróceniem.
+    """
+    _sprawdz_nip(nip_platnika)
+    if not 1 <= len(nazwa) <= 62:
+        raise NieprawidloweDaneError("Nazwa płatnika ma od 1 do 62 znaków.", kod="zus.zgloszenie_dane")
+    if not re.fullmatch(r"\d{10}", wpis.numer_krs):
+        raise NieprawidloweDaneError("Numer KRS ma 10 cyfr.", kod="zus.zgloszenie_dane")
+    if not 1 <= len(wpis.organ) <= 72:
+        raise NieprawidloweDaneError(
+            "Nazwa organu rejestrowego ma od 1 do 72 znaków.", kod="zus.zgloszenie_dane"
+        )
+    root, dokument = _koperta_kedu("ZPA", producent=producent, symbol=symbol, wersja=wersja)
+    _el(_el(dokument, "I"), "p1", "true")
+    _el(_el(dokument, "II"), "p1", nip_platnika)
+    blok_iii = _el(dokument, "III")
+    _el(blok_iii, "p1", nazwa)
+    _el(blok_iii, "p5", "true")
+    _el(blok_iii, "p6", wpis.data_wpisu.isoformat())
+    _el(blok_iii, "p7", wpis.numer_krs)
+    _el(blok_iii, "p8", wpis.organ)
+    _el(blok_iii, "p9", data_powstania_skladek.isoformat())
+    return _waliduj_kedu(root, "ZPA", katalog_xsd)

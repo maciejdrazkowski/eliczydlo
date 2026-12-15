@@ -47,6 +47,7 @@ class Wpis(NamedTuple):
 MAPA: dict[str, Wpis] = {
     # --- etap ---
     "eksportuj_ksiege": Wpis("ksiega", "1e"),
+    "ustaw_wynagrodzenie_natura": Wpis("ksiega", "1e"),
     # Pulpit: „Sprawdź integralność bazy” (docelowo także Centrum → Backup).
     "sprawdz_integralnosc_bazy": Wpis("pulpit", "1e"),
     # --- etap: KSeF i faktury ---
