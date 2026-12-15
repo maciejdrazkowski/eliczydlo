@@ -9,6 +9,7 @@ składa płatnik sam (podpis kwalifikowany), więc strona nie wysyła niczego do
 
 from __future__ import annotations
 
+from datetime import date
 from pathlib import Path
 
 from fastapi import APIRouter, File, Form, Query, Request, UploadFile
@@ -77,6 +78,7 @@ def deklaracje_place(request: Request, rok: str = Query("")) -> Response:
             "token_odnotuj": operacje.nowy_token(),
             "token_adres": operacje.nowy_token(),
             "token_wystaw": operacje.nowy_token(),
+            "token_wniosek": operacje.nowy_token(),
             "limit_pliku": f"{polecenia.LIMIT_PLIKU_ZEZNANIA // 1024} KiB",
         },
     )
@@ -213,6 +215,45 @@ def ustaw_adres_pit11(
         EKRAN,
         operacja="deklaracje_pit11_adres",
         tytul="Adres do PIT-11",
+        token=token_operacji,
+        wykonaj=wykonaj,
+        odswiez=EKRAN.sciezka,
+    )
+
+
+@router.post(f"{EKRAN.sciezka}/pit11/wniosek")
+def zapisz_wniosek_pit11(
+    request: Request,
+    token_operacji: str = Form(""),
+    rok: str = Form(""),
+    pesel: str = Form(""),
+    data_wniosku: str = Form(""),
+) -> Response:
+    def wykonaj(kon: KontekstEkranu) -> str:
+        rok_i = _rok(rok)
+        uzupelnij({"PESEL": pesel, "data wniosku": data_wniosku})
+        try:
+            data_i = date.fromisoformat(data_wniosku.strip())
+        except ValueError as e:
+            raise ValueError("Pole „data wniosku”: podaj datę RRRR-MM-DD, np. 2027-03-03.") from e
+        termin = polecenia.zapisz_wniosek_pit11(
+            kon.cfg,
+            kon.conn,
+            kontekst=kon.kontekst(f"strona: wniosek o PIT-11 za {rok_i}"),
+            rok=rok_i,
+            pesel=pesel.strip(),
+            data_wniosku=data_i,
+        )
+        return (
+            f"Wniosek o PIT-11 za {rok_i} r. zapisany. Informacja do "
+            f"{termin.strftime('%d.%m.%Y')} (urząd i podatnik)."
+        )
+
+    return uruchom(
+        request,
+        EKRAN,
+        operacja="deklaracje_pit11_wniosek",
+        tytul="Wniosek o PIT-11",
         token=token_operacji,
         wykonaj=wykonaj,
         odswiez=EKRAN.sciezka,

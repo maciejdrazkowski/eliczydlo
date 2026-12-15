@@ -1,5 +1,5 @@
 """Dane bazodanowe PIT-11 płatnika: adres podatnika, sumy z list płac roku,
-rejestr wydanych informacji (migracja 0076).
+rejestr wydanych informacji (migracja 0076) i wnioski pracowników (migracja 0160).
 
 Funkcje tu tylko czytają i zapisują wiersze. Składanie wzoru i kwoty
 sumuje `podatki.pit11` i `uslugi.place`; sumy liczone są w Pythonie na
@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import sqlite3
 from dataclasses import dataclass
+from datetime import date
 from decimal import Decimal
 
 from eliczydlo.core.db import wymagany_lastrowid
@@ -164,3 +165,32 @@ def zapisz_informacje_wydana(
         (rok, ubezpieczony_id, sha256),
     )
     return wymagany_lastrowid(kursor)
+
+
+def wniosek_osoby(conn: sqlite3.Connection, rok: int, ubezpieczony_id: int) -> date | None:
+    """Data wniosku o PIT-11 za `rok` tej osoby, `None` gdy wniosku nie ma."""
+    w = conn.execute(
+        "SELECT data_wniosku FROM wniosek_pit11 WHERE rok = ? AND ubezpieczony_id = ?",
+        (rok, ubezpieczony_id),
+    ).fetchone()
+    return None if w is None else date.fromisoformat(w[0])
+
+
+def zapisz_wniosek(conn: sqlite3.Connection, rok: int, ubezpieczony_id: int, data_wniosku: date) -> int:
+    kursor = conn.execute(
+        "INSERT INTO wniosek_pit11 (rok, ubezpieczony_id, data_wniosku) VALUES (?, ?, ?)",
+        (rok, ubezpieczony_id, data_wniosku.isoformat()),
+    )
+    return wymagany_lastrowid(kursor)
+
+
+def wnioski_bez_informacji(conn: sqlite3.Connection) -> list[date]:
+    """Daty wniosków, na które informacja PIT-11 za ten rok jeszcze nie wyszła. Wniosek
+    z wydaną informacją to zrealizowany obowiązek, więc nie ma już terminu w skrzynce."""
+    wiersze = conn.execute(
+        "SELECT w.data_wniosku FROM wniosek_pit11 w "
+        "WHERE NOT EXISTS (SELECT 1 FROM informacja_pit11_wydana i "
+        "WHERE i.rok = w.rok AND i.ubezpieczony_id = w.ubezpieczony_id) "
+        "ORDER BY w.data_wniosku",
+    ).fetchall()
+    return [date.fromisoformat(w[0]) for w in wiersze]
