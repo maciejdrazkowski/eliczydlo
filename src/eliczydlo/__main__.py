@@ -10195,7 +10195,7 @@ def _polecenie_straty_lista(args: argparse.Namespace) -> int:
             f"pozostało {formatuj_kwote(stan.pozostalo)}"
         )
         for o in stan.odliczenia:
-            rodzaj = "jednorazowe" if o.jednorazowe else "do 50%"
+            rodzaj = "jednorazowe, pkt 2" if o.jednorazowe else "do udziału, pkt 1"
             print(f"    odliczenie #{o.id}: za {o.rok} {formatuj_kwote(o.kwota)} ({rodzaj})")
     return 0
 
@@ -13715,6 +13715,11 @@ def _uruchom(argv: list[str] | None = None) -> int:
     ubezpieczony_parser.add_argument("--nazwisko", required=True)
     ubezpieczony_parser.add_argument("--rola", required=True)
 
+    from eliczydlo.core.kwoty import formatuj_kwote
+    from eliczydlo.podatki import skladki_spoleczne
+
+    dolna_2026 = formatuj_kwote(skladki_spoleczne.dolna_granica_pelnego_zus(date(2026, 1, 1)))
+    dolna_2027 = formatuj_kwote(skladki_spoleczne.dolna_granica_pelnego_zus(date(2027, 1, 1)))
     okres_ubezp_parser = podatki_sub.add_parser(
         "okres-ubezpieczenia", help="dodaj okres ubezpieczenia istniejącej osoby"
     )
@@ -13730,8 +13735,8 @@ def _uruchom(argv: list[str] | None = None) -> int:
     okres_ubezp_parser.add_argument(
         "--podstawa-deklarowana", default=None, metavar="KWOTA",
         help="zadeklarowana podstawa wymiaru składek społecznych "
-        "(05 10/05 12 — nie niższa niż 60%% prognozy: 5652.00 zł w 2026 r., "
-        "6019.80 zł w 2027 r.; 05 70/05 72 "
+        f"(05 10/05 12 — nie niższa niż 60%% prognozy: {dolna_2026} zł w 2026 r., "
+        f"{dolna_2027} zł w 2027 r.; 05 70/05 72 "
         "— nie niższa niż 30%% minimalnego; 05 90/05 92 — nie niższa niż "
         "wyliczenie wzoru art. 18c); pusta = brak deklaracji i odmowa trybu",
     )
@@ -14359,7 +14364,7 @@ def _uruchom(argv: list[str] | None = None) -> int:
     straty_odlicz.add_argument("--kwota", required=True)
     straty_odlicz.add_argument(
         "--jednorazowe", action="store_true",
-        help="odliczenie jednorazowe do 5 000 000 zł (art. 9 ust. 3 pkt 2), zamiast do 50%%",
+        help="odliczenie jednorazowe (art. 9 ust. 3 pkt 2), zamiast odliczenia do udziału z pkt 1",
     )
     straty_maks = straty_sub.add_parser("maks", help="najwyższa kwota odliczenia straty za rok")
     straty_maks.add_argument("--strata", type=int, required=True)

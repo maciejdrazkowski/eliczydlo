@@ -6103,6 +6103,11 @@ def pobierz_straty_na_rok(
     return uslugi_straty.wiersze_roku(cfg, conn, rok)
 
 
+def wskazowka_strat(rok: int) -> str:
+    """Zdanie o limitach nad tabelą strat za `rok` dla okna i strony: liczby z rejestru reguł."""
+    return uslugi_straty.wskazowka_strat(rok)
+
+
 def dodaj_strate(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,

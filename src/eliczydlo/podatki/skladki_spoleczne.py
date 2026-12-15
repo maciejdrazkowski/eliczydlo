@@ -451,6 +451,14 @@ def _kwoty_od_zadeklarowanej(
     )
 
 
+def dolna_granica_pelnego_zus(na_dzien: date) -> Decimal:
+    """Dolna granica podstawy pełnego ZUS: 60% prognozowanego przeciętnego
+    wynagrodzenia z rejestru, zaokrąglona do grosza (art. 18 ust. 8 u.s.u.s.).
+    Odmawia (`podatki.brak_reguly`), gdy prognozy na ten rok program nie zna."""
+    prognoza = rejestr_regul.wartosc(rejestr_regul.ZUS_PROGNOZOWANE_WYNAGRODZENIE, na_dzien)
+    return (prognoza * Decimal("0.6")).quantize(_GROSZ, rounding=ROUND_HALF_UP)
+
+
 def _podstawa_chorobowej(podstawa: Decimal, poczatek: date) -> Decimal:
     """Podstawa chorobowej dobrowolnej ucięta do 250% prognozowanego
     przeciętnego wynagrodzenia (art. 20 ust. 3 i 4 u.s.u.s.). Cap wynika z
@@ -787,9 +795,7 @@ def tryb_skladek_w_miesiacu(conn: sqlite3.Connection, miesiac: str) -> SkladkiSp
         prognoza = rejestr_regul.wartosc(
             rejestr_regul.ZUS_PROGNOZOWANE_WYNAGRODZENIE, poczatek
         )
-        dolna_granica = (prognoza * Decimal("0.6")).quantize(
-            _GROSZ, rounding=ROUND_HALF_UP
-        )
+        dolna_granica = dolna_granica_pelnego_zus(poczatek)
         # Górnej granicy miesięcznej tu NIE ma: 30-krotność prognozy
         # (art. 19 ust. 1 u.s.u.s.) liczy się NARASTAJĄCO w roku
         # kalendarzowym i jej pilnuje ZUS w DRA (blok X, pole o
