@@ -882,7 +882,7 @@ def test_art_61_ust_2_dwadziescia_jeden_osob_bez_dwunastu_list_odmawia(tmp_path,
     # zatwierdzonych list (art. 36 ust. 1). Bez list nie ma podstawy, więc odmowa przed zapisem.
     cfg = _cfg(tmp_path)
     umowy = _zatrudnij(cfg, conn, kontekst, ile=21)
-    with pytest.raises(NieprawidloweDaneError, match="W którymś z 12 miesięcy nie ma wynagrodzenia"):
+    with pytest.raises(NieprawidloweDaneError, match="wynosi zero"):
         uslugi_place.dodaj_nieobecnosc_zus_rsa(cfg, conn, kontekst=kontekst, **_zasilek(umowy[0]))
     assert _liczba_zasilkow(conn) == 0
 
@@ -918,7 +918,7 @@ def test_zlecenie_liczy_sie_tylko_z_dobrowolnym_chorobowym(tmp_path, conn, konte
         uslugi_place.dodaj_nieobecnosc_zus_rsa(cfg, conn, kontekst=kontekst, **_zasilek(umowy[0]))
         assert _dziennik_zasilku(conn)["zgloszonych_do_chorobowego"] == 20
     else:
-        with pytest.raises(NieprawidloweDaneError, match="W którymś z 12 miesięcy nie ma wynagrodzenia"):
+        with pytest.raises(NieprawidloweDaneError, match="wynosi zero"):
             uslugi_place.dodaj_nieobecnosc_zus_rsa(cfg, conn, kontekst=kontekst, **_zasilek(umowy[0]))
         assert _liczba_zasilkow(conn) == 0
 
@@ -931,7 +931,7 @@ def test_art_61_ust_2_zdanie_drugie_gdy_na_30_listopada_nikogo_pierwszy_miesiac_
     # więc program idzie w ścieżkę kwoty, a bez 12 list odmawia.
     cfg = _cfg(tmp_path)
     umowy = _zatrudnij(cfg, conn, kontekst, ile=21, od="2025-12-01")
-    with pytest.raises(NieprawidloweDaneError, match="W którymś z 12 miesięcy nie ma wynagrodzenia"):
+    with pytest.raises(NieprawidloweDaneError, match="wynosi zero"):
         uslugi_place.dodaj_nieobecnosc_zus_rsa(cfg, conn, kontekst=kontekst, **_zasilek(umowy[0]))
     assert _liczba_zasilkow(conn) == 0
 
