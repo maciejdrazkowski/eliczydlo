@@ -106,6 +106,26 @@ def test_ubezpieczony_okres_i_ulga_przez_cli(repo, monkeypatch, capsys):
     assert len(_zapytaj(repo, "SELECT id FROM ulga_skladkowa")) == 1
 
 
+def test_okres_zbiegu_zapisuje_podstawe_z_etatu_z_flagi(repo, monkeypatch):
+    """Zbieg tytułów (05 10, tylko zdrowotna) z podstawą E i R z etatu: flaga
+    `--podstawa-etat` trafia do kartoteki w zapisie dziesiętnym."""
+    monkeypatch.setattr("sys.stdin", io.StringIO("87010112345\n"))
+    assert _uruchom(
+        repo, "podatki", "profil-ubezpieczonego",
+        "--imie", "Anna", "--nazwisko", "Testowa", "--rola", "wlasciciel",
+    ) == 0
+    osoba = _zapytaj(repo, "SELECT id FROM ubezpieczony")[0]["id"]
+
+    assert _uruchom(
+        repo, "podatki", "okres-ubezpieczenia",
+        "--ubezpieczony", str(osoba), "--kod-tytulu", "05 10 00",
+        "--od", "2026-01-01", "--zakres", "zdrowotne",
+        "--podstawa-zdrowotnej", "dochod", "--podstawa-etat", "5000",
+    ) == 0
+    okresy = _zapytaj(repo, "SELECT podstawa_er_z_etatu FROM okres_ubezpieczenia")
+    assert [w["podstawa_er_z_etatu"] for w in okresy] == ["5000.00"]
+
+
 def test_profil_ubezpieczonego_bez_peselu_odmawia(repo, monkeypatch):
     monkeypatch.setattr("sys.stdin", io.StringIO(""))
     assert _uruchom(

@@ -62,6 +62,7 @@
       {{ wybor("ubezpieczony_id", "Osoba", osoby_do_wyboru, prefiks="okres-") }}
       {{ pole("kod_tytulu", "Kod tytułu ubezpieczenia", podpowiedz="np. 05 70 00") }}
       {{ pole("podstawa_deklarowana", "Podstawa deklarowana (składek społecznych)", podpowiedz="np. 4 806,00; puste = brak deklaracji") }}
+      {{ pole("podstawa_er_z_etatu", "Podstawa E i R z etatu (zbieg tytułów)", podpowiedz="np. 5000.00; puste = nie zapisana") }}
       {{ zaznaczane("zakres_skladek", "Zakres składek", skladki) }}
       {{ wybor("podstawa_zdrowotnej", "Podstawa składki zdrowotnej", podstawy) }}
       {{ pole("obowiazuje_od", "Obowiązuje od", dzisiaj, typ="date", prefiks="okres-") }}

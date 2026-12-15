@@ -2554,6 +2554,7 @@ def zapisz_okres_ubezpieczenia(
     zakres_skladek: tuple[str, ...],
     podstawa_zdrowotnej: str,
     podstawa_deklarowana: str | None = None,
+    podstawa_er_z_etatu: str | None = None,
 ) -> int:
     """„+ Dodaj okres ubezpieczenia" — CZYNNOŚĆ
     ODDZIELNA od „+ Dodaj profil ubezpieczonego": zakłada okres dla JUŻ
@@ -2572,6 +2573,7 @@ def zapisz_okres_ubezpieczenia(
         zakres_skladek=zakres_skladek,
         podstawa_zdrowotnej=podstawa_zdrowotnej,
         podstawa_deklarowana=podstawa_deklarowana,
+        podstawa_er_z_etatu=podstawa_er_z_etatu,
     )
 
 
