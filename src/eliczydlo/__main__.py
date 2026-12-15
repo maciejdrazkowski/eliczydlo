@@ -2686,6 +2686,8 @@ def _wystaw_fakture_w_ksiegach(
         print(f"  OSTRZEŻENIE (sekrety): {ostrzezenie}")
     for ostrzezenie in wystawienie.ostrzezenia_vat_ue:
         print(f"  UWAGA VAT UE: {ostrzezenie}")
+    for ostrzezenie in wystawienie.ostrzezenia_terminu:
+        print(f"  OSTRZEŻENIE (termin wystawienia): {ostrzezenie}")
     for ostrzezenie in ostrzezenia_limitu:
         print(f"  OSTRZEŻENIE (limit zwolnienia z VAT): {ostrzezenie}")
 
@@ -2763,8 +2765,12 @@ def _polecenie_faktury_wystaw(args: argparse.Namespace) -> int:
                 kurs_pit=args.kurs_pit,
                 tabela_pit=args.tabela_pit,
                 data_publikacji_pit=args.data_kursu_pit,
+                nabywca_rozlicza_podatek=args.nabywca_rozlicza_podatek,
+                vat_ue_posrednik=args.vat_ue_posrednik,
+                vat_ue_ostatni=args.vat_ue_ostatni,
             ),
             pozycje,
+            rok_rozpoczecia_dzialalnosci=cfg.data_rozpoczecia.year,
         )
     except BladFormularzaFakturyError as e:
         conn.close()
@@ -2888,6 +2894,8 @@ def _polecenie_faktury_wystaw(args: argparse.Namespace) -> int:
         print(f"  OSTRZEŻENIE (sekrety): {ostrzezenie}")
     for ostrzezenie in wystawienie.ostrzezenia_vat_ue:
         print(f"  UWAGA VAT UE: {ostrzezenie}")
+    for ostrzezenie in wystawienie.ostrzezenia_terminu:
+        print(f"  OSTRZEŻENIE (termin wystawienia): {ostrzezenie}")
     for ostrzezenie in ostrzezenia_limitu:
         print(f"  OSTRZEŻENIE (limit zwolnienia z VAT): {ostrzezenie}")
 
@@ -3001,6 +3009,7 @@ def _polecenie_faktury_zaliczkowa(args: argparse.Namespace) -> int:
                 termin_platnosci=None,
             ),
             pozycje,
+            rok_rozpoczecia_dzialalnosci=cfg.data_rozpoczecia.year,
         )
     except (BladFormularzaFakturyError, FakturyError, ValueError) as e:
         conn.close()
@@ -3167,6 +3176,8 @@ def _polecenie_faktury_koryguj(args: argparse.Namespace) -> int:
         print(f"  OSTRZEŻENIE (sekrety): {ostrzezenie}")
     for ostrzezenie in wystawienie.ostrzezenia_vat_ue:
         print(f"  UWAGA VAT UE: {ostrzezenie}")
+    for ostrzezenie in wystawienie.ostrzezenia_terminu:
+        print(f"  OSTRZEŻENIE (termin wystawienia): {ostrzezenie}")
     print(f"  PDF: {_tekst_pdf(wynik.sciezka_pdf)}")
     if isinstance(wynik, WynikWystawieniaIZaksiegowania):
         print(f"  zaksięgowano w KPIR: kpir_wpis id={wynik.kpir_wpis_id}")
@@ -12416,6 +12427,24 @@ def _uruchom(argv: list[str] | None = None) -> int:
         default="nip",
         choices=["nip", "vat_ue", "nr_id"],
         help="nip: krajowy NIP; vat_ue: numer VAT UE nabywcy z UE; nr_id: identyfikator spoza UE",
+    )
+    wystaw_parser.add_argument(
+        "--nabywca-rozlicza-podatek",
+        default=None,
+        choices=["tak", "nie"],
+        help="wymagane przy np I: tak, gdy nabywca rozlicza podatek (odwrotne obciążenie, art. 106e ust. 1 pkt 18)",
+    )
+    wystaw_parser.add_argument(
+        "--vat-ue-posrednik",
+        default=None,
+        choices=["tak", "nie"],
+        help="wymagane przy WDT: tak, gdy wystawiający jest pośrednikiem w uproszczonej procedurze trójstronnej",
+    )
+    wystaw_parser.add_argument(
+        "--vat-ue-ostatni",
+        default=None,
+        metavar="NR_VAT_UE",
+        help="przy pośrednikiem: numer VAT UE ostatniego w kolejności podatnika, np. DE123456789",
     )
     wystaw_parser.add_argument(
         "--kurs-vat", default=None, metavar="KURS",

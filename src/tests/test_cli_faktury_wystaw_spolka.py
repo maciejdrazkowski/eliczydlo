@@ -265,6 +265,7 @@ def test_spolka_waluta_obca_odmawia_w_cli_przed_numerem(spolka: Path, capsys) ->
         "--kurs-vat", "4.2500", "--tabela-vat", "171/A/NBP/2027", "--data-kursu-vat", "2027-03-09",
         "--kurs-pit", "4.2600", "--tabela-pit", "171/A/NBP/2027", "--data-kursu-pit", "2027-03-09",
         "--pozycja", "Dostawa towaru:1:szt:1000.00:0 WDT",
+        "--vat-ue-posrednik", "nie",
         "--tryb-vat", "vat", "--tryb", "offline", "--awaria", "niedostepnosc",
         "--termin", _TERMIN,
     ])
