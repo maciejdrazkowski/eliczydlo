@@ -59,6 +59,7 @@ def _zasiej_podmiot(
         forma_opodatkowania="liniowy",
         status_vat=status_vat,
         czestotliwosc_jpk=czestotliwosc_jpk,
+        metoda_kasowa=False,
         kod_urzedu_skarbowego="0202",
         # Nazwa z wykazu urzędów dla kodu 0202: profil ma pierwszeństwo
         # przed wykazem, więc wpis "Urząd Skarbowy Testowy" zmieniłby

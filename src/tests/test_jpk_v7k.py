@@ -353,6 +353,7 @@ def _profil_vat(conn, *, czestotliwosc: str) -> None:
         forma_opodatkowania="liniowy",
         status_vat="czynny",
         czestotliwosc_jpk=czestotliwosc,
+        metoda_kasowa=False,
         kod_urzedu_skarbowego=_KOD_URZEDU_TESTOWY,
         nazwa_urzedu="Urząd Skarbowy w Bolesławcu",
         adres_urzedu="ul. Testowa 1, 00-001 Warszawa",
