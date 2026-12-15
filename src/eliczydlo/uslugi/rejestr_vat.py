@@ -83,6 +83,42 @@ class WynikDokumentuWewnetrznego:
     #: Dlaczego VAT nie powstaje; `None`, gdy powstaje.
     powod_braku_vat: str | None
 
+    @property
+    def opis(self) -> str:
+        """Jedno zdanie o wyniku dla wiersza poleceń, okna i strony (ten sam tekst wszędzie)."""
+        if self.powod_braku_vat is not None:
+            return (
+                f"Zapisano {self.dowod} (okres {self.okres}): VAT należny nie powstaje. "
+                f"{self.powod_braku_vat}"
+            )
+        return f"Zapisano {self.dowod} (okres {self.okres}): VAT należny {self.podatek} zł."
+
+
+def _wybor(tekst: str | None, pole: str, dozwolone: tuple[str, ...]) -> str | None:
+    """Pusty wybór to `None`, nie wartość domyślna (reguła 5). Inny napis niż dozwolony to odmowa."""
+    if tekst is None or not tekst.strip():
+        return None
+    wybor = tekst.strip()
+    if wybor not in dozwolone:
+        raise NieprawidloweDaneError(
+            f"Pole {pole!r}: wybierz jedno z {', '.join(dozwolone)}, dostałem {tekst!r}.",
+            kod="rejestr_vat.dokument_wewnetrzny",
+        )
+    return wybor
+
+
+_PRAWO_Z_WYBORU = {"tak": "pelne", "nie": "brak", "czesciowe": "czesciowe"}
+
+
+def _prawo_do_odliczenia(wybor: str | None) -> str | None:
+    return None if wybor is None else _PRAWO_Z_WYBORU[wybor]
+
+
+def _ewidencja(tak_nie: str | None) -> bool | None:
+    if tak_nie is None:
+        return None
+    return tak_nie == "tak"
+
 
 def zapisz_dokument_wewnetrzny(
     conn: sqlite3.Connection,
@@ -93,19 +129,22 @@ def zapisz_dokument_wewnetrzny(
     nazwa_odbiorcy: str,
     wartosc: str,
     stawka: str,
-    ilosc: int | None = None,
-    prawo_do_odliczenia: str | None = None,
-    ewidencja: bool | None = None,
+    ilosc: str | None = None,
+    odliczenie: str | None = None,
+    ewidencja: str | None = None,
 ) -> WynikDokumentuWewnetrznego:
     """Zapisuje dokument wewnętrzny w `rejestr_vat_wewnetrzny` i liczy jego K_xx.
 
-    Jedna funkcja dla wiersza poleceń, okna i strony. `wartosc` to napis z
-    formularza (cena nabycia towaru albo koszt świadczenia, bez VAT, w złotych za
-    całą pozycję). `data_zdarzenia` to RRRR-MM-DD i wyznacza okres JPK.
+    Jedna funkcja dla wiersza polecenia, okna i strony: wszystkie wejścia idą
+    jako napisy z formularza (puste pole to brak wyboru, nie domyślna wartość).
+    `wartosc` to cena nabycia towaru albo koszt świadczenia, bez VAT, w złotych za
+    całą pozycję. `data_zdarzenia` to RRRR-MM-DD i wyznacza okres JPK.
+    `odliczenie` to "tak", "nie" albo "czesciowe" (ta ostatnia wartość trafia do odmowy
+    w `przygotuj`); `ewidencja` to "tak" albo "nie"; `ilosc` to liczba sztuk.
     Walidacja i zapis są w jednej transakcji: odmowa nie zostawia numeru.
 
     Odmowy: `rejestr_vat.dokument_wewnetrzny` (dane), `PodatkiError` (brak progu
-    prezentu w rejestrze reguł), `NieprawidloweDaneError` (kwota)."""
+    prezentu w rejestrze reguł), `NieprawidloweDaneError` (kwota, data)."""
     try:
         dzien = date.fromisoformat(data_zdarzenia)
     except ValueError:
@@ -113,6 +152,18 @@ def zapisz_dokument_wewnetrzny(
             f"Data {data_zdarzenia!r} nie ma postaci RRRR-MM-DD.", kod="rejestr_vat.dokument_wewnetrzny"
         ) from None
     kwota = parsuj_kwote(wartosc)
+    liczba_sztuk: int | None = None
+    if ilosc is not None and ilosc.strip():
+        try:
+            liczba_sztuk = int(ilosc)
+        except ValueError:
+            raise NieprawidloweDaneError(
+                f"Liczba sztuk {ilosc!r} nie jest liczbą całkowitą.", kod="rejestr_vat.dokument_wewnetrzny"
+            ) from None
+    wybor_odliczenia = _prawo_do_odliczenia(
+        _wybor(odliczenie, "odliczenie", ("tak", "nie", "czesciowe"))
+    )
+    wybor_ewidencji = _ewidencja(_wybor(ewidencja, "ewidencja", ("tak", "nie")))
 
     with operacja(conn, kontekst):
         with transakcja(conn):
@@ -123,9 +174,9 @@ def zapisz_dokument_wewnetrzny(
                 nazwa_odbiorcy=nazwa_odbiorcy,
                 wartosc=kwota,
                 stawka=stawka,
-                ilosc=ilosc,
-                prawo_do_odliczenia=prawo_do_odliczenia,
-                ewidencja=ewidencja,
+                ilosc=liczba_sztuk,
+                prawo_do_odliczenia=wybor_odliczenia,
+                ewidencja=wybor_ewidencji,
             )
             rejestr_id, dowod = wewnetrzny.zapisz(conn, dokument)
 

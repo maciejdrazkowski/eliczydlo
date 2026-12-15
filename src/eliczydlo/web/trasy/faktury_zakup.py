@@ -206,6 +206,7 @@ def faktury_zakup(request: Request) -> Response:
             "token_pull": operacje.nowy_token(),
             "token_zagraniczna": operacje.nowy_token(),
             "token_kurs_nbp": operacje.nowy_token(),
+            "token_wewnetrzny": operacje.nowy_token(),
             "tor_kpir": dostepny(TOR_KPIR, kon.cfg),
             "kolumny_kosztu": KOLUMNY_KOSZTU,
             "reguly_zakupow": [_wiersz_reguly(r) for r in reguly_zakupow],
@@ -359,6 +360,44 @@ def dodaj_zagraniczna(
 
         wynik, stan = operacje.jednorazowo(kon.ust, "zakup_zagraniczny", token_operacji, wykonaj)
     return odpowiedz_operacji(request, "Faktura zagraniczna (poza KSeF)", wynik, stan)
+
+
+@router.post("/faktury-zakup/dokument-wewnetrzny")
+def dodaj_dokument_wewnetrzny(
+    request: Request,
+    token_operacji: str = Form(""),
+    rodzaj: str = Form(""),
+    data_zdarzenia: str = Form(""),
+    nazwa_odbiorcy: str = Form(""),
+    wartosc: str = Form(""),
+    stawka: str = Form(""),
+    ilosc: str = Form(""),
+    odliczenie: str = Form(""),
+    ewidencja: str = Form(""),
+) -> Response:
+    """Dokument wewnętrzny VAT bez faktury: ta sama funkcja co `rejestr-vat
+    dokument-wewnetrzny` i okno (reguła 4). Pola idą jako napisy; pusty wybór zostaje
+    pusty, a usługa odmawia zamiast zgadywać (reguła 5)."""
+    with otworz(request, EKRAN) as kon:
+
+        def wykonaj() -> dict[str, Any]:
+            wynik = polecenia.zapisz_dokument_wewnetrzny(
+                kon.cfg,
+                kon.conn,
+                kontekst=kon.kontekst(f"strona: dokument wewnętrzny {rodzaj.strip()}"),
+                rodzaj=rodzaj.strip(),
+                data_zdarzenia=data_zdarzenia.strip(),
+                nazwa_odbiorcy=nazwa_odbiorcy,
+                wartosc=wartosc,
+                stawka=stawka.strip(),
+                ilosc=ilosc,
+                odliczenie=odliczenie.strip(),
+                ewidencja=ewidencja.strip(),
+            )
+            return {"wynik": wynik.opis}
+
+        wynik, stan = operacje.jednorazowo(kon.ust, "dokument_wewnetrzny", token_operacji, wykonaj)
+    return odpowiedz_operacji(request, "Dokument wewnętrzny (VAT bez faktury)", wynik, stan)
 
 
 @router.get("/faktury-zakup/{faktura_id}")

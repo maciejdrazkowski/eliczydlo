@@ -155,4 +155,51 @@
   </form>
   <div id="zadanie-pull" aria-live="polite"></div>
 </section>
+
+<section>
+  <h2>Dokument wewnętrzny (VAT bez faktury)</h2>
+  <p>Nieodpłatne przekazanie towaru, użycie towaru z firmy albo nieodpłatna usługa rodzą VAT należny bez faktury (art. 7 ust. 2 i art. 8 ust. 2 ustawy o VAT). Żadne pole nie ma wartości domyślnej: brak odliczenia, ewidencji albo stawki to odmowa.</p>
+  <form method="post" action="/faktury-zakup/dokument-wewnetrzny" hx-post="/faktury-zakup/dokument-wewnetrzny" hx-target="#wynik-wewnetrzny">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <input type="hidden" name="token_operacji" value="{{ token_wewnetrzny }}">
+    <label for="w_rodzaj">Rodzaj zdarzenia</label>
+    <select id="w_rodzaj" name="rodzaj" required>
+      <option value="" selected>— wybierz —</option>
+      <option value="przekazanie">Towar przekazany na cele osobiste (art. 7 ust. 2)</option>
+      <option value="prezent">Prezent o małej wartości na cele działalności (art. 7 ust. 3 i 4)</option>
+      <option value="uzycie">Towar z firmy użyty na cele inne niż działalność (art. 8 ust. 2 pkt 1)</option>
+      <option value="usluga">Nieodpłatna usługa (art. 8 ust. 2 pkt 2)</option>
+    </select>
+    <label for="w_data">Data przekazania, użycia albo świadczenia</label>
+    <input type="date" id="w_data" name="data_zdarzenia" required>
+    <label for="w_odbiorca">Kto dostał nieodpłatnie</label>
+    <input type="text" id="w_odbiorca" name="nazwa_odbiorcy" required>
+    <label for="w_wartosc">Cena nabycia albo koszt bez VAT w zł (cała pozycja)</label>
+    <input type="text" id="w_wartosc" name="wartosc" inputmode="decimal" required>
+    <label for="w_stawka">Stawka VAT</label>
+    <select id="w_stawka" name="stawka" required>
+      <option value="" selected>— wybierz —</option>
+      <option value="23">23%</option>
+      <option value="8">8%</option>
+      <option value="5">5%</option>
+    </select>
+    <label for="w_ilosc">Liczba sztuk (tylko prezent)</label>
+    <input type="text" id="w_ilosc" name="ilosc" inputmode="numeric">
+    <label for="w_odliczenie">Przysługiwało prawo do odliczenia VAT z nabycia (nie dotyczy usługi)</label>
+    <select id="w_odliczenie" name="odliczenie">
+      <option value="" selected>— wybierz —</option>
+      <option value="tak">Tak</option>
+      <option value="nie">Nie</option>
+      <option value="czesciowe">Częściowe</option>
+    </select>
+    <label for="w_ewidencja">Prowadzisz ewidencję prezentów (tylko prezent)</label>
+    <select id="w_ewidencja" name="ewidencja">
+      <option value="" selected>— wybierz —</option>
+      <option value="tak">Tak</option>
+      <option value="nie">Nie</option>
+    </select>
+    <button type="submit">Zapisz dokument</button>
+  </form>
+  <div id="wynik-wewnetrzny" aria-live="polite"></div>
+</section>
 {% endblock %}

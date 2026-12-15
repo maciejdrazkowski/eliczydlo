@@ -62,7 +62,7 @@ def _liczba_wierszy(conn) -> int:
 
 
 def test_towar_500_zl_daje_k19_500_i_k20_115(conn):
-    wynik = _zapisz(conn, rodzaj="przekazanie", wartosc="500,00", stawka="23", prawo_do_odliczenia="pelne")
+    wynik = _zapisz(conn, rodzaj="przekazanie", wartosc="500,00", stawka="23", odliczenie="tak")
 
     assert wynik.kwoty == {"k_19": Decimal("500.00"), "k_20": Decimal("115.00")}
     assert wynik.podatek == Decimal("115.00")
@@ -77,14 +77,14 @@ def test_towar_500_zl_daje_k19_500_i_k20_115(conn):
 
 
 def test_numer_dokumentu_rosnie_w_roku(conn):
-    _zapisz(conn, rodzaj="przekazanie", wartosc="10,00", stawka="23", prawo_do_odliczenia="pelne")
-    wynik = _zapisz(conn, rodzaj="przekazanie", wartosc="10,00", stawka="23", prawo_do_odliczenia="pelne")
+    _zapisz(conn, rodzaj="przekazanie", wartosc="10,00", stawka="23", odliczenie="tak")
+    wynik = _zapisz(conn, rodzaj="przekazanie", wartosc="10,00", stawka="23", odliczenie="tak")
 
     assert wynik.dowod == "WEW/2026/0002"
 
 
 def test_dokument_wchodzi_do_jpk_jako_wew_bez_ksef(conn):
-    _zapisz(conn, rodzaj="przekazanie", wartosc="500,00", stawka="23", prawo_do_odliczenia="pelne")
+    _zapisz(conn, rodzaj="przekazanie", wartosc="500,00", stawka="23", odliczenie="tak")
 
     okres = dane.zbierz(conn, _OKRES)
 
@@ -113,9 +113,9 @@ def test_prezent_15_zl_poza_ewidencja_daje_zero(conn):
         rodzaj="prezent",
         wartosc="15,00",
         stawka="23",
-        ilosc=1,
-        prawo_do_odliczenia="pelne",
-        ewidencja=False,
+        ilosc="1",
+        odliczenie="tak",
+        ewidencja="nie",
     )
 
     assert wynik.kwoty == {}
@@ -130,7 +130,7 @@ def test_prezent_15_zl_poza_ewidencja_daje_zero(conn):
 def test_prezent_w_ewidencji_do_100_zl_w_roku_wyłaczony_a_ponad_opodatkowany(conn):
     """60 zł + 40 zł = 100 zł: w granicy z art. 7 ust. 4 pkt 1, więc oba wyłączone.
     Kolejny 1 zł daje 101 zł, więc ten dokument rodzi VAT: 1,00 × 23 % = 0,23 zł."""
-    kw = dict(rodzaj="prezent", stawka="23", ilosc=1, prawo_do_odliczenia="pelne", ewidencja=True)
+    kw = dict(rodzaj="prezent", stawka="23", ilosc="1", odliczenie="tak", ewidencja="tak")
     pierwszy = _zapisz(conn, wartosc="60,00", **kw)
     drugi = _zapisz(conn, wartosc="40,00", **kw)
     trzeci = _zapisz(conn, wartosc="1,00", **kw)
@@ -142,7 +142,7 @@ def test_prezent_w_ewidencji_do_100_zl_w_roku_wyłaczony_a_ponad_opodatkowany(co
 
 
 def test_limit_roczny_liczy_tylko_te_osobe(conn):
-    kw = dict(rodzaj="prezent", stawka="23", ilosc=1, prawo_do_odliczenia="pelne", ewidencja=True)
+    kw = dict(rodzaj="prezent", stawka="23", ilosc="1", odliczenie="tak", ewidencja="tak")
     _zapisz(conn, wartosc="90,00", nazwa_odbiorcy="Anna Nowak", **kw)
     inna = _zapisz(conn, wartosc="90,00", nazwa_odbiorcy="Piotr Zieliński", **kw)
 
@@ -156,16 +156,16 @@ def test_prezent_jednostkowa_cena_liczona_z_ilosci(conn):
         rodzaj="prezent",
         wartosc="45,00",
         stawka="23",
-        ilosc=2,
-        prawo_do_odliczenia="pelne",
-        ewidencja=False,
+        ilosc="2",
+        odliczenie="tak",
+        ewidencja="nie",
     )
 
     assert wynik.kwoty == {"k_19": Decimal("45.00"), "k_20": Decimal("10.35")}
 
 
 def test_brak_prawa_do_odliczenia_nie_rodzi_vat(conn):
-    wynik = _zapisz(conn, rodzaj="przekazanie", wartosc="500,00", stawka="23", prawo_do_odliczenia="brak")
+    wynik = _zapisz(conn, rodzaj="przekazanie", wartosc="500,00", stawka="23", odliczenie="nie")
 
     assert wynik.kwoty == {}
     assert "art. 7 ust. 2" in wynik.powod_braku_vat
@@ -181,7 +181,7 @@ def test_nieodplatna_usluga_bez_odliczenia_200_zl_daje_k20_46(conn):
 
 def test_uzycie_towaru_stawka_8_uzywa_k17_k18(conn):
     """80 zł × 8 % = 6,40 zł; stawka 8 % ma własną parę K_17/K_18."""
-    wynik = _zapisz(conn, rodzaj="uzycie", wartosc="80,00", stawka="8", prawo_do_odliczenia="pelne")
+    wynik = _zapisz(conn, rodzaj="uzycie", wartosc="80,00", stawka="8", odliczenie="tak")
 
     assert wynik.kwoty == {"k_17": Decimal("80.00"), "k_18": Decimal("6.40")}
 
@@ -194,18 +194,18 @@ def test_przekazanie_bez_prawa_do_odliczenia_jest_odmowa(conn):
 
 def test_czesciowe_prawo_do_odliczenia_jest_odmowa(conn):
     with pytest.raises(NieprawidloweDaneError, match="Częściowe prawo"):
-        _zapisz(conn, rodzaj="przekazanie", wartosc="500,00", stawka="23", prawo_do_odliczenia="czesciowe")
+        _zapisz(conn, rodzaj="przekazanie", wartosc="500,00", stawka="23", odliczenie="czesciowe")
     assert _liczba_wierszy(conn) == 0
 
 
 def test_prezent_bez_ewidencji_jest_odmowa(conn):
     with pytest.raises(NieprawidloweDaneError, match="ewidencj"):
-        _zapisz(conn, rodzaj="prezent", wartosc="15,00", stawka="23", ilosc=1, prawo_do_odliczenia="pelne")
+        _zapisz(conn, rodzaj="prezent", wartosc="15,00", stawka="23", ilosc="1", odliczenie="tak")
 
 
 def test_prawo_do_odliczenia_dla_uslugi_jest_odmowa(conn):
     with pytest.raises(NieprawidloweDaneError, match="nie dotyczy"):
-        _zapisz(conn, rodzaj="usluga", wartosc="200,00", stawka="23", prawo_do_odliczenia="pelne")
+        _zapisz(conn, rodzaj="usluga", wartosc="200,00", stawka="23", odliczenie="tak")
 
 
 def test_stawka_spoza_listy_jest_odmowa(conn):
@@ -224,7 +224,7 @@ def test_zmiana_progu_w_rejestrze_zmienia_wynik(conn, monkeypatch):
     monkeypatch.setattr(rejestr_regul, "REGULY", zmienione)
 
     wynik = _zapisz(
-        conn, rodzaj="prezent", wartosc="15,00", stawka="23", ilosc=1, prawo_do_odliczenia="pelne", ewidencja=False
+        conn, rodzaj="prezent", wartosc="15,00", stawka="23", ilosc="1", odliczenie="tak", ewidencja="nie"
     )
 
     assert wynik.kwoty == {"k_19": Decimal("15.00"), "k_20": Decimal("3.45")}
@@ -235,7 +235,7 @@ def test_brak_progu_w_rejestrze_jest_odmowa(conn, monkeypatch):
     monkeypatch.setattr(rejestr_regul, "REGULY", bez_progu)
 
     with pytest.raises(PodatkiError):
-        _zapisz(conn, rodzaj="prezent", wartosc="15,00", stawka="23", ilosc=1, prawo_do_odliczenia="pelne", ewidencja=False)
+        _zapisz(conn, rodzaj="prezent", wartosc="15,00", stawka="23", ilosc="1", odliczenie="tak", ewidencja="nie")
     assert _liczba_wierszy(conn) == 0
 
 

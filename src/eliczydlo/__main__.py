@@ -6492,23 +6492,18 @@ def _polecenie_rejestr_vat_dokument_wewnetrzny(args: argparse.Namespace) -> int:
             wartosc=args.wartosc,
             stawka=args.stawka,
             ilosc=args.ilosc,
-            prawo_do_odliczenia=None
-            if args.odliczenie is None
-            else ("pelne" if args.odliczenie == "tak" else "brak"),
-            ewidencja=None if args.ewidencja is None else args.ewidencja == "tak",
+            odliczenie=args.odliczenie,
+            ewidencja=args.ewidencja,
         )
     except (NieprawidloweDaneError, PodatkiError) as e:
         print(f"BŁĄD: {e}")
         conn.close()
         return 1
 
-    if wynik.powod_braku_vat is not None:
-        print(f"Zapisano {wynik.dowod} (okres {wynik.okres}): VAT należny nie powstaje. {wynik.powod_braku_vat}")
-    else:
-        print(
-            f"Zapisano {wynik.dowod} (okres {wynik.okres}): VAT należny {wynik.podatek} zł "
-            f"({', '.join(f'{k.upper()} {v}' for k, v in wynik.kwoty.items())}, rejestr_vat_wewnetrzny id={wynik.rejestr_id})."
-        )
+    print(wynik.opis)
+    if wynik.kwoty:
+        pola = ", ".join(f"{k.upper()} {v}" for k, v in wynik.kwoty.items())
+        print(f"  {pola} (rejestr_vat_wewnetrzny id={wynik.rejestr_id})")
     conn.close()
     return 0
 
@@ -13387,13 +13382,13 @@ def _uruchom(argv: list[str] | None = None) -> int:
         "--stawka", required=True, choices=["23", "8", "5"], help="stawka VAT towaru albo usługi"
     )
     wewnetrzny_parser.add_argument(
-        "--ilosc", type=int, default=None, metavar="N", help="tylko prezent: liczba sztuk w pozycji"
+        "--ilosc", default=None, metavar="N", help="tylko prezent: liczba sztuk w pozycji"
     )
     wewnetrzny_parser.add_argument(
         "--odliczenie",
-        choices=["tak", "nie"],
+        choices=["tak", "nie", "czesciowe"],
         default=None,
-        help="czy przysługiwało pełne prawo do odliczenia VAT z nabycia; wymagane poza usługą",
+        help="czy przysługiwało pełne prawo do odliczenia VAT z nabycia (czesciowe odmawia); wymagane poza usługą",
     )
     wewnetrzny_parser.add_argument(
         "--ewidencja",

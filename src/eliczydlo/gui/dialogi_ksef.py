@@ -484,6 +484,94 @@ class ParametryZakupuZagranicznego(TypedDict):
     opis: str | None
 
 
+def _lista_wyboru(pozycje: list[tuple[str, str]]) -> QComboBox:
+    """Lista z pozycją pustą pierwszą: start bez wyboru, nie domyślna wartość."""
+    combo = QComboBox()
+    for wartosc, etykieta in pozycje:
+        combo.addItem(etykieta, wartosc)
+    return combo
+
+
+class DokumentWewnetrznyDialog(QDialog):
+    """Zbiera dane dokumentu wewnętrznego VAT (nieodpłatne przekazanie, użycie albo
+    usługa, art. 7 ust. 2 i art. 8 ust. 2 ustawy o VAT) PRZED wywołaniem
+    `polecenia.zapisz_dokument_wewnetrzny`, czyli tej samej funkcji co CLI i strona
+    (reguła 4).
+
+    Żadne pole nie ma wartości domyślnej: pusty wybór idzie do usługi jako pusty
+    napis, a usługa odmawia (reguła 5). Kwoty idą jako napisy; parsuje je `core.kwoty`."""
+
+    def __init__(self, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self.setWindowTitle("Dokument wewnętrzny (VAT bez faktury)")
+
+        uklad = QVBoxLayout(self)
+        uklad.addWidget(
+            QLabel(
+                "Nieodpłatne przekazanie albo użycie, które rodzi VAT należny bez faktury\n"
+                "(art. 7 ust. 2 i art. 8 ust. 2 ustawy o VAT). Dokument dostaje numer WEW."
+            )
+        )
+        formularz = QFormLayout()
+        self._rodzaj = _lista_wyboru(
+            [
+                ("", "— wybierz —"),
+                ("przekazanie", "Towar przekazany na cele osobiste (art. 7 ust. 2)"),
+                ("prezent", "Prezent o małej wartości na cele działalności (art. 7 ust. 3 i 4)"),
+                ("uzycie", "Towar z firmy użyty na cele inne niż działalność (art. 8 ust. 2 pkt 1)"),
+                ("usluga", "Nieodpłatna usługa (art. 8 ust. 2 pkt 2)"),
+            ]
+        )
+        self._data = QLineEdit()
+        self._data.setPlaceholderText("RRRR-MM-DD: przekazania, użycia albo świadczenia")
+        self._odbiorca = QLineEdit()
+        self._odbiorca.setPlaceholderText("kto dostał nieodpłatnie")
+        self._wartosc = QLineEdit()
+        self._wartosc.setPlaceholderText("cena nabycia albo koszt bez VAT, w zł (cała pozycja)")
+        self._stawka = _lista_wyboru([("", "— wybierz —"), ("23", "23 %"), ("8", "8 %"), ("5", "5 %")])
+        self._ilosc = QLineEdit()
+        self._ilosc.setPlaceholderText("tylko prezent: liczba sztuk")
+        self._odliczenie = _lista_wyboru(
+            [
+                ("", "— wybierz —"),
+                ("tak", "Tak"),
+                ("nie", "Nie"),
+                ("czesciowe", "Częściowe (program tego nie liczy, odmowa)"),
+            ]
+        )
+        self._ewidencja = _lista_wyboru([("", "— wybierz —"), ("tak", "Tak"), ("nie", "Nie")])
+        formularz.addRow("Rodzaj zdarzenia", self._rodzaj)
+        formularz.addRow("Data zdarzenia", self._data)
+        formularz.addRow("Kto dostał nieodpłatnie", self._odbiorca)
+        formularz.addRow("Wartość bez VAT", self._wartosc)
+        formularz.addRow("Stawka VAT", self._stawka)
+        formularz.addRow("Liczba sztuk", self._ilosc)
+        formularz.addRow("Prawo do odliczenia VAT z nabycia", self._odliczenie)
+        formularz.addRow("Ewidencja prezentów (tylko prezent)", self._ewidencja)
+        uklad.addLayout(formularz)
+
+        przyciski = QDialogButtonBox(
+            QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel
+        )
+        przyciski.button(QDialogButtonBox.StandardButton.Ok).setText("Zapisz dokument")
+        przyciski.accepted.connect(self.accept)
+        przyciski.rejected.connect(self.reject)
+        uklad.addWidget(przyciski)
+
+    def parametry(self) -> dict[str, str]:
+        """Napisy z formularza w kształcie argumentów `polecenia.zapisz_dokument_wewnetrzny`."""
+        return {
+            "rodzaj": self._rodzaj.currentData(),
+            "data_zdarzenia": self._data.text().strip(),
+            "nazwa_odbiorcy": self._odbiorca.text(),
+            "wartosc": self._wartosc.text(),
+            "stawka": self._stawka.currentData(),
+            "ilosc": self._ilosc.text().strip(),
+            "odliczenie": self._odliczenie.currentData(),
+            "ewidencja": self._ewidencja.currentData(),
+        }
+
+
 class ZakupZagranicznyDialog(QDialog):
     """Zbiera dane faktury zagranicznego usługodawcy spoza KSeF PRZED
     wywołaniem `polecenia.dodaj_zakup_zagraniczny` (`uslugi
