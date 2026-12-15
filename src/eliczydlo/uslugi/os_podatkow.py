@@ -208,8 +208,8 @@ class DaneOsiPodatkow:
 def _forma_na_1_grudnia(conn: sqlite3.Connection, rok: int) -> str:
     """Forma opodatkowania z profilu obowiązującego 1 grudnia roku osi.
 
-    `deklaracja.forma_na_dzien` po cichu zakłada „liniowy" przy braku profilu.
-    Oś tej formy nie zgaduje: brak profilu to `FORMA_NIEZNANA`."""
+    `deklaracja.forma_na_dzien` przy braku profilu odmawia; tu oś tylko
+    pokazuje formę, więc brak profilu to `FORMA_NIEZNANA`."""
     try:
         return podatki_profil.obowiazujacy(conn, date(rok, 12, 1)).forma_opodatkowania
     except PodatkiError as blad:

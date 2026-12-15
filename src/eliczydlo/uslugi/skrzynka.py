@@ -2481,9 +2481,33 @@ def _pozycje_progu_skali(
     dochodach, a to jest otwarta decyzja właściciela (reguła twarda 5)."""
     if uslugi_ksiegi_dokumenty.prowadzi_ksiegi_handlowe(cfg):
         return ()
-    prog = uslugi_kontrole.prog_skali(
-        conn, dzisiaj=dzisiaj, miesiac_startowy=_okres_z_daty(cfg.data_rozpoczecia)
-    )
+    try:
+        prog = uslugi_kontrole.prog_skali(
+            conn, dzisiaj=dzisiaj, miesiac_startowy=_okres_z_daty(cfg.data_rozpoczecia)
+        )
+    except PodatkiError as blad:
+        if blad.kod != "podatki.brak_profilu":
+            raise
+        # Bez profilu nie wiadomo, czy próg skali dotyczy firmy. Pozycja to mówi
+        # wprost, zamiast milczeć jak przy formie liniowej.
+        return (
+            PozycjaSkrzynki(
+                identyfikator=f"kontrola:prog-skali:{dzisiaj.year}",
+                kategoria="Zablokowane",
+                waga="Wysoki",
+                tytul="Próg skali: brak profilu podatkowego",
+                zdanie=f"Bez profilu podatkowego program nie ocenia progu skali. {blad}",
+                termin=None,
+                termin_tekst="",
+                zrodlo="Próg skali",
+                cel_nawigacji="Ustawienia firmy",
+                naprawa=(
+                    "Załóż profil podatkowy firmy w oknie „Kartoteki > Profile "
+                    "podatkowe”, na stronie /profile-podatkowe albo poleceniem "
+                    "`python -m eliczydlo podatki profil zapisz`."
+                ),
+            ),
+        )
     if prog is None:
         return ()
     stan = uslugi_kontrole.stan_progu_skali(prog.dochod_narastajaco, prog.prog)

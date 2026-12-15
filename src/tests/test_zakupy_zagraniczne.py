@@ -29,7 +29,7 @@ from eliczydlo.rejestr_vat import import_uslug
 from eliczydlo.rejestr_vat import model as rv
 from eliczydlo.uslugi import zakupy_zagraniczne
 from eliczydlo.uslugi import zlozenia
-from tests.conftest import NIP_TESTOWY, REPO_ROOT, oznacz_podmiot, zasiej_zbieg_tytulow
+from tests.conftest import NIP_TESTOWY, oznacz_podmiot, oznacz_profil_vat, REPO_ROOT, zasiej_zbieg_tytulow
 from tests.test_jpk_v7m import _zapisz_config
 from tests.test_rejestr_vat_model import _dodaj_fakture_sprzedazy
 
@@ -117,6 +117,7 @@ def _dodaj_wszystkie(cfg, conn) -> None:
 def test_zakup_zagraniczny_powyzej_progu_bez_flagi_ostrzega_w_wyniku(cfg, conn):
     """MEDIUM 4: import usług nie ma flagi środka, więc zakup powyżej 10 000 zł
     idzie w całości do kosztów. Wynik ma to powiedzieć wprost."""
+    oznacz_profil_vat(conn, status_vat="niezarejestrowany")
     wynik = _dodaj(
         cfg,
         conn,
@@ -127,6 +128,7 @@ def test_zakup_zagraniczny_powyzej_progu_bez_flagi_ostrzega_w_wyniku(cfg, conn):
 
 
 def test_zakup_zagraniczny_ponizej_progu_nie_ostrzega(cfg, conn):
+    oznacz_profil_vat(conn, status_vat="niezarejestrowany")
     wynik = _dodaj(
         cfg,
         conn,
@@ -156,6 +158,7 @@ def _wiersze_xml(xml: bytes, element: str) -> list[dict[str, str]]:
 
 
 def test_faktura_w_euro_po_kursie_nbp_koszt_i_vat_importu(cfg, conn):
+    oznacz_profil_vat(conn, status_vat="niezarejestrowany")
     # 180,00 EUR × 4,3100 = 775,80 zł; VAT 23% = 178,43 zł (178,434 -> grosz).
     wynik = _dodaj(cfg, conn, _FAKTURY[0])
 
@@ -171,6 +174,7 @@ def test_faktura_w_euro_po_kursie_nbp_koszt_i_vat_importu(cfg, conn):
 
 
 def test_faktura_w_dolarach_dwa_miejsca_po_kursie(cfg, conn):
+    oznacz_profil_vat(conn, status_vat="niezarejestrowany")
     wynik = _dodaj(cfg, conn, _FAKTURY[3])
 
     assert wynik.koszt_pln == Decimal("77.77")
@@ -178,6 +182,7 @@ def test_faktura_w_dolarach_dwa_miejsca_po_kursie(cfg, conn):
 
 
 def test_wybor_vat_do_kosztow_podnosi_koszt_do_954_23(cfg, conn):
+    oznacz_profil_vat(conn, status_vat="niezarejestrowany")
     # Polski VAT od sprzedawcy: 41,40 EUR × 4,3100 = 178,43 zł. Wliczony do
     # kosztów daje 775,80 + 178,43 = 954,23; niewliczony zostawia 775,80.
     wynik = _dodaj(cfg, conn, _FAKTURY[0], kwota_vat="41.40", vat_do_kosztow=True)
@@ -189,6 +194,7 @@ def test_wybor_vat_do_kosztow_podnosi_koszt_do_954_23(cfg, conn):
 
 
 def test_vat_od_sprzedawcy_bez_decyzji_odmowa(cfg, conn):
+    oznacz_profil_vat(conn, status_vat="niezarejestrowany")
     with pytest.raises(NieprawidloweDaneError):
         _dodaj(cfg, conn, _FAKTURY[0], kwota_vat="41.40")
 
@@ -197,6 +203,7 @@ def test_vat_od_sprzedawcy_bez_decyzji_odmowa(cfg, conn):
 
 
 def test_sumy_miesiecy_z_wyboru_wlasciciela(cfg, conn):
+    oznacz_profil_vat(conn, status_vat="niezarejestrowany")
     _dodaj_wszystkie(cfg, conn)
 
     for miesiac, oczekiwany in _KOSZTY_MIESIECY.items():
@@ -215,6 +222,7 @@ def test_sumy_miesiecy_z_wyboru_wlasciciela(cfg, conn):
 
 
 def test_zaliczka_pit_za_pazdziernik_0_a_za_listopad_107(cfg, conn):
+    oznacz_profil_vat(conn, status_vat="niezarejestrowany")
     # Przychód narastająco: 07-10 3 000 zł, 07-11 6 000 zł. Koszty narastająco
     # (tylko faktury zagraniczne): 07-10 3 105,82; 07-11 5 437,62.
     # Dochód 07-10 < 0 -> zaliczka 0; dochód 07-11 562,38 × 19% = 106,85 -> 107.
@@ -241,6 +249,7 @@ def test_zaliczka_pit_za_pazdziernik_0_a_za_listopad_107(cfg, conn):
 
 
 def test_jpk_pazdziernika_ma_import_po_obu_stronach_i_przechodzi_xsd(cfg, conn, walidator):
+    oznacz_profil_vat(conn, status_vat="niezarejestrowany")
     _dodaj_wszystkie(cfg, conn)
 
     wynik = _jpk(conn, cfg, "2026-10")
@@ -284,6 +293,7 @@ def test_jpk_pazdziernika_ma_import_po_obu_stronach_i_przechodzi_xsd(cfg, conn, 
 
 
 def test_p51_bez_zmian_po_imporcie_uslug(cfg, conn, walidator):
+    oznacz_profil_vat(conn, status_vat="niezarejestrowany")
     # Sprzedaż krajowa 3 000 zł netto = 690 zł VAT należnego w październiku.
     # Import podnosi P_38 i P_48 o tę samą kwotę, więc P_51 zostaje 690.
     rv.zasilanie_sprzedaz(
@@ -306,6 +316,7 @@ def test_p51_bez_zmian_po_imporcie_uslug(cfg, conn, walidator):
 
 
 def test_korekta_za_okres_ze_zlozeniem_przyjetym_ma_cel_zlozenia_2(cfg, conn, walidator):
+    oznacz_profil_vat(conn, status_vat="niezarejestrowany")
     _dodaj(cfg, conn, _FAKTURY[0])
     pierwotna = _jpk(conn, cfg, "2026-09")
     assert pierwotna.dane.cel_zlozenia == 1
@@ -330,6 +341,7 @@ def test_korekta_za_okres_ze_zlozeniem_przyjetym_ma_cel_zlozenia_2(cfg, conn, wa
 
 
 def test_ta_sama_faktura_drugi_raz_odmowa_bez_podwojenia_kosztu(cfg, conn):
+    oznacz_profil_vat(conn, status_vat="niezarejestrowany")
     _dodaj(cfg, conn, _FAKTURY[0])
 
     with pytest.raises(NieprawidloweDaneError, match="jest już w programie"):
@@ -340,6 +352,7 @@ def test_ta_sama_faktura_drugi_raz_odmowa_bez_podwojenia_kosztu(cfg, conn):
 
 
 def test_data_zaplaty_inna_niz_wystawienia_odmowa(cfg, conn):
+    oznacz_profil_vat(conn, status_vat="niezarejestrowany")
     with pytest.raises(NieprawidloweDaneError, match="Data zapłaty"):
         zakupy_zagraniczne.dodaj_i_zaksieguj_zakup_zagraniczny(
             cfg,
@@ -359,6 +372,7 @@ def test_data_zaplaty_inna_niz_wystawienia_odmowa(cfg, conn):
 
 
 def test_waluta_obca_bez_kursu_odmowa_i_brak_zapisu(cfg, conn):
+    oznacz_profil_vat(conn, status_vat="niezarejestrowany")
     faktura = _FAKTURY[0]
     with pytest.raises(NieprawidloweDaneError, match="kurs"):
         zakupy_zagraniczne.dodaj_i_zaksieguj_zakup_zagraniczny(

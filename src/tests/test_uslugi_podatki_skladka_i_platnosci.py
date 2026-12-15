@@ -17,7 +17,7 @@ from eliczydlo.podatki import profil as podatki_profil
 from eliczydlo.podatki import rejestr_regul, skladka_roczna, stawki, wplaty
 from eliczydlo.terminarz import model as terminarz_model
 from eliczydlo.uslugi import podatki as uslugi_podatki
-from tests.conftest import zasiej_zbieg_tytulow
+from tests.conftest import oznacz_profil_vat, zasiej_zbieg_tytulow
 
 
 def _cfg(tmp_path, *, kod_urzedu: str | None = None) -> Konfiguracja:
@@ -50,6 +50,7 @@ def conn(tmp_path):
 
 
 def test_dane_skladki_zdrowotnej_skladka_do_zaplaty_zgadza_sie_z_dane_zaliczki(tmp_path, conn):
+    oznacz_profil_vat(conn, status_vat="niezarejestrowany")
     cfg = _cfg(tmp_path)
 
     dane_zalicz = uslugi_podatki.dane_zaliczki(cfg, conn, "2026-08")
@@ -65,6 +66,7 @@ def test_dane_skladki_zdrowotnej_skladka_do_zaplaty_zgadza_sie_z_dane_zaliczki(t
 
 
 def test_dane_skladki_zdrowotnej_status_nieoplacone_bez_wplaty(tmp_path, conn):
+    oznacz_profil_vat(conn, status_vat="niezarejestrowany")
     cfg = _cfg(tmp_path)
 
     dane = uslugi_podatki.dane_skladki_zdrowotnej(cfg, conn, "2026-08")
@@ -73,6 +75,7 @@ def test_dane_skladki_zdrowotnej_status_nieoplacone_bez_wplaty(tmp_path, conn):
 
 
 def test_dane_skladki_zdrowotnej_status_oplacone_po_pelnej_wplacie(tmp_path, conn):
+    oznacz_profil_vat(conn, status_vat="niezarejestrowany")
     cfg = _cfg(tmp_path)
     wplaty.zapisz(
         conn,
@@ -88,6 +91,7 @@ def test_dane_skladki_zdrowotnej_status_oplacone_po_pelnej_wplacie(tmp_path, con
 
 
 def test_dane_skladki_zdrowotnej_termin_platnosci_20_wrzesnia_przesuniety(tmp_path, conn):
+    oznacz_profil_vat(conn, status_vat="niezarejestrowany")
     cfg = _cfg(tmp_path)
 
     dane = uslugi_podatki.dane_skladki_zdrowotnej(cfg, conn, "2026-08")
@@ -99,6 +103,7 @@ def test_dane_skladki_zdrowotnej_termin_platnosci_20_wrzesnia_przesuniety(tmp_pa
 
 
 def test_dane_skladki_zdrowotnej_wyliczenie_ma_szesc_rubryk_trzy_ze_zrodlem(tmp_path, conn):
+    oznacz_profil_vat(conn, status_vat="niezarejestrowany")
     cfg = _cfg(tmp_path)
 
     dane = uslugi_podatki.dane_skladki_zdrowotnej(cfg, conn, "2026-08")
@@ -164,6 +169,7 @@ def test_dane_skladki_zdrowotnej_stopa_karty_i_tabeli_spojne_dla_skali(tmp_path,
 
 
 def test_dane_skladki_zdrowotnej_miesiace_maleja_i_koncza_sie_na_docelowym(tmp_path, conn):
+    oznacz_profil_vat(conn, status_vat="niezarejestrowany")
     cfg = _cfg(tmp_path)
 
     dane = uslugi_podatki.dane_skladki_zdrowotnej(cfg, conn, "2026-08")
@@ -174,6 +180,7 @@ def test_dane_skladki_zdrowotnej_miesiace_maleja_i_koncza_sie_na_docelowym(tmp_p
 
 
 def test_dane_skladki_zdrowotnej_wplaty_filtrowane_do_rodzaju_skladka(tmp_path, conn):
+    oznacz_profil_vat(conn, status_vat="niezarejestrowany")
     cfg = _cfg(tmp_path)
     wplaty.zapisz(
         conn,
@@ -197,6 +204,7 @@ def test_dane_skladki_zdrowotnej_wplaty_filtrowane_do_rodzaju_skladka(tmp_path, 
 
 
 def test_dane_skladki_zdrowotnej_okres_przed_dzialalnoscia_odmawia(tmp_path, conn):
+    oznacz_profil_vat(conn, status_vat="niezarejestrowany")
     cfg = _cfg(tmp_path)
 
     with pytest.raises(KonfiguracjaError, match="2026-01"):
@@ -204,6 +212,7 @@ def test_dane_skladki_zdrowotnej_okres_przed_dzialalnoscia_odmawia(tmp_path, con
 
 
 def test_dane_skladki_zdrowotnej_brak_stawek_rzuca_blad_czytelny(tmp_path, conn):
+    oznacz_profil_vat(conn, status_vat="niezarejestrowany")
     cfg = _cfg(tmp_path)
 
     with pytest.raises(PodatkiError, match="2028"):
@@ -214,6 +223,7 @@ def test_dane_skladki_zdrowotnej_brak_stawek_rzuca_blad_czytelny(tmp_path, conn)
 
 
 def test_zrodla_reguly_zwraca_regule_obowiazujaca_na_dzien(tmp_path, conn):
+    oznacz_profil_vat(conn, status_vat="niezarejestrowany")
     cfg = _cfg(tmp_path)
 
     wynik = uslugi_podatki.zrodla_reguly(
@@ -228,6 +238,7 @@ def test_zrodla_reguly_zwraca_regule_obowiazujaca_na_dzien(tmp_path, conn):
 
 
 def test_zrodla_reguly_brak_reguly_na_dzien_rzuca_wyjatek(tmp_path, conn):
+    oznacz_profil_vat(conn, status_vat="niezarejestrowany")
     cfg = _cfg(tmp_path)
 
     with pytest.raises(PodatkiError):
@@ -240,6 +251,7 @@ def test_zrodla_reguly_brak_reguly_na_dzien_rzuca_wyjatek(tmp_path, conn):
 
 
 def test_zapisz_wydruk_skladki_zapisuje_plik_z_tabela_miesieczna(tmp_path, conn):
+    oznacz_profil_vat(conn, status_vat="niezarejestrowany")
     cfg = _cfg(tmp_path)
 
     sciezka = uslugi_podatki.zapisz_wydruk_skladki(
@@ -257,6 +269,7 @@ def test_zapisz_wydruk_skladki_zapisuje_plik_z_tabela_miesieczna(tmp_path, conn)
 
 
 def test_zapisz_wydruk_skladki_bez_miesiecy_odmawia(tmp_path, conn):
+    oznacz_profil_vat(conn, status_vat="niezarejestrowany")
     cfg = _cfg(tmp_path)
 
     # Rok składkowy 2024/2025 kończy się 31.01.2025 — cały przed
@@ -269,6 +282,7 @@ def test_zapisz_wydruk_skladki_bez_miesiecy_odmawia(tmp_path, conn):
 
 
 def test_dane_platnosci_trzy_zobowiazania_w_kolejnosci_pit_skladka_vat(tmp_path, conn):
+    oznacz_profil_vat(conn, status_vat="niezarejestrowany")
     cfg = _cfg(tmp_path)
 
     dane = uslugi_podatki.dane_platnosci(cfg, conn, "2026-08", dzisiaj=date(2026, 8, 25))
@@ -301,6 +315,7 @@ def test_dane_platnosci_vat_zero_pokazuje_nie_dotyczy(tmp_path, conn):
 
 
 def test_dane_platnosci_do_zaplaty_razem_sumuje_pit_i_skladke(tmp_path, conn):
+    oznacz_profil_vat(conn, status_vat="niezarejestrowany")
     cfg = _cfg(tmp_path)
 
     dane = uslugi_podatki.dane_platnosci(cfg, conn, "2026-08", dzisiaj=date(2026, 8, 25))
@@ -315,6 +330,7 @@ def test_dane_platnosci_do_zaplaty_razem_sumuje_pit_i_skladke(tmp_path, conn):
 
 
 def test_dane_platnosci_po_terminie_zero_przed_terminem(tmp_path, conn):
+    oznacz_profil_vat(conn, status_vat="niezarejestrowany")
     cfg = _cfg(tmp_path)
 
     dane = uslugi_podatki.dane_platnosci(cfg, conn, "2026-08", dzisiaj=date(2026, 8, 25))
@@ -323,6 +339,7 @@ def test_dane_platnosci_po_terminie_zero_przed_terminem(tmp_path, conn):
 
 
 def test_dane_platnosci_po_terminie_dodatnie_po_terminie(tmp_path, conn):
+    oznacz_profil_vat(conn, status_vat="niezarejestrowany")
     cfg = _cfg(tmp_path)
 
     dane = uslugi_podatki.dane_platnosci(cfg, conn, "2026-08", dzisiaj=date(2026, 12, 1))
@@ -331,6 +348,7 @@ def test_dane_platnosci_po_terminie_dodatnie_po_terminie(tmp_path, conn):
 
 
 def test_dane_platnosci_odbiorca_urzad_brak_kodu_pokazuje_odmowe(tmp_path, conn):
+    oznacz_profil_vat(conn, status_vat="niezarejestrowany")
     cfg = _cfg(tmp_path)  # bez [jpk] kod_urzedu_skarbowego
 
     dane = uslugi_podatki.dane_platnosci(cfg, conn, "2026-08", dzisiaj=date(2026, 8, 25))
@@ -382,6 +400,7 @@ def test_dane_platnosci_odbiorca_z_profilu_niesie_nazwe_i_adres(tmp_path, conn):
 
 
 def test_dane_platnosci_brak_stawek_pokazuje_myslnik_nie_zero(tmp_path, conn):
+    oznacz_profil_vat(conn, status_vat="niezarejestrowany")
     cfg = _cfg(tmp_path)
 
     dane = uslugi_podatki.dane_platnosci(cfg, conn, "2028-01", dzisiaj=date(2028, 1, 25))
@@ -395,6 +414,7 @@ def test_dane_platnosci_brak_stawek_pokazuje_myslnik_nie_zero(tmp_path, conn):
 
 
 def test_dane_platnosci_okres_przed_dzialalnoscia_odmawia(tmp_path, conn):
+    oznacz_profil_vat(conn, status_vat="niezarejestrowany")
     cfg = _cfg(tmp_path)
 
     with pytest.raises(KonfiguracjaError):
@@ -465,6 +485,7 @@ def test_status_z_flaga_dopisuje_dni_po_terminie_tylko_gdy_termin_minal(tmp_path
     """Napis „po terminie od N dni” składa usługa (okno i strona go tylko
     pokazują). Termin 2026-08 to 2026-09-21 (20.09 to niedziela); termin
     płatny DZIŚ nie jest zaległy."""
+    oznacz_profil_vat(conn, status_vat="niezarejestrowany")
     cfg = _cfg(tmp_path)
 
     w_dniu_terminu = uslugi_podatki.dane_skladki_zdrowotnej(
@@ -483,6 +504,7 @@ def test_status_z_flaga_dopisuje_dni_po_terminie_tylko_gdy_termin_minal(tmp_path
 
 
 def test_status_z_flaga_oplacona_skladka_nie_jest_po_terminie(tmp_path, conn):
+    oznacz_profil_vat(conn, status_vat="niezarejestrowany")
     cfg = _cfg(tmp_path)
     wplaty.zapisz(
         conn,

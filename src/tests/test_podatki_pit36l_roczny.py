@@ -439,3 +439,23 @@ def test_liczy_normalnie_dla_roku_jednolicie_liniowego(conn: sqlite3.Connection)
     assert dane.dochod_roczny == Decimal("50000.00")
     assert dane.podstawa_opodatkowania == Decimal("50000")
     assert dane.podatek_nalezny_roczny == Decimal("9500")
+
+
+def test_bez_profilu_odmawia_kodem_brak_profilu(conn: sqlite3.Connection):
+    """Bez profilu na grudzień roku PIT-36L program nie zakłada liniowego:
+    odmowa kodem `podatki.brak_profilu`."""
+    rok = 2026
+    kpir_model.zapisz_remanent_poczatkowy(
+        conn, rok=rok, data_spisu=date(rok, 1, 1), wartosc=Decimal("0")
+    )
+    _zaksieguj_przychod(conn, f"{rok}-01", "50000.00", 1)
+    for m in range(1, 13):
+        zamkniecie.zamknij_miesiac(conn, f"{rok}-{m:02d}")
+    zamkniecie_roku.zapisz_remanent_koncowy(
+        conn, rok=rok, data_spisu=date(rok, 12, 31), wartosc=Decimal("0")
+    )
+
+    with pytest.raises(PodatkiError) as blad:
+        pit36l_roczny.wylicz(conn, rok)
+
+    assert blad.value.kod == "podatki.brak_profilu"

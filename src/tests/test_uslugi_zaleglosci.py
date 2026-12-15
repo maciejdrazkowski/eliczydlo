@@ -20,7 +20,7 @@ from eliczydlo.terminarz import model as terminarz_model
 from eliczydlo.uslugi import podatki as uslugi_podatki
 from eliczydlo.uslugi import zaleglosci as uslugi_zaleglosci
 from eliczydlo.zlozenia import model as zlozenia_model
-from tests.conftest import zasiej_koszt_kpir, zasiej_zbieg_tytulow
+from tests.conftest import oznacz_profil_vat, zasiej_koszt_kpir, zasiej_zbieg_tytulow
 
 DZIS = date(2026, 10, 27)
 
@@ -613,6 +613,7 @@ def test_przed_wrzesniem_terminarz_nie_ma_jpk_v7m(tmp_path, conn):
 
 
 def test_terminarz_podmiotu_ma_tpr_tylko_przy_sprzedazy_tp(tmp_path, conn, monkeypatch):
+    oznacz_profil_vat(conn, status_vat="niezarejestrowany")
     from eliczydlo.uslugi import skrzynka as uslugi_skrzynka
     from eliczydlo.uslugi import tpr as uslugi_tpr
 
@@ -633,6 +634,7 @@ def test_terminarz_podmiotu_ma_tpr_tylko_przy_sprzedazy_tp(tmp_path, conn, monke
 
 
 def test_skladka_nieoplacona_po_terminie_ma_flage(tmp_path, conn):
+    oznacz_profil_vat(conn, status_vat="niezarejestrowany")
     cfg = _cfg(tmp_path)
 
     po = uslugi_podatki.dane_skladki_zdrowotnej(cfg, conn, "2026-08", dzisiaj=date(2026, 9, 25))
@@ -648,6 +650,7 @@ def test_skladka_nieoplacona_po_terminie_ma_flage(tmp_path, conn):
 
 
 def test_skladka_oplacona_nie_jest_po_terminie(tmp_path, conn):
+    oznacz_profil_vat(conn, status_vat="niezarejestrowany")
     cfg = _cfg(tmp_path)
     wplaty.zapisz(conn,
         rodzaj=wplaty.RODZAJ_SKLADKA_ZDROWOTNA,
@@ -735,6 +738,7 @@ def test_kwartal_bez_wplaty_to_jedna_zaleglosc_w_miesiacu_3_z_kwota_i_terminem(
     termin 26.10.2026 (25.10 to niedziela, więc przesunięcie na dzień roboczy;
     art. 103 ust. 2 ustawy o VAT). Miesiące 1 i 2 nie dają pozycji VAT, mimo
     że miesięczny P_51 wynosi 230."""
+    oznacz_profil_vat(conn, status_vat="niezarejestrowany")
     cfg = _cfg(tmp_path)
     _zasiej_kwartal_bez_wplat(cfg, conn)
     _rejestr_z_vat_miesiecznym_i_kwartalnym(monkeypatch)
@@ -756,6 +760,7 @@ def test_kwartal_bez_wplaty_to_jedna_zaleglosc_w_miesiacu_3_z_kwota_i_terminem(
 def test_kwartal_wyjatek_przy_liczeniu_wplaty_to_nie_sprawdzono_nie_zaleglosc(
     tmp_path, conn, monkeypatch
 ):
+    oznacz_profil_vat(conn, status_vat="niezarejestrowany")
     cfg = _cfg(tmp_path)
     _zasiej_kwartal_bez_wplat(cfg, conn)
 
@@ -1200,6 +1205,7 @@ def test_zaliczka_czesciowa_doplata_przy_dwoch_zaleglych_miesiacach(tmp_path, co
 
 def test_zaliczka_prawdziwy_silnik_bez_wplat_jest_pozycja_a_wplaty_z_silnika_ja_zdejmuja(tmp_path, conn
 ):
+    oznacz_profil_vat(conn, status_vat="niezarejestrowany")
     # Bez monkeypatch `dane_zaliczki`: prawdziwe dokumenty KPiR i wpłaty w
     # wysokości `zaliczka_biezaca` z silnika, miesiąc po miesiącu.
     cfg = _cfg(tmp_path)
@@ -1319,6 +1325,7 @@ def test_zeznanie_pit36l_skala_podatkowa_nie_daje_pozycji(tmp_path, conn):
 
 
 def test_zeznanie_pit36l_bez_profilu_to_nie_sprawdzono_a_nie_zaleglosc(tmp_path, conn):
+    oznacz_profil_vat(conn, status_vat="niezarejestrowany")
     cfg = _cfg(tmp_path)
 
     wynik = uslugi_zaleglosci.zaleglosci(cfg, conn, dzisiaj=date(2027, 5, 1))
@@ -1438,6 +1445,7 @@ def test_zeznanie_pit36l_liniowy_2026_a_skala_od_2027_daje_zaleglosc_tylko_za_20
 
 
 def test_zeznanie_pit36l_start_w_trakcie_roku_podaje_date_w_nie_sprawdzono(tmp_path, conn):
+    oznacz_profil_vat(conn, status_vat="niezarejestrowany")
     cfg = _cfg(tmp_path)
 
     wynik = uslugi_zaleglosci.zaleglosci(cfg, conn, dzisiaj=date(2027, 5, 1))
