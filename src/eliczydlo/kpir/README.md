@@ -35,6 +35,19 @@ samego NIP. N to `[kpir] prog_reguly_zakupu` w `config.toml`, bez wartości
 domyślnej: brak klucza wyłącza propozycje. Odrzucenie propozycji dotyczy decyzji,
 nie sprzedawcy.
 
+## Wynagrodzenie w naturze (`kpir natura`)
+
+Wynagrodzenie w naturze jest częścią kolumny 14 wpisu z listy płac. Jeśli jego koszt
+jest też wykazany w innej kolumnie (np. zakup towarów w kolumnie 12), kwotę trzeba
+odjąć od wydatków: objaśnienie 22 pkt 2 lit. b DU/2025/1299. Program zapisuje ją przy
+wpisie przez `kpir.model.ustaw_wynagrodzenie_natura` (tabela `wynagrodzenie_natura`).
+Kwota musi być dodatnia i nie większa od kolumny 14 wpisu. Wpis w zamkniętym miesiącu
+jest odmawiany. Ta sama kwota pomniejsza koszty miesiąca, koszty roku, dochód
+roczny i P_3 w JPK_PKPiR, a pieczęć zamkniętego roku ją obejmuje.
+
+Program nie wykrywa, czy świadczenie w naturze jest na liście płac: kwotę podaje
+użytkownik przy wpisie.
+
 ## Samochód osobowy w użytku mieszanym
 
 Limit 75% kosztów używania samochodu osobowego w użytku mieszanym (art. 23 ust. 1
