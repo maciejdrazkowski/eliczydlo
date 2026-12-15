@@ -208,6 +208,10 @@ def spolka_jpk(tmp_path: Path):
     conn = db.polacz(wynik.sciezka_bazy)
     kontekst = kontekst_testowy(_KONTEKST_TESTU)
     ksiegi.zasiej_plan_kont(conn, kontekst=kontekst, obowiazuje_od=date(_ROK, 1, 1))
+    okres_id = ksiegi.otworz_okres_obrotowy(
+        conn, kontekst=kontekst, nazwa=str(_ROK),
+        data_od=date(_ROK, 1, 1), data_do=date(_ROK, 12, 31),
+    )
     ksiegi.ustal_polityke_rachunkowosci(
         conn,
         kontekst=kontekst,
@@ -217,14 +221,10 @@ def spolka_jpk(tmp_path: Path):
         zalacznik_sprawozdania="5",
         wariant_rzis="porownawczy",
         odroczony_podatek="pominiety",
-        amortyzacja_bilansowa="rowna_podatkowej",
+        amortyzacja_bilansowa="wlasna",
         prog_istotnosci_rmk=Decimal("500.00"),
         leasing="podatkowy",
         rachunek_przeplywow="pominiety",
-    )
-    okres_id = ksiegi.otworz_okres_obrotowy(
-        conn, kontekst=kontekst, nazwa=str(_ROK),
-        data_od=date(_ROK, 1, 1), data_do=date(_ROK, 12, 31),
     )
     # Znaczniki JPK_KR_PD: seed ich nie ma, a każde konto w ZOiS musi je mieć.
     # Kody to WARTOŚCI TESTÓW z TMapKontaPOZ (sprawdzane przez program przy
@@ -485,17 +485,57 @@ def test_okres_otwarty_odmawia_bez_pliku_i_bez_wpisu(spolka_jpk):
     _odmowa_bez_skutku(cfg, conn, okres_id, "ksiegi.jpk_kr_pd_okres_otwarty")
 
 
-def test_nie_pierwszy_okres_odmawia_bez_pliku_i_bez_wpisu(spolka_jpk):
-    cfg, conn, okres_id = spolka_jpk
-    _dodaj_dekrety_testowe(conn, kontekst_testowy(_KONTEKST_TESTU))
-    ksiegi.zamknij_okres(conn, kontekst=kontekst_testowy(_KONTEKST_TESTU), okres_id=okres_id)
-    _potwierdz_wszystkie_zera(cfg, conn, okres_id)
-    # Wcześniejszy okres (2025) sprawia, że 2026 nie jest pierwszym.
-    ksiegi.otworz_okres_obrotowy(
-        conn, kontekst=kontekst_testowy(_KONTEKST_TESTU), nazwa="2025",
-        data_od=date(2025, 1, 1), data_do=date(2025, 12, 31),
+def test_drugi_okres_przenosi_salda_zamkniecia_i_przechodzi_xsd(spolka_jpk):
+    # Liczby policzone RĘCZNIE. Okres 2026 jak w teście zgodności z ręczną kontrolą:
+    # saldo zamknięcia: 100 Wn 500 - 123 + 1000 = 1377 Wn, 800 Ma 500, 860 Ma 877,
+    # 400 i 700 zero. Okres 2027: wpłata na kapitał 100 Wn 200 / 800 Ma 200.
+    # BO okresu 2027 to saldo zamknięcia 2026, a obroty to tylko ruchy 2027.
+    cfg, conn, okres_2026 = spolka_jpk
+    kontekst = kontekst_testowy(_KONTEKST_TESTU)
+    _dodaj_bilans_otwarcia_testowy(conn, kontekst, okres_2026)
+    _dodaj_dekrety_testowe(conn, kontekst)
+    ksiegi.zamknij_okres(conn, kontekst=kontekst, okres_id=okres_2026)
+    _potwierdz_wszystkie_zera(cfg, conn, okres_2026)
+    uslugi_jpk_kr_pd.generuj(
+        cfg, conn, okres_2026, kontekst=kontekst, data_wytworzenia=DATA_WYTWORZENIA
     )
-    _odmowa_bez_skutku(cfg, conn, okres_id, "ksiegi.jpk_kr_pd_nie_pierwszy_okres")
+
+    okres_2027 = ksiegi.otworz_okres_obrotowy(
+        conn, kontekst=kontekst, nazwa="2027",
+        data_od=date(2027, 1, 1), data_do=date(2027, 12, 31),
+    )
+    ksiegi.zaksieguj_dekret(
+        conn,
+        kontekst=kontekst,
+        data_operacji=date(2027, 3, 10),
+        data_zaksiegowania=date(2027, 3, 10),
+        opis="Wpłata na kapitał",
+        pozycje=[
+            PozycjaDekretu(konto_numer="100", strona="Wn", kwota=Decimal("200.00")),
+            PozycjaDekretu(konto_numer="800", strona="Ma", kwota=Decimal("200.00")),
+        ],
+    )
+    ksiegi.zamknij_okres(conn, kontekst=kontekst, okres_id=okres_2027)
+    _potwierdz_wszystkie_zera(cfg, conn, okres_2027)
+    wynik = uslugi_jpk_kr_pd.generuj(
+        cfg, conn, okres_2027, kontekst=kontekst, data_wytworzenia=DATA_WYTWORZENIA
+    )
+
+    assert WALIDATOR.waliduj(wynik.xml_bytes).ok
+    zois = _wiersze_zois(wynik.xml_bytes)
+    assert zois["100"]["S_4"] == "1377.00" and zois["100"]["S_6"] == "200.00"
+    assert zois["800"]["S_5"] == "500.00" and zois["800"]["S_7"] == "200.00"
+    assert zois["860"]["S_5"] == "877.00"
+    assert uslugi_jpk_kr_pd.podglad_zapisanego(cfg, conn, okres_2027).niezgodnosci == ()
+
+
+def test_najdalszy_koniec_okresu_pierwszy_z_drugiej_polowy_roku_do_konca_nastepnego():
+    # Ręcznie: pierwszy okres od 1.07.2026 łączy się z 2027 r., więc kończy się 31.12.2027
+    # (art. 3 ust. 1 pkt 9 ustawy o rachunkowości). Pierwszy od 1.01 to 12 miesięcy.
+    # Kolejny okres od 1.07.2027 to 12 miesięcy: 30.06.2028.
+    assert kr_pd._najdalszy_koniec_okresu(date(2026, 7, 1), pierwszy=True) == date(2027, 12, 31)
+    assert kr_pd._najdalszy_koniec_okresu(date(2026, 1, 1), pierwszy=True) == date(2026, 12, 31)
+    assert kr_pd._najdalszy_koniec_okresu(date(2027, 7, 1), pierwszy=False) == date(2028, 6, 30)
 
 
 def test_okres_dluzszy_niz_rok_odmawia_bez_pliku_i_bez_wpisu(spolka_jpk):

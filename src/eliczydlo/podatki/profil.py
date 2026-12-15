@@ -70,6 +70,24 @@ FORMY_OPODATKOWANIA: tuple[str, ...] = ("liniowy", "skala", "ryczalt")
 STATUSY_VAT: tuple[str, ...] = ("czynny", "zwolniony", "niezarejestrowany")
 CZESTOTLIWOSCI_JPK: tuple[str, ...] = ("miesieczna", "kwartalna")
 
+#: Rodzaje działalności wyłączone ze zwolnienia podmiotowego (art. 113 ust. 13 ustawy o VAT).
+#: Podatnik wskazuje je w profilu; program nie wnioskuje ich z PKD. Wyjątki wewnątrz
+#: pozycji (np. energia przy akcyzie, nieruchomości przy budynkach) rozstrzyga podatnik,
+#: bo program nie zna przedmiotu każdej faktury. Opis wchodzi do komunikatu odmowy.
+WYLACZENIA_ART113_UST13: dict[str, str] = {
+    "zalacznik_12": "towary z załącznika nr 12 (pkt 1 lit. a)",
+    "akcyza": "towary podlegające podatkowi akcyzowemu (pkt 1 lit. b)",
+    "budynki": "budynki, budowle i ich części (pkt 1 lit. c)",
+    "tereny_budowlane": "tereny budowlane (pkt 1 lit. d)",
+    "nowe_srodki_transportu": "nowe środki transportu (pkt 1 lit. e)",
+    "sprzedaz_na_odleglosc": "sprzedaż na odległość wybranych towarów (pkt 1 lit. f)",
+    "czesci_pojazdow": "hurtowe i detaliczne części i akcesoria do pojazdów (pkt 1 lit. g)",
+    "uslugi_prawnicze": "usługi prawnicze (pkt 2 lit. a)",
+    "doradztwo": "usługi doradztwa, poza rolniczym (pkt 2 lit. b)",
+    "uslugi_jubilerskie": "usługi jubilerskie (pkt 2 lit. c)",
+    "sciaganie_dlugow": "ściąganie długów, w tym factoring (pkt 2 lit. d)",
+}
+
 #: Fragment obu komunikatów `RAISE(ABORT, ...)` wyzwalaczy nakładania
 #: (`trg_profil_podatkowy_nakladanie_insert`/`_update`, migracja 0026) —
 #: zmierzone bezpośrednio na tym stosie (SQLite 3.50, `sqlite3.IntegrityError`
@@ -92,6 +110,9 @@ class ProfilPodatkowy:
     nazwa_urzedu: str
     adres_urzedu: str
     nip_urzedu: str | None
+    #: Kody z `WYLACZENIA_ART113_UST13`, posortowane. Pusta krotka: podatnik odpowiedział „brak”.
+    #: `None`: brak odpowiedzi (wiersz sprzed migracji 0158 albo profil bez statusu zwolnienia).
+    wylaczenia_art113: tuple[str, ...] | None = None
 
     def obowiazuje(self, dzien: date) -> bool:
         if dzien < self.obowiazuje_od:
@@ -107,6 +128,12 @@ class ProfilPodatkowy:
         return self.obowiazuje_do is None
 
 
+def _wylaczenia_z_tekstu(tekst: str | None) -> tuple[str, ...] | None:
+    if tekst is None:
+        return None
+    return tuple(k for k in tekst.split(",") if k)
+
+
 def _z_wiersza(r: sqlite3.Row) -> ProfilPodatkowy:
     return ProfilPodatkowy(
         id=int(r["id"]),
@@ -119,6 +146,7 @@ def _z_wiersza(r: sqlite3.Row) -> ProfilPodatkowy:
         nazwa_urzedu=r["nazwa_urzedu"],
         adres_urzedu=r["adres_urzedu"],
         nip_urzedu=r["nip_urzedu"],
+        wylaczenia_art113=_wylaczenia_z_tekstu(r["wylaczenia_art113"]),
     )
 
 
@@ -130,6 +158,7 @@ def _sprawdz_pola(
     kod_urzedu_skarbowego: str,
     nazwa_urzedu: str,
     adres_urzedu: str,
+    wylaczenia_art113: tuple[str, ...] | None = None,
 ) -> None:
     if forma_opodatkowania not in FORMY_OPODATKOWANIA:
         raise NieprawidloweDaneError(
@@ -152,6 +181,20 @@ def _sprawdz_pola(
         raise NieprawidloweDaneError("Nazwa urzędu skarbowego nie może być pusta.", kod="podatki.profil")
     if not adres_urzedu.strip():
         raise NieprawidloweDaneError("Adres urzędu skarbowego nie może być pusty.", kod="podatki.profil")
+    nieznane = [k for k in (wylaczenia_art113 or ()) if k not in WYLACZENIA_ART113_UST13]
+    if nieznane:
+        raise NieprawidloweDaneError(
+            "Nieznany rodzaj działalności wyłączonej z art. 113 ust. 13: "
+            + ", ".join(nieznane) + ". Dopuszczalne: "
+            + ", ".join(WYLACZENIA_ART113_UST13) + ".", kod="podatki.profil"
+        )
+    if status_vat == "zwolniony" and wylaczenia_art113:
+        opisy = "; ".join(WYLACZENIA_ART113_UST13[k] for k in wylaczenia_art113)
+        raise NieprawidloweDaneError(
+            "Status VAT „zwolniony” nie przysługuje przy działalności wyłączonej z art. 113 "
+            "ust. 13 ustawy o VAT: " + opisy + ". Ustaw status „czynny” i złóż VAT-R.",
+            kod="podatki.profil.zwolnienie_wylaczone"
+        )
 
 
 def _wstaw(
@@ -166,6 +209,7 @@ def _wstaw(
     nazwa_urzedu: str,
     adres_urzedu: str,
     nip_urzedu: str | None,
+    wylaczenia_art113: tuple[str, ...] | None,
 ) -> int:
     """INSERT jednego profilu — bez otwierania własnej transakcji, bo
     wołający czasem musi połączyć go z
@@ -177,6 +221,7 @@ def _wstaw(
         kod_urzedu_skarbowego=kod_urzedu_skarbowego,
         nazwa_urzedu=nazwa_urzedu,
         adres_urzedu=adres_urzedu,
+        wylaczenia_art113=wylaczenia_art113,
     )
     if obowiazuje_do is not None and obowiazuje_do < obowiazuje_od:
         raise NieprawidloweDaneError(
@@ -188,7 +233,7 @@ def _wstaw(
             "INSERT INTO profil_podatkowy "
             "(obowiazuje_od, obowiazuje_do, forma_opodatkowania, status_vat, "
             "czestotliwosc_jpk, kod_urzedu_skarbowego, nazwa_urzedu, adres_urzedu, "
-            "nip_urzedu) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            "nip_urzedu, wylaczenia_art113) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
             (
                 obowiazuje_od.isoformat(),
                 obowiazuje_do.isoformat() if obowiazuje_do else None,
@@ -199,6 +244,7 @@ def _wstaw(
                 nazwa_urzedu.strip(),
                 adres_urzedu.strip(),
                 (nip_urzedu or "").strip() or None,
+                None if wylaczenia_art113 is None else ",".join(sorted(set(wylaczenia_art113))),
             ),
         )
     except sqlite3.IntegrityError as kolizja:
@@ -220,6 +266,7 @@ def zapisz(
     nazwa_urzedu: str,
     adres_urzedu: str,
     nip_urzedu: str | None = None,
+    wylaczenia_art113: tuple[str, ...] | None = None,
 ) -> int:
     """Zapisuje jeden profil podatkowy i zwraca jego `id`.
 
@@ -240,6 +287,7 @@ def zapisz(
             nazwa_urzedu=nazwa_urzedu,
             adres_urzedu=adres_urzedu,
             nip_urzedu=nip_urzedu,
+            wylaczenia_art113=wylaczenia_art113,
         )
 
 
@@ -281,6 +329,7 @@ def zaplanuj_zmiane(
     nazwa_urzedu: str,
     adres_urzedu: str,
     nip_urzedu: str | None = None,
+    wylaczenia_art113: tuple[str, ...] | None = None,
 ) -> int:
     """Domyka bieżący OTWARTY profil dniem POPRZEDZAJĄCYM `obowiazuje_od`
     i zakłada nowy, otwarty — jedna operacja, jedna transakcja (`core
@@ -333,6 +382,7 @@ def zaplanuj_zmiane(
             nazwa_urzedu=nazwa_urzedu,
             adres_urzedu=adres_urzedu,
             nip_urzedu=nip_urzedu,
+            wylaczenia_art113=wylaczenia_art113,
         )
 
 

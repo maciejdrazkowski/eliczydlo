@@ -42,7 +42,7 @@ from eliczydlo.uslugi import przelew_qr as uslugi_przelew_qr
 from eliczydlo.uslugi import rozliczenie as uslugi_rozliczenie
 from eliczydlo.uslugi import skrzynka
 from eliczydlo.uslugi import zaleglosci as uslugi_zaleglosci
-from tests.conftest import NIP_TESTOWY, kontekst_testowy
+from tests.conftest import NIP_TESTOWY, kontekst_testowy, potwierdz_stawke_cit_testowo
 
 _START = date(2026, 1, 1)
 _KONIEC = date(2026, 12, 31)
@@ -108,7 +108,7 @@ def spolka(tmp_path: Path):
         zalacznik_sprawozdania="5",
         wariant_rzis="porownawczy",
         odroczony_podatek="pominiety",
-        amortyzacja_bilansowa="rowna_podatkowej",
+        amortyzacja_bilansowa="wlasna",
         prog_istotnosci_rmk=Decimal("500.00"),
         leasing="podatkowy",
         rachunek_przeplywow="pominiety",
@@ -121,6 +121,7 @@ def spolka(tmp_path: Path):
         czestotliwosc_zaliczek="miesieczna",
         podstawa="przychód 2025 poniżej limitu — protokół ZW nr 1/2026",
     )
+    potwierdz_stawke_cit_testowo(conn)
     yield cfg, conn
     conn.close()
 

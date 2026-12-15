@@ -31,7 +31,7 @@ from eliczydlo.uslugi import ksiegi as uslugi_ksiegi
 from eliczydlo.uslugi import rozliczenie as uslugi_rozliczenie
 from eliczydlo.uslugi import ustawienia as uslugi_ustawienia
 from eliczydlo.uslugi import zamkniecie_okresu
-from tests.conftest import NIP_TESTOWY, kontekst_testowy, oznacz_podmiot
+from tests.conftest import NIP_TESTOWY, kontekst_testowy, oznacz_podmiot, potwierdz_stawke_cit_testowo
 
 _START = date(2026, 1, 1)
 _KONIEC = date(2026, 12, 31)
@@ -78,7 +78,7 @@ def spolka(tmp_path: Path):
         zalacznik_sprawozdania="5",
         wariant_rzis="porownawczy",
         odroczony_podatek="pominiety",
-        amortyzacja_bilansowa="rowna_podatkowej",
+        amortyzacja_bilansowa="wlasna",
         prog_istotnosci_rmk=Decimal("500.00"),
         leasing="podatkowy",
         rachunek_przeplywow="pominiety",
@@ -91,6 +91,7 @@ def spolka(tmp_path: Path):
         czestotliwosc_zaliczek="miesieczna",
         podstawa="przychód 2025 poniżej limitu — protokół ZW nr 1/2026",
     )
+    potwierdz_stawke_cit_testowo(conn)
     yield Spolka(cfg, conn, wynik.plik_config, wynik.sciezka_bazy)
     conn.close()
 

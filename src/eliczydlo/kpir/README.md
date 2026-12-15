@@ -24,6 +24,21 @@ do kosztu tylko przez `vat_obcy_do_kosztow` (odmowa kodem
 Korekta zakupu bez flagi środka ma ujemny VAT nieodliczony i zmniejsza koszt
 razem z netto. Korekta oznaczona jako środek trwały jest odmawiana przed zapisem.
 
+## Korekta kosztu zakupu z KSeF (art. 22 ust. 7c i 7d ustawy o PIT)
+
+Faktura korygująca z KSeF (`RodzajFaktury` KOR, KOR_ZAL, KOR_ROZ) wchodzi do KPiR
+w miesiącu, w którym ją otrzymano: dzień przyjęcia w KSeF, liczony w dniu polskim,
+to ten sam okres, który rejestr VAT bierze do prawa do odliczenia. Inny miesiąc
+jest odmawiany kodem `kpir.korekta_poza_miesiacem_otrzymania`. Wpis korekty ma rok
+miesiąca otrzymania, nie rok jej wystawienia.
+
+Zmniejszenie kosztu nie schodzi poniżej zera: to, czego nie da się odjąć od kosztów
+miesiąca (kol. 12, 13 i 16 wpisów już zapisanych w chwili księgowania), idzie do
+przychodu w kol. 10 (art. 22 ust. 7d). Część, którą koszty miesiąca pokrywają, odejmuje się
+od kolumny kosztu wybranej przy księgowaniu korekty. Późniejszy zakup w tym
+miesiącu nie przelicza już zapisanej korekty: dochód wychodzi taki sam, zmienia się
+tylko podział między kol. 10 a kol. 12 do 16.
+
 ## Reguły księgowania zakupu (`kpir reguly-zakupu`)
 
 Reguła na sprzedawcę (NIP): kolumna KPiR, prawo do odliczenia VAT i flaga środka.
@@ -34,6 +49,19 @@ Propozycja zapisania reguły pojawia się po N jednakowych decyzjach dla tego
 samego NIP. N to `[kpir] prog_reguly_zakupu` w `config.toml`, bez wartości
 domyślnej: brak klucza wyłącza propozycje. Odrzucenie propozycji dotyczy decyzji,
 nie sprzedawcy.
+
+## Wynagrodzenie w naturze (`kpir natura`)
+
+Wynagrodzenie w naturze jest częścią kolumny 14 wpisu z listy płac. Jeśli jego koszt
+jest też wykazany w innej kolumnie (np. zakup towarów w kolumnie 12), kwotę trzeba
+odjąć od wydatków: objaśnienie 22 pkt 2 lit. b DU/2025/1299. Program zapisuje ją przy
+wpisie przez `kpir.model.ustaw_wynagrodzenie_natura` (tabela `wynagrodzenie_natura`).
+Kwota musi być dodatnia i nie większa od kolumny 14 wpisu. Wpis w zamkniętym miesiącu
+jest odmawiany. Ta sama kwota pomniejsza koszty miesiąca, koszty roku, dochód
+roczny i P_3 w JPK_PKPiR, a pieczęć zamkniętego roku ją obejmuje.
+
+Program nie wykrywa, czy świadczenie w naturze jest na liście płac: kwotę podaje
+użytkownik przy wpisie.
 
 ## Samochód osobowy w użytku mieszanym
 

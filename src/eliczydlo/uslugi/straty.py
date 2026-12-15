@@ -36,7 +36,9 @@ __all__ = [
     "dodaj_strate",
     "lista_strat",
     "maks_dla_roku",
+    "opis_limitow",
     "wiersze_roku",
+    "wskazowka_strat",
     "odlicz",
     "usun_odliczenie",
     "usun_strate",
@@ -323,6 +325,40 @@ class WierszStraty:
     odliczenia: tuple[WierszOdliczenia, ...]
 
 
+@dataclass(frozen=True)
+class OpisLimitow:
+    """Limity straty za rok jako napisy do pokazania. Liczby przychodzą z rejestru
+    reguł, nie z tekstu ekranu."""
+
+    udzial: str
+    jednorazowo: str
+    lata: str
+
+
+def opis_limitow(rok: int) -> OpisLimitow:
+    """Limity obowiązujące za `rok`. Brak reguły na ten rok to odmowa (`podatki.brak_reguly`)."""
+    udzial, limit, lata = straty.reguly(rok)
+    return OpisLimitow(
+        udzial=f"{(udzial * 100).normalize():f}%",
+        jednorazowo=f"{limit:,} zł".replace(",", " "),
+        lata=str(lata),
+    )
+
+
+def wskazowka_strat(rok: int) -> str:
+    """Zdanie o limitach nad tabelą strat za `rok`. Gdy reguł na rok nie ma,
+    zdanie mówi to wprost, zamiast podawać limit z innego roku."""
+    try:
+        opis = opis_limitow(rok)
+    except BladProgramuError as blad:
+        return f"Limitów straty za {rok} program nie zna: {blad}"
+    return (
+        f"Strata obniża dochód tego źródła w kolejnych {opis.lata} latach: w każdym roku "
+        f"najwyżej {opis.udzial} straty, albo jednorazowo do {opis.jednorazowo} "
+        f"(wtedy {opis.udzial} dotyczy pozostałych lat)."
+    )
+
+
 def _maks_tekst(cfg: Konfiguracja, conn: sqlite3.Connection, strata_id: int, rok: int, *, jednorazowe: bool) -> str:
     try:
         kwota = maks_dla_roku(cfg, conn, strata_id=strata_id, rok=rok, jednorazowe=jednorazowe)
@@ -351,7 +387,7 @@ def wiersze_roku(cfg: Konfiguracja, conn: sqlite3.Connection, rok: int) -> tuple
                     WierszOdliczenia(
                         id=o.id,
                         tekst=f"za {o.rok}: {formatuj_kwote(o.kwota)} "
-                        + ("(jednorazowo)" if o.jednorazowe else "(do 50%)"),
+                        + ("(jednorazowo, pkt 2)" if o.jednorazowe else "(do udziału, pkt 1)"),
                     )
                     for o in stan.odliczenia
                 ),

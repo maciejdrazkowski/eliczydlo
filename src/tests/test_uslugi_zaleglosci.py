@@ -568,7 +568,7 @@ def test_cli_zaleglosci_zla_data_to_czytelny_blad(tmp_path, capsys):
 
 
 def test_roczne_terminy_kpir_maja_daty_z_przepisow():
-    przesuwane, nieprzesuwane = terminarz_model.roczne_kpir(date(2026, 10, 27))
+    przesuwane, nieprzesuwane = terminarz_model.roczne_kpir(date(2026, 10, 27), jpk_za_rok=None)
 
     assert [d for d, _ in przesuwane] == [date(2027, 4, 30), date(2027, 5, 20)]
     assert [d for d, _ in nieprzesuwane] == [date(2026, 12, 31), date(2027, 1, 14)]
@@ -577,7 +577,7 @@ def test_roczne_terminy_kpir_maja_daty_z_przepisow():
 
 
 def test_roczne_terminy_po_30_kwietnia_ida_na_nastepny_rok():
-    przesuwane, _ = terminarz_model.roczne_kpir(date(2027, 5, 1))
+    przesuwane, _ = terminarz_model.roczne_kpir(date(2027, 5, 1), jpk_za_rok=None)
 
     assert [d for d, _ in przesuwane] == [date(2028, 4, 30), date(2027, 5, 20)]
 

@@ -10,7 +10,7 @@ from datetime import date
 
 import pytest
 
-from eliczydlo.terminarz import Termin, najblizsze, przesun_na_dzien_roboczy, swieta_ustawowe, wielkanoc
+from eliczydlo.terminarz import Termin, najblizsze, przesun_na_dzien_roboczy, roczne_kpir, swieta_ustawowe, wielkanoc
 from eliczydlo.terminarz import model as terminarz_model
 
 
@@ -124,23 +124,41 @@ def test_najblizsze_posortowane_i_zawiera_oba_terminy_cykliczne():
     assert len(terminy) >= 2
 
 
-def test_najblizsze_rok_2027_zawiera_termin_jednorazowy_jpk_pkpir():
-    # 2027 — rok, w którym program musi działać.
-    # Termin jednorazowy JPK_PKPiR za 2026 (30.04.2027, piątek, bez
-    # przesunięcia) powinien być widoczny z odpowiednim wyprzedzeniem.
-    terminy = najblizsze(date(2027, 4, 1))
-    opisy = [t.opis for t in terminy]
-    assert any("JPK_PKPiR" in opis for opis in opisy)
+def _jpk_roczne(od: date, jpk_za_rok: int | None) -> list:
+    przesuwane, nieprzesuwane = roczne_kpir(od, jpk_za_rok=jpk_za_rok)
+    return najblizsze(
+        od,
+        reguly_cykliczne=(),
+        terminy_jednorazowe=przesuwane,
+        terminy_jednorazowe_nieprzesuwane=nieprzesuwane,
+    )
+
+
+def test_jpk_kpir_za_2026_ma_termin_30_04_2027_piatek_bez_przesuniecia():
+    terminy = _jpk_roczne(date(2027, 4, 1), jpk_za_rok=2026)
     termin_jpk = next(t for t in terminy if "JPK_PKPiR" in t.opis)
     assert termin_jpk.data == date(2027, 4, 30)
+    assert termin_jpk.data_ustawowa == date(2027, 4, 30)
 
 
-def test_najblizsze_termin_jednorazowy_znika_po_terminie():
-    # Po minięciu terminu jednorazowego (1.05.2027 > 30.04.2027) nie ma
-    # go już na liście najbliższych terminów.
-    terminy = najblizsze(date(2027, 5, 1))
-    opisy = [t.opis for t in terminy]
-    assert not any("JPK_PKPiR" in opis for opis in opisy)
+def test_jpk_kpir_po_terminie_znika_z_listy():
+    # 1.05.2027 > 30.04.2027: termin za 2026 nie jest już najbliższy.
+    terminy = _jpk_roczne(date(2027, 5, 1), jpk_za_rok=2026)
+    assert not any("JPK_PKPiR" in t.opis for t in terminy)
+
+
+def test_jpk_kpir_za_2027_przesuwa_niedziele_30_04_2028_przez_swieto():
+    # 30.04.2028 to niedziela; 1.05.2028 to Święto Pracy (poniedziałek),
+    # więc pierwszy dzień roboczy to 2.05.2028.
+    terminy = _jpk_roczne(date(2028, 1, 10), jpk_za_rok=2027)
+    termin_jpk = next(t for t in terminy if "JPK_PKPiR" in t.opis)
+    assert termin_jpk.data_ustawowa == date(2028, 4, 30)
+    assert termin_jpk.data == date(2028, 5, 2)
+
+
+def test_roczne_kpir_bez_roku_jpk_nie_dodaje_terminu_jpk():
+    przesuwane, _ = roczne_kpir(date(2027, 4, 1), jpk_za_rok=None)
+    assert not any("JPK_PKPiR" in opis for _, opis in przesuwane)
 
 
 def test_najblizsze_grudzien_2027_przesuwa_termin_25_dnia_przez_swieta():

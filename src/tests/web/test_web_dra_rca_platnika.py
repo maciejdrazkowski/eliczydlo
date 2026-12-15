@@ -263,13 +263,13 @@ def test_zasilek_zus_z_strony_i_z_cli_to_ten_sam_wiersz_i_ta_sama_odmowa(
 
     kod, wyjscie = uruchom_cli(
         podmiot_web, capsys, "place", "zasilek-zus", "dodaj", "--umowa", str(anna), "--miesiac", "2026-11",
-        "--kod", "313", "--od", "2026-11-02", "--do", "2026-11-04",
+        "--kod", "313", "--od", "2026-11-02", "--do", "2026-11-04", "--przyczyna-100", "brak",
     )
     assert kod == 0, wyjscie
 
     odp = _post(
         klient, csrf_sesji, "/dra-rca-platnika/zasilek", token=TOKEN, okres=OKRES, umowa_id=str(jan),
-        miesiac_naleznosci="2026-11", okres_od="2026-11-02", okres_do="2026-11-04",
+        miesiac_naleznosci="2026-11", okres_od="2026-11-02", okres_do="2026-11-04", przyczyna_100="brak",
     )
     assert odp.status_code == 200, odp.text
     assert "Dopisano zasiłek ZUS nr 2 za należności 2026-11." in tekst_strony(odp)
@@ -302,6 +302,8 @@ def test_zasilek_zus_z_strony_i_z_cli_to_ten_sam_wiersz_i_ta_sama_odmowa(
         "pobiera_wynagrodzenie": False,
         "rodzaj_opieki": None,
         "wariant_wniosku": None,
+        "przyczyna_100": "brak",
+        "czas_pracy_podstawy": None,
         "dziecko_do_2_lat": None,
         "wniosek_30a_data": None,
         "data_porodu": None,
@@ -492,7 +494,7 @@ def test_zasilek_zus_widny_na_dra_i_usuwa_sie_przed_zlozeniem(klient, csrf_sesji
     anna = _umowa(ustawienia.cfg, baza_ksiegowa, kontekst)
     zasilek_id = uslugi_place.dodaj_nieobecnosc_zus_rsa(
         ustawienia.cfg, baza_ksiegowa, kontekst=kontekst, umowa_id=anna, miesiac_naleznosci="2026-11",
-        kod_swiadczenia="313", okres_od_tekst="2026-11-02", okres_do_tekst="2026-11-04",
+        kod_swiadczenia="313", okres_od_tekst="2026-11-02", okres_do_tekst="2026-11-04", przyczyna_100="brak",
     )
     baza_ksiegowa.commit()
 

@@ -33,39 +33,98 @@ def test_wynagrodzenie_po_skladkach_nie_moze_byc_ujemne():
         z.wynagrodzenie_do_podstawy(D("100.00"), D("50.00"), D("50.00"), D("1.00"))
 
 
+def _m(
+    wynagrodzenie: str, polowa: bool | None = True, uzupelnienie: str | None = "0.00", miesiac: str = "2026-01"
+) -> z.MiesiacPodstawy:
+    return z.MiesiacPodstawy(
+        miesiac=miesiac,
+        wynagrodzenie=D(wynagrodzenie),
+        polowa=polowa,
+        uzupelnienie=None if uzupelnienie is None else D(uzupelnienie),
+    )
+
+
+def _dwanascie(wynagrodzenie: str, polowa: bool | None = True, uzupelnienie: str | None = "0.00") -> list:
+    return [_m(wynagrodzenie, polowa, uzupelnienie, miesiac=f"2026-{n:02d}") for n in range(1, 13)]
+
+
 def test_podstawa_to_srednia_z_dwunastu_miesiecy_art_36_i_38():
     # 6 × 4000,00 + 6 × 5000,00 = 54000,00; 54000,00 / 12 = 4500,00.
-    wynagrodzenia = [D("4000.00")] * 6 + [D("5000.00")] * 6
-    podstawa = z.podstawa_wymiaru(wynagrodzenia, minimalne_wynagrodzenie=D("4806.00"), pelny_wymiar=True)
+    miesiace = [_m("4000.00", miesiac=f"2026-{n:02d}") for n in range(1, 7)] + [
+        _m("5000.00", miesiac=f"2026-{n:02d}") for n in range(7, 13)
+    ]
+    podstawa = z.podstawa_wymiaru(miesiace, minimalne_wynagrodzenie=D("4806.00"), pelny_wymiar=True)
     assert podstawa == D("4500.00")
 
 
 def test_dolna_granica_art_45_przy_pelnym_wymiarze():
     # 4806,00 × (1 − 0,1371) = 4806,00 × 0,8629 = 4147,0974 → 4147,10.
     # Średnia 4000,00 jest niższa, więc podstawa to 4147,10.
-    wynagrodzenia = [D("4000.00")] * 12
-    podstawa = z.podstawa_wymiaru(wynagrodzenia, minimalne_wynagrodzenie=D("4806.00"), pelny_wymiar=True)
+    podstawa = z.podstawa_wymiaru(_dwanascie("4000.00"), minimalne_wynagrodzenie=D("4806.00"), pelny_wymiar=True)
     assert podstawa == D("4147.10")
 
 
 def test_bez_dolnej_granicy_przy_niepelnym_wymiarze():
     # art. 45 ust. 1 dotyczy wyłącznie pełnego wymiaru: przy niepełnym zostaje średnia 4000,00.
-    wynagrodzenia = [D("4000.00")] * 12
-    podstawa = z.podstawa_wymiaru(wynagrodzenia, minimalne_wynagrodzenie=D("4806.00"), pelny_wymiar=False)
+    podstawa = z.podstawa_wymiaru(_dwanascie("4000.00"), minimalne_wynagrodzenie=D("4806.00"), pelny_wymiar=False)
     assert podstawa == D("4000.00")
 
 
 def test_odmowa_gdy_brak_dwunastu_miesiecy():
     # art. 36 ust. 1: 12 miesięcy. Przy 11 wpisach program nie dzieli przez 11 ani nie uzupełnia.
     with pytest.raises(NieprawidloweDaneError, match="12 pełnych miesięcy"):
-        z.podstawa_wymiaru([D("4000.00")] * 11, minimalne_wynagrodzenie=D("4806.00"), pelny_wymiar=True)
+        z.podstawa_wymiaru(_dwanascie("4000.00")[:11], minimalne_wynagrodzenie=D("4806.00"), pelny_wymiar=True)
 
 
-def test_odmowa_gdy_w_miesiacu_brak_wynagrodzenia():
-    # art. 38 ust. 2-3 wymagają uzupełnień, których program nie robi.
-    wynagrodzenia = [D("4000.00")] * 11 + [D("0")]
-    with pytest.raises(NieprawidloweDaneError, match="art. 38 ust. 2-3"):
-        z.podstawa_wymiaru(wynagrodzenia, minimalne_wynagrodzenie=D("4806.00"), pelny_wymiar=True)
+def test_miesiac_nie_wypada_ze_sredniej_art_38_ust_2_pkt_1():
+    # 11 miesięcy „tak” po 6000,00 i jeden „nie” z 1500,00: 66000,00 / 11 = 6000,00. Cała średnia z 12
+    # miesięcy dawałaby 5625,00, czyli zaniżenie.
+    miesiace = _dwanascie("6000.00")[:11] + [_m("1500.00", polowa=False, uzupelnienie=None, miesiac="2026-12")]
+    podstawa = z.podstawa_wymiaru(miesiace, minimalne_wynagrodzenie=D("4806.00"), pelny_wymiar=True)
+    assert podstawa == D("6000.00")
+
+
+def test_uzupelnienie_art_37_ust_2_wchodzi_do_sredniej_art_38_ust_2_pkt_2():
+    # 11 × 6000,00 i jeden miesiąc „tak” z wynagrodzeniem 3000,00 obniżonym nieobecnością i uzupełnieniem
+    # 3000,00: (66000,00 + 6000,00) / 12 = 6000,00. Bez uzupełnienia wyszłoby 5750,00.
+    miesiace = _dwanascie("6000.00")[:11] + [_m("3000.00", uzupelnienie="3000.00", miesiac="2026-12")]
+    podstawa = z.podstawa_wymiaru(miesiace, minimalne_wynagrodzenie=D("4806.00"), pelny_wymiar=True)
+    assert podstawa == D("6000.00")
+
+
+def test_wszystkie_dwanascie_nie_wchodza_po_uzupelnieniu_art_38_ust_3():
+    # Każdy z 12 miesięcy „nie”: (12 × 4000,00 + 12 × 1000,00) / 12 = 5000,00.
+    miesiace = _dwanascie("4000.00", polowa=False, uzupelnienie="1000.00")
+    podstawa = z.podstawa_wymiaru(miesiace, minimalne_wynagrodzenie=D("4806.00"), pelny_wymiar=False)
+    assert podstawa == D("5000.00")
+
+
+def test_odmowa_bez_odpowiedzi_o_polowie_czasu_pracy():
+    miesiace = _dwanascie("4000.00")
+    miesiace[4] = _m("4000.00", polowa=None, miesiac="2026-05")
+    with pytest.raises(NieprawidloweDaneError, match="nie ma odpowiedzi"):
+        z.podstawa_wymiaru(miesiace, minimalne_wynagrodzenie=D("4806.00"), pelny_wymiar=True)
+
+
+def test_odmowa_gdy_tak_nie_ma_kwoty_uzupelnienia():
+    miesiace = _dwanascie("4000.00")
+    miesiace[0] = _m("4000.00", uzupelnienie=None, miesiac="2026-01")
+    with pytest.raises(NieprawidloweDaneError, match="nie ma kwoty uzupełnienia"):
+        z.podstawa_wymiaru(miesiace, minimalne_wynagrodzenie=D("4806.00"), pelny_wymiar=True)
+
+
+def test_odmowa_gdy_wszystkie_nie_bez_kwoty_uzupelnienia():
+    miesiace = _dwanascie("4000.00", polowa=False, uzupelnienie=None)
+    with pytest.raises(NieprawidloweDaneError, match="nie ma kwoty uzupełnienia"):
+        z.podstawa_wymiaru(miesiace, minimalne_wynagrodzenie=D("4806.00"), pelny_wymiar=True)
+
+
+def test_odmowa_gdy_miesiac_z_polowa_czasu_pracy_ma_zero_wynagrodzenia():
+    # „tak” bez wynagrodzenia po uzupełnieniu nie ma czego wpisać do średniej.
+    miesiace = _dwanascie("4000.00")
+    miesiace[2] = _m("0", miesiac="2026-03")
+    with pytest.raises(NieprawidloweDaneError, match="wynosi zero"):
+        z.podstawa_wymiaru(miesiace, minimalne_wynagrodzenie=D("4806.00"), pelny_wymiar=True)
 
 
 def test_kwota_pelnego_miesiaca_to_80_procent_podstawy_art_11():
@@ -90,23 +149,52 @@ def test_zaokraglenie_do_grosza_polowkowe_w_gore():
     assert z.kwota_zasilku(D("1000.00"), 1, z.STOPA_ZASILKU_PODSTAWOWA) == D("26.67")
 
 
-@pytest.mark.parametrize("dni", [0, 31])
+@pytest.mark.parametrize("dni", [0, 32])
 def test_odmowa_liczby_dni_poza_przedzialem(dni):
     # art. 11 ust. 5: miesiąc to 30 dni, więc 31 dni zasiłkowych nie istnieje.
-    with pytest.raises(NieprawidloweDaneError, match="1-30"):
+    with pytest.raises(NieprawidloweDaneError, match="1-31"):
         z.kwota_zasilku(D("4314.50"), dni, z.STOPA_ZASILKU_PODSTAWOWA)
 
 
 def test_dni_zasilkowe_okresu_w_miesiacu_art_11_ust_4_i_5():
-    # 2026-11-02..04 to trzy dni. Pełny 31-dniowy październik (1–31) to 30 dni zasiłkowych.
-    assert z.liczba_dni_zasilkowych(date(2026, 11, 2), date(2026, 11, 4)) == 3
-    assert z.liczba_dni_zasilkowych(date(2026, 10, 1), date(2026, 10, 31)) == 30
-    assert z.liczba_dni_zasilkowych(date(2026, 10, 31), date(2026, 10, 31)) == 1
+    # 2026-11-02..04 to trzy dni. Pełny 31-dniowy październik to 31 dni dla 313 (art. 11 ust. 4), a 30 dla 314.
+    assert z.liczba_dni_zasilkowych(date(2026, 11, 2), date(2026, 11, 4), maks_dni=31) == 3
+    assert z.liczba_dni_zasilkowych(date(2026, 10, 1), date(2026, 10, 31), maks_dni=z.maks_dni_w_miesiacu("313")) == 31
+    assert z.liczba_dni_zasilkowych(date(2026, 10, 1), date(2026, 10, 31), maks_dni=z.maks_dni_w_miesiacu("314")) == 30
+    assert z.liczba_dni_zasilkowych(date(2026, 10, 31), date(2026, 10, 31), maks_dni=31) == 1
+
+
+def test_31_dzien_miesiaca_daje_zasilek_art_11_ust_4():
+    # 6000,00 / 30 × 31 × 0,8 = 200 × 24,8 = 4960,00.
+    assert z.kwota_zasilku(D("6000.00"), 31, z.STOPA_ZASILKU_PODSTAWOWA) == D("4960.00")
 
 
 def test_dni_zasilkowe_odwrotny_okres_odmawia():
     with pytest.raises(NieprawidloweDaneError, match="przed jego początkiem"):
-        z.liczba_dni_zasilkowych(date(2026, 11, 4), date(2026, 11, 2))
+        z.liczba_dni_zasilkowych(date(2026, 11, 4), date(2026, 11, 2), maks_dni=31)
+
+
+@pytest.mark.parametrize(
+    ("przyczyna", "stopa"),
+    [("brak", "0.80"), ("ciaza", "1.00"), ("dawca", "1.00"), ("wypadek_w_drodze", "1.00")],
+)
+def test_313_stopa_wedlug_przyczyny_art_11_ust_2(przyczyna, stopa):
+    assert z.stopa_zasilku("313", None, przyczyna) == D(stopa)
+
+
+def test_313_bez_przyczyny_odmawia_zamiast_zgadywac_stopy():
+    with pytest.raises(NieprawidloweDaneError, match="wymaga przyczyny"):
+        z.stopa_zasilku("313", None, None)
+
+
+def test_nieznana_przyczyna_313_odmawia():
+    with pytest.raises(NieprawidloweDaneError, match="nie jest przyczyną z art. 11 ust. 2"):
+        z.stopa_zasilku("313", None, "urlop")
+
+
+def test_przyczyna_przy_innym_kodzie_odmawia():
+    with pytest.raises(NieprawidloweDaneError, match="dotyczy tylko zasiłku chorobowego 313"):
+        z.stopa_zasilku("312", None, "ciaza")
 
 
 def test_wynagrodzenie_platnika_v02_0_1_procent_zaokraglone_do_grosza_jak_w_dra():

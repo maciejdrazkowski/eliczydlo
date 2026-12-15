@@ -28,10 +28,11 @@ from pathlib import Path
 import pytest
 
 from eliczydlo.__main__ import main
+from eliczydlo.core import db
 from eliczydlo.uslugi import inicjacja
 from eliczydlo.uslugi import pulpit as uslugi_pulpit
 from eliczydlo.uslugi import skrzynka as uslugi_skrzynka
-from tests.conftest import NIP_TESTOWY, kontekst_testowy
+from tests.conftest import NIP_TESTOWY, kontekst_testowy, potwierdz_stawke_cit_testowo
 
 _DZIS = date(2026, 12, 7)
 _TERAZ = datetime(2026, 12, 7, 12, 0, tzinfo=UTC)
@@ -81,6 +82,11 @@ def spolka(tmp_path: Path) -> Path:
                  "--od", _START.isoformat(), "--status", "maly",
                  "--zaliczki", "miesieczna",
                  "--podstawa", "przychód roku poprzedniego poniżej limitu"]) == 0
+    konto_stawki = db.polacz(plik.parent / "dane" / "eliczydlo.db")
+    try:
+        potwierdz_stawke_cit_testowo(konto_stawki)
+    finally:
+        konto_stawki.close()
     assert main(["--config", str(plik), "ksiegi", "dekret", "ksieguj",
                  "--data-operacji", _DZIS.isoformat(),
                  "--data-ksiegowania", _DZIS.isoformat(),
@@ -125,7 +131,9 @@ def test_skrzynka_spolki_bez_pit_zus_i_jpk_pkpir(
     assert "ZUS" not in wyjscie
     assert "JPK_PKPiR" not in wyjscie
     assert "Zaliczka CIT" in wyjscie
-    assert wyjscie.count("zlozenia dodaj") >= 2
+    # Spółka bez profilu VAT nie ma obowiązku JPK_KR_PD za 2026, a termin tego pliku
+    # ma datę z okresu. Żadna pozycja nie każe więc „zlozenia dodaj” bez daty.
+    assert wyjscie.count("zlozenia dodaj") == 0
 
 
 def test_skrzynka_jednoosobowej_dzialalnosci_bez_zmiany(

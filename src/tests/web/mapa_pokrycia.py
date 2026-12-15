@@ -47,6 +47,7 @@ class Wpis(NamedTuple):
 MAPA: dict[str, Wpis] = {
     # --- etap ---
     "eksportuj_ksiege": Wpis("ksiega", "1e"),
+    "ustaw_wynagrodzenie_natura": Wpis("ksiega", "1e"),
     # Pulpit: „Sprawdź integralność bazy” (docelowo także Centrum → Backup).
     "sprawdz_integralnosc_bazy": Wpis("pulpit", "1e"),
     # --- etap: KSeF i faktury ---
@@ -215,6 +216,7 @@ MAPA: dict[str, Wpis] = {
     # Zasiłek ZUS (313) do ZUSRSA płatnika: panel DRA i RCA na stronie i w oknie, ta sama usługa co `place zasilek-zus dodaj`.
     "dodaj_nieobecnosc_zus_rsa": Wpis("dra_rca_platnika", "5c"),
     "dodaj_nkup_reczny": Wpis("cit", "5c"),
+    "potwierdz_stawke_cit": Wpis("cit", "5c"),
     "dodaj_rachunek": Wpis("rachunki_bankowe", "5"),
     "ustaw_rachunek_domyslny": Wpis("rachunki_bankowe", "5"),
     "dezaktywuj_rachunek": Wpis("rachunki_bankowe", "5"),

@@ -29,7 +29,7 @@ from eliczydlo.rejestr_vat import import_uslug
 from eliczydlo.rejestr_vat import model as rv
 from eliczydlo.uslugi import zakupy_zagraniczne
 from eliczydlo.uslugi import zlozenia
-from tests.conftest import NIP_TESTOWY, oznacz_podmiot, oznacz_profil_vat, REPO_ROOT, zasiej_zbieg_tytulow
+from tests.conftest import NIP_TESTOWY, REPO_ROOT, oznacz_podmiot, oznacz_profil_vat, zasiej_zbieg_tytulow
 from tests.test_jpk_v7m import _zapisz_config
 from tests.test_rejestr_vat_model import _dodaj_fakture_sprzedazy
 
@@ -100,11 +100,14 @@ def _dodaj(cfg, conn, faktura, **dodatkowe):
         kraj_dostawcy=kraj,
         nr_vat_dostawcy=nr_vat,
         data_wystawienia=data,
+        data_wykonania=data,
         data_zaplaty=data,
         waluta=waluta,
         kwota_netto=netto,
         kurs_nbp=kurs,
         tabela_nbp=tabela,
+        kurs_vat=kurs,
+        tabela_vat=tabela,
         **dodatkowe,
     )
 
@@ -351,24 +354,162 @@ def test_ta_sama_faktura_drugi_raz_odmowa_bez_podwojenia_kosztu(cfg, conn):
     assert conn.execute("SELECT COUNT(*) FROM rejestr_vat_import_uslug").fetchone()[0] == 1
 
 
-def test_data_zaplaty_inna_niz_wystawienia_odmowa(cfg, conn):
-    oznacz_profil_vat(conn, status_vat="niezarejestrowany")
-    with pytest.raises(NieprawidloweDaneError, match="Data zapłaty"):
-        zakupy_zagraniczne.dodaj_i_zaksieguj_zakup_zagraniczny(
-            cfg,
-            conn,
-            kontekst=_kontekst(),
-            numer_faktury="X1",
-            nazwa_dostawcy=_DOSTAWCA_A[0],
-            kraj_dostawcy="IE",
-            nr_vat_dostawcy=_DOSTAWCA_A[2],
-            data_wystawienia="2026-10-16",
-            data_zaplaty="2026-10-20",
-            waluta="PLN",
-            kwota_netto="100.00",
-        )
+def _dodaj_z_datami(cfg, conn, *, wystawienia, wykonania, zaplaty, numer, waluta="EUR", netto="1000.00", **kursy):
+    return zakupy_zagraniczne.dodaj_i_zaksieguj_zakup_zagraniczny(
+        cfg,
+        conn,
+        kontekst=_kontekst(),
+        numer_faktury=numer,
+        nazwa_dostawcy=_DOSTAWCA_A[0],
+        kraj_dostawcy=_DOSTAWCA_A[1],
+        nr_vat_dostawcy=_DOSTAWCA_A[2],
+        data_wystawienia=wystawienia,
+        data_wykonania=wykonania,
+        data_zaplaty=zaplaty,
+        waluta=waluta,
+        kwota_netto=netto,
+        **kursy,
+    )
 
-    assert _koszty_kpir(conn, "2026-10") == Decimal("0")
+
+def _remanent_2027(conn):
+    kpir_model.zapisz_remanent_poczatkowy(
+        conn, rok=2027, data_spisu=date(2027, 1, 1), wartosc=Decimal("0")
+    )
+
+
+def test_import_usluga_za_11_2026_zaplacona_12_2026_ma_okres_vat_z_wykonania(cfg, conn):
+    """Usługa wykonana 30.11.2026, faktura i zapłata 3.12.2026. Dzień obowiązku to
+    30.11 (art. 19a ust. 1 i 8, zapłata po wykonaniu), więc okres VAT 11.2026 i kurs VAT
+    z ostatniego dnia roboczego przed 30.11, czyli 27.11 (kurs 4,2000). Kurs kosztu PIT
+    z dnia przed wystawieniem, 2.12 (kurs 4,3000). Ręcznie: VAT 1000 x 4,2000 = 4200,00 zł,
+    23% = 966,00 zł; koszt 1000 x 4,3000 = 4300,00 zł w KPiR za 12.2026."""
+    wynik = _dodaj_z_datami(
+        cfg, conn, wystawienia="2026-12-03", wykonania="2026-11-30", zaplaty="2026-12-03",
+        numer="DA-VAT-1", kurs_nbp="4,3000", tabela_nbp="233/A/NBP/2026",
+        kurs_vat="4,2000", tabela_vat="232/A/NBP/2026",
+    )
+
+    assert (wynik.okres, wynik.okres_vat) == ("2026-12", "2026-11")
+    assert wynik.koszt_pln == Decimal("4300.00")
+    assert wynik.podatek_import_pln == Decimal("966.00")
+    assert _koszty_kpir(conn, "2026-12") == Decimal("4300.00")
+    assert [tuple(w) for w in conn.execute("SELECT okres, k_29, k_30, kurs_vat, tabela_vat FROM rejestr_vat_import_uslug").fetchall()] == [
+        ("2026-11", "4200.00", "966.00", "4.2000", "232/A/NBP/2026")
+    ]
+    assert [tuple(w) for w in conn.execute(
+        "SELECT okres, k_42, k_43 FROM rejestr_vat_zakup WHERE dowod_zakupu = 'DA-VAT-1'"
+    ).fetchall()] == [("2026-11", "4200.00", "966.00")]
+
+
+def test_zaplata_10_12_2026_daje_ten_sam_okres_vat(cfg, conn):
+    # Zapłata po wykonaniu (30.11) nie przesuwa obowiązku: wynik jak przy zapłacie w dniu wystawienia.
+    wynik = _dodaj_z_datami(
+        cfg, conn, wystawienia="2026-12-03", wykonania="2026-11-30", zaplaty="2026-12-10",
+        numer="DA-VAT-2", kurs_nbp="4,3000", tabela_nbp="233/A/NBP/2026",
+        kurs_vat="4,2000", tabela_vat="232/A/NBP/2026",
+    )
+    assert (wynik.okres, wynik.okres_vat) == ("2026-12", "2026-11")
+    assert wynik.podatek_import_pln == Decimal("966.00")
+
+
+def test_zaplata_przed_wykonaniem_przesuwa_okres_vat_i_wymaga_kursu_z_tego_dnia(cfg, conn):
+    """Zapłata 25.11, usługa 2.12, faktura 3.12: obowiązek powstaje z zapłatą (art. 19a ust. 8),
+    więc okres VAT 11.2026, a kurs VAT z ostatniego dnia roboczego przed 25.11. Bez tego kursu
+    odmowa, która podaje datę obowiązku."""
+    with pytest.raises(NieprawidloweDaneError, match="2026-11-25"):
+        _dodaj_z_datami(
+            cfg, conn, wystawienia="2026-12-03", wykonania="2026-12-02", zaplaty="2026-11-25",
+            numer="DA-VAT-3", kurs_nbp="4,3000", tabela_nbp="233/A/NBP/2026",
+        )
+    assert conn.execute("SELECT COUNT(*) FROM faktura_zakupu").fetchone()[0] == 0
+
+    wynik = _dodaj_z_datami(
+        cfg, conn, wystawienia="2026-12-03", wykonania="2026-12-02", zaplaty="2026-11-25",
+        numer="DA-VAT-3", kurs_nbp="4,3000", tabela_nbp="233/A/NBP/2026",
+        kurs_vat="4,1000", tabela_vat="225/A/NBP/2026",
+    )
+    assert (wynik.okres, wynik.okres_vat) == ("2026-12", "2026-11")
+    # 1000 x 4,1000 = 4100,00 zł; 23% = 943,00 zł.
+    assert wynik.podatek_import_pln == Decimal("943.00")
+    assert [tuple(w) for w in conn.execute("SELECT okres FROM rejestr_vat_import_uslug").fetchall()] == [("2026-11",)]
+
+
+def test_zmiana_stawki_importu_zmienia_podatek_w_tym_samym_scenariuszu(cfg, conn, monkeypatch):
+    """Ten sam scenariusz co w teście 11.2026 (netto VAT 1000 x 4,2000 = 4200,00 zł). Ze stawką 23%
+    VAT to 966,00 zł; z podmienioną stawką 22% ma wyjść 4200,00 x 22% = 924,00 zł. Dowód, że
+    wynik czyta klucz, a nie stałą wpisaną w kod."""
+    monkeypatch.setattr(import_uslug, "STAWKA_IMPORTU_USLUG_PROC", Decimal("22"))
+    wynik = _dodaj_z_datami(
+        cfg, conn, wystawienia="2026-12-03", wykonania="2026-11-30", zaplaty="2026-12-03",
+        numer="DA-VAT-STAWKA", kurs_nbp="4,3000", tabela_nbp="233/A/NBP/2026",
+        kurs_vat="4,2000", tabela_vat="232/A/NBP/2026",
+    )
+    assert wynik.podatek_import_pln == Decimal("924.00")
+    assert [tuple(w) for w in conn.execute("SELECT k_30 FROM rejestr_vat_import_uslug").fetchall()] == [("924.00",)]
+
+
+def test_brak_daty_wykonania_to_odmowa_bez_zapisu(cfg, conn):
+    with pytest.raises(NieprawidloweDaneError, match="Podaj datę wykonania"):
+        _dodaj_z_datami(
+            cfg, conn, wystawienia="2026-09-08", wykonania="", zaplaty="2026-09-08",
+            numer="DA-NOWY", kurs_nbp="4,3100", tabela_nbp="173/A/NBP/2026",
+        )
+    assert conn.execute("SELECT COUNT(*) FROM faktura_zakupu").fetchone()[0] == 0
+    assert _koszty_kpir(conn, "2026-09") == Decimal("0")
+
+
+def test_od_2027_usluga_zwolniona_u_dostawcy_wylacza_import_koszt_zostaje(cfg, conn):
+    """Usługa finansowa za 500 zł (PLN), obowiązek 4.01.2027, zwolniona u usługodawcy: art. 17
+    ust. 1k ustawy o VAT. Brak K_27-K_30 i K_42/K_43; koszt 500,00 zł zostaje w KPiR za 01.2027.
+    Bez odpowiedzi o zwolnieniu odmowa."""
+    _remanent_2027(conn)
+    with pytest.raises(NieprawidloweDaneError, match="Podaj, czy"):
+        _dodaj_z_datami(
+            cfg, conn, wystawienia="2027-01-04", wykonania="2027-01-04", zaplaty="2027-01-04",
+            numer="DA-FIN-1", waluta="PLN", netto="500.00",
+        )
+    assert conn.execute("SELECT COUNT(*) FROM faktura_zakupu").fetchone()[0] == 0
+
+    wynik = _dodaj_z_datami(
+        cfg, conn, wystawienia="2027-01-04", wykonania="2027-01-04", zaplaty="2027-01-04",
+        numer="DA-FIN-1", waluta="PLN", netto="500.00", usluga_zwolniona=True,
+    )
+    assert wynik.pola_jpk is None and wynik.okres_vat is None and wynik.podatek_import_pln is None
+    assert wynik.rejestr_import_id is None and wynik.rejestr_zakup_id is None
+    assert _koszty_kpir(conn, "2027-01") == Decimal("500.00")
+    assert conn.execute("SELECT COUNT(*) FROM rejestr_vat_import_uslug").fetchone()[0] == 0
+    assert conn.execute("SELECT COUNT(*) FROM rejestr_vat_zakup").fetchone()[0] == 0
+
+
+def test_od_2027_bez_zwolnienia_jest_import_k_29_k_30(cfg, conn):
+    # Bez zwolnienia (nie) import działa jak dotąd: 500 zł netto, VAT 23% = 115,00 zł.
+    _remanent_2027(conn)
+    wynik = _dodaj_z_datami(
+        cfg, conn, wystawienia="2027-01-04", wykonania="2027-01-04", zaplaty="2027-01-04",
+        numer="DA-FIN-2", waluta="PLN", netto="500.00", usluga_zwolniona=False,
+    )
+    assert (wynik.pola_jpk, wynik.okres_vat) == ("K_29/K_30", "2027-01")
+    assert [tuple(w) for w in conn.execute("SELECT okres, k_29, k_30 FROM rejestr_vat_import_uslug").fetchall()] == [
+        ("2027-01", "500.00", "115.00")
+    ]
+    assert [tuple(w) for w in conn.execute("SELECT okres, k_42, k_43 FROM rejestr_vat_zakup").fetchall()] == [
+        ("2027-01", "500.00", "115.00")
+    ]
+
+
+def test_zwolnienie_przed_2027_i_kurs_vat_przy_pln_to_odmowa(cfg, conn):
+    with pytest.raises(NieprawidloweDaneError, match="od 1.01.2027"):
+        _dodaj_z_datami(
+            cfg, conn, wystawienia="2026-09-08", wykonania="2026-09-08", zaplaty="2026-09-08",
+            numer="DA-OLD", waluta="PLN", netto="500.00", usluga_zwolniona=True,
+        )
+    with pytest.raises(NieprawidloweDaneError, match="nie ma kursu VAT"):
+        _dodaj_z_datami(
+            cfg, conn, wystawienia="2026-09-08", wykonania="2026-09-08", zaplaty="2026-09-08",
+            numer="DA-OLD", waluta="PLN", netto="500.00", kurs_vat="4,3100", tabela_vat="173/A/NBP/2026",
+        )
+    assert conn.execute("SELECT COUNT(*) FROM faktura_zakupu").fetchone()[0] == 0
 
 
 def test_waluta_obca_bez_kursu_odmowa_i_brak_zapisu(cfg, conn):
@@ -384,6 +525,7 @@ def test_waluta_obca_bez_kursu_odmowa_i_brak_zapisu(cfg, conn):
             kraj_dostawcy="IE",
             nr_vat_dostawcy=faktura[2][2],
             data_wystawienia=faktura[0],
+            data_wykonania=faktura[0],
             data_zaplaty=faktura[0],
             waluta="EUR",
             kwota_netto="180.00",
@@ -410,9 +552,9 @@ def test_cli_zaksieguj_zakup_zagraniczny_drukuje_kwoty_i_zapisuje_koszt(cfg, tmp
         "kpir", "zaksieguj", "zakup-zagraniczny",
         "--numer", "DA-0001", "--dostawca", "Dostawca Alfa Ireland, Limited",
         "--kraj", "IE", "--nr-vat", "IE1234567FA",
-        "--data-wystawienia", "2026-09-08", "--data-zaplaty", "2026-09-08",
+        "--data-wystawienia", "2026-09-08", "--data-wykonania", "2026-09-08", "--data-zaplaty", "2026-09-08",
         "--waluta", "EUR", "--netto", "180,00", "--kurs", "4,3100",
-        "--tabela", "173/A/NBP/2026",
+        "--tabela", "173/A/NBP/2026", "--kurs-vat", "4,3100", "--tabela-vat", "173/A/NBP/2026",
     ])
 
     wydruk = capsys.readouterr().out
@@ -444,7 +586,7 @@ def test_cli_zakup_zagraniczny_odmowa_zdaniem_bez_tracebacku(cfg, tmp_path, caps
         "kpir", "zaksieguj", "zakup-zagraniczny",
         "--numer", "DA-0001", "--dostawca", "Dostawca Alfa Ireland, Limited",
         "--kraj", "IE", "--nr-vat", "IE1234567FA",
-        "--data-wystawienia", "2026-09-08", "--data-zaplaty", "2026-09-08",
+        "--data-wystawienia", "2026-09-08", "--data-wykonania", "2026-09-08", "--data-zaplaty", "2026-09-08",
         "--waluta", "EUR", "--netto", "180,00",
     ])
 

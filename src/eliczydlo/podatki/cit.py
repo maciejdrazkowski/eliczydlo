@@ -72,11 +72,13 @@ a nie przechowywany.
   skąd wziąć strat sprzed swojego pierwszego roku i nie zgaduje ich
   zerem po cichu: `EwidencjaRoczna` wypisuje stratę roku osobnym
   wierszem i mówi wprost, że odliczenia nie prowadzi.
-* **Nie sprawdza statusu małego podatnika.** Limit jest wyrażony w euro
-  i przeliczany kursem NBP, a program nie zna przychodu spółki za rok
-  poprzedni. Status wpisuje człowiek do `profil_cit` razem z podstawą,
-  z której go ma — patrz komentarz przy `CIT_STAWKA_OBNIZONA` w
-  `podatki/rejestr_regul.py`.
+* **Nie sprawdza statusu małego podatnika.** Limit art. 4a pkt 10 dotyczy
+  przychodu roku poprzedniego, którego program nie zna. Status wpisuje
+  człowiek do `profil_cit` razem z podstawą, z której go ma. Stawkę 9%
+  program przyznaje dopiero po potwierdzeniu warunków (art. 19 ust. 1a–1c,
+  zyski kapitałowe) i tylko w zaliczkach oraz w roku, w których przychód
+  mieści się w limicie roku, sprawdzanym przez program (patrz
+  `stawka_cit`).
 * **Nie wie o formach prawnych.** Odmowa dla jednoosobowej działalności
   mieszka w warstwie usług (`uslugi.cit.wymagaj_cit`), decyzja.
 """
@@ -84,9 +86,10 @@ a nie przechowywany.
 from __future__ import annotations
 
 from eliczydlo.bledy import NieprawidloweDaneError, PodatkiError
+import json
 import sqlite3
 from dataclasses import dataclass
-from datetime import date
+from datetime import date, timedelta
 from decimal import ROUND_HALF_UP, Decimal
 from typing import Literal, TypeVar
 
@@ -95,12 +98,14 @@ from eliczydlo.core.transakcja import transakcja
 from eliczydlo.ksiegi import amortyzacja as ksiegi_amortyzacja
 from eliczydlo.ksiegi import zamkniecie as ksiegi_zamkniecie
 from eliczydlo.ksiegi.model import OkresObrotowy, na_grosze, z_groszy
+from eliczydlo.kursy.nbp import przelicz_euro
 from eliczydlo.podatki import rejestr_regul, wplaty
+from eliczydlo.terminarz.swieta import swieta_ustawowe
 
 _ZLOTY = Decimal("1")
 _KONIEC_SWIATA = "9999-12-31"
 
-StatusPodatnika = Literal["maly", "rozpoczynajacy", "pozostaly"]
+StatusPodatnika = Literal["maly", "rozpoczynajacy", "pozostaly", "ryczalt"]
 CzestotliwoscZaliczek = Literal["miesieczna", "kwartalna"]
 Kierunek = Literal["zwieksza", "zmniejsza"]
 RodzajRoznicy = Literal[
@@ -117,6 +122,7 @@ STATUSY_PODATNIKA: tuple[StatusPodatnika, ...] = (
     "maly",
     "rozpoczynajacy",
     "pozostaly",
+    "ryczalt",
 )
 CZESTOTLIWOSCI_ZALICZEK: tuple[CzestotliwoscZaliczek, ...] = (
     "miesieczna",
@@ -815,6 +821,230 @@ def podatek(podstawa: Decimal, *, stawka: Decimal) -> Decimal:
     return (podstawa * stawka).quantize(_ZLOTY, rounding=ROUND_HALF_UP)
 
 
+# ---------------------------------------------------------------------
+# Stawka 9%: warunki z art. 19 ust. 1 pkt 2 i 1a–1e oraz art. 25 ust. 1g
+# ---------------------------------------------------------------------
+
+#: Operacja dziennika niosąca odpowiedzi człowieka i kurs, którym przeliczono
+#: limit roku. Jeden wpis zawiera oba, więc stan stawki da się odtworzyć z
+#: dziennika bez osobnej tabeli, a zmiana zapisuje się jako nowy wpis.
+OPERACJA_POTWIERDZENIA_STAWKI = "potwierdzenie_stawki_cit"
+ENCJA_OKRES = "okres_obrotowy"
+
+
+@dataclass(frozen=True)
+class PotwierdzenieStawki:
+    """Odpowiedzi człowieka na warunki stawki 9% i kurs z dnia wskazanego
+    przez przepis.
+
+    Każda odpowiedź `True` oznacza, że wyłączenie ZACHODZI, więc stawki 9%
+    nie ma: ust. 1a (utworzenie przez przekształcenie albo wniesienie
+    składników powyżej 10 000 euro) i ust. 1c (podział, wkład) liczą się w
+    roku zdarzenia i w roku następnym, a zyski kapitałowe wyłączają dochód
+    z ust. 1 pkt 2 w ogóle. Program nie wycenia tych zdarzeń: wartość
+    składników i daty wpisuje i potwierdza człowiek."""
+
+    okres_id: int
+    ust_1a: bool
+    ust_1c: bool
+    zyski_kapitalowe: bool
+    #: Dzień, z którego jest kurs: pierwszy dzień roboczy roku podatkowego.
+    dzien_kursu: date
+    kurs: Decimal
+    tabela: str
+    data_publikacji: date
+
+
+def pierwszy_dzien_roboczy(od: date) -> date:
+    """Pierwszy dzień roboczy roku podatkowego zaczynającego się `od`.
+
+    Pomija soboty, niedziele i dni ustawowo wolne, także te z tego samego
+    roku co `od` (np. 1.01 wolny, więc 2.01 w sobotę przechodzi na 4.01)."""
+    kandydat = od
+    while kandydat.weekday() >= 5 or kandydat in swieta_ustawowe(kandydat.year):
+        kandydat += timedelta(days=1)
+    return kandydat
+
+
+def potwierdzenie_stawki(
+    conn: sqlite3.Connection, okres: OkresObrotowy
+) -> PotwierdzenieStawki | None:
+    """Ostatnie potwierdzenie warunków stawki tego okresu albo `None`."""
+    ostatni: sqlite3.Row | None = None
+    for wpis in core_dziennik.wpisy_encji(
+        conn, encja=ENCJA_OKRES, encja_id=okres.id
+    ):
+        if wpis["operacja"] == OPERACJA_POTWIERDZENIA_STAWKI:
+            ostatni = wpis
+    if ostatni is None:
+        return None
+    dane = json.loads(str(ostatni["dane_po"]))
+    return PotwierdzenieStawki(
+        okres_id=okres.id,
+        ust_1a=bool(dane["ust_1a"]),
+        ust_1c=bool(dane["ust_1c"]),
+        zyski_kapitalowe=bool(dane["zyski_kapitalowe"]),
+        dzien_kursu=date.fromisoformat(dane["dzien_kursu"]),
+        kurs=Decimal(dane["kurs"]),
+        tabela=str(dane["tabela"]),
+        data_publikacji=date.fromisoformat(dane["data_publikacji"]),
+    )
+
+
+def zapisz_potwierdzenie_stawki(
+    conn: sqlite3.Connection,
+    *,
+    okres: OkresObrotowy,
+    ust_1a: bool,
+    ust_1c: bool,
+    zyski_kapitalowe: bool,
+    dzien_kursu: date,
+    kurs: Decimal,
+    tabela: str,
+    data_publikacji: date,
+) -> None:
+    """Dopisuje do dziennika okresu odpowiedzi człowieka i kurs NBP.
+
+    Kurs musi być z pierwszego dnia roboczego roku podatkowego, bo tylko on
+    liczy limit (`stawka_cit` to sprawdza przy odczycie). Wpis jest dopisany,
+    nie nadpisany: poprzednie potwierdzenia zostają w historii."""
+    if kurs <= 0:
+        raise NieprawidloweDaneError(
+            f"Kurs {kurs} nie jest dodatni. Bez kursu nie da się przeliczyć "
+            "limitu przychodów na złote, więc potwierdzenie nie zostaje zapisane.",
+            kod="podatki.cit_kurs_nieprawidlowy",
+        )
+    with transakcja(conn):
+        core_dziennik.zapisz(
+            conn,
+            operacja=OPERACJA_POTWIERDZENIA_STAWKI,
+            encja=ENCJA_OKRES,
+            encja_id=okres.id,
+            dane_po={
+                "ust_1a": ust_1a,
+                "ust_1c": ust_1c,
+                "zyski_kapitalowe": zyski_kapitalowe,
+                "dzien_kursu": dzien_kursu.isoformat(),
+                "kurs": str(kurs),
+                "tabela": tabela,
+                "data_publikacji": data_publikacji.isoformat(),
+            },
+        )
+
+
+def _dodaj_miesiace(dzien: date, ile: int) -> date:
+    rok, miesiac0 = divmod(dzien.year * 12 + (dzien.month - 1) + ile, 12)
+    miesiac = miesiac0 + 1
+    dzien_w_miesiacu = min(dzien.day, _ostatni_dzien_miesiaca(rok, miesiac).day)
+    return date(rok, miesiac, dzien_w_miesiacu)
+
+
+def _nastepny_miesiac(rok: int, miesiac: int) -> tuple[int, int]:
+    return (rok + 1, 1) if miesiac == 12 else (rok, miesiac + 1)
+
+
+def _dwanascie_miesiecy(od: date, do: date) -> bool:
+    """Czy rok podatkowy trwa dokładnie 12 miesięcy (art. 19 ust. 1 pkt 2
+    lit. b: inne długości przeliczają limit ułamkiem)."""
+    return do == _dodaj_miesiace(od, 12) - timedelta(days=1)
+
+
+def _pelne_miesiace(od: date, do: date) -> int:
+    """Pełne miesiące kalendarzowe zawarte w okresie.
+
+    Gdy okres nie obejmuje żadnego pełnego miesiąca, przepis liczy za miesiąc
+    30 dni (art. 19 ust. 1 pkt 2 lit. b), więc wynik to dni podzielone przez 30."""
+    liczba = 0
+    rok, miesiac = od.year, od.month
+    if od.day != 1:
+        rok, miesiac = _nastepny_miesiac(rok, miesiac)
+    while _ostatni_dzien_miesiaca(rok, miesiac) <= do:
+        liczba += 1
+        rok, miesiac = _nastepny_miesiac(rok, miesiac)
+    if liczba == 0:
+        return ((do - od).days + 1) // 30
+    return liczba
+
+
+def limit_przychodow_zl(okres: OkresObrotowy, *, kurs: Decimal) -> Decimal:
+    """Limit przychodów roku w złotych, o którym mowa w art. 19 ust. 1 pkt 2.
+
+    2 000 000 euro przeliczone kursem z pierwszego dnia roboczego roku (lit. a).
+    Rok inny niż 12-miesięczny: kwota to 1/12 limitu razy pełne miesiące
+    (lit. b), przeliczana tym samym kursem."""
+    limit_euro = rejestr_regul.wartosc(
+        rejestr_regul.CIT_LIMIT_PRZYCHODOW_EURO, okres.data_od
+    )
+    if not _dwanascie_miesiecy(okres.data_od, okres.data_do):
+        limit_euro = limit_euro * _pelne_miesiace(okres.data_od, okres.data_do) / Decimal(12)
+    return przelicz_euro(limit_euro, kurs)
+
+
+def przychod_narastajaco(
+    conn: sqlite3.Connection, *, okres: OkresObrotowy, na_dzien: date
+) -> Decimal:
+    """Przychód okresu narastająco do dnia włącznie (suma obrotów Ma na kontach
+    zespołu 7, `ksiegi.zamkniecie.przychody_ma_groszy`)."""
+    _wymagaj_dzien_w_okresie(okres, na_dzien)
+    return z_groszy(
+        ksiegi_zamkniecie.przychody_ma_groszy(
+            conn, od=okres.data_od, na_dzien=na_dzien
+        )
+    )
+
+
+def stawka_cit(
+    conn: sqlite3.Connection,
+    *,
+    okres: OkresObrotowy,
+    karta: ProfilCit,
+    na_dzien: date,
+) -> Decimal:
+    """Stawka CIT, którą liczy się podatek na dzień `na_dzien` okresu.
+
+    Forma „ryczalt” (estoński CIT) jest poza programem: odmowa, a nie stawka.
+    Spółka „pozostała” płaci 19%. Mały podatnik i rozpoczynający (art. 19 ust.
+    1d i 1e) płacą 9% tylko gdy: człowiek potwierdził brak wyłączeń z ust. 1a
+    i 1c oraz brak zysków kapitałowych, kurs jest z pierwszego dnia roboczego
+    roku, a przychód narastająco do `na_dzien` mieści się w limicie roku. Przy
+    zaliczkach ta sama reguła działa miesiąc po miesiącu (art. 25 ust. 1g),
+    więc po przekroczeniu limitu zostaje 19% do końca roku.
+
+    Brak potwierdzenia albo kursu to odmowa: program nie zgaduje stawki."""
+    if karta.status_podatnika == "ryczalt":
+        raise PodatkiError(
+            "Kartoteka CIT ma formę ryczałtu od dochodów spółek (estoński CIT). "
+            "Program nie liczy CIT klasycznego, więc zaliczki i CIT-8 są poza programem.",
+            kod="podatki.cit_forma_ryczalt",
+        )
+    if karta.status_podatnika == "pozostaly":
+        return rejestr_regul.wartosc(rejestr_regul.CIT_STAWKA_PODSTAWOWA, na_dzien)
+    potwierdzenie = potwierdzenie_stawki(conn, okres)
+    if potwierdzenie is None:
+        raise PodatkiError(
+            f"Okres „{okres.nazwa}” nie ma potwierdzenia warunków stawki 9% "
+            "(art. 19 ust. 1 pkt 2 i 1a–1c ustawy o CIT), więc program nie "
+            "wybiera stawki. CO ZROBIĆ: potwierdź warunki poleceniem "
+            "`cit stawka potwierdz` (albo w oknie i na stronie).",
+            kod="podatki.cit_brak_potwierdzenia_stawki",
+        )
+    if potwierdzenie.ust_1a or potwierdzenie.ust_1c or potwierdzenie.zyski_kapitalowe:
+        return rejestr_regul.wartosc(rejestr_regul.CIT_STAWKA_PODSTAWOWA, na_dzien)
+    dzien_wymagany = pierwszy_dzien_roboczy(okres.data_od)
+    if potwierdzenie.dzien_kursu != dzien_wymagany:
+        raise PodatkiError(
+            f"Kurs limitu z dnia {potwierdzenie.dzien_kursu.isoformat()} nie jest "
+            f"z pierwszego dnia roboczego roku podatkowego ({dzien_wymagany.isoformat()}), "
+            "który wskazuje art. 19 ust. 1 pkt 2 lit. a. Potwierdź warunki ponownie.",
+            kod="podatki.cit_kurs_nie_z_dnia_przepisu",
+        )
+    limit = limit_przychodow_zl(okres, kurs=potwierdzenie.kurs)
+    przychod = przychod_narastajaco(conn, okres=okres, na_dzien=na_dzien)
+    if przychod <= limit:
+        return rejestr_regul.wartosc(rejestr_regul.CIT_STAWKA_OBNIZONA, na_dzien)
+    return rejestr_regul.wartosc(rejestr_regul.CIT_STAWKA_PODSTAWOWA, na_dzien)
+
+
 def _ostatni_dzien_miesiaca(rok: int, miesiac: int) -> date:
     return date(
         rok + 1 if miesiac == 12 else rok,
@@ -828,25 +1058,22 @@ def miesiace_zaliczek(
 ) -> tuple[str, ...]:
     """Miesiące ('YYYY-MM'), za które okres płaci zaliczkę.
 
-    Kwartał liczony od POCZĄTKU OKRESU, nie od stycznia, i to jest
-    konsekwencja decyzji rok podatkowy spółki jest parą dat, a
-    pierwszy okres wolno połączyć z rokiem następnym. Kwartał przybity
-    do miesięcy 3/6/9/12 opisywałby wyłącznie rok kalendarzowy, a przy
-    okresie zaczętym w lipcu wypadałby w środku pierwszego kwartału tej
-    spółki.
+    Kwartał to kwartał roku KALENDARZOWEGO (art. 25 ust. 1b ustawy o CIT),
+    więc granice kwartałów leżą w marcu, czerwcu, wrześniu i grudniu, także
+    wtedy, gdy rok podatkowy spółki zaczyna się w innym miesiącu. Pierwszy
+    kwartał okresu zaczętego w maju kończy się więc w czerwcu.
 
-    Ostatni, niepełny kwartał ZOSTAJE na liście — okres kończy się
+    Ostatni, niepełny kwartał ZOSTAJE na liście, bo okres kończy się
     rozliczeniem rocznym i miesiąc końcowy jest granicą, do której liczy
     się dochód, niezależnie od tego, ile miesięcy zebrało się od
     poprzedniej zaliczki."""
     miesiace: list[str] = []
     rok, miesiac = okres.data_od.year, okres.data_od.month
-    numer = 0
     while (rok, miesiac) <= (okres.data_do.year, okres.data_do.month):
-        numer += 1
         koniec = _ostatni_dzien_miesiaca(rok, miesiac)
         ostatni = koniec >= okres.data_do
-        if czestotliwosc == "miesieczna" or numer % 3 == 0 or ostatni:
+        koniec_kwartalu = miesiac % 3 == 0
+        if czestotliwosc == "miesieczna" or koniec_kwartalu or ostatni:
             miesiace.append(f"{rok:04d}-{miesiac:02d}")
         rok, miesiac = (rok + 1, 1) if miesiac == 12 else (rok, miesiac + 1)
     return tuple(miesiace)
@@ -900,7 +1127,7 @@ def zaliczka(
     _wymagaj_dzien_w_okresie(okres, na_dzien)
 
     karta = profil(conn, na_dzien)
-    stawka = rejestr_regul.wartosc(karta.klucz_stawki, na_dzien)
+    stawka = stawka_cit(conn, okres=okres, karta=karta, na_dzien=na_dzien)
     dochod = dochod_podatkowy(conn, okres=okres, na_dzien=na_dzien)
     dochod.sprawdz()
 
@@ -985,7 +1212,7 @@ def ewidencja_roczna(
 ) -> EwidencjaRoczna:
     """Zestawienie danych do CIT-8 za cały okres obrotowy."""
     karta = profil(conn, okres.data_do)
-    stawka = rejestr_regul.wartosc(karta.klucz_stawki, okres.data_do)
+    stawka = stawka_cit(conn, okres=okres, karta=karta, na_dzien=okres.data_do)
     dochod = dochod_podatkowy(conn, okres=okres)
     dochod.sprawdz()
     ostatni = f"{okres.data_do.year:04d}-{okres.data_do.month:02d}"

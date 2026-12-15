@@ -48,7 +48,7 @@ def spolka(tmp_path: Path) -> Path:
         "--zalacznik", "5",
         "--wariant", "porownawczy",
         "--odroczony-podatek", "pominiety",
-        "--amortyzacja-bilansowa", "rowna_podatkowej",
+        "--amortyzacja-bilansowa", "wlasna",
         "--prog-istotnosci", "500,00",
         "--leasing", "podatkowy",
         "--przeplywy", "pominiety",

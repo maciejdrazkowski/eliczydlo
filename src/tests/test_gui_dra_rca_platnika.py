@@ -213,6 +213,7 @@ def test_zasilek_zus_w_oknie_zapisuje_wiersz_jak_w_usludze(qtbot, tmp_path, pomo
     panel._zasilek_miesiac.setText("2026-11")
     panel._zasilek_od.setText("2026-11-02")
     panel._zasilek_do.setText("2026-11-04")
+    panel._zasilek_przyczyna.setCurrentIndex(panel._zasilek_przyczyna.findData("brak"))
 
     panel._przycisk_zasilku.click()
     qtbot.waitUntil(lambda: panel._wynik_zasilku.text() != "", timeout=10000)
@@ -307,6 +308,7 @@ def test_usuniecie_zasilku_w_oknie_z_listy_nieobecnosci_dra(qtbot, tmp_path, pom
     panel._zasilek_miesiac.setText("2026-11")
     panel._zasilek_od.setText("2026-11-02")
     panel._zasilek_do.setText("2026-11-04")
+    panel._zasilek_przyczyna.setCurrentIndex(panel._zasilek_przyczyna.findData("brak"))
     panel._przycisk_zasilku.click()
     qtbot.waitUntil(lambda: panel._wynik_zasilku.text() != "", timeout=10000)
 
@@ -339,6 +341,7 @@ def test_zasilek_w_oknie_odswieza_liste_bez_sprawdz_wymog(qtbot, tmp_path, pomos
     panel._zasilek_miesiac.setText("2026-11")
     panel._zasilek_od.setText("2026-11-02")
     panel._zasilek_do.setText("2026-11-04")
+    panel._zasilek_przyczyna.setCurrentIndex(panel._zasilek_przyczyna.findData("brak"))
 
     panel._przycisk_zasilku.click()
 
