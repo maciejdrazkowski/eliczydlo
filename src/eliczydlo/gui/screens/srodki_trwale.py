@@ -484,6 +484,10 @@ class EkranSrodkiTrwale(QWidget):
             wartosc_poczatkowa=wartosc,
             stawka_amortyzacji_roczna=stawka,
             faktura_zakupu_id=dialog.faktura_zakupu_id(),
+            metoda=dialog.metoda(),
+            kategoria_samochodu=dialog.kategoria_samochodu(),
+            uzywany=dialog.uzywany(),
+            uprawnienie_jednorazowe=dialog.uprawnienie_jednorazowe(),
         )
 
     def _pokaz_plan(self) -> None:

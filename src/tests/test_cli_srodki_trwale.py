@@ -374,3 +374,49 @@ def test_eksport_z_nowej_grupy_odswieza_ten_sam_plik(repo: Path, capsys) -> None
     # cokolwiek dotknie bazy.
     with pytest.raises(SystemExit):
         _uruchom(repo, "kpir", "srodek-trwaly", "eksportuj")
+
+
+def test_stawka_bez_podania_idzie_z_wykazu(repo, capsys):
+    # KŚT 487 (zespoły komputerowe) ma 30 % w Wykazie; bez --stawka odpis za wrzesień
+    # 6000 × 0.30 / 12 = 150,00 zł.
+    _remanent(repo)
+    assert (
+        _uruchom(
+            repo, "kpir", "srodek-trwaly", "przyjmij",
+            "--nazwa", "Laptop", "--kst", "487", "--data", "2026-08-01", "--wartosc", "6000",
+        )
+        == 0
+    )
+    capsys.readouterr()
+    assert _uruchom(repo, "kpir", "srodek-trwaly", "odpis", "--id", "1", "--miesiac", "2026-09") == 0
+    kpir = _wiersze_csv(repo / "dane/eksport/kpir-2026.csv")
+    assert len([w for w in kpir if w["Pozostałe wydatki"] == "150.00"]) == 1
+
+
+def test_samochod_z_kategoria_ksieguje_koszt_po_limicie(repo, capsys):
+    # Samochód 200 000 zł, kategoria c (limit 100 000 zł), stawka 20 %:
+    # odpis 3 333,33 zł, koszt w KPiR 3 333,33 × 100 000 / 200 000 = 1 666,67 zł.
+    _remanent(repo)
+    assert (
+        _uruchom(
+            repo, "kpir", "srodek-trwaly", "przyjmij",
+            "--nazwa", "Samochód", "--kst", "741", "--data", "2026-07-15", "--wartosc", "200000",
+            "--stawka", "0.20", "--kategoria-samochodu", "c",
+        )
+        == 0
+    )
+    capsys.readouterr()
+    assert _uruchom(repo, "kpir", "srodek-trwaly", "odpis", "--id", "1", "--miesiac", "2026-08") == 0
+    kpir = _wiersze_csv(repo / "dane/eksport/kpir-2026.csv")
+    assert len([w for w in kpir if w["Pozostałe wydatki"] == "1666.67"]) == 1
+
+
+def test_jednorazowa_bez_potwierdzenia_uprawnienia_jest_odmowa(repo, capsys):
+    _remanent(repo)
+    kod = _uruchom(
+        repo, "kpir", "srodek-trwaly", "przyjmij",
+        "--nazwa", "Maszyna", "--kst", "491", "--data", "2026-08-01", "--wartosc", "9000",
+        "--metoda", "jednorazowa",
+    )
+    assert kod == 1
+    assert "BŁĄD" in capsys.readouterr().out

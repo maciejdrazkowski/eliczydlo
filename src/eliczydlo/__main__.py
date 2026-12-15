@@ -6954,12 +6954,13 @@ def _polecenie_kpir_srodek_lista(args: argparse.Namespace) -> int:
 def _polecenie_kpir_srodek_przyjmij(args: argparse.Namespace) -> int:
     from decimal import Decimal, InvalidOperation
 
+    from eliczydlo.bledy import KpirError
     from eliczydlo.core.kwoty import parsuj_kwote
     from eliczydlo.uslugi import kpir as uslugi_kpir
 
     try:
         wartosc = parsuj_kwote(args.wartosc)
-        stawka = Decimal(args.stawka)
+        stawka = Decimal(args.stawka) if args.stawka is not None else None
     except (InvalidOperation, ValueError) as e:
         print(f"BŁĄD: {e}")
         return 1
@@ -6982,8 +6983,12 @@ def _polecenie_kpir_srodek_przyjmij(args: argparse.Namespace) -> int:
             sposob_nabycia=args.sposob_nabycia,
             dokument_przyjecia=args.dokument,
             faktura_zakupu_id=args.faktura_id,
+            metoda=args.metoda,
+            kategoria_samochodu=args.kategoria_samochodu,
+            uzywany=args.uzywany,
+            uprawnienie_jednorazowe=args.potwierdzam_uprawnienie_jednorazowe,
         )
-    except ValueError as e:
+    except (ValueError, KpirError) as e:
         print(f"BŁĄD: {e}")
         conn.close()
         return 1
@@ -7501,8 +7506,33 @@ def _dodaj_podpolecenia_srodkow_trwalych(srodek_sub, *, z_eksportem: bool) -> No
     srodek_przyjmij.add_argument("--wartosc", required=True, help="wartość początkowa w zł")
     srodek_przyjmij.add_argument(
         "--stawka",
-        required=True,
-        help="roczna stawka amortyzacji jako ułamek, np. 0.20 dla 20%%",
+        default=None,
+        help=(
+            "roczna stawka amortyzacji jako ułamek, np. 0.20 dla 20%%; bez podania "
+            "stawka z Wykazu stawek dla KŚT (art. 22i), a przy niejednoznacznym symbolu odmowa"
+        ),
+    )
+    srodek_przyjmij.add_argument(
+        "--metoda",
+        choices=["liniowa", "degresywna", "jednorazowa"],
+        default="liniowa",
+        help="metoda amortyzacji: liniowa (art. 22i), degresywna (art. 22k ust. 1), jednorazowa (art. 22k ust. 7)",
+    )
+    srodek_przyjmij.add_argument(
+        "--kategoria-samochodu",
+        choices=["a", "b", "c"],
+        default=None,
+        help="dla samochodu osobowego: lit. a, b albo c art. 23 ust. 1 pkt 4 ustawy o PIT",
+    )
+    srodek_przyjmij.add_argument(
+        "--uzywany",
+        action="store_true",
+        help="środek używany albo ulepszony przed wprowadzeniem do ewidencji (art. 22j)",
+    )
+    srodek_przyjmij.add_argument(
+        "--potwierdzam-uprawnienie-jednorazowe",
+        action="store_true",
+        help="podatnik potwierdza, że ma prawo do jednorazowego odpisu (art. 22k ust. 7)",
     )
 
     srodek_przyjmij.add_argument(

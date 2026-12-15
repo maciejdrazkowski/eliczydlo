@@ -21,6 +21,7 @@ from __future__ import annotations
 from PySide6.QtCore import QDate, Qt
 from PySide6.QtWidgets import (
 
+    QCheckBox,
     QComboBox,
     QDateEdit,
     QDialog,
@@ -68,7 +69,20 @@ class PrzyjmijSrodekDialog(QDialog):
         self._pole_wartosc = QLineEdit()
         self._pole_wartosc.setPlaceholderText("np. 12 000,00")
         self._pole_stawka = QLineEdit()
-        self._pole_stawka.setPlaceholderText("np. 20 (% rocznie)")
+        self._pole_stawka.setPlaceholderText("puste = z Wykazu stawek, np. 20 (% rocznie)")
+        self._metoda = QComboBox()
+        self._metoda.addItem("liniowa (art. 22i)", "liniowa")
+        self._metoda.addItem("degresywna (art. 22k ust. 1)", "degresywna")
+        self._metoda.addItem("jednorazowa (art. 22k ust. 7)", "jednorazowa")
+        self._kategoria = QComboBox()
+        self._kategoria.addItem("— nie dotyczy (nie samochód osobowy) —", None)
+        self._kategoria.addItem("lit. a: elektryczny lub wodorowy, 225 000 zł", "a")
+        self._kategoria.addItem("lit. b: emisja CO2 poniżej 50 g/km, 150 000 zł", "b")
+        self._kategoria.addItem("lit. c: pozostałe, 100 000 zł", "c")
+        self._uzywany = QCheckBox("Środek używany albo ulepszony przed wprowadzeniem do ewidencji (art. 22j)")
+        self._uprawnienie = QCheckBox(
+            "Potwierdzam uprawnienie do jednorazowego odpisu (art. 22k ust. 7)"
+        )
         self._faktura = QComboBox()
         self._faktura.addItem("— brak (środek bez faktury w programie) —", None)
         for id_faktury, opis in faktury_zakupu or []:
@@ -80,6 +94,10 @@ class PrzyjmijSrodekDialog(QDialog):
         formularz.addRow("Data przyjęcia:", self._data_przyjecia)
         formularz.addRow("Wartość początkowa:", self._pole_wartosc)
         formularz.addRow("Stawka amortyzacji roczna (%):", self._pole_stawka)
+        formularz.addRow("Metoda amortyzacji:", self._metoda)
+        formularz.addRow("Kategoria samochodu osobowego:", self._kategoria)
+        formularz.addRow("", self._uzywany)
+        formularz.addRow("", self._uprawnienie)
         formularz.addRow("Faktura zakupu, z której wynika:", self._faktura)
 
         przyciski = QDialogButtonBox(
@@ -112,8 +130,23 @@ class PrzyjmijSrodekDialog(QDialog):
         return parsuj_kwote(self._pole_wartosc.text())
 
     def stawka_amortyzacji_roczna(self):
-        """`Decimal` (ułamek 0-1) gotowy z `core.kwoty.parsuj_procent`."""
+        """`Decimal` (ułamek 0-1) gotowy z `core.kwoty.parsuj_procent`; `None`, gdy pole
+        puste: wtedy stawka idzie z Wykazu stawek dla KŚT."""
+        if not self._pole_stawka.text().strip():
+            return None
         return parsuj_procent(self._pole_stawka.text())
+
+    def metoda(self) -> str:
+        return self._metoda.currentData()
+
+    def kategoria_samochodu(self) -> str | None:
+        return self._kategoria.currentData()
+
+    def uzywany(self) -> bool:
+        return self._uzywany.isChecked()
+
+    def uprawnienie_jednorazowe(self) -> bool:
+        return self._uprawnienie.isChecked()
 
     def faktura_zakupu_id(self) -> int | None:
         return self._faktura.currentData()

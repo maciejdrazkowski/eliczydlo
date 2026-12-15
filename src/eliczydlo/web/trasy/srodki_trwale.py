@@ -186,6 +186,10 @@ def przyjmij(
     wartosc_poczatkowa: str = Form(""),
     stawka: str = Form(""),
     faktura_zakupu: str = Form(""),
+    metoda: str = Form("liniowa"),
+    kategoria_samochodu: str = Form(""),
+    uzywany: str = Form(""),
+    potwierdzam_uprawnienie_jednorazowe: str = Form(""),
 ) -> Response:
     nazwa, kst = nazwa.strip(), kst.strip()
     faktura_id = _id(faktura_zakupu)
@@ -196,7 +200,8 @@ def przyjmij(
     data = _data(data_przyjecia, "Data przyjęcia")
     wartosc = _kwota(wartosc_poczatkowa, "Wartość początkowa")
     try:
-        ulamek = parsuj_procent(stawka)
+        # Pusta stawka znaczy: stawka z Wykazu stawek dla KŚT (art. 22i).
+        ulamek = parsuj_procent(stawka) if stawka.strip() else None
     except NieprawidloweDaneError as blad:
         raise HTTPException(status_code=400, detail=f"Stawka amortyzacji roczna: {blad}") from blad
     with otworz(request, EKRAN) as kon:
@@ -212,6 +217,10 @@ def przyjmij(
                 wartosc_poczatkowa=wartosc,
                 stawka_amortyzacji_roczna=ulamek,
                 faktura_zakupu_id=faktura_id,
+                metoda=metoda,
+                kategoria_samochodu=kategoria_samochodu or None,
+                uzywany=bool(uzywany),
+                uprawnienie_jednorazowe=bool(potwierdzam_uprawnienie_jednorazowe),
             )
             return {"tekst": f"Przyjęto do ewidencji: „{nazwa}”, numer {nowy}."}
 

@@ -109,6 +109,8 @@ class Podstawa:
       (numer z literą) albo `lit.` (jedna litera),
     * `§ 6 ust. 2`, `§ 1`: paragraf rozporządzenia, po nim opcjonalnie `ust.`,
     * `pkt 2`: punkt obwieszczenia, który ma numerowane punkty,
+    * `zał. 1 poz. 4`: pozycja załącznika nr 1 do ustawy o PIT (Wykaz stawek
+      amortyzacyjnych), numer załącznika i numer pozycji,
     * `poz. 1098`: obwieszczenie bez numerowanych punktów, wskazane przez
       pozycję w Monitorze Polskim; podstawę prawną takiego obwieszczenia
       podaje osobna `Podstawa` z artykułem ustawy.
@@ -326,6 +328,190 @@ FGSP_STAWKA = "fgsp_stawka"
 #: Roczny limit dochodu/przychodu dla Małego ZUS Plus (art. 18c ust. 1
 #: i ust. 7 u.s.u.s.), proporcjonalny do dni prowadzenia działalności.
 ZUS_MZP_LIMIT_ROCZNEJ_BAZY = "zus_mzp_limit_rocznej_bazy"
+# --- środki trwałe: Wykaz stawek amortyzacyjnych (załącznik nr 1 do ustawy o PIT) ---
+#
+# Wiersz wiąże symbol KŚT (grupa, podgrupa albo rodzaj) ze stawką w pozycji wykazu.
+# Ten sam symbol może mieć dwie stawki w różnych pozycjach (np. 745: 14 % i 18 %),
+# więc wyboru nie robi program: wołający podaje stawkę wprost, a `kpir.kst` odmawia
+# z komunikatem. Wykaz nie jest regułą miesięczną: stawkę czyta przyjęcie środka
+# i zapisuje ją w ewidencji, więc nie wchodzi do stempla miesiąca.
+WYKAZ_STAWEK_OBOWIAZUJE_OD = date(2026, 1, 1)
+
+
+@dataclass(frozen=True)
+class WierszWykazu:
+    """Jeden wiersz Wykazu rocznych stawek amortyzacyjnych, tekst jednolity
+    Dz.U. 2026 poz. 592, załącznik nr 1 do ustawy o PIT (wydanie z 30.04.2026)."""
+
+    pozycja: int
+    symbol_kst: str
+    stawka: Decimal
+    nazwa: str
+
+    @property
+    def podstawa(self) -> Podstawa:
+        return Podstawa("DU/1991/350", f"zał. 1 poz. {self.pozycja}")
+
+
+WYKAZ_STAWEK_AMORTYZACYJNYCH: tuple[WierszWykazu, ...] = (
+    WierszWykazu(1, "10", Decimal("0.025"), "Budynki niemieszkalne"),
+    WierszWykazu(1, "110", Decimal("0.025"), "Placówki opiekuńczo-wychowawcze, domy opieki społecznej bez"),
+    WierszWykazu(1, "121", Decimal("0.025"), "Lokale niemieszkalne"),
+    WierszWykazu(1, "102", Decimal("0.045"), "Podziemne garaże i zadaszone parkingi oraz budynki kontroli ruchu"),
+    WierszWykazu(1, "104", Decimal("0.045"), "Zbiorniki, silosy oraz magazyny podziemne, zbiorniki i komory"),
+    WierszWykazu(1, "103", Decimal("0.1"), "Kioski towarowe o kubaturze poniżej 500 m3"),
+    WierszWykazu(1, "109", Decimal("0.1"), "Domki kempingowe, budynki zastępcze"),
+    WierszWykazu(1, "010", Decimal("0.1"), "Plantacje wikliny"),
+    WierszWykazu(2, "224", Decimal("0.025"), "Budowle wodne, z wyłączeniem urządzeń melioracji wodnych,"),
+    WierszWykazu(2, "21", Decimal("0.025"), "Budowle sklasyfikowane jako budowle do uzdatniania wód,"),
+    WierszWykazu(2, "290", Decimal("0.025"), "Budowle sportowe i rekreacyjne, z wyłączeniem ogrodów i parków"),
+    WierszWykazu(2, "291", Decimal("0.025"), "Wieże przeciwpożarowe"),
+    WierszWykazu(2, "225", Decimal("0.025"), "Urządzenia melioracji wodnych podstawowych"),
+    WierszWykazu(2, "226", Decimal("0.025"), "Urządzenia melioracji wodnych szczegółowych"),
+    WierszWykazu(2, "2", Decimal("0.045"), "Obiekty inżynierii lądowej i wodnej, z wyłączeniem ogrodów"),
+    WierszWykazu(2, "211", Decimal("0.1"), "Przewody sieci technologicznych"),
+    WierszWykazu(2, "221", Decimal("0.1"), "Urządzenia zabezpieczające ruch pociągów"),
+    WierszWykazu(2, "202", Decimal("0.14"), "Wieże ekstrakcyjne"),
+    WierszWykazu(2, "200", Decimal("0.2"), "Wieże wiertnicze, wieżomaszty"),
+    WierszWykazu(3, "3", Decimal("0.07"), "Kotły i maszyny energetyczne"),
+    WierszWykazu(3, "322", Decimal("0.14"), "Silniki spalinowe na paliwo lekkie (niezespolone)"),
+    WierszWykazu(3, "323", Decimal("0.14"), "Silniki spalinowe na paliwo ciężkie (niezespolone)"),
+    WierszWykazu(3, "324", Decimal("0.14"), "Silniki spalinowe na paliwo gazowe (niezespolone)"),
+    WierszWykazu(3, "325", Decimal("0.14"), "Silniki powietrzne"),
+    WierszWykazu(3, "343", Decimal("0.14"), "Zespoły elektroenergetyczne przenośne z silnikami spalinowymi"),
+    WierszWykazu(3, "344", Decimal("0.14"), "Zespoły elektroenergetyczne z silnikami spalinowymi na paliwo"),
+    WierszWykazu(3, "349", Decimal("0.14"), "Reaktory jądrowe"),
+    WierszWykazu(4, "431", Decimal("0.07"), "Filtry (prasy) błotniarki"),
+    WierszWykazu(4, "450", Decimal("0.07"), "Piece do przerobu surowców (z wyjątkiem pieców do przerobu"),
+    WierszWykazu(4, "451", Decimal("0.07"), "Piece do przetwarzania paliw (z wyjątkiem pieców koksowniczych)"),
+    WierszWykazu(4, "454", Decimal("0.07"), "Piece do wypalania tunelowe"),
+    WierszWykazu(4, "473", Decimal("0.07"), "Aparaty bębnowe"),
+    WierszWykazu(4, "475", Decimal("0.07"), "Suszarki komorowe (z wyjątkiem suszarek z półkami obrotowymi"),
+    WierszWykazu(4, "4", Decimal("0.1"), "Maszyny, urządzenia i aparaty ogólnego zastosowania"),
+    WierszWykazu(4, "41", Decimal("0.14"), "Obrabiarki do metali"),
+    WierszWykazu(4, "44", Decimal("0.14"), "Maszyny i urządzenia do przetłaczania i sprężania cieczy i gazów"),
+    WierszWykazu(4, "46", Decimal("0.14"), "Aparaty do wymiany ciepła (z wyjątkiem wymienników"),
+    WierszWykazu(4, "47", Decimal("0.14"), "Maszyny, urządzenia i aparaty do operacji i procesów"),
+    WierszWykazu(4, "449", Decimal("0.18"), "Urządzenia dystrybucyjne do benzyny i olejów elektryczne"),
+    WierszWykazu(4, "461", Decimal("0.18"), "Wymienniki płynów obiegowych przy produkcji sody"),
+    WierszWykazu(4, "469", Decimal("0.18"), "Chłodnice odmulin i prób kołowych rozkładni gazu"),
+    WierszWykazu(4, "472", Decimal("0.18"), "Kolumny nitracyjne i denitracyjne"),
+    WierszWykazu(4, "479", Decimal("0.18"), "Odbieralnice hydrauliczne rozkładni gazu"),
+    WierszWykazu(4, "481", Decimal("0.18"), "Aparaty i urządzenia do powierzchniowej obróbki metali sposobem"),
+    WierszWykazu(4, "482", Decimal("0.18"), "Aparaty i urządzenia do powierzchniowej obróbki metali sposobem"),
+    WierszWykazu(4, "484", Decimal("0.18"), "Urządzenia do spawania i napawania łukowego w ochronie gazów"),
+    WierszWykazu(4, "486", Decimal("0.18"), "Maszyny i urządzenia do przygotowywania maszynowych"),
+    WierszWykazu(4, "488", Decimal("0.18"), "Samodzielne urządzenia do automatycznej regulacji i sterowania"),
+    WierszWykazu(4, "489", Decimal("0.18"), "Roboty przemysłowe"),
+    WierszWykazu(4, "434", Decimal("0.2"), "Maszyny do zamykania słoi"),
+    WierszWykazu(4, "461", Decimal("0.2"), "Wymienniki przeponowe rurowe sklasyfikowane jako chłodnice"),
+    WierszWykazu(4, "487", Decimal("0.3"), "Zespoły komputerowe"),
+    WierszWykazu(5, "506", Decimal("0.07"), "Aparaty do rektyfikacji powietrza"),
+    WierszWykazu(5, "507", Decimal("0.07"), "Krystalizatory"),
+    WierszWykazu(5, "548", Decimal("0.07"), "Maszyny, urządzenia i aparaty do produkcji materiału zecerskiego"),
+    WierszWykazu(5, "583", Decimal("0.07"), "Koparki i zwałowarki w kopalniach odkrywkowych węgla"),
+    WierszWykazu(5, "512", Decimal("0.1"), "Maszyny i urządzenia do eksploatacji otworów wiertniczych"),
+    WierszWykazu(5, "513", Decimal("0.1"), "Maszyny i urządzenia do przeróbki mechanicznej rud i węgla"),
+    WierszWykazu(5, "514", Decimal("0.1"), "Maszyny i urządzenia aglomerowni"),
+    WierszWykazu(5, "520", Decimal("0.1"), "Maszyny i urządzenia dla przemysłu kamieniarskiego:"),
+    WierszWykazu(5, "523", Decimal("0.1"), "Maszyny i urządzenia dla przemysłu cementowego"),
+    WierszWykazu(5, "525", Decimal("0.1"), "Autoklawy"),
+    WierszWykazu(5, "529", Decimal("0.1"), "Maszyny i urządzenia do produkcji"),
+    WierszWykazu(5, "56", Decimal("0.1"), "Maszyny, urządzenia i aparaty dla przemysłu rolnego"),
+    WierszWykazu(5, "582", Decimal("0.1"), "Maszyny do robót drogowych:"),
+    WierszWykazu(5, "50", Decimal("0.14"), "Maszyny, urządzenia i aparaty dla przemysłu chemicznego"),
+    WierszWykazu(5, "517", Decimal("0.14"), "Maszyny i urządzenia torfiarskie"),
+    WierszWykazu(5, "52", Decimal("0.14"), "Maszyny dla przemysłu surowców mineralnych"),
+    WierszWykazu(5, "53", Decimal("0.14"), "Maszyny do produkcji wyrobów z metali i tworzyw sztucznych"),
+    WierszWykazu(5, "54", Decimal("0.14"), "Maszyny, urządzenia i aparaty do obróbki i przerobu drewna,"),
+    WierszWykazu(5, "55", Decimal("0.14"), "Maszyny i urządzenia do produkcji wyrobów włókienniczych"),
+    WierszWykazu(5, "561", Decimal("0.14"), "Maszyny, urządzenia i aparaty do produkcji napojów"),
+    WierszWykazu(5, "568", Decimal("0.14"), "Maszyny, urządzenia i aparaty dla przemysłu piekarniczego"),
+    WierszWykazu(5, "57", Decimal("0.14"), "Maszyny, urządzenia i aparaty dla przemysłu spożywczego"),
+    WierszWykazu(5, "59", Decimal("0.14"), "Maszyny, urządzenia i narzędzia rolnicze i gospodarki leśnej"),
+    WierszWykazu(5, "505", Decimal("0.18"), "Piece prażalnicze fluidezyjne"),
+    WierszWykazu(5, "51", Decimal("0.18"), "Maszyny, urządzenia i aparaty wiertnicze, górnicze, gazownicze,"),
+    WierszWykazu(5, "58", Decimal("0.18"), "Maszyny do robót ziemnych, budowlanych i drogowych"),
+    WierszWykazu(5, "506", Decimal("0.2"), "Odgazowywacze"),
+    WierszWykazu(5, "510", Decimal("0.2"), "Maszyny i urządzenia wiertnicze"),
+    WierszWykazu(5, "511", Decimal("0.2"), "Obudowy zmechanizowane"),
+    WierszWykazu(5, "518", Decimal("0.2"), "Aparaty i urządzenia do:"),
+    WierszWykazu(5, "535", Decimal("0.2"), "Aparaty specjalne do wytwarzania kwasu wolframowego i maszyny"),
+    WierszWykazu(5, "579", Decimal("0.2"), "Dystrybutory"),
+    WierszWykazu(5, "580", Decimal("0.2"), "Maszyny do robót ziemnych i fundamentowych"),
+    WierszWykazu(5, "581", Decimal("0.2"), "Maszyny do robót budowlanych"),
+    WierszWykazu(5, "582", Decimal("0.2"), "Szczotki mechaniczne i osprzęt do utrzymania dróg"),
+    WierszWykazu(5, "501", Decimal("0.25"), "Aparaty szklane i porcelanowe do destylacji"),
+    WierszWykazu(5, "511", Decimal("0.25"), "Maszyny górnicze, z wyłączeniem obudów zmechanizowanych"),
+    WierszWykazu(5, "524", Decimal("0.25"), "Piece do topienia żużla wielkopiecowego i bazaltu"),
+    WierszWykazu(5, "571", Decimal("0.25"), "Autoklawy do hydrolizy"),
+    WierszWykazu(5, "581", Decimal("0.25"), "Wibratory"),
+    WierszWykazu(6, "600", Decimal("0.045"), "Zbiorniki naziemne ceglane"),
+    WierszWykazu(6, "601", Decimal("0.045"), "Zbiorniki naziemne betonowe"),
+    WierszWykazu(6, "623", Decimal("0.045"), "Urządzenia telefoniczne systemów nośnych na liniach WN"),
+    WierszWykazu(6, "641", Decimal("0.045"), "Wyciągi kopalniane (bez wyciągów przy głębieniu szybów)"),
+    WierszWykazu(6, "648", Decimal("0.045"), "Towarowe kolejki linowe i dźwignice linowe"),
+    WierszWykazu(6, "656", Decimal("0.045"), "Akumulatory hydrauliczne"),
+    WierszWykazu(6, "660", Decimal("0.045"), "Wagi pojazdowe, wagonowe i inne wbudowane"),
+    WierszWykazu(6, "6", Decimal("0.1"), "Urządzenia techniczne"),
+    WierszWykazu(6, "61", Decimal("0.18"), "Urządzenia rozdzielcze i aparatura energii elektrycznej przewoźna"),
+    WierszWykazu(6, "641", Decimal("0.18"), "Dźwigniki, wciągarki i wciągniki przejezdne oraz nieprzejezdne,"),
+    WierszWykazu(6, "662", Decimal("0.18"), "Projektory przenośne 16 mm i 35 mm"),
+    WierszWykazu(6, "681", Decimal("0.18"), "Kontenery"),
+    WierszWykazu(6, "629", Decimal("0.2"), "Telefony komórkowe"),
+    WierszWykazu(6, "669", Decimal("0.2"), "Kasy fiskalne i rejestrujące (z wyjątkiem zaliczonych do poz. 04 –"),
+    WierszWykazu(6, "633", Decimal("0.2"), "Baterie akumulatorów elektrycznych stacjonarnych"),
+    WierszWykazu(6, "662", Decimal("0.2"), "Ekrany kinowe"),
+    WierszWykazu(6, "644", Decimal("0.2"), "Przenośniki w kopalniach i zakładach przetwórczych rud i węgla"),
+    WierszWykazu(6, "664", Decimal("0.2"), "Urządzenia do przeprowadzania badań technicznych"),
+    WierszWykazu(6, "644", Decimal("0.25"), "Przenośniki zgrzebłowe ciężkie i lekkie"),
+    WierszWykazu(7, "70", Decimal("0.07"), "Tabor kolejowy naziemny"),
+    WierszWykazu(7, "71", Decimal("0.07"), "Tabor kolejowy podziemny"),
+    WierszWykazu(7, "72", Decimal("0.07"), "Tabor tramwajowy"),
+    WierszWykazu(7, "73", Decimal("0.07"), "Pozostały tabor szynowy naziemny"),
+    WierszWykazu(7, "77", Decimal("0.07"), "Tabor pływający"),
+    WierszWykazu(7, "700", Decimal("0.14"), "Drezyny i przyczepy do drezyn"),
+    WierszWykazu(7, "710", Decimal("0.14"), "Lokomotywy akumulatorowe"),
+    WierszWykazu(7, "770", Decimal("0.14"), "Kontenerowce"),
+    WierszWykazu(7, "773", Decimal("0.14"), "Wodoloty"),
+    WierszWykazu(7, "780", Decimal("0.14"), "Samoloty"),
+    WierszWykazu(7, "781", Decimal("0.14"), "Śmigłowce"),
+    WierszWykazu(7, "743", Decimal("0.14"), "Samochody specjalne"),
+    WierszWykazu(7, "745", Decimal("0.14"), "Trolejbusy i samochody ciężarowe o napędzie elektrycznym"),
+    WierszWykazu(7, "746", Decimal("0.14"), "Ciągniki"),
+    WierszWykazu(7, "747", Decimal("0.14"), "Naczepy i przyczepy"),
+    WierszWykazu(7, "76", Decimal("0.14"), "Pozostały tabor bezszynowy (wózki jezdniowe akumulatorowe,"),
+    WierszWykazu(7, "745", Decimal("0.18"), "Pozostałe samochody o napędzie elektrycznym"),
+    WierszWykazu(7, "783", Decimal("0.18"), "Balony"),
+    WierszWykazu(7, "789", Decimal("0.18"), "Pozostałe środki transportu lotniczego"),
+    WierszWykazu(7, "79", Decimal("0.18"), "Pozostałe środki transportu"),
+    WierszWykazu(7, "740", Decimal("0.2"), "Motocykle, przyczepy i wózki motocyklowe"),
+    WierszWykazu(7, "741", Decimal("0.2"), "Samochody osobowe"),
+    WierszWykazu(7, "742", Decimal("0.2"), "Samochody ciężarowe"),
+    WierszWykazu(7, "744", Decimal("0.2"), "Autobusy i autokary"),
+    WierszWykazu(7, "782", Decimal("0.2"), "Szybowce"),
+    WierszWykazu(8, "805", Decimal("0.1"), "Wyposażenie kin, teatrów, placówek kulturalno-oświatowych"),
+    WierszWykazu(8, "806", Decimal("0.1"), "Kioski, budki, baraki, domki kempingowe"),
+    WierszWykazu(8, "803", Decimal("0.14"), "Maszyny biurowe piszące, liczące i licząco-piszące"),
+    WierszWykazu(8, "8", Decimal("0.2"), "Narzędzia, przyrządy, ruchomości i wyposażenie"),
+    WierszWykazu(8, "801", Decimal("0.25"), "Elektroniczna aparatura kontrolno-pomiarowa do przeprowadzania"),
+    WierszWykazu(8, "802", Decimal("0.25"), "Aparaty i sprzęt do hydro- i mechanoterapii"),
+    WierszWykazu(8, "804", Decimal("0.25"), "Wyposażenie cyrkowe"),
+
+)
+
+# Pozostałe liczby amortyzacji z ustawy o PIT: współczynnik degresywny, limity
+# jednorazowego odpisu i limity samochodu osobowego (art. 23 ust. 1 pkt 4).
+AMORT_DEGRESYWNA_WSPOLCZYNNIK = "amort_degresywna_wspolczynnik"
+AMORT_JEDNORAZOWY_LIMIT_EURO = "amort_jednorazowy_limit_euro"
+AMORT_JEDNORAZOWY_PROG_ZL = "amort_jednorazowy_prog_zl"
+SAMOCHOD_LIMIT_KAT_A = "samochod_limit_kat_a"
+SAMOCHOD_LIMIT_KAT_B = "samochod_limit_kat_b"
+SAMOCHOD_LIMIT_KAT_C = "samochod_limit_kat_c"
+SAMOCHOD_LIMIT_UBEZPIECZENIE = "samochod_limit_ubezpieczenie"
+SAMOCHOD_UDZIAL_WYLACZONY_46A = "samochod_udzial_wylaczony_46a"
+SAMOCHOD_UDZIAL_POZA_MAJATKIEM = "samochod_udzial_poza_majatkiem"
+
 REGULY: tuple[Regula, ...] = (
     # Art. 17c ust. 5 ustawy o świadczeniach rodzinnych (t.j. Dz.U. 2026 poz. 1240, stan prawny na 5.08.2026):
     # 1000,00 zł miesięcznie, bez wskaźnika waloryzacji, więc reguła jest bezterminowa: nie wymaga wpisu na
@@ -1789,6 +1975,94 @@ REGULY: tuple[Regula, ...] = (
             Podstawa("MP/2026/642", "pkt 2"),
         ),
     ),
+    Regula(
+        klucz=AMORT_DEGRESYWNA_WSPOLCZYNNIK,
+        wartosc=Decimal("2.0"),
+        obowiazuje_od=date(2026, 1, 1),
+        obowiazuje_do=None,
+        zrodlo=(
+            "art. 22k ust. 1 ustawy o PIT (t.j. Dz.U. 2026 poz. 592): odpis w pierwszym roku "
+            "używania maszyny lub środka transportu (bez samochodów osobowych) z podwyższeniem "
+            "stawki Wykazu współczynnikiem niewyższym niż 2,0."
+        ),
+        podstawy=(Podstawa("DU/1991/350", "art. 22k ust. 1"),),
+    ),
+    Regula(
+        klucz=AMORT_JEDNORAZOWY_LIMIT_EURO,
+        wartosc=Decimal("50000"),
+        obowiazuje_od=date(2026, 1, 1),
+        obowiazuje_do=None,
+        zrodlo=(
+            "art. 22k ust. 7 ustawy o PIT (t.j. Dz.U. 2026 poz. 592): limit jednorazowych odpisów "
+            "w roku podatkowym, w euro; przeliczenie na złote wg art. 22k ust. 12."
+        ),
+        podstawy=(Podstawa("DU/1991/350", "art. 22k ust. 7"),),
+    ),
+    Regula(
+        klucz=AMORT_JEDNORAZOWY_PROG_ZL,
+        wartosc=Decimal("10000"),
+        obowiazuje_od=date(2026, 1, 1),
+        obowiazuje_do=None,
+        zrodlo=(
+            "art. 22k ust. 9 ustawy o PIT (t.j. Dz.U. 2026 poz. 592): odpisy od wartości początkowej "
+            "nieprzekraczającej 10 000 zł nie wchodzą do limitu jednorazowych odpisów."
+        ),
+        podstawy=(Podstawa("DU/1991/350", "art. 22k ust. 9"),),
+    ),
+    Regula(
+        klucz=SAMOCHOD_LIMIT_KAT_A,
+        wartosc=Decimal("225000"),
+        obowiazuje_od=date(2026, 1, 1),
+        obowiazuje_do=None,
+        zrodlo="art. 23 ust. 1 pkt 4 lit. a ustawy o PIT (t.j. Dz.U. 2026 poz. 592): samochód elektryczny lub wodorowy.",
+        podstawy=(Podstawa("DU/1991/350", "art. 23 ust. 1 pkt 4 lit. a"),),
+    ),
+    Regula(
+        klucz=SAMOCHOD_LIMIT_KAT_B,
+        wartosc=Decimal("150000"),
+        obowiazuje_od=date(2026, 1, 1),
+        obowiazuje_do=None,
+        zrodlo=(
+            "art. 23 ust. 1 pkt 4 lit. b ustawy o PIT (brzmienie z Dz.U. 2026 poz. 1585 art. 1 pkt 10): "
+            "samochód spalinowy o emisji CO2 poniżej 50 g/km."
+        ),
+        podstawy=(Podstawa("DU/1991/350", "art. 23 ust. 1 pkt 4 lit. b"),),
+    ),
+    Regula(
+        klucz=SAMOCHOD_LIMIT_KAT_C,
+        wartosc=Decimal("100000"),
+        obowiazuje_od=date(2026, 1, 1),
+        obowiazuje_do=None,
+        zrodlo=(
+            "art. 23 ust. 1 pkt 4 lit. c ustawy o PIT (brzmienie z Dz.U. 2026 poz. 1585 art. 1 pkt 10): "
+            "pozostałe samochody osobowe."
+        ),
+        podstawy=(Podstawa("DU/1991/350", "art. 23 ust. 1 pkt 4 lit. c"),),
+    ),
+    Regula(
+        klucz=SAMOCHOD_LIMIT_UBEZPIECZENIE,
+        wartosc=Decimal("150000"),
+        obowiazuje_od=date(2026, 1, 1),
+        obowiazuje_do=None,
+        zrodlo="art. 23 ust. 1 pkt 47 ustawy o PIT (t.j. Dz.U. 2026 poz. 592): składki na ubezpieczenie samochodu w proporcji do 150 000 zł.",
+        podstawy=(Podstawa("DU/1991/350", "art. 23 ust. 1 pkt 47"),),
+    ),
+    Regula(
+        klucz=SAMOCHOD_UDZIAL_WYLACZONY_46A,
+        wartosc=Decimal("0.25"),
+        obowiazuje_od=date(2026, 1, 1),
+        obowiazuje_do=None,
+        zrodlo="art. 23 ust. 1 pkt 46a ustawy o PIT (t.j. Dz.U. 2026 poz. 592): 25 % wydatków na używanie samochodu w użytku mieszanym nie jest kosztem.",
+        podstawy=(Podstawa("DU/1991/350", "art. 23 ust. 1 pkt 46a"),),
+    ),
+    Regula(
+        klucz=SAMOCHOD_UDZIAL_POZA_MAJATKIEM,
+        wartosc=Decimal("0.20"),
+        obowiazuje_od=date(2026, 1, 1),
+        obowiazuje_do=None,
+        zrodlo="art. 23 ust. 1 pkt 46 ustawy o PIT (t.j. Dz.U. 2026 poz. 592): samochód niebędący składnikiem majątku firmy, koszty w 20 %.",
+        podstawy=(Podstawa("DU/1991/350", "art. 23 ust. 1 pkt 46"),),
+    ),
 )
 
 #: Gdzie wziąć wartość klucza, gdy na pytany dzień jej brakuje. Jedno
@@ -1973,6 +2247,21 @@ GDZIE_SZUKAC: dict[str, str] = {
         "w których dłużnikiem nie jest podmiot publiczny będący podmiotem "
         "leczniczym — pkt 2 obwieszczenia"
     ),
+    AMORT_DEGRESYWNA_WSPOLCZYNNIK: (
+        "art. 22k ust. 1 ustawy o PIT (współczynnik degresywny, najwyżej 2,0)"
+    ),
+    AMORT_JEDNORAZOWY_LIMIT_EURO: (
+        "art. 22k ust. 7 ustawy o PIT (limit jednorazowych odpisów w euro)"
+    ),
+    AMORT_JEDNORAZOWY_PROG_ZL: (
+        "art. 22k ust. 9 ustawy o PIT (próg wyłączenia z limitu jednorazowych odpisów)"
+    ),
+    SAMOCHOD_LIMIT_KAT_A: "art. 23 ust. 1 pkt 4 lit. a ustawy o PIT (samochód elektryczny lub wodorowy)",
+    SAMOCHOD_LIMIT_KAT_B: "art. 23 ust. 1 pkt 4 lit. b ustawy o PIT (samochód o emisji CO2 poniżej 50 g/km)",
+    SAMOCHOD_LIMIT_KAT_C: "art. 23 ust. 1 pkt 4 lit. c ustawy o PIT (pozostałe samochody osobowe)",
+    SAMOCHOD_LIMIT_UBEZPIECZENIE: "art. 23 ust. 1 pkt 47 ustawy o PIT (limit składek na ubezpieczenie samochodu)",
+    SAMOCHOD_UDZIAL_WYLACZONY_46A: "art. 23 ust. 1 pkt 46a ustawy o PIT (udział wyłączony z kosztu w użytku mieszanym)",
+    SAMOCHOD_UDZIAL_POZA_MAJATKIEM: "art. 23 ust. 1 pkt 46 ustawy o PIT (samochód spoza majątku firmy, koszty w 20 %)",
 }
 
 

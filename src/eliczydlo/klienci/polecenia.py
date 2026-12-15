@@ -2145,8 +2145,12 @@ def przyjmij_srodek_trwaly(
     data_przyjecia: date,
     # Kwoty gotowe z ekranu (`core.kwoty`), tu tylko przekazywane.
     wartosc_poczatkowa: Decimal,
-    stawka_amortyzacji_roczna: Decimal,
+    stawka_amortyzacji_roczna: Decimal | None = None,
     faktura_zakupu_id: int | None = None,
+    metoda: str = "liniowa",
+    kategoria_samochodu: str | None = None,
+    uzywany: bool = False,
+    uprawnienie_jednorazowe: bool = False,
 ) -> int:
     return uslugi_kpir.przyjmij_srodek_trwaly_i_eksportuj(
         cfg,
@@ -2158,6 +2162,10 @@ def przyjmij_srodek_trwaly(
         wartosc_poczatkowa=wartosc_poczatkowa,
         stawka_amortyzacji_roczna=stawka_amortyzacji_roczna,
         faktura_zakupu_id=faktura_zakupu_id,
+        metoda=metoda,
+        kategoria_samochodu=kategoria_samochodu,
+        uzywany=uzywany,
+        uprawnienie_jednorazowe=uprawnienie_jednorazowe,
     ).srodek_trwaly_id
 
 

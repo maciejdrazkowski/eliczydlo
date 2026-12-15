@@ -35,9 +35,37 @@ samego NIP. N to `[kpir] prog_reguly_zakupu` w `config.toml`, bez wartości
 domyślnej: brak klucza wyłącza propozycje. Odrzucenie propozycji dotyczy decyzji,
 nie sprzedawcy.
 
-## Samochód osobowy w użytku mieszanym
+## Samochód osobowy (KŚT 741)
 
-Limit 75% kosztów używania samochodu osobowego w użytku mieszanym (art. 23 ust. 1
-pkt 46a ustawy o PIT: 25% wydatków wyłączone, gdy samochód służy też do celów
-niezwiązanych z działalnością) jest po stronie użytkownika: program go nie modeluje,
-a do kosztu w 100% wchodzi także połowa VAT z art. 86a.
+Samochód osobowy o wartości początkowej powyżej 100 000 zł wymaga kategorii z art. 23 ust. 1
+pkt 4 lit. a–c (`kategoria_samochodu`). Bez kategorii odpis miesięczny jest odmawiany
+(`kpir.samochod_bez_kategorii`); odpis w ewidencji zostaje pełny, a do KPiR idzie koszt po
+limicie: kwota razy limit / wartość samochodu (`srodki_trwale.koszt_samochodu`). Limity
+(225 000, 150 000 i 100 000 zł) i udziały są w rejestrze reguł z podstawą w art. 23.
+
+Funkcje publiczne z kluczami rejestru, używane przez inne tory (CIT podaje własne klucze):
+
+- `udzial_limitu_samochodu` i `koszt_samochodu`: limit z pkt 4, 47 i 47a,
+- `koszt_uzywania_samochodu_mieszany`: pkt 46a, 25 % wyłączone, koszt 75 %,
+- `koszt_samochodu_poza_majatkiem`: pkt 46, 20 %.
+
+Wpis wydatku w KPiR nie ma pola użytku mieszanego, więc pkt 46a i 46 program stosuje na
+wywołanie funkcji, nie przy każdym zakupie. Do kosztu w 100% wchodzi też połowa VAT z
+art. 86a, jeśli odliczenie jest częściowe.
+
+## Wykaz stawek i metody amortyzacji
+
+Stawkę z Wykazu stawek (załącznik nr 1 do ustawy o PIT, w rejestrze jako `WYKAZ_STAWEK_AMORTYZACYJNYCH`)
+bierze przyjęcie, gdy nie podano stawki. Symbol KŚT szuka się najdłuższym pasującym
+prefiksem; symbol 491 (KŚT 2010) przekodowuje się na 487. Symbol z dwiema stawkami w różnych
+pozycjach (np. 745) i symbol bez stawki to odmowa: stawkę podaje użytkownik.
+
+Metody: `liniowa` (art. 22i), `degresywna` (art. 22k ust. 1: w pierwszym roku stawka razy 2,0,
+potem od wartości pozostałej; od roku, w którym to wychodzi mniej niż liniowo od wartości
+początkowej, odpisy są liniowe), `jednorazowa` (art. 22k ust. 7: cała wartość w miesiącu
+wprowadzenia, tylko po potwierdzeniu uprawnienia przez podatnika). Degresywna i jednorazowa
+dotyczą grup 3–6 i 8 oraz środków transportu bez samochodów osobowych.
+
+`uzywany` (art. 22j): stawka razy najkrótszy okres w miesiącach (24, 36 albo 60 dla grup 3–6 i 8,
+30 dla grupy 7) nie może przekroczyć 12. Budynki, budowle i używane WNiP program odrzuca.
+Nowe WNiP nie mają sprawdzenia okresu z art. 22m: rodzaju WNiP program nie zna.

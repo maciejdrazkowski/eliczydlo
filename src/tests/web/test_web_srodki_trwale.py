@@ -318,3 +318,30 @@ def test_strona_podaje_zakup_do_wyboru_i_znika_po_przyjeciu_z_ta_faktura(klient,
         faktura_zakupu_id=faktura,
     )
     assert f'<option value="{faktura}"' not in klient.get("/srodki-trwale").text
+
+
+@pokrywa_mutacje("przyjmij_srodek_trwaly")
+def test_przyjecie_degresywne_bez_stawki_bierze_wykaz(klient, konto, zegar, ustawienia, baza_ksiegowa):
+    # Pusta stawka: Wykaz dla KŚT 491 (po przekodowaniu 487) daje 30 %.
+    csrf = zaloguj(klient, zegar)
+    dane = _dane(
+        csrf, nazwa="Serwer", kst="491", data_przyjecia=f"{ROK}-03-01", wartosc_poczatkowa="3 000,00",
+        stawka="", metoda="degresywna",
+    )
+    odp = klient.post("/srodki-trwale/przyjmij", data=dane)
+    assert odp.status_code == 200, odp.text
+    wiersz = baza_ksiegowa.execute(
+        "SELECT metoda_amortyzacji, stawka_amortyzacji_roczna FROM srodek_trwaly"
+    ).fetchone()
+    assert wiersz[0] == "degresywna"
+    assert Decimal(wiersz[1]) == Decimal("0.30")
+
+
+def test_przyjecie_jednorazowe_bez_potwierdzenia_nie_zapisuje_srodka(klient, konto, zegar, ustawienia, baza_ksiegowa):
+    csrf = zaloguj(klient, zegar)
+    dane = _dane(
+        csrf, nazwa="Drukarka", kst="491", data_przyjecia=f"{ROK}-03-01", wartosc_poczatkowa="3 000,00",
+        stawka="", metoda="jednorazowa",
+    )
+    klient.post("/srodki-trwale/przyjmij", data=dane)
+    assert liczba(baza_ksiegowa, "SELECT count(*) FROM srodek_trwaly") == 0

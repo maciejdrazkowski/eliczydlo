@@ -355,7 +355,7 @@ def test_kanarek_odsetek_wezwania_wymaga_wpisu_przed_startem_okna():
 _ELI = re.compile(r"^(DU|MP)/\d{4}/\d+$")
 #: Jedno miejsce w akcie: `art. 27 ust. 1`, `§ 6 ust. 2`, `pkt 2`, `poz. 3`.
 #: Tokeny oddzielone pojedynczą spacją (format opisany w `Podstawa`).
-_TOKEN = r"(?:art\. \d+[a-z]*|§ \d+[a-z]*|ust\. \d+[a-z]*|pkt \d+[a-z]*|lit\. [a-z]|poz\. \d+)"
+_TOKEN = r"(?:art\. \d+[a-z]*|§ \d+[a-z]*|ust\. \d+[a-z]*|pkt \d+[a-z]*|lit\. [a-z]|poz\. \d+|zał\. \d+)"
 _JEDNOSTKA = re.compile(rf"^{_TOKEN}(?: {_TOKEN})*$")
 
 

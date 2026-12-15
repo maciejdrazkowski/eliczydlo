@@ -956,12 +956,16 @@ def przyjmij_srodek_trwaly_i_eksportuj(
     kst: str,
     data_przyjecia: date,
     wartosc_poczatkowa: Decimal,
-    stawka_amortyzacji_roczna: Decimal,
+    stawka_amortyzacji_roczna: Decimal | None = None,
     rodzaj_skladnika: str | None = None,
     data_nabycia: date | None = None,
     sposob_nabycia: str | None = None,
     dokument_przyjecia: str | None = None,
     faktura_zakupu_id: int | None = None,
+    metoda: str = "liniowa",
+    kategoria_samochodu: str | None = None,
+    uzywany: bool = False,
+    uprawnienie_jednorazowe: bool = False,
 ) -> WynikPrzyjeciaSrodkaTrwalego:
     """Przyjęcie środka trwałego do ewidencji + eksport audytowy.
 
@@ -1012,6 +1016,10 @@ def przyjmij_srodek_trwaly_i_eksportuj(
             sposob_nabycia=sposob_nabycia,
             dokument_przyjecia=dokument_przyjecia,
             faktura_zakupu_id=faktura_zakupu_id,
+            metoda=metoda,
+            kategoria_samochodu=kategoria_samochodu,
+            uzywany=uzywany,
+            uprawnienie_jednorazowe=uprawnienie_jednorazowe,
         )
         eksport = eksportuj_po_zmianie(cfg, conn, data_przyjecia.year)
         return WynikPrzyjeciaSrodkaTrwalego(srodek_trwaly_id=srodek_id, eksport=eksport)
