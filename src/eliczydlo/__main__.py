@@ -3695,9 +3695,14 @@ def _polecenie_kontrahenci_do_zaplaty(args: argparse.Namespace) -> int:
     from eliczydlo.core.kwoty import formatuj_kwote
     from eliczydlo.uslugi import kontrahenci as uslugi_kontrahenci
 
+    data_platnosci = date.fromisoformat(args.data) if args.data else date.today()
     cfg, conn = _otworz_baze(args)
     try:
         pozycje = uslugi_kontrahenci.faktury_wymagajace_sprawdzenia(conn)
+        komunikaty = {
+            p.faktura_zakupu_id: _komunikat_mpp_albo_powod(conn, p.faktura_zakupu_id, data_platnosci)
+            for p in pozycje
+        }
     finally:
         conn.close()
 
@@ -3743,7 +3748,22 @@ def _polecenie_kontrahenci_do_zaplaty(args: argparse.Namespace) -> int:
                 "    numer KSeF: brak — faktura spoza KSeF, tytuł przelewu "
                 "bez numeru KSeF"
             )
+        komunikat = komunikaty[pozycja.faktura_zakupu_id]
+        if komunikat is not None:
+            print("    " + komunikat)
     return 0
+
+
+def _komunikat_mpp_albo_powod(conn: sqlite3.Connection, faktura_zakupu_id: int, data_platnosci: date) -> str | None:
+    """Komunikat MPP dla faktury z P_18A = 1; dla P_18A = 2 None. Gdy P_18A
+    nie da się ustalić, zwraca wyjaśnienie zamiast komunikatu: lista ma pokazać,
+    dlaczego komunikatu nie ma, a nie go zgadywać."""
+    from eliczydlo.bank import przelew_mpp as bank_przelew_mpp
+
+    try:
+        return bank_przelew_mpp.komunikat_mpp_dla_faktury(conn, faktura_zakupu_id, data_platnosci)
+    except BankError as blad:
+        return f"komunikat MPP nie powstaje: {blad}"
 
 
 def _polecenie_kurs_nbp(
@@ -13333,9 +13353,15 @@ def _uruchom(argv: list[str] | None = None) -> int:
 
     kontrahenci_sub.add_parser("lista", help="kontrahenci w kartotece, po NIP-ie")
 
-    kontrahenci_sub.add_parser(
+    kontrahenci_do_zaplaty_parser = kontrahenci_sub.add_parser(
         "do-zaplaty",
         help="faktury zakupu powyżej 15 000 zł bez potwierdzonego rachunku w wykazie MF",
+    )
+    kontrahenci_do_zaplaty_parser.add_argument(
+        "--data",
+        default=None,
+        metavar="RRRR-MM-DD",
+        help="dzień planowanej zapłaty (domyślnie dziś); od 1.01.2027 r. komunikat MPP podaje numer KSeF",
     )
 
     # --- kursy NBP (api.nbp.pl, wyłącznie na polecenie) ---
