@@ -6720,6 +6720,37 @@ def _polecenie_rejestr_vat_eksportuj_zakup(args: argparse.Namespace) -> int:
     return 0
 
 
+def _polecenie_rejestr_vat_dokument_wewnetrzny(args: argparse.Namespace) -> int:
+    from eliczydlo.bledy import NieprawidloweDaneError, PodatkiError
+    from eliczydlo.uslugi import rejestr_vat as uslugi_rejestr_vat
+
+    cfg, conn = _otworz_baze(args)
+    try:
+        wynik = uslugi_rejestr_vat.zapisz_dokument_wewnetrzny(
+            conn,
+            kontekst=_kontekst(cfg, "rejestr-vat dokument-wewnetrzny"),
+            rodzaj=args.rodzaj,
+            data_zdarzenia=args.data,
+            nazwa_odbiorcy=args.odbiorca,
+            wartosc=args.wartosc,
+            stawka=args.stawka,
+            ilosc=args.ilosc,
+            odliczenie=args.odliczenie,
+            ewidencja=args.ewidencja,
+        )
+    except (NieprawidloweDaneError, PodatkiError) as e:
+        print(f"BŁĄD: {e}")
+        conn.close()
+        return 1
+
+    print(wynik.opis)
+    if wynik.kwoty:
+        pola = ", ".join(f"{k.upper()} {v}" for k, v in wynik.kwoty.items())
+        print(f"  {pola} (rejestr_vat_wewnetrzny id={wynik.rejestr_id})")
+    conn.close()
+    return 0
+
+
 def _polecenie_bank_rozrachunki(args: argparse.Namespace) -> int:
     from eliczydlo.bank import rozrachunki
 
@@ -13791,6 +13822,48 @@ def _uruchom(argv: list[str] | None = None) -> int:
     rejestr_vat_sub.add_parser(
         "eksportuj-zakup", help="zregeneruj dane/eksport/rejestr-vat-zakup-{rok}.csv"
     )
+    wewnetrzny_parser = rejestr_vat_sub.add_parser(
+        "dokument-wewnetrzny",
+        help="dowód WEW dla nieodpłatnego przekazania, użycia albo świadczenia (VAT należny bez faktury)",
+    )
+    wewnetrzny_parser.add_argument(
+        "--rodzaj",
+        required=True,
+        choices=["przekazanie", "prezent", "uzycie", "usluga"],
+        help="przekazanie: towar na cele osobiste (art. 7 ust. 2); prezent: towar na cele działalności "
+        "(art. 7 ust. 3-4); uzycie: towar z firmy na cele inne niż działalność (art. 8 ust. 2 pkt 1); "
+        "usluga: nieodpłatna usługa (art. 8 ust. 2 pkt 2)",
+    )
+    wewnetrzny_parser.add_argument(
+        "--data", required=True, metavar="YYYY-MM-DD", help="dzień przekazania, użycia albo świadczenia"
+    )
+    wewnetrzny_parser.add_argument(
+        "--odbiorca", required=True, help="kto dostał nieodpłatnie (imię i nazwisko albo nazwa)"
+    )
+    wewnetrzny_parser.add_argument(
+        "--wartosc",
+        required=True,
+        metavar="KWOTA",
+        help="cena nabycia towaru albo koszt świadczenia, bez VAT, za całą pozycję w złotych",
+    )
+    wewnetrzny_parser.add_argument(
+        "--stawka", required=True, choices=["23", "8", "5"], help="stawka VAT towaru albo usługi"
+    )
+    wewnetrzny_parser.add_argument(
+        "--ilosc", default=None, metavar="N", help="tylko prezent: liczba sztuk w pozycji"
+    )
+    wewnetrzny_parser.add_argument(
+        "--odliczenie",
+        choices=["tak", "nie", "czesciowe"],
+        default=None,
+        help="czy przysługiwało pełne prawo do odliczenia VAT z nabycia (czesciowe odmawia); wymagane poza usługą",
+    )
+    wewnetrzny_parser.add_argument(
+        "--ewidencja",
+        choices=["tak", "nie"],
+        default=None,
+        help="tylko prezent: tak, gdy prowadzisz ewidencję pozwalającą ustalić, komu go dano",
+    )
 
     # --- kontrahenci ---
     kontrahenci_parser = subparsers.add_parser("kontrahenci", help="weryfikacja kontrahentów")
@@ -15655,6 +15728,8 @@ def _uruchom(argv: list[str] | None = None) -> int:
             return _polecenie_rejestr_vat_eksportuj_sprzedaz(args)
         if args.rejestr_vat_polecenie == "eksportuj-zakup":
             return _polecenie_rejestr_vat_eksportuj_zakup(args)
+        if args.rejestr_vat_polecenie == "dokument-wewnetrzny":
+            return _polecenie_rejestr_vat_dokument_wewnetrzny(args)
 
     # --- parytet z oknem ---
     # Bramy rodzaju księgi grup `kpir` i `podatki` biegną wyżej, w ich

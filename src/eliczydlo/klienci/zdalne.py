@@ -215,6 +215,7 @@ _ZAPISY_PROSTE: tuple[str, ...] = (
     "dodaj_regule_zakupu",
     "dodaj_strate",
     "dodaj_zakup_zagraniczny",
+    "zapisz_dokument_wewnetrzny",
     "dodaj_pozycje_listy_plac",
     "dokoncz_ksiegowanie",
     "domknij_miesiac",

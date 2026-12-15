@@ -192,6 +192,7 @@ from eliczydlo.uslugi import podsumowanie as uslugi_podsumowanie
 from eliczydlo.uslugi import przelew_qr as uslugi_przelew_qr
 from eliczydlo.uslugi import rejestr_podmiotow as uslugi_rejestr_podmiotow
 from eliczydlo.uslugi import rozliczenie as uslugi_rozliczenie
+from eliczydlo.uslugi import rejestr_vat as uslugi_rejestr_vat
 from eliczydlo.uslugi import zakupy_zagraniczne as uslugi_zakupy_zagraniczne
 from eliczydlo.uslugi import wezwania as uslugi_wezwania
 from eliczydlo.uslugi import zdarzenia_podmiotu as uslugi_zdarzenia
@@ -1950,6 +1951,38 @@ def dodaj_zakup_zagraniczny(
         opis=opis,
         kolumna_kosztu=kolumna_kosztu,
         srodek_trwaly=srodek_trwaly,
+    )
+
+
+def zapisz_dokument_wewnetrzny(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    rodzaj: str,
+    data_zdarzenia: str,
+    nazwa_odbiorcy: str,
+    wartosc: str,
+    stawka: str,
+    ilosc: str | None = None,
+    odliczenie: str | None = None,
+    ewidencja: str | None = None,
+) -> uslugi_rejestr_vat.WynikDokumentuWewnetrznego:
+    """Dokument wewnętrzny VAT (art. 7 ust. 2, art. 8 ust. 2): ta sama funkcja co
+    `rejestr-vat dokument-wewnetrzny` i strona. `cfg` stoi pierwszy, bo wątek roboczy
+    okna woła każde zlecenie jako `(cfg, conn, ...)`; sama usługa go nie potrzebuje.
+    Pola przychodzą jako napisy z formularza (pusty wybór to brak odpowiedzi)."""
+    return uslugi_rejestr_vat.zapisz_dokument_wewnetrzny(
+        conn,
+        kontekst=kontekst,
+        rodzaj=rodzaj,
+        data_zdarzenia=data_zdarzenia,
+        nazwa_odbiorcy=nazwa_odbiorcy,
+        wartosc=wartosc,
+        stawka=stawka,
+        ilosc=ilosc,
+        odliczenie=odliczenie,
+        ewidencja=ewidencja,
     )
 
 

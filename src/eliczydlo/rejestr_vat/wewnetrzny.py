@@ -1,0 +1,268 @@
+"""Dokument wewnętrzny w rejestrze VAT sprzedaży: nieodpłatne przekazanie towaru,
+użycie towaru albo nieodpłatne świadczenie usługi, które ustawa o VAT traktuje
+jak odpłatną dostawę albo usługę.
+
+Dokument nie ma faktury, więc nie ma wiersza `rejestr_vat_sprzedaz`. Zapisuje
+się go w `rejestr_vat_wewnetrzny` (migracja 0169), a `jpk` czyta go jako dowód
+WEW bez numeru KSeF.
+
+Rodzaje i podstawa opodatkowania:
+
+- `przekazanie`: art. 7 ust. 2 pkt 1, towar z przedsiębiorstwa przekazany
+  nieodpłatnie na cele osobiste wspólnika, pracownika i innych osób z ustawy.
+  Podstawa to cena nabycia albo koszt wytworzenia (art. 29a ust. 2).
+- `prezent`: art. 7 ust. 3 i 4, prezent o małej wartości przekazany na cele
+  działalności. Nie podlega art. 7 ust. 2, gdy mieści się w jednym z progów.
+  Podstawa jak przy `przekazanie`, gdy VAT powstaje.
+- `uzycie`: art. 8 ust. 2 pkt 1, użycie towaru z przedsiębiorstwa na cele inne
+  niż działalność. Podstawa to koszt świadczenia (art. 29a ust. 5).
+- `usluga`: art. 8 ust. 2 pkt 2, nieodpłatne świadczenie usług na cele osobiste
+  albo inne niż działalność. Podstawa to koszt świadczenia (art. 29a ust. 5).
+  Nie wymaga prawa do odliczenia.
+
+Art. 7 ust. 2 i art. 8 ust. 2 pkt 1 wymagają, żeby podatnikowi przysługiwało
+prawo do odliczenia VAT z nabycia. Bez tego prawa nie ma VAT należnego.
+Częściowe prawo odmawia: podstawa w tej części wymaga wyliczenia, którego ta
+wersja programu nie robi. Brak pewności co do prawa to odmowa, nie wartość
+domyślna.
+
+Progi prezentów (art. 7 ust. 4) czytane są z `podatki.rejestr_regul`. Brak
+wartości w rejestrze to odmowa `PodatkiError`, nie domyślny próg.
+"""
+
+from __future__ import annotations
+
+import sqlite3
+from dataclasses import dataclass, field
+from datetime import date
+from decimal import ROUND_HALF_UP, Decimal
+
+from eliczydlo.bledy import NieprawidloweDaneError
+from eliczydlo.core.db import wymagany_lastrowid
+from eliczydlo.core.transakcja import transakcja
+from eliczydlo.podatki import rejestr_regul
+from eliczydlo.podatki.momenty import okres_miesieczny
+
+RODZAJE: tuple[str, ...] = ("przekazanie", "prezent", "uzycie", "usluga")
+STAWKI: tuple[str, ...] = ("23", "8", "5")
+PRAWA_DO_ODLICZENIA: tuple[str, ...] = ("pelne", "brak")
+
+_GROSZ = Decimal("0.01")
+
+#: Para kolumn (podstawa, podatek) rejestru sprzedaży dla stawki, wg
+#: `SprzedazWiersz` w `JPK_V7M(3)_schemat.xsd`.
+_KOLUMNY_STAWKI: dict[str, tuple[str, str]] = {
+    "23": ("k_19", "k_20"),
+    "8": ("k_17", "k_18"),
+    "5": ("k_15", "k_16"),
+}
+
+_POWOD_BRAK_ODLICZENIA = (
+    "Nie przysługiwało prawo do odliczenia VAT z nabycia, więc przekazanie nie rodzi "
+    "VAT należnego (art. 7 ust. 2 i art. 8 ust. 2 pkt 1 ustawy o VAT)."
+)
+
+
+@dataclass(frozen=True)
+class DokumentWewnetrzny:
+    """Zwalidowany dokument gotowy do zapisu. `kwoty` to pusta mapa, gdy VAT
+    nie powstaje; wtedy `powod_braku_vat` mówi dlaczego."""
+
+    rodzaj: str
+    data_zdarzenia: date
+    nazwa_odbiorcy: str
+    wartosc: Decimal
+    ilosc: int | None
+    stawka: str
+    prawo_do_odliczenia: str | None
+    ewidencja: bool | None
+    #: Podatek należny z pary K_xx (0, gdy VAT nie powstaje).
+    podatek: Decimal = Decimal("0")
+    kwoty: dict[str, Decimal] = field(default_factory=dict)
+    powod_braku_vat: str | None = None
+
+    @property
+    def okres(self) -> str:
+        return okres_miesieczny(self.data_zdarzenia)
+
+
+def _zaokr(kwota: Decimal) -> Decimal:
+    return kwota.quantize(_GROSZ, rounding=ROUND_HALF_UP)
+
+
+def _odmowa(tekst: str) -> NieprawidloweDaneError:
+    return NieprawidloweDaneError(tekst, kod="rejestr_vat.dokument_wewnetrzny")
+
+
+def _suma_ewidencji_roku(
+    conn: sqlite3.Connection, odbiorca: str, rok: int
+) -> Decimal:
+    """Suma wartości prezentów wpisanych w ewidencji tej osoby w roku. Sumuje się
+    w Pythonie, bo kwoty są w TEXT, a SQLite sumuje je jako zmiennoprzecinkowe."""
+    wiersze = conn.execute(
+        "SELECT wartosc FROM rejestr_vat_wewnetrzny "
+        "WHERE rodzaj = 'prezent' AND ewidencja = 1 AND nazwa_odbiorcy = ? AND okres LIKE ?",
+        (odbiorca, f"{rok:04d}-%"),
+    ).fetchall()
+    return sum((Decimal(w[0]) for w in wiersze), Decimal("0"))
+
+
+def _powod_prezentu(
+    conn: sqlite3.Connection,
+    odbiorca: str,
+    dzien: date,
+    wartosc: Decimal,
+    ilosc: int,
+    ewidencja: bool,
+) -> str | None:
+    """Powód wyłączenia prezentu z art. 7 ust. 2 albo `None`, gdy prezent podlega VAT."""
+    if ewidencja:
+        limit = rejestr_regul.wartosc(rejestr_regul.VAT_PREZENT_LIMIT_ROCZNY_EWIDENCJA, dzien)
+        razem = _suma_ewidencji_roku(conn, odbiorca, dzien.year) + wartosc
+        if razem <= limit:
+            return (
+                f"Prezent w ewidencji, łącznie {razem} zł w roku, nie więcej niż {limit} zł "
+                "bez podatku (art. 7 ust. 4 pkt 1 ustawy o VAT): nie podlega art. 7 ust. 2."
+            )
+        return None
+    limit = rejestr_regul.wartosc(rejestr_regul.VAT_PREZENT_LIMIT_JEDNOSTKOWY, dzien)
+    if wartosc <= limit * ilosc:
+        return (
+            f"Prezent poza ewidencją, cena jednostkowa nie przekracza {limit} zł bez podatku "
+            "(art. 7 ust. 4 pkt 2 ustawy o VAT): nie podlega art. 7 ust. 2."
+        )
+    return None
+
+
+def przygotuj(
+    conn: sqlite3.Connection,
+    *,
+    rodzaj: str,
+    data_zdarzenia: date,
+    nazwa_odbiorcy: str,
+    wartosc: Decimal,
+    stawka: str,
+    ilosc: int | None = None,
+    prawo_do_odliczenia: str | None = None,
+    ewidencja: bool | None = None,
+) -> DokumentWewnetrzny:
+    """Waliduje dokument i liczy kwoty K_xx. Nic nie zgaduje: brak prawa do
+    odliczenia, ewidencji albo ilości przy prezencie to odmowa, a nie wartość
+    domyślna. Dla `usluga` prawo do odliczenia i ewidencja są niedozwolone, bo
+    nie mają wpływu na wynik."""
+    if rodzaj not in RODZAJE:
+        raise _odmowa(f"Nieznany rodzaj {rodzaj!r}. Dopuszczone: {', '.join(RODZAJE)}.")
+    odbiorca = (nazwa_odbiorcy or "").strip()
+    if not odbiorca:
+        raise _odmowa("Podaj, komu przekazano albo kto skorzystał nieodpłatnie.")
+    if wartosc <= 0:
+        raise _odmowa("Wartość (cena nabycia albo koszt świadczenia) musi być większa od zera.")
+    if stawka not in STAWKI:
+        raise _odmowa(f"Stawka VAT {stawka!r} nie jest obsługiwana. Dopuszczone: 23, 8, 5.")
+
+    if rodzaj == "prezent":
+        if ilosc is None or ilosc < 1:
+            raise _odmowa("Prezent wymaga liczby sztuk (co najmniej 1), żeby sprawdzić próg jednostkowy.")
+        if ewidencja is None:
+            raise _odmowa(
+                "Podaj, czy prowadzisz ewidencję pozwalającą ustalić, komu dano prezent "
+                "(art. 7 ust. 4 pkt 1 ustawy o VAT)."
+            )
+    else:
+        if ilosc is not None:
+            raise _odmowa("Liczba sztuk dotyczy tylko prezentu.")
+        if ewidencja is not None:
+            raise _odmowa("Ewidencja prezentów dotyczy tylko prezentu.")
+
+    if rodzaj == "usluga":
+        if prawo_do_odliczenia is not None:
+            raise _odmowa("Prawo do odliczenia nie dotyczy nieodpłatnej usługi (art. 8 ust. 2 pkt 2).")
+    elif prawo_do_odliczenia is None:
+        raise _odmowa(
+            "Podaj, czy przysługiwało prawo do odliczenia VAT z nabycia. Od tego zależy, "
+            "czy przekazanie rodzi VAT należny (art. 7 ust. 2 i art. 8 ust. 2 pkt 1 ustawy o VAT)."
+        )
+    elif prawo_do_odliczenia == "czesciowe":
+        raise _odmowa(
+            "Częściowe prawo do odliczenia: podstawy w tej części nie wylicza ta wersja "
+            "programu. Wpis z pełnym prawem albo bez prawa jest jedyną obsługiwaną "
+            "drogą."
+        )
+    elif prawo_do_odliczenia not in PRAWA_DO_ODLICZENIA:
+        raise _odmowa(f"Prawo do odliczenia {prawo_do_odliczenia!r} nie jest obsługiwane.")
+
+    powod: str | None = None
+    if rodzaj != "usluga" and prawo_do_odliczenia == "brak":
+        powod = _POWOD_BRAK_ODLICZENIA
+    elif rodzaj == "prezent" and ilosc is not None and ewidencja is not None:
+        powod = _powod_prezentu(conn, odbiorca, data_zdarzenia, wartosc, ilosc, ewidencja)
+
+    if powod is not None:
+        return DokumentWewnetrzny(
+            rodzaj=rodzaj,
+            data_zdarzenia=data_zdarzenia,
+            nazwa_odbiorcy=odbiorca,
+            wartosc=wartosc,
+            ilosc=ilosc,
+            stawka=stawka,
+            prawo_do_odliczenia=prawo_do_odliczenia,
+            ewidencja=ewidencja,
+            powod_braku_vat=powod,
+        )
+
+    kolumna_podstawy, kolumna_podatku = _KOLUMNY_STAWKI[stawka]
+    podatek = _zaokr(wartosc * Decimal(stawka) / Decimal("100"))
+    return DokumentWewnetrzny(
+        rodzaj=rodzaj,
+        data_zdarzenia=data_zdarzenia,
+        nazwa_odbiorcy=odbiorca,
+        wartosc=wartosc,
+        ilosc=ilosc,
+        stawka=stawka,
+        prawo_do_odliczenia=prawo_do_odliczenia,
+        ewidencja=ewidencja,
+        podatek=podatek,
+        kwoty={kolumna_podstawy: wartosc, kolumna_podatku: podatek},
+    )
+
+
+def zapisz(conn: sqlite3.Connection, dokument: DokumentWewnetrzny) -> tuple[int, str]:
+    """Zapisuje dokument i nadaje mu numer `WEW/RRRR/NNNN` w roku zdarzenia.
+    Zwraca (id wiersza, numer dokumentu)."""
+    rok = dokument.data_zdarzenia.year
+    with transakcja(conn):
+        nastepny = conn.execute(
+            "SELECT COUNT(*) FROM rejestr_vat_wewnetrzny WHERE dowod_sprzedazy LIKE ?",
+            (f"WEW/{rok:04d}/%",),
+        ).fetchone()[0] + 1
+        dowod = f"WEW/{rok:04d}/{nastepny:04d}"
+        kolumny_k = {k: str(v) for k, v in dokument.kwoty.items()}
+        cur = conn.execute(
+            """
+            INSERT INTO rejestr_vat_wewnetrzny (
+                okres, dowod_sprzedazy, data_zdarzenia, rodzaj, nazwa_odbiorcy, wartosc,
+                ilosc, stawka, prawo_do_odliczenia, ewidencja,
+                k_15, k_16, k_17, k_18, k_19, k_20, powod_braku_vat
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            (
+                dokument.okres,
+                dowod,
+                dokument.data_zdarzenia.isoformat(),
+                dokument.rodzaj,
+                dokument.nazwa_odbiorcy,
+                str(dokument.wartosc),
+                dokument.ilosc,
+                dokument.stawka,
+                dokument.prawo_do_odliczenia,
+                None if dokument.ewidencja is None else int(dokument.ewidencja),
+                kolumny_k.get("k_15"),
+                kolumny_k.get("k_16"),
+                kolumny_k.get("k_17"),
+                kolumny_k.get("k_18"),
+                kolumny_k.get("k_19"),
+                kolumny_k.get("k_20"),
+                dokument.powod_braku_vat,
+            ),
+        )
+        return wymagany_lastrowid(cur), dowod

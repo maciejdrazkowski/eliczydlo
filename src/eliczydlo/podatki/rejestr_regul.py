@@ -340,7 +340,49 @@ ZUS_MZP_LIMIT_ROCZNEJ_BAZY = "zus_mzp_limit_rocznej_bazy"
 #: `podatki/korekta.py`. Zakres INFORMACYJNY: kwota decyduje o przyjęciu
 #: korekty, nie wchodzi do żadnego obliczenia, więc nie zmienia stempla miesiąca.
 KOREKTA_PROG_UZASADNIENIA = "korekta_prog_uzasadnienia"
+#: Limity prezentów o małej wartości, art. 7 ust. 4 ustawy o VAT (dokument wewnętrzny w `rejestr_vat`).
+VAT_PREZENT_LIMIT_ROCZNY_EWIDENCJA = "vat_prezent_limit_roczny_ewidencja"
+VAT_PREZENT_LIMIT_JEDNOSTKOWY = "vat_prezent_limit_jednostkowy"
 REGULY: tuple[Regula, ...] = (
+    # Art. 7 ust. 4 pkt 1 ustawy o VAT (t.j. Dz.U. 2026 poz. 1263, stan prawny na 15.12.2026): prezent o małej
+    # wartości przekazany na cele działalności wyłączony z art. 7 ust. 2, gdy łączna wartość prezentów tej
+    # osoby w roku podatkowym, przy prowadzonej ewidencji, nie przekracza 100 zł bez podatku. Kwota bez
+    # waloryzacji, więc reguła jest bezterminowa. Zakres ROCZNY: czyta ją rejestr VAT dokumentu wewnętrznego,
+    # a nie miesięczny wynik KPiR, który stempluje `wersja_regul`. Zakres miesięczny zmieniłby skrót każdego
+    # zamkniętego miesiąca bez jednej zmienionej kwoty KPiR.
+    Regula(
+        klucz=VAT_PREZENT_LIMIT_ROCZNY_EWIDENCJA,
+        wartosc=Decimal("100.00"),
+        obowiazuje_od=date(2004, 5, 1),
+        obowiazuje_do=None,
+        zakres=ZAKRES_ROCZNY,
+        zrodlo=(
+            "art. 7 ust. 4 pkt 1 ustawy o VAT (t.j. Dz.U. 2026 poz. 1263): łączna wartość w roku "
+            "podatkowym nieprzekraczająca 100 zł bez podatku, przy ewidencji pozwalającej ustalić "
+            "tożsamość osób. Stan prawny na 15.12.2026."
+        ),
+        podstawy=(
+            Podstawa("DU/2004/535", "art. 7 ust. 4 pkt 1"),
+        ),
+    ),
+    # Art. 7 ust. 4 pkt 2 ustawy o VAT: prezent, którego nie ujęto w ewidencji z pkt 1, wyłączony z art. 7 ust. 2,
+    # gdy jednostkowa cena nabycia (bez podatku) nie przekracza 20 zł. Kwota bez waloryzacji, reguła bezterminowa.
+    # Zakres ROCZNY z tego samego powodu co próg roczny wyżej.
+    Regula(
+        klucz=VAT_PREZENT_LIMIT_JEDNOSTKOWY,
+        wartosc=Decimal("20.00"),
+        obowiazuje_od=date(2004, 5, 1),
+        obowiazuje_do=None,
+        zakres=ZAKRES_ROCZNY,
+        zrodlo=(
+            "art. 7 ust. 4 pkt 2 ustawy o VAT (t.j. Dz.U. 2026 poz. 1263): jednostkowa cena nabycia "
+            "towaru (bez podatku) nieprzekraczająca 20 zł, których przekazania nie ujęto w ewidencji. "
+            "Stan prawny na 15.12.2026."
+        ),
+        podstawy=(
+            Podstawa("DU/2004/535", "art. 7 ust. 4 pkt 2"),
+        ),
+    ),
     # Art. 17c ust. 5 ustawy o świadczeniach rodzinnych (t.j. Dz.U. 2026 poz. 1240, stan prawny na 5.08.2026):
     # 1000,00 zł miesięcznie, bez wskaźnika waloryzacji, więc reguła jest bezterminowa: nie wymaga wpisu na
     # każdy rok, a rok 2027 nie jest luką. Zmiana tej kwoty w ustawie wymaga ręcznego domknięcia reguły datą
@@ -2057,6 +2099,8 @@ GDZIE_SZUKAC: dict[str, str] = {
     ),
     CIT_STAWKA_OBNIZONA: "art. 19 ust. 1 ustawy o CIT",
     CIT_LIMIT_PRZYCHODOW_EURO: "art. 19 ust. 1 pkt 2 lit. a ustawy o CIT",
+    VAT_PREZENT_LIMIT_ROCZNY_EWIDENCJA: "art. 7 ust. 4 pkt 1 ustawy o VAT (100 zł bez podatku w roku)",
+    VAT_PREZENT_LIMIT_JEDNOSTKOWY: "art. 7 ust. 4 pkt 2 ustawy o VAT (20 zł jednostkowej ceny nabycia)",
     LIMIT_ZWOLNIENIA_VAT_ART113: (
         "art. 113 ust. 1 ustawy o VAT (limit zwolnienia podmiotowego; "
         "tekst jednolity Dz.U. 2026 poz. 1263)"

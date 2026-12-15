@@ -1927,6 +1927,9 @@ _KLUCZE_WSPOLNE = frozenset(
         rejestr_regul.KOREKTA_PROG_UZASADNIENIA,
         rejestr_regul.ODSETEKI_HANDLOWE_STOPA,
         rejestr_regul.SWIADCZENIE_RODZICIELSKIE_MIESIECZNE,
+        # Progi prezentów z art. 7 ust. 4 ustawy o VAT czyta rejestr VAT obu form.
+        rejestr_regul.VAT_PREZENT_LIMIT_ROCZNY_EWIDENCJA,
+        rejestr_regul.VAT_PREZENT_LIMIT_JEDNOSTKOWY,
         # Stawki VAT z art. 146ef ust. 1 ustawy o VAT są takie same dla JDG i spółki.
         rejestr_regul.VAT_STAWKA_PODSTAWOWA,
         rejestr_regul.VAT_STAWKA_OBNIZONA_8,
