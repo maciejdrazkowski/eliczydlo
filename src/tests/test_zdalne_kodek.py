@@ -32,7 +32,7 @@ import pytest
 import eliczydlo
 
 from eliczydlo.klienci import polecenia, zdalne, zdalne_kodek as kodek
-from eliczydlo.bledy import KodekZdalnyError, RozliczenieError
+from eliczydlo.bledy import BladFormularzaFakturyError, KodekZdalnyError, RozliczenieError
 from eliczydlo.klienci.zdalne_kodek import (
 
     OdmowaZdalnaError,
@@ -912,6 +912,18 @@ def test_odtworzony_wyjatek_o_innej_tresci_niz_oryginal_to_odmowa_zdalna():
 # ---------------------------------------------------------------------------
 # Rozstrzygnięcie: wyjątki httpx z samego typu i komunikatu
 # ---------------------------------------------------------------------------
+
+def test_odmowa_waluty_zakupu_dociera_do_okna_z_polem_i_komunikatem():
+    """Okno pokazuje odmowę dekretu w walucie obcej tak samo jak odmowę formularza:
+    klasa wraca z polem `waluta` i komunikatem, a nie jako ogólna odmowa zdalna."""
+    blad = BladFormularzaFakturyError("waluta", "faktura w walucie obcej nie jest obsługiwana")
+    odtworzony = odkoduj_wyjatek(zakoduj_wyjatek(blad))
+    assert type(odtworzony) is BladFormularzaFakturyError
+    assert (odtworzony.pole, odtworzony.komunikat) == (
+        "waluta",
+        "faktura w walucie obcej nie jest obsługiwana",
+    )
+
 
 def test_httpx_transport_error_wraca_z_typu_i_komunikatu_bez_obiektu_request():
     zadanie = httpx.Request("POST", "https://ksef.example.test/api/online/Session/Send")

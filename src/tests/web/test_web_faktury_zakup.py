@@ -44,13 +44,13 @@ def _zasiej_zakup(baza, **zmiany) -> int:
     return wstaw_fakture_zakupu(baza, **zmiany)
 
 
-def _zasiej_zakup_z_dowodem(baza) -> None:
+def _zasiej_zakup_z_dowodem(baza, waluta: str = "PLN") -> None:
     """Dekretacja wymaga okresu obrotowego, planu kont i dowodu w rejestrze
     dokumentów (`dokument`)."""
     kontekst = kontekst_testowy("przygotowanie ksiąg")
     uslugi_ksiegi.otworz_okres_obrotowy(baza, kontekst=kontekst, nazwa="2026", data_od=date(2026, 1, 1), data_do=date(2026, 12, 31))
     uslugi_ksiegi.zasiej_plan_kont(baza, kontekst=kontekst, obowiazuje_od=date(2026, 1, 1))
-    wstaw_fakture_zakupu(baza)
+    wstaw_fakture_zakupu(baza, waluta=waluta)
     baza.execute(
         "INSERT INTO dokument (rodzaj, numer_dokumentu, sciezka, zrodlo, encja_typ, encja_id) "
         "VALUES ('faktura_zakupu', 'FV/ZAKUP/1', 'zakup-1.xml', 'ksef', 'faktura_zakupu', 1)"
@@ -355,6 +355,20 @@ def test_zadekretuj_wymaga_wszystkich_pol_bez_wartosci_domyslnych(
     assert liczba(ustawienia, "SELECT count(*) FROM rejestr_vat_zakup") == 0
     # te same pola kompletne przechodzą — odmowy były z powodu pól, nie dokumentu
     assert klient.post("/faktury-zakup/1/zadekretuj", data=_dane_dekretu(csrf_sesji)).status_code == 200
+
+
+@SPOLKA
+def test_zakup_w_walucie_obcej_odmawia_400_i_nie_zapisuje_dekretu(
+    klient, csrf_sesji, baza_ksiegowa, ustawienia, forma_prawna
+):
+    _zasiej_zakup_z_dowodem(baza_ksiegowa, waluta="EUR")
+
+    odp = klient.post("/faktury-zakup/1/zadekretuj", data=_dane_dekretu(csrf_sesji))
+
+    assert odp.status_code == 400, odp.text
+    assert "walucie obcej" in odp.text
+    assert liczba(ustawienia, "SELECT count(*) FROM dekret") == 0
+    assert liczba(ustawienia, "SELECT count(*) FROM rejestr_vat_zakup") == 0
 
 
 @JDG

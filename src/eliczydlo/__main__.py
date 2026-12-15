@@ -1207,7 +1207,7 @@ def _polecenie_ksiegi_dekret_zakup(args: argparse.Namespace) -> int:
             proporcja=proporcja,
             srodek_trwaly=args.srodek_trwaly == "tak",
         )
-    except FakturyError as e:
+    except (BladFormularzaFakturyError, FakturyError) as e:
         conn.close()
         print(f"BŁĄD: {e}")
         return 1

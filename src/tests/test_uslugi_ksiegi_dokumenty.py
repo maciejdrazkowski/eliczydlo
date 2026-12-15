@@ -32,7 +32,7 @@ from pathlib import Path
 
 import pytest
 
-from eliczydlo.bledy import BazaError, FakturyError, KonfiguracjaError
+from eliczydlo.bledy import BazaError, BladFormularzaFakturyError, FakturyError, KonfiguracjaError
 from eliczydlo.core import config as core_config
 from eliczydlo.core import db
 from eliczydlo.core.config import Konfiguracja
@@ -276,6 +276,7 @@ def _wstaw_fakture_zakupu(
     conn: sqlite3.Connection,
     *,
     sprzedawca_nazwa: str = "Dostawca sp. j.",
+    waluta: str = "PLN",
 ) -> int:
     """Faktura zakupu z dowodem w rejestrze dokumentów — netto 1000,00,
     VAT 230,00, brutto 1230,00.
@@ -295,7 +296,7 @@ def _wstaw_fakture_zakupu(
             data_trwalego_zapisu, netto, vat, brutto, waluta, sciezka_xml,
             hash_sha256_ksef
         ) VALUES ('KSEF-1', 'FZ 7/2027', ?, ?, ?, ?, ?, ?, ?,
-                  '1000.00', '230.00', '1230.00', 'PLN', 'zakup.xml', 'hash-zakup')
+                  '1000.00', '230.00', '1230.00', ?, 'zakup.xml', 'hash-zakup')
         """,
         (
             _NIP_ODBIORCY,
@@ -305,6 +306,7 @@ def _wstaw_fakture_zakupu(
             _SPRZEDAZ.isoformat(),
             _SPRZEDAZ.isoformat(),
             _SPRZEDAZ.isoformat(),
+            waluta,
         ),
     )
     faktura_id = int(cur.lastrowid or 0)
@@ -526,6 +528,44 @@ def test_zakup_od_sprzedawcy_testowego_odmawia_i_nie_tworzy_dekretu(
             srodek_trwaly=False,
         )
     assert exc.value.kod == "faktury.faktura_testowa"
+
+    conn.row_factory = None
+    assert conn.execute("SELECT COUNT(*) FROM dekret").fetchone()[0] == 0
+    assert conn.execute("SELECT COUNT(*) FROM zapis").fetchone()[0] == 0
+    assert (
+        conn.execute(
+            "SELECT COUNT(*) FROM rejestr_vat_zakup WHERE faktura_zakupu_id = ?",
+            (faktura_id,),
+        ).fetchone()[0]
+        == 0
+    )
+
+
+def test_zakup_w_walucie_obcej_odmawia_i_nie_zapisuje_nic(
+    spolka: tuple[Konfiguracja, sqlite3.Connection],
+) -> None:
+    """Faktura zakupu w EUR nie ma dekretu: dekret zapisuje kwoty jako złote,
+    więc kwota 100,00 EUR trafiłaby do ksiąg jako 100,00 zł.
+
+    Odmowa biegnie przed `with operacja`, więc po niej nie ma ani dekretu,
+    ani zapisu, ani wiersza rejestru VAT. Pole „waluta” w wyjątku wskazuje,
+    co odmówiło."""
+    cfg, conn = spolka
+    faktura_id = _wstaw_fakture_zakupu(conn, waluta="EUR")
+
+    with pytest.raises(BladFormularzaFakturyError) as exc:
+        ksiegi_dokumenty.zadekretuj_fakture_zakupu(
+            cfg,
+            conn,
+            kontekst=kontekst_testowy("dekretacja zakupu w walucie obcej"),
+            faktura_id=faktura_id,
+            konto_kosztu="402",
+            termin=_TERMIN,
+            odliczenie="pelne",
+            proporcja=None,
+            srodek_trwaly=False,
+        )
+    assert exc.value.pole == "waluta"
 
     conn.row_factory = None
     assert conn.execute("SELECT COUNT(*) FROM dekret").fetchone()[0] == 0
