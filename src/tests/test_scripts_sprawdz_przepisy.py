@@ -7,7 +7,7 @@ pierwsza strona i resztka; przy aktach dotykających aktów bazowych zostały
 pola czytane przez skrypt, przy pozostałych tylko identyfikator i status.
 Każdy test podstawia własny pobieracz (słownik adres -> bajty), więc nic nie
 wychodzi do sieci. Liczby w asercjach policzone z treści próbek: obie strony
-zmian ELI mają 205 pozycji, z których 12 dotyka aktów bazowych (pięć
+zmian ELI mają 205 pozycji, z których 14 dotyka aktów bazowych (siedem
 tekstów jednolitych aktów bazowych i siedem nowelizacji z datą wejścia w
 życie w oknie, w tym dwie z resztki na drugiej stronie); próbka GUS ma 4
 pozycje pasujące do fraz, wszystkie sprzed okna; wydania KSeF mają jedno
@@ -21,6 +21,8 @@ import json
 import subprocess
 import sys
 from collections.abc import Iterator
+from datetime import date
+from decimal import Decimal
 from pathlib import Path
 from types import ModuleType
 
@@ -52,6 +54,21 @@ KATALOG_DANYCH = Path(__file__).resolve().parent / "dane" / "czujka_przepisy"
 OD = "2026-11-28T00:00:00"
 #: Data pozycji fikcyjnego kanału RSS: wewnątrz okna, żeby filtr dat jej nie zajął.
 DATA_W_OKNIE = "Mon, 30 Nov 2026 14:52:00 +0100"
+#: Dzień biegu w testach pełnych: 15.06.2026 nie ma braków w rejestrze reguł ani w tabeli
+#: przeciętnego wynagrodzenia, więc wynik nie zależy od daty uruchomienia testu.
+DZIEN_BIEGU = date(2026, 6, 15)
+#: Próbki pierwszych stron wyszukiwania fraz (odpowiedzi API ELI z 15.12.2026), z frazą.
+PROBKI_FRAZ = (
+    ("kwoty składki na ubezpieczenie zdrowotne", "eli-search-title-obw-zdrowotna.json"),
+    ("minimalnego wynagrodzenia", "eli-search-title-min-wyn.json"),
+    ("odsetek za zwłokę", "eli-search-title-odsetki.json"),
+    ("budżetowa na rok", "eli-search-title-budzetowa.json"),
+    ("o prowizorium budżetowym", "eli-search-title-prowizorium.json"),
+    ("odsetek ustawowych za opóźnienie w transakcjach handlowych", "eli-search-title-odsetki-handlowe.json"),
+    ("przeciętnego miesięcznego wynagrodzenia w sektorze przedsiębiorstw", "eli-search-title-wynagrodzenie-gus.json"),
+    ("kwoty ograniczenia rocznej podstawy wymiaru składek", "eli-search-title-kwoty-ograniczenia.json"),
+    ("stawek podatku od towarów i usług", "eli-search-title-stawki-vat.json"),
+)
 
 
 def _zloty(nazwa: str) -> bytes:
@@ -126,6 +143,8 @@ def zrodla_zlote() -> FikcyjneZrodla:
     zrodla.dodaj(sprawdz_przepisy.adres_szukania("minimalnego wynagrodzenia"), _zloty("eli-search-title-min-wyn.json"))
     zrodla.dodaj(sprawdz_przepisy.adres_szukania("odsetek za zwłokę"), _zloty("eli-search-title-odsetki.json"))
     zrodla.dodaj(sprawdz_przepisy.adres_szczegolow("MP/2026/1163"), _zloty("eli-act-details-MP-2026-1163.json"))
+    for fraza, plik in PROBKI_FRAZ:
+        zrodla.dodaj(sprawdz_przepisy.adres_szukania(fraza), _zloty(plik))
     # Szczegóły rozporządzenia o minimalnym wynagrodzeniu na 2027 nie mają
     # próbki; podstawę art. 2 ust. 5 pokazuje już próbka wyszukiwania.
     zrodla.dodaj(
@@ -157,11 +176,11 @@ def test_zmiany_eli_czytane_po_stronach_az_do_totalcount() -> None:
     sprawdz_przepisy.sprawdz_zmiany_eli(raport, zrodla, od=OD)
     assert zrodla.odebrane == [sprawdz_przepisy.adres_zmian(OD), sprawdz_przepisy.adres_zmian(OD, offset=200)]
     assert raport.ostrzezenia == []
-    assert len(raport.zmiany) == 12, [z.tytul for z in raport.zmiany]
+    assert len(raport.zmiany) == 14, [z.tytul for z in raport.zmiany]
     # Dwie nowelizacje leżą na drugiej stronie: bez czytania do końca ich nie ma.
     assert any(z.tytul.endswith("(DU/2026/1605)") for z in raport.zmiany)
     assert any(z.tytul.endswith("(DU/2026/1609)") for z in raport.zmiany)
-    assert raport.sprawdzone[-1] == f"zmiany ELI od {OD}: 205 zmian, 12 dotyka aktów bazowych"
+    assert raport.sprawdzone[-1] == f"zmiany ELI od {OD}: 205 zmian, 14 dotyka aktów bazowych"
 
 
 def test_niedostepna_druga_strona_ostrzezenie_a_pierwsza_dzieje() -> None:
@@ -171,7 +190,7 @@ def test_niedostepna_druga_strona_ostrzezenie_a_pierwsza_dzieje() -> None:
     sprawdz_przepisy.sprawdz_zmiany_eli(raport, zrodla, od=OD)
     assert len(raport.ostrzezenia) == 1 and "wczytano 200 zmian" in raport.ostrzezenia[0]
     # Zgłoszenia z pierwszej strony zostają; z resztki nie ma nikogo.
-    assert len(raport.zmiany) == 10
+    assert len(raport.zmiany) == 12
     assert all("DU/2026/1605" not in z.tytul and "DU/2026/1609" not in z.tytul for z in raport.zmiany)
 
 
@@ -283,44 +302,73 @@ def test_status_poza_zgloszeniowym_pomija_akt_zmieniajacy() -> None:
     assert any(
         "pominięto Dz.U. 2026 poz. 1556" in s and "akt objęty tekstem jednolitym" in s for s in raport.sprawdzone
     )
-    assert len(raport.zmiany) == 11
+    assert len(raport.zmiany) == 13
 
 
 # --- Tytuły ELI (dane z próbek wyszukiwania) ---
 
 
-def test_obwieszczenie_zdrowotne_nowe_a_poprzednicy_znane() -> None:
+def _frazy(fraza: str) -> list:
+    return [f for f in sprawdz_przepisy.FRAZY_TYTULOW if f.fraza == fraza]
+
+
+def _pozycja_fikcyjna(plik: str, eli: str) -> bytes:
+    """Prawdziwa próbka wyszukiwania z pierwszą pozycją przepisaną na identyfikator spoza `znane`.
+
+    Reszta odpowiedzi zostaje, więc podstawa prawna i data wejścia w życie pochodzą z próbki."""
+    dane = _zloty_json(plik)
+    dane["items"][0] = {**dane["items"][0], "ELI": eli, "displayAddress": "Dz.U. 2099 poz. 1"}
+    return json.dumps(dane).encode()
+
+
+def _szczegoly_fikcyjne(plik: str, eli: str) -> bytes:
+    return json.dumps({"ELI": eli, "references": _zloty_json(plik)["items"][0]["references"]}).encode()
+
+
+def test_obwieszczenie_zdrowotne_z_probki_bez_zgloszen() -> None:
+    """Pierwsza strona frazy z 15.12.2026 jest w `znane`, więc próbka nie daje zgłoszenia."""
     zrodla = FikcyjneZrodla()
     zrodla.dodaj(sprawdz_przepisy.adres_szukania("kwoty składki na ubezpieczenie zdrowotne"), _zloty("eli-search-title-obw-zdrowotna.json"))
-    zrodla.dodaj(sprawdz_przepisy.adres_szczegolow("MP/2026/1163"), _zloty("eli-act-details-MP-2026-1163.json"))
     raport = _czujka.Raport()
-    sprawdz_przepisy.sprawdz_tytuly_eli(
-        raport, zrodla, frazy=[f for f in sprawdz_przepisy.FRAZY_TYTULOW if f.fraza == "kwoty składki na ubezpieczenie zdrowotne"]
-    )
-    assert [z.tytul for z in raport.zmiany] == [
-        "Przepisy: nowy akt dla frazy „kwoty składki na ubezpieczenie zdrowotne” — M.P. 2026 poz. 1163 (MP/2026/1163)"
-    ]
-    assert "art. 30c ust. 2c" in raport.zmiany[0].tresc
-    assert sprawdz_przepisy.adres_szczegolow("MP/2026/1163") in zrodla.odebrane
+    sprawdz_przepisy.sprawdz_tytuly_eli(raport, zrodla, frazy=_frazy("kwoty składki na ubezpieczenie zdrowotne"))
+    assert raport.zmiany == []
     assert raport.ostrzezenia == []
 
 
-def test_rozporzadzenie_min_wyn_nowe_a_poprzednicy_znane() -> None:
+def test_obwieszczenie_zdrowotne_fikcyjna_pozycja_daje_zgloszenie() -> None:
+    zrodla = FikcyjneZrodla()
+    zrodla.dodaj(sprawdz_przepisy.adres_szukania("kwoty składki na ubezpieczenie zdrowotne"), _pozycja_fikcyjna("eli-search-title-obw-zdrowotna.json", "DU/2099/1"))
+    zrodla.dodaj(sprawdz_przepisy.adres_szczegolow("DU/2099/1"), _szczegoly_fikcyjne("eli-search-title-obw-zdrowotna.json", "DU/2099/1"))
+    raport = _czujka.Raport()
+    sprawdz_przepisy.sprawdz_tytuly_eli(raport, zrodla, frazy=_frazy("kwoty składki na ubezpieczenie zdrowotne"))
+    assert [z.tytul for z in raport.zmiany] == [
+        "Przepisy: nowy akt dla frazy „kwoty składki na ubezpieczenie zdrowotne” — Dz.U. 2099 poz. 1 (DU/2099/1)"
+    ]
+    assert "art. 30c ust. 2c" in raport.zmiany[0].tresc
+    assert raport.ostrzezenia == []
+
+
+def test_rozporzadzenie_min_wyn_z_probki_bez_zgloszen() -> None:
     zrodla = FikcyjneZrodla()
     zrodla.dodaj(sprawdz_przepisy.adres_szukania("minimalnego wynagrodzenia"), _zloty("eli-search-title-min-wyn.json"))
-    zrodla.dodaj(
-        sprawdz_przepisy.adres_szczegolow("DU/2026/1213"),
-        json.dumps({"ELI": "DU/2026/1213", "references": {"Podstawa prawna z art.": [{"id": "DU/2002/1679", "art": "art. 2 ust. 5"}]}}).encode(),
-    )
     raport = _czujka.Raport()
-    sprawdz_przepisy.sprawdz_tytuly_eli(raport, zrodla, frazy=[f for f in sprawdz_przepisy.FRAZY_TYTULOW if f.fraza == "minimalnego wynagrodzenia"])
+    sprawdz_przepisy.sprawdz_tytuly_eli(raport, zrodla, frazy=_frazy("minimalnego wynagrodzenia"))
+    assert raport.zmiany == []
+    assert raport.ostrzezenia == []
+
+
+def test_rozporzadzenie_min_wyn_fikcyjna_pozycja_daje_zgloszenie() -> None:
+    zrodla = FikcyjneZrodla()
+    zrodla.dodaj(sprawdz_przepisy.adres_szukania("minimalnego wynagrodzenia"), _pozycja_fikcyjna("eli-search-title-min-wyn.json", "DU/2099/1"))
+    zrodla.dodaj(sprawdz_przepisy.adres_szczegolow("DU/2099/1"), _szczegoly_fikcyjne("eli-search-title-min-wyn.json", "DU/2099/1"))
+    raport = _czujka.Raport()
+    sprawdz_przepisy.sprawdz_tytuly_eli(raport, zrodla, frazy=_frazy("minimalnego wynagrodzenia"))
     assert [z.tytul for z in raport.zmiany] == [
-        "Przepisy: nowy akt dla frazy „minimalnego wynagrodzenia” — Dz.U. 2026 poz. 1213 (DU/2026/1213)"
+        "Przepisy: nowy akt dla frazy „minimalnego wynagrodzenia” — Dz.U. 2099 poz. 1 (DU/2099/1)"
     ]
-    # Wejście w życie i podstawa prawna z próbek — obie wartości w asercjach niżej.
+    # Wejście w życie i podstawa prawna z próbki.
     assert "2027-01-01" in raport.zmiany[0].tresc
     assert "art. 2 ust. 5" in raport.zmiany[0].tresc
-    assert all("DU/2025/1242" not in z.tytul for z in raport.zmiany)
     assert raport.ostrzezenia == []
 
 
@@ -337,13 +385,11 @@ def test_odsetki_bez_falszywych_trafien() -> None:
 
 def test_niedostepne_szczegoly_ostrzezenie_a_zgloszenie_zostaje() -> None:
     zrodla = FikcyjneZrodla()
-    zrodla.dodaj(sprawdz_przepisy.adres_szukania("kwoty składki na ubezpieczenie zdrowotne"), _zloty("eli-search-title-obw-zdrowotna.json"))
+    zrodla.dodaj(sprawdz_przepisy.adres_szukania("kwoty składki na ubezpieczenie zdrowotne"), _pozycja_fikcyjna("eli-search-title-obw-zdrowotna.json", "DU/2099/1"))
     raport = _czujka.Raport()
-    sprawdz_przepisy.sprawdz_tytuly_eli(
-        raport, zrodla, frazy=[f for f in sprawdz_przepisy.FRAZY_TYTULOW if f.fraza == "kwoty składki na ubezpieczenie zdrowotne"]
-    )
+    sprawdz_przepisy.sprawdz_tytuly_eli(raport, zrodla, frazy=_frazy("kwoty składki na ubezpieczenie zdrowotne"))
     assert len(raport.zmiany) == 1
-    assert len(raport.ostrzezenia) == 1 and "szczegóły MP/2026/1163 niedostępne" in raport.ostrzezenia[0]
+    assert len(raport.ostrzezenia) == 1 and "szczegóły DU/2099/1 niedostępne" in raport.ostrzezenia[0]
     # Podstawa prawna z wyniku wyszukiwania ratuje treść zgłoszenia.
     assert "art. 30c ust. 2c" in raport.zmiany[0].tresc
 
@@ -532,20 +578,20 @@ def test_zglos_uzywa_etykiety_przepisy_i_blokuje_duplikat() -> None:
 
 
 def test_pelny_bieg_na_zlotych_probkach_kod_zero(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Pełny bieg: 15 zmian (12 z ELI, 2 z tytułów, 1 wydanie KSeF), zero ostrzeżeń, kod 0.
+    """Pełny bieg: 15 zmian (14 z ELI, 1 wydanie KSeF), zero zgłoszeń o frazach, zero ostrzeżeń, kod 0.
 
-    Cztery komunikaty GUS i dwa starsze wydania KSeF wiszą w próbkach sprzed
-    okna i zostają pominięte, więc liczby odpowiadają biegowi kontrolnemu na
-    prawdziwych źródłach.
+    Próbki fraz to pierwsze strony wyników z 15.12.2026, więc ich pozycje są w `znane`.
+    Cztery komunikaty GUS i dwa starsze wydania KSeF wiszą w próbkach sprzed okna
+    i zostają pominięte.
     """
     zrodla = zrodla_zlote()
     monkeypatch.setattr(sprawdz_przepisy, "pobierz", zrodla)
     assert sprawdz_przepisy.main(["--od", OD]) == 0
-    raport = sprawdz_przepisy.sprawdz(zrodla, od=OD)
+    raport = sprawdz_przepisy.sprawdz(zrodla, od=OD, dzisiaj=DZIEN_BIEGU)
     assert raport.ostrzezenia == []
     assert len(raport.zmiany) == 15, [z.tytul for z in raport.zmiany]
-    assert sum(z.zrodlo == "ELI Sejmu: zmiany aktów" for z in raport.zmiany) == 12
-    assert sum(z.zrodlo == "ELI Sejmu: wyszukiwanie po tytułach" for z in raport.zmiany) == 2
+    assert sum(z.zrodlo == "ELI Sejmu: zmiany aktów" for z in raport.zmiany) == 14
+    assert sum(z.zrodlo == "ELI Sejmu: wyszukiwanie po tytułach" for z in raport.zmiany) == 0
     assert sum(z.zrodlo.startswith("RSS:") for z in raport.zmiany) == 0
     assert sum(z.zrodlo == "GitHub: CIRFMF/ksef-api (wydania)" for z in raport.zmiany) == 1
 
@@ -553,7 +599,7 @@ def test_pelny_bieg_na_zlotych_probkach_kod_zero(monkeypatch: pytest.MonkeyPatch
 def test_niedostepny_kanal_ostrzezenie_a_pozostale_zgloszenia_utworzone() -> None:
     zrodla = zrodla_zlote()
     zrodla.bez(sprawdz_przepisy.ADRES_RSS_GUS)
-    raport = sprawdz_przepisy.sprawdz(zrodla, od=OD)
+    raport = sprawdz_przepisy.sprawdz(zrodla, od=OD, dzisiaj=DZIEN_BIEGU)
     assert len(raport.ostrzezenia) == 1 and "pominięto kanał GUS" in raport.ostrzezenia[0]
     assert len(raport.zmiany) == 15
     gh = FikcyjnyGh(otwarte=[])
@@ -566,3 +612,155 @@ def test_main_zwraca_jeden_gdy_zrodla_niedostepne(monkeypatch: pytest.MonkeyPatc
     """Bieg bez sprawnego źródła nie może być zielony, choć zgłoszeń też brak."""
     monkeypatch.setattr(sprawdz_przepisy, "pobierz", FikcyjneZrodla())
     assert sprawdz_przepisy.main(["--od", OD]) == 1
+
+
+# --- Frazy: próbki z 15.12.2026 są znane, pozycja spoza listy daje jedno zgłoszenie ---
+
+
+@pytest.mark.parametrize(("fraza", "plik"), PROBKI_FRAZ)
+def test_probka_frazy_bez_zgloszen(fraza: str, plik: str) -> None:
+    """Każda pozycja pierwszej strony z 15.12.2026 jest w `znane` swojej frazy."""
+    zrodla = FikcyjneZrodla()
+    zrodla.dodaj(sprawdz_przepisy.adres_szukania(fraza), _zloty(plik))
+    raport = _czujka.Raport()
+    sprawdz_przepisy.sprawdz_tytuly_eli(raport, zrodla, frazy=_frazy(fraza))
+    assert raport.zmiany == []
+    assert raport.ostrzezenia == []
+
+
+@pytest.mark.parametrize(("fraza", "plik"), PROBKI_FRAZ)
+def test_pozycja_spoza_znane_daje_zgloszenie_w_kazdej_frazie(fraza: str, plik: str) -> None:
+    zrodla = FikcyjneZrodla()
+    zrodla.dodaj(sprawdz_przepisy.adres_szukania(fraza), _pozycja_fikcyjna(plik, "DU/2099/1"))
+    zrodla.dodaj(sprawdz_przepisy.adres_szczegolow("DU/2099/1"), _szczegoly_fikcyjne(plik, "DU/2099/1"))
+    raport = _czujka.Raport()
+    sprawdz_przepisy.sprawdz_tytuly_eli(raport, zrodla, frazy=_frazy(fraza))
+    assert len(raport.zmiany) == 1 and raport.zmiany[0].tytul.endswith("(DU/2099/1)")
+    assert raport.ostrzezenia == []
+
+
+# --- Akty bazowe: obwieszczenie o tekście jednolitym nie jest aktem ---
+
+
+def _akt_nie_jest_obwieszczeniem(wpis: dict) -> bool:
+    """Wpis weryfikacji to akt, a nie obwieszczenie o tekście jednolitym: taki wpis niesie
+    tytuł „Obwieszczenie…” albo flagę `ma_tekst_jednolity`."""
+    return not wpis["tytul"].startswith("Obwieszczenie") and wpis["ma_tekst_jednolity"] is False
+
+
+def test_akty_bazowe_nie_sa_obwieszczeniami_o_tekscie_jednolitym() -> None:
+    weryfikacja = _zloty_json("eli-akty-bazowe-weryfikacja.json")
+    assert [eli for eli in sprawdz_przepisy.AKTY_BAZOWE if not _akt_nie_jest_obwieszczeniem(weryfikacja[eli])] == []
+
+
+def test_wpis_obwieszczenia_o_tekscie_jednolitym_odrzucony() -> None:
+    wpis = {
+        "tytul": "Obwieszczenie Marszałka Sejmu Rzeczypospolitej Polskiej z dnia 7 stycznia 2026 r. w sprawie ogłoszenia jednolitego tekstu ustawy o CEIDG",
+        "ma_tekst_jednolity": True,
+    }
+    assert not _akt_nie_jest_obwieszczeniem(wpis)
+
+
+# --- Zmiana aktu bez kluczy w rejestrze ---
+
+
+def test_akt_zmieniajacy_ewidencje_ryczaltu_daje_nazwe_aktu() -> None:
+    """Akt bez kluczy w rejestrze: zgłoszenie niesie nazwę aktu i wskazuje `podatki gotowosc`."""
+    pozycja = {
+        "ELI": "DU/2026/1700",
+        "displayAddress": "Dz.U. 2026 poz. 1700",
+        "status": "obowiązujący",
+        "type": "Rozporządzenie",
+        "title": "Rozporządzenie zmieniające rozporządzenie w sprawie ewidencji przychodów w ryczałcie",
+        "references": {"Akty zmienione": [{"id": "DU/2025/1294", "date": "2026-12-10"}]},
+    }
+    zrodla = FikcyjneZrodla()
+    zrodla.dodaj(sprawdz_przepisy.adres_zmian(OD), json.dumps({"count": 1, "items": [pozycja], "totalCount": 1}).encode())
+    raport = _czujka.Raport()
+    sprawdz_przepisy.sprawdz_zmiany_eli(raport, zrodla, od=OD)
+    assert [z.tytul for z in raport.zmiany] == [
+        "Przepisy: zmiana aktu pilnowanego przez program — Dz.U. 2026 poz. 1700 (DU/2026/1700)"
+    ]
+    tresc = raport.zmiany[0].tresc
+    assert "rozporządzenie o prowadzeniu ewidencji przychodów w ryczałcie" in tresc
+    assert "klucze nieprzypisane, sprawdź `podatki gotowosc`" in tresc
+    assert raport.ostrzezenia == []
+
+
+# --- Skrypt bez pakietu programu ---
+
+
+def test_skrypt_help_w_izolowanym_pythonie_bez_site() -> None:
+    """Workflow nie instaluje pakietu: skrypt działa z `-I -S` z samą biblioteką standardową i `src/`."""
+    wynik = subprocess.run(
+        [sys.executable, "-I", "-S", str(SCIEZKA_SCRIPTS / "sprawdz_przepisy.py"), "--help"],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert wynik.returncode == 0, wynik.stderr
+    assert "--zglos" in wynik.stdout
+
+
+# --- Brak wartości w rejestrze: kanarki przeniesione z testów na datach stałych ---
+
+#: Rejestr testowy: okno roczne z końcem 31.12, klucz bezterminowy, odsetki z oknami półrocznymi.
+REGULY_BRAKOW = (
+    sprawdz_przepisy.rr.Regula("fp_stawka", Decimal("0.0245"), date(2027, 1, 1), date(2027, 12, 31), "test"),
+    sprawdz_przepisy.rr.Regula("fs_stawka", Decimal("0.0100"), date(2026, 1, 1), None, "test"),
+    sprawdz_przepisy.rr.Regula(
+        "odsetki_handlowe_stopa", Decimal("0.1175"), date(2027, 1, 1), date(2027, 6, 30), "test"
+    ),
+    sprawdz_przepisy.rr.Regula(
+        "odsetki_handlowe_stopa", Decimal("0.1175"), date(2027, 7, 1), date(2027, 12, 31), "test"
+    ),
+)
+
+
+@pytest.fixture
+def rejestr_z_brakami(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(sprawdz_przepisy.rr, "REGULY", REGULY_BRAKOW)
+    monkeypatch.setattr(sprawdz_przepisy.ryczalt, "PRZECIETNE_WYNAGRODZENIE_IV_KW", {2027: Decimal("9000.00")})
+
+
+def _tytuly_braku(dzien: date) -> list[str]:
+    raport = _czujka.Raport()
+    sprawdz_przepisy.sprawdz_brak_wartosci(raport, dzisiaj=dzien)
+    return [z.tytul for z in raport.zmiany]
+
+
+def test_brak_na_nowy_rok_i_odsetki_zglaszane_z_grudnia(rejestr_z_brakami: None) -> None:
+    """15.12.R: dwa zgłoszenia (klucz z końcem 31.12.R i odsetki); 18.12.R ma te same tytuły."""
+    dwa = {"Przepisy: brak fp_stawka na 2028-01-01", "Przepisy: brak odsetki_handlowe_stopa na 2028-01-01"}
+    assert set(_tytuly_braku(date(2027, 12, 15))) == dwa
+    assert set(_tytuly_braku(date(2027, 12, 18))) == dwa
+
+
+def test_brak_wartosci_nie_zglasza_w_oknach_z_pokryciem(rejestr_z_brakami: None) -> None:
+    """15.10.R i 15.05.R: odsetki są na początek następnego półrocza, więc brak zgłoszeń."""
+    assert _tytuly_braku(date(2027, 10, 15)) == []
+    assert _tytuly_braku(date(2027, 5, 15)) == []
+
+
+def test_brak_przecietnego_wynagrodzenia_od_lutego_roku(rejestr_z_brakami: None) -> None:
+    """2.02.R+1: kwota GUS za nowy rok jeszcze nie jest w programie, więc trzecie zgłoszenie."""
+    tytuly = _tytuly_braku(date(2028, 2, 2))
+    assert "Przepisy: brak przecietne_wynagrodzenie_iv_kw na 2028-01-01" in tytuly
+    assert "Przepisy: brak fp_stawka na 2028-01-01" in tytuly
+    assert "Przepisy: brak odsetki_handlowe_stopa na 2028-01-01" in tytuly
+    assert len(tytuly) == 3
+
+
+def test_otwarte_zgloszenie_blokuje_ponowne_w_kolejnym_biegu(rejestr_z_brakami: None) -> None:
+    raport = _czujka.Raport()
+    sprawdz_przepisy.sprawdz_brak_wartosci(raport, dzisiaj=date(2028, 2, 2))
+    gh = FikcyjnyGh(otwarte=["Przepisy: brak fp_stawka na 2028-01-01", "Przepisy: brak odsetki_handlowe_stopa na 2028-01-01"])
+    utworzone = _czujka.zglos(raport, gh, etykieta="przepisy")
+    assert utworzone == ["Przepisy: brak przecietne_wynagrodzenie_iv_kw na 2028-01-01"]
+
+
+def test_brak_wartosci_nie_daje_ostrzezenia_kod_zero(rejestr_z_brakami: None, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Braki to zgłoszenia z kodem 0; kod 1 zostaje dla nieodczytanego źródła."""
+    zrodla = zrodla_zlote()
+    monkeypatch.setattr(sprawdz_przepisy, "pobierz", zrodla)
+    assert sprawdz_przepisy.main(["--od", OD]) == 0

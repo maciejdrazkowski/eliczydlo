@@ -83,17 +83,178 @@
     "status": "akt posiada tekst jednolity",
     "ma_tekst_jednolity": false
   },
-  "DU/2005/1373": {
-    "opis_programowy": "rozporzadzenie o naliczaniu odsetek za zwloke",
-    "tytul": "Rozporządzenie Ministra Finansów z dnia 22 sierpnia 2005 r. w sprawie naliczania odsetek za zwłokę oraz opłaty prolongacyjnej, a także zakresu informacji, które muszą być zawarte w rachunkach",
-    "displayAddress": "Dz.U. 2005 nr 165 poz. 1373",
-    "status": "akt posiada tekst jednolity",
-    "ma_tekst_jednolity": false
-  },
   "DU/2000/718": {
     "opis_programowy": "ustawa o ogloszaniu aktow normatywnych",
     "tytul": "Ustawa z dnia 20 lipca 2000 r. o ogłaszaniu aktów normatywnych i niektórych innych aktów prawnych.",
     "displayAddress": "Dz.U. 2000 nr 62 poz. 718",
+    "status": "akt posiada tekst jednolity",
+    "ma_tekst_jednolity": false
+  },
+  "DU/2025/620": {
+    "opis_programowy": "ustawa o rynku pracy (Fundusz Pracy)",
+    "tytul": "Ustawa z dnia 20 marca 2025 r. o rynku pracy i służbach zatrudnienia",
+    "displayAddress": "Dz.U. 2025 poz. 620",
+    "status": "akt posiada tekst jednolity",
+    "ma_tekst_jednolity": false
+  },
+  "DU/2018/2192": {
+    "opis_programowy": "ustawa o Funduszu Solidarnosciowym",
+    "tytul": "Ustawa z dnia 23 października 2018 r. o Funduszu Solidarnościowym",
+    "displayAddress": "Dz.U. 2018 poz. 2192",
+    "status": "akt posiada tekst jednolity",
+    "ma_tekst_jednolity": false
+  },
+  "DU/2006/1121": {
+    "opis_programowy": "ustawa o ochronie roszczen pracowniczych (FGSP)",
+    "tytul": "Ustawa z dnia 13 lipca 2006 r. o ochronie roszczeń pracowniczych w razie niewypłacalności pracodawcy",
+    "displayAddress": "Dz.U. 2006 nr 158 poz. 1121",
+    "status": "akt posiada tekst jednolity",
+    "ma_tekst_jednolity": false
+  },
+  "DU/2002/1673": {
+    "opis_programowy": "ustawa o ubezpieczeniu wypadkowym",
+    "tytul": "Ustawa z dnia 30 października 2002 r. o ubezpieczeniu społecznym z tytułu wypadków przy pracy i chorób zawodowych.",
+    "displayAddress": "Dz.U. 2002 nr 199 poz. 1673",
+    "status": "akt posiada tekst jednolity",
+    "ma_tekst_jednolity": false
+  },
+  "DU/2003/2255": {
+    "opis_programowy": "ustawa o swiadczeniach rodzinnych",
+    "tytul": "Ustawa z dnia 28 listopada 2003 r. o świadczeniach rodzinnych",
+    "displayAddress": "Dz.U. 2003 nr 228 poz. 2255",
+    "status": "akt posiada tekst jednolity",
+    "ma_tekst_jednolity": false
+  },
+  "DU/1999/636": {
+    "opis_programowy": "ustawa zasilkowa (zasilek macierzynski)",
+    "tytul": "Ustawa z dnia 25 czerwca 1999 r. o świadczeniach pieniężnych z ubezpieczenia społecznego w razie choroby i macierzyństwa.",
+    "displayAddress": "Dz.U. 1999 nr 60 poz. 636",
+    "status": "akt posiada tekst jednolity",
+    "ma_tekst_jednolity": false
+  },
+  "DU/2013/403": {
+    "opis_programowy": "ustawa o odsetkach handlowych",
+    "tytul": "Ustawa z dnia 8 marca 2013 r. o przeciwdziałaniu nadmiernym opóźnieniom w transakcjach handlowych",
+    "displayAddress": "Dz.U. 2013 poz. 403",
+    "status": "akt posiada tekst jednolity",
+    "ma_tekst_jednolity": false
+  },
+  "DU/2002/1692": {
+    "opis_programowy": "rozporzadzenie o roznicowaniu stopy wypadkowej",
+    "tytul": "Rozporządzenie Ministra Pracy i Polityki Społecznej z dnia 29 listopada 2002 r. w sprawie różnicowania stopy procentowej składki na ubezpieczenie społeczne z tytułu wypadków przy pracy i chorób zawodowych w zależności od zagrożeń zawodowych i ich skutków.",
+    "displayAddress": "Dz.U. 2002 nr 200 poz. 1692",
+    "status": "akt posiada tekst jednolity",
+    "ma_tekst_jednolity": false
+  },
+  "DU/2025/1299": {
+    "opis_programowy": "rozporzadzenie o prowadzeniu KPiR",
+    "tytul": "Rozporządzenie Ministra Finansów i Gospodarki z dnia 6 września 2025 r. w sprawie prowadzenia podatkowej księgi przychodów i rozchodów",
+    "displayAddress": "Dz.U. 2025 poz. 1299",
+    "status": "obowiązujący",
+    "ma_tekst_jednolity": false
+  },
+  "DU/2016/932": {
+    "opis_programowy": "rozporzadzenie o ksiegach podatkowych w formie elektronicznej",
+    "tytul": "Rozporządzenie Ministra Finansów z dnia 24 czerwca 2016 r. w sprawie sposobu przesyłania za pomocą środków komunikacji elektronicznej ksiąg podatkowych oraz wymagań technicznych dla informatycznych nośników danych, na których te księgi mogą być zapisane i przekazywane",
+    "displayAddress": "Dz.U. 2016 poz. 932",
+    "status": "akt posiada tekst jednolity",
+    "ma_tekst_jednolity": false
+  },
+  "DU/2025/1294": {
+    "opis_programowy": "rozporzadzenie o ewidencji przychodow ryczaltu",
+    "tytul": "Rozporządzenie Ministra Finansów i Gospodarki z dnia 6 września 2025 r. w sprawie prowadzenia ewidencji przychodów i wykazu środków trwałych oraz wartości niematerialnych i prawnych",
+    "displayAddress": "Dz.U. 2025 poz. 1294",
+    "status": "obowiązujący",
+    "ma_tekst_jednolity": false
+  },
+  "DU/2021/2105": {
+    "opis_programowy": "ustawa zmieniajaca PIT i CIT (2021)",
+    "tytul": "Ustawa z dnia 29 października 2021 r. o zmianie ustawy o podatku dochodowym od osób fizycznych, ustawy o podatku dochodowym od osób prawnych oraz niektórych innych ustaw",
+    "displayAddress": "Dz.U. 2021 poz. 2105",
+    "status": "obowiązujący",
+    "ma_tekst_jednolity": false
+  },
+  "DU/2025/1815": {
+    "opis_programowy": "rozporzadzenie o KSeF",
+    "tytul": "Rozporządzenie Ministra Finansów i Gospodarki z dnia 12 grudnia 2025 r. w sprawie korzystania z Krajowego Systemu e-Faktur",
+    "displayAddress": "Dz.U. 2025 poz. 1815",
+    "status": "obowiązujący",
+    "ma_tekst_jednolity": false
+  },
+  "DU/2025/1740": {
+    "opis_programowy": "rozporzadzenie o fakturach ustrukturyzowanych (wylaczenia)",
+    "tytul": "Rozporządzenie Ministra Finansów i Gospodarki z dnia 7 grudnia 2025 r. w sprawie przypadków, w których nie ma obowiązku wystawiania faktur ustrukturyzowanych",
+    "displayAddress": "Dz.U. 2025 poz. 1740",
+    "status": "obowiązujący",
+    "ma_tekst_jednolity": false
+  },
+  "DU/2019/1988": {
+    "opis_programowy": "rozporzadzenie o zakresie danych w deklaracjach i ewidencji VAT",
+    "tytul": "Rozporządzenie Ministra Finansów, Inwestycji i Rozwoju z dnia 15 października 2019 r. w sprawie szczegółowego zakresu danych zawartych w deklaracjach podatkowych i w ewidencji w zakresie podatku od towarów i usług",
+    "displayAddress": "Dz.U. 2019 poz. 1988",
+    "status": "obowiązujący",
+    "ma_tekst_jednolity": false
+  },
+  "DU/1998/1005": {
+    "opis_programowy": "rozporzadzenie o wyplacie wynagrodzenia platnikom skladek (choroba, macierzynstwo)",
+    "tytul": "Rozporządzenie Ministra Pracy i Polityki Socjalnej z dnia 14 grudnia 1998 r. w sprawie wysokości i trybu wypłaty wynagrodzenia płatnikom składek z tytułu wykonywania zadań z ubezpieczenia społecznego w razie choroby i macierzyństwa.",
+    "displayAddress": "Dz.U. 1998 nr 153 poz. 1005",
+    "status": "obowiązujący",
+    "ma_tekst_jednolity": false
+  },
+  "DU/2018/2215": {
+    "opis_programowy": "ustawa o pracowniczych planach kapitalowych",
+    "tytul": "Ustawa z dnia 4 października 2018 r. o pracowniczych planach kapitałowych",
+    "displayAddress": "Dz.U. 2018 poz. 2215",
+    "status": "akt posiada tekst jednolity",
+    "ma_tekst_jednolity": false
+  },
+  "DU/2024/1902": {
+    "opis_programowy": "rozporzadzenie o zwolnieniach z ewidencji sprzedazy (kasy)",
+    "tytul": "Rozporządzenie Ministra Finansów z dnia 17 grudnia 2024 r. w sprawie zwolnień z obowiązku prowadzenia ewidencji sprzedaży przy zastosowaniu kas rejestrujących",
+    "displayAddress": "Dz.U. 2024 poz. 1902",
+    "status": "obowiązujący",
+    "ma_tekst_jednolity": false
+  },
+  "DU/2013/167": {
+    "opis_programowy": "rozporzadzenie o naleznosciach z podrozy sluzbowej",
+    "tytul": "Rozporządzenie Ministra Pracy i Polityki Społecznej z dnia 29 stycznia 2013 r. w sprawie należności przysługujących pracownikowi zatrudnionemu w państwowej lub samorządowej jednostce sfery budżetowej z tytułu podróży służbowej",
+    "displayAddress": "Dz.U. 2013 poz. 167",
+    "status": "akt posiada tekst jednolity",
+    "ma_tekst_jednolity": false
+  },
+  "DU/1997/769": {
+    "opis_programowy": "ustawa o KRS",
+    "tytul": "Ustawa z dnia 20 sierpnia 1997 r. o Krajowym Rejestrze Sądowym.",
+    "displayAddress": "Dz.U. 1997 nr 121 poz. 769",
+    "status": "akt posiada tekst jednolity",
+    "ma_tekst_jednolity": false
+  },
+  "DU/2000/959": {
+    "opis_programowy": "ustawa o PCC",
+    "tytul": "Ustawa z dnia 9 września 2000 r. o podatku od czynności cywilnoprawnych.",
+    "displayAddress": "Dz.U. 2000 nr 86 poz. 959",
+    "status": "akt posiada tekst jednolity",
+    "ma_tekst_jednolity": false
+  },
+  "DU/2018/723": {
+    "opis_programowy": "ustawa o przeciwdzialaniu praniu pieniedzy (AML)",
+    "tytul": "Ustawa z dnia 1 marca 2018 r. o przeciwdziałaniu praniu pieniędzy oraz finansowaniu terroryzmu",
+    "displayAddress": "Dz.U. 2018 poz. 723",
+    "status": "akt posiada tekst jednolity",
+    "ma_tekst_jednolity": false
+  },
+  "DU/2000/1037": {
+    "opis_programowy": "Kodeks spolek handlowych (KSH)",
+    "tytul": "Ustawa z dnia 15 września 2000 r. Kodeks spółek handlowych.",
+    "displayAddress": "Dz.U. 2000 nr 94 poz. 1037",
+    "status": "akt posiada tekst jednolity",
+    "ma_tekst_jednolity": false
+  },
+  "DU/2018/647": {
+    "opis_programowy": "ustawa o CEIDG",
+    "tytul": "Ustawa z dnia 6 marca 2018 r. o Centralnej Ewidencji i Informacji o Działalności Gospodarczej i Punkcie Informacji dla Przedsiębiorcy",
+    "displayAddress": "Dz.U. 2018 poz. 647",
     "status": "akt posiada tekst jednolity",
     "ma_tekst_jednolity": false
   }
