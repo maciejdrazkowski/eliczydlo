@@ -2252,7 +2252,7 @@ def zbadz_skladnik(
 
 
 def ustaw_wynagrodzenie_natura(
-    _cfg: Konfiguracja,
+    cfg: Konfiguracja,
     conn: sqlite3.Connection,
     *,
     wpis_id: int,
@@ -2260,7 +2260,7 @@ def ustaw_wynagrodzenie_natura(
     kontekst: Kontekst,
 ) -> None:
     """Okno, strona i CLI zapisują wynagrodzenie w naturze tą samą funkcją `uslugi`."""
-    uslugi_kpir.ustaw_wynagrodzenie_natura(conn, wpis_id=wpis_id, kwota=kwota, kontekst=kontekst)
+    uslugi_kpir.ustaw_wynagrodzenie_natura(cfg, conn, wpis_id=wpis_id, kwota=kwota, kontekst=kontekst)
 
 
 def uzupelnij_dane_jpk_st(

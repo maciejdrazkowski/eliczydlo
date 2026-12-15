@@ -1054,6 +1054,7 @@ def uzupelnij_dane_jpk_st_i_eksportuj(
 
 
 def ustaw_wynagrodzenie_natura(
+    cfg: Konfiguracja,
     conn: sqlite3.Connection,
     *,
     wpis_id: int,
@@ -1063,6 +1064,7 @@ def ustaw_wynagrodzenie_natura(
     """Zapisuje wynagrodzenie w naturze wpisu KPiR, którego koszt jest też w innej kolumnie
     (objaśnienie 22 pkt 2 lit. b). `kwota` to tekst z formularza (przecinek albo kropka), bo
     klienci nie importują `decimal`. Zasady i odmowy robi `kpir.model.ustaw_wynagrodzenie_natura`."""
+    wymagaj_kpir(cfg)
     with operacja(conn, kontekst):
         kpir_model.ustaw_wynagrodzenie_natura(conn, wpis_id, parsuj_kwote(kwota))
 

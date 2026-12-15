@@ -899,6 +899,7 @@ def _polecenie_kpir_natura(args: argparse.Namespace) -> int:
     cfg, conn = _otworz_baze(args)
     try:
         uslugi_kpir.ustaw_wynagrodzenie_natura(
+            cfg,
             conn,
             wpis_id=args.wpis,
             kwota=args.kwota,
