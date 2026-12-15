@@ -91,6 +91,12 @@ ZAKRES_WEZWANIA = "wezwania"
 ZAKRES_MIESIECZNY = "miesieczny"
 ZAKRES_ROCZNY = "roczny"
 ZAKRES_CIT = "cit"
+#: `VAT`: stawki podatku od towarów i usług (art. 146ef ust. 1 ustawy o VAT,
+#: okres warunku obronnego). Osobny zakres, nie `MIESIECZNY`: dopisanie
+#: stawki nie może zmienić stempla zamkniętego miesiąca, dopóki żaden miesięczny
+#: moduł jej nie liczy. Gdy moduł faktur zacznie ją czytać, zakres trzeba ocenić
+#: od nowa, bo wtedy stempel miesiąca powinien ją zawierać.
+ZAKRES_VAT = "vat"
 
 
 @dataclass(frozen=True)
@@ -240,6 +246,12 @@ CIT_STAWKA_OBNIZONA = "cit_stawka_obnizona"
 #: i pozycja skrzynki (`uslugi.skrzynka`), więc zakres INFORMACYJNY:
 #: żadna kwota podatkowa i żaden stempel nie zależą od tej reguły.
 LIMIT_ZWOLNIENIA_VAT_ART113 = "limit_zwolnienia_vat_art113"
+#: Stawki VAT z art. 146ef ust. 1 pkt 1 i 2 ustawy o VAT: 23 % i 8 % w okresie
+#: warunku obronnego. Dwa klucze, bo to dwa punkty tego ustępu. Koniec okresu
+#: ustala obwieszczenie z ust. 2, które w rejestrze nie jest zapisane, więc
+#: reguła nie ma daty końca i liczy się do odwołania.
+VAT_STAWKA_PODSTAWOWA = "vat_stawka_podstawowa"
+VAT_STAWKA_OBNIZONA_8 = "vat_stawka_obnizona_8"
 #: Stawki ryczałtu od przychodów ewidencjonowanych — art. 12 ust. 1 ustawy
 #: o zryczałtowanym podatku dochodowym. Jeden klucz na punkt. Stawki liczy
 #: ewidencja przychodów (`podatki/ryczalt.py`), nie miesięczny stempel KPiR,
@@ -1503,6 +1515,41 @@ REGULY: tuple[Regula, ...] = (
             Podstawa("DU/2004/535", "art. 113 ust. 1a"),
         ),
     ),
+    Regula(
+        klucz=VAT_STAWKA_PODSTAWOWA,
+        wartosc=Decimal("0.23"),
+        obowiazuje_od=date(2024, 1, 1),
+        obowiazuje_do=None,
+        zrodlo=(
+            "art. 146ef ust. 1 pkt 1 ustawy o VAT (tekst jednolity Dz.U. 2026 "
+            "poz. 1263): w okresie od 1 stycznia 2024 r. do końca roku, w którym "
+            "wydatki na obronę przekroczą 3 % PKB, stawka z art. 41 ust. 1 i 13 "
+            "wynosi 23 %. Koniec okresu ustala obwieszczenie MF z art. 146ef ust. 2; "
+            "w M.P. takiego obwieszczenia nie ma (wyszukanie ELI 15.12.2026), więc "
+            "reguła nie ma daty końca. Sprawdzone 15.12.2026"
+        ),
+        zakres=ZAKRES_VAT,
+        podstawy=(
+            Podstawa("DU/2004/535", "art. 146ef ust. 1 pkt 1"),
+        ),
+    ),
+    Regula(
+        klucz=VAT_STAWKA_OBNIZONA_8,
+        wartosc=Decimal("0.08"),
+        obowiazuje_od=date(2024, 1, 1),
+        obowiazuje_do=None,
+        zrodlo=(
+            "art. 146ef ust. 1 pkt 2 ustawy o VAT (tekst jednolity Dz.U. 2026 "
+            "poz. 1263): w tym samym okresie stawka z art. 41 ust. 2 wynosi 8 %. "
+            "Koniec okresu ustala obwieszczenie MF z art. 146ef ust. 2; w M.P. "
+            "takiego obwieszczenia nie ma (wyszukanie ELI 15.12.2026), więc reguła "
+            "nie ma daty końca. Sprawdzone 15.12.2026"
+        ),
+        zakres=ZAKRES_VAT,
+        podstawy=(
+            Podstawa("DU/2004/535", "art. 146ef ust. 1 pkt 2"),
+        ),
+    ),
     # Punkt 1 przed 1.01.2027: wolne zawody (brzmienie z Dz.U. 2025 poz. 843).
     # Koniec okna to granica zmiany z Dz.U. 2026 poz. 1585, nie koniec
     # obowiązywania stawki — stawka 17% przechodzi na nowe brzmienie.
@@ -1957,6 +2004,14 @@ GDZIE_SZUKAC: dict[str, str] = {
     LIMIT_ZWOLNIENIA_VAT_ART113: (
         "art. 113 ust. 1 ustawy o VAT (limit zwolnienia podmiotowego; "
         "tekst jednolity Dz.U. 2026 poz. 1263)"
+    ),
+    VAT_STAWKA_PODSTAWOWA: (
+        "obwieszczenie Ministra Finansów w Monitorze Polskim o końcu okresu "
+        "stawek z art. 146ef ust. 2 ustawy o VAT (stawka 23 %, art. 146ef ust. 1 pkt 1)"
+    ),
+    VAT_STAWKA_OBNIZONA_8: (
+        "obwieszczenie Ministra Finansów w Monitorze Polskim o końcu okresu "
+        "stawek z art. 146ef ust. 2 ustawy o VAT (stawka 8 %, art. 146ef ust. 1 pkt 2)"
     ),
     RYCZALT_STAWKA_PKT_1: "art. 12 ust. 1 pkt 1 ustawy o zryczałtowanym podatku dochodowym (stawka 17%)",
     RYCZALT_STAWKA_PKT_2: "art. 12 ust. 1 pkt 2 ustawy o zryczałtowanym podatku dochodowym (stawka 15%)",

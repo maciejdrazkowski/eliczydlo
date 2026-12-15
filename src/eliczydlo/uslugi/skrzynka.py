@@ -1622,6 +1622,9 @@ _KLUCZE_WSPOLNE = frozenset(
         rejestr_regul.LIMIT_ZWOLNIENIA_VAT_ART113,
         rejestr_regul.ODSETEKI_HANDLOWE_STOPA,
         rejestr_regul.SWIADCZENIE_RODZICIELSKIE_MIESIECZNE,
+        # Stawki VAT z art. 146ef ust. 1 ustawy o VAT są takie same dla JDG i spółki.
+        rejestr_regul.VAT_STAWKA_PODSTAWOWA,
+        rejestr_regul.VAT_STAWKA_OBNIZONA_8,
     }
 )
 
