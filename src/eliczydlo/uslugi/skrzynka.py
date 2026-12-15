@@ -1057,6 +1057,26 @@ def _terminy_zmian_ksef(dzisiaj: date) -> tuple[terminarz_model.Termin, ...]:
     )
 
 
+def _terminy_vat_r(conn: sqlite3.Connection) -> tuple[tuple[date, str], ...]:
+    """Zgłoszenie VAT-R przed zmianą statusu VAT na czynny w profilu podatnika.
+
+    Art. 96 ust. 5 ustawy o VAT: zgłoszenie (aktualizację) składa się przed dniem, od którego status
+    się zmienia: przed pierwszą sprzedażą opodatkowaną, przed utratą zwolnienia albo przed początkiem
+    miesiąca rezygnacji ze zwolnienia. Zmiana profilu wchodzi zawsze od jego dnia początku, więc każdy
+    z tych terminów wypada w dniu poprzedzającym ten dzień. Termin nie przesuwa się na dzień roboczy: zgłoszenie
+    ma być złożone przed zdarzeniem, a przesunięcie wypadłoby już po nim."""
+    profile = sorted(podatki_profil.lista(conn), key=lambda p: p.obowiazuje_od)
+    return tuple(
+        (
+            nowy.obowiazuje_od - timedelta(days=1),
+            f"zgłoszenie VAT-R przed {nowy.obowiazuje_od.isoformat()}: zmiana statusu VAT na czynny "
+            "(art. 96 ust. 5 ustawy o VAT)",
+        )
+        for poprzedni, nowy in zip(profile, profile[1:])
+        if nowy.status_vat == "czynny" and poprzedni.status_vat != "czynny"
+    )
+
+
 def terminy_podmiotu(
     cfg: Konfiguracja, conn: sqlite3.Connection, dzisiaj: date
 ) -> list[terminarz_model.Termin]:
@@ -1096,7 +1116,7 @@ def terminy_podmiotu(
                     *_terminy_pit11(conn),
                     *_terminy_pit4(conn),
                 ),
-                terminy_jednorazowe_nieprzesuwane=tuple(nieprzesuwane),
+                terminy_jednorazowe_nieprzesuwane=(*nieprzesuwane, *_terminy_vat_r(conn)),
             ),
             *_terminy_zmian_ksef(dzisiaj),
         ],

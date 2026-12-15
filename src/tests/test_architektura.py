@@ -949,6 +949,8 @@ _R8_POD_BRAMA: dict[str, Callable[[Konfiguracja, sqlite3.Connection], object]] =
 #: skarbowego` dotyczy PIT-36L **i VAT** i woła ją krok 6 obu form
 #: (`uslugi.rozliczenie`).
 _R8_JAWNIE_WSPOLNE: dict[str, Callable[[Konfiguracja, sqlite3.Connection], object]] = {
+    # Zamienia tekst z okna, strony albo CLI na odpowiedź; nie liczy nic o formie prawnej.
+    "wylaczenia_art113_z_tekstu": lambda cfg, conn: uslugi_podatki.wylaczenia_art113_z_tekstu("brak"),
     "dane_ewidencji_wplat": lambda cfg, conn: uslugi_podatki.dane_ewidencji_wplat(cfg, conn, 2027),
     "zapisz_wplate": lambda cfg, conn: uslugi_podatki.zapisz_wplate(
         cfg,
@@ -1166,8 +1168,10 @@ def test_regula_8_obie_listy_wyczerpuja_publiczne_funkcje_modulu():
         f"  bez przypisania (dopisz do jednej z list, z powodem): {sorted(publiczne - opisane)}\n"
         f"  na liście, a nie ma ich w module (wykreśl): {sorted(opisane - publiczne)}"
     )
-    assert len(_R8_POD_BRAMA) == 22 and len(_R8_JAWNIE_WSPOLNE) == 7, (
-        "Zestawienie wylicza 22 funkcje pod bramą i 7 jawnie wspólnych; "
+    assert len(_R8_POD_BRAMA) == 22 and len(_R8_JAWNIE_WSPOLNE) == 8, (
+        "Zestawienie wylicza 22 funkcje pod bramą i 8 jawnie wspólnych; "
+        "zamiana tekstu odpowiedzi o wyłączenia na krotkę (`wylaczenia_art113_z_tekstu`) "
+        "nie liczy formy prawnej; "
         "ręczna suma składek za pierwszy niepełny miesiąc "
         "`zapisz_skladke_reczna` jest pod bramą, bo zapisuje składkę "
         "przedsiębiorcy, a spółka jej nie ma; "

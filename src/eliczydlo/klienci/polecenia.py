@@ -2459,6 +2459,7 @@ def zapisz_profil_podatkowy(
     nazwa_urzedu: str,
     adres_urzedu: str,
     nip_urzedu: str | None = None,
+    wylaczenia_art113: tuple[str, ...] | None = None,
 ) -> WynikZapisuProfilu:
     """„+ Dodaj profil" — zakłada profil OTWARTY;
     baza odmówi (`podatki.nakladanie_okresow_profilu`), gdy
@@ -2478,6 +2479,7 @@ def zapisz_profil_podatkowy(
         nazwa_urzedu=nazwa_urzedu,
         adres_urzedu=adres_urzedu,
         nip_urzedu=nip_urzedu,
+        wylaczenia_art113=wylaczenia_art113,
     )
 
 
@@ -2494,6 +2496,7 @@ def zaplanuj_zmiane_profilu_podatkowego(
     nazwa_urzedu: str,
     adres_urzedu: str,
     nip_urzedu: str | None = None,
+    wylaczenia_art113: tuple[str, ...] | None = None,
 ) -> WynikZapisuProfilu:
     """„Zaplanuj zmianę profilu" — CZYNNOŚĆ ODDZIELNA
     od `zapisz_profil_podatkowy`, nie tryb edycji istniejącego wiersza:
@@ -2513,6 +2516,7 @@ def zaplanuj_zmiane_profilu_podatkowego(
         nazwa_urzedu=nazwa_urzedu,
         adres_urzedu=adres_urzedu,
         nip_urzedu=nip_urzedu,
+        wylaczenia_art113=wylaczenia_art113,
     )
 
 

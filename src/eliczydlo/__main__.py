@@ -37,6 +37,7 @@ from eliczydlo import __version__
 from eliczydlo.kpir.reguly import RegulaZakupu, zdanie_propozycji
 from eliczydlo.podatki import status_vat as podatki_status_vat
 from eliczydlo.podatki import wplaty as podatki_wplaty
+from eliczydlo.podatki.profil import WYLACZENIA_ART113_UST13
 from eliczydlo.zlozenia.model import (
 
     KANALY as ZLOZENIA_KANALY,
@@ -2179,6 +2180,7 @@ def _polecenie_podatki_profil_zapisz(args: argparse.Namespace) -> int:
             nazwa_urzedu=args.nazwa_urzedu,
             adres_urzedu=args.adres_urzedu,
             nip_urzedu=args.nip_urzedu,
+            wylaczenia_art113=uslugi_podatki.wylaczenia_art113_z_tekstu(args.wylaczenia_art113),
         )
     except (NieprawidloweDaneError, PodatkiError) as e:
         print(f"BŁĄD: {e}")
@@ -2220,6 +2222,7 @@ def _polecenie_podatki_profil_zaplanuj_zmiane(args: argparse.Namespace) -> int:
             nazwa_urzedu=args.nazwa_urzedu,
             adres_urzedu=args.adres_urzedu,
             nip_urzedu=args.nip_urzedu,
+            wylaczenia_art113=uslugi_podatki.wylaczenia_art113_z_tekstu(args.wylaczenia_art113),
         )
     except (NieprawidloweDaneError, PodatkiError) as e:
         print(f"BŁĄD: {e}")
@@ -11843,6 +11846,15 @@ def _uruchom(argv: list[str] | None = None) -> int:
     profil_zapisz.add_argument(
         "--nip-urzedu", default=None, metavar="NIP", help="NIP urzędu — opcjonalny"
     )
+    profil_zapisz.add_argument(
+        "--wylaczenia-art113",
+        default=None,
+        metavar="KODY|brak",
+        help=(
+            "wymagane przy statusie zwolniony: \"brak\" albo rodzaje działalności wyłączone "
+            "z art. 113 ust. 13, po przecinku; dopuszczalne: " + ", ".join(WYLACZENIA_ART113_UST13)
+        ),
+    )
 
     profil_zaplanuj = profil_sub.add_parser(
         "zaplanuj-zmiane",
@@ -11868,6 +11880,15 @@ def _uruchom(argv: list[str] | None = None) -> int:
     profil_zaplanuj.add_argument("--adres-urzedu", required=True)
     profil_zaplanuj.add_argument(
         "--nip-urzedu", default=None, metavar="NIP", help="NIP urzędu — opcjonalny"
+    )
+    profil_zaplanuj.add_argument(
+        "--wylaczenia-art113",
+        default=None,
+        metavar="KODY|brak",
+        help=(
+            "wymagane przy statusie zwolniony: \"brak\" albo rodzaje działalności wyłączone "
+            "z art. 113 ust. 13, po przecinku; dopuszczalne: " + ", ".join(WYLACZENIA_ART113_UST13)
+        ),
     )
 
     profil_pokaz = profil_sub.add_parser(
