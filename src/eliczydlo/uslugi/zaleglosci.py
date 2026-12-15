@@ -485,25 +485,30 @@ def zaleglosci(
         for stan in dlugi_zaliczki.values():
             if stan is None:
                 continue
-            okres, termin, przekroczono_prog, niewplacone = stan
-            if okres is None or termin is None or not przekroczono_prog or niewplacone <= 0:
+            okres_pozycji, termin_pozycji, przekroczono_prog, niewplacone = stan
+            if (
+                okres_pozycji is None
+                or termin_pozycji is None
+                or not przekroczono_prog
+                or niewplacone <= 0
+            ):
                 continue
-            obowiazek = _nazwa_zaliczki(conn, okres, start)
+            obowiazek = _nazwa_zaliczki(conn, okres_pozycji, start)
             pozycja = _pozycja(
                 obowiazek,
                 "wpłata",
-                okres,
-                termin,
+                okres_pozycji,
+                termin_pozycji,
                 dzisiaj,
-                _naprawa_wplaty(wplaty.RODZAJ_ZALICZKA_PIT, okres),
+                _naprawa_wplaty(wplaty.RODZAJ_ZALICZKA_PIT, okres_pozycji),
                 brakuje=niewplacone,
             )
             pozycje.append(
                 replace(
                     pozycja,
                     zdanie=(
-                        f"{obowiazek} za {okres}: na dzień terminu "
-                        f"{termin.data.strftime('%d.%m.%Y')} podatek należny od dochodu od "
+                        f"{obowiazek} za {okres_pozycji}: na dzień terminu "
+                        f"{termin_pozycji.data.strftime('%d.%m.%Y')} podatek należny od dochodu od "
                         "początku roku przewyższył wpłacone zaliczki o więcej niż "
                         "1 000 zł, więc wpłacie podlegała cała różnica (art. 44 ust. "
                         f"15 ustawy o PIT); do dziś brakuje {formatuj_kwote(niewplacone)} "

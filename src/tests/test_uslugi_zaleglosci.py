@@ -938,11 +938,13 @@ def _silnik_policzyl_zaliczke(wynik: uslugi_zaleglosci.Zaleglosci) -> None:
     ] == []
 
 
-def test_strata_po_dochodzie_nie_zdejmuje_zaleglosci_na_prawdziwej_bazie(tmp_path, conn):
-    # VIII: zaliczka 1 900, termin za sierpień (20.09 wypada w niedzielę, więc
-    # przesunięty na poniedziałek 21.09). IX: dochód
-    # narastająco −3 000, podatek i zaliczka 0, suma należnych zostaje 1 900.
-    # Zaległość za VIII trwa: strata obniża podatek, nie sumę należnych.
+def test_strata_po_dochodzie_zdejmuje_zaleglosc_bo_podatek_narastajaco_spada_do_zera(
+    tmp_path, conn
+):
+    # VIII: zaliczka 1 900, termin za sierpień przesunięty na poniedziałek 21.09.
+    # IX: dochód narastająco −3 000, podatek i zaliczka 0. Zaległość to podatek należny od
+    # dochodu od początku roku (K2.20 planu, art. 44 ust. 15): 0, więc pozycji za VIII nie ma.
+    # Suma należnych 1 900 została w silniku miesięcznym, ale zaległości z niej nie liczymy.
     cfg = _cfg(tmp_path)
     _profile_vat_od_wrzesnia(conn)
     _kpir_1900_i_strata(conn)
@@ -955,21 +957,20 @@ def test_strata_po_dochodzie_nie_zdejmuje_zaleglosci_na_prawdziwej_bazie(tmp_pat
 
     wynik = uslugi_zaleglosci.zaleglosci(cfg, conn, dzisiaj=DZIS)
     _silnik_policzyl_zaliczke(wynik)
-    assert [(z.obowiazek, z.okres, z.brakuje, z.termin) for z in _pozycje_zaliczki(wynik)] == [
-        ("Zaliczka PIT-36L", "2026-08", Decimal("1900"), date(2026, 9, 21))
-    ]
+    assert _pozycje_zaliczki(wynik) == []
 
 
-def test_wplata_po_terminie_zmniejsza_zaleglosc_a_strata_jej_nie_zdejmuje(tmp_path, conn):
+def test_wplata_po_terminie_zmniejsza_zaleglosc_przed_terminem_straty(tmp_path, conn):
     # Wpłata 700 zł ZA VIII dnia 25.09 (po terminie 21.09) nie cofa obowiązku:
-    # 1 900 − 700 = 1 200. Termin za IX (20.10) widzi tę samą wpłatę: 1 900 − 700
-    # = 1 200 > 1 000, więc kwota ta sama, a okres zostaje VIII.
+    # 1 900 − 700 = 1 200. Dzień 26.09, termin IX (20.10) jeszcze nie minął, więc
+    # ostatnim miesiącem z minionym terminem jest VIII i to on daje kwotę. Po 20.10 kwota
+    # byłaby podatkiem narastająco za IX (0), jak w teście wyżej.
     cfg = _cfg(tmp_path)
     _profile_vat_od_wrzesnia(conn)
     _kpir_1900_i_strata(conn)
     _wplata_zaliczki(conn, date(2026, 9, 25), "2026-08", "700")
 
-    wynik = uslugi_zaleglosci.zaleglosci(cfg, conn, dzisiaj=DZIS)
+    wynik = uslugi_zaleglosci.zaleglosci(cfg, conn, dzisiaj=date(2026, 9, 26))
     _silnik_policzyl_zaliczke(wynik)
     assert [(z.okres, z.brakuje, z.termin) for z in _pozycje_zaliczki(wynik)] == [
         ("2026-08", Decimal("1200"), date(2026, 9, 21))
