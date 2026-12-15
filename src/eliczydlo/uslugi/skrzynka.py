@@ -1678,9 +1678,8 @@ _KLUCZE_OSOBY_FIZYCZNEJ = frozenset(
         rejestr_regul.SKLADKA_ZDROWOTNA_LIMIT_ODLICZENIA_ROCZNY,
         rejestr_regul.MINIMALNE_WYNAGRODZENIE,
         rejestr_regul.ULGA_NA_START_LIMIT_MIESIECY,
-        # Terminy zgłoszeń po zmianie danych dotyczą wyłącznie JDG (CEIDG i NIP-8); spółka zgłasza do KRS.
+        # Termin wniosku o zmianę danych dotyczy wyłącznie JDG (CEIDG i NIP); spółka zgłasza do KRS.
         rejestr_regul.ZMIANA_DANYCH_CEIDG_TERMIN_DNI,
-        rejestr_regul.ZMIANA_DANYCH_NIP_TERMIN_DNI,
         rejestr_regul.RYCZALT_STAWKA_PKT_1,
         rejestr_regul.RYCZALT_STAWKA_PKT_2,
         rejestr_regul.RYCZALT_STAWKA_PKT_2A,

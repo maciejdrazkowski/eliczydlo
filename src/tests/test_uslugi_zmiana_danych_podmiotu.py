@@ -1,4 +1,4 @@
-"""Zmiana danych JDG w CEIDG i NIP-8: data w dzienniku zdarzeń i termin 7 dni.
+"""Zmiana danych JDG w CEIDG: data w dzienniku zdarzeń i jeden termin 7 dni.
 
 Termin jest nieprzesuwany: 6.03.2027 (sobota) daje 13.03.2027 (sobota) bez przesunięcia.
 Dowód idzie przez `terminy_podmiotu`, czyli tę samą listę, którą widzi skrzynka i pulpit.
@@ -62,16 +62,16 @@ def _wpisy_zmian(conn) -> int:
     )
 
 
-def test_zmiana_3_03_2027_daje_termin_10_03_2027_w_ceidg_i_nip(jdg):
+def test_zmiana_3_03_2027_daje_jeden_termin_10_03_2027_wniosku_w_ceidg(jdg):
     cfg, conn = jdg
     _zapisz(cfg, conn, date(2027, 3, 3))
 
     terminy = uslugi_zmiana.terminy(conn)
 
-    assert sorted(dzien for dzien, _ in terminy) == [date(2027, 3, 10), date(2027, 3, 10)]
-    opisy = " ".join(opis for _, opis in terminy)
-    assert "CEIDG" in opisy
-    assert "NIP-8" in opisy
+    # 3.03.2027 + 7 dni (art. 15 ust. 1 pkt 1 lit. a ustawy o CEIDG) = 10.03.2027.
+    assert [dzien for dzien, _ in terminy] == [date(2027, 3, 10)]
+    [(_, opis)] = terminy
+    assert opis.startswith("Wniosek o zmianę wpisu w CEIDG (aktualizuje też dane zgłoszenia NIP)")
 
 
 def test_zmiana_6_03_2027_termin_13_03_nie_przesuwa_sie_z_soboty(jdg):
@@ -91,7 +91,7 @@ def test_termin_zmiany_jest_w_terminach_podmiotu_bez_przesuniecia(jdg):
     terminy = uslugi_skrzynka.terminy_podmiotu(cfg, conn, date(2027, 3, 1))
 
     trafienia = [t for t in terminy if t.data == date(2027, 3, 13)]
-    assert len(trafienia) == 2
+    assert len(trafienia) == 1
     assert all(t.data_ustawowa == date(2027, 3, 13) for t in trafienia)
 
 

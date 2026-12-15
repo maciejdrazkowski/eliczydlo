@@ -55,10 +55,24 @@
     "status": "akt posiada tekst jednolity",
     "ma_tekst_jednolity": false
   },
+  "DU/1995/702": {
+    "opis_programowy": "ustawa o zasadach ewidencji i identyfikacji podatnikow i platnikow",
+    "tytul": "Ustawa z dnia 13 października 1995 r. o zasadach ewidencji i identyfikacji podatników i płatników.",
+    "displayAddress": "Dz.U. 1995 nr 142 poz. 702",
+    "status": "akt posiada tekst jednolity",
+    "ma_tekst_jednolity": false
+  },
   "DU/2018/646": {
     "opis_programowy": "Prawo przedsiebiorcow",
     "tytul": "Ustawa z dnia 6 marca 2018 r. - Prawo przedsiębiorców",
     "displayAddress": "Dz.U. 2018 poz. 646",
+    "status": "akt posiada tekst jednolity",
+    "ma_tekst_jednolity": false
+  },
+  "DU/2018/647": {
+    "opis_programowy": "ustawa o CEIDG",
+    "tytul": "Ustawa z dnia 6 marca 2018 r. o Centralnej Ewidencji i Informacji o Działalności Gospodarczej i Punkcie Informacji dla Przedsiębiorcy.",
+    "displayAddress": "Dz.U. 2018 poz. 647",
     "status": "akt posiada tekst jednolity",
     "ma_tekst_jednolity": false
   },

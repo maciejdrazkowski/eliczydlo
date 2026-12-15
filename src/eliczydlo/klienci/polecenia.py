@@ -2975,7 +2975,7 @@ def potwierdz_zera_jpk_kr_pd(
 def zapisz_zmiane_danych_podmiotu(
     cfg: Konfiguracja, conn: sqlite3.Connection, data_zmiany: date, *, kontekst: Kontekst
 ) -> date:
-    """Wpisuje w dzienniku datę zmiany danych JDG: od niej liczy się termin 7 dni w CEIDG i NIP-8."""
+    """Wpisuje w dzienniku datę zmiany danych JDG: od niej liczy się termin 7 dni na wniosek w CEIDG."""
     return uslugi_zmiana_danych.zapisz(cfg, conn, data_zmiany, kontekst=kontekst)
 
 

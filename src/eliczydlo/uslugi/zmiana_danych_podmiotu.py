@@ -1,13 +1,13 @@
-"""Zmiana danych JDG w CEIDG i w zgłoszeniu identyfikacyjnym NIP-8: data zdarzenia i termin.
+"""Zmiana danych JDG w CEIDG: data zdarzenia i termin.
 
 Człowiek podaje datę zmiany danych. Data trafia do dziennika zdarzeń podmiotu, wzorem
 potwierdzenia zer w JPK_KR_PD. Termin liczy `terminy`, a `uslugi.skrzynka.terminy_podmiotu`
 dokłada go do terminów nieprzesuwanych: art. 12 Ordynacji podatkowej dotyczy terminów
-podatkowych, a zgłoszeń do CEIDG i NIP-8 nie przesuwa się na dzień roboczy.
+podatkowych, a wniosku do CEIDG nie przesuwa się na dzień roboczy.
 
 Liczba dni i jej podstawa są w rejestrze reguł (`podatki.rejestr_regul`), nie w tym module.
-Jedna zmiana daje dwa terminy o tej samej dacie: wniosek w CEIDG i zgłoszenie NIP-8. Program
-nie wie, którego z nich wymaga konkretna zmiana (np. samego rachunku), więc pokazuje oba.
+Wniosek o zmianę wpisu w CEIDG aktualizuje też dane zgłoszenia NIP, więc jedna zmiana daje
+jeden termin i nie ma osobnego zgłoszenia NIP-8.
 
 Spółka tej drogi nie ma: jej zmiany idą do KRS, a termin liczy się w `_terminy_spolki`.
 """
@@ -29,11 +29,8 @@ from eliczydlo.uslugi.ksiegi_dokumenty import prowadzi_ksiegi_handlowe
 OPERACJA = "podmiot.zmiana_danych"
 ENCJA = "zmiana_danych_podmiotu"
 
-#: Zgłoszenie i klucz reguły, z której bierze się liczba dni.
-_ZGLOSZENIA: tuple[tuple[str, str], ...] = (
-    (rejestr_regul.ZMIANA_DANYCH_CEIDG_TERMIN_DNI, "Wniosek o zmianę wpisu w CEIDG"),
-    (rejestr_regul.ZMIANA_DANYCH_NIP_TERMIN_DNI, "Zgłoszenie aktualizacyjne NIP-8"),
-)
+#: Opis terminu w skrzynce; liczba dni idzie z reguły `ZMIANA_DANYCH_CEIDG_TERMIN_DNI`.
+_OPIS_ZGLOSZENIA = "Wniosek o zmianę wpisu w CEIDG (aktualizuje też dane zgłoszenia NIP)"
 
 
 def zapisz(cfg: Konfiguracja, conn: sqlite3.Connection, data_zmiany: date, *, kontekst: Kontekst) -> date:
@@ -54,17 +51,16 @@ def zapisz(cfg: Konfiguracja, conn: sqlite3.Connection, data_zmiany: date, *, ko
 
 
 def terminy(conn: sqlite3.Connection) -> list[tuple[date, str]]:
-    """Terminy zgłoszeń po wpisanych zmianach, w formie dla `terminy_jednorazowe_nieprzesuwane`."""
+    """Terminy wniosków po wpisanych zmianach, w formie dla `terminy_jednorazowe_nieprzesuwane`."""
     wynik: list[tuple[date, str]] = []
     for data_zmiany in _daty(conn):
-        for klucz, zgloszenie in _ZGLOSZENIA:
-            dni = int(rejestr_regul.wartosc(klucz, data_zmiany))
-            wynik.append(
-                (
-                    data_zmiany + timedelta(days=dni),
-                    f"{zgloszenie} po zmianie danych z {data_zmiany:%d.%m.%Y} ({dni} dni od zmiany)",
-                )
+        dni = int(rejestr_regul.wartosc(rejestr_regul.ZMIANA_DANYCH_CEIDG_TERMIN_DNI, data_zmiany))
+        wynik.append(
+            (
+                data_zmiany + timedelta(days=dni),
+                f"{_OPIS_ZGLOSZENIA} po zmianie danych z {data_zmiany:%d.%m.%Y} ({dni} dni od zmiany)",
             )
+        )
     return wynik
 
 

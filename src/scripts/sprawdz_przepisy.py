@@ -124,7 +124,12 @@ AKTY_BAZOWE: Mapping[str, AktBazowy] = {
     "DU/1998/930": AktBazowy("ustawa o zryczałtowanym podatku dochodowym od niektórych przychodów osiąganych przez osoby fizyczne"),
     # Terminy sprawozdania i zamknięcia roku nie mają kluczy w rejestrze reguł.
     "DU/1994/591": AktBazowy("ustawa o rachunkowości"),
+    "DU/1995/702": AktBazowy(
+        "ustawa o zasadach ewidencji i identyfikacji podatników i płatników",
+        ("zmiana_danych_ceidg_termin_dni",),
+    ),
     "DU/2018/646": AktBazowy("ustawa - Prawo przedsiębiorców", ("ulga_na_start_limit_miesiecy",)),
+    "DU/2018/647": AktBazowy("ustawa o CEIDG", ("zmiana_danych_ceidg_termin_dni",)),
     # Ustawa ramowa: wartości przychodzą z rozporządzeń pod jej podstawą.
     "DU/2002/1679": AktBazowy("ustawa o minimalnym wynagrodzeniu za pracę"),
     "DU/2005/1373": AktBazowy("rozporządzenie w sprawie naliczania odsetek za zwłokę oraz opłaty prolongacyjnej"),

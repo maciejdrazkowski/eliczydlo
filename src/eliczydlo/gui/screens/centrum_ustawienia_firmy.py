@@ -265,8 +265,9 @@ class EkranCentrumUstawieniaFirmy(QWidget):
         karta_zmiany = Karta("Zmiana danych w CEIDG i NIP-8")
         karta_zmiany.dodaj(
             QLabel(
-                "Zmianę danych w CEIDG i w zgłoszeniu NIP-8 zgłasza się w ciągu 7 dni od zmiany. "
-                "Wpisz dzień zmiany: program pokaże termin w skrzynce pracy."
+                "Zmianę danych zgłasza się wnioskiem o zmianę wpisu w CEIDG w ciągu 7 dni od zmiany; "
+                "ten wniosek aktualizuje też dane zgłoszenia NIP. Wpisz dzień zmiany: program pokaże termin "
+                "w skrzynce pracy."
             )
         )
         karta_zmiany.dodaj(self._pole_dzien_zmiany)

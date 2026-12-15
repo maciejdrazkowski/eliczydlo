@@ -25,7 +25,7 @@
 {% if jdg %}
 <section aria-labelledby="naglowek-zmiana-danych">
   <div class="karta-naglowek"><h2 id="naglowek-zmiana-danych">Zmiana danych w CEIDG i NIP-8</h2></div>
-  {{ komunikat("uwaga", "Zmiana danych w CEIDG (wpis) albo w zgłoszeniu NIP-8 (także rachunku firmowego) trzeba zgłosić w ciągu 7 dni od zmiany. Wpisz dzień zmiany: program pokaże termin w skrzynce pracy.") }}
+  {{ komunikat("uwaga", "Zmianę danych (także rachunku firmowego) zgłasza się wnioskiem o zmianę wpisu w CEIDG w ciągu 7 dni od zmiany; ten wniosek aktualizuje też dane zgłoszenia NIP. Wpisz dzień zmiany: program pokaże termin w skrzynce pracy.") }}
   {% call formularz("/centrum/ustawienia-firmy/zmiana-danych", "wynik-zmiana-danych", token_zmiany, "Zapisz datę zmiany") %}
     <p class="pole"><label for="data_zmiany">Dzień zmiany danych</label>
     <input type="date" id="data_zmiany" name="data_zmiany" value="{{ dzisiaj }}" required></p>
