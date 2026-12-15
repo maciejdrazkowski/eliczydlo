@@ -837,6 +837,7 @@ def zapisz_remanent_koncowy_i_eksportuj(
             sciezka_dokumentu=sciezka_dokumentu,
             pierwszy_rok_dzialalnosci=cfg.data_rozpoczecia.year,
             pozycje=pozycje,
+            dzien_zakonczenia=cfg.data_zakonczenia,
         )
         # Jw. `zapisz_remanent_i_eksportuj` — czysty odczyt, ślad (jeśli
         # jest) zostawiony już wewnątrz `zapisz_remanent_koncowy`.

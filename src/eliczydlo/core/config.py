@@ -362,6 +362,28 @@ class Konfiguracja:
         wartosc: date = self.dane_surowe["dzialalnosc"]["data_rozpoczecia"]
         return wartosc
 
+    @property
+    def data_zakonczenia(self) -> date | None:
+        """Dzień zakończenia działalności z config.toml [dzialalnosc]
+        data_zakonczenia, albo `None`, gdy klucza nie ma: działalność trwa.
+        Brak klucza nie jest błędem i nie zmienia istniejących baz — tylko
+        klucz obecny wyłącza terminy po tym dniu i wymusza remanent na ten
+        dzień. Data musi przypadać nie wcześniej niż rozpoczęcie działalności."""
+        wartosc = self.dane_surowe["dzialalnosc"].get("data_zakonczenia")
+        if wartosc is None:
+            return None
+        if not isinstance(wartosc, date):
+            raise KonfiguracjaError(
+                "config.toml [dzialalnosc] data_zakonczenia musi być datą TOML (RRRR-MM-DD).",
+                kod="konfiguracja.data_zakonczenia",
+            )
+        if wartosc < self.data_rozpoczecia:
+            raise KonfiguracjaError(
+                "config.toml [dzialalnosc] data_zakonczenia wypada przed data_rozpoczecia.",
+                kod="konfiguracja.data_zakonczenia",
+            )
+        return wartosc
+
     def sciezka(self, klucz: str) -> Path:
         """Zwraca ścieżkę z sekcji [sciezki] jako bezwzględną, wobec
         katalogu głównego repo.

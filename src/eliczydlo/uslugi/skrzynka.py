@@ -124,6 +124,7 @@ from eliczydlo.uslugi import umowy as uslugi_umowy
 from eliczydlo.uslugi import vat_ue as uslugi_vat_ue
 from eliczydlo.uslugi import zaleglosci as uslugi_zaleglosci
 from eliczydlo.uslugi import zus as uslugi_zus
+from eliczydlo.zus.kedu import termin_wyrejestrowania
 from eliczydlo.uslugi import zwolnienie_vat as uslugi_zwolnienie_vat
 
 __all__ = [
@@ -877,6 +878,31 @@ def _terminy_zmian_ksef(dzisiaj: date) -> tuple[terminarz_model.Termin, ...]:
     )
 
 
+def _terminy_zakonczenia(conn: sqlite3.Connection, koniec: date) -> tuple[tuple[date, str], ...]:
+    """Terminy, które rodzi zakończenie działalności JDG w dniu `koniec` (nieprzesuwalne).
+
+    ZWUA liczy się od ostatniego dnia tytułu do ubezpieczeń (`zus.kedu.termin_wyrejestrowania`).
+    Wycena spisu z natury biegnie 14 dni od jego zakończenia; znika, gdy spis z tego dnia już
+    zapisano z pozycjami i wartościami."""
+    zwua = termin_wyrejestrowania(
+        koniec,
+        "ZUS ZWUA: wyrejestrowanie z ubezpieczeń po zakończeniu działalności (7 dni od ostatniego dnia tytułu)",
+    )
+    wynik = [zwua]
+    spis_zapisany = conn.execute(
+        "SELECT 1 FROM remanent WHERE rok = ? AND typ = 'koncowy'", (koniec.year,)
+    ).fetchone()
+    if spis_zapisany is None:
+        wynik.append(
+            (
+                koniec + timedelta(days=terminarz_model.DNI_NA_WYCENE_SPISU),
+                f"Wycena spisu z natury na dzień zakończenia {koniec.isoformat()}: najpóźniej "
+                f"{terminarz_model.DNI_NA_WYCENE_SPISU} dni od zakończenia spisu",
+            )
+        )
+    return tuple(wynik)
+
+
 def terminy_podmiotu(
     cfg: Konfiguracja, conn: sqlite3.Connection, dzisiaj: date
 ) -> list[terminarz_model.Termin]:
@@ -894,18 +920,26 @@ def terminy_podmiotu(
         )
     # Tor KPiR: DRA i zaliczka PIT-36L jako OSOBNE pozycje, JPK tylko gdy
     # dotyczy okresu, plus roczne terminy z `terminarz.model.roczne_kpir`.
-    przesuwane, nieprzesuwane = terminarz_model.roczne_kpir(dzisiaj)
+    koniec = cfg.data_zakonczenia
+    przesuwane, nieprzesuwane = terminarz_model.roczne_kpir(dzisiaj, po_zakonczeniu=koniec)
+    reguly_cykliczne: tuple[tuple[int, str], ...] = (
+        terminarz_model.REGULA_DRA,
+        terminarz_model.REGULA_ZALICZKA_PIT,
+        *_reguly_jpk(cfg, conn, dzisiaj),
+    )
+    lata_jpk_pkpir = range(2026, (koniec.year if koniec is not None else 2026) + 1)
+    if koniec is not None:
+        reguly_cykliczne = tuple(
+            r for r in reguly_cykliczne if terminarz_model.regula_obowiazuje_do(r, dzisiaj, koniec)
+        )
+        nieprzesuwane = [*nieprzesuwane, *_terminy_zakonczenia(conn, koniec)]
     return sorted(
         [
             *najblizsze(
                 dzisiaj,
-                reguly_cykliczne=(
-                    terminarz_model.REGULA_DRA,
-                    terminarz_model.REGULA_ZALICZKA_PIT,
-                    *_reguly_jpk(cfg, conn, dzisiaj),
-                ),
+                reguly_cykliczne=reguly_cykliczne,
                 terminy_jednorazowe=(
-                    terminarz_model.TERMIN_JPK_PKPIR_2026,
+                    *(terminarz_model.termin_jpk_pkpir(r) for r in lata_jpk_pkpir),
                     *przesuwane,
                     *uslugi_tpr.terminy_tpr(cfg, conn),
                     *_terminy_pit4r(conn),
