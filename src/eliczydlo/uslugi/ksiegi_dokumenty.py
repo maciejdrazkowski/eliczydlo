@@ -714,7 +714,10 @@ def zadekretuj_fakture_zakupu(
     `with operacja` i odmawia przez `faktury.faktura_testowa` (
     wariant A) — dekret dla takiej faktury NIE POWSTAJE, w tej funkcji
     ani w `rv_model.zasilanie_zakup`, do którego wywołanie w ogóle nie
-    dochodzi."""
+    dochodzi.
+
+    Fakturę w walucie obcej odmawia przed `with operacja` przez `sprawdz_walute_ksiegowa`,
+    tak samo jak sprzedaż: dekret nie przelicza kwot na złote."""
     wymagaj_ksiegi_handlowe(cfg)
     faktura = _wiersz_faktury(conn, tabela="faktura_zakupu", faktura_id=faktura_id)
     if faktura["sprzedawca_nazwa"] == NAZWA_SPRZEDAWCY_TESTOWEGO:
@@ -733,6 +736,10 @@ def zadekretuj_fakture_zakupu(
             "--potwierdzam-srodowisko`) — dokument ze środowiska "
             "testowego nie stanie się prawdziwy przez zadekretowanie.", kod="faktury.faktura_testowa"
         )
+    # Kwoty dekretu są w złotych (art. 21 ust. 3 ustawy o rachunkowości), a program
+    # nie przelicza jeszcze faktury w walucie obcej, więc kwota w walucie obcej zostałaby
+    # zapisana jak złote.
+    sprawdz_walute_ksiegowa(str(faktura["waluta"]))
     podstawienia = dict(konta or {})
     podstawienia["koszt"] = konto_kosztu
     with operacja(conn, kontekst):

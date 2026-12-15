@@ -60,7 +60,7 @@ def _baza(plik: Path) -> Path:
     return plik.parent / "dane" / "eliczydlo.db"
 
 
-def _wstaw_fakture_zakupu(plik: Path) -> int:
+def _wstaw_fakture_zakupu(plik: Path, *, waluta: str = "PLN") -> int:
     """Faktura zakupu z dowodem w rejestrze dokumentów — netto 1000,00,
     VAT 230,00, brutto 1230,00. Wzorowana na `_wstaw_fakture_zakupu` z
     `test_uslugi_ksiegi_dokumenty.py`."""
@@ -74,7 +74,7 @@ def _wstaw_fakture_zakupu(plik: Path) -> int:
                 data_nadania_numeru, data_trwalego_zapisu, netto, vat,
                 brutto, waluta, sciezka_xml, hash_sha256_ksef
             ) VALUES ('KSEF-1', 'FZ 7/2027', ?, 'Dostawca sp. j.', ?, ?, ?,
-                      ?, ?, '1000.00', '230.00', '1230.00', 'PLN',
+                      ?, ?, '1000.00', '230.00', '1230.00', ?,
                       'zakup.xml', 'hash-zakup')
             """,
             (
@@ -84,6 +84,7 @@ def _wstaw_fakture_zakupu(plik: Path) -> int:
                 _SPRZEDAZ.isoformat(),
                 _SPRZEDAZ.isoformat(),
                 _SPRZEDAZ.isoformat(),
+                waluta,
             ),
         )
         faktura_id = int(cur.lastrowid or 0)
@@ -550,6 +551,28 @@ def test_dekret_zakup_faktury_testowej_odmawia_kodem_1_z_droga_wyjscia(
     assert _liczba(spolka, "SELECT COUNT(*) FROM rejestr_vat_zakup") == 0
     # Odmowa PRZED transakcją jest NIEMA:
     # program nic nie zmienił, więc nie ma o czym świadczyć w dzienniku.
+    assert _liczba(spolka, "SELECT COUNT(*) FROM dziennik_zdarzen") == wpisy_przed
+
+
+def test_dekret_zakup_w_walucie_obcej_odmawia_kodem_1_bez_sladu(spolka: Path, capsys) -> None:
+    """Faktura zakupu w EUR: polecenie odmawia kodem 1 z komunikatem o walucie,
+    a nie śladem stosu (`main` łapie `FakturyError`, a odmowa waluty jest
+    `BladFormularzaFakturyError`), i nie zapisuje niczego."""
+    faktura_id = _wstaw_fakture_zakupu(spolka, waluta="EUR")
+    wpisy_przed = _liczba(spolka, "SELECT COUNT(*) FROM dziennik_zdarzen")
+
+    kod = main([
+        "--config", str(spolka), "ksiegi", "dekret", "zakup",
+        "--faktura-id", str(faktura_id), "--konto-kosztu", "402",
+        "--termin", _TERMIN.isoformat(), "--odliczenie", "pelne",
+        "--srodek-trwaly", "nie",
+    ])
+
+    assert kod == 1
+    wyjscie = capsys.readouterr().out
+    assert "BŁĄD:" in wyjscie and "walucie obcej" in wyjscie
+    assert _liczba(spolka, "SELECT COUNT(*) FROM dekret") == 0
+    assert _liczba(spolka, "SELECT COUNT(*) FROM rejestr_vat_zakup") == 0
     assert _liczba(spolka, "SELECT COUNT(*) FROM dziennik_zdarzen") == wpisy_przed
 
 
