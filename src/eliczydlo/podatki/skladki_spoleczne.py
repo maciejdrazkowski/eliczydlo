@@ -592,6 +592,24 @@ def dni_dzialalnosci_w_roku(conn: sqlite3.Connection, rok: int) -> int:
     wyliczenia podstawy MZP (CLI/usługi), gdy użytkownik ich nie podał."""
     return dni_dzialalnosci_wlasciciela(conn, _id_wlasciciela(conn), rok)
 
+
+def miesiace_podlegania_w_roku(conn: sqlite3.Connection, rok: int) -> int:
+    """Miesiące kalendarzowe `rok`, w których JEDYNY aktywny właściciel podlega
+    ubezpieczeniu wg kartoteki okresów. Miesiąc liczy się, gdy okres nachodzi
+    na niego choćby jednym dniem; zbiór par (rok, miesiąc) sprawia, że okresy
+    stykające się w tym samym miesiącu liczą go raz.
+
+    Liczba miesięcy roku kalendarzowego dochodu jest podstawą minimalnej
+    rocznej składki (art. 81 ust. 2b), a nie liczba miesięcy roku składkowego."""
+    miesiace: set[tuple[int, int]] = set()
+    for o in podatki_ubezpieczenie.okresy_osoby(conn, _id_wlasciciela(conn)):
+        poczatek = max(o.obowiazuje_od, date(rok, 1, 1))
+        koniec = min(o.obowiazuje_do or date(rok, 12, 31), date(rok, 12, 31))
+        if koniec < poczatek:
+            continue
+        miesiace.update((rok, m) for m in range(poczatek.month, koniec.month + 1))
+    return len(miesiace)
+
 def _warunki_mzp_ust11(
     conn: sqlite3.Connection, wlasciciel: int, rok_poprzedni: int, poczatek: date
 ) -> None:

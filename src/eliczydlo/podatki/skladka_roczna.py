@@ -24,12 +24,10 @@ przechodzi przez granicę roku kalendarzowego — styczeń następnego roku
 należy JESZCZE do rozliczanego roku składkowego i wchodzi do sumy. Kto
 zsumuje tylko luty–grudzień, zaniży sumę i wyliczy dopłatę, której nie ma.
 
-UWAGA — to dotyczy WYŁĄCZNIE `skladki_miesieczne` (poszczególne miesiące,
-funkcja wyżej). `wylicz` niżej — rozliczenie ROCZNE (`skladka_roczna =
-max(4,9%×podstawa; 9%×minimum)`, art. 79a ust. 1 pkt 2) — jest nadal
-NAPISANE POD LINIOWCA WYŁĄCZNIE, świadomie nietknięte w: ten wzór
-sam w sobie jest specyficzny dla liniowego rozliczenia rocznego, a
-odpowiednik dla skali to osobne zadanie, nie refaktor tego.
+`wylicz` niżej — rozliczenie ROCZNE — liczy `max(stawka × podstawa; 9% × minimum)`.
+Stawka to 4,9% dla podatku liniowego (art. 79a ust. 1 pkt 2) i 9% dla skali
+(art. 79 ust. 1). Minimum z art. 81 ust. 2b jest takie samo dla obu form. Rok
+z formą mieszaną albo ryczałtem nadal odmawia.
 
 **Składka roczna** — `max(4,9% × roczna podstawa; 9% × minimalna roczna
 podstawa)` (art. 79a ust. 1 pkt 2). Dwie różne stawki w jednym wzorze i to
@@ -85,6 +83,10 @@ from eliczydlo.podatki import (
     skladki_spoleczne,
     stawki,
     wplaty,
+)
+from eliczydlo.terminarz.model import (
+    przesun_na_dzien_roboczy,
+    termin_wniosku_o_zwrot_skladki_zdrowotnej,
 )
 
 #: Rok składkowy zaczyna się 1 lutego i kończy 31 stycznia roku
@@ -188,14 +190,21 @@ class RozliczenieRoczneSkladki:
 
     @property
     def termin_rozliczenia(self) -> date:
-        """20 maja roku następującego po roku dochodu.
+        """20 maja roku następującego po roku dochodu, przesunięty na dzień
+        roboczy.
 
         Rozliczenie roczne wykazuje się w dokumencie za miesiąc, w którym
-        upływa termin złożenia zeznania — czyli za KWIECIEŃ, składanym do
+        upywa termin złożenia zeznania — czyli za KWIECIEŃ, składanym do
         20 maja (art. 81 ust. 2k u.ś.o.z. w związku z art. 47 ust. 1 pkt 4
-        u.s.u.s.). Nie za grudzień. Przesunięcia z dnia wolnego program
-        nie liczy — to reguła terminów, nie reguła składkowa."""
-        return date(self.rok_dochodu + 1, 5, 20)
+        u.s.u.s.). Gdy 20 maja przypada w sobotę, niedzielę albo święto, termin
+        przesuwa się na następny dzień roboczy (art. 12 § 5 Ordynacji podatkowej,
+        art. 31 i 32 u.s.u.s.). Nie za grudzień."""
+        return przesun_na_dzien_roboczy(date(self.rok_dochodu + 1, 5, 20))
+
+    @property
+    def termin_wniosku(self) -> date:
+        """Termin RZS-R o zwrot nadpłaty, gdy rozliczenie wyszło na plus."""
+        return termin_wniosku_o_zwrot_skladki_zdrowotnej(self.rok_dochodu)
 
 
 def granice_roku_skladkowego(rok_skladkowy: int) -> tuple[date, date]:
@@ -322,25 +331,21 @@ def wylicz(
             "czego rozliczać.", kod="podatki.rozliczenie_niemozliwe"
         )
 
-    #: `miesiace` (wyżej) jest już świadome formy per miesiąc, ale wzór
-    # rozliczenia ROCZNEGO niżej (`skladka_roczna = max(4,9%×podstawa;
-    # 9%×minimum)`, art. 79a ust. 1 pkt 2) jest specyficzny dla LINIOWCA —
-    # to osobny wzór dla skali to, świadomie nie tu. Gdyby ten wzór po
-    # cichu policzył dalej, zmieszałby sumę miesięczną wg profilu (teraz
-    # poprawną dla skali) ze wzorem rocznym wciąż liniowym — dając liczbę
-    # WYGLĄDAJĄCĄ jak dopłata/nadpłata, będącą w rzeczywistości szumem z
-    # dwóch niezgodnych wzorów. Odmowa tu jest bezpośrednią konsekwencją
-    # naprawy w `skladki_miesieczne` — nie rozszerzeniem zadania.
+    # Jedna forma w całym roku: stawka dochodowa zależy od formy (4,9% dla
+    # liniowego, 9% dla skali), a suma miesięczna jest już policzona wg tej
+    # samej formy. Mieszanka dałaby jedną stawkę na podstawę liczoną z
+    # dwóch form, więc odmowa.
     formy_wystepujace = {m.forma for m in miesiace}
-    if formy_wystepujace != {"liniowy"}:
+    if formy_wystepujace not in ({"liniowy"}, {"skala"}):
         raise PodatkiError(
             f"Rok składkowy {rok_skladkowy}/{rok_skladkowy + 1} obejmuje "
-            f"formę/formy opodatkowania {sorted(formy_wystepujace)!r}, dla "
-            "których roczne rozliczenie składki (art. 79a ust. 1 pkt 2) nie "
-            "jest jeszcze policzone — ten wzór istnieje dziś WYŁĄCZNIE dla "
-            "podatku liniowego. Rozliczenie roczne dla skali to osobne, "
-            "nieukończone zadanie.", kod="podatki.forma_opodatkowania_nieobslugiwana"
+            f"formę/formy opodatkowania {sorted(formy_wystepujace)!r}. Roczne "
+            "rozliczenie składki liczy się dla jednej formy w roku: liniowy "
+            "(art. 79a ust. 1 pkt 2) albo skala (art. 79 ust. 1). Ryczałt i "
+            "zmiana formy w trakcie roku są poza tym rozliczeniem.",
+            kod="podatki.forma_opodatkowania_nieobslugiwana",
         )
+    forma_roku = next(iter(formy_wystepujace))
 
     # Roczna podstawa to dochód za rok KALENDARZOWY, w którym rok składkowy
     # się zaczął (art. 81 ust. 2). `waliduj_kompletnosc_roku` (— ten
@@ -371,7 +376,7 @@ def wylicz(
         roczna_podstawa = roczna_podstawa - przychod_zbycia + koszt_zbycia
     roczna_podstawa = max(roczna_podstawa, Decimal("0"))
 
-    miesiecy_w_roku_dochodu = sum(1 for m in miesiace if m.miesiac[:4] == str(rok_dochodu))
+    miesiecy_w_roku_dochodu = skladki_spoleczne.miesiace_podlegania_w_roku(conn, rok_dochodu)
     podstawa_minimalna_miesieczna = rejestr_regul.wartosc(
         rejestr_regul.PODSTAWA_MINIMALNA_SKLADKI_ZDROWOTNEJ, okres_od
     )
@@ -379,9 +384,10 @@ def wylicz(
     stawka_ogolna = rejestr_regul.wartosc(
         rejestr_regul.SKLADKA_ZDROWOTNA_STAWKA_OGOLNA, okres_od
     )
+    stawka_dochodu = stawka_ogolna if forma_roku == "skala" else stawka_liniowa
 
     minimalna_roczna_podstawa = podstawa_minimalna_miesieczna * miesiecy_w_roku_dochodu
-    skladka_od_dochodu = (roczna_podstawa * stawka_liniowa).quantize(
+    skladka_od_dochodu = (roczna_podstawa * stawka_dochodu).quantize(
         _GROSZE, rounding=ROUND_HALF_UP
     )
     skladka_od_minimum = (minimalna_roczna_podstawa * stawka_ogolna).quantize(
@@ -539,9 +545,9 @@ w związku z art. 47 ust. 1 pkt 4 u.s.u.s.) — nie w dokumencie za grudzień.
 Przy dopłacie: wpłacić razem ze składką za kwiecień, w tym samym terminie.
 
 Przy nadpłacie: zwrot **nie jest automatyczny**. ZUS wystawia wniosek RZS-R
-na eZUS, trzeba go sprawdzić, podać rachunek, podpisać i odesłać w terminie
-miesiąca od upływu terminu złożenia zeznania (art. 81 ust. 2m–2o). Po
-terminie wniosek zostaje bez rozpoznania, a nadpłata zostaje na koncie
+na eZUS, trzeba go sprawdzić, podać rachunek, podpisać i odesłać do
+**{r.termin_wniosku.isoformat()}** (miesiąc od upływu terminu złożenia zeznania,
+art. 81 ust. 2m–2o). Po terminie wniosek zostaje bez rozpoznania, a nadpłata zostaje na koncie
 płatnika. Zaległości składkowe pochłaniają zwrot w pierwszej kolejności
 (ust. 2q).
 {sekcja_sporu}
