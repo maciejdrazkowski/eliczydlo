@@ -820,6 +820,7 @@ def test_stemple_regul_pit_nie_zmienily_sie_po_dolozeniu_regul_cit() -> None:
     assert klucze_cit == {
         rejestr_regul.CIT_STAWKA_PODSTAWOWA,
         rejestr_regul.CIT_STAWKA_OBNIZONA,
+        rejestr_regul.CIT_LIMIT_PRZYCHODOW_EURO,
     }
 
     dzien = date(2026, 8, 31)

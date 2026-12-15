@@ -113,6 +113,12 @@ class WynikKursu:
         )
 
 
+def _dzis() -> date:
+    """Dzień dzisiejszy. Osobny punkt wejścia, żeby testy przesuwały granicę
+    „z przyszłości” bez zmiany zegara systemowego."""
+    return date.today()
+
+
 def pobierz(
     waluta: str,
     na_dzien: date,
@@ -131,7 +137,7 @@ def pobierz(
         raise NieprawidloweDaneError(
             f"Waluta {waluta!r} to nie trzyliterowy kod (np. EUR, USD, PLN)."
         )
-    if na_dzien > date.today():
+    if na_dzien > _dzis():
         raise NieprawidloweDaneError(
             f"Data {na_dzien.isoformat()} jest z przyszłości — NBP nie ogłosił "
             "jeszcze kursu na nieistniejący dzień."

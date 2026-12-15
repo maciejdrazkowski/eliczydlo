@@ -621,6 +621,7 @@ if PYSIDE6_DOSTEPNY and os.environ.get("ELICZYDLO_TEST_WATEK") == "zdalny":
 
 
 
+
 def potwierdz_stawke_cit_testowo(
     conn,
     okres_id: int | None = None,
@@ -633,7 +634,11 @@ def potwierdz_stawke_cit_testowo(
     """Potwierdza warunki stawki 9% bez sieci, dla `okres_id` albo dla każdego
     okresu obrotowego bazy. Atrapa tabeli NBP ogłasza EUR po `kurs` dla każdego
     dnia, o który pyta program, więc kurs trafia w dzień wskazany przez przepis
-    (pierwszy dzień roboczy roku okresu)."""
+    (pierwszy dzień roboczy roku okresu). Granica „z przyszłości” w NBP jest
+    przesunięta, bo okresy testowe leżą w 2027 r., a zegar CI jest wcześniej."""
+    from unittest import mock
+
+    from eliczydlo.kursy import nbp
     from eliczydlo.uslugi import cit as uslugi_cit
 
     def odpowiedz(request: httpx.Request) -> httpx.Response:
@@ -650,13 +655,16 @@ def potwierdz_stawke_cit_testowo(
         if okres_id is not None
         else [wiersz[0] for wiersz in conn.execute("SELECT id FROM okres_obrotowy ORDER BY id")]
     )
-    for okres in okresy:
-        uslugi_cit.potwierdz_stawke(
-            conn,
-            kontekst=kontekst_testowy("potwierdzenie warunków stawki 9%"),
-            okres_id=okres,
-            ust_1a=ust_1a,
-            ust_1c=ust_1c,
-            zyski_kapitalowe=zyski_kapitalowe,
-            client=klient,
-        )
+    wiersz_podmiotu = conn.execute("SELECT entity_id FROM podmiot").fetchone()
+    nip = wiersz_podmiotu[0] if wiersz_podmiotu else NIP_TESTOWY
+    with mock.patch.object(nbp, "_dzis", lambda: date.max):
+        for okres in okresy:
+            uslugi_cit.potwierdz_stawke(
+                conn,
+                kontekst=kontekst_testowy("potwierdzenie warunków stawki 9%", nip=nip),
+                okres_id=okres,
+                ust_1a=ust_1a,
+                ust_1c=ust_1c,
+                zyski_kapitalowe=zyski_kapitalowe,
+                client=klient,
+            )

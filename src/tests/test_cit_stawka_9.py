@@ -29,6 +29,8 @@ from eliczydlo.kursy import nbp
 from eliczydlo.ksiegi import model as ksiegi_model
 from eliczydlo.podatki import cit as podatki_cit
 from eliczydlo.uslugi import cit as uslugi_cit
+from eliczydlo.uslugi import ksiegi as uslugi_ksiegi
+from eliczydlo.uslugi.ksiegi import PozycjaDekretu
 from tests.conftest import kontekst_testowy, potwierdz_stawke_cit_testowo
 from tests.test_podatki_cit import spolka  # noqa: F401  (fixtura spółki 2027)
 
@@ -54,9 +56,11 @@ def test_przeliczenie_odmawia_zerowego_kursu():
         nbp.przelicz_euro(Decimal("2000000"), Decimal("0"))
 
 
-def test_kurs_dnia_nie_schodzi_wstecz():
+def test_kurs_dnia_nie_schodzi_wstecz(monkeypatch):
     """Dzień bez tabeli (tu: 404) to błąd, a nie kurs z poprzedniego dnia."""
     import httpx
+
+    monkeypatch.setattr(nbp, "_dzis", lambda: date.max)
 
     zapytania: list[str] = []
 
@@ -220,3 +224,74 @@ def test_forma_ryczalt_odmawia_zaliczki_i_nie_zgaduje_stawki(spolka):
     with pytest.raises(PodatkiError) as blad:
         uslugi_cit.zaliczka(conn, okres_id=okres_id, miesiac="2027-03")
     assert blad.value.kod == "podatki.cit_forma_ryczalt"
+
+
+_KONIEC_CZERWCA = date(2027, 6, 30)
+
+
+def _dopisz_przychod(conn, data: date, kwota: Decimal) -> None:
+    """Sprzedaż na 700 (Ma) i należność na 200 (Wn): przychód zespołu 7 rośnie o `kwota`."""
+    uslugi_ksiegi.zaksieguj_dekret(
+        conn,
+        kontekst=kontekst_testowy("przychód testowy"),
+        data_operacji=data,
+        data_zaksiegowania=data,
+        opis="Sprzedaż testowa",
+        pozycje=[
+            PozycjaDekretu(konto_numer="200", strona="Wn", kwota=kwota),
+            PozycjaDekretu(konto_numer="700", strona="Ma", kwota=kwota),
+        ],
+    )
+
+
+def test_granica_limitu_roku_9_i_19_procent(spolka):
+    """Limit roku 2027 przy kursie 4,2763 to 8 553 000 zł (2 000 000 euro × 4,2763, w zaokrągleniu
+    do 1000 zł). Przychód dokładnie 8 553 000 zł mieści się w limicie: 9%. Złotówka więcej: 19%."""
+    conn, okres_id, _ = spolka
+    przychod_przed = podatki_cit.przychod_narastajaco(
+        conn,
+        okres=ksiegi_model.okres_po_id(conn, okres_id),
+        na_dzien=_KONIEC_CZERWCA,
+    )
+    _dopisz_przychod(conn, date(2027, 6, 1), Decimal("8553000") - przychod_przed)
+    assert podatki_cit.przychod_narastajaco(
+        conn,
+        okres=ksiegi_model.okres_po_id(conn, okres_id),
+        na_dzien=_KONIEC_CZERWCA,
+    ) == Decimal("8553000")
+    assert uslugi_cit.zaliczka(conn, okres_id=okres_id, miesiac="2027-06").stawka == Decimal("0.09")
+
+    _dopisz_przychod(conn, date(2027, 6, 2), Decimal("1.00"))
+    assert uslugi_cit.zaliczka(conn, okres_id=okres_id, miesiac="2027-06").stawka == Decimal("0.19")
+
+
+def test_zaliczki_przekroczenie_limitu_w_czerwcu_od_czerwca_19_procent(spolka):
+    """Limit 8 600 000 zł (kurs 4,3000). Przychód narastająco 8 000 000 zł do maja: maj 9%.
+    Po 1 000 000 zł sprzedaży w czerwcu przychód to 9 000 000 zł: czerwiec już 19%."""
+    conn, okres_id, _ = spolka
+    potwierdz_stawke_cit_testowo(conn, okres_id, kurs="4.3000")
+    _dopisz_przychod(conn, date(2027, 5, 15), Decimal("8000000") - Decimal("10300"))
+    assert uslugi_cit.zaliczka(conn, okres_id=okres_id, miesiac="2027-05").stawka == Decimal("0.09")
+
+    _dopisz_przychod(conn, date(2027, 6, 10), Decimal("1000000"))
+    assert uslugi_cit.zaliczka(conn, okres_id=okres_id, miesiac="2027-06").stawka == Decimal("0.19")
+
+
+def test_rozpoczynajacy_9_procent_bez_wylaczen_a_z_ust_1a_19_procent(spolka):
+    """Podatnik rozpoczynający (art. 19 ust. 1e) w limicie: 9%. Z wyłączeniem z ust. 1a: 19%."""
+    conn, okres_id, _ = spolka
+    conn.execute("DELETE FROM profil_cit")
+    conn.commit()
+    uslugi_cit.ustal_profil(
+        conn,
+        kontekst=kontekst_testowy("kartoteka CIT rozpoczęcie"),
+        obowiazuje_od=date(2027, 1, 1),
+        status_podatnika="rozpoczynajacy",
+        czestotliwosc_zaliczek="miesieczna",
+        podstawa="rozpoczęcie działalności w 2027 — art. 19 ust. 1e ustawy o CIT",
+    )
+    potwierdz_stawke_cit_testowo(conn, okres_id)
+    assert uslugi_cit.zaliczka(conn, okres_id=okres_id, miesiac="2027-03").stawka == Decimal("0.09")
+
+    potwierdz_stawke_cit_testowo(conn, okres_id, ust_1a=True)
+    assert uslugi_cit.zaliczka(conn, okres_id=okres_id, miesiac="2027-03").stawka == Decimal("0.19")

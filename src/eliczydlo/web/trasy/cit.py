@@ -116,27 +116,27 @@ def _widok(kon: KontekstEkranu, miesiac: str | None, okres_id: int | None) -> tu
         "wiersze_roczne": [],
         "blad": "",
     }
-    if okres_id is not None:
-        potwierdzenie = polecenia.pobierz_potwierdzenie_stawki_cit(
-            kon.cfg, kon.conn, kontekst=kontekst, okres_id=okres_id
-        )
-        widok["stawka"] = (
-            None
-            if potwierdzenie is None
-            else [
-                ("Wyłączenie z ust. 1a", "tak" if potwierdzenie.ust_1a else "nie"),
-                ("Wyłączenie z ust. 1c", "tak" if potwierdzenie.ust_1c else "nie"),
-                ("Zyski kapitałowe", "tak" if potwierdzenie.zyski_kapitalowe else "nie"),
-                ("Kurs EUR z dnia", potwierdzenie.dzien_kursu),
-                ("Kurs EUR (NBP)", potwierdzenie.kurs),
-                ("Tabela NBP", potwierdzenie.tabela),
-            ]
-        )
     status = 200
     if profil is None and (miesiac or okres_id is not None):
         widok["blad"] = BRAK_PROFILU
         return widok, 409
     try:
+        if okres_id is not None:
+            potwierdzenie = polecenia.pobierz_potwierdzenie_stawki_cit(
+                kon.cfg, kon.conn, kontekst=kontekst, okres_id=okres_id
+            )
+            widok["stawka"] = (
+                None
+                if potwierdzenie is None
+                else [
+                    ("Wyłączenie z ust. 1a", "tak" if potwierdzenie.ust_1a else "nie"),
+                    ("Wyłączenie z ust. 1c", "tak" if potwierdzenie.ust_1c else "nie"),
+                    ("Zyski kapitałowe", "tak" if potwierdzenie.zyski_kapitalowe else "nie"),
+                    ("Kurs EUR z dnia", potwierdzenie.dzien_kursu),
+                    ("Kurs EUR (NBP)", potwierdzenie.kurs),
+                    ("Tabela NBP", potwierdzenie.tabela),
+                ]
+            )
         if miesiac:
             z = polecenia.policz_zaliczke_cit(kon.cfg, kon.conn, kontekst=kontekst, miesiac=miesiac)
             widok["zaliczka"] = [

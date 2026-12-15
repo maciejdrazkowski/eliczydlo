@@ -654,6 +654,7 @@ def test_warunki_stawki_wysylaja_adapter_z_trzema_odpowiedziami(
         ekran = okno._ekran_cit
         with pomost_zadan.czekaj_na(qtbot, cit_modul._POL_OKRESY, timeout=10000):
             ekran.odswiez_okresy()
+        ekran._lista_okresow.setCurrentIndex(1)  # jedyny okres: pozycja 0 to „nie wybrano”
         okres_id = ekran._wybrany_okres_id()
         assert okres_id is not None
         assert not ekran._przycisk_stawka.isEnabled()
