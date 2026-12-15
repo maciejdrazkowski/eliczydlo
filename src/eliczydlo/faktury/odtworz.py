@@ -66,6 +66,7 @@ from eliczydlo.bledy import FakturyError
 from eliczydlo.faktury.fa3 import _NS_MAIN, buduj_fa3
 from eliczydlo.faktury.model import (
     _GRUPA_STAWKI,
+    PODSTAWA_ZWOLNIENIA_UST_9,
     STAWKI_ZALICZKI,
     TYPY_KOREKTY,
     DaneFaktury,
@@ -315,6 +316,9 @@ def dane_z_fa3(
             f"XML FA(3): {_tekst(fa, 'f:RodzajFaktury')} wymaga zaliczek do rozliczenia z bazy "
             "(`rozliczone_zaliczki`)."
         )
+    # Podstawa zwolnienia wybiera człowiek (art. 113 ust. 9 w roku rozpoczęcia), więc odtwarza się ją
+    # z `P_19A` w XML, a nie z konfiguracji, żeby stara faktura regenerowała się tak, jak wysłano ją do KSeF.
+    podstawa = _tekst(zwolnienie, "f:P_19A") if tryb_vat == "zwolniony_113" else None
     return DaneFaktury(
         numer=_tekst(fa, "f:P_2"),
         data_wystawienia=data_wystawienia,
@@ -331,6 +335,7 @@ def dane_z_fa3(
         korekta=_korekta_z_fa(fa),
         zaliczka=_zaliczka_z_fa(fa),
         rozliczone_zaliczki=rozliczone_zaliczki,
+        zwolnienie_ust_9=podstawa == PODSTAWA_ZWOLNIENIA_UST_9,
     )
 
 

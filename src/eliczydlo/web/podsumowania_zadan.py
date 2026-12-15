@@ -140,6 +140,7 @@ def _faktura_wystaw(wynik: dict[str, Any]) -> list[str]:
     linie += [f"Limit zwolnienia z VAT: {o}" for o in _lista(w.get("ostrzezenia_limitu_vat"))]
     linie += [f"OSTRZEŻENIE (sekrety): {o}" for o in _lista(w.get("ostrzezenia_bezpieczenstwa"))]
     linie += [f"UWAGA VAT UE: {o}" for o in _lista(w.get("ostrzezenia_vat_ue"))]
+    linie += [f"OSTRZEŻENIE (termin wystawienia): {o}" for o in _lista(w.get("ostrzezenia_terminu"))]
     if wynik.get("kpir_wpis_id") is not None:
         linie.append(f"Zaksięgowano jako kpir_wpis id={tekst(wynik.get('kpir_wpis_id'))}.")
     if wynik.get("dekret_id") is not None:

@@ -741,6 +741,10 @@ def _pola_startowe(kon: Any) -> dict[str, str]:
         "waluta": "PLN",
         "nabywca_kod_kraju": "PL",
         "nabywca_rodzaj_id": "nip",
+        # Pusto: wybór człowieka (np I, WDT), a nie domyślna wartość.
+        "nabywca_rozlicza_podatek": "",
+        "vat_ue_posrednik": "",
+        "vat_ue_ostatni": "",
         "kurs_vat": "",
         "tabela_vat": "",
         "data_publikacji_vat": "",

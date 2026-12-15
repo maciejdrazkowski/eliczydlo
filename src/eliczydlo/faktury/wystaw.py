@@ -135,6 +135,8 @@ class WynikWystawienia:
     ostrzezenia_bezpieczenstwa: list[str] = field(default_factory=list)
     #: Przypomnienie o informacji podsumowującej VAT UE przy 0 WDT i np II (`DaneFaktury.ostrzezenia_vat_ue`).
     ostrzezenia_vat_ue: list[str] = field(default_factory=list)
+    #: Faktura wystawiona po terminie z art. 106i (`DaneFaktury.ostrzezenia_terminu`).
+    ostrzezenia_terminu: list[str] = field(default_factory=list)
     #: Ostrzeżenia o limicie zwolnienia z VAT (art. 113 ust. 5) dla tej sprzedaży.
     #: Liczy je warstwa klienta (`klienci/polecenia.wystaw_fakture`), bo wiedza
     #: o limicie leży w `uslugi`, a ta warstwa jej nie importuje. Puste, gdy
@@ -495,7 +497,7 @@ def wystaw(
                 kurs_pit_nbp = ?, tabela_pit_nbp = ?, data_publikacji_pit_kursu = ?,
                 nabywca_kod_kraju = ?, nabywca_rodzaj_id = ?,
                 weryfikacja_bialej_listy = ?, tryb_wystawienia = ?,
-                potwierdzono_9a = ?, usluga_budowlana = ?,
+                potwierdzono_9a = ?, usluga_budowlana = ?, vat_ue_posrednik = ?,
                 zastepuje_fakture_id = ?,
                 rachunek_bankowy_iban = ?, rachunek_bankowy_bank = ?,
                 koryguje_fakture_id = ?, typ_korekty = ?,
@@ -530,6 +532,7 @@ def wystaw(
                 tryb,
                 1 if potwierdzono_9a else 0,
                 1 if dane.usluga_budowlana else 0,
+                1 if dane.vat_ue_posrednik else 0,
                 zastepuje_fakture_id,
                 rachunek_iban,
                 rachunek_bank,
@@ -666,6 +669,7 @@ def wystaw(
             rachunek_iban=rachunek_iban,
             rachunek_bank=rachunek_bank,
             ostrzezenia_vat_ue=list(dane.ostrzezenia_vat_ue),
+            ostrzezenia_terminu=list(dane.ostrzezenia_terminu),
         )
 
     srodowisko = srodowisko or cfg.ksef_srodowisko_domyslne
@@ -820,4 +824,5 @@ def wystaw(
         rachunek_bank=rachunek_bank,
         ostrzezenia_bezpieczenstwa=list(sesja.ostrzezenia_bezpieczenstwa),
         ostrzezenia_vat_ue=list(dane.ostrzezenia_vat_ue),
+        ostrzezenia_terminu=list(dane.ostrzezenia_terminu),
     )

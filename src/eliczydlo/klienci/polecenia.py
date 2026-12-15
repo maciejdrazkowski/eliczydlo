@@ -598,6 +598,9 @@ _POLA_WALUTOWE_FAKTURY = frozenset(
         "kurs_pit",
         "tabela_pit",
         "data_publikacji_pit",
+        "nabywca_rozlicza_podatek",
+        "vat_ue_posrednik",
+        "vat_ue_ostatni",
     }
 )
 _POLA_POZYCJI_FAKTURY = frozenset({"nazwa", "ilosc", "jm", "cena_netto", "stawka_vat", "zalacznik_15"})
@@ -683,8 +686,12 @@ def _przygotuj_dane_z_formularza(
             kurs_pit=_napis_opcjonalny(pola.get("kurs_pit")),
             tabela_pit=_napis_opcjonalny(pola.get("tabela_pit")),
             data_publikacji_pit=_napis_opcjonalny(pola.get("data_publikacji_pit")),
+            nabywca_rozlicza_podatek=pola.get("nabywca_rozlicza_podatek"),
+            vat_ue_posrednik=pola.get("vat_ue_posrednik"),
+            vat_ue_ostatni=_napis_opcjonalny(pola.get("vat_ue_ostatni")),
         ),
         pozycje_faktury,
+        rok_rozpoczecia_dzialalnosci=cfg.data_rozpoczecia.year,
     )
     return zbuduj_dane, pozycje_faktury
 

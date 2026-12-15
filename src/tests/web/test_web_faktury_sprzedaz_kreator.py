@@ -604,6 +604,7 @@ def test_faktura_w_walucie_idzie_do_zlecenia_z_dziewiecioma_polami_walutowymi(
         poz_stawka_vat=["0 WDT", "zw"],
         nabywca_kod_kraju="DE",
         nabywca_rodzaj_id="vat_ue",
+        vat_ue_posrednik="nie",
         nabywca_nip="123456789",
         kurs_vat="4,2500",
         tabela_vat="172/A/NBP/2026",
