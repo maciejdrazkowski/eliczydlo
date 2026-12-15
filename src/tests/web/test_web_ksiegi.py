@@ -91,6 +91,7 @@ def test_widoki_zgodne_z_adapterem(klient, konto, csrf_sesji, ustawienia, baza_k
     assert f"Suma aktywów: {sprawozdanie.suma_aktywow}. Suma pasywów: {sprawozdanie.suma_pasywow}." in strona
     assert f"Wynik netto: {sprawozdanie.wynik_netto}" in strona
     assert all(w.tytul in strona for w in sprawozdanie.aktywa)
+    assert "Rok poprzedni" in strona
 
 
 @pokrywa_mutacje("eksportuj_sprawozdanie")

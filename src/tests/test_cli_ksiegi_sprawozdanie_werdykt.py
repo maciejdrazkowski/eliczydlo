@@ -167,6 +167,21 @@ def test_werdykt_gdy_bilans_sie_domyka_ale_wynik_nie(
     assert "plik mapowania konto → pozycja jest niepełny" in wyjscie
 
 
+def test_pierwszy_okres_pokazuje_brak_roku_poprzedniego(
+    spolka: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Pierwszy okres ksiąg nie ma roku porównawczego: wydruk mówi o tym
+    wprost i nie drukuje kontroli roku poprzedniego."""
+    kod = main([
+        "--config", str(spolka), "ksiegi", "sprawozdanie", "--okres", "1",
+    ])
+    wyjscie = capsys.readouterr().out
+
+    assert kod == 0
+    assert "Rok poprzedni: brak" in wyjscie
+    assert "Kontrola roku poprzedniego" not in wyjscie
+
+
 def test_werdykt_zgadza_sie_na_tym_samym_zestawie_ksiag(
     spolka: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
