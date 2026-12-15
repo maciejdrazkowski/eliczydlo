@@ -1408,8 +1408,8 @@ def dane_platnosci(
 # Treść opisuje tylko to, co dziś naprawdę nie jest pokryte: WYDRUK ZALICZKI
 #: MIESIĘCZNEJ jest liniowy-only (roczny PIT-36 dla skali istnieje,
 #: `podatki.pit36_roczny.formatuj_wydruk`), a roczne rozliczenie SKŁADKI
-#: (`podatki.skladka_roczna.wylicz`) jest liniowy-only świadomie (patrz jej
-#: docstring; `dane_skladki_zdrowotnej` rozstrzyga formę). Stała zostaje pod tą
+#: (`podatki.skladka_roczna.wylicz`) liczy się dla jednej formy w roku
+#: (liniowy albo skala); `dane_skladki_zdrowotnej` rozstrzyga formę. Stała zostaje pod tą
 #: samą nazwą (test na BEZWARUNKOWOŚĆ jej obecności,
 #: `test_ostrzezenie_silnika_zawsze_obecne_takze_gdy_profil_jest_liniowy`,
 # nie zmienia się) — zmienia się treść, tak jak zmieniała się przy,
@@ -1424,9 +1424,9 @@ OSTRZEZENIE_PROFIL_NIE_STERUJE_SILNIKIEM = (
     "istnieje wyłącznie dla liniowego — dla skali tę jedną kwotę trzeba na "
     "razie policzyć ręcznie z ekranu (roczne rozliczenie PIT dla skali ma "
     "już osobny, własny wydruk — to inny dokument niż ten, o którym mowa "
-    "tutaj); (3) roczne rozliczenie składki zdrowotnej liczy dziś "
-    "wyłącznie dla liniowca — dla roku obejmującego skalę program odmawia "
-    "policzenia, zamiast zrobić to niewłaściwym wzorem. Zapisanie profilu "
+    "tutaj); (3) roczne rozliczenie składki zdrowotnej liczy się dla roku w "
+    "jednej formie, liniowym albo skali; rok z mieszanką form i ryczałt program "
+    "odmawia policzenia, zamiast zrobić to niewłaściwym wzorem. Zapisanie profilu "
     "nie jest też potwierdzeniem, że wybrana forma jest w ogóle skutecznie "
     "wybrana w urzędzie — to decyzja właściciela, nie ta kartoteka."
 )

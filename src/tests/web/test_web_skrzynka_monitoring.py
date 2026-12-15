@@ -64,6 +64,21 @@ def test_pozycja_spoza_skrzynki_daje_409_bez_wpisu(klient, csrf_sesji, ustawieni
     assert liczba_dziennika(ustawienia, "monitoring_potwierdzony") == przed
 
 
+def test_strona_skrzynki_pokazuje_wniosek_o_zwrot_skladki_zdrowotnej(
+    klient, csrf_sesji, monkeypatch, rejestr_do_konca_2027
+):
+    """Wniosek RZS-R za 2026 (zeznanie do 30.04.2027, miesiąc później to 30.05,
+    niedziela, więc 31.05.2027) jest na liście skrzynki JDG przed tą datą. To ta
+    sama lista terminy_podmiotu, którą czyta okno."""
+    rejestr_do_konca_2027()
+    monkeypatch.setattr(uslugi_skrzynka, "_dzis", lambda: date(2027, 5, 20))
+
+    odp = klient.get("/skrzynka")
+
+    assert odp.status_code == 200
+    assert "Wniosek o zwrot nadpłaty składki zdrowotnej za 2026" in odp.text
+
+
 def test_strona_skrzynki_pokazuje_przycisk_przegladu_przy_pozycji_kalendarza(
     klient, csrf_sesji, monkeypatch, rejestr_do_konca_2027
 ):
