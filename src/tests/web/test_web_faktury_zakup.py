@@ -319,6 +319,7 @@ def _dane_wewnetrzne(csrf: str, **zmiany: str) -> dict[str, str]:
     return dane
 
 
+@pokrywa_mutacje("zapisz_dokument_wewnetrzny")
 @JDG
 def test_dokument_wewnetrzny_towar_500_zl_daje_k19_500_k20_115_jeden_raz_na_token(
     klient, csrf_sesji, baza_ksiegowa, ustawienia, forma_prawna
@@ -655,7 +656,7 @@ def test_cala_droga_kursu_awaria_sieci_daje_zdanie_o_ponowieniu(
 @pokrywa_mutacje("dodaj_regule_zakupu")
 @JDG
 def test_regula_zapisana_na_stronie_zostaje_w_bazie_i_w_dzienniku(
-    klient, csrf_sesji, baza_ksiegowa, ustawienia
+    klient, csrf_sesji, baza_ksiegowa, ustawienia, forma_prawna
 ):
     odp = klient.post(
         "/faktury-zakup/regula-dodaj",

@@ -590,7 +590,7 @@ class EkranFakturyZakupu(QWidget):
             self.odswiez()
         elif id_polecenia == _POL_WEWNETRZNY:
             self._ustaw_zajety(False)
-            QMessageBox.information(self, "Dokument wewnętrzny", wynik.opis)
+            self._pokaz_wynik_wewnetrzny(wynik)
         elif id_polecenia == _POL_POMIN:
             self._ustaw_zajety(False)
             # `odswiez` przeładowuje listę z bazy — dopiero wtedy
@@ -997,9 +997,22 @@ class EkranFakturyZakupu(QWidget):
         self._kontekst.wyslij(
             self._watek,
             _POL_WEWNETRZNY,
-            partial(polecenia.zapisz_dokument_wewnetrzny, **parametry),
+            partial(
+                polecenia.zapisz_dokument_wewnetrzny,
+                rodzaj=parametry["rodzaj"],
+                data_zdarzenia=parametry["data_zdarzenia"],
+                nazwa_odbiorcy=parametry["nazwa_odbiorcy"],
+                wartosc=parametry["wartosc"],
+                stawka=parametry["stawka"],
+                ilosc=parametry["ilosc"],
+                odliczenie=parametry["odliczenie"],
+                ewidencja=parametry["ewidencja"],
+            ),
             opis=f"Dokument wewnętrzny VAT ({parametry['rodzaj'] or 'bez rodzaju'})",
         )
+
+    def _pokaz_wynik_wewnetrzny(self, wynik) -> None:
+        QMessageBox.information(self, "Dokument wewnętrzny", wynik.opis)
 
     def _pokaz_wynik_zagraniczny(self, wynik) -> None:
         QMessageBox.information(

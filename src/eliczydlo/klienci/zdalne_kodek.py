@@ -209,6 +209,7 @@ _DANE: tuple[str, ...] = (
     "eliczydlo.uslugi.podatki:ZeznaniePit36LXml",
     "eliczydlo.uslugi.podmiot:OpisSrodowiska",
     "eliczydlo.uslugi.przelew_qr:KodPrzelewu",
+    "eliczydlo.uslugi.rejestr_vat:WynikDokumentuWewnetrznego",
     "eliczydlo.uslugi.rozliczenie:Problem",
     "eliczydlo.uslugi.ryczalt:EwidencjaRyczaltu",
     "eliczydlo.uslugi.ryczalt:PrzychodRyczaltu",

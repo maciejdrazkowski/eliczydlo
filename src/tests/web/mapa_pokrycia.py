@@ -75,6 +75,7 @@ MAPA: dict[str, Wpis] = {
     "wykonaj_ksef_pull": Wpis("faktury_zakup", "2"),
     "zaksieguj_fakture_zakupu": Wpis("faktury_zakup", "2"),
     "dodaj_zakup_zagraniczny": Wpis("faktury_zakup", "2"),
+    "zapisz_dokument_wewnetrzny": Wpis("faktury_zakup", "2"),
     "pobierz_kurs_nbp": Wpis("faktury_zakup", "2"),
     "wystaw_wezwanie_do_zaplaty": Wpis("faktury_sprzedaz", "2"),
     "pomin_fakture_zakupu": Wpis("faktury_zakup", "2"),
