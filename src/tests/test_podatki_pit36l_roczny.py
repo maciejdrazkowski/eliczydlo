@@ -74,6 +74,7 @@ def _zaksieguj_przychod(conn: sqlite3.Connection, miesiac: str, kwota: str, nr: 
 
 def test_dochod_roczny_z_korekta_remanentowa_i_zaliczki(conn: sqlite3.Connection):
     rok = 2026
+    _profil_liniowy(conn, obowiazuje_od=date(rok, 1, 1))
     # Remanent początkowy 0.
     kpir_model.zapisz_remanent_poczatkowy(
         conn, rok=rok, data_spisu=date(rok, 1, 1), wartosc=Decimal("0")
