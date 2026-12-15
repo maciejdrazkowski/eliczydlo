@@ -8170,6 +8170,41 @@ def _polecenie_monitoring_potwierdz(args: argparse.Namespace) -> int:
     return 0
 
 
+def _polecenie_zdarzenia(args: argparse.Namespace) -> int:
+    """`zdarzenia dodaj` i `zdarzenia pkd-potwierdz`: człowiek wpisuje datę
+    zdarzenia podmiotu albo potwierdza kod PKD (`uslugi.zdarzenia_podmiotu`).
+    Ślad zostaje w dzienniku zdarzeń, a terminy liczy skrzynka."""
+    from eliczydlo.uslugi import zdarzenia_podmiotu as uslugi_zdarzenia
+
+    cfg, conn = _otworz_baze(args)
+    try:
+        if args.zdarzenia_polecenie == "pkd-potwierdz":
+            potwierdzenie = uslugi_zdarzenia.potwierdz_pkd(
+                cfg, conn, kontekst=_kontekst(cfg, "zdarzenia pkd-potwierdz")
+            )
+            print(f"Kod PKD {potwierdzenie.pkd} potwierdzony (wpis w dzienniku zdarzeń).")
+            return 0
+        zdarzenie = uslugi_zdarzenia.zapisz_zdarzenie(
+            conn,
+            rodzaj=args.rodzaj,
+            data=date.fromisoformat(args.data),
+            kontekst=_kontekst(cfg, "zdarzenia dodaj"),
+            forma=args.forma,
+            kapital=args.kapital,
+            udzial=args.udzial,
+            oplaty=args.oplaty,
+            bilans=None if args.bilans is None else date.fromisoformat(args.bilans),
+        )
+    except NieprawidloweDaneError as e:
+        print(f"BŁĄD (zdarzenia podmiotu): {e}")
+        return 1
+    finally:
+        conn.close()
+    print(f"Zapisano zdarzenie {zdarzenie.rodzaj} z dnia {zdarzenie.data.isoformat()}.")
+    print("Dowód: wpis zdarzenie_podmiotu w dziennik_zdarzen.")
+    return 0
+
+
 def _polecenie_diagnostyka_stan(args: argparse.Namespace) -> int:
     """`diagnostyka stan` — to samo co ekran Diagnostyka
     (`uslugi.diagnostyka.stan_systemu`). Czysty odczyt; wartości sekretów
@@ -11627,6 +11662,49 @@ def _uruchom(argv: list[str] | None = None) -> int:
         help="identyfikator pozycji z `monitoring stan`, kształt monitoring:<publikacja>:<rok>",
     )
     monitoring_potwierdz_parser.set_defaults(monitoring_polecenie="potwierdz")
+
+    zdarzenia_parser = subparsers.add_parser(
+        "zdarzenia",
+        help="daty zdarzeń spółki (KRS, umowa, uchwała) i potwierdzenie kodu PKD",
+    )
+    zdarzenia_sub = zdarzenia_parser.add_subparsers(dest="zdarzenia_polecenie")
+    zdarzenia_dodaj_parser = zdarzenia_sub.add_parser(
+        "dodaj",
+        help="wpisz datę zdarzenia podmiotu (zostaje ślad w dzienniku, terminy liczy skrzynka)",
+    )
+    zdarzenia_dodaj_parser.add_argument(
+        "--rodzaj",
+        required=True,
+        choices=("wpis_krs", "zbycie_udzialow", "zmiana_krs", "umowa_spolki", "uchwala_zatwierdzenia"),
+        help="wpis_krs, zbycie_udzialow, zmiana_krs, umowa_spolki albo uchwala_zatwierdzenia",
+    )
+    zdarzenia_dodaj_parser.add_argument(
+        "--data", required=True, metavar="RRRR-MM-DD", help="data zdarzenia (wpisu, zawarcia, zbycia, uchwały)"
+    )
+    zdarzenia_dodaj_parser.add_argument(
+        "--forma", choices=("s24", "notarialna"), default=None, help="umowa spółki: s24 albo notarialna"
+    )
+    zdarzenia_dodaj_parser.add_argument(
+        "--kapital", default=None, metavar="ZŁ", help="umowa spółki: kapitał zakładowy w złotych"
+    )
+    zdarzenia_dodaj_parser.add_argument(
+        "--udzial", default=None, metavar="ZŁ", help="umowa spółki: wartość najniższego udziału w złotych"
+    )
+    zdarzenia_dodaj_parser.add_argument(
+        "--oplaty", default=None, metavar="ZŁ", help="umowa S24: opłaty sądowe i notarialne w złotych (0 też)"
+    )
+    zdarzenia_dodaj_parser.add_argument(
+        "--bilans",
+        default=None,
+        metavar="RRRR-MM-DD",
+        help="uchwała zatwierdzająca: dzień bilansowy okresu, którego dotyczy",
+    )
+    zdarzenia_dodaj_parser.set_defaults(zdarzenia_polecenie="dodaj")
+    zdarzenia_pkd_parser = zdarzenia_sub.add_parser(
+        "pkd-potwierdz",
+        help="potwierdź, że firma ma kod PKD 2025 z konfiguracji (od 1.01.2027)",
+    )
+    zdarzenia_pkd_parser.set_defaults(zdarzenia_polecenie="pkd-potwierdz")
 
     podatki_parser = subparsers.add_parser("podatki", help="wyliczenia PIT-36L i dane do DRA")
     podatki_sub = podatki_parser.add_subparsers(dest="podatki_polecenie")
@@ -15164,6 +15242,10 @@ def _uruchom(argv: list[str] | None = None) -> int:
             return _polecenie_monitoring_stan(args)
         if args.monitoring_polecenie == "potwierdz":
             return _polecenie_monitoring_potwierdz(args)
+    if args.polecenie == "zdarzenia" and args.zdarzenia_polecenie == "dodaj":
+        return _polecenie_zdarzenia(args)
+    if args.polecenie == "zdarzenia" and args.zdarzenia_polecenie == "pkd-potwierdz":
+        return _polecenie_zdarzenia(args)
     if args.polecenie == "diagnostyka" and args.diagnostyka_polecenie == "stan":
         return _polecenie_diagnostyka_stan(args)
     if args.polecenie == "serwis":

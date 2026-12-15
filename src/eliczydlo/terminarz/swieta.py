@@ -85,3 +85,34 @@ def ostatni_dzien_roboczy_przed(dzien: date) -> date:
     while kandydat.weekday() >= 5 or kandydat in swieta_ustawowe(kandydat.year):
         kandydat -= timedelta(days=1)
     return kandydat
+
+
+def _czy_dzien_roboczy(dzien: date) -> bool:
+    """Nie sobota, nie niedziela, nie święto ustawowe — ten sam predykat,
+    na którym stoi `terminarz.model.przesun_na_dzien_roboczy`. Dzień
+    roboczy to dzień niebędący sobotą, niedzielą ani dniem ustawowo
+    wolnym; święta liczy `terminarz.swieta.swieta_ustawowe`. W biegu
+    terminu liczonego w dniach roboczych dzień zdarzenia nie wchodzi
+    do biegu (art. 12 § 1 Ordynacji podatkowej, t.j. Dz.U. 2026
+    poz. 622), a § 5 przesuwa tylko ostatni dzień terminu przypadający
+    na dzień wolny."""
+    if dzien.weekday() >= 5:
+        return False
+    return dzien not in swieta_ustawowe(dzien.year)
+
+
+def dzien_roboczy_numer(od: date, numer: int) -> date:
+    """`numer`-ty dzień roboczy PO dacie `od` — dnia zdarzenia nie liczy
+    się (art. 12 § 1 Ordynacji podatkowej, t.j. Dz.U. 2026 poz. 622).
+    Pętla po dniach z pomijaniem sobót, niedziel i świąt (predykat
+    `_czy_dzien_roboczy`), a NIE „+n dni kalendarzowych i przesunięcie":
+    przeszkody w biegu terminu go wydłużają, więc siódmy dzień roboczy
+    od środy 28.04.2027 to 10.05.2027 (1.05 sobota, 3.05 święto,
+    8-9.05 weekend), a nie 5.05.2027."""
+    dzien = od
+    policzone = 0
+    while policzone < numer:
+        dzien += timedelta(days=1)
+        if _czy_dzien_roboczy(dzien):
+            policzone += 1
+    return dzien

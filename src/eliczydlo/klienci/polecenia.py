@@ -194,6 +194,7 @@ from eliczydlo.uslugi import rejestr_podmiotow as uslugi_rejestr_podmiotow
 from eliczydlo.uslugi import rozliczenie as uslugi_rozliczenie
 from eliczydlo.uslugi import zakupy_zagraniczne as uslugi_zakupy_zagraniczne
 from eliczydlo.uslugi import wezwania as uslugi_wezwania
+from eliczydlo.uslugi import zdarzenia_podmiotu as uslugi_zdarzenia
 from eliczydlo.uslugi import zlozenia as uslugi_zlozenia
 from eliczydlo.uslugi import wynagrodzenie_platnika as uslugi_wynagrodzenie
 from eliczydlo.uslugi import ustawienia as uslugi_ustawienia
@@ -2947,6 +2948,42 @@ def generuj_jpk_kr_pd(
     """JPK_KR_PD za zamknięty okres. Odmawia z przyczyną, gdy cokolwiek nie
     przechodzi (okres, dekrety, konta, adres, zera bez potwierdzenia)."""
     return uslugi_jpk_kr_pd.generuj(cfg, conn, okres_id, kontekst=kontekst, nadpisz=nadpisz)
+
+
+def zapisz_zdarzenie_podmiotu(
+    conn: sqlite3.Connection,
+    *,
+    rodzaj: str,
+    data: date,
+    kontekst: Kontekst,
+    forma: str | None = None,
+    kapital: str | None = None,
+    udzial: str | None = None,
+    oplaty: str | None = None,
+    bilans: date | None = None,
+) -> uslugi_zdarzenia.Zdarzenie:
+    """Data zdarzenia podmiotu (wpis do KRS, umowa, uchwała) z okna, strony i CLI.
+    Ta sama usługa co `zdarzenia dodaj`; kwoty w złotych jako napisy, terminy
+    liczy skrzynka z dziennika."""
+    return uslugi_zdarzenia.zapisz_zdarzenie(
+        conn,
+        rodzaj=rodzaj,
+        data=data,
+        kontekst=kontekst,
+        forma=forma,
+        kapital=kapital,
+        udzial=udzial,
+        oplaty=oplaty,
+        bilans=bilans,
+    )
+
+
+def potwierdz_pkd(
+    cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst
+) -> uslugi_zdarzenia.PotwierdzeniePkd:
+    """Potwierdzenie kodu PKD 2025 z konfiguracji z okna, strony i CLI
+    (`zdarzenia pkd-potwierdz`)."""
+    return uslugi_zdarzenia.potwierdz_pkd(cfg, conn, kontekst=kontekst)
 
 
 def potwierdz_zera_jpk_kr_pd(

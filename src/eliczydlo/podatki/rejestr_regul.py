@@ -157,6 +157,7 @@ class Regula:
 #: się kończyć błędem importu, a nie cichym `podatki.brak_reguly` w dniu
 #: liczenia zaliczki.
 PIT_LINIOWY_STAWKA = "pit_liniowy_stawka"
+PCC_UMOWA_SPOLKI_STAWKA = "pcc_umowa_spolki_stawka"
 SKLADKA_ZDROWOTNA_STAWKA = "skladka_zdrowotna_stawka"
 SKLADKA_ZDROWOTNA_STAWKA_OGOLNA = "skladka_zdrowotna_stawka_ogolna"
 SKLADKA_ZDROWOTNA_MINIMUM = "skladka_zdrowotna_minimum"
@@ -1789,6 +1790,19 @@ REGULY: tuple[Regula, ...] = (
             Podstawa("MP/2026/642", "pkt 2"),
         ),
     ),
+    Regula(
+        klucz=PCC_UMOWA_SPOLKI_STAWKA,
+        wartosc=Decimal("0.005"),
+        obowiazuje_od=date(2001, 1, 1),
+        obowiazuje_do=None,
+        zrodlo=(
+            "art. 7 ust. 1 pkt 9 ustawy z dnia 9 września 2000 r. o podatku od czynności "
+            "cywilnoprawnych (t.j. Dz.U. 2026 poz. 191): od umowy spółki 0,5 %. Ustawa wchodzi "
+            "w życie 1 stycznia 2001 r. (art. 16)."
+        ),
+        zakres=ZAKRES_INFORMACYJNY,
+        podstawy=(Podstawa("DU/2000/959", "art. 7 ust. 1 pkt 9"),),
+    ),
 )
 
 #: Gdzie wziąć wartość klucza, gdy na pytany dzień jej brakuje. Jedno
@@ -1799,6 +1813,9 @@ REGULY: tuple[Regula, ...] = (
 GDZIE_SZUKAC: dict[str, str] = {
     PIT_LINIOWY_STAWKA: (
         "art. 30c ust. 1 ustawy o PIT (stawka podatku liniowego)"
+    ),
+    PCC_UMOWA_SPOLKI_STAWKA: (
+        "art. 7 ust. 1 pkt 9 ustawy o PCC (stawka 0,5 % od umowy spółki)"
     ),
     SKLADKA_ZDROWOTNA_STAWKA: (
         "art. 79a ust. 1 ustawy o świadczeniach opieki zdrowotnej "

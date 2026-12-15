@@ -1,0 +1,230 @@
+"""Zdarzenia podmiotu: daty, które wpisuje człowiek (wpis do KRS, zbycie
+udziałów, zmiana zarządu, umowa spółki, uchwała zatwierdzająca sprawozdanie).
+
+Każda data trafia do dziennika zdarzeń (encja `zdarzenie_podmiotu`), wzorem
+potwierdzenia zer w JPK_KR_PD. Program niczego z niej nie wnioskuje poza
+odmową przy danych, które ustawa wyklucza (kapitał i udział poniżej minimum,
+opłaty większe od kapitału). Terminy z tych dat liczy `uslugi.skrzynka`
+przez `terminy_podmiotu`, a nie ta usługa.
+
+Potwierdzenie przeglądu PKD 2025 też jest wpisem w dzienniku (encja
+`pkd_potwierdzenie`). Zapisuje kod, który był w konfiguracji w chwili
+potwierdzenia, więc zmiana kodu wymaga potwierdzenia od nowa.
+"""
+
+from __future__ import annotations
+
+import json
+import sqlite3
+from dataclasses import dataclass
+from datetime import date
+from decimal import Decimal, InvalidOperation
+
+from eliczydlo.bledy import NieprawidloweDaneError
+from eliczydlo.core import dziennik
+from eliczydlo.core.config import Konfiguracja
+from eliczydlo.core.kontekst import Kontekst
+from eliczydlo.core.transakcja import transakcja
+from eliczydlo.uslugi import ustawienia as uslugi_ustawienia
+
+ENCJA = "zdarzenie_podmiotu"
+ENCJA_PKD = "pkd_potwierdzenie"
+
+#: Rodzaje dat, które człowiek wpisuje. Opis idzie do pomocy CLI.
+RODZAJE: dict[str, str] = {
+    "wpis_krs": "wpis spółki do KRS (data wpisu)",
+    "zbycie_udzialow": "zbycie udziałów (data umowy zbycia)",
+    "zmiana_krs": "zmiana danych w KRS, np. zarządu (data zgłoszenia zmiany)",
+    "umowa_spolki": "umowa spółki (data zawarcia; forma s24 albo notarialna)",
+    "uchwala_zatwierdzenia": "uchwała zatwierdzająca sprawozdanie (data uchwały, z podaniem dnia bilansowego)",
+}
+
+#: Formy umowy spółki. Przy notarialnej podatek płaci notariusz, więc spółka
+#: nie dostaje pozycji PCC.
+FORMY_UMOWY: tuple[str, ...] = ("s24", "notarialna")
+
+#: Minimalny kapitał zakładowy spółki z o.o. i najniższa wartość udziału
+#: (ustawa o spółkach handlowych), w groszach.
+KAPITAL_MINIMUM_GROSZE = 500_000
+UDZIAL_MINIMUM_GROSZE = 5_000
+
+
+@dataclass(frozen=True)
+class Zdarzenie:
+    rodzaj: str
+    data: date
+    forma: str | None
+    kapital_grosze: int | None
+    udzial_grosze: int | None
+    oplaty_grosze: int | None
+    bilans: date | None
+
+
+@dataclass(frozen=True)
+class PotwierdzeniePkd:
+    pkd: str
+
+
+def kwota_grosze(tekst: str, pole: str) -> int:
+    """Kwota wpisana przez człowieka („5000”, „5000,50”) w groszach. Napis,
+    którego nie da się odczytać, to odmowa, nie zero."""
+    try:
+        return int((Decimal(tekst.strip().replace(",", ".")) * 100).to_integral_value())
+    except InvalidOperation as blad:
+        raise NieprawidloweDaneError(
+            f"Pole {pole} nie jest kwotą: {tekst!r}.\nCO ZROBIĆ: podaj kwotę w złotych, np. 5000 albo 5000,50.",
+            kod="podmiot.zle_dane",
+        ) from blad
+
+
+def _wymagaj_rodzaju(rodzaj: str) -> None:
+    if rodzaj not in RODZAJE:
+        raise NieprawidloweDaneError(
+            f"Nieznany rodzaj zdarzenia „{rodzaj}”. Dozwolone: {', '.join(RODZAJE)}.",
+            kod="podmiot.zdarzenie_nieznane",
+        )
+
+
+def _wymagaj_umowy(
+    forma: str | None, kapital_grosze: int | None, udzial_grosze: int | None, oplaty_grosze: int | None
+) -> None:
+    if forma not in FORMY_UMOWY:
+        raise NieprawidloweDaneError(
+            f"Umowa spółki wymaga formy: {', '.join(FORMY_UMOWY)}.", kod="podmiot.umowa_forma"
+        )
+    if kapital_grosze is None or udzial_grosze is None:
+        raise NieprawidloweDaneError(
+            "Umowa spółki wymaga kapitału zakładowego i wartości udziału. Brak danej to odmowa, "
+            "program nie zakłada wartości.",
+            kod="podmiot.umowa_brak_danych",
+        )
+    if kapital_grosze < KAPITAL_MINIMUM_GROSZE:
+        raise NieprawidloweDaneError(
+            "Kapitał zakładowy poniżej 5 000 zł nie pozwala założyć spółki z o.o.",
+            kod="podmiot.kapital_ponizej_minimum",
+        )
+    if udzial_grosze < UDZIAL_MINIMUM_GROSZE:
+        raise NieprawidloweDaneError(
+            "Wartość udziału poniżej 50 zł nie pozwala założyć spółki z o.o.",
+            kod="podmiot.udzial_ponizej_minimum",
+        )
+    if forma == "s24":
+        if oplaty_grosze is None:
+            raise NieprawidloweDaneError(
+                "Umowa S24 wymaga opłat sądowych i notarialnych (także 0 zł). Brak danej to odmowa.",
+                kod="podmiot.umowa_brak_oplat",
+            )
+        if oplaty_grosze > kapital_grosze:
+            raise NieprawidloweDaneError(
+                "Opłaty większe niż kapitał: podstawa PCC byłaby ujemna.",
+                kod="podmiot.oplaty_wieksze_niz_kapital",
+            )
+
+
+def zapisz_zdarzenie(
+    conn: sqlite3.Connection,
+    *,
+    rodzaj: str,
+    data: date,
+    kontekst: Kontekst,
+    forma: str | None = None,
+    kapital: str | None = None,
+    udzial: str | None = None,
+    oplaty: str | None = None,
+    bilans: date | None = None,
+) -> Zdarzenie:
+    """Zapisuje datę zdarzenia podmiotu w dzienniku. Kwoty przychodzą jako
+    napisy w złotych (tak wpisuje je człowiek). Odmowa przed zapisem, gdy dane
+    są niepełne albo wykluczone przez ustawę."""
+    _wymagaj_rodzaju(rodzaj)
+    kapital_grosze = None if kapital is None else kwota_grosze(kapital, "kapitał")
+    udzial_grosze = None if udzial is None else kwota_grosze(udzial, "udział")
+    oplaty_grosze = None if oplaty is None else kwota_grosze(oplaty, "opłaty")
+    if rodzaj == "umowa_spolki":
+        _wymagaj_umowy(forma, kapital_grosze, udzial_grosze, oplaty_grosze)
+    if rodzaj == "uchwala_zatwierdzenia" and bilans is None:
+        raise NieprawidloweDaneError(
+            "Uchwała zatwierdzająca wymaga dnia bilansowego, którego dotyczy.",
+            kod="podmiot.uchwala_brak_bilansu",
+        )
+    zdarzenie = Zdarzenie(
+        rodzaj=rodzaj,
+        data=data,
+        forma=forma,
+        kapital_grosze=kapital_grosze,
+        udzial_grosze=udzial_grosze,
+        oplaty_grosze=oplaty_grosze,
+        bilans=bilans,
+    )
+    with transakcja(conn):
+        dziennik.zapisz(
+            conn,
+            f"podmiot.zdarzenie.{rodzaj}",
+            ENCJA,
+            dane_po=_na_slownik(zdarzenie),
+        )
+    return zdarzenie
+
+
+def _na_slownik(zdarzenie: Zdarzenie) -> dict[str, object]:
+    return {
+        "rodzaj": zdarzenie.rodzaj,
+        "data": zdarzenie.data.isoformat(),
+        "forma": zdarzenie.forma,
+        "kapital_grosze": zdarzenie.kapital_grosze,
+        "udzial_grosze": zdarzenie.udzial_grosze,
+        "oplaty_grosze": zdarzenie.oplaty_grosze,
+        "bilans": zdarzenie.bilans.isoformat() if zdarzenie.bilans else None,
+    }
+
+
+def odczytaj(conn: sqlite3.Connection, rodzaj: str | None = None) -> tuple[Zdarzenie, ...]:
+    """Wszystkie zapisane daty zdarzeń od najstarszej, opcjonalnie jednego rodzaju."""
+    wynik: list[Zdarzenie] = []
+    for wpis in dziennik.wpisy(conn, ENCJA):
+        dane = json.loads(str(wpis["dane_po"]))
+        if rodzaj is not None and dane["rodzaj"] != rodzaj:
+            continue
+        wynik.append(
+            Zdarzenie(
+                rodzaj=dane["rodzaj"],
+                data=date.fromisoformat(dane["data"]),
+                forma=dane["forma"],
+                kapital_grosze=dane["kapital_grosze"],
+                udzial_grosze=dane["udzial_grosze"],
+                oplaty_grosze=dane["oplaty_grosze"],
+                bilans=date.fromisoformat(dane["bilans"]) if dane["bilans"] else None,
+            )
+        )
+    return tuple(wynik)
+
+
+def potwierdz_pkd(cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst) -> PotwierdzeniePkd:
+    """Zapisuje potwierdzenie, że firma ma kod PKD 2025 z konfiguracji.
+    Bez kodu w konfiguracji nie ma czego potwierdzać: odmowa."""
+    pkd = uslugi_ustawienia.dane_firmy(cfg).pkd.strip()
+    if not pkd:
+        raise NieprawidloweDaneError(
+            "W config.toml [firma] pkd jest puste. Wpisz kod PKD 2025 firmy, zanim go potwierdzisz.",
+            kod="podmiot.pkd_brak",
+        )
+    with transakcja(conn):
+        dziennik.zapisz(
+            conn,
+            "podmiot.pkd.potwierdz",
+            ENCJA_PKD,
+            dane_po={"pkd": pkd},
+        )
+    return PotwierdzeniePkd(pkd=pkd)
+
+
+def pkd_potwierdzony(cfg: Konfiguracja, conn: sqlite3.Connection) -> bool:
+    """Czy kod PKD z konfiguracji został potwierdzony w dzienniku. Pusty kod
+    nie jest potwierdzony."""
+    pkd = uslugi_ustawienia.dane_firmy(cfg).pkd.strip()
+    if not pkd:
+        return False
+    return any(
+        json.loads(str(wpis["dane_po"]))["pkd"] == pkd
+        for wpis in dziennik.wpisy(conn, ENCJA_PKD)
+    )
