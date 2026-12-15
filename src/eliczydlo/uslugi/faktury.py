@@ -22,10 +22,11 @@ from typing import Callable
 
 import httpx
 
-from eliczydlo.bledy import FakturyError, KpirError, KonfiguracjaError, NieprawidloweDaneError
+from eliczydlo.bledy import FakturyError, KpirError, KonfiguracjaError, NieprawidloweDaneError, SekretyError
 from eliczydlo.core import dziennik
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core.kontekst import Kontekst
+from eliczydlo.core.sekrety import CertyfikatOffline, wczytaj_certyfikat_offline_ksef
 from eliczydlo.core.transakcja import po_zatwierdzeniu, transakcja
 from eliczydlo.faktury import odtworz as faktury_odtworz
 from eliczydlo.faktury import wizualizacja
@@ -490,6 +491,15 @@ def dokoncz_ksiegowanie(
         )
 
 
+def _certyfikat_kod_ii(cfg: Konfiguracja, srodowisko: str, *, offline: bool) -> CertyfikatOffline | None:
+    """Certyfikat do KOD II tylko dla faktury offline. Brak pliku daje `None`
+    (wołający wstrzymuje PDF), uszkodzony plik to `SekretyError`: wtedy nie
+    ma czego cicho pominąć."""
+    if not offline:
+        return None
+    return wczytaj_certyfikat_offline_ksef(cfg, srodowisko)
+
+
 def odswiez_wizualizacje(
     cfg: Konfiguracja, conn: sqlite3.Connection, faktura_id: int
 ) -> OdswiezenieWizualizacji:
@@ -515,7 +525,7 @@ def odswiez_wizualizacje(
     samo jak przy wystawieniu, gdy wołający nie podał go jawnie."""
     conn.row_factory = sqlite3.Row
     wiersz = conn.execute(
-        "SELECT numer, nr_ksef, sciezka_xml, sciezka_pdf FROM faktura_sprzedazy "
+        "SELECT numer, nr_ksef, sciezka_xml, sciezka_pdf, tryb_wystawienia FROM faktura_sprzedazy "
         "WHERE id = ?",
         (faktura_id,),
     ).fetchone()
@@ -562,6 +572,22 @@ def odswiez_wizualizacje(
             powod_odmowy=f"PDF faktury {wiersz['numer']} został BEZ ZMIAN: {blad}",
         )
     sciezka_pdf = sciezka_xml.with_suffix(".pdf")
+    offline = wiersz["tryb_wystawienia"] == "offline"
+    try:
+        kod_ii = _certyfikat_kod_ii(cfg, cfg.ksef_srodowisko_domyslne, offline=offline)
+    except SekretyError as blad:
+        return OdswiezenieWizualizacji(
+            sciezka=Path(wiersz["sciezka_pdf"]) if wiersz["sciezka_pdf"] else None,
+            powod_odmowy=f"PDF faktury {wiersz['numer']} został BEZ ZMIAN: {blad}",
+        )
+    if wizualizacja.pdf_bez_kodu_ii(offline=offline, nr_ksef=wiersz["nr_ksef"], kod_ii=kod_ii):
+        return OdswiezenieWizualizacji(
+            sciezka=Path(wiersz["sciezka_pdf"]) if wiersz["sciezka_pdf"] else None,
+            powod_odmowy=(
+                f"PDF faktury {wiersz['numer']} został BEZ ZMIAN: faktura offline bez numeru KSeF "
+                "wymaga certyfikatu offline (KOD II), a ten nie jest wczytany."
+            ),
+        )
     with transakcja(conn):
         conn.execute(
             "UPDATE faktura_sprzedazy SET sciezka_pdf = ? WHERE id = ?",
@@ -576,6 +602,8 @@ def odswiez_wizualizacje(
                 nr_ksef=wiersz["nr_ksef"],
                 sciezka_wyjsciowa=sciezka_pdf,
                 marka=marka,
+                offline=offline,
+                kod_ii=kod_ii,
             ),
         )
     return OdswiezenieWizualizacji(sciezka=sciezka_pdf, zapisano=True)
@@ -585,7 +613,9 @@ def odswiez_wizualizacje(
 class WynikWystawieniaIZaksiegowania:
     wystawienie: WynikWystawienia
     dane: DaneFaktury
-    sciezka_pdf: Path
+    #: `None`, gdy faktura offline bez numeru KSeF nie ma certyfikatu KOD II: PDF
+    #: powstanie po dosłaniu (`odswiez_wizualizacje`).
+    sciezka_pdf: Path | None
     #: `None` dla zaliczki (seria ZAL): zaliczka nie jest przychodem w KPiR.
     kpir_wpis_id: int | None
     rejestr_vat_id: int
@@ -694,6 +724,11 @@ def wystaw_i_zaksieguj(
     # w config.toml ma odmówić, zanim faktura trafi do rejestru krajowego,
     # a nie zostawić jej tam bez wizualizacji.
     marka = wizualizacja.marka_z_konfiguracji(cfg)
+    # Certyfikat KOD II wczytuje się PRZED rezerwacją numeru: uszkodzony plik ma
+    # odmawiać przed numerem, a brak pliku tylko wstrzymuje PDF.
+    kod_ii = _certyfikat_kod_ii(
+        cfg, srodowisko or cfg.ksef_srodowisko_domyslne, offline=tryb == "offline"
+    )
     with operacja(conn, kontekst):
         wynik = faktury_wystaw.wystaw(
             cfg,
@@ -737,6 +772,9 @@ def wystaw_i_zaksieguj(
 
         srodowisko_pdf = srodowisko or cfg.ksef_srodowisko_domyslne
         sciezka_pdf = wynik.sciezka_xml.with_suffix(".pdf")
+        bez_pdf = wizualizacja.pdf_bez_kodu_ii(
+            offline=tryb == "offline", nr_ksef=wynik.nr_ksef, kod_ii=kod_ii
+        )
 
         # Zapis ścieżki PDF, przychód w KPIR i rejestr VAT w JEDNEJ transakcji.
         # Do były to trzy niezależne commity: awaria po drugim z nich
@@ -757,7 +795,7 @@ def wystaw_i_zaksieguj(
             )
             conn.execute(
                 "UPDATE faktura_sprzedazy SET sciezka_pdf = ? WHERE id = ?",
-                (str(sciezka_pdf), wynik.faktura_id),
+                (None if bez_pdf else str(sciezka_pdf), wynik.faktura_id),
             )
 
             # Faktura zaliczkowa nie jest przychodem w KPiR: art. 14 ust. 3 pkt 1
@@ -793,24 +831,27 @@ def wystaw_i_zaksieguj(
                 conn, wynik.faktura_id, gtu=gtu, tp=tp
             )
 
-            po_zatwierdzeniu(
-                conn,
-                lambda: wizualizacja.generuj_pdf(
-                    dane,
-                    wynik.sciezka_xml.read_bytes(),
-                    srodowisko=srodowisko_pdf,
-                    nr_ksef=wynik.nr_ksef,
-                    sciezka_wyjsciowa=sciezka_pdf,
-                    marka=marka,
-                ),
-            )
+            if not bez_pdf:
+                po_zatwierdzeniu(
+                    conn,
+                    lambda: wizualizacja.generuj_pdf(
+                        dane,
+                        wynik.sciezka_xml.read_bytes(),
+                        srodowisko=srodowisko_pdf,
+                        nr_ksef=wynik.nr_ksef,
+                        sciezka_wyjsciowa=sciezka_pdf,
+                        marka=marka,
+                        offline=tryb == "offline",
+                        kod_ii=kod_ii,
+                    ),
+                )
 
         eksport = eksportuj_po_zmianie(cfg, conn, int(wynik.numer.split("/")[1]))
 
         return WynikWystawieniaIZaksiegowania(
             wystawienie=wynik,
             dane=dane,
-            sciezka_pdf=sciezka_pdf,
+            sciezka_pdf=None if bez_pdf else sciezka_pdf,
             kpir_wpis_id=kpir_wpis_id,
             rejestr_vat_id=rejestr_vat_id,
             eksport=eksport,
