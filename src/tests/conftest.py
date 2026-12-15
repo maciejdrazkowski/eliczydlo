@@ -167,6 +167,7 @@ def zasiej_zbieg_tytulow(
         podstawa_zdrowotnej="dochod",
         zakres_skladek=("zdrowotne",),
         podstawa_deklarowana=None,
+        podstawa_er_z_etatu="5000.00",
     )
 
 

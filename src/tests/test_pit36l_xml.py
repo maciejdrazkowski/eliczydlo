@@ -8,6 +8,7 @@ Złote pliki są jawnie syntetyczne (`*_syntetyczny.xml`)."""
 
 from __future__ import annotations
 
+import dataclasses
 import hashlib
 import sqlite3
 from datetime import date
@@ -200,6 +201,25 @@ def test_xml_niezgodny_z_xsd_odmowa():
         pit36l_xml.buduj_xml(poz, zly, wzor_dla_roku(2026), katalog_xsd=SCHEMATY_XSD_DOMYSLNE)
 
 
+@pytest.mark.parametrize("rok", [2025, 2026])
+def test_kod_urzedu_spoza_wzoru_odmowa_przez_xsd(rok: int):
+    # Schematy PIT-36L importują wykaz ExWUS, w którym nie ma 0271, choć jest w pełnym
+    # wykazie programu. Walidacja XSD zatrzymuje więc kod przed powstaniem pliku.
+    poz = pit36l_xml.pozycje(_dane(rok), _zaliczki(), stawka_pit=_D("0.19"))
+    zly = dataclasses.replace(_PODATNIK, kod_urzedu="0271")
+    with pytest.raises(PodatkiError, match="nie przechodzi") as blad:
+        pit36l_xml.buduj_xml(poz, zly, wzor_dla_roku(rok), katalog_xsd=SCHEMATY_XSD_DOMYSLNE)
+    assert "'0271'" in str(blad.value)
+
+
+@pytest.mark.parametrize("rok", [2025, 2026])
+def test_kod_urzedu_z_wykazu_wzoru_przechodzi_xsd(rok: int):
+    poz = pit36l_xml.pozycje(_dane(rok), _zaliczki(), stawka_pit=_D("0.19"))
+    inny = dataclasses.replace(_PODATNIK, kod_urzedu="2210")
+    xml = pit36l_xml.buduj_xml(poz, inny, wzor_dla_roku(rok), katalog_xsd=SCHEMATY_XSD_DOMYSLNE)
+    assert etree.fromstring(xml).find("{*}Naglowek/{*}KodUrzedu").text == "2210"
+
+
 # --- rok bez wzoru ------------------------------------------------------
 
 
@@ -378,6 +398,26 @@ def test_usluga_rok_bez_wzoru_bez_pliku(jdg):
     with pytest.raises(PodatkiError):
         uslugi_podatki.zeznanie_pit36l_xml(cfg, conn, 2027, dzis=_DZIS)
     assert not (cfg.sciezka("biezace") / "2027").exists()
+
+
+def test_usluga_kod_0271_odmowa_bez_pliku(tmp_path: Path):
+    plik_config = _config(tmp_path)
+    plik_config.write_text(
+        plik_config.read_text(encoding="utf-8").replace(
+            'kod_urzedu_skarbowego = "0202"', 'kod_urzedu_skarbowego = "0271"'
+        ),
+        encoding="utf-8",
+    )
+    cfg = core_config.wczytaj(sciezka_config=plik_config)
+    conn = db.polacz(cfg.sciezka("baza_danych"))
+    db.migruj(conn)
+    _zbuduj_rok_2026(conn)
+
+    with pytest.raises(PodatkiError, match="nie przechodzi"):
+        uslugi_podatki.zeznanie_pit36l_xml(cfg, conn, 2026, dzis=_DZIS)
+    conn.close()
+
+    assert not (cfg.sciezka("biezace") / "2026" / "deklaracje" / "2026-pit36l.xml").exists()
 
 
 def test_cli_pit36l_xml_zapisuje_plik_i_wydruk_kontrolny(tmp_path: Path, capsys):
