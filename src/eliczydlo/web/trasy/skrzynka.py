@@ -24,6 +24,7 @@ from fastapi.responses import RedirectResponse, Response
 from eliczydlo.bledy import NieprawidloweDaneError
 from eliczydlo.klienci import polecenia
 from eliczydlo.uslugi import monitoring as uslugi_monitoring
+from eliczydlo.uslugi import skrzynka as uslugi_skrzynka
 from eliczydlo.uslugi.ksiegi_dokumenty import prowadzi_ksiegi_handlowe
 from eliczydlo.uslugi.skrzynka import KATEGORIE
 from eliczydlo.web import operacje
@@ -139,6 +140,7 @@ def skrzynka(request: Request) -> Response:
                     "potwierdz_id": (
                         p.identyfikator if p.identyfikator.startswith(uslugi_monitoring.PREFIKS_POZYCJI) else None
                     ),
+                    "potwierdz_pkd": p.identyfikator == uslugi_skrzynka.IDENTYFIKATOR_PKD,
                 }
             )
     return strona_ekranu(
@@ -190,6 +192,57 @@ def kalendarz(
         wykonaj=wykonaj,
         wroc=EKRAN.sciezka,
     )
+
+
+@router.post(f"{EKRAN.sciezka}/pkd")
+def pkd_potwierdz(request: Request) -> Response:
+    """Potwierdza kod PKD 2025 z konfiguracji: TA SAMA usługa co okno i CLI
+    (`klienci.polecenia.potwierdz_pkd`). Bez kodu w konfiguracji to 409."""
+    with otworz(request, EKRAN) as kon:
+        try:
+            polecenia.potwierdz_pkd(
+                kon.cfg, kon.conn, kontekst=kon.kontekst("strona: potwierdzenie kodu PKD 2025")
+            )
+        except NieprawidloweDaneError as blad:
+            raise HTTPException(status_code=409, detail=str(blad)) from blad
+    return RedirectResponse(EKRAN.sciezka, status_code=303)
+
+
+@router.post(f"{EKRAN.sciezka}/zdarzenie")
+def zdarzenie_dodaj(
+    request: Request,
+    rodzaj: str = Form(""),
+    data: str = Form(""),
+    forma: str = Form(""),
+    kapital: str = Form(""),
+    udzial: str = Form(""),
+    oplaty: str = Form(""),
+    bilans: str = Form(""),
+) -> Response:
+    """Wpisuje datę zdarzenia podmiotu: TA SAMA usługa co okno i CLI
+    (`klienci.polecenia.zapisz_zdarzenie_podmiotu`). Zły napis daty to 400,
+    odmowa przepisu (kapitał, brak danej) to 409 bez wpisu."""
+    try:
+        data_zdarzenia = date.fromisoformat(data)
+        data_bilansu = date.fromisoformat(bilans) if bilans else None
+    except ValueError as blad:
+        raise HTTPException(status_code=400, detail="Data musi mieć postać RRRR-MM-DD.") from blad
+    with otworz(request, EKRAN) as kon:
+        try:
+            polecenia.zapisz_zdarzenie_podmiotu(
+                kon.conn,
+                rodzaj=rodzaj,
+                data=data_zdarzenia,
+                kontekst=kon.kontekst("strona: zdarzenie podmiotu"),
+                forma=forma or None,
+                kapital=kapital or None,
+                udzial=udzial or None,
+                oplaty=oplaty or None,
+                bilans=data_bilansu,
+            )
+        except NieprawidloweDaneError as blad:
+            raise HTTPException(status_code=409, detail=str(blad)) from blad
+    return RedirectResponse(EKRAN.sciezka, status_code=303)
 
 
 @router.post(f"{EKRAN.sciezka}/monitoring")

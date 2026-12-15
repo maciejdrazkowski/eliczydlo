@@ -105,7 +105,9 @@ from eliczydlo.podatki import deklaracja as podatki_deklaracja
 from eliczydlo.podatki import rejestr_regul
 from eliczydlo.podatki import profil as podatki_profil
 from eliczydlo.podatki import stawki as podatki_stawki
+from eliczydlo.podatki import pcc as podatki_pcc
 from eliczydlo.terminarz import model as terminarz_model
+from eliczydlo.terminarz.swieta import dzien_roboczy_numer
 from eliczydlo.terminarz.model import najblizsze
 from eliczydlo.uslugi import bank as uslugi_bank
 from eliczydlo.uslugi import cit as uslugi_cit
@@ -124,6 +126,8 @@ from eliczydlo.uslugi import tpr as uslugi_tpr
 from eliczydlo.uslugi import umowy as uslugi_umowy
 from eliczydlo.uslugi import vat_ue as uslugi_vat_ue
 from eliczydlo.uslugi import zaleglosci as uslugi_zaleglosci
+from eliczydlo.uslugi import ustawienia as uslugi_ustawienia
+from eliczydlo.uslugi import zdarzenia_podmiotu as uslugi_zdarzenia
 from eliczydlo.uslugi import zus as uslugi_zus
 from eliczydlo.uslugi import zwolnienie_vat as uslugi_zwolnienie_vat
 
@@ -516,6 +520,142 @@ def _termin_sprawozdania(dzien_bilansowy: date) -> date:
     return min(date(rok, miesiac, 1) + timedelta(days=dzien_bilansowy.day - 1), koniec)
 
 
+def _o_miesiace(dzien: date, miesiace: int) -> date:
+    """`dzien` przesunięty o `miesiace` arytmetycznie, dzień przycinany do
+    długości miesiąca docelowego (31.12 + 6 miesięcy = 30.06)."""
+    indeks = dzien.month - 1 + miesiace
+    rok, miesiac = dzien.year + indeks // 12, indeks % 12 + 1
+    return date(rok, miesiac, min(dzien.day, _koniec_miesiaca(rok, miesiac).day))
+
+
+def _termin_zatwierdzenia(dzien_bilansowy: date) -> date:
+    """Termin zatwierdzenia sprawozdania przez zgromadzenie: 6 miesięcy od
+    dnia bilansowego (art. 53 ust. 1 ustawy o rachunkowości)."""
+    return _o_miesiace(dzien_bilansowy, 6)
+
+
+def _termin_zestawienia_obrotow(dzien_bilansowy: date) -> date:
+    """Zestawienie obrotów i sald za rok obrotowy: do 85. dnia po dniu
+    bilansowym (art. 24 ust. 5 pkt 2 ustawy o rachunkowości)."""
+    return dzien_bilansowy + timedelta(days=85)
+
+
+def _terminy_zdarzen(
+    zdarzenia: tuple[uslugi_zdarzenia.Zdarzenie, ...],
+    zakonczony: ksiegi_model.OkresObrotowy | None,
+) -> tuple[list[tuple[date, str]], list[tuple[date, str]], list[_BrakTerminu]]:
+    """`(przesuwane, nieprzesuwane, braki)` z dat zdarzeń spółki.
+
+    Terminy rejestrowe (NIP, REGON, CRBR, KRS, otwarcie ksiąg) i PCC od umowy
+    spółki liczą się z dat wpisanych przez człowieka. Pozycji bez daty nie ma:
+    program nie wie, że zdarzenie zaszło, dopóki ktoś go nie wpisze.
+    Termin roczny (zatwierdzenie, KRS po uchwale) liczy się z dnia bilansowego
+    zakończonego okresu i wymaga uchwały z tym dniem bilansowym; bez niej
+    wraca brak, nie data z kalendarza."""
+    przesuwane: list[tuple[date, str]] = []
+    nieprzesuwane: list[tuple[date, str]] = []
+    braki: list[_BrakTerminu] = []
+
+    pierwsze = [z.data for z in zdarzenia if z.rodzaj in ("umowa_spolki", "wpis_krs")]
+    if pierwsze:
+        nieprzesuwane.append(
+            (
+                min(pierwsze) + timedelta(days=15),
+                "Otwarcie ksiąg rachunkowych: 15 dni od pierwszego zdarzenia",
+            )
+        )
+
+    for zdarzenie in zdarzenia:
+        if zdarzenie.rodzaj == "wpis_krs":
+            nieprzesuwane.append(
+                (
+                    zdarzenie.data + timedelta(days=21),
+                    f"NIP i REGON po wpisie do KRS z {zdarzenie.data.isoformat()}",
+                )
+            )
+            nieprzesuwane.append(
+                (
+                    dzien_roboczy_numer(zdarzenie.data, 14),
+                    f"Zgłoszenie do CRBR po wpisie do KRS z {zdarzenie.data.isoformat()}",
+                )
+            )
+        elif zdarzenie.rodzaj == "zbycie_udzialow":
+            nieprzesuwane.append(
+                (
+                    dzien_roboczy_numer(zdarzenie.data, 14),
+                    f"Zgłoszenie do CRBR po zbyciu udziałów z {zdarzenie.data.isoformat()}",
+                )
+            )
+        elif zdarzenie.rodzaj == "zmiana_krs":
+            nieprzesuwane.append(
+                (
+                    zdarzenie.data + timedelta(days=7),
+                    f"Zgłoszenie zmiany do KRS z {zdarzenie.data.isoformat()}",
+                )
+            )
+        elif zdarzenie.rodzaj == "umowa_spolki" and zdarzenie.forma == "s24":
+            kwota = podatki_pcc.podatek_od_umowy_spolki(
+                zdarzenie.kapital_grosze or 0,
+                zdarzenie.oplaty_grosze or 0,
+                zdarzenie.data,
+            )
+            if kwota > 0:
+                przesuwane.append(
+                    (
+                        podatki_pcc.termin_zaplaty(zdarzenie.data),
+                        f"PCC od umowy spółki z {zdarzenie.data.isoformat()}: {kwota} zł",
+                    )
+                )
+
+    if zakonczony is None:
+        return przesuwane, nieprzesuwane, braki
+    uchwaly = [
+        z
+        for z in zdarzenia
+        if z.rodzaj == "uchwala_zatwierdzenia" and z.bilans == zakonczony.data_do
+    ]
+    nieprzesuwane.append(
+        (
+            _termin_zestawienia_obrotow(zakonczony.data_do),
+            f"Zestawienie obrotów i sald za okres obrotowy {zakonczony.nazwa}",
+        )
+    )
+    nieprzesuwane.append(
+        (
+            _termin_zatwierdzenia(zakonczony.data_do),
+            f"Zatwierdzenie sprawozdania za okres obrotowy {zakonczony.nazwa} przez zgromadzenie",
+        )
+    )
+    if uchwaly:
+        ostatnia = max(uchwaly, key=lambda z: z.data)
+        nieprzesuwane.append(
+            (
+                ostatnia.data + timedelta(days=15),
+                f"Złożenie sprawozdania w KRS za okres obrotowy {zakonczony.nazwa}, 15 dni od uchwały",
+            )
+        )
+    else:
+        braki.append(_brak_uchwaly(zakonczony))
+    return przesuwane, nieprzesuwane, braki
+
+
+def _brak_uchwaly(zakonczony: ksiegi_model.OkresObrotowy) -> _BrakTerminu:
+    """Termin złożenia sprawozdania w KRS liczy się od uchwały, której nie ma."""
+    return _BrakTerminu(
+        identyfikator=f"termin:brak-uchwaly:{zakonczony.data_do.isoformat()}",
+        tytul="Brak uchwały zatwierdzającej: termin KRS niepoliczalny",
+        zdanie=(
+            f"Okres obrotowy {zakonczony.nazwa} nie ma wpisanej uchwały zatwierdzającej "
+            "sprawozdanie, więc termin złożenia w KRS nie jest policzalny."
+        ),
+        cel_nawigacji="",
+        naprawa=(
+            "python -m eliczydlo zdarzenia dodaj --rodzaj uchwala_zatwierdzenia "
+            f"--bilans {zakonczony.data_do.isoformat()} --data <data uchwały>"
+        ),
+    )
+
+
 def _pozycja_terminu(termin: terminarz_model.Termin, dzisiaj: date) -> PozycjaSkrzynki:
     dni = (termin.data - dzisiaj).days
     brak_generatora = _DOPISEK_BRAK_GENERATORA in termin.opis
@@ -794,6 +934,13 @@ def _terminy_spolki(
                 f"sporządzenie i podpisanie\n{_DOPISEK_BRAK_GENERATORA}",
             )
         )
+
+    zdarzeniowe_przesuwane, zdarzeniowe_nieprzesuwane, braki_zdarzen = _terminy_zdarzen(
+        uslugi_zdarzenia.odczytaj(conn), zakonczony
+    )
+    przesuwane.extend(zdarzeniowe_przesuwane)
+    nieprzesuwane.extend(zdarzeniowe_nieprzesuwane)
+    braki.extend(braki_zdarzen)
 
     terminy = najblizsze(
         dzisiaj,
@@ -1763,6 +1910,7 @@ _KLUCZE_SPOLKI = frozenset(
         rejestr_regul.CIT_STAWKA_PODSTAWOWA,
         rejestr_regul.CIT_STAWKA_OBNIZONA,
         rejestr_regul.CIT_LIMIT_PRZYCHODOW_EURO,
+        rejestr_regul.PCC_UMOWA_SPOLKI_STAWKA,
     }
 )
 #: Klucze wspólne obu formom. Limit zwolnienia z VAT (art. 113) obie formy
@@ -2970,6 +3118,48 @@ def _pozycje_salda_wyciagow(conn: sqlite3.Connection) -> tuple[PozycjaSkrzynki, 
     )
 
 
+# --- kod PKD 2025 (od 1.01.2027) -----------------------------------------
+
+
+#: Identyfikator pozycji potwierdzenia PKD. Strona czyta go, żeby pokazać przycisk.
+IDENTYFIKATOR_PKD = "pkd:2025:potwierdzenie"
+
+
+def _pozycje_pkd(
+    cfg: Konfiguracja, conn: sqlite3.Connection, dzisiaj: date
+) -> tuple[PozycjaSkrzynki, ...]:
+    """Od 1.01.2027 firma ma kod PKD 2025 (DU/2024/1936 § 2 ust. 1). Pozycja
+    czeka na potwierdzenie zapisane w dzienniku; po potwierdzeniu znika. Kod
+    zmieniony w konfiguracji wymaga potwierdzenia od nowa."""
+    if dzisiaj < date(2027, 1, 1) or uslugi_zdarzenia.pkd_potwierdzony(cfg, conn):
+        return ()
+    pkd = uslugi_ustawienia.dane_firmy(cfg).pkd.strip()
+    if pkd:
+        zdanie = (
+            f"Od 1.01.2027 obowiązuje PKD 2025. Potwierdź, że firma ma kod {pkd} "
+            "z konfiguracji, czyli jest to kod PKD 2025."
+        )
+    else:
+        zdanie = (
+            "Od 1.01.2027 obowiązuje PKD 2025, a w konfiguracji nie ma kodu PKD. "
+            "Wpisz kod firmy i potwierdź go."
+        )
+    return (
+        PozycjaSkrzynki(
+            identyfikator=IDENTYFIKATOR_PKD,
+            kategoria="Do decyzji",
+            waga="Średni",
+            tytul="PKD 2025: potwierdź kod firmy",
+            zdanie=zdanie,
+            termin=None,
+            termin_tekst="",
+            zrodlo="Dziennik",
+            cel_nawigacji="",
+            naprawa="python -m eliczydlo zdarzenia pkd-potwierdz",
+        ),
+    )
+
+
 # --- agregat ---------------------------------------------------------------
 
 
@@ -3060,6 +3250,7 @@ def skrzynka_pracy(
         ("CIT na nowy rok", lambda: _pozycje_profilu_cit(cfg, conn, dzisiaj)),
         ("Kalendarz publikacji", lambda: _pozycje_monitoringu(cfg, conn, dzisiaj)),
         ("Salda wyciągów", lambda: _pozycje_salda_wyciagow(conn)),
+        ("PKD 2025", lambda: _pozycje_pkd(cfg, conn, dzisiaj)),
     )
 
     for nazwa, policz in zrodla:

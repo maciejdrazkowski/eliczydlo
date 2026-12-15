@@ -77,7 +77,7 @@ Zmiana przypadku po wystawieniu i data zakończenia przyczyny:
 kolumny `offline_przypadek`/`offline_przypadek_zakonczono` (migracja 0052/0053) i dziennik zdarzeń
 zmieniają się razem. Data zakończenia pochodzi z komunikatu MF (art. 106ne ust. 1 i 4) i jest
 walidowana: nie z przyszłości, nie przed datą wystawienia, tylko dla przypadków z dosyłką liczoną
-od zakończenia. Termin liczy `dosylka.dzien_roboczy_numer`: awaria — 7. dzień roboczy od
+od zakończenia. Termin liczy `terminarz.swieta.dzien_roboczy_numer`: awaria — 7. dzień roboczy od
 zakończenia (art. 106nf ust. 4), niedostępność i offline24 — następny dzień roboczy (art. 106nh
 ust. 2, art. 106nda ust. 2). `dosylka` tej daty nie wymaga — wysyłka przed terminem jest legalna.
 Skrzynka pracy pokazuje awarię i niedostępność bez daty jako pozycję bez terminu („Do decyzji"),

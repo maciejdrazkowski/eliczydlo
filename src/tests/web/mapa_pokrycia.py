@@ -67,6 +67,8 @@ MAPA: dict[str, Wpis] = {
     "rozstrzygnij_probe_ksef": Wpis("faktury_sprzedaz", "2"),
     "rozstrzygnij_probe_ksef_recznie": Wpis("faktury_sprzedaz", "2"),
     "potwierdz_monitoring": Wpis("skrzynka", "2"),
+    "potwierdz_pkd": Wpis("skrzynka", "2"),
+    "zapisz_zdarzenie_podmiotu": Wpis("skrzynka", "2"),
     "wystaw_fakture_z_planu": Wpis("faktury_sprzedaz", "2"),
     "porzuc_plan": Wpis("faktury_sprzedaz", "2"),
     "wznow_plan_faktury": Wpis("faktury_sprzedaz", "2"),
