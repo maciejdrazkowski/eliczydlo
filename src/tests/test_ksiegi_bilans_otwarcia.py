@@ -31,6 +31,7 @@ from pathlib import Path
 
 import pytest
 
+from eliczydlo.ksiegi import osoba
 from eliczydlo.core import db
 from eliczydlo.ksiegi import bilans_otwarcia as ksiegi_bilans_otwarcia
 from eliczydlo.ksiegi.bilans_otwarcia import PozycjaBilansuOtwarcia
@@ -62,6 +63,7 @@ def spolka(tmp_path: Path):
     okres_id = uslugi_ksiegi.otworz_okres_obrotowy(
         conn, kontekst=kontekst, nazwa="2027", data_od=_START, data_do=_KONIEC
     )
+    osoba.ustal(conn, nazwa="Anna Testowa", od=_START)
     uslugi_ksiegi.zasiej_plan_kont(conn, kontekst=kontekst, obowiazuje_od=_START)
     yield conn, okres_id
     conn.close()
@@ -181,6 +183,7 @@ def test_bilans_otwarcia_drugiego_okresu_odmowa(spolka) -> None:
         data_od=_START_2028,
         data_do=_KONIEC_2028,
     )
+    osoba.ustal(conn, nazwa="Anna Testowa", od=_START_2028)
 
     with pytest.raises(KsiegiError) as exc:
         uslugi_ksiegi.wprowadz_bilans_otwarcia(

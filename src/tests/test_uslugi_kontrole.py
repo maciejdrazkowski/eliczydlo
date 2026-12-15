@@ -27,7 +27,7 @@ import pytest
 from eliczydlo.core import db
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.kpir import model as kpir_model
-from eliczydlo.ksiegi import dziennik, model as ksiegi_model, plan_kont
+from eliczydlo.ksiegi import dziennik, model as ksiegi_model, plan_kont, osoba
 from eliczydlo.ksiegi import rozrachunki as ksiegi_rozrachunki
 from eliczydlo.ksiegi.dziennik import PozycjaDekretu
 from eliczydlo.podatki import cit as podatki_cit
@@ -262,6 +262,7 @@ def conn_ksiegi(tmp_path: Path):
     ksiegi_model.otworz_okres(
         polaczenie, nazwa="2026", data_od=_START_OKRESU, data_do=date(2026, 12, 31)
     )
+    osoba.ustal(polaczenie, nazwa="Anna Testowa", od=_START_OKRESU)
     yield polaczenie
     polaczenie.close()
 

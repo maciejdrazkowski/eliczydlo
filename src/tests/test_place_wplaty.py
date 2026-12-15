@@ -41,6 +41,7 @@ from pathlib import Path
 
 import pytest
 
+from eliczydlo.ksiegi import osoba
 from eliczydlo.__main__ import main
 from eliczydlo.bledy import NieprawidloweDaneError, PodatkiError
 from eliczydlo.core import config as core_config
@@ -98,6 +99,7 @@ def spolka(tmp_path: Path):
     uslugi_ksiegi.otworz_okres_obrotowy(
         conn, kontekst=kontekst, nazwa="2026", data_od=_START, data_do=_KONIEC
     )
+    osoba.ustal(conn, nazwa="Anna Testowa", od=_START)
     # Wpłaty za DRA 2026-12 wpadają w styczniu 2027 (termin 15.01 / 20.01): dekret
     # takiej wpłaty potrzebuje okresu obrotowego, który ją obejmuje.
     uslugi_ksiegi.otworz_okres_obrotowy(
@@ -107,6 +109,7 @@ def spolka(tmp_path: Path):
         data_od=date(2027, 1, 1),
         data_do=date(2027, 12, 31),
     )
+    osoba.ustal(conn, nazwa="Anna Testowa", od=date(2027, 1, 1))
     uslugi_ksiegi.zasiej_plan_kont(conn, kontekst=kontekst, obowiazuje_od=_START)
     uslugi_ksiegi.ustal_polityke_rachunkowosci(
         conn,

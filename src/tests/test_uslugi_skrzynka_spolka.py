@@ -52,6 +52,7 @@ from pathlib import Path
 
 import pytest
 
+from eliczydlo.ksiegi import osoba
 from eliczydlo.__main__ import main
 from eliczydlo.core import config as core_config
 from eliczydlo.core import db
@@ -133,6 +134,7 @@ def spolka(tmp_path: Path):
     uslugi_ksiegi.otworz_okres_obrotowy(
         podmiot.conn, kontekst=kontekst, nazwa="2026", data_od=_START, data_do=_KONIEC
     )
+    osoba.ustal(podmiot.conn, nazwa="Anna Testowa", od=_START)
     uslugi_ksiegi.zasiej_plan_kont(
         podmiot.conn, kontekst=kontekst, obowiazuje_od=_START
     )
@@ -184,10 +186,12 @@ def spolka_po_pierwszym_roku(tmp_path: Path):
         data_od=date(2025, 1, 1),
         data_do=date(2025, 12, 31),
     )
+    osoba.ustal(podmiot.conn, nazwa="Anna Testowa", od=date(2025, 1, 1))
     uslugi_ksiegi.zamknij_okres(podmiot.conn, kontekst=kontekst, okres_id=okres_2025)
     uslugi_ksiegi.otworz_okres_obrotowy(
         podmiot.conn, kontekst=kontekst, nazwa="2026", data_od=_START, data_do=_KONIEC
     )
+    osoba.ustal(podmiot.conn, nazwa="Anna Testowa", od=_START)
     _ustal_kartoteke(podmiot, "miesieczna", obowiazuje_od=date(2025, 1, 1))
     yield podmiot
     podmiot.conn.close()
@@ -202,6 +206,7 @@ def spolka_kwartalna(tmp_path: Path):
     uslugi_ksiegi.otworz_okres_obrotowy(
         podmiot.conn, kontekst=kontekst, nazwa="2026", data_od=_START, data_do=_KONIEC
     )
+    osoba.ustal(podmiot.conn, nazwa="Anna Testowa", od=_START)
     uslugi_ksiegi.zasiej_plan_kont(
         podmiot.conn, kontekst=kontekst, obowiazuje_od=_START
     )
@@ -220,6 +225,7 @@ def spolka_bez_kartoteki(tmp_path: Path):
     uslugi_ksiegi.otworz_okres_obrotowy(
         podmiot.conn, kontekst=kontekst, nazwa="2026", data_od=_START, data_do=_KONIEC
     )
+    osoba.ustal(podmiot.conn, nazwa="Anna Testowa", od=_START)
     uslugi_ksiegi.zasiej_plan_kont(
         podmiot.conn, kontekst=kontekst, obowiazuje_od=_START
     )

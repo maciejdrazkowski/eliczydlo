@@ -1,0 +1,227 @@
+"""Osoba odpowiedzialna za zapisy (UoR art. 14 ust. 4) i wydruk dziennika
+(art. 13 ust. 4 do 5, art. 14 ust. 2).
+
+Wartości oczekiwane liczone ręcznie: 45 dekretów po 100,00 zł (Wn 200, Ma 700)
+to 4 500,00 zł po każdej stronie; storno jednego z nich zdejmuje 100,00 zł,
+więc obroty kończą się na 4 400,00 zł. Bilans otwarcia (Wn 200, Ma 800, po
+100,00 zł) nie wchodzi do obrotów, tak jak nie wchodzi do zestawienia.
+"""
+
+from __future__ import annotations
+
+import sqlite3
+from datetime import date
+from decimal import Decimal
+from pathlib import Path
+
+import pytest
+
+from eliczydlo.bledy import KsiegiError
+from eliczydlo.core import db
+from eliczydlo.ksiegi import dziennik, eksport, model, obroty_salda, osoba, plan_kont
+from eliczydlo.ksiegi.dziennik import PozycjaDekretu
+
+_START = date(2027, 1, 1)
+_KONIEC = date(2027, 12, 31)
+_OPERACJA = date(2027, 3, 1)
+
+
+@pytest.fixture
+def conn(tmp_path: Path):
+    polaczenie = db.polacz(tmp_path / "ksiegi.db")
+    db.migruj(polaczenie)
+    plan_kont.zasiej_plan_kont(polaczenie, obowiazuje_od=_START)
+    yield polaczenie
+    polaczenie.close()
+
+
+@pytest.fixture
+def okres(conn: sqlite3.Connection) -> model.OkresObrotowy:
+    okres_id = model.otworz_okres(conn, nazwa="2027", data_od=_START, data_do=_KONIEC)
+    return model.okres_po_id(conn, okres_id)
+
+
+def _ustal_osobe(conn: sqlite3.Connection) -> None:
+    osoba.ustal(conn, nazwa="Anna Testowa", od=_START)
+
+
+def _sprzedaz(kwota: Decimal = Decimal("100.00")) -> list[PozycjaDekretu]:
+    return [
+        PozycjaDekretu("200", "Wn", kwota),
+        PozycjaDekretu("700", "Ma", kwota),
+    ]
+
+
+def test_zapis_bez_osoby_jest_odmowa(conn: sqlite3.Connection, okres: model.OkresObrotowy):
+    with pytest.raises(KsiegiError) as blad:
+        dziennik.zaksieguj(
+            conn,
+            data_operacji=_OPERACJA,
+            data_zaksiegowania=_OPERACJA,
+            opis="FV 1/2027",
+            pozycje=_sprzedaz(),
+        )
+    assert blad.value.kod == "ksiegi.osoba_brak"
+    assert conn.execute("SELECT COUNT(*) FROM dekret").fetchone()[0] == 0, (
+        "odmowa bez osoby nie może zostawić nawet dekretu roboczego"
+    )
+
+
+def test_dekret_dostaje_osobe_obowiazujaca_na_dzien_zaksiegowania(
+    conn: sqlite3.Connection, okres: model.OkresObrotowy
+):
+    osoba.ustal(conn, nazwa="Anna Testowa", od=_START)
+    osoba.ustal(conn, nazwa="Jan Próbny", od=date(2027, 7, 1))
+
+    przed = dziennik.zaksieguj(
+        conn, data_operacji=_OPERACJA, data_zaksiegowania=_OPERACJA, opis="a", pozycje=_sprzedaz()
+    )
+    po = dziennik.zaksieguj(
+        conn,
+        data_operacji=date(2027, 8, 1),
+        data_zaksiegowania=date(2027, 8, 1),
+        opis="b",
+        pozycje=_sprzedaz(),
+    )
+
+    assert dziennik.dekret(conn, przed)["osoba_odpowiedzialna"] == "Anna Testowa"
+    assert dziennik.dekret(conn, po)["osoba_odpowiedzialna"] == "Jan Próbny"
+
+
+def test_osoba_nie_zmienia_dekretow_wczesniejszych(conn: sqlite3.Connection, okres: model.OkresObrotowy):
+    """Zmiana osoby od lipca nie przepisuje dekretów z marca."""
+    _ustal_osobe(conn)
+    dekret_marcowy = dziennik.zaksieguj(
+        conn, data_operacji=_OPERACJA, data_zaksiegowania=_OPERACJA, opis="marzec", pozycje=_sprzedaz()
+    )
+    osoba.ustal(conn, nazwa="Jan Próbny", od=date(2027, 7, 1))
+    assert dziennik.dekret(conn, dekret_marcowy)["osoba_odpowiedzialna"] == "Anna Testowa"
+
+
+def test_wpis_osoby_bez_nazwy_i_drugi_wpis_tego_samego_dnia_sa_odmowa(conn: sqlite3.Connection):
+    with pytest.raises(KsiegiError) as pusta:
+        osoba.ustal(conn, nazwa="   ", od=_START)
+    assert pusta.value.kod == "ksiegi.osoba_pusta"
+
+    _ustal_osobe(conn)
+    with pytest.raises(KsiegiError) as drugi:
+        osoba.ustal(conn, nazwa="Jan Próbny", od=_START)
+    assert drugi.value.kod == "ksiegi.osoba_juz_wskazana"
+
+
+def test_baza_odmawia_dekretu_bez_osoby_nawet_poza_kodem(conn: sqlite3.Connection, okres: model.OkresObrotowy):
+    """Wyzwalacz odbija ręczny INSERT, który ominąłby kod programu."""
+    with pytest.raises(sqlite3.IntegrityError, match="osoby odpowiedzialnej"):
+        conn.execute(
+            """
+            INSERT INTO dekret (okres_id, numer, data_operacji, data_zaksiegowania, opis, status)
+            VALUES (?, 1, ?, ?, 'ręczny', 'roboczy')
+            """,
+            (okres.id, _OPERACJA.isoformat(), _OPERACJA.isoformat()),
+        )
+
+
+def _zaksiegowane_dekrety(conn: sqlite3.Connection) -> None:
+    """45 dekretów po 100,00 zł, storno pierwszego, bilans otwarcia na końcu."""
+    _ustal_osobe(conn)
+    for n in range(45):
+        dziennik.zaksieguj(
+            conn,
+            data_operacji=_OPERACJA,
+            data_zaksiegowania=_OPERACJA,
+            opis=f"dekret {n + 1}",
+            pozycje=_sprzedaz(),
+        )
+    dziennik.stornuj_czerwonym(
+        conn, dekret_id=1, data_zaksiegowania=_OPERACJA, opis="korekta dekretu 1"
+    )
+    dziennik.zaksieguj(
+        conn,
+        data_operacji=_START,
+        data_zaksiegowania=_START,
+        opis="Bilans otwarcia",
+        pozycje=[PozycjaDekretu("200", "Wn", Decimal("100.00")), PozycjaDekretu("800", "Ma", Decimal("100.00"))],
+        rodzaj="bilans_otwarcia",
+    )
+
+
+def test_wydruk_dziennika_ma_numerowane_strony_i_sumy_ciagle(
+    conn: sqlite3.Connection, okres: model.OkresObrotowy
+):
+    _zaksiegowane_dekrety(conn)
+    wiersze = eksport.wiersze_dziennika(conn, okres)
+    wydruk = eksport.przygotuj_wydruk_dziennika(
+        wiersze,
+        okres=okres,
+        nazwa_jednostki="Przykład spółka z o.o.",
+        nazwa_programu="eLiczydło test",
+        data_sporzadzenia=date(2028, 1, 10),
+    )
+
+    # 94 zapisy (45 dekretów po 2, storno 2, bilans otwarcia 2) po 40 na stronę.
+    assert len(wydruk.strony) == 3
+    assert [len(s.wiersze) for s in wydruk.strony] == [40, 40, 14]
+    assert [s.numer for s in wydruk.strony] == [1, 2, 3]
+    assert wydruk.strony[0].pierwsza and not wydruk.strony[1].pierwsza
+
+    # Każda strona przenosi sumę poprzedniej: 40 zapisów to 20 dekretów po 100,00 zł.
+    assert wydruk.strony[1].przeniesiona_wn == Decimal("2000.00")
+    assert wydruk.strony[2].przeniesiona_wn == Decimal("4000.00")
+    assert wydruk.strony[2].przeniesiona_ma == Decimal("4000.00")
+
+
+def test_suma_ciagla_na_ostatniej_stronie_rowna_zestawieniu(
+    conn: sqlite3.Connection, okres: model.OkresObrotowy
+):
+    _zaksiegowane_dekrety(conn)
+    zestawienie = obroty_salda.zestawienie(conn, okres=okres)
+    wydruk = eksport.przygotuj_wydruk_dziennika(
+        eksport.wiersze_dziennika(conn, okres),
+        okres=okres,
+        nazwa_jednostki="Przykład spółka z o.o.",
+        nazwa_programu="eLiczydło test",
+        data_sporzadzenia=date(2028, 1, 10),
+    )
+
+    # 4 500,00 zł minus storno 100,00 zł; bilans otwarcia nie wchodzi do obrotów.
+    assert wydruk.suma_wn == Decimal("4400.00")
+    assert wydruk.suma_ma == Decimal("4400.00")
+    assert wydruk.suma_wn == zestawienie.suma_obrotow_wn
+    assert wydruk.suma_ma == zestawienie.suma_obrotow_ma
+
+
+def test_tekst_wydruku_oznacza_pierwsza_i_ostatnia_strone(
+    conn: sqlite3.Connection, okres: model.OkresObrotowy
+):
+    _zaksiegowane_dekrety(conn)
+    wydruk = eksport.przygotuj_wydruk_dziennika(
+        eksport.wiersze_dziennika(conn, okres),
+        okres=okres,
+        nazwa_jednostki="Przykład spółka z o.o.",
+        nazwa_programu="eLiczydło test",
+        data_sporzadzenia=date(2028, 1, 10),
+    )
+    tekst = eksport.tekst_wydruku_dziennika(wydruk)
+    strony = tekst.split("\f")
+
+    assert len(strony) == 3
+    assert all(s.startswith("Przykład spółka z o.o.\n") for s in strony)
+    assert "Strona 1 z 3, pierwsza strona" in strony[0]
+    assert "Strona 2 z 3\n" in strony[1] + "\n"
+    assert "Strona 3 z 3, ostatnia strona" in strony[2]
+    assert "Suma ciągła za rok obrotowy: obroty Wn 4400.00, Ma 4400.00" in strony[2]
+    assert "Data sporządzenia: 2028-01-10" in strony[0]
+
+
+def test_pusty_okres_daje_jedna_strone(conn: sqlite3.Connection, okres: model.OkresObrotowy):
+    wydruk = eksport.przygotuj_wydruk_dziennika(
+        eksport.wiersze_dziennika(conn, okres),
+        okres=okres,
+        nazwa_jednostki="Przykład spółka z o.o.",
+        nazwa_programu="eLiczydło test",
+        data_sporzadzenia=date(2028, 1, 10),
+    )
+    assert len(wydruk.strony) == 1
+    assert wydruk.suma_wn == Decimal("0")
+    tekst = eksport.tekst_wydruku_dziennika(wydruk)
+    assert "Strona 1 z 1, pierwsza strona, ostatnia strona" in tekst

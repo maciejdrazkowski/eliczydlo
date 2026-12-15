@@ -30,7 +30,7 @@ import pytest
 from eliczydlo.bledy import KsiegiError
 from eliczydlo.bank import model as bank_model
 from eliczydlo.core import db
-from eliczydlo.ksiegi import dziennik, model, plan_kont, rozrachunki as rozr
+from eliczydlo.ksiegi import dziennik, model, plan_kont, rozrachunki as rozr, osoba
 from eliczydlo.ksiegi.dziennik import PozycjaDekretu
 from tests.test_bank_dopasowanie import _dodaj_fakture_sprzedazy
 
@@ -56,6 +56,7 @@ def conn(tmp_path: Path):
     polaczenie.commit()
     plan_kont.zasiej_plan_kont(polaczenie, obowiazuje_od=_START)
     model.otworz_okres(polaczenie, nazwa="2027", data_od=_START, data_do=_KONIEC)
+    osoba.ustal(polaczenie, nazwa="Anna Testowa", od=_START)
     yield polaczenie
     polaczenie.close()
 

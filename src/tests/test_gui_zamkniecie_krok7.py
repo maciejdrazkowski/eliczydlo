@@ -33,6 +33,7 @@ from decimal import Decimal
 import pytest
 from PySide6.QtWidgets import QDialog, QMessageBox
 
+from eliczydlo.ksiegi import osoba
 from eliczydlo.core import db
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.gui import polecenia
@@ -592,6 +593,7 @@ def spolka_gotowa(qtbot, tmp_path, pomost_zadan):
             data_od=date(2026, 1, 1),
             data_do=date(2026, 12, 31),
         )
+        osoba.ustal(conn, nazwa="Anna Testowa", od=date(2026, 1, 1))
         uslugi_ksiegi.zasiej_plan_kont(
             conn, kontekst=kontekst, obowiazuje_od=date(2026, 1, 1)
         )

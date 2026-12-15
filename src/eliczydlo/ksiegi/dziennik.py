@@ -39,7 +39,7 @@ from decimal import Decimal
 from eliczydlo.bledy import KsiegiError
 from eliczydlo.core import db, dziennik as core_dziennik
 from eliczydlo.core.transakcja import transakcja
-from eliczydlo.ksiegi import model, plan_kont
+from eliczydlo.ksiegi import model, osoba, plan_kont
 from eliczydlo.ksiegi.model import RodzajDekretu, Strona, na_grosze, z_groszy
 
 
@@ -180,13 +180,17 @@ def utworz_dekret_roboczy(
             # pozycji, którą da się wskazać — nie później, przy sumie.
             na_grosze(pozycja.kwota)
 
+        # Odmowa bez osoby pada przed numerem i INSERT-em: zapis bez osoby
+        # odpowiedzialnej nie zostawia po sobie nawet dekretu roboczego.
+        odpowiedzialna = osoba.wymagaj_obowiazujacej(conn, data_zaksiegowania)
         numer = _nastepny_numer(conn, okres.id)
         cur = conn.execute(
             """
             INSERT INTO dekret (
                 okres_id, numer, data_operacji, data_zaksiegowania,
-                dokument_id, opis, status, storno_do_dekretu_id, rodzaj
-            ) VALUES (?, ?, ?, ?, ?, ?, 'roboczy', ?, ?)
+                dokument_id, opis, status, storno_do_dekretu_id, rodzaj,
+                osoba_odpowiedzialna
+            ) VALUES (?, ?, ?, ?, ?, ?, 'roboczy', ?, ?, ?)
             """,
             (
                 okres.id,
@@ -197,6 +201,7 @@ def utworz_dekret_roboczy(
                 opis.strip(),
                 storno_do_dekretu_id,
                 rodzaj,
+                odpowiedzialna,
             ),
         )
         dekret_id = db.wymagany_lastrowid(cur)

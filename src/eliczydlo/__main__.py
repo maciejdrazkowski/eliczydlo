@@ -1573,6 +1573,53 @@ def _wiersz_zestawienia(kolumny: list[str]) -> str:
     return f"{konto:<20} {nazwa:<40} " + " ".join(f"{k:>15}" for k in kwoty)
 
 
+def _polecenie_ksiegi_osoba_ustal(args: argparse.Namespace) -> int:
+    from eliczydlo.uslugi import ksiegi as uslugi_ksiegi
+
+    cfg, conn = _otworz_baze(args)
+    uslugi_ksiegi.ustal_osobe_ksiag(
+        conn,
+        kontekst=_kontekst(cfg, "ksiegi osoba ustal"),
+        nazwa=args.nazwa,
+        od=date.fromisoformat(args.od),
+    )
+    conn.close()
+    print(f"Osoba odpowiedzialna za zapisy od {args.od}: {args.nazwa.strip()}.")
+    return 0
+
+
+def _polecenie_ksiegi_osoba_pokaz(args: argparse.Namespace) -> int:
+    from eliczydlo.uslugi import ksiegi as uslugi_ksiegi
+
+    _cfg, conn = _otworz_baze(args)
+    osoby = uslugi_ksiegi.osoby_ksiag(conn)
+    conn.close()
+    if not osoby:
+        print("Nie wskazano osoby odpowiedzialnej za księgi: nowe dekrety są odmawiane.")
+    for osoba in osoby:
+        print(f"od {osoba.od.isoformat()}: {osoba.nazwa}")
+    return 0
+
+
+def _polecenie_ksiegi_wydruk_dziennika(args: argparse.Namespace) -> int:
+    from eliczydlo.uslugi import ksiegi as uslugi_ksiegi
+
+    cfg, conn = _otworz_baze(args)
+    sporzadzenie = (
+        date.today() if args.data_sporzadzenia is None else date.fromisoformat(args.data_sporzadzenia)
+    )
+    plik = uslugi_ksiegi.eksportuj_wydruk_dziennika(
+        cfg,
+        conn,
+        kontekst=_kontekst(cfg, f"ksiegi wydruk-dziennika {args.okres}"),
+        okres_id=args.okres,
+        data_sporzadzenia=sporzadzenie,
+    )
+    conn.close()
+    print(f"Wydruk dziennika okresu {args.okres}: {plik}")
+    return 0
+
+
 def _polecenie_ksiegi_obroty(args: argparse.Namespace) -> int:
     """Zestawienie obrotów i sald z WYPISANYMI kontrolami.
 
@@ -11450,6 +11497,41 @@ def _uruchom(argv: list[str] | None = None) -> int:
         help="zapisz księgę konta do `dane/eksport/` jako plik CSV",
     )
 
+    ksiegi_osoba_parser = ksiegi_sub.add_parser(
+        "osoba",
+        help=(
+            "osoba odpowiedzialna za treść zapisów (UoR art. 14 ust. 4): "
+            "bez wskazanej osoby program odmawia nowych dekretów"
+        ),
+    )
+    ksiegi_osoba_sub = ksiegi_osoba_parser.add_subparsers(dest="ksiegi_osoba_polecenie")
+    ksiegi_osoba_ustal = ksiegi_osoba_sub.add_parser(
+        "ustal", help="wskaż osobę odpowiedzialną od wskazanego dnia"
+    )
+    ksiegi_osoba_ustal.add_argument("--nazwa", required=True)
+    ksiegi_osoba_ustal.add_argument(
+        "--od",
+        required=True,
+        metavar="YYYY-MM-DD",
+        help="pierwszy dzień obowiązywania; dekret zaksięgowany od tego dnia dostaje tę osobę",
+    )
+    ksiegi_osoba_sub.add_parser("pokaz", help="pokaż wszystkie wskazania osoby odpowiedzialnej")
+
+    ksiegi_wydruk_dziennika = ksiegi_sub.add_parser(
+        "wydruk-dziennika",
+        help=(
+            "wydruk dziennika okresu: strony numerowane, pierwsza i ostatnia "
+            "oznaczone, sumy ciągłe zgodne z zestawieniem obrotów i sald"
+        ),
+    )
+    ksiegi_wydruk_dziennika.add_argument("--okres", type=int, required=True)
+    ksiegi_wydruk_dziennika.add_argument(
+        "--data-sporzadzenia",
+        default=None,
+        metavar="YYYY-MM-DD",
+        help="data sporządzenia wydruku (art. 13 ust. 4 pkt 2); pominięta znaczy dzisiaj",
+    )
+
     # --- CIT ------------------------------------------------------
     #
     # Tor ROZŁĄCZNY z `podatki`: tamten liczy PIT osoby fizycznej i
@@ -14680,6 +14762,13 @@ def _uruchom(argv: list[str] | None = None) -> int:
             return _polecenie_ksiegi_wynik_rozlicz(args)
         if args.ksiegi_polecenie == "sprawozdanie":
             return _polecenie_ksiegi_sprawozdanie(args)
+        if args.ksiegi_polecenie == "osoba":
+            if args.ksiegi_osoba_polecenie == "ustal":
+                return _polecenie_ksiegi_osoba_ustal(args)
+            if args.ksiegi_osoba_polecenie == "pokaz":
+                return _polecenie_ksiegi_osoba_pokaz(args)
+        if args.ksiegi_polecenie == "wydruk-dziennika":
+            return _polecenie_ksiegi_wydruk_dziennika(args)
         if args.ksiegi_polecenie == "obroty":
             return _polecenie_ksiegi_obroty(args)
         if args.ksiegi_polecenie == "ksiega":

@@ -14,6 +14,7 @@ from decimal import Decimal
 from pathlib import Path
 from sqlite3 import Connection
 
+from eliczydlo.ksiegi import osoba
 from eliczydlo.core import db
 from eliczydlo.kpir import model as kpir_model
 from eliczydlo.podatki import profil as podatki_profil
@@ -180,6 +181,7 @@ def zbuduj_spolke(
     okres_id = uslugi_ksiegi.otworz_okres_obrotowy(
         conn, kontekst=kontekst, nazwa=nazwa_okresu, data_od=od, data_do=do
     )
+    osoba.ustal(conn, nazwa="Anna Testowa", od=od)
     uslugi_ksiegi.zasiej_plan_kont(conn, kontekst=kontekst, obowiazuje_od=od)
     _ustal_polityke(conn, od=od)
     uslugi_ksiegi.wprowadz_bilans_otwarcia(

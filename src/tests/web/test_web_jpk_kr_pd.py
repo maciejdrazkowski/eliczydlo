@@ -12,6 +12,7 @@ from pathlib import Path
 
 import pytest
 
+from eliczydlo.ksiegi import osoba
 from eliczydlo.klienci import sesja as sesja_bazy
 from eliczydlo.uslugi import ksiegi as uslugi_ksiegi
 from tests.web.dane_ekranow import ROK, liczba
@@ -46,6 +47,7 @@ def _okres(ustawienia, conn, *, zamknij: bool) -> int:
     okres_id = uslugi_ksiegi.otworz_okres_obrotowy(
         conn, kontekst=kontekst, nazwa=str(ROK), data_od=date(ROK, 1, 1), data_do=date(ROK, 12, 31)
     )
+    osoba.ustal(conn, nazwa="Anna Testowa", od=date(ROK, 1, 1))
     if zamknij:
         uslugi_ksiegi.zamknij_okres(conn, kontekst=kontekst, okres_id=okres_id)
     return okres_id

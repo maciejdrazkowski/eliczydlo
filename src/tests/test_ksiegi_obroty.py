@@ -29,6 +29,7 @@ from pathlib import Path
 
 import pytest
 
+from eliczydlo.ksiegi import osoba
 from eliczydlo.__main__ import main
 from eliczydlo.core import db
 from eliczydlo.ksiegi import eksport as ksiegi_eksport
@@ -60,6 +61,7 @@ def okres(conn: sqlite3.Connection) -> model.OkresObrotowy:
     okres_id = uslugi_ksiegi.otworz_okres_obrotowy(
         conn, kontekst=kontekst, nazwa="2027", data_od=_START, data_do=_KONIEC
     )
+    osoba.ustal(conn, nazwa="Anna Testowa", od=_START)
     uslugi_ksiegi.zasiej_plan_kont(conn, kontekst=kontekst, obowiazuje_od=_START)
     return model.okres_po_id(conn, okres_id)
 
@@ -306,9 +308,11 @@ def test_bilans_otwarcia_przenosi_saldo_z_poprzedniego_okresu(
         data_od=date(2026, 1, 1),
         data_do=date(2026, 12, 31),
     )
+    osoba.ustal(conn, nazwa="Anna Testowa", od=date(2026, 1, 1))
     biezacy_id = uslugi_ksiegi.otworz_okres_obrotowy(
         conn, kontekst=kontekst, nazwa="2027", data_od=_START, data_do=_KONIEC
     )
+    osoba.ustal(conn, nazwa="Anna Testowa", od=_START)
     uslugi_ksiegi.zasiej_plan_kont(
         conn, kontekst=kontekst, obowiazuje_od=date(2026, 1, 1)
     )
@@ -571,9 +575,11 @@ def test_eksport_ksiegi_zaczyna_od_bilansu_otwarcia(
         data_od=date(2026, 1, 1),
         data_do=date(2026, 12, 31),
     )
+    osoba.ustal(conn, nazwa="Anna Testowa", od=date(2026, 1, 1))
     biezacy_id = uslugi_ksiegi.otworz_okres_obrotowy(
         conn, kontekst=kontekst, nazwa="2027", data_od=_START, data_do=_KONIEC
     )
+    osoba.ustal(conn, nazwa="Anna Testowa", od=_START)
     uslugi_ksiegi.zasiej_plan_kont(
         conn, kontekst=kontekst, obowiazuje_od=date(2026, 1, 1)
     )
@@ -640,6 +646,7 @@ def _przygotuj_cli(repo: Path) -> None:
         repo, "ksiegi", "okres", "otworz", "--nazwa", "2027",
         "--od", "2027-01-01", "--do", "2027-12-31",
     )
+    _uruchom(repo, "ksiegi", "osoba", "ustal", "--nazwa", "Anna Testowa", "--od", "2027-01-01")
     _uruchom(repo, "ksiegi", "konto", "zasiej", "--od", "2027-01-01")
     _uruchom(
         repo, "ksiegi", "dekret", "ksieguj",
@@ -718,9 +725,9 @@ def test_cli_obroty_konczy_kodem_1_gdy_ksiega_sie_nie_domyka(repo: Path, capsys)
         conn.execute("DROP TRIGGER trg_dekret_bilans_przy_zatwierdzeniu")
         conn.execute(
             "INSERT INTO dekret (okres_id, numer, data_operacji, data_zaksiegowania,"
-            " opis, status, zatwierdzono_ts)"
+            " opis, status, zatwierdzono_ts, osoba_odpowiedzialna)"
             " VALUES (1, 900, '2027-06-01', '2027-06-01', 'z pominięciem bramki',"
-            " 'roboczy', NULL)"
+            " 'roboczy', NULL, 'Anna Testowa')"
         )
         dekret_id = conn.execute("SELECT MAX(id) FROM dekret").fetchone()[0]
         conn.execute(

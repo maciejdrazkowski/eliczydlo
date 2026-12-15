@@ -60,6 +60,7 @@ Składki ZUS program rozstrzyga z kartoteki ubezpieczeń właściciela (profil u
 **Dla spółki z o.o.**
 - plan kont i dziennik księgowań, dekretacja faktur, rozrachunki, amortyzacja, bilans otwarcia; faktura w walucie obcej jest odmawiana, bo program nie przelicza jej kursem: sprzedaż przed numerem i wysyłką do KSeF, zakup przed dekretem;
 - zamknięcie okresu, sprawozdanie finansowe, polityka rachunkowości;
+- osoba odpowiedzialna za zapisy (`ksiegi osoba ustal`): bez wskazanej osoby program odmawia nowych dekretów, a istniejące zostają bez zmian; wydruk dziennika okresu (`ksiegi wydruk-dziennika`): strony numerowane, pierwsza i ostatnia oznaczona, suma ciągła zgodna z zestawieniem obrotów i sald;
 - CIT: dochód podatkowy z wyniku bilansowego, zaliczki, dane do CIT-8.
 
 **Wspólne**

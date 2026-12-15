@@ -22,6 +22,7 @@ from decimal import Decimal
 
 import pytest
 
+from eliczydlo.ksiegi import osoba
 from eliczydlo.klienci import polecenia
 from eliczydlo.podatki import mikrorachunek
 from eliczydlo.web.ekrany import LIMIT_MT940
@@ -161,6 +162,7 @@ def test_domkniecie_rozrachunkow_zapisuje_dekret_wplaty(klient, csrf_sesji, usta
 
     start, koniec = date(2027, 1, 1), date(2027, 12, 31)
     uslugi_ksiegi.otworz_okres_obrotowy(baza_ksiegowa, kontekst=kontekst(), nazwa="2027", data_od=start, data_do=koniec)
+    osoba.ustal(baza_ksiegowa, nazwa="Anna Testowa", od=start)
     uslugi_ksiegi.zasiej_plan_kont(baza_ksiegowa, kontekst=kontekst(), obowiazuje_od=start)
     faktura_id = _wstaw_fakture_sprzedazy(baza_ksiegowa)
     zadekretowana = ksiegi_dokumenty.zadekretuj_fakture_sprzedazy(

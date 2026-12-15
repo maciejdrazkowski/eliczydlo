@@ -46,6 +46,7 @@ from pathlib import Path
 
 import pytest
 
+from eliczydlo.ksiegi import osoba
 from eliczydlo.core import config as core_config
 from eliczydlo.core import db
 from eliczydlo.gui.okno_glowne import OknoGlowne
@@ -128,6 +129,7 @@ def _zasiej_sprawozdanie(sciezka_bazy: Path) -> None:
         okres_id = uslugi_ksiegi.otworz_okres_obrotowy(
             conn, kontekst=kontekst, nazwa=str(ROK), data_od=_START, data_do=_KONIEC
         )
+        osoba.ustal(conn, nazwa="Anna Testowa", od=_START)
         uslugi_ksiegi.zasiej_plan_kont(conn, kontekst=kontekst, obowiazuje_od=_START)
         uslugi_ksiegi.ustal_polityke_rachunkowosci(
             conn,

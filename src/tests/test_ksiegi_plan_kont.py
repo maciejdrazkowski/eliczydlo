@@ -23,7 +23,7 @@ import pytest
 
 from eliczydlo.bledy import KsiegiError, NieprawidloweDaneError
 from eliczydlo.core import db
-from eliczydlo.ksiegi import dziennik, model, plan_kont
+from eliczydlo.ksiegi import dziennik, model, plan_kont, osoba
 
 _START = date(2027, 1, 1)
 
@@ -160,6 +160,7 @@ def test_konto_z_zapisami_nie_znika(zasiany: sqlite3.Connection):
     model.otworz_okres(
         zasiany, nazwa="2027", data_od=_START, data_do=date(2027, 12, 31)
     )
+    osoba.ustal(zasiany, nazwa="Anna Testowa", od=_START)
     dziennik.zaksieguj(
         zasiany,
         data_operacji=date(2027, 3, 1),

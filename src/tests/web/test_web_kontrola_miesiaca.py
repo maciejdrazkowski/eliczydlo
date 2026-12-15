@@ -57,6 +57,7 @@ def test_zakonczenie_kontroli_zostawia_wpis_w_dzienniku_i_jest_jednorazowe(
         kod, wyjscie = uruchom_cli(
             podmiot_web, capsys, "ksiegi", "okres", "otworz", "--nazwa", "2026", "--od", "2026-01-01", "--do", "2026-12-31"
         )
+        uruchom_cli(podmiot_web, capsys, "ksiegi", "osoba", "ustal", "--nazwa", "Anna Testowa", "--od", "2026-01-01")
         assert kod == 0, wyjscie
     przed = liczba_dziennika(baza_ksiegowa, "kontrola_miesiaca.zakonczona")
     dane = {"csrf": csrf_sesji, "token_operacji": TOKEN, "okres": OKRES}

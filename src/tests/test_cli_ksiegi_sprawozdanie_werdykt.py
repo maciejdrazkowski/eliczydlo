@@ -86,6 +86,7 @@ def spolka(tmp_path: Path) -> Path:
     assert main(["--config", str(plik), "ksiegi", "okres", "otworz",
                  "--nazwa", "2027", "--od", _START.isoformat(),
                  "--do", _KONIEC.isoformat()]) == 0
+    main(["--config", str(plik), "ksiegi", "osoba", "ustal", "--nazwa", "Anna Testowa", "--od", _START.isoformat()])
     assert main(["--config", str(plik), "ksiegi", "konto", "zasiej",
                  "--od", _START.isoformat()]) == 0
     assert main([

@@ -19,6 +19,7 @@ from pathlib import Path
 
 import pytest
 
+from eliczydlo.ksiegi import osoba
 from eliczydlo.bledy import DokumentyError, UstawieniaError
 from eliczydlo.__main__ import main
 from eliczydlo.core import config as core_config
@@ -67,6 +68,7 @@ def spolka(tmp_path: Path):
     uslugi_ksiegi.otworz_okres_obrotowy(
         conn, kontekst=kontekst, nazwa="2026", data_od=_START, data_do=_KONIEC
     )
+    osoba.ustal(conn, nazwa="Anna Testowa", od=_START)
     uslugi_ksiegi.zasiej_plan_kont(conn, kontekst=kontekst, obowiazuje_od=_START)
     # Bez polityki rachunkowości `zamknij_okres` odmawia (program nie zgaduje wariantu).
     uslugi_ksiegi.ustal_polityke_rachunkowosci(
@@ -161,6 +163,7 @@ def test_spolka_miesiac_w_otwartym_okresie_jest_otwarty(spolka: Spolka):
         data_od=date(2027, 1, 1),
         data_do=date(2027, 12, 31),
     )
+    osoba.ustal(spolka.conn, nazwa="Anna Testowa", od=date(2027, 1, 1))
     assert not zamkniecie_okresu.czy_miesiac_zamkniety(spolka.cfg, spolka.conn, _OKRES_NOWY)
     assert zamkniecie_okresu.czy_miesiac_zamkniety(spolka.cfg, spolka.conn, _OKRES_ZAMKNIETY)
 
@@ -203,6 +206,7 @@ def test_spolka_miesiac_przeciety_granica_okresow_nalezy_do_okresu_konczacego(sp
         data_od=date(2027, 1, 1),
         data_do=date(2027, 6, 15),
     )
+    osoba.ustal(spolka.conn, nazwa="Anna Testowa", od=date(2027, 1, 1))
     uslugi_ksiegi.zamknij_okres(
         spolka.conn,
         kontekst=kontekst_testowy("zamknięcie okresu I"),
@@ -215,6 +219,7 @@ def test_spolka_miesiac_przeciety_granica_okresow_nalezy_do_okresu_konczacego(sp
         data_od=date(2027, 6, 16),
         data_do=date(2028, 6, 30),
     )
+    osoba.ustal(spolka.conn, nazwa="Anna Testowa", od=date(2027, 6, 16))
     czy = zamkniecie_okresu.czy_miesiac_zamkniety
     assert czy(spolka.cfg, spolka.conn, "2027-05")
     assert not czy(spolka.cfg, spolka.conn, "2027-06")

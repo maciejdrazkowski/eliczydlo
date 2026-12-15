@@ -26,6 +26,8 @@ from datetime import date, datetime, timezone
 from decimal import Decimal
 from pathlib import Path
 
+from eliczydlo import __version__ as wersja_programu
+from eliczydlo.bledy import KsiegiError
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core.kontekst import Kontekst
 from eliczydlo.core.plik_wyniku import zapisz_wpis_z_plikiem
@@ -36,6 +38,7 @@ from eliczydlo.ksiegi import dziennik as ksiegi_dziennik
 from eliczydlo.ksiegi import eksport as ksiegi_eksport
 from eliczydlo.ksiegi import ksiega_glowna as ksiegi_ksiega_glowna
 from eliczydlo.ksiegi import model as ksiegi_model
+from eliczydlo.ksiegi import osoba as ksiegi_osoba
 from eliczydlo.ksiegi import obroty_salda as ksiegi_obroty_salda
 from eliczydlo.ksiegi import plan_kont as ksiegi_plan_kont
 from eliczydlo.ksiegi import polityka as ksiegi_polityka
@@ -404,6 +407,80 @@ def eksportuj_ksiege_glowna(cfg: Konfiguracja, ksiega: KsiegaKonta) -> Path:
     return ksiegi_eksport.eksportuj_ksiege_konta(
         ksiega, katalog / ksiegi_eksport.nazwa_pliku_ksiegi(ksiega)
     )
+
+
+def ustal_osobe_ksiag(conn: sqlite3.Connection, *, kontekst: Kontekst, nazwa: str, od: date) -> None:
+    """Wskazuje osobę odpowiedzialną za zapisy od dnia `od` (UoR art. 14 ust. 4).
+
+    Bez niej każdy nowy dekret jest odmawiany, więc to pierwsze polecenie
+    świeżej księgi."""
+    with operacja(conn, kontekst):
+        ksiegi_osoba.ustal(conn, nazwa=nazwa, od=od)
+
+
+def osoby_ksiag(conn: sqlite3.Connection) -> list[ksiegi_osoba.OsobaKsiag]:
+    """Czysty odczyt — bez koperty."""
+    return ksiegi_osoba.historia(conn)
+
+
+def eksportuj_wydruk_dziennika(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    okres_id: int,
+    data_sporzadzenia: date,
+) -> Path:
+    """Wydruk dziennika okresu do `20_BIEZACE/{rok}/ksiegi/`, ze śladem w dzienniku zdarzeń.
+
+    Wydruk nadpisuje poprzedni plik tego samego okresu w trybie `"w"`, więc
+    nadpisanie idzie do `dane_przed`, tak jak przy sprawozdaniu: druga wersja
+    wydruku to inny dokument, a bez śladu nie wiadomo, która wyszła."""
+    okres = ksiegi_model.okres_po_id(conn, okres_id)
+    wiersze = ksiegi_eksport.wiersze_dziennika(conn, okres)
+    podmiot = conn.execute("SELECT nazwa FROM podmiot WHERE id = 1").fetchone()
+    if podmiot is None:
+        raise KsiegiError(
+            "Brak danych podmiotu: wydruk dziennika musi nieść nazwę jednostki "
+            "(UoR art. 13 ust. 4 pkt 1). Uzupełnij dane podmiotu.",
+            kod="ksiegi.podmiot_brak",
+        )
+    wydruk = ksiegi_eksport.przygotuj_wydruk_dziennika(
+        wiersze,
+        okres=okres,
+        nazwa_jednostki=str(podmiot["nazwa"]),
+        nazwa_programu=f"eLiczydło {wersja_programu}",
+        data_sporzadzenia=data_sporzadzenia,
+    )
+    katalog = cfg.sciezka("biezace") / str(okres.data_do.year) / "ksiegi"
+    sciezka = katalog / ksiegi_eksport.nazwa_pliku_wydruku_dziennika(okres)
+    with operacja(conn, kontekst):
+        poprzedni: dict[str, object] | None = None
+        if sciezka.exists():
+            stan = sciezka.stat()
+            poprzedni = {
+                "sciezka": str(sciezka),
+                "rozmiar_bajtow": stan.st_size,
+                "zmodyfikowany": datetime.fromtimestamp(stan.st_mtime, tz=timezone.utc).isoformat(),
+            }
+        with transakcja(conn):
+            zapisz_wpis_z_plikiem(
+                conn,
+                operacja="dziennik_wydruk",
+                encja="dziennik",
+                sciezka=sciezka,
+                bajty=ksiegi_eksport.tekst_wydruku_dziennika(wydruk).encode("utf-8"),
+                dane_przed=poprzedni,
+                dane_po={
+                    "sciezka": str(sciezka),
+                    "okres_id": okres.id,
+                    "strony": len(wydruk.strony),
+                    "suma_wn": str(wydruk.suma_wn),
+                    "suma_ma": str(wydruk.suma_ma),
+                    "nadpisanie": poprzedni is not None,
+                },
+            )
+    return sciezka
 
 
 # ---------------------------------------------------------------------
