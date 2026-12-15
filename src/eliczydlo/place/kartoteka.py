@@ -372,6 +372,19 @@ def liczba_zgloszonych_do_chorobowego(conn: sqlite3.Connection, od: date, do: da
     return int(wynik[0])
 
 
+def liczba_zgloszonych_do_wypadkowego(conn: sqlite3.Connection, od: date, do: date) -> int:
+    """Osoby, których umowa obejmuje składkę wypadkową choć jeden dzień z `[od, do]`.
+    Liczą się osoby, nie umowy: art. 28 ust. 1 i 2 ustawy wypadkowej dzieli płatników według
+    liczby ubezpieczonych. Właściciel JDG nie ma umowy w kartotece, więc wołający dolicza go sam."""
+    wynik = conn.execute(
+        "SELECT COUNT(DISTINCT u.ubezpieczony_id) FROM umowa_placowa AS u "
+        "JOIN zakres_skladek_umowy AS z ON z.umowa_placowa_id = u.id AND z.skladka = 'wypadkowe' "
+        "WHERE u.obowiazuje_od <= ? AND COALESCE(u.obowiazuje_do, ?) >= ?",
+        (do.isoformat(), _KONIEC_SWIATA, od.isoformat()),
+    ).fetchone()
+    return int(wynik[0])
+
+
 def chorobowe_zaczete_do(conn: sqlite3.Connection, dzien: date) -> bool:
     """Czy płatnik zgłaszał kogoś do chorobowego do `dzien` włącznie, także przez umowy już wygasłe."""
     wynik = conn.execute(
