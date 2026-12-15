@@ -264,24 +264,29 @@ def test_ekran_zapisuje_wplate_i_pokazuje_ja_w_ewidencji(qtbot, watek_gotowy, po
 
 
 def test_zapis_doplaty_pokazuje_tytul_przelewu_w_potwierdzeniu(
-    qtbot, watek_gotowy, pomost_zadan, monkeypatch
+    qtbot, watek_gotowy, pomost_zadan, monkeypatch, tmp_path
 ):
     """Po zapisie dopłaty z zeznania okno pokazuje tytuł przelewu z formularzem zależnym od
     formy na koniec roku (liniowy: PIT-36L, okres RRR), ten sam co CLI i strona."""
     from eliczydlo.podatki import profil as podatki_profil
 
     cfg, watek = watek_gotowy
-    podatki_profil.zapisz(
-        watek.conn,
-        obowiazuje_od=date(2026, 1, 1),
-        forma_opodatkowania="liniowy",
-        status_vat="zwolniony",
-        czestotliwosc_jpk="miesieczna",
-        kod_urzedu_skarbowego="2213",
-        nazwa_urzedu="Urząd Skarbowy Testowy",
-        adres_urzedu="ul. Testowa 1, 00-001 Testowo",
-    )
-    watek.conn.commit()
+    # Profil zapisuje osobne połączenie: `watek.conn` należy do wątku bazy i nie zapisuje z wątku głównego.
+    conn = db.polacz(tmp_path / "test.db")
+    try:
+        podatki_profil.zapisz(
+            conn,
+            obowiazuje_od=date(2026, 1, 1),
+            forma_opodatkowania="liniowy",
+            status_vat="zwolniony",
+            czestotliwosc_jpk="miesieczna",
+            kod_urzedu_skarbowego="2213",
+            nazwa_urzedu="Urząd Skarbowy Testowy",
+            adres_urzedu="ul. Testowa 1, 00-001 Testowo",
+        )
+        conn.commit()
+    finally:
+        conn.close()
     stan = StanAplikacji(rok_domyslny=2026, srodowisko_domyslne="test")
     ekran = EkranPodatki(cfg, watek, stan)
     qtbot.addWidget(ekran)
