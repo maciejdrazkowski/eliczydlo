@@ -252,6 +252,14 @@ class PanelDraRcaPlatnika(QGroupBox):
         self._zasilek_kwota_bezrobotny = QLineEdit()
         self._zasilek_kwota_bezrobotny.setObjectName("dra_rca_zasilek_kwota_bezrobotny")
         self._zasilek_kwota_bezrobotny.setPlaceholderText("kwota zasiłku po zaliczce na PIT, tylko przy „tak”")
+        self._zasilek_przyczyna = QComboBox()
+        self._zasilek_przyczyna.setObjectName("dra_rca_zasilek_przyczyna")
+        self._zasilek_przyczyna.addItem("przyczyna art. 11 ust. 2 (tylko 313): wybierz", None)
+        for przyczyna, opis in polecenia.OPISY_PRZYCZYN_ART_11_2:
+            self._zasilek_przyczyna.addItem(opis, przyczyna)
+        self._zasilek_czas_pracy = QLineEdit()
+        self._zasilek_czas_pracy.setObjectName("dra_rca_zasilek_czas_pracy")
+        self._zasilek_czas_pracy.setPlaceholderText("12 miesięcy: RRRR-MM:tak:KWOTA albo RRRR-MM:nie[:KWOTA], przy zasiłku płatnika")
         self._przycisk_zasilku = QPushButton("Dopisz zasiłek ZUS")
         self._przycisk_zasilku.setObjectName("dra_rca_zasilek")
         self._wynik_zasilku = QLabel()
@@ -293,6 +301,8 @@ class PanelDraRcaPlatnika(QGroupBox):
         uklad_zasilku.addWidget(self._zasilek_przypadek)
         uklad_zasilku.addWidget(self._zasilek_bezrobotny)
         uklad_zasilku.addWidget(self._zasilek_kwota_bezrobotny)
+        uklad_zasilku.addWidget(self._zasilek_przyczyna)
+        uklad_zasilku.addWidget(self._zasilek_czas_pracy)
         uklad_zasilku.addWidget(self._przycisk_zasilku)
         uklad_zasilku.addStretch()
 
@@ -560,6 +570,8 @@ class PanelDraRcaPlatnika(QGroupBox):
             przypadek_art_31=self._zasilek_przypadek.currentData(),
             pobiera_zasilek_dla_bezrobotnych=self._zasilek_bezrobotny.currentData(),
             kwota_zasilku_bezrobotnego_tekst=self._zasilek_kwota_bezrobotny.text().strip(),
+            przyczyna_100=self._zasilek_przyczyna.currentData(),
+            czas_pracy_tekst=self._zasilek_czas_pracy.text().strip() or None,
         )
 
     def _ujmij_nkup(self) -> None:

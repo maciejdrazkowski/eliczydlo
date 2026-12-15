@@ -102,7 +102,7 @@ def test_pobranie_podstawia_propozycje_do_pol(qtbot, watek_gotowy, pomost_zadan)
     dialog._data_wystawienia.setDate(QDate(2026, 12, 1))
 
     with qtbot.waitSignal(pomost_zadan.wynik_gotowy, timeout=5000):
-        dialog._pobierz_kurs_nbp()
+        dialog._pobierz_kurs_nbp("pit")
 
     assert dialog._kurs.text() == "4,4732"
     assert dialog._tabela.text() == "232/A/NBP/2026"
@@ -117,7 +117,7 @@ def test_pobranie_schodzi_do_piatku_dla_poniedzialku(qtbot, watek_gotowy, pomost
     dialog._data_wystawienia.setDate(QDate(2026, 11, 30))
 
     with qtbot.waitSignal(pomost_zadan.wynik_gotowy, timeout=5000):
-        dialog._pobierz_kurs_nbp()
+        dialog._pobierz_kurs_nbp("pit")
 
     assert dialog._kurs.text() == "4,4673"
     assert dialog._tabela.text() == "231/A/NBP/2026"
@@ -128,7 +128,7 @@ def test_bez_waluty_nic_nie_zleca(qtbot, watek_gotowy, pomost_zadan):
     dialog._waluta.setText("")
     dialog._data_wystawienia.setDate(QDate(2026, 12, 1))
 
-    dialog._pobierz_kurs_nbp()
+    dialog._pobierz_kurs_nbp("pit")
 
     assert "walutę" in dialog._etykieta_nbp.text().lower()
     assert dialog._kurs.text() == ""
@@ -140,9 +140,9 @@ def test_bez_daty_nic_nie_zleca(qtbot, watek_gotowy, pomost_zadan):
     dialog._waluta.setText("EUR")
     # Pole daty startuje puste ("— wybierz datę —") — niczego nie wpisujemy.
 
-    dialog._pobierz_kurs_nbp()
+    dialog._pobierz_kurs_nbp("pit")
 
-    assert "art. 31a" in dialog._etykieta_nbp.text()
+    assert "art. 11a ust. 2" in dialog._etykieta_nbp.text()
     assert pomost.wyniki == []
 
 
@@ -151,7 +151,7 @@ def test_pln_odmawia_bez_sieci(qtbot, watek_gotowy, pomost_zadan):
     dialog._waluta.setText("PLN")
     dialog._data_wystawienia.setDate(QDate(2026, 12, 1))
 
-    dialog._pobierz_kurs_nbp()
+    dialog._pobierz_kurs_nbp("pit")
 
     assert "PLN nie ma kursu" in dialog._etykieta_nbp.text()
     assert pomost.wyniki == []
@@ -171,7 +171,7 @@ def test_awaria_sieci_pokazuje_komunikat_i_pola_zostaja_puste(qtbot, watek_gotow
     dialog._data_wystawienia.setDate(QDate(2026, 12, 1))
 
     with qtbot.waitSignal(pomost_zadan.wynik_gotowy, timeout=5000):
-        dialog._pobierz_kurs_nbp()
+        dialog._pobierz_kurs_nbp("pit")
 
     assert "NIE POBRANO" in dialog._etykieta_nbp.text()
     assert dialog._kurs.text() == "" and dialog._tabela.text() == ""

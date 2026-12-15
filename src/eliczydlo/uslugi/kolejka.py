@@ -66,6 +66,7 @@ RODZAJE: frozenset[str] = frozenset(
         "kontrahent_vies_sprawdz",
         "rachunek_dostawcy_sprawdz",
         "kurs_nbp_pobierz",
+        "cit_stawka_potwierdz",
         "backup_wyslij",
         "backup_pliki",
         "edeklaracje_wyslij_test",
@@ -189,6 +190,12 @@ PARAMETRY: dict[str, dict[str, str]] = {
         "kwota": "kwota?",
     },
     "kurs_nbp_pobierz": {"waluta": "str", "na_dzien": "data?"},
+    "cit_stawka_potwierdz": {
+        "okres_id": "int",
+        "ust_1a": "bool",
+        "ust_1c": "bool",
+        "zyski_kapitalowe": "bool",
+    },
     "backup_wyslij": {"zrzut": "sciezka"},
     "backup_pliki": {},
     # Sprawdzenie GitHub Releases nie ma parametrów: wersja programu jest

@@ -19,6 +19,7 @@ usunięcie sprawdzenia `zawartosc.startswith(sygnatury)` → czerwony
 
 from __future__ import annotations
 
+from dataclasses import replace
 from datetime import date
 from decimal import Decimal
 from pathlib import Path
@@ -30,6 +31,7 @@ from eliczydlo.kpir import zamkniecie as kpir_zamkniecie
 from eliczydlo.kpir import zamkniecie_roku
 from eliczydlo.klienci import polecenia
 from eliczydlo.klienci import sesja as sesja_bazy
+from eliczydlo.podatki import rejestr_regul
 from eliczydlo.web import ekrany
 from eliczydlo.web.ekrany import LIMIT_ZALACZNIK_ROCZNY
 from tests.conftest import zasiej_zbieg_tytulow
@@ -261,6 +263,20 @@ def test_tor_spolki_nie_ma_tego_ekranu(klient, konto, zegar, ustawienia, forma_p
     csrf = zaloguj(klient, zegar)
     assert klient.get(f"/rozliczenie-roczne?rok={ROK}").status_code == 404
     assert _wgraj(klient, csrf, "a.pdf", PDF).status_code == 404
+
+
+def test_wskazowka_strat_na_stronie_czyta_udzial_z_rejestru(klient, konto, zegar, ustawienia, baza_ksiegowa, monkeypatch):
+    """Reguła podmieniona na 40% zmienia liczbę w wskazówce nad tabelą strat, a stara 50% znika."""
+    nowe = tuple(
+        replace(r, wartosc=Decimal("0.4")) if r.klucz == rejestr_regul.PIT_STRATA_UDZIAL_ROCZNY else r
+        for r in rejestr_regul.REGULY
+    )
+    monkeypatch.setattr(rejestr_regul, "REGULY", nowe)
+    zaloguj(klient, zegar)
+    odp = klient.get(f"/rozliczenie-roczne?rok={ROK}")
+    assert odp.status_code == 200
+    assert "najwyżej 40% straty" in odp.text
+    assert "najwyżej 50% straty" not in odp.text
 
 
 # --- straty z lat ubiegłych (art. 9 ust. 3) ---

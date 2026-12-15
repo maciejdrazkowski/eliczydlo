@@ -96,8 +96,14 @@ from eliczydlo.gui.powloka import (
 )
 from eliczydlo.gui.watek_bazy import WatekBazy
 from eliczydlo.podatki import urzedy as podatki_urzedy
+from eliczydlo.podatki.profil import WYLACZENIA_ART113_UST13
 from eliczydlo.podatki.urzedy import WpisUrzedu
-from eliczydlo.uslugi.podatki import DaneProfiliPodatkowych, ProfilPodatkowy, WpisHistorii
+from eliczydlo.uslugi.podatki import (
+    DaneProfiliPodatkowych,
+    ProfilPodatkowy,
+    WpisHistorii,
+    wylaczenia_art113_z_tekstu,
+)
 
 _POL_DANE = "profile_podatkowe_dane"
 _POL_DODAJ = "profile_podatkowe_dodaj"
@@ -131,8 +137,8 @@ def _wypelnij_combo(combo: QComboBox, wartosci: tuple[tuple[str, str], ...]) -> 
 
 
 class _ProfilDialog(QDialog):
-    """Formularz siedmiu pól obowiązkowych plus jedno opcjonalne
-    (`nip_urzedu`) — WSPÓLNY dla „+ Dodaj profil" i „Zaplanuj zmianę
+    """Formularz siedmiu pól obowiązkowych plus opcjonalny `nip_urzedu` i
+    odpowiedź o wyłączenia z art. 113 ust. 13 (tylko przy zwolnieniu) — WSPÓLNY dla „+ Dodaj profil" i „Zaplanuj zmianę
     profilu", bo obie akcje zbierają dokładnie ten sam kształt danych i
     różnią się WYŁĄCZNIE adapterem, do którego trafia wynik (patrz
     `EkranProfilePodatkowe._dodaj_profil`/`_zaplanuj_zmiane`). Zawsze
@@ -176,6 +182,13 @@ class _ProfilDialog(QDialog):
         self._adres_urzedu = QLineEdit()
         self._nip_urzedu = QLineEdit()
         self._nip_urzedu.setPlaceholderText("opcjonalnie")
+        self._wylaczenia_art113 = QLineEdit()
+        self._wylaczenia_art113.setPlaceholderText("brak albo kody po przecinku")
+        self._wylaczenia_art113.setToolTip(
+            "\n".join(f"{kod} — {opis}" for kod, opis in WYLACZENIA_ART113_UST13.items())
+        )
+        self._status_vat.currentIndexChanged.connect(self._odswiez_wylaczenia_art113)
+        self._odswiez_wylaczenia_art113()
 
         uklad_formularza = QFormLayout()
         uklad_formularza.addRow("Obowiązuje od:", self._obowiazuje_od)
@@ -186,6 +199,7 @@ class _ProfilDialog(QDialog):
         uklad_formularza.addRow("Nazwa urzędu:", self._nazwa_urzedu)
         uklad_formularza.addRow("Adres urzędu:", self._adres_urzedu)
         uklad_formularza.addRow("NIP urzędu:", self._nip_urzedu)
+        uklad_formularza.addRow("Wyłączenia z art. 113 ust. 13:", self._wylaczenia_art113)
 
         przyciski = QDialogButtonBox(
             QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel
@@ -260,6 +274,16 @@ class _ProfilDialog(QDialog):
     def nip_urzedu(self) -> str | None:
         tekst = self._nip_urzedu.text().strip()
         return tekst or None
+
+    def _odswiez_wylaczenia_art113(self, *_: object) -> None:
+        # Przepis wymaga odpowiedzi tylko przy zwolnieniu. Przy innym statusie pole jest
+        # nieaktywne i nic nie wysyła, więc usługa nie dostaje odpowiedzi, o którą nikt nie pyta.
+        self._wylaczenia_art113.setEnabled(self.status_vat() == "zwolniony")
+
+    def wylaczenia_art113(self) -> tuple[str, ...] | None:
+        if not self._wylaczenia_art113.isEnabled():
+            return None
+        return wylaczenia_art113_z_tekstu(self._wylaczenia_art113.text())
 
 
 def _etykieta_urzedu(profil: ProfilPodatkowy) -> str:
@@ -638,6 +662,7 @@ class EkranProfilePodatkowe(QWidget):
             nazwa_urzedu=dialog.nazwa_urzedu(),
             adres_urzedu=dialog.adres_urzedu(),
             nip_urzedu=dialog.nip_urzedu(),
+            wylaczenia_art113=dialog.wylaczenia_art113(),
         )
 
     def _zaplanuj_zmiane(self) -> None:
@@ -670,6 +695,7 @@ class EkranProfilePodatkowe(QWidget):
             nazwa_urzedu=dialog.nazwa_urzedu(),
             adres_urzedu=dialog.adres_urzedu(),
             nip_urzedu=dialog.nip_urzedu(),
+            wylaczenia_art113=dialog.wylaczenia_art113(),
         )
 
     def _pokaz_historie(self) -> None:

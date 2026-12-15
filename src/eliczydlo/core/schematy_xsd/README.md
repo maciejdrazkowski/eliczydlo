@@ -50,8 +50,11 @@ zgłoszenia etykietą `wzory-mf`, trzeci etykietą `przepisy`:
   więc zgłoszenie znaczy zmianę kontraktu: ścieżki, operacje, schematy i granice ich pól.
 - `czujka-przepisy.yml`: dwa razy w tygodniu (poniedziałek i czwartek 04:52 UTC) i na żądanie. Czyta
   rejestr zmian i wyszukiwarkę ELI Sejmu (nowelizacje aktów bazowych, teksty jednolite, frazy
-  tytułów: obwieszczenie o kwocie składki zdrowotnej, minimalne wynagrodzenie, odsetki za zwłokę),
+  tytułów: obwieszczenie o kwocie składki zdrowotnej, minimalne wynagrodzenie, odsetki za zwłokę,
+  ustawa budżetowa i prowizorium, odsetki handlowe, przeciętne wynagrodzenie GUS, kwota ograniczenia
+  podstawy składek, rozporządzenia o stawkach VAT),
   kanały RSS GUS i ZUS oraz wydania API KSeF; wszystko zamknięte w oknie dziewięciu dni wstecz,
+  a braki wartości w rejestrze reguł programu zgłasza z datą, od której brak trwa,
   a zmiany ELI czytane strona po stronie do końca. Listy aktów bazowych i fraz trzyma
   `src/scripts/sprawdz_przepisy.py`; po obejrzeniu nowego aktu dopisuje się identyfikator ELI do
   `znane` frazy w tym skrypcie, podobnie jak identyfikatory CRD wyżej. Wydania KSeF i pozycje RSS
