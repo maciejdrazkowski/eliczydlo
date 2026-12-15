@@ -176,6 +176,27 @@ _DANE_POWOLANIA = {
 }
 
 
+_DANE_UMOWY_Z_REZYGNACJA = {
+    "imie": "Anna",
+    "nazwisko": "Testowa",
+    "pesel": PESEL_PRACOWNIKA,
+    "rodzaj": "umowa_o_prace",
+    "obowiazuje_od_tekst": "2026-01-01",
+    "obowiazuje_do_tekst": None,
+    "wynagradzany": True,
+    "kod_tytulu": "011000",
+    "kup": "podstawowe",
+    "pit2": True,
+    "zarzad_inny_platnik": None,
+    "ppk": "nie_uczestniczy",
+    "ppk_rezygnacja_tekst": "2026-06-30",
+    "dobrowolne_chorobowe": False,
+    "oswiadczenie": None,
+    "oswiadczenie_data_tekst": None,
+    "wymiar_etatu": "1/1",
+}
+
+
 def test_dialog_stopy_ma_podpowiedz_zrodla_z_uslugi(qtbot):
     """Podpowiedź źródła stopy w oknie jest ta sama, którą usługa pokazuje w CLI
     (art. 28 ust. 1 ustawy wypadkowej dla płatnika do 9 ubezpieczonych albo
@@ -222,6 +243,45 @@ def test_powolanie_z_okna_w_jednoosobowej_dzialalnosci_to_odmowa_bez_wiersza(
             assert conn.execute("SELECT count(*) FROM umowa_placowa").fetchone()[0] == 0
         finally:
             conn.close()
+    finally:
+        watek.zatrzymaj()
+        watek.wait()
+
+
+def test_formularz_zapisuje_date_rezygnacji_z_ppk(qtbot, tmp_path, pomost_zadan, monkeypatch):
+    """Pole „Data rezygnacji z PPK" w formularzu trafia do usługi i zostaje w bazie przy PPK „nie uczestniczy"."""
+    cfg = _cfg(tmp_path, "sp_zoo")
+    sciezka_bazy = tmp_path / "test.db"
+    conn = db.polacz(sciezka_bazy)
+    db.migruj(conn)
+    oznacz_podmiot(conn)
+    conn.close()
+    watek = WatekBazy(cfg, sciezka_bazy)
+    pomost_zadan.sledz(watek)
+    with qtbot.waitSignal(watek.gotowy, timeout=5000):
+        watek.start()
+    try:
+        ekran = EkranKartotekaPlacowa(cfg, watek)
+        qtbot.addWidget(ekran)
+        _czekaj_na_odczyt(qtbot, ekran)
+        _monkeypatch_dialog(
+            monkeypatch,
+            modul_ekranu._DodajUmoweDialog,
+            wynik=QDialog.DialogCode.Accepted,
+            dane=_DANE_UMOWY_Z_REZYGNACJA,
+        )
+
+        ekran._dodaj_umowe()
+
+        def zapisane() -> list[tuple[object, ...]]:
+            baza = db.polacz(sciezka_bazy)
+            try:
+                return baza.execute("SELECT ppk, ppk_rezygnacja FROM umowa_placowa").fetchall()
+            finally:
+                baza.close()
+
+        qtbot.waitUntil(lambda: bool(zapisane()), timeout=5000)
+        assert zapisane() == [("nie_uczestniczy", "2026-06-30")]
     finally:
         watek.zatrzymaj()
         watek.wait()

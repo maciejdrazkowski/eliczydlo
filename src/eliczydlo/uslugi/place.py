@@ -2351,12 +2351,14 @@ def zatwierdz_liste_plac(
         )
 
 
-#: Konta z `ksiegi/plan_kont_wzorcowy.csv` (404, 405, 230, 225, 224).
+#: Konta z `ksiegi/plan_kont_wzorcowy.csv` (404, 405, 230, 225, 224, 240).
 KONTO_WYNAGRODZENIA = "404"
 KONTO_SKLADKI_PLATNIKA = "405"
 KONTO_ROZRACHUNKI_Z_PRACOWNIKAMI = "230"
 KONTO_ROZRACHUNKI_Z_ZUS = "225"
 KONTO_ROZRACHUNKI_PIT = "224"
+#: Zobowiązanie wobec instytucji finansowej PPK za wpłaty pracodawcy i uczestnika.
+KONTO_ROZRACHUNKI_PPK = "240"
 
 #: Termin wypłaty: do 10. dnia następnego miesiąca włącznie (KP art. 85 § 2).
 DZIEN_TERMINU_WYPLATY = 10
@@ -2479,15 +2481,18 @@ def _zaksieguj_wpis_kpir(
         data_zdarzenia=wpis.dzien,
         numer_dowodu=f"Lista płac nr {numer}",
         opis=f"Lista płac nr {numer} za {lista.miesiac_naleznosci}: {czesc}",
-        kol14=_suma(wpis.pozycje, lambda p: p.brutto),
+        # Wpłata PPK pracodawcy to świadczenie na rzecz pracownika, więc idzie do kol. 14 razem
+        # z brutto, w miesiącu należności wynagrodzenia.
+        kol14=_suma(wpis.pozycje, lambda p: p.brutto + p.ppk_pracodawcy),
         zrodlo_id=lista.id,
     )
 
 
 def _pozycje_dekretu(pozycje: list[PozycjaListy]) -> list[PozycjaDekretu]:
-    """Dekret listy: Wn 404 brutto, Wn 405 składki płatnika, Ma 230 netto,
-    Ma 225 składki ubezpieczonych, zdrowotna i płatnika, Ma 224 zaliczki.
-    Zerowe konta pomijane (zapis na zero nie jest operacją)."""
+    """Dekret listy: Wn 404 brutto, Wn 405 składki płatnika i wpłaty PPK pracodawcy, Ma 230 netto,
+    Ma 225 składki ubezpieczonych, zdrowotna i płatnika, Ma 224 zaliczki, Ma 240 wpłaty PPK do
+    instytucji (pracodawcy i uczestnika). Netto już jest pomniejszone o wpłatę uczestnika, więc
+    dekret się równoważy bez dodatkowego Wn. Zerowe konta pomijane (zapis na zero nie jest operacją)."""
     platnik = _suma(pozycje, lambda p: p.emerytalne_platnika + p.rentowe_platnika)
     platnik += _suma(pozycje, lambda p: p.wypadkowe_platnika + p.fp_fs + p.fgsp)
     spoleczne = _suma(
@@ -2495,13 +2500,17 @@ def _pozycje_dekretu(pozycje: list[PozycjaListy]) -> list[PozycjaDekretu]:
         lambda p: p.emerytalne_ubezpieczonego + p.rentowe_ubezpieczonego + p.chorobowe_ubezpieczonego,
     )
     zus = spoleczne + _suma(pozycje, lambda p: p.zdrowotna) + platnik
+    ppk_pracodawcy = _suma(pozycje, lambda p: p.ppk_pracodawcy)
+    ppk_razem = ppk_pracodawcy + _suma(pozycje, lambda p: p.ppk_uczestnika)
     kwoty: list[tuple[str, Strona, Decimal, str]] = [
         (KONTO_WYNAGRODZENIA, "Wn", _suma(pozycje, lambda p: p.brutto), "wynagrodzenia brutto"),
         (KONTO_SKLADKI_PLATNIKA, "Wn", platnik, "składki płatnika"),
+        (KONTO_SKLADKI_PLATNIKA, "Wn", ppk_pracodawcy, "wpłaty PPK pracodawcy"),
         (KONTO_ROZRACHUNKI_Z_PRACOWNIKAMI, "Ma", _suma(pozycje, lambda p: p.netto), "netto do wypłaty"),
         (KONTO_ROZRACHUNKI_Z_ZUS, "Ma", zus, "składki ZUS i zdrowotna"),
         (KONTO_ROZRACHUNKI_Z_ZUS, "Wn", _suma(pozycje, lambda p: p.zasilek_platnika), "zasiłki wypłacone z należności ZUS"),
         (KONTO_ROZRACHUNKI_PIT, "Ma", _suma(pozycje, lambda p: p.zaliczka), "zaliczki PIT"),
+        (KONTO_ROZRACHUNKI_PPK, "Ma", ppk_razem, "wpłaty PPK do instytucji finansowej"),
     ]
     return [
         PozycjaDekretu(konto_numer=konto, strona=strona, kwota=kwota, opis=opis)

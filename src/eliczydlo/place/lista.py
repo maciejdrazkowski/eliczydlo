@@ -326,6 +326,22 @@ def zaliczki_pit4_po_miesiacu_wyplaty(conn: sqlite3.Connection) -> dict[str, Dec
     return {okres: suma for okres, suma in sumy.items() if suma > 0}
 
 
+def wplaty_ppk_po_miesiacu_wyplaty(conn: sqlite3.Connection) -> dict[str, Decimal]:
+    """Suma wpłat PPK (pracodawcy i uczestnika) z ZATWIERDZONYCH list za każdy miesiąc wypłaty
+    ('RRRR-MM'), tylko miesiące z dodatnią sumą. Wpłaty oblicza się i pobiera w terminie wypłaty
+    (art. 28 ust. 3 ustawy o PPK), więc klucz to miesiąc `data_wyplaty`, nie `miesiac_naleznosci`."""
+    wiersze = conn.execute(
+        "SELECT l.data_wyplaty, p.ppk_pracodawcy, p.ppk_uczestnika "
+        "FROM pozycja_listy_plac AS p JOIN lista_plac AS l ON l.id = p.lista_plac_id "
+        "WHERE l.status = 'zatwierdzona'"
+    ).fetchall()
+    sumy: dict[str, Decimal] = {}
+    for data_wyplaty, pracodawcy, uczestnika in wiersze:
+        okres = str(data_wyplaty)[:7]
+        sumy[okres] = sumy.get(okres, Decimal(0)) + Decimal(pracodawcy) + Decimal(uczestnika)
+    return {okres: suma for okres, suma in sumy.items() if suma > 0}
+
+
 @dataclass(frozen=True)
 class NieobecnoscListy:
     """Nieobecność jednej umowy w liście: okres w miesiącu należności, liczba dni

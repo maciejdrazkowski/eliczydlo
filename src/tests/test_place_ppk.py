@@ -18,6 +18,7 @@ from eliczydlo.bledy import NieprawidloweDaneError
 from eliczydlo.core import db
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.place import kartoteka, obliczenia
+from eliczydlo.terminarz import model as terminarz_model
 from eliczydlo.uslugi import place as uslugi_place
 from eliczydlo.uslugi import skrzynka
 from tests.conftest import NIP_TESTOWY, oznacz_podmiot
@@ -187,3 +188,18 @@ def test_rezygnacja_daje_informacje_do_28_02_2027_w_skrzynce(tmp_path, conn, kon
 def test_bez_rezygnacji_brak_informacji_w_skrzynce(tmp_path, conn, kontekst):
     _zapisz(_cfg(tmp_path), conn, kontekst)
     assert skrzynka._terminy_ppk(conn) == []
+
+
+@pytest.mark.parametrize(
+    "okres, ustawowy, efektywny",
+    [
+        # 15.12.2026 to wtorek: bez przesunięcia.
+        ("2026-11", date(2026, 12, 15), date(2026, 12, 15)),
+        # 15.11.2026 to niedziela: przesunięcie na poniedziałek 16.11.2026 (art. 12 § 5 OP).
+        ("2026-10", date(2026, 11, 15), date(2026, 11, 16)),
+    ],
+)
+def test_termin_wplat_ppk_15_dnia_miesiaca_nastepnego(okres, ustawowy, efektywny):
+    termin = terminarz_model.termin_wplat_ppk(okres)
+    assert termin.data_ustawowa == ustawowy
+    assert termin.data == efektywny

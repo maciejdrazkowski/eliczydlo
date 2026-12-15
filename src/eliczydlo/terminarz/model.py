@@ -188,6 +188,29 @@ def termin_pit4(okres: str) -> Termin:
     )
 
 
+#: Wpłaty PPK (art. 28 ust. 4 ustawy o pracowniczych planach kapitałowych, t.j. Dz.U. 2026
+#: poz. 192): do 15. dnia miesiąca następującego po miesiącu wypłaty, bo wpłaty oblicza się
+#: i pobiera w terminie wypłaty (art. 28 ust. 3). Przesunięcie na dzień roboczy jak przy pozostałych
+#: terminach ustawowych (`przesun_na_dzien_roboczy`).
+REGULA_WPLATY_PPK_DZIEN = 15
+
+
+def termin_wplat_ppk(okres: str) -> Termin:
+    """Termin wpłat PPK od wypłat z miesiąca `okres` ('RRRR-MM'): 15. dnia miesiąca
+    następującego, przesunięty na dzień roboczy."""
+    rok, miesiac = int(okres[:4]), int(okres[5:7])
+    rok_t, miesiac_t = _nastepny_miesiac(rok, miesiac)
+    ustawowa = date(rok_t, miesiac_t, REGULA_WPLATY_PPK_DZIEN)
+    return Termin(
+        data=przesun_na_dzien_roboczy(ustawowa),
+        opis=(
+            f"Wpłaty PPK od wypłat za {okres}: pracodawcy i uczestnika do instytucji "
+            "finansowej"
+        ),
+        data_ustawowa=ustawowa,
+    )
+
+
 #: (data ustawowa, opis) — JPK_PKPiR za 2026 r.; termin toru podatkowej
 #: księgi przychodów i rozchodów.
 TERMIN_JPK_PKPIR_2026: tuple[date, str] = (

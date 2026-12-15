@@ -748,6 +748,16 @@ def _terminy_pit4(conn: sqlite3.Connection) -> list[tuple[date, str]]:
     ]
 
 
+def _terminy_wplat_ppk(conn: sqlite3.Connection) -> list[tuple[date, str]]:
+    """Termin wpłat PPK za każdy miesiąc wypłaty z dodatnią wpłatą (art. 28 ust. 4 ustawy o PPK).
+    Data ustawowa, a przesunięcie na dzień roboczy robi `najblizsze`, jak przy PIT-4."""
+    okresy = place_lista.wplaty_ppk_po_miesiacu_wyplaty(conn)
+    return [
+        (termin.data_ustawowa, termin.opis)
+        for termin in (terminarz_model.termin_wplat_ppk(okres) for okres in sorted(okresy))
+    ]
+
+
 def _terminy_spolki(
     cfg: Konfiguracja, conn: sqlite3.Connection, dzisiaj: date
 ) -> tuple[list[terminarz_model.Termin], tuple[_BrakTerminu, ...]]:
@@ -772,6 +782,7 @@ def _terminy_spolki(
         przesuwane.append(zaliczka)
     przesuwane.extend(_terminy_pit4r(conn))
     przesuwane.extend(_terminy_pit4(conn))
+    przesuwane.extend(_terminy_wplat_ppk(conn))
 
     nieprzesuwane.extend(_terminy_ppk(conn))
     jpk_kr_pd, brak_jpk_kr_pd = _terminy_jpk_kr_pd(cfg, conn)
@@ -1006,6 +1017,7 @@ def terminy_podmiotu(
                     *uslugi_tpr.terminy_tpr(cfg, conn),
                     *_terminy_pit4r(conn),
                     *_terminy_pit4(conn),
+                    *_terminy_wplat_ppk(conn),
                 ),
                 terminy_jednorazowe_nieprzesuwane=(*nieprzesuwane, *_terminy_ppk(conn)),
             ),
