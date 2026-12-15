@@ -119,6 +119,10 @@ class OkresUbezpieczenia:
     #: najniższą dopuszczalną kwotę. Kwota zapisana napisem dziesiętnym
     #: (konwencja kwot programu: TEXT, nigdy REAL).
     podstawa_deklarowana: str | None
+    #: Podstawa wymiaru emerytalnego i rentowego z etatu za miesiące okresu
+    #: (art. 9 ust. 1a u.s.u.s.); `None` = nie zapisana. Zapis dziesiętny jak
+    #: w `podstawa_deklarowana`. Czyta ją tylko zbieg tytułów.
+    podstawa_er_z_etatu: str | None
     zakres_skladek: tuple[str, ...]
 
     def obowiazuje(self, dzien: date) -> bool:
@@ -240,17 +244,20 @@ def _z_wiersza_okresu(conn: sqlite3.Connection, r: sqlite3.Row) -> OkresUbezpiec
         obowiazuje_do=date.fromisoformat(r["obowiazuje_do"]) if r["obowiazuje_do"] else None,
         podstawa_zdrowotnej=r["podstawa_zdrowotnej"],
         podstawa_deklarowana=r["podstawa_deklarowana"],
+        podstawa_er_z_etatu=r["podstawa_er_z_etatu"],
         zakres_skladek=_zakres_skladek_okresu(conn, int(r["id"])),
     )
 
 
 def _zweryfikuj_podstawe_deklarowana(
     podstawa_deklarowana: str | None,
+    *,
+    nazwa: str = "Podstawa deklarowana",
 ) -> str | None:
     """Napis kwoty znormalizowany do dwóch miejsc po przecinku albo `None`.
     Odrzuca śmieci na wejściu zamiast pozwolić SQLite na ciszę: ujemna
     podstawa i zero nie są deklaracją, a nieparsowalny napis nie dojdzie
-    do czytelnika w zrozumiałej formie."""
+    do czytelnika w zrozumiałej formie. `nazwa` wstawia się do komunikatu."""
     if podstawa_deklarowana is None:
         return None
     oczyszczona = podstawa_deklarowana.replace(" ", "").replace("zł", "")
@@ -258,17 +265,17 @@ def _zweryfikuj_podstawe_deklarowana(
         kwota = Decimal(oczyszczona)
     except InvalidOperation:
         raise NieprawidloweDaneError(
-            f"Podstawa deklarowana „{podstawa_deklarowana}” nie jest liczbą "
+            f"{nazwa} „{podstawa_deklarowana}” nie jest liczbą "
             "— zapisz kwotę dziesiętnie, np. 1441.80.", kod="podatki.okres_ubezpieczenia"
         ) from None
     if kwota <= 0:
         raise NieprawidloweDaneError(
-            f"Podstawa deklarowana {kwota} zł jest pusta albo ujemna — "
+            f"{nazwa} {kwota} zł jest pusta albo ujemna — "
             "deklaracja podstawy to kwota dodatnia.", kod="podatki.okres_ubezpieczenia"
         )
     if kwota != kwota.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP):
         raise NieprawidloweDaneError(
-            f"Podstawa deklarowana {kwota} ma więcej niż dwa miejsca po "
+            f"{nazwa} {kwota} ma więcej niż dwa miejsca po "
             "przecinku — podstawa wymiaru jest kwotą do grosza.", kod="podatki.okres_ubezpieczenia"
         )
     return f"{kwota.quantize(Decimal('0.01'), rounding=ROUND_HALF_UP)}"
@@ -284,14 +291,16 @@ def zapisz_okres(
     podstawa_zdrowotnej: str,
     podstawa_deklarowana: str | None,
     zakres_skladek: tuple[str, ...],
+    podstawa_er_z_etatu: str | None = None,
 ) -> int:
     """Zapisuje okres podlegania ubezpieczeniu wraz z zakresem składek i
     zwraca `id` okresu. `kod_tytulu` przyjmuje dowolny zapis (ze spacjami
     albo bez) i normalizuje go do postaci kanonicznej PRZED wysłaniem do
-    bazy — baza spacji nie przepuści (CHECK GLOB sześciu cyfr).
-    `podstawa_deklarowana` to kwota albo `None` (nie zdeklarowana); napis
+    baza — baza spacji nie przepuści (CHECK GLOB sześciu cyfr).
+    `podstawa_deklarowana` to kwota albo `None` (nie zadeklarowana); napis
     jest normalizowany do dwóch miejsc po przecinku, żeby w bazie nie
-    stanęły dwa zapisy tej samej kwoty."""
+    stanęły dwa zapisy tej samej kwoty. `podstawa_er_z_etatu` to kwota z
+    etatu w tym okresie albo `None`, normalizowana tak samo."""
     kod_kanoniczny = znormalizuj(kod_tytulu)
     if podstawa_zdrowotnej not in PODSTAWY_ZDROWOTNEJ:
         raise NieprawidloweDaneError(
@@ -316,13 +325,16 @@ def zapisz_okres(
         )
 
     podstawa_baza = _zweryfikuj_podstawe_deklarowana(podstawa_deklarowana)
+    podstawa_etatu_baza = _zweryfikuj_podstawe_deklarowana(
+        podstawa_er_z_etatu, nazwa="Podstawa emerytalna i rentowa z etatu"
+    )
     with transakcja(conn):
         try:
             kursor = conn.execute(
                 "INSERT INTO okres_ubezpieczenia "
                 "(ubezpieczony_id, kod_tytulu, obowiazuje_od, obowiazuje_do, "
-                "podstawa_zdrowotnej, podstawa_deklarowana) "
-                "VALUES (?, ?, ?, ?, ?, ?)",
+                "podstawa_zdrowotnej, podstawa_deklarowana, podstawa_er_z_etatu) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?)",
                 (
                     ubezpieczony_id,
                     kod_kanoniczny,
@@ -330,6 +342,7 @@ def zapisz_okres(
                     obowiazuje_do.isoformat() if obowiazuje_do else None,
                     podstawa_zdrowotnej,
                     podstawa_baza,
+                    podstawa_etatu_baza,
                 ),
             )
         except sqlite3.IntegrityError as kolizja:

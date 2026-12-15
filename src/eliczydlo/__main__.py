@@ -7755,6 +7755,7 @@ def _polecenie_podatki_okres_ubezpieczenia(args: argparse.Namespace) -> int:
             zakres_skladek=tuple(args.zakres),
             podstawa_zdrowotnej=args.podstawa_zdrowotnej,
             podstawa_deklarowana=args.podstawa_deklarowana,
+            podstawa_er_z_etatu=args.podstawa_etat,
         )
     except (
         NieprawidloweDaneError,
@@ -13783,6 +13784,12 @@ def _uruchom(argv: list[str] | None = None) -> int:
         "6019.80 zł w 2027 r.; 05 70/05 72 "
         "— nie niższa niż 30%% minimalnego; 05 90/05 92 — nie niższa niż "
         "wyliczenie wzoru art. 18c); pusta = brak deklaracji i odmowa trybu",
+    )
+    okres_ubezp_parser.add_argument(
+        "--podstawa-etat", default=None, metavar="KWOTA",
+        help="emerytalna i rentowa podstawa z etatu w tym okresie (zbieg tytułów, "
+        "art. 9 ust. 1a u.s.u.s.: nie niższa niż minimalne wynagrodzenie miesiąca); "
+        "pusta = nie zapisana, a zbieg w miesiącu otwartym odmówi",
     )
 
     ulga_parser = podatki_sub.add_parser(

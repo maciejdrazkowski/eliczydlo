@@ -8,11 +8,19 @@ Mapowanie wierszy części E wg komentarzy w schemacie `PIT_11(29)_Z_v4-0E.xsd`:
 - wiersz 1 (stosunek pracy, art. 12): umowa o pracę;
 - wiersz 5 (działalność wykonywana osobiście, art. 13 pkt 2, 4-9): członek
   zarządu z wynagrodzeniem (art. 13 pkt 7);
-- wiersz 6 (umowa zlecenia, art. 13 pkt 8): zlecenie.
-Dochód w wierszu to przychód pomniejszony o koszty uzyskania przychodu.
+- wiersz 6 (umowa zlecenia, art. 13 pkt 8): zlecenie;
+- wiersz 12 (zasiłki macierzyńskie, art. 20 ust. 1 i 2 w zw. z art. 31 ustawy zasiłkowej):
+  zasiłek 311, 319 i 327 wypłacany przez płatnika;
+- wiersz 15 (inne źródła): zasiłek chorobowy 313, opiekuńczy 312 i wypadkowy 314.
+Dochód w wierszu to przychód pomniejszony o koszty uzyskania przychodu; zasiłki
+nie mają KUP. Zaliczka pobrana od wynagrodzenia i od zasiłku idzie jedną kwotą
+w wierszu wynagrodzenia (XSD, uwaga przy wierszu 1: łączną kwotę zaliczek wykazuje
+się tylko raz), więc wiersze zasiłków mają zaliczkę 0.
 Składki społeczne są w osobnym polu P_95 („podlegające odliczeniu od dochodu”),
 bo art. 26 ust. 1 pkt 2 lit. b ustawy o PIT odlicza je od dochodu już po
 jego ustaleniu; zdrowotna idzie do P_122.
+Płatnik to spółka (`Podmiot1/OsobaNiefizyczna`) albo JDG (`Podmiot1/OsobaFizyczna`
+z NIP i danymi osoby prowadzącej działalność).
 
 Podatnik jest rezydentem (P_11 = 1): kartoteka płac nie ma pola rezydencji,
 więc program nie wystawia informacji o nierezydencie, tylko o rezydencie
@@ -41,6 +49,8 @@ _XSD_NS = {"xsd": "http://www.w3.org/2001/XMLSchema"}
 
 #: `targetNamespace` wzoru 29 (elementy lokalne są kwalifikowane tą przestrzenią).
 NS = "http://crd.gov.pl/wzor/2024/10/15/13535/"
+#: Typy wspólne (`etd:`): dzieci `OsobaFizyczna` płatnika-JDG są w tej przestrzeni (`TIdentyfikatorOsobyFizycznej1`).
+NS_ETD = "http://crd.gov.pl/xml/schematy/dziedzinowe/mf/2024/07/08/eD/DefinicjeTypy/"
 
 #: Pierwszy rok, który wzór przyjmuje (`Rok` ma `minInclusive` 2024 w schemacie).
 NAJSTARSZY_ROK = 2024
@@ -53,6 +63,29 @@ WIERSZ_ZA_RODZAJEM: dict[str, int] = {
     "umowa_o_prace": 1,
     "powolanie": 5,
     "umowa_zlecenia": 6,
+}
+
+#: Kod zasiłku RSA (`place.zasilki`) -> numer wiersza części E. Zasiłki macierzyńskie idą
+#: do wiersza 12. Wiersze 13 i 14 to macierzyńskie zasiłki przy zwolnieniu z art. 21 ust. 1
+#: pkt 148 i 154 (rezygnacja albo przekroczenie limitu); kartoteka tych oświadczeń nie
+#: prowadzi, więc program wpisuje wszystkie macierzyńskie do wiersza 12.
+WIERSZ_ZA_ZASILKIEM: dict[str, int] = {
+    "311": 12,
+    "319": 12,
+    "327": 12,
+    "312": 15,
+    "313": 15,
+    "314": 15,
+}
+
+#: Numer wiersza części E -> pola wzoru: przychód, KUP (None, gdy wiersz go nie ma),
+#: dochód i zaliczka. Kolejność słownika to kolejność wierszy we wzorze.
+POLA_WIERSZA: dict[int, tuple[str, str | None, str, str]] = {
+    1: ("P_29", "P_30", "P_31", "P_33"),
+    5: ("P_54", "P_55", "P_56", "P_57"),
+    6: ("P_58", "P_59", "P_60", "P_61"),
+    12: ("P_81", None, "P_82", "P_83"),
+    15: ("P_90", None, "P_92", "P_94"),
 }
 
 
@@ -93,17 +126,36 @@ class OsobaFizyczna:
 
 
 @dataclass(frozen=True)
+class PlatnikNiefizyczny:
+    """Spółka: w `Podmiot1` idzie `OsobaNiefizyczna` (NIP i pełna nazwa)."""
+
+    nip: str
+    pelna_nazwa: str
+
+
+@dataclass(frozen=True)
+class PlatnikFizyczny:
+    """JDG: w `Podmiot1` idzie `OsobaFizyczna` (NIP i dane osoby prowadzącej działalność)."""
+
+    nip: str
+    imie: str
+    nazwisko: str
+    data_urodzenia: date
+
+
+Platnik = PlatnikNiefizyczny | PlatnikFizyczny
+
+
+@dataclass(frozen=True)
 class InformacjaPit11:
     rok: int
     #: Kod urzędu według miejsca zamieszkania podatnika (art. 39 ust. 1 ustawy).
     kod_urzedu: str
-    #: Płatnik: spółka (`platnik_nazwa`) albo JDG (`platnik_osoba`, NIP w identyfikatorze).
-    #: Płatnik to spółka (`Podmiot1/OsobaNiefizyczna`); JDG-płatnik poza zakresem.
-    platnik_nip: str
-    platnik_nazwa: str
+    platnik: Platnik
     podatnik: OsobaFizyczna
     adres: Adres
-    #: Numer wiersza części E -> suma. Co najmniej jeden wiersz.
+    #: Numer wiersza części E -> suma. Co najmniej jeden wiersz; wiersze 12 i 15 to
+    #: zasiłki płatnika (KUP 0, zaliczka 0: zaliczka idzie w wierszu wynagrodzenia).
     wiersze: dict[int, Wiersz]
     #: P_95: składki społeczne podlegające odliczeniu od dochodu (suma wszystkich wierszy).
     skladki_spoleczne: Decimal
@@ -145,9 +197,10 @@ def _sprawdz(info: InformacjaPit11) -> None:
         )
     if not info.wiersze:
         raise NieprawidloweDaneError("Informacja PIT-11 nie ma żadnego wiersza przychodu.", kod="pit11.wiersze")
-    if set(info.wiersze) - set(WIERSZ_ZA_RODZAJEM.values()):
+    if set(info.wiersze) - set(POLA_WIERSZA):
         raise NieprawidloweDaneError(
-            "Program wystawia PIT-11 tylko w wierszach 1, 5 i 6 (stosunek pracy, zarząd, zlecenie).",
+            "Program wystawia PIT-11 tylko w wierszach 1, 5, 6, 12 i 15 (stosunek pracy, zarząd, "
+            "zlecenie, zasiłki płatnika).",
             kod="pit11.wiersz",
         )
     for numer, wiersz in info.wiersze.items():
@@ -165,6 +218,12 @@ def _el(rodzic: etree._Element, nazwa: str, tekst: str | None = None, **atrybuty
     return element
 
 
+def _etd(rodzic: etree._Element, nazwa: str, tekst: str) -> etree._Element:
+    element = etree.SubElement(rodzic, f"{{{NS_ETD}}}{nazwa}")
+    element.text = tekst
+    return element
+
+
 def _osoba_fizyczna(rodzic: etree._Element, osoba: OsobaFizyczna, *, identyfikator_tag: str) -> None:
     _el(rodzic, identyfikator_tag, osoba.identyfikator)
     _el(rodzic, "ImiePierwsze", osoba.imie)
@@ -178,7 +237,7 @@ def buduj_xml(info: InformacjaPit11, *, katalog_xsd: Path) -> bytes:
     _sprawdz(info)
     sprawdz_kod_urzedu(info.kod_urzedu, katalog_xsd)
 
-    root = etree.Element(f"{{{NS}}}Deklaracja", nsmap={None: NS})
+    root = etree.Element(f"{{{NS}}}Deklaracja", nsmap={None: NS, "etd": NS_ETD})
 
     naglowek = _el(root, "Naglowek")
     _el(naglowek, "KodFormularza", "PIT-11", kodSystemowy="PIT-11 (29)", kodPodatku="PIT",
@@ -189,9 +248,16 @@ def buduj_xml(info: InformacjaPit11, *, katalog_xsd: Path) -> bytes:
     _el(naglowek, "KodUrzedu", info.kod_urzedu)
 
     platnik = _el(root, "Podmiot1", rola="Płatnik/Składający")
-    spolka = _el(platnik, "OsobaNiefizyczna")
-    _el(spolka, "NIP", info.platnik_nip)
-    _el(spolka, "PelnaNazwa", info.platnik_nazwa)
+    if isinstance(info.platnik, PlatnikFizyczny):
+        osoba = _el(platnik, "OsobaFizyczna")
+        _etd(osoba, "NIP", info.platnik.nip)
+        _etd(osoba, "ImiePierwsze", info.platnik.imie)
+        _etd(osoba, "Nazwisko", info.platnik.nazwisko)
+        _etd(osoba, "DataUrodzenia", info.platnik.data_urodzenia.isoformat())
+    else:
+        spolka = _el(platnik, "OsobaNiefizyczna")
+        _el(spolka, "NIP", info.platnik.nip)
+        _el(spolka, "PelnaNazwa", info.platnik.pelna_nazwa)
 
     podatnik = _el(root, "Podmiot2", rola="Podatnik")
     _osoba_fizyczna(_el(podatnik, "OsobaFizyczna"), info.podatnik, identyfikator_tag="PESEL")
@@ -215,16 +281,14 @@ def buduj_xml(info: InformacjaPit11, *, katalog_xsd: Path) -> bytes:
 
     pozycje = _el(root, "PozycjeSzczegolowe")
     _el(pozycje, "P_11", "1")
-    # Kolejność wierszy jak we wzorze: 1, 5, 6.
-    for numer, pole in ((1, ("P_29", "P_30", "P_31", "P_33")),
-                        (5, ("P_54", "P_55", "P_56", "P_57")),
-                        (6, ("P_58", "P_59", "P_60", "P_61"))):
+    # Kolejność wierszy jak we wzorze: 1, 5, 6, 12, 15.
+    for numer, (przychod, kup, dochod, zaliczka) in POLA_WIERSZA.items():
         wiersz = info.wiersze.get(numer)
         if wiersz is None:
             continue
-        przychod, kup, dochod, zaliczka = pole
         _el(pozycje, przychod, _grosze(wiersz.przychod, przychod))
-        _el(pozycje, kup, _grosze(wiersz.kup, kup))
+        if kup is not None:
+            _el(pozycje, kup, _grosze(wiersz.kup, kup))
         _el(pozycje, dochod, _grosze(wiersz.dochod, dochod))
         if wiersz.zaliczka < 0:
             raise NieprawidloweDaneError(f"Zaliczka w polu {zaliczka} jest ujemna.", kod="pit11.kwota")
