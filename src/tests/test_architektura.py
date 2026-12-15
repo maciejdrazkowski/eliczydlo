@@ -830,6 +830,9 @@ _R8_OKRES = "2027-02"
 #: PRZEDSIĘBIORCY, albo opisują OSOBĘ. Każda ma odmówić spółce.
 _R8_POD_BRAMA: dict[str, Callable[[Konfiguracja, sqlite3.Connection], object]] = {
     "dane_zaliczki": lambda cfg, conn: uslugi_podatki.dane_zaliczki(cfg, conn, _R8_OKRES),
+    "tytul_doplaty_z_zeznania": lambda cfg, conn: uslugi_podatki.tytul_doplaty_z_zeznania(
+        cfg, conn, 2026
+    ),
     "dane_skladki_zdrowotnej": lambda cfg, conn: uslugi_podatki.dane_skladki_zdrowotnej(
         cfg, conn, _R8_OKRES, dzisiaj=_R8_DZIS
     ),
@@ -1166,8 +1169,10 @@ def test_regula_8_obie_listy_wyczerpuja_publiczne_funkcje_modulu():
         f"  bez przypisania (dopisz do jednej z list, z powodem): {sorted(publiczne - opisane)}\n"
         f"  na liście, a nie ma ich w module (wykreśl): {sorted(opisane - publiczne)}"
     )
-    assert len(_R8_POD_BRAMA) == 22 and len(_R8_JAWNIE_WSPOLNE) == 7, (
-        "Zestawienie wylicza 22 funkcje pod bramą i 7 jawnie wspólnych; "
+    assert len(_R8_POD_BRAMA) == 23 and len(_R8_JAWNIE_WSPOLNE) == 7, (
+        "Zestawienie wylicza 23 funkcje pod bramą i 7 jawnie wspólnych; "
+        "tytuł dopłaty z zeznania `tytul_doplaty_z_zeznania` jest pod bramą, "
+        "bo symbol formularza (PIT-36L, PIT-36, PIT-28) to zeznanie osoby fizycznej; "
         "ręczna suma składek za pierwszy niepełny miesiąc "
         "`zapisz_skladke_reczna` jest pod bramą, bo zapisuje składkę "
         "przedsiębiorcy, a spółka jej nie ma; "

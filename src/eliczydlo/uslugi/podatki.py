@@ -423,6 +423,7 @@ def tytul_doplaty_z_zeznania(cfg: Konfiguracja, conn: sqlite3.Connection, rok: i
     """Tytuł przelewu dopłaty z zeznania za `rok`: symbol formularza zależny od formy
     opodatkowania na koniec roku (liniowy PIT-36L, skala PIT-36, ryczałt PIT-28) i okres
     roczny `RRR`. Brak profilu na koniec roku to odmowa, nie domyślna forma."""
+    uslugi_kpir.wymagaj_kpir(cfg)
     profil = podatki_profil.obowiazujacy_na_koniec_roku(conn, rok)
     symbol = _SYMBOL_ZEZNANIA_WG_FORMY.get(profil.forma_opodatkowania)
     if symbol is None:
