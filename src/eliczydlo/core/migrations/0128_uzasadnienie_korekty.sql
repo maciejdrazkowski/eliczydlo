@@ -8,5 +8,15 @@ CREATE TABLE IF NOT EXISTS uzasadnienie_korekty (
     okres TEXT NOT NULL,
     nadplata TEXT NOT NULL,
     uzasadnienie TEXT NOT NULL CHECK (length(trim(uzasadnienie)) > 0),
-    zapisano_ts TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
+    zapisano_ts TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+    entity_id TEXT NOT NULL DEFAULT ''
 );
+
+CREATE TRIGGER IF NOT EXISTS trg_uzasadnienie_korekty_entity_id
+AFTER INSERT ON uzasadnienie_korekty
+WHEN NEW.entity_id = '' AND EXISTS (SELECT 1 FROM podmiot)
+BEGIN
+    UPDATE uzasadnienie_korekty
+       SET entity_id = (SELECT entity_id FROM podmiot)
+     WHERE rowid = NEW.rowid;
+END;

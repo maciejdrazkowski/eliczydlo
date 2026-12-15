@@ -2849,9 +2849,14 @@ def cofnij_zwiazek_zakupu(
 
 
 def generuj_jpk_v7m(
-    cfg: Konfiguracja, conn: sqlite3.Connection, okres: str, *, kontekst: Kontekst
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    okres: str,
+    *,
+    kontekst: Kontekst,
+    uzasadnienie: str | None = None,
 ) -> WynikGeneracji:
-    return uslugi_jpk.generuj_v7m(cfg, conn, okres, kontekst=kontekst)
+    return uslugi_jpk.generuj_v7m(cfg, conn, okres, kontekst=kontekst, uzasadnienie=uzasadnienie)
 
 
 def stan_metody_jpk(
@@ -2888,9 +2893,14 @@ def wykluczenia_jpk_v7k() -> str:
 
 
 def generuj_jpk_v7k(
-    cfg: Konfiguracja, conn: sqlite3.Connection, okres: str, *, kontekst: Kontekst
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    okres: str,
+    *,
+    kontekst: Kontekst,
+    uzasadnienie: str | None = None,
 ) -> WynikGeneracjiV7K:
-    return uslugi_jpk.generuj_v7k(cfg, conn, okres, kontekst=kontekst)
+    return uslugi_jpk.generuj_v7k(cfg, conn, okres, kontekst=kontekst, uzasadnienie=uzasadnienie)
 
 
 def generuj_jpk_pkpir(
@@ -6187,7 +6197,13 @@ ZDANIE_WYSYLKA_XML_PIT36L = uslugi_wydruk_pit36l_xml.ZDANIE_WYSYLKA_WLASCICIELA
 
 
 def zapisz_xml_pit36l(
-    cfg: Konfiguracja, conn: sqlite3.Connection, rok: int, *, kontekst: Kontekst
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    rok: int,
+    *,
+    kontekst: Kontekst,
+    cel_zlozenia: int = 1,
+    uzasadnienie: str | None = None,
 ) -> uslugi_podatki.ZeznaniePit36LXml:
     """Plik XML zeznania PIT-36L za `rok` (okno i strona): ta sama funkcja
     co `eliczydlo.__main__._polecenie_podatki_pit36l_xml` (CLI `podatki
@@ -6196,7 +6212,9 @@ def zapisz_xml_pit36l(
     (`podatki.zeznanie_nieobslugiwane`, brak klucza configu, rok bez wzoru)
     wychodzi wyjątkiem domenowym z komunikatem pod odbiorcę, bez pliku.
     Operacja lokalna — bez sieci, więc bez rodzaju w kolejce."""
-    return uslugi_podatki.zeznanie_pit36l_xml(cfg, conn, rok, dzis=date.today())
+    return uslugi_podatki.zeznanie_pit36l_xml(
+        cfg, conn, rok, dzis=date.today(), cel_zlozenia=cel_zlozenia, uzasadnienie=uzasadnienie
+    )
 
 
 def wydruk_kontrolny_xml_pit36l(wynik: uslugi_podatki.ZeznaniePit36LXml) -> str:

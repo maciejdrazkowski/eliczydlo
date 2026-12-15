@@ -1995,6 +1995,10 @@ GDZIE_SZUKAC: dict[str, str] = {
         "w których dłużnikiem nie jest podmiot publiczny będący podmiotem "
         "leczniczym — pkt 2 obwieszczenia"
     ),
+    KOREKTA_PROG_UZASADNIENIA: (
+        "art. 81 § 2b ustawy Ordynacja podatkowa (tekst jednolity Dz.U. 2026 poz. 622): "
+        "korekta z nadpłatą powyżej progu wymaga pisemnego uzasadnienia"
+    ),
 }
 
 
