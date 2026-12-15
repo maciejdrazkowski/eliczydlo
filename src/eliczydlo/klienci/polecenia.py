@@ -5802,6 +5802,8 @@ class WierszSprawozdania:
     pozycja: str
     tytul: str
     kwota: str
+    #: "brak", gdy nie ma roku porównawczego (pierwszy okres ksiąg).
+    kwota_poprzedni: str
 
 
 @dataclass(frozen=True)
@@ -5823,6 +5825,8 @@ class DaneSprawozdania:
     #: samego powodu, co przy `ObrotyISalda.zgadza_sie`: niezgodność jest
     #: treścią, po którą ekran istnieje, a nie stanem do zablokowania.
     zgadza_sie: bool
+    #: Nazwa okresu roku poprzedniego; pusty napis znaczy brak roku porównawczego.
+    okres_poprzedni: str = ""
 
 
 def _wiersze_sprawozdania(
@@ -5833,6 +5837,11 @@ def _wiersze_sprawozdania(
             pozycja=wiersz.pozycja,
             tytul=wiersz.tytul,
             kwota=formatuj_kwote(wiersz.kwota),
+            kwota_poprzedni=(
+                "brak"
+                if wiersz.kwota_poprzedni is None
+                else formatuj_kwote(wiersz.kwota_poprzedni)
+            ),
         )
         for wiersz in zrodlo
     )
@@ -5861,6 +5870,9 @@ def pobierz_sprawozdanie(
         suma_aktywow=formatuj_kwote(sprawozdanie.suma_aktywow),
         suma_pasywow=formatuj_kwote(sprawozdanie.suma_pasywow),
         zgadza_sie=sprawozdanie.zgadza_sie,
+        okres_poprzedni=(
+            "" if sprawozdanie.okres_poprzedni is None else sprawozdanie.okres_poprzedni.nazwa
+        ),
     )
 
 

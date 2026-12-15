@@ -1406,6 +1406,7 @@ def _polecenie_ksiegi_polityka_ustal(args: argparse.Namespace) -> int:
         prog_istotnosci_rmk=parsuj_kwote(args.prog_istotnosci),
         leasing=args.leasing,
         rachunek_przeplywow=args.przeplywy,
+        konto_emerytalne=args.konto_emerytalne,
     )
     print(
         f"Polityka rachunkowości {polityka_id} obowiązuje od {args.od} "
@@ -1550,6 +1551,10 @@ def _polecenie_ksiegi_sprawozdanie(args: argparse.Namespace) -> int:
         f"{sprawozdanie.wariant_rzis}) — okres „{sprawozdanie.okres.nazwa}”, "
         f"na dzień {sprawozdanie.na_dzien.isoformat()}"
     )
+    if sprawozdanie.okres_poprzedni is None:
+        print("Rok poprzedni: brak (pierwszy okres ksiąg albo dzień w środku okresu)")
+    else:
+        print(f"Rok poprzedni: okres „{sprawozdanie.okres_poprzedni.nazwa}”")
     for etykieta, wiersze in (
         ("AKTYWA", sprawozdanie.aktywa),
         ("PASYWA", sprawozdanie.pasywa),
@@ -1557,7 +1562,11 @@ def _polecenie_ksiegi_sprawozdanie(args: argparse.Namespace) -> int:
     ):
         print(f"  {etykieta}")
         for w in wiersze:
-            print(f"    {w.pozycja:<8} {w.tytul[:48]:<48} {formatuj_kwote(w.kwota):>15}")
+            poprzedni = "brak" if w.kwota_poprzedni is None else formatuj_kwote(w.kwota_poprzedni)
+            print(
+                f"    {w.pozycja:<9} {w.tytul[:48]:<48} "
+                f"{formatuj_kwote(w.kwota):>15} {poprzedni:>15}"
+            )
     print(
         f"  Wynik netto: {formatuj_kwote(sprawozdanie.wynik_netto)} "
         f"(z sald kont wynikowych: {formatuj_kwote(sprawozdanie.wynik_z_sald)})"
@@ -1572,17 +1581,27 @@ def _polecenie_ksiegi_sprawozdanie(args: argparse.Namespace) -> int:
         werdykt = "zgadza się"
     elif roznica_bilansu:
         werdykt = f"RÓŻNICA {formatuj_kwote(roznica_bilansu)}"
-    else:
+    elif sprawozdanie.wynik_netto != sprawozdanie.wynik_z_sald:
         werdykt = (
             "NIE ZGADZA SIĘ — bilans się domyka, ale wynik netto "
             f"{formatuj_kwote(sprawozdanie.wynik_netto)} różni się od "
             "wyniku z sald kont wynikowych "
             f"{formatuj_kwote(sprawozdanie.wynik_z_sald)}"
         )
+    else:
+        werdykt = "NIE ZGADZA SIĘ w roku poprzednim: bilans albo wynik się nie domyka"
     print(
         f"  Kontrola — aktywa {formatuj_kwote(sprawozdanie.suma_aktywow)} / "
         f"pasywa {formatuj_kwote(sprawozdanie.suma_pasywow)} — {werdykt}"
     )
+    kontrole_poprzedniego = sprawozdanie.kontrole_poprzedniego
+    if kontrole_poprzedniego is not None:
+        print(
+            f"  Kontrola roku poprzedniego — aktywa "
+            f"{formatuj_kwote(kontrole_poprzedniego.suma_aktywow)} / pasywa "
+            f"{formatuj_kwote(kontrole_poprzedniego.suma_pasywow)} — "
+            + ("zgadza się" if not kontrole_poprzedniego.rozbieznosci() else "NIE ZGADZA SIĘ")
+        )
     if plik is not None:
         print(f"  Zapisano {plik}")
     if not sprawozdanie.zgadza_sie:
@@ -11609,6 +11628,13 @@ def _uruchom(argv: list[str] | None = None) -> int:
     ksiegi_polityka_ustal.add_argument(
         "--przeplywy", required=True, choices=("sporzadzany", "pominiety"),
         help="rachunek przepływów pieniężnych i zestawienie zmian w kapitale",
+    )
+    ksiegi_polityka_ustal.add_argument(
+        "--konto-emerytalne", metavar="405.KONTO", default=None,
+        help=(
+            "analityka konta 405, na której księguje się część emerytalną składki "
+            "(wiersz „w tym: emerytalne” w sprawozdaniu); wymagana, gdy na koncie 405 są kwoty"
+        ),
     )
 
     ksiegi_polityka_pokaz = ksiegi_polityka_sub.add_parser(

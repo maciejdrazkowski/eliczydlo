@@ -30,11 +30,15 @@ KOLUMNY = (
     Kolumna("pozycja", "Pozycja"),
     Kolumna("tytul", "Tytuł"),
     Kolumna("kwota", "Kwota", liczba=True),
+    Kolumna("kwota_poprzedni", "Rok poprzedni", liczba=True),
 )
 
 
-def _wiersze(zrodlo: object) -> list[dict[str, str]]:
-    return [{"pozycja": w.pozycja, "tytul": w.tytul, "kwota": w.kwota} for w in zrodlo]  # type: ignore[attr-defined]
+def _wiersze(zrodlo: tuple[polecenia.WierszSprawozdania, ...]) -> list[dict[str, str]]:
+    return [
+        {"pozycja": w.pozycja, "tytul": w.tytul, "kwota": w.kwota, "kwota_poprzedni": w.kwota_poprzedni}
+        for w in zrodlo
+    ]
 
 
 @router.get(EKRAN.sciezka)

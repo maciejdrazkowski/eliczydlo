@@ -172,7 +172,12 @@ def eksportuj_ksiege_konta(ksiega: KsiegaKonta, sciezka: Path) -> Path:
     return sciezka
 
 
-_POLA_SPRAWOZDANIA: tuple[str, ...] = ("czesc", "pozycja", "tytul", "kwota")
+_POLA_SPRAWOZDANIA: tuple[str, ...] = ("czesc", "pozycja", "tytul", "kwota", "kwota_poprzedni")
+
+
+def _kwota_poprzednia(kwota: Decimal | None) -> str:
+    """Pusta komórka znaczy brak roku porównawczego, a nie zero."""
+    return "" if kwota is None else _kwota(kwota)
 
 
 def sprawozdanie_csv(sprawozdanie: Sprawozdanie) -> bytes:
@@ -194,15 +199,28 @@ def sprawozdanie_csv(sprawozdanie: Sprawozdanie) -> bytes:
         writer = csv.writer(f, lineterminator="\n")
         writer.writerow(_POLA_SPRAWOZDANIA)
         for w in sprawozdanie.aktywa:
-            writer.writerow(["aktywa", w.pozycja, w.tytul, _kwota(w.kwota)])
-        writer.writerow(["aktywa", WIERSZ_SUM, "", _kwota(sprawozdanie.suma_aktywow)])
-        for w in sprawozdanie.pasywa:
-            writer.writerow(["pasywa", w.pozycja, w.tytul, _kwota(w.kwota)])
-        writer.writerow(["pasywa", WIERSZ_SUM, "", _kwota(sprawozdanie.suma_pasywow)])
-        for w in sprawozdanie.rzis:
-            writer.writerow(["rzis", w.pozycja, w.tytul, _kwota(w.kwota)])
+            writer.writerow(["aktywa", w.pozycja, w.tytul, _kwota(w.kwota), _kwota_poprzednia(w.kwota_poprzedni)])
+        kontrole = sprawozdanie.kontrole_poprzedniego
         writer.writerow(
-            ["rzis", "WYNIK", "Zysk (strata) netto", _kwota(sprawozdanie.wynik_netto)]
+            ["aktywa", WIERSZ_SUM, "", _kwota(sprawozdanie.suma_aktywow),
+             "" if kontrole is None else _kwota(kontrole.suma_aktywow)]
+        )
+        for w in sprawozdanie.pasywa:
+            writer.writerow(["pasywa", w.pozycja, w.tytul, _kwota(w.kwota), _kwota_poprzednia(w.kwota_poprzedni)])
+        writer.writerow(
+            ["pasywa", WIERSZ_SUM, "", _kwota(sprawozdanie.suma_pasywow),
+             "" if kontrole is None else _kwota(kontrole.suma_pasywow)]
+        )
+        for w in sprawozdanie.rzis:
+            writer.writerow(["rzis", w.pozycja, w.tytul, _kwota(w.kwota), _kwota_poprzednia(w.kwota_poprzedni)])
+        writer.writerow(
+            [
+                "rzis",
+                "WYNIK",
+                "Zysk (strata) netto",
+                _kwota(sprawozdanie.wynik_netto),
+                "" if kontrole is None else _kwota(kontrole.wynik_netto),
+            ]
         )
         return f.getvalue().encode("utf-8")
 
