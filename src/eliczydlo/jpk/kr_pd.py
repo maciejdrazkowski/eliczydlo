@@ -12,10 +12,14 @@ Moduł składa się z trzech kroków, każdy w osobnej funkcji:
 
 ## Założenia, które kontrola zapyta o nie pierwsze
 
-* Okres: wyłącznie PIERWSZY okres obrotowy podmiotu, zamknięty, bez
-  dekretów roboczych, najwyżej 12 miesięcy. Rok obrotowy i rok podatkowy
-  są równe okresowi (program tak liczy wszędzie; `profil_cit` nie ma dat
-  roku podatkowego). Okres po pierwszym jest odmawiany.
+* Okres: zamknięty, bez dekretów roboczych. Rok obrotowy trwa 12 miesięcy;
+  pierwszy okres spółki rozpoczętej w drugiej połowie roku może trwać do
+  31 grudnia roku następnego (`_najdalszy_koniec_okresu`). Rok obrotowy i
+  rok podatkowy są równe okresowi (program tak liczy wszędzie; `profil_cit`
+  nie ma dat roku podatkowego).
+* Bilans otwarcia okresu kolejnego nie jest wpisem: `obroty_salda` liczy BO
+  jako netto ruchów sprzed `data_od`, czyli saldo zamknięcia poprzedniego
+  okresu, więc plik okresu kolejnego niesie te same salda co zamknięcie.
 * ZOiS: zawsze `ZOiS7` (jednostki pozostałe). Zweryfikowane w XSD: `ZOiS7`
   ma `S_12_1` typu `TMapKontaPOZ`, a to jest słownik Załącznika nr 7 do
   rozp. MF 1314/2024 „dla pozostałych jednostek”. Polityka rachunkowości
@@ -60,11 +64,14 @@ Moduł składa się z trzech kroków, każdy w osobnej funkcji:
 
 Podstawa: art. 9 ust. 1c ustawy o CIT w brzmieniu z Dz.U. 2026 poz. 779
 (art. 2 pkt 1 lit. a i art. 5 nowelizacji): do końca siódmego
-miesiąca po zakończeniu roku podatkowego. Dla roku kalendarzowego 2026 to
-31.07.2027. Struktura i zakres danych: rozporządzenie MF z 16.08.2024
+miesiąca po zakończeniu roku podatkowego. Od którego roku, rozstrzyga art. 66
+ust. 2 pkt 2 i 3 ustawy z 29.10.2021 (Dz.U. 2021 poz. 2105) w brzmieniu z
+Dz.U. 2023 poz. 1059: spółka na JPK_V7M od okresu rozpoczynającego się po
+31.12.2025, pozostałe od okresu rozpoczynającego się po 31.12.2026.
+Struktura i zakres danych: rozporządzenie MF z 16.08.2024
 (Dz.U. 2024 poz. 1314). Pełne źródła: `zrodla-jpk-kr-pd/ZRODLA.md`.
-Obowiązek i termin są wyłącznie informacją w podglądzie; program nie
-wysyła pliku.
+Obowiązek i termin liczy `uslugi.skrzynka`; ten moduł ich nie wyznacza
+i nie wysyła pliku.
 """
 
 from __future__ import annotations
@@ -264,6 +271,17 @@ def _koniec_okresu_12_miesiecy(od: date) -> date:
     return date(rok, od.month, dzien) - timedelta(days=1)
 
 
+def _najdalszy_koniec_okresu(od: date, pierwszy: bool) -> date:
+    """Najpóźniejszy dopuszczalny ostatni dzień okresu zaczynającego się `od`.
+
+    Rok obrotowy trwa 12 miesięcy. Pierwszy okres spółki rozpoczętej w drugiej
+    połowie roku wolno połączyć z rokiem następnym (art. 3 ust. 1 pkt 9 ustawy
+    o rachunkowości), więc kończy się najpóźniej 31 grudnia roku następnego."""
+    if pierwszy and od >= date(od.year, 7, 1):
+        return date(od.year + 1, 12, 31)
+    return _koniec_okresu_12_miesiecy(od)
+
+
 def _enum_znacznikow(sciezka_xsd: Path) -> frozenset[str]:
     """Wartości `TMapKontaPOZ` z pliku schematu. Czytane z XSD, nie z kopii
     w kodzie, więc zmiana słownika MF nie wymaga zmiany programu."""
@@ -311,18 +329,11 @@ def _sprawdz_okres(conn: sqlite3.Connection, okres: OkresObrotowy) -> None:
         "SELECT 1 FROM okres_obrotowy WHERE data_od < ? LIMIT 1",
         (okres.data_od.isoformat(),),
     ).fetchone()
-    if wczesniejszy is not None:
+    if okres.data_do > _najdalszy_koniec_okresu(okres.data_od, pierwszy=wczesniejszy is None):
         raise _odmow(
-            f"Okres „{okres.nazwa}” nie jest pierwszym okresem obrotowym "
-            "podmiotu. Generator obsługuje wyłącznie pierwszy okres: dla "
-            "kolejnych dochodzi bilans otwarcia z poprzedniego okresu, którego "
-            "ta wersja nie buduje.",
-            "nie_pierwszy_okres",
-        )
-    if okres.data_do > _koniec_okresu_12_miesiecy(okres.data_od):
-        raise _odmow(
-            f"Okres „{okres.nazwa}” jest dłuższy niż dwanaście miesięcy. "
-            "Rok obrotowy w pliku nie może obejmować dłuższego okresu.",
+            f"Okres „{okres.nazwa}” jest dłuższy, niż wolno. Rok obrotowy trwa "
+            "dwanaście miesięcy; pierwszy okres spółki rozpoczętej w drugiej "
+            "połowie roku może kończyć się najpóźniej 31 grudnia roku następnego.",
             "okres_dluzszy_niz_rok",
         )
     robocze = conn.execute(
