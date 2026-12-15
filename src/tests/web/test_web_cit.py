@@ -15,6 +15,7 @@ usunięty warunek `profil is None and ` → czerwony
 from __future__ import annotations
 
 import html
+import json
 from datetime import date
 
 import pytest
@@ -24,6 +25,7 @@ from eliczydlo.klienci import polecenia
 from eliczydlo.klienci import sesja as sesja_bazy
 from eliczydlo.uslugi import cit as uslugi_cit
 from eliczydlo.uslugi import ksiegi as uslugi_ksiegi
+from tests.conftest import potwierdz_stawke_cit_testowo
 from tests.web.dane_ekranow import ROK, liczba
 from tests.web.mapa_pokrycia import pokrywa_mutacje
 from tests.web.pomocnicze import zaloguj
@@ -51,6 +53,7 @@ def _okres_i_kartoteka(ustawienia, conn) -> int:
         czestotliwosc_zaliczek="miesieczna",
         podstawa="uchwała wspólników 2026-01-02",
     )
+    potwierdz_stawke_cit_testowo(conn, okres_id)
     return okres_id
 
 
@@ -180,3 +183,62 @@ def test_nkup_reczny_na_stronie_odmawia_bez_wiersza(
     assert komunikat in html.unescape(odp.text)
     assert liczba(baza_ksiegowa, "SELECT count(*) FROM roznica_podatkowa WHERE rodzaj = 'nkup'") == 0
     assert liczba(baza_ksiegowa, "SELECT count(*) FROM nkup_dra") == 0
+
+
+@SPOLKA
+@pokrywa_mutacje("potwierdz_stawke_cit")
+def test_potwierdzenie_stawki_na_stronie_zleca_zadanie_do_kolejki(
+    klient, csrf_sesji, konto, zegar, ustawienia, baza_ksiegowa, forma_prawna
+):
+    """POST formularza warunków stawki 9% zleca zadanie `cit_stawka_potwierdz` do kolejki
+    workera: strona nie ma sieci, a kurs NBP bierze worker. Skutek: jeden wiersz kolejki
+    z trzema odpowiedziami i okresem; kurs i dziennik dopiero po wykonaniu przez workera."""
+    okres_id = _okres_i_kartoteka(ustawienia, baza_ksiegowa)
+    odp = klient.post(
+        "/cit/stawka/potwierdz",
+        data={
+            "csrf": csrf_sesji,
+            "token_operacji": TOKEN,
+            "okres_id": str(okres_id),
+            "wylaczenie_1a": "nie",
+            "wylaczenie_1c": "tak",
+            "zyski_kapitalowe": "nie",
+        },
+    )
+    assert odp.status_code == 200
+    zadania = baza_ksiegowa.execute("SELECT rodzaj, stan, parametry FROM kolejka_zadan").fetchall()
+    assert [(r, s) for r, s, _ in zadania] == [("cit_stawka_potwierdz", "oczekuje")]
+    assert json.loads(zadania[0][2]) == {
+        "okres_id": okres_id,
+        "ust_1a": False,
+        "ust_1c": True,
+        "zyski_kapitalowe": False,
+    }
+
+
+@SPOLKA
+def test_potwierdzenie_stawki_bez_jednej_odpowiedzi_to_400_i_nic_nie_zapisuje(
+    klient, csrf_sesji, konto, zegar, ustawienia, baza_ksiegowa, forma_prawna
+):
+    """Brak odpowiedzi na któreś z trzech pytań to błąd żądania: program nie zgaduje wyłączeń."""
+    okres_id = _okres_i_kartoteka(ustawienia, baza_ksiegowa)
+    przed = liczba(
+        baza_ksiegowa,
+        "SELECT count(*) FROM dziennik_zdarzen WHERE operacja = 'potwierdzenie_stawki_cit'",
+    )
+    odp = klient.post(
+        "/cit/stawka/potwierdz",
+        data={
+            "csrf": csrf_sesji,
+            "token_operacji": TOKEN,
+            "okres_id": str(okres_id),
+            "wylaczenie_1a": "nie",
+            "wylaczenie_1c": "",
+            "zyski_kapitalowe": "nie",
+        },
+    )
+    assert odp.status_code == 400
+    assert liczba(
+        baza_ksiegowa,
+        "SELECT count(*) FROM dziennik_zdarzen WHERE operacja = 'potwierdzenie_stawki_cit'",
+    ) == przed

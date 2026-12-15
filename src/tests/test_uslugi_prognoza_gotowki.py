@@ -54,6 +54,7 @@ from tests.conftest import (
     oznacz_podmiot,
     oznacz_profil_vat,
     zasiej_zbieg_tytulow,
+    potwierdz_stawke_cit_testowo,
 )
 from tests.test_bank_dopasowanie import _dodaj_fakture_sprzedazy
 
@@ -612,6 +613,7 @@ def _zaloz_spolke(tmp_path):
         czestotliwosc_zaliczek="miesieczna",
         podstawa="przychód poniżej limitu dla podatnika mały",
     )
+    potwierdz_stawke_cit_testowo(conn)
     return cfg, conn
 
 

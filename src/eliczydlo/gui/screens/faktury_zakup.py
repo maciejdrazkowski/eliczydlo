@@ -984,8 +984,7 @@ class EkranFakturyZakupu(QWidget):
             self,
             "Zaksięgowano",
             f"Zaksięgowano jako kpir_wpis id={wynik.kpir_wpis_id}, koszt {wynik.koszt_pln} zł.\n"
-            f"Import usług w rejestrze VAT {wynik.okres}: {wynik.pola_jpk}, "
-            f"VAT należny i naliczony {wynik.podatek_import_pln} zł.\n{wynik.opis_kosztu}",
+            f"{wynik.opis_vat}\n{wynik.opis_kosztu}",
         )
 
     def _pokaz_wynik_zadekretowania(self, wynik) -> None:

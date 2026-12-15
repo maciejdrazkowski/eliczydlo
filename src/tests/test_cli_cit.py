@@ -23,8 +23,9 @@ from pathlib import Path
 import pytest
 
 from eliczydlo.__main__ import main
+from eliczydlo.core import db
 from eliczydlo.uslugi import inicjacja
-from tests.conftest import NIP_TESTOWY, kontekst_testowy
+from tests.conftest import NIP_TESTOWY, kontekst_testowy, potwierdz_stawke_cit_testowo
 
 _START = date(2027, 1, 1)
 _KONIEC = date(2027, 12, 31)
@@ -75,6 +76,11 @@ def spolka(tmp_path: Path) -> Path:
         "--zaliczki", "miesieczna",
         "--podstawa", "przychód 2026 poniżej limitu — protokół ZW nr 3/2027",
     ]) == 0
+    conn = db.polacz(wynik.sciezka_bazy)
+    try:
+        potwierdz_stawke_cit_testowo(conn, 1)
+    finally:
+        conn.close()
     return plik
 
 
@@ -276,3 +282,31 @@ def test_wplata_zaliczki_cit_przechodzi_poza_bramka_formy_prawnej(
                  "--rodzaj", "zaliczka_cit"]) == 0
     wyjscie = capsys.readouterr().out
     assert "zaliczka CIT (mikrorachunek)" in wyjscie
+
+
+def test_stawka_potwierdz_zapisuje_kurs_i_odpowiedzi_a_pokaz_je_czyta(spolka: Path, capsys, monkeypatch) -> None:
+    """`cit stawka potwierdz` zapisuje kurs NBP z pierwszego dnia roboczego roku i odpowiedzi
+    człowieka; `cit stawka pokaz` wypisuje je z dziennika. Sieci nie ma: kurs podstawiony."""
+    from eliczydlo.kursy import nbp
+
+    monkeypatch.setattr(
+        nbp,
+        "kurs_dnia",
+        lambda waluta, dzien, client=None: nbp.WynikKursu(
+            waluta=waluta,
+            na_dzien=dzien,
+            kurs=nbp.Decimal("4.3000"),
+            tabela="001/A/NBP/2027",
+            data_publikacji=dzien,
+        ),
+    )
+    assert main([
+        "--config", str(spolka), "cit", "stawka", "potwierdz", "--okres", "1",
+        "--wylaczenie-1a", "tak", "--wylaczenie-1c", "nie", "--zyski-kapitalowe", "nie",
+    ]) == 0
+    wyjscie = capsys.readouterr().out
+    assert "Kurs EUR z dnia 2027-01-04: 4,3" in wyjscie
+    assert "wyłączenie z ust. 1a tak" in wyjscie
+
+    assert main(["--config", str(spolka), "cit", "stawka", "pokaz", "--okres", "1"]) == 0
+    assert "wyłączenie z ust. 1a tak" in capsys.readouterr().out

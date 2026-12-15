@@ -43,7 +43,7 @@ from eliczydlo.gui.watek_bazy import WatekBazy
 from eliczydlo.uslugi import kpir as uslugi_kpir
 from eliczydlo.uslugi import rozliczenie as uslugi_rozliczenie
 from eliczydlo.uslugi.rozliczenie import Artefakt, PodsumowanieZamkniecia, StanKroku
-from tests.conftest import NIP_TESTOWY, kontekst_testowy, oznacz_podmiot, zasiej_zbieg_tytulow
+from tests.conftest import NIP_TESTOWY, kontekst_testowy, oznacz_podmiot, zasiej_zbieg_tytulow, potwierdz_stawke_cit_testowo
 
 ROK = 2026
 OKRES = f"{ROK}-08"
@@ -605,6 +605,7 @@ def spolka_gotowa(qtbot, tmp_path, pomost_zadan):
             czestotliwosc_zaliczek="miesieczna",
             podstawa="przychód 2025 poniżej limitu — protokół ZW nr 1/2026",
         )
+        potwierdz_stawke_cit_testowo(conn)
         uslugi_ksiegi.zaksieguj_dekret(
             conn,
             kontekst=kontekst,

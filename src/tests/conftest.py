@@ -618,3 +618,62 @@ if PYSIDE6_DOSTEPNY and os.environ.get("ELICZYDLO_TEST_WATEK") == "zdalny":
     from tests.udawane_lacze_zdalne import utworz_watek_testowy
 
     _przelaczanie_modul.utworz_watek = utworz_watek_testowy  # type: ignore[assignment]
+
+
+def czas_pracy_tak(miesiac: str) -> str:
+    """Odpowiedź „tak” z uzupełnieniem 0,00 za 12 miesięcy przed `miesiac`, w formacie pola usługi
+    (art. 38 ust. 2 pkt 2): wszystkie miesiące wchodzą do średniej."""
+    rok, nr = int(miesiac[:4]), int(miesiac[5:7])
+    wynik = []
+    for wstecz in range(12, 0, -1):
+        rok_m, nr_m = divmod(rok * 12 + nr - 1 - wstecz, 12)
+        wynik.append(f"{rok_m:04d}-{nr_m + 1:02d}:tak:0,00")
+    return ";".join(wynik)
+
+
+def potwierdz_stawke_cit_testowo(
+    conn,
+    okres_id: int | None = None,
+    *,
+    kurs: str = "4.2763",
+    ust_1a: bool = False,
+    ust_1c: bool = False,
+    zyski_kapitalowe: bool = False,
+) -> None:
+    """Potwierdza warunki stawki 9% bez sieci, dla `okres_id` albo dla każdego
+    okresu obrotowego bazy. Atrapa tabeli NBP ogłasza EUR po `kurs` dla każdego
+    dnia, o który pyta program, więc kurs trafia w dzień wskazany przez przepis
+    (pierwszy dzień roboczy roku okresu). Granica „z przyszłości” w NBP jest
+    przesunięta, bo okresy testowe leżą w 2027 r., a zegar CI jest wcześniej."""
+    from unittest import mock
+
+    from eliczydlo.kursy import nbp
+    from eliczydlo.uslugi import cit as uslugi_cit
+
+    def odpowiedz(request: httpx.Request) -> httpx.Response:
+        dzien = request.url.path.rstrip("/").rsplit("/", 1)[-1]
+        tresc = (
+            '[{"table":"A","no":"001/A/NBP/2027","effectiveDate":"%s",'
+            '"rates":[{"currency":"euro","code":"EUR","mid":%s}]}]' % (dzien, kurs)
+        )
+        return httpx.Response(200, text=tresc)
+
+    klient = httpx.Client(transport=httpx.MockTransport(odpowiedz))
+    okresy = (
+        [okres_id]
+        if okres_id is not None
+        else [wiersz[0] for wiersz in conn.execute("SELECT id FROM okres_obrotowy ORDER BY id")]
+    )
+    wiersz_podmiotu = conn.execute("SELECT entity_id FROM podmiot").fetchone()
+    nip = wiersz_podmiotu[0] if wiersz_podmiotu else NIP_TESTOWY
+    with mock.patch.object(nbp, "_dzis", lambda: date.max):
+        for okres in okresy:
+            uslugi_cit.potwierdz_stawke(
+                conn,
+                kontekst=kontekst_testowy("potwierdzenie warunków stawki 9%", nip=nip),
+                okres_id=okres,
+                ust_1a=ust_1a,
+                ust_1c=ust_1c,
+                zyski_kapitalowe=zyski_kapitalowe,
+                client=klient,
+            )

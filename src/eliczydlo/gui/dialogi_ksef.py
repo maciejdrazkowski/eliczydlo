@@ -62,6 +62,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from eliczydlo.bledy import NieprawidloweDaneError
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core.kwoty import formatuj_kwote, formatuj_procent, parsuj_procent
 from eliczydlo.gui.dialogi import OknoPotwierdzenia, PowlokaEkranu
@@ -474,12 +475,16 @@ class ParametryZakupuZagranicznego(TypedDict):
     kraj_dostawcy: str
     nr_vat_dostawcy: str
     data_wystawienia: str
+    data_wykonania: str
     data_zaplaty: str
     waluta: str
     kwota_netto: str
     kwota_vat: str | None
     kurs_nbp: str | None
     tabela_nbp: str | None
+    kurs_vat: str | None
+    tabela_vat: str | None
+    usluga_zwolniona: bool | None
     vat_do_kosztow: bool | None
     opis: str | None
 
@@ -520,6 +525,8 @@ class ZakupZagranicznyDialog(QDialog):
         # (domyślne, produkcyjne) oznacza prawdziwą sieć.
         self._client = client_testowy
         self._id_kurs_nbp = "faktury_zakupu_kurs_nbp"
+        #: Który kurs wraca z pobrania: "pit" (koszt) albo "vat" (dzień obowiązku).
+        self._cel_kursu = "pit"
         #: Powłoka okna — wiązana LENIWIE, przy pierwszym zleceniu
         #: (`dialogi.PowlokaEkranu`); dialog jest modalny, więc jak w
         #: kreatorze bez `na_zmiane_podmiotu`.
@@ -531,7 +538,8 @@ class ZakupZagranicznyDialog(QDialog):
             QLabel(
                 "Import usług: koszt w KPIR w złotych po kursie NBP, a w rejestrze\n"
                 "VAT i JPK_V7M podatek należny i naliczony (23%) po obu stronach.\n"
-                "Data zapłaty musi być równa dacie wystawienia."
+                "Dzień obowiązku to wcześniejsza z dat wykonania i zapłaty: kurs VAT z dnia przed nim,\n"
+                "kurs kosztu PIT z dnia przed wystawieniem."
             )
         )
 
@@ -544,6 +552,7 @@ class ZakupZagranicznyDialog(QDialog):
         self._nr_vat.setPlaceholderText("np. IE1234567T")
         self._data_wystawienia = PoleDatyBezWartosciPoczatkowej()
         self._data_zaplaty = PoleDatyBezWartosciPoczatkowej()
+        self._data_wykonania = PoleDatyBezWartosciPoczatkowej()
         self._waluta = QLineEdit()
         self._waluta.setPlaceholderText("np. EUR, USD, PLN")
         self._netto = QLineEdit()
@@ -554,18 +563,24 @@ class ZakupZagranicznyDialog(QDialog):
         self._kurs.setPlaceholderText("np. 4,3100 (puste dla PLN)")
         self._tabela = QLineEdit()
         self._tabela.setPlaceholderText("np. 123/A/NBP/2026")
+        self._kurs_vat = QLineEdit()
+        self._kurs_vat.setPlaceholderText("np. 4,2000 (puste dla PLN)")
+        self._tabela_vat = QLineEdit()
+        self._tabela_vat.setPlaceholderText("np. 123/A/NBP/2026")
+        self._przycisk_nbp_vat = QPushButton("Pobierz z NBP (VAT)")
+        self._zwolniona = QComboBox()
+        for wartosc, etykieta in _TAK_NIE_BEZ_WYBORU:
+            self._zwolniona.addItem(etykieta, wartosc)
         self._przycisk_nbp = QPushButton("Pobierz z NBP")
         self._przycisk_nbp.setToolTip(
-            "Przepis: kurs średni NBP z ostatniego dnia roboczego przed dniem powstania "
-            "obowiązku podatkowego (art. 31a ust. 1 ustawy o VAT); przy fakturze wystawionej "
-            "przed powstaniem obowiązku — przed dniem jej wystawienia (art. 31a ust. 2). "
-            "Ta wersja bierze datę wystawienia z formularza i przyjmuje zapłatę w dniu "
-            "wystawienia, a usługę wykonaną po zapłacie (art. 19a ust. 8 ustawy o VAT): "
-            "dzień wystawienia jest wtedy dniem obowiązku podatkowego i dniem poniesienia "
-            "kosztu (art. 22 ust. 6b ustawy o PIT; ten sam kurs z art. 11a ust. 2 ustawy "
-            "o PIT). Faktura za usługę wykonaną przed zapłatą wymaga kursu sprzed dnia "
-            "wykonania usługi — tej wersji nie obsługujemy. Podstawia PROPOZYCJĘ do pól "
-            "kursu i tabeli; zapis następuje dopiero po „Dodaj i zaksięguj”."
+            "Kurs kosztu PIT: średni NBP z ostatniego dnia roboczego przed datą wystawienia "
+            "(art. 11a ust. 2 ustawy o PIT). Podstawia PROPOZYCJĘ do pól kursu i tabeli; "
+            "zapis następuje dopiero po „Dodaj i zaksięguj”."
+        )
+        self._przycisk_nbp_vat.setToolTip(
+            "Kurs VAT: średni NBP z ostatniego dnia roboczego przed dniem obowiązku podatkowego "
+            "(art. 31a ust. 1 ustawy o VAT). Dzień obowiązku to wcześniejsza z dat wykonania "
+            "usługi i zapłaty (art. 19a ust. 1 i 8). Podstawia PROPOZYCJĘ do pól kursu VAT i tabeli."
         )
         self._etykieta_nbp = QLabel("")
         self._etykieta_nbp.setWordWrap(True)
@@ -585,14 +600,21 @@ class ZakupZagranicznyDialog(QDialog):
         formularz.addRow("Numer VAT:", self._nr_vat)
         formularz.addRow("Data wystawienia:", self._data_wystawienia)
         formularz.addRow("Data zapłaty:", self._data_zaplaty)
+        formularz.addRow("Data wykonania usługi:", self._data_wykonania)
         formularz.addRow("Waluta:", self._waluta)
         formularz.addRow("Netto:", self._netto)
         formularz.addRow("Polski VAT (opcjonalnie):", self._vat)
         pasek_kurs = QHBoxLayout()
         pasek_kurs.addWidget(self._kurs, 1)
         pasek_kurs.addWidget(self._przycisk_nbp)
-        formularz.addRow("Kurs NBP:", pasek_kurs)
-        formularz.addRow("Tabela NBP:", self._tabela)
+        formularz.addRow("Kurs NBP, koszt PIT:", pasek_kurs)
+        formularz.addRow("Tabela NBP, koszt PIT:", self._tabela)
+        pasek_kurs_vat = QHBoxLayout()
+        pasek_kurs_vat.addWidget(self._kurs_vat, 1)
+        pasek_kurs_vat.addWidget(self._przycisk_nbp_vat)
+        formularz.addRow("Kurs NBP VAT (dzień obowiązku):", pasek_kurs_vat)
+        formularz.addRow("Tabela NBP VAT:", self._tabela_vat)
+        formularz.addRow("Usługa zwolniona u usługodawcy (art. 17 ust. 1k od 1.01.2027):", self._zwolniona)
         formularz.addRow("", self._etykieta_nbp)
         formularz.addRow("Wliczyć obcy VAT do kosztów:", self._vat_do_kosztow)
         formularz.addRow("Kolumna kosztu:", self._kolumna)
@@ -608,7 +630,8 @@ class ZakupZagranicznyDialog(QDialog):
         przyciski.rejected.connect(self.reject)
         uklad.addWidget(przyciski)
 
-        self._przycisk_nbp.clicked.connect(self._pobierz_kurs_nbp)
+        self._przycisk_nbp.clicked.connect(lambda: self._pobierz_kurs_nbp("pit"))
+        self._przycisk_nbp_vat.clicked.connect(lambda: self._pobierz_kurs_nbp("vat"))
         # Odpowiedzi wątku przychodzą ROZGŁOSZENIOWO; własny id + `przyjmij`
         # odsiewają cudze (ten sam wzorzec co kreator faktury).
         self._watek.wynik_gotowy.connect(self._wynik_gotowy)
@@ -622,9 +645,11 @@ class ZakupZagranicznyDialog(QDialog):
         """Argumenty `polecenia.dodaj_zakup_zagraniczny` (poza `cfg`,
         `conn`, `kontekst`). Puste pola opcjonalne to `None`; walidacja
         należy do usługi."""
+        wykonania = self._data_wykonania.wartosc()
         wystawienia = self._data_wystawienia.wartosc()
         zaplaty = self._data_zaplaty.wartosc()
         return {
+            "data_wykonania": wykonania.isoformat() if wykonania else "",
             "numer_faktury": self._numer.text().strip(),
             "nazwa_dostawcy": self._dostawca.text().strip(),
             "kraj_dostawcy": self._kraj.text().strip(),
@@ -636,6 +661,9 @@ class ZakupZagranicznyDialog(QDialog):
             "kwota_vat": self._vat.text().strip() or None,
             "kurs_nbp": self._kurs.text().strip() or None,
             "tabela_nbp": self._tabela.text().strip() or None,
+            "kurs_vat": self._kurs_vat.text().strip() or None,
+            "tabela_vat": self._tabela_vat.text().strip() or None,
+            "usluga_zwolniona": self._zwolniona.currentData(),
             "vat_do_kosztow": self._vat_do_kosztow.currentData(),
             "opis": self._opis.text().strip() or None,
         }
@@ -646,10 +674,27 @@ class ZakupZagranicznyDialog(QDialog):
     def srodek_trwaly(self) -> bool:
         return self._srodek_trwaly.isChecked()
 
-    def _pobierz_kurs_nbp(self) -> None:
+    def _dzien_obowiazku_vat(self) -> date:
+        """Dzień obowiązku podatkowego z formularza. Liczy go usługa
+        (`polecenia.dzien_obowiazku_importu`); okno tylko przekazuje daty."""
+        wykonania = self._data_wykonania.wartosc()
+        wystawienia = self._data_wystawienia.wartosc()
+        zaplaty = self._data_zaplaty.wartosc()
+        if wykonania is None or wystawienia is None or zaplaty is None:
+            raise NieprawidloweDaneError(
+                "Podaj datę wykonania usługi, wystawienia i zapłaty: dzień obowiązku to "
+                "wcześniejsza z dat wykonania i zapłaty (art. 19a ust. 1 i 8 ustawy o VAT), a od niego "
+                "zależy kurs VAT."
+            )
+        return polecenia.dzien_obowiazku_importu(
+            wykonania.isoformat(), wystawienia.isoformat(), zaplaty.isoformat()
+        )
+
+    def _pobierz_kurs_nbp(self, cel: str) -> None:
         """Pobranie kursu WYŁĄCZNIE na kliknięcie (nigdy w tle i nigdy
-        bez pytania o walutę i dzień): bez tych dwóch danych program nie
-        zgaduje, dla czego szukać ostatniego dnia roboczego. Wynik to
+        bez pytania o walutę i dzień): bez tych danych program nie
+        zgaduje, dla czego szukać ostatniego dnia roboczego. `cel` = "pit"
+        (dzień wystawienia) albo "vat" (dzień obowiązku). Wynik to
         podmiana zawartości pól kursu i tabeli — do ksiąg trafia dopiero
         po „Dodaj i zaksięguj”."""
         waluta = self._waluta.text().strip().upper()
@@ -663,16 +708,24 @@ class ZakupZagranicznyDialog(QDialog):
                 "Faktura w PLN nie ma kursu NBP — zostaw pola kursu i tabeli puste."
             )
             return
-        dzien = self._data_wystawienia.wartosc()
-        if dzien is None:
-            self._etykieta_nbp.setText(
-                "Podaj datę wystawienia — kurs szukamy z ostatniego dnia roboczego "
-                "przed tą datą (art. 31a ustawy o VAT; ta wersja przyjmuje obowiązek "
-                "podatkowy w dniu wystawienia, czyli zapłatę przed wykonaniem usługi — "
-                "art. 19a ust. 8)."
-            )
-            return
+        if cel == "vat":
+            try:
+                dzien = self._dzien_obowiazku_vat()
+            except NieprawidloweDaneError as blad:
+                self._etykieta_nbp.setText(str(blad))
+                return
+        else:
+            wystawienia = self._data_wystawienia.wartosc()
+            if wystawienia is None:
+                self._etykieta_nbp.setText(
+                    "Podaj datę wystawienia — kurs szukamy z ostatniego dnia roboczego "
+                    "przed tą datą (art. 11a ust. 2 ustawy o PIT)."
+                )
+                return
+            dzien = wystawienia
+        self._cel_kursu = cel
         self._przycisk_nbp.setEnabled(False)
+        self._przycisk_nbp_vat.setEnabled(False)
         self._etykieta_nbp.setText("Pobieranie z api.nbp.pl…")
         self._kontekst.wyslij(
             self._watek,
@@ -681,7 +734,7 @@ class ZakupZagranicznyDialog(QDialog):
             waluta=waluta,
             na_dzien=dzien,
             client=self._client,
-            opis=f"Pobranie kursu NBP dla {waluta} na dzień {dzien.isoformat()}",
+            opis=f"Pobranie kursu NBP{' VAT' if cel == 'vat' else ''} dla {waluta} na dzień {dzien.isoformat()}",
         )
 
     def _wynik_gotowy(self, id_polecenia: object, wynik: object) -> None:
@@ -691,16 +744,23 @@ class ZakupZagranicznyDialog(QDialog):
         if not self._kontekst.przyjmij(id_polecenia):
             return
         self._przycisk_nbp.setEnabled(True)
+        self._przycisk_nbp_vat.setEnabled(True)
         assert isinstance(wynik, WynikKursu)
         if wynik.blad is None:
             # Podmiana pól to PROPOZYCJA od kliknięcia użytkownika: kurs
             # wchodzi do faktury dopiero z potwierdzonym zapisem dialogu.
-            self._kurs.setText(wynik.kurs_do_wpisania or "")
-            self._tabela.setText(wynik.tabela or "")
+            kurs_pole, tabela_pole = (
+                (self._kurs_vat, self._tabela_vat)
+                if self._cel_kursu == "vat"
+                else (self._kurs, self._tabela)
+            )
+            kurs_pole.setText(wynik.kurs_do_wpisania or "")
+            tabela_pole.setText(wynik.tabela or "")
         self._etykieta_nbp.setText(wynik.komunikat)
 
     def _blad(self, id_polecenia: object, wyjatek: BaseException) -> None:
         self._przycisk_nbp.setEnabled(True)
+        self._przycisk_nbp_vat.setEnabled(True)
         self._etykieta_nbp.setText(
             f"NIE POBRANO kursu: {wyjatek} Nic nie zostało wpisane; spróbuj ponownie "
             "albo wpisz kurs i numer tabeli ręcznie."

@@ -64,7 +64,7 @@ from eliczydlo.ksiegi.dziennik import PozycjaDekretu
 from eliczydlo.uslugi import cit as uslugi_cit
 from eliczydlo.uslugi import inicjacja
 from eliczydlo.uslugi import ksiegi as uslugi_ksiegi
-from tests.conftest import NIP_TESTOWY, kontekst_testowy
+from tests.conftest import NIP_TESTOWY, kontekst_testowy, potwierdz_stawke_cit_testowo
 
 #: Rok 2026, bo `screens.podatki._przelicz_zaliczke` sprawdza
 #: `stawki.czy_dostepne(rok)` PRZED zleceniem polecenia i dla roku bez
@@ -126,6 +126,7 @@ def spolka_z_ksiegami(spolka):
             czestotliwosc_zaliczek="miesieczna",
             podstawa="przychód 2025 poniżej limitu — protokół ZW nr 1/2026",
         )
+        potwierdz_stawke_cit_testowo(conn)
         uslugi_ksiegi.zaksieguj_dekret(
             conn,
             kontekst=kontekst,

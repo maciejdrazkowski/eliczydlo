@@ -204,7 +204,12 @@ python -m eliczydlo jpk v7k --okres 2026-12
     tego miesiąca, deklaracja kwartalna tylko w pliku za ostatni
     miesiąc kwartału (art. 99 ust. 2 ustawy o VAT). Waliduje wobec XSD,
     zapisuje do 20_BIEZACE/{rok}/jpk/JPK_V7K_{okres}.xml; korekta po
-    przyjętym złożeniu idzie do osobnego pliku `_korekta`.
+    przyjętym złożeniu idzie do osobnego pliku `_korekta`. Korekta z
+    nadpłatą (P_53) ponad próg z art. 81 § 2b Ordynacji wymaga
+    `--uzasadnienie TEKST`, który zapisuje się w `uzasadnienie_korekty`;
+    bez niego generator odmawia (kod `podatki.korekta_bez_uzasadnienia`).
+    Nadpłata to kwartalne P_53, a plik za miesiąc 1 lub 2 kwartału jej
+    nie niesie.
 
 python -m eliczydlo jpk wyslij-v7k --okres 2026-12 [--srodowisko test|prod] [--tryb-autoryzacji dane_autoryzujace]
     Wysyła wygenerowany plik JPK_V7K do e-bramki JPK_VAT; środowisko i

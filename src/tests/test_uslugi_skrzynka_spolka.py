@@ -65,7 +65,7 @@ from eliczydlo.uslugi import inicjacja
 from eliczydlo.uslugi import ksiegi as uslugi_ksiegi
 from eliczydlo.uslugi import rozliczenie as uslugi_rozliczenie
 from eliczydlo.uslugi import skrzynka as uslugi_skrzynka
-from tests.conftest import NIP_TESTOWY, NIP_TESTOWY_SPOLKA, kontekst_testowy
+from tests.conftest import NIP_TESTOWY, NIP_TESTOWY_SPOLKA, kontekst_testowy, potwierdz_stawke_cit_testowo
 
 _START = date(2026, 1, 1)
 _KONIEC = date(2026, 12, 31)
@@ -123,6 +123,7 @@ def _ustal_kartoteke(
         czestotliwosc_zaliczek=czestotliwosc,  # type: ignore[arg-type]
         podstawa="przychód roku poprzedniego poniżej limitu — uchwała nr 1",
     )
+    potwierdz_stawke_cit_testowo(podmiot.conn)
 
 
 @pytest.fixture

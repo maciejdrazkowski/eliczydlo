@@ -50,7 +50,7 @@ from eliczydlo.gui.screens.cit import EkranCit
 from eliczydlo.gui.stan_aplikacji import StanAplikacji
 from eliczydlo.gui.watek_bazy import WatekBazy
 from eliczydlo.uslugi import ksiegi as uslugi_ksiegi
-from tests.conftest import kontekst_testowy
+from tests.conftest import kontekst_testowy, potwierdz_stawke_cit_testowo
 
 
 # --- reguła architektury, zmierzona lokalnie na tym jednym pliku -------
@@ -107,6 +107,8 @@ def _otworz_okres(sciezka_bazy: Path, nip: str) -> None:
             data_do=date(2027, 12, 31),
         )
         osoba.ustal(conn, nazwa="Anna Testowa", od=date(2027, 1, 1))
+        # Zestawienie roczne i zaliczka odmawiają bez potwierdzenia warunków stawki 9%.
+        potwierdz_stawke_cit_testowo(conn)
     finally:
         conn.close()
 
@@ -625,3 +627,58 @@ def test_odmowa_nkupu_na_ekranie_nie_zostawia_wiersza(
         assert conn.execute("SELECT COUNT(*) FROM nkup_dra").fetchone()[0] == 0
     finally:
         conn.close()
+
+
+def test_warunki_stawki_wysylaja_adapter_z_trzema_odpowiedziami(
+    qtbot, dwa_podmioty_jdg_i_spolka, pomost_zadan, monkeypatch
+):
+    """Przycisk „Potwierdź warunki” nie działa, dopóki którekolwiek z trzech pytań nie ma
+    odpowiedzi. Po wyborze woła nazwany adapter `polecenia.potwierdz_stawke_cit` (ten sam
+    co CLI i strona) z trzema odpowiedziami i pokazuje zapisane potwierdzenie."""
+    dwa = dwa_podmioty_jdg_i_spolka
+    _otworz_okres(dwa.spolka.sciezka_bazy, dwa.spolka.entity_id)
+    okno, watek = _okno(qtbot, pomost_zadan, dwa.spolka)
+    wywolania: list[dict[str, object]] = []
+
+    def adapter(cfg, conn, *, kontekst, okres_id, ust_1a, ust_1c, zyski_kapitalowe, client=None):
+        wywolania.append(
+            {"okres_id": okres_id, "ust_1a": ust_1a, "ust_1c": ust_1c, "zyski_kapitalowe": zyski_kapitalowe}
+        )
+        return polecenia.DanePotwierdzeniaStawkiCit(
+            ust_1a=ust_1a,
+            ust_1c=ust_1c,
+            zyski_kapitalowe=zyski_kapitalowe,
+            dzien_kursu="2027-01-04",
+            kurs="4,2763",
+            tabela="001/A/NBP/2027",
+            data_publikacji="2027-01-04",
+        )
+
+    monkeypatch.setattr(polecenia, "potwierdz_stawke_cit", adapter)
+    try:
+        ekran = okno._ekran_cit
+        with pomost_zadan.czekaj_na(qtbot, cit_modul._POL_OKRESY, timeout=10000):
+            ekran.odswiez_okresy()
+        ekran._lista_okresow.setCurrentIndex(1)  # jedyny okres: pozycja 0 to „nie wybrano”
+        okres_id = ekran._wybrany_okres_id()
+        assert okres_id is not None
+        assert not ekran._przycisk_stawka.isEnabled()
+
+        ekran._wybory_stawki["ust_1a"].setCurrentIndex(1)  # nie
+        ekran._wybory_stawki["ust_1c"].setCurrentIndex(2)  # tak
+        assert not ekran._przycisk_stawka.isEnabled(), "brak odpowiedzi na zyski: przycisk zamknięty"
+        ekran._wybory_stawki["zyski_kapitalowe"].setCurrentIndex(1)  # nie
+        assert ekran._przycisk_stawka.isEnabled()
+
+        ekran._przycisk_stawka.click()
+        qtbot.waitUntil(lambda: "Potwierdzone" in ekran._etykieta_stawka.text(), timeout=10000)
+        assert wywolania[-1] == {
+            "okres_id": okres_id,
+            "ust_1a": False,
+            "ust_1c": True,
+            "zyski_kapitalowe": False,
+        }
+        assert "Kurs EUR z dnia 2027-01-04: 4,2763" in ekran._etykieta_stawka.text()
+    finally:
+        watek.zatrzymaj()
+        watek.wait()

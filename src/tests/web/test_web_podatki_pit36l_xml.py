@@ -8,15 +8,19 @@ plik. Odmowa domeny to 409 z jednym zdaniem, bez danych osobowych podatnika.
 
 from __future__ import annotations
 
+import dataclasses
 import hashlib
 import json
 import re
+from decimal import Decimal
 from pathlib import Path
 
 import pytest
 
 from eliczydlo.bledy import PodatkiError
 from eliczydlo.klienci import polecenia
+from eliczydlo.podatki import pit36l_roczny
+from eliczydlo.zlozenia import model as zlozenia_model
 from eliczydlo.web.podsumowania_zadan import NIE_JEST_ZLOZENIEM
 from tests.conftest import zasiej_zbieg_tytulow
 from tests.web.mapa_pokrycia import pokrywa_mutacje
@@ -342,3 +346,81 @@ def test_odmowy_400_wysylki_to_fragment_z_powodem_nie_surowy_json(klient, csrf_s
 
     assert odp.status_code == 400
     assert "Zły skrót SHA-256" in tekst_strony(odp) and not odp.text.lstrip().startswith("{")
+
+
+def _zloz_pit36l_2026(baza_ksiegowa) -> None:
+    """Złożenie PIT-36L za 2026 w dzienniku: bez niego korekta nie ma czego korygować."""
+    zlozenia_model.zapisz(
+        baza_ksiegowa,
+        kanal="inny",
+        rodzaj="PIT-36L",
+        zlozono="2027-04-20",
+        status="przyjete",
+        zrodlo="recznie",
+        okres="2026",
+    )
+
+
+def test_korekta_bez_zlozenia_odmawia_bez_pliku(klient, csrf_sesji, ustawienia, podmiot_web, baza_ksiegowa):
+    zasiej_przychod(ustawienia.cfg, baza_ksiegowa, rok_kompletny=True)
+
+    odp = _post(klient, csrf_sesji, "/podatki/pit36l-xml", rok="2026", korekta="1")
+
+    assert odp.status_code == 409
+    assert "złożonego zeznania" in tekst_strony(odp)
+    assert not (ustawienia.cfg.sciezka("biezace") / "2026" / "deklaracje" / "2026-pit36l_korekta.xml").exists()
+
+
+def test_korekta_ze_zlozeniem_pisze_plik_obok_zlozonego_i_pobiera_ten_sam(
+    klient, csrf_sesji, ustawienia, podmiot_web, baza_ksiegowa
+):
+    zasiej_przychod(ustawienia.cfg, baza_ksiegowa, rok_kompletny=True)
+    _zloz_pit36l_2026(baza_ksiegowa)
+    katalog = ustawienia.cfg.sciezka("biezace") / "2026" / "deklaracje"
+
+    odp = _post(
+        klient, csrf_sesji, "/podatki/pit36l-xml", rok="2026", korekta="1", uzasadnienie=" Pomyłka w poz. 47 "
+    )
+
+    assert odp.status_code == 200, odp.text
+    plik = katalog / "2026-pit36l_korekta.xml"
+    assert plik.exists() and not (katalog / "2026-pit36l.xml").exists()
+    assert "Cel złożenia: 2" in odp.text
+    # Ukryte pola pobrania niosą ten sam cel i tekst, więc „Pobierz” oddaje ten sam plik.
+    assert 'name="korekta" value="1"' in odp.text
+    assert 'name="uzasadnienie" value="Pomyłka w poz. 47"' in odp.text
+    sha = hashlib.sha256(plik.read_bytes()).hexdigest()
+    pobranie = _post(
+        klient,
+        csrf_sesji,
+        "/podatki/pit36l-xml/pobierz",
+        rok="2026",
+        sha256=sha,
+        korekta="1",
+        uzasadnienie="Pomyłka w poz. 47",
+    )
+    assert pobranie.status_code == 200
+    assert "2026-pit36l_korekta.xml" in pobranie.headers["content-disposition"]
+
+
+def test_korekta_nadplata_powyzej_progu_bez_uzasadnienia_odmawia(
+    klient, csrf_sesji, ustawienia, podmiot_web, baza_ksiegowa, monkeypatch
+):
+    zasiej_przychod(ustawienia.cfg, baza_ksiegowa, rok_kompletny=True)
+    _zloz_pit36l_2026(baza_ksiegowa)
+    prawdziwe = pit36l_roczny.wylicz
+    monkeypatch.setattr(
+        pit36l_roczny,
+        "wylicz",
+        lambda c, rok: dataclasses.replace(prawdziwe(c, rok), kwota_do_doplaty=Decimal("-10000.01")),
+    )
+
+    odp = _post(klient, csrf_sesji, "/podatki/pit36l-xml", rok="2026", korekta="1")
+
+    assert odp.status_code == 409
+    assert "art. 81 § 2b" in tekst_strony(odp)
+    assert not (ustawienia.cfg.sciezka("biezace") / "2026" / "deklaracje" / "2026-pit36l_korekta.xml").exists()
+
+
+def test_znacznik_korekty_spoza_formularza_jest_odrzucony(klient, csrf_sesji, ustawienia, podmiot_web, baza_ksiegowa):
+    assert _post(klient, csrf_sesji, "/podatki/pit36l-xml", rok="2026", korekta="2").status_code == 400
