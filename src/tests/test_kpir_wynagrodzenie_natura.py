@@ -9,7 +9,7 @@ kolumnach 4 826,00 = 385 265,01 zł. Przychód (kol. 11) 455 600,75 zł minus to
 from __future__ import annotations
 
 import sqlite3
-from datetime import date, datetime
+from datetime import date, datetime, timezone
 from decimal import Decimal
 from pathlib import Path
 
@@ -22,7 +22,7 @@ from eliczydlo.core import db
 from eliczydlo.jpk import pkpir
 from eliczydlo.kpir import model as kpir_model
 from eliczydlo.kpir import zamkniecie, zamkniecie_roku
-from tests.conftest import oznacz_podmiot
+from tests.conftest import oznacz_podmiot, zasiej_zbieg_tytulow
 from tests.test_jpk_pkpir import _zapisz_config_pkpir
 from tests.test_jpk_v7m import _KOD_URZEDU_TESTOWY
 
@@ -63,13 +63,14 @@ def _rok_jak_w_objasnieniu_24(conn: sqlite3.Connection) -> int:
     kpir_model.zapisz_remanent_poczatkowy(
         conn, rok=_ROK, data_spisu=date(2026, 1, 1), wartosc=Decimal("58678.28")
     )
-    _dodaj_wpis(conn, 1, kol9_wartosc_sprzedanych_towarow="455600.75", kol11_razem_przychod="455600.75")
-    _dodaj_wpis(conn, 2, kol12_zakup_towarow="289288.56")
-    _dodaj_wpis(conn, 3, kol13_koszty_uboczne_zakupu="10320.40")
+    # Lp 1 zajmuje remanent początkowy zapisany wyżej.
+    _dodaj_wpis(conn, 2, kol9_wartosc_sprzedanych_towarow="455600.75", kol11_razem_przychod="455600.75")
+    _dodaj_wpis(conn, 3, kol12_zakup_towarow="289288.56")
+    _dodaj_wpis(conn, 4, kol13_koszty_uboczne_zakupu="10320.40")
     wynagrodzenie = _dodaj_wpis(
-        conn, 4, kol14_wynagrodzenia="4826.00", kol16_razem_wydatki="4826.00"
+        conn, 5, kol14_wynagrodzenia="4826.00", kol16_razem_wydatki="4826.00"
     )
-    _dodaj_wpis(conn, 5, kol15_pozostale_wydatki="73502.09", kol16_razem_wydatki="73502.09")
+    _dodaj_wpis(conn, 6, kol15_pozostale_wydatki="73502.09", kol16_razem_wydatki="73502.09")
     return wynagrodzenie
 
 
@@ -83,6 +84,15 @@ def _zamknij_rok(conn: sqlite3.Connection) -> None:
     zamkniecie_roku.zapisz_remanent_koncowy(
         conn, rok=_ROK, data_spisu=date(2026, 12, 31), wartosc=Decimal("46524.32")
     )
+
+
+@pytest.fixture
+def conn(tmp_path: Path):
+    polaczenie = db.polacz(tmp_path / "test.db")
+    db.migruj(polaczenie)
+    zasiej_zbieg_tytulow(polaczenie)
+    yield polaczenie
+    polaczenie.close()
 
 
 @pytest.fixture
@@ -102,7 +112,7 @@ def test_p3_i_dochod_jak_w_objasnieniu_24(conn: sqlite3.Connection, cfg):
     assert dane.dochod == Decimal("70335.74")
     xml = pkpir.buduj_xml(
         dane,
-        data_wytworzenia=datetime(2027, 4, 20, 8, 0, 0),
+        data_wytworzenia=datetime(2027, 4, 20, 8, 0, 0, tzinfo=timezone.utc),
         
         nip="1122003017",
         imie="Jan",

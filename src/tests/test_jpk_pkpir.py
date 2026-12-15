@@ -24,7 +24,7 @@ from __future__ import annotations
 
 import re
 import sqlite3
-from datetime import date, datetime
+from datetime import date, datetime, timezone
 from decimal import Decimal
 from pathlib import Path
 
@@ -42,7 +42,7 @@ from tests.test_jpk_v7m import _KOD_URZEDU_TESTOWY
 
 _XSD_SCIEZKA = REPO_ROOT / "src" / "eliczydlo" / "core" / "schematy_xsd" / "JPK_PKPiR(3).xsd"
 _GOLDEN = REPO_ROOT / "src" / "tests" / "golden" / "JPK_PKPiR_2026_syntetyczny.xml"
-_ZNACZNIK = datetime(2027, 4, 20, 8, 0, 0)
+_ZNACZNIK = datetime(2027, 4, 20, 8, 0, 0, tzinfo=timezone.utc)
 
 _ADRES_FIRMY_TESTOWY = "ul. Warsztatowa 8/12, 03-450 Warszawa"
 _ADRES_DOSTAWCY = "ul. Przemysłowa 14, 05-500 Piaseczno"
