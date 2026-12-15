@@ -1573,6 +1573,8 @@ _KLUCZE_WSPOLNE = frozenset(
     {
         rejestr_regul.LIMIT_ZWOLNIENIA_VAT_ART113,
         rejestr_regul.ODSETEKI_HANDLOWE_STOPA,
+        rejestr_regul.ODSETKI_ZA_ZWLOKE_STAWKA,
+        rejestr_regul.OPLATA_ZA_POLECENIE,
         rejestr_regul.SWIADCZENIE_RODZICIELSKIE_MIESIECZNE,
     }
 )

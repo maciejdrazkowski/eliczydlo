@@ -97,10 +97,12 @@ def test_zaliczka_po_stracie_w_lutym_spada_do_podatku_narastajaco(tmp_path, conn
     ] == [("2027-01", date(2027, 2, 22), Decimal("1900"))]
 
     po_terminie_lutowym = uslugi_zaleglosci.zaleglosci(cfg, conn, dzisiaj=date(2027, 3, 23))
+    # Okres i termin pozycji to pierwszy miesiąc z przekroczonym progiem (styczeń),
+    # kwota to podatek narastająco z ostatniego miesiąca z minionym terminem (luty).
     assert [
         (p.okres, p.termin, p.brakuje, p.dni_po_terminie)
         for p in _zaliczki(po_terminie_lutowym)
-    ] == [("2027-02", date(2027, 3, 22), Decimal("1520"), 1)]
+    ] == [("2027-01", date(2027, 2, 22), Decimal("1520"), 29)]
 
 
 def test_zaliczka_ponizej_progu_w_ostatnim_terminie_nie_jest_zaleglosc(tmp_path, conn):

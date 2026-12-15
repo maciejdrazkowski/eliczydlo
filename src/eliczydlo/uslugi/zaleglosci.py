@@ -45,11 +45,12 @@ włącznie: brak obowiązku. Powyżej wpłacie podlegała CAŁA różnica, nie
 nadwyżka ponad próg. Wpłata po terminie nie cofa obowiązku, tylko zmniejsza
 zaległość: niewpłacone za m = podatek narastająco do m minus wszystkie wpłaty
 za okresy do m z datą do dziś.
-Na rok przypada JEDNA pozycja, z ostatniego miesiąca, którego termin już
-minął. Jego podatek narastająco zawiera wcześniejsze miesiące, więc sumowanie
-miesięcy liczyłoby dług dwa razy, a miesiąc ze stratą obniża podatek
-narastająco i zaległość razem z nim. Okres pozycji to ten miesiąc, a termin
-pozycji to jego termin, od którego liczą się odsetki.
+Na rok przypada JEDNA pozycja. Jej kwota to niewpłacony podatek narastająco z
+OSTATNIEGO miesiąca, którego termin już minął (sumowanie miesięcy liczyłoby dług dwa
+razy, a miesiąc ze stratą obniża podatek narastająco razem z zaległością).
+Pozycja istnieje, gdy OSTATNI miesiąc przekracza próg. Jej okres i termin to
+pierwszy miesiąc roku, w którym próg przekroczono: stabilny identyfikator w
+Skrzynce, a od tego terminu liczą się odsetki.
 Zaliczka za okres w roku późniejszym niż rok rozpoczęcia działalności
 liczy się jak w pierwszym roku: `dane_zaliczki` przycina start do
 stycznia roku okresu (art. 44 ust. 3f ustawy o PIT), więc narastająco
@@ -150,9 +151,11 @@ class Zaleglosc:
     #: programem.
     naprawa: str
     #: Odsetki za zwłokę od `brakuje` do dnia obliczenia. `None`, gdy pozycja nie
-    #: ma kwoty, albo gdy stawka lub próg nie są znane (wtedy okres jest w
-    #: `nie_sprawdzono`).
+    #: ma kwoty, albo gdy nie da się ich policzyć (wtedy `odsetki_odmowa`).
     odsetki: Decimal | None = None
+    #: Powód odmowy odsetek (brak stawki albo progu), `None`, gdy odsetek nie ma
+    #: do czego liczyć. Zaległość zostaje: brakuje jest tylko odsetek.
+    odsetki_odmowa: str | None = None
 
 
 @dataclass(frozen=True)
@@ -300,6 +303,22 @@ def _naprawa_wplaty(rodzaj: str, okres: str) -> str:
     )
 
 
+def _suma_stawek_za_dni(termin: date, dzisiaj: date) -> Decimal:
+    """Suma stawek za każdy dzień od dnia po `termin` do `dzisiaj` włącznie.
+
+    Stawka jest stała w oknie reguły, więc sumuje się okna, nie dni: rejestr czyta się
+    kilka razy na pozycję, a nie raz na dzień. Dzień bez reguły to odmowa z
+    `obowiazujaca` (brak okna w rejestrze), nie zero."""
+    suma = Decimal("0")
+    dzien = termin + timedelta(days=1)
+    while dzien <= dzisiaj:
+        regula = rejestr_regul.obowiazujaca(rejestr_regul.ODSETKI_ZA_ZWLOKE_STAWKA, dzien)
+        koniec = dzisiaj if regula.obowiazuje_do is None else min(regula.obowiazuje_do, dzisiaj)
+        suma += regula.wartosc * ((koniec - dzien).days + 1)
+        dzien = koniec + timedelta(days=1)
+    return suma
+
+
 def _odsetki(zaleglosc: Zaleglosc, dzisiaj: date) -> Decimal:
     """Odsetki za zwłokę od niewpłaconej kwoty do `dzisiaj`.
 
@@ -313,16 +332,7 @@ def _odsetki(zaleglosc: Zaleglosc, dzisiaj: date) -> Decimal:
     """
     if zaleglosc.brakuje is None or zaleglosc.brakuje <= 0:
         return Decimal("0")
-    dni = (dzisiaj - zaleglosc.termin).days
-    suma_stawek = sum(
-        (
-            rejestr_regul.wartosc(
-                rejestr_regul.ODSETKI_ZA_ZWLOKE_STAWKA, zaleglosc.termin + timedelta(days=i)
-            )
-            for i in range(1, dni + 1)
-        ),
-        Decimal("0"),
-    )
+    suma_stawek = _suma_stawek_za_dni(zaleglosc.termin, dzisiaj)
     odsetki = (zaleglosc.brakuje * suma_stawek / Decimal(365)).quantize(
         Decimal("1"), rounding=ROUND_HALF_UP
     )
@@ -333,25 +343,22 @@ def _odsetki(zaleglosc: Zaleglosc, dzisiaj: date) -> Decimal:
     return Decimal("0") if odsetki <= prog else odsetki
 
 
-def _z_odsetkami(
-    zaleglosc: Zaleglosc, dzisiaj: date, nie_sprawdzono: list[Nieustalone]
-) -> Zaleglosc:
+def _z_odsetkami(zaleglosc: Zaleglosc, dzisiaj: date) -> Zaleglosc:
     """Dopisuje odsetki do pozycji. Brak stawki albo progu nie zeruje kwoty
-    zaległości: pozycja zostaje, a odsetki idą do `nie_sprawdzono` z powódem."""
+    zaległości i nie wstawia pozycji do `nie_sprawdzono`: zaległość istnieje, brakuje
+    tylko odsetek, więc odmowa idzie w zdaniu i w `odsetki_odmowa`."""
     if zaleglosc.brakuje is None:
         return zaleglosc
     try:
         odsetki = _odsetki(zaleglosc, dzisiaj)
     except PodatkiError as blad:
-        nie_sprawdzono.append(
-            Nieustalone(
-                zaleglosc.okres,
-                f"odsetki: {zaleglosc.obowiazek}",
-                f"odsetki za zwłokę od {zaleglosc.obowiazek} za {zaleglosc.okres}: "
-                f"{nazwa_bledu(blad)}: {blad}",
-            )
+        return replace(
+            zaleglosc,
+            odsetki_odmowa=f"{nazwa_bledu(blad)}: {blad}",
+            zdanie=(
+                f"{zaleglosc.zdanie} Odsetek za zwłokę program nie liczy: {blad}"
+            ),
         )
-        return zaleglosc
     if odsetki == 0:
         return replace(zaleglosc, odsetki=odsetki)
     return replace(
@@ -377,10 +384,13 @@ def zaleglosci(
     wczoraj = dzisiaj - timedelta(days=1)
     pozycje: list[Zaleglosc] = []
     nie_sprawdzono: list[Nieustalone] = []
-    # Zaliczka PIT: rok -> stan na ostatni miesiąc z minionym terminem (okres,
-    # termin, czy próg art. 44 ust. 15 przekroczony, niewpłacona kwota); None,
-    # gdy tego miesiąca nie da się policzyć. Opis w docstringu modułu.
-    dlugi_zaliczki: dict[int, tuple[str, terminarz_model.Termin, bool, Decimal] | None] = {}
+    # Zaliczka PIT: rok -> (okres i termin pierwszego miesiąca z przekroczonym progiem,
+    # czy próg przekroczony w ostatnim miesiącu z minionym terminem, niewpłacona kwota
+    # na dzień z tego miesiąca); None, gdy jakiś miesiąc roku nie da się policzyć.
+    # Opis w docstringu modułu.
+    dlugi_zaliczki: dict[
+        int, tuple[str | None, terminarz_model.Termin | None, bool, Decimal] | None
+    ] = {}
     # Lata bez modułu stawek: powód jest jeden na rok, więc raz, nie co miesiąc.
     lata_bez_stawek: set[int] = set()
 
@@ -462,20 +472,21 @@ def zaleglosci(
                 conn, okres, termin_zaliczki.data
             )
             niewplacone = podatek_narastajaco - _wplacono_zaliczek_do_dnia(conn, okres, dzisiaj)
-            # Kolejny miesiąc z minionym terminem zastępuje poprzedni: jego podatek
-            # narastająco już zawiera wcześniejsze miesiące.
-            dlugi_zaliczki[rok] = (
-                okres,
-                termin_zaliczki,
-                nalezne_w_terminie > _PROG_ZALICZKI_PIT,
-                niewplacone,
-            )
+            przekroczono = nalezne_w_terminie > _PROG_ZALICZKI_PIT
+            poprzedni = dlugi_zaliczki.get(rok)
+            okres_start = poprzedni[0] if poprzedni else None
+            termin_start = poprzedni[1] if poprzedni else None
+            if okres_start is None and przekroczono:
+                okres_start, termin_start = okres, termin_zaliczki
+            # Kwota z ostatniego miesiąca: jego podatek narastająco już zawiera
+            # wcześniejsze miesiące, więc kolejne miesiące zastępują kwotę, a nie dodają się.
+            dlugi_zaliczki[rok] = (okres_start, termin_start, przekroczono, niewplacone)
 
         for stan in dlugi_zaliczki.values():
             if stan is None:
                 continue
             okres, termin, przekroczono_prog, niewplacone = stan
-            if not przekroczono_prog or niewplacone <= 0:
+            if okres is None or termin is None or not przekroczono_prog or niewplacone <= 0:
                 continue
             obowiazek = _nazwa_zaliczki(conn, okres, start)
             pozycja = _pozycja(
@@ -754,7 +765,7 @@ def zaleglosci(
                 )
             )
 
-    pozycje = [_z_odsetkami(z, dzisiaj, nie_sprawdzono) for z in pozycje]
+    pozycje = [_z_odsetkami(z, dzisiaj) for z in pozycje]
     pozycje.sort(key=lambda z: (z.termin, z.obowiazek, z.okres))
     return Zaleglosci(
         na_dzien=dzisiaj, pozycje=tuple(pozycje), nie_sprawdzono=tuple(nie_sprawdzono)

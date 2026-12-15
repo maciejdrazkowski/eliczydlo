@@ -6,6 +6,9 @@ MF (M.P. 2026 poz. 269, pkt 1). Podatki: odsetek nie nalicza się, gdy nie
 przekraczają trzykrotności opłaty za polecenie 2,90 zł, czyli 8,70 zł (art. 54 § 1 pkt 5
 OP). Składki: próg 1% minimalnego wynagrodzenia (art. 23 ust. 1a ustawy o SUS);
 w 2027 r. to 49,50 zł.
+
+Brak stawki albo progu to odmowa w `odsetki_odmowa` przy pozycji. Zaległość
+zostaje, a `nie_sprawdzono` jest tylko dla tego, czego nie wiadomo, czy istnieje.
 """
 
 from __future__ import annotations
@@ -60,26 +63,24 @@ def _zaleglosc(obowiazek: str, brakuje: str | None, termin: date) -> Zaleglosc:
     )
 
 
-def _odsetki(zaleglosc: Zaleglosc, dzisiaj: date) -> tuple[Zaleglosc, list[uslugi_zaleglosci.Nieustalone]]:
-    nie_sprawdzono: list[uslugi_zaleglosci.Nieustalone] = []
-    wynik = uslugi_zaleglosci._z_odsetkami(zaleglosc, dzisiaj, nie_sprawdzono)
-    return wynik, nie_sprawdzono
+def _odsetki(zaleglosc: Zaleglosc, dzisiaj: date) -> Zaleglosc:
+    return uslugi_zaleglosci._z_odsetkami(zaleglosc, dzisiaj)
 
 
 def test_podatek_10000_zl_przez_31_dni_daje_89_zl():
     # 10 000 × 10,50 % × 31 / 365 = 89,18 zł, po zaokrągleniu 89 zł (art. 63 § 1).
     termin = date(2026, 11, 20)
-    wynik, nie = _odsetki(_zaleglosc("Zaliczka PIT-36L", "10000", termin), date(2026, 12, 21))
+    wynik = _odsetki(_zaleglosc("Zaliczka PIT-36L", "10000", termin), date(2026, 12, 21))
 
     assert wynik.odsetki == Decimal("89")
+    assert wynik.odsetki_odmowa is None
     assert wynik.zdanie.endswith("Odsetki za zwłokę do 21.12.2026: 89,00 zł.")
-    assert nie == []
 
 
 def test_odsetki_ponizej_progu_trzykrotnosci_oplaty_sa_zero():
     # 1000 × 10,50 % × 7 / 365 = 2,01 zł, poniżej 3 × 2,90 = 8,70 zł (art. 54 § 1 pkt 5).
     termin = date(2026, 11, 20)
-    wynik, _ = _odsetki(_zaleglosc("VAT", "1000", termin), date(2026, 11, 27))
+    wynik = _odsetki(_zaleglosc("VAT", "1000", termin), date(2026, 11, 27))
 
     assert wynik.odsetki == Decimal("0")
     assert wynik.zdanie == "Zaległość."
@@ -88,17 +89,17 @@ def test_odsetki_ponizej_progu_trzykrotnosci_oplaty_sa_zero():
 def test_odsetki_9_zl_przekraczaja_prog_8_70_zl():
     # 3000 × 10,50 % × 10 / 365 = 8,63 zł, po zaokrągleniu 9 zł > 8,70 zł: naliczone.
     termin = date(2026, 11, 20)
-    wynik, _ = _odsetki(_zaleglosc("VAT", "3000", termin), date(2026, 11, 30))
+    wynik = _odsetki(_zaleglosc("VAT", "3000", termin), date(2026, 11, 30))
 
     assert wynik.odsetki == Decimal("9")
 
 
-def test_brak_kwoty_nie_ma_odsetek():
+def test_brak_kwoty_nie_ma_odsetek_ani_odmowy():
     termin = date(2026, 11, 20)
-    wynik, nie = _odsetki(_zaleglosc("JPK_V7M", None, termin), date(2026, 12, 20))
+    wynik = _odsetki(_zaleglosc("JPK_V7M", None, termin), date(2026, 12, 20))
 
     assert wynik.odsetki is None
-    assert nie == []
+    assert wynik.odsetki_odmowa is None
 
 
 @pytest.mark.parametrize(
@@ -111,9 +112,7 @@ def test_skladka_zus_prog_49_50_zl_w_2027(monkeypatch, kwota: str, oczekiwane: s
     # przekracza progu), 472 zł → 49,56 zł → 50 zł (przekracza).
     monkeypatch.setattr(rejestr_regul, "REGULY", rejestr_regul.REGULY + (ZUS_2027,))
     termin = date(2026, 12, 31)
-    wynik, _ = _odsetki(
-        _zaleglosc("ZUS DRA", kwota, termin), date(2027, 12, 31)
-    )
+    wynik = _odsetki(_zaleglosc("ZUS DRA", kwota, termin), date(2027, 12, 31))
 
     assert wynik.odsetki == Decimal(oczekiwane)
 
@@ -122,31 +121,30 @@ def test_skladka_1000_zl_10_dni_w_2027_bez_odsetek(monkeypatch):
     # 1000 × 10,50 % × 10 / 365 = 2,88 zł, poniżej 49,50 zł.
     monkeypatch.setattr(rejestr_regul, "REGULY", rejestr_regul.REGULY + (ZUS_2027,))
     termin = date(2027, 1, 20)
-    wynik, _ = _odsetki(_zaleglosc("Składka zdrowotna", "1000", termin), date(2027, 1, 30))
+    wynik = _odsetki(_zaleglosc("Składka zdrowotna", "1000", termin), date(2027, 1, 30))
 
     assert wynik.odsetki == Decimal("0")
 
 
 def test_brak_stawki_na_dzien_to_odmowa_a_nie_zero():
-    # Stawka 2027 nie jest w rejestrze: odsetki nie mogą być zerem ani stawką z 2026.
+    # Stawka 2027 nie jest w rejestrze: pierwszy dzień bez stawki to 23.02.2027.
     termin = date(2027, 2, 22)
-    wynik, nie = _odsetki(_zaleglosc("Zaliczka PIT-36L", "1520", termin), date(2027, 3, 23))
+    wynik = _odsetki(_zaleglosc("Zaliczka PIT-36L", "1520", termin), date(2027, 3, 23))
 
     assert wynik.odsetki is None
-    assert wynik.zdanie == "Zaległość."
-    assert len(nie) == 1
-    assert nie[0].obowiazek == "odsetki: Zaliczka PIT-36L"
-    assert "odsetki_za_zwloke_stawka" in nie[0].powod
-    assert "2027-02-23" in nie[0].powod
+    assert wynik.brakuje == Decimal("1520")
+    assert "odsetki_za_zwloke_stawka" in wynik.odsetki_odmowa
+    assert "2027-02-23" in wynik.odsetki_odmowa
+    assert "Odsetek za zwłokę program nie liczy" in wynik.zdanie
 
 
 def test_stawka_przed_obwieszczeniem_z_2026_to_odmowa():
     # Obwieszczenie ogłoszono 10.03.2026; wcześniejszej stawki program nie zna.
     termin = date(2026, 2, 20)
-    wynik, nie = _odsetki(_zaleglosc("VAT", "500", termin), date(2026, 3, 20))
+    wynik = _odsetki(_zaleglosc("VAT", "500", termin), date(2026, 3, 20))
 
     assert wynik.odsetki is None
-    assert "2026-02-21" in nie[0].powod
+    assert "2026-02-21" in wynik.odsetki_odmowa
 
 
 def test_brak_oplaty_za_polecenie_to_odmowa(monkeypatch):
@@ -155,11 +153,10 @@ def test_brak_oplaty_za_polecenie_to_odmowa(monkeypatch):
     )
     monkeypatch.setattr(rejestr_regul, "REGULY", bez_oplaty)
     termin = date(2026, 11, 20)
-    wynik, nie = _odsetki(_zaleglosc("VAT", "10000", termin), date(2026, 12, 21))
+    wynik = _odsetki(_zaleglosc("VAT", "10000", termin), date(2026, 12, 21))
 
     assert wynik.odsetki is None
-    assert len(nie) == 1
-    assert rejestr_regul.OPLATA_ZA_POLECENIE in nie[0].powod
+    assert rejestr_regul.OPLATA_ZA_POLECENIE in wynik.odsetki_odmowa
 
 
 def _zaliczka_liniowca(conn: sqlite3.Connection, rok: int, przychod_stycznia: str) -> None:
@@ -191,52 +188,51 @@ def _zaliczka_liniowca(conn: sqlite3.Connection, rok: int, przychod_stycznia: st
     )
 
 
-def test_zaliczka_w_zaleglosciach_dostaje_odsetki_z_terminu_ostatniego_miesiaca(tmp_path, conn):
-    # Dochód stycznia 50 000 zł: podatek 19 % = 9 500 zł. Marzec, termin 20.04.2026
-    # (poniedziałek), dziś 30.04.2026: 10 dni. 9 500 × 10,50 % × 10 / 365 = 27,31 zł → 27 zł.
-    _zaliczka_liniowca(conn, 2026, "50000")
-    cfg = Konfiguracja(
+def _cfg(tmp_path, rok: int) -> Konfiguracja:
+    return Konfiguracja(
         katalog_glowny=tmp_path,
         dane_surowe={
             "baza": {"migracja_przy_starcie": True},
             "harmonogram": {"system": "schtasks"},
             "firma": {"nazwa": "Testowa Firma", "nip": NIP, "forma_prawna": "jdg"},
-            "dzialalnosc": {"data_rozpoczecia": date(2026, 1, 1)},
+            "dzialalnosc": {"data_rozpoczecia": date(rok, 1, 1)},
             "sciezki": {"eksport": "eksport", "biezace": "biezace"},
             "jpk": {},
         },
     )
 
-    wynik = uslugi_zaleglosci.zaleglosci(cfg, conn, dzisiaj=date(2026, 4, 30))
+
+def test_zaliczka_w_zaleglosciach_ma_okres_pierwszego_miesiaca_i_odmowe_przed_stawka(
+    tmp_path, conn
+):
+    # Dochód stycznia 50 000 zł: podatek narastająco 19 % = 9 500 zł, każdy kolejny
+    # miesiąc ma ten sam podatek. Próg przekroczony od stycznia, więc okres i termin
+    # to styczeń (termin 20.02.2026). Odsetki od 21.02.2026 mają stawkę dopiero od
+    # 10.03.2026, więc program odmawia zamiast liczyć stawkę z niewiadomego okresu.
+    _zaliczka_liniowca(conn, 2026, "50000")
+
+    wynik = uslugi_zaleglosci.zaleglosci(_cfg(tmp_path, 2026), conn, dzisiaj=date(2026, 4, 30))
 
     zaliczki = [p for p in wynik.pozycje if p.obowiazek.startswith("Zaliczka PIT")]
-    assert [(p.okres, p.termin, p.brakuje, p.odsetki) for p in zaliczki] == [
-        ("2026-03", date(2026, 4, 20), Decimal("9500"), Decimal("27"))
+    assert [(p.okres, p.termin, p.brakuje) for p in zaliczki] == [
+        ("2026-01", date(2026, 2, 20), Decimal("9500"))
     ]
-    assert zaliczki[0].zdanie.endswith("Odsetki za zwłokę do 30.04.2026: 27,00 zł.")
+    assert zaliczki[0].odsetki is None
+    assert "2026-02-21" in zaliczki[0].odsetki_odmowa
+    assert not [n for n in wynik.nie_sprawdzono if n.obowiazek.startswith("odsetki")]
 
 
-def test_zaliczka_2027_bez_stawki_jest_w_nie_sprawdzono(tmp_path, conn):
+def test_zaliczka_2027_bez_stawki_ma_odmowe_a_zaleglosc_zostaje(tmp_path, conn):
     # Luty 2027: strata, podatek narastająco 1 520 zł, termin 22.03.2027. Zaległość
     # jest, odsetek program nie liczy: stawki na 2027 nie ma w rejestrze.
     _zaliczka_liniowca(conn, 2027, "10000")
     zasiej_koszt_kpir(conn, "2027-02", 2000)
-    cfg = Konfiguracja(
-        katalog_glowny=tmp_path,
-        dane_surowe={
-            "baza": {"migracja_przy_starcie": True},
-            "harmonogram": {"system": "schtasks"},
-            "firma": {"nazwa": "Testowa Firma", "nip": NIP, "forma_prawna": "jdg"},
-            "dzialalnosc": {"data_rozpoczecia": date(2027, 1, 1)},
-            "sciezki": {"eksport": "eksport", "biezace": "biezace"},
-            "jpk": {},
-        },
-    )
 
-    wynik = uslugi_zaleglosci.zaleglosci(cfg, conn, dzisiaj=date(2027, 3, 23))
+    wynik = uslugi_zaleglosci.zaleglosci(_cfg(tmp_path, 2027), conn, dzisiaj=date(2027, 3, 23))
 
     zaliczki = [p for p in wynik.pozycje if p.obowiazek.startswith("Zaliczka PIT")]
     assert [(p.okres, p.brakuje, p.odsetki) for p in zaliczki] == [
-        ("2027-02", Decimal("1520"), None)
+        ("2027-01", Decimal("1520"), None)
     ]
-    assert "odsetki: Zaliczka PIT-36L" in [n.obowiazek for n in wynik.nie_sprawdzono]
+    assert "2027-02-23" in zaliczki[0].odsetki_odmowa
+    assert not [n for n in wynik.nie_sprawdzono if n.obowiazek.startswith("odsetki")]
