@@ -78,4 +78,5 @@ def _daty(conn: sqlite3.Connection) -> list[date]:
 
 
 def _dane_po(wpis: sqlite3.Row) -> dict[str, str]:
-    return json.loads(wpis["dane_po"])
+    dane: dict[str, str] = json.loads(wpis["dane_po"])
+    return dane
