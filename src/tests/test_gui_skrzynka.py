@@ -1100,6 +1100,7 @@ def test_przycisk_pkd_wola_potwierdz_pkd(qtbot, monkeypatch, watek_gotowy):
 
     monkeypatch.setattr(polecenia, "potwierdz_pkd", potwierdz)
     ekran = _ekran(qtbot, cfg, watek)
+    qtbot.waitUntil(lambda: not ekran._zajety, timeout=5000)
     ekran._ustaw_szczegoly(
         PozycjaSkrzynki(
             identyfikator=IDENTYFIKATOR_PKD,
@@ -1115,7 +1116,7 @@ def test_przycisk_pkd_wola_potwierdz_pkd(qtbot, monkeypatch, watek_gotowy):
         )
     )
     assert not ekran._przycisk_pkd.isHidden()
-    qtbot.waitUntil(lambda: ekran._przycisk_pkd.isEnabled(), timeout=5000)
+    assert ekran._przycisk_pkd.isEnabled()
     ekran._przycisk_pkd.click()
     qtbot.waitUntil(lambda: wywolania == [1], timeout=5000)
 
@@ -1136,5 +1137,6 @@ def test_formularz_zdarzenia_wola_usluge_z_polami(qtbot, monkeypatch, watek_goto
     ekran = _ekran(qtbot, cfg, watek)
     ekran._zdarzenie_rodzaj.setCurrentIndex(ekran._zdarzenie_rodzaj.findData("wpis_krs"))
     ekran._zdarzenie_data.setDate(QDate(2027, 3, 1))
+    qtbot.waitUntil(lambda: not ekran._zajety, timeout=5000)
     ekran._przycisk_zdarzenie.click()
     qtbot.waitUntil(lambda: wywolania == [("wpis_krs", "2027-03-01", None, None)], timeout=5000)

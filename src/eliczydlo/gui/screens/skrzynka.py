@@ -56,6 +56,7 @@ pusta, choć skrzynka pusta nie jest."""
 
 from __future__ import annotations
 
+import sqlite3
 from datetime import date
 
 from PySide6.QtCore import QDate, Qt, Signal
@@ -113,7 +114,7 @@ _POL_POTWIERDZ = "skrzynka_potwierdz_monitoring"
 
 def _zapisz_zdarzenie_z_ekranu(
     cfg: Konfiguracja,
-    conn: object,
+    conn: sqlite3.Connection,
     *,
     kontekst: object,
     rodzaj: str,
@@ -826,6 +827,7 @@ class EkranSkrzynka(QWidget):
         kalendarzowa = self._zaznaczona_kalendarzowa()
         self._przycisk_potwierdz.setVisible(kalendarzowa)
         self._przycisk_pkd.setVisible(self._zaznaczona_pkd())
+        self._przycisk_pkd.setEnabled(self._zaznaczona_pkd() and not self._zajety)
         # Zmiana zaznaczenia w czasie zlecenia nie może odblokować przycisku:
         # drugie zlecenie tej samej pozycji skończyłoby się odmową.
         self._przycisk_potwierdz.setEnabled(kalendarzowa and not self._zajety)
