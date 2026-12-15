@@ -246,15 +246,16 @@ def potwierdz_stawke(
     zapisuje, więc stawka nie opiera się na kursie, którego nie ma."""
     okres = ksiegi_model.okres_po_id(conn, okres_id)
     dzien = podatki_cit.pierwszy_dzien_roboczy(okres.data_od)
+    # Sieć przed zapisem: transakcja nie trzyma blokady bazy przez czas odpowiedzi NBP.
+    wynik = nbp.kurs_dnia("EUR", dzien, client=client)
+    if wynik.blad is not None or wynik.kurs is None:
+        raise PodatkiError(
+            wynik.blad or "NBP nie podał kursu.",
+            kod="podatki.cit_brak_kursu_nbp",
+        )
+    assert wynik.tabela is not None
+    assert wynik.data_publikacji is not None
     with operacja(conn, kontekst):
-        wynik = nbp.kurs_dnia("EUR", dzien, client=client)
-        if wynik.blad is not None or wynik.kurs is None:
-            raise PodatkiError(
-                wynik.komunikat,
-                kod="podatki.cit_brak_kursu_nbp",
-            )
-        assert wynik.tabela is not None
-        assert wynik.data_publikacji is not None
         podatki_cit.zapisz_potwierdzenie_stawki(
             conn,
             okres=okres,
