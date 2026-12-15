@@ -49,7 +49,7 @@ from eliczydlo.gui.screens.cit import EkranCit
 from eliczydlo.gui.stan_aplikacji import StanAplikacji
 from eliczydlo.gui.watek_bazy import WatekBazy
 from eliczydlo.uslugi import ksiegi as uslugi_ksiegi
-from tests.conftest import kontekst_testowy
+from tests.conftest import kontekst_testowy, potwierdz_stawke_cit_testowo
 
 
 # --- reguła architektury, zmierzona lokalnie na tym jednym pliku -------
@@ -105,6 +105,8 @@ def _otworz_okres(sciezka_bazy: Path, nip: str) -> None:
             data_od=date(2027, 1, 1),
             data_do=date(2027, 12, 31),
         )
+        # Zestawienie roczne i zaliczka odmawiają bez potwierdzenia warunków stawki 9%.
+        potwierdz_stawke_cit_testowo(conn)
     finally:
         conn.close()
 
