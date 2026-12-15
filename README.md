@@ -48,6 +48,7 @@ Dane w tym repozytorium (firmy, NIP, adresy, rachunki, numery faktur) są fikcyj
 
 **Dla JDG**
 - księga przychodów i rozchodów, remanenty, środki trwałe i wyposażenie, zamknięcie roku;
+- zakończenie działalności: data zakończenia w configu (wpis KPiR po tej dacie jest odmawiany), spis z natury na dzień zakończenia ze stawkami VAT, wykaz składników majątku (art. 24 ust. 3a ustawy o PIT) i terminy, które z zakończenia wynikają;
 - wyliczenia PIT (liniowy, skala), składka zdrowotna, zaliczki, informacje od płatników (PIT-11) i zestawienie PIT-37, zeznanie PIT-36L w XML;
 - rejestr VAT sprzedaży i zakupu, miesięczny JPK_V7M i kwartalny JPK_V7K (deklaracja za cały kwartał w pliku za ostatni miesiąc kwartału) z walidacją względem schematu XSD; podgląd z samego pliku z kontrolą pól P_ wobec ewidencji i czytelny podgląd UPO e-Deklaracji; wysyłka do bramki JPK działa dziś tylko na środowisku testowym, plik do urzędu wysyła się ręcznie (np. Klient JPK_WEB Ministerstwa Finansów);
 - faktury sprzedaży w FA(3), wysyłka do KSeF, faktury korygujące, pobieranie faktur zakupu;
@@ -192,7 +193,7 @@ Przykładowa konfiguracja z danymi fikcyjnymi leży w `config.toml` w korzeniu r
 |---|---|
 | `[firma]` | nazwa, NIP, REGON, PKD, forma prawna (`jdg` albo `sp_zoo`), adres |
 | `[podatnik]` | dane osoby fizycznej prowadzącej działalność |
-| `[dzialalnosc]` | data rozpoczęcia, model sprzedaży, status VAT |
+| `[dzialalnosc]` | data rozpoczęcia, data zakończenia (dopisywana ręcznie po `dzialalnosc zakonczenie`), model sprzedaży, status VAT |
 | `[sciezki]` | baza, eksporty, katalog dokumentów bieżących |
 | `[sekrety]` | katalog z certyfikatem KSeF i tokenami (poza repozytorium) |
 | `[ksef]` | środowisko domyślne (`test` albo `prod`) i adresy API |

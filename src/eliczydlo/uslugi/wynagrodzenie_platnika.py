@@ -37,6 +37,7 @@ from eliczydlo.uslugi import ksiegi_dokumenty
 from eliczydlo.uslugi import zamkniecie_okresu
 from eliczydlo.uslugi import zlozenia as uslugi_zlozenia
 from eliczydlo.uslugi import zus as uslugi_zus
+from eliczydlo.uslugi.kpir import wymagaj_przed_zakonczeniem
 from eliczydlo.uslugi.wejscie import operacja
 
 SCHEMAT_DEKRETU = "wynagrodzenie_platnika"
@@ -123,6 +124,7 @@ def ujmij_po_zlozeniu_dra(
             )
             dekret_id = wynik.dekret_id
         else:
+            wymagaj_przed_zakonczeniem(cfg, zlozono)
             kpir_wpis_id = kpir_model.zaksieguj_wynagrodzenie_platnika(
                 conn,
                 rok=zlozono.year,

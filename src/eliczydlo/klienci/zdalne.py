@@ -76,6 +76,7 @@ ODCZYTY_LOKALNE: frozenset[str] = frozenset(
     {
         "lista_stop_wypadkowych",
         "lista_umow_placowych",
+        "pobierz_wykaz_zakonczenia",
         "nieobecnosci_miesiaca_dra",
         "lista_list_plac",
         "lista_pit11",
@@ -184,6 +185,7 @@ ODCZYTY_SERWERA: frozenset[str] = frozenset(
     {
         "stan_metody_jpk",
         "pobierz_dane_firmy",
+        "pobierz_stan_zakonczenia",
         "pobierz_diagnostyke",
         "pobierz_opis_srodowiska",
         "pobierz_podmioty_rejestru",
@@ -301,6 +303,7 @@ _ZAPISY_PROSTE: tuple[str, ...] = (
     "zapisz_skladke_reczna",
     "skoryguj_stope_wypadkowa",
     "skoryguj_umowe_placowa",
+    "zapisz_spis_zakonczenia",
     "zapisz_stope_wypadkowa",
     "zapisz_ulge_skladkowa",
     "zapisz_umowe_placowa",
@@ -312,6 +315,7 @@ _ZAPISY_PROSTE: tuple[str, ...] = (
     "zapisz_wydruk_skladki",
     "zapisz_wydruk_zaliczki",
     "zapisz_xml_pit36l",
+    "zapisz_zakonczenie_dzialalnosci",
     "zaplac_skladki_platnika_z_bajtow",
     "zaplanuj_zmiane_profilu_podatkowego",
     "zarejestruj_zalacznik_roczny_z_bajtow",

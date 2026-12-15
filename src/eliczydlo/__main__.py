@@ -5637,6 +5637,50 @@ def _polecenie_dzialalnosc_zakonczenie(args: argparse.Namespace) -> int:
     return 0
 
 
+def _polecenie_dzialalnosc_spis(args: argparse.Namespace) -> int:
+    """`dzialalnosc spis` — spis z natury na dzień zakończenia, każda pozycja z
+    stawką VAT (art. 14 ust. 5 ustawy o VAT). Ta sama funkcja co okno i strona."""
+    from eliczydlo.bledy import BladProgramuError
+    from eliczydlo.core.kwoty import formatuj_kwote
+    from eliczydlo.uslugi import zakonczenie as uslugi_zakonczenie
+
+    cfg, conn = _otworz_baze(args)
+    try:
+        wynik = uslugi_zakonczenie.zapisz_spis_zakonczenia(
+            cfg,
+            conn,
+            tuple(args.pozycja or ()),
+            kontekst=_kontekst(cfg, "dzialalnosc spis"),
+            spis_pusty=args.spis_pusty,
+        )
+    except (BladProgramuError, ValueError) as e:
+        print(f"BŁĄD: {e}")
+        conn.close()
+        return 1
+    print(
+        f"Spis z natury na {wynik.dzien.isoformat()} zapisany: wartość "
+        f"{formatuj_kwote(wynik.wartosc)} zł, podatek należny VAT {formatuj_kwote(wynik.podatek_vat)} zł."
+    )
+    conn.close()
+    return 0
+
+
+def _polecenie_dzialalnosc_stan(args: argparse.Namespace) -> int:
+    """`dzialalnosc stan` — odczyt daty zakończenia z configu i jej skutków; nic nie zapisuje."""
+    from eliczydlo.uslugi import zakonczenie as uslugi_zakonczenie
+
+    cfg, conn = _otworz_baze(args)
+    stan = uslugi_zakonczenie.stan_zakonczenia(cfg)
+    conn.close()
+    if stan.data_zakonczenia is None:
+        print("Działalność trwa: w configu nie ma data_zakonczenia.")
+        return 0
+    print(f"Działalność kończy się {stan.data_zakonczenia.isoformat()}. Z tej daty wynika:")
+    for zdanie in stan.konsekwencje:
+        print(f"  - {zdanie}")
+    return 0
+
+
 def _polecenie_dzialalnosc_wykaz(args: argparse.Namespace) -> int:
     """`dzialalnosc wykaz` — wykaz składników majątku na dzień zakończenia, średnik CSV."""
     from eliczydlo.bledy import BladProgramuError
@@ -14488,6 +14532,25 @@ def _uruchom(argv: list[str] | None = None) -> int:
     dzialalnosc_zakonczenie_parser.add_argument(
         "--data", required=True, metavar="RRRR-MM-DD", help="ostatni dzień działalności"
     )
+    dzialalnosc_spis_parser = dzialalnosc_sub.add_parser(
+        "spis",
+        help="spis z natury na dzień zakończenia, każda pozycja ze stawką VAT (art. 14 ust. 5 ustawy o VAT)",
+    )
+    dzialalnosc_spis_parser.add_argument(
+        "--pozycja",
+        action="append",
+        metavar="NAZWA:ILOSC:JM:CENA_JEDNOSTKOWA:STAWKA_VAT",
+        help="pozycja spisu, można podać wiele razy; stawka z 23, 8, 5, 0 albo zw",
+    )
+    dzialalnosc_spis_parser.add_argument(
+        "--spis-pusty",
+        action="store_true",
+        help="spis bez towarów (wartość 0,00 zł), zamiast pozycji",
+    )
+    dzialalnosc_sub.add_parser(
+        "stan",
+        help="czy działalność ma datę zakończenia w configu i jakie z niej wynikają skutki (tylko odczyt)",
+    )
     dzialalnosc_sub.add_parser(
         "wykaz",
         help="wykaz składników majątku na dzień zakończenia (art. 24 ust. 3a ustawy o PIT)",
@@ -15394,6 +15457,10 @@ def _uruchom(argv: list[str] | None = None) -> int:
             return odmowa
         if args.dzialalnosc_polecenie == "zakonczenie":
             return _polecenie_dzialalnosc_zakonczenie(args)
+        if args.dzialalnosc_polecenie == "spis":
+            return _polecenie_dzialalnosc_spis(args)
+        if args.dzialalnosc_polecenie == "stan":
+            return _polecenie_dzialalnosc_stan(args)
         if args.dzialalnosc_polecenie == "wykaz":
             return _polecenie_dzialalnosc_wykaz(args)
 

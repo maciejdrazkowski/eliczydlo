@@ -26,6 +26,7 @@ from eliczydlo.kpir import model as kpir_model
 from eliczydlo.terminarz import model as terminarz_model
 from eliczydlo.kpir import zamkniecie as kpir_zamkniecie
 from eliczydlo.kpir import zamkniecie_roku
+from eliczydlo.uslugi import kpir as uslugi_kpir
 from eliczydlo.uslugi import skrzynka as uslugi_skrzynka
 from eliczydlo.uslugi import zakonczenie as uslugi_zakonczenie
 from tests.conftest import oznacz_podmiot
@@ -189,7 +190,8 @@ def test_zakonczenie_zapisuje_dziennik_i_zwraca_blok_do_configu(tmp_path, conn: 
 
     wynik = uslugi_zakonczenie.zapisz_zakonczenie(cfg, conn, KONIEC, kontekst=kontekst)
 
-    assert wynik.do_recznego_wklejenia == '[dzialalnosc]\ndata_zakonczenia = "2027-09-30"'
+    # Data w configu to data TOML bez cudzysłowu: `Konfiguracja.data_zakonczenia` odrzuca napis.
+    assert wynik.do_recznego_wklejenia == "[dzialalnosc]\ndata_zakonczenia = 2027-09-30"
     wpisy = dziennik.wpisy(conn, encja="dzialalnosc")
     assert [w["operacja"] for w in wpisy] == ["dzialalnosc_zakonczenie"]
     assert any("ZWUA" in z and "2027-10-07" in z for z in wynik.konsekwencje)
@@ -266,3 +268,128 @@ def test_wykaz_skladnikow_na_dzien_zakonczenia(tmp_path, conn: sqlite3.Connectio
     assert [(w.lp, w.nazwa) for w in wiersze] == [(1, "Samochód")]
     assert wiersze[0].wartosc_poczatkowa == Decimal("50000")
     assert wiersze[0].suma_odpisow == Decimal("833.33")  # odpis z października nie wchodzi
+
+
+def test_wpis_kpir_z_data_po_zakonczeniu_odmawia_z_kodem(tmp_path, conn: sqlite3.Connection, kontekst):
+    cfg = _cfg(tmp_path, zakonczenie=KONIEC)
+    _zapisz_poczatkowy(conn)
+
+    with pytest.raises(KpirError) as blad:
+        uslugi_kpir.zaksieguj_przychod_i_eksportuj(
+            cfg,
+            conn,
+            kontekst=kontekst,
+            rok=2027,
+            miesiac="2027-10",
+            data_zdarzenia=date(2027, 10, 1),
+            nip_kontrahenta="1122003017",
+            nazwa_kontrahenta="Kontrahent",
+            opis="Usługa po zakończeniu",
+            kwota_netto=Decimal("100"),
+            nip_pracodawcow=[],
+        )
+    assert blad.value.kod == "kpir.po_zakonczeniu"
+    assert conn.execute("SELECT count(*) FROM kpir_wpis WHERE miesiac = '2027-10'").fetchone()[0] == 0
+
+
+def test_wpis_kpir_z_dniem_zakonczenia_przechodzi(tmp_path, conn: sqlite3.Connection, kontekst):
+    cfg = _cfg(tmp_path, zakonczenie=KONIEC)
+    _zapisz_poczatkowy(conn)
+
+    wynik = uslugi_kpir.zaksieguj_przychod_i_eksportuj(
+        cfg,
+        conn,
+        kontekst=kontekst,
+        rok=2027,
+        miesiac="2027-09",
+        data_zdarzenia=KONIEC,
+        nip_kontrahenta="1122003017",
+        nazwa_kontrahenta="Kontrahent",
+        opis="Ostatnia usługa",
+        kwota_netto=Decimal("100"),
+        nip_pracodawcow=[],
+    )
+    assert wynik.wpis_id > 0
+
+
+def test_bramka_po_zakonczeniu_bez_daty_w_configu_przepuszcza_kazda_date(tmp_path):
+    uslugi_kpir.wymagaj_przed_zakonczeniem(_cfg(tmp_path), date(2030, 1, 1))
+    uslugi_kpir.wymagaj_przed_zakonczeniem(_cfg(tmp_path, zakonczenie=KONIEC), KONIEC)
+    with pytest.raises(KpirError) as blad:
+        uslugi_kpir.wymagaj_przed_zakonczeniem(_cfg(tmp_path, zakonczenie=KONIEC), date(2027, 10, 1))
+    assert blad.value.kod == "kpir.po_zakonczeniu"
+
+
+def test_spis_na_dzien_zakonczenia_liczy_wartosc_i_vat_z_pozycji(tmp_path, conn: sqlite3.Connection, kontekst):
+    cfg = _cfg(tmp_path, zakonczenie=KONIEC)
+    _zapisz_poczatkowy(conn)
+    _zamknij_miesiace_do_zakonczenia(conn)
+
+    # Rachunek: 1 × 4 000 zł = 4 000 zł, VAT 23 % = 920 zł; 2 × 500 zł = 1 000 zł, VAT 8 % = 80 zł.
+    # Razem wartość 5 000 zł, podatek należny 1 000 zł (art. 14 ust. 5 ustawy o VAT).
+    wynik = uslugi_zakonczenie.zapisz_spis_zakonczenia(
+        cfg,
+        conn,
+        ("Towar A:1:szt:4000:23", "Towar B:2:szt:500:8"),
+        kontekst=kontekst,
+        spis_pusty=False,
+    )
+
+    assert wynik.dzien == KONIEC
+    assert wynik.wartosc == Decimal("5000")
+    assert wynik.podatek_vat == Decimal("1000")
+    assert kpir_model.czy_remanent_istnieje(conn, 2027, "koncowy")
+    stawki = [
+        r[0]
+        for r in conn.execute(
+            "SELECT p.stawka_vat FROM pozycja_remanentu p JOIN remanent r ON r.id = p.remanent_id "
+            "WHERE r.typ = 'koncowy' ORDER BY p.id"
+        )
+    ]
+    assert stawki == ["23", "8"]
+
+
+def test_spis_pusty_wymaga_zgody_a_pozycje_bez_zgody_to_odmowa(tmp_path, conn: sqlite3.Connection, kontekst):
+    cfg = _cfg(tmp_path, zakonczenie=KONIEC)
+    _zapisz_poczatkowy(conn)
+    _zamknij_miesiace_do_zakonczenia(conn)
+
+    with pytest.raises(NieprawidloweDaneError) as brak:
+        uslugi_zakonczenie.zapisz_spis_zakonczenia(cfg, conn, (), kontekst=kontekst, spis_pusty=False)
+    assert brak.value.kod == "zakonczenie.spis_bez_pozycji_ani_zgody"
+    with pytest.raises(NieprawidloweDaneError):
+        uslugi_zakonczenie.zapisz_spis_zakonczenia(
+            cfg, conn, ("Towar:1:szt:10:23",), kontekst=kontekst, spis_pusty=True
+        )
+    assert not kpir_model.czy_remanent_istnieje(conn, 2027, "koncowy")
+
+    pusty = uslugi_zakonczenie.zapisz_spis_zakonczenia(cfg, conn, (), kontekst=kontekst, spis_pusty=True)
+    assert pusty.wartosc == Decimal("0")
+    assert kpir_model.czy_remanent_istnieje(conn, 2027, "koncowy")
+
+
+def test_pozycja_spisu_bez_stawki_vat_albo_z_przecinkiem_to_odmowa():
+    with pytest.raises(NieprawidloweDaneError) as zly_format:
+        uslugi_zakonczenie.pozycje_spisu_z_wierszy(("Towar:1:szt:4000",))
+    assert zly_format.value.kod == "zakonczenie.spis_zly_format"
+
+    with pytest.raises(NieprawidloweDaneError) as przecinek:
+        uslugi_zakonczenie.pozycje_spisu_z_wierszy(("Towar:2,5:kg:4:23",))
+    assert przecinek.value.kod == "zakonczenie.spis_nieliczbowa"
+
+    pozycje = uslugi_zakonczenie.pozycje_spisu_z_wierszy(("A:1:szt:10:zw", "B:3:m:2:0"))
+    assert [p.stawka_vat for p in pozycje] == ["zw", "0"]
+
+
+def test_stan_zakonczenia_bez_daty_to_dzialalnosc_trwa(tmp_path):
+    stan = uslugi_zakonczenie.stan_zakonczenia(_cfg(tmp_path))
+
+    assert stan.data_zakonczenia is None
+    assert stan.konsekwencje == ()
+
+
+def test_stan_zakonczenia_z_data_podaje_skutki(tmp_path):
+    stan = uslugi_zakonczenie.stan_zakonczenia(_cfg(tmp_path, zakonczenie=KONIEC))
+
+    assert stan.data_zakonczenia == KONIEC
+    assert any("2027-10-07" in zdanie for zdanie in stan.konsekwencje)

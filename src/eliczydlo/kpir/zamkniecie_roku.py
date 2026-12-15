@@ -113,17 +113,19 @@ def zapisz_remanent_koncowy(
     poczatkowy` dla pełnego wyjaśnienia): muszą sumować się do
     `wartosc`, którą i tylko którą dalej czyta `dochod_roczny`, pieczęć
     roku i JPK_PKPiR P_2."""
-    if data_spisu == date(rok, 12, 31):
-        if pozycje and any(p.stawka_vat is not None for p in pozycje):
-            raise ValueError(
-                "Stawkę VAT podaje się tylko w spisie z dnia zakończenia działalności, "
-                f"a spis na 31.12.{rok} jej nie ma."
-            )
-    elif dzien_zakonczenia is not None and data_spisu == dzien_zakonczenia and data_spisu.year == rok:
+    # Dzień zakończenia sprawdzany pierwszy: gdy działalność kończy się 31.12, spis na ten dzień
+    # to spis zakończenia (ze stawką VAT), a nie zwykły spis roczny.
+    if dzien_zakonczenia is not None and data_spisu == dzien_zakonczenia and data_spisu.year == rok:
         if pozycje is None or any(p.stawka_vat is None for p in pozycje):
             raise ValueError(
                 "Spis z dnia zakończenia działalności wymaga stawki VAT przy każdej pozycji "
                 "(art. 14 ust. 5 ustawy o VAT)."
+            )
+    elif data_spisu == date(rok, 12, 31):
+        if pozycje and any(p.stawka_vat is not None for p in pozycje):
+            raise ValueError(
+                "Stawkę VAT podaje się tylko w spisie z dnia zakończenia działalności, "
+                f"a spis na 31.12.{rok} jej nie ma."
             )
     else:
         raise ValueError(

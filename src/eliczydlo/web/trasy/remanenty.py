@@ -63,7 +63,19 @@ _KOLUMNY_POZYCJI = (
     Kolumna("cena", "Cena", liczba=True),
     Kolumna("wartosc", "Wartość", liczba=True),
 )
+_KOLUMNY_WYKAZU = (
+    Kolumna("lp", "Lp", liczba=True),
+    Kolumna("nazwa", "Składnik"),
+    Kolumna("data_nabycia", "Data nabycia"),
+    Kolumna("wydatki", "Wydatki", liczba=True),
+    Kolumna("wartosc", "Wartość początkowa", liczba=True),
+    Kolumna("metoda", "Metoda amortyzacji"),
+    Kolumna("odpisy", "Suma odpisów", liczba=True),
+)
 _RODZAJE = {"poczatkowy": "początkowy", "koncowy": "końcowy"}
+#: Pisemne potwierdzenia zapisów zakończenia. Frazę podaje trasa, nie formularz.
+_FRAZA_ZAKONCZENIA = "ZAPISZ ZAKOŃCZENIE"
+_FRAZA_SPISU_ZAKONCZENIA = "ZAPISZ SPIS ZAKOŃCZENIA"
 _WIERSZE_DOMYSLNIE = 10
 _WIERSZE_MAKS = 50
 
@@ -78,6 +90,38 @@ def _liczba_wierszy(napis: str | None) -> int:
     if not napis.strip().isdigit() or not (_WIERSZE_DOMYSLNIE <= int(napis) <= _WIERSZE_MAKS):
         raise HTTPException(status_code=400, detail=f"Liczba wierszy spisu: {_WIERSZE_DOMYSLNIE}–{_WIERSZE_MAKS}.")
     return int(napis)
+
+
+def _widok_zakonczenia(kon: KontekstEkranu, kontekst: Any) -> dict[str, Any]:
+    """Stan zakończenia z configu i wykaz składników (tylko gdy data jest w configu).
+    Czyta wyłącznie gotowe odczyty `polecenia`; zapis idzie osobnymi trasami."""
+    stan = polecenia.pobierz_stan_zakonczenia(kon.cfg, kon.conn, kontekst=kontekst)
+    wykaz = (
+        polecenia.pobierz_wykaz_zakonczenia(kon.cfg, kon.conn, kontekst=kontekst)
+        if stan.data_zakonczenia is not None
+        else ()
+    )
+    return {
+        "data": stan.data_zakonczenia.isoformat() if stan.data_zakonczenia is not None else "",
+        "konsekwencje": list(stan.konsekwencje),
+        "kolumny_wykazu": _KOLUMNY_WYKAZU,
+        "wykaz": [
+            {
+                "lp": str(w.lp),
+                "nazwa": w.nazwa,
+                "data_nabycia": w.data_nabycia.isoformat(),
+                "wydatki": kwota(w.wydatki),
+                "wartosc": kwota(w.wartosc_poczatkowa),
+                "metoda": w.metoda_amortyzacji,
+                "odpisy": kwota(w.suma_odpisow),
+            }
+            for w in wykaz
+        ],
+        "token_zakonczenia": operacje.nowy_token(),
+        "token_spisu": operacje.nowy_token(),
+        "fraza_zakonczenia": _FRAZA_ZAKONCZENIA,
+        "fraza_spisu": _FRAZA_SPISU_ZAKONCZENIA,
+    }
 
 
 def _widok(
@@ -153,6 +197,7 @@ def _widok(
         ],
         "liczba_wierszy": liczba_wierszy,
         "wiecej_wierszy": liczba_wierszy < _WIERSZE_MAKS,
+        "zakonczenie": _widok_zakonczenia(kon, kontekst),
     }
 
 
@@ -332,3 +377,61 @@ def zapisz(
         wynik, stan = operacje.jednorazowo(kon.ust, f"remanent_{rodzaj}", token_operacji, wykonaj)
         opis, kod = widok_wyniku(wynik, stan, f"Remanent {_RODZAJE[rodzaj]} {rok_i}")
         return _strona(request, kon, "remanenty/strona.html", _widok(kon, rok_i, wynik=opis), status=kod)
+
+
+@router.post("/remanenty/zakonczenie/data")
+def zakonczenie_data(
+    request: Request,
+    token_operacji: str = Form(""),
+    data: str = Form(""),
+    potwierdzenie: str = Form(""),
+) -> Response:
+    """Zapis daty zakończenia w dzienniku i blok do wklejenia do config.toml.
+    Config zmienia człowiek; program go nie przepisuje."""
+    with otworz(request, EKRAN) as kon:
+        sprawdz_potwierdzenie(potwierdzenie, _FRAZA_ZAKONCZENIA)
+        try:
+            koniec = date.fromisoformat(data.strip())
+        except ValueError as blad:
+            raise HTTPException(status_code=400, detail="Data zakończenia w zapisie RRRR-MM-DD.") from blad
+
+        def wykonaj() -> dict[str, Any]:
+            kontekst = kon.kontekst(f"strona: zakończenie działalności {koniec.isoformat()}")
+            wynik = polecenia.zapisz_zakonczenie_dzialalnosci(kon.cfg, kon.conn, koniec, kontekst=kontekst)
+            blok = wynik.do_recznego_wklejenia.replace("\n", " ")
+            return {
+                "tekst": f"Zakończenie {koniec.isoformat()} zapisane w dzienniku. Wklej do config.toml: "
+                f"{blok}. " + " ".join(wynik.konsekwencje)
+            }
+
+        wynik, stan = operacje.jednorazowo(kon.ust, "dzialalnosc_zakonczenie", token_operacji, wykonaj)
+        opis, kod = widok_wyniku(wynik, stan, "Zakończenie działalności")
+        return _strona(request, kon, "remanenty/strona.html", _widok(kon, kon.rok_biezacy, wynik=opis), status=kod)
+
+
+@router.post("/remanenty/zakonczenie/spis")
+def zakonczenie_spis(
+    request: Request,
+    token_operacji: str = Form(""),
+    pozycje: str = Form(""),
+    spis_pusty: str = Form(""),
+    potwierdzenie: str = Form(""),
+) -> Response:
+    """Spis z natury na dzień zakończenia: jedna pozycja w wierszu, `NAZWA:ILOSC:JM:CENA:STAWKA_VAT`."""
+    with otworz(request, EKRAN) as kon:
+        sprawdz_potwierdzenie(potwierdzenie, _FRAZA_SPISU_ZAKONCZENIA)
+        wiersze = tuple(linia.strip() for linia in pozycje.splitlines() if linia.strip())
+
+        def wykonaj() -> dict[str, Any]:
+            kontekst = kon.kontekst("strona: spis z natury na dzień zakończenia")
+            wynik = polecenia.zapisz_spis_zakonczenia(
+                kon.cfg, kon.conn, wiersze, kontekst=kontekst, spis_pusty=bool(spis_pusty)
+            )
+            return {
+                "tekst": f"Spis z natury na {wynik.dzien.isoformat()} zapisany: {len(wiersze)} pozycji, "
+                f"wartość {kwota(wynik.wartosc)}, podatek należny VAT {kwota(wynik.podatek_vat)}."
+            }
+
+        wynik, stan = operacje.jednorazowo(kon.ust, "spis_zakonczenia", token_operacji, wykonaj)
+        opis, kod = widok_wyniku(wynik, stan, "Spis z natury na dzień zakończenia")
+        return _strona(request, kon, "remanenty/strona.html", _widok(kon, kon.rok_biezacy, wynik=opis), status=kod)
