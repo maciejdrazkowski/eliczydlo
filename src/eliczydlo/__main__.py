@@ -11312,10 +11312,16 @@ def _uruchom(argv: list[str] | None = None) -> int:
     ksiegi_polityka_ustal = ksiegi_polityka_sub.add_parser(
         "ustal", help="zapisz politykę obowiązującą od wskazanego dnia"
     )
-    ksiegi_polityka_ustal.add_argument("--od", required=True, metavar="YYYY-MM-DD")
+    ksiegi_polityka_ustal.add_argument(
+        "--od", required=True, metavar="YYYY-MM-DD",
+        help="pierwszy dzień roku obrotowego, od którego działa polityka (musi istnieć okres)",
+    )
     ksiegi_polityka_ustal.add_argument(
         "--uchwala-data", required=True, metavar="YYYY-MM-DD",
-        help="data uchwały organu zatwierdzającego — nie może być późniejsza niż --od",
+        help=(
+            "data uchwały organu zatwierdzającego; może być późniejsza niż --od, "
+            "bo zmiana działa od pierwszego dnia roku obrotowego"
+        ),
     )
     ksiegi_polityka_ustal.add_argument(
         "--uchwala", required=True, metavar="OZNACZENIE",
@@ -11335,10 +11341,10 @@ def _uruchom(argv: list[str] | None = None) -> int:
     )
     ksiegi_polityka_ustal.add_argument(
         "--amortyzacja-bilansowa", required=True,
-        choices=("rowna_podatkowej", "wlasna"),
+        choices=("wlasna",),
         help=(
-            "polityka stawek bilansowych. „rowna_podatkowej” NIE wpisuje "
-            "stawek za właściciela — mówi tylko, jaką liczbę wpisać"
+            "polityka stawek bilansowych; jedyna dopuszczalna wartość dla spółki "
+            "kapitałowej (UoR art. 32 ust. 8 pkt 2)"
         ),
     )
     ksiegi_polityka_ustal.add_argument(

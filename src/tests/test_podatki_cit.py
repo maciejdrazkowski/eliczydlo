@@ -42,6 +42,7 @@ from pathlib import Path
 import pytest
 
 from eliczydlo.core import db
+from eliczydlo.ksiegi.model import OkresObrotowy
 from eliczydlo.podatki import cit as podatki_cit
 from eliczydlo.podatki import rejestr_regul, wplaty
 from eliczydlo.uslugi import cit as uslugi_cit
@@ -699,6 +700,46 @@ def test_zamkniety_okres_nie_przyjmuje_nowej_korekty(spolka) -> None:
     with pytest.raises(sqlite3.IntegrityError):
         conn.execute("DELETE FROM roznica_podatkowa WHERE id = ?", (nkup_id,))
     conn.rollback()
+
+
+def test_miesiace_kwartalnych_zaliczek_wedlug_kwartalow_kalendarzowych() -> None:
+    """Art. 25 ust. 1b ustawy o CIT: kwartał to kwartał roku kalendarzowego.
+
+    Okres 1.05.2027 do 30.04.2028 kończy kwartały w czerwcu, wrześniu, grudniu i
+    marcu, a ostatni niepełny (kwiecień) zostaje na liście, bo rok podatkowy
+    kończy się rozliczeniem. Okres 1.07.2027 do 31.12.2028 (18 miesięcy) daje
+    sześć kwartałów, a jego ostatni miesiąc, grudzień 2028, kończy się kwartałem."""
+    maj_kwiecien = OkresObrotowy(
+        id=1,
+        nazwa="2027/2028",
+        data_od=date(2027, 5, 1),
+        data_do=date(2028, 4, 30),
+        status="otwarty",
+    )
+    assert podatki_cit.miesiace_zaliczek(maj_kwiecien, "kwartalna") == (
+        "2027-06",
+        "2027-09",
+        "2027-12",
+        "2028-03",
+        "2028-04",
+    )
+    assert len(podatki_cit.miesiace_zaliczek(maj_kwiecien, "miesieczna")) == 12
+
+    lipiec_grudzien = OkresObrotowy(
+        id=2,
+        nazwa="2027/2028 (18 miesięcy)",
+        data_od=date(2027, 7, 1),
+        data_do=date(2028, 12, 31),
+        status="otwarty",
+    )
+    assert podatki_cit.miesiace_zaliczek(lipiec_grudzien, "kwartalna") == (
+        "2027-09",
+        "2027-12",
+        "2028-03",
+        "2028-06",
+        "2028-09",
+        "2028-12",
+    )
 
 
 def test_data_ujecia_musi_lezec_w_okresie(spolka) -> None:
