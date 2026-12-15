@@ -10,13 +10,15 @@ handlowe (KPiR: 404).
 
 from __future__ import annotations
 
+from pathlib import Path
+
 from fastapi import APIRouter, Form, Request
 from fastapi.responses import Response
 
 from eliczydlo.klienci import polecenia
 from eliczydlo.web import operacje
 from eliczydlo.web.akcje import plik_po_operacji, uruchom
-from eliczydlo.web.ekrany import Ekran, Kolumna, otworz, strona_ekranu
+from eliczydlo.web.ekrany import Ekran, Kolumna, KontekstEkranu, otworz, strona_ekranu
 
 router = APIRouter()
 EKRAN = Ekran(klucz="ksiegi_dziennik", sciezka="/ksiegi/dziennik")
@@ -57,7 +59,7 @@ def dziennik(request: Request) -> Response:
 
 @router.post(f"{EKRAN.sciezka}/osoba")
 def osoba(request: Request, token_operacji: str = Form(""), nazwa: str = Form("")) -> Response:
-    def wykonaj(kon) -> str:
+    def wykonaj(kon: KontekstEkranu) -> str:
         return polecenia.ustal_osobe_odpowiedzialna(
             kon.cfg, kon.conn, kontekst=kon.kontekst("strona: osoba odpowiedzialna za zapisy"), nazwa=nazwa
         )
@@ -75,7 +77,7 @@ def osoba(request: Request, token_operacji: str = Form(""), nazwa: str = Form(""
 
 @router.post(f"{EKRAN.sciezka}/wydruk")
 def wydruk(request: Request, token_operacji: str = Form("")) -> Response:
-    def wykonaj(kon):
+    def wykonaj(kon: KontekstEkranu) -> Path:
         return polecenia.wydruk_dziennika(
             kon.cfg, kon.conn, kontekst=kon.kontekst("strona: wydruk dziennika")
         )
