@@ -31,6 +31,7 @@ ADAPTERY: dict[str, str] = {
     "kontrahent_vies_sprawdz": "sprawdz_vies_kontrahenta",
     "rachunek_dostawcy_sprawdz": "sprawdz_rachunek_dostawcy",
     "kurs_nbp_pobierz": "pobierz_kurs_nbp",
+    "cit_stawka_potwierdz": "potwierdz_stawke_cit",
     "backup_wyslij": "wyslij_kopie_do_celow",
     "backup_pliki": "wyslij_pliki_do_celow",
     "edeklaracje_wyslij_test": "wyslij_zeznanie_testowo_edeklaracje",

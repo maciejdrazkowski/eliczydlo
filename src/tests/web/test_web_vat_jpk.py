@@ -559,3 +559,19 @@ def test_strona_ma_podglad_i_wgrywanie(klient, konto, zegar, ustawienia, baza_ks
     assert "/vat-jpk/podglad-plik" in odp.text
     # Czynny podatnik miesięczny ma też sekcję wysyłki z podglądem UPO.
     assert "/vat-jpk/podglad?okres=2026-09&amp;typ=upo" in odp.text
+
+
+def test_v7m_uzasadnienie_bez_korekty_odmawia_i_strona_ma_pole_uzasadnienia(
+    klient, konto, zegar, ustawienia, baza_ksiegowa, zamrozone_wytworzenie, firma_czynna
+):
+    """Pierwsze złożenie (brak JPK za okres, CelZlozenia 1) z uzasadnieniem to błąd:
+    odmowa 409 przed plikiem i bez wiersza. Strona odmowy ma pole uzasadnienia dla korekty."""
+    csrf = zaloguj(klient, zegar)
+    przed = liczba(baza_ksiegowa, "SELECT count(*) FROM jpk_v7m_deklaracja")
+
+    odp = klient.post("/vat-jpk/generuj-v7m", data=_dane(csrf, okres=OKRES, uzasadnienie="Pomyłka"))
+
+    assert odp.status_code == 409
+    assert "Uzasadnienie dotyczy tylko korekty" in odp.text
+    assert 'name="uzasadnienie"' in odp.text
+    assert liczba(baza_ksiegowa, "SELECT count(*) FROM jpk_v7m_deklaracja") == przed

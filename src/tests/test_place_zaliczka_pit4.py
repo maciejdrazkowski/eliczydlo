@@ -42,7 +42,7 @@ from eliczydlo.uslugi import przelew_qr as uslugi_przelew_qr
 from eliczydlo.uslugi import rozliczenie as uslugi_rozliczenie
 from eliczydlo.uslugi import skrzynka
 from eliczydlo.uslugi import zaleglosci as uslugi_zaleglosci
-from tests.conftest import NIP_TESTOWY, kontekst_testowy
+from tests.conftest import NIP_TESTOWY, kontekst_testowy, potwierdz_stawke_cit_testowo
 
 _START = date(2026, 1, 1)
 _KONIEC = date(2026, 12, 31)
@@ -121,6 +121,7 @@ def spolka(tmp_path: Path):
         czestotliwosc_zaliczek="miesieczna",
         podstawa="przychód 2025 poniżej limitu — protokół ZW nr 1/2026",
     )
+    potwierdz_stawke_cit_testowo(conn)
     yield cfg, conn
     conn.close()
 

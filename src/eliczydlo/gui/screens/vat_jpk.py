@@ -311,6 +311,10 @@ class EkranVatJpk(QWidget):
 
         self._pole_okres = QLineEdit()
         self._pole_okres.setPlaceholderText("RRRR-MM")
+        # Uzasadnienie korekty: wymagane przy nadpłacie ponad próg z art. 81 § 2b OP.
+        # Puste przy pierwszym złożeniu; usługa odmawia, gdy go brakuje.
+        self._pole_uzasadnienia = QLineEdit()
+        self._pole_uzasadnienia.setPlaceholderText("Uzasadnienie korekty (tylko przy nadpłacie ponad 10 000 zł)")
         self._przycisk_pokaz = QPushButton("Pokaż rejestry")
         self._przycisk_generuj_v7m = QPushButton("Generuj JPK_V7M")
         self._przycisk_uzgodnij = QPushButton("Uzgodnij KPIR ↔ JPK")
@@ -365,6 +369,11 @@ class EkranVatJpk(QWidget):
         self._grupa_okres = QGroupBox("Rejestry VAT i JPK_V7M za okres")
         uklad_grupy_okres = QVBoxLayout(self._grupa_okres)
         uklad_grupy_okres.addLayout(pasek_okres)
+        # Uzasadnienie korekty w osobnym wierszu: w pasku okresu rozsadzało szerokość ekranu.
+        pasek_uzasadnienia = QHBoxLayout()
+        pasek_uzasadnienia.addWidget(QLabel("Uzasadnienie korekty:"))
+        pasek_uzasadnienia.addWidget(self._pole_uzasadnienia, 1)
+        uklad_grupy_okres.addLayout(pasek_uzasadnienia)
         uklad_grupy_okres.addWidget(self._etykieta_stan_wysylki)
         uklad_grupy_okres.addWidget(self._etykieta_sumy)
         # Pliki zapisane przez serwer (tryb zdalny): pobranie do katalogu podręcznego i otwarcie.
@@ -690,6 +699,7 @@ class EkranVatJpk(QWidget):
                 polecenia.generuj_jpk_v7k,
                 okres,
                 opis=f"Wygenerowanie JPK_V7K za okres {okres}",
+                uzasadnienie=self._pole_uzasadnienia.text().strip() or None,
             )
             return
         self._kontekst.wyslij(
@@ -698,6 +708,7 @@ class EkranVatJpk(QWidget):
             polecenia.generuj_jpk_v7m,
             okres,
             opis=f"Wygenerowanie JPK_V7M za okres {okres}",
+            uzasadnienie=self._pole_uzasadnienia.text().strip() or None,
         )
 
     def _odswiez_zakupy(self) -> None:

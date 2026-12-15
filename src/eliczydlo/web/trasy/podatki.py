@@ -530,6 +530,16 @@ def wydruk_pit36l(request: Request, rok: str = Form(""), token_operacji: str = F
 # .jednorazowo`, bo wydruk niesie dane osobowe (nazwisko, NIP, adres), a
 # `web.db` ich nie przechowuje; powtórny POST zapisuje te same bajty.
 
+def _cel_z_formularza(korekta: str) -> int:
+    """Pole „korekta” z formularza: puste to złożenie (CelZlozenia 1), `1` to
+    korekta (CelZlozenia 2). Inna wartość nie jest z formularza programu."""
+    if korekta == "":
+        return 1
+    if korekta == "1":
+        return 2
+    raise HTTPException(status_code=400, detail="Zły znacznik korekty.")
+
+
 def _strona_xml(
     request: Request,
     kon: KontekstEkranu,
@@ -538,10 +548,16 @@ def _strona_xml(
     wynik: Any = None,
     blad: str = "",
     status: int = 200,
+    korekta: str = "",
+    uzasadnienie: str = "",
 ) -> Response:
+    # `korekta` i `uzasadnienie` wracają do strony jako ukryte pola pobrania:
+    # plik „Pobierz” musi być tym samym plikiem (ten sam cel i ten sam tekst).
     kontekst: dict[str, Any] = {
         "rok": str(rok),
         "blad": blad,
+        "korekta": korekta,
+        "uzasadnienie": uzasadnienie,
         "wydruk": polecenia.wydruk_kontrolny_xml_pit36l(wynik) if wynik is not None else "",
         "sciezka": str(wynik.sciezka) if wynik is not None else "",
         "sha256": wynik.sha256 if wynik is not None else "",
@@ -580,8 +596,16 @@ def _rok_formularza(rok: str) -> int:
 
 
 @router.post("/podatki/pit36l-xml")
-def plik_xml_pit36l(request: Request, rok: str = Form(""), token_operacji: str = Form("")) -> Response:
+def plik_xml_pit36l(
+    request: Request,
+    rok: str = Form(""),
+    token_operacji: str = Form(""),
+    korekta: str = Form(""),
+    uzasadnienie: str = Form(""),
+) -> Response:
     rok_zeznania = _rok_formularza(rok)
+    cel = _cel_z_formularza(korekta)
+    tekst = uzasadnienie.strip()
     operacje.sprawdz_token(token_operacji)
     with otworz(request, EKRAN) as kon:
         try:
@@ -590,10 +614,14 @@ def plik_xml_pit36l(request: Request, rok: str = Form(""), token_operacji: str =
                 kon.conn,
                 rok_zeznania,
                 kontekst=kon.kontekst(f"strona: plik XML PIT-36L za {rok_zeznania}"),
+                cel_zlozenia=cel,
+                uzasadnienie=tekst or None,
             )
         except ODMOWY_DOMENOWE as blad:
             return _strona_xml(request, kon, rok_zeznania, blad=odmowa_xml(blad), status=409)
-        return _strona_xml(request, kon, rok_zeznania, wynik=wynik)
+        return _strona_xml(
+            request, kon, rok_zeznania, wynik=wynik, korekta=korekta, uzasadnienie=tekst
+        )
 
 
 @router.post("/podatki/pit36l-xml/pobierz")
@@ -602,6 +630,8 @@ def pobierz_xml_pit36l(
     rok: str = Form(""),
     sha256: str = Form(""),
     token_operacji: str = Form(""),
+    korekta: str = Form(""),
+    uzasadnienie: str = Form(""),
 ) -> Response:
     """Oddaje plik zapisany przez CLI/stronę. Plik powstaje na nowo z tych
     samych funkcji; gdy dane zmieniły się od wydruku, który widział
@@ -612,6 +642,8 @@ def pobierz_xml_pit36l(
     rok_zeznania = _rok_formularza(rok)
     if not SKROT_SHA256.fullmatch(sha256):
         raise HTTPException(status_code=400, detail="Zły skrót SHA-256 pliku.")
+    cel = _cel_z_formularza(korekta)
+    tekst = uzasadnienie.strip()
     operacje.sprawdz_token(token_operacji)
     with otworz(request, EKRAN) as kon:
         try:
@@ -620,6 +652,8 @@ def pobierz_xml_pit36l(
                 kon.conn,
                 rok_zeznania,
                 kontekst=kon.kontekst(f"strona: pobranie pliku XML PIT-36L za {rok_zeznania}"),
+                cel_zlozenia=cel,
+                uzasadnienie=tekst or None,
             )
         except ODMOWY_DOMENOWE as blad:
             return _strona_xml(request, kon, rok_zeznania, blad=odmowa_xml(blad), status=409)
@@ -629,6 +663,8 @@ def pobierz_xml_pit36l(
                 kon,
                 rok_zeznania,
                 wynik=wynik,
+                korekta=korekta,
+                uzasadnienie=tekst,
                 blad=(
                     "Dane zmieniły się od wygenerowania pliku (inny SHA-256) — plik zapisano na nowo (przycisk „Pobierz” zawsze zapisuje go od nowa). "
                     "Sprawdź wydruk kontrolny poniżej i pobierz plik jeszcze raz."
