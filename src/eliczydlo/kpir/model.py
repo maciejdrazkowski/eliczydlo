@@ -577,12 +577,6 @@ def zaksieguj_fakture_zakupu(
             if row["vat_obcy_do_kosztow"]:
                 kwota_netto += _dec(row["vat_obcy_pln"])
         else:
-            if miesiac != row["data_wystawienia"][:7]:
-                raise KpirError(
-                    f"Faktura KSeF {row['numer_faktury']} jest kosztem miesiąca "
-                    f"{row['data_wystawienia'][:7]} (data wystawienia), a podano miesiąc {miesiac}.",
-                    kod="kpir.miesiac_inny_niz_wystawienia",
-                )
             if row["waluta"] == "PLN":
                 kwota_netto = _dec(row["netto"])
             else:

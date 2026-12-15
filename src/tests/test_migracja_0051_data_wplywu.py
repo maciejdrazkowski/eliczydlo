@@ -13,7 +13,6 @@ import sqlite3
 import pytest
 
 from eliczydlo.core import db
-from eliczydlo.rejestr_vat import model as rv
 from tests.test_rejestr_vat_model import _dodaj_fakture_zakupu
 
 
@@ -36,14 +35,19 @@ def stara(tmp_path):
 
 def _wiersz_sprzed_0051(conn: sqlite3.Connection, nr: int, data_wplywu: str) -> int:
     """Wiersz rejestru tak, jak zapisywał go program przed 0051."""
-    faktura_id = _dodaj_fakture_zakupu(
-        conn, nr_ksef=f"1122003098-20261104-37F736C000BA-{nr:02d}", data="2026-11-04"
+    nr_ksef = f"1122003098-20261104-37F736C000BA-{nr:02d}"
+    faktura_id = _dodaj_fakture_zakupu(conn, nr_ksef=nr_ksef, data="2026-11-04")
+    # Wiersz zapisany wprost: `zasilanie_zakup` czyta kolumny z 0121, a ta baza stoi na 0050.
+    cur = conn.execute(
+        """
+        INSERT INTO rejestr_vat_zakup (
+            okres, faktura_zakupu_id, nazwa_dostawcy, dowod_zakupu, data_zakupu,
+            data_wplywu, nr_ksef, prawo_do_odliczenia, k_42, k_43
+        ) VALUES ('2026-11', ?, 'Dostawca Sp. z o.o.', 'F/1', '2026-11-04', ?, ?, 'pelne', '1000.00', '230.00')
+        """,
+        (faktura_id, data_wplywu, nr_ksef),
     )
-    rv_id = rv.zasilanie_zakup(conn, faktura_id, prawo_do_odliczenia="pelne")
-    conn.execute(
-        "UPDATE rejestr_vat_zakup SET data_wplywu = ?, okres = '2026-11' WHERE id = ?",
-        (data_wplywu, rv_id),
-    )
+    rv_id = cur.lastrowid
     conn.commit()
     return rv_id
 

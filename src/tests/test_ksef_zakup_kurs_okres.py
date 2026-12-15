@@ -1,5 +1,5 @@
 """Zakup z KSeF: kurs NBP przy odbiorze (art. 11a ust. 2 PIT), odmowa KPiR bez
-kursu i poza miesiącem wystawienia, dzień wpływu z numeru KSeF oraz wykonanie
+kursu, dzień wpływu z numeru KSeF oraz wykonanie
 z P_6 albo OkresFa (art. 106na ust. 3, art. 86 ust. 10, 10b pkt 1 i 11 ustawy
 o VAT). Odbiór na zmockowanych transportach KSeF i NBP, bez sieci."""
 
@@ -203,7 +203,7 @@ def test_odbior_zapisuje_data_wykonania_z_p6_albo_okresu(cfg, wstaw, oczekiwane)
     assert row["data_wykonania"] == oczekiwane
 
 
-# --- KPiR: kurs i miesiąc księgi ------------------------------------------
+# --- KPiR: kurs NBP ------------------------------------------------------
 
 
 def _faktura_zakupu(
@@ -282,16 +282,6 @@ def test_kpir_zakup_eur_ksef_bez_kursu_odmawia_bez_wpisu(conn):
         kpir_model.zaksieguj_fakture_zakupu(conn, f, miesiac="2026-09", kolumna_kosztu="15")
 
     assert blad.value.kod == "kpir.brak_kursu_nbp"
-    assert _wpisy_zakupu(conn) == 0
-
-
-def test_kpir_zakup_ksef_w_innym_miesiacu_niz_wystawienia_odmawia(conn):
-    f = _faktura_zakupu(conn, nr="PLN1", netto="100.00")
-
-    with pytest.raises(KpirError) as blad:
-        kpir_model.zaksieguj_fakture_zakupu(conn, f, miesiac="2026-10", kolumna_kosztu="15")
-
-    assert blad.value.kod == "kpir.miesiac_inny_niz_wystawienia"
     assert _wpisy_zakupu(conn) == 0
 
 
