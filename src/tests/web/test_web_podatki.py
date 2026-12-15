@@ -300,6 +300,30 @@ def test_zla_wplata_wraca_jako_odmowa_bez_wiersza_a_zly_ksztalt_to_400(klient, c
     assert brak.status_code == 200
 
 
+def test_skladki_spoleczne_wlasciciela_sa_na_stronie_i_zapisuja_sie_jak_w_cli(klient, csrf_sesji, baza_ksiegowa):
+    """Nowy rodzaj jest w wyborze strony (pole `rodzaj` z listy domeny) i zapis idzie tą samą
+    usługą co CLI i okno: wiersz z kwotą w postaci dziesiętnej, a nie napisu z formularza."""
+    strona = klient.get("/podatki")
+    assert strona.status_code == 200
+    assert 'value="skladki_spoleczne_wlasciciela"' in strona.text
+
+    odp = klient.post(
+        "/podatki/wplata",
+        data=_wplata(
+            csrf_sesji,
+            rodzaj="skladki_spoleczne_wlasciciela",
+            data_wplaty="2026-01-20",
+            okres="2026-01",
+            kwota_wplaty="1788,29",
+            uwagi="ZUS styczeń",
+        ),
+    )
+    assert odp.status_code == 200 and "Zapisano wpłatę" in odp.text
+    assert wiersze(baza_ksiegowa, "SELECT rodzaj, okres, kwota FROM wplata") == [
+        ("skladki_spoleczne_wlasciciela", "2026-01", "1788.29")
+    ]
+
+
 def _pobierz(klient, csrf, sciezka, token=TOKEN, **pola):
     return klient.post(sciezka, data={"csrf": csrf, "token_operacji": token, **pola})
 
