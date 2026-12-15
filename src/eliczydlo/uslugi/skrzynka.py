@@ -1591,6 +1591,9 @@ _KLUCZE_WSPOLNE = frozenset(
         rejestr_regul.LIMIT_ZWOLNIENIA_VAT_ART113,
         rejestr_regul.ODSETEKI_HANDLOWE_STOPA,
         rejestr_regul.SWIADCZENIE_RODZICIELSKIE_MIESIECZNE,
+        # Wpłaty PPK dotyczą pracowników obu form (płatnik JDG i spółka), a stawki są bezterminowe.
+        rejestr_regul.PPK_WPLATA_PRACODAWCY_STAWKA,
+        rejestr_regul.PPK_WPLATA_UCZESTNIKA_STAWKA,
     }
 )
 
