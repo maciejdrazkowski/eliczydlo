@@ -24,12 +24,13 @@ import httpx
 import pytest
 from cryptography import x509
 from cryptography.hazmat.primitives import hashes
-from cryptography.hazmat.primitives.asymmetric import rsa
+from cryptography.hazmat.primitives.asymmetric import ec, rsa
 from cryptography.hazmat.primitives.serialization import Encoding
 from cryptography.x509.oid import NameOID
 
 from eliczydlo.core import db
 from eliczydlo.core.config import Konfiguracja
+from eliczydlo.core.sekrety import CertyfikatOffline
 from eliczydlo.faktury import wystaw as faktury_wystaw
 from eliczydlo.faktury.model import DaneFaktury, Podmiot, PozycjaFaktury
 from eliczydlo.kpir import model as kpir_model
@@ -327,13 +328,51 @@ def _podmien_generuj_pdf_spy(monkeypatch) -> list[dict]:
     oryginal = uslugi_faktury.wizualizacja.generuj_pdf
     wywolania: list[dict] = []
 
-    def _spy(dane, xml_bytes, *, srodowisko, nr_ksef, sciezka_wyjsciowa, marka=None):
+    def _spy(dane, xml_bytes, *, srodowisko, nr_ksef, sciezka_wyjsciowa, marka=None,
+             offline=False, kod_ii=None):
         wywolania.append({"nr_ksef": nr_ksef, "sciezka_wyjsciowa": sciezka_wyjsciowa})
         return oryginal(dane, xml_bytes, srodowisko=srodowisko, nr_ksef=nr_ksef,
-                        sciezka_wyjsciowa=sciezka_wyjsciowa, marka=marka)
+                        sciezka_wyjsciowa=sciezka_wyjsciowa, marka=marka,
+                        offline=offline, kod_ii=kod_ii)
 
     monkeypatch.setattr(uslugi_faktury.wizualizacja, "generuj_pdf", _spy)
     return wywolania
+
+
+@pytest.fixture(autouse=True)
+def _certyfikat_offline(monkeypatch):
+    """Faktury offline w tym pliku mają certyfikat do KOD II, bo bez niego PDF
+    offline bez numeru KSeF nie powstaje. Wariant bez certyfikatu jest w
+    osobnym teście poniżej."""
+    certyfikat = CertyfikatOffline(klucz=ec.generate_private_key(ec.SECP256R1()), numer_seryjny="5EF1A2B3")
+    monkeypatch.setattr(uslugi_faktury, "wczytaj_certyfikat_offline_ksef", lambda cfg, srodowisko: certyfikat)
+
+
+def test_offline_bez_certyfikatu_wystawienie_bez_pdf_a_odswiezenie_odmawia(cfg, conn, monkeypatch, kontekst):
+    """Brak certyfikatu offline nie blokuje wystawienia, tylko wstrzymuje PDF:
+    pole PDF jest puste, a odświeżenie przed dosyłką odmawia z powodem."""
+    monkeypatch.setattr(uslugi_faktury, "wczytaj_certyfikat_offline_ksef", lambda cfg, srodowisko: None)
+
+    with httpx.Client(transport=httpx.MockTransport(_mock_biala_lista_handler)) as klient_bl:
+        wynik = uslugi_faktury.wystaw_i_zaksieguj(
+            cfg,
+            conn,
+            _zbuduj_dane,
+            kontekst=kontekst,
+            rok=2026,
+            nabywca_nip="1111111111",
+            tryb="offline",
+            http=klient_bl,
+        )
+
+    assert wynik.wystawienie.status == "offline"
+    assert wynik.sciezka_pdf is None
+    faktura_id = wynik.wystawienie.faktura_id
+    assert conn.execute("SELECT sciezka_pdf FROM faktura_sprzedazy WHERE id = ?", (faktura_id,)).fetchone()[0] is None
+
+    odswiezenie = uslugi_faktury.odswiez_wizualizacje(cfg, conn, faktura_id)
+    assert odswiezenie.zapisano is False
+    assert "KOD II" in odswiezenie.powod_odmowy
 
 
 # ---------------------------------------------------------------------------

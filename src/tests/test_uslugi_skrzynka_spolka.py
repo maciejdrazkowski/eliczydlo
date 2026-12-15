@@ -163,6 +163,13 @@ def spolka_po_pierwszym_roku(tmp_path: Path):
     uslugi_ksiegi.zasiej_plan_kont(
         podmiot.conn, kontekst=kontekst, obowiazuje_od=date(2025, 1, 1)
     )
+    okres_2025 = uslugi_ksiegi.otworz_okres_obrotowy(
+        podmiot.conn,
+        kontekst=kontekst,
+        nazwa="2025",
+        data_od=date(2025, 1, 1),
+        data_do=date(2025, 12, 31),
+    )
     uslugi_ksiegi.ustal_polityke_rachunkowosci(
         podmiot.conn,
         kontekst=kontekst,
@@ -172,17 +179,10 @@ def spolka_po_pierwszym_roku(tmp_path: Path):
         zalacznik_sprawozdania="5",
         wariant_rzis="porownawczy",
         odroczony_podatek="pominiety",
-        amortyzacja_bilansowa="rowna_podatkowej",
+        amortyzacja_bilansowa="wlasna",
         prog_istotnosci_rmk=Decimal("500.00"),
         leasing="podatkowy",
         rachunek_przeplywow="pominiety",
-    )
-    okres_2025 = uslugi_ksiegi.otworz_okres_obrotowy(
-        podmiot.conn,
-        kontekst=kontekst,
-        nazwa="2025",
-        data_od=date(2025, 1, 1),
-        data_do=date(2025, 12, 31),
     )
     uslugi_ksiegi.zamknij_okres(podmiot.conn, kontekst=kontekst, okres_id=okres_2025)
     uslugi_ksiegi.otworz_okres_obrotowy(
