@@ -26,6 +26,7 @@ from eliczydlo.place import zasilek_zus as place_zasilek_zus
 from eliczydlo.place import zasilki as place_zasilki
 from eliczydlo.place import lista as place_lista
 from eliczydlo.podatki import deklaracja, rejestr_regul
+from eliczydlo.podatki import profil as podatki_profil
 from eliczydlo.podatki import skladki_spoleczne as podatki_skladki_spoleczne
 from eliczydlo.podatki import ubezpieczenie as podatki_ubezpieczenie
 from eliczydlo.terminarz import model as terminarz_model
@@ -174,6 +175,13 @@ def dra_kedu(
         # inna, więc wcześniejszy plik tego okresu schodzi na nazwę
         # `….nieaktualny` (komentarz niżej) i nie zostaje pod nazwą
         # bieżącej deklaracji.
+        if podatki_profil.zawieszony_caly_okres(conn, *place_kartoteka.granice_miesiaca(okres)):
+            raise NieprawidloweDaneError(
+                f"Za {okres} działalność jest zawieszona w całym miesiącu: DRA właściciela "
+                "nie powstaje, bo w zawieszeniu nie opłaca się składek za siebie "
+                "(art. 36a ust. 3 ustawy o systemie ubezpieczeń społecznych).",
+                kod="zus.zawieszenie",
+            )
         if place_kartoteka.czy_platnik_skladek(conn, okres):
             raise NieprawidloweDaneError(
                 f"Kartoteka płacowa ma osoby zgłaszane przez płatnika w miesiącu "

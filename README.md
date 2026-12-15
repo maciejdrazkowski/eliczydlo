@@ -80,6 +80,8 @@ Składki ZUS program rozstrzyga z kartoteki ubezpieczeń właściciela (profil u
 
 Zasady, na których program stoi: nie zgaduje (brak wymaganej wartości to zatrzymanie z komunikatem), waliduje przed krokiem nieodwracalnym, a status na ekranie traktuje jako deklarację, nie dowód. Szczegóły w `AGENTS.md`.
 
+Zawieszenie działalności wpisane do CEIDG (`podatki zawieszenie dodaj`, `lista`, `usun`) działa od daty zawieszenia tak: nie ma JPK VAT za miesiąc objęty zawieszeniem w całości (art. 99 ust. 7a ustawy o VAT), składek, DRA i zaliczki PIT za taki miesiąc, a odpis amortyzacyjny przestaje przysługiwać od miesiąca następującego po miesiącu zawieszenia (art. 22c pkt 5 ustawy o PIT). Podstawa roczna składki zdrowotnej nie zawiera przychodów i kosztów z dni zawieszenia. Faktura z datą sprzedaży w zawieszeniu jest odmawiana przed numerem. Okres krótszy niż 30 dni, nakładający się na inny okres albo w czasie, gdy przedsiębiorca ma pracownika w umowie placowej, program odmawia.
+
 ## Zrzuty ekranu
 
 Zrzuty pokazują fikcyjne firmy (jednoosobową działalność „Jan Kowalski” i „Ramka sp. z o.o.”) w środowisku testowym KSeF. Kliknięcie otwiera zrzut w pełnym rozmiarze.

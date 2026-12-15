@@ -67,6 +67,7 @@ from eliczydlo.ksef import auth as ksef_auth
 from eliczydlo.ksef import wyslij as ksef_wyslij
 from eliczydlo.bledy import FakturaOdrzuconaError, FakturyError, nazwa_bledu
 from eliczydlo.ksef.proba import odmow_gdy_otwarta, otworz_probe
+from eliczydlo.podatki import profil as podatki_profil
 
 __all__ = [
     "OfflinePrzypadek",
@@ -270,6 +271,23 @@ def _sprawdz_zaliczki_do_rozliczenia(
                 kod="faktury.wystaw_faktury")
 
 
+def _sprawdz_sprzedaz_poza_zawieszeniem(
+    conn: sqlite3.Connection, seria: numeracja.Seria, data_sprzedazy: date
+) -> None:
+    """W okresie zawieszenia przedsiębiorca nie wykonuje działalności ani nie osiąga
+    bieżących przychodów (art. 25 ust. 1 ustawy Prawo przedsiębiorców), więc sprzedaż
+    datowana w zawieszeniu nie istnieje. Korekta (seria FK) poprawia sprzedaż sprzed
+    zawieszenia i dlatego jest wyjątkiem."""
+    if seria == "FK":
+        return
+    if podatki_profil.czy_zawieszona(conn, data_sprzedazy):
+        raise FakturyError(
+            f"Data sprzedaży {data_sprzedazy.isoformat()} przypada w zawieszeniu działalności "
+            "wpisanym do CEIDG. W okresie zawieszenia nie ma sprzedaży (art. 25 ust. 1 "
+            "ustawy Prawo przedsiębiorców). Wybierz datę sprzedaży poza zawieszeniem.",
+            kod="faktury.sprzedaz_w_zawieszeniu")
+
+
 def _sprawdz_zgodnosc_serii(
     dane: DaneFaktury, seria: numeracja.Seria, typ_korekty: int | None
 ) -> None:
@@ -395,6 +413,7 @@ def wystaw(
     _sprawdz_zaliczki_do_rozliczenia(conn, seria, zaliczki_ids)
     probe = zbuduj_dane(f"{seria}/{rok}/0")
     _sprawdz_zgodnosc_serii(probe, seria, typ_korekty)
+    _sprawdz_sprzedaz_poza_zawieszeniem(conn, seria, probe.data_sprzedazy)
     WalidatorXSD(cfg.sciezka("xsd") / "schemat_FA(3)_v1-0E.xsd").waliduj_lub_wyjatek(
         buduj_fa3(probe)
     )
