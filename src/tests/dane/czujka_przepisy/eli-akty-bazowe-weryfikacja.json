@@ -257,5 +257,19 @@
     "displayAddress": "Dz.U. 2018 poz. 647",
     "status": "akt posiada tekst jednolity",
     "ma_tekst_jednolity": false
+  },
+  "DU/2024/1915": {
+    "opis_programowy": "ustawa o zmianie ustawy o swiadczeniach opieki zdrowotnej (art. 4)",
+    "tytul": "Ustawa z dnia 6 grudnia 2024 r. o zmianie ustawy o świadczeniach opieki zdrowotnej finansowanych ze środków publicznych",
+    "displayAddress": "Dz.U. 2024 poz. 1915",
+    "status": "akt objęty tekstem jednolitym",
+    "ma_tekst_jednolity": false
+  },
+  "MP/2023/1465": {
+    "opis_programowy": "odsetki handlowe za polrocze 2024 (klucz `odsetki_handlowe_stopa`)",
+    "tytul": "Obwieszczenie Ministra Rozwoju i Technologii z dnia 22 grudnia 2023 r. w sprawie wysokości odsetek ustawowych za opóźnienie w transakcjach handlowych",
+    "displayAddress": "M.P. 2023 poz. 1465",
+    "status": "bez statusu",
+    "ma_tekst_jednolity": false
   }
 }

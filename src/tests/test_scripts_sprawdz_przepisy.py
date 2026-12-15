@@ -250,6 +250,40 @@ def test_akt_zmieniajacy_vat_daje_klucz_rejestru_w_tresci() -> None:
     assert "`limit_zwolnienia_vat_art113`" in zmiana.tresc
 
 
+def test_akt_zmieniajacy_ryczalt_wymienia_klucze_z_jednostkami() -> None:
+    """Zmiana ustawy o ryczałcie wymienia każdy klucz z `podstawy` DU/1998/930 wraz z miejscem w akcie.
+
+    Oczekiwane miejsca są zapisane ręcznie z art. 12 ust. 1 ustawy o zryczałtowanym podatku, nie wyliczone funkcją czujki.
+    """
+    pozycja = {
+        "ELI": "DU/2026/1800",
+        "displayAddress": "Dz.U. 2026 poz. 1800",
+        "status": "obowiązujący",
+        "type": "Ustawa",
+        "title": "Ustawa zmieniająca ustawę o zryczałtowanym podatku dochodowym",
+        "references": {"Akty zmienione": [{"id": "DU/1998/930", "date": "2026-12-10"}]},
+    }
+    zrodla = FikcyjneZrodla()
+    zrodla.dodaj(sprawdz_przepisy.adres_zmian(OD), json.dumps({"count": 1, "items": [pozycja], "totalCount": 1}).encode())
+    raport = _czujka.Raport()
+    sprawdz_przepisy.sprawdz_zmiany_eli(raport, zrodla, od=OD)
+    assert len(raport.zmiany) == 1
+    tresc = raport.zmiany[0].tresc
+    oczekiwane = {
+        "ryczalt_stawka_pkt_1": ("art. 12 ust. 1 pkt 1", "art. 12 ust. 1 pkt 1 lit. a"),
+        "ryczalt_stawka_pkt_2": ("art. 12 ust. 1 pkt 2",),
+        "ryczalt_stawka_pkt_2a": ("art. 12 ust. 1 pkt 2a",),
+        "ryczalt_stawka_pkt_2b": ("art. 12 ust. 1 pkt 2b",),
+        "ryczalt_stawka_pkt_3": ("art. 12 ust. 1 pkt 3",),
+        "ryczalt_stawka_pkt_5": ("art. 12 ust. 1 pkt 5",),
+        "ryczalt_stawka_pkt_6": ("art. 12 ust. 1 pkt 6",),
+        "ryczalt_stawka_pkt_7": ("art. 12 ust. 1 pkt 7",),
+    }
+    for klucz, miejsca in oczekiwane.items():
+        assert f"`{klucz}` ({'; '.join(miejsca)})" in tresc
+    assert tresc.count("`ryczalt_stawka_pkt_") == len(oczekiwane)
+
+
 def test_powtorzony_wpis_zlozony_w_jedno_zgloszenie() -> None:
     """Ten sam akt podany w rejestrze dwukrotnie dostaje jedno zgłoszenie i dopisek w logu."""
     zrodla = zrodla_zmian_eli()
@@ -551,6 +585,14 @@ def test_token_github_idzie_w_naglowku_wydani(monkeypatch: pytest.MonkeyPatch) -
 
 
 # --- Akty bazowe: pokrycie weryfikacją ELI ---
+
+
+def test_eli_z_podstawy_regul_pokryte_akty_bazowe_albo_znane() -> None:
+    """Każdy ELI z `podstawy` reguł jest pilnowany przez czujkę albo znany z wyszukiwania frazy."""
+    znane = set().union(*(fraza.znane for fraza in sprawdz_przepisy.FRAZY_TYTULOW))
+    podstawy = {podstawa.eli for regula in sprawdz_przepisy.rr.REGULY for podstawa in regula.podstawy}
+    assert "DU/1998/930" in podstawy
+    assert sorted(podstawy - set(sprawdz_przepisy.AKTY_BAZOWE) - znane) == []
 
 
 def test_akty_bazowe_pokryte_weryfikacja_z_api_eli() -> None:

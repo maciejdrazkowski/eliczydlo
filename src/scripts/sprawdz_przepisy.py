@@ -94,11 +94,13 @@ from eliczydlo.podatki import ryczalt  # noqa: E402
 
 @dataclass(frozen=True)
 class AktBazowy:
-    """Akt, którego zmiana może dotknąć wartości liczone przez program."""
+    """Akt, którego zmiana może dotknąć wartości liczone przez program.
+
+    Klucze, których dotyka akt, nie są tu wpisane: wynikają z `podstawy` reguł
+    w rejestrze (`klucze_aktu`), więc jedno źródło prawdy nie rozjedzie się z listą.
+    """
 
     nazwa: str
-    #: Klucze `src/eliczydlo/podatki/rejestr_regul.py`, których dotyka ten akt.
-    klucze: tuple[str, ...] = ()
 
 
 #: Identyfikatory potwierdzone zapytaniami do API ELI (plik
@@ -106,57 +108,31 @@ class AktBazowy:
 #: potwierdzenia nie ma prawa tu wejść. Prawo przedsiębiorców, minimalne
 #: wynagrodzenie i odsetki są tu jako akty bazowe rozporządzeń, nie ustaw.
 AKTY_BAZOWE: Mapping[str, AktBazowy] = {
-    "DU/1991/350": AktBazowy(
-        "ustawa o podatku dochodowym od osób fizycznych",
-        (
-            "pit_liniowy_stawka",
-            "pit_skala_stawka_i",
-            "pit_skala_stawka_ii",
-            "pit_skala_prog",
-            "pit_skala_kwota_zmniejszajaca_roczna",
-            "pit_danina_solidarnosciowa_prog",
-            "pit_danina_solidarnosciowa_stawka",
-        ),
-    ),
-    "DU/2004/535": AktBazowy("ustawa o podatku od towarów i usług", ("limit_zwolnienia_vat_art113",)),
+    "DU/1991/350": AktBazowy("ustawa o podatku dochodowym od osób fizycznych"),
+    "DU/2004/535": AktBazowy("ustawa o podatku od towarów i usług"),
     "DU/1998/887": AktBazowy("ustawa o systemie ubezpieczeń społecznych"),
-    "DU/2004/2135": AktBazowy(
-        "ustawa o świadczeniach opieki zdrowotnej finansowanych ze środków publicznych",
-        (
-            "skladka_zdrowotna_stawka",
-            "skladka_zdrowotna_stawka_ogolna",
-            "skladka_zdrowotna_minimum",
-            "podstawa_minimalna_skladki_zdrowotnej",
-        ),
-    ),
-    "DU/1992/86": AktBazowy("ustawa o podatku dochodowym od osób prawnych", ("cit_stawka_podstawowa", "cit_stawka_obnizona")),
+    "DU/2004/2135": AktBazowy("ustawa o świadczeniach opieki zdrowotnej finansowanych ze środków publicznych"),
+    "DU/1992/86": AktBazowy("ustawa o podatku dochodowym od osób prawnych"),
     # Terminy, odsetki i zaokrąglenia (art. 63) nie mają kluczy w rejestrze reguł.
     "DU/1997/926": AktBazowy("ustawa - Ordynacja podatkowa"),
     "DU/1998/930": AktBazowy("ustawa o zryczałtowanym podatku dochodowym od niektórych przychodów osiąganych przez osoby fizyczne"),
     # Terminy sprawozdania i zamknięcia roku nie mają kluczy w rejestrze reguł.
     "DU/1994/591": AktBazowy("ustawa o rachunkowości"),
-    "DU/2018/646": AktBazowy("ustawa - Prawo przedsiębiorców", ("ulga_na_start_limit_miesiecy",)),
+    "DU/2018/646": AktBazowy("ustawa - Prawo przedsiębiorców"),
     # Ustawa ramowa: wartości przychodzą z rozporządzeń pod jej podstawą.
     "DU/2002/1679": AktBazowy("ustawa o minimalnym wynagrodzeniu za pracę"),
-    "DU/2025/620": AktBazowy("ustawa o rynku pracy i służbach zatrudnienia", ("fp_stawka",)),
-    "DU/2018/2192": AktBazowy("ustawa o Funduszu Solidarnościowym", ("fs_stawka",)),
-    "DU/2006/1121": AktBazowy("ustawa o ochronie roszczeń pracowniczych w razie niewypłacalności pracodawcy", ("fgsp_stawka",)),
+    "DU/2025/620": AktBazowy("ustawa o rynku pracy i służbach zatrudnienia"),
+    "DU/2018/2192": AktBazowy("ustawa o Funduszu Solidarnościowym"),
+    "DU/2006/1121": AktBazowy("ustawa o ochronie roszczeń pracowniczych w razie niewypłacalności pracodawcy"),
     # Akt bazowy jest rozporządzeniem albo ustawą, a nie obwieszczeniem o jej tekście jednolitym:
     # zmiany przychodzą w ELI pod identyfikatorem aktu, a tekst jednolity jest tylko odnośnikiem.
-    "DU/2002/1673": AktBazowy(
-        "ustawa o ubezpieczeniu społecznym z tytułu wypadków przy pracy i chorób zawodowych",
-        ("zus_stawka_wypadkowa_dzialalnosc",),
-    ),
+    "DU/2002/1673": AktBazowy("ustawa o ubezpieczeniu społecznym z tytułu wypadków przy pracy i chorób zawodowych"),
     "DU/2002/1692": AktBazowy("rozporządzenie o różnicowaniu stopy procentowej składki na ubezpieczenie wypadkowe"),
-    "DU/2003/2255": AktBazowy("ustawa o świadczeniach rodzinnych", ("swiadczenie_rodzicielskie_miesieczne",)),
-    "DU/1999/636": AktBazowy(
-        "ustawa o świadczeniach pieniężnych z ubezpieczenia społecznego w razie choroby i macierzyństwa",
-        ("swiadczenie_rodzicielskie_miesieczne",),
-    ),
-    "DU/2013/403": AktBazowy(
-        "ustawa o przeciwdziałaniu nadmiernym opóźnieniom w transakcjach handlowych",
-        ("odsetki_handlowe_stopa",),
-    ),
+    "DU/2003/2255": AktBazowy("ustawa o świadczeniach rodzinnych"),
+    "DU/1999/636": AktBazowy("ustawa o świadczeniach pieniężnych z ubezpieczenia społecznego w razie choroby i macierzyństwa"),
+    "DU/2013/403": AktBazowy("ustawa o przeciwdziałaniu nadmiernym opóźnieniom w transakcjach handlowych"),
+    # Nowelizacja składki zdrowotnej: art. 4 daje podstawę i minimum na rok składkowy 2025.
+    "DU/2024/1915": AktBazowy("ustawa o zmianie ustawy o świadczeniach opieki zdrowotnej (art. 4, rok składkowy 2025)"),
     "DU/2025/1299": AktBazowy("rozporządzenie o prowadzeniu podatkowej księgi przychodów i rozchodów"),
     "DU/2016/932": AktBazowy("rozporządzenie o przesyłaniu ksiąg podatkowych za pomocą środków komunikacji elektronicznej"),
     "DU/2025/1294": AktBazowy("rozporządzenie o prowadzeniu ewidencji przychodów w ryczałcie"),
@@ -242,7 +218,8 @@ FRAZY_TYTULOW: Sequence[FrazaTytulow] = (
     FrazaTytulow(
         "odsetek ustawowych za opóźnienie w transakcjach handlowych",
         "obwieszczenie MF o wysokości odsetek handlowych na półrocze (klucz `odsetki_handlowe_stopa`)",
-        frozenset({"MP/2026/642", "MP/2025/1257", "MP/2025/602", "MP/2024/1106", "MP/2024/546"}),
+        # Obwieszczenie na półrocze 2024, na które wskazuje rejestr reguł (odsetki za 1.01 do 30.06.2024).
+        frozenset({"MP/2026/642", "MP/2025/1257", "MP/2025/602", "MP/2024/1106", "MP/2024/546", "MP/2023/1465"}),
     ),
     FrazaTytulow(
         "przeciętnego miesięcznego wynagrodzenia w sektorze przedsiębiorstw",
@@ -321,8 +298,23 @@ GRANICA_TRESCI_WYDANIA = 4000
 # --- Zmiany ELI ---
 
 
-def klucze_aktu(akt: AktBazowy) -> str:
-    return ", ".join(f"`{klucz}`" for klucz in akt.klucze) if akt.klucze else "klucze nieprzypisane, sprawdź `podatki gotowosc`"
+def klucze_aktu(eli: str) -> str:
+    """Klucze rejestru z miejscem w akcie, z `podstawy` reguł: `klucz` (art. 12 ust. 1 pkt 1).
+
+    Lista idzie wprost z rejestru, więc reguła dopisana z tym aktem w `podstawy`
+    trafia do zgłoszenia bez zmiany czujki.
+    """
+    jednostki: dict[str, list[str]] = {}
+    for regula in rr.REGULY:
+        for podstawa in regula.podstawy:
+            if podstawa.eli != eli:
+                continue
+            miejsca = jednostki.setdefault(regula.klucz, [])
+            if podstawa.jednostka not in miejsca:
+                miejsca.append(podstawa.jednostka)
+    if not jednostki:
+        return "klucze nieprzypisane, sprawdź `podatki gotowosc`"
+    return ", ".join(f"`{klucz}` ({'; '.join(miejsca)})" for klucz, miejsca in jednostki.items())
 
 
 def dotkniecia_aktu_bazowego(referencje: object, akty: Mapping[str, AktBazowy], od: str) -> list[str]:
@@ -352,7 +344,7 @@ def dotkniecia_aktu_bazowego(referencje: object, akty: Mapping[str, AktBazowy], 
                 continue
             kiedy = f" od {data}" if data else ""
             rodzaj = "zmienia" if klucz == "Akty zmienione" else "ogłasza tekst jednolity"
-            wiersze.append(f"- {akt.nazwa} (`{eli}`): {rodzaj}{kiedy}; klucze rejestru: {klucze_aktu(akt)}")
+            wiersze.append(f"- {akt.nazwa} (`{eli}`): {rodzaj}{kiedy}; klucze rejestru: {klucze_aktu(eli)}")
     return wiersze
 
 
