@@ -79,8 +79,8 @@ from hashlib import sha256
 #: 1 stycznia do 31 grudnia), bo o tym, czy kwota „obowiązuje" w danym
 #: roku, rozstrzyga rok podatkowy, nie rok składkowy.
 ZAKRES_INFORMACYJNY = "informacyjny"
-#: `WEZWANIA` — reguła czytana wyłącznie przy sporządzaniu wezwania do
-#: zapłaty (`faktury.wezwanie`). Okna są PÓŁROCZNE, jak obwieszczenia M.P.,
+#: `WEZWANIA` — reguła czytana przy odsetkach od zaległości i przy wezwaniu do
+#: zapłaty (`faktury.wezwanie`). Okna są obwieszczeniami M.P. (półrocznymi albo od dnia ogłoszenia),
 #: więc roku kalendarzowego nie da się mieć kompletnego w grudniu poprzedzającym.
 #: Dlatego reguła nie wchodzi do inwentarza gotowości roku (`inwentarz`).
 #: Kompletności pilnuje `obowiazujaca`: dzień bez obwieszczenia to odmowa
@@ -273,6 +273,14 @@ RYCZALT_STAWKA_PKT_7 = "ryczalt_stawka_pkt_7"
 #: obwieszczeń (1 stycznia do 30 czerwca, 1 lipca do 31 grudnia). Dzień bez
 #: obwieszczenia odmawia `obowiazujaca`; gotowość roku ich nie liczy.
 ODSETEKI_HANDLOWE_STOPA = "odsetki_handlowe_stopa"
+#: Stawka odsetek za zwłokę od zaległości podatkowych i składek (art. 56 § 1 OP,
+#: obwieszczenie w M.P. z art. 56d). Czyta ją `uslugi.zaleglosci` przy odsetkach
+#: od pozycji zaległości; zakres WEZWANIA, jak odsetki handlowe: okno jest obwieszczeniem.
+ODSETKI_ZA_ZWLOKE_STAWKA = "odsetki_za_zwloke_stawka"
+#: Opłata operatora wyznaczonego za traktowanie przesyłki listowej jako poleconej
+#: (art. 54 § 1 pkt 5 OP): odsetek nie nalicza się, jeżeli nie przekraczają jej
+#: trzykrotności. Wartość z cennika usług powszechnych, nie z ustawy.
+OPLATA_ZA_POLECENIE = "oplata_za_polecenie"
 
 #: Składki społeczne przedsiębiorcy — stawki składek (art. 22 ust. 1
 #: u.s.u.s.), prognozowane przeciętne wynagrodzenie i roczny limit
@@ -1789,6 +1797,41 @@ REGULY: tuple[Regula, ...] = (
             Podstawa("MP/2026/642", "pkt 2"),
         ),
     ),
+    Regula(
+        klucz=ODSETKI_ZA_ZWLOKE_STAWKA,
+        wartosc=Decimal("0.105"),
+        obowiazuje_od=date(2026, 3, 10),
+        obowiazuje_do=date(2026, 12, 31),
+        zrodlo=(
+            "obwieszczenie Ministra Finansów i Gospodarki z 6.03.2026 r. w sprawie "
+            "stawki odsetek za zwłokę od zaległości podatkowych (M.P. 2026 poz. 269, "
+            "ogłoszone 10.03.2026), pkt 1: 10,50 % kwoty zaległości w stosunku rocznym. "
+            "Obwieszczenia na 2027 w ELI nie ma (stan 15.12.2026), więc okno kończy się "
+            "31.12.2026 i program nie zgaduje stawki na 2027. Tekst z API ELI "
+            "(api.sejm.gov.pl/eli/acts/MP/2026/269)"
+        ),
+        zakres=ZAKRES_WEZWANIA,
+        podstawy=(
+            Podstawa("DU/1997/926", "art. 56 § 1"),
+            Podstawa("MP/2026/269", "pkt 1"),
+        ),
+    ),
+    Regula(
+        klucz=OPLATA_ZA_POLECENIE,
+        wartosc=Decimal("2.90"),
+        obowiazuje_od=date(2025, 3, 1),
+        obowiazuje_do=None,
+        zrodlo=(
+            "Cennik usług powszechnych w obrocie krajowym i zagranicznym, Poczta Polska "
+            "S.A., obowiązuje od 1.03.2025 r., przypis * do poz. 3: opłata za traktowanie "
+            "przesyłki listowej jako poleconej w wysokości 2,90 zł. Plik pobrany 15.12.2026 "
+            "z poczta-polska.pl (strona listu poleconego krajowego, zmieniona 18.08.2026, "
+            "cennik_uslug_powszechnych_w_obrocie_krajowym_i_zagranicznym_022025.pdf). "
+            "Do odwołania: program nie zna późniejszego cennika"
+        ),
+        zakres=ZAKRES_WEZWANIA,
+        podstawy=(Podstawa("DU/1997/926", "art. 54 § 1 pkt 5"),),
+    ),
 )
 
 #: Gdzie wziąć wartość klucza, gdy na pytany dzień jej brakuje. Jedno
@@ -1972,6 +2015,15 @@ GDZIE_SZUKAC: dict[str, str] = {
         "opóźnieniom w transakcjach handlowych); stawka dla transakcji, "
         "w których dłużnikiem nie jest podmiot publiczny będący podmiotem "
         "leczniczym — pkt 2 obwieszczenia"
+    ),
+    ODSETKI_ZA_ZWLOKE_STAWKA: (
+        "obwieszczenie Ministra Finansów w sprawie stawki odsetek za zwłokę od "
+        "zaległości podatkowych (M.P., na podstawie art. 56d Ordynacji podatkowej), "
+        "pkt 1; na 2027 r. obwieszczenia jeszcze nie ma"
+    ),
+    OPLATA_ZA_POLECENIE: (
+        "cennik usług powszechnych operatora wyznaczonego (Poczta Polska), przypis do "
+        "poz. 3: opłata za traktowanie przesyłki listowej jako poleconej"
     ),
 }
 
