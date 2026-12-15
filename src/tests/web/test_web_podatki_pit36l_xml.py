@@ -368,7 +368,7 @@ def _zloz_pit36l_2026(baza_ksiegowa) -> None:
 
 
 def test_korekta_bez_zlozenia_odmawia_bez_pliku(klient, csrf_sesji, ustawienia, podmiot_web, baza_ksiegowa):
-    zasiej_przychod(ustawienia.cfg, baza_ksiegowa, rok_kompletny=True)
+    _zasiej_rok(ustawienia, baza_ksiegowa)
 
     odp = _post(klient, csrf_sesji, "/podatki/pit36l-xml", rok="2026", korekta="1")
 
@@ -380,7 +380,7 @@ def test_korekta_bez_zlozenia_odmawia_bez_pliku(klient, csrf_sesji, ustawienia, 
 def test_korekta_ze_zlozeniem_pisze_plik_obok_zlozonego_i_pobiera_ten_sam(
     klient, csrf_sesji, ustawienia, podmiot_web, baza_ksiegowa
 ):
-    zasiej_przychod(ustawienia.cfg, baza_ksiegowa, rok_kompletny=True)
+    _zasiej_rok(ustawienia, baza_ksiegowa)
     _zloz_pit36l_2026(baza_ksiegowa)
     katalog = ustawienia.cfg.sciezka("biezace") / "2026" / "deklaracje"
 
@@ -412,7 +412,7 @@ def test_korekta_ze_zlozeniem_pisze_plik_obok_zlozonego_i_pobiera_ten_sam(
 def test_korekta_nadplata_powyzej_progu_bez_uzasadnienia_odmawia(
     klient, csrf_sesji, ustawienia, podmiot_web, baza_ksiegowa, monkeypatch
 ):
-    zasiej_przychod(ustawienia.cfg, baza_ksiegowa, rok_kompletny=True)
+    _zasiej_rok(ustawienia, baza_ksiegowa)
     _zloz_pit36l_2026(baza_ksiegowa)
     prawdziwe = pit36l_roczny.wylicz
     monkeypatch.setattr(

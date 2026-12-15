@@ -1578,6 +1578,7 @@ def _pracownicy_bez_listy(cfg, conn, kontekst, ilu: int) -> list[tuple[int, str]
 def test_jdg_z_dziewiecioma_pracownikami_wypadkowa_wlasciciela_wg_stopy_z_zawiadomienia(
     tmp_path, conn, kontekst
 ):
+    _profil_liniowy(conn)
     # Dziewięciu pracowników i właściciel to 10 ubezpieczonych (art. 28 ust. 2 ustawy wypadkowej), więc
     # stopa 1,20 % z kartoteki. Ręcznie: 5652,00 × 1,20 % = 67,824, czyli 67,82 zł (przy 1,67 % byłoby 94,39 zł).
     cfg = _cfg(tmp_path, forma="jdg")
