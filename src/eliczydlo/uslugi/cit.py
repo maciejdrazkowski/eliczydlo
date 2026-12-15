@@ -46,9 +46,12 @@ from datetime import date
 from decimal import Decimal
 from pathlib import Path
 
+import httpx
+
 from eliczydlo.bledy import KonfiguracjaError, PodatkiError
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core.kontekst import Kontekst
+from eliczydlo.kursy import nbp
 from eliczydlo.ksiegi import model as ksiegi_model
 from eliczydlo.ksiegi.model import OkresObrotowy
 from eliczydlo.podatki import cit as podatki_cit
@@ -57,6 +60,7 @@ from eliczydlo.podatki.cit import (
     DochodPodatkowy,
     EwidencjaRoczna,
     KorektaDochodu,
+    PotwierdzenieStawki,
     ProfilCit,
     RodzajRoznicy,
     RoznicaPodatkowa,
@@ -81,6 +85,9 @@ __all__ = [
     "ewidencja_roczna",
     "historia_profili",
     "miesiace_zaliczek",
+    "PotwierdzenieStawki",
+    "potwierdz_stawke",
+    "potwierdzenie_stawki",
     "profil",
     "profil_lub_brak",
     "roznice",
@@ -213,6 +220,63 @@ def roznice(
 # ---------------------------------------------------------------------
 # Wyliczenia
 # ---------------------------------------------------------------------
+
+
+# ---------------------------------------------------------------------
+# Stawka 9%: potwierdzenie warunków
+# ---------------------------------------------------------------------
+
+
+def potwierdz_stawke(
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    okres_id: int,
+    ust_1a: bool,
+    ust_1c: bool,
+    zyski_kapitalowe: bool,
+    client: httpx.Client | None = None,
+) -> PotwierdzenieStawki:
+    """Zapisuje odpowiedzi na warunki stawki 9% i kurs NBP z pierwszego dnia
+    roboczego roku podatkowego (art. 19 ust. 1 pkt 2 lit. a), i zwraca to, co
+    zostało zapisane.
+
+    Kurs bierze się tu, na polecenie człowieka, a nie w czasie liczenia
+    zaliczki. Brak kursu (sieć, dzień jeszcze nieogłoszony) odmawia i nic nie
+    zapisuje, więc stawka nie opiera się na kursie, którego nie ma."""
+    okres = ksiegi_model.okres_po_id(conn, okres_id)
+    dzien = podatki_cit.pierwszy_dzien_roboczy(okres.data_od)
+    with operacja(conn, kontekst):
+        wynik = nbp.kurs_dnia("EUR", dzien, client=client)
+        if wynik.blad is not None or wynik.kurs is None:
+            raise PodatkiError(
+                wynik.komunikat,
+                kod="podatki.cit_brak_kursu_nbp",
+            )
+        assert wynik.tabela is not None
+        assert wynik.data_publikacji is not None
+        podatki_cit.zapisz_potwierdzenie_stawki(
+            conn,
+            okres=okres,
+            ust_1a=ust_1a,
+            ust_1c=ust_1c,
+            zyski_kapitalowe=zyski_kapitalowe,
+            dzien_kursu=dzien,
+            kurs=wynik.kurs,
+            tabela=wynik.tabela,
+            data_publikacji=wynik.data_publikacji,
+        )
+    potwierdzenie = podatki_cit.potwierdzenie_stawki(conn, okres)
+    assert potwierdzenie is not None
+    return potwierdzenie
+
+
+def potwierdzenie_stawki(
+    conn: sqlite3.Connection, *, okres_id: int
+) -> PotwierdzenieStawki | None:
+    """Ostatnie potwierdzenie warunków stawki tego okresu albo `None`. Czysty odczyt."""
+    okres = ksiegi_model.okres_po_id(conn, okres_id)
+    return podatki_cit.potwierdzenie_stawki(conn, okres)
 
 
 def dochod_podatkowy(

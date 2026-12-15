@@ -152,7 +152,7 @@ from eliczydlo.podatki import pit37 as podatki_pit37
 from eliczydlo.podatki import profil as podatki_profil
 from eliczydlo.podatki import pit36l_roczny
 from eliczydlo.podatki import skladka_roczna
-from eliczydlo.podatki.cit import RODZAJE_ROZNIC
+from eliczydlo.podatki.cit import PotwierdzenieStawki, RODZAJE_ROZNIC
 from eliczydlo.podatki import danina_solidarnosciowa
 from eliczydlo.podatki import wplaty as podatki_wplaty
 from eliczydlo.podatki.danina_solidarnosciowa import DaninaSolidarnosciowa
@@ -5801,6 +5801,21 @@ class DaneProfiluCit:
 
 
 @dataclass(frozen=True)
+class DanePotwierdzeniaStawkiCit:
+    """Ostatnie potwierdzenie warunków stawki 9% okresu, już jako napisy dla
+    okna i strony: liczby z dziennika (kurs) klient dostaje w postaci tekstu,
+    bez przeliczania po swojej stronie."""
+
+    ust_1a: bool
+    ust_1c: bool
+    zyski_kapitalowe: bool
+    dzien_kursu: str
+    kurs: str
+    tabela: str
+    data_publikacji: str
+
+
+@dataclass(frozen=True)
 class WierszHistoriiCit:
     obowiazuje_od: str
     obowiazuje_do: str
@@ -5886,6 +5901,54 @@ def pobierz_profil_cit(
             profil.czestotliwosc_zaliczek
         ],
         podstawa=profil.podstawa,
+    )
+
+
+def _dane_potwierdzenia_cit(p: PotwierdzenieStawki) -> DanePotwierdzeniaStawkiCit:
+    return DanePotwierdzeniaStawkiCit(
+        ust_1a=p.ust_1a,
+        ust_1c=p.ust_1c,
+        zyski_kapitalowe=p.zyski_kapitalowe,
+        dzien_kursu=p.dzien_kursu.isoformat(),
+        kurs=str(p.kurs).replace(".", ","),
+        tabela=p.tabela,
+        data_publikacji=p.data_publikacji.isoformat(),
+    )
+
+
+def pobierz_potwierdzenie_stawki_cit(
+    cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst, okres_id: int
+) -> DanePotwierdzeniaStawkiCit | None:
+    """Ostatnie potwierdzenie warunków stawki 9% okresu albo `None`, gdy go
+    jeszcze nie ma. Czysty odczyt."""
+    wynik = uslugi_cit.potwierdzenie_stawki(conn, okres_id=okres_id)
+    return None if wynik is None else _dane_potwierdzenia_cit(wynik)
+
+
+def potwierdz_stawke_cit(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    okres_id: int,
+    ust_1a: bool,
+    ust_1c: bool,
+    zyski_kapitalowe: bool,
+    client: httpx.Client | None = None,
+) -> DanePotwierdzeniaStawkiCit:
+    """Zapis odpowiedzi człowieka na warunki stawki 9% i kursu NBP z pierwszego
+    dnia roboczego roku podatkowego — ten sam zapis co CLI `cit stawka
+    potwierdz`. Brak kursu odmawia i nic nie zapisuje."""
+    return _dane_potwierdzenia_cit(
+        uslugi_cit.potwierdz_stawke(
+            conn,
+            kontekst=kontekst,
+            okres_id=okres_id,
+            ust_1a=ust_1a,
+            ust_1c=ust_1c,
+            zyski_kapitalowe=zyski_kapitalowe,
+            client=client,
+        )
     )
 
 

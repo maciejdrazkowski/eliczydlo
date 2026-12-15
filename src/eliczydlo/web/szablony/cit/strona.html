@@ -64,6 +64,30 @@
   {% endif %}
 </section>
 
+{% if okresy %}
+<section aria-labelledby="naglowek-stawka">
+  <div class="karta-naglowek"><h2 id="naglowek-stawka"><svg class="ikona" aria-hidden="true"><use href="{{ statyka('ikony.svg') }}#waga"/></svg>Warunki stawki 9%</h2></div>
+  <p class="przypis">Stawka 9% przysługuje, gdy nie ma wyłączeń z ust. 1a i 1c ani zysków kapitałowych, a przychód roku mieści się w limicie. Potwierdzasz to tutaj, a program zapisuje kurs NBP z pierwszego dnia roboczego roku. Bez potwierdzenia program nie liczy stawki 9%.</p>
+  <form method="post" action="/cit/stawka/potwierdz" hx-post="/cit/stawka/potwierdz" hx-target="#wynik-stawka">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <input type="hidden" name="token_operacji" value="{{ token_stawka }}">
+    <div class="pole"><label for="stawka-okres">Okres obrotowy</label>
+    <select id="stawka-okres" name="okres_id" required>
+      {% for o in okresy %}<option value="{{ o.id }}"{% if o.id == okres_id %} selected{% endif %}>{{ o.etykieta }}</option>{% endfor %}
+    </select></div>
+    <div class="pole"><label for="stawka-1a">Wyłączenie z ust. 1a (utworzenie przez przekształcenie albo wniesienie składników powyżej 10 000 euro, w tym roku lub poprzednim)</label>
+    <select id="stawka-1a" name="wylaczenie_1a" required><option value="">— wybierz —</option><option value="nie">nie</option><option value="tak">tak</option></select></div>
+    <div class="pole"><label for="stawka-1c">Wyłączenie z ust. 1c (podział albo wkład, w tym roku lub poprzednim)</label>
+    <select id="stawka-1c" name="wylaczenie_1c" required><option value="">— wybierz —</option><option value="nie">nie</option><option value="tak">tak</option></select></div>
+    <div class="pole"><label for="stawka-zyski">Zyski kapitałowe w okresie</label>
+    <select id="stawka-zyski" name="zyski_kapitalowe" required><option value="">— wybierz —</option><option value="nie">nie</option><option value="tak">tak</option></select></div>
+    <button type="submit">Potwierdź warunki</button>
+  </form>
+  <div id="wynik-stawka" aria-live="polite"></div>
+  {% if stawka %}{{ dane(stawka) }}{% elif okres_id %}{{ komunikat("uwaga", "Okres nie ma potwierdzenia warunków stawki 9%. Bez niego program nie liczy stawki 9%.") }}{% endif %}
+</section>
+{% endif %}
+
 <section aria-labelledby="naglowek-roczne">
   <div class="karta-naglowek"><h2 id="naglowek-roczne"><svg class="ikona" aria-hidden="true"><use href="{{ statyka('ikony.svg') }}#raport"/></svg>Zestawienie roczne (dane do CIT-8)</h2></div>
   {% if profil %}

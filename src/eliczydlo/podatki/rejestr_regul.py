@@ -217,20 +217,16 @@ PIT_STRATA_LATA = "pit_strata_lata"
 #: zmieniała już jedną bez drugiej (15% → 9% w 2019 r., przy
 #: niezmienionych 19%).
 #:
-#: LIMITU MAŁEGO PODATNIKA W REJESTRZE NIE MA — świadomie.
-#: `[WIEDZA]` limit jest wyrażony w EURO i przeliczany kursem NBP z
-#: pierwszego dnia roboczego października roku poprzedniego, więc
-#: reguła „2 000 000 EUR" bez tego kursu nie odpowiada na żadne
-#: pytanie, a z kursem byłaby regułą, której program i tak nie umie
-#: zweryfikować (nie zna przychodu spółki za rok poprzedni — pierwszy
-#: rok nie ma poprzednika, a lata dalsze mogą mieć księgi prowadzone
-#: gdzie indziej). Status podatnika wpisuje więc CZŁOWIEK do
-#: `profil_cit` i podaje w kolumnie `podstawa`, skąd go ma. Klucz
-#: zakodowany „na wszelki wypadek" trafiłby do `inwentarz` i
-#: `raport_gotowosci` jako pozycja do zdobycia co roku — czyli praca
-#: zlecona właścicielowi dla reguły, której nikt nie czyta.
+#: STATUS małego podatnika (art. 4a pkt 10) program NIE sprawdza: jego
+#: limit dotyczy przychodu POPRZEDNIEGO roku, którego ta baza nie zna,
+#: więc status wpisuje CZŁOWIEK w `profil_cit` i podaje w kolumnie
+#: `podstawa`, skąd go ma.
+#: LIMIT ROKU z art. 19 ust. 1 pkt 2 lit. a to co innego: program sprawdza
+#: go sam, bo przychód bieżącego roku ma w księgach. Kwota w euro leży tutaj;
+#: złote liczy `kursy.nbp.przelicz_euro` kursem z dnia, który wskazuje przepis.
 CIT_STAWKA_PODSTAWOWA = "cit_stawka_podstawowa"
 CIT_STAWKA_OBNIZONA = "cit_stawka_obnizona"
+CIT_LIMIT_PRZYCHODOW_EURO = "cit_limit_przychodow_euro"
 #: Limit zwolnienia podmiotowego z VAT — art. 113 ust. 1 ustawy o VAT.
 #: Kwota z USTAWY (zmieniana nowelizacjami, nie ogłaszana co roku
 #: rozporządzeniem), więc okna mają końce rokolarne tylko po to, żeby
@@ -1461,6 +1457,27 @@ REGULY: tuple[Regula, ...] = (
         ),
     ),
     Regula(
+        klucz=CIT_LIMIT_PRZYCHODOW_EURO,
+        wartosc=Decimal("2000000"),
+        obowiazuje_od=date(2019, 1, 1),
+        obowiazuje_do=None,
+        zrodlo=(
+            "art. 19 ust. 1 pkt 2 lit. a ustawy o podatku dochodowym od osób "
+            "prawnych (t.j. Dz.U. 2026 poz. 554) — kwota 2 000 000 euro, do której "
+            "przychody roku podatkowego uprawniają do stawki 9%. Przelicza się ją "
+            "na złote kursem NBP ogłoszonym na pierwszy dzień roboczy roku "
+            "podatkowego, w zaokrągleniu do 1000 zł (lit. b: przy roku innym niż "
+            "12-miesięczny ułamek 1/12 razy liczba pełnych miesięcy). Ta sama kwota "
+            "jest w art. 4a pkt 10 (status małego podatnika), ale tam chodzi o "
+            "przychód POPRZEDNIEGO roku i program jej nie sprawdza. Sprawdzone "
+            "15.12.2026 w tekście jednolitym, art. 19 ust. 1 pkt 2 lit. a i b."
+        ),
+        zakres=ZAKRES_CIT,
+        podstawy=(
+            Podstawa("DU/1992/86", "art. 19 ust. 1 pkt 2 lit. a"),
+        ),
+    ),
+    Regula(
         klucz=LIMIT_ZWOLNIENIA_VAT_ART113,
         wartosc=Decimal("240000.00"),
         obowiazuje_od=date(2026, 1, 1),
@@ -1953,6 +1970,7 @@ GDZIE_SZUKAC: dict[str, str] = {
         "ustawy zasiłkowej"
     ),
     CIT_STAWKA_OBNIZONA: "art. 19 ust. 1 ustawy o CIT",
+    CIT_LIMIT_PRZYCHODOW_EURO: "art. 19 ust. 1 pkt 2 lit. a ustawy o CIT",
     LIMIT_ZWOLNIENIA_VAT_ART113: (
         "art. 113 ust. 1 ustawy o VAT (limit zwolnienia podmiotowego; "
         "tekst jednolity Dz.U. 2026 poz. 1263)"

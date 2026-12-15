@@ -23,6 +23,7 @@ from eliczydlo.klienci import polecenia
 from eliczydlo.klienci import sesja as sesja_bazy
 from eliczydlo.uslugi import cit as uslugi_cit
 from eliczydlo.uslugi import ksiegi as uslugi_ksiegi
+from tests.conftest import potwierdz_stawke_cit_testowo
 from tests.web.dane_ekranow import ROK, liczba
 from tests.web.mapa_pokrycia import pokrywa_mutacje
 from tests.web.pomocnicze import zaloguj
@@ -49,6 +50,7 @@ def _okres_i_kartoteka(ustawienia, conn) -> int:
         czestotliwosc_zaliczek="miesieczna",
         podstawa="uchwała wspólników 2026-01-02",
     )
+    potwierdz_stawke_cit_testowo(conn, okres_id)
     return okres_id
 
 
@@ -178,3 +180,79 @@ def test_nkup_reczny_na_stronie_odmawia_bez_wiersza(
     assert komunikat in html.unescape(odp.text)
     assert liczba(baza_ksiegowa, "SELECT count(*) FROM roznica_podatkowa WHERE rodzaj = 'nkup'") == 0
     assert liczba(baza_ksiegowa, "SELECT count(*) FROM nkup_dra") == 0
+
+
+@SPOLKA
+@pokrywa_mutacje("potwierdz_stawke_cit")
+def test_potwierdzenie_stawki_na_stronie_zapisuje_odpowiedzi_i_kurs(
+    klient, csrf_sesji, konto, zegar, ustawienia, baza_ksiegowa, forma_prawna, monkeypatch
+):
+    """POST formularza warunków stawki 9% zapisuje w dzienniku okresu odpowiedzi i kurs NBP,
+    tak samo jak CLI `cit stawka potwierdz`. Kurs podstawiony: sieci w teście nie ma."""
+    from decimal import Decimal
+
+    from eliczydlo.kursy import nbp
+
+    okres_id = _okres_i_kartoteka(ustawienia, baza_ksiegowa)
+    przed = liczba(
+        baza_ksiegowa,
+        "SELECT count(*) FROM dziennik_zdarzen WHERE operacja = 'potwierdzenie_stawki_cit' AND encja_id = ?",
+        okres_id,
+    )
+    monkeypatch.setattr(
+        nbp,
+        "kurs_dnia",
+        lambda waluta, dzien, client=None: nbp.WynikKursu(
+            waluta=waluta,
+            na_dzien=dzien,
+            kurs=Decimal("4.2763"),
+            tabela="001/A/NBP/2026",
+            data_publikacji=dzien,
+        ),
+    )
+    odp = klient.post(
+        "/cit/stawka/potwierdz",
+        data={
+            "csrf": csrf_sesji,
+            "token_operacji": TOKEN,
+            "okres_id": str(okres_id),
+            "wylaczenie_1a": "nie",
+            "wylaczenie_1c": "nie",
+            "zyski_kapitalowe": "nie",
+        },
+    )
+    assert odp.status_code == 200
+    assert "Potwierdzono warunki stawki 9%" in html.unescape(odp.text)
+    assert liczba(
+        baza_ksiegowa,
+        "SELECT count(*) FROM dziennik_zdarzen WHERE operacja = 'potwierdzenie_stawki_cit' AND encja_id = ?",
+        okres_id,
+    ) == przed + 1
+
+
+@SPOLKA
+def test_potwierdzenie_stawki_bez_jednej_odpowiedzi_to_400_i_nic_nie_zapisuje(
+    klient, csrf_sesji, konto, zegar, ustawienia, baza_ksiegowa, forma_prawna
+):
+    """Brak odpowiedzi na któreś z trzech pytań to błąd żądania: program nie zgaduje wyłączeń."""
+    okres_id = _okres_i_kartoteka(ustawienia, baza_ksiegowa)
+    przed = liczba(
+        baza_ksiegowa,
+        "SELECT count(*) FROM dziennik_zdarzen WHERE operacja = 'potwierdzenie_stawki_cit'",
+    )
+    odp = klient.post(
+        "/cit/stawka/potwierdz",
+        data={
+            "csrf": csrf_sesji,
+            "token_operacji": TOKEN,
+            "okres_id": str(okres_id),
+            "wylaczenie_1a": "nie",
+            "wylaczenie_1c": "",
+            "zyski_kapitalowe": "nie",
+        },
+    )
+    assert odp.status_code == 400
+    assert liczba(
+        baza_ksiegowa,
+        "SELECT count(*) FROM dziennik_zdarzen WHERE operacja = 'potwierdzenie_stawki_cit'",
+    ) == przed

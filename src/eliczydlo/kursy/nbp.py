@@ -43,7 +43,7 @@ import json
 import re
 from dataclasses import dataclass
 from datetime import date, timedelta
-from decimal import Decimal
+from decimal import ROUND_HALF_UP, Decimal
 
 import httpx
 
@@ -117,10 +117,15 @@ def pobierz(
     waluta: str,
     na_dzien: date,
     client: httpx.Client | None = None,
+    *,
+    tylko_ten_dzien: bool = False,
 ) -> WynikKursu:
     """Kurs średni NBP tabeli A z ostatniego dnia roboczego poprzedzającego
     `na_dzien`, z numerem tabeli i datą publikacji. Tylko na polecenie;
-    wynik jest propozycją do zatwierdzenia."""
+    wynik jest propozycją do zatwierdzenia.
+
+    `tylko_ten_dzien=True` bierze tabelę ogłoszoną DOKŁADNIE na `na_dzien`
+    (patrz `kurs_dnia`) i nigdy nie schodzi wstecz."""
     kod = waluta.strip().upper()
     if not _KOD_WALUTY.fullmatch(kod):
         raise NieprawidloweDaneError(
@@ -135,7 +140,7 @@ def pobierz(
     wlasny_klient = client is None
     http = client or httpx.Client(timeout=_HTTP_TIMEOUT_S)
     try:
-        dzien = na_dzien - timedelta(days=1)
+        dzien = na_dzien if tylko_ten_dzien else na_dzien - timedelta(days=1)
         for _ in range(MAX_DNI_WSTECZ):
             try:
                 odp = http.get(f"{_BASE_URL}/{dzien.isoformat()}/", params={"format": "json"})
@@ -143,6 +148,17 @@ def pobierz(
                 tabele = json.loads(odp.text, parse_float=Decimal)
             except httpx.HTTPStatusError as exc:
                 if exc.response.status_code == 404:
+                    if tylko_ten_dzien:
+                        return WynikKursu(
+                            waluta=kod,
+                            na_dzien=na_dzien,
+                            blad=(
+                                f"NBP nie ogłosił tabeli A na dzień {dzien.isoformat()} "
+                                "(weekend, święto albo dzień, którego tabela jeszcze "
+                                "nie istnieje). Przepis wskazuje ten dzień, więc program "
+                                "nie szuka kursu z innego dnia."
+                            ),
+                        )
                     # Brak publikacji w tym dniu (weekend, święta) —
                     # schodzimy do dnia wcześniejszego, w granicy limitu.
                     dzien -= timedelta(days=1)
@@ -220,3 +236,38 @@ def pobierz(
     finally:
         if wlasny_klient:
             http.close()
+
+
+def kurs_dnia(
+    waluta: str,
+    dzien: date,
+    client: httpx.Client | None = None,
+) -> WynikKursu:
+    """Kurs średni NBP OGŁOSZONY NA `dzien` (tabela o tej dacie publikacji).
+
+    To jest kurs z dnia, który wskazuje przepis, np. „średnim kursem
+    ogłoszonym na pierwszy dzień roboczy roku podatkowego” (art. 19 ust. 1
+    pkt 2 lit. a ustawy o CIT). Dlatego nie schodzi wstecz jak `pobierz`:
+    dzień bez tabeli (weekend, święto, dzień jeszcze nieogłoszony) to
+    błąd, a nie kurs z innego dnia. Dnia z przyszłości odmawia `pobierz`,
+    bo NBP jeszcze nie ogłosił tabeli. Tak samo jak `pobierz`: sieć rusza
+    tylko na polecenie, a awaria wraca w `blad`."""
+    return pobierz(waluta, dzien, client, tylko_ten_dzien=True)
+
+
+def przelicz_euro(kwota_euro: Decimal, kurs: Decimal) -> Decimal:
+    """Kwota w euro przeliczona na złote kursem NBP, w zaokrągleniu do 1000 zł.
+
+    Zaokrąglenie jest arytmetyczne (łącznie z połową w górę), bo tak
+    czytamy „w zaokrągleniu do 1000 zł” w przepisach o limitach euro.
+    Przelicza wołający, który zna przepis: to on wybiera kwotę w euro i
+    dzień kursu (np. dzień roboczy roku podatkowego), a kurs bierze z
+    `kurs_dnia` albo z zapisu, który wcześniej potwierdził człowiek. Funkcja
+    nie woła sieci i nie zgaduje kursu: kurs ma być dodatni."""
+    if kurs <= 0:
+        raise NieprawidloweDaneError(
+            f"Kurs {kurs} nie może być zerowy ani ujemny, więc kwoty w złotych "
+            "nie da się policzyć."
+        )
+    tysiace = (kwota_euro * kurs / Decimal(1000)).quantize(Decimal(1), rounding=ROUND_HALF_UP)
+    return tysiace * Decimal(1000)

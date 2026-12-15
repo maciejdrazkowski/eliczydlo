@@ -75,7 +75,12 @@ _KODY_NIEZNANEJ: frozenset[str] = frozenset(
     }
 )
 _KODY_NIEZNANEJ_CIT: frozenset[str] = frozenset(
-    {"podatki.profil_cit_nieustalony", "podatki.cit_dzien_poza_okresem"}
+    {
+        "podatki.profil_cit_nieustalony",
+        "podatki.cit_dzien_poza_okresem",
+        "podatki.cit_brak_potwierdzenia_stawki",
+        "podatki.cit_kurs_nie_z_dnia_przepisu",
+    }
 )
 
 Status = Literal["kwota", "nieznana", "nie_dotyczy"]

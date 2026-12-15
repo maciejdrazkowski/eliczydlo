@@ -86,6 +86,7 @@ def _widok(kon: KontekstEkranu, miesiac: str | None, okres_id: int | None) -> tu
             }
             for h in historia
         ],
+        "stawka": None,
         "okres_roznic": roznice.okres_nazwa,
         "brak_okresu": _BRAK_OKRESU_ROZNICE,
         "roznice_puste": _ROZNICE_PUSTE,
@@ -105,12 +106,29 @@ def _widok(kon: KontekstEkranu, miesiac: str | None, okres_id: int | None) -> tu
         "miesiac": miesiac or "",
         "okres_id": "" if okres_id is None else str(okres_id),
         "token_nkup": operacje.nowy_token(),
+        "token_stawka": operacje.nowy_token(),
         "zaliczka": None,
         "roczne": None,
         "kolumny_rocznych": _KOLUMNY_ROCZNE,
         "wiersze_roczne": [],
         "blad": "",
     }
+    if okres_id is not None:
+        potwierdzenie = polecenia.pobierz_potwierdzenie_stawki_cit(
+            kon.cfg, kon.conn, kontekst=kontekst, okres_id=okres_id
+        )
+        widok["stawka"] = (
+            None
+            if potwierdzenie is None
+            else [
+                ("Wyłączenie z ust. 1a", "tak" if potwierdzenie.ust_1a else "nie"),
+                ("Wyłączenie z ust. 1c", "tak" if potwierdzenie.ust_1c else "nie"),
+                ("Zyski kapitałowe", "tak" if potwierdzenie.zyski_kapitalowe else "nie"),
+                ("Kurs EUR z dnia", potwierdzenie.dzien_kursu),
+                ("Kurs EUR (NBP)", potwierdzenie.kurs),
+                ("Tabela NBP", potwierdzenie.tabela),
+            ]
+        )
     status = 200
     if profil is None and (miesiac or okres_id is not None):
         widok["blad"] = BRAK_PROFILU
@@ -192,6 +210,49 @@ def dodaj_nkup(
 
         wynik, stan = operacje.jednorazowo(kon.ust, "cit_nkup_reczny", token_operacji, wykonaj)
     return odpowiedz_wyniku(request, "Ewidencja różnic", wynik, stan)
+
+
+_ODPOWIEDZI_TAK_NIE = ("tak", "nie")
+
+
+@router.post("/cit/stawka/potwierdz")
+def potwierdz_stawke(
+    request: Request,
+    token_operacji: str = Form(""),
+    okres_id: str = Form(""),
+    wylaczenie_1a: str = Form(""),
+    wylaczenie_1c: str = Form(""),
+    zyski_kapitalowe: str = Form(""),
+) -> Response:
+    """Potwierdzenie warunków stawki 9% i kursu NBP. Ta sama funkcja co CLI
+    `cit stawka potwierdz`. Brak którejkolwiek odpowiedzi to błąd żądania, bo
+    program nie zgaduje wyłączeń ani zysków kapitałowych."""
+    if not okres_id.strip().isdigit():
+        raise HTTPException(status_code=400, detail="Zły numer okresu obrotowego.")
+    if any(odpowiedz not in _ODPOWIEDZI_TAK_NIE for odpowiedz in (wylaczenie_1a, wylaczenie_1c, zyski_kapitalowe)):
+        raise HTTPException(status_code=400, detail="Trzeba odpowiedzieć tak albo nie na każde pytanie.")
+    operacje.sprawdz_token(token_operacji)
+    with otworz(request, EKRAN) as kon:
+
+        def wykonaj() -> dict[str, str]:
+            potwierdzenie = polecenia.potwierdz_stawke_cit(
+                kon.cfg,
+                kon.conn,
+                kontekst=kon.kontekst(f"strona: warunki stawki 9% okresu {okres_id}"),
+                okres_id=int(okres_id),
+                ust_1a=wylaczenie_1a == "tak",
+                ust_1c=wylaczenie_1c == "tak",
+                zyski_kapitalowe=zyski_kapitalowe == "tak",
+            )
+            return {
+                "tekst": (
+                    f"Potwierdzono warunki stawki 9%. Kurs EUR {potwierdzenie.kurs} z dnia "
+                    f"{potwierdzenie.dzien_kursu} (tabela {potwierdzenie.tabela})."
+                )
+            }
+
+        wynik, stan = operacje.jednorazowo(kon.ust, "cit_stawka_potwierdz", token_operacji, wykonaj)
+    return odpowiedz_wyniku(request, "Warunki stawki 9%", wynik, stan, odswiez_widok=True)
 
 
 @router.get(EKRAN.sciezka)

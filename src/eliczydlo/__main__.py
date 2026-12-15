@@ -1976,6 +1976,61 @@ def _polecenie_cit_zaliczka(args: argparse.Namespace) -> int:
     return 0
 
 
+def _polecenie_cit_stawka_potwierdz(args: argparse.Namespace) -> int:
+    """`cit stawka potwierdz` — człowiek potwierdza, że nie zachodzą wyłączenia
+    z art. 19 ust. 1a i 1c ani zyski kapitałowe. Program zapisuje też kurs NBP
+    z pierwszego dnia roboczego roku podatkowego, bo od niego zależy limit
+    przychodów. Bez tego zapisu stawka 9% nie przysługuje: program odmawia,
+    nie przyjmuje domyślnej."""
+    from eliczydlo.uslugi import cit as uslugi_cit
+
+    cfg, conn = _otworz_baze(args)
+    potwierdzenie = uslugi_cit.potwierdz_stawke(
+        conn,
+        kontekst=_kontekst(cfg, f"cit stawka potwierdz {args.okres}"),
+        okres_id=args.okres,
+        ust_1a=args.wylaczenie_1a == "tak",
+        ust_1c=args.wylaczenie_1c == "tak",
+        zyski_kapitalowe=args.zyski_kapitalowe == "tak",
+    )
+    conn.close()
+    print(
+        f"Potwierdzono warunki stawki 9% okresu {args.okres}: wyłączenie z ust. 1a "
+        f"{'tak' if potwierdzenie.ust_1a else 'nie'}, z ust. 1c "
+        f"{'tak' if potwierdzenie.ust_1c else 'nie'}, zyski kapitałowe "
+        f"{'tak' if potwierdzenie.zyski_kapitalowe else 'nie'}. Kurs EUR z dnia "
+        f"{potwierdzenie.dzien_kursu.isoformat()}: "
+        f"{str(potwierdzenie.kurs).replace('.', ',')} (tabela {potwierdzenie.tabela}, "
+        f"publikacja {potwierdzenie.data_publikacji.isoformat()})."
+    )
+    return 0
+
+
+def _polecenie_cit_stawka_pokaz(args: argparse.Namespace) -> int:
+    """`cit stawka pokaz` — ostatnie potwierdzenie warunków stawki okresu.
+    Brak potwierdzenia kończy się kodem 1: bez niego stawki 9% nie ma."""
+    from eliczydlo.uslugi import cit as uslugi_cit
+
+    _cfg, conn = _otworz_baze(args)
+    potwierdzenie = uslugi_cit.potwierdzenie_stawki(conn, okres_id=args.okres)
+    conn.close()
+    if potwierdzenie is None:
+        print(
+            f"Okres {args.okres} nie ma potwierdzenia warunków stawki 9%, więc "
+            "stawka 9% nie przysługuje. Zapisz je poleceniem `cit stawka potwierdz`."
+        )
+        return 1
+    print(
+        f"Okres {args.okres}: wyłączenie z ust. 1a "
+        f"{'tak' if potwierdzenie.ust_1a else 'nie'}, z ust. 1c "
+        f"{'tak' if potwierdzenie.ust_1c else 'nie'}, zyski kapitałowe "
+        f"{'tak' if potwierdzenie.zyski_kapitalowe else 'nie'}. Kurs EUR z dnia "
+        f"{potwierdzenie.dzien_kursu.isoformat()}: "
+        f"{str(potwierdzenie.kurs).replace('.', ',')} (tabela {potwierdzenie.tabela})."
+    )
+    return 0
+
+
 def _polecenie_cit_roczne(args: argparse.Namespace) -> int:
     """Zestawienie danych do CIT-8 z opcjonalnym wydrukiem.
 
@@ -11481,9 +11536,10 @@ def _uruchom(argv: list[str] | None = None) -> int:
         required=True,
         choices=["maly", "rozpoczynajacy", "pozostaly"],
         help=(
-            "„maly” i „rozpoczynajacy” dają stawkę 9%%, „pozostaly” 19%%. Dwa "
-            "tytuły do stawki obniżonej są rozróżnione, bo kontrola pyta o "
-            "PODSTAWĘ jej stosowania, nie o samą stawkę"
+            "„maly” i „rozpoczynajacy” dają stawkę 9%% tylko po `cit stawka "
+            "potwierdz` (warunki i limit roku), „pozostaly” 19%%. Dwa tytuły do "
+            "stawki obniżonej są rozróżnione, bo kontrola pyta o PODSTAWĘ jej "
+            "stosowania, nie o samą stawkę"
         ),
     )
     cit_profil_ustal.add_argument(
@@ -11505,6 +11561,37 @@ def _uruchom(argv: list[str] | None = None) -> int:
     cit_profil_pokaz.add_argument(
         "--na-dzien", dest="na_dzien", default=None, metavar="RRRR-MM-DD"
     )
+
+    cit_stawka_parser = cit_sub.add_parser(
+        "stawka",
+        help="warunki stawki 9% (art. 19 ust. 1 pkt 2 i 1a-1c ustawy o CIT)",
+    )
+    cit_stawka_sub = cit_stawka_parser.add_subparsers(dest="cit_stawka_polecenie")
+    cit_stawka_potwierdz = cit_stawka_sub.add_parser(
+        "potwierdz",
+        help="zapisz odpowiedzi o wyłączeniach i kurs NBP z pierwszego dnia roboczego roku",
+    )
+    cit_stawka_potwierdz.add_argument("--okres", type=int, required=True)
+    for flaga, opis in (
+        (
+            "wylaczenie-1a",
+            "tak, gdy zachodzi wyłączenie z ust. 1a (utworzenie przez przekształcenie "
+            "albo wniesienie składników powyżej 10 000 euro) w tym roku lub poprzednim",
+        ),
+        (
+            "wylaczenie-1c",
+            "tak, gdy zachodzi wyłączenie z ust. 1c (podział albo wkład) w tym roku "
+            "lub poprzednim",
+        ),
+        ("zyski-kapitalowe", "tak, gdy w okresie są zyski kapitałowe"),
+    ):
+        cit_stawka_potwierdz.add_argument(
+            f"--{flaga}", required=True, choices=["tak", "nie"], help=opis
+        )
+    cit_stawka_pokaz = cit_stawka_sub.add_parser(
+        "pokaz", help="ostatnie potwierdzenie warunków stawki okresu"
+    )
+    cit_stawka_pokaz.add_argument("--okres", type=int, required=True)
 
     cit_roznica_parser = cit_sub.add_parser(
         "roznica",
@@ -14708,6 +14795,11 @@ def _uruchom(argv: list[str] | None = None) -> int:
                 return _polecenie_cit_roznica_usun(args)
             if args.cit_roznica_polecenie == "lista":
                 return _polecenie_cit_roznica_lista(args)
+        if args.cit_polecenie == "stawka":
+            if args.cit_stawka_polecenie == "potwierdz":
+                return _polecenie_cit_stawka_potwierdz(args)
+            if args.cit_stawka_polecenie == "pokaz":
+                return _polecenie_cit_stawka_pokaz(args)
         if args.cit_polecenie == "zaliczka":
             return _polecenie_cit_zaliczka(args)
         if args.cit_polecenie == "roczne":

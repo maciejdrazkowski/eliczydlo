@@ -78,6 +78,7 @@ from eliczydlo.gui import polecenia, styl
 from eliczydlo.gui.dialogi import PowlokaEkranu, pokaz_blad_domenowy
 from eliczydlo.gui.polecenia import (
     DaneEwidencjiRocznejCit,
+    DanePotwierdzeniaStawkiCit,
     DaneProfiluCit,
     DaneRoznicCit,
     DaneZaliczkiCit,
@@ -104,6 +105,15 @@ _POL_ZALICZKA = "cit_zaliczka"
 _POL_ROCZNE = "cit_roczne"
 _POL_OKRESY = "cit_okresy"
 _POL_NKUP = "cit_nkup"
+_POL_STAWKA = "cit_stawka"
+
+#: Pytania o warunki stawki 9%, w kolejności z art. 19 ust. 1 pkt 2 i 1a–1c. Klucz
+#: to nazwa argumentu adaptera `polecenia.potwierdz_stawke_cit`.
+_PYTANIA_STAWKI = (
+    ("ust_1a", "Wyłączenie z ust. 1a:"),
+    ("ust_1c", "Wyłączenie z ust. 1c:"),
+    ("zyski_kapitalowe", "Zyski kapitałowe:"),
+)
 
 #: Pierwsza pozycja listy okresów obrotowych — stan „nikt nie wybrał".
 #: Ten sam kształt, co `PoleDatyBezWartosciPoczatkowej` w kreatorze
@@ -579,14 +589,109 @@ class EkranCit(QWidget):
         uklad.setContentsMargins(0, 0, 0, 0)
         uklad.setSpacing(styl.ODSTEP_L)
         uklad.addWidget(karta_zaliczka)
+        uklad.addWidget(self._zbuduj_stawke())
         uklad.addWidget(karta_roczne, 1)
         return widok
+
+    def _zbuduj_stawke(self) -> Karta:
+        """Warunki stawki 9%. Program nie zgaduje odpowiedzi: dopóki któreś z trzech
+        pytań nie ma wyboru albo nie wybrano okresu, przycisk nie działa."""
+        self._wybory_stawki: dict[str, QComboBox] = {}
+        wiersz_pytania = QHBoxLayout()
+        for klucz, etykieta in _PYTANIA_STAWKI:
+            pole = QComboBox()
+            pole.addItem("— wybierz —", None)
+            pole.addItem("nie", False)
+            pole.addItem("tak", True)
+            pole.currentIndexChanged.connect(self._stawka_zmieniona)
+            self._wybory_stawki[klucz] = pole
+            wiersz_pytania.addWidget(QLabel(etykieta))
+            wiersz_pytania.addWidget(pole, 1)
+
+        self._przycisk_stawka = QPushButton("Potwierdź warunki")
+        self._przycisk_stawka.setEnabled(False)
+        self._przycisk_stawka.clicked.connect(self._potwierdz_stawke)
+        wiersz_przycisk = QHBoxLayout()
+        wiersz_przycisk.addStretch(1)
+        wiersz_przycisk.addWidget(self._przycisk_stawka)
+
+        self._etykieta_stawka = QLabel("")
+        self._etykieta_stawka.setProperty("rola", "podpis")
+        self._etykieta_stawka.setWordWrap(True)
+
+        opis = QLabel(
+            "Stawka 9% przysługuje, gdy nie ma wyłączeń z ust. 1a i 1c ani zysków "
+            "kapitałowych, a przychód roku mieści się w limicie. Bez potwierdzenia "
+            "program nie liczy stawki 9%."
+        )
+        opis.setProperty("rola", "podpis")
+        opis.setWordWrap(True)
+
+        karta = Karta("Warunki stawki 9%")
+        karta.dodaj(opis)
+        karta.uklad.addLayout(wiersz_pytania)
+        karta.uklad.addLayout(wiersz_przycisk)
+        karta.dodaj(self._etykieta_stawka)
+        return karta
+
+    def _stawka_zmieniona(self, _indeks: int) -> None:
+        self._ustaw_stan_stawki()
+
+    def _ustaw_stan_stawki(self, zajety: bool = False) -> None:
+        wybrane = all(pole.currentData() is not None for pole in self._wybory_stawki.values())
+        self._przycisk_stawka.setEnabled(
+            not zajety and wybrane and self._wybrany_okres_id() is not None
+        )
+
+    def _potwierdz_stawke(self) -> None:
+        okres_id = self._wybrany_okres_id()
+        if okres_id is None:
+            return
+        odpowiedzi = {
+            klucz: pole.currentData() is True for klucz, pole in self._wybory_stawki.items()
+        }
+        self._ustaw_stan_stawki(zajety=True)
+        self._zaslona.pokaz("Zapisywanie warunków stawki 9% i kursu NBP…")
+        self._kontekst.wyslij(
+            self._watek,
+            _POL_STAWKA,
+            polecenia.potwierdz_stawke_cit,
+            okres_id=okres_id,
+            **odpowiedzi,
+        )
+
+    def _odczytaj_stawke(self) -> None:
+        okres_id = self._wybrany_okres_id()
+        if okres_id is None:
+            self._etykieta_stawka.setText("")
+            return
+        self._kontekst.wyslij(
+            self._watek,
+            _POL_STAWKA,
+            polecenia.pobierz_potwierdzenie_stawki_cit,
+            okres_id=okres_id,
+        )
+
+    def _pokaz_stawke(self, dane: DanePotwierdzeniaStawkiCit | None) -> None:
+        if dane is None:
+            self._etykieta_stawka.setText(
+                "Okres nie ma potwierdzenia warunków stawki 9%. Bez niego program nie liczy stawki 9%."
+            )
+            return
+        self._etykieta_stawka.setText(
+            f"Potwierdzone: ust. 1a {'tak' if dane.ust_1a else 'nie'}, ust. 1c "
+            f"{'tak' if dane.ust_1c else 'nie'}, zyski kapitałowe "
+            f"{'tak' if dane.zyski_kapitalowe else 'nie'}. Kurs EUR z dnia "
+            f"{dane.dzien_kursu}: {dane.kurs} (tabela {dane.tabela})."
+        )
 
     def _miesiac_zmieniony(self, tekst: str) -> None:
         self._ustaw_stan_przyciskow_zaliczki()
 
     def _okres_zmieniony(self, numer: int) -> None:
         self._ustaw_stan_przyciskow_zaliczki()
+        self._ustaw_stan_stawki()
+        self._odczytaj_stawke()
 
     def _wybrany_okres_id(self) -> int | None:
         dane = self._lista_okresow.currentData()
@@ -757,6 +862,10 @@ class EkranCit(QWidget):
             self._pokaz_roczne(wynik)  # type: ignore[arg-type]
         elif id_polecenia == _POL_OKRESY:
             self._pokaz_okresy(wynik)  # type: ignore[arg-type]
+        elif id_polecenia == _POL_STAWKA:
+            self._zaslona.ukryj()
+            self._ustaw_stan_stawki()
+            self._pokaz_stawke(wynik)  # type: ignore[arg-type]
         elif id_polecenia == _POL_NKUP:
             self._zaslona.ukryj()
             self._pokaz_nkup(wynik)
@@ -770,6 +879,9 @@ class EkranCit(QWidget):
             self._przycisk_odswiez_profil.setEnabled(True)
         elif id_polecenia == _POL_ROZNICE:
             self._przycisk_odswiez_roznice.setEnabled(True)
+        elif id_polecenia == _POL_STAWKA:
+            self._zaslona.ukryj()
+            self._ustaw_stan_stawki()
         elif id_polecenia == _POL_NKUP:
             self._ustaw_stan_nkupu()
         elif id_polecenia in (_POL_ZALICZKA, _POL_ROCZNE, _POL_OKRESY):
