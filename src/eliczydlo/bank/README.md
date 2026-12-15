@@ -32,7 +32,8 @@ nie dotyczy w inny sposób niż reszty modułu.
 | `model.py` | `PozycjaWyciagu` (wspólny model niezależny od formatu), klucz idempotencji, `importuj()` (jedyne miejsce dotykające SQLite w imporcie) |
 | `mt940.py` | Parser MT940 — samodzielny, nie owija biblioteki `mt-940` (uzasadnienie w docstringu modułu) |
 | `csv_import.py` | Parser CSV z parametryzowalnym mapowaniem kolumn (`ProfilCSV`) |
-| `dopasowanie.py` | Dopasowanie pozycji wyciągu do faktur — program proponuje, nie rozstrzyga |
+| `dopasowanie.py` | Dopasowanie pozycji wyciągu do faktur — program proponuje, nie rozstrzyga; od 1.01.2027 r. kontrola tytułu przelewu (art. 108g: numer KSeF, jeden przelew za kilka faktur, art. 105a przy P_18A = 1) |
+| `przelew_mpp.py` | Komunikat przelewu MPP (art. 108a ust. 3) dla zakupu z P_18A = 1: kwota podatku, brutto, numer faktury albo KSeF (od 1.01.2027 r.), NIP dostawcy; P_18A czytany z dokumentu XML, a brak pewnego P_18A to odmowa |
 | `eksport.py` | `dane/eksport/wyciagi-{rok}.csv`, deterministyczny, wzorowany na `rejestr_vat/eksport.py` |
 | `rozrachunki.py` | Raport: nieopłacone faktury + wpłaty bez faktury |
 | `reguly.py` | Propozycje wpisów dla pozycji bez faktury (mikrorachunek, rachunek ZUS, reguły tytułów); czysty odczyt |
@@ -235,6 +236,12 @@ python -m eliczydlo bank import-mt940 <plik.sta>
     Pozycja, której parser nie rozumie, jest błędem z numerem linii,
     nigdy cichym pominięciem.
     Drukuje: liczbę pozycji w pliku, zaimportowanych, pominiętych duplikatów.
+
+python -m eliczydlo kontrahenci do-zaplaty [--data RRRR-MM-DD]
+    Lista faktur zakupu powyżej 15 000 zł bez potwierdzonego rachunku
+    w wykazie. Przy fakturze z P_18A = 1 wypisuje komunikat MPP (art. 108a
+    ust. 3). `--data` to dzień planowanej zapłaty (domyślnie dziś): od
+    1.01.2027 r. komunikat podaje numer KSeF zamiast numeru faktury.
 
 python -m eliczydlo bank import-csv <plik.csv> [--rachunek IBAN]
     Jak wyżej, dla CSV (`bank.csv_import.parsuj`, profil
