@@ -2207,6 +2207,12 @@ def _polecenie_podatki_wplata_lista(args: argparse.Namespace) -> int:
     return 0
 
 
+def _metoda_kasowa_z_argumentu(wartosc: str | None) -> bool | None:
+    """`tak`/`nie` z wiersza poleceń. Brak argumentu zostaje brakiem odpowiedzi (`None`), a o tym,
+    czy profil go wymaga, decyduje usługa."""
+    return None if wartosc is None else wartosc == "tak"
+
+
 def _polecenie_podatki_profil_zapisz(args: argparse.Namespace) -> int:
     """`podatki profil zapisz` — zakłada PIERWSZY (albo kolejny, gdy w tej
     chwili nie ma żadnego otwartego) profil podatkowy.
@@ -2236,6 +2242,7 @@ def _polecenie_podatki_profil_zapisz(args: argparse.Namespace) -> int:
             adres_urzedu=args.adres_urzedu,
             nip_urzedu=args.nip_urzedu,
             wylaczenia_art113=uslugi_podatki.wylaczenia_art113_z_tekstu(args.wylaczenia_art113),
+            metoda_kasowa=_metoda_kasowa_z_argumentu(args.metoda_kasowa),
         )
     except (NieprawidloweDaneError, PodatkiError) as e:
         print(f"BŁĄD: {e}")
@@ -2278,6 +2285,7 @@ def _polecenie_podatki_profil_zaplanuj_zmiane(args: argparse.Namespace) -> int:
             adres_urzedu=args.adres_urzedu,
             nip_urzedu=args.nip_urzedu,
             wylaczenia_art113=uslugi_podatki.wylaczenia_art113_z_tekstu(args.wylaczenia_art113),
+            metoda_kasowa=_metoda_kasowa_z_argumentu(args.metoda_kasowa),
         )
     except (NieprawidloweDaneError, PodatkiError) as e:
         print(f"BŁĄD: {e}")
@@ -2295,12 +2303,36 @@ def _polecenie_podatki_profil_zaplanuj_zmiane(args: argparse.Namespace) -> int:
     return 0
 
 
+def _polecenie_podatki_profil_ustaw_metode_kasowa(args: argparse.Namespace) -> int:
+    """`podatki profil ustaw-metode-kasowa --id N --metoda-kasowa tak|nie` — odpowiedź
+    o metodzie kasowej w profilu. Ta sama funkcja co okno i strona."""
+    from eliczydlo.uslugi import podatki as uslugi_podatki
+
+    cfg, conn = _otworz_baze(args)
+    try:
+        uslugi_podatki.ustaw_metode_kasowa(
+            cfg,
+            conn,
+            kontekst=_kontekst(cfg, f"podatki profil ustaw-metode-kasowa nr {args.id}"),
+            profil_id=args.id,
+            metoda_kasowa=args.metoda_kasowa == "tak",
+        )
+    except (NieprawidloweDaneError, PodatkiError) as e:
+        print(f"BŁĄD: {e}")
+        conn.close()
+        return 1
+    print(f"Zapisano metodę kasową w profilu nr {args.id}: {args.metoda_kasowa}.")
+    conn.close()
+    return 0
+
+
 def _polecenie_podatki_profil_pokaz(args: argparse.Namespace) -> int:
     """`podatki profil pokaz` — czysty odczyt, ta sama funkcja
     (`uslugi.podatki.dane_profili_podatkowych`) co kartoteka ekranu 21,
     gdy ten kiedyś powstanie."""
     from datetime import date as _date
 
+    from eliczydlo.podatki import profil as podatki_profil
     from eliczydlo.uslugi import podatki as uslugi_podatki
 
     cfg, conn = _otworz_baze(args)
@@ -2318,7 +2350,10 @@ def _polecenie_podatki_profil_pokaz(args: argparse.Namespace) -> int:
         wyroznik = "  <-- BIEŻĄCY" if p.id == dane.biezacy_id else ""
         do = p.obowiazuje_do.isoformat() if p.obowiazuje_do else "nadal"
         print(f"  nr {p.id}: {p.obowiazuje_od.isoformat()} – {do}{wyroznik}")
-        print(f"      {p.etykieta_formy}, VAT {p.status_vat}, JPK {p.czestotliwosc_jpk}")
+        print(
+            f"      {p.etykieta_formy}, VAT {p.status_vat}, JPK {p.czestotliwosc_jpk}, "
+            f"metoda kasowa: {podatki_profil.etykieta_metody_kasowej(p.metoda_kasowa)}"
+        )
         print(f"      urząd {p.kod_urzedu_skarbowego} — {p.nazwa_urzedu}, {p.adres_urzedu}")
 
     print()
@@ -12045,6 +12080,10 @@ def _uruchom(argv: list[str] | None = None) -> int:
             "z art. 113 ust. 13, po przecinku; dopuszczalne: " + ", ".join(WYLACZENIA_ART113_UST13)
         ),
     )
+    profil_zapisz.add_argument(
+        "--metoda-kasowa", default=None, choices=["tak", "nie"],
+        help="metoda kasowa (art. 21 ust. 1 ustawy o VAT): tak albo nie; wymagana tylko przy kwartalnym JPK",
+    )
 
     profil_zaplanuj = profil_sub.add_parser(
         "zaplanuj-zmiane",
@@ -12080,6 +12119,10 @@ def _uruchom(argv: list[str] | None = None) -> int:
             "z art. 113 ust. 13, po przecinku; dopuszczalne: " + ", ".join(WYLACZENIA_ART113_UST13)
         ),
     )
+    profil_zaplanuj.add_argument(
+        "--metoda-kasowa", default=None, choices=["tak", "nie"],
+        help="metoda kasowa (art. 21 ust. 1 ustawy o VAT): tak albo nie; wymagana tylko przy kwartalnym JPK",
+    )
 
     profil_pokaz = profil_sub.add_parser(
         "pokaz", help="pokaż profile i wskaż, który obejmuje wskazany dzień"
@@ -12087,6 +12130,13 @@ def _uruchom(argv: list[str] | None = None) -> int:
     profil_pokaz.add_argument(
         "--na-dzien", default=None, dest="na_dzien", metavar="RRRR-MM-DD", help="domyślnie dzisiaj"
     )
+
+    profil_ustaw = profil_sub.add_parser(
+        "ustaw-metode-kasowa",
+        help="wpisz odpowiedź o metodzie kasowej (art. 21 ust. 1 ustawy o VAT) w profilu",
+    )
+    profil_ustaw.add_argument("--id", type=int, required=True, help="nr profilu z `podatki profil pokaz`")
+    profil_ustaw.add_argument("--metoda-kasowa", required=True, choices=["tak", "nie"])
 
     profil_historia = profil_sub.add_parser("historia", help="dziennik zdarzeń jednego profilu")
     profil_historia.add_argument("--id", type=int, required=True)
@@ -15148,6 +15198,8 @@ def _uruchom(argv: list[str] | None = None) -> int:
                 return _polecenie_podatki_profil_zaplanuj_zmiane(args)
             if args.profil_polecenie == "pokaz":
                 return _polecenie_podatki_profil_pokaz(args)
+            if args.profil_polecenie == "ustaw-metode-kasowa":
+                return _polecenie_podatki_profil_ustaw_metode_kasowa(args)
             if args.profil_polecenie == "historia":
                 return _polecenie_podatki_profil_historia(args)
             if args.profil_polecenie == "status":

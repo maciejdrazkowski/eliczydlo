@@ -69,6 +69,7 @@ from eliczydlo.ksef import auth as ksef_auth
 from eliczydlo.ksef import wyslij as ksef_wyslij
 from eliczydlo.bledy import FakturaOdrzuconaError, FakturyError, nazwa_bledu
 from eliczydlo.ksef.proba import odmow_gdy_otwarta, otworz_probe
+from eliczydlo.podatki import profil as podatki_profil
 
 __all__ = [
     "OfflinePrzypadek",
@@ -295,6 +296,16 @@ def _sprawdz_zgodnosc_serii(
             kod="faktury.wystaw_faktury")
 
 
+def _sprawdz_metode_kasowa_faktury(conn: sqlite3.Connection, dzien: date) -> None:
+    """Faktura nie wychodzi z programu, gdy podatnik rozlicza się metodą kasową (art. 21
+    ust. 1 ustawy o VAT) albo program nie zna tej odpowiedzi. Odmowa przed rezerwacją numeru."""
+    zdanie = podatki_profil.komunikat_metody_kasowej(
+        podatki_profil.metoda_kasowa_w_dniach(conn, [dzien])
+    )
+    if zdanie is not None:
+        raise FakturyError(f"Faktury nie wystawiono. {zdanie}", kod="faktury.metoda_kasowa")
+
+
 def wystaw(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,
@@ -399,6 +410,7 @@ def wystaw(
     _sprawdz_zaliczki_do_rozliczenia(conn, seria, zaliczki_ids)
     probe = zbuduj_dane(f"{seria}/{rok}/0")
     _sprawdz_zgodnosc_serii(probe, seria, typ_korekty)
+    _sprawdz_metode_kasowa_faktury(conn, probe.data_wystawienia)
     WalidatorXSD(cfg.sciezka("xsd") / "schemat_FA(3)_v1-0E.xsd").waliduj_lub_wyjatek(
         buduj_fa3(probe)
     )

@@ -1077,6 +1077,29 @@ def _terminy_vat_r(conn: sqlite3.Connection) -> tuple[tuple[date, str], ...]:
         if nowy.status_vat == "czynny" and poprzedni.status_vat != "czynny"
     )
 
+def _terminy_zawiadomienia_kwartalnego(
+    conn: sqlite3.Connection, dzisiaj: date
+) -> list[terminarz_model.Termin]:
+    """Zawiadomienie przed pierwszym kwartałem na deklaracjach kwartalnych (art. 99 ust. 3 pkt 1
+    ustawy o VAT). Dotyczy profilu kwartalnego bez metody kasowej: mali podatnicy na metodzie
+    kasowej składają kwartalnie bez zawiadomienia (art. 99 ust. 2), a przy braku odpowiedzi
+    o metodę termin nie powstaje, bo odmowa właśnie wymaga tej odpowiedzi."""
+    wynik: list[terminarz_model.Termin] = []
+    for profil in podatki_profil.lista(conn):
+        if (
+            profil.status_vat != "czynny"
+            or profil.czestotliwosc_jpk != "kwartalna"
+            or profil.metoda_kasowa is not False
+        ):
+            continue
+        poczatek = profil.obowiazuje_od
+        if poczatek.day != 1 or poczatek.month not in (1, 4, 7, 10):
+            continue
+        termin = terminarz_model.termin_zawiadomienia_kwartalnego(poczatek)
+        if termin.data >= dzisiaj:
+            wynik.append(termin)
+    return wynik
+
 
 def terminy_podmiotu(
     cfg: Konfiguracja, conn: sqlite3.Connection, dzisiaj: date
@@ -1120,6 +1143,7 @@ def terminy_podmiotu(
                 terminy_jednorazowe_nieprzesuwane=(*nieprzesuwane, *_terminy_vat_r(conn)),
             ),
             *_terminy_zmian_ksef(dzisiaj),
+            *_terminy_zawiadomienia_kwartalnego(conn, dzisiaj),
         ],
         key=lambda t: (t.data, t.opis),
     )

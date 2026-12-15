@@ -1468,6 +1468,7 @@ class ProfilPodatkowy:
     nazwa_urzedu: str
     adres_urzedu: str
     nip_urzedu: str | None
+    metoda_kasowa: bool | None
     #: Czy ten profil OBEJMUJE dzień, na który liczono
     #: (`dane_profili_podatkowych(..., na_dzien=...)`) — NIE „czy jest
     #: otwarty". Dla przeszłego `na_dzien` bieżący jest profil ówczesny,
@@ -1501,6 +1502,7 @@ def dane_profili_podatkowych(
             nazwa_urzedu=p.nazwa_urzedu,
             adres_urzedu=p.adres_urzedu,
             nip_urzedu=p.nip_urzedu,
+            metoda_kasowa=p.metoda_kasowa,
             biezacy=p.obowiazuje(na_dzien),
         )
         for p in podatki_profil.lista(conn)
@@ -1624,6 +1626,7 @@ def zapisz_profil_podatkowy(
     adres_urzedu: str,
     nip_urzedu: str | None = None,
     wylaczenia_art113: tuple[str, ...] | None = None,
+    metoda_kasowa: bool | None = None,
 ) -> WynikZapisuProfilu:
     """`+ Dodaj profil` (kartoteka „Profile podatkowe") — zakłada profil OTWARTY
     (`obowiazuje_do=None`); baza odmówi
@@ -1652,6 +1655,7 @@ def zapisz_profil_podatkowy(
             adres_urzedu=adres_urzedu,
             nip_urzedu=nip_urzedu,
             wylaczenia_art113=wylaczenia_art113,
+            metoda_kasowa=metoda_kasowa,
         )
         dziennik.zapisz(
             conn,
@@ -1669,6 +1673,28 @@ def zapisz_profil_podatkowy(
     return WynikZapisuProfilu(profil_id=id_nowy, ostrzezenia=ostrzezenia)
 
 
+def ustaw_metode_kasowa(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    profil_id: int,
+    metoda_kasowa: bool,
+) -> None:
+    """Wpisuje decyzję o metodzie kasowej (art. 21 ust. 1 ustawy o VAT) w profilu.
+    Jedyna droga wpisu dla okna, strony i CLI; zmiana trafia do dziennika zdarzeń."""
+    uslugi_kpir.wymagaj_kpir(cfg)
+    with operacja(conn, kontekst), transakcja(conn):
+        podatki_profil.ustaw_metode_kasowa(conn, profil_id=profil_id, metoda_kasowa=metoda_kasowa)
+        dziennik.zapisz(
+            conn,
+            operacja="profil_podatkowy_metoda_kasowa",
+            encja="profil_podatkowy",
+            encja_id=profil_id,
+            dane_po={"metoda_kasowa": "tak" if metoda_kasowa else "nie"},
+        )
+
+
 def zaplanuj_zmiane_profilu(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,
@@ -1683,6 +1709,7 @@ def zaplanuj_zmiane_profilu(
     adres_urzedu: str,
     nip_urzedu: str | None = None,
     wylaczenia_art113: tuple[str, ...] | None = None,
+    metoda_kasowa: bool | None = None,
 ) -> WynikZapisuProfilu:
     """`Zaplanuj zmianę profilu` — domyka bieżący otwarty
     profil dniem POPRZEDZAJĄCYM `obowiazuje_od_tekst` i zakłada nowy.
@@ -1712,6 +1739,7 @@ def zaplanuj_zmiane_profilu(
             adres_urzedu=adres_urzedu,
             nip_urzedu=nip_urzedu,
             wylaczenia_art113=wylaczenia_art113,
+            metoda_kasowa=metoda_kasowa,
         )
         dziennik.zapisz(
             conn,

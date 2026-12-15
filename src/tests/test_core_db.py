@@ -141,6 +141,7 @@ def test_migruj_jest_idempotentny(conn: sqlite3.Connection):
         "0145_import_uslug_kurs_vat_rejestry",
         "0151_zasilek_przyczyna_art_11_ust_2",
         "0158_profil_wylaczenia_art113",
+        "0163_profil_metoda_kasowa",
         "0170_polityka_bez_rowna_podatkowej",
         "0179_profil_cit_forma_ryczalt",
     ]

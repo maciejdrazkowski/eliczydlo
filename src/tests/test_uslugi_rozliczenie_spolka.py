@@ -137,6 +137,7 @@ def _zaloz_spolke(tmp_path: Path, czestotliwosc_jpk: str):
         forma_opodatkowania="liniowy",
         status_vat="czynny",
         czestotliwosc_jpk=czestotliwosc_jpk,
+        metoda_kasowa=False,
         kod_urzedu_skarbowego="0202",
         nazwa_urzedu="Urząd Skarbowy Testowy",
         adres_urzedu="ul. Testowa 1, 00-001 Warszawa",
