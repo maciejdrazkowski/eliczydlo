@@ -783,14 +783,16 @@ def test_profil_kwartalny_nie_wylacza_miesiecznych_obowiazkow_kpir(tmp_path, con
 
 
 def _nalezne_narastajaco(monkeypatch, tabela: dict[str, str]) -> None:
-    """Podstawia sumę zaliczek NALEŻNYCH narastająco z `tabela` (okres -> kwota,
-    brak = 0). Art. 44 ust. 3f: suma nie maleje z miesiąca na miesiąc, więc
-    wartości w tabeli też nie maleją. Wpłaty i próg liczy prawdziwa usługa na
-    prawdziwej ewidencji."""
+    """Podstawia PODATEK NARASTAJĄCO od początku roku (`zaliczka_narastajaco`)
+    z `tabela` (okres -> kwota, brak = 0), tak jak czyta go zaległość po K2.20.
+    Wartości w tabeli nie maleją, więc to ten sam przypadek co wcześniejsza suma
+    należnych. Wpłaty i próg liczy prawdziwa usługa na prawdziwej ewidencji."""
 
     def dane(cfg, conn, okres):
-        return SimpleNamespace(wynik=SimpleNamespace(skladka_zdrowotna=Decimal("0"),
-                zaliczki_nalezne_narastajaco=Decimal(tabela.get(okres, "0")),
+        return SimpleNamespace(
+            wynik=SimpleNamespace(
+                skladka_zdrowotna=Decimal("0"),
+                zaliczka_narastajaco=Decimal(tabela.get(okres, "0")),
             )
         )
 
