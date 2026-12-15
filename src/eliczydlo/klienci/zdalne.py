@@ -177,6 +177,7 @@ ODCZYTY_LOKALNE: frozenset[str] = frozenset(
         "wymog_dra_rca_platnika",
         "wydruk_kontrolny_xml_pit36l",
         "pobierz_straty_na_rok",
+        "wskazowka_strat",
     }
 )
 
