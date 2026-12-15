@@ -374,3 +374,32 @@ def test_formularz_wplaty_przyjmuje_doplate_z_zeznania(klient, csrf_sesji, baza_
     )
     assert dobra.status_code == 200 and "Zapisano wpłatę" in dobra.text
     assert wiersze(baza_ksiegowa, "SELECT rodzaj, okres FROM wplata") == [("doplata_z_zeznania", "2026-12")]
+
+
+def test_zapis_doplaty_pokazuje_tytul_przelewu_wg_formy(klient, csrf_sesji, ustawienia, baza_ksiegowa):
+    """Po zapisie dopłaty strona pokazuje tytuł przelewu z formularzem zależnym od formy na
+    koniec roku (liniowy: PIT-36L, okres RRR), ten sam co CLI i okno."""
+    podatki_profil.zapisz(
+        baza_ksiegowa,
+        obowiazuje_od=date(2026, 1, 1),
+        forma_opodatkowania="liniowy",
+        status_vat="zwolniony",
+        czestotliwosc_jpk="miesieczna",
+        kod_urzedu_skarbowego="2213",
+        nazwa_urzedu="Urząd Skarbowy Testowy",
+        adres_urzedu="ul. Testowa 1, 00-001 Testowo",
+    )
+    baza_ksiegowa.commit()
+    dobra = klient.post(
+        "/podatki/wplata",
+        data=_wplata(
+            csrf_sesji,
+            rodzaj="doplata_z_zeznania",
+            okres="2026-12",
+            data_wplaty="2027-04-20",
+            kwota_wplaty="1234,56",
+            token_operacji=TOKEN + "t",
+        ),
+    )
+    assert dobra.status_code == 200
+    assert f"Tytuł przelewu dopłaty za 2026: PIT-36L 26R / NIP {ustawienia.cfg.firma_nip}." in dobra.text

@@ -98,7 +98,7 @@ from eliczydlo.gui.watek_zdalny import PlikZLaptopa
 from eliczydlo.podatki.pit36l_roczny import DaneRoczneP36L
 from eliczydlo.podatki.stawki import czy_dostepne
 from eliczydlo.uslugi.edeklaracje import WynikWyslania
-from eliczydlo.uslugi.podatki import DaneSkladkiZdrowotnej, DaneZaliczki, DanePlatnosci, ZeznaniePit36LXml
+from eliczydlo.uslugi.podatki import DaneSkladkiZdrowotnej, DaneZaliczki, DanePlatnosci, WynikZapisuWplaty, ZeznaniePit36LXml
 from eliczydlo.uslugi.os_podatkow import DaneOsiPodatkow
 
 _POL_ZALICZKA = "podatki_zaliczka"
@@ -1308,6 +1308,10 @@ class EkranPodatki(QWidget):
             # wyglądającą na aktualną.
             self._uniewaznij_wyliczenia()
             self._odswiez_wplaty()
+            assert isinstance(wynik, WynikZapisuWplaty)
+            if wynik.zdanie:
+                # Dopłata z zeznania: tytuł przelewu, którym właściciel ją opłaci.
+                QMessageBox.information(self, "Zapisano wpłatę", wynik.zdanie)
         elif id_polecenia == _POL_WPLATA_USUN:
             self._przycisk_usun_wplate.setEnabled(True)
             self._uniewaznij_wyliczenia()

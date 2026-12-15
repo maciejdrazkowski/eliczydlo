@@ -31,7 +31,7 @@ from datetime import date
 from decimal import Decimal
 from pathlib import Path
 
-from eliczydlo.bledy import KonfiguracjaError, KpirError, NieprawidloweDaneError, PodatkiError
+from eliczydlo.bledy import BladProgramuError, KonfiguracjaError, KpirError, NieprawidloweDaneError, PodatkiError
 from eliczydlo.core import dziennik
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core.kontekst import Kontekst
@@ -271,6 +271,29 @@ def dane_zaliczki(cfg: Konfiguracja, conn: sqlite3.Connection, miesiac_docelowy:
     )
 
 
+def symbol_zaliczki_pit(cfg: Konfiguracja, conn: sqlite3.Connection, okres: str) -> str:
+    """Symbol zaliczki PIT za `okres` z formy opodatkowania obowiązującej w tym
+    miesiącu: liniowy to `PPL`, skala to `PIT` (wykaz, część II, Lp. 22 i Lp. 1).
+    Tym samym symbolem idzie kod QR i tytuł pozycji kroku 6, więc ekran i przelew
+    nie mogą się rozjechać. Zaliczka PIT jest podatkiem osoby fizycznej, więc spółka
+    dostaje odmowę KPiR, zanim cokolwiek się odczyta.
+
+    Brak profilu to odmowa z `podatki.brak_profilu`, a nie domyślna forma: symbol
+    z zgadniętej formy kieruje wpłatę na inne zobowiązanie."""
+    uslugi_kpir.wymagaj_kpir(cfg)
+    rok, miesiac = int(okres[:4]), int(okres[5:7])
+    forma = podatki_profil.obowiazujacy(conn, date(rok, miesiac, 1)).forma_opodatkowania
+    if forma == "liniowy":
+        return podatki_mikrorachunek.SYMBOL_ZALICZKA_PIT_LINIOWY
+    if forma == "skala":
+        return podatki_mikrorachunek.SYMBOL_ZALICZKA_PIT_SKALA
+    raise PodatkiError(
+        f"Forma opodatkowania „{forma}” za {okres} nie ma zaliczki PIT w wykazie: "
+        "symbol obsługuje podatek liniowy (PPL) i skalę (PIT).",
+        kod="podatki.forma_bez_zaliczki_pit",
+    )
+
+
 @dataclass(frozen=True)
 class WierszWplaty:
     """Jeden wiersz ewidencji wpłat, GOTOWY do wstawienia w tabelę okna.
@@ -440,6 +463,20 @@ def tytul_doplaty_z_zeznania(cfg: Konfiguracja, conn: sqlite3.Connection, rok: i
     return podatki_mikrorachunek.tytul_przelewu(symbol, rok=rok, roczny=True, nip=cfg.firma_nip)
 
 
+@dataclass(frozen=True)
+class WynikZapisuWplaty:
+    """Wynik `zapisz_wplate`: numer wiersza i to, co właściciel widzi po zapisie.
+
+    Dopłata z zeznania niesie tytuł przelewu, którym płaci się ją w banku. Gdy
+    tytułu nie da się ustalić (brak profilu na koniec roku), wpłata i tak zostaje
+    zapisana, a `zdanie` mówi dlaczego: wpłata jest faktem, tytuł tylko przelewem.
+    `zdanie` to jeden tekst dla konsoli, okna i strony."""
+
+    id: int
+    tytul_przelewu: str
+    zdanie: str
+
+
 def zapisz_wplate(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,
@@ -452,7 +489,7 @@ def zapisz_wplate(
     uwagi: str | None = None,
     plik: Path | None = None,
 ) -> int:
-    """Zapisuje wpłatę z napisów wpisanych w oknie albo w wierszu poleceń.
+    """Zapisuje wpłatę z napisów wpisanych w oknie albo w wierszu polecenia
 
     `plik` (opcjonalny) to potwierdzenie przelewu: kopia ląduje w
     `dane/zalaczniki/` (poza gitem, reguła twarda 1) przez rejestr
@@ -512,6 +549,58 @@ def zapisz_wplate(
             dokument_id=dokument_id,
             ponownie_uzyty=ponownie_uzyty,
         )
+
+
+def zapisz_wplate_i_tytul(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    rodzaj: str,
+    data_tekst: str,
+    okres: str,
+    kwota_tekst: str,
+    uwagi: str | None = None,
+    plik: Path | None = None,
+) -> WynikZapisuWplaty:
+    """`zapisz_wplate` i zdanie o tytule przelewu dla klientów: okno, strona i CLI
+    pokazują to samo po zapisie (`WynikZapisuWplaty.zdanie`). Wpłata zapisuje się tak
+    samo; tytuł czyta się dopiero po zatwierdzeniu transakcji, bo to tylko odczyt."""
+    id_wplaty = zapisz_wplate(
+        cfg,
+        conn,
+        kontekst=kontekst,
+        rodzaj=rodzaj,
+        data_tekst=data_tekst,
+        okres=okres,
+        kwota_tekst=kwota_tekst,
+        uwagi=uwagi,
+        plik=plik,
+    )
+    return _wynik_zapisu_wplaty(cfg, conn, id_wplaty, rodzaj=rodzaj, okres=okres.strip())
+
+
+def _wynik_zapisu_wplaty(
+    cfg: Konfiguracja, conn: sqlite3.Connection, id_wplaty: int, *, rodzaj: str, okres: str
+) -> WynikZapisuWplaty:
+    """Tytuł przelewu i zdanie po zapisie. Czyta tylko profil, więc działa po
+    zatwierdzeniu transakcji: odmowa tytułu nie cofa wpłaty."""
+    if rodzaj != wplaty.RODZAJ_DOPLATA_Z_ZEZNANIA:
+        return WynikZapisuWplaty(id=id_wplaty, tytul_przelewu="", zdanie="")
+    rok = int(okres[:4])
+    try:
+        tytul = tytul_doplaty_z_zeznania(cfg, conn, rok)
+    except BladProgramuError as blad:
+        return WynikZapisuWplaty(
+            id=id_wplaty,
+            tytul_przelewu="",
+            zdanie=f"Tytułu przelewu dopłaty za {rok} nie da się ustalić: {blad}",
+        )
+    return WynikZapisuWplaty(
+        id=id_wplaty,
+        tytul_przelewu=tytul,
+        zdanie=f"Tytuł przelewu dopłaty za {rok}: {tytul}.",
+    )
 
 
 def _zeznanie_obejmujace_wplate(

@@ -120,6 +120,24 @@ def test_tytul_doplaty_odmawia_gdy_profil_nie_obejmuje_konca_roku(tmp_path):
         conn.close()
 
 
+def test_cli_wplata_doplaty_wypisuje_tytul_przelewu(tmp_path, capsys):
+    """Po zapisie dopłaty CLI wypisuje tytuł przelewu z formularzem wg formy na koniec roku
+    (skala: PIT-36, okres roczny RRR), ten sam co okno i strona."""
+    from tests.test_przelew_qr import _config, _uruchom
+
+    cfg, conn = _config(tmp_path)
+    _zasiej_forme(conn, "skala", od=date(2026, 7, 14))
+    conn.close()
+
+    kod = _uruchom(
+        tmp_path, "podatki", "wplata", "dodaj", "--rodzaj", "doplata_z_zeznania",
+        "--data", "2027-04-20", "--kwota", "1234,56", "--okres", "2026-12",
+    )
+    wyjscie = capsys.readouterr().out
+    assert kod == 0
+    assert f"Tytuł przelewu dopłaty za 2026: PIT-36 26R / NIP {NIP_TESTOWY}." in wyjscie
+
+
 def test_cli_wplata_dodaj_przyjmuje_doplate_i_odrzuca_zly_okres(tmp_path, capsys):
     from tests.test_przelew_qr import _config, _uruchom
 
@@ -129,8 +147,11 @@ def test_cli_wplata_dodaj_przyjmuje_doplate_i_odrzuca_zly_okres(tmp_path, capsys
     wspolne = ["podatki", "wplata", "dodaj", "--rodzaj", "doplata_z_zeznania",
                "--data", "2027-04-20", "--kwota", "1234,56"]
     kod = _uruchom(tmp_path, *wspolne, "--okres", "2026-12")
+    wyjscie = capsys.readouterr().out
     assert kod == 0
-    assert "dopłata z zeznania" in capsys.readouterr().out
+    assert "dopłata z zeznania" in wyjscie
+    # Bez profilu na koniec roku wpłata zostaje zapisana, a zdanie mówi, czemu nie ma tytułu.
+    assert "Tytułu przelewu dopłaty za 2026 nie da się ustalić" in wyjscie
 
     kod = _uruchom(tmp_path, *wspolne, "--okres", "2026-08")
     wyjscie = capsys.readouterr().out

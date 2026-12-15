@@ -3183,6 +3183,19 @@ def _zobowiazanie_bez_kwoty(
     )
 
 
+def _tytul_zaliczki_pit(cfg: Konfiguracja, conn: sqlite3.Connection, okres: str, nip: str) -> str:
+    """Tytuł zaliczki PIT z tego samego symbolu, co kod QR (`uslugi.podatki
+    .symbol_zaliczki_pit`), więc ekran i przelew nie rozjadą się. Bez profilu albo
+    z formą spoza wykazu symbolu nie ma: tytuł zostaje pusty, a nie zgadywany, i kod QR
+    tej pozycji odmawia tym samym powodem."""
+    try:
+        symbol = uslugi_podatki.symbol_zaliczki_pit(cfg, conn, okres)
+    except PodatkiError:
+        return ""
+    rok, miesiac = int(okres[:4]), int(okres[5:7])
+    return podatki_mikrorachunek.tytul_przelewu(symbol, rok=rok, miesiac=miesiac, nip=nip)
+
+
 def _platnosci_miesiaca_jdg(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,
@@ -3241,9 +3254,7 @@ def _platnosci_miesiaca_jdg(
             termin=termin_pit_zus,
             odbiorca=odbiorca_urzedu,
             rachunek=mikrorachunek,
-            tytul_przelewu=podatki_mikrorachunek.tytul_przelewu(
-                podatki_mikrorachunek.SYMBOL_ZALICZKA_PIT_LINIOWY, rok=rok, miesiac=miesiac, nip=nip
-            ),
+            tytul_przelewu=_tytul_zaliczki_pit(cfg, conn, okres, nip),
             zaplacono_tekst=f"{formatuj_kwote(wplacono_pit)} zł",
             status=_status_zobowiazania(wynik.zaliczka_biezaca, wplacono_pit),
             kwota=wynik.zaliczka_biezaca,

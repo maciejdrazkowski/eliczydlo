@@ -17,6 +17,7 @@ from eliczydlo.bledy import PodatkiError
 from eliczydlo.podatki import profil as podatki_profil
 from eliczydlo.podatki import wplaty
 from eliczydlo.uslugi import przelew_qr as uslugi_przelew_qr
+from eliczydlo.uslugi import rozliczenie as uslugi_rozliczenie
 from tests.conftest import NIP_TESTOWY, kontekst_testowy
 from tests.test_przelew_qr import DZISIAJ, MIKRORACHUNEK, OKRES, _config
 
@@ -112,7 +113,32 @@ def test_zaliczka_pit_ryczalt_odmawia_bo_kod_nie_ma_jej_symbolu(tmp_path):
                 cfg, conn, OKRES, wplaty.RODZAJ_ZALICZKA_PIT,
                 kontekst=kontekst_testowy(), dzisiaj=DZISIAJ,
             )
-        assert blad.value.kod == "przelew_qr.forma"
+        assert blad.value.kod == "podatki.forma_bez_zaliczki_pit"
+    finally:
+        conn.close()
+
+
+def _podmien_wynik_zaliczki(monkeypatch) -> None:
+    wynik = SimpleNamespace(zaliczka_biezaca=Decimal("1000.00"), skladka_zdrowotna=Decimal("0"))
+    monkeypatch.setattr(
+        uslugi_rozliczenie,
+        "_dane_pit_lub_powod",
+        lambda *_: (SimpleNamespace(wynik=wynik), ""),
+    )
+
+
+@pytest.mark.parametrize(("forma", "symbol"), [("liniowy", "PPL"), ("skala", "PIT")])
+def test_pozycja_platnosci_ma_ten_sam_tytul_co_kod_qr(tmp_path, monkeypatch, forma, symbol):
+    """Ekran kroku 6 i kod QR biorą symbol z jednej funkcji (`symbol_zaliczki_pit`), więc
+    tytuł pozycji PIT na ekranie to ten sam, który trafia do kodu. Kwota zaliczki jest
+    podmieniona: skala bez kartoteki ubezpieczeń nie ma wyniku, a test sprawdza symbol."""
+    cfg, conn = _config(tmp_path)
+    try:
+        _zasiej_forme(conn, forma)
+        _podmien_wynik_zaliczki(monkeypatch)
+        pit = uslugi_rozliczenie.platnosci_miesiaca(cfg, conn, OKRES, dzisiaj=DZISIAJ).pozycje[0]
+        assert pit.rodzaj == wplaty.RODZAJ_ZALICZKA_PIT
+        assert pit.tytul_przelewu == TYTUL_ZA_SIERPIEN.format(symbol=symbol)
     finally:
         conn.close()
 

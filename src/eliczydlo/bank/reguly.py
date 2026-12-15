@@ -74,6 +74,9 @@ _WSPACE = re.compile(r"\s+")
 #: z 8.04.2026, Dz.U. 2026 poz. 537).
 _OKRES_MIESIECZNY = re.compile(r"\b(\d{2})m(\d{2})\b")
 
+#: Ten sam okres miesięczny jako cały token tytułu (po podziale na tokeny).
+_TOKEN_OKRES_MIESIECZNY = re.compile(r"\d{2}m\d{2}")
+
 #: Pauzy i minusy Unicode, którymi tytuły zastępują łącznik ("PIT–4R").
 #: Zamieniane na zwykły łącznik przed podziałem na tokeny.
 _LACZNIKI_UNICODE = re.compile(r"[\u2010-\u2015\u2212]")
@@ -114,17 +117,23 @@ def _klasy_symboli(tytul_znorm: str) -> set[str]:
     miesięczny JPK-V7M — program prowadzi jedną ewidencję wpłat rodzaju
     `vat` dla obu metod rozliczenia.
 
-    Goły `PIT` albo `CIT`, także z okresem `RRMM`, nie daje rodzaju: wg
-    rozporządzenia (Dz.U. 2026 poz. 537, załącznik 2, pole 12 pkt 2) symbol
-    PIT/CIT bez formularza wpisuje się przy płatności z decyzji, postanowienia
-    albo tytułu wykonawczego, a taka płatność nie jest zaliczką. `PIT 4R`,
-    `PIT-38`, `CIT-6R` to inne formularze. `DRA` i goły `VAT` nic nie
-    wnoszą."""
+    `PIT` z okresem miesięcznym `RRMM` to zaliczka przy skali (wykaz MF, część II,
+    Lp. 1), tak jak `PPL` przy podatku liniowym: kod QR zaliczki skali niesie właśnie
+    ten symbol. Goły `PIT` bez okresu nie daje rodzaju: wg rozporządzenia (Dz.U. 2026
+    poz. 537, załącznik 2, pole 12 pkt 2) symbol bez formularza wpisuje się przy
+    płatności z decyzji, postanowienia albo tytułu wykonawczego, a taka płatność nie
+    jest zaliczką. Goły `CIT` także nie daje rodzaju. `PIT 4R`, `PIT-38`, `CIT-6R`
+    to inne formularze. `DRA` i goły `VAT` nic nie wnoszą."""
     tokeny = _TOKEN.findall(_LACZNIKI_UNICODE.sub("-", tytul_znorm))
     klasy: set[str] = set()
     for i, token in enumerate(tokeny):
         nastepny = tokeny[i + 1] if i + 1 < len(tokeny) else ""
-        if token == "ppl" or token == "pit-36l" or (token == "pit" and nastepny == "36l"):
+        if (
+            token == "ppl"
+            or token == "pit-36l"
+            or (token == "pit" and nastepny == "36l")
+            or (token == "pit" and _TOKEN_OKRES_MIESIECZNY.fullmatch(nastepny))
+        ):
             klasy.add("zaliczka_pit")
         elif token == "cit-8" or (token == "cit" and nastepny == "8"):
             klasy.add("zaliczka_cit")
