@@ -125,7 +125,9 @@ def test_skrzynka_spolki_bez_pit_zus_i_jpk_pkpir(
     assert "ZUS" not in wyjscie
     assert "JPK_PKPiR" not in wyjscie
     assert "Zaliczka CIT" in wyjscie
-    assert wyjscie.count("zlozenia dodaj") >= 2
+    # Spółka bez profilu VAT nie ma obowiązku JPK_KR_PD za 2026, a termin tego pliku
+    # ma datę z okresu. Żadna pozycja nie każe więc „zlozenia dodaj” bez daty.
+    assert wyjscie.count("zlozenia dodaj") == 0
 
 
 def test_skrzynka_jednoosobowej_dzialalnosci_bez_zmiany(
