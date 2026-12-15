@@ -341,6 +341,10 @@ def _dra_kedu_zapisz(
         rentowe=tryb.rentowe,
         chorobowe=tryb.chorobowe,
         wypadkowe=tryb.wypadkowe,
+        budzet_emerytalne=tryb.budzet_emerytalne,
+        budzet_rentowe=tryb.budzet_rentowe,
+        budzet_chorobowe=tryb.budzet_chorobowe,
+        budzet_wypadkowe=tryb.budzet_wypadkowe,
         data_wypelnienia=dzis,
         producent=cfg.zus_producent_programu,
         symbol=SYMBOL_PROGRAMU,
@@ -665,6 +669,12 @@ def _platnik_jdg(
         rejestr_regul.PODSTAWA_MINIMALNA_SKLADKI_ZDROWOTNEJ, pierwszy_dzien
     )
     wynik, podstawa = _zdrowotna_wlasciciela(conn, okres, tryb, minimalna)
+    if tryb.budzet_suma != 0:
+        raise NieprawidloweDaneError(
+            f"Za {okres} są wakacje składkowe (składki z budżetu, art. 16 ust. 4a). "
+            "Blok właściciela w RCA płatnika nie ma kolumny budżetu, więc program "
+            "nie zbuduje tego zestawienia.", kod="zus.dra_kedu"
+        )
     tozsamosc = kedu_platnika.PlatnikOsoba(
         pesel=platnik.pesel, nazwisko=nazwisko, imie=imie, data_urodzenia=data_urodzenia
     )

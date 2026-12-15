@@ -703,6 +703,34 @@ def test_niezgodny_z_xsd_odmowa():
         kedu.buduj_xml(_dane_dra(nip="123"), katalog_xsd=XSD_DIR)
 
 
+def test_wakacje_skladki_z_budzetu_w_kolumnie_budzetu():
+    """Wakacje 12.2026 przy pełnym ZUS (art. 18d, art. 16 ust. 4a): należne E 1 103,27 zł,
+    R 452,16 zł i W 94,39 zł finansuje budżet. Ubezpieczony (p4, p5, p22, p23) ma zero,
+    kwoty idą do kolumny budżetu (p10–p12, p28–p30), a IV.37 (p37) nie zawiera
+    składek z budżetu, więc IX.02 niesie tylko zdrowotną 432,54 zł."""
+    xml = kedu.buduj_xml(
+        _dane_dra(
+            okres="2026-12",
+            podstawa_spol=Decimal("5652.00"),
+            emerytalne=Decimal("1103.27"),
+            rentowe=Decimal("452.16"),
+            wypadkowe=Decimal("94.39"),
+            budzet_emerytalne=Decimal("1103.27"),
+            budzet_rentowe=Decimal("452.16"),
+            budzet_wypadkowe=Decimal("94.39"),
+        ),
+        katalog_xsd=XSD_DIR,
+    )
+    assert _pole(xml, "/k:KEDU/k:ZUSDRA/k:IV/k:p1") == "1103.27"
+    assert _pole(xml, "/k:KEDU/k:ZUSDRA/k:IV/k:p4") == "0.00"
+    assert _pole(xml, "/k:KEDU/k:ZUSDRA/k:IV/k:p5") == "0.00"
+    assert _pole(xml, "/k:KEDU/k:ZUSDRA/k:IV/k:p10") == "1103.27"
+    assert _pole(xml, "/k:KEDU/k:ZUSDRA/k:IV/k:p12") == "1555.43"
+    assert _pole(xml, "/k:KEDU/k:ZUSDRA/k:IV/k:p29") == "94.39"
+    assert _pole(xml, "/k:KEDU/k:ZUSDRA/k:IV/k:p37") == "0.00"
+    assert _pole(xml, "/k:KEDU/k:ZUSDRA/k:IX/k:p2") == "432.54"
+
+
 # --- SHA-256 pliku złożonego w rejestrze złożeń ---
 
 

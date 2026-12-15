@@ -174,17 +174,24 @@ class DaneDRA:
     symbol: str
     wersja: str
     #: Składki społeczne z działalności (kod 05 70); dla 05 10 i 05 40
-    #: wszystkie zerowe. Kwoty NALOŻNE za `okres` — blok IV DRA to
+    #: wszystkie zerowe. Kwoty NALEŻNE za `okres` — blok IV DRA to
     #: „zestawienie należnych składek”. Przedsiębiorca finansuje własne
-    #: składki w całości ze środków ubezpieczonego (art. 14 ust. 5–6
-    #: u.s.u.s.), więc wypełniane są kolumny „finansowana przez
-    #: ubezpieczonych”, kolumny płatnika i budżetu zostają zerowe.
+    #: składki ze środków ubezpieczonego (art. 16 ust. 4 pkt 1 u.s.u.s.),
+    #: więc kolumny „finansowana przez ubezpieczonych” dostają należne minus
+    #: część z budżetu, a kolumny płatnika zostają zerowe.
     podstawa_spol: Decimal = Decimal("0.00")
     podstawa_chorobowej_spol: Decimal = Decimal("0.00")
     emerytalne: Decimal = Decimal("0.00")
     rentowe: Decimal = Decimal("0.00")
     chorobowe: Decimal = Decimal("0.00")
     wypadkowe: Decimal = Decimal("0.00")
+    #: Część należnych składek finansowana z budżetu państwa za wakacje
+    #: składkowe (art. 16 ust. 4a u.s.u.s.). Idzie do kolumny budżetu bloku IV,
+    #: nie do kolumny ubezpieczonego.
+    budzet_emerytalne: Decimal = Decimal("0.00")
+    budzet_rentowe: Decimal = Decimal("0.00")
+    budzet_chorobowe: Decimal = Decimal("0.00")
+    budzet_wypadkowe: Decimal = Decimal("0.00")
     #: Blok VII DRA: FP i FS ŁĄCZNIE (VII.01/VII.03; stawka z ustawy
     #: budżetowej — art. 260 ustawy o rynku pracy i służbach zatrudnienia,
     #: art. 4 ust. 2 ustawy o Funduszu Solidarnościowym). FGŚP (VII.02)
@@ -380,15 +387,15 @@ def buduj_xml(dane: DaneDRA, *, katalog_xsd: Path) -> bytes:
     for nr in range(1, 38):
         el(blok_iv, f"p{nr}", zero)
     if ze_skladkami:
-        # EWD 2.27, Załącznik 1, opisy pól bloku IV: p1 kwota emerytalna,
-        # p2 rentowa, p3 ich suma; kolumny „finansowana przez
-        # ubezpieczonych” p4 (emerytalna), p5 (rentowa), p6 (suma);
-        # chorobowa p19 i wypadkowa p20, suma chorobowej i wypadkowej p21,
-        # przez ubezpieczonych p22/p23/p24; p37 = kwota składek
-        # społecznych, którą powinien przekazać płatnik. Kolumny płatnika
-        # (p7–p9, p25–p27), budżetu państwa, PFRON-u i Funduszu
-        # Kościelnego zostają zerowe: przedsiębiorca finansuje składki
-        # wyłącznie ze środków ubezpieczonego (art. 14 ust. 5–6 u.s.u.s.).
+        # Blok IV to sześć grup po trzy pola (emerytalna, rentowa, suma;
+        # chorobowa, wypadkowa, suma): należne (p1–p3, p19–p21), finansowane
+        # przez ubezpieczonego (p4–p6, p22–p24), przez płatnika (p7–p9,
+        # p25–p27), z budżetu państwa (p10–p12, p28–p30), PFRON (p13–p15,
+        # p31–p33) i Fundusz Kościelny (p16–p18, p34–p36). Układ wynika z
+        # numeracji bloku w XSD; przy zmianie wzoru EWD sprawdzić go od nowa.
+        # Przedsiębiorca finansuje składki ze środków ubezpieczonego (art. 16
+        # ust. 4 pkt 1 u.s.u.s.); za wakacje składkowe część należną finansuje
+        # budżet (art. 16 ust. 4a), więc ubezpieczony ma tam zero.
         emerytalna = _kwota("Składka emerytalna (IV.01)", dane.emerytalne)
         rentowa = _kwota("Składka rentowa (IV.02)", dane.rentowe)
         chorobowa = _kwota("Składka chorobowa (IV.19)", dane.chorobowe)
@@ -402,26 +409,30 @@ def buduj_xml(dane: DaneDRA, *, katalog_xsd: Path) -> bytes:
         _wpisz("p1", emerytalna)
         _wpisz("p2", rentowa)
         _wpisz("p3", _kwota("IV.03", _suma(blok_iv, "p1", "p2")))
-        _wpisz("p4", emerytalna)
-        _wpisz("p5", rentowa)
+        _wpisz("p4", _kwota("IV.04", dane.emerytalne - dane.budzet_emerytalne))
+        _wpisz("p5", _kwota("IV.05", dane.rentowe - dane.budzet_rentowe))
         _wpisz("p6", _kwota("IV.06", _suma(blok_iv, "p4", "p5")))
+        _wpisz("p10", _kwota("IV.10", dane.budzet_emerytalne))
+        _wpisz("p11", _kwota("IV.11", dane.budzet_rentowe))
+        _wpisz("p12", _kwota("IV.12", _suma(blok_iv, "p10", "p11")))
         _wpisz("p19", chorobowa)
         _wpisz("p20", wypadkowa)
         _wpisz("p21", _kwota("IV.21", _suma(blok_iv, "p19", "p20")))
-        _wpisz("p22", chorobowa)
-        _wpisz("p23", wypadkowa)
+        _wpisz("p22", _kwota("IV.22", dane.chorobowe - dane.budzet_chorobowe))
+        _wpisz("p23", _kwota("IV.23", dane.wypadkowe - dane.budzet_wypadkowe))
         _wpisz("p24", _kwota("IV.24", _suma(blok_iv, "p22", "p23")))
+        _wpisz("p28", _kwota("IV.28", dane.budzet_chorobowe))
+        _wpisz("p29", _kwota("IV.29", dane.budzet_wypadkowe))
+        _wpisz("p30", _kwota("IV.30", _suma(blok_iv, "p28", "p29")))
         _wpisz(
             "p37",
             _kwota(
                 "IV.37",
-                # IV.37 to kwota do przekazania, więc składki liczone RAZ:
-                # p3/p6 (i p21/p24) to te same pieniądze w dwóch kolumnach
-                # (należna i finansowana przez ubezpieczonych), nie dodatkowe
-                # kwoty. Kolumny płatnika (p7–p9, p25–p27) i budżetu zostają
-                # zerowe — patrz komentarz wyżej — więc suma p1+p2+p19+p20
-                # pokrywa całość.
-                _suma(blok_iv, "p1", "p2", "p19", "p20"),
+                # IV.37 to kwota do przekazania przez ubezpieczonego i płatnika:
+                # kolumny ubezpieczonego (p6, p24) i płatnika (p9, p27). Część z
+                # budżetu (p12, p30) do niej nie wchodzi, bo nie płaci jej
+                # ubezpieczony.
+                _suma(blok_iv, "p6", "p9", "p24", "p27"),
             ),
         )
 
