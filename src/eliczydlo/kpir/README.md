@@ -24,6 +24,21 @@ do kosztu tylko przez `vat_obcy_do_kosztow` (odmowa kodem
 Korekta zakupu bez flagi środka ma ujemny VAT nieodliczony i zmniejsza koszt
 razem z netto. Korekta oznaczona jako środek trwały jest odmawiana przed zapisem.
 
+## Korekta kosztu zakupu z KSeF (art. 22 ust. 7c i 7d ustawy o PIT)
+
+Faktura korygująca z KSeF (`RodzajFaktury` KOR, KOR_ZAL, KOR_ROZ) wchodzi do KPiR
+w miesiącu, w którym ją otrzymano: dzień przyjęcia w KSeF, liczony w dniu polskim,
+to ten sam okres, który rejestr VAT bierze do prawa do odliczenia. Inny miesiąc
+jest odmawiany kodem `kpir.korekta_poza_miesiacem_otrzymania`. Wpis korekty ma rok
+miesiąca otrzymania, nie rok jej wystawienia.
+
+Zmniejszenie kosztu nie schodzi poniżej zera: to, czego nie da się odjąć od kosztów
+miesiąca (kol. 12, 13 i 16 wpisów już zapisanych w chwili księgowania), idzie do
+przychodu w kol. 10 (art. 22 ust. 7d). Część, którą koszty miesiąca pokrywają, odejmuje się
+od kolumny kosztu wybranej przy księgowaniu korekty. Późniejszy zakup w tym
+miesiącu nie przelicza już zapisanej korekty: dochód wychodzi taki sam, zmienia się
+tylko podział między kol. 10 a kol. 12 do 16.
+
 ## Reguły księgowania zakupu (`kpir reguly-zakupu`)
 
 Reguła na sprzedawcę (NIP): kolumna KPiR, prawo do odliczenia VAT i flaga środka.
