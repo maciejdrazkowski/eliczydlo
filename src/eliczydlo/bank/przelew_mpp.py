@@ -1,0 +1,85 @@
+"""Przelew w mechanizmie podzielonej płatności (MPP) za zakup z fakturą,
+w której P_18A = 1.
+
+Komunikat przelewu z art. 108a ust. 3 ustawy o VAT ma cztery pola: kwotę
+podatku, kwotę brutto, numer faktury (od 1.01.2027 r. dla faktury
+ustrukturyzowanej numer KSeF) i NIP dostawcy. Wszystkie cztery biorą się
+z zapisu faktury zakupu, nie z wpisu człowieka, więc komunikat nie zgaduje
+żadnej wartości. Gdy nie da się odczytać P_18A z dokumentu, komunikat się
+nie składa: to odmowa z powodem, nie komunikat z wartością zastępczą.
+
+Moduł nie zna dopasowania wyciągu (`bank.dopasowanie`), żeby ten drugi mógł
+go importować bez cyklu."""
+
+from __future__ import annotations
+
+import sqlite3
+from datetime import date
+from decimal import Decimal
+
+from lxml import etree
+
+from eliczydlo.bledy import BankError
+from eliczydlo.core.kwoty import formatuj_kwote
+
+#: Od tego dnia numer KSeF zastępuje numer faktury w komunikacie MPP dla
+#: faktury ustrukturyzowanej (art. 108a ust. 3 pkt 3 ustawy o VAT, t.j.
+#: Dz.U. 2026 poz. 1263, w brzmieniu nadanym ustawą z 5.08.2025 r., Dz.U. 2025
+#: poz. 1203, art. 2 pkt 3). Ten sam dzień obowiązuje numer KSeF w tytule
+#: przelewu za fakturę (art. 108g ust. 1), więc dopasowanie wyciągu też z niego
+#: korzysta.
+OD_KIEDY_NUMER_KSEF_W_TYTULE = date(2027, 1, 1)
+
+
+def czy_mpp_z_dokumentu(sciezka_xml: str | None) -> bool | None:
+    """P_18A z dokumentu faktury zakupu: True dla "1" (MPP obowiązkowy),
+    False dla "2", None gdy nie da się tego ustalić: brak pliku, plik
+    nieczytelny, brak pola albo więcej niż jedno pole. Dokument dostawcy
+    z zewnątrz jest czytany bez rozwiązywania encji i bez sieci."""
+    if not sciezka_xml:
+        return None
+    parser = etree.XMLParser(resolve_entities=False, no_network=True, load_dtd=False)
+    try:
+        drzewo = etree.parse(sciezka_xml, parser)
+    except (OSError, etree.XMLSyntaxError):
+        return None
+    wartosci = drzewo.findall(".//{*}Adnotacje/{*}P_18A")
+    if len(wartosci) != 1:
+        return None
+    return {"1": True, "2": False}.get((wartosci[0].text or "").strip())
+
+
+def komunikat_mpp_dla_faktury(
+    conn: sqlite3.Connection, faktura_zakupu_id: int, data_platnosci: date
+) -> str | None:
+    """Tekst komunikatu MPP dla faktury zakupu. None, gdy P_18A = 2 (zapłata
+    zwykłym przelewem). BankError, gdy P_18A nie da się ustalić albo faktury
+    nie ma: komunikat bez pewnego P_18A byłby zgadywaniem."""
+    wiersz = conn.execute(
+        "SELECT numer_faktury, sprzedawca_nip, nr_ksef, vat, brutto, sciezka_xml "
+        "FROM faktura_zakupu WHERE id = ?",
+        (faktura_zakupu_id,),
+    ).fetchone()
+    if wiersz is None:
+        raise BankError(
+            f"Brak faktury zakupu id={faktura_zakupu_id}", kod="bank.nieznana_faktura_zakupu"
+        )
+    numer_faktury, nip, nr_ksef, vat, brutto, sciezka_xml = wiersz
+    mpp = czy_mpp_z_dokumentu(sciezka_xml)
+    if mpp is None:
+        raise BankError(
+            f"Nie da się ustalić P_18A faktury {numer_faktury} (brak pliku XML albo pola "
+            "P_18A), więc komunikat MPP nie powstaje.",
+            kod="bank.brak_p18a",
+        )
+    if not mpp:
+        return None
+    if nr_ksef and data_platnosci >= OD_KIEDY_NUMER_KSEF_W_TYTULE:
+        numer = f"numer KSeF {nr_ksef}"
+    else:
+        numer = f"numer faktury {numer_faktury}"
+    return (
+        f"komunikat MPP (art. 108a ust. 3 ustawy o VAT): kwota podatku "
+        f"{formatuj_kwote(Decimal(vat))} zł; kwota brutto {formatuj_kwote(Decimal(brutto))} zł; "
+        f"{numer}; NIP dostawcy {nip}"
+    )

@@ -27,6 +27,7 @@ def wstaw_fakture_zakupu(
     data_wystawienia: str = "2026-08-05",
     sprzedawca_nip: str = "1112223344",
     status_xsd: str = "ok",
+    waluta: str = "PLN",
 ) -> int:
     conn.execute(
         """
@@ -36,12 +37,12 @@ def wstaw_fakture_zakupu(
             data_trwalego_zapisu, netto, vat, brutto, waluta, sciezka_xml,
             status_walidacji_xsd
         ) VALUES (?, ?, ?, ?, 'Dostawca Testowy', '1122003017',
-                  ?, ?, ?, ?, ?, ?, ?, 'PLN', ?, ?)
+                  ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         """,
         (
             faktura_id, nr_ksef, numer, sprzedawca_nip,
             data_wystawienia, data_wystawienia, data_wystawienia, data_wystawienia,
-            netto, vat, brutto, f"zakup-{faktura_id}.xml", status_xsd,
+            netto, vat, brutto, waluta, f"zakup-{faktura_id}.xml", status_xsd,
         ),
     )
     conn.commit()

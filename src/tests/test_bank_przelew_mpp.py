@@ -1,0 +1,261 @@
+"""Przelew MPP za zakup i kontrola tytułu przelewu od 1.01.2027 (art. 108a,
+108g i 105a ustawy o VAT).
+
+Wartości oczekiwane liczone ręcznie:
+- faktura 24 600,00 zł brutto, netto 20 000,00 zł: VAT = 20 000 × 23 % = 4 600,00 zł;
+- brutto = 20 000 + 4 600 = 24 600,00 zł.
+Dokument faktury to minimalny XML z polem P_18A (FA(3)), zapisany w katalogu
+tymczasowym, bo P_18A czyta się z dokumentu, a nie z bazy."""
+
+from __future__ import annotations
+
+import sqlite3
+from datetime import date
+from decimal import Decimal
+from pathlib import Path
+
+import pytest
+
+from eliczydlo.__main__ import main
+from eliczydlo.bank import dopasowanie as dop
+from eliczydlo.bank import przelew_mpp
+from eliczydlo.bledy import BankError
+from eliczydlo.core import db
+from eliczydlo.kontrahenci import cache as kontrahenci_cache
+from tests.conftest import NIP_TESTOWY, oznacz_podmiot
+from tests.test_bank_dopasowanie import _dodaj_pozycje, _rachunek_wlasny
+
+_NIP = "1112223344"
+_NAMESPACE = "http://crd.gov.pl/wzor/2025/06/25/13775/"
+
+
+@pytest.fixture
+def conn(tmp_path):
+    polaczenie = db.polacz(tmp_path / "test.db")
+    db.migruj(polaczenie)
+    _rachunek_wlasny(polaczenie, "PL0", "PLN")
+    yield polaczenie
+    polaczenie.close()
+
+
+def _xml(tmp_path: Path, nazwa: str, p18a: str | None) -> str:
+    """Dokument FA(3) z polem P_18A; `p18a=None` daje dokument bez tego pola."""
+    adnotacje = "" if p18a is None else f"<Adnotacje><P_18A>{p18a}</P_18A></Adnotacje>"
+    sciezka = tmp_path / nazwa
+    sciezka.write_text(
+        f'<?xml version="1.0" encoding="UTF-8"?>\n<Faktura xmlns="{_NAMESPACE}">'
+        f"<Fa>{adnotacje}</Fa></Faktura>",
+        encoding="utf-8",
+    )
+    return str(sciezka)
+
+
+def _zakup(
+    conn: sqlite3.Connection,
+    *,
+    nr_ksef: str,
+    numer: str,
+    brutto: str = "24600.00",
+    vat: str = "4600.00",
+    sciezka: str = "x.xml",
+    data: str = "2026-12-20",
+    nip: str = _NIP,
+) -> int:
+    netto = str(Decimal(brutto) - Decimal(vat))
+    cur = conn.execute(
+        """
+        INSERT INTO faktura_zakupu (
+            nr_ksef, numer_faktury, sprzedawca_nip, sprzedawca_nazwa, nabywca_nip,
+            data_wystawienia, data_przyjecia_ksef, data_nadania_numeru,
+            data_trwalego_zapisu, netto, vat, brutto, waluta, sciezka_xml
+        ) VALUES (?, ?, ?, 'Dostawca Sp. z o.o.', '1122003017', ?, ?, ?, ?, ?, ?, ?, 'PLN', ?)
+        """,
+        (nr_ksef, numer, nip, data, data, data, data, netto, vat, brutto, sciezka),
+    )
+    conn.commit()
+    return db.wymagany_lastrowid(cur)
+
+
+def _status_dostawcy(conn: sqlite3.Connection, status: str, nip: str = _NIP) -> None:
+    kontrahenci_cache.zapisz(conn, nip=nip, adres="ul. Testowa 1", status_vat=status)
+
+
+# --- komunikat MPP (art. 108a ust. 3) ---
+
+
+def test_komunikat_mpp_od_2027_podaje_kwote_podatku_brutto_ksef_i_nip(conn, tmp_path):
+    # Netto 20 000 zł, VAT 4 600 zł, brutto 24 600 zł; płatność 4.01.2027.
+    faktura = _zakup(
+        conn,
+        nr_ksef="KSEF-A",
+        numer="FZ/1",
+        sciezka=_xml(tmp_path, "a.xml", "1"),
+    )
+
+    komunikat = przelew_mpp.komunikat_mpp_dla_faktury(conn, faktura, przelew_mpp.OD_KIEDY_NUMER_KSEF_W_TYTULE)
+
+    assert komunikat is not None
+    assert "kwota podatku 4600,00 zł" in komunikat
+    assert "kwota brutto 24600,00 zł" in komunikat
+    assert "numer KSeF KSEF-A" in komunikat
+    assert f"NIP dostawcy {_NIP}" in komunikat
+
+
+def test_komunikat_mpp_do_2026_podaje_numer_faktury_nie_ksef(conn, tmp_path):
+    # Płatność 31.12.2026: art. 108a ust. 3 pkt 3 w brzmieniu z numerem faktury.
+    faktura = _zakup(conn, nr_ksef="KSEF-A", numer="FZ/9", sciezka=_xml(tmp_path, "a.xml", "1"))
+
+    komunikat = przelew_mpp.komunikat_mpp_dla_faktury(conn, faktura, date(2026, 12, 31))
+
+    assert komunikat is not None
+    assert "numer faktury FZ/9" in komunikat
+    assert "KSEF-A" not in komunikat
+
+
+def test_komunikat_mpp_nie_powstaje_dla_p18a_2(conn, tmp_path):
+    faktura = _zakup(conn, nr_ksef="KSEF-A", numer="FZ/2", sciezka=_xml(tmp_path, "a.xml", "2"))
+
+    assert przelew_mpp.komunikat_mpp_dla_faktury(conn, faktura, przelew_mpp.OD_KIEDY_NUMER_KSEF_W_TYTULE) is None
+
+
+def test_komunikat_mpp_odmawia_bez_pewnego_p18a(conn, tmp_path):
+    # Brak pliku XML: P_18A nieznane, komunikat z domysłem byłby zgadywaniem.
+    faktura = _zakup(conn, nr_ksef="KSEF-A", numer="FZ/3", sciezka="brak.xml")
+    bez_pola = _zakup(conn, nr_ksef="KSEF-B", numer="FZ/4", sciezka=_xml(tmp_path, "b.xml", None))
+
+    with pytest.raises(BankError, match="da się ustalić P_18A"):
+        przelew_mpp.komunikat_mpp_dla_faktury(conn, faktura, przelew_mpp.OD_KIEDY_NUMER_KSEF_W_TYTULE)
+    with pytest.raises(BankError, match="da się ustalić P_18A"):
+        przelew_mpp.komunikat_mpp_dla_faktury(conn, bez_pola, przelew_mpp.OD_KIEDY_NUMER_KSEF_W_TYTULE)
+
+
+# --- kontrola wyciągu od 1.01.2027 (art. 108g, 105a) ---
+
+
+def test_dwie_faktury_ksef_w_jednym_przelewie_ostrzegaja_i_nie_sa_pewne(conn, tmp_path):
+    # 1 230,00 zł + 2 460,00 zł w jednym przelewie 4.01.2027 r.
+    _zakup(conn, nr_ksef="KSEF-A", numer="FZ/A", brutto="1230.00", vat="230.00")
+    _zakup(conn, nr_ksef="KSEF-B", numer="FZ/B", brutto="2460.00", vat="460.00")
+    pozycja_id = _dodaj_pozycje(
+        conn, kwota=Decimal("-3690.00"), opis="Zapłata KSEF-A i KSEF-B", data_waluty="2027-01-04"
+    )
+
+    raport = dop.dopasuj_wszystkie(conn)
+
+    assert raport.dopasowane_automatycznie == ()
+    kandydat = dop.dopasuj_pozycje(conn, pozycja_id)
+    assert kandydat is not None
+    assert kandydat.pewnosc == "niepewne"
+    assert "2 faktur zakupu z numerem KSeF" in kandydat.powod
+    assert "art. 108g" in kandydat.powod
+
+
+def test_dostawca_zwolniony_bez_ostrzezenia_108g(conn):
+    faktura = _zakup(conn, nr_ksef="KSEF-A", numer="FZ/5", brutto="1230.00", vat="230.00")
+    _status_dostawcy(conn, "Zwolniony")
+    pozycja_id = _dodaj_pozycje(
+        conn, kwota=Decimal("-1230.00"), opis="Przelew za FZ/5", data_waluty="2027-01-04"
+    )
+
+    kandydat = dop.dopasuj_pozycje(conn, pozycja_id)
+
+    assert kandydat is not None and kandydat.faktura_id == faktura
+    assert "art. 108g" not in kandydat.powod
+
+
+def test_dostawca_bez_statusu_ma_ostrzezenie_108g(conn):
+    # Kontrola-zaprzeczenie: bez statusu w wykazie obowiązek zostaje.
+    _zakup(conn, nr_ksef="KSEF-A", numer="FZ/6", brutto="1230.00", vat="230.00")
+    pozycja_id = _dodaj_pozycje(
+        conn, kwota=Decimal("-1230.00"), opis="Przelew za FZ/6", data_waluty="2027-01-04"
+    )
+
+    kandydat = dop.dopasuj_pozycje(conn, pozycja_id)
+
+    assert kandydat is not None
+    assert "art. 108g" in kandydat.powod
+
+
+def test_platnosc_31_12_2026_bez_ostrzezenia_wielu_faktur(conn):
+    _zakup(conn, nr_ksef="KSEF-A", numer="FZ/A", brutto="1230.00", vat="230.00")
+    _zakup(conn, nr_ksef="KSEF-B", numer="FZ/B", brutto="2460.00", vat="460.00")
+    pozycja_id = _dodaj_pozycje(
+        conn, kwota=Decimal("-1230.00"), opis="Zapłata KSEF-A i KSEF-B", data_waluty="2026-12-31"
+    )
+
+    kandydat = dop.dopasuj_pozycje(conn, pozycja_id)
+
+    assert kandydat is not None
+    assert "art. 108g" not in kandydat.powod
+    assert "faktur zakupu z numerem KSeF" not in kandydat.powod
+
+
+def test_zakup_z_p18a_1_od_2027_dostaje_uwage_105a(conn, tmp_path):
+    _zakup(
+        conn,
+        nr_ksef="KSEF-C",
+        numer="FZ/C",
+        brutto="1230.00",
+        vat="230.00",
+        sciezka=_xml(tmp_path, "c.xml", "1"),
+    )
+    pozycja_id = _dodaj_pozycje(
+        conn, kwota=Decimal("-1230.00"), opis="Zapłata KSEF-C", data_waluty="2027-01-04"
+    )
+
+    kandydat = dop.dopasuj_pozycje(conn, pozycja_id)
+
+    assert kandydat is not None
+    assert "art. 105a" in kandydat.powod
+
+
+def test_zakup_z_p18a_2_bez_uwagi_105a(conn, tmp_path):
+    _zakup(
+        conn,
+        nr_ksef="KSEF-C",
+        numer="FZ/C",
+        brutto="1230.00",
+        vat="230.00",
+        sciezka=_xml(tmp_path, "c.xml", "2"),
+    )
+    pozycja_id = _dodaj_pozycje(
+        conn, kwota=Decimal("-1230.00"), opis="Zapłata KSEF-C", data_waluty="2027-01-04"
+    )
+
+    kandydat = dop.dopasuj_pozycje(conn, pozycja_id)
+
+    assert kandydat is not None
+    assert "art. 105a" not in kandydat.powod
+
+
+# --- polecenie CLI `kontrahenci do-zaplaty` ---
+
+
+@pytest.fixture
+def repo(tmp_path: Path) -> Path:
+    (tmp_path / "dane").mkdir()
+    (tmp_path / "config.toml").write_text(
+        f'[baza]\nmigracja_przy_starcie = true\n\n[harmonogram]\nsystem = "schtasks"\n\n[firma]\nnip = "{NIP_TESTOWY}"\nnazwa = "Testowa"\n'
+        "[dzialalnosc]\ndata_rozpoczecia = 2026-07-14\n"
+        '[sciezki]\nbaza_danych = "dane/k.db"\neksport = "dane/eksport"\n'
+        'biezace = "biezace"\n',
+        encoding="utf-8",
+    )
+    return tmp_path
+
+
+def test_do_zaplaty_podaje_komunikat_mpp_dla_p18a_1(repo, tmp_path, capsys):
+    conn = db.polacz(repo / "dane" / "k.db")
+    db.migruj(conn)
+    oznacz_podmiot(conn)
+    _zakup(conn, nr_ksef="KSEF-A", numer="FZ/1", sciezka=_xml(tmp_path, "a.xml", "1"))
+    conn.close()
+
+    kod = main(["--config", str(repo / "config.toml"), "kontrahenci", "do-zaplaty", "--data", "2027-01-04"])
+
+    assert kod == 0
+    wyjscie = capsys.readouterr().out
+    assert "komunikat MPP (art. 108a ust. 3 ustawy o VAT)" in wyjscie
+    assert "kwota podatku 4600,00 zł" in wyjscie
+    assert "kwota brutto 24600,00 zł" in wyjscie
+    assert "numer KSeF KSEF-A" in wyjscie
