@@ -84,6 +84,9 @@ def widok_wiersza(wiersz: Any) -> dict[str, Any]:
         "przychod_narastajaco": kwota(wiersz.przychod_narastajaco),
         "koszty_narastajaco": kwota(wiersz.koszty_narastajaco),
         "zamkniety": "zamknięty" if wiersz.zamkniety else "",
+        "id": wiersz.id,
+        "ma_wynagrodzenie": bool(wiersz.kol14_wynagrodzenia),
+        "token": operacje.nowy_token(),
         "szczegoly": szczegoly_wiersza(wiersz),
     }
 
@@ -186,3 +189,40 @@ def eksportuj(request: Request, token_operacji: str = Form(""), rok: str = Form(
                 status_code=409 if stan == "w_toku" else 400,
             )
         return odpowiedz_plikiem(Path(wynik["plik"]), korzenie=dozwolone_korzenie(kon.cfg))
+
+
+@router.post("/ksiega/natura")
+def ustaw_natura(
+    request: Request,
+    token_operacji: str = Form(""),
+    wpis_id: str = Form(""),
+    kwota: str = Form(""),
+) -> Response:
+    if not wpis_id.strip().isdigit():
+        raise HTTPException(status_code=400, detail="Wskaż wpis księgi.")
+    wpis = int(wpis_id)
+    with otworz(request, EKRAN) as kon:
+
+        def wykonaj() -> dict[str, Any]:
+            polecenia.ustaw_wynagrodzenie_natura(
+                kon.cfg,
+                kon.conn,
+                wpis_id=wpis,
+                kwota=kwota,
+                kontekst=kon.kontekst(f"strona: wynagrodzenie w naturze wpisu {wpis}"),
+            )
+            return {"tekst": f"Wynagrodzenie w naturze zapisane dla wpisu {wpis}."}
+
+        wynik, stan = operacje.jednorazowo(kon.ust, "ksiega_natura", token_operacji, wykonaj)
+        if "blad" in wynik:
+            return SZABLONY.TemplateResponse(
+                request,
+                "_wynik.html",
+                {"tytul": "Wynagrodzenie w naturze", "tekst": tekst(wynik["blad"]), "blad": True, "powtorka": stan == "powtorka"},
+                status_code=409 if stan == "w_toku" else 400,
+            )
+        return SZABLONY.TemplateResponse(
+            request,
+            "_wynik.html",
+            {"tytul": "Wynagrodzenie w naturze", "tekst": tekst(wynik["tekst"]), "blad": False, "powtorka": False},
+        )
