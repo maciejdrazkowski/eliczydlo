@@ -5811,6 +5811,16 @@ def wydruk_dziennika(cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: K
     )
 
 
+def wydruk_dokumentacji_polityki(
+    cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst, na_dzien: date
+) -> Path:
+    """Dokumentacja polityki rachunkowości (UoR art. 10) na dzień. Ten sam plik co
+    CLI `ksiegi polityka dokumentacja` i przycisk na ekranie sprawozdania."""
+    return uslugi_ksiegi.eksportuj_dokumentacje_polityki(
+        cfg, conn, kontekst=kontekst, na_dzien=na_dzien
+    )
+
+
 # ---------------------------------------------------------------------
 # CIT — pięć adapterów
 # nad `uslugi.cit`, wyłącznie dla podmiotu na księgach handlowych.

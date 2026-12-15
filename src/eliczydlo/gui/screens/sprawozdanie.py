@@ -40,6 +40,8 @@ program mu nie da."""
 
 from __future__ import annotations
 
+from datetime import date
+
 from PySide6.QtWidgets import (
     QHBoxLayout,
     QHeaderView,
@@ -71,6 +73,7 @@ from eliczydlo.gui.watek_bazy import WatekBazy
 
 _POL_SPRAWOZDANIE = "ksiegi_sprawozdanie"
 _POL_EKSPORT = "ksiegi_sprawozdanie_eksport"
+_POL_DOKUMENTACJA = "ksiegi_sprawozdanie_dokumentacja_polityki"
 
 _NAGLOWKI = ("Pozycja", "Tytuł", "Kwota")
 
@@ -180,12 +183,16 @@ class EkranSprawozdanie(QWidget):
         self._przycisk_eksport = QPushButton("Eksportuj")
         self._przycisk_eksport.setEnabled(False)
         self._przycisk_eksport.clicked.connect(self._eksportuj)
+        self._przycisk_dokumentacja = QPushButton("Dokumentacja polityki")
+        self._przycisk_dokumentacja.setEnabled(False)
+        self._przycisk_dokumentacja.clicked.connect(self._wydruk_dokumentacji)
 
         naglowek_karty = QHBoxLayout()
         tytul_karty = QLabel("Sprawozdanie finansowe")
         tytul_karty.setProperty("rola", "naglowek-karty")
         naglowek_karty.addWidget(tytul_karty)
         naglowek_karty.addStretch(1)
+        naglowek_karty.addWidget(self._przycisk_dokumentacja)
         naglowek_karty.addWidget(self._przycisk_eksport)
         naglowek_karty.addWidget(self._przycisk_odswiez)
 
@@ -216,6 +223,7 @@ class EkranSprawozdanie(QWidget):
         self._watek.wynik_gotowy.connect(self._wynik_gotowy)
         self._watek.router_bledow.zarejestruj(_POL_SPRAWOZDANIE, self._blad)
         self._watek.router_bledow.zarejestruj(_POL_EKSPORT, self._blad)
+        self._watek.router_bledow.zarejestruj(_POL_DOKUMENTACJA, self._blad)
 
     def odswiez(self) -> None:
         self._przycisk_odswiez.setEnabled(False)
@@ -233,6 +241,20 @@ class EkranSprawozdanie(QWidget):
             self._watek, _POL_EKSPORT, polecenia.eksportuj_sprawozdanie
         )
 
+    def _wydruk_dokumentacji(self) -> None:
+        """Dokumentacja polityki na dzień wyświetlanego sprawozdania. Zapis idzie
+        przez to samo polecenie, co CLI `ksiegi polityka dokumentacja`."""
+        if self._dane is None:
+            return
+        self._przycisk_dokumentacja.setEnabled(False)
+        self._zaslona.pokaz("Zapisywanie dokumentacji polityki…")
+        self._kontekst.wyslij(
+            self._watek,
+            _POL_DOKUMENTACJA,
+            polecenia.wydruk_dokumentacji_polityki,
+            na_dzien=date.fromisoformat(self._dane.na_dzien),
+        )
+
     def _podmiot_zmieniony(self, entity_id: str) -> None:
         self._dane = None
         self._etykieta_okres.setText("Okres obrotowy: —")
@@ -242,6 +264,7 @@ class EkranSprawozdanie(QWidget):
         self._etykieta_werdykt.setText("")
         self._przycisk_odswiez.setEnabled(True)
         self._przycisk_eksport.setEnabled(False)
+        self._przycisk_dokumentacja.setEnabled(False)
         self._zaslona.ukryj()
         self._stos.setCurrentWidget(self._przewijanie)
         for tabela in (self._tabela_aktywa, self._tabela_pasywa, self._tabela_rzis):
@@ -260,6 +283,12 @@ class EkranSprawozdanie(QWidget):
             self._panel_pliku.ustaw_pliki([str(wynik)])
             plik = opis_pliku(str(wynik), tryb_zdalny=self._watek.tryb_zdalny)
             QMessageBox.information(self, "Sprawozdanie zapisane", f"Zapisano {plik}.")
+        elif id_polecenia == _POL_DOKUMENTACJA:
+            self._przycisk_dokumentacja.setEnabled(True)
+            self._zaslona.ukryj()
+            self._panel_pliku.ustaw_pliki([str(wynik)])
+            plik = opis_pliku(str(wynik), tryb_zdalny=self._watek.tryb_zdalny)
+            QMessageBox.information(self, "Dokumentacja zapisana", f"Zapisano {plik}.")
 
     def _pokaz(self, dane: DaneSprawozdania) -> None:
         self._dane = dane
@@ -269,6 +298,7 @@ class EkranSprawozdanie(QWidget):
             self._etykieta_wynik.setText("")
             self._etykieta_werdykt.setText("")
             self._przycisk_eksport.setEnabled(False)
+            self._przycisk_dokumentacja.setEnabled(False)
             for tabela in (self._tabela_aktywa, self._tabela_pasywa, self._tabela_rzis):
                 tabela.setRowCount(0)
             self._etykieta_stan.setText(_BRAK_OKRESU)
@@ -299,6 +329,7 @@ class EkranSprawozdanie(QWidget):
         )
         self._etykieta_werdykt.setText(_ZGODNE if dane.zgadza_sie else _NIEZGODNE)
         self._przycisk_eksport.setEnabled(True)
+        self._przycisk_dokumentacja.setEnabled(True)
         self._stos.setCurrentWidget(self._przewijanie)
 
     def _blad(self, id_polecenia: object, wyjatek: BaseException) -> None:
@@ -311,4 +342,6 @@ class EkranSprawozdanie(QWidget):
             self._etykieta_werdykt.setText("")
         elif id_polecenia == _POL_EKSPORT:
             self._przycisk_eksport.setEnabled(self._dane is not None)
+        elif id_polecenia == _POL_DOKUMENTACJA:
+            self._przycisk_dokumentacja.setEnabled(self._dane is not None)
         pokaz_blad_domenowy(self, wyjatek)

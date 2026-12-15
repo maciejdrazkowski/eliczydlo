@@ -89,11 +89,35 @@ def _kwota(wartosc: Decimal) -> str:
     return str(wartosc.quantize(_GROSZ))
 
 
+@dataclass(frozen=True)
+class NaglowekKsiegi:
+    """Oznaczenie pliku CSV ksiąg: jednostka, księga, okres, program.
+
+    Bez niego plik to same liczby, które da się przypisać do dowolnej
+    jednostki i dowolnego roku. Wiersze nagłówka idą przed tabelą i są
+    w pliku jeden raz, bo cały plik ma być czytelny jako jeden dokument."""
+
+    nazwa_jednostki: str
+    nazwa_ksiegi: str
+    okres_od: date
+    okres_do: date
+    nazwa_programu: str
+
+
+def wiersze_naglowka(naglowek: NaglowekKsiegi) -> list[list[str]]:
+    return [
+        ["jednostka", naglowek.nazwa_jednostki],
+        ["ksiega", naglowek.nazwa_ksiegi],
+        ["okres", naglowek.okres_od.isoformat(), naglowek.okres_do.isoformat()],
+        ["program", naglowek.nazwa_programu],
+    ]
+
+
 def eksportuj_zestawienie(
-    zestawienie: ZestawienieObrotowISald, sciezka: Path
+    zestawienie: ZestawienieObrotowISald, sciezka: Path, naglowek: NaglowekKsiegi
 ) -> Path:
-    """`obroty-salda-{od}_{na_dzien}.csv` — jeden wiersz na konto plus
-    wiersz sum.
+    """`obroty-salda-{od}_{na_dzien}.csv`: nagłówek pliku, jeden wiersz na
+    konto plus wiersz sum.
 
     Zestawienie NIE jest tu sprawdzane: `sprawdz` należy do wołającego,
     bo to on wie, czy niezgodność ma zatrzymać eksport, czy zostać
@@ -102,6 +126,7 @@ def eksportuj_zestawienie(
     sciezka.parent.mkdir(parents=True, exist_ok=True)
     with sciezka.open("w", encoding="utf-8", newline="") as f:
         writer = csv.writer(f, lineterminator="\n")
+        writer.writerows(wiersze_naglowka(naglowek))
         writer.writerow(_POLA_ZESTAWIENIA)
         for w in zestawienie.wiersze:
             writer.writerow(
@@ -131,9 +156,9 @@ def eksportuj_zestawienie(
     return sciezka
 
 
-def eksportuj_ksiege_konta(ksiega: KsiegaKonta, sciezka: Path) -> Path:
-    """`ksiega-glowna-{konto}-{od}_{do}.csv` — zapisy konta z saldem
-    narastającym.
+def eksportuj_ksiege_konta(ksiega: KsiegaKonta, sciezka: Path, naglowek: NaglowekKsiegi) -> Path:
+    """`ksiega-glowna-{konto}-{od}_{do}.csv`: nagłówek pliku, zapisy konta
+    z saldem narastającym.
 
     Pierwszy wiersz danych to BILANS OTWARCIA konta, bez kwoty i bez
     strony: saldo narastające zaczyna się od liczby, która nie pochodzi
@@ -143,6 +168,7 @@ def eksportuj_ksiege_konta(ksiega: KsiegaKonta, sciezka: Path) -> Path:
     sciezka.parent.mkdir(parents=True, exist_ok=True)
     with sciezka.open("w", encoding="utf-8", newline="") as f:
         writer = csv.writer(f, lineterminator="\n")
+        writer.writerows(wiersze_naglowka(naglowek))
         writer.writerow(_POLA_KSIEGI)
         writer.writerow(
             [
@@ -275,6 +301,7 @@ class WierszDziennika:
     kwota: Decimal
     opis: str
     osoba_odpowiedzialna: str | None
+    typ_dowodu: str | None
     bilans_otwarcia: bool
     obroty_wn_narastajaco: Decimal
     obroty_ma_narastajaco: Decimal
@@ -332,7 +359,7 @@ def wiersze_dziennika(conn: sqlite3.Connection, okres: OkresObrotowy) -> list[Wi
     rzedy = conn.execute(
         f"""
         SELECT d.numer, d.data_operacji, d.data_zaksiegowania, d.rodzaj,
-               d.osoba_odpowiedzialna, d.opis AS opis_dekretu,
+               d.osoba_odpowiedzialna, d.typ_dowodu, d.opis AS opis_dekretu,
                z.konto_numer, z.strona, z.kwota_grosze, z.opis AS opis_zapisu
           FROM zapis AS z
           JOIN dekret AS d ON d.id = z.dekret_id
@@ -363,6 +390,7 @@ def wiersze_dziennika(conn: sqlite3.Connection, okres: OkresObrotowy) -> list[Wi
                 kwota=kwota,
                 opis=str(r["opis_dekretu"]),
                 osoba_odpowiedzialna=None if r["osoba_odpowiedzialna"] is None else str(r["osoba_odpowiedzialna"]),
+                typ_dowodu=None if r["typ_dowodu"] is None else str(r["typ_dowodu"]),
                 bilans_otwarcia=bilans_otwarcia,
                 obroty_wn_narastajaco=wn,
                 obroty_ma_narastajaco=ma,
@@ -437,14 +465,16 @@ def tekst_wydruku_dziennika(wydruk: WydrukDziennika) -> str:
         )
         linie.append(
             "nr dekretu | data operacji | data zaksięgowania | konto | strona | kwota | "
-            "opis | osoba odpowiedzialna | obroty Wn narastająco | obroty Ma narastająco"
+            "opis | osoba odpowiedzialna | typ dowodu | obroty Wn narastająco | "
+            "obroty Ma narastająco"
         )
         for w in strona.wiersze:
             osoba = "" if w.osoba_odpowiedzialna is None else w.osoba_odpowiedzialna
+            dowod = "" if w.typ_dowodu is None else w.typ_dowodu
             linie.append(
                 f"{w.numer_dekretu} | {w.data_operacji.isoformat()} | "
                 f"{w.data_zaksiegowania.isoformat()} | {w.konto_numer} | {w.strona} | "
-                f"{_kwota(w.kwota)} | {w.opis} | {osoba} | "
+                f"{_kwota(w.kwota)} | {w.opis} | {osoba} | {dowod} | "
                 f"{_kwota(w.obroty_wn_narastajaco)} | {_kwota(w.obroty_ma_narastajaco)}"
             )
         wn = _suma_strony(strona, "wn")

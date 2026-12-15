@@ -61,6 +61,10 @@ Składki ZUS program rozstrzyga z kartoteki ubezpieczeń właściciela (profil u
 - plan kont i dziennik księgowań, dekretacja faktur, rozrachunki, amortyzacja, bilans otwarcia; faktura w walucie obcej jest odmawiana, bo program nie przelicza jej kursem: sprzedaż przed numerem i wysyłką do KSeF, zakup przed dekretem;
 - zamknięcie okresu, sprawozdanie finansowe, polityka rachunkowości (zmiana obowiązuje od pierwszego dnia roku obrotowego; amortyzacja bilansowa tylko własna, bo dla spółki kapitałowej nie wolno jej równać do podatkowej);
 - osoba odpowiedzialna za zapisy (`ksiegi osoba ustal`): bez wskazanej osoby program odmawia nowych dekretów, a istniejące zostają bez zmian; wydruk dziennika okresu (`ksiegi wydruk-dziennika`): strony numerowane, pierwsza i ostatnia oznaczona, suma ciągła zgodna z zestawieniem obrotów i sald;
+- dokumentacja polityki rachunkowości (`ksiegi polityka dokumentacja --na-dzien`, także przycisk na ekranie sprawozdania i na stronie): zasady i uproszczenia, plan kont czynny na dzień, osoba odpowiedzialna, metody wyceny. Metodę wpisuje się przy zapisie polityki (`ksiegi polityka ustal --metoda-wyceny`); bez niej wydruk pokazuje brak wpisu, zamiast wstawić metodę domyślną;
+- typ dowodu przy dekrecie (`ksiegi dekret ksieguj --typ-dowodu`, UoR art. 20): dowód zastępczy wymaga `--uzasadnienie-dowodu`, zbiorczy wymaga `--wykaz-dowodow`. Dekrety bez typu, w tym sprzed tej zmiany, zostają bez zmian;
+- eksporty CSV ksiąg (zestawienie obrotów i sald, księga główna konta, dziennik) zaczynają się nagłówkiem pliku: jednostka, nazwa księgi, okres i program. Wydruk dziennika tekstowy ma nazwę jednostki, rodzaj księgi, program i datę sporządzenia na każdej stronie;
+- raport kasowy: program nie ma modułu kasy (rejestru kasowego z dziennym stanem), więc raportu kasowego nie ma. Konto 100 „Kasa” z planu kont przyjmuje zapisy gotówkowe jak każdy dekret;
 - CIT: dochód podatkowy z wyniku bilansowego, zaliczki miesięczne albo kwartalne (kwartały roku kalendarzowego), dane do CIT-8.
 
 **Wspólne**

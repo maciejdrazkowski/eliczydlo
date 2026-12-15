@@ -81,6 +81,9 @@ class PolitykaRachunkowosci:
     prog_istotnosci_rmk: Decimal
     leasing: Leasing
     rachunek_przeplywow: RachunekPrzeplywow
+    #: Opis metod wyceny z polityki (UoR art. 10 ust. 1). `None` znaczy, że
+    #: wpisu jeszcze nie ma; wtedy dokumentacja to mówi, a nie zgaduje metodę.
+    metoda_wyceny: str | None = None
 
     @property
     def uproszczenia(self) -> tuple[str, ...]:
@@ -175,6 +178,7 @@ def _z_wiersza(w: sqlite3.Row) -> PolitykaRachunkowosci:
         rachunek_przeplywow=_dozwolona(
             str(w["rachunek_przeplywow"]), RACHUNEK_PRZEPLYWOW, "rachunek_przeplywow"
         ),
+        metoda_wyceny=None if w["metoda_wyceny"] is None else str(w["metoda_wyceny"]),
     )
 
 
@@ -240,6 +244,7 @@ def ustal(
     prog_istotnosci_rmk: Decimal,
     leasing: Leasing,
     rachunek_przeplywow: RachunekPrzeplywow,
+    metoda_wyceny: str | None = None,
 ) -> int:
     """Zapisuje politykę rachunkowości obowiązującą od wskazanego dnia.
 
@@ -265,6 +270,11 @@ def ustal(
             "zatwierdzającego. Uproszczenia jednostki małej stosuje się na "
             "podstawie uchwały — polityka bez niej jest polityką wymyśloną "
             "przez program."
+        )
+    if metoda_wyceny is not None and not metoda_wyceny.strip():
+        raise ValueError(
+            "Metoda wyceny jest opisem z polityki (UoR art. 10 ust. 1). Pusty opis "
+            "to brak wpisu: pomiń opcję, zamiast zapisywać pustą metodę."
         )
     if amortyzacja_bilansowa == "rowna_podatkowej":
         raise ValueError(
@@ -312,8 +322,8 @@ def ustal(
                 obowiazuje_od, obowiazuje_do, uchwala_data, uchwala_oznaczenie,
                 zalacznik_sprawozdania, wariant_rzis, odroczony_podatek,
                 amortyzacja_bilansowa, prog_istotnosci_rmk, leasing,
-                rachunek_przeplywow
-            ) VALUES (?, NULL, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                rachunek_przeplywow, metoda_wyceny
+            ) VALUES (?, NULL, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             (
                 obowiazuje_od.isoformat(),
@@ -326,6 +336,7 @@ def ustal(
                 str(prog_istotnosci_rmk),
                 leasing,
                 rachunek_przeplywow,
+                None if metoda_wyceny is None else metoda_wyceny.strip(),
             ),
         )
         polityka_id = db.wymagany_lastrowid(cur)

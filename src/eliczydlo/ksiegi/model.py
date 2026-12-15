@@ -27,7 +27,7 @@ import sqlite3
 from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal
-from typing import Literal
+from typing import Literal, get_args
 
 from eliczydlo.bledy import KsiegiError, NieprawidloweDaneError
 from eliczydlo.core import db, dziennik as core_dziennik
@@ -53,6 +53,19 @@ StatusOkresu = Literal["otwarty", "zamkniety"]
 #: każdego następnego okresu takiego dekretu nie ma i nie ma być: bilans
 #: otwarcia przenosi się wtedy sam, jako netto ruchów sprzed granicy.
 RodzajDekretu = Literal["zwykly", "bilans_otwarcia"]
+
+#: Typ dowodu, na którym stoi dekret (UoR art. 20 ust. 2 i 3). Zbiór zgodny
+#: z CHECK-iem migracji 0183; nowa wartość to nowa migracja, nie wpis tylko tutaj.
+TypDowodu = Literal[
+    "zewnetrzny_obcy",
+    "zewnetrzny_wlasny",
+    "wewnetrzny",
+    "zbiorczy",
+    "zastepczy",
+    "rozliczeniowy",
+    "korygujacy",
+]
+TYPY_DOWODU: tuple[str, ...] = get_args(TypDowodu)
 
 #: Statusy dekretu, którego zapisy SĄ w księgach. Jedna definicja dla
 #: wszystkich odczytów (`ksiega_glowna`, `obroty_salda`), bo rozjazd

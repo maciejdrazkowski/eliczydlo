@@ -362,3 +362,46 @@ def test_eksport_zapisuje_plik_w_biezacych_nie_w_eksporcie(
     finally:
         watek.zatrzymaj()
         watek.wait()
+
+
+def test_dokumentacja_polityki_zapisuje_plik_w_ksiegach_roku(
+    qtbot, dwie_formy, pomost_zadan
+):
+    """Przycisk „Dokumentacja polityki” zapisuje ten sam plik co CLI
+    `ksiegi polityka dokumentacja`, w `20_BIEZACE/{rok}/ksiegi/`, na dzień
+    wyświetlonego sprawozdania."""
+    _jdg, spolka = dwie_formy
+    _zasiej_sprawozdanie(spolka.sciezka_bazy)
+
+    okno, watek = _okno(qtbot, pomost_zadan, spolka)
+    try:
+        ekran = okno._ekran_sprawozdanie
+        assert ekran is not None
+        with qtbot.waitSignal(
+            pomost_zadan.wynik_gotowy,
+            timeout=10000,
+            check_params_cb=_wynik_zlecenia(sprawozdanie_modul._POL_SPRAWOZDANIE),
+        ):
+            ekran.odswiez()
+        assert ekran._przycisk_dokumentacja.isEnabled()
+
+        with qtbot.waitSignal(
+            pomost_zadan.wynik_gotowy,
+            timeout=10000,
+            check_params_cb=_wynik_zlecenia(sprawozdanie_modul._POL_DOKUMENTACJA),
+        ):
+            ekran._wydruk_dokumentacji()
+
+        plik = (
+            okno._cfg.sciezka("biezace")
+            / str(ROK)
+            / "ksiegi"
+            / f"dokumentacja-polityki-{ekran._dane.na_dzien}.txt"
+        )
+        qtbot.waitUntil(plik.is_file, timeout=10000)
+        assert plik.read_text(encoding="utf-8").startswith(
+            "Dokumentacja przyjętych zasad (polityki) rachunkowości\n"
+        )
+    finally:
+        watek.zatrzymaj()
+        watek.wait()

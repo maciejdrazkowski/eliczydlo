@@ -13,11 +13,13 @@ handlowe (KPiR: 404).
 
 from __future__ import annotations
 
+from datetime import date
 from pathlib import Path
 
 from fastapi import APIRouter, Form, Request
 from fastapi.responses import Response
 
+from eliczydlo.bledy import KsiegiError
 from eliczydlo.klienci import polecenia
 from eliczydlo.web import operacje
 from eliczydlo.web.akcje import plik_po_operacji
@@ -55,7 +57,12 @@ def sprawozdanie(request: Request) -> Response:
         request,
         kon,
         "sprawozdanie/sprawozdanie.html",
-        {"kolumny": KOLUMNY, "token_eksportu": operacje.nowy_token(), **widok},
+        {
+            "kolumny": KOLUMNY,
+            "token_eksportu": operacje.nowy_token(),
+            "token_dokumentacji": operacje.nowy_token(),
+            **widok,
+        },
     )
 
 
@@ -71,6 +78,38 @@ def eksport(request: Request, token_operacji: str = Form("")) -> Response:
         EKRAN,
         operacja="sprawozdanie_eksport",
         tytul="Wydruk sprawozdania",
+        token=token_operacji,
+        wykonaj=wykonaj,
+        wroc=EKRAN.sciezka,
+    )
+
+
+@router.post(f"{EKRAN.sciezka}/dokumentacja-polityki")
+def dokumentacja_polityki(request: Request, token_operacji: str = Form("")) -> Response:
+    """Dokumentacja polityki na dzień wyświetlanego sprawozdania, ten sam dzień co
+    okno (`na_dzien` z `pobierz_sprawozdanie`)."""
+
+    def wykonaj(kon: KontekstEkranu) -> Path:
+        dane = polecenia.pobierz_sprawozdanie(
+            kon.cfg, kon.conn, kontekst=kon.kontekst("strona: dokumentacja polityki")
+        )
+        if not dane.okres_nazwa:
+            raise KsiegiError(
+                "Brak okresu obrotowego, więc nie ma dnia, na który opisać politykę.",
+                kod="ksiegi.okres_brak",
+            )
+        return polecenia.wydruk_dokumentacji_polityki(
+            kon.cfg,
+            kon.conn,
+            kontekst=kon.kontekst("strona: dokumentacja polityki"),
+            na_dzien=date.fromisoformat(dane.na_dzien),
+        )
+
+    return plik_po_operacji(
+        request,
+        EKRAN,
+        operacja="dokumentacja_polityki",
+        tytul="Dokumentacja polityki",
         token=token_operacji,
         wykonaj=wykonaj,
         wroc=EKRAN.sciezka,

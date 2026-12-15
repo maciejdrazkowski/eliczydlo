@@ -1121,6 +1121,9 @@ def _polecenie_ksiegi_dekret_ksieguj(args: argparse.Namespace) -> int:
         opis=args.opis,
         pozycje=pozycje,
         dokument_id=args.dokument_id,
+        typ_dowodu=args.typ_dowodu,
+        uzasadnienie_dowodu=args.uzasadnienie_dowodu,
+        wykaz_dowodow=args.wykaz_dowodow,
     )
     print(f"Dekret {dekret_id} zaksięgowany ({len(pozycje)} pozycji).")
     conn.close()
@@ -1401,6 +1404,7 @@ def _polecenie_ksiegi_polityka_ustal(args: argparse.Namespace) -> int:
         prog_istotnosci_rmk=parsuj_kwote(args.prog_istotnosci),
         leasing=args.leasing,
         rachunek_przeplywow=args.przeplywy,
+        metoda_wyceny=args.metoda_wyceny,
     )
     print(
         f"Polityka rachunkowości {polityka_id} obowiązuje od {args.od} "
@@ -1408,6 +1412,24 @@ def _polecenie_ksiegi_polityka_ustal(args: argparse.Namespace) -> int:
         "była, została DOMKNIĘTA dniem poprzedzającym — okresy już zamknięte "
         "zostają policzone regułami, które wtedy obowiązywały."
     )
+    conn.close()
+    return 0
+
+
+def _polecenie_ksiegi_polityka_dokumentacja(args: argparse.Namespace) -> int:
+    """Wydruk dokumentacji polityki rachunkowości (UoR art. 10) do katalogu
+    ksiąg roku. Ta sama usługa co okno i strona, więc plik jest identyczny."""
+    from eliczydlo.uslugi import ksiegi as uslugi_ksiegi
+
+    cfg, conn = _otworz_baze(args)
+    na_dzien = date.fromisoformat(args.na_dzien)
+    sciezka = uslugi_ksiegi.eksportuj_dokumentacje_polityki(
+        cfg,
+        conn,
+        kontekst=_kontekst(cfg, f"ksiegi polityka dokumentacja {na_dzien.isoformat()}"),
+        na_dzien=na_dzien,
+    )
+    print(f"Dokumentacja polityki zapisana: {sciezka}")
     conn.close()
     return 0
 
@@ -1667,7 +1689,7 @@ def _polecenie_ksiegi_obroty(args: argparse.Namespace) -> int:
         na_dzien=None if args.na_dzien is None else date.fromisoformat(args.na_dzien),
         syntetycznie=args.syntetycznie,
     )
-    plik = uslugi_ksiegi.eksportuj_zestawienie(cfg, zestawienie) if args.csv else None
+    plik = uslugi_ksiegi.eksportuj_zestawienie(cfg, conn, zestawienie) if args.csv else None
     conn.close()
 
     zwiniete = " (analityka doliczona do kont syntetycznych)" if zestawienie.syntetycznie else ""
@@ -1755,7 +1777,7 @@ def _polecenie_ksiegi_ksiega(args: argparse.Namespace) -> int:
         na_dzien=None if args.na_dzien is None else date.fromisoformat(args.na_dzien),
         z_analityka=args.z_analityka,
     )
-    plik = uslugi_ksiegi.eksportuj_ksiege_glowna(cfg, ksiega) if args.csv else None
+    plik = uslugi_ksiegi.eksportuj_ksiege_glowna(cfg, conn, ksiega) if args.csv else None
     conn.close()
 
     z_pionem = " wraz z analityką" if args.z_analityka else ""
@@ -11227,6 +11249,28 @@ def _uruchom(argv: list[str] | None = None) -> int:
         ),
     )
 
+    from eliczydlo.ksiegi.model import TYPY_DOWODU
+
+    ksiegi_dekret_ksieguj.add_argument(
+        "--typ-dowodu",
+        choices=TYPY_DOWODU,
+        default=None,
+        help=(
+            "na jakim dowodzie stoi zapis (UoR art. 20). Pominięte znaczy: nie wskazano; "
+            "zastępczy wymaga --uzasadnienie-dowodu, zbiorczy wymaga --wykaz-dowodow"
+        ),
+    )
+    ksiegi_dekret_ksieguj.add_argument(
+        "--uzasadnienie-dowodu",
+        default=None,
+        help="dlaczego dowód zastępczy: brak zewnętrznego obcego dowodu źródłowego (art. 20 ust. 4)",
+    )
+    ksiegi_dekret_ksieguj.add_argument(
+        "--wykaz-dowodow",
+        default=None,
+        help="dowody źródłowe objęte dowodem zbiorczym, każdy wymieniony pojedynczo (art. 20 ust. 3 pkt 1)",
+    )
+
     ksiegi_dekret_sprzedaz = ksiegi_dekret_sub.add_parser(
         "sprzedaz",
         help="zadekretuj fakturę sprzedaży",
@@ -11438,6 +11482,22 @@ def _uruchom(argv: list[str] | None = None) -> int:
     ksiegi_polityka_ustal.add_argument(
         "--przeplywy", required=True, choices=("sporzadzany", "pominiety"),
         help="rachunek przepływów pieniężnych i zestawienie zmian w kapitale",
+    )
+    ksiegi_polityka_ustal.add_argument(
+        "--metoda-wyceny", default=None, metavar="OPIS",
+        help=(
+            "metody wyceny aktywów i pasywów, opisem jednostki (UoR art. 10 ust. 1); "
+            "pominięte znaczy, że wydruk dokumentacji pokaże brak wpisu"
+        ),
+    )
+
+    ksiegi_polityka_dokumentacja = ksiegi_polityka_sub.add_parser(
+        "dokumentacja",
+        help="wydruk dokumentacji przyjętych zasad rachunkowości (UoR art. 10)",
+    )
+    ksiegi_polityka_dokumentacja.add_argument(
+        "--na-dzien", required=True, metavar="YYYY-MM-DD",
+        help="dzień, na który opisywana jest polityka i plan kont",
     )
 
     ksiegi_polityka_pokaz = ksiegi_polityka_sub.add_parser(
@@ -14812,6 +14872,8 @@ def _uruchom(argv: list[str] | None = None) -> int:
                 return _polecenie_ksiegi_polityka_ustal(args)
             if args.ksiegi_polityka_polecenie == "pokaz":
                 return _polecenie_ksiegi_polityka_pokaz(args)
+            if args.ksiegi_polityka_polecenie == "dokumentacja":
+                return _polecenie_ksiegi_polityka_dokumentacja(args)
         if args.ksiegi_polecenie == "zamknij":
             return _polecenie_ksiegi_zamknij(args)
         if args.ksiegi_polecenie == "wynik-rozlicz":
