@@ -411,6 +411,29 @@ def zapisz_wiersz_wplaty(
     return id_nowy
 
 
+#: Symbol formularza dopłaty z zeznania według formy opodatkowania na koniec roku.
+_SYMBOL_ZEZNANIA_WG_FORMY = {
+    "liniowy": podatki_mikrorachunek.SYMBOL_ZEZNANIE_PIT36L,
+    "skala": podatki_mikrorachunek.SYMBOL_ZEZNANIE_PIT36,
+    "ryczalt": podatki_mikrorachunek.SYMBOL_ZEZNANIE_PIT28,
+}
+
+
+def tytul_doplaty_z_zeznania(cfg: Konfiguracja, conn: sqlite3.Connection, rok: int) -> str:
+    """Tytuł przelewu dopłaty z zeznania za `rok`: symbol formularza zależny od formy
+    opodatkowania na koniec roku (liniowy PIT-36L, skala PIT-36, ryczałt PIT-28) i okres
+    roczny `RRR`. Brak profilu na koniec roku to odmowa, nie domyślna forma."""
+    profil = podatki_profil.obowiazujacy_na_koniec_roku(conn, rok)
+    symbol = _SYMBOL_ZEZNANIA_WG_FORMY.get(profil.forma_opodatkowania)
+    if symbol is None:
+        raise PodatkiError(
+            f"Forma opodatkowania „{profil.forma_opodatkowania}” nie ma formularza "
+            "zeznania, którego symbol program wpisuje w tytuł dopłaty.",
+            kod="podatki.doplata_forma",
+        )
+    return podatki_mikrorachunek.tytul_przelewu(symbol, rok=rok, roczny=True, nip=cfg.firma_nip)
+
+
 def zapisz_wplate(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,

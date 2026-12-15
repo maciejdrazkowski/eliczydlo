@@ -1,0 +1,117 @@
+"""Kod QR zaliczki PIT: symbol w tytule zależy od formy opodatkowania w miesiącu.
+
+Symbole z wykazu MF (Dz.U. 2026 poz. 1510, część II Lp. 22 i Lp. 1 oraz część I Lp. 1
+dla CIT), tytuł przelewu liczony ręcznie: `symbol 26M08 / NIP nip`. Pozycja kroku 6
+jest podmieniona, bo test sprawdza symbol, a nie liczenie zaliczki.
+"""
+
+from __future__ import annotations
+
+from datetime import date
+from decimal import Decimal
+from types import SimpleNamespace
+
+import pytest
+
+from eliczydlo.bledy import PodatkiError
+from eliczydlo.podatki import profil as podatki_profil
+from eliczydlo.podatki import wplaty
+from eliczydlo.uslugi import przelew_qr as uslugi_przelew_qr
+from tests.conftest import NIP_TESTOWY, kontekst_testowy
+from tests.test_przelew_qr import DZISIAJ, MIKRORACHUNEK, OKRES, _config
+
+TYTUL_ZA_SIERPIEN = "{symbol} 26M08 / NIP " + NIP_TESTOWY
+
+
+def _zasiej_forme(conn, forma: str) -> None:
+    podatki_profil.zapisz(
+        conn,
+        obowiazuje_od=date(2026, 7, 14),
+        forma_opodatkowania=forma,
+        status_vat="czynny",
+        czestotliwosc_jpk="miesieczna",
+        kod_urzedu_skarbowego="0202",
+        nazwa_urzedu="URZĄD SKARBOWY W BOLESŁAWCU",
+        adres_urzedu="ul. Testowa 1, 00-001 Warszawa",
+    )
+
+
+def _podmien_platnosci(monkeypatch, rodzaj: str, kwota: str) -> None:
+    pozycja = uslugi_przelew_qr.uslugi_rozliczenie.ZobowiazanieDoZaplaty(
+        rodzaj=rodzaj,
+        nazwa="pozycja testowa",
+        kwota_tekst=f"{kwota} zł",
+        termin="2026-09-20",
+        odbiorca="",
+        rachunek=MIKRORACHUNEK,
+        tytul_przelewu="",
+        zaplacono_tekst="0,00 zł",
+        status="nieoplacone",
+        kwota=Decimal(kwota),
+        zaplacono=Decimal("0"),
+    )
+    monkeypatch.setattr(
+        uslugi_przelew_qr.uslugi_rozliczenie,
+        "platnosci_miesiaca",
+        lambda *_, **__: SimpleNamespace(pozycje=(pozycja,)),
+    )
+
+
+@pytest.mark.parametrize(("forma", "symbol"), [("liniowy", "PPL"), ("skala", "PIT")])
+def test_zaliczka_pit_niesie_symbol_wg_formy(tmp_path, monkeypatch, forma, symbol):
+    cfg, conn = _config(tmp_path)
+    try:
+        _zasiej_forme(conn, forma)
+        _podmien_platnosci(monkeypatch, wplaty.RODZAJ_ZALICZKA_PIT, "1000.00")
+        wynik = uslugi_przelew_qr.generuj(
+            cfg, conn, OKRES, wplaty.RODZAJ_ZALICZKA_PIT,
+            kontekst=kontekst_testowy(), dzisiaj=DZISIAJ,
+        )
+        assert wynik.tytul == TYTUL_ZA_SIERPIEN.format(symbol=symbol)
+        assert wynik.kwota == Decimal("1000.00")
+    finally:
+        conn.close()
+
+
+def test_zaliczka_cit_niesie_symbol_cit_z_wykazu(tmp_path, monkeypatch):
+    cfg, conn = _config(tmp_path)
+    try:
+        _zasiej_forme(conn, "liniowy")
+        _podmien_platnosci(monkeypatch, wplaty.RODZAJ_ZALICZKA_CIT, "2500.00")
+        wynik = uslugi_przelew_qr.generuj(
+            cfg, conn, OKRES, wplaty.RODZAJ_ZALICZKA_CIT,
+            kontekst=kontekst_testowy(), dzisiaj=DZISIAJ,
+        )
+        assert wynik.tytul == TYTUL_ZA_SIERPIEN.format(symbol="CIT")
+    finally:
+        conn.close()
+
+
+def test_zaliczka_pit_bez_profilu_odmawia_bez_pliku(tmp_path):
+    cfg, conn = _config(tmp_path)
+    try:
+        with pytest.raises(PodatkiError) as blad:
+            uslugi_przelew_qr.generuj(
+                cfg, conn, OKRES, wplaty.RODZAJ_ZALICZKA_PIT,
+                kontekst=kontekst_testowy(), dzisiaj=DZISIAJ,
+            )
+        assert blad.value.kod == "podatki.brak_profilu"
+        assert not (
+            tmp_path / "biezace" / "2026" / "przelewy" / f"{OKRES}-qr-przelew-zaliczka_pit.png"
+        ).exists()
+    finally:
+        conn.close()
+
+
+def test_zaliczka_pit_ryczalt_odmawia_bo_kod_nie_ma_jej_symbolu(tmp_path):
+    cfg, conn = _config(tmp_path)
+    try:
+        _zasiej_forme(conn, "ryczalt")
+        with pytest.raises(PodatkiError) as blad:
+            uslugi_przelew_qr.generuj(
+                cfg, conn, OKRES, wplaty.RODZAJ_ZALICZKA_PIT,
+                kontekst=kontekst_testowy(), dzisiaj=DZISIAJ,
+            )
+        assert blad.value.kod == "przelew_qr.forma"
+    finally:
+        conn.close()

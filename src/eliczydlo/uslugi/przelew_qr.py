@@ -61,16 +61,17 @@ ZDANIE_ZATWIERDZENIA = (
 
 #: Symbol formularza w tytule płatności kodu (pole 11, limit 32 znaków),
 #: dla każdego rodzaju wpłaty, którego zobowiązanie umie wyliczyć
-#: `uslugi.rozliczenie.platnosci_miesiaca`. VAT MIESIĘCZNY idzie pod symbolem
-#: JPK-V7M z `podatki.mikrorachunek` (ten sam, co tytuł kroku 6); VAT KWARTALNY
-#: idzie pod JPK-V7K, zob. `_tytul_kodu`. PIT-36L i CIT-8 to symbole bankowe z tych
-#: samych tytułów kroku 6. Składka zdrowotna
+#: `uslugi.rozliczenie.platnosci_miesiaca`, poza zaliczką PIT: ta zależy od
+#: formy opodatkowania i idzie przez `_symbol_zaliczki_pit`. VAT MIESIĘCZNY
+#: idzie pod symbolem JPK-V7M z `podatki.mikrorachunek` (ten sam, co tytuł
+#: kroku 6); VAT KWARTALNY idzie pod JPK-V7K, zob. `_tytul_kodu`. Zaliczka CIT
+#: idzie pod symbolem zaliczki miesięcznej z wykazu (`CIT`), a nie pod
+#: `CIT-8`, który to zeznanie roczne. Składka zdrowotna
 #: idzie jako „DRA”, jak `symbol_formularza` pozycji składki: ZUS
 #: księguje wpłatę po rachunku składkowym, tytuł jest opisowy.
 _SYMBOLE_RODZAJOW = {
-    wplaty.RODZAJ_ZALICZKA_PIT: "PIT-36L",
     wplaty.RODZAJ_VAT: podatki_mikrorachunek.SYMBOL_VAT_MIESIECZNY,
-    wplaty.RODZAJ_ZALICZKA_CIT: "CIT-8",
+    wplaty.RODZAJ_ZALICZKA_CIT: podatki_mikrorachunek.SYMBOL_ZALICZKA_CIT,
     wplaty.RODZAJ_SKLADKA_ZDROWOTNA: "DRA",
     wplaty.RODZAJ_SKLADKI_ZUS_PLATNIKA: "DRA",
     wplaty.RODZAJ_ZALICZKA_PIT4: podatki_mikrorachunek.SYMBOL_PIT4R,
@@ -120,6 +121,24 @@ def sciezka_pliku(cfg: Konfiguracja, okres: str, rodzaj: str) -> Path:
 
 #: Rodzaje, które idą na rachunek składkowy ZUS (nie na mikrorachunek urzędu).
 _RODZAJE_NA_RACHUNEK_SKLADKOWY = (wplaty.RODZAJ_SKLADKA_ZDROWOTNA, wplaty.RODZAJ_SKLADKI_ZUS_PLATNIKA)
+
+
+def _symbol_zaliczki_pit(conn: sqlite3.Connection, okres: str) -> str:
+    """Symbol zaliczki PIT za `okres` z formy opodatkowania obowiązującej w tym
+    miesiącu: liniowy to `PPL`, skala to `PIT` (wykaz, część II, Lp. 22 i Lp. 1).
+    Brak profilu to odmowa z `podatki.brak_profilu`, a nie domyślna forma: symbol
+    z zgadniętej formy wpisany w przelew kieruje wpłatę na inne zobowiązanie."""
+    rok, miesiac = int(okres[:4]), int(okres[5:7])
+    forma = podatki_profil.obowiazujacy(conn, date(rok, miesiac, 1)).forma_opodatkowania
+    if forma == "liniowy":
+        return podatki_mikrorachunek.SYMBOL_ZALICZKA_PIT_LINIOWY
+    if forma == "skala":
+        return podatki_mikrorachunek.SYMBOL_ZALICZKA_PIT_SKALA
+    raise PodatkiError(
+        f"Forma opodatkowania „{forma}” za {okres} nie ma zaliczki PIT w kodzie QR: "
+        "kod obsługuje podatek liniowy i skalę.",
+        kod="przelew_qr.forma",
+    )
 
 
 def _pozycja(
@@ -254,7 +273,8 @@ def generuj(
     dziennika zdarzeń.
 
     Odmowy zanim cokolwiek powstanie: `PodatkiError` (rodzaj spoza listy
-    kroku 6, zobowiązanie, którego ten podmiot w tym okresie
+    kroku 6, zaliczka PIT bez profilu na ten miesiąc albo przy formie bez
+    zaliczki PIT, zobowiązanie, którego ten podmiot w tym okresie
     nie ma, kwota nieznana, kwota wyrównana wpłatami, NIP zbyt zepsuty
     na mikrorachunek, odbiorca nieustalony, rachunek o złej sumie
     kontrolnej) i `KonfiguracjaError` dla nieustawionego rachunku
@@ -266,11 +286,10 @@ def generuj(
     `dzisiaj` jest `data_wytworzenia` dla reguły dwupoziomowej art. 18/18a
     Ordynacji (odbiorca urzędu) — testy podają własny, żeby wynik był
     porównywalny."""
-    symbol = _SYMBOLE_RODZAJOW.get(rodzaj)
-    if symbol is None:
+    if rodzaj != wplaty.RODZAJ_ZALICZKA_PIT and rodzaj not in _SYMBOLE_RODZAJOW:
         raise PodatkiError(
             f"Rodzaj „{rodzaj}” jest nieznany. Dopuszczalne: "
-            + ", ".join(sorted(_SYMBOLE_RODZAJOW))
+            + ", ".join(sorted((wplaty.RODZAJ_ZALICZKA_PIT, *_SYMBOLE_RODZAJOW)))
             + ".",
             kod="przelew_qr.rodzaj",
         )
@@ -279,6 +298,11 @@ def generuj(
             f"Okres „{okres}” nie ma formatu RRRR-MM.",
             kod="przelew_qr.okres",
         )
+    symbol = (
+        _symbol_zaliczki_pit(conn, okres)
+        if rodzaj == wplaty.RODZAJ_ZALICZKA_PIT
+        else _SYMBOLE_RODZAJOW[rodzaj]
+    )
 
     if (
         rodzaj == wplaty.RODZAJ_VAT

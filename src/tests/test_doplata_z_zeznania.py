@@ -1,0 +1,120 @@
+"""Dopłata z zeznania rocznego: rodzaj wpłaty, okres roczny i tytuł przelewu.
+
+Wartości liczone ręcznie z przepisów:
+* okres roczny `26R` za 2026 (rozporządzenie MF z 8.04.2026, Dz.U. 2026 poz. 537,
+  pole 11: `R` oznacza rok),
+* symbole zeznań z wykazu (Dz.U. 2026 poz. 1510, część II): PIT-36L Lp. 8,
+  PIT-36 Lp. 7, PIT-28 Lp. 5.
+"""
+
+from __future__ import annotations
+
+from datetime import date
+from decimal import Decimal
+
+import pytest
+
+from eliczydlo.bledy import NieprawidloweDaneError, PodatkiError
+from eliczydlo.core import db
+from eliczydlo.podatki import mikrorachunek
+from eliczydlo.podatki import profil as podatki_profil
+from eliczydlo.podatki import wplaty
+from eliczydlo.uslugi import podatki as uslugi_podatki
+from tests.conftest import NIP_TESTOWY
+from tests.test_przelew_qr import _config
+
+
+@pytest.fixture
+def conn(tmp_path):
+    polaczenie = db.polacz(tmp_path / "test.db")
+    db.migruj(polaczenie)
+    yield polaczenie
+    polaczenie.close()
+
+
+def _zasiej_forme(conn, forma: str, *, od: date, do: date | None = None) -> None:
+    podatki_profil.zapisz(
+        conn,
+        obowiazuje_od=od,
+        obowiazuje_do=do,
+        forma_opodatkowania=forma,
+        status_vat="czynny",
+        czestotliwosc_jpk="miesieczna",
+        kod_urzedu_skarbowego="0202",
+        nazwa_urzedu="URZĄD SKARBOWY W BOLESŁAWCU",
+        adres_urzedu="ul. Testowa 1, 00-001 Warszawa",
+    )
+
+
+def test_doplata_zapisana_z_okresem_roku_i_poza_zaliczkami(conn):
+    wplaty.zapisz(
+        conn,
+        rodzaj=wplaty.RODZAJ_DOPLATA_Z_ZEZNANIA,
+        data_wplaty=date(2027, 4, 20),
+        okres="2026-12",
+        kwota=Decimal("1234.56"),
+    )
+
+    lista = wplaty.lista(conn, rodzaj=wplaty.RODZAJ_DOPLATA_Z_ZEZNANIA)
+    assert [(w.okres, w.kwota) for w in lista] == [("2026-12", Decimal("1234.56"))]
+    assert wplaty.NAZWY_RODZAJOW[wplaty.RODZAJ_DOPLATA_Z_ZEZNANIA] == "dopłata z zeznania (mikrorachunek)"
+    # Dopłata nie zmienia tego, co zapłacono za miesiące zaliczki.
+    assert wplaty.sumy_po_okresach(conn, rodzaj=wplaty.RODZAJ_ZALICZKA_PIT, rok=2026) == {}
+
+
+@pytest.mark.parametrize("okres", ["2026-06", "2026-11"])
+def test_doplata_odmowa_gdy_okres_nie_jest_grudniem(conn, okres):
+    with pytest.raises(NieprawidloweDaneError, match="RRRR-12"):
+        wplaty.zapisz(
+            conn,
+            rodzaj=wplaty.RODZAJ_DOPLATA_Z_ZEZNANIA,
+            data_wplaty=date(2027, 4, 20),
+            okres=okres,
+            kwota=Decimal("100"),
+        )
+    assert wplaty.lista(conn, rodzaj=wplaty.RODZAJ_DOPLATA_Z_ZEZNANIA) == []
+
+
+def test_okres_roczny_26R_za_2026():
+    assert mikrorachunek.okres_przelewu_roczny(2026) == "26R"
+
+
+def test_tytul_roczny_ma_symbol_i_okres_26R():
+    assert (
+        mikrorachunek.tytul_przelewu("PIT-36L", rok=2026, roczny=True, nip=NIP_TESTOWY)
+        == f"PIT-36L 26R / NIP {NIP_TESTOWY}"
+    )
+
+
+def test_tytul_przelewu_odmawia_zero_albo_dwoch_okresow():
+    with pytest.raises(ValueError):
+        mikrorachunek.tytul_przelewu("PIT-36L", rok=2026, nip=NIP_TESTOWY)
+    with pytest.raises(ValueError):
+        mikrorachunek.tytul_przelewu("PIT-36L", rok=2026, miesiac=12, roczny=True, nip=NIP_TESTOWY)
+
+
+@pytest.mark.parametrize(
+    ("forma", "symbol"),
+    [("liniowy", "PIT-36L"), ("skala", "PIT-36"), ("ryczalt", "PIT-28")],
+)
+def test_tytul_doplaty_zalezy_od_formy_na_koniec_roku(tmp_path, forma, symbol):
+    cfg, conn = _config(tmp_path)
+    try:
+        _zasiej_forme(conn, forma, od=date(2026, 7, 14))
+        assert (
+            uslugi_podatki.tytul_doplaty_z_zeznania(cfg, conn, 2026)
+            == f"{symbol} 26R / NIP {NIP_TESTOWY}"
+        )
+    finally:
+        conn.close()
+
+
+def test_tytul_doplaty_odmawia_gdy_profil_nie_obejmuje_konca_roku(tmp_path):
+    cfg, conn = _config(tmp_path)
+    try:
+        _zasiej_forme(conn, "liniowy", od=date(2026, 1, 1), do=date(2026, 6, 30))
+        with pytest.raises(PodatkiError) as blad:
+            uslugi_podatki.tytul_doplaty_z_zeznania(cfg, conn, 2026)
+        assert blad.value.kod == "podatki.brak_profilu"
+    finally:
+        conn.close()
