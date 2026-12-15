@@ -3527,7 +3527,7 @@ def _tekst_pdf(sciezka: Path | None) -> str:
     """Wiersz PDF w wyniku wystawienia. `None` znaczy, że faktura offline bez
     numeru KSeF nie ma certyfikatu KOD II, więc PDF powstanie po dosłaniu."""
     if sciezka is None:
-        return "nie powstał (offline bez certyfikatu KOD II, PDF po dosłaniu)"
+        return "nie powstał (offline bez certyfikatu KOD II, PDF po dosłaniu; przyczynę pokaże odtworzenie PDF-u)"
     return str(sciezka)
 
 

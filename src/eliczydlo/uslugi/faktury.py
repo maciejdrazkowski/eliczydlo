@@ -500,6 +500,18 @@ def _certyfikat_kod_ii(cfg: Konfiguracja, srodowisko: str, *, offline: bool) -> 
     return wczytaj_certyfikat_offline_ksef(cfg, srodowisko)
 
 
+def _certyfikat_kod_ii_przy_wystawieniu(
+    cfg: Konfiguracja, srodowisko: str, *, offline: bool
+) -> CertyfikatOffline | None:
+    """Przy wystawieniu brak albo błąd certyfikatu nie zatrzymuje faktury: PDF
+    po prostu nie powstaje (`pdf_bez_kodu_ii`), a przyczynę pokazuje oddążenie
+    PDF-u przed dosyłką (`odswiez_wizualizacje`)."""
+    try:
+        return _certyfikat_kod_ii(cfg, srodowisko, offline=offline)
+    except (KonfiguracjaError, SekretyError):
+        return None
+
+
 def odswiez_wizualizacje(
     cfg: Konfiguracja, conn: sqlite3.Connection, faktura_id: int
 ) -> OdswiezenieWizualizacji:
@@ -575,7 +587,7 @@ def odswiez_wizualizacje(
     offline = wiersz["tryb_wystawienia"] == "offline"
     try:
         kod_ii = _certyfikat_kod_ii(cfg, cfg.ksef_srodowisko_domyslne, offline=offline)
-    except SekretyError as blad:
+    except (KonfiguracjaError, SekretyError) as blad:
         return OdswiezenieWizualizacji(
             sciezka=Path(wiersz["sciezka_pdf"]) if wiersz["sciezka_pdf"] else None,
             powod_odmowy=f"PDF faktury {wiersz['numer']} został BEZ ZMIAN: {blad}",
@@ -724,11 +736,6 @@ def wystaw_i_zaksieguj(
     # w config.toml ma odmówić, zanim faktura trafi do rejestru krajowego,
     # a nie zostawić jej tam bez wizualizacji.
     marka = wizualizacja.marka_z_konfiguracji(cfg)
-    # Certyfikat KOD II wczytuje się PRZED rezerwacją numeru: uszkodzony plik ma
-    # odmawiać przed numerem, a brak pliku tylko wstrzymuje PDF.
-    kod_ii = _certyfikat_kod_ii(
-        cfg, srodowisko or cfg.ksef_srodowisko_domyslne, offline=tryb == "offline"
-    )
     with operacja(conn, kontekst):
         wynik = faktury_wystaw.wystaw(
             cfg,
@@ -771,6 +778,7 @@ def wystaw_i_zaksieguj(
         )
 
         srodowisko_pdf = srodowisko or cfg.ksef_srodowisko_domyslne
+        kod_ii = _certyfikat_kod_ii_przy_wystawieniu(cfg, srodowisko_pdf, offline=tryb == "offline")
         sciezka_pdf = wynik.sciezka_xml.with_suffix(".pdf")
         bez_pdf = wizualizacja.pdf_bez_kodu_ii(
             offline=tryb == "offline", nr_ksef=wynik.nr_ksef, kod_ii=kod_ii
