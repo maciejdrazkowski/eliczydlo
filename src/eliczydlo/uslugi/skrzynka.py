@@ -724,6 +724,17 @@ def _terminy_pit4r(conn: sqlite3.Connection) -> list[tuple[date, str]]:
     return terminarz_model.pit4r_roczny(sorted(lata))
 
 
+def _terminy_pit11(conn: sqlite3.Connection) -> list[tuple[date, str]]:
+    """Terminy PIT-11 (urząd i podatnik) za każdy rok z zatwierdzoną wypłatą. Bez wypłaty
+    w roku nie ma czego wykazać, więc nie ma terminu."""
+    lata = {
+        lista.data_wyplaty.year
+        for lista in place_lista.lista_list(conn)
+        if lista.status == place_lista.STATUS_ZATWIERDZONA
+    }
+    return terminarz_model.pit11_roczny(sorted(lata))
+
+
 def _terminy_pit4(conn: sqlite3.Connection) -> list[tuple[date, str]]:
     """Termin zaliczek PIT-4 (art. 42 ust. 1 ustawy o PIT) za każdy miesiąc wypłaty, w którym
     zatwierdzone listy niosą dodatnią sumę zaliczek. Bez zatwierdzonej listy nie ma terminu."""
@@ -757,6 +768,7 @@ def _terminy_spolki(
     if zaliczka is not None:
         przesuwane.append(zaliczka)
     przesuwane.extend(_terminy_pit4r(conn))
+    przesuwane.extend(_terminy_pit11(conn))
     przesuwane.extend(_terminy_pit4(conn))
 
     zakonczony = _ostatni_zakonczony_okres(conn, dzisiaj)
@@ -909,6 +921,7 @@ def terminy_podmiotu(
                     *przesuwane,
                     *uslugi_tpr.terminy_tpr(cfg, conn),
                     *_terminy_pit4r(conn),
+                    *_terminy_pit11(conn),
                     *_terminy_pit4(conn),
                 ),
                 terminy_jednorazowe_nieprzesuwane=tuple(nieprzesuwane),
