@@ -24,7 +24,7 @@ from __future__ import annotations
 
 import re
 import sqlite3
-from datetime import date, datetime
+from datetime import date, datetime, timezone
 from decimal import Decimal
 from pathlib import Path
 
@@ -42,7 +42,7 @@ from tests.test_jpk_v7m import _KOD_URZEDU_TESTOWY
 
 _XSD_SCIEZKA = REPO_ROOT / "src" / "eliczydlo" / "core" / "schematy_xsd" / "JPK_PKPiR(3).xsd"
 _GOLDEN = REPO_ROOT / "src" / "tests" / "golden" / "JPK_PKPiR_2026_syntetyczny.xml"
-_ZNACZNIK = datetime(2027, 4, 20, 8, 0, 0)
+_ZNACZNIK = datetime(2027, 4, 20, 8, 0, 0, tzinfo=timezone.utc)
 
 _ADRES_FIRMY_TESTOWY = "ul. Warsztatowa 8/12, 03-450 Warszawa"
 _ADRES_DOSTAWCY = "ul. Przemysłowa 14, 05-500 Piaseczno"
@@ -268,20 +268,19 @@ def test_zbierz_i_buduj_xml_dochod_i_koszty_zgodne_z_reczna_kalkulacja(conn: sql
 
     assert dane.remanent_poczatkowy == Decimal("0")
     assert dane.remanent_koncowy == Decimal("800.00")
-    # koszty_razem (P_3) = kol.12+13+16: 1000.00 (faktura, kol.16) +
-    # 200.00 (odpis amortyzacyjny, kol.16) = 1200.00. Koszt B+R (kol.18,
-    # 2000.00) NIE wchodzi do P_3 (ulga B+R jest osobnym mechanizmem,
-    # nie "kosztem uzyskania przychodu" -- `podatki.obliczenia.dochod`
-    # też pomija kol.18).
-    assert dane.koszty_razem == Decimal("1200.00")
-    # dochod = przychod(20000) - koszty(1200) + korekta(800-0) = 19600.00
+    # Wydatki z wpisów: 1000.00 (faktura, kol.16) + 200.00 (odpis, kol.16) = 1200.00.
+    # Koszt B+R (kol.18, 2000.00) NIE wchodzi do P_3 (ulga B+R jest osobnym mechanizmem,
+    # nie "kosztem uzyskania przychodu" -- `podatki.obliczenia.dochod` też pomija kol.18).
+    # P_3 wg objaśnienia 22 pkt 2 lit. a: spis początkowy 0 + wydatki 1200 - spis końcowy 800 = 400.00.
+    assert dane.koszty_razem == Decimal("400.00")
+    # dochod = przychod(20000) - wydatki(1200) + korekta(800-0) = 19600.00 (= przychod - P_3)
     assert dane.dochod == Decimal("19600.00")
     assert len(dane.wiersze) == 5
 
     xml_bytes = pkpir.buduj_xml(dane, data_wytworzenia=_ZNACZNIK, **_KWARGS_PODMIOT)
     assert b"<P_1>0</P_1>" in xml_bytes
     assert b"<P_2>800.00</P_2>" in xml_bytes
-    assert b"<P_3>1200.00</P_3>" in xml_bytes
+    assert b"<P_3>400.00</P_3>" in xml_bytes
     assert b"<P_4>19600.00</P_4>" in xml_bytes
     assert b"<LiczbaWierszy>5</LiczbaWierszy>" in xml_bytes
     assert b"<SumaPrzychodow>20000.00</SumaPrzychodow>" in xml_bytes
@@ -398,7 +397,7 @@ def test_nr_dowodu_fallback_ksef_potem_wewnetrzny():
     assert pkpir._nr_dowodu(w_brak) == "KPIR/2026/3"
 
 
-def test_kontrahent_nazwa_fallback_i_adres_bez_zastepnika():
+def test_kontrahent_nazwa_bez_kol6_odmawia_i_adres_bez_zastepnika():
     """Test jednostkowy warstwy obronnej (`_kontrahent_adres`,
     `_kontrahent_nazwa`) — działa na ręcznie zbudowanym `WierszPKPIR`,
     bez `conn`/`cfg`. Rzeczywiste ustalanie K_5B (cache kontrahentów /
@@ -425,7 +424,10 @@ def test_kontrahent_nazwa_fallback_i_adres_bez_zastepnika():
         kol19_uwagi=None,
     )
     w_bez_nazwy = pkpir.WierszPKPIR(lp=1, kol6_nazwa=None, kol7_adres=None, **baza)
-    assert pkpir._kontrahent_nazwa(w_bez_nazwy) == "Zakup — Dostawca Sp. z o.o."
+    # Opis zdarzenia (kol.8) nie jest nazwą kontrahenta, więc brak kol.6 to odmowa.
+    with pytest.raises(VatJpkError, match=r"lp=1") as wyjatek:
+        pkpir._kontrahent_nazwa(w_bez_nazwy)
+    assert wyjatek.value.kod == "jpk.brak_nazwy_kontrahenta"
     # Brak adresu NIE dostaje żadnego zastępnika — generator ma odmówić.
     with pytest.raises(VatJpkError, match=r"lp=1"):
         pkpir._kontrahent_adres(w_bez_nazwy)

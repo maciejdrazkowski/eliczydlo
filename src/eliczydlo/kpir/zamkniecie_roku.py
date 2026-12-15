@@ -188,13 +188,15 @@ def suma_kosztow_rok(conn: sqlite3.Connection, rok: int) -> Decimal:
     ale kol. 12 i 13 mimo to wchodzą osobno do kosztów przy liczeniu
     dochodu)."""
     rows = conn.execute(
-        "SELECT kol12_zakup_towarow, kol13_koszty_uboczne_zakupu, kol16_razem_wydatki "
-        "FROM kpir_wpis WHERE rok = ?",
+        "SELECT k.kol12_zakup_towarow, k.kol13_koszty_uboczne_zakupu, k.kol16_razem_wydatki, "
+        "COALESCE(n.kwota, '0') "
+        "FROM kpir_wpis k LEFT JOIN wynagrodzenie_natura n ON n.kpir_wpis_id = k.id "
+        "WHERE k.rok = ?",
         (rok,),
     ).fetchall()
     return sum(
         (
-            kolumny.koszty_do_dochodu(Decimal(r[0]), Decimal(r[1]), Decimal(r[2]))
+            kolumny.koszty_do_dochodu(Decimal(r[0]), Decimal(r[1]), Decimal(r[2]), Decimal(r[3]))
             for r in rows
         ),
         Decimal("0"),
@@ -371,6 +373,19 @@ def _wylaczenia_ze_skladki_do_pieczeci(conn: sqlite3.Connection, rok: int) -> li
     ]
 
 
+def _wynagrodzenia_natura_do_pieczeci(conn: sqlite3.Connection, rok: int) -> list[list[Any]]:
+    """Kwoty wynagrodzeń w naturze za rok (tabela `wynagrodzenie_natura`). Zmieniają koszty
+    roku, więc wchodzą do pieczęci. Sekcja pojawia się w treści tylko wtedy, gdy są wpisy
+    (patrz `tresc_ksiegi_do_hashowania`): pieczęcie lat bez takich kwot zostają bez zmian."""
+    rows = conn.execute(
+        "SELECT k.lp, n.kwota FROM wynagrodzenie_natura n "
+        "JOIN kpir_wpis k ON k.id = n.kpir_wpis_id "
+        "WHERE k.rok = ? ORDER BY k.lp",
+        (rok,),
+    ).fetchall()
+    return [[r[0], _norm_kwota(r[1])] for r in rows]
+
+
 def tresc_ksiegi_do_hashowania(conn: sqlite3.Connection, rok: int) -> str:
     """Kanoniczna, deterministyczna serializacja treści księgi za `rok`,
     wejście do `hash_tresci_roku`. Listy (nie słowniki) w STAŁEJ
@@ -386,6 +401,9 @@ def tresc_ksiegi_do_hashowania(conn: sqlite3.Connection, rok: int) -> str:
         "odpisy_amortyzacyjne": _odpisy_amortyzacyjne_do_pieczeci(conn, rok),
         "wylaczenia_ze_skladki": _wylaczenia_ze_skladki_do_pieczeci(conn, rok),
     }
+    natura = _wynagrodzenia_natura_do_pieczeci(conn, rok)
+    if natura:
+        dane["wynagrodzenia_natura"] = natura
     return json.dumps(dane, ensure_ascii=True, separators=(",", ":"))
 
 

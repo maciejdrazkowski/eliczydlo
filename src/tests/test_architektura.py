@@ -1229,6 +1229,9 @@ _R8_KPIR_POD_BRAMA: dict[str, Callable[[Konfiguracja, sqlite3.Connection], objec
     "zaksieguj_zakup_i_eksportuj": lambda cfg, conn: uslugi_kpir.zaksieguj_zakup_i_eksportuj(
         cfg, conn, 1, kontekst=kontekst_testowy("reguła 8 KPiR"), miesiac=_R8_OKRES
     ),
+    "ustaw_wynagrodzenie_natura": lambda cfg, conn: uslugi_kpir.ustaw_wynagrodzenie_natura(
+        cfg, conn, wpis_id=1, kwota="1,00", kontekst=kontekst_testowy("reguła 8 KPiR")
+    ),
     "zamknij_miesiac_i_eksportuj": lambda cfg, conn: uslugi_kpir.zamknij_miesiac_i_eksportuj(
         cfg, conn, _R8_OKRES, kontekst=kontekst_testowy("reguła 8 KPiR")
     ),
