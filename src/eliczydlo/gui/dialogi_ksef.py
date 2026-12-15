@@ -715,13 +715,14 @@ class ZakupZagranicznyDialog(QDialog):
                 self._etykieta_nbp.setText(str(blad))
                 return
         else:
-            dzien = self._data_wystawienia.wartosc()
-            if dzien is None:
+            wystawienia = self._data_wystawienia.wartosc()
+            if wystawienia is None:
                 self._etykieta_nbp.setText(
                     "Podaj datę wystawienia — kurs szukamy z ostatniego dnia roboczego "
                     "przed tą datą (art. 11a ust. 2 ustawy o PIT)."
                 )
                 return
+            dzien = wystawienia
         self._cel_kursu = cel
         self._przycisk_nbp.setEnabled(False)
         self._przycisk_nbp_vat.setEnabled(False)

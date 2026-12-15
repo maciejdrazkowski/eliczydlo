@@ -179,7 +179,7 @@ def dodaj_i_zaksieguj_zakup_zagraniczny(
         lata = sorted({zakup.data_wystawienia.year, zakup.data_obowiazku.year})
         eksport = [sciezka for rok in lata for sciezka in eksportuj_po_zmianie(cfg, conn, rok)]
 
-    pola_jpk = None
+    pola_jpk: str | None = None
     if zakup.ma_import_vat:
         pola_jpk = "K_29/K_30" if zakup.dostawca.z_ue else "K_27/K_28"
     return WynikZakupuZagranicznego(
