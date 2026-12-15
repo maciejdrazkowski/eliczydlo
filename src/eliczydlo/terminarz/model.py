@@ -384,6 +384,64 @@ def pit4r_roczny(lata_z_lista_plac: Sequence[int]) -> list[tuple[date, str]]:
     ]
 
 
+def pit11_roczny(lata_z_wyplata: Sequence[int]) -> list[tuple[date, str]]:
+    """Terminy PIT-11 (data ustawowa, opis) za lata z zatwierdzoną wypłatą.
+
+    Art. 42g ust. 1 ustawy o PIT: informację przesyła się urzędowi skarbowemu do końca stycznia
+    roku następującego po roku podatkowym (pkt 1), a podatnikowi do końca lutego (pkt 2).
+    Przesunięcie na dzień roboczy robi `najblizsze` (art. 12 Ordynacji podatkowej)."""
+    wynik: list[tuple[date, str]] = []
+    for rok in sorted(set(lata_z_wyplata)):
+        wynik.extend(_informacje_42g(rok, "PIT-11"))
+    return wynik
+
+
+def pit8c_roczny(lata: Sequence[int]) -> list[tuple[date, str]]:
+    """Terminy PIT-8C (data ustawowa, opis) za lata podatkowe.
+
+    Art. 42a ust. 1 w zw. z art. 42g ust. 1 ustawy o PIT: ten sam podział terminu co przy PIT-11.
+    Przesunięcie na dzień roboczy robi `najblizsze` (art. 12 Ordynacji podatkowej)."""
+    wynik: list[tuple[date, str]] = []
+    for rok in sorted(set(lata)):
+        wynik.extend(_informacje_42g(rok, "PIT-8C"))
+    return wynik
+
+
+def _informacje_42g(rok: int, nazwa: str) -> list[tuple[date, str]]:
+    """Dwa terminy informacji z art. 42g ust. 1: urząd do 31 stycznia, podatnik do końca lutego."""
+    koniec_lutego = date(rok + 1, 3, 1) - timedelta(days=1)
+    return [
+        (date(rok + 1, 1, 31), f"{nazwa} za {rok} r.: informacja o dochodach do urzędu skarbowego"),
+        (koniec_lutego, f"{nazwa} za {rok} r.: informacja o dochodach do podatnika"),
+    ]
+
+
+def pit8ar_roczny(lata: Sequence[int]) -> list[tuple[date, str]]:
+    """Termin PIT-8AR (data ustawowa, opis) za lata podatkowe.
+
+    Art. 42 ust. 1a ustawy o PIT: płatnicy z art. 41 składają deklarację do końca stycznia
+    roku następującego po roku podatkowym. Przesunięcie na dzień roboczy robi `najblizsze`."""
+    return [
+        (
+            date(rok + 1, 1, 31),
+            f"PIT-8AR za {rok} r.: roczna deklaracja o zryczałtowanym podatku (urząd skarbowy)",
+        )
+        for rok in sorted(set(lata))
+    ]
+
+
+def pit11_na_wniosek(data_wniosku: date) -> tuple[date, str]:
+    """Termin PIT-11 po wniosku podatnika (data ustawowa, opis).
+
+    Art. 39 ust. 2 ustawy o PIT: po ustaniu poboru zaliczek w ciągu roku płatnik w terminie 14 dni
+    od złożenia wniosku sporządza i przekazuje informację (urząd i podatnik). Data wniosku
+    to dzień jego złożenia, więc termin to ta data plus 14 dni."""
+    return (
+        data_wniosku + timedelta(days=14),
+        f"PIT-11 po wniosku z {data_wniosku.strftime('%d.%m.%Y')}: informacja w 14 dni (art. 39 ust. 2)",
+    )
+
+
 def najblizsze(
     od_daty: date,
     *,
