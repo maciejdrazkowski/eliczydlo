@@ -249,14 +249,19 @@ def pobierz_kurs_nbp(
     token_kurs_nbp: str = Form(""),
     waluta: str = Form(""),
     data_wystawienia: str = Form(""),
+    data_wykonania: str = Form(""),
+    data_zaplaty: str = Form(""),
+    cel: str = Form("pit"),
 ) -> Response:
     """Kurs NBP do formularza faktury zagranicznej: ZLECENIE workerowi
     (strona nie ma sieci), wynik to propozycja do RĘCZNEGO przepisania —
     trasa nie dotyka pól formularza. Przycisk idzie z
-    `hx-include="closest form"`, więc przychodzi tu cały formularz;
-    trasa czyta tylko walutę, datę wystawienia (dzień, dla którego
-    szukamy ostatniego dnia roboczego; art. 31a ust. 1 ustawy o VAT) i
-    osobny token `token_kurs_nbp` — taki sam jak `token_operacji`
+    `hx-include="closest form"`, więc przychodzi tu cały formularz.
+    `cel` = `pit`: kurs kosztu z dnia przed wystawieniem (art. 11a ustawy
+    o PIT); `cel` = `vat`: kurs VAT z dnia przed dniem obowiązku podatkowego
+    (art. 31a ust. 1 ustawy o VAT), liczony przez usługę z dat wykonania
+    i zapłaty. Trasa nie liczy dnia sama.
+    Osobny token `token_kurs_nbp` — taki sam jak `token_operacji`
     księgowania utknąłby w konflikcie przy zapisie faktury."""
     token = operacje.sprawdz_token(token_kurs_nbp)
     kod = waluta.strip().upper()
@@ -264,11 +269,20 @@ def pobierz_kurs_nbp(
         return fragment_zadania(
             request, None, blad="Podaj walutę faktury przed pobraniem kursu.", status=400
         )
-    dzien = data_wystawienia.strip()
+    if cel not in ("pit", "vat"):
+        raise HTTPException(status_code=400, detail="Kurs: wybierz cel pit albo vat.")
     try:
-        if not dzien:
-            raise ValueError
-        dzien = date.fromisoformat(dzien).isoformat()
+        if cel == "vat":
+            dzien = polecenia.dzien_obowiazku_importu(
+                data_wykonania, data_wystawienia, data_zaplaty
+            ).isoformat()
+        else:
+            dzien = data_wystawienia.strip()
+            if not dzien:
+                raise ValueError
+            dzien = date.fromisoformat(dzien).isoformat()
+    except NieprawidloweDaneError as blad:
+        return fragment_zadania(request, None, blad=str(blad), status=400)
     except ValueError:
         return fragment_zadania(
             request,
@@ -300,12 +314,16 @@ def dodaj_zagraniczna(
     kraj_dostawcy: str = Form(""),
     nr_vat_dostawcy: str = Form(""),
     data_wystawienia: str = Form(""),
+    data_wykonania: str = Form(""),
     data_zaplaty: str = Form(""),
     waluta: str = Form(""),
     kwota_netto: str = Form(""),
     kwota_vat: str = Form(""),
     kurs_nbp: str = Form(""),
     tabela_nbp: str = Form(""),
+    kurs_vat: str = Form(""),
+    tabela_vat: str = Form(""),
+    usluga_zwolniona: str = Form(""),
     vat_do_kosztow: str = Form(""),
     kolumna_kosztu: str = Form(""),
     srodek_trwaly: str = Form(""),
@@ -322,7 +340,11 @@ def dodaj_zagraniczna(
     if vat_koszty not in ("", "tak", "nie"):
         raise HTTPException(status_code=400, detail="Pole „obcy VAT do kosztów”: wybierz tak albo nie.")
     wystawiona = data_iso(data_wystawienia, "data wystawienia")
+    wykonana = data_iso(data_wykonania, "data wykonania usługi")
     zaplacona = data_iso(data_zaplaty, "data zapłaty")
+    zwolniona_napis = usluga_zwolniona.strip()
+    if zwolniona_napis not in ("", "tak", "nie"):
+        raise HTTPException(status_code=400, detail="Pole „usługa zwolniona u dostawcy”: wybierz tak albo nie.")
     with otworz(request, EKRAN) as kon:
         _wymagaj_toru(kon, TOR_KPIR, "Import usług")
 
@@ -336,12 +358,16 @@ def dodaj_zagraniczna(
                 kraj_dostawcy=kraj_dostawcy,
                 nr_vat_dostawcy=nr_vat_dostawcy,
                 data_wystawienia=wystawiona,
+                data_wykonania=wykonana,
                 data_zaplaty=zaplacona,
                 waluta=waluta,
                 kwota_netto=kwota_netto,
                 kwota_vat=kwota_vat.strip() or None,
                 kurs_nbp=kurs_nbp.strip() or None,
                 tabela_nbp=tabela_nbp.strip() or None,
+                kurs_vat=kurs_vat.strip() or None,
+                tabela_vat=tabela_vat.strip() or None,
+                usluga_zwolniona=None if not zwolniona_napis else zwolniona_napis == "tak",
                 vat_do_kosztow=None if not vat_koszty else vat_koszty == "tak",
                 opis=opis.strip() or None,
                 kolumna_kosztu=kolumna,
@@ -351,8 +377,7 @@ def dodaj_zagraniczna(
             return {
                 "wynik": (
                     f"Zaksięgowano jako kpir_wpis id={wynik.kpir_wpis_id}, koszt {wynik.koszt_pln} zł. "
-                    f"Import usług w rejestrze VAT {wynik.okres}: {wynik.pola_jpk}, "
-                    f"VAT należny i naliczony {wynik.podatek_import_pln} zł. "
+                    f"{wynik.opis_vat} "
                     f"{wynik.opis_kosztu}"
                 )
             }

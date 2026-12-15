@@ -1,0 +1,305 @@
+"""Korekta zakupu w KPiR: koszt w miesiącu otrzymania korekty (art. 22 ust. 7c
+ustawy o PIT) i nadwyżka ponad koszty miesiąca jako przychód (art. 22 ust. 7d).
+
+Oczekiwane wartości liczone ręcznie z przepisu: zakup 1000 zł netto w 12.2026,
+korekta 300 zł netto otrzymana 10.03.2027 (KSeF, dzień w Polsce: 10.03.2027).
+"""
+
+from __future__ import annotations
+
+import sqlite3
+from datetime import date
+from decimal import Decimal
+
+import pytest
+
+from eliczydlo.bledy import KpirError
+from eliczydlo.core import db
+from eliczydlo.core.config import Konfiguracja
+from eliczydlo.kpir import model as kpir_model
+from eliczydlo.uslugi import kpir as uslugi_kpir
+from tests.conftest import NIP_TESTOWY, oznacz_podmiot, wstaw_rachunek_wlasny_domyslny
+
+ZERO = Decimal("0")
+
+
+@pytest.fixture
+def conn(tmp_path):
+    polaczenie = db.polacz(tmp_path / "test.db")
+    db.migruj(polaczenie)
+    yield polaczenie
+    polaczenie.close()
+
+
+@pytest.fixture
+def conn_uslugi(tmp_path):
+    polaczenie = db.polacz(tmp_path / "test.db")
+    db.migruj(polaczenie)
+    oznacz_podmiot(polaczenie)
+    wstaw_rachunek_wlasny_domyslny(polaczenie)
+    yield polaczenie
+    polaczenie.close()
+
+
+@pytest.fixture
+def cfg(tmp_path) -> Konfiguracja:
+    return Konfiguracja(
+        katalog_glowny=tmp_path,
+        dane_surowe={
+            "baza": {"migracja_przy_starcie": True},
+            "harmonogram": {"system": "schtasks"},
+            "firma": {"nip": "1122003017", "nazwa": "kowalski.example Jan Kowalski", "forma_prawna": "jdg"},
+            "dzialalnosc": {"data_rozpoczecia": date(2026, 7, 14)},
+            "sciezki": {"biezace": "biezace", "eksport": "eksport"},
+            "sekrety": {"zrodlo": "dpapi", "katalog": str(tmp_path / "sekrety-nieistniejace")},
+            "ksef": {
+                "srodowisko_domyslne": "test",
+                "srodowiska": {"test": {"base_url": "https://mock-ksef.test/api/v2"}},
+            },
+            "podatki": {"nip_pracodawcow": []},
+        },
+    )
+
+
+def _wstaw_fakture(
+    conn: sqlite3.Connection,
+    *,
+    nr_ksef: str,
+    netto: str,
+    data_wystawienia: str,
+    data_przyjecia_ksef: str,
+    rodzaj_faktury: str | None = None,
+) -> int:
+    """Faktura zakupu z KSeF. VAT nie wchodzi do kosztu (prawo do odliczenia
+    pełne w domyślnym wywołaniu), więc koszt równa się `netto`."""
+    cur = conn.execute(
+        """
+        INSERT INTO faktura_zakupu (
+            nr_ksef, numer_faktury, sprzedawca_nip, sprzedawca_nazwa, nabywca_nip,
+            data_wystawienia, data_przyjecia_ksef, data_nadania_numeru,
+            data_trwalego_zapisu, netto, vat, brutto, waluta, sciezka_xml, rodzaj_faktury
+        ) VALUES (?, ?, '1112223344', 'Dostawca Testowy', '1122003017',
+                  ?, ?, ?, ?, ?, '0.00', ?, 'PLN', 'x.xml', ?)
+        """,
+        (
+            nr_ksef,
+            f"FV/{nr_ksef}",
+            data_wystawienia,
+            data_przyjecia_ksef,
+            data_wystawienia,
+            data_wystawienia,
+            netto,
+            netto,
+            rodzaj_faktury,
+        ),
+    )
+    conn.commit()
+    return cur.lastrowid
+
+
+def _kolumny(conn: sqlite3.Connection, wpis_id: int) -> dict[str, str]:
+    conn.row_factory = sqlite3.Row
+    wiersz = conn.execute("SELECT * FROM kpir_wpis WHERE id = ?", (wpis_id,)).fetchone()
+    conn.row_factory = None
+    return dict(wiersz)
+
+
+def _remanenty(conn: sqlite3.Connection) -> None:
+    for rok in (2026, 2027):
+        kpir_model.zapisz_remanent_poczatkowy(
+            conn, rok=rok, data_spisu=date(rok, 1, 1), wartosc=ZERO
+        )
+
+
+def test_korekta_bez_kosztow_w_miesiacu_otrzymania_idzie_do_przychodu(conn: sqlite3.Connection):
+    _remanenty(conn)
+    zakup = _wstaw_fakture(
+        conn, nr_ksef="ZAK-1", netto="1000.00",
+        data_wystawienia="2026-12-10", data_przyjecia_ksef="2026-12-10T09:00:00+00:00",
+    )
+    kpir_model.zaksieguj_fakture_zakupu(conn, zakup, miesiac="2026-12", kolumna_kosztu="15")
+    korekta = _wstaw_fakture(
+        conn, nr_ksef="KOR-1", netto="-300.00", rodzaj_faktury="KOR",
+        data_wystawienia="2026-12-28", data_przyjecia_ksef="2027-03-10T08:00:00+00:00",
+    )
+
+    wynik = kpir_model.zaksieguj_fakture_zakupu(
+        conn, korekta, miesiac="2027-03", kolumna_kosztu="15"
+    )
+
+    wpis = _kolumny(conn, wynik.wpis_id)
+    # Rok wpisu to rok miesiąca otrzymania, nie rok wystawienia korekty.
+    assert wpis["rok"] == 2027
+    assert wpis["miesiac"] == "2027-03"
+    # Marzec bez kosztów: koszt 0, a 300 zł zmniejszenia staje się przychodem (art. 22 ust. 7d).
+    assert Decimal(wpis["kol15_pozostale_wydatki"]) == ZERO
+    assert Decimal(wpis["kol16_razem_wydatki"]) == ZERO
+    assert Decimal(wpis["kol10_pozostale_przychody"]) == Decimal("300")
+    assert Decimal(wpis["kol11_razem_przychod"]) == Decimal("300")
+    assert wynik.przychod_w_kpir == Decimal("300")
+    assert kpir_model.suma_przychodu(conn, "2027-03") == Decimal("300")
+    assert kpir_model.suma_kosztow_do_dochodu(conn, "2027-03") == ZERO
+    # Zakup z 12.2026 zostaje w swoim miesiącu, bez zmian.
+    assert kpir_model.suma_kosztow_do_dochodu(conn, "2026-12") == Decimal("1000")
+
+
+def test_korekta_obniza_koszty_miesiaca_gdy_sa_wystarczajace(conn: sqlite3.Connection):
+    _remanenty(conn)
+    zakup_marzec = _wstaw_fakture(
+        conn, nr_ksef="ZAK-M", netto="500.00",
+        data_wystawienia="2027-03-05", data_przyjecia_ksef="2027-03-05T08:00:00+00:00",
+    )
+    kpir_model.zaksieguj_fakture_zakupu(conn, zakup_marzec, miesiac="2027-03", kolumna_kosztu="15")
+    korekta = _wstaw_fakture(
+        conn, nr_ksef="KOR-M", netto="-300.00", rodzaj_faktury="KOR",
+        data_wystawienia="2027-03-20", data_przyjecia_ksef="2027-03-20T08:00:00+00:00",
+    )
+
+    wynik = kpir_model.zaksieguj_fakture_zakupu(
+        conn, korekta, miesiac="2027-03", kolumna_kosztu="15"
+    )
+
+    wpis = _kolumny(conn, wynik.wpis_id)
+    # Koszty marca 500 zł pokrywają 300 zł zmniejszenia: wpis zmniejsza koszt, bez przychodu.
+    assert Decimal(wpis["kol15_pozostale_wydatki"]) == Decimal("-300")
+    assert Decimal(wpis["kol10_pozostale_przychody"]) == ZERO
+    assert wynik.przychod_w_kpir == ZERO
+    assert kpir_model.suma_kosztow_do_dochodu(conn, "2027-03") == Decimal("200")
+
+
+def test_korekta_pokryta_czesciowo_daje_koszt_i_przychod(conn: sqlite3.Connection):
+    _remanenty(conn)
+    zakup_marzec = _wstaw_fakture(
+        conn, nr_ksef="ZAK-C", netto="200.00",
+        data_wystawienia="2027-03-05", data_przyjecia_ksef="2027-03-05T08:00:00+00:00",
+    )
+    kpir_model.zaksieguj_fakture_zakupu(conn, zakup_marzec, miesiac="2027-03", kolumna_kosztu="15")
+    korekta = _wstaw_fakture(
+        conn, nr_ksef="KOR-C", netto="-300.00", rodzaj_faktury="KOR",
+        data_wystawienia="2027-03-20", data_przyjecia_ksef="2027-03-20T08:00:00+00:00",
+    )
+
+    wynik = kpir_model.zaksieguj_fakture_zakupu(
+        conn, korekta, miesiac="2027-03", kolumna_kosztu="15"
+    )
+
+    wpis = _kolumny(conn, wynik.wpis_id)
+    # 200 zł kosztów marca zostaje zmniejszone do zera, 100 zł nadwyżki idzie do przychodu.
+    assert Decimal(wpis["kol15_pozostale_wydatki"]) == Decimal("-200")
+    assert Decimal(wpis["kol10_pozostale_przychody"]) == Decimal("100")
+    assert kpir_model.suma_kosztow_do_dochodu(conn, "2027-03") == ZERO
+    assert kpir_model.suma_przychodu(conn, "2027-03") == Decimal("100")
+
+
+def test_korekta_zwiekszajaca_koszt_ksiegowana_w_miesiacu_otrzymania(conn: sqlite3.Connection):
+    _remanenty(conn)
+    korekta = _wstaw_fakture(
+        conn, nr_ksef="KOR-UP", netto="100.00", rodzaj_faktury="KOR",
+        data_wystawienia="2027-03-20", data_przyjecia_ksef="2027-03-20T08:00:00+00:00",
+    )
+
+    wynik = kpir_model.zaksieguj_fakture_zakupu(
+        conn, korekta, miesiac="2027-03", kolumna_kosztu="15"
+    )
+
+    wpis = _kolumny(conn, wynik.wpis_id)
+    assert Decimal(wpis["kol15_pozostale_wydatki"]) == Decimal("100")
+    assert Decimal(wpis["kol10_pozostale_przychody"]) == ZERO
+    assert wynik.przychod_w_kpir == ZERO
+
+
+def test_korekta_w_zlym_miesiacu_odmowa_bez_wpisu(conn_uslugi: sqlite3.Connection, cfg, kontekst):
+    """Usługa odmawia, gdy miesiąc nie jest miesiącem otrzymania korekty: koszt
+    w miesiącu zakupu albo wystawienia byłby błędny (art. 22 ust. 7c)."""
+    uslugi_kpir.zapisz_remanent_i_eksportuj(
+        cfg, conn_uslugi, rok=2026, data_spisu=date(2026, 7, 14), wartosc=ZERO, kontekst=kontekst
+    )
+    uslugi_kpir.zapisz_remanent_i_eksportuj(
+        cfg, conn_uslugi, rok=2027, data_spisu=date(2027, 1, 1), wartosc=ZERO, kontekst=kontekst
+    )
+    korekta = _wstaw_fakture(
+        conn_uslugi, nr_ksef="KOR-ZLY", netto="-300.00", rodzaj_faktury="KOR",
+        data_wystawienia="2026-12-28", data_przyjecia_ksef="2027-03-10T08:00:00+00:00",
+    )
+
+    with pytest.raises(KpirError) as blad:
+        uslugi_kpir.zaksieguj_zakup_i_eksportuj(
+            cfg, conn_uslugi, korekta, miesiac="2026-12", kolumna_kosztu="15", kontekst=kontekst
+        )
+
+    assert blad.value.kod == "kpir.korekta_poza_miesiacem_otrzymania"
+    assert "2027-03" in str(blad.value)
+    liczba = conn_uslugi.execute(
+        "SELECT COUNT(*) FROM kpir_wpis WHERE zrodlo_typ = 'faktura_zakupu' AND zrodlo_id = ?",
+        (korekta,),
+    ).fetchone()[0]
+    assert liczba == 0
+
+
+def test_korekta_w_miesiacu_otrzymania_przez_usluge_pokazuje_przychod(
+    conn_uslugi: sqlite3.Connection, cfg, kontekst
+):
+    uslugi_kpir.zapisz_remanent_i_eksportuj(
+        cfg, conn_uslugi, rok=2026, data_spisu=date(2026, 7, 14), wartosc=ZERO, kontekst=kontekst
+    )
+    uslugi_kpir.zapisz_remanent_i_eksportuj(
+        cfg, conn_uslugi, rok=2027, data_spisu=date(2027, 1, 1), wartosc=ZERO, kontekst=kontekst
+    )
+    korekta = _wstaw_fakture(
+        conn_uslugi, nr_ksef="KOR-OK", netto="-300.00", rodzaj_faktury="KOR",
+        data_wystawienia="2026-12-28", data_przyjecia_ksef="2027-03-10T08:00:00+00:00",
+    )
+
+    wynik = uslugi_kpir.zaksieguj_zakup_i_eksportuj(
+        cfg, conn_uslugi, korekta, miesiac="2027-03", kolumna_kosztu="15", kontekst=kontekst
+    )
+
+    assert wynik.koszt_w_kpir == ZERO
+    assert "300.00 zł" in wynik.opis_kosztu
+    assert "art. 22 ust. 7d" in wynik.opis_kosztu
+    wpis = conn_uslugi.execute(
+        "SELECT miesiac, kol10_pozostale_przychody FROM kpir_wpis WHERE id = ?", (wynik.wpis_id,)
+    ).fetchone()
+    assert wpis[0] == "2027-03"
+    assert Decimal(wpis[1]) == Decimal("300")
+
+
+def test_cli_korekta_w_zlym_miesiacu_konczy_sie_bledem_bez_wpisu(tmp_path, capsys):
+    """Polecenie `kpir zaksieguj zakup` odmawia kodem 1 i pokazuje miesiąc
+    otrzymania; wpis KPiR nie powstaje."""
+    from eliczydlo.__main__ import main
+
+    (tmp_path / "dane").mkdir()
+    (tmp_path / "config.toml").write_text(
+        f'[baza]\nmigracja_przy_starcie = true\n\n[harmonogram]\nsystem = "schtasks"\n\n[firma]\nnip = "{NIP_TESTOWY}"\nnazwa = "Testowa"\nforma_prawna = "jdg"\n'
+        "[podatnik]\n"
+        'imie = "Jan"\nnazwisko = "Kowalski"\n'
+        'data_urodzenia = "1990-01-01"\nemail = "test@example.com"\n'
+        "[dzialalnosc]\ndata_rozpoczecia = 2026-07-14\n"
+        '[sciezki]\nbaza_danych = "dane/k.db"\neksport = "dane/eksport"\n'
+        'biezace = "biezace"\n'
+        '[jpk]\nkod_urzedu_skarbowego = "0202"\n',
+        encoding="utf-8",
+    )
+    conn = db.polacz(tmp_path / "dane" / "k.db")
+    db.migruj(conn)
+    oznacz_podmiot(conn)
+    korekta = _wstaw_fakture(
+        conn, nr_ksef="KOR-CLI", netto="-300.00", rodzaj_faktury="KOR",
+        data_wystawienia="2026-12-28", data_przyjecia_ksef="2027-03-10T08:00:00+00:00",
+    )
+    conn.close()
+
+    kod = main(
+        ["--config", str(tmp_path / "config.toml"), "kpir", "zaksieguj", "zakup",
+         "--faktura-id", str(korekta), "--miesiac", "2026-12"]
+    )
+
+    assert kod == 1
+    wyjscie = capsys.readouterr().out
+    assert "2027-03" in wyjscie
+    assert "art. 22 ust. 7c" in wyjscie
+    conn = db.polacz(tmp_path / "dane" / "k.db")
+    liczba = conn.execute("SELECT COUNT(*) FROM kpir_wpis WHERE zrodlo_typ = 'faktura_zakupu'").fetchone()[0]
+    conn.close()
+    assert liczba == 0

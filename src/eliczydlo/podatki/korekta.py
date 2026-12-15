@@ -1,0 +1,81 @@
+"""Uzasadnienie korekty deklaracji przy nadpłacie (art. 81 § 2b Ordynacji).
+
+Jedna reguła dla każdej deklaracji, którą program koryguje: zeznania PIT-36L
+(`uslugi.podatki.zeznanie_pit36l_xml`) i JPK_V7M oraz JPK_V7K (`jpk.v7m.generuj`,
+`jpk.v7k.generuj`). Przepis jest jeden, więc funkcja jest jedna; każdy wołający
+podaje tylko własną kwotę nadpłaty.
+
+Próg i jego podstawę trzyma `podatki/rejestr_regul.py`. Moduł nie liczy
+deklaracji i nie decyduje o zwrocie. Zapisuje tylko wiersz
+`uzasadnienie_korekty`, bo samo uzasadnienie nie trafia do pliku XML.
+"""
+
+from __future__ import annotations
+
+import sqlite3
+from datetime import date
+from decimal import Decimal
+
+from eliczydlo.bledy import PodatkiError
+from eliczydlo.podatki import rejestr_regul
+
+#: Rodzaje deklaracji, przy których program zapisuje uzasadnienie. Zgodne z
+#: kolumną `rodzaj` z migracji 0128.
+RODZAJE = ("PIT-36L", "JPK_V7M", "JPK_V7K")
+
+
+def sprawdz(
+    *,
+    cel_zlozenia: int,
+    nadplata: Decimal,
+    uzasadnienie: str | None,
+    na_dzien: date,
+) -> str | None:
+    """Odmawia korekty bez wymaganego uzasadnienia i zwraca uzasadnienie bez
+    zbędnych spacji (albo None, gdy go nie ma).
+
+    `cel_zlozenia` 1 to złożenie pierwotne: uzasadnienie tam nie ma miejsca i
+    jego podanie jest błędem, a nie cichym pominięciem. `cel_zlozenia` 2 to
+    korekta: powyżej progu z rejestru (`KOREKTA_PROG_UZASADNIENIA`) bez
+    niepustego uzasadnienia odmowa. Równy próg przechodzi, bo przepis mówi
+    „większej niż”."""
+    tekst = uzasadnienie.strip() if uzasadnienie else ""
+    if cel_zlozenia == 1:
+        if tekst:
+            raise PodatkiError(
+                "Uzasadnienie dotyczy tylko korekty (CelZlozenia 2). Złożenie pierwotne go "
+                "nie przyjmuje; usuń uzasadnienie.",
+                kod="podatki.uzasadnienie_bez_korekty",
+            )
+        return None
+    if cel_zlozenia != 2:
+        raise ValueError(f"CelZlozenia {cel_zlozenia} nie jest obsługiwany przez korektę")
+    prog = rejestr_regul.wartosc(rejestr_regul.KOREKTA_PROG_UZASADNIENIA, na_dzien)
+    if nadplata > prog and not tekst:
+        raise PodatkiError(
+            f"Korekta z nadpłatą {nadplata} zł jest ponad próg {prog} zł: składa się z "
+            "pisemnym uzasadnieniem przyczyn korekty (art. 81 § 2b Ordynacji podatkowej). "
+            "Podaj uzasadnienie (--uzasadnienie); bez niego korekta nie powstanie.",
+            kod="podatki.korekta_bez_uzasadnienia",
+        )
+    return tekst or None
+
+
+def zapisz(
+    conn: sqlite3.Connection,
+    *,
+    rodzaj: str,
+    okres: str,
+    nadplata: Decimal,
+    uzasadnienie: str,
+) -> None:
+    """Zapisuje uzasadnienie przy korekcie, którą program właśnie przygotował.
+    Wołający woła w tej samej transakcji co zapis pliku, więc wiersz nie
+    zostaje bez pliku ani plik bez wiersza."""
+    if rodzaj not in RODZAJE:
+        raise ValueError(f"rodzaj korekty {rodzaj!r} nie ma uzasadnienia w programie")
+    conn.execute(
+        "INSERT INTO uzasadnienie_korekty (rodzaj, okres, nadplata, uzasadnienie) "
+        "VALUES (?, ?, ?, ?)",
+        (rodzaj, okres, str(nadplata), uzasadnienie),
+    )

@@ -71,6 +71,7 @@ def _widok_strat(kon: KontekstEkranu, rok: int) -> dict[str, Any]:
         kon.cfg, kon.conn, rok=rok, kontekst=kon.kontekst("rozliczenie roczne: straty, odczyt")
     )
     return {
+        "wskazowka": polecenia.wskazowka_strat(rok),
         "wiersze": [
             {
                 "id": str(w.id),
