@@ -1,0 +1,171 @@
+"""Podatki lokalne JDG: wpis decyzji albo deklaracji, raty jako terminy przesuwane,
+brak wpisu na rok i odmowy. Program nie liczy stawek, więc kwoty w testach są wpisane wprost.
+"""
+
+from __future__ import annotations
+
+import json
+from datetime import date
+from decimal import Decimal
+from pathlib import Path
+
+import pytest
+
+from eliczydlo.bledy import KsiegiError, NieprawidloweDaneError
+from eliczydlo.core import config as core_config
+from eliczydlo.core import db, dziennik
+from eliczydlo.uslugi import inicjacja
+from eliczydlo.uslugi import podatki_lokalne as uslugi_pl
+from eliczydlo.uslugi import skrzynka as uslugi_skrzynka
+from tests.conftest import NIP_TESTOWY, kontekst_testowy
+
+_START = date(2027, 1, 1)
+RATY_2027 = "15.03.2027;100,00\n15.05.2027;200,50\n15.09.2027;200,50\n15.11.2027;200,50"
+
+
+def _zaloz(tmp_path: Path, forma_prawna: str):
+    wynik = inicjacja.zaloz_podmiot(
+        tmp_path / forma_prawna,
+        kontekst=kontekst_testowy("podatki lokalne: założenie podmiotu"),
+        nip=NIP_TESTOWY,
+        nazwa="Podatki lokalne",
+        data_rozpoczecia=_START,
+        forma_prawna=forma_prawna,
+    )
+    cfg = core_config.wczytaj(sciezka_config=wynik.plik_config)
+    conn = db.polacz(wynik.sciezka_bazy)
+    return cfg, conn
+
+
+@pytest.fixture
+def jdg(tmp_path: Path):
+    cfg, conn = _zaloz(tmp_path, "jdg")
+    yield cfg, conn
+    conn.close()
+
+
+@pytest.fixture
+def spolka(tmp_path: Path):
+    cfg, conn = _zaloz(tmp_path, "sp_zoo")
+    yield cfg, conn
+    conn.close()
+
+
+def _zapisz(cfg, conn, raty: str, *, rok: int = 2027, podatek: str = "nieruchomosci", dokument: str = "decyzja"):
+    return uslugi_pl.zapisz_decyzje(
+        cfg, conn, rok, podatek, dokument, raty, kontekst=kontekst_testowy("podatki lokalne")
+    )
+
+
+def _liczba_decyzji(conn) -> int:
+    return conn.execute("SELECT COUNT(*) FROM podatek_lokalny_decyzja").fetchone()[0]
+
+
+def test_rata_15_05_2027_sobota_wypada_17_05_w_terminach_podmiotu(jdg):
+    cfg, conn = jdg
+    _zapisz(cfg, conn, RATY_2027)
+
+    terminy = uslugi_skrzynka.terminy_podmiotu(cfg, conn, date(2027, 5, 1))
+
+    raty = [t for t in terminy if "Rata:" in t.opis and "200,50 zł" in t.opis]
+    assert [t.data for t in raty] == [date(2027, 5, 17), date(2027, 9, 15), date(2027, 11, 15)]
+    assert [t.data_ustawowa for t in raty] == [date(2027, 5, 15), date(2027, 9, 15), date(2027, 11, 15)]
+
+
+def test_brak_wpisu_na_rok_po_roku_z_wpisem_to_pozycja_braku(jdg):
+    cfg, conn = jdg
+    _zapisz(cfg, conn, "15.05.2026;100,00", rok=2026)
+
+    assert uslugi_pl.braki(conn, date(2027, 1, 5)) == (uslugi_pl.Brak("nieruchomosci", 2027),)
+    pozycje = uslugi_skrzynka.skrzynka_pracy(cfg, conn, dzisiaj=date(2027, 1, 5)).pozycje
+    assert [p.identyfikator for p in pozycje if p.zrodlo == "Podatki lokalne"] == [
+        "podatek-lokalny-brak:nieruchomosci:2027"
+    ]
+
+    _zapisz(cfg, conn, "15.05.2027;100,00")
+
+    assert uslugi_pl.braki(conn, date(2027, 1, 5)) == ()
+
+
+def test_brak_wpisu_bez_zadnego_wczesniejszego_wpisu_nie_zgaduje_podatku(jdg):
+    cfg, conn = jdg
+
+    assert uslugi_pl.braki(conn, date(2027, 1, 5)) == ()
+
+
+@pytest.mark.parametrize(
+    ("raty", "kod"),
+    [
+        ("15.05.2027;0", "podatek_lokalny.nieprawidlowa_kwota"),
+        ("15.05.2027;", "kwoty.nieprawidlowa_kwota"),
+        ("15.05.2027;100,001", "podatek_lokalny.nieprawidlowa_kwota"),
+        ("15.05.2026;100", "podatek_lokalny.termin_poza_rokiem"),
+        ("15.13.2027;100", "podatek_lokalny.nieprawidlowy_termin"),
+        ("15.05.2027", "podatek_lokalny.nieprawidlowa_rata"),
+        ("", "podatek_lokalny.brak_rat"),
+        ("15.05.2027;100\n15.05.2027;50", "podatek_lokalny.powtorzony_termin"),
+    ],
+)
+def test_odmowa_przy_braku_czegos_co_program_musi_znac(jdg, raty, kod):
+    cfg, conn = jdg
+
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        _zapisz(cfg, conn, raty)
+
+    assert blad.value.kod == kod
+    assert _liczba_decyzji(conn) == 0
+
+
+@pytest.mark.parametrize(
+    ("rok", "podatek", "dokument", "kod"),
+    [
+        (1999, "nieruchomosci", "decyzja", "podatek_lokalny.nieprawidlowy_rok"),
+        (2027, "rolny", "decyzja", "podatek_lokalny.nieznany_podatek"),
+        (2027, "nieruchomosci", "faktura", "podatek_lokalny.nieznany_dokument"),
+    ],
+)
+def test_odmowa_przy_nieznanym_roku_podatku_lub_dokumencie(jdg, rok, podatek, dokument, kod):
+    cfg, conn = jdg
+
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        _zapisz(cfg, conn, "15.05.2027;100", rok=rok, podatek=podatek, dokument=dokument)
+
+    assert blad.value.kod == kod
+    assert _liczba_decyzji(conn) == 0
+
+
+def test_korekta_zastepuje_raty_a_dawny_stan_zostaje_w_dzienniku(jdg):
+    cfg, conn = jdg
+    _zapisz(cfg, conn, RATY_2027)
+
+    nowa = _zapisz(cfg, conn, "15.05.2027;999,99", dokument="deklaracja")
+
+    assert _liczba_decyzji(conn) == 1
+    assert nowa.dokument == "deklaracja"
+    assert [str(r.kwota) for r in nowa.raty] == ["999.99"]
+    wpis = [
+        w
+        for w in dziennik.wpisy(conn, encja=uslugi_pl.ENCJA)
+        if w["operacja"] == uslugi_pl.OPERACJA
+    ][-1]
+    assert json.loads(wpis["dane_przed"])["dokument"] == "decyzja"
+    assert len(json.loads(wpis["dane_przed"])["raty"]) == 4
+
+
+def test_spolka_nie_dostaje_podatkow_lokalnych(spolka):
+    cfg, conn = spolka
+
+    with pytest.raises(KsiegiError) as blad:
+        _zapisz(cfg, conn, "15.05.2027;100")
+
+    assert blad.value.kod == "podatek_lokalny.tylko_jdg"
+    assert _liczba_decyzji(conn) == 0
+
+
+def test_parsuje_daty_iso_i_polskie_oraz_kwoty_z_przecinkiem_i_spacja():
+    raty = uslugi_pl.parsuj_raty("15.05.2027;1234,56\n2027-09-15;1 234.50")
+
+    assert raty == (
+        uslugi_pl.Rata(termin=date(2027, 5, 15), kwota=Decimal("1234.56")),
+        uslugi_pl.Rata(termin=date(2027, 9, 15), kwota=Decimal("1234.50")),
+    )

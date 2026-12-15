@@ -49,6 +49,7 @@ IKONY_EKRANOW: dict[str, str] = {
     "vat_ue": "plik",
     "rozliczenie_roczne": "kalendarz-ok",
     "pit11_danina": "podatek",
+    "podatki_lokalne": "podatek",
     "kontrahenci": "ludzie",
     "rachunki_bankowe": "karta",
     "profile_podatkowe": "suwaki",

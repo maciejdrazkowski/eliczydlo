@@ -249,6 +249,8 @@ from eliczydlo.uslugi import skrzynka as uslugi_skrzynka
 from eliczydlo.uslugi import straty as uslugi_straty
 from eliczydlo.uslugi import vat_ue as uslugi_vat_ue
 from eliczydlo.uslugi import vat_spolki as uslugi_vat_spolki
+from eliczydlo.uslugi import podatki_lokalne as uslugi_podatki_lokalne
+from eliczydlo.uslugi import zmiana_danych_podmiotu as uslugi_zmiana_danych
 from eliczydlo.uslugi.ustawienia import DaneFirmy, WynikZapisu, ZmianaUstawienia
 
 
@@ -3182,6 +3184,36 @@ def potwierdz_zera_jpk_kr_pd(
 ) -> StanZer:
     """Zapisuje w dzienniku potwierdzenie zer w podanych polach RPD."""
     return uslugi_jpk_kr_pd.potwierdz_zera(cfg, conn, okres_id, pola, kontekst=kontekst)
+
+
+def zapisz_zmiane_danych_podmiotu(
+    cfg: Konfiguracja, conn: sqlite3.Connection, data_zmiany: date, *, kontekst: Kontekst
+) -> date:
+    """Wpisuje w dzienniku datę zmiany danych JDG: od niej liczy się termin 7 dni na wniosek w CEIDG."""
+    return uslugi_zmiana_danych.zapisz(cfg, conn, data_zmiany, kontekst=kontekst)
+
+
+def zapisz_decyzje_podatku_lokalnego(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    rok: int,
+    podatek: str,
+    dokument: str,
+    raty_tekst: str,
+    *,
+    kontekst: Kontekst,
+) -> uslugi_podatki_lokalne.Decyzja:
+    """Wpisuje decyzję albo deklarację podatku lokalnego za rok; raty to wiersze `termin;kwota`."""
+    return uslugi_podatki_lokalne.zapisz_decyzje(
+        cfg, conn, rok, podatek, dokument, raty_tekst, kontekst=kontekst
+    )
+
+
+def stan_podatkow_lokalnych(
+    cfg: Konfiguracja, conn: sqlite3.Connection, rok: int, *, kontekst: Kontekst
+) -> tuple[uslugi_podatki_lokalne.Decyzja, ...]:
+    """Wpisane decyzje i deklaracje podatków lokalnych za rok, z ratami."""
+    return uslugi_podatki_lokalne.decyzje(conn, rok)
 
 
 def potwierdz_zakres_jpk_kr_pd(

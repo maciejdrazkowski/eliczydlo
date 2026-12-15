@@ -17,6 +17,8 @@ zastępuje wartości (program nie wklei pustego `nip = ""`).
 
 from __future__ import annotations
 
+from datetime import date
+
 from fastapi import APIRouter, Form, Request
 from fastapi.responses import Response
 
@@ -78,6 +80,8 @@ def ustawienia_firmy(request: Request) -> Response:
             "dzisiaj": dzisiaj,
             "token_zapisu": operacje.nowy_token(),
             "urzedy": opcje_urzedow,
+            "jdg": dostepny(ekrany_gui.TOR_KPIR, kon.cfg),
+            "token_zmiany": operacje.nowy_token(),
         },
     )
 
@@ -150,6 +154,40 @@ def zapisz(
         EKRAN,
         operacja="ustawienia_firmy_zapisz",
         tytul="Zmiana danych firmy",
+        token=token_operacji,
+        wykonaj=wykonaj,
+    )
+
+
+@router.post(f"{EKRAN.sciezka}/zmiana-danych")
+def zmiana_danych(
+    request: Request,
+    token_operacji: str = Form(""),
+    data_zmiany: str = Form(""),
+) -> Response:
+    def wykonaj(kon: KontekstEkranu) -> Wynik:
+        napis = data_zmiany.strip()
+        if not napis:
+            raise ValueError("Uzupełnij: dzień zmiany danych.")
+        data = date.fromisoformat(napis)
+        polecenia.zapisz_zmiane_danych_podmiotu(
+            kon.cfg,
+            kon.conn,
+            data,
+            kontekst=kon.kontekst(f"strona: zmiana danych w CEIDG i NIP-8 z {data.isoformat()}"),
+        )
+        return Wynik(
+            (
+                f"Wpisano zmianę danych z dnia {data:%d.%m.%Y}. Terminy zgłoszeń (7 dni od zmiany) "
+                "są w skrzynce pracy.",
+            )
+        )
+
+    return uruchom(
+        request,
+        EKRAN,
+        operacja="zmiana_danych_podmiotu_zapisz",
+        tytul="Zmiana danych w CEIDG i NIP-8",
         token=token_operacji,
         wykonaj=wykonaj,
     )
