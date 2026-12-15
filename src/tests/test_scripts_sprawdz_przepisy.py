@@ -706,13 +706,21 @@ def test_skrypt_help_w_izolowanym_pythonie_bez_site() -> None:
 
 #: Rejestr testowy: okno roczne z końcem 31.12, klucz bezterminowy, odsetki z oknami półrocznymi.
 REGULY_BRAKOW = (
-    sprawdz_przepisy.rr.Regula("fp_stawka", Decimal("0.0245"), date(2027, 1, 1), date(2027, 12, 31), "test"),
-    sprawdz_przepisy.rr.Regula("fs_stawka", Decimal("0.0100"), date(2026, 1, 1), None, "test"),
     sprawdz_przepisy.rr.Regula(
-        "odsetki_handlowe_stopa", Decimal("0.1175"), date(2027, 1, 1), date(2027, 6, 30), "test"
+        "fp_stawka", Decimal("0.0245"), date(2027, 1, 1), date(2027, 12, 31), "test",
+        podstawy=(sprawdz_przepisy.rr.Podstawa("DU/2025/620", "art. 1"),),
     ),
     sprawdz_przepisy.rr.Regula(
-        "odsetki_handlowe_stopa", Decimal("0.1175"), date(2027, 7, 1), date(2027, 12, 31), "test"
+        "fs_stawka", Decimal("0.0100"), date(2026, 1, 1), None, "test",
+        podstawy=(sprawdz_przepisy.rr.Podstawa("DU/2018/2192", "art. 1"),),
+    ),
+    sprawdz_przepisy.rr.Regula(
+        "odsetki_handlowe_stopa", Decimal("0.1175"), date(2027, 1, 1), date(2027, 6, 30), "test",
+        podstawy=(sprawdz_przepisy.rr.Podstawa("DU/2013/403", "art. 11c"),),
+    ),
+    sprawdz_przepisy.rr.Regula(
+        "odsetki_handlowe_stopa", Decimal("0.1175"), date(2027, 7, 1), date(2027, 12, 31), "test",
+        podstawy=(sprawdz_przepisy.rr.Podstawa("DU/2013/403", "art. 11c"),),
     ),
 )
 

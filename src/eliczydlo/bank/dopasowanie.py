@@ -54,8 +54,10 @@ from dataclasses import dataclass
 from datetime import date
 from decimal import ROUND_HALF_UP, Decimal
 
+from eliczydlo.bank.przelew_mpp import OD_KIEDY_NUMER_KSEF_W_TYTULE, czy_mpp_z_dokumentu
 from eliczydlo.bledy import BankError
 from eliczydlo.core import dziennik
+from eliczydlo.core.kwoty import formatuj_kwote
 from eliczydlo.core.transakcja import transakcja
 
 _GROSZ = Decimal("0.01")
@@ -271,16 +273,6 @@ def _dopasuj_sprzedaz(
         powod=f"{len(kandydaci_kwota)} faktur sprzedaży pasuje kwotą {kwota_abs} — opis nie rozstrzyga jednoznacznie",
     )
 
-#: Od tego dnia nabywca-podatnik VAT czynny, płacąc za fakturę
-#: ustrukturyzowaną poleceniem przelewu, jest obowiązany podać w tytule
-#: numer identyfikujący fakturę w KSeF albo identyfikator zbiorczy
-#: (art. 108g ust. 1 ustawy o VAT, t.j. Dz.U. 2026 poz. 1263); przepis
-#: stosuje się do płatności dokonanych od 1.01.2027 (art. 17 ustawy
-#: z 16.06.2023 r., Dz.U. 2023 poz. 1598, w brzmieniu art. 2 pkt 3
-#: ustawy z 5.08.2025 r., Dz.U. 2025 poz. 1203).
-OD_KIEDY_NUMER_KSEF_W_TYTULE = date(2027, 1, 1)
-
-
 def tytul_przelewu_za_fakture_zakupu(nr_ksef: str, numer_faktury: str) -> str:
     """Tytuł przelewu za fakturę zakupu z KSeF: numer faktury dostawcy
     dla człowieka i numer KSeF, którego od 1.01.2027 wymaga art. 108g
@@ -299,7 +291,48 @@ def tytul_przelewu_za_fakture_zakupu(nr_ksef: str, numer_faktury: str) -> str:
     return f"Za fakturę {numer_faktury}; nr KSeF {nr_ksef}"
 
 
-def _uwaga_o_tytule(wiersz: sqlite3.Row, opis: str, data_waluty: date) -> str:
+def _obowiazek_108g(conn: sqlite3.Connection, nip: str) -> bool:
+    """Art. 108g ust. 1 i 3: numer KSeF w tytule jest obowiązkiem tylko przy
+    dostawcy będącym podatnikiem VAT czynnym. Status bierze się z ostatniego
+    sprawdzenia w wykazie (`kontrahenci_cache`), bo wykaz na dzień płatności
+    nie jest zapisywany historycznie. Brak statusu to brak wiedzy: obowiązek
+    zostaje, czyli program ostrzega zamiast zakładać, że przepisu nie ma."""
+    wiersz = conn.execute(
+        "SELECT status_vat FROM kontrahenci_cache WHERE nip = ?", (nip,)
+    ).fetchone()
+    if wiersz is None or wiersz[0] is None:
+        return True
+    return wiersz[0].casefold() == "czynny"
+
+
+def _uwaga_mpp_105a(wiersz: sqlite3.Row, data_waluty: date) -> str:
+    """Dopisek, gdy zakup ma P_18A = 1 (załącznik nr 15 albo 16) i płatność
+    idzie od 1.01.2027 r. Odpowiedzialność solidarna nabywcy z art. 105a ust. 1
+    wygasa przy zapłacie w mechanizmie podzielonej płatności (art. 105a ust. 3
+    pkt 6), więc dopisek wskazuje tę drogę."""
+    if data_waluty < OD_KIEDY_NUMER_KSEF_W_TYTULE:
+        return ""
+    if czy_mpp_z_dokumentu(wiersz["sciezka_xml"]) is not True:
+        return ""
+    return (
+        "; UWAGA: zakup z załącznika nr 15 albo 16 (P_18A = 1). Zapłata poza "
+        "mechanizmem podzielonej płatności rodzi solidarną odpowiedzialność "
+        "nabywcy za zaległości dostawcy (art. 105a ust. 1 i 3 pkt 6 ustawy o VAT)"
+    )
+
+
+def _uwagi_zakupu(
+    conn: sqlite3.Connection, wiersz: sqlite3.Row, opis: str, data_waluty: date
+) -> str:
+    """Wszystkie dopiski kontroli przy zakupie, składane w jednym miejscu."""
+    return _uwaga_o_tytule(
+        wiersz, opis, data_waluty, _obowiazek_108g(conn, wiersz["sprzedawca_nip"])
+    ) + _uwaga_mpp_105a(wiersz, data_waluty)
+
+
+def _uwaga_o_tytule(
+    wiersz: sqlite3.Row, opis: str, data_waluty: date, obowiazek_108g: bool
+) -> str:
     """Dopisek do `powod`, gdy zapłata za fakturę z numerem KSeF idzie
     od 2027 r. bez tego numeru w opisie operacji. Kontrola, nie kara:
     program wypisuje przepis i gotowy tytuł, decyzja o korekcie tytułu
@@ -308,6 +341,7 @@ def _uwaga_o_tytule(wiersz: sqlite3.Row, opis: str, data_waluty: date) -> str:
         not wiersz["nr_ksef"]
         or wiersz["nr_ksef"].casefold() in opis.casefold()
         or data_waluty < OD_KIEDY_NUMER_KSEF_W_TYTULE
+        or not obowiazek_108g
     ):
         return ""
     tytul = tytul_przelewu_za_fakture_zakupu(
@@ -320,10 +354,54 @@ def _uwaga_o_tytule(wiersz: sqlite3.Row, opis: str, data_waluty: date) -> str:
     )
 
 
+def _wiele_faktur_ksef_w_przelewie(
+    conn: sqlite3.Connection, kwota_abs: Decimal, opis: str, data_waluty: date
+) -> Kandydat | None:
+    """Od 1.01.2027 r. jeden przelew za kilka faktur ustrukturyzowanych wymaga
+    identyfikatora zbiorczego KSeF albo osobnych przelewów (art. 108g ust. 1
+    ustawy o VAT). Program nie zna formatu identyfikatora zbiorczego, więc przy
+    kilku numerach KSeF w opisie ostrzega, a nie przypisuje przelewu do jednej faktury.
+    Podpowiedź jest `niepewne`, bo żadna z faktur nie została stwierdzona."""
+    if data_waluty < OD_KIEDY_NUMER_KSEF_W_TYTULE:
+        return None
+    opis_fold = opis.casefold()
+    nazwane = [
+        w
+        for w in conn.execute(
+            "SELECT id, numer_faktury, sprzedawca_nip, brutto, nr_ksef, sciezka_xml "
+            "FROM faktura_zakupu WHERE nr_ksef IS NOT NULL AND nr_ksef <> '' "
+            "AND id NOT IN (SELECT faktura_zakupu_id FROM wyciag_pozycja "
+            "WHERE faktura_zakupu_id IS NOT NULL) ORDER BY id"
+        ).fetchall()
+        if w["nr_ksef"].casefold() in opis_fold
+    ]
+    obowiazkowe = [w for w in nazwane if _obowiazek_108g(conn, w["sprzedawca_nip"])]
+    if len(obowiazkowe) < 2:
+        return None
+    suma = sum((_dec(w["brutto"]) for w in obowiazkowe), Decimal("0"))
+    pierwsza = obowiazkowe[0]
+    return Kandydat(
+        faktura_id=pierwsza["id"],
+        typ="zakup",
+        numer=pierwsza["numer_faktury"] or f"id={pierwsza['id']}",
+        pewnosc="niepewne",
+        powod=(
+            f"przelew wymienia {len(obowiazkowe)} faktur zakupu z numerem KSeF "
+            f"(suma brutto {formatuj_kwote(suma)} zł, przelew {formatuj_kwote(kwota_abs)} zł); "
+            "od 1.01.2027 tytuł za fakturę ustrukturyzowaną musi nieść numer KSeF albo "
+            "identyfikator zbiorczy (art. 108g ustawy o VAT); przy kilku fakturach płać "
+            "osobnymi przelewami albo podaj identyfikator zbiorczy nadany przez KSeF"
+        ),
+    )
+
+
 def _dopasuj_zakup(
     conn: sqlite3.Connection, kwota_abs: Decimal, opis: str, data_waluty: date, waluta: str
 ) -> Kandydat | None:
     conn.row_factory = sqlite3.Row
+    wielu = _wiele_faktur_ksef_w_przelewie(conn, kwota_abs, opis, data_waluty)
+    if wielu is not None:
+        return wielu
     # faktura_zakupu.brutto to TEXT (Decimal, migracja 0009 — wcześniej
     # REAL) — filtr SQL z tolerancją na jawnym CAST do
     # REAL (spójnie z `bank/rozrachunki.py`, ten sam wzorzec dla kolumn
@@ -334,7 +412,7 @@ def _dopasuj_zakup(
     # `_dopasuj_sprzedaz` (druga zapłata o tej samej kwocie/opisie ma
     # trafić do ręcznego przejrzenia, nie zaklaimować tę samą fakturę ponownie).
     surowi = conn.execute(
-        "SELECT id, numer_faktury, sprzedawca_nip, sprzedawca_nazwa, brutto, nr_ksef "
+        "SELECT id, numer_faktury, sprzedawca_nip, sprzedawca_nazwa, brutto, nr_ksef, sciezka_xml "
         "FROM faktura_zakupu WHERE ABS(CAST(brutto AS REAL) - ?) < 0.005 AND waluta = ? "
         "AND id NOT IN (SELECT faktura_zakupu_id FROM wyciag_pozycja WHERE faktura_zakupu_id IS NOT NULL)",
         (float(kwota_abs), waluta),
@@ -372,7 +450,7 @@ def _dopasuj_zakup(
             powod=(
                 " oraz ".join(powody)
                 + f"; kwota {kwota_abs} zgodna z brutto faktury"
-                + _uwaga_o_tytule(w, opis, data_waluty)
+                + _uwagi_zakupu(conn, w, opis, data_waluty)
             ),
         )
     if len(silne) > 1:
@@ -385,7 +463,7 @@ def _dopasuj_zakup(
             powod=(
                 f"{len(silne)} faktur zakupu pasuje kwotą I mają potwierdzenie "
                 "tekstowe w opisie — niejednoznaczne"
-                + _uwaga_o_tytule(w, opis, data_waluty)
+                + _uwagi_zakupu(conn, w, opis, data_waluty)
             ),
         )
 
@@ -399,7 +477,7 @@ def _dopasuj_zakup(
             powod=(
                 f"jedyna faktura zakupu z pasującą kwotą {kwota_abs}, "
                 "brak potwierdzenia numerem/NIP w opisie"
-                + _uwaga_o_tytule(w, opis, data_waluty)
+                + _uwagi_zakupu(conn, w, opis, data_waluty)
             ),
         )
 
@@ -412,7 +490,7 @@ def _dopasuj_zakup(
         powod=(
             f"{len(kandydaci)} faktur zakupu pasuje kwotą {kwota_abs} — "
             "brak jednoznacznego potwierdzenia tekstowego"
-            + _uwaga_o_tytule(w, opis, data_waluty)
+            + _uwagi_zakupu(conn, w, opis, data_waluty)
         ),
     )
 
