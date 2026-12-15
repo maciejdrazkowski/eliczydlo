@@ -123,3 +123,16 @@ def test_limit_50_procent_zaokraglony_w_dol_do_grosza():
     with pytest.raises(PodatkiError) as blad:
         straty.sprawdz_odliczenia(strata, [_odliczenie(2026, "50000.01")])
     assert blad.value.kod == "podatki.strata_limit_udzialu"
+
+
+def test_odliczenie_w_roku_nastepnym_z_rejestru_50_procent_i_limit_5_mln():
+    # Strata 5 000 zł z 2026 roku, dochód 2027 równy 10 000 zł. Wartości idą z rejestru
+    # reguł (bez podstawiania): na 1.12.2027 udział 50 %, limit jednorazowy 5 000 000 zł,
+    # pięć lat. Do 50 % straty to 2 500 zł; jednorazowo cała strata, 5 000 zł.
+    assert straty.reguly(2027) == (D("0.5"), D("5000000"), 5)
+    strata = _strata(kwota="5000", rok=2026)
+    assert straty.maks_odliczenie(strata, [], 2027, jednorazowe=False, dochod_roku=D("10000")) == D("2500")
+    assert straty.maks_odliczenie(strata, [], 2027, jednorazowe=True, dochod_roku=D("10000")) == D("5000")
+    with pytest.raises(PodatkiError) as blad:
+        straty.sprawdz_odliczenia(strata, [_odliczenie(2027, "2600")])
+    assert blad.value.kod == "podatki.strata_limit_udzialu"

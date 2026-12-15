@@ -15,6 +15,7 @@ pytestmark = pytest.mark.gui
 
 import hashlib
 from datetime import date
+from decimal import Decimal
 from pathlib import Path
 
 from PySide6.QtWidgets import QDialog, QMessageBox
@@ -28,6 +29,7 @@ from eliczydlo.gui.screens.podatki import EkranPodatki
 from eliczydlo.gui.stan_aplikacji import StanAplikacji
 from eliczydlo.gui.watek_bazy import WatekBazy
 from tests.test_pit36l_xml import _GOLDEN_2026, _zbuduj_rok_2026
+from tests.test_polecenia_pit36l_xml import _zbuduj_rok_strata_2026
 
 _ADRES = "ul. Testowa 1, 00-001 Testowo"
 
@@ -54,12 +56,12 @@ def _cfg(tmp_path: Path, *, adres: bool = True) -> Konfiguracja:
     return Konfiguracja(katalog_glowny=tmp_path, dane_surowe=dane)
 
 
-def _ekran(qtbot, tmp_path: Path, pomost_zadan, *, adres: bool = True):
+def _ekran(qtbot, tmp_path: Path, pomost_zadan, *, adres: bool = True, zbuduj=_zbuduj_rok_2026):
     cfg = _cfg(tmp_path, adres=adres)
     sciezka_bazy = tmp_path / "test.db"
     conn = db.polacz(sciezka_bazy)
     db.migruj(conn)
-    _zbuduj_rok_2026(conn)
+    zbuduj(conn)
     conn.close()
 
     watek = WatekBazy(cfg, sciezka_bazy)
@@ -289,3 +291,17 @@ def test_odmowa_przy_ponownym_zapisie_gasi_przycisk_wysylki(
     qtbot.wait(50)
 
     assert not ekran._przycisk_wyslij_xml.isEnabled() and panel.ostatni_plik is None
+
+
+def test_strata_roku_daje_plik_ze_strata_w_poz_31_w_oknie(qtbot, tmp_path, pomost_zadan, zamknij_watek):
+    """Rok ze stratą nie jest odmową: okno pokazuje plik, poz. 30 zero i poz. 31 z kwotą straty."""
+    _cfg_, watek, ekran = _ekran(qtbot, tmp_path, pomost_zadan, zbuduj=_zbuduj_rok_strata_2026)
+    zamknij_watek.append(watek)
+    panel = ekran.panel_xml_pit36l
+
+    with qtbot.waitSignal(panel.plik_gotowy, timeout=10000):
+        panel._przycisk.click()
+
+    tekst = panel._wydruk.toPlainText()
+    assert "| P_30 |" in tekst and "| P_31 |" in tekst
+    assert panel.ostatni_plik.pozycje.kwota("P_31") == Decimal("5000")

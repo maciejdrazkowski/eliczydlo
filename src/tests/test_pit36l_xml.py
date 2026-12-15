@@ -171,10 +171,40 @@ def test_korekta_remanentowa_odmowa():
         pit36l_xml.pozycje(dane, _zaliczki(), stawka_pit=_D("0.19"))
 
 
-def test_strata_odmowa():
-    dane = _dane(2026, koszty_roczne=_D("70000.00"), dochod_roczny=_D("-10000.00"))
-    with pytest.raises(PodatkiError, match="stratą"):
-        pit36l_xml.pozycje(dane, _zaliczki(), stawka_pit=_D("0.19"))
+def test_strata_roku_idzie_do_poz_31_a_poz_30_jest_zerem_i_xml_przechodzi_xsd():
+    # Przychód 60 000, koszty 70 000: dochód −10 000 zł. Poz. 30 to zero, bo schemat nie
+    # przyjmuje wartości ujemnej, a 10 000 zł idzie do poz. 31. Bez zaliczek i podatku.
+    dane = _dane(
+        2026,
+        koszty_roczne=_D("70000.00"),
+        dochod_roczny=_D("-10000.00"),
+        skladka_zdrowotna_roczna=_D("0.00"),
+        skladka_zdrowotna_zaplacona_w_roku=_D("0.00"),
+        odliczenie_skladki_zdrowotnej=_D("0.00"),
+        dochod_po_odliczeniu=_D("0.00"),
+        podstawa_przed_strata=_D("0"),
+        podstawa_opodatkowania=_D("0"),
+        podatek_nalezny_roczny=_D("0"),
+        zaliczki_nalezne_rocznie=_D("0"),
+        zaliczki_zaplacone_rocznie=_D("0"),
+        kwota_do_doplaty=_D("0"),
+    )
+    zaliczki = [pit36l_xml.ZaliczkaMiesiaca(m, _D("0"), _D("0")) for m in range(1, 13)]
+    poz = pit36l_xml.pozycje(dane, zaliczki, stawka_pit=_D("0.19"))
+    xml = pit36l_xml.buduj_xml(poz, _PODATNIK, wzor_dla_roku(2026), katalog_xsd=SCHEMATY_XSD_DOMYSLNE)
+
+    assert WalidatorXSD(SCHEMATY_XSD_DOMYSLNE / wzor_dla_roku(2026).plik_xsd).waliduj(xml).ok
+    assert _wartosc(xml, "P_28") == _D("60000")
+    assert _wartosc(xml, "P_30") == _D("0")
+    assert _wartosc(xml, "P_31") == _D("10000")
+    assert _wartosc(xml, "P_73") == _D("0")
+    assert _wartosc(xml, "P_81") == _D("0")
+    # PIT/B: strata zajmuje miejsce dochodu, czyli poz. 10, 25 i 33; poz. 9, 24 i 32 nie ma.
+    for poz_b in ("P_10", "P_25", "P_33"):
+        assert _wartosc(xml, poz_b, pitb=True) == _D("10000")
+    for poz_b in ("P_9", "P_24", "P_32"):
+        assert not etree.fromstring(xml).findall(f"{{*}}Zalaczniki/*/{{*}}PozycjeSzczegolowe/{{*}}{poz_b}")
+    assert not etree.fromstring(xml).findall("{*}PozycjeSzczegolowe/{*}P_41")
 
 
 def test_suma_zaliczek_miesiecznych_inna_niz_narastajaca_to_blad_programu():
@@ -854,3 +884,27 @@ def test_strata_pod_koniec_roku_suma_naleznych_nie_spada_do_podatku_i_nadplata_w
         _D("950"),
         _D("380"),
     )
+
+
+def test_strata_roku_z_ksiag_zeznanie_powstaje_ze_strata_w_poz_31(conn):
+    # Sierpień +5 000, wrzesień −8 000: dochód roku −3 000 zł. Zaliczka sierpnia 950 zł
+    # zostaje w sumie należnych (art. 44 ust. 3f), a podatek za rok wynosi zero. Poz. 30
+    # to zero, poz. 31 to 3 000 zł, poz. 84 pokazuje nadwyżkę zaliczek nad podatkiem.
+    _ksiega_2026(
+        conn,
+        [
+            ("2026-08", "5000"),
+            ("2026-09", "-8000"),
+        ],
+    )
+
+    dane, zaliczki, xml = _zeznanie_z_bazy(conn)
+
+    assert dane.dochod_roczny == _D("-3000")
+    assert dane.podatek_nalezny_roczny == _D("0")
+    assert _wartosc(xml, "P_30") == _D("0")
+    assert _wartosc(xml, "P_31") == _D("3000")
+    assert _wartosc(xml, "P_82") == _D("950")
+    assert _wartosc(xml, "P_84") == _D("950")
+    assert _wartosc(xml, "P_81") == _D("0")
+    assert _wartosc(xml, "P_145") == _D("0")
