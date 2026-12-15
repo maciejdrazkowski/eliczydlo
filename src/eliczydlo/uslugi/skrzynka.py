@@ -1935,6 +1935,8 @@ _KLUCZE_WSPOLNE = frozenset(
         rejestr_regul.LIMIT_ZWOLNIENIA_VAT_ART113,
         rejestr_regul.KOREKTA_PROG_UZASADNIENIA,
         rejestr_regul.ODSETEKI_HANDLOWE_STOPA,
+        rejestr_regul.ODSETKI_ZA_ZWLOKE_STAWKA,
+        rejestr_regul.OPLATA_ZA_POLECENIE,
         rejestr_regul.SWIADCZENIE_RODZICIELSKIE_MIESIECZNE,
         # Progi prezentów z art. 7 ust. 4 ustawy o VAT czyta rejestr VAT obu form.
         rejestr_regul.VAT_PREZENT_LIMIT_ROCZNY_EWIDENCJA,
