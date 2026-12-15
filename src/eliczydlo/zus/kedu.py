@@ -276,7 +276,7 @@ def dochod_do_bloku_xi(dochod_podstawy: Decimal) -> Decimal:
 
 def _zapisz_dra_cz2(root: etree._Element, dane: DaneDRA) -> None:
     """Blok ZUSDRA2 (DRA cz. II, numer 02 w kolekcji) obok ZUSDRA. Układ wg EWD 2.27,
-    „ZAKRES INFORMACYJNY DOKUMENTU ZUS DRA cz.II” (`ewd227.txt`:467–583): I p1 numer
+    „ZAKRES INFORMACYJNY DOKUMENTU ZUS DRA cz.II” (`ewd227.txt`:467-583): I p1 numer
     deklaracji i p2 rok podstawy, II dane płatnika, III p1 przychód za rok poprzedni,
     p2 podstawa na rok, p3 dochód za rok poprzedni, IV kolumny formy opodatkowania
     (zasady ogólne: p5 przychód, p6 dochód), V data wypełnienia. Typy kwot i zakresy
@@ -309,7 +309,7 @@ def _zapisz_dra_cz2(root: etree._Element, dane: DaneDRA) -> None:
     _el(blok_iii, "p2", _kwota("Podstawa na rok (III.2)", cz2.podstawa))
     _el(blok_iii, "p3", _kwota("Dochód za rok poprzedni (III.3)", cz2.dochod))
 
-    # Karta i ryczałt (p1–p4) nie dotyczą zasad ogólnych: zera, jak w pozostałych blokach DRA.
+    # Karta i ryczałt (p1-p4) nie dotyczą zasad ogólnych: zera, jak w pozostałych blokach DRA.
     blok_iv = _el(dra2, "IV")
     zero = _kwota("zero", _ZERO)
     for nr in range(1, 5):
