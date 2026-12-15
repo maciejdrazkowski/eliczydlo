@@ -50,6 +50,7 @@ def _ekran(qtbot, tmp_path: Path, pomost_zadan, *, kod_tytulu: str = "05 10 00")
         podstawa_zdrowotnej="dochod",
         podstawa_deklarowana=None,
         zakres_skladek=("zdrowotne",),
+        podstawa_er_z_etatu="5000.00",
     )
     conn.commit()
     conn.close()

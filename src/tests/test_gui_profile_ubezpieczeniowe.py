@@ -127,6 +127,31 @@ def _pokaz_i_czekaj(qtbot, ekran: EkranProfileUbezpieczeniowe) -> None:
 # --- adaptery `polecenia.py` (mutacja + odczyt wprost, bez ekranu) ---
 
 
+def test_dialog_okresu_odczytuje_podstawe_z_etatu(qtbot):
+    dialog = _OkresUbezpieczeniaDialog("Anna Testowa", parent=None)
+    qtbot.addWidget(dialog)
+    dialog._podstawa_er_z_etatu.setText("  5000.00 ")
+    assert dialog.podstawa_er_z_etatu() == "5000.00"
+
+
+def test_adapter_zapisz_okres_zapisuje_podstawe_z_etatu(watek_gotowy):
+    cfg, watek, sciezka_bazy = watek_gotowy
+    conn = db.polacz(sciezka_bazy)
+    id_osoby = polecenia.zapisz_profil_ubezpieczonego(
+        cfg, conn, kontekst=kontekst_testowy(), imie="Anna", nazwisko="Testowa",
+        pesel="87010112345", rola="wlasciciel",
+    )
+    polecenia.zapisz_okres_ubezpieczenia(
+        cfg, conn, kontekst=kontekst_testowy(), ubezpieczony_id=id_osoby,
+        kod_tytulu="05 10 00", obowiazuje_od_tekst="2026-01-01",
+        obowiazuje_do_tekst=None, zakres_skladek=("zdrowotne",),
+        podstawa_zdrowotnej="dochod", podstawa_er_z_etatu="5000",
+    )
+    zapisana = conn.execute("SELECT podstawa_er_z_etatu FROM okres_ubezpieczenia").fetchone()
+    conn.close()
+    assert zapisana[0] == "5000.00"
+
+
 def test_adapter_zapisz_profil_ubezpieczonego_mutuje(watek_gotowy):
     cfg, watek, sciezka_bazy = watek_gotowy
     conn = db.polacz(sciezka_bazy)
