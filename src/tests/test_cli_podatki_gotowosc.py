@@ -73,7 +73,7 @@ def test_styczen_2026_ma_pelna_wiedze_bez_brakow(capsys):
 
     wydruk = capsys.readouterr().out
     # Dwa klucze PPK (wpłaty pracodawcy i uczestnika) wchodzą do zbioru gotowości roku.
-    assert "Wszystkie 54 kluczy mają zakodowaną wartość" in wydruk
+    assert "Wszystkie 56 kluczy mają zakodowaną wartość" in wydruk
     assert "DO ZDOBYCIA" not in wydruk
 
 
