@@ -13,6 +13,7 @@ import json
 import subprocess
 import sys
 from collections.abc import Iterator
+from datetime import date
 from pathlib import Path
 from types import ModuleType
 
@@ -314,8 +315,12 @@ def test_kazdy_xsd_katalogu_programu_ma_zrodlo() -> None:
 # --- Błąd sieci i układ strony ---
 
 
+#: Dzień poza oknem wariantów CRD, żeby testy schematów nie dostawały stałego zgłoszenia.
+POZA_OKNEM = date(2030, 10, 15)
+
+
 def test_blad_sieci_daje_ostrzezenie_bez_zgloszenia(tmp_path: Path) -> None:
-    raport = sprawdz_wzory.sprawdz(katalog_spolny(tmp_path), FikcyjneZrodla())
+    raport = sprawdz_wzory.sprawdz(katalog_spolny(tmp_path), FikcyjneZrodla(), dzis=POZA_OKNEM)
     assert raport.zmiany == []
     # 5 indeksów i 6 plików ze źródłem; plik bez adresu nie jest pobierany
     assert len(raport.ostrzezenia) == 11, raport.ostrzezenia
@@ -338,7 +343,7 @@ def test_strona_w_innym_ukladzie_to_ostrzezenie_nie_zmiana() -> None:
 
 def test_pelny_bieg_bez_zmian(tmp_path: Path) -> None:
     zrodla = zrodla_spolne()
-    raport = sprawdz_wzory.sprawdz(katalog_spolny(tmp_path), zrodla)
+    raport = sprawdz_wzory.sprawdz(katalog_spolny(tmp_path), zrodla, dzis=POZA_OKNEM)
     assert raport.zmiany == []
     assert raport.ostrzezenia == []
     # 5 indeksów + 6 plików ze zgodnym skrótem + 1 plik bez adresu
@@ -421,3 +426,59 @@ def test_main_zwraca_jeden_gdy_zrodla_sa_niedostepne(tmp_path: Path, monkeypatch
 def test_main_zwraca_zero_po_pelnym_sprawdzeniu(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(sprawdz_wzory, "pobierz", zrodla_spolne())
     assert sprawdz_wzory.main(["--katalog", str(katalog_spolny(tmp_path))]) == 0
+
+
+# --- Warianty wzorów na rok R+1 w katalogu CRD ---
+
+TYTUL_CRD_NA_2027 = "Wzory: sprawdź w CRD warianty na rok 2027"
+
+
+@pytest.mark.parametrize(
+    ("dzis", "rok"),
+    [
+        (date(2026, 10, 15), None),
+        (date(2026, 10, 31), None),
+        (date(2026, 11, 1), 2027),
+        (date(2026, 11, 15), 2027),
+        (date(2026, 12, 31), 2027),
+        (date(2027, 1, 15), 2027),
+        (date(2027, 1, 31), 2027),
+        (date(2027, 2, 1), None),
+    ],
+)
+def test_okno_wariantow_crd_od_1_listopada_do_31_stycznia(dzis: date, rok: int | None) -> None:
+    assert sprawdz_wzory.rok_wariantow_crd(dzis) == rok
+
+
+def test_warianty_crd_daja_jedno_zgloszenie_w_oknie(tmp_path: Path) -> None:
+    # Brak wszystkich źródeł (11 ostrzeżeń) nie zmienia tego, że zgłoszenie jest.
+    raport = sprawdz_wzory.sprawdz(katalog_spolny(tmp_path), FikcyjneZrodla(), dzis=date(2026, 11, 15))
+    assert len(raport.ostrzezenia) == 11
+    gh = FikcyjnyGh(otwarte=[])
+    assert _czujka.zglos(raport, gh) == [TYTUL_CRD_NA_2027]
+
+    # 15.01 tego samego okna: zgłoszenie jest otwarte, więc drugi bieg nie tworzy duplikatu.
+    raport = sprawdz_wzory.sprawdz(katalog_spolny(tmp_path), FikcyjneZrodla(), dzis=date(2027, 1, 15))
+    assert [zmiana.tytul for zmiana in raport.zmiany] == [TYTUL_CRD_NA_2027]
+    gh = FikcyjnyGh(otwarte=[TYTUL_CRD_NA_2027])
+    assert _czujka.zglos(raport, gh) == []
+    assert not any(wywolanie[1] == "create" for wywolanie in gh.wywolania)
+
+
+def test_przed_oknem_nie_ma_zgloszenia_wariantow_crd(tmp_path: Path) -> None:
+    raport = sprawdz_wzory.sprawdz(katalog_spolny(tmp_path), FikcyjneZrodla(), dzis=date(2026, 10, 15))
+    assert raport.zmiany == []
+    gh = FikcyjnyGh(otwarte=[])
+    assert _czujka.zglos(raport, gh) == []
+    assert not any(wywolanie[1] == "create" for wywolanie in gh.wywolania)
+
+
+def test_zgloszenie_wariantow_crd_wymienia_wzory_i_stawki_vat() -> None:
+    raport = _czujka.Raport()
+    sprawdz_wzory.sprawdz_warianty_crd(raport, date(2026, 11, 15))
+    tresc = raport.zmiany[0].tresc
+    assert "PIT-36, PIT-36L, PIT-28, PIT-4R, PIT-11, PIT-R, ORD-ZU, VAT-UE, VAT-UEK" in tresc
+    # Czujka fraz nie znajdzie obwieszczenia o stawkach, więc tekst zgłoszenia musi podawać przepis i termin.
+    assert "art. 146ef ust. 2 ustawy o VAT" in tresc
+    assert "do 31 października" in tresc
+    assert "M.P." in tresc
