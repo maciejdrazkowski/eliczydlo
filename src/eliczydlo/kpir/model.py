@@ -801,6 +801,58 @@ def zaksieguj_przychod(
     return wpis_id
 
 
+def ustaw_wynagrodzenie_natura(conn: sqlite3.Connection, wpis_id: int, kwota: Decimal) -> None:
+    """Zapisuje kwotę wynagrodzenia w naturze, której koszt jest też w innej kolumnie tego
+    wpisu (objaśnienie 22 pkt 2 lit. b DU/2025/1299). Kwota pochodzi z kolumny 14 wpisu,
+    więc musi być dodatnia i nie większa od niej. Zamknięty miesiąc to odmowa: kwota zmienia
+    koszty tego miesiąca, a rok zamknięty ma wszystkie miesiące zamknięte."""
+    with transakcja(conn):
+        wpis = conn.execute(
+            "SELECT miesiac, kol14_wynagrodzenia FROM kpir_wpis WHERE id = ?", (wpis_id,)
+        ).fetchone()
+        if wpis is None:
+            raise KpirError(f"Brak wpisu KPiR id={wpis_id}.", kod="kpir.brak_wpisu")
+        miesiac, kol14_tekst = wpis[0], wpis[1]
+        if czy_miesiac_zamkniety(conn, miesiac):
+            raise KpirError(
+                f"Miesiąc {miesiac} jest zamknięty: wynagrodzenie w naturze zmienia koszty tego "
+                "miesiąca, więc nie da się go ustawić.",
+                kod="kpir.miesiac_zamkniety",
+            )
+        kol14 = Decimal(kol14_tekst)
+        if kol14 <= 0:
+            raise KpirError(
+                f"Wpis id={wpis_id} nie ma wynagrodzenia w kolumnie 14, więc nie ma czego pomniejszyć.",
+                kod="kpir.natura_bez_wynagrodzenia",
+            )
+        kwota_grosze = kwota.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+        if kwota_grosze <= 0:
+            raise KpirError(
+                "Kwota wynagrodzenia w naturze musi być dodatnia.", kod="kpir.natura_kwota"
+            )
+        if kwota_grosze > kol14:
+            raise KpirError(
+                f"Wynagrodzenie w naturze {kwota_grosze} zł jest większe niż kolumna 14 wpisu "
+                f"({kol14} zł).",
+                kod="kpir.natura_ponad_wynagrodzenie",
+            )
+        przed = conn.execute(
+            "SELECT kwota FROM wynagrodzenie_natura WHERE kpir_wpis_id = ?", (wpis_id,)
+        ).fetchone()
+        conn.execute(
+            "INSERT INTO wynagrodzenie_natura (kpir_wpis_id, kwota) VALUES (?, ?) "
+            "ON CONFLICT (kpir_wpis_id) DO UPDATE SET kwota = excluded.kwota",
+            (wpis_id, str(kwota_grosze)),
+        )
+        dziennik.zapisz(
+            conn,
+            operacja="ustawienie_wynagrodzenia_natury",
+            encja="kpir_wpis",
+            dane_przed={"id": wpis_id, "wynagrodzenie_natura": przed[0] if przed else None},
+            dane_po={"id": wpis_id, "wynagrodzenie_natura": str(kwota_grosze)},
+        )
+
+
 def zaksieguj_wynagrodzenia_listy(
     conn: sqlite3.Connection,
     *,
@@ -1001,8 +1053,10 @@ def suma_przychodu(conn: sqlite3.Connection, miesiac: str) -> Decimal:
 def suma_kosztow_do_dochodu(conn: sqlite3.Connection, miesiac: str) -> Decimal:
     _ustaw_row_factory(conn)
     rows = conn.execute(
-        "SELECT kol12_zakup_towarow, kol13_koszty_uboczne_zakupu, kol16_razem_wydatki "
-        "FROM kpir_wpis WHERE miesiac = ?",
+        "SELECT k.kol12_zakup_towarow, k.kol13_koszty_uboczne_zakupu, k.kol16_razem_wydatki, "
+        "COALESCE(n.kwota, '0') AS natura "
+        "FROM kpir_wpis k LEFT JOIN wynagrodzenie_natura n ON n.kpir_wpis_id = k.id "
+        "WHERE k.miesiac = ?",
         (miesiac,),
     ).fetchall()
     return sum(
@@ -1011,6 +1065,7 @@ def suma_kosztow_do_dochodu(conn: sqlite3.Connection, miesiac: str) -> Decimal:
                 Decimal(r["kol12_zakup_towarow"]),
                 Decimal(r["kol13_koszty_uboczne_zakupu"]),
                 Decimal(r["kol16_razem_wydatki"]),
+                Decimal(r["natura"]),
             )
             for r in rows
         ),
