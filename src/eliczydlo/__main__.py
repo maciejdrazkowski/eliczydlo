@@ -768,12 +768,16 @@ def _polecenie_kpir_zaksieguj_zakup_zagraniczny(args: argparse.Namespace) -> int
             kraj_dostawcy=args.kraj,
             nr_vat_dostawcy=args.nr_vat,
             data_wystawienia=args.data_wystawienia,
+            data_wykonania=args.data_wykonania,
             data_zaplaty=args.data_zaplaty,
             waluta=args.waluta,
             kwota_netto=args.netto,
             kwota_vat=args.vat,
             kurs_nbp=args.kurs,
             tabela_nbp=args.tabela,
+            kurs_vat=args.kurs_vat,
+            tabela_vat=args.tabela_vat,
+            usluga_zwolniona=None if args.usluga_zwolniona is None else args.usluga_zwolniona == "tak",
             vat_do_kosztow=args.vat_do_kosztow,
             opis=args.opis,
             kolumna_kosztu=args.kolumna,
@@ -794,12 +798,12 @@ def _polecenie_kpir_zaksieguj_zakup_zagraniczny(args: argparse.Namespace) -> int
         f"(netto {wynik.netto_pln} zł)."
     )
     print(f"  {wynik.opis_kosztu}")
-    print(
-        f"  import usług w rejestrze VAT {wynik.okres}: {wynik.pola_jpk}, "
-        f"VAT należny = naliczony {wynik.podatek_import_pln} zł "
-        f"(rejestr_vat_import_uslug id={wynik.rejestr_import_id}, "
-        f"rejestr_vat_zakup id={wynik.rejestr_zakup_id})"
-    )
+    print(f"  {wynik.opis_vat}")
+    if wynik.rejestr_import_id is not None:
+        print(
+            f"  (rejestr_vat_import_uslug id={wynik.rejestr_import_id}, "
+            f"rejestr_vat_zakup id={wynik.rejestr_zakup_id})"
+        )
     _wypisz_eksport(wynik.eksport)
     conn.close()
     return 0
@@ -10801,15 +10805,32 @@ def _uruchom(argv: list[str] | None = None) -> int:
         "--data-zaplaty",
         required=True,
         metavar="YYYY-MM-DD",
-        help="data zapłaty; musi być równa dacie wystawienia (inaczej odmowa)",
+        help="data zapłaty; wcześniejsza z nią i datą wykonania to dzień obowiązku VAT",
+    )
+    zagraniczny_parser.add_argument(
+        "--data-wykonania",
+        required=True,
+        metavar="YYYY-MM-DD",
+        help="data wykonania usługi (bez niej odmowa)",
     )
     zagraniczny_parser.add_argument("--waluta", required=True, help="waluta faktury (EUR, USD, PLN, ...)")
     zagraniczny_parser.add_argument("--netto", required=True, help="kwota netto w walucie faktury")
     zagraniczny_parser.add_argument(
         "--vat", default=None, help="polski VAT wykazany przez sprzedawcę w walucie faktury (domyślnie 0)"
     )
-    zagraniczny_parser.add_argument("--kurs", default=None, help="kurs NBP (wymagany poza PLN)")
-    zagraniczny_parser.add_argument("--tabela", default=None, help="numer tabeli NBP (np. 123/A/NBP/2026)")
+    zagraniczny_parser.add_argument(
+        "--kurs", default=None, help="kurs NBP koszt PIT, z dnia roboczego przed wystawieniem (wymagany poza PLN)"
+    )
+    zagraniczny_parser.add_argument("--tabela", default=None, help="numer tabeli NBP koszt PIT (np. 123/A/NBP/2026)")
+    zagraniczny_parser.add_argument(
+        "--kurs-vat", default=None,
+        help="kurs NBP VAT, z dnia roboczego przed dniem obowiązku (wymagany poza PLN, gdy import jest)",
+    )
+    zagraniczny_parser.add_argument("--tabela-vat", default=None, help="numer tabeli NBP VAT (np. 123/A/NBP/2026)")
+    zagraniczny_parser.add_argument(
+        "--usluga-zwolniona", default=None, choices=["tak", "nie"],
+        help="zwolnienie u usługodawcy (art. 43 ust. 1, 113a); wymagane od obowiązku z 1.01.2027 (art. 17 ust. 1k)",
+    )
     zagraniczny_parser.add_argument(
         "--vat-do-kosztow",
         action=argparse.BooleanOptionalAction,

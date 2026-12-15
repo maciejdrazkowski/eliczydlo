@@ -246,12 +246,16 @@ def _dane_zagraniczne(csrf: str, **zmiany: str) -> dict[str, str]:
         "kraj_dostawcy": "IE",
         "nr_vat_dostawcy": "IE1234567FA",
         "data_wystawienia": "2026-09-08",
+        "data_wykonania": "2026-09-08",
         "data_zaplaty": "2026-09-08",
         "waluta": "EUR",
         "kwota_netto": "180,00",
         "kwota_vat": "",
         "kurs_nbp": "4,3100",
         "tabela_nbp": "173/A/NBP/2026",
+        "kurs_vat": "4,3100",
+        "tabela_vat": "173/A/NBP/2026",
+        "usluga_zwolniona": "",
         "vat_do_kosztow": "",
         "kolumna_kosztu": "15",
         "opis": "",
@@ -448,13 +452,25 @@ def test_formularz_zagraniczny_ma_przycisk_kursu_nbp(klient, csrf_sesji, baza_ks
     assert 'name="token_kurs_nbp"' in klient.get("/faktury-zakup?rok=2026").text
     # Uczciwa umowa na stronie: pobrany kurs przepisuje CZŁOWIEK.
     assert "tylko TY przepisujesz" in tekst
-    # Tekst mówi to, co przepis — regułę dnia obowiązku
-    # podatkowego (art. 31a ust. 1), regułę faktury wystawionej przed
-    # obowiązkiem (art. 31a ust. 2) oraz nieobsługiwany przypadek
-    # usługi wykonanej przed zapłatą.
-    assert "art. 31a ust. 2" in tekst
-    assert "art. 19a ust. 8" in tekst
-    assert "tej wersji nie obsługujemy" in tekst
+    # Tekst mówi to, co przepis — kurs VAT z dnia przed obowiązkiem
+    # (art. 31a ust. 1), dzień obowiązku jako wcześniejsza z dat
+    # wykonania i zapłaty (art. 19a ust. 1 i 8) oraz zwolnienie u
+    # usługodawcy od 1.01.2027 (art. 17 ust. 1k).
+    assert "art. 31a ust. 1" in tekst
+    assert "art. 19a ust. 1 i 8" in tekst
+    assert "art. 17 ust. 1k" in tekst
+
+
+def test_kurs_vat_liczy_dzien_obowiazku_z_wykonania_i_zaplaty(
+    klient, csrf_sesji, baza_ksiegowa, ustawienia
+):
+    # Obowiązek to wcześniejsza z dat wykonania (30.11) i zapłaty (3.12): kurs VAT z dnia 30.11,
+    # a program sam podaje dzień do NBP (ostatni dzień roboczy przed nim pokazuje tabela).
+    dane = _dane_kursu(csrf_sesji, cel="vat", data_wykonania="2026-11-30", data_zaplaty="2026-12-03")
+    odp = klient.post("/faktury-zakup/kurs-nbp", data=dane)
+    assert odp.status_code == 200, odp.text
+    zadania = wiersze(ustawienia, "SELECT parametry FROM kolejka_zadan")
+    assert json.loads(zadania[0][0]) == {"waluta": "EUR", "na_dzien": "2026-11-30"}
 
 
 @pokrywa_mutacje("pobierz_kurs_nbp")

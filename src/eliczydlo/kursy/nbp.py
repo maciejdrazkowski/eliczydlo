@@ -17,11 +17,10 @@ roboczym poprzedzającym DZIEŃ PODANY PRZEZ UŻYTKOWNIKA (w oknie i na
 stronie: data wystawienia z formularza; w CLI bez `--data`: dziś, o
 czym mówi help i komunikat wyniku); sam go NIE ZGADUJE — data jest
 argumentem. To właściwy dzień, gdy podany dzień jest dniem obowiązku
-(zapłata przed wykonaniem usługi, art. 19a ust. 8 — formularz zakupu
-żąda zapłaty w dniu wystawienia) albo gdy faktura przyszła przed
-obowiązkiem (ust. 2). Faktura za usługę wykonaną przed zapłatą wymaga
-kursu sprzed dnia wykonania usługi — tej wersji programu nie
-obsługujemy.
+obowiązku podatkowego (importu usług: wcześniejsza z dat wykonania usługi
+i zapłaty, art. 19a ust. 1 i 8) albo gdy faktura przyszła przed obowiązkiem
+(ust. 2). Kurs kosztu PIT bierze się z dnia wystawienia, więc formularz
+wysyła dwa dni i dwa kursy.
 NBP nie ogłasza tabel w weekendy i święta, więc gdy podany dzień
 poprzedzający nie miał publikacji, szukanie schodzi wstecz dzień po
 dniu do najbliższej ogłoszonej tabeli, w granicy `MAX_DNI_WSTECZ`.
