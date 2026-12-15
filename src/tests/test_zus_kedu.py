@@ -51,6 +51,7 @@ def _baza(
     data_urodzenia: str = "1944-05-14",
     zakres: tuple[str, ...] = ("zdrowotne",),
     podstawa_deklarowana: str | None = None,
+    podstawa_er_z_etatu: str | None = "5000.00",
     od: date = date(2026, 7, 14),
 ):
     plik_config = _config(tmp_path)
@@ -85,6 +86,7 @@ def _baza(
             podstawa_zdrowotnej="dochod",
             zakres_skladek=zakres,
             podstawa_deklarowana=podstawa_deklarowana,
+            podstawa_er_z_etatu=podstawa_er_z_etatu,
         )
     return plik_config, cfg, conn
 
