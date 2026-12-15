@@ -74,10 +74,11 @@ pomocnicze co `JPK_PKPiR(3)`, więc rezolucja offline działała od
 pierwszego uruchomienia — nic nie trzeba było dopobierać.
 
 **Obowiązek ustalony u źródła** (szczegóły i linki:
-`eliczydlo/core/schematy_xsd/README.md`): prowadzenie ewidencji środków trwałych
-programem komputerowym i przesyłanie jej strukturą `JPK_ST(1)` wchodzi
-1 stycznia 2026 r. dla podatników obowiązanych przesyłać JPK_V7M, z
-terminem złożenia równym terminowi zeznania rocznego. `ZnacznikST=2`
+`eliczydlo/core/schematy_xsd/README.md`): przesyłanie ewidencji środków trwałych
+strukturą `JPK_ST(1)` jest roczne, z terminem złożenia równym terminowi zeznania
+rocznego. Za który rok, według art. 66 ust. 1 ustawy zmieniającej: od 2026 dla
+podatnika składającego JPK_V7M, od 2027 dla pozostałych. Termin i rok liczy
+`uslugi.skrzynka._termin_jpk_kpir`. `ZnacznikST=2`
 (ewidencja dla PKPiR); wariant `EWP` (`ZnacznikST=1`, ryczałt) nie jest
 obsługiwany.
 

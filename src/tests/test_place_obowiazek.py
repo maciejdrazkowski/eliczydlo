@@ -333,6 +333,7 @@ def test_wczesniejszy_plik_dra_dostaje_nazwe_nieaktualny(tmp_path, kontekst):
             podstawa_zdrowotnej="dochod",
             zakres_skladek=("zdrowotne",),
             podstawa_deklarowana=None,
+            podstawa_er_z_etatu="5000.00",
         )
         wynik = uslugi_zus.dra_kedu(cfg, conn, _OKRES_LISTOPAD, dzis=date(2026, 12, 1))
         assert wynik.sciezka.is_file()

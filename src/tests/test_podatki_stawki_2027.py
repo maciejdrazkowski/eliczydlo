@@ -323,17 +323,19 @@ def test_dra_za_rok_bez_przepisow_odmawia_przed_zapisem_pliku(tmp_path):
     assert not sciezka.exists()
 
 
-def test_dra_za_styczen_2028_liczy_sie_jeszcze_bo_rok_skladkowy_2027_2028_trwa(tmp_path):
-    """Odmowa jest per pole, nie per rok: 01/2028 ma w rejestrze podstawę
-    i minimum (koniec roku składkowego 2027/2028), moduł rozstrzyga rok
-    składkowy 2027, więc DRA za styczeń 2028 liczy się normalnie, choć
-    zaliczka PIT za ten miesiąc odmówi (limit odliczenia na 2028 r.
-    nieznany)."""
+def test_dra_za_styczen_2028_odmawia_zbiegu_bez_minimum_miesiaca(tmp_path):
+    """Zbieg w 01/2028 wymaga minimalnego wynagrodzenia tego miesiąca (art. 9
+    ust. 1a). Rejestr zna minimum dopiero od przepisów na 2028 r., więc program
+    nie potwierdza zbiegu i odmawia z nazwą brakującej reguly, zamiast liczyć
+    z minimum roku składkowego 2027/2028."""
 
     _plik, cfg, conn = _baza(tmp_path)
     try:
-        wynik = uslugi_zus.dra_kedu(cfg, conn, f"{ROK_BEZ_STAWEK}-01", dzis=date(2028, 2, 10))
+        with pytest.raises(PodatkiError) as wyjatek:
+            uslugi_zus.dra_kedu(cfg, conn, f"{ROK_BEZ_STAWEK}-01", dzis=date(2028, 2, 10))
     finally:
         conn.close()
 
-    assert (wynik.podstawa, wynik.skladka) == (Decimal("4950.00"), Decimal("445.50"))
+    assert "minimalne_wynagrodzenie" in str(wyjatek.value)
+    assert "2028-01-01" in str(wyjatek.value)
+    assert wyjatek.value.kod == "podatki.brak_reguly"
