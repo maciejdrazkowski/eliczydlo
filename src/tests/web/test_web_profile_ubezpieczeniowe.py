@@ -95,6 +95,18 @@ def test_dodaj_okres_zapisuje_okres_i_zakres(klient, konto, csrf_sesji, ustawien
     assert len(wiersze(ustawienia, "SELECT id FROM okres_ubezpieczenia")) == 1
 
 
+@pokrywa_mutacje("zapisz_okres_ubezpieczenia")
+def test_okres_zbiegu_zapisuje_podstawe_z_etatu(klient, konto, csrf_sesji, ustawienia):
+    _osoba(klient, csrf_sesji)
+    osoba = _id_osoby(ustawienia)
+    odp = _okres(
+        klient, csrf_sesji, osoba, kod_tytulu="05 10 00",
+        zakres_skladek=["zdrowotne"], podstawa_er_z_etatu="5000.00",
+    )
+    assert "Zapisano okres ubezpieczenia" in odp.text
+    assert wiersze(ustawienia, "SELECT podstawa_er_z_etatu FROM okres_ubezpieczenia") == [("5000.00",)]
+
+
 def test_pusta_data_konca_bez_zaznaczenia_to_odmowa(klient, konto, csrf_sesji, ustawienia):
     _osoba(klient, csrf_sesji)
     odp = _okres(klient, csrf_sesji, _id_osoby(ustawienia), bez_konca="", obowiazuje_do="")

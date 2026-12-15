@@ -52,6 +52,7 @@ def _platnik(conn, *, kod_tytulu: str = "05 10 00") -> None:
         podstawa_zdrowotnej="dochod",
         zakres_skladek=("zdrowotne",),
         podstawa_deklarowana=None,
+        podstawa_er_z_etatu="5000.00",
     )
     conn.commit()
 
@@ -251,6 +252,7 @@ def test_zly_pesel_platnika_to_409_bez_wartosci_peselu(klient, csrf_sesji, ustaw
         podstawa_zdrowotnej="dochod",
         zakres_skladek=("zdrowotne",),
         podstawa_deklarowana=None,
+        podstawa_er_z_etatu="5000.00",
     )
     baza_ksiegowa.commit()
 
