@@ -636,3 +636,47 @@ def test_rozstrzygniecie_rozjazdu_sald_zapisuje_decyzje_bez_przepinania(klient, 
     assert odp.status_code == 200 and "rozstrzygnięty" in odp.text
     assert baza_ksiegowa.execute("SELECT count(*) FROM bank_rozjazd_decyzja WHERE wyciag_id = ?", (wyciag_id,)).fetchone()[0] == 1
     assert bank_salda.rozjazdy(baza_ksiegowa) == ()
+
+
+def test_rozstrzygniecie_zagranicznej_zaplaty_bierze_kurs_z_formularza(klient, csrf_sesji, ustawienia, baza_ksiegowa):
+    """Pole `kurs` formularza idzie do usługi: rachunek w walucie faktury bez kursu daje odmowę
+    z komunikatem i bez przypisania; z kursem 4,2500 przypisanie i wpis różnicy w KPiR."""
+    from eliczydlo.bank import model as bank_model
+    from eliczydlo.kpir import model as kpir_model
+    from tests.test_bank_roznice_kursowe import _faktura_zakupu_zagraniczna
+
+    baza_ksiegowa.execute(
+        "INSERT INTO rachunek_bankowy (wlasciciel_typ, wlasciciel_nip, wlasciciel_nazwa, iban, "
+        "nazwa_banku, waluta, zrodlo, aktywny, domyslny) "
+        "VALUES ('wlasny', NULL, 'Testowa firma', 'PL9', NULL, 'EUR', 'recznie', 1, 0)"
+    )
+    if not kpir_model.czy_remanent_istnieje(baza_ksiegowa, 2026):
+        kpir_model.zapisz_remanent_poczatkowy(
+            baza_ksiegowa, rok=2026, data_spisu=date(2026, 7, 14), wartosc=Decimal("0")
+        )
+    faktura_id = _faktura_zakupu_zagraniczna(baza_ksiegowa)
+    pozycja_id = bank_model.importuj(
+        baza_ksiegowa,
+        [
+            bank_model.PozycjaWyciagu(
+                rachunek_wlasny="PL9",
+                data_waluty="2026-10-12",
+                kwota=Decimal("-180.00"),
+                opis="zaplata DA-0001",
+                zrodlo_pliku="test.sta",
+                typ_zrodla="mt940",
+            )
+        ],
+    ).zaimportowane[0]
+    dane = {"csrf": csrf_sesji, "pozycja_id": str(pozycja_id), "wybor": "zakup", "faktura_id": str(faktura_id)}
+
+    bez_kursu = klient.post("/bank/rozstrzygnij", data={**dane, "kurs": "", "token_operacji": TOKEN + "k1"})
+
+    assert "wymaga kursu" in bez_kursu.text
+    assert baza_ksiegowa.execute("SELECT faktura_zakupu_id FROM wyciag_pozycja WHERE id = ?", (pozycja_id,)).fetchone()[0] is None
+
+    z_kursem = klient.post("/bank/rozstrzygnij", data={**dane, "kurs": "4,2500", "token_operacji": TOKEN + "k2"})
+
+    assert z_kursem.status_code == 200 and "dopasowana" in z_kursem.text
+    assert baza_ksiegowa.execute("SELECT kurs_platnosci FROM roznica_kursowa WHERE pozycja_id = ?", (pozycja_id,)).fetchone()[0] == "4.2500"
+    assert baza_ksiegowa.execute("SELECT kol10_pozostale_przychody FROM kpir_wpis WHERE zrodlo_typ = 'dowod_wewnetrzny'").fetchone()[0] == "10.80"

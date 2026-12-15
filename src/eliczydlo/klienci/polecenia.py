@@ -3627,6 +3627,7 @@ def zatwierdz_dopasowanie(
     faktura_id: int,
     typ: str,
     kontekst: Kontekst,
+    kurs_platnosci: str | None = None,
 ) -> list[Path]:
     """Druga mutacja kroku: rozstrzyga JEDNĄ
     niepewną pozycję (`WierszDoPrzejrzenia`) do KONKRETNEGO kandydata
@@ -3642,7 +3643,13 @@ def zatwierdz_dopasowanie(
     Pierwsza pozycja rozstrzygnięta w dwóch oknach naraz jest sytuacją
     normalną, nie awarią programu — nic tu nie ma jej łapać wcześniej."""
     return uslugi_bank.zatwierdz_dopasowanie(
-        cfg, conn, pozycja_id, faktura_id=faktura_id, typ=typ, kontekst=kontekst
+        cfg,
+        conn,
+        pozycja_id,
+        faktura_id=faktura_id,
+        typ=typ,
+        kontekst=kontekst,
+        kurs_platnosci=None if kurs_platnosci is None else parsuj_kwote(kurs_platnosci),
     )
 
 

@@ -303,6 +303,7 @@ class _DialogRozstrzygniecia(QDialog):
         super().__init__(parent)
         self.setWindowTitle(f"Rozstrzygnij pozycję wyciągu #{wiersz.pozycja_id}")
         self._wybor: tuple[str, int | None] | None = None
+        self._kurs: str | None = None
 
         opis = QLabel(f"{formatuj_kwote(wiersz.kwota)} zł — {wiersz.opis}")
         opis.setWordWrap(True)
@@ -321,6 +322,9 @@ class _DialogRozstrzygniecia(QDialog):
         self._rb_zakup = QRadioButton("Dopasuj do faktury ZAKUPU, id:")
         self._pole_zakup = QLineEdit()
         self._pole_zakup.setPlaceholderText("id faktury")
+
+        self._pole_kurs = QLineEdit()
+        self._pole_kurs.setPlaceholderText("np. 4,2500")
 
         self._rb_brak = QRadioButton(
             "Brak dopasowania — żadna faktura nie pasuje tej pozycji"
@@ -347,6 +351,12 @@ class _DialogRozstrzygniecia(QDialog):
         wiersz_zakup.addWidget(self._rb_zakup)
         wiersz_zakup.addWidget(self._pole_zakup)
 
+        wiersz_kurs = QHBoxLayout()
+        wiersz_kurs.addWidget(
+            QLabel("Kurs NBP z dnia roboczego przed zapłatą (tylko rachunek w walucie faktury, puste przy złotych):")
+        )
+        wiersz_kurs.addWidget(self._pole_kurs)
+
         przyciski = QDialogButtonBox(
             QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel
         )
@@ -358,6 +368,7 @@ class _DialogRozstrzygniecia(QDialog):
         uklad.addWidget(etykieta_kandydata)
         uklad.addLayout(wiersz_sprzedaz)
         uklad.addLayout(wiersz_zakup)
+        uklad.addLayout(wiersz_kurs)
         uklad.addWidget(self._rb_brak)
         uklad.addWidget(przyciski)
 
@@ -386,11 +397,15 @@ class _DialogRozstrzygniecia(QDialog):
         else:
             QMessageBox.warning(self, "Brak wyboru", "Wybierz jedną z trzech opcji.")
             return
+        self._kurs = None if self._rb_brak.isChecked() else (self._pole_kurs.text().strip() or None)
         self.accept()
 
     def wybor(self) -> tuple[str, int | None]:
         assert self._wybor is not None
         return self._wybor
+
+    def kurs(self) -> str | None:
+        return self._kurs
 
 
 class EkranBank(QWidget):
@@ -1289,4 +1304,5 @@ class EkranBank(QWidget):
                 ),
                 faktura_id=faktura_id,
                 typ=typ,
+                kurs_platnosci=dialog.kurs(),
             )

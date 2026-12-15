@@ -48,6 +48,18 @@ roczny i P_3 w JPK_PKPiR, a pieczęć zamkniętego roku ją obejmuje.
 Program nie wykrywa, czy świadczenie w naturze jest na liście płac: kwotę podaje
 użytkownik przy wpisie.
 
+## Różnice kursowe (art. 24c PIT, `kpir/roznice_kursowe.py`)
+
+Przypisanie pozycji wyciągu do faktury w walucie obcej (`bank rozstrzygnij`, okno, strona)
+liczy różnicę między częścią netto faktury po kursie NBP z dnia powstania a tą samą częścią
+po kursie dnia zapłaty albo wpływu. Różnica wchodzi do KPiR w miesiącu zapłaty jako dowód
+wewnętrzny (`kpir.model.zaksieguj_roznice_kursowa`): dodatnia przychodu do kol. 10, ujemna
+(koszt) do kol. 15. Wiersz `roznica_kursowa` (migracja 0133) wiąże pozycję z wpisem.
+
+Faktura w złotych nie ma różnicy i nic się nie zmienia. Zapłata przed wystawieniem faktury,
+kurs bez którego nie da się policzyć różnicy, zapłata częściowa i druga pozycja tej samej
+faktury są odmawiane przed zapisem. Automat `bank dopasuj` różnic nie liczy.
+
 ## Samochód osobowy w użytku mieszanym
 
 Limit 75% kosztów używania samochodu osobowego w użytku mieszanym (art. 23 ust. 1

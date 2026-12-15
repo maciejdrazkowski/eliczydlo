@@ -202,6 +202,7 @@ def zatwierdz_dopasowanie(
     faktura_id: int,
     typ: str,
     kontekst: Kontekst,
+    kurs_platnosci: Decimal | None = None,
 ) -> list[Path]:
     """Rozstrzyga JEDNĄ niepewną pozycję (`WierszDoPrzejrzenia`) do
     KONKRETNEGO kandydata wskazanego przez użytkownika — ekran
@@ -217,7 +218,9 @@ def zatwierdz_dopasowanie(
     from eliczydlo.bank import dopasowanie as bank_dopasowanie
 
     with operacja(conn, kontekst):
-        bank_dopasowanie.zatwierdz_dopasowanie(conn, pozycja_id, faktura_id=faktura_id, typ=typ)
+        bank_dopasowanie.zatwierdz_dopasowanie(
+            conn, pozycja_id, faktura_id=faktura_id, typ=typ, kurs_platnosci=kurs_platnosci
+        )
         return eksportuj_wyciagi(cfg, conn)
 
 
