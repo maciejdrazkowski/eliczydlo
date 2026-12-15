@@ -423,6 +423,20 @@ def test_zaplata_przed_wykonaniem_przesuwa_okres_vat_i_wymaga_kursu_z_tego_dnia(
     assert [tuple(w) for w in conn.execute("SELECT okres FROM rejestr_vat_import_uslug").fetchall()] == [("2026-11",)]
 
 
+def test_zmiana_stawki_importu_zmienia_podatek_w_tym_samym_scenariuszu(cfg, conn, monkeypatch):
+    """Ten sam scenariusz co w teście 11.2026 (netto VAT 1000 x 4,2000 = 4200,00 zł). Ze stawką 23%
+    VAT to 966,00 zł; z podmienioną stawką 22% ma wyjść 4200,00 x 22% = 924,00 zł. Dowód, że
+    wynik czyta klucz, a nie stałą wpisaną w kod."""
+    monkeypatch.setattr(import_uslug, "STAWKA_IMPORTU_USLUG_PROC", Decimal("22"))
+    wynik = _dodaj_z_datami(
+        cfg, conn, wystawienia="2026-12-03", wykonania="2026-11-30", zaplaty="2026-12-03",
+        numer="DA-VAT-STAWKA", kurs_nbp="4,3000", tabela_nbp="233/A/NBP/2026",
+        kurs_vat="4,2000", tabela_vat="232/A/NBP/2026",
+    )
+    assert wynik.podatek_import_pln == Decimal("924.00")
+    assert [tuple(w) for w in conn.execute("SELECT k_30 FROM rejestr_vat_import_uslug").fetchall()] == [("924.00",)]
+
+
 def test_brak_daty_wykonania_to_odmowa_bez_zapisu(cfg, conn):
     with pytest.raises(NieprawidloweDaneError, match="Podaj datę wykonania"):
         _dodaj_z_datami(
