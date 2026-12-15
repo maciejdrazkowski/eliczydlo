@@ -32,6 +32,7 @@ def _umowa(rodzaj: str, zarzad_inny_platnik: bool | None) -> UmowaPlacowa:
         oswiadczenie_data=None,
         zarzad_inny_platnik=zarzad_inny_platnik,
         wymiar_etatu=None,
+        ppk_rezygnacja=None,
         zakres=(),
     )
 

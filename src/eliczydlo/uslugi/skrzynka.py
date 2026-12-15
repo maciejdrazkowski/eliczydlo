@@ -724,6 +724,21 @@ def _terminy_pit4r(conn: sqlite3.Connection) -> list[tuple[date, str]]:
     return terminarz_model.pit4r_roczny(sorted(lata))
 
 
+def _terminy_ppk(conn: sqlite3.Connection) -> list[tuple[date, str]]:
+    """Informacja o ponownym zapisie do PPK za każdą umowę z deklaracją rezygnacji (art. 23 ust. 5
+    ustawy o PPK): termin to najbliższy ostatni dzień lutego cyklu od dnia rezygnacji. Termin
+    ustawowy bez przesunięcia, więc idzie przez `terminy_jednorazowe_nieprzesuwane`."""
+    return [
+        (
+            place_kartoteka.termin_ponownego_zapisu_ppk(umowa.ppk_rezygnacja),
+            "Informacja o ponownym zapisie do PPK dla uczestnika, który złożył rezygnację "
+            f"{umowa.ppk_rezygnacja.strftime('%d.%m.%Y')} (art. 23 ust. 5 ustawy o PPK)",
+        )
+        for umowa in place_kartoteka.lista_umow(conn)
+        if umowa.ppk_rezygnacja is not None
+    ]
+
+
 def _terminy_pit4(conn: sqlite3.Connection) -> list[tuple[date, str]]:
     """Termin zaliczek PIT-4 (art. 42 ust. 1 ustawy o PIT) za każdy miesiąc wypłaty, w którym
     zatwierdzone listy niosą dodatnią sumę zaliczek. Bez zatwierdzonej listy nie ma terminu."""
@@ -758,6 +773,8 @@ def _terminy_spolki(
         przesuwane.append(zaliczka)
     przesuwane.extend(_terminy_pit4r(conn))
     przesuwane.extend(_terminy_pit4(conn))
+
+    nieprzesuwane.extend(_terminy_ppk(conn))
 
     zakonczony = _ostatni_zakonczony_okres(conn, dzisiaj)
     if zakonczony is None:
@@ -911,7 +928,7 @@ def terminy_podmiotu(
                     *_terminy_pit4r(conn),
                     *_terminy_pit4(conn),
                 ),
-                terminy_jednorazowe_nieprzesuwane=tuple(nieprzesuwane),
+                terminy_jednorazowe_nieprzesuwane=(*nieprzesuwane, *_terminy_ppk(conn)),
             ),
             *_terminy_zmian_ksef(dzisiaj),
         ],

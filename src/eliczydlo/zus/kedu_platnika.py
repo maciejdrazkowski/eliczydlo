@@ -49,9 +49,8 @@ Pola pomijane i dlaczego:
   nadpłatę zalicza ZUS z urzędu), VI i IX zostają bez zmian;
 * III.B p27 (obniżenie podstawy w pracowniczym programie emerytalnym) i p28
   (wpłata w ramach pracowniczego planu kapitałowego finansowana przez płatnika,
-  EWD 2.27, Załącznik 1, s. 13). Kartoteka obsługuje tylko `nie_uczestniczy`
-  (`place.kartoteka.PPK_OBSLUGIWANE`), więc kwota zawsze wynosi 0 i pola się
-  nie wypełnia. Kwota 324,43 zł w zestawie testowym ZUS to wpłata PPK z tamtego
+  EWD 2.27, Załącznik 1, s. 13). Wpłaty PPK z listy płac nie są jeszcze przenoszone
+  do tego bloku, więc kwota wynosi 0 także przy `uczestniczy` i pola się nie wypełnia. Kwota 324,43 zł w zestawie testowym ZUS to wpłata PPK z tamtego
   przykładu; nie wchodzi do p29 (p29 = 949,20 = p7+p8+p9+p11+p12+p14 w tym
   samym bloku), więc nie zmienia IV.37;
 * pozostałe pola bloku III.B z zerową kwotą są pomijane: XSD ma je jako

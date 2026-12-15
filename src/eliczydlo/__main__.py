@@ -9468,6 +9468,7 @@ def _polecenie_place_umowa_dodaj(args: argparse.Namespace) -> int:
             kup=args.kup,
             pit2=args.pit2 == "tak",
             ppk=args.ppk,
+            ppk_rezygnacja_tekst=args.ppk_rezygnacja,
             zarzad_inny_platnik=None if args.zarzad_inny_platnik is None else args.zarzad_inny_platnik == "tak",
             wymiar_etatu=args.wymiar_etatu,
             dobrowolne_chorobowe=args.chorobowe,
@@ -9750,6 +9751,7 @@ def _polecenie_place_umowa_skoryguj(args: argparse.Namespace) -> int:
             kup=args.kup,
             pit2=args.pit2 == "tak",
             ppk=args.ppk,
+            ppk_rezygnacja_tekst=args.ppk_rezygnacja,
             zarzad_inny_platnik=None if args.zarzad_inny_platnik is None else args.zarzad_inny_platnik == "tak",
             wymiar_etatu=args.wymiar_etatu,
             dobrowolne_chorobowe=args.chorobowe,
@@ -14012,7 +14014,11 @@ def _uruchom(argv: list[str] | None = None) -> int:
         help="tylko umowa o pracę, wymagane: wymiar etatu jako ułamek, np. 1/1 albo 1/2",
     )
     place_umowa_dodaj.add_argument(
-        "--ppk", required=True, choices=["nie_uczestniczy", "uczestniczy"]
+        "--ppk", required=True, choices=["nie_uczestniczy", "uczestniczy"],
+    )
+    place_umowa_dodaj.add_argument(
+        "--ppk-rezygnacja", default=None, metavar="RRRR-MM-DD",
+        help="data deklaracji rezygnacji z PPK (art. 23 ust. 2 ustawy o PPK), tylko przy nie_uczestniczy",
     )
     place_umowa_dodaj.add_argument(
         "--bez-wynagrodzenia",
@@ -14064,6 +14070,7 @@ def _uruchom(argv: list[str] | None = None) -> int:
         help="tylko umowa o pracę, wymagane: wymiar etatu jako ułamek, np. 1/1 albo 1/2",
     )
     place_umowa_skoryguj.add_argument("--ppk", required=True, choices=["nie_uczestniczy", "uczestniczy"])
+    place_umowa_skoryguj.add_argument("--ppk-rezygnacja", default=None, metavar="RRRR-MM-DD")
     place_umowa_skoryguj.add_argument("--bez-wynagrodzenia", action="store_true")
     place_umowa_skoryguj.add_argument("--chorobowe", action="store_true")
     place_umowa_skoryguj.add_argument(

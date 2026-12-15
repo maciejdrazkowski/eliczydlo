@@ -93,6 +93,7 @@ class _Pola:
     oswiadczenie_data: date | None
     zarzad_inny_platnik: bool | None
     wymiar_etatu: str | None
+    ppk_rezygnacja: date | None
 
 
 def _data(tekst: str, pole: str) -> date:
@@ -210,6 +211,7 @@ def _sprawdz_pola_umowy(
     oswiadczenie_data_tekst: str | None,
     zarzad_inny_platnik: bool | None,
     wymiar_etatu_tekst: str | None,
+    ppk_rezygnacja_tekst: str | None,
 ) -> _Pola:
     """Wszystkie odmowy dotyczące samej umowy, bez dostępu do bazy. Zwraca pola
     gotowe do zapisu. Wspólne dla zapisu i korekty."""
@@ -271,11 +273,27 @@ def _sprawdz_pola_umowy(
             kod="place.kup",
         )
 
-    if ppk not in kartoteka.PPK_OBSLUGIWANE:
+    if ppk not in kartoteka.PPK_ZNANE:
         raise NieprawidloweDaneError(
-            f"PPK „{ppk}” nie jest obsługiwane: program przyjmuje tylko „nie_uczestniczy”.",
+            f"PPK „{ppk}” nie jest znane. Dopuszczalne: " + ", ".join(kartoteka.PPK_ZNANE) + ".",
             kod="place.ppk",
         )
+    if ppk == "uczestniczy" and rodzaj != "umowa_o_prace":
+        raise NieprawidloweDaneError(
+            "Wpłaty PPK program liczy dla pracownika (umowa o pracę): podmiot zatrudniający "
+            "finansuje wpłatę od podstawy wymiaru składek (ustawa o PPK, art. 26 i 27). "
+            "Pozostałe rodzaje umów zostają z „nie_uczestniczy”.",
+            kod="place.ppk",
+        )
+    ppk_rezygnacja: date | None = None
+    if ppk_rezygnacja_tekst is not None and ppk_rezygnacja_tekst.strip():
+        if ppk != "nie_uczestniczy":
+            raise NieprawidloweDaneError(
+                "Data rezygnacji z PPK dotyczy wyłącznie umowy bez uczestnictwa („nie_uczestniczy”): "
+                "rezygnacja to deklaracja uczestnika (art. 23 ust. 2 ustawy o PPK).",
+                kod="place.ppk",
+            )
+        ppk_rezygnacja = _data(ppk_rezygnacja_tekst, "Data rezygnacji z PPK")
 
     if dobrowolne_chorobowe and rodzaj != "umowa_zlecenia":
         raise NieprawidloweDaneError(
@@ -341,6 +359,7 @@ def _sprawdz_pola_umowy(
         oswiadczenie_data=oswiadczenie_dzien,
         zarzad_inny_platnik=zarzad_inny_platnik,
         wymiar_etatu=wymiar_etatu,
+        ppk_rezygnacja=ppk_rezygnacja,
     )
 
 
@@ -422,6 +441,7 @@ def _slownik_umowy(
     kup: str,
     pit2: bool,
     ppk: str,
+    ppk_rezygnacja: date | None,
     oswiadczenie: str | None,
     oswiadczenie_data: date | None,
     zarzad_inny_platnik: bool | None,
@@ -439,6 +459,7 @@ def _slownik_umowy(
         "kup": kup,
         "pit2": pit2,
         "ppk": ppk,
+        "ppk_rezygnacja": None if ppk_rezygnacja is None else ppk_rezygnacja.isoformat(),
         "oswiadczenie": oswiadczenie,
         "oswiadczenie_data": None if oswiadczenie_data is None else oswiadczenie_data.isoformat(),
         "zarzad_inny_platnik": zarzad_inny_platnik,
@@ -473,6 +494,7 @@ def _uzupelnia_wymiar_1_1(
         and stara.kup == kup
         and stara.pit2 == pit2
         and stara.ppk == ppk
+        and stara.ppk_rezygnacja == pola.ppk_rezygnacja
         and stara.oswiadczenie == pola.oswiadczenie
         and stara.oswiadczenie_data == pola.oswiadczenie_data
         and stara.zarzad_inny_platnik == pola.zarzad_inny_platnik
@@ -568,6 +590,7 @@ def zapisz_umowe_placowa(
     oswiadczenie_data_tekst: str | None = None,
     zarzad_inny_platnik: bool | None = None,
     wymiar_etatu: str | None = None,
+    ppk_rezygnacja_tekst: str | None = None,
 ) -> int:
     """Wpisuje umowę osoby zgłaszanej przez płatnika i zwraca jej `id`.
 
@@ -591,6 +614,7 @@ def zapisz_umowe_placowa(
         oswiadczenie_data_tekst=oswiadczenie_data_tekst,
         zarzad_inny_platnik=zarzad_inny_platnik,
         wymiar_etatu_tekst=wymiar_etatu,
+        ppk_rezygnacja_tekst=ppk_rezygnacja_tekst,
     )
     osoba = kartoteka.znajdz_osobe(conn, pola.pesel)
     if osoba is not None:
@@ -622,6 +646,7 @@ def zapisz_umowe_placowa(
                 kup=kup,
                 pit2=pit2,
                 ppk=ppk,
+                ppk_rezygnacja=pola.ppk_rezygnacja,
                 oswiadczenie=pola.oswiadczenie,
                 oswiadczenie_data=pola.oswiadczenie_data,
                 zarzad_inny_platnik=pola.zarzad_inny_platnik,
@@ -645,6 +670,7 @@ def zapisz_umowe_placowa(
                 kup=kup,
                 pit2=pit2,
                 ppk=ppk,
+                ppk_rezygnacja=pola.ppk_rezygnacja,
                 oswiadczenie=pola.oswiadczenie,
                 oswiadczenie_data=pola.oswiadczenie_data,
                 zarzad_inny_platnik=pola.zarzad_inny_platnik,
@@ -674,6 +700,7 @@ def skoryguj_umowe_placowa(
     oswiadczenie_data_tekst: str | None = None,
     zarzad_inny_platnik: bool | None = None,
     wymiar_etatu: str | None = None,
+    ppk_rezygnacja_tekst: str | None = None,
 ) -> None:
     """Korekta umowy: wszystkie pola poza osobą, z tymi samymi odmowami co przy zapisie.
     Zmiana, która dotyka okresu rozliczonego w DRA, jest odmową z nazwanym okresem."""
@@ -696,6 +723,7 @@ def skoryguj_umowe_placowa(
         oswiadczenie_data_tekst=oswiadczenie_data_tekst,
         zarzad_inny_platnik=zarzad_inny_platnik,
         wymiar_etatu_tekst=wymiar_etatu,
+        ppk_rezygnacja_tekst=ppk_rezygnacja_tekst,
     )
     _sprawdz_nakladanie(conn, stara.ubezpieczony_id, rodzaj, pola.od, pola.do, pomin_id=umowa_id)
     if _uzupelnia_wymiar_1_1(stara, pola, rodzaj=rodzaj, wynagradzany=wynagradzany, kup=kup, pit2=pit2, ppk=ppk):
@@ -722,6 +750,7 @@ def skoryguj_umowe_placowa(
                 kup=kup,
                 pit2=pit2,
                 ppk=ppk,
+                ppk_rezygnacja=pola.ppk_rezygnacja,
                 oswiadczenie=pola.oswiadczenie,
                 oswiadczenie_data=pola.oswiadczenie_data,
                 zarzad_inny_platnik=pola.zarzad_inny_platnik,
@@ -745,6 +774,7 @@ def skoryguj_umowe_placowa(
                 kup=stara.kup,
                 pit2=stara.pit2,
                 ppk=stara.ppk,
+                ppk_rezygnacja=stara.ppk_rezygnacja,
                 oswiadczenie=stara.oswiadczenie,
                 oswiadczenie_data=stara.oswiadczenie_data,
                 zarzad_inny_platnik=stara.zarzad_inny_platnik,
@@ -761,6 +791,7 @@ def skoryguj_umowe_placowa(
                 kup=kup,
                 pit2=pit2,
                 ppk=ppk,
+                ppk_rezygnacja=pola.ppk_rezygnacja,
                 oswiadczenie=pola.oswiadczenie,
                 oswiadczenie_data=pola.oswiadczenie_data,
                 zarzad_inny_platnik=pola.zarzad_inny_platnik,
@@ -1204,6 +1235,7 @@ def _licz_pozycje(
         urodzenie=kartoteka.data_urodzenia_z_pesel(pesel),
         pierwszy_dzien=pierwszy,
         stawki=stawki,
+        ppk_uczestniczy=umowa.ppk == "uczestniczy",
     )
 
     # Progi narastająco: stan z zatwierdzonych list plus TA pozycja. Rok wypłaty
@@ -1212,7 +1244,7 @@ def _licz_pozycje(
         conn, umowa, rok_wyplaty=rok_wyplaty, rok_naleznosci=pierwszy.year
     )
     _sprawdz_progi(
-        przychod=przychod_zatw + brutto + zasilek_platnika,
+        przychod=przychod_zatw + brutto + zasilek_platnika + wynik.ppk_pracodawcy,
         podstawa_er=podstawa_zatw + wynik.podstawa_spoeczna,
         prog_skali=stawki.prog_skali,
         ograniczenie_roczne=stawki.ograniczenie_roczne,
@@ -2275,7 +2307,7 @@ def zatwierdz_liste_plac(
             umowa.ubezpieczony_id, (Decimal(0), Decimal(0))
         )
         po_osobie[umowa.ubezpieczony_id] = (
-            przychod + pozycja.brutto + pozycja.zasilek_platnika,
+            przychod + pozycja.brutto + pozycja.zasilek_platnika + pozycja.ppk_pracodawcy,
             podstawa + pozycja.podstawa_spoeczna,
         )
     for ubezpieczony_id, (przychod, podstawa) in po_osobie.items():
@@ -3498,7 +3530,7 @@ def _informacja(
     for p in pozycje:
         numer = podatki_pit11.WIERSZ_ZA_RODZAJEM[p.rodzaj]
         s = sumy.setdefault(numer, [Decimal(0), Decimal(0), Decimal(0)])
-        s[0] += p.brutto + p.zasilek_platnika
+        s[0] += p.brutto + p.zasilek_platnika + p.ppk_pracodawcy
         s[1] += p.kup
         s[2] += Decimal(p.zaliczka)
     wiersze = {

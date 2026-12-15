@@ -81,6 +81,8 @@ class Stawki:
     minimalne_wynagrodzenie: Decimal
     prog_skali: Decimal
     ograniczenie_roczne: Decimal
+    stawka_ppk_pracodawcy: Decimal
+    stawka_ppk_uczestnika: Decimal
 
     @classmethod
     def z_rejestru(cls, na_dzien: date) -> "Stawki":
@@ -118,6 +120,8 @@ class Stawki:
             minimalne_wynagrodzenie=r.wartosc(r.MINIMALNE_WYNAGRODZENIE, na_dzien),
             prog_skali=r.wartosc(r.PIT_SKALA_PROG, na_dzien),
             ograniczenie_roczne=r.wartosc(r.ZUS_KWOTA_OGRANICZENIA_ROCZNEJ, na_dzien),
+            stawka_ppk_pracodawcy=r.wartosc(r.PPK_WPLATA_PRACODAWCY_STAWKA, na_dzien),
+            stawka_ppk_uczestnika=r.wartosc(r.PPK_WPLATA_UCZESTNIKA_STAWKA, na_dzien),
         )
 
 
@@ -146,6 +150,13 @@ class WynikPozycji:
     #: Zasiłek wypłacony przez płatnika (art. 20 ust. 2 ustawy o PIT): przychód z innych źródeł,
     #: bez składek społecznych i zdrowotnej, bez KUP. Wchodzi do podstawy zaliczki i do netto.
     zasilek_platnika: Decimal
+    #: Wpłata podstawowa pracodawcy (1,5%, art. 26 ust. 1 ustawy o PPK). Przychód pracownika
+    #: (art. 12 ust. 1 ustawy o PIT), więc wchodzi do podstawy zaliczki; nie wchodzi do podstawy E/R
+    #: (art. 26 ust. 5), a przez to do zdrowotnej (art. 81 ust. 1 ustawy o świadczeniach).
+    ppk_pracodawcy: Decimal
+    #: Wpłata podstawowa uczestnika (2%, art. 27 ust. 1). Potrącana z wynagrodzenia po
+    #: opodatkowaniu (art. 27 ust. 9), więc nie zmienia podstawy zaliczki, tylko netto.
+    ppk_uczestnika: Decimal
 
 
 def wylicz(
@@ -161,6 +172,7 @@ def wylicz(
     urodzenie: date,
     pierwszy_dzien: date,
     stawki: Stawki,
+    ppk_uczestniczy: bool,
 ) -> WynikPozycji:
     """Kwoty jednej pozycji listy za PEŁNY miesiąc. Nieobecność wchodzi tylko przez
     `wynagrodzenie_chorobowe` (wynagrodzenie za czas choroby z listy), bez zmiany okresu.
@@ -209,6 +221,11 @@ def wylicz(
     podstawa_zdrowotnej = brutto - spoleczne_u
     zdrowotna = _grosz(podstawa_zdrowotnej * stawki.stawka_zdrowotnej)
 
+    # Wpłaty PPK liczy się od podstawy wymiaru E/R uczestnika (art. 2 pkt 40 ustawy o PPK), czyli bez
+    # wynagrodzenia za czas choroby; przy samym zdrowotnym podstawa wynosi zero i wpłat nie ma.
+    ppk_pracodawcy = _grosz(podstawa * stawki.stawka_ppk_pracodawcy) if ppk_uczestniczy else ZERO
+    ppk_uczestnika = _grosz(podstawa * stawki.stawka_ppk_uczestnika) if ppk_uczestniczy else ZERO
+
     if kup == "podstawowe":
         kwota_kup = stawki.kup_podstawowe
     elif kup == "podwyzszone":
@@ -226,10 +243,10 @@ def wylicz(
     # (art. 41 ust. 1 ustawy o PIT), zaokrąglona do pełnych złotych.
     # Zasiłek płatnika (art. 20 ust. 2 ustawy o PIT, przychód z innych źródeł) wchodzi do
     # przychodu bez składek społecznych (art. 18 ust. 2 u.s.u.s.) i bez KUP.
-    podstawa_pit = _zlote(brutto + zasilek_platnika - spoleczne_u - kwota_kup)
+    podstawa_pit = _zlote(brutto + zasilek_platnika + ppk_pracodawcy - spoleczne_u - kwota_kup)
     pomniejszenie = stawki.kwota_zmniejszajaca_miesieczna if pit2 else ZERO
     zaliczka = max(ZERO, _zlote(podstawa_pit * stawki.stawka_pit - pomniejszenie))
-    netto = brutto + zasilek_platnika - spoleczne_u - zdrowotna - zaliczka
+    netto = brutto + zasilek_platnika - spoleczne_u - zdrowotna - zaliczka - ppk_uczestnika
 
     e_p = _grosz(podstawa * stawki.udzial_emerytalny_platnika) \
         if "emerytalne" in zakres else ZERO
@@ -272,7 +289,7 @@ def wylicz(
     else:
         fgsp = ZERO
 
-    koszt_pracodawcy = brutto + e_p + r_p + w_p + fp_fs + fgsp
+    koszt_pracodawcy = brutto + e_p + r_p + w_p + fp_fs + fgsp + ppk_pracodawcy
     return WynikPozycji(
         brutto=brutto,
         podstawa_spoeczna=podstawa,
@@ -292,4 +309,6 @@ def wylicz(
         fgsp=fgsp,
         koszt_pracodawcy=koszt_pracodawcy,
         zasilek_platnika=zasilek_platnika,
+        ppk_pracodawcy=ppk_pracodawcy,
+        ppk_uczestnika=ppk_uczestnika,
     )

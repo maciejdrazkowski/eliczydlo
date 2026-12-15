@@ -54,6 +54,8 @@ KWOTY_POZYCJI: tuple[str, ...] = (
     "fgsp",
     "koszt_pracodawcy",
     "zasilek_platnika",
+    "ppk_pracodawcy",
+    "ppk_uczestnika",
 )
 
 _KOLUMNY_POZYCJI = (
@@ -110,6 +112,8 @@ class PozycjaListy:
     fgsp: Decimal
     koszt_pracodawcy: Decimal
     zasilek_platnika: Decimal
+    ppk_pracodawcy: Decimal
+    ppk_uczestnika: Decimal
 
     kod_tytulu: str | None
     #: Data rachunku zlecenia albo zarządu (dowód kosztu w KPiR); None, gdy nie wpisano.
@@ -259,9 +263,10 @@ def narastajaco_osoby(
     rok: int,
     wedlug: str,
 ) -> tuple[Decimal, Decimal]:
-    """(suma przychodu = brutto + zasiłek płatnika, suma podstawy społecznej) osoby z POZYCJI LIST
+    """(suma przychodu = brutto + zasiłek płatnika + wpłata PPK pracodawcy, suma podstawy społecznej) osoby z POZYCJI LIST
     ZATWIERDZONYCH, narastająco w roku kalendarzowym. Zasiłek płatnika to przychód z innych źródeł
-    (art. 20 ust. 2 ustawy o PIT), więc przychód narasta z nim razem; podstawy składek go nie ma.
+    (art. 20 ust. 2 ustawy o PIT), a wpłata PPK pracodawcy to świadczenie ponoszone za pracownika
+    (art. 12 ust. 1 ustawy o PIT); przychód narasta z nimi razem, podstawy składek ich nie ma.
 
     `wedlug` rozstrzyga, który rok liczy dana kwota: 'data_wyplaty' dla
     przychodów PIT (przychód powstaje w dniu wypłaty) albo
@@ -275,7 +280,7 @@ def narastajaco_osoby(
     # Suma kwot dziesiętnych idzie w Pythonie: SUM() w SQLite zamienia
     # teksty na liczby binarne i grosze mogłyby się rozjechać.
     wiersze = conn.execute(
-        "SELECT p.brutto, p.zasilek_platnika, p.podstawa_spoeczna "
+        "SELECT p.brutto, p.zasilek_platnika, p.ppk_pracodawcy, p.podstawa_spoeczna "
         "FROM pozycja_listy_plac AS p JOIN lista_plac AS l ON l.id = p.lista_plac_id "
         "WHERE l.status = 'zatwierdzona' "
         f"AND substr(l.{wedlug}, 1, 4) = ? "
@@ -284,8 +289,8 @@ def narastajaco_osoby(
         (str(rok), ubezpieczony_id),
     ).fetchall()
     return (
-        sum((Decimal(w[0]) + Decimal(w[1]) for w in wiersze), Decimal(0)),
-        sum((Decimal(w[2]) for w in wiersze), Decimal(0)),
+        sum((Decimal(w[0]) + Decimal(w[1]) + Decimal(w[2]) for w in wiersze), Decimal(0)),
+        sum((Decimal(w[3]) for w in wiersze), Decimal(0)),
     )
 
 
