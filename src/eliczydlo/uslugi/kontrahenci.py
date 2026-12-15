@@ -29,8 +29,11 @@ from eliczydlo.kontrahenci import cache as kontrahenci_cache
 from eliczydlo.kontrahenci.cache import KontrahentCache
 from eliczydlo.kontrahenci.bialalista import (
     PROG_WERYFIKACJI_RACHUNKU,
+    KomunikatKosztu,
+    Platnosc,
     WynikRachunku,
     WynikWeryfikacji,
+    komunikat_kosztu,
 )
 from eliczydlo.uslugi.wejscie import operacja
 
@@ -737,6 +740,181 @@ def ostrzezenia_przed_zaplata_zakupow(
                     )
                 )
     return tuple(ostrzezenia)
+
+def zapisz_zawiadomienie_zaw_nr(
+    conn: sqlite3.Connection,
+    *,
+    nip: str,
+    rachunek: str,
+    data_zlozenia: date,
+    kontekst: Kontekst,
+) -> None:
+    """Zapisuje fakt złożenia zawiadomienia ZAW-NR dla pary (NIP, rachunek).
+
+    Bez zapisu program nie wie o złożonym zawiadomieniu i wykluczałby koszt
+    z zapłat, które zostały przywrócone. Zawiadomienie wiąże się z zapłatą
+    przez datę zlecenia przelewu (`komunikat_kosztu_faktury`)."""
+    numer = _znormalizuj(rachunek)
+    if len(nip) != 10 or not nip.isdigit():
+        raise NieprawidloweDaneError(
+            f"NIP {nip!r} nie ma 10 cyfr.", kod="kontrahent.zle_dane"
+        )
+    if len(numer) != 26:
+        raise NieprawidloweDaneError(
+            f"Rachunek {rachunek!r} nie jest numerem NRB z 26 cyframi.",
+            kod="kontrahent.zle_dane",
+        )
+    with operacja(conn, kontekst):
+        with transakcja(conn):
+            conn.execute(
+                "INSERT INTO zawiadomienie_zaw_nr "
+                "(nip, rachunek_znormalizowany, data_zlozenia) VALUES (?, ?, ?)",
+                (nip, numer, data_zlozenia.isoformat()),
+            )
+            dziennik.zapisz(
+                conn,
+                operacja="zawiadomienie_zaw_nr",
+                encja="zawiadomienie_zaw_nr",
+                dane_po={
+                    "nip": nip,
+                    "rachunek": numer,
+                    "data_zlozenia": data_zlozenia.isoformat(),
+                },
+            )
+
+
+def zapisz_zaplate_bez_rachunku(
+    conn: sqlite3.Connection,
+    *,
+    faktura_zakupu_id: int,
+    data: date,
+    kwota: Decimal,
+    kontekst: Kontekst,
+) -> None:
+    """Zapisuje zapłatę faktury zakupu bez rachunku płatniczego (gotówka).
+
+    Taka zapłata nie przechodzi przez wyciąg, więc bez tego zapisu program
+    liczyłby fakturę jako nieopłaconą. Kwota dodatnia."""
+    if kwota <= 0:
+        raise NieprawidloweDaneError(
+            "Kwota zapłaty bez rachunku musi być dodatnia.",
+            kod="zaplata.zle_dane",
+        )
+    with operacja(conn, kontekst):
+        with transakcja(conn):
+            if (
+                conn.execute(
+                    "SELECT 1 FROM faktura_zakupu WHERE id = ?", (faktura_zakupu_id,)
+                ).fetchone()
+                is None
+            ):
+                raise NieprawidloweDaneError(
+                    f"Nie ma faktury zakupu o id={faktura_zakupu_id}.",
+                    kod="zaplata.brak_faktury",
+                )
+            cursor = conn.execute(
+                "INSERT INTO zaplata_bez_rachunku (faktura_zakupu_id, data, kwota) "
+                "VALUES (?, ?, ?)",
+                (faktura_zakupu_id, data.isoformat(), str(kwota)),
+            )
+            dziennik.zapisz(
+                conn,
+                operacja="zaplata_bez_rachunku",
+                encja="zaplata_bez_rachunku",
+                encja_id=cursor.lastrowid,
+                dane_po={
+                    "faktura_zakupu_id": faktura_zakupu_id,
+                    "data": data.isoformat(),
+                    "kwota": str(kwota),
+                },
+            )
+
+
+def komunikat_kosztu_faktury(
+    conn: sqlite3.Connection, faktura_zakupu_id: int
+) -> KomunikatKosztu:
+    """Komunikat kosztu dla jednej faktury zakupu.
+
+    Zapłaty to pozycje wyciągu przypięte przez dopasowanie
+    (`wyciag_pozycja.faktura_zakupu_id`, kwota ujemna) oraz zapisy
+    `zaplata_bez_rachunku`. Pozycja wyciągu liczy się jako zapłata na
+    rachunek z wykazu tylko wtedy, gdy wykaz potwierdził ten rachunek
+    tego samego dnia co data waluty (dowód z `weryfikacja_rachunku`).
+    Zawiadomienie ZAW-NR wiąże się z zapłatą przez najwcześniejszą datę
+    złożenia po dacie waluty; `komunikat_kosztu` sprawdza okno 7 dni."""
+    poprzednie = conn.row_factory
+    conn.row_factory = sqlite3.Row
+    try:
+        faktura = conn.execute(
+            "SELECT sprzedawca_nip, brutto, data_wystawienia "
+            "FROM faktura_zakupu WHERE id = ?",
+            (faktura_zakupu_id,),
+        ).fetchone()
+        if faktura is None:
+            raise NieprawidloweDaneError(
+                f"Nie ma faktury zakupu o id={faktura_zakupu_id}.",
+                kod="zaplata.brak_faktury",
+            )
+        nip = faktura["sprzedawca_nip"]
+        platnosci: list[Platnosc] = []
+        for w in conn.execute(
+            "SELECT data_waluty, kwota, kontrahent_rachunek FROM wyciag_pozycja "
+            "WHERE faktura_zakupu_id = ? ORDER BY data_waluty, id",
+            (faktura_zakupu_id,),
+        ).fetchall():
+            kwota = Decimal(w["kwota"])
+            if kwota >= 0:
+                continue
+            rachunek = _znormalizuj(w["kontrahent_rachunek"] or "")
+            w_wykazie = False
+            zaw_nr = None
+            if rachunek:
+                w_wykazie = (
+                    conn.execute(
+                        "SELECT 1 FROM weryfikacja_rachunku "
+                        "WHERE nip = ? AND rachunek_znormalizowany = ? "
+                        "AND przypisany = 1 AND data_sprawdzenia = ? LIMIT 1",
+                        (nip, rachunek, w["data_waluty"]),
+                    ).fetchone()
+                    is not None
+                )
+                najwczesniejsze = conn.execute(
+                    "SELECT MIN(data_zlozenia) AS d FROM zawiadomienie_zaw_nr "
+                    "WHERE nip = ? AND rachunek_znormalizowany = ? "
+                    "AND data_zlozenia >= ?",
+                    (nip, rachunek, w["data_waluty"]),
+                ).fetchone()["d"]
+                if najwczesniejsze is not None:
+                    zaw_nr = date.fromisoformat(najwczesniejsze)
+            platnosci.append(
+                Platnosc(
+                    data=date.fromisoformat(w["data_waluty"]),
+                    kwota=-kwota,
+                    w_wykazie=w_wykazie,
+                    zaw_nr=zaw_nr,
+                )
+            )
+        for g in conn.execute(
+            "SELECT data, kwota FROM zaplata_bez_rachunku "
+            "WHERE faktura_zakupu_id = ? ORDER BY data, id",
+            (faktura_zakupu_id,),
+        ).fetchall():
+            platnosci.append(
+                Platnosc(
+                    data=date.fromisoformat(g["data"]),
+                    kwota=Decimal(g["kwota"]),
+                    bez_rachunku=True,
+                )
+            )
+    finally:
+        conn.row_factory = poprzednie
+
+    return komunikat_kosztu(
+        brutto=Decimal(faktura["brutto"]),
+        data_wystawienia=date.fromisoformat(faktura["data_wystawienia"]),
+        platnosci=platnosci,
+    )
+
 
 def zapisz_kontrahenta(
     conn: sqlite3.Connection,

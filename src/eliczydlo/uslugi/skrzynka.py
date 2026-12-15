@@ -91,6 +91,7 @@ from typing import Literal
 from eliczydlo.bledy import PodatkiError
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core.kwoty import formatuj_kwote
+from eliczydlo.kontrahenci.bialalista import ZDANIE_SKUTKU_SPOZA_WYKAZU
 from eliczydlo.ksiegi import model as ksiegi_model
 from eliczydlo.kpir.stan import stan_ksiegi
 from eliczydlo.ksef.dosylka import (
@@ -2208,13 +2209,12 @@ def _pozycje_bialej_listy(conn: sqlite3.Connection) -> tuple[PozycjaSkrzynki, ..
                     f"Faktura zakupu {f.numer_faktury} ({f.sprzedawca_nazwa}, "
                     f"NIP {f.sprzedawca_nip}, {f.brutto} zł brutto, z "
                     f"{f.data_wystawienia}) nie ma potwierdzenia rachunku w "
-                    "wykazie MF. Zapłata powyżej 15 000 zł na rachunek "
-                    "spoza wykazu oznacza brak kosztu (art. 22p ust. 1 "
-                    "ustawy o PIT, art. 15d ustawy o CIT), a ZAW-NR składa "
-                    "się w 7 dni od dnia zlecenia przelewu, przy pierwszej "
-                    "zapłacie na ten rachunek (art. 117ba § 3 pkt 2 "
-                    "Ordynacji podatkowej, na którą odsyła art. 22p ust. 4 "
-                    "pkt 1 ustawy o PIT)."
+                    "wykazie MF. "
+                    f"{ZDANIE_SKUTKU_SPOZA_WYKAZU} "
+                    "Zawiadomienie ZAW-NR składa się w 7 dni od dnia zlecenia "
+                    "przelewu, przy pierwszej zapłacie na ten rachunek "
+                    "(art. 117ba § 3 pkt 2 Ordynacji podatkowej, na którą "
+                    "odsyła art. 22p ust. 4 pkt 1 ustawy o PIT)."
                 ),
                 termin=None,
                 termin_tekst="",
@@ -2262,10 +2262,12 @@ def _pozycje_zaplat_zakupow(
                     zdanie=(
                         f"{wspolne} NIE jest w wykazie podatników VAT — "
                         "najświeższe sprawdzenie na białej liście dało wynik "
-                        "odmowny. Zapłata na rachunek spoza wykazu oznacza "
-                        "brak kosztu (art. 22p ust. 1 ustawy o PIT, art. 15d "
-                        "ustawy o CIT) przy transakcji powyżej 15 000 zł, a "
-                        "przede wszystkim może być przelewem na fałszywy "
+                        "odmowny. Zapłata na rachunek spoza wykazu grozi "
+                        "odpowiedzialnością solidarną (art. 117ba § 1 Ordynacji "
+                        "podatkowej), a dla faktury sprzed 1.01.2027 także "
+                        "brakiem kosztu (art. 22p ust. 1 ustawy o PIT) przy "
+                        "transakcji powyżej 15 000 zł. Zapłata może być też "
+                        "przelewem na fałszywy "
                         "rachunek. Zapłać dopiero po wyjaśnieniu rachunku z "
                         "dostawcą."
                     ),

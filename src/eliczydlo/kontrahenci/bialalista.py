@@ -19,11 +19,14 @@ weryfikacji kontrahenta, nie o module `faktury` jako całości.
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal
 
 import httpx
+
+from eliczydlo.core.kwoty import formatuj_kwote
 
 _BASE_URL = "https://wl-api.mf.gov.pl/api/search/nip"
 _BASE_URL_RACHUNEK = "https://wl-api.mf.gov.pl/api/check/nip"
@@ -136,6 +139,28 @@ def sprawdz(
 #: pełnej kwoty faktury.
 PROG_WERYFIKACJI_RACHUNKU = Decimal("15000")
 
+#: Pierwszy dzień nowego brzmienia art. 22p ustawy o PIT i art. 15d ustawy
+#: o CIT. Stała, a nie wpis rejestru reguł: DU/2026/1371 art. 3 ust. 2 wskazuje
+#: jednorazową granicę dla faktur, a nie kwotę ani stawkę wracającą co rok.
+#: Do płatności z faktury wystawionej przed tą datą stosuje się brzmienie
+#: dotychczasowe. Nowe brzmienie art. 22p i art. 15d obowiązuje od 1.01.2027
+#: (art. 6 ustawy zmieniającej).
+DZIEN_NOWEGO_BRZMIENIA_22P = date(2027, 1, 1)
+
+#: Termin na zawiadomienie ZAW-NR liczony od dnia zlecenia przelewu
+#: (art. 22p ust. 4 pkt 1 ustawy o PIT, art. 117ba § 3 pkt 2 Ordynacji).
+DNI_NA_ZAW_NR = 7
+
+#: Skutek zapłaty na rachunek spoza wykazu. Jeden tekst dla kontroli przed
+#: przelewem i dla komunikatu o rachunku, żeby oba mówiły to samo.
+ZDANIE_SKUTKU_SPOZA_WYKAZU = (
+    "SKUTEK zapłaty powyżej 15 000 zł na ten rachunek: odpowiedzialność "
+    "solidarna za podatek dostawcy (art. 117ba § 1 Ordynacji podatkowej). "
+    "Dla faktury wystawionej przed 1.01.2027 zapłata wyklucza też koszt "
+    "(art. 22p ust. 1 ustawy o PIT, art. 15d ust. 1 ustawy o CIT); kwotę "
+    "kosztu podaje komunikat kosztu dla faktury."
+)
+
 
 @dataclass(frozen=True)
 class WynikRachunku:
@@ -166,9 +191,10 @@ class WynikRachunku:
             return (
                 f"NIE UDAŁO SIĘ sprawdzić rachunku {self.rachunek} dla NIP "
                 f"{self.nip} w wykazie MF: {self.blad}\n"
-                "Zapłata powyżej 15 000 zł BEZ sprawdzenia wyklucza koszt z KPiR "
-                "(art. 22p ust. 1 ustawy o PIT). Ponów sprawdzenie przed "
-                "zleceniem przelewu."
+                "Zapłata powyżej 15 000 zł BEZ sprawdzenia grozi odpowiedzialnością "
+                "solidarną (art. 117ba § 1 Ordynacji podatkowej), a dla faktury "
+                "sprzed 1.01.2027 także brakiem kosztu (art. 22p ust. 1 ustawy o PIT). "
+                "Ponów sprawdzenie przed zleceniem przelewu."
             )
         if self.przypisany:
             return (
@@ -179,10 +205,7 @@ class WynikRachunku:
         return (
             f"Rachunek {self.rachunek} NIE figuruje w wykazie MF dla NIP "
             f"{self.nip} na dzień {self.data_sprawdzenia.isoformat()}.\n"
-            "SKUTEK zapłaty powyżej 15 000 zł na ten rachunek: koszt wypada z KPiR "
-            "(art. 22p ust. 1 ustawy o PIT), a przy transakcji z VAT dochodzi "
-            "odpowiedzialność solidarna za podatek dostawcy (art. 117ba § 1 "
-            "Ordynacji podatkowej).\n"
+            f"{ZDANIE_SKUTKU_SPOZA_WYKAZU}\n"
             "CO ZROBIĆ — jedno z dwóch:\n"
             "  1. Zapłacić na rachunek, który JEST w wykazie (poproś "
             "kontrahenta o właściwy numer), albo\n"
@@ -192,8 +215,8 @@ class WynikRachunku:
             "zapłacie na ten rachunek — do naczelnika urzędu "
             "skarbowego właściwego dla podatnika, który dokonał "
             "zapłaty należności (nabywcy, nie wystawcy faktury). "
-            "Zawiadomienie przywraca koszt i zdejmuje odpowiedzialność "
-            "solidarną.\n"
+            "Zawiadomienie przywraca koszt (faktura sprzed 1.01.2027) i zdejmuje "
+            "odpowiedzialność solidarną.\n"
             f"Identyfikator zapytania (dowód sprawdzenia): {self.request_id}"
         )
 
@@ -251,4 +274,125 @@ def sprawdz_rachunek(
         przypisany=przypisany_tekst == "TAK",
         request_id=wynik_api.get("requestId"),
         request_datetime=wynik_api.get("requestDateTime"),
+    )
+
+
+@dataclass(frozen=True)
+class Platnosc:
+    """Jedna zapłata części faktury zakupu i to, co o niej wiadomo."""
+
+    data: date
+    #: Dodatnia.
+    kwota: Decimal
+    #: `True`: zapłata bez pośrednictwa rachunku płatniczego (gotówka).
+    bez_rachunku: bool = False
+    #: `True`: rachunek odbiorcy był w wykazie MF na dzień zlecenia
+    #: przelewu (pozytywne sprawdzenie tego dnia). Bez takiego sprawdzenia
+    #: rachunek traktujemy jak spoza wykazu: brak wiedzy nie jest zgodą.
+    w_wykazie: bool = False
+    #: Najwcześniejsza data ZAW-NR złożona dla tego rachunku po zapłacie,
+    #: `None` gdy nie ma zawiadomienia.
+    zaw_nr: date | None = None
+
+
+@dataclass(frozen=True)
+class KomunikatKosztu:
+    #: Wyłączenia z kosztów (albo zwiększenia przychodów) po miesiącu
+    #: płatności: (rok, miesiąc, kwota).
+    wylaczenia: tuple[tuple[int, int, Decimal], ...]
+    #: Zapłaty na rachunek spoza wykazu bez ZAW-NR; odpowiedzialność solidarna.
+    ostrzezenia: tuple[str, ...]
+    tekst: str
+
+
+def komunikat_kosztu(
+    *,
+    brutto: Decimal,
+    data_wystawienia: date,
+    platnosci: Sequence[Platnosc],
+) -> KomunikatKosztu:
+    """Ocena kosztu zapłat jednej faktury zakupu według przepisu, który
+    obowiązuje dla daty wystawienia (art. 3 ust. 2 DU/2026/1371).
+
+    Transakcja nie przekraczająca 15 000 zł nie podlega art. 22p ani
+    art. 117ba, więc nie ma w niej wyłączeń ani ostrzeżeń.
+
+    Zapłata bez rachunku płatniczego wyłącza koszt w tej części zawsze
+    (art. 22p ust. 1 pkt 1 PIT w brzmieniu do 31.12.2026 i ust. 1 od
+    1.01.2027). Zapłata na rachunek spoza wykazu wyłącza koszt tylko dla
+    faktury sprzed 1.01.2027, i tylko bez ZAW-NR złożonego w ciągu 7 dni
+    od zlecenia przelewu. Od 1.01.2027 taka zapłata jedynie rodzi
+    odpowiedzialność solidarną (art. 117ba OP), więc dostaje ostrzeżenie.
+
+    Wyłączenie liczy się w miesiącu płatności. Komunikat nie ocenia
+    płatności MPP (art. 22p ust. 1 pkt 3 w brzmieniu do 31.12.2026); to
+    osobna kontrola przelewu."""
+    if brutto <= PROG_WERYFIKACJI_RACHUNKU:
+        return KomunikatKosztu(
+            wylaczenia=(),
+            ostrzezenia=(),
+            tekst=(
+                "Transakcja nie przekracza 15 000 zł: art. 22p ust. 1 ustawy o PIT "
+                "i art. 15d ust. 1 ustawy o CIT nie mają zastosowania."
+            ),
+        )
+
+    przed_zmiana = data_wystawienia < DZIEN_NOWEGO_BRZMIENIA_22P
+    wylaczone: dict[tuple[int, int], Decimal] = {}
+    ostrzezenia: list[str] = []
+    for p in platnosci:
+        if p.bez_rachunku:
+            wylaczone[(p.data.year, p.data.month)] = (
+                wylaczone.get((p.data.year, p.data.month), Decimal(0)) + p.kwota
+            )
+            continue
+        zaw_nr_w_terminie = (
+            p.zaw_nr is not None and 0 <= (p.zaw_nr - p.data).days <= DNI_NA_ZAW_NR
+        )
+        if p.w_wykazie:
+            continue
+        if not zaw_nr_w_terminie:
+            ostrzezenia.append(
+                f"Zapłata {formatuj_kwote(p.kwota)} zł z {p.data.isoformat()} na "
+                "rachunek spoza wykazu MF bez ZAW-NR w ciągu 7 dni od zlecenia "
+                "przelewu: odpowiedzialność solidarna za podatek dostawcy "
+                "(art. 117ba § 1 Ordynacji podatkowej)."
+            )
+        if przed_zmiana and not zaw_nr_w_terminie:
+            wylaczone[(p.data.year, p.data.month)] = (
+                wylaczone.get((p.data.year, p.data.month), Decimal(0)) + p.kwota
+            )
+
+    wylaczenia = tuple(
+        (rok, miesiac, kwota) for (rok, miesiac), kwota in sorted(wylaczone.items())
+    )
+
+    if przed_zmiana:
+        zasada = (
+            "Faktura wystawiona przed 1.01.2027: stosuje się art. 22p ust. 1 "
+            "pkt 1 i 2 ustawy o PIT w brzmieniu do 31.12.2026 (art. 3 ust. 2 "
+            "DU/2026/1371)."
+        )
+    else:
+        zasada = (
+            "Faktura wystawiona od 1.01.2027: koszt wyłącza się tylko przy "
+            "zapłacie bez rachunku płatniczego (art. 22p ust. 1 ustawy o PIT, "
+            "art. 15d ust. 1 ustawy o CIT)."
+        )
+    linie = [zasada]
+    if wylaczenia:
+        for rok, miesiac, kwota in wylaczenia:
+            linie.append(
+                f"Zmniejsz koszty w miesiącu {miesiac:02d}.{rok} o "
+                f"{formatuj_kwote(kwota)} zł, a gdy nie ma czego zmniejszyć, "
+                "zwiększ przychody (art. 22p ust. 2 ustawy o PIT, art. 15d ust. 2 "
+                "ustawy o CIT)."
+            )
+    else:
+        linie.append("Koszt nie wymaga korekty z tych zapłat.")
+    linie.extend(ostrzezenia)
+    return KomunikatKosztu(
+        wylaczenia=wylaczenia,
+        ostrzezenia=tuple(ostrzezenia),
+        tekst="\n".join(linie),
     )

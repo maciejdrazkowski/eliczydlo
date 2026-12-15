@@ -3676,10 +3676,17 @@ def _polecenie_kontrahenci_sprawdz_rachunek(args: argparse.Namespace) -> int:
             faktura_zakupu_id=args.faktura,
             kwota=kwota,
         )
+        koszt = (
+            uslugi_kontrahenci.komunikat_kosztu_faktury(conn, args.faktura)
+            if args.faktura is not None
+            else None
+        )
     finally:
         conn.close()
 
     print(wynik.komunikat)
+    if koszt is not None:
+        print(koszt.tekst)
     return 0 if wynik.wolno_placic else 1
 
 
@@ -3743,6 +3750,71 @@ def _polecenie_kontrahenci_do_zaplaty(args: argparse.Namespace) -> int:
                 "    numer KSeF: brak — faktura spoza KSeF, tytuł przelewu "
                 "bez numeru KSeF"
             )
+    return 0
+
+
+def _polecenie_kontrahenci_zaw_nr(args: argparse.Namespace) -> int:
+    """`kontrahenci zaw-nr --nip --rachunek [--data]`: zapisuje, że złożono
+    zawiadomienie ZAW-NR dla rachunku. Bez tego zapisu program wykluczałby
+    koszt z zapłaty, którą zawiadomienie przywraca (faktura sprzed 1.01.2027)."""
+    from eliczydlo.uslugi import kontrahenci as uslugi_kontrahenci
+
+    cfg, conn = _otworz_baze(args)
+    try:
+        dzien = date.fromisoformat(args.data) if args.data else date.today()
+        uslugi_kontrahenci.zapisz_zawiadomienie_zaw_nr(
+            conn,
+            nip=args.nip,
+            rachunek=args.rachunek,
+            data_zlozenia=dzien,
+            kontekst=_kontekst(cfg, "kontrahenci zaw-nr"),
+        )
+    except ValueError as e:
+        print(f"BŁĄD: {e}")
+        return 1
+    finally:
+        conn.close()
+    print(f"Zapisano ZAW-NR dla NIP {args.nip}, rachunek {args.rachunek}, z dnia {dzien.isoformat()}.")
+    return 0
+
+
+def _polecenie_kontrahenci_zaplata_bez_rachunku(args: argparse.Namespace) -> int:
+    """`kontrahenci zaplata-bez-rachunku --faktura --kwota [--data]`: zapisuje
+    zapłatę bez rachunku płatniczego i od razu pokazuje komunikat kosztu
+    dla faktury. Taka zapłata nie przechodzi przez wyciąg, więc bez zapisu
+    nie istnieje dla programu."""
+    from decimal import Decimal, InvalidOperation
+
+    from eliczydlo.core.kwoty import formatuj_kwote
+    from eliczydlo.uslugi import kontrahenci as uslugi_kontrahenci
+
+    try:
+        kwota = Decimal(args.kwota)
+    except InvalidOperation:
+        print(f"Niepoprawna kwota: {args.kwota!r}", file=sys.stderr)
+        return 1
+
+    cfg, conn = _otworz_baze(args)
+    try:
+        dzien = date.fromisoformat(args.data) if args.data else date.today()
+        uslugi_kontrahenci.zapisz_zaplate_bez_rachunku(
+            conn,
+            faktura_zakupu_id=args.faktura,
+            data=dzien,
+            kwota=kwota,
+            kontekst=_kontekst(cfg, "kontrahenci zaplata bez rachunku"),
+        )
+        koszt = uslugi_kontrahenci.komunikat_kosztu_faktury(conn, args.faktura)
+    except ValueError as e:
+        print(f"BŁĄD: {e}")
+        return 1
+    finally:
+        conn.close()
+    print(
+        f"Zapisano zapłatę bez rachunku {formatuj_kwote(kwota)} zł z dnia "
+        f"{dzien.isoformat()} za fakturę id={args.faktura}."
+    )
+    print(koszt.tekst)
     return 0
 
 
@@ -13338,6 +13410,32 @@ def _uruchom(argv: list[str] | None = None) -> int:
         help="faktury zakupu powyżej 15 000 zł bez potwierdzonego rachunku w wykazie MF",
     )
 
+    zaw_nr_parser = kontrahenci_sub.add_parser(
+        "zaw-nr",
+        help="zapisz złożenie zawiadomienia ZAW-NR (art. 117ba § 3 pkt 2 Ordynacji) dla rachunku",
+    )
+    zaw_nr_parser.add_argument("--nip", required=True, help="NIP dostawcy, do którego zapłacono")
+    zaw_nr_parser.add_argument("--rachunek", required=True, metavar="NRB", help="rachunek, na który zapłacono")
+    zaw_nr_parser.add_argument(
+        "--data",
+        default=None,
+        metavar="YYYY-MM-DD",
+        help="dzień złożenia zawiadomienia (domyślnie dziś)",
+    )
+
+    zaplata_parser = kontrahenci_sub.add_parser(
+        "zaplata-bez-rachunku",
+        help="zapisz zapłatę faktury zakupu bez rachunku płatniczego (gotówką), wyklucza koszt",
+    )
+    zaplata_parser.add_argument("--faktura", type=int, required=True, metavar="ID", help="id faktury zakupu")
+    zaplata_parser.add_argument("--kwota", required=True, help="kwota zapłaty, dodatnia")
+    zaplata_parser.add_argument(
+        "--data",
+        default=None,
+        metavar="YYYY-MM-DD",
+        help="dzień zapłaty (domyślnie dziś)",
+    )
+
     # --- kursy NBP (api.nbp.pl, wyłącznie na polecenie) ---
     kurs_parser = subparsers.add_parser(
         "kurs", help="kursy średnie NBP do przepisania do faktur walutowych"
@@ -14953,6 +15051,16 @@ def _uruchom(argv: list[str] | None = None) -> int:
         getattr(args, "kontrahenci_polecenie", None) == "do-zaplaty"
     ):
         return _polecenie_kontrahenci_do_zaplaty(args)
+
+    if args.polecenie == "kontrahenci" and (
+        getattr(args, "kontrahenci_polecenie", None) == "zaw-nr"
+    ):
+        return _polecenie_kontrahenci_zaw_nr(args)
+
+    if args.polecenie == "kontrahenci" and (
+        getattr(args, "kontrahenci_polecenie", None) == "zaplata-bez-rachunku"
+    ):
+        return _polecenie_kontrahenci_zaplata_bez_rachunku(args)
 
     if args.polecenie == "kurs" and getattr(args, "kurs_polecenie", None) == "nbp":
         return _polecenie_kurs_nbp(args)
