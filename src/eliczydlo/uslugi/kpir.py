@@ -13,6 +13,7 @@ przyszłe GUI) łapie je i decyduje, jak pokazać."""
 from __future__ import annotations
 
 import json
+from collections.abc import Callable
 import sqlite3
 from dataclasses import dataclass
 from datetime import date
@@ -25,6 +26,7 @@ from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core.kontekst import Kontekst
 from eliczydlo.core.kwoty import parsuj_kwote
 from eliczydlo.core.transakcja import transakcja
+from eliczydlo.kursy import nbp as kursy_nbp
 from eliczydlo.kpir import eksport as kpir_eksport
 from eliczydlo.kpir import model as kpir_model
 from eliczydlo.kpir import reguly as kpir_reguly
@@ -34,6 +36,8 @@ from eliczydlo.kpir import stan as kpir_stan
 from eliczydlo.kpir import wydruk as kpir_wydruk
 from eliczydlo.kpir import zamkniecie as kpir_zamkniecie
 from eliczydlo.kpir import zamkniecie_roku as kpir_zamkniecie_roku
+from eliczydlo.kursy import nbp as kursy_nbp
+from eliczydlo.podatki import cit as podatki_cit
 from eliczydlo.podatki.momenty import dzien_w_polsce, okres_miesieczny
 from eliczydlo.rejestr_vat import model as rv_model
 from eliczydlo.rejestr_vat.model import PrawoDoOdliczenia
@@ -368,6 +372,40 @@ def _vat_nieodliczony_z_faktury(
     return nieodliczony
 
 
+def leasing_samochodu_z_pol(
+    wartosc_samochodu: Decimal | None,
+    kategoria: str | None,
+    czesc_objeta_limitem: Decimal | None,
+) -> kpir_srodki_trwale.LeasingSamochodu | None:
+    """Dane leasingu samochodu z formularzy (CLI, okno, strona). Program nie zgaduje wartości
+    samochodu ani części opłaty objętej limitem, więc podaje się wszystkie trzy albo żadnej."""
+    kategoria_tekst = (kategoria or "").strip()
+    if wartosc_samochodu is None and not kategoria_tekst and czesc_objeta_limitem is None:
+        return None
+    if wartosc_samochodu is None or not kategoria_tekst or czesc_objeta_limitem is None:
+        raise NieprawidloweDaneError(
+            "Limit kosztu leasingu samochodu (art. 23 ust. 1 pkt 47a) wymaga trzech danych: "
+            "wartości samochodu, kategorii a, b albo c i części opłaty objętej limitem.",
+            kod="kpir.leasing_dane_niepelne",
+        )
+    return kpir_srodki_trwale.LeasingSamochodu(
+        wartosc_samochodu=wartosc_samochodu,
+        kategoria=kategoria_tekst,
+        czesc_objeta_limitem=czesc_objeta_limitem,
+    )
+
+
+def _ograniczenie_leasingu(
+    leasing: kpir_srodki_trwale.LeasingSamochodu | None, miesiac: str
+) -> Callable[[Decimal], Decimal] | None:
+    """Ograniczenie kosztu dla `kpir.model`: liczy limit z art. 23 ust. 1 pkt 47a na dzień
+    księgowania (pierwszy dzień miesiąca), bo od niego zależą wartości limitów w rejestrze."""
+    if leasing is None:
+        return None
+    na_dzien = date.fromisoformat(f"{miesiac}-01")
+    return lambda kwota: kpir_srodki_trwale.koszt_leasingu_samochodu(kwota, leasing, na_dzien)
+
+
 def zaksieguj_zakup_i_eksportuj(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,
@@ -382,6 +420,7 @@ def zaksieguj_zakup_i_eksportuj(
     odliczenie: PrawoDoOdliczenia = "pelne",
     proporcja: Decimal | None = None,
     srodek_trwaly: bool = False,
+    leasing_samochodu: kpir_srodki_trwale.LeasingSamochodu | None = None,
 ) -> WynikZaksiegowaniaZakupu:
     # Koszt w księdze i podatek naliczony w rejestrze VAT muszą powstać
     # razem albo wcale. Osobno: koszt w KPIR bez wpisu w rejestrze daje
@@ -405,6 +444,7 @@ def zaksieguj_zakup_i_eksportuj(
                 kolumna_kosztu=kolumna_kosztu,
                 srodek_trwaly=srodek_trwaly,
                 vat_nieodliczony=vat_nieodliczony,
+                ograniczenie_kosztu=_ograniczenie_leasingu(leasing_samochodu, miesiac),
             )
             if ksiegowanie is None:
                 return WynikZaksiegowaniaZakupu(
@@ -985,6 +1025,20 @@ def wartosc_zakupu_jako_srodka(conn: sqlite3.Connection, faktura_zakupu_id: int)
     )
 
 
+def _kurs_euro_jednorazowego(rok: int) -> Decimal:
+    """Kurs euro z art. 22k ust. 12: średni kurs NBP z pierwszego dnia roboczego października roku
+    poprzedzającego rok przyjęcia. Brak kursu (sieć, dzień jeszcze nieogłoszony) odmawia."""
+    dzien = podatki_cit.pierwszy_dzien_roboczy(date(rok - 1, 10, 1))
+    wynik = kursy_nbp.kurs_dnia("EUR", dzien)
+    if wynik.blad is not None or wynik.kurs is None:
+        raise KpirError(
+            f"Nie można pobrać kursu euro z NBP potrzebnego do limitu jednorazowego odpisu: "
+            f"{wynik.blad or 'NBP nie podał kursu'}. Odpis odmawiany, ponowienie po odzyskaniu kursu.",
+            kod="kpir.limit_euro_brak_kursu",
+        )
+    return wynik.kurs
+
+
 def przyjmij_srodek_trwaly_i_eksportuj(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,
@@ -1004,6 +1058,7 @@ def przyjmij_srodek_trwaly_i_eksportuj(
     kategoria_samochodu: str | None = None,
     uzywany: bool = False,
     uprawnienie_jednorazowe: bool = False,
+    rodzaj_wnip: str | None = None,
 ) -> WynikPrzyjeciaSrodkaTrwalego:
     """Przyjęcie środka trwałego do ewidencji + eksport audytowy.
 
@@ -1041,6 +1096,8 @@ def przyjmij_srodek_trwaly_i_eksportuj(
                 "dodatkowe (art. 22g ust. 1 ustawy o PIT).",
                 kod="kpir.wartosc_srodka_za_niska",
             )
+    # Kurs z sieci przed transakcją: nie trzymamy blokady bazy na czas odpowiedzi NBP.
+    kurs_euro = _kurs_euro_jednorazowego(data_przyjecia.year) if metoda == "jednorazowa" else None
     with operacja(conn, kontekst):
         srodek_id = kpir_srodki_trwale.przyjmij_srodek_trwaly(
             conn,
@@ -1058,6 +1115,8 @@ def przyjmij_srodek_trwaly_i_eksportuj(
             kategoria_samochodu=kategoria_samochodu,
             uzywany=uzywany,
             uprawnienie_jednorazowe=uprawnienie_jednorazowe,
+            rodzaj_wnip=rodzaj_wnip,
+            kurs_euro=kurs_euro,
         )
         eksport = eksportuj_po_zmianie(cfg, conn, data_przyjecia.year)
         return WynikPrzyjeciaSrodkaTrwalego(srodek_trwaly_id=srodek_id, eksport=eksport)

@@ -21,6 +21,7 @@ from eliczydlo.dokumenty import model as dokumenty_model
 from eliczydlo.dokumenty.model import Dokument
 from eliczydlo.kpir import kst as kst_slownik
 from eliczydlo.kpir import model as kpir_model
+from eliczydlo.kursy import nbp as kursy_nbp
 from eliczydlo.podatki import rejestr_regul
 
 _GROSZ = Decimal("0.01")
@@ -28,6 +29,15 @@ _GROSZ = Decimal("0.01")
 #: Metody amortyzacji z art. 22i (liniowa), art. 22k ust. 1 (degresywna) i art. 22k ust. 7
 #: (jednorazowa). Wartości zgodne z CHECK-iem migracji 0124.
 METODY_AMORTYZACJI = ("liniowa", "degresywna", "jednorazowa")
+
+#: Rodzaje WNiP według okresów z art. 22m ust. 1 ustawy o PIT; wartość to klucz okresu w rejestrze.
+#: Te same napisy są w kolumnie `rodzaj_wnip` (migracja 0125).
+RODZAJE_WNIP = {
+    "licencja_program": rejestr_regul.WNIP_OKRES_LICENCJA_PROGRAM,
+    "licencja_film_emisja": rejestr_regul.WNIP_OKRES_LICENCJA_FILM_EMISJA,
+    "prace_rozwojowe": rejestr_regul.WNIP_OKRES_PRACE_ROZWOJOWE,
+    "pozostale": rejestr_regul.WNIP_OKRES_POZOSTALE,
+}
 
 #: Kategorie samochodu osobowego z art. 23 ust. 1 pkt 4 lit. a–c, z kluczem limitu w rejestrze.
 KATEGORIE_SAMOCHODU = {
@@ -104,8 +114,18 @@ def przyjmij_srodek_trwaly(
     kategoria_samochodu: str | None = None,
     uzywany: bool = False,
     uprawnienie_jednorazowe: bool = False,
+    rodzaj_wnip: str | None = None,
+    kurs_euro: Decimal | None = None,
 ) -> int:
     """Przyjmuje środek trwały albo WNiP do ewidencji.
+
+    `kurs_euro`: średni kurs euro z art. 22k ust. 12 (dzień roboczy października roku
+    poprzedzającego przyjęcie). Wymagany przy metodzie jednorazowej, bo od niego zależy
+    limit 50 000 euro w złotych. Kurs pobiera warstwa usług.
+
+    `rodzaj_wnip`: rodzaj WNiP z `RODZAJE_WNIP`. Wymagany przy WNiP, bo okres z art. 22m
+    zależy od rodzaju. Zakres okresów z ust. 2 (krótszy okres z umowy dla licencji na film)
+    nie jest obsługiwany: program odmawia każdego okresu krótszego niż minimum.
 
     `faktura_zakupu_id`: faktura zakupu, której ten środek jest kosztem
     (migracja 0068). Zamyka pozycję skrzynki tej faktury. Sprawdzenie, czy
@@ -128,14 +148,19 @@ def przyjmij_srodek_trwaly(
         raise ValueError(
             f"Nieznana metoda amortyzacji {metoda!r}. Dozwolone: {', '.join(METODY_AMORTYZACJI)}."
         )
-    if metoda == "jednorazowa":
-        # Limit z art. 22k ust. 7 liczy się w euro i wymaga przeliczenia kursem NBP z art. 22k
-        # ust. 12; bez tego przeliczenia program nie może sprawdzić limitu, więc odmawia.
-        raise KpirError(
-            "Jednorazowy odpis (art. 22k ust. 7) wymaga limitu 50 000 euro przeliczonego kursem "
-            "NBP z art. 22k ust. 12, a to przeliczenie nie jest jeszcze w programie. Odpis odmawiany.",
-            kod="kpir.limit_euro_brak_przeliczenia",
-        )
+    if rodzaj_skladnika == "wnip":
+        if rodzaj_wnip is None:
+            raise KpirError(
+                "Okres amortyzacji WNiP zależy od rodzaju składnika (art. 22m ust. 1 ustawy o PIT). "
+                f"Podaj rodzaj: {', '.join(RODZAJE_WNIP)}.",
+                kod="kpir.rodzaj_wnip_wymagany",
+            )
+        if rodzaj_wnip not in RODZAJE_WNIP:
+            raise ValueError(
+                f"Nieznany rodzaj WNiP {rodzaj_wnip!r}. Dozwolone: {', '.join(RODZAJE_WNIP)}."
+            )
+    elif rodzaj_wnip is not None:
+        raise ValueError("Rodzaj WNiP dotyczy wyłącznie wartości niematerialnej i prawnej.")
     if kategoria_samochodu is not None and kategoria_samochodu not in KATEGORIE_SAMOCHODU:
         raise ValueError(
             f"Nieznana kategoria samochodu {kategoria_samochodu!r}. Dozwolone: "
@@ -164,9 +189,23 @@ def przyjmij_srodek_trwaly(
         stawka = stawka_amortyzacji_roczna
     if not (Decimal("0") < stawka <= Decimal("1")):
         raise ValueError("Stawka amortyzacji roczna musi być w przedziale (0, 1].")
+    if metoda == "jednorazowa" and rodzaj_skladnika == "wnip":
+        # Art. 22k ust. 7 dotyczy wyłącznie środków trwałych. Odpis jednorazowy WNiP do 10 000 zł
+        # wynika z art. 22f ust. 3, poza tą ewidencją, więc program go nie księguje.
+        raise KpirError(
+            "Jednorazowy odpis dotyczy środków trwałych (art. 22k ust. 7 ustawy o PIT), nie WNiP. "
+            "Dla WNiP wybierz metodę liniową.",
+            kod="kpir.metoda_niedozwolona",
+        )
     _sprawdz_metode(metoda, kst, samochod, uprawnienie_jednorazowe)
-    if uzywany:
-        _sprawdz_okres_uzywanego(kst, wartosc_poczatkowa, rodzaj_skladnika, stawka)
+    if metoda == "jednorazowa":
+        _sprawdz_limit_jednorazowy(conn, data_przyjecia.year, wartosc_poczatkowa, kurs_euro)
+    # Okres z art. 22m dotyczy każdej WNiP, także używanej, więc WNiP idzie tą drogą zamiast
+    # art. 22j, który dotyczy wyłącznie środków trwałych.
+    if rodzaj_skladnika == "wnip":
+        _sprawdz_okres_wnip(rodzaj_wnip, stawka, data_przyjecia)
+    elif uzywany:
+        _sprawdz_okres_uzywanego(kst, wartosc_poczatkowa, stawka)
 
     with transakcja(conn):
         cur = conn.execute(
@@ -174,8 +213,8 @@ def przyjmij_srodek_trwaly(
             INSERT INTO srodek_trwaly (
                 nazwa, kst, data_przyjecia, wartosc_poczatkowa, stawka_amortyzacji_roczna,
                 rodzaj_skladnika, data_nabycia, sposob_nabycia, dokument_przyjecia,
-                faktura_zakupu_id, metoda_amortyzacji, kategoria_samochodu, uzywany
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                faktura_zakupu_id, metoda_amortyzacji, kategoria_samochodu, uzywany, rodzaj_wnip
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             (
                 nazwa,
@@ -191,6 +230,7 @@ def przyjmij_srodek_trwaly(
                 metoda,
                 kategoria_samochodu,
                 int(uzywany),
+                rodzaj_wnip,
             ),
         )
         srodek_id = db.wymagany_lastrowid(cur)
@@ -207,6 +247,8 @@ def przyjmij_srodek_trwaly(
                 "metoda_amortyzacji": metoda,
                 "kategoria_samochodu": kategoria_samochodu,
                 "uzywany": uzywany,
+                "rodzaj_wnip": rodzaj_wnip,
+                "kurs_euro_nbp": str(kurs_euro) if kurs_euro is not None else None,
                 "rodzaj_skladnika": rodzaj_skladnika,
                 "data_nabycia": data_nabycia.isoformat() if data_nabycia is not None else None,
                 "sposob_nabycia": sposob_nabycia,
@@ -249,18 +291,34 @@ def _sprawdz_metode(metoda: str, kst: str, samochod: bool, uprawnienie_jednorazo
         )
 
 
-def najkrotszy_okres_uzywanego_miesiecy(
-    kst: str, wartosc_poczatkowa: Decimal, rodzaj_skladnika: str | None
-) -> int:
-    """Najkrótszy dopuszczalny okres amortyzacji używanego lub ulepszonego środka (art. 22j
-    ust. 1), w miesiącach. Budynki i budowle oraz WNiP program odrzuca: ich okresy zależą od
-    rodzaju, a program go nie zna, więc nie wybiera."""
-    if rodzaj_skladnika == "wnip":
+def najkrotszy_okres_wnip_miesiecy(rodzaj_wnip: str, na_dzien: date) -> int:
+    """Najkrótszy okres odpisów od WNiP w miesiącach (art. 22m ust. 1 ustawy o PIT) dla
+    rodzaju składnika. Wartości bierze rejestr reguł, z podstawą przy każdej."""
+    if rodzaj_wnip not in RODZAJE_WNIP:
+        raise ValueError(f"Nieznany rodzaj WNiP {rodzaj_wnip!r}.")
+    return int(rejestr_regul.wartosc(RODZAJE_WNIP[rodzaj_wnip], na_dzien))
+
+
+def _sprawdz_okres_wnip(rodzaj_wnip: str | None, stawka: Decimal, data_przyjecia: date) -> None:
+    """Stawka WNiP nie może dać okresu krótszego niż minimum z art. 22m: stawka razy minimum
+    w miesiącach nie przekracza 12 (1/okres lat). Przy WNiP rodzaj jest wymagany, więc `None`
+    tu nie występuje."""
+    if rodzaj_wnip is None:
+        raise ValueError("Brak rodzaju WNiP do sprawdzenia okresu.")
+    minimum = najkrotszy_okres_wnip_miesiecy(rodzaj_wnip, data_przyjecia)
+    if stawka * minimum > Decimal("12"):
         raise KpirError(
-            "Używana wartość niematerialna i prawna: okres z art. 22m zależy od rodzaju WNiP, "
-            "a program go nie zna. Okres trzeba ustalić poza programem.",
-            kod="kpir.uzywany_nieobslugiwany",
+            f"Stawka {stawka * 100:f} % daje okres amortyzacji krótszy niż {minimum} miesięcy, "
+            "a tyle wynosi minimum dla tego rodzaju WNiP (art. 22m ust. 1 ustawy o PIT). "
+            "Podaj niższą stawkę.",
+            kod="kpir.okres_amortyzacji_za_krotki",
         )
+
+
+def najkrotszy_okres_uzywanego_miesiecy(kst: str, wartosc_poczatkowa: Decimal) -> int:
+    """Najkrótszy dopuszczalny okres amortyzacji używanego lub ulepszonego środka trwałego
+    (art. 22j ust. 1), w miesiącach. Budynki i budowle program odrzuca: ich okresy zależą od
+    rodzaju, a program go nie zna, więc nie wybiera."""
     grupa = _grupa(kst)
     if grupa == "7":
         return 30
@@ -277,12 +335,10 @@ def najkrotszy_okres_uzywanego_miesiecy(
     )
 
 
-def _sprawdz_okres_uzywanego(
-    kst: str, wartosc_poczatkowa: Decimal, rodzaj_skladnika: str | None, stawka: Decimal
-) -> None:
-    """Stawka nie może dawać okresu krótszego niż minimum z art. 22j: stawka razy minimum
+def _sprawdz_okres_uzywanego(kst: str, wartosc_poczatkowa: Decimal, stawka: Decimal) -> None:
+    """Stawka nie może dać okresu krótszego niż minimum z art. 22j: stawka razy minimum
     w miesiącach nie przekracza 12 (1/okres lat)."""
-    minimum = najkrotszy_okres_uzywanego_miesiecy(kst, wartosc_poczatkowa, rodzaj_skladnika)
+    minimum = najkrotszy_okres_uzywanego_miesiecy(kst, wartosc_poczatkowa)
     if stawka * minimum > Decimal("12"):
         raise KpirError(
             f"Stawka {stawka * 100:f} % daje okres amortyzacji krótszy niż {minimum} miesięcy, "
@@ -328,6 +384,82 @@ def koszt_samochodu_poza_majatkiem(kwota: Decimal, na_dzien: date) -> Decimal:
     używania i składki w 20 %."""
     udzial = rejestr_regul.wartosc(rejestr_regul.SAMOCHOD_UDZIAL_POZA_MAJATKIEM, na_dzien)
     return (kwota * udzial).quantize(_GROSZ, rounding=ROUND_HALF_UP)
+
+
+@dataclass(frozen=True)
+class LeasingSamochodu:
+    """Opłata leasingu, najmu albo dzierżawy samochodu osobowego (art. 23 ust. 1 pkt 47a).
+
+    `czesc_objeta_limitem`: ta część opłaty, do której odnosi się ograniczenie. Przy leasingu
+    to spłata wartości samochodu z harmonogramu (ust. 5c), a program jej nie zna, więc podaje
+    ją człowiek. Przy najmie i dzierżawie to cała opłata bez składek na ubezpieczenie.
+    `wartosc_samochodu`: przy najmie krótszym niż 6 miesięcy to wartość przyjęta dla celów
+    ubezpieczenia (ust. 5d), co też podaje człowiek.
+    `kategoria`: a, b albo c, jak w pkt 4 (a: 225 000 zł także dla pojazdu elektrycznego, ust. 5e)."""
+
+    wartosc_samochodu: Decimal
+    kategoria: str
+    czesc_objeta_limitem: Decimal
+
+
+def koszt_leasingu_samochodu(kwota: Decimal, leasing: LeasingSamochodu, na_dzien: date) -> Decimal:
+    """Koszt opłaty po ograniczeniu z art. 23 ust. 1 pkt 47a: część objęta limitem razy
+    (1 − udział limitu) nie wchodzi do kosztu. Udział liczy `udzial_limitu_samochodu`, tak jak
+    odpis z pkt 4, więc limit to 225 000, 150 000 albo 100 000 zł zależnie od kategorii."""
+    if leasing.kategoria not in KATEGORIE_SAMOCHODU:
+        raise ValueError(
+            f"Nieznana kategoria samochodu {leasing.kategoria!r}. Dozwolone: "
+            f"{', '.join(KATEGORIE_SAMOCHODU)}."
+        )
+    if not (Decimal("0") <= leasing.czesc_objeta_limitem <= kwota):
+        raise ValueError(
+            f"Część objęta limitem ({leasing.czesc_objeta_limitem} zł) musi mieścić się w koszcie "
+            f"opłaty ({kwota} zł) i nie może być ujemna."
+        )
+    udzial = udzial_limitu_samochodu(
+        leasing.wartosc_samochodu, KATEGORIE_SAMOCHODU[leasing.kategoria], na_dzien
+    )
+    poza_kosztem = (leasing.czesc_objeta_limitem * (Decimal("1") - udzial)).quantize(
+        _GROSZ, rounding=ROUND_HALF_UP
+    )
+    return kwota - poza_kosztem
+
+
+def _sprawdz_limit_jednorazowy(
+    conn: sqlite3.Connection,
+    rok: int,
+    wartosc: Decimal,
+    kurs_euro: Decimal | None,
+) -> None:
+    """Limit jednorazowych odpisów z art. 22k ust. 7: w roku przyjęcia suma wartości początkowych
+    środków z odpisem jednorazowym nie przekracza 50 000 euro przeliczonych na złote kursem z
+    art. 22k ust. 12 (`przelicz_euro`, zaokrąglenie do 1000 zł). Wartości do progu z ust. 9 (10 000 zł)
+    do limitu nie wchodzą."""
+    if kurs_euro is None:
+        raise KpirError(
+            "Jednorazowy odpis (art. 22k ust. 7) wymaga kursu euro z art. 22k ust. 12, a go nie podano.",
+            kod="kpir.limit_euro_brak_kursu",
+        )
+    na_rok = date(rok, 1, 1)
+    limit_euro = rejestr_regul.wartosc(rejestr_regul.AMORT_JEDNORAZOWY_LIMIT_EURO, na_rok)
+    limit_zl = kursy_nbp.przelicz_euro(limit_euro, kurs_euro)
+    prog = rejestr_regul.wartosc(rejestr_regul.AMORT_JEDNORAZOWY_PROG_ZL, na_rok)
+    wartosci = [wartosc]
+    wartosci.extend(
+        Decimal(wiersz[0])
+        for wiersz in conn.execute(
+            "SELECT wartosc_poczatkowa FROM srodek_trwaly "
+            "WHERE metoda_amortyzacji = 'jednorazowa' AND substr(data_przyjecia, 1, 4) = ?",
+            (str(rok),),
+        )
+    )
+    suma = sum((w for w in wartosci if w > prog), Decimal("0"))
+    if suma > limit_zl:
+        raise KpirError(
+            f"Jednorazowe odpisy w roku {rok} wyniosłyby {suma} zł, a limit to {limit_zl} zł "
+            f"({limit_euro} euro przy kursie {kurs_euro}, art. 22k ust. 7 i 12 ustawy o PIT).",
+            kod="kpir.limit_jednorazowy_przekroczony",
+        )
 
 
 def _koszt_odpisu(srodek: sqlite3.Row, kwota: Decimal, miesiac: str) -> Decimal:

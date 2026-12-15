@@ -508,6 +508,11 @@ WYKAZ_STAWEK_AMORTYZACYJNYCH: tuple[WierszWykazu, ...] = (
 AMORT_DEGRESYWNA_WSPOLCZYNNIK = "amort_degresywna_wspolczynnik"
 AMORT_JEDNORAZOWY_LIMIT_EURO = "amort_jednorazowy_limit_euro"
 AMORT_JEDNORAZOWY_PROG_ZL = "amort_jednorazowy_prog_zl"
+#: Najkrótsze okresy amortyzacji wartości niematerialnych i prawnych (art. 22m ust. 1), w miesiącach.
+WNIP_OKRES_LICENCJA_PROGRAM = "wnip_okres_licencja_program"
+WNIP_OKRES_LICENCJA_FILM_EMISJA = "wnip_okres_licencja_film_emisja"
+WNIP_OKRES_PRACE_ROZWOJOWE = "wnip_okres_prace_rozwojowe"
+WNIP_OKRES_POZOSTALE = "wnip_okres_pozostale"
 SAMOCHOD_LIMIT_KAT_A = "samochod_limit_kat_a"
 SAMOCHOD_LIMIT_KAT_B = "samochod_limit_kat_b"
 SAMOCHOD_LIMIT_KAT_C = "samochod_limit_kat_c"
@@ -2144,6 +2149,58 @@ REGULY: tuple[Regula, ...] = (
         zakres=ZAKRES_INFORMACYJNY,
         podstawy=(Podstawa("DU/1997/926", "art. 81 § 2b"),),
     ),
+    # Okresy z art. 22m ust. 1 dotyczą każdej WNiP, także używanej. Program ich nie
+    # wylicza, tylko sprawdza stawkę podaną przy przyjęciu, więc zakres INFORMACYJNY:
+    # kwota odpisu nie zależy od tych reguł i stempel miesiąca się nie zmienia.
+    Regula(
+        klucz=WNIP_OKRES_LICENCJA_PROGRAM,
+        wartosc=Decimal("24"),
+        obowiazuje_od=date(2026, 1, 1),
+        obowiazuje_do=None,
+        zrodlo=(
+            "art. 22m ust. 1 pkt 1 ustawy o PIT (t.j. Dz.U. 2026 poz. 592): okres odpisów od licencji "
+            "(sublicencji) na programy komputerowe oraz od praw autorskich nie krótszy niż 24 miesiące."
+        ),
+        zakres=ZAKRES_INFORMACYJNY,
+        podstawy=(Podstawa("DU/1991/350", "art. 22m ust. 1 pkt 1"),),
+    ),
+    Regula(
+        klucz=WNIP_OKRES_LICENCJA_FILM_EMISJA,
+        wartosc=Decimal("24"),
+        obowiazuje_od=date(2026, 1, 1),
+        obowiazuje_do=None,
+        zrodlo=(
+            "art. 22m ust. 1 pkt 2 ustawy o PIT (t.j. Dz.U. 2026 poz. 592): okres odpisów od licencji "
+            "na wyświetlanie filmów oraz na emisję programów radiowych i telewizyjnych nie krótszy niż "
+            "24 miesiące (ust. 2: krótszy okres z umowy)."
+        ),
+        zakres=ZAKRES_INFORMACYJNY,
+        podstawy=(Podstawa("DU/1991/350", "art. 22m ust. 1 pkt 2"),),
+    ),
+    Regula(
+        klucz=WNIP_OKRES_PRACE_ROZWOJOWE,
+        wartosc=Decimal("12"),
+        obowiazuje_od=date(2026, 1, 1),
+        obowiazuje_do=None,
+        zrodlo=(
+            "art. 22m ust. 1 pkt 3 ustawy o PIT (t.j. Dz.U. 2026 poz. 592): okres odpisów od poniesionych "
+            "kosztów zakończonych prac rozwojowych nie krótszy niż 12 miesięcy."
+        ),
+        zakres=ZAKRES_INFORMACYJNY,
+        podstawy=(Podstawa("DU/1991/350", "art. 22m ust. 1 pkt 3"),),
+    ),
+    Regula(
+        klucz=WNIP_OKRES_POZOSTALE,
+        wartosc=Decimal("60"),
+        obowiazuje_od=date(2026, 1, 1),
+        obowiazuje_do=None,
+        zrodlo=(
+            "art. 22m ust. 1 pkt 4 ustawy o PIT (t.j. Dz.U. 2026 poz. 592): okres odpisów od pozostałych "
+            "wartości niematerialnych i prawnych nie krótszy niż 60 miesięcy."
+        ),
+        zakres=ZAKRES_INFORMACYJNY,
+        podstawy=(Podstawa("DU/1991/350", "art. 22m ust. 1 pkt 4"),),
+    ),
 )
 
 #: Gdzie wziąć wartość klucza, gdy na pytany dzień jej brakuje. Jedno
@@ -2346,6 +2403,10 @@ GDZIE_SZUKAC: dict[str, str] = {
     AMORT_JEDNORAZOWY_PROG_ZL: (
         "art. 22k ust. 9 ustawy o PIT (próg wyłączenia z limitu jednorazowych odpisów)"
     ),
+    WNIP_OKRES_LICENCJA_PROGRAM: "art. 22m ust. 1 pkt 1 ustawy o PIT (licencja na programy komputerowe, prawa autorskie)",
+    WNIP_OKRES_LICENCJA_FILM_EMISJA: "art. 22m ust. 1 pkt 2 ustawy o PIT (licencja na wyświetlanie filmów, emisję programów)",
+    WNIP_OKRES_PRACE_ROZWOJOWE: "art. 22m ust. 1 pkt 3 ustawy o PIT (zakończone prace rozwojowe)",
+    WNIP_OKRES_POZOSTALE: "art. 22m ust. 1 pkt 4 ustawy o PIT (pozostałe wartości niematerialne i prawne)",
     SAMOCHOD_LIMIT_KAT_A: "art. 23 ust. 1 pkt 4 lit. a ustawy o PIT (samochód elektryczny lub wodorowy)",
     SAMOCHOD_LIMIT_KAT_B: "art. 23 ust. 1 pkt 4 lit. b ustawy o PIT (samochód o emisji CO2 poniżej 50 g/km)",
     SAMOCHOD_LIMIT_KAT_C: "art. 23 ust. 1 pkt 4 lit. c ustawy o PIT (samochód o emisji CO2 od 50 g/km)",

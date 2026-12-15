@@ -1787,6 +1787,10 @@ def zaksieguj_fakture_zakupu(
     # w adnotacji — patrz blok `TYPE_CHECKING` na górze modułu.
     proporcja: Decimal | None = None,
     srodek_trwaly: bool = False,
+    # Limit z art. 23 ust. 1 pkt 47a: wszystkie trzy pola albo żadne (`uslugi.kpir.leasing_samochodu_z_pol`).
+    leasing_wartosc_samochodu: Decimal | None = None,
+    leasing_kategoria: str | None = None,
+    leasing_czesc_objeta_limitem: Decimal | None = None,
 ) -> WynikZaksiegowaniaZakupu:
     return uslugi_kpir.zaksieguj_zakup_i_eksportuj(
         cfg,
@@ -1798,6 +1802,9 @@ def zaksieguj_fakture_zakupu(
         odliczenie=odliczenie,
         proporcja=proporcja,
         srodek_trwaly=srodek_trwaly,
+        leasing_samochodu=uslugi_kpir.leasing_samochodu_z_pol(
+            leasing_wartosc_samochodu, leasing_kategoria, leasing_czesc_objeta_limitem
+        ),
     )
 
 

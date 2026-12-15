@@ -64,7 +64,7 @@ from PySide6.QtWidgets import (
 
 from eliczydlo.bledy import NieprawidloweDaneError
 from eliczydlo.core.config import Konfiguracja
-from eliczydlo.core.kwoty import formatuj_kwote, formatuj_procent, parsuj_procent
+from eliczydlo.core.kwoty import formatuj_kwote, formatuj_procent, parsuj_kwote, parsuj_procent
 from eliczydlo.gui.dialogi import OknoPotwierdzenia, PowlokaEkranu
 from eliczydlo.gui.pole_daty import PoleDatyBezWartosciPoczatkowej
 from eliczydlo.gui.watek_bazy import WatekBazy
@@ -89,6 +89,13 @@ _KOLUMNY_KOSZTU: tuple[tuple[str, str], ...] = (
 
 #: (kod, etykieta) — trzy wartości `PrawoDoOdliczenia` z
 #: `rejestr_vat.model.zasilanie_zakup`.
+#: Kategorie samochodu z art. 23 ust. 1 pkt 4, których limit stosuje też pkt 47a (ust. 5e dla a).
+_KATEGORIE_LEASINGU: tuple[tuple[str, str], ...] = (
+    ("a", "a — 225 000 zł (także pojazd elektryczny i wodorowy)"),
+    ("b", "b — 150 000 zł (emisja CO2 poniżej 50 g/km)"),
+    ("c", "c — 100 000 zł (emisja CO2 od 50 g/km)"),
+)
+
 _ODLICZENIA: tuple[tuple[str, str], ...] = (
     ("pelne", "pełne"),
     ("czesciowe", "częściowe (proporcja)"),
@@ -221,6 +228,21 @@ class ZaksiegujZakupDialog(QDialog):
 
         self._checkbox_srodek_trwaly = QCheckBox("Faktura dotyczy środka trwałego")
 
+        # Opłata za samochód osobowy: leasing, najem lub dzierżawa (art. 23 ust. 1 pkt 47a).
+        self._checkbox_leasing = QCheckBox("Opłata za samochód osobowy: leasing, najem lub dzierżawa (pkt 47a)")
+        self._pole_leasing_wartosc = QLineEdit()
+        self._pole_leasing_wartosc.setPlaceholderText("wartość samochodu w zł, np. 200000")
+        self._combo_leasing_kategoria = QComboBox()
+        self._combo_leasing_kategoria.addItem("— wybierz —", None)
+        for kod, etykieta in _KATEGORIE_LEASINGU:
+            self._combo_leasing_kategoria.addItem(etykieta, kod)
+        self._pole_leasing_czesc = QLineEdit()
+        self._pole_leasing_czesc.setPlaceholderText(
+            "zł z tej faktury: spłata wartości samochodu (leasing) albo cała opłata (najem)"
+        )
+        self._checkbox_leasing.toggled.connect(self._leasing_zmienione)
+        self._leasing_zmienione(False)
+
         # Podpowiedź reguły księgowania (migracja 0061): reguła WSTAWIA
         # swoje wartości do pól zamiast domyślników, ale decyzja zostaje
         # przy użytkowniku — każde pole da się zmienić przed księgowaniem,
@@ -242,6 +264,10 @@ class ZaksiegujZakupDialog(QDialog):
         formularz.addRow("Prawo do odliczenia VAT:", self._combo_odliczenie)
         formularz.addRow("Proporcja odliczenia:", self._pole_proporcja)
         formularz.addRow("", self._checkbox_srodek_trwaly)
+        formularz.addRow("", self._checkbox_leasing)
+        formularz.addRow("Wartość samochodu:", self._pole_leasing_wartosc)
+        formularz.addRow("Kategoria samochodu:", self._combo_leasing_kategoria)
+        formularz.addRow("Część opłaty objęta limitem:", self._pole_leasing_czesc)
 
         przyciski = QDialogButtonBox(
             QDialogButtonBox.StandardButton.Cancel | QDialogButtonBox.StandardButton.Ok
@@ -266,6 +292,10 @@ class ZaksiegujZakupDialog(QDialog):
     def _odliczenie_zmienione(self, indeks: int) -> None:
         self._pole_proporcja.setEnabled(self._combo_odliczenie.currentData() == "czesciowe")
 
+    def _leasing_zmienione(self, zaznaczone: bool) -> None:
+        for pole in (self._pole_leasing_wartosc, self._combo_leasing_kategoria, self._pole_leasing_czesc):
+            pole.setEnabled(zaznaczone)
+
     def miesiac(self) -> str:
         return self._pole_miesiac.text().strip()
 
@@ -288,6 +318,18 @@ class ZaksiegujZakupDialog(QDialog):
 
     def srodek_trwaly(self) -> bool:
         return self._checkbox_srodek_trwaly.isChecked()
+
+    def leasing_samochodu(self):
+        """Wartość samochodu, kategoria i część objęta limitem z art. 23 ust. 1 pkt 47a, gdy
+        zaznaczono opłatę za samochód; w przeciwnym razie trzy `None`. Kwoty parsuje
+        `core.kwoty.parsuj_kwote` (`Decimal`), a na błędny tekst rzuca `NieprawidloweDaneError`."""
+        if not self._checkbox_leasing.isChecked():
+            return None, None, None
+        return (
+            parsuj_kwote(self._pole_leasing_wartosc.text()),
+            self._combo_leasing_kategoria.currentData(),
+            parsuj_kwote(self._pole_leasing_czesc.text()),
+        )
 
 
 class RegulaZakupuDialog(QDialog):

@@ -234,23 +234,57 @@ def test_degresywna_nie_dla_grupy_1(conn: sqlite3.Connection):
     assert blad.value.kod == "kpir.metoda_niedozwolona"
 
 
-# --- metoda jednorazowa (K2.23): do czasu przeliczenia euro odmowa, bez względu na uprawnienie ---
+# --- metoda jednorazowa (art. 22k ust. 7 i 12): limit 50 000 euro w złotych po kursie NBP ---
+
+# 50 000 euro × 4,3770 = 218 850 zł, zaokrąglone do 1000 zł: 219 000 zł (art. 22k ust. 12).
+KURS_2026 = Decimal("4.3770")
 
 
-def test_jednorazowa_odmowa_bez_przeliczenia_euro(conn: sqlite3.Connection):
-    # Limit 50 000 euro wymaga kursu NBP (art. 22k ust. 12); bez przeliczenia program nie
-    # sprawdzi limitu, więc odpisu nie księguje nawet przy potwierdzonym uprawnieniu.
+def _jednorazowy(conn: sqlite3.Connection, wartosc: str, *, kurs: Decimal | None = KURS_2026) -> int:
+    return srodki_trwale.przyjmij_srodek_trwaly(
+        conn,
+        "Maszyna",
+        "491",
+        date(2026, 7, 15),
+        Decimal(wartosc),
+        metoda="jednorazowa",
+        uprawnienie_jednorazowe=True,
+        kurs_euro=kurs,
+    )
+
+
+def test_jednorazowy_w_limicie_przyjety(conn: sqlite3.Connection):
+    assert _jednorazowy(conn, "100000") > 0
+
+
+def test_jednorazowy_suma_rowna_limitowi_przyjeta(conn: sqlite3.Connection):
+    # 100 000 + 119 000 = 219 000 zł: równo limitu nie przekracza go.
+    _jednorazowy(conn, "100000")
+    assert _jednorazowy(conn, "119000") > 0
+
+
+def test_jednorazowy_ponad_limit_odmowa(conn: sqlite3.Connection):
+    # 100 000 + 120 000 = 220 000 zł > 219 000 zł.
+    _jednorazowy(conn, "100000")
     with pytest.raises(KpirError) as blad:
-        srodki_trwale.przyjmij_srodek_trwaly(
-            conn,
-            "Maszyna",
-            "491",
-            date(2026, 7, 15),
-            Decimal("9000"),
-            metoda="jednorazowa",
-            uprawnienie_jednorazowe=True,
-        )
-    assert blad.value.kod == "kpir.limit_euro_brak_przeliczenia"
+        _jednorazowy(conn, "120000")
+    assert blad.value.kod == "kpir.limit_jednorazowy_przekroczony"
+
+
+def test_jednorazowy_wartosci_do_10000_nie_wchodza_do_limitu(conn: sqlite3.Connection):
+    # Ust. 9: odpisy od wartości do 10 000 zł nie wchodzą do limitu. Po 219 000 zł mieści się jeszcze
+    # 10 000 zł, ale 10 001 zł już nie: wtedy cała wartość powyżej progu wchodzi do limitu.
+    _jednorazowy(conn, "219000")
+    assert _jednorazowy(conn, "10000") > 0
+    with pytest.raises(KpirError) as blad:
+        _jednorazowy(conn, "10001")
+    assert blad.value.kod == "kpir.limit_jednorazowy_przekroczony"
+
+
+def test_jednorazowy_bez_kursu_odmowa(conn: sqlite3.Connection):
+    with pytest.raises(KpirError) as blad:
+        _jednorazowy(conn, "9000", kurs=None)
+    assert blad.value.kod == "kpir.limit_euro_brak_kursu"
 
 
 # --- przy zakupie spoza wykazu i używanym: art. 22j ---
@@ -300,9 +334,135 @@ def test_metoda_nieznana_jest_bledem_wartosci(conn: sqlite3.Connection):
 
 
 def test_wnip_bez_stawki_jest_odmowa_a_nie_stawka_z_wykazu(conn: sqlite3.Connection):
-    # WNiP nie bierze stawki z Wykazu po KŚT: okresy są w art. 22m, których program nie zna.
+    # WNiP nie bierze stawki z Wykazu po KŚT: okresy są w art. 22m, z rodzajem składnika.
     with pytest.raises(KpirError) as blad:
         srodki_trwale.przyjmij_srodek_trwaly(
-            conn, "Licencja", "491", date(2026, 7, 15), Decimal("9000"), rodzaj_skladnika="wnip"
+            conn,
+            "Licencja",
+            "491",
+            date(2026, 7, 15),
+            Decimal("9000"),
+            rodzaj_skladnika="wnip",
+            rodzaj_wnip="pozostale",
         )
     assert blad.value.kod == "kpir.stawka_wnip_wymagana"
+
+
+# --- WNiP: okresy minimalne z art. 22m ust. 1 (rejestr reguł, z podstawą przy każdej) ---
+
+
+def _wnip(conn: sqlite3.Connection, stawka: str, rodzaj: str | None, *, uzywany: bool = False) -> int:
+    return srodki_trwale.przyjmij_srodek_trwaly(
+        conn,
+        "Wartość niematerialna",
+        "491",
+        date(2026, 7, 15),
+        Decimal("9000"),
+        Decimal(stawka),
+        rodzaj_skladnika="wnip",
+        rodzaj_wnip=rodzaj,
+        uzywany=uzywany,
+    )
+
+
+def test_wnip_pozostale_60_miesiecy_przyjete_przy_stawce_20_procent(conn: sqlite3.Connection):
+    # Ręcznie: 20 % × 60 miesięcy = 12, czyli okres 5 lat, dokładnie minimum z art. 22m ust. 1 pkt 4.
+    assert _wnip(conn, "0.20", "pozostale") > 0
+
+
+def test_wnip_pozostale_krotszy_okres_odmowa(conn: sqlite3.Connection):
+    # Ręcznie: 25 % × 60 = 15 > 12, czyli okres 48 miesięcy, za krotki o 12 miesięcy.
+    with pytest.raises(KpirError) as blad:
+        _wnip(conn, "0.25", "pozostale")
+    assert blad.value.kod == "kpir.okres_amortyzacji_za_krotki"
+
+
+def test_uzywana_licencja_na_programy_przyjeta_zamiast_odmowy(conn: sqlite3.Connection):
+    # Dawniej używana WNiP była odmawiana. Ustawa daje okres 24 miesiące dla licencji na programy
+    # (art. 22m ust. 1 pkt 1), a art. 22j dotyczy tylko środków trwałych: 50 % × 24 = 12, dopuszczalne.
+    assert _wnip(conn, "0.50", "licencja_program", uzywany=True) > 0
+
+
+def test_uzywana_licencja_krotszy_okres_odmowa(conn: sqlite3.Connection):
+    # Ręcznie: 60 % × 24 = 14,4 > 12, czyli okres poniżej 24 miesięcy.
+    with pytest.raises(KpirError) as blad:
+        _wnip(conn, "0.60", "licencja_program", uzywany=True)
+    assert blad.value.kod == "kpir.okres_amortyzacji_za_krotki"
+
+
+def test_wnip_bez_rodzaju_odmowa(conn: sqlite3.Connection):
+    # Okres z art. 22m zależy od rodzaju, więc bez rodzaju program nie wie, co sprawdzić.
+    with pytest.raises(KpirError) as blad:
+        _wnip(conn, "0.20", None)
+    assert blad.value.kod == "kpir.rodzaj_wnip_wymagany"
+
+
+def test_jednorazowy_wnip_odmowa_bo_22k_dotyczy_srodkow_trwalych(conn: sqlite3.Connection):
+    with pytest.raises(KpirError) as blad:
+        srodki_trwale.przyjmij_srodek_trwaly(
+            conn,
+            "Licencja",
+            "491",
+            date(2026, 7, 15),
+            Decimal("9000"),
+            metoda="jednorazowa",
+            uprawnienie_jednorazowe=True,
+            rodzaj_skladnika="wnip",
+            rodzaj_wnip="pozostale",
+            kurs_euro=KURS_2026,
+        )
+    assert blad.value.kod == "kpir.metoda_niedozwolona"
+
+
+def test_rodzaj_wnip_tylko_dla_wnip(conn: sqlite3.Connection):
+    with pytest.raises(ValueError):
+        srodki_trwale.przyjmij_srodek_trwaly(
+            conn, "Maszyna", "491", date(2026, 7, 15), Decimal("9000"), Decimal("0.2"), rodzaj_wnip="pozostale"
+        )
+
+
+# --- samochód: opłata leasingu, najmu i dzierżawy (art. 23 ust. 1 pkt 47a, ust. 5c i 5e) ---
+
+
+def test_leasing_kategoria_b_limit_150_000():
+    # Ręcznie: samochód 200 000 zł, limit lit. b 150 000 zł, udział 150 000 / 200 000 = 0,75.
+    # Spłata wartości 3 000 zł: poza kosztem 3 000 × 0,25 = 750 zł; koszt 4 000 − 750 = 3 250 zł.
+    leasing = srodki_trwale.LeasingSamochodu(Decimal("200000"), "b", Decimal("3000"))
+    assert srodki_trwale.koszt_leasingu_samochodu(Decimal("4000"), leasing, DZIEN) == Decimal("3250.00")
+
+
+def test_leasing_kategoria_c_limit_100_000():
+    # Ręcznie: udział 100 000 / 200 000 = 0,5; poza kosztem 3 000 × 0,5 = 1 500 zł; koszt 2 500 zł.
+    leasing = srodki_trwale.LeasingSamochodu(Decimal("200000"), "c", Decimal("3000"))
+    assert srodki_trwale.koszt_leasingu_samochodu(Decimal("4000"), leasing, DZIEN) == Decimal("2500.00")
+
+
+def test_najem_cala_oplata_pod_limitem():
+    # Najem: cała opłata 4 000 zł objęta limitem c; poza kosztem 4 000 × 0,5 = 2 000 zł; koszt 2 000 zł.
+    leasing = srodki_trwale.LeasingSamochodu(Decimal("200000"), "c", Decimal("4000"))
+    assert srodki_trwale.koszt_leasingu_samochodu(Decimal("4000"), leasing, DZIEN) == Decimal("2000.00")
+
+
+def test_leasing_samochod_ponizej_limitu_bez_ograniczenia():
+    # Samochód 90 000 zł poniżej limitu c (100 000 zł): udział 1, koszt pełny.
+    leasing = srodki_trwale.LeasingSamochodu(Decimal("90000"), "c", Decimal("3000"))
+    assert srodki_trwale.koszt_leasingu_samochodu(Decimal("4000"), leasing, DZIEN) == Decimal("4000.00")
+
+
+def test_leasing_elektryczny_kategoria_a_limit_225_000():
+    # Pojazd elektryczny: limit 225 000 zł (ust. 5e). Samochód 250 000 zł: udział 225 000 / 250 000 = 0,9;
+    # poza kosztem 3 000 × 0,1 = 300 zł; koszt 4 000 − 300 = 3 700 zł.
+    leasing = srodki_trwale.LeasingSamochodu(Decimal("250000"), "a", Decimal("3000"))
+    assert srodki_trwale.koszt_leasingu_samochodu(Decimal("4000"), leasing, DZIEN) == Decimal("3700.00")
+
+
+def test_leasing_czesc_wieksza_od_kosztu_odmowa():
+    leasing = srodki_trwale.LeasingSamochodu(Decimal("200000"), "b", Decimal("4001"))
+    with pytest.raises(ValueError):
+        srodki_trwale.koszt_leasingu_samochodu(Decimal("4000"), leasing, DZIEN)
+
+
+def test_leasing_nieznana_kategoria_odmowa():
+    leasing = srodki_trwale.LeasingSamochodu(Decimal("200000"), "d", Decimal("3000"))
+    with pytest.raises(ValueError):
+        srodki_trwale.koszt_leasingu_samochodu(Decimal("4000"), leasing, DZIEN)

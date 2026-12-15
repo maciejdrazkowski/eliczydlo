@@ -74,6 +74,7 @@ limicie: kwota razy limit / wartość samochodu (`srodki_trwale.koszt_samochodu`
 Funkcje publiczne z kluczami rejestru, używane przez inne tory (CIT podaje własne klucze):
 
 - `udzial_limitu_samochodu` i `koszt_samochodu`: limit z pkt 4, 47 i 47a,
+- `koszt_leasingu_samochodu` (pkt 47a, leasing, najem, dzierżawa): część opłaty objęta limitem razy (1 − udział) nie wchodzi do kosztu. Program nie zna harmonogramu leasingu ani czasu najmu, więc spłatę wartości samochodu (leasing, ust. 5c) albo całą opłatę (najem) i wartość samochodu podaje człowiek: `kpir zaksieguj zakup --leasing-wartosc-samochodu --leasing-kategoria --leasing-czesc-objeta-limitem` (wszystkie trzy albo żadne), okno księgowania faktury zakupu i strona faktury;
 - `koszt_uzywania_samochodu_mieszany`: pkt 46a, 25 % wyłączone, koszt 75 %,
 - `koszt_samochodu_poza_majatkiem`: pkt 46, 20 %.
 
@@ -90,10 +91,19 @@ pozycjach (np. 745) i symbol bez stawki to odmowa: stawkę podaje użytkownik.
 
 Metody: `liniowa` (art. 22i), `degresywna` (art. 22k ust. 1: w pierwszym roku stawka razy 2,0,
 potem od wartości pozostałej; od roku, w którym to wychodzi mniej niż liniowo od wartości
-początkowej, odpisy są liniowe), `jednorazowa` (art. 22k ust. 7) jest odmawiana, bo limit 50 000 euro wymaga przeliczenia
-kursem NBP (art. 22k ust. 12), którego program jeszcze nie ma. Degresywna i jednorazowa
-dotyczą grup 3–8 bez samochodów osobowych (art. 22k ust. 1 i 7).
+początkowej, odpisy są liniowe), `jednorazowa` (art. 22k ust. 7): suma wartości początkowych
+środków z odpisem jednorazowym w roku przyjęcia nie przekracza 50 000 euro przeliczonych kursem NBP
+z art. 22k ust. 12 (średni kurs z pierwszego dnia roboczego października roku poprzedniego, zaokrąglony
+do 1000 zł). Kurs program pobiera przy przyjęciu; bez kursu odmowa (`kpir.limit_euro_brak_kursu`),
+przekroczenie limitu odmowa (`kpir.limit_jednorazowy_przekroczony`). Wartości do 10 000 zł do limitu
+nie wchodzą (ust. 9). Jednorazowa dotyczy grup 3–8 bez samochodów osobowych i wyłącznie środków
+trwałych, nie WNiP.
 
 `uzywany` (art. 22j): stawka razy najkrótszy okres w miesiącach (24, 36 albo 60 dla grup 3–6 i 8,
-30 dla grupy 7) nie może przekroczyć 12. Budynki, budowle i używane WNiP program odrzuca.
-Nowe WNiP nie mają sprawdzenia okresu z art. 22m: rodzaju WNiP program nie zna.
+30 dla grupy 7) nie może przekroczyć 12. Budynki i budowle program odrzuca.
+
+WNiP (`--rodzaj wnip`) wymaga rodzaju (`--rodzaj-wnip`), bo okres z art. 22m ust. 1 zależy od
+rodzaju: licencja na programy i prawa autorskie 24 miesiące, licencja na wyświetlanie filmów
+i emisję 24, zakończone prace rozwojowe 12, pozostałe 60. Stawka WNiP sprawdzana jest tym okresem,
+używana WNiP też. Krótszy okres z umowy dla licencji na film (ust. 2) program nie obsługuje.
+Stawka WNiP podana wprost; Wykaz stawek po KŚT nie dotyczy WNiP.

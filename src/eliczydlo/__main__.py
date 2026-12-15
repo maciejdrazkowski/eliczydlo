@@ -541,7 +541,7 @@ def _polecenie_kpir_remanent(args: argparse.Namespace) -> int:
 
 
 def _polecenie_kpir_zaksieguj_zakup(args: argparse.Namespace) -> int:
-    from decimal import Decimal
+    from decimal import Decimal, InvalidOperation
 
     from eliczydlo.kpir import model as kpir_model
     from eliczydlo.uslugi import kpir as uslugi_kpir
@@ -563,6 +563,13 @@ def _polecenie_kpir_zaksieguj_zakup(args: argparse.Namespace) -> int:
             odliczenie=args.odliczenie,
             proporcja=Decimal(args.proporcja) if args.proporcja else None,
             srodek_trwaly=args.srodek_trwaly,
+            leasing_samochodu=uslugi_kpir.leasing_samochodu_z_pol(
+                Decimal(args.leasing_wartosc_samochodu) if args.leasing_wartosc_samochodu else None,
+                args.leasing_kategoria,
+                Decimal(args.leasing_czesc_objeta_limitem)
+                if args.leasing_czesc_objeta_limitem
+                else None,
+            ),
         )
     except NieprawidloweDaneError as e:
         print(f"BŁĄD (rejestr VAT): {e}")
@@ -570,6 +577,7 @@ def _polecenie_kpir_zaksieguj_zakup(args: argparse.Namespace) -> int:
         return 1
     except (
         ValueError,
+        InvalidOperation,
         # Faktura pominięta (migracja 0039): odmowa z kodem
         # `kpir.faktura_zakupu_pominieta` niesie DROGĘ WYJŚCIA
         # (`ksef cofnij-pominiecie`) — dokładnie to, co ma przeczytać.
@@ -590,6 +598,8 @@ def _polecenie_kpir_zaksieguj_zakup(args: argparse.Namespace) -> int:
     print(f"Zaksięgowano fakturę zakupu id={args.faktura_id} jako kpir_wpis id={wynik.wpis_id}.")
     if wynik.opis_kosztu:
         print(f"  {wynik.opis_kosztu}")
+    if args.leasing_wartosc_samochodu:
+        print(f"  Limit z art. 23 ust. 1 pkt 47a: koszt w KPiR po limicie {wynik.koszt_w_kpir} zł.")
     if wynik.informacja is not None:
         print(wynik.informacja)
     if wynik.propozycja_reguly is not None:
@@ -7108,6 +7118,7 @@ def _polecenie_kpir_srodek_przyjmij(args: argparse.Namespace) -> int:
             kategoria_samochodu=args.kategoria_samochodu,
             uzywany=args.uzywany,
             uprawnienie_jednorazowe=args.potwierdzam_uprawnienie_jednorazowe,
+            rodzaj_wnip=args.rodzaj_wnip,
         )
     except (ValueError, KpirError) as e:
         print(f"BŁĄD: {e}")
@@ -7639,7 +7650,8 @@ def _dodaj_podpolecenia_srodkow_trwalych(srodek_sub, *, z_eksportem: bool) -> No
         default="liniowa",
         help=(
             "metoda amortyzacji: liniowa (art. 22i), degresywna (art. 22k ust. 1); "
-            "jednorazowa (art. 22k ust. 7) jest odmawiana, dopóki nie ma przeliczenia limitu w euro"
+            "jednorazowa (art. 22k ust. 7) z limitem 50 000 euro w złotych po kursie NBP "
+            "z art. 22k ust. 12, który program pobiera przy przyjęciu"
         ),
     )
     srodek_przyjmij.add_argument(
@@ -7663,6 +7675,15 @@ def _dodaj_podpolecenia_srodkow_trwalych(srodek_sub, *, z_eksportem: bool) -> No
         "--rodzaj",
         choices=["srodek_trwaly", "wnip"],
         help="środek trwały czy wartość niematerialna i prawna (JPK_ST: G_2 albo G_3)",
+    )
+    srodek_przyjmij.add_argument(
+        "--rodzaj-wnip",
+        choices=list(kpir_srodki_trwale.RODZAJE_WNIP),
+        default=None,
+        help=(
+            "dla WNiP (--rodzaj wnip): okres z art. 22m ust. 1 ustawy o PIT zależy od rodzaju; "
+            "licencja_program 24 miesiące, licencja_film_emisja 24, prace_rozwojowe 12, pozostale 60"
+        ),
     )
     srodek_przyjmij.add_argument(
         "--data-nabycia",
@@ -10900,6 +10921,30 @@ def _uruchom(argv: list[str] | None = None) -> int:
             "zakup dotyczy środka trwałego (rejestr VAT: K_40/K_41 zamiast K_42/K_43); "
             "powyżej 10 000 zł wartości początkowej (z VAT nieodliczonym) koszt nie idzie "
             "do KPiR, tylko odpisami z ewidencji (art. 22d ust. 1 PIT)"
+        ),
+    )
+    zakup_parser.add_argument(
+        "--leasing-wartosc-samochodu",
+        default=None,
+        metavar="ZL",
+        help=(
+            "opłata leasingu, najmu albo dzierżawy samochodu osobowego (art. 23 ust. 1 pkt 47a): "
+            "wartość samochodu w złotych; wymaga --leasing-kategoria i --leasing-czesc-objeta-limitem"
+        ),
+    )
+    zakup_parser.add_argument(
+        "--leasing-kategoria",
+        choices=["a", "b", "c"],
+        default=None,
+        help="kategoria samochodu jak w pkt 4: a (225 000 zł, także pojazd elektryczny), b (150 000), c (100 000)",
+    )
+    zakup_parser.add_argument(
+        "--leasing-czesc-objeta-limitem",
+        default=None,
+        metavar="ZL",
+        help=(
+            "część opłaty z tej faktury, do której odnosi się limit: przy leasingu spłata wartości "
+            "samochodu z harmonogramu (ust. 5c), przy najmie i dzierżawie cała opłata bez składek na ubezpieczenie"
         ),
     )
 

@@ -80,9 +80,10 @@ def nazwa_grupy(kst: str) -> str | None:
     return GRUPY.get(oczyszczony[0])
 
 
-#: Symbol, pod którym ewidencja programu zapisuje zespoły komputerowe (dawny KŚT 491),
-#: w obowiązującym Wykazie figuruje jako 487. Wykaz zna tylko symbole obowiązujące,
-#: więc stary symbol trzeba przekodować przed szukaniem stawki.
+#: Zespoły komputerowe: KŚT 2010 491 to KŚT 2016 487 w "Kluczu powiązań KŚT 2010 – KŚT 2016"
+#: w załączniku do rozporządzenia Rady Ministrów z 18 listopada 2016 r. w sprawie KŚT (Dz.U. 2016
+#: poz. 1864). Wykaz z ustawy o PIT (t.j. Dz.U. 2026 poz. 592) ma pozycję 487 po 30 % i nie ma 491.
+#: Wykaz zna tylko symbole obowiązujące, więc stary symbol trzeba przekodować przed szukaniem stawki.
 PRZEKODOWANIA_KST_2010: dict[str, str] = {"491": "487"}
 
 #: Rodzaj samochodu osobowego w grupie 7 Wykazu (pozycja 07/20).

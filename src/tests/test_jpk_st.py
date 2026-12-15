@@ -244,6 +244,7 @@ def test_srodek_trwaly_dostaje_G_2_a_wnip_G_3(conn):
         nazwa="Licencja na oprogramowanie",
         kst="",
         rodzaj_skladnika="wnip",
+        rodzaj_wnip="licencja_program",
         data_przyjecia=date(2026, 8, 1),
         data_nabycia=date(2026, 7, 30),
         sposob_nabycia="S",
