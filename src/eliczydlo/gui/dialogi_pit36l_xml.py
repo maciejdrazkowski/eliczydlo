@@ -25,9 +25,11 @@ from typing import TYPE_CHECKING
 
 from PySide6.QtCore import Qt, Signal
 from PySide6.QtWidgets import (
+    QCheckBox,
     QGroupBox,
     QHBoxLayout,
     QLabel,
+    QLineEdit,
     QPlainTextEdit,
     QPushButton,
     QSpinBox,
@@ -79,10 +81,19 @@ class PanelXmlPit36l(QGroupBox):
         self._selektor_rok.setValue(rok_domyslny)
         self._przycisk = QPushButton("Plik XML PIT-36L za rok")
         self._przycisk.setObjectName("pit36l_xml_przycisk")
+        # Korekta złożonego zeznania (CelZlozenia 2). Uzasadnienie jest wymagane
+        # przy nadpłacie ponad próg z art. 81 § 2b OP; usługa to sprawdza.
+        self._korekta = QCheckBox("Korekta złożonego zeznania")
+        self._korekta.setObjectName("pit36l_xml_korekta")
+        self._uzasadnienie = QLineEdit()
+        self._uzasadnienie.setObjectName("pit36l_xml_uzasadnienie")
+        self._uzasadnienie.setPlaceholderText("Uzasadnienie korekty (przy nadpłacie ponad 10 000 zł)")
 
         self._uklad_akcji = QHBoxLayout()
         self._uklad_akcji.addWidget(QLabel("Rok:"))
         self._uklad_akcji.addWidget(self._selektor_rok)
+        self._uklad_akcji.addWidget(self._korekta)
+        self._uklad_akcji.addWidget(self._uzasadnienie)
         self._uklad_akcji.addWidget(self._przycisk)
         self._uklad_akcji.addStretch()
 
@@ -164,6 +175,8 @@ class PanelXmlPit36l(QGroupBox):
             polecenia.zapisz_xml_pit36l,
             rok,
             opis=f"Plik XML zeznania PIT-36L za {rok}",
+            cel_zlozenia=2 if self._korekta.isChecked() else 1,
+            uzasadnienie=self._uzasadnienie.text().strip() or None,
         )
 
     def _wynik_gotowy(self, id_polecenia: object, wynik: ZeznaniePit36LXml) -> None:

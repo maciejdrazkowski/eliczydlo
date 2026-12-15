@@ -39,6 +39,11 @@ oraz wydania API KSeF.
    zalała zgłoszeniami wszystkie wydania naraz. Schematy XSD i kontrakt
    OpenAPI KSeF pilnują pozostałe czujki, tu idzie tylko komunikat o
    wdrożeniu (harmonogram środowisk, certyfikaty).
+5. Rejestr reguł programu: klucze bez wartości na dzień biegu, na 1.01 roku
+   następnego od 1.11 (`nieznane_przepisy`), odsetki handlowe na początek
+   następnego półrocza od 1.05 i 1.11, przeciętne wynagrodzenie GUS (kwota roku
+   w `ryczalt`) od 1.02. Tytuł zgłoszenia niesie datę, od której wartości brak,
+   więc ten sam brak w kolejnych biegach nie otwiera nowego zgłoszenia.
 
 Obwieszczenia o tekstach jednolitych aktów bazowych wpadają przez punkt 1
 (odnośnik „Tekst jednolity dla aktu”), więc osobne frazy wyszukiwania dla
@@ -55,8 +60,11 @@ akt, klucze rejestru reguł i to, co zrobić.
 `AKTY_BAZOWE` i `FRAZY_TYTULOW` to wspólny rejestr danych dla przyszłego
 monitoringu w programie; identyfikatory ELI pochodzą z zapytań do API ELI
 zapisanych w `src/tests/dane/czujka_przepisy/eli-akty-bazowe-weryfikacja.json`.
-Workflow czujki nie instaluje pakietu programu, więc dane leżą w tym skrypcie,
-a nie w module programu.
+Workflow nie instaluje pakietu programu: moduły rejestru reguł
+(`eliczydlo.podatki.rejestr_regul`, `ryczalt`, `bledy`) czytane są z `src/`
+przez `sys.path`, a test architektury pilnuje, że importują tylko bibliotekę
+standardową i siebie. Listy źródeł (`AKTY_BAZOWE`, `FRAZY_TYTULOW`) leżą w tym
+skrypcie, bo to lista do pilnowania, nie wartość liczona przez program.
 """
 
 from __future__ import annotations
@@ -70,11 +78,16 @@ import urllib.parse
 import xml.etree.ElementTree as drzewo_xml
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from _czujka import BladZrodla, Pobieracz, Raport, Zmiana, pobierz, tekst, wypisz, zglos  # noqa: E402
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from eliczydlo.bledy import PodatkiError  # noqa: E402
+from eliczydlo.podatki import rejestr_regul as rr  # noqa: E402
+from eliczydlo.podatki import ryczalt  # noqa: E402
 
 # --- ELI Sejmu ---
 
@@ -106,7 +119,6 @@ AKTY_BAZOWE: Mapping[str, AktBazowy] = {
         ),
     ),
     "DU/2004/535": AktBazowy("ustawa o podatku od towarów i usług", ("limit_zwolnienia_vat_art113",)),
-    # Próg odsetek z art. 23 ust. 1a i wskaźniki s.u.s. nie mają własnych kluczy.
     "DU/1998/887": AktBazowy("ustawa o systemie ubezpieczeń społecznych"),
     "DU/2004/2135": AktBazowy(
         "ustawa o świadczeniach opieki zdrowotnej finansowanych ze środków publicznych",
@@ -120,14 +132,48 @@ AKTY_BAZOWE: Mapping[str, AktBazowy] = {
     "DU/1992/86": AktBazowy("ustawa o podatku dochodowym od osób prawnych", ("cit_stawka_podstawowa", "cit_stawka_obnizona")),
     # Terminy, odsetki i zaokrąglenia (art. 63) nie mają kluczy w rejestrze reguł.
     "DU/1997/926": AktBazowy("ustawa - Ordynacja podatkowa"),
-    # Progi ryczałtu nie mają kluczy w rejestrze reguł.
     "DU/1998/930": AktBazowy("ustawa o zryczałtowanym podatku dochodowym od niektórych przychodów osiąganych przez osoby fizyczne"),
     # Terminy sprawozdania i zamknięcia roku nie mają kluczy w rejestrze reguł.
     "DU/1994/591": AktBazowy("ustawa o rachunkowości"),
     "DU/2018/646": AktBazowy("ustawa - Prawo przedsiębiorców", ("ulga_na_start_limit_miesiecy",)),
     # Ustawa ramowa: wartości przychodzą z rozporządzeń pod jej podstawą.
     "DU/2002/1679": AktBazowy("ustawa o minimalnym wynagrodzeniu za pracę"),
-    "DU/2005/1373": AktBazowy("rozporządzenie w sprawie naliczania odsetek za zwłokę oraz opłaty prolongacyjnej"),
+    "DU/2025/620": AktBazowy("ustawa o rynku pracy i służbach zatrudnienia", ("fp_stawka",)),
+    "DU/2018/2192": AktBazowy("ustawa o Funduszu Solidarnościowym", ("fs_stawka",)),
+    "DU/2006/1121": AktBazowy("ustawa o ochronie roszczeń pracowniczych w razie niewypłacalności pracodawcy", ("fgsp_stawka",)),
+    # Akt bazowy jest rozporządzeniem albo ustawą, a nie obwieszczeniem o jej tekście jednolitym:
+    # zmiany przychodzą w ELI pod identyfikatorem aktu, a tekst jednolity jest tylko odnośnikiem.
+    "DU/2002/1673": AktBazowy(
+        "ustawa o ubezpieczeniu społecznym z tytułu wypadków przy pracy i chorób zawodowych",
+        ("zus_stawka_wypadkowa_dzialalnosc",),
+    ),
+    "DU/2002/1692": AktBazowy("rozporządzenie o różnicowaniu stopy procentowej składki na ubezpieczenie wypadkowe"),
+    "DU/2003/2255": AktBazowy("ustawa o świadczeniach rodzinnych", ("swiadczenie_rodzicielskie_miesieczne",)),
+    "DU/1999/636": AktBazowy(
+        "ustawa o świadczeniach pieniężnych z ubezpieczenia społecznego w razie choroby i macierzyństwa",
+        ("swiadczenie_rodzicielskie_miesieczne",),
+    ),
+    "DU/2013/403": AktBazowy(
+        "ustawa o przeciwdziałaniu nadmiernym opóźnieniom w transakcjach handlowych",
+        ("odsetki_handlowe_stopa",),
+    ),
+    "DU/2025/1299": AktBazowy("rozporządzenie o prowadzeniu podatkowej księgi przychodów i rozchodów"),
+    "DU/2016/932": AktBazowy("rozporządzenie o przesyłaniu ksiąg podatkowych za pomocą środków komunikacji elektronicznej"),
+    "DU/2025/1294": AktBazowy("rozporządzenie o prowadzeniu ewidencji przychodów w ryczałcie"),
+    "DU/2021/2105": AktBazowy("ustawa o zmianie ustawy o PIT, ustawy o CIT oraz niektórych innych ustaw"),
+    "DU/2025/1815": AktBazowy("rozporządzenie o korzystaniu z Krajowego Systemu e-Faktur"),
+    "DU/2025/1740": AktBazowy("rozporządzenie o przypadkach, w których nie ma obowiązku wystawiania faktur ustrukturyzowanych"),
+    "DU/2019/1988": AktBazowy("rozporządzenie o szczegółowym zakresie danych w deklaracjach podatkowych i ewidencji VAT"),
+    "DU/1974/141": AktBazowy("ustawa - Kodeks pracy"),
+    "DU/1998/1005": AktBazowy("rozporządzenie o wysokości i trybie wypłaty wynagrodzenia płatnikom składek z tytułu zadań z ubezpieczenia społecznego"),
+    "DU/2018/2215": AktBazowy("ustawa o pracowniczych planach kapitałowych"),
+    "DU/2024/1902": AktBazowy("rozporządzenie o zwolnieniach z obowiązku prowadzenia ewidencji sprzedaży przy zastosowaniu kas rejestrujących"),
+    "DU/2013/167": AktBazowy("rozporządzenie o należnościach przysługujących pracownikowi z tytułu podróży służbowej"),
+    "DU/1997/769": AktBazowy("ustawa o Krajowym Rejestrze Sądowym"),
+    "DU/2000/959": AktBazowy("ustawa o podatku od czynności cywilnoprawnych"),
+    "DU/2018/723": AktBazowy("ustawa o przeciwdziałaniu praniu pieniędzy oraz finansowaniu terroryzmu"),
+    "DU/2000/1037": AktBazowy("ustawa - Kodeks spółek handlowych"),
+    "DU/2018/647": AktBazowy("ustawa o Centralnej Ewidencji i Informacji o Działalności Gospodarczej i Punkcie Informacji dla Przedsiębiorcy"),
 }
 
 #: Statusy w rejestrze ELI, przy których akt daje zgłoszenie; reszta (uchylony,
@@ -154,7 +200,7 @@ FRAZY_TYTULOW: Sequence[FrazaTytulow] = (
         "kwoty składki na ubezpieczenie zdrowotne",
         "obwieszczenie MF o wysokości kwoty składki zdrowotnej odliczanej od dochodu "
         "(klucz `skladka_zdrowotna_limit_odliczenia_roczny`)",
-        frozenset({"MP/2022/1238", "MP/2023/1456", "MP/2024/1084", "MP/2025/1274"}),
+        frozenset({"MP/2022/1238", "MP/2023/1456", "MP/2024/1084", "MP/2025/1274", "MP/2026/1163"}),
     ),
     FrazaTytulow(
         "minimalnego wynagrodzenia",
@@ -171,6 +217,7 @@ FRAZY_TYTULOW: Sequence[FrazaTytulow] = (
                 "DU/2023/1893",
                 "DU/2024/1362",
                 "DU/2025/1242",
+                "DU/2026/1213",
             }
         ),
     ),
@@ -179,6 +226,43 @@ FRAZY_TYTULOW: Sequence[FrazaTytulow] = (
         "rozporządzenie MF o naliczaniu odsetek za zwłokę, jego nowelizacje i teksty jednolite "
         "(stawka odsetek na wydruku zaliczki)",
         frozenset({"DU/2015/2233", "DU/2020/728", "DU/2020/916", "DU/2021/703", "DU/2026/1228"}),
+    ),
+    FrazaTytulow(
+        "budżetowa na rok",
+        "ustawa budżetowa na kolejny rok (klucze `fp_stawka`, `fs_stawka` i `fgsp_stawka`: składki "
+        "na Fundusz Pracy, Fundusz Solidarnościowy i FGŚP wynikają z niej)",
+        frozenset({"DU/2026/62", "DU/2025/63", "DU/2024/122", "DU/2023/256", "DU/2022/270"}),
+    ),
+    FrazaTytulow(
+        "o prowizorium budżetowym",
+        "ustawa o prowizorium budżetowym, gdy budżet nie wejdzie w życie na czas (te same składki "
+        "FP, FS i FGŚP, klucze `fp_stawka`, `fs_stawka`, `fgsp_stawka`)",
+        frozenset({"DU/1994/338", "DU/1992/77", "DU/1980/112", "DU/1958/400", "DU/1958/2"}),
+    ),
+    FrazaTytulow(
+        "odsetek ustawowych za opóźnienie w transakcjach handlowych",
+        "obwieszczenie MF o wysokości odsetek handlowych na półrocze (klucz `odsetki_handlowe_stopa`)",
+        frozenset({"MP/2026/642", "MP/2025/1257", "MP/2025/602", "MP/2024/1106", "MP/2024/546"}),
+    ),
+    FrazaTytulow(
+        "przeciętnego miesięcznego wynagrodzenia w sektorze przedsiębiorstw",
+        "obwieszczenie GUS o przeciętnym wynagrodzeniu w sektorze przedsiębiorstw; to za IV kwartał "
+        "liczy się składka zdrowotna ryczałtu (`ryczalt.PRZECIETNE_WYNAGRODZENIE_IV_KW`); fraza łapie "
+        "też obwieszczenia za pozostałe kwartały",
+        frozenset({"MP/2026/1032", "MP/2026/720", "MP/2026/406", "MP/2026/118", "MP/2026/117"}),
+    ),
+    FrazaTytulow(
+        "kwoty ograniczenia rocznej podstawy wymiaru składek",
+        "obwieszczenie MRiPS o kwocie ograniczenia rocznej podstawy wymiaru składek "
+        "(klucz `zus_kwota_ograniczenia_rocznej`)",
+        frozenset({"MP/2026/1098", "MP/2025/1206", "MP/2024/1051", "MP/2023/1342", "MP/2022/1014"}),
+    ),
+    FrazaTytulow(
+        "stawek podatku od towarów i usług",
+        "rozporządzenia o obniżonych stawkach VAT; obwieszczenie z art. 146ef ust. 2 o stawkach 23 % i 8 % "
+        "trafi tu, tylko jeśli jego tytuł zawiera tę frazę (na 15.12.2026 w ELI nie znaleziono takiego "
+        "obwieszczenia)",
+        frozenset({"DU/2026/1288", "DU/2026/1095", "DU/2026/771", "DU/2026/699", "DU/2026/642"}),
     ),
 )
 
@@ -238,7 +322,7 @@ GRANICA_TRESCI_WYDANIA = 4000
 
 
 def klucze_aktu(akt: AktBazowy) -> str:
-    return ", ".join(f"`{klucz}`" for klucz in akt.klucze) if akt.klucze else "brak kluczy w rejestrze reguł"
+    return ", ".join(f"`{klucz}`" for klucz in akt.klucze) if akt.klucze else "klucze nieprzypisane, sprawdź `podatki gotowosc`"
 
 
 def dotkniecia_aktu_bazowego(referencje: object, akty: Mapping[str, AktBazowy], od: str) -> list[str]:
@@ -616,10 +700,100 @@ def sprawdz_releases_ksef(raport: Raport, pobierz: Pobieracz, *, od: str) -> Non
         )
 
 
+# --- Brak wartości w rejestrze reguł ---
+
+
+def _start_luki(klucz: str, na_dzien: date) -> date:
+    """Dzień, od którego program nie zna wartości klucza: dzień po końcu ostatniego okna,
+    które skończyło się przed `na_dzien`. Bez takiego okna brak sięga początku rejestru."""
+    konce = [
+        r.obowiazuje_do
+        for r in rr.REGULY
+        if r.klucz == klucz and r.obowiazuje_do is not None and r.obowiazuje_do < na_dzien
+    ]
+    if konce:
+        return max(konce) + timedelta(days=1)
+    return min(r.obowiazuje_od for r in rr.REGULY if r.klucz == klucz)
+
+
+def _brakujace_na(na_dzien: date) -> list[tuple[str, date]]:
+    return [(klucz, _start_luki(klucz, na_dzien)) for klucz in rr.brakujace(na_dzien)]
+
+
+def _zgloszenie_braku(klucz: str, od_dnia: date) -> Zmiana:
+    return Zmiana(
+        zrodlo="Rejestr reguł programu",
+        tytul=f"Przepisy: brak {klucz} na {od_dnia.isoformat()}",
+        tresc=(
+            f"Program nie zna wartości `{klucz}` od dnia {od_dnia.isoformat()}. Na ten dzień odmawia "
+            "wyliczenia, zamiast liczyć starą stawką.\n\n"
+            f"Skąd wziąć: {rr.gdzie_szukac(klucz)}.\n\n"
+            "Co zrobić: dopisać wartość z przepisu do `src/eliczydlo/podatki/rejestr_regul.py` z datami "
+            "okna i źródłem, a po przyjęciu zmiany zamknąć zgłoszenie. Zamknięte zgłoszenie wraca "
+            "w kolejnym biegu, dopóki brak trwa."
+        ),
+    )
+
+
+def _zgloszenie_gus(blad: PodatkiError, rok: int) -> Zmiana:
+    return Zmiana(
+        zrodlo="Ryczałt: przeciętne wynagrodzenie (GUS)",
+        tytul=f"Przepisy: brak przecietne_wynagrodzenie_iv_kw na {rok}-01-01",
+        tresc=(
+            f"{blad}\n\n"
+            "Co zrobić: dopisać kwotę z obwieszczenia Prezesa GUS do `PRZECIETNE_WYNAGRODZENIE_IV_KW` "
+            "w `src/eliczydlo/podatki/ryczalt.py` i zamknąć zgłoszenie."
+        ),
+    )
+
+
+def _cel_odsetek(dzisiaj: date) -> date | None:
+    """Początek następnego półrocza, którego okno odsetek handlowych czujka sprawdza:
+    od 1.05 pytanie o 1.07, od 1.11 o 1.01 roku następnego. Okna są półroczne, więc
+    sprawdzenie z góry daje czas na obwieszczenie przed startem okna."""
+    if dzisiaj >= date(dzisiaj.year, 11, 1):
+        return date(dzisiaj.year + 1, 1, 1)
+    if dzisiaj >= date(dzisiaj.year, 5, 1):
+        return date(dzisiaj.year, 7, 1)
+    return None
+
+
+def sprawdz_brak_wartosci(raport: Raport, *, dzisiaj: date) -> None:
+    """Braki rejestru i przeciętnego wynagrodzenia: zgłoszenia z kodem 0, nie ostrzeżenia.
+
+    Braki na dziś czytane są w każdym biegu. Od 1.11 czujka pyta o 1.01 roku następnego,
+    od 1.05 i 1.11 o odsetki na początek następnego półrocza, a od 1.02 o przeciętne
+    wynagrodzenie za bieżący rok, bo GUS ogłasza je w styczniu. Tytuł niesie datę, od
+    której wartości brak, więc ten sam brak w każdym biegu ma ten sam tytuł i otwarte
+    zgłoszenie go blokuje."""
+    zgloszenia: dict[str, Zmiana] = {}
+
+    def dodaj(zmiana: Zmiana) -> None:
+        zgloszenia.setdefault(zmiana.tytul, zmiana)
+
+    for klucz, od_dnia in _brakujace_na(dzisiaj):
+        dodaj(_zgloszenie_braku(klucz, od_dnia))
+    if dzisiaj >= date(dzisiaj.year, 11, 1):
+        for klucz, od_dnia in _brakujace_na(date(dzisiaj.year + 1, 1, 1)):
+            dodaj(_zgloszenie_braku(klucz, od_dnia))
+    cel = _cel_odsetek(dzisiaj)
+    if cel is not None:
+        for klucz, od_dnia in _brakujace_na(cel):
+            if klucz == rr.ODSETEKI_HANDLOWE_STOPA:
+                dodaj(_zgloszenie_braku(klucz, od_dnia))
+    if dzisiaj >= date(dzisiaj.year, 2, 1):
+        try:
+            ryczalt.przecietne_wynagrodzenie_iv_kw(dzisiaj.year)
+        except PodatkiError as blad:
+            dodaj(_zgloszenie_gus(blad, dzisiaj.year))
+    raport.zmiany.extend(zgloszenia.values())
+    raport.sprawdzone.append(f"rejestr reguł na {dzisiaj.isoformat()}: braki zgłoszone {len(zgloszenia)}")
+
+
 # --- Bieg i wyjście ---
 
 
-def sprawdz(pobierz: Pobieracz = pobierz, *, od: str | None = None) -> Raport:
+def sprawdz(pobierz: Pobieracz = pobierz, *, od: str | None = None, dzisiaj: date | None = None) -> Raport:
     raport = Raport()
     moment = od or od_domyslny()
     sprawdz_zmiany_eli(raport, pobierz, od=moment)
@@ -628,6 +802,7 @@ def sprawdz(pobierz: Pobieracz = pobierz, *, od: str | None = None) -> Raport:
     for adres, nazwa in ADRESY_RSS_ZUS:
         sprawdz_rss(raport, pobierz, adres=adres, nazwa=f"ZUS {nazwa}", frazy=SLOWA_ZUS, od=moment)
     sprawdz_releases_ksef(raport, pobierz, od=moment)
+    sprawdz_brak_wartosci(raport, dzisiaj=dzisiaj or datetime.now(timezone.utc).date())
     return raport
 
 

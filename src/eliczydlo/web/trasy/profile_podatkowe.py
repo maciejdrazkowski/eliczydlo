@@ -16,9 +16,11 @@ from fastapi.responses import Response
 
 from eliczydlo.klienci import polecenia
 from eliczydlo.podatki import urzedy as podatki_urzedy
+from eliczydlo.podatki.profil import WYLACZENIA_ART113_UST13
 from eliczydlo.web import operacje
 from eliczydlo.web.akcje import data_z_napisu, fragment_historii, uruchom, uzupelnij
 from eliczydlo.web.ekrany import Ekran, Kolumna, KontekstEkranu, otworz, strona_ekranu
+from eliczydlo.uslugi.podatki import wylaczenia_art113_z_tekstu
 from eliczydlo.web.formaty import tekst
 
 router = APIRouter()
@@ -98,6 +100,7 @@ def profile_podatkowe(request: Request) -> Response:
             "statusy_vat": STATUSY_VAT,
             "czestotliwosci_jpk": CZESTOTLIWOSCI_JPK,
             "urzedy": opcje_urzedow,
+            "wylaczenia_kody": tuple(WYLACZENIA_ART113_UST13.items()),
             "token_dodaj": operacje.nowy_token(),
             "token_zaplanuj": operacje.nowy_token(),
             "zawieszenia": zawieszenia,
@@ -128,6 +131,7 @@ def dodaj(
     nazwa_urzedu: str = Form(""),
     adres_urzedu: str = Form(""),
     nip_urzedu: str = Form(""),
+    wylaczenia_art113: str = Form(""),
 ) -> Response:
     def wykonaj(kon: KontekstEkranu) -> list[str]:
         uzupelnij(
@@ -149,6 +153,7 @@ def dodaj(
             nazwa_urzedu=nazwa_urzedu.strip(),
             adres_urzedu=adres_urzedu.strip(),
             nip_urzedu=nip_urzedu.strip() or None,
+            wylaczenia_art113=wylaczenia_art113_z_tekstu(wylaczenia_art113),
         )
         return [f"Zapisano profil podatkowy nr {wynik.profil_id}.", *wynik.ostrzezenia]
 
@@ -175,6 +180,7 @@ def zaplanuj(
     nazwa_urzedu: str = Form(""),
     adres_urzedu: str = Form(""),
     nip_urzedu: str = Form(""),
+    wylaczenia_art113: str = Form(""),
 ) -> Response:
     def wykonaj(kon: KontekstEkranu) -> list[str]:
         uzupelnij(
@@ -196,6 +202,7 @@ def zaplanuj(
             nazwa_urzedu=nazwa_urzedu.strip(),
             adres_urzedu=adres_urzedu.strip(),
             nip_urzedu=nip_urzedu.strip() or None,
+            wylaczenia_art113=wylaczenia_art113_z_tekstu(wylaczenia_art113),
         )
         return [f"Zaplanowano zmianę profilu: nowy profil nr {wynik.profil_id}.", *wynik.ostrzezenia]
 

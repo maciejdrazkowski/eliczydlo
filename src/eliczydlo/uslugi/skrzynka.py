@@ -609,7 +609,7 @@ _BRAK_KARTOTEKI_CIT = _BrakTerminu(
     # nie zna, jest gorsza od jej braku.
     naprawa=(
         "python -m eliczydlo cit profil ustal --od <RRRR-MM-DD> "
-        "--status <maly|rozpoczynajacy|pozostaly> "
+        "--status <maly|rozpoczynajacy|pozostaly|ryczalt> "
         "--zaliczki <miesieczna|kwartalna> --podstawa '<skąd wiadomo>'"
     ),
 )
@@ -1057,6 +1057,26 @@ def _terminy_zmian_ksef(dzisiaj: date) -> tuple[terminarz_model.Termin, ...]:
     )
 
 
+def _terminy_vat_r(conn: sqlite3.Connection) -> tuple[tuple[date, str], ...]:
+    """Zgłoszenie VAT-R przed zmianą statusu VAT na czynny w profilu podatnika.
+
+    Art. 96 ust. 5 ustawy o VAT: zgłoszenie (aktualizację) składa się przed dniem, od którego status
+    się zmienia: przed pierwszą sprzedażą opodatkowaną, przed utratą zwolnienia albo przed początkiem
+    miesiąca rezygnacji ze zwolnienia. Zmiana profilu wchodzi zawsze od jego dnia początku, więc każdy
+    z tych terminów wypada w dniu poprzedzającym ten dzień. Termin nie przesuwa się na dzień roboczy: zgłoszenie
+    ma być złożone przed zdarzeniem, a przesunięcie wypadłoby już po nim."""
+    profile = sorted(podatki_profil.lista(conn), key=lambda p: p.obowiazuje_od)
+    return tuple(
+        (
+            nowy.obowiazuje_od - timedelta(days=1),
+            f"zgłoszenie VAT-R przed {nowy.obowiazuje_od.isoformat()}: zmiana statusu VAT na czynny "
+            "(art. 96 ust. 5 ustawy o VAT)",
+        )
+        for poprzedni, nowy in zip(profile, profile[1:])
+        if nowy.status_vat == "czynny" and poprzedni.status_vat != "czynny"
+    )
+
+
 def terminy_podmiotu(
     cfg: Konfiguracja, conn: sqlite3.Connection, dzisiaj: date
 ) -> list[terminarz_model.Termin]:
@@ -1096,7 +1116,7 @@ def terminy_podmiotu(
                     *_terminy_pit11(conn),
                     *_terminy_pit4(conn),
                 ),
-                terminy_jednorazowe_nieprzesuwane=tuple(nieprzesuwane),
+                terminy_jednorazowe_nieprzesuwane=(*nieprzesuwane, *_terminy_vat_r(conn)),
             ),
             *_terminy_zmian_ksef(dzisiaj),
         ],
@@ -1714,7 +1734,11 @@ _KLUCZE_OSOBY_FIZYCZNEJ = frozenset(
 #: Klucze, które liczy SPÓŁKA: stawki CIT. `podatki.cit` czyta je wprost
 #: z rejestru, nie przez moduł stawek roku.
 _KLUCZE_SPOLKI = frozenset(
-    {rejestr_regul.CIT_STAWKA_PODSTAWOWA, rejestr_regul.CIT_STAWKA_OBNIZONA}
+    {
+        rejestr_regul.CIT_STAWKA_PODSTAWOWA,
+        rejestr_regul.CIT_STAWKA_OBNIZONA,
+        rejestr_regul.CIT_LIMIT_PRZYCHODOW_EURO,
+    }
 )
 #: Klucze wspólne obu formom. Limit zwolnienia z VAT (art. 113) obie formy
 #: czytają wprost z rejestru (`uslugi.zwolnienie_vat.limit_roku`), nie przez
@@ -1727,6 +1751,7 @@ _KLUCZE_SPOLKI = frozenset(
 _KLUCZE_WSPOLNE = frozenset(
     {
         rejestr_regul.LIMIT_ZWOLNIENIA_VAT_ART113,
+        rejestr_regul.KOREKTA_PROG_UZASADNIENIA,
         rejestr_regul.ODSETEKI_HANDLOWE_STOPA,
         rejestr_regul.SWIADCZENIE_RODZICIELSKIE_MIESIECZNE,
         # Stawki VAT z art. 146ef ust. 1 ustawy o VAT są takie same dla JDG i spółki.
@@ -2843,7 +2868,7 @@ def _pozycje_profilu_cit(
             cel_nawigacji="",
             naprawa=(
                 f"python -m eliczydlo cit profil ustal --od {rok}-01-01 "
-                "--status <maly|rozpoczynajacy|pozostaly> "
+                "--status <maly|rozpoczynajacy|pozostaly|ryczalt> "
                 "--zaliczki <miesieczna|kwartalna> --podstawa '<skąd wiadomo>'"
             ),
         ),
