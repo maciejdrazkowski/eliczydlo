@@ -28,6 +28,12 @@ FORMY = (("liniowy", "PIT liniowy"), ("skala", "Skala podatkowa"), ("ryczalt", "
 STATUSY_VAT = (("czynny", "Czynny"), ("zwolniony", "Zwolniony"), ("niezarejestrowany", "Niezarejestrowany"))
 CZESTOTLIWOSCI_JPK = (("miesieczna", "Miesięczna"), ("kwartalna", "Kwartalna"))
 
+KOLUMNY_ZAWIESZEN = (
+    Kolumna("od", "Od"),
+    Kolumna("do", "Do"),
+    Kolumna("podstawa", "Podstawa"),
+)
+
 KOLUMNY = (
     Kolumna("biezacy", "Bieżący"),
     Kolumna("od", "Obowiązuje od"),
@@ -68,6 +74,10 @@ def profile_podatkowe(request: Request) -> Response:
             ("Zamknięte", str(len(dane.profile) - otwarte)),
         )
         ostrzezenie = tekst(dane.ostrzezenie_silnika)
+        zawieszenia = [
+            {"od": z.od.isoformat(), "do": z.do.isoformat() if z.do else "odwołania", "podstawa": z.podstawa}
+            for z in polecenia.pobierz_zawieszenia(kon.conn)
+        ]
         opcje_urzedow = [
             (wpis.kod, f"{wpis.kod} — {wpis.nazwa}")
             for wpis in podatki_urzedy.wykaz_dla(kon.cfg)
@@ -90,6 +100,9 @@ def profile_podatkowe(request: Request) -> Response:
             "urzedy": opcje_urzedow,
             "token_dodaj": operacje.nowy_token(),
             "token_zaplanuj": operacje.nowy_token(),
+            "zawieszenia": zawieszenia,
+            "kolumny_zawieszen": KOLUMNY_ZAWIESZEN,
+            "token_zawieszenie": operacje.nowy_token(),
         },
     )
 
@@ -191,6 +204,36 @@ def zaplanuj(
         EKRAN,
         operacja="profil_podatkowy_zaplanuj",
         tytul="Zmiana profilu podatkowego",
+        token=token_operacji,
+        wykonaj=wykonaj,
+        odswiez=EKRAN.sciezka,
+    )
+
+
+@router.post(f"{EKRAN.sciezka}/zawieszenie")
+def dodaj_zawieszenie(
+    request: Request,
+    token_operacji: str = Form(""),
+    od: str = Form(""),
+    do: str = Form(""),
+    podstawa: str = Form(""),
+) -> Response:
+    def wykonaj(kon: KontekstEkranu) -> str:
+        nowy_id = polecenia.zapisz_zawieszenie(
+            kon.cfg,
+            kon.conn,
+            kontekst=kon.kontekst(f"strona: zawieszenie działalności od {od.strip()}"),
+            od_tekst=od,
+            do_tekst=do,
+            podstawa=podstawa,
+        )
+        return f"Zapisano zawieszenie nr {nowy_id}."
+
+    return uruchom(
+        request,
+        EKRAN,
+        operacja="zawieszenie_dodaj",
+        tytul="Zawieszenie działalności",
         token=token_operacji,
         wykonaj=wykonaj,
         odswiez=EKRAN.sciezka,

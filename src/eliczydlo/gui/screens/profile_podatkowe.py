@@ -103,6 +103,7 @@ _POL_DANE = "profile_podatkowe_dane"
 _POL_DODAJ = "profile_podatkowe_dodaj"
 _POL_ZAPLANUJ = "profile_podatkowe_zaplanuj"
 _POL_HISTORIA = "profile_podatkowe_historia"
+_POL_ZAWIESZENIE = "profile_podatkowe_zawieszenie"
 
 _KOLUMNY = ("Bieżący", "Obowiązuje od", "Obowiązuje do", "Forma", "VAT", "JPK", "Urząd")
 
@@ -279,6 +280,42 @@ def _owin(uklad: QHBoxLayout) -> QWidget:
     return pojemnik
 
 
+class _ZawieszenieDialog(QDialog):
+    """Wpis okresu zawieszenia z CEIDG. Walidację robi `uslugi.zawieszenie` (30 dni,
+    nakładanie, pracownik w umowie), więc dialog nie sprawdza dat sam."""
+
+    def __init__(self, parent=None) -> None:
+        super().__init__(parent)
+        self.setWindowTitle("Zawieś działalność")
+        self._od = QLineEdit()
+        self._od.setPlaceholderText("RRRR-MM-DD")
+        self._do = QLineEdit()
+        self._do.setPlaceholderText("RRRR-MM-DD, puste = bezterminowo")
+        self._podstawa = QLineEdit()
+        self._podstawa.setPlaceholderText("np. numer wniosku CEIDG")
+        formularz = QFormLayout()
+        formularz.addRow("Zawieszenie od", self._od)
+        formularz.addRow("Zawieszenie do", self._do)
+        formularz.addRow("Podstawa", self._podstawa)
+        przyciski = QDialogButtonBox(
+            QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel
+        )
+        przyciski.accepted.connect(self.accept)
+        przyciski.rejected.connect(self.reject)
+        uklad = QVBoxLayout(self)
+        uklad.addLayout(formularz)
+        uklad.addWidget(przyciski)
+
+    def od(self) -> str:
+        return self._od.text().strip()
+
+    def do(self) -> str | None:
+        return self._do.text().strip() or None
+
+    def podstawa(self) -> str:
+        return self._podstawa.text().strip()
+
+
 class EkranProfilePodatkowe(QWidget):
     def __init__(self, cfg: Konfiguracja, watek: WatekBazy, parent=None) -> None:
         super().__init__(parent)
@@ -363,11 +400,14 @@ class EkranProfilePodatkowe(QWidget):
         self._przycisk_historia = QPushButton("Pokaż pełną historię zmian…")
         self._przycisk_historia.setEnabled(False)
         self._przycisk_historia.clicked.connect(self._pokaz_historie)
+        self._przycisk_zawieszenie = QPushButton("Zawieś działalność…")
+        self._przycisk_zawieszenie.clicked.connect(self._zawies_dzialalnosc)
 
         pasek_akcji = QHBoxLayout()
         pasek_akcji.addWidget(self._przycisk_dodaj)
         pasek_akcji.addWidget(self._przycisk_zaplanuj)
         pasek_akcji.addWidget(self._przycisk_historia)
+        pasek_akcji.addWidget(self._przycisk_zawieszenie)
         pasek_akcji.addStretch()
 
         kafelki = QHBoxLayout()
@@ -419,7 +459,7 @@ class EkranProfilePodatkowe(QWidget):
 
         self._watek.wynik_gotowy.connect(self._wynik_gotowy)
         router = self._watek.router_bledow
-        for id_polecenia in (_POL_DANE, _POL_DODAJ, _POL_ZAPLANUJ, _POL_HISTORIA):
+        for id_polecenia in (_POL_DANE, _POL_DODAJ, _POL_ZAPLANUJ, _POL_HISTORIA, _POL_ZAWIESZENIE):
             router.zarejestruj(id_polecenia, self._blad)
 
         # Dopiero TERAZ, po podłączeniu `connect`/rejestracji routera
@@ -485,6 +525,9 @@ class EkranProfilePodatkowe(QWidget):
         elif id_polecenia == _POL_HISTORIA:
             self._ustaw_zajety(False)
             self._pokaz_historie_wynik(wynik)  # type: ignore[arg-type]
+        elif id_polecenia == _POL_ZAWIESZENIE:
+            self._ustaw_zajety(False)
+            self._pokaz()
 
     def _pokaz_dane(self, dane: DaneProfiliPodatkowych) -> None:
         self._dane = dane
@@ -638,6 +681,21 @@ class EkranProfilePodatkowe(QWidget):
             nazwa_urzedu=dialog.nazwa_urzedu(),
             adres_urzedu=dialog.adres_urzedu(),
             nip_urzedu=dialog.nip_urzedu(),
+        )
+
+    def _zawies_dzialalnosc(self) -> None:
+        dialog = _ZawieszenieDialog(parent=self)
+        if dialog.exec() != QDialog.DialogCode.Accepted:
+            return
+        self._ustaw_zajety(True)
+        self._kontekst.wyslij(
+            self._watek,
+            _POL_ZAWIESZENIE,
+            polecenia.zapisz_zawieszenie,
+            opis=f"Zawieszenie działalności od {dialog.od()}.",
+            od_tekst=dialog.od(),
+            do_tekst=dialog.do(),
+            podstawa=dialog.podstawa(),
         )
 
     def _zaplanuj_zmiane(self) -> None:

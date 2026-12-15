@@ -17,6 +17,7 @@ import pytest
 
 from eliczydlo.klienci import polecenia
 from eliczydlo.klienci import sesja as sesja_bazy
+from eliczydlo.web import operacje
 from tests.web.mapa_pokrycia import pokrywa_mutacje
 from tests.web.pomocnicze_ekranow import TOKEN, liczba_dziennika, token_formularza, wiersze
 
@@ -139,3 +140,15 @@ def test_ekran_tylko_na_torze_kpir(klient, konto, csrf_sesji, forma_prawna):
     else:
         assert strona.status_code == 404
         assert klient.post("/profile-podatkowe/dodaj", data={"csrf": csrf_sesji, "token_operacji": TOKEN, **DANE}).status_code == 404
+
+
+@pokrywa_mutacje("zapisz_zawieszenie")
+def test_zawieszenie_zapisuje_okres_i_odmawia_krotkiego(klient, konto, csrf_sesji, ustawienia):
+    dane = {"csrf": csrf_sesji, "token_operacji": TOKEN, "od": "2027-02-01", "do": "2027-03-31", "podstawa": "wniosek testowy"}
+    odp = klient.post("/profile-podatkowe/zawieszenie", data=dane)
+    assert odp.status_code == 200 and "Zapisano zawieszenie" in odp.text
+    assert wiersze(ustawienia, "SELECT od, do FROM okres_zawieszenia") == [("2027-02-01", "2027-03-31")]
+    krotki = {**dane, "token_operacji": operacje.nowy_token(), "od": "2027-04-01", "do": "2027-04-10"}
+    odp = klient.post("/profile-podatkowe/zawieszenie", data=krotki)
+    assert "30 dni" in odp.text
+    assert len(wiersze(ustawienia, "SELECT od, do FROM okres_zawieszenia")) == 1

@@ -451,6 +451,41 @@ def test_historia_profilu_z_ekranu(qtbot, watek_gotowy, monkeypatch):
 # --- kod urzędu z LISTY (wykaz XSD zamiast wpisywania) ---
 
 
+def test_zawieszenie_z_ekranu_zapisuje_okres(qtbot, watek_gotowy, monkeypatch):
+    from eliczydlo.gui.screens import profile_podatkowe as ekran_profili
+
+    cfg, watek, sciezka_bazy = watek_gotowy
+    ekran = EkranProfilePodatkowe(cfg, watek)
+    qtbot.addWidget(ekran)
+    _pokaz_i_czekaj(qtbot, ekran)
+
+    class _Dialog:
+        def __init__(self, parent=None) -> None:
+            pass
+
+        def exec(self) -> QDialog.DialogCode:
+            return QDialog.DialogCode.Accepted
+
+        def od(self) -> str:
+            return "2027-02-01"
+
+        def do(self) -> str | None:
+            return "2027-03-31"
+
+        def podstawa(self) -> str:
+            return "wniosek testowy"
+
+    monkeypatch.setattr(ekran_profili, "_ZawieszenieDialog", _Dialog)
+    ekran._zawies_dzialalnosc()
+
+    conn = db.polacz(sciezka_bazy)
+    qtbot.waitUntil(lambda: len(polecenia.pobierz_zawieszenia(conn)) == 1, timeout=5000)
+    assert [(z.od, z.do) for z in polecenia.pobierz_zawieszenia(conn)] == [
+        (date(2027, 2, 1), date(2027, 3, 31))
+    ]
+    conn.close()
+
+
 def test_dialog_kod_urzedu_startuje_bez_wyboru(qtbot):
     """Lista zaczyna się BEZ zaznaczenia: program nie zgaduje urzędu
     (reguła „Program nie zgaduje"); getter oddaje pusty napis, a nie pierwszy

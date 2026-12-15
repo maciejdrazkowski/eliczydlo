@@ -33,6 +33,18 @@
   {% if wiersze %}{{ tabela(kolumny, wiersze, "Brak zapisanych profili podatkowych.") }}{% endif %}
 </section>
 
+<section aria-labelledby="naglowek-zawieszenia">
+  <div class="karta-naglowek"><h2 id="naglowek-zawieszenia">Zawieszenie działalności</h2></div>
+  <p class="przytlumiony">Zawieszenie wpisane do CEIDG: najkrótsze 30 dni, bez nakładania się na inne. Za miesiąc zawieszony w całości program nie liczy JPK, składek i zaliczki PIT, a w okresie zawieszenia nie wystawia sprzedaży.</p>
+  {% if not zawieszenia %}{{ komunikat("info", "Brak wpisanych zawieszeń działalności.") }}{% endif %}
+  {% if zawieszenia %}{{ tabela(kolumny_zawieszen, zawieszenia, "Brak zawieszeń.") }}{% endif %}
+  {% call formularz("/profile-podatkowe/zawieszenie", "wynik-zawieszenie", token_zawieszenie, "Dodaj zawieszenie") %}
+    {{ pole("od", "Zawieszenie od", dzisiaj, typ="date") }}
+    {{ pole("do", "Zawieszenie do", "", wymagane=False, typ="date", podpowiedz="puste = bezterminowo") }}
+    {{ pole("podstawa", "Podstawa (np. numer wniosku CEIDG)") }}
+  {% endcall %}
+</section>
+
 {% if profile_do_historii %}
 <section aria-labelledby="naglowek-historia">
   <div class="karta-naglowek"><h2 id="naglowek-historia"><svg class="ikona" aria-hidden="true"><use href="{{ statyka('ikony.svg') }}#historia"/></svg>Historia zmian profilu</h2></div>
