@@ -50,6 +50,40 @@ samego NIP. N to `[kpir] prog_reguly_zakupu` w `config.toml`, bez wartości
 domyślnej: brak klucza wyłącza propozycje. Odrzucenie propozycji dotyczy decyzji,
 nie sprzedawcy.
 
+## Reprezentacja (art. 23 ust. 1 pkt 23 ustawy o PIT)
+
+Zakup, który człowiek oznaczy jako reprezentację (`kpir reprezentacja --faktura-id N`,
+przycisk w oknie i w szczegółach faktury zakupu), nie wchodzi do kosztu: kolumny 12
+do 15 zostają zerowe razem z VAT nieodliczonym. Program nie rozpoznaje reprezentacji
+sam, bo rodzaju wydatku nie zna z dokumentu.
+
+Oznaczenie działa tylko przed zaksięgowaniem faktury. Po zaksięgowaniu odmowa kodem
+`kpir.faktura_zakupu_juz_zaksiegowana`, bo wpis KPiR nie ma przeksięgowania. Cofnięcie
+przed zaksięgowaniem: `kpir reprezentacja --faktura-id N --cofnij`.
+
+## Termin zapisu przychodów (§ 11 ust. 2 i § 14 rozporządzenia o KPiR)
+
+Przychód za miesiąc zapisany po 20. dniu następnego miesiąca dostaje ostrzeżenie
+(`OSTRZEŻENIE` w `kpir zaksieguj przychod`). Wpis zostaje, bo program nie blokuje
+zapisu. Termin przypadający na sobotę, niedzielę albo święto przechodzi na dzień
+roboczy (art. 12 § 5 Ordynacji podatkowej): za 11.2026 to 21.12.2026, bo 20.12.2026
+to niedziela.
+
+Ostrzeżenia nie ma jeszcze na ścieżce wystawienia faktury (`faktury wystaw`).
+
+## Korekta kosztu o VAT po utracie zwolnienia (art. 113 ust. 5 VAT, objaśnienie 15)
+
+`kpir korekta-vat --rok R` zmniejsza koszty KPiR o VAT zakupów sprzed utraty
+zwolnienia, które właściciel ustalił do odliczenia w miesiącu utraty (art. 91 ust. 7d
+ustawy o VAT). Ten VAT był kosztem, bo w okresie zwolnienia nie było czego odliczać.
+
+Wpis dowodu wewnętrznego idzie do miesiąca PO miesiącu utraty, bo objaśnienie każe
+skorygować koszty po zakończeniu miesiąca. Koszty tego miesiąca zmniejszają się
+najwyżej do zera. Nadwyżka idzie do przychodu w kol. 10, tak jak przy korekcie kosztu
+(art. 22 ust. 7d PIT). Drugi wpis za ten sam miesiąc odmawia kodem
+`kpir.korekta_vat_juz_zaksiegowana`. Wyzwalacz to `uslugi.zwolnienie_vat
+.korekta_kosztow_vat`, który liczy te same zbiory co P_48 miesiąca utraty.
+
 ## Samochód osobowy w użytku mieszanym
 
 Limit 75% kosztów używania samochodu osobowego w użytku mieszanym (art. 23 ust. 1

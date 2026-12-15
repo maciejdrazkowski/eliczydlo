@@ -232,6 +232,16 @@ def przesun_na_dzien_roboczy(dzien: date) -> date:
     return dzien
 
 
+def termin_zapisu_przychodu(okres: str) -> date:
+    """Ostatni dzień zapisu przychodów za `okres` ('RRRR-MM') w KPiR: 20. dzień miesiąca
+    następującego po miesiącu uzyskania (§ 11 ust. 2 i § 14 rozporządzenia o KPiR,
+    Dz.U. 2025 poz. 1299). Przypadający na sobotę, niedzielę albo święto przesuwa się na
+    dzień roboczy (art. 12 § 5 Ordynacji podatkowej)."""
+    rok, miesiac = int(okres[:4]), int(okres[5:7])
+    nastepny_rok, nastepny_miesiac = _nastepny_miesiac(rok, miesiac)
+    return przesun_na_dzien_roboczy(date(nastepny_rok, nastepny_miesiac, 20))
+
+
 def _nastepne_wystapienie_cykliczne(od_daty: date, dzien_miesiaca: int) -> tuple[date, date]:
     """Zwraca (data_ustawowa, data_efektywna) najbliższego, jeszcze
     nieminionego wystąpienia reguły cyklicznej `dzien_miesiaca` liczonego

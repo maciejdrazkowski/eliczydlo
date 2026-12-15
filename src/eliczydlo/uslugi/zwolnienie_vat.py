@@ -912,6 +912,38 @@ def naliczony_przed_utrata(
     return tuple(wynik)
 
 
+@dataclass(frozen=True)
+class KorektaKosztowVat:
+    """VAT zakupów sprzed utraty zwolnienia, który właściciel odlicza w miesiącu utraty
+    (art. 91 ust. 7d ustawy o VAT). Ten VAT był w kosztach KPiR, bo w okresie zwolnienia nie
+    było czego odliczać, więc jego koszt trzeba skorygować (objaśnienie 15 do rozporządzenia
+    o KPiR). `miesiac_utraty` to miesiąc dnia utraty, `kwota` to suma VAT tych zakupów."""
+
+    miesiac_utraty: str
+    kwota: Decimal
+    faktury: tuple[int, ...]
+
+
+def korekta_kosztow_vat(cfg: Konfiguracja, conn: sqlite3.Connection, *, rok: int) -> KorektaKosztowVat | None:
+    """Wyzwalacz korekty kosztu VAT po utracie zwolnienia w `rok`: `None`, gdy zwolnienie
+    nie straciło mocy albo żaden zakup sprzed utraty nie został ustalony do odliczenia.
+    Liczy te same zbiory co P_48 miesiąca utraty, więc kwota zgadza się z deklaracją."""
+    dzien_utraty = _dzien_bez_zwolnienia(cfg, conn, rok)
+    if dzien_utraty is None:
+        return None
+    miesiac = dzien_utraty.isoformat()[:7]
+    dopisane = korekty_zakupu(cfg, conn, miesiac).dopisane
+    if not dopisane:
+        return None
+    wybrane = [w for w in naliczony_przed_utrata(cfg, conn, rok) if w.faktura_zakupu_id in dopisane]
+    kwota = sum((w.vat for w in wybrane), _ZERO).quantize(_GROSZ)
+    return KorektaKosztowVat(
+        miesiac_utraty=miesiac,
+        kwota=kwota,
+        faktury=tuple(sorted(w.faktura_zakupu_id for w in wybrane)),
+    )
+
+
 def korekty_zakupu(cfg: Konfiguracja, conn: sqlite3.Connection, okres: str) -> KorektyZakupu:
     """Wyłączenia i dopisania zakupów dla P_48 miesiąca `okres` ('RRRR-MM').
 

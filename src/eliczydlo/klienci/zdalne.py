@@ -240,6 +240,7 @@ _ZAPISY_PROSTE: tuple[str, ...] = (
     "oznacz_dokumenty_rozne",
     "oznacz_kontrole_zakonczona",
     "oznacz_zakup_jako_nie_srodek",
+    "oznacz_zakup_jako_reprezentacje",
     "pomin_fakture_zakupu",
     "potwierdz_monitoring",
     "powiaz_dokument_z_encja",

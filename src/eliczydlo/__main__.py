@@ -856,6 +856,8 @@ def _polecenie_kpir_zaksieguj_przychod(args: argparse.Namespace) -> int:
         return 1
 
     print(f"Zaksięgowano przychód jako kpir_wpis id={wynik.wpis_id}.")
+    if wynik.ostrzezenie is not None:
+        print(f"OSTRZEŻENIE: {wynik.ostrzezenie}")
     _wypisz_eksport(wynik.eksport)
     conn.close()
     return 0
@@ -7298,6 +7300,60 @@ def _polecenie_kpir_srodek_nie_srodek(args: argparse.Namespace) -> int:
     return 0
 
 
+def _polecenie_kpir_korekta_vat(args: argparse.Namespace) -> int:
+    """`kpir korekta-vat --rok R`: korekta kosztu o VAT odliczony po utracie zwolnienia
+    (art. 113 ust. 5 VAT, objaśnienie 15). Wpis idzie do miesiąca po miesiącu utraty."""
+    from eliczydlo.bledy import KpirError
+    from eliczydlo.uslugi import kpir as uslugi_kpir
+
+    cfg, conn = _otworz_baze(args)
+    try:
+        wynik = uslugi_kpir.zaksieguj_korekte_vat_po_utracie_i_eksportuj(
+            cfg, conn, kontekst=_kontekst(cfg, "kpir korekta-vat"), rok=args.rok
+        )
+    except (ValueError, KpirError) as e:
+        print(f"BLĄD: {e}")
+        conn.close()
+        return 1
+    print(
+        f"Korekta kosztu o VAT wpisana jako kpir_wpis id={wynik.wpis_id} za {wynik.miesiac}: "
+        f"VAT {wynik.kwota_vat} zł, koszty zmniejszone o {wynik.redukcja} zł, "
+        f"przychód {wynik.przychod} zł."
+    )
+    _wypisz_eksport(wynik.eksport)
+    conn.close()
+    return 0
+
+
+def _polecenie_kpir_reprezentacja(args: argparse.Namespace) -> int:
+    """`kpir reprezentacja --faktura-id N`: człowiek oznacza zakup jako reprezentację
+    (art. 23 ust. 1 pkt 23 PIT), koszt w KPiR przy księgowaniu wyniesie zero."""
+    from eliczydlo.uslugi import kpir as uslugi_kpir
+
+    cfg, conn = _otworz_baze(args)
+    try:
+        uslugi_kpir.oznacz_zakup_jako_reprezentacje(
+            cfg,
+            conn,
+            kontekst=_kontekst(cfg, "kpir reprezentacja"),
+            faktura_zakupu_id=args.faktura_id,
+            reprezentacja=not args.cofnij,
+        )
+    except ValueError as e:
+        print(f"BŁĄD: {e}")
+        conn.close()
+        return 1
+    if args.cofnij:
+        print(f"Zakup id={args.faktura_id}: cofnięto oznaczenie reprezentacji.")
+    else:
+        print(
+            f"Zakup id={args.faktura_id} oznaczony jako reprezentacja. Przy księgowaniu "
+            "koszt w KPiR wyniesie zero."
+        )
+    conn.close()
+    return 0
+
+
 def _polecenie_kpir_srodek_trwaly_zbycie(args: argparse.Namespace) -> int:
     """`srodki-trwale zbycie` (i alias `kpir srodek-trwaly zbycie`)
     — wyjście składnika majątku z firmy.
@@ -10753,6 +10809,21 @@ def _uruchom(argv: list[str] | None = None) -> int:
             "powyżej 10 000 zł wartości początkowej (z VAT nieodliczonym) koszt nie idzie "
             "do KPiR, tylko odpisami z ewidencji (art. 22d ust. 1 PIT)"
         ),
+    )
+
+    korekta_vat_parser = kpir_sub.add_parser(
+        "korekta-vat",
+        help="korekta kosztu o VAT po utracie zwolnienia z VAT (art. 113 ust. 5 VAT): wpis w miesiącu po utracie",
+    )
+    korekta_vat_parser.add_argument("--rok", type=int, required=True, metavar="RRRR")
+
+    reprezentacja_parser = kpir_sub.add_parser(
+        "reprezentacja",
+        help="oznacz zakup jako reprezentację (art. 23 ust. 1 pkt 23 PIT): koszt zerowany; tylko przed zaksięgowaniem",
+    )
+    reprezentacja_parser.add_argument("--faktura-id", type=int, required=True, metavar="ID")
+    reprezentacja_parser.add_argument(
+        "--cofnij", action="store_true", help="cofa oznaczenie reprezentacji"
     )
 
     reguly_zakupu_parser = kpir_sub.add_parser(
@@ -14600,6 +14671,10 @@ def _uruchom(argv: list[str] | None = None) -> int:
                 return _polecenie_kpir_zaksieguj_zakup_zagraniczny(args)
             if args.zaksieguj_typ == "przychod":
                 return _polecenie_kpir_zaksieguj_przychod(args)
+        if args.kpir_polecenie == "korekta-vat":
+            return _polecenie_kpir_korekta_vat(args)
+        if args.kpir_polecenie == "reprezentacja":
+            return _polecenie_kpir_reprezentacja(args)
         if args.kpir_polecenie == "reguly-zakupu":
             if args.reguly_zakupu_polecenie == "lista":
                 return _polecenie_kpir_reguly_zakupu_lista(args)
