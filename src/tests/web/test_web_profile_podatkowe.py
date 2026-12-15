@@ -70,7 +70,7 @@ def test_zaplanuj_zamyka_biezacy_profil_dniem_poprzedzajacym(klient, konto, csrf
 
 @pokrywa_mutacje("ustaw_metode_kasowa_profilu")
 def test_ustaw_metode_kasowa_zapisuje_odpowiedz_w_profilu(klient, konto, csrf_sesji, ustawienia):
-    _post(klient, csrf_sesji, "/profile-podatkowe/dodaj", czestotliwosc_jpk="kwartalna", metoda_kasowa="nie")
+    _post(klient, csrf_sesji, "/profile-podatkowe/dodaj", status_vat="czynny", czestotliwosc_jpk="kwartalna", metoda_kasowa="nie")
     odp = _post(
         klient,
         csrf_sesji,

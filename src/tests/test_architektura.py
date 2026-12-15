@@ -876,7 +876,7 @@ _R8_POD_BRAMA: dict[str, Callable[[Konfiguracja, sqlite3.Connection], object]] =
         nazwa_urzedu="Urząd Skarbowy",
         adres_urzedu="ul. Testowa 1, 80-000 Gdańsk",
     ),
-    "ustaw_metode_kasowa_profilu": lambda cfg, conn: uslugi_podatki.ustaw_metode_kasowa(
+    "ustaw_metode_kasowa": lambda cfg, conn: uslugi_podatki.ustaw_metode_kasowa(
         cfg,
         conn,
         kontekst=kontekst_testowy("reguła 8"),
@@ -1173,8 +1173,8 @@ def test_regula_8_obie_listy_wyczerpuja_publiczne_funkcje_modulu():
         f"  bez przypisania (dopisz do jednej z list, z powodem): {sorted(publiczne - opisane)}\n"
         f"  na liście, a nie ma ich w module (wykreśl): {sorted(opisane - publiczne)}"
     )
-    assert len(_R8_POD_BRAMA) == 22 and len(_R8_JAWNIE_WSPOLNE) == 7, (
-        "Zestawienie wylicza 22 funkcje pod bramą i 7 jawnie wspólnych; "
+    assert len(_R8_POD_BRAMA) == 23 and len(_R8_JAWNIE_WSPOLNE) == 7, (
+        "Zestawienie wylicza 23 funkcje pod bramą i 7 jawnie wspólnych; "
         "ręczna suma składek za pierwszy niepełny miesiąc "
         "`zapisz_skladke_reczna` jest pod bramą, bo zapisuje składkę "
         "przedsiębiorcy, a spółka jej nie ma; "
