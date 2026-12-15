@@ -87,6 +87,18 @@ class CertyfikatKSeF:
 
 
 
+@dataclass(frozen=True)
+class CertyfikatOffline:
+    """Klucz prywatny i numer seryjny certyfikatu offline KSeF do podpisu KOD II.
+
+    Numer seryjny to numer X.509 w hex, wielkimi literami, z parzystą liczbą
+    cyfr, tak jak wymaga ścieżka kodu weryfikacji certyfikatu. Klucz trzymamy
+    jako obiekt `cryptography`, tak jak w `CertyfikatKSeF`."""
+
+    klucz: EllipticCurvePrivateKey | RSAPrivateKey
+    numer_seryjny: str
+
+
 #: Dopuszczalne wartości `[sekrety] zrodlo`.
 #: `dpapi` to laptop: pliki w `[sekrety] katalog`, hasło do `.p12`
 #: zaszyfrowane DPAPI w `secrets.toml`. `systemd-credentials` to serwer:
@@ -495,6 +507,37 @@ def wczytaj_certyfikat_ksef(cfg: Konfiguracja, srodowisko: str) -> CertyfikatKSe
     return CertyfikatKSeF(
         cert_pem=cert_pem, klucz=klucz, ostrzezenie_bezpieczenstwa=ostrzezenie
     )
+
+
+def wczytaj_certyfikat_offline_ksef(cfg: Konfiguracja, srodowisko: str) -> CertyfikatOffline | None:
+    """Wczytuje `ksef-offline-{srodowisko}.p12` zapisany przez `ksef.certyfikaty`.
+
+    Zwraca `None`, gdy pliku nie ma: wołający odmawia tylko te PDF-y, które bez
+    KOD II nie mogą powstać. Plik zapisany jest bez hasła (`zapisz_p12_ksef`),
+    więc nie czyta się go hasłem do pliku logowania. Klucz tylko EC P-256 albo
+    RSA min. 2048 bitów, bo tylko te algorytmy KOD II opisuje dokumentacja KSeF."""
+    nazwa_p12 = f"ksef-offline-{srodowisko}.p12"
+    plik = sciezka_sekretu(cfg, nazwa_p12)
+    if not plik.is_file():
+        return None
+    try:
+        klucz, cert, _dodatkowe = pkcs12.load_key_and_certificates(plik.read_bytes(), None)
+    except Exception as exc:  # cryptography rzuca różne typy zależnie od wady pliku
+        raise SekretyError(f"Nie udało się odczytać {plik}: {exc}", kod="sekrety.certyfikat_offline_nieczytelny") from exc
+    if klucz is None or cert is None:
+        raise SekretyError(f"{plik} nie zawiera kompletnej pary klucz+certyfikat", kod="sekrety.certyfikat_offline_bez_pary")
+    if isinstance(klucz, EllipticCurvePrivateKey):
+        if klucz.curve.name != "secp256r1":
+            raise SekretyError(f"{plik}: KOD II wymaga krzywej P-256, a klucz jest na {klucz.curve.name}", kod="sekrety.certyfikat_offline_zla_krzywa")
+    elif isinstance(klucz, RSAPrivateKey):
+        if klucz.key_size < 2048:
+            raise SekretyError(f"{plik}: KOD II wymaga RSA min. 2048 bitów, a klucz ma {klucz.key_size}", kod="sekrety.certyfikat_offline_za_krotki_klucz")
+    else:
+        raise SekretyError(f"{plik} zawiera klucz typu {type(klucz).__name__}, którym nie podpisze się KOD II", kod="sekrety.certyfikat_offline_zly_typ_klucza")
+    numer_hex = f"{cert.serial_number:X}"
+    if len(numer_hex) % 2:
+        numer_hex = "0" + numer_hex
+    return CertyfikatOffline(klucz=klucz, numer_seryjny=numer_hex)
 
 
 def wczytaj_klucz_gus(cfg: Konfiguracja) -> str | None:

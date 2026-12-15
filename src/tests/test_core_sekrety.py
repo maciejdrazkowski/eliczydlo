@@ -7,7 +7,7 @@ from datetime import datetime, timedelta, timezone
 import pytest
 from cryptography import x509
 from cryptography.hazmat.primitives import hashes, serialization
-from cryptography.hazmat.primitives.asymmetric import rsa
+from cryptography.hazmat.primitives.asymmetric import ec, rsa
 from cryptography.hazmat.primitives.serialization import pkcs12
 from cryptography.x509.oid import NameOID
 
@@ -201,3 +201,58 @@ def test_jawne_haslo_nadal_dziala_ale_ostrzega(cfg, capsys):
     # Samo hasło nigdy nie trafia do komunikatu.
     assert "tajne-haslo" not in wynik.ostrzezenie_bezpieczenstwa
     assert capsys.readouterr().out == ""
+
+
+def _cert_der(klucz, serial: int) -> bytes:
+    name = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, "Test offline")])
+    cert = (
+        x509.CertificateBuilder()
+        .subject_name(name)
+        .issuer_name(name)
+        .public_key(klucz.public_key())
+        .serial_number(serial)
+        .not_valid_before(datetime.now(timezone.utc) - timedelta(days=1))
+        .not_valid_after(datetime.now(timezone.utc) + timedelta(days=1))
+        .sign(klucz, hashes.SHA256())
+    )
+    return cert.public_bytes(serialization.Encoding.DER)
+
+
+def test_offline_brak_pliku_zwraca_none(cfg):
+    assert sekrety.wczytaj_certyfikat_offline_ksef(cfg, "test") is None
+
+
+@pytest.mark.parametrize(
+    ("serial", "oczekiwany"),
+    [(0x5, "05"), (0x0ABC, "0ABC"), (0x01F20A5D352AE590, "01F20A5D352AE590")],
+)
+def test_offline_numer_seryjny_hex_wielkimi_z_parzysta_liczba_cyfr(cfg, serial, oczekiwany):
+    """Zapis i odczyt tą samą drogą co u programu: numer seryjny w KOD II to hex
+    wielkimi literami z parzystą liczbą cyfr, bez zgadywania wiodącego zera."""
+    klucz = ec.generate_private_key(ec.SECP256R1())
+    sekrety.zapisz_p12_ksef(cfg, "ksef-offline-test.p12", cert_der=_cert_der(klucz, serial), klucz=klucz)
+
+    wynik = sekrety.wczytaj_certyfikat_offline_ksef(cfg, "test")
+
+    assert wynik is not None
+    assert wynik.numer_seryjny == oczekiwany
+    assert isinstance(wynik.klucz, ec.EllipticCurvePrivateKey)
+
+
+def test_offline_klucz_ec_innej_krzywej_to_odmowa(cfg):
+    klucz = ec.generate_private_key(ec.SECP384R1())
+    sekrety.zapisz_p12_ksef(cfg, "ksef-offline-test.p12", cert_der=_cert_der(klucz, 7), klucz=klucz)
+
+    with pytest.raises(SekretyError) as blad:
+        sekrety.wczytaj_certyfikat_offline_ksef(cfg, "test")
+    assert blad.value.kod == "sekrety.certyfikat_offline_zla_krzywa"
+
+
+def test_offline_rsa_1024_to_odmowa(cfg):
+    """Dokumentacja KSeF wymaga RSA min. 2048 bitów; słabszy klucz nie podpisze KOD II."""
+    klucz = rsa.generate_private_key(public_exponent=65537, key_size=1024)
+    sekrety.zapisz_p12_ksef(cfg, "ksef-offline-test.p12", cert_der=_cert_der(klucz, 7), klucz=klucz)
+
+    with pytest.raises(SekretyError) as blad:
+        sekrety.wczytaj_certyfikat_offline_ksef(cfg, "test")
+    assert blad.value.kod == "sekrety.certyfikat_offline_za_krotki_klucz"
