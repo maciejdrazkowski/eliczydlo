@@ -1160,6 +1160,7 @@ def przebieg_cli(tmp_path_factory: pytest.TempPathFactory) -> PrzebiegCli:
 _KOLEJNOSC_OGNIW: tuple[str, ...] = (
     "podmiot zaloz",
     "ksiegi okres otworz",
+    "ksiegi osoba ustal",
     "ksiegi konto zasiej",
     "cit profil ustal",
     "bank rachunek dodaj",

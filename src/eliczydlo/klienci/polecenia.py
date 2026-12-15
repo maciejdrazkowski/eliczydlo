@@ -5763,6 +5763,40 @@ def eksportuj_sprawozdanie(
     )
 
 
+def ustal_osobe_odpowiedzialna(
+    cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst, nazwa: str
+) -> str:
+    """Osoba odpowiedzialna za zapisy od początku ostatniego okresu obrotowego
+    (UoR art. 14 ust. 4). To ten sam skutek co `ksiegi osoba ustal` z datą
+    początku okresu.
+
+    Ekran nie wybiera dnia sam: zmiana osoby w tym samym okresie to decyzja
+    z innym dniem obowiązywania, a ta wymaga polecenia CLI."""
+    okres = _okres_ostatni(conn)
+    if okres is None:
+        raise RuntimeError(
+            "Nie ma żadnego okresu obrotowego, więc nie ma komu przypisać zapisów. "
+            "Okres zakłada polecenie `ksiegi okres otworz`."
+        )
+    uslugi_ksiegi.ustal_osobe_ksiag(conn, kontekst=kontekst, nazwa=nazwa, od=okres.data_od)
+    return f"Osoba odpowiedzialna za zapisy od {okres.data_od.isoformat()}: {nazwa.strip()}."
+
+
+def wydruk_dziennika(cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst) -> Path:
+    """Wydruk dziennika ostatniego okresu obrotowego, z datą dzisiejszą jako
+    datą sporządzenia (art. 13 ust. 4 pkt 2). Ten sam plik co CLI
+    `ksiegi wydruk-dziennika`."""
+    okres = _okres_ostatni(conn)
+    if okres is None:
+        raise RuntimeError(
+            "Nie ma żadnego okresu obrotowego, więc nie ma czego drukować. "
+            "Okres zakłada polecenie `ksiegi okres otworz`."
+        )
+    return uslugi_ksiegi.eksportuj_wydruk_dziennika(
+        cfg, conn, kontekst=kontekst, okres_id=okres.id, data_sporzadzenia=date.today()
+    )
+
+
 # ---------------------------------------------------------------------
 # CIT — pięć adapterów
 # nad `uslugi.cit`, wyłącznie dla podmiotu na księgach handlowych.

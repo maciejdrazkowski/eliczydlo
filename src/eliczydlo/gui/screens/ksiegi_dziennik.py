@@ -34,7 +34,9 @@ from __future__ import annotations
 from PySide6.QtWidgets import (
     QHBoxLayout,
     QHeaderView,
+    QInputDialog,
     QLabel,
+    QMessageBox,
     QPushButton,
     QScrollArea,
     QSizePolicy,
@@ -48,6 +50,7 @@ from PySide6.QtWidgets import (
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.gui import polecenia, styl
 from eliczydlo.gui.dialogi import PowlokaEkranu, pokaz_blad_domenowy
+from eliczydlo.gui.pliki_zdalne import opis_pliku
 from eliczydlo.gui.polecenia import DziennikOkresu, WierszDziennika
 from eliczydlo.gui.powloka import (
     STAN_INFORMACJA,
@@ -62,6 +65,8 @@ from eliczydlo.gui.powloka import (
 from eliczydlo.gui.watek_bazy import WatekBazy
 
 _POL_DZIENNIK = "ksiegi_dziennik"
+_POL_OSOBA = "ksiegi_dziennik_osoba"
+_POL_WYDRUK = "ksiegi_dziennik_wydruk"
 
 _NAGLOWKI = (
     "Nr",
@@ -84,9 +89,9 @@ _PUSTY = "Ten okres nie ma jeszcze ani jednego dekretu."
 #: komentarz przy `_ZAKRES` w `ksiegi_plan_kont.py`: to zdanie stało
 #: kiedyś ze składnią CLI w backtickach.
 _ZAKRES = (
-    "Ten ekran dziennik POKAZUJE, nie księguje. Zaksięgowanie nowego "
-    "dekretu i jego storno robi się poza tym oknem, w wierszu poleceń "
-    "programu."
+    "Ten ekran POKAZUJE dziennik i nie księguje w nim dekretów. Tu można "
+    "wskazać osobę odpowiedzialną za zapisy i zrobić wydruk dziennika; "
+    "zaksięgowanie nowego dekretu i jego storno robi się poza tym oknem."
 )
 
 _SZCZEGOLY_PUSTO = "Wybierz dekret w tabeli, aby zobaczyć jego szczegóły."
@@ -168,12 +173,18 @@ class EkranDziennik(QWidget):
         # identyczny komentarz w `ksiegi_plan_kont.py`.
         self._przycisk_odswiez = QPushButton("Odśwież")
         self._przycisk_odswiez.clicked.connect(self.odswiez)
+        self._przycisk_osoba = QPushButton("Osoba odpowiedzialna…")
+        self._przycisk_osoba.clicked.connect(self.ustal_osobe)
+        self._przycisk_wydruk = QPushButton("Wydruk dziennika")
+        self._przycisk_wydruk.clicked.connect(self.wydruk)
 
         naglowek_karty = QHBoxLayout()
         tytul_karty = QLabel("Dziennik")
         tytul_karty.setProperty("rola", "naglowek-karty")
         naglowek_karty.addWidget(tytul_karty)
         naglowek_karty.addStretch(1)
+        naglowek_karty.addWidget(self._przycisk_osoba)
+        naglowek_karty.addWidget(self._przycisk_wydruk)
         naglowek_karty.addWidget(self._przycisk_odswiez)
 
         karta_tabeli = Karta()
@@ -231,11 +242,34 @@ class EkranDziennik(QWidget):
 
         self._watek.wynik_gotowy.connect(self._wynik_gotowy)
         self._watek.router_bledow.zarejestruj(_POL_DZIENNIK, self._blad)
+        self._watek.router_bledow.zarejestruj(_POL_OSOBA, self._blad_akcji)
+        self._watek.router_bledow.zarejestruj(_POL_WYDRUK, self._blad_akcji)
 
     def odswiez(self) -> None:
         self._przycisk_odswiez.setEnabled(False)
         self._zaslona.pokaz("Wczytywanie dziennika…")
         self._kontekst.wyslij(self._watek, _POL_DZIENNIK, polecenia.pobierz_dziennik)
+
+    def ustal_osobe(self) -> None:
+        """Pyta o nazwę osoby odpowiedzialnej od początku okresu. Zapis idzie
+        przez to samo polecenie, co CLI `ksiegi osoba ustal`."""
+        nazwa, ok = QInputDialog.getText(
+            self,
+            "Osoba odpowiedzialna",
+            "Imię i nazwisko osoby odpowiedzialnej za zapisy od początku okresu:",
+        )
+        if not ok or not nazwa.strip():
+            return
+        self._przycisk_osoba.setEnabled(False)
+        self._zaslona.pokaz("Zapisywanie osoby odpowiedzialnej…")
+        self._kontekst.wyslij(
+            self._watek, _POL_OSOBA, polecenia.ustal_osobe_odpowiedzialna, nazwa=nazwa
+        )
+
+    def wydruk(self) -> None:
+        self._przycisk_wydruk.setEnabled(False)
+        self._zaslona.pokaz("Zapisywanie wydruku…")
+        self._kontekst.wyslij(self._watek, _POL_WYDRUK, polecenia.wydruk_dziennika)
 
     def _podmiot_zmieniony(self, entity_id: str) -> None:
         self._wiersze = ()
@@ -254,6 +288,18 @@ class EkranDziennik(QWidget):
             self._przycisk_odswiez.setEnabled(True)
             self._zaslona.ukryj()
             self._pokaz(wynik)  # type: ignore[arg-type]
+        elif id_polecenia == _POL_OSOBA:
+            self._odblokuj_akcje()
+            QMessageBox.information(self, "Osoba odpowiedzialna", str(wynik))
+        elif id_polecenia == _POL_WYDRUK:
+            self._odblokuj_akcje()
+            plik = opis_pliku(str(wynik), tryb_zdalny=self._watek.tryb_zdalny)
+            QMessageBox.information(self, "Wydruk dziennika", f"Zapisano {plik}.")
+
+    def _odblokuj_akcje(self) -> None:
+        self._przycisk_osoba.setEnabled(True)
+        self._przycisk_wydruk.setEnabled(True)
+        self._zaslona.ukryj()
 
     def _pokaz(self, dziennik: DziennikOkresu) -> None:
         self._ustaw_szczegoly(None)
@@ -332,4 +378,10 @@ class EkranDziennik(QWidget):
         self._przycisk_odswiez.setEnabled(True)
         self._zaslona.ukryj()
         self._etykieta_stan.setText("Nie udało się wczytać dziennika.")
+        pokaz_blad_domenowy(self, wyjatek)
+
+    def _blad_akcji(self, id_polecenia: object, wyjatek: BaseException) -> None:
+        if not self._kontekst.przyjmij(id_polecenia):
+            return
+        self._odblokuj_akcje()
         pokaz_blad_domenowy(self, wyjatek)
