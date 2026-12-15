@@ -175,6 +175,7 @@ MAPA: dict[str, Wpis] = {
     # --- etap: kartoteki, księgi handlowe, centrum ---
     "zapisz_profil_podatkowy": Wpis("profile_podatkowe", "5"),
     "zaplanuj_zmiane_profilu_podatkowego": Wpis("profile_podatkowe", "5"),
+    "ustaw_metode_kasowa_profilu": Wpis("profile_podatkowe", "5"),
     "zapisz_profil_ubezpieczonego": Wpis("profile_ubezpieczeniowe", "5"),
     "zapisz_okres_ubezpieczenia": Wpis("profile_ubezpieczeniowe", "5"),
     "zapisz_skladke_reczna": Wpis("profile_ubezpieczeniowe", "5"),

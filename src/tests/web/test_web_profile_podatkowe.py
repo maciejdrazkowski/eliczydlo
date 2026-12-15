@@ -29,6 +29,7 @@ DANE = {
     "nazwa_urzedu": "Urząd Skarbowy testowy",
     "adres_urzedu": "ul. Urzędowa 1, 00-001 Testowo",
     "nip_urzedu": "",
+    "metoda_kasowa": "nie",
 }
 
 PROFILE = "SELECT obowiazuje_od, obowiazuje_do, forma_opodatkowania FROM profil_podatkowy ORDER BY obowiazuje_od"
@@ -65,6 +66,21 @@ def test_zaplanuj_zamyka_biezacy_profil_dniem_poprzedzajacym(klient, konto, csrf
     assert odp.status_code == 200 and "Zaplanowano zmianę profilu" in odp.text
     assert wiersze(ustawienia, PROFILE) == [("2026-01-01", "2026-06-30", "liniowy"), ("2026-07-01", None, "skala")]
     assert liczba_dziennika(ustawienia, "profil_podatkowy_zmiana_zaplanowana") == 1
+
+
+@pokrywa_mutacje("ustaw_metode_kasowa_profilu")
+def test_ustaw_metode_kasowa_zapisuje_odpowiedz_w_profilu(klient, konto, csrf_sesji, ustawienia):
+    _post(klient, csrf_sesji, "/profile-podatkowe/dodaj", czestotliwosc_jpk="kwartalna", metoda_kasowa="nie")
+    odp = _post(
+        klient,
+        csrf_sesji,
+        "/profile-podatkowe/metoda-kasowa",
+        token=TOKEN + "m",
+        profil_id="1",
+        metoda_kasowa="tak",
+    )
+    assert odp.status_code == 200 and "Zapisano metodę kasową w profilu nr 1" in odp.text
+    assert wiersze(ustawienia, "SELECT metoda_kasowa FROM profil_podatkowy") == [(1,)]
 
 
 def test_dodanie_drugiego_otwartego_profilu_jest_odmowa_bez_skutku(klient, konto, csrf_sesji, ustawienia):

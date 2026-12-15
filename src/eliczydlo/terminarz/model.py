@@ -209,6 +209,20 @@ _REGULY_CYKLICZNE: tuple[tuple[int, str], ...] = (
     REGULA_JPK_VAT,
 )
 
+def termin_zawiadomienia_kwartalnego(poczatek_kwartalu: date) -> Termin:
+    """Zawiadomienie naczelnika US o przejściu na deklaracje kwartalne VAT (art. 99 ust. 3 pkt 1
+    ustawy o VAT, t.j. Dz.U. 2026 poz. 1263): najpóźniej do 25. dnia drugiego miesiąca
+    kwartału, za który po raz pierwszy będzie złożona kwartalna deklaracja. Przesunięcie na
+    dzień roboczy jak przy pozostałych terminach ustawowych (`przesun_na_dzien_roboczy`).
+    Dla podatnika na metodzie kasowej (art. 99 ust. 2) zawiadomienia nie ma."""
+    ustawowa = date(poczatek_kwartalu.year, poczatek_kwartalu.month + 1, 25)
+    return Termin(
+        data=przesun_na_dzien_roboczy(ustawowa),
+        opis="Zawiadomienie o kwartalnych deklaracjach VAT (art. 99 ust. 3 ustawy o VAT)",
+        data_ustawowa=ustawowa,
+    )
+
+
 #: (data ustawowa, opis) — terminy jednorazowe zestawu domyślnego.
 _TERMINY_JEDNORAZOWE: tuple[tuple[date, str], ...] = (TERMIN_JPK_PKPIR_2026,)
 

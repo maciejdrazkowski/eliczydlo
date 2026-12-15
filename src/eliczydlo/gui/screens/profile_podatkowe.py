@@ -95,6 +95,7 @@ from eliczydlo.gui.powloka import (
     zastosuj_wyglad_tabeli,
 )
 from eliczydlo.gui.watek_bazy import WatekBazy
+from eliczydlo.podatki import profil as podatki_profil
 from eliczydlo.podatki import urzedy as podatki_urzedy
 from eliczydlo.podatki.urzedy import WpisUrzedu
 from eliczydlo.uslugi.podatki import DaneProfiliPodatkowych, ProfilPodatkowy, WpisHistorii
@@ -103,6 +104,7 @@ _POL_DANE = "profile_podatkowe_dane"
 _POL_DODAJ = "profile_podatkowe_dodaj"
 _POL_ZAPLANUJ = "profile_podatkowe_zaplanuj"
 _POL_HISTORIA = "profile_podatkowe_historia"
+_POL_METODA = "profile_podatkowe_metoda_kasowa"
 
 _KOLUMNY = ("Bieżący", "Obowiązuje od", "Obowiązuje do", "Forma", "VAT", "JPK", "Urząd")
 
@@ -122,6 +124,11 @@ _STATUSY_VAT: tuple[tuple[str, str], ...] = (
 _CZESTOTLIWOSCI_JPK: tuple[tuple[str, str], ...] = (
     ("miesieczna", "Miesięczna"),
     ("kwartalna", "Kwartalna"),
+)
+# Odpowiedź o metodzie kasowej (art. 21 ust. 1 ustawy o VAT): zamknięty zbiór tak/nie.
+_METODY_KASOWE: tuple[tuple[str, str], ...] = (
+    ("tak", "Tak — metoda kasowa"),
+    ("nie", "Nie"),
 )
 
 
@@ -162,6 +169,11 @@ class _ProfilDialog(QDialog):
         self._czestotliwosc_jpk = QComboBox()
         _wypelnij_combo(self._czestotliwosc_jpk, _CZESTOTLIWOSCI_JPK)
 
+        # Bez wstępnego wyboru: odpowiedź o metodzie kasowej musi wpisać człowiek.
+        self._metoda_kasowa = QComboBox()
+        _wypelnij_combo(self._metoda_kasowa, _METODY_KASOWE)
+        self._metoda_kasowa.setCurrentIndex(-1)
+
         # Kod wybierany z WYKAZU (lista zamiast wpisywania), początkowo bez
         # wyboru: program nie ma prawa zgadywać urzędu (reguła „Program nie
         # zgaduje"), a odmowa pustego pola jest ta sama co po stronie CLI.
@@ -182,6 +194,7 @@ class _ProfilDialog(QDialog):
         uklad_formularza.addRow("Forma opodatkowania:", self._forma)
         uklad_formularza.addRow("Status VAT:", self._status_vat)
         uklad_formularza.addRow("Częstotliwość JPK:", self._czestotliwosc_jpk)
+        uklad_formularza.addRow("Metoda kasowa (art. 21, przy kwartalnym JPK):", self._metoda_kasowa)
         uklad_formularza.addRow("Kod urzędu skarbowego:", self._kod_urzedu)
         uklad_formularza.addRow("Nazwa urzędu:", self._nazwa_urzedu)
         uklad_formularza.addRow("Adres urzędu:", self._adres_urzedu)
@@ -215,6 +228,8 @@ class _ProfilDialog(QDialog):
             brakujace.append("nazwa urzędu")
         if not self._adres_urzedu.text().strip():
             brakujace.append("adres urzędu")
+        if self._czestotliwosc_jpk.currentData() == "kwartalna" and self._metoda_kasowa.currentData() is None:
+            brakujace.append("metoda kasowa (art. 21, przy kwartalnym JPK)")
         if brakujace:
             QMessageBox.warning(
                 self, "Brak danych", "Uzupełnij: " + ", ".join(brakujace) + "."
@@ -246,6 +261,11 @@ class _ProfilDialog(QDialog):
 
     def czestotliwosc_jpk(self) -> str:
         return str(self._czestotliwosc_jpk.currentData())
+
+    def metoda_kasowa(self) -> bool | None:
+        # `None` = brak wyboru; czy profil go wymaga, rozstrzyga usługa (kwartalny), nie okno.
+        wybor = self._metoda_kasowa.currentData()
+        return None if wybor is None else wybor == "tak"
 
     def kod_urzedu_skarbowego(self) -> str:
         kod = self._kod_urzedu.currentData()
@@ -363,11 +383,15 @@ class EkranProfilePodatkowe(QWidget):
         self._przycisk_historia = QPushButton("Pokaż pełną historię zmian…")
         self._przycisk_historia.setEnabled(False)
         self._przycisk_historia.clicked.connect(self._pokaz_historie)
+        self._przycisk_metoda = QPushButton("Ustaw metodę kasową…")
+        self._przycisk_metoda.setEnabled(False)
+        self._przycisk_metoda.clicked.connect(self._ustaw_metode_kasowa)
 
         pasek_akcji = QHBoxLayout()
         pasek_akcji.addWidget(self._przycisk_dodaj)
         pasek_akcji.addWidget(self._przycisk_zaplanuj)
         pasek_akcji.addWidget(self._przycisk_historia)
+        pasek_akcji.addWidget(self._przycisk_metoda)
         pasek_akcji.addStretch()
 
         kafelki = QHBoxLayout()
@@ -419,7 +443,7 @@ class EkranProfilePodatkowe(QWidget):
 
         self._watek.wynik_gotowy.connect(self._wynik_gotowy)
         router = self._watek.router_bledow
-        for id_polecenia in (_POL_DANE, _POL_DODAJ, _POL_ZAPLANUJ, _POL_HISTORIA):
+        for id_polecenia in (_POL_DANE, _POL_DODAJ, _POL_ZAPLANUJ, _POL_HISTORIA, _POL_METODA):
             router.zarejestruj(id_polecenia, self._blad)
 
         # Dopiero TERAZ, po podłączeniu `connect`/rejestracji routera
@@ -485,6 +509,9 @@ class EkranProfilePodatkowe(QWidget):
         elif id_polecenia == _POL_HISTORIA:
             self._ustaw_zajety(False)
             self._pokaz_historie_wynik(wynik)  # type: ignore[arg-type]
+        elif id_polecenia == _POL_METODA:
+            self._ustaw_zajety(False)
+            self._pokaz()
 
     def _pokaz_dane(self, dane: DaneProfiliPodatkowych) -> None:
         self._dane = dane
@@ -570,6 +597,7 @@ class EkranProfilePodatkowe(QWidget):
         profil = self._zaznaczony_profil()
         self._ustaw_szczegoly(profil)
         self._przycisk_historia.setEnabled(profil is not None)
+        self._przycisk_metoda.setEnabled(profil is not None)
 
     def _ustaw_szczegoly(self, profil: ProfilPodatkowy | None) -> None:
         """Panel „Szczegóły rekordu" — patrz
@@ -590,6 +618,7 @@ class EkranProfilePodatkowe(QWidget):
                 ("Forma opodatkowania", profil.etykieta_formy),
                 ("Status VAT", profil.status_vat),
                 ("Częstotliwość JPK", profil.czestotliwosc_jpk),
+                ("Metoda kasowa (art. 21)", podatki_profil.etykieta_metody_kasowej(profil.metoda_kasowa)),
                 ("Urząd skarbowy", _etykieta_urzedu(profil)),
             )
         )
@@ -601,6 +630,7 @@ class EkranProfilePodatkowe(QWidget):
         self._pole_na_dzien.setEnabled(not zajety)
         self._przycisk_dodaj.setEnabled(not zajety)
         self._przycisk_zaplanuj.setEnabled(not zajety)
+        self._przycisk_metoda.setEnabled(not zajety)
         if zajety:
             self._przycisk_historia.setEnabled(False)
         else:
@@ -638,6 +668,7 @@ class EkranProfilePodatkowe(QWidget):
             nazwa_urzedu=dialog.nazwa_urzedu(),
             adres_urzedu=dialog.adres_urzedu(),
             nip_urzedu=dialog.nip_urzedu(),
+            metoda_kasowa=dialog.metoda_kasowa(),
         )
 
     def _zaplanuj_zmiane(self) -> None:
@@ -670,6 +701,38 @@ class EkranProfilePodatkowe(QWidget):
             nazwa_urzedu=dialog.nazwa_urzedu(),
             adres_urzedu=dialog.adres_urzedu(),
             nip_urzedu=dialog.nip_urzedu(),
+            metoda_kasowa=dialog.metoda_kasowa(),
+        )
+
+    def _ustaw_metode_kasowa(self) -> None:
+        # Odpowiedź tak/nie wpisuje człowiek, z potwierdzeniem; ta sama funkcja co CLI i strona.
+        profil = self._zaznaczony_profil()
+        if profil is None:
+            return
+        pytanie = QMessageBox(self)
+        pytanie.setWindowTitle("Metoda kasowa")
+        pytanie.setText(
+            f"Profil nr {profil.id} (od {profil.obowiazuje_od.isoformat()}): czy podatnik "
+            "rozlicza się metodą kasową (art. 21 ust. 1 ustawy o VAT)?"
+        )
+        przycisk_tak = pytanie.addButton("Tak", QMessageBox.ButtonRole.YesRole)
+        przycisk_nie = pytanie.addButton("Nie", QMessageBox.ButtonRole.NoRole)
+        pytanie.addButton("Anuluj", QMessageBox.ButtonRole.RejectRole)
+        pytanie.exec()
+        if pytanie.clickedButton() is przycisk_tak:
+            wartosc = True
+        elif pytanie.clickedButton() is przycisk_nie:
+            wartosc = False
+        else:
+            return
+        self._ustaw_zajety(True)
+        self._kontekst.wyslij(
+            self._watek,
+            _POL_METODA,
+            polecenia.ustaw_metode_kasowa_profilu,
+            opis=f"Metoda kasowa w profilu nr {profil.id}: {'tak' if wartosc else 'nie'}.",
+            profil_id=profil.id,
+            metoda_kasowa=wartosc,
         )
 
     def _pokaz_historie(self) -> None:

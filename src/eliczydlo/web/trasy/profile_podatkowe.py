@@ -15,6 +15,7 @@ from fastapi import APIRouter, Form, Request
 from fastapi.responses import Response
 
 from eliczydlo.klienci import polecenia
+from eliczydlo.podatki import profil as podatki_profil
 from eliczydlo.podatki import urzedy as podatki_urzedy
 from eliczydlo.web import operacje
 from eliczydlo.web.akcje import data_z_napisu, fragment_historii, uruchom, uzupelnij
@@ -27,6 +28,13 @@ EKRAN = Ekran(klucz="profile_podatkowe", sciezka="/profile-podatkowe")
 FORMY = (("liniowy", "PIT liniowy"), ("skala", "Skala podatkowa"), ("ryczalt", "Ryczałt"))
 STATUSY_VAT = (("czynny", "Czynny"), ("zwolniony", "Zwolniony"), ("niezarejestrowany", "Niezarejestrowany"))
 CZESTOTLIWOSCI_JPK = (("miesieczna", "Miesięczna"), ("kwartalna", "Kwartalna"))
+METODY_KASOWE = (("tak", "Tak — metoda kasowa"), ("nie", "Nie"))
+
+
+def _metoda_z_formularza(wartosc: str) -> bool | None:
+    """`tak`/`nie` z formularza; puste pole to brak odpowiedzi (`None`). Czy profil jej wymaga,
+    rozstrzyga usługa, nie formularz."""
+    return {"tak": True, "nie": False}.get(wartosc)
 
 KOLUMNY = (
     Kolumna("biezacy", "Bieżący"),
@@ -35,6 +43,7 @@ KOLUMNY = (
     Kolumna("forma", "Forma"),
     Kolumna("vat", "VAT"),
     Kolumna("jpk", "JPK"),
+    Kolumna("kasowa", "Metoda kasowa"),
     Kolumna("urzad", "Urząd"),
 )
 
@@ -55,6 +64,7 @@ def profile_podatkowe(request: Request) -> Response:
                 "forma": p.etykieta_formy,
                 "vat": p.status_vat,
                 "jpk": p.czestotliwosc_jpk,
+                "kasowa": podatki_profil.etykieta_metody_kasowej(p.metoda_kasowa),
                 "urzad": f"{p.kod_urzedu_skarbowego} — {p.nazwa_urzedu}",
             }
             for p in dane.profile
@@ -87,6 +97,8 @@ def profile_podatkowe(request: Request) -> Response:
             "formy": FORMY,
             "statusy_vat": STATUSY_VAT,
             "czestotliwosci_jpk": CZESTOTLIWOSCI_JPK,
+            "metody_kasowe": METODY_KASOWE,
+            "token_metoda": operacje.nowy_token(),
             "urzedy": opcje_urzedow,
             "token_dodaj": operacje.nowy_token(),
             "token_zaplanuj": operacje.nowy_token(),
@@ -115,6 +127,7 @@ def dodaj(
     nazwa_urzedu: str = Form(""),
     adres_urzedu: str = Form(""),
     nip_urzedu: str = Form(""),
+    metoda_kasowa: str = Form(""),
 ) -> Response:
     def wykonaj(kon: KontekstEkranu) -> list[str]:
         uzupelnij(
@@ -136,6 +149,7 @@ def dodaj(
             nazwa_urzedu=nazwa_urzedu.strip(),
             adres_urzedu=adres_urzedu.strip(),
             nip_urzedu=nip_urzedu.strip() or None,
+            metoda_kasowa=_metoda_z_formularza(metoda_kasowa),
         )
         return [f"Zapisano profil podatkowy nr {wynik.profil_id}.", *wynik.ostrzezenia]
 
@@ -144,6 +158,40 @@ def dodaj(
         EKRAN,
         operacja="profil_podatkowy_dodaj",
         tytul="Dodanie profilu podatkowego",
+        token=token_operacji,
+        wykonaj=wykonaj,
+        odswiez=EKRAN.sciezka,
+    )
+
+
+@router.post(f"{EKRAN.sciezka}/metoda-kasowa")
+def metoda_kasowa(
+    request: Request,
+    token_operacji: str = Form(""),
+    profil_id: int = Form(0),
+    metoda_kasowa: str = Form(""),
+) -> Response:
+    def wykonaj(kon: KontekstEkranu) -> list[str]:
+        uzupelnij(
+            {
+                "profil": str(profil_id) if profil_id else "",
+                "metoda kasowa (art. 21)": metoda_kasowa,
+            }
+        )
+        polecenia.ustaw_metode_kasowa_profilu(
+            kon.cfg,
+            kon.conn,
+            kontekst=kon.kontekst(f"strona: metoda kasowa w profilu nr {profil_id}"),
+            profil_id=profil_id,
+            metoda_kasowa=metoda_kasowa == "tak",
+        )
+        return [f"Zapisano metodę kasową w profilu nr {profil_id}: {metoda_kasowa}."]
+
+    return uruchom(
+        request,
+        EKRAN,
+        operacja="profil_podatkowy_metoda_kasowa",
+        tytul="Metoda kasowa w profilu",
         token=token_operacji,
         wykonaj=wykonaj,
         odswiez=EKRAN.sciezka,
@@ -162,6 +210,7 @@ def zaplanuj(
     nazwa_urzedu: str = Form(""),
     adres_urzedu: str = Form(""),
     nip_urzedu: str = Form(""),
+    metoda_kasowa: str = Form(""),
 ) -> Response:
     def wykonaj(kon: KontekstEkranu) -> list[str]:
         uzupelnij(
@@ -183,6 +232,7 @@ def zaplanuj(
             nazwa_urzedu=nazwa_urzedu.strip(),
             adres_urzedu=adres_urzedu.strip(),
             nip_urzedu=nip_urzedu.strip() or None,
+            metoda_kasowa=_metoda_z_formularza(metoda_kasowa),
         )
         return [f"Zaplanowano zmianę profilu: nowy profil nr {wynik.profil_id}.", *wynik.ostrzezenia]
 

@@ -230,6 +230,7 @@ def _profil_v7k(conn: sqlite3.Connection, *, czestotliwosc: str) -> None:
         forma_opodatkowania="liniowy",
         status_vat="czynny",
         czestotliwosc_jpk=czestotliwosc,
+        metoda_kasowa=False,
         kod_urzedu_skarbowego="0202",
         nazwa_urzedu="Urząd Skarbowy w Bolesławcu",
         adres_urzedu="ul. Testowa 1, 00-001 Warszawa",
@@ -279,6 +280,7 @@ def _profil_v7m_od(conn: sqlite3.Connection, *, status_vat: str, czestotliwosc: 
         forma_opodatkowania="liniowy",
         status_vat=status_vat,
         czestotliwosc_jpk=czestotliwosc,
+        metoda_kasowa=False,
         kod_urzedu_skarbowego="0202",
         nazwa_urzedu="Urząd Skarbowy w Bolesławcu",
         adres_urzedu="ul. Testowa 1, 00-001 Warszawa",
@@ -353,7 +355,7 @@ def test_v7m_generacja_przy_zmianie_czestotliwosci_w_miesiacu_nazywa_przyczyne(
     )
     podatki_profil.zapisz(
         conn, obowiazuje_od=date(2026, 1, 1), obowiazuje_do=date(2026, 8, 14),
-        czestotliwosc_jpk="kwartalna", **wspolne,
+        czestotliwosc_jpk="kwartalna", metoda_kasowa=False, **wspolne,
     )
     podatki_profil.zapisz(
         conn, obowiazuje_od=date(2026, 8, 15),

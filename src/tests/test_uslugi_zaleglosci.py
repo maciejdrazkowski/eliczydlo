@@ -667,7 +667,7 @@ def _profil_kwartalny(conn: sqlite3.Connection) -> None:
         obowiazuje_od=date(2026, 7, 14),
         status_vat="czynny",
         forma_opodatkowania="liniowy",
-        czestotliwosc_jpk="kwartalna",
+        czestotliwosc_jpk="kwartalna", metoda_kasowa=False,
         kod_urzedu_skarbowego="1471",
         nazwa_urzedu="Urząd Skarbowy Testowy",
         adres_urzedu="ul. Testowa 1, 00-001 Warszawa",

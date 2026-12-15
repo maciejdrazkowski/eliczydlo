@@ -56,7 +56,9 @@ zamienia na czytelny wyjątek domenowy, tak samo jak `ksef.proba
 from __future__ import annotations
 
 from eliczydlo.bledy import KonfiguracjaError, NieprawidloweDaneError, PodatkiError
+from collections.abc import Iterable, Mapping
 import sqlite3
+from decimal import Decimal
 from dataclasses import dataclass
 from datetime import date, timedelta
 
@@ -92,6 +94,9 @@ class ProfilPodatkowy:
     nazwa_urzedu: str
     adres_urzedu: str
     nip_urzedu: str | None
+    #: Metoda kasowa (art. 21 ust. 1 ustawy o VAT). `None` = człowiek jeszcze nie
+    #: odpowiedział; program nie zakłada żadnej z dwóch odpowiedzi.
+    metoda_kasowa: bool | None
 
     def obowiazuje(self, dzien: date) -> bool:
         if dzien < self.obowiazuje_od:
@@ -119,6 +124,7 @@ def _z_wiersza(r: sqlite3.Row) -> ProfilPodatkowy:
         nazwa_urzedu=r["nazwa_urzedu"],
         adres_urzedu=r["adres_urzedu"],
         nip_urzedu=r["nip_urzedu"],
+        metoda_kasowa=None if r["metoda_kasowa"] is None else bool(r["metoda_kasowa"]),
     )
 
 
@@ -130,6 +136,7 @@ def _sprawdz_pola(
     kod_urzedu_skarbowego: str,
     nazwa_urzedu: str,
     adres_urzedu: str,
+    metoda_kasowa: bool | None,
 ) -> None:
     if forma_opodatkowania not in FORMY_OPODATKOWANIA:
         raise NieprawidloweDaneError(
@@ -152,6 +159,9 @@ def _sprawdz_pola(
         raise NieprawidloweDaneError("Nazwa urzędu skarbowego nie może być pusta.", kod="podatki.profil")
     if not adres_urzedu.strip():
         raise NieprawidloweDaneError("Adres urzędu skarbowego nie może być pusty.", kod="podatki.profil")
+    sprawdz_metode_kasowa_profilu(
+        status_vat=status_vat, czestotliwosc_jpk=czestotliwosc_jpk, metoda_kasowa=metoda_kasowa
+    )
 
 
 def _wstaw(
@@ -166,6 +176,7 @@ def _wstaw(
     nazwa_urzedu: str,
     adres_urzedu: str,
     nip_urzedu: str | None,
+    metoda_kasowa: bool | None,
 ) -> int:
     """INSERT jednego profilu — bez otwierania własnej transakcji, bo
     wołający czasem musi połączyć go z
@@ -177,6 +188,7 @@ def _wstaw(
         kod_urzedu_skarbowego=kod_urzedu_skarbowego,
         nazwa_urzedu=nazwa_urzedu,
         adres_urzedu=adres_urzedu,
+        metoda_kasowa=metoda_kasowa,
     )
     if obowiazuje_do is not None and obowiazuje_do < obowiazuje_od:
         raise NieprawidloweDaneError(
@@ -188,7 +200,7 @@ def _wstaw(
             "INSERT INTO profil_podatkowy "
             "(obowiazuje_od, obowiazuje_do, forma_opodatkowania, status_vat, "
             "czestotliwosc_jpk, kod_urzedu_skarbowego, nazwa_urzedu, adres_urzedu, "
-            "nip_urzedu) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            "nip_urzedu, metoda_kasowa) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
             (
                 obowiazuje_od.isoformat(),
                 obowiazuje_do.isoformat() if obowiazuje_do else None,
@@ -199,6 +211,7 @@ def _wstaw(
                 nazwa_urzedu.strip(),
                 adres_urzedu.strip(),
                 (nip_urzedu or "").strip() or None,
+                None if metoda_kasowa is None else int(metoda_kasowa),
             ),
         )
     except sqlite3.IntegrityError as kolizja:
@@ -220,6 +233,7 @@ def zapisz(
     nazwa_urzedu: str,
     adres_urzedu: str,
     nip_urzedu: str | None = None,
+    metoda_kasowa: bool | None = None,
 ) -> int:
     """Zapisuje jeden profil podatkowy i zwraca jego `id`.
 
@@ -240,6 +254,7 @@ def zapisz(
             nazwa_urzedu=nazwa_urzedu,
             adres_urzedu=adres_urzedu,
             nip_urzedu=nip_urzedu,
+            metoda_kasowa=metoda_kasowa,
         )
 
 
@@ -281,6 +296,7 @@ def zaplanuj_zmiane(
     nazwa_urzedu: str,
     adres_urzedu: str,
     nip_urzedu: str | None = None,
+    metoda_kasowa: bool | None = None,
 ) -> int:
     """Domyka bieżący OTWARTY profil dniem POPRZEDZAJĄCYM `obowiazuje_od`
     i zakłada nowy, otwarty — jedna operacja, jedna transakcja (`core
@@ -333,7 +349,145 @@ def zaplanuj_zmiane(
             nazwa_urzedu=nazwa_urzedu,
             adres_urzedu=adres_urzedu,
             nip_urzedu=nip_urzedu,
+            metoda_kasowa=metoda_kasowa,
         )
+
+
+#: Odmowa faktury i JPK przy metodzie kasowej „tak”: art. 21 ust. 1 i art. 99 ust. 2
+#: ustawy o VAT, t.j. Dz.U. 2026 poz. 1263. Obsługa tej metody to krok 3.28 planu.
+TEKST_METODA_KASOWA_TAK = (
+    "Podatnik rozlicza się metodą kasową (art. 21 ust. 1 ustawy o VAT, t.j. Dz.U. 2026 "
+    "poz. 1263). Mali podatnicy na tej metodzie składają deklaracje kwartalne (art. 99 ust. 2). "
+    "Obsługa metody kasowej w programie nie jest jeszcze gotowa (krok 3.28), więc program "
+    "nie wystawi faktury ani nie wygeneruje JPK za ten okres."
+)
+
+
+def sprawdz_metode_kasowa_profilu(
+    *, status_vat: str, czestotliwosc_jpk: str, metoda_kasowa: bool | None
+) -> None:
+    """Odpowiedź o metodzie kasowej (art. 21 ust. 1 ustawy o VAT) jest potrzebna tylko czynnemu
+    podatnikowi z kwartalnym JPK: mały podatnik na metodzie kasowej składa deklaracje kwartalne
+    (art. 99 ust. 2), więc profil miesięczny jej nie zna i nie wymaga jej. Kwartalny bez
+    odpowiedzi to zatrzymanie z poleceniem wpisu; „tak” przy miesięcznym jest sprzeczne."""
+    if status_vat != "czynny":
+        return
+    if czestotliwosc_jpk == "kwartalna" and metoda_kasowa is None:
+        raise NieprawidloweDaneError(
+            "Profil kwartalny wymaga odpowiedzi o metodę kasową (art. 21 ust. 1 ustawy o VAT): "
+            "podaj --metoda-kasowa tak albo nie.",
+            kod="podatki.profil",
+        )
+    if czestotliwosc_jpk == "miesieczna" and metoda_kasowa is True:
+        raise NieprawidloweDaneError(TEKST_METODA_KASOWA_TAK, kod="podatki.profil")
+
+
+def etykieta_metody_kasowej(metoda: bool | None) -> str:
+    """Napis pola „metoda kasowa” na ekranach i w CLI: `None` to brak odpowiedzi, nie „nie”."""
+    if metoda is None:
+        return "brak odpowiedzi"
+    return "tak" if metoda else "nie"
+
+
+def komunikat_metody_kasowej(metoda: bool | None) -> str | None:
+    """Zdanie odmowy dla `metoda_kasowa_w_dniach`; `None`, gdy metoda nie blokuje."""
+    if metoda is True:
+        return TEKST_METODA_KASOWA_TAK
+    if metoda is None:
+        return (
+            "Nie wiadomo, czy podatnik rozlicza się metodą kasową (art. 21 ust. 1 ustawy o VAT): "
+            "profil podatkowy nie ma tej odpowiedzi. Wpisz ją poleceniem "
+            "`podatki profil ustaw-metode-kasowa --id <nr profilu> --metoda-kasowa tak|nie` "
+            "albo na ekranie „Profile podatkowe”."
+        )
+    return None
+
+
+def metoda_kasowa_w_dniach(conn: sqlite3.Connection, dni: Iterable[date]) -> bool | None:
+    """Metoda kasowa podatnika w dniach `dni`, tylko dla dni czynnego VAT: `True`,
+    gdy któryś dzień jest na metodzie kasowej; `None`, gdy któryś dzień nie ma
+    odpowiedzi (brak profilu albo pole puste) — program nie zgaduje, ani `True`,
+    ani `False`; `False`, gdy wszystkie dni czynne są na zwykłej metodzie albo
+    żaden dzień nie jest czynny.
+
+    Dzień bez żadnego profilu nie ma pola do odpowiedzi, więc tu nie blokuje; jego status
+    VAT rozstrzyga ścieżka z `config.toml`, a brak metody JPK daje odmowę w bramce JPK.
+
+    `True` ma pierwszeństwo przed `None`: taki okres i tak jest odmawiany jako
+    „tak” (art. 21 ust. 1 ustawy o VAT), a komunikat rozróżnia oba przypadki."""
+    wynik: bool | None = False
+    for dzien in dni:
+        try:
+            profil = obowiazujacy(conn, dzien)
+        except PodatkiError as blad:
+            if blad.kod != "podatki.brak_profilu":
+                raise
+            continue
+        if profil.status_vat != "czynny":
+            continue
+        if profil.czestotliwosc_jpk == "miesieczna":
+            # „tak” przy miesięcznym jest sprzeczne z art. 99 ust. 2; brak odpowiedzi tu nie
+            # blokuje, bo profil miesięczny odpowiedzi nie wymaga.
+            if profil.metoda_kasowa is True:
+                return True
+            continue
+        if profil.metoda_kasowa is None:
+            if wynik is False:
+                wynik = None
+            continue
+        if profil.metoda_kasowa:
+            return True
+    return wynik
+
+
+def ustaw_metode_kasowa(
+    conn: sqlite3.Connection, *, profil_id: int, metoda_kasowa: bool
+) -> None:
+    """Wpisuje decyzję podatnika o metodzie kasowej (art. 21 ust. 1 ustawy o VAT)
+    w istniejącym profilu. Jedyna droga wpisu: program nie zgaduje tej wartości.
+
+    Metoda kasowa dotyczy wyłącznie czynnego podatnika VAT, więc profil
+    zwolniony albo niezarejestrowany odmawia."""
+    with transakcja(conn):
+        conn.row_factory = sqlite3.Row
+        wiersz = conn.execute(
+            "SELECT status_vat, czestotliwosc_jpk FROM profil_podatkowy WHERE id = ?", (profil_id,)
+        ).fetchone()
+        if wiersz is None:
+            raise NieprawidloweDaneError(
+                f"Nie ma profilu podatkowego nr {profil_id}.", kod="podatki.profil"
+            )
+        if wiersz["status_vat"] != "czynny":
+            raise NieprawidloweDaneError(
+                f"Profil nr {profil_id} ma status VAT „{wiersz['status_vat']}”. Metoda "
+                "kasowa dotyczy wyłącznie czynnego podatnika VAT (art. 21 ust. 1 ustawy o VAT).",
+                kod="podatki.profil",
+            )
+        sprawdz_metode_kasowa_profilu(
+            status_vat=wiersz["status_vat"],
+            czestotliwosc_jpk=wiersz["czestotliwosc_jpk"],
+            metoda_kasowa=metoda_kasowa,
+        )
+        conn.execute(
+            "UPDATE profil_podatkowy SET metoda_kasowa = ? WHERE id = ?",
+            (int(metoda_kasowa), profil_id),
+        )
+
+
+#: Próg z art. 99 ust. 3a pkt 2 ustawy o VAT (t.j. Dz.U. 2026 poz. 1263): dostawy towarów
+#: z załącznika nr 15 wyłączają kwartalne rozliczenie, gdy w którymkolwiek miesiącu kwartału
+#: albo poprzedzających go 4 kwartałów ich wartość bez podatku przekroczyła tę kwotę.
+PROG_ZAL15_KWARTALNE = Decimal("50000")
+
+
+def kwartalne_wylaczone_dostawami_zal15(sumy_miesieczne: Mapping[str, Decimal]) -> bool:
+    """`True`, gdy dostawy z załącznika nr 15 wyłączają rozliczenie kwartalne (art. 99 ust. 3a pkt 2).
+
+    `sumy_miesieczne`: wartość bez podatku dostaw z zał. 15 według miesiąca ('RRRR-MM') dla
+    kwartału i 4 poprzedzających kwartałów. Wyłącza suma miesiąca powyżej progu, nie suma całego
+    okresu. Program nie rozpoznaje dostaw z zał. 15 sam, więc sumy podaje wołający z dokumentów;
+    bez nich wyniku nie ma i nie wolno go zakładać."""
+    return any(suma > PROG_ZAL15_KWARTALNE for suma in sumy_miesieczne.values())
 
 
 def lista(conn: sqlite3.Connection) -> tuple[ProfilPodatkowy, ...]:

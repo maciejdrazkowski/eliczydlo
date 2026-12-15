@@ -217,6 +217,23 @@ def zamknij_probe_odrzucona(
     return proba_id
 
 
+def _wymagaj_metody_kasowej_jpk(
+    conn: sqlite3.Connection, cfg: Konfiguracja, okres: str, nazwa: str
+) -> None:
+    """Odmowa JPK za okres, w którym podatnik rozlicza się metodą kasową (art. 21 ust. 1
+    ustawy o VAT) albo program nie zna tej odpowiedzi (art. 99 ust. 2). Wspólna dla V7M
+    i V7K, bo oba pliki idą w tym samym przypadku."""
+    metoda = podatki_profil.metoda_kasowa_w_dniach(
+        conn, podatki_profil.dni_okresu(okres, cfg.data_rozpoczecia)
+    )
+    zdanie = podatki_profil.komunikat_metody_kasowej(metoda)
+    if zdanie is not None:
+        raise VatJpkError(
+            f"JPK_{nazwa} za {okres} nie powstaje. {zdanie}",
+            kod=f"jpk.{nazwa.lower()}_metoda_kasowa",
+        )
+
+
 def _wymagaj_metody_kwartalnej(
     conn: sqlite3.Connection, cfg: Konfiguracja, okres: str
 ) -> None:
@@ -236,6 +253,7 @@ def _wymagaj_metody_kwartalnej(
             f"{podatki_profil.TEKST_VAT_NIE_DOTYCZY} JPK_V7K za {okres} nie powstaje.",
             kod="jpk.v7k_vat_nie_dotyczy",
         )
+    _wymagaj_metody_kasowej_jpk(conn, cfg, okres, "V7K")
     metoda = podatki_profil.jpk_kwartalny(conn, okres, cfg.data_rozpoczecia)
     if metoda is None:
         raise VatJpkError(
@@ -278,6 +296,7 @@ def _wymagaj_metody_miesiecznej(
             f"{podatki_profil.TEKST_VAT_NIE_DOTYCZY} JPK_V7M za {okres} nie powstaje.",
             kod="jpk.v7m_vat_nie_dotyczy",
         )
+    _wymagaj_metody_kasowej_jpk(conn, cfg, okres, "V7M")
     metoda = podatki_profil.jpk_kwartalny(conn, okres, cfg.data_rozpoczecia)
     if metoda is None:
         raise VatJpkError(

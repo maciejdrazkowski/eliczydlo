@@ -2432,6 +2432,7 @@ def zapisz_profil_podatkowy(
     nazwa_urzedu: str,
     adres_urzedu: str,
     nip_urzedu: str | None = None,
+    metoda_kasowa: bool | None = None,
 ) -> WynikZapisuProfilu:
     """„+ Dodaj profil" — zakłada profil OTWARTY;
     baza odmówi (`podatki.nakladanie_okresow_profilu`), gdy
@@ -2451,6 +2452,7 @@ def zapisz_profil_podatkowy(
         nazwa_urzedu=nazwa_urzedu,
         adres_urzedu=adres_urzedu,
         nip_urzedu=nip_urzedu,
+        metoda_kasowa=metoda_kasowa,
     )
 
 
@@ -2467,6 +2469,7 @@ def zaplanuj_zmiane_profilu_podatkowego(
     nazwa_urzedu: str,
     adres_urzedu: str,
     nip_urzedu: str | None = None,
+    metoda_kasowa: bool | None = None,
 ) -> WynikZapisuProfilu:
     """„Zaplanuj zmianę profilu" — CZYNNOŚĆ ODDZIELNA
     od `zapisz_profil_podatkowy`, nie tryb edycji istniejącego wiersza:
@@ -2486,6 +2489,26 @@ def zaplanuj_zmiane_profilu_podatkowego(
         nazwa_urzedu=nazwa_urzedu,
         adres_urzedu=adres_urzedu,
         nip_urzedu=nip_urzedu,
+        metoda_kasowa=metoda_kasowa,
+    )
+
+
+def ustaw_metode_kasowa_profilu(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    profil_id: int,
+    metoda_kasowa: bool,
+) -> None:
+    """Wpis odpowiedzi „metoda kasowa tak/nie” w istniejącym profilu. Okno, strona i CLI
+    wołają tę samą funkcję (reguła 4); odmowa dla profilu bez czynnego VAT pada tu."""
+    return uslugi_podatki.ustaw_metode_kasowa(
+        cfg,
+        conn,
+        kontekst=kontekst,
+        profil_id=profil_id,
+        metoda_kasowa=metoda_kasowa,
     )
 
 

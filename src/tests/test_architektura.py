@@ -876,6 +876,13 @@ _R8_POD_BRAMA: dict[str, Callable[[Konfiguracja, sqlite3.Connection], object]] =
         nazwa_urzedu="Urząd Skarbowy",
         adres_urzedu="ul. Testowa 1, 80-000 Gdańsk",
     ),
+    "ustaw_metode_kasowa_profilu": lambda cfg, conn: uslugi_podatki.ustaw_metode_kasowa(
+        cfg,
+        conn,
+        kontekst=kontekst_testowy("reguła 8"),
+        profil_id=1,
+        metoda_kasowa=True,
+    ),
     "pobierz_historie_profili": lambda cfg, conn: uslugi_podatki.pobierz_historie_profili(
         cfg, conn, 1
     ),
