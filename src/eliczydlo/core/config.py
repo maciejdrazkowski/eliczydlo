@@ -366,7 +366,7 @@ class Konfiguracja:
     def data_zakonczenia(self) -> date | None:
         """Dzień zakończenia działalności z config.toml [dzialalnosc]
         data_zakonczenia, albo `None`, gdy klucza nie ma: działalność trwa.
-        Brak klucza nie jest błędem i nie zmienia istniejących baz — tylko
+        Brak klucza nie jest błędem i nie zmienia istniejących baz; tylko
         klucz obecny wyłącza terminy po tym dniu i wymusza remanent na ten
         dzień. Data musi przypadać nie wcześniej niż rozpoczęcie działalności."""
         wartosc = self.dane_surowe["dzialalnosc"].get("data_zakonczenia")

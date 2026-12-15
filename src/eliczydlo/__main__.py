@@ -5689,7 +5689,7 @@ def _polecenie_kpir_eksportuj_zamkniecia(args: argparse.Namespace) -> int:
 
 
 def _polecenie_dzialalnosc_zakonczenie(args: argparse.Namespace) -> int:
-    """`dzialalnosc zakonczenie --data` — zapis w dzienniku i blok do wklejenia do config.toml."""
+    """`dzialalnosc zakonczenie --data`: zapis w dzienniku i blok do wklejenia do config.toml."""
     from eliczydlo.bledy import BladProgramuError
     from eliczydlo.uslugi import zakonczenie as uslugi_zakonczenie
 
@@ -5718,7 +5718,7 @@ def _polecenie_dzialalnosc_zakonczenie(args: argparse.Namespace) -> int:
 
 
 def _polecenie_dzialalnosc_spis(args: argparse.Namespace) -> int:
-    """`dzialalnosc spis` — spis z natury na dzień zakończenia, każda pozycja z
+    """`dzialalnosc spis`: spis z natury na dzień zakończenia, każda pozycja z
     stawką VAT (art. 14 ust. 5 ustawy o VAT). Ta sama funkcja co okno i strona."""
     from eliczydlo.bledy import BladProgramuError
     from eliczydlo.core.kwoty import formatuj_kwote
@@ -5746,7 +5746,7 @@ def _polecenie_dzialalnosc_spis(args: argparse.Namespace) -> int:
 
 
 def _polecenie_dzialalnosc_stan(args: argparse.Namespace) -> int:
-    """`dzialalnosc stan` — odczyt daty zakończenia z configu i jej skutków; nic nie zapisuje."""
+    """`dzialalnosc stan`: odczyt daty zakończenia z configu i jej skutków; nic nie zapisuje."""
     from eliczydlo.uslugi import zakonczenie as uslugi_zakonczenie
 
     cfg, conn = _otworz_baze(args)
@@ -5762,7 +5762,7 @@ def _polecenie_dzialalnosc_stan(args: argparse.Namespace) -> int:
 
 
 def _polecenie_dzialalnosc_wykaz(args: argparse.Namespace) -> int:
-    """`dzialalnosc wykaz` — wykaz składników majątku na dzień zakończenia, średnik CSV."""
+    """`dzialalnosc wykaz`: wykaz składników majątku na dzień zakończenia, średnik CSV."""
     from eliczydlo.bledy import BladProgramuError
     from eliczydlo.uslugi import zakonczenie as uslugi_zakonczenie
 
