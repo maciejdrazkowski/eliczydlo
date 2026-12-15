@@ -577,7 +577,23 @@ def zaksieguj_fakture_zakupu(
             if row["vat_obcy_do_kosztow"]:
                 kwota_netto += _dec(row["vat_obcy_pln"])
         else:
-            kwota_netto = _dec(row["netto"])
+            if miesiac != row["data_wystawienia"][:7]:
+                raise KpirError(
+                    f"Faktura KSeF {row['numer_faktury']} jest kosztem miesiąca "
+                    f"{row['data_wystawienia'][:7]} (data wystawienia), a podano miesiąc {miesiac}.",
+                    kod="kpir.miesiac_inny_niz_wystawienia",
+                )
+            if row["waluta"] == "PLN":
+                kwota_netto = _dec(row["netto"])
+            else:
+                if row["netto_pln"] is None or row["kurs_nbp"] is None:
+                    raise KpirError(
+                        f"Faktura KSeF {row['numer_faktury']} w walucie {row['waluta']} nie ma kursu NBP "
+                        "z dnia przed wystawieniem (art. 11a ust. 2 ustawy o PIT). Kurs nie został zapisany "
+                        "przy odbiorze, więc koszt w złotych nie jest znany; program nie zgaduje kursu.",
+                        kod="kpir.brak_kursu_nbp",
+                    )
+                kwota_netto = _dec(row["netto_pln"])
         zero = Decimal("0")
         wartosc_do_progu = kwota_netto + (vat_nieodliczony if srodek_trwaly else zero)
         wartosc_powyzej_progu = wartosc_do_progu > PROG_SRODKA_TRWALEGO
@@ -619,8 +635,14 @@ def zaksieguj_fakture_zakupu(
         else:
             kol3 = row["nr_ksef"]
             kol5 = f"PL{row['sprzedawca_nip']}" if row["sprzedawca_nip"] else None
+            # Opis podaje kurs, z którego wyszła kwota w złotych, tak jak przy zakupie spoza KSeF.
+            ogon_kurs = (
+                ""
+                if row["waluta"] == "PLN"
+                else f", {_fmt(_dec(row['netto']))} {row['waluta']} × {row['kurs_nbp']} (tabela {row['tabela_nbp']})"
+            )
             opis_zdarzenia = _opis_zakupu(
-                "Zakup — ", _nazwa_sprzedawcy(row), ogon_vat + ogon_progu
+                "Zakup — ", _nazwa_sprzedawcy(row), ogon_kurs + ogon_vat + ogon_progu
             )
         kolumny.waliduj_regule_5_do_7(kol5, None, None)
 

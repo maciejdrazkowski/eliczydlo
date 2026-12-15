@@ -79,3 +79,12 @@ liczą go odpisy z ewidencji ŚT w `kpir` (art. 22d ust. 1 PIT). Do progu
 włącznie koszt wchodzi jak dotąd. Ten sam próg liczy `kpir` dla każdego zakupu
 z flagą środka; VAT nieodliczony w kosztach KPiR (art. 23 ust. 1 pkt 43 lit. a
 tiret drugie PIT) opisuje `kpir/README.md`.
+
+### Okres odliczenia zakupu z KSeF
+
+Dzień wpływu zakupu z KSeF to dzień przydzielenia numeru KSeF (`data_nadania_numeru`, art.
+106na ust. 3 ustawy o VAT), a nie moment przyjęcia do systemu. Okres odliczenia to późniejszy
+z miesiąca wpływu i miesiąca wykonania (`data_wykonania`: P_6, a przy OkresFa koniec P_6_Do;
+bez obu wykonanie w dniu wystawienia). Wykonanie więcej niż trzy okresy po wpływie daje odmowę
+`rejestr_vat.okres_po_trzech_okresach` (art. 86 ust. 11). Zakup spoza KSeF zostaje przy dniu
+przyjęcia.

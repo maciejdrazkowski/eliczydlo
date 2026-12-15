@@ -9,6 +9,11 @@ nie jest kosztem tylko w tej części, w której przysługuje jego odliczenie.
 Odliczenie `brak` daje VAT cały w kosztach, `częściowe` (proporcja, np. 50% dla
 pojazdu z art. 86a ustawy o VAT) daje resztę po proporcji, `pełne` nic.
 
+Faktura KSeF w PLN wchodzi do kosztu z netto. W innej walucie wchodzi netto w złotych
+(`faktura_zakupu.netto_pln`) z kursem NBP z dnia przed wystawieniem (art. 11a ust. 2 PIT).
+Brak kursu daje odmowę `kpir.brak_kursu_nbp`, a księgowanie w miesiącu innym niż
+miesiąc wystawienia daje odmowę `kpir.miesiac_inny_niz_wystawienia`.
+
 Środek trwały (flaga `srodek_trwaly`) dzieli się progiem `PROG_SRODKA_TRWALEGO`
 (10 000 zł) z art. 22d ust. 1 PIT, liczonym od wartości początkowej (netto plus
 VAT nieodliczony, art. 22g ust. 3):
