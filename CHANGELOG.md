@@ -64,6 +64,10 @@ Plik prowadzi zmiany widoczne dla użytkownika, od wersji 0.1.0. Nowe wpisy traf
 
 ### Zmieniono
 
+- Zasiłek chorobowy 313 wymaga przyczyny z art. 11 ust. 2 ustawy zasiłkowej (`--przyczyna-100`, wybierana też na stronie i w oknie): `brak` to 80 %, ciąża, dawca albo wypadek w drodze to 100 %. Bez przyczyny program odmawia.
+- Podstawa zasiłku płatnika (ponad 20 ubezpieczonych) bierze odpowiedzi za 12 miesięcy: połowa czasu pracy (`--czas-pracy`, art. 38 ust. 2 i 3) i kwotę uzupełnienia z art. 37 ust. 2. Miesiąc „nie” wypada ze średniej, a brak odpowiedzi odmawia. Dotychczas wszystkie 12 miesięcy wchodziło do średniej, co zaniżyło podstawę.
+- Zasiłek za 31. dzień miesiąca (kody 311, 312, 313, 319, 327) jest liczony jak pozostałe dni (art. 11 ust. 4); dotychczas program obcinał miesiąc do 30 dni.
+
 - Kwota świadczenia rodzicielskiego (1000,00 zł miesięcznie, art. 17c ust. 5 ustawy o świadczeniach rodzinnych, t.j. Dz.U. 2026 poz. 1240) jest wartością ustawową bez waloryzacji: reguła nie ma daty końca i wspólna dla JDG i spółki. Rok 2027 nie jest już luką w karcie gotowości, a kwota nie wchodzi do listy braków.
 - Szablon `config.toml` nowego podmiotu zależy od platformy, na której się go zakłada: na Windows bez zmian (`[harmonogram] system = "schtasks"`, `[sekrety] zrodlo = "dpapi"`), na Linuksie `system = "systemd"` i `zrodlo = "systemd-credentials"`. Lokalny certyfikat KSeF na Linuksie czyta tylko jednostka systemd, a praca z serwerem przez `[zdalny]` sekretów lokalnych nie potrzebuje. Instrukcja: `docs/INSTALACJA-LINUX.md`.
 - Złożenie DRA płatnika odnotowuje się jedną drogą, `zus dra-rca-kedu-zlozenie --sha256 <skrót z wydruku>`, z tym samym warunkiem SHA-256 co okno i strona. `zlozenia dodaj --rodzaj 'ZUS DRA'` za okres z plikiem DRA płatnika odmawia. Wynik odnotowania pokazuje, czy wynagrodzenie płatnika (V.02) weszło do KPiR albo dekretu, a gdy miesiąc jest zamknięty, podaje przyczynę.

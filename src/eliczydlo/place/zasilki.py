@@ -13,13 +13,14 @@ jednolity tekst Dz.U. 2026 poz. 854):
   rentowej i chorobowej; dla osób innych niż pracownicy odlicza się 13,71 %;
 - art. 11 ust. 1 i 2: miesięczny zasiłek chorobowy wynosi 80 % podstawy,
   a 100 % w wymienionych przypadkach (ciąża, pobranie komórek, wypadek w drodze);
-- art. 11 ust. 4 i 5: zasiłek przysługuje za każdy dzień, a miesiąc to 30 dni (31. dzień
-  miesiąca nie daje zasiłku);
+- art. 11 ust. 4 i 5: zasiłek przysługuje za każdy dzień, także za 31. dzień miesiąca
+  (kody 311, 312, 313, 319, 327); miesiąc w rozumieniu okresów miesięcznych to 30 dni;
 - art. 36 ust. 1 i 3: podstawa to przeciętne miesięczne wynagrodzenie za 12
   miesięcy kalendarzowych przed miesiącem niezdolności; za jeden dzień
   jedna trzydziesta tej podstawy;
 - art. 38 ust. 1: przeciętne wynagrodzenie dzieli się przez liczbę miesięcy,
-  w których je osiągnięto;
+  w których je osiągnięto; ust. 2 pkt 1 i 2 oraz ust. 3: miesiąc z mniej niż połową czasu pracy
+  wypada, a gdy takich miesięcy jest 12, wchodzą wszystkie po uzupełnieniu z art. 37 ust. 2;
 - art. 45 ust. 1: przy pełnym wymiarze czasu pracy podstawa nie jest niższa
   niż minimalne wynagrodzenie po odliczeniu 13,71 % tego wynagrodzenia;
 - art. 61 ust. 1 pkt 1 i 2 lit. a oraz ust. 2: wypłaca płatnik zgłaszający
@@ -35,9 +36,9 @@ do art. 36-42 i 45) mają tę samą podstawę co 313. Stopy zależą od kodu i w
 Okres macierzyński i opiekuńczy podaje wołający (daty z jego wniosku); program nie wylicza
 urlopów z Kodeksu pracy.
 
-Nieobsługiwane w tym module, więc odmowa z nazwanym powodem: podstawa z art. 37 i 38 ust. 2-3
-(niepełne miesiące, miesiące bez wynagrodzenia) oraz podstawa z art. 36 ust. 2 (niezdolność przed
-pełnymi 12 miesiącami). Przypadków, których program nie liczy, usługa nie wpisuje: odmawia z nazwanym przepisem, zanim
+Nieobsługiwane w tym module, więc odmowa z nazwanym powodem: podstawa z art. 37 (niezdolność przed
+pełnym miesiącem ubezpieczenia) oraz z art. 36 ust. 2 (niezdolność przed pełnymi 12 miesiącami).
+Uzupełnienie z art. 37 ust. 2 wpisuje płatnik, program go nie wylicza. Przypadków, których program nie liczy, usługa nie wpisuje: odmawia z nazwanym przepisem, zanim
 powstanie kwota (`PRZYPADKI_ART_31`, kod 329 w `KODY_POZA_ZAKRESEM`). Dotyczy to 70 % za część urlopu rodzicielskiego zastrzeżoną dla
 drugiego rodzica i za nieużyty urlop w pierwszym roku (art. 31 ust. 3f-3g), zasiłku ojca przy matce
 nieobjętej ubezpieczeniem (ust. 3h), jednorazowego wyrównania do 100 % (ust. 4) i zmniejszenia przy
@@ -50,6 +51,7 @@ sam, a bez daty porodu odmawia.
 from __future__ import annotations
 
 from collections.abc import Sequence
+from dataclasses import dataclass
 from datetime import date, timedelta
 from decimal import ROUND_HALF_UP, Decimal
 
@@ -61,8 +63,19 @@ GROSZ = Decimal("0.01")
 MIESIECY_PODSTAWY = 12
 #: art. 11 ust. 5 i art. 36 ust. 3: miesiąc zasiłkowy to 30 dni, dzień to 1/30 podstawy.
 DNI_W_MIESIACU_ZASILKOWYM = 30
+#: art. 11 ust. 4: dni w miesiącu kalendarzowym, za które przysługuje zasiłek z ubezpieczenia chorobowego.
+DNI_W_MIESIACU_KALENDARZOWYM = 31
 #: art. 11 ust. 1: podstawowa stopa zasiłku chorobowego.
 STOPA_ZASILKU_PODSTAWOWA = Decimal("0.80")
+#: art. 11 ust. 2: zasiłek chorobowy w przypadkach wymienionych w tym ustępie wynosi 100 % podstawy.
+STOPA_ZASILKU_100 = Decimal("1.00")
+#: Przyczyny z art. 11 ust. 2 (kod 313). `brak` to zasiłek 80 %, pozostałe 100 %. Brak wpisu to odmowa.
+PRZYCZYNY_ART_11_2: dict[str, str] = {
+    "brak": "żadna z przyczyn z art. 11 ust. 2: zasiłek 80 %",
+    "ciaza": "art. 11 ust. 2 pkt 1: niezdolność przypada w okresie ciąży",
+    "dawca": "art. 11 ust. 2 pkt 2: badania kandydata na dawcę albo pobranie komórek, tkanek i narządów",
+    "wypadek_w_drodze": "art. 11 ust. 2 pkt 3: wypadek w drodze do pracy lub z pracy",
+}
 #: art. 3 pkt 4 i art. 45 ust. 1: odliczenie 13,71 % od przychodu niepracownika i od minimum.
 ODLICZENIE_NA_ZASILEK = Decimal("0.1371")
 #: art. 61 ust. 1 pkt 1: płatnik wypłaca zasiłki, gdy zgłasza powyżej 20 ubezpieczonych.
@@ -138,29 +151,65 @@ def wynagrodzenie_do_podstawy(
     return wynik
 
 
+@dataclass(frozen=True)
+class MiesiacPodstawy:
+    """Jeden z 12 miesięcy przed niezdolnością (art. 36 ust. 1).
+
+    `wynagrodzenie` to kwota z listy po odliczeniu składek. `polowa` to odpowiedź płatnika, czy pracownik
+    przepracował co najmniej połowę obowiązującego go czasu pracy (art. 38 ust. 2 pkt 1 i 2); `None` to brak
+    odpowiedzi. `uzupelnienie` to kwota z art. 37 ust. 2 wpisana przez płatnika (0,00, gdy wynagrodzenie nie było
+    obniżone nieobecnością); `None` to brak kwoty. Program nie wylicza uzupełnienia sam.
+    """
+
+    miesiac: str
+    wynagrodzenie: Decimal
+    polowa: bool | None
+    uzupelnienie: Decimal | None
+
+
 def podstawa_wymiaru(
-    wynagrodzenia: Sequence[Decimal],
+    miesiace: Sequence[MiesiacPodstawy],
     *,
     minimalne_wynagrodzenie: Decimal,
     pelny_wymiar: bool,
 ) -> Decimal:
-    """Podstawa wymiaru zasiłku chorobowego pracownika (art. 36 ust. 1, art. 38 ust. 1, art. 45 ust. 1).
+    """Podstawa wymiaru zasiłku chorobowego pracownika (art. 36 ust. 1, art. 38 ust. 1-3, art. 45 ust. 1).
 
-    `wynagrodzenia` to po jednym wpisie za każdy z 12 poprzedzających miesięcy,
-    już po `wynagrodzenie_do_podstawy`. Każdy wpis musi być dodatni: miesiąc bez
-    wynagrodzenia przy art. 38 ust. 2-3 wymaga uzupełnień, których ten moduł nie robi.
+    `miesiace` to po jednym wpisie za każdy z 12 poprzedzających miesięcy. Miesiąc, w którym pracownik
+    przepracował mniej niż połowę czasu pracy, wypada ze średniej (art. 38 ust. 2 pkt 1). Gdy takich miesięcy nie
+    ma, do średniej wchodzą miesiące z odpowiedzią „tak” po uzupełnieniu (pkt 2). Gdy wszystkie 12 są „nie”,
+    wchodzą wszystkie po uzupełnieniu (ust. 3). Brak odpowiedzi albo kwoty uzupełnienia, tam gdzie są potrzebne, to odmowa.
     """
-    if len(wynagrodzenia) != MIESIECY_PODSTAWY:
+    if len(miesiace) != MIESIECY_PODSTAWY:
         raise NieprawidloweDaneError(
             f"Podstawa wymaga {MIESIECY_PODSTAWY} pełnych miesięcy wynagrodzenia z zatwierdzonych list, "
-            f"a jest {len(wynagrodzenia)}."
+            f"a jest {len(miesiace)}."
         )
-    if any(w <= 0 for w in wynagrodzenia):
-        raise NieprawidloweDaneError(
-            "W którymś z 12 miesięcy nie ma wynagrodzenia. Wymiar z art. 38 ust. 2-3 "
-            "nie jest obsługiwany."
-        )
-    srednia = _grosz(sum(wynagrodzenia, Decimal("0")) / MIESIECY_PODSTAWY)
+    for m in miesiace:
+        if m.polowa is None:
+            raise NieprawidloweDaneError(
+                f"Za {m.miesiac} nie ma odpowiedzi, czy pracownik przepracował co najmniej połowę czasu pracy "
+                "(art. 38 ust. 2 pkt 1). Bez odpowiedzi program nie liczy podstawy.",
+                kod="place.zasilek",
+            )
+    wchodzace = [m for m in miesiace if m.polowa] or list(miesiace)
+    suma = Decimal("0")
+    for m in wchodzace:
+        if m.uzupelnienie is None:
+            raise NieprawidloweDaneError(
+                f"Za {m.miesiac} nie ma kwoty uzupełnienia z art. 37 ust. 2 (wpisz 0,00, gdy wynagrodzenie nie było "
+                "obniżone). Bez kwoty program nie liczy podstawy.",
+                kod="place.zasilek",
+            )
+        po_uzupelnieniu = m.wynagrodzenie + m.uzupelnienie
+        if po_uzupelnieniu <= 0:
+            raise NieprawidloweDaneError(
+                f"Za {m.miesiac} pracownik przepracował połowę czasu pracy, a wynagrodzenie po uzupełnieniu wynosi zero. "
+                "Taki miesiąc musi mieć wynagrodzenie (art. 38 ust. 2 pkt 2).",
+                kod="place.zasilek",
+            )
+        suma += po_uzupelnieniu
+    srednia = _grosz(suma / len(wchodzace))
     if not pelny_wymiar:
         return srednia
     # art. 45 ust. 1: dolna granica przy pełnym wymiarze po odliczeniu 13,71 %.
@@ -168,15 +217,23 @@ def podstawa_wymiaru(
     return max(srednia, dolna)
 
 
-def liczba_dni_zasilkowych(okres_od: date, okres_do: date) -> int:
+def maks_dni_w_miesiacu(kod_swiadczenia: str) -> int:
+    """Najwięcej dni zasiłkowych w miesiącu kalendarzowym: 31 dla zasiłków z ubezpieczenia chorobowego
+    (art. 11 ust. 4), a dla wypadkowego 314 zostaje 30 dni."""
+    if kod_swiadczenia in KODY_Z_UBEZPIECZENIA_CHOROBOWEGO:
+        return DNI_W_MIESIACU_KALENDARZOWYM
+    return DNI_W_MIESIACU_ZASILKOWYM
+
+
+def liczba_dni_zasilkowych(okres_od: date, okres_do: date, *, maks_dni: int) -> int:
     """Dni zasiłkowe okresu zawartego w jednym miesiącu (art. 11 ust. 4 i 5).
 
-    Liczy się każdy dzień niezdolności, także wolny od pracy, ale miesiąc to 30 dni: dzień 31.
-    miesiąca nie zwiększa zasiłku, więc wynik jest najwyżej 30.
+    Liczy się każdy dzień niezdolności, także wolny od pracy. Wynik jest najwyżej `maks_dni`, czyli
+    `maks_dni_w_miesiacu` dla kodu zasiłku.
     """
     if okres_do < okres_od:
         raise NieprawidloweDaneError("Koniec zasiłku jest przed jego początkiem.", kod="place.okres")
-    return min((okres_do - okres_od).days + 1, DNI_W_MIESIACU_ZASILKOWYM)
+    return min((okres_do - okres_od).days + 1, maks_dni)
 
 
 def kwota_zasilku(podstawa: Decimal, dni: int, stopa: Decimal) -> Decimal:
@@ -189,8 +246,10 @@ def kwota_zasilku(podstawa: Decimal, dni: int, stopa: Decimal) -> Decimal:
     """
     if podstawa <= 0:
         raise NieprawidloweDaneError("Podstawa wymiaru musi być dodatnia.")
-    if not 1 <= dni <= DNI_W_MIESIACU_ZASILKOWYM:
-        raise NieprawidloweDaneError(f"Liczba dni zasiłkowych w miesiącu musi być w przedziale 1-30, jest {dni}.")
+    if not 1 <= dni <= DNI_W_MIESIACU_KALENDARZOWYM:
+        raise NieprawidloweDaneError(
+            f"Liczba dni zasiłkowych w miesiącu musi być w przedziale 1-{DNI_W_MIESIACU_KALENDARZOWYM}, jest {dni}."
+        )
     return _grosz(podstawa * dni * stopa / DNI_W_MIESIACU_ZASILKOWYM)
 
 
@@ -275,15 +334,42 @@ def platnik_wyplaca_zasilki(liczba_ubezpieczonych: int) -> bool:
     return liczba_ubezpieczonych > PROG_LICZBY_UBEZPIECZONYCH
 
 
-def stopa_zasilku(kod_swiadczenia: str, wariant_wniosku: str | None) -> Decimal:
-    """Stopa zasiłku (procent podstawy za miesiąc) dla kodu RSA i wariantu wniosku.
+def stopa_zasilku(
+    kod_swiadczenia: str, wariant_wniosku: str | None, przyczyna_100: str | None = None
+) -> Decimal:
+    """Stopa zasiłku (procent podstawy za miesiąc) dla kodu RSA, wariantu wniosku i przyczyny z art. 11 ust. 2.
 
-    313: art. 11 ust. 1 (80 %). 314: ustawa wypadkowa art. 9 ust. 1 (100 %). 312: art. 35 ust. 1 (80 %).
+    313: art. 11 ust. 1 (80 %), a 100 % w przypadkach z art. 11 ust. 2; bez przyczyny to odmowa, a przyczyna przy
+    innym kodzie też. 314: ustawa wypadkowa art. 9 ust. 1 (100 %). 312: art. 35 ust. 1 (80 %).
     327: art. 31 ust. 1 (100 %). 311 i 319 zależą od wariantu, który wpisuje wołający: `standard` to
     100 % (art. 31 ust. 1) albo 70 % (art. 31 ust. 2), a `art_30a` to 81,5 % (art. 31 ust. 3). Brak
     wariantu przy 311 i 319 albo wariant przy innym kodzie to odmowa: program nie zgaduje, czy
     złożono wniosek.
     """
+    if kod_swiadczenia == "313":
+        if przyczyna_100 is None:
+            raise NieprawidloweDaneError(
+                "Zasiłek chorobowy 313 wymaga przyczyny z art. 11 ust. 2 (brak, ciaza, dawca, wypadek_w_drodze). "
+                "Brak przyczyny to odmowa: program nie zgaduje stopy 80 % albo 100 %.",
+                kod="place.nieobecnosci",
+            )
+        if przyczyna_100 not in PRZYCZYNY_ART_11_2:
+            raise NieprawidloweDaneError(
+                f"Przyczyna „{przyczyna_100}” nie jest przyczyną z art. 11 ust. 2. Dozwolone: "
+                f"{', '.join(PRZYCZYNY_ART_11_2)}.",
+                kod="place.nieobecnosci",
+            )
+        if wariant_wniosku is not None:
+            raise NieprawidloweDaneError(
+                "Wariant wysokości dotyczy tylko zasiłku macierzyńskiego (311, 319), a kod 313 go nie ma.",
+                kod="place.nieobecnosci",
+            )
+        return STOPA_ZASILKU_PODSTAWOWA if przyczyna_100 == "brak" else STOPA_ZASILKU_100
+    if przyczyna_100 is not None:
+        raise NieprawidloweDaneError(
+            f"Przyczyna z art. 11 ust. 2 dotyczy tylko zasiłku chorobowego 313, a kod {kod_swiadczenia} jej nie ma.",
+            kod="place.nieobecnosci",
+        )
     if kod_swiadczenia in ("311", "319"):
         if wariant_wniosku not in WARIANTY_MACIERZYNSKIE:
             raise NieprawidloweDaneError(
@@ -303,8 +389,6 @@ def stopa_zasilku(kod_swiadczenia: str, wariant_wniosku: str | None) -> Decimal:
         return STOPA_MACIERZYNSKI_100
     if kod_swiadczenia == "312":
         return STOPA_OPIEKUNCZEGO
-    if kod_swiadczenia == "313":
-        return STOPA_ZASILKU_PODSTAWOWA
     if kod_swiadczenia == "314":
         return STOPA_ZASILKU_WYPADKOWEGO
     raise NieprawidloweDaneError(f"Kod świadczenia {kod_swiadczenia} nie ma stopy zasiłku.", kod="place.nieobecnosci")

@@ -51,7 +51,7 @@ from eliczydlo.uslugi import podatki as uslugi_podatki
 from eliczydlo.uslugi import zus as uslugi_zus
 from eliczydlo.zus import kedu_platnika
 from eliczydlo.zus.kedu import PRZESTRZEN_NAZW
-from tests.conftest import NIP_TESTOWY, oznacz_podmiot, zasiej_ksiege_2025_z_nadplata
+from tests.conftest import NIP_TESTOWY, czas_pracy_tak, oznacz_podmiot, zasiej_ksiege_2025_z_nadplata
 
 PESEL_PRACOWNIK = "90010100009"  # 1990-01-01, jak w test_place_lista.py
 PESEL_ZLECENIUSZ = "85122000017"  # 1985-12-20, jak w test_place_lista.py
@@ -753,6 +753,9 @@ def _zasilek(umowa_id: int, **zmiany) -> dict:
         "okres_do_tekst": "2026-11-04",
     }
     dane.update(zmiany)
+    if dane["kod_swiadczenia"] == "313":
+        dane.setdefault("przyczyna_100", "brak")
+    dane.setdefault("czas_pracy_tekst", czas_pracy_tak(dane["miesiac_naleznosci"]))
     return dane
 
 
