@@ -217,11 +217,13 @@ def test_ekran_zapisuje_wplate_i_pokazuje_ja_w_ewidencji(qtbot, watek_gotowy, po
     assert ekran._wybor_rodzaju_wplaty.count() == 0
     with pomost_zadan.czekaj_na(qtbot, podatki_modul._POL_WPLATY_LISTA, timeout=5000):
         ekran.odswiez()
-    assert ekran._wybor_rodzaju_wplaty.count() == 3
-    assert "zaliczka_cit" not in {
+    assert ekran._wybor_rodzaju_wplaty.count() == 4
+    rodzaje_okna = {
         ekran._wybor_rodzaju_wplaty.itemData(i)
         for i in range(ekran._wybor_rodzaju_wplaty.count())
     }
+    assert "zaliczka_cit" not in rodzaje_okna
+    assert "doplata_z_zeznania" in rodzaje_okna
 
     ekran._pole_data_wplaty.setText("2026-08-20")
     ekran._pole_okres_wplaty.setText("2026-07")

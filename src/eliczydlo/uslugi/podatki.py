@@ -347,7 +347,12 @@ def dane_ewidencji_wplat(
             for w in pozycje
         ),
         podsumowanie=f"Razem w {rok} r. — " + " · ".join(czesci),
-        rodzaje=tuple((kod, wplaty.NAZWY_RODZAJOW[kod]) for kod in rodzaje_do_podsumowania),
+        # Formularz wpłaty przyjmuje też dopłatę z zeznania. Ma okres roczny, więc nie
+        # wchodzi do podsumowania miesiąca (wiersz z zerem pod ewidencją byłby mylący).
+        rodzaje=tuple(
+            (kod, wplaty.NAZWY_RODZAJOW[kod])
+            for kod in (*wplaty.RODZAJE_TORU_PIT, wplaty.RODZAJ_DOPLATA_Z_ZEZNANIA)
+        ),
     )
 
 

@@ -2055,7 +2055,7 @@ def _polecenie_podatki_wplata_dodaj(args: argparse.Namespace) -> int:
     except DuplikatDokumentuError as e:
         print(f"ODMOWA: {e}")
         return 1
-    except (FileNotFoundError, DokumentyError) as e:
+    except (FileNotFoundError, DokumentyError, NieprawidloweDaneError) as e:
         print(f"BŁĄD: {e}")
         return 1
     finally:

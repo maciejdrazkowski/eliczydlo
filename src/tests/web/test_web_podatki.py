@@ -346,3 +346,31 @@ def test_wydruk_ze_zlym_wejsciem_albo_odmowa_domeny(klient, csrf_sesji):
     # Rok bez zakodowanych stawek: odmowa domeny jako 409 z treścią, nie 500.
     odp = _pobierz(klient, csrf_sesji, "/podatki/wydruk-zaliczki", miesiac="2090-01")
     assert odp.status_code == 409
+
+
+def test_formularz_wplaty_przyjmuje_doplate_z_zeznania(klient, csrf_sesji, baza_ksiegowa):
+    """Dopłata z zeznania jest w formularzu strony i zapisuje się z okresem RRRR-12;
+    okres miesięczny odrzuca ją bez wiersza."""
+    strona = klient.get(f"/podatki?okres={OKRES}&rok=2026")
+    assert 'value="doplata_z_zeznania"' in strona.text
+
+    zla = klient.post(
+        "/podatki/wplata",
+        data=_wplata(csrf_sesji, rodzaj="doplata_z_zeznania", okres="2026-08", kwota_wplaty="1234,56"),
+    )
+    assert zla.status_code == 200 and 'class="blad"' in zla.text
+    assert wiersze(baza_ksiegowa, "SELECT count(*) FROM wplata") == [(0,)]
+
+    dobra = klient.post(
+        "/podatki/wplata",
+        data=_wplata(
+            csrf_sesji,
+            rodzaj="doplata_z_zeznania",
+            okres="2026-12",
+            data_wplaty="2027-04-20",
+            kwota_wplaty="1234,56",
+            token_operacji=TOKEN + "e",
+        ),
+    )
+    assert dobra.status_code == 200 and "Zapisano wpłatę" in dobra.text
+    assert wiersze(baza_ksiegowa, "SELECT rodzaj, okres FROM wplata") == [("doplata_z_zeznania", "2026-12")]

@@ -118,3 +118,21 @@ def test_tytul_doplaty_odmawia_gdy_profil_nie_obejmuje_konca_roku(tmp_path):
         assert blad.value.kod == "podatki.brak_profilu"
     finally:
         conn.close()
+
+
+def test_cli_wplata_dodaj_przyjmuje_doplate_i_odrzuca_zly_okres(tmp_path, capsys):
+    from tests.test_przelew_qr import _config, _uruchom
+
+    cfg, conn = _config(tmp_path)
+    conn.close()
+
+    wspolne = ["podatki", "wplata", "dodaj", "--rodzaj", "doplata_z_zeznania",
+               "--data", "2027-04-20", "--kwota", "1234,56"]
+    kod = _uruchom(tmp_path, *wspolne, "--okres", "2026-12")
+    assert kod == 0
+    assert "dopłata z zeznania" in capsys.readouterr().out
+
+    kod = _uruchom(tmp_path, *wspolne, "--okres", "2026-08")
+    wyjscie = capsys.readouterr().out
+    assert kod == 1
+    assert "BŁĄD" in wyjscie and "RRRR-12" in wyjscie

@@ -115,3 +115,17 @@ def test_zaliczka_pit_ryczalt_odmawia_bo_kod_nie_ma_jej_symbolu(tmp_path):
         assert blad.value.kod == "przelew_qr.forma"
     finally:
         conn.close()
+
+
+def test_cli_qr_zaliczka_skala_wypisuje_tytul_z_symbolem_pit(tmp_path, monkeypatch, capsys):
+    from tests.test_przelew_qr import _config, _uruchom
+
+    cfg, conn = _config(tmp_path)
+    _zasiej_forme(conn, "skala")
+    _podmien_platnosci(monkeypatch, wplaty.RODZAJ_ZALICZKA_PIT, "1000.00")
+    conn.close()
+
+    kod = _uruchom(tmp_path, "podatki", "qr-przelew", "--okres", OKRES, "--rodzaj", "zaliczka_pit")
+    wyjscie = capsys.readouterr().out
+    assert kod == 0
+    assert f"Tytuł: PIT 26M08 / NIP {NIP_TESTOWY}." in wyjscie
