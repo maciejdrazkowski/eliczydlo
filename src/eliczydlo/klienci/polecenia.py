@@ -117,7 +117,7 @@ from eliczydlo.jpk.uzgodnienie import RaportUzgodnienia
 from eliczydlo.jpk.v7k import WYKLUCZENIA_KWARTALNE, WynikGeneracjiV7K, ostrzezenie_kwartalne
 from eliczydlo.jpk.v7m import WynikGeneracji
 from eliczydlo.klienci import formularze_faktury
-from eliczydlo.kontrahenci.bialalista import WynikRachunku, WynikWeryfikacji
+from eliczydlo.kontrahenci.bialalista import KomunikatKosztu, WynikRachunku, WynikWeryfikacji
 
 from eliczydlo.kontrahenci.gus import WynikGus
 from eliczydlo.kontrahenci.vies import WynikVies
@@ -2060,6 +2060,56 @@ def sprawdz_rachunek_dostawcy(
         kwota=kwota,
         client=client,
     )
+
+
+def zapisz_zawiadomienie_zaw_nr(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    nip: str,
+    rachunek: str,
+    data_zlozenia: date,
+    *,
+    kontekst: Kontekst,
+) -> None:
+    """Ta sama funkcja usługowa co `kontrahenci zaw-nr` w wierszu poleceń."""
+    uslugi_kontrahenci.zapisz_zawiadomienie_zaw_nr(
+        conn,
+        nip=nip,
+        rachunek=rachunek,
+        data_zlozenia=data_zlozenia,
+        kontekst=kontekst,
+    )
+
+
+def zapisz_zaplate_bez_rachunku(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    faktura_zakupu_id: int,
+    data: date,
+    kwota_tekst: str,
+    *,
+    kontekst: Kontekst,
+) -> Decimal:
+    """Kwota idzie napisem z formularza; parsuje ją usługa, bo `klienci/**`
+    nie importuje `decimal`. Zwraca kwotę zapisaną w bazie."""
+    return uslugi_kontrahenci.zapisz_zaplate_bez_rachunku(
+        conn,
+        faktura_zakupu_id=faktura_zakupu_id,
+        data=data,
+        kwota_tekst=kwota_tekst,
+        kontekst=kontekst,
+    )
+
+
+def komunikat_kosztu_faktury(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    faktura_zakupu_id: int,
+    *,
+    kontekst: Kontekst,
+) -> KomunikatKosztu:
+    """Odczyt z bazy: liczy usługa, okno i strona tylko pokazują `tekst`."""
+    return uslugi_kontrahenci.komunikat_kosztu_faktury(conn, faktura_zakupu_id)
 
 
 def sprawdz_kontrahenta_gus(
