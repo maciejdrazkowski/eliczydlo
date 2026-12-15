@@ -623,7 +623,7 @@ def test_roczne_terminy_po_30_kwietnia_ida_na_nastepny_rok():
 
 def test_pit36l_za_2027_wypada_2_05_2028():
     """30.04.2028 to niedziela, 1.05 to święto, więc zeznanie upływa 2.05.2028 (wtorek)."""
-    przesuwane, _ = terminarz_model.roczne_kpir(date(2028, 1, 1))
+    przesuwane, _ = terminarz_model.roczne_kpir(date(2028, 1, 1), jpk_za_rok=None)
 
     assert terminarz_model.przesun_na_dzien_roboczy(przesuwane[0][0]) == date(2028, 5, 2)
 

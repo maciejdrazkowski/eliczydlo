@@ -19,7 +19,7 @@ bazy.
 from __future__ import annotations
 
 from datetime import date
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from fastapi import APIRouter, Form, HTTPException, Request
 from fastapi.responses import Response
@@ -34,6 +34,9 @@ from eliczydlo.web.formaty import kwota, tekst
 from eliczydlo.web.operacje import sprawdz_token
 from eliczydlo.web.trasy.zadania import fragment_zadania
 from eliczydlo.web.wynik_operacji import data_iso, liczba_calkowita, odpowiedz_operacji
+
+if TYPE_CHECKING:
+    from eliczydlo.uslugi.kontrahenci import FakturaDoSprawdzenia
 
 router = APIRouter()
 EKRAN = Ekran(klucz="kontrahenci", sciezka="/kontrahenci")
@@ -243,7 +246,7 @@ def sprawdz_rachunek(
             return _blad_zlecenia(request, blad)
     return fragment_zadania(request, zadanie)
 
-def _faktura_z_listy(kon: KontekstEkranu, faktura_id: int):
+def _faktura_z_listy(kon: KontekstEkranu, faktura_id: int) -> FakturaDoSprawdzenia | None:
     """Faktura z listy „Do zapłaty” albo `None`. ZAW-NR, zapłata gotówką i komunikat
     kosztu idą tylko z tej listy, tak samo jak w oknie: numer i NIP sprzedawcy biorą się
     z danych faktury, nie z formularza."""
