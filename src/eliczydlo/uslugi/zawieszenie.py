@@ -78,14 +78,18 @@ def _nakladajace(
     return [_z_wiersza(w) for w in wiersze]
 
 
-def _umowy_w_okresie(
+def _pracownicy_w_okresie(
     conn: sqlite3.Connection, od: date, do: date | None
 ) -> list[place_kartoteka.UmowaPlacowa]:
+    """Umowy o pracę nachodzące na okres. Art. 22 ustawy Prawo przedsiębiorców
+    dotyczy pracowników, a umowy zlecenia i powołania pracownikami nie są."""
     koniec = do or date(9999, 12, 31)
     return [
         u
         for u in place_kartoteka.lista_umow(conn)
-        if u.obowiazuje_od <= koniec and (u.obowiazuje_do or date(9999, 12, 31)) >= od
+        if u.rodzaj == "umowa_o_prace"
+        and u.obowiazuje_od <= koniec
+        and (u.obowiazuje_do or date(9999, 12, 31)) >= od
     ]
 
 
@@ -124,7 +128,7 @@ def sprawdz(
             f"Ten okres nachodzi na zawieszenie {zakres} (nr {wiersz.id}). "
             "Okresy zawieszenia nie mogą się nakładać."
         )
-    umowy = _umowy_w_okresie(conn, od, do)
+    umowy = _pracownicy_w_okresie(conn, od, do)
     if umowy:
         u = umowy[0]
         raise NieprawidloweDaneError(

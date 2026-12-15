@@ -290,3 +290,69 @@ def test_cli_dodaje_zawieszenie_i_odmawia_krotkiego(tmp_path, capsys):
     wyjscie = capsys.readouterr().out
     assert "1: od 2027-02-01 do 2027-03-31, podstawa: wniosek testowy" in wyjscie
     assert "2027-04-01" not in wyjscie
+
+
+def _umowa_placowa(rodzaj: str, od: date, do: date | None):
+    from eliczydlo.place import kartoteka as place_kartoteka
+
+    return place_kartoteka.UmowaPlacowa(
+        id=1,
+        ubezpieczony_id=1,
+        imie="Anna",
+        nazwisko="Testowa",
+        pesel_zamaskowany="*******0009",
+        rodzaj=rodzaj,
+        obowiazuje_od=od,
+        obowiazuje_do=do,
+        wynagradzany=True,
+        kod_tytulu="011000",
+        kup="podstawowe",
+        pit2=False,
+        ppk="nie",
+        oswiadczenie=None,
+        oswiadczenie_data=None,
+        zarzad_inny_platnik=None,
+        wymiar_etatu="1/1",
+        zakres=(),
+    )
+
+
+def test_pracownik_w_okresie_odmawia_zawieszenia(miesieczny, monkeypatch):
+    cfg, conn = miesieczny
+    from eliczydlo.place import kartoteka as place_kartoteka
+
+    monkeypatch.setattr(
+        place_kartoteka,
+        "lista_umow",
+        lambda _conn: [_umowa_placowa("umowa_o_prace", date(2026, 1, 1), None)],
+    )
+    with pytest.raises(NieprawidloweDaneError, match="pracownik"):
+        uslugi_zawieszenie.dodaj(
+            cfg,
+            conn,
+            kontekst_testowy(),
+            od_tekst="2027-02-01",
+            do_tekst="2027-03-31",
+            podstawa="wniosek testowy",
+        )
+    assert uslugi_zawieszenie.lista(conn) == []
+
+
+def test_umowa_zlecenia_nie_blokuje_zawieszenia(miesieczny, monkeypatch):
+    cfg, conn = miesieczny
+    from eliczydlo.place import kartoteka as place_kartoteka
+
+    monkeypatch.setattr(
+        place_kartoteka,
+        "lista_umow",
+        lambda _conn: [_umowa_placowa("umowa_zlecenia", date(2026, 1, 1), None)],
+    )
+    id_nowy = uslugi_zawieszenie.dodaj(
+        cfg,
+        conn,
+        kontekst_testowy(),
+        od_tekst="2027-02-01",
+        do_tekst="2027-03-31",
+        podstawa="wniosek testowy",
+    )
+    assert id_nowy == 1
