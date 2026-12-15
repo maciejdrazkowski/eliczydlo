@@ -91,6 +91,9 @@ ZAKRES_WEZWANIA = "wezwania"
 ZAKRES_MIESIECZNY = "miesieczny"
 ZAKRES_ROCZNY = "roczny"
 ZAKRES_CIT = "cit"
+#: Terminy zgłoszeń (zmiana danych w CEIDG i NIP-8), a nie kwoty podatku: poza
+#: stemplem `wersja_regul`, bo żaden podatek od nich nie zależy.
+ZAKRES_TERMINY = "terminy"
 
 
 @dataclass(frozen=True)
@@ -182,6 +185,10 @@ RYCZALT_ZDROWOTNA_PROCENT_NISKI = "ryczalt_zdrowotna_procent_niski"
 RYCZALT_ZDROWOTNA_PROCENT_SREDNI = "ryczalt_zdrowotna_procent_sredni"
 RYCZALT_ZDROWOTNA_PROCENT_WYSOKI = "ryczalt_zdrowotna_procent_wysoki"
 ULGA_NA_START_LIMIT_MIESIECY = "ulga_na_start_limit_miesiecy"
+#: Wniosek o zmianę wpisu w CEIDG w terminie 7 dni od zmiany danych, art. 15 ust. 1 pkt 1 lit. a.
+ZMIANA_DANYCH_CEIDG_TERMIN_DNI = "zmiana_danych_ceidg_termin_dni"
+#: Zgłoszenie aktualizacyjne NIP-8 w terminie 7 dni od zmiany danych, art. 9 ust. 1.
+ZMIANA_DANYCH_NIP_TERMIN_DNI = "zmiana_danych_nip_termin_dni"
 # Skala podatkowa (12%/32%). Cztery klucze, nie jeden, bo próg,
 #: obie stawki i kwota zmniejszająca to cztery niezależne liczby, które
 #: ustawa może w przyszłości zmienić osobno (tak jak już raz zmieniła
@@ -1789,6 +1796,36 @@ REGULY: tuple[Regula, ...] = (
             Podstawa("MP/2026/642", "pkt 2"),
         ),
     ),
+    Regula(
+        klucz=ZMIANA_DANYCH_CEIDG_TERMIN_DNI,
+        wartosc=Decimal("7"),
+        obowiazuje_od=date(2018, 4, 30),
+        obowiazuje_do=None,
+        zrodlo=(
+            "ustawa z 6.03.2018 o Centralnej Ewidencji i Informacji o Działalności Gospodarczej "
+            "i Punkcie Informacji dla Przedsiębiorcy, art. 15 ust. 1 pkt 1 lit. a: wniosek o zmianę "
+            "wpisu w terminie 7 dni od dnia zmiany danych z art. 5 ust. 1 pkt 1. Tekst jednolity "
+            "z API ELI (api.sejm.gov.pl/eli/acts/DU/2018/647, DU/2026/30); obowiazuje_od to dzień "
+            "wejścia w życie aktu wg ELI (30.04.2018); w 2027 brak zmiany tego ustępu"
+        ),
+        zakres=ZAKRES_TERMINY,
+        podstawy=(Podstawa("DU/2018/647", "art. 15 ust. 1 pkt 1 lit. a"),),
+    ),
+    Regula(
+        klucz=ZMIANA_DANYCH_NIP_TERMIN_DNI,
+        wartosc=Decimal("7"),
+        obowiazuje_od=date(1996, 1, 1),
+        obowiazuje_do=None,
+        zrodlo=(
+            "ustawa z 13.10.1995 o zasadach ewidencji i identyfikacji podatników i płatników, "
+            "art. 9 ust. 1: zgłoszenie aktualizacyjne niepóźniej niż w terminie 7 dni od dnia "
+            "zmiany danych. Tekst jednolity z API ELI (DU/2026/151); DU/2026/1270 zmienia tylko "
+            "ust. 1d od 1.01.2027. obowiazuje_od to dzień wejścia w życie ustawy wg ELI (1.01.1996); "
+            "kiedy weszło brzmienie z 7 dniami, z tekstu nie wynika i wymaga sprawdzenia"
+        ),
+        zakres=ZAKRES_TERMINY,
+        podstawy=(Podstawa("DU/1995/702", "art. 9 ust. 1"),),
+    ),
 )
 
 #: Gdzie wziąć wartość klucza, gdy na pytany dzień jej brakuje. Jedno
@@ -1848,6 +1885,12 @@ GDZIE_SZUKAC: dict[str, str] = {
     ),
     ULGA_NA_START_LIMIT_MIESIECY: (
         "art. 18 ust. 1 ustawy Prawo przedsiębiorców"
+    ),
+    ZMIANA_DANYCH_CEIDG_TERMIN_DNI: (
+        "art. 15 ust. 1 pkt 1 lit. a ustawy o CEIDG (DU/2018/647)"
+    ),
+    ZMIANA_DANYCH_NIP_TERMIN_DNI: (
+        "art. 9 ust. 1 ustawy o zasadach ewidencji i identyfikacji podatników i płatników (DU/1995/702)"
     ),
     PIT_SKALA_STAWKA_I: "art. 27 ust. 1 ustawy o PIT (pierwszy przedział skali)",
     PIT_SKALA_STAWKA_II: "art. 27 ust. 1 ustawy o PIT (drugi przedział skali)",

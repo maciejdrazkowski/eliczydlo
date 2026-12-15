@@ -22,4 +22,14 @@
     <p class="pole"><label class="zaznacz"><input type="checkbox" name="potwierdzam" value="1" required> Rozumiem: zmiana wpływa na przyszłe faktury i deklaracje, a program nie zapisze config.toml sam.</label></p>
   {% endcall %}
 </section>
+{% if jdg %}
+<section aria-labelledby="naglowek-zmiana-danych">
+  <div class="karta-naglowek"><h2 id="naglowek-zmiana-danych">Zmiana danych w CEIDG i NIP-8</h2></div>
+  {{ komunikat("uwaga", "Zmiana danych w CEIDG (wpis) albo w zgłoszeniu NIP-8 (także rachunku firmowego) trzeba zgłosić w ciągu 7 dni od zmiany. Wpisz dzień zmiany: program pokaże termin w skrzynce pracy.") }}
+  {% call formularz("/centrum/ustawienia-firmy/zmiana-danych", "wynik-zmiana-danych", token_zmiany, "Zapisz datę zmiany") %}
+    <p class="pole"><label for="data_zmiany">Dzień zmiany danych</label>
+    <input type="date" id="data_zmiany" name="data_zmiany" value="{{ dzisiaj }}" required></p>
+  {% endcall %}
+</section>
+{% endif %}
 {% endblock %}

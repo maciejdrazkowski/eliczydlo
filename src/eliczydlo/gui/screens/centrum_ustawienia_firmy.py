@@ -26,6 +26,8 @@ tak jest nazwany."""
 
 from __future__ import annotations
 
+from datetime import date
+
 from PySide6.QtWidgets import (
     QComboBox,
     QDialog,
@@ -49,10 +51,12 @@ from eliczydlo.gui.dialogi import PowlokaEkranu, pokaz_blad_domenowy
 from eliczydlo.gui.powloka import Karta, NakladkaZajetosci, naglowek_ekranu
 from eliczydlo.gui.watek_bazy import WatekBazy
 from eliczydlo.podatki import urzedy as podatki_urzedy
+from eliczydlo.uslugi.ksiegi_dokumenty import prowadzi_ksiegi_handlowe
 from eliczydlo.uslugi.ustawienia import DaneFirmy, WynikZapisu, ZmianaUstawienia
 
 _POL_DANE = "centrum_ustawienia_firmy_dane"
 _POL_ZAPISZ = "centrum_ustawienia_firmy_zapisz"
+_POL_ZMIANA = "centrum_ustawienia_firmy_zmiana_danych"
 
 #: (etykieta, klucz `config.toml` w notacji "sekcja.pole", pole `DaneFirmy`)
 #: — najpierw dane rejestrowe i adres, potem pola podatkowe.
@@ -253,11 +257,28 @@ class EkranCentrumUstawieniaFirmy(QWidget):
         pojemnik_pasek.setLayout(pasek)
         karta.dodaj(pojemnik_pasek)
 
+        # Zmiana danych w CEIDG i NIP-8 dotyczy JDG; spółka zgłasza zmiany do KRS.
+        self._zmiana_jdg = not prowadzi_ksiegi_handlowe(cfg)
+        self._pole_dzien_zmiany = QLineEdit()
+        self._pole_dzien_zmiany.setPlaceholderText("RRRR-MM-DD")
+        self._przycisk_zmiana = QPushButton("Zapisz dzień zmiany")
+        karta_zmiany = Karta("Zmiana danych w CEIDG i NIP-8")
+        karta_zmiany.dodaj(
+            QLabel(
+                "Zmianę danych w CEIDG i w zgłoszeniu NIP-8 zgłasza się w ciągu 7 dni od zmiany. "
+                "Wpisz dzień zmiany: program pokaże termin w skrzynce pracy."
+            )
+        )
+        karta_zmiany.dodaj(self._pole_dzien_zmiany)
+        karta_zmiany.dodaj(self._przycisk_zmiana)
+
         tresc = QWidget()
         uklad_tresci = QVBoxLayout(tresc)
         uklad_tresci.addWidget(self._naglowek)
         uklad_tresci.addWidget(self._banner_polaczenia)
         uklad_tresci.addWidget(karta)
+        if self._zmiana_jdg:
+            uklad_tresci.addWidget(karta_zmiany)
         uklad_tresci.addStretch()
 
         # Wysokość (pomiar z nałożonym `styl.arkusz`): osiem
@@ -276,6 +297,7 @@ class EkranCentrumUstawieniaFirmy(QWidget):
         uklad.addWidget(przewijanie)
 
         self._przycisk_zapisz.clicked.connect(self._zapisz)
+        self._przycisk_zmiana.clicked.connect(self._zapisz_zmiane_danych)
         self._przycisk_anuluj.clicked.connect(self._anuluj)
         self._przycisk_odswiez.clicked.connect(self.odswiez)
 
@@ -283,6 +305,7 @@ class EkranCentrumUstawieniaFirmy(QWidget):
         router = self._watek.router_bledow
         router.zarejestruj(_POL_DANE, self._blad)
         router.zarejestruj(_POL_ZAPISZ, self._blad)
+        router.zarejestruj(_POL_ZMIANA, self._blad)
 
     def odswiez(self) -> None:
         self._ustaw_zajety(True)
@@ -335,6 +358,14 @@ class EkranCentrumUstawieniaFirmy(QWidget):
             dialog = _DoRecznegoWklejeniaDialog(wynik, parent=self)  # type: ignore[arg-type]
             dialog.exec()
             self.odswiez()
+        elif id_polecenia == _POL_ZMIANA:
+            self._ustaw_zajety(False)
+            self._pole_dzien_zmiany.clear()
+            QMessageBox.information(
+                self,
+                "Zapisano",
+                "Wpisano zmianę danych. Termin 7 dni od zmiany jest w skrzynce pracy.",
+            )
 
     def _pokaz_dane(self, dane: DaneFirmy) -> None:
         self._dane_biezace = dane
@@ -345,8 +376,6 @@ class EkranCentrumUstawieniaFirmy(QWidget):
                 continue
             self._pola[klucz].setText(wartosc)
             self._pola[klucz].setPlaceholderText(_BRAK_W_CONFIG)
-        from datetime import date
-
         self._pole_obowiazuje_od.setText(date.today().isoformat())
 
     def _pokaz_kod_urzedu(self, kod: str) -> None:
@@ -393,6 +422,21 @@ class EkranCentrumUstawieniaFirmy(QWidget):
         if id_polecenia == _POL_DANE and self._banner_polaczenia.pokaz_gdy_brak_polaczenia(wyjatek):
             return
         pokaz_blad_domenowy(self, wyjatek)
+
+    def _zapisz_zmiane_danych(self) -> None:
+        try:
+            dzien = date.fromisoformat(self._pole_dzien_zmiany.text().strip())
+        except ValueError:
+            QMessageBox.warning(self, "Zły dzień", "Podaj dzień zmiany danych w postaci RRRR-MM-DD.")
+            return
+        self._ustaw_zajety(True)
+        self._kontekst.wyslij(
+            self._watek,
+            _POL_ZMIANA,
+            polecenia.zapisz_zmiane_danych_podmiotu,
+            dzien,
+            opis=f"Zmiana danych w CEIDG i NIP-8 z dnia {dzien.isoformat()}.",
+        )
 
     def _anuluj(self) -> None:
         if self._dane_biezace is not None:

@@ -3205,6 +3205,84 @@ def _jpk_kr_pd_potwierdz_zakres(args: argparse.Namespace) -> int:
     return 0
 
 
+def _polecenie_podmiot_zmiana_danych(args: argparse.Namespace) -> int:
+    """Wpis dnia zmiany danych JDG: od niego program liczy termin 7 dni w CEIDG i NIP-8."""
+    from datetime import date
+
+    from eliczydlo.bledy import BladProgramuError
+    from eliczydlo.uslugi import zmiana_danych_podmiotu as uslugi_zmiana_danych
+
+    try:
+        data = date.fromisoformat(args.data)
+    except ValueError:
+        print("BŁĄD: dzień zmiany ma postać RRRR-MM-DD.")
+        return 1
+    cfg, conn = _otworz_baze(args)
+    try:
+        uslugi_zmiana_danych.zapisz(
+            cfg, conn, data, kontekst=_kontekst(cfg, "podmiot zmiana-danych")
+        )
+    except BladProgramuError as blad:
+        print(f"BŁĄD: {blad}")
+        conn.close()
+        return 1
+    print(f"Wpisano zmianę danych z dnia {data:%d.%m.%Y}.")
+    print("Terminy zgłoszeń (7 dni od zmiany) są w skrzynce pracy i na pulpicie.")
+    conn.close()
+    return 0
+
+
+def _polecenie_podatki_lokalne_zapisz(args: argparse.Namespace) -> int:
+    """Wpis decyzji albo deklaracji podatku lokalnego za rok z ratami (korekta zastępuje wpis)."""
+    from eliczydlo.bledy import BladProgramuError
+    from eliczydlo.core.kwoty import formatuj_kwote
+    from eliczydlo.uslugi import podatki_lokalne as uslugi_podatki_lokalne
+
+    cfg, conn = _otworz_baze(args)
+    try:
+        decyzja = uslugi_podatki_lokalne.zapisz_decyzje(
+            cfg,
+            conn,
+            args.rok,
+            args.podatek,
+            args.dokument,
+            "\n".join(args.rata),
+            kontekst=_kontekst(cfg, "podatki-lokalne zapisz"),
+        )
+    except BladProgramuError as blad:
+        print(f"BŁĄD: {blad}")
+        conn.close()
+        return 1
+    print(
+        f"Wpisano: {uslugi_podatki_lokalne.DOKUMENTY[decyzja.dokument]}, "
+        f"{uslugi_podatki_lokalne.PODATKI[decyzja.podatek]}, rok {decyzja.rok}."
+    )
+    for rata in decyzja.raty:
+        print(f"  rata {rata.termin:%d.%m.%Y}: {formatuj_kwote(rata.kwota)} zł")
+    conn.close()
+    return 0
+
+
+def _polecenie_podatki_lokalne_stan(args: argparse.Namespace) -> int:
+    """Wypisuje decyzje i deklaracje podatków lokalnych za rok z ratami."""
+    from eliczydlo.core.kwoty import formatuj_kwote
+    from eliczydlo.uslugi import podatki_lokalne as uslugi_podatki_lokalne
+
+    _cfg, conn = _otworz_baze(args)
+    decyzje = uslugi_podatki_lokalne.decyzje(conn, args.rok)
+    if not decyzje:
+        print(f"Za {args.rok} r. nie ma wpisanej decyzji ani deklaracji podatków lokalnych.")
+    for decyzja in decyzje:
+        print(
+            f"{uslugi_podatki_lokalne.PODATKI[decyzja.podatek]}: "
+            f"{uslugi_podatki_lokalne.DOKUMENTY[decyzja.dokument]}, rok {decyzja.rok}"
+        )
+        for rata in decyzja.raty:
+            print(f"  rata {rata.termin:%d.%m.%Y}: {formatuj_kwote(rata.kwota)} zł")
+    conn.close()
+    return 0
+
+
 def _jpk_kr_pd_potwierdz_zera(args: argparse.Namespace) -> int:
     """Potwierdzenie zer w polach RPD za zamknięty okres (wpis w dzienniku)."""
     from eliczydlo.bledy import BladProgramuError
@@ -13033,6 +13111,32 @@ def _uruchom(argv: list[str] | None = None) -> int:
         help="tylko wypisz pozycje ewidencji na stdout, bez zapisu pliku i bez walidacji XSD",
     )
 
+    # --- podatki lokalne (decyzje i deklaracje z ratami, wpisuje człowiek) ---
+    podatki_lokalne_parser = subparsers.add_parser(
+        "podatki-lokalne",
+        help="decyzje i deklaracje podatku od nieruchomości i od środków transportowych z ratami",
+    )
+    podatki_lokalne_sub = podatki_lokalne_parser.add_subparsers(
+        dest="podatki_lokalne_polecenie", required=True
+    )
+    pl_zapisz = podatki_lokalne_sub.add_parser(
+        "zapisz", help="wpisz decyzję albo deklarację za rok; korekta zastępuje poprzedni wpis"
+    )
+    pl_zapisz.add_argument("--rok", type=int, required=True)
+    pl_zapisz.add_argument(
+        "--podatek", required=True, help="nieruchomosci albo srodki_transportowe"
+    )
+    pl_zapisz.add_argument("--dokument", required=True, help="decyzja albo deklaracja")
+    pl_zapisz.add_argument(
+        "--rata",
+        action="append",
+        required=True,
+        metavar="RRRR-MM-DD;KWOTA",
+        help="rata: termin i kwota po średniku, np. 15.05.2027;1234,56; powtórz dla każdej raty",
+    )
+    pl_stan = podatki_lokalne_sub.add_parser("stan", help="pokaż decyzje i raty za rok")
+    pl_stan.add_argument("--rok", type=int, required=True)
+
     # --- plik (wynikowe pliki czekające na zapis po wpisie w dzienniku) ---
     plik_parser = subparsers.add_parser(
         "plik",
@@ -13675,6 +13779,10 @@ def _uruchom(argv: list[str] | None = None) -> int:
     )
 
     podmiot_sub.add_parser("lista", help="wypisz podmioty znane programowi")
+    podmiot_zmiana = podmiot_sub.add_parser(
+        "zmiana-danych", help="wpisz dzień zmiany danych w CEIDG albo NIP-8 (wpis w dzienniku zdarzeń)"
+    )
+    podmiot_zmiana.add_argument("--data", required=True, metavar="RRRR-MM-DD", help="dzień zmiany danych")
     podmiot_sub.add_parser(
         "zarejestruj",
         help=(
@@ -15306,6 +15414,13 @@ def _uruchom(argv: list[str] | None = None) -> int:
         if getattr(args, "edeklaracje_polecenie", None) in ("wyslij", "status"):
             return _polecenie_edeklaracje(args)
     # --- edeklaracje (koniec dyspozytora) ---
+
+    if args.polecenie == "podmiot" and args.podmiot_polecenie == "zmiana-danych":
+        return _polecenie_podmiot_zmiana_danych(args)
+    if args.polecenie == "podatki-lokalne" and args.podatki_lokalne_polecenie == "zapisz":
+        return _polecenie_podatki_lokalne_zapisz(args)
+    if args.polecenie == "podatki-lokalne" and args.podatki_lokalne_polecenie == "stan":
+        return _polecenie_podatki_lokalne_stan(args)
 
     if args.polecenie == "plik" and args.plik_polecenie == "ponow":
         return _polecenie_plik_ponow(args)

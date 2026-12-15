@@ -118,11 +118,13 @@ from eliczydlo.uslugi import ksiegi as uslugi_ksiegi
 from eliczydlo.uslugi import ksiegi_dokumenty as uslugi_ksiegi_dokumenty
 from eliczydlo.uslugi import monitoring as uslugi_monitoring
 from eliczydlo.uslugi import podatki as uslugi_podatki
+from eliczydlo.uslugi import podatki_lokalne as uslugi_podatki_lokalne
 from eliczydlo.uslugi import rozliczenie as uslugi_rozliczenie
 from eliczydlo.uslugi import tpr as uslugi_tpr
 from eliczydlo.uslugi import umowy as uslugi_umowy
 from eliczydlo.uslugi import vat_ue as uslugi_vat_ue
 from eliczydlo.uslugi import zaleglosci as uslugi_zaleglosci
+from eliczydlo.uslugi import zmiana_danych_podmiotu as uslugi_zmiana_danych
 from eliczydlo.uslugi import zus as uslugi_zus
 from eliczydlo.uslugi import zwolnienie_vat as uslugi_zwolnienie_vat
 
@@ -910,8 +912,12 @@ def terminy_podmiotu(
                     *uslugi_tpr.terminy_tpr(cfg, conn),
                     *_terminy_pit4r(conn),
                     *_terminy_pit4(conn),
+                    *uslugi_podatki_lokalne.terminy(conn),
                 ),
-                terminy_jednorazowe_nieprzesuwane=tuple(nieprzesuwane),
+                terminy_jednorazowe_nieprzesuwane=(
+                    *nieprzesuwane,
+                    *uslugi_zmiana_danych.terminy(conn),
+                ),
             ),
             *_terminy_zmian_ksef(dzisiaj),
         ],
@@ -2684,6 +2690,39 @@ def _pozycje_monitoringu(
     )
 
 
+def _pozycje_podatkow_lokalnych(
+    cfg: Konfiguracja, conn: sqlite3.Connection, dzisiaj: date
+) -> tuple[PozycjaSkrzynki, ...]:
+    """Brak wpisu decyzji albo deklaracji za bieżący rok, gdy w poprzednich latach podatek
+    był wpisany (`uslugi.podatki_lokalne.braki`). Pozycja znika, gdy wpis za rok powstanie.
+
+    Spółka tego źródła nie dostaje: podatki lokalne w programie są dla JDG, a odmowę
+    wpisu wydaje sama usługa."""
+    if uslugi_ksiegi_dokumenty.prowadzi_ksiegi_handlowe(cfg):
+        return ()
+    return tuple(
+        PozycjaSkrzynki(
+            identyfikator=f"podatek-lokalny-brak:{brak.podatek}:{brak.rok}",
+            kategoria="Do decyzji",
+            waga="Średni",
+            tytul=f"Brak wpisu: {uslugi_podatki_lokalne.PODATKI[brak.podatek]} za {brak.rok} r.",
+            zdanie=(
+                f"W poprzednich latach był wpisany {uslugi_podatki_lokalne.PODATKI[brak.podatek]}, "
+                f"za {brak.rok} r. wpisu nie ma. Wpisz decyzję gminy albo deklarację z ratami."
+            ),
+            termin=None,
+            termin_tekst="",
+            zrodlo="Podatki lokalne",
+            cel_nawigacji="Podatki lokalne",
+            naprawa=(
+                f"python -m eliczydlo podatki-lokalne zapisz --rok {brak.rok} --podatek {brak.podatek} "
+                "--dokument decyzja --rata RRRR-MM-DD;KWOTA"
+            ),
+        )
+        for brak in uslugi_podatki_lokalne.braki(conn, dzisiaj)
+    )
+
+
 # --- salda wyciągów bankowych (migracja 0059) ------------------------------
 
 
@@ -2806,6 +2845,7 @@ def skrzynka_pracy(
         ("Forma opodatkowania", lambda: _pozycje_formy_opodatkowania(cfg, conn, dzisiaj)),
         ("CIT na nowy rok", lambda: _pozycje_profilu_cit(cfg, conn, dzisiaj)),
         ("Kalendarz publikacji", lambda: _pozycje_monitoringu(cfg, conn, dzisiaj)),
+        ("Podatki lokalne", lambda: _pozycje_podatkow_lokalnych(cfg, conn, dzisiaj)),
         ("Salda wyciągów", lambda: _pozycje_salda_wyciagow(conn)),
     )
 

@@ -76,6 +76,7 @@ ODCZYTY_LOKALNE: frozenset[str] = frozenset(
     {
         "lista_stop_wypadkowych",
         "lista_umow_placowych",
+        "stan_podatkow_lokalnych",
         "nieobecnosci_miesiaca_dra",
         "lista_list_plac",
         "lista_pit11",
@@ -296,6 +297,7 @@ _ZAPISY_PROSTE: tuple[str, ...] = (
     "ustal_kartoteke_vat_spolki",
     "zapisz_profil_ubezpieczonego",
     "zapisz_remanent_koncowy",
+    "zapisz_decyzje_podatku_lokalnego",
     "zapisz_remanent_poczatkowy",
     "zapisz_skladke_reczna",
     "skoryguj_stope_wypadkowa",
@@ -311,6 +313,7 @@ _ZAPISY_PROSTE: tuple[str, ...] = (
     "zapisz_wydruk_skladki",
     "zapisz_wydruk_zaliczki",
     "zapisz_xml_pit36l",
+    "zapisz_zmiane_danych_podmiotu",
     "zaplac_skladki_platnika_z_bajtow",
     "zaplanuj_zmiane_profilu_podatkowego",
     "zarejestruj_zalacznik_roczny_z_bajtow",
