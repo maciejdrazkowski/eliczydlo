@@ -73,6 +73,7 @@ Plik prowadzi zmiany widoczne dla użytkownika, od wersji 0.1.0. Nowe wpisy traf
 - Każda wpłata podatku albo składki (`podatki wplata dodaj`, wpłata składek płatnika `place wplata`) zapisuje wiersz i wpis `wplata_zapisana` w dzienniku zdarzeń jedną funkcją, `uslugi.podatki.zapisz_wiersz_wplaty`.
 - Członek zarządu z wynagrodzeniem (powołanie) ma KUP 250 zł miesięcznie z art. 22 ust. 9 pkt 5 ustawy o PIT; program odmawia dla niego KUP 300 zł (dojazd, tylko pracownik) i KUP „brak”, bo koszty wynikają z ustawy. Zaliczka liczy się z art. 41 ust. 1 w PIT-4R wierszu 3 razem ze zleceniami.
 - README i strona: wysyłka JPK_V7M do bramki działa tylko na środowisku testowym, plik do urzędu wysyła się ręcznie.
+- Terminy JPK_PKPiR i JPK_ST w terminarzu JDG: jeden termin rocznie, 30 kwietnia roku następującego (przesuwany na dzień roboczy), a nie stała data 30.04.2027. Za rok 2026 termin jest tylko dla firmy składającej JPK_V7M (art. 66 ust. 1 pkt 1 ustawy zmieniającej, Dz.U. 2021 poz. 2105); pozostałe firmy mają pierwszy plik za 2027 r., termin 2.05.2028. Gdy profil nie rozstrzyga metody JPK, skrzynka pokazuje brak zamiast terminu.
 
 ## 0.1.0
 

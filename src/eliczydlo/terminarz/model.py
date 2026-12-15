@@ -188,29 +188,18 @@ def termin_pit4(okres: str) -> Termin:
     )
 
 
-#: (data ustawowa, opis) — JPK_PKPiR za 2026 r.; termin toru podatkowej
-#: księgi przychodów i rozchodów.
-TERMIN_JPK_PKPIR_2026: tuple[date, str] = (
-    date(2027, 4, 30),
-    "JPK_PKPiR za 2026 r. — wysyłka do urzędu skarbowego",
-)
-
 #: Zestaw liczony, gdy wołający nie poda własnego — DOKŁADNIE ten, który
-# ten moduł liczył przed, czyli tor podatkowej księgi
-#: przychodów i rozchodów. Domyślnik jest tu ZGODNY z regułą „program nie
-#: zgaduje": nie zastępuje brakującej danej wymyśloną wartością, tylko
-#: zachowuje zastane zachowanie jedynego wołającego, który zestawu nie
-#: podaje (`uslugi.pulpit`). Wołający, który rozgałęzia się po rodzaju
-#: prowadzonej księgi, MUSI podać zestaw jawnie — robi to
-#: `uslugi.skrzynka._pozycje_terminow`.
+#: liczył ten moduł przed rozgałęzieniem po formie prawnej. Domyślnik jest
+#: tu ZGODNY z regułą „program nie zgaduje": nie zastępuje brakującej
+#: danej wymyśloną wartością, tylko zachowuje zastane zachowanie jedynego
+#: wołającego, który zestawu nie podaje (`uslugi.pulpit`). Wołający, który
+#: rozgałęzia się po rodzaju prowadzonej księgi, MUSI podać zestaw jawnie:
+#: robi to `uslugi.skrzynka._pozycje_terminow`.
 _REGULY_CYKLICZNE: tuple[tuple[int, str], ...] = (
     REGULA_DRA,
     REGULA_ZALICZKA_PIT,
     REGULA_JPK_VAT,
 )
-
-#: (data ustawowa, opis) — terminy jednorazowe zestawu domyślnego.
-_TERMINY_JEDNORAZOWE: tuple[tuple[date, str], ...] = (TERMIN_JPK_PKPIR_2026,)
 
 
 def przesun_na_dzien_roboczy(dzien: date) -> date:
@@ -305,11 +294,38 @@ def _rok_nastepnego(od_daty: date, miesiac: int, dzien: int, *, przesuwany: bool
         rok += 1
 
 
-def roczne_kpir(od_daty: date) -> tuple[list[tuple[date, str]], list[tuple[date, str]]]:
+def rok_jpk_kpir_nastepny(od_daty: date) -> int:
+    """Najbliższy rok `R`, dla którego termin JPK_PKPiR (30 kwietnia `R+1`,
+    przesuwany na dzień roboczy) jeszcze nie minął. Czy za ten rok JPK
+    obowiązuje, rozstrzyga wołający."""
+    return _rok_nastepnego(od_daty, 4, 30, przesuwany=True) - 1
+
+
+def termin_jpk_kpir(rok: int, uwaga: str = "") -> tuple[date, str]:
+    """`(data ustawowa, opis)` JPK_PKPiR, JPK_ST i dla ryczałtu JPK_EWP za
+    `rok`. Termin to dzień upływu terminu złożenia zeznania (art. 24a ust. 1e pkt 1
+    ustawy o PIT, art. 15 ust. 12 pkt 2 ustawy o ryczałcie), czyli 30 kwietnia
+    roku następującego po roku podatkowym. Przesuwany jak inne terminy
+    podatkowe (art. 12 § 5 Ordynacji podatkowej).
+
+    Obowiązek za `rok` ustala wołający według art. 66 ust. 1 ustawy zmieniającej
+    (Dz.U. 2021 poz. 2105, brzmienie po Dz.U. 2022 poz. 1265 i Dz.U. 2023 poz. 1059):
+    od roku 2026 dla podatnika składającego JPK_V7M, od roku 2027 dla pozostałych.
+    `uwaga` dokłada się do opisu w roku mieszanym."""
+    opis = f"JPK_PKPiR i JPK_ST (ryczałt: JPK_EWP) za {rok} r.: wysyłka do urzędu skarbowego"
+    if uwaga:
+        opis = f"{opis}. {uwaga}"
+    return date(rok + 1, 4, 30), opis
+
+
+def roczne_kpir(
+    od_daty: date, *, jpk_za_rok: int | None, jpk_uwaga: str = ""
+) -> tuple[list[tuple[date, str]], list[tuple[date, str]]]:
     """`(przesuwane, nieprzesuwane)` — najbliższe nieminione terminy
     roczne toru KPiR, w postaci gotowej dla `najblizsze`
     (`terminy_jednorazowe`, `terminy_jednorazowe_nieprzesuwane`).
-    Podstawy — komentarz wyżej."""
+    `jpk_za_rok` to rok, za który JPK jest obowiązkowy i którego termin
+    jeszcze nie minął (`None`, gdy nie ma takiego roku). Podstawy — komentarz wyżej."""
     rok_pit = _rok_nastepnego(od_daty, 4, 30, przesuwany=True)
     rok_dra = _rok_nastepnego(od_daty, 5, 20, przesuwany=True)
     rok_spisu = _rok_nastepnego(od_daty, 12, 31, przesuwany=False)
@@ -326,6 +342,8 @@ def roczne_kpir(od_daty: date) -> tuple[list[tuple[date, str]], list[tuple[date,
             f"02.{rok_dra - 1}–01.{rok_dra} — w ZUS DRA za kwiecień {rok_dra}",
         ),
     ]
+    if jpk_za_rok is not None:
+        przesuwane.append(termin_jpk_kpir(jpk_za_rok, jpk_uwaga))
     nieprzesuwane = [
         (
             date(rok_spisu, 12, 31),
@@ -470,8 +488,9 @@ def najblizsze(
     warunek o formie prawnej stałby w dwóch warstwach naraz, a pilnuje
     tego test `test_terminarz_neutralny_wobec_formy_prawnej`.
 
-    Pominięcie obu argumentów daje zestaw zastany (`_REGULY_CYKLICZNE`,
-    `_TERMINY_JEDNORAZOWE`) — patrz komentarz przy tych stałych."""
+    Pominięcie `reguly_cykliczne` daje zestaw zastany (`_REGULY_CYKLICZNE`),
+    patrz komentarz przy tej stałej. Terminów jednorazowych nie ma domyślnie:
+    roczne i jednorazowe daty podaje wołający, który zna ich podstawę."""
     terminy: list[Termin] = []
 
     for dzien_miesiaca, opis in (
@@ -480,9 +499,7 @@ def najblizsze(
         ustawowa, efektywna = _nastepne_wystapienie_cykliczne(od_daty, dzien_miesiaca)
         terminy.append(Termin(data=efektywna, opis=opis, data_ustawowa=ustawowa))
 
-    for ustawowa, opis in (
-        _TERMINY_JEDNORAZOWE if terminy_jednorazowe is None else terminy_jednorazowe
-    ):
+    for ustawowa, opis in terminy_jednorazowe or ():
         efektywna = przesun_na_dzien_roboczy(ustawowa)
         if efektywna >= od_daty:
             terminy.append(Termin(data=efektywna, opis=opis, data_ustawowa=ustawowa))
