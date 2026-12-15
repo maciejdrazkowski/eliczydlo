@@ -3496,20 +3496,45 @@ def _informacja(
 
     sumy: dict[int, list[Decimal]] = {}
     for p in pozycje:
+        if sum((kwota for _, kwota in p.zasilki), Decimal(0)) != p.zasilek_platnika:
+            raise NieprawidloweDaneError(
+                f"{imie} {nazwisko}: zasiłki na liście za {rok} r. nie zgadzają się z kartoteką "
+                "zasiłków. PIT-11 nie powstaje z rozjechanych danych.",
+                kod="place.pit11",
+            )
         numer = podatki_pit11.WIERSZ_ZA_RODZAJEM[p.rodzaj]
         s = sumy.setdefault(numer, [Decimal(0), Decimal(0), Decimal(0)])
-        s[0] += p.brutto + p.zasilek_platnika
+        s[0] += p.brutto
         s[1] += p.kup
         s[2] += Decimal(p.zaliczka)
+        for kod, kwota in p.zasilki:
+            if kod not in podatki_pit11.WIERSZ_ZA_ZASILKIEM:
+                raise NieprawidloweDaneError(
+                    f"Zasiłek {kod} nie ma wiersza w PIT-11. Program nie zgaduje wiersza.",
+                    kod="place.pit11",
+                )
+            zasilek = sumy.setdefault(
+                podatki_pit11.WIERSZ_ZA_ZASILKIEM[kod], [Decimal(0), Decimal(0), Decimal(0)]
+            )
+            zasilek[0] += kwota
     wiersze = {
         numer: podatki_pit11.Wiersz(przychod=s[0], kup=s[1], zaliczka=int(s[2]))
         for numer, s in sumy.items()
     }
+    platnik: podatki_pit11.Platnik
+    if cfg.forma_prawna == "jdg":
+        platnik = podatki_pit11.PlatnikFizyczny(
+            nip=cfg.firma_nip,
+            imie=cfg.podatnik_imie,
+            nazwisko=cfg.podatnik_nazwisko,
+            data_urodzenia=cfg.podatnik_data_urodzenia,
+        )
+    else:
+        platnik = podatki_pit11.PlatnikNiefizyczny(nip=cfg.firma_nip, pelna_nazwa=cfg.firma_nazwa)
     return podatki_pit11.InformacjaPit11(
         rok=rok,
         kod_urzedu=kod_urzedu,
-        platnik_nip=cfg.firma_nip,
-        platnik_nazwa=cfg.firma_nazwa,
+        platnik=platnik,
         podatnik=podatki_pit11.OsobaFizyczna(
             imie=imie,
             nazwisko=nazwisko,
