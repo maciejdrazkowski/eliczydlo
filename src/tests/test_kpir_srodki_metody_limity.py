@@ -38,14 +38,13 @@ DZIEN = date(2026, 7, 1)
 def test_wykaz_ma_wiersze_z_podstawa_i_bez_zdublowanych_pozycji():
     wiersze = rejestr_regul.WYKAZ_STAWEK_AMORTYZACYJNYCH
     assert len(wiersze) == 143
-    assert len({(w.pozycja, w.symbol_kst, w.stawka) for w in wiersze}) == len(wiersze)
+    assert len({(w.symbol_kst, w.stawka, w.nazwa) for w in wiersze}) == len(wiersze)
     assert all(w.symbol_kst.isdigit() for w in wiersze)
-    assert all(w.podstawa.jednostka.startswith("zał. 1 poz. ") for w in wiersze)
+    assert all(w.podstawa.jednostka == "zał. 1" for w in wiersze)
 
 
 def test_komputer_kst_491_dostaje_30_procent_po_przekodowaniu():
-    # 491 to rodzaj KŚT 2010; po przekodowaniu (DU/2016/1864, pkt 2.17) to 487
-    # „Zespoły komputerowe”, pozycja 30 % w Wykazie.
+    # 491 w ewidencji to zespoły komputerowe, w Wykazie 2026 pod symbolem 487: 30 %.
     assert kst_slownik.stawka_z_wykazu("491", DZIEN) == Decimal("0.30")
     assert kst_slownik.stawka_z_wykazu("487", DZIEN) == Decimal("0.30")
 
@@ -235,29 +234,23 @@ def test_degresywna_nie_dla_grupy_1(conn: sqlite3.Connection):
     assert blad.value.kod == "kpir.metoda_niedozwolona"
 
 
-# --- metoda jednorazowa (K2.23): bez potwierdzenia uprawnienia odmowa ---
+# --- metoda jednorazowa (K2.23): do czasu przeliczenia euro odmowa, bez względu na uprawnienie ---
 
 
-def test_jednorazowa_wymaga_potwierdzenia_uprawnienia(conn: sqlite3.Connection):
+def test_jednorazowa_odmowa_bez_przeliczenia_euro(conn: sqlite3.Connection):
+    # Limit 50 000 euro wymaga kursu NBP (art. 22k ust. 12); bez przeliczenia program nie
+    # sprawdzi limitu, więc odpisu nie księguje nawet przy potwierdzonym uprawnieniu.
     with pytest.raises(KpirError) as blad:
         srodki_trwale.przyjmij_srodek_trwaly(
-            conn, "Maszyna", "491", date(2026, 7, 15), Decimal("9000"), metoda="jednorazowa"
+            conn,
+            "Maszyna",
+            "491",
+            date(2026, 7, 15),
+            Decimal("9000"),
+            metoda="jednorazowa",
+            uprawnienie_jednorazowe=True,
         )
-    assert blad.value.kod == "kpir.jednorazowy_bez_uprawnienia"
-
-
-def test_jednorazowa_caly_odpis_w_miesiacu_przyjecia(conn: sqlite3.Connection):
-    srodek_id = srodki_trwale.przyjmij_srodek_trwaly(
-        conn,
-        "Maszyna",
-        "491",
-        date(2026, 7, 15),
-        Decimal("9000"),
-        metoda="jednorazowa",
-        uprawnienie_jednorazowe=True,
-    )
-    plan = srodki_trwale.plan_odpisow(conn, srodek_id)
-    assert [(p.miesiac, p.kwota) for p in plan] == [("2026-07", Decimal("9000"))]
+    assert blad.value.kod == "kpir.limit_euro_brak_przeliczenia"
 
 
 # --- przy zakupie spoza wykazu i używanym: art. 22j ---

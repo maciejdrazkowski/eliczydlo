@@ -75,9 +75,9 @@ pozycjach (np. 745) i symbol bez stawki to odmowa: stawkę podaje użytkownik.
 
 Metody: `liniowa` (art. 22i), `degresywna` (art. 22k ust. 1: w pierwszym roku stawka razy 2,0,
 potem od wartości pozostałej; od roku, w którym to wychodzi mniej niż liniowo od wartości
-początkowej, odpisy są liniowe), `jednorazowa` (art. 22k ust. 7: cała wartość w miesiącu
-wprowadzenia, tylko po potwierdzeniu uprawnienia przez podatnika). Degresywna i jednorazowa
-dotyczą grup 3–6 i 8 oraz środków transportu bez samochodów osobowych.
+początkowej, odpisy są liniowe), `jednorazowa` (art. 22k ust. 7) jest odmawiana, bo limit 50 000 euro wymaga przeliczenia
+kursem NBP (art. 22k ust. 12), którego program jeszcze nie ma. Degresywna i jednorazowa
+dotyczą grup 3–8 bez samochodów osobowych (art. 22k ust. 1 i 7).
 
 `uzywany` (art. 22j): stawka razy najkrótszy okres w miesiącach (24, 36 albo 60 dla grup 3–6 i 8,
 30 dla grupy 7) nie może przekroczyć 12. Budynki, budowle i używane WNiP program odrzuca.

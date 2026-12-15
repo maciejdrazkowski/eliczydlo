@@ -80,10 +80,10 @@ def nazwa_grupy(kst: str) -> str | None:
     return GRUPY.get(oczyszczony[0])
 
 
-#: Przekodowanie rodzajów z KŚT 2010 na KŚT 2016 (załącznik do DU/2016/1864,
-#: pkt 2.17). Stare karty i stare zapisy nadal nazywają te rodzaje po
-#: dawnemu, a Wykaz stawek zna tylko symbole obowiązujące.
-PRZEKODOWANIA_KST_2010: dict[str, str] = {"490": "486", "491": "487", "492": "488", "493": "489"}
+#: Symbol, pod którym ewidencja programu zapisuje zespoły komputerowe (dawny KŚT 491),
+#: w obowiązującym Wykazie figuruje jako 487. Wykaz zna tylko symbole obowiązujące,
+#: więc stary symbol trzeba przekodować przed szukaniem stawki.
+PRZEKODOWANIA_KST_2010: dict[str, str] = {"491": "487"}
 
 #: Rodzaj samochodu osobowego w grupie 7 Wykazu (pozycja 07/20).
 SYMBOL_SAMOCHOD_OSOBOWY = "741"

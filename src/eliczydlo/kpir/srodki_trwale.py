@@ -128,6 +128,14 @@ def przyjmij_srodek_trwaly(
         raise ValueError(
             f"Nieznana metoda amortyzacji {metoda!r}. Dozwolone: {', '.join(METODY_AMORTYZACJI)}."
         )
+    if metoda == "jednorazowa":
+        # Limit z art. 22k ust. 7 liczy się w euro i wymaga przeliczenia kursem NBP z art. 22k
+        # ust. 12; bez tego przeliczenia program nie może sprawdzić limitu, więc odmawia.
+        raise KpirError(
+            "Jednorazowy odpis (art. 22k ust. 7) wymaga limitu 50 000 euro przeliczonego kursem "
+            "NBP z art. 22k ust. 12, a to przeliczenie nie jest jeszcze w programie. Odpis odmawiany.",
+            kod="kpir.limit_euro_brak_przeliczenia",
+        )
     if kategoria_samochodu is not None and kategoria_samochodu not in KATEGORIE_SAMOCHODU:
         raise ValueError(
             f"Nieznana kategoria samochodu {kategoria_samochodu!r}. Dozwolone: "

@@ -7550,7 +7550,10 @@ def _dodaj_podpolecenia_srodkow_trwalych(srodek_sub, *, z_eksportem: bool) -> No
         "--metoda",
         choices=["liniowa", "degresywna", "jednorazowa"],
         default="liniowa",
-        help="metoda amortyzacji: liniowa (art. 22i), degresywna (art. 22k ust. 1), jednorazowa (art. 22k ust. 7)",
+        help=(
+            "metoda amortyzacji: liniowa (art. 22i), degresywna (art. 22k ust. 1); "
+            "jednorazowa (art. 22k ust. 7) jest odmawiana, dopóki nie ma przeliczenia limitu w euro"
+        ),
     )
     srodek_przyjmij.add_argument(
         "--kategoria-samochodu",
@@ -7566,7 +7569,7 @@ def _dodaj_podpolecenia_srodkow_trwalych(srodek_sub, *, z_eksportem: bool) -> No
     srodek_przyjmij.add_argument(
         "--potwierdzam-uprawnienie-jednorazowe",
         action="store_true",
-        help="podatnik potwierdza, że ma prawo do jednorazowego odpisu (art. 22k ust. 7)",
+        help="podatnik potwierdza prawo do jednorazowego odpisu (art. 22k ust. 7)",
     )
 
     srodek_przyjmij.add_argument(

@@ -77,8 +77,8 @@ class PrzyjmijSrodekDialog(QDialog):
         self._kategoria = QComboBox()
         self._kategoria.addItem("— nie dotyczy (nie samochód osobowy) —", None)
         self._kategoria.addItem("lit. a: elektryczny lub wodorowy, 225 000 zł", "a")
-        self._kategoria.addItem("lit. b: emisja CO2 poniżej 50 g/km, 150 000 zł", "b")
-        self._kategoria.addItem("lit. c: pozostałe, 100 000 zł", "c")
+        self._kategoria.addItem("lit. b: CO2 poniżej 50 g/km, 150 000 zł", "b")
+        self._kategoria.addItem("lit. c: CO2 od 50 g/km, 100 000 zł", "c")
         self._uzywany = QCheckBox("Środek używany albo ulepszony przed wprowadzeniem do ewidencji (art. 22j)")
         self._uprawnienie = QCheckBox(
             "Potwierdzam uprawnienie do jednorazowego odpisu (art. 22k ust. 7)"
