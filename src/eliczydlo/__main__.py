@@ -14818,7 +14818,12 @@ def _uruchom(argv: list[str] | None = None) -> int:
             if args.wplata_polecenie == "lista":
                 return _polecenie_podatki_wplata_lista(args)
         if args.podatki_polecenie == "zawieszenie":
-            return _polecenie_podatki_zawieszenie(args)
+            if args.zawieszenie_polecenie == "dodaj":
+                return _polecenie_podatki_zawieszenie(args)
+            if args.zawieszenie_polecenie == "usun":
+                return _polecenie_podatki_zawieszenie(args)
+            if args.zawieszenie_polecenie == "lista":
+                return _polecenie_podatki_zawieszenie(args)
         if args.podatki_polecenie == "profil":
             if args.profil_polecenie == "zapisz":
                 return _polecenie_podatki_profil_zapisz(args)

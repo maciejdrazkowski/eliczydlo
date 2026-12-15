@@ -49,7 +49,7 @@ def _parsuj_date(tekst: str, nazwa_pola: str) -> date:
         )
 
 
-def _z_wiersza(w: sqlite3.Row | tuple) -> Zawieszenie:
+def _z_wiersza(w: sqlite3.Row) -> Zawieszenie:
     return Zawieszenie(
         id=int(w[0]),
         od=date.fromisoformat(w[1]),
@@ -78,7 +78,9 @@ def _nakladajace(
     return [_z_wiersza(w) for w in wiersze]
 
 
-def _umowy_w_okresie(conn: sqlite3.Connection, od: date, do: date | None) -> list:
+def _umowy_w_okresie(
+    conn: sqlite3.Connection, od: date, do: date | None
+) -> list[place_kartoteka.UmowaPlacowa]:
     koniec = do or date(9999, 12, 31)
     return [
         u
