@@ -87,6 +87,7 @@ def test_podatki_lokalne_zapisuja_rate_z_ekranu(qtbot, watek):
     cfg, watek_, sciezka = watek
     ekran = EkranPodatkiLokalne(cfg, watek_)
     qtbot.addWidget(ekran)
+    ekran._rok.setValue(2027)
     ekran._raty.setPlainText("15.05.2027;1234,56")
 
     ekran._zapisz()
