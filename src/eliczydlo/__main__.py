@@ -3129,6 +3129,7 @@ def _polecenie_faktury_koryguj(args: argparse.Namespace) -> int:
 
 
 def _polecenie_jpk_v7m(args: argparse.Namespace) -> int:
+    from eliczydlo.bledy import BladProgramuError
     from eliczydlo.core import config as core_config
     from eliczydlo.core.plik_wyniku import PlikWynikuError
     from eliczydlo.uslugi import jpk as uslugi_jpk
@@ -3136,7 +3137,11 @@ def _polecenie_jpk_v7m(args: argparse.Namespace) -> int:
     cfg, conn = _otworz_baze(args)
     try:
         wynik = uslugi_jpk.generuj_v7m(
-            cfg, conn, args.okres, kontekst=_kontekst(cfg, "jpk v7m generuj")
+            cfg,
+            conn,
+            args.okres,
+            kontekst=_kontekst(cfg, "jpk v7m generuj"),
+            uzasadnienie=args.uzasadnienie,
         )
     except KonfiguracjaError as e:
         print(f"BŁĄD KONFIGURACJI: {e}")
@@ -3144,6 +3149,10 @@ def _polecenie_jpk_v7m(args: argparse.Namespace) -> int:
         return 1
     except PlikWynikuError as e:
         print(f"BŁĄD: {e}")
+        conn.close()
+        return 1
+    except BladProgramuError as blad:
+        print(f"BŁĄD: {blad}")
         conn.close()
         return 1
 
@@ -3265,12 +3274,17 @@ def _jpk_kr_pd_potwierdz_zera(args: argparse.Namespace) -> int:
 
 
 def _polecenie_jpk_v7k(args: argparse.Namespace) -> int:
+    from eliczydlo.bledy import BladProgramuError
     from eliczydlo.uslugi import jpk as uslugi_jpk
 
     cfg, conn = _otworz_baze(args)
     try:
         wynik = uslugi_jpk.generuj_v7k(
-            cfg, conn, args.okres, kontekst=_kontekst(cfg, "jpk v7k generuj")
+            cfg,
+            conn,
+            args.okres,
+            kontekst=_kontekst(cfg, "jpk v7k generuj"),
+            uzasadnienie=args.uzasadnienie,
         )
     except KonfiguracjaError as e:
         print(f"BŁĄD KONFIGURACJI: {e}")
@@ -3280,6 +3294,10 @@ def _polecenie_jpk_v7k(args: argparse.Namespace) -> int:
         # Odmowa metody (brak profilu, profil miesięczny): komunikat dla człowieka,
         # nic nie zapisane.
         print(f"BŁĄD (JPK): {e}")
+        conn.close()
+        return 1
+    except BladProgramuError as blad:
+        print(f"BŁĄD: {blad}")
         conn.close()
         return 1
 
@@ -5760,7 +5778,14 @@ def _polecenie_podatki_pit36l_xml(args: argparse.Namespace) -> int:
 
     cfg, conn = _otworz_baze(args)
     try:
-        wynik = uslugi_podatki.zeznanie_pit36l_xml(cfg, conn, args.rok, dzis=date.today())
+        wynik = uslugi_podatki.zeznanie_pit36l_xml(
+            cfg,
+            conn,
+            args.rok,
+            dzis=date.today(),
+            cel_zlozenia=2 if args.korekta else 1,
+            uzasadnienie=args.uzasadnienie,
+        )
     except (ValueError, RuntimeError) as e:
         print(f"BŁĄD: {e}")
         for notatka in getattr(e, "__notes__", ()):
@@ -11952,6 +11977,16 @@ def _uruchom(argv: list[str] | None = None) -> int:
         ),
     )
     pit36l_xml_parser.add_argument("--rok", type=int, required=True)
+    pit36l_xml_parser.add_argument(
+        "--korekta",
+        action="store_true",
+        help="korekta zeznania, które za ten rok jest już złożone (CelZlozenia 2); plik idzie obok złożonego",
+    )
+    pit36l_xml_parser.add_argument(
+        "--uzasadnienie",
+        default=None,
+        help="pisemne uzasadnienie przyczyn korekty; wymagane przy nadpłacie ponad próg z art. 81 § 2b OP",
+    )
 
     pit36_parser = podatki_sub.add_parser(
         "pit36",
@@ -12960,6 +12995,11 @@ def _uruchom(argv: list[str] | None = None) -> int:
 
     jpk_v7m_parser = jpk_sub.add_parser("v7m", help="wygeneruj JPK_V7M za okres z rejestrów VAT")
     jpk_v7m_parser.add_argument("--okres", required=True, metavar="YYYY-MM")
+    jpk_v7m_parser.add_argument(
+        "--uzasadnienie",
+        default=None,
+        help="pisemne uzasadnienie korekty (tylko gdy JPK za okres jest już złożony); wymagane przy nadpłacie ponad próg z art. 81 § 2b OP",
+    )
 
     jpk_wyslij_parser = jpk_sub.add_parser("wyslij", help="wyślij wygenerowany JPK_V7M do e-bramki JPK_VAT")
     jpk_wyslij_parser.add_argument("--okres", required=True, metavar="YYYY-MM")
@@ -12996,6 +13036,11 @@ def _uruchom(argv: list[str] | None = None) -> int:
         ),
     )
     jpk_v7k_parser.add_argument("--okres", required=True, metavar="YYYY-MM")
+    jpk_v7k_parser.add_argument(
+        "--uzasadnienie",
+        default=None,
+        help="pisemne uzasadnienie korekty (tylko gdy JPK za okres jest już złożony); wymagane przy nadpłacie ponad próg z art. 81 § 2b OP",
+    )
 
     jpk_wyslij_v7k_parser = jpk_sub.add_parser(
         "wyslij-v7k", help="wyślij wygenerowany plik JPK_V7K do e-bramki JPK_VAT"

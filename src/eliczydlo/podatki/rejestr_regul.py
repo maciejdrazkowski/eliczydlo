@@ -338,6 +338,11 @@ FGSP_STAWKA = "fgsp_stawka"
 #: Roczny limit dochodu/przychodu dla Małego ZUS Plus (art. 18c ust. 1
 #: i ust. 7 u.s.u.s.), proporcjonalny do dni prowadzenia działalności.
 ZUS_MZP_LIMIT_ROCZNEJ_BAZY = "zus_mzp_limit_rocznej_bazy"
+#: Próg nadpłaty, powyżej którego korekta deklaracji składa się z pisemnym
+#: uzasadnieniem przyczyn korekty (art. 81 § 2b OP). Czyta go wyłącznie
+#: `podatki/korekta.py`. Zakres INFORMACYJNY: kwota decyduje o przyjęciu
+#: korekty, nie wchodzi do żadnego obliczenia, więc nie zmienia stempla miesiąca.
+KOREKTA_PROG_UZASADNIENIA = "korekta_prog_uzasadnienia"
 REGULY: tuple[Regula, ...] = (
     # Art. 17c ust. 5 ustawy o świadczeniach rodzinnych (t.j. Dz.U. 2026 poz. 1240, stan prawny na 5.08.2026):
     # 1000,00 zł miesięcznie, bez wskaźnika waloryzacji, więc reguła jest bezterminowa: nie wymaga wpisu na
@@ -1837,6 +1842,22 @@ REGULY: tuple[Regula, ...] = (
             Podstawa("MP/2026/642", "pkt 2"),
         ),
     ),
+    Regula(
+        klucz=KOREKTA_PROG_UZASADNIENIA,
+        wartosc=Decimal("10000"),
+        obowiazuje_od=date(2026, 1, 1),
+        obowiazuje_do=None,
+        zrodlo=(
+            "ustawa Ordynacja podatkowa, tekst jednolity Dz.U. 2026 poz. 622 (ELI DU/1997/926), "
+            "art. 81 § 2b: korektę deklaracji, z której wynika nadpłata w wysokości większej niż "
+            "10 000 zł, składa się wraz z pisemnym uzasadnieniem przyczyn korekty. Tekst odczytany z "
+            "tekstu jednolitego stan prawny 21.04.2026. Okno od 1.01.2026: data wejścia tego brzmienia "
+            "nie była ustalana, więc "
+            "korekty z wcześniejszych lat dostają odmowę brakującej reguły."
+        ),
+        zakres=ZAKRES_INFORMACYJNY,
+        podstawy=(Podstawa("DU/1997/926", "art. 81 § 2b"),),
+    ),
 )
 
 #: Gdzie wziąć wartość klucza, gdy na pytany dzień jej brakuje. Jedno
@@ -2028,6 +2049,10 @@ GDZIE_SZUKAC: dict[str, str] = {
         "opóźnieniom w transakcjach handlowych); stawka dla transakcji, "
         "w których dłużnikiem nie jest podmiot publiczny będący podmiotem "
         "leczniczym — pkt 2 obwieszczenia"
+    ),
+    KOREKTA_PROG_UZASADNIENIA: (
+        "art. 81 § 2b ustawy Ordynacja podatkowa (tekst jednolity Dz.U. 2026 poz. 622): "
+        "korekta z nadpłatą powyżej progu wymaga pisemnego uzasadnienia"
     ),
 }
 

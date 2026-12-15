@@ -311,6 +311,10 @@ class EkranVatJpk(QWidget):
 
         self._pole_okres = QLineEdit()
         self._pole_okres.setPlaceholderText("RRRR-MM")
+        # Uzasadnienie korekty: wymagane przy nadpłacie ponad próg z art. 81 § 2b OP.
+        # Puste przy pierwszym złożeniu; usługa odmawia, gdy go brakuje.
+        self._pole_uzasadnienia = QLineEdit()
+        self._pole_uzasadnienia.setPlaceholderText("Uzasadnienie korekty (tylko przy nadpłacie ponad 10 000 zł)")
         self._przycisk_pokaz = QPushButton("Pokaż rejestry")
         self._przycisk_generuj_v7m = QPushButton("Generuj JPK_V7M")
         self._przycisk_uzgodnij = QPushButton("Uzgodnij KPIR ↔ JPK")
@@ -331,6 +335,7 @@ class EkranVatJpk(QWidget):
         pasek_okres = QHBoxLayout()
         pasek_okres.addWidget(QLabel("Okres (RRRR-MM):"))
         pasek_okres.addWidget(self._pole_okres)
+        pasek_okres.addWidget(self._pole_uzasadnienia)
         pasek_okres.addWidget(self._przycisk_pokaz)
         pasek_okres.addWidget(self._przycisk_generuj_v7m)
         pasek_okres.addWidget(self._przycisk_uzgodnij)
@@ -690,6 +695,7 @@ class EkranVatJpk(QWidget):
                 polecenia.generuj_jpk_v7k,
                 okres,
                 opis=f"Wygenerowanie JPK_V7K za okres {okres}",
+                uzasadnienie=self._pole_uzasadnienia.text().strip() or None,
             )
             return
         self._kontekst.wyslij(
@@ -698,6 +704,7 @@ class EkranVatJpk(QWidget):
             polecenia.generuj_jpk_v7m,
             okres,
             opis=f"Wygenerowanie JPK_V7M za okres {okres}",
+            uzasadnienie=self._pole_uzasadnienia.text().strip() or None,
         )
 
     def _odswiez_zakupy(self) -> None:
