@@ -586,3 +586,50 @@ def test_pulpit_pokazuje_zaleglosci_i_okresy_nieustalone(qtbot):
     assert "Po terminie od" not in tekst
     assert "Nie ustalono za 2026-07: JPK_V7M: brak profilu podatkowego" in tekst
     assert not ekran._po_terminie.isHidden()
+
+
+def test_pulpit_pokazuje_odsetki_i_odmowe_odsetek(qtbot):
+    """Okno pokazuje zdanie z `Zaleglosc.zdanie`, a odsetki i odmowa są w nim
+    od usługi, więc kwota 89 zł i zdanie odmowy trafiają na ekran."""
+    from eliczydlo.kpir.stan import StanKsiegi
+    from eliczydlo.uslugi.pulpit import DanePulpitu
+    from eliczydlo.uslugi.zaleglosci import Zaleglosc, Zaleglosci, _z_odsetkami
+
+    def zaleglosc(brakuje: str, termin: date) -> Zaleglosc:
+        return Zaleglosc(
+            obowiazek="Zaliczka PIT-36L",
+            czego_brak="wpłata",
+            okres="2026-10",
+            termin=termin,
+            termin_ustawowy=termin,
+            dni_po_terminie=0,
+            brakuje=Decimal(brakuje),
+            zdanie="Zaliczka PIT-36L za 2026-10: w ewidencji wpłat brakuje.",
+            naprawa="",
+        )
+
+    ekran = EkranPulpit()
+    qtbot.addWidget(ekran)
+    ekran.pokaz_dane(
+        DanePulpitu(
+            rok=2026,
+            stan=StanKsiegi(rok=2026, remanent_istnieje=True, miesiace=()),
+            terminy=(),
+            miesiace_bez_wpisow=(),
+            blokady=(),
+            automat_pobierania=None,
+            rodzaj_ksiegi="kpir",
+            zaleglosci=Zaleglosci(
+                na_dzien=date(2026, 12, 21),
+                pozycje=(
+                    _z_odsetkami(zaleglosc("10000", date(2026, 11, 20)), date(2026, 12, 21)),
+                    _z_odsetkami(zaleglosc("500", date(2026, 2, 20)), date(2026, 3, 20)),
+                ),
+                nie_sprawdzono=(),
+            ),
+        )
+    )
+
+    tekst = ekran._po_terminie.text()
+    assert "Odsetki za zwłokę do 21.12.2026: 89,00 zł." in tekst
+    assert "Odsetek za zwłokę program nie liczy" in tekst

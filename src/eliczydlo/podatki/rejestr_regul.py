@@ -287,7 +287,10 @@ RYCZALT_STAWKA_PKT_7 = "ryczalt_stawka_pkt_7"
 ODSETEKI_HANDLOWE_STOPA = "odsetki_handlowe_stopa"
 #: Stawka odsetek za zwłokę od zaległości podatkowych i składek (art. 56 § 1 OP,
 #: obwieszczenie w M.P. z art. 56d). Czyta ją `uslugi.zaleglosci` przy odsetkach
-#: od pozycji zaległości; zakres WEZWANIA, jak odsetki handlowe: okno jest obwieszczeniem.
+#: od pozycji zaległości. Okno nie ma końca: stawka obowiązuje do ogłoszenia
+#: następnego obwieszczenia. Art. 56c OP zmienia stawkę już od dnia zmiany stopy
+#: lombardowej NBP, więc między taką zmianą a obwieszczeniem program liczy starą
+#: stawkę; czujka przepisów pilnuje obwieszczeń, a nie kursu NBP.
 ODSETKI_ZA_ZWLOKE_STAWKA = "odsetki_za_zwloke_stawka"
 #: Opłata operatora wyznaczonego za traktowanie przesyłki listowej jako poleconej
 #: (art. 54 § 1 pkt 5 OP): odsetek nie nalicza się, jeżeli nie przekraczają jej
@@ -1849,13 +1852,14 @@ REGULY: tuple[Regula, ...] = (
         klucz=ODSETKI_ZA_ZWLOKE_STAWKA,
         wartosc=Decimal("0.105"),
         obowiazuje_od=date(2026, 3, 10),
-        obowiazuje_do=date(2026, 12, 31),
+        obowiazuje_do=None,
         zrodlo=(
             "obwieszczenie Ministra Finansów i Gospodarki z 6.03.2026 r. w sprawie "
             "stawki odsetek za zwłokę od zaległości podatkowych (M.P. 2026 poz. 269, "
             "ogłoszone 10.03.2026), pkt 1: 10,50 % kwoty zaległości w stosunku rocznym. "
-            "Obwieszczenia na 2027 w ELI nie ma (stan 15.12.2026), więc okno kończy się "
-            "31.12.2026 i program nie zgaduje stawki na 2027. Tekst z API ELI "
+            "Obwieszczenie nie podaje dnia wejścia w życie, więc program przyjmuje dzień "
+            "ogłoszenia i odmawia dni wcześniejszych. Stawka obowiązuje do ogłoszenia "
+            "następnego obwieszczenia (art. 56d Ordynacji podatkowej). Tekst z API ELI "
             "(api.sejm.gov.pl/eli/acts/MP/2026/269)"
         ),
         zakres=ZAKRES_WEZWANIA,
@@ -2075,7 +2079,7 @@ GDZIE_SZUKAC: dict[str, str] = {
     ODSETKI_ZA_ZWLOKE_STAWKA: (
         "obwieszczenie Ministra Finansów w sprawie stawki odsetek za zwłokę od "
         "zaległości podatkowych (M.P., na podstawie art. 56d Ordynacji podatkowej), "
-        "pkt 1; na 2027 r. obwieszczenia jeszcze nie ma"
+        "pkt 1; obowiązuje do ogłoszenia następnego obwieszczenia"
     ),
     OPLATA_ZA_POLECENIE: (
         "cennik usług powszechnych operatora wyznaczonego (Poczta Polska), przypis do "

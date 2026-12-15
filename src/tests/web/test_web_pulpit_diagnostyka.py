@@ -8,12 +8,14 @@ from __future__ import annotations
 import ast
 import dataclasses
 from datetime import date
+from decimal import Decimal
 
 import pytest
 
 from eliczydlo.klienci import polecenia
 from eliczydlo.web import ekrany, ekrany_gui
 from eliczydlo.web.formaty import kwota
+from eliczydlo.uslugi import zaleglosci as uslugi_zaleglosci
 from eliczydlo.uslugi.zaleglosci import Nieustalone, Zaleglosc, Zaleglosci
 from eliczydlo.web.trasy import centrum_diagnostyka, pulpit
 from tests.conftest import kontekst_testowy
@@ -125,6 +127,43 @@ def test_pulpit_pokazuje_zaleglosci_i_okresy_nieustalone(
     assert "2026-09-21 — ZUS DRA za 2026-08: brak złożenia w bazie." in tekst
     assert "Po terminie od 10 dni" in tekst
     assert "Nie ustalono za 2026-07: JPK_V7M: brak profilu podatkowego" in tekst
+
+
+def test_pulpit_pokazuje_odsetki_i_odmowe_odsetek(klient, csrf_sesji, ustawienia, monkeypatch):
+    """Strona pokazuje zdanie z `Zaleglosc.zdanie`: kwota odsetek i zdanie odmowy
+    z usługi trafiają na ekran bez przeliczania po stronie strony."""
+    oryginal = polecenia.dane_pulpitu
+
+    def zaleglosc(brakuje: str, termin: date) -> Zaleglosc:
+        return Zaleglosc(
+            obowiazek="Zaliczka PIT-36L",
+            czego_brak="wpłata",
+            okres="2026-10",
+            termin=termin,
+            termin_ustawowy=termin,
+            dni_po_terminie=0,
+            brakuje=Decimal(brakuje),
+            zdanie="Zaliczka PIT-36L za 2026-10: w ewidencji wpłat brakuje.",
+            naprawa="",
+        )
+
+    pozycje = (
+        uslugi_zaleglosci._z_odsetkami(zaleglosc("10000", date(2026, 11, 20)), date(2026, 12, 21)),
+        uslugi_zaleglosci._z_odsetkami(zaleglosc("500", date(2026, 2, 20)), date(2026, 3, 20)),
+    )
+
+    def podstawiony(cfg, conn, rok, *, dzisiaj=None):
+        return dataclasses.replace(
+            oryginal(cfg, conn, rok, dzisiaj=dzisiaj),
+            zaleglosci=Zaleglosci(na_dzien=date(2026, 12, 21), pozycje=pozycje, nie_sprawdzono=()),
+        )
+
+    monkeypatch.setattr(polecenia, "dane_pulpitu", podstawiony)
+
+    tekst = tekst_widoczny(klient.get("/?rok=2026").text)
+
+    assert "Odsetki za zwłokę do 21.12.2026: 89,00 zł." in tekst
+    assert "Odsetek za zwłokę program nie liczy" in tekst
 
 
 def test_pulpit_inny_rok_nie_liczy_luk_do_dzis(klient, csrf_sesji, ustawienia, baza_ksiegowa):

@@ -29,17 +29,6 @@ from eliczydlo.uslugi.zaleglosci import Zaleglosc
 from tests.conftest import zasiej_koszt_kpir, zasiej_zbieg_tytulow
 
 NIP = "1122003017"
-ZUS_2027 = rejestr_regul.Regula(
-    klucz=rejestr_regul.ODSETKI_ZA_ZWLOKE_STAWKA,
-    wartosc=Decimal("0.105"),
-    obowiazuje_od=date(2027, 1, 1),
-    obowiazuje_do=date(2027, 12, 31),
-    zrodlo="test: stawka 2027 podstawiona, bo obwieszczenia na 2027 nie ma w ELI (rok 2026)",
-    zakres=rejestr_regul.ZAKRES_WEZWANIA,
-    podstawy=(rejestr_regul.Podstawa("DU/1997/926", "art. 56 § 1"),),
-)
-
-
 @pytest.fixture
 def conn(tmp_path):
     polaczenie = db.polacz(tmp_path / "test.db")
@@ -106,45 +95,35 @@ def test_brak_kwoty_nie_ma_odsetek_ani_odmowy():
     ("kwota", "oczekiwane"),
     [("467", "0"), ("472", "50")],
 )
-def test_skladka_zus_prog_49_50_zl_w_2027(monkeypatch, kwota: str, oczekiwane: str):
+def test_skladka_zus_prog_49_50_zl_w_2027(kwota: str, oczekiwane: str):
     # 2027: 1% minimalnego wynagrodzenia 4950 zł to 49,50 zł. Przez 365 dni stawka
     # 10,50 % daje odsetki = kwota × 10,50 %: 467 zł → 49,035 zł → 49 zł (nie
     # przekracza progu), 472 zł → 49,56 zł → 50 zł (przekracza).
-    monkeypatch.setattr(rejestr_regul, "REGULY", rejestr_regul.REGULY + (ZUS_2027,))
     termin = date(2026, 12, 31)
     wynik = _odsetki(_zaleglosc("ZUS DRA", kwota, termin), date(2027, 12, 31))
 
     assert wynik.odsetki == Decimal(oczekiwane)
 
 
-def test_skladka_1000_zl_10_dni_w_2027_bez_odsetek(monkeypatch):
+def test_skladka_1000_zl_10_dni_w_2027_bez_odsetek():
     # 1000 × 10,50 % × 10 / 365 = 2,88 zł, poniżej 49,50 zł.
-    monkeypatch.setattr(rejestr_regul, "REGULY", rejestr_regul.REGULY + (ZUS_2027,))
     termin = date(2027, 1, 20)
     wynik = _odsetki(_zaleglosc("Składka zdrowotna", "1000", termin), date(2027, 1, 30))
 
     assert wynik.odsetki == Decimal("0")
 
 
-def test_brak_stawki_na_dzien_to_odmowa_a_nie_zero():
-    # Stawka 2027 nie jest w rejestrze: pierwszy dzień bez stawki to 23.02.2027.
-    termin = date(2027, 2, 22)
-    wynik = _odsetki(_zaleglosc("Zaliczka PIT-36L", "1520", termin), date(2027, 3, 23))
-
-    assert wynik.odsetki is None
-    assert wynik.brakuje == Decimal("1520")
-    assert "odsetki_za_zwloke_stawka" in wynik.odsetki_odmowa
-    assert "2027-02-23" in wynik.odsetki_odmowa
-    assert "Odsetek za zwłokę program nie liczy" in wynik.zdanie
-
-
 def test_stawka_przed_obwieszczeniem_z_2026_to_odmowa():
-    # Obwieszczenie ogłoszono 10.03.2026; wcześniejszej stawki program nie zna.
+    # Obwieszczenie ogłoszono 10.03.2026; wcześniejszej stawki program nie zna, więc
+    # pierwszy dzień bez stawki to 21.02.2026 i odsetki to odmowa, a nie zero. Zaległość zostaje.
     termin = date(2026, 2, 20)
     wynik = _odsetki(_zaleglosc("VAT", "500", termin), date(2026, 3, 20))
 
     assert wynik.odsetki is None
+    assert wynik.brakuje == Decimal("500")
+    assert "odsetki_za_zwloke_stawka" in wynik.odsetki_odmowa
     assert "2026-02-21" in wynik.odsetki_odmowa
+    assert "Odsetek za zwłokę program nie liczy" in wynik.zdanie
 
 
 def test_brak_oplaty_za_polecenie_to_odmowa(monkeypatch):
@@ -222,17 +201,18 @@ def test_zaliczka_w_zaleglosciach_ma_okres_pierwszego_miesiaca_i_odmowe_przed_st
     assert not [n for n in wynik.nie_sprawdzono if n.obowiazek.startswith("odsetki")]
 
 
-def test_zaliczka_2027_bez_stawki_ma_odmowe_a_zaleglosc_zostaje(tmp_path, conn):
-    # Luty 2027: strata, podatek narastająco 1 520 zł, termin 22.03.2027. Zaległość
-    # jest, odsetek program nie liczy: stawki na 2027 nie ma w rejestrze.
+def test_zaliczka_2027_ma_odsetki_z_rejestru_stawek(tmp_path, conn):
+    # Styczeń 2027: strata w lutym obniża podatek narastająco do 1 520 zł; termin
+    # zaliczki za styczeń to 22.02.2027 (20.02 wypada w sobotę). Od 23.02 do 23.03 to
+    # 29 dni: 1 520 × 10,50 % × 29 / 365 = 12,68 zł, po zaokrągleniu 13 zł > 8,70 zł.
     _zaliczka_liniowca(conn, 2027, "10000")
     zasiej_koszt_kpir(conn, "2027-02", 2000)
 
     wynik = uslugi_zaleglosci.zaleglosci(_cfg(tmp_path, 2027), conn, dzisiaj=date(2027, 3, 23))
 
     zaliczki = [p for p in wynik.pozycje if p.obowiazek.startswith("Zaliczka PIT")]
-    assert [(p.okres, p.brakuje, p.odsetki) for p in zaliczki] == [
-        ("2027-01", Decimal("1520"), None)
+    assert [(p.okres, p.brakuje, p.odsetki, p.odsetki_odmowa) for p in zaliczki] == [
+        ("2027-01", Decimal("1520"), Decimal("13"), None)
     ]
-    assert "2027-02-23" in zaliczki[0].odsetki_odmowa
+    assert "Odsetki za zwłokę do 23.03.2027: 13,00 zł." in zaliczki[0].zdanie
     assert not [n for n in wynik.nie_sprawdzono if n.obowiazek.startswith("odsetki")]

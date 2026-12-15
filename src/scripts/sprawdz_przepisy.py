@@ -180,6 +180,12 @@ FRAZY_TYTULOW: Sequence[FrazaTytulow] = (
         "(stawka odsetek na wydruku zaliczki)",
         frozenset({"DU/2015/2233", "DU/2020/728", "DU/2020/916", "DU/2021/703", "DU/2026/1228"}),
     ),
+    FrazaTytulow(
+        "stawki odsetek za zwłokę od zaległości podatkowych",
+        "obwieszczenie MF o stawce odsetek za zwłokę (M.P., art. 56d Ordynacji), "
+        "stawka w `ODSETKI_ZA_ZWLOKE_STAWKA`; nowe obwieszczenie zmienia stawkę od dnia zmiany stopy lombardowej",
+        frozenset({"MP/2025/950", "MP/2025/1105", "MP/2025/1208", "MP/2025/1252", "MP/2026/269"}),
+    ),
 )
 
 ADRES_ZMIAN = "https://api.sejm.gov.pl/eli/changes/acts"

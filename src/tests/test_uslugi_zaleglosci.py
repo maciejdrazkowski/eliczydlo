@@ -541,6 +541,48 @@ def test_cli_zaleglosci_wypisuje_to_samo_co_usluga(tmp_path, capsys):
     assert "Po terminie: ZUS DRA za 2026-07" in skrzynka
 
 
+def test_cli_zaleglosci_pokazuje_odsetki_i_odmowe_odsetek(tmp_path, capsys, monkeypatch):
+    # Wydruk CLI bierze zdania z `Zaleglosc.zdanie`; odsetki i odmowa są w tym zdaniu, więc
+    # CLI pokazuje to samo co usługa. Zaległości podstawione, bo sama kwota zaległości
+    # wymaga wpłaty ZA okres, a tu chodzi o wydruk.
+    from eliczydlo.__main__ import main
+    from eliczydlo.uslugi import inicjacja
+    from eliczydlo.uslugi.zaleglosci import Zaleglosc, Zaleglosci
+    from tests.conftest import kontekst_testowy
+
+    plik = inicjacja.zaloz_podmiot(tmp_path / "jdg",
+        kontekst=kontekst_testowy("założenie podmiotu"),
+        nip="1122003017",
+        nazwa="Testowy Podmiot",
+        data_rozpoczecia=date(2026, 7, 14),
+        forma_prawna="jdg",
+    ).plik_config
+
+    def zaleglosc(brakuje: str, termin: date) -> Zaleglosc:
+        return Zaleglosc(
+            obowiazek="Zaliczka PIT-36L",
+            czego_brak="wpłata",
+            okres="2026-10",
+            termin=termin,
+            termin_ustawowy=termin,
+            dni_po_terminie=0,
+            brakuje=Decimal(brakuje),
+            zdanie="Zaliczka PIT-36L za 2026-10: w ewidencji wpłat brakuje.",
+            naprawa="",
+        )
+
+    z_odsetkami = uslugi_zaleglosci._z_odsetkami(zaleglosc("10000", date(2026, 11, 20)), date(2026, 12, 21))
+    bez_stawki = uslugi_zaleglosci._z_odsetkami(zaleglosc("500", date(2026, 2, 20)), date(2026, 3, 20))
+    wynik = Zaleglosci(na_dzien=date(2026, 12, 21), pozycje=(z_odsetkami, bez_stawki), nie_sprawdzono=())
+    monkeypatch.setattr(uslugi_zaleglosci, "zaleglosci", lambda cfg, conn, *, dzisiaj=None: wynik)
+
+    assert main(["--config", str(plik), "rozliczenie", "zaleglosci", "--na-dzien", "2026-12-21"]) == 0
+    wyjscie = capsys.readouterr().out
+
+    assert "Odsetki za zwłokę do 21.12.2026: 89,00 zł." in wyjscie
+    assert "Odsetek za zwłokę program nie liczy" in wyjscie
+
+
 def test_cli_zaleglosci_zla_data_to_czytelny_blad(tmp_path, capsys):
     from eliczydlo.__main__ import main
     from eliczydlo.uslugi import inicjacja
@@ -1010,7 +1052,9 @@ def test_strata_w_srodku_roku_pod_progiem_nie_daje_zaleglosci_a_grudzien_tak(tmp
 
 def test_zaliczka_nazwa_zalezy_od_formy_opodatkowania(tmp_path, conn, monkeypatch):
     cfg = _cfg(tmp_path)
-    _nalezne_narastajaco(monkeypatch, {"2026-07": "2000"})
+    # Podatek narastająco z ostatniego miesiąca z minionym terminem (sierpień) niesie zaległość,
+    # więc tabela musi go mieć: brak wpisu to 0, a wtedy nie ma czego wpłacać.
+    _nalezne_narastajaco(monkeypatch, {"2026-07": "2000", "2026-08": "2000"})
 
     # Bez profilu program nie zgaduje formy.
     pozycje = uslugi_zaleglosci.zaleglosci(cfg, conn, dzisiaj=DZIS_PO_DWOCH).pozycje
@@ -1160,11 +1204,13 @@ def test_zaliczka_za_grudzien_wplacona_20_stycznia_jest_w_terminie(tmp_path, con
 
 def test_zaliczka_wplata_za_pozniejszy_okres_nie_zmniejsza_zaleglosci_za_wczesniejszy(tmp_path, conn, monkeypatch
 ):
-    # Lipiec: 1500 zł po terminie (20.08). Wpłata 1500 zł ZA sierpień nie
-    # jest wpłatą za lipiec, nawet gdy jej data jest wcześniejsza niż termin.
+    # Lipiec: 1500 zł po terminie (20.08). Podatek narastająco w sierpniu i wrześniu to
+    # 3000 zł, bo dochód sierpnia dokłada 1500 zł. Wpłata 1500 zł ZA sierpień nie jest
+    # wpłatą za lipiec, nawet gdy jej data jest wcześniejsza niż termin, więc lipcowe
+    # 1500 zł zostaje.
     cfg = _cfg(tmp_path)
     _profile_vat_od_wrzesnia(conn)
-    _nalezne_narastajaco(monkeypatch, {"2026-07": "1500"})
+    _nalezne_narastajaco(monkeypatch, {"2026-07": "1500", "2026-08": "3000", "2026-09": "3000"})
     _wplata_zaliczki(conn, date(2026, 8, 15), "2026-08", "1500")
 
     pozycje = _pozycje_zaliczki(uslugi_zaleglosci.zaleglosci(cfg, conn, dzisiaj=DZIS))
@@ -1192,12 +1238,14 @@ def test_zaliczka_czesciowa_doplata_przy_dwoch_zaleglych_miesiacach(tmp_path, co
         ("2026-07", Decimal("2500"), date(2026, 8, 20))
     ]
 
-    # Dopłata reszty lipca zdejmuje lipiec: okres przechodzi na sierpień.
+    # Rok ma jedną pozycję przy pierwszym miesiącu z przekroczonym progiem (lipiec), a jej
+    # kwota to niewpłacony podatek narastająco z ostatniego miesiąca z minionym terminem:
+    # 3000 - 500 - 1000 = 1500 zł.
     _wplata_zaliczki(conn, date(2026, 10, 2), "2026-07", "1000")
 
     pozycje = _pozycje_zaliczki(uslugi_zaleglosci.zaleglosci(cfg, conn, dzisiaj=DZIS))
     assert [(z.okres, z.brakuje, z.termin) for z in pozycje] == [
-        ("2026-08", Decimal("1500"), date(2026, 9, 21))
+        ("2026-07", Decimal("1500"), date(2026, 8, 20))
     ]
 
 
