@@ -75,7 +75,7 @@ class PrzyjmijSrodekDialog(QDialog):
         self._metoda.addItem("degresywna (art. 22k ust. 1)", "degresywna")
         self._metoda.addItem("jednorazowa (art. 22k ust. 7)", "jednorazowa")
         self._kategoria = QComboBox()
-        self._kategoria.addItem("— nie dotyczy (nie samochód osobowy) —", None)
+        self._kategoria.addItem("nie dotyczy (nie samochód osobowy)", None)
         self._kategoria.addItem("lit. a: elektryczny lub wodorowy, 225 000 zł", "a")
         self._kategoria.addItem("lit. b: CO2 poniżej 50 g/km, 150 000 zł", "b")
         self._kategoria.addItem("lit. c: CO2 od 50 g/km, 100 000 zł", "c")

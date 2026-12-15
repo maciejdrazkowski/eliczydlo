@@ -9,10 +9,10 @@
 -- `srodek_trwaly` po nazwie przechodzą na nową tabelę bez zmiany wierszy.
 --
 -- Nowe kolumny:
---   * `kategoria_samochodu` — lit. a, b albo c art. 23 ust. 1 pkt 4 ustawy o PIT. NULL dla
+--   * `kategoria_samochodu`: lit. a, b albo c art. 23 ust. 1 pkt 4 ustawy o PIT. NULL dla
 --     wszystkich składników innych niż samochód; dla samochodu osobowego o wartości
 --     powyżej 100 000 zł odpis wymaga kategorii (decyzja w `kpir.srodki_trwale`).
---   * `uzywany` — 1 dla środka używanego albo ulepszonego przed wprowadzeniem do ewidencji
+--   * `uzywany`: 1 dla środka używanego albo ulepszonego przed wprowadzeniem do ewidencji
 --     (art. 22j), 0 dla nowego. Od tego zależy najkrótszy dopuszczalny okres amortyzacji.
 -- Istniejące wiersze dostają kategorię NULL i `uzywany` = 0, bez zgadywania.
 
