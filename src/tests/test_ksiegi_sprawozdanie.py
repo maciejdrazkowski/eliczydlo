@@ -80,7 +80,7 @@ def spolka(tmp_path: Path):
         zalacznik_sprawozdania="5",
         wariant_rzis="porownawczy",
         odroczony_podatek="pominiety",
-        amortyzacja_bilansowa="rowna_podatkowej",
+        amortyzacja_bilansowa="wlasna",
         prog_istotnosci_rmk=Decimal("500.00"),
         leasing="podatkowy",
         rachunek_przeplywow="pominiety",
@@ -251,22 +251,29 @@ def test_wariant_bierze_sie_z_polityki_a_nie_z_argumentu(spolka) -> None:
     i program o tym MÓWI, zamiast policzyć sprawozdanie w wariancie,
     którego uchwała nie obejmuje."""
     conn, okres_id = spolka
+    okres_2028 = uslugi_ksiegi.otworz_okres_obrotowy(
+        conn,
+        kontekst=kontekst_testowy("okres 2028"),
+        nazwa="2028",
+        data_od=date(2028, 1, 1),
+        data_do=date(2028, 12, 31),
+    )
     uslugi_ksiegi.ustal_polityke_rachunkowosci(
         conn,
         kontekst=kontekst_testowy("zmiana polityki"),
-        obowiazuje_od=date(2027, 7, 1),
-        uchwala_data=date(2027, 6, 20),
+        obowiazuje_od=date(2028, 1, 1),
+        uchwala_data=date(2027, 12, 10),
         uchwala_oznaczenie="Uchwała nr 2/2027",
         zalacznik_sprawozdania="4",
         wariant_rzis="porownawczy",
         odroczony_podatek="pominiety",
-        amortyzacja_bilansowa="rowna_podatkowej",
+        amortyzacja_bilansowa="wlasna",
         prog_istotnosci_rmk=Decimal("500.00"),
         leasing="podatkowy",
         rachunek_przeplywow="pominiety",
     )
     with pytest.raises(KsiegiError) as exc:
-        uslugi_ksiegi.sprawozdanie(conn, okres_id=okres_id)
+        uslugi_ksiegi.sprawozdanie(conn, okres_id=okres_2028)
     assert exc.value.kod == "ksiegi.wariant_bez_mapowania"
 
     # …a sprawozdanie na dzień, w którym obowiązywała jeszcze polityka
