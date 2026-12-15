@@ -16,7 +16,7 @@ from decimal import Decimal
 import pytest
 from lxml import etree
 
-from eliczydlo.bledy import NieprawidloweDaneError, VatJpkError
+from eliczydlo.bledy import NieprawidloweDaneError
 from eliczydlo.core import config as core_config
 from eliczydlo.core import db
 from eliczydlo.core.xsd import WalidatorXSD
@@ -208,33 +208,159 @@ def test_import_33a_k25_k26_i_imp_w_zakupie_przechodzi_xsd(cfg_i_baza):
     assert pola["P_26"] == "1702"
 
 
-def test_wdt_bez_dowodu_odmawia_deklaracji_v7m(cfg_i_baza):
-    cfg, conn = cfg_i_baza
-    _faktura(conn, 1, data="2026-09-15", nabywca_nip="123456789", kod="DE", pozycje=(("0 WDT", "1000.00"),))
-    with pytest.raises(VatJpkError) as blad:
-        v7m.generuj(conn, cfg, _OKRES, data_wytworzenia=_WYTWORZONO)
-    assert blad.value.kod == "rejestr_vat.dowod_brak"
+def _wdt_wrzesien(conn) -> int:
+    return _faktura(conn, 1, data="2026-09-15", nabywca_nip="123456789", kod="DE", pozycje=(("0 WDT", "1000.00"),))
 
 
-def test_dowod_w_terminie_przechodzi_a_po_terminie_odmawia(cfg_i_baza):
-    # Termin za wrzesień 2026: 25.10.2026 wypada w niedzielę, więc 26.10.2026 (art. 12 § 5 OP).
+# Termin za wrzesień 2026: 25.10.2026 wypada w niedzielę, więc 26.10.2026 (art. 12 § 5 OP).
+# Termin za listopad 2026: 25.12.2026 to święto, sobota i niedziela, więc 28.12.2026.
+
+
+def test_wdt_dowod_w_terminie_wykazany_w_okresie_powstania(cfg_i_baza):
     cfg, conn = cfg_i_baza
     assert nabycie.termin_deklaracji("2026-09") == date(2026, 10, 26)
-    faktura = _faktura(conn, 1, data="2026-09-15", nabywca_nip="123456789", kod="DE", pozycje=(("0 WDT", "1000.00"),))
-
-    nabycie.zapisz_dowod(
-        conn, faktura_sprzedazy_id=faktura, rodzaj="WDT", data_otrzymania=date(2026, 10, 27), dokument="CMR 17/2026"
-    )
-    with pytest.raises(VatJpkError) as po_terminie:
-        v7m.generuj(conn, cfg, _OKRES, data_wytworzenia=_WYTWORZONO)
-    assert po_terminie.value.kod == "rejestr_vat.dowod_po_terminie"
-
-    conn.execute("DELETE FROM dowod_wdt_eksportu")
+    faktura = _wdt_wrzesien(conn)
     nabycie.zapisz_dowod(
         conn, faktura_sprzedazy_id=faktura, rodzaj="WDT", data_otrzymania=date(2026, 10, 26), dokument="CMR 17/2026"
     )
+    assert jpk_dane.zbierz(conn, "2026-09").k_21 == Decimal("1000.00")
+    assert jpk_dane.zbierz(conn, "2026-11").k_21 == Decimal("0")
     wynik = v7m.generuj(conn, cfg, _OKRES, data_wytworzenia=_WYTWORZONO)
     assert _pola_xml(wynik.xml_bytes)["P_21"] == "1000"
+
+
+def test_wdt_dowod_w_nastepnym_okresie_wykazany_0_proc_dwa_okresy_pozniej(cfg_i_baza):
+    # Dowód 20.11.2026 jest po terminie za wrzesień, ale przed terminem za listopad: przy okresie
+    # miesięcznym WDT idzie do kolejnego po następnym okresu (art. 42 ust. 12 pkt 2), ze stawką 0 %.
+    cfg, conn = cfg_i_baza
+    assert nabycie.termin_deklaracji("2026-11") == date(2026, 12, 28)
+    faktura = _wdt_wrzesien(conn)
+    nabycie.zapisz_dowod(
+        conn, faktura_sprzedazy_id=faktura, rodzaj="WDT", data_otrzymania=date(2026, 11, 20), dokument="CMR 17/2026"
+    )
+    assert jpk_dane.zbierz(conn, "2026-09").k_21 == Decimal("0")
+    assert jpk_dane.zbierz(conn, "2026-10").k_21 == Decimal("0")
+    assert jpk_dane.zbierz(conn, "2026-11").k_21 == Decimal("1000.00")
+    wynik = v7m.generuj(conn, cfg, "2026-11", data_wytworzenia=_WYTWORZONO)
+    assert _pola_xml(wynik.xml_bytes)["P_21"] == "1000"
+
+
+def test_wdt_bez_dowodu_wykazany_ze_stawka_krajowa(cfg_i_baza):
+    cfg, conn = cfg_i_baza
+    faktura = _wdt_wrzesien(conn)
+    nabycie.zapisz_stawke_krajowa(conn, faktura_sprzedazy_id=faktura, stawka_vat="23")
+    dane = jpk_dane.zbierz(conn, "2026-11")
+    # Dostawa 1000 zł po stawce krajowej 23 %: 1000 x 23 % = 230,00 zł (art. 41 ust. 1 ustawy o VAT).
+    assert dane.k_19 == Decimal("1000.00")
+    assert dane.k_20 == Decimal("230.00")
+    assert dane.k_21 == Decimal("0")
+    assert dane.odmowy_pozycji == ()
+    assert jpk_dane.zbierz(conn, "2026-09").k_19 == Decimal("0")
+    pola = _pola_xml(v7m.generuj(conn, cfg, "2026-11", data_wytworzenia=_WYTWORZONO).xml_bytes)
+    assert pola["P_19"] == "1000"
+    assert pola["P_20"] == "230"
+
+
+def test_wdt_bez_stawki_krajowej_odmawia_tylko_pozycji(cfg_i_baza):
+    cfg, conn = cfg_i_baza
+    _wdt_wrzesien(conn)
+    _faktura(conn, 2, data="2026-11-05", nabywca_nip="123456789", kod="PL", pozycje=(("23", "500.00"),))
+    dane = jpk_dane.zbierz(conn, "2026-11")
+    # Pozostała sprzedaż za listopad wchodzi do JPK; odmowa dotyczy tylko WDT bez stawki.
+    assert dane.k_19 == Decimal("500.00")
+    assert len(dane.odmowy_pozycji) == 1
+    assert "rejestr-vat stawka-krajowa" in dane.odmowy_pozycji[0]
+    pola = _pola_xml(v7m.generuj(conn, cfg, "2026-11", data_wytworzenia=_WYTWORZONO).xml_bytes)
+    assert pola["P_19"] == "500"
+
+
+def test_wdt_dowod_po_terminie_daje_korekte_za_okres_powstania(cfg_i_baza):
+    _cfg, conn = cfg_i_baza
+    faktura = _wdt_wrzesien(conn)
+    nabycie.zapisz_stawke_krajowa(conn, faktura_sprzedazy_id=faktura, stawka_vat="23")
+    nabycie.zapisz_dowod(
+        conn, faktura_sprzedazy_id=faktura, rodzaj="WDT", data_otrzymania=date(2027, 1, 12), dokument="CMR 17/2026"
+    )
+    korekty = [p for p in nabycie.brakujace_wywozu(conn, date(2027, 1, 12)) if p.rodzaj_pozycji == "korekta"]
+    assert len(korekty) == 1
+    # Art. 42 ust. 12a: WDT wraca do okresu powstania obowiązku, a nie do okresu otrzymania.
+    assert "za 2026-09" in korekty[0].komunikat
+    # Program nie zmienia złożonego JPK sam: korekta jest pozycją dla człowieka.
+    assert jpk_dane.zbierz(conn, "2026-11").k_19 == Decimal("1000.00")
+
+
+def test_eksport_dowod_po_terminie_korekta_w_okresie_otrzymania(cfg_i_baza):
+    _cfg, conn = cfg_i_baza
+    faktura = _faktura(conn, 3, data="2026-09-15", nabywca_nip="123456789", kod="US", pozycje=(("0 EX", "2000.00"),))
+    nabycie.zapisz_stawke_krajowa(conn, faktura_sprzedazy_id=faktura, stawka_vat="23")
+    # Eksport idzie do okresu następnego (art. 41 ust. 7), tj. za październik. Bez dowodu do terminu za październik
+    # (25.11.2026) idzie ze stawką krajową: 2000 zł x 23 % = 460,00 zł. Dowód 1.12.2026 przyszedł po terminie,
+    # więc JPK nie zmienia się sam, a korekta na 0 % wraca do okresu otrzymania (art. 41 ust. 9).
+    assert jpk_dane.zbierz(conn, "2026-10").k_20 == Decimal("460.00")
+    nabycie.zapisz_dowod(
+        conn, faktura_sprzedazy_id=faktura, rodzaj="EKS", data_otrzymania=date(2026, 12, 1), dokument="MRN 26PL1"
+    )
+    assert jpk_dane.zbierz(conn, "2026-10").k_20 == Decimal("460.00")
+    korekty = [p for p in nabycie.brakujace_wywozu(conn, date(2026, 12, 1)) if p.rodzaj_pozycji == "korekta"]
+    assert len(korekty) == 1
+    assert "za 2026-12" in korekty[0].komunikat
+
+
+def test_brak_dowodu_ma_pozycje_z_terminem_deklaracji(cfg_i_baza):
+    _cfg, conn = cfg_i_baza
+    _wdt_wrzesien(conn)
+    przed = [p for p in nabycie.brakujace_wywozu(conn, date(2026, 10, 1)) if p.rodzaj_pozycji == "brak_dowodu"]
+    assert [p.termin for p in przed] == [date(2026, 10, 26)]
+    po = [p for p in nabycie.brakujace_wywozu(conn, date(2026, 11, 1)) if p.rodzaj_pozycji == "brak_dowodu"]
+    assert [p.termin for p in po] == [date(2026, 12, 28)]
+
+
+def test_vat_ue_wdt_wykazany_w_okresie_dowodu_nie_w_okresie_powstania(cfg_i_baza):
+    _cfg, conn = cfg_i_baza
+    faktura = _wdt_wrzesien(conn)
+    nabycie.zapisz_dowod(
+        conn, faktura_sprzedazy_id=faktura, rodzaj="WDT", data_otrzymania=date(2026, 11, 20), dokument="CMR 17/2026"
+    )
+    # Informacja VAT-UE idzie za ewidencją: WDT z dowodem w terminie za listopad jest w VAT-UE za listopad.
+    assert vat_dane.zbierz(conn, "2026-09").pozycje == {}
+    assert vat_dane.zbierz(conn, "2026-11").pozycje == {("WDT", "DE", "123456789", 1): 1000}
+
+
+def test_stawka_krajowa_spoza_23_8_5_odmawia(cfg_i_baza):
+    _cfg, conn = cfg_i_baza
+    faktura = _wdt_wrzesien(conn)
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        nabycie.zapisz_stawke_krajowa(conn, faktura_sprzedazy_id=faktura, stawka_vat="0")
+    assert blad.value.kod == "rejestr_vat.stawka_krajowa"
+    assert conn.execute("SELECT COUNT(*) FROM stawka_krajowa_wywozu").fetchone()[0] == 0
+
+
+# Terminy z przepisów: 26.10.2026 (za wrzesień), 25.11.2026 (za październik), 28.12.2026 (za listopad, bo 25.12
+# to święto, a 26.12 i 27.12 to sobota i niedziela), 27.04.2026 (za marzec, bo 25.04 to sobota, 26.04 niedziela).
+@pytest.mark.parametrize(
+    ("rodzaj", "okres", "kwartalny", "dowod", "oczekiwane"),
+    [
+        ("WDT", "2026-09", False, date(2026, 10, 20), ("2026-09", True)),
+        ("WDT", "2026-09", False, date(2026, 11, 20), ("2026-11", True)),
+        ("WDT", "2026-09", False, None, ("2026-11", False)),
+        ("WDT", "2026-09", False, date(2027, 1, 12), ("2026-11", False)),
+        ("EKS", "2026-09", False, date(2026, 11, 20), ("2026-10", True)),
+        ("EKS", "2026-09", False, None, ("2026-10", False)),
+        ("WDT", "2026-01", True, date(2026, 4, 10), ("2026-03", True)),
+        ("WDT", "2026-01", True, None, ("2026-06", False)),
+        ("WDT", "2026-01", True, date(2026, 7, 10), ("2026-06", True)),
+    ],
+)
+def test_wykazanie_wedlug_art_42_ust_12_i_41_ust_7(rodzaj, okres, kwartalny, dowod, oczekiwane):
+    wynik = nabycie.wykazanie(rodzaj, okres, kwartalny=kwartalny, dowod=dowod)
+    assert (wynik.okres, wynik.zerowa) == oczekiwane
+
+
+def test_okres_korekty_wedlug_art_42_ust_12a_i_41_ust_9():
+    # WDT wraca do okresu powstania obowiązku, eksport do okresu otrzymania dowodu.
+    assert nabycie.okres_korekty("WDT", "2026-09", kwartalny=False, dowod=date(2027, 1, 12)) == "2026-09"
+    assert nabycie.okres_korekty("EKS", "2026-09", kwartalny=False, dowod=date(2026, 12, 1)) == "2026-12"
+    assert nabycie.okres_korekty("EKS", "2026-01", kwartalny=True, dowod=date(2026, 8, 5)) == "2026-09"
 
 
 def test_dowod_wymaga_stawki_0_proc_odpowiedniego_rodzaju(cfg_i_baza):

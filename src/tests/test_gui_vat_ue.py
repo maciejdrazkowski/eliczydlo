@@ -109,3 +109,14 @@ def test_wnt_z_formularza_okna_zapisuje_wiersz(qtbot, watek_gotowy, pomost_zadan
     # 1000 EUR x 4,30 = 4300,00 zł; 23 % = 989,00 zł.
     assert "podstawa 4300.00 zł, VAT 989.00 zł" in ekran._wynik.toPlainText()
     assert ekran._przycisk_wnt.isEnabled(), "zapis nie może zostawić ekranu zajętego"
+
+
+def test_stawka_krajowa_bez_numeru_faktury_nie_idzie_do_bazy(qtbot, watek_gotowy):
+    cfg, watek = watek_gotowy
+    ekran = EkranVatUe(cfg, watek)
+    qtbot.addWidget(ekran)
+
+    ekran.zapisz_stawke_krajowa()
+
+    assert "Podaj numer id faktury sprzedaży" in ekran._wynik.toPlainText()
+    assert ekran._przycisk_stawka.isEnabled()

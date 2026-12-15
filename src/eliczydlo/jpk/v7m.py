@@ -43,7 +43,6 @@ from eliczydlo.jpk import dane as jpk_dane
 from eliczydlo.jpk import do_bajtow
 from eliczydlo.jpk.dane import DaneKwartaluV7K, DaneOkresuJPK, WierszSprzedazy, WierszZakupu, pole_deklaracji
 from eliczydlo.podatki import profil as podatki_profil
-from eliczydlo.rejestr_vat import nabycie as rv_nabycie
 
 _NS_MAIN = "http://crd.gov.pl/wzor/2025/12/19/14090/"
 #: `TIdentyfikatorOsobyFizycznej2` (NIP/ImiePierwsze/Nazwisko/DataUrodzenia)
@@ -467,7 +466,6 @@ def generuj(
     generowaniu poprzedni, poprawny plik byłby już nadpisany."""
     with transakcja(conn):
         dane = jpk_dane.zbierz(conn, okres, korekty=korekty)
-        rv_nabycie.sprawdz_dowody_zerowe(conn, (okres,), rv_nabycie.termin_deklaracji(okres))
         wytworzenie = data_wytworzenia or zegar.teraz()
 
         rok_okresu, miesiac_okresu = int(okres[:4]), int(okres[5:7])

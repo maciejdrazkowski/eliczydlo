@@ -46,7 +46,6 @@ from eliczydlo.jpk import do_bajtow
 from eliczydlo.jpk import v7m
 from eliczydlo.jpk.dane import DaneKwartaluV7K
 from eliczydlo.podatki import profil as podatki_profil
-from eliczydlo.rejestr_vat import nabycie as rv_nabycie
 
 #: Przestrzeń nazw wzoru JPK_V7K(3) — różni się od V7M ostatnim składnikiem
 #: (14089 wobec 14090); pary wzorów kwartalnego i miesięcznego publikowane są
@@ -264,15 +263,6 @@ def generuj(
         wytworzenie = data_wytworzenia or zegar.teraz()
 
         rok_okresu, miesiac_okresu = int(okres[:4]), int(okres[5:7])
-        if dane.z_deklaracja:
-            # Deklaracja kwartalna obejmuje trzy miesiące kwartału: dowody wywozu
-            # liczą się z całego kwartału, a termin jest 25. po jego końcu.
-            kwartal_okresy = tuple(
-                f"{rok_okresu}-{m:02d}" for m in range(miesiac_okresu - 2, miesiac_okresu + 1)
-            )
-            rv_nabycie.sprawdz_dowody_zerowe(
-                conn, kwartal_okresy, rv_nabycie.termin_deklaracji(okres)
-            )
 
         # Kolejność odczytów configu i `kod_urzedu_dla_okresu` przeniesiona z
         # `jpk.v7m.generuj` bez zmian (świadoma kolejność zgłaszania braków

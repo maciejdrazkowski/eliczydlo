@@ -96,6 +96,9 @@ class DaneOkresuJPK:
     #: `CelZlozenia` (P_7): 1 = złożenie pierwotne, 2 = korekta okresu, za który
     #: istnieje złożenie przyjęte przez urząd (`zbierz` ustala to z `v_zlozenie`).
     cel_zlozenia: int = 1
+    #: Dostawy WDT albo eksportu, których nie wykazano w tym okresie, z powodem dla człowieka.
+    #: Odmowa dotyczy tylko tych pozycji; reszta JPK powstaje.
+    odmowy_pozycji: tuple[str, ...] = ()
 
     # --- Ewidencja: sumy per K_xx (SprzedazCtrl/ZakupCtrl) ---
 
@@ -346,16 +349,25 @@ def zbierz(
     conn.row_factory = sqlite3.Row
 
     # Kod kraju nabywcy i rodzaj identyfikatora są na fakturze, nie w rejestrze.
-    wiersze_sprzedaz = conn.execute(
-        "SELECT w.*, f.nabywca_kod_kraju, f.nabywca_rodzaj_id "
-        "FROM rejestr_vat_sprzedaz w "
-        "LEFT JOIN faktura_sprzedazy f ON f.id = w.faktura_sprzedazy_id "
-        "WHERE w.okres = ? ORDER BY w.faktura_sprzedazy_id",
-        (okres,),
-    ).fetchall()
+    # WDT i eksport nie wchodzą tu z okresu powstania obowiązku: ich okres wykazania
+    # wynika z dowodu wywozu (`rejestr_vat.nabycie.wywoz_do_okresu`).
+    wiersze_sprzedaz = [
+        (w, {k: _dec(w[k]) for k in _KOLUMNY_SPRZEDAZ_K if w[k] is not None})
+        for w in conn.execute(
+            "SELECT w.*, f.nabywca_kod_kraju, f.nabywca_rodzaj_id "
+            "FROM rejestr_vat_sprzedaz w "
+            "LEFT JOIN faktura_sprzedazy f ON f.id = w.faktura_sprzedazy_id "
+            "WHERE w.okres = ? AND (w.k_21 IS NULL AND w.k_22 IS NULL OR f.koryguje_fakture_id IS NOT NULL) "
+            "ORDER BY w.faktura_sprzedazy_id",
+            (okres,),
+        ).fetchall()
+    ]
+    wywoz, odmowy_pozycji = rv_nabycie.wywoz_do_okresu(
+        conn, okres, kwartalny=rv_nabycie.okres_kwartalny(conn, okres)
+    )
+    wiersze_sprzedaz.extend(wywoz)
     sprzedaz = []
-    for lp, w in enumerate(wiersze_sprzedaz, start=1):
-        kwoty = {k: _dec(w[k]) for k in _KOLUMNY_SPRZEDAZ_K if w[k] is not None}
+    for lp, (w, kwoty) in enumerate(wiersze_sprzedaz, start=1):
         gtu = tuple(kod[-2:] for kod in _GTU_POLA if w[kod] == 1)
         sprzedaz.append(
             WierszSprzedazy(
@@ -501,6 +513,7 @@ def zbierz(
         zakup=tuple(zakup),
         p_39_nadwyzka_z_poprzedniej=p_39,
         cel_zlozenia=2 if zlozone is not None else 1,
+        odmowy_pozycji=odmowy_pozycji,
     )
 
 
@@ -624,6 +637,7 @@ def zbierz_kwartal(
         zakup=tuple(w for d in dane_miesiecy for w in d.zakup),
         p_39_nadwyzka_z_poprzedniej=p_39,
         cel_zlozenia=2 if zlozone is not None else 1,
+        odmowy_pozycji=tuple(o for d in dane_miesiecy for o in d.odmowy_pozycji),
     )
     return DaneKwartaluV7K(
         okres=okres,

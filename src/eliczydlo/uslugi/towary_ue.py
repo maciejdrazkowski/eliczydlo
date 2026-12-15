@@ -121,3 +121,18 @@ def zapisz_dowod(
             data_otrzymania=_data("Data otrzymania dowodu", data_otrzymania),
             dokument=dokument,
         )
+
+
+def zapisz_stawke_krajowa(
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    faktura_sprzedazy_id: int,
+    stawka_vat: str,
+) -> None:
+    """Stawka krajowa dla dostawy WDT albo eksportu, która wypada ze stawką krajową.
+    Ta sama funkcja dla CLI, okna i strony; program nie zgaduje stawki towaru."""
+    with operacja(conn, kontekst):
+        rv_nabycie.zapisz_stawke_krajowa(
+            conn, faktura_sprzedazy_id=faktura_sprzedazy_id, stawka_vat=stawka_vat
+        )

@@ -26,6 +26,7 @@ from eliczydlo.core import config as core_config
 from eliczydlo.core import db
 from eliczydlo.core.xsd import WalidatorXSD
 from eliczydlo.rejestr_vat import model as rv
+from eliczydlo.rejestr_vat import nabycie
 from eliczydlo.terminarz import model as terminarz_model
 from eliczydlo.uslugi import skrzynka as uslugi_skrzynka
 from eliczydlo.uslugi import vat_ue as uslugi_vat_ue
@@ -92,6 +93,14 @@ def _faktura(
         )
     conn.commit()
     rv.zasilanie_sprzedaz(conn, faktura_id)
+    if any(stawka == "0 WDT" for stawka, _netto in pozycje):
+        # Bez dowodu WDT nie wykazuje się jako 0 % w okresie powstania obowiązku. Dowód przychodzi
+        # 20. dnia miesiąca po sprzedaży, czyli przed terminem deklaracji za miesiąc sprzedaży.
+        miesiac_sprzedazy = date.fromisoformat(data)
+        otrzymano = date(miesiac_sprzedazy.year + (miesiac_sprzedazy.month == 12), miesiac_sprzedazy.month % 12 + 1, 20)
+        nabycie.zapisz_dowod(
+            conn, faktura_sprzedazy_id=faktura_id, rodzaj="WDT", data_otrzymania=otrzymano, dokument="CMR 2026"
+        )
     return faktura_id
 
 

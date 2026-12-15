@@ -6582,6 +6582,25 @@ def _polecenie_rejestr_vat_dowod_wdt(args: argparse.Namespace) -> int:
     return 0
 
 
+def _polecenie_rejestr_vat_stawka_krajowa(args: argparse.Namespace) -> int:
+    """`rejestr-vat stawka-krajowa`: stawka krajowa dla dostawy wykazanej ze stawką krajową.
+    Ta sama funkcja co okno i strona (`uslugi.towary_ue`)."""
+    from eliczydlo.uslugi import towary_ue as uslugi_towary_ue
+
+    cfg, conn = _otworz_baze(args)
+    try:
+        uslugi_towary_ue.zapisz_stawke_krajowa(
+            conn,
+            kontekst=_kontekst(cfg, f"rejestr-vat stawka-krajowa faktura {args.faktura}"),
+            faktura_sprzedazy_id=args.faktura,
+            stawka_vat=args.stawka,
+        )
+        print(f"Stawka krajowa {args.stawka} zapisana dla faktury id={args.faktura}.")
+    finally:
+        conn.close()
+    return 0
+
+
 def _polecenie_bank_rozrachunki(args: argparse.Namespace) -> int:
     from eliczydlo.bank import rozrachunki
 
@@ -13478,6 +13497,14 @@ def _uruchom(argv: list[str] | None = None) -> int:
     dowod_wdt_parser.add_argument("--rodzaj", required=True, choices=["WDT", "EKS"])
     dowod_wdt_parser.add_argument("--data-otrzymania", required=True, metavar="RRRR-MM-DD")
     dowod_wdt_parser.add_argument("--dokument", required=True, help="np. numer CMR, MRN, potwierdzenie")
+    stawka_krajowa_parser = rejestr_vat_sub.add_parser(
+        "stawka-krajowa",
+        help="stawka krajowa dla dostawy WDT albo eksportu wykazanej ze stawką krajową",
+    )
+    stawka_krajowa_parser.add_argument(
+        "--faktura", required=True, type=int, metavar="ID", help="id faktury sprzedaży"
+    )
+    stawka_krajowa_parser.add_argument("--stawka", required=True, choices=["23", "8", "5"])
 
     # --- kontrahenci ---
     kontrahenci_parser = subparsers.add_parser("kontrahenci", help="weryfikacja kontrahentów")
@@ -15287,6 +15314,8 @@ def _uruchom(argv: list[str] | None = None) -> int:
             return _polecenie_rejestr_vat_nabycie_import(args)
         if args.rejestr_vat_polecenie == "dowod-wdt":
             return _polecenie_rejestr_vat_dowod_wdt(args)
+        if args.rejestr_vat_polecenie == "stawka-krajowa":
+            return _polecenie_rejestr_vat_stawka_krajowa(args)
 
     # --- parytet z oknem ---
     # Bramy rodzaju księgi grup `kpir` i `podatki` biegną wyżej, w ich

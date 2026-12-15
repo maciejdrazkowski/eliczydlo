@@ -13,10 +13,11 @@ z WNT, stawki spoza 23/8/5 albo dowodu wywozu to odmowa z komunikatem.
 Kurs dla waluty obcej podaje użytkownik (z tabeli A z dnia poprzedzającego
 obowiązek, art. 31a ustawy o VAT); program nie ma dostępu do NBP.
 
-Dowód wywozu: stawka 0 % dla WDT albo eksportu wymaga dowodu zapisanego przed
-terminem złożenia deklaracji za okres dostawy (art. 42 ust. 1 pkt 2, art. 41
-ust. 6 ustawy o VAT). Bez dowodu w tym terminie JPK za okres nie zawiera
-stawki 0 % i program odmawia jego wygenerowania.
+Dowód wywozu: dostawa WDT albo eksportu wykazywana jest ze stawką 0 % w okresie,
+w którym dowód przyszedł przed terminem deklaracji za ten okres (art. 42 ust. 1 pkt 2,
+art. 41 ust. 6 ustawy o VAT). Bez dowodu przechodzi do okresu następnego (art. 42 ust. 12,
+art. 41 ust. 7), a gdy dowodu nie ma także tam, wykazuje się ją ze stawką krajową.
+JPK za okres powstaje zawsze; pozycje, których nie wolno wykazać, nie wchodzą do niego.
 """
 
 from __future__ import annotations
@@ -28,9 +29,10 @@ from datetime import date
 from decimal import ROUND_HALF_UP, Decimal
 from typing import Literal
 
-from eliczydlo.bledy import NieprawidloweDaneError, VatJpkError
+from eliczydlo.bledy import NieprawidloweDaneError
 from eliczydlo.core.transakcja import transakcja
 from eliczydlo.faktury.model import STAWKI_Z_VAT
+from eliczydlo.podatki import profil as podatki_profil
 from eliczydlo.podatki.momenty import obowiazek_wdt, okres_miesieczny
 from eliczydlo.rejestr_vat.import_uslug import klasyfikuj_dostawce
 from eliczydlo.terminarz.model import przesun_na_dzien_roboczy
@@ -343,36 +345,222 @@ def termin_deklaracji(okres_konca: str) -> date:
     return przesun_na_dzien_roboczy(date(rok_n, miesiac_n, DZIEN_DEKLARACJI_VAT))
 
 
-def sprawdz_dowody_zerowe(conn: sqlite3.Connection, okresy: tuple[str, ...], termin: date) -> None:
-    """Odmowa, gdy WDT albo eksport w `okresy` ma stawkę 0 % bez dowodu wywozu
-    zapisanego do `termin` (włącznie). Jedna odmowa na pierwszą taką fakturę."""
-    if not okresy:
-        return
-    znaki = ",".join("?" * len(okresy))
-    wiersze = conn.execute(
-        "SELECT w.faktura_sprzedazy_id, w.dowod_sprzedazy, w.okres, w.k_21, w.k_22, "
-        "d.rodzaj, d.data_otrzymania "
-        "FROM rejestr_vat_sprzedaz w "
-        "LEFT JOIN dowod_wdt_eksportu d ON d.faktura_sprzedazy_id = w.faktura_sprzedazy_id "
-        f"WHERE w.okres IN ({znaki}) AND (w.k_21 IS NOT NULL OR w.k_22 IS NOT NULL) "
-        "ORDER BY w.faktura_sprzedazy_id",
-        okresy,
-    ).fetchall()
-    for _faktura_id, dowod_sprzedazy, okres, k_21, _k_22, rodzaj_dowodu, data_dowodu in wiersze:
-        wymagany = "WDT" if k_21 is not None else "EKS"
-        opis = "wewnątrzwspólnotowej dostawy" if wymagany == "WDT" else "eksportu"
-        if rodzaj_dowodu != wymagany or data_dowodu is None:
-            raise VatJpkError(
-                f"Faktura {dowod_sprzedazy} za {okres} ma stawkę 0 % z {opis}, a program nie ma "
-                f"dowodu wywozu. Bez dowodu zapisanego do {termin.strftime('%d.%m.%Y')} stawka "
-                "0 % nie wchodzi do deklaracji za ten okres (art. 42 ust. 1 pkt 2 i art. 41 ust. 6 "
-                "ustawy o VAT). Zapisz dowód wywozu: `rejestr-vat dowod-wdt`.",
-                kod="rejestr_vat.dowod_brak",
+def _przesun_okres(okres: str, miesiecy: int) -> str:
+    """'RRRR-MM' przesunięty o `miesiecy` miesięcy."""
+    indeks = int(okres[:4]) * 12 + int(okres[5:7]) - 1 + miesiecy
+    return f"{indeks // 12:04d}-{indeks % 12 + 1:02d}"
+
+
+def _koniec_kwartalu(okres: str) -> str:
+    return _przesun_okres(okres, (3 - int(okres[5:7]) % 3) % 3)
+
+
+def _okres_pierwszy(okres: str, *, kwartalny: bool) -> str:
+    """Okres deklaracji, w którym dostawa z dowodem wywozu może wypaść po raz pierwszy."""
+    return _koniec_kwartalu(okres) if kwartalny else okres
+
+
+@dataclass(frozen=True)
+class Wykazanie:
+    """Okres deklaracji, w którym dostawa z dowodem wywozu trafia do JPK, i jej stawka."""
+
+    okres: str
+    #: True: stawka 0 %, bo dowód przyszedł przed terminem tego okresu. False: stawka krajowa.
+    zerowa: bool
+
+
+def wykazanie(rodzaj: str, okres_obowiazku: str, *, kwartalny: bool, dowod: date | None) -> Wykazanie:
+    """Gdzie i z jaką stawką wykazać WDT (`rodzaj='WDT'`) albo eksport (`'EKS'`).
+
+    Dowód przed terminem deklaracji za okres powstania obowiązku daje 0 % w tym okresie.
+    Bez niego dostawa przechodzi do okresu następnego: dla WDT przy okresie miesięcznym do
+    kolejnego po następnym (art. 42 ust. 12 pkt 2 ustawy o VAT), w pozostałych przypadkach do
+    następnego (art. 42 ust. 12 pkt 1 i art. 41 ust. 7). Tam dowód przed terminem tego okresu
+    daje 0 %, a brak dowodu stawkę krajową (art. 41 ust. 7a, art. 42 ust. 12). Stawki krajowej
+    program nie zna: podaje ją człowiek, a bez niej pozycja nie wchodzi do JPK.
+    """
+    okres0 = _okres_pierwszy(okres_obowiazku, kwartalny=kwartalny)
+    if dowod is not None and dowod <= termin_deklaracji(okres0):
+        return Wykazanie(okres=okres0, zerowa=True)
+    if kwartalny:
+        skok = 3
+    else:
+        skok = 2 if rodzaj == "WDT" else 1
+    okres_nastepny = _przesun_okres(okres0, skok)
+    zerowa = dowod is not None and dowod <= termin_deklaracji(okres_nastepny)
+    return Wykazanie(okres=okres_nastepny, zerowa=zerowa)
+
+
+def okres_korekty(rodzaj: str, okres_obowiazku: str, *, kwartalny: bool, dowod: date) -> str:
+    """Okres, w którym można wykazać 0 % korektą, gdy dowód przyszedł po terminie.
+
+    WDT wraca do okresu powstania obowiązku (art. 42 ust. 12a ustawy o VAT), eksport do
+    okresu otrzymania dowodu (art. 41 ust. 9).
+    """
+    okres = okres_obowiazku if rodzaj == "WDT" else dowod.isoformat()[:7]
+    return _koniec_kwartalu(okres) if kwartalny else okres
+#: Kolumny K stawki krajowej po stawce: (podstawa, podatek), jak w `SprzedazWiersz`.
+_KOLUMNY_KRAJOWE: dict[str, tuple[str, str]] = {
+    "23": ("k_19", "k_20"),
+    "8": ("k_17", "k_18"),
+    "5": ("k_15", "k_16"),
+}
+
+#: Wiersze rejestru z dostaw WDT albo eksportu (k_21 albo k_22), z dowodem wywozu i stawką krajową.
+_SQL_WYWOZY = """
+SELECT w.*, f.nabywca_kod_kraju, f.nabywca_rodzaj_id,
+       d.rodzaj AS rodzaj_dowodu, d.data_otrzymania, s.stawka_vat AS stawka_krajowa
+FROM rejestr_vat_sprzedaz w
+LEFT JOIN faktura_sprzedazy f ON f.id = w.faktura_sprzedazy_id
+LEFT JOIN dowod_wdt_eksportu d ON d.faktura_sprzedazy_id = w.faktura_sprzedazy_id
+LEFT JOIN stawka_krajowa_wywozu s ON s.faktura_sprzedazy_id = w.faktura_sprzedazy_id
+WHERE w.okres BETWEEN ? AND ? AND (w.k_21 IS NOT NULL OR w.k_22 IS NOT NULL)
+  AND f.koryguje_fakture_id IS NULL
+ORDER BY w.faktura_sprzedazy_id
+"""
+
+
+def okres_kwartalny(conn: sqlite3.Connection, okres: str) -> bool:
+    """Czy za `okres` podatnik składa JPK_V7K (metoda z profilu, art. 99 ust. 2 i 3 ustawy o VAT)."""
+    return podatki_profil.jpk_kwartalny(conn, okres, date.min) is True
+
+
+def _wywozy(conn: sqlite3.Connection, od: str, do: str) -> list[sqlite3.Row]:
+    conn.row_factory = sqlite3.Row
+    return conn.execute(_SQL_WYWOZY, (od, do)).fetchall()
+
+
+def _rodzaj_wiersza(w: sqlite3.Row) -> RodzajDowodu:
+    return "WDT" if w["k_21"] is not None else "EKS"
+
+
+def _dowod_z_wiersza(w: sqlite3.Row, rodzaj: str) -> date | None:
+    if w["rodzaj_dowodu"] != rodzaj or w["data_otrzymania"] is None:
+        return None
+    return date.fromisoformat(w["data_otrzymania"])
+
+
+def wywoz_do_okresu(
+    conn: sqlite3.Connection, okres: str, *, kwartalny: bool
+) -> tuple[tuple[tuple[sqlite3.Row, dict[str, Decimal]], ...], tuple[str, ...]]:
+    """Dostawy WDT i eksportu wykazane w `okres`, z kwotami K do ewidencji, oraz odmowy pozycji.
+
+    Pozycja, która wypada ze stawką krajową, a nie ma wpisanej stawki, nie wchodzi do JPK.
+    Odmowa dotyczy tylko tej pozycji; komunikat mówi, jak ją uzupełnić.
+    """
+    wiersze: list[tuple[sqlite3.Row, dict[str, Decimal]]] = []
+    odmowy: list[str] = []
+    for w in _wywozy(conn, _przesun_okres(okres, -5), okres):
+        rodzaj = _rodzaj_wiersza(w)
+        kolumna = "k_21" if rodzaj == "WDT" else "k_22"
+        wyk = wykazanie(rodzaj, w["okres"], kwartalny=kwartalny, dowod=_dowod_z_wiersza(w, rodzaj))
+        if wyk.okres != okres:
+            continue
+        netto = Decimal(w[kolumna])
+        if wyk.zerowa:
+            wiersze.append((w, {kolumna: netto}))
+            continue
+        stawka = w["stawka_krajowa"]
+        if stawka is None:
+            odmowy.append(
+                f"Faktura {w['dowod_sprzedazy']} ({rodzaj}) idzie do JPK za {okres} ze stawką krajową, "
+                "a program nie ma stawki dla tego towaru. Pozycja nie wchodzi do JPK, dopóki jej nie wpiszesz: "
+                f"rejestr-vat stawka-krajowa --faktura {w['faktura_sprzedazy_id']} --stawka 23|8|5."
             )
-        if date.fromisoformat(data_dowodu) > termin:
-            raise VatJpkError(
-                f"Faktura {dowod_sprzedazy} za {okres}: dowód wywozu z {data_dowodu} przyszedł po "
-                f"terminie deklaracji {termin.strftime('%d.%m.%Y')}, więc stawka 0 % nie wchodzi "
-                "do tej deklaracji (art. 42 ust. 1 pkt 2 i art. 41 ust. 6 ustawy o VAT).",
-                kod="rejestr_vat.dowod_po_terminie",
+            continue
+        kol_podstawa, kol_podatek = _KOLUMNY_KRAJOWE[stawka]
+        wiersze.append((w, {kol_podstawa: netto, kol_podatek: _zaokr(netto * Decimal(stawka) / _STO)}))
+    return tuple(wiersze), tuple(odmowy)
+
+
+@dataclass(frozen=True)
+class BrakWywozu:
+    """Pozycja skrzynki o dostawie WDT albo eksportu, której dowodu albo stawki brakuje."""
+
+    faktura_sprzedazy_id: int
+    #: 'brak_dowodu' (0 % jeszcze możliwe do terminu), 'korekta' (dowód po terminie),
+    #: 'brak_stawki' (JPK wykazuje ze stawką krajową, a stawki nie ma).
+    rodzaj_pozycji: str
+    termin: date | None
+    komunikat: str
+    naprawa: str
+
+
+def brakujace_wywozu(conn: sqlite3.Connection, dzisiaj: date) -> tuple[BrakWywozu, ...]:
+    """Brak dowodu wywozu z terminem, dowód po terminie (korekta) i brak stawki krajowej."""
+    pozycje: list[BrakWywozu] = []
+    for w in _wywozy(conn, "0000-00", "9999-12"):
+        rodzaj = _rodzaj_wiersza(w)
+        okres = w["okres"]
+        fid = w["faktura_sprzedazy_id"]
+        numer = w["dowod_sprzedazy"]
+        kwartalny = okres_kwartalny(conn, okres)
+        dowod = _dowod_z_wiersza(w, rodzaj)
+        wyk = wykazanie(rodzaj, okres, kwartalny=kwartalny, dowod=dowod)
+        if dowod is None:
+            termin_pierwszy = termin_deklaracji(_okres_pierwszy(okres, kwartalny=kwartalny))
+            termin = termin_pierwszy if dzisiaj <= termin_pierwszy else termin_deklaracji(wyk.okres)
+            if dzisiaj <= termin:
+                pozycje.append(
+                    BrakWywozu(
+                        fid,
+                        "brak_dowodu",
+                        termin,
+                        f"Brak dowodu wywozu dla faktury {numer} ({okres}), a dowód przyjęty do terminu "
+                        f"{termin:%d.%m.%Y} daje stawkę 0 %.",
+                        f"rejestr-vat dowod-wdt --faktura {fid} --rodzaj {rodzaj} --data-otrzymania RRRR-MM-DD "
+                        "--dokument NUMER",
+                    )
+                )
+        elif not wyk.zerowa:
+            korekta = okres_korekty(rodzaj, okres, kwartalny=kwartalny, dowod=dowod)
+            pozycje.append(
+                BrakWywozu(
+                    fid,
+                    "korekta",
+                    None,
+                    f"Dowód wywozu dla faktury {numer} przyszedł po terminie, więc JPK za {wyk.okres} "
+                    f"wykazuje stawkę krajową. Stawkę 0 % wykazuje się korektą za {korekta}; "
+                    "program korekty nie generuje.",
+                    f"korekta 0 % za {korekta} (wykonaj ręcznie)",
+                )
             )
+        if not wyk.zerowa and w["stawka_krajowa"] is None:
+            pozycje.append(
+                BrakWywozu(
+                    fid,
+                    "brak_stawki",
+                    termin_deklaracji(wyk.okres),
+                    f"Faktura {numer} idzie do JPK za {wyk.okres} ze stawką krajową, a programu nie ma "
+                    "stawki dla tego towaru. Pozycja nie wchodzi do JPK, dopóki jej nie wpiszesz.",
+                    f"rejestr-vat stawka-krajowa --faktura {fid} --stawka 23|8|5",
+                )
+            )
+    return tuple(pozycje)
+
+
+def zapisz_stawke_krajowa(conn: sqlite3.Connection, *, faktura_sprzedazy_id: int, stawka_vat: str) -> None:
+    """Stawka krajowa dla dostawy WDT albo eksportu, która wypada ze stawką krajową.
+
+    Stawkę wpisuje człowiek, bo zależy od towaru (art. 41 ust. 7a, art. 42 ust. 12 ustawy o VAT).
+    Program jej nie zgaduje.
+    """
+    if stawka_vat not in _KOLUMNY_KRAJOWE:
+        raise NieprawidloweDaneError(
+            f"Stawka krajowa {stawka_vat!r}: wpisz 23, 8 albo 5.", kod="rejestr_vat.stawka_krajowa"
+        )
+    wiersz = conn.execute(
+        "SELECT k_21, k_22 FROM rejestr_vat_sprzedaz WHERE faktura_sprzedazy_id = ?",
+        (faktura_sprzedazy_id,),
+    ).fetchone()
+    if wiersz is None or (wiersz[0] is None and wiersz[1] is None):
+        raise NieprawidloweDaneError(
+            f"Faktura id={faktura_sprzedazy_id} nie ma dostawy WDT ani eksportu w rejestrze VAT.",
+            kod="rejestr_vat.stawka_krajowa_faktura",
+        )
+    with transakcja(conn):
+        conn.execute(
+            "INSERT INTO stawka_krajowa_wywozu (faktura_sprzedazy_id, stawka_vat) VALUES (?, ?) "
+            "ON CONFLICT(faktura_sprzedazy_id) DO UPDATE SET stawka_vat = excluded.stawka_vat",
+            (faktura_sprzedazy_id, stawka_vat),
+        )

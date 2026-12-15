@@ -164,4 +164,22 @@
     <button type="submit">Zapisz dowód</button>
   </form>
 </section>
+
+<section aria-labelledby="naglowek-stawka-krajowa">
+  <div class="karta-naglowek"><h2 id="naglowek-stawka-krajowa">Stawka krajowa (dostawa bez dowodu w terminie)</h2></div>
+  <p class="podtytul">Gdy dowód wywozu nie przyszedł w terminie, dostawa idzie do JPK ze stawką krajową towaru. Program jej nie zna: wpisz stawkę dla faktury, a bez niej pozycja nie wejdzie do JPK.</p>
+  <form method="post" action="/vat-ue/stawka-krajowa">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <input type="hidden" name="token_operacji" value="{{ token_stawka_krajowa }}">
+    <label for="stawka-faktura">Id faktury</label>
+    <input type="text" id="stawka-faktura" name="faktura_id" inputmode="numeric" required>
+    <label for="stawka-wartosc">Stawka krajowa (%)</label>
+    <select id="stawka-wartosc" name="stawka">
+      <option value="23">23</option>
+      <option value="8">8</option>
+      <option value="5">5</option>
+    </select>
+    <button type="submit">Zapisz stawkę</button>
+  </form>
+</section>
 {% endblock %}

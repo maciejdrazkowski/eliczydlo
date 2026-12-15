@@ -6611,6 +6611,20 @@ def zapisz_dowod_wdt_ue(
     )
 
 
+def zapisz_stawke_krajowa_ue(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    faktura_id: int,
+    stawka_vat: str,
+    *,
+    kontekst: Kontekst,
+) -> None:
+    """Stawka krajowa dla dostawy WDT albo eksportu, która wypada ze stawką krajową."""
+    uslugi_towary_ue.zapisz_stawke_krajowa(
+        conn, kontekst=kontekst, faktura_sprzedazy_id=faktura_id, stawka_vat=stawka_vat
+    )
+
+
 # --- Import historii z innego programu ---
 
 

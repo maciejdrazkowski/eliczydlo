@@ -101,3 +101,10 @@ def test_dowod_wdt_dla_nieistniejacej_faktury_odmawia(repo):
     with pytest.raises(NieprawidloweDaneError) as blad:
         _uruchom(repo, *argv)
     assert blad.value.kod == "rejestr_vat.dowod_faktura"
+
+
+def test_stawka_krajowa_dla_nieistniejacej_faktury_odmawia(repo):
+    argv = ["rejestr-vat", "stawka-krajowa", "--faktura", "999", "--stawka", "23"]
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        _uruchom(repo, *argv)
+    assert blad.value.kod == "rejestr_vat.stawka_krajowa_faktura"

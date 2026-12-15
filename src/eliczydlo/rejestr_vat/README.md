@@ -97,13 +97,24 @@ Stawka 23, 8 albo 5 % wynika z rodzaju towaru i wpisuje ją użytkownik; inne
 stawki są odmową. Kurs i numer tabeli A podaje użytkownik (program nie ma dostępu
 do NBP); bez nich dla waluty innej niż PLN odmowa.
 
-Dowód wywozu (`dowod_wdt_eksportu`): stawka 0 % dla WDT (`0 WDT`) albo eksportu
-(`0 EX`) wymaga dowodu zapisanego do terminu deklaracji za okres dostawy: 25. dnia
-następnego miesiąca, przesuniętego na dzień roboczy (`nabycie.termin_deklaracji`).
-Przy generowaniu JPK_V7M (także kwartalnego JPK_V7K w miesiącu deklaracji) brak
-dowodu albo dowód po terminie to odmowa z kodem `rejestr_vat.dowod_brak` albo
-`rejestr_vat.dowod_po_terminie`. Program nie wykazuje wtedy stawki 0 % w tym okresie.
+Dowód wywozu (`dowod_wdt_eksportu`) i stawka krajowa (`stawka_krajowa_wywozu`, migracja
+0146). Dostawa WDT albo eksportu (`0 WDT`, `0 EX`) wykazuje się ze stawką 0 % w okresie,
+w którym dowód przyszedł przed terminem deklaracji za ten okres (`nabycie.termin_deklaracji`:
+25. dzień następnego miesiąca, przesunięty na dzień roboczy). Bez takiego dowodu dostawa
+idzie do okresu następnego: WDT przy okresie miesięcznym do kolejnego po następnym (art. 42
+ust. 12 pkt 2 ustawy o VAT), WDT przy okresie kwartalnym i eksport do następnego (art. 42 ust.
+12 pkt 1, art. 41 ust. 7). Tam dowód przed terminem tego okresu daje 0 %, a brak dowodu
+stawkę krajową (art. 41 ust. 7a). Stawki krajowej program nie zna, więc wpisuje ją człowiek
+(`rejestr-vat stawka-krajowa`). Bez wpisu pozycja nie wchodzi do JPK, a odmowa dotyczy tylko
+tej pozycji. JPK za okres powstaje zawsze.
+
+Dowód po terminie, gdy dostawa poszła już ze stawką krajową, to korekta: WDT wraca do
+okresu powstania obowiązku (art. 42 ust. 12a), eksport do okresu otrzymania dowodu (art. 41
+ust. 9). Program nie generuje korekty sam; pokazuje ją w skrzynce pracy razem z brakiem
+dowodu (z terminem) i brakiem stawki krajowej. Informacja VAT-UE liczy WDT w okresie, w którym
+wykazano ją ze stawką 0 %.
 
 Wejście: `rejestr-vat nabycie-wnt`, `rejestr-vat nabycie-import`,
-`rejestr-vat dowod-wdt` w CLI, a w oknie i na stronie „VAT-UE” trzy formularze
+`rejestr-vat dowod-wdt` i `rejestr-vat stawka-krajowa` w CLI, a w oknie i na stronie „VAT-UE”
+cztery formularze
 o tej samej funkcji (`uslugi.towary_ue`, reguła 4 `AGENTS.md`).

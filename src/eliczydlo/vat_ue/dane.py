@@ -79,9 +79,19 @@ ORDER BY r.id
 def zbierz(conn: sqlite3.Connection, okres: str) -> StanInformacji:
     """Stan informacji VAT-UE za `okres` ('RRRR-MM') z rejestru sprzedaży."""
     sumy: dict[Klucz, Decimal] = {}
+    # WDT wykazuje się w okresie, który wyznacza dowód wywozu (art. 42 ust. 12 ustawy o VAT),
+    # a nie w okresie powstania obowiązku. Do informacji wchodzi WDT wykazany w tym okresie ze stawką 0 %.
+    wiersze_wywozu, _ = rv_nabycie.wywoz_do_okresu(
+        conn, okres, kwartalny=rv_nabycie.okres_kwartalny(conn, okres)
+    )
+    wdt_zerowe = {w["faktura_sprzedazy_id"] for w, kwoty in wiersze_wywozu if "k_21" in kwoty}
     for (faktura_id, okres_wiersza, dowod, k_21, k_12, nip, kod_kraju, rodzaj_id,
          posrednik, koryguje) in conn.execute(_SQL_REJESTR).fetchall():
-        okres_pozycji = okres_wiersza if koryguje is None else _okres_korzenia(conn, faktura_id)
+        if k_21 is not None and koryguje is None:
+            okres_pozycji = okres if faktura_id in wdt_zerowe else None
+            k_21 = k_21 if faktura_id in wdt_zerowe else None
+        else:
+            okres_pozycji = okres_wiersza if koryguje is None else _okres_korzenia(conn, faktura_id)
         if okres_pozycji != okres:
             continue
         if rodzaj_id == "vat_ue" and kod_kraju == "PL" and (k_21 is not None or k_12 is not None):

@@ -58,6 +58,7 @@ def vat_ue(request: Request, okres: str = "") -> Response:
             "token_wnt": operacje.nowy_token(),
             "token_import": operacje.nowy_token(),
             "token_dowod": operacje.nowy_token(),
+            "token_stawka_krajowa": operacje.nowy_token(),
         }
         return strona_ekranu(request, kon, "vat_ue/vat_ue.html", kontekst)
 
@@ -236,6 +237,39 @@ def nabycie_import(
         EKRAN,
         operacja="vat_ue_import",
         tytul="Import towarów (art. 33a)",
+        token=token_operacji,
+        wykonaj=wykonaj,
+        odswiez=EKRAN.sciezka,
+    )
+
+
+@router.post(f"{EKRAN.sciezka}/stawka-krajowa")
+def stawka_krajowa(
+    request: Request,
+    token_operacji: str = Form(""),
+    faktura_id: str = Form(""),
+    stawka: str = Form("23"),
+) -> Response:
+    def wykonaj(kon: KontekstEkranu) -> list[str]:
+        if not faktura_id.strip().isdigit():
+            raise VatUeError(
+                "Podaj numer id faktury sprzedaży (liczbę) przed zapisem stawki krajowej.",
+                kod="vat_ue.faktura_id",
+            )
+        polecenia.zapisz_stawke_krajowa_ue(
+            kon.cfg,
+            kon.conn,
+            int(faktura_id),
+            stawka,
+            kontekst=kon.kontekst("vat-ue: stawka krajowa"),
+        )
+        return [f"Stawka krajowa {stawka} zapisana dla faktury {faktura_id.strip()}."]
+
+    return uruchom(
+        request,
+        EKRAN,
+        operacja="vat_ue_stawka_krajowa",
+        tytul="Stawka krajowa (dostawa wykazana po terminie dowodu)",
         token=token_operacji,
         wykonaj=wykonaj,
         odswiez=EKRAN.sciezka,
