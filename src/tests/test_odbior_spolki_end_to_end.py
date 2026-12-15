@@ -963,6 +963,12 @@ def zbuduj_spolke_przez_wiersz_polecen(katalog: Path) -> PrzebiegCli:
         "--do", _KONIEC_CLI.isoformat(),
     )
     z_configiem(
+        "ksiegi osoba ustal",
+        "ksiegi", "osoba", "ustal",
+        "--nazwa", "Anna Testowa",
+        "--od", _START_CLI.isoformat(),
+    )
+    z_configiem(
         "ksiegi konto zasiej",
         "ksiegi", "konto", "zasiej", "--od", _START_CLI.isoformat(),
     )

@@ -16,6 +16,7 @@ from pathlib import Path
 import pytest
 from lxml import etree
 
+from eliczydlo.ksiegi import osoba
 from eliczydlo.bledy import KsiegiError, NieprawidloweDaneError
 from eliczydlo.core import config as core_config
 from eliczydlo.core import db
@@ -226,6 +227,7 @@ def spolka_jpk(tmp_path: Path):
         conn, kontekst=kontekst, nazwa=str(_ROK),
         data_od=date(_ROK, 1, 1), data_do=date(_ROK, 12, 31),
     )
+    osoba.ustal(conn, nazwa="Anna Testowa", od=date(_ROK, 1, 1))
     # Znaczniki JPK_KR_PD: seed ich nie ma, a każde konto w ZOiS musi je mieć.
     # Kody to WARTOŚCI TESTÓW z TMapKontaPOZ (sprawdzane przez program przy
     # generowaniu). Nie są domyślnym mapowaniem programu: konto 860 po
@@ -495,6 +497,7 @@ def test_nie_pierwszy_okres_odmawia_bez_pliku_i_bez_wpisu(spolka_jpk):
         conn, kontekst=kontekst_testowy(_KONTEKST_TESTU), nazwa="2025",
         data_od=date(2025, 1, 1), data_do=date(2025, 12, 31),
     )
+    osoba.ustal(conn, nazwa="Anna Testowa", od=date(2025, 1, 1))
     _odmowa_bez_skutku(cfg, conn, okres_id, "ksiegi.jpk_kr_pd_nie_pierwszy_okres")
 
 

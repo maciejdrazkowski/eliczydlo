@@ -260,6 +260,12 @@ def test_a_dwa_uruchomienia_nie_mieszaja_eksportow_zrzutow_ani_dziennika(
     ) == 0
     assert _cli(
         dwa.spolka.plik_config,
+        "ksiegi", "osoba", "ustal",
+        "--nazwa", "Anna Testowa",
+        "--od", DATA_ROZPOCZECIA_TESTOWA.isoformat(),
+    ) == 0
+    assert _cli(
+        dwa.spolka.plik_config,
         "ksiegi", "konto", "zasiej",
         "--od", DATA_ROZPOCZECIA_TESTOWA.isoformat(),
     ) == 0

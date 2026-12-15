@@ -20,8 +20,19 @@ CREATE TABLE IF NOT EXISTS osoba_odpowiedzialna_ksiag (
     od TEXT NOT NULL,                       -- 'YYYY-MM-DD', pierwszy dzień obowiązywania
     utworzono_ts TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
 
+    entity_id TEXT NOT NULL DEFAULT '',
+
     UNIQUE (od)
 );
+
+CREATE TRIGGER IF NOT EXISTS trg_osoba_odpowiedzialna_ksiag_entity_id
+AFTER INSERT ON osoba_odpowiedzialna_ksiag
+WHEN NEW.entity_id = '' AND EXISTS (SELECT 1 FROM podmiot)
+BEGIN
+    UPDATE osoba_odpowiedzialna_ksiag
+       SET entity_id = (SELECT entity_id FROM podmiot)
+     WHERE rowid = NEW.rowid;
+END;
 
 ALTER TABLE dekret ADD COLUMN osoba_odpowiedzialna TEXT;
 
