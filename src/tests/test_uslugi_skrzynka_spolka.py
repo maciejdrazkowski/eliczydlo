@@ -57,6 +57,7 @@ from eliczydlo.core import config as core_config
 from eliczydlo.core import db
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.ksiegi.dziennik import PozycjaDekretu
+from eliczydlo.podatki import profil as podatki_profil
 from eliczydlo.terminarz import model as terminarz_model
 from eliczydlo.uslugi import cit as uslugi_cit
 from eliczydlo.uslugi import inicjacja
@@ -163,6 +164,13 @@ def spolka_po_pierwszym_roku(tmp_path: Path):
     uslugi_ksiegi.zasiej_plan_kont(
         podmiot.conn, kontekst=kontekst, obowiazuje_od=date(2025, 1, 1)
     )
+    okres_2025 = uslugi_ksiegi.otworz_okres_obrotowy(
+        podmiot.conn,
+        kontekst=kontekst,
+        nazwa="2025",
+        data_od=date(2025, 1, 1),
+        data_do=date(2025, 12, 31),
+    )
     uslugi_ksiegi.ustal_polityke_rachunkowosci(
         podmiot.conn,
         kontekst=kontekst,
@@ -172,17 +180,10 @@ def spolka_po_pierwszym_roku(tmp_path: Path):
         zalacznik_sprawozdania="5",
         wariant_rzis="porownawczy",
         odroczony_podatek="pominiety",
-        amortyzacja_bilansowa="rowna_podatkowej",
+        amortyzacja_bilansowa="wlasna",
         prog_istotnosci_rmk=Decimal("500.00"),
         leasing="podatkowy",
         rachunek_przeplywow="pominiety",
-    )
-    okres_2025 = uslugi_ksiegi.otworz_okres_obrotowy(
-        podmiot.conn,
-        kontekst=kontekst,
-        nazwa="2025",
-        data_od=date(2025, 1, 1),
-        data_do=date(2025, 12, 31),
     )
     uslugi_ksiegi.zamknij_okres(podmiot.conn, kontekst=kontekst, okres_id=okres_2025)
     uslugi_ksiegi.otworz_okres_obrotowy(
@@ -360,20 +361,18 @@ def test_termin_sprawozdania_nie_przesuwa_sie_na_dzien_roboczy() -> None:
     assert terminy[0].data_ustawowa == date(2026, 2, 28)
 
 
-def test_skrzynka_spolki_ma_termin_sprawozdania_i_pozycje_jpk_kr(
+def test_skrzynka_spolki_ma_termin_sprawozdania_bez_pozycji_jpk_kr_bez_daty(
     spolka_po_pierwszym_roku: Podmiot,
 ) -> None:
-    """oba dokumenty mają być WIDOCZNE razem ze zdaniem, że
-    program ich nie wytwarza — brak widoczny bije brak domyślny."""
+    """Sprawozdanie ma termin i zdanie, że program go nie wytwarza. JPK_KR_PD
+    nie wisi już jako pozycja bez daty: spolka bez profilu VAT (config: niezarejestrowana)
+    nie ma obowiązku za 2026, a termin liczy `_terminy_jpk_kr_pd`."""
     pozycje = _skrzynka_w_dniu(spolka_po_pierwszym_roku, date(2026, 2, 10)).pozycje
     sprawozdanie = [p for p in pozycje if "Sprawozdanie finansowe" in p.tytul]
-    jpk_kr = [p for p in pozycje if "JPK_KR_PD" in p.tytul]
     assert len(sprawozdanie) == 1, [p.tytul for p in pozycje]
-    assert len(jpk_kr) == 1, [p.tytul for p in pozycje]
-    assert jpk_kr[0].termin is None, jpk_kr[0]
     assert sprawozdanie[0].termin == date(2026, 3, 31), sprawozdanie[0]
-    for pozycja in (*sprawozdanie, *jpk_kr):
-        assert "zlozenia dodaj" in pozycja.zdanie, pozycja
+    assert "zlozenia dodaj" in sprawozdanie[0].zdanie, sprawozdanie[0]
+    assert [p.tytul for p in pozycje if "JPK_KR_PD" in p.tytul] == []
 
 
 # ---------------------------------------------------------------------
@@ -483,6 +482,68 @@ def test_zadna_naprawa_spolki_nie_wola_kpir_zamknij(spolka: Podmiot) -> None:
     """Żadna naprawa spółki nie woła `kpir zamknij`."""
     winne = [p for p in _skrzynka(spolka).pozycje if "kpir zamknij" in p.naprawa]
     assert winne == [], winne
+
+
+def _profil_vat_spolki(podmiot: Podmiot, czestotliwosc: str) -> None:
+    podatki_profil.zapisz(
+        podmiot.conn,
+        obowiazuje_od=_START,
+        forma_opodatkowania="liniowy",
+        status_vat="czynny",
+        czestotliwosc_jpk=czestotliwosc,
+        kod_urzedu_skarbowego="0202",
+        nazwa_urzedu="Urząd Skarbowy Testowy",
+        adres_urzedu="ul. Testowa 1, 00-001 Warszawa",
+    )
+
+
+def _terminy_jpk_kr_pd(podmiot: Podmiot) -> list[tuple[date, str]]:
+    return [
+        (t.data, t.opis.split(":")[0])
+        for t in uslugi_skrzynka.terminy_podmiotu(podmiot.cfg, podmiot.conn, _DZISIAJ_GRUDZIEN)
+        if t.opis.startswith("JPK_KR_PD")
+    ]
+
+
+_DZISIAJ_GRUDZIEN = date(2026, 12, 15)
+
+
+def test_jpk_kr_pd_v7m_2026_termin_przesuniety_na_poniedzialek(spolka: Podmiot) -> None:
+    # Ręcznie: okres 2026 kończy się 31.12.2026, koniec 7. miesiąca to 31.07.2027
+    # (sobota), więc przesunięcie na poniedziałek 2.08.2027 (art. 12 Ordynacji podatkowej).
+    _profil_vat_spolki(spolka, "miesieczna")
+    assert _terminy_jpk_kr_pd(spolka) == [(date(2027, 8, 2), "JPK_KR_PD za okres obrotowy 2026")]
+
+
+def test_jpk_kr_pd_kwartalna_2026_bez_terminu_a_2027_do_31_07_2028(spolka: Podmiot) -> None:
+    # Spółka na JPK_V7K nie ma obowiązku za 2026 (art. 66 ust. 2 pkt 2 ustawy z 29.10.2021).
+    # Okres 2027 dotyczy każdej spółki (pkt 3). 31.07.2028 to poniedziałek, bez przesunięcia.
+    _profil_vat_spolki(spolka, "kwartalna")
+    uslugi_ksiegi.otworz_okres_obrotowy(
+        spolka.conn,
+        kontekst=kontekst_testowy("okres 2027", nip=NIP_TESTOWY_SPOLKA),
+        nazwa="2027",
+        data_od=date(2027, 1, 1),
+        data_do=date(2027, 12, 31),
+    )
+    assert _terminy_jpk_kr_pd(spolka) == [(date(2028, 7, 31), "JPK_KR_PD za okres obrotowy 2027")]
+
+
+def test_jpk_kr_pd_profil_zmieniajacy_sie_w_grudniu_daje_brak_zamiast_terminu(spolka: Podmiot) -> None:
+    # VAT czynny od 15.12.2026: grudzień ma dni z profilem i bez profilu, więc metody JPK
+    # nie da się rozstrzygnąć dla okresu 2026. Program nie wpisuje terminu.
+    podatki_profil.zapisz(
+        spolka.conn,
+        obowiazuje_od=date(2026, 12, 15),
+        forma_opodatkowania="liniowy",
+        status_vat="czynny",
+        czestotliwosc_jpk="miesieczna",
+        kod_urzedu_skarbowego="0202",
+        nazwa_urzedu="Urząd Skarbowy Testowy",
+        adres_urzedu="ul. Testowa 1, 00-001 Warszawa",
+    )
+    assert _terminy_jpk_kr_pd(spolka) == []
+    assert "JPK_V7M" in uslugi_skrzynka.uwaga_terminow(spolka.cfg, spolka.conn, _DZISIAJ_GRUDZIEN)
 
 
 def _sciezka_polecenia(naprawa: str) -> list[str]:
@@ -644,8 +705,10 @@ def test_kryterium_odbioru_na_pliku_wyjscia(
     # Dla JDG „zlozenia dodaj” niosą teraz zaległe ZUS DRA za 2026-01..06
     # (termin DRA to 20. następnego miesiąca; na 2026-08-15 minęło sześć) —
     # pozycje „Po terminie” należą do wzorca.
+    # Spółka bez zaległego obowiązku nie ma pozycji „zlozenia dodaj”: JPK_KR_PD ma
+    # termin z okresu (liczy go `_terminy_jpk_kr_pd`), a plik wytwarza program.
     for nazwa, podmiot, cudze, wlasne, zlozenia in (
-        ("skrz-spolka.txt", spolka, 0, 1, 2),
+        ("skrz-spolka.txt", spolka, 0, 1, 0),
         ("skrz-jdg.txt", jdg, 1, 0, 6),
     ):
         plik = tmp_path / nazwa

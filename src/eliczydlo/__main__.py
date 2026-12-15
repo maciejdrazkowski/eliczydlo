@@ -46,6 +46,7 @@ from eliczydlo.zlozenia.model import (
 
 if TYPE_CHECKING:
     from decimal import Decimal
+    from pathlib import Path
 
     import httpx
 
@@ -886,6 +887,31 @@ def _polecenie_kpir_zamknij(args: argparse.Namespace) -> int:
 
     print(f"Miesiąc {args.okres} zamknięty — edycja zablokowana (wyjątek: kol. 3, nr KSeF).")
     _wypisz_eksport(eksport)
+    conn.close()
+    return 0
+
+
+def _polecenie_kpir_natura(args: argparse.Namespace) -> int:
+    """`kpir natura --wpis ID --kwota KWOTA`: wynagrodzenie w naturze, którego koszt jest też w innej
+    kolumnie wpisu (objaśnienie 22 pkt 2 lit. b). Ta sama funkcja co okno i strona."""
+    from eliczydlo.bledy import NieprawidloweDaneError
+    from eliczydlo.uslugi import kpir as uslugi_kpir
+
+    cfg, conn = _otworz_baze(args)
+    try:
+        uslugi_kpir.ustaw_wynagrodzenie_natura(
+            cfg,
+            conn,
+            wpis_id=args.wpis,
+            kwota=args.kwota,
+            kontekst=_kontekst(cfg, "kpir natura"),
+        )
+    except (KpirError, NieprawidloweDaneError) as e:
+        print(f"BŁĄD: {e}")
+        conn.close()
+        return 1
+
+    print(f"Wpis KPiR id={args.wpis}: wynagrodzenie w naturze {args.kwota} zł zapisane.")
     conn.close()
     return 0
 
@@ -2636,7 +2662,7 @@ def _wystaw_fakture_w_ksiegach(
     for ostrzezenie in ostrzezenia_limitu:
         print(f"  OSTRZEŻENIE (limit zwolnienia z VAT): {ostrzezenie}")
 
-    print(f"  PDF: {wynik.sciezka_pdf}")
+    print(f"  PDF: {_tekst_pdf(wynik.sciezka_pdf)}")
     print(f"  zadekretowano w dzienniku księgowań: dekret id={wynik.dekret_id}")
     if wynik.rozrachunek_id is not None:
         print(
@@ -2838,7 +2864,7 @@ def _polecenie_faktury_wystaw(args: argparse.Namespace) -> int:
     for ostrzezenie in ostrzezenia_limitu:
         print(f"  OSTRZEŻENIE (limit zwolnienia z VAT): {ostrzezenie}")
 
-    print(f"  PDF: {wynik.sciezka_pdf}")
+    print(f"  PDF: {_tekst_pdf(wynik.sciezka_pdf)}")
     print(
         f"  zaksięgowano w KPIR: kpir_wpis id={wynik.kpir_wpis_id} "
         f"(kol. 3 = {wystawienie.nr_ksef or '(puste — uzupełni ksef dosylka)'})"
@@ -2989,7 +3015,7 @@ def _polecenie_faktury_zaliczkowa(args: argparse.Namespace) -> int:
         print(f"  numer KSeF: {wystawienie.nr_ksef}")
     if wystawienie.sciezka_upo:
         print(f"  UPO: {wystawienie.sciezka_upo}")
-    print(f"  PDF: {wynik.sciezka_pdf}")
+    print(f"  PDF: {_tekst_pdf(wynik.sciezka_pdf)}")
     print(f"  zasilono rejestr VAT (sprzedaż): rejestr_vat_sprzedaz id={wynik.rejestr_vat_id}")
     from eliczydlo.uslugi.ksiegi_dokumenty import WynikWystawieniaIZadekretowania
 
@@ -3114,7 +3140,7 @@ def _polecenie_faktury_koryguj(args: argparse.Namespace) -> int:
         print(f"  OSTRZEŻENIE (sekrety): {ostrzezenie}")
     for ostrzezenie in wystawienie.ostrzezenia_vat_ue:
         print(f"  UWAGA VAT UE: {ostrzezenie}")
-    print(f"  PDF: {wynik.sciezka_pdf}")
+    print(f"  PDF: {_tekst_pdf(wynik.sciezka_pdf)}")
     if isinstance(wynik, WynikWystawieniaIZaksiegowania):
         print(f"  zaksięgowano w KPIR: kpir_wpis id={wynik.kpir_wpis_id}")
         print(f"  zasilono rejestr VAT (sprzedaż): rejestr_vat_sprzedaz id={wynik.rejestr_vat_id}")
@@ -3555,6 +3581,14 @@ def _polecenie_jpk_zamknij_probe(args: argparse.Namespace) -> int:
         conn.close()
     print(f"Próba wysyłki id={proba_id} za {args.okres} ({args.srodowisko}) zamknięta jako odrzucona.")
     return 0
+
+
+def _tekst_pdf(sciezka: Path | None) -> str:
+    """Wiersz PDF w wyniku wystawienia. `None` znaczy, że faktura offline bez
+    numeru KSeF nie ma certyfikatu KOD II, więc PDF powstanie po dosłaniu."""
+    if sciezka is None:
+        return "nie powstał (offline bez certyfikatu KOD II, PDF po dosłaniu; przyczynę pokaże odtworzenie PDF-u)"
+    return str(sciezka)
 
 
 def _polecenie_sekrety_zaszyfruj_haslo_p12(args: argparse.Namespace) -> int:
@@ -9027,7 +9061,7 @@ def _polecenie_faktury_wystaw_z_planu(args: argparse.Namespace) -> int:
         print(f"  OSTRZEŻENIE: {ostrzezenie}")
     for ostrzezenie in wystawienie.ostrzezenia_bezpieczenstwa:
         print(f"  OSTRZEŻENIE (sekrety): {ostrzezenie}")
-    print(f"  PDF: {wynik.sciezka_pdf}")
+    print(f"  PDF: {_tekst_pdf(wynik.sciezka_pdf)}")
     if isinstance(wynik, uslugi_faktury.WynikWystawieniaIZaksiegowania):
         print(
             f"  zaksięgowano w KPIR: kpir_wpis id={wynik.kpir_wpis_id} "
@@ -10928,6 +10962,13 @@ def _uruchom(argv: list[str] | None = None) -> int:
     status_parser = kpir_sub.add_parser("status", help="pokaż stan księgi (remanent, miesiące, sumy)")
     status_parser.add_argument("--rok", type=int, default=None)
 
+    natura_parser = kpir_sub.add_parser(
+        "natura",
+        help="wynagrodzenie w naturze wpisu: część kol. 14, której koszt jest też w innej kolumnie",
+    )
+    natura_parser.add_argument("--wpis", type=int, required=True, metavar="ID")
+    natura_parser.add_argument("--kwota", required=True, metavar="KWOTA", help="np. 4826,00")
+
     # Do środki trwałe dało się obsłużyć WYŁĄCZNIE z okna —
     # wiersz poleceń nie miał ich wcale. Rozjazd między dwiema drogami do
     # tych samych danych jest sam w sobie usterką: to, co widać w oknie,
@@ -11338,10 +11379,16 @@ def _uruchom(argv: list[str] | None = None) -> int:
     ksiegi_polityka_ustal = ksiegi_polityka_sub.add_parser(
         "ustal", help="zapisz politykę obowiązującą od wskazanego dnia"
     )
-    ksiegi_polityka_ustal.add_argument("--od", required=True, metavar="YYYY-MM-DD")
+    ksiegi_polityka_ustal.add_argument(
+        "--od", required=True, metavar="YYYY-MM-DD",
+        help="pierwszy dzień roku obrotowego, od którego działa polityka (musi istnieć okres)",
+    )
     ksiegi_polityka_ustal.add_argument(
         "--uchwala-data", required=True, metavar="YYYY-MM-DD",
-        help="data uchwały organu zatwierdzającego — nie może być późniejsza niż --od",
+        help=(
+            "data uchwały organu zatwierdzającego; może być późniejsza niż --od, "
+            "bo zmiana działa od pierwszego dnia roku obrotowego"
+        ),
     )
     ksiegi_polityka_ustal.add_argument(
         "--uchwala", required=True, metavar="OZNACZENIE",
@@ -11361,10 +11408,10 @@ def _uruchom(argv: list[str] | None = None) -> int:
     )
     ksiegi_polityka_ustal.add_argument(
         "--amortyzacja-bilansowa", required=True,
-        choices=("rowna_podatkowej", "wlasna"),
+        choices=("wlasna",),
         help=(
-            "polityka stawek bilansowych. „rowna_podatkowej” NIE wpisuje "
-            "stawek za właściciela — mówi tylko, jaką liczbę wpisać"
+            "polityka stawek bilansowych; jedyna dopuszczalna wartość dla spółki "
+            "kapitałowej (UoR art. 32 ust. 8 pkt 2)"
         ),
     )
     ksiegi_polityka_ustal.add_argument(
@@ -14648,6 +14695,8 @@ def _uruchom(argv: list[str] | None = None) -> int:
                 return _polecenie_kpir_reguly_zakupu_odrzuc(args)
         if args.kpir_polecenie == "zamknij":
             return _polecenie_kpir_zamknij(args)
+        if args.kpir_polecenie == "natura":
+            return _polecenie_kpir_natura(args)
         if args.kpir_polecenie == "status":
             return _polecenie_kpir_status(args)
         if args.kpir_polecenie == "remanent-koncowy":

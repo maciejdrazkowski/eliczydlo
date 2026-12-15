@@ -39,6 +39,7 @@ from eliczydlo.core import db
 from eliczydlo.ksiegi import polityka as ksiegi_polityka
 from eliczydlo.uslugi import inicjacja
 from eliczydlo.uslugi import ksiegi as uslugi_ksiegi
+from eliczydlo.uslugi import skrzynka as uslugi_skrzynka
 from tests.conftest import NIP_TESTOWY, kontekst_testowy
 
 _START = date(2027, 1, 1)
@@ -59,7 +60,19 @@ def spolka(tmp_path: Path):
     conn.close()
 
 
-def _ustal(conn, *, od: date, uchwala: date, zalacznik: str = "5") -> int:
+def _okres(conn, nazwa: str, od: date, do: date) -> None:
+    uslugi_ksiegi.otworz_okres_obrotowy(
+        conn,
+        kontekst=kontekst_testowy("okres obrotowy"),
+        nazwa=nazwa,
+        data_od=od,
+        data_do=do,
+    )
+
+
+def _ustal(
+    conn, *, od: date, uchwala: date, zalacznik: str = "5", amortyzacja: str = "wlasna"
+) -> int:
     return uslugi_ksiegi.ustal_polityke_rachunkowosci(
         conn,
         kontekst=kontekst_testowy("polityka rachunkowości"),
@@ -69,7 +82,7 @@ def _ustal(conn, *, od: date, uchwala: date, zalacznik: str = "5") -> int:
         zalacznik_sprawozdania=zalacznik,  # type: ignore[arg-type]
         wariant_rzis="porownawczy",
         odroczony_podatek="pominiety",
-        amortyzacja_bilansowa="rowna_podatkowej",
+        amortyzacja_bilansowa=amortyzacja,  # type: ignore[arg-type],
         prog_istotnosci_rmk=Decimal("500.00"),
         leasing="podatkowy",
         rachunek_przeplywow="pominiety",
@@ -80,6 +93,7 @@ def test_polityka_zapisuje_pakiet_uproszczen_z_uchwala(spolka) -> None:
     """Zapisane jest to, z czego jednostka zrezygnowała — i na podstawie
     czyjej uchwały. Bez uchwały nie ma polityki."""
     conn = spolka
+    _okres(conn, "2027", _START, date(2027, 12, 31))
     _ustal(conn, od=_START, uchwala=date(2026, 12, 15))
 
     polityka = uslugi_ksiegi.polityka_rachunkowosci(conn, na_dzien=date(2027, 6, 1))
@@ -110,6 +124,8 @@ def test_nowa_polityka_domyka_poprzednia_zamiast_ja_nadpisac(spolka) -> None:
     regułami, które wtedy obowiązywały — więc poprzednia polityka
     zostaje w tabeli, domknięta dniem poprzedzającym."""
     conn = spolka
+    _okres(conn, "2027", _START, date(2027, 12, 31))
+    _okres(conn, "2028", date(2028, 1, 1), date(2028, 12, 31))
     pierwsza = _ustal(conn, od=_START, uchwala=date(2026, 12, 15))
     druga = _ustal(conn, od=date(2028, 1, 1), uchwala=date(2027, 12, 10), zalacznik="1")
 
@@ -127,13 +143,150 @@ def test_nowa_polityka_domyka_poprzednia_zamiast_ja_nadpisac(spolka) -> None:
     assert nowa.zalacznik_sprawozdania == "1"
 
 
-def test_polityka_nie_obowiazuje_przed_swoja_uchwala(spolka) -> None:
-    """Polityka obowiązująca przed uchwałą znaczyłaby, że część roku
-    policzono zasadami, których jeszcze nie przyjęto."""
+def test_zmiana_od_poczatku_roku_przyjeta_z_uchwala_pozniejsza(spolka) -> None:
+    """UoR art. 8 ust. 2: zmiana działa od pierwszego dnia roku obrotowego
+    bez względu na datę decyzji, więc uchwała z 15.03.2028 dla roku od
+    1.01.2028 jest ważna i wchodzi od początku roku."""
+    conn = spolka
+    _okres(conn, "2027", _START, date(2027, 12, 31))
+    _okres(conn, "2028", date(2028, 1, 1), date(2028, 12, 31))
+    _ustal(conn, od=_START, uchwala=date(2026, 12, 15))
+    _ustal(conn, od=date(2028, 1, 1), uchwala=date(2028, 3, 15), zalacznik="1")
+
+    polityka = uslugi_ksiegi.polityka_rachunkowosci(conn, na_dzien=date(2028, 1, 1))
+    assert polityka is not None
+    assert polityka.zalacznik_sprawozdania == "1"
+    assert polityka.uchwala_data == date(2028, 3, 15)
+
+
+def test_zmiana_od_srodka_roku_jest_odmowa(spolka) -> None:
+    """Od 1.04.2028 zmiana nie jest przyjęta: to nie pierwszy dzień roku
+    obrotowego, a uchwała z 15.03.2028 tego nie zmienia."""
+    conn = spolka
+    _okres(conn, "2027", _START, date(2027, 12, 31))
+    _okres(conn, "2028", date(2028, 1, 1), date(2028, 12, 31))
+    _ustal(conn, od=_START, uchwala=date(2026, 12, 15))
+    with pytest.raises(ValueError) as blad:
+        _ustal(conn, od=date(2028, 4, 1), uchwala=date(2028, 3, 15))
+    assert "pierwszego dnia roku obrotowego" in str(blad.value)
+    assert [p.obowiazuje_od for p in uslugi_ksiegi.historia_polityki(conn)] == [_START]
+
+
+def test_rok_obrotowy_18_miesiecy_zmiana_tylko_od_jego_poczatku(spolka) -> None:
+    """Rok obrotowy 1.07.2027 do 31.12.2028: zmiana od 1.07.2027 z uchwałą
+    z 20.07.2027 przyjęta, od 1.01.2028 (środek roku) odmowa."""
+    conn = spolka
+    _okres(conn, "2027/2028", date(2027, 7, 1), date(2028, 12, 31))
+    _ustal(conn, od=date(2027, 7, 1), uchwala=date(2027, 7, 20))
+    with pytest.raises(ValueError) as blad:
+        _ustal(conn, od=date(2028, 1, 1), uchwala=date(2028, 2, 10))
+    assert "pierwszego dnia roku obrotowego" in str(blad.value)
+
+
+def test_brak_okresu_obrotowego_jest_odmowa(spolka) -> None:
+    """Bez okresu nie wiadomo, czy dzień jest pierwszym dniem roku
+    obrotowego, więc program nie zapisuje polityki."""
     conn = spolka
     with pytest.raises(ValueError) as blad:
-        _ustal(conn, od=_START, uchwala=date(2027, 3, 1))
-    assert "uchwał" in str(blad.value).lower()
+        _ustal(conn, od=_START, uchwala=date(2026, 12, 15))
+    assert "okresu obrotowego" in str(blad.value)
+
+
+def test_zapis_rowna_podatkowej_jest_odmowa_w_uslugach(spolka) -> None:
+    """Amortyzacja bilansowa równa podatkowej nie wchodzi do bazy ani
+    przez usługę, ani przez CLI."""
+    conn = spolka
+    _okres(conn, "2027", _START, date(2027, 12, 31))
+    with pytest.raises(ValueError) as blad:
+        _ustal(conn, od=_START, uchwala=date(2026, 12, 15), amortyzacja="rowna_podatkowej")
+    assert "UoR art. 32" in str(blad.value)
+    assert uslugi_ksiegi.polityka_rachunkowosci(conn, na_dzien=_START) is None
+
+
+def test_cli_nie_przyjmuje_rowna_podatkowej() -> None:
+    """Wybór wartości spoza listy kończy się odmową parsera, zanim cokolwiek
+    dotknie bazy."""
+    from eliczydlo.__main__ import main
+
+    with pytest.raises(SystemExit) as blad:
+        main(
+            [
+                "ksiegi", "polityka", "ustal",
+                "--od", "2027-01-01", "--uchwala-data", "2026-12-15",
+                "--uchwala", "Uchwała 1", "--zalacznik", "5", "--wariant", "porownawczy",
+                "--odroczony-podatek", "pominiety",
+                "--amortyzacja-bilansowa", "rowna_podatkowej",
+                "--prog-istotnosci", "500", "--leasing", "podatkowy",
+                "--przeplywy", "pominiety",
+            ]
+        )
+    assert blad.value.code == 2
+
+
+def test_trigger_odrzuca_zapis_rowna_podatkowej(spolka) -> None:
+    """Wiersz z amortyzacją równą podatkowej nie wchodzi do tabeli nawet
+    surowym SQL-em: pilnuje tego wyzwalacz z migracji 0170."""
+    conn = spolka
+    with pytest.raises(sqlite3.IntegrityError):
+        conn.execute(
+            """
+            INSERT INTO polityka_rachunkowosci (
+                obowiazuje_od, uchwala_data, uchwala_oznaczenie,
+                zalacznik_sprawozdania, wariant_rzis, odroczony_podatek,
+                amortyzacja_bilansowa, prog_istotnosci_rmk, leasing,
+                rachunek_przeplywow
+            ) VALUES ('2027-01-01', '2026-12-15', 'Uchwała 1', '5',
+                      'porownawczy', 'pominiety', 'rowna_podatkowej',
+                      '500.00', 'podatkowy', 'pominiety')
+            """
+        )
+
+
+def test_trigger_odrzuca_zmiane_kolumny_na_rowna_podatkowej(spolka) -> None:
+    """UPDATE tej kolumny na wartość zakazaną też jest odrzucany."""
+    conn = spolka
+    _okres(conn, "2027", _START, date(2027, 12, 31))
+    _ustal(conn, od=_START, uchwala=date(2026, 12, 15))
+    with pytest.raises(sqlite3.IntegrityError):
+        conn.execute(
+            "UPDATE polityka_rachunkowosci SET amortyzacja_bilansowa = 'rowna_podatkowej'"
+        )
+    conn.rollback()
+
+
+def test_wiersz_sprzed_zakazu_zostaje_do_odczytu_i_daje_pozycje_skrzynki(spolka) -> None:
+    """Wiersz zapisany przed migracją 0170 czyta się bez zmian, nowa polityka
+    domyka go bez ruszania kolumny amortyzacji, a skrzynka pokazuje pozycję
+    dopóki ta polityka obowiązuje albo jest zamknięta w bieżącym roku."""
+    conn = spolka
+    _okres(conn, "2027", _START, date(2027, 12, 31))
+    _okres(conn, "2028", date(2028, 1, 1), date(2028, 12, 31))
+    conn.execute("DROP TRIGGER trg_polityka_amortyzacja_nie_rowna_insert")
+    cur = conn.execute(
+        """
+        INSERT INTO polityka_rachunkowosci (
+            obowiazuje_od, uchwala_data, uchwala_oznaczenie,
+            zalacznik_sprawozdania, wariant_rzis, odroczony_podatek,
+            amortyzacja_bilansowa, prog_istotnosci_rmk, leasing,
+            rachunek_przeplywow
+        ) VALUES ('2027-01-01', '2026-12-15', 'Uchwała 1', '5',
+                  'porownawczy', 'pominiety', 'rowna_podatkowej',
+                  '500.00', 'podatkowy', 'pominiety')
+        """
+    )
+    stary_id = int(cur.lastrowid or 0)
+    conn.commit()
+
+    _ustal(conn, od=date(2028, 1, 1), uchwala=date(2027, 12, 20), zalacznik="1")
+
+    historia = uslugi_ksiegi.historia_polityki(conn)
+    assert historia[0].amortyzacja_bilansowa == "rowna_podatkowej"
+    assert historia[0].obowiazuje_do == date(2027, 12, 31)
+    assert historia[1].amortyzacja_bilansowa == "wlasna"
+
+    pozycje = uslugi_skrzynka._pozycje_polityki_rowna_podatkowej(conn, date(2027, 6, 1))
+    assert [p.identyfikator for p in pozycje] == [f"kontrola:polityka-rowna:{stary_id}"]
+    assert uslugi_skrzynka._pozycje_polityki_rowna_podatkowej(conn, date(2028, 6, 1)) == ()
 
 
 def test_schemat_nie_ma_wartosci_domyslnych(spolka) -> None:
@@ -159,6 +312,7 @@ def test_dwie_polityki_otwarte_odbijaja_sie_o_schemat(spolka) -> None:
     sprawozdania za ten sam rok — pilnują tego indeks unikalności i
     wyzwalacz nakładania, nie warstwa usług."""
     conn = spolka
+    _okres(conn, "2027", _START, date(2027, 12, 31))
     _ustal(conn, od=_START, uchwala=date(2026, 12, 15))
     with pytest.raises(sqlite3.IntegrityError):
         conn.execute(
@@ -169,7 +323,7 @@ def test_dwie_polityki_otwarte_odbijaja_sie_o_schemat(spolka) -> None:
                 amortyzacja_bilansowa, prog_istotnosci_rmk, leasing,
                 rachunek_przeplywow
             ) VALUES ('2027-06-01', '2027-05-01', 'Uchwała 2', '5',
-                      'porownawczy', 'pominiety', 'rowna_podatkowej',
+                      'porownawczy', 'pominiety', 'wlasna',
                       '500.00', 'podatkowy', 'pominiety')
             """
         )
