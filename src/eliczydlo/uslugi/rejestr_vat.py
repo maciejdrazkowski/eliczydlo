@@ -14,14 +14,27 @@ Rejestr VAT dzieli się na lata TAK SAMO jak wyciągi bankowe (kolumna
 eksporty KPIR z (`srodki_trwale`/`remanenty`/`zamkniecia`), które
 nie znają pojęcia roku i eksportują całą tabelę naraz. Stąd tu sygnatura
 `list[Path]`, nie `Path | None` z.
+
+Jedyny zapis w tym module to dokument wewnętrzny (`zapisz_dokument_wewnetrzny`):
+nieodpłatne przekazanie albo świadczenie, które rodzi VAT należny bez faktury.
+To zdarzenie księgowe, więc wpis idzie z kontekstem jak każdy zapis.
 """
 
 from __future__ import annotations
 
 import sqlite3
+from dataclasses import dataclass
+from datetime import date
+from decimal import Decimal
 from pathlib import Path
 
+from eliczydlo.bledy import NieprawidloweDaneError
 from eliczydlo.core.config import Konfiguracja
+from eliczydlo.core.kontekst import Kontekst
+from eliczydlo.core.kwoty import parsuj_kwote
+from eliczydlo.core.transakcja import transakcja
+from eliczydlo.rejestr_vat import wewnetrzny
+from eliczydlo.uslugi.wejscie import operacja
 
 
 def _lata_w_rejestrze(conn: sqlite3.Connection, tabela: str) -> list[int]:
@@ -55,3 +68,72 @@ def eksportuj_zakup(cfg: Konfiguracja, conn: sqlite3.Connection) -> list[Path]:
         rv_eksport.eksportuj_zakup(conn, rok, eksport_dir / f"rejestr-vat-zakup-{rok}.csv")
         for rok in _lata_w_rejestrze(conn, "rejestr_vat_zakup")
     ]
+
+
+@dataclass(frozen=True)
+class WynikDokumentuWewnetrznego:
+    rejestr_id: int
+    #: Numer dokumentu `WEW/RRRR/NNNN`.
+    dowod: str
+    okres: str
+    #: Podatek należny (K_20, K_18 albo K_16). 0, gdy VAT nie powstaje.
+    podatek: Decimal
+    #: Pola K_xx wpisane do ewidencji; pusta mapa, gdy VAT nie powstaje.
+    kwoty: dict[str, Decimal]
+    #: Dlaczego VAT nie powstaje; `None`, gdy powstaje.
+    powod_braku_vat: str | None
+
+
+def zapisz_dokument_wewnetrzny(
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    rodzaj: str,
+    data_zdarzenia: str,
+    nazwa_odbiorcy: str,
+    wartosc: str,
+    stawka: str,
+    ilosc: int | None = None,
+    prawo_do_odliczenia: str | None = None,
+    ewidencja: bool | None = None,
+) -> WynikDokumentuWewnetrznego:
+    """Zapisuje dokument wewnętrzny w `rejestr_vat_wewnetrzny` i liczy jego K_xx.
+
+    Jedna funkcja dla wiersza poleceń, okna i strony. `wartosc` to napis z
+    formularza (cena nabycia towaru albo koszt świadczenia, bez VAT, w złotych za
+    całą pozycję). `data_zdarzenia` to RRRR-MM-DD i wyznacza okres JPK.
+    Walidacja i zapis są w jednej transakcji: odmowa nie zostawia numeru.
+
+    Odmowy: `rejestr_vat.dokument_wewnetrzny` (dane), `PodatkiError` (brak progu
+    prezentu w rejestrze reguł), `NieprawidloweDaneError` (kwota)."""
+    try:
+        dzien = date.fromisoformat(data_zdarzenia)
+    except ValueError:
+        raise NieprawidloweDaneError(
+            f"Data {data_zdarzenia!r} nie ma postaci RRRR-MM-DD.", kod="rejestr_vat.dokument_wewnetrzny"
+        ) from None
+    kwota = parsuj_kwote(wartosc)
+
+    with operacja(conn, kontekst):
+        with transakcja(conn):
+            dokument = wewnetrzny.przygotuj(
+                conn,
+                rodzaj=rodzaj,
+                data_zdarzenia=dzien,
+                nazwa_odbiorcy=nazwa_odbiorcy,
+                wartosc=kwota,
+                stawka=stawka,
+                ilosc=ilosc,
+                prawo_do_odliczenia=prawo_do_odliczenia,
+                ewidencja=ewidencja,
+            )
+            rejestr_id, dowod = wewnetrzny.zapisz(conn, dokument)
+
+    return WynikDokumentuWewnetrznego(
+        rejestr_id=rejestr_id,
+        dowod=dowod,
+        okres=dokument.okres,
+        podatek=dokument.podatek,
+        kwoty=dokument.kwoty,
+        powod_braku_vat=dokument.powod_braku_vat,
+    )

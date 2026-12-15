@@ -79,3 +79,38 @@ liczą go odpisy z ewidencji ŚT w `kpir` (art. 22d ust. 1 PIT). Do progu
 włącznie koszt wchodzi jak dotąd. Ten sam próg liczy `kpir` dla każdego zakupu
 z flagą środka; VAT nieodliczony w kosztach KPiR (art. 23 ust. 1 pkt 43 lit. a
 tiret drugie PIT) opisuje `kpir/README.md`.
+
+### Dokument wewnętrzny — nieodpłatne przekazanie i świadczenie bez faktury
+
+`rejestr_vat.wewnetrzny` i polecenie `rejestr-vat dokument-wewnetrzny` wpisują
+VAT należny od nieodpłatnego przekazania albo świadczenia (art. 7 ust. 2 i art. 8
+ust. 2 ustawy o VAT). Nie ma faktury, więc nie ma wiersza `rejestr_vat_sprzedaz`.
+Dokument idzie do `rejestr_vat_wewnetrzny` (migracja 0169) i do JPK jako
+SprzedazWiersz z `TypDokumentu` WEW, `BFK` i `NrKontrahenta` BRAK.
+
+- `przekazanie`: towar na cele osobiste wspólnika, pracownika itd. Podstawa to
+  cena nabycia (art. 29a ust. 2). Wymaga prawa do odliczenia z nabycia.
+- `prezent`: prezent o małej wartości na cele działalności. Wyłączony z art. 7
+  ust. 2, gdy: w ewidencji, łącznie w roku tej osoby do 100 zł bez podatku
+  (art. 7 ust. 4 pkt 1); albo poza ewidencją, jednostkowa cena nabycia do 20 zł
+  (art. 7 ust. 4 pkt 2). Progi są w `podatki/rejestr_regul.py`. Wymaga prawa do
+  odliczenia i liczby sztuk.
+- `uzycie`: użycie towaru z przedsiębiorstwa na cele inne niż działalność (art. 8
+  ust. 2 pkt 1). Podstawa to koszt świadczenia (art. 29a ust. 5). Wymaga prawa do
+  odliczenia.
+- `usluga`: nieodpłatne świadczenie usługi na cele osobiste albo inne niż
+  działalność (art. 8 ust. 2 pkt 2). Podstawa to koszt świadczenia. Bez prawa do
+  odliczenia.
+
+Każdy dokument dostaje numer `WEW/RRRR/NNNN` w roku zdarzenia, także gdy VAT nie
+powstaje (prezent w wyłączeniu, brak prawa do odliczenia). Taki wiersz ma puste
+K_xx i powód w `powod_braku_vat`, a do JPK nie wchodzi.
+
+Odmowy, bez wartości domyślnej: brak prawa do odliczenia tam, gdzie jest wymagane;
+częściowe prawo do odliczenia (wyliczenie tej części nie jest w programie); prezent
+bez wskazania ewidencji albo liczby sztuk; brak progu w rejestrze reguł.
+
+Granice tej wersji: nie rozpoznaje pojazdów (art. 8 ust. 5), więc użycie pojazdu
+rozlicza się ręcznie; nie czyta prawa częściowego; eksport CSV rejestru sprzedaży
+(`rejestr-vat eksportuj-sprzedaz`) nie zawiera dokumentów wewnętrznych; kwota
+dokumentów nie wchodzi do limitu zwolnienia z art. 113 (`uslugi/zwolnienie_vat.py`).

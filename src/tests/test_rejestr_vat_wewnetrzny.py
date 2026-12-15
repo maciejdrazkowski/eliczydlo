@@ -1,0 +1,317 @@
+"""Dokument wewnętrzny w rejestrze VAT: nieodpłatne przekazanie towaru, użycie
+towaru i nieodpłatne świadczenie usługi (art. 7 ust. 2, art. 8 ust. 2 ustawy o VAT)
+oraz progi prezentów (art. 7 ust. 3 i 4).
+
+Oczekiwane kwoty liczone RĘCZNIE, nie funkcją programu. VAT = podstawa × stawka / 100,
+zaokrąglone do grosza:
+- towar 500,00 zł × 23 % = 115,00 zł (podstawa to cena nabycia, art. 29a ust. 2),
+- prezent 15,00 zł, cena jednostkowa 15 zł nie przekracza 20 zł, poza ewidencją:
+  wyłączenie z art. 7 ust. 2 (art. 7 ust. 4 pkt 2), VAT 0 zł,
+- usługa 200,00 zł × 23 % = 46,00 zł (podstawa to koszt świadczenia, art. 29a ust. 5).
+
+Testy jadą przez `uslugi.rejestr_vat.zapisz_dokument_wewnetrzny` (kontekst i zapis
+w jednej transakcji), a wiersz JPK sprawdzają przez `jpk.dane.zbierz` i
+`jpk.v7m.wiersz_sprzedazy`. Jeden test CLI idzie przez `main(argv)`."""
+
+from __future__ import annotations
+
+import dataclasses
+from decimal import Decimal
+from pathlib import Path
+
+import pytest
+from lxml import etree
+
+from eliczydlo.__main__ import main
+from eliczydlo.bledy import NieprawidloweDaneError, PodatkiError
+from eliczydlo.core import db
+from eliczydlo.core.kontekst import Kontekst
+from eliczydlo.jpk import dane, v7m
+from eliczydlo.podatki import rejestr_regul
+from eliczydlo.uslugi import rejestr_vat as uslugi_rejestr_vat
+from tests.conftest import NIP_TESTOWY, oznacz_podmiot
+
+_OKRES = "2026-12"
+_DATA = "2026-12-10"
+
+
+@pytest.fixture
+def conn(tmp_path):
+    polaczenie = db.polacz(tmp_path / "test.db")
+    db.migruj(polaczenie)
+    oznacz_podmiot(polaczenie)
+    yield polaczenie
+    polaczenie.close()
+
+
+def _kontekst() -> Kontekst:
+    return Kontekst.nowy(entity_id=NIP_TESTOWY, source="cli", reason="test: dokument wewnetrzny")
+
+
+def _zapisz(conn, **kwargs):
+    domyslne = {
+        "kontekst": _kontekst(),
+        "data_zdarzenia": _DATA,
+        "nazwa_odbiorcy": "Anna Nowak",
+    }
+    return uslugi_rejestr_vat.zapisz_dokument_wewnetrzny(conn, **(domyslne | kwargs))
+
+
+def _liczba_wierszy(conn) -> int:
+    return conn.execute("SELECT COUNT(*) FROM rejestr_vat_wewnetrzny").fetchone()[0]
+
+
+def test_towar_500_zl_daje_k19_500_i_k20_115(conn):
+    wynik = _zapisz(conn, rodzaj="przekazanie", wartosc="500,00", stawka="23", prawo_do_odliczenia="pelne")
+
+    assert wynik.kwoty == {"k_19": Decimal("500.00"), "k_20": Decimal("115.00")}
+    assert wynik.podatek == Decimal("115.00")
+    assert wynik.powod_braku_vat is None
+    assert wynik.okres == _OKRES
+    assert wynik.dowod == "WEW/2026/0001"
+    wiersz = conn.execute(
+        "SELECT k_19, k_20, k_15, k_17, dowod_sprzedazy FROM rejestr_vat_wewnetrzny WHERE id = ?",
+        (wynik.rejestr_id,),
+    ).fetchone()
+    assert tuple(wiersz) == ("500.00", "115.00", None, None, "WEW/2026/0001")
+
+
+def test_numer_dokumentu_rosnie_w_roku(conn):
+    _zapisz(conn, rodzaj="przekazanie", wartosc="10,00", stawka="23", prawo_do_odliczenia="pelne")
+    wynik = _zapisz(conn, rodzaj="przekazanie", wartosc="10,00", stawka="23", prawo_do_odliczenia="pelne")
+
+    assert wynik.dowod == "WEW/2026/0002"
+
+
+def test_dokument_wchodzi_do_jpk_jako_wew_bez_ksef(conn):
+    _zapisz(conn, rodzaj="przekazanie", wartosc="500,00", stawka="23", prawo_do_odliczenia="pelne")
+
+    okres = dane.zbierz(conn, _OKRES)
+
+    wiersze = [w for w in okres.sprzedaz if w.typ_dokumentu == "WEW"]
+    assert len(wiersze) == 1
+    wiersz = wiersze[0]
+    assert wiersz.nr_kontrahenta == "BRAK"
+    assert wiersz.nazwa_kontrahenta == "Anna Nowak"
+    assert wiersz.dowod_sprzedazy == "WEW/2026/0001"
+    assert wiersz.bfk is True
+    assert wiersz.kwoty == {"k_19": Decimal("500.00"), "k_20": Decimal("115.00")}
+    assert okres.k_19 == Decimal("500.00")
+    assert okres.k_20 == Decimal("115.00")
+
+    ewidencja = etree.Element("Ewidencja")
+    v7m.wiersz_sprzedazy(ewidencja, wiersz)
+    assert ewidencja.find(".//TypDokumentu").text == "WEW"
+    assert ewidencja.find(".//BFK").text == "1"
+    assert ewidencja.find(".//K_20").text == "115.00"
+    assert ewidencja.find(".//NrKSeF") is None
+
+
+def test_prezent_15_zl_poza_ewidencja_daje_zero(conn):
+    wynik = _zapisz(
+        conn,
+        rodzaj="prezent",
+        wartosc="15,00",
+        stawka="23",
+        ilosc=1,
+        prawo_do_odliczenia="pelne",
+        ewidencja=False,
+    )
+
+    assert wynik.kwoty == {}
+    assert wynik.podatek == Decimal("0")
+    assert "art. 7 ust. 4 pkt 2" in wynik.powod_braku_vat
+    assert _liczba_wierszy(conn) == 1, "dokument dostaje numer, także gdy VAT nie powstaje"
+    okres = dane.zbierz(conn, _OKRES)
+    assert not [w for w in okres.sprzedaz if w.typ_dokumentu == "WEW"]
+    assert okres.k_20 == Decimal("0")
+
+
+def test_prezent_w_ewidencji_do_100_zl_w_roku_wyłaczony_a_ponad_opodatkowany(conn):
+    """60 zł + 40 zł = 100 zł: w granicy z art. 7 ust. 4 pkt 1, więc oba wyłączone.
+    Kolejny 1 zł daje 101 zł, więc ten dokument rodzi VAT: 1,00 × 23 % = 0,23 zł."""
+    kw = dict(rodzaj="prezent", stawka="23", ilosc=1, prawo_do_odliczenia="pelne", ewidencja=True)
+    pierwszy = _zapisz(conn, wartosc="60,00", **kw)
+    drugi = _zapisz(conn, wartosc="40,00", **kw)
+    trzeci = _zapisz(conn, wartosc="1,00", **kw)
+
+    assert pierwszy.powod_braku_vat is not None
+    assert drugi.powod_braku_vat is not None
+    assert trzeci.powod_braku_vat is None
+    assert trzeci.kwoty == {"k_19": Decimal("1.00"), "k_20": Decimal("0.23")}
+
+
+def test_limit_roczny_liczy_tylko_te_osobe(conn):
+    kw = dict(rodzaj="prezent", stawka="23", ilosc=1, prawo_do_odliczenia="pelne", ewidencja=True)
+    _zapisz(conn, wartosc="90,00", nazwa_odbiorcy="Anna Nowak", **kw)
+    inna = _zapisz(conn, wartosc="90,00", nazwa_odbiorcy="Piotr Zieliński", **kw)
+
+    assert inna.powod_braku_vat is not None, "90 zł innej osoby mieści się w 100 zł"
+
+
+def test_prezent_jednostkowa_cena_liczona_z_ilosci(conn):
+    """45 zł za 2 sztuki to 22,50 zł za sztukę, ponad 20 zł: VAT 45 × 23 % = 10,35 zł."""
+    wynik = _zapisz(
+        conn,
+        rodzaj="prezent",
+        wartosc="45,00",
+        stawka="23",
+        ilosc=2,
+        prawo_do_odliczenia="pelne",
+        ewidencja=False,
+    )
+
+    assert wynik.kwoty == {"k_19": Decimal("45.00"), "k_20": Decimal("10.35")}
+
+
+def test_brak_prawa_do_odliczenia_nie_rodzi_vat(conn):
+    wynik = _zapisz(conn, rodzaj="przekazanie", wartosc="500,00", stawka="23", prawo_do_odliczenia="brak")
+
+    assert wynik.kwoty == {}
+    assert "art. 7 ust. 2" in wynik.powod_braku_vat
+    okres = dane.zbierz(conn, _OKRES)
+    assert not [w for w in okres.sprzedaz if w.typ_dokumentu == "WEW"]
+
+
+def test_nieodplatna_usluga_bez_odliczenia_200_zl_daje_k20_46(conn):
+    wynik = _zapisz(conn, rodzaj="usluga", wartosc="200,00", stawka="23")
+
+    assert wynik.kwoty == {"k_19": Decimal("200.00"), "k_20": Decimal("46.00")}
+
+
+def test_uzycie_towaru_stawka_8_uzywa_k17_k18(conn):
+    """80 zł × 8 % = 6,40 zł; stawka 8 % ma własną parę K_17/K_18."""
+    wynik = _zapisz(conn, rodzaj="uzycie", wartosc="80,00", stawka="8", prawo_do_odliczenia="pelne")
+
+    assert wynik.kwoty == {"k_17": Decimal("80.00"), "k_18": Decimal("6.40")}
+
+
+def test_przekazanie_bez_prawa_do_odliczenia_jest_odmowa(conn):
+    with pytest.raises(NieprawidloweDaneError, match="prawo do odliczenia"):
+        _zapisz(conn, rodzaj="przekazanie", wartosc="500,00", stawka="23")
+    assert _liczba_wierszy(conn) == 0
+
+
+def test_czesciowe_prawo_do_odliczenia_jest_odmowa(conn):
+    with pytest.raises(NieprawidloweDaneError, match="Częściowe prawo"):
+        _zapisz(conn, rodzaj="przekazanie", wartosc="500,00", stawka="23", prawo_do_odliczenia="czesciowe")
+    assert _liczba_wierszy(conn) == 0
+
+
+def test_prezent_bez_ewidencji_jest_odmowa(conn):
+    with pytest.raises(NieprawidloweDaneError, match="ewidencj"):
+        _zapisz(conn, rodzaj="prezent", wartosc="15,00", stawka="23", ilosc=1, prawo_do_odliczenia="pelne")
+
+
+def test_prawo_do_odliczenia_dla_uslugi_jest_odmowa(conn):
+    with pytest.raises(NieprawidloweDaneError, match="nie dotyczy"):
+        _zapisz(conn, rodzaj="usluga", wartosc="200,00", stawka="23", prawo_do_odliczenia="pelne")
+
+
+def test_stawka_spoza_listy_jest_odmowa(conn):
+    with pytest.raises(NieprawidloweDaneError, match="Stawka"):
+        _zapisz(conn, rodzaj="usluga", wartosc="200,00", stawka="0")
+
+
+def test_zmiana_progu_w_rejestrze_zmienia_wynik(conn, monkeypatch):
+    """Próg jednostkowy obniżony do 10 zł: prezent 15 zł przestaje być wyłączony."""
+    zmienione = tuple(
+        dataclasses.replace(r, wartosc=Decimal("10.00"))
+        if r.klucz == rejestr_regul.VAT_PREZENT_LIMIT_JEDNOSTKOWY
+        else r
+        for r in rejestr_regul.REGULY
+    )
+    monkeypatch.setattr(rejestr_regul, "REGULY", zmienione)
+
+    wynik = _zapisz(
+        conn, rodzaj="prezent", wartosc="15,00", stawka="23", ilosc=1, prawo_do_odliczenia="pelne", ewidencja=False
+    )
+
+    assert wynik.kwoty == {"k_19": Decimal("15.00"), "k_20": Decimal("3.45")}
+
+
+def test_brak_progu_w_rejestrze_jest_odmowa(conn, monkeypatch):
+    bez_progu = tuple(r for r in rejestr_regul.REGULY if r.klucz != rejestr_regul.VAT_PREZENT_LIMIT_JEDNOSTKOWY)
+    monkeypatch.setattr(rejestr_regul, "REGULY", bez_progu)
+
+    with pytest.raises(PodatkiError):
+        _zapisz(conn, rodzaj="prezent", wartosc="15,00", stawka="23", ilosc=1, prawo_do_odliczenia="pelne", ewidencja=False)
+    assert _liczba_wierszy(conn) == 0
+
+
+@pytest.fixture
+def repo(tmp_path: Path) -> Path:
+    (tmp_path / "dane").mkdir()
+    (tmp_path / "config.toml").write_text(
+        f'[baza]\nmigracja_przy_starcie = true\n\n[harmonogram]\nsystem = "schtasks"\n\n[firma]\nnip = "{NIP_TESTOWY}"\nnazwa = "Testowa"\nforma_prawna = "jdg"\n'
+        "[podatnik]\n"
+        'imie = "Jan"\nnazwisko = "Kowalski"\n'
+        'data_urodzenia = "1990-01-01"\nemail = "test@example.com"\n'
+        "[dzialalnosc]\ndata_rozpoczecia = 2026-07-14\n"
+        '[sciezki]\nbaza_danych = "dane/k.db"\neksport = "dane/eksport"\n'
+        'biezace = "biezace"\n'
+        '[jpk]\nkod_urzedu_skarbowego = "0202"\n',
+        encoding="utf-8",
+    )
+    return tmp_path
+
+
+def test_cli_towar_500_zl(repo):
+    kod = main(
+        [
+            "--config",
+            str(repo / "config.toml"),
+            "rejestr-vat",
+            "dokument-wewnetrzny",
+            "--rodzaj",
+            "przekazanie",
+            "--data",
+            _DATA,
+            "--odbiorca",
+            "Anna Nowak",
+            "--wartosc",
+            "500,00",
+            "--stawka",
+            "23",
+            "--odliczenie",
+            "tak",
+        ]
+    )
+
+    assert kod == 0
+    conn = db.polacz(repo / "dane" / "k.db")
+    try:
+        wiersz = conn.execute(
+            "SELECT dowod_sprzedazy, k_19, k_20 FROM rejestr_vat_wewnetrzny"
+        ).fetchone()
+    finally:
+        conn.close()
+    assert tuple(wiersz) == ("WEW/2026/0001", "500.00", "115.00")
+
+
+def test_cli_prezent_bez_ewidencji_jest_odmowa_z_komunikatem(repo, capsys):
+    kod = main(
+        [
+            "--config",
+            str(repo / "config.toml"),
+            "rejestr-vat",
+            "dokument-wewnetrzny",
+            "--rodzaj",
+            "prezent",
+            "--data",
+            _DATA,
+            "--odbiorca",
+            "Anna Nowak",
+            "--wartosc",
+            "15,00",
+            "--stawka",
+            "23",
+            "--ilosc",
+            "1",
+            "--odliczenie",
+            "tak",
+        ]
+    )
+
+    assert kod == 1
+    assert "BŁĄD" in capsys.readouterr().out
