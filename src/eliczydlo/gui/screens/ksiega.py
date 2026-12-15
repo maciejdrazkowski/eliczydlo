@@ -59,6 +59,7 @@ from __future__ import annotations
 
 from PySide6.QtCore import Qt, Signal
 from PySide6.QtGui import QFontMetrics
+from PySide6.QtWidgets import QInputDialog
 from PySide6.QtWidgets import (
     QComboBox,
     QGroupBox,
@@ -153,6 +154,11 @@ def _szczegoly_wiersza(wiersz: WierszKpir) -> list[tuple[str, str]]:
 
 
 class EkranKsiega(QWidget):
+    #: Wynagrodzenie w naturze wpisu (id wpisu, kwota z dialogu). Zapis robi `okno_glowne`
+    #: przez `polecenia.ustaw_wynagrodzenie_natura`, bo ekran nie zna `WatekBazy`.
+    natura_zadana = Signal(int, str)
+    _wybrany: WierszKpir | None = None
+
     # „Przejdź do pierwszego kroku" w stanie 3 emituje
     #: KLUCZ ekranu, tym samym wzorcem co `screens.pulpit.EkranPulpit.
     #: krok_wybrany` (`okno_glowne._pokaz_ekran` łączy go bez pytania,
@@ -181,6 +187,9 @@ class EkranKsiega(QWidget):
         self._filtr_miesiaca.currentTextChanged.connect(self._zastosuj_filtr)
 
         self._przycisk_eksport = QPushButton("Eksportuj do CSV")
+        self._przycisk_natura = QPushButton("Wynagrodzenie w naturze…")
+        self._przycisk_natura.setEnabled(False)
+        self._przycisk_natura.clicked.connect(self._zadaj_nature)
 
         # `naglowek_ekranu` (rola `tytul-ekranu`) zamiast
         # `<h2>` — tekst zmienia się w biegu (rok/błąd), więc konstruktor
@@ -231,6 +240,7 @@ class EkranKsiega(QWidget):
         pasek.addWidget(QLabel("Miesiąc:"))
         pasek.addWidget(self._filtr_miesiaca)
         pasek.addStretch()
+        pasek.addWidget(self._przycisk_natura)
         pasek.addWidget(self._przycisk_eksport)
         self._pasek_akcji = pasek
 
@@ -432,6 +442,18 @@ class EkranKsiega(QWidget):
             self._kafel_przychod.ustaw(_BRAK)
             self._kafel_koszty.ustaw(_BRAK)
 
+    def _zadaj_nature(self) -> None:
+        wiersz = self._wybrany
+        if wiersz is None:
+            return
+        kwota, zatwierdzono = QInputDialog.getText(
+            self,
+            "Wynagrodzenie w naturze",
+            f"Wynagrodzenie w naturze z kolumny 14 wpisu {wiersz.lp} (koszt w innej kolumnie), zł:",
+        )
+        if zatwierdzono and kwota.strip():
+            self.natura_zadana.emit(wiersz.id, kwota.strip())
+
     def _zaznaczenie_zmieniona(self, *_args: object) -> None:
         indeksy = self._tabela.selectionModel().selectedRows()
         if not indeksy:
@@ -440,6 +462,9 @@ class EkranKsiega(QWidget):
         self._ustaw_szczegoly(self._model.wiersz(indeksy[0].row()))
 
     def _ustaw_szczegoly(self, wiersz: WierszKpir | None) -> None:
+        self._wybrany = wiersz
+        # Wynagrodzenie w naturze ma sens tylko przy wpisie, który niesie kolumnę 14.
+        self._przycisk_natura.setEnabled(wiersz is not None and wiersz.kol14_wynagrodzenia != 0)
         if wiersz is None:
             self._szczegoly.wyczysc()
             self._szczegoly.setVisible(False)
