@@ -2354,6 +2354,49 @@ def _pozycje_srodkow_do_przyjecia(conn: sqlite3.Connection) -> tuple[PozycjaSkrz
     )
 
 
+def _pozycje_polityki_rowna_podatkowej(
+    conn: sqlite3.Connection, dzisiaj: date
+) -> tuple[PozycjaSkrzynki, ...]:
+    """Polityka zapisana z amortyzacją bilansową równą podatkowej, która
+    obowiązuje dziś albo później. Taki wiersz powstał przed zakazem z
+    migracji 0170 i zostaje w bazie, ale społka nie może dalej działać na tej
+    polityce. Zmiana wchodzi od pierwszego dnia roku obrotowego, więc pozycja
+    czeka na decyzję człowieka, a nie na termin."""
+    wiersze = conn.execute(
+        "SELECT id, obowiazuje_od FROM polityka_rachunkowosci "
+        "WHERE amortyzacja_bilansowa = 'rowna_podatkowej' "
+        "AND COALESCE(obowiazuje_do, '9999-12-31') >= ?",
+        (dzisiaj.isoformat(),),
+    ).fetchall()
+    return tuple(
+        PozycjaSkrzynki(
+            identyfikator=f"kontrola:polityka-rowna:{w[0]}",
+            kategoria="Do decyzji",
+            waga="Wysoki",
+            tytul="Polityka: amortyzacja bilansowa równa podatkowej",
+            zdanie=(
+                f"Polityka od {w[1]} ma amortyzację bilansową równą podatkowej. "
+                "Dla spółki kapitałowej ta wartość jest niedozwolona (UoR art. 32 ust. 7 "
+                "i 8 pkt 2), a program nie zapisze jej ponownie. Zmiana polityki obowiązuje "
+                "od pierwszego dnia roku obrotowego (UoR art. 8 ust. 2), więc uchwała może "
+                "zapaść później."
+            ),
+            termin=None,
+            termin_tekst="",
+            zrodlo="Polityka rachunkowości",
+            cel_nawigacji="Księgi",
+            naprawa=(
+                "python -m eliczydlo ksiegi polityka ustal --od <pierwszy dzień roku obrotowego> "
+                "--uchwala-data <RRRR-MM-DD> --uchwala <oznaczenie uchwały> --zalacznik <1|4|5> "
+                "--wariant <porownawczy|kalkulacyjny> --odroczony-podatek <ustalany|pominiety> "
+                "--amortyzacja-bilansowa wlasna --prog-istotnosci <kwota> "
+                "--leasing <podatkowy|bilansowy> --przeplywy <sporzadzany|pominiety>"
+            ),
+        )
+        for w in wiersze
+    )
+
+
 def _poprzedni_okres(okres: str) -> str:
     rok, miesiac = int(okres[:4]), int(okres[5:7])
     rok, miesiac = (rok - 1, 12) if miesiac == 1 else (rok, miesiac - 1)
@@ -2839,6 +2882,7 @@ def skrzynka_pracy(
         ("Biała lista", lambda: _pozycje_bialej_listy(conn)),
         ("Zapłaty zakupów", lambda: _pozycje_zaplat_zakupow(conn, dzisiaj)),
         ("Środki trwałe", lambda: _pozycje_srodkow_do_przyjecia(conn)),
+        ("Polityka rachunkowości", lambda: _pozycje_polityki_rowna_podatkowej(conn, dzisiaj)),
         ("VAT-UE", lambda: _pozycje_vat_ue(conn, okres, dzisiaj)),
         ("Ulga 90 dni", lambda: _pozycje_ulgi_90_dni(cfg, conn, dzisiaj)),
         ("Próg skali", lambda: _pozycje_progu_skali(cfg, conn, dzisiaj)),

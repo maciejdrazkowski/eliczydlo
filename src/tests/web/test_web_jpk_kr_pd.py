@@ -29,6 +29,9 @@ def _kontekst(ustawienia):
 def _okres(ustawienia, conn, *, zamknij: bool) -> int:
     kontekst = _kontekst(ustawienia)
     uslugi_ksiegi.zasiej_plan_kont(conn, kontekst=kontekst, obowiazuje_od=date(ROK, 1, 1))
+    okres_id = uslugi_ksiegi.otworz_okres_obrotowy(
+        conn, kontekst=kontekst, nazwa=str(ROK), data_od=date(ROK, 1, 1), data_do=date(ROK, 12, 31)
+    )
     uslugi_ksiegi.ustal_polityke_rachunkowosci(
         conn,
         kontekst=kontekst,
@@ -38,13 +41,10 @@ def _okres(ustawienia, conn, *, zamknij: bool) -> int:
         zalacznik_sprawozdania="5",
         wariant_rzis="porownawczy",
         odroczony_podatek="pominiety",
-        amortyzacja_bilansowa="rowna_podatkowej",
+        amortyzacja_bilansowa="wlasna",
         prog_istotnosci_rmk=Decimal("500.00"),
         leasing="podatkowy",
         rachunek_przeplywow="pominiety",
-    )
-    okres_id = uslugi_ksiegi.otworz_okres_obrotowy(
-        conn, kontekst=kontekst, nazwa=str(ROK), data_od=date(ROK, 1, 1), data_do=date(ROK, 12, 31)
     )
     if zamknij:
         uslugi_ksiegi.zamknij_okres(conn, kontekst=kontekst, okres_id=okres_id)
