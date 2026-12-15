@@ -107,6 +107,33 @@ def _suma_ewidencji_roku(
     return sum((Decimal(w[0]) for w in wiersze), Decimal("0"))
 
 
+def _powod_prezentu(
+    conn: sqlite3.Connection,
+    odbiorca: str,
+    dzien: date,
+    wartosc: Decimal,
+    ilosc: int,
+    ewidencja: bool,
+) -> str | None:
+    """Powód wyłączenia prezentu z art. 7 ust. 2 albo `None`, gdy prezent podlega VAT."""
+    if ewidencja:
+        limit = rejestr_regul.wartosc(rejestr_regul.VAT_PREZENT_LIMIT_ROCZNY_EWIDENCJA, dzien)
+        razem = _suma_ewidencji_roku(conn, odbiorca, dzien.year) + wartosc
+        if razem <= limit:
+            return (
+                f"Prezent w ewidencji, łącznie {razem} zł w roku, nie więcej niż {limit} zł "
+                "bez podatku (art. 7 ust. 4 pkt 1 ustawy o VAT): nie podlega art. 7 ust. 2."
+            )
+        return None
+    limit = rejestr_regul.wartosc(rejestr_regul.VAT_PREZENT_LIMIT_JEDNOSTKOWY, dzien)
+    if wartosc <= limit * ilosc:
+        return (
+            f"Prezent poza ewidencją, cena jednostkowa nie przekracza {limit} zł bez podatku "
+            "(art. 7 ust. 4 pkt 2 ustawy o VAT): nie podlega art. 7 ust. 2."
+        )
+    return None
+
+
 def przygotuj(
     conn: sqlite3.Connection,
     *,
@@ -167,22 +194,8 @@ def przygotuj(
     powod: str | None = None
     if rodzaj != "usluga" and prawo_do_odliczenia == "brak":
         powod = _POWOD_BRAK_ODLICZENIA
-    elif rodzaj == "prezent":
-        if ewidencja:
-            limit = rejestr_regul.wartosc(rejestr_regul.VAT_PREZENT_LIMIT_ROCZNY_EWIDENCJA, data_zdarzenia)
-            razem = _suma_ewidencji_roku(conn, odbiorca, data_zdarzenia.year) + wartosc
-            if razem <= limit:
-                powod = (
-                    f"Prezent w ewidencji, łącznie {razem} zł w roku, nie więcej niż {limit} zł "
-                    "bez podatku (art. 7 ust. 4 pkt 1 ustawy o VAT): nie podlega art. 7 ust. 2."
-                )
-        else:
-            limit = rejestr_regul.wartosc(rejestr_regul.VAT_PREZENT_LIMIT_JEDNOSTKOWY, data_zdarzenia)
-            if wartosc <= limit * ilosc:
-                powod = (
-                    f"Prezent poza ewidencją, cena jednostkowa nie przekracza {limit} zł bez podatku "
-                    "(art. 7 ust. 4 pkt 2 ustawy o VAT): nie podlega art. 7 ust. 2."
-                )
+    elif rodzaj == "prezent" and ilosc is not None and ewidencja is not None:
+        powod = _powod_prezentu(conn, odbiorca, data_zdarzenia, wartosc, ilosc, ewidencja)
 
     if powod is not None:
         return DokumentWewnetrzny(
