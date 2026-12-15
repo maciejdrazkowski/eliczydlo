@@ -46,6 +46,7 @@ from eliczydlo.zlozenia.model import (
 
 if TYPE_CHECKING:
     from decimal import Decimal
+    from pathlib import Path
 
     import httpx
 
@@ -1207,7 +1208,7 @@ def _polecenie_ksiegi_dekret_zakup(args: argparse.Namespace) -> int:
             proporcja=proporcja,
             srodek_trwaly=args.srodek_trwaly == "tak",
         )
-    except FakturyError as e:
+    except (BladFormularzaFakturyError, FakturyError) as e:
         conn.close()
         print(f"BŁĄD: {e}")
         return 1
@@ -2601,7 +2602,7 @@ def _wystaw_fakture_w_ksiegach(
     for ostrzezenie in ostrzezenia_limitu:
         print(f"  OSTRZEŻENIE (limit zwolnienia z VAT): {ostrzezenie}")
 
-    print(f"  PDF: {wynik.sciezka_pdf}")
+    print(f"  PDF: {_tekst_pdf(wynik.sciezka_pdf)}")
     print(f"  zadekretowano w dzienniku księgowań: dekret id={wynik.dekret_id}")
     if wynik.rozrachunek_id is not None:
         print(
@@ -2803,7 +2804,7 @@ def _polecenie_faktury_wystaw(args: argparse.Namespace) -> int:
     for ostrzezenie in ostrzezenia_limitu:
         print(f"  OSTRZEŻENIE (limit zwolnienia z VAT): {ostrzezenie}")
 
-    print(f"  PDF: {wynik.sciezka_pdf}")
+    print(f"  PDF: {_tekst_pdf(wynik.sciezka_pdf)}")
     print(
         f"  zaksięgowano w KPIR: kpir_wpis id={wynik.kpir_wpis_id} "
         f"(kol. 3 = {wystawienie.nr_ksef or '(puste — uzupełni ksef dosylka)'})"
@@ -2954,7 +2955,7 @@ def _polecenie_faktury_zaliczkowa(args: argparse.Namespace) -> int:
         print(f"  numer KSeF: {wystawienie.nr_ksef}")
     if wystawienie.sciezka_upo:
         print(f"  UPO: {wystawienie.sciezka_upo}")
-    print(f"  PDF: {wynik.sciezka_pdf}")
+    print(f"  PDF: {_tekst_pdf(wynik.sciezka_pdf)}")
     print(f"  zasilono rejestr VAT (sprzedaż): rejestr_vat_sprzedaz id={wynik.rejestr_vat_id}")
     from eliczydlo.uslugi.ksiegi_dokumenty import WynikWystawieniaIZadekretowania
 
@@ -3079,7 +3080,7 @@ def _polecenie_faktury_koryguj(args: argparse.Namespace) -> int:
         print(f"  OSTRZEŻENIE (sekrety): {ostrzezenie}")
     for ostrzezenie in wystawienie.ostrzezenia_vat_ue:
         print(f"  UWAGA VAT UE: {ostrzezenie}")
-    print(f"  PDF: {wynik.sciezka_pdf}")
+    print(f"  PDF: {_tekst_pdf(wynik.sciezka_pdf)}")
     if isinstance(wynik, WynikWystawieniaIZaksiegowania):
         print(f"  zaksięgowano w KPIR: kpir_wpis id={wynik.kpir_wpis_id}")
         print(f"  zasilono rejestr VAT (sprzedaż): rejestr_vat_sprzedaz id={wynik.rejestr_vat_id}")
@@ -3522,6 +3523,14 @@ def _polecenie_jpk_zamknij_probe(args: argparse.Namespace) -> int:
     return 0
 
 
+def _tekst_pdf(sciezka: Path | None) -> str:
+    """Wiersz PDF w wyniku wystawienia. `None` znaczy, że faktura offline bez
+    numeru KSeF nie ma certyfikatu KOD II, więc PDF powstanie po dosłaniu."""
+    if sciezka is None:
+        return "nie powstał (offline bez certyfikatu KOD II, PDF po dosłaniu; przyczynę pokaże odtworzenie PDF-u)"
+    return str(sciezka)
+
+
 def _polecenie_sekrety_zaszyfruj_haslo_p12(args: argparse.Namespace) -> int:
     """`sekrety zaszyfruj-haslo-p12 --srodowisko prod` — zamienia hasło do
     pliku `.p12` na szyfrogram DPAPI.
@@ -3695,9 +3704,14 @@ def _polecenie_kontrahenci_do_zaplaty(args: argparse.Namespace) -> int:
     from eliczydlo.core.kwoty import formatuj_kwote
     from eliczydlo.uslugi import kontrahenci as uslugi_kontrahenci
 
+    data_platnosci = date.fromisoformat(args.data) if args.data else date.today()
     cfg, conn = _otworz_baze(args)
     try:
         pozycje = uslugi_kontrahenci.faktury_wymagajace_sprawdzenia(conn)
+        komunikaty = {
+            p.faktura_zakupu_id: _komunikat_mpp_albo_powod(conn, p.faktura_zakupu_id, data_platnosci)
+            for p in pozycje
+        }
     finally:
         conn.close()
 
@@ -3743,7 +3757,22 @@ def _polecenie_kontrahenci_do_zaplaty(args: argparse.Namespace) -> int:
                 "    numer KSeF: brak — faktura spoza KSeF, tytuł przelewu "
                 "bez numeru KSeF"
             )
+        komunikat = komunikaty[pozycja.faktura_zakupu_id]
+        if komunikat is not None:
+            print("    " + komunikat)
     return 0
+
+
+def _komunikat_mpp_albo_powod(conn: sqlite3.Connection, faktura_zakupu_id: int, data_platnosci: date) -> str | None:
+    """Komunikat MPP dla faktury z P_18A = 1; dla P_18A = 2 None. Gdy P_18A
+    nie da się ustalić, zwraca wyjaśnienie zamiast komunikatu: lista ma pokazać,
+    dlaczego komunikatu nie ma, a nie go zgadywać."""
+    from eliczydlo.bank import przelew_mpp as bank_przelew_mpp
+
+    try:
+        return bank_przelew_mpp.komunikat_mpp_dla_faktury(conn, faktura_zakupu_id, data_platnosci)
+    except BankError as blad:
+        return f"komunikat MPP nie powstaje: {blad}"
 
 
 def _polecenie_kurs_nbp(
@@ -8972,7 +9001,7 @@ def _polecenie_faktury_wystaw_z_planu(args: argparse.Namespace) -> int:
         print(f"  OSTRZEŻENIE: {ostrzezenie}")
     for ostrzezenie in wystawienie.ostrzezenia_bezpieczenstwa:
         print(f"  OSTRZEŻENIE (sekrety): {ostrzezenie}")
-    print(f"  PDF: {wynik.sciezka_pdf}")
+    print(f"  PDF: {_tekst_pdf(wynik.sciezka_pdf)}")
     if isinstance(wynik, uslugi_faktury.WynikWystawieniaIZaksiegowania):
         print(
             f"  zaksięgowano w KPIR: kpir_wpis id={wynik.kpir_wpis_id} "
@@ -13333,9 +13362,15 @@ def _uruchom(argv: list[str] | None = None) -> int:
 
     kontrahenci_sub.add_parser("lista", help="kontrahenci w kartotece, po NIP-ie")
 
-    kontrahenci_sub.add_parser(
+    kontrahenci_do_zaplaty_parser = kontrahenci_sub.add_parser(
         "do-zaplaty",
         help="faktury zakupu powyżej 15 000 zł bez potwierdzonego rachunku w wykazie MF",
+    )
+    kontrahenci_do_zaplaty_parser.add_argument(
+        "--data",
+        default=None,
+        metavar="RRRR-MM-DD",
+        help="dzień planowanej zapłaty (domyślnie dziś); od 1.01.2027 r. komunikat MPP podaje numer KSeF",
     )
 
     # --- kursy NBP (api.nbp.pl, wyłącznie na polecenie) ---

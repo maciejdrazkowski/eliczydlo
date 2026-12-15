@@ -18,6 +18,10 @@ Dwa sprawdzenia, po jednym zgłoszeniu na każdą zmianę u źródła:
    stronie „Struktury JPK w podatkach dochodowych” (JPK_PKPiR, JPK_ST
    i sąsiedzi), katalogi schematów FA i UPO w repozytorium dokumentacji KSeF
    oraz wersja specyfikacji KEDU na BIP ZUS.
+3. Od 1 listopada do 31 stycznia stałe zgłoszenie „Wzory: sprawdź w CRD
+   warianty na rok R+1”, niezależne od dwóch poprzednich. Nowych wariantów
+   PIT i VAT-UE nie widać w indeksach, więc przypomina o ręcznym sprawdzeniu
+   katalogu CRD i o obwieszczeniu o stawkach VAT.
 
 Czego czujka nie robi: nie edytuje schematów i nie zgaduje adresów. Źródło,
 którego nie da się odczytać, daje ostrzeżenie w logu, nigdy zgłoszenie, a kod
@@ -40,6 +44,7 @@ import sys
 import urllib.parse
 from collections.abc import Iterable
 from dataclasses import dataclass
+from datetime import date
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -412,8 +417,50 @@ def sprawdz_skroty(raport: Raport, pobierz: Pobieracz, katalog: Path, zalaczniki
         )
 
 
-def sprawdz(katalog: Path, pobierz: Pobieracz = pobierz) -> Raport:
+# --- Warianty, których czujka nie widzi ---
+
+#: Wzory, których nowy wariant na rok podatkowy sprawdza się ręcznie w katalogu CRD.
+WZORY_CRD_NA_ROK = ("PIT-36", "PIT-36L", "PIT-28", "PIT-4R", "PIT-11", "PIT-R", "ORD-ZU", "VAT-UE", "VAT-UEK")
+
+
+def rok_wariantow_crd(dzis: date) -> int | None:
+    """Rok, na który sprawdza się warianty w CRD, albo None poza oknem 1.11 R do 31.01 R+1.
+
+    Rok w tytule to R+1 także w styczniu, więc zgłoszenie z listopada i z
+    stycznia ma ten sam tytuł i nie dubluje się.
+    """
+    if dzis.month >= 11:
+        return dzis.year + 1
+    if dzis.month == 1:
+        return dzis.year
+    return None
+
+
+def sprawdz_warianty_crd(raport: Raport, dzis: date) -> None:
+    """Przypomnienie o ręcznym sprawdzeniu wariantów; nie zależy od wyników pozostałych źródeł."""
+    rok = rok_wariantow_crd(dzis)
+    if rok is None:
+        return
+    raport.zmiany.append(
+        Zmiana(
+            zrodlo="crd.gov.pl: katalog wzorów",
+            tytul=f"Wzory: sprawdź w CRD warianty na rok {rok}",
+            tresc=(
+                "Katalogu Centralnego Repozytorium Wzorów nie da się czytać skryptem, więc czujka nowego "
+                f"wariantu na rok {rok} nie zobaczy. Trzeba go sprawdzić ręcznie w przeglądarce.\n\n"
+                f"Wzory do sprawdzenia: {', '.join(WZORY_CRD_NA_ROK)}. Szukać wariantu z ważnością od 1 stycznia {rok}.\n\n"
+                "Stawki VAT: obwieszczenie z art. 146ef ust. 2 ustawy o VAT, które kończy stawki 23 % i 8 % "
+                "(ust. 1), ogłasza Minister Finansów w Monitorze Polskim w terminie do 31 października roku, "
+                "dla którego spełniono warunki z ust. 1. Czujka fraz może tego obwieszczenia nie znaleźć, "
+                "więc trzeba sprawdzić ręcznie w M.P., czy się ukazało."
+            ),
+        )
+    )
+
+
+def sprawdz(katalog: Path, pobierz: Pobieracz = pobierz, dzis: date | None = None) -> Raport:
     raport = Raport()
+    sprawdz_warianty_crd(raport, date.today() if dzis is None else dzis)
     sprawdz_indeks_crd_jpk_vat(raport, pobierz)
     zalaczniki = sprawdz_indeks_jpk_pd(raport, pobierz)
     sprawdz_indeks_ksef_docs(raport, pobierz, "faktury/schemy/FA", ZNANE_SCHEMATY_FA, "faktur FA")
