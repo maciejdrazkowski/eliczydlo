@@ -451,14 +451,15 @@ def test_okno_wariantow_crd_od_1_listopada_do_31_stycznia(dzis: date, rok: int |
 
 
 def test_warianty_crd_daja_jedno_zgloszenie_w_oknie(tmp_path: Path) -> None:
+    katalog = katalog_spolny(tmp_path)
     # Brak wszystkich źródeł (11 ostrzeżeń) nie zmienia tego, że zgłoszenie jest.
-    raport = sprawdz_wzory.sprawdz(katalog_spolny(tmp_path), FikcyjneZrodla(), dzis=date(2026, 11, 15))
+    raport = sprawdz_wzory.sprawdz(katalog, FikcyjneZrodla(), dzis=date(2026, 11, 15))
     assert len(raport.ostrzezenia) == 11
     gh = FikcyjnyGh(otwarte=[])
     assert _czujka.zglos(raport, gh) == [TYTUL_CRD_NA_2027]
 
     # 15.01 tego samego okna: zgłoszenie jest otwarte, więc drugi bieg nie tworzy duplikatu.
-    raport = sprawdz_wzory.sprawdz(katalog_spolny(tmp_path), FikcyjneZrodla(), dzis=date(2027, 1, 15))
+    raport = sprawdz_wzory.sprawdz(katalog, FikcyjneZrodla(), dzis=date(2027, 1, 15))
     assert [zmiana.tytul for zmiana in raport.zmiany] == [TYTUL_CRD_NA_2027]
     gh = FikcyjnyGh(otwarte=[TYTUL_CRD_NA_2027])
     assert _czujka.zglos(raport, gh) == []
