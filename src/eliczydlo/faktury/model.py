@@ -16,6 +16,7 @@ from datetime import date
 from decimal import ROUND_HALF_UP, Decimal
 from typing import Literal, get_args
 
+from eliczydlo.podatki import rejestr_regul
 from eliczydlo.podatki.momenty import data_obowiazku_vat, data_przychodu_pit
 from eliczydlo.terminarz.swieta import ostatni_dzien_roboczy_przed
 
@@ -57,9 +58,30 @@ RodzajKorygowanej = Literal["VAT", "ZAL", "ROZ"]
 #: pozostają poza zakresem.
 #: `STAWKI_ZAGRANICZNE` (0 WDT, 0 EX, np I, np II) nie mają podatku w PLN,
 #: więc są jedynymi dopuszczonymi w fakturze w walucie obcej.
-STAWKI_Z_VAT: tuple[str, ...] = ("23", "8", "5")
 STAWKI_ZAGRANICZNE: tuple[str, ...] = ("0 WDT", "0 EX", "np I", "np II")
 STAWKI_DOPUSZCZONE = ("23", "8", "5", "0", "zw", *STAWKI_ZAGRANICZNE)
+
+#: Stawki, których procent czyta się z rejestru reguł na dzień (art. 146ef ust. 1
+#: ustawy o VAT): kod stawki -> klucz rejestru. Stawki bez klucza nie mają wartości
+#: w rejestrze, więc ich procent nie jest czytany z niego.
+KLUCZE_STAWEK_VAT: dict[str, str] = {
+    "23": rejestr_regul.VAT_STAWKA_PODSTAWOWA,
+    "8": rejestr_regul.VAT_STAWKA_OBNIZONA_8,
+}
+
+
+def procent_stawki(stawka: str, na_dzien: date) -> Decimal:
+    """Ułamek podatku dla kodu stawki na dzień (P_6 faktury, dzień otrzymania zaliczki).
+
+    23 i 8 czyta z rejestru: brak reguły na ten dzień to `PodatkiError` (odmowa przed
+    rezerwacją numeru), nigdy stała wartość. 5 zostaje stałą, bo rejestr nie ma jej
+    klucza. 0, zw i stawki zagraniczne nie mają podatku."""
+    klucz = KLUCZE_STAWEK_VAT.get(stawka)
+    if klucz is not None:
+        return rejestr_regul.wartosc(klucz, na_dzien)
+    if stawka == "5":
+        return Decimal("5") / Decimal("100")
+    return Decimal("0")
 
 #: Próg obowiązkowego mechanizmu podzielonej płatności (MPP) — art. 108a
 #: ust. 1a ustawy o VAT: "kwota należności ogółem" (czyli wartość BRUTTO
@@ -141,19 +163,11 @@ class PozycjaFaktury:
     def wartosc_netto(self) -> Decimal:
         return _zaokr(self.ilosc * self.cena_netto)
 
-    @property
-    def _stawka_procent(self) -> Decimal:
-        if self.stawka_vat not in STAWKI_Z_VAT:
-            return Decimal("0")
-        return Decimal(self.stawka_vat) / Decimal("100")
+    def kwota_vat(self, na_dzien: date) -> Decimal:
+        return _zaokr(self.wartosc_netto * procent_stawki(self.stawka_vat, na_dzien))
 
-    @property
-    def kwota_vat(self) -> Decimal:
-        return _zaokr(self.wartosc_netto * self._stawka_procent)
-
-    @property
-    def wartosc_brutto(self) -> Decimal:
-        return self.wartosc_netto + self.kwota_vat
+    def wartosc_brutto(self, na_dzien: date) -> Decimal:
+        return self.wartosc_netto + self.kwota_vat(na_dzien)
 
 
 def _czy_mpp_obowiazkowy(pozycje: tuple["PozycjaFaktury", ...], brutto: Decimal) -> bool:
@@ -186,12 +200,13 @@ class Sumy:
     mpp_obowiazkowy_opis: str
 
 
-def podsumuj_pozycje(pozycje: tuple["PozycjaFaktury", ...]) -> Sumy:
+def podsumuj_pozycje(pozycje: tuple["PozycjaFaktury", ...], na_dzien: date) -> Sumy:
     """Sumuje pozycje faktury per stawka VAT oraz łącznie, wraz z P_18A
     słownie. Przyjmuje SAME pozycje (bez reszty nagłówka
     faktury), bo w kreatorze GUI wywoływana jest PRZED zarezerwowaniem
     numeru przez `faktury.wystaw` (patrz `faktury/wystaw.py`), więc
-    pełny `DaneFaktury` jeszcze nie istnieje."""
+    pełny `DaneFaktury` jeszcze nie istnieje. `na_dzien` to P_6: od niego
+    zależy procent stawki z rejestru."""
     if not pozycje:
         raise ValueError("Nie można podsumować pustej listy pozycji faktury.")
 
@@ -202,7 +217,7 @@ def podsumuj_pozycje(pozycje: tuple["PozycjaFaktury", ...]) -> Sumy:
         return -p.wartosc_netto if p.stan_przed else p.wartosc_netto
 
     def _vat(p: PozycjaFaktury) -> Decimal:
-        return -p.kwota_vat if p.stan_przed else p.kwota_vat
+        return -p.kwota_vat(na_dzien) if p.stan_przed else p.kwota_vat(na_dzien)
 
     per_stawka: dict[str, tuple[Decimal, Decimal, Decimal]] = {}
     for stawka in {p.stawka_vat for p in pozycje}:
@@ -347,8 +362,9 @@ class DaneZaliczki:
 
     @property
     def kwota_podatku(self) -> Decimal:
-        """K_P = Z_B × S_P / (100 + S_P), zaokrąglone do grosza (art. 106f ust. 1 pkt 3)."""
-        stawka = Decimal(self.stawka)
+        """K_P = Z_B × S_P / (100 + S_P), zaokrąglone do grosza (art. 106f ust. 1 pkt 3).
+        S_P w procentach czyta się z rejestru na dzień otrzymania zapłaty."""
+        stawka = procent_stawki(self.stawka, self.data_otrzymania) * Decimal("100")
         return _zaokr(self.kwota_zaplaty * stawka / (Decimal("100") + stawka))
 
     @property
@@ -367,9 +383,9 @@ class ZaliczkaRozliczana:
     zaliczka: DaneZaliczki
 
 
-def _rozbij_brutto(stawka: str, brutto: Decimal) -> tuple[Decimal, Decimal, Decimal]:
+def _rozbij_brutto(stawka: str, brutto: Decimal, na_dzien: date) -> tuple[Decimal, Decimal, Decimal]:
     """Netto i VAT kwoty brutto jednej stawki: netto = brutto / (1 + S), VAT = brutto − netto."""
-    procent = Decimal("0") if stawka in ("zw", "0") else Decimal(stawka) / Decimal("100")
+    procent = procent_stawki(stawka, na_dzien)
     netto = _zaokr(brutto / (Decimal("1") + procent))
     return netto, brutto - netto, brutto
 
@@ -392,7 +408,7 @@ def _sumy_z_stawek(per_stawka: dict[str, tuple[Decimal, Decimal, Decimal]]) -> S
 
 
 def podsumuj_rozliczenie(
-    pozycje: tuple["PozycjaFaktury", ...], zaliczki: tuple[ZaliczkaRozliczana, ...]
+    pozycje: tuple["PozycjaFaktury", ...], zaliczki: tuple[ZaliczkaRozliczana, ...], na_dzien: date
 ) -> Sumy:
     """Sumy faktury rozliczeniowej (ROZ, art. 106f ust. 3): kwota pozostała do zapłaty, czyli
     brutto CAŁEGO zamówienia minus brutto zaliczek, rozdzielona na stawki PROPORCJĄ brutto
@@ -401,7 +417,7 @@ def podsumuj_rozliczenie(
     zamówienia, w odniesieniu do kwoty pozostałej do zapłaty. Odjęcie zaliczki stawka po
     stawce dałoby inne kwoty, gdy zaliczka i zamówienie mają różne stawki. Ostatnia stawka
     (wg kodu) dostaje resztę po zaokrągleniu, więc suma zgadza się co do grosza."""
-    zamowienie = podsumuj_pozycje(pozycje)
+    zamowienie = podsumuj_pozycje(pozycje, na_dzien)
     brutto_zamowienia = zamowienie.brutto
     pozostalo = brutto_zamowienia - sum(
         (z.zaliczka.kwota_zaplaty for z in zaliczki), Decimal("0.00")
@@ -417,9 +433,9 @@ def podsumuj_rozliczenie(
     for stawka in stawki[:-1]:
         brutto = _zaokr(pozostalo * zamowienie.per_stawka[stawka][2] / brutto_zamowienia)
         rozdzielone += brutto
-        per_stawka[stawka] = _rozbij_brutto(stawka, brutto)
+        per_stawka[stawka] = _rozbij_brutto(stawka, brutto, na_dzien)
     ostatnia = stawki[-1]
-    per_stawka[ostatnia] = _rozbij_brutto(ostatnia, pozostalo - rozdzielone)
+    per_stawka[ostatnia] = _rozbij_brutto(ostatnia, pozostalo - rozdzielone, na_dzien)
     return _sumy_z_stawek(per_stawka)
 
 
@@ -642,7 +658,9 @@ class DaneFaktury:
             # a nie przy pierwszym odczycie sum. Dla KOR_ROZ liczy się stan PO korekcie.
             if kor_roz:
                 podsumuj_rozliczenie(
-                    tuple(p for p in self.pozycje if not p.stan_przed), self.rozliczone_zaliczki
+                    tuple(p for p in self.pozycje if not p.stan_przed),
+                    self.rozliczone_zaliczki,
+                    self.data_sprzedazy,
                 )
             else:
                 _ = self._sumy
@@ -887,13 +905,13 @@ class DaneFaktury:
                 # KOR_ROZ: zaliczki są takie same przed i po, więc sumy to różnica dwóch rozliczeń.
                 po, przed = self._pozycje_kor_roz()
                 return podsumuj_roznice_rozliczenia(
-                    podsumuj_rozliczenie(po, self.rozliczone_zaliczki),
-                    podsumuj_rozliczenie(przed, self.rozliczone_zaliczki),
+                    podsumuj_rozliczenie(po, self.rozliczone_zaliczki, self.data_sprzedazy),
+                    podsumuj_rozliczenie(przed, self.rozliczone_zaliczki, self.data_sprzedazy),
                 )
-            return podsumuj_rozliczenie(self.pozycje, self.rozliczone_zaliczki)
+            return podsumuj_rozliczenie(self.pozycje, self.rozliczone_zaliczki, self.data_sprzedazy)
         if self.zaliczka is not None:
             return podsumuj_zaliczke(self.zaliczka)
-        return podsumuj_pozycje(self.pozycje)
+        return podsumuj_pozycje(self.pozycje, self.data_sprzedazy)
 
     @property
     def netto(self) -> Decimal:
@@ -906,7 +924,7 @@ class DaneFaktury:
         wartość wykonanej usługi, czyli dla ROZ pełne netto zamówienia, a nie
         pozostała część z sum faktury (ta idzie do VAT)."""
         if self.rozliczone_zaliczki:
-            return podsumuj_pozycje(self.pozycje).netto
+            return podsumuj_pozycje(self.pozycje, self.data_sprzedazy).netto
         return self.netto
 
     @property
@@ -937,7 +955,7 @@ class DaneFaktury:
             return self.korekta.zaliczka_przed.kwota_zaplaty
         if self.korekta.rodzaj_korygowanej == "ROZ":
             _po, przed = self._pozycje_kor_roz()
-            return podsumuj_rozliczenie(przed, self.rozliczone_zaliczki).brutto
+            return podsumuj_rozliczenie(przed, self.rozliczone_zaliczki, self.data_sprzedazy).brutto
         return None
 
     def sumy_per_stawka(self) -> dict[str, tuple[Decimal, Decimal]]:

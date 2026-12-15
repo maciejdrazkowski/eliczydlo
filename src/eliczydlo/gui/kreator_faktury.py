@@ -757,8 +757,8 @@ class KreatorFakturyDialog(QDialog):
             return
 
         try:
-            sumy = podsumuj_pozycje(pozycje)
-        except ValueError as e:
+            sumy = podsumuj_pozycje(pozycje, _data_z_pola(self._data_sprzedazy))
+        except (ValueError, PodatkiError) as e:
             QMessageBox.warning(self, "Błąd pozycji", str(e))
             return
 

@@ -14,7 +14,7 @@
 {% if tor_kpir %}
 <section>
   <h2>Dodaj fakturę zagraniczną (poza KSeF)</h2>
-  <p>Import usług od zagranicznego usługodawcy: koszt w KPiR w złotych po kursie NBP, podatek należny i naliczony (23%) w rejestrze VAT i JPK_V7M. Dzień obowiązku podatkowego to wcześniejsza z dat wykonania usługi i zapłaty: od niego zależy miesiąc JPK i kurs VAT, a kurs kosztu PIT bierze się z dnia przed wystawieniem. Żadne pole nie ma wartości domyślnej poza kolumną kosztu.</p>
+  <p>Import usług od zagranicznego usługodawcy: koszt w KPiR w złotych po kursie NBP, podatek należny i naliczony po stawce podstawowej z rejestru reguł (na dzień obowiązku) w rejestrze VAT i JPK_V7M. Dzień obowiązku podatkowego to wcześniejsza z dat wykonania usługi i zapłaty: od niego zależy miesiąc JPK i kurs VAT, a kurs kosztu PIT bierze się z dnia przed wystawieniem. Żadne pole nie ma wartości domyślnej poza kolumną kosztu.</p>
   <form method="post" action="/faktury-zakup/zagraniczna" hx-post="/faktury-zakup/zagraniczna" hx-target="#wynik-zagraniczna">
     <input type="hidden" name="csrf" value="{{ csrf }}">
     <input type="hidden" name="token_operacji" value="{{ token_zagraniczna }}">

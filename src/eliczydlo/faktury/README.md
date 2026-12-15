@@ -30,6 +30,15 @@ wystawiać faktury tym modułem bez wcześniejszej decyzji użytkownika**. Sprze
 
 Ten moduł zakłada sprzedaż B2B/B2G.
 
+## Stawki 23 % i 8 % z rejestru
+
+Procent stawki podstawowej (23 %) i obniżonej (8 %) czyta `rejestr_regul` na dzień P_6
+(`faktury.model.procent_stawki`), nie z liczby wpisanej w kod. Zmiana wartości w rejestrze zmienia
+kwotę VAT każdej faktury wystawionej od tego dnia. Brak reguły na P_6 to odmowa przed rezerwacją
+numeru, bez zgadywania. Stawka 5 % i stawki 0 / zw / zagraniczne nie wchodzą do rejestru i nie
+zależą od daty. Kwota VAT pozycji zapisuje się w `pozycja_faktury_sprzedazy`, więc zmiana rejestru
+nie przelicza wystawionych faktur.
+
 ## Zależności
 
 `faktury` NIE zależy od `kpir` — wywołuje wyłącznie `core.stop_9a` (współdzielone z
