@@ -1,0 +1,149 @@
+"""Odliczenia i korekty liczone z reguł ustawy o VAT, a nie z kwoty podanej przez człowieka.
+
+Moduł nie czyta i nie pisze do bazy poza zasilaniem rejestru przez
+`zasilanie_zakup_pojazdu`, które deleguje do `rejestr_vat.model`. Pozostałe
+funkcje biorą dane zdarzenia i zwracają udział, kwotę, okres albo termin.
+Brak danych wymaganych przez przepis to wyjątek, nie wartość domyślna."""
+
+from __future__ import annotations
+
+import sqlite3
+from datetime import date, timedelta
+from decimal import ROUND_CEILING, ROUND_HALF_UP, Decimal
+
+from eliczydlo.rejestr_vat import model as rv
+
+_ZERO = Decimal("0")
+_JEDEN = Decimal("1")
+_PROCENT = Decimal("100")
+_GROSZ = Decimal("0.01")
+
+#: Udział odliczenia VAT z wydatku na pojazd używany także poza działalnością
+#: (art. 86a ust. 1 ustawy o VAT).
+UDZIAL_POJAZDU_MIESZANEGO = Decimal("0.5")
+
+#: Wartość początkowa środka trwałego, od której obowiązuje korekta wieloletnia
+#: (art. 91 ust. 2 ustawy o VAT). Próg jest wyłączny: 15 000 zł korekty nie daje.
+PROG_KORYGOWANIA_SRODKA = Decimal("15000")
+
+#: Liczba lat korekty wieloletniej, licząc od roku zmiany prawa do odliczenia
+#: (art. 91 ust. 2 ustawy o VAT).
+LATA_KOREKTY_SRODKA = 5
+
+#: Dni od terminu płatności, po których wierzyciel może skorygować podatek
+#: należny z tytułu nieściągalnej wierzytelności (art. 89a ust. 1 ustawy o VAT).
+DNI_ULGI_ZLE_DLUGI = 90
+
+
+def proporcja_art90(obrot_z_prawem: Decimal, obrot_calkowity: Decimal) -> Decimal:
+    """Współczynnik odliczenia z art. 90 ust. 3 i 4 ustawy o VAT.
+
+    Proporcja to obrót z prawem do odliczenia do obrotu ogółem, zaokrąglony
+    w górę do pełnego procenta. Wynik zero oznacza brak prawa do odliczenia
+    w tej proporcji, więc wołający wybiera wtedy „brak”, a nie 0 w zakresie
+    częściowym."""
+    if obrot_calkowity <= _ZERO:
+        raise ValueError(
+            "Obrót ogółem musi być dodatni, inaczej proporcja nie ma podstawy (art. 90 ust. 3)."
+        )
+    if obrot_z_prawem < _ZERO or obrot_z_prawem > obrot_calkowity:
+        raise ValueError(
+            "Obrót z prawem do odliczenia musi mieścić się w obrocie ogółem (art. 90 ust. 3)."
+        )
+    procent = (obrot_z_prawem * _PROCENT / obrot_calkowity).to_integral_value(
+        rounding=ROUND_CEILING
+    )
+    return procent / _PROCENT
+
+
+def udzial_pojazdu_art86a(
+    *, przewoz_10_osob: bool, wylacznie_dzialalnosc: bool, ewidencja_przebiegu: bool
+) -> Decimal:
+    """Udział VAT do odliczenia z wydatku na pojazd (art. 86a ust. 1, 3 i 4 pkt 1).
+
+    Pełne odliczenie przysługuje pojazdowi przeznaczonemu konstrukcyjnie do
+    przewozu co najmniej 10 osób łącznie z kierowcą oraz pojazdowi używanemu
+    wyłącznie do działalności, a wyłączność potwierdza ewidencja przebiegu.
+    Bez ewidencji wyłączności nie przyjmuje się z deklaracji, więc pozostaje
+    połowa VAT."""
+    if przewoz_10_osob:
+        return _JEDEN
+    if wylacznie_dzialalnosc and ewidencja_przebiegu:
+        return _JEDEN
+    return UDZIAL_POJAZDU_MIESZANEGO
+
+
+def termin_vat26(pierwszy_wydatek: date, *, data_wyslania_jpk: date | None = None) -> date:
+    """Termin informacji VAT-26 o pojeździe (art. 86a ust. 12 ustawy o VAT).
+
+    Informację składa się do 25. dnia miesiąca następującego po miesiącu
+    pierwszego wydatku na pojazd. Nie później niż w dniu przesłania JPK_V7 za
+    ten okres, więc przy `data_wyslania_jpk` wcześniejszym niż 25. dzień
+    termin jest tą datą. `data_wyslania_jpk` to przesłanie JPK za miesiąc
+    pierwszego wydatku."""
+    rok = pierwszy_wydatek.year
+    miesiac = pierwszy_wydatek.month + 1
+    if miesiac == 13:
+        rok, miesiac = rok + 1, 1
+    termin = date(rok, miesiac, 25)
+    if data_wyslania_jpk is not None and data_wyslania_jpk < termin:
+        return data_wyslania_jpk
+    return termin
+
+
+def korekty_art91_ust7a(*, wartosc_netto: Decimal, vat: Decimal, rok_zmiany: int) -> dict[str, Decimal]:
+    """Korekty podatku naliczonego środka trwałego przy zmianie prawa do odliczenia
+    z zera na pełne (art. 91 ust. 2, 3 i 7a ustawy o VAT).
+
+    Korekta obejmuje pięć lat, począwszy od roku zmiany. Każdy rok koryguje się
+    w deklaracji za pierwszy okres następnego roku, więc wynik to słownik
+    `'RRRR-MM'` okresu (zawsze stycznia) na kwotę z danego roku. Kwota roczna to
+    jedna piąta VAT; ostatni rok bierze resztę po zaokrągleniu, żeby suma
+    równała się VAT. Wartość netto równa progowi albo niższa nie daje korekty."""
+    if wartosc_netto <= PROG_KORYGOWANIA_SRODKA or vat <= _ZERO:
+        return {}
+    rata = (vat / LATA_KOREKTY_SRODKA).quantize(_GROSZ, rounding=ROUND_HALF_UP)
+    wynik: dict[str, Decimal] = {}
+    pozostalo = vat
+    for indeks in range(LATA_KOREKTY_SRODKA):
+        kwota = rata if indeks < LATA_KOREKTY_SRODKA - 1 else pozostalo
+        wynik[f"{rok_zmiany + indeks + 1:04d}-01"] = kwota
+        pozostalo -= kwota
+    return wynik
+
+
+def okres_ulgi_zle_dlugi(termin_platnosci: date) -> str:
+    """Okres `'RRRR-MM'`, w którym wierzyciel koryguje podatek należny z ulgi na złe
+    długi (art. 89a ust. 1 ustawy o VAT): miesiąc, w którym upłynęło 90 dni od
+    terminu płatności."""
+    dzien = termin_platnosci + timedelta(days=DNI_ULGI_ZLE_DLUGI)
+    return f"{dzien.year:04d}-{dzien.month:02d}"
+
+
+def zasilanie_zakup_pojazdu(
+    conn: sqlite3.Connection,
+    faktura_zakupu_id: int,
+    *,
+    przewoz_10_osob: bool,
+    wylacznie_dzialalnosc: bool,
+    ewidencja_przebiegu: bool,
+    srodek_trwaly: bool = False,
+) -> int | None:
+    """Zasila `rejestr_vat_zakup` fakturą za pojazd: udział z art. 86a wpisuje się
+    jako prawo do odliczenia i proporcja, zamiast kwoty podanej ręcznie."""
+    udzial = udzial_pojazdu_art86a(
+        przewoz_10_osob=przewoz_10_osob,
+        wylacznie_dzialalnosc=wylacznie_dzialalnosc,
+        ewidencja_przebiegu=ewidencja_przebiegu,
+    )
+    if udzial == _JEDEN:
+        return rv.zasilanie_zakup(
+            conn, faktura_zakupu_id, prawo_do_odliczenia="pelne", srodek_trwaly=srodek_trwaly
+        )
+    return rv.zasilanie_zakup(
+        conn,
+        faktura_zakupu_id,
+        prawo_do_odliczenia="czesciowe",
+        proporcja=udzial,
+        srodek_trwaly=srodek_trwaly,
+    )

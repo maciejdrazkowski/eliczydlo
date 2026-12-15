@@ -79,3 +79,23 @@ liczą go odpisy z ewidencji ŚT w `kpir` (art. 22d ust. 1 PIT). Do progu
 włącznie koszt wchodzi jak dotąd. Ten sam próg liczy `kpir` dla każdego zakupu
 z flagą środka; VAT nieodliczony w kosztach KPiR (art. 23 ust. 1 pkt 43 lit. a
 tiret drugie PIT) opisuje `kpir/README.md`.
+
+### Pojazd, proporcja i korekty (`rejestr_vat/korekty.py`)
+
+Składniki odliczenia, które wynikają z przepisu, liczy `korekty.py`, a nie
+wołający:
+
+- **Pojazd** (art. 86a): `zasilanie_zakup_pojazdu` daje pełne odliczenie tylko
+  przy przewozie co najmniej 10 osób łącznie z kierowcą albo przy wyłącznym
+  użyciu do działalności potwierdzonym ewidencją przebiegu. Pozostałe wydatki
+  na pojazd idą z połową VAT. Informację VAT-26 liczy `termin_vat26`: do 25.
+  dnia miesiąca po pierwszym wydatku, nie później niż przesłanie JPK za ten
+  miesiąc.
+- **Proporcja** (art. 90 ust. 3 i 4): `proporcja_art90` dzieli obrót z prawem
+  do odliczenia przez obrót ogółem i zaokrągla w górę do pełnego procenta.
+- **Korekta środka trwałego** (art. 91 ust. 2, 3 i 7a): `korekty_art91_ust7a`
+  dla wartości powyżej 15 000 zł daje jedną piątą VAT rocznie przez pięć lat,
+  każdą w styczniu roku następnego. Funkcja liczy kwoty, nie wpisuje ich do
+  JPK.
+- **Ulga na złe długi** (art. 89a ust. 1): `okres_ulgi_zle_dlugi` zwraca okres,
+  w którym upłynęło 90 dni od terminu płatności.
