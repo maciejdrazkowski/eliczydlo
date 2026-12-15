@@ -140,7 +140,7 @@ def _zasiej_sprawozdanie(sciezka_bazy: Path) -> None:
             zalacznik_sprawozdania="5",
             wariant_rzis="porownawczy",
             odroczony_podatek="pominiety",
-            amortyzacja_bilansowa="rowna_podatkowej",
+            amortyzacja_bilansowa="wlasna",
             prog_istotnosci_rmk=Decimal("500.00"),
             leasing="podatkowy",
             rachunek_przeplywow="pominiety",

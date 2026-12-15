@@ -25,6 +25,8 @@ przy przejściu z metody miesięcznej, V7M.
 
 ## JPK_PKPIR(3) — `jpk.pkpir`
 
+P_3 (koszty uzyskania) liczy się wg objaśnienia 22 pkt 2 lit. a i b DU/2025/1299: spis początkowy plus kol. 12 i 13 plus kol. 16, minus spis końcowy, minus wynagrodzenia w naturze ujęte w innych kolumnach (`kpir.model.ustaw_wynagrodzenie_natura`). P_4 to przychód minus P_3 i jest tym samym dochodem, co w PIT-36L. Generowanie odmawia, dopóki rok nie ma zamkniętych miesięcy i obu spisów. K_5A to nazwa kontrahenta z `kontrahenci.cache` (wiersz z NIP-em) albo nazwa firmy z `config.toml` (wiersz bez kontrahenta); brak nazwy to odmowa `jpk.brak_nazwy_kontrahenta`.
+
 Ten sam wzorzec co `jpk.v7m`: `buduj_xml()` (czysta funkcja, bez sieci,
 `data_wytworzenia` wstrzykiwana) i `generuj()` (orkiestracja pełna: zbiera
 z `kpir_wpis` + `kpir.zamkniecie_roku`, buduje XML, waliduje wobec
@@ -72,10 +74,11 @@ pomocnicze co `JPK_PKPiR(3)`, więc rezolucja offline działała od
 pierwszego uruchomienia — nic nie trzeba było dopobierać.
 
 **Obowiązek ustalony u źródła** (szczegóły i linki:
-`eliczydlo/core/schematy_xsd/README.md`): prowadzenie ewidencji środków trwałych
-programem komputerowym i przesyłanie jej strukturą `JPK_ST(1)` wchodzi
-1 stycznia 2026 r. dla podatników obowiązanych przesyłać JPK_V7M, z
-terminem złożenia równym terminowi zeznania rocznego. `ZnacznikST=2`
+`eliczydlo/core/schematy_xsd/README.md`): przesyłanie ewidencji środków trwałych
+strukturą `JPK_ST(1)` jest roczne, z terminem złożenia równym terminowi zeznania
+rocznego. Za który rok, według art. 66 ust. 1 ustawy zmieniającej: od 2026 dla
+podatnika składającego JPK_V7M, od 2027 dla pozostałych. Termin i rok liczy
+`uslugi.skrzynka._termin_jpk_kpir`. `ZnacznikST=2`
 (ewidencja dla PKPiR); wariant `EWP` (`ZnacznikST=1`, ryczałt) nie jest
 obsługiwany.
 

@@ -2251,6 +2251,18 @@ def zbadz_skladnik(
     )
 
 
+def ustaw_wynagrodzenie_natura(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    wpis_id: int,
+    kwota: str,
+    kontekst: Kontekst,
+) -> None:
+    """Okno, strona i CLI zapisują wynagrodzenie w naturze tą samą funkcją `uslugi`."""
+    uslugi_kpir.ustaw_wynagrodzenie_natura(cfg, conn, wpis_id=wpis_id, kwota=kwota, kontekst=kontekst)
+
+
 def uzupelnij_dane_jpk_st(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,
@@ -2554,6 +2566,7 @@ def zapisz_okres_ubezpieczenia(
     zakres_skladek: tuple[str, ...],
     podstawa_zdrowotnej: str,
     podstawa_deklarowana: str | None = None,
+    podstawa_er_z_etatu: str | None = None,
 ) -> int:
     """„+ Dodaj okres ubezpieczenia" — CZYNNOŚĆ
     ODDZIELNA od „+ Dodaj profil ubezpieczonego": zakłada okres dla JUŻ
@@ -2572,6 +2585,7 @@ def zapisz_okres_ubezpieczenia(
         zakres_skladek=zakres_skladek,
         podstawa_zdrowotnej=podstawa_zdrowotnej,
         podstawa_deklarowana=podstawa_deklarowana,
+        podstawa_er_z_etatu=podstawa_er_z_etatu,
     )
 
 

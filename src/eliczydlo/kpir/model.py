@@ -31,6 +31,10 @@ from eliczydlo.kpir import kolumny
 #: zapisuje reguły księgowania zakupu).
 _KOLUMNY_KOSZTU = set(kolumny.KOLUMNY_KOSZTU)
 
+#: `RodzajFaktury` faktur korygujących w FA(3) (`faktury.fa3._RODZAJ_KOREKTY`).
+#: Korekta zakupu ma koszt w miesiącu otrzymania, a nie zakupu (art. 22 ust. 7c).
+RODZAJE_KOREKTY_ZAKUPU = frozenset({"KOR", "KOR_ZAL", "KOR_ROZ"})
+
 #: Sprzedawca syntetycznej faktury testowej trwale obecnej na
 # api-test.ksef.mf.gov.pl (AGENTS.md: "Nie może
 #: trafić do KPIR — odfiltruj ją jawnie i przetestuj, że jest
@@ -459,6 +463,9 @@ class WynikKsiegowaniaFaktury:
     #: Czy wartość przekracza `PROG_SRODKA_TRWALEGO`. Bez oznaczenia środka
     #: liczone jest samo netto, bo VAT nieodliczony wtedy nie jest znany.
     wartosc_powyzej_progu: bool
+    #: Przychód z nadwyżki korekty kosztu ponad koszty miesiąca (art. 22 ust. 7d
+    #: ustawy o PIT). Zero poza korektą zmniejszającą koszt.
+    przychod_w_kpir: Decimal = Decimal("0")
 
 
 def _nazwa_sprzedawcy(row: sqlite3.Row) -> str:
@@ -493,6 +500,12 @@ def zaksieguj_fakture_zakupu(
     ustawy o PIT) przekracza `PROG_SRODKA_TRWALEGO`, wpis zostaje z zerowymi
     kolumnami kosztów, a koszt liczą odpisy z ewidencji środków trwałych. Do
     progu włącznie koszt wchodzi jak dotąd.
+
+    Korekta zakupu (`RODZAJE_KOREKTY_ZAKUPU`) wchodzi do KPIR w miesiącu, który
+    podaje wołający: ten sam miesiąc, w którym otrzymano korektę (art. 22 ust. 7c
+    ustawy o PIT). Miesiąc otrzymania liczy warstwa usług, bo to podatkowy moment
+    z daty przyjęcia w KSeF. Zmniejszenie kosztu ponad koszty tego miesiąca nie daje
+    ujemnego kosztu: nadwyżka zwiększa przychód (art. 22 ust. 7d).
 
     Zwraca `None` (i NIE księguje nic), jeśli sprzedawcą jest
     `NAZWA_SPRZEDAWCY_TESTOWEGO` — syntetyczna faktura testowa trwale
@@ -550,7 +563,9 @@ def zaksieguj_fakture_zakupu(
         if row["sprzedawca_nazwa"] == NAZWA_SPRZEDAWCY_TESTOWEGO:
             return None
 
-        rok = int(row["data_wystawienia"][:4])
+        korekta = row["zrodlo"] == "ksef" and row["rodzaj_faktury"] in RODZAJE_KOREKTY_ZAKUPU
+        # Korekta ma wpis w roku miesiąca otrzymania, nie w roku wystawienia korekty.
+        rok = int(miesiac[:4]) if korekta else int(row["data_wystawienia"][:4])
         wymagaj_remanent(conn, rok)
         wymagaj_miesiac_otwarty(conn, miesiac)
 
@@ -586,12 +601,21 @@ def zaksieguj_fakture_zakupu(
         # lit. a tiret drugie ustawy o PIT). Przy środku powyżej progu koszt jest
         # zerem: ten VAT wchodzi wtedy do wartości początkowej (art. 22g ust. 3).
         kwota_kosztu = kwota_netto + vat_nieodliczony if koszt_w_kpir else zero
+        przychod_z_korekty = zero
+        if korekta and kwota_kosztu < zero:
+            # Koszt miesiąca nie schodzi poniżej zera: to, czego nie da się odjąć od kosztów,
+            # idzie do przychodu (art. 22 ust. 7d ustawy o PIT).
+            koszty_miesiaca = max(suma_kosztow_do_dochodu(conn, miesiac), zero)
+            redukcja = min(-kwota_kosztu, koszty_miesiaca)
+            przychod_z_korekty = -kwota_kosztu - redukcja
+            kwota_kosztu = -redukcja
         kol12 = kwota_kosztu if kolumna_kosztu == "12" else zero
         kol13 = kwota_kosztu if kolumna_kosztu == "13" else zero
         kol14 = kwota_kosztu if kolumna_kosztu == "14" else zero
         kol15 = kwota_kosztu if kolumna_kosztu == "15" else zero
         kol16 = kol14 + kol15
         kolumny.waliduj_razem_wydatki(kol14, kol15, kol16)
+        kolumny.waliduj_razem_przychod(zero, przychod_z_korekty, przychod_z_korekty)
 
         ogon_progu = "" if koszt_w_kpir else _OPIS_SRODKA_POWYZEJ_PROGU
         # Koszt KPiR z VAT nieodliczonym: opis wpisu podaje tę kwotę, bo kolumna
@@ -601,6 +625,11 @@ def zaksieguj_fakture_zakupu(
             if koszt_w_kpir and vat_nieodliczony != 0
             else ""
         )
+        ogon_korekty = ""
+        if korekta:
+            ogon_korekty = ", korekta kosztu (art. 22 ust. 7c ustawy o PIT)"
+            if przychod_z_korekty:
+                ogon_korekty += f", przychód {formatuj_kwote(przychod_z_korekty)} zł (art. 22 ust. 7d)"
         if poza_ksef:
             kol3 = None
             kol5 = row["dostawca_nr_vat"]
@@ -620,7 +649,7 @@ def zaksieguj_fakture_zakupu(
             kol3 = row["nr_ksef"]
             kol5 = f"PL{row['sprzedawca_nip']}" if row["sprzedawca_nip"] else None
             opis_zdarzenia = _opis_zakupu(
-                "Zakup — ", _nazwa_sprzedawcy(row), ogon_vat + ogon_progu
+                "Zakup — ", _nazwa_sprzedawcy(row), ogon_vat + ogon_progu + ogon_korekty
             )
         kolumny.waliduj_regule_5_do_7(kol5, None, None)
 
@@ -648,8 +677,8 @@ def zaksieguj_fakture_zakupu(
                 kol5,
                 opis_zdarzenia,
                 _fmt(zero),
-                _fmt(zero),
-                _fmt(zero),
+                _fmt(przychod_z_korekty),
+                _fmt(przychod_z_korekty),
                 _fmt(kol12),
                 _fmt(kol13),
                 _fmt(kol14),
@@ -674,6 +703,7 @@ def zaksieguj_fakture_zakupu(
                 "kolumna_kosztu": kolumna_kosztu,
                 "kwota": _fmt(kwota_netto),
                 "koszt_w_kpir": _fmt(kwota_kosztu),
+                "przychod_z_korekty": _fmt(przychod_z_korekty),
                 "srodek_trwaly": srodek_trwaly,
                 "vat_nieodliczony": _fmt(vat_nieodliczony),
             },
@@ -683,6 +713,7 @@ def zaksieguj_fakture_zakupu(
         koszt_w_kpir=kwota_kosztu,
         wartosc_poczatkowa=wartosc_do_progu if srodek_trwaly else None,
         wartosc_powyzej_progu=wartosc_powyzej_progu,
+        przychod_w_kpir=przychod_z_korekty,
     )
 
 
@@ -783,6 +814,58 @@ def zaksieguj_przychod(
             },
         )
     return wpis_id
+
+
+def ustaw_wynagrodzenie_natura(conn: sqlite3.Connection, wpis_id: int, kwota: Decimal) -> None:
+    """Zapisuje kwotę wynagrodzenia w naturze, której koszt jest też w innej kolumnie tego
+    wpisu (objaśnienie 22 pkt 2 lit. b DU/2025/1299). Kwota pochodzi z kolumny 14 wpisu,
+    więc musi być dodatnia i nie większa od niej. Zamknięty miesiąc to odmowa: kwota zmienia
+    koszty tego miesiąca, a rok zamknięty ma wszystkie miesiące zamknięte."""
+    with transakcja(conn):
+        wpis = conn.execute(
+            "SELECT miesiac, kol14_wynagrodzenia FROM kpir_wpis WHERE id = ?", (wpis_id,)
+        ).fetchone()
+        if wpis is None:
+            raise KpirError(f"Brak wpisu KPiR id={wpis_id}.", kod="kpir.brak_wpisu")
+        miesiac, kol14_tekst = wpis[0], wpis[1]
+        if czy_miesiac_zamkniety(conn, miesiac):
+            raise KpirError(
+                f"Miesiąc {miesiac} jest zamknięty: wynagrodzenie w naturze zmienia koszty tego "
+                "miesiąca, więc nie da się go ustawić.",
+                kod="kpir.miesiac_zamkniety",
+            )
+        kol14 = Decimal(kol14_tekst)
+        if kol14 <= 0:
+            raise KpirError(
+                f"Wpis id={wpis_id} nie ma wynagrodzenia w kolumnie 14, więc nie ma czego pomniejszyć.",
+                kod="kpir.natura_bez_wynagrodzenia",
+            )
+        kwota_grosze = kwota.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+        if kwota_grosze <= 0:
+            raise KpirError(
+                "Kwota wynagrodzenia w naturze musi być dodatnia.", kod="kpir.natura_kwota"
+            )
+        if kwota_grosze > kol14:
+            raise KpirError(
+                f"Wynagrodzenie w naturze {kwota_grosze} zł jest większe niż kolumna 14 wpisu "
+                f"({kol14} zł).",
+                kod="kpir.natura_ponad_wynagrodzenie",
+            )
+        przed = conn.execute(
+            "SELECT kwota FROM wynagrodzenie_natura WHERE kpir_wpis_id = ?", (wpis_id,)
+        ).fetchone()
+        conn.execute(
+            "INSERT INTO wynagrodzenie_natura (kpir_wpis_id, kwota) VALUES (?, ?) "
+            "ON CONFLICT (kpir_wpis_id) DO UPDATE SET kwota = excluded.kwota",
+            (wpis_id, str(kwota_grosze)),
+        )
+        dziennik.zapisz(
+            conn,
+            operacja="ustawienie_wynagrodzenia_natury",
+            encja="kpir_wpis",
+            dane_przed={"id": wpis_id, "wynagrodzenie_natura": przed[0] if przed else None},
+            dane_po={"id": wpis_id, "wynagrodzenie_natura": str(kwota_grosze)},
+        )
 
 
 def zaksieguj_wynagrodzenia_listy(
@@ -985,8 +1068,10 @@ def suma_przychodu(conn: sqlite3.Connection, miesiac: str) -> Decimal:
 def suma_kosztow_do_dochodu(conn: sqlite3.Connection, miesiac: str) -> Decimal:
     _ustaw_row_factory(conn)
     rows = conn.execute(
-        "SELECT kol12_zakup_towarow, kol13_koszty_uboczne_zakupu, kol16_razem_wydatki "
-        "FROM kpir_wpis WHERE miesiac = ?",
+        "SELECT k.kol12_zakup_towarow, k.kol13_koszty_uboczne_zakupu, k.kol16_razem_wydatki, "
+        "COALESCE(n.kwota, '0') AS natura "
+        "FROM kpir_wpis k LEFT JOIN wynagrodzenie_natura n ON n.kpir_wpis_id = k.id "
+        "WHERE k.miesiac = ?",
         (miesiac,),
     ).fetchall()
     return sum(
@@ -995,6 +1080,7 @@ def suma_kosztow_do_dochodu(conn: sqlite3.Connection, miesiac: str) -> Decimal:
                 Decimal(r["kol12_zakup_towarow"]),
                 Decimal(r["kol13_koszty_uboczne_zakupu"]),
                 Decimal(r["kol16_razem_wydatki"]),
+                Decimal(r["natura"]),
             )
             for r in rows
         ),

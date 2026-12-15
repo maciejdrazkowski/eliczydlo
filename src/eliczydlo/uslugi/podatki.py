@@ -1865,6 +1865,7 @@ def zapisz_okres_ubezpieczenia(
     zakres_skladek: tuple[str, ...],
     podstawa_zdrowotnej: str,
     podstawa_deklarowana: str | None = None,
+    podstawa_er_z_etatu: str | None = None,
 ) -> int:
     """`+ Dodaj okres ubezpieczenia` — `kod_tytulu` przyjmuje dowolny
     zapis (`'05 70 00'` albo `'057000'`), normalizacja do postaci
@@ -1872,6 +1873,9 @@ def zapisz_okres_ubezpieczenia(
     `podstawa_deklarowana` to kwota składki standardowej/preferencyjnej/
     Małego ZUS Plus (art. 18 ust. 8, 18a, 18c u.s.u.s.) albo `None` —
     tryb jej wymagający odmówi wyliczenia, dopóki jej nie zapisano.
+    `podstawa_er_z_etatu` to emerytalna i rentowa podstawa z etatu w tym
+    okresie (art. 9 ust. 1a u.s.u.s.) albo `None`; zbieg w miesiącu otwartym
+    bez niej odmówi wyliczenia.
     Odmawia przy nakładających się okresach tej samej osoby (baza,
     `podatki.nakladanie_okresow_ubezpieczenia`)."""
     uslugi_kpir.wymagaj_kpir(cfg)
@@ -1898,6 +1902,7 @@ def zapisz_okres_ubezpieczenia(
             obowiazuje_do=obowiazuje_do,
             podstawa_zdrowotnej=podstawa_zdrowotnej,
             podstawa_deklarowana=podstawa_deklarowana,
+            podstawa_er_z_etatu=podstawa_er_z_etatu,
             zakres_skladek=zakres_skladek,
         )
         dziennik.zapisz(
@@ -1911,6 +1916,7 @@ def zapisz_okres_ubezpieczenia(
                 "obowiazuje_od": obowiazuje_od.isoformat(),
                 "podstawa_zdrowotnej": podstawa_zdrowotnej,
                 "podstawa_deklarowana": podstawa_deklarowana,
+                "podstawa_er_z_etatu": podstawa_er_z_etatu,
                 "zakres_skladek": list(zakres_skladek),
             },
         )
