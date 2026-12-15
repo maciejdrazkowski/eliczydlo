@@ -136,6 +136,7 @@ def test_migruj_jest_idempotentny(conn: sqlite3.Connection):
         "0116_okres_podstawa_etatu",
         "0121_zakup_ksef_data_wykonania",
         "0128_uzasadnienie_korekty",
+        "0131_zakup_reprezentacja",
         "0133_roznica_kursowa",
         "0144_import_uslug_obowiazek",
         "0145_import_uslug_kurs_vat_rejestry",

@@ -488,6 +488,21 @@ def test_pominiecie_bez_powodu_to_400_i_nic_nie_zapisuje(klient, csrf_sesji, baz
     assert liczba(ustawienia, "SELECT count(*) FROM pominiecie_faktury_zakupu") == 0
 
 
+@pokrywa_mutacje("oznacz_zakup_jako_reprezentacje")
+@JDG
+def test_reprezentacja_oznacza_przed_ksiegowaniem_zapisem_w_bazie(
+    klient, csrf_sesji, baza_ksiegowa, ustawienia, forma_prawna
+):
+    _zasiej_zakup(baza_ksiegowa)
+
+    odp = klient.post("/faktury-zakup/1/reprezentacja", data=_podstawa(csrf_sesji))
+
+    assert odp.status_code == 200, odp.text
+    assert liczba(ustawienia, "SELECT count(*) FROM faktura_zakupu WHERE id = 1 AND reprezentacja = 1") == 1
+    szczegoly = tekst_widoczny(klient.get("/faktury-zakup/1?rok=2026").text)
+    assert "Cofnij oznaczenie reprezentacji" in szczegoly
+
+
 # --- XML ----------------------------------------------------------------
 
 

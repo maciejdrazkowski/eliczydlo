@@ -20,11 +20,12 @@ from decimal import Decimal
 from pathlib import Path
 
 from eliczydlo.bledy import KpirError, KonfiguracjaError, NieprawidloweDaneError
-from eliczydlo.core import dziennik
+from eliczydlo.core import dziennik, zegar
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core.kontekst import Kontekst
 from eliczydlo.core.kwoty import parsuj_kwote
 from eliczydlo.core.transakcja import transakcja
+from eliczydlo.core.kwoty import formatuj_kwote
 from eliczydlo.kpir import eksport as kpir_eksport
 from eliczydlo.kpir import model as kpir_model
 from eliczydlo.kpir import reguly as kpir_reguly
@@ -35,9 +36,11 @@ from eliczydlo.kpir import wydruk as kpir_wydruk
 from eliczydlo.kpir import zamkniecie as kpir_zamkniecie
 from eliczydlo.kpir import zamkniecie_roku as kpir_zamkniecie_roku
 from eliczydlo.podatki.momenty import dzien_w_polsce, okres_miesieczny
+from eliczydlo.terminarz import model as terminarz_model
 from eliczydlo.rejestr_vat import model as rv_model
 from eliczydlo.rejestr_vat.model import PrawoDoOdliczenia
 from eliczydlo.uslugi import rozliczenie as uslugi_rozliczenie
+from eliczydlo.uslugi import zwolnienie_vat as uslugi_zwolnienie_vat
 from eliczydlo.uslugi import zamkniecie_okresu
 from eliczydlo.uslugi.eksport import eksportuj_po_zmianie
 from eliczydlo.uslugi.wejscie import operacja
@@ -301,6 +304,70 @@ def oznacz_zakup_jako_nie_srodek(
                     "koszt_w_kpir_bez_zmian": True,
                 },
             )
+
+
+def oznacz_zakup_jako_reprezentacje(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    faktura_zakupu_id: int,
+    reprezentacja: bool,
+) -> None:
+    """Człowiek oznacza zakup jako reprezentację (art. 23 ust. 1 pkt 23 ustawy o PIT)
+    albo cofa to oznaczenie. Koszt zakupu oznaczonego zeruje przy księgowaniu.
+
+    Oznaczenie idzie tylko przed zaksięgowaniem: wpis KPiR zapisany z kosztem nie
+    ma przeksięgowania, więc zmiana po księgowaniu byłaby rozjazdem z księgą."""
+    wymagaj_kpir(cfg)
+    wiersz = conn.execute(
+        "SELECT status_ksiegowania, numer_faktury FROM faktura_zakupu WHERE id = ?",
+        (faktura_zakupu_id,),
+    ).fetchone()
+    if wiersz is None:
+        raise NieprawidloweDaneError(
+            f"Brak faktury zakupu id={faktura_zakupu_id}.", kod="kpir.brak_faktury_zakupu"
+        )
+    if wiersz[0] == "zaksiegowana":
+        raise NieprawidloweDaneError(
+            f"Faktura zakupu {wiersz[1]} jest już zaksięgowana. Koszt w KPiR zostaje taki, "
+            "jaki był przy księgowaniu, a program nie ma przeksięgowania.",
+            kod="kpir.faktura_zakupu_juz_zaksiegowana",
+        )
+    with operacja(conn, kontekst):
+        with transakcja(conn):
+            conn.execute(
+                "UPDATE faktura_zakupu SET reprezentacja = ? WHERE id = ?",
+                (1 if reprezentacja else 0, faktura_zakupu_id),
+            )
+            dziennik.zapisz(
+                conn,
+                operacja="zakup_reprezentacja_ustawiona",
+                encja="faktura_zakupu",
+                encja_id=faktura_zakupu_id,
+                dane_po={"numer_faktury": wiersz[1], "reprezentacja": reprezentacja},
+            )
+
+
+@dataclass(frozen=True)
+class ZakupDoKsiegowania:
+    faktura_zakupu_id: int
+    numer_faktury: str
+    reprezentacja: bool
+
+
+def zakupy_do_ksiegowania(conn: sqlite3.Connection) -> tuple[ZakupDoKsiegowania, ...]:
+    """Zakupy jeszcze niezaksięgowane w KPiR, z flagą reprezentacji. Czysty odczyt:
+    okno i strona rysują z tego wybór faktury do oznaczenia."""
+    wiersze = conn.execute(
+        "SELECT id, numer_faktury, reprezentacja FROM faktura_zakupu "
+        "WHERE COALESCE(status_ksiegowania, '') != 'zaksiegowana' "
+        "ORDER BY data_wystawienia, id"
+    ).fetchall()
+    return tuple(
+        ZakupDoKsiegowania(faktura_zakupu_id=int(w[0]), numer_faktury=str(w[1]), reprezentacja=bool(w[2]))
+        for w in wiersze
+    )
 
 
 def _wymagaj_miesiaca_korekty(
@@ -627,6 +694,9 @@ def odrzuc_propozycje_reguly(
 class WynikZaksiegowaniaPrzychodu:
     wpis_id: int
     eksport: list[Path]
+    #: Zdanie o zapisie po terminie (§ 11 ust. 2 rozporządzenia o KPiR). Zapis zostaje,
+    #: ostrzeżenie idzie do wołającego. `None`, gdy termin jeszcze nie minął.
+    ostrzezenie: str | None = None
 
 
 def zaksieguj_przychod_i_eksportuj(
@@ -682,7 +752,81 @@ def zaksieguj_przychod_i_eksportuj(
             zrodlo_id=zrodlo_id,
         )
         eksport = eksportuj_po_zmianie(cfg, conn, rok)
-        return WynikZaksiegowaniaPrzychodu(wpis_id=wpis_id, eksport=eksport)
+    return WynikZaksiegowaniaPrzychodu(
+        wpis_id=wpis_id, eksport=eksport, ostrzezenie=_ostrzezenie_terminu_zapisu(miesiac)
+    )
+
+
+def _ostrzezenie_terminu_zapisu(miesiac: str) -> str | None:
+    """Zapis przychodu po 20. dniu miesiąca następującego po miesiącu uzyskania to
+    tylko ostrzeżenie: wpis zostaje, bo program nie blokuje zapisów, które już są w księdze."""
+    return terminarz_model.ostrzezenie_zapisu_przychodu(miesiac, zegar.teraz().date())
+
+
+@dataclass(frozen=True)
+class WynikKorektyVatPoUtracie:
+    wpis_id: int
+    miesiac: str
+    kwota_vat: Decimal
+    redukcja: Decimal
+    przychod: Decimal
+    eksport: list[Path]
+
+
+def _miesiac_nastepny(okres: str) -> str:
+    rok, miesiac = int(okres[:4]), int(okres[5:7])
+    return f"{rok + 1:04d}-01" if miesiac == 12 else f"{rok:04d}-{miesiac + 1:02d}"
+
+
+def zaksieguj_korekte_vat_po_utracie_i_eksportuj(
+    cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst, rok: int
+) -> WynikKorektyVatPoUtracie:
+    """Korekta kosztu o VAT po utracie zwolnienia (art. 113 ust. 5 ustawy o VAT,
+    objaśnienie 15 do rozporządzenia o KPiR). Wpis idzie do miesiąca NASTĘPUJĄCEGO
+    po miesiącu utraty, bo objaśnienie każe ją dokonać po zakończeniu tego miesiąca.
+    Kwotę liczy `uslugi.zwolnienie_vat.korekta_kosztow_vat` z tych samych zbiorów co P_48."""
+    wymagaj_kpir(cfg)
+    korekta = uslugi_zwolnienie_vat.korekta_kosztow_vat(cfg, conn, rok=rok)
+    if korekta is None or korekta.kwota <= Decimal("0"):
+        raise NieprawidloweDaneError(
+            f"Nie ma czego korygować w {rok}: zwolnienie nie straciło mocy albo żaden zakup "
+            "sprzed utraty nie został ustalony do odliczenia.",
+            kod="kpir.brak_vat_do_korekty",
+        )
+    miesiac = _miesiac_nastepny(korekta.miesiac_utraty)
+    if conn.execute(
+        "SELECT 1 FROM kpir_wpis WHERE miesiac = ? AND zrodlo_typ = 'dowod_wewnetrzny' "
+        "AND kol8_opis LIKE 'Korekta kosztu o VAT po utracie zwolnienia%'",
+        (miesiac,),
+    ).fetchone() is not None:
+        raise NieprawidloweDaneError(
+            f"Korekta kosztu o VAT za {korekta.miesiac_utraty} jest już w KPiR za {miesiac}. "
+            "Drugi wpis podwoiłby korektę.",
+            kod="kpir.korekta_vat_juz_zaksiegowana",
+        )
+    rok_wpisu = int(miesiac[:4])
+    opis = (
+        "Korekta kosztu o VAT po utracie zwolnienia (art. 113 ust. 5 ustawy o VAT), "
+        f"VAT zakupów ustalonych w {korekta.miesiac_utraty}: {formatuj_kwote(korekta.kwota)} zł"
+    )
+    with operacja(conn, kontekst):
+        wynik = kpir_model.zaksieguj_korekte_kosztu_vat(
+            conn,
+            rok=rok_wpisu,
+            miesiac=miesiac,
+            data_zdarzenia=date(rok_wpisu, int(miesiac[5:7]), 1),
+            kwota_vat=korekta.kwota,
+            opis=opis,
+        )
+        eksport = eksportuj_po_zmianie(cfg, conn, rok_wpisu)
+    return WynikKorektyVatPoUtracie(
+        wpis_id=wynik.wpis_id,
+        miesiac=miesiac,
+        kwota_vat=korekta.kwota,
+        redukcja=wynik.redukcja,
+        przychod=wynik.przychod,
+        eksport=eksport,
+    )
 
 
 def _zapisz_obejscie_blokad(

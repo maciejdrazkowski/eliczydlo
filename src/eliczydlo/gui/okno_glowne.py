@@ -531,6 +531,7 @@ _POL_PULPIT = "pulpit"
 _POL_KSIEGA = "ksiega"
 _POL_EKSPORT = "eksport_ksiega"
 _POL_NATURA = "ksiega_natura"
+_POL_KOREKTA_VAT = "ksiega_korekta_vat"
 _POL_AKTUALIZACJA = "aktualizacja_sprawdz"
 _POL_AKTUALIZACJA_KOPIA = "aktualizacja_kopia"
 #: Sprawdzenie przy starcie (`[aktualizacja] sprawdzaj_przy_starcie`) ma
@@ -937,6 +938,7 @@ class OknoGlowne(QMainWindow):
         if self._ekran_ksiega is not None:
             self._ekran_ksiega.przycisk_eksport.clicked.connect(self._eksportuj_ksiege)
             self._ekran_ksiega.natura_zadana.connect(self._ustaw_natura_ksiegi)
+            self._ekran_ksiega.korekta_vat_zadana.connect(self._korekta_vat_ksiegi)
             # Lustro linii dla `_ekran_pulpit` wyżej — ten sam sygnał, ten
             # sam odbiorca. CTA pustej księgi („Przejdź do pierwszego
             # kroku") emituje KLUCZ ekranu, a `_pokaz_ekran` przyjmuje go
@@ -957,6 +959,7 @@ class OknoGlowne(QMainWindow):
         router.zarejestruj(_POL_KSIEGA, self._blad)
         router.zarejestruj(_POL_EKSPORT, self._blad)
         router.zarejestruj(_POL_NATURA, self._blad)
+        router.zarejestruj(_POL_KOREKTA_VAT, self._blad)
         router.zarejestruj(_POL_AKTUALIZACJA, self._blad)
         router.zarejestruj(_POL_AKTUALIZACJA_KOPIA, self._blad)
         router.zarejestruj(_POL_AKTUALIZACJA_START, self._blad)
@@ -1080,6 +1083,17 @@ class OknoGlowne(QMainWindow):
             polecenia.ustaw_wynagrodzenie_natura,
             wpis_id=wpis_id,
             kwota=kwota,
+        )
+
+    def _korekta_vat_ksiegi(self, rok: int) -> None:
+        if self._ekran_ksiega is None:
+            return
+        self._naglowek.status.pracuje("Zapisywanie korekty VAT po utracie zwolnienia…")
+        self.kontekst_powloki.wyslij(
+            self._watek,
+            _POL_KOREKTA_VAT,
+            polecenia.korekta_vat_po_utracie,
+            rok=rok,
         )
 
     def _eksportuj_ksiege(self) -> None:
@@ -1294,6 +1308,11 @@ class OknoGlowne(QMainWindow):
             self._naglowek.status.gotowe("Księga zaktualizowana.")
         elif id_polecenia == _POL_NATURA:
             self._naglowek.status.gotowe("Wynagrodzenie w naturze zapisane.")
+            self.kontekst_powloki.wyslij(
+                self._watek, _POL_KSIEGA, polecenia.pobierz_wiersze_ksiegi, self._stan.rok_podatkowy
+            )
+        elif id_polecenia == _POL_KOREKTA_VAT:
+            self._naglowek.status.gotowe("Korekta kosztu o VAT zapisana w KPiR.")
             self.kontekst_powloki.wyslij(
                 self._watek, _POL_KSIEGA, polecenia.pobierz_wiersze_ksiegi, self._stan.rok_podatkowy
             )

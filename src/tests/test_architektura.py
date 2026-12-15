@@ -1240,6 +1240,12 @@ _R8_KPIR_POD_BRAMA: dict[str, Callable[[Konfiguracja, sqlite3.Connection], objec
     "zaksieguj_zakup_i_eksportuj": lambda cfg, conn: uslugi_kpir.zaksieguj_zakup_i_eksportuj(
         cfg, conn, 1, kontekst=kontekst_testowy("reguła 8 KPiR"), miesiac=_R8_OKRES
     ),
+    "zaksieguj_korekte_vat_po_utracie_i_eksportuj": lambda cfg, conn: uslugi_kpir.zaksieguj_korekte_vat_po_utracie_i_eksportuj(
+        cfg, conn, kontekst=kontekst_testowy("reguła 8 KPiR"), rok=2026
+    ),
+    "oznacz_zakup_jako_reprezentacje": lambda cfg, conn: uslugi_kpir.oznacz_zakup_jako_reprezentacje(
+        cfg, conn, kontekst=kontekst_testowy("reguła 8 KPiR"), faktura_zakupu_id=1, reprezentacja=True
+    ),
     "ustaw_wynagrodzenie_natura": lambda cfg, conn: uslugi_kpir.ustaw_wynagrodzenie_natura(
         cfg, conn, wpis_id=1, kwota="1,00", kontekst=kontekst_testowy("reguła 8 KPiR")
     ),
@@ -1330,6 +1336,7 @@ _R8_KPIR_BEZ_BRAMY: dict[str, str] = {
     ),
     "propozycje_regul_zakupu": "odczyt propozycji reguł — licznik decyzji, nic nie zapisuje",
     "reguly_zakupow": "odczyt listy reguł księgowania zakupu — nic nie zapisuje",
+    "zakupy_do_ksiegowania": "odczyt zakupów niezaksięgowanych z flagą reprezentacji, nic nie zapisuje",
 }
 
 #: Funkcje `uslugi.faktury` pod bramą — cztery, wszystkie z toru KPiR.

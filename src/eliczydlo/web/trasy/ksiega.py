@@ -165,6 +165,7 @@ def ksiega(request: Request) -> Response:
             "wiersze": [widok_wiersza(w) for w in widoczne],
             "pusty": not wiersze,
             "token_eksportu": operacje.nowy_token(),
+            "token_korekta_vat": operacje.nowy_token(),
         },
     )
 
@@ -225,4 +226,38 @@ def ustaw_natura(
             request,
             "_wynik.html",
             {"tytul": "Wynagrodzenie w naturze", "tekst": tekst(wynik["tekst"]), "blad": False, "powtorka": False},
+        )
+
+
+@router.post("/ksiega/korekta-vat")
+def korekta_vat(request: Request, token_operacji: str = Form(""), rok: str = Form("")) -> Response:
+    with otworz(request, EKRAN) as kon:
+        rok_korekty = rok_z_napisu(rok, kon.rok_biezacy)
+
+        def wykonaj() -> dict[str, Any]:
+            wynik = polecenia.korekta_vat_po_utracie(
+                kon.cfg,
+                kon.conn,
+                kontekst=kon.kontekst(f"strona: korekta VAT po utracie zwolnienia, rok {rok_korekty}"),
+                rok=rok_korekty,
+            )
+            return {
+                "tekst": (
+                    f"Korekta kosztu o VAT zapisana za {wynik.miesiac}: VAT {kwota(wynik.kwota_vat)} zł, "
+                    f"koszty zmniejszone o {kwota(wynik.redukcja)} zł, przychód {kwota(wynik.przychod)} zł."
+                )
+            }
+
+        wynik, stan = operacje.jednorazowo(kon.ust, "ksiega_korekta_vat", token_operacji, wykonaj)
+        if "blad" in wynik:
+            return SZABLONY.TemplateResponse(
+                request,
+                "_wynik.html",
+                {"tytul": "Korekta VAT po utracie zwolnienia", "tekst": tekst(wynik["blad"]), "blad": True, "powtorka": stan == "powtorka"},
+                status_code=409 if stan == "w_toku" else 400,
+            )
+        return SZABLONY.TemplateResponse(
+            request,
+            "_wynik.html",
+            {"tytul": "Korekta VAT po utracie zwolnienia", "tekst": tekst(wynik["tekst"]), "blad": False, "powtorka": False},
         )

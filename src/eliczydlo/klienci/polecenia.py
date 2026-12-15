@@ -2296,6 +2296,41 @@ def oznacz_zakup_jako_nie_srodek(
     )
 
 
+def zakupy_do_ksiegowania(
+    cfg: Konfiguracja, conn: sqlite3.Connection
+) -> tuple[uslugi_kpir.ZakupDoKsiegowania, ...]:
+    return uslugi_kpir.zakupy_do_ksiegowania(conn)
+
+
+def korekta_vat_po_utracie(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    rok: int,
+) -> uslugi_kpir.WynikKorektyVatPoUtracie:
+    return uslugi_kpir.zaksieguj_korekte_vat_po_utracie_i_eksportuj(
+        cfg, conn, kontekst=kontekst, rok=rok
+    )
+
+
+def oznacz_zakup_jako_reprezentacje(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    faktura_zakupu_id: int,
+    reprezentacja: bool,
+) -> None:
+    uslugi_kpir.oznacz_zakup_jako_reprezentacje(
+        cfg,
+        conn,
+        kontekst=kontekst,
+        faktura_zakupu_id=faktura_zakupu_id,
+        reprezentacja=reprezentacja,
+    )
+
+
 def zaksieguj_odpis(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,
