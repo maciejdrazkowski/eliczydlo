@@ -77,11 +77,10 @@ nowa kolumna).
   art. 106ng w zw. z art. 106nf ust. 7 i art. 106nha pkt 2, bez dosyłki). Przypadek zapisuje się
   w kolumnie `faktura_sprzedazy.offline_przypadek` (migracja 0052) i w dzienniku zdarzeń; walidacja
   wartości i wymagania trybu offline biegnie PRZED rezerwacją numeru.
-- **`wizualizacja.py`**: PDF z kodem QR KOD I
-  (`segno`, format URL z `ksef/README.md`). **KOD II (offline) NIEZAIMPLEMENTOWANY** — wymaga
-  certyfikatu offline KSeF (`core.sekrety`), którego pozyskanie jest osobną poza
-  zakresem kodu; wizualizacja faktury offline pokazuje w tej wersji wyłącznie KOD I z etykietą
-  `"OFFLINE"`. Szata graficzna należy do podmiotu: sekcja `[faktura]` w config.toml (`logo`,
+- **`wizualizacja.py`**: PDF z kodem QR KOD I (`segno`, URL z `ksef/kody_qr.py`, opis w
+  `ksef/README.md`) i z KOD II dla faktury offline, gdy jest certyfikat offline (`core.sekrety`,
+  `ksef-offline-{środowisko}.p12`). Etykieta pod KOD I to numer KSeF albo `"OFFLINE"`, pod KOD II
+  `"CERTYFIKAT"`. Szata graficzna należy do podmiotu: sekcja `[faktura]` w config.toml (`logo`,
   `znak_wodny`, `kolory`, `kontakt`; REGON w stopce z `[firma] regon`), czytana przez
   `marka_z_konfiguracji()` PRZED wysyłką do KSeF. Bez sekcji — ten sam układ bez logo, w czerni.
   Obrazy marki leżą obok configu (`marka/`), nie w gicie. Nazwy pozycji łamią się w wiersze
@@ -96,8 +95,8 @@ sprzedawca testowy (NIP 1122003017, self-signed certyfikat testowy) przez pełny
 
 ### Blokady
 
-- KOD II (certyfikat offline KSeF) — niezbudowane, czeka na pozyskanie certyfikatu offline. Jedyny
-  pozostały brak w.
+- Faktura offline bez numeru KSeF i bez certyfikatu offline: PDF nie powstaje (`faktury.pdf_bez_kodu_ii`,
+  przy wystawieniu pole `sciezka_pdf` puste). PDF powstaje po dosłaniu, przy odtworzeniu z numerem KSeF.
 
 ## Plany faktur (kartoteka)
 

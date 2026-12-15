@@ -8,13 +8,11 @@ w pełni rozpoznane w patrz `eliczydlo/ksef/README.md` sekcja
 nadany, w przeciwnym razie `"OFFLINE"`.
 
 KOD II (weryfikacja wystawcy certyfikatem offline) dotyczy WYŁĄCZNIE
-faktur wystawionych w trybie offline i wymaga podpisu ścieżki URL
-kluczem prywatnym certyfikatu offline KSeF (`core.sekrety`) — NIE jest
-zaimplementowany w tym pliku (blokada, patrz `README.md` tego modułu:
-certyfikat offline KSeF nie jest jeszcze pozyskany, zakup/aktywacja to
-osobna poza zakresem kodu). Wizualizacja faktury
-offline pokazuje w tej wersji wyłącznie KOD I z etykietą "OFFLINE" —
-brak KOD II jest świadomym, udokumentowanym niedoborem, nie pomyłką.
+faktur wystawionych w trybie offline. Podpisuje go klucz certyfikatu
+offline KSeF z `core.sekrety`, a sam kod liczy `ksef.kody_qr`. Bez tego
+certyfikatu faktura offline bez numeru KSeF nie dostaje PDF-u (`generuj_pdf`
+odmawia), bo KOD II jest jej częścią. Faktura z numerem KSeF ma PDF z
+samym KOD I.
 
 Szata graficzna (logo, znak wodny, barwy, kontakt w nagłówku) należy do
 podmiotu, nie do programu: sekcja `[faktura]` w config.toml, czytana
@@ -32,12 +30,10 @@ tabela pozycji „przed korektą / po korekcie / różnica" (te same wiersze co
 
 from __future__ import annotations
 
-import base64
 import re
 from dataclasses import dataclass
 from datetime import date
 from decimal import ROUND_HALF_UP, Decimal
-from hashlib import sha256
 from io import BytesIO
 from pathlib import Path
 
@@ -50,8 +46,9 @@ from reportlab.pdfbase import pdfmetrics
 from reportlab.pdfbase.ttfonts import TTFont
 from reportlab.pdfgen import canvas
 
-from eliczydlo.bledy import KonfiguracjaError
+from eliczydlo.bledy import FakturyError, KonfiguracjaError
 from eliczydlo.core.config import Konfiguracja
+from eliczydlo.core.sekrety import CertyfikatOffline
 from eliczydlo.core.kwoty import kwota_slownie
 from eliczydlo.faktury.model import (
 
@@ -64,6 +61,7 @@ from eliczydlo.faktury.model import (
     podsumuj_pozycje,
     prefiks_vat_ue,
 )
+from eliczydlo.ksef.kody_qr import kod_i_url, kod_ii_url, skrot_faktury
 
 _ROZMIAR_QR_MM = 32.0
 
@@ -189,16 +187,10 @@ def marka_z_konfiguracji(cfg: Konfiguracja) -> Marka:
     )
 
 
-def kod_i_url(srodowisko: str, nip_sprzedawcy: str, data_wystawienia: date, xml_bytes: bytes) -> str:
-    """Buduje URL KOD I wg formatu z `ksef/README.md`:
-    `https://qr{-test}.ksef.mf.gov.pl/invoice/{NIP}/{DD-MM-YYYY}/{HASH}`,
-    gdzie HASH to SHA-256 treści pliku faktury w Base64URL (bez
-    paddingu — MF nie dokumentuje paddingu w przykładach, a `=` w
-    ścieżce URL byłby niepotrzebnie kłopotliwy)."""
-    host = "https://qr-test.ksef.mf.gov.pl" if srodowisko == "test" else "https://qr.ksef.mf.gov.pl"
-    hash_b64url = base64.urlsafe_b64encode(sha256(xml_bytes).digest()).decode().rstrip("=")
-    data_str = data_wystawienia.strftime("%d-%m-%Y")
-    return f"{host}/invoice/{nip_sprzedawcy}/{data_str}/{hash_b64url}"
+def pdf_bez_kodu_ii(*, offline: bool, nr_ksef: str | None, kod_ii: CertyfikatOffline | None) -> bool:
+    """Faktura offline bez numeru KSeF i bez certyfikatu offline: PDF nie powstaje,
+    bo KOD II jest jego częścią, a numeru KSeF jeszcze nie ma."""
+    return offline and nr_ksef is None and kod_ii is None
 
 
 def _qr_reader(url: str) -> ImageReader:
@@ -273,6 +265,7 @@ class _Uklad:
         marka: Marka,
         *,
         url_kod_i: str,
+        url_kod_ii: str | None = None,
         nr_ksef: str | None,
         liczba_stron: int | None,
     ) -> None:
@@ -280,6 +273,7 @@ class _Uklad:
         self.dane = dane
         self.marka = marka
         self.url_kod_i = url_kod_i
+        self.url_kod_ii = url_kod_ii
         self.nr_ksef = nr_ksef
         self.liczba_stron = liczba_stron
         self.strona = 1
@@ -788,6 +782,12 @@ class _Uklad:
         c.drawString(_LEWY + 1.2 * mm, dol - 3 * mm, self.nr_ksef if self.nr_ksef else "OFFLINE")
 
         x = _LEWY + bok + 6 * mm
+        if self.url_kod_ii is not None:
+            c.drawImage(_qr_reader(self.url_kod_ii), x, dol, width=bok, height=bok)
+            c.setFont(_POGRUBIONA, 7)
+            c.setFillColor(_ATRAMENT)
+            c.drawString(x + 1.2 * mm, dol - 3 * mm, "CERTYFIKAT")
+            x += bok + 6 * mm
         y = dol + bok - 4 * mm
         self._etykieta(c, x, y, "WERYFIKACJA W KSEF", kolor=self.akcent)
         c.setFont(_ZWYKLA, 8)
@@ -802,7 +802,7 @@ class _Uklad:
             c, x, y - 16.5 * mm,
             "Zeskanuj kod QR, aby sprawdzić fakturę w Krajowym Systemie e-Faktur. "
             "Ten dokument jest wizualizacją faktury ustrukturyzowanej.",
-            _ZWYKLA, 7.5, 80 * mm, 3.6 * mm,
+            _ZWYKLA, 7.5, min(80 * mm, _PRAWY - x), 3.6 * mm,
         )
 
     # --- Całość ------------------------------------------------------
@@ -838,20 +838,38 @@ def generuj_pdf(
     nr_ksef: str | None,
     sciezka_wyjsciowa: Path,
     marka: Marka | None = None,
+    offline: bool = False,
+    kod_ii: CertyfikatOffline | None = None,
 ) -> Path:
     """Renderuje wizualizację PDF faktury (nagłówek, pozycje, sumy, KOD
     I). Zwraca `sciezka_wyjsciowa` po zapisaniu.
 
+    Faktura `offline` dostaje KOD II, gdy podano certyfikat. Bez numeru KSeF
+    i bez certyfikatu PDF nie powstaje (`FakturyError`), a nie jest rysowany
+    bez KOD II.
+
     Dwa przebiegi: pierwszy, na płótnie roboczym, liczy strony, żeby
     stopka mogła napisać „strona 1 z 2”. Układ jest deterministyczny,
     więc drugi przebieg łamie strony dokładnie tak samo."""
+    if pdf_bez_kodu_ii(offline=offline, nr_ksef=nr_ksef, kod_ii=kod_ii):
+        raise FakturyError(
+            "Faktura offline bez numeru KSeF nie ma PDF-u bez certyfikatu offline "
+            f"(ksef-offline-{srodowisko}.p12): KOD II nie ma czym się podpisać. "
+            "PDF powstanie po dosłaniu faktury do KSeF.",
+            kod="faktury.pdf_bez_kodu_ii",
+        )
     _zarejestruj_czcionki()
     marka = marka or Marka()
     url_kod_i = kod_i_url(srodowisko, dane.sprzedawca.nip, dane.data_wystawienia, xml_bytes)
+    url_kod_ii: str | None = None
+    if offline and kod_ii is not None:
+        url_kod_ii = kod_ii_url(
+            srodowisko, dane.sprzedawca.nip, kod_ii.numer_seryjny, skrot_faktury(xml_bytes), kod_ii.klucz
+        )
 
     def przebieg(cel: BytesIO | str, liczba_stron: int | None) -> int:
         c = canvas.Canvas(cel, pagesize=A4, initialFontName=_ZWYKLA)
-        strony = _Uklad(c, dane, marka, url_kod_i=url_kod_i, nr_ksef=nr_ksef,
+        strony = _Uklad(c, dane, marka, url_kod_i=url_kod_i, url_kod_ii=url_kod_ii, nr_ksef=nr_ksef,
                         liczba_stron=liczba_stron).rysuj()
         c.save()
         return strony

@@ -9,8 +9,11 @@ nowego roku, czyli źle."""
 
 from __future__ import annotations
 
+import ast
+import re
 from datetime import date
 from decimal import Decimal
+from pathlib import Path
 
 import pytest
 
@@ -156,6 +159,7 @@ def _regula_testowa(*, klucz: str, obowiazuje_od: date) -> rejestr_regul.Regula:
         obowiazuje_do=None,
         zrodlo="reguła testowa () — nie prawdziwy przepis, wyłącznie do "
         "sprawdzenia mechanizmu dat w wersja_regul()",
+        podstawy=(rejestr_regul.Podstawa("DU/2026/1213", "§ 1"),),
     )
 
 
@@ -346,3 +350,77 @@ def test_kanarek_odsetek_wezwania_wymaga_wpisu_przed_startem_okna():
             f"z M.P. do rejestr_regul.py ({blad.kod})."
         ) from blad
 
+
+
+_ELI = re.compile(r"^(DU|MP)/\d{4}/\d+$")
+#: Jedno miejsce w akcie: `art. 27 ust. 1`, `§ 6 ust. 2`, `pkt 2`, `poz. 3`.
+#: Tokeny oddzielone pojedynczą spacją (format opisany w `Podstawa`).
+_TOKEN = r"(?:art\. \d+[a-z]*|§ \d+[a-z]*|ust\. \d+[a-z]*|pkt \d+[a-z]*|lit\. [a-z]|poz\. \d+)"
+_JEDNOSTKA = re.compile(rf"^{_TOKEN}(?: {_TOKEN})*$")
+
+
+def test_kazda_regula_ma_podstawe_z_eli_i_jednostka():
+    """Wartość bez aktu i miejsca w akcie nie jest przepisem; zapis musi być
+    taki, żeby czujka i tekst zgłoszenia mogły go odczytać."""
+    for regula in rejestr_regul.REGULY:
+        assert regula.podstawy, regula.klucz
+        for podstawa in regula.podstawy:
+            assert _ELI.match(podstawa.eli), (regula.klucz, podstawa.eli)
+            assert _JEDNOSTKA.match(podstawa.jednostka), (
+                regula.klucz,
+                podstawa.jednostka,
+            )
+
+
+def test_poz_w_jednostce_wskazuje_ten_sam_akt_co_eli():
+    """`poz. N` to pozycja obwieszczenia w Monitorze, więc N musi być numerem
+    z ELI, inaczej podstawa wskazywałaby inny dokument niż ten, który
+    wpisano."""
+    for regula in rejestr_regul.REGULY:
+        for podstawa in regula.podstawy:
+            if podstawa.jednostka.startswith("poz. "):
+                numer = podstawa.jednostka.removeprefix("poz. ")
+                assert podstawa.eli.split("/")[2] == numer, (
+                    regula.klucz,
+                    podstawa.eli,
+                )
+
+
+def test_format_jednostki_przyjmuje_zapisy_z_opisu_i_odrzuca_zakresy():
+    for poprawna in ("art. 27 ust. 1", "§ 6 ust. 2", "poz. 3", "pkt 2"):
+        assert _JEDNOSTKA.match(poprawna), poprawna
+    for zla in ("art. 22 ust. 2 i 3", "art. 28 ustawy o VAT", "art. 9 ust. 3-4"):
+        assert not _JEDNOSTKA.match(zla), zla
+
+
+def test_regula_bez_podstawy_sie_nie_tworzy():
+    """Pole `podstawy` nie ma wartości domyślnej: brak podstawy to błąd przy
+    tworzeniu reguły, a nie pusta krotka w rejestrze."""
+    with pytest.raises(TypeError):
+        rejestr_regul.Regula(  # type: ignore[call-arg]
+            klucz="klucz_testowy",
+            wartosc=Decimal("1"),
+            obowiazuje_od=date(2026, 1, 1),
+            obowiazuje_do=None,
+            zrodlo="źródło testowe z 2026 roku",
+        )
+
+
+def test_gdzie_szukac_nie_powtarza_klucza():
+    """Słownik literalny po cichu nadpisuje powtórzony klucz: ostatni wpis
+    wygrywa, a pierwszy jest martwy i żaden test po wartościach go nie
+    zobaczy. Liczymy klucze w kodzie, nie w słowniku już zbudowanym."""
+    drzewo = ast.parse(Path(rejestr_regul.__file__).read_text(encoding="utf-8"))
+    klucze: list[str] = []
+    for wezel in drzewo.body:
+        if (
+            isinstance(wezel, ast.AnnAssign)
+            and isinstance(wezel.target, ast.Name)
+            and wezel.target.id == "GDZIE_SZUKAC"
+            and isinstance(wezel.value, ast.Dict)
+        ):
+            klucze = [k.id for k in wezel.value.keys if isinstance(k, ast.Name)]
+    assert klucze, "nie znaleziono słownika GDZIE_SZUKAC"
+    powtorzone = sorted({k for k in klucze if klucze.count(k) > 1})
+    assert not powtorzone
+    assert len(klucze) == len(rejestr_regul.GDZIE_SZUKAC)

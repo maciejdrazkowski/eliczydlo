@@ -37,8 +37,10 @@ bez złamania gwarancji):
    (`OfflinePrzypadek`); dosłanie do KSeF jest osobnym poleceniem
    (`ksef dosylka`, poza zakresem tego pliku; offline24 ma termin
    liczony przez `ksef.dosylka.termin_dosylki_offline24`, a
-   'komunikat' dosyłki nie ma), a wizualizacja PDF (KOD I + KOD II)
-   jest budowana przez `faktury.wizualizacja`, nie tutaj.
+   'komunikat' dosyłki nie ma), a wizualizacja PDF (KOD I, a dla trybu
+   offline także KOD II z certyfikatu offline) jest budowana przez
+   `faktury.wizualizacja`, nie tutaj. Faktura offline bez numeru KSeF i bez
+   certyfikatu nie dostaje PDF-u przy wystawieniu; PDF powstaje po dosłaniu.
 """
 
 from __future__ import annotations
