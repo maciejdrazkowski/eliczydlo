@@ -533,7 +533,7 @@ def zaksieguj_odpis(conn: sqlite3.Connection, srodek_trwaly_id: int, miesiac: st
                 f"id={srodek_trwaly_id}. Plan obejmuje: {zakres}.", kod="kpir.odpis_poza_planem")
         kwota = pozycja_planu.kwota
         koszt = _koszt_odpisu(srodek, kwota, miesiac)
-        opis = f"Odpis amortyzacyjny: {srodek['nazwa']}"
+        opis = f"Odpis amortyzacyjny — {srodek['nazwa']}"
         if koszt != kwota:
             opis += (
                 f" (limit art. 23 ust. 1 pkt 4: koszt {koszt} zł z odpisu {kwota} zł)"

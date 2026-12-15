@@ -1542,6 +1542,15 @@ def _pozycje_umow(
 _KLUCZE_OSOBY_FIZYCZNEJ = frozenset(
     {
         rejestr_regul.PIT_LINIOWY_STAWKA,
+        rejestr_regul.AMORT_DEGRESYWNA_WSPOLCZYNNIK,
+        rejestr_regul.AMORT_JEDNORAZOWY_LIMIT_EURO,
+        rejestr_regul.AMORT_JEDNORAZOWY_PROG_ZL,
+        rejestr_regul.SAMOCHOD_LIMIT_KAT_A,
+        rejestr_regul.SAMOCHOD_LIMIT_KAT_B,
+        rejestr_regul.SAMOCHOD_LIMIT_KAT_C,
+        rejestr_regul.SAMOCHOD_LIMIT_UBEZPIECZENIE,
+        rejestr_regul.SAMOCHOD_UDZIAL_WYLACZONY_46A,
+        rejestr_regul.SAMOCHOD_UDZIAL_POZA_MAJATKIEM,
         rejestr_regul.PIT_SKALA_STAWKA_I,
         rejestr_regul.PIT_SKALA_STAWKA_II,
         rejestr_regul.PIT_SKALA_PROG,
