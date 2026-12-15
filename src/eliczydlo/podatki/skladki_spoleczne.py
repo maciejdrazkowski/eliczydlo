@@ -79,6 +79,7 @@ from typing import NamedTuple
 
 from eliczydlo.podatki import rejestr_regul
 from eliczydlo.podatki import ubezpieczenie as podatki_ubezpieczenie
+from eliczydlo.place import kartoteka as place_kartoteka
 
 #: Czterocyfrowe początki kodu tytułu — rozstrzygają o trybie (wykaz
 #: kodów tytułu ZUS; opisy w `podatki.kody_tytulu`).
@@ -415,7 +416,35 @@ def wylicz_podstawe_mzp(
     return PodstawyMZP(wyliczona=wyliczona, dolna=dolna, gorna=gorna)
 
 
+#: Od tej liczby ubezpieczonych stopę wypadkową płatnika ustala ZUS (art. 28 ust. 2 ustawy
+#: wypadkowej); do dziewięciu obowiązuje stawka zryczałtowana (art. 28 ust. 1).
+_PROG_STOPY_Z_ZAWIADOMIENIA = 10
+
+
+def _stopa_wypadkowa_wlasciciela(conn: sqlite3.Connection, poczatek: date) -> Decimal:
+    """Stopa składki wypadkowej właściciela za miesiąc `poczatek` (ułamek, np. 0.0167).
+
+    Właściciel JDG płaci wypadkową według stopy płatnika (art. 28 ust. 1 i 2), więc liczy
+    się do liczby ubezpieczonych razem z osobami z kartoteki. Do dziewięciu ubezpieczonych
+    obowiązuje stawka zryczałtowana z rejestru. Od dziesięciu bierze się stopę zapisaną w
+    kartotece na ostatni dzień miesiąca; brak takiej stopy to odmowa, program nie zgaduje."""
+    _, koniec = place_kartoteka.granice_miesiaca(poczatek.strftime("%Y-%m"))
+    liczba = place_kartoteka.liczba_zgloszonych_do_wypadkowego(conn, poczatek, koniec) + 1
+    if liczba < _PROG_STOPY_Z_ZAWIADOMIENIA:
+        return rejestr_regul.wartosc(rejestr_regul.ZUS_STAWKA_WYPADKOWA_DZIALALNOSC, poczatek)
+    stopa = place_kartoteka.stopa_na_dzien(conn, koniec)
+    if stopa is None:
+        raise PodatkiError(
+            f"Płatnik ma {liczba} ubezpieczonych, więc stopa wypadkowa to stopa ustalona przez "
+            f"ZUS (art. 28 ust. 2 ustawy wypadkowej), a na {koniec.isoformat()} jej nie ma w "
+            "kartotece. Program nie zgaduje stopy: zapisz ją w Płacach (`place stopa-wypadkowa "
+            "dodaj`).", kod="podatki.zakres_skladek_nieobslugiwany"
+        )
+    return Decimal(stopa.stopa) / Decimal("100")
+
+
 def _kwoty_od_zadeklarowanej(
+    conn: sqlite3.Connection,
     kod_tytulu: str,
     podstawa: Decimal,
     poczatek: date,
@@ -426,9 +455,7 @@ def _kwoty_od_zadeklarowanej(
     podstawa chorobowej ucięta do 250% prognozy (art. 19 ust. 3)."""
     stawka_emerytalna = rejestr_regul.wartosc(rejestr_regul.ZUS_STAWKA_EMERYTALNA, poczatek)
     stawka_rentowa = rejestr_regul.wartosc(rejestr_regul.ZUS_STAWKA_RENTOWA, poczatek)
-    stawka_wypadkowa = rejestr_regul.wartosc(
-        rejestr_regul.ZUS_STAWKA_WYPADKOWA_DZIALALNOSC, poczatek
-    )
+    stawka_wypadkowa = _stopa_wypadkowa_wlasciciela(conn, poczatek)
     podstawa_chorobowej = (
         _podstawa_chorobowej(podstawa, poczatek) if chorobowe_oplacana else Decimal("0.00")
     )
@@ -808,6 +835,7 @@ def tryb_skladek_w_miesiacu(conn: sqlite3.Connection, miesiac: str) -> SkladkiSp
             )
         chorobowe_oplacana = "chorobowe" in okres.zakres_skladek
         wynik = _kwoty_od_zadeklarowanej(
+            conn,
             okres.kod_tytulu,
             podstawa,
             poczatek,
@@ -864,7 +892,7 @@ def tryb_skladek_w_miesiacu(conn: sqlite3.Connection, miesiac: str) -> SkladkiSp
         _zakres_jeden_w_miesiacu(okresy, miesiac)
         _odmowa_niepelnego_miesiaca(okres, poczatek, miesiac)
         return replace(
-            _kwoty_preferencyjne(okres, poczatek),
+            _kwoty_preferencyjne(conn, okres, poczatek),
             fp_fs=_skladka_fp_fs(
                 conn, Decimal(str(okres.podstawa_deklarowana)), poczatek
             ),
@@ -928,6 +956,7 @@ def tryb_skladek_w_miesiacu(conn: sqlite3.Connection, miesiac: str) -> SkladkiSp
         _limit_mzp_36_z_60(conn, wlasciciel, poczatek)
         chorobowe_oplacana = "chorobowe" in okres.zakres_skladek
         wynik = _kwoty_od_zadeklarowanej(
+            conn,
             okres.kod_tytulu,
             podstawa,
             poczatek,
@@ -946,6 +975,7 @@ def tryb_skladek_w_miesiacu(conn: sqlite3.Connection, miesiac: str) -> SkladkiSp
 
 
 def _kwoty_preferencyjne(
+    conn: sqlite3.Connection,
     okres: podatki_ubezpieczenie.OkresUbezpieczenia,
     poczatek: date,
 ) -> SkladkiSpoleczne:
@@ -977,6 +1007,7 @@ def _kwoty_preferencyjne(
         )
     chorobowe_oplacana = "chorobowe" in okres.zakres_skladek
     return _kwoty_od_zadeklarowanej(
+        conn,
         okres.kod_tytulu,
         podstawa,
         poczatek,
