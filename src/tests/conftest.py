@@ -573,6 +573,9 @@ def atrapa_2027(monkeypatch: pytest.MonkeyPatch) -> ModuleType:
             obowiazuje_od=date(2027, 2, 1),
             obowiazuje_do=date(2028, 1, 31),
             zrodlo="ATRAPA TESTOWA, nie jest przepisem ani komunikatem ZUS",
+            # Atrapa nie ma prawdziwej podstawy; wskazuje akt płacowy, żeby
+            # rejestr dalej spełniał wymóg niepustej podstawy.
+            podstawy=(rejestr_regul.Podstawa("DU/2026/1213", "§ 1"),),
         )
         for klucz, kwota in (
             (rejestr_regul.SKLADKA_ZDROWOTNA_MINIMUM, "450.00"),
