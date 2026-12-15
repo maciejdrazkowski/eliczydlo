@@ -31,6 +31,7 @@ STATUSY_VAT = (("czynny", "Czynny"), ("zwolniony", "Zwolniony"), ("niezarejestro
 CZESTOTLIWOSCI_JPK = (("miesieczna", "Miesięczna"), ("kwartalna", "Kwartalna"))
 
 KOLUMNY_ZAWIESZEN = (
+    Kolumna("id", "Nr"),
     Kolumna("od", "Od"),
     Kolumna("do", "Do"),
     Kolumna("podstawa", "Podstawa"),
@@ -77,8 +78,17 @@ def profile_podatkowe(request: Request) -> Response:
         )
         ostrzezenie = tekst(dane.ostrzezenie_silnika)
         zawieszenia = [
-            {"od": z.od.isoformat(), "do": z.do.isoformat() if z.do else "odwołania", "podstawa": z.podstawa}
-            for z in polecenia.pobierz_zawieszenia(kon.conn)
+            {
+                "id": str(z.id),
+                "od": z.od.isoformat(),
+                "do": z.do.isoformat() if z.do else "odwołania",
+                "podstawa": z.podstawa,
+            }
+            for z in dane.zawieszenia
+        ]
+        opcje_zawieszen = [
+            (str(z.id), f"{z.id}: od {z.od.isoformat()} do {z.do.isoformat() if z.do else 'odwołania'}")
+            for z in dane.zawieszenia
         ]
         opcje_urzedow = [
             (wpis.kod, f"{wpis.kod} — {wpis.nazwa}")
@@ -104,8 +114,10 @@ def profile_podatkowe(request: Request) -> Response:
             "token_dodaj": operacje.nowy_token(),
             "token_zaplanuj": operacje.nowy_token(),
             "zawieszenia": zawieszenia,
+            "opcje_zawieszen": opcje_zawieszen,
             "kolumny_zawieszen": KOLUMNY_ZAWIESZEN,
             "token_zawieszenie": operacje.nowy_token(),
+            "token_usun_zawieszenie": operacje.nowy_token(),
         },
     )
 
@@ -241,6 +253,32 @@ def dodaj_zawieszenie(
         EKRAN,
         operacja="zawieszenie_dodaj",
         tytul="Zawieszenie działalności",
+        token=token_operacji,
+        wykonaj=wykonaj,
+        odswiez=EKRAN.sciezka,
+    )
+
+
+@router.post(f"{EKRAN.sciezka}/zawieszenie/usun")
+def usun_zawieszenie(
+    request: Request,
+    token_operacji: str = Form(""),
+    zawieszenie_id: int = Form(...),
+) -> Response:
+    def wykonaj(kon: KontekstEkranu) -> str:
+        polecenia.usun_zawieszenie(
+            kon.cfg,
+            kon.conn,
+            kontekst=kon.kontekst(f"strona: usunięcie zawieszenia nr {zawieszenie_id}"),
+            zawieszenie_id=zawieszenie_id,
+        )
+        return f"Usunięto zawieszenie nr {zawieszenie_id}."
+
+    return uruchom(
+        request,
+        EKRAN,
+        operacja="zawieszenie_usun",
+        tytul="Usunięcie zawieszenia działalności",
         token=token_operacji,
         wykonaj=wykonaj,
         odswiez=EKRAN.sciezka,

@@ -41,7 +41,7 @@
 
 <section aria-labelledby="naglowek-zawieszenia">
   <div class="karta-naglowek"><h2 id="naglowek-zawieszenia">Zawieszenie działalności</h2></div>
-  <p class="przytlumiony">Zawieszenie wpisane do CEIDG: najkrótsze 30 dni, bez nakładania się na inne. Za miesiąc zawieszony w całości program nie liczy JPK, składek i zaliczki PIT, a w okresie zawieszenia nie wystawia sprzedaży.</p>
+  <p class="przytlumiony">Zawieszenie wpisane do CEIDG: najkrótsze 30 dni, bez nakładania się na inne. Za miesiąc zawieszony w całości program nie liczy składek i zaliczki PIT. JPK za taki miesiąc nie powstaje, chyba że w tym miesiącu jest import usług (art. 99 ust. 7b ustawy o VAT). W okresie zawieszenia nie wystawia sprzedaży.</p>
   {% if not zawieszenia %}{{ komunikat("info", "Brak wpisanych zawieszeń działalności.") }}{% endif %}
   {% if zawieszenia %}{{ tabela(kolumny_zawieszen, zawieszenia, "Brak zawieszeń.") }}{% endif %}
   {% call formularz("/profile-podatkowe/zawieszenie", "wynik-zawieszenie", token_zawieszenie, "Dodaj zawieszenie") %}
@@ -49,6 +49,11 @@
     {{ pole("do", "Zawieszenie do", "", wymagane=False, typ="date", podpowiedz="puste = bezterminowo") }}
     {{ pole("podstawa", "Podstawa (np. numer wniosku CEIDG)") }}
   {% endcall %}
+  {% if opcje_zawieszen %}
+  {% call formularz("/profile-podatkowe/zawieszenie/usun", "wynik-usun-zawieszenie", token_usun_zawieszenie, "Usuń wybrany okres") %}
+    {{ wybor("zawieszenie_id", "Okres do usunięcia", opcje_zawieszen, pusta="wybierz okres", radio_do=0) }}
+  {% endcall %}
+  {% endif %}
 </section>
 
 {% if profile_do_historii %}

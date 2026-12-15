@@ -23,10 +23,13 @@ import pytest
 from eliczydlo.__main__ import main
 from eliczydlo.bledy import FakturyError, NieprawidloweDaneError
 from eliczydlo.faktury import wystaw as faktury_wystaw
+from eliczydlo.kpir import model as kpir_model
 from eliczydlo.podatki import deklaracja
 from eliczydlo.podatki import profil as podatki_profil
 from eliczydlo.podatki import skladka_roczna, skladki_spoleczne
+from eliczydlo.uslugi import zakupy_zagraniczne
 from eliczydlo.uslugi import zawieszenie as uslugi_zawieszenie
+from eliczydlo.uslugi import zus as uslugi_zus
 from tests.conftest import kontekst_testowy, oznacz_podmiot
 from tests.test_uslugi_rozliczenie_procesy import _zasiej_podmiot
 
@@ -356,3 +359,158 @@ def test_umowa_zlecenia_nie_blokuje_zawieszenia(miesieczny, monkeypatch):
         podstawa="wniosek testowy",
     )
     assert id_nowy == 1
+
+
+def _remanent_2026(conn: sqlite3.Connection) -> None:
+    kpir_model.zapisz_remanent_poczatkowy(
+        conn, rok=2026, data_spisu=date(2026, 7, 14), wartosc=Decimal("0")
+    )
+
+
+def _import_uslug(cfg, conn: sqlite3.Connection, dzien: str, numer: str) -> None:
+    """Import usług od dostawcy z UE (art. 28b ustawy o VAT). Wykonanie, wystawienie
+    i zapłata tego samego dnia, więc obowiązek i okres VAT to miesiąc `dzien`.
+    Kursy podaje się wprost, bo program nie ma dostępu do NBP."""
+    zakupy_zagraniczne.dodaj_i_zaksieguj_zakup_zagraniczny(
+        cfg,
+        conn,
+        kontekst=kontekst_testowy(),
+        numer_faktury=numer,
+        nazwa_dostawcy="Dostawca Alfa Ireland, Limited",
+        kraj_dostawcy="IE",
+        nr_vat_dostawcy="IE1234567FA",
+        data_wystawienia=dzien,
+        data_wykonania=dzien,
+        data_zaplaty=dzien,
+        waluta="EUR",
+        kwota_netto="1000.00",
+        kurs_nbp="4,3000",
+        tabela_nbp="233/A/NBP/2026",
+        kurs_vat="4,2000",
+        tabela_vat="232/A/NBP/2026",
+    )
+
+
+def test_jpk_zawieszony_miesiac_z_importem_uslug_jest_art_99_ust_7b_pkt_3(miesieczny):
+    """Import usług w zawieszonym miesiącu znosi zwolnienie z art. 99 ust. 7a, więc
+    JPK_V7M za ten miesiąc się składa. Miesiąc bez takiego zapisu zostaje bez JPK."""
+    cfg, conn = miesieczny
+    _wpisz(conn, "2026-08-01", "2026-09-30")
+    _remanent_2026(conn)
+    dotyczy = lambda okres: podatki_profil.jpk_dotyczy_okresu(cfg, conn, okres, OD_DZIALALNOSCI)
+    assert dotyczy("2026-08") is False
+
+    _import_uslug(cfg, conn, "2026-08-10", "DA-ZAW-1")
+
+    # Okres VAT importu to 08.2026 (dzień obowiązku, art. 19a), a wrzesień nic nie ma.
+    assert [tuple(w) for w in conn.execute("SELECT okres FROM rejestr_vat_import_uslug").fetchall()] == [("2026-08",)]
+    assert dotyczy("2026-08") is True
+    assert dotyczy("2026-09") is False
+
+
+def test_import_w_innym_miesiacu_nie_znosi_zwolnienia_zawieszonego(miesieczny):
+    """Import z lipca nie przechodzi na sierpień: zawieszony sierpień nadal bez JPK."""
+    cfg, conn = miesieczny
+    _wpisz(conn, "2026-08-01", "2026-09-30")
+    _remanent_2026(conn)
+    _import_uslug(cfg, conn, "2026-07-20", "DA-ZAW-2")
+
+    assert podatki_profil.jpk_dotyczy_okresu(cfg, conn, "2026-07", OD_DZIALALNOSCI) is True
+    assert podatki_profil.jpk_dotyczy_okresu(cfg, conn, "2026-08", OD_DZIALALNOSCI) is False
+
+
+def test_jpk_v7k_kwartal_zawieszony_w_calosci_z_importem_w_kwartale_jest(kwartalny):
+    """Przy metodzie kwartalnej okresem jest kwartał: import w listopadzie wystarcza
+    dla całego IV kwartału, także dla wołającego, który podaje grudzień."""
+    cfg, conn = kwartalny
+    _wpisz(conn, "2026-10-01", "2026-12-31")
+    _remanent_2026(conn)
+    dotyczy = lambda okres: podatki_profil.jpk_dotyczy_okresu(cfg, conn, okres, OD_DZIALALNOSCI)
+    assert dotyczy("2026-12") is False
+
+    _import_uslug(cfg, conn, "2026-11-05", "DA-ZAW-K")
+
+    assert dotyczy("2026-12") is True
+    assert dotyczy("2026-10") is True
+
+
+def test_usun_okres_zawieszenia_przywraca_jpk_i_zostawia_wpis(miesieczny):
+    cfg, conn = miesieczny
+    id_okresu = uslugi_zawieszenie.dodaj(
+        cfg,
+        conn,
+        kontekst_testowy(),
+        od_tekst="2026-08-01",
+        do_tekst="2026-09-30",
+        podstawa="wniosek testowy",
+    )
+    dotyczy = lambda okres: podatki_profil.jpk_dotyczy_okresu(cfg, conn, okres, OD_DZIALALNOSCI)
+    assert dotyczy("2026-08") is False
+
+    uslugi_zawieszenie.usun(cfg, conn, kontekst_testowy(), id_okresu)
+
+    assert uslugi_zawieszenie.lista(conn) == []
+    assert dotyczy("2026-08") is True
+    assert conn.execute(
+        "SELECT COUNT(*) FROM dziennik_zdarzen WHERE operacja = 'zawieszenie_usuniete'"
+    ).fetchone()[0] == 1
+
+
+def test_usun_nieistniejacy_okres_to_odmowa(miesieczny):
+    cfg, conn = miesieczny
+    with pytest.raises(NieprawidloweDaneError, match="Nie ma okresu zawieszenia nr 7"):
+        uslugi_zawieszenie.usun(cfg, conn, kontekst_testowy(), 7)
+
+
+def test_zaliczka_w_zawieszeniu_zero_i_po_wznowieniu_narastajaco(miesieczny):
+    """Art. 44 ust. 10 i 13 ustawy o PIT: za okres zawieszenia zaliczki nie ma, a po
+    wznowieniu zaliczka wynika z podatku narastająco minus wszystkie należne zaliczki
+    (art. 44 ust. 3f), więc nadrabia to, czego zawieszony miesiąc nie wniósł.
+    Liniowy 19 %, bez składki zdrowotnej do odliczenia (brak wpłat), stawki 2026.
+    Ręcznie: lipiec 10 000 zł, 10 000 x 0,19 = 1900,00 zł. Sierpień i wrzesień
+    w zawieszeniu, przychód 1 000 zł ujęty w sierpniu (zapłata za sprzedaż sprzed
+    zawieszenia): narastająco 11 000 x 0,19 = 2090,00 zł, zaliczka 0. Październik
+    przychód 5 000 zł: narastająco 16 000 x 0,19 = 3040,00 zł, zaliczka 3040 - 1900 = 1140,00 zł."""
+    cfg, conn = miesieczny
+    _wpisz(conn, "2026-08-01", "2026-09-30")
+    _remanent_2026(conn)
+    for miesiac, dzien, kwota in (
+        ("2026-07", "2026-07-20", "10000"),
+        ("2026-08", "2026-08-10", "1000"),
+        ("2026-10", "2026-10-10", "5000"),
+    ):
+        kpir_model.zaksieguj_przychod(
+            conn,
+            rok=2026,
+            miesiac=miesiac,
+            data_zdarzenia=date.fromisoformat(dzien),
+            kraj_kontrahenta="PL",
+            nip_kontrahenta="9990001122",
+            nazwa_kontrahenta="Kontrahent",
+            opis="Faktura",
+            kwota_netto=Decimal(kwota),
+            nip_pracodawcow=[],
+        )
+
+    wrzesien = deklaracja.wylicz_narastajaco(conn, "2026-07", "2026-09")
+    pazdziernik = deklaracja.wylicz_narastajaco(conn, "2026-07", "2026-10")
+
+    assert wrzesien.zaliczka_narastajaco == Decimal("2090.00")
+    assert wrzesien.zaliczka_biezaca == Decimal("0")
+    assert pazdziernik.zaliczka_narastajaco == Decimal("3040.00")
+    assert pazdziernik.zaliczki_nalezne_wczesniej == Decimal("1900.00")
+    assert pazdziernik.zaliczka_biezaca == Decimal("1140.00")
+
+
+def test_dra_za_zawieszony_miesiac_odmowa_bez_pliku(miesieczny):
+    """Art. 36a ust. 3 ustawy o systemie ubezpieczeń społecznych: w zawieszeniu nie
+    opłaca się składek za siebie, więc DRA za zawieszony miesiąc nie powstaje. Program
+    odmawia z kodem `zus.zawieszenie` i nie zapisuje pliku KEDU."""
+    cfg, conn = miesieczny
+    _wpisz(conn, "2026-08-01", "2026-09-30")
+
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        uslugi_zus.dra_kedu(cfg, conn, "2026-08", dzis=date(2026, 9, 20))
+
+    assert blad.value.kod == "zus.zawieszenie"
+    assert not uslugi_zus.sciezka_pliku(cfg, "2026-08").exists()

@@ -2543,10 +2543,13 @@ def zapisz_zawieszenie(
     )
 
 
-def pobierz_zawieszenia(conn: sqlite3.Connection) -> list[uslugi_zawieszenie.Zawieszenie]:
-    """Okresy zawieszenia od najwcześniejszego: ta sama funkcja co CLI
-    `podatki zawieszenie lista`, czyta ją ekran i strona."""
-    return uslugi_zawieszenie.lista(conn)
+def usun_zawieszenie(
+    cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst, zawieszenie_id: int
+) -> None:
+    """„Usuń okres zawieszenia” (ekran profili podatkowych, strona): ta sama funkcja co
+    CLI `podatki zawieszenie usun`, `uslugi.zawieszenie.usun`. Odmowa (brak okresu o tym
+    numerze) przychodzi jako wyjątek z komunikatem dla użytkownika."""
+    uslugi_zawieszenie.usun(cfg, conn, kontekst, zawieszenie_id)
 
 
 def pobierz_historie_profilu_podatkowego(

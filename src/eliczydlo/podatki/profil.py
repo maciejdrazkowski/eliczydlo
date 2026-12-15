@@ -571,6 +571,37 @@ def _zawieszony_caly_okres_jpk(
     return zawieszony_caly_okres(conn, pierwszy, ostatni)
 
 
+def _miesiace_okresu_jpk(
+    conn: sqlite3.Connection, okres: str, od_dzialalnosci: date
+) -> tuple[str, str]:
+    """Pierwszy i ostatni miesiąc ('RRRR-MM') okresu rozliczeniowego JPK za `okres`:
+    sam miesiąc, a przy metodzie kwartalnej cały kwartał (art. 99 ust. 2 i 3 ustawy o VAT)."""
+    if jpk_kwartalny(conn, okres, od_dzialalnosci) is True:
+        rok, miesiac = int(okres[:4]), int(okres[5:7])
+        pierwszy = (miesiac - 1) // 3 * 3 + 1
+        return f"{rok:04d}-{pierwszy:02d}", f"{rok:04d}-{pierwszy + 2:02d}"
+    return okres, okres
+
+
+def _zdarzenie_vat_w_zawieszeniu(
+    conn: sqlite3.Connection, okres: str, od_dzialalnosci: date
+) -> bool:
+    """Czy w okresie rozliczeniowym `okres` jest zdarzenie, które znosi zwolnienie
+    z art. 99 ust. 7a ustawy o VAT (art. 99 ust. 7b): import usług z rejestru VAT.
+
+    Pozostałe zdarzenia z ust. 7b program nie ewidencjonuje, więc nie ma czego
+    sprawdzać: WNT (pkt 2) i nabycie towarów, w których nabywca jest podatnikiem
+    (pkt 3), nie mają wiersza w rejestrze. Korekta podatku naliczonego z pkt 5 wymaga
+    naraz rozliczenia czynności opodatkowanych w tym okresie, a w pełnym miesiącu
+    zawieszenia program sprzedaży nie wystawia. Pkt 1 (zwrot) jest uchylony."""
+    pierwszy, ostatni = _miesiace_okresu_jpk(conn, okres, od_dzialalnosci)
+    wiersz = conn.execute(
+        "SELECT 1 FROM rejestr_vat_import_uslug WHERE okres BETWEEN ? AND ? LIMIT 1",
+        (pierwszy, ostatni),
+    ).fetchone()
+    return wiersz is not None
+
+
 def jpk_dotyczy_okresu(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,
@@ -582,9 +613,12 @@ def jpk_dotyczy_okresu(
     dzień przycięty do `od_dzialalnosci`, ostatni dzień miesiąca). Jeden
     predykat pod obiema nazwami: ekran zaległości i ekran VAT/JPK nie mogą
     dostać dwóch różnych odpowiedzi o tym samym miesiącu.
-    Okres objęty zawieszeniem w całości nie ma JPK (art. 99 ust. 7a ustawy o VAT).
+    Okres objęty zawieszeniem w całości nie ma JPK (art. 99 ust. 7a ustawy o VAT),
+    chyba że w okresie jest import usług (art. 99 ust. 7b pkt 3), wtedy JPK składany jest.
     Wołający NIE zamienia `None` na `False` (reguła twarda 5)."""
-    if _zawieszony_caly_okres_jpk(conn, okres, od_dzialalnosci):
+    if _zawieszony_caly_okres_jpk(conn, okres, od_dzialalnosci) and not (
+        _zdarzenie_vat_w_zawieszeniu(conn, okres, od_dzialalnosci)
+    ):
         return False
     pierwszy, ostatni = dni_okresu(okres, od_dzialalnosci)
     return czynny_w_okresie(
