@@ -100,6 +100,7 @@ from eliczydlo.ksef.dosylka import (
 )
 from eliczydlo.place import kartoteka as place_kartoteka
 from eliczydlo.place import lista as place_lista
+from eliczydlo.place import pit11 as place_pit11
 from eliczydlo.podatki import deklaracja as podatki_deklaracja
 from eliczydlo.podatki import rejestr_regul
 from eliczydlo.podatki import profil as podatki_profil
@@ -723,6 +724,12 @@ def _terminy_pit4r(conn: sqlite3.Connection) -> list[tuple[date, str]]:
     return terminarz_model.pit4r_roczny(sorted(lata))
 
 
+def _terminy_pit11_na_wniosek(conn: sqlite3.Connection) -> list[tuple[date, str]]:
+    """Termin PIT-11 po wniosku pracownika (art. 39 ust. 2 ustawy o PIT) dla każdego wniosku,
+    na który informacja za ten rok jeszcze nie wyszła."""
+    return [terminarz_model.pit11_na_wniosek(data) for data in place_pit11.wnioski_bez_informacji(conn)]
+
+
 def _terminy_pit11(conn: sqlite3.Connection) -> list[tuple[date, str]]:
     """Terminy PIT-11 (urząd i podatnik) za każdy rok z zatwierdzoną wypłatą. Bez wypłaty
     w roku nie ma czego wykazać, więc nie ma terminu."""
@@ -768,6 +775,7 @@ def _terminy_spolki(
         przesuwane.append(zaliczka)
     przesuwane.extend(_terminy_pit4r(conn))
     przesuwane.extend(_terminy_pit11(conn))
+    przesuwane.extend(_terminy_pit11_na_wniosek(conn))
     przesuwane.extend(_terminy_pit4(conn))
 
     jpk_kr_pd, brak_jpk_kr_pd = _terminy_jpk_kr_pd(cfg, conn)
@@ -1094,6 +1102,7 @@ def terminy_podmiotu(
                     *uslugi_tpr.terminy_tpr(cfg, conn),
                     *_terminy_pit4r(conn),
                     *_terminy_pit11(conn),
+                    *_terminy_pit11_na_wniosek(conn),
                     *_terminy_pit4(conn),
                 ),
                 terminy_jednorazowe_nieprzesuwane=tuple(nieprzesuwane),
@@ -1732,6 +1741,8 @@ _KLUCZE_WSPOLNE = frozenset(
         # Stawki VAT z art. 146ef ust. 1 ustawy o VAT są takie same dla JDG i spółki.
         rejestr_regul.VAT_STAWKA_PODSTAWOWA,
         rejestr_regul.VAT_STAWKA_OBNIZONA_8,
+        # Wynagrodzenie płatnika z art. 28 § 1 Ordynacji podatkowej liczy PIT-4R i JDG, i spółki.
+        rejestr_regul.PIT_WYNAGRODZENIE_PLATNIKA_STAWKA,
     }
 )
 

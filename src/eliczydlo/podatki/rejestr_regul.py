@@ -210,6 +210,9 @@ KUP_PROCENT_ZLECENIA = "kup_procent_zlecenia"
 #: niezależne liczby, które ustawa mogłaby kiedyś zmienić osobno.
 PIT_DANINA_SOLIDARNOSCIOWA_PROG = "pit_danina_solidarnosciowa_prog"
 PIT_DANINA_SOLIDARNOSCIOWA_STAWKA = "pit_danina_solidarnosciowa_stawka"
+#: Wynagrodzenie płatnika za terminowe wpłacanie pobranego PIT (art. 28 § 1 Ordynacji
+#: podatkowej). Zakres ROCZNY: liczy je PIT-4R, miesięczne moduły nie.
+PIT_WYNAGRODZENIE_PLATNIKA_STAWKA = "pit_wynagrodzenie_platnika_stawka"
 #: Ewidencja strat z lat ubiegłych — art. 9 ust. 3 ustawy o PIT. Trzy klucze,
 #: bo udział w roku, limit jednorazowego odliczenia i liczba lat to trzy
 #: niezależne liczby tego samego ustępu. Zakres ROCZNY: liczą je wyłącznie
@@ -1837,6 +1840,24 @@ REGULY: tuple[Regula, ...] = (
             Podstawa("MP/2026/642", "pkt 2"),
         ),
     ),
+    Regula(
+        klucz=PIT_WYNAGRODZENIE_PLATNIKA_STAWKA,
+        wartosc=Decimal("0.003"),
+        obowiazuje_od=date(2024, 1, 1),
+        obowiazuje_do=None,
+        zrodlo=(
+            "art. 28 § 1 ustawy z 29.08.1997 Ordynacja podatkowa oraz rozporządzenie MF z 28.06.2022 "
+            "w sprawie wynagrodzenia płatnika i inkasenta (Dz.U. 2022 poz. 1377), § 1 pkt 1: 0,3% kwoty "
+            "podatków pobranych przez płatnika, od 1.07.2022. Okres 1.07.2022-31.12.2023 ma osobną stawkę "
+            "0,6% dla PIT od dochodu ze skali (§ 3), więc program liczy od 2024 r. Tekst aktu z API ELI "
+            "(api.sejm.gov.pl/eli/acts/DU/2022/1377): akt obowiązujący, bez zmiany w metadanych. "
+            "Sprawdzone 15.12.2026"
+        ),
+        zakres=ZAKRES_ROCZNY,
+        podstawy=(
+            Podstawa("DU/2022/1377", "§ 1"),
+        ),
+    ),
 )
 
 #: Gdzie wziąć wartość klucza, gdy na pytany dzień jej brakuje. Jedno
@@ -1914,6 +1935,9 @@ GDZIE_SZUKAC: dict[str, str] = {
     ),
     PIT_DANINA_SOLIDARNOSCIOWA_PROG: "art. 30h ust. 2 ustawy o PIT",
     PIT_DANINA_SOLIDARNOSCIOWA_STAWKA: "art. 30h ust. 1 ustawy o PIT",
+    PIT_WYNAGRODZENIE_PLATNIKA_STAWKA: (
+        "art. 28 § 1 Ordynacji podatkowej i rozporządzenie MF z 28.06.2022 (Dz.U. 2022 poz. 1377), § 1 pkt 1"
+    ),
     PIT_STRATA_UDZIAL_ROCZNY: "art. 9 ust. 3 pkt 1 i 2 ustawy o PIT (udział 50% straty w roku)",
     PIT_STRATA_LIMIT_JEDNORAZOWY: "art. 9 ust. 3 pkt 2 ustawy o PIT (limit jednorazowego odliczenia)",
     PIT_STRATA_LATA: "art. 9 ust. 3 pkt 1 i 2 ustawy o PIT (liczba lat odliczenia straty)",

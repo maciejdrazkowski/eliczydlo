@@ -551,3 +551,81 @@ def test_wiersz_pit8ar_ujemny_przychod_i_stawka_spoza_zakresu_to_odmowa():
     with pytest.raises(NieprawidloweDaneError) as stawka:
         pit8ar.wiersz_pit8ar(Decimal("10"), Decimal("19"))
     assert stawka.value.kod == "pit8ar.stawka"
+
+
+def _liczba(conn, zapytanie: str) -> int:
+    return conn.execute(zapytanie).fetchone()[0]
+
+
+def test_wniosek_pit11_zapisuje_date_i_termin_14_dni_w_skrzynce(tmp_path, conn, kontekst):
+    # Art. 39 ust. 2 ustawy o PIT: wniosek z 3.03.2027 daje informację w 14 dni, czyli do 17.03.2027.
+    cfg = _cfg(tmp_path)
+    _wyplata_60000_z_zasilkiem(cfg, conn, kontekst, kod="313")
+    termin = uslugi_place.zapisz_wniosek_pit11(
+        conn, kontekst=kontekst, rok=2026, pesel=PESEL_PRACOWNIK, data_wniosku=date(2027, 3, 3)
+    )
+    assert termin == date(2027, 3, 17)
+    terminy = skrzynka.terminy_podmiotu(cfg, conn, date(2027, 3, 4))
+    na_wniosek = [t for t in terminy if t.opis.startswith("PIT-11 po wniosku z 03.03.2027")]
+    assert [(t.data, t.data_ustawowa) for t in na_wniosek] == [(date(2027, 3, 17), date(2027, 3, 17))]
+
+
+def test_wniosek_pit11_bez_wyplaty_w_roku_i_nieznana_osoba_to_odmowa(tmp_path, conn, kontekst):
+    cfg = _cfg(tmp_path)
+    _wyplata_60000_z_zasilkiem(cfg, conn, kontekst, kod="313")
+    with pytest.raises(NieprawidloweDaneError) as bez_wyplaty:
+        uslugi_place.zapisz_wniosek_pit11(
+            conn, kontekst=kontekst, rok=2025, pesel=PESEL_PRACOWNIK, data_wniosku=date(2027, 3, 3)
+        )
+    assert bez_wyplaty.value.kod == "place.pit11"
+    with pytest.raises(NieprawidloweDaneError) as nieznana:
+        uslugi_place.zapisz_wniosek_pit11(
+            conn, kontekst=kontekst, rok=2026, pesel=PESEL_ZLECENIUSZ, data_wniosku=date(2027, 3, 3)
+        )
+    assert nieznana.value.kod == "place.osoba"
+    assert _liczba(conn, "SELECT COUNT(*) FROM wniosek_pit11") == 0
+
+
+def test_drugi_wniosek_za_ten_sam_rok_to_odmowa(tmp_path, conn, kontekst):
+    cfg = _cfg(tmp_path)
+    _wyplata_60000_z_zasilkiem(cfg, conn, kontekst, kod="313")
+    uslugi_place.zapisz_wniosek_pit11(
+        conn, kontekst=kontekst, rok=2026, pesel=PESEL_PRACOWNIK, data_wniosku=date(2027, 3, 3)
+    )
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        uslugi_place.zapisz_wniosek_pit11(
+            conn, kontekst=kontekst, rok=2026, pesel=PESEL_PRACOWNIK, data_wniosku=date(2027, 3, 5)
+        )
+    assert blad.value.kod == "place.pit11"
+    assert _liczba(conn, "SELECT COUNT(*) FROM wniosek_pit11") == 1
+
+
+def test_wydana_informacja_gasi_termin_wniosku(tmp_path, conn, kontekst):
+    cfg = _cfg(tmp_path)
+    _wyplata_60000_z_zasilkiem(cfg, conn, kontekst, kod="313")
+    uslugi_place.zapisz_wniosek_pit11(
+        conn, kontekst=kontekst, rok=2026, pesel=PESEL_PRACOWNIK, data_wniosku=date(2027, 3, 3)
+    )
+    _adres_pracownika(cfg, conn, kontekst)
+    uslugi_place.wystaw_pit11(cfg, conn, kontekst=kontekst, rok=2026, katalog=tmp_path / "pit11")
+    terminy = skrzynka.terminy_podmiotu(cfg, conn, date(2027, 3, 4))
+    assert not [t for t in terminy if "PIT-11 po wniosku" in t.opis]
+
+
+def test_pit4r_przy_zaprzestaniu_wypada_w_dniu_zaprzestania():
+    # Art. 38 ust. 1b: zaprzestanie 15.01.2027 (piątek) to termin 15.01.2027 za 2026, bez przesunięcia.
+    termin, opis = terminarz_model.pit4r_przy_zaprzestaniu(2026, date(2027, 1, 15))
+    assert termin == date(2027, 1, 15)
+    assert "art. 38 ust. 1b" in opis
+    # Zaprzestanie w sobotę (12.12.2026) też wypada tego dnia: termin to dzień zaprzestania.
+    assert terminarz_model.pit4r_przy_zaprzestaniu(2026, date(2026, 12, 12))[0] == date(2026, 12, 12)
+
+
+def test_pit4r_przy_zaprzestaniu_spoza_okna_to_odmowa():
+    # Po 31 stycznia roku następnego obowiązuje zwykły termin z pit4r_roczny, nie ten tryb.
+    with pytest.raises(NieprawidloweDaneError) as po_terminie:
+        terminarz_model.pit4r_przy_zaprzestaniu(2026, date(2027, 2, 1))
+    assert po_terminie.value.kod == "terminarz.pit4r_zaprzestanie"
+    with pytest.raises(NieprawidloweDaneError):
+        terminarz_model.pit4r_przy_zaprzestaniu(2026, date(2025, 12, 31))
+

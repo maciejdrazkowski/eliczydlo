@@ -17,7 +17,7 @@ import re
 import sqlite3
 from dataclasses import dataclass
 from datetime import date
-from decimal import Decimal
+from decimal import ROUND_HALF_UP, Decimal
 from pathlib import Path
 
 from typing import Callable
@@ -52,6 +52,7 @@ from eliczydlo.podatki import pit11 as podatki_pit11
 from eliczydlo.podatki import ubezpieczenie as podatki_ubezpieczenie
 from eliczydlo.podatki import urzedy
 from eliczydlo.podatki import wplaty as podatki_wplaty
+from eliczydlo.terminarz import model as terminarz_model
 from eliczydlo.uslugi import cit as uslugi_cit
 from eliczydlo.uslugi import dokumenty as uslugi_dokumenty
 from eliczydlo.uslugi import ksiegi_dokumenty
@@ -3194,13 +3195,21 @@ def _cala_zlotowka(kwota: Decimal, pole: str, rok: int) -> int:
     return int(kwota)
 
 
+def _wynagrodzenie_platnika(pobrany_podatek: int, stawka: Decimal) -> int:
+    """Wynagrodzenie z art. 28 § 1 Ordynacji podatkowej: stawka z rejestru razy pobrany podatek
+    miesiąca, zaokrąglony do pełnych złotych (art. 63 § 1: końcówki poniżej 50 groszy
+    się pomija, 50 groszy i więcej podwyższa się do pełnego złotego)."""
+    return int((Decimal(pobrany_podatek) * stawka).quantize(Decimal(1), rounding=ROUND_HALF_UP))
+
+
 def zbuduj_pit4r(
     cfg: Konfiguracja, conn: sqlite3.Connection, *, rok: int, dzisiaj: date
 ) -> tuple[bytes, str]:
     """Plik PIT-4R za `rok` z zatwierdzonych list płac z wypłatą w tym roku.
 
     Zwraca `(xml, wydruk kontrolny)`. Zaliczki idą do miesiąca wypłaty (art. 42 ust. 1
-    ustawy o PIT). Odmowa przed zbudowaniem pliku, gdy: jakakolwiek lista za rok jest robocza (jej wypłat nie ma w
+    ustawy o PIT), a wynagrodzenie płatnika (wiersz 11) liczy się z tego samego miesiąca.
+    Odmowa przed zbudowaniem pliku, gdy: jakakolwiek lista za rok jest robocza (jej wypłat nie ma w
     sumach), nie ma żadnej zatwierdzonej listy za rok, albo brakuje danych podmiotu lub
     kodu urzędu skarbowego. `dzisiaj` wybiera profil urzędu tak jak przy JPK.
 
@@ -3247,14 +3256,23 @@ def zbuduj_pit4r(
             else:
                 zlecenia[miesiac] += pozycja.zaliczka
 
-    miesiace = [
-        pit4r.MiesiacPit4R(
-            liczba_pracownikow=len(osoby[m]),
-            zaliczka_pracownicy=_cala_zlotowka(etat[m], "umowa o pracę", rok),
-            zaliczka_zlecenie_zarzad=_cala_zlotowka(zlecenia[m], "zlecenie i zarząd", rok),
+    miesiace: list[pit4r.MiesiacPit4R] = []
+    for m in range(12):
+        zaliczka_pracownicy = _cala_zlotowka(etat[m], "umowa o pracę", rok)
+        zaliczka_zlecenie_zarzad = _cala_zlotowka(zlecenia[m], "zlecenie i zarząd", rok)
+        stawka = rejestr_regul.wartosc(
+            rejestr_regul.PIT_WYNAGRODZENIE_PLATNIKA_STAWKA, date(rok, m + 1, 1)
         )
-        for m in range(12)
-    ]
+        miesiace.append(
+            pit4r.MiesiacPit4R(
+                liczba_pracownikow=len(osoby[m]),
+                zaliczka_pracownicy=zaliczka_pracownicy,
+                zaliczka_zlecenie_zarzad=zaliczka_zlecenie_zarzad,
+                wynagrodzenie_platnika=_wynagrodzenie_platnika(
+                    zaliczka_pracownicy + zaliczka_zlecenie_zarzad, stawka
+                ),
+            )
+        )
 
     platnik: pit4r.Platnik
     if cfg.forma_prawna == "jdg":
@@ -3639,6 +3657,53 @@ def wystaw_pit11(
                 sciezka.unlink(missing_ok=True)
         raise
     return wyniki
+
+
+def zapisz_wniosek_pit11(
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    rok: int,
+    pesel: str,
+    data_wniosku: date,
+) -> date:
+    """Wpis wniosku pracownika o PIT-11 za `rok` (art. 39 ust. 2 ustawy o PIT). Zwraca termin:
+    14 dni od daty wniosku, dzień w dzień (`terminarz.model.pit11_na_wniosek`).
+
+    Odmowa, gdy osoby nie ma w kartotece, nie ma jej zatwierdzonej wypłaty w `rok` (nie ma
+    czego wykazać), informacja za ten rok już wyszła albo wniosek za ten rok jest. Program
+    nie sprawdza, czy pobór zaliczek rzeczywiście ustal w ciągu roku: to ocenia płatnik."""
+    osoba = kartoteka.znajdz_osobe(conn, pesel.strip())
+    if osoba is None:
+        raise NieprawidloweDaneError("Nie ma osoby o tym PESEL-u w kartotece.", kod="place.osoba")
+    ubezpieczony_id = osoba[0]
+    if not any(p.ubezpieczony_id == ubezpieczony_id for p in place_pit11.pozycje_zatwierdzone_roku(conn, rok)):
+        raise NieprawidloweDaneError(
+            f"Ta osoba nie ma zatwierdzonej wypłaty w {rok} r.: nie ma PIT-11 do wystawienia na wniosek.",
+            kod="place.pit11",
+        )
+    if place_pit11.informacja_wydana(conn, rok, ubezpieczony_id):
+        raise NieprawidloweDaneError(
+            f"PIT-11 za {rok} r. dla tej osoby jest już wydany; wniosek nie zmienia wydanej informacji.",
+            kod="place.pit11",
+        )
+    wczesniej = place_pit11.wniosek_osoby(conn, rok, ubezpieczony_id)
+    if wczesniej is not None:
+        raise NieprawidloweDaneError(
+            f"Wniosek o PIT-11 za {rok} r. dla tej osoby już jest (z {wczesniej.strftime('%d.%m.%Y')}).",
+            kod="place.pit11",
+        )
+    with operacja(conn, kontekst), transakcja(conn):
+        place_pit11.zapisz_wniosek(conn, rok, ubezpieczony_id, data_wniosku)
+        dziennik.zapisz(
+            conn,
+            operacja="pit11_wniosek",
+            encja="ubezpieczony",
+            encja_id=ubezpieczony_id,
+            dane_po={"rok": rok, "data_wniosku": data_wniosku.isoformat()},
+        )
+    termin, _opis = terminarz_model.pit11_na_wniosek(data_wniosku)
+    return termin
 
 
 @dataclass(frozen=True)

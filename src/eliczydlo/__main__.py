@@ -9632,6 +9632,40 @@ def _polecenie_place_pit11(args: argparse.Namespace) -> int:
     return 0
 
 
+def _polecenie_place_pit11_wniosek(args: argparse.Namespace) -> int:
+    from eliczydlo.uslugi import place as uslugi_place
+
+    cfg, conn = _otworz_baze(args)
+    try:
+        termin = uslugi_place.zapisz_wniosek_pit11(
+            conn,
+            kontekst=_kontekst(cfg, "place pit11-wniosek"),
+            rok=args.rok,
+            pesel=args.osoba,
+            data_wniosku=args.data,
+        )
+    except NieprawidloweDaneError as e:
+        print(f"ODMOWA: {e}")
+        return 1
+    finally:
+        conn.close()
+    print(
+        f"Wniosek o PIT-11 za {args.rok} r. zapisany. Informacja do {termin.strftime('%d.%m.%Y')} "
+        "(urząd i podatnik)."
+    )
+    return 0
+
+
+def _polecenie_place_pit8(args: argparse.Namespace) -> int:
+    from eliczydlo.podatki import pit8ar as podatki_pit8ar
+
+    try:
+        podatki_pit8ar.odmowa_wystawienia(f"PIT-{args.rodzaj}", args.rok)
+    except NieprawidloweDaneError as e:
+        print(f"ODMOWA: {e}")
+    return 1
+
+
 def _polecenie_place_stopa_lista(args: argparse.Namespace) -> int:
     from eliczydlo.uslugi import place as uslugi_place
 
@@ -14344,6 +14378,21 @@ def _uruchom(argv: list[str] | None = None) -> int:
         "--osoba", default=None, metavar="PESEL", help="tylko ta osoba; brak = wszyscy"
     )
     place_pit11_parser.add_argument("--katalog", required=True, metavar="KATALOG")
+    place_pit11_wniosek = place_sub.add_parser(
+        "pit11-wniosek",
+        help="wniosek pracownika o PIT-11 (art. 39 ust. 2): informacja w 14 dni od daty wniosku",
+    )
+    place_pit11_wniosek.add_argument("--rok", type=int, required=True)
+    place_pit11_wniosek.add_argument("--osoba", required=True, metavar="PESEL")
+    place_pit11_wniosek.add_argument(
+        "--data", required=True, type=date.fromisoformat, metavar="RRRR-MM-DD",
+        help="dzień, w którym pracownik złożył wniosek na piśmie",
+    )
+    place_pit8 = place_sub.add_parser(
+        "pit8", help="PIT-8AR i PIT-8C: program ich nie wystawia, podaje, gdzie złożyć"
+    )
+    place_pit8.add_argument("--rodzaj", required=True, choices=["8AR", "8C"])
+    place_pit8.add_argument("--rok", type=int, required=True)
 
     # --- pit37 ---
     from eliczydlo.podatki import pit37 as podatki_pit37
@@ -15298,6 +15347,10 @@ def _uruchom(argv: list[str] | None = None) -> int:
             return _polecenie_place_pit11_adres(args)
         if args.place_polecenie == "pit11":
             return _polecenie_place_pit11(args)
+        if args.place_polecenie == "pit11-wniosek":
+            return _polecenie_place_pit11_wniosek(args)
+        if args.place_polecenie == "pit8":
+            return _polecenie_place_pit8(args)
     if args.polecenie == "place" and args.place_polecenie == "pit4r" and args.place_pit4r_polecenie is not None:
         if args.place_pit4r_polecenie == "zbuduj":
             return _polecenie_place_pit4r_zbuduj(args)

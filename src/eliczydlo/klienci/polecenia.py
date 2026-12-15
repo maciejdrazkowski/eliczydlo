@@ -4300,6 +4300,27 @@ def wystaw_pit11(
     )
 
 
+def zapisz_wniosek_pit11(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    rok: int,
+    pesel: str,
+    data_wniosku: date,
+) -> date:
+    """„Wniosek o PIT-11”: zapisuje datę wniosku pracownika (art. 39 ust. 2 ustawy o PIT)
+    i zwraca termin wystawienia informacji, 14 dni od tej daty. `cfg` jest tu tylko dla
+    jednolitego kształtu adapterów; wniosek nie zależy od konfiguracji."""
+    return uslugi_place.zapisz_wniosek_pit11(
+        conn,
+        kontekst=kontekst,
+        rok=rok,
+        pesel=pesel,
+        data_wniosku=data_wniosku,
+    )
+
+
 # --- Rachunki bankowe ---
 #
 # `uslugi.bank.dodaj_rachunek`/`ustaw_rachunek_domyslny`/`dezaktywuj_

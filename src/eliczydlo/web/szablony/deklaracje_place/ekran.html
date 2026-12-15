@@ -57,6 +57,14 @@
     {{ pole("nr_lokalu", "Nr lokalu", wymagane=False, prefiks="adres-") }}
   {% endcall %}
 
+  <h3>Wniosek pracownika o PIT-11</h3>
+  <p class="przypis">Data wniosku złożonego na piśmie (art. 39 ust. 2 ustawy o PIT). Informacja wypada 14 dni od tej daty. Drugi wniosek za ten sam rok to odmowa.</p>
+  {% call formularz("/deklaracje-place/pit11/wniosek", "wynik-pit11-wniosek", token_wniosek, "Zapisz wniosek") %}
+    <input type="hidden" name="rok" value="{{ rok }}">
+    {{ pole("pesel", "PESEL pracownika", podpowiedz="11 cyfr", prefiks="wniosek-") }}
+    {{ pole("data_wniosku", "Data wniosku", podpowiedz="RRRR-MM-DD", prefiks="wniosek-") }}
+  {% endcall %}
+
   <h3>Wystaw PIT-11</h3>
   <p class="przypis">Pliki powstają w katalogu danych programu, po jednym na osobę. Pusty PESEL = wszystkie osoby; partia z jednym brakiem nie wychodzi.</p>
   {% call formularz("/deklaracje-place/pit11/wystaw", "wynik-pit11-wystaw", token_wystaw, "Wystaw PIT-11") %}

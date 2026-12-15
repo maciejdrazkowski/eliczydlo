@@ -34,6 +34,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import date, timedelta
 
+from eliczydlo.bledy import NieprawidloweDaneError
 from eliczydlo.terminarz.swieta import swieta_ustawowe
 
 
@@ -446,6 +447,29 @@ def pit8ar_roczny(lata: Sequence[int]) -> list[tuple[date, str]]:
         )
         for rok in sorted(set(lata))
     ]
+
+
+def pit4r_przy_zaprzestaniu(rok: int, data_zakonczenia: date) -> tuple[date, str]:
+    """Termin PIT-4R za `rok` przy zaprzestaniu prowadzenia działalności (art. 38 ust. 1b ustawy o PIT).
+
+    Płatnik, który zaprzestaje działalności przed końcem stycznia roku następującego po roku
+    podatkowym, składa roczną deklarację w terminie do dnia zaprzestania. Ten dzień jest samym
+    terminem, więc nie przesuwa się na dzień roboczy (zob. `terminy_jednorazowe_nieprzesuwane`).
+
+    Data spoza okna od 1 stycznia `rok` do 31 stycznia `rok+1` to odmowa: wtedy obowiązuje zwykły
+    termin z `pit4r_roczny`, a ta funkcja nie zgaduje."""
+    if not date(rok, 1, 1) <= data_zakonczenia < date(rok + 1, 2, 1):
+        raise NieprawidloweDaneError(
+            f"Zaprzestanie {data_zakonczenia.strftime('%d.%m.%Y')} nie wchodzi w tryb PIT-4R "
+            f"za {rok} r. przy zaprzestaniu (art. 38 ust. 1b). Obowiązuje zwykły termin 31 stycznia "
+            f"{rok + 1} r.",
+            kod="terminarz.pit4r_zaprzestanie",
+        )
+    return (
+        data_zakonczenia,
+        f"PIT-4R za {rok} r. przy zaprzestaniu działalności: złożyć do dnia zaprzestania "
+        "(art. 38 ust. 1b ustawy o PIT)",
+    )
 
 
 def pit11_na_wniosek(data_wniosku: date) -> tuple[date, str]:
