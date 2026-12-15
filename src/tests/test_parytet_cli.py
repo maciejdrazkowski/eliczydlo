@@ -101,6 +101,10 @@ _TYLKO_OKNO: dict[Klucz, str] = {
         "zestawienie wierszy strat dla okna i strony, złożone z `lista_strat` i "
         "`maks_dla_roku`; tylko odczyt, bez skutku"
     ),
+    ("eliczydlo.uslugi.straty", "wskazowka_strat"): (
+        "zdanie o limitach nad tabelą strat dla okna i strony; tylko odczyt z rejestru reguł, "
+        "a te same liczby CLI pokazuje w `podatki reguly`"
+    ),
     ("eliczydlo.uslugi.kpir", "zakupy_bez_przyjetego_srodka"): (
         "odczyt listy zakupów do wyboru przy przyjęciu środka w oknie i na stronie; "
         "CLI wskazuje zakup wprost przez `--faktura-id` podany w pozycji skrzynki"
