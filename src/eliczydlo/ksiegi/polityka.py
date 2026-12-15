@@ -47,6 +47,7 @@ from typing import Literal, TypeVar
 from eliczydlo.bledy import KsiegiError
 from eliczydlo.core import db, dziennik as core_dziennik
 from eliczydlo.core.transakcja import transakcja
+from eliczydlo.ksiegi import model as ksiegi_model
 
 ZalacznikSprawozdania = Literal["1", "4", "5"]
 WariantRzis = Literal["porownawczy", "kalkulacyjny"]
@@ -242,6 +243,11 @@ def ustal(
 ) -> int:
     """Zapisuje politykę rachunkowości obowiązującą od wskazanego dnia.
 
+    Zmiana działa od pierwszego dnia roku obrotowego, bez względu na datę
+    uchwały (UoR art. 8 ust. 2), więc uchwała może zapaść po tym dniu. Dzień
+    musi być pierwszym dniem okresu obrotowego, bo tylko okres mówi, gdzie
+    zaczyna się rok obrotowy.
+
     Poprzednia polityka, jeżeli jest otwarta, zostaje DOMKNIĘTA dniem
     poprzedzającym — nie nadpisana. To jest różnica, na której stoi cała
     tabela: okresy już zamknięte mają zostać policzone regułami, które
@@ -260,12 +266,24 @@ def ustal(
             "podstawie uchwały — polityka bez niej jest polityką wymyśloną "
             "przez program."
         )
-    if uchwala_data > obowiazuje_od:
+    if amortyzacja_bilansowa == "rowna_podatkowej":
         raise ValueError(
-            f"Uchwała z {uchwala_data.isoformat()} jest późniejsza niż dzień, "
-            f"od którego polityka miałaby obowiązywać ({obowiazuje_od.isoformat()}). "
-            "Polityka obowiązująca przed swoją uchwałą znaczy, że część roku "
-            "policzono zasadami, których jeszcze nie przyjęto."
+            "Amortyzacja bilansowa równa podatkowej jest niedozwolona dla spółki "
+            "kapitałowej (UoR art. 32 ust. 7 i 8 pkt 2). Zapisz wartość „wlasna”."
+        )
+    okres = ksiegi_model.okres_dla_daty(conn, obowiazuje_od)
+    if okres is None:
+        raise ValueError(
+            f"Na dzień {obowiazuje_od.isoformat()} nie ma okresu obrotowego, więc "
+            "nie wiadomo, czy to pierwszy dzień roku obrotowego. Najpierw otwórz "
+            "okres poleceniem `ksiegi okres otworz`."
+        )
+    if okres.data_od != obowiazuje_od:
+        raise ValueError(
+            "Zmiana polityki obowiązuje od pierwszego dnia roku obrotowego "
+            f"(UoR art. 8 ust. 2), a {obowiazuje_od.isoformat()} nie jest nim: "
+            f"okres „{okres.nazwa}” zaczyna się {okres.data_od.isoformat()}. "
+            "Uchwała może zapaść później, ale zmiana wchodzi od początku roku."
         )
     with transakcja(conn):
         conn.row_factory = sqlite3.Row
