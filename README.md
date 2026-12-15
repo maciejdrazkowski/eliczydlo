@@ -59,8 +59,8 @@ Składki ZUS program rozstrzyga z kartoteki ubezpieczeń właściciela (profil u
 
 **Dla spółki z o.o.**
 - plan kont i dziennik księgowań, dekretacja faktur, rozrachunki, amortyzacja, bilans otwarcia; faktura w walucie obcej jest odmawiana, bo program nie przelicza jej kursem: sprzedaż przed numerem i wysyłką do KSeF, zakup przed dekretem;
-- zamknięcie okresu, sprawozdanie finansowe, polityka rachunkowości;
-- CIT: dochód podatkowy z wyniku bilansowego, zaliczki, dane do CIT-8.
+- zamknięcie okresu, sprawozdanie finansowe, polityka rachunkowości (zmiana obowiązuje od pierwszego dnia roku obrotowego; amortyzacja bilansowa tylko własna, bo dla spółki kapitałowej nie wolno jej równać do podatkowej);
+- CIT: dochód podatkowy z wyniku bilansowego, zaliczki miesięczne albo kwartalne (kwartały roku kalendarzowego), dane do CIT-8.
 
 **Wspólne**
 - import wyciągów bankowych (MT940, CSV) i dopasowanie płatności do dokumentów;
