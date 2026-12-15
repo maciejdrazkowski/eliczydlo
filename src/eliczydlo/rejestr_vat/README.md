@@ -32,8 +32,7 @@ reżimy — ten pierwszy przetrwał zniesienie drugiego. Tabele `rejestr_vat_*`
 - Zakup (`TDowoduZakupu`): `MK`, `VAT_RR`, `WEW`.
 - Procedury sprzedaży w schemie: `WSTO_EE`, `IED`, `TP`, `TT_WNT`, `TT_D`,
   `MR_T`, `MR_UZ`, `I_42`, `I_63`, `B_SPV`, `B_SPV_DOSTAWA`, `B_MPV_PROWIZJA`.
-  Poza zakresem tej wersji (sprzedaż wyłącznie krajowa B2B/B2G, sekcja 9.9
-  planu — bez WDT/eksportu/importu/marży/bonów) jest tylko `TP` (powiązania,
+  Poza zakresem tej wersji (bez marży, bonów i OSS) jest tylko `TP` (powiązania,
   art. 32 ust. 2 pkt 1 ustawy o VAT) — kolumna `tp` istnieje, domyślnie `0`
   (nabywca będący podmiotem powiązanym ze sprzedawcą dostaje fakturę
   z `tp=1`). Znacznik
@@ -79,3 +78,32 @@ liczą go odpisy z ewidencji ŚT w `kpir` (art. 22d ust. 1 PIT). Do progu
 włącznie koszt wchodzi jak dotąd. Ten sam próg liczy `kpir` dla każdego zakupu
 z flagą środka; VAT nieodliczony w kosztach KPiR (art. 23 ust. 1 pkt 43 lit. a
 tiret drugie PIT) opisuje `kpir/README.md`.
+
+## WNT, import towarów (art. 33a) i dowody wywozu
+
+Moduł `nabycie.py` i tabele `rejestr_vat_nabycie_towarow` (migracja 0167) oraz
+`dowod_wdt_eksportu` (migracja 0168). Wiersz nabycia powstaje z ręcznie wpisanych
+danych dokumentu (faktura dostawcy z UE, zgłoszenie celne), bo faktury z UE nie ma
+w KSeF. Jeden wiersz niesie obie strony rejestru:
+
+- WNT: sprzedażowa K_23 (podstawa) i K_24 (podatek), zakupowa K_42/K_43 (prawo do
+  odliczenia pełne). Dostawca z numerem VAT UE z kraju UE; bez niego odmowa.
+  Kwota po kursie NBP z dnia poprzedzającego obowiązek; obowiązek jak przy WDT
+  (`podatki.momenty.obowiazek_wdt`).
+- import art. 33a: K_25/K_26 i K_42/K_43 z IMP=1; numer zgłoszenia celnego w
+  `dowod`, `NrKontrahenta` = `BRAK`. Obowiązek z dnia dopuszczenia.
+
+Stawka 23, 8 albo 5 % wynika z rodzaju towaru i wpisuje ją użytkownik; inne
+stawki są odmową. Kurs i numer tabeli A podaje użytkownik (program nie ma dostępu
+do NBP); bez nich dla waluty innej niż PLN odmowa.
+
+Dowód wywozu (`dowod_wdt_eksportu`): stawka 0 % dla WDT (`0 WDT`) albo eksportu
+(`0 EX`) wymaga dowodu zapisanego do terminu deklaracji za okres dostawy: 25. dnia
+następnego miesiąca, przesuniętego na dzień roboczy (`nabycie.termin_deklaracji`).
+Przy generowaniu JPK_V7M (także kwartalnego JPK_V7K w miesiącu deklaracji) brak
+dowodu albo dowód po terminie to odmowa z kodem `rejestr_vat.dowod_brak` albo
+`rejestr_vat.dowod_po_terminie`. Program nie wykazuje wtedy stawki 0 % w tym okresie.
+
+Wejście: `rejestr-vat nabycie-wnt`, `rejestr-vat nabycie-import`,
+`rejestr-vat dowod-wdt` w CLI, a w oknie i na stronie „VAT-UE” trzy formularze
+o tej samej funkcji (`uslugi.towary_ue`, reguła 4 `AGENTS.md`).

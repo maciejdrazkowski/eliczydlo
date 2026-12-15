@@ -36,12 +36,14 @@ from decimal import Decimal
 
 from eliczydlo.bledy import VatUeError
 from eliczydlo.faktury.model import prefiks_vat_ue
+from eliczydlo.rejestr_vat import nabycie as rv_nabycie
 from eliczydlo.vat_ue.model import (
     FLAGA_POSREDNIK,
     FLAGA_USLUGA,
     FLAGA_ZWYKLA,
     GRUPA_USL,
     GRUPA_WDT,
+    GRUPA_WNT,
     Klucz,
     klucz_sortowania,
     zaokr_do_zlotych,
@@ -104,6 +106,15 @@ def zbierz(conn: sqlite3.Connection, okres: str) -> StanInformacji:
             _dodaj(sumy, (GRUPA_WDT, prefiks_vat_ue(kod_kraju), nip, flaga), Decimal(k_21))
         if k_12 is not None and rodzaj_id == "vat_ue":
             _dodaj(sumy, (GRUPA_USL, prefiks_vat_ue(kod_kraju), nip, FLAGA_USLUGA), Decimal(k_12))
+
+    # WNT z rejestru nabyć: kwota to podstawa w złotych po kursie (jak w JPK, K_23).
+    for nabycie in rv_nabycie.wiersze_okresu(conn, okres):
+        if nabycie.rodzaj == "WNT":
+            _dodaj(
+                sumy,
+                (GRUPA_WNT, nabycie.kod_kraju_tin, nabycie.nr_kontrahenta, FLAGA_ZWYKLA),
+                nabycie.netto_pln,
+            )
 
     ostrzezenia: list[str] = []
     pozycje: dict[Klucz, int] = {}

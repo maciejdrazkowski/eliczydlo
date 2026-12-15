@@ -161,6 +161,9 @@ MAPA: dict[str, Wpis] = {
     "zapisz_vat_ue": Wpis("vat_ue", "4"),
     "odnotuj_zlozenie_vat_ue": Wpis("vat_ue", "4"),
     "ustaw_posrednika_vat_ue": Wpis("vat_ue", "4"),
+    "zapisz_wnt_ue": Wpis("vat_ue", "4"),
+    "zapisz_import_ue": Wpis("vat_ue", "4"),
+    "zapisz_dowod_wdt_ue": Wpis("vat_ue", "4"),
     # --- etap 4: PIT-11 i danina (informacje od płatnika, wydruk daniny) ---
     "zapisz_informacje_pit11": Wpis("pit11_danina", "4"),
     "usun_informacje_pit11": Wpis("pit11_danina", "4"),

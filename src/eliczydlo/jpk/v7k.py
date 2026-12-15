@@ -46,6 +46,7 @@ from eliczydlo.jpk import do_bajtow
 from eliczydlo.jpk import v7m
 from eliczydlo.jpk.dane import DaneKwartaluV7K
 from eliczydlo.podatki import profil as podatki_profil
+from eliczydlo.rejestr_vat import nabycie as rv_nabycie
 
 #: Przestrzeń nazw wzoru JPK_V7K(3) — różni się od V7M ostatnim składnikiem
 #: (14089 wobec 14090); pary wzorów kwartalnego i miesięcznego publikowane są
@@ -57,11 +58,12 @@ _NS_ETD = "http://crd.gov.pl/xml/schematy/dziedzinowe/mf/2022/09/13/eD/Definicje
 _KOD_SYSTEMOWY = "JPK_V7K (3)"
 
 #: Zdanie o wyłączeniach z metody kwartalnej, których program NIE MA JAK
-#: sprawdzić (nie trzyma danych o dostawach z załącznika nr 15, o importach
-#: art. 33a ust. 1 ani o stwierdzonych naruszeniach obowiązku z art. 19a
-#: ustawy Prawo przedsiębiorców) — pokazuje je ekran VAT i JPK (okno i
-#: strona) przy podatniku kwartalnym. Tekst ustawy: t.j. Dz.U. 2026
-#: poz. 1263, art. 99 ust. 3a-3e.
+#: sprawdzić (nie trzyma danych o dostawach z załącznika nr 15 ani o
+#: stwierdzonych naruszeniach obowiązku z art. 19a ustawy Prawo
+#: przedsiębiorców). Import towarów z art. 33a program ewidencjonuje w
+#: rejestrze nabyć, więc to zdanie go nie obejmuje. Pokazuje je ekran VAT i
+#: JPK (okno i strona) przy podatniku kwartalnym. Tekst ustawy: t.j. Dz.U.
+#: 2026 poz. 1263, art. 99 ust. 3a-3e.
 WYKLUCZENIA_KWARTALNE = (
     "Metody kwartalnej NIE wolno stosować, gdy w danym kwartale albo w 4 "
     "poprzedzających je kwartałach dostawy towarów z załącznika nr 15 przekroczyły "
@@ -70,8 +72,8 @@ WYKLUCZENIA_KWARTALNE = (
     "kwartale, w którym taki import nastąpił (art. 99 ust. 3a pkt 3 i ust. 3d), "
     "oraz od stwierdzenia naruszenia obowiązku umożliwiania zapłaty instrumentem "
     "płatniczym (art. 99 ust. 3e). W każdym z tych przypadków deklaracje wracają "
-    "na okresy miesięczne. Program nie ma o tych zdarzeniach danych — sprawdź je "
-    "sam, zanim złożysz deklaracje kwartalne."
+    "na okresy miesięczne. Program nie ma danych o załączniku nr 15 ani o naruszeniach "
+    "z art. 19a: sprawdź je sam, zanim złożysz deklaracje kwartalne."
 )
 
 
@@ -262,6 +264,15 @@ def generuj(
         wytworzenie = data_wytworzenia or zegar.teraz()
 
         rok_okresu, miesiac_okresu = int(okres[:4]), int(okres[5:7])
+        if dane.z_deklaracja:
+            # Deklaracja kwartalna obejmuje trzy miesiące kwartału: dowody wywozu
+            # liczą się z całego kwartału, a termin jest 25. po jego końcu.
+            kwartal_okresy = tuple(
+                f"{rok_okresu}-{m:02d}" for m in range(miesiac_okresu - 2, miesiac_okresu + 1)
+            )
+            rv_nabycie.sprawdz_dowody_zerowe(
+                conn, kwartal_okresy, rv_nabycie.termin_deklaracji(okres)
+            )
 
         # Kolejność odczytów configu i `kod_urzedu_dla_okresu` przeniesiona z
         # `jpk.v7m.generuj` bez zmian (świadoma kolejność zgłaszania braków

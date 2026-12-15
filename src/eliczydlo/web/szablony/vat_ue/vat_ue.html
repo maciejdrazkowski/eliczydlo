@@ -78,4 +78,90 @@
     <button type="submit">Zapisz flagę</button>
   </form>
 </section>
+<section aria-labelledby="naglowek-wnt">
+  <div class="karta-naglowek"><h2 id="naglowek-wnt">Nabycie WNT z UE</h2></div>
+  <p class="podtytul">Faktura dostawcy z państwa UE: podstawa i VAT trafiają do rejestru po obu stronach (K_23/K_24 i K_42/K_43) oraz do grupy 2 informacji VAT-UE. Kurs NBP i tabelę podajesz z dnia poprzedzającego obowiązek; dla PLN zostaw puste.</p>
+  <form method="post" action="/vat-ue/nabycie-wnt">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <input type="hidden" name="token_operacji" value="{{ token_wnt }}">
+    <label for="wnt-dowod">Numer faktury dostawcy</label>
+    <input type="text" id="wnt-dowod" name="dowod" required>
+    <label for="wnt-dostawca">Nazwa dostawcy</label>
+    <input type="text" id="wnt-dostawca" name="dostawca" required>
+    <label for="wnt-kraj">Kraj dostawcy (kod ISO)</label>
+    <input type="text" id="wnt-kraj" name="kraj" maxlength="2" required>
+    <label for="wnt-nr-vat">Numer VAT UE dostawcy (z kodem kraju)</label>
+    <input type="text" id="wnt-nr-vat" name="nr_vat" required>
+    <label for="wnt-data-dostawy">Data dostawy (RRRR-MM-DD)</label>
+    <input type="text" id="wnt-data-dostawy" name="data_dostawy" required>
+    <label for="wnt-data-wystawienia">Data wystawienia (RRRR-MM-DD)</label>
+    <input type="text" id="wnt-data-wystawienia" name="data_wystawienia" required>
+    <label for="wnt-waluta">Waluta faktury (kod ISO)</label>
+    <input type="text" id="wnt-waluta" name="waluta" maxlength="3" required>
+    <label for="wnt-kwota">Netto w walucie faktury</label>
+    <input type="text" id="wnt-kwota" name="kwota" inputmode="decimal" required>
+    <label for="wnt-stawka">Stawka VAT</label>
+    <select id="wnt-stawka" name="stawka">
+      <option value="23">23 %</option>
+      <option value="8">8 %</option>
+      <option value="5">5 %</option>
+    </select>
+    <label for="wnt-kurs">Kurs NBP (poza PLN)</label>
+    <input type="text" id="wnt-kurs" name="kurs" inputmode="decimal">
+    <label for="wnt-tabela">Numer tabeli NBP (np. 173/A/NBP/2026)</label>
+    <input type="text" id="wnt-tabela" name="tabela">
+    <button type="submit">Zapisz WNT</button>
+  </form>
+</section>
+
+<section aria-labelledby="naglowek-import">
+  <div class="karta-naglowek"><h2 id="naglowek-import">Import towarów (art. 33a)</h2></div>
+  <p class="podtytul">Towar z kraju spoza UE, VAT rozliczany w deklaracji (K_25/K_26 i K_42/K_43). Podstawa z dokumentu celnego, numer zgłoszenia celnego jako numer dokumentu.</p>
+  <form method="post" action="/vat-ue/nabycie-import">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <input type="hidden" name="token_operacji" value="{{ token_import }}">
+    <label for="imp-dowod">Numer zgłoszenia celnego</label>
+    <input type="text" id="imp-dowod" name="dowod" required>
+    <label for="imp-dostawca">Nazwa dostawcy spoza UE</label>
+    <input type="text" id="imp-dostawca" name="dostawca" required>
+    <label for="imp-data">Data dopuszczenia (RRRR-MM-DD)</label>
+    <input type="text" id="imp-data" name="data_dopuszczenia" required>
+    <label for="imp-waluta">Waluta (kod ISO)</label>
+    <input type="text" id="imp-waluta" name="waluta" maxlength="3" required>
+    <label for="imp-kwota">Podstawa w walucie</label>
+    <input type="text" id="imp-kwota" name="kwota" inputmode="decimal" required>
+    <label for="imp-stawka">Stawka VAT</label>
+    <select id="imp-stawka" name="stawka">
+      <option value="23">23 %</option>
+      <option value="8">8 %</option>
+      <option value="5">5 %</option>
+    </select>
+    <label for="imp-kurs">Kurs NBP (poza PLN)</label>
+    <input type="text" id="imp-kurs" name="kurs" inputmode="decimal">
+    <label for="imp-tabela">Numer tabeli NBP (np. 170/A/NBP/2026)</label>
+    <input type="text" id="imp-tabela" name="tabela">
+    <button type="submit">Zapisz import</button>
+  </form>
+</section>
+
+<section aria-labelledby="naglowek-dowod">
+  <div class="karta-naglowek"><h2 id="naglowek-dowod">Dowód wywozu (stawka 0 %)</h2></div>
+  <p class="podtytul">Dowód wywozu dla faktury WDT albo eksportu. Bez dowodu zapisanego do terminu deklaracji za okres dostawy program nie wykaże stawki 0 % w tej deklaracji. Wpisz id faktury sprzedaży.</p>
+  <form method="post" action="/vat-ue/dowod-wdt">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <input type="hidden" name="token_operacji" value="{{ token_dowod }}">
+    <label for="dowod-faktura">Id faktury</label>
+    <input type="text" id="dowod-faktura" name="faktura_id" inputmode="numeric" required>
+    <label for="dowod-rodzaj">Rodzaj</label>
+    <select id="dowod-rodzaj" name="rodzaj">
+      <option value="WDT">WDT</option>
+      <option value="EKS">eksport</option>
+    </select>
+    <label for="dowod-data">Data otrzymania dowodu (RRRR-MM-DD)</label>
+    <input type="text" id="dowod-data" name="data_otrzymania" required>
+    <label for="dowod-dokument">Dokument (np. numer CMR, MRN)</label>
+    <input type="text" id="dowod-dokument" name="dokument" required>
+    <button type="submit">Zapisz dowód</button>
+  </form>
+</section>
 {% endblock %}

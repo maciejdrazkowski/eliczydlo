@@ -59,6 +59,9 @@ def test_strona_vat_ue_pokazuje_okres_i_wszystkie_formularze(klient, konto, zega
     assert 'action="/vat-ue/generuj"' in odp.text
     assert 'action="/vat-ue/odnotuj"' in odp.text
     assert 'action="/vat-ue/posrednik"' in odp.text
+    assert 'action="/vat-ue/nabycie-wnt"' in odp.text
+    assert 'action="/vat-ue/nabycie-import"' in odp.text
+    assert 'action="/vat-ue/dowod-wdt"' in odp.text
 
 
 @pokrywa_mutacje("zapisz_vat_ue")
@@ -127,3 +130,114 @@ def test_posrednik_zapisuje_flage_na_wdt(klient, konto, zegar, ustawienia, baza_
         "SELECT vat_ue_posrednik FROM faktura_sprzedazy WHERE id = ?", (faktura_id,)
     ).fetchone()[0]
     assert flaga == 1
+
+
+def _pola_wnt(**zmiany: str) -> dict[str, str]:
+    pola = {
+        "dowod": "DE-FV/2026/9",
+        "dostawca": "Muster GmbH",
+        "kraj": "DE",
+        "nr_vat": "DE123456789",
+        "data_dostawy": "2026-09-10",
+        "data_wystawienia": "2026-09-10",
+        "waluta": "EUR",
+        "kwota": "1000",
+        "stawka": "23",
+        "kurs": "4,30",
+        "tabela": "173/A/NBP/2026",
+    }
+    pola.update(zmiany)
+    return pola
+
+
+@pokrywa_mutacje("zapisz_wnt_ue")
+def test_wnt_z_formularza_zapisuje_wiersz_1000_eur_po_430(klient, konto, zegar, ustawienia, baza_ksiegowa):
+    csrf = zaloguj(klient, zegar)
+    odp = klient.post(
+        "/vat-ue/nabycie-wnt",
+        data={"csrf": csrf, "token_operacji": TOKEN, **_pola_wnt()},
+    )
+    assert "WNT zapisany w okresie 2026-09" in odp.text
+    # 1000 EUR x 4,30 = 4300,00 zł; 23 % = 989,00 zł (K_23/K_24, K_42/K_43).
+    wiersz = baza_ksiegowa.execute(
+        "SELECT rodzaj, nr_kontrahenta, netto_pln, podatek_pln FROM rejestr_vat_nabycie_towarow"
+    ).fetchone()
+    assert tuple(wiersz) == ("WNT", "123456789", "4300.00", "989.00")
+
+
+@pokrywa_mutacje("zapisz_wnt_ue")
+def test_wnt_bez_numeru_vat_ue_odmawia_i_nie_pisze(klient, konto, zegar, ustawienia, baza_ksiegowa):
+    csrf = zaloguj(klient, zegar)
+    odp = klient.post(
+        "/vat-ue/nabycie-wnt",
+        data={"csrf": csrf, "token_operacji": TOKEN, **_pola_wnt(kraj="US", nr_vat="US123456789")},
+    )
+    assert "nie jest takim państwem" in odp.text
+    assert baza_ksiegowa.execute("SELECT COUNT(*) FROM rejestr_vat_nabycie_towarow").fetchone()[0] == 0
+
+
+@pokrywa_mutacje("zapisz_import_ue")
+def test_import_z_formularza_zapisuje_k25_k26(klient, konto, zegar, ustawienia, baza_ksiegowa):
+    csrf = zaloguj(klient, zegar)
+    odp = klient.post(
+        "/vat-ue/nabycie-import",
+        data={
+            "csrf": csrf,
+            "token_operacji": TOKEN,
+            "dowod": "23PL123456789012ABC",
+            "dostawca": "Shenzhen Parts Ltd",
+            "data_dopuszczenia": "2026-09-05",
+            "waluta": "USD",
+            "kwota": "2000",
+            "stawka": "23",
+            "kurs": "3,70",
+            "tabela": "170/A/NBP/2026",
+        },
+    )
+    # 2000 USD x 3,70 = 7400,00 zł; 23 % = 1702,00 zł.
+    assert "Import zapisany w okresie 2026-09: podstawa 7400.00 zł, VAT 1702.00 zł." in odp.text
+    wiersz = baza_ksiegowa.execute(
+        "SELECT rodzaj, netto_pln, podatek_pln FROM rejestr_vat_nabycie_towarow"
+    ).fetchone()
+    assert tuple(wiersz) == ("IMP", "7400.00", "1702.00")
+
+
+@pokrywa_mutacje("zapisz_dowod_wdt_ue")
+def test_dowod_wdt_zapisuje_dowod_dla_faktury(klient, konto, zegar, ustawienia, baza_ksiegowa):
+    csrf = zaloguj(klient, zegar)
+    faktura_id = _wdt(baza_ksiegowa, 1)
+    odp = klient.post(
+        "/vat-ue/dowod-wdt",
+        data={
+            "csrf": csrf,
+            "token_operacji": TOKEN,
+            "faktura_id": str(faktura_id),
+            "rodzaj": "WDT",
+            "data_otrzymania": "2026-10-20",
+            "dokument": "CMR 17/2026",
+        },
+    )
+    assert f"Dowód wywozu zapisany dla faktury {faktura_id}." in odp.text
+    wiersz = baza_ksiegowa.execute(
+        "SELECT rodzaj, data_otrzymania, dokument FROM dowod_wdt_eksportu WHERE faktura_sprzedazy_id = ?",
+        (faktura_id,),
+    ).fetchone()
+    assert tuple(wiersz) == ("WDT", "2026-10-20", "CMR 17/2026")
+
+
+@pokrywa_mutacje("zapisz_dowod_wdt_ue")
+def test_dowod_bez_numeru_faktury_to_odmowa(klient, konto, zegar, ustawienia, baza_ksiegowa):
+    csrf = zaloguj(klient, zegar)
+    odp = klient.post(
+        "/vat-ue/dowod-wdt",
+        data={
+            "csrf": csrf,
+            "token_operacji": TOKEN,
+            "faktura_id": "abc",
+            "rodzaj": "WDT",
+            "data_otrzymania": "2026-10-20",
+            "dokument": "CMR",
+        },
+    )
+    assert "Podaj numer id faktury sprzedaży" in odp.text
+    assert baza_ksiegowa.execute("SELECT COUNT(*) FROM dowod_wdt_eksportu").fetchone()[0] == 0

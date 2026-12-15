@@ -12,8 +12,9 @@ Klucz pozycji: (grupa, kraj, nr_vat, flaga).
   * grupa 'USL' — usługa art. 28b na rzecz podatnika UE (Grupa3, P_U*),
     flaga zawsze 0, bo schema nie ma dla niej P_xd.
 
-WNT (Grupa2) NIE wchodzi tu. Brak źródła danych zakupowych i brak ujęcia
-WNT w JPK_V7M i w KPiR: opis w WYNIK-vat-ue.md, decyzja właściciela.
+  * grupa 'WNT': wewnątrzwspólnotowe nabycie towarów (Grupa2 w schemie, P_N*),
+    źródło: rejestr nabyć (`rejestr_vat.nabycie`), flaga zawsze 1, bo program
+    nie prowadzi trójstronnych nabyć.
 
 Kwoty w PEŁNYCH ZŁOTYCH: TKwotaC to xsd:integer. Zaokrąglenie half-up jest
 JEDNO, na sumie pozycji (doradca, 07.12.2026), nie na każdej fakturze.
@@ -24,10 +25,11 @@ from __future__ import annotations
 from decimal import ROUND_HALF_UP, Decimal
 
 GRUPA_WDT = "WDT"
+GRUPA_WNT = "WNT"
 GRUPA_USL = "USL"
 
 #: Kolejność grup w XML (Grupa1 przed Grupa3) — schema wymaga jej wprost.
-KOLEJNOSC_GRUP: tuple[str, ...] = (GRUPA_WDT, GRUPA_USL)
+KOLEJNOSC_GRUP: tuple[str, ...] = (GRUPA_WDT, GRUPA_WNT, GRUPA_USL)
 
 FLAGA_ZWYKLA = 1
 FLAGA_POSREDNIK = 2

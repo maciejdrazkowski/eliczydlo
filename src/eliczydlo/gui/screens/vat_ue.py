@@ -1,19 +1,21 @@
 """Ekran „VAT-UE” — informacja podsumowująca i korekta VAT-UEK za miesiąc.
 
-Ekran niczego nie liczy: stan, generowanie pliku, odnotowanie złożenia i flaga
-pośrednika idą przez `polecenia.*_vat_ue` (ta sama funkcja co CLI `vat-ue` i
-strona „/vat-ue”). Każde wywołanie biegnie w wątku bazy (`WatekBazy`), a wynik
+Ekran niczego nie liczy: stan, generowanie pliku, odnotowanie złożenia, flaga
+pośrednika, nabycie WNT, import towarów i dowód wywozu idą przez `polecenia.*`
+(te same funkcje co CLI i strona „/vat-ue”). Każde wywołanie biegnie w wątku bazy (`WatekBazy`), a wynik
 wraca sygnałem. Program niczego nie wysyła do urzędu.
 """
 
 from __future__ import annotations
 
+from dataclasses import dataclass
 from typing import cast
 
 from PySide6.QtWidgets import (
     QAbstractItemView,
     QCheckBox,
     QComboBox,
+    QFormLayout,
     QHBoxLayout,
     QHeaderView,
     QLabel,
@@ -36,16 +38,53 @@ from eliczydlo.gui.powloka import (
     zastosuj_wyglad_tabeli,
 )
 from eliczydlo.gui.watek_bazy import WatekBazy
+from eliczydlo.rejestr_vat.nabycie import WynikNabycia
 from eliczydlo.uslugi.vat_ue import WpisInformacji, WynikInformacji
 
 _POL_STAN = "vat_ue_stan"
 _POL_GENERUJ = "vat_ue_generuj"
 _POL_ODNOTUJ = "vat_ue_odnotuj"
 _POL_POSREDNIK = "vat_ue_posrednik"
+_POL_WNT = "vat_ue_wnt"
+_POL_IMPORT = "vat_ue_import"
+_POL_DOWOD = "vat_ue_dowod"
 
 RODZAJE = ("VAT-UE", "VAT-UEK")
 _KOLUMNY_WPISOW = ("Rodzaj", "SHA-256", "Złożono")
 _INDEKS_RODZAJ, _INDEKS_SHA, _INDEKS_ZLOZONO = range(3)
+
+
+@dataclass
+class _Formularz:
+    """Formularz wierszy: pole tekstowe na każdą pozycję, a stawka VAT albo rodzaj dowodu z listy."""
+
+    widget: QWidget
+    uklad: QFormLayout
+    pola: dict[str, QLineEdit]
+    stawka: QComboBox | None = None
+    rodzaj: QComboBox | None = None
+
+
+def _formularz(
+    pola: tuple[tuple[str, str], ...], *, stawka: bool = False, rodzaj: bool = False
+) -> _Formularz:
+    widget = QWidget()
+    uklad = QFormLayout(widget)
+    edycje: dict[str, QLineEdit] = {}
+    for etykieta, nazwa in pola:
+        edycja = QLineEdit()
+        uklad.addRow(QLabel(etykieta), edycja)
+        edycje[nazwa] = edycja
+    wynik = _Formularz(widget=widget, uklad=uklad, pola=edycje)
+    if stawka:
+        wynik.stawka = QComboBox()
+        wynik.stawka.addItems(["23", "8", "5"])
+        uklad.addRow(QLabel("Stawka VAT (%)"), wynik.stawka)
+    if rodzaj:
+        wynik.rodzaj = QComboBox()
+        wynik.rodzaj.addItems(["WDT", "EKS"])
+        uklad.addRow(QLabel("Rodzaj dowodu"), wynik.rodzaj)
+    return wynik
 
 
 def _kontener(uklad: QHBoxLayout) -> QWidget:
@@ -135,6 +174,60 @@ class EkranVatUe(QWidget):
         self._karta_posrednik = Karta("Pośrednik na WDT")
         self._karta_posrednik.dodaj(_kontener(pasek_posrednik))
 
+        # --- nabycia i dowody (rejestr VAT, VAT-UE grupa 2) ---
+        self._wnt = _formularz(
+            (
+                ("Numer faktury dostawcy", "dowod"),
+                ("Nazwa dostawcy", "dostawca"),
+                ("Kraj dostawcy (ISO)", "kraj"),
+                ("Numer VAT UE dostawcy", "nr_vat"),
+                ("Data dostawy (RRRR-MM-DD)", "data_dostawy"),
+                ("Data wystawienia (RRRR-MM-DD)", "data_wystawienia"),
+                ("Waluta faktury (ISO)", "waluta"),
+                ("Netto w walucie faktury", "kwota"),
+                ("Kurs NBP (poza PLN)", "kurs"),
+                ("Numer tabeli NBP", "tabela"),
+            ),
+            stawka=True,
+        )
+        self._przycisk_wnt = QPushButton("Zapisz WNT")
+        self._przycisk_wnt.clicked.connect(self.zapisz_wnt)
+        self._wnt.uklad.addRow(self._przycisk_wnt)
+        self._karta_wnt = Karta("Nabycie WNT z UE")
+        self._karta_wnt.dodaj(self._wnt.widget)
+
+        self._import = _formularz(
+            (
+                ("Numer zgłoszenia celnego", "dowod"),
+                ("Nazwa dostawcy spoza UE", "dostawca"),
+                ("Data dopuszczenia (RRRR-MM-DD)", "data_dopuszczenia"),
+                ("Waluta (ISO)", "waluta"),
+                ("Podstawa w walucie", "kwota"),
+                ("Kurs NBP (poza PLN)", "kurs"),
+                ("Numer tabeli NBP", "tabela"),
+            ),
+            stawka=True,
+        )
+        self._przycisk_import = QPushButton("Zapisz import")
+        self._przycisk_import.clicked.connect(self.zapisz_import)
+        self._import.uklad.addRow(self._przycisk_import)
+        self._karta_import = Karta("Import towarów (art. 33a)")
+        self._karta_import.dodaj(self._import.widget)
+
+        self._dowod = _formularz(
+            (
+                ("Id faktury sprzedaży", "faktura"),
+                ("Data otrzymania dowodu (RRRR-MM-DD)", "data_otrzymania"),
+                ("Dokument (CMR, MRN)", "dokument"),
+            ),
+            rodzaj=True,
+        )
+        self._przycisk_dowod = QPushButton("Zapisz dowód")
+        self._przycisk_dowod.clicked.connect(self.zapisz_dowod)
+        self._dowod.uklad.addRow(self._przycisk_dowod)
+        self._karta_dowod = Karta("Dowód wywozu (stawka 0 %)")
+        self._karta_dowod.dodaj(self._dowod.widget)
+
         # --- wynik ---
         self._wynik = QPlainTextEdit()
         self._wynik.setReadOnly(True)
@@ -148,13 +241,16 @@ class EkranVatUe(QWidget):
         uklad.addWidget(self._karta_generuj)
         uklad.addWidget(self._karta_odnotuj)
         uklad.addWidget(self._karta_posrednik)
+        uklad.addWidget(self._karta_wnt)
+        uklad.addWidget(self._karta_import)
+        uklad.addWidget(self._karta_dowod)
         uklad.addWidget(self._karta_wynik, 1)
 
         self._zajetosc = NakladkaZajetosci(self)
 
         self._watek.wynik_gotowy.connect(self._wynik_gotowy)
         router = self._watek.router_bledow
-        for pol in (_POL_STAN, _POL_GENERUJ, _POL_ODNOTUJ, _POL_POSREDNIK):
+        for pol in (_POL_STAN, _POL_GENERUJ, _POL_ODNOTUJ, _POL_POSREDNIK, _POL_WNT, _POL_IMPORT, _POL_DOWOD):
             router.zarejestruj(pol, self._blad)
 
     # --- zlecenia ---
@@ -202,6 +298,63 @@ class EkranVatUe(QWidget):
             opis="Flaga pośrednika",
         )
 
+    def zapisz_wnt(self) -> None:
+        f = self._wnt.pola
+        self._ustaw_zajety(True)
+        self._kontekst.wyslij(
+            self._watek,
+            _POL_WNT,
+            polecenia.zapisz_wnt_ue,
+            f["dowod"].text().strip(),
+            f["dostawca"].text().strip(),
+            f["kraj"].text().strip(),
+            f["nr_vat"].text().strip(),
+            f["data_dostawy"].text().strip(),
+            f["data_wystawienia"].text().strip(),
+            f["waluta"].text().strip(),
+            f["kwota"].text().strip(),
+            self._wnt.stawka.currentText(),
+            f["kurs"].text().strip() or None,
+            f["tabela"].text().strip() or None,
+            opis="Nabycie WNT",
+        )
+
+    def zapisz_import(self) -> None:
+        f = self._import.pola
+        self._ustaw_zajety(True)
+        self._kontekst.wyslij(
+            self._watek,
+            _POL_IMPORT,
+            polecenia.zapisz_import_ue,
+            f["dowod"].text().strip(),
+            f["dostawca"].text().strip(),
+            f["data_dopuszczenia"].text().strip(),
+            f["waluta"].text().strip(),
+            f["kwota"].text().strip(),
+            self._import.stawka.currentText(),
+            f["kurs"].text().strip() or None,
+            f["tabela"].text().strip() or None,
+            opis="Import towarów",
+        )
+
+    def zapisz_dowod(self) -> None:
+        f = self._dowod.pola
+        tekst = f["faktura"].text().strip()
+        if not tekst.isdigit():
+            self._wynik.setPlainText("Podaj numer id faktury sprzedaży (liczbę) przed zapisem dowodu wywozu.")
+            return
+        self._ustaw_zajety(True)
+        self._kontekst.wyslij(
+            self._watek,
+            _POL_DOWOD,
+            polecenia.zapisz_dowod_wdt_ue,
+            int(tekst),
+            self._dowod.rodzaj.currentText(),
+            f["data_otrzymania"].text().strip(),
+            f["dokument"].text().strip(),
+            opis="Dowód wywozu",
+        )
+
     # --- wyniki ---
 
     def _wynik_gotowy(self, id_polecenia: object, wynik: object) -> None:
@@ -218,6 +371,18 @@ class EkranVatUe(QWidget):
             self._odswiez_stan()
         elif id_polecenia == _POL_POSREDNIK:
             self._wynik.setPlainText("Flaga pośrednika zapisana.")
+        elif id_polecenia == _POL_WNT:
+            w = cast(WynikNabycia, wynik)
+            self._wynik.setPlainText(
+                f"WNT zapisany w okresie {w.okres}: podstawa {w.netto_pln} zł, VAT {w.podatek_pln} zł."
+            )
+        elif id_polecenia == _POL_IMPORT:
+            w = cast(WynikNabycia, wynik)
+            self._wynik.setPlainText(
+                f"Import zapisany w okresie {w.okres}: podstawa {w.netto_pln} zł, VAT {w.podatek_pln} zł."
+            )
+        elif id_polecenia == _POL_DOWOD:
+            self._wynik.setPlainText(f"Dowód wywozu zapisany (id {wynik}).")
 
     def _pokaz_stan(self, wpisy: tuple[WpisInformacji, ...]) -> None:
         self._tabela.setRowCount(len(wpisy))
@@ -248,6 +413,9 @@ class EkranVatUe(QWidget):
         self._przycisk_generuj.setEnabled(not zajety)
         self._przycisk_odnotuj.setEnabled(not zajety)
         self._przycisk_posrednik.setEnabled(not zajety)
+        self._przycisk_wnt.setEnabled(not zajety)
+        self._przycisk_import.setEnabled(not zajety)
+        self._przycisk_dowod.setEnabled(not zajety)
         if zajety:
             self._zajetosc.pokaz("Przetwarzanie…")
         else:

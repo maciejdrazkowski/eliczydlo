@@ -6468,6 +6468,86 @@ def _polecenie_rejestr_vat_eksportuj_zakup(args: argparse.Namespace) -> int:
     return 0
 
 
+def _polecenie_rejestr_vat_nabycie_wnt(args: argparse.Namespace) -> int:
+    """`rejestr-vat nabycie-wnt`: WNT z faktury dostawcy z UE. Ta sama funkcja co
+    okno i strona (`uslugi.towary_ue`)."""
+    from eliczydlo.uslugi import towary_ue as uslugi_towary_ue
+
+    cfg, conn = _otworz_baze(args)
+    try:
+        wynik = uslugi_towary_ue.zapisz_wnt(
+            conn,
+            kontekst=_kontekst(cfg, f"rejestr-vat nabycie-wnt {args.dowod}"),
+            dowod=args.dowod,
+            nazwa_dostawcy=args.dostawca,
+            kraj_dostawcy=args.kraj,
+            nr_vat_dostawcy=args.nr_vat,
+            data_dostawy=args.data_dostawy,
+            data_wystawienia=args.data_wystawienia,
+            waluta=args.waluta,
+            kwota=args.kwota,
+            stawka_vat=args.stawka,
+            kurs=args.kurs,
+            tabela_nbp=args.tabela,
+        )
+        print(
+            f"WNT zapisany: id={wynik.id}, okres {wynik.okres}, podstawa {wynik.netto_pln} zł "
+            f"(K_23, K_42), VAT {wynik.podatek_pln} zł (K_24, K_43)."
+        )
+    finally:
+        conn.close()
+    return 0
+
+
+def _polecenie_rejestr_vat_nabycie_import(args: argparse.Namespace) -> int:
+    """`rejestr-vat nabycie-import`: import towarów z art. 33a. Ta sama funkcja co
+    okno i strona (`uslugi.towary_ue`)."""
+    from eliczydlo.uslugi import towary_ue as uslugi_towary_ue
+
+    cfg, conn = _otworz_baze(args)
+    try:
+        wynik = uslugi_towary_ue.zapisz_import(
+            conn,
+            kontekst=_kontekst(cfg, f"rejestr-vat nabycie-import {args.dowod}"),
+            dowod=args.dowod,
+            nazwa_dostawcy=args.dostawca,
+            data_dopuszczenia=args.data_dopuszczenia,
+            waluta=args.waluta,
+            kwota=args.kwota,
+            stawka_vat=args.stawka,
+            kurs=args.kurs,
+            tabela_nbp=args.tabela,
+        )
+        print(
+            f"Import zapisany: id={wynik.id}, okres {wynik.okres}, podstawa {wynik.netto_pln} zł "
+            f"(K_25, K_42), VAT {wynik.podatek_pln} zł (K_26, K_43)."
+        )
+    finally:
+        conn.close()
+    return 0
+
+
+def _polecenie_rejestr_vat_dowod_wdt(args: argparse.Namespace) -> int:
+    """`rejestr-vat dowod-wdt`: dowód wywozu dla WDT albo eksportu. Ta sama funkcja
+    co okno i strona (`uslugi.towary_ue`)."""
+    from eliczydlo.uslugi import towary_ue as uslugi_towary_ue
+
+    cfg, conn = _otworz_baze(args)
+    try:
+        id_dowodu = uslugi_towary_ue.zapisz_dowod(
+            conn,
+            kontekst=_kontekst(cfg, f"rejestr-vat dowod-wdt faktura {args.faktura}"),
+            faktura_sprzedazy_id=args.faktura,
+            rodzaj=args.rodzaj,
+            data_otrzymania=args.data_otrzymania,
+            dokument=args.dokument,
+        )
+        print(f"Dowód wywozu zapisany: id={id_dowodu} dla faktury id={args.faktura}.")
+    finally:
+        conn.close()
+    return 0
+
+
 def _polecenie_bank_rozrachunki(args: argparse.Namespace) -> int:
     from eliczydlo.bank import rozrachunki
 
@@ -13309,6 +13389,48 @@ def _uruchom(argv: list[str] | None = None) -> int:
         "eksportuj-zakup", help="zregeneruj dane/eksport/rejestr-vat-zakup-{rok}.csv"
     )
 
+    nabycie_wnt_parser = rejestr_vat_sub.add_parser(
+        "nabycie-wnt",
+        help="WNT: faktura dostawcy z UE (K_23/K_24, K_42/K_43, VAT-UE grupa 2)",
+    )
+    nabycie_wnt_parser.add_argument("--dowod", required=True, help="numer faktury dostawcy")
+    nabycie_wnt_parser.add_argument("--dostawca", required=True, help="nazwa dostawcy")
+    nabycie_wnt_parser.add_argument("--kraj", required=True, help="kod ISO kraju dostawcy, np. DE")
+    nabycie_wnt_parser.add_argument(
+        "--nr-vat", required=True, help="numer VAT UE dostawcy z prefiksem, np. DE123456789"
+    )
+    nabycie_wnt_parser.add_argument("--data-dostawy", required=True, metavar="RRRR-MM-DD")
+    nabycie_wnt_parser.add_argument("--data-wystawienia", required=True, metavar="RRRR-MM-DD")
+    nabycie_wnt_parser.add_argument("--waluta", required=True, help="kod ISO waluty faktury, np. EUR")
+    nabycie_wnt_parser.add_argument("--kwota", required=True, help="netto w walucie faktury")
+    nabycie_wnt_parser.add_argument("--stawka", required=True, choices=["23", "8", "5"])
+    nabycie_wnt_parser.add_argument(
+        "--kurs", default=None, help="kurs średni NBP z dnia poprzedzającego obowiązek (poza PLN)"
+    )
+    nabycie_wnt_parser.add_argument("--tabela", default=None, help="numer tabeli A, np. 173/A/NBP/2026")
+    nabycie_import_parser = rejestr_vat_sub.add_parser(
+        "nabycie-import",
+        help="import towarów rozliczany w deklaracji (art. 33a): K_25/K_26, K_42/K_43",
+    )
+    nabycie_import_parser.add_argument("--dowod", required=True, help="numer zgłoszenia celnego")
+    nabycie_import_parser.add_argument("--dostawca", required=True, help="nazwa dostawcy spoza UE")
+    nabycie_import_parser.add_argument("--data-dopuszczenia", required=True, metavar="RRRR-MM-DD")
+    nabycie_import_parser.add_argument("--waluta", required=True, help="kod ISO waluty, np. PLN albo USD")
+    nabycie_import_parser.add_argument("--kwota", required=True, help="podstawa z dokumentu celnego")
+    nabycie_import_parser.add_argument("--stawka", required=True, choices=["23", "8", "5"])
+    nabycie_import_parser.add_argument("--kurs", default=None, help="kurs NBP (poza PLN)")
+    nabycie_import_parser.add_argument("--tabela", default=None, help="numer tabeli A, np. 173/A/NBP/2026")
+    dowod_wdt_parser = rejestr_vat_sub.add_parser(
+        "dowod-wdt",
+        help="dowód wywozu dla faktury WDT albo eksportu: stawka 0 %% w deklaracji tylko z dowodem do terminu",
+    )
+    dowod_wdt_parser.add_argument(
+        "--faktura", required=True, type=int, metavar="ID", help="id faktury sprzedaży"
+    )
+    dowod_wdt_parser.add_argument("--rodzaj", required=True, choices=["WDT", "EKS"])
+    dowod_wdt_parser.add_argument("--data-otrzymania", required=True, metavar="RRRR-MM-DD")
+    dowod_wdt_parser.add_argument("--dokument", required=True, help="np. numer CMR, MRN, potwierdzenie")
+
     # --- kontrahenci ---
     kontrahenci_parser = subparsers.add_parser("kontrahenci", help="weryfikacja kontrahentów")
     kontrahenci_sub = kontrahenci_parser.add_subparsers(dest="kontrahenci_polecenie")
@@ -15103,6 +15225,12 @@ def _uruchom(argv: list[str] | None = None) -> int:
             return _polecenie_rejestr_vat_eksportuj_sprzedaz(args)
         if args.rejestr_vat_polecenie == "eksportuj-zakup":
             return _polecenie_rejestr_vat_eksportuj_zakup(args)
+        if args.rejestr_vat_polecenie == "nabycie-wnt":
+            return _polecenie_rejestr_vat_nabycie_wnt(args)
+        if args.rejestr_vat_polecenie == "nabycie-import":
+            return _polecenie_rejestr_vat_nabycie_import(args)
+        if args.rejestr_vat_polecenie == "dowod-wdt":
+            return _polecenie_rejestr_vat_dowod_wdt(args)
 
     # --- parytet z oknem ---
     # Bramy rodzaju księgi grup `kpir` i `podatki` biegną wyżej, w ich

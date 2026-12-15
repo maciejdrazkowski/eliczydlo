@@ -43,6 +43,7 @@ from eliczydlo.jpk import dane as jpk_dane
 from eliczydlo.jpk import do_bajtow
 from eliczydlo.jpk.dane import DaneKwartaluV7K, DaneOkresuJPK, WierszSprzedazy, WierszZakupu, pole_deklaracji
 from eliczydlo.podatki import profil as podatki_profil
+from eliczydlo.rejestr_vat import nabycie as rv_nabycie
 
 _NS_MAIN = "http://crd.gov.pl/wzor/2025/12/19/14090/"
 #: `TIdentyfikatorOsobyFizycznej2` (NIP/ImiePierwsze/Nazwisko/DataUrodzenia)
@@ -54,11 +55,12 @@ _NS_MAIN = "http://crd.gov.pl/wzor/2025/12/19/14090/"
 _NS_ETD = "http://crd.gov.pl/xml/schematy/dziedzinowe/mf/2022/09/13/eD/DefinicjeTypy/"
 
 #: Kolejność K_xx w `SprzedazWiersz` — wprost jak w schemie (K_10, K_11, K_12,
-#: K_13, K_15/16, K_17/18, K_19/20, K_21, K_22, potem K_27..K_30). K_14 pominięte
+#: K_13, K_15/16, K_17/18, K_19/20, K_21, K_22, K_23..K_26 (WNT i import art. 33a),
+#: potem K_27..K_30). K_14 pominięte
 #: — poza zakresem, patrz `jpk.dane`.
 _KOLEJNOSC_K_SPRZEDAZ = (
     "k_10", "k_11", "k_12", "k_13", "k_15", "k_16", "k_17", "k_18", "k_19", "k_20",
-    "k_21", "k_22", "k_27", "k_28", "k_29", "k_30",
+    "k_21", "k_22", "k_23", "k_24", "k_25", "k_26", "k_27", "k_28", "k_29", "k_30",
 )
 
 #: USTALENIE (nie z pamięci — wykryte walidacją XSD: `etd:TKwotaC`
@@ -222,6 +224,13 @@ def pozycje_szczegolowe(deklaracja: etree._Element, kwoty: DaneOkresuJPK) -> Non
         element(pozycje, "P_21", kwota_deklaracji(kwoty.k_21))
     if kwoty.k_22:
         element(pozycje, "P_22", kwota_deklaracji(kwoty.k_22))
+    # WNT (P_23/P_24) i import towarów z art. 33a (P_25/P_26): po P_22, przed P_27.
+    if kwoty.k_23 or kwoty.k_24:
+        element(pozycje, "P_23", kwota_deklaracji(kwoty.k_23))
+        element(pozycje, "P_24", kwota_deklaracji(kwoty.k_24))
+    if kwoty.k_25 or kwoty.k_26:
+        element(pozycje, "P_25", kwota_deklaracji(kwoty.k_25))
+        element(pozycje, "P_26", kwota_deklaracji(kwoty.k_26))
     # Import usług: P_27/P_28 (usługodawca spoza UE) i P_29/P_30 (podatnik VAT
     # z UE, art. 28b) — kolejność ze schemy: po P_20, przed P_37.
     if kwoty.k_27 or kwoty.k_28:
@@ -458,6 +467,7 @@ def generuj(
     generowaniu poprzedni, poprawny plik byłby już nadpisany."""
     with transakcja(conn):
         dane = jpk_dane.zbierz(conn, okres, korekty=korekty)
+        rv_nabycie.sprawdz_dowody_zerowe(conn, (okres,), rv_nabycie.termin_deklaracji(okres))
         wytworzenie = data_wytworzenia or zegar.teraz()
 
         rok_okresu, miesiac_okresu = int(okres[:4]), int(okres[5:7])
