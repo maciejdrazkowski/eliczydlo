@@ -60,7 +60,7 @@ Składki ZUS program rozstrzyga z kartoteki ubezpieczeń właściciela (profil u
 **Dla spółki z o.o.**
 - plan kont i dziennik księgowań, dekretacja faktur, rozrachunki, amortyzacja, bilans otwarcia; faktura w walucie obcej jest odmawiana, bo program nie przelicza jej kursem: sprzedaż przed numerem i wysyłką do KSeF, zakup przed dekretem;
 - zamknięcie okresu, sprawozdanie finansowe, polityka rachunkowości;
-- CIT: dochód podatkowy z wyniku bilansowego, zaliczki, dane do CIT-8.
+- CIT: dochód podatkowy z wyniku bilansowego, zaliczki, dane do CIT-8. Stawkę 9% program stosuje tylko po potwierdzeniu warunków (`cit stawka potwierdz`: brak wyłączeń z art. 19 ust. 1a i 1c oraz zysków kapitałowych) i gdy przychód roku mieści się w limicie 2 000 000 euro, przeliczonym kursem NBP z pierwszego dnia roboczego roku. Bez potwierdzenia albo kursu program odmawia, nie zgaduje stawki. Forma ryczałtu (estoński CIT) jest poza programem: program jej nie liczy.
 
 **Wspólne**
 - import wyciągów bankowych (MT940, CSV) i dopasowanie płatności do dokumentów;

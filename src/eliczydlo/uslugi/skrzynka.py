@@ -610,7 +610,7 @@ _BRAK_KARTOTEKI_CIT = _BrakTerminu(
     # nie zna, jest gorsza od jej braku.
     naprawa=(
         "python -m eliczydlo cit profil ustal --od <RRRR-MM-DD> "
-        "--status <maly|rozpoczynajacy|pozostaly> "
+        "--status <maly|rozpoczynajacy|pozostaly|ryczalt> "
         "--zaliczki <miesieczna|kwartalna> --podstawa '<skąd wiadomo>'"
     ),
 )
@@ -1559,7 +1559,11 @@ _KLUCZE_OSOBY_FIZYCZNEJ = frozenset(
 #: Klucze, które liczy SPÓŁKA: stawki CIT. `podatki.cit` czyta je wprost
 #: z rejestru, nie przez moduł stawek roku.
 _KLUCZE_SPOLKI = frozenset(
-    {rejestr_regul.CIT_STAWKA_PODSTAWOWA, rejestr_regul.CIT_STAWKA_OBNIZONA}
+    {
+        rejestr_regul.CIT_STAWKA_PODSTAWOWA,
+        rejestr_regul.CIT_STAWKA_OBNIZONA,
+        rejestr_regul.CIT_LIMIT_PRZYCHODOW_EURO,
+    }
 )
 #: Klucze wspólne obu formom. Limit zwolnienia z VAT (art. 113) obie formy
 #: czytają wprost z rejestru (`uslugi.zwolnienie_vat.limit_roku`), nie przez
@@ -2642,7 +2646,7 @@ def _pozycje_profilu_cit(
             cel_nawigacji="",
             naprawa=(
                 f"python -m eliczydlo cit profil ustal --od {rok}-01-01 "
-                "--status <maly|rozpoczynajacy|pozostaly> "
+                "--status <maly|rozpoczynajacy|pozostaly|ryczalt> "
                 "--zaliczki <miesieczna|kwartalna> --podstawa '<skąd wiadomo>'"
             ),
         ),

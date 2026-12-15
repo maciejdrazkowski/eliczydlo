@@ -652,12 +652,15 @@ class EkranCit(QWidget):
         }
         self._ustaw_stan_stawki(zajety=True)
         self._zaslona.pokaz("Zapisywanie warunków stawki 9% i kursu NBP…")
-        self._kontekst.wyslij(
-            self._watek,
-            _POL_STAWKA,
+        polecenie = functools.partial(
             polecenia.potwierdz_stawke_cit,
             okres_id=okres_id,
-            **odpowiedzi,
+            ust_1a=odpowiedzi["ust_1a"],
+            ust_1c=odpowiedzi["ust_1c"],
+            zyski_kapitalowe=odpowiedzi["zyski_kapitalowe"],
+        )
+        self._kontekst.wyslij(
+            self._watek, _POL_STAWKA, polecenie, opis=f"Warunki stawki 9% okresu {okres_id}"
         )
 
     def _odczytaj_stawke(self) -> None:
@@ -665,12 +668,8 @@ class EkranCit(QWidget):
         if okres_id is None:
             self._etykieta_stawka.setText("")
             return
-        self._kontekst.wyslij(
-            self._watek,
-            _POL_STAWKA,
-            polecenia.pobierz_potwierdzenie_stawki_cit,
-            okres_id=okres_id,
-        )
+        polecenie = functools.partial(polecenia.pobierz_potwierdzenie_stawki_cit, okres_id=okres_id)
+        self._kontekst.wyslij(self._watek, _POL_STAWKA, polecenie)
 
     def _pokaz_stawke(self, dane: DanePotwierdzeniaStawkiCit | None) -> None:
         if dane is None:

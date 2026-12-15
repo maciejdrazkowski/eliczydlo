@@ -18,12 +18,15 @@ from typing import Any
 from fastapi import APIRouter, Form, HTTPException, Request
 from fastapi.responses import Response
 
+from eliczydlo.bledy import KolejkaError
 from eliczydlo.klienci import polecenia
 from eliczydlo.web import operacje
 from eliczydlo.web.ekrany import Ekran, Kolumna, KontekstEkranu, otworz, strona_ekranu
 from eliczydlo.web.formaty import opis_odmowy
 from eliczydlo.web.okres import okres_z_napisu
+from eliczydlo.uslugi import kolejka
 from eliczydlo.web.okres_miesiaca import odpowiedz_wyniku
+from eliczydlo.web.trasy.zadania import fragment_zadania
 
 router = APIRouter()
 EKRAN = Ekran(klucz="cit", sciezka="/cit")
@@ -224,35 +227,33 @@ def potwierdz_stawke(
     wylaczenie_1c: str = Form(""),
     zyski_kapitalowe: str = Form(""),
 ) -> Response:
-    """Potwierdzenie warunków stawki 9% i kursu NBP. Ta sama funkcja co CLI
-    `cit stawka potwierdz`. Brak którejkolwiek odpowiedzi to błąd żądania, bo
-    program nie zgaduje wyłączeń ani zysków kapitałowych."""
+    """Potwierdzenie warunków stawki 9% i kursu NBP. Kurs idzie z sieci, więc zlecenie
+    trafia do kolejki workera (strona nie ma sieci), a wynik pokazuje fragment zadania.
+    Ta sama funkcja co CLI `cit stawka potwierdz`. Brak którejkolwiek odpowiedzi to
+    błąd żądania, bo program nie zgaduje wyłączeń ani zysków kapitałowych."""
     if not okres_id.strip().isdigit():
         raise HTTPException(status_code=400, detail="Zły numer okresu obrotowego.")
     if any(odpowiedz not in _ODPOWIEDZI_TAK_NIE for odpowiedz in (wylaczenie_1a, wylaczenie_1c, zyski_kapitalowe)):
         raise HTTPException(status_code=400, detail="Trzeba odpowiedzieć tak albo nie na każde pytanie.")
-    operacje.sprawdz_token(token_operacji)
+    token = operacje.sprawdz_token(token_operacji)
     with otworz(request, EKRAN) as kon:
-
-        def wykonaj() -> dict[str, str]:
-            potwierdzenie = polecenia.potwierdz_stawke_cit(
-                kon.cfg,
+        try:
+            zadanie = kolejka.zlec(
                 kon.conn,
+                token,
+                "cit_stawka_potwierdz",
+                {
+                    "okres_id": int(okres_id),
+                    "ust_1a": wylaczenie_1a == "tak",
+                    "ust_1c": wylaczenie_1c == "tak",
+                    "zyski_kapitalowe": zyski_kapitalowe == "tak",
+                },
                 kontekst=kon.kontekst(f"strona: warunki stawki 9% okresu {okres_id}"),
-                okres_id=int(okres_id),
-                ust_1a=wylaczenie_1a == "tak",
-                ust_1c=wylaczenie_1c == "tak",
-                zyski_kapitalowe=zyski_kapitalowe == "tak",
             )
-            return {
-                "tekst": (
-                    f"Potwierdzono warunki stawki 9%. Kurs EUR {potwierdzenie.kurs} z dnia "
-                    f"{potwierdzenie.dzien_kursu} (tabela {potwierdzenie.tabela})."
-                )
-            }
-
-        wynik, stan = operacje.jednorazowo(kon.ust, "cit_stawka_potwierdz", token_operacji, wykonaj)
-    return odpowiedz_wyniku(request, "Warunki stawki 9%", wynik, stan, odswiez_widok=True)
+        except KolejkaError as blad:
+            status = 409 if blad.kod == "kolejka.konflikt_tokenu" else 400
+            return fragment_zadania(request, None, blad=str(blad), status=status)
+    return fragment_zadania(request, zadanie)
 
 
 @router.get(EKRAN.sciezka)

@@ -197,6 +197,18 @@ def _kurs_nbp_pobierz(wynik: dict[str, Any]) -> list[str]:
         "zwykłą drogą — program sam niczego nie wpisuje.",
     ]
 
+def _cit_stawka_potwierdz(wynik: dict[str, Any]) -> list[str]:
+    tak_nie = {True: "tak", False: "nie"}
+    return [
+        "Potwierdzono warunki stawki 9%: wyłączenie z ust. 1a "
+        f"{tak_nie.get(wynik.get('ust_1a'), '—')}, z ust. 1c "
+        f"{tak_nie.get(wynik.get('ust_1c'), '—')}, zyski kapitałowe "
+        f"{tak_nie.get(wynik.get('zyski_kapitalowe'), '—')}.",
+        f"Kurs EUR z dnia {tekst(wynik.get('dzien_kursu'))}: {tekst(wynik.get('kurs'))} "
+        f"(tabela {tekst(wynik.get('tabela'))}, publikacja {tekst(wynik.get('data_publikacji'))}).",
+    ]
+
+
 def _aktualizacja_sprawdz(wynik: dict[str, Any]) -> list[str]:
     najnowsza = tekst(wynik.get("najnowsza"))
     lokalna = tekst(wynik.get("lokalna"))
@@ -216,6 +228,7 @@ PODSUMOWANIA: dict[str, Podsumowanie] = {
     "edeklaracje_status_test": _edeklaracje_status_test,
     "edeklaracje_wyslij_test_z_konfiguracji": _edeklaracje_status_test,
     "kurs_nbp_pobierz": _kurs_nbp_pobierz,
+    "cit_stawka_potwierdz": _cit_stawka_potwierdz,
     "kontrahent_sprawdz": _kontrahent_sprawdz,
     "kontrahent_gus_sprawdz": _kontrahent_gus_sprawdz,
     "kontrahent_vies_sprawdz": _kontrahent_vies_sprawdz,

@@ -105,7 +105,7 @@ from eliczydlo.terminarz.swieta import swieta_ustawowe
 _ZLOTY = Decimal("1")
 _KONIEC_SWIATA = "9999-12-31"
 
-StatusPodatnika = Literal["maly", "rozpoczynajacy", "pozostaly"]
+StatusPodatnika = Literal["maly", "rozpoczynajacy", "pozostaly", "ryczalt"]
 CzestotliwoscZaliczek = Literal["miesieczna", "kwartalna"]
 Kierunek = Literal["zwieksza", "zmniejsza"]
 RodzajRoznicy = Literal[
@@ -122,6 +122,7 @@ STATUSY_PODATNIKA: tuple[StatusPodatnika, ...] = (
     "maly",
     "rozpoczynajacy",
     "pozostaly",
+    "ryczalt",
 )
 CZESTOTLIWOSCI_ZALICZEK: tuple[CzestotliwoscZaliczek, ...] = (
     "miesieczna",
@@ -869,7 +870,7 @@ def potwierdzenie_stawki(
     conn: sqlite3.Connection, okres: OkresObrotowy
 ) -> PotwierdzenieStawki | None:
     """Ostatnie potwierdzenie warunków stawki tego okresu albo `None`."""
-    ostatni = None
+    ostatni: sqlite3.Row | None = None
     for wpis in core_dziennik.wpisy_encji(
         conn, encja=ENCJA_OKRES, encja_id=okres.id
     ):
@@ -1001,6 +1002,7 @@ def stawka_cit(
 ) -> Decimal:
     """Stawka CIT, którą liczy się podatek na dzień `na_dzien` okresu.
 
+    Forma „ryczalt” (estoński CIT) jest poza programem: odmowa, a nie stawka.
     Spółka „pozostała” płaci 19%. Mały podatnik i rozpoczynający (art. 19 ust.
     1d i 1e) płacą 9% tylko gdy: człowiek potwierdził brak wyłączeń z ust. 1a
     i 1c oraz brak zysków kapitałowych, kurs jest z pierwszego dnia roboczego
@@ -1009,6 +1011,12 @@ def stawka_cit(
     więc po przekroczeniu limitu zostaje 19% do końca roku.
 
     Brak potwierdzenia albo kursu to odmowa: program nie zgaduje stawki."""
+    if karta.status_podatnika == "ryczalt":
+        raise PodatkiError(
+            "Kartoteka CIT ma formę ryczałtu od dochodów spółek (estoński CIT). "
+            "Program nie liczy CIT klasycznego, więc zaliczki i CIT-8 są poza programem.",
+            kod="podatki.cit_forma_ryczalt",
+        )
     if karta.status_podatnika == "pozostaly":
         return rejestr_regul.wartosc(rejestr_regul.CIT_STAWKA_PODSTAWOWA, na_dzien)
     potwierdzenie = potwierdzenie_stawki(conn, okres)

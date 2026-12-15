@@ -620,19 +620,20 @@ if PYSIDE6_DOSTEPNY and os.environ.get("ELICZYDLO_TEST_WATEK") == "zdalny":
 
 
 
+
 def potwierdz_stawke_cit_testowo(
     conn,
-    okres_id: int,
+    okres_id: int | None = None,
     *,
     kurs: str = "4.2763",
     ust_1a: bool = False,
     ust_1c: bool = False,
     zyski_kapitalowe: bool = False,
 ) -> None:
-    """Potwierdza warunki stawki 9% bez sieci. Atrapa tabeli NBP ogłasza EUR po
-    `kurs` dla KAŻDEGO dnia, o który pyta program, więc test trafia w dzień
-    wskazany przez przepis: pierwszy dzień roboczy roku okresu (dla 2027 to
-    4.01.2027, bo 1.01 jest wolny, 2.01 sobota, 3.01 niedziela)."""
+    """Potwierdza warunki stawki 9% bez sieci, dla `okres_id` albo dla każdego
+    okresu obrotowego bazy. Atrapa tabeli NBP ogłasza EUR po `kurs` dla każdego
+    dnia, o który pyta program, więc kurs trafia w dzień wskazany przez przepis
+    (pierwszy dzień roboczy roku okresu)."""
     from eliczydlo.uslugi import cit as uslugi_cit
 
     def odpowiedz(request: httpx.Request) -> httpx.Response:
@@ -643,12 +644,19 @@ def potwierdz_stawke_cit_testowo(
         )
         return httpx.Response(200, text=tresc)
 
-    uslugi_cit.potwierdz_stawke(
-        conn,
-        kontekst=kontekst_testowy("potwierdzenie warunków stawki 9%"),
-        okres_id=okres_id,
-        ust_1a=ust_1a,
-        ust_1c=ust_1c,
-        zyski_kapitalowe=zyski_kapitalowe,
-        client=httpx.Client(transport=httpx.MockTransport(odpowiedz)),
+    klient = httpx.Client(transport=httpx.MockTransport(odpowiedz))
+    okresy = (
+        [okres_id]
+        if okres_id is not None
+        else [wiersz[0] for wiersz in conn.execute("SELECT id FROM okres_obrotowy ORDER BY id")]
     )
+    for okres in okresy:
+        uslugi_cit.potwierdz_stawke(
+            conn,
+            kontekst=kontekst_testowy("potwierdzenie warunków stawki 9%"),
+            okres_id=okres,
+            ust_1a=ust_1a,
+            ust_1c=ust_1c,
+            zyski_kapitalowe=zyski_kapitalowe,
+            client=klient,
+        )

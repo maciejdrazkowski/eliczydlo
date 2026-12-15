@@ -15,6 +15,7 @@ usunięty warunek `profil is None and ` → czerwony
 from __future__ import annotations
 
 import html
+import json
 from datetime import date
 
 import pytest
@@ -184,32 +185,13 @@ def test_nkup_reczny_na_stronie_odmawia_bez_wiersza(
 
 @SPOLKA
 @pokrywa_mutacje("potwierdz_stawke_cit")
-def test_potwierdzenie_stawki_na_stronie_zapisuje_odpowiedzi_i_kurs(
-    klient, csrf_sesji, konto, zegar, ustawienia, baza_ksiegowa, forma_prawna, monkeypatch
+def test_potwierdzenie_stawki_na_stronie_zleca_zadanie_do_kolejki(
+    klient, csrf_sesji, konto, zegar, ustawienia, baza_ksiegowa, forma_prawna
 ):
-    """POST formularza warunków stawki 9% zapisuje w dzienniku okresu odpowiedzi i kurs NBP,
-    tak samo jak CLI `cit stawka potwierdz`. Kurs podstawiony: sieci w teście nie ma."""
-    from decimal import Decimal
-
-    from eliczydlo.kursy import nbp
-
+    """POST formularza warunków stawki 9% zleca zadanie `cit_stawka_potwierdz` do kolejki
+    workera: strona nie ma sieci, a kurs NBP bierze worker. Skutek: jeden wiersz kolejki
+    z trzema odpowiedziami i okresem; kurs i dziennik dopiero po wykonaniu przez workera."""
     okres_id = _okres_i_kartoteka(ustawienia, baza_ksiegowa)
-    przed = liczba(
-        baza_ksiegowa,
-        "SELECT count(*) FROM dziennik_zdarzen WHERE operacja = 'potwierdzenie_stawki_cit' AND encja_id = ?",
-        okres_id,
-    )
-    monkeypatch.setattr(
-        nbp,
-        "kurs_dnia",
-        lambda waluta, dzien, client=None: nbp.WynikKursu(
-            waluta=waluta,
-            na_dzien=dzien,
-            kurs=Decimal("4.2763"),
-            tabela="001/A/NBP/2026",
-            data_publikacji=dzien,
-        ),
-    )
     odp = klient.post(
         "/cit/stawka/potwierdz",
         data={
@@ -217,17 +199,19 @@ def test_potwierdzenie_stawki_na_stronie_zapisuje_odpowiedzi_i_kurs(
             "token_operacji": TOKEN,
             "okres_id": str(okres_id),
             "wylaczenie_1a": "nie",
-            "wylaczenie_1c": "nie",
+            "wylaczenie_1c": "tak",
             "zyski_kapitalowe": "nie",
         },
     )
     assert odp.status_code == 200
-    assert "Potwierdzono warunki stawki 9%" in html.unescape(odp.text)
-    assert liczba(
-        baza_ksiegowa,
-        "SELECT count(*) FROM dziennik_zdarzen WHERE operacja = 'potwierdzenie_stawki_cit' AND encja_id = ?",
-        okres_id,
-    ) == przed + 1
+    zadania = baza_ksiegowa.execute("SELECT rodzaj, stan, parametry FROM kolejka_zadan").fetchall()
+    assert [(r, s) for r, s, _ in zadania] == [("cit_stawka_potwierdz", "oczekuje")]
+    assert json.loads(zadania[0][2]) == {
+        "okres_id": okres_id,
+        "ust_1a": False,
+        "ust_1c": True,
+        "zyski_kapitalowe": False,
+    }
 
 
 @SPOLKA

@@ -182,3 +182,41 @@ def test_brak_kursu_w_nbp_nic_nie_zapisuje(spolka, monkeypatch):
     assert po is not None
     assert (po.ust_1a, po.ust_1c, po.zyski_kapitalowe) == (False, False, False)
     assert po.kurs == Decimal("4.2763")
+
+
+def test_zadanie_kolejki_stawki_wola_adapter_z_trzema_odpowiedziami():
+    """Strona nie ma sieci: potwierdzenie idzie kolejką workera. Rodzaj ma adapter
+    i parametry zgodne z tym, co adapter przyjmuje."""
+    import inspect
+
+    from eliczydlo.klienci import polecenia
+    from eliczydlo.uslugi import kolejka
+    from eliczydlo.worker import rodzaje as rodzaje_workera
+
+    assert rodzaje_workera.adapter("cit_stawka_potwierdz") is polecenia.potwierdz_stawke_cit
+    przyjmowane = set(inspect.signature(polecenia.potwierdz_stawke_cit).parameters) - {
+        "cfg",
+        "conn",
+        "kontekst",
+        "client",
+    }
+    assert set(kolejka.PARAMETRY["cit_stawka_potwierdz"]) == przyjmowane
+
+
+def test_forma_ryczalt_odmawia_zaliczki_i_nie_zgaduje_stawki(spolka):
+    """Estoński CIT jest poza programem: kartoteka z formą „ryczalt” daje odmowę
+    kodem, a nie 9% ani 19%. Stawka z potwierdzeniem nie ma tu znaczenia."""
+    conn, okres_id, _ = spolka
+    conn.execute("DELETE FROM profil_cit")
+    conn.commit()
+    uslugi_cit.ustal_profil(
+        conn,
+        kontekst=kontekst_testowy("kartoteka CIT ryczałt"),
+        obowiazuje_od=date(2027, 1, 1),
+        status_podatnika="ryczalt",
+        czestotliwosc_zaliczek="miesieczna",
+        podstawa="uchwała ZW nr 4/2027 — wybór ryczałtu od dochodów spółek",
+    )
+    with pytest.raises(PodatkiError) as blad:
+        uslugi_cit.zaliczka(conn, okres_id=okres_id, miesiac="2027-03")
+    assert blad.value.kod == "podatki.cit_forma_ryczalt"

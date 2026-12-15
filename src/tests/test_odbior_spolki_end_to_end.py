@@ -59,7 +59,7 @@ from pathlib import Path
 
 import pytest
 
-from tests.conftest import oznacz_profil_vat
+from tests.conftest import oznacz_profil_vat, potwierdz_stawke_cit_testowo
 
 from eliczydlo.__main__ import main
 from eliczydlo.core import config as core_config
@@ -390,6 +390,7 @@ def spolka_po_pelnym_obiegu(tmp_path: Path):
         czestotliwosc_zaliczek="miesieczna",
         podstawa="pierwszy rok podatkowy — art. 19 ust. 1 pkt 2 ustawy o CIT",
     )
+    potwierdz_stawke_cit_testowo(conn)
 
     yield Przebieg(
         cfg=cfg,
@@ -984,6 +985,13 @@ def zbuduj_spolke_przez_wiersz_polecen(katalog: Path) -> PrzebiegCli:
         "--podstawa",
         "pierwszy rok podatkowy — art. 19 ust. 1 pkt 2 ustawy o CIT",
     )
+    # Warunki stawki 9% (art. 19 ust. 1 pkt 2): człowiek je potwierdza, kurs z sieci
+    # zastępuje atrapa. Bez tego zaliczka CIT spółki odmawia.
+    konto_stawki = db.polacz(sciezka_bazy)
+    try:
+        potwierdz_stawke_cit_testowo(konto_stawki)
+    finally:
+        konto_stawki.close()
 
     # Rachunek własny jest warunkiem WSTĘPNYM wystawienia faktury dla obu
     # form prawnych (`FakturyError`, brak domyślnego rachunku), a nie ogniwem toru

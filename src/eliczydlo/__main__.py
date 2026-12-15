@@ -11534,12 +11534,13 @@ def _uruchom(argv: list[str] | None = None) -> int:
     cit_profil_ustal.add_argument(
         "--status",
         required=True,
-        choices=["maly", "rozpoczynajacy", "pozostaly"],
+        choices=["maly", "rozpoczynajacy", "pozostaly", "ryczalt"],
         help=(
             "„maly” i „rozpoczynajacy” dają stawkę 9%% tylko po `cit stawka "
             "potwierdz` (warunki i limit roku), „pozostaly” 19%%. Dwa tytuły do "
             "stawki obniżonej są rozróżnione, bo kontrola pyta o PODSTAWĘ jej "
-            "stosowania, nie o samą stawkę"
+            "stosowania, nie o samą stawkę. „ryczalt” (estoński CIT) program "
+            "odmawia: tej formy nie liczy"
         ),
     )
     cit_profil_ustal.add_argument(
@@ -11564,7 +11565,7 @@ def _uruchom(argv: list[str] | None = None) -> int:
 
     cit_stawka_parser = cit_sub.add_parser(
         "stawka",
-        help="warunki stawki 9% (art. 19 ust. 1 pkt 2 i 1a-1c ustawy o CIT)",
+        help="warunki stawki 9%% (art. 19 ust. 1 pkt 2 i 1a-1c ustawy o CIT)",
     )
     cit_stawka_sub = cit_stawka_parser.add_subparsers(dest="cit_stawka_polecenie")
     cit_stawka_potwierdz = cit_stawka_sub.add_parser(

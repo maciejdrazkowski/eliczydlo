@@ -5775,6 +5775,7 @@ _ETYKIETY_STATUS_PODATNIKA: dict[str, str] = {
     "maly": "Mały podatnik",
     "rozpoczynajacy": "Podatnik rozpoczynający działalność",
     "pozostaly": "Pozostały podatnik",
+    "ryczalt": "Ryczałt od dochodów spółek (estoński CIT)",
 }
 
 _ETYKIETY_CZESTOTLIWOSC_ZALICZEK: dict[str, str] = {
