@@ -157,7 +157,7 @@ ZDANIE_SKUTKU_SPOZA_WYKAZU = (
     "SKUTEK zapłaty powyżej 15 000 zł na ten rachunek: odpowiedzialność "
     "solidarna za podatek dostawcy (art. 117ba § 1 Ordynacji podatkowej). "
     "Dla faktury wystawionej przed 1.01.2027 zapłata wyklucza też koszt "
-    "(art. 22p ust. 1 ustawy o PIT, art. 15d ust. 1 ustawy o CIT); kwotę "
+    "(art. 22p ust. 1 ustawy o PIT, art. 15d ustawy o CIT); kwotę "
     "kosztu podaje komunikat kosztu dla faktury."
 )
 
