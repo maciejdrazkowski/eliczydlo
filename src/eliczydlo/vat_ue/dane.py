@@ -109,7 +109,8 @@ def zbierz(conn: sqlite3.Connection, okres: str) -> StanInformacji:
 
     # WNT z rejestru nabyć: kwota to podstawa w złotych po kursie (jak w JPK, K_23).
     for nabycie in rv_nabycie.wiersze_okresu(conn, okres):
-        if nabycie.rodzaj == "WNT":
+        # Migracja 0167 wymusza kod kraju dla WNT, więc warunek nie gubi wierszy.
+        if nabycie.rodzaj == "WNT" and nabycie.kod_kraju_tin is not None:
             _dodaj(
                 sumy,
                 (GRUPA_WNT, nabycie.kod_kraju_tin, nabycie.nr_kontrahenta, FLAGA_ZWYKLA),

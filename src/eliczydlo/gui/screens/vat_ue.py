@@ -56,18 +56,19 @@ _INDEKS_RODZAJ, _INDEKS_SHA, _INDEKS_ZLOZONO = range(3)
 
 @dataclass
 class _Formularz:
-    """Formularz wierszy: pole tekstowe na każdą pozycję, a stawka VAT albo rodzaj dowodu z listy."""
+    """Formularz wierszy: pole tekstowe na każdą pozycję oraz wybory stawki i rodzaju dowodu."""
 
     widget: QWidget
     uklad: QFormLayout
     pola: dict[str, QLineEdit]
-    stawka: QComboBox | None = None
-    rodzaj: QComboBox | None = None
+    stawka: QComboBox
+    rodzaj: QComboBox
 
 
 def _formularz(
     pola: tuple[tuple[str, str], ...], *, stawka: bool = False, rodzaj: bool = False
 ) -> _Formularz:
+    """Wiersze formularza; wybór stawki albo rodzaju dowodu dokładany tylko, gdy formularz go potrzebuje."""
     widget = QWidget()
     uklad = QFormLayout(widget)
     edycje: dict[str, QLineEdit] = {}
@@ -75,16 +76,15 @@ def _formularz(
         edycja = QLineEdit()
         uklad.addRow(QLabel(etykieta), edycja)
         edycje[nazwa] = edycja
-    wynik = _Formularz(widget=widget, uklad=uklad, pola=edycje)
+    wybor_stawki = QComboBox()
+    wybor_stawki.addItems(["23", "8", "5"])
+    wybor_rodzaju = QComboBox()
+    wybor_rodzaju.addItems(["WDT", "EKS"])
     if stawka:
-        wynik.stawka = QComboBox()
-        wynik.stawka.addItems(["23", "8", "5"])
-        uklad.addRow(QLabel("Stawka VAT (%)"), wynik.stawka)
+        uklad.addRow(QLabel("Stawka VAT (%)"), wybor_stawki)
     if rodzaj:
-        wynik.rodzaj = QComboBox()
-        wynik.rodzaj.addItems(["WDT", "EKS"])
-        uklad.addRow(QLabel("Rodzaj dowodu"), wynik.rodzaj)
-    return wynik
+        uklad.addRow(QLabel("Rodzaj dowodu"), wybor_rodzaju)
+    return _Formularz(widget=widget, uklad=uklad, pola=edycje, stawka=wybor_stawki, rodzaj=wybor_rodzaju)
 
 
 def _kontener(uklad: QHBoxLayout) -> QWidget:
