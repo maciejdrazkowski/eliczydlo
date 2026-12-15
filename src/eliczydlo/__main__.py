@@ -6521,6 +6521,7 @@ def _polecenie_bank_rozstrzygnij(args: argparse.Namespace) -> int:
     kandydatem, `--brak-dopasowania` zapisuje, że żaden nie pasuje (to
     też jest 
     zapisana, żeby pozycja nie wracała do przejrzenia w nieskończoność)."""
+    from eliczydlo.core.kwoty import parsuj_kwote
     from eliczydlo.uslugi import bank as uslugi_bank
 
     cfg, conn = _otworz_baze(args)
@@ -6541,8 +6542,9 @@ def _polecenie_bank_rozstrzygnij(args: argparse.Namespace) -> int:
             faktura_id=faktura_id,
             typ=typ,
             kontekst=_kontekst(cfg, powod),
+            kurs_platnosci=None if args.kurs is None else parsuj_kwote(args.kurs),
         )
-    except (BankError, NieprawidloweDaneError) as e:
+    except (BankError, KpirError, NieprawidloweDaneError) as e:
         print(f"BŁĄD: {e}")
         conn.close()
         return 1
@@ -13317,6 +13319,15 @@ def _uruchom(argv: list[str] | None = None) -> int:
         dest="brak_dopasowania",
         action="store_true",
         help="żaden kandydat nie pasuje — zapisz rozstrzygnięcie, żeby pozycja nie wracała do przejrzenia",
+    )
+    bank_rozstrzygnij_parser.add_argument(
+        "--kurs",
+        default=None,
+        metavar="KURS",
+        help=(
+            "kurs NBP z ostatniego dnia roboczego przed zapłatą; tylko przy rachunku w walucie faktury "
+            "(art. 24c ust. 4 ustawy o PIT), przy zapłacie w złotych kurs wynika z kwoty"
+        ),
     )
 
     bank_sub.add_parser("eksportuj", help="zregeneruj dane/eksport/wyciagi-{rok}.csv")

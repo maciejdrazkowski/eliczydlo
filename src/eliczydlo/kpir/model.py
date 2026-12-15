@@ -960,6 +960,40 @@ def zaksieguj_wynagrodzenie_platnika(
     )
 
 
+def zaksieguj_roznice_kursowa(
+    conn: sqlite3.Connection,
+    *,
+    rok: int,
+    miesiac: str,
+    data_zdarzenia: date,
+    numer_dowodu: str,
+    opis: str,
+    kol10: Decimal,
+    kol15: Decimal,
+) -> int:
+    """Jeden wpis KPiR za różnicę kursową z art. 24c ustawy o PIT. Dodatnia różnica
+    przychodu idzie do kol. 10 („pozostałe przychody”), ujemna, czyli koszt, do kol. 15.
+    Miesiąc wpisu to miesiąc zapłaty albo wpływu, bo tam różnica powstaje. Źródłem jest
+    para faktura i pozycja wyciągu; wiąże ją wiersz `roznica_kursowa`, więc `zrodlo_id`
+    zostaje pusty.
+    """
+    return _zapisz_wpis(
+        conn,
+        rok=rok,
+        miesiac=miesiac,
+        data_zdarzenia=data_zdarzenia,
+        numer_dowodu=numer_dowodu,
+        opis=opis,
+        kol9=Decimal("0"),
+        kol10=kol10,
+        kol14=Decimal("0"),
+        kol15=kol15,
+        zrodlo_id=None,
+        operacja="ksiegowanie_roznicy_kursowej_kpir",
+        dane_dziennika={"kol10": _fmt(kol10), "kol15": _fmt(kol15)},
+    )
+
+
 def _zapisz_wpis_listy(
     conn: sqlite3.Connection,
     *,

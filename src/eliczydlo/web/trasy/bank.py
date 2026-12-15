@@ -257,10 +257,12 @@ def rozstrzygnij(
     pozycja_id: str = Form(""),
     wybor: str = Form(""),
     faktura_id: str = Form(""),
+    kurs: str = Form(""),
     token_operacji: str = Form(""),
 ) -> Response:
     """Ręczne rozstrzygnięcie JEDNEJ pozycji: `sprzedaz`/`zakup` (z id
-    faktury) albo `brak`. Zły kształt pól to 400 przed zużyciem tokenu."""
+    faktury) albo `brak`. Zły kształt pól to 400 przed zużyciem tokenu. Pole `kurs`
+    (kurs NBP przed zapłatą) idzie do usługi tylko przy rachunku w walucie faktury."""
     if not pozycja_id.strip().isdigit():
         raise HTTPException(status_code=400, detail="Zły identyfikator pozycji wyciągu.")
     if wybor not in _TYPY_FAKTUR | {"brak"}:
@@ -290,6 +292,7 @@ def rozstrzygnij(
                 kontekst=kon.kontekst(
                     f"strona: pozycja wyciągu #{pozycja} — dopasowanie do faktury {wybor} id={int(faktura_id)}"
                 ),
+                kurs_platnosci=kurs.strip() or None,
             )
             return {"tekst": f"Pozycja #{pozycja}: dopasowana do faktury {wybor} id={int(faktura_id)}."}
 
