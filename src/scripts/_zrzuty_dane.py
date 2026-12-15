@@ -252,6 +252,7 @@ def zasiej(cfg: core_config.Konfiguracja, sciezka_bazy: Path) -> None:
         obowiazuje_do_tekst=None,
         zakres_skladek=("zdrowotne",),
         podstawa_zdrowotnej="dochod",
+        podstawa_er_z_etatu="5000.00",
     )
     kpir_model.zapisz_remanent_poczatkowy(
         conn, 2026, cfg.data_rozpoczecia, Decimal("0"), pozycje=[]

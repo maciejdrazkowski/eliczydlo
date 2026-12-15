@@ -254,6 +254,44 @@ def test_prog_odsetek_zus_odmawia_poza_zakodowanymi_latami():
         rejestr_regul.prog_odsetek_zus(date(2028, 1, 1))
 
 
+def test_stawki_vat_od_2024_bez_konca_okresu():
+    """Art. 146ef ust. 1 pkt 1 i 2 ustawy o VAT: 23 % i 8 % od 1.01.2024.
+    Koniec okresu ustala obwieszczenie z ust. 2, którego w rejestrze nie ma,
+    więc stawka obowiązuje w każdym dniu od 2024 r., także w 2027 r."""
+    for dzien in (date(2024, 1, 1), date(2026, 12, 31), date(2027, 1, 1), date(2030, 6, 1)):
+        assert rejestr_regul.wartosc(rejestr_regul.VAT_STAWKA_PODSTAWOWA, dzien) == Decimal(
+            "0.23"
+        )
+        assert rejestr_regul.wartosc(rejestr_regul.VAT_STAWKA_OBNIZONA_8, dzien) == Decimal(
+            "0.08"
+        )
+    assert not {
+        rejestr_regul.VAT_STAWKA_PODSTAWOWA,
+        rejestr_regul.VAT_STAWKA_OBNIZONA_8,
+    } & set(rejestr_regul.brakujace(date(2027, 1, 1)))
+
+
+def test_stawki_vat_nie_zmieniaja_stempli_zamknietych_miesiecy(
+    monkeypatch: pytest.MonkeyPatch,
+):
+    """Zakres VAT nie wchodzi ani do stempla miesiąca, ani do stempla CIT.
+    Stempel na 31.10.2026 liczony z regułami VAT i bez nich ma być ten sam;
+    gdyby stawki weszły do zakresu MIESIĘCZNEGO, różnica zmieniłaby stempel
+    zamkniętego miesiąca."""
+    dzien = date(2026, 10, 31)
+    stempel_miesieczny = rejestr_regul.wersja_regul(dzien)
+    stempel_cit = rejestr_regul.wersja_regul_cit(dzien)
+    bez_vat = tuple(
+        r for r in rejestr_regul.REGULY if r.zakres != rejestr_regul.ZAKRES_VAT
+    )
+    assert len(bez_vat) < len(rejestr_regul.REGULY)
+
+    monkeypatch.setattr(rejestr_regul, "REGULY", bez_vat)
+
+    assert rejestr_regul.wersja_regul(dzien) == stempel_miesieczny
+    assert rejestr_regul.wersja_regul_cit(dzien) == stempel_cit
+
+
 def test_minimalne_wynagrodzenie_wchodzi_do_stempla_miesiecznego_a_nie_cit(
     monkeypatch: pytest.MonkeyPatch,
 ):
@@ -317,39 +355,6 @@ def test_odsetki_wezwania_nie_wchodza_do_stempla(monkeypatch: pytest.MonkeyPatch
 
     assert rejestr_regul.wersja_regul(dzien) == stempel_miesieczny
     assert rejestr_regul.wersja_regul_cit(dzien) == stempel_cit
-
-
-#: Obwieszczenia o odsetkach ogłaszane co pół roku: M.P. 2023 poz. 1465,
-#: M.P. 2024 poz. 546 i 1106, M.P. 2025 poz. 602 i 1257, M.P. 2026 poz. 642.
-#: Każde kolejne okno zaczyna się w półroczu, więc obwieszczenie musi być w
-#: rejestrze przed jego startem.
-
-
-def _ostatnia_data_kontrolna(dzisiaj: date) -> date:
-    """Ostatnia z dwóch dat kontrolnych roku (koniec czerwca i koniec grudnia)
-    nie późniejsza niż `dzisiaj`. Przed pierwszą z nich bierze koniec poprzedniego roku."""
-    for kandydat in (date(dzisiaj.year, 12, 29), date(dzisiaj.year, 6, 29)):
-        if kandydat <= dzisiaj:
-            return kandydat
-    return date(dzisiaj.year - 1, 12, 29)
-
-
-def test_kanarek_odsetek_wezwania_wymaga_wpisu_przed_startem_okna():
-    """Rejestr ma obejmować początek kolejnego okna odsetek. Kontrola idzie od
-    ostatniej daty kontrolnej nie późniejszej niż dzisiaj, więc nie milknie po
-    wyczerpaniu stałej listy. Brak wpisu na start okna to czerwony CI, zanim
-    wezwania zaczną odmawiać bez ostrzeżenia."""
-    kontrolny = _ostatnia_data_kontrolna(date.today())
-    start_okna = date(kontrolny.year + 1, 1, 1) if kontrolny.month == 12 else date(kontrolny.year, 7, 1)
-    try:
-        rejestr_regul.obowiazujaca(rejestr_regul.ODSETEKI_HANDLOWE_STOPA, start_okna)
-    except PodatkiError as blad:
-        raise AssertionError(
-            f"Odsetki wezwania: brak wpisu na {start_okna.isoformat()} "
-            f"po dacie kontrolnej {kontrolny.isoformat()}. Dopisz obwieszczenie "
-            f"z M.P. do rejestr_regul.py ({blad.kod})."
-        ) from blad
-
 
 
 _ELI = re.compile(r"^(DU|MP)/\d{4}/\d+$")

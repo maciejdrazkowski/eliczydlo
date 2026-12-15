@@ -303,6 +303,9 @@ class _OkresUbezpieczeniaDialog(QDialog):
         self._podstawa_deklarowana = QLineEdit()
         self._podstawa_deklarowana.setPlaceholderText("np. 5652,00; puste = bez deklaracji")
 
+        self._podstawa_er_z_etatu = QLineEdit()
+        self._podstawa_er_z_etatu.setPlaceholderText("np. 5000.00; puste = nie zapisana")
+
         self._obowiazuje_od = QDateEdit(QDate.currentDate())
         self._obowiazuje_od.setCalendarPopup(True)
         self._obowiazuje_do = _DataOpcjonalnaWidget(QDate.currentDate())
@@ -310,6 +313,7 @@ class _OkresUbezpieczeniaDialog(QDialog):
         uklad_formularza = QFormLayout()
         uklad_formularza.addRow("Kod tytułu ubezpieczenia:", self._kod_tytulu)
         uklad_formularza.addRow("Podstawa deklarowana:", self._podstawa_deklarowana)
+        uklad_formularza.addRow("Podstawa E i R z etatu:", self._podstawa_er_z_etatu)
         uklad_formularza.addRow("Zakres składek:", self._lista_skladek)
         uklad_formularza.addRow("Podstawa składki zdrowotnej:", self._podstawa_zdrowotnej)
         uklad_formularza.addRow("Obowiązuje od:", self._obowiazuje_od)
@@ -344,6 +348,11 @@ class _OkresUbezpieczeniaDialog(QDialog):
         """Zawartość pola bez spacji brzegowych; pusty napis znaczy
         „bez deklaracji" — kwotę zweryfikuje warstwa domenowa."""
         return self._podstawa_deklarowana.text().strip()
+
+    def podstawa_er_z_etatu(self) -> str:
+        """Zawartość pola bez spacji brzegowych; pusty napis znaczy "nie zapisana",
+        a kwotę zweryfikuje warstwa domenowa."""
+        return self._podstawa_er_z_etatu.text().strip()
 
     def zakres_skladek(self) -> tuple[str, ...]:
         wybrane = []
@@ -1010,6 +1019,7 @@ class EkranProfileUbezpieczeniowe(QWidget):
             zakres_skladek=dialog.zakres_skladek(),
             podstawa_zdrowotnej=dialog.podstawa_zdrowotnej(),
             podstawa_deklarowana=dialog.podstawa_deklarowana() or None,
+            podstawa_er_z_etatu=dialog.podstawa_er_z_etatu() or None,
         )
 
     def _dodaj_ulge(self) -> None:

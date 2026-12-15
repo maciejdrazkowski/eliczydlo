@@ -1,0 +1,259 @@
+"""Uzasadnienie korekty przy nadpłacie ponad próg z art. 81 § 2b OP.
+
+Próg 10 000 zł z rejestru (DU/1997/926, art. 81 § 2b). Przepis mówi „większej
+niż”, więc nadpłata 10 000,00 zł przechodzi bez uzasadnienia, a 10 000,01 zł
+nie. Jedna funkcja `podatki.korekta.sprawdz` jest wołana dla zeznania PIT-36L
+i dla JPK_V7M, więc testy idą przez wszystkie trzy wejścia."""
+
+from __future__ import annotations
+
+import dataclasses
+import sqlite3
+from datetime import date, datetime
+from decimal import Decimal
+from pathlib import Path
+
+import pytest
+
+from lxml import etree
+
+from eliczydlo.bledy import PodatkiError
+from eliczydlo.core import config as core_config
+from eliczydlo.core import db
+from eliczydlo.core.config import SCHEMATY_XSD_DOMYSLNE
+from eliczydlo.jpk import dane as jpk_dane
+from eliczydlo.jpk import v7m
+from eliczydlo.podatki import korekta, pit36l_roczny, pit36l_xml, rejestr_regul
+from eliczydlo.podatki.rejestr_regul import Podstawa
+from eliczydlo.podatki.wzory_pit36l import wzor_dla_roku
+from eliczydlo.uslugi import podatki as uslugi_podatki
+from eliczydlo.zlozenia import model as zlozenia_model
+from tests.test_pit36l_xml import _DZIS, _PODATNIK, _config, _dane, _zaliczki, _zbuduj_rok_2026
+
+_DZIEN = date(2026, 12, 20)
+_OKRES = "2026-10"
+_WYTWORZONO = datetime(2026, 11, 20, 8, 0, 0)
+
+
+@pytest.fixture
+def conn(tmp_path: Path):
+    polaczenie = db.polacz(tmp_path / "test.db")
+    db.migruj(polaczenie)
+    yield polaczenie
+    polaczenie.close()
+
+
+@pytest.fixture
+def jdg(tmp_path: Path):
+    cfg = core_config.wczytaj(sciezka_config=_config(tmp_path))
+    polaczenie = db.polacz(cfg.sciezka("baza_danych"))
+    db.migruj(polaczenie)
+    yield cfg, polaczenie
+    polaczenie.close()
+
+
+def _wiersze_uzasadnien(conn: sqlite3.Connection) -> list[tuple[object, ...]]:
+    return [
+        tuple(w)
+        for w in conn.execute(
+            "SELECT rodzaj, okres, nadplata, uzasadnienie FROM uzasadnienie_korekty ORDER BY id"
+        ).fetchall()
+    ]
+
+
+def _zloz_pit36l_2026(conn: sqlite3.Connection) -> None:
+    zlozenia_model.zapisz(
+        conn,
+        kanal="inny",
+        rodzaj="PIT-36L",
+        zlozono="2027-04-20",
+        status="przyjete",
+        zrodlo="recznie",
+        okres="2026",
+    )
+
+
+def test_xml_korekty_ma_cel_2_przechodzi_xsd_i_zly_cel_odmowa():
+    poz = pit36l_xml.pozycje(_dane(2026), _zaliczki(), stawka_pit=Decimal("0.19"))
+    xml = pit36l_xml.buduj_xml(
+        poz,
+        _PODATNIK,
+        wzor_dla_roku(2026),
+        katalog_xsd=SCHEMATY_XSD_DOMYSLNE,
+        cel_zlozenia=2,
+    )
+    assert etree.fromstring(xml).find("{*}Naglowek/{*}CelZlozenia").text == "2"
+    with pytest.raises(ValueError):
+        pit36l_xml.buduj_xml(
+            poz, _PODATNIK, wzor_dla_roku(2026), katalog_xsd=SCHEMATY_XSD_DOMYSLNE, cel_zlozenia=3
+        )
+
+
+def test_prog_jest_z_rejestru_z_podstawa_art_81_par_2b():
+    dzien = date(2026, 7, 1)
+    assert rejestr_regul.wartosc(rejestr_regul.KOREKTA_PROG_UZASADNIENIA, dzien) == Decimal("10000")
+    regula = rejestr_regul.obowiazujaca(rejestr_regul.KOREKTA_PROG_UZASADNIENIA, dzien)
+    assert regula.podstawy == (Podstawa("DU/1997/926", "art. 81 § 2b"),)
+    assert regula.zakres == rejestr_regul.ZAKRES_INFORMACYJNY
+
+
+def test_prog_przed_oknem_reguly_odmawia_zamiast_zgadywac():
+    with pytest.raises(PodatkiError):
+        korekta.sprawdz(
+            cel_zlozenia=2,
+            nadplata=Decimal("20000"),
+            uzasadnienie="Pomyłka",
+            na_dzien=date(2025, 6, 1),
+        )
+
+
+@pytest.mark.parametrize("nadplata", [Decimal("0"), Decimal("10000.00")])
+def test_nadplata_do_progu_wlacznie_przechodzi_bez_uzasadnienia(nadplata: Decimal):
+    assert (
+        korekta.sprawdz(cel_zlozenia=2, nadplata=nadplata, uzasadnienie=None, na_dzien=_DZIEN)
+        is None
+    )
+
+
+@pytest.mark.parametrize("uzasadnienie", [None, "", "   "])
+def test_nadplata_powyzej_progu_bez_uzasadnienia_odmowa(uzasadnienie: str | None):
+    with pytest.raises(PodatkiError, match="art. 81 § 2b") as blad:
+        korekta.sprawdz(
+            cel_zlozenia=2,
+            nadplata=Decimal("10000.01"),
+            uzasadnienie=uzasadnienie,
+            na_dzien=_DZIEN,
+        )
+    assert blad.value.kod == "podatki.korekta_bez_uzasadnienia"
+
+
+def test_nadplata_powyzej_progu_z_uzasadnieniem_przechodzi_bez_zbednych_spacji():
+    tekst = korekta.sprawdz(
+        cel_zlozenia=2,
+        nadplata=Decimal("10000.01"),
+        uzasadnienie="  Pomyłka w poz. 47\n",
+        na_dzien=_DZIEN,
+    )
+    assert tekst == "Pomyłka w poz. 47"
+
+
+def test_uzasadnienie_przy_zlozeniu_pierwotnym_odmowa():
+    with pytest.raises(PodatkiError) as blad:
+        korekta.sprawdz(cel_zlozenia=1, nadplata=Decimal("0"), uzasadnienie="x", na_dzien=_DZIEN)
+    assert blad.value.kod == "podatki.uzasadnienie_bez_korekty"
+
+
+def test_zlozenie_pierwotne_nie_ma_progu_uzasadnienia():
+    assert (
+        korekta.sprawdz(cel_zlozenia=1, nadplata=Decimal("50000"), uzasadnienie=None, na_dzien=_DZIEN)
+        is None
+    )
+
+
+def test_baza_przechowuje_uzasadnienie_i_odrzuca_pusty_oraz_obcy_rodzaj(conn: sqlite3.Connection):
+    korekta.zapisz(
+        conn,
+        rodzaj="PIT-36L",
+        okres="2026",
+        nadplata=Decimal("10000.01"),
+        uzasadnienie="Pomyłka",
+    )
+    assert _wiersze_uzasadnien(conn) == [("PIT-36L", "2026", "10000.01", "Pomyłka")]
+    with pytest.raises(sqlite3.IntegrityError):
+        conn.execute(
+            "INSERT INTO uzasadnienie_korekty (rodzaj, okres, nadplata, uzasadnienie) "
+            "VALUES ('PIT-36L', '2026', '1', '   ')"
+        )
+    with pytest.raises(ValueError):
+        korekta.zapisz(
+            conn, rodzaj="PIT-36", okres="2026", nadplata=Decimal("1"), uzasadnienie="x"
+        )
+
+
+def test_zeznanie_korekta_bez_zlozonego_zeznania_odmowa_bez_pliku(jdg):
+    cfg, conn = jdg
+    _zbuduj_rok_2026(conn)
+    with pytest.raises(PodatkiError, match="złożonego zeznania") as blad:
+        uslugi_podatki.zeznanie_pit36l_xml(cfg, conn, 2026, dzis=_DZIS, cel_zlozenia=2)
+    assert blad.value.kod == "podatki.korekta_bez_zlozenia"
+    assert not (cfg.sciezka("biezace") / "2026" / "deklaracje").exists()
+
+
+def test_zeznanie_korekta_nadplata_powyzej_progu_bez_uzasadnienia_odmowa(jdg, monkeypatch):
+    cfg, conn = jdg
+    _zbuduj_rok_2026(conn)
+    _zloz_pit36l_2026(conn)
+    prawdziwe = pit36l_roczny.wylicz
+    monkeypatch.setattr(
+        pit36l_roczny,
+        "wylicz",
+        lambda c, rok: dataclasses.replace(prawdziwe(c, rok), kwota_do_doplaty=Decimal("-10000.01")),
+    )
+    with pytest.raises(PodatkiError, match="art. 81 § 2b") as blad:
+        uslugi_podatki.zeznanie_pit36l_xml(cfg, conn, 2026, dzis=_DZIS, cel_zlozenia=2)
+    assert blad.value.kod == "podatki.korekta_bez_uzasadnienia"
+    assert conn.execute("SELECT COUNT(*) FROM uzasadnienie_korekty").fetchone()[0] == 0
+    assert not (cfg.sciezka("biezace") / "2026" / "deklaracje" / "2026-pit36l_korekta.xml").exists()
+
+
+def test_zeznanie_korekta_z_uzasadnieniem_pisze_obok_zlozonego_i_zapisuje_wiersz(jdg):
+    cfg, conn = jdg
+    _zbuduj_rok_2026(conn)
+    _zloz_pit36l_2026(conn)
+    wynik = uslugi_podatki.zeznanie_pit36l_xml(
+        cfg,
+        conn,
+        2026,
+        dzis=_DZIS,
+        cel_zlozenia=2,
+        uzasadnienie="  Pomyłka w poz. 47 ",
+    )
+    katalog = cfg.sciezka("biezace") / "2026" / "deklaracje"
+    assert wynik.sciezka == katalog / "2026-pit36l_korekta.xml"
+    assert wynik.sciezka.read_bytes() == wynik.xml
+    assert not (katalog / "2026-pit36l.xml").exists()
+    assert [(r[0], r[1], r[3]) for r in _wiersze_uzasadnien(conn)] == [
+        ("PIT-36L", "2026", "Pomyłka w poz. 47")
+    ]
+
+
+def _jpk_z_nadplata(monkeypatch, nadplata: Decimal) -> None:
+    """Dane okresu z nadwyżką naliczonego P_53 równą `nadplata` (P_38 zero, więc
+    P_53 = P_48 = P_39), a CelZlozenia 2 jak przy złożonym JPK za okres. Pola
+    deklaracji są w pełnych złotych (`pole_deklaracji`), więc 10 000,01 zł
+    w JPK zaokrąglałoby się do 10 000 zł, czyli na progu, a nie ponad nim."""
+    dane = jpk_dane.DaneOkresuJPK(
+        okres=_OKRES,
+        sprzedaz=(),
+        zakup=(),
+        p_39_nadwyzka_z_poprzedniej=nadplata,
+        cel_zlozenia=2,
+    )
+    monkeypatch.setattr(jpk_dane, "zbierz", lambda conn, okres, korekty=None: dane)
+
+
+def test_jpk_korekta_powyzej_progu_bez_uzasadnienia_odmowa(jdg, monkeypatch):
+    cfg, conn = jdg
+    _jpk_z_nadplata(monkeypatch, Decimal("10001"))
+    with pytest.raises(PodatkiError, match="art. 81 § 2b") as blad:
+        v7m.generuj(conn, cfg, _OKRES, data_wytworzenia=_WYTWORZONO)
+    assert blad.value.kod == "podatki.korekta_bez_uzasadnienia"
+    assert conn.execute("SELECT COUNT(*) FROM uzasadnienie_korekty").fetchone()[0] == 0
+    assert not (cfg.sciezka("biezace") / "2026" / "jpk" / "JPK_V7M_2026-10_korekta.xml").exists()
+
+
+def test_jpk_korekta_z_uzasadnieniem_pisze_plik_i_zapisuje_wiersz(jdg, monkeypatch):
+    cfg, conn = jdg
+    _jpk_z_nadplata(monkeypatch, Decimal("10001"))
+    wynik = v7m.generuj(
+        conn,
+        cfg,
+        _OKRES,
+        data_wytworzenia=_WYTWORZONO,
+        uzasadnienie=" Zawyżony podatek naliczony ",
+    )
+    assert wynik.sciezka_xml.name == "JPK_V7M_2026-10_korekta.xml"
+    assert wynik.sciezka_xml.exists()
+    assert _wiersze_uzasadnien(conn) == [
+        ("JPK_V7M", "2026-10", "10001", "Zawyżony podatek naliczony")
+    ]

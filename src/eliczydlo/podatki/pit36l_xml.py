@@ -396,12 +396,17 @@ def buduj_xml(
     wzor: WzorPit36L,
     *,
     katalog_xsd: Path,
+    cel_zlozenia: int = 1,
 ) -> bytes:
-    """XML zeznania (cel złożenia 1 — złożenie, korekta poza zakresem),
-    zwalidowany XSD wzoru PRZED zwróceniem (AGENTS.md, reguła twarda 8).
+    """XML zeznania, zwalidowany XSD wzoru PRZED zwróceniem (AGENTS.md, reguła
+    twarda 8). `cel_zlozenia` 1 to złożenie, 2 to korekta złożonego zeznania
+    (P_6 w schemacie). Uzasadnienie korekty i jego próg sprawdza
+    `podatki.korekta` przed wywołaniem, nie tutaj.
     Deterministyczny: brak daty wytworzenia w schemacie, kolejność
     elementów stała — dwa wywołania z tymi samymi danymi dają te same
     bajty."""
+    if cel_zlozenia not in (1, 2):
+        raise ValueError(f"CelZlozenia {cel_zlozenia} nie jest obsługiwany przez zeznanie PIT-36L")
     ns = wzor.przestrzen_nazw
     nsb = wzor.pitb_przestrzen_nazw
 
@@ -423,7 +428,7 @@ def buduj_xml(
         wersjaSchemy=wzor.wersja_schemy,
     )
     el(naglowek, "WariantFormularza", "21")
-    el(naglowek, "CelZlozenia", "1", poz="P_6")
+    el(naglowek, "CelZlozenia", str(cel_zlozenia), poz="P_6")
     el(naglowek, "Rok", str(wzor.rok))
     el(naglowek, "KodUrzedu", podatnik.kod_urzedu)
 

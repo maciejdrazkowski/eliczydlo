@@ -588,11 +588,12 @@ def test_zakup_zagraniczny_z_flaga_trafia_do_skrzynki(conn, cfg):
             data_wystawienia, data_przyjecia_ksef, data_nadania_numeru, data_trwalego_zapisu,
             netto, vat, brutto, waluta, sciezka_xml, zrodlo,
             netto_pln, podatek_import_pln, kraj_dostawcy, dostawca_nr_vat, kurs_nbp,
-            tabela_nbp, data_zaplaty
+            tabela_nbp, data_zaplaty, data_wykonania, data_obowiazku, netto_vat_pln
         ) VALUES ('POZA-KSEF/IE1234567FA/ZG1', 'ZG1', '', 'Dostawca Alfa', '1122003017',
                   '2026-08-05', '2026-08-05', '2026-08-05', '2026-08-05',
                   '12300.00', '0', '12300.00', 'PLN', '', 'poza_ksef',
-                  '12300.00', '2829.00', 'IE', 'IE1234567FA', NULL, NULL, '2026-08-05')
+                  '12300.00', '2829.00', 'IE', 'IE1234567FA', NULL, NULL, '2026-08-05',
+                  '2026-08-05', '2026-08-05', '12300.00')
         """
     )
     conn.commit()
@@ -615,11 +616,12 @@ def test_import_uslug_z_flaga_srodka_idzie_do_k40_k41(conn, cfg):
             data_wystawienia, data_przyjecia_ksef, data_nadania_numeru, data_trwalego_zapisu,
             netto, vat, brutto, waluta, sciezka_xml, zrodlo,
             netto_pln, podatek_import_pln, kraj_dostawcy, dostawca_nr_vat, kurs_nbp,
-            tabela_nbp, data_zaplaty
+            tabela_nbp, data_zaplaty, data_wykonania, data_obowiazku, netto_vat_pln
         ) VALUES ('POZA-KSEF/IE1234567FA/ZG2', 'ZG2', '', 'Dostawca Alfa', '1122003017',
                   '2026-08-05', '2026-08-05', '2026-08-05', '2026-08-05',
                   '12300.00', '0', '12300.00', 'PLN', '', 'poza_ksef',
-                  '12300.00', '2829.00', 'IE', 'IE1234567FA', NULL, NULL, '2026-08-05')
+                  '12300.00', '2829.00', 'IE', 'IE1234567FA', NULL, NULL, '2026-08-05',
+                  '2026-08-05', '2026-08-05', '12300.00')
         """
     )
     conn.commit()

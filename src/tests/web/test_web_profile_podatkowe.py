@@ -113,6 +113,37 @@ def test_widok_zgodny_z_adapterem_i_historia(klient, konto, csrf_sesji, ustawien
     assert historia.status_code == 200 and "profil_podatkowy_zapisany" in historia.text
 
 
+def test_zwolniony_bez_odpowiedzi_o_wylaczenia_to_odmowa_bez_zapisu(klient, konto, csrf_sesji, ustawienia):
+    odp = _post(klient, csrf_sesji, "/profile-podatkowe/dodaj", status_vat="zwolniony")
+    assert odp.status_code == 200 and "komunikat-blad" in odp.text
+    assert "„brak”" in odp.text
+    assert wiersze(ustawienia, PROFILE) == []
+
+
+def test_zwolniony_z_odpowiedzia_brak_zapisuje_pusta_liste(klient, konto, csrf_sesji, ustawienia):
+    odp = _post(klient, csrf_sesji, "/profile-podatkowe/dodaj", status_vat="zwolniony", wylaczenia_art113="brak")
+    assert odp.status_code == 200 and "Zapisano profil podatkowy" in odp.text
+    # Pusta lista zapisuje się jako "", brak odpowiedzi jako NULL: ta różnica jest w bazie.
+    assert wiersze(ustawienia, "SELECT status_vat, wylaczenia_art113 FROM profil_podatkowy") == [("zwolniony", "")]
+
+
+def test_zwolniony_z_wylaczeniem_odmowa_z_komunikatem(klient, konto, csrf_sesji, ustawienia):
+    odp = _post(
+        klient, csrf_sesji, "/profile-podatkowe/dodaj",
+        status_vat="zwolniony", wylaczenia_art113="uslugi_prawnicze",
+    )
+    assert "komunikat-blad" in odp.text and "nie przysługuje" in odp.text
+    assert wiersze(ustawienia, PROFILE) == []
+
+
+def test_pole_wylaczen_jest_przy_zwolnieniu_i_listuje_kody(klient, konto, csrf_sesji):
+    strona = klient.get("/profile-podatkowe")
+    for prefiks in ("dodaj", "zaplanuj"):
+        assert f'id="{prefiks}-wylaczenia_art113" name="wylaczenia_art113"' in strona.text
+    assert strona.text.count('data-przy-statusie="zwolniony"') == 2
+    assert "<code>uslugi_prawnicze</code>" in strona.text
+
+
 def test_zla_data_widoku_to_400(klient, konto, csrf_sesji):
     assert klient.get("/profile-podatkowe", params={"na_dzien": "jutro"}).status_code == 400
 

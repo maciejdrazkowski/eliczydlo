@@ -74,10 +74,11 @@ pomocnicze co `JPK_PKPiR(3)`, więc rezolucja offline działała od
 pierwszego uruchomienia — nic nie trzeba było dopobierać.
 
 **Obowiązek ustalony u źródła** (szczegóły i linki:
-`eliczydlo/core/schematy_xsd/README.md`): prowadzenie ewidencji środków trwałych
-programem komputerowym i przesyłanie jej strukturą `JPK_ST(1)` wchodzi
-1 stycznia 2026 r. dla podatników obowiązanych przesyłać JPK_V7M, z
-terminem złożenia równym terminowi zeznania rocznego. `ZnacznikST=2`
+`eliczydlo/core/schematy_xsd/README.md`): przesyłanie ewidencji środków trwałych
+strukturą `JPK_ST(1)` jest roczne, z terminem złożenia równym terminowi zeznania
+rocznego. Za który rok, według art. 66 ust. 1 ustawy zmieniającej: od 2026 dla
+podatnika składającego JPK_V7M, od 2027 dla pozostałych. Termin i rok liczy
+`uslugi.skrzynka._termin_jpk_kpir`. `ZnacznikST=2`
 (ewidencja dla PKPiR); wariant `EWP` (`ZnacznikST=1`, ryczałt) nie jest
 obsługiwany.
 
@@ -203,7 +204,12 @@ python -m eliczydlo jpk v7k --okres 2026-12
     tego miesiąca, deklaracja kwartalna tylko w pliku za ostatni
     miesiąc kwartału (art. 99 ust. 2 ustawy o VAT). Waliduje wobec XSD,
     zapisuje do 20_BIEZACE/{rok}/jpk/JPK_V7K_{okres}.xml; korekta po
-    przyjętym złożeniu idzie do osobnego pliku `_korekta`.
+    przyjętym złożeniu idzie do osobnego pliku `_korekta`. Korekta z
+    nadpłatą (P_53) ponad próg z art. 81 § 2b Ordynacji wymaga
+    `--uzasadnienie TEKST`, który zapisuje się w `uzasadnienie_korekty`;
+    bez niego generator odmawia (kod `podatki.korekta_bez_uzasadnienia`).
+    Nadpłata to kwartalne P_53, a plik za miesiąc 1 lub 2 kwartału jej
+    nie niesie.
 
 python -m eliczydlo jpk wyslij-v7k --okres 2026-12 [--srodowisko test|prod] [--tryb-autoryzacji dane_autoryzujace]
     Wysyła wygenerowany plik JPK_V7K do e-bramki JPK_VAT; środowisko i

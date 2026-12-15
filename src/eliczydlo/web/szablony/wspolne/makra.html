@@ -103,11 +103,15 @@
 
 {#- Przycisk pobrania pliku wynikowego: POST z CSRF, odpowiedź to załącznik
     (`web.pobieranie.odpowiedz_plikiem`), więc bez HTMX. -#}
-{% macro przycisk_pobrania(akcja, token, przycisk, pola=[]) %}
+{#- `pola_tekst` = pary (nazwa, etykieta) pól tekstowych, `pola_wybor` = trójki
+    (nazwa, etykieta, wartość) pól-pudełek; oba wypełnia użytkownik przed pobraniem. -#}
+{% macro przycisk_pobrania(akcja, token, przycisk, pola=[], pola_tekst=[], pola_wybor=[]) %}
 <form method="post" action="{{ akcja }}">
   <input type="hidden" name="csrf" value="{{ csrf }}">
   <input type="hidden" name="token_operacji" value="{{ token }}">
   {% for nazwa, wartosc in pola %}<input type="hidden" name="{{ nazwa }}" value="{{ wartosc }}">{% endfor %}
+  {% for nazwa, etykieta, wartosc in pola_wybor %}<label><input type="checkbox" name="{{ nazwa }}" value="{{ wartosc }}"> {{ etykieta }}</label>{% endfor %}
+  {% for nazwa, etykieta in pola_tekst %}<label>{{ etykieta }}<input type="text" name="{{ nazwa }}" autocomplete="off"></label>{% endfor %}
   <button type="submit">{{ przycisk }}</button>
 </form>
 {% endmacro %}

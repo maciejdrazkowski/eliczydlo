@@ -50,8 +50,11 @@ zgłoszenia etykietą `wzory-mf`, trzeci etykietą `przepisy`:
   więc zgłoszenie znaczy zmianę kontraktu: ścieżki, operacje, schematy i granice ich pól.
 - `czujka-przepisy.yml`: dwa razy w tygodniu (poniedziałek i czwartek 04:52 UTC) i na żądanie. Czyta
   rejestr zmian i wyszukiwarkę ELI Sejmu (nowelizacje aktów bazowych, teksty jednolite, frazy
-  tytułów: obwieszczenie o kwocie składki zdrowotnej, minimalne wynagrodzenie, odsetki za zwłokę),
+  tytułów: obwieszczenie o kwocie składki zdrowotnej, minimalne wynagrodzenie, odsetki za zwłokę,
+  ustawa budżetowa i prowizorium, odsetki handlowe, przeciętne wynagrodzenie GUS, kwota ograniczenia
+  podstawy składek, rozporządzenia o stawkach VAT),
   kanały RSS GUS i ZUS oraz wydania API KSeF; wszystko zamknięte w oknie dziewięciu dni wstecz,
+  a braki wartości w rejestrze reguł programu zgłasza z datą, od której brak trwa,
   a zmiany ELI czytane strona po stronie do końca. Listy aktów bazowych i fraz trzyma
   `src/scripts/sprawdz_przepisy.py`; po obejrzeniu nowego aktu dopisuje się identyfikator ELI do
   `znane` frazy w tym skrypcie, podobnie jak identyfikatory CRD wyżej. Wydania KSeF i pozycje RSS
@@ -121,16 +124,15 @@ Piąta schema w tabeli wyżej doszła razem z generatorem `eliczydlo/jpk/st.py`.
 obowiązkowi — bo `JPK_ST` bywa opisywany jako struktura „na żądanie", co jest
 prawdą dla starszych struktur JPK i nieprawdą dla tej.
 
-Sprawdzone bezpośrednio (fetch): [`podatki.gov.pl` → JPK_PD → pliki
-do pobrania](https://www.podatki.gov.pl/jednolity-plik-kontrolny/jpk_pd/pliki-do-pobrania)
-oraz [`gov.pl/web/kas/struktury-jpk-w-podatkach-dochodowych`](https://www.gov.pl/web/kas/struktury-jpk-w-podatkach-dochodowych).
+Przepisy: art. 24a ust. 1e pkt 1 ustawy o PIT (t.j. Dz.U. 2026 poz. 592, brzmienie
+od 1.07.2026 po Dz.U. 2026 poz. 779) i art. 66 ust. 1 ustawy zmieniającej
+(Dz.U. 2021 poz. 2105, brzmienie po Dz.U. 2022 poz. 1265 i Dz.U. 2023 poz. 1059).
 
-**Wynik:** obowiązek prowadzenia ewidencji środków trwałych przy użyciu
-programów komputerowych i przesyłania jej strukturą logiczną wchodzi
-**1 stycznia 2026 r. dla podatników obowiązanych przesyłać JPK_V7M** — czyli
-dla takiego podatnika już w pierwszym roku. Plik składa się **po zakończeniu roku
-podatkowego, w terminie do dnia upływu terminu złożenia zeznania**, a więc
-razem z JPK_PKPiR i PIT-36L za 2026 r. (30.04.2027).
+**Wynik:** przesyłanie ewidencji środków trwałych jest roczne. Plik składa się
+**po zakończeniu roku podatkowego, w terminie do dnia upływu terminu złożenia zeznania**,
+czyli razem z JPK_PKPiR (30 kwietnia roku następującego). Za który rok plik jest
+obowiązkowy, mówi art. 66 ust. 1: od roku 2026 dla podatnika składającego JPK_V7M,
+od roku 2027 dla pozostałych. Rok 2026 z JPK_V7M to termin 30.04.2027.
 
 `ZnacznikST` rozstrzyga, którą z dwóch gałęzi schemy wypełnia plik: `1` to
 wykaz dla ryczałtu (`EWP`), `2` to ewidencja dla PKPiR (`PKPIR`). Ten program

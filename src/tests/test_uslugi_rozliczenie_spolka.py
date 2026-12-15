@@ -57,7 +57,12 @@ from eliczydlo.uslugi import rozliczenie as uslugi_rozliczenie
 from eliczydlo.podatki import profil as podatki_profil
 from eliczydlo.podatki import wplaty
 from eliczydlo.rejestr_vat import model as rejestr_vat_model
-from tests.conftest import NIP_TESTOWY, kontekst_testowy, zasiej_zbieg_tytulow
+from tests.conftest import (
+    NIP_TESTOWY,
+    kontekst_testowy,
+    potwierdz_stawke_cit_testowo,
+    zasiej_zbieg_tytulow,
+)
 from tests.test_rejestr_vat_model import _dodaj_fakture_sprzedazy
 
 _START = date(2026, 1, 1)
@@ -121,6 +126,7 @@ def _zaloz_spolke(tmp_path: Path, czestotliwosc_jpk: str):
         czestotliwosc_zaliczek="miesieczna",
         podstawa="przychód 2025 poniżej limitu — protokół ZW nr 1/2026",
     )
+    potwierdz_stawke_cit_testowo(conn)
     # Profil VAT czynny, metoda z argumentu od początku roku: kroki 4-6
     # pytają `podatki.profil.jpk_kwartalny` i bez profilu odmawiają
     # (tri-stan), więc testy rozgałęzienia seją go jawnie, zamiast
