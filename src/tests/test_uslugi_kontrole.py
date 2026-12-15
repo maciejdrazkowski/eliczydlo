@@ -36,7 +36,7 @@ from eliczydlo.podatki import profil as podatki_profil
 from eliczydlo.terminarz import model as terminarz_model
 from eliczydlo.uslugi import kontrole
 from eliczydlo.uslugi import skrzynka
-from tests.conftest import NIP_TESTOWY, oznacz_podmiot, zasiej_zbieg_tytulow
+from tests.conftest import NIP_TESTOWY, oznacz_podmiot, oznacz_profil_vat, zasiej_zbieg_tytulow
 
 GRUDZIEN_2026 = date(2026, 12, 8)
 LIPIEC_2026 = date(2026, 7, 8)
@@ -404,8 +404,9 @@ def test_stan_progu_skali_zly_prog_daje_brak():
 
 
 def test_prog_skali_poza_skala_daje_none(conn: sqlite3.Connection):
-    """Na świeżej bazie (bez profilu, silnik liczy liniowo) kontrolka
-    progu skali nie istnieje: próg skali liniowego nie dotyczy."""
+    """Profil liniowy: kontrolka progu skali nie istnieje, bo próg skali
+    liniowego nie dotyczy. Bez profilu `prog_skali` odmawia, nie zgaduje formy."""
+    oznacz_profil_vat(conn)
     assert (
         kontrole.prog_skali(
             conn, dzisiaj=GRUDZIEN_2026, miesiac_startowy="2026-01"
@@ -684,6 +685,7 @@ def test_pakiet_ksef_2027_daty_bez_kopii_z_terminarza(
 def test_pakiet_ksef_2027_poza_grudniem_i_po_2026_nie_istnieje(
     cfg_jdg: Konfiguracja, conn: sqlite3.Connection
 ):
+    oznacz_profil_vat(conn)
     wynik_lipiec = skrzynka.skrzynka_pracy(cfg_jdg, conn, dzisiaj=LIPIEC_2026)
     assert not any(
         i.startswith("kontrola:") for i in _identyfikatory(wynik_lipiec)

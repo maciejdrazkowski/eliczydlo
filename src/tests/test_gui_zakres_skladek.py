@@ -24,7 +24,7 @@ from eliczydlo.gui.watek_bazy import WatekBazy
 from eliczydlo.kpir import model as kpir_model
 from eliczydlo.podatki import ubezpieczenie as podatki_ubezpieczenie
 from eliczydlo.uslugi import podatki as uslugi_podatki
-from tests.conftest import zasiej_zbieg_tytulow
+from tests.conftest import oznacz_profil_vat, zasiej_zbieg_tytulow
 from tests.test_gui_podatki import _cfg
 
 
@@ -45,6 +45,7 @@ def ekran_z_kodem(qtbot, tmp_path, pomost_zadan):
         sciezka_bazy = tmp_path / "test.db"
         conn = db.polacz(sciezka_bazy)
         db.migruj(conn)
+        oznacz_profil_vat(conn)
         kpir_model.zapisz_remanent_poczatkowy(
             conn, rok=2026, data_spisu=date(2026, 7, 14), wartosc=Decimal("0")
         )

@@ -191,14 +191,8 @@ def test_okno_pokazuje_komu_i_ile_wlasciciel_jest_winien_za_miesiac(
 
 
 def test_okno_bez_kodu_urzedu_pokazuje_odmowe_nie_pustke(qtbot, tmp_path, pomost_zadan):
-    """Przypadek odwrotny do testu wyżej: `config.toml` bez `kod_urzedu
-    _skarbowego` -> `odbiorca_urzedu_skarbowego` NIE rzuca wyjątku (ten
-    sam zasada co: odmowa jest tekstem WYNIKU, nie wyjątkiem
-    przerywającym) — łapie własny `KonfiguracjaError` i zwraca zdanie
-    „brak konfiguracji: ...” wprost jako `odbiorca`. Ekran ma to zdanie
-    POKAZAĆ w kolumnie, nie ukryć za pustym polem — to dowodzi, że
-    kolumna „Odbiorca” w teście wyżej naprawdę NIESIE wynik, a nie
-    jest zawsze tym samym stałym napisem niezależnie od konfiguracji."""
+    """Bez profilu i bez kodu w `config.toml` ekran nie wywraca się: PIT i VAT
+    są odmową z powodem w nazwie, a odbiorca jest pusty, bo nie ma kwoty do przelania."""
     # Bez profilu: profil przesłoniłby kod z configu, a test sprawdza właśnie jego brak.
     cfg, watek, _ = _uruchom_watek(
         qtbot, pomost_zadan, tmp_path, kod_urzedu_skarbowego=None, z_profilem=False
@@ -209,11 +203,16 @@ def test_okno_bez_kodu_urzedu_pokazuje_odmowe_nie_pustke(qtbot, tmp_path, pomost
 
         _pokaz_i_czekaj(qtbot, ekran)
 
+        nazwy = [
+            ekran._tabela.item(w, _INDEKS_NAZWA).text() for w in range(ekran._tabela.rowCount())
+        ]
         odbiorcy = [
             ekran._tabela.item(w, _INDEKS_ODBIORCA).text() for w in range(ekran._tabela.rowCount())
         ]
-        assert "brak konfiguracji" in odbiorcy[0]
-        assert "brak konfiguracji" in odbiorcy[2]
+        # Odmowa PIT i VAT niesie powód w nazwie, bez odbiorcy; składka nie idzie do urzędu.
+        assert "Żaden profil podatkowy" in nazwy[0]
+        assert "Żaden profil podatkowy" in nazwy[2]
+        assert odbiorcy[0] == "" and odbiorcy[2] == ""
         assert odbiorcy[1] == "—"
     finally:
         watek.zatrzymaj()

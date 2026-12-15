@@ -11,7 +11,7 @@ from __future__ import annotations
 from decimal import Decimal
 
 from eliczydlo.web.formaty import kwota
-from tests.conftest import zasiej_zbieg_tytulow
+from tests.conftest import zasiej_zbieg_tytulow, oznacz_profil_vat
 from tests.web.mapa_pokrycia import pokrywa_mutacje
 from tests.web.pomocnicze_ekranow import liczba_dziennika, wiersze
 from tests.web.pomocnicze_miesiaca import zasiej_przychod
@@ -87,6 +87,7 @@ def test_wydruk_daniny_zapisuje_plik_w_katalogu_deklaracji(klient, konto, csrf_s
     # więc test wpisuje prawdziwy wpis przez formularz i dopiero wtedy drukuje.
     zasiej_przychod(ustawienia.cfg, baza_ksiegowa, rok_kompletny=True)
     zasiej_zbieg_tytulow(baza_ksiegowa)
+    oznacz_profil_vat(baza_ksiegowa)
     assert _dodaj(klient, csrf_sesji, token=TOKEN + "p").status_code == 200
     odp = klient.post(f"{URL}/wydruk", data={"csrf": csrf_sesji, "token_operacji": TOKEN + "w", "rok": "2026"})
     assert odp.status_code == 200 and "2026-danina-solidarnosciowa.md" in odp.text
@@ -112,6 +113,7 @@ def test_strona_pokazuje_wynik_daniny_i_zastrzezenia_z_jednej_funkcji(
     Lista zastrzeżeń jest na stronie niezależnie od wyniku."""
     zasiej_przychod(ustawienia.cfg, baza_ksiegowa, rok_kompletny=True, kwota="1100000.00")
     zasiej_zbieg_tytulow(baza_ksiegowa)
+    oznacz_profil_vat(baza_ksiegowa)
     assert _dodaj(klient, csrf_sesji, token=TOKEN + "z").status_code == 200
     strona = klient.get(f"{URL}?rok=2026").text
     assert "Danina należna: 4480 zł." in strona
@@ -126,6 +128,7 @@ def test_strona_pokazuje_odmowe_daniny_pod_wynikiem_bez_zera(klient, konto, csrf
     strona pokazuje odmowę pod sekcją daniny, bez wyniku i bez zastrzeżeń."""
     zasiej_przychod(ustawienia.cfg, baza_ksiegowa, rok_kompletny=True, kwota="1100000.00")
     zasiej_zbieg_tytulow(baza_ksiegowa)
+    oznacz_profil_vat(baza_ksiegowa)
     strona = klient.get(f"{URL}?rok=2026").text
     assert "Danina nie została policzona." in strona
     assert "Danina należna" not in strona

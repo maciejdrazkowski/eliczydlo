@@ -298,7 +298,7 @@ def test_dane_platnosci_vat_zero_pokazuje_nie_dotyczy(tmp_path, conn):
     # kwoty zerowej, nie brak kartoteki.
     podatki_profil.zapisz(
         conn,
-        obowiazuje_od=date(2026, 7, 14),
+        obowiazuje_od=date(2026, 1, 1),
         forma_opodatkowania="liniowy",
         status_vat="czynny",
         czestotliwosc_jpk="miesieczna",
@@ -347,8 +347,10 @@ def test_dane_platnosci_po_terminie_dodatnie_po_terminie(tmp_path, conn):
     assert dane.po_terminie_razem != "0,00 zł"
 
 
-def test_dane_platnosci_odbiorca_urzad_brak_kodu_pokazuje_odmowe(tmp_path, conn):
-    oznacz_profil_vat(conn, status_vat="niezarejestrowany")
+def test_dane_platnosci_odbiorca_z_profilu_bez_kodu_w_configu(tmp_path, conn):
+    """Odbiorca urzędu bierze kod z profilu. Brak kodu w `config.toml` nie
+    zmienia wyniku, bo profil go zawiera."""
+    oznacz_profil_vat(conn)
     cfg = _cfg(tmp_path)  # bez [jpk] kod_urzedu_skarbowego
 
     dane = uslugi_podatki.dane_platnosci(cfg, conn, "2026-08", dzisiaj=date(2026, 8, 25))
@@ -356,21 +358,18 @@ def test_dane_platnosci_odbiorca_urzad_brak_kodu_pokazuje_odmowe(tmp_path, conn)
     pit = dane.zobowiazania[0]
     vat = dane.zobowiazania[2]
     skladka = dane.zobowiazania[1]
-    assert "kod_urzedu_skarbowego" in pit.odbiorca
-    assert "kod_urzedu_skarbowego" in vat.odbiorca
+    assert pit.odbiorca == "Urząd Skarbowy Testowy, ul. Testowa 1, 00-001 Warszawa"
+    assert vat.odbiorca == "Urząd Skarbowy Testowy, ul. Testowa 1, 00-001 Warszawa"
     assert skladka.odbiorca == "Zakład Ubezpieczeń Społecznych"
 
 
-def test_dane_platnosci_odbiorca_urzad_z_kodem(tmp_path, conn):
-    """: bez profilu (ten test go nie zakłada) odbiorca spada na kod z
-    `config.toml` i prawdziwą nazwę z `podatki.urzedy.znajdz` — nie na
-    stały napis "Urząd Skarbowy", który wcześniej pokazywał się dla
-    KAŻDEGO ustawionego kodu, prawdziwego czy nie."""
+def test_dane_platnosci_bez_profilu_odmawia(tmp_path, conn):
+    """Bez profilu nie ma kwoty PIT ani odbiorcy. `dane_platnosci` odmawia
+    wyjątkiem `podatki.brak_profilu`, a kod z `config.toml` tego nie zmienia."""
     cfg = _cfg(tmp_path, kod_urzedu="1435")
 
-    dane = uslugi_podatki.dane_platnosci(cfg, conn, "2026-08", dzisiaj=date(2026, 8, 25))
-
-    assert dane.zobowiazania[0].odbiorca == "PIERWSZY URZĄD SKARBOWY WARSZAWA-ŚRÓDMIEŚCIE"
+    with pytest.raises(PodatkiError, match="Żaden profil podatkowy"):
+        uslugi_podatki.dane_platnosci(cfg, conn, "2026-08", dzisiaj=date(2026, 8, 25))
 
 
 def test_dane_platnosci_odbiorca_z_profilu_niesie_nazwe_i_adres(tmp_path, conn):
@@ -441,7 +440,7 @@ def test_dane_platnosci_wplata_vat_widoczna_i_zmniejsza_do_zaplaty(tmp_path, con
     # zarejestrowanej wpłaty VAT).
     podatki_profil.zapisz(
         conn,
-        obowiazuje_od=date(2026, 7, 14),
+        obowiazuje_od=date(2026, 1, 1),
         forma_opodatkowania="liniowy",
         status_vat="czynny",
         czestotliwosc_jpk="miesieczna",

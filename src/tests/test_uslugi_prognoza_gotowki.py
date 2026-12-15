@@ -260,6 +260,7 @@ def _po_oknach(dane, okno):
 
 
 def test_saldo_bierze_najswiezsze_saldo_po_rachunku(tmp_path, conn):
+    oznacz_profil_vat(conn, status_vat="niezarejestrowany")
     _zarejestruj_wplaty_zdrowotnej(conn)
     wplaty.zapisz(
         conn,

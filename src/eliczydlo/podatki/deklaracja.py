@@ -357,29 +357,17 @@ def skladka_za_miesiac_skala(
 
 
 def forma_na_dzien(conn: sqlite3.Connection, dzien: date) -> str:
-    """Forma opodatkowania obowiązująca `dzien`.
+    """Forma opodatkowania obowiązująca `dzien`, z zapisanego profilu.
 
     Brak profilu na `dzien` podnosi `podatki.brak_profilu` z
-    `profil.obowiazujacy` i nie ma formy zastępczej. Bez oświadczenia
-    o wyborze formy ustawa daje skalę (art. 9a ust. 1 ustawy o PIT),
-    ale program jej nie wpisuje za podatnika: forma, która trafia do
-    zaliczki i składki, pochodzi z zapisanego profilu.
+    `profil.obowiazujacy`; formy zastępczej nie ma. Ustawa przy braku
+    oświadczenia daje skalę (art. 9a ust. 1 ustawy o PIT), ale program jej
+    nie wpisuje za podatnika: forma w zaliczce, składce, wydruku i rozliczeniu
+    rocznym pochodzi wyłącznie z profilu.
 
-    JEDYNE miejsce, które tak rozstrzyga formę — `wylicz_narastajaco`,
-    `generuj_wydruk` i `skladka_za_miesiac_wg_profilu` niżej wołają
-    WYŁĄCZNIE tę funkcję (wydzielone stąd właśnie po to, żeby
-    trzecie miejsce potrzebujące tej decyzji nie skopiowało rozgałęzienia
-    po raz kolejny — dwie kopie już tu były, w `wylicz_narastajaco` i
-    `generuj_wydruk`, zanim doszła trzecia potrzeba).
-
-    Publiczna (bez `_`) od: `podatki.pit36_roczny.wylicz` — CZWARTE
-    miejsce potrzebujące tej samej decyzji, tym razem w INNYM module —
-    woła ją stąd zamiast kopiować rozgałęzienie albo powielać `try/except
-    odmowy `podatki.brak_profilu` po raz trzeci. Import międzymodułowy (`podatki.
-    pit36_roczny` -> `podatki.deklaracja`) jest zgodny z kierunkiem
-    zależności `podatki -> podatki` (nie zabrania modułom
-    tej samej warstwy wołać się nawzajem, tylko odwracania `podatki ->
-    uslugi`/`podatki -> gui`)."""
+    Jedyne miejsce rozstrzygające formę dla tych wyjść, więc odmowa jest
+    identyczna we wszystkich: `wylicz_narastajaco`, `generuj_wydruk`,
+    `skladka_za_miesiac_wg_profilu` i rozliczenia PIT-36 oraz PIT-36L."""
     return podatki_profil.obowiazujacy(conn, dzien).forma_opodatkowania
 
 

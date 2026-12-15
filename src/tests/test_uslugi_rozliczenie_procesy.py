@@ -27,7 +27,7 @@ def _zasiej_podmiot(
     czestotliwosc_jpk: str,
     *,
     status_vat: str = "czynny",
-    od: date = date(2026, 7, 14),
+    od: date = date(2026, 7, 1),
     status_vat_w_configu: str | None = None,
 ):
     (tmp_path / "dane").mkdir()

@@ -32,7 +32,7 @@ from tests.web.pomocnicze_miesiaca import (
     wiersze,
     zasiej_przychod,
 )
-from tests.conftest import zasiej_zbieg_tytulow
+from tests.conftest import oznacz_profil_vat, zasiej_zbieg_tytulow
 
 
 @pytest.fixture(autouse=True)
@@ -57,6 +57,7 @@ def _wplata(csrf, **nadpisania):
 def test_liczby_widoku_zgodne_z_adapterem(klient, csrf_sesji, ustawienia, baza_ksiegowa):
     # Dwa miesiące przychodu i wpłata za sierpień: zaliczka narastająco i zaliczka do zapłaty za wrzesień
     # to RÓŻNE liczby, więc pomyłka jednej z drugą zmieni widok.
+    oznacz_profil_vat(baza_ksiegowa)
     zasiej_przychod(ustawienia.cfg, baza_ksiegowa, okres="2026-08", kwota="5000.00")
     zasiej_przychod(ustawienia.cfg, baza_ksiegowa, rok_kompletny=True, z_remanentem_poczatkowym=False, kwota="3000.00")
     polecenia.zapisz_wplate(
@@ -222,6 +223,7 @@ def test_karta_progi_rok_bez_wartosci_to_nieznane_z_powodem(klient, csrf_sesji):
 
 
 def test_zrodla_regul_skladki_sa_na_stronie(klient, csrf_sesji, ustawienia, baza_ksiegowa):
+    oznacz_profil_vat(baza_ksiegowa)
     skladka = polecenia.pobierz_dane_skladki_zdrowotnej(ustawienia.cfg, baza_ksiegowa, OKRES, kontekst=kontekst())
     z_kluczem = [r for r in skladka.wyliczenie if r.klucz]
     assert z_kluczem

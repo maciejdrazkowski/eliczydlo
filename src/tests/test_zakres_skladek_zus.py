@@ -23,7 +23,7 @@ from eliczydlo.core import db
 from eliczydlo.kpir import model as kpir_model
 from eliczydlo.podatki import ubezpieczenie as podatki_ubezpieczenie
 from eliczydlo.uslugi import podatki as uslugi_podatki
-from tests.conftest import zasiej_zbieg_tytulow
+from tests.conftest import oznacz_profil_vat, zasiej_zbieg_tytulow
 from tests.test_pit36l_xml import _config
 
 #: Działalność od 2026-07-14 (`_config`); okres ubezpieczenia zaczyna się
@@ -36,6 +36,7 @@ def _baza(tmp_path: Path) -> tuple[Path, core_config.Konfiguracja, sqlite3.Conne
     cfg = core_config.wczytaj(sciezka_config=plik_config)
     conn = db.polacz(cfg.sciezka("baza_danych"))
     db.migruj(conn)
+    oznacz_profil_vat(conn)
     kpir_model.zapisz_remanent_poczatkowy(conn, rok=2026, data_spisu=START, wartosc=Decimal("0"))
     kpir_model.zaksieguj_przychod(
         conn,

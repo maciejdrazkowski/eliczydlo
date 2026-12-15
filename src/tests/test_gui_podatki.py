@@ -394,7 +394,7 @@ def test_platnosci_karta_pokazuje_urzad_z_wykazu_wraz_z_instrukcja_rachunku(
         assert ekran._tabela_platnosci.rowCount() == 3
         # Kolumna 6 = "Odbiorca", kolumna 7 = "Instrukcja dot. rachunku"
         # (`_KOL_PLATNOSCI`). Wiersz 0 = PIT-36L, ten sam resolver co VAT.
-        assert ekran._tabela_platnosci.item(0, 6).text() == "URZĄD SKARBOWY W BOLESŁAWCU"
+        assert ekran._tabela_platnosci.item(0, 6).text() == "Urząd Skarbowy Testowy, ul. Testowa 1, 00-001 Warszawa"
         instrukcja = ekran._tabela_platnosci.item(0, 7).text()
         assert instrukcja != "—"
         assert "1122003017" in instrukcja
@@ -406,14 +406,11 @@ def test_platnosci_karta_pokazuje_urzad_z_wykazu_wraz_z_instrukcja_rachunku(
         watek.wait()
 
 
-def test_platnosci_bez_kodu_urzedu_pokazuje_odmowe_jako_zdanie_nie_wyjatek(
+def test_platnosci_bez_kodu_w_configu_bierze_urzad_z_profilu(
     qtbot, watek_gotowy, pomost_zadan
 ):
-    """Ten sam wzorzec, który poprawił w teście `EkranPlatnosciMiesiaca`
-    (`tests/test_gui_platnosci_miesiaca.py`): `odbiorca_urzedu_skarbowego`
-    bez skonfigurowanego kodu urzędu (fixture `_cfg` ma `jpk: {}`) ŁAPIE
-    własny `KonfiguracjaError` i zwraca zdanie jako WYNIK — ekran ma dostać
-    tekst do pokazania, nie wyjątek i nie pustą komórkę."""
+    """Profil podatkowy niesie kod i urząd, więc brak kodu w `config.toml` nie
+    psuje odbiorcy PIT: ekran pokazuje urząd z profilu, a nie wyjątek."""
     cfg, watek = watek_gotowy
     stan = StanAplikacji(rok_domyslny=2026, srodowisko_domyslne="test")
     ekran = EkranPodatki(cfg, watek, stan)
@@ -424,9 +421,7 @@ def test_platnosci_bez_kodu_urzedu_pokazuje_odmowe_jako_zdanie_nie_wyjatek(
         ekran._przycisk_pokaz_platnosci.click()
 
     odbiorca_pit = ekran._tabela_platnosci.item(0, 6).text()
-    assert odbiorca_pit != ""
-    assert odbiorca_pit != "—"
-    assert "brak konfiguracji" in odbiorca_pit.lower()
+    assert odbiorca_pit == "Urząd Skarbowy Testowy, ul. Testowa 1, 00-001 Warszawa"
 
 
 # --- Stan 3 (pusty pierwotny) ------------------------------

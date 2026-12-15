@@ -117,6 +117,13 @@ def test_profil_ubezpieczonego_bez_peselu_odmawia(repo, monkeypatch):
 
 def test_wydruk_skladki_zapisuje_plik(repo):
     zasiej_zbieg_tytulow_w_pliku(repo / "dane" / "k.db")
+    # Wydruk składki liczy formę z profilu; bez niego odmawia (`podatki.brak_profilu`).
+    assert _uruchom(
+        repo, "podatki", "profil", "zapisz", "--od", "2026-01-01",
+        "--forma-opodatkowania", "liniowy", "--status-vat", "czynny",
+        "--czestotliwosc-jpk", "miesieczna", "--kod-urzedu-skarbowego", "0202",
+        "--nazwa-urzedu", "Urząd Skarbowy Testowy", "--adres-urzedu", "ul. Testowa 1, 00-001 Warszawa",
+    ) == 0
     assert _uruchom(repo, "podatki", "wydruk-skladki", "--miesiac", "2026-03") == 0
     pliki = list((repo / "biezace").rglob("*-skladka-zdrowotna-podglad.md"))
     assert len(pliki) == 1

@@ -59,7 +59,7 @@ from eliczydlo.uslugi import przelew_qr as uslugi_przelew_qr
 from eliczydlo.uslugi import wynagrodzenie_platnika as uslugi_wynagrodzenie
 from eliczydlo.uslugi import zaleglosci as uslugi_zaleglosci
 from eliczydlo.uslugi import zus as uslugi_zus
-from tests.conftest import NIP_TESTOWY, kontekst_testowy, oznacz_podmiot
+from tests.conftest import NIP_TESTOWY, kontekst_testowy, oznacz_podmiot, oznacz_profil_vat
 from tests.test_zus_kedu_platnika import (
     _anna_zatwierdzona,
     _trzy_osoby_zatwierdzone,
@@ -168,6 +168,7 @@ def jdg_z_pracownica(tmp_path: Path):
     conn = db.polacz(tmp_path / "jdg.db")
     db.migruj(conn)
     oznacz_podmiot(conn)
+    oznacz_profil_vat(conn)
     kpir_model.zapisz_remanent_poczatkowy(conn, rok=2026, data_spisu=_START, wartosc=Decimal("0"))
     _wlasciciel_jdg(conn)
     _anna_zatwierdzona(cfg, conn, kontekst_testowy("lista płac"))

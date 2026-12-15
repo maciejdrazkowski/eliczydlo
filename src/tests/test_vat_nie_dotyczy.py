@@ -220,12 +220,12 @@ def test_kwartalnik_dane_platnosci_trzy_stany(kwartalnik):
     assert wrzesien.symbol_formularza == "JPK-V7K"
 
 
-def test_brak_profilu_dane_platnosci_vat_bez_kwoty_i_symbolu(bez_profilu):
-    # Metoda nieznana: wiersz VAT bez kwoty (None, nie zero) i bez symbolu formularza.
+def test_brak_profilu_dane_platnosci_odmawia_zanim_vat(bez_profilu):
+    # Bez profilu zaliczka PIT odmawia (`podatki.brak_profilu`) i odmowa zatrzymuje całe
+    # `dane_platnosci`, więc wiersz VAT bez kwoty nie powstaje w tym wywołaniu.
     cfg, conn = bez_profilu
-    vat = _vat(uslugi_podatki.dane_platnosci(cfg, conn, "2026-09", dzisiaj=DZISIAJ))
-    assert vat.kwota_dec is None
-    assert vat.symbol_formularza == "—"
+    with pytest.raises(PodatkiError, match="Żaden profil podatkowy"):
+        uslugi_podatki.dane_platnosci(cfg, conn, "2026-09", dzisiaj=DZISIAJ)
 
 
 def test_zmiana_czestotliwosci_w_srodku_miesiaca_nie_zgaduje_metody(tmp_path):

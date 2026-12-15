@@ -53,6 +53,7 @@ def _baza(
     zakres: tuple[str, ...] = ("zdrowotne",),
     podstawa_deklarowana: str | None = None,
     od: date = date(2026, 7, 14),
+    forma_profilu: str | None = "liniowy",
 ):
     plik_config = _config(tmp_path)
     # Data urodzenia zgodna z PESEL-em testowym (DRA sprawdza zgodność).
@@ -73,6 +74,10 @@ def _baza(
     cfg = core_config.wczytaj(sciezka_config=plik_config)
     conn = db.polacz(cfg.sciezka("baza_danych"))
     db.migruj(conn)
+    # Bez profilu składka nie ma formy (odmowa `podatki.brak_profilu`); księga
+    # od 2025 r. wymaga profilu obejmującego jej miesiące.
+    if forma_profilu is not None:
+        _profil(conn, forma_profilu, od=date(2025, 1, 1))
     if platnik:
         uid = podatki_ubezpieczenie.zapisz_ubezpieczonego(
             conn, imie="Jan", nazwisko="Testowy", pesel=pesel, rola="wlasciciel"
@@ -242,7 +247,7 @@ def test_kwiecien_jdg_bez_pracownikow_zwrot_w_bloku_xii_z_ksiegi_2025(tmp_path: 
     # Ksiega 2025 z `zasiej_ksiege_2025_z_nadplata`: składka roczna 3464,51, suma miesięcznych 3779,52,
     # nadpłata 315,01. Poradnik ZUS DRA (przypis 8): nadpłatę ZUS zalicza z urzędu na poczet składek, więc
     # blok XII ją wykazuje (p20, p29), a IX.02 i VI.02 zostają 432,54 (składka za marzec z minimum).
-    _plik_config, cfg, conn = _baza(tmp_path, od=date(2025, 1, 1))
+    _plik_config, cfg, conn = _baza(tmp_path, od=date(2025, 1, 1), forma_profilu=None)
     zasiej_ksiege_2025_z_nadplata(conn)
     wynik = uslugi_zus.dra_kedu(cfg, conn, "2026-04", dzis=DZIS)
     conn.close()
@@ -402,12 +407,12 @@ def _wpis_kpir(conn: sqlite3.Connection, miesiac: str, przychod: str, koszt: str
     conn.commit()
 
 
-def _profil(conn: sqlite3.Connection, forma: str) -> None:
+def _profil(conn: sqlite3.Connection, forma: str, od: date = date(2026, 7, 14)) -> None:
     from eliczydlo.podatki import profil as podatki_profil
 
     podatki_profil.zapisz(
         conn,
-        obowiazuje_od=date(2026, 7, 14),
+        obowiazuje_od=od,
         forma_opodatkowania=forma,
         status_vat="czynny",
         czestotliwosc_jpk="miesieczna",
@@ -434,7 +439,7 @@ def _profil(conn: sqlite3.Connection, forma: str) -> None:
 def test_kwoty_z_kpir_dla_skali_i_liniowego(
     tmp_path: Path, forma: str, dochod: str, podstawa: str, skladka: str
 ):
-    _plik_config, cfg, conn = _baza(tmp_path)
+    _plik_config, cfg, conn = _baza(tmp_path, forma_profilu=None)
     _profil(conn, forma)
     _wpis_kpir(conn, "2026-08", dochod, "0.00")
 

@@ -43,7 +43,18 @@ def _uruchom(repo: Path, *argv: str) -> int:
     return main(["--config", str(repo / "config.toml"), *argv])
 
 
+def _profil_liniowy_cli(repo: Path) -> None:
+    """Profil liniowy od 2026 przez CLI: składka liczy formę z profilu, a bez niego odmawia."""
+    assert _uruchom(
+        repo, "podatki", "profil", "zapisz", "--od", "2026-01-01",
+        "--forma-opodatkowania", "liniowy", "--status-vat", "czynny",
+        "--czestotliwosc-jpk", "miesieczna", "--kod-urzedu-skarbowego", "0202",
+        "--nazwa-urzedu", "Urząd Skarbowy Testowy", "--adres-urzedu", "ul. Testowa 1, 00-001 Warszawa",
+    ) == 0
+
+
 def test_trwajacy_rok_skladkowy_konczy_sie_niezerem_ale_pokazuje_tabele(repo, capsys):
+    _profil_liniowy_cli(repo)
     """Odmowa nie kończy rozmowy: tabela składek miesięcznych jest tym, po
     co się tu przychodzi w trakcie roku. Kod wyjścia zostaje niezerowy, bo
     ROZLICZENIA nie policzono."""
@@ -89,6 +100,7 @@ def test_rok_skladkowy_sprzed_dzialalnosci_konczy_sie_bledem(repo, capsys):
 
 
 def test_po_koncu_okresu_ale_bez_remanentow_tez_konczy_sie_niezerem(repo, capsys):
+    _profil_liniowy_cli(repo)
     """Okres się skończył, ale rok dochodu nie jest domknięty remanentami —
     rocznej podstawy wymiaru nie ma z czego policzyć."""
     kod = _uruchom(
