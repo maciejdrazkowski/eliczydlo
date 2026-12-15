@@ -61,10 +61,12 @@ from datetime import date
 from PySide6.QtCore import QDate, Qt, Signal
 from PySide6.QtWidgets import (
     QAbstractItemView,
+    QComboBox,
     QDateEdit,
     QDialog,
     QDialogButtonBox,
     QFormLayout,
+    QGroupBox,
     QHBoxLayout,
     QHeaderView,
     QLabel,
@@ -80,6 +82,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from eliczydlo.bledy import NieprawidloweDaneError
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.gui import polecenia, styl
 from eliczydlo.gui.dialogi import PowlokaEkranu, pokaz_blad_domenowy
@@ -100,11 +103,48 @@ from eliczydlo.gui.powloka import (
 from eliczydlo.gui.watek_bazy import WatekBazy
 from eliczydlo.uslugi import kalendarz as uslugi_kalendarz
 from eliczydlo.uslugi import monitoring as uslugi_monitoring
-from eliczydlo.uslugi.skrzynka import KATEGORIE, PozycjaSkrzynki, Skrzynka
+from eliczydlo.uslugi import zdarzenia_podmiotu as uslugi_zdarzenia
+from eliczydlo.uslugi.skrzynka import IDENTYFIKATOR_PKD, KATEGORIE, PozycjaSkrzynki, Skrzynka
 
 _POL_SKRZYNKA = "skrzynka_pracy"
 _POL_KALENDARZ = "skrzynka_kalendarz"
 _POL_POTWIERDZ = "skrzynka_potwierdz_monitoring"
+
+
+def _zapisz_zdarzenie_z_ekranu(
+    cfg: Konfiguracja,
+    conn: object,
+    *,
+    kontekst: object,
+    rodzaj: str,
+    data: date,
+    forma: str,
+    kapital: str,
+    udzial: str,
+    oplaty: str,
+    bilans_tekst: str,
+) -> object:
+    """Wpis daty zdarzenia z ekranu: ta sama funkcja co CLI i strona. Zły napis
+    daty bilansu to odmowa z komunikatem, nie wyjątek biblioteki."""
+    try:
+        bilans = date.fromisoformat(bilans_tekst) if bilans_tekst.strip() else None
+    except ValueError as blad:
+        raise NieprawidloweDaneError(
+            "Dzień bilansowy musi mieć postać RRRR-MM-DD.", kod="podmiot.zle_dane"
+        ) from blad
+    return polecenia.zapisz_zdarzenie_podmiotu(
+        conn,
+        rodzaj=rodzaj,
+        data=data,
+        kontekst=kontekst,  # type: ignore[arg-type]
+        forma=forma or None,
+        kapital=kapital or None,
+        udzial=udzial or None,
+        oplaty=oplaty or None,
+        bilans=bilans,
+    )
+_POL_PKD = "skrzynka_potwierdz_pkd"
+_POL_ZDARZENIE = "skrzynka_zdarzenie_podmiotu"
 
 #: Etykieta zakładki „bez zawężania". Ta sama, którą `Skrzynka.liczniki`
 #: stawia jako parę pierwszą — trzymana tu jako stała, bo ekran filtruje
@@ -358,6 +398,7 @@ class EkranSkrzynka(QWidget):
         self._zdanie_stanu.setWordWrap(True)
 
         self._szczegoly = self._zbuduj_szczegoly()
+        self._zdarzenia = self._zbuduj_zdarzenia()
 
         self._zbuduj_uklad()
 
@@ -372,6 +413,8 @@ class EkranSkrzynka(QWidget):
         self._watek.router_bledow.zarejestruj(_POL_SKRZYNKA, self._blad)
         self._watek.router_bledow.zarejestruj(_POL_KALENDARZ, self._blad_kalendarza)
         self._watek.router_bledow.zarejestruj(_POL_POTWIERDZ, self._blad_potwierdzenia)
+        self._watek.router_bledow.zarejestruj(_POL_PKD, self._blad_potwierdzenia)
+        self._watek.router_bledow.zarejestruj(_POL_ZDARZENIE, self._blad_zdarzenia)
 
         self._ustaw_szczegoly(None)
         self._ustaw_zajety(False)
@@ -418,6 +461,9 @@ class EkranSkrzynka(QWidget):
         self._przycisk_potwierdz = QPushButton("Potwierdź przegląd")
         self._przycisk_potwierdz.setVisible(False)
         self._przycisk_potwierdz.clicked.connect(self._potwierdz_przeglad)
+        self._przycisk_pkd = QPushButton("Potwierdź kod PKD")
+        self._przycisk_pkd.setVisible(False)
+        self._przycisk_pkd.clicked.connect(self._potwierdz_pkd)
         # rola `glowny` — „Przejdź do
         # ekranu: …" jest pierwszorzędną czynnością TEGO panelu (naprawa
         # pozycji, nie samo jej wczytanie). `glowny` ma TAKŻE
@@ -434,6 +480,7 @@ class EkranSkrzynka(QWidget):
         karta.dodaj(self._szczegoly_naprawa)
         karta.dodaj(self._przycisk_przejdz)
         karta.dodaj(self._przycisk_potwierdz)
+        karta.dodaj(self._przycisk_pkd)
         karta.uklad.addStretch(1)
         return karta
 
@@ -452,6 +499,7 @@ class EkranSkrzynka(QWidget):
         kolumna_lewa.setSpacing(styl.ODSTEP_S)
         kolumna_lewa.addWidget(self._zdanie_stanu)
         kolumna_lewa.addWidget(self._tabela, 1)
+        kolumna_lewa.addWidget(self._zdarzenia)
 
         self._prawa = QScrollArea()
         self._prawa.setWidget(self._szczegoly)
@@ -573,7 +621,7 @@ class EkranSkrzynka(QWidget):
             self._pokaz_skrzynke(wynik)  # type: ignore[arg-type]
         elif id_polecenia == _POL_KALENDARZ:
             self._pokaz_kalendarz(wynik)  # type: ignore[arg-type]
-        elif id_polecenia == _POL_POTWIERDZ:
+        elif id_polecenia in (_POL_POTWIERDZ, _POL_PKD, _POL_ZDARZENIE):
             self._potwierdzono()
 
     def _blad(self, id_polecenia: object, wyjatek: BaseException) -> None:
@@ -777,6 +825,7 @@ class EkranSkrzynka(QWidget):
         self._zaznaczona = pozycja
         kalendarzowa = self._zaznaczona_kalendarzowa()
         self._przycisk_potwierdz.setVisible(kalendarzowa)
+        self._przycisk_pkd.setVisible(self._zaznaczona_pkd())
         # Zmiana zaznaczenia w czasie zlecenia nie może odblokować przycisku:
         # drugie zlecenie tej samej pozycji skończyłoby się odmową.
         self._przycisk_potwierdz.setEnabled(kalendarzowa and not self._zajety)
@@ -839,6 +888,66 @@ class EkranSkrzynka(QWidget):
             pozycja.identyfikator,
         )
 
+    def _potwierdz_pkd(self) -> None:
+        """Potwierdzenie kodu PKD 2025 — ta sama funkcja co CLI i strona."""
+        if self._zajety or not self._zaznaczona_pkd():
+            return
+        self._ustaw_zajety(True)
+        self._kontekst.wyslij(self._watek, _POL_PKD, polecenia.potwierdz_pkd)
+
+    def _zbuduj_zdarzenia(self) -> QGroupBox:
+        """Wpis daty zdarzenia podmiotu (KRS, umowa, uchwała). Terminy liczy skrzynka."""
+        grupa = QGroupBox("Zdarzenia podmiotu")
+        formularz = QFormLayout(grupa)
+        self._zdarzenie_rodzaj = QComboBox()
+        for kod, opis in uslugi_zdarzenia.RODZAJE.items():
+            self._zdarzenie_rodzaj.addItem(opis, kod)
+        self._zdarzenie_data = QDateEdit(QDate.currentDate())
+        self._zdarzenie_data.setCalendarPopup(True)
+        self._zdarzenie_forma = QComboBox()
+        self._zdarzenie_forma.addItem("nie dotyczy", "")
+        for forma in uslugi_zdarzenia.FORMY_UMOWY:
+            self._zdarzenie_forma.addItem(forma, forma)
+        self._zdarzenie_kapital = QLineEdit()
+        self._zdarzenie_udzial = QLineEdit()
+        self._zdarzenie_oplaty = QLineEdit()
+        self._zdarzenie_bilans = QLineEdit()
+        self._zdarzenie_bilans.setPlaceholderText("RRRR-MM-DD, tylko uchwała")
+        formularz.addRow("Rodzaj", self._zdarzenie_rodzaj)
+        formularz.addRow("Data", self._zdarzenie_data)
+        formularz.addRow("Forma umowy", self._zdarzenie_forma)
+        formularz.addRow("Kapitał zakładowy (zł)", self._zdarzenie_kapital)
+        formularz.addRow("Najniższy udział (zł)", self._zdarzenie_udzial)
+        formularz.addRow("Opłaty S24 (zł)", self._zdarzenie_oplaty)
+        formularz.addRow("Dzień bilansowy", self._zdarzenie_bilans)
+        self._przycisk_zdarzenie = QPushButton("Zapisz datę")
+        self._przycisk_zdarzenie.clicked.connect(self._zapisz_zdarzenie)
+        formularz.addRow(self._przycisk_zdarzenie)
+        return grupa
+
+    def _zapisz_zdarzenie(self) -> None:
+        if self._zajety:
+            return
+        self._ustaw_zajety(True)
+        self._kontekst.wyslij(
+            self._watek,
+            _POL_ZDARZENIE,
+            _zapisz_zdarzenie_z_ekranu,
+            rodzaj=self._zdarzenie_rodzaj.currentData(),
+            data=self._zdarzenie_data.date().toPython(),
+            forma=self._zdarzenie_forma.currentData(),
+            kapital=self._zdarzenie_kapital.text(),
+            udzial=self._zdarzenie_udzial.text(),
+            oplaty=self._zdarzenie_oplaty.text(),
+            bilans_tekst=self._zdarzenie_bilans.text(),
+        )
+
+    def _blad_zdarzenia(self, id_polecenia: object, wyjatek: BaseException) -> None:
+        if not self._kontekst.przyjmij(id_polecenia):
+            return
+        self._ustaw_zajety(False)
+        pokaz_blad_domenowy(self, wyjatek)
+
     def _potwierdzono(self) -> None:
         self._ustaw_zajety(False)
         self.odswiez()
@@ -862,6 +971,10 @@ class EkranSkrzynka(QWidget):
     # Stan kontrolek
     # ------------------------------------------------------------------
 
+    def _zaznaczona_pkd(self) -> bool:
+        pozycja = self._zaznaczona
+        return pozycja is not None and pozycja.identyfikator == IDENTYFIKATOR_PKD
+
     def _zaznaczona_kalendarzowa(self) -> bool:
         pozycja = self._zaznaczona
         return pozycja is not None and pozycja.identyfikator.startswith(uslugi_monitoring.PREFIKS_POZYCJI)
@@ -874,6 +987,8 @@ class EkranSkrzynka(QWidget):
         # Drugi klik w czasie zlecenia wysłałby drugie potwierdzenie tej samej
         # pozycji i skończyłby się odmową „pozycja nieaktualna”.
         self._przycisk_potwierdz.setEnabled(not zajety and self._zaznaczona_kalendarzowa())
+        self._przycisk_pkd.setEnabled(not zajety and self._zaznaczona_pkd())
+        self._przycisk_zdarzenie.setEnabled(not zajety)
         if zajety:
             self._zdanie_stanu.setText(_TEKST_LADOWANIA)
             self._zaslona.pokaz("Wczytywanie danych…")

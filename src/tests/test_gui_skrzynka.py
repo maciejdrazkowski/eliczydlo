@@ -1083,3 +1083,58 @@ def test_odmowa_potwierdzenia_odblokowuje_przycisk_i_pokazuje_powod(
     # na zdjęcie blokady, a nie na sam komunikat.
     qtbot.waitUntil(lambda: not ekran._zajety, timeout=5000)
     assert ekran._przycisk_potwierdz.isEnabled()
+
+
+def test_przycisk_pkd_wola_potwierdz_pkd(qtbot, monkeypatch, watek_gotowy):
+    """Przycisk „Potwierdź kod PKD" przy pozycji PKD woła `polecenia.potwierdz_pkd`,
+    tę samą funkcję co CLI i strona. Zapis jest podstawiony: test sprawdza tylko
+    drogę wywołania, nie datę z kalendarza."""
+    from eliczydlo.uslugi.skrzynka import IDENTYFIKATOR_PKD, PozycjaSkrzynki
+
+    cfg, watek, _ = watek_gotowy
+    wywolania: list[int] = []
+
+    def potwierdz(cfg_, conn, *, kontekst):
+        wywolania.append(1)
+        return None
+
+    monkeypatch.setattr(polecenia, "potwierdz_pkd", potwierdz)
+    ekran = _ekran(qtbot, cfg, watek)
+    ekran._ustaw_szczegoly(
+        PozycjaSkrzynki(
+            identyfikator=IDENTYFIKATOR_PKD,
+            kategoria="Do decyzji",
+            waga="Średni",
+            tytul="PKD 2025: potwierdź kod firmy",
+            zdanie="Od 1.01.2027 obowiązuje PKD 2025.",
+            termin=None,
+            termin_tekst="",
+            zrodlo="Dziennik",
+            cel_nawigacji="",
+            naprawa="python -m eliczydlo zdarzenia pkd-potwierdz",
+        )
+    )
+    assert not ekran._przycisk_pkd.isHidden()
+    qtbot.waitUntil(lambda: ekran._przycisk_pkd.isEnabled(), timeout=5000)
+    ekran._przycisk_pkd.click()
+    qtbot.waitUntil(lambda: wywolania == [1], timeout=5000)
+
+
+def test_formularz_zdarzenia_wola_usluge_z_polami(qtbot, monkeypatch, watek_gotowy):
+    """„Zapisz datę" przekazuje rodzaj, datę i puste kwoty jako brak danych
+    (None), nie jako zero, do tej samej funkcji co CLI i strona."""
+    from PySide6.QtCore import QDate
+
+    cfg, watek, _ = watek_gotowy
+    wywolania: list[tuple[object, ...]] = []
+
+    def zapisz(conn, *, rodzaj, data, kontekst, forma, kapital, udzial, oplaty, bilans):
+        wywolania.append((rodzaj, data.isoformat(), kapital, bilans))
+        return None
+
+    monkeypatch.setattr(polecenia, "zapisz_zdarzenie_podmiotu", zapisz)
+    ekran = _ekran(qtbot, cfg, watek)
+    ekran._zdarzenie_rodzaj.setCurrentIndex(ekran._zdarzenie_rodzaj.findData("wpis_krs"))
+    ekran._zdarzenie_data.setDate(QDate(2027, 3, 1))
+    ekran._przycisk_zdarzenie.click()
+    qtbot.waitUntil(lambda: wywolania == [("wpis_krs", "2027-03-01", None, None)], timeout=5000)
