@@ -101,6 +101,24 @@
     if (e.target.matches('select[name="rodzaj"], select[name="odplatnosc"]')) odswiezKupPlacowe(e.target);
   });
 
+  // Pole z data-przy-statusie="<wartość>" jest aktywne tylko przy tym statusie VAT w tym samym formularzu.
+  // Nieaktywne pole nie idzie w żadaniu, więc usługa dostaje brak odpowiedzi. Bez skryptu pole zostaje aktywne.
+  function odswiezPrzyStatusie(formularz) {
+    var wybrany = formularz.querySelector('input[name="status_vat"]:checked');
+    var status = wybrany ? wybrany.value : "";
+    var pola = formularz.querySelectorAll("[data-przy-statusie]");
+    for (var i = 0; i < pola.length; i++) {
+      pola[i].disabled = pola[i].getAttribute("data-przy-statusie") !== status;
+    }
+  }
+  document.addEventListener("change", function (e) {
+    if (e.target.name === "status_vat" && e.target.form) odswiezPrzyStatusie(e.target.form);
+  });
+  var formularze = document.querySelectorAll("form");
+  for (var f = 0; f < formularze.length; f++) {
+    if (formularze[f].querySelector("[data-przy-statusie]")) odswiezPrzyStatusie(formularze[f]);
+  }
+
   // htmx domyślnie nie podmienia odpowiedzi 4xx. Cel z atrybutem data-pokaz-odmowe (np. wynik
   // wysyłki testowej na stronie pliku XML PIT-36L) dostaje też odmowę 400/404/409 z tekstem powodu.
   document.addEventListener("htmx:beforeSwap", function (e) {

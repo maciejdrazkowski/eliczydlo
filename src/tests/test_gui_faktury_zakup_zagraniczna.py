@@ -76,12 +76,15 @@ def _wypelnij_dialog(dialog, *, z_kursem: bool) -> None:
     dialog._nr_vat.setText("IE1234567FA")
     dialog._data_wystawienia.setDate(QDate(2026, 9, 8))
     dialog._data_zaplaty.setDate(QDate(2026, 9, 8))
+    dialog._data_wykonania.setDate(QDate(2026, 9, 8))
     dialog._waluta.setText("EUR")
     dialog._netto.setText("180,00")
     dialog._vat.setText("41,40")
     if z_kursem:
         dialog._kurs.setText("4,3100")
         dialog._tabela.setText("173/A/NBP/2026")
+        dialog._kurs_vat.setText("4,3100")
+        dialog._tabela_vat.setText("173/A/NBP/2026")
     dialog._vat_do_kosztow.setCurrentIndex(dialog._vat_do_kosztow.findData(False))
     dialog._kolumna.setCurrentIndex(dialog._kolumna.findData("15"))
 

@@ -31,6 +31,7 @@ import sqlite3
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import date, datetime
+from decimal import Decimal
 from functools import partial
 from pathlib import Path
 
@@ -45,6 +46,7 @@ from eliczydlo.jpk import dane as jpk_dane
 from eliczydlo.jpk import do_bajtow
 from eliczydlo.jpk import v7m
 from eliczydlo.jpk.dane import DaneKwartaluV7K
+from eliczydlo.podatki import korekta as podatki_korekta
 from eliczydlo.podatki import profil as podatki_profil
 
 #: Przestrzeń nazw wzoru JPK_V7K(3) — różni się od V7M ostatnim składnikiem
@@ -248,6 +250,7 @@ def generuj(
     *,
     korekty: dict[str, jpk_dane.KorektyZakupu] | None = None,
     data_wytworzenia: datetime | None = None,
+    uzasadnienie: str | None = None,
 ) -> WynikGeneracjiV7K:
     """Orkiestracja pełnego łańcucha `jpk v7k --okres`: zbiera dane pliku
     (`jpk.dane.zbierz_kwartal` — ewidencja miesiąca plus kwoty kwartału),
@@ -261,6 +264,15 @@ def generuj(
     with transakcja(conn):
         dane = jpk_dane.zbierz_kwartal(conn, okres, korekty=korekty)
         wytworzenie = data_wytworzenia or zegar.teraz()
+        # Nadpłatę niesie deklaracja kwartalna. Plik za miesiąc 1 lub 2 kwartału jej
+        # nie zawiera, więc nie ma z czego liczyć progu.
+        nadplata = dane.kwartal_dane.p_53_nadwyzka_naliczonego if dane.z_deklaracja else Decimal(0)
+        tekst_uzasadnienia = podatki_korekta.sprawdz(
+            cel_zlozenia=dane.cel_zlozenia,
+            nadplata=nadplata,
+            uzasadnienie=uzasadnienie,
+            na_dzien=wytworzenie.date(),
+        )
 
         rok_okresu, miesiac_okresu = int(okres[:4]), int(okres[5:7])
 
@@ -309,6 +321,15 @@ def generuj(
         # tego, co poszło do urzędu, i nie wolno go nadpisać.
         sufiks = "_korekta" if dane.cel_zlozenia == 2 else ""
         sciezka_xml = katalog / f"JPK_V7K_{okres}{sufiks}.xml"
+
+        if tekst_uzasadnienia is not None:
+            podatki_korekta.zapisz(
+                conn,
+                rodzaj="JPK_V7K",
+                okres=okres,
+                nadplata=nadplata,
+                uzasadnienie=tekst_uzasadnienia,
+            )
 
         def zapisz_plik() -> None:
             katalog.mkdir(parents=True, exist_ok=True)

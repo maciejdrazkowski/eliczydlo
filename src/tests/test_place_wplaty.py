@@ -59,7 +59,7 @@ from eliczydlo.uslugi import przelew_qr as uslugi_przelew_qr
 from eliczydlo.uslugi import wynagrodzenie_platnika as uslugi_wynagrodzenie
 from eliczydlo.uslugi import zaleglosci as uslugi_zaleglosci
 from eliczydlo.uslugi import zus as uslugi_zus
-from tests.conftest import NIP_TESTOWY, kontekst_testowy, oznacz_podmiot
+from tests.conftest import NIP_TESTOWY, kontekst_testowy, oznacz_podmiot, potwierdz_stawke_cit_testowo
 from tests.test_zus_kedu_platnika import (
     _anna_zatwierdzona,
     _trzy_osoby_zatwierdzone,
@@ -130,6 +130,7 @@ def spolka(tmp_path: Path):
         czestotliwosc_zaliczek="miesieczna",
         podstawa="przychód 2025 poniżej limitu — protokół ZW nr 1/2026",
     )
+    potwierdz_stawke_cit_testowo(conn)
     yield cfg, conn
     conn.close()
 

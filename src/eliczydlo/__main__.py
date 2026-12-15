@@ -37,6 +37,7 @@ from eliczydlo import __version__
 from eliczydlo.kpir.reguly import RegulaZakupu, zdanie_propozycji
 from eliczydlo.podatki import status_vat as podatki_status_vat
 from eliczydlo.podatki import wplaty as podatki_wplaty
+from eliczydlo.podatki.profil import WYLACZENIA_ART113_UST13
 from eliczydlo.zlozenia.model import (
 
     KANALY as ZLOZENIA_KANALY,
@@ -769,12 +770,16 @@ def _polecenie_kpir_zaksieguj_zakup_zagraniczny(args: argparse.Namespace) -> int
             kraj_dostawcy=args.kraj,
             nr_vat_dostawcy=args.nr_vat,
             data_wystawienia=args.data_wystawienia,
+            data_wykonania=args.data_wykonania,
             data_zaplaty=args.data_zaplaty,
             waluta=args.waluta,
             kwota_netto=args.netto,
             kwota_vat=args.vat,
             kurs_nbp=args.kurs,
             tabela_nbp=args.tabela,
+            kurs_vat=args.kurs_vat,
+            tabela_vat=args.tabela_vat,
+            usluga_zwolniona=None if args.usluga_zwolniona is None else args.usluga_zwolniona == "tak",
             vat_do_kosztow=args.vat_do_kosztow,
             opis=args.opis,
             kolumna_kosztu=args.kolumna,
@@ -795,12 +800,12 @@ def _polecenie_kpir_zaksieguj_zakup_zagraniczny(args: argparse.Namespace) -> int
         f"(netto {wynik.netto_pln} zł)."
     )
     print(f"  {wynik.opis_kosztu}")
-    print(
-        f"  import usług w rejestrze VAT {wynik.okres}: {wynik.pola_jpk}, "
-        f"VAT należny = naliczony {wynik.podatek_import_pln} zł "
-        f"(rejestr_vat_import_uslug id={wynik.rejestr_import_id}, "
-        f"rejestr_vat_zakup id={wynik.rejestr_zakup_id})"
-    )
+    print(f"  {wynik.opis_vat}")
+    if wynik.rejestr_import_id is not None:
+        print(
+            f"  (rejestr_vat_import_uslug id={wynik.rejestr_import_id}, "
+            f"rejestr_vat_zakup id={wynik.rejestr_zakup_id})"
+        )
     _wypisz_eksport(wynik.eksport)
     conn.close()
     return 0
@@ -2002,6 +2007,61 @@ def _polecenie_cit_zaliczka(args: argparse.Namespace) -> int:
     return 0
 
 
+def _polecenie_cit_stawka_potwierdz(args: argparse.Namespace) -> int:
+    """`cit stawka potwierdz` — człowiek potwierdza, że nie zachodzą wyłączenia
+    z art. 19 ust. 1a i 1c ani zyski kapitałowe. Program zapisuje też kurs NBP
+    z pierwszego dnia roboczego roku podatkowego, bo od niego zależy limit
+    przychodów. Bez tego zapisu stawka 9% nie przysługuje: program odmawia,
+    nie przyjmuje domyślnej."""
+    from eliczydlo.uslugi import cit as uslugi_cit
+
+    cfg, conn = _otworz_baze(args)
+    potwierdzenie = uslugi_cit.potwierdz_stawke(
+        conn,
+        kontekst=_kontekst(cfg, f"cit stawka potwierdz {args.okres}"),
+        okres_id=args.okres,
+        ust_1a=args.wylaczenie_1a == "tak",
+        ust_1c=args.wylaczenie_1c == "tak",
+        zyski_kapitalowe=args.zyski_kapitalowe == "tak",
+    )
+    conn.close()
+    print(
+        f"Potwierdzono warunki stawki 9% okresu {args.okres}: wyłączenie z ust. 1a "
+        f"{'tak' if potwierdzenie.ust_1a else 'nie'}, z ust. 1c "
+        f"{'tak' if potwierdzenie.ust_1c else 'nie'}, zyski kapitałowe "
+        f"{'tak' if potwierdzenie.zyski_kapitalowe else 'nie'}. Kurs EUR z dnia "
+        f"{potwierdzenie.dzien_kursu.isoformat()}: "
+        f"{str(potwierdzenie.kurs).replace('.', ',')} (tabela {potwierdzenie.tabela}, "
+        f"publikacja {potwierdzenie.data_publikacji.isoformat()})."
+    )
+    return 0
+
+
+def _polecenie_cit_stawka_pokaz(args: argparse.Namespace) -> int:
+    """`cit stawka pokaz` — ostatnie potwierdzenie warunków stawki okresu.
+    Brak potwierdzenia kończy się kodem 1: bez niego stawki 9% nie ma."""
+    from eliczydlo.uslugi import cit as uslugi_cit
+
+    _cfg, conn = _otworz_baze(args)
+    potwierdzenie = uslugi_cit.potwierdzenie_stawki(conn, okres_id=args.okres)
+    conn.close()
+    if potwierdzenie is None:
+        print(
+            f"Okres {args.okres} nie ma potwierdzenia warunków stawki 9%, więc "
+            "stawka 9% nie przysługuje. Zapisz je poleceniem `cit stawka potwierdz`."
+        )
+        return 1
+    print(
+        f"Okres {args.okres}: wyłączenie z ust. 1a "
+        f"{'tak' if potwierdzenie.ust_1a else 'nie'}, z ust. 1c "
+        f"{'tak' if potwierdzenie.ust_1c else 'nie'}, zyski kapitałowe "
+        f"{'tak' if potwierdzenie.zyski_kapitalowe else 'nie'}. Kurs EUR z dnia "
+        f"{potwierdzenie.dzien_kursu.isoformat()}: "
+        f"{str(potwierdzenie.kurs).replace('.', ',')} (tabela {potwierdzenie.tabela})."
+    )
+    return 0
+
+
 def _polecenie_cit_roczne(args: argparse.Namespace) -> int:
     """Zestawienie danych do CIT-8 z opcjonalnym wydrukiem.
 
@@ -2175,6 +2235,7 @@ def _polecenie_podatki_profil_zapisz(args: argparse.Namespace) -> int:
             nazwa_urzedu=args.nazwa_urzedu,
             adres_urzedu=args.adres_urzedu,
             nip_urzedu=args.nip_urzedu,
+            wylaczenia_art113=uslugi_podatki.wylaczenia_art113_z_tekstu(args.wylaczenia_art113),
         )
     except (NieprawidloweDaneError, PodatkiError) as e:
         print(f"BŁĄD: {e}")
@@ -2216,6 +2277,7 @@ def _polecenie_podatki_profil_zaplanuj_zmiane(args: argparse.Namespace) -> int:
             nazwa_urzedu=args.nazwa_urzedu,
             adres_urzedu=args.adres_urzedu,
             nip_urzedu=args.nip_urzedu,
+            wylaczenia_art113=uslugi_podatki.wylaczenia_art113_z_tekstu(args.wylaczenia_art113),
         )
     except (NieprawidloweDaneError, PodatkiError) as e:
         print(f"BŁĄD: {e}")
@@ -3122,6 +3184,7 @@ def _polecenie_faktury_koryguj(args: argparse.Namespace) -> int:
 
 
 def _polecenie_jpk_v7m(args: argparse.Namespace) -> int:
+    from eliczydlo.bledy import BladProgramuError
     from eliczydlo.core import config as core_config
     from eliczydlo.core.plik_wyniku import PlikWynikuError
     from eliczydlo.uslugi import jpk as uslugi_jpk
@@ -3129,7 +3192,11 @@ def _polecenie_jpk_v7m(args: argparse.Namespace) -> int:
     cfg, conn = _otworz_baze(args)
     try:
         wynik = uslugi_jpk.generuj_v7m(
-            cfg, conn, args.okres, kontekst=_kontekst(cfg, "jpk v7m generuj")
+            cfg,
+            conn,
+            args.okres,
+            kontekst=_kontekst(cfg, "jpk v7m generuj"),
+            uzasadnienie=args.uzasadnienie,
         )
     except KonfiguracjaError as e:
         print(f"BŁĄD KONFIGURACJI: {e}")
@@ -3137,6 +3204,10 @@ def _polecenie_jpk_v7m(args: argparse.Namespace) -> int:
         return 1
     except PlikWynikuError as e:
         print(f"BŁĄD: {e}")
+        conn.close()
+        return 1
+    except BladProgramuError as blad:
+        print(f"BŁĄD: {blad}")
         conn.close()
         return 1
 
@@ -3258,12 +3329,17 @@ def _jpk_kr_pd_potwierdz_zera(args: argparse.Namespace) -> int:
 
 
 def _polecenie_jpk_v7k(args: argparse.Namespace) -> int:
+    from eliczydlo.bledy import BladProgramuError
     from eliczydlo.uslugi import jpk as uslugi_jpk
 
     cfg, conn = _otworz_baze(args)
     try:
         wynik = uslugi_jpk.generuj_v7k(
-            cfg, conn, args.okres, kontekst=_kontekst(cfg, "jpk v7k generuj")
+            cfg,
+            conn,
+            args.okres,
+            kontekst=_kontekst(cfg, "jpk v7k generuj"),
+            uzasadnienie=args.uzasadnienie,
         )
     except KonfiguracjaError as e:
         print(f"BŁĄD KONFIGURACJI: {e}")
@@ -3273,6 +3349,10 @@ def _polecenie_jpk_v7k(args: argparse.Namespace) -> int:
         # Odmowa metody (brak profilu, profil miesięczny): komunikat dla człowieka,
         # nic nie zapisane.
         print(f"BŁĄD (JPK): {e}")
+        conn.close()
+        return 1
+    except BladProgramuError as blad:
+        print(f"BŁĄD: {blad}")
         conn.close()
         return 1
 
@@ -5753,7 +5833,14 @@ def _polecenie_podatki_pit36l_xml(args: argparse.Namespace) -> int:
 
     cfg, conn = _otworz_baze(args)
     try:
-        wynik = uslugi_podatki.zeznanie_pit36l_xml(cfg, conn, args.rok, dzis=date.today())
+        wynik = uslugi_podatki.zeznanie_pit36l_xml(
+            cfg,
+            conn,
+            args.rok,
+            dzis=date.today(),
+            cel_zlozenia=2 if args.korekta else 1,
+            uzasadnienie=args.uzasadnienie,
+        )
     except (ValueError, RuntimeError) as e:
         print(f"BŁĄD: {e}")
         for notatka in getattr(e, "__notes__", ()):
@@ -10012,6 +10099,8 @@ def _polecenie_place_zasilek_zus(args: argparse.Namespace) -> int:
             if args.pobiera_zasilek_bezrobotnych is None
             else args.pobiera_zasilek_bezrobotnych == "tak",
             kwota_zasilku_bezrobotnego_tekst=args.kwota_zasilku_bezrobotnego,
+            przyczyna_100=args.przyczyna_100,
+            czas_pracy_tekst=args.czas_pracy,
         )
     except NieprawidloweDaneError as e:
         print(f"ODMOWA: {e}")
@@ -10329,7 +10418,7 @@ def _polecenie_straty_lista(args: argparse.Namespace) -> int:
             f"pozostało {formatuj_kwote(stan.pozostalo)}"
         )
         for o in stan.odliczenia:
-            rodzaj = "jednorazowe" if o.jednorazowe else "do 50%"
+            rodzaj = "jednorazowe, pkt 2" if o.jednorazowe else "do udziału, pkt 1"
             print(f"    odliczenie #{o.id}: za {o.rok} {formatuj_kwote(o.kwota)} ({rodzaj})")
     return 0
 
@@ -10955,15 +11044,32 @@ def _uruchom(argv: list[str] | None = None) -> int:
         "--data-zaplaty",
         required=True,
         metavar="YYYY-MM-DD",
-        help="data zapłaty; musi być równa dacie wystawienia (inaczej odmowa)",
+        help="data zapłaty; wcześniejsza z nią i datą wykonania to dzień obowiązku VAT",
+    )
+    zagraniczny_parser.add_argument(
+        "--data-wykonania",
+        required=True,
+        metavar="YYYY-MM-DD",
+        help="data wykonania usługi (bez niej odmowa)",
     )
     zagraniczny_parser.add_argument("--waluta", required=True, help="waluta faktury (EUR, USD, PLN, ...)")
     zagraniczny_parser.add_argument("--netto", required=True, help="kwota netto w walucie faktury")
     zagraniczny_parser.add_argument(
         "--vat", default=None, help="polski VAT wykazany przez sprzedawcę w walucie faktury (domyślnie 0)"
     )
-    zagraniczny_parser.add_argument("--kurs", default=None, help="kurs NBP (wymagany poza PLN)")
-    zagraniczny_parser.add_argument("--tabela", default=None, help="numer tabeli NBP (np. 123/A/NBP/2026)")
+    zagraniczny_parser.add_argument(
+        "--kurs", default=None, help="kurs NBP koszt PIT, z dnia roboczego przed wystawieniem (wymagany poza PLN)"
+    )
+    zagraniczny_parser.add_argument("--tabela", default=None, help="numer tabeli NBP koszt PIT (np. 123/A/NBP/2026)")
+    zagraniczny_parser.add_argument(
+        "--kurs-vat", default=None,
+        help="kurs NBP VAT, z dnia roboczego przed dniem obowiązku (wymagany poza PLN, gdy import jest)",
+    )
+    zagraniczny_parser.add_argument("--tabela-vat", default=None, help="numer tabeli NBP VAT (np. 123/A/NBP/2026)")
+    zagraniczny_parser.add_argument(
+        "--usluga-zwolniona", default=None, choices=["tak", "nie"],
+        help="zwolnienie u usługodawcy (art. 43 ust. 1, 113a); wymagane od obowiązku z 1.01.2027 (art. 17 ust. 1k)",
+    )
     zagraniczny_parser.add_argument(
         "--vat-do-kosztow",
         action=argparse.BooleanOptionalAction,
@@ -11626,11 +11732,13 @@ def _uruchom(argv: list[str] | None = None) -> int:
     cit_profil_ustal.add_argument(
         "--status",
         required=True,
-        choices=["maly", "rozpoczynajacy", "pozostaly"],
+        choices=["maly", "rozpoczynajacy", "pozostaly", "ryczalt"],
         help=(
-            "„maly” i „rozpoczynajacy” dają stawkę 9%%, „pozostaly” 19%%. Dwa "
-            "tytuły do stawki obniżonej są rozróżnione, bo kontrola pyta o "
-            "PODSTAWĘ jej stosowania, nie o samą stawkę"
+            "„maly” i „rozpoczynajacy” dają stawkę 9%% tylko po `cit stawka "
+            "potwierdz` (warunki i limit roku), „pozostaly” 19%%. Dwa tytuły do "
+            "stawki obniżonej są rozróżnione, bo kontrola pyta o PODSTAWĘ jej "
+            "stosowania, nie o samą stawkę. „ryczalt” (estoński CIT) program "
+            "odmawia: tej formy nie liczy"
         ),
     )
     cit_profil_ustal.add_argument(
@@ -11652,6 +11760,37 @@ def _uruchom(argv: list[str] | None = None) -> int:
     cit_profil_pokaz.add_argument(
         "--na-dzien", dest="na_dzien", default=None, metavar="RRRR-MM-DD"
     )
+
+    cit_stawka_parser = cit_sub.add_parser(
+        "stawka",
+        help="warunki stawki 9%% (art. 19 ust. 1 pkt 2 i 1a-1c ustawy o CIT)",
+    )
+    cit_stawka_sub = cit_stawka_parser.add_subparsers(dest="cit_stawka_polecenie")
+    cit_stawka_potwierdz = cit_stawka_sub.add_parser(
+        "potwierdz",
+        help="zapisz odpowiedzi o wyłączeniach i kurs NBP z pierwszego dnia roboczego roku",
+    )
+    cit_stawka_potwierdz.add_argument("--okres", type=int, required=True)
+    for flaga, opis in (
+        (
+            "wylaczenie-1a",
+            "tak, gdy zachodzi wyłączenie z ust. 1a (utworzenie przez przekształcenie "
+            "albo wniesienie składników powyżej 10 000 euro) w tym roku lub poprzednim",
+        ),
+        (
+            "wylaczenie-1c",
+            "tak, gdy zachodzi wyłączenie z ust. 1c (podział albo wkład) w tym roku "
+            "lub poprzednim",
+        ),
+        ("zyski-kapitalowe", "tak, gdy w okresie są zyski kapitałowe"),
+    ):
+        cit_stawka_potwierdz.add_argument(
+            f"--{flaga}", required=True, choices=["tak", "nie"], help=opis
+        )
+    cit_stawka_pokaz = cit_stawka_sub.add_parser(
+        "pokaz", help="ostatnie potwierdzenie warunków stawki okresu"
+    )
+    cit_stawka_pokaz.add_argument("--okres", type=int, required=True)
 
     cit_roznica_parser = cit_sub.add_parser(
         "roznica",
@@ -11919,6 +12058,15 @@ def _uruchom(argv: list[str] | None = None) -> int:
     profil_zapisz.add_argument(
         "--nip-urzedu", default=None, metavar="NIP", help="NIP urzędu — opcjonalny"
     )
+    profil_zapisz.add_argument(
+        "--wylaczenia-art113",
+        default=None,
+        metavar="KODY|brak",
+        help=(
+            "wymagane przy statusie zwolniony: \"brak\" albo rodzaje działalności wyłączone "
+            "z art. 113 ust. 13, po przecinku; dopuszczalne: " + ", ".join(WYLACZENIA_ART113_UST13)
+        ),
+    )
 
     profil_zaplanuj = profil_sub.add_parser(
         "zaplanuj-zmiane",
@@ -11944,6 +12092,15 @@ def _uruchom(argv: list[str] | None = None) -> int:
     profil_zaplanuj.add_argument("--adres-urzedu", required=True)
     profil_zaplanuj.add_argument(
         "--nip-urzedu", default=None, metavar="NIP", help="NIP urzędu — opcjonalny"
+    )
+    profil_zaplanuj.add_argument(
+        "--wylaczenia-art113",
+        default=None,
+        metavar="KODY|brak",
+        help=(
+            "wymagane przy statusie zwolniony: \"brak\" albo rodzaje działalności wyłączone "
+            "z art. 113 ust. 13, po przecinku; dopuszczalne: " + ", ".join(WYLACZENIA_ART113_UST13)
+        ),
     )
 
     profil_pokaz = profil_sub.add_parser(
@@ -12007,6 +12164,16 @@ def _uruchom(argv: list[str] | None = None) -> int:
         ),
     )
     pit36l_xml_parser.add_argument("--rok", type=int, required=True)
+    pit36l_xml_parser.add_argument(
+        "--korekta",
+        action="store_true",
+        help="korekta zeznania, które za ten rok jest już złożone (CelZlozenia 2); plik idzie obok złożonego",
+    )
+    pit36l_xml_parser.add_argument(
+        "--uzasadnienie",
+        default=None,
+        help="pisemne uzasadnienie przyczyn korekty; wymagane przy nadpłacie ponad próg z art. 81 § 2b OP",
+    )
 
     pit36_parser = podatki_sub.add_parser(
         "pit36",
@@ -13015,6 +13182,11 @@ def _uruchom(argv: list[str] | None = None) -> int:
 
     jpk_v7m_parser = jpk_sub.add_parser("v7m", help="wygeneruj JPK_V7M za okres z rejestrów VAT")
     jpk_v7m_parser.add_argument("--okres", required=True, metavar="YYYY-MM")
+    jpk_v7m_parser.add_argument(
+        "--uzasadnienie",
+        default=None,
+        help="pisemne uzasadnienie korekty (tylko gdy JPK za okres jest już złożony); wymagane przy nadpłacie ponad próg z art. 81 § 2b OP",
+    )
 
     jpk_wyslij_parser = jpk_sub.add_parser("wyslij", help="wyślij wygenerowany JPK_V7M do e-bramki JPK_VAT")
     jpk_wyslij_parser.add_argument("--okres", required=True, metavar="YYYY-MM")
@@ -13051,6 +13223,11 @@ def _uruchom(argv: list[str] | None = None) -> int:
         ),
     )
     jpk_v7k_parser.add_argument("--okres", required=True, metavar="YYYY-MM")
+    jpk_v7k_parser.add_argument(
+        "--uzasadnienie",
+        default=None,
+        help="pisemne uzasadnienie korekty (tylko gdy JPK za okres jest już złożony); wymagane przy nadpłacie ponad próg z art. 81 § 2b OP",
+    )
 
     jpk_wyslij_v7k_parser = jpk_sub.add_parser(
         "wyslij-v7k", help="wyślij wygenerowany plik JPK_V7K do e-bramki JPK_VAT"
@@ -13912,6 +14089,11 @@ def _uruchom(argv: list[str] | None = None) -> int:
     ubezpieczony_parser.add_argument("--nazwisko", required=True)
     ubezpieczony_parser.add_argument("--rola", required=True)
 
+    from eliczydlo.core.kwoty import formatuj_kwote
+    from eliczydlo.podatki import skladki_spoleczne
+
+    dolna_2026 = formatuj_kwote(skladki_spoleczne.dolna_granica_pelnego_zus(date(2026, 1, 1)))
+    dolna_2027 = formatuj_kwote(skladki_spoleczne.dolna_granica_pelnego_zus(date(2027, 1, 1)))
     okres_ubezp_parser = podatki_sub.add_parser(
         "okres-ubezpieczenia", help="dodaj okres ubezpieczenia istniejącej osoby"
     )
@@ -13927,8 +14109,8 @@ def _uruchom(argv: list[str] | None = None) -> int:
     okres_ubezp_parser.add_argument(
         "--podstawa-deklarowana", default=None, metavar="KWOTA",
         help="zadeklarowana podstawa wymiaru składek społecznych "
-        "(05 10/05 12 — nie niższa niż 60%% prognozy: 5652.00 zł w 2026 r., "
-        "6019.80 zł w 2027 r.; 05 70/05 72 "
+        f"(05 10/05 12 — nie niższa niż 60%% prognozy: {dolna_2026} zł w 2026 r., "
+        f"{dolna_2027} zł w 2027 r.; 05 70/05 72 "
         "— nie niższa niż 30%% minimalnego; 05 90/05 92 — nie niższa niż "
         "wyliczenie wzoru art. 18c); pusta = brak deklaracji i odmowa trybu",
     )
@@ -14389,6 +14571,19 @@ def _uruchom(argv: list[str] | None = None) -> int:
             "na PIT (art. 17c ust. 6); program liczy z niej różnic do świadczenia rodzicielskiego, bez kwoty odmawia"
         ),
     )
+    place_zasilek_dodaj.add_argument(
+        "--przyczyna-100",
+        choices=tuple(place_zasilki_modul.PRZYCZYNY_ART_11_2),
+        help="tylko 313: przyczyna z art. 11 ust. 2 (brak = 80 %%, ciaza, dawca, wypadek_w_drodze = 100 %%); bez niej odmowa",
+    )
+    place_zasilek_dodaj.add_argument(
+        "--czas-pracy",
+        metavar="TEKST",
+        help=(
+            "zasiłek z podstawy płatnika (ponad 20 ubezpieczonych): za każdy z 12 miesięcy przed miesiącem "
+            "RRRR-MM:tak:KWOTA albo RRRR-MM:nie[:KWOTA], rozdzielone średnikami; KWOTA to uzupełnienie z art. 37 ust. 2"
+        ),
+    )
     place_zasilek_usun = place_zasilek_sub.add_parser(
         "usun", help="usuń zasiłek z ZUSRSA, dopóki DRA za jego miesiąc nie jest złożona"
     )
@@ -14562,7 +14757,7 @@ def _uruchom(argv: list[str] | None = None) -> int:
     straty_odlicz.add_argument("--kwota", required=True)
     straty_odlicz.add_argument(
         "--jednorazowe", action="store_true",
-        help="odliczenie jednorazowe do 5 000 000 zł (art. 9 ust. 3 pkt 2), zamiast do 50%%",
+        help="odliczenie jednorazowe (art. 9 ust. 3 pkt 2), zamiast odliczenia do udziału z pkt 1",
     )
     straty_maks = straty_sub.add_parser("maks", help="najwyższa kwota odliczenia straty za rok")
     straty_maks.add_argument("--strata", type=int, required=True)
@@ -14913,6 +15108,11 @@ def _uruchom(argv: list[str] | None = None) -> int:
                 return _polecenie_cit_roznica_usun(args)
             if args.cit_roznica_polecenie == "lista":
                 return _polecenie_cit_roznica_lista(args)
+        if args.cit_polecenie == "stawka":
+            if args.cit_stawka_polecenie == "potwierdz":
+                return _polecenie_cit_stawka_potwierdz(args)
+            if args.cit_stawka_polecenie == "pokaz":
+                return _polecenie_cit_stawka_pokaz(args)
         if args.cit_polecenie == "zaliczka":
             return _polecenie_cit_zaliczka(args)
         if args.cit_polecenie == "roczne":

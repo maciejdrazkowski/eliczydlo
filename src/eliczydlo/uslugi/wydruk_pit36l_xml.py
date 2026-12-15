@@ -27,7 +27,11 @@ def wydruk_kontrolny(wynik: ZeznaniePit36LXml) -> str:
     linie = [
         f"Zeznanie PIT-36L(21) za {wynik.rok} z załącznikiem PIT/B — wydruk kontrolny",
         f"Wzór: schemat {wynik.wzor.wersja_schemy}, {wynik.wzor.zrodlo}",
-        "Cel złożenia: 1 — złożenie zeznania (korekty program nie generuje)",
+        (
+            "Cel złożenia: 2 — korekta złożonego zeznania (plik obok złożonego)"
+            if wynik.cel_zlozenia == 2
+            else "Cel złożenia: 1 — złożenie zeznania (korektę składa się poleceniem z --korekta)"
+        ),
         f"Podatnik: {p.imie} {p.nazwisko}, NIP {p.nip}, data urodzenia {p.data_urodzenia}",
         f"Adres zamieszkania (config.toml): {wynik.adres_zamieszkania}",
         (

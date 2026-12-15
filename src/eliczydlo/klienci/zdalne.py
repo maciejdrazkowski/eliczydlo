@@ -74,6 +74,7 @@ class OpisZapisu:
 
 ODCZYTY_LOKALNE: frozenset[str] = frozenset(
     {
+        "dzien_obowiazku_importu",
         "lista_stop_wypadkowych",
         "lista_umow_placowych",
         "nieobecnosci_miesiaca_dra",
@@ -136,6 +137,7 @@ ODCZYTY_LOKALNE: frozenset[str] = frozenset(
         "pobierz_podsumowanie_zamkniecia",
         "pobierz_pozycje_remanentu",
         "pobierz_prognoze_gotowki",
+        "pobierz_potwierdzenie_stawki_cit",
         "pobierz_profil_cit",
         "pobierz_propozycje_bankowe",
         "pobierz_propozycje_regul_zakupu",
@@ -177,6 +179,7 @@ ODCZYTY_LOKALNE: frozenset[str] = frozenset(
         "wymog_dra_rca_platnika",
         "wydruk_kontrolny_xml_pit36l",
         "pobierz_straty_na_rok",
+        "wskazowka_strat",
     }
 )
 
@@ -334,6 +337,7 @@ _ZAPISY_Z_OPISEM: dict[str, OpisZapisu] = {
     # Sieć: klienta HTTP dokłada wykonawca, okno przesyła tylko resztę.
     "sprawdz_kontrahenta": OpisZapisu(dokladane_na_serwerze=_KLIENT_HTTP),
     "pobierz_kurs_nbp": OpisZapisu(dokladane_na_serwerze=_KLIENT_HTTP),
+    "potwierdz_stawke_cit": OpisZapisu(dokladane_na_serwerze=_KLIENT_HTTP),
     "sprawdz_rachunek_dostawcy": OpisZapisu(dokladane_na_serwerze=_KLIENT_HTTP),
     "sprawdz_kontrahenta_gus": OpisZapisu(dokladane_na_serwerze=_KLIENT_HTTP),
     "sprawdz_vies_kontrahenta": OpisZapisu(dokladane_na_serwerze=_KLIENT_HTTP),

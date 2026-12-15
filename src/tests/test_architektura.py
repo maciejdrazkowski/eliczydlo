@@ -949,6 +949,8 @@ _R8_POD_BRAMA: dict[str, Callable[[Konfiguracja, sqlite3.Connection], object]] =
 #: skarbowego` dotyczy PIT-36L **i VAT** i woła ją krok 6 obu form
 #: (`uslugi.rozliczenie`).
 _R8_JAWNIE_WSPOLNE: dict[str, Callable[[Konfiguracja, sqlite3.Connection], object]] = {
+    # Zamienia tekst z okna, strony albo CLI na odpowiedź; nie liczy nic o formie prawnej.
+    "wylaczenia_art113_z_tekstu": lambda cfg, conn: uslugi_podatki.wylaczenia_art113_z_tekstu("brak"),
     "dane_ewidencji_wplat": lambda cfg, conn: uslugi_podatki.dane_ewidencji_wplat(cfg, conn, 2027),
     "zapisz_wplate": lambda cfg, conn: uslugi_podatki.zapisz_wplate(
         cfg,
@@ -1166,8 +1168,10 @@ def test_regula_8_obie_listy_wyczerpuja_publiczne_funkcje_modulu():
         f"  bez przypisania (dopisz do jednej z list, z powodem): {sorted(publiczne - opisane)}\n"
         f"  na liście, a nie ma ich w module (wykreśl): {sorted(opisane - publiczne)}"
     )
-    assert len(_R8_POD_BRAMA) == 22 and len(_R8_JAWNIE_WSPOLNE) == 7, (
-        "Zestawienie wylicza 22 funkcje pod bramą i 7 jawnie wspólnych; "
+    assert len(_R8_POD_BRAMA) == 22 and len(_R8_JAWNIE_WSPOLNE) == 8, (
+        "Zestawienie wylicza 22 funkcje pod bramą i 8 jawnie wspólnych; "
+        "zamiana tekstu odpowiedzi o wyłączenia na krotkę (`wylaczenia_art113_z_tekstu`) "
+        "nie liczy formy prawnej; "
         "ręczna suma składek za pierwszy niepełny miesiąc "
         "`zapisz_skladke_reczna` jest pod bramą, bo zapisuje składkę "
         "przedsiębiorcy, a spółka jej nie ma; "
@@ -3381,3 +3385,74 @@ def test_regula_22_ekran_z_panelem_w_torze_obu_ksiag():
     assert ekrany_gui.TOR_OBA in _R22_EKRANY_Z_PANELEM.values(), (
         "Żaden ekran z panelem nie jest w torze obu ksiąg: spółka nie złoży DRA i RCA płatnika."
     )
+
+
+# ---------------------------------------------------------------------
+# Reguła 23: moduły rejestru reguł, ryczałtu i błędów, które czyta czujka
+# przepisów bez instalacji pakietu, importują tylko bibliotekę standardową
+# i siebie nawzajem; blok `if TYPE_CHECKING` nie liczy się
+# ---------------------------------------------------------------------
+
+_R23_PLIKI = (
+    "podatki/rejestr_regul.py",
+    "podatki/ryczalt.py",
+    "bledy.py",
+    "__init__.py",
+    "podatki/__init__.py",
+)
+#: Liście, z których wolno importować nazwy (`from eliczydlo.bledy import PodatkiError`).
+_R23_LISCIE = ("eliczydlo.bledy", "eliczydlo.podatki.rejestr_regul", "eliczydlo.podatki.ryczalt")
+_R23_PAKIETY = ("eliczydlo", "eliczydlo.podatki")
+
+
+def _naruszenia_23(korzen: Path) -> list[str]:
+    naruszenia = []
+    for wzgledna in _R23_PLIKI:
+        sciezka = korzen / wzgledna
+        if not sciezka.is_file():
+            continue
+        for modul in sorted(_importowane_moduly(_drzewo_runtime(_parsuj(sciezka)))):
+            if modul.split(".")[0] in sys.stdlib_module_names or modul == "__future__":
+                continue
+            if modul in _R23_PAKIETY or any(_importuje(modul, lisc) for lisc in _R23_LISCIE):
+                continue
+            naruszenia.append(f"{wzgledna} -> {modul}")
+    return naruszenia
+
+
+def test_regula_23_moduly_czujki_tylko_stdlib_i_siebie():
+    naruszenia = _naruszenia_23(PACKAGE_ROOT)
+    assert not naruszenia, f"moduły czytane przez czujkę importują spoza stdlib i rejestru: {naruszenia}"
+
+
+@pytest.mark.parametrize(
+    ("plik", "tresc", "oczekiwane"),
+    [
+        ("podatki/ryczalt.py", "from eliczydlo.klienci import polecenia\n", "podatki/ryczalt.py -> eliczydlo.klienci"),
+        ("bledy.py", "import httpx\n", "bledy.py -> httpx"),
+        ("podatki/rejestr_regul.py", "from eliczydlo.core import config\n", "podatki/rejestr_regul.py -> eliczydlo.core"),
+        ("__init__.py", "import requests\n", "__init__.py -> requests"),
+    ],
+)
+def test_regula_23_mutacja_czerwieni(tmp_path, plik, tresc, oczekiwane):
+    korzen = _drzewo_tymczasowe(tmp_path, {plik: tresc})
+    naruszenia = _naruszenia_23(korzen)
+    assert any(n.startswith(oczekiwane) for n in naruszenia), naruszenia
+
+
+def test_regula_23_przepuszcza_liscie_stdlib_i_type_checking(tmp_path):
+    korzen = _drzewo_tymczasowe(
+        tmp_path,
+        {
+            "podatki/ryczalt.py": (
+                "from __future__ import annotations\n\nfrom decimal import Decimal\n"
+                "from eliczydlo.bledy import PodatkiError\n"
+                "from eliczydlo.podatki import rejestr_regul as rr\n"
+            ),
+            "bledy.py": (
+                "from typing import TYPE_CHECKING\n\nif TYPE_CHECKING:\n"
+                "    from eliczydlo.core.config import Konfiguracja\n"
+            ),
+        },
+    )
+    assert _naruszenia_23(korzen) == []
