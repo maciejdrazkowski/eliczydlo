@@ -2086,6 +2086,7 @@ def _polecenie_cit_stawka_pokaz(args: argparse.Namespace) -> int:
 def _polecenie_cit8(args: argparse.Namespace) -> int:
     """`cit cit8 …`: zeznanie CIT-8 za rok. Każde polecenie woła tę samą funkcję
     `klienci.polecenia`, co okno i strona."""
+    from eliczydlo.bledy import BladProgramuError
     from eliczydlo.klienci import polecenia
     from eliczydlo.podatki.cit8_odpowiedzi import POLA_WYMAGANE_DO_EKSPORTU
 
@@ -2123,20 +2124,24 @@ def _polecenie_cit8(args: argparse.Namespace) -> int:
                 )
                 print(f"Strata za {args.rok_powstania} zapisana.")
                 return 0
-            polecenia.odlicz_strate_cit8(
-                cfg,
-                conn,
-                kontekst=_kontekst(cfg, "cit8 strata odlicz"),
-                rok_powstania=args.rok_powstania,
-                rok=args.rok,
-                kwota_tekst=args.kwota,
-                jednorazowe=args.jednorazowe,
-            )
-            print(
-                f"Odliczenie straty z {args.rok_powstania} za {args.rok} zapisane "
-                f"({'jednorazowe' if args.jednorazowe else 'do 50% straty'})."
-            )
-            return 0
+            if args.cit8_strata_polecenie == "odlicz":
+                polecenia.odlicz_strate_cit8(
+                    cfg,
+                    conn,
+                    kontekst=_kontekst(cfg, "cit8 strata odlicz"),
+                    rok_powstania=args.rok_powstania,
+                    rok=args.rok,
+                    kwota_tekst=args.kwota,
+                    jednorazowe=args.jednorazowe,
+                )
+                print(
+                    f"Odliczenie straty z {args.rok_powstania} za {args.rok} zapisane "
+                    f"({'jednorazowe' if args.jednorazowe else 'do 50% straty'})."
+                )
+                return 0
+    except BladProgramuError as e:
+        print(f"BŁĄD: {e}")
+        return 1
     finally:
         conn.close()
     raise SystemExit("cit cit8: brak podpolecenia")

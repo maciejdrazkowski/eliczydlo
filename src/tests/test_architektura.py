@@ -1646,6 +1646,11 @@ _DYSPOZYTORY_GRUP: dict[str, str] = {
         "(generuj, zloz, lista, posrednik), dokładnie jak w "
         "`_dyspozytor_srodkow_trwalych`."
     ),
+    "_polecenie_cit8": (
+        "grupa `cit cit8`: `_uruchom` oddaje jej rozgałęzienie całej tej "
+        "funkcji: porównania `args.cit8_polecenie` i `args.cit8_strata_polecenie` "
+        "stoją w niej (eksport, odpowiedz, odpowiedzi, strata dodaj, strata odlicz)."
+    ),
 }
 
 

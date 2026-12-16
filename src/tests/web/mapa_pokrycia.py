@@ -227,6 +227,11 @@ MAPA: dict[str, Wpis] = {
     "dodaj_nieobecnosc_zus_rsa": Wpis("dra_rca_platnika", "5c"),
     "dodaj_nkup_reczny": Wpis("cit", "5c"),
     "potwierdz_stawke_cit": Wpis("cit", "5c"),
+    # Zeznanie CIT-8 na ekranie „Podatek CIT” (etap 4): okno, strona i CLI wołają te same funkcje.
+    "odpowiedz_cit8": Wpis("cit", "4"),
+    "zapisz_xml_cit8": Wpis("cit", "4"),
+    "zapisz_strate_cit8": Wpis("cit", "4"),
+    "odlicz_strate_cit8": Wpis("cit", "4"),
     "dodaj_rachunek": Wpis("rachunki_bankowe", "5"),
     "ustaw_rachunek_domyslny": Wpis("rachunki_bankowe", "5"),
     "dezaktywuj_rachunek": Wpis("rachunki_bankowe", "5"),

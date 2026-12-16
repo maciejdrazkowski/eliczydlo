@@ -199,3 +199,35 @@ def test_odmowa_nie_zostawia_wpisu_w_dzienniku(spolka_2026):
         "SELECT COUNT(*) FROM dziennik_zdarzen WHERE operacja = 'cit8_eksport'"
     ).fetchone()[0]
     assert wpisy == 0
+
+
+def test_eksport_z_odliczeniem_straty_z_2025_przechodzi_xsd_z_zalacznikiem(spolka_2026):
+    # Liczby ręcznie: dochód 2026 r. 40 000 zł. Strata z 2025 r. 30 000 zł wpisana ręcznie; w 2026 r.
+    # odliczenie 50% straty = 15 000 zł (art. 7 ust. 5 pkt 1). Podstawa 40 000 - 15 000 = 25 000 zł,
+    # podatek 9% = 2 250 zł. Załącznik CIT-8/O powstaje, bo odliczenie jest w roku.
+    conn, katalog = spolka_2026
+    cfg = _cfg(katalog)
+    uslugi_cit8.zapisz_strate(
+        cfg, conn, kontekst=kontekst_testowy("strata CIT z 2025"), rok_powstania=2025, kwota_tekst="30000,00"
+    )
+    uslugi_cit8.odlicz_strate(
+        cfg,
+        conn,
+        kontekst=kontekst_testowy("odliczenie straty CIT"),
+        rok_powstania=2025,
+        rok=2026,
+        kwota_tekst="15000,00",
+        jednorazowe=False,
+    )
+    wynik = uslugi_cit8.eksport(cfg, conn, kontekst=kontekst_testowy("eksport CIT-8"), rok=2026)
+
+    assert wynik.zalacznik_cit8o
+    assert wynik.odliczenie_straty == Decimal("15000.00")
+    assert wynik.podstawa == Decimal("25000.00")
+    assert wynik.podatek == Decimal("2250.00")
+    # Termin z art. 27 ust. 1 CIT: koniec trzeciego miesiąca po roku 2026.
+    assert wynik.termin == date(2027, 3, 31)
+    xml = wynik.sciezka.read_bytes()
+    assert _pozycja(xml, "P_109") == "15000.00"
+    assert _pozycja(xml, "P_113") == "15000.00"
+    assert _pozycja(xml, "P_146") == "2250.00"

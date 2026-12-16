@@ -8,6 +8,7 @@ from __future__ import annotations
 import pytest
 
 from tests.web.dane_ekranow import liczba
+from tests.web.mapa_pokrycia import pokrywa_mutacje
 from tests.web.pomocnicze import zaloguj
 from tests.web.pomocnicze_miesiaca import TOKEN
 
@@ -34,6 +35,7 @@ def test_zly_rok_to_400(klient, konto, zegar, ustawienia, baza_ksiegowa, forma_p
 
 
 @SPOLKA
+@pokrywa_mutacje("odpowiedz_cit8")
 def test_odpowiedz_zapisuje_sie_w_bazie_i_w_dzienniku(klient, konto, zegar, ustawienia, baza_ksiegowa, forma_prawna):
     csrf = zaloguj(klient, zegar)
     odp = _post(klient, csrf, "/cit/cit8/odpowiedz", rok="2026", pole="P_20", wartosc="2")
@@ -52,6 +54,7 @@ def test_nieznane_pole_odmowa_bez_zapisu(klient, konto, zegar, ustawienia, baza_
 
 
 @SPOLKA
+@pokrywa_mutacje("zapisz_xml_cit8")
 def test_eksport_bez_wzoru_odmawia_i_nie_zostawia_pliku(klient, konto, zegar, ustawienia, baza_ksiegowa, forma_prawna):
     csrf = zaloguj(klient, zegar)
     odp = _post(klient, csrf, "/cit/cit8/eksport", rok="2025")
@@ -59,3 +62,37 @@ def test_eksport_bez_wzoru_odmawia_i_nie_zostawia_pliku(klient, konto, zegar, us
     assert "2025" in odp.text
     assert not list(ustawienia.cfg.sciezka("eksport").glob("*-cit8.xml"))
     assert liczba(baza_ksiegowa, "SELECT count(*) FROM dziennik_zdarzen WHERE operacja = 'cit8_eksport'") == 0
+
+
+@SPOLKA
+@pokrywa_mutacje("zapisz_strate_cit8")
+def test_strata_zapisuje_sie_w_bazie_i_w_dzienniku(klient, konto, zegar, ustawienia, baza_ksiegowa, forma_prawna):
+    csrf = zaloguj(klient, zegar)
+    odp = _post(klient, csrf, "/cit/cit8/strata", rok_powstania="2025", kwota="30000,00", rok="2026")
+    assert odp.status_code == 200
+    assert liczba(baza_ksiegowa, "SELECT count(*) FROM cit_strata WHERE rok_powstania = 2025 AND kwota_grosze = 3000000") == 1
+    assert liczba(baza_ksiegowa, "SELECT count(*) FROM dziennik_zdarzen WHERE operacja = 'cit_strata_zapisana'") == 1
+
+
+@SPOLKA
+@pokrywa_mutacje("odlicz_strate_cit8")
+def test_odliczenie_straty_zapisuje_sie_w_bazie(klient, konto, zegar, ustawienia, baza_ksiegowa, forma_prawna):
+    csrf = zaloguj(klient, zegar)
+    _post(klient, csrf, "/cit/cit8/strata", rok_powstania="2025", kwota="30000,00", rok="2026")
+    odp = _post(klient, csrf, "/cit/cit8/odlicz", rok_powstania="2025", rok="2026", kwota="15000,00", jednorazowe="")
+    assert odp.status_code == 200
+    assert liczba(
+        baza_ksiegowa,
+        "SELECT count(*) FROM cit_odliczenie_straty WHERE rok = 2026 AND kwota_grosze = 1500000 AND jednorazowe = 0",
+    ) == 1
+
+
+@SPOLKA
+@pokrywa_mutacje("odlicz_strate_cit8")
+def test_odliczenie_ponad_polowe_odmowa_bez_zapisu(klient, konto, zegar, ustawienia, baza_ksiegowa, forma_prawna):
+    csrf = zaloguj(klient, zegar)
+    _post(klient, csrf, "/cit/cit8/strata", rok_powstania="2025", kwota="30000,00", rok="2026")
+    odp = _post(klient, csrf, "/cit/cit8/odlicz", rok_powstania="2025", rok="2026", kwota="15000,01", jednorazowe="")
+    assert odp.status_code == 409
+    assert "przekracza" in odp.text
+    assert liczba(baza_ksiegowa, "SELECT count(*) FROM cit_odliczenie_straty") == 0

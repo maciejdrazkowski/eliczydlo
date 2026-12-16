@@ -11,6 +11,7 @@ from pathlib import Path
 import pytest
 
 from eliczydlo.core import config as core_config
+from eliczydlo.core import db
 from eliczydlo.gui import polecenia
 from eliczydlo.gui.dialogi_cit8 import PanelCit8
 from eliczydlo.gui.watek_bazy import WatekBazy
@@ -84,3 +85,55 @@ def test_zeznanie_bez_wzoru_pokazuje_odmowe_i_nie_zostawia_pliku(
     qtbot.waitUntil(lambda: panel._przycisk_plik.isEnabled() and "2025" in panel._komunikat.text(), timeout=10000)
     assert "Program nie zna wzoru zeznania CIT-8 za rok 2025" in panel._komunikat.text()
     assert not list((tmp_path / "spolka" / "dane" / "eksport").glob("*-cit8.xml"))
+
+
+def test_strata_bez_roku_nie_leci_do_uslugi(qtbot, tmp_path, pomost_zadan, zamknij_watek):
+    _cfg, _, panel = _panel(qtbot, tmp_path, pomost_zadan, zamknij_watek)
+    panel._zapisz_strate()
+    assert panel._komunikat.text() == "Najpierw wybierz rok powstania straty."
+
+
+def test_strata_i_odliczenie_zapisuja_sie_przez_watek(qtbot, tmp_path, pomost_zadan, zamknij_watek):
+    cfg, watek, panel = _panel(qtbot, tmp_path, pomost_zadan, zamknij_watek)
+    panel._rok_straty.setValue(2026)
+    panel._kwota_straty.setText("100000,00")
+    with qtbot.waitSignal(watek.wynik_gotowy, timeout=10000):
+        panel._zapisz_strate()
+    assert panel._komunikat.text() == "Strata zapisana."
+
+    panel._rok.setValue(2027)
+    panel._strata_odliczenia.setValue(2026)
+    panel._kwota_odliczenia.setText("50000,00")
+    with qtbot.waitSignal(watek.wynik_gotowy, timeout=10000):
+        panel._zapisz_odliczenie()
+    assert panel._komunikat.text() == "Odliczenie straty zapisane."
+
+    conn = db.polacz(cfg.sciezka("baza_danych"))
+    try:
+        assert conn.execute("SELECT rok_powstania, kwota_grosze FROM cit_strata").fetchall() == [(2026, 10000000)]
+        assert conn.execute("SELECT rok, kwota_grosze, jednorazowe FROM cit_odliczenie_straty").fetchall() == [
+            (2027, 5000000, 0)
+        ]
+    finally:
+        conn.close()
+
+
+def test_odliczenie_ponad_polowe_odmawia_bez_zapisu(qtbot, tmp_path, pomost_zadan, zamknij_watek):
+    cfg, watek, panel = _panel(qtbot, tmp_path, pomost_zadan, zamknij_watek)
+    panel._rok_straty.setValue(2026)
+    panel._kwota_straty.setText("100000,00")
+    with qtbot.waitSignal(watek.wynik_gotowy, timeout=10000):
+        panel._zapisz_strate()
+
+    panel._rok.setValue(2027)
+    panel._strata_odliczenia.setValue(2026)
+    panel._kwota_odliczenia.setText("50001,00")
+    panel._zapisz_odliczenie()
+    # Odmowa idzie przez router błędów, nie przez `wynik_gotowy`: czekamy na jej skutek w panelu.
+    qtbot.waitUntil(lambda: "przekracza" in panel._komunikat.text(), timeout=10000)
+
+    conn = db.polacz(cfg.sciezka("baza_danych"))
+    try:
+        assert conn.execute("SELECT COUNT(*) FROM cit_odliczenie_straty").fetchone()[0] == 0
+    finally:
+        conn.close()
