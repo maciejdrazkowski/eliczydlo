@@ -13,7 +13,8 @@ from decimal import Decimal
 
 from eliczydlo.uslugi import ksiegi as uslugi_ksiegi
 from tests.conftest import kontekst_testowy
-from tests.web.pomocnicze_ekranow import TOKEN, tekst_widoczny, zasiej_ksiegi
+from tests.web.mapa_pokrycia import pokrywa_mutacje
+from tests.web.pomocnicze_ekranow import TOKEN, liczba_dziennika, tekst_widoczny, zasiej_ksiegi
 
 
 def _wiersze(conn, zapytanie: str, parametry: tuple = ()) -> list[tuple]:
@@ -58,6 +59,7 @@ def test_zly_kurs_pokazuje_komunikat_a_nie_blad_strony(klient, konto, csrf_sesji
     assert "nie jest liczbą" in strona.text
 
 
+@pokrywa_mutacje("zapisz_zatrudnienie")
 @pytest.mark.parametrize("forma_prawna", ["sp_zoo"])
 def test_zatrudnienie_zapisuje_wiersz_przez_wspolna_usluge(
     klient, konto, csrf_sesji, spolka_z_okresem, forma_prawna
@@ -82,6 +84,7 @@ def test_zatrudnienie_zapisuje_wiersz_przez_wspolna_usluge(
     assert zatrudnienie == [("12.5", "Testowy Kierownik")]
 
 
+@pokrywa_mutacje("zapisz_podpis")
 @pytest.mark.parametrize("forma_prawna", ["sp_zoo"])
 def test_podpis_wieloosobowego_zarzadu_zapisuje_czlonkow(
     klient, konto, csrf_sesji, spolka_z_okresem, forma_prawna
@@ -154,6 +157,7 @@ def test_strona_pokazuje_teksty_i_plik_xml(klient, konto, csrf_sesji, spolka_z_o
     assert 'name="kurs_eur"' in strona.text
 
 
+@pokrywa_mutacje("zapisz_teksty_sprawozdania")
 @pytest.mark.parametrize("forma_prawna", ["sp_zoo"])
 def test_teksty_zapisuja_wiersz_roku_przez_wspolna_usluge(
     klient, konto, csrf_sesji, spolka_z_okresem, forma_prawna
@@ -179,9 +183,10 @@ def test_teksty_zapisuja_wiersz_roku_przez_wspolna_usluge(
     assert teksty == [("Nie stosowano uproszczeń.", "tak", "nie", "Brak zdarzeń po dniu bilansowym.")]
 
 
+@pokrywa_mutacje("eksportuj_sprawozdanie_xml")
 @pytest.mark.parametrize("forma_prawna", ["sp_zoo"])
 def test_xml_bez_podpisu_odmawia_zamiast_zapisu_pliku(
-    klient, konto, csrf_sesji, spolka_z_okresem, forma_prawna
+    klient, konto, csrf_sesji, spolka_z_okresem, ustawienia, forma_prawna
 ):
     # Podpis jest sprawdzany przed tekstami, więc bez podpisu odmowa mówi o podpisie.
     odp = klient.post(
@@ -191,3 +196,5 @@ def test_xml_bez_podpisu_odmawia_zamiast_zapisu_pliku(
     # Odmowa operacji plikowej to strona z komunikatem i statusem 409, nie załącznik.
     assert odp.status_code == 409
     assert "Brak podpisu sprawozdania" in odp.text
+    # Odmowa przed zapisem: nie ma wpisu dziennika zapisu XML.
+    assert liczba_dziennika(ustawienia, "sprawozdanie_xml") == 0

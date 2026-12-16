@@ -254,6 +254,10 @@ MAPA: dict[str, Wpis] = {
     "ustaw_rachunek_domyslny": Wpis("rachunki_bankowe", "5"),
     "dezaktywuj_rachunek": Wpis("rachunki_bankowe", "5"),
     "eksportuj_sprawozdanie": Wpis("sprawozdanie", "5"),
+    "eksportuj_sprawozdanie_xml": Wpis("sprawozdanie", "5"),
+    "zapisz_zatrudnienie": Wpis("sprawozdanie", "5"),
+    "zapisz_podpis": Wpis("sprawozdanie", "5"),
+    "zapisz_teksty_sprawozdania": Wpis("sprawozdanie", "5"),
     "wydruk_dokumentacji_polityki": Wpis("sprawozdanie", "5"),
     "wydruk_dziennika": Wpis("ksiegi_dziennik", "5"),
     "ustal_osobe_odpowiedzialna": Wpis("ksiegi_dziennik", "5"),
@@ -280,6 +284,7 @@ MAPA: dict[str, Wpis] = {
     "dodaj_przychod_ryczalt": Wpis("ryczalt", "2"),
     "skoryguj_przychod_ryczalt": Wpis("ryczalt", "2"),
     "zapisz_jpk_ewp": Wpis("ryczalt", "2"),
+    "zeznanie_pit28_ryczalt_xml": Wpis("ryczalt", "2"),
 }
 
 
