@@ -261,3 +261,271 @@ def test_lista_plac_utworz_pozycja_zatwierdz_wydruk_przez_cli(repo, monkeypatch,
         repo, "SELECT brutto, netto, koszt_pracodawcy FROM pozycja_listy_plac"
     )[0]) == ("6000.00", "4420.43", "7228.80")
     assert len(_dziennik(repo, "lista_plac_zatwierdzona")) == 1
+
+
+def test_zlecenie_w_liscie_bez_godzin_odmawia_przez_cli(repo, monkeypatch, capsys):
+    assert _dodaj_umowe(
+        repo, monkeypatch, PESEL_STUDENTKA,
+        "--imie", "Ewa", "--nazwisko", "Testowa", "--rodzaj", "umowa_zlecenia",
+        "--od", "2026-01-01", "--kod", "041100", "--kup", "procent20",
+        "--pit2", "nie", "--ppk", "nie_uczestniczy",
+    ) == 0
+    assert _uruchom(
+        repo, "place", "stopa-wypadkowa", "dodaj",
+        "--od", "2026-01-01", "--stopa", "1,67",
+        "--podstawa", "art. 28 ust. 1 ustawy wypadkowej",
+    ) == 0
+    assert _uruchom(
+        repo, "place", "lista", "utworz",
+        "--miesiac", "2026-11", "--data-wyplaty", "2026-12-10", "--numer", "11/2026",
+    ) == 0
+    assert _uruchom(
+        repo, "place", "lista", "pozycja", "--lista", "1", "--umowa", "1", "--brutto", "3000,00",
+    ) == 1
+    assert "wymaga liczby godzin" in capsys.readouterr().out
+    assert _zapytaj(repo, "SELECT COUNT(*) FROM pozycja_listy_plac")[0][0] == 0
+
+
+def test_zlecenie_w_zbiegu_z_etatem_zapisuje_godziny_i_podstawe_przez_cli(repo, monkeypatch):
+    # Zbieg (art. 9 ust. 1a): zlecenie 3000 zł za 90 godz. (33,33 zł za godz. ≥ 31,40 zł z 2026 r.)
+    # i podstawa z etatu 4806 zł (minimum 2026). Zakres tylko zdrowotny: 9 % x 3000 = 270,00 zł.
+    assert _dodaj_umowe(
+        repo, monkeypatch, PESEL_STUDENTKA,
+        "--imie", "Ewa", "--nazwisko", "Testowa", "--rodzaj", "umowa_zlecenia",
+        "--od", "2026-01-01", "--kod", "041100", "--kup", "procent20",
+        "--pit2", "nie", "--ppk", "nie_uczestniczy",
+        "--oswiadczenie", "zbieg_z_etatem", "--oswiadczenie-data", "2026-01-01",
+    ) == 0
+    assert _uruchom(
+        repo, "place", "stopa-wypadkowa", "dodaj",
+        "--od", "2026-01-01", "--stopa", "1,67",
+        "--podstawa", "art. 28 ust. 1 ustawy wypadkowej",
+    ) == 0
+    assert _uruchom(
+        repo, "place", "lista", "utworz",
+        "--miesiac", "2026-11", "--data-wyplaty", "2026-12-10", "--numer", "11/2026",
+    ) == 0
+    assert _uruchom(
+        repo, "place", "lista", "pozycja", "--lista", "1", "--umowa", "1", "--brutto", "3000,00",
+        "--godziny", "90", "--podstawa-etatu", "4806,00",
+    ) == 0
+    assert tuple(_zapytaj(
+        repo,
+        "SELECT podstawa_etatu, godziny, emerytalne_ubezpieczonego, zdrowotna FROM pozycja_listy_plac",
+    )[0]) == ("4806.00", "90.00", "0.00", "270.00")
+
+
+def test_zbieg_z_podstawa_ponizej_minimum_odmawia_przez_cli(repo, monkeypatch, capsys):
+    assert _dodaj_umowe(
+        repo, monkeypatch, PESEL_STUDENTKA,
+        "--imie", "Ewa", "--nazwisko", "Testowa", "--rodzaj", "umowa_zlecenia",
+        "--od", "2026-01-01", "--kod", "041100", "--kup", "procent20",
+        "--pit2", "nie", "--ppk", "nie_uczestniczy",
+        "--oswiadczenie", "zbieg_z_etatem", "--oswiadczenie-data", "2026-01-01",
+    ) == 0
+    assert _uruchom(
+        repo, "place", "stopa-wypadkowa", "dodaj",
+        "--od", "2026-01-01", "--stopa", "1,67",
+        "--podstawa", "art. 28 ust. 1 ustawy wypadkowej",
+    ) == 0
+    assert _uruchom(
+        repo, "place", "lista", "utworz",
+        "--miesiac", "2026-11", "--data-wyplaty", "2026-12-10", "--numer", "11/2026",
+    ) == 0
+    assert _uruchom(
+        repo, "place", "lista", "pozycja", "--lista", "1", "--umowa", "1", "--brutto", "3000,00",
+        "--godziny", "90", "--podstawa-etatu", "4000,00",
+    ) == 1
+    assert "niższa niż minimalne wynagrodzenie" in capsys.readouterr().out
+    assert _zapytaj(repo, "SELECT COUNT(*) FROM pozycja_listy_plac")[0][0] == 0
+
+
+def test_dzielo_z_kup_tworcy_bez_skladek_przez_cli(repo, monkeypatch):
+    """Umowa o dzieło (art. 13 pkt 8) nie niesie składek ZUS, więc zakres jest pusty i nie ma kodu tytułu."""
+    assert _dodaj_umowe(
+        repo, monkeypatch, PESEL_ANNA,
+        "--imie", "Anna", "--nazwisko", "Testowa", "--rodzaj", "umowa_o_dzielo",
+        "--od", "2027-01-01", "--kup", "tworca", "--pit2", "nie", "--ppk", "nie_uczestniczy",
+    ) == 0
+    assert [tuple(w) for w in _zapytaj(repo, "SELECT rodzaj, kup, kod_tytulu FROM umowa_placowa")] == [
+        ("umowa_o_dzielo", "tworca", None)
+    ]
+    assert _zapytaj(repo, "SELECT COUNT(*) FROM zakres_skladek_umowy")[0][0] == 0
+
+
+def test_pit2_platnikow_bez_oswiadczenia_odmawia(repo, monkeypatch, capsys):
+    assert _dodaj_umowe(
+        repo, monkeypatch, PESEL_ANNA,
+        "--imie", "Anna", "--nazwisko", "Testowa", "--rodzaj", "umowa_o_prace", "--wymiar-etatu", "1/1",
+        "--od", "2026-01-01", "--kod", "011000", "--kup", "podstawowe",
+        "--pit2", "nie", "--pit2-platnikow", "2", "--ppk", "nie_uczestniczy",
+    ) == 1
+    assert "oświadczenia PIT-2" in capsys.readouterr().out
+    assert _zapytaj(repo, "SELECT COUNT(*) FROM umowa_placowa")[0][0] == 0
+
+
+def test_natura_samochod_i_autorskie_na_pozycji_przez_cli(repo, monkeypatch, capsys):
+    """Natura 300 zł i samochód do 60 kW przez 10 dni (250 × 10 / 30 = 83,33), udział autorski 1000 zł."""
+    assert _dodaj_umowe(
+        repo, monkeypatch, PESEL_ANNA,
+        "--imie", "Anna", "--nazwisko", "Testowa", "--rodzaj", "umowa_o_prace", "--wymiar-etatu", "1/1",
+        "--od", "2026-01-01", "--kod", "011000", "--kup", "tworca",
+        "--pit2", "nie", "--ppk", "nie_uczestniczy",
+    ) == 0
+    assert _uruchom(
+        repo, "place", "stopa-wypadkowa", "dodaj",
+        "--od", "2026-01-01", "--stopa", "1,67",
+        "--podstawa", "art. 28 ust. 1 ustawy wypadkowej",
+    ) == 0
+    assert _uruchom(
+        repo, "place", "lista", "utworz",
+        "--miesiac", "2026-11", "--data-wyplaty", "2026-12-10", "--numer", "11/2026",
+    ) == 0
+    assert _uruchom(
+        repo, "place", "lista", "pozycja", "--lista", "1", "--umowa", "1", "--brutto", "6000,00",
+        "--natura", "300,00", "--samochod", "do_60kw", "--samochod-dni", "10", "--autorskie", "1000,00",
+    ) == 0
+    natura, autorskie = _zapytaj(repo, "SELECT natura, kup_autorski FROM pozycja_listy_plac")[0]
+    assert natura == "383.33"
+    assert autorskie not in (None, "0", "0.00")
+def test_zlecenie_ponizej_minimalnej_stawki_godzinowej_odmawia_przez_cli(repo, monkeypatch, capsys):
+    # 3000 zł / 100 godz. = 30,00 zł < 31,40 zł (minimalna stawka godzinowa 2026, art. 8a ust. 1).
+    assert _dodaj_umowe(
+        repo, monkeypatch, PESEL_STUDENTKA,
+        "--imie", "Ewa", "--nazwisko", "Testowa", "--rodzaj", "umowa_zlecenia",
+        "--od", "2026-01-01", "--kod", "041100", "--kup", "procent20",
+        "--pit2", "nie", "--ppk", "nie_uczestniczy",
+    ) == 0
+    assert _uruchom(
+        repo, "place", "stopa-wypadkowa", "dodaj",
+        "--od", "2026-01-01", "--stopa", "1,67",
+        "--podstawa", "art. 28 ust. 1 ustawy wypadkowej",
+    ) == 0
+    assert _uruchom(
+        repo, "place", "lista", "utworz",
+        "--miesiac", "2026-11", "--data-wyplaty", "2026-12-10", "--numer", "11/2026",
+    ) == 0
+    assert _uruchom(
+        repo, "place", "lista", "pozycja", "--lista", "1", "--umowa", "1", "--brutto", "3000,00",
+        "--godziny", "100",
+    ) == 1
+    wyjscie = capsys.readouterr().out
+    assert "30,00 zł" in wyjscie and "31,40 zł" in wyjscie
+    assert _zapytaj(repo, "SELECT COUNT(*) FROM pozycja_listy_plac")[0][0] == 0
+
+
+def test_zatrudnienie_od_15_dnia_przez_cli_liczy_minimum_proporcjonalne(repo, monkeypatch, capsys):
+    """Pracownik od 15 listopada 2026: 16 dni z 30 daje minimum 2563,20 zł (4806 × 16/30).
+    Wynagrodzenie 2600 zł przechodzi, a dni zapisują się w pozycji."""
+    assert _dodaj_umowe(
+        repo, monkeypatch, PESEL_ANNA,
+        "--imie", "Anna", "--nazwisko", "Testowa", "--rodzaj", "umowa_o_prace", "--wymiar-etatu", "1/1",
+        "--od", "2026-11-15", "--kod", "011000", "--kup", "podstawowe",
+        "--pit2", "nie", "--ppk", "nie_uczestniczy",
+    ) == 0
+    assert _uruchom(
+        repo, "place", "stopa-wypadkowa", "dodaj",
+        "--od", "2026-01-01", "--stopa", "1,67",
+        "--podstawa", "art. 28 ust. 1 ustawy wypadkowej",
+    ) == 0
+    assert _uruchom(
+        repo, "place", "lista", "utworz",
+        "--miesiac", "2026-11", "--data-wyplaty", "2026-12-10", "--numer", "11/2026",
+    ) == 0
+    assert _uruchom(
+        repo, "place", "lista", "pozycja", "--lista", "1", "--umowa", "1", "--brutto", "2600,00",
+        "--dni-przepracowane", "16",
+    ) == 0
+    assert _zapytaj(repo, "SELECT dni_przepracowane FROM pozycja_listy_plac")[0][0] == 16
+    assert _zapytaj(repo, "SELECT COUNT(*) FROM pozycja_listy_plac")[0][0] == 1
+
+
+def test_status_osoby_przez_cli_zapisuje_karte(repo, monkeypatch, capsys):
+    """`place osoba status` ustawia prawo do renty i stopień z orzeczenia na karcie osoby z umową."""
+    assert _dodaj_umowe(
+        repo, monkeypatch, PESEL_ANNA,
+        "--imie", "Anna", "--nazwisko", "Testowa", "--rodzaj", "umowa_o_prace", "--wymiar-etatu", "1/1",
+        "--od", "2026-01-01", "--kod", "011000", "--kup", "podstawowe",
+        "--pit2", "nie", "--ppk", "nie_uczestniczy",
+    ) == 0
+    assert _uruchom(
+        repo, "place", "osoba", "status",
+        "--pesel", PESEL_ANNA, "--prawo", "renta", "--stopien", "1",
+    ) == 0
+    assert "Zapisano status osoby" in capsys.readouterr().out
+    assert _zapytaj(repo, "SELECT prawo_emerytury_renty, stopien_niepelnosprawnosci FROM ubezpieczony")[0][:] == ("2", "1")
+
+
+def test_potwierdzenie_ciaglosci_iwa_przez_cli(repo, capsys):
+    """`place iwa potwierdz` zapisuje rok; drugie potwierdzenie tego roku to odmowa z kodem 1."""
+    assert _uruchom(repo, "place", "iwa", "potwierdz", "--rok", "2027") == 0
+    assert "Potwierdzono ciągłość" in capsys.readouterr().out
+    assert _zapytaj(repo, "SELECT rok FROM iwa_ciaglosc_zgloszenia")[0][0] == 2027
+    assert _uruchom(repo, "place", "iwa", "potwierdz", "--rok", "2027") == 1
+    assert "już potwierdzona" in capsys.readouterr().out
+
+
+def test_lista_stop_przy_dziewieciu_bez_wpisu_podaje_stope_z_rozporzadzenia(repo, monkeypatch, capsys):
+    """Przy do dziewięciu ubezpieczonych `place stopa-wypadkowa lista` nie pisze „Brak wpisanej stopy”,
+    podaje 1,67 % z rozporządzenia i zakres stopy z rejestru, tak jak okno i strona."""
+    from eliczydlo.place import kartoteka as place_kartoteka
+
+    monkeypatch.setattr(place_kartoteka, "liczba_zgloszonych_do_wypadkowego", lambda conn, od, do: 9)
+    assert _uruchom(repo, "place", "stopa-wypadkowa", "lista") == 0
+    wyjscie = capsys.readouterr().out
+    assert "1,67 %" in wyjscie
+    assert "Brak wpisanej stopy" not in wyjscie
+    assert "od 0,40 do 8,12 %" in wyjscie
+
+
+def test_zwolnienie_art21_152_154_przez_cli_zapisuje_i_kasuje(repo, monkeypatch, capsys):
+    """`place umowa zwolnienie`: pkt 152 z rokiem z oświadczenia, odmowa pkt 153 przy trojgu dzieci,
+    kasowanie bez `--rodzaj`. Zwolnienie idzie do osobnej tabeli, więc wiersz umowy się nie zmienia."""
+    assert _dodaj_umowe(
+        repo, monkeypatch, PESEL_ANNA,
+        "--imie", "Anna", "--nazwisko", "Testowa", "--rodzaj", "umowa_o_prace", "--wymiar-etatu", "1/1",
+        "--od", "2026-01-01", "--kod", "011000", "--kup", "podstawowe",
+        "--pit2", "nie", "--ppk", "nie_uczestniczy",
+    ) == 0
+    umowa_id = _zapytaj(repo, "SELECT id FROM umowa_placowa")[0][0]
+    assert _uruchom(
+        repo, "place", "umowa", "zwolnienie", "--id", str(umowa_id), "--rodzaj", "powrot_152",
+        "--data", "2026-01-05", "--rok-od", "2026",
+    ) == 0
+    assert [tuple(w) for w in _zapytaj(
+        repo, "SELECT rodzaj, data_oswiadczenia, rok_od, dzieci FROM umowa_zwolnienie_art21"
+    )] == [("powrot_152", "2026-01-05", 2026, None)]
+    assert _uruchom(
+        repo, "place", "umowa", "zwolnienie", "--id", str(umowa_id), "--rodzaj", "rodzina_153",
+        "--data", "2026-01-05", "--dzieci", "3",
+    ) == 1
+    assert "co najmniej 4" in capsys.readouterr().out
+    assert _uruchom(repo, "place", "umowa", "zwolnienie", "--id", str(umowa_id)) == 0
+    assert _zapytaj(repo, "SELECT COUNT(*) FROM umowa_zwolnienie_art21")[0][0] == 0
+
+
+def test_samochod_odplatnosc_na_pozycji_przez_cli_zmniejsza_nature(repo, monkeypatch, capsys):
+    """Samochód powyżej 60 kW (400 zł), odpłatność pracownika 150 zł: natura 400 − 150 = 250 zł."""
+    from decimal import Decimal
+
+    assert _dodaj_umowe(
+        repo, monkeypatch, PESEL_ANNA,
+        "--imie", "Anna", "--nazwisko", "Testowa", "--rodzaj", "umowa_o_prace", "--wymiar-etatu", "1/1",
+        "--od", "2026-01-01", "--kod", "011000", "--kup", "podstawowe",
+        "--pit2", "nie", "--ppk", "nie_uczestniczy",
+    ) == 0
+    assert _uruchom(
+        repo, "place", "stopa-wypadkowa", "dodaj",
+        "--od", "2026-01-01", "--stopa", "1,67",
+        "--podstawa", "art. 28 ust. 1 ustawy wypadkowej",
+    ) == 0
+    assert _uruchom(
+        repo, "place", "lista", "utworz",
+        "--miesiac", "2026-11", "--data-wyplaty", "2026-12-10", "--numer", "11/2026",
+    ) == 0
+    assert _uruchom(
+        repo, "place", "lista", "pozycja", "--lista", "1", "--umowa", "1", "--brutto", "6000,00",
+        "--samochod", "powyzej_60kw", "--samochod-odplatnosc", "150,00",
+    ) == 0
+    natura = _zapytaj(repo, "SELECT natura FROM pozycja_listy_plac")[0][0]
+    assert Decimal(natura) == Decimal("250")

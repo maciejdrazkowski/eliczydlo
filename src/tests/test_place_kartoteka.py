@@ -7,6 +7,7 @@ Dane fikcyjne: PESEL-e mają poprawną cyfrę kontrolną, nazwiska wymyślone.
 from __future__ import annotations
 
 import sqlite3
+from decimal import Decimal
 from datetime import date
 
 import pytest
@@ -365,11 +366,15 @@ def test_granice_miesiaca_i_zly_okres():
         kartoteka.granice_miesiaca("11/2026")
 
 
-def test_normalizacja_stopy():
-    assert kartoteka.normalizuj_stope("1,67") == "1.67"
-    for zla in ("0", "10", "abc", "1.234", ""):
+def test_normalizacja_stopy_w_zakresie_0_40_do_8_12():
+    # Zakres z art. 22 ust. 1 pkt 4 u.s.u.s. (0,40 % do 8,12 %): granice przechodzą, poza nimi odmowa.
+    zakres = {"najmniejsza": Decimal("0.40"), "najwieksza": Decimal("8.12")}
+    assert kartoteka.normalizuj_stope("1,67", **zakres) == "1.67"
+    assert kartoteka.normalizuj_stope("0,40", **zakres) == "0.40"
+    assert kartoteka.normalizuj_stope("8,12", **zakres) == "8.12"
+    for zla in ("0,39", "8,13", "0", "10", "abc", "1.234", ""):
         with pytest.raises(NieprawidloweDaneError):
-            kartoteka.normalizuj_stope(zla)
+            kartoteka.normalizuj_stope(zla, **zakres)
 
 
 # Daty w PESEL (fikcyjne numery z poprawną sumą kontrolną, daty policzone i sprawdzone
@@ -488,21 +493,28 @@ def test_student_bez_daty_konca_to_odmowa_bo_zakres_nie_jest_jednoznaczny(conn, 
     assert _stan(conn) == przed
 
 
-def test_zbieg_z_etatem_to_odmowa_z_podaniem_przepisu(conn, kontekst, tmp_path):
+def test_zbieg_z_etatem_zostawia_zlecenie_przy_zdrowotnej(conn, kontekst, tmp_path):
+    # Zbieg (art. 9 ust. 1a u.s.u.s.) nie jest już odmową kartoteki: zakres zlecenia to zdrowotna,
+    # a warunek z etatu (podstawa z etatu za miesiąc) sprawdza każda pozycja listy.
     cfg = _cfg(tmp_path)
-    przed = _stan(conn)
-    with pytest.raises(NieprawidloweDaneError, match="art. 9 ust. 1a"):
-        _umowa(
-            cfg,
-            conn,
-            kontekst,
-            pesel=PESEL_B,
-            rodzaj="umowa_zlecenia",
-            od="2026-01-01",
-            oswiadczenie="zbieg_z_etatem",
-            oswiadczenie_data_tekst="2026-01-01",
+    _umowa(
+        cfg,
+        conn,
+        kontekst,
+        pesel=PESEL_B,
+        rodzaj="umowa_zlecenia",
+        od="2026-01-01",
+        oswiadczenie="zbieg_z_etatem",
+        oswiadczenie_data_tekst="2026-01-01",
+    )
+    zakres = [
+        wiersz[0]
+        for wiersz in conn.execute(
+            "SELECT skladka FROM zakres_skladek_umowy WHERE umowa_placowa_id = "
+            "(SELECT MAX(id) FROM umowa_placowa)"
         )
-    assert _stan(conn) == przed
+    ]
+    assert zakres == ["zdrowotne"]
 
 
 def test_oswiadczenie_bez_daty_to_odmowa(conn, kontekst, tmp_path):

@@ -57,7 +57,7 @@
   {% if wybrana and wybrana.robocza %}
   <details class="sekcja">
     <summary>Dodaj pozycję</summary>
-    <p class="przytlumiony">Kwota brutto w złotych z przecinkiem (np. 6000,00). Data rachunku tylko dla zlecenia i zarządu; nie wpisuj jej przy umowie o pracę.</p>
+    <p class="przytlumiony">Kwota brutto w złotych z przecinkiem (np. 6000,00). Data rachunku tylko dla zlecenia i zarządu; nie wpisuj jej przy umowie o pracę. Godziny wpisz przy zleceniu (stawka za godzinę), a podstawę z etatu tylko przy zbiegu z etatem.</p>
     {% call formularz("/lista-plac/pozycja", "wynik-pozycja", token_pozycja, "Dodaj pozycję") %}
       <input type="hidden" name="lista_id" value="{{ wybrana.id }}">
       <p class="pole"><label for="pozycja-umowa">Osoba i umowa</label>
@@ -67,6 +67,20 @@
       </select></p>
       {{ pole("brutto", "Brutto (zł)", podpowiedz="np. 6000,00") }}
       {{ pole("data_rachunku", "Data rachunku", wymagane=False, podpowiedz="RRRR-MM-DD, tylko zlecenie i zarząd") }}
+      {{ pole("podstawa_etatu", "Podstawa z etatu (zł)", wymagane=False, podpowiedz="tylko zbieg z etatem, np. 4950,00") }}
+      {{ pole("godziny", "Godziny zlecenia", wymagane=False, podpowiedz="tylko zlecenie, np. 100") }}
+      {{ pole("dni_przepracowane", "Dni przepracowane", wymagane=False, podpowiedz="tylko umowa o pracę od połowy miesiąca, np. 16") }}
+      {{ pole("natura", "Świadczenie w naturze (zł)", wymagane=False, podpowiedz="bez samochodu, np. 300,00") }}
+      <p class="pole"><label for="pozycja-samochod">Samochód służbowy (tylko pracownik)</label>
+      <select id="pozycja-samochod" name="samochod">
+        <option value="">— brak —</option>
+        <option value="do_60kw">do 60 kW (250 zł miesięcznie)</option>
+        <option value="powyzej_60kw">powyżej 60 kW (400 zł miesięcznie)</option>
+        <option value="elektryczny">elektryczny albo wodorowy (250 zł miesięcznie)</option>
+      </select></p>
+      {{ pole("samochod_dni", "Dni prywatnego użytku", wymagane=False, podpowiedz="1-30; puste = cały miesiąc") }}
+      {{ pole("samochod_odplatnosc", "Odpłatność za samochód (zł)", wymagane=False, podpowiedz="pracownik płaci za prywatny użytek, np. 150,00") }}
+      {{ pole("autorskie", "Część z praw autorskich (zł)", wymagane=False, podpowiedz="tylko umowa z KUP twórcy") }}
     {% endcall %}
   </details>
 
