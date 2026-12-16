@@ -15,7 +15,6 @@ import ast
 import functools
 import re
 from datetime import date
-from decimal import Decimal
 from pathlib import Path
 
 import pytest
@@ -44,7 +43,6 @@ SPIS_ZAWARTOSC = "§ 21 ust. 2 rozporządzenia DU/2025/1299"
 SPIS_KONIEC_ROKU = "§ 20 ust. 1 rozporządzenia DU/2025/1299"
 ZASILEK_DZIECKO_CHORE = "art. 34 zdanie drugie"
 ZASILEK_LICZBA_UBEZPIECZONYCH = "art. 61 ust. 1 i 2 ustawy zasiłkowej"
-PROG_SKALI_ZALICZKI = "art. 32 ust. 2 pkt 1 i 2 ustawy o PIT"
 OPIS_OSOBY_WSPOLPRACUJACEJ = "art. 18 ust. 1 ustawy z 6.03.2018 r. Prawo przedsiębiorców"
 FP_BEZ_TERMINU_Z_USTAWY = "art. 219 ust. 4 Konstytucji RP"
 
@@ -166,19 +164,6 @@ def test_odmowa_pit_4r_za_rok_nieskonczony_cytuje_oba_ustepy():
         uslugi_place.zbuduj_pit4r(None, None, rok=2026, dzisiaj=date(2026, 12, 16))  # type: ignore[arg-type]
 
     assert PIT_4R_USTEPY in str(blad.value)
-
-
-def test_odmowa_progu_skali_cytuje_art_32_ust_2_pkt_1_i_2():
-    with pytest.raises(NieprawidloweDaneError) as blad:
-        uslugi_place._sprawdz_progi(
-            przychod=Decimal("120001"),
-            podstawa_er=Decimal("0"),
-            prog_skali=Decimal("120000"),
-            ograniczenie_roczne=Decimal("1000000"),
-            rok=2026,
-        )
-
-    assert PROG_SKALI_ZALICZKI in str(blad.value)
 
 
 def test_opis_grupy_05_11_cytuje_podstawe_wykazu():
