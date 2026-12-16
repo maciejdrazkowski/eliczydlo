@@ -10,18 +10,20 @@ PIT."""
 
 from __future__ import annotations
 
-from datetime import date
+from datetime import date, timedelta
 
 import pytest
 
 from eliczydlo.podatki.momenty import (
-    TERMIN_FAKTURY_BUDOWLANEJ,
     data_obowiazku_vat,
     data_przychodu_pit,
     dzien_w_polsce,
     obowiazek_wdt,
     okres_miesieczny,
 )
+
+#: Termin faktury za usługę budowlaną: 30 dni od wykonania usługi (art. 106i ust. 3 pkt 1 ustawy o VAT).
+TERMIN_FAKTURY_BUDOWLANEJ = timedelta(days=30)
 
 
 @pytest.mark.parametrize(

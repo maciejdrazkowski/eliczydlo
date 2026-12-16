@@ -28,8 +28,8 @@ from eliczydlo.kontrahenci.gus import WynikGus
 from eliczydlo.kontrahenci.vies import WynikVies
 from eliczydlo.kontrahenci import cache as kontrahenci_cache
 from eliczydlo.kontrahenci.cache import KontrahentCache
+from eliczydlo.podatki import rejestr_regul
 from eliczydlo.kontrahenci.bialalista import (
-    PROG_WERYFIKACJI_RACHUNKU,
     KomunikatKosztu,
     Platnosc,
     WynikRachunku,
@@ -163,7 +163,7 @@ def sprawdz_rachunek_i_zapisz(
 def faktury_wymagajace_sprawdzenia(
     conn: sqlite3.Connection,
     *,
-    prog: Decimal = PROG_WERYFIKACJI_RACHUNKU,
+    prog: Decimal | None = None,
 ) -> list[FakturaDoSprawdzenia]:
     """Faktury zakupu o wartości PRZEKRACZAJĄCEJ próg (ustawa mówi
     „przekraczającej 15 000 zł", więc dokładnie 15 000 zł listy nie
@@ -177,6 +177,8 @@ def faktury_wymagajace_sprawdzenia(
     Lista jest liczona z bazy, bez żadnego znacznika „sprawdzone" na
     fakturze: znacznik trzeba by utrzymywać, a wynik i tak da się
     policzyć z zapisanych dowodów."""
+    if prog is None:
+        prog = rejestr_regul.wartosc(rejestr_regul.PRAWO_PRZEDS_PROG_TRANSAKCJI, date.today())
     poprzednie = conn.row_factory
     conn.row_factory = sqlite3.Row
     try:
@@ -295,6 +297,10 @@ def liczniki_bialej_listy(
     więc — inaczej niż przy `ksef.proba.otwarte_proby` —
     nie ma tu przypadku „brak daty" do rozstrzygania: filtr okresu jest
     prosty."""
+    prog = rejestr_regul.wartosc(
+        rejestr_regul.PRAWO_PRZEDS_PROG_TRANSAKCJI,
+        date(int(okres[:4]), int(okres[5:7]), 1),
+    )
     poprzednie = conn.row_factory
     conn.row_factory = sqlite3.Row
     try:
@@ -313,7 +319,7 @@ def liczniki_bialej_listy(
             WHERE CAST(f.brutto AS REAL) > ?
               AND substr(f.data_wystawienia, 1, 7) = ?
             """,
-            (float(PROG_WERYFIKACJI_RACHUNKU), okres),
+            (float(prog), okres),
         ).fetchall()
     finally:
         conn.row_factory = poprzednie

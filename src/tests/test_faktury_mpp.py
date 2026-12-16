@@ -18,15 +18,18 @@ from reportlab.pdfgen import canvas as reportlab_canvas
 from eliczydlo.core.xsd import WalidatorXSD
 from eliczydlo.faktury.fa3 import buduj_fa3
 from eliczydlo.faktury.model import (
-    PROG_MPP_OBOWIAZKOWY_BRUTTO,
     DaneFaktury,
     Podmiot,
     PozycjaFaktury,
 )
 from eliczydlo.faktury.wizualizacja import generuj_pdf
+from eliczydlo.podatki import rejestr_regul
 from tests.conftest import REPO_ROOT, XSD_DIR
 
 _XSD_SCIEZKA = XSD_DIR / "schemat_FA(3)_v1-0E.xsd"
+
+#: Próg MPP z rejestru reguł na datę wystawienia z testów (art. 108a ust. 1a ustawy o VAT).
+PROG_MPP_OBOWIAZKOWY_BRUTTO = rejestr_regul.wartosc(rejestr_regul.VAT_PROG_MPP_BRUTTO, date(2026, 8, 25))
 
 _SPRZEDAWCA = Podmiot(
     nip="1122003017",
