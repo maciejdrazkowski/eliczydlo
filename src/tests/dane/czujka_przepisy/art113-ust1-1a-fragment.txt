@@ -1,0 +1,6 @@
+Art. 113. 1. Zwalnia się od podatku sprzedaż dokonywaną przez podatnika posiadającego siedzibę działalności gospodarczej na terytorium kraju, u którego wartość sprzedaży, z wyłączeniem podatku, nie przekroczyła w poprzednim ani bieżącym roku podatkowym kwoty 240 000 zł.
+<1a. Do wartości sprzedaży, o której mowa w ust. 1, wlicza się również czynności, o których mowa w art. 13 ust. 3, dokonywane przez podatnika, u którego sprzedaż jest zwolniona od podatku na podstawie ust. 1 lub 9.>
+[margines: Dodany ust. 1a w art. 113 wejdzie w życie z dn. 1.01.2027 r. (Dz. U. z 2026 r. poz. 1270).]
+2. Do wartości sprzedaży, o której mowa w ust. 1, nie wlicza się:
+1) wewnątrzwspólnotowej sprzedaży towarów na odległość, która nie podlega opodatkowaniu podatkiem na terytorium kraju;
+1a) sprzedaży na odległość towarów importowanych, która nie podlega opodatkowaniu podatkiem na terytorium kraju;
