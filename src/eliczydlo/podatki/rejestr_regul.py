@@ -201,6 +201,10 @@ ULGA_NA_START_LIMIT_MIESIECY = "ulga_na_start_limit_miesiecy"
 #: Wniosek o zmianę wpisu w CEIDG w terminie 7 dni od zmiany danych, art. 15 ust. 1 pkt 1 lit. a.
 #: Ten wniosek aktualizuje też dane zgłoszenia NIP (art. 9 ust. 6 pkt 2 ustawy o NIP), więc drugiego terminu nie ma.
 ZMIANA_DANYCH_CEIDG_TERMIN_DNI = "zmiana_danych_ceidg_termin_dni"
+#: Zgłoszenie informacji do CRBR i ich aktualizacja (art. 60 ust. 1 i 1a ustawy o przeciwdziałaniu
+#: praniu pieniędzy), liczone w dniach roboczych. Liczba dni zmieniła się raz: 7 do 9.11.2022,
+#: 14 od 10.11.2022, więc reguła ma dwa okna dat.
+CRBR_TERMIN_DNI_ROBOCZYCH = "crbr_termin_dni_roboczych"
 # Skala podatkowa (12%/32%). Cztery klucze, nie jeden, bo próg,
 #: obie stawki i kwota zmniejszająca to cztery niezależne liczby, które
 #: ustawa może w przyszłości zmienić osobno (tak jak już raz zmieniła
@@ -2466,6 +2470,47 @@ REGULY: tuple[Regula, ...] = (
             Podstawa("DU/1995/702", "art. 9 ust. 6 pkt 2"),
         ),
     ),
+    # CRBR: termin zgłoszenia zmiany informacji wynosi 7 dni do 9.11.2022 i 14 dni od 10.11.2022,
+    # zawsze w dniach roboczych (art. 60 ust. 2). Obowiązek ruszył 13.10.2019, bo wtedy weszła w życie
+    # rozdz. 6 (komentarz ELI do DU/2018/723). Zmianę na 14 dni wprowadził art. 40 DU/2022/2185.
+    Regula(
+        klucz=CRBR_TERMIN_DNI_ROBOCZYCH,
+        wartosc=Decimal("7"),
+        obowiazuje_od=date(2019, 10, 13),
+        obowiazuje_do=date(2022, 11, 9),
+        zrodlo=(
+            "ustawa z 1.03.2018 o przeciwdziałaniu praniu pieniędzy oraz finansowaniu terroryzmu, "
+            "art. 60 ust. 1 pkt 1 i ust. 1a pkt 1 w brzmieniu z tekstu ujednoliconego DU/2022/593 "
+            "(obwieszczenie Marszałka Sejmu z 24.02.2022): zgłoszenie informacji o beneficjentach "
+            "rzeczywistych do CRBR i ich aktualizacja w terminie 7 dni, bez sobót i dni ustawowo wolnych "
+            "(ust. 2). Obowiązek od 13.10.2019 (wejście w życie rozdz. 6, komentarz ELI do DU/2018/723). "
+            "Źródło sprawdzone w API ELI 16.12.2026."
+        ),
+        zakres=ZAKRES_TERMINY,
+        podstawy=(
+            Podstawa("DU/2018/723", "art. 60 ust. 1 pkt 1"),
+            Podstawa("DU/2018/723", "art. 60 ust. 1a pkt 1"),
+            Podstawa("DU/2018/723", "art. 60 ust. 2"),
+        ),
+    ),
+    Regula(
+        klucz=CRBR_TERMIN_DNI_ROBOCZYCH,
+        wartosc=Decimal("14"),
+        obowiazuje_od=date(2022, 11, 10),
+        obowiazuje_do=None,
+        zrodlo=(
+            "art. 60 ust. 1 pkt 1 i ust. 1a pkt 1 ustawy o przeciwdziałaniu praniu pieniędzy "
+            "(DU/2018/723) w brzmieniu z art. 40 ustawy z 7.10.2022 o zmianie niektórych ustaw "
+            "w celu uproszczenia procedur administracyjnych (DU/2022/2185): 14 dni zamiast 7. "
+            "Ustawa ogłoszona 26.10.2022, wchodzi w życie po upływie 14 dni (art. 81), czyli 10.11.2022. "
+            "Ust. 2 (bez sobót i dni ustawowo wolnych) bez zmian. Źródło sprawdzone w API ELI 16.12.2026."
+        ),
+        zakres=ZAKRES_TERMINY,
+        podstawy=(
+            Podstawa("DU/2022/2185", "art. 40"),
+            Podstawa("DU/2018/723", "art. 60 ust. 2"),
+        ),
+    ),
     # Okresy z art. 22m ust. 1 dotyczą każdej WNiP, także używanej. Program ich nie
     # wylicza, tylko sprawdza stawkę podaną przy przyjęciu, więc zakres INFORMACYJNY:
     # kwota odpisu nie zależy od tych reguł i stempel miesiąca się nie zmienia.
@@ -2584,6 +2629,9 @@ GDZIE_SZUKAC: dict[str, str] = {
     ZMIANA_DANYCH_CEIDG_TERMIN_DNI: (
         "art. 15 ust. 1 pkt 1 lit. a ustawy o CEIDG (DU/2018/647) oraz art. 9 ust. 1 i 6 pkt 2 "
         "ustawy o zasadach ewidencji i identyfikacji podatników i płatników (DU/1995/702)"
+    ),
+    CRBR_TERMIN_DNI_ROBOCZYCH: (
+        "art. 60 ust. 1a pkt 1 i ust. 2 ustawy o przeciwdziałaniu praniu pieniędzy (DU/2018/723)"
     ),
     PIT_SKALA_STAWKA_I: "art. 27 ust. 1 ustawy o PIT (pierwszy przedział skali)",
     PIT_SKALA_STAWKA_II: "art. 27 ust. 1 ustawy o PIT (drugi przedział skali)",

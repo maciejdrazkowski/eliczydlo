@@ -19,6 +19,7 @@ from eliczydlo.core import config as core_config
 from eliczydlo.core import db
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.ksiegi import dziennik as ksiegi_dziennik
+from eliczydlo.ksiegi import osoba as ksiegi_osoba
 from eliczydlo.ksiegi.dziennik import PozycjaDekretu
 from eliczydlo.uslugi import inicjacja
 from eliczydlo.uslugi import ksiegi as uslugi_ksiegi
@@ -71,6 +72,7 @@ def spolka(tmp_path: Path):
     uslugi_ksiegi.otworz_okres_obrotowy(conn, kontekst=kontekst, nazwa="2027", data_od=_START, data_do=_KONIEC)
     uslugi_ksiegi.zasiej_plan_kont(conn, kontekst=kontekst, obowiazuje_od=_START)
     _ustal_polityke(conn)
+    ksiegi_osoba.ustal(conn, nazwa="Anna Testowa", od=_START)
     yield cfg, conn
     conn.close()
 
@@ -209,9 +211,10 @@ def test_zgloszenie_otwarcia_do_krs_w_7_dni(spolka):
     )
 
 
-def test_wykreslenie_z_krs_daje_crbr_14_dni_roboczych(spolka):
-    """Wykreślenie 1.03.2028 (środa): 14 dni roboczych po dniu zdarzenia to 21.03.2028
-    (2, 3, 6–10, 13–17, 20, 21 marca; bez dni wolnych). Regułę przenosi się z wpisu do KRS."""
+def test_wykreslenie_z_krs_nie_daje_terminu_crbr(spolka):
+    """Wykreślenie 1.03.2028 zostaje w dzienniku, ale art. 59 ustawy o przeciwdziałaniu praniu
+    pieniędzy nie wymienia wykreślenia wśród informacji zgłaszanych do CRBR, więc skrzynka
+    nie pokazuje żadnego terminu CRBR."""
     cfg, conn = spolka
     uslugi_zdarzenia.zapisz_zdarzenie(
         conn,
@@ -219,9 +222,21 @@ def test_wykreslenie_z_krs_daje_crbr_14_dni_roboczych(spolka):
         data=date(2028, 3, 1),
         kontekst=kontekst_testowy("wykreślenie", nip=NIP_TESTOWY_SPOLKA),
     )
-    assert (date(2028, 3, 21), "Zgłoszenie do CRBR po wykreśleniu z KRS z 2028-03-01") in _terminy(
-        cfg, conn, date(2028, 3, 2)
+    assert _dziennik(conn, "podmiot.zdarzenie.wykreslenie_krs") == 1
+    assert not any("CRBR" in opis for _, opis in _terminy(cfg, conn, date(2028, 3, 2)))
+
+
+def test_otwarcie_likwidacji_daje_crbr_zmiany_likwidatorow_14_dni_roboczych(spolka):
+    """Otwarcie 30.09.2027 (czwartek): likwidatorzy zgłaszają zmianę osób reprezentujących do CRBR
+    w 14 dni roboczych od dnia otwarcia (art. 60 ust. 1a pkt 1 i ust. 2 ustawy o przeciwdziałaniu
+    praniu pieniędzy). Ręcznie: 1, 4 do 8, 11 do 15, 18 do 20 października 2027, bez świąt, czyli 20.10.2027.
+    Pozycja znika po tym dniu, jak inne pozycje CRBR."""
+    cfg, conn = spolka
+    _otworz(cfg, conn)
+    assert (date(2027, 10, 20), "Zgłoszenie zmiany do CRBR (likwidatorzy) z 2027-09-30") in _terminy(
+        cfg, conn, date(2027, 10, 1)
     )
+    assert not any("CRBR (likwidatorzy)" in opis for _, opis in _terminy(cfg, conn, date(2027, 10, 21)))
 
 
 def test_odmowa_dla_jdg_bez_zapisu(jdg):

@@ -189,8 +189,10 @@ def otworz(
         )
         likwidacja_id = wymagany_lastrowid(
             conn.execute(
-                "INSERT INTO likwidacja (data_otwarcia, podstawa, okres_przed_id, okres_id) "
-                "VALUES (?, ?, ?, ?)",
+                # `entity_id` podaje się od razu: trigger uzupełniający go po wstawieniu zmieniłby
+                # wiersz, a trigger blokujący zmiany otwarcia odrzuciłby ten zapis.
+                "INSERT INTO likwidacja (entity_id, data_otwarcia, podstawa, okres_przed_id, okres_id) "
+                "VALUES (COALESCE((SELECT entity_id FROM podmiot), ''), ?, ?, ?, ?)",
                 (data.isoformat(), podstawa.strip(), okres.id, okres_likwidacji_id),
             )
         )

@@ -550,6 +550,18 @@ def _termin_zestawienia_obrotow(dzien_bilansowy: date) -> date:
     return dzien_bilansowy + timedelta(days=85)
 
 
+def _termin_crbr(zdarzenie: date) -> date | None:
+    """Termin zgłoszenia do CRBR zmiany informacji, liczony od `zdarzenie` w dniach roboczych
+    (art. 60 ust. 1a i ust. 2 ustawy o przeciwdziałaniu praniu pieniędzy). Liczbę dni daje
+    reguła z rejestru: 7 do 9.11.2022, 14 od 10.11.2022. Przed 13.10.2019 reguły nie ma,
+    więc pozycja nie wiąże się z terminem, którego program nie zna."""
+    try:
+        dni = int(rejestr_regul.wartosc(rejestr_regul.CRBR_TERMIN_DNI_ROBOCZYCH, zdarzenie))
+    except PodatkiError:
+        return None
+    return dzien_roboczy_numer(zdarzenie, dni)
+
+
 def _terminy_zdarzen(
     zdarzenia: tuple[uslugi_zdarzenia.Zdarzenie, ...],
     zakonczony: ksiegi_model.OkresObrotowy | None,
@@ -583,28 +595,19 @@ def _terminy_zdarzen(
                     f"NIP i REGON po wpisie do KRS z {zdarzenie.data.isoformat()}",
                 )
             )
-            nieprzesuwane.append(
-                (
-                    dzien_roboczy_numer(zdarzenie.data, 14),
-                    f"Zgłoszenie do CRBR po wpisie do KRS z {zdarzenie.data.isoformat()}",
+            termin_crbr = _termin_crbr(zdarzenie.data)
+            if termin_crbr is not None:
+                nieprzesuwane.append(
+                    (termin_crbr, f"Zgłoszenie do CRBR po wpisie do KRS z {zdarzenie.data.isoformat()}")
                 )
-            )
         elif zdarzenie.rodzaj == "zbycie_udzialow":
-            nieprzesuwane.append(
-                (
-                    dzien_roboczy_numer(zdarzenie.data, 14),
-                    f"Zgłoszenie do CRBR po zbyciu udziałów z {zdarzenie.data.isoformat()}",
+            termin_crbr = _termin_crbr(zdarzenie.data)
+            if termin_crbr is not None:
+                nieprzesuwane.append(
+                    (termin_crbr, f"Zgłoszenie do CRBR po zbyciu udziałów z {zdarzenie.data.isoformat()}")
                 )
-            )
-        elif zdarzenie.rodzaj == "wykreslenie_krs":
-            # Przepis o terminie zgłoszenia wykreślenia nie jest w źródłach programu, więc
-            # obowiązuje reguła CRBR z wpisu i zbycia: 14 dni roboczych od dnia zdarzenia.
-            nieprzesuwane.append(
-                (
-                    dzien_roboczy_numer(zdarzenie.data, 14),
-                    f"Zgłoszenie do CRBR po wykreśleniu z KRS z {zdarzenie.data.isoformat()}",
-                )
-            )
+        # Wykreślenie z KRS nie rodzi zgłoszenia do CRBR: ustawa o przeciwdziałaniu praniu pieniędzy
+        # nie wymienia go wśród informacji zgłaszanych do rejestru (art. 59). Zdarzenie zostaje w dzienniku.
         elif zdarzenie.rodzaj == "zmiana_krs":
             nieprzesuwane.append(
                 (
@@ -979,6 +982,16 @@ def _terminy_spolki(
                 f"Zgłoszenie otwarcia likwidacji do KRS z {otwarta_likwidacja.data_otwarcia.isoformat()}",
             )
         )
+        # Od otwarcia osoby reprezentujące spółkę to likwidatorzy, więc ich zmianę zgłasza się do CRBR
+        # tak samo jak każdą zmianę informacji. Termin liczy się od dnia otwarcia, jak przy wpisie i zbyciu.
+        termin_crbr = _termin_crbr(otwarta_likwidacja.data_otwarcia)
+        if termin_crbr is not None:
+            nieprzesuwane.append(
+                (
+                    termin_crbr,
+                    f"Zgłoszenie zmiany do CRBR (likwidatorzy) z {otwarta_likwidacja.data_otwarcia.isoformat()}",
+                )
+            )
     przesuwane.extend(_terminy_pit4r(conn))
     przesuwane.extend(_terminy_pit11(conn))
     przesuwane.extend(_terminy_pit11_na_wniosek(conn))
@@ -2136,6 +2149,9 @@ _KLUCZE_SPOLKI = frozenset(
         rejestr_regul.CIT_STAWKA_OBNIZONA,
         rejestr_regul.CIT_LIMIT_PRZYCHODOW_EURO,
         rejestr_regul.PCC_UMOWA_SPOLKI_STAWKA,
+        # Termin CRBR jest liczony z dat zdarzeń spółki, nie z modułu stawek. Klucz bezterminowy od 2022 r.,
+        # więc jego brak na nowy rok nie zdarza się; wpis tu pilnuje, że spółka go nie przeoczy.
+        rejestr_regul.CRBR_TERMIN_DNI_ROBOCZYCH,
     }
 )
 #: Klucze wspólne obu formom. Limit zwolnienia z VAT (art. 113) obie formy

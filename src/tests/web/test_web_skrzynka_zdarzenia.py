@@ -35,7 +35,7 @@ def test_wpis_daty_krs_zostawia_slad_w_dzienniku(klient, csrf_sesji, ustawienia)
 @pokrywa_mutacje("zapisz_zdarzenie_podmiotu")
 def test_wykreslenie_krs_zostawia_slad_w_dzienniku(klient, csrf_sesji, ustawienia):
     """POST z datą wykreślenia z KRS przekierowuje na skrzynkę (303) i zapisuje dokładnie jeden
-    wpis `podmiot.zdarzenie.wykreslenie_krs`. Termin CRBR z tej daty liczy skrzynka (test CLI)."""
+    wpis `podmiot.zdarzenie.wykreslenie_krs`. Skrzynka po nim nie pokazuje terminu CRBR (test CLI)."""
     przed = liczba_dziennika(ustawienia, "podmiot.zdarzenie.wykreslenie_krs")
 
     odp = klient.post(

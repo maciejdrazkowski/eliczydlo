@@ -1,9 +1,9 @@
 """`zdarzenia dodaj --rodzaj wykreslenie_krs` w wierszu poleceń: data idzie do dziennika,
-a skrzynka pokazuje termin zgłoszenia do CRBR.
+a skrzynka nie pokazuje zgłoszenia do CRBR po wykreśleniu.
 
-Regułę terminu liczy `uslugi.skrzynka` (14 dni roboczych od dnia wykreślenia, jak przy wpisie
-i zbyciu). Wykreślenie 1.03.2027 (poniedziałek) daje termin 19.03.2027: 14 dni roboczych
-2, 3, 4, 5, 8, 9, 10, 11, 12, 15, 16, 17, 18, 19 marca.
+Ustawa o przeciwdziałaniu praniu pieniędzy (art. 59) nie wymienia wykreślenia wśród informacji
+zgłaszanych do CRBR, więc po wykreśleniu z KRS skrzynka nie ma pozycji CRBR. Wpis do dziennika
+zostaje, bo to jedyny ślad daty wykreślenia w programie.
 """
 
 from __future__ import annotations
@@ -35,7 +35,7 @@ def spolka(tmp_path: Path) -> inicjacja.WynikZalozenia:
     )
 
 
-def test_cli_wpisuje_wykreslenie_krs_i_skrzynka_pokazuje_termin_crbr(
+def test_cli_wpisuje_wykreslenie_krs_bez_terminu_crbr(
     spolka, capsys: pytest.CaptureFixture[str]
 ) -> None:
     kod = main([
@@ -56,12 +56,8 @@ def test_cli_wpisuje_wykreslenie_krs_i_skrzynka_pokazuje_termin_crbr(
 
     kod = main(["--config", str(spolka.plik_config), "rozliczenie", "skrzynka", "--na-dzien", "2027-03-02"])
 
-    linie = capsys.readouterr().out.splitlines()
     assert kod == 0
-    indeks = next(
-        i for i, linia in enumerate(linie) if "Zgłoszenie do CRBR po wykreśleniu z KRS z 2027-03-01" in linia
-    )
-    assert any("termin:" in linia for linia in linie[indeks : indeks + 4])
+    assert "Zgłoszenie do CRBR po wykreśleniu" not in capsys.readouterr().out
 
     cfg = core_config.wczytaj(sciezka_config=spolka.plik_config)
     conn = db.polacz(spolka.sciezka_bazy)
@@ -69,4 +65,4 @@ def test_cli_wpisuje_wykreslenie_krs_i_skrzynka_pokazuje_termin_crbr(
         terminy = [(t.data, t.opis) for t in uslugi_skrzynka.terminy_podmiotu(cfg, conn, date(2027, 3, 2))]
     finally:
         conn.close()
-    assert (date(2027, 3, 19), "Zgłoszenie do CRBR po wykreśleniu z KRS z 2027-03-01") in terminy
+    assert not any("CRBR" in opis and "wykreśleniu" in opis for _, opis in terminy)
