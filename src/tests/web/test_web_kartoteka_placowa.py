@@ -433,3 +433,55 @@ def test_ciaglosc_iwa_ze_strony_zapisuje_rok(klient, konto, csrf_sesji, ustawien
     )
     assert "Potwierdzono ciągłość zgłoszenia w ZUS za 2027" in odp.text, odp.text
     assert wiersze(ustawienia, "SELECT rok FROM iwa_ciaglosc_zgloszenia") == [(2027,)]
+
+
+@pokrywa_mutacje("ustaw_zwolnienie_art21_umowy")
+def test_zwolnienie_art21_ze_strony_zapisuje_odmawia_i_kasuje(klient, konto, csrf_sesji, ustawienia):
+    """Pkt 152 z rokiem z oświadczenia zapisuje się w tabeli zwolnień; pkt 153 bez czworga dzieci to
+    odmowa bez zmiany wiersza; „brak” kasuje zwolnienie. Ta sama usługa co CLI `place umowa zwolnienie`."""
+    _umowa(klient, csrf_sesji)
+    umowa_id = _id_umowy(ustawienia)
+    odp = klient.post(
+        f"{URL}/zwolnienie-art21",
+        data={
+            "csrf": csrf_sesji,
+            "token_operacji": TOKEN + "zw-1",
+            "umowa_id": str(umowa_id),
+            "rodzaj": "powrot_152",
+            "data_oswiadczenia": "2026-01-05",
+            "rok_od": "2026",
+            "dzieci": "",
+        },
+    )
+    assert "Zapisano zwolnienie" in odp.text, odp.text
+    assert wiersze(ustawienia, "SELECT rodzaj, rok_od FROM umowa_zwolnienie_art21") == [("powrot_152", 2026)]
+
+    odp = klient.post(
+        f"{URL}/zwolnienie-art21",
+        data={
+            "csrf": csrf_sesji,
+            "token_operacji": TOKEN + "zw-2",
+            "umowa_id": str(umowa_id),
+            "rodzaj": "rodzina_153",
+            "data_oswiadczenia": "2026-01-05",
+            "rok_od": "",
+            "dzieci": "3",
+        },
+    )
+    assert "komunikat-blad" in odp.text and "co najmniej 4" in odp.text, odp.text
+    assert wiersze(ustawienia, "SELECT rodzaj FROM umowa_zwolnienie_art21") == [("powrot_152",)]
+
+    odp = klient.post(
+        f"{URL}/zwolnienie-art21",
+        data={
+            "csrf": csrf_sesji,
+            "token_operacji": TOKEN + "zw-3",
+            "umowa_id": str(umowa_id),
+            "rodzaj": "brak",
+            "data_oswiadczenia": "",
+            "rok_od": "",
+            "dzieci": "",
+        },
+    )
+    assert "Skasowano zwolnienie" in odp.text, odp.text
+    assert wiersze(ustawienia, "SELECT COUNT(*) FROM umowa_zwolnienie_art21") == [(0,)]

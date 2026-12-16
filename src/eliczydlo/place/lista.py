@@ -56,6 +56,7 @@ KWOTY_POZYCJI: tuple[str, ...] = (
     "koszt_pracodawcy",
     "zasilek_platnika",
     "zwolniony_art21",
+    "zwolniony_152_154",
     "natura",
     "kup_autorski",
     "ppk_pracodawcy",
@@ -118,6 +119,7 @@ class PozycjaListy:
     koszt_pracodawcy: Decimal
     zasilek_platnika: Decimal
     zwolniony_art21: Decimal
+    zwolniony_152_154: Decimal
     natura: Decimal
     kup_autorski: Decimal
     ppk_pracodawcy: Decimal
@@ -317,7 +319,7 @@ def narastajaco_osoby(
 
 #: Kolumny pozycji, z których sumuje się osobą w roku wypłaty (art. 21 ust. 44, art. 22 ust. 9a,
 #: art. 31c ust. 3). Tylko te nazwy trafiają do SQL.
-_KOLUMNY_ROCZNE = frozenset({"zwolniony_art21", "podstawa_pit"})
+_KOLUMNY_ROCZNE = frozenset({"zwolniony_art21", "zwolniony_152_154", "podstawa_pit"})
 
 
 def suma_roku_wyplaty_osoby(
@@ -349,11 +351,12 @@ def dochod_pit_narastajaco_osoby(conn: sqlite3.Connection, ubezpieczony_id: int,
 
 def obciazenie_limitu_kup_roku(conn: sqlite3.Connection, ubezpieczony_id: int, *, rok: int) -> Decimal:
     """Suma z zatwierdzonych list roku wypłaty, która zajmuje roczny limit art. 22 ust. 9a: KUP z ust. 9
-    pkt 1–3 i przychód zwolniony ze stosunku pracy (ust. 9aa). KUP pracownika jest w kolumnie `kup`
-    razem z częścią autorską, więc część autorską liczy się tylko raz. Zlecenie i dzieło z KUP 20%
-    (pkt 4) i powołanie (pkt 5) limitu nie zajmują; zwolnienie z zlecenia (pkt 148 lit. b) też nie."""
+    pkt 1–3 i przychód zwolniony ze stosunku pracy (ust. 9aa, pkt 148 lit. a i pkt 152–154 w części
+    ze stosunku pracy). KUP pracownika jest w kolumnie `kup` razem z częścią autorską, więc część
+    autorską liczy się tylko raz. Zlecenie i dzieło z KUP 20% (pkt 4) i powołanie (pkt 5) limitu nie
+    zajmują; zwolnienie z zlecenia (pkt 148 lit. b) też nie."""
     wiersze = conn.execute(
-        "SELECT p.kup, p.kup_autorski, p.zwolniony_art21, u.rodzaj "
+        "SELECT p.kup, p.kup_autorski, p.zwolniony_art21, p.zwolniony_152_154, u.rodzaj "
         "FROM pozycja_listy_plac AS p JOIN lista_plac AS l ON l.id = p.lista_plac_id "
         "JOIN umowa_placowa AS u ON u.id = p.umowa_placowa_id "
         "WHERE l.status = 'zatwierdzona' AND substr(l.data_wyplaty, 1, 4) = ? "
@@ -361,18 +364,21 @@ def obciazenie_limitu_kup_roku(conn: sqlite3.Connection, ubezpieczony_id: int, *
         (str(rok), ubezpieczony_id),
     ).fetchall()
     suma = Decimal(0)
-    for kup, kup_autorski, zwolniony, rodzaj in wiersze:
+    for kup, kup_autorski, zwolniony, zwolniony_152, rodzaj in wiersze:
         if rodzaj == "umowa_o_prace":
-            suma += Decimal(kup) + Decimal(zwolniony)
+            suma += Decimal(kup) + Decimal(zwolniony) + Decimal(zwolniony_152)
         else:
             suma += Decimal(kup_autorski)
     return suma
 
 
 def zwolniono_narastajaco_osoby(conn: sqlite3.Connection, ubezpieczony_id: int, *, rok: int) -> Decimal:
-    """Suma przychodów zwolnionych z art. 21 ust. 1 pkt 148 osoby z ZATWIERDZONYCH list, według
-    roku wypłaty (przychód powstaje w dniu wypłaty), tak jak limit z art. 21 ust. 44."""
-    return suma_roku_wyplaty_osoby(conn, ubezpieczony_id, rok=rok, kolumna="zwolniony_art21")
+    """Suma przychodów zwolnionych z art. 21 ust. 1 pkt 148 i 152–154 osoby z ZATWIERDZONYCH list,
+    według roku wypłaty (przychód powstaje w dniu wypłaty), tak jak limit z art. 21 ust. 44: jeden limit
+    na oba zwolnienia."""
+    return suma_roku_wyplaty_osoby(conn, ubezpieczony_id, rok=rok, kolumna="zwolniony_art21") + (
+        suma_roku_wyplaty_osoby(conn, ubezpieczony_id, rok=rok, kolumna="zwolniony_152_154")
+    )
 
 
 def umowa_ma_pozycje_w_miesiacu(conn: sqlite3.Connection, umowa_id: int, miesiac_naleznosci: str) -> bool:

@@ -37,6 +37,11 @@ class PozycjaRoku:
     zaliczka: int
     #: Przychód zwolniony z art. 21 ust. 1 pkt 148 (wzór P_109), 0 gdy brak.
     zwolniony: Decimal = Decimal("0")
+    #: Przychód zwolniony z art. 21 ust. 1 pkt 152–154 (wzór P_114), 0 gdy brak.
+    zwolniony_152_154: Decimal = Decimal("0")
+    #: Punkt z oświadczenia, z którego idzie `zwolniony_152_154`: `powrot_152`, `rodzina_153`, `emeryt_154`;
+    #: `None`, gdy pozycja nie ma zwolnienia z tych punktów.
+    rodzaj_152_154: str | None = None
 
 
 @dataclass(frozen=True)
@@ -111,10 +116,12 @@ def pozycje_zatwierdzone_roku(conn: sqlite3.Connection, rok: int) -> list[Pozycj
     wiersze = kursor.execute(
         "SELECT p.id AS pozycja_id, u.ubezpieczony_id, u.rodzaj, p.brutto, p.zasilek_platnika, "
         "p.ppk_pracodawcy, p.kup, p.emerytalne_ubezpieczonego, p.rentowe_ubezpieczonego, "
-        "p.chorobowe_ubezpieczonego, p.zdrowotna, p.zaliczka, p.zwolniony_art21 "
+        "p.chorobowe_ubezpieczonego, p.zdrowotna, p.zaliczka, p.zwolniony_art21, p.zwolniony_152_154, "
+        "z.rodzaj AS rodzaj_152_154 "
         "FROM pozycja_listy_plac AS p "
         "JOIN lista_plac AS l ON l.id = p.lista_plac_id "
         "JOIN umowa_placowa AS u ON u.id = p.umowa_placowa_id "
+        "LEFT JOIN umowa_zwolnienie_art21 AS z ON z.umowa_placowa_id = u.id "
         "WHERE l.status = 'zatwierdzona' AND substr(l.data_wyplaty, 1, 4) = ? "
         "ORDER BY u.ubezpieczony_id, p.id",
         (str(rok),),
@@ -134,11 +141,13 @@ def pozycje_zatwierdzone_roku(conn: sqlite3.Connection, rok: int) -> list[Pozycj
                 + Decimal(w["rentowe_ubezpieczonego"])
                 + Decimal(w["chorobowe_ubezpieczonego"]),
                 brutto=Decimal(w["brutto"]),
-                zwolniony=Decimal(w["zwolniony_art21"]),
+                zwolniony=Decimal(w["zwolniony_art21"]) + Decimal(w["zwolniony_152_154"]),
             ),
             zdrowotna=Decimal(w["zdrowotna"]),
             zaliczka=int(Decimal(w["zaliczka"])),
             zwolniony=Decimal(w["zwolniony_art21"]),
+            zwolniony_152_154=Decimal(w["zwolniony_152_154"]),
+            rodzaj_152_154=w["rodzaj_152_154"] if Decimal(w["zwolniony_152_154"]) > 0 else None,
         )
         for w in wiersze
     ]

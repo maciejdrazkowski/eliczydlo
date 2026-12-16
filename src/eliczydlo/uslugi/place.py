@@ -1037,6 +1037,126 @@ def zapisz_status_osoby(
         )
 
 
+def _liczba_calkowita(tekst: str | None, pole: str) -> int | None:
+    if tekst is None or not tekst.strip():
+        return None
+    if not tekst.strip().isdigit():
+        raise NieprawidloweDaneError(f"{pole}: „{tekst}” nie jest liczbą całkowitą.", kod="place.zwolnienie")
+    return int(tekst.strip())
+
+
+def ustaw_zwolnienie_art21(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    umowa_id: int,
+    rodzaj: str | None,
+    data_tekst: str | None = None,
+    rok_od_tekst: str | None = None,
+    dzieci_tekst: str | None = None,
+) -> None:
+    """Zwolnienie z art. 21 ust. 1 pkt 152–154 w umowie, na podstawie oświadczenia pracownika
+    (art. 31a ust. 1 ustawy o PIT). `rodzaj` None kasuje zwolnienie. Pkt 152: `rok_od_tekst` to
+    pierwszy z czterech lat (rok przeniesienia miejsca zamieszkania albo rok następny). Pkt 153:
+    `dzieci_tekst` to liczba dzieci, co najmniej czworo. Pkt 154 nie ma dodatkowych danych: wiek
+    bierze program z PESEL, a podleganie ubezpieczeniu emerytalnemu z zakresu umowy.
+    Brak danej, której przepis wymaga, to odmowa, a nie wartość domyślna."""
+    umowa = kartoteka.pobierz_umowe(conn, umowa_id)
+    if umowa is None:
+        raise NieprawidloweDaneError(f"Nie ma umowy płacowej nr {umowa_id}.", kod="place.umowa")
+    przed = (umowa.zwolnienie_art21, umowa.zwolnienie_data, umowa.zwolnienie_rok_od, umowa.zwolnienie_dzieci)
+    if rodzaj is None:
+        dane = (None, None, None, None)
+    else:
+        if rodzaj not in kartoteka.ZWOLNIENIA_ART21:
+            raise NieprawidloweDaneError(
+                f"Zwolnienie „{rodzaj}” nie jest znane. Dopuszczalne: "
+                + ", ".join(kartoteka.ZWOLNIENIA_ART21)
+                + ".",
+                kod="place.zwolnienie",
+            )
+        if umowa.rodzaj == "powolanie":
+            raise NieprawidloweDaneError(
+                "Zwolnienia z art. 21 ust. 1 pkt 152–154 dotyczą pracy, zlecenia i dzieła (art. 13 pkt 8), "
+                "nie członka zarządu.",
+                kod="place.zwolnienie",
+            )
+        if data_tekst is None or not data_tekst.strip():
+            raise NieprawidloweDaneError(
+                "Podaj datę oświadczenia pracownika: od niej program stosuje zwolnienie.",
+                kod="place.zwolnienie",
+            )
+        data = _data(data_tekst, "Data oświadczenia")
+        rok_od = _liczba_calkowita(rok_od_tekst, "Rok pierwszy z czterech lat")
+        dzieci = _liczba_calkowita(dzieci_tekst, "Liczba dzieci")
+        if rodzaj == "powrot_152":
+            if rok_od is None:
+                raise NieprawidloweDaneError(
+                    "Zwolnienie z pkt 152 liczy cztery lata od roku przeniesienia miejsca zamieszkania "
+                    "(albo od roku następnego). Podaj ten rok, bo program nie zgaduje.",
+                    kod="place.zwolnienie",
+                )
+            if dzieci is not None:
+                raise NieprawidloweDaneError(
+                    "Liczba dzieci dotyczy zwolnienia z pkt 153, nie z pkt 152.", kod="place.zwolnienie"
+                )
+            dane = (rodzaj, data, rok_od, None)
+        elif rodzaj == "rodzina_153":
+            minimum_dzieci = int(rejestr_regul.wartosc(rejestr_regul.ZWOLNIENIE_RODZINA_DZIECI, data))
+            if dzieci is None or dzieci < minimum_dzieci:
+                raise NieprawidloweDaneError(
+                    f"Zwolnienie z pkt 153 wymaga co najmniej {minimum_dzieci} dzieci w roku podatkowym "
+                    "(art. 21 ust. 1 pkt 153 ustawy o PIT). Podaj ich liczbę z oświadczenia.",
+                    kod="place.zwolnienie",
+                )
+            if rok_od is not None:
+                raise NieprawidloweDaneError(
+                    "Rok pierwszy z czterech lat dotyczy zwolnienia z pkt 152.", kod="place.zwolnienie"
+                )
+            dane = (rodzaj, data, None, dzieci)
+        else:
+            if rok_od is not None or dzieci is not None:
+                raise NieprawidloweDaneError(
+                    "Pkt 154 nie ma roku ani liczby dzieci: wiek bierze program z PESEL.",
+                    kod="place.zwolnienie",
+                )
+            if "emerytalne" not in umowa.zakres:
+                raise NieprawidloweDaneError(
+                    "Zwolnienie z pkt 154 wymaga podlegania ubezpieczeniu emerytalnemu (art. 21 ust. 1 pkt 154 "
+                    "ustawy o PIT). Ta umowa nie ma składki emerytalnej w zakresie.",
+                    kod="place.zwolnienie",
+                )
+            dane = (rodzaj, data, None, None)
+    with operacja(conn, kontekst), transakcja(conn):
+        kartoteka.ustaw_zwolnienie_umowy(
+            conn,
+            umowa_id,
+            rodzaj=dane[0],
+            data=dane[1],
+            rok_od=dane[2],
+            dzieci=dane[3],
+        )
+        dziennik.zapisz(
+            conn,
+            operacja="zwolnienie_art21_zapisane",
+            encja="umowa_placowa",
+            encja_id=umowa_id,
+            dane_przed={
+                "zwolnienie_art21": przed[0],
+                "zwolnienie_data": None if przed[1] is None else przed[1].isoformat(),
+                "zwolnienie_rok_od": przed[2],
+                "zwolnienie_dzieci": przed[3],
+            },
+            dane_po={
+                "zwolnienie_art21": dane[0],
+                "zwolnienie_data": None if dane[1] is None else dane[1].isoformat(),
+                "zwolnienie_rok_od": dane[2],
+                "zwolnienie_dzieci": dane[3],
+            },
+        )
+
+
 def potwierdz_ciaglosc_zgloszenia_iwa(
     cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst, rok_tekst: str
 ) -> None:
@@ -1451,25 +1571,64 @@ def _sprawdz_stawke_godzinowa(
 
 
 def _zwolnienie_mlodych(
-    conn: sqlite3.Connection,
     umowa: UmowaPlacowa,
     *,
     brutto: Decimal,
     data_wyplaty: date,
     urodzenie: date,
     stawki: obliczenia.Stawki,
+    wykorzystane: Decimal,
 ) -> Decimal:
     """Przychód zwolniony z art. 21 ust. 1 pkt 148: wypłata przed ukończeniem 26. roku życia,
     do wyczerpania rocznego limitu z art. 21 ust. 44 liczonego z zatwierdzonych list
-    roku wypłaty. Zwolnienie idzie tylko z przychodu, składki liczy się od całego brutto."""
+    roku wypłaty. Zwolnienie idzie tylko z przychodu, składki liczy się od całego brutto.
+    `wykorzystane` to już zwolnione w roku (pkt 148 i 152–154 z zatwierdzonych list)."""
     if obliczenia.wiek_na_dzien(urodzenie, data_wyplaty) >= int(stawki.zwolnienie_wiek_do):
         return Decimal("0")
     if umowa.rodzaj == "powolanie":
         # Art. 21 ust. 1 pkt 148 wymienia pracę, zlecenie i dzieło (art. 13 pkt 8), nie członka zarządu.
         return Decimal("0")
-    wykorzystane = lista_plac.zwolniono_narastajaco_osoby(
-        conn, umowa.ubezpieczony_id, rok=data_wyplaty.year
-    )
+    pozostalo = max(Decimal("0"), stawki.zwolnienie_limit - wykorzystane)
+    return min(brutto, pozostalo)
+
+
+def _zwolnienie_152_154(
+    umowa: UmowaPlacowa,
+    *,
+    brutto: Decimal,
+    data_wyplaty: date,
+    urodzenie: date,
+    plec: str,
+    stawki: obliczenia.Stawki,
+    wykorzystane: Decimal,
+) -> Decimal:
+    """Przychód zwolniony z art. 21 ust. 1 pkt 152–154 według oświadczenia pracownika z umowy.
+    Bez oświadczenia zero; oświadczenie działa od swojej daty. Pkt 152 to cztery lata od roku
+    z oświadczenia, pkt 153 co najmniej czworo dzieci, pkt 154 wiek z PESEL i podleganie
+    ubezpieczeniu emerytalnemu. Ten sam limit co pkt 148 (`wykorzystane` już zawiera pkt 148)."""
+    if umowa.zwolnienie_art21 is None or umowa.zwolnienie_data is None:
+        return Decimal("0")
+    if data_wyplaty < umowa.zwolnienie_data:
+        return Decimal("0")
+    if umowa.zwolnienie_art21 == "powrot_152":
+        if umowa.zwolnienie_rok_od is None:
+            return Decimal("0")
+        rok_od = umowa.zwolnienie_rok_od
+        if not rok_od <= data_wyplaty.year < rok_od + int(stawki.zwolnienie_powrot_lat):
+            return Decimal("0")
+    elif umowa.zwolnienie_art21 == "rodzina_153":
+        if umowa.zwolnienie_dzieci is None or umowa.zwolnienie_dzieci < int(stawki.zwolnienie_rodzina_dzieci):
+            return Decimal("0")
+    else:
+        granica = (
+            stawki.zwolnienie_emeryt_wiek_kobieta
+            if plec == "kobieta"
+            else stawki.zwolnienie_emeryt_wiek_mezczyzna
+        )
+        if obliczenia.wiek_na_dzien(urodzenie, data_wyplaty) < int(granica):
+            return Decimal("0")
+        if "emerytalne" not in umowa.zakres:
+            return Decimal("0")
     pozostalo = max(Decimal("0"), stawki.zwolnienie_limit - wykorzystane)
     return min(brutto, pozostalo)
 
@@ -1492,6 +1651,7 @@ def _licz_pozycje(
     samochod_dni: int | None = None,
     autorskie: Decimal = Decimal("0"),
     dni_przepracowane: int | None = None,
+    samochod_odplatnosc: Decimal = Decimal("0"),
 ) -> obliczenia.WynikPozycji:
     """Wszystkie odmowy związane z liczeniem jednej pozycji, potem czyste
     wyliczenie. Zwraca kwoty po zaokrągleniach.
@@ -1556,7 +1716,9 @@ def _licz_pozycje(
                 kod="place.natura",
             )
         try:
-            natura_samochodu = obliczenia.natura_samochodu(stawki, samochod, samochod_dni)
+            natura_samochodu = obliczenia.natura_samochodu(
+                stawki, samochod, samochod_dni, samochod_odplatnosc
+            )
         except ValueError as blad:
             raise NieprawidloweDaneError(str(blad), kod="place.natura") from blad
     natura = natura_kwota + natura_samochodu
@@ -1604,14 +1766,25 @@ def _licz_pozycje(
             "autorskich nie łączy się z ryczałtem w tej samej pozycji.",
             kod="place.ryczalt",
         )
+    wykorzystane = lista_plac.zwolniono_narastajaco_osoby(
+        conn, umowa.ubezpieczony_id, rok=data_wyplaty.year
+    )
     zwolniony = _zwolnienie_mlodych(
-        conn,
         umowa,
         brutto=przychod,
         data_wyplaty=data_wyplaty,
         urodzenie=urodzenie,
         stawki=stawki,
-        ppk_uczestniczy=umowa.ppk == "uczestniczy",
+        wykorzystane=wykorzystane,
+    )
+    zwolniony_152 = _zwolnienie_152_154(
+        umowa,
+        brutto=przychod - zwolniony,
+        data_wyplaty=data_wyplaty,
+        urodzenie=urodzenie,
+        plec=obliczenia.plec_z_pesel(pesel),
+        stawki=stawki,
+        wykorzystane=wykorzystane + zwolniony,
     )
     # Roczny limit KUP twórcy (art. 22 ust. 9a): pierwszy przedział skali, pomniejszony o KUP
     # twórcy już zatwierdzone w roku wypłaty. Przycięcie jest wynikiem przepisu, nie zgadywaniem.
@@ -1626,7 +1799,7 @@ def _licz_pozycje(
         stala_pracy = Decimal("0")
         if umowa.rodzaj == "umowa_o_prace" and przychod - autorskie > Decimal("0"):
             stala_pracy = stawki.kup_podwyzszone if kup_bazowe == "podwyzszone" else stawki.kup_podstawowe
-        zwolniony_pracy = zwolniony if umowa.rodzaj == "umowa_o_prace" else Decimal("0")
+        zwolniony_pracy = (zwolniony + zwolniony_152) if umowa.rodzaj == "umowa_o_prace" else Decimal("0")
         limit_kup = max(Decimal("0"), stawki.prog_skali - zajete - stala_pracy - zwolniony_pracy)
 
     def wylicz(*, pit2: bool, bez_zaliczki: bool) -> obliczenia.WynikPozycji:
@@ -1643,7 +1816,9 @@ def _licz_pozycje(
             pierwszy_dzien=pierwszy,
             stawki=stawki,
             zwolniony=zwolniony,
+            zwolniony_152_154=zwolniony_152,
             ryczalt=ryczalt,
+            ppk_uczestniczy=umowa.ppk == "uczestniczy",
             natura=natura,
             autorskie=autorskie,
             limit_kup_autorski=limit_kup,
@@ -1736,6 +1911,7 @@ def dodaj_pozycje_listy_plac(
     natura_tekst: str = "",
     samochod: str | None = None,
     samochod_dni_tekst: str = "",
+    samochod_odplatnosc_tekst: str = "",
     autorskie_tekst: str = "",
     dni_przepracowane_tekst: str | None = None,
 ) -> int:
@@ -1811,6 +1987,14 @@ def dodaj_pozycje_listy_plac(
                 "Dni prywatnego użycia to liczba całkowita od 1 do 30.", kod="place.natura"
             )
         samochod_dni = int(samochod_dni_tekst.strip())
+    samochod_odplatnosc = Decimal("0")
+    if samochod_odplatnosc_tekst.strip():
+        if samochod is None:
+            raise NieprawidloweDaneError(
+                "Odpłatność za samochód dotyczy samochodu służbowego: wpisz też jego silnik.",
+                kod="place.natura",
+            )
+        samochod_odplatnosc = _kwota(samochod_odplatnosc_tekst, "Odpłatność za samochód")
     wynik = _licz_pozycje(
         conn,
         umowa=umowa,
@@ -1828,6 +2012,7 @@ def dodaj_pozycje_listy_plac(
         samochod_dni=samochod_dni,
         autorskie=autorskie,
         dni_przepracowane=dni_przepracowane,
+        samochod_odplatnosc=samochod_odplatnosc,
     )
     kwoty = {pole: getattr(wynik, pole) for pole in lista_plac.KWOTY_POZYCJI}
     with operacja(conn, kontekst), transakcja(conn):
@@ -1859,6 +2044,7 @@ def dodaj_pozycje_listy_plac(
                 "data_rachunku": None if data_rachunku is None else data_rachunku.isoformat(),
                 "podstawa_etatu": None if podstawa_etatu is None else str(podstawa_etatu),
                 "godziny": None if godziny is None else str(godziny),
+                "samochod_odplatnosc": str(samochod_odplatnosc),
             },
         )
         return id_nowy
@@ -3137,7 +3323,9 @@ def zatwierdz_liste_plac(
             po_osobie.get(umowa.ubezpieczony_id, Decimal(0)) + pozycja.podstawa_er
         )
         zwolnione_po_osobie[umowa.ubezpieczony_id] = (
-            zwolnione_po_osobie.get(umowa.ubezpieczony_id, Decimal(0)) + pozycja.zwolniony_art21
+            zwolnione_po_osobie.get(umowa.ubezpieczony_id, Decimal(0))
+            + pozycja.zwolniony_art21
+            + pozycja.zwolniony_152_154
         )
     for ubezpieczony_id, podstawa in po_osobie.items():
         _, podstawa_zatw = lista_plac.narastajaco_osoby(
@@ -3156,7 +3344,7 @@ def zatwierdz_liste_plac(
         )
         if wykorzystane + zwolnione > stawki.zwolnienie_limit:
             raise NieprawidloweDaneError(
-                f"Zwolnienie z art. 21 ust. 1 pkt 148 tej osoby w roku {lista.data_wyplaty.year} "
+                f"Zwolnienia z art. 21 ust. 1 pkt 148 i 152–154 tej osoby w roku {lista.data_wyplaty.year} "
                 f"wyniosłoby {wykorzystane + zwolnione} zł i przekroczyłoby limit "
                 f"{stawki.zwolnienie_limit} zł (art. 21 ust. 44 ustawy o PIT). Zatwierdź "
                 "wcześniejszą listę, a potem dodaj pozycje tej listy ponownie.",
@@ -4236,8 +4424,17 @@ def wydruk_listy_plac(
         if pozycja.zwolniony_art21:
             linie.append(
                 f"  przychód zwolniony z art. 21 ust. 1 pkt 148 "
-                f"{_kwota_tekst(pozycja.zwolniony_art21)}, opodatkowany "
-                f"{_kwota_tekst(pozycja.brutto - pozycja.zwolniony_art21)}"
+                f"{_kwota_tekst(pozycja.zwolniony_art21)}"
+            )
+        if pozycja.zwolniony_152_154:
+            linie.append(
+                f"  przychód zwolniony z art. 21 ust. 1 pkt 152–154 "
+                f"{_kwota_tekst(pozycja.zwolniony_152_154)}"
+            )
+        if pozycja.zwolniony_art21 or pozycja.zwolniony_152_154:
+            linie.append(
+                f"  przychód opodatkowany "
+                f"{_kwota_tekst(pozycja.brutto - pozycja.zwolniony_art21 - pozycja.zwolniony_152_154)}"
             )
         linie.append(
             f"  netto {_kwota_tekst(pozycja.netto)} | składki płatnika: emerytalne "
@@ -4386,6 +4583,9 @@ def _informacja(
     sumy: dict[int, list[Decimal]] = {}
     zwolnione_pracy = Decimal(0)
     zwolnione_zlecenia = Decimal(0)
+    zwolnione_pracy_152 = Decimal(0)
+    zwolnione_zlecenia_152 = Decimal(0)
+    podstawy_152_154: set[str] = set()
     for p in pozycje:
         if sum((kwota for _, kwota in p.zasilki), Decimal(0)) != p.zasilek_platnika:
             raise NieprawidloweDaneError(
@@ -4396,13 +4596,18 @@ def _informacja(
         numer = podatki_pit11.WIERSZ_ZA_RODZAJEM[p.rodzaj]
         s = sumy.setdefault(numer, [Decimal(0), Decimal(0), Decimal(0)])
         # Przychód zwolniony z art. 21 ust. 1 pkt 148 idzie do P_109 (P_110 pracy, P_111 zlecenia),
-        # w wierszu zostaje tylko przychód opodatkowany. Wpłata PPK pracodawcy to przychód pracownika
-        # (art. 12 ust. 1 ustawy o PIT), więc wchodzi do wiersza.
-        s[0] += p.brutto - p.zwolniony + p.ppk_pracodawcy
+        # z pkt 152–154 do P_114 (P_115 pracy, P_116 zlecenia); w wierszu zostaje tylko przychód
+        # opodatkowany. Wpłata PPK pracodawcy to przychód pracownika (art. 12 ust. 1 ustawy o PIT),
+        # więc wchodzi do wiersza.
+        s[0] += p.brutto - p.zwolniony - p.zwolniony_152_154 + p.ppk_pracodawcy
+        if p.rodzaj_152_154 is not None:
+            podstawy_152_154.add(p.rodzaj_152_154)
         if p.rodzaj == "umowa_o_prace":
             zwolnione_pracy += p.zwolniony
+            zwolnione_pracy_152 += p.zwolniony_152_154
         else:
             zwolnione_zlecenia += p.zwolniony
+            zwolnione_zlecenia_152 += p.zwolniony_152_154
         s[1] += p.kup
         s[2] += Decimal(p.zaliczka)
         for kod, kwota in p.zasilki:
@@ -4447,6 +4652,10 @@ def _informacja(
             razem=zwolnione_pracy + zwolnione_zlecenia,
             stosunek_pracy=zwolnione_pracy,
             zlecenie=zwolnione_zlecenia,
+            razem_152_154=zwolnione_pracy_152 + zwolnione_zlecenia_152,
+            stosunek_pracy_152_154=zwolnione_pracy_152,
+            zlecenie_152_154=zwolnione_zlecenia_152,
+            podstawy_152_154=frozenset(podstawy_152_154),
         ),
     )
 

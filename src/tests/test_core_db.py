@@ -130,6 +130,7 @@ def test_migruj_jest_idempotentny(conn: sqlite3.Connection):
         "0102_zasilek_bezrobotny_art_17c",
         "0103_zasilek_kwota_bezrobotny_art_17c",
         "0104_umowa_wymiar_etatu",
+        "0105_zwolnienie_art21_152_154",
         "0110_zawiadomienie_zaw_nr",
         "0111_zaplata_bez_rachunku",
         "0112_wplata_doplata_z_zeznania",
@@ -165,6 +166,7 @@ def test_migruj_jest_idempotentny(conn: sqlite3.Connection):
         "0153_ekwiwalent_urlopu_listy",
         "0154_pozycja_dni_przepracowane",
         "0155_iwa_ciaglosc_zgloszenia",
+        "0156_umowa_placowa_ppk_rezygnacja_po_0149",
         "0158_profil_wylaczenia_art113",
         "0160_wniosek_pit11",
         "0163_profil_metoda_kasowa",
@@ -191,6 +193,40 @@ def test_migruj_jest_idempotentny(conn: sqlite3.Connection):
         "0189_stawka_vat_spisu_zakonczenia",
     ]
     assert druga_runda == []  # nic nowego do zastosowania
+
+
+def test_swieza_baza_ma_ppk_rezygnacje_po_przebudowie_0149(conn: sqlite3.Connection):
+    """0130 dodaje `umowa_placowa.ppk_rezygnacja`, a 0149 przebudowuje tabelę bez tej kolumny.
+    0156 ją przywraca: na świeżej bazie INSERT umowy z rezygnacją z PPK przechodzi, a CHECK
+    odrzuca rezygnację przy `ppk = 'uczestniczy'`. Lista zastosowanych migracji musi być listą plików."""
+    zastosowane = db.migruj(conn)
+    assert zastosowane == [plik.stem for plik in db.dostepne_migracje()]
+
+    kursor = conn.execute(
+        "INSERT INTO ubezpieczony (imie, nazwisko, pesel, rola) VALUES ('Anna', 'Testowa', '90010112332', 'pracownik')"
+    )
+    ubezpieczony_id = kursor.lastrowid
+    conn.execute(
+        "INSERT INTO umowa_placowa (ubezpieczony_id, rodzaj, obowiazuje_od, wynagradzany, kod_tytulu, kup, "
+        "pit2, ppk, wymiar_etatu, ppk_rezygnacja) "
+        "VALUES (?, 'umowa_o_prace', '2027-01-01', 1, '011000', 'podstawowe', 0, 'nie_uczestniczy', '1/1', "
+        "'2027-01-05')",
+        (ubezpieczony_id,),
+    )
+    assert conn.execute("SELECT ppk_rezygnacja FROM umowa_placowa").fetchone()[0] == "2027-01-05"
+
+    drugi_id = conn.execute(
+        "INSERT INTO ubezpieczony (imie, nazwisko, pesel, rola) VALUES ('Beata', 'Testowa', '01231512333', 'pracownik')"
+    ).lastrowid
+    with pytest.raises(sqlite3.IntegrityError):
+        conn.execute(
+            "INSERT INTO umowa_placowa (ubezpieczony_id, rodzaj, obowiazuje_od, wynagradzany, kod_tytulu, kup, "
+            "pit2, ppk, wymiar_etatu, ppk_rezygnacja) "
+            "VALUES (?, 'umowa_o_prace', '2027-02-01', 1, '011000', 'podstawowe', 0, 'uczestniczy', '1/1', "
+            "'2027-02-05')",
+            (drugi_id,),
+        )
+
 
 def test_migracja_0067_przenosi_kolumny_sprzedazy_zagranicznej_z_0065(tmp_path):
     """0067 przebudowuje `faktura_sprzedazy`, a main już ma w tej tabeli dziewięć

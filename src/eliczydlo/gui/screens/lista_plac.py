@@ -206,6 +206,8 @@ class _DodajPozycjeDialog(QDialog):
         self._samochod.addItem("elektryczny albo wodorowy (250 zł)", "elektryczny")
         self._samochod_dni = QLineEdit()
         self._samochod_dni.setPlaceholderText("1-30; puste = cały miesiąc")
+        self._samochod_odplatnosc = QLineEdit()
+        self._samochod_odplatnosc.setPlaceholderText("odpłatność pracownika za prywatny użytek, np. 150,00")
         self._autorskie = QLineEdit()
         self._autorskie.setPlaceholderText("część z praw autorskich (tylko KUP twórcy)")
 
@@ -219,6 +221,7 @@ class _DodajPozycjeDialog(QDialog):
         uklad_formularza.addRow("Świadczenie w naturze (zł):", self._natura)
         uklad_formularza.addRow("Samochód służbowy (tylko pracownik):", self._samochod)
         uklad_formularza.addRow("Dni prywatnego użytku:", self._samochod_dni)
+        uklad_formularza.addRow("Odpłatność za samochód (zł):", self._samochod_odplatnosc)
         uklad_formularza.addRow("Część z praw autorskich (zł):", self._autorskie)
         przyciski = QDialogButtonBox(
             QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel
@@ -252,6 +255,7 @@ class _DodajPozycjeDialog(QDialog):
             "natura_tekst": self._natura.text().strip(),
             "samochod": self._samochod.currentData(),
             "samochod_dni_tekst": self._samochod_dni.text().strip(),
+            "samochod_odplatnosc_tekst": self._samochod_odplatnosc.text().strip(),
             "autorskie_tekst": self._autorskie.text().strip(),
         }
 

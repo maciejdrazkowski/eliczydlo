@@ -31,6 +31,8 @@ RODZAJE_UMOWY: tuple[str, ...] = ("umowa_o_prace", "umowa_zlecenia", "powolanie"
 #: `tworca`: KUP 50% z praw autorskich (art. 22 ust. 9 pkt 3) z resztą według rodzaju umowy.
 KUP_ZNANE: tuple[str, ...] = ("podstawowe", "podwyzszone", "procent20", "tworca", "brak")
 PPK_ZNANE: tuple[str, ...] = ("nie_uczestniczy", "uczestniczy")
+#: Zwolnienia z art. 21 ust. 1 pkt 152–154 ustawy o PIT, które płatnik stosuje po oświadczeniu pracownika.
+ZWOLNIENIA_ART21: tuple[str, ...] = ("powrot_152", "rodzina_153", "emeryt_154")
 #: Informacja o ponownym zapisie (art. 23 ust. 5 ustawy o PPK) wypada co 4 lata do ostatniego dnia lutego.
 #: Obowiązek wszedł w życie 1.01.2023 (art. 144 pkt 4 tej ustawy), więc cykle wypadają w latach 2023 + 4k.
 PPK_LAT_W_CYKLU_REZYGNACJI = 4
@@ -71,8 +73,10 @@ _SQL_UMOWY = (
     "SELECT u.id, u.ubezpieczony_id, p.imie, p.nazwisko, p.pesel, u.rodzaj, "
     "u.obowiazuje_od, u.obowiazuje_do, u.wynagradzany, u.kod_tytulu, u.kup, "
     "u.pit2, u.ppk, u.oswiadczenie_innego_tytulu, u.oswiadczenie_data, "
-    "u.zarzad_inny_platnik, u.wymiar_etatu, u.pit2_platnikow, u.wniosek_31c, u.ppk_rezygnacja "
+    "u.zarzad_inny_platnik, u.wymiar_etatu, u.pit2_platnikow, u.wniosek_31c, u.ppk_rezygnacja, "
+    "z.rodzaj, z.data_oswiadczenia, z.rok_od, z.dzieci "
     "FROM umowa_placowa AS u JOIN ubezpieczony AS p ON p.id = u.ubezpieczony_id "
+    "LEFT JOIN umowa_zwolnienie_art21 AS z ON z.umowa_placowa_id = u.id "
 )
 _SQL_KOLEJNOSC_UMOW = " ORDER BY p.nazwisko, p.imie, u.obowiazuje_od, u.id"
 
@@ -108,6 +112,13 @@ class UmowaPlacowa:
     pit2_platnikow: int = 1
     #: Wniosek o niepobieranie zaliczek (art. 31c ust. 1) w tym roku.
     wniosek_31c: bool = False
+    #: Zwolnienie z art. 21 ust. 1 pkt 152–154 z oświadczenia pracownika; `None`, gdy go nie ma.
+    zwolnienie_art21: str | None = None
+    zwolnienie_data: date | None = None
+    #: Pierwszy rok czterech lat z pkt 152 (tylko dla `powrot_152`).
+    zwolnienie_rok_od: int | None = None
+    #: Liczba dzieci z pkt 153 (tylko dla `rodzina_153`).
+    zwolnienie_dzieci: int | None = None
 
 
 @dataclass(frozen=True)
@@ -318,6 +329,10 @@ def _z_wiersza(conn: sqlite3.Connection, w: tuple) -> UmowaPlacowa:
         zakres=_zakres(conn, umowa_id),
         pit2_platnikow=int(w[17]),
         wniosek_31c=bool(w[18]),
+        zwolnienie_art21=w[20],
+        zwolnienie_data=None if w[21] is None else date.fromisoformat(w[21]),
+        zwolnienie_rok_od=None if w[22] is None else int(w[22]),
+        zwolnienie_dzieci=None if w[23] is None else int(w[23]),
     )
 
 
@@ -613,6 +628,27 @@ def termin_ponownego_zapisu_ppk(dzien: date) -> date:
             if koniec >= dzien:
                 return koniec
         rok += 1
+
+
+def ustaw_zwolnienie_umowy(
+    conn: sqlite3.Connection,
+    umowa_id: int,
+    *,
+    rodzaj: str | None,
+    data: date | None,
+    rok_od: int | None,
+    dzieci: int | None,
+) -> None:
+    """Zapisuje albo kasuje (`rodzaj` None) zwolnienie z art. 21 ust. 1 pkt 152–154 w umowie.
+    Zgodność z rodzajem i wiekiem sprawdza usługa; CHECK w tabeli pilnuje pary rodzaj i data."""
+    if rodzaj is None:
+        conn.execute("DELETE FROM umowa_zwolnienie_art21 WHERE umowa_placowa_id = ?", (umowa_id,))
+        return
+    conn.execute(
+        "INSERT OR REPLACE INTO umowa_zwolnienie_art21 "
+        "(umowa_placowa_id, rodzaj, data_oswiadczenia, rok_od, dzieci) VALUES (?, ?, ?, ?, ?)",
+        (umowa_id, rodzaj, data.isoformat(), rok_od, dzieci),
+    )
 
 
 def zakoncz_umowe(conn: sqlite3.Connection, umowa_id: int, do: date) -> None:

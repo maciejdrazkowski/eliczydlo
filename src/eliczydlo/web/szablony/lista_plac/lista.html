@@ -79,6 +79,7 @@
         <option value="elektryczny">elektryczny albo wodorowy (250 zł miesięcznie)</option>
       </select></p>
       {{ pole("samochod_dni", "Dni prywatnego użytku", wymagane=False, podpowiedz="1-30; puste = cały miesiąc") }}
+      {{ pole("samochod_odplatnosc", "Odpłatność za samochód (zł)", wymagane=False, podpowiedz="pracownik płaci za prywatny użytek, np. 150,00") }}
       {{ pole("autorskie", "Część z praw autorskich (zł)", wymagane=False, podpowiedz="tylko umowa z KUP twórcy") }}
     {% endcall %}
   </details>

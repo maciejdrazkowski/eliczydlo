@@ -124,6 +124,28 @@ def test_zleceniobiorca_wiersz_6_ma_sumy_z_planu():
     assert _wartosc(xml, "P_29") is None  # wiersz 1 nie wystąpił
 
 
+def test_przychod_zwolniony_z_pkt_152_154_idzie_do_p_114_i_wskaznika_podstawy():
+    """Pkt 152–154 ma własną pozycję P_114 (suma) z P_115 i P_116 (części) oraz wskaźniki podstawy
+    P_118 (pkt 152), P_119 (pkt 153), P_120 (pkt 154) z wartością „1”. Bez pkt 148 P_109 się nie wypisuje."""
+    zwolnione = podatki_pit11.ZwolnieniePit11(
+        razem=Decimal("0"),
+        stosunek_pracy=Decimal("0"),
+        zlecenie=Decimal("0"),
+        razem_152_154=Decimal("4000"),
+        stosunek_pracy_152_154=Decimal("3000"),
+        zlecenie_152_154=Decimal("1000"),
+        podstawy_152_154=frozenset({"powrot_152", "emeryt_154"}),
+    )
+    xml = podatki_pit11.buduj_xml(_informacja(zwolnione=zwolnione), katalog_xsd=KATALOG_XSD)
+    assert _wartosc(xml, "P_109") is None
+    assert _wartosc(xml, "P_114") == "4000.00"
+    assert _wartosc(xml, "P_115") == "3000.00"
+    assert _wartosc(xml, "P_116") == "1000.00"
+    assert _wartosc(xml, "P_118") == "1"
+    assert _wartosc(xml, "P_119") is None
+    assert _wartosc(xml, "P_120") == "1"
+
+
 def test_nip_platnika_spoza_wzoru_to_odmowa_bez_xml():
     platnik = podatki_pit11.PlatnikNiefizyczny(nip="123", pelna_nazwa="Testowa Spółka")
     with pytest.raises(NieprawidloweDaneError) as blad:

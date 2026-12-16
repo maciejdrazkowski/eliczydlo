@@ -132,6 +132,10 @@ class Stawki:
     ryczalt_zlecenia_prog: Decimal
     zwolnienie_limit: Decimal
     zwolnienie_wiek_do: Decimal
+    zwolnienie_powrot_lat: Decimal
+    zwolnienie_rodzina_dzieci: Decimal
+    zwolnienie_emeryt_wiek_kobieta: Decimal
+    zwolnienie_emeryt_wiek_mezczyzna: Decimal
     samochod_do_60kw: Decimal
     samochod_pozostale: Decimal
     kup_procent_tworca: Decimal
@@ -195,6 +199,10 @@ class Stawki:
             ryczalt_zlecenia_prog=r.wartosc(r.RYCZALT_ZLECENIA_PROG, na_dzien),
             zwolnienie_limit=r.wartosc(r.ZWOLNIENIE_MLODYCH_LIMIT, na_dzien),
             zwolnienie_wiek_do=r.wartosc(r.ZWOLNIENIE_MLODYCH_WIEK, na_dzien),
+            zwolnienie_powrot_lat=r.wartosc(r.ZWOLNIENIE_POWROT_LAT, na_dzien),
+            zwolnienie_rodzina_dzieci=r.wartosc(r.ZWOLNIENIE_RODZINA_DZIECI, na_dzien),
+            zwolnienie_emeryt_wiek_kobieta=r.wartosc(r.ZWOLNIENIE_EMERYT_WIEK_KOBIETA, na_dzien),
+            zwolnienie_emeryt_wiek_mezczyzna=r.wartosc(r.ZWOLNIENIE_EMERYT_WIEK_MEZCZYZNA, na_dzien),
             samochod_do_60kw=r.wartosc(r.SAMOCHOD_PRYWATNY_DO_60KW, na_dzien),
             samochod_pozostale=r.wartosc(r.SAMOCHOD_PRYWATNY_POZOSTALE, na_dzien),
             kup_procent_tworca=r.wartosc(r.KUP_PROCENT_TWORCA, na_dzien),
@@ -235,6 +243,9 @@ class WynikPozycji:
     #: Przychód zwolniony od podatku z art. 21 ust. 1 pkt 148 (ulga dla młodych); nie zmniejsza
     #: składek ani zdrowotnej, tylko podstawę zaliczki.
     zwolniony_art21: Decimal
+    #: Przychód zwolniony z art. 21 ust. 1 pkt 152–154 (powrót, rodzina 4+, praca po wieku emerytalnym);
+    #: ten sam limit z ust. 44 co pkt 148, ale w PIT-11 osobna pozycja (P_114).
+    zwolniony_152_154: Decimal
     #: Świadczenie w naturze (także samochód służbowy): część brutto, której nie wypłaca się w gotówce.
     natura: Decimal
     #: KUP 50% z praw autorskich (art. 22 ust. 9 pkt 3) w części KUP pozycji; 0 bez udziału.
@@ -253,20 +264,26 @@ class WynikPozycji:
 SILNIKI_SAMOCHODU: tuple[str, ...] = ("do_60kw", "powyzej_60kw", "elektryczny")
 
 
-def natura_samochodu(stawki: Stawki, silnik: str, dni: int | None) -> Decimal:
-    """Wartość miesięczna natury z prywatnego użytku samochodu służbowego (art. 12 ust. 2a–2b).
+def natura_samochodu(
+    stawki: Stawki, silnik: str, dni: int | None, odplatnosc: Decimal = ZERO
+) -> Decimal:
+    """Przychód z prywatnego użytku samochodu służbowego (art. 12 ust. 2a–2c).
 
     `dni` to None przy użyciu przez cały miesiąc (stawka miesięczna). Przy części miesiąca
     wartość to 1/30 stawki za każdy dzień prywatnego użycia, zaokrąglona do grosza.
-    Silnik spoza `SILNIKI_SAMOCHODU` to ValueError: program nie zgaduje stawki."""
+    `odplatnosc` to część płatna przez pracownika za ten sam okres (ust. 2c): przychodem jest
+    różnica, nigdy poniżej zera. Silnik spoza `SILNIKI_SAMOCHODU` to ValueError: program nie zgaduje stawki."""
     if silnik not in SILNIKI_SAMOCHODU:
         raise ValueError(f"Nieznany silnik samochodu: {silnik!r}.")
+    if odplatnosc < ZERO:
+        raise ValueError("Odpłatność za samochód nie może być ujemna.")
     stawka = stawki.samochod_pozostale if silnik == "powyzej_60kw" else stawki.samochod_do_60kw
-    if dni is None:
-        return stawka
-    if not 1 <= dni <= 30:
-        raise ValueError("Dni prywatnego użycia w części miesiąca to liczba od 1 do 30.")
-    return _grosz(stawka * dni / 30)
+    wartosc = stawka
+    if dni is not None:
+        if not 1 <= dni <= 30:
+            raise ValueError("Dni prywatnego użycia w części miesiąca to liczba od 1 do 30.")
+        wartosc = _grosz(stawka * dni / 30)
+    return max(ZERO, wartosc - odplatnosc)
 
 
 def wylicz(
@@ -285,6 +302,7 @@ def wylicz(
     limit_er: Decimal | None = None,
     dochod_narastajaco_przed: Decimal = ZERO,
     zwolniony: Decimal = ZERO,
+    zwolniony_152_154: Decimal = ZERO,
     ryczalt: bool = False,
     natura: Decimal = ZERO,
     autorskie: Decimal = ZERO,
@@ -312,7 +330,8 @@ def wylicz(
     `dochod_narastajaco_przed` to dochód narastająco z zatwierdzonych list tego roku przed tym
     miesiącem; od niego zależy, gdzie przebiega próg skali (art. 32 ust. 2 ustawy o PIT).
 
-    `zwolniony` to przychód z art. 21 ust. 1 pkt 148, który liczy usługa z rocznego limitu.
+    `zwolniony` to przychód z art. 21 ust. 1 pkt 148, a `zwolniony_152_154` z pkt 152–154; oba liczy usługa
+    z jednego rocznego limitu i oba zmniejszają podstawę zaliczki.
     `ppk_uczestniczy` to umowa z wpłatami PPK (tylko pracownik): wpłata pracodawcy wchodzi do
     przychodu i podstawy zaliczki, wpłata uczestnika tylko do netto.
     `ryczalt` wybiera zaliczkę 12% z art. 30 ust. 1 pkt 5a zamiast skali.
@@ -415,9 +434,10 @@ def wylicz(
             kup_autorski = min(kup_autorski, max(ZERO, limit_kup_autorski))
     kwota_kup = kup_reszty + kup_autorski
 
-    if zwolniony < ZERO or zwolniony > brutto:
+    zwolniony_razem = zwolniony + zwolniony_152_154
+    if zwolniony < ZERO or zwolniony_152_154 < ZERO or zwolniony_razem > brutto:
         raise ValueError("Przychód zwolniony musi mieścić się w brutto.")
-    przychod_opodatkowany = brutto - zwolniony
+    przychod_opodatkowany = brutto - zwolniony_razem
     if ryczalt:
         if zasilek_platnika:
             raise ValueError("Ryczałt 12% nie łączy się z zasiłkiem płatnika w tej samej pozycji.")
@@ -433,9 +453,9 @@ def wylicz(
         # podstawy (art. 26 ust. 1 pkt 2 ustawy o PIT, zdanie końcowe: odliczenia nie dotyczą
         # składek, których podstawę wymiaru stanowi przychód zwolniony). Część opodatkowaną
         # obciążają w proporcji przychodu opodatkowanego do brutto.
-        if zwolniony:
+        if zwolniony_razem:
             udzial = przychod_opodatkowany / brutto
-            spoleczne_pit = skladki_od_czesci_opodatkowanej(spoleczne_u, brutto=brutto, zwolniony=zwolniony)
+            spoleczne_pit = skladki_od_czesci_opodatkowanej(spoleczne_u, brutto=brutto, zwolniony=zwolniony_razem)
             kwota_kup = _grosz(kwota_kup * udzial)
             kup_autorski = _grosz(kup_autorski * udzial)
         else:
@@ -542,6 +562,7 @@ def wylicz(
         koszt_pracodawcy=koszt_pracodawcy,
         zasilek_platnika=zasilek_platnika,
         zwolniony_art21=zwolniony,
+        zwolniony_152_154=zwolniony_152_154,
         natura=natura,
         kup_autorski=kup_autorski,
         ppk_pracodawcy=ppk_pracodawcy,

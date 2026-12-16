@@ -66,6 +66,7 @@ _POL_DODAJ_STOPE = "kartoteka_placowa_dodaj_stope"
 _POL_SKORYGUJ_STOPE = "kartoteka_placowa_skoryguj_stope"
 _POL_ZAKONCZ_STOPE = "kartoteka_placowa_zakoncz_stope"
 _POL_STATUS_OSOBY = "kartoteka_placowa_status_osoby"
+_POL_ZWOLNIENIE = "kartoteka_placowa_zwolnienie_art21"
 _POL_IWA_CIAGLOSC = "kartoteka_placowa_iwa_ciaglosc"
 
 _KOLUMNY_UMOW = (
@@ -514,6 +515,56 @@ class _StatusOsobyDialog(QDialog):
         }
 
 
+_RODZAJE_ZWOLNIENIA_ART21: tuple[tuple[str, str | None], ...] = (
+    ("— brak (kasuje zwolnienie) —", None),
+    ("pkt 152: powrót z zagranicy", "powrot_152"),
+    ("pkt 153: rodzina 4+", "rodzina_153"),
+    ("pkt 154: praca po wieku emerytalnym", "emeryt_154"),
+)
+
+
+class _ZwolnienieArt21Dialog(QDialog):
+    """„Zwolnienie z art. 21 ust. 1 pkt 152–154”: rodzaj i data oświadczenia pracownika. Program nie
+    zgaduje warunków: rok z pkt 152 i liczbę dzieci z pkt 153 podaje oświadczenie, a odmowę wraca usługa."""
+
+    def __init__(self, umowa: UmowaPlacowa, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self.setWindowTitle("Zwolnienie z art. 21 ust. 1 pkt 152–154")
+        self._rodzaj = QComboBox()
+        for etykieta, klucz in _RODZAJE_ZWOLNIENIA_ART21:
+            self._rodzaj.addItem(etykieta, klucz)
+        self._data = QLineEdit()
+        self._data.setPlaceholderText("RRRR-MM-DD, data oświadczenia pracownika")
+        self._rok_od = QLineEdit()
+        self._rok_od.setPlaceholderText("tylko pkt 152: pierwszy z czterech lat, np. 2027")
+        self._dzieci = QLineEdit()
+        self._dzieci.setPlaceholderText("tylko pkt 153: liczba dzieci, co najmniej 4")
+
+        uklad_formularza = QFormLayout()
+        uklad_formularza.addRow("Osoba:", QLabel(f"{umowa.imie} {umowa.nazwisko}"))
+        uklad_formularza.addRow("Zwolnienie:", self._rodzaj)
+        uklad_formularza.addRow("Data oświadczenia:", self._data)
+        uklad_formularza.addRow("Rok pierwszy z czterech lat:", self._rok_od)
+        uklad_formularza.addRow("Liczba dzieci:", self._dzieci)
+        przyciski = QDialogButtonBox(
+            QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel
+        )
+        przyciski.accepted.connect(self.accept)
+        przyciski.rejected.connect(self.reject)
+
+        uklad = QVBoxLayout(self)
+        uklad.addLayout(uklad_formularza)
+        uklad.addWidget(przyciski)
+
+    def dane(self) -> dict[str, object]:
+        return {
+            "rodzaj": self._rodzaj.currentData(),
+            "data_tekst": self._data.text().strip(),
+            "rok_od_tekst": self._rok_od.text().strip(),
+            "dzieci_tekst": self._dzieci.text().strip(),
+        }
+
+
 class EkranKartotekaPlacowa(QWidget):
     def __init__(self, cfg: Konfiguracja, watek: WatekBazy, parent=None) -> None:
         super().__init__(parent)
@@ -568,6 +619,9 @@ class EkranKartotekaPlacowa(QWidget):
         self._przycisk_zakoncz = QPushButton("Zakończ umowę…")
         self._przycisk_zakoncz.setEnabled(False)
         self._przycisk_zakoncz.clicked.connect(self._zakoncz_umowe)
+        self._przycisk_zwolnienie = QPushButton("Zwolnienie art. 21…")
+        self._przycisk_zwolnienie.setEnabled(False)
+        self._przycisk_zwolnienie.clicked.connect(self._zwolnienie)
         self._przycisk_status_osoby = QPushButton("Status osoby…")
         self._przycisk_status_osoby.clicked.connect(self._status_osoby)
         self._przycisk_iwa = QPushButton("Potwierdź ciągłość ZUS-IWA…")
@@ -586,6 +640,7 @@ class EkranKartotekaPlacowa(QWidget):
         pasek_umow.addWidget(self._przycisk_dodaj_umowe)
         pasek_umow.addWidget(self._przycisk_skoryguj_umowe)
         pasek_umow.addWidget(self._przycisk_zakoncz)
+        pasek_umow.addWidget(self._przycisk_zwolnienie)
         pasek_umow.addWidget(self._przycisk_status_osoby)
         pasek_umow.addWidget(self._przycisk_iwa)
         pasek_umow.addStretch()
@@ -642,6 +697,7 @@ class EkranKartotekaPlacowa(QWidget):
             _POL_SKORYGUJ_STOPE,
             _POL_ZAKONCZ_STOPE,
             _POL_STATUS_OSOBY,
+            _POL_ZWOLNIENIE,
             _POL_IWA_CIAGLOSC,
         ):
             router.zarejestruj(id_polecenia, self._blad)
@@ -692,6 +748,7 @@ class EkranKartotekaPlacowa(QWidget):
             _POL_SKORYGUJ_STOPE,
             _POL_ZAKONCZ_STOPE,
             _POL_STATUS_OSOBY,
+            _POL_ZWOLNIENIE,
             _POL_IWA_CIAGLOSC,
         ):
             # Zapis przeładowuje oba odczyty; zasłona zdejmie się po nich.
@@ -785,6 +842,7 @@ class EkranKartotekaPlacowa(QWidget):
         mozna_zakonczyc = u is not None and u.obowiazuje_do is None
         self._przycisk_zakoncz.setEnabled(mozna_zakonczyc)
         self._przycisk_skoryguj_umowe.setEnabled(u is not None)
+        self._przycisk_zwolnienie.setEnabled(u is not None)
         if u is None or mozna_zakonczyc:
             self._przycisk_zakoncz.setToolTip("")
         else:
@@ -798,6 +856,7 @@ class EkranKartotekaPlacowa(QWidget):
         if zajety:
             self._przycisk_zakoncz.setEnabled(False)
             self._przycisk_skoryguj_umowe.setEnabled(False)
+            self._przycisk_zwolnienie.setEnabled(False)
             self._przycisk_zakoncz_stope.setEnabled(False)
             self._przycisk_skoryguj_stope.setEnabled(False)
             self._zaslona.pokaz("Wczytywanie danych…")
@@ -857,6 +916,23 @@ class EkranKartotekaPlacowa(QWidget):
             polecenia.potwierdz_ciaglosc_zgloszenia_iwa,
             opis=f"Potwierdzenie ciągłości zgłoszenia ZUS za {rok.strip()}.",
             rok_tekst=rok,
+        )
+
+    def _zwolnienie(self) -> None:
+        u = self._zaznaczona_umowa()
+        if u is None:
+            return
+        dialog = _ZwolnienieArt21Dialog(u, parent=self)
+        if dialog.exec() != QDialog.DialogCode.Accepted:
+            return
+        self._ustaw_zajety(True)
+        self._kontekst.wyslij(
+            self._watek,
+            _POL_ZWOLNIENIE,
+            polecenia.ustaw_zwolnienie_art21_umowy,
+            opis=f"Zwolnienie z art. 21 ust. 1 pkt 152–154 w umowie nr {u.id}.",
+            umowa_id=u.id,
+            **dialog.dane(),
         )
 
     def _status_osoby(self) -> None:

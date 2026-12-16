@@ -476,3 +476,56 @@ def test_lista_stop_przy_dziewieciu_bez_wpisu_podaje_stope_z_rozporzadzenia(repo
     assert "1,67 %" in wyjscie
     assert "Brak wpisanej stopy" not in wyjscie
     assert "od 0,40 do 8,12 %" in wyjscie
+
+
+def test_zwolnienie_art21_152_154_przez_cli_zapisuje_i_kasuje(repo, monkeypatch, capsys):
+    """`place umowa zwolnienie`: pkt 152 z rokiem z oświadczenia, odmowa pkt 153 przy trojgu dzieci,
+    kasowanie bez `--rodzaj`. Zwolnienie idzie do osobnej tabeli, więc wiersz umowy się nie zmienia."""
+    assert _dodaj_umowe(
+        repo, monkeypatch, PESEL_ANNA,
+        "--imie", "Anna", "--nazwisko", "Testowa", "--rodzaj", "umowa_o_prace", "--wymiar-etatu", "1/1",
+        "--od", "2026-01-01", "--kod", "011000", "--kup", "podstawowe",
+        "--pit2", "nie", "--ppk", "nie_uczestniczy",
+    ) == 0
+    umowa_id = _zapytaj(repo, "SELECT id FROM umowa_placowa")[0][0]
+    assert _uruchom(
+        repo, "place", "umowa", "zwolnienie", "--id", str(umowa_id), "--rodzaj", "powrot_152",
+        "--data", "2026-01-05", "--rok-od", "2026",
+    ) == 0
+    assert [tuple(w) for w in _zapytaj(
+        repo, "SELECT rodzaj, data_oswiadczenia, rok_od, dzieci FROM umowa_zwolnienie_art21"
+    )] == [("powrot_152", "2026-01-05", 2026, None)]
+    assert _uruchom(
+        repo, "place", "umowa", "zwolnienie", "--id", str(umowa_id), "--rodzaj", "rodzina_153",
+        "--data", "2026-01-05", "--dzieci", "3",
+    ) == 1
+    assert "co najmniej 4" in capsys.readouterr().out
+    assert _uruchom(repo, "place", "umowa", "zwolnienie", "--id", str(umowa_id)) == 0
+    assert _zapytaj(repo, "SELECT COUNT(*) FROM umowa_zwolnienie_art21")[0][0] == 0
+
+
+def test_samochod_odplatnosc_na_pozycji_przez_cli_zmniejsza_nature(repo, monkeypatch, capsys):
+    """Samochód powyżej 60 kW (400 zł), odpłatność pracownika 150 zł: natura 400 − 150 = 250 zł."""
+    from decimal import Decimal
+
+    assert _dodaj_umowe(
+        repo, monkeypatch, PESEL_ANNA,
+        "--imie", "Anna", "--nazwisko", "Testowa", "--rodzaj", "umowa_o_prace", "--wymiar-etatu", "1/1",
+        "--od", "2026-01-01", "--kod", "011000", "--kup", "podstawowe",
+        "--pit2", "nie", "--ppk", "nie_uczestniczy",
+    ) == 0
+    assert _uruchom(
+        repo, "place", "stopa-wypadkowa", "dodaj",
+        "--od", "2026-01-01", "--stopa", "1,67",
+        "--podstawa", "art. 28 ust. 1 ustawy wypadkowej",
+    ) == 0
+    assert _uruchom(
+        repo, "place", "lista", "utworz",
+        "--miesiac", "2026-11", "--data-wyplaty", "2026-12-10", "--numer", "11/2026",
+    ) == 0
+    assert _uruchom(
+        repo, "place", "lista", "pozycja", "--lista", "1", "--umowa", "1", "--brutto", "6000,00",
+        "--samochod", "powyzej_60kw", "--samochod-odplatnosc", "150,00",
+    ) == 0
+    natura = _zapytaj(repo, "SELECT natura FROM pozycja_listy_plac")[0][0]
+    assert Decimal(natura) == Decimal("250")

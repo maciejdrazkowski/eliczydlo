@@ -50,6 +50,12 @@ _KUP = (
 )
 _PIT2 = (("tak", "Tak"), ("nie", "Nie"))
 _PRAWO_EMERYTURY_RENTY = (("nie", "Nie"), ("emerytura", "Emerytura"), ("renta", "Renta"))
+_ZWOLNIENIE_ART21 = (
+    ("brak", "brak (kasuje zwolnienie)"),
+    ("powrot_152", "pkt 152: powrót z zagranicy"),
+    ("rodzina_153", "pkt 153: rodzina 4+"),
+    ("emeryt_154", "pkt 154: praca po wieku emerytalnym"),
+)
 _STOPIEN_NIEPELNOSPRAWNOSCI = (
     ("0", "0 — bez orzeczenia"),
     ("1", "1 — lekki"),
@@ -193,6 +199,7 @@ def kartoteka_placowa(request: Request) -> Response:
             "opcje_zarzadu_inny": _ZARZAD_INNY,
             "opcje_pit2": _PIT2,
             "opcje_prawo_emerytury_renty": _PRAWO_EMERYTURY_RENTY,
+            "opcje_zwolnienia_art21": _ZWOLNIENIE_ART21,
             "opcje_stopien_niepelnosprawnosci": _STOPIEN_NIEPELNOSPRAWNOSCI,
             "opcje_pit2_platnikow": _PIT2_PLATNIKOW,
             "opcje_wniosek_31c": _WNIOSEK_31C,
@@ -206,6 +213,7 @@ def kartoteka_placowa(request: Request) -> Response:
             "token_zakoncz": operacje.nowy_token(),
             "token_stopa": operacje.nowy_token(),
             "token_status_osoby": operacje.nowy_token(),
+            "token_zwolnienie": operacje.nowy_token(),
             "token_iwa": operacje.nowy_token(),
             "token_stopa_zakoncz": operacje.nowy_token(),
             "token_stopa_skoryguj": operacje.nowy_token(),
@@ -418,6 +426,48 @@ def dodaj_stope(
         EKRAN,
         operacja="stopa_wypadkowa_dodaj",
         tytul="Dodanie stopy wypadkowej",
+        token=token_operacji,
+        wykonaj=wykonaj,
+        odswiez=EKRAN.sciezka,
+    )
+
+
+@router.post(f"{EKRAN.sciezka}/zwolnienie-art21")
+def zwolnienie_art21_strona(
+    request: Request,
+    token_operacji: str = Form(""),
+    umowa_id: int = Form(...),
+    rodzaj: str = Form(""),
+    data_oswiadczenia: str = Form(""),
+    rok_od: str = Form(""),
+    dzieci: str = Form(""),
+) -> Response:
+    """Zwolnienie z art. 21 ust. 1 pkt 152–154: ta sama funkcja co CLI `place umowa zwolnienie`.
+    Rodzaj „brak” kasuje zwolnienie; warunki i odmowy liczy usługa."""
+
+    def wykonaj(kon: KontekstEkranu) -> str:
+        zwolnienie = None if rodzaj == "brak" else rodzaj
+        if zwolnienie is not None:
+            uzupelnij({"rodzaj zwolnienia": rodzaj, "data oświadczenia": data_oswiadczenia})
+        polecenia.ustaw_zwolnienie_art21_umowy(
+            kon.cfg,
+            kon.conn,
+            kontekst=kon.kontekst(f"strona: zwolnienie z art. 21 umowy nr {umowa_id}"),
+            umowa_id=umowa_id,
+            rodzaj=zwolnienie,
+            data_tekst=data_oswiadczenia.strip(),
+            rok_od_tekst=rok_od.strip(),
+            dzieci_tekst=dzieci.strip(),
+        )
+        if zwolnienie is None:
+            return f"Skasowano zwolnienie z art. 21 ust. 1 pkt 152–154 w umowie nr {umowa_id}."
+        return f"Zapisano zwolnienie z art. 21 ust. 1 pkt 152–154 w umowie nr {umowa_id}."
+
+    return uruchom(
+        request,
+        EKRAN,
+        operacja="umowa_placowa_zwolnienie_art21",
+        tytul="Zwolnienie z art. 21 ust. 1 pkt 152–154",
         token=token_operacji,
         wykonaj=wykonaj,
         odswiez=EKRAN.sciezka,

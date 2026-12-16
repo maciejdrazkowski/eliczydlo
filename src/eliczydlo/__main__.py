@@ -10927,6 +10927,33 @@ def _polecenie_place_umowa_zakoncz(args: argparse.Namespace) -> int:
     return 0
 
 
+def _polecenie_place_umowa_zwolnienie(args: argparse.Namespace) -> int:
+    from eliczydlo.uslugi import place as uslugi_place
+
+    cfg, conn = _otworz_baze(args)
+    try:
+        uslugi_place.ustaw_zwolnienie_art21(
+            cfg,
+            conn,
+            kontekst=_kontekst(cfg, "place umowa zwolnienie"),
+            umowa_id=args.id,
+            rodzaj=args.rodzaj,
+            data_tekst=args.data,
+            rok_od_tekst=args.rok_od,
+            dzieci_tekst=args.dzieci,
+        )
+    except NieprawidloweDaneError as e:
+        print(f"ODMOWA: {e}")
+        return 1
+    finally:
+        conn.close()
+    if args.rodzaj is None:
+        print(f"Skasowano zwolnienie z art. 21 ust. 1 pkt 152–154 w umowie nr {args.id}.")
+    else:
+        print(f"Zapisano zwolnienie {args.rodzaj} w umowie nr {args.id} (oświadczenie z {args.data}).")
+    return 0
+
+
 def _polecenie_place_iwa_potwierdz(args: argparse.Namespace) -> int:
     from eliczydlo.uslugi import place as uslugi_place
 
@@ -11518,6 +11545,7 @@ def _polecenie_place_lista_pozycja(args: argparse.Namespace) -> int:
             natura_tekst=args.natura,
             samochod=args.samochod,
             samochod_dni_tekst=args.samochod_dni,
+            samochod_odplatnosc_tekst=args.samochod_odplatnosc,
             autorskie_tekst=args.autorskie,
         )
     except NieprawidloweDaneError as e:
@@ -16303,6 +16331,25 @@ def _uruchom(argv: list[str] | None = None) -> int:
     )
     place_umowa_zakoncz.add_argument("--id", type=int, required=True, help="numer z `place umowa lista`")
     place_umowa_zakoncz.add_argument("--do", required=True, metavar="RRRR-MM-DD")
+    place_umowa_zwolnienie = place_umowa_sub.add_parser(
+        "zwolnienie",
+        help="zwolnienie z art. 21 ust. 1 pkt 152–154 z oświadczenia pracownika; bez --rodzaj kasuje je",
+    )
+    place_umowa_zwolnienie.add_argument("--id", type=int, required=True, help="numer z `place umowa lista`")
+    place_umowa_zwolnienie.add_argument(
+        "--rodzaj", default=None, choices=["powrot_152", "rodzina_153", "emeryt_154"],
+        help="pkt 152 powrót z zagranicy, pkt 153 rodzina 4+, pkt 154 praca po wieku emerytalnym",
+    )
+    place_umowa_zwolnienie.add_argument(
+        "--data", default=None, metavar="RRRR-MM-DD", help="data oświadczenia pracownika",
+    )
+    place_umowa_zwolnienie.add_argument(
+        "--rok-od", default=None, metavar="RRRR",
+        help="pkt 152: pierwszy rok z czterech lat (rok przeniesienia miejsca zamieszkania albo rok następny)",
+    )
+    place_umowa_zwolnienie.add_argument(
+        "--dzieci", default=None, metavar="LICZBA", help="pkt 153: liczba dzieci w roku, co najmniej 4",
+    )
     place_umowa_skoryguj = place_umowa_sub.add_parser(
         "skoryguj",
         help="zmień pola umowy (daty, kod, KUP, oświadczenie); odmowa, gdy dotyka okresu w DRA",
@@ -16560,6 +16607,10 @@ def _uruchom(argv: list[str] | None = None) -> int:
     place_lista_pozycja.add_argument(
         "--samochod-dni", default="", metavar="DNI",
         help="dni prywatnego użycia w części miesiąca (1-30, 1/30 stawki za dzień); pusto = cały miesiąc",
+    )
+    place_lista_pozycja.add_argument(
+        "--samochod-odplatnosc", default="", metavar="KWOTA",
+        help="odpłatność pracownika za prywatny użytek samochodu (art. 12 ust. 2c): zmniejsza natura; pusto = bez odpłatności",
     )
     place_lista_pozycja.add_argument(
         "--autorskie", default="", metavar="KWOTA",
@@ -17767,6 +17818,8 @@ def _uruchom(argv: list[str] | None = None) -> int:
                 return _polecenie_place_umowa_lista(args)
             if args.place_umowa_polecenie == "zakoncz":
                 return _polecenie_place_umowa_zakoncz(args)
+            if args.place_umowa_polecenie == "zwolnienie":
+                return _polecenie_place_umowa_zwolnienie(args)
             if args.place_umowa_polecenie == "skoryguj":
                 return _polecenie_place_umowa_skoryguj(args)
         if args.place_polecenie == "stopa-wypadkowa":

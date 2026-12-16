@@ -220,6 +220,7 @@ def dodaj_pozycje(
     natura: str = Form(""),
     samochod: str = Form(""),
     samochod_dni: str = Form(""),
+    samochod_odplatnosc: str = Form(""),
     autorskie: str = Form(""),
 ) -> Response:
     def wykonaj(kon: KontekstEkranu) -> str:
@@ -239,6 +240,7 @@ def dodaj_pozycje(
             natura_tekst=natura.strip(),
             samochod=samochod.strip() or None,
             samochod_dni_tekst=samochod_dni.strip(),
+            samochod_odplatnosc_tekst=samochod_odplatnosc.strip(),
             autorskie_tekst=autorskie.strip(),
         )
         return f"Dodano pozycję do listy nr {lid}."

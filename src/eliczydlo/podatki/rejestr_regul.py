@@ -228,6 +228,12 @@ RYCZALT_ZLECENIA_STAWKA = "ryczalt_zlecenia_stawka"
 RYCZALT_ZLECENIA_PROG = "ryczalt_zlecenia_prog"
 ZWOLNIENIE_MLODYCH_LIMIT = "zwolnienie_mlodych_limit"
 ZWOLNIENIE_MLODYCH_WIEK = "zwolnienie_mlodych_wiek"
+#: Zwolnienia z art. 21 ust. 1 pkt 152–154: liczba lat z pkt 152 (od roku powrotu), liczba dzieci z pkt 153
+#: i wiek z pkt 154 (60 lat kobieta, 65 mężczyzna). Limit wspólny z pkt 148 to ZWOLNIENIE_MLODYCH_LIMIT.
+ZWOLNIENIE_POWROT_LAT = "zwolnienie_powrot_lat"
+ZWOLNIENIE_RODZINA_DZIECI = "zwolnienie_rodzina_dzieci"
+ZWOLNIENIE_EMERYT_WIEK_KOBIETA = "zwolnienie_emeryt_wiek_kobieta"
+ZWOLNIENIE_EMERYT_WIEK_MEZCZYZNA = "zwolnienie_emeryt_wiek_mezczyzna"
 #: Samochód służbowy do celów prywatnych (art. 12 ust. 2a pkt 1 i 2): wartość miesięczna
 #: natury, zależna od mocy silnika albo napędu elektrycznego.
 SAMOCHOD_PRYWATNY_DO_60KW = "samochod_prywatny_do_60kw"
@@ -1790,6 +1796,59 @@ REGULY: tuple[Regula, ...] = (
         ),
     ),
     Regula(
+        klucz=ZWOLNIENIE_POWROT_LAT,
+        wartosc=Decimal("4"),
+        obowiazuje_od=date(2022, 1, 1),
+        obowiazuje_do=None,
+        zrodlo=(
+            "art. 21 ust. 1 pkt 152 ustawy o PIT (t.j. Dz.U. 2026 poz. 592): przychody podatnika, "
+            "który przeniósł miejsce zamieszkania do Polski, w czterech kolejno po sobie następujących "
+            "latach podatkowych, licząc od roku przeniesienia albo od roku następnego. Sprawdzone 16.12.2026"
+        ),
+        podstawy=(
+            Podstawa("DU/1991/350", "art. 21 ust. 1 pkt 152"),
+        ),
+    ),
+    Regula(
+        klucz=ZWOLNIENIE_RODZINA_DZIECI,
+        wartosc=Decimal("4"),
+        obowiazuje_od=date(2022, 1, 1),
+        obowiazuje_do=None,
+        zrodlo=(
+            "art. 21 ust. 1 pkt 153 ustawy o PIT (t.j. Dz.U. 2026 poz. 592): rodzic co najmniej "
+            "czworga dzieci w rozumieniu art. 6 ust. 4c. Sprawdzone 16.12.2026"
+        ),
+        podstawy=(
+            Podstawa("DU/1991/350", "art. 21 ust. 1 pkt 153"),
+        ),
+    ),
+    Regula(
+        klucz=ZWOLNIENIE_EMERYT_WIEK_KOBIETA,
+        wartosc=Decimal("60"),
+        obowiazuje_od=date(2022, 1, 1),
+        obowiazuje_do=None,
+        zrodlo=(
+            "art. 21 ust. 1 pkt 154 ustawy o PIT (t.j. Dz.U. 2026 poz. 592): przychody po ukończeniu "
+            "60. roku życia przez kobietę. Sprawdzone 16.12.2026"
+        ),
+        podstawy=(
+            Podstawa("DU/1991/350", "art. 21 ust. 1 pkt 154"),
+        ),
+    ),
+    Regula(
+        klucz=ZWOLNIENIE_EMERYT_WIEK_MEZCZYZNA,
+        wartosc=Decimal("65"),
+        obowiazuje_od=date(2022, 1, 1),
+        obowiazuje_do=None,
+        zrodlo=(
+            "art. 21 ust. 1 pkt 154 ustawy o PIT (t.j. Dz.U. 2026 poz. 592): przychody po ukończeniu "
+            "65. roku życia przez mężczyznę. Sprawdzone 16.12.2026"
+        ),
+        podstawy=(
+            Podstawa("DU/1991/350", "art. 21 ust. 1 pkt 154"),
+        ),
+    ),
+    Regula(
         klucz=SAMOCHOD_PRYWATNY_DO_60KW,
         wartosc=Decimal("250.00"),
         obowiazuje_od=date(2022, 1, 1),
@@ -3158,6 +3217,10 @@ GDZIE_SZUKAC: dict[str, str] = {
     RYCZALT_ZLECENIA_PROG: "art. 30 ust. 1 pkt 5a ustawy o PIT (należność do 200 zł)",
     ZWOLNIENIE_MLODYCH_LIMIT: "art. 21 ust. 1 pkt 148 i ust. 44 ustawy o PIT (roczny limit 85 528 zł)",
     ZWOLNIENIE_MLODYCH_WIEK: "art. 21 ust. 1 pkt 148 ustawy o PIT (wiek 26 lat)",
+    ZWOLNIENIE_POWROT_LAT: "art. 21 ust. 1 pkt 152 ustawy o PIT (cztery lata od powrotu)",
+    ZWOLNIENIE_RODZINA_DZIECI: "art. 21 ust. 1 pkt 153 ustawy o PIT (co najmniej czworo dzieci)",
+    ZWOLNIENIE_EMERYT_WIEK_KOBIETA: "art. 21 ust. 1 pkt 154 ustawy o PIT (wiek 60 lat, kobieta)",
+    ZWOLNIENIE_EMERYT_WIEK_MEZCZYZNA: "art. 21 ust. 1 pkt 154 ustawy o PIT (wiek 65 lat, mężczyzna)",
     SAMOCHOD_PRYWATNY_DO_60KW: "art. 12 ust. 2a pkt 1 ustawy o PIT (250 zł miesięcznie)",
     SAMOCHOD_PRYWATNY_POZOSTALE: "art. 12 ust. 2a pkt 2 ustawy o PIT (400 zł miesięcznie)",
     KUP_PROCENT_TWORCA: "art. 22 ust. 9 pkt 3 ustawy o PIT (50% przychodu z praw autorskich)",

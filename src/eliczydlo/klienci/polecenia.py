@@ -4459,6 +4459,31 @@ def zapisz_status_osoby(
     )
 
 
+def ustaw_zwolnienie_art21_umowy(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    umowa_id: int,
+    rodzaj: str | None,
+    data_tekst: str | None = None,
+    rok_od_tekst: str | None = None,
+    dzieci_tekst: str | None = None,
+) -> None:
+    """„Zwolnienie z art. 21 pkt 152–154”: rodzaj i data oświadczenia pracownika w umowie.
+    `rodzaj` None kasuje zwolnienie. Warunki i odmowy liczy usługa."""
+    uslugi_place.ustaw_zwolnienie_art21(
+        cfg,
+        conn,
+        kontekst=kontekst,
+        umowa_id=umowa_id,
+        rodzaj=rodzaj,
+        data_tekst=data_tekst,
+        rok_od_tekst=rok_od_tekst,
+        dzieci_tekst=dzieci_tekst,
+    )
+
+
 def utworz_liste_plac(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,
@@ -4591,6 +4616,7 @@ def dodaj_pozycje_listy_plac(
     natura_tekst: str = "",
     samochod: str | None = None,
     samochod_dni_tekst: str = "",
+    samochod_odplatnosc_tekst: str = "",
     autorskie_tekst: str = "",
     dni_przepracowane_tekst: str | None = None,
 ) -> int:
@@ -4611,6 +4637,7 @@ def dodaj_pozycje_listy_plac(
         natura_tekst=natura_tekst,
         samochod=samochod,
         samochod_dni_tekst=samochod_dni_tekst,
+        samochod_odplatnosc_tekst=samochod_odplatnosc_tekst,
         autorskie_tekst=autorskie_tekst,
     )
 
