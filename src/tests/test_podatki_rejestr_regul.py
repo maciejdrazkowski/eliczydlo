@@ -457,3 +457,36 @@ def test_minimalny_okres_zawieszenia_w_ceidg_to_30_dni_od_wejscia_w_zycie_ustawy
         rejestr_regul.Podstawa("DU/2018/646", "art. 23 ust. 1"),
         rejestr_regul.Podstawa("DU/2018/646", "art. 23 ust. 3"),
     )
+
+
+def test_zwolnienie_z_jpk_st_pit_obejmuje_lata_2026_2028_a_od_2029_wraca_obowiazek():
+    """Rozporządzenie MFiG z Dz.U. 2026 poz. 1695 § 1 pkt 2 obejmuje lata 2026–2028. Wpis 0 od
+    1.01.2029 zapisuje, że zwolnienie się kończy, dlatego 2029 r. nie jest brakiem w inwentarzu."""
+    klucz = rejestr_regul.JPK_ST_PIT_ZWOLNIENIE
+    assert rejestr_regul.zwolnienie_na_dzien(klucz, date(2026, 1, 1))
+    assert rejestr_regul.zwolnienie_na_dzien(klucz, date(2028, 12, 31))
+    assert not rejestr_regul.zwolnienie_na_dzien(klucz, date(2029, 1, 1))
+    regula = rejestr_regul.obowiazujaca(klucz, date(2026, 1, 1))
+    assert regula.zakres == rejestr_regul.ZAKRES_TERMINY
+    assert rejestr_regul.Podstawa("DU/2026/1695", "§ 1") in regula.podstawy
+    assert klucz not in rejestr_regul.brakujace(date(2029, 6, 1))
+
+
+def test_zwolnienie_z_ksiag_st_cit_liczy_rok_od_poczatku_roku_podatkowego():
+    """Rozporządzenie MF z Dz.U. 2026 poz. 1444 § 1: rok podatkowy rozpoczynający się po 31.12.2025
+    a przed 1.01.2029. Rok obrotowy 2028/2029 zaczyna się 1.07.2028, więc objęty jest zwolnieniem."""
+    klucz = rejestr_regul.KSIEGI_ST_CIT_ZWOLNIENIE
+    assert rejestr_regul.zwolnienie_na_dzien(klucz, date(2026, 1, 1))
+    assert rejestr_regul.zwolnienie_na_dzien(klucz, date(2028, 7, 1))
+    assert not rejestr_regul.zwolnienie_na_dzien(klucz, date(2029, 1, 1))
+
+
+def test_samochod_kat_b_i_c_maja_opis_po_nowelizacji_bez_zmiany_kwot():
+    """DU/2026/1585 art. 1 pkt 10 zmienia lit. b (dowody emisji) i lit. c (każdy samochód osobowy
+    inny niż z lit. a i b). Kwoty 150 000 zł i 100 000 zł zostają, zmienia się opis w `zrodlo`."""
+    lit_b = rejestr_regul.obowiazujaca(rejestr_regul.SAMOCHOD_LIMIT_KAT_B, date(2026, 6, 1))
+    lit_c = rejestr_regul.obowiazujaca(rejestr_regul.SAMOCHOD_LIMIT_KAT_C, date(2026, 6, 1))
+    assert lit_b.wartosc == Decimal("150000")
+    assert lit_c.wartosc == Decimal("100000")
+    assert "1585" in lit_b.zrodlo and "dowodów" in lit_b.zrodlo
+    assert "innego niż określony w lit. a i b" in lit_c.zrodlo

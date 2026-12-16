@@ -226,3 +226,24 @@ def test_podglad_nie_jest_zdarzeniem(repo: Path):
     assert _uruchom(repo, "jpk", "st", "--rok", "2026", "--podglad") == 0
 
     assert _dziennik(repo) == []
+
+
+def test_pomoc_jpk_st_mowi_ze_za_2026_2028_obowiazku_nie_ma(capsys):
+    with pytest.raises(SystemExit) as wyjscie:
+        main(["jpk", "st", "--help"])
+    assert wyjscie.value.code == 0
+    pomoc = " ".join(capsys.readouterr().out.split())
+    assert "Za 2026–2028 obowiązku nie ma" in pomoc
+    assert "DU/2026/1695 § 1 pkt 2" in pomoc
+    assert "dobrowolnie" in pomoc
+
+
+def test_ostrzezenie_o_braku_danych_st_mowi_o_zwolnieniu_za_2026_2028(capsys):
+    import argparse
+
+    from eliczydlo.__main__ import _ostrzez_o_brakach_jpk_st
+
+    _ostrzez_o_brakach_jpk_st(argparse.Namespace(rodzaj=None, data_nabycia=None, sposob_nabycia=None))
+    ostrzezenie = " ".join(capsys.readouterr().out.split())
+    assert "--rodzaj" in ostrzezenie
+    assert "Za 2026–2028 JDG tego obowiązku nie ma (DU/2026/1695 § 1 pkt 2)" in ostrzezenie

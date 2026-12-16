@@ -127,6 +127,9 @@ Plik prowadzi zmiany widoczne dla użytkownika, od wersji 0.1.0. Nowe wpisy traf
 - Członek zarządu z wynagrodzeniem (powołanie) ma KUP 250 zł miesięcznie z art. 22 ust. 9 pkt 5 ustawy o PIT; program odmawia dla niego KUP 300 zł (dojazd, tylko pracownik) i KUP „brak”, bo koszty wynikają z ustawy. Zaliczka liczy się z art. 41 ust. 1 w PIT-4R wierszu 3 razem ze zleceniami.
 - README i strona: wysyłka JPK_V7M do bramki działa tylko na środowisku testowym, plik do urzędu wysyła się ręcznie.
 - Terminy JPK_PKPiR i JPK_ST w terminarzu JDG: jeden termin rocznie, 30 kwietnia roku następującego (przesuwany na dzień roboczy), a nie stała data 30.04.2027. Za rok 2026 termin jest tylko dla firmy składającej JPK_V7M (art. 66 ust. 1 pkt 1 ustawy zmieniającej, Dz.U. 2021 poz. 2105); pozostałe firmy mają pierwszy plik za 2027 r., termin 2.05.2028. Gdy profil nie rozstrzyga metody JPK, skrzynka pokazuje brak zamiast terminu.
+- Za lata 2026–2028 JDG nie ma obowiązku JPK_ST (ewidencji środków trwałych i WNiP): rozporządzenia MFiG z Dz.U. 2026 poz. 1695 § 1 pkt 2 (księgi) i poz. 1697 § 1 (ryczałt). Terminarz i skrzynka JDG za te lata pokazują tylko JPK_PKPiR, a od 2029 r. obowiązek wraca. Polecenie `jpk st` działa dalej, a jego pomoc podaje podstawę. Zwolnienie jest w rejestrze reguł (`jpk_st_pit_zwolnienie`), nie w kodzie.
+- Spółka: zwolnienie z części ksiąg w zakresie ewidencji środków trwałych (Dz.U. 2026 poz. 1444, art. 9 ust. 1c ustawy o CIT) nie zdejmuje JPK_KR_PD. Przy pozycji za lata 2026–2028 jest dopisek o możliwym zwolnieniu, bo program nie ma danych o warunku z art. 9 ust. 1d.
+- Limity samochodowe w PIT (art. 23 ust. 1 pkt 4 lit. b i c) po nowelizacji Dz.U. 2026 poz. 1585: lit. b wymaga jednego z dowodów emisji, a lit. c dotyczy każdego samochodu osobowego innego niż z lit. a i b. Kwoty 150 000 zł i 100 000 zł bez zmian.
 
 ## 0.1.0
 

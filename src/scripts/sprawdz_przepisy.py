@@ -264,6 +264,12 @@ FRAZY_TYTULOW: Sequence[FrazaTytulow] = (
         "stawka w `ODSETKI_ZA_ZWLOKE_STAWKA`; nowe obwieszczenie zmienia stawkę od dnia zmiany stopy lombardowej",
         frozenset({"MP/2025/950", "MP/2025/1105", "MP/2025/1208", "MP/2025/1252", "MP/2026/269"}),
     ),
+    FrazaTytulow(
+        "zwolnienia z obowiązku prowadzenia przy użyciu programów komputerowych",
+        "rozporządzenia MFiG o zwolnieniu z przesyłania ksiąg i ewidencji środków trwałych (JPK_ST za lata "
+        "2026–2028 w rejestrze: `jpk_st_pit_zwolnienie`, `ksiegi_st_cit_zwolnienie`; 1697 dla ryczałtu)",
+        frozenset({"DU/2026/1695", "DU/2026/1697", "DU/2026/1444"}),
+    ),
 )
 
 ADRES_ZMIAN = "https://api.sejm.gov.pl/eli/changes/acts"

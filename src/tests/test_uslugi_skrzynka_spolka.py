@@ -539,6 +539,23 @@ def test_jpk_kr_pd_kwartalna_2026_bez_terminu_a_2027_do_31_07_2028(spolka: Podmi
     assert _terminy_jpk_kr_pd(spolka) == [(date(2028, 7, 31), "JPK_KR_PD za okres obrotowy 2027")]
 
 
+def test_jpk_kr_pd_za_2026_zostaje_z_dopiskiem_o_zwolnieniu_z_ewidencji_st(spolka: Podmiot) -> None:
+    # Zwolnienie z DU/2026/1444 § 1 dotyczy części ksiąg, a plik JPK_KR_PD obejmuje całość, więc
+    # termin 2.08.2027 (ręcznie: 31.07.2027 to sobota, przesunięcie na poniedziałek) zostaje.
+    # Dopisek mówi o możliwym zwolnieniu, bo program nie zna warunku z art. 9 ust. 1d.
+    _profil_vat_spolki(spolka, "miesieczna")
+    terminy = [
+        t
+        for t in uslugi_skrzynka.terminy_podmiotu(spolka.cfg, spolka.conn, _DZISIAJ_GRUDZIEN)
+        if t.opis.startswith("JPK_KR_PD")
+    ]
+
+    assert [t.data for t in terminy] == [date(2027, 8, 2)]
+    assert "Możliwe zwolnienie z części ksiąg" in terminy[0].opis, terminy[0].opis
+    assert "Dz.U. 2026 poz. 1444" in terminy[0].opis
+    assert "art. 9 ust. 1d" in terminy[0].opis
+
+
 def test_jpk_kr_pd_profil_zmieniajacy_sie_w_grudniu_daje_brak_zamiast_terminu(spolka: Podmiot) -> None:
     # VAT czynny od 15.12.2026: grudzień ma dni z profilem i bez profilu, więc metody JPK
     # nie da się rozstrzygnąć dla okresu 2026. Program nie wpisuje terminu.
