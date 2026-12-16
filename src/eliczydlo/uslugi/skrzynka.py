@@ -2095,6 +2095,8 @@ _KLUCZE_OSOBY_FIZYCZNEJ = frozenset(
         rejestr_regul.ULGA_NA_START_LIMIT_MIESIECY,
         # Termin wniosku o zmianę danych dotyczy wyłącznie JDG (CEIDG i NIP); spółka zgłasza do KRS.
         rejestr_regul.ZMIANA_DANYCH_CEIDG_TERMIN_DNI,
+        # Najkrótsze zawieszenie w CEIDG dotyczy wyłącznie JDG; spółka zawiesza przez KRS.
+        rejestr_regul.ZAWIESZENIE_MINIMALNY_OKRES_DNI,
         rejestr_regul.RYCZALT_STAWKA_PKT_1,
         rejestr_regul.RYCZALT_STAWKA_PKT_2,
         # Kwoty PIT dla osoby fizycznej z przychodów pracowniczych i cywilnoprawnych: ryczałt zlecenia,

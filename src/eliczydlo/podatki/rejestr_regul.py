@@ -207,6 +207,10 @@ ULGA_NA_START_LIMIT_MIESIECY = "ulga_na_start_limit_miesiecy"
 #: Wniosek o zmianę wpisu w CEIDG w terminie 7 dni od zmiany danych, art. 15 ust. 1 pkt 1 lit. a.
 #: Ten wniosek aktualizuje też dane zgłoszenia NIP (art. 9 ust. 6 pkt 2 ustawy o NIP), więc drugiego terminu nie ma.
 ZMIANA_DANYCH_CEIDG_TERMIN_DNI = "zmiana_danych_ceidg_termin_dni"
+#: Najkrótsze zawieszenie działalności wpisane do CEIDG (art. 23 ust. 1 ustawy Prawo
+#: przedsiębiorców). Wyjątek z art. 23 ust. 3 (zawieszenie obejmujące wyłącznie pełny luty)
+#: nie jest osobną wartością: usługa zawieszenia liczy go z kalendarza, nie z rejestru.
+ZAWIESZENIE_MINIMALNY_OKRES_DNI = "zawieszenie_minimalny_okres_dni"
 # Skala podatkowa (12%/32%). Cztery klucze, nie jeden, bo próg,
 #: obie stawki i kwota zmniejszająca to cztery niezależne liczby, które
 #: ustawa może w przyszłości zmienić osobno (tak jak już raz zmieniła
@@ -3079,6 +3083,26 @@ REGULY: tuple[Regula, ...] = (
             Podstawa("DU/1995/702", "art. 9 ust. 6 pkt 2"),
         ),
     ),
+    Regula(
+        klucz=ZAWIESZENIE_MINIMALNY_OKRES_DNI,
+        wartosc=Decimal("30"),
+        obowiazuje_od=date(2018, 4, 30),
+        obowiazuje_do=None,
+        zrodlo=(
+            "ustawa z 6.03.2018 Prawo przedsiębiorców, art. 23 ust. 1: zawieszenie wykonywania "
+            "działalności wpisanej do CEIDG na czas nieokreślony albo określony, niekrótszy jednak "
+            "niż 30 dni. Art. 23 ust. 3 (okres obejmujący wyłącznie pełny luty ma minimum równe "
+            "liczbie dni lutego) nie zmienia tej wartości, usługa zawieszenia stosuje go osobno. "
+            "Stan wg tekstu jednolitego DU/2026/1484 (API ELI, api.sejm.gov.pl/eli/acts/DU/2018/646); "
+            "obowiazuje_od to dzień wejścia w życie ustawy wg ELI (30.04.2018), jak przy wpisie "
+            "zmiany danych w CEIDG. Do odwołania."
+        ),
+        zakres=ZAKRES_TERMINY,
+        podstawy=(
+            Podstawa("DU/2018/646", "art. 23 ust. 1"),
+            Podstawa("DU/2018/646", "art. 23 ust. 3"),
+        ),
+    ),
     # Okresy z art. 22m ust. 1 dotyczą każdej WNiP, także używanej. Program ich nie
     # wylicza, tylko sprawdza stawkę podaną przy przyjęciu, więc zakres INFORMACYJNY:
     # kwota odpisu nie zależy od tych reguł i stempel miesiąca się nie zmienia.
@@ -3197,6 +3221,9 @@ GDZIE_SZUKAC: dict[str, str] = {
     ZMIANA_DANYCH_CEIDG_TERMIN_DNI: (
         "art. 15 ust. 1 pkt 1 lit. a ustawy o CEIDG (DU/2018/647) oraz art. 9 ust. 1 i 6 pkt 2 "
         "ustawy o zasadach ewidencji i identyfikacji podatników i płatników (DU/1995/702)"
+    ),
+    ZAWIESZENIE_MINIMALNY_OKRES_DNI: (
+        "art. 23 ust. 1 ustawy Prawo przedsiębiorców (DU/2018/646), najkrótszy okres zawieszenia w CEIDG"
     ),
     PIT_SKALA_STAWKA_I: "art. 27 ust. 1 ustawy o PIT (pierwszy przedział skali)",
     PIT_SKALA_STAWKA_II: "art. 27 ust. 1 ustawy o PIT (drugi przedział skali)",
