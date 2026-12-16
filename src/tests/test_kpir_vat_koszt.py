@@ -279,6 +279,24 @@ def test_zakup_spoza_ksef_przez_usluge_nie_bierze_vat_nieodliczonego(conn, cfg):
     assert wynik.informacja is None
 
 
+def test_zakup_spoza_ksef_przyjmuje_wpis_w_pozniejszym_miesiacu_tego_samego_roku(conn):
+    # Koszt uproszczony (art. 22 ust. 4 PIT): wpis w miesiącu po wystawieniu, w tym samym roku.
+    f = _faktura(conn, nr="POZA-KSEF/X/3", netto="1000.00", vat="230.00", zrodlo="poza_ksef")
+    conn.execute("UPDATE faktura_zakupu SET netto_pln = '1000.00' WHERE id = ?", (f,))
+    conn.commit()
+    wynik = kpir_model.zaksieguj_fakture_zakupu(conn, f, miesiac="2026-10", kolumna_kosztu="13")
+    assert wynik.koszt_w_kpir == Decimal("1000.00")
+
+
+def test_zakup_spoza_ksef_odmawia_wpisu_w_innym_roku(conn):
+    f = _faktura(conn, nr="POZA-KSEF/X/4", netto="1000.00", vat="230.00", zrodlo="poza_ksef")
+    conn.execute("UPDATE faktura_zakupu SET netto_pln = '1000.00' WHERE id = ?", (f,))
+    conn.commit()
+    with pytest.raises(KpirError, match="art. 22 ust. 4") as blad:
+        kpir_model.zaksieguj_fakture_zakupu(conn, f, miesiac="2027-01", kolumna_kosztu="13")
+    assert blad.value.kod == "kpir.rok_inny_niz_wystawienia"
+
+
 def test_srodek_netto_powyzej_progu_nie_wchodzi_do_kpir_jako_koszt(conn, cfg):
     # 20 000,00 netto > 10 000 zł: koszt odpisami, nie w miesiącu zakupu (art. 22d ust. 1 PIT).
     # Przy `pelne` wartość początkowa to samo netto.
