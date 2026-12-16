@@ -689,3 +689,113 @@ def test_okno_zapisuje_podmiot_powiazany_kontrahenta(qtbot, watek_gotowy, monkey
             czytanie.close()
 
     qtbot.waitUntil(lambda: _powiazania() == [("PL1234567890", 1)], timeout=5000)
+
+
+class _PytanieTakNie:
+    """Podstawa `QMessageBox` z pytaniem o decyzję: klika „Nie”, jak w teście okna."""
+
+    ButtonRole = QMessageBox.ButtonRole
+    wybrany = "Nie"
+
+    def __init__(self, parent=None) -> None:
+        self._przyciski: dict[str, object] = {}
+        self._klik: object | None = None
+
+    def setWindowTitle(self, *_: object) -> None:
+        pass
+
+    def setText(self, *_: object) -> None:
+        pass
+
+    def addButton(self, tekst: str, _rola: object) -> object:
+        self._przyciski[tekst] = object()
+        return self._przyciski[tekst]
+
+    def exec(self) -> None:
+        self._klik = self._przyciski[self.wybrany]
+
+    def clickedButton(self) -> object | None:
+        return self._klik
+
+
+def test_okno_dodaje_kontrole_i_pokazuje_ja_w_tabeli(qtbot, watek_gotowy, monkeypatch):
+    """Art. 81b § 1 pkt 1 Ordynacji: wpis kontroli z okna zostaje w bazie i w tabeli ekranu."""
+    from eliczydlo.gui.screens import profile_podatkowe as ekran_profili
+    from eliczydlo.uslugi import postepowania as uslugi_postepowania
+
+    cfg, watek, sciezka_bazy = watek_gotowy
+    conn = db.polacz(sciezka_bazy)
+    _zapisz_profil_wprost(conn, obowiazuje_od=date(2026, 1, 1))
+    conn.close()
+
+    class _Dialog:
+        def __init__(self, parent=None) -> None:
+            pass
+
+        def exec(self):
+            return QDialog.DialogCode.Accepted
+
+        def wartosci(self) -> dict[str, str]:
+            return {
+                "rodzaj": "kontrola",
+                "organ": "Urząd Skarbowy testowy",
+                "podatek": "VAT",
+                "okres_od": "2026-09",
+                "okres_do": "2026-09",
+                "data_wszczecia": "2027-03-01",
+            }
+
+    monkeypatch.setattr(ekran_profili, "_PostepowanieDialog", _Dialog)
+    ekran = EkranProfilePodatkowe(cfg, watek)
+    qtbot.addWidget(ekran)
+    _pokaz_i_czekaj(qtbot, ekran)
+    assert ekran._tabela_postepowan.isHidden()
+
+    ekran._dodaj_postepowanie()
+    qtbot.waitUntil(lambda: ekran._tabela_postepowan.rowCount() == 1, timeout=5000)
+    assert ekran._tabela_postepowan.item(0, 2).text() == "VAT"
+    assert ekran._tabela_postepowan.item(0, 4).text() == "2026-09 do 2026-09"
+    assert ekran._tabela_postepowan.item(0, 6).text() == "trwa"
+
+    conn = db.polacz(sciezka_bazy)
+    assert [w.organ for w in uslugi_postepowania.lista(conn)] == ["Urząd Skarbowy testowy"]
+    conn.close()
+
+
+def test_okno_konczy_wpis_i_zapisuje_date_zakonczenia(qtbot, watek_gotowy, monkeypatch):
+    from eliczydlo.gui.screens import profile_podatkowe as ekran_profili
+    from eliczydlo.uslugi import postepowania as uslugi_postepowania
+
+    cfg, watek, sciezka_bazy = watek_gotowy
+    conn = db.polacz(sciezka_bazy)
+    _zapisz_profil_wprost(conn, obowiazuje_od=date(2026, 1, 1))
+    uslugi_postepowania.dodaj(
+        conn,
+        kontekst_testowy("okno: wpis kontroli", nip=NIP_TESTOWY),
+        rodzaj="kontrola",
+        organ="Urząd Skarbowy testowy",
+        podatek="VAT",
+        okres_od="2026-09",
+        okres_do="2026-09",
+        data_wszczecia="2027-03-01",
+    )
+    conn.close()
+
+    monkeypatch.setattr(ekran_profili, "QMessageBox", _PytanieTakNie)
+    monkeypatch.setattr(ekran_profili.QInputDialog, "getText", lambda *_a, **_k: ("2027-04-30", True))
+    ekran = EkranProfilePodatkowe(cfg, watek)
+    qtbot.addWidget(ekran)
+    _pokaz_i_czekaj(qtbot, ekran)
+    qtbot.waitUntil(lambda: ekran._tabela_postepowan.rowCount() == 1, timeout=5000)
+    assert not ekran._przycisk_zakoncz_postepowanie.isEnabled()
+
+    ekran._tabela_postepowan.selectRow(0)
+    assert ekran._przycisk_zakoncz_postepowanie.isEnabled()
+    ekran._zakoncz_postepowanie()
+    qtbot.waitUntil(lambda: ekran._tabela_postepowan.item(0, 6).text() == "2027-04-30", timeout=5000)
+
+    conn = db.polacz(sciezka_bazy)
+    assert [(w.data_zakonczenia.isoformat(), w.decyzja) for w in uslugi_postepowania.lista(conn)] == [
+        ("2027-04-30", False)
+    ]
+    conn.close()
