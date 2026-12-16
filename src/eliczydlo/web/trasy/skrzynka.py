@@ -21,7 +21,7 @@ from typing import Any
 from fastapi import APIRouter, Form, HTTPException, Request
 from fastapi.responses import RedirectResponse, Response
 
-from eliczydlo.bledy import NieprawidloweDaneError
+from eliczydlo.bledy import KsiegiError, NieprawidloweDaneError
 from eliczydlo.klienci import polecenia
 from eliczydlo.uslugi import monitoring as uslugi_monitoring
 from eliczydlo.uslugi import skrzynka as uslugi_skrzynka
@@ -276,6 +276,67 @@ def zdarzenie_dodaj(
             kon.ust, "skrzynka_zdarzenie", token_operacji, wykonaj, odmowa_zwalnia_token=True
         )
     return _przekierowanie_albo_409(wynik)
+
+
+@router.post(f"{EKRAN.sciezka}/likwidacja")
+def likwidacja_otworz(
+    request: Request,
+    data: str = Form(""),
+    podstawa: str = Form(""),
+) -> Response:
+    """Otwiera likwidację spółki: TA SAMA usługa co okno i CLI
+    (`klienci.polecenia.otworz_likwidacje`). Zły napis daty to 400, odmowa przepisu
+    (okres, zapisy po dniu przed otwarciem, druga likwidacja) to 409 bez zapisu."""
+    try:
+        date.fromisoformat(data)
+    except ValueError as blad:
+        raise HTTPException(status_code=400, detail="Data musi mieć postać RRRR-MM-DD.") from blad
+    with otworz(request, EKRAN) as kon:
+        try:
+            polecenia.otworz_likwidacje(
+                kon.cfg,
+                kon.conn,
+                kontekst=kon.kontekst("strona: otwarcie likwidacji"),
+                data_tekst=data,
+                podstawa=podstawa,
+            )
+        except (NieprawidloweDaneError, KsiegiError) as blad:
+            raise HTTPException(status_code=409, detail=str(blad)) from blad
+    return RedirectResponse(EKRAN.sciezka, status_code=303)
+
+
+@router.post(f"{EKRAN.sciezka}/zawieszenie")
+def zawieszenie_dodaj(
+    request: Request,
+    od: str = Form(""),
+    do: str = Form(""),
+    podstawa: str = Form(""),
+) -> Response:
+    """Wpisuje zawieszenie działalności: TA SAMA usługa co okno i CLI
+    (`klienci.polecenia.zapisz_zawieszenie`). Spółka wpisuje je do KRS z datą końca,
+    jednoosobowa działalność do CEIDG. Zły napis daty to 400, odmowa przepisu (brak końca
+    w KRS, 30 dni, 24 miesiące, nakładanie, pracownik) to 409 bez wpisu."""
+    for nazwa, tekst in (("Od", od), ("Do", do)):
+        if tekst.strip():
+            try:
+                date.fromisoformat(tekst.strip())
+            except ValueError as blad:
+                raise HTTPException(
+                    status_code=400, detail=f"Zła data w polu „{nazwa}”: {tekst!r} (oczekiwano RRRR-MM-DD)."
+                ) from blad
+    with otworz(request, EKRAN) as kon:
+        try:
+            polecenia.zapisz_zawieszenie(
+                kon.cfg,
+                kon.conn,
+                kontekst=kon.kontekst(f"strona: zawieszenie działalności od {od.strip()}"),
+                od_tekst=od,
+                do_tekst=do,
+                podstawa=podstawa,
+            )
+        except NieprawidloweDaneError as blad:
+            raise HTTPException(status_code=409, detail=str(blad)) from blad
+    return RedirectResponse(EKRAN.sciezka, status_code=303)
 
 
 @router.post(f"{EKRAN.sciezka}/monitoring")

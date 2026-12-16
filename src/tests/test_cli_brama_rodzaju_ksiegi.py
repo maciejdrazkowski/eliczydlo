@@ -96,6 +96,7 @@ _POLECENIA_KSIEGI: tuple[tuple[str, ...], ...] = (
     ("ksiegi", "okres", "otworz", "--nazwa", "2027",
      "--od", "2027-01-01", "--do", "2027-12-31"),
     ("ksiegi", "okres", "lista"),
+    ("ksiegi", "likwidacja", "otworz", "--data", "2027-09-30", "--podstawa", "uchwala 1/2027"),
     ("ksiegi", "konto", "zasiej", "--od", "2027-01-01"),
     ("ksiegi", "konto", "lista"),
     ("ksiegi", "dekret", "lista", "--okres", "1"),
