@@ -15,6 +15,8 @@ from eliczydlo.__main__ import main
 from eliczydlo.core import db
 from tests.conftest import NIP_TESTOWY, oznacz_profil_vat
 
+_IBAN_WLASNY = "PL61109010140000071219812874"
+
 
 @pytest.fixture
 def repo(tmp_path: Path) -> Path:
@@ -77,6 +79,7 @@ def _wystaw_fakture_offline(repo: Path) -> int:
 
 
 def test_cli_metoda_kasowa_tak_odmawia_fakture_bez_numeru(repo, capsys):
+    assert _uruchom(repo, "bank", "rachunek", "dodaj", "--nazwa", "Firma Testowa", "--iban", _IBAN_WLASNY, "--domyslny") == 0
     assert _uruchom(repo, "podatki", "profil", "ustaw-metode-kasowa", "--id", "1", "--metoda-kasowa", "tak") == 0
     assert "metodę kasową w profilu nr 1: tak" in capsys.readouterr().out
 

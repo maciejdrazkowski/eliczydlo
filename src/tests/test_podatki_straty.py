@@ -44,12 +44,12 @@ def test_polowa_liczy_sie_od_pierwotnej_straty_a_nie_od_reszty():
     assert straty.maks_odliczenie(_strata(), istniejace, 2027, jednorazowe=False, dochod_roku=D("80000")) == D("50000")
 
 
-def test_strata_5000_z_2026_w_2027_odlicza_do_polowy_2500_takze_jednorazowo():
-    # Art. 9 ust. 3 pkt 1: w kolejnym roku do 50 % straty, czyli 2 500 zł z 5 000 zł. Pkt 2 (odliczenie jednorazowe)
-    # mieści się w 5 000 000 zł, ale też nie wyżej niż 50 % straty, więc wynik jest ten sam.
+def test_strata_5000_z_2026_w_2027_odlicza_do_polowy_albo_jednorazowo_do_5_mln():
+    # Art. 9 ust. 3 pkt 1: w kolejnym roku do 50 % straty, czyli 2 500 zł z 5 000 zł.
+    # Pkt 2: jednorazowo do 5 000 000 zł, czyli cała strata 5 000 zł (dochod 80 000 zł nie ogranicza).
     strata = _strata("5000", rok=2026)
     assert straty.maks_odliczenie(strata, [], 2027, jednorazowe=False, dochod_roku=D("80000")) == D("2500")
-    assert straty.maks_odliczenie(strata, [], 2027, jednorazowe=True, dochod_roku=D("80000")) == D("2500")
+    assert straty.maks_odliczenie(strata, [], 2027, jednorazowe=True, dochod_roku=D("80000")) == D("5000")
 
 
 def test_okres_to_piec_lat_po_roku_powstania():
