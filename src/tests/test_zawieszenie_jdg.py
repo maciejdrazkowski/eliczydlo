@@ -21,16 +21,19 @@ from decimal import Decimal
 import pytest
 
 from eliczydlo.__main__ import main
+from eliczydlo.core import config as core_config
+from eliczydlo.core import db
 from eliczydlo.bledy import FakturyError, NieprawidloweDaneError
 from eliczydlo.faktury import wystaw as faktury_wystaw
 from eliczydlo.kpir import model as kpir_model
 from eliczydlo.podatki import deklaracja
 from eliczydlo.podatki import profil as podatki_profil
 from eliczydlo.podatki import skladka_roczna, skladki_spoleczne
+from eliczydlo.uslugi import inicjacja
 from eliczydlo.uslugi import zakupy_zagraniczne
 from eliczydlo.uslugi import zawieszenie as uslugi_zawieszenie
 from eliczydlo.uslugi import zus as uslugi_zus
-from tests.conftest import kontekst_testowy, oznacz_podmiot
+from tests.conftest import NIP_TESTOWY, kontekst_testowy, oznacz_podmiot
 from tests.test_uslugi_rozliczenie_procesy import _zasiej_podmiot
 
 OD_DZIALALNOSCI = date(2026, 7, 14)
@@ -293,6 +296,94 @@ def test_cli_dodaje_zawieszenie_i_odmawia_krotkiego(tmp_path, capsys):
     wyjscie = capsys.readouterr().out
     assert "1: od 2027-02-01 do 2027-03-31, podstawa: wniosek testowy" in wyjscie
     assert "2027-04-01" not in wyjscie
+
+
+def test_zawieszenie_jdg_bez_konca_przechodzi_w_usludze(miesieczny):
+    """Art. 23 ust. 1 ustawy Prawo przedsiębiorców: wpisany do CEIDG zawiesza działalność
+    na czas nieokreślony. Okres bez daty końca od 1.02.2027 zapisuje się jako `do` puste
+    i obejmuje każdy dzień po początku."""
+    cfg, conn = miesieczny
+    id_okresu = uslugi_zawieszenie.dodaj(
+        cfg,
+        conn,
+        kontekst_testowy(),
+        od_tekst="2027-02-01",
+        do_tekst="",
+        podstawa="wniosek testowy",
+    )
+    assert [(z.id, z.od, z.do) for z in uslugi_zawieszenie.lista(conn)] == [
+        (id_okresu, date(2027, 2, 1), None)
+    ]
+    assert podatki_profil.czy_zawieszona(conn, date(2027, 1, 31)) is False
+    assert podatki_profil.czy_zawieszona(conn, date(2027, 2, 1)) is True
+    assert podatki_profil.czy_zawieszona(conn, date(2040, 1, 1)) is True
+
+
+def test_zawieszenie_jdg_26_miesiecy_przechodzi_w_usludze(miesieczny):
+    """Art. 23 ust. 1 ustawy Prawo przedsiębiorców nie podaje górnej granicy dla CEIDG;
+    limit 24 miesięcy z art. 23 ust. 2 dotyczy wpisu do KRS. Ręcznie: od 1.02.2027 do
+    31.03.2029 to 26 miesięcy kalendarzowych (luty 2027 do marca 2029 włącznie)."""
+    cfg, conn = miesieczny
+    uslugi_zawieszenie.dodaj(
+        cfg,
+        conn,
+        kontekst_testowy(),
+        od_tekst="2027-02-01",
+        do_tekst="2029-03-31",
+        podstawa="wniosek testowy",
+    )
+    assert [(z.od, z.do) for z in uslugi_zawieszenie.lista(conn)] == [
+        (date(2027, 2, 1), date(2029, 3, 31))
+    ]
+    assert podatki_profil.czy_zawieszona(conn, date(2029, 3, 31)) is True
+    assert podatki_profil.czy_zawieszona(conn, date(2029, 4, 1)) is False
+
+
+def test_cli_zawieszenie_bez_konca_zapisuje_sie_jako_odwolanie(tmp_path, capsys):
+    _cfg, conn = _zasiej_podmiot(tmp_path, "miesieczna")
+    oznacz_podmiot(conn)
+    conn.close()
+    assert (
+        main(
+            [
+                "--config", str(tmp_path / "config.toml"), "podatki", "zawieszenie", "dodaj",
+                "--od", "2027-02-01", "--podstawa", "wniosek testowy",
+            ]
+        )
+        == 0
+    )
+    assert "Zapisano zawieszenie nr 1 od 2027-02-01 do odwołania." in capsys.readouterr().out
+    assert main(["--config", str(tmp_path / "config.toml"), "podatki", "zawieszenie", "lista"]) == 0
+    assert "1: od 2027-02-01 do odwołania, podstawa: wniosek testowy" in capsys.readouterr().out
+
+
+def test_spolka_nie_dostaje_zawieszenia_w_torze_jdg(tmp_path):
+    """Spółka nie zawiesza działalności w tym torze: brama KPiR odmawia przed zapisem,
+    więc okres 25 miesięcy nie trafia do `okres_zawieszenia`. Limit 24 miesięcy z art. 23
+    ust. 2 ustawy Prawo przedsiębiorców (KRS) należy do zawieszenia spółki, którego
+    program jeszcze nie prowadzi."""
+    inicjacja.zaloz_podmiot(
+        tmp_path,
+        kontekst=kontekst_testowy("założenie spółki"),
+        nip=NIP_TESTOWY,
+        nazwa="Testowa sp. z o.o.",
+        data_rozpoczecia=date(2026, 1, 1),
+        forma_prawna="sp_zoo",
+    )
+    assert (
+        main(
+            [
+                "--config", str(tmp_path / "config.toml"), "podatki", "zawieszenie", "dodaj",
+                "--od", "2027-02-01", "--do", "2029-02-28", "--podstawa", "wniosek testowy",
+            ]
+        )
+        == 1
+    )
+    conn = db.polacz(core_config.wczytaj(sciezka_config=str(tmp_path / "config.toml")).sciezka("baza_danych"))
+    try:
+        assert conn.execute("SELECT COUNT(*) FROM okres_zawieszenia").fetchone()[0] == 0
+    finally:
+        conn.close()
 
 
 def _umowa_placowa(rodzaj: str, od: date, do: date | None):
