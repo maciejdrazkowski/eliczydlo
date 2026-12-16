@@ -16,10 +16,11 @@ pytest.importorskip("PySide6", reason="test GUI wymaga PySide6 (extras `gui`)")
 pytestmark = pytest.mark.gui
 
 from eliczydlo.core import config as core_config
+from eliczydlo.core import db
 from eliczydlo.gui.screens.platnosci_miesiaca import EkranPlatnosciMiesiaca
 from eliczydlo.gui.watek_bazy import WatekBazy
 from eliczydlo.uslugi import inicjacja
-from tests.conftest import kontekst_testowy
+from tests.conftest import kontekst_testowy, oznacz_profil_vat
 
 NIP_SPOLKA_CYWILNA = "6312000059"
 OKRES = "2026-09"
@@ -41,7 +42,14 @@ def _zaloz(katalog: Path, rejestr: Path):
 @pytest.fixture
 def cywilna(tmp_path, _rejestr_podmiotow_pod_tmp):
     (tmp_path / "sekrety").mkdir()
-    return _zaloz(tmp_path / "firma-cywilna", _rejestr_podmiotow_pod_tmp)
+    wynik = _zaloz(tmp_path / "firma-cywilna", _rejestr_podmiotow_pod_tmp)
+    # Bez profilu VAT płatności nie mają wiersza VAT („VAT nie dotyczy”), a test go oczekuje.
+    conn = db.polacz(wynik.sciezka_bazy)
+    try:
+        oznacz_profil_vat(conn)
+    finally:
+        conn.close()
+    return wynik
 
 
 def test_ekran_platnosci_spolki_cywilnej_vat_bez_pit_i_zaliczki_w_banerze(qtbot, cywilna, pomost_zadan):

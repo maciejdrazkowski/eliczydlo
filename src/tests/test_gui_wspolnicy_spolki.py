@@ -19,7 +19,7 @@ from pathlib import Path
 
 from eliczydlo.core import config as core_config
 from eliczydlo.gui.okno_glowne import OknoGlowne
-from eliczydlo.gui.screens.wspolnicy_spolki import EkranWspolnicySpolki
+from eliczydlo.gui.screens.wspolnicy_spolki import _POL_DODAJ, EkranWspolnicySpolki
 from eliczydlo.gui.stan_aplikacji import StanAplikacji
 from eliczydlo.gui.watek_bazy import WatekBazy
 from eliczydlo.uslugi import inicjacja
@@ -129,7 +129,12 @@ def test_dopisanie_wspolnika_z_ekranu_zapisuje_wiersz_i_pokazuje_liste(qtbot, po
         ekran._nazwa.setText("Anna Testowa")
         ekran._udzial.setText("1/2")
         ekran._forma.setCurrentIndex(ekran._forma.findData("liniowy"))
-        with qtbot.waitSignal(watek.wynik_gotowy, timeout=5000):
+        # Pierwsza odpowiedź po starcie ekranu to odczyt listy, więc czekamy na odpowiedź na dopisanie.
+        with qtbot.waitSignal(
+            watek.wynik_gotowy,
+            check_params_cb=lambda id_polecenia, _wynik: id_polecenia == _POL_DODAJ,
+            timeout=5000,
+        ):
             ekran._dodaj()
         qtbot.waitUntil(lambda: "Anna Testowa" in ekran._lista.toPlainText(), timeout=5000)
         assert "1/2" in ekran._lista.toPlainText()
