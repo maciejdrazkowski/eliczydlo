@@ -143,6 +143,7 @@ def _pola_wnt(**zmiany: str) -> dict[str, str]:
         "waluta": "EUR",
         "kwota": "1000",
         "stawka": "23",
+        "odliczenie": "pelne",
         "kurs": "4,30",
         "tabela": "173/A/NBP/2026",
     }
@@ -163,6 +164,16 @@ def test_wnt_z_formularza_zapisuje_wiersz_1000_eur_po_430(klient, konto, zegar, 
         "SELECT rodzaj, nr_kontrahenta, netto_pln, podatek_pln FROM rejestr_vat_nabycie_towarow"
     ).fetchone()
     assert tuple(wiersz) == ("WNT", "123456789", "4300.00", "989.00")
+
+
+@pokrywa_mutacje("zapisz_wnt_ue")
+def test_wnt_bez_wyboru_prawa_do_odliczenia_odmawia_i_nie_pisze(klient, konto, zegar, ustawienia, baza_ksiegowa):
+    csrf = zaloguj(klient, zegar)
+    pola = _pola_wnt()
+    del pola["odliczenie"]
+    odp = klient.post("/vat-ue/nabycie-wnt", data={"csrf": csrf, "token_operacji": TOKEN, **pola})
+    assert "Wybierz prawo do odliczenia VAT" in odp.text
+    assert baza_ksiegowa.execute("SELECT COUNT(*) FROM rejestr_vat_nabycie_towarow").fetchone()[0] == 0
 
 
 @pokrywa_mutacje("zapisz_wnt_ue")
@@ -190,12 +201,13 @@ def test_import_z_formularza_zapisuje_k25_k26(klient, konto, zegar, ustawienia, 
             "waluta": "USD",
             "kwota": "2000",
             "stawka": "23",
+            "odliczenie": "pelne",
             "kurs": "3,70",
             "tabela": "170/A/NBP/2026",
         },
     )
     # 2000 USD x 3,70 = 7400,00 zł; 23 % = 1702,00 zł.
-    assert "Import zapisany w okresie 2026-09: podstawa 7400.00 zł, VAT 1702.00 zł." in odp.text
+    assert "Import zapisany w okresie 2026-09: podstawa 7400.00 zł, VAT 1702.00 zł, do odliczenia 1702.00 zł (K_43)." in odp.text
     wiersz = baza_ksiegowa.execute(
         "SELECT rodzaj, netto_pln, podatek_pln FROM rejestr_vat_nabycie_towarow"
     ).fetchone()
@@ -267,3 +279,35 @@ def test_stawka_krajowa_bez_numeru_faktury_to_odmowa(klient, konto, zegar, ustaw
     )
     assert "Podaj numer id faktury sprzedaży" in odp.text
     assert baza_ksiegowa.execute("SELECT COUNT(*) FROM stawka_krajowa_wywozu").fetchone()[0] == 0
+
+
+@pokrywa_mutacje("ustaw_odliczenie_nabycia_ue")
+def test_odliczenie_nabycia_z_formularza_uzupelnia_wiersz_bez_prawa(
+    klient, konto, zegar, ustawienia, baza_ksiegowa
+):
+    csrf = zaloguj(klient, zegar)
+    # Wiersz sprzed wyboru prawa do odliczenia (kolumny NULL, jak po migracji 0206).
+    klient.post("/vat-ue/nabycie-wnt", data={"csrf": csrf, "token_operacji": TOKEN, **_pola_wnt()})
+    baza_ksiegowa.execute(
+        "UPDATE rejestr_vat_nabycie_towarow SET prawo_do_odliczenia = NULL, vat_do_odliczenia_pln = NULL"
+    )
+    baza_ksiegowa.commit()
+
+    odp = klient.post(
+        "/vat-ue/nabycie-odliczenie",
+        data={"csrf": csrf, "token_operacji": "token-odliczenie-0123456789abcdef", "nabycie_id": "1", "odliczenie": "brak"},
+    )
+    assert "Prawo do odliczenia zapisane dla nabycia 1." in odp.text
+    wiersz = baza_ksiegowa.execute(
+        "SELECT prawo_do_odliczenia, vat_do_odliczenia_pln FROM rejestr_vat_nabycie_towarow"
+    ).fetchone()
+    assert tuple(wiersz) == ("brak", None)
+
+
+def test_odliczenie_nabycia_bez_numeru_to_odmowa(klient, konto, zegar, ustawienia, baza_ksiegowa):
+    csrf = zaloguj(klient, zegar)
+    odp = klient.post(
+        "/vat-ue/nabycie-odliczenie",
+        data={"csrf": csrf, "token_operacji": "token-odliczenie-0123456789abcdef", "nabycie_id": "", "odliczenie": "pelne"},
+    )
+    assert "Podaj id nabycia" in odp.text
