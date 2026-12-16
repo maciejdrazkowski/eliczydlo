@@ -172,6 +172,8 @@ def test_migruj_jest_idempotentny(conn: sqlite3.Connection):
         "0173_sprawozdanie_zatrudnienie",
         "0174_polityka_konto_emerytalne",
         "0175_sprawozdanie_podpis_badanie",
+        "0176_dywidenda",
+        "0177_odsetki_wspolnika",
         "0179_profil_cit_forma_ryczalt",
         "0182_osoba_odpowiedzialna_ksiag",
         "0183_typ_dowodu_dekretu",
@@ -181,6 +183,9 @@ def test_migruj_jest_idempotentny(conn: sqlite3.Connection):
         "0187_podatki_lokalne",
         "0188_sprawozdanie_teksty",
         "0189_stawka_vat_spisu_zakonczenia",
+        "0192_estonski_zawiadomienie",
+        "0193_estonski_podstawa",
+        "0194_dywidenda_estonski",
     ]
     assert druga_runda == []  # nic nowego do zastosowania
 

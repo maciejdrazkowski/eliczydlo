@@ -1,0 +1,230 @@
+"""Ekran „Estoński CIT” na stronie: warunki, ZAW-RD, podstawa, wpłaty i CIT-8E.
+
+Każda mutacja sprawdza SKUTEK w bazie albo w dzienniku, a nie sam kod odpowiedzi. Odmowa nie zostawia
+wiersza. Zegar strony to 1.10.2026 (`web/pomocnicze.py`), więc ZAW-RD za 2026 rok jest w terminie.
+"""
+
+from __future__ import annotations
+
+from datetime import date
+
+import pytest
+
+from eliczydlo.klienci import sesja as sesja_bazy
+from eliczydlo.uslugi import cit as uslugi_cit
+from tests.web.dane_ekranow import liczba
+from tests.web.mapa_pokrycia import pokrywa_mutacje
+from tests.web.pomocnicze import zaloguj
+
+TOKEN = "tokenTestowyEstonski01"
+SPOLKA = pytest.mark.parametrize("forma_prawna", ["sp_zoo"])
+WARUNKI = {
+    "przychody_pasywne_ponizej_50": "tak",
+    "zatrudnienie_lub_wydatki": "tak",
+    "wspolnicy_osoby_fizyczne": "tak",
+    "brak_udzialow_w_innych_podmiotach": "tak",
+    "brak_sprawozdan_msr": "tak",
+    "brak_wylaczen_art_28k": "tak",
+}
+
+
+def _kontekst(ustawienia):
+    return sesja_bazy.nowy_kontekst(ustawienia.cfg.firma_nip, zrodlo="test", powod="test")
+
+
+def _kartoteka_przed_ryczaltem(ustawienia, conn) -> None:
+    uslugi_cit.ustal_profil(
+        conn,
+        kontekst=_kontekst(ustawienia),
+        obowiazuje_od=date(2020, 1, 1),
+        status_podatnika="pozostaly",
+        czestotliwosc_zaliczek="miesieczna",
+        podstawa="Testowa podstawa statusu: spółka z ograniczoną odpowiedzialnością",
+    )
+
+
+def _zapisz_warunki(klient, csrf: str, *, odpowiedzi: dict[str, str] | None = None):
+    dane = {"csrf": csrf, "token_operacji": TOKEN, "od": "2026-01-01", **(odpowiedzi or WARUNKI)}
+    return klient.post("/estonski/oswiadczenia", data=dane)
+
+
+def _zloz_zawiadomienie(klient, csrf: str, *, data_zlozenia: str = "2026-01-20"):
+    return klient.post(
+        "/estonski/zawiadomienie",
+        data={
+            "csrf": csrf,
+            "token_operacji": TOKEN + "zaw",
+            "od": "2026-01-01",
+            "data_zlozenia": data_zlozenia,
+            "stawka": "maly",
+        },
+    )
+
+
+@SPOLKA
+def test_ekran_pokazuje_cztery_czesci_i_nic_nie_zapisuje(klient, csrf_sesji, ustawienia, baza_ksiegowa, forma_prawna):
+    _kartoteka_przed_ryczaltem(ustawienia, baza_ksiegowa)
+    przed = liczba(baza_ksiegowa, "SELECT count(*) FROM dziennik_zdarzen")
+
+    odp = klient.get("/estonski")
+
+    assert odp.status_code == 200
+    assert "1. Warunki wejścia w ryczałt" in odp.text
+    assert "4. Deklaracja CIT-8E" in odp.text
+    assert liczba(baza_ksiegowa, "SELECT count(*) FROM dziennik_zdarzen") == przed
+
+
+def test_jdg_nie_ma_ekranu_estonski(klient, konto, zegar, ustawienia, baza_ksiegowa):
+    zaloguj(klient, zegar)
+    assert klient.get("/estonski").status_code == 404
+
+
+@SPOLKA
+@pokrywa_mutacje("zapisz_oswiadczenia_estonski")
+def test_oswiadczenia_zostaja_w_tabeli_i_w_dzienniku(klient, csrf_sesji, ustawienia, baza_ksiegowa, forma_prawna):
+    _kartoteka_przed_ryczaltem(ustawienia, baza_ksiegowa)
+
+    odp = _zapisz_warunki(klient, csrf_sesji)
+
+    assert odp.status_code == 200
+    assert "Zapisano odpowiedzi na warunki wejścia za okres od 2026-01-01." in odp.text
+    assert liczba(baza_ksiegowa, "SELECT count(*) FROM estonski_oswiadczenie WHERE spelnia = 1") == 6
+    assert liczba(
+        baza_ksiegowa, "SELECT count(*) FROM dziennik_zdarzen WHERE operacja = ?", "estonski.oswiadczenie"
+    ) == 6
+
+
+@SPOLKA
+def test_niespelniony_warunek_odmawia_i_nie_zostawia_zawiadomienia(
+    klient, csrf_sesji, ustawienia, baza_ksiegowa, forma_prawna
+):
+    _kartoteka_przed_ryczaltem(ustawienia, baza_ksiegowa)
+    _zapisz_warunki(klient, csrf_sesji, odpowiedzi=dict(WARUNKI, zatrudnienie_lub_wydatki="nie"))
+
+    odp = _zloz_zawiadomienie(klient, csrf_sesji)
+
+    assert "Warunek wejścia w ryczałt nie jest spełniony: zatrudnienie_lub_wydatki" in odp.text
+    assert liczba(baza_ksiegowa, "SELECT count(*) FROM estonski_zawiadomienie") == 0
+
+
+@SPOLKA
+@pokrywa_mutacje("zloz_zawiadomienie_estonski")
+def test_zawiadomienie_ustawia_ryczalt_w_kartotece(klient, csrf_sesji, ustawienia, baza_ksiegowa, forma_prawna):
+    _kartoteka_przed_ryczaltem(ustawienia, baza_ksiegowa)
+    _zapisz_warunki(klient, csrf_sesji)
+
+    odp = _zloz_zawiadomienie(klient, csrf_sesji)
+
+    assert odp.status_code == 200
+    assert "Zawiadomienie ZAW-RD zapisane: ryczałt od 2026-01-01." in odp.text
+    assert liczba(baza_ksiegowa, "SELECT count(*) FROM estonski_zawiadomienie WHERE status_stawki = 'maly'") == 1
+    assert liczba(
+        baza_ksiegowa,
+        "SELECT count(*) FROM profil_cit WHERE status_podatnika = 'ryczalt' AND obowiazuje_od = '2026-01-01'",
+    ) == 1
+
+
+@SPOLKA
+def test_zawiadomienie_po_terminie_odmawia_bez_wiersza(klient, csrf_sesji, ustawienia, baza_ksiegowa, forma_prawna):
+    _kartoteka_przed_ryczaltem(ustawienia, baza_ksiegowa)
+    _zapisz_warunki(klient, csrf_sesji)
+
+    odp = _zloz_zawiadomienie(klient, csrf_sesji, data_zlozenia="2026-02-01")
+
+    assert "jest po terminie" in odp.text
+    assert liczba(baza_ksiegowa, "SELECT count(*) FROM estonski_zawiadomienie") == 0
+
+
+@SPOLKA
+@pokrywa_mutacje("dodaj_podstawe_estonski")
+def test_pozycja_podstawy_liczy_ryczalt_i_zostaje_w_bazie(
+    klient, csrf_sesji, ustawienia, baza_ksiegowa, forma_prawna
+):
+    _kartoteka_przed_ryczaltem(ustawienia, baza_ksiegowa)
+    _zapisz_warunki(klient, csrf_sesji)
+    _zloz_zawiadomienie(klient, csrf_sesji)
+
+    odp = klient.post(
+        "/estonski/podstawa",
+        data={
+            "csrf": csrf_sesji, "token_operacji": TOKEN + "poz", "rodzaj": "ukryte_zyski",
+            "data": "2026-03-15", "kwota": "5000", "rok_zysku": "", "opis": "Wypłata bez uchwały",
+        },
+    )
+
+    assert "Pozycja nr 1: ryczałt 500,00 zł, wpłata do 20.04.2026." in odp.text
+    assert liczba(baza_ksiegowa, "SELECT ryczalt_grosze FROM estonski_podstawa WHERE id = 1") == 50000
+    assert liczba(
+        baza_ksiegowa, "SELECT count(*) FROM dziennik_zdarzen WHERE operacja = ?", "estonski.podstawa"
+    ) == 1
+
+
+@SPOLKA
+@pokrywa_mutacje("zaplac_podstawe_estonski")
+def test_wplata_zapisuje_zaplacone_i_odmawia_nadplaty(klient, csrf_sesji, ustawienia, baza_ksiegowa, forma_prawna):
+    _kartoteka_przed_ryczaltem(ustawienia, baza_ksiegowa)
+    _zapisz_warunki(klient, csrf_sesji)
+    _zloz_zawiadomienie(klient, csrf_sesji)
+    klient.post(
+        "/estonski/podstawa",
+        data={
+            "csrf": csrf_sesji, "token_operacji": TOKEN + "poz", "rodzaj": "ukryte_zyski",
+            "data": "2026-03-15", "kwota": "5000", "rok_zysku": "", "opis": "x",
+        },
+    )
+
+    nadplata = klient.post(
+        "/estonski/zaplata",
+        data={"csrf": csrf_sesji, "token_operacji": TOKEN + "n", "podstawa_id": "1", "kwota": "501"},
+    )
+    assert "przekroczyłyby należny ryczałt pozycji" in nadplata.text
+    assert liczba(baza_ksiegowa, "SELECT zaplacono_grosze FROM estonski_podstawa WHERE id = 1") == 0
+
+    odp = klient.post(
+        "/estonski/zaplata",
+        data={"csrf": csrf_sesji, "token_operacji": TOKEN + "z", "podstawa_id": "1", "kwota": "300"},
+    )
+    assert "Wpłata zapisana: pozycja nr 1" in odp.text
+    assert liczba(baza_ksiegowa, "SELECT zaplacono_grosze FROM estonski_podstawa WHERE id = 1") == 30000
+
+
+@SPOLKA
+@pokrywa_mutacje("cit8e_estonski")
+def test_cit8e_zapisuje_plik_i_wpis_w_dzienniku(klient, csrf_sesji, ustawienia, baza_ksiegowa, forma_prawna):
+    _kartoteka_przed_ryczaltem(ustawienia, baza_ksiegowa)
+    _zapisz_warunki(klient, csrf_sesji)
+    _zloz_zawiadomienie(klient, csrf_sesji)
+
+    odp = klient.post(
+        "/estonski/cit8e",
+        data={
+            "csrf": csrf_sesji, "token_operacji": TOKEN + "c", "rok": "2027",
+            "imie": "Jan", "nazwisko": "Kowalski", "data_wypelnienia": "2028-02-01",
+        },
+    )
+
+    assert "CIT-8E za 2027 zapisany i zwalidowany schematem: CIT-8E_2027.xml." in odp.text
+    plik = ustawienia.cfg.sciezka("biezace") / "2027" / "cit" / "CIT-8E_2027.xml"
+    assert plik.exists()
+    assert b"<P_224>Jan</P_224>" in plik.read_bytes()
+    assert liczba(
+        baza_ksiegowa, "SELECT count(*) FROM dziennik_zdarzen WHERE operacja = ?", "estonski.cit8e.generuj"
+    ) == 1
+
+
+@SPOLKA
+def test_cit8e_za_2026_odmawia_bez_pliku(klient, csrf_sesji, ustawienia, baza_ksiegowa, forma_prawna):
+    _kartoteka_przed_ryczaltem(ustawienia, baza_ksiegowa)
+    _zapisz_warunki(klient, csrf_sesji)
+    _zloz_zawiadomienie(klient, csrf_sesji)
+
+    odp = klient.post(
+        "/estonski/cit8e",
+        data={
+            "csrf": csrf_sesji, "token_operacji": TOKEN + "c2", "rok": "2026",
+            "imie": "Jan", "nazwisko": "Kowalski", "data_wypelnienia": "2027-02-01",
+        },
+    )
+
+    assert "rozpoczętego po 31.12.2026" in odp.text
+    assert not (ustawienia.cfg.sciezka("biezace") / "2026" / "cit").exists()

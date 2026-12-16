@@ -226,6 +226,9 @@ MAPA: dict[str, Wpis] = {
     "ustaw_adres_pit11": Wpis("deklaracje_place", "5d"),
     "wystaw_pit11": Wpis("deklaracje_place", "5d"),
     "zapisz_wniosek_pit11": Wpis("deklaracje_place", "5d"),
+    # Dywidenda i odsetki od pożyczki wspólnika (KSH art. 193-195, PIT art. 30a): ten sam ekran płatnika.
+    "zapisz_dywidende": Wpis("deklaracje_place", "5d"),
+    "zapisz_odsetki_wspolnika": Wpis("deklaracje_place", "5d"),
     # Ekran „Płace > DRA i RCA płatnika” (E5c, etap 5c, tor obu ksiąg): plik KEDU z osobami,
     # odnotowanie, wpłata składek płatnika (E3c), nkup spółki. Testy w
     # `test_gui_dra_rca_platnika.py` i `web/test_web_dra_rca_platnika*.py`.
@@ -277,6 +280,12 @@ MAPA: dict[str, Wpis] = {
     "dodaj_przychod_ryczalt": Wpis("ryczalt", "2"),
     "skoryguj_przychod_ryczalt": Wpis("ryczalt", "2"),
     "zapisz_jpk_ewp": Wpis("ryczalt", "2"),
+    # Estoński CIT: okno, strona i CLI `estonski` wołają te same funkcje adaptera.
+    "zapisz_oswiadczenia_estonski": Wpis("estonski", "5e"),
+    "zloz_zawiadomienie_estonski": Wpis("estonski", "5e"),
+    "dodaj_podstawe_estonski": Wpis("estonski", "5e"),
+    "zaplac_podstawe_estonski": Wpis("estonski", "5e"),
+    "cit8e_estonski": Wpis("estonski", "5e"),
 }
 
 

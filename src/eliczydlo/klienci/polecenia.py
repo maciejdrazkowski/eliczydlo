@@ -186,6 +186,8 @@ from eliczydlo.uslugi import kursy as uslugi_kursy
 from eliczydlo.uslugi import zamkniecie_okresu as uslugi_zamkniecie_okresu
 from eliczydlo.uslugi import prognoza_gotowki as uslugi_prognoza_gotowki
 from eliczydlo.uslugi import os_podatkow as uslugi_os_podatkow
+from eliczydlo.uslugi import dywidenda as uslugi_dywidenda
+from eliczydlo.uslugi import estonski as uslugi_estonski
 from eliczydlo.uslugi import place as uslugi_place
 from eliczydlo.uslugi import pit37 as uslugi_pit37
 from eliczydlo.uslugi import podatki as uslugi_podatki
@@ -4855,6 +4857,168 @@ def zapisz_wniosek_pit11(
         rok=rok,
         pesel=pesel,
         data_wniosku=data_wniosku,
+    )
+
+
+def zapisz_dywidende(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    rodzaj: str,
+    wspolnik: str,
+    rok_obrotowy: int,
+    uchwala: date,
+    dzien_dywidendy: date | None,
+    kwota: Decimal,
+    data_wyplaty: date | None,
+    podstawa_zaliczki: Decimal | None = None,
+    podzial_id: int | None = None,
+    udzial: Decimal | None = None,
+) -> uslugi_dywidenda.WynikDywidendy:
+    """„Dywidenda” i „Zaliczka na dywidendę”: wpis wypłaty wspólnikowi, podatek 19 % przy wypłacie
+    i termin wpłaty (KSH art. 193-195, PIT art. 30a ust. 1 pkt 4). `cfg` jest tu tylko dla
+    jednolitego kształtu adapterów; wpis nie zależy od konfiguracji."""
+    return uslugi_dywidenda.zapisz_dywidende(
+        conn,
+        kontekst=kontekst,
+        rodzaj=rodzaj,
+        wspolnik=wspolnik,
+        rok_obrotowy=rok_obrotowy,
+        uchwala=uchwala,
+        dzien_dywidendy=dzien_dywidendy,
+        kwota=kwota,
+        data_wyplaty=data_wyplaty,
+        podstawa_zaliczki=podstawa_zaliczki,
+        podzial_id=podzial_id,
+        udzial=udzial,
+    )
+
+
+def zapisz_odsetki_wspolnika(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    wspolnik: str,
+    kwota: Decimal,
+    data_wyplaty: date | None,
+) -> uslugi_dywidenda.WynikOdsetek:
+    """„Odsetki od pożyczki wspólnika”: wpis odsetek, które spółka wypłaca wspólnikowi, 19 % przy
+    wypłacie (PIT art. 30a ust. 1 pkt 1). `cfg` jak przy dywidendzie."""
+    return uslugi_dywidenda.zapisz_odsetki_wspolnika(
+        conn,
+        kontekst=kontekst,
+        wspolnik=wspolnik,
+        kwota=kwota,
+        data_wyplaty=data_wyplaty,
+    )
+
+
+# --- Estoński CIT (ryczałt od dochodów spółek) ---
+#
+# Adaptery okna i strony. Każdy woła tę samą funkcję `uslugi.estonski`, co polecenie CLI
+# `estonski`, i zaczyna od bramy CIT: podmiot płacący PIT nie wchodzi w ten tor.
+
+
+def zapisz_oswiadczenia_estonski(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    okres_od: date,
+    odpowiedzi: dict[str, bool],
+) -> None:
+    """Odpowiedzi człowieka na warunki wejścia w ryczałt (art. 28j i 28k ustawy o CIT)."""
+    uslugi_cit.wymagaj_cit(cfg)
+    uslugi_estonski.zapisz_oswiadczenia(conn, kontekst=kontekst, okres_od=okres_od, odpowiedzi=odpowiedzi)
+
+
+def oswiadczenia_estonski(cfg: Konfiguracja, conn: sqlite3.Connection, *, okres_od: date) -> dict[str, bool]:
+    uslugi_cit.wymagaj_cit(cfg)
+    return uslugi_estonski.oswiadczenia(conn, okres_od=okres_od)
+
+
+def zloz_zawiadomienie_estonski(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    okres_od: date,
+    data_zlozenia: date,
+    status_stawki: str,
+    dzisiaj: date,
+) -> uslugi_estonski.Zawiadomienie:
+    """Zawiadomienie ZAW-RD: wybór ryczałtu w kartotece CIT, z odmową po terminie."""
+    uslugi_cit.wymagaj_cit(cfg)
+    return uslugi_estonski.zloz_zawiadomienie(
+        conn,
+        kontekst=kontekst,
+        okres_od=okres_od,
+        data_zlozenia=data_zlozenia,
+        status_stawki=status_stawki,
+        data_rozpoczecia=cfg.data_rozpoczecia,
+        dzisiaj=dzisiaj,
+    )
+
+
+def dodaj_podstawe_estonski(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    rodzaj: str,
+    data: date,
+    kwota: Decimal,
+    rok_zysku: int | None,
+    opis: str,
+) -> uslugi_estonski.WynikPodstawy:
+    """Pozycja podstawy ryczałtu: podział, pokrycie straty, ukryte zyski albo wydatki."""
+    uslugi_cit.wymagaj_cit(cfg)
+    return uslugi_estonski.dodaj_podstawe(
+        conn, kontekst=kontekst, rodzaj=rodzaj, data=data, kwota=kwota, rok_zysku=rok_zysku, opis=opis
+    )
+
+
+def zaplac_podstawe_estonski(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    podstawa_id: int,
+    kwota_zl: int,
+) -> uslugi_estonski.Podstawa:
+    """Wpłata ryczałtu od pozycji, w pełnych złotych."""
+    uslugi_cit.wymagaj_cit(cfg)
+    return uslugi_estonski.zaplac(conn, kontekst=kontekst, podstawa_id=podstawa_id, kwota_zl=kwota_zl)
+
+
+def zestawienie_estonski(cfg: Konfiguracja, conn: sqlite3.Connection, *, rok: int) -> uslugi_estonski.Zestawienie:
+    uslugi_cit.wymagaj_cit(cfg)
+    return uslugi_estonski.zestawienie(conn, rok=rok)
+
+
+def cit8e_estonski(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    rok: int,
+    imie: str,
+    nazwisko: str,
+    data_wypelnienia: date,
+    nadpisz: bool = False,
+) -> uslugi_estonski.WynikCit8E:
+    """Deklaracja CIT-8E za rok, zwalidowana schematem MF przed zapisem pliku."""
+    return uslugi_estonski.cit8e(
+        cfg,
+        conn,
+        kontekst=kontekst,
+        rok=rok,
+        imie=imie,
+        nazwisko=nazwisko,
+        data_wypelnienia=data_wypelnienia,
+        nadpisz=nadpisz,
     )
 
 

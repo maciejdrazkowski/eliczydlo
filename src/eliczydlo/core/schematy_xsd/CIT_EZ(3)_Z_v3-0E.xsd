@@ -1,0 +1,252 @@
+<?xml version="1.0" encoding="utf-8"?>
+<xsd:schema xmlns:xsd="http://www.w3.org/2001/XMLSchema" xmlns:czez="http://crd.gov.pl/xml/schematy/dziedzinowe/mf/2026/10/07/eD/CITEZ/" xmlns:etd="http://crd.gov.pl/xml/schematy/dziedzinowe/mf/2022/09/13/eD/DefinicjeTypy/" targetNamespace="http://crd.gov.pl/xml/schematy/dziedzinowe/mf/2026/10/07/eD/CITEZ/" elementFormDefault="qualified" attributeFormDefault="unqualified" xml:lang="pl">
+	<xsd:import namespace="http://crd.gov.pl/xml/schematy/dziedzinowe/mf/2022/09/13/eD/DefinicjeTypy/" schemaLocation="http://crd.gov.pl/xml/schematy/dziedzinowe/mf/2022/09/13/eD/DefinicjeTypy/StrukturyDanych_v12-0E.xsd"/>
+	<!--Załącznik do deklaracji CIT-8E.-->
+	<xsd:complexType name="TNaglowek_CIT_EZ">
+		<xsd:annotation>
+			<xsd:documentation>Nagłówek deklaracji</xsd:documentation>
+		</xsd:annotation>
+		<xsd:sequence>
+			<xsd:element name="KodFormularza">
+				<xsd:complexType>
+					<xsd:simpleContent>
+						<xsd:extension base="czez:TKodFormularza_CIT_EZ">
+							<xsd:attribute name="kodSystemowy" type="xsd:string" use="required" fixed="CIT/EZ (3)"/>
+							<xsd:attribute name="wersjaSchemy" type="xsd:string" use="required" fixed="3-0E"/>
+						</xsd:extension>
+					</xsd:simpleContent>
+				</xsd:complexType>
+			</xsd:element>
+			<xsd:element name="WariantFormularza" type="xsd:byte" fixed="3"/>
+			<xsd:element name="OkresOd">
+				<xsd:complexType>
+					<xsd:simpleContent>
+						<xsd:extension base="czez:TLData">
+							<xsd:attribute name="poz" type="xsd:string" use="required" fixed="P_4"/>
+						</xsd:extension>
+					</xsd:simpleContent>
+				</xsd:complexType>
+			</xsd:element>
+			<xsd:element name="OkresDo">
+				<xsd:complexType>
+					<xsd:simpleContent>
+						<xsd:extension base="czez:TLData">
+							<xsd:attribute name="poz" type="xsd:string" use="required" fixed="P_5"/>
+						</xsd:extension>
+					</xsd:simpleContent>
+				</xsd:complexType>
+			</xsd:element>
+		</xsd:sequence>
+	</xsd:complexType>
+	<xsd:simpleType name="TLData">
+		<xsd:annotation>
+			<xsd:documentation>Ograniczenie dla daty</xsd:documentation>
+		</xsd:annotation>
+		<xsd:restriction base="etd:TData">
+			<xsd:minInclusive value="2027-01-01"/>
+		</xsd:restriction>
+	</xsd:simpleType>
+	<xsd:simpleType name="TIloscDni">
+		<xsd:annotation>
+			<xsd:documentation>Ograniczenie ilości dni</xsd:documentation>
+		</xsd:annotation>
+		<xsd:restriction base="etd:TKwota2Nieujemna">
+			<xsd:maxInclusive value="366"/>
+		</xsd:restriction>
+	</xsd:simpleType>
+	<xsd:simpleType name="TKodFormularza_CIT_EZ">
+		<xsd:annotation>
+			<xsd:documentation>Symbol wzoru formularza</xsd:documentation>
+		</xsd:annotation>
+		<xsd:restriction base="xsd:string">
+			<xsd:enumeration value="CIT/EZ"/>
+		</xsd:restriction>
+	</xsd:simpleType>
+	<xsd:element name="Zalacznik_CIT_EZ">
+		<xsd:annotation>
+			<xsd:documentation>Informacja o danych uprawniających do opodatkowania ryczałtem od dochodów spółek</xsd:documentation>
+		</xsd:annotation>
+		<xsd:complexType>
+			<xsd:sequence>
+				<xsd:element name="Naglowek" type="czez:TNaglowek_CIT_EZ"/>
+				<xsd:element name="PozycjeSzczegolowe">
+					<xsd:annotation>
+						<xsd:documentation>Rok rozpoczęcia działalności i status podatnika, dane dotyczące przychodów, warunki dotyczące zatrudnienia oraz wynagrodzeń, informacje dodatkowe</xsd:documentation>
+					</xsd:annotation>
+					<xsd:complexType>
+						<xsd:sequence>
+							<!--B. Rok rozpoczęcia działalności i status podatnika-->
+							<xsd:sequence>
+								<xsd:annotation>
+									<xsd:documentation>Rok rozpoczęcia działalności i status podatnika</xsd:documentation>
+								</xsd:annotation>
+								<xsd:element name="P_7" type="etd:TWybor1_2">
+									<xsd:annotation>
+										<xsd:documentation>Podatnik rozpoczął działalność w roku podatkowym, o którym mowa w poz. 4 i 5. Wybór: 1 - tak, 2 - nie</xsd:documentation>
+									</xsd:annotation>
+								</xsd:element>
+								<xsd:element name="P_8" type="etd:TWybor1_2">
+									<xsd:annotation>
+										<xsd:documentation>Podatnik jest małym podatnikiem. Wybór: 1 - tak, 2 - nie</xsd:documentation>
+									</xsd:annotation>
+								</xsd:element>
+							</xsd:sequence>
+							<!--C. Dane dotyczące przychodów-->
+							<xsd:sequence>
+								<xsd:annotation>
+									<xsd:documentation>Dane dotyczące przychodów</xsd:documentation>
+								</xsd:annotation>
+								<xsd:element name="P_9" type="etd:TKwota2Nieujemna">
+									<xsd:annotation>
+										<xsd:documentation>Łączne przychody z działalności</xsd:documentation>
+									</xsd:annotation>
+									<!--Dotyczy przychodów osiągniętych w roku podatkowym poprzedzającym rok, za który jest składana deklaracja CIT-8E.-->
+								</xsd:element>
+								<xsd:element name="P_10" type="etd:TKwota2Nieujemna" minOccurs="0">
+									<xsd:annotation>
+										<xsd:documentation>Przychody osiągnięte z tytułów wymienionych w art. 28j ust. 1 pkt 2 ustawy</xsd:documentation>
+									</xsd:annotation>
+								</xsd:element>
+							</xsd:sequence>
+							<!--D. Warunki dotyczące zatrudnienia oraz wynagrodzeń-->
+							<xsd:sequence minOccurs="0">
+								<xsd:annotation>
+									<xsd:documentation>Warunki dotyczące zatrudnienia oraz wynagrodzeń</xsd:documentation>
+								</xsd:annotation>
+								<xsd:element name="P_11" type="etd:TWybor1_2" minOccurs="0">
+									<xsd:annotation>
+										<xsd:documentation>W roku podatkowym, o którym mowa w poz. 4 i 5, podatnik spełnił warunek, o którym mowa w art. 28j ust. 1 pkt 3 lit. a ustawy</xsd:documentation>
+									</xsd:annotation>
+									<!--Wypełnia podatnik, który w poz. 7 i 8 wybrał wartość 2, lub podatnik, który w poz. 7 zaznaczył wybrał wartość 2 i w poz. 8 wybrał wartość 1, a rok podatkowy wskazany w poz. 4 i 5 nie jest jego pierwszym rokiem podatkowym opodatkowania ryczałtem.-->
+								</xsd:element>
+								<xsd:element name="P_12" type="etd:TWybor1_2" minOccurs="0">
+									<xsd:annotation>
+										<xsd:documentation>W roku podatkowym, o którym mowa w poz. 4 i 5, podatnik spełnił warunek, o którym mowa w art. 28j ust. 1 pkt 3 lit. b ustawy</xsd:documentation>
+									</xsd:annotation>
+									<!--Wypełnia podatnik, który w poz. 7 i 8 wybrał wartość 2, lub podatnik, który w poz. 7 zaznaczył wybrał wartość 2 i w poz. 8 wybrał wartość 1, a rok podatkowy wskazany w poz. 4 i 5 nie jest jego pierwszym rokiem podatkowym opodatkowania ryczałtem.-->
+								</xsd:element>
+								<xsd:element name="P_13" type="etd:TWybor1_2" minOccurs="0">
+									<xsd:annotation>
+										<xsd:documentation>W roku podatkowym, o którym mowa w poz. 4 i 5, podatnik spełnił warunek, o którym mowa w art. 28j ust. 2 pkt 2 ustawy</xsd:documentation>
+									</xsd:annotation>
+									<!--Wypełnia podatnik w pierwszym roku rozpoczęcia działalności oraz w dwóch latach podatkowych bezpośrednio po nim następujących.-->
+								</xsd:element>
+								<xsd:element name="P_14" type="etd:TWybor1_2" minOccurs="0">
+									<xsd:annotation>
+										<xsd:documentation>W roku podatkowym, o którym mowa w poz. 4 i 5, podatnik spełnił warunek, o którym mowa w art. 28j ust. 3 pkt 1 ustawy</xsd:documentation>
+									</xsd:annotation>
+									<!--Wypełnia podatnik, który w poz. 8 zaznaczył kwadrat nr 1, a rok podatkowy wskazany w poz. 4 i 5 jest jego pierwszym rokiem podatkowym opodatkowania ryczałtem.-->
+								</xsd:element>
+								<xsd:element name="P_15" type="etd:TWybor1_2" minOccurs="0">
+									<xsd:annotation>
+										<xsd:documentation>W roku podatkowym, o którym mowa w poz. 4 i 5, podatnik spełnił warunek, o którym mowa w art. 28j ust. 3 pkt 2 ustawy</xsd:documentation>
+									</xsd:annotation>
+									<!--Wypełnia podatnik, który w poz. 8 zaznaczył kwadrat nr 1, a rok podatkowy wskazany w poz. 4 i 5 jest jego pierwszym rokiem podatkowym opodatkowania ryczałtem.-->
+								</xsd:element>
+							</xsd:sequence>
+							<!--E. Informacje dodatkowe-->
+							<xsd:sequence>
+								<xsd:annotation>
+									<xsd:documentation>Informacje dodatkowe</xsd:documentation>
+								</xsd:annotation>
+								<xsd:element name="P_16" type="etd:TWybor1_2">
+									<xsd:annotation>
+										<xsd:documentation>Podatnik posiada udziały (akcje) w kapitale innej spółki. Wybór: 1 - tak, 2 - nie</xsd:documentation>
+									</xsd:annotation>
+								</xsd:element>
+								<xsd:element name="P_17" type="etd:TWybor1_2">
+									<xsd:annotation>
+										<xsd:documentation>Podatnik został utworzony z przekształcenia przedsiębiorcy będącego osobą fizyczną wykonującą we własnym imieniu działalność gospodarczą. Wybór: 1 - tak, 2 - nie</xsd:documentation>
+									</xsd:annotation>
+								</xsd:element>
+								<xsd:element name="P_18" type="etd:TWybor1_2">
+									<xsd:annotation>
+										<xsd:documentation>Podatnik posiada tytuły uczestnictwa w funduszu inwestycyjnym lub w instytucji wspólnego inwestowania. Wybór: 1 - tak, 2 - nie</xsd:documentation>
+									</xsd:annotation>
+								</xsd:element>
+								<xsd:element name="P_19" type="etd:TWybor1_2">
+									<xsd:annotation>
+										<xsd:documentation>Podatnik posiada ogół praw i obowiązków w spółce niebędącej osobą prawną. Wybór: 1 - tak, 2 - nie</xsd:documentation>
+									</xsd:annotation>
+								</xsd:element>
+								<xsd:element name="P_20" type="etd:TWybor1_2">
+									<xsd:annotation>
+										<xsd:documentation>Podatnik posiada inne prawa majątkowe związane z prawem do otrzymania świadczenia jako założyciel (fundator) lub beneficjent fundacji, trustu lub innego podmiotu albo stosunku prawnego o charakterze powierniczym. Wybór: 1 - tak, 2 - nie</xsd:documentation>
+									</xsd:annotation>
+								</xsd:element>
+								<xsd:element name="P_21" type="etd:TWybor1_2">
+									<xsd:annotation>
+										<xsd:documentation>Podatnik sporządza za okres opodatkowania ryczałtem sprawozdania finansowe zgodnie z MSR na podstawie art. 45 ust. 1a i 1b ustawy z dnia 29 września 1994 r. o rachunkowości  (Dz. U. z 2023 r. poz. 120 i 295). Wybór: 1 - tak, 2 - nie</xsd:documentation>
+									</xsd:annotation>
+								</xsd:element>
+								<xsd:element name="P_22" type="etd:TWybor1_2">
+									<xsd:annotation>
+										<xsd:documentation>Podatnik jest przedsiębiorstwem finansowym, o których mowa w art. 15c ust. 16 ustawy. Wybór: 1 - tak, 2 - nie</xsd:documentation>
+									</xsd:annotation>
+								</xsd:element>
+								<xsd:element name="P_23" type="etd:TWybor1_2">
+									<xsd:annotation>
+										<xsd:documentation>Podatnik jest instytucją pożyczkową w rozumieniu art. 5 pkt 2a ustawy z dnia 12 maja 2011 r. o kredycie konsumenckim  (Dz. U. z 2023 r. poz. 1028 i 1723). Wybór: 1 - tak, 2 - nie</xsd:documentation>
+									</xsd:annotation>
+								</xsd:element>
+								<xsd:element name="P_24" type="etd:TWybor1_2">
+									<xsd:annotation>
+										<xsd:documentation>Podatnik osiąga dochody, o których mowa w art. 17 ust. 1 pkt 34 lub 34a ustawy. Wybór: 1 - tak, 2 - nie</xsd:documentation>
+									</xsd:annotation>
+								</xsd:element>
+								<xsd:element name="P_25" type="etd:TWybor1_2">
+									<xsd:annotation>
+										<xsd:documentation>Podatnik został postawiony w stan upadłości lub likwidacji. Wybór: 1 - tak, 2 - nie</xsd:documentation>
+									</xsd:annotation>
+								</xsd:element>
+								<xsd:element name="P_26" type="etd:TWybor1_2">
+									<xsd:annotation>
+										<xsd:documentation>Podatnik został utworzony w wyniku połączenia lub podziału. Wybór: 1 - tak, 2 - nie</xsd:documentation>
+									</xsd:annotation>
+									<!--W roku podatkowym, w którym podatnik rozpoczął działalność, oraz w roku podatkowym bezpośrednio po nim następującym, nie krócej jednak niż przez okres 24 miesięcy.-->
+								</xsd:element>
+								<xsd:element name="P_27" type="etd:TWybor1_2">
+									<xsd:annotation>
+										<xsd:documentation>Podatnik został utworzony przez osoby prawne, osoby fizyczne albo jednostki organizacyjne niemające osobowości prawnej wnoszące, tytułem wkładów niepieniężnych na poczet kapitału podatnika, składniki majątku uzyskane przez te osoby albo jednostki w wyniku likwidacji innych podatników, jeżeli te osoby albo jednostki posiadały udziały (akcje) tych innych likwidowanych podatników. Wybór: 1 - tak, 2 - nie</xsd:documentation>
+									</xsd:annotation>
+									<!--W roku podatkowym, w którym podatnik rozpoczął działalność, oraz w roku podatkowym bezpośrednio po nim następującym, nie krócej jednak niż przez okres 24 miesięcy.-->
+								</xsd:element>
+								<xsd:element name="P_28" type="etd:TWybor1_2">
+									<xsd:annotation>
+										<xsd:documentation>Podatnik został utworzony przez osoby prawne, osoby fizyczne albo jednostki organizacyjne niemające osobowości prawnej, jeżeli w roku podatkowym, w którym podatnik został utworzony, lub w roku podatkowym bezpośrednio po nim następującym, zostało do niego wniesione na poczet kapitału uprzednio prowadzone przedsiębiorstwo, zorganizowana część przedsiębiorstwa albo składniki majątku tego przedsiębiorstwa o wartości przekraczającej łącznie równowartość w złotych kwoty 10 000 euro. Wybór: 1 - tak, 2 - nie</xsd:documentation>
+									</xsd:annotation>
+									<!--Kwotę 10 000 euro przeliczyć należy według średniego kursu euro ogłaszanego przez Narodowy Bank Polski w pierwszym dniu roboczym miesiąca poprzedzającego miesiąc, w którym wniesiono te składniki majątku, w zaokrągleniu do 1000 zł, przy czym wartość tych składników oblicza się stosując odpowiednio przepisy art. 14 ustawy.-->
+								</xsd:element>
+								<xsd:element name="P_29" type="etd:TWybor1_2">
+									<xsd:annotation>
+										<xsd:documentation>Podatnik został podzielony przez wydzielenie. Wybór: 1 - tak, 2 - nie</xsd:documentation>
+									</xsd:annotation>
+									<!--W roku podatkowym, w którym dokonano podziału albo wniesiono wkład, oraz w roku podatkowym bezpośrednio po nim następującym, nie krócej jednak niż przez okres 24 miesięcy.-->
+								</xsd:element>
+								<xsd:element name="P_30" type="etd:TWybor1_2">
+									<xsd:annotation>
+										<xsd:documentation>Podatnik wniósł tytułem wkładu do innego podmiotu, w tym na poczet kapitału, uprzednio prowadzone przez siebie przedsiębiorstwo, zorganizowaną część przedsiębiorstwa albo składniki majątku tego przedsiębiorstwa o wartości przekraczającej łącznie równowartość w złotych kwoty 10 000 euro. Wybór: 1 - tak, 2 - nie</xsd:documentation>
+									</xsd:annotation>
+									<!--Kwotę 10 000 euro przeliczyć należy według średniego kursu euro ogłaszanego przez Narodowy Bank Polski w pierwszym dniu roboczym miesiąca poprzedzającego miesiąc, w którym wniesiono te składniki majątku, w zaokrągleniu do 1000 zł, przy czym wartość tych składników oblicza się stosując odpowiednio przepisy art. 14 ustawy.-->
+									<!-- -->
+									<!--W roku podatkowym, w którym dokonano podziału albo wniesiono wkład, oraz w roku podatkowym bezpośrednio po nim następującym, nie krócej jednak niż przez okres 24 miesięcy.-->
+								</xsd:element>
+								<xsd:element name="P_31" type="etd:TWybor1_2">
+									<xsd:annotation>
+										<xsd:documentation>Podatnik wniósł tytułem wkładu do innego podmiotu, w tym na poczet kapitału, składniki majątku uzyskane przez tego podatnika w wyniku likwidacji innych podatników, jeżeli ten podatnik posiadał udziały (akcje) tych innych likwidowanych podatników. Wybór: 1 - tak, 2 - nie</xsd:documentation>
+									</xsd:annotation>
+									<!--W roku podatkowym, w którym dokonano podziału albo wniesiono wkład, oraz w roku podatkowym bezpośrednio po nim następującym, nie krócej jednak niż przez okres 24 miesięcy.-->
+								</xsd:element>
+								<xsd:element name="P_32" type="etd:TWybor1_2">
+									<xsd:annotation>
+										<xsd:documentation>Podatnik prowadzi księgi rachunkowe i nie sporządza sprawozdań finansowych zgodnie z MSR. Wybór: 1 - tak, 2 - nie</xsd:documentation>
+									</xsd:annotation>
+								</xsd:element>
+							</xsd:sequence>
+						</xsd:sequence>
+					</xsd:complexType>
+				</xsd:element>
+			</xsd:sequence>
+		</xsd:complexType>
+	</xsd:element>
+</xsd:schema>

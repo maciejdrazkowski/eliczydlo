@@ -43,6 +43,7 @@ IKONY_EKRANOW: dict[str, str] = {
     "podatki": "podatek",
     "ryczalt": "podatek",
     "cit": "podatek",
+    "estonski": "podatek",
     "jpk_kr_pd": "ksiega",
     "vat_jpk": "plik",
     "ile_odlozyc": "portfel",
@@ -113,7 +114,7 @@ _SKROTY: tuple[tuple[str, tuple[str, ...], str], ...] = (
     ("Pulpit", ("pulpit",), "pulpit"),
     ("Faktury", ("faktury_sprzedaz", "faktury_zakup"), "faktury"),
     ("Bank", ("bank",), "bank"),
-    ("Podatki", ("podatki", "cit"), "podatek"),
+    ("Podatki", ("podatki", "cit", "estonski"), "podatek"),
 )
 
 

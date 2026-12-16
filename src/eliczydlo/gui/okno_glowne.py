@@ -45,6 +45,7 @@ from eliczydlo.gui.screens.centrum_diagnostyka import EkranCentrumDiagnostyka
 from eliczydlo.gui.screens.centrum_podmioty import EkranCentrumPodmioty
 from eliczydlo.gui.screens.centrum_ustawienia_firmy import EkranCentrumUstawieniaFirmy
 from eliczydlo.gui.screens.cit import EkranCit
+from eliczydlo.gui.screens.estonski import EkranEstonski
 from eliczydlo.gui.screens.jpk_kr_pd import EkranJpkKrPd
 from eliczydlo.gui.screens.podatki_lokalne import EkranPodatkiLokalne
 from eliczydlo.gui.screens.deklaracje_place import EkranDeklaracjePlace
@@ -302,6 +303,7 @@ _GRUPY: tuple[Grupa, ...] = (
             # Podatek dochodowy od osób prawnych — odpowiednik pozycji
             # „Podatki" powyżej, tylko dla spółki.
             Pozycja("Podatek CIT", "podatki", "cit", TYLKO_KSIEGI_HANDLOWE),
+            Pozycja("Estoński CIT", "podatki", "estonski", TYLKO_KSIEGI_HANDLOWE),
             Pozycja("JPK_KR_PD", "podatki", "jpk_kr_pd", TYLKO_KSIEGI_HANDLOWE),
             # Decyzje i deklaracje podatków lokalnych JDG wpisuje człowiek; spółka ich jeszcze nie ma.
             Pozycja("Podatki lokalne", "podatki", "podatki_lokalne", TYLKO_KPIR),
@@ -712,6 +714,7 @@ class OknoGlowne(QMainWindow):
             EkranSprawozdanie(cfg, watek) if ksiegi_handlowe else None
         )
         self._ekran_cit = EkranCit(cfg, watek) if ksiegi_handlowe else None
+        self._ekran_estonski = EkranEstonski(cfg, watek) if ksiegi_handlowe else None
         self._ekran_jpk_kr_pd = EkranJpkKrPd(cfg, watek) if ksiegi_handlowe else None
         self._ekran_podatki_lokalne = EkranPodatkiLokalne(cfg, watek) if not ksiegi_handlowe else None
 
@@ -774,6 +777,7 @@ class OknoGlowne(QMainWindow):
             "obroty_salda": self._ekran_obroty_salda,
             "sprawozdanie": self._ekran_sprawozdanie,
             "cit": self._ekran_cit,
+            "estonski": self._ekran_estonski,
             "jpk_kr_pd": self._ekran_jpk_kr_pd,
             "podatki_lokalne": self._ekran_podatki_lokalne,
         }

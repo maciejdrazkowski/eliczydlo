@@ -217,6 +217,23 @@ def termin_wplat_ppk(okres: str) -> Termin:
     )
 
 
+def termin_zryczaltowanego_podatku(data_pobrania: date) -> Termin:
+    """Wpłata zryczałtowanego podatku pobranego przy wypłacie dywidendy, zaliczki albo odsetek
+    od pożyczki wspólnika (PIT art. 42 ust. 1): 20. dnia miesiąca następującego po miesiącu
+    pobrania, z przesunięciem na dzień roboczy jak przy `termin_pit4`."""
+    rok_t, miesiac_t = _nastepny_miesiac(data_pobrania.year, data_pobrania.month)
+    ustawowa = date(rok_t, miesiac_t, REGULA_PIT4_DZIEN)
+    return Termin(
+        data=przesun_na_dzien_roboczy(ustawowa),
+        opis=(
+            f"Zryczałtowany podatek od wypłaty z {data_pobrania.strftime('%d.%m.%Y')} "
+            "(dywidenda, zaliczka albo odsetki od pożyczki wspólnika): wpłata na mikrorachunek "
+            "podatkowy"
+        ),
+        data_ustawowa=ustawowa,
+    )
+
+
 #: Zestaw liczony, gdy wołający nie poda własnego — DOKŁADNIE ten, który
 #: liczył ten moduł przed rozgałęzieniem po formie prawnej. Domyślnik jest
 #: tu ZGODNY z regułą „program nie zgaduje": nie zastępuje brakującej

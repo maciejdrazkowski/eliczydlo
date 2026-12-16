@@ -31,6 +31,12 @@ _GROSZ = Decimal("0.01")
 _SEPARATORY_TYSIECY = (" ", " ")
 
 
+def kwota_groszy(grosze: int) -> Decimal:
+    """Kwota z groszy (liczba całkowita, jak w bazie) jako `Decimal` w złotych. Widoki (okno, strona)
+    nie importują `decimal`, więc zamianę robi ta funkcja, a nie ekran."""
+    return Decimal(grosze) / 100
+
+
 def parsuj_kwote(tekst: str) -> Decimal:
     """Zamienia napis wpisany przez użytkownika na `Decimal`.
 
