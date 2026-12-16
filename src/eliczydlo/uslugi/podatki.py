@@ -2766,7 +2766,11 @@ def _powod_braku_stawek(rok: int) -> str:
 
 
 def _pozycja_pit36l(
-    conn: sqlite3.Connection, rok: int, *, stawki_dostepne: bool
+    conn: sqlite3.Connection,
+    rok: int,
+    *,
+    stawki_dostepne: bool,
+    od_dzialalnosci: date,
 ) -> PozycjaListyKontrolnej:
     """`podatki.pit36l_roczny.wylicz(conn, rok)` — wołane dla WYNIKU
     logicznego („czy da się policzyć”), nie dla kwot: te pokazuje
@@ -2784,7 +2788,7 @@ def _pozycja_pit36l(
             powod=_powod_braku_stawek(rok),
         )
     try:
-        pit36l_roczny.wylicz(conn, rok, od_dzialalnosci=cfg.data_rozpoczecia)
+        pit36l_roczny.wylicz(conn, rok, od_dzialalnosci=od_dzialalnosci)
     except (KpirError, PodatkiError) as blad:
         return PozycjaListyKontrolnej(
             nazwa=POZYCJA_PIT36L,
@@ -3176,7 +3180,7 @@ def dane_rozliczenia_rocznego(
     else:
         stawki_dostepne = stawki.czy_dostepne(rok)
         pozycje = (
-            _pozycja_pit36l(conn, rok, stawki_dostepne=stawki_dostepne),
+            _pozycja_pit36l(conn, rok, stawki_dostepne=stawki_dostepne, od_dzialalnosci=cfg.data_rozpoczecia),
             _pozycja_skladka_roczna(
                 cfg, conn, rok, dzis=dzis, stawki_dostepne=stawki_dostepne
             ),
