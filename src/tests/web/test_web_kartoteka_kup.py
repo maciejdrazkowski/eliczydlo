@@ -23,8 +23,8 @@ def test_nieodplatne_powolanie_dostaje_tylko_brak():
     assert "powolanie/nie" not in dla["podwyzszone"]
 
 
-def test_pole_zarzadu_z_formularza_brak_wyboru_to_none():
-    # Brak wyboru nie staje się „nie”: usługa odmówi powołania bez odpowiedzi.
-    assert trasa._zarzad_z_formularza("tak") is True
-    assert trasa._zarzad_z_formularza("nie") is False
-    assert trasa._zarzad_z_formularza("") is None
+def test_pole_tak_nie_z_formularza_brak_wyboru_to_none():
+    # Brak wyboru nie staje się „nie”: usługa odmówi powołania albo dzieła bez odpowiedzi.
+    assert trasa._tak_nie_z_formularza("tak") is True
+    assert trasa._tak_nie_z_formularza("nie") is False
+    assert trasa._tak_nie_z_formularza("") is None

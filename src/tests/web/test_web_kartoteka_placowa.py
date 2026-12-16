@@ -342,13 +342,32 @@ def test_student_do_26_z_oswiadczeniem_daje_zakres_zdrowotne_bez_pesel_w_dzienni
 def test_dzielo_z_kup_tworcy_ze_strony_bez_kodu_i_skladek(klient, konto, csrf_sesji, ustawienia):
     odp = _umowa(
         klient, csrf_sesji, rodzaj="umowa_o_dzielo", kup="tworca", kod_tytulu="brak",
-        pit2="nie", wymiar_etatu="",
+        pit2="nie", wymiar_etatu="", dzielo_na_rzecz_pracodawcy="nie",
     )
     assert odp.status_code == 200 and "Zapisano umowę" in odp.text, odp.text
     assert wiersze(ustawienia, "SELECT rodzaj, kup, kod_tytulu FROM umowa_placowa") == [
         ("umowa_o_dzielo", "tworca", None)
     ]
     assert wiersze(ustawienia, "SELECT COUNT(*) FROM zakres_skladek_umowy") == [(0,)]
+
+
+def test_dzielo_bez_odpowiedzi_o_pracodawce_odmawia_bez_wiersza(klient, konto, csrf_sesji, ustawienia):
+    odp = _umowa(
+        klient, csrf_sesji, rodzaj="umowa_o_dzielo", kup="tworca", kod_tytulu="brak",
+        pit2="nie", wymiar_etatu="",
+    )
+    assert "Zapisano umowę" not in odp.text
+    assert "na rzecz własnego pracodawcy" in odp.text, odp.text
+    assert wiersze(ustawienia, "SELECT COUNT(*) FROM umowa_placowa") == [(0,)]
+
+
+def test_dzielo_na_rzecz_pracodawcy_ze_strony_zapisuje_odpowiedz(klient, konto, csrf_sesji, ustawienia):
+    odp = _umowa(
+        klient, csrf_sesji, rodzaj="umowa_o_dzielo", kup="tworca", kod_tytulu="brak",
+        pit2="nie", wymiar_etatu="", dzielo_na_rzecz_pracodawcy="tak",
+    )
+    assert "Zapisano umowę" in odp.text, odp.text
+    assert wiersze(ustawienia, "SELECT dzielo_na_rzecz_pracodawcy FROM umowa_placowa") == [(1,)]
 
 
 def test_pit2_dla_dwoch_platnikow_bez_oswiadczenia_odmawia_bez_wiersza(klient, konto, csrf_sesji, ustawienia):

@@ -10902,7 +10902,7 @@ def _polecenie_place_umowa_dodaj(args: argparse.Namespace) -> int:
     """`place umowa dodaj` — osoba zgłaszana przez płatnika i jej umowa.
     PESEL czyta się z wejścia standardowego, nie z argumentu (jak w
     `podatki profil-ubezpieczonego`): argument zostaje w historii powłoki."""
-    from eliczydlo.uslugi import place as uslugi_place
+    from eliczydlo.klienci import polecenia
 
     pesel = sys.stdin.readline().strip()
     if not pesel:
@@ -10910,7 +10910,7 @@ def _polecenie_place_umowa_dodaj(args: argparse.Namespace) -> int:
         return 1
     cfg, conn = _otworz_baze(args)
     try:
-        nowy_id = uslugi_place.zapisz_umowe_placowa(
+        nowy_id = polecenia.zapisz_umowe_placowa(
             cfg,
             conn,
             kontekst=_kontekst(cfg, "place umowa dodaj"),
@@ -10929,6 +10929,9 @@ def _polecenie_place_umowa_dodaj(args: argparse.Namespace) -> int:
             ppk=args.ppk,
             ppk_rezygnacja_tekst=args.ppk_rezygnacja,
             zarzad_inny_platnik=None if args.zarzad_inny_platnik is None else args.zarzad_inny_platnik == "tak",
+            dzielo_na_rzecz_pracodawcy=None
+            if args.dzielo_na_rzecz_pracodawcy is None
+            else args.dzielo_na_rzecz_pracodawcy == "tak",
             wymiar_etatu=args.wymiar_etatu,
             dobrowolne_chorobowe=args.chorobowe,
             oswiadczenie=args.oswiadczenie,
@@ -11381,11 +11384,11 @@ def _polecenie_place_lista_pozycje(args: argparse.Namespace) -> int:
 
 def _polecenie_place_umowa_skoryguj(args: argparse.Namespace) -> int:
     """`place umowa skoryguj` — zmiana pól umowy. Odmowa, gdy zmiana dotyka okresu rozliczonego w DRA."""
-    from eliczydlo.uslugi import place as uslugi_place
+    from eliczydlo.klienci import polecenia
 
     cfg, conn = _otworz_baze(args)
     try:
-        uslugi_place.skoryguj_umowe_placowa(
+        polecenia.skoryguj_umowe_placowa(
             cfg,
             conn,
             kontekst=_kontekst(cfg, "place umowa skoryguj"),
@@ -11402,6 +11405,9 @@ def _polecenie_place_umowa_skoryguj(args: argparse.Namespace) -> int:
             ppk=args.ppk,
             ppk_rezygnacja_tekst=args.ppk_rezygnacja,
             zarzad_inny_platnik=None if args.zarzad_inny_platnik is None else args.zarzad_inny_platnik == "tak",
+            dzielo_na_rzecz_pracodawcy=None
+            if args.dzielo_na_rzecz_pracodawcy is None
+            else args.dzielo_na_rzecz_pracodawcy == "tak",
             wymiar_etatu=args.wymiar_etatu,
             dobrowolne_chorobowe=args.chorobowe,
             oswiadczenie=args.oswiadczenie,
@@ -16541,6 +16547,10 @@ def _uruchom(argv: list[str] | None = None) -> int:
         help="tylko powołanie, wymagane: członek zarządu także u innego płatnika",
     )
     place_umowa_dodaj.add_argument(
+        "--dzielo-na-rzecz-pracodawcy", default=None, choices=["tak", "nie"],
+        help="tylko umowa o dzieło, wymagane: czy dzieło wykonujesz na rzecz własnego pracodawcy (art. 8 ust. 2a)",
+    )
+    place_umowa_dodaj.add_argument(
         "--wymiar-etatu", default=None, metavar="L/M",
         help="tylko umowa o pracę, wymagane: wymiar etatu jako ułamek, np. 1/1 albo 1/2",
     )
@@ -16622,6 +16632,10 @@ def _uruchom(argv: list[str] | None = None) -> int:
     place_umowa_skoryguj.add_argument(
         "--zarzad-inny-platnik", default=None, choices=["tak", "nie"],
         help="tylko powołanie, wymagane: członek zarządu także u innego płatnika",
+    )
+    place_umowa_skoryguj.add_argument(
+        "--dzielo-na-rzecz-pracodawcy", default=None, choices=["tak", "nie"],
+        help="tylko umowa o dzieło, wymagane: czy dzieło wykonujesz na rzecz własnego pracodawcy (art. 8 ust. 2a)",
     )
     place_umowa_skoryguj.add_argument(
         "--wymiar-etatu", default=None, metavar="L/M",

@@ -327,6 +327,7 @@ def _umowa_dzielo(cfg, conn, *, pesel: str) -> int:
         pit2=False,
         ppk="nie_uczestniczy",
         dobrowolne_chorobowe=False,
+        dzielo_na_rzecz_pracodawcy=False,
     )
 
 
