@@ -47,7 +47,7 @@ Plik prowadzi zmiany widoczne dla użytkownika, od wersji 0.1.0. Nowe wpisy traf
 **Bezpieczeństwo danych**
 
 - Sprawdzenie nowej wersji to jedno zapytanie do GitHuba, tylko na polecenie. Przy starcie program sprawdza wersję wyłącznie wtedy, gdy to włączysz w configu.
-- Przed aktualizacją program robi kopię bazy i zapisuje w dzienniku, do której wersji się przenosisz.
+- Przed aktualizacją kopię bazy robisz poleceniem `aktualizacja kopia` albo przyciskiem w oknie. Dziennik zapisuje, do której wersji się przenosisz.
 - Wniosek o certyfikat KSeF program składa przez API KSeF, z okna, ze strony albo z wiersza poleceń.
 
 ### Dodano
