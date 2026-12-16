@@ -11,6 +11,7 @@ cofnięciu zielono."""
 
 from __future__ import annotations
 
+import json
 import re
 
 import pytest
@@ -228,13 +229,17 @@ def test_usuniecie_nieistniejacego_zawieszenia_ze_strony_to_odmowa(klient, konto
     assert "Nie ma okresu zawieszenia nr 999" in odp.text
     assert liczba_dziennika(ustawienia, "zawieszenie_usuniete") == 0
 @pokrywa_mutacje("potwierdz_kurs_malego_podatnika")
-def test_kurs_malego_podatnika_zapisuje_kurs_i_wpis_dziennika(
-    klient, konto, csrf_sesji, ustawienia, monkeypatch
+def test_kurs_malego_podatnika_zleca_kolejke_a_worker_zapisuje_kurs(
+    klient, konto, csrf_sesji, ustawienia, baza_ksiegowa, monkeypatch
 ):
+    """Strona nie ma sieci: POST zleca zadanie `maly_podatnik_kurs`, a kurs zapisuje worker tą samą
+    funkcją co CLI. Dowodem jest wiersz kursu i wpis dziennika po obsłudze kolejki, nie odpowiedź HTTP."""
     from decimal import Decimal
 
     from eliczydlo.kursy import nbp
     from eliczydlo.kursy.nbp import WynikKursu
+    from eliczydlo.podatki.maly_podatnik import OPERACJA_KURS_MALEGO
+    from eliczydlo.worker import petla
 
     def kurs_dnia(waluta, dzien, client=None):
         return WynikKursu(
@@ -246,17 +251,37 @@ def test_kurs_malego_podatnika_zapisuje_kurs_i_wpis_dziennika(
         )
 
     monkeypatch.setattr(nbp, "kurs_dnia", kurs_dnia)
-    from eliczydlo.podatki.maly_podatnik import OPERACJA_KURS_MALEGO
-
     przed = liczba_dziennika(ustawienia, OPERACJA_KURS_MALEGO)
+    dane = {"csrf": csrf_sesji, "token_operacji": TOKEN + "k", "rok": "2027"}
+
+    odp = klient.post("/profile-podatkowe/kurs", data=dane)
+
+    assert odp.status_code == 200, odp.text
+    zadania = wiersze(ustawienia, "SELECT rodzaj, parametry FROM kolejka_zadan")
+    assert [(rodzaj, json.loads(parametry)) for rodzaj, parametry in zadania] == [
+        ("maly_podatnik_kurs", {"rok": 2027})
+    ]
+    assert wiersze(ustawienia, "SELECT rok FROM maly_podatnik_kurs") == []
+
+    # Ten sam token drugi raz to to samo zadanie, bez drugiego wiersza.
+    assert klient.post("/profile-podatkowe/kurs", data=dane).status_code == 200
+    assert len(wiersze(ustawienia, "SELECT id FROM kolejka_zadan")) == 1
+
+    assert petla.obsluz_jedno(ustawienia.cfg, baza_ksiegowa) is not None
+    assert wiersze(ustawienia, "SELECT stan FROM kolejka_zadan") == [("zakonczone",)]
+    assert wiersze(ustawienia, "SELECT kurs, tabela FROM maly_podatnik_kurs WHERE rok = 2027") == [
+        ("4.3770", "193/A/NBP/2026")
+    ]
+    assert liczba_dziennika(ustawienia, OPERACJA_KURS_MALEGO) == przed + 1
+
+
+def test_kurs_z_nieczytelnym_rokiem_to_400_i_nic_nie_jest_zlecane(klient, konto, csrf_sesji, ustawienia):
     odp = klient.post(
         "/profile-podatkowe/kurs",
-        data={"csrf": csrf_sesji, "token_operacji": TOKEN + "k", "rok": "2027"},
+        data={"csrf": csrf_sesji, "token_operacji": TOKEN + "x", "rok": "dwa tysiące"},
     )
-    assert odp.status_code == 200
-    assert "Potwierdzono kurs euro na 2027" in odp.text
-    assert liczba_dziennika(ustawienia, OPERACJA_KURS_MALEGO) == przed + 1
-    assert "4.3770" in odp.text
+    assert odp.status_code == 400
+    assert wiersze(ustawienia, "SELECT id FROM kolejka_zadan") == []
 
 
 @pokrywa_mutacje("zapisz_podstawe_zaliczek_uproszczonych")

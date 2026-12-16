@@ -14,16 +14,18 @@ from __future__ import annotations
 from fastapi import APIRouter, Form, Request
 from fastapi.responses import Response
 
-from eliczydlo.bledy import NieprawidloweDaneError
+from eliczydlo.bledy import KolejkaError, NieprawidloweDaneError
 from eliczydlo.klienci import polecenia
 from eliczydlo.podatki import profil as podatki_profil
 from eliczydlo.podatki import urzedy as podatki_urzedy
 from eliczydlo.podatki.profil import WYLACZENIA_ART113_UST13
+from eliczydlo.uslugi import kolejka
 from eliczydlo.web import operacje
 from eliczydlo.web.akcje import data_z_napisu, fragment_historii, uruchom, uzupelnij
 from eliczydlo.web.ekrany import Ekran, Kolumna, KontekstEkranu, otworz, strona_ekranu
 from eliczydlo.uslugi.podatki import wylaczenia_art113_z_tekstu
 from eliczydlo.web.formaty import tekst
+from eliczydlo.web.trasy.zadania import fragment_zadania
 
 router = APIRouter()
 EKRAN = Ekran(klucz="profile_podatkowe", sciezka="/profile-podatkowe")
@@ -226,27 +228,26 @@ def _rok_z_napisu(tekst: str) -> int:
 
 @router.post(f"{EKRAN.sciezka}/kurs")
 def kurs(request: Request, token_operacji: str = Form(""), rok: str = Form("")) -> Response:
-    def wykonaj(kon: KontekstEkranu) -> list[str]:
+    """Kurs NBP małego podatnika idzie kolejką: strona nie ma sieci, a zapis robi worker tą samą
+    funkcją co `maly-podatnik kurs zapisz`. Ten sam token drugi raz to to samo zadanie."""
+    try:
         rok_podatkowy = _rok_z_napisu(rok)
-        wynik = polecenia.potwierdz_kurs_malego_podatnika(
-            kon.conn,
-            kontekst=kon.kontekst(f"strona: kurs euro dla małego podatnika na {rok_podatkowy}"),
-            rok=rok_podatkowy,
-        )
-        return [
-            f"Potwierdzono kurs euro na {rok_podatkowy} r.: {wynik.kurs} zł "
-            f"(tabela {wynik.tabela}, dzień kursu {wynik.dzien_kursu.isoformat()})."
-        ]
-
-    return uruchom(
-        request,
-        EKRAN,
-        operacja="maly_podatnik_kurs",
-        tytul="Kurs euro małego podatnika",
-        token=token_operacji,
-        wykonaj=wykonaj,
-        odswiez=EKRAN.sciezka,
-    )
+    except NieprawidloweDaneError as blad:
+        return fragment_zadania(request, None, blad=str(blad), status=400)
+    token = operacje.sprawdz_token(token_operacji)
+    with otworz(request, EKRAN) as kon:
+        try:
+            zadanie = kolejka.zlec(
+                kon.conn,
+                token,
+                "maly_podatnik_kurs",
+                {"rok": rok_podatkowy},
+                kontekst=kon.kontekst(f"strona: kurs euro dla małego podatnika na {rok_podatkowy}"),
+            )
+        except KolejkaError as blad:
+            status = 409 if blad.kod == "kolejka.konflikt_tokenu" else 400
+            return fragment_zadania(request, None, blad=str(blad), status=status)
+    return fragment_zadania(request, zadanie)
 
 
 @router.post(f"{EKRAN.sciezka}/zaliczka-uproszczona")
@@ -260,6 +261,7 @@ def zaliczka_uproszczona(
     def wykonaj(kon: KontekstEkranu) -> list[str]:
         rok_podatkowy = _rok_z_napisu(rok)
         polecenia.zapisz_podstawe_zaliczek_uproszczonych(
+            kon.cfg,
             kon.conn,
             kontekst=kon.kontekst(f"strona: podstawa zaliczek uproszczonych za {rok_podatkowy}"),
             rok=rok_podatkowy,
