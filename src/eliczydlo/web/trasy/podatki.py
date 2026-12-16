@@ -1359,7 +1359,7 @@ def upo_edeklaracji(
         return odpowiedz_plikiem(zeznanie.sciezka_upo, korzenie=dozwolone_korzenie(kon.cfg))
 
 
-# --- XML PIT-36(32) za rok, z ulgami (migracja 0122) ---
+# --- XML PIT-36(32) za rok, z ulgami (migracja 0218) ---
 #
 # Strona zeznania PIT-36(32) w XML: `GET /podatki/pit36-xml` pokazuje ulgi za rok i
 # formularze; `POST /podatki/pit36-xml` zapisuje plik (ta sama funkcja co CLI

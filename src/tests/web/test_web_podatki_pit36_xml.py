@@ -1,4 +1,4 @@
-"""Zeznanie PIT-36(32) XML na stronie: ulgi (migracja 0122) i plik zeznania.
+"""Zeznanie PIT-36(32) XML na stronie: ulgi (migracja 0218) i plik zeznania.
 
 `POST /podatki/pit36-xml/ulga` i `.../ulga/usun` wołają te same funkcje co CLI
 `podatki pit36-ulgi` i okno (`dodaj_ulge_pit36`, `usun_ulge_pit36`); `POST

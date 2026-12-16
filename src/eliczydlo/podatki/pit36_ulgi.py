@@ -2,7 +2,7 @@
 dzieci do ulgi na dzieci (art. 27f ustawy o PIT), wpłaty na IKZE (art. 26 ust. 1 pkt 2b),
 darowizny (art. 26 ust. 1 pkt 9) i wydatki na internet (art. 26 ust. 1 pkt 6a).
 
-Dane wpisuje człowiek (tabele z migracji 0122, polecenie `podatki pit36-ulgi`). Ten
+Dane wpisuje człowiek (tabele z migracji 0218, polecenie `podatki pit36-ulgi`). Ten
 moduł czyta je i liczy wartości pozycji załącznika PIT/O oraz odliczeń PIT-36. Nie
 zapisuje zeznania i niczego nie wysyła.
 

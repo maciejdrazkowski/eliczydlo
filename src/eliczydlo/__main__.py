@@ -6925,7 +6925,7 @@ def _polecenie_podatki_pit36_xml(args: argparse.Namespace) -> int:
 
 def _polecenie_podatki_pit36_ulgi(args: argparse.Namespace) -> int:
     """`podatki pit36-ulgi dodaj|usun|pokaz --rok RRRR`: ulgi zeznania PIT-36 za rok, których
-    program nie zna z księgi (migracja 0122): dzieci do ulgi na dzieci, wpłaty na IKZE,
+    program nie zna z księgi (migracja 0218): dzieci do ulgi na dzieci, wpłaty na IKZE,
     darowizny i wydatki na internet. Ta sama funkcja co w oknie i na stronie."""
     from eliczydlo.core.kwoty import parsuj_kwote
     from eliczydlo.uslugi import podatki as uslugi_podatki
@@ -14944,7 +14944,7 @@ def _uruchom(argv: list[str] | None = None) -> int:
     pit36_dane_parser.add_argument("--malzonek-koszty", default=None, help="koszty uzyskania, zł (0 gdy brak)")
     pit36_dane_parser.add_argument("--malzonek-zaliczka", default=None, help="zaliczka pobrana przez płatnika, pełne zł (PIT-11)")
 
-    # --- ulgi zeznania PIT-36 za rok (handler: _polecenie_podatki_pit36_ulgi, migracja 0122) ---
+    # --- ulgi zeznania PIT-36 za rok (handler: _polecenie_podatki_pit36_ulgi, migracja 0218) ---
     pit36_ulgi_parser = podatki_sub.add_parser(
         "pit36-ulgi",
         help="ulgi PIT-36 za rok: dzieci do ulgi na dzieci, wpłaty IKZE, darowizny, internet",

@@ -1,4 +1,4 @@
--- Migracja 0122: ulgi i odliczenia zeznania PIT-36(32) za rok, których program nie zna
+-- Migracja 0218: ulgi i odliczenia zeznania PIT-36(32) za rok, których program nie zna
 -- z księgi: dzieci do ulgi na dzieci (art. 27f ustawy o PIT), wpłaty na IKZE (art. 26 ust. 1
 -- pkt 2b), darowizny (art. 26 ust. 1 pkt 9) i wydatki na internet (art. 26 ust. 1 pkt 6a).
 -- Człowiek wpisuje je poleceniem `podatki pit36-ulgi`. Kwoty w groszach, daty RRRR-MM-DD.

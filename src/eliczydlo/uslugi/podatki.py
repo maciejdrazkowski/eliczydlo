@@ -3531,7 +3531,7 @@ RODZAJE_ULG_PIT36 = ("dziecko", "ikze", "darowizna", "internet")
 
 
 def pokaz_ulgi_pit36(cfg: Konfiguracja, conn: sqlite3.Connection, rok: int) -> pit36_ulgi.UlgiZeznania:
-    """Ulgi wpisane do zeznania PIT-36 za `rok` (migracja 0122), także puste. Bramka JDG jak zeznanie."""
+    """Ulgi wpisane do zeznania PIT-36 za `rok` (migracja 0218), także puste. Bramka JDG jak zeznanie."""
     uslugi_kpir.wymagaj_kpir(cfg)
     return pit36_ulgi.wczytaj(conn, rok)
 

@@ -982,7 +982,7 @@ _R8_POD_BRAMA: dict[str, Callable[[Konfiguracja, sqlite3.Connection], object]] =
         cfg, conn, 2026, dzis=_R8_DZIS
     ),
     # zeznanie PIT-36(32) osoby fizycznej i jego dane wpisywane przez człowieka
-    # (adres, małżonek, ulgi z migracji 0122): bramka JDG przed każdym zapisem.
+    # (adres, małżonek, ulgi z migracji 0218): bramka JDG przed każdym zapisem.
     "zeznanie_pit36_xml": lambda cfg, conn: uslugi_podatki.zeznanie_pit36_xml(cfg, conn, 2026, dzis=_R8_DZIS),
     "zapisz_dane_pit36": lambda cfg, conn: uslugi_podatki.zapisz_dane_pit36(
         cfg, conn, 2026, adres=_R8_ADRES_PIT36, malzonek=None
