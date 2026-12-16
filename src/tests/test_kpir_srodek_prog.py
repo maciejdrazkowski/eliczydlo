@@ -123,12 +123,16 @@ def _ksieguj(
     proporcja: Decimal | None = None,
     srodek: bool = False,
 ) -> uslugi_kpir.WynikZaksiegowaniaZakupu:
+    # Koszt wchodzi w miesiącu wystawienia faktury (art. 22 ust. 6b PIT), nie w stałym miesiącu.
+    miesiac = conn.execute(
+        "SELECT substr(data_wystawienia, 1, 7) FROM faktura_zakupu WHERE id = ?", (faktura_id,)
+    ).fetchone()[0]
     return uslugi_kpir.zaksieguj_zakup_i_eksportuj(
         cfg,
         conn,
         faktura_id,
         kontekst=kontekst_testowy(),
-        miesiac="2026-08",
+        miesiac=miesiac,
         kolumna_kosztu=kolumna,
         odliczenie=odliczenie,
         proporcja=proporcja,

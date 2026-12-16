@@ -643,7 +643,9 @@ def _faktura_ksef_bez_kursu(conn: sqlite3.Connection, faktura_id: int) -> sqlite
     Kurs dotyczy tylko faktury KSeF w walucie obcej. Faktura z kursem nie dostaje nowego (program
     nie zmienia zapisanego kursu), a zaksięgowana nie zmienia się wcale: jej wpis KPiR już liczył koszt."""
     conn.row_factory = sqlite3.Row
-    wiersz = conn.execute("SELECT * FROM faktura_zakupu WHERE id = ?", (faktura_id,)).fetchone()
+    wiersz: sqlite3.Row | None = conn.execute(
+        "SELECT * FROM faktura_zakupu WHERE id = ?", (faktura_id,)
+    ).fetchone()
     if wiersz is None:
         raise KsefError(f"Brak faktury zakupu id={faktura_id}.", kod="ksef.brak_faktury_zakupu")
     if wiersz["zrodlo"] != "ksef" or wiersz["waluta"] == "PLN":

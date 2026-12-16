@@ -6104,8 +6104,13 @@ def _polecenie_ksef_uzupelnij_kurs(args: argparse.Namespace) -> int:
         try:
             if args.kurs is None:
                 propozycja = uslugi_ksef.propozycja_kursu_faktury(conn, args.faktura_id)
-                if propozycja.blad is not None:
-                    print(propozycja.komunikat)
+                if (
+                    propozycja.blad is not None
+                    or propozycja.kurs is None
+                    or propozycja.tabela is None
+                    or propozycja.data_publikacji is None
+                ):
+                    print(propozycja.komunikat if propozycja.blad is not None else "NBP nie podał kursu.")
                     return 1
                 print(
                     f"Propozycja NBP dla dnia {propozycja.na_dzien.isoformat()}: kurs "

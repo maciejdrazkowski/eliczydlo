@@ -88,9 +88,12 @@ def _faktura(
 
 
 def _wiersz(conn: sqlite3.Connection, faktura_id: int) -> tuple:
-    return conn.execute(
-        "SELECT kurs_nbp, tabela_nbp, netto_pln FROM faktura_zakupu WHERE id = ?", (faktura_id,)
-    ).fetchone()
+    # Usługa ustawia `row_factory` na Row, więc wynik zamieniamy na krotkę do porównania.
+    return tuple(
+        conn.execute(
+            "SELECT kurs_nbp, tabela_nbp, netto_pln FROM faktura_zakupu WHERE id = ?", (faktura_id,)
+        ).fetchone()
+    )
 
 
 def _uzupelnij(cfg, conn, faktura_id: int, kurs: str = "4,3100", tabela: str = "170/A/NBP/2026"):
