@@ -151,6 +151,8 @@ Plik prowadzi zmiany widoczne dla użytkownika, od wersji 0.1.0. Nowe wpisy traf
 - DRA płatnika z pracownikami i właścicielem JDG: wypadkowa właściciela idzie do kolumny ubezpieczonego (IV.23 i RCA III.B p10), a nie płatnika (IV.26 i RCA III.B p14), bo właściciel finansuje ją sam (art. 16 ust. 4 pkt 1 ustawy o systemie ubezpieczeń społecznych, Dz.U. 2026 poz. 1474). Wypadkowa pracownika bez zmian (art. 16 ust. 3). Sumy IV.37 i IX.02 się nie zmieniają.
 - Cytaty przepisów w komunikatach i opisach zgodne z tekstem ustaw: próg skali zaliczek płatnika (art. 32 ust. 2 pkt 1 i 2 ustawy o PIT), opis grupy składek 05 11 wg załącznika nr 24 pkt I.1 rozporządzenia DU/2026/518, a stanowisko o Funduszu Pracy bez zgadywanego terminu ustawy budżetowej (art. 219 ust. 4 Konstytucji RP).
 
+- Zeznanie PIT-28 odmawia, gdy składka społeczna za miesiąc na ryczałcie, którą kartoteka ubezpieczeń każe płacić, nie jest zapłacona w całości. Dotychczas poz. 98 brała same wpłaty bez tej kontroli, więc brak wpłaty za miesiąc zaniżał odliczenie bez ostrzeżenia. Odmowa jest taka sama jak w PIT-36L i podaje polecenie `podatki wplata dodaj`, którym dopisuje się brakującą wpłatę. Bez migracji.
+
 ### Zmieniono
 
 - Okres ubezpieczenia, który zaczyna się w trakcie miesiąca, przy pełnym ZUS i składkach preferencyjnych nie jest już odmową: program liczy składki od najniższej podstawy zmniejszonej proporcjonalnie do dni (art. 18 ust. 9 ustawy o systemie ubezpieczeń społecznych). Start 13.07.2026 z podstawą 5 652,00 zł daje 3 464,13 zł. Mały ZUS Plus za część miesiąca nadal wymaga wpisu kwoty ręcznie.
