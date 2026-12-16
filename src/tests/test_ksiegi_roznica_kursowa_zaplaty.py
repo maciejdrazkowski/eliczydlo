@@ -1,0 +1,195 @@
+"""Różnica kursowa przy zapłacie zobowiązania w walucie obcej (art. 15a CIT) w księgach spółki.
+
+Liczby policzone ręcznie z przepisu:
+* faktura zakupu 1000,00 EUR netto i 230,00 EUR VAT, brutto 1230,00 EUR, kurs NBP z dnia
+  powstania 4,3100 zł za EUR (art. 15a ust. 2 pkt 2 i ust. 6);
+* zobowiązanie w złotych po kursie z dnia powstania: 1230 x 4,31 = 5301,30 zł;
+* zapłata z rachunku w złotych 5350,00 zł: faktyczny kurs banku 5350,00 / 1230 = 4,35 zł,
+  różnica 5350,00 - 5301,30 = 48,70 zł jest kosztem finansowym (art. 15a ust. 3 pkt 2),
+  konto 755 Wn, a bank 130 Ma;
+* zapłata 5250,00 zł jest mniejsza od zobowiązania 5301,30 zł: z kwoty nie da się odróżnić
+  części faktury od przychodu kursowego, więc program nie zamyka faktury i zostawia ją człowiekowi.
+"""
+
+from __future__ import annotations
+
+import sqlite3
+from datetime import date
+from decimal import Decimal
+from pathlib import Path
+
+import pytest
+
+from eliczydlo.bledy import KsiegiError
+from eliczydlo.core import config as core_config
+from eliczydlo.core import db
+from eliczydlo.core.config import Konfiguracja
+from eliczydlo.ksiegi import dziennik as ksiegi_dziennik
+from eliczydlo.ksiegi import model as ksiegi_model
+from eliczydlo.ksiegi import rozrachunki as ksiegi_rozrachunki
+from eliczydlo.ksiegi import zamkniecie as ksiegi_zamkniecie
+from eliczydlo.uslugi import inicjacja
+from eliczydlo.uslugi import ksiegi as uslugi_ksiegi
+from eliczydlo.uslugi import ksiegi_dokumenty
+from tests.conftest import NIP_TESTOWY, kontekst_testowy, wstaw_rachunek_wlasny_domyslny
+
+_START = date(2027, 1, 1)
+_KONIEC = date(2027, 12, 31)
+_WYSTAWIENIE = date(2027, 3, 10)
+_TERMIN = date(2027, 3, 24)
+_ZAPLATA = date(2027, 3, 20)
+_IBAN = "PL61109010140000071219812874"
+# Klucz kartoteki bez prefiksu PL (migracja 0026), tak jak go szuka program.
+_KLUCZ_IBAN = "61109010140000071219812874"
+
+
+@pytest.fixture
+def spolka(tmp_path: Path) -> tuple[Konfiguracja, sqlite3.Connection]:
+    wynik = inicjacja.zaloz_podmiot(
+        tmp_path / "spolka",
+        kontekst=kontekst_testowy("założenie spółki"),
+        nip=NIP_TESTOWY,
+        nazwa="Testowa sp. z o.o.",
+        data_rozpoczecia=_START,
+        forma_prawna="sp_zoo",
+    )
+    cfg = core_config.wczytaj(sciezka_config=wynik.plik_config)
+    conn = db.polacz(wynik.sciezka_bazy)
+    uslugi_ksiegi.otworz_okres_obrotowy(
+        conn, kontekst=kontekst_testowy("przygotowanie"), nazwa="2027", data_od=_START, data_do=_KONIEC
+    )
+    uslugi_ksiegi.zasiej_plan_kont(conn, kontekst=kontekst_testowy("przygotowanie"), obowiazuje_od=_START)
+    wstaw_rachunek_wlasny_domyslny(conn)
+    # Kartoteka rachunku niesie walutę; zapłata z rachunku w złotych to warunek liczenia różnicy.
+    conn.execute("UPDATE rachunek_bankowy SET waluta = 'PLN' WHERE iban_znormalizowany = ?", (_KLUCZ_IBAN,))
+    conn.commit()
+    yield cfg, conn
+    conn.close()
+
+
+def _faktura_zakupu_eur(conn: sqlite3.Connection) -> int:
+    """Faktura 1000,00 EUR netto i 230,00 EUR VAT z kursem NBP 4,3100 z dnia poprzedzającego."""
+    cur = conn.execute(
+        """
+        INSERT INTO faktura_zakupu (
+            nr_ksef, numer_faktury, sprzedawca_nip, sprzedawca_nazwa, nabywca_nip,
+            data_wystawienia, data_przyjecia_ksef, data_nadania_numeru,
+            data_trwalego_zapisu, netto, vat, brutto, waluta, sciezka_xml, hash_sha256_ksef,
+            kurs_nbp, tabela_nbp
+        ) VALUES ('KSEF-EUR', 'FZ EUR/2027', '1111111111', 'Dostawca sp. j.', ?,
+                  ?, ?, ?, ?, '1000.00', '230.00', '1230.00', 'EUR', 'zakup.xml', 'hash-eur',
+                  '4,3100', '173/A/NBP/2027')
+        """,
+        (NIP_TESTOWY, _WYSTAWIENIE.isoformat(), _WYSTAWIENIE.isoformat(),
+         _WYSTAWIENIE.isoformat(), _WYSTAWIENIE.isoformat()),
+    )
+    faktura_id = int(cur.lastrowid or 0)
+    conn.execute(
+        """
+        INSERT INTO dokument (rodzaj, numer_dokumentu, sciezka, zrodlo, encja_typ, encja_id)
+        VALUES ('faktura_zakupu', 'FZ EUR/2027', 'zakup.xml', 'ksef', 'faktura_zakupu', ?)
+        """,
+        (faktura_id,),
+    )
+    conn.commit()
+    return faktura_id
+
+
+def _zadekretuj(cfg: Konfiguracja, conn: sqlite3.Connection) -> tuple[int, int]:
+    """Dekret zakupu w EUR; zwraca (id faktury, id rozrachunku)."""
+    faktura_id = _faktura_zakupu_eur(conn)
+    wynik = ksiegi_dokumenty.zadekretuj_fakture_zakupu(
+        cfg,
+        conn,
+        kontekst=kontekst_testowy("dekret zakupu w EUR"),
+        faktura_id=faktura_id,
+        konto_kosztu="402",
+        termin=_TERMIN,
+        odliczenie="pelne",
+        proporcja=None,
+        srodek_trwaly=False,
+        kursy_client=None,
+    )
+    assert wynik.rozrachunek_id is not None
+    return faktura_id, wynik.rozrachunek_id
+
+
+def _zaplac_z_wyciagu(
+    cfg: Konfiguracja, conn: sqlite3.Connection, faktura_id: int, kwota: str, rachunek: str = _IBAN
+) -> ksiegi_dokumenty.WynikDomkniecia:
+    conn.execute(
+        """
+        INSERT INTO wyciag_pozycja (
+            rachunek_wlasny, data_waluty, kwota, opis, zrodlo_pliku, typ_zrodla,
+            hash_pozycji, faktura_zakupu_id, pewnosc_dopasowania
+        ) VALUES (?, ?, ?, 'Zapłata FZ EUR/2027', 'wyciag.mt940', 'mt940', ?, ?, 'pewne')
+        """,
+        (rachunek, _ZAPLATA.isoformat(), kwota, f"hash-eur-{kwota}", faktura_id),
+    )
+    conn.commit()
+    return ksiegi_dokumenty.domknij_rozrachunki_z_wyciagu(
+        cfg, conn, kontekst=kontekst_testowy("domknięcie zapłaty w EUR")
+    )
+
+
+def _dekret_roznicy(conn: sqlite3.Connection) -> list[tuple[str, str, Decimal]]:
+    """Pozycje ostatniego dekretu, czyli dekretu różnicy kursowej, po numerze konta i stronie."""
+    dekret_id = int(conn.execute("SELECT MAX(id) FROM dekret").fetchone()[0])
+    return [(p.konto_numer, p.strona, p.kwota) for p in ksiegi_dziennik.pozycje_dekretu(conn, dekret_id)]
+
+
+def test_zaplata_wyzsza_w_zlotych_to_koszt_finansowy_755(spolka) -> None:
+    cfg, conn = spolka
+    faktura_id, rozrachunek_id = _zadekretuj(cfg, conn)
+
+    wynik = _zaplac_z_wyciagu(cfg, conn, faktura_id, "-5350.00")
+
+    assert wynik.pominiete == ()
+    assert ksiegi_rozrachunki.rozrachunek(conn, rozrachunek_id).rozliczony
+    # Różnica 5350,00 - 5301,30 = 48,70 zł: koszt finansowy po stronie Wn 755.
+    assert _dekret_roznicy(conn) == [
+        ("755", "Wn", Decimal("48.70")),
+        ("130", "Ma", Decimal("48.70")),
+    ]
+
+
+def test_zaplata_nizsza_w_zlotych_zostaje_pominieta_i_faktura_otwarta(spolka) -> None:
+    """Kwota mniejsza od zobowiązania w złotych: częściowa zapłata albo przychód kursowy.
+    Z kwoty nie da się tego odróżnić, więc program nie zamyka faktury i nie księguje różnicy."""
+    cfg, conn = spolka
+    faktura_id, rozrachunek_id = _zadekretuj(cfg, conn)
+
+    wynik = _zaplac_z_wyciagu(cfg, conn, faktura_id, "-5250.00")
+
+    assert wynik.domkniete == ()
+    assert len(wynik.pominiete) == 1
+    assert "mniejsza od zobowiązania" in wynik.pominiete[0].powod
+    assert not ksiegi_rozrachunki.rozrachunek(conn, rozrachunek_id).rozliczony
+
+
+def test_zaplata_z_rachunku_w_walucie_obcej_zostaje_pominieta(spolka) -> None:
+    """Rachunek nie w złotych: program nie zna kursu zapłaty, więc pozycja zostaje człowiekowi."""
+    cfg, conn = spolka
+    faktura_id, rozrachunek_id = _zadekretuj(cfg, conn)
+    conn.execute("UPDATE rachunek_bankowy SET waluta = 'EUR' WHERE iban_znormalizowany = ?", (_KLUCZ_IBAN,))
+    conn.commit()
+
+    wynik = _zaplac_z_wyciagu(cfg, conn, faktura_id, "-1230.00")
+
+    assert wynik.domkniete == ()
+    assert len(wynik.pominiete) == 1
+    assert "walucie obcej" in wynik.pominiete[0].powod
+    assert not ksiegi_rozrachunki.rozrachunek(conn, rozrachunek_id).rozliczony
+
+
+def test_zamkniecie_roku_odmawia_przy_niezaplaconym_zobowiazaniu_w_walucie(spolka) -> None:
+    cfg, conn = spolka
+    _zadekretuj(cfg, conn)
+    okres = ksiegi_model.okres_dla_daty(conn, _KONIEC)
+    assert okres is not None
+
+    with pytest.raises(KsiegiError) as blad:
+        ksiegi_zamkniecie.zamknij_okres(conn, okres_id=okres.id)
+
+    assert blad.value.kod == "ksiegi.zamkniecie_waluta"
+    assert not ksiegi_zamkniecie.czy_zamkniety(conn, okres.id)

@@ -111,6 +111,7 @@ from eliczydlo.terminarz.swieta import ostatni_dzien_roboczy_przed
 from eliczydlo.uslugi.eksport import eksportuj_po_zmianie
 from eliczydlo.uslugi import faktury as uslugi_faktury
 from eliczydlo.uslugi.faktury import FakturaNiezaksiegowana
+from eliczydlo.bank.dopasowanie import waluta_wyciagu
 from eliczydlo.uslugi.wejscie import operacja
 
 __all__ = [
@@ -1598,6 +1599,50 @@ def _nip_faktury(
     return "" if wiersz is None else str(wiersz["nip"] or "")
 
 
+def _roznica_kursowa_zaplaty(
+    conn: sqlite3.Connection,
+    *,
+    rozrachunek: ksiegi_rozrachunki.Rozrachunek,
+    pozycja: ksiegi_rozrachunki.PozycjaWyciaguDoRozliczenia,
+) -> Decimal | str:
+    """Różnica kursowa z art. 15a CIT przy zapłacie zobowiązania w walucie obcej.
+
+    Zwraca różnicę w złotych (zapłacone minus zobowiązanie po kursie NBP z dnia powstania),
+    zawsze nieujemną, albo napis z powodem pominięcia pozycji. Pominięcie zostaje w wyniku,
+    a nie cichym zapisem.
+
+    Zapłatę z rachunku w złotych program traktuje jak zapłatę całej faktury, tak jak
+    `kpir.roznice_kursowe`. Kwota z wyciągu jest wtedy faktycznym kosztem złotych, a art. 15a
+    ust. 4 każe uwzględnić kurs banku. Kwota mniejsza od zobowiązania w złotych nie da się
+    odróżnić po kwocie od zapłaty częściowej (albo od przychodu kursowego), więc program nie
+    zgaduje i zostawia ją człowiekowi, zamiast zamykać fakturę przed czasem. Rachunek w walucie
+    obcej wymaga kursu NBP z dnia poprzedzającego zapłatę, którego ta droga nie pobiera.
+    """
+    if rozrachunek.rozliczono != 0:
+        return (
+            "Zobowiązanie w walucie było już częściowo zapłacone. Program liczy różnicę "
+            "kursową tylko z zapłaty całej faktury, więc tę pozycję trzeba zadekretować ręcznie."
+        )
+    rachunek_wlasny = conn.execute(
+        "SELECT rachunek_wlasny FROM wyciag_pozycja WHERE id = ?", (pozycja.pozycja_id,)
+    ).fetchone()[0]
+    waluta_rachunku = waluta_wyciagu(conn, str(rachunek_wlasny))
+    if waluta_rachunku != "PLN":
+        return (
+            f"Zapłata faktury w walucie obcej z rachunku w walucie "
+            f"{waluta_rachunku or 'nieznanej'}: program liczy różnicę kursową tylko z zapłaty "
+            "w złotych. Ustaw walutę rachunku w kartotece albo zadekretuj zapłatę ręcznie."
+        )
+    roznica = abs(pozycja.kwota) - rozrachunek.pozostalo
+    if roznica < 0:
+        return (
+            f"Zapłata w złotych ({abs(pozycja.kwota)} zł) jest mniejsza niż zobowiązanie po kursie "
+            f"z dnia powstania ({rozrachunek.pozostalo} zł). Może to być część faktury albo przychód "
+            "kursowy, a z kwoty nie da się tego odróżnić, więc program nie zamknie faktury sam."
+        )
+    return roznica
+
+
 def domknij_rozrachunki_z_wyciagu(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,
@@ -1681,6 +1726,27 @@ def domknij_rozrachunki_z_wyciagu(
             rozrachunek_id, _konto = znaleziony
 
             kwota = abs(pozycja.kwota)
+            rozrachunek = ksiegi_rozrachunki.rozrachunek(conn, rozrachunek_id)
+            # Zobowiązanie w walucie obcej: dekret zapłaty zdejmuje kwotę z dnia powstania
+            # (złote z dekretu zakupu), a różnica kursowa idzie osobnym dekretem na 755 albo
+            # 750. Dekret zapłaty ma wtedy tyle złotych, ile zdjęło zobowiązanie, więc
+            # rozliczenie zdejmuje je w całości, a bank i tak zamyka się kwotą wyciągu.
+            roznica_kursowa = Decimal("0")
+            kwota_zapisu = kwota
+            if (
+                encja_typ == "faktura_zakupu"
+                and ksiegi_rozrachunki.waluta_dekretu(conn, rozrachunek.dekret_id) is not None
+            ):
+                wynik_roznicy = _roznica_kursowa_zaplaty(
+                    conn, rozrachunek=rozrachunek, pozycja=pozycja
+                )
+                if isinstance(wynik_roznicy, str):
+                    pominiete.append(
+                        PominietaPozycja(pozycja_id=pozycja.pozycja_id, powod=wynik_roznicy)
+                    )
+                    continue
+                roznica_kursowa = wynik_roznicy
+                kwota_zapisu = rozrachunek.pozostalo
             # Dekret wpłaty i rozliczenie rozrachunku POWSTAJĄ RAZEM
             # ALBO WCALE. Bez tego bloku każda z tych dwóch funkcji
             # otwierała WŁASNĄ transakcję zewnętrzną (`ksiegi.dekretacja
@@ -1702,7 +1768,7 @@ def domknij_rozrachunki_z_wyciagu(
                     conn,
                     wzor=wzor,
                     kwoty=KwotyDokumentu(
-                        netto=Decimal("0"), vat=Decimal("0"), brutto=kwota
+                        netto=Decimal("0"), vat=Decimal("0"), brutto=kwota_zapisu
                     ),
                     data_operacji=pozycja.data_waluty,
                     data_zaksiegowania=pozycja.data_waluty,
@@ -1721,6 +1787,22 @@ def domknij_rozrachunki_z_wyciagu(
                         f"rozrachunku {rozrachunek_id}. Dekret wpłaty dla "
                         f"pozycji wyciągu {pozycja.pozycja_id} został "
                         "wycofany."
+                    )
+                if roznica_kursowa != 0:
+                    ksiegi_dekretacja.zadekretuj(
+                        conn,
+                        wzor=ksiegi_dekretacja.schemat("zaplata_dostawcy_roznica_koszt"),
+                        kwoty=KwotyDokumentu(
+                            netto=Decimal("0"),
+                            vat=Decimal("0"),
+                            brutto=abs(roznica_kursowa),
+                        ),
+                        data_operacji=pozycja.data_waluty,
+                        data_zaksiegowania=pozycja.data_waluty,
+                        opis=f"Różnica kursowa przy zapłacie: {pozycja.opis}".strip(),
+                        nip=nip,
+                        dokument_id=None,
+                        konta=konta,
                     )
                 rozliczenie_id = ksiegi_rozrachunki.rozlicz(
                     conn,

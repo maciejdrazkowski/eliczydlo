@@ -1361,6 +1361,7 @@ def _polecenie_ksiegi_amortyzacja_samochod(args: argparse.Namespace) -> int:
     (limit odpisu z art. 16 ust. 1 pkt 4 ustawy o CIT)."""
     from eliczydlo.uslugi import ksiegi as uslugi_ksiegi
 
+    from eliczydlo.bledy import BladProgramuError
     cfg, conn = _otworz_baze(args)
     try:
         uslugi_ksiegi.ustaw_dane_samochodu(
@@ -1370,9 +1371,57 @@ def _polecenie_ksiegi_amortyzacja_samochod(args: argparse.Namespace) -> int:
             emisja_co2=args.emisja_co2,
             naped=args.naped,
         )
+    except BladProgramuError as blad:
+        print(blad)
+        return 1
     finally:
         conn.close()
     print(f"Składnik {args.srodek}: napęd {args.naped}, emisja CO2 {args.emisja_co2 or 'brak'} g/km.")
+    return 0
+
+
+def _polecenie_cit_zle_dlugi_kandydaci(args: argparse.Namespace) -> int:
+    """`cit zle-dlugi kandydaci`: rozrachunki, przy których ulga z art. 18f czeka na wpis."""
+    from eliczydlo.uslugi import cit as uslugi_cit
+
+    cfg, conn = _otworz_baze(args)
+    try:
+        dzien = date.fromisoformat(args.na_dzien) if args.na_dzien else date.today()
+        kandydaci = uslugi_cit.kandydaci_zlych_dlugow(conn, na_dzien=dzien)
+    finally:
+        conn.close()
+    if not kandydaci:
+        print(f"Brak rozrachunków do ujęcia ulgi z art. 18f na dzień {dzien.isoformat()}.")
+        return 0
+    for k in kandydaci:
+        print(
+            f"rozrachunek {k.rozrachunek_id}: {k.rodzaj}, NIP {k.kontrahent_nip}, "
+            f"pozostało {k.pozostalo} zł, termin {k.termin.isoformat()}, "
+            f"90. dzień {k.dzien_90.isoformat()}, etap {k.etap}"
+        )
+    return 0
+
+
+def _polecenie_cit_zle_dlugi_ujmij(args: argparse.Namespace) -> int:
+    """`cit zle-dlugi ujmij`: wpis korekty z art. 18f dla jednego rozrachunku."""
+    from eliczydlo.uslugi import cit as uslugi_cit
+
+    from eliczydlo.bledy import BladProgramuError
+    cfg, conn = _otworz_baze(args)
+    try:
+        roznica_id = uslugi_cit.ujmij_zly_dlug(
+            conn,
+            kontekst=_kontekst(cfg, f"cit zle-dlugi ujmij {args.rozrachunek}"),
+            rozrachunek_id=args.rozrachunek,
+            na_dzien=date.fromisoformat(args.na_dzien) if args.na_dzien else date.today(),
+            potwierdzam_warunki=args.potwierdzam,
+        )
+    except BladProgramuError as blad:
+        print(blad)
+        return 1
+    finally:
+        conn.close()
+    print(f"Ujęto korektę z art. 18f CIT jako różnicę nr {roznica_id}.")
     return 0
 
 
@@ -1382,6 +1431,7 @@ def _polecenie_cit_samochod_nkup(args: argparse.Namespace) -> int:
     from eliczydlo.core.kwoty import parsuj_kwote
     from eliczydlo.uslugi import cit as uslugi_cit
 
+    from eliczydlo.bledy import BladProgramuError
     cfg, conn = _otworz_baze(args)
     try:
         roznica_id = uslugi_cit.ujmij_nkup_samochodu(
@@ -1397,6 +1447,9 @@ def _polecenie_cit_samochod_nkup(args: argparse.Namespace) -> int:
             wartosc_samochodu=None if args.wartosc is None else parsuj_kwote(args.wartosc),
             czesc_objeta_limitem=None if args.czesc is None else parsuj_kwote(args.czesc),
         )
+    except BladProgramuError as blad:
+        print(blad)
+        return 1
     finally:
         conn.close()
     print(f"Ujęto nkup z limitu samochodu ({args.rodzaj}) jako różnica nr {roznica_id}.")
@@ -12441,6 +12494,24 @@ def _uruchom(argv: list[str] | None = None) -> int:
     cit_roznica_lista = cit_roznica_sub.add_parser("lista", help="ewidencja różnic okresu")
     cit_roznica_lista.add_argument("--okres", type=int, required=True)
 
+    cit_zle_dlugi_parser = cit_sub.add_parser(
+        "zle-dlugi", help="ulga na złe długi (art. 18f CIT): kandydaci i wpis korekty"
+    )
+    cit_zle_dlugi_sub = cit_zle_dlugi_parser.add_subparsers(dest="cit_zle_dlugi_polecenie")
+    cit_zle_dlugi_kandydaci = cit_zle_dlugi_sub.add_parser(
+        "kandydaci", help="rozrachunki, przy których ulga czeka na wpis człowieka"
+    )
+    cit_zle_dlugi_kandydaci.add_argument("--na-dzien", default=None, metavar="RRRR-MM-DD")
+    cit_zle_dlugi_ujmij = cit_zle_dlugi_sub.add_parser(
+        "ujmij", help="wpisz korektę z art. 18f dla rozrachunku (zwiększenie albo zmniejszenie)"
+    )
+    cit_zle_dlugi_ujmij.add_argument("--rozrachunek", type=int, required=True)
+    cit_zle_dlugi_ujmij.add_argument("--na-dzien", default=None, metavar="RRRR-MM-DD")
+    cit_zle_dlugi_ujmij.add_argument(
+        "--potwierdzam", action="store_true", required=True,
+        help="potwierdzam warunki art. 18f ust. 9, 10 i 18 (niewypłacalność, handlowość, brak powiązań)",
+    )
+
     cit_samochod_parser = cit_sub.add_parser(
         "samochod", help="koszt samochodu osobowego: nkup z limitu CIT (pkt 49a i 51)"
     )
@@ -15934,6 +16005,11 @@ def _uruchom(argv: list[str] | None = None) -> int:
                 return _polecenie_cit_roznica_usun(args)
             if args.cit_roznica_polecenie == "lista":
                 return _polecenie_cit_roznica_lista(args)
+        if args.cit_polecenie == "zle-dlugi":
+            if args.cit_zle_dlugi_polecenie == "kandydaci":
+                return _polecenie_cit_zle_dlugi_kandydaci(args)
+            if args.cit_zle_dlugi_polecenie == "ujmij":
+                return _polecenie_cit_zle_dlugi_ujmij(args)
         if args.cit_polecenie == "samochod" and args.cit_samochod_polecenie == "nkup":
             return _polecenie_cit_samochod_nkup(args)
         if args.cit_polecenie == "stawka":

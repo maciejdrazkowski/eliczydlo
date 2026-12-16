@@ -679,3 +679,180 @@ def test_warunki_stawki_wysylaja_adapter_z_trzema_odpowiedziami(
     finally:
         watek.zatrzymaj()
         watek.wait()
+
+
+# --- koszt samochodu osobowego i ulga z art. 18f: okno wola te same adaptery co CLI i strona ---
+
+
+class _FalszywyDialog:
+    """Zastępuje `QInputDialog` w oknie: odpowiedzi idą kolejką, bez modalnego okna w teście."""
+
+    wybor: list[tuple[str, bool]] = []
+    teksty: list[tuple[str, bool]] = []
+
+    @classmethod
+    def getItem(cls, *_args, **_kwargs):
+        return cls.wybor.pop(0)
+
+    @classmethod
+    def getText(cls, *_args, **_kwargs):
+        return cls.teksty.pop(0)
+
+
+def test_nkup_samochodu_z_okna_przekazuje_odpowiedzi_do_adaptera(
+    qtbot, dwa_podmioty_jdg_i_spolka, pomost_zadan, monkeypatch
+):
+    """Kreator „Nkup z limitu samochodu”: używanie (pkt 51) pyta o datę, kwotę i opis, a napęd
+    i CO2 zostają puste. Adapter `polecenia.ujmij_koszt_samochodu` dostaje napisy 1:1."""
+    dwa = dwa_podmioty_jdg_i_spolka
+    _otworz_okres(dwa.spolka.sciezka_bazy, dwa.spolka.entity_id)
+    okno, watek = _okno(qtbot, pomost_zadan, dwa.spolka)
+    try:
+        ekran = okno._ekran_cit
+        assert ekran is not None
+        with pomost_zadan.czekaj_na(qtbot, cit_modul._POL_ROZNICE, timeout=10000):
+            ekran.odswiez_roznice()
+        okres_id = ekran._okres_roznice_id
+        assert okres_id is not None
+
+        wolania: list[dict] = []
+
+        def _spy_adapter(cfg, conn, *, kontekst, **kwargs):
+            wolania.append(kwargs)
+            return 77
+
+        monkeypatch.setattr(polecenia, "ujmij_koszt_samochodu", _spy_adapter)
+        _FalszywyDialog.wybor = [("uzywanie", True)]
+        _FalszywyDialog.teksty = [
+            ("2027-01-15", True),
+            ("1000,00", True),
+            ("Paliwo samochodu służbowego i prywatnego", True),
+        ]
+        monkeypatch.setattr(cit_modul, "QInputDialog", _FalszywyDialog)
+
+        with pomost_zadan.czekaj_na(
+            qtbot, cit_modul._POL_NKUP_SAMOCHODU, cit_modul._POL_ROZNICE, timeout=10000
+        ):
+            ekran._ujmij_nkup_samochodu()
+
+        assert wolania == [
+            {
+                "okres_obrotowy_id": okres_id,
+                "rodzaj": "uzywanie",
+                "kwota_tekst": "1000,00",
+                "data_tekst": "2027-01-15",
+                "opis": "Paliwo samochodu służbowego i prywatnego",
+                "naped": None,
+                "emisja_co2_tekst": "",
+                "wartosc_tekst": "",
+                "czesc_tekst": "",
+            }
+        ]
+        assert "nr 77" in ekran._etykieta_nkup_stan.text()
+    finally:
+        watek.zatrzymaj()
+        watek.wait()
+
+
+def test_karta_zle_dlugi_nie_wpisuje_bez_numeru_i_potwierdzenia(
+    qtbot, dwa_podmioty_jdg_i_spolka, pomost_zadan
+):
+    """Przycisk „Ujmij korektę z art. 18f” działa dopiero przy numerze rozrachunku i zaznaczonych
+    warunkach ust. 9, 10 i 18. Bez któregokolwiek z nich nie ma wiersza ani wywołania usługi."""
+    dwa = dwa_podmioty_jdg_i_spolka
+    _otworz_okres(dwa.spolka.sciezka_bazy, dwa.spolka.entity_id)
+    okno, watek = _okno(qtbot, pomost_zadan, dwa.spolka)
+    try:
+        ekran = okno._ekran_cit
+        assert ekran is not None
+        with pomost_zadan.czekaj_na(qtbot, cit_modul._POL_ROZNICE, timeout=10000):
+            ekran.odswiez_roznice()
+        assert not ekran._przycisk_zle_dlugi.isEnabled()
+
+        ekran._pole_zle_dlugi.setText("3")
+        assert not ekran._przycisk_zle_dlugi.isEnabled()
+        ekran._potwierdzenie_zle_dlugi.setChecked(True)
+        assert ekran._przycisk_zle_dlugi.isEnabled()
+        ekran._pole_zle_dlugi.setText("")
+        assert not ekran._przycisk_zle_dlugi.isEnabled()
+    finally:
+        watek.zatrzymaj()
+        watek.wait()
+
+
+def test_przycisk_zle_dlugi_wola_usluge_z_potwierdzeniem(
+    qtbot, dwa_podmioty_jdg_i_spolka, pomost_zadan, monkeypatch
+):
+    """Wpis przekazuje numer rozrachunku jako liczbę i potwierdzenie jako `True`. Po wyniku okno
+    czyści pola i odświeża listę kandydatów, żeby ujęty rozrachunek zniknął z niej."""
+    dwa = dwa_podmioty_jdg_i_spolka
+    _otworz_okres(dwa.spolka.sciezka_bazy, dwa.spolka.entity_id)
+    okno, watek = _okno(qtbot, pomost_zadan, dwa.spolka)
+    try:
+        ekran = okno._ekran_cit
+        assert ekran is not None
+        with pomost_zadan.czekaj_na(qtbot, cit_modul._POL_ROZNICE, timeout=10000):
+            ekran.odswiez_roznice()
+
+        wolania: list[dict] = []
+
+        def _spy_adapter(cfg, conn, *, kontekst, **kwargs):
+            wolania.append(kwargs)
+            return 58
+
+        monkeypatch.setattr(polecenia, "ujmij_zly_dlug", _spy_adapter)
+        ekran._pole_zle_dlugi.setText("3")
+        ekran._potwierdzenie_zle_dlugi.setChecked(True)
+        with pomost_zadan.czekaj_na(
+            qtbot, cit_modul._POL_ZLE_DLUGI, cit_modul._POL_ZLE_DLUGI_LISTA, timeout=10000
+        ):
+            ekran._przycisk_zle_dlugi.click()
+
+        assert wolania == [{"rozrachunek_id": 3, "potwierdzam_warunki": True}]
+        assert "nr 58" in ekran._etykieta_zle_dlugi_stan.text()
+        assert ekran._pole_zle_dlugi.text() == ""
+        assert not ekran._potwierdzenie_zle_dlugi.isChecked()
+    finally:
+        watek.zatrzymaj()
+        watek.wait()
+
+
+def test_odmowa_zle_dlugi_wraca_do_okna_bez_wiersza(
+    qtbot, dwa_podmioty_jdg_i_spolka, pomost_zadan, monkeypatch
+):
+    """Rozrachunek, którego nie ma w księgach: usługa odmawia, okno pokazuje błąd, przycisk wraca
+    do stanu „do poprawy”, a w bazie nie ma wpisu w `zly_dlug_cit`."""
+    dwa = dwa_podmioty_jdg_i_spolka
+    _otworz_okres(dwa.spolka.sciezka_bazy, dwa.spolka.entity_id)
+    okno, watek = _okno(qtbot, pomost_zadan, dwa.spolka)
+    bledy: list[str] = []
+    monkeypatch.setattr(
+        cit_modul,
+        "pokaz_blad_domenowy",
+        lambda _rodzic, wyjatek: bledy.append(str(wyjatek)),
+    )
+    try:
+        ekran = okno._ekran_cit
+        assert ekran is not None
+        with pomost_zadan.czekaj_na(qtbot, cit_modul._POL_ROZNICE, timeout=10000):
+            ekran.odswiez_roznice()
+
+        ekran._pole_zle_dlugi.setText("999")
+        ekran._potwierdzenie_zle_dlugi.setChecked(True)
+        ekran._przycisk_zle_dlugi.click()
+        qtbot.waitUntil(lambda: len(bledy) == 1, timeout=10000)
+
+        assert "Nie ma rozrachunku o identyfikatorze 999" in bledy[0]
+        assert ekran._przycisk_zle_dlugi.isEnabled()
+    finally:
+        watek.zatrzymaj()
+        watek.wait()
+
+    conn = db.polacz(dwa.spolka.sciezka_bazy)
+    try:
+        assert conn.execute("SELECT COUNT(*) FROM zly_dlug_cit").fetchone()[0] == 0
+        assert conn.execute(
+            "SELECT COUNT(*) FROM roznica_podatkowa WHERE rodzaj IN ('nkup', 'przychod_niepodatkowy')"
+        ).fetchone()[0] == 0
+    finally:
+        conn.close()

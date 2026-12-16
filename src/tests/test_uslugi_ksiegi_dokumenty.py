@@ -20,7 +20,8 @@ Cztery rzeczy pod pomiarem:
   `command_id`.
 * **Domknięcie rozrachunku po dopasowaniu bankowym** — punkt odłożony
   przez migrację 0034 do chwili, w której powstanie most „dokument →
-  dekret". `bank/**` nie dostaje przy tym ani jednej zmiany.
+  dekret". `bank/**` nie zmienia logiki dopasowania; domknięcie tylko czyta z niego
+  jedną funkcję (`waluta_wyciagu`), żeby wiedzieć, w jakiej walucie przyszła zapłata.
 """
 
 from __future__ import annotations

@@ -19,6 +19,7 @@ from fastapi import APIRouter, Form, HTTPException, Request
 from fastapi.responses import Response
 
 from eliczydlo.bledy import KolejkaError
+from eliczydlo.core.kwoty import formatuj_kwote
 from eliczydlo.klienci import polecenia
 from eliczydlo.web import operacje
 from eliczydlo.web.ekrany import Ekran, Kolumna, KontekstEkranu, otworz, strona_ekranu
@@ -110,6 +111,16 @@ def _widok(kon: KontekstEkranu, miesiac: str | None, okres_id: int | None) -> tu
         "okres_id": "" if okres_id is None else str(okres_id),
         "token_nkup": operacje.nowy_token(),
         "token_nkup_samochodu": operacje.nowy_token(),
+        "token_zle_dlugi": operacje.nowy_token(),
+        "zle_dlugi": [
+            {
+                "id": str(k.rozrachunek_id),
+                "opis": f"rozrachunek {k.rozrachunek_id}, NIP {k.kontrahent_nip}, {k.opis or 'bez opisu'}",
+                "kwota": formatuj_kwote(k.pozostalo),
+                "etap": k.etap,
+            }
+            for k in polecenia.pobierz_kandydatow_zlych_dlugow(kon.cfg, kon.conn)
+        ],
         "token_stawka": operacje.nowy_token(),
         "zaliczka": None,
         "roczne": None,
@@ -213,6 +224,34 @@ def dodaj_nkup(
             return {"tekst": f"Ujęto nkup (różnica nr {id_roznicy}) i związano go z DRA {numer_dra}."}
 
         wynik, stan = operacje.jednorazowo(kon.ust, "cit_nkup_reczny", token_operacji, wykonaj)
+    return odpowiedz_wyniku(request, "Ewidencja różnic", wynik, stan)
+
+
+@router.post("/cit/zle-dlugi/ujmij")
+def ujmij_zly_dlug(
+    request: Request,
+    token_operacji: str = Form(""),
+    rozrachunek: str = Form(""),
+    potwierdzam: str = Form(""),
+) -> Response:
+    """Wpis korekty z art. 18f CIT dla rozrachunku. Ta sama funkcja co `cit zle-dlugi ujmij`;
+    odmowa usługi wraca komunikatem i nic nie zapisuje."""
+    if not rozrachunek.strip().isdigit():
+        raise HTTPException(status_code=400, detail="Wskaż numer rozrachunku.")
+    operacje.sprawdz_token(token_operacji)
+    with otworz(request, EKRAN) as kon:
+
+        def wykonaj() -> dict[str, str]:
+            id_roznicy = polecenia.ujmij_zly_dlug(
+                kon.cfg,
+                kon.conn,
+                kontekst=kon.kontekst(f"strona: ulga na złe długi rozrachunku {rozrachunek}"),
+                rozrachunek_id=int(rozrachunek),
+                potwierdzam_warunki=potwierdzam == "tak",
+            )
+            return {"tekst": f"Ujęto korektę z art. 18f CIT (różnica nr {id_roznicy})."}
+
+        wynik, stan = operacje.jednorazowo(kon.ust, "cit_zly_dlug", token_operacji, wykonaj)
     return odpowiedz_wyniku(request, "Ewidencja różnic", wynik, stan)
 
 

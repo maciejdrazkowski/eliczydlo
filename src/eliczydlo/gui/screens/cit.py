@@ -65,6 +65,7 @@ from PySide6.QtWidgets import (
     QLabel,
     QInputDialog,
     QLineEdit,
+    QCheckBox,
     QPushButton,
     QStackedWidget,
     QTableWidget,
@@ -107,6 +108,8 @@ _POL_ROCZNE = "cit_roczne"
 _POL_OKRESY = "cit_okresy"
 _POL_NKUP = "cit_nkup"
 _POL_NKUP_SAMOCHODU = "cit_nkup_samochodu"
+_POL_ZLE_DLUGI_LISTA = "cit_zle_dlugi_lista"
+_POL_ZLE_DLUGI = "cit_zle_dlugi"
 _POL_STAWKA = "cit_stawka"
 
 #: Pytania o warunki stawki 9%, w kolejności z art. 19 ust. 1 pkt 2 i 1a–1c. Klucz
@@ -266,6 +269,8 @@ class EkranCit(QWidget):
             _POL_OKRESY,
             _POL_NKUP,
             _POL_NKUP_SAMOCHODU,
+            _POL_ZLE_DLUGI_LISTA,
+            _POL_ZLE_DLUGI,
         ):
             self._watek.router_bledow.zarejestruj(polecenie, self._blad)
 
@@ -386,7 +391,82 @@ class EkranCit(QWidget):
         uklad.setSpacing(styl.ODSTEP_L)
         uklad.addWidget(karta, 1)
         uklad.addWidget(self._zbuduj_nkup())
+        uklad.addWidget(self._zbuduj_zle_dlugi())
         return widok
+
+    def _zbuduj_zle_dlugi(self) -> Karta:
+        """Ulga z art. 18f CIT: program wskazuje rozrachunki, człowiek potwierdza warunki i wpisuje."""
+        self._etykieta_zle_dlugi = QLabel("")
+        self._etykieta_zle_dlugi.setProperty("rola", "podpis")
+        self._etykieta_zle_dlugi.setWordWrap(True)
+        self._pole_zle_dlugi = QLineEdit()
+        self._pole_zle_dlugi.setPlaceholderText("numer rozrachunku")
+        self._pole_zle_dlugi.textChanged.connect(self._ustaw_stan_zle_dlugi)
+        self._potwierdzenie_zle_dlugi = QCheckBox(
+            "Potwierdzam warunki z art. 18f ust. 9, 10 i 18 ustawy o CIT"
+        )
+        self._potwierdzenie_zle_dlugi.toggled.connect(self._ustaw_stan_zle_dlugi)
+        self._przycisk_zle_dlugi = QPushButton("Ujmij korektę z art. 18f")
+        self._przycisk_zle_dlugi.setEnabled(False)
+        self._przycisk_zle_dlugi.clicked.connect(self._ujmij_zly_dlug)
+        self._przycisk_odswiez_zle_dlugi = QPushButton("Odśwież")
+        self._przycisk_odswiez_zle_dlugi.clicked.connect(self.odswiez_zle_dlugi)
+        self._etykieta_zle_dlugi_stan = QLabel("")
+        self._etykieta_zle_dlugi_stan.setProperty("rola", "podpis")
+        self._etykieta_zle_dlugi_stan.setWordWrap(True)
+
+        wiersz_przycisk = QHBoxLayout()
+        wiersz_przycisk.addWidget(self._przycisk_odswiez_zle_dlugi)
+        wiersz_przycisk.addStretch(1)
+        wiersz_przycisk.addWidget(self._przycisk_zle_dlugi)
+
+        karta = Karta("Ulga na złe długi (art. 18f CIT)")
+        karta.dodaj(self._etykieta_zle_dlugi)
+        karta.dodaj(self._pole_zle_dlugi)
+        karta.dodaj(self._potwierdzenie_zle_dlugi)
+        karta.uklad.addLayout(wiersz_przycisk)
+        karta.dodaj(self._etykieta_zle_dlugi_stan)
+        return karta
+
+    def odswiez_zle_dlugi(self) -> None:
+        # Bez nakładki: lista ulgi ładuje się razem z ewidencją i nie może zasłonić jej własnego ładowania.
+        self._przycisk_odswiez_zle_dlugi.setEnabled(False)
+        self._kontekst.wyslij(
+            self._watek, _POL_ZLE_DLUGI_LISTA, polecenia.pobierz_kandydatow_zlych_dlugow
+        )
+
+    def _pokaz_zle_dlugi(self, kandydaci: object) -> None:
+        self._przycisk_odswiez_zle_dlugi.setEnabled(True)
+        lista = list(kandydaci)  # type: ignore[call-overload]
+        if not lista:
+            self._etykieta_zle_dlugi.setText("Brak rozrachunków, przy których ulga czeka na wpis.")
+        else:
+            self._etykieta_zle_dlugi.setText(
+                "\n".join(
+                    f"rozrachunek {k.rozrachunek_id}: {k.rodzaj}, NIP {k.kontrahent_nip}, "
+                    f"{k.pozostalo} zł, 90. dzień {k.dzien_90.isoformat()}, etap {k.etap}"
+                    for k in lista
+                )
+            )
+        self._ustaw_stan_zle_dlugi()
+
+    def _ustaw_stan_zle_dlugi(self, *_: object) -> None:
+        self._przycisk_zle_dlugi.setEnabled(
+            self._pole_zle_dlugi.text().strip().isdigit()
+            and self._potwierdzenie_zle_dlugi.isChecked()
+        )
+
+    def _ujmij_zly_dlug(self) -> None:
+        self._przycisk_zle_dlugi.setEnabled(False)
+        self._zaslona.pokaz("Ujmowanie ulgi z art. 18f…")
+        polecenie = functools.partial(
+            polecenia.ujmij_zly_dlug,
+            rozrachunek_id=int(self._pole_zle_dlugi.text().strip()),
+            potwierdzam_warunki=self._potwierdzenie_zle_dlugi.isChecked(),
+        )
+        self._kontekst.wyslij(
+            self._watek, _POL_ZLE_DLUGI, polecenie, opis="Ulga na złe długi (art. 18f)"
+        )
 
     def _zbuduj_nkup(self) -> Karta:
         self._etykieta_okres_nkupu = QLabel("")
@@ -554,6 +634,7 @@ class EkranCit(QWidget):
         self._przycisk_odswiez_roznice.setEnabled(False)
         self._zaslona.pokaz("Wczytywanie ewidencji różnic…")
         self._kontekst.wyslij(self._watek, _POL_ROZNICE, polecenia.pobierz_roznice_cit)
+        self.odswiez_zle_dlugi()
 
     def _pokaz_roznice(self, dane: DaneRoznicCit) -> None:
         self._okres_roznice_id = dane.okres_id
@@ -934,10 +1015,22 @@ class EkranCit(QWidget):
             self._zaslona.ukryj()
             self._etykieta_nkup_stan.setText(f"Ujęto nkup z limitu samochodu (różnica nr {wynik}).")
             self._ustaw_stan_nkupu()
+        elif id_polecenia == _POL_ZLE_DLUGI_LISTA:
+            self._pokaz_zle_dlugi(wynik)
+        elif id_polecenia == _POL_ZLE_DLUGI:
+            self._zaslona.ukryj()
+            self._etykieta_zle_dlugi_stan.setText(f"Ujęto korektę z art. 18f (różnica nr {wynik}).")
+            self._pole_zle_dlugi.clear()
+            self._potwierdzenie_zle_dlugi.setChecked(False)
+            self.odswiez_zle_dlugi()
 
     def _blad(self, id_polecenia: object, wyjatek: BaseException) -> None:
         if not self._kontekst.przyjmij(id_polecenia):
             return
+        if id_polecenia == _POL_ZLE_DLUGI:
+            self._ustaw_stan_zle_dlugi()
+        if id_polecenia in (_POL_ZLE_DLUGI, _POL_ZLE_DLUGI_LISTA):
+            self._przycisk_odswiez_zle_dlugi.setEnabled(True)
         self._zaslona.ukryj()
         if id_polecenia in (_POL_PROFIL, _POL_HISTORIA):
             self._oczekujace_profil.discard(id_polecenia)

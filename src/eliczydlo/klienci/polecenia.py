@@ -4509,6 +4509,34 @@ def ustaw_dane_samochodu(
     )
 
 
+def pobierz_kandydatow_zlych_dlugow(
+    cfg: Konfiguracja, conn: sqlite3.Connection
+) -> tuple[uslugi_cit.KandydatZlegoDlugu, ...]:
+    """Rozrachunki z ulgą z art. 18f CIT do wpisu na dzisiejszy dzień. Czysty odczyt dla okna i strony."""
+    return uslugi_cit.kandydaci_zlych_dlugow(conn, na_dzien=date.today())
+
+
+def ujmij_zly_dlug(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    rozrachunek_id: int,
+    potwierdzam_warunki: bool,
+) -> int:
+    """Wpis korekty z art. 18f CIT na dzisiejszy dzień: ta sama funkcja, co `cit zle-dlugi ujmij`.
+
+    Okno i strona przekazują tu tylko rozrachunek i potwierdzenie warunków; etap i kwotę ustala
+    `uslugi.cit.ujmij_zly_dlug`. Odmowa usługi nic nie zapisuje."""
+    return uslugi_cit.ujmij_zly_dlug(
+        conn,
+        kontekst=kontekst,
+        rozrachunek_id=rozrachunek_id,
+        na_dzien=date.today(),
+        potwierdzam_warunki=potwierdzam_warunki,
+    )
+
+
 def ujmij_koszt_samochodu(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,

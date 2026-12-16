@@ -558,6 +558,9 @@ CIT_SAMOCHOD_LIMIT_KAT_A = "cit_samochod_limit_kat_a"
 CIT_SAMOCHOD_LIMIT_KAT_B = "cit_samochod_limit_kat_b"
 CIT_SAMOCHOD_LIMIT_KAT_C = "cit_samochod_limit_kat_c"
 CIT_SAMOCHOD_UDZIAL_WYLACZONY_51 = "cit_samochod_udzial_wylaczony_51"
+#: Ulga na złe długi (art. 18f CIT): liczba dni od terminu płatności i okres, w którym wierzytelność można odnieść do ulgi.
+CIT_ZLE_DLUGI_DNI = "cit_zle_dlugi_dni"
+CIT_ZLE_DLUGI_LAT_OD_FAKTURY = "cit_zle_dlugi_lat_od_faktury"
 
 #: Próg nadpłaty, powyżej którego korekta deklaracji składa się z pisemnym
 #: uzasadnieniem przyczyn korekty (art. 81 § 2b OP). Czyta go wyłącznie
@@ -2336,6 +2339,28 @@ REGULY: tuple[Regula, ...] = (
         podstawy=(Podstawa("DU/1992/86", "art. 16 ust. 1 pkt 51"),),
     ),
     Regula(
+        klucz=CIT_ZLE_DLUGI_DNI,
+        wartosc=Decimal("90"),
+        obowiazuje_od=date(2026, 1, 1),
+        obowiazuje_do=None,
+        zrodlo="art. 18f ust. 1 pkt 1 i 2 ustawy o CIT (t.j. Dz.U. 2026 poz. 554): 90 dni od dnia upływu terminu zapłaty, liczonych od pierwszego dnia po terminie (ust. 11).",
+        zakres=ZAKRES_CIT,
+        podstawy=(
+            Podstawa("DU/1992/86", "art. 18f ust. 1 pkt 1"),
+            Podstawa("DU/1992/86", "art. 18f ust. 1 pkt 2"),
+            Podstawa("DU/1992/86", "art. 18f ust. 11"),
+        ),
+    ),
+    Regula(
+        klucz=CIT_ZLE_DLUGI_LAT_OD_FAKTURY,
+        wartosc=Decimal("2"),
+        obowiazuje_od=date(2026, 1, 1),
+        obowiazuje_do=None,
+        zrodlo="art. 18f ust. 10 pkt 2 ustawy o CIT (t.j. Dz.U. 2026 poz. 554): od daty wystawienia faktury nie mogą upłynąć 2 lata, licząc od końca roku kalendarzowego wystawienia.",
+        zakres=ZAKRES_CIT,
+        podstawy=(Podstawa("DU/1992/86", "art. 18f ust. 10 pkt 2"),),
+    ),
+    Regula(
         klucz=KOREKTA_PROG_UZASADNIENIA,
         wartosc=Decimal("10000"),
         obowiazuje_od=date(2026, 1, 1),
@@ -2726,6 +2751,8 @@ GDZIE_SZUKAC: dict[str, str] = {
     CIT_SAMOCHOD_LIMIT_KAT_B: "art. 16 ust. 1 pkt 4 lit. b ustawy o CIT (samochód o emisji CO2 poniżej 50 g/km)",
     CIT_SAMOCHOD_LIMIT_KAT_C: "art. 16 ust. 1 pkt 4 lit. c ustawy o CIT (samochód o emisji CO2 od 50 g/km)",
     CIT_SAMOCHOD_UDZIAL_WYLACZONY_51: "art. 16 ust. 1 pkt 51 ustawy o CIT (udział wyłączony z kosztu w użytku mieszanym)",
+    CIT_ZLE_DLUGI_DNI: "art. 18f ust. 1 pkt 1 i 2 ustawy o CIT (90 dni od terminu płatności)",
+    CIT_ZLE_DLUGI_LAT_OD_FAKTURY: "art. 18f ust. 10 pkt 2 ustawy o CIT (2 lata od końca roku wystawienia faktury)",
     KOREKTA_PROG_UZASADNIENIA: (
         "art. 81 § 2b ustawy Ordynacja podatkowa (tekst jednolity Dz.U. 2026 poz. 622): "
         "korekta z nadpłatą powyżej progu wymaga pisemnego uzasadnienia"
