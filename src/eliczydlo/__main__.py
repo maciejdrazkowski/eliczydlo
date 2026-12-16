@@ -14491,7 +14491,7 @@ def _uruchom(argv: list[str] | None = None) -> int:
     kontrahenci_parser = subparsers.add_parser("kontrahenci", help="weryfikacja kontrahentów")
     kontrahenci_sub = kontrahenci_parser.add_subparsers(dest="kontrahenci_polecenie")
 
-    sprawdz_parser = kontrahenci_sub.add_parser("sprawdz", help="sprawdź NIP na białej liście VAT (wl-api.mf.gov.pl)")
+    sprawdz_parser = kontrahenci_sub.add_parser("sprawdz", help="sprawdź NIP na białej liście VAT (wykazpodatnikowvat.mf.gov.pl)")
     sprawdz_parser.add_argument("nip")
     sprawdz_parser.add_argument("--data", default=None, metavar="YYYY-MM-DD", help="domyślnie dziś")
 
