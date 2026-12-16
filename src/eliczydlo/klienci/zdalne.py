@@ -211,8 +211,6 @@ ODCZYTY_LOKALNE: frozenset[str] = frozenset(
         "pobierz_straty_na_rok",
         "wskazowka_strat",
         "przypadki_podwyzszenia_stawki",
-        "zestawienie_estonski",
-        "pobierz_wykaz_przeksztalcenia",
     }
 )
 
@@ -220,8 +218,10 @@ ODCZYTY_SERWERA: frozenset[str] = frozenset(
     {
         "stan_metody_jpk",
         "pobierz_dane_firmy",
-        # Stan przekształcenia czyta rodzaj ksiąg z konfiguracji serwera, tak jak stan zakończenia.
+        # Stan i wykaz przekształcenia oraz zestawienie ryczałtu od dochodów spółek czytają stan z serwera, nie z kopii okna, tak jak dane firmy.
         "pobierz_stan_przeksztalcenia",
+        "pobierz_wykaz_przeksztalcenia",
+        "zestawienie_estonski",
         "pobierz_stan_zakonczenia",
         "pobierz_diagnostyke",
         "pobierz_opis_srodowiska",
