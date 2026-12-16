@@ -44,6 +44,8 @@ from eliczydlo.bledy import KonfiguracjaError, NieprawidloweDaneError, PodatkiEr
 from eliczydlo.core import db
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.klienci import polecenia
+from eliczydlo.kpir import model as kpir_model
+from eliczydlo.kpir import zamkniecie
 from eliczydlo.kpir import zamkniecie_roku as kpir_zamkniecie_roku
 from eliczydlo.podatki import profil as podatki_profil
 from eliczydlo.podatki import skladka_roczna, skladki_spoleczne
@@ -1705,7 +1707,7 @@ def test_jdg_mzp_w_styczniu_bez_zamknietego_roku_odmawia_bez_pliku(tmp_path, con
     )
     _lista_zatwierdzona(cfg, conn, kontekst, "2025-12", [(umowa_id, "6000.00")])
 
-    with pytest.raises(PodatkiError) as blad:
+    with pytest.raises(NieprawidloweDaneError) as blad:
         uslugi_zus.dra_rca_kedu_platnika(cfg, conn, "2026-01", dzis=DZIS)
 
     assert blad.value.kod == "zus.dra_cz2_rok_niezamkniety"
@@ -1724,3 +1726,52 @@ def test_jdg_bez_mzp_rca_bez_zusrca2(tmp_path, conn, kontekst):
     xml = etree.fromstring(wynik.xml)
     assert xml.xpath("/k:KEDU/k:ZUSRCA2", namespaces=NS) == []
     assert "RCA cz. II" not in uslugi_zus.opis_wyniku_platnika(wynik)
+
+
+def zasiej_kpir_2026(conn: sqlite3.Connection, *, zamknij: bool) -> None:
+    """Rok 2026 w KPiR jak `zasiej_ksiege_2025_z_nadplata`: przychód 5000,00 w każdym z dwunastu miesięcy,
+    zero kosztów, remanenty zerowe. Ręcznie: przychód i dochód roczny 12 × 5000,00 = 60000,00. `zamknij=True`
+    zamyka miesiące i rok tą samą usługą co program (`kpir zamknij-rok`), `False` zostawia rok otwarty."""
+    if not kpir_model.czy_remanent_istnieje(conn, 2026, "poczatkowy"):
+        kpir_model.zapisz_remanent_poczatkowy(conn, rok=2026, data_spisu=date(2026, 1, 1), wartosc=Decimal("0"))
+    for m in range(1, 13):
+        miesiac = f"2026-{m:02d}"
+        kpir_model.zaksieguj_przychod(
+            conn,
+            rok=2026,
+            miesiac=miesiac,
+            data_zdarzenia=date(2026, m, 15),
+            kraj_kontrahenta="PL",
+            nip_kontrahenta="1111111111",
+            nazwa_kontrahenta="Kontrahent Testowy",
+            opis="Usługa programistyczna",
+            kwota_netto=Decimal("5000.00"),
+            nip_pracodawcow=[],
+        )
+        zamkniecie.zamknij_miesiac(conn, miesiac)
+    kpir_zamkniecie_roku.zapisz_remanent_koncowy(conn, rok=2026, data_spisu=date(2026, 12, 31), wartosc=Decimal("0"))
+    if zamknij:
+        kpir_zamkniecie_roku.zamknij_rok(conn, 2026)
+
+
+def przygotuj_mzp_styczen_2027(cfg, conn, kontekst, *, rok_zamkniety: bool = True) -> None:
+    """JDG na Małym ZUS Plus (05 90 00 od 1.01.2025, podstawa 2 465,76 zł) z jedną pracownicą: lista za grudzień
+    2026, wypłata 10.01.2027. Styczeń 2027 niesie blok cz. II (ZUSRCA2), gdy rok 2026 jest zamknięty w KPiR."""
+    _wlasciciel_mzp(conn)
+    # Podmiot z `oznacz_podmiot` może już mieć profil od 2026; drugi, nakładający się, odmówiłby zapisu.
+    if not podatki_profil.lista(conn):
+        podatki_profil.zapisz(
+            conn,
+            obowiazuje_od=date(2025, 1, 1),
+            obowiazuje_do=None,
+            forma_opodatkowania="liniowy",
+            status_vat="czynny",
+            czestotliwosc_jpk="miesieczna",
+            kod_urzedu_skarbowego="1435",
+            nazwa_urzedu="US Warszawa-Śródmieście",
+            adres_urzedu="ul. Marszałkowska 100/102, 00-017 Warszawa",
+        )
+    zasiej_kpir_2026(conn, zamknij=rok_zamkniety)
+    _stopa(cfg, conn, kontekst)
+    umowa_id = _umowa(cfg, conn, kontekst, imie="Anna", nazwisko="Testowa", obowiazuje_od_tekst="2026-01-01")
+    _lista_zatwierdzona(cfg, conn, kontekst, "2026-12", [(umowa_id, "6000.00")])

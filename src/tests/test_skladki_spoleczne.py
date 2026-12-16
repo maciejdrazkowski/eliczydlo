@@ -801,6 +801,7 @@ def test_mzp_limit_od_przychodu_przekroczony():
             dochod_roczny=Decimal("60000"),
             przychod_roczny=Decimal("120000.01"),
             dni=365,
+            skladki_w_kup=Decimal("0"),
             na_dzien=date(2026, 1, 1),
         )
 
@@ -816,6 +817,7 @@ def test_mzp_limit_proporcjonalny_do_dni_rok_przestepny():
         dochod_roczny=Decimal("20000"),
         przychod_roczny=Decimal("32786.89"),
         dni=100,
+        skladki_w_kup=Decimal("0"),
         na_dzien=date(2026, 1, 1),
     )
     assert z_granica.wyliczona == Decimal("3000.00")  # 20 000 × 30/100 × 0,5
@@ -829,6 +831,7 @@ def test_mzp_limit_proporcjonalny_do_dni_rok_przestepny():
             dochod_roczny=Decimal("20000"),
             przychod_roczny=Decimal("32786.90"),
             dni=100,
+            skladki_w_kup=Decimal("0"),
             na_dzien=date(2026, 1, 1),
         )
 
@@ -894,6 +897,7 @@ def test_mzp_wzor_ponizej_30_procent_dla_malego_przychodu_przyjmuje_granice():
         dochod_roczny=Decimal("1600"),
         przychod_roczny=Decimal("2000"),
         dni=30,
+        skladki_w_kup=Decimal("0"),
         na_dzien=date(2026, 1, 1),
     )
     assert wynik.wyliczona == Decimal("800.00")

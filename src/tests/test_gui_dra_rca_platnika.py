@@ -29,14 +29,24 @@ from eliczydlo.podatki import wplaty as podatki_wplaty
 from eliczydlo.uslugi import place as uslugi_place
 from tests.conftest import kontekst_testowy, oznacz_podmiot
 from tests.test_gui_podatki_pit36l_xml import _cfg
-from tests.test_zus_kedu_platnika import _anna_zatwierdzona, _umowa_anny, _wlasciciel_jdg
+from tests.test_zus_kedu_platnika import (
+    _anna_zatwierdzona,
+    _umowa_anny,
+    _wlasciciel_jdg,
+    przygotuj_mzp_styczen_2027,
+)
 
 PESEL_WLASCICIEL = "75031500005"
 OKRES = "2026-12"
 PLIK = f"{OKRES}-dra-platnika-kedu.xml"
+OKRES_MZP = "2027-01"
+WIERSZ_CZ2 = (
+    "RCA cz. II (ZUSRCA2, art. 18c ust. 9 pkt 1): przychód za 2026 60000.00 zł, dochód za 2026 60000.00 zł, "
+    "forma liniowy, podstawa na 2027 2465.76 zł"
+)
 
 
-def _ekran(qtbot, tmp_path: Path, pomost_zadan, *, z_osobami: bool = True):
+def _ekran(qtbot, tmp_path: Path, pomost_zadan, *, z_osobami: bool = True, mzp: bool = False):
     cfg = _cfg(tmp_path)
     # Dane osoby fizycznej z `[podatnik]` (DRA bierze je z configu), data zgodna z PESEL-em.
     cfg.dane_surowe["podatnik"].update(imie="Jan", nazwisko="Testowy", data_urodzenia=date(1975, 3, 15))
@@ -48,9 +58,12 @@ def _ekran(qtbot, tmp_path: Path, pomost_zadan, *, z_osobami: bool = True):
     oznacz_podmiot(conn)
     kontekst = kontekst_testowy("DRA płatnika: dane testowe")
     kpir_model.zapisz_remanent_poczatkowy(conn, rok=2026, data_spisu=date(2026, 1, 1), wartosc=Decimal("0"))
-    _wlasciciel_jdg(conn)
-    if z_osobami:
-        _anna_zatwierdzona(cfg, conn, kontekst)
+    if mzp:
+        przygotuj_mzp_styczen_2027(cfg, conn, kontekst)
+    else:
+        _wlasciciel_jdg(conn)
+        if z_osobami:
+            _anna_zatwierdzona(cfg, conn, kontekst)
     conn.commit()
     conn.close()
 
@@ -80,8 +93,8 @@ def bez_okien(monkeypatch):
     return okna
 
 
-def _wymog_i_plik(qtbot, panel) -> None:
-    panel._pole_okres.setText(OKRES)
+def _wymog_i_plik(qtbot, panel, okres: str = OKRES) -> None:
+    panel._pole_okres.setText(okres)
     panel._przycisk_wymogu.click()
     qtbot.waitUntil(lambda: panel._przycisk.isEnabled(), timeout=10000)
     panel._przycisk.click()
@@ -406,3 +419,16 @@ def test_wplata_w_oknie_z_potwierdzeniem_zapisuje_dokument_i_uwagi(qtbot, tmp_pa
     assert wiersz is not None
     assert wiersz[0] == "przelew 20.01"
     assert Path(wiersz[1]).read_bytes() == potwierdzenie.read_bytes()
+
+
+def test_jdg_mzp_styczen_2027_okno_pokazuje_wiersz_rca_cz2(qtbot, tmp_path, pomost_zadan, zamknij_watek):
+    cfg, watek, ekran, _ = _ekran(qtbot, tmp_path, pomost_zadan, mzp=True)
+    zamknij_watek.append(watek)
+    panel = ekran.panel_dra_rca
+    _wymog_i_plik(qtbot, panel, OKRES_MZP)
+
+    plik = cfg.sciezka("biezace") / "2027" / "zus" / f"{OKRES_MZP}-dra-platnika-kedu.xml"
+    assert b"<ZUSRCA2" in plik.read_bytes()
+    wydruk = panel._wydruk.toPlainText()
+    assert WIERSZ_CZ2 in wydruk
+    assert PESEL_WLASCICIEL not in wydruk

@@ -337,7 +337,7 @@ def _dra_cz2(
         )
     if not kpir_zamkniecie_roku.czy_rok_zamkniety(conn, rok_dochodu):
         raise NieprawidloweDaneError(
-            f"Rok {rok_dochodu} nie jest zamknięty w KPiR, a DRA cz. II za {okres} niesie przychód i "
+            f"Rok {rok_dochodu} nie jest zamknięty w KPiR, a blok cz. II za {okres} niesie przychód i "
             "dochód z tego roku. Zamknij rok (`kpir zamknij-rok`); program nie zgaduje tych kwot.",
             kod="zus.dra_cz2_rok_niezamkniety",
         )
