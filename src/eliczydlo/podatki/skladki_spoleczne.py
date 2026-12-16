@@ -83,7 +83,7 @@ from decimal import ROUND_HALF_UP, Decimal
 from typing import NamedTuple
 
 from eliczydlo.kpir import model as kpir_model
-from eliczydlo.podatki import rejestr_regul
+from eliczydlo.podatki import rejestr_regul, wplaty
 from eliczydlo.podatki import ubezpieczenie as podatki_ubezpieczenie
 from eliczydlo.place import kartoteka as place_kartoteka
 
@@ -808,6 +808,52 @@ def odliczenie_miesiaca(conn: sqlite3.Connection, miesiac: str) -> OdliczenieMie
             raise
         return OdliczenieMiesiaca(miesiac, odmowa.kod_tytulu, kwota, reczna=True)
     return OdliczenieMiesiaca(miesiac, tryb.kod_tytulu, tryb.odliczenie_pit, reczna=False)
+
+
+#: Kod odmowy, gdy składka należna za miesiąc nie jest zapłacona w całości.
+KOD_SKLADKA_NIEOPLACONA = "podatki.skladka_nieoplacona"
+
+
+def odliczenie_zaplacone_w_roku(
+    conn: sqlite3.Connection, *, rok: int, miesiac_startowy: str
+) -> Decimal:
+    """Składki społeczne właściciela odliczane od dochodu roku `rok` (art. 26 ust. 1
+    pkt 2 lit. a i art. 30c ust. 2 pkt 1 ustawy o PIT).
+
+    Odliczenie działa kasowo: składka wchodzi do roku, w którym pieniądze wyszły z
+    rachunku, a nie do roku, za który się należy. Za każdy okres z wpłatą w roku
+    `rok` liczy się kwota wpłacona w tym roku, najwyżej składka należna za ten okres.
+    Nadpłata za okres nie zwiększa odliczenia.
+
+    Odmawia, gdy składka należna za miesiąc roku `rok` (od `miesiac_startowy`) nie
+    jest zapłacona w całości, czyli suma wpłat za ten okres, z dowolnym dniem wpłaty,
+    jest mniejsza niż należna. Program nie odlicza składki, której nie ma w rejestrze.
+    Brakującą wpłatę dopisuje się poleceniem `podatki wplata dodaj`.
+    """
+    rodzaj = wplaty.RODZAJ_SKLADKI_SPOLECZNE_WLASCICIELA
+    zaplacone_za_okres = wplaty.sumy_po_okresach(conn, rodzaj=rodzaj, rok=rok)
+    for miesiac in (f"{rok:04d}-{m:02d}" for m in range(1, 13)):
+        if miesiac < miesiac_startowy:
+            continue
+        naleznosc = odliczenie_miesiaca(conn, miesiac).odliczenie_pit
+        zaplacone = zaplacone_za_okres.get(miesiac, Decimal("0"))
+        if naleznosc > 0 and zaplacone < naleznosc:
+            raise PodatkiError(
+                f"Składka społeczna właściciela za {miesiac} jest należna w kwocie "
+                f"{naleznosc} zł, a zapisane wpłaty za ten okres to {zaplacone} zł. "
+                "Składki nie odlicza się bez pełnej wpłaty, więc zeznanie roku "
+                "nie zostanie policzone. CO ZROBIĆ: dopisz brakującą wpłatę poleceniem "
+                f"`podatki wplata dodaj --rodzaj {rodzaj} --okres {miesiac} --data RRRR-MM-DD "
+                "--kwota KWOTA`.",
+                kod=KOD_SKLADKA_NIEOPLACONA,
+            )
+
+    odliczenie = Decimal("0")
+    wplacone_w_roku = wplaty.sumy_za_okresy_wplaconych_w_roku(conn, rodzaj=rodzaj, rok=rok)
+    for okres, zaplacone in wplacone_w_roku.items():
+        naleznosc = odliczenie_miesiaca(conn, okres).odliczenie_pit
+        odliczenie += min(zaplacone, naleznosc)
+    return odliczenie
 
 
 def zapisz_skladke_reczna(

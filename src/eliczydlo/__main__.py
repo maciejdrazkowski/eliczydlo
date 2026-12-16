@@ -12325,7 +12325,7 @@ def _uruchom(argv: list[str] | None = None) -> int:
 
     wplata_parser = podatki_sub.add_parser(
         "wplata",
-        help="ewidencja FAKTYCZNYCH wpłat składki zdrowotnej, zaliczek PIT i VAT",
+        help="ewidencja FAKTYCZNYCH wpłat składki zdrowotnej, składek społecznych właściciela, zaliczek PIT i VAT",
     )
     wplata_sub = wplata_parser.add_subparsers(dest="wplata_polecenie")
 
