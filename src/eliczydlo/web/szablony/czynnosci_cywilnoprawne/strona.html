@@ -1,0 +1,44 @@
+{% extends "baza.html" %}
+{% from "wspolne/makra.html" import komunikat with context %}
+{% from "kartoteki/_pola.html" import pole, formularz with context %}
+{% block tytul %}Czynności cywilnoprawne (PCC){% endblock %}
+{% block style %}<link rel="stylesheet" href="{{ statyka('ekrany/kartoteki.css') }}">{% endblock %}
+{% block podtytul %}<p class="podtytul">Zakup rzeczy ruchomych od osoby prywatnej i pożyczka zaciągnięta przez JDG.</p>{% endblock %}
+{% block tresc %}
+<section aria-labelledby="naglowek-czynnosci">
+  <div class="karta-naglowek"><h2 id="naglowek-czynnosci">Wpisane czynności</h2></div>
+  {{ komunikat("uwaga", "Program liczy PCC z reguł na dzień czynności. Termin 14 dni przesuwa się na dzień roboczy i trafia do skrzynki. Pożyczka od osoby z I grupy podatkowej nie jest liczona i nie da się jej wpisać.") }}
+  {% if czynnosci %}
+  <table>
+    <thead><tr><th>Data</th><th>Czynność</th><th>Wartość</th><th>PCC</th><th>Zapłata do</th></tr></thead>
+    <tbody>
+    {% for c in czynnosci %}
+    <tr><td>{{ c.data }}</td><td>{{ c.rodzaj }}</td><td>{{ c.wartosc }}</td><td>{{ c.podatek }}</td><td>{{ c.termin }}</td></tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  {% else %}
+  <p>Nie ma wpisanych czynności cywilnoprawnych.</p>
+  {% endif %}
+</section>
+<section aria-labelledby="naglowek-wpis">
+  <div class="karta-naglowek"><h2 id="naglowek-wpis">Wpisz czynność</h2></div>
+  {% call formularz("/czynnosci-cywilnoprawne/zapisz", "wynik-czynnosci-cywilnoprawne", token_zapisu, "Zapisz") %}
+    <p class="pole"><label for="rodzaj">Rodzaj czynności</label>
+    <select id="rodzaj" name="rodzaj" required>
+      {% for kod, opis in rodzaje %}
+      <option value="{{ kod }}">{{ opis }}</option>
+      {% endfor %}
+    </select></p>
+    {{ pole("data", "Data czynności (RRRR-MM-DD)", "", typ="date") }}
+    {{ pole("wartosc", "Wartość w złotych, np. 3500,00", "") }}
+    <p class="pole"><label for="pozyczkodawca">Kto pożycza (tylko pożyczka zaciągnięta)</label>
+    <select id="pozyczkodawca" name="pozyczkodawca">
+      <option value="">nie dotyczy</option>
+      {% for kod, opis in pozyczkodawcy %}
+      <option value="{{ kod }}">{{ opis }}</option>
+      {% endfor %}
+    </select></p>
+  {% endcall %}
+</section>
+{% endblock %}

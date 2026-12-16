@@ -17,7 +17,7 @@ import pytest
 
 from eliczydlo.podatki import profil as podatki_profil
 from eliczydlo.uslugi import ryczalt as uslugi_ryczalt
-from tests.conftest import kontekst_testowy
+from tests.conftest import kontekst_testowy, zasiej_zus_wlasciciela
 
 TOKEN_ZALICZKA = "token-zaliczka-0123456789abcdef"
 TOKEN_ZDROWOTNA = "token-zdrowotna-0123456789abcdef"
@@ -183,6 +183,7 @@ def test_strona_pokazuje_formularz_wydruku_pit28(klient, csrf_sesji):
 
 def test_wydruk_pit28_pokazuje_sumy_z_ewidencji_i_symbol_ppe(klient, csrf_sesji, baza_ksiegowa):
     _przychod_2026(baza_ksiegowa, kwota="10000")
+    zasiej_zus_wlasciciela(baza_ksiegowa, rok=2026)
     odp = klient.post(
         "/ryczalt/pit28",
         data={"csrf": csrf_sesji, "token_operacji": TOKEN_PIT28, "rok": "2026"},

@@ -321,11 +321,11 @@ def test_wpis_kpir_z_dniem_zakonczenia_przechodzi(tmp_path, conn: sqlite3.Connec
     assert wynik.wpis_id > 0
 
 
-def test_bramka_po_zakonczeniu_bez_daty_w_configu_przepuszcza_kazda_date(tmp_path):
-    uslugi_kpir.wymagaj_przed_zakonczeniem(_cfg(tmp_path), date(2030, 1, 1))
-    uslugi_kpir.wymagaj_przed_zakonczeniem(_cfg(tmp_path, zakonczenie=KONIEC), KONIEC)
+def test_bramka_po_zakonczeniu_bez_daty_w_configu_przepuszcza_kazda_date(tmp_path, conn: sqlite3.Connection):
+    uslugi_kpir.wymagaj_przed_zakonczeniem(_cfg(tmp_path), conn, date(2030, 1, 1))
+    uslugi_kpir.wymagaj_przed_zakonczeniem(_cfg(tmp_path, zakonczenie=KONIEC), conn, KONIEC)
     with pytest.raises(KpirError) as blad:
-        uslugi_kpir.wymagaj_przed_zakonczeniem(_cfg(tmp_path, zakonczenie=KONIEC), date(2027, 10, 1))
+        uslugi_kpir.wymagaj_przed_zakonczeniem(_cfg(tmp_path, zakonczenie=KONIEC), conn, date(2027, 10, 1))
     assert blad.value.kod == "kpir.po_zakonczeniu"
 
 

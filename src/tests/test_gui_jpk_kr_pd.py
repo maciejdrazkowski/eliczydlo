@@ -1,6 +1,6 @@
 """Ekran JPK_KR_PD: przycisk potwierdzenia zakresu spółki.
 
-Zakres (CIT estoński, załącznik nr 3) potwierdza się wyłącznie po wybraniu
+Zakres (załącznik nr 3) potwierdza się wyłącznie po wybraniu
 okresu. Bez okresu przycisk jest wyłączony, a kliknięcie nie wysyła żadnego
 zlecenia do bazy, więc nie zapisuje nic w dzienniku.
 """

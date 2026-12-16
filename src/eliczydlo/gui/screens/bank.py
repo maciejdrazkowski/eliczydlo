@@ -1266,8 +1266,8 @@ class EkranBank(QWidget):
 
     def _pokaz_wynik_domkniecia(self, wynik: WynikDomkniecia) -> None:
         tresc = f"Domknięto rozrachunków: {len(wynik.domkniete)}."
-        if wynik.pominiete:
-            tresc += f"\nPominięto: {len(wynik.pominiete)} (faktura bez dekretu)."
+        for pominieta in wynik.pominiete:
+            tresc += f"\nPozycja {pominieta.pozycja_id} pominięta: {pominieta.powod}"
         QMessageBox.information(self, "Domknięcie rozrachunków", tresc)
 
     def _rozstrzygnij(self) -> None:

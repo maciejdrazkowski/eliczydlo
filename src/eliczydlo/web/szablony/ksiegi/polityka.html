@@ -1,0 +1,60 @@
+{% extends "baza.html" %}
+{% from "wspolne/makra.html" import tabela, komunikat with context %}
+{% from "kartoteki/_pola.html" import pole, wybor, formularz with context %}
+{% block tytul %}Polityka rachunkowości{% endblock %}
+{% block podtytul %}<p class="podtytul">Pakiet uproszczeń i dat, według których prowadzone są księgi spółki. Zmiana obowiązuje od pierwszego dnia roku obrotowego.</p>{% endblock %}
+{% block style %}<link rel="stylesheet" href="{{ statyka('ekrany/kartoteki.css') }}">{% endblock %}
+{% block tresc %}
+{{ komunikat("info", komunikat_biezaca) }}
+
+<section aria-labelledby="naglowek-polityka">
+  <div class="karta-naglowek"><h2 id="naglowek-polityka"><svg class="ikona" aria-hidden="true"><use href="{{ statyka('ikony.svg') }}#tarcza"/></svg>Zapisane wersje polityki</h2></div>
+  {% if not wiersze %}{{ komunikat("uwaga", "Brak zapisanej polityki rachunkowości. Program nie wybierze wariantu sprawozdania ani zakresu uproszczeń, dopóki jej nie ustalisz.") }}{% endif %}
+  {% if wiersze %}{{ tabela(kolumny, wiersze, "Brak zapisanej polityki rachunkowości.") }}{% endif %}
+</section>
+
+{% if wersje %}
+<section aria-labelledby="naglowek-wersje">
+  <div class="karta-naglowek"><h2 id="naglowek-wersje">Pełne pozycje każdej wersji</h2></div>
+  {% for w in wersje %}
+  <details class="sekcja">
+    <summary>Wersja nr {{ w.id }}: od {{ w.obowiazuje_od }}, do {{ w.obowiazuje_do }}</summary>
+    <dl>
+      <dt>Uchwała</dt><dd>{{ w.uchwala }}</dd>
+      <dt>Załącznik sprawozdania</dt><dd>{{ w.zalacznik }}</dd>
+      <dt>Wariant RZiS</dt><dd>{{ w.wariant_rzis }}</dd>
+      <dt>Odroczony podatek</dt><dd>{{ w.odroczony_podatek }}</dd>
+      <dt>Amortyzacja bilansowa</dt><dd>{{ w.amortyzacja_bilansowa }}</dd>
+      <dt>Leasing</dt><dd>{{ w.leasing }}</dd>
+      <dt>Rachunek przepływów</dt><dd>{{ w.rachunek_przeplywow }}</dd>
+      <dt>Próg istotności RMK</dt><dd>{{ w.prog_rmk }}</dd>
+      <dt>Konto emerytalne</dt><dd>{{ w.konto_emerytalne }}</dd>
+    </dl>
+    <p>Uproszczenia tej wersji:</p>
+    <ul>{% for zdanie in w.uproszczenia %}<li>{{ zdanie }}</li>{% endfor %}</ul>
+  </details>
+  {% endfor %}
+</section>
+{% endif %}
+
+<section aria-labelledby="naglowek-ustal">
+  <div class="karta-naglowek"><h2 id="naglowek-ustal"><svg class="ikona" aria-hidden="true"><use href="{{ statyka('ikony.svg') }}#plus"/></svg>Ustal politykę</h2></div>
+  <details class="sekcja" open>
+    <summary>Nowa polityka od pierwszego dnia roku obrotowego</summary>
+    <p class="przytlumiony">Poprzednia polityka, jeśli jest otwarta, zostaje domknięta dniem poprzedzającym. Każde pole jest wymagane: program nie wpisuje za jednostkę żadnego wyboru ani daty.</p>
+    {% call formularz("/ksiegi/polityka/ustal", "wynik-ustal", token_ustal, "Ustal politykę") %}
+      {{ pole("obowiazuje_od", "Obowiązuje od (pierwszy dzień roku obrotowego)", typ="date") }}
+      {{ pole("uchwala_data", "Data uchwały", typ="date") }}
+      {{ pole("uchwala", "Oznaczenie uchwały", podpowiedz="np. Uchwała nr 1/2027 Zgromadzenia Wspólników") }}
+      {{ wybor("zalacznik_sprawozdania", "Załącznik sprawozdania", wybory["zalacznik_sprawozdania"], radio_do=0, pusta="— wybierz —") }}
+      {{ wybor("wariant_rzis", "Wariant RZiS", wybory["wariant_rzis"], radio_do=0, pusta="— wybierz —") }}
+      {{ wybor("odroczony_podatek", "Odroczony podatek", wybory["odroczony_podatek"], radio_do=0, pusta="— wybierz —") }}
+      {{ wybor("amortyzacja_bilansowa", "Amortyzacja bilansowa", wybory["amortyzacja_bilansowa"], radio_do=0, pusta="— wybierz —") }}
+      {{ wybor("leasing", "Leasing", wybory["leasing"], radio_do=0, pusta="— wybierz —") }}
+      {{ wybor("rachunek_przeplywow", "Rachunek przepływów pieniężnych", wybory["rachunek_przeplywow"], radio_do=0, pusta="— wybierz —") }}
+      {{ pole("prog_istotnosci", "Próg istotności rozliczeń międzyokresowych (zł)", podpowiedz="np. 500,00", tryb="decimal") }}
+      {{ pole("konto_emerytalne", "Konto emerytalne (analityka konta 405)", wymagane=False, podpowiedz="opcjonalnie, np. 405.EMER") }}
+    {% endcall %}
+  </details>
+</section>
+{% endblock %}

@@ -63,6 +63,7 @@ PROBKI_FRAZ = (
     ("minimalnego wynagrodzenia", "eli-search-title-min-wyn.json"),
     ("odsetek za zwłokę", "eli-search-title-odsetki.json"),
     ("budżetowa na rok", "eli-search-title-budzetowa.json"),
+    ("wpłat na indywidualne konto zabezpieczenia emerytalnego", "eli-search-title-ikze-obw.json"),
     ("o prowizorium budżetowym", "eli-search-title-prowizorium.json"),
     ("odsetek ustawowych za opóźnienie w transakcjach handlowych", "eli-search-title-odsetki-handlowe.json"),
     ("przeciętnego miesięcznego wynagrodzenia w sektorze przedsiębiorstw", "eli-search-title-wynagrodzenie-gus.json"),
@@ -974,12 +975,83 @@ def test_jednostka_bez_jednoznacznego_wyciecia_to_none() -> None:
     assert sprawdz_przepisy.wytnij_jednostke(tekst, "art. 5 ust. 1") is None
     assert sprawdz_przepisy.wytnij_jednostke(_zloty_tekst("art22p-przed-DU2026-1371.txt"), "art. 22p ust. 9") is None
     assert sprawdz_przepisy.wytnij_jednostke("Art. 1.\n1. A.\n", "art. 2 ust. 1") is None
-    assert sprawdz_przepisy.wytnij_jednostke("§ 1. Tekst.\n", "§ 1") is None
+    assert sprawdz_przepisy.wytnij_jednostke("§ 1. A.\n§ 1. B.\n", "§ 1") is None
+    assert sprawdz_przepisy.wytnij_jednostke("Art. 81.\n§ 1. A.\n", "art. 81 § 2") is None
 
 
 def test_artykul_bez_ustepu_to_caly_artykul() -> None:
     tekst = "Art. 81.\n1. A.\n2. B.\nArt. 82.\n1. C.\n"
     assert sprawdz_przepisy.wytnij_jednostke(tekst, "art. 81") == "1. A. 2. B."
+
+
+def _ordynacja_art81() -> str:
+    return _zloty_tekst("ordynacja-art81-fragment.txt")
+
+
+def test_paragraf_2b_art81_ordynacji_to_sam_paragraf() -> None:
+    """Art. 81 § 2b (Dz.U. 2026 poz. 622) to jedno zdanie; §2a i §3 sąsiednie nie wchodzą, a cały artykuł to co innego."""
+    paragraf = sprawdz_przepisy.wytnij_jednostke(_ordynacja_art81(), "art. 81 § 2b")
+    assert paragraf == (
+        "Korektę deklaracji, z której wynika nadpłata w wysokości większej niż 10 000 zł, "
+        "składa się wraz z pisemnym uzasadnieniem przyczyn korekty."
+    )
+    assert paragraf != sprawdz_przepisy.wytnij_jednostke(_ordynacja_art81(), "art. 81")
+
+
+def test_paragraf_art81_nie_wchodzi_w_sasiednie_paragrafy() -> None:
+    """Paragraf 1 kończy się przed § 1a, a § 2 ma tylko własne zdanie, bez § 2a."""
+    par_1 = sprawdz_przepisy.wytnij_jednostke(_ordynacja_art81(), "art. 81 § 1")
+    assert par_1 is not None and par_1.startswith("Jeżeli odrębne przepisy")
+    assert "Osoba, która" not in par_1
+    assert sprawdz_przepisy.wytnij_jednostke(_ordynacja_art81(), "art. 81 § 2") == (
+        "Skorygowanie deklaracji następuje przez złożenie korygującej deklaracji."
+    )
+
+
+def test_paragraf_bez_artykulu_i_z_ustepem_rozporzadzenia() -> None:
+    """Rozporządzenie bez artykułów: § 6 ma dwa ustępy, § 7 jest następny; rachunek ręczny po tekście."""
+    tekst = "§ 6. 1. Pierwszy ustęp.\n2. Drugi\nustęp.\n§ 7. Siódmy.\n"
+    assert sprawdz_przepisy.wytnij_jednostke(tekst, "§ 6 ust. 2") == "2. Drugi ustęp."
+    assert sprawdz_przepisy.wytnij_jednostke(tekst, "§ 6 ust. 1") == "1. Pierwszy ustęp."
+    assert sprawdz_przepisy.wytnij_jednostke(tekst, "§ 6") == "1. Pierwszy ustęp. 2. Drugi ustęp."
+    assert sprawdz_przepisy.wytnij_jednostke(tekst, "§ 7") == "Siódmy."
+
+
+def test_paragraf_rozporzadzenia_2027_minimalne_wynagrodzenie() -> None:
+    """Dz.U. 2026 poz. 1213 (tekst) ma §1 bez artykułów: jedna linia, wycięta w całości."""
+    tekst = (
+        "§ 1. Od dnia 1 stycznia 2027 r. ustala się minimalne wynagrodzenie za pracę w wysokości 4950 zł.\n"
+        "§ 2. Od dnia 1 stycznia 2027 r. ustala się minimalną stawkę godzinową w wysokości 32,30 zł.\n"
+        "§ 3. Rozporządzenie wchodzi w życie z dniem 1 stycznia 2027 r.\n"
+    )
+    assert sprawdz_przepisy.wytnij_jednostke(tekst, "§ 1") == (
+        "Od dnia 1 stycznia 2027 r. ustala się minimalne wynagrodzenie za pracę w wysokości 4950 zł."
+    )
+
+
+def test_ustep_1a_art113_w_nawiasie_ostrym_jest_wycinany() -> None:
+    """Ust. 1a art. 113 ustawy o VAT stoi w t.j. Dz.U. 2026 poz. 1263 w nawiasie ostrym (przepis od 1.01.2027).
+
+    Ust. 1 kończy się przed nim, a ust. 1a ma własny skrót.
+    """
+    tekst = _zloty_tekst("art113-ust1-1a-fragment.txt")
+    ust_1 = sprawdz_przepisy.wytnij_jednostke(tekst, "art. 113 ust. 1")
+    assert ust_1 is not None and ust_1.endswith("kwoty 240 000 zł.")
+    assert "wlicza się również" not in ust_1
+    ust_1a = sprawdz_przepisy.wytnij_jednostke(tekst, "art. 113 ust. 1a")
+    assert ust_1a is not None
+    assert ust_1a.startswith("<1a. Do wartości sprzedaży, o której mowa w ust. 1, wlicza się również")
+    assert "[margines: Dodany ust. 1a w art. 113" in ust_1a
+    assert "2. Do wartości" not in ust_1a
+
+
+def test_jednostki_art113_z_rejestru_sa_w_tekscie_ustawy() -> None:
+    """Rejestr cytuje art. 113 ust. 1 i ust. 1a; każda z nich musi dać się wyciąć z tekstu ustawy o VAT."""
+    tekst = _zloty_tekst("art113-ust1-1a-fragment.txt")
+    jednostki = {p.jednostka for r in sprawdz_przepisy.rr.REGULY for p in r.podstawy if p.eli == "DU/2004/535" and p.jednostka.startswith("art. 113 ")}
+    assert {"art. 113 ust. 1", "art. 113 ust. 1a"} <= jednostki
+    for jednostka in sorted(jednostki):
+        assert sprawdz_przepisy.wytnij_jednostke(tekst, jednostka) is not None, jednostka
 
 
 def test_nowelizacja_po_tekscie_jednolitym_idzie_do_recznego_sprawdzenia(rejestr_22p: None) -> None:

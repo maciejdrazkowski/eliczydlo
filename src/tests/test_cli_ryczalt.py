@@ -19,7 +19,7 @@ from lxml import etree
 from eliczydlo.__main__ import main
 from eliczydlo.core import db
 from eliczydlo.podatki import profil as podatki_profil
-from tests.conftest import NIP_TESTOWY, oznacz_podmiot
+from tests.conftest import NIP_TESTOWY, oznacz_podmiot, zasiej_zus_wlasciciela
 
 _NS = "http://jpk.mf.gov.pl/wzor/2024/10/30/10301/"
 
@@ -59,6 +59,14 @@ def repo(tmp_path: Path) -> Path:
 
 def _uruchom(repo: Path, *argv: str) -> int:
     return main(["--config", str(repo / "config.toml"), *argv])
+
+
+def _zasiej_zus(repo: Path, *, pominiete_miesiace: tuple[int, ...] = ()) -> None:
+    conn = db.polacz(repo / "dane" / "k.db")
+    try:
+        zasiej_zus_wlasciciela(conn, rok=2026, pominiete_miesiace=pominiete_miesiace)
+    finally:
+        conn.close()
 
 
 def _dodaj_przychod(repo: Path, punkt: str, dowod: str) -> int:
@@ -316,14 +324,26 @@ def test_zdrowotna_roczna_z_cli_odmawia_miesiace_spoza_zakresu(repo, capsys):
 def test_pit28_z_cli_drukuje_sumy_z_ewidencji(repo, capsys):
     assert _uruchom(repo, "ryczalt", "przychod", "dodaj", "--data", "2026-03-01", "--kwota", "10000", "--punkt", "2b", "--dowod", "FV/1") == 0
     capsys.readouterr()
-    # Jedyny przychód to 10 000 zł × 12 % = 1 200,00 zł zaliczki; bez wpłaty składki nic nie odliczono.
+    _zasiej_zus(repo)
+    # Jedyny przychód to 10 000 zł × 12 % = 1 200,00 zł zaliczki. Składki społeczne 12 × 1 788,29 zł idą do poz. 98,
+    # a składki zdrowotnej nie ma, więc jej odliczenie to zero.
     assert _uruchom(repo, "ryczalt", "pit28", "--rok", "2026") == 0
     wyjscie = capsys.readouterr().out
     assert "PIT-28 (ryczałt) za 2026: wydruk z ewidencji, nie zeznanie." in wyjscie
     assert "Przychód roku: 10000,00 zł" in wyjscie
     assert "suma 12 miesięcy: 1200,00 zł" in wyjscie
     assert "art. 11 ust. 1a): 0,00 zł" in wyjscie
+    assert "art. 11 ust. 1): 21459,48 zł" in wyjscie
     assert "Symbol wpłaty zaliczki ryczałtu w mikrorachunku: PPE." in wyjscie
+
+
+def test_pit28_z_cli_odmawia_bez_wplaty_skladki(repo, capsys):
+    _zasiej_zus(repo, pominiete_miesiace=(3,))
+    assert _uruchom(repo, "ryczalt", "pit28", "--rok", "2026") == 1
+    wyjscie = capsys.readouterr().out
+    assert "BŁĄD:" in wyjscie
+    assert "2026-03" in wyjscie
+    assert "podatki wplata dodaj" in wyjscie
 
 
 def test_pit28_xml_z_cli_odmawia_roku_bez_wzoru(repo, capsys):

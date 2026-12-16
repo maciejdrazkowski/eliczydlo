@@ -135,6 +135,45 @@ def test_zw_w_granicy_limitu_ksiegowana_z_wn_rownym_ma(spolka: Path, capsys) -> 
     )
 
 
+def test_zw_dla_nabywcy_z_ue_wystawia_z_ostrzezeniem_w_cli(spolka: Path, capsys) -> None:
+    """Zwolnienie z art. 113 dla nabywcy z numerem VAT UE: faktura się wystawia, a wiersz poleceń
+    pokazuje ostrzeżenie, że program nie odróżnia towaru od usługi. Usługa dla podatnika z UE ma
+    miejsce świadczenia w jego państwie (art. 28b ust. 1 ustawy o VAT), więc wtedy właściwa jest
+    stawka np. Baza: faktura i dekret zapisane jak zwykła zw."""
+    kod = main([
+        "--config", str(spolka), "faktury", "wystaw",
+        "--rok", "2027",
+        "--data", _DATA_ZW,
+        "--miejsce", "Gdańsk",
+        "--sprzedawca-adres-l1", "ul. Testowa 1",
+        "--sprzedawca-adres-l2", "80-000 Gdańsk",
+        "--nip", "123456789",
+        "--nabywca-kraj", "DE",
+        "--nabywca-rodzaj-id", "vat_ue",
+        "--nazwa", "Kontrahent Niemiecki",
+        "--adres-l1", "Hauptstr. 2",
+        "--adres-l2", "10115 Berlin",
+        "--pozycja", "Usługa zwolniona:1:szt:1000.00:zw",
+        "--tryb-vat", "zwolniony_113",
+        "--tryb", "offline",
+        "--awaria", "niedostepnosc",
+        "--termin", _TERMIN,
+    ])
+
+    assert kod == 0
+    wydruk = capsys.readouterr().out
+    assert "UWAGA VAT UE" in wydruk
+    assert "art. 28b ust. 1" in wydruk
+    assert "Wystawiono fakturę" in wydruk
+
+    conn = _baza(spolka)
+    try:
+        assert conn.execute("SELECT COUNT(*) FROM faktura_sprzedazy").fetchone()[0] == 2
+        assert conn.execute("SELECT COUNT(*) FROM dekret").fetchone()[0] == 1
+    finally:
+        conn.close()
+
+
 def test_zw_ponad_limit_odmawia_przed_numerem_i_dekretem(spolka: Path, capsys) -> None:
     """Dowód 2: zw ponad limit (art. 113 ust. 5) kończy się kodem 1 i komunikatem
     na terminalu. Baza: zostaje faktura zasiewu, nie powstaje nowa faktura (numer

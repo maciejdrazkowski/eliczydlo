@@ -12,6 +12,7 @@ from __future__ import annotations
 
 from datetime import date
 from pathlib import Path
+from typing import Any
 
 from PySide6.QtWidgets import (
     QAbstractItemView,
@@ -36,6 +37,7 @@ from PySide6.QtWidgets import (
 
 from eliczydlo.bledy import NieprawidloweDaneError
 from eliczydlo.core.config import Konfiguracja
+from eliczydlo.core.kwoty import formatuj_kwote, kwota_groszy, parsuj_kwote, parsuj_udzial_procent
 from eliczydlo.core.kwoty import parsuj_kwote
 from eliczydlo.gui import polecenia, styl
 from eliczydlo.gui.dialogi import PowlokaEkranu, pokaz_blad_domenowy
@@ -47,6 +49,10 @@ from eliczydlo.gui.powloka import (
     zastosuj_wyglad_tabeli,
 )
 from eliczydlo.gui.watek_bazy import WatekBazy
+from eliczydlo.uslugi.dywidenda import StanRyczaltu, WynikDywidendy, WynikOdsetek
+from eliczydlo.uslugi.ksiegi_dokumenty import prowadzi_ksiegi_handlowe
+from eliczydlo.uslugi.pozyczka_wspolnika import KIERUNKI, WynikPozyczkiWspolnika
+from eliczydlo.uslugi.place import PlikPit4R, WierszPit11, WynikPit11
 from eliczydlo.uslugi.place import PlikPit4R, PlikPit8ar, WierszPit11, WynikPit11
 
 _POL_STAN = "deklaracje_place_stan"
@@ -55,6 +61,10 @@ _POL_ODNOTUJ = "deklaracje_place_odnotuj_pit4r"
 _POL_ADRES = "deklaracje_place_adres_pit11"
 _POL_WYSTAW = "deklaracje_place_wystaw_pit11"
 _POL_WNIOSEK = "deklaracje_place_wniosek_pit11"
+_POL_DYWIDENDA = "deklaracje_place_dywidenda"
+_POL_RYCZALT = "deklaracje_place_stan_ryczaltu_dywidendy"
+_POL_ODSETKI = "deklaracje_place_odsetki_wspolnika"
+_POL_POZYCZKA = "deklaracje_place_pozyczka_wspolnika"
 _POL_WPISZ_PIT8AR = "deklaracje_place_wpisz_pit8ar"
 _POL_ZAPISZ_PIT8AR = "deklaracje_place_zapisz_pit8ar"
 
@@ -132,6 +142,8 @@ class EkranDeklaracjePlace(QWidget):
         self._kontekst = PowlokaEkranu(self, watek, cfg.firma_nip, self._podmiot_zmieniony)
         self._stan: tuple[WierszPit11, ...] = ()
         self._zajety = False
+        # Wypłata czekająca na odczyt kartoteki CIT i wybór podziału (tylko dla spółki na ryczałcie).
+        self._wpis_dywidendy: dict[str, Any] | None = None
 
         self._naglowek = naglowek_ekranu("Płace — PIT-4R i PIT-11")
 
@@ -167,6 +179,12 @@ class EkranDeklaracjePlace(QWidget):
         self._przycisk_wystaw.clicked.connect(self._wystaw_pit11)
         self._przycisk_wniosek = QPushButton("Wniosek o PIT-11…")
         self._przycisk_wniosek.clicked.connect(self._wniosek_pit11)
+        self._przycisk_dywidenda = QPushButton("Dywidenda…")
+        self._przycisk_dywidenda.clicked.connect(self._dywidenda)
+        self._przycisk_odsetki = QPushButton("Odsetki od pożyczki wspólnika…")
+        self._przycisk_odsetki.clicked.connect(self._odsetki_wspolnika)
+        self._przycisk_pozyczka = QPushButton("Pożyczka z wspólnikiem…")
+        self._przycisk_pozyczka.clicked.connect(self._pozyczka_wspolnika)
         self._przycisk_wpisz_pit8ar = QPushButton("Wpisz przychód PIT-8AR…")
         self._przycisk_wpisz_pit8ar.clicked.connect(self._wpisz_pit8ar)
         self._przycisk_zapisz_pit8ar = QPushButton("Zapisz PIT-8AR…")
@@ -227,6 +245,17 @@ class EkranDeklaracjePlace(QWidget):
         karta_pit11.dodaj(self._tabela_pit11)
         karta_pit11.dodaj(_owin(pasek_pit11))
 
+        pasek_wspolnika = QHBoxLayout()
+        pasek_wspolnika.addWidget(self._przycisk_dywidenda)
+        pasek_wspolnika.addWidget(self._przycisk_odsetki)
+        pasek_wspolnika.addWidget(self._przycisk_pozyczka)
+        pasek_wspolnika.addStretch()
+
+        # Dywidenda i pożyczka ze wspólnikiem dotyczą tylko spółki z o.o.; u JDG karta by kusiła do czynności, która zawsze kończy się odmową.
+        self._karta_wspolnika = Karta("Spółka i wspólnik")
+        self._karta_wspolnika.dodaj(_owin(pasek_wspolnika))
+        self._karta_wspolnika.setVisible(prowadzi_ksiegi_handlowe(cfg))
+
         tresc = QWidget()
         uklad_tresci = QVBoxLayout(tresc)
         uklad_tresci.setSpacing(styl.ODSTEP_L)
@@ -236,6 +265,7 @@ class EkranDeklaracjePlace(QWidget):
         uklad_tresci.addWidget(karta_pit4r)
         uklad_tresci.addWidget(karta_pit8ar)
         uklad_tresci.addWidget(karta_pit11)
+        uklad_tresci.addWidget(self._karta_wspolnika)
 
         # Obszar przewijania: karty razem mogą przerosnąć 1180 × 820.
         przewijanie = QScrollArea()
@@ -256,6 +286,10 @@ class EkranDeklaracjePlace(QWidget):
             _POL_ADRES,
             _POL_WYSTAW,
             _POL_WNIOSEK,
+            _POL_RYCZALT,
+            _POL_DYWIDENDA,
+            _POL_ODSETKI,
+            _POL_POZYCZKA,
             _POL_WPISZ_PIT8AR,
             _POL_ZAPISZ_PIT8AR,
         ):
@@ -326,6 +360,14 @@ class EkranDeklaracjePlace(QWidget):
             self._czytaj_stan()
         elif id_polecenia == _POL_WNIOSEK:
             self._pokaz_wniosek(wynik)  # type: ignore[arg-type]
+        elif id_polecenia == _POL_RYCZALT:
+            self._pokaz_ryczalt_dywidendy(wynik)  # type: ignore[arg-type]
+        elif id_polecenia == _POL_DYWIDENDA:
+            self._pokaz_dywidende(wynik)  # type: ignore[arg-type]
+        elif id_polecenia == _POL_ODSETKI:
+            self._pokaz_odsetki(wynik)  # type: ignore[arg-type]
+        elif id_polecenia == _POL_POZYCZKA:
+            self._pokaz_pozyczke(wynik)  # type: ignore[arg-type]
         elif id_polecenia == _POL_WPISZ_PIT8AR:
             self._werdykt_pit8ar.setText("Przychód PIT-8AR zapisany. Zapisz PIT-8AR, gdy wpiszesz wszystkie kwoty za rok.")
         elif id_polecenia == _POL_ZAPISZ_PIT8AR:
@@ -334,6 +376,26 @@ class EkranDeklaracjePlace(QWidget):
     def _pokaz_wniosek(self, termin: date) -> None:
         self._werdykt_wyniku.setText(
             f"Wniosek o PIT-11 zapisany. Informacja do {termin.strftime('%d.%m.%Y')} (urząd i podatnik)."
+        )
+
+    def _pokaz_dywidende(self, wynik: WynikDywidendy) -> None:
+        ostrzezenia = "".join(f" UWAGA: {tekst}" for tekst in wynik.ostrzezenia)
+        self._werdykt_wyniku.setText(
+            f"Zapisano wypłatę ({wynik.rodzaj}): podatek 19 % {wynik.pit} zł, wpłata do "
+            f"{wynik.termin_wplaty.strftime('%d.%m.%Y')}, PIT-8AR do "
+            f"{wynik.termin_pit8ar.strftime('%d.%m.%Y')}.{ostrzezenia}"
+        )
+
+    def _pokaz_odsetki(self, wynik: WynikOdsetek) -> None:
+        self._werdykt_wyniku.setText(
+            f"Zapisano odsetki od pożyczki wspólnika: podatek 19 % {wynik.pit} zł, wpłata do "
+            f"{wynik.termin_wplaty.strftime('%d.%m.%Y')}, PIT-8AR do {wynik.termin_pit8ar.strftime('%d.%m.%Y')}."
+        )
+
+    def _pokaz_pozyczke(self, wynik: WynikPozyczkiWspolnika) -> None:
+        self._werdykt_wyniku.setText(
+            f"Zapisano pożyczkę z {wynik.data.strftime('%d.%m.%Y')}, {wynik.kwota} zł. "
+            f"{wynik.komunikat}"
         )
 
     def _pokaz_stan(self, stan: tuple[WierszPit11, ...]) -> None:
@@ -392,6 +454,9 @@ class EkranDeklaracjePlace(QWidget):
         self._przycisk_adres.setEnabled(wolne)
         self._przycisk_wystaw.setEnabled(wolne)
         self._przycisk_wniosek.setEnabled(wolne)
+        self._przycisk_dywidenda.setEnabled(wolne)
+        self._przycisk_odsetki.setEnabled(wolne)
+        self._przycisk_pozyczka.setEnabled(wolne)
         self._przycisk_wpisz_pit8ar.setEnabled(wolne)
         self._przycisk_zapisz_pit8ar.setEnabled(wolne)
 
@@ -538,6 +603,173 @@ class EkranDeklaracjePlace(QWidget):
             rok=rok,
             pesel=pesel.strip(),
             data_wniosku=data_wniosku,
+        )
+
+    def _dywidenda(self) -> None:
+        rok = self._rok_albo_komunikat()
+        if rok is None:
+            return
+        pola = (
+            ("Rodzaj (dywidenda albo zaliczka):", "rodzaj"),
+            ("Wspólnik:", "wspolnik"),
+            ("Dzień uchwały (RRRR-MM-DD):", "uchwala"),
+            ("Dzień dywidendy (RRRR-MM-DD, tylko dywidenda; pusty = brak):", "dzien"),
+            ("Kwota wypłaty (zł):", "kwota"),
+            ("Dzień wypłaty z uchwały (RRRR-MM-DD; pusty = odmowa):", "wyplata"),
+            ("Zysk, od którego liczy się zaliczkę (zł; pusty = brak):", "podstawa"),
+        )
+        wpisane: dict[str, str] = {}
+        for etykieta, klucz in pola:
+            tekst, ok = QInputDialog.getText(self, "Dywidenda", etykieta)
+            if not ok:
+                return
+            wpisane[klucz] = tekst
+        try:
+            uchwala = date.fromisoformat(wpisane["uchwala"].strip())
+            dzien = None if not wpisane["dzien"].strip() else date.fromisoformat(wpisane["dzien"].strip())
+            wyplata = None if not wpisane["wyplata"].strip() else date.fromisoformat(wpisane["wyplata"].strip())
+            kwota = parsuj_kwote(wpisane["kwota"])
+            podstawa = None if not wpisane["podstawa"].strip() else parsuj_kwote(wpisane["podstawa"])
+        except (ValueError, NieprawidloweDaneError) as blad:
+            QMessageBox.warning(self, "Dywidenda", f"Popraw pole: {blad}")
+            return
+        self._wpis_dywidendy = {
+            "rodzaj": wpisane["rodzaj"].strip(),
+            "wspolnik": wpisane["wspolnik"],
+            "rok_obrotowy": rok,
+            "uchwala": uchwala,
+            "dzien_dywidendy": dzien,
+            "kwota": kwota,
+            "data_wyplaty": wyplata,
+            "podstawa_zaliczki": podstawa,
+        }
+        if wyplata is None:
+            # Bez daty wypłaty nie ma kartoteki CIT na dzień wypłaty; usługa odmówi brakiem daty.
+            self._zapisz_dywidende(podzial_id=None, udzial=None)
+            return
+        # Pola podziału i udziału pokazuje się tylko przy ryczałcie, a o tym decyduje kartoteka czytana z usługi.
+        self._ustaw_zajety(True)
+        self._kontekst.wyslij(
+            self._watek,
+            _POL_RYCZALT,
+            polecenia.stan_ryczaltu_dywidendy,
+            opis=f"Kartoteka CIT na dzień wypłaty {wyplata.isoformat()}.",
+            na_dzien=wyplata,
+            rok=uchwala.year,
+        )
+
+    def _pokaz_ryczalt_dywidendy(self, stan: StanRyczaltu) -> None:
+        if not stan.ryczalt:
+            self._zapisz_dywidende(podzial_id=None, udzial=None)
+            return
+        podzial_id: int | None = None
+        if stan.podzialy:
+            opisy = ["(bez wyboru)"] + [
+                f"nr {p.id}, uchwała {p.data.isoformat()}, zysk {formatuj_kwote(kwota_groszy(p.kwota_grosze))} zł"
+                for p in stan.podzialy
+            ]
+            wybor, ok = QInputDialog.getItem(
+                self, "Dywidenda", "Podział zysku z ryczałtu (wypłata z tego podziału):", opisy, 0, False
+            )
+            if not ok:
+                return
+            indeks = opisy.index(wybor)
+            if indeks > 0:
+                podzial_id = stan.podzialy[indeks - 1].id
+        udzial_tekst, ok = QInputDialog.getText(
+            self, "Dywidenda", "Udział wspólnika w zysku z podziału (%, np. 100; pusty = brak):"
+        )
+        if not ok:
+            return
+        try:
+            udzial = None if not udzial_tekst.strip() else parsuj_udzial_procent(udzial_tekst)
+        except NieprawidloweDaneError as blad:
+            QMessageBox.warning(self, "Dywidenda", f"Popraw pole: {blad}")
+            return
+        self._zapisz_dywidende(podzial_id=podzial_id, udzial=udzial)
+
+    def _zapisz_dywidende(self, *, podzial_id: int | None, udzial: Any) -> None:
+        wpis = self._wpis_dywidendy
+        assert wpis is not None, "dywidenda zapisywana bez wpisanej wypłaty"
+        self._ustaw_zajety(True)
+        self._kontekst.wyslij(
+            self._watek,
+            _POL_DYWIDENDA,
+            polecenia.zapisz_dywidende,
+            opis=f"Dywidenda za {wpis['rok_obrotowy']} r.",
+            rodzaj=wpis["rodzaj"],
+            wspolnik=wpis["wspolnik"],
+            rok_obrotowy=wpis["rok_obrotowy"],
+            uchwala=wpis["uchwala"],
+            dzien_dywidendy=wpis["dzien_dywidendy"],
+            kwota=wpis["kwota"],
+            data_wyplaty=wpis["data_wyplaty"],
+            podstawa_zaliczki=wpis["podstawa_zaliczki"],
+            podzial_id=podzial_id,
+            udzial=udzial,
+        )
+
+    def _odsetki_wspolnika(self) -> None:
+        pola = (
+            ("Wspólnik:", "wspolnik"),
+            ("Kwota odsetek (zł):", "kwota"),
+            ("Dzień wypłaty odsetek (RRRR-MM-DD; pusty = odmowa):", "wyplata"),
+        )
+        wpisane: dict[str, str] = {}
+        for etykieta, klucz in pola:
+            tekst, ok = QInputDialog.getText(self, "Odsetki od pożyczki wspólnika", etykieta)
+            if not ok:
+                return
+            wpisane[klucz] = tekst
+        try:
+            wyplata = None if not wpisane["wyplata"].strip() else date.fromisoformat(wpisane["wyplata"].strip())
+            kwota = parsuj_kwote(wpisane["kwota"])
+        except (ValueError, NieprawidloweDaneError) as blad:
+            QMessageBox.warning(self, "Odsetki od pożyczki wspólnika", f"Popraw pole: {blad}")
+            return
+        self._ustaw_zajety(True)
+        self._kontekst.wyslij(
+            self._watek,
+            _POL_ODSETKI,
+            polecenia.zapisz_odsetki_wspolnika,
+            opis="Odsetki od pożyczki wspólnika",
+            wspolnik=wpisane["wspolnik"],
+            kwota=kwota,
+            data_wyplaty=wyplata,
+        )
+
+    def _pozyczka_wspolnika(self) -> None:
+        opisy = list(KIERUNKI.values())
+        wybor, ok = QInputDialog.getItem(self, "Pożyczka z wspólnikiem", "Kto pożycza:", opisy, 0, False)
+        if not ok:
+            return
+        pola = (
+            ("Wspólnik:", "wspolnik"),
+            ("Dzień umowy (RRRR-MM-DD):", "data"),
+            ("Kwota pożyczki (zł):", "kwota"),
+        )
+        wpisane: dict[str, str] = {}
+        for etykieta, klucz in pola:
+            tekst, ok = QInputDialog.getText(self, "Pożyczka z wspólnikiem", etykieta)
+            if not ok:
+                return
+            wpisane[klucz] = tekst
+        try:
+            data = date.fromisoformat(wpisane["data"].strip())
+            kwota = parsuj_kwote(wpisane["kwota"])
+        except (ValueError, NieprawidloweDaneError) as blad:
+            QMessageBox.warning(self, "Pożyczka z wspólnikiem", f"Popraw pole: {blad}")
+            return
+        self._ustaw_zajety(True)
+        self._kontekst.wyslij(
+            self._watek,
+            _POL_POZYCZKA,
+            polecenia.zapisz_pozyczke_wspolnika,
+            opis="Pożyczka z wspólnikiem",
+            kierunek=list(KIERUNKI)[opisy.index(wybor)],
+            wspolnik=wpisane["wspolnik"],
+            data=data,
+            kwota=kwota,
         )
 
     def _wystaw_pit11(self) -> None:

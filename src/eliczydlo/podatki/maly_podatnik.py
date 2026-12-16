@@ -1,0 +1,234 @@
+"""Status małego podatnika z limitem w euro: jedna funkcja dla PIT i VAT.
+
+Art. 5a pkt 20 ustawy o PIT i art. 2 pkt 25 lit. a ustawy o VAT liczą limit tak samo:
+2 000 000 euro przeliczone kursem NBP z pierwszego dnia roboczego października roku
+poprzedzającego rok podatkowy, w zaokrągleniu do 1000 zł. Status dotyczy roku R, a przychód
+(sprzedaż wraz z podatkiem) jest z roku R-1. Różni się tylko klucz reguły w euro, więc
+`czy_maly_podatnik` bierze go jako argument, a nie jako dwie osobne funkcje.
+
+Kurs NIE jest pobierany w czasie liczenia: człowiek potwierdza go poleceniem (sieć tylko
+na polecenie, `uslugi.maly_podatnik`), a zapis leży w `maly_podatnik_kurs`. Brak zapisu to
+odmowa, bez domyślnego kursu.
+"""
+
+from __future__ import annotations
+
+import sqlite3
+from dataclasses import dataclass
+from datetime import date
+from decimal import Decimal
+
+from eliczydlo.bledy import NieprawidloweDaneError, PodatkiError
+from eliczydlo.core import dziennik as core_dziennik
+from eliczydlo.core.transakcja import transakcja
+from eliczydlo.kursy.nbp import przelicz_euro
+from eliczydlo.podatki import rejestr_regul
+from eliczydlo.podatki import cit as podatki_cit
+from eliczydlo.podatki import profil as podatki_profil
+from eliczydlo.podatki.cit import pierwszy_dzien_roboczy
+
+OPERACJA_KURS_MALEGO = "kurs_maly_podatnik"
+ENCJA_ROK = "rok_podatkowy"
+
+#: Kolumny rejestru sprzedaży z podstawą netto i kwotą VAT (pary 5 %, 8 %, 23 %) oraz
+#: kolumny bez VAT. Te same podstawy liczy zwolnienie podmiotowe (`uslugi.zwolnienie_vat`);
+#: tu sumuje się je razem z VAT, bo limit art. 2 pkt 25 mówi o wartości sprzedaży wraz z podatkiem.
+_KOLUMNY_SPRZEDAZY_BRUTTO = (
+    "k_10",
+    "k_13",
+    "k_15",
+    "k_16",
+    "k_17",
+    "k_18",
+    "k_19",
+    "k_20",
+    "k_21",
+    "k_22",
+)
+
+
+@dataclass(frozen=True)
+class KursMalego:
+    rok: int
+    dzien_kursu: date
+    kurs: Decimal
+    tabela: str
+    data_publikacji: date
+
+
+def dzien_kursu(rok: int) -> date:
+    """Pierwszy dzień roboczy października roku poprzedzającego rok podatkowy `rok`."""
+    return pierwszy_dzien_roboczy(date(rok - 1, 10, 1))
+
+
+def kurs_potwierdzony(conn: sqlite3.Connection, rok: int) -> KursMalego | None:
+    """Ostatni kurs potwierdzony dla roku `rok` albo `None`. Czysty odczyt."""
+    wiersz = conn.execute(
+        "SELECT dzien_kursu, kurs, tabela, data_publikacji FROM maly_podatnik_kurs WHERE rok = ?",
+        (rok,),
+    ).fetchone()
+    if wiersz is None:
+        return None
+    return KursMalego(
+        rok=rok,
+        dzien_kursu=date.fromisoformat(wiersz[0]),
+        kurs=Decimal(wiersz[1]),
+        tabela=wiersz[2],
+        data_publikacji=date.fromisoformat(wiersz[3]),
+    )
+
+
+def zapisz_kurs(
+    conn: sqlite3.Connection,
+    *,
+    rok: int,
+    kurs: Decimal,
+    tabela: str,
+    data_publikacji: date,
+) -> KursMalego:
+    """Zapisuje kurs na rok `rok` i wpis w dzienniku. Kurs musi być ogłoszony w dniu
+    wskazanym przepisem: inny dzień nie liczy limitu (art. 5a pkt 20 PIT, art. 2 pkt 25 VAT)."""
+    if kurs <= 0:
+        raise NieprawidloweDaneError(
+            f"Kurs {kurs} nie jest dodatni. Bez kursu nie da się przeliczyć limitu "
+            "małego podatnika na złote, więc potwierdzenie nie zostaje zapisane.",
+            kod="podatki.maly_podatnik_kurs_nieprawidlowy",
+        )
+    dzien = dzien_kursu(rok)
+    if data_publikacji != dzien:
+        raise NieprawidloweDaneError(
+            f"Kurs z tabeli ogłoszonej {data_publikacji.isoformat()} nie nadaje się na rok "
+            f"{rok}: przepis wskazuje kurs z dnia {dzien.isoformat()} (pierwszy dzień roboczy "
+            "października roku poprzedzającego). Nic nie zostało zapisane.",
+            kod="podatki.maly_podatnik_zly_dzien_kursu",
+        )
+    with transakcja(conn):
+        conn.execute(
+            "INSERT INTO maly_podatnik_kurs (rok, dzien_kursu, kurs, tabela, data_publikacji) "
+            "VALUES (?, ?, ?, ?, ?) "
+            "ON CONFLICT (rok) DO UPDATE SET dzien_kursu = excluded.dzien_kursu, "
+            "kurs = excluded.kurs, tabela = excluded.tabela, "
+            "data_publikacji = excluded.data_publikacji, wpisano_ts = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')",
+            (rok, dzien.isoformat(), str(kurs), tabela, data_publikacji.isoformat()),
+        )
+        core_dziennik.zapisz(
+            conn,
+            operacja=OPERACJA_KURS_MALEGO,
+            encja=ENCJA_ROK,
+            encja_id=rok,
+            dane_po={
+                "dzien_kursu": dzien.isoformat(),
+                "kurs": str(kurs),
+                "tabela": tabela,
+                "data_publikacji": data_publikacji.isoformat(),
+            },
+        )
+    zapisany = kurs_potwierdzony(conn, rok)
+    assert zapisany is not None
+    return zapisany
+
+
+def limit_zl(conn: sqlite3.Connection, *, klucz: str, rok: int) -> Decimal:
+    """Limit małego podatnika w złotych dla roku `rok`: kwota w euro z rejestru reguł
+    przeliczona potwierdzonym kursem. Bez kursu odmawia, nie zgaduje."""
+    kurs = kurs_potwierdzony(conn, rok)
+    if kurs is None:
+        raise PodatkiError(
+            f"Brak potwierdzonego kursu euro na rok {rok}: limit małego podatnika liczy się "
+            f"kursem NBP z dnia {dzien_kursu(rok).isoformat()}. Wpisz go poleceniem "
+            "`maly-podatnik kurs zapisz`.",
+            kod="podatki.maly_podatnik_brak_kursu",
+        )
+    limit_euro = rejestr_regul.wartosc(klucz, date(rok, 1, 1))
+    return przelicz_euro(limit_euro, kurs.kurs)
+
+
+def czy_maly_podatnik(
+    conn: sqlite3.Connection,
+    *,
+    klucz: str,
+    rok: int,
+    obrot_roku_poprzedniego: Decimal,
+) -> bool:
+    """Czy podatnik jest małym podatnikiem w roku `rok` według limitu z klucza `klucz`.
+
+    Wartość równa limitowi mieści się w limicie (przepis mówi „nie przekroczył”).
+    Ujemny obrót to błąd danych, nie zero."""
+    if obrot_roku_poprzedniego < 0:
+        raise NieprawidloweDaneError(
+            f"Obrót roku {rok - 1} wyszedł ujemny ({obrot_roku_poprzedniego}); status małego "
+            "podatnika nie da się ustalić z takich danych.",
+            kod="podatki.maly_podatnik_obrot_ujemny",
+        )
+    return obrot_roku_poprzedniego <= limit_zl(conn, klucz=klucz, rok=rok)
+
+
+#: Opis limitu w komunikacie odmowy: każdy klucz ma inną podstawę i inną kwotę.
+_OPIS_LIMITU_VAT: dict[str, str] = {
+    rejestr_regul.MALY_PODATNIK_VAT_EURO: "limitu małego podatnika (2 000 000 euro, art. 2 pkt 25 lit. a ustawy o VAT)",
+    rejestr_regul.MALY_PODATNIK_VAT_POSREDNIK_EURO: (
+        "limitu pośrednika, agenta albo zleceniobiorcy (45 000 euro, art. 2 pkt 25 lit. b ustawy o VAT)"
+    ),
+    rejestr_regul.VAT_KWARTALNY_RYCZALT_SPOLKI_EURO: (
+        "limitu kwartalnego VAT spółki na ryczałcie (4 000 000 euro, art. 99 ust. 3 pkt 2 ustawy o VAT)"
+    ),
+}
+
+
+def klucz_limitu_vat(conn: sqlite3.Connection, *, rok: int) -> str:
+    """Klucz limitu VAT za rok `rok`, wybrany po cesze podatnika, nie po kwocie.
+
+    Spółka na ryczałcie od dochodów spółek (art. 28j CIT) rozlicza kwartalnie do 4 000 000 euro,
+    więc jej limit jest wyższy od progu małego podatnika. Pośrednik z art. 2 pkt 25 lit. b ma
+    próg 45 000 euro, a flagę wpisuje człowiek w profilu. Pozostali mają 2 000 000 euro.
+
+    Ryczałt i flagę sprawdza się na 1 stycznia roku: zawiadomienie o kwartalnym rozliczaniu
+    składa się przed pierwszym kwartałem, więc zmiana w trakcie roku nie zmienia odpowiedzi.
+    Brak profilu to brak flagi, czyli próg standardowy, jak przed wyborem cech."""
+    poczatek = date(rok, 1, 1)
+    karta = podatki_cit.profil_lub_brak(conn, poczatek)
+    if karta is not None and karta.status_podatnika == "ryczalt":
+        return rejestr_regul.VAT_KWARTALNY_RYCZALT_SPOLKI_EURO
+    try:
+        profil = podatki_profil.obowiazujacy(conn, poczatek)
+    except PodatkiError:
+        profil = None
+    if profil is not None and profil.posrednik_art2pkt25b:
+        return rejestr_regul.MALY_PODATNIK_VAT_POSREDNIK_EURO
+    return rejestr_regul.MALY_PODATNIK_VAT_EURO
+
+
+def wymagaj_maly_podatnik_vat(conn: sqlite3.Connection, *, rok: int) -> None:
+    """Odmowa, gdy w roku `rok` podatnik nie może rozliczać VAT kwartalnie (JPK_V7K).
+
+    Status ustala sprzedaż roku poprzedniego wobec limitu z `klucz_limitu_vat`. Zerowa sprzedaż
+    mieści się w każdym dodatnim limicie, więc przy niej nie trzeba kursu (brak kursu nie blokuje
+    podatnika bez obrotu). Przy każdej innej wartości kurs jest wymagany."""
+    obrot = obrot_sprzedazy_vat_roku(conn, rok - 1)
+    if obrot == 0:
+        return
+    klucz = klucz_limitu_vat(conn, rok=rok)
+    if not czy_maly_podatnik(conn, klucz=klucz, rok=rok, obrot_roku_poprzedniego=obrot):
+        raise PodatkiError(
+            f"Sprzedaż z VAT w {rok - 1} r. wynosi {obrot} zł, powyżej {_OPIS_LIMITU_VAT[klucz]} "
+            f"na {rok} r., więc JPK_V7K (rozliczenie kwartalne) nie zostaje wygenerowany. "
+            "Rozlicz za ten rok miesięcznie (JPK_V7M).",
+            kod="jpk.v7k_nie_maly_podatnik",
+        )
+
+
+def obrot_sprzedazy_vat_roku(conn: sqlite3.Connection, rok: int) -> Decimal:
+    """Wartość sprzedaży wraz z VAT z rejestru sprzedaży za rok `rok` (okresy RRRR-MM).
+
+    Suma w Decimal: kolumny są tekstem, a SQL `SUM` nad tekstem liczyłby na floatach."""
+    kolumny = ", ".join(_KOLUMNY_SPRZEDAZY_BRUTTO)
+    wiersze = conn.execute(
+        f"SELECT {kolumny} FROM rejestr_vat_sprzedaz WHERE okres LIKE ?",
+        (f"{rok:04d}-%",),
+    ).fetchall()
+    suma = Decimal("0")
+    for wiersz in wiersze:
+        for kwota in wiersz:
+            if kwota is not None:
+                suma += Decimal(kwota)
+    return suma

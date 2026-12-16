@@ -383,6 +383,7 @@ def zasilanie_zakup(
     srodek_trwaly: bool = False,
     dokument_zakupu: DokumentZakupu | None = None,
     imp: bool = False,
+    kwoty_pln: tuple[Decimal, Decimal] | None = None,
 ) -> int | None:
     """Zasila `rejestr_vat_zakup` z jednej faktury zakupu.
 
@@ -398,6 +399,10 @@ def zasilanie_zakup(
       rejestrze (audyt), ale generator JPK (`jpk.v7m`) pomija taki wiersz
       w ewidencji zakupu — bez prawa do odliczenia nie ma podstawy do
       wykazania żadnej kwoty K_40-K_43.
+
+    `kwoty_pln` — (netto, VAT) w złotych dla faktury w walucie obcej, przeliczone
+    przez wołającego kursem jego dekretu. Bez nich rejestr bierze kwoty wprost z
+    faktury, czyli w złotych tylko dla faktury w PLN.
 
     Zwraca `None` (bez zapisu), jeśli sprzedawcą jest
     `NAZWA_SPRZEDAWCY_TESTOWEGO` (syntetyczna faktura testowa z
@@ -434,8 +439,12 @@ def zasilanie_zakup(
         # wcześniej były REAL, co przeciekałoby jako "1000.0" zamiast "1000.00"
         # do kolumn K_xx tego modułu. Zaokrąglenie do grosza zostaje jako
         # zabezpieczenie granicy modułu, nie jako obejście typu kolumny.
-        netto = _zaokr(_dec(faktura["netto"]))
-        vat = _zaokr(_dec(faktura["vat"]))
+        if kwoty_pln is None:
+            netto = _zaokr(_dec(faktura["netto"]))
+            vat = _zaokr(_dec(faktura["vat"]))
+        else:
+            netto = _zaokr(kwoty_pln[0])
+            vat = _zaokr(kwoty_pln[1])
 
         k_netto: Decimal | None
         k_vat: Decimal | None

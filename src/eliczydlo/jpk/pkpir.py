@@ -415,8 +415,24 @@ def _naglowek(root: etree._Element, rok: int, kod_urzedu: str, wytworzenie: date
     _el(naglowek, "KodUrzedu", kod_urzedu)
 
 
-def _podmiot1(root: etree._Element, nip: str, imie: str, nazwisko: str, data_urodzenia, email: str) -> None:
+def _podmiot1(
+    root: etree._Element,
+    nip: str,
+    imie: str | None,
+    nazwisko: str | None,
+    data_urodzenia,
+    email: str | None,
+    nazwa_spolki: str | None,
+) -> None:
+    """Podatnik (`Podmiot1`). JDG to osoba fizyczna z imieniem, nazwiskiem i datą
+    urodzenia. Spółka cywilna prowadzi KPiR pod własnym NIP-em, więc jej podatnikiem
+    jest osoba niefizyczna z pełną nazwą (`TIdentyfikatorOsobyNiefizycznej`)."""
     podmiot1 = etree.SubElement(root, "Podmiot1", rola="Podatnik")
+    if nazwa_spolki is not None:
+        osoba = etree.SubElement(podmiot1, "OsobaNiefizyczna")
+        _el(osoba, "NIP", nip)
+        _el(osoba, "PelnaNazwa", nazwa_spolki)
+        return
     osoba = etree.SubElement(podmiot1, "OsobaFizyczna")
     _el(osoba, f"{{{_NS_ETD}}}NIP", nip)
     _el(osoba, f"{{{_NS_ETD}}}ImiePierwsze", imie)
@@ -548,12 +564,13 @@ def buduj_xml(
     dane: DaneRokuPKPIR,
     *,
     nip: str,
-    imie: str,
-    nazwisko: str,
-    data_urodzenia,
-    email: str,
+    imie: str | None = None,
+    nazwisko: str | None = None,
+    data_urodzenia=None,
+    email: str | None = None,
     kod_urzedu: str,
     data_wytworzenia: datetime | None = None,
+    nazwa_spolki: str | None = None,
 ) -> bytes:
     """Zwraca gotowe do walidacji/wysyłki bajty XML (UTF-8, z deklaracją).
 
@@ -566,7 +583,7 @@ def buduj_xml(
     root = etree.Element("JPK", nsmap=nsmap)
 
     _naglowek(root, dane.rok, kod_urzedu, wytworzenie)
-    _podmiot1(root, nip, imie, nazwisko, data_urodzenia, email)
+    _podmiot1(root, nip, imie, nazwisko, data_urodzenia, email, nazwa_spolki)
     _pkpir_info(root, dane)
     for w in dane.wiersze:
         _wiersz(root, w)
@@ -589,6 +606,7 @@ def generuj(
     rok: int,
     *,
     data_wytworzenia: datetime | None = None,
+    nazwa_spolki: str | None = None,
 ) -> WynikGeneracjiPKPIR:
     """Orkiestracja pełnego łańcucha `jpk pkpir --rok`:
     zbiera dane z KPIR (`zbierz`, czysty konsument), buduje XML, waliduje
@@ -606,10 +624,20 @@ def generuj(
     # (bez I/O), dopiero potem `kod_urzedu_dla_okresu`, które odpytuje
     # `profil_podatkowy` w bazie.
     nip = cfg.firma_nip
-    imie = cfg.podatnik_imie
-    nazwisko = cfg.podatnik_nazwisko
-    data_urodzenia = cfg.podatnik_data_urodzenia
-    email = cfg.podatnik_email
+    imie: str | None
+    nazwisko: str | None
+    data_urodzenia: date | None
+    email: str | None
+    # Spółka nie ma `[podatnik]`, więc jej dane osoby fizycznej nie istnieją i nie
+    # wolno ich czytać (odczyt rzuciłby odmową konfiguracji).
+    if nazwa_spolki is None:
+        imie = cfg.podatnik_imie
+        nazwisko = cfg.podatnik_nazwisko
+        data_urodzenia = cfg.podatnik_data_urodzenia
+        email = cfg.podatnik_email
+    else:
+        imie = nazwisko = email = None
+        data_urodzenia = None
 
     kod_urzedu = podatki_profil.kod_urzedu_dla_okresu(
         cfg,
@@ -628,6 +656,7 @@ def generuj(
         email=email,
         kod_urzedu=kod_urzedu,
         data_wytworzenia=wytworzenie,
+        nazwa_spolki=nazwa_spolki,
     )
 
     xsd_sciezka = cfg.sciezka("xsd") / "JPK_PKPiR(3).xsd"

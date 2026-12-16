@@ -233,7 +233,7 @@ def _lista(
 
 
 def _pit4_terminy(cfg, conn, dzisiaj: date):
-    return [t for t in skrzynka.terminy_podmiotu(cfg, conn, dzisiaj) if "(PIT-4)" in t.opis]
+    return [t for t in skrzynka.terminy_podmiotu(cfg, conn, dzisiaj) if "(PIT-4, art. 38 ust. 1 i art. 42 ust. 1" in t.opis]
 
 
 # --- termin i kwota z listy ---------------------------------------------------

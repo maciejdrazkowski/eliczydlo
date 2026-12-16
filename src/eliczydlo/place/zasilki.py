@@ -117,7 +117,9 @@ KODY_POZA_ZAKRESEM: dict[str, str] = {
 RODZAJE_OPIEKI: dict[str, tuple[str, int]] = {
     "dziecko_do_8": ("A", 60),
     "chore_dziecko_do_14": ("A", 60),
-    # Pkt 2a: chore dziecko z orzeczeniem; wyjątek z art. 34 dotyczy go przy wieku do 2 lat ("chorym dzieckiem").
+    # Limit grupy B (pkt 2a i 2b) to 30 dni w roku kalendarzowym (art. 33 ust. 1 pkt 1a). Grupa A (pkt 1 i 2)
+    # ma 60 dni (art. 33 ust. 1 pkt 1), grupa C 14 dni (pkt 2), a łącznie najwyżej 60 dni, a 30 bez grupy A (ust. 2).
+    # Pkt 2a: chore dziecko z orzeczeniem; wyjątek z art. 34 zdanie drugie dotyczy go przy wieku do 2 lat ("chorym dzieckiem").
     # Pkt 2b: dziecko z orzeczeniem bez słowa o chorobie; wyjątek z art. 34 go nie obejmuje.
     "dziecko_niepelnosprawne_2a": ("B", 30),
     "dziecko_niepelnosprawne_2b": ("B", 30),

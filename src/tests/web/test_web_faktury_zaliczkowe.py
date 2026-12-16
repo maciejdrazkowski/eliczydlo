@@ -89,3 +89,18 @@ def test_zle_potwierdzenie_nie_zleca_zadania(klient, csrf_sesji, ustawienia, for
 
     assert odp.status_code >= 400
     assert liczba(ustawienia, "SELECT count(*) FROM kolejka_zadan") == 0
+
+
+@pokrywa_mutacje("wystaw_zaliczke_lub_rozliczenie", "wystaw_zaliczke_z_formularza")
+@DWA_TORY
+def test_brak_pola_trybu_vat_nie_dostaje_wartosci_z_gory(klient, csrf_sesji, ustawienia, forma_prawna):
+    """Strona nie wpisuje „vat” za użytkownika: bez wyboru zadanie niesie pusty tryb, a odmowa idzie z usługi."""
+    srodowisko = _srodowisko_na_stronie(klient.get("/faktury-zaliczkowe").text)
+    dane = _formularz_zal(csrf_sesji, potwierdzenie=f"WYSLIJ {srodowisko} {NIP}")
+    del dane["tryb_vat"]
+
+    odp = klient.post("/faktury-zaliczkowe/wystaw", data=dane)
+
+    assert odp.status_code == 200, odp.text
+    zadania = wiersze(ustawienia, "SELECT parametry FROM kolejka_zadan")
+    assert json.loads(zadania[0][0])["pola"]["tryb_vat"] == ""

@@ -32,6 +32,7 @@ from eliczydlo.gui import polecenia
 from eliczydlo.gui.dialogi import pokaz_blad_domenowy
 from eliczydlo.gui.watek_bazy import WatekBazy
 from eliczydlo.kpir.srodki_trwale import WierszWykazu
+from eliczydlo.uslugi.przeksztalcenie import StanPrzeksztalcenia, WynikPrzeksztalcenia
 from eliczydlo.uslugi.zakonczenie import StanZakonczenia, WynikSpisu, WynikZakonczenia
 
 _POL_STAN = "zakonczenie_stan"
@@ -40,6 +41,12 @@ _POL_ZAPISZ_SPIS = "zakonczenie_zapisz_spis"
 _POL_WYKAZ = "zakonczenie_wykaz"
 _IDY = (_POL_STAN, _POL_ZAPISZ_ZAKONCZENIE, _POL_ZAPISZ_SPIS, _POL_WYKAZ)
 
+_POL_PRZ_STAN = "przeksztalcenie_stan"
+_POL_PRZ_ZAPISZ = "przeksztalcenie_zapisz"
+_POL_PRZ_SPIS = "przeksztalcenie_spis"
+_POL_PRZ_WYKAZ = "przeksztalcenie_wykaz"
+_IDY_PRZ = (_POL_PRZ_STAN, _POL_PRZ_ZAPISZ, _POL_PRZ_SPIS, _POL_PRZ_WYKAZ)
+
 _PODPOWIEDZ_SPISU = (
     "Jedna pozycja w wierszu: NAZWA:ILOSC:JM:CENA_JEDNOSTKOWA:STAWKA_VAT, stawka 23, 8, 5, 0 albo zw. "
     "Nazwa nie może zawierać dwukropka."
@@ -47,13 +54,20 @@ _PODPOWIEDZ_SPISU = (
 
 
 class _DialogDaty(QDialog):
-    """Ostatni dzień działalności. Data bez zgody na zapis nic nie zmienia."""
+    """Dzień, którego dotyczy zapis (koniec działalności albo wpis do KRS). Data bez zgody na zapis
+    nic nie zmienia."""
 
-    def __init__(self, parent: QWidget | None = None) -> None:
+    def __init__(
+        self,
+        parent: QWidget | None = None,
+        *,
+        etykieta: str = "Ostatni dzień działalności (włącznie):",
+        tytul: str = "Zakończenie działalności",
+    ) -> None:
         super().__init__(parent)
-        self.setWindowTitle("Zakończenie działalności")
+        self.setWindowTitle(tytul)
         uklad = QVBoxLayout(self)
-        uklad.addWidget(QLabel("Ostatni dzień działalności (włącznie):"))
+        uklad.addWidget(QLabel(etykieta))
         self._data = QDateEdit(QDate.currentDate())
         self._data.setCalendarPopup(True)
         self._data.setDisplayFormat("yyyy-MM-dd")
@@ -74,11 +88,13 @@ class _DialogDaty(QDialog):
 
 
 class _DialogSpisu(QDialog):
-    """Pozycje spisu z natury na dzień zakończenia albo jawny spis bez towarów."""
+    """Pozycje spisu z natury na dzień zakończenia (albo wpisu) albo jawny spis bez towarów."""
 
-    def __init__(self, parent: QWidget | None = None) -> None:
+    def __init__(
+        self, parent: QWidget | None = None, *, tytul: str = "Spis z natury na dzień zakończenia"
+    ) -> None:
         super().__init__(parent)
-        self.setWindowTitle("Spis z natury na dzień zakończenia")
+        self.setWindowTitle(tytul)
         uklad = QVBoxLayout(self)
         uklad.addWidget(QLabel(_PODPOWIEDZ_SPISU))
         self._pozycje = QPlainTextEdit()
@@ -256,6 +272,173 @@ class SekcjaZakonczenia(QGroupBox):
             assert isinstance(wynik, tuple)
             QMessageBox.information(self, "Wykaz składników", _tekst_wykazu(wynik))
         self._kontekst.wyslij(self._watek, _POL_STAN, polecenia.pobierz_stan_zakonczenia, opis="Stan zakończenia.")
+
+    def _blad(self, id_polecenia: object, wyjatek: BaseException) -> None:
+        if not self._kontekst.przyjmij(id_polecenia):
+            return
+        self._ustaw_przyciski(zajety=False)
+        pokaz_blad_domenowy(self, wyjatek)
+
+
+class SekcjaPrzeksztalcenia(QGroupBox):
+    """Blok „Przekształcenie w spółkę” pod remanentami. Stan (data wpisu do KRS z bazy i skutki)
+    czyta się przy każdym odświeżeniu. Wykaz i spis są tylko w bazie JDG, bo tam je liczy usługa."""
+
+    def __init__(self, kontekst, watek: WatekBazy, parent: QWidget | None = None) -> None:
+        super().__init__("Przekształcenie w spółkę", parent)
+        self._kontekst = kontekst
+        self._watek = watek
+        self._stan: StanPrzeksztalcenia | None = None
+
+        uklad = QVBoxLayout(self)
+        self._opis = QLabel("Wczytywanie stanu przekształcenia…")
+        self._opis.setWordWrap(True)
+        uklad.addWidget(self._opis)
+
+        wiersz = QHBoxLayout()
+        self._przycisk_zapisz = QPushButton("Zapisz wpis do KRS…")
+        self._przycisk_wykaz = QPushButton("Wykaz składników…")
+        self._przycisk_spis = QPushButton("Spis na dzień wpisu…")
+        for przycisk in (self._przycisk_zapisz, self._przycisk_wykaz, self._przycisk_spis):
+            wiersz.addWidget(przycisk)
+        wiersz.addStretch(1)
+        uklad.addLayout(wiersz)
+
+        self._przycisk_zapisz.clicked.connect(self._zapisz_wpis)
+        self._przycisk_wykaz.clicked.connect(self._pokaz_wykaz)
+        self._przycisk_spis.clicked.connect(self._zapisz_spis)
+
+        for id_polecenia in _IDY_PRZ:
+            watek.router_bledow.zarejestruj(id_polecenia, self._blad)
+        self._ustaw_przyciski(zajety=True)
+
+    # --- stan i blokady ---
+
+    def odswiez(self) -> None:
+        self._ustaw_przyciski(zajety=True)
+        self._kontekst.wyslij(self._watek, _POL_PRZ_STAN, polecenia.pobierz_stan_przeksztalcenia, opis="Stan przekształcenia.")
+
+    def _ustaw_przyciski(self, zajety: bool) -> None:
+        stan = self._stan
+        gotowe = not zajety and stan is not None
+        ma_wpis = stan is not None and stan.data_wpisu is not None
+        jdg_z_wpisem = gotowe and ma_wpis and bool(stan is not None and stan.jdg)
+        self._przycisk_zapisz.setEnabled(gotowe and not ma_wpis)
+        self._przycisk_zapisz.setToolTip(
+            "Wpis jest już w bazie. Druga data to decyzja, której program nie podejmuje." if ma_wpis else ""
+        )
+        self._przycisk_wykaz.setEnabled(jdg_z_wpisem)
+        self._przycisk_wykaz.setToolTip("" if jdg_z_wpisem else "Wykaz liczy się w bazie JDG, na dzień wpisu.")
+        self._przycisk_spis.setEnabled(jdg_z_wpisem)
+        self._przycisk_spis.setToolTip("" if jdg_z_wpisem else "Spis liczy się w bazie JDG, na dzień wpisu.")
+
+    def _pokaz_stan(self, stan: StanPrzeksztalcenia) -> None:
+        self._stan = stan
+        if stan.data_wpisu is None:
+            self._opis.setText(
+                "Brak wpisu przekształcenia w bazie. Zapis daty wpisuje ją do dziennika zdarzeń; "
+                "skutki zależą od rodzaju ksiąg bazy (JDG albo spółka)."
+            )
+        else:
+            zdania = "<br>".join(stan.konsekwencje)
+            self._opis.setText(f"Wpis do KRS: {stan.data_wpisu.isoformat()}. Z tej daty wynika:<br>{zdania}")
+        self._ustaw_przyciski(zajety=False)
+
+    # --- akcje ---
+
+    def _zapisz_wpis(self) -> None:
+        dialog = _DialogDaty(
+            self,
+            etykieta="Dzień wpisu spółki do KRS (włącznie):",
+            tytul="Przekształcenie w spółkę",
+        )
+        if dialog.exec() != QDialog.DialogCode.Accepted:
+            return
+        dzien = dialog.data()
+        odpowiedz = QMessageBox.question(
+            self,
+            "Zapisać wpis do KRS?",
+            f"Zapisać {dzien.isoformat()} jako dzień wpisu spółki do KRS? Zapis idzie do dziennika "
+            "zdarzeń i nie cofa się przyciskiem.",
+        )
+        if odpowiedz != QMessageBox.StandardButton.Yes:
+            return
+        self._ustaw_przyciski(zajety=True)
+        self._kontekst.wyslij(
+            self._watek,
+            _POL_PRZ_ZAPISZ,
+            polecenia.zapisz_przeksztalcenia,
+            dzien,
+            opis=f"Wpis przekształcenia {dzien.isoformat()}.",
+        )
+
+    def _zapisz_spis(self) -> None:
+        dialog = _DialogSpisu(self, tytul="Spis z natury na dzień wpisu przekształcenia")
+        if dialog.exec() != QDialog.DialogCode.Accepted:
+            return
+        wiersze = dialog.wiersze()
+        pusty = dialog.spis_pusty()
+        odpowiedz = QMessageBox.question(
+            self,
+            "Zapisać spis na dzień wpisu?",
+            f"Zapisać spis z natury ({len(wiersze)} pozycji"
+            + (", spis bez towarów" if pusty else "")
+            + ")? Remanent końcowy zapisuje się nieodwracalnie.",
+        )
+        if odpowiedz != QMessageBox.StandardButton.Yes:
+            return
+        self._ustaw_przyciski(zajety=True)
+        self._kontekst.wyslij(
+            self._watek,
+            _POL_PRZ_SPIS,
+            polecenia.zapisz_spis_przeksztalcenia,
+            wiersze,
+            spis_pusty=pusty,
+            opis="Spis z natury na dzień wpisu przekształcenia.",
+        )
+
+    def _pokaz_wykaz(self) -> None:
+        self._ustaw_przyciski(zajety=True)
+        self._kontekst.wyslij(
+            self._watek,
+            _POL_PRZ_WYKAZ,
+            polecenia.pobierz_wykaz_przeksztalcenia,
+            opis="Wykaz składników majątku na dzień wpisu przekształcenia.",
+        )
+
+    # --- wyniki ---
+
+    def obsluguje(self, id_polecenia: object) -> bool:
+        return id_polecenia in _IDY_PRZ
+
+    def wynik_gotowy(self, id_polecenia: object, wynik: object) -> None:
+        if not self._kontekst.przyjmij(id_polecenia):
+            return
+        if id_polecenia == _POL_PRZ_STAN:
+            assert isinstance(wynik, StanPrzeksztalcenia)
+            self._pokaz_stan(wynik)
+            return
+        if id_polecenia == _POL_PRZ_ZAPISZ:
+            assert isinstance(wynik, WynikPrzeksztalcenia)
+            QMessageBox.information(
+                self,
+                "Wpis zapisany",
+                f"Wpis przekształcenia {wynik.data_wpisu.isoformat()} zapisany w dzienniku zdarzeń.\n\n"
+                + "\n".join(wynik.konsekwencje),
+            )
+        elif id_polecenia == _POL_PRZ_SPIS:
+            assert isinstance(wynik, WynikSpisu)
+            QMessageBox.information(
+                self,
+                "Spis zapisany",
+                f"Spis z natury na {wynik.dzien.isoformat()} zapisany.\n"
+                f"Wartość: {formatuj_kwote(wynik.wartosc)} zł. "
+                f"Podatek należny VAT: {formatuj_kwote(wynik.podatek_vat)} zł.",
+            )
+        elif id_polecenia == _POL_PRZ_WYKAZ:
+            assert isinstance(wynik, tuple)
+            QMessageBox.information(self, "Wykaz składników", _tekst_wykazu(wynik))
+        self._kontekst.wyslij(self._watek, _POL_PRZ_STAN, polecenia.pobierz_stan_przeksztalcenia, opis="Stan przekształcenia.")
 
     def _blad(self, id_polecenia: object, wyjatek: BaseException) -> None:
         if not self._kontekst.przyjmij(id_polecenia):

@@ -51,8 +51,8 @@ from eliczydlo.uslugi.wejscie import operacja
 
 
 def _wymagaj_kpir(cfg: Konfiguracja) -> None:
-    """Brama toru KPiR — `uslugi.kpir.wymagaj_kpir`, wołana
-    przez import LOKALNY.
+    """Brama toru KPiR — `uslugi.kpir.wymagaj_ksiege_podatkowej`, wołana
+    przez import LOKALNY. Spółka cywilna księguje faktury w tej samej KPiR co JDG.
 
     Import na górze pliku domknąłby cykl `uslugi.faktury -> uslugi.kpir
     -> uslugi.rozliczenie -> uslugi.ksef -> uslugi.faktury` i wywrócił
@@ -62,17 +62,17 @@ def _wymagaj_kpir(cfg: Konfiguracja) -> None:
 
     Osobna funkcja zamiast trzech identycznych importów lokalnych, żeby
     powód stał w jednym miejscu, a nie w trzech kopiach komentarza."""
-    from eliczydlo.uslugi.kpir import wymagaj_kpir
+    from eliczydlo.uslugi.kpir import wymagaj_ksiege_podatkowej
 
-    wymagaj_kpir(cfg)
+    wymagaj_ksiege_podatkowej(cfg)
 
 
-def _wymagaj_przed_zakonczeniem(cfg: Konfiguracja, data: date) -> None:
+def _wymagaj_przed_zakonczeniem(cfg: Konfiguracja, conn: sqlite3.Connection, data: date) -> None:
     """Brama końca działalności: wpis KPiR z datą po zakończeniu odmawia
     `uslugi.kpir.wymagaj_przed_zakonczeniem`. Lokalny import jak w `_wymagaj_kpir`."""
     from eliczydlo.uslugi.kpir import wymagaj_przed_zakonczeniem
 
-    wymagaj_przed_zakonczeniem(cfg, data)
+    wymagaj_przed_zakonczeniem(cfg, conn, data)
 
 
 def zaksieguj_przychod_z_faktury(
@@ -108,7 +108,7 @@ def zaksieguj_przychod_z_faktury(
     dzien_przychodu = data_przychodu_pit(
         dane.data_sprzedazy, dane.data_wystawienia
     )
-    _wymagaj_przed_zakonczeniem(cfg, dzien_przychodu)
+    _wymagaj_przed_zakonczeniem(cfg, conn, dzien_przychodu)
     return kpir_model.zaksieguj_przychod(
         conn,
         rok=dzien_przychodu.year,
@@ -446,7 +446,7 @@ def dokoncz_ksiegowanie(
                     if _czy_korekta(conn, faktura.faktura_id):
                         kpir_wpis_id = _zaksieguj_korekte_w_kpir(cfg, conn, faktura.faktura_id)
                     else:
-                        _wymagaj_przed_zakonczeniem(cfg, dzien_przychodu)
+                        _wymagaj_przed_zakonczeniem(cfg, conn, dzien_przychodu)
                         kpir_wpis_id = kpir_model.zaksieguj_przychod(
                             conn,
                             rok=faktura.rok,
@@ -718,6 +718,18 @@ def zaliczki_do_rozliczenia(
     return tuple(wynik)
 
 
+def _ostrzezenie_zapisu_przychodu(dane: DaneFaktury, kpir_wpis_id: int | None) -> str | None:
+    """Zdanie o zapisie przychodu po terminie z KPiR (§ 11 ust. 2 rozporządzenia). Liczy je
+    wystawienie zwykłe i korekta, więc okno, strona i CLI dostają ten sam tekst. Bez wpisu
+    KPiR (zaliczka, spółka) nie ma czego pilnować."""
+    if kpir_wpis_id is None:
+        return None
+    return terminarz_model.ostrzezenie_zapisu_przychodu(
+        okres_miesieczny(data_przychodu_pit(dane.data_sprzedazy, dane.data_wystawienia)),
+        zegar.teraz().date(),
+    )
+
+
 def wystaw_i_zaksieguj(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,
@@ -878,6 +890,7 @@ def wystaw_i_zaksieguj(
             kpir_wpis_id=kpir_wpis_id,
             rejestr_vat_id=rejestr_vat_id,
             eksport=eksport,
+            ostrzezenie_zapisu=_ostrzezenie_zapisu_przychodu(dane, kpir_wpis_id),
         )
 
 
@@ -995,7 +1008,7 @@ def _zaksieguj_korekte_w_kpir(cfg: Konfiguracja, conn: sqlite3.Connection, faktu
             f"KPiR: {blad}",
             kod="faktury.ksiegowanie_korekty_po_wysylce",
         ) from blad
-    _wymagaj_przed_zakonczeniem(cfg, data_zdarzenia)
+    _wymagaj_przed_zakonczeniem(cfg, conn, data_zdarzenia)
     return kpir_model.zaksieguj_przychod(
         conn,
         rok=rok,
@@ -1347,15 +1360,6 @@ def koryguj_i_zaksieguj(
 
         lata = sorted({data_wystawienia.year, plan.rok_kpir})
         eksport = [plik for rok in lata for plik in eksportuj_po_zmianie(cfg, conn, rok)]
-        ostrzezenie_zapisu = (
-            None
-            if kpir_wpis_id is None
-            else terminarz_model.ostrzezenie_zapisu_przychodu(
-                okres_miesieczny(data_przychodu_pit(dane.data_sprzedazy, dane.data_wystawienia)),
-                zegar.teraz().date(),
-            )
-        )
-
         return WynikWystawieniaIZaksiegowania(
             wystawienie=wynik,
             dane=dane,
@@ -1363,7 +1367,7 @@ def koryguj_i_zaksieguj(
             kpir_wpis_id=kpir_wpis_id,
             rejestr_vat_id=rejestr_vat_id,
             eksport=eksport,
-            ostrzezenie_zapisu=ostrzezenie_zapisu,
+            ostrzezenie_zapisu=_ostrzezenie_zapisu_przychodu(dane, kpir_wpis_id),
         )
 
 

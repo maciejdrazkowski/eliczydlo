@@ -452,7 +452,7 @@ class _RemanentPoczatkowyDialog(QDialog):
             QLabel(
                 "Remanent początkowy staje się pozycją nr 1 księgi tego roku — "
                 "nieodwracalną tak samo jak zamknięcie miesiąca. Spis z natury "
-                "wymienia towary, nie samą sumę (art. 24 ust. 2 ustawy o PIT)."
+                "wymienia towary, nie samą sumę (§ 21 ust. 2 rozporządzenia DU/2025/1299)."
             )
         )
         uklad.addLayout(formularz)
@@ -504,8 +504,8 @@ class _RemanentPoczatkowyDialog(QDialog):
                 "Brak pozycji",
                 "Podaj co najmniej jedną pozycję spisu albo zaznacz „Spis "
                 "wykonany — nic nie było do wymienienia”. Spis z natury "
-                "wymienia towary, nie samą sumę (art. 24 ust. 2 ustawy o "
-                "PIT) — remanent bez żadnego z nich nie jest sporządzonym "
+                "wymienia towary, nie samą sumę (§ 21 ust. 2 rozporządzenia "
+                "DU/2025/1299) — remanent bez żadnego z nich nie jest sporządzonym "
                 "spisem.",
             )
             return
@@ -578,7 +578,8 @@ class _RemanentKoncowyDialog(QDialog):
             QLabel(
                 "Remanent końcowy koryguje dochód roczny (art. 24 ust. 2 "
                 "ustawy o PIT) i jest warunkiem zamknięcia roku. Spis z "
-                "natury wymienia towary, nie samą sumę."
+                "natury wymienia towary, nie samą sumę (§ 21 ust. 2 "
+                "rozporządzenia DU/2025/1299)."
             )
         )
         uklad.addLayout(formularz)
@@ -629,8 +630,8 @@ class _RemanentKoncowyDialog(QDialog):
                 "Podaj co najmniej jedną pozycję spisu albo zaznacz „Spis "
                 "wykonany — nic nie było do wymienienia”. Spis na 31.12 nie "
                 "da się sporządzić wstecz — remanent bez żadnego z nich nie "
-                "jest spisem sporządzonym na tę datę (art. 24 ust. 2 ustawy "
-                "o PIT: spis wymienia towary, nie samą sumę).",
+                "jest spisem sporządzonym na tę datę (§ 21 ust. 2 rozporządzenia "
+                "DU/2025/1299: spis wymienia towary, nie samą sumę).",
             )
             return
         self._pozycje_wynik = pozycje

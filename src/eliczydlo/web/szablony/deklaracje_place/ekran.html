@@ -93,4 +93,48 @@
   {% endcall %}
 </section>
 {% endif %}
+
+{% if spolka %}
+<section aria-labelledby="naglowek-dywidenda">
+  <h2 id="naglowek-dywidenda">Dywidenda i odsetki od pożyczki wspólnika</h2>
+  <p class="przypis">Wypłatę wpisuje płatnik z uchwały wspólników. Podatek 19 % liczy program przy wypłacie; wpłata do 20. dnia miesiąca następującego, PIT-8AR do końca stycznia roku następnego. Brak daty wypłaty to odmowa.</p>
+
+  <h3>Dywidenda albo zaliczka</h3>
+  <p class="przypis">Dzień dywidendy wypada w ciągu dwóch miesięcy od uchwały (KSH art. 193 § 3). Zaliczka nie ma dnia dywidendy, za to podaje zysk, od którego liczy się połowę (art. 195 § 1).</p>
+  <p class="przypis">Społka na ryczałcie od dochodów spółek: wypłatę wiążą z podziałem zysku z uchwały (numer z listy) i udziałem wspólnika w procentach. Bez nich program odmówi zapisu. Spółka na zwykłym CIT tych pól nie wypełnia.</p>
+  {% if opisy_podzialow %}
+  <p class="przypis">Podziały zysku z ryczałtu uchwalone w {{ rok }} r.:</p>
+  <ul>{% for opis in opisy_podzialow %}<li>{{ opis }}</li>{% endfor %}</ul>
+  {% endif %}
+  {% call formularz("/deklaracje-place/dywidenda/zapisz", "wynik-dywidenda", token_dywidenda, "Zapisz wypłatę") %}
+    {{ pole("rodzaj", "Rodzaj", podpowiedz="dywidenda albo zaliczka", prefiks="dyw-") }}
+    {{ pole("wspolnik", "Wspólnik", prefiks="dyw-") }}
+    {{ pole("rok_obrotowy", "Rok obrotowy", podpowiedz="RRRR", prefiks="dyw-") }}
+    {{ pole("uchwala", "Dzień uchwały", podpowiedz="RRRR-MM-DD", prefiks="dyw-") }}
+    {{ pole("dzien_dywidendy", "Dzień dywidendy", podpowiedz="tylko dywidenda, RRRR-MM-DD", wymagane=False, prefiks="dyw-") }}
+    {{ pole("kwota", "Kwota wypłaty", podpowiedz="zł", prefiks="dyw-") }}
+    {{ pole("wyplata", "Dzień wypłaty", podpowiedz="RRRR-MM-DD, bez niego odmowa", wymagane=False, prefiks="dyw-") }}
+    {{ pole("podstawa_zaliczki", "Zysk do zaliczki", podpowiedz="tylko zaliczka, zł", wymagane=False, prefiks="dyw-") }}
+    {{ pole("podzial", "Nr podziału zysku z ryczałtu", podpowiedz="tylko ryczałt, numer z listy", wymagane=False, prefiks="dyw-") }}
+    {{ pole("udzial", "Udział wspólnika w zysku", podpowiedz="tylko ryczałt, procent, np. 100", wymagane=False, prefiks="dyw-") }}
+  {% endcall %}
+
+  <h3>Odsetki od pożyczki wspólnika</h3>
+  <p class="przypis">Odsetki od pożyczki udzielonej spółce przez wspólnika: 19 % przy wypłacie (art. 30a ust. 1 pkt 1 ustawy o PIT).</p>
+  {% call formularz("/deklaracje-place/odsetki/zapisz", "wynik-odsetki", token_odsetki, "Zapisz odsetki") %}
+    {{ pole("wspolnik", "Wspólnik", prefiks="odsetki-") }}
+    {{ pole("kwota", "Kwota odsetek", podpowiedz="zł", prefiks="odsetki-") }}
+    {{ pole("wyplata", "Dzień wypłaty", podpowiedz="RRRR-MM-DD, bez niego odmowa", wymagane=False, prefiks="odsetki-") }}
+  {% endcall %}
+
+  <h3>Pożyczka między spółką a wspólnikiem</h3>
+  <p class="przypis">Wspólnik pożycza spółce: pożyczka zwolniona z PCC (art. 9 pkt 10 lit. i ustawy o PCC). Spółka pożycza wspólnikowi: spółka nie ma pozycji PCC, a podatek 0,5 % płaci wspólnik (art. 4 pkt 7). Program nie tworzy terminu zapłaty.</p>
+  {% call formularz("/deklaracje-place/pozyczka/zapisz", "wynik-pozyczka", token_pozyczka, "Zapisz pożyczkę") %}
+    {{ pole("kierunek", "Kto pożycza", podpowiedz="od_wspolnika albo dla_wspolnika", prefiks="pozyczka-") }}
+    {{ pole("wspolnik", "Wspólnik", prefiks="pozyczka-") }}
+    {{ pole("data", "Data umowy", podpowiedz="RRRR-MM-DD", prefiks="pozyczka-") }}
+    {{ pole("kwota", "Kwota pożyczki", podpowiedz="zł", prefiks="pozyczka-") }}
+  {% endcall %}
+</section>
+{% endif %}
 {% endblock %}

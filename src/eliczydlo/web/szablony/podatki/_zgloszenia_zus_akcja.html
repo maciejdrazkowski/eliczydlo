@@ -1,0 +1,35 @@
+{#- : formularz „Zgłoszenia ZUS (KEDU 5.7)” na karcie „Składka zdrowotna” ekranu Podatki.
+    Zapis pliku to POST (token operacji), wynik na osobnej stronie. Osoba i kod tytułu biorą się
+    z kartoteki, więc formularz podaje tylko wybór. -#}
+<div class="zgloszenia-zus">
+  <h3>Zgłoszenia ZUS (KEDU 5.7)</h3>
+  <form method="post" action="/podatki/zgloszenie-zus">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <input type="hidden" name="token_operacji" value="{{ token_zgloszenia }}">
+    <label>Rodzaj
+      <select name="rodzaj" required>
+        {% for kod, opis in zgloszenia_zus.rodzaje %}<option value="{{ kod }}">{{ opis }}</option>{% endfor %}
+      </select>
+    </label>
+    <label>Osoba (nie dotyczy ZPA)
+      <select name="osoba">
+        <option value="wlasciciel">Właściciel</option>
+        <option value="wspolnik">Wspólnik jednoosobowej spółki z o.o. (ZUA albo ZWUA, kod 05 43 00)</option>
+        {% for umowa in zgloszenia_zus.umowy %}<option value="{{ umowa.id }}">{{ umowa.opis }}</option>{% endfor %}
+      </select>
+    </label>
+    <label>Przyczyna wyrejestrowania (tylko ZWUA)
+      <select name="kod_przyczyny">
+        <option value="">wybierz kod przyczyny</option>
+        {% for kod in zgloszenia_zus.przyczyny %}<option value="{{ kod }}">kod {{ kod }}</option>{% endfor %}
+      </select>
+    </label>
+    {% if zgloszenia_zus.spolka %}
+      <label>Data wpisu do KRS (tylko ZPA) <input type="date" name="data_wpisu"></label>
+      <label>Organ rejestrowy (tylko ZPA) <input type="text" name="organ" maxlength="200"></label>
+      <label>Data powstania obowiązku składek (tylko ZPA) <input type="date" name="data_skladek"></label>
+    {% endif %}
+    <button type="submit">Zapisz plik zgłoszenia</button>
+  </form>
+  <p class="przytlumiony">Program zapisuje plik KEDU 5.7 z danymi z kartoteki i pokazuje wydruk kontrolny. Wysyłkę i wpis w rejestrze robi człowiek.</p>
+</div>

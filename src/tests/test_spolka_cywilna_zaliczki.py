@@ -1,0 +1,218 @@
+"""Spółka cywilna: podział dochodu według udziałów i zaliczki PIT wspólników (art. 8 ust. 1 i 1a
+ustawy o PIT). Spółka prowadzi KPiR, ale PIT płacą wspólnicy.
+
+Oczekiwane kwoty liczone ręcznie:
+- styczeń 2027: przychód 20 000,00 zł netto, koszty 0,00 zł. Dochód spółki 20 000,00 zł.
+  Dwóch wspólników po 1/2: dochód udziału 10 000,00 zł, zaliczka liniowa 19 % × 10 000,00 zł =
+  1 900,00 zł każdemu (art. 30c ust. 1 PIT, bez odliczenia składki zdrowotnej wspólnika).
+- luty 2027: przychód 1 000,00 zł netto. Dochód narastająco 21 000,00 zł, udział 10 500,00 zł,
+  19 % = 1 995,00 zł narastająco, minus zaliczka za styczeń 1 900,00 zł = 95,00 zł.
+"""
+
+from __future__ import annotations
+
+import sqlite3
+from datetime import date
+from decimal import Decimal
+from fractions import Fraction
+
+import pytest
+
+from eliczydlo.bledy import KonfiguracjaError, NieprawidloweDaneError
+from eliczydlo.core import db
+from eliczydlo.core.config import Konfiguracja
+from eliczydlo.kpir import model as kpir_model
+from eliczydlo.uslugi import kpir as uslugi_kpir
+from eliczydlo.uslugi import spolka_cywilna as uslugi_spolka
+from tests.conftest import kontekst_testowy, oznacz_podmiot
+
+NIP_SPOLKI = "1132988884"
+
+
+@pytest.fixture
+def conn(tmp_path):
+    polaczenie = db.polacz(tmp_path / "spolka.db")
+    db.migruj(polaczenie)
+    oznacz_podmiot(polaczenie, nip=NIP_SPOLKI, nazwa="Spółka Testowa")
+    kpir_model.zapisz_remanent_poczatkowy(
+        polaczenie, rok=2027, data_spisu=date(2027, 1, 1), wartosc=Decimal("0")
+    )
+    yield polaczenie
+    polaczenie.close()
+
+
+def _cfg(tmp_path, forma: str) -> Konfiguracja:
+    return Konfiguracja(
+        katalog_glowny=tmp_path,
+        dane_surowe={
+            "baza": {"migracja_przy_starcie": True},
+            "harmonogram": {"system": "schtasks"},
+            "firma": {"nip": NIP_SPOLKI, "nazwa": "Spółka Testowa", "forma_prawna": forma},
+            "dzialalnosc": {"data_rozpoczecia": date(2027, 1, 1)},
+            "sciezki": {"biezace": "biezace", "eksport": "eksport"},
+        },
+    )
+
+
+@pytest.fixture
+def cfg(tmp_path) -> Konfiguracja:
+    return _cfg(tmp_path, "sp_cywilna")
+
+
+def _przychod(conn: sqlite3.Connection, miesiac: str, netto: str) -> None:
+    kpir_model.zaksieguj_przychod(
+        conn,
+        rok=2027,
+        miesiac=miesiac,
+        data_zdarzenia=date(2027, int(miesiac[5:]), 15),
+        kraj_kontrahenta="PL",
+        nip_kontrahenta="1111111111",
+        nazwa_kontrahenta="Kontrahent Testowy",
+        opis="Usługa",
+        kwota_netto=Decimal(netto),
+        nip_pracodawcow=[],
+    )
+
+
+def _dwoch_wspolnikow(cfg: Konfiguracja, conn: sqlite3.Connection) -> None:
+    for nazwa in ("Wspólnik A", "Wspólnik B"):
+        uslugi_spolka.dodaj_wspolnika(
+            cfg,
+            conn,
+            kontekst=kontekst_testowy("test spółki"),
+            nazwa=nazwa,
+            udzial=Fraction(1, 2),
+            forma_opodatkowania="liniowy",
+        )
+
+
+def test_gotowe_dwa_wspolnicy_po_polowie_daja_1900_zl_zaliczki(conn, cfg):
+    _przychod(conn, "2027-01", "20000.00")
+    _dwoch_wspolnikow(cfg, conn)
+
+    wynik = uslugi_spolka.policz_zaliczki(
+        cfg, conn, kontekst=kontekst_testowy("test spółki"), miesiac="2027-01"
+    )
+
+    assert [z.zaliczka for z in wynik] == [Decimal("1900.00"), Decimal("1900.00")]
+    assert [z.dochod_udzialu for z in wynik] == [Decimal("10000.00"), Decimal("10000.00")]
+    assert all(z.stawka == Decimal("0.19") for z in wynik)
+
+
+def test_zaliczka_kolejnego_miesiaca_odejmuje_wczesniejsza(conn, cfg):
+    _przychod(conn, "2027-01", "20000.00")
+    _dwoch_wspolnikow(cfg, conn)
+    uslugi_spolka.policz_zaliczki(cfg, conn, kontekst=kontekst_testowy("t"), miesiac="2027-01")
+    _przychod(conn, "2027-02", "1000.00")
+
+    wynik = uslugi_spolka.policz_zaliczki(cfg, conn, kontekst=kontekst_testowy("t"), miesiac="2027-02")
+
+    assert [z.zaliczka_narastajaco for z in wynik] == [Decimal("1995.00"), Decimal("1995.00")]
+    assert [z.zaliczka for z in wynik] == [Decimal("95.00"), Decimal("95.00")]
+
+
+def test_zaliczki_zapisane_w_bazie_i_czytane_z_niej(conn, cfg):
+    _przychod(conn, "2027-01", "20000.00")
+    _dwoch_wspolnikow(cfg, conn)
+    uslugi_spolka.policz_zaliczki(cfg, conn, kontekst=kontekst_testowy("t"), miesiac="2027-01")
+
+    zapisane = uslugi_spolka.zaliczki(cfg, conn, "2027-01")
+
+    assert [z.zaliczka for z in zapisane] == [Decimal("1900.00"), Decimal("1900.00")]
+    assert [z.nazwa for z in zapisane] == ["Wspólnik A", "Wspólnik B"]
+
+
+def test_ponowne_liczenie_tego_samego_miesiaca_odmawia_bez_drugiego_zapisu(conn, cfg):
+    _przychod(conn, "2027-01", "20000.00")
+    _dwoch_wspolnikow(cfg, conn)
+    uslugi_spolka.policz_zaliczki(cfg, conn, kontekst=kontekst_testowy("t"), miesiac="2027-01")
+    przed = conn.execute("SELECT COUNT(*) FROM zaliczka_wspolnika").fetchone()[0]
+
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        uslugi_spolka.policz_zaliczki(cfg, conn, kontekst=kontekst_testowy("t"), miesiac="2027-01")
+
+    assert blad.value.kod == "spolka.zaliczka_juz_policzona"
+    assert conn.execute("SELECT COUNT(*) FROM zaliczka_wspolnika").fetchone()[0] == przed
+
+
+def test_wspolnik_na_skali_odmawia_i_nie_zapisuje_zaliczek(conn, cfg):
+    _przychod(conn, "2027-01", "20000.00")
+    uslugi_spolka.dodaj_wspolnika(
+        cfg, conn, kontekst=kontekst_testowy("t"), nazwa="Skala", udzial=Fraction(1, 2),
+        forma_opodatkowania="skala",
+    )
+    uslugi_spolka.dodaj_wspolnika(
+        cfg, conn, kontekst=kontekst_testowy("t"), nazwa="Liniowy", udzial=Fraction(1, 2),
+        forma_opodatkowania="liniowy",
+    )
+
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        uslugi_spolka.policz_zaliczki(cfg, conn, kontekst=kontekst_testowy("t"), miesiac="2027-01")
+
+    assert blad.value.kod == "spolka.wspolnik_na_skali"
+    assert conn.execute("SELECT COUNT(*) FROM zaliczka_wspolnika").fetchone()[0] == 0
+
+
+def test_udzialy_ktore_nie_daja_jednosci_odmawiaja_liczenia(conn, cfg):
+    _przychod(conn, "2027-01", "20000.00")
+    uslugi_spolka.dodaj_wspolnika(
+        cfg, conn, kontekst=kontekst_testowy("t"), nazwa="Jeden", udzial=Fraction(1, 3),
+        forma_opodatkowania="liniowy",
+    )
+
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        uslugi_spolka.policz_zaliczki(cfg, conn, kontekst=kontekst_testowy("t"), miesiac="2027-01")
+
+    assert blad.value.kod == "spolka.udzialy_nie_sumuja_sie"
+
+
+def test_wspolnik_przekraczajacy_calosc_jest_odrzucany_bez_zapisu(conn, cfg):
+    uslugi_spolka.dodaj_wspolnika(
+        cfg, conn, kontekst=kontekst_testowy("t"), nazwa="A", udzial=Fraction(2, 3),
+        forma_opodatkowania="liniowy",
+    )
+
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        uslugi_spolka.dodaj_wspolnika(
+            cfg, conn, kontekst=kontekst_testowy("t"), nazwa="B", udzial=Fraction(1, 2),
+            forma_opodatkowania="liniowy",
+        )
+
+    assert blad.value.kod == "spolka.udzialy_przekraczaja_calosc"
+    assert len(uslugi_spolka.wspolnicy(cfg, conn)) == 1
+
+
+def test_udzial_zero_lub_powyzej_calosci_odrzucany(conn, cfg):
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        uslugi_spolka.dodaj_wspolnika(
+            cfg, conn, kontekst=kontekst_testowy("t"), nazwa="A", udzial=Fraction(0),
+            forma_opodatkowania="liniowy",
+        )
+    assert blad.value.kod == "spolka.udzial_poza_zakresem"
+
+
+def test_grupa_spolki_odmawia_jdg(tmp_path):
+    with pytest.raises(KonfiguracjaError) as blad:
+        uslugi_spolka.wymagaj_spolki_cywilnej(_cfg(tmp_path, "jdg"))
+    assert blad.value.kod == "spolka.nie_spolka_cywilna"
+
+
+def test_pit_jdg_odmawia_spolce_cywilnej_ale_ksiega_jest_wspolna(tmp_path):
+    cfg_spolki = _cfg(tmp_path, "sp_cywilna")
+
+    uslugi_kpir.wymagaj_ksiege_podatkowej(cfg_spolki)
+
+    with pytest.raises(KonfiguracjaError) as blad:
+        uslugi_kpir.wymagaj_kpir(cfg_spolki)
+    assert blad.value.kod == "konfiguracja.forma_prawna_bez_pit_spolki"
+    assert "spolka wspolnik dodaj" in str(blad.value)
+
+
+def test_pit_jdg_przepuszcza_jdg_i_ksiegi_handlowe_odmawia_obu_bram(tmp_path):
+    uslugi_kpir.wymagaj_kpir(_cfg(tmp_path, "jdg"))
+    uslugi_kpir.wymagaj_ksiege_podatkowej(_cfg(tmp_path, "jdg"))
+
+    with pytest.raises(KonfiguracjaError, match=r"ksiegi dekret sprzedaz"):
+        uslugi_kpir.wymagaj_ksiege_podatkowej(_cfg(tmp_path, "sp_zoo"))
+    with pytest.raises(KonfiguracjaError):
+        uslugi_kpir.wymagaj_kpir(_cfg(tmp_path, "sp_zoo"))

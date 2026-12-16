@@ -30,7 +30,12 @@ from eliczydlo.konta import magazyn
 from eliczydlo.uslugi import inicjacja
 from eliczydlo.web.auth import haslo as auth_haslo
 from eliczydlo.web.ustawienia import UstawieniaWeb, ustawienia_kont
-from tests.conftest import NIP_TESTOWY, kontekst_testowy, uzupelnij_braki_konfiguracji
+from tests.conftest import (
+    NIP_TESTOWY,
+    kontekst_testowy,
+    uzupelnij_braki_konfiguracji,
+    wskaz_osobe_odpowiedzialna,
+)
 from tests.web.pomocnicze import (
     ADRES,
     KLUCZ_SESJI,
@@ -130,6 +135,8 @@ def podmiot_web(tmp_path: Path, _rejestr_podmiotow_pod_tmp: Path, forma_prawna: 
         forma_prawna=forma_prawna,
     )
     uzupelnij_braki_konfiguracji(wynik.plik_config)
+    if forma_prawna == "sp_zoo":
+        wskaz_osobe_odpowiedzialna(wynik.plik_config)
     with wynik.plik_config.open("ab") as plik:
         plik.write(SEKCJA_WEB)
     return wynik.plik_config

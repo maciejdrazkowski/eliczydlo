@@ -29,15 +29,17 @@ from eliczydlo.core.transakcja import po_zatwierdzeniu, transakcja
 from eliczydlo.core.xsd import WalidatorXSD
 from eliczydlo.jpk import kr_pd as jpk_kr_pd
 from eliczydlo.ksiegi.model import OkresObrotowy, okres_po_id
+from eliczydlo.uslugi import cit as uslugi_cit
 from eliczydlo.uslugi.ksiegi_dokumenty import prowadzi_ksiegi_handlowe
 
 ENCJA_PLIKU = "jpk_kr_pd"
 ENCJA_ZER = "jpk_kr_pd_zera"
 ENCJA_ZAKRESU = "jpk_kr_pd_zakres"
 #: Zakresy, których program NIE wykrywa, a które właściciel musi potwierdzić
-#: przed zapisem pliku. CIT estoński i jednostki z Załącznika nr 3 nie mają
-#: odpowiednika w profilu podatkowym ani w planie kont.
-ZAKRESY_NIEWYKRYWALNE: tuple[str, ...] = ("cit_estonski", "zalacznik_3")
+#: przed zapisem pliku. Jednostki z Załącznika nr 3 nie mają odpowiednika w profilu
+#: podatkowym ani w planie kont. CIT estoński program wykrywa z kartoteki CIT
+#: (`Znacznik_EST`), więc nie wymaga potwierdzenia.
+ZAKRESY_NIEWYKRYWALNE: tuple[str, ...] = ("zalacznik_3",)
 
 
 @dataclass(frozen=True)
@@ -59,7 +61,8 @@ class StanZer:
     do_potwierdzenia: tuple[str, ...]
 
 
-def _podmiot(cfg: Konfiguracja) -> jpk_kr_pd.Podmiot:
+def podmiot_firmy(cfg: Konfiguracja) -> jpk_kr_pd.Podmiot:
+    """Dane podmiotu z `config.toml [firma]` do nagłówka JPK_KR_PD i deklaracji CIT-8E."""
     siedziba = cfg.firma_siedziba
     wymagane: dict[str, str] = {}
     for klucz in ("wojewodztwo", "powiat", "gmina", "miejscowosc", "kod_pocztowy", "nr_domu"):
@@ -119,6 +122,12 @@ def _potwierdzone_zakresy(conn: sqlite3.Connection, okres_id: int) -> frozenset[
     return frozenset(potwierdzone)
 
 
+def _czy_estonski(conn: sqlite3.Connection, okres: OkresObrotowy) -> bool:
+    """Spółka na ryczałcie od dochodów spółek na koniec okresu: znacznik `Znacznik_EST` w pliku."""
+    profil = uslugi_cit.profil_lub_brak(conn, na_dzien=okres.data_do)
+    return profil is not None and profil.status_podatnika == "ryczalt"
+
+
 def _sciezka_xsd(cfg: Konfiguracja) -> Path:
     return cfg.sciezka("xsd") / jpk_kr_pd.NAZWA_SCHEMATU
 
@@ -139,7 +148,11 @@ def generuj(
     with transakcja(conn):
         okres = okres_po_id(conn, okres_id)
         dane = jpk_kr_pd.zbierz(
-            conn, okres=okres, podmiot=_podmiot(cfg), sciezka_xsd=_sciezka_xsd(cfg)
+            conn,
+            okres=okres,
+            podmiot=podmiot_firmy(cfg),
+            sciezka_xsd=_sciezka_xsd(cfg),
+            znacznik_est=_czy_estonski(conn, okres),
         )
 
         potwierdzone = _potwierdzone_zera(conn, okres.id)
@@ -307,7 +320,7 @@ def potwierdz_zakres(
     kontekst: Kontekst,
 ) -> None:
     """Zapisuje w dzienniku, że właściciel potwierdza zakres społki, którego program
-    nie wykrywa (CIT estoński, Załącznik nr 3). Potwierdzenie jest jawne: bez niego
+    nie wykrywa (Załącznik nr 3). Potwierdzenie jest jawne: bez niego
     `generuj` odmawia. Nieznana nazwa to odmowa, nie cicha akceptacja."""
     _wymagaj_ksiag_handlowych(cfg)
     if not zakresy:

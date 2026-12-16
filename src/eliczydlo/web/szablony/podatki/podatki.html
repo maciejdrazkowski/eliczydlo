@@ -103,6 +103,8 @@
       {{ przycisk_pobrania("/podatki/wydruk-skladki", tokeny_wydrukow.skladka, "Zapisz i pobierz podsumowanie składki", [("miesiac", miesiac)]) }}
     {% endif %}
     {% include "podatki/_dra_kedu_akcja.html" %}
+    {% include "podatki/_zgloszenia_zus_akcja.html" %}
+    {% include "podatki/_wspolnik_akcja.html" %}
     {% include "dra_rca_platnika/_panel.html" %}
   </section>
 </div>
@@ -232,6 +234,16 @@
     {% endif %}
     {# --- XML PIT-36L (poza if: odmowa też ma się pokazać) --- #}
     {% include "podatki/_pit36l_xml_akcja.html" %}
+  </section>
+
+  <section id="pit36" aria-labelledby="naglowek-pit36">
+    <div class="karta-naglowek"><h2 id="naglowek-pit36"><svg class="ikona" aria-hidden="true"><use href="{{ statyka('ikony.svg') }}#raport"/></svg>PIT-36 za {{ rok }} (skala podatkowa)</h2></div>
+    {% if odm_dane_pit36 %}
+      {{ komunikat("uwaga", "Dane zeznania PIT-36 nie są wpisane. " ~ odm_dane_pit36) }}
+    {% elif dane_pit36 %}
+      <pre id="dane-pit36">{{ dane_pit36 }}</pre>
+    {% endif %}
+    {% include "podatki/_pit36_akcje.html" %}
   </section>
 
   <section id="edeklaracje" aria-labelledby="naglowek-edeklaracji">
