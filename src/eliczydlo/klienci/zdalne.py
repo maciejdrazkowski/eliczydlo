@@ -369,6 +369,7 @@ _ZAPISY_PROSTE: tuple[str, ...] = (
     "zapisz_import_ue",
     "zapisz_dowod_wdt_ue",
     "zapisz_stawke_krajowa_ue",
+    "ustaw_odliczenie_nabycia_ue",
     "zapisz_wydruk_danina_solidarnosciowa",
     "zapisz_wydruk_pit36l",
     "zapisz_wydruk_skladki",

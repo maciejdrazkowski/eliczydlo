@@ -14,6 +14,7 @@ from eliczydlo.core import db
 from eliczydlo.faktury import odtworz as faktury_odtworz
 from eliczydlo.jpk import dane as jpk_dane
 from eliczydlo.rejestr_vat import korekty as rv_korekty
+from eliczydlo.kpir import srodki_trwale
 from eliczydlo.rejestr_vat import model as rv
 from eliczydlo.uslugi import korekty_vat
 from tests.conftest import kontekst_testowy, oznacz_podmiot
@@ -29,26 +30,165 @@ def conn(tmp_path):
     polaczenie.close()
 
 
+def _zmien(conn, faktura, *, data_zmiany, prawo, rok_oddania=None, nieruchomosc=False):
+    return korekty_vat.zmiana_przeznaczenia(
+        conn,
+        faktura_zakupu_id=faktura,
+        data_zmiany=data_zmiany,
+        prawo_do_odliczenia=prawo,
+        proporcja=None,
+        rok_oddania=rok_oddania,
+        nieruchomosc=nieruchomosc,
+        kontekst=kontekst_testowy(),
+    )
+
+
 def test_srodek_20000_netto_przed_vat_daje_920_co_rok_od_01_2028(conn):
     # 20 000 zł netto, VAT 4 600 zł, zakup przed czynnym VAT: prawo 'brak'. Wartość początkowa
     # to netto + VAT nieodliczony = 24 600 zł > 15 000 zł (art. 91 ust. 7a, art. 22g ust. 3 PIT).
-    # Od 1.01.2027 prawo pełne: różnica 4 600 zł, jedna piąta = 920 zł, w pierwszym okresie
-    # każdego z pięciu lat od 2028 (art. 91 ust. 2 i 3).
+    # Oddany w 2027, zmiana 1.01.2027 na prawo pełne: różnica 4 600 zł, jedna piąta = 920 zł,
+    # w pierwszym okresie każdego z pięciu lat 2027-2031, czyli założenia rat od 2028-01 (art. 91 ust. 2 i 3).
     faktura = _dodaj_fakture_zakupu(conn, netto="20000.00", vat="4600.00", data="2026-12-10")
     rv.zasilanie_zakup(conn, faktura, prawo_do_odliczenia="brak", srodek_trwaly=True)
 
-    korekty_vat.zmiana_przeznaczenia(
-        conn,
-        faktura_zakupu_id=faktura,
-        data_zmiany=date(2027, 1, 1),
-        prawo_do_odliczenia="pelne",
-        proporcja=None,
-        kontekst=kontekst_testowy(),
-    )
+    _zmien(conn, faktura, data_zmiany=date(2027, 1, 1), prawo="pelne", rok_oddania=2027)
 
     wynik = korekty_vat.korekty_zmiany_przeznaczenia(conn, faktura)
     assert wynik == {f"{rok}-01": Decimal("920.00") for rok in range(2028, 2033)}
     assert sum(wynik.values()) == Decimal("4600.00")
+
+
+def test_srodek_oddany_w_2024_zmiana_w_2026_daje_trzy_raty_po_2000_zl(conn):
+    # Zakup 2024, VAT 10 000 zł, netto 20 000 zł: wartość początkowa 30 000 zł. Okres 2024-2028,
+    # rata 10 000 / 5 = 2000 zł. Zmiana w 2026 (prawo brak -> pełne) koryguje lata 2026, 2027, 2028:
+    # 3 x 2000 = 6000 zł, nie 10 000 zł i nie pięć rat od roku zmiany (art. 91 ust. 2 i 7a).
+    faktura = _dodaj_fakture_zakupu(
+        conn, netto="20000.00", vat="10000.00", data="2024-06-10", przyjecie_ksef="2024-06-10"
+    )
+    rv.zasilanie_zakup(conn, faktura, prawo_do_odliczenia="brak", srodek_trwaly=True)
+
+    _zmien(conn, faktura, data_zmiany=date(2026, 3, 1), prawo="pelne", rok_oddania=2024)
+
+    wynik = korekty_vat.korekty_zmiany_przeznaczenia(conn, faktura)
+    assert wynik == {
+        "2027-01": Decimal("2000.00"),
+        "2028-01": Decimal("2000.00"),
+        "2029-01": Decimal("2000.00"),
+    }
+    assert sum(wynik.values()) == Decimal("6000.00")
+
+
+def test_zmiana_po_koncu_okresu_korekty_zapisuje_sie_bez_raty(conn):
+    # Zakup i oddanie w 2016 (okres 2016-2020), zmiana w 2026: okres już minął, więc zmiana jest
+    # w rejestrze, ale K_44 nie ma.
+    faktura = _dodaj_fakture_zakupu(
+        conn, netto="20000.00", vat="4600.00", data="2016-06-10", przyjecie_ksef="2016-06-10"
+    )
+    rv.zasilanie_zakup(conn, faktura, prawo_do_odliczenia="brak", srodek_trwaly=True)
+
+    _zmien(conn, faktura, data_zmiany=date(2026, 3, 1), prawo="pelne", rok_oddania=2016)
+
+    assert korekty_vat.korekty_zmiany_przeznaczenia(conn, faktura) == {}
+    assert conn.execute("SELECT COUNT(*) FROM rejestr_vat_zmiana_przeznaczenia").fetchone()[0] == 1
+
+
+def test_nieruchomosc_oddana_w_2024_daje_osiem_rat_po_1000_zl(conn):
+    # Nieruchomość: okres 10 lat z rejestru reguł (art. 91 ust. 2 zdanie pierwsze), czyli 2024-2033,
+    # rata 10 000 / 10 = 1000 zł. Zmiana w 2026 zostawia lata 2026-2033: 8 x 1000 = 8000 zł, klucze
+    # 2027-01 do 2034-01.
+    faktura = _dodaj_fakture_zakupu(
+        conn, netto="20000.00", vat="10000.00", data="2024-06-10", przyjecie_ksef="2024-06-10"
+    )
+    rv.zasilanie_zakup(conn, faktura, prawo_do_odliczenia="brak", srodek_trwaly=True)
+
+    _zmien(conn, faktura, data_zmiany=date(2026, 3, 1), prawo="pelne", rok_oddania=2024, nieruchomosc=True)
+
+    wynik = korekty_vat.korekty_zmiany_przeznaczenia(conn, faktura)
+    assert list(wynik) == [f"{rok}-01" for rok in range(2027, 2035)]
+    assert set(wynik.values()) == {Decimal("1000.00")}
+    assert sum(wynik.values()) == Decimal("8000.00")
+
+
+def test_brak_roku_oddania_bez_ewidencji_to_odmowa_bez_wpisu(conn):
+    faktura = _dodaj_fakture_zakupu(conn, netto="20000.00", vat="4600.00", data="2026-12-10")
+    rv.zasilanie_zakup(conn, faktura, prawo_do_odliczenia="brak", srodek_trwaly=True)
+
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        _zmien(conn, faktura, data_zmiany=date(2027, 1, 1), prawo="pelne", rok_oddania=None)
+
+    assert blad.value.kod == "korekty.brak_roku_oddania"
+    assert conn.execute("SELECT COUNT(*) FROM rejestr_vat_zmiana_przeznaczenia").fetchone()[0] == 0
+    assert conn.execute("SELECT COUNT(*) FROM rejestr_vat_srodek_korekty").fetchone()[0] == 0
+
+
+def test_brak_rodzaju_srodka_to_odmowa(conn):
+    faktura = _dodaj_fakture_zakupu(conn, netto="20000.00", vat="4600.00", data="2026-12-10")
+    rv.zasilanie_zakup(conn, faktura, prawo_do_odliczenia="brak", srodek_trwaly=True)
+
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        _zmien(conn, faktura, data_zmiany=date(2027, 1, 1), prawo="pelne", rok_oddania=2027, nieruchomosc=None)
+
+    assert blad.value.kod == "korekty.brak_nieruchomosci"
+
+
+def test_rok_oddania_bierze_sie_z_ewidencji_srodka(conn):
+    # Ewidencja ma przyjęcie do użytkowania 15.05.2024, więc rok 2024 bierze się z niej i nie trzeba go
+    # podawać. Wynik jak w przypadku z podanym rokiem: 3 x 2000 zł (art. 91 ust. 2).
+    faktura = _dodaj_fakture_zakupu(
+        conn, netto="20000.00", vat="10000.00", data="2024-06-10", przyjecie_ksef="2024-06-10"
+    )
+    rv.zasilanie_zakup(conn, faktura, prawo_do_odliczenia="brak", srodek_trwaly=True)
+    srodki_trwale.przyjmij_srodek_trwaly(
+        conn,
+        nazwa="Ploter",
+        kst="491",
+        data_przyjecia=date(2024, 5, 15),
+        wartosc_poczatkowa=Decimal("30000"),
+        stawka_amortyzacji_roczna=Decimal("0.20"),
+        faktura_zakupu_id=faktura,
+    )
+
+    _zmien(conn, faktura, data_zmiany=date(2026, 3, 1), prawo="pelne", rok_oddania=None)
+
+    wynik = korekty_vat.korekty_zmiany_przeznaczenia(conn, faktura)
+    assert wynik == {
+        "2027-01": Decimal("2000.00"),
+        "2028-01": Decimal("2000.00"),
+        "2029-01": Decimal("2000.00"),
+    }
+
+
+def test_rok_podany_rozny_od_ewidencji_to_odmowa(conn):
+    faktura = _dodaj_fakture_zakupu(conn, netto="20000.00", vat="10000.00", data="2024-06-10")
+    rv.zasilanie_zakup(conn, faktura, prawo_do_odliczenia="brak", srodek_trwaly=True)
+    srodki_trwale.przyjmij_srodek_trwaly(
+        conn,
+        nazwa="Ploter",
+        kst="491",
+        data_przyjecia=date(2024, 5, 15),
+        wartosc_poczatkowa=Decimal("30000"),
+        stawka_amortyzacji_roczna=Decimal("0.20"),
+        faktura_zakupu_id=faktura,
+    )
+
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        _zmien(conn, faktura, data_zmiany=date(2026, 3, 1), prawo="pelne", rok_oddania=2023)
+
+    assert blad.value.kod == "korekty.rok_rozni_sie_od_ewidencji"
+
+
+def test_druga_zmiana_z_innym_rodzajem_srodka_to_odmowa(conn):
+    faktura = _dodaj_fakture_zakupu(
+        conn, netto="20000.00", vat="10000.00", data="2024-06-10", przyjecie_ksef="2024-06-10"
+    )
+    rv.zasilanie_zakup(conn, faktura, prawo_do_odliczenia="brak", srodek_trwaly=True)
+    _zmien(conn, faktura, data_zmiany=date(2026, 3, 1), prawo="pelne", rok_oddania=2024, nieruchomosc=False)
+
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        _zmien(conn, faktura, data_zmiany=date(2027, 6, 1), prawo="brak", rok_oddania=2024, nieruchomosc=True)
+
+    assert blad.value.kod == "korekty.dane_srodka_inne"
+    assert conn.execute("SELECT COUNT(*) FROM rejestr_vat_zmiana_przeznaczenia").fetchone()[0] == 1
 
 
 def test_zmiana_przeznaczenia_srodek_o_wartosci_progowej_bez_korekty(conn):
@@ -58,14 +198,7 @@ def test_zmiana_przeznaczenia_srodek_o_wartosci_progowej_bez_korekty(conn):
     rv.zasilanie_zakup(conn, faktura, prawo_do_odliczenia="brak", srodek_trwaly=True)
 
     with pytest.raises(NieprawidloweDaneError) as blad:
-        korekty_vat.zmiana_przeznaczenia(
-            conn,
-            faktura_zakupu_id=faktura,
-            data_zmiany=date(2027, 1, 1),
-            prawo_do_odliczenia="pelne",
-            proporcja=None,
-            kontekst=kontekst_testowy(),
-        )
+        _zmien(conn, faktura, data_zmiany=date(2027, 1, 1), prawo="pelne", rok_oddania=2027)
     assert blad.value.kod == "korekty.prog_nieprzekroczony"
 
 

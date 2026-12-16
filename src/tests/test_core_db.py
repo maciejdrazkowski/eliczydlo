@@ -192,9 +192,76 @@ def test_migruj_jest_idempotentny(conn: sqlite3.Connection):
         "0187_podatki_lokalne",
         "0188_sprawozdanie_teksty",
         "0189_stawka_vat_spisu_zakonczenia",
+        "0203_zawieszenie_pelny_luty",
+        "0204_srodek_korekty_vat",
+        "0206_nabycie_prawo_do_odliczenia",
         "0210_pit8ar_przychody",
     ]
     assert druga_runda == []  # nic nowego do zastosowania
+
+
+def test_migracja_0203_przebudowa_zachowuje_okresy_i_licznik_id(tmp_path):
+    """0203 przebudowuje `okres_zawieszenia`, żeby CHECK przyjął pełny luty (art. 23 ust. 3
+    ustawy Prawo przedsiębiorców). Wiersze przechodzą z tym samym `id`, datami, źródłem i
+    czasem wpisu. Numer ostatniego usuniętego okresu nie wraca do nowego, a wyzwalacze
+    nakładania działają dalej. Przed 0203 ten sam luty jest odrzucany."""
+    katalog = tmp_path / "przed0203"
+    katalog.mkdir()
+    for plik in db.dostepne_migracje():
+        if plik.stem != "0203_zawieszenie_pelny_luty":
+            shutil.copy(plik, katalog / plik.name)
+    conn = db.polacz(tmp_path / "przed0203.db")
+    db.migruj(conn, katalog=katalog)
+    conn.execute(
+        "INSERT INTO okres_zawieszenia (od, do, podstawa) VALUES ('2027-05-01', '2027-06-30', 'wniosek A')"
+    )
+    conn.execute(
+        "INSERT INTO okres_zawieszenia (od, do, podstawa) VALUES ('2027-09-01', NULL, 'wniosek B')"
+    )
+    conn.execute(
+        "INSERT INTO okres_zawieszenia (od, do, podstawa) VALUES ('2027-07-01', '2027-07-31', 'wniosek C')"
+    )
+    conn.execute("DELETE FROM okres_zawieszenia WHERE podstawa = 'wniosek C'")
+    conn.commit()
+    with pytest.raises(sqlite3.IntegrityError):
+        conn.execute(
+            "INSERT INTO okres_zawieszenia (od, do, podstawa) VALUES ('2027-02-01', '2027-02-28', 'x')"
+        )
+    przed = conn.execute(
+        "SELECT id, od, do, podstawa, utworzono, entity_id FROM okres_zawieszenia ORDER BY id"
+    ).fetchall()
+    assert [w[0] for w in przed] == [1, 2]
+
+    db.migruj(conn)
+
+    assert conn.execute(
+        "SELECT id, od, do, podstawa, utworzono, entity_id FROM okres_zawieszenia ORDER BY id"
+    ).fetchall() == przed
+    conn.execute(
+        "INSERT INTO okres_zawieszenia (od, do, podstawa) VALUES ('2027-02-01', '2027-02-28', 'wniosek D')"
+    )
+    assert conn.execute(
+        "SELECT id FROM okres_zawieszenia WHERE podstawa = 'wniosek D'"
+    ).fetchone()[0] == 4
+    with pytest.raises(sqlite3.IntegrityError, match="nakładać"):
+        conn.execute(
+            "INSERT INTO okres_zawieszenia (od, do, podstawa) VALUES ('2027-02-28', '2027-03-10', 'x')"
+        )
+    with pytest.raises(sqlite3.IntegrityError):
+        conn.execute(
+            "INSERT INTO okres_zawieszenia (od, do, podstawa) VALUES ('2026-12-02', '2026-12-28', 'x')"
+        )
+    wyzwalacze = {
+        w[0]
+        for w in conn.execute(
+            "SELECT name FROM sqlite_master WHERE type = 'trigger' AND tbl_name = 'okres_zawieszenia'"
+        )
+    }
+    assert wyzwalacze == {
+        "trg_okres_zawieszenia_nakladanie_insert",
+        "trg_okres_zawieszenia_nakladanie_update",
+        "trg_okres_zawieszenia_entity_id",
+    }
 
 
 def test_swieza_baza_ma_ppk_rezygnacje_po_przebudowie_0149(conn: sqlite3.Connection):

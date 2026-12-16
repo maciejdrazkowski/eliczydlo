@@ -89,6 +89,18 @@ def test_odliczenie_straty_zapisuje_sie_w_bazie(klient, konto, zegar, ustawienia
 
 @SPOLKA
 @pokrywa_mutacje("odlicz_strate_cit8")
+def test_jednorazowe_po_rocznym_odmowa_bez_zapisu(klient, konto, zegar, ustawienia, baza_ksiegowa, forma_prawna):
+    csrf = zaloguj(klient, zegar)
+    _post(klient, csrf, "/cit/cit8/strata", rok_powstania="2025", kwota="12000000,00", rok="2026")
+    _post(klient, csrf, "/cit/cit8/odlicz", rok_powstania="2025", rok="2026", kwota="1000,00", jednorazowe="")
+    odp = _post(klient, csrf, "/cit/cit8/odlicz", rok_powstania="2025", rok="2027", kwota="5000000,00", jednorazowe="tak")
+    assert odp.status_code == 409
+    assert "albo pkt 1, albo pkt 2" in odp.text
+    assert liczba(baza_ksiegowa, "SELECT count(*) FROM cit_odliczenie_straty") == 1
+
+
+@SPOLKA
+@pokrywa_mutacje("odlicz_strate_cit8")
 def test_odliczenie_ponad_polowe_odmowa_bez_zapisu(klient, konto, zegar, ustawienia, baza_ksiegowa, forma_prawna):
     csrf = zaloguj(klient, zegar)
     _post(klient, csrf, "/cit/cit8/strata", rok_powstania="2025", kwota="30000,00", rok="2026")

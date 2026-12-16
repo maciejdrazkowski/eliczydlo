@@ -43,7 +43,7 @@
 
 <section aria-labelledby="naglowek-zawieszenia">
   <div class="karta-naglowek"><h2 id="naglowek-zawieszenia">Zawieszenie działalności</h2></div>
-  <p class="przytlumiony">Zawieszenie wpisane do CEIDG: najkrótsze 30 dni, bez nakładania się na inne. Za miesiąc zawieszony w całości program nie liczy składek i zaliczki PIT. JPK za taki miesiąc nie powstaje, chyba że w tym miesiącu jest import usług (art. 99 ust. 7b ustawy o VAT). W okresie zawieszenia nie wystawia sprzedaży.</p>
+  <p class="przytlumiony">Zawieszenie wpisane do CEIDG: najkrótsze 30 dni (albo cały luty od 1 do ostatniego dnia lutego), bez nakładania się na inne. Za miesiąc zawieszony w całości program nie liczy składek i zaliczki PIT. JPK za taki miesiąc nie powstaje, chyba że w tym miesiącu jest import usług (art. 99 ust. 7b ustawy o VAT). W okresie zawieszenia nie wystawia sprzedaży.</p>
   {% if not zawieszenia %}{{ komunikat("info", "Brak wpisanych zawieszeń działalności.") }}{% endif %}
   {% if zawieszenia %}{{ tabela(kolumny_zawieszen, zawieszenia, "Brak zawieszeń.") }}{% endif %}
   {% call formularz("/profile-podatkowe/zawieszenie", "wynik-zawieszenie", token_zawieszenie, "Dodaj zawieszenie") %}

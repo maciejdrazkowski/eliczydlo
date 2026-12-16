@@ -13,8 +13,12 @@ from pathlib import Path
 import pytest
 
 from eliczydlo.__main__ import main
+from eliczydlo.core import config as core_config
+from eliczydlo.core import db
+from eliczydlo.rejestr_vat import model as rv
 from eliczydlo.uslugi import inicjacja
 from tests.conftest import NIP_TESTOWY, kontekst_testowy
+from tests.test_rejestr_vat_model import _dodaj_fakture_zakupu
 
 _START = date(2027, 1, 1)
 
@@ -34,6 +38,21 @@ def jdg(tmp_path: Path) -> Path:
 
 def _korekty(plik: Path, *argv: str) -> int:
     return main(["--config", str(plik), "korekty-vat", *argv])
+
+
+def _zakup_srodka_w_bazie(plik: Path) -> int:
+    # Zakup 2024 za 20 000 zł netto i 10 000 zł VAT, prawo 'brak' (przed czynnym VAT), środek trwały.
+    cfg = core_config.wczytaj(sciezka_config=plik)
+    conn = db.polacz(cfg.sciezka("baza_danych"))
+    try:
+        faktura = _dodaj_fakture_zakupu(
+            conn, netto="20000.00", vat="10000.00", data="2024-06-10", przyjecie_ksef="2024-06-10"
+        )
+        rv.zasilanie_zakup(conn, faktura, prawo_do_odliczenia="brak", srodek_trwaly=True)
+        conn.commit()
+    finally:
+        conn.close()
+    return faktura
 
 
 def test_proporcja_bez_obrotu_w_roku_poprzednim_to_szacunek(jdg, capsys):
@@ -60,6 +79,42 @@ def test_ulga_na_nieistniejacej_fakturze_to_odmowa_kod_1(jdg, capsys):
     assert _korekty(jdg, "ulga-zle-dlugi", "--faktura-sprzedaz", "999") == 1
 
     assert "ODMOWA" in capsys.readouterr().out
+
+
+def test_zmiana_bez_roku_oddania_to_odmowa_bez_wpisu(jdg, capsys):
+    faktura = _zakup_srodka_w_bazie(jdg)
+
+    assert _korekty(
+        jdg, "zmiana-przeznaczenia", "--faktura-zakup", str(faktura), "--od", "2026-03-01",
+        "--prawo", "pelne", "--nieruchomosc", "nie",
+    ) == 1
+
+    wyjscie = capsys.readouterr().out
+    assert "ODMOWA" in wyjscie
+    assert "roku oddania" in wyjscie
+    cfg = core_config.wczytaj(sciezka_config=jdg)
+    conn = db.polacz(cfg.sciezka("baza_danych"))
+    try:
+        assert conn.execute("SELECT COUNT(*) FROM rejestr_vat_zmiana_przeznaczenia").fetchone()[0] == 0
+    finally:
+        conn.close()
+
+
+def test_zmiana_z_rokiem_i_rodzajem_wypisuje_harmonogram_k44(jdg, capsys):
+    # Oddany w 2024, VAT 10 000 zł, zmiana w 2026 na pełne: rata 10 000 / 5 = 2000 zł, lata 2026-2028,
+    # czyli 3 x 2000 zł w deklaracjach za pierwszy okres 2027, 2028 i 2029 (art. 91 ust. 2 i 3).
+    faktura = _zakup_srodka_w_bazie(jdg)
+
+    assert _korekty(
+        jdg, "zmiana-przeznaczenia", "--faktura-zakup", str(faktura), "--od", "2026-03-01",
+        "--prawo", "pelne", "--rok-oddania", "2024", "--nieruchomosc", "nie",
+    ) == 0
+
+    wyjscie = capsys.readouterr().out
+    assert "K_44 2000.00 zł w deklaracji za 2027-01" in wyjscie
+    assert "K_44 2000.00 zł w deklaracji za 2028-01" in wyjscie
+    assert "K_44 2000.00 zł w deklaracji za 2029-01" in wyjscie
+    assert "2030-01" not in wyjscie
 
 
 def test_zmiana_z_zla_data_to_odmowa_przed_zapisem(jdg, capsys):

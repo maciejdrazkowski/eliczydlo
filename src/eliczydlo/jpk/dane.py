@@ -21,6 +21,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass, replace
 from decimal import ROUND_HALF_UP, Decimal
 
+from eliczydlo.bledy import NieprawidloweDaneError
 from eliczydlo.faktury.model import prefiks_vat_ue
 from eliczydlo.rejestr_vat import nabycie as rv_nabycie
 from eliczydlo.kpir import model as kpir_model
@@ -554,7 +555,7 @@ def zbierz(
         )
 
     # WNT i import towarów (art. 33a): jeden wiersz nabycia to strona sprzedażowa
-    # (K_23/K_24 WNT, K_25/K_26 import) i strona zakupowa (K_42/K_43, prawo pełne).
+    # (K_23/K_24 WNT, K_25/K_26 import) i strona zakupowa (K_42/K_43 według prawa do odliczenia).
     # Numeracja wierszy jak przy importie usług: ciągła w każdej ewidencji.
     nabycia = rv_nabycie.wiersze_okresu(conn, okres)
     for n in nabycia:
@@ -648,6 +649,18 @@ def zbierz(
         )
 
     for n in nabycia:
+        # Wiersz sprzed wyboru prawa do odliczenia: bez niego nie wiadomo, czy i ile VAT wchodzi do K_43.
+        # Odmowa całego okresu, bo JPK bez tego wiersza byłby cichym błędem.
+        if n.prawo_do_odliczenia is None:
+            raise NieprawidloweDaneError(
+                f"Nabycie {n.dowod} ({n.rodzaj}) z okresu {okres} nie ma prawa do odliczenia, więc JPK za {okres} "
+                f"nie powstaje. Uzupełnij: rejestr-vat nabycie-odliczenie --id {n.id} "
+                "--odliczenie pelne|pojazd-50|proporcja-art90|brak.",
+                kod="rejestr_vat.nabycie_bez_odliczenia",
+            )
+        # Bez prawa do odliczenia (art. 88) nabycie nie wchodzi do K_42/K_43 (rejestr_vat/README.md).
+        if n.vat_do_odliczenia_pln is None:
+            continue
         zakup.append(
             WierszZakupu(
                 lp=len(zakup) + 1,
@@ -660,7 +673,7 @@ def zbierz(
                 dokument_zakupu=None,
                 imp=n.rodzaj == "IMP",
                 srodek_trwaly=False,
-                kwoty={"k_42": n.netto_pln, "k_43": n.podatek_pln},
+                kwoty={"k_42": n.netto_pln, "k_43": n.vat_do_odliczenia_pln},
                 kod_kraju_tin=n.kod_kraju_tin,
                 bfk=True,
             )
