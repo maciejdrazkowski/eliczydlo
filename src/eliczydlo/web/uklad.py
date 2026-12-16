@@ -38,6 +38,7 @@ IKONY_EKRANOW: dict[str, str] = {
     "ksiegi_plan_kont": "drzewo",
     "ksiegi_dziennik": "dziennik",
     "ksiegi_obroty_salda": "waga",
+    "ksiegi_polityka": "tarcza",
     "sprawozdanie": "raport",
     "zamkniecia": "archiwum",
     "podatki": "podatek",

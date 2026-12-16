@@ -234,6 +234,8 @@ MAPA: dict[str, Wpis] = {
     "ustaw_rachunek_domyslny": Wpis("rachunki_bankowe", "5"),
     "dezaktywuj_rachunek": Wpis("rachunki_bankowe", "5"),
     "eksportuj_sprawozdanie": Wpis("sprawozdanie", "5"),
+    # Polityka rachunkowości spółki: okno i strona, ta sama usługa co `ksiegi polityka ustal`.
+    "ustal_polityke_rachunkowosci": Wpis("ksiegi_polityka", "5"),
     "zrob_kopie_zapasowa": Wpis("centrum_backup", "5"),
     "testuj_odtworzenie_kopii": Wpis("centrum_backup", "5"),
     "wyslij_kopie_do_celow": Wpis("centrum_backup", "5"),
