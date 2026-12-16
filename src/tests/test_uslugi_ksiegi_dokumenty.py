@@ -732,7 +732,7 @@ def test_zakup_w_walucie_obcej_wykonanie_po_wystawieniu_odmawia(
 def test_zakup_100_eur_z_kursem_z_faktury_daje_431_zl_jak_w_planie(
     spolka: tuple[Konfiguracja, sqlite3.Connection],
 ) -> None:
-    """Liczby z kroku planu: faktura 100,00 EUR netto i 23,00 EUR VAT, wystawiona 8.09.2027
+    """Liczby z przykładu rachunkowego: faktura 100,00 EUR netto i 23,00 EUR VAT, wystawiona 8.09.2027
     (środa), z kursem 4,3100 z dnia roboczego przed wystawieniem (7.09.2027). Dzień operacji
     to dzień wystawienia, więc kurs z faktury wygrywa. Ręcznie: 100,00 x 4,3100 = 431,00 zł
     (koszt netto); 23,00 x 4,3100 = 99,13 zł (VAT naliczony)."""
@@ -760,7 +760,7 @@ def test_zakup_w_eur_operacja_6_09_bierze_kurs_nbp_z_3_09_jak_w_planie(
     spolka: tuple[Konfiguracja, sqlite3.Connection],
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Liczby z kroku planu: operacja 6.09.2027 (poniedziałek), wystawienie 8.09.2027. Dzień
+    """Liczby z przykładu rachunkowego: operacja 6.09.2027 (poniedziałek), wystawienie 8.09.2027. Dzień
     roboczy przed operacją to 3.09.2027 (5 i 4.09 to weekend), a kurs z faktury to kurs
     z 7.09, więc nie pasuje. Program bierze kurs NBP z 3.09.2027. Ręcznie: 100,00 x 4,2950
     = 429,50 zł; 23,00 x 4,2950 = 98,785, czyli 98,79 zł po zaokrągleniu w górę do grosza."""
