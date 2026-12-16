@@ -10,6 +10,7 @@ from __future__ import annotations
 import html
 from datetime import date
 
+from eliczydlo.ksiegi import osoba
 from eliczydlo.klienci import sesja as sesja_bazy
 from eliczydlo.uslugi import ksiegi as uslugi_ksiegi
 from tests.web.dane_ekranow import ROK, liczba
@@ -77,6 +78,7 @@ def test_dane_samochodu_na_karcie_odmawiaja_dla_nieistniejacego_skladnika(
     """Bez składnika o tym numerze nic się nie zapisuje, a strona mówi, czego brakuje."""
     kontekst = sesja_bazy.nowy_kontekst(ustawienia.cfg.firma_nip, zrodlo="test", powod="test")
     uslugi_ksiegi.zasiej_plan_kont(baza_ksiegowa, kontekst=kontekst, obowiazuje_od=date(ROK, 1, 1))
+    osoba.ustal(baza_ksiegowa, nazwa="Anna Testowa", od=date(ROK, 1, 1))
     odp = klient.post(
         "/srodki-trwale/samochod",
         data={

@@ -20,6 +20,7 @@ from pathlib import Path
 
 import pytest
 
+from eliczydlo.ksiegi import osoba
 from eliczydlo.bledy import KsiegiError
 from eliczydlo.core import config as core_config
 from eliczydlo.core import db
@@ -59,6 +60,7 @@ def spolka(tmp_path: Path) -> tuple[Konfiguracja, sqlite3.Connection]:
         conn, kontekst=kontekst_testowy("przygotowanie"), nazwa="2027", data_od=_START, data_do=_KONIEC
     )
     uslugi_ksiegi.zasiej_plan_kont(conn, kontekst=kontekst_testowy("przygotowanie"), obowiazuje_od=_START)
+    osoba.ustal(conn, nazwa="Anna Testowa", od=_START)
     wstaw_rachunek_wlasny_domyslny(conn)
     # Kartoteka rachunku niesie walutę; zapłata z rachunku w złotych to warunek liczenia różnicy.
     conn.execute("UPDATE rachunek_bankowy SET waluta = 'PLN' WHERE iban_znormalizowany = ?", (_KLUCZ_IBAN,))

@@ -17,6 +17,7 @@ from pathlib import Path
 
 import pytest
 
+from eliczydlo.ksiegi import osoba
 from eliczydlo.bledy import NieprawidloweDaneError
 from eliczydlo.core import config as core_config
 from eliczydlo.core import db
@@ -52,6 +53,7 @@ def spolka(tmp_path: Path) -> tuple[Konfiguracja, sqlite3.Connection, int]:
         conn, kontekst=kontekst_testowy("przygotowanie"), nazwa="2027", data_od=_START, data_do=_KONIEC
     )
     uslugi_ksiegi.zasiej_plan_kont(conn, kontekst=kontekst_testowy("przygotowanie"), obowiazuje_od=_START)
+    osoba.ustal(conn, nazwa="Anna Testowa", od=_START)
     wstaw_rachunek_wlasny_domyslny(conn)
     okres_id = ksiegi_model.okres_dla_daty(conn, _START).id
     yield cfg, conn, okres_id
