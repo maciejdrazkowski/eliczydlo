@@ -229,6 +229,43 @@ def test_przycisk_jest_na_ekranie_podatki_w_karcie_roczne(klient, csrf_sesji):
     assert polecenia.ZDANIE_WYSYLKA_XML_PIT36L in tekst_strony(odp)
 
 
+def test_strata_z_lat_ubieglych_odliczona_w_zeznaniu_jest_w_pliku_i_na_stronie(
+    klient, csrf_sesji, ustawienia, baza_ksiegowa
+):
+    """Strata z 2025 odliczona w 2026 (art. 9 ust. 3): poz. 38 i 39 wzoru 21 trafiają
+    do pliku, a strona pokazuje ten sam plik co CLI. Ręcznie: dochód 2026 to 80 000 zł,
+    odliczenie 50 000 zł (połowa straty 100 000 zł), podstawa 80 000 - 50 000 = 30 000 zł."""
+    zasiej_przychod(ustawienia.cfg, baza_ksiegowa, rok_kompletny=True, kwota="80000.00")
+    strata_id = polecenia.dodaj_strate(
+        ustawienia.cfg,
+        baza_ksiegowa,
+        rok_powstania=2025,
+        kwota="100000,00",
+        odliczono_przed="0",
+        uwagi=None,
+        kontekst=kontekst(),
+    )
+    polecenia.odlicz_strate(
+        ustawienia.cfg,
+        baza_ksiegowa,
+        strata_id=strata_id,
+        rok=2026,
+        kwota="50000,00",
+        jednorazowe=False,
+        kontekst=kontekst(),
+    )
+
+    odp = _post(klient, csrf_sesji, "/podatki/pit36l-xml", rok="2026")
+
+    assert odp.status_code == 200, odp.text
+    plik = ustawienia.cfg.sciezka("biezace") / "2026" / "deklaracje" / "2026-pit36l.xml"
+    xml = plik.read_bytes()
+    assert re.search(rb"<P_39>50000(\.00)?</P_39>", xml)
+    assert "pozarolnicza działalność gospodarcza".encode("utf-8") in xml
+    assert hashlib.sha256(xml).hexdigest() in tekst_strony(odp)
+    assert polecenia.ZDANIE_WYSYLKA_XML_PIT36L in tekst_strony(odp)
+
+
 # --- wysyłka testowa wygenerowanego pliku ---
 
 
