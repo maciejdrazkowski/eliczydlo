@@ -91,13 +91,22 @@ def test_zawieszenie_spolki_do_24_miesiecy_wlacznie(spolka):
 
 
 def test_zawieszenie_spolki_co_najmniej_30_dni(spolka):
-    """Od 1.02.2027 do 28.02.2027 to 28 dni włącznie: odmowa (art. 23 ust. 2, 30 dni)."""
+    """Od 2.02.2027 do 28.02.2027 to 27 dni włącznie: odmowa (art. 23 ust. 2, 30 dni)."""
     cfg, conn = spolka
-    with pytest.raises(NieprawidloweDaneError, match="28 dni"):
+    with pytest.raises(NieprawidloweDaneError, match="27 dni"):
         uslugi_zawieszenie.dodaj(
-            cfg, conn, _kontekst(), od_tekst="2027-02-01", do_tekst="2027-02-28", podstawa="wpis KRS 1/2027"
+            cfg, conn, _kontekst(), od_tekst="2027-02-02", do_tekst="2027-02-28", podstawa="wpis KRS 1/2027"
         )
     assert _wiersze(conn) == []
+
+
+def test_zawieszenie_spolki_pelny_luty_przechodzi(spolka):
+    """Art. 23 ust. 3 (wyłącznie pełny luty) obowiązuje też dla spółki w KRS: 1.02.2027 do 28.02.2027 przechodzi."""
+    cfg, conn = spolka
+    uslugi_zawieszenie.dodaj(
+        cfg, conn, _kontekst(), od_tekst="2027-02-01", do_tekst="2027-02-28", podstawa="wpis KRS 1/2027"
+    )
+    assert _wiersze(conn) == [("2027-02-01", "2027-02-28", "krs")]
 
 
 def test_zawieszenie_spolki_wylacza_dzien_dla_skutkow_w_programie(spolka):

@@ -399,6 +399,7 @@ def test_pelne_wystawienie_z_mockiem_ksef_przez_kreator(
     dialog._pole_sprzedawca_adres_l1.setText("ul. Testowa 1")
     dialog._pole_sprzedawca_adres_l2.setText("00-001 Warszawa")
     _wypelnij_pierwsza_pozycje(dialog, "Usługa budowlana", "1000,00")
+    dialog._combo_tryb_vat.setCurrentText("zwolniony_113")
     # Znacznik usługi budowlanej decyduje o miesiącu, w którym
     # faktura trafi do JPK_V7M. Zaznaczony tutaj, bo tylko ta ścieżka
     # przechodzi cały kreator — a bez niej wiedzielibyśmy jedynie, że
@@ -497,6 +498,7 @@ def test_wystawienie_z_kontrahentem_poza_biala_lista_pokazuje_ostrzezenie_a_fakt
     dialog._pole_sprzedawca_adres_l1.setText("ul. Testowa 1")
     dialog._pole_sprzedawca_adres_l2.setText("00-001 Warszawa")
     _wypelnij_pierwsza_pozycje(dialog, "Usługa budowlana", "1000,00")
+    dialog._combo_tryb_vat.setCurrentText("zwolniony_113")
     dialog._checkbox_usluga_budowlana.setChecked(True)
 
     with qtbot.waitSignal(dialog.faktura_wystawiona, timeout=10000):
@@ -565,6 +567,7 @@ def test_wystawienie_z_kontrahentem_na_biala_liscie_bez_ostrzezenia(
     dialog._pole_sprzedawca_adres_l1.setText("ul. Testowa 1")
     dialog._pole_sprzedawca_adres_l2.setText("00-001 Warszawa")
     _wypelnij_pierwsza_pozycje(dialog, "Usługa budowlana", "1000,00")
+    dialog._combo_tryb_vat.setCurrentText("zwolniony_113")
     dialog._checkbox_usluga_budowlana.setChecked(True)
 
     with qtbot.waitSignal(dialog.faktura_wystawiona, timeout=10000):
@@ -640,6 +643,7 @@ def test_stop_9a_pokazuje_modal_i_ponowienie_z_potwierdzeniem_zapisuje_dziennik(
     dialog._pole_sprzedawca_adres_l1.setText("ul. Testowa 1")
     dialog._pole_sprzedawca_adres_l2.setText("00-001 Warszawa")
     _wypelnij_pierwsza_pozycje(dialog, "Usługa dla pracodawcy", "1000,00")
+    dialog._combo_tryb_vat.setCurrentText("zwolniony_113")
 
     with qtbot.waitSignal(dialog.faktura_wystawiona, timeout=10000):
         dialog._przycisk_wystaw.click()
@@ -966,6 +970,7 @@ def _wypelnij_kreator(dialog: KreatorFakturyDialog) -> None:
     dialog._pole_miejsce.setText("Warszawa")
     dialog._pole_sprzedawca_adres_l1.setText("ul. Testowa 1")
     dialog._pole_sprzedawca_adres_l2.setText("00-001 Warszawa")
+    dialog._combo_tryb_vat.setCurrentText("zwolniony_113")
     _wypelnij_pierwsza_pozycje(dialog, "Usługa programistyczna", "1000,00")
 
 def test_wysylka_bez_lacza_nie_twierdzi_ze_faktura_nie_poszla(
@@ -1535,6 +1540,8 @@ def _kreator_zagraniczny(qtbot, pomost_zadan, watek, cfg, klient) -> KreatorFakt
     dialog._pole_kraj_nabywcy.setText("DE")
     dialog._combo_rodzaj_id.setCurrentText("vat_ue")
     dialog._pole_waluta.setText("EUR")
+    # Faktura w walucie obcej wymaga trybu VAT (domena odmawia zwolnienia z art. 113); domyślny tryb kreatora to zwolnienie.
+    dialog._combo_tryb_vat.setCurrentText("vat")
     dialog._pole_kurs_vat.setText("4,2500")
     dialog._pole_tabela_vat.setText("171/A/NBP/2026")
     dialog._pole_data_kursu_vat.setText("2026-08-24")

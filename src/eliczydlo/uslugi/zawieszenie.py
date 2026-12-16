@@ -154,24 +154,17 @@ def sprawdz(
             )
         dni = (do - od).days + 1
         minimum = _minimalny_okres_dni(od)
-        # Wyjątek art. 23 ust. 3 (wyłącznie pełny luty) dotyczy tylko wpisu do CEIDG.
-        wyjatek_luty = rejestr == REJESTR_CEIDG and _pelny_luty(od, do)
+        # Wyjątek art. 23 ust. 3 (zawieszenie wyłącznie na pełny luty) obowiązuje dla każdego rejestru.
+        wyjatek_luty = _pelny_luty(od, do)
         if dni < minimum and not wyjatek_luty:
-            if rejestr == REJESTR_CEIDG:
-                podstawa_ustawy = "art. 23 ust. 1"
-                wskazowka = (
-                    "Wpisz dłuższy okres albo, gdy zawieszenie ma objąć cały luty, okres od 1.02 "
-                    "do ostatniego dnia lutego: art. 23 ust. 3 mówi o zawieszeniu „wyłącznie pełny "
-                    "miesiąc luty danego roku kalendarzowego”."
-                )
-            else:
-                podstawa_ustawy = "art. 23 ust. 2"
-                wskazowka = "Wpisz dłuższy okres."
+            podstawa_ustawy = "art. 23 ust. 1" if rejestr == REJESTR_CEIDG else "art. 23 ust. 2"
             raise NieprawidloweDaneError(
                 f"Zawieszenie od {od.isoformat()} do {do.isoformat()} trwa {dni} dni. "
                 f"Najkrótsze zawieszenie wpisywane do {_nazwa_rejestru(rejestr)} to {minimum} dni: "
                 f"„niekrótszy jednak niż {minimum} dni” ({podstawa_ustawy} ustawy Prawo "
-                f"przedsiębiorców). {wskazowka}"
+                "przedsiębiorców). Wpisz dłuższy okres albo, gdy zawieszenie ma objąć cały luty, "
+                "okres od 1.02 do ostatniego dnia lutego: art. 23 ust. 3 mówi o zawieszeniu "
+                "„wyłącznie pełny miesiąc luty danego roku kalendarzowego”."
             )
     if rejestr == REJESTR_KRS:
         if do is None:
