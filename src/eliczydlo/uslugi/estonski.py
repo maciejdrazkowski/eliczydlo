@@ -1,0 +1,600 @@
+"""Usługa estońskiego CIT: jedyna droga zapisu dla CLI, okna i strony.
+
+Wejście w ryczałt to trzy kroki, każdy z odmową przed zapisem: oświadczenia człowieka o warunkach
+(`zapisz_oswiadczenia`), zawiadomienie ZAW-RD z terminem i wyborem kartoteki (`zloz_zawiadomienie`),
+i dopiero potem podstawa, czyli podział zysku, ukryte zyski i wydatki (`dodaj_podstawe`). Każda
+pozycja zapisuje w tej samej transakcji podatek i termin wpłaty, żeby późniejsza zmiana stawki nie
+przepisała podatku, który już powstał (wzorzec `uslugi.dywidenda`).
+
+Deklaracja CIT-8E (`cit8e`) zbiera pozycje roku, waliduje XML schematem MF i zapisuje go w
+`20_BIEZACE/<rok>/cit/`. Wpłaty zapisuje człowiek przez `zaplac` po fakcie, w pełnych złotych,
+bo pola deklaracji są w złotych.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import sqlite3
+from collections.abc import Mapping
+from dataclasses import dataclass
+from datetime import date, timedelta
+from decimal import Decimal
+from pathlib import Path
+
+from eliczydlo.bledy import NieprawidloweDaneError, PodatkiError
+from eliczydlo.core import db
+from eliczydlo.core import dziennik
+from eliczydlo.core.config import Konfiguracja
+from eliczydlo.core.kontekst import Kontekst
+from eliczydlo.core.transakcja import po_zatwierdzeniu, transakcja
+from eliczydlo.ksiegi import model as ksiegi_model
+from eliczydlo.ksiegi import sprawozdanie as ksiegi_sprawozdanie
+from eliczydlo.podatki import cit8e_xml
+from eliczydlo.podatki import estonski as podatki_estonski
+from eliczydlo.uslugi import cit as uslugi_cit
+from eliczydlo.uslugi import jpk_kr_pd as uslugi_jpk_kr_pd
+from eliczydlo.uslugi.wejscie import operacja
+
+ENCJA_ZAWIADOMIENIA = "estonski_zawiadomienie"
+ENCJA_OSWIADCZENIA = "estonski_oswiadczenie"
+ENCJA_PODSTAWY = "estonski_podstawa"
+ENCJA_CIT8E = "estonski_cit8e"
+#: Pierwszy rok podatkowy, za który obowiązuje wzór CIT-8E(5) (`wyroznik.xml` wzoru 2026/10/22/14411).
+ROK_PIERWSZEGO_WZORU_CIT8E = 2027
+#: Pozycja A.VI bilansu pasywów to zysk (strata) netto roku (`ksiegi.sprawozdanie`).
+
+
+@dataclass(frozen=True)
+class Zawiadomienie:
+    id: int
+    okres_od: date
+    data_zlozenia: date
+    status_stawki: str
+
+
+@dataclass(frozen=True)
+class Podstawa:
+    id: int
+    rodzaj: str
+    data: date
+    rok_zysku: int | None
+    kwota_grosze: int
+    ryczalt_grosze: int
+    termin_wplaty: date
+    zaplacono_grosze: int
+    opis: str
+
+
+@dataclass(frozen=True)
+class WynikPodstawy:
+    podstawa: Podstawa
+    ostrzezenia: tuple[str, ...]
+
+
+@dataclass(frozen=True)
+class Zestawienie:
+    rok: int
+    zawiadomienia: tuple[Zawiadomienie, ...]
+    oswiadczenia: dict[str, dict[str, bool]]
+    podstawy: tuple[Podstawa, ...]
+
+
+@dataclass(frozen=True)
+class WynikCit8E:
+    rok: int
+    sciezka: Path
+    xml_bytes: bytes
+    nadpisano: bool
+
+
+def _data_iso(dzien: date) -> str:
+    return dzien.isoformat()
+
+
+def _zawiadomienie_z_wiersza(w: sqlite3.Row) -> Zawiadomienie:
+    return Zawiadomienie(
+        id=int(w["id"]),
+        okres_od=date.fromisoformat(str(w["okres_od"])),
+        data_zlozenia=date.fromisoformat(str(w["data_zlozenia"])),
+        status_stawki=str(w["status_stawki"]),
+    )
+
+
+def _podstawa_z_wiersza(w: sqlite3.Row) -> Podstawa:
+    return Podstawa(
+        id=int(w["id"]),
+        rodzaj=str(w["rodzaj"]),
+        data=date.fromisoformat(str(w["data"])),
+        rok_zysku=None if w["rok_zysku"] is None else int(w["rok_zysku"]),
+        kwota_grosze=int(w["kwota_grosze"]),
+        ryczalt_grosze=int(w["ryczalt_grosze"]),
+        termin_wplaty=date.fromisoformat(str(w["termin_wplaty"])),
+        zaplacono_grosze=int(w["zaplacono_grosze"]),
+        opis=str(w["opis"]),
+    )
+
+
+_KOLUMNY_PODSTAWY = (
+    "id, rodzaj, data, rok_zysku, kwota_grosze, ryczalt_grosze, termin_wplaty, zaplacono_grosze, opis"
+)
+
+
+def zawiadomienie_dla_daty(conn: sqlite3.Connection, dzien: date) -> Zawiadomienie | None:
+    """Zawiadomienie, którego pierwszy rok ryczałtu zaczął się najpóźniej przed `dzien` albo `None`."""
+    conn.row_factory = sqlite3.Row
+    w = conn.execute(
+        "SELECT id, okres_od, data_zlozenia, status_stawki FROM estonski_zawiadomienie "
+        "WHERE okres_od <= ? ORDER BY okres_od DESC LIMIT 1",
+        (_data_iso(dzien),),
+    ).fetchone()
+    return None if w is None else _zawiadomienie_z_wiersza(w)
+
+
+def _wymagaj_ryczalt_opcjonalnie(conn: sqlite3.Connection, dzien: date) -> bool:
+    """Czy na `dzien` kartoteka CIT wskazuje ryczałt. Brak kartoteki to `False`, nie wyjątek."""
+    profil = uslugi_cit.profil_lub_brak(conn, na_dzien=dzien)
+    return profil is not None and profil.status_podatnika == "ryczalt"
+
+
+def _wymagaj_ryczalt(conn: sqlite3.Connection, dzien: date) -> Zawiadomienie:
+    """Dzień musi leżeć w okresie ryczałtu, a ten okres musi mieć zawiadomienie ZAW-RD."""
+    profil = uslugi_cit.profil_lub_brak(conn, na_dzien=dzien)
+    if profil is None or profil.status_podatnika != "ryczalt":
+        raise PodatkiError(
+            f"Dzień {dzien.isoformat()} nie leży w okresie ryczałtu od dochodów spółek według kartoteki CIT. "
+            "Pozycję ryczałtu wpisuje się tylko w roku, w którym spółka wybrała ryczałt (ZAW-RD).",
+            kod="podatki.estonski_poza_ryczaltem",
+        )
+    zaw = zawiadomienie_dla_daty(conn, dzien)
+    if zaw is None:
+        raise PodatkiError(
+            f"Kartoteka CIT ma formę ryczałtu na {dzien.isoformat()}, ale nie ma zawiadomienia ZAW-RD za ten okres. "
+            "Stawki nie zgaduje się z kartoteki: najpierw zapisz zawiadomienie (`estonski zawiadomienie`).",
+            kod="podatki.estonski_brak_zawiadomienia",
+        )
+    return zaw
+
+
+def zapisz_oswiadczenia(
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    okres_od: date,
+    odpowiedzi: Mapping[str, bool],
+) -> None:
+    """Zapisuje odpowiedzi człowieka na warunki wejścia w ryczałt za okres zaczynający się `okres_od`.
+
+    Nieznany kod to odmowa, nie cicha akceptacja. Zmiana odpowiedzi nadpisuje wiersz, a poprzednia
+    wartość zostaje w dzienniku. Brak odpowiedzi nie jest błędem tutaj: pełny komplet sprawdza
+    dopiero `zloz_zawiadomienie`."""
+    if not odpowiedzi:
+        raise NieprawidloweDaneError("Nie podano żadnego oświadczenia.", kod="podatki.estonski_brak_oswiadczen")
+    for kod in odpowiedzi:
+        podatki_estonski.oswiadczenie(kod)
+    with operacja(conn, kontekst), transakcja(conn):
+        for kod, spelnia in sorted(odpowiedzi.items()):
+            poprzednia = conn.execute(
+                "SELECT spelnia FROM estonski_oswiadczenie WHERE okres_od = ? AND kod = ?",
+                (_data_iso(okres_od), kod),
+            ).fetchone()
+            conn.execute(
+                "INSERT INTO estonski_oswiadczenie (okres_od, kod, spelnia) VALUES (?, ?, ?) "
+                "ON CONFLICT (okres_od, kod) DO UPDATE SET spelnia = excluded.spelnia",
+                (_data_iso(okres_od), kod, 1 if spelnia else 0),
+            )
+            dziennik.zapisz(
+                conn,
+                "estonski.oswiadczenie",
+                ENCJA_OSWIADCZENIA,
+                dane_po={
+                    "okres_od": _data_iso(okres_od),
+                    "kod": kod,
+                    "spelnia": bool(spelnia),
+                    "poprzednio": None if poprzednia is None else bool(poprzednia["spelnia"]),
+                },
+            )
+
+
+def oswiadczenia(conn: sqlite3.Connection, *, okres_od: date) -> dict[str, bool]:
+    """Odpowiedzi zapisane za okres. Czysty odczyt."""
+    conn.row_factory = sqlite3.Row
+    return {
+        str(w["kod"]): bool(w["spelnia"])
+        for w in conn.execute(
+            "SELECT kod, spelnia FROM estonski_oswiadczenie WHERE okres_od = ?", (_data_iso(okres_od),)
+        ).fetchall()
+    }
+
+
+def zloz_zawiadomienie(
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    okres_od: date,
+    data_zlozenia: date,
+    status_stawki: str,
+    data_rozpoczecia: date,
+    dzisiaj: date,
+) -> Zawiadomienie:
+    """Zapisuje zawiadomienie ZAW-RD i wybór ryczałtu w kartotece CIT.
+
+    Odmowa, gdy: data złożenia jest w przyszłości albo po terminie (koniec pierwszego miesiąca roku,
+    art. 28j ust. 1 pkt 7), brakuje któregokolwiek oświadczenia albo jest „nie”, wybór jest w trakcie roku
+    (od 2027 niedozwolony), status stawki nie pasuje do dnia rozpoczęcia, albo nie ma kartoteki CIT
+    przed ryczałtem. Kartoteka zmienia się w tej samej transakcji co zawiadomienie."""
+    podatki_estonski.sprawdz_status_stawki(status_stawki, okres_od, data_rozpoczecia)
+    podatki_estonski.sprawdz_wybor_w_roku(okres_od, data_rozpoczecia)
+    if data_zlozenia > dzisiaj:
+        raise NieprawidloweDaneError(
+            f"Data złożenia ZAW-RD {data_zlozenia.isoformat()} jest późniejsza niż dziś ({dzisiaj.isoformat()}).",
+            kod="podatki.estonski_zaw_przyszlosc",
+        )
+    podatki_estonski.sprawdz_termin_zawiadomienia(okres_od, data_zlozenia)
+
+    odpowiedzi = oswiadczenia(conn, okres_od=okres_od)
+    brak = [o.kod for o in podatki_estonski.OSWIADCZENIA if o.kod not in odpowiedzi]
+    if brak:
+        raise PodatkiError(
+            "Brak oświadczenia o warunkach wejścia: " + ", ".join(brak) + ". Program nie zgaduje warunku: "
+            "wpisz odpowiedź (`estonski oswiadczenia`).",
+            kod="podatki.estonski_brak_oswiadczenia",
+        )
+    nie = podatki_estonski.niespelnione(odpowiedzi)
+    if nie:
+        opisy = "; ".join(f"{o.kod} ({o.podstawa})" for o in nie)
+        raise PodatkiError(
+            f"Warunek wejścia w ryczałt nie jest spełniony: {opisy}. Spółka nie może wybrać ryczałtu. "
+            "Zawiadomienie się nie zapisuje.",
+            kod="podatki.estonski_warunek",
+        )
+
+    if conn.execute("SELECT 1 FROM estonski_zawiadomienie WHERE okres_od = ?", (_data_iso(okres_od),)).fetchone():
+        raise PodatkiError(
+            f"Zawiadomienie za okres od {okres_od.isoformat()} już jest zapisane.",
+            kod="podatki.estonski_zaw_istnieje",
+        )
+    poprzedni_dzien = okres_od - timedelta(days=1)
+    poprzednia = uslugi_cit.profil_lub_brak(conn, na_dzien=poprzedni_dzien)
+    if poprzednia is None:
+        raise PodatkiError(
+            f"Brak kartoteki CIT na {poprzedni_dzien.isoformat()}: forma przed ryczałtem jest w kartotece "
+            "(`cit kartoteka`). Bez niej program nie wie, od czego przejść i nie zapisuje wyboru.",
+            kod="podatki.estonski_brak_kartoteki",
+        )
+    if poprzednia.status_podatnika == "ryczalt":
+        raise PodatkiError(
+            f"Spółka już jest w ryczałcie na {poprzedni_dzien.isoformat()}. Nie ma czego wybierać.",
+            kod="podatki.estonski_juz_ryczalt",
+        )
+
+    with operacja(conn, kontekst), transakcja(conn):
+        uslugi_cit.ustal_profil(
+            conn,
+            kontekst=kontekst,
+            obowiazuje_od=okres_od,
+            status_podatnika="ryczalt",
+            czestotliwosc_zaliczek=poprzednia.czestotliwosc_zaliczek,
+            podstawa=f"ZAW-RD z {data_zlozenia.isoformat()}: art. 28j ust. 1 pkt 7 ustawy o CIT",
+        )
+        cur = conn.execute(
+            "INSERT INTO estonski_zawiadomienie (okres_od, data_zlozenia, status_stawki) VALUES (?, ?, ?)",
+            (_data_iso(okres_od), _data_iso(data_zlozenia), status_stawki),
+        )
+        id_zaw = db.wymagany_lastrowid(cur)
+        dziennik.zapisz(
+            conn,
+            "estonski.zawiadomienie",
+            ENCJA_ZAWIADOMIENIA,
+            dane_po={
+                "okres_od": _data_iso(okres_od),
+                "data_zlozenia": _data_iso(data_zlozenia),
+                "status_stawki": status_stawki,
+                "termin": _data_iso(podatki_estonski.koniec_pierwszego_miesiaca(okres_od)),
+            },
+            encja_id=id_zaw,
+        )
+    return Zawiadomienie(id=id_zaw, okres_od=okres_od, data_zlozenia=data_zlozenia, status_stawki=status_stawki)
+
+
+def _ostrzezenie_zysku(conn: sqlite3.Connection, rok_zysku: int, kwota_grosze: int) -> tuple[str, ...]:
+    """Zysk netto podziału z bilansu roku zysku (art. 28m ust. 1 pkt 1). Brak ksiąg to ostrzeżenie, nie zgoda."""
+    okres = ksiegi_model.okres_dla_daty(conn, date(rok_zysku, 12, 31))
+    if okres is None:
+        return (
+            f"Brak ksiąg za rok {rok_zysku}: zysku netto nie sprawdzono z bilansu. Kwota przyjęta z uchwały.",
+        )
+    wynik = ksiegi_sprawozdanie.sporzadz(conn, okres=okres).wynik_netto
+    wynik_grosze = int(wynik * 100)
+    if kwota_grosze > wynik_grosze:
+        raise PodatkiError(
+            f"Podział {kwota_grosze / 100:.2f} zł przekracza zysk netto roku {rok_zysku} z ksiąg "
+            f"({wynik:.2f} zł). Podział zysku wypracowanego w okresie ryczałtu jest ograniczony tym zyskiem "
+            "(art. 28m ust. 1 pkt 1 ustawy o CIT).",
+            kod="podatki.estonski_ponad_zysk",
+        )
+    return ()
+
+
+def dodaj_podstawe(
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    rodzaj: str,
+    data: date,
+    kwota: Decimal,
+    rok_zysku: int | None,
+    opis: str,
+) -> WynikPodstawy:
+    """Zapisuje pozycję podstawy ryczałtu i liczy od niej należny ryczałt oraz termin wpłaty.
+
+    Podział i pokrycie straty wymagają roku zysku i uchwały w okresie ryczałtu. Ukryte zyski i wydatki
+    są według daty zdarzenia i nie mają roku zysku. Stawka pochodzi z zawiadomienia za okres, w którym
+    leży `data`. Odmowa przed zapisem, gdy brak tego zawiadomienia."""
+    conn.row_factory = sqlite3.Row
+    if rodzaj not in podatki_estonski.RODZAJE_PODSTAWY:
+        raise NieprawidloweDaneError(
+            f"Rodzaj {rodzaj!r} nie jest podstawą ryczałtu. Dozwolone: "
+            + ", ".join(podatki_estonski.RODZAJE_PODSTAWY) + ".",
+            kod="podatki.estonski_rodzaj",
+        )
+    grosze = kwota * 100
+    if grosze <= 0 or grosze != grosze.to_integral_value():
+        raise NieprawidloweDaneError(
+            "Kwota podstawy musi być dodatnia i podana z najwyżej dwoma miejscami po przecinku.",
+            kod="podatki.estonski_kwota",
+        )
+    kwota_grosze = int(grosze)
+    opis_czysty = opis.strip()
+    if not opis_czysty:
+        raise NieprawidloweDaneError(
+            "Podaj opis pozycji (uchwała, dokument wypłaty albo wydatku), którego program nie zgaduje.",
+            kod="podatki.estonski_opis",
+        )
+    zaw = _wymagaj_ryczalt(conn, data)
+    ostrzezenia: tuple[str, ...] = ()
+    if rodzaj in podatki_estonski.RODZAJE_Z_UCHWALA:
+        if rok_zysku is None:
+            raise NieprawidloweDaneError(
+                f"Rodzaj {rodzaj} wymaga roku zysku (art. 28m ust. 1 pkt 1 ustawy o CIT).",
+                kod="podatki.estonski_brak_roku_zysku",
+            )
+        if not _wymagaj_ryczalt_opcjonalnie(conn, date(rok_zysku, 12, 31)):
+            raise PodatkiError(
+                f"Zysk roku {rok_zysku} nie został wypracowany w okresie ryczałtu. Podział takiego zysku nie jest "
+                "podstawą ryczałtu (art. 28m ust. 1 pkt 1). Zysk z okresu przed ryczałtem rozlicza się osobno.",
+                kod="podatki.estonski_zysk_przed_ryczaltem",
+            )
+        ostrzezenia = _ostrzezenie_zysku(conn, rok_zysku, kwota_grosze)
+    else:
+        if rok_zysku is not None:
+            raise NieprawidloweDaneError(
+                f"Rodzaj {rodzaj} nie ma roku zysku: dochód z tytułu wydatku lub ukrytego zysku wynika z daty zdarzenia.",
+                kod="podatki.estonski_rok_zysku_zbedny",
+            )
+    ryczalt = podatki_estonski.podatek_ryczaltu_grosze(kwota_grosze, zaw.status_stawki, data)
+    if rodzaj in podatki_estonski.RODZAJE_Z_UCHWALA:
+        termin = podatki_estonski.termin_podzialu(data.year)
+    else:
+        termin = podatki_estonski.termin_ukrytych_zyskow(data)
+
+    with operacja(conn, kontekst), transakcja(conn):
+        cur = conn.execute(
+            "INSERT INTO estonski_podstawa (rodzaj, data, rok_zysku, kwota_grosze, ryczalt_grosze, "
+            "termin_wplaty, opis) VALUES (?, ?, ?, ?, ?, ?, ?)",
+            (rodzaj, _data_iso(data), rok_zysku, kwota_grosze, ryczalt, _data_iso(termin), opis_czysty),
+        )
+        id_pozycji = db.wymagany_lastrowid(cur)
+        dziennik.zapisz(
+            conn,
+            "estonski.podstawa",
+            ENCJA_PODSTAWY,
+            dane_po={
+                "rodzaj": rodzaj,
+                "data": _data_iso(data),
+                "rok_zysku": rok_zysku,
+                "kwota": str(Decimal(kwota_grosze) / 100),
+                "ryczalt": str(Decimal(ryczalt) / 100),
+                "termin_wplaty": _data_iso(termin),
+                "status_stawki": zaw.status_stawki,
+            },
+            encja_id=id_pozycji,
+        )
+        wiersz = conn.execute(
+            f"SELECT {_KOLUMNY_PODSTAWY} FROM estonski_podstawa WHERE id = ?", (id_pozycji,)
+        ).fetchone()
+    return WynikPodstawy(podstawa=_podstawa_z_wiersza(wiersz), ostrzezenia=ostrzezenia)
+
+
+def zaplac(conn: sqlite3.Connection, *, kontekst: Kontekst, podstawa_id: int, kwota_zl: int) -> Podstawa:
+    """Zapisuje wpłatę ryczałtu od pozycji, w pełnych złotych (pola CIT-8E są w złotych).
+
+    Nadpłata ponad należny ryczałt pozycji to odmowa: nadpłata wraca przez CIT-8E, nie przez zapis wpłaty."""
+    if kwota_zl <= 0:
+        raise NieprawidloweDaneError("Wpłata musi być dodatnia.", kod="podatki.estonski_wplata_kwota")
+    conn.row_factory = sqlite3.Row
+    with operacja(conn, kontekst), transakcja(conn):
+        wiersz = conn.execute(
+            f"SELECT {_KOLUMNY_PODSTAWY} FROM estonski_podstawa WHERE id = ?", (podstawa_id,)
+        ).fetchone()
+        if wiersz is None:
+            raise NieprawidloweDaneError(
+                f"Nie ma pozycji ryczałtu nr {podstawa_id}.", kod="podatki.estonski_brak_pozycji"
+            )
+        pozycja = _podstawa_z_wiersza(wiersz)
+        nowe = pozycja.zaplacono_grosze + kwota_zl * 100
+        if nowe > pozycja.ryczalt_grosze:
+            raise PodatkiError(
+                f"Wpłaty {nowe / 100:.2f} zł przekroczyłyby należny ryczałt pozycji "
+                f"({pozycja.ryczalt_grosze / 100:.2f} zł). Nadpłatę rozlicza CIT-8E.",
+                kod="podatki.estonski_nadplata_pozycji",
+            )
+        conn.execute("UPDATE estonski_podstawa SET zaplacono_grosze = ? WHERE id = ?", (nowe, podstawa_id))
+        dziennik.zapisz(
+            conn,
+            "estonski.zaplata",
+            ENCJA_PODSTAWY,
+            dane_po={"zaplacono": str(Decimal(nowe) / 100), "wplata": str(kwota_zl)},
+            encja_id=podstawa_id,
+        )
+        wiersz = conn.execute(
+            f"SELECT {_KOLUMNY_PODSTAWY} FROM estonski_podstawa WHERE id = ?", (podstawa_id,)
+        ).fetchone()
+    return _podstawa_z_wiersza(wiersz)
+
+
+def pozycje(conn: sqlite3.Connection, *, rok: int) -> tuple[Podstawa, ...]:
+    """Pozycje podstawy z datą w danym roku, chronologicznie. Czysty odczyt."""
+    conn.row_factory = sqlite3.Row
+    wiersze = conn.execute(
+        f"SELECT {_KOLUMNY_PODSTAWY} FROM estonski_podstawa WHERE substr(data, 1, 4) = ? ORDER BY data, id",
+        (f"{rok:04d}",),
+    ).fetchall()
+    return tuple(_podstawa_z_wiersza(w) for w in wiersze)
+
+
+def zestawienie(conn: sqlite3.Connection, *, rok: int) -> Zestawienie:
+    """Stan ryczałtu za rok: zawiadomienia, oświadczenia i pozycje. Czysty odczyt."""
+    conn.row_factory = sqlite3.Row
+    zawiadomienia = tuple(
+        _zawiadomienie_z_wiersza(w)
+        for w in conn.execute(
+            "SELECT id, okres_od, data_zlozenia, status_stawki FROM estonski_zawiadomienie "
+            "WHERE substr(okres_od, 1, 4) = ? ORDER BY okres_od",
+            (f"{rok:04d}",),
+        ).fetchall()
+    )
+    oswiadczenia_roku = {z.okres_od.isoformat(): oswiadczenia(conn, okres_od=z.okres_od) for z in zawiadomienia}
+    return Zestawienie(
+        rok=rok,
+        zawiadomienia=zawiadomienia,
+        oswiadczenia=oswiadczenia_roku,
+        podstawy=pozycje(conn, rok=rok),
+    )
+
+
+def cit8e(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    rok: int,
+    imie: str,
+    nazwisko: str,
+    data_wypelnienia: date,
+    nadpisz: bool = False,
+) -> WynikCit8E:
+    """Deklaracja CIT-8E za rok: zbiera pozycje, buduje XML i waliduje schematem przed zapisem.
+
+    Odmowa, gdy spółka nie jest na ryczałcie w tym roku, nie ma zawiadomienia, brakuje imienia i nazwiska
+    osoby do kontaktu (P_224, P_225), albo w roku była zaliczka na dywidendę (art. 28p ust. 3, którego
+    program nie liczy). Pola sum liczy się z zapisanych pozycji, nie z wejścia."""
+    uslugi_cit.wymagaj_cit(cfg)
+    if rok < ROK_PIERWSZEGO_WZORU_CIT8E:
+        raise PodatkiError(
+            f"Wzór CIT-8E(5) dotyczy dochodów z roku podatkowego rozpoczętego po 31.12.2026 r. Za {rok} rok "
+            "deklaracja ma inny wzór, którego program nie ma.",
+            kod="podatki.cit8e_rok_wzoru",
+        )
+    if data_wypelnienia < date(rok + 1, 1, 1):
+        raise PodatkiError(
+            f"Deklaracji CIT-8E za {rok} nie wypełnia się przed 1.01.{rok + 1}: rok podatkowy musi się zakończyć. "
+            f"Podana data {data_wypelnienia.isoformat()} jest za wcześnie.",
+            kod="podatki.cit8e_data_wypelnienia",
+        )
+    imie_c = imie.strip()
+    nazwisko_c = nazwisko.strip()
+    if not imie_c or not nazwisko_c:
+        raise NieprawidloweDaneError(
+            "CIT-8E wymaga imienia i nazwiska osoby do kontaktu (P_224, P_225). Program nie wpisuje ich sam.",
+            kod="podatki.cit8e_kontakt",
+        )
+    rok_koniec = date(rok, 12, 31)
+    if not _wymagaj_ryczalt_opcjonalnie(conn, rok_koniec):
+        raise PodatkiError(
+            f"Kartoteka CIT nie wskazuje ryczałtu na {rok_koniec.isoformat()}. CIT-8E dotyczy roku w ryczałcie.",
+            kod="podatki.cit8e_poza_ryczaltem",
+        )
+    zaw = zawiadomienie_dla_daty(conn, rok_koniec)
+    if zaw is None:
+        raise PodatkiError(
+            f"Nie ma zawiadomienia ZAW-RD za rok {rok}. CIT-8E wymaga stawki z zawiadomienia.",
+            kod="podatki.estonski_brak_zawiadomienia",
+        )
+    zaliczki = conn.execute(
+        "SELECT COUNT(*) FROM dywidenda WHERE rodzaj = 'zaliczka' AND substr(data_wyplaty, 1, 4) = ?",
+        (f"{rok:04d}",),
+    ).fetchone()[0]
+    if zaliczki:
+        raise PodatkiError(
+            f"W {rok} roku była zaliczka na dywidendę. Rozliczenie zaliczki z ryczałtem (art. 28p ust. 3) "
+            "program nie liczy, więc CIT-8E nie powstanie.",
+            kod="podatki.cit8e_zaliczka",
+        )
+
+    poz = pozycje(conn, rok=rok)
+    podzial = [p for p in poz if p.rodzaj in podatki_estonski.RODZAJE_Z_UCHWALA]
+    miesieczne = [p for p in poz if p.rodzaj not in podatki_estonski.RODZAJE_Z_UCHWALA]
+    sumy: dict[int, list[int]] = {}
+    for p in miesieczne:
+        s = sumy.setdefault(p.data.month, [0, 0, 0])
+        s[0] += p.kwota_grosze
+        s[1] += p.ryczalt_grosze
+        s[2] += p.zaplacono_grosze
+    dane = cit8e_xml.DaneCit8E(
+        rok=rok,
+        status_stawki=zaw.status_stawki,
+        podmiot=uslugi_jpk_kr_pd.podmiot_firmy(cfg),
+        kod_urzedu=cfg.kod_urzedu_skarbowego,
+        imie=imie_c,
+        nazwisko=nazwisko_c,
+        data_wypelnienia=data_wypelnienia,
+        podzial_grosze=sum(p.kwota_grosze for p in podzial),
+        podzial_ryczalt_grosze=sum(p.ryczalt_grosze for p in podzial),
+        podzial_zaplacono_grosze=sum(p.zaplacono_grosze for p in podzial),
+        miesiace=tuple(
+            cit8e_xml.MiesiacCit8E(
+                numer=m, dochod_grosze=s[0], ryczalt_grosze=s[1], zaplacono_grosze=s[2]
+            )
+            for m, s in sorted(sumy.items())
+        ),
+    )
+    okres_od = max(date(rok, 1, 1), zaw.okres_od)
+    xml_bytes = cit8e_xml.buduj_xml(
+        dane,
+        data_od=okres_od,
+        data_do=rok_koniec,
+        katalog_xsd=cfg.sciezka("xsd"),
+    )
+    sciezka = cfg.sciezka("biezace") / str(rok) / "cit" / f"CIT-8E_{rok}.xml"
+    istnieje = sciezka.exists()
+    if istnieje and not nadpisz:
+        raise NieprawidloweDaneError(
+            f"Plik {sciezka.name} już istnieje. Nie nadpisuję go po cichu: podaj --nadpisz.",
+            kod="podatki.cit8e_plik_istnieje",
+        )
+    sha256 = hashlib.sha256(xml_bytes).hexdigest()
+    with operacja(conn, kontekst), transakcja(conn):
+        dziennik.zapisz(
+            conn,
+            "estonski.cit8e.nadpisanie" if istnieje else "estonski.cit8e.generuj",
+            ENCJA_CIT8E,
+            dane_po={
+                "rok": rok,
+                "sciezka": str(sciezka),
+                "sha256": sha256,
+                "podzial_grosze": dane.podzial_grosze,
+                "ryczalt_grosze": dane.podzial_ryczalt_grosze
+                + sum(m.ryczalt_grosze for m in dane.miesiace),
+                "pozycje": len(poz),
+            },
+            encja_id=rok,
+        )
+
+        def zapisz_plik() -> None:
+            sciezka.parent.mkdir(parents=True, exist_ok=True)
+            tymczasowy = sciezka.with_name(sciezka.name + ".tmp")
+            tymczasowy.write_bytes(xml_bytes)
+            tymczasowy.replace(sciezka)
+
+        po_zatwierdzeniu(conn, zapisz_plik)
+    return WynikCit8E(rok=rok, sciezka=sciezka, xml_bytes=xml_bytes, nadpisano=istnieje)

@@ -115,7 +115,9 @@ def test_zaliczka_wymaga_podstawy_i_pilnuje_polowy(conn):
     assert len(_wiersze(conn, "dywidenda")) == 1
 
 
-def test_spolka_na_ryczalcie_odmawia_dywidendy(conn):
+def test_spolka_na_ryczalcie_bez_podzialu_odmawia_dywidendy(conn):
+    """Na ryczałcie od dochodów spółek pomniejszenie PIT (art. 30a ust. 19) wymaga podziału z uchwały
+    i udziału wspólnika; bez nich program nie liczy PIT i odmawia bez zapisu."""
     uslugi_cit.ustal_profil(
         conn,
         kontekst=kontekst_testowy("kartoteka CIT ryczałt"),
@@ -128,7 +130,7 @@ def test_spolka_na_ryczalcie_odmawia_dywidendy(conn):
     with pytest.raises(NieprawidloweDaneError) as blad:
         _dywidenda(conn)
 
-    assert blad.value.kod == "dywidenda.ryczalt"
+    assert blad.value.kod == "dywidenda.ryczalt_brak_podzialu"
     assert _wiersze(conn, "dywidenda") == []
 
 
