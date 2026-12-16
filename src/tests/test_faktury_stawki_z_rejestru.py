@@ -113,3 +113,13 @@ def test_stawki_bez_klucza_w_rejestrze_nie_czytaja_daty():
     # 0 i zw nie mają procentu, więc ich P_6 nie ma znaczenia.
     assert procent_stawki("zw", date(2023, 1, 1)) == Decimal("0")
     assert procent_stawki("0", date(2023, 1, 1)) == Decimal("0")
+
+
+def test_procent_stawki_przed_2024_czyta_rejestr_a_2023_odmawia():
+    """Faktura z 2015 r. czyta 23 % z okna 2011-2018 (art. 146a pkt 1), a faktura z 2023 r.
+    nie ma reguły: odmowa `podatki.brak_reguly` zamiast zgadywania stawki."""
+    assert procent_stawki("23", date(2015, 3, 10)) == Decimal("0.23")
+    assert procent_stawki("8", date(2021, 6, 1)) == Decimal("0.08")
+    with pytest.raises(PodatkiError) as blad:
+        procent_stawki("23", date(2023, 3, 10))
+    assert blad.value.kod == "podatki.brak_reguly"

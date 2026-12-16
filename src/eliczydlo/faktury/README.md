@@ -46,7 +46,10 @@ Ten moduł zakłada sprzedaż B2B/B2G.
 Procent stawki podstawowej (23 %) i obniżonej (8 %) czyta `rejestr_regul` na dzień P_6
 (`faktury.model.procent_stawki`), nie z liczby wpisanej w kod. Zmiana wartości w rejestrze zmienia
 kwotę VAT każdej faktury wystawionej od tego dnia. Brak reguły na P_6 to odmowa przed rezerwacją
-numeru, bez zgadywania. Stawka 5 % i stawki 0 / zw / zagraniczne nie wchodzą do rejestru i nie
+numeru, bez zgadywania. Okna: 1.01.2011 do 31.12.2018 (art. 146a pkt 1 i 2 ustawy o VAT), 1.01.2019
+do 31.12.2022 (art. 146aa ust. 1 pkt 1 i 2), od 1.01.2024 (art. 146ef ust. 1). Za 2023 r. reguły nie
+ma: art. 41 ust. 1 i 2 daje 22 % i 7 %, których rejestr nie zna, więc faktura z 23 % za 2023 r.
+odmawia. Stawka 5 % i stawki 0 / zw / zagraniczne nie wchodzą do rejestru i nie
 zależą od daty. Kwota VAT pozycji zapisuje się w `pozycja_faktury_sprzedazy`, więc zmiana rejestru
 nie przelicza wystawionych faktur.
 

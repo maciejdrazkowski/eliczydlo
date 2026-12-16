@@ -1843,6 +1843,41 @@ REGULY: tuple[Regula, ...] = (
             Podstawa("DU/2004/535", "art. 113 ust. 1a"),
         ),
     ),
+    # Stawki 23 % i 8 % przed 2024 r. Okna są zamknięte, więc dzień między nimi
+    # (2023 r.) nie ma reguły: program odmawia zamiast zgadywać stawkę. Okno 2019-2022
+    # opiera się na art. 146aa ust. 1, którego warunki (wskaźniki z ustawy o finansach
+    # publicznych) program nie sprawdza; ust. 1a kończy je najpóźniej 31.12.2022 r.
+    Regula(
+        klucz=VAT_STAWKA_PODSTAWOWA,
+        wartosc=Decimal("0.23"),
+        obowiazuje_od=date(2011, 1, 1),
+        obowiazuje_do=date(2018, 12, 31),
+        zrodlo=(
+            "art. 146a pkt 1 ustawy o VAT (tekst jednolity Dz.U. 2026 poz. 1263): "
+            "w okresie od 1 stycznia 2011 r. do 31 grudnia 2018 r. stawka z art. 41 ust. 1 "
+            "wynosi 23 %. Sprawdzone 16.12.2026"
+        ),
+        zakres=ZAKRES_VAT,
+        podstawy=(
+            Podstawa("DU/2004/535", "art. 146a pkt 1"),
+        ),
+    ),
+    Regula(
+        klucz=VAT_STAWKA_PODSTAWOWA,
+        wartosc=Decimal("0.23"),
+        obowiazuje_od=date(2019, 1, 1),
+        obowiazuje_do=date(2022, 12, 31),
+        zrodlo=(
+            "art. 146aa ust. 1 pkt 1 ustawy o VAT (tekst jednolity Dz.U. 2026 poz. 1263): "
+            "w okresie od 1 stycznia 2019 r. stawka z art. 41 ust. 1 wynosi 23 %, pod warunkiem "
+            "wskaźników z ustawy o finansach publicznych (program ich nie sprawdza). "
+            "Ust. 1a: najdłużej do końca 2022 r. (Dz.U. 2022 poz. 2180). Sprawdzone 16.12.2026"
+        ),
+        zakres=ZAKRES_VAT,
+        podstawy=(
+            Podstawa("DU/2004/535", "art. 146aa ust. 1 pkt 1"),
+        ),
+    ),
     Regula(
         klucz=VAT_STAWKA_PODSTAWOWA,
         wartosc=Decimal("0.23"),
@@ -1859,6 +1894,37 @@ REGULY: tuple[Regula, ...] = (
         zakres=ZAKRES_VAT,
         podstawy=(
             Podstawa("DU/2004/535", "art. 146ef ust. 1 pkt 1"),
+        ),
+    ),
+    Regula(
+        klucz=VAT_STAWKA_OBNIZONA_8,
+        wartosc=Decimal("0.08"),
+        obowiazuje_od=date(2011, 1, 1),
+        obowiazuje_do=date(2018, 12, 31),
+        zrodlo=(
+            "art. 146a pkt 2 ustawy o VAT (tekst jednolity Dz.U. 2026 poz. 1263): "
+            "w okresie od 1 stycznia 2011 r. do 31 grudnia 2018 r. stawka z art. 41 ust. 2 "
+            "wynosi 8 %. Sprawdzone 16.12.2026"
+        ),
+        zakres=ZAKRES_VAT,
+        podstawy=(
+            Podstawa("DU/2004/535", "art. 146a pkt 2"),
+        ),
+    ),
+    Regula(
+        klucz=VAT_STAWKA_OBNIZONA_8,
+        wartosc=Decimal("0.08"),
+        obowiazuje_od=date(2019, 1, 1),
+        obowiazuje_do=date(2022, 12, 31),
+        zrodlo=(
+            "art. 146aa ust. 1 pkt 2 ustawy o VAT (tekst jednolity Dz.U. 2026 poz. 1263): "
+            "w okresie od 1 stycznia 2019 r. stawka z art. 41 ust. 2 wynosi 8 %, pod warunkiem "
+            "wskaźników z ustawy o finansach publicznych (program ich nie sprawdza). "
+            "Ust. 1a: najdłużej do końca 2022 r. (Dz.U. 2022 poz. 2180). Sprawdzone 16.12.2026"
+        ),
+        zakres=ZAKRES_VAT,
+        podstawy=(
+            Podstawa("DU/2004/535", "art. 146aa ust. 1 pkt 2"),
         ),
     ),
     Regula(
