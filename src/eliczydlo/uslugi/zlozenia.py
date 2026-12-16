@@ -22,6 +22,7 @@ from eliczydlo.core.kontekst import Kontekst
 from eliczydlo.core.transakcja import transakcja
 from eliczydlo.uslugi.wejscie import operacja
 from eliczydlo.zlozenia import model
+from eliczydlo.zus import kedu
 from eliczydlo.zlozenia.model import KANALY, STATUSY, ZRODLA, PozycjaZestawienia, Zlozenie
 
 __all__ = [
@@ -81,16 +82,20 @@ def odnotuj(
         raise NieprawidloweDaneError(
             "Podaj plik złożony ALBO gotowy skrót SHA-256, nie oba naraz.", kod="zlozenia.zle_dane"
         )
+    numer_dokumentu: int | None = None
     if plik_zlozony is not None:
         try:
-            with plik_zlozony.open("rb") as strumien:
-                sha256_pliku = hashlib.file_digest(strumien, "sha256").hexdigest()
+            tresc = plik_zlozony.read_bytes()
         except OSError as e:
             raise NieprawidloweDaneError(
                 f"Nie da się odczytać pliku złożonego {plik_zlozony}: {e}\n"
                 "CO ZROBIĆ: wskaż plik, który faktycznie złożono, albo odnotuj "
                 "złożenie bez --plik-zlozony.", kod="zlozenia.zle_dane"
             ) from e
+        sha256_pliku = hashlib.sha256(tresc).hexdigest()
+        if kanal == "zus_dra":
+            # Numer z pliku, nie z podpowiedzi: korekta dostaje w rejestrze swoje 02, 03, …
+            numer_dokumentu = kedu.numer_deklaracji_z_xml(tresc)
     if oczekiwany_sha256 is not None:
         if plik_zlozony is None:
             raise ValueError("oczekiwany_sha256 bez plik_zlozony: nie ma czego porównać.")
@@ -115,6 +120,7 @@ def odnotuj(
                 sciezka_potwierdzenia=sciezka_potwierdzenia,
                 uwagi=uwagi,
                 sha256_pliku=sha256_pliku,
+                numer_dokumentu=numer_dokumentu,
             )
             dziennik.zapisz(
                 conn,

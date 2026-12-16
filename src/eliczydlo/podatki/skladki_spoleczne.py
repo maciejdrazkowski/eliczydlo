@@ -407,6 +407,16 @@ def _ulga_nadajaca(
     return None
 
 
+#: Składki preferencyjne (art. 18a ust. 1 u.s.u.s.) przysługują przez 24 miesiące kalendarzowe od
+#: rozpoczęcia działalności. Licznik idzie od miesiąca początku ulgi „preferencyjne_skladki” z kartoteki.
+PREFERENCJA_MIESIECY = 24
+
+
+def _miesiac_preferencji(poczatek: date, miesiac: date) -> int:
+    """Numer miesiąca składek preferencyjnych: 1 w miesiącu początku ulgi, 25 w dwudziestym piątym."""
+    return (miesiac.year - poczatek.year) * 12 + miesiac.month - poczatek.month + 1
+
+
 class PodstawyMZP(NamedTuple):
     """Wyliczenie podstawy Małego ZUS Plus (art. 18c u.s.u.s.)."""
 
@@ -1013,10 +1023,10 @@ def tryb_skladek_w_miesiacu(conn: sqlite3.Connection, miesiac: str) -> SkladkiSp
         return _zlote_bez_skladki(okres.kod_tytulu)
 
     if tryb in KOD_PREFERENCYJNE:
+        poczatek_preferencji: date | None = None
         for o in okresy:
-            if _ulga_nadajaca(
-                conn, o.id, "preferencyjne_skladki", poczatek, koniec
-            ) is None:
+            ulga = _ulga_nadajaca(conn, o.id, "preferencyjne_skladki", poczatek, koniec)
+            if ulga is None:
                 raise PodatkiError(
                     f"Okres ubezpieczenia od "
                     f"{o.obowiazuje_od.isoformat()} ma kod tytułu preferencyjnej "
@@ -1026,6 +1036,18 @@ def tryb_skladek_w_miesiacu(conn: sqlite3.Connection, miesiac: str) -> SkladkiSp
                     "ulga-skladkowa`), bo kod tytułu bez zapisu ulgi to "
                     "twierdzenie bez pokrycia.", kod="podatki.zakres_skladek_nieobslugiwany"
                 )
+            if poczatek_preferencji is None or ulga.obowiazuje_od < poczatek_preferencji:
+                poczatek_preferencji = ulga.obowiazuje_od
+        assert poczatek_preferencji is not None
+        numer = _miesiac_preferencji(poczatek_preferencji, poczatek)
+        if numer > PREFERENCJA_MIESIECY:
+            raise PodatkiError(
+                "Składki preferencyjne przysługują przez 24 miesiące kalendarzowe od ulgi "
+                f"z {poczatek_preferencji.isoformat()} (art. 18a ust. 1 "
+                f"u.s.u.s.), a {miesiac} to miesiąc nr {numer}. Zakończ okres z kodem "
+                "preferencyjnym przed tym miesiącem i zapisz tytuł standardowy: program nie "
+                "liczy składek ponad ten limit.", kod="podatki.preferencja_24_miesiace"
+            )
         podstawy = {o.podstawa_deklarowana for o in okresy}
         if len(podstawy) > 1:
             raise PodatkiError(

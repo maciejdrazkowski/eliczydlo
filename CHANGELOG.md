@@ -6,6 +6,10 @@ Plik prowadzi zmiany widoczne dla użytkownika, od wersji 0.1.0. Nowe wpisy traf
 
 ### Dodano
 
+- DRA korygujące: `zus dra-kedu --korekta` zapisuje deklarację z numerem 02 i dalej (I.p2.p1), a rejestr złożeń zapisuje numer z pliku (migracja 0127). Korekta bez złożonej deklaracji i korekta bez zmiany danych to odmowa. Okno ma pole korekty, strona przycisk korekty.
+- Zgłoszenia ZUS z kartoteki w KEDU 5.7: `zus zgloszenie --rodzaj ZUA|ZZA [--umowa ID]`, `zus wyrejestrowanie --przyczyna KOD [--umowa ID]`, `zus zgloszenie-platnika` (ZPA spółki). Pliki w `dane/eksport/`, termin 7 dni z kartoteki.
+- Składki preferencyjne przysługują przez 24 miesiące kalendarzowe od ulgi „preferencyjne_skladki” w kartotece; 25. miesiąc to odmowa (art. 18a ust. 1 u.s.u.s.).
+
 - Ulga na start i składki preferencyjne (`podatki ulga-skladkowa --byly-pracodawca tak|nie`, okno i strona) wymagają odpowiedzi, czy działalność jest wykonywana na rzecz byłego pracodawcy. Program odmawia przy odpowiedzi „tak” i przy poprzednim okresie ubezpieczenia, który skończył się mniej niż 60 miesięcy przed ulgą. Ulgi zapisane przed tą zmianą nie mają odpowiedzi i program ich nie blokuje.
 - Korekta złożonego zeznania PIT-36L (`podatki pit36l-xml --rok RRRR --korekta`) oraz korekta JPK_V7M i JPK_V7K (`jpk v7m|v7k --okres RRRR-MM`, gdy okres ma już złożenie). Plik korekty idzie obok złożonego. Przy nadpłacie ponad 10 000 zł korekta wymaga pisemnego uzasadnienia (`--uzasadnienie`, art. 81 § 2b Ordynacji podatkowej), które program zapisuje w bazie; bez uzasadnienia odmawia. Migracja 0128.
 - Zaległości po terminie: zaliczka PIT liczy się narastająco z progiem 1 000 zł (art. 44 ust. 15 ustawy o PIT), a odsetki za zwłokę od każdej pozycji według stawki z obwieszczenia MF (M.P. 2026 poz. 269, 10,50 %) z progiem trzykrotności opłaty za polecenie (art. 54 § 1 pkt 5 Ordynacji podatkowej). Dzień bez stawki albo opłaty to odmowa przy pozycji, nie zero. Odsetki widać w `rozliczenie zaleglosci`, na Pulpicie w oknie i na stronie. Bez migracji.

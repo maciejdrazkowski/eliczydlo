@@ -23,6 +23,7 @@ from datetime import date
 
 from PySide6.QtCore import QDate, Qt
 from PySide6.QtWidgets import (
+    QCheckBox,
     QGroupBox,
     QHBoxLayout,
     QLabel,
@@ -65,10 +66,16 @@ class PanelDraKedu(QGroupBox):
         self._pole_okres.setToolTip("Miesiąc deklaracji w formacie RRRR-MM.")
         self._przycisk = QPushButton("Plik DRA (KEDU) za miesiąc")
         self._przycisk.setObjectName("dra_kedu_przycisk")
+        self._korekta = QCheckBox("korekta złożonej DRA (numer następny)")
+        self._korekta.setObjectName("dra_kedu_korekta")
+        self._korekta.setToolTip(
+            "Zaznacz, gdy DRA za ten miesiąc jest już złożona, a dane się zmieniły: plik dostanie numer o jeden wyższy."
+        )
 
         uklad_akcji = QHBoxLayout()
         uklad_akcji.addWidget(QLabel("Miesiąc (RRRR-MM):"))
         uklad_akcji.addWidget(self._pole_okres)
+        uklad_akcji.addWidget(self._korekta)
         uklad_akcji.addWidget(self._przycisk)
         uklad_akcji.addStretch()
 
@@ -166,7 +173,12 @@ class PanelDraKedu(QGroupBox):
         self._przycisk_odnotuj.setEnabled(False)
         self._wynik_odnotowania.clear()
         self._kontekst.wyslij(
-            self._watek, _POL_DRA_KEDU, polecenia.zapisz_dra_kedu, okres, opis=f"Plik DRA KEDU za {okres}"
+            self._watek,
+            _POL_DRA_KEDU,
+            polecenia.zapisz_dra_kedu,
+            okres,
+            opis=f"Plik DRA KEDU za {okres}",
+            korekta=self._korekta.isChecked(),
         )
 
     def _odnotuj(self) -> None:

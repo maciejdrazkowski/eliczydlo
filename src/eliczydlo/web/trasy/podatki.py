@@ -388,6 +388,7 @@ def _strona(
         "token_pit36l_xml": operacje.nowy_token(),  # 
         "zdanie_wysylki_xml": polecenia.ZDANIE_WYSYLKA_XML_PIT36L,  # 
         "token_dra_kedu": operacje.nowy_token(),  # 
+        "token_dra_kedu_korekta": operacje.nowy_token(),
         "zdanie_importu_dra": polecenia.ZDANIE_IMPORT_DRA_KEDU,  # 
         "dra_rca": stan_panelu(kon, miesiac),
         "tokeny_wydrukow": {
@@ -699,9 +700,11 @@ def _strona_dra(
     wynik: Any = None,
     blad: str = "",
     status: int = 200,
+    korekta: bool = False,
 ) -> Response:
     kontekst: dict[str, Any] = {
         "okres": okres,
+        "korekta": "1" if korekta else "",
         "blad": blad,
         "wydruk": polecenia.wydruk_kontrolny_dra_kedu(wynik) if wynik is not None else "",
         "sciezka": str(wynik.sciezka) if wynik is not None else "",
@@ -716,18 +719,25 @@ def _strona_dra(
 
 
 @router.post("/podatki/dra-kedu")
-def plik_dra_kedu(request: Request, okres: str = Form(""), token_operacji: str = Form("")) -> Response:
+def plik_dra_kedu(
+    request: Request, okres: str = Form(""), token_operacji: str = Form(""), korekta: str = Form("")
+) -> Response:
     okres_dra = okres_formularza(okres)
+    korekta_dra = korekta == "1"
     operacje.sprawdz_token(token_operacji)
     with otworz(request, EKRAN) as kon:
         try:
             wynik = polecenia.zapisz_dra_kedu(
-                kon.cfg, kon.conn, okres_dra, kontekst=kon.kontekst(f"strona: plik DRA KEDU za {okres_dra}")
+                kon.cfg,
+                kon.conn,
+                okres_dra,
+                kontekst=kon.kontekst(f"strona: plik DRA KEDU za {okres_dra}"),
+                korekta=korekta_dra,
             )
         except ODMOWY_DOMENOWE as blad:
             odmowa = odmowa_xml(blad, wstep=_ODMOWA_DRA, polecenie_cli="zus dra-kedu")
-            return _strona_dra(request, kon, okres_dra, blad=odmowa, status=409)
-        return _strona_dra(request, kon, okres_dra, wynik=wynik)
+            return _strona_dra(request, kon, okres_dra, blad=odmowa, status=409, korekta=korekta_dra)
+        return _strona_dra(request, kon, okres_dra, wynik=wynik, korekta=korekta_dra)
 
 
 @router.post("/podatki/dra-kedu/pobierz")
@@ -736,22 +746,28 @@ def pobierz_dra_kedu(
     okres: str = Form(""),
     sha256: str = Form(""),
     token_operacji: str = Form(""),
+    korekta: str = Form(""),
 ) -> Response:
     """Oddaje plik DRA zapisany na nowo tą samą funkcją; inny SHA-256 niż na
     wydruku, który widział właściciel, to 409 z nowym wydrukiem zamiast
     pliku (jak przy pliku XML PIT-36L)."""
     okres_dra = okres_formularza(okres)
+    korekta_dra = korekta == "1"
     if not SKROT_SHA256.fullmatch(sha256):
         raise HTTPException(status_code=400, detail="Zły skrót SHA-256 pliku.")
     operacje.sprawdz_token(token_operacji)
     with otworz(request, EKRAN) as kon:
         try:
             wynik = polecenia.zapisz_dra_kedu(
-                kon.cfg, kon.conn, okres_dra, kontekst=kon.kontekst(f"strona: pobranie pliku DRA KEDU za {okres_dra}")
+                kon.cfg,
+                kon.conn,
+                okres_dra,
+                kontekst=kon.kontekst(f"strona: pobranie pliku DRA KEDU za {okres_dra}"),
+                korekta=korekta_dra,
             )
         except ODMOWY_DOMENOWE as blad:
             odmowa = odmowa_xml(blad, wstep=_ODMOWA_DRA, polecenie_cli="zus dra-kedu")
-            return _strona_dra(request, kon, okres_dra, blad=odmowa, status=409)
+            return _strona_dra(request, kon, okres_dra, blad=odmowa, status=409, korekta=korekta_dra)
         if wynik.sha256 != sha256:
             return _strona_dra(
                 request,
@@ -763,6 +779,7 @@ def pobierz_dra_kedu(
                     "Sprawdź wydruk kontrolny poniżej i pobierz plik jeszcze raz."
                 ),
                 status=409,
+                korekta=korekta_dra,
             )
         return odpowiedz_plikiem(wynik.sciezka, korzenie=dozwolone_korzenie(kon.cfg))
 

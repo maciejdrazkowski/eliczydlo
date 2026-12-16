@@ -6081,7 +6081,7 @@ def _polecenie_zus_dra_kedu(args: argparse.Namespace) -> int:
 
     cfg, conn = _otworz_baze(args)
     try:
-        wynik = uslugi_zus.dra_kedu(cfg, conn, args.okres, dzis=date.today())
+        wynik = uslugi_zus.dra_kedu(cfg, conn, args.okres, dzis=date.today(), korekta=args.korekta)
     except (ValueError, RuntimeError) as e:
         print(f"BŁĄD: {e}")
         for notatka in getattr(e, "__notes__", ()):
@@ -6091,6 +6091,77 @@ def _polecenie_zus_dra_kedu(args: argparse.Namespace) -> int:
     finally:
         conn.close()
     print(uslugi_zus.opis_wyniku(wynik))
+    return 0
+
+
+def _polecenie_zus_zgloszenie(args: argparse.Namespace) -> int:
+    """`zus zgloszenie --rodzaj ZUA|ZZA [--umowa ID]`: plik KEDU 5.7 ze zgłoszeniem do ubezpieczeń właściciela
+    (bez `--umowa`) albo osoby z umowy z list płac. Ta sama funkcja co w oknie i na stronie
+    (`uslugi.zus.zgloszenie_do_ubezpieczen`); wysyłkę i wpis w rejestrze robi człowiek."""
+    from eliczydlo.uslugi import zus as uslugi_zus
+
+    cfg, conn = _otworz_baze(args)
+    try:
+        wynik = uslugi_zus.zgloszenie_do_ubezpieczen(
+            cfg, conn, rodzaj=args.rodzaj, umowa_id=args.umowa, dzis=date.today()
+        )
+    except (ValueError, RuntimeError) as e:
+        print(f"BŁĄD: {e}")
+        for notatka in getattr(e, "__notes__", ()):
+            print(f"UWAGA: {notatka}")
+        print("Plik zgłoszenia NIE powstał.")
+        return 1
+    finally:
+        conn.close()
+    print(uslugi_zus.opis_zgloszenia(wynik))
+    return 0
+
+
+def _polecenie_zus_wyrejestrowanie(args: argparse.Namespace) -> int:
+    """`zus wyrejestrowanie --przyczyna KOD [--umowa ID]`: plik KEDU 5.7 ZWUA z wyrejestrowaniem z ostatniego dnia
+    tytułu z kartoteki. Ta sama funkcja co w oknie i na stronie (`uslugi.zus.wyrejestrowanie_zwua`)."""
+    from eliczydlo.uslugi import zus as uslugi_zus
+
+    cfg, conn = _otworz_baze(args)
+    try:
+        wynik = uslugi_zus.wyrejestrowanie_zwua(
+            cfg, conn, umowa_id=args.umowa, kod_przyczyny=args.przyczyna, dzis=date.today()
+        )
+    except (ValueError, RuntimeError) as e:
+        print(f"BŁĄD: {e}")
+        for notatka in getattr(e, "__notes__", ()):
+            print(f"UWAGA: {notatka}")
+        print("Plik ZWUA NIE powstał.")
+        return 1
+    finally:
+        conn.close()
+    print(uslugi_zus.opis_zgloszenia(wynik))
+    return 0
+
+
+def _polecenie_zus_zgloszenie_platnika(args: argparse.Namespace) -> int:
+    """`zus zgloszenie-platnika --data-wpisu --organ --data-skladek`: plik KEDU 5.7 ZPA społki z KRS. Nazwa, NIP i KRS
+    z configu, resztę podaje człowiek. Ta sama funkcja co w oknie i na stronie (`uslugi.zus.zgloszenie_platnika_zpa`)."""
+    from eliczydlo.uslugi import zus as uslugi_zus
+
+    cfg, conn = _otworz_baze(args)
+    try:
+        wynik = uslugi_zus.zgloszenie_platnika_zpa(
+            cfg,
+            data_wpisu=date.fromisoformat(args.data_wpisu),
+            organ=args.organ,
+            data_powstania_skladek=date.fromisoformat(args.data_skladek),
+            dzis=date.today(),
+        )
+    except (ValueError, RuntimeError) as e:
+        print(f"BŁĄD: {e}")
+        for notatka in getattr(e, "__notes__", ()):
+            print(f"UWAGA: {notatka}")
+        print("Plik ZPA NIE powstał.")
+        return 1
+    finally:
+        conn.close()
+    print(uslugi_zus.opis_zgloszenia(wynik))
     return 0
 
 
@@ -14340,6 +14411,49 @@ def _uruchom(argv: list[str] | None = None) -> int:
         "program nie wysyła",
     )
     zus_dra_kedu_parser.add_argument("--okres", required=True, metavar="RRRR-MM")
+    zus_dra_kedu_parser.add_argument(
+        "--korekta",
+        action="store_true",
+        help="korekta złożonej DRA: plik z numerem o jeden wyższym (02, 03, ...); bez złożonej deklaracji odmowa",
+    )
+    zus_zgloszenie_parser = zus_sub.add_parser(
+        "zgloszenie",
+        help="zgłoszenie do ubezpieczeń ZUA albo ZZA z kartoteki jako plik KEDU 5.7; program nie wysyła",
+    )
+    zus_zgloszenie_parser.add_argument("--rodzaj", required=True, choices=["ZUA", "ZZA"])
+    zus_zgloszenie_parser.add_argument(
+        "--umowa",
+        type=int,
+        default=None,
+        metavar="ID",
+        help="numer umowy z `place umowa lista` (pracownik albo zleceniobiorca); bez tego właściciel",
+    )
+    zus_wyrejestrowanie_parser = zus_sub.add_parser(
+        "wyrejestrowanie",
+        help="wyrejestrowanie ZWUA z ostatniego dnia tytułu z kartoteki jako plik KEDU 5.7; program nie wysyła",
+    )
+    zus_wyrejestrowanie_parser.add_argument(
+        "--przyczyna",
+        required=True,
+        metavar="KOD",
+        help="kod przyczyny z załącznika nr 24 (100 ustanie tytułu, 500 zgon, 600, 700, 750, 800)",
+    )
+    zus_wyrejestrowanie_parser.add_argument(
+        "--umowa",
+        type=int,
+        default=None,
+        metavar="ID",
+        help="numer umowy z `place umowa lista`; bez tego właściciel",
+    )
+    zus_platnik_parser = zus_sub.add_parser(
+        "zgloszenie-platnika",
+        help="zgłoszenie płatnika ZPA spółki wpisanej do KRS jako plik KEDU 5.7; program nie wysyła",
+    )
+    zus_platnik_parser.add_argument("--data-wpisu", required=True, metavar="RRRR-MM-DD", help="data wpisu do KRS")
+    zus_platnik_parser.add_argument("--organ", required=True, help="sąd rejestrowy z postanowienia o wpisie")
+    zus_platnik_parser.add_argument(
+        "--data-skladek", required=True, metavar="RRRR-MM-DD", help="data powstania obowiązku opłacania składek"
+    )
     zus_dra_rca_kedu_parser = zus_sub.add_parser(
         "dra-rca-kedu",
         help="DRA płatnika z osobami zgłoszonymi (ZUSDRA, ZUSRCA i ZUSRSA, gdy są) z zatwierdzonych "
@@ -15783,6 +15897,12 @@ def _uruchom(argv: list[str] | None = None) -> int:
     if args.polecenie == "zus":
         if getattr(args, "zus_polecenie", None) == "dra-kedu":
             return _polecenie_zus_dra_kedu(args)
+        if getattr(args, "zus_polecenie", None) == "zgloszenie":
+            return _polecenie_zus_zgloszenie(args)
+        if getattr(args, "zus_polecenie", None) == "wyrejestrowanie":
+            return _polecenie_zus_wyrejestrowanie(args)
+        if getattr(args, "zus_polecenie", None) == "zgloszenie-platnika":
+            return _polecenie_zus_zgloszenie_platnika(args)
         if getattr(args, "zus_polecenie", None) == "dra-rca-kedu":
             return _polecenie_zus_dra_rca_kedu(args)
         if getattr(args, "zus_polecenie", None) == "dra-rca-kedu-zlozenie":

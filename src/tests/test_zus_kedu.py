@@ -865,6 +865,28 @@ def _zgloszenie(rodzaj: str = "ZUA", **zmiany) -> bytes:
     return kedu.buduj_zgloszenie_xml(rodzaj, OSOBA_ZGLOSZENIA, **pola)
 
 
+def test_dra_korekta_numer_02_przechodzi_kedu_i_numer_sie_odczytuje(tmp_path):
+    """Korekta DRA: I.p2.p1 = 02 przechodzi XSD (generator waliduje przed zwrotem), a numer wraca z pliku."""
+    xml = kedu.buduj_xml(_dane_dra(numer=2), katalog_xsd=XSD_DIR)
+    assert kedu.numer_deklaracji_z_xml(xml) == 2
+    assert kedu.numer_deklaracji_z_xml(kedu.buduj_xml(_dane_dra(), katalog_xsd=XSD_DIR)) == 1
+
+
+def test_numer_deklaracji_z_pliku_bez_numeru_to_none():
+    """Plik spoza KEDU z DRA nie ma numeru: rejestr zapisuje wpis bez numeru, a nie odmawia."""
+    assert kedu.numer_deklaracji_z_xml(b"<nie-kedu/>") is None
+    assert kedu.numer_deklaracji_z_xml(b"%PDF-1.4") is None
+
+
+def test_numer_dra_poza_dwoma_cyframi_odmowa_bez_pliku():
+    with pytest.raises(NieprawidloweDaneError, match="1-99"):
+        kedu.buduj_xml(_dane_dra(numer=100), katalog_xsd=XSD_DIR)
+
+
+def test_data_urodzenia_z_peselu_testowego():
+    assert kedu.data_urodzenia_z_pesel(PESEL_TESTOWY) == date(1944, 5, 14)
+
+
 def test_termin_zgloszenia_nie_przesuwa_sie_z_soboty_na_poniedzialek():
     # 2.01.2027 + 7 dni = 9.01.2027, sobota: termin nieprzesuwalny zostaje w sobotę.
     assert date(2027, 1, 9).weekday() == 5

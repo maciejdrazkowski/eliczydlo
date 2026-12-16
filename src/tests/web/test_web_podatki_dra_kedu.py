@@ -262,3 +262,116 @@ def test_zly_pesel_platnika_to_409_bez_wartosci_peselu(klient, csrf_sesji, ustaw
     assert "Plik DRA nie powstał" in tekst_strony(odp) and "PESEL" in tekst_strony(odp)
     assert zly not in odp.text
     assert not _plik(ustawienia.cfg).exists()
+
+
+# --- korekta DRA: numer 02 i dalej ---
+
+
+def _plik_numer(cfg, numer: int) -> Path:
+    return cfg.sciezka("biezace") / "2026" / "zus" / f"{OKRES}-dra-{numer:02d}-kedu.xml"
+
+
+def test_korekta_bez_zlozonej_deklaracji_to_409_bez_pliku(klient, csrf_sesji, ustawienia, baza_ksiegowa):
+    _platnik(baza_ksiegowa)
+
+    odp = _post(klient, csrf_sesji, "/podatki/dra-kedu", okres=OKRES, korekta="1")
+
+    assert odp.status_code == 409
+    tekst = tekst_strony(odp)
+    assert "nie jest złożona" in tekst and "nr 01" in tekst
+    assert not _plik_numer(ustawienia.cfg, 2).exists()
+
+
+def test_korekta_zlozonej_dra_numer_02_i_zmiana_bez_korekty_odmowa(
+    podmiot_web, baza_ksiegowa, ustawienia, capsys, tmp_path
+):
+    from eliczydlo.uslugi import zlozenia as uslugi_zlozenia
+    from eliczydlo.zus import kedu
+
+    _platnik(baza_ksiegowa)
+    kod, wyjscie = uruchom_cli(podmiot_web, capsys, "zus", "dra-kedu", "--okres", OKRES)
+    assert kod == 0, wyjscie
+    # Rejestr dostaje kopię pierwszej deklaracji z dopisanym komentarzem po korzeniu: skrót zgodny z tym, co
+    # złożono, nie z dzisiejszym wygenerowaniem, czyli dane zmieniły się po złożeniu.
+    zlozona = tmp_path / "zlozona-01.xml"
+    zlozona.write_bytes(_plik_numer(ustawienia.cfg, 1).read_bytes() + b"<!-- kopia zlozona -->")
+    kod, wyjscie = uruchom_cli(
+        podmiot_web, capsys, "zlozenia", "dodaj", "--kanal", "zus_dra", "--rodzaj", "ZUS DRA",
+        "--okres", OKRES, "--zlozono", "2026-10-15", "--plik-zlozony", str(zlozona),
+    )
+    assert kod == 0, wyjscie
+
+    kod, wyjscie = uruchom_cli(podmiot_web, capsys, "zus", "dra-kedu", "--okres", OKRES)
+    assert kod == 1 and "--korekta" in wyjscie and "już złożona" in wyjscie
+    assert not _plik_numer(ustawienia.cfg, 2).exists()
+
+    kod, wyjscie = uruchom_cli(podmiot_web, capsys, "zus", "dra-kedu", "--okres", OKRES, "--korekta")
+    assert kod == 0, wyjscie
+    assert "ZUS DRA 02 za" in wyjscie and "korekta" in wyjscie
+    plik02 = _plik_numer(ustawienia.cfg, 2)
+    assert plik02.is_file()
+    assert kedu.numer_deklaracji_z_xml(plik02.read_bytes()) == 2
+
+    kod, wyjscie = uruchom_cli(
+        podmiot_web, capsys, "zlozenia", "dodaj", "--kanal", "zus_dra", "--rodzaj", "ZUS DRA",
+        "--okres", OKRES, "--zlozono", "2026-11-20", "--plik-zlozony", str(plik02),
+    )
+    assert kod == 0, wyjscie
+    baza_ksiegowa.commit()
+    numery = sorted(
+        z.numer_dokumentu for z in uslugi_zlozenia.lista(baza_ksiegowa, kanal="zus_dra", okres=OKRES)
+    )
+    assert numery == [1, 2]
+
+    # Dane jak w złożonej korekcie: kolejny numer byłby pustą korektą, więc odmowa, bez pliku 03.
+    kod, wyjscie = uruchom_cli(podmiot_web, capsys, "zus", "dra-kedu", "--okres", OKRES, "--korekta")
+    assert kod == 1 and "nie zmieniły się" in wyjscie and "nr 02" in wyjscie
+    assert not _plik_numer(ustawienia.cfg, 3).exists()
+
+
+# --- zgłoszenia ZUS z kartoteki (ZUA, ZWUA, ZPA) jako pliki KEDU w dane/eksport ---
+
+
+def test_zgloszenie_zua_wlasciciela_z_okresu_i_termin_7_dni(podmiot_web, baza_ksiegowa, ustawienia, capsys):
+    _platnik(baza_ksiegowa)
+
+    kod, wyjscie = uruchom_cli(podmiot_web, capsys, "zus", "zgloszenie", "--rodzaj", "ZUA")
+
+    assert kod == 0, wyjscie
+    # Okres od 14.07.2026: termin 7 dni bez przesunięcia na dzień roboczy (21.07.2026 to wtorek).
+    assert "ZUA (KEDU 5.7)" in wyjscie and "kod tytułu 05 10 00" in wyjscie
+    assert "termin zgłoszenia: 2026-07-21" in wyjscie
+    plik = ustawienia.cfg.sciezka("eksport") / "ZUA-wlasciciel-2026-07-14.xml"
+    assert plik.is_file() and f"SHA-256: {hashlib.sha256(plik.read_bytes()).hexdigest()}" in wyjscie
+    _bez_danych_osobowych(wyjscie)
+
+
+def test_wyrejestrowanie_zwua_bez_daty_konca_to_odmowa(podmiot_web, baza_ksiegowa, ustawienia, capsys):
+    _platnik(baza_ksiegowa)
+
+    kod, wyjscie = uruchom_cli(podmiot_web, capsys, "zus", "wyrejestrowanie", "--przyczyna", "100")
+
+    assert kod == 1 and "nie ma daty końca" in wyjscie and "Plik ZWUA NIE powstał" in wyjscie
+    assert not any(ustawienia.cfg.sciezka("eksport").glob("ZWUA-*"))
+
+
+def test_wyrejestrowanie_zwua_z_ostatniego_dnia_tytulu_i_termin(podmiot_web, baza_ksiegowa, ustawienia, capsys):
+    _platnik(baza_ksiegowa)
+    baza_ksiegowa.execute("UPDATE okres_ubezpieczenia SET obowiazuje_do = '2026-12-31'")
+    baza_ksiegowa.commit()
+
+    kod, wyjscie = uruchom_cli(podmiot_web, capsys, "zus", "wyrejestrowanie", "--przyczyna", "100")
+
+    # Wyrejestrowanie z 1.01.2027; ostatni dzień tytułu 31.12.2026 plus 7 dni.
+    assert kod == 0, wyjscie
+    assert "data: 2027-01-01" in wyjscie and "termin zgłoszenia: 2027-01-07" in wyjscie
+    assert (ustawienia.cfg.sciezka("eksport") / "ZWUA-wlasciciel-2027-01-01.xml").is_file()
+
+
+def test_zgloszenie_platnika_zpa_poza_spolka_to_odmowa(podmiot_web, capsys):
+    kod, wyjscie = uruchom_cli(
+        podmiot_web, capsys, "zus", "zgloszenie-platnika", "--data-wpisu", "2027-03-01",
+        "--organ", "Sąd Rejonowy", "--data-skladek", "2027-03-01",
+    )
+
+    assert kod == 1 and "sp_zoo" in wyjscie and "Plik ZPA NIE powstał" in wyjscie

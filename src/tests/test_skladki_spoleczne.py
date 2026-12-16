@@ -1005,6 +1005,22 @@ def test_reczna_suma_poprawka_nadpisuje_wpis(tmp_path: Path):
     assert [tuple(w) for w in wiersze] == [("1300.00", "text")]
 
 
+def test_preferencja_24_miesiace_od_ulgi_dwudziesty_piaty_odmowa(tmp_path: Path):
+    """Licznik z kartoteki (art. 18a ust. 1 u.s.u.s.): ulga od 1.01.2025 obejmuje miesiące 1 do 24, czyli
+    do grudnia 2026 włącznie. Miesiąc 25 to styczeń 2027 i odmowa przed liczeniem kwot. Podstawa
+    1 441,80 zł = 30% minimalnego wynagrodzenia 2026 (4 806 zł x 30%), więc grudzień 2026 przechodzi."""
+    conn, uid = _baza(tmp_path)
+    okres = _okres(conn, uid, "05 70 00", od=date(2025, 1, 1), podstawa="1441.80")
+    _ulga(conn, okres, "preferencyjne_skladki", od=date(2025, 1, 1), do=None)
+
+    wynik = skladki_spoleczne.tryb_skladek_w_miesiacu(conn, "2026-12")
+    assert wynik.podstawa == Decimal("1441.80")
+    with pytest.raises(PodatkiError, match="24 miesiące") as blad:
+        skladki_spoleczne.tryb_skladek_w_miesiacu(conn, "2027-01")
+    conn.close()
+    assert blad.value.kod == "podatki.preferencja_24_miesiace"
+
+
 def test_preferencyjna_minimum_2027_to_1485(tmp_path: Path):
     """Preferencyjna podstawa w 2027 r.: 30% minimalnego wynagrodzenia 4 950 zł (art. 18a ust. 1)
     daje 1 485,00 zł. Podstawa 1 485,00 zł przechodzi, 1 484,99 zł to odmowa."""

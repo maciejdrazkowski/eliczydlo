@@ -194,6 +194,8 @@ class DaneDRA:
     #: Roczne rozliczenie składki zdrowotnej właściciela (blok XII). Tylko w kwietniu, bo za kwiecień
     #: składa się je w DRA; przy innym miesiącu i przy braku w kwietniu buduj_xml odmawia.
     roczna: RocznaSkladkaWlasciciela | None = None
+    #: Numer deklaracji (I.p2.p1): 1 dla deklaracji pierwotnej, 2 i dalej dla korekt (art. 47 ust. 3 u.s.u.s.).
+    numer: int = 1
 
 
 def _kwota(nazwa: str, wartosc: Decimal) -> str:
@@ -232,6 +234,19 @@ def sprawdz_pesel(pesel: str, data_urodzenia: date) -> None:
         )
 
 
+def data_urodzenia_z_pesel(pesel: str) -> date:
+    """Data urodzenia zakodowana w PESEL-u (rok, miesiąc z przesunięciem stulecia, dzień). Bez sprawdzania cyfry
+    kontrolnej: wywołujący ma już PESEL po `_sprawdz_zgloszenie` albo `sprawdz_pesel`."""
+    miesiac_pola = int(pesel[2:4])
+    stulecie = _PESEL_STULECIA.get(miesiac_pola // 20)
+    if stulecie is None:
+        raise NieprawidloweDaneError("PESEL ma miesiąc spoza zakresu.", kod="zus.zgloszenie_dane")
+    try:
+        return date(stulecie + int(pesel[0:2]), miesiac_pola % 20, int(pesel[4:6]))
+    except ValueError:
+        raise NieprawidloweDaneError("PESEL ma dzień urodzenia spoza kalendarza.", kod="zus.zgloszenie_dane") from None
+
+
 def sprawdz_format_okresu(okres: str) -> None:
     """Format RRRR-MM. Sam format nie decyduje, którym generatorem DRA za okres się zajmiemy."""
     if not _OKRES.fullmatch(okres):
@@ -250,10 +265,27 @@ def dochod_do_bloku_xi(dochod_podstawy: Decimal) -> Decimal:
     return max(dochod_podstawy, _ZERO)
 
 
+def numer_deklaracji_z_xml(tresc: bytes) -> int | None:
+    """Numer deklaracji DRA z pliku KEDU (I.p2.p1): 1 dla deklaracji pierwotnej, 2 i dalej dla korekt.
+    `None`, gdy plik nie jest KEDU z DRA (np. skan wydruku): rejestr zapisuje wtedy wpis bez numeru."""
+    try:
+        root = etree.fromstring(tresc)
+    except etree.XMLSyntaxError:
+        return None
+    numer = root.findtext(f"{{{PRZESTRZEN_NAZW}}}ZUSDRA/{{{PRZESTRZEN_NAZW}}}I/{{{PRZESTRZEN_NAZW}}}p2/{{{PRZESTRZEN_NAZW}}}p1")
+    if numer is None or not re.fullmatch(r"\d{2}", numer):
+        return None
+    return int(numer)
+
+
 def buduj_xml(dane: DaneDRA, *, katalog_xsd: Path) -> bytes:
-    """KEDU z jedną deklaracją DRA (numer 01, korekty poza zakresem),
+    """KEDU z jedną deklaracją DRA o numerze `dane.numer` (01 pierwotna, 02 i dalej korekty),
     zwalidowany XSD przed zwróceniem (AGENTS.md, reguła twarda 8).
     Deterministyczny: te same dane dają te same bajty."""
+    if not 1 <= dane.numer <= 99:
+        raise NieprawidloweDaneError(
+            f"Numer deklaracji DRA {dane.numer} nie jest z zakresu 1-99.", kod="zus.dra_kedu"
+        )
     sprawdz_format_okresu(dane.okres)
     kwiecien = dane.okres.endswith("-04")
     if kwiecien and dane.roczna is None:
@@ -361,7 +393,7 @@ def buduj_xml(dane: DaneDRA, *, katalog_xsd: Path) -> bytes:
     blok_i = el(dra, "I")
     el(blok_i, "p1", TERMIN_PRZESYLANIA)
     identyfikator = el(blok_i, "p2")
-    el(identyfikator, "p1", "01")
+    el(identyfikator, "p1", f"{dane.numer:02d}")
     el(identyfikator, "p2", dane.okres)
 
     blok_ii = el(dra, "II")

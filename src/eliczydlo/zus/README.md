@@ -11,6 +11,16 @@ Ministra Rodziny, Pracy i Polityki Społecznej z 9.04.2026 (Dz.U. 2026 poz. 518)
   ZPA (`buduj_zgloszenie_platnika_xml`), terminy (`termin_zgloszenia`, `termin_wyrejestrowania`).
 - `kedu_platnika.py`: deklaracja DRA płatnika z pracownikami i imienne raporty RCA.
 
+## Korekta DRA i zgłoszenia z kartoteki
+
+- Numer deklaracji (I.p2.p1) jest w `DaneDRA.numer`: 01 pierwotna, 02 i dalej korekty (art. 47 ust. 3 u.s.u.s.).
+  `numer_deklaracji_z_xml` czyta go z pliku złożonego; rejestr złożeń zapisuje go w `zlozenie.numer_dokumentu`
+  (migracja 0127). Korekta (`zus dra-kedu --korekta`) bierze numer o jeden wyższy niż ostatnia złożona deklaracja.
+- Usługi `uslugi.zus` przy zgłoszeniach: `zgloszenie_do_ubezpieczen` (ZUA, ZZA), `wyrejestrowanie_zwua`,
+  `zgloszenie_platnika_zpa`. Dane osoby i kod tytułu biorą się z kartoteki (okres ubezpieczenia właściciela
+  albo umowa z listy płac), a data urodzenia z PESEL-u. Pliki idą do `dane/eksport/`, bez PESEL-u w nazwie.
+  ZPA wymaga `[firma] forma_prawna = "sp_zoo"`; termin nie jest liczony, bo plan nie podaje reguły.
+
 ## Zgłoszenie osobowe (ZUA, ZZA)
 
 `buduj_zgloszenie_xml(rodzaj, osoba, kod_tytulu, data_powstania, *, nip_platnika, producent,

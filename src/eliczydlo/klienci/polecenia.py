@@ -6592,15 +6592,16 @@ ZDANIE_IMPORT_DRA_KEDU = uslugi_zus.ZDANIE_IMPORT_EPLATNIKA
 
 
 def zapisz_dra_kedu(
-    cfg: Konfiguracja, conn: sqlite3.Connection, okres: str, *, kontekst: Kontekst
+    cfg: Konfiguracja, conn: sqlite3.Connection, okres: str, *, kontekst: Kontekst, korekta: bool = False
 ) -> uslugi_zus.PlikDraKedu:
     """Plik KEDU 5.7 z deklaracją ZUS DRA za `okres` ('RRRR-MM') dla okna i
     strony: ta sama funkcja co `eliczydlo.__main__._polecenie_zus_dra_kedu`
     (CLI `zus dra-kedu --okres`). Zapisuje plik w `20_BIEZACE/<rok>/zus/`,
     waliduje go XSD przed zapisem i niczego nie wysyła. Odmowa (inny kod
     tytułu, okres przed działalnością albo bez reguł, brak danych płatnika)
-    wychodzi wyjątkiem domenowym bez pliku. Operacja lokalna, bez kolejki."""
-    return uslugi_zus.dra_kedu(cfg, conn, okres, dzis=date.today())
+    wychodzi wyjątkiem domenowym bez pliku. Operacja lokalna, bez kolejki. `korekta=True` zapisuje
+    korektę z numerem o jeden wyższym niż ostatnia złożona deklaracja (okno i strona pokazują to pole)."""
+    return uslugi_zus.dra_kedu(cfg, conn, okres, dzis=date.today(), korekta=korekta)
 
 
 def wydruk_kontrolny_dra_kedu(wynik: uslugi_zus.PlikDraKedu) -> str:
@@ -6646,7 +6647,9 @@ def odnotuj_zlozenie_dra_kedu(
         zrodlo="recznie",
         okres=okres,
         identyfikator=identyfikator,
-        plik_zlozony=uslugi_zus.sciezka_pliku(cfg, okres),
+        plik_zlozony=uslugi_zus.sciezka_pliku(
+            cfg, okres, uslugi_zus.numer_pliku_do_zlozenia(cfg, okres, oczekiwany_sha256)
+        ),
         oczekiwany_sha256=oczekiwany_sha256,
     )
 
