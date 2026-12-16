@@ -425,3 +425,15 @@ Zdalne odwołania rozwiązują się lokalnie przez `uri_mapper` (`core/xsd.py`),
 | `PIT-28(28)_v1-1E_schemat.xsd` | `http://crd.gov.pl/wzor/2026/09/14/14369/` | `http://crd.gov.pl/wzor/2026/09/14/14369/schemat.xsd` | `ab3f294489360ce4b7a251542083b75161109018bf4a24e67ee1a6dffa5c1c33` |
 | `PIT_O(31)_Z28_v1-0E.xsd` | `http://crd.gov.pl/xml/schematy/dziedzinowe/mf/2026/08/24/eD/PITO28/` | `http://crd.gov.pl/xml/schematy/dziedzinowe/mf/2026/08/24/eD/PITO28/PIT_O(31)_Z28_v1-0E.xsd` | `2d5090dff719b4701a89483d6248c2275abb713984e969ccd0a8a167984b7300` |
 | `PIT-28_B(20)_Z_v2-0E.xsd` | `http://crd.gov.pl/xml/schematy/dziedzinowe/mf/2026/08/27/eD/PIT28B/` | `http://crd.gov.pl/xml/schematy/dziedzinowe/mf/2026/08/27/eD/PIT28B/PIT-28_B(20)_Z_v2-0E.xsd` | `2c050150d3fe806d3837338a477a1ab849ab95a4ed27ca3f5a4da56af9b5b860` |
+
+## PIT-8AR(14) — roczna deklaracja o zryczałtowanym podatku płatnika, wzór 1-0E (od dochodów 2024)
+
+Wzór z crd.gov.pl (`http://crd.gov.pl/wzor/2024/10/10/13525/`, `schemat.xsd` pobrany 16.12.2026). Wyróżnik 13525 podaje wariant 14 i zastosowanie do dochodów od 1 stycznia 2024 r., podstawa: art. 45b ust. 1 pkt 1 ustawy o PIT. `kodSystemowy` w schemacie to „PT-8AR (14)”, tak jak go podaje wzór.
+
+Przeszukano wyróżniki CRD od ID 11487 do 14459 (od 15.04.2022 do 16.12.2026), bez luk w zakresie. PIT-8AR są tam cztery razy: ID 11486 (wariant 12, 15.04.2022), ID 12088 (wariant 12 powtórnie, 18.01.2023), ID 12979 (wariant 13, 08.11.2023) i ID 13525 (wariant 14, 10.10.2024). Od 10.10.2024 do 16.12.2026 nowego wzoru nie ma. Strona podatki.gov.pl z listą „Struktury dokumentów XML” kończy PIT-8AR na wariancie 12 i jest archiwum, więc nie jest źródłem wariantu. Wybór za właściciela: wariant 14 (ID 13525), bo to najnowszy wzór w CRD.
+
+Schemat importuje `ORD-ZU(3)_v10-0E.xsd`, `StrukturyDanych_v12-0E.xsd` i `KodyUrzedowSkarbowych_v8-0E.xsd`. Wszystkie są w repo i są bajt w bajt równe z CRD (`cmp`), więc nie zostały dodane drugi raz. Zdalne odwołania rozwiązują się lokalnie przez `uri_mapper`.
+
+| Plik | `targetNamespace` | Pobrano z | SHA-256 |
+|---|---|---|---|
+| `PIT-8AR(14)_v1-0E_schemat.xsd` | `http://crd.gov.pl/wzor/2024/10/10/13525/` | `http://crd.gov.pl/wzor/2024/10/10/13525/schemat.xsd` | `e77eb4329a3c3600c37e4c577fe00909d17be9f4c9bd541cd1f9df9bba118829` |

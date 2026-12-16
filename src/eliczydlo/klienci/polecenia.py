@@ -4815,6 +4815,39 @@ def zapisz_pit4r(
     return uslugi_place.zapisz_pit4r(cfg, conn, rok=rok, dzisiaj=date.today())
 
 
+def wpisz_przychod_pit8ar(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    rok: int,
+    wiersz: int,
+    miesiac: int,
+    kwota: Decimal,
+) -> None:
+    """„Wpisz przychód PIT-8AR”: kwota za wiersz i miesiąc wypłaty. Ta sama usługa co CLI
+    `place pit8ar wpisz`; `cfg` jest tu tylko dla jednolitego kształtu adapterów."""
+    uslugi_place.wpisz_przychod_pit8ar(
+        conn, kontekst=kontekst, rok=rok, wiersz=wiersz, miesiac=miesiac, kwota=kwota
+    )
+
+
+def przychody_pit8ar(
+    cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst, rok: int
+) -> dict[tuple[int, int], Decimal]:
+    """Czysty odczyt wpisanych kwot PIT-8AR za rok: (wiersz, miesiąc) -> kwota."""
+    return uslugi_place.przychody_pit8ar(conn, rok)
+
+
+def zapisz_pit8ar(
+    cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst, rok: int
+) -> uslugi_place.PlikPit8ar:
+    """„Zapisz PIT-8AR”: XML za rok z wpisanych przychodów (XSD sprawdzony) i wydruk kontrolny.
+    Ta sama usługa co CLI `place pit8ar zapisz`; plik nazwany SHA-256 leży w `biezace/<rok>/pit8ar/`.
+    Dzisiejsza data idzie do usługi tu, nie z formularza."""
+    return uslugi_place.zapisz_pit8ar(cfg, conn, rok=rok, dzisiaj=date.today())
+
+
 def lista_pit11(
     cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst, rok: int
 ) -> tuple[uslugi_place.WierszPit11, ...]:

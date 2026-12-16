@@ -1,0 +1,115 @@
+"""CLI PIT-8AR płatnika: `place pit8ar wpisz` i `place pit8ar zapisz`, oraz odmowa PIT-8C.
+
+Test od strony właściciela: polecenie przez `main(argv)`, skutek w wierszu bazy, w komunikacie
+na wyjściu albo w pliku. Kwoty liczone w `test_pit8ar_xml.py`; tu tylko wiring wiersza poleceń.
+Data systemowa nie wchodzi do testu: zbudowanie za rok bieżący byłoby zależne od zegara, więc
+odmowę przed końcem roku sprawdza sam CLI, a wpis idzie do bazy, nie do pliku.
+"""
+
+from __future__ import annotations
+
+from decimal import Decimal
+from pathlib import Path
+
+import pytest
+
+from eliczydlo.__main__ import main
+from eliczydlo.core import db
+from eliczydlo.uslugi import place as uslugi_place
+from tests.conftest import NIP_TESTOWY, kontekst_testowy, oznacz_podmiot
+
+
+def _config_spolka(katalog: Path) -> Path:
+    (katalog / "dane").mkdir(exist_ok=True)
+    plik = katalog / "config.toml"
+    plik.write_text(
+        "[firma]\n"
+        'nazwa = "Testowa Spółka"\n'
+        f'nip = "{NIP_TESTOWY}"\n'
+        'forma_prawna = "sp_zoo"\n'
+        "[dzialalnosc]\ndata_rozpoczecia = 2026-01-01\n"
+        '[sciezki]\nbaza_danych = "dane/k.db"\neksport = "dane/eksport"\n'
+        'biezace = "biezace"\n'
+        '[ksef]\nsrodowisko_domyslne = "test"\n'
+        '[jpk]\nkod_urzedu_skarbowego = "0202"\n'
+        "[baza]\nmigracja_przy_starcie = true\n"
+        '[sekrety]\nzrodlo = "dpapi"\n'
+        '[harmonogram]\nsystem = "schtasks"\n',
+        encoding="utf-8",
+        newline="\n",
+    )
+    conn = db.polacz(katalog / "dane" / "k.db")
+    db.migruj(conn)
+    oznacz_podmiot(conn)
+    conn.close()
+    return plik
+
+
+def test_cli_wpisz_zapisuje_kwote_w_bazie(tmp_path: Path, capsys) -> None:
+    plik = _config_spolka(tmp_path)
+
+    kod = main(
+        [
+            "--config", str(plik), "place", "pit8ar", "wpisz",
+            "--rok", "2025", "--wiersz", "17", "--miesiac", "3", "--kwota", "126,32",
+        ]
+    )
+
+    assert kod == 0
+    assert "Wpisano przychód PIT-8AR za 2025 r.: wiersz 17, miesiąc 3, 126,32 zł." in capsys.readouterr().out
+    conn = db.polacz(tmp_path / "dane" / "k.db")
+    try:
+        assert uslugi_place.przychody_pit8ar(conn, 2025) == {(17, 3): Decimal("126.32")}
+    finally:
+        conn.close()
+
+
+def test_cli_wpisz_odmawia_wiersz_bez_stawki(tmp_path: Path, capsys) -> None:
+    plik = _config_spolka(tmp_path)
+
+    kod = main(
+        [
+            "--config", str(plik), "place", "pit8ar", "wpisz",
+            "--rok", "2025", "--wiersz", "1", "--miesiac", "3", "--kwota", "100",
+        ]
+    )
+
+    assert kod == 1
+    assert "ODMOWA" in capsys.readouterr().out
+    conn = db.polacz(tmp_path / "dane" / "k.db")
+    try:
+        assert uslugi_place.przychody_pit8ar(conn, 2025) == {}
+    finally:
+        conn.close()
+
+
+def test_cli_zapisz_odmawia_przed_koncem_roku(tmp_path: Path, capsys) -> None:
+    plik = _config_spolka(tmp_path)
+    conn = db.polacz(tmp_path / "dane" / "k.db")
+    try:
+        uslugi_place.wpisz_przychod_pit8ar(
+            conn,
+            kontekst=kontekst_testowy(reason="zasiew CLI PIT-8AR"),
+            rok=2100,
+            wiersz=14,
+            miesiac=3,
+            kwota=Decimal("100"),
+        )
+    finally:
+        conn.close()
+
+    kod = main(["--config", str(plik), "place", "pit8ar", "zapisz", "--rok", "2100"])
+
+    assert kod == 1
+    assert "nie skończył" in capsys.readouterr().out
+    assert not (tmp_path / "biezace" / "2100").exists()
+
+
+def test_cli_pit8_nie_przyjmuje_pit8ar(tmp_path: Path) -> None:
+    # PIT-8AR ma własne polecenia `place pit8ar`; `place pit8` obsługuje już tylko PIT-8C.
+    plik = _config_spolka(tmp_path)
+
+    with pytest.raises(SystemExit) as blad:
+        main(["--config", str(plik), "place", "pit8", "--rodzaj", "8AR", "--rok", "2025"])
+
+    assert blad.value.code == 2

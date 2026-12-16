@@ -210,3 +210,23 @@ def test_wniosek_pit11_w_oknie_zapisuje_wniosek_i_pokazuje_termin(qtbot, watek, 
         conn.close()
     assert [tuple(w) for w in wiersze] == [(2026, "2027-03-03")]
 
+
+def test_wpis_pit8ar_w_oknie_zapisuje_kwote_w_bazie(qtbot, watek, monkeypatch):
+    cfg, kolejka, sciezka_bazy = watek
+    ekran = EkranDeklaracjePlace(cfg, kolejka)
+    qtbot.addWidget(ekran)
+    ekran._pole_rok.setText("2025")
+    odpowiedzi = iter([("17", True), ("3", True), ("126,32", True)])
+    monkeypatch.setattr(QInputDialog, "getText", lambda *a, **k: next(odpowiedzi))
+
+    ekran._wpisz_pit8ar()
+    _czekaj(qtbot, ekran)
+
+    assert "Przychód PIT-8AR zapisany" in ekran._werdykt_pit8ar.text()
+    conn = db.polacz(sciezka_bazy)
+    try:
+        wpisy = conn.execute("SELECT wiersz, miesiac, kwota FROM pit8ar_przychod").fetchall()
+    finally:
+        conn.close()
+    assert [tuple(w) for w in wpisy] == [(17, 3, "126.32")]
+
