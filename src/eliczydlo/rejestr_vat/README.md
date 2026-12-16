@@ -245,7 +245,7 @@ te same formularze, o tej samej funkcji (`uslugi.towary_ue`, reguła 4 `AGENTS.m
 ## Import usług spoza KSeF: dzień obowiązku i dwa kursy
 
 - Dzień obowiązku podatkowego to wcześniejsza z dat wykonania usługi i zapłaty (art. 19a ust. 1 i 8 ustawy o VAT; `podatki.momenty.data_obowiazku_vat`). Od niego zależy okres JPK_V7M (K_29/K_30 i K_42/K_43) i dzień kursu VAT: ostatni dzień roboczy przed nim (art. 31a ust. 1).
-- Kurs kosztu PIT to kurs z dnia roboczego przed wystawieniem, a miesiąc KPiR to miesiąc wystawienia (art. 22 ust. 6b ustawy o PIT). Oba kursy są zapisane osobno: `faktura_zakupu.kurs_nbp` (PIT) oraz `kurs_vat` (VAT, także w obu wierszach rejestru VAT).
+- Kurs kosztu PIT to kurs z dnia roboczego przed wystawieniem (art. 11a ust. 2 ustawy o PIT), a wpis KPiR tego importu idzie w miesiącu wystawienia. Oba kursy są zapisane osobno: `faktura_zakupu.kurs_nbp` (PIT) oraz `kurs_vat` (VAT, także w obu wierszach rejestru VAT).
 - Od obowiązku z 1.01.2027 program pyta o zwolnienie u usługodawcy (art. 43 ust. 1 albo art. 113a ust. 1). „Tak” to art. 17 ust. 1k ustawy o VAT: nie ma wierszy importu w rejestrze ani w JPK_V7M, a koszt w KPiR zostaje.
 - Prawo do odliczenia VAT z importu wybiera się przy zapisie faktury: `pelne`, `pojazd-50`
   (połowa VAT, art. 86a), `proporcja-art90` (proporcja z art. 90 podana przez użytkownika,
