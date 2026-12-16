@@ -30,6 +30,7 @@ from eliczydlo.podatki import deklaracja, rejestr_regul
 from eliczydlo.podatki import profil as podatki_profil
 from eliczydlo.podatki import skladki_spoleczne as podatki_skladki_spoleczne
 from eliczydlo.podatki import ubezpieczenie as podatki_ubezpieczenie
+from eliczydlo.podatki import wspolnik as podatki_wspolnik
 from eliczydlo.terminarz import model as terminarz_model
 from eliczydlo.uslugi import kpir as uslugi_kpir
 from eliczydlo.uslugi import ryczalt as uslugi_ryczalt
@@ -78,15 +79,19 @@ class PlikDraKedu:
     doplata_roczna: Decimal = Decimal("0.00")
     #: Nadpłata z rocznego rozliczenia (blok XII p20/p29); nie pomniejsza VI.02 ani IX.02 (przypis 8 poradnika).
     zwrot_roczny: Decimal = Decimal("0.00")
+    #: Numer deklaracji (I.p2.p1): 1 pierwotna, 2 i dalej korekty.
+    numer: int = 1
+    #: Składka zdrowotna wspólnika w VI.02 (0,00, gdy okres wspólnika nie obejmuje miesiąca); ponad `skladka`.
+    skladka_wspolnika: Decimal = Decimal("0.00")
     #: Blok ZUSDRA2 (DRA cz. II) w tym pliku; `None`, gdy DRA za ten miesiąc go nie niesie.
     dra_cz2: kedu.DaneDraCz2 | None = None
 
 
-def sciezka_pliku(cfg: Konfiguracja, okres: str) -> Path:
-    """Miejsce pliku DRA za `okres`; okres spoza RRRR-MM to odmowa, zanim
-    trafi do ścieżki (strona podaje go z formularza)."""
+def sciezka_pliku(cfg: Konfiguracja, okres: str, numer: int = 1) -> Path:
+    """Miejsce pliku DRA za `okres` o numerze `numer` (01 pierwotna, 02 i dalej korekty); okres spoza
+    RRRR-MM to odmowa, zanim trafi do ścieżki (strona podaje go z formularza)."""
     kedu.sprawdz_format_okresu(okres)
-    return cfg.sciezka("biezace") / okres[:4] / "zus" / f"{okres}-dra-01-kedu.xml"
+    return cfg.sciezka("biezace") / okres[:4] / "zus" / f"{okres}-dra-{numer:02d}-kedu.xml"
 
 
 def regula_dra_terminu(cfg: Konfiguracja) -> tuple[str, str]:
@@ -134,7 +139,7 @@ def dra_za_okres(conn: sqlite3.Connection, okres: str) -> bool:
 
 
 def dra_kedu(
-    cfg: Konfiguracja, conn: sqlite3.Connection, okres: str, *, dzis: date
+    cfg: Konfiguracja, conn: sqlite3.Connection, okres: str, *, dzis: date, korekta: bool = False
 ) -> PlikDraKedu:
     """Plik KEDU 5.7 z deklaracją ZUS DRA nr 01 za `okres` ('RRRR-MM'),
     zwalidowany XSD przed zapisem (AGENTS.md, reguła twarda 8). W styczniu albo
@@ -159,7 +164,8 @@ def dra_kedu(
     (`podatki.brak_reguly` z nazwą reguły), brak danych płatnika
     (`zus.dra_kedu`, `KonfiguracjaError`, `podatki.brak_okresu_ubezpieczenia`),
     kod tytułu poza zakresem generatora
-    (`podatki.zakres_skladek_nieobslugiwany`), osoby zgłaszane przez
+    (`podatki.zakres_skladek_nieobslugiwany`), zbieg z okresem wspólnika bez wybranego tytułu
+    (`podatki.wspolnik_tytul_nieustalony`), osoby zgłaszane przez
     płatnika w tym miesiącu (`zus.dra_kedu_osoby` — deklaracja
     właściciela nie opisuje obowiązków wobec nich; DRA z osobami, także
     właściciela JDG z pracownikami, robi `dra_rca_kedu_platnika`), niezgodność
@@ -168,15 +174,25 @@ def dra_kedu(
     deklaracji.
 
     Plik złożony (wiersz `zlozenie` z kanałem `zus_dra`, okresem i
-    `sha256_pliku`) jest nietykalny: gdy nowe kwoty dałyby inne bajty,
-    odmowa („korekty poza zakresem”), a złożony plik zostaje pod swoją
-    nazwą. Wcześniejszy `….nieaktualny` nie jest nadpisywany (kolejny dostaje
-    `.2`, `.3`, …). Strata w miesiącu poprzedzającym: w XI dochód 0,00,
+    `sha256_pliku`) jest nietykalny. Po złożeniu zmiana danych idzie korektą
+    (`korekta=True`): nowy plik ma numer o jeden wyższy niż ostatnia złożona
+    deklaracja (I.p2.p1: 02, 03, …), a jego nazwa niesie ten numer. Korekta bez
+    złożonej deklaracji to odmowa; korekta bez zmiany danych też. Bez `korekta`
+    przy złożonej deklaracji przechodzi tylko plik zgodny z jej skrótem. Wcześniejszy
+    `….nieaktualny` nie jest nadpisywany (kolejny dostaje `.2`, `.3`, …). Strata w miesiącu poprzedzającym: w XI dochód 0,00,
     podstawa minimalna, składka minimalna (`kedu.dochod_do_bloku_xi`, FAQ
     ZUS); `PlikDraKedu.dochod_podstawy` zostaje faktyczny, ujemny."""
     kedu.sprawdz_format_okresu(okres)
     uslugi_kpir.wymagaj_kpir(cfg)
-    sciezka = sciezka_pliku(cfg, okres)
+    zlozone = _numery_zlozone(conn, okres)
+    ostatnia = max(zlozone) if zlozone else None
+    if korekta and ostatnia is None:
+        raise NieprawidloweDaneError(
+            f"DRA za {okres} nie jest złożona, więc nie ma czego korygować. Złóż najpierw "
+            "deklarację nr 01 (bez korekty).", kod="zus.dra_korekta_bez_zlozenia"
+        )
+    numer = ostatnia + 1 if korekta and ostatnia is not None else (ostatnia or 1)
+    sciezka = sciezka_pliku(cfg, okres, numer)
     try:
         # Wewnątrz try: odmowa przechodzi przez tę samą ścieżkę co każda
         # inna, więc wcześniejszy plik tego okresu schodzi na nazwę
@@ -200,10 +216,26 @@ def dra_kedu(
                 "`zus dra-rca-kedu`; ta deklaracja za ten miesiąc nie powstanie.",
                 kod="zus.dra_kedu_osoby",
             )
-        return _dra_kedu_zapisz(cfg, conn, okres, dzis, sciezka)
+        return _dra_kedu_zapisz(
+            cfg, conn, okres, dzis, sciezka=sciezka, numer=numer, ostatnia=ostatnia, korekta=korekta
+        )
     except BaseException as e:
         _oznacz_nieaktualny(e, conn, okres, sciezka)
         raise
+
+
+def skladki_zus_wlasciciela_do_zaplaty(cfg: Konfiguracja, conn: sqlite3.Connection, okres: str, dzis: date) -> Decimal:
+    """Kwota ZUS za `okres` z DRA jedynego właściciela (bez osób w kartotece płacowej): IX.02 minus składka
+    zdrowotna JDG, która ma w płatnościach własną pozycję. Zawiera składki społeczne i FP/FS z trybu, składkę
+    zdrowotną wspólnika i dopłatę roczną. Te same dane co plik KEDU, bez zapisu pliku; odmowa wychodzi wyjątkiem."""
+    if place_kartoteka.czy_platnik_skladek(conn, okres):
+        raise NieprawidloweDaneError(
+            f"Kartoteka płacowa ma osoby zgłaszane przez płatnika w miesiącu {okres}. Ta kwota dotyczy wyłącznie "
+            "właściciela, więc płatności z DRA płatnika biorą ją z `dra-rca-kedu`.",
+            kod="zus.dra_kedu_osoby",
+        )
+    wynik = _zbuduj_dra(cfg, conn, okres, dzis, sciezka=sciezka_pliku(cfg, okres), numer=1)
+    return wynik.do_zaplaty - wynik.skladka
 
 
 def _skroty_zlozone(conn: sqlite3.Connection, okres: str) -> set[str]:
@@ -332,6 +364,28 @@ def _zdrowotna_wlasciciela(
     return wynik, podstawa, None
 
 
+def _numery_zlozone(conn: sqlite3.Connection, okres: str) -> tuple[int, ...]:
+    """Numery DRA za `okres` z rejestru złożeń bez odrzuconych. Wpis bez numeru (rêczny, bez pliku) to
+    deklaracja pierwotna, bo korektę zawsze generuje program z plikiem."""
+    return tuple(
+        z.numer_dokumentu or 1
+        for z in uslugi_zlozenia.lista(conn, kanal=KANAL_ZLOZENIA, okres=okres)
+        if z.rodzaj == RODZAJ_ZLOZENIA and z.status != "odrzucone"
+    )
+
+
+def numer_pliku_do_zlozenia(cfg: Konfiguracja, okres: str, oczekiwany_sha256: str) -> int:
+    """Numer pliku DRA, który właściciel widział na wydruku: ten, którego skrót zgadza się z wydrukiem.
+    Gdy żaden plik na dysku nie ma tego skrótu, bierze najwyższy istniejący: odnotowanie odmawia wtedy
+    zmienionym plikiem. Bez żadnego pliku wraca 1."""
+    istniejace = [n for n in range(1, 100) if sciezka_pliku(cfg, okres, n).is_file()]
+    for numer in istniejace:
+        with sciezka_pliku(cfg, okres, numer).open("rb") as strumien:
+            if hashlib.file_digest(strumien, "sha256").hexdigest() == oczekiwany_sha256.lower():
+                return numer
+    return istniejace[-1] if istniejace else 1
+
+
 def _pierwszy_miesiac_mzp(conn: sqlite3.Connection, ubezpieczony_id: int, okres: str) -> bool:
     """Czy `okres` to styczeń albo pierwszy miesiąc Małego ZUS Plus w roku, czyli dzień przed
     nim nie należy do okresu z kodem 05 90/05 92. Art. 18c ust. 9 pkt 2 u.s.u.s.: DRA cz. II
@@ -353,10 +407,12 @@ def _dra_cz2(
     platnik: podatki_ubezpieczenie.Ubezpieczony,
     tryb: podatki_skladki_spoleczne.SkladkiSpoleczne,
 ) -> kedu.DaneDraCz2 | None:
-    """Blok ZUSDRA2 za `okres`, albo None, gdy DRA za ten miesiąc go nie niesie.
+    """Blok cz. II za `okres`, albo None, gdy ten miesiąc go nie niesie. Ten sam blok idzie do
+    ZUSDRA2 płatnika bez osób (`dra_kedu`) i do ZUSRCA2 płatnika z osobami (`dra_rca_kedu_platnika`,
+    art. 18c ust. 9 pkt 1 u.s.u.s.: imienny raport miesięczny, gdy są osoby w RCA).
 
-    Niesie go DRA za styczeń albo za pierwszy miesiąc Małego ZUS Plus w roku, z kodem 05 90/05 92
-    (art. 18c ust. 9 pkt 2 u.s.u.s. w zw. z art. 46 ust. 4 pkt 3a). Dane biorą się z programu, nie
+    Niesie go DRA (albo RCA) za styczeń albo za pierwszy miesiąc Małego ZUS Plus w roku, z kodem 05 90/05 92
+    (art. 18c ust. 9 u.s.u.s. w zw. z art. 46 ust. 4 pkt 3a). Dane biorą się z programu, nie
     z domysłu: przychód i dochód za rok poprzedni z zamkniętego roku KPiR, forma opodatkowania z
     profilu obowiązującego 31 grudnia tego roku, podstawa z `tryb` (wyliczona i zatwierdzona przez
     właściciela). Odmowa, gdy forma zmieniała się w roku (program nie rozbija kwot na formy)
@@ -390,7 +446,7 @@ def _dra_cz2(
         )
     if not kpir_zamkniecie_roku.czy_rok_zamkniety(conn, rok_dochodu):
         raise NieprawidloweDaneError(
-            f"Rok {rok_dochodu} nie jest zamknięty w KPiR, a DRA cz. II za {okres} niesie przychód i "
+            f"Rok {rok_dochodu} nie jest zamknięty w KPiR, a blok cz. II za {okres} niesie przychód i "
             "dochód z tego roku. Zamknij rok (`kpir zamknij-rok`); program nie zgaduje tych kwot.",
             kod="zus.dra_cz2_rok_niezamkniety",
         )
@@ -402,13 +458,16 @@ def _dra_cz2(
     )
 
 
-def _dra_kedu_zapisz(
+def _zbuduj_dra(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,
     okres: str,
     dzis: date,
+    *,
     sciezka: Path,
+    numer: int,
 ) -> PlikDraKedu:
+    """Deklaracja DRA o numerze `numer` z bieżących danych, bez zapisu pliku (plik zapisuje `_dra_kedu_zapisz`)."""
     sprawdz_okres_w_zakresie_dzialalnosci(cfg, okres)
     pierwszy_dzien = date(int(okres[:4]), int(okres[5:7]), 1)
     # Reguły przed modułem stawek: brak przepisów na okres ma wyjść jako
@@ -431,8 +490,14 @@ def _dra_kedu_zapisz(
     tryb = podatki_skladki_spoleczne.tryb_skladek_w_miesiacu(conn, okres)
     # Przed składką: odmowa DRA cz. II dla ryczałtu nie może zależeć od tego, czy składkę da się policzyć.
     dra_cz2 = _dra_cz2(conn, okres, platnik, tryb)
-    wynik, podstawa, przychod_roku = _zdrowotna_wlasciciela(
-        conn, okres, tryb, podstawa_minimalna, cfg.data_rozpoczecia
+    wynik, podstawa, przychod_roku = _zdrowotna_wlasciciela(conn, okres, tryb, podstawa_minimalna, cfg.data_rozpoczecia)
+    # Składka zdrowotna wspólnika jest odrębna od JDG i idzie do DRA przy każdym wyborze tytułu
+    # (wspólnik z tytułem JDG płaci tylko zdrowotną); okres wspólnika bez pełnego miesiąca odmawia w `skladka_zdrowotna_za_miesiac`.
+    wspolnik_skladka = podatki_wspolnik.skladka_zdrowotna_za_miesiac(conn, pierwszy_dzien)
+    zdrowotna_wspolnika = (
+        None
+        if wspolnik_skladka is None
+        else kedu.ZdrowotnaWspolnika(podstawa=wspolnik_skladka.podstawa, skladka=wspolnik_skladka.skladka)
     )
     # Kwiecień niesie roczne rozliczenie w bloku XII (poradnik ZUS DRA); ta sama kwota co III.F w RCA.
     roczna = (
@@ -479,12 +544,13 @@ def _dra_kedu_zapisz(
         wersja=__version__,
         roczna=roczna,
         przychod_roku=przychod_roku,
+        numer=numer,
+        zdrowotna_wspolnika=zdrowotna_wspolnika,
         dra_cz2=dra_cz2,
     )
     xml = kedu.buduj_xml(dane, katalog_xsd=cfg.sciezka("xsd"))
     skrot = hashlib.sha256(xml).hexdigest()
-    _sprawdz_nie_zmienia_zlozonej(conn, okres, skrot, kod="zus.dra_kedu")
-    _zapisz_atomowo(sciezka, xml)
+    skladka_wspolnika = zdrowotna_wspolnika.skladka if zdrowotna_wspolnika is not None else _ZERO
     return PlikDraKedu(
         okres=okres,
         sciezka=sciezka,
@@ -495,12 +561,48 @@ def _dra_kedu_zapisz(
         przychod_roku=przychod_roku,
         podstawa=podstawa,
         skladka=wynik.skladka,
-        do_zaplaty=tryb.suma_do_zaplaty + wynik.skladka + doplata_roczna,
+        do_zaplaty=tryb.suma_do_zaplaty + wynik.skladka + doplata_roczna + skladka_wspolnika,
         kod_tytulu=tryb.kod_tytulu,
         doplata_roczna=doplata_roczna,
         zwrot_roczny=zwrot_roczny,
+        numer=numer,
+        skladka_wspolnika=skladka_wspolnika,
         dra_cz2=dra_cz2,
     )
+
+
+def _dra_kedu_zapisz(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    okres: str,
+    dzis: date,
+    *,
+    sciezka: Path,
+    numer: int,
+    ostatnia: int | None,
+    korekta: bool,
+) -> PlikDraKedu:
+    """Zapis DRA z jej numerem. Po złożonej deklaracji zmiana danych idzie korektą, a złożony plik zostaje.
+
+    Korekta porównuje najpierw dane z ostatnią złożoną deklaracją (ten sam numer, bez przyrostu): zgodne
+    bajty to odmowa, bo nic się nie zmieniło i nowy numer byłby pustą korektą. Zwykłe wywołanie przy złożonej
+    deklaracji przepuszcza tylko plik zgodny z jej skrótem."""
+    if korekta and ostatnia is not None:
+        porownanie = _zbuduj_dra(cfg, conn, okres, dzis, sciezka=sciezka_pliku(cfg, okres, ostatnia), numer=ostatnia)
+        if porownanie.sha256 in _skroty_zlozone(conn, okres):
+            raise NieprawidloweDaneError(
+                f"Dane DRA za {okres} nie zmieniły się od złożonej deklaracji nr {ostatnia:02d}: korekta "
+                "nie jest potrzebna. Plik złożony zostaje bez zmian.", kod="zus.dra_korekta_bez_zmian"
+            )
+    wynik = _zbuduj_dra(cfg, conn, okres, dzis, sciezka=sciezka, numer=numer)
+    if ostatnia is not None and not korekta and wynik.sha256 not in _skroty_zlozone(conn, okres):
+        raise NieprawidloweDaneError(
+            f"DRA za {okres} jest już złożona (nr {ostatnia:02d}), a z obecnych danych wychodzi inny plik. "
+            "Zmiany po złożeniu zgłasza się korektą (`zus dra-kedu --korekta`); złożony plik zostaje bez zmian.",
+            kod="zus.dra_zlozona_inna",
+        )
+    _zapisz_atomowo(sciezka, wynik.xml)
+    return wynik
 
 
 def _kod_z_spacjami(kod: str) -> str:
@@ -521,7 +623,8 @@ def opis_wyniku(wynik: PlikDraKedu) -> str:
     """Tekst po zapisie — ten sam dla konsoli, okna i strony."""
     return "\n".join(
         (
-            f"ZUS DRA 01 za {wynik.okres} (KEDU 5.7), kod tytułu {_kod_z_spacjami(wynik.kod_tytulu)}, forma: {wynik.forma}",
+            f"ZUS DRA {wynik.numer:02d} za {wynik.okres} (KEDU 5.7){', korekta' if wynik.numer > 1 else ''}, "
+            f"kod tytułu {_kod_z_spacjami(wynik.kod_tytulu)}, forma: {wynik.forma}",
             (
                 f"Przychód narastająco w roku: {wynik.przychod_roku:.2f} zł"
                 if wynik.przychod_roku is not None
@@ -529,9 +632,10 @@ def opis_wyniku(wynik: PlikDraKedu) -> str:
             ),
             f"Podstawa składki zdrowotnej: {wynik.podstawa:.2f} zł",
             f"Do zapłaty (IX.02): {wynik.do_zaplaty:.2f} zł, w tym składka "
-            f"zdrowotna {wynik.skladka:.2f} zł",
+            f"zdrowotna {wynik.skladka:.2f} zł"
+            + (f", zdrowotna wspólnika {wynik.skladka_wspolnika:.2f} zł" if wynik.skladka_wspolnika else ""),
             *_wiersze_rocznego(wynik.doplata_roczna, wynik.zwrot_roczny),
-            *_wiersz_cz2(wynik.dra_cz2, wynik.okres),
+            *_wiersz_cz2(wynik.dra_cz2, wynik.okres, dokument="DRA", pkt=2),
             f"Zapisano: {wynik.sciezka}",
             f"SHA-256: {wynik.sha256}",
             ZDANIE_IMPORT_EPLATNIKA,
@@ -539,13 +643,14 @@ def opis_wyniku(wynik: PlikDraKedu) -> str:
     )
 
 
-def _wiersz_cz2(cz2: kedu.DaneDraCz2 | None, okres: str) -> tuple[str, ...]:
-    """Blok ZUSDRA2 w wydruku: kwoty, z których program go zbudował (art. 18c ust. 9 pkt 2)."""
+def _wiersz_cz2(cz2: kedu.DaneDraCz2 | None, okres: str, *, dokument: str, pkt: int) -> tuple[str, ...]:
+    """Blok cz. II w wydruku (ZUSDRA2 albo ZUSRCA2): kwoty, z których program go zbudował. `pkt` to
+    art. 18c ust. 9 pkt 2 dla DRA (deklaracja rozliczeniowa) albo pkt 1 dla RCA (imienny raport miesięczny)."""
     if cz2 is None:
         return ()
     rok_dochodu = int(okres[:4]) - 1
     return (
-        f"DRA cz. II (ZUSDRA2, art. 18c ust. 9 pkt 2): przychód za {rok_dochodu} {cz2.przychod:.2f} zł, "
+        f"{dokument} cz. II (ZUS{dokument}2, art. 18c ust. 9 pkt {pkt}): przychód za {rok_dochodu} {cz2.przychod:.2f} zł, "
         f"dochód za {rok_dochodu} {cz2.dochod:.2f} zł, forma {cz2.forma}, podstawa na {okres[:4]} "
         f"{cz2.podstawa:.2f} zł",
     )
@@ -686,6 +791,8 @@ class PlikDraRcaKedu:
     #: Nadpłata z rocznego rozliczenia (III.F p20). Nie pomniejsza VI.07 ani IX.02: poradnik ZUS DRA (przypis 8)
     #: każe ją zaliczyć z urzędu na poczet składek albo zwrócić po wniosku płatnika.
     zwrot_roczny: Decimal = _ZERO
+    #: ZUSRCA2 (RCA cz. II) w tym pliku; `None`, gdy właściciel w tym miesiącu go nie niesie.
+    cz2: kedu.DaneDraCz2 | None = None
 
 
 @dataclass
@@ -801,13 +908,14 @@ def _zbierz_osoby(
 
 def _platnik_jdg(
     cfg: Konfiguracja, conn: sqlite3.Connection, okres: str, dzis: date
-) -> tuple[kedu_platnika.PlatnikOsoba, _ZbiorOsoby, Decimal, Decimal]:
+) -> tuple[kedu_platnika.PlatnikOsoba, _ZbiorOsoby, Decimal, Decimal, kedu.DaneDraCz2 | None]:
     """Właściciel JDG z pracownikami (E3d) jako płatnik składek za siebie. Jego
     blok III niesie składki z `tryb_skladek_w_miesiacu` i zdrowotną z
     `deklaracja.skladka_za_miesiac_wg_profilu`, czyli te same kwoty, które
     `dra_kedu` wpisuje do własnej deklaracji. Zwraca tożsamość płatnika (II,
     osoba fizyczna), blok właściciela, FP+FS i FGŚ z `tryb` (FGŚ przy
-    samozatrudnieniu to 0,00)."""
+    samozatrudnieniu to 0,00) oraz blok cz. II właściciela na Małym ZUS Plus
+    (`None` poza styczniem i pierwszym miesiącem tej formy)."""
     uslugi_kpir.wymagaj_kpir(cfg)
     sprawdz_okres_w_zakresie_dzialalnosci(cfg, okres)
     imie, nazwisko, data_urodzenia = _dane_podatnika(cfg)
@@ -854,7 +962,8 @@ def _platnik_jdg(
     )
     if okres.endswith("-04"):
         wlasciciel.roczna = _roczne_rozliczenie_wlasciciela(cfg, conn, okres, dzis, tryb.kod_tytulu)
-    return tozsamosc, wlasciciel, tryb.fp_fs, tryb.fgsp
+    cz2 = _dra_cz2(conn, okres, platnik, tryb)
+    return tozsamosc, wlasciciel, tryb.fp_fs, tryb.fgsp, cz2
 
 
 def _roczne_rozliczenie_wlasciciela(
@@ -1100,8 +1209,9 @@ def _dane_platnika(
         )
     platnik_osoba: kedu_platnika.PlatnikOsoba | None = None
     nazwa_skrocona: str | None = None
+    cz2: kedu.DaneDraCz2 | None = None
     if cfg.forma_prawna == "jdg":
-        platnik_osoba, wlasciciel, fp_wlasciciela, fgsp_wlasciciela = _platnik_jdg(cfg, conn, okres, dzis)
+        platnik_osoba, wlasciciel, fp_wlasciciela, fgsp_wlasciciela, cz2 = _platnik_jdg(cfg, conn, okres, dzis)
         # PESEL właściciela nie wejdzie na listę jako pracownik: kartoteka odmawia
         # umowy na PESEL z rolą 'wlasciciel' (`place.osoba`), więc klucz nie zderzy się.
         zbiory[(wlasciciel.pesel, wlasciciel.kod)] = wlasciciel
@@ -1181,6 +1291,7 @@ def _dane_platnika(
         zasilki_z_ubezpieczenia_chorobowego=zasilki_z_ubezpieczenia_chorobowego,
         zasilki_wypadkowe=zasilki_wypadkowe,
         wynagrodzenie_od_zasilkow=place_zasilki.wynagrodzenie_platnika_od_zasilkow(wynagrodzenie_podstawa),
+        cz2=cz2,
     )
 
 
@@ -1239,6 +1350,7 @@ def dra_rca_kedu_platnika(
         zwrot_roczny=sum(
             (o.roczna.zwrot for o in dane.osoby if o.roczna is not None), _ZERO
         ),
+        cz2=dane.cz2,
     )
 
 
@@ -1256,6 +1368,7 @@ def opis_wyniku_platnika(wynik: PlikDraRcaKedu) -> str:
             f"FP, FS i FGŚP (VII.03): {wynik.fp_fs_fgsp:.2f} zł",
             f"Zasiłki do potrącenia (V.05): {wynik.zasilki_do_potracenia:.2f} zł",
             f"Do zapłaty (IX.02): {wynik.do_zaplaty:.2f} zł",
+            *_wiersz_cz2(wynik.cz2, wynik.okres, dokument="RCA", pkt=1),
             f"Zapisano: {wynik.sciezka}",
             f"SHA-256: {wynik.sha256}",
             ZDANIE_IMPORT_EPLATNIKA,
@@ -1266,13 +1379,14 @@ def opis_wyniku_platnika(wynik: PlikDraRcaKedu) -> str:
 def _sprawdz_nie_zmienia_zlozonej(
     conn: sqlite3.Connection, okres: str, skrot: str, *, kod: str
 ) -> None:
-    """Złożona DRA zostaje: nowe bajty to odmowa, nie korekta w tle."""
+    """Złożona DRA płatnika zostaje: nowe bajty to odmowa, nie korekta w tle. Korekty płatnika (numer 02 i dalej)
+    nie ma w generatorze `kedu_platnika`, więc tu zostaje odmowa."""
     zlozone = _skroty_zlozone(conn, okres)
     if zlozone and skrot not in zlozone:
         raise NieprawidloweDaneError(
             f"DRA za {okres} jest już złożona (rejestr złożeń ma jej SHA-256), a "
-            "z obecnych danych wychodzi inny plik. Korekty DRA (numer 02 i "
-            "dalej) są poza zakresem generatora; plik złożony zostaje bez zmian.",
+            "z obecnych danych wychodzi inny plik. Korekty DRA płatnika z osobami nie ma w programie; "
+            "złożony plik zostaje bez zmian.",
             kod=kod,
         )
 
@@ -1307,3 +1421,352 @@ def _oznacz_nieaktualny(e: BaseException, conn: sqlite3.Connection, okres: str, 
                 f"Poprzedni plik DRA za {okres} dostał nazwę {nieaktualny} — nie "
                 "importuj go."
             )
+
+
+# --- Zgłoszenia ZUS w KEDU 5.7: ZUA i ZZA, ZWUA, ZPA ---
+#
+# Każdy dokument ma jedną funkcję tutaj. Dane osoby, kod tytułu i data powstania obowiązku biorzą się z
+# kartoteki: okres ubezpieczenia właściciela albo umowa z list płac. Program tworzy plik w `dane/eksport/`
+# i niczego nie wysyła. Wysyłkę i wpis w rejestrze złożeń (`zlozenia dodaj`) robi człowiek.
+
+#: Rodzaje zgłoszenia osoby do ubezpieczeń z kartoteki (ZUA: nowe zgłoszenie, ZZA: zgłoszenie zmiany
+#: tytułu; wybór rodzaju robi człowiek, bo program nie zna przyczyny zgłoszenia).
+RODZAJE_ZGLOSZENIA_OSOBY = kedu.RODZAJE_ZGLOSZEN
+#: Wszystkie rodzaje zgłoszeń ZUS, które wybiera okno i strona. ZPA idzie tylko dla spółki (`zgloszenie_platnika_zpa`).
+RODZAJE_ZGLOSZEN_ZUS = (*RODZAJE_ZGLOSZENIA_OSOBY, "ZWUA", "ZPA")
+#: Kody przyczyny wyrejestrowania (ZWUA) do wyboru na ekranie; generator odmawia kodu spoza tej listy.
+KODY_PRZYCZYN_WYREJESTROWANIA = kedu.KODY_PRZYCZYN_WYREJESTROWANIA
+
+
+@dataclass(frozen=True)
+class PlikZgloszeniaKedu:
+    """Wynik zgłoszenia ZUS: zapisany plik, jego SHA-256 i terminy. Bez PESEL-u i nazwiska: idzie na ekran."""
+
+    rodzaj: str
+    sciezka: Path
+    sha256: str
+    xml: bytes
+    #: Sześć cyfr kodu tytułu, z którego zgłoszenie (`""` przy ZPA).
+    kod_tytulu: str
+    #: Data powstania obowiązku (ZUA, ZZA), ostatni dzień tytułu plus jeden (ZWUA), data powstania składek (ZPA).
+    data: date
+    #: Termin z 7 dni (art. 36 ust. 4 i 11 u.s.u.s.); `None` dla ZPA, bo reguly terminu nie ma w planie.
+    termin: date | None
+    po_terminie: bool
+
+
+def _osoba_po_id(conn: sqlite3.Connection, ubezpieczony_id: int) -> podatki_ubezpieczenie.Ubezpieczony:
+    for osoba in podatki_ubezpieczenie.lista_ubezpieczonych(conn):
+        if osoba.id == ubezpieczony_id:
+            return osoba
+    raise NieprawidloweDaneError("Brak osoby o tym numerze w kartotece ubezpieczonych.", kod="zus.zgloszenie_dane")
+
+
+def _zgloszona_osoba(
+    conn: sqlite3.Connection,
+    umowa_id: int | None,
+    kod_tytulu: str | None,
+    data: date | None,
+) -> tuple[podatki_ubezpieczenie.Ubezpieczony, str, date, date | None, str]:
+    """Osoba, kod tytułu, pierwszy i ostatni dzień tytułu oraz klucz nazwy pliku. Bez `umowa_id` to właściciel,
+    z okresu ubezpieczenia najnowszego w kartotece. Z `umowa_id` to osoba umowy z list płac (kod z umowy).
+
+    Podane `kod_tytulu` i `data` zastępują kartotekę tytułu. Wtedy `data` jest zarówno pierwszym, jak i ostatnim
+    dniem, a wołający bierze ją tam, gdzie jej potrzebuje (ZUA: początek, ZWUA: ostatni dzień). Osobę nadal
+    wyznacza kartoteka osób, bo PESEL i nazwisko są tylko tam."""
+    if (kod_tytulu is None) != (data is None):
+        raise NieprawidloweDaneError(
+            "Kod tytułu i datę podaje się razem: bez obu zgłoszenie bierze tytuł z kartoteki.",
+            kod="zus.zgloszenie_dane",
+        )
+    if umowa_id is None:
+        osoba = _platnik(conn)
+        if kod_tytulu is not None and data is not None:
+            return osoba, kod_tytulu, data, data, "wlasciciel"
+        okresy = podatki_ubezpieczenie.okresy_osoby(conn, osoba.id)
+        if not okresy:
+            raise NieprawidloweDaneError(
+                "Kartoteka nie ma okresu ubezpieczenia właściciela, więc nie ma kodu tytułu do zgłoszenia. "
+                "Dodaj okres w profilu ubezpieczeniowym.", kod="zus.zgloszenie_brak_tytulu"
+            )
+        okres = okresy[0]
+        return osoba, okres.kod_tytulu, okres.obowiazuje_od, okres.obowiazuje_do, "wlasciciel"
+    umowa = place_kartoteka.pobierz_umowe(conn, umowa_id)
+    if umowa is None:
+        raise NieprawidloweDaneError("Nie ma umowy o tym numerze w kartotece płacowej.", kod="zus.zgloszenie_brak_umowy")
+    osoba = _osoba_po_id(conn, umowa.ubezpieczony_id)
+    if kod_tytulu is not None and data is not None:
+        return osoba, kod_tytulu, data, data, f"umowa-{umowa_id}"
+    if umowa.kod_tytulu is None:
+        raise NieprawidloweDaneError(
+            "Ta umowa nie niesie kodu tytułu (nieodpłatne powołanie), więc nie ma czego zgłosić do ubezpieczeń.",
+            kod="zus.zgloszenie_brak_tytulu",
+        )
+    return (
+        osoba,
+        umowa.kod_tytulu,
+        umowa.obowiazuje_od,
+        umowa.obowiazuje_do,
+        f"umowa-{umowa_id}",
+    )
+
+
+def _dane_osoby_zgloszenia(osoba: podatki_ubezpieczenie.Ubezpieczony) -> kedu.OsobaZgloszenia:
+    """Blok III zgłoszenia z kartoteki: PESEL, nazwisko, imię, a data urodzenia z PESEL-u (ta sama data, którą DRA
+    sprawdza), więc program nie wpisuje daty z ręki."""
+    if len(osoba.pesel) != 11 or not osoba.pesel.isdigit():
+        raise NieprawidloweDaneError("PESEL zgłaszanej osoby nie ma 11 cyfr.", kod="zus.zgloszenie_dane")
+    return kedu.OsobaZgloszenia(
+        pesel=osoba.pesel,
+        nazwisko=osoba.nazwisko,
+        imie=osoba.imie,
+        data_urodzenia=kedu.data_urodzenia_z_pesel(osoba.pesel),
+    )
+
+
+def _zapisz_zgloszenie(
+    cfg: Konfiguracja, *, rodzaj: str, klucz: str, xml: bytes, kod_tytulu: str, data: date, termin: date | None, dzis: date
+) -> PlikZgloszeniaKedu:
+    """Plik zgłoszenia do `dane/eksport/` pod nazwą z rodzajem, kluczem i datą (bez PESEL-u w nazwie)."""
+    sciezka = cfg.sciezka("eksport") / f"{rodzaj}-{klucz}-{data.isoformat()}.xml"
+    _zapisz_atomowo(sciezka, xml)
+    return PlikZgloszeniaKedu(
+        rodzaj=rodzaj,
+        sciezka=sciezka,
+        sha256=hashlib.sha256(xml).hexdigest(),
+        xml=xml,
+        kod_tytulu=kod_tytulu,
+        data=data,
+        termin=termin,
+        po_terminie=termin is not None and termin < dzis,
+    )
+
+
+def zgloszenie_do_ubezpieczen(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    rodzaj: str,
+    umowa_id: int | None,
+    dzis: date,
+    kod_tytulu: str | None = None,
+    data: date | None = None,
+    klucz_pliku: str | None = None,
+) -> PlikZgloszeniaKedu:
+    """Plik ZUA albo ZZA dla właściciela (bez `umowa_id`) albo osoby z umowy (`umowa_id`). Data powstania
+    obowiązku to początek okresu albo umowy; termin 7 dni nie przesuwa się na dzień roboczy (`kedu.termin_zgloszenia`).
+    Podane `kod_tytulu` i `data` (razem) zastępują kartotekę tytułu. `klucz_pliku` zmienia tylko nazwę pliku,
+    żeby tytuł wspólnika nie nadpisał ZUA właściciela z tej samej daty. Odmowa bez pliku: brak kodu tytułu,
+    brak osoby, rodzaj spoza ZUA/ZZA, dane osoby albo kod poza wzorem."""
+    if rodzaj not in RODZAJE_ZGLOSZENIA_OSOBY:
+        raise NieprawidloweDaneError(
+            f"Rodzaj zgłoszenia {rodzaj!r} to nie ZUA ani ZZA.", kod="zus.zgloszenie_dane"
+        )
+    osoba, kod, od, _do, klucz = _zgloszona_osoba(conn, umowa_id, kod_tytulu, data)
+    xml = kedu.buduj_zgloszenie_xml(
+        rodzaj,
+        _dane_osoby_zgloszenia(osoba),
+        kod,
+        od,
+        nip_platnika=cfg.firma_nip,
+        producent=cfg.zus_producent_programu,
+        symbol=SYMBOL_PROGRAMU,
+        wersja=__version__,
+        katalog_xsd=cfg.sciezka("xsd"),
+    )
+    termin, _opis = kedu.termin_zgloszenia(od, rodzaj)
+    return _zapisz_zgloszenie(
+        cfg, rodzaj=rodzaj, klucz=klucz_pliku or klucz, xml=xml, kod_tytulu=kod, data=od, termin=termin, dzis=dzis
+    )
+
+
+def wyrejestrowanie_zwua(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    umowa_id: int | None,
+    kod_przyczyny: str,
+    dzis: date,
+    kod_tytulu: str | None = None,
+    data: date | None = None,
+    klucz_pliku: str | None = None,
+) -> PlikZgloszeniaKedu:
+    """Plik ZWUA z wyrejestrowaniem osoby (właściciela albo z umowy) z ostatniego dnia tytułu z kartoteki. Dzień
+    wyrejestrowania to dzień następny po ostatnim dniu; termin 7 dni liczy `kedu.termin_wyrejestrowania`. Tytuł bez
+    daty końca to odmowa: program nie zgaduje, kiedy się skończy. Pracownik (grupa 01) odmawia w generatorze.
+    Podane `kod_tytulu` i `data` (razem) to kod i ostatni dzień tytułu zamiast kartoteki."""
+    osoba, kod, _od, do, klucz = _zgloszona_osoba(conn, umowa_id, kod_tytulu, data)
+    if do is None:
+        raise NieprawidloweDaneError(
+            "Tytuł nie ma daty końca w kartotece, więc nie ma ostatniego dnia do wyrejestrowania. "
+            "Domknij okres albo umowę datą końca, a potem zgłoś ZWUA.", kod="zus.zgloszenie_tytul_trwa"
+        )
+    xml = kedu.buduj_wyrejestrowanie_xml(
+        _dane_osoby_zgloszenia(osoba),
+        kod,
+        do,
+        kod_przyczyny,
+        nip_platnika=cfg.firma_nip,
+        producent=cfg.zus_producent_programu,
+        symbol=SYMBOL_PROGRAMU,
+        wersja=__version__,
+        katalog_xsd=cfg.sciezka("xsd"),
+    )
+    termin, _opis = kedu.termin_wyrejestrowania(do, "ZWUA")
+    return _zapisz_zgloszenie(
+        cfg,
+        rodzaj="ZWUA",
+        klucz=klucz_pliku or klucz,
+        xml=xml,
+        kod_tytulu=kod,
+        data=do + timedelta(days=1),
+        termin=termin,
+        dzis=dzis,
+    )
+
+
+def zgloszenie_platnika_zpa(
+    cfg: Konfiguracja,
+    *,
+    data_wpisu: date,
+    organ: str,
+    data_powstania_skladek: date,
+    dzis: date,
+) -> PlikZgloszeniaKedu:
+    """Plik ZPA spółki wpisanej do KRS. Nazwa, NIP i KRS idą z configu (`[firma]`, `[spolka]`), data wpisu, organ
+    rejestrowy i data powstania obowiązku składek wpisuje człowiek. Nie dotyczy JDG (tam nie ma wpisu do KRS)."""
+    if cfg.forma_prawna != "sp_zoo":
+        raise NieprawidloweDaneError(
+            "ZPA zgłasza płatnika wpisanego do KRS: w configu [firma] forma_prawna musi być sp_zoo.",
+            kod="zus.zgloszenie_brak_wzoru",
+        )
+    xml = kedu.buduj_zgloszenie_platnika_xml(
+        nazwa=cfg.firma_nazwa,
+        nip_platnika=cfg.firma_nip,
+        wpis=kedu.WpisRejestrowy(data_wpisu=data_wpisu, numer_krs=cfg.spolka_krs, organ=organ),
+        data_powstania_skladek=data_powstania_skladek,
+        producent=cfg.zus_producent_programu,
+        symbol=SYMBOL_PROGRAMU,
+        wersja=__version__,
+        katalog_xsd=cfg.sciezka("xsd"),
+    )
+    return _zapisz_zgloszenie(
+        cfg,
+        rodzaj="ZPA",
+        klucz="spolka",
+        xml=xml,
+        kod_tytulu="",
+        data=data_powstania_skladek,
+        termin=None,
+        dzis=dzis,
+    )
+
+
+def data_z_tekstu(tekst: str, pole: str) -> date:
+    """Data z formularza w postaci RRRR-MM-DD. Odmowa domenowa, nie `ValueError`, bo tekst idzie z okna i strony."""
+    try:
+        return date.fromisoformat(tekst.strip())
+    except ValueError as blad:
+        raise NieprawidloweDaneError(
+            f"{pole}: „{tekst}” nie jest datą w postaci RRRR-MM-DD.", kod="zus.zgloszenie_dane"
+        ) from blad
+
+
+#: Kod tytułu wspólnika jednoosobowej spółki z o.o. (05 43 00), ten sam co w kartotece wspólnika.
+KOD_TYTULU_WSPOLNIKA = podatki_wspolnik.KOD_TYTULU
+
+
+def zgloszenie_wspolnika(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    rodzaj: str,
+    kod_przyczyny: str,
+    dzis: date,
+) -> PlikZgloszeniaKedu:
+    """ZUA od dnia wpisu do KRS albo ZWUA z ostatniego dnia wspólnika (dzień wykreślenia, włącznie) z kartoteki
+    `okres_wspolnika` właściciela, z kodem 05 43 00. Termin 7 dni liczy ta sama funkcja co dla innych osób.
+    ZZA i ZPA nie dotyczą wspólnika; ZWUA bez wykreślenia to odmowa, bo tytuł jeszcze trwa."""
+    if rodzaj not in ("ZUA", "ZWUA"):
+        raise NieprawidloweDaneError(
+            f"Dla wspólnika jednoosobowej spółki z o.o. zgłasza się ZUA albo ZWUA, nie {rodzaj!r}.",
+            kod="zus.zgloszenie_dane",
+        )
+    okres = podatki_wspolnik.okres_do_zgloszenia(conn)
+    if rodzaj == "ZUA":
+        return zgloszenie_do_ubezpieczen(
+            cfg, conn, rodzaj="ZUA", umowa_id=None, dzis=dzis,
+            kod_tytulu=KOD_TYTULU_WSPOLNIKA, data=okres.obowiazuje_od, klucz_pliku="wspolnik",
+        )
+    if okres.obowiazuje_do is None:
+        raise NieprawidloweDaneError(
+            "Okres wspólnika trwa, bo nie wpisano wykreślenia z KRS, więc nie ma ostatniego dnia do "
+            "wyrejestrowania. Wpisz wykreślenie (`podatki wspolnik-zamknij --do`), a potem zgłoś ZWUA.",
+            kod="zus.zgloszenie_tytul_trwa",
+        )
+    return wyrejestrowanie_zwua(
+        cfg, conn, umowa_id=None, kod_przyczyny=kod_przyczyny, dzis=dzis,
+        kod_tytulu=KOD_TYTULU_WSPOLNIKA, data=okres.obowiazuje_do, klucz_pliku="wspolnik",
+    )
+
+
+def zgloszenie_zus(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    rodzaj: str,
+    umowa_id: int | None,
+    kod_przyczyny: str,
+    data_wpisu_tekst: str,
+    organ: str,
+    data_skladek_tekst: str,
+    dzis: date,
+    wspolnik: bool = False,
+) -> PlikZgloszeniaKedu:
+    """Jedno wejście dla CLI (`zus zgloszenie`, `zus wyrejestrowanie`, `zus zgloszenie-platnika`), okna i strony:
+    rodzaj wybiera właściwą funkcję zgłoszenia. Daty przychodzą tekstem RRRR-MM-DD. Pola, których rodzaj nie używa,
+    są puste. `wspolnik=True` zgłasza wspólnika z kartoteki okresów wspólnika (bez `umowa_id`)."""
+    if wspolnik:
+        if umowa_id is not None:
+            raise NieprawidloweDaneError(
+                "Wspólnik i osoba z umowy to dwie różne osoby: podaj jedno z nich.", kod="zus.zgloszenie_dane"
+            )
+        return zgloszenie_wspolnika(cfg, conn, rodzaj=rodzaj, kod_przyczyny=kod_przyczyny, dzis=dzis)
+    if rodzaj in RODZAJE_ZGLOSZENIA_OSOBY:
+        return zgloszenie_do_ubezpieczen(cfg, conn, rodzaj=rodzaj, umowa_id=umowa_id, dzis=dzis)
+    if rodzaj == "ZWUA":
+        return wyrejestrowanie_zwua(cfg, conn, umowa_id=umowa_id, kod_przyczyny=kod_przyczyny, dzis=dzis)
+    if rodzaj == "ZPA":
+        return zgloszenie_platnika_zpa(
+            cfg,
+            data_wpisu=data_z_tekstu(data_wpisu_tekst, "Data wpisu do KRS"),
+            organ=organ,
+            data_powstania_skladek=data_z_tekstu(data_skladek_tekst, "Data powstania obowiązku składek"),
+            dzis=dzis,
+        )
+    raise NieprawidloweDaneError(
+        f"Rodzaj zgłoszenia {rodzaj!r} nie jest ani ZUA, ZZA, ZWUA, ani ZPA.", kod="zus.zgloszenie_dane"
+    )
+
+
+def opis_zgloszenia(wynik: PlikZgloszeniaKedu) -> str:
+    """Tekst po zapisie zgłoszenia: ten sam dla konsoli, okna i strony. Bez PESEL-u i nazwiska."""
+    linie = [f"{wynik.rodzaj} (KEDU 5.7)"]
+    if wynik.kod_tytulu:
+        linie.append(f"kod tytułu {_kod_z_spacjami(wynik.kod_tytulu)}")
+    linie.append(f"data: {wynik.data.isoformat()}")
+    if wynik.termin is not None:
+        linie.append(
+            f"termin zgłoszenia: {wynik.termin.isoformat()}"
+            + (" (termin minął)" if wynik.po_terminie else "")
+        )
+    linie.extend(
+        (
+            f"Zapisano: {wynik.sciezka}",
+            f"SHA-256: {wynik.sha256}",
+            ZDANIE_IMPORT_EPLATNIKA,
+            "Po wysłaniu odnotuj złożenie: `zlozenia dodaj --kanal inny --rodzaj "
+            f"{wynik.rodzaj} --zlozono <data> --plik-zlozony {wynik.sciezka}`.",
+        )
+    )
+    return "\n".join(linie)

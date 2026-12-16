@@ -33,7 +33,6 @@ from eliczydlo.uslugi.wejscie import operacja
 _ZERO = Decimal("0")
 _JEDEN = Decimal("1")
 _GROSZ = Decimal("0.01")
-_PROG_ULGI_DNI = rv_korekty.DNI_ULGI_ZLE_DLUGI
 
 #: Wybór zwrotu nadwyżki z P_53 przy generowaniu JPK_V7M (art. 87 ustawy o VAT). `None` to
 #: przeniesienie na następny okres (P_62). Okno i strona biorą stąd napisy wyboru.
@@ -251,9 +250,6 @@ def terminy_vat26(conn: sqlite3.Connection) -> tuple[TerminVat26, ...]:
     return tuple(wynik)
 
 
-#: Próg obrotu poprzedniego roku, poniżej którego podatnik liczy proporcję szacunkowo (art. 90 ust. 8).
-PROG_OBROTU_UST8 = Decimal("30000")
-
 
 def _suma_kolumn(wiersz: sqlite3.Row, kolumny: tuple[str, ...]) -> Decimal:
     return sum((_dec(wiersz[k] or 0) for k in kolumny), _ZERO)
@@ -312,7 +308,7 @@ def proporcja_roku(conn: sqlite3.Connection, rok: int) -> ProporcjaRoku:
     25. dnia miesiąca po pierwszym zastosowaniu. Odczyt, niczego nie zapisuje."""
     z_prawem, calkowity = _obroty_roku(conn, rok - 1)
     nieodliczony = _vat_nieodliczony_roku(conn, rok)
-    if calkowity < PROG_OBROTU_UST8:
+    if calkowity < rejestr_regul.wartosc(rejestr_regul.VAT_PROG_OBROTU_UST8, date(rok, 1, 1)):
         return ProporcjaRoku(
             rok=rok,
             obrot_z_prawem=z_prawem,
@@ -327,7 +323,9 @@ def proporcja_roku(conn: sqlite3.Connection, rok: int) -> ProporcjaRoku:
         obrot_z_prawem=z_prawem,
         obrot_calkowity=calkowity,
         proporcja=proporcja,
-        alternatywa=rv_korekty.korekta_proporcji_ust10(proporcja, nieodliczony),
+        alternatywa=rv_korekty.korekta_proporcji_ust10(
+            proporcja, nieodliczony, na_dzien=date(rok, 1, 1)
+        ),
         nieodliczony_w_roku=nieodliczony,
     )
 
@@ -494,7 +492,10 @@ def zmiana_przeznaczenia(
                 kod="korekty.nie_srodek_trwaly",
             )
         wartosc = _wartosc_poczatkowa(zakup)
-        maly = wartosc <= rv_korekty.PROG_KORYGOWANIA_SRODKA
+        prog_korygowania = rejestr_regul.wartosc(
+            rejestr_regul.VAT_PROG_KORYGOWANIA_SRODKA, date.fromisoformat(zakup["data_zakupu"])
+        )
+        maly = wartosc <= prog_korygowania
         if data_zmiany < date.fromisoformat(zakup["data_zakupu"]):
             raise NieprawidloweDaneError(
                 "Data zmiany nie może być wcześniejsza niż data zakupu.",
@@ -668,7 +669,10 @@ def korekty_zmiany_przeznaczenia(conn: sqlite3.Connection, faktura_zakupu_id: in
         return {}
     dane = _dane_srodka(conn, faktura_zakupu_id)
     wartosc = _wartosc_poczatkowa(zakup)
-    if wartosc <= rv_korekty.PROG_KORYGOWANIA_SRODKA:
+    prog_korygowania = rejestr_regul.wartosc(
+        rejestr_regul.VAT_PROG_KORYGOWANIA_SRODKA, date.fromisoformat(zakup["data_zakupu"])
+    )
+    if wartosc <= prog_korygowania:
         return _korekty_do_15000(conn, zakup, zmiany, dane)
     vat = _zaokr(_dec(zakup["vat_faktury"]))
     lata = _lata_korekty(dane)
@@ -822,7 +826,8 @@ def zastosuj_ulge_zle_dlugi(
                 "się policzyć 90 dni (art. 89a ust. 1a).",
                 kod="korekty.brak_terminu",
             )
-        koniec_okna = termin + timedelta(days=_PROG_ULGI_DNI)
+        dni_ulgi = int(rejestr_regul.wartosc(rejestr_regul.VAT_DNI_ULGI_ZLE_DLUGI, termin))
+        koniec_okna = termin + timedelta(days=dni_ulgi)
         if dzisiaj <= koniec_okna:
             raise NieprawidloweDaneError(
                 f"Nie upłynęło 90 dni od terminu płatności {termin.isoformat()}: ulga od "

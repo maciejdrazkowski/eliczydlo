@@ -1,0 +1,36 @@
+{#- : formularze wspólnika jednoosobowej spółki z o.o. (kod 05 43 00) na karcie „Składka zdrowotna” ekranu Podatki.
+    Każdy formularz to POST do usługi z CLI `podatki wspolnik-*`. Daty wpisuje człowiek, składkę liczy program
+    z rejestru reguł. Osoba to właściciel z kartoteki JDG, więc formularz nie podaje osoby. -#}
+<div class="wspolnik">
+  <h3>Wspólnik jednoosobowej spółki z o.o.</h3>
+  <form method="post" action="/podatki/wspolnik/okres">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <input type="hidden" name="token_operacji" value="{{ token_wspolnik_okres }}">
+    <label>Wpis spółki do KRS <input type="date" name="obowiazuje_od" required></label>
+    <label>Wykreślenie z KRS (puste, gdy spółka istnieje) <input type="date" name="obowiazuje_do"></label>
+    <button type="submit">Zapisz wpis do KRS</button>
+  </form>
+  <form method="post" action="/podatki/wspolnik/zamknij">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <input type="hidden" name="token_operacji" value="{{ token_wspolnik_zamknij }}">
+    <label>Wykreślenie z KRS <input type="date" name="obowiazuje_do" required></label>
+    <button type="submit">Zapisz wykreślenie z KRS</button>
+  </form>
+  <form method="post" action="/podatki/wspolnik/tytul">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <input type="hidden" name="token_operacji" value="{{ token_wspolnik_tytul }}">
+    <label>Tytuł składek przy zbiegu z JDG
+      <select name="tytul_skladek" required>
+        <option value="jdg">składki z działalności (JDG)</option>
+        <option value="wspolnik">składki wspólnika (05 43 00)</option>
+      </select>
+    </label>
+    <button type="submit">Zapisz tytuł składek</button>
+  </form>
+  <form method="post" action="/podatki/wspolnik/skladka">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <label>Miesiąc składki (RRRR-MM) <input type="text" name="miesiac" pattern="[0-9]{4}-[0-9]{2}" required></label>
+    <button type="submit">Pokaż składkę zdrowotną wspólnika</button>
+  </form>
+  <p class="przytlumiony">Składka zdrowotna wspólnika jest odrębna od składki JDG. Program nie wysyła niczego do ZUS; zgłoszenie ZUA i ZWUA robi karta „Zgłoszenia ZUS” (osoba: wspólnik).</p>
+</div>

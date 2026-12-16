@@ -252,6 +252,17 @@ SCHEMATY: Mapping[str, SchematDekretu] = {
     # (brutto, bez dokumentu, bo wpłata jest zdarzeniem kasowym) i VAT należny od
     # zaliczki (art. 106f ust. 1 pkt 3 i art. 19a ust. 8 ustawy o VAT: obowiązek z chwilą
     # otrzymania zapłaty). Konto 201 jest zobowiązaniem wobec odbiorcy, nie rozrachunkiem.
+    # Różnica kursowa przy zapłacie zobowiązania w walucie obcej, gdy złote zapłacone są ponad
+    # kwotę z dnia powstania (koszt finansowy, art. 15a ust. 3 pkt 2 CIT). Zapłata w mniejszej kwocie
+    # nie ma tu schematu: program jej nie rozstrzyga (patrz `uslugi.ksiegi_dokumenty`).
+    "zaplata_dostawcy_roznica_koszt": SchematDekretu(
+        nazwa="zaplata_dostawcy_roznica_koszt",
+        opis="Różnica kursowa przy zapłacie zobowiązania w walucie (koszt finansowy)",
+        wiersze=(
+            WierszSchematu(rola="koszt", strona="Wn", zrodlo="brutto", konto="755"),
+            WierszSchematu(rola="srodki_pieniezne", strona="Ma", zrodlo="brutto", konto="130"),
+        ),
+    ),
     "zaliczka_wplata": SchematDekretu(
         nazwa="zaliczka_wplata",
         opis="Wpłata zaliczki od odbiorcy na rachunek bieżący",

@@ -1,0 +1,170 @@
+"""Przekształcenie JDG w jednoosobową spółkę kapitałową: data wpisu do KRS i to, co z niej wynika.
+
+Wpis zapisuje się w obu bazach, których dotyczy. Baza JDG (`rodzaj_ksiegi` = KPiR) pokazuje koniec
+KPiR, wykaz składników majątku i spis z natury na dzień wpisu. Baza spółki (`ksiegi_handlowe`)
+pokazuje początek ksiąg, termin ich otwarcia w skrzynce i stawkę CIT. Ta sama tabela
+(`przeksztalcenie`, migracja 0199) służy obu, więc rodzaj księgi bazy wybiera skutki, a nie kod
+wołający.
+
+Datę wpisu człowiek wpisuje tą usługą (CLI, okno, strona), bo program jej z niczego nie wyprowadzi.
+Program nie przenosi zobowiązań ani rozliczeń między podmiotami; sukcesja i tytuł wspólnika są
+komunikatem do sprawdzenia."""
+
+from __future__ import annotations
+
+import sqlite3
+from dataclasses import dataclass
+from datetime import date, timedelta
+
+from eliczydlo.bledy import NieprawidloweDaneError
+from eliczydlo.core import dziennik
+from eliczydlo.core.config import Konfiguracja
+from eliczydlo.core.kontekst import Kontekst
+from eliczydlo.core.transakcja import transakcja
+from eliczydlo.kpir import srodki_trwale as kpir_srodki_trwale
+from eliczydlo.podatki import cit as podatki_cit
+from eliczydlo.uslugi import zakonczenie as uslugi_zakonczenie
+from eliczydlo.uslugi.kpir import wymagaj_kpir
+from eliczydlo.uslugi.wejscie import operacja
+
+#: Termin otwarcia ksiąg na dzień zmiany formy prawnej (art. 12 ust. 1 pkt 3 ustawy o rachunkowości).
+DNI_NA_OTWARCIE_KSIAG = 15
+
+_SUKCESJA = (
+    "Sukcesja: jednoosobowa spółka powstała z przekształcenia wstępuje w przewidziane w przepisach "
+    "prawa podatkowego prawa przekształcanego przedsiębiorcy związane z działalnością, z wyjątkiem praw, "
+    "których nie można kontynuować na podstawie przepisów o opodatkowaniu spółek kapitałowych "
+    "(art. 93a § 4 ustawy Ordynacja podatkowa). Program nie przenosi zobowiązań między podmiotami."
+)
+_WSPOLNIK = (
+    "Tytuł wspólnika: wpisz i sprawdź tytuł ubezpieczenia wspólnika poleceniem "
+    "`python -m eliczydlo podatki wspolnik-okres`; od tytułu zależy DRA wspólnika. "
+    "Program tytułu nie ustala sam."
+)
+
+
+@dataclass(frozen=True)
+class WynikPrzeksztalcenia:
+    data_wpisu: date
+    #: Co z dnia wpisu wynika. Tekst gotowy dla ekranu i CLI.
+    konsekwencje: tuple[str, ...]
+    dziennik_id: int
+
+
+@dataclass(frozen=True)
+class StanPrzeksztalcenia:
+    """Odczyt bez zapisu. `data_wpisu` jest `None`, gdy wpisu nie ma. `jdg` mówi, czy baza jest
+    bazą JDG, w której wykaz i spis w ogóle się liczą."""
+
+    data_wpisu: date | None
+    jdg: bool
+    konsekwencje: tuple[str, ...]
+
+
+def konsekwencje(rodzaj_ksiegi: str, data_wpisu: date) -> tuple[str, ...]:
+    """Zdania o skutkach wpisu dla bazy o podanym rodzaju ksiąg. Terminy liczy ta funkcja,
+    a nie tekst; tekst tylko je podaje."""
+    termin_ksiag = data_wpisu + timedelta(days=DNI_NA_OTWARCIE_KSIAG)
+    if rodzaj_ksiegi == "kpir":
+        zdania = [
+            f"Ostatni dzień KPiR JDG: {(data_wpisu - timedelta(days=1)).isoformat()}. "
+            f"Od {data_wpisu.isoformat()} księgi prowadzi spółka.",
+            f"Wykaz składników majątku na dzień {data_wpisu.isoformat()} (art. 24 ust. 3f ustawy o PIT): "
+            "`python -m eliczydlo przeksztalcenie wykaz`.",
+            f"Spis z natury na dzień {data_wpisu.isoformat()} ze stawką VAT każdej pozycji "
+            "(art. 14 ust. 5 ustawy o VAT): `python -m eliczydlo przeksztalcenie spis`.",
+        ]
+    else:
+        zdania = [
+            f"Księgi spółki od {data_wpisu.isoformat()}: otwarcie w ciągu {DNI_NA_OTWARCIE_KSIAG} dni, "
+            f"do {termin_ksiag.isoformat()} (art. 12 ust. 1 pkt 3 ustawy o rachunkowości). "
+            "Do czasu otwarcia termin jest w skrzynce.",
+            f"CIT: stawki 9 % nie stosuje się w {data_wpisu.year} i {data_wpisu.year + 1} roku "
+            "(art. 19 ust. 1a pkt 2 ustawy o CIT), więc program liczy 19 %.",
+        ]
+    zdania.append(_SUKCESJA)
+    zdania.append(_WSPOLNIK)
+    return tuple(zdania)
+
+
+def stan(cfg: Konfiguracja, conn: sqlite3.Connection) -> StanPrzeksztalcenia:
+    """Czysty odczyt: data wpisu z bazy i skutki dla rodzaju ksiąg tej bazy."""
+    wpis = podatki_cit.wpis_przeksztalcenia(conn)
+    return StanPrzeksztalcenia(
+        data_wpisu=wpis,
+        jdg=cfg.rodzaj_ksiegi == "kpir",
+        konsekwencje=konsekwencje(cfg.rodzaj_ksiegi, wpis) if wpis is not None else (),
+    )
+
+
+def zapisz(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    data_wpisu: date,
+    *,
+    kontekst: Kontekst,
+) -> WynikPrzeksztalcenia:
+    """Zapisuje datę wpisu do KRS w dzienniku zdarzeń i w tabeli `przeksztalcenie`.
+
+    Druga data to decyzja, której program nie podejmuje, więc odmawia. W bazie JDG data nie może
+    wypadać przed rozpoczęciem działalności."""
+    if podatki_cit.wpis_przeksztalcenia(conn) is not None:
+        raise NieprawidloweDaneError(
+            "Wpis przekształcenia jest już w bazie. Druga data to decyzja, której program nie podejmuje.",
+            kod="przeksztalcenie.juz_zapisany",
+        )
+    if cfg.rodzaj_ksiegi == "kpir" and data_wpisu < cfg.data_rozpoczecia:
+        raise NieprawidloweDaneError(
+            f"Data wpisu {data_wpisu.isoformat()} wypada przed rozpoczęciem działalności "
+            f"({cfg.data_rozpoczecia.isoformat()}).",
+            kod="przeksztalcenie.data_przed_startem",
+        )
+    with operacja(conn, kontekst):
+        with transakcja(conn):
+            conn.execute(
+                "INSERT INTO przeksztalcenie (id, data_wpisu_krs) VALUES (1, ?)",
+                (data_wpisu.isoformat(),),
+            )
+            wpis_id = dziennik.zapisz(
+                conn,
+                "przeksztalcenie",
+                "przeksztalcenie",
+                dane_po={"data_wpisu_krs": data_wpisu.isoformat()},
+            )
+    return WynikPrzeksztalcenia(
+        data_wpisu=data_wpisu,
+        konsekwencje=konsekwencje(cfg.rodzaj_ksiegi, data_wpisu),
+        dziennik_id=wpis_id,
+    )
+
+
+def _wymagaj_wpisu(conn: sqlite3.Connection) -> date:
+    wpis = podatki_cit.wpis_przeksztalcenia(conn)
+    if wpis is None:
+        raise NieprawidloweDaneError(
+            "Brak wpisu przekształcenia: najpierw zapisz datę wpisu do KRS "
+            "(`python -m eliczydlo przeksztalcenie zapisz --data RRRR-MM-DD`).",
+            kod="przeksztalcenie.brak_wpisu",
+        )
+    return wpis
+
+
+def wykaz(cfg: Konfiguracja, conn: sqlite3.Connection) -> tuple[kpir_srodki_trwale.WierszWykazu, ...]:
+    """Wykaz składników majątku na dzień wpisu (art. 24 ust. 3f ustawy o PIT). Tylko JDG. Czysty odczyt."""
+    wymagaj_kpir(cfg)
+    return kpir_srodki_trwale.wykaz_skladnikow_na_dzien(conn, _wymagaj_wpisu(conn))
+
+
+def zapisz_spis(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    wiersze: tuple[str, ...],
+    *,
+    kontekst: Kontekst,
+    spis_pusty: bool,
+) -> uslugi_zakonczenie.WynikSpisu:
+    """Remanent końcowy JDG na dzień wpisu: ta sama funkcja co spis przy zakończeniu działalności."""
+    wymagaj_kpir(cfg)
+    return uslugi_zakonczenie.zapisz_spis_na_dzien(
+        cfg, conn, _wymagaj_wpisu(conn), wiersze, kontekst=kontekst, spis_pusty=spis_pusty
+    )

@@ -9,6 +9,7 @@
 {% block tresc %}
 {{ komunikat("uwaga" if status_vat != "czynny" else "ok", baner) }}
 {% if blad %}{{ komunikat("blad", blad) }}{% endif %}
+{% if odmowy_pozycji %}{{ komunikat("uwaga", "Plik JPK zapisano: " ~ zapisany_plik ~ ". Pozycje poza JPK: " ~ odmowy_pozycji | join(" ")) }}{% endif %}
 
 {% if okres %}
 <section aria-labelledby="naglowek-sprzedazy">
@@ -45,14 +46,14 @@
     {% if ostrzezenie_v7k %}{{ komunikat("uwaga", ostrzezenie_v7k) }}{% endif %}
     {{ komunikat("info", wykluczenia_v7k) }}
     <div class="wiersz-przyciskow">
-      {{ przycisk_pobrania("/vat-jpk/generuj-v7k", token_v7k, "Wygeneruj JPK_V7K i pobierz", [("okres", okres)], [("uzasadnienie", "Uzasadnienie korekty (tylko przy nadpłacie ponad 10 000 zł, art. 81 § 2b OP; puste przy pierwszym złożeniu)")]) }}
+      {{ przycisk_pobrania("/vat-jpk/generuj-v7k", token_v7k, "Wygeneruj JPK_V7K i pobierz", [("okres", okres)], [("uzasadnienie", "Uzasadnienie korekty (tylko przy nadpłacie ponad " ~ prog_uzasadnienia_korekty ~ ", art. 81 § 2b OP; puste przy pierwszym złożeniu)")]) }}
       <a class="przycisk" href="/vat-jpk/podglad?okres={{ okres }}&amp;typ=jpk-v7k">Podgląd JPK_V7K z pliku programu</a>
     </div>
     {{ formularz_wgrywania("/vat-jpk/podglad-plik", token_podgladu, "plik-podglad-jpk", ".xml", "8 MiB", "Podgląd JPK z pliku", [("typ", "jpk")]) }}
     {% else %}
     <div class="karta-naglowek"><h2 id="naglowek-v7m"><svg class="ikona" aria-hidden="true"><use href="{{ statyka('ikony.svg') }}#plik"/></svg>JPK_V7M za {{ okres }}</h2></div>
     <div class="wiersz-przyciskow">
-      {{ przycisk_pobrania("/vat-jpk/generuj-v7m", token_v7m, "Wygeneruj JPK_V7M i pobierz", [("okres", okres)], [("uzasadnienie", "Uzasadnienie korekty (tylko przy nadpłacie ponad 10 000 zł, art. 81 § 2b OP; puste przy pierwszym złożeniu)")]) }}
+      {{ przycisk_pobrania("/vat-jpk/generuj-v7m", token_v7m, "Wygeneruj JPK_V7M i pobierz", [("okres", okres)], [("uzasadnienie", "Uzasadnienie korekty (tylko przy nadpłacie ponad " ~ prog_uzasadnienia_korekty ~ ", art. 81 § 2b OP; puste przy pierwszym złożeniu)")]) }}
       <a class="przycisk" href="/vat-jpk?okres={{ okres }}&amp;uzgodnij=1">Uzgodnij KPiR z JPK</a>
       <a class="przycisk" href="/vat-jpk/podglad?okres={{ okres }}&amp;typ=jpk">Podgląd JPK_V7M z pliku programu</a>
     </div>

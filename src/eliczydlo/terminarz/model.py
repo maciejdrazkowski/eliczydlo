@@ -206,7 +206,7 @@ def termin_pit4(okres: str) -> Termin:
     return Termin(
         data=przesun_na_dzien_roboczy(ustawowa),
         opis=(
-            f"Zaliczki PIT od wynagrodzeń (PIT-4) za wypłaty {okres} — "
+            f"Zaliczki PIT od wynagrodżeń (PIT-4, art. 38 ust. 1 i art. 42 ust. 1 ustawy o PIT) za wypłaty {okres} — "
             "wpłata na mikrorachunek podatkowy"
         ),
         data_ustawowa=ustawowa,
@@ -230,6 +230,23 @@ def termin_wplat_ppk(okres: str) -> Termin:
         opis=(
             f"Wpłaty PPK od wypłat za {okres}: pracodawcy i uczestnika do instytucji "
             "finansowej"
+        ),
+        data_ustawowa=ustawowa,
+    )
+
+
+def termin_zryczaltowanego_podatku(data_pobrania: date) -> Termin:
+    """Wpłata zryczałtowanego podatku pobranego przy wypłacie dywidendy, zaliczki albo odsetek
+    od pożyczki wspólnika (PIT art. 42 ust. 1): 20. dnia miesiąca następującego po miesiącu
+    pobrania, z przesunięciem na dzień roboczy jak przy `termin_pit4`."""
+    rok_t, miesiac_t = _nastepny_miesiac(data_pobrania.year, data_pobrania.month)
+    ustawowa = date(rok_t, miesiac_t, REGULA_PIT4_DZIEN)
+    return Termin(
+        data=przesun_na_dzien_roboczy(ustawowa),
+        opis=(
+            f"Zryczałtowany podatek od wypłaty z {data_pobrania.strftime('%d.%m.%Y')} "
+            "(dywidenda, zaliczka albo odsetki od pożyczki wspólnika): wpłata na mikrorachunek "
+            "podatkowy"
         ),
         data_ustawowa=ustawowa,
     )
@@ -498,12 +515,14 @@ def roczne_kpir(
 
 #: Informacja o cenach transferowych (TPR) toru JDG/PIT. Podstawa
 #: sprawdzona w ELI: art. 23zf ust. 1 pkt 2 ustawy o PIT (t.j.
-#: Dz.U. 2026 poz. 592) — informację składają podmioty realizujące
-#: transakcje kontrolowane z art. 23z pkt 1 (krajowe, wyłączone z
-#: dokumentacji lokalnej), „do końca jedenastego miesiąca” po zakończeniu
+#: Dz.U. 2026 poz. 592) — informację składają podmioty obowiązane do
+#: lokalnej dokumentacji (pkt 1) i realizujące transakcje z art. 23z pkt 1 do 2
+#: lub 9 do 11 (pkt 2), „do końca jedenastego miesiąca” po zakończeniu
 #: roku podatkowego, elektronicznie (ust. 1b). Rok R → 30.11.R+1,
 # przesuwany na dzień roboczy jak inne terminy podatkowe (art. 12 
 #: Ordynacji).
+#: Od 1.01.2027 (Dz.U. 2026 poz. 1542 art. 4 pkt 3 lit. a) z art. 23z pkt 1 lit. a znika
+#: wyraz „63a i”, a pkt 2 odsyła do art. 23z pkt 1, więc zakres transakcji się zmienia.
 #: To PRZYPOMNIENIE, nie stwierdzenie obowiązku: przepis nie podaje progu
 #: kwotowego i nie rozstrzygnięto, czy MF stosuje progi z art. 23w, a to,
 #: czy faktury z znacznikiem TP są „transakcją kontrolowaną”, jest oceną
@@ -526,7 +545,7 @@ def tpr_jdg(lata_z_tp: Sequence[int]) -> list[tuple[date, str]]:
 def pit4r_roczny(lata_z_lista_plac: Sequence[int]) -> list[tuple[date, str]]:
     """Terminy PIT-4R (data ustawowa, opis) dla lat, w których są zatwierdzone listy płac.
 
-    Art. 42 ust. 1a ustawy o PIT: deklaracja w terminie do końca stycznia roku następującego
+    Art. 38 ust. 1a i art. 42 ust. 1a ustawy o PIT: deklaracja w terminie do końca stycznia roku następującego
     po roku podatkowym. Data ustawowa to 31 stycznia; przesunięcie na dzień roboczy robi
     `najblizsze` (art. 12 § 5 Ordynacji podatkowej)."""
     return [
@@ -659,6 +678,26 @@ def pit11_na_wniosek(data_wniosku: date) -> tuple[date, str]:
         data_wniosku + timedelta(days=14),
         f"PIT-11 po wniosku z {data_wniosku.strftime('%d.%m.%Y')}: informacja w 14 dni (art. 39 ust. 2)",
     )
+
+
+OPIS_ZALICZKA_PIT_KWARTALNA = "Zaliczka PIT-36L za kwartał"
+
+
+def najblizsza_zaliczka_kwartalna(od_daty: date) -> tuple[date, str]:
+    """Najbliższa zaliczka kwartalna PIT od `od_daty` (włącznie), jako termin jednorazowy.
+
+    Zaliczka kwartalna jest płatna 20. dnia miesiąca po kwartale (art. 44 ust. 6 ustawy o PIT),
+    więc kandydaci to 20 kwietnia, lipca, października i stycznia. Termin przesuwa się na dzień
+    roboczy jak każdy termin podatkowy, a przesunięta data decyduje, czy termin jeszcze nie minął."""
+    kandydaci: list[date] = []
+    for rok in (od_daty.year - 1, od_daty.year, od_daty.year + 1):
+        for koniec_kwartalu in (3, 6, 9, 12):
+            miesiac = 1 if koniec_kwartalu == 12 else koniec_kwartalu + 1
+            rok_terminu = rok + 1 if koniec_kwartalu == 12 else rok
+            ustawowa = date(rok_terminu, miesiac, 20)
+            if przesun_na_dzien_roboczy(ustawowa) >= od_daty:
+                kandydaci.append(ustawowa)
+    return min(kandydaci), OPIS_ZALICZKA_PIT_KWARTALNA
 
 
 def najblizsze(

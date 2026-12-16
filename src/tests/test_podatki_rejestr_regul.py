@@ -271,6 +271,51 @@ def test_stawki_vat_od_2024_bez_konca_okresu():
     } & set(rejestr_regul.brakujace(date(2027, 1, 1)))
 
 
+def test_stawki_vat_przed_2024_maja_okna_z_artykulow_bez_luki():
+    """Art. 146a pkt 1 i 2 ustawy o VAT: 23 % i 8 % od 1.01.2011 do 31.12.2018. Art. 146aa
+    ust. 1 pkt 1 i 2: od 1.01.2019 do 31.12.2022 (ust. 1a: niedłużej niż do końca 2022 r.).
+    Art. 146ea pkt 1 i 2: w 2023 r. 23 % i 8 %. Art. 146ef ust. 1 pkt 1 i 2: od 1.01.2024.
+    Przed 1.01.2011 rejestr nie ma okna i odmawia zamiast zgadywać."""
+    for dzien in (
+        date(2011, 1, 1),
+        date(2018, 12, 31),
+        date(2019, 1, 1),
+        date(2022, 12, 31),
+        date(2023, 1, 1),
+        date(2023, 6, 15),
+        date(2023, 12, 31),
+        date(2024, 1, 1),
+    ):
+        assert rejestr_regul.wartosc(rejestr_regul.VAT_STAWKA_PODSTAWOWA, dzien) == Decimal(
+            "0.23"
+        )
+        assert rejestr_regul.wartosc(rejestr_regul.VAT_STAWKA_OBNIZONA_8, dzien) == Decimal(
+            "0.08"
+        )
+    with pytest.raises(PodatkiError) as blad:
+        rejestr_regul.wartosc(rejestr_regul.VAT_STAWKA_PODSTAWOWA, date(2010, 12, 31))
+    assert blad.value.kod == "podatki.brak_reguly"
+
+
+def test_stawki_vat_na_granicach_2022_2023_2024_maja_podstawe_z_wlasciwego_przepisu():
+    """Ręcznie z przepisu: 31.12.2022 r. to ostatni dzień art. 146aa ust. 1 pkt 1 i 2
+    (23 % i 8 %), 1.01.2023 r. i 31.12.2023 r. to art. 146ea pkt 1 i 2 (23 % i 8 %),
+    1.01.2024 r. to art. 146ef ust. 1 pkt 1 i 2. Test czyta podstawę wskazaną przez
+    regułę, a nie tylko wartość, bo na tych dniach zmienia się przepis, nie stawka."""
+    oczekiwane = (
+        (date(2022, 12, 31), "art. 146aa ust. 1 pkt 1", "art. 146aa ust. 1 pkt 2"),
+        (date(2023, 1, 1), "art. 146ea pkt 1", "art. 146ea pkt 2"),
+        (date(2023, 6, 15), "art. 146ea pkt 1", "art. 146ea pkt 2"),
+        (date(2023, 12, 31), "art. 146ea pkt 1", "art. 146ea pkt 2"),
+        (date(2024, 1, 1), "art. 146ef ust. 1 pkt 1", "art. 146ef ust. 1 pkt 2"),
+    )
+    for dzien, podstawa_23, podstawa_8 in oczekiwane:
+        regula_23 = rejestr_regul.obowiazujaca(rejestr_regul.VAT_STAWKA_PODSTAWOWA, dzien)
+        regula_8 = rejestr_regul.obowiazujaca(rejestr_regul.VAT_STAWKA_OBNIZONA_8, dzien)
+        assert [p.jednostka for p in regula_23.podstawy] == [podstawa_23], dzien
+        assert [p.jednostka for p in regula_8.podstawy] == [podstawa_8], dzien
+
+
 def test_stawki_vat_nie_zmieniaja_stempli_zamknietych_miesiecy(
     monkeypatch: pytest.MonkeyPatch,
 ):

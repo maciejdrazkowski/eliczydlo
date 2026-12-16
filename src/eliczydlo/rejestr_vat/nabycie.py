@@ -35,6 +35,7 @@ from eliczydlo.bledy import NieprawidloweDaneError
 from eliczydlo.core.transakcja import transakcja
 from eliczydlo.faktury.model import KLUCZE_STAWEK_VAT
 from eliczydlo.podatki import profil as podatki_profil
+from eliczydlo.podatki import rejestr_regul
 from eliczydlo.podatki.momenty import obowiazek_wdt, okres_miesieczny
 from eliczydlo.rejestr_vat import model as rv
 from eliczydlo.rejestr_vat.import_uslug import klasyfikuj_dostawce
@@ -46,9 +47,6 @@ RodzajDowodu = Literal["WDT", "EKS"]
 #: Stawka 0 % wymagająca dowodu, po rodzaju dowodu (stawki faktury sprzedaży).
 _STAWKA_DOWODU: dict[str, str] = {"WDT": "0 WDT", "EKS": "0 EX"}
 
-#: Dzień 25. następnego miesiąca: termin złożenia deklaracji VAT za okres
-#: miesięczny i za kwartał (art. 103 ust. 1 i 2 ustawy o VAT).
-DZIEN_DEKLARACJI_VAT = 25
 
 _GROSZ = Decimal("0.01")
 _STO = Decimal("100")
@@ -461,7 +459,8 @@ def termin_deklaracji(okres_konca: str) -> date:
     ('RRRR-MM'): 25. dnia następnego miesiąca, przesunięty na dzień roboczy."""
     rok, miesiac = int(okres_konca[:4]), int(okres_konca[5:7])
     rok_n, miesiac_n = (rok + 1, 1) if miesiac == 12 else (rok, miesiac + 1)
-    return przesun_na_dzien_roboczy(date(rok_n, miesiac_n, DZIEN_DEKLARACJI_VAT))
+    dzien = int(rejestr_regul.wartosc(rejestr_regul.VAT_DZIEN_DEKLARACJI, date(rok_n, miesiac_n, 1)))
+    return przesun_na_dzien_roboczy(date(rok_n, miesiac_n, dzien))
 
 
 def _przesun_okres(okres: str, miesiecy: int) -> str:

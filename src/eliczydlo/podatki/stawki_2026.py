@@ -38,7 +38,7 @@ PIT_LINIOWY_STAWKA: Decimal = rejestr_regul.wartosc(
 
 #: Składka zdrowotna dla podatku liniowego — 4,9% dochodu, nie mniej niż
 #: SKLADKA_ZDROWOTNA_MINIMUM.
-#: Źródło: art. 81 ust. 2 ustawy o świadczeniach opieki zdrowotnej
+#: Źródło: art. 79a ust. 1 ustawy o świadczeniach opieki zdrowotnej
 #: finansowanych ze środków publicznych.
 SKLADKA_ZDROWOTNA_STAWKA: Decimal = rejestr_regul.wartosc(
     rejestr_regul.SKLADKA_ZDROWOTNA_STAWKA, _DZIEN_ODCZYTU

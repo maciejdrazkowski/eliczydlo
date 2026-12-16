@@ -21,14 +21,13 @@ from lxml import etree
 
 from eliczydlo.bledy import BankError
 from eliczydlo.core.kwoty import formatuj_kwote
+from eliczydlo.podatki import rejestr_regul
 
-#: Od tego dnia numer KSeF zastępuje numer faktury w komunikacie MPP dla
-#: faktury ustrukturyzowanej (art. 108a ust. 3 pkt 3 ustawy o VAT, t.j.
-#: Dz.U. 2026 poz. 1263, w brzmieniu nadanym ustawą z 5.08.2025 r., Dz.U. 2025
-#: poz. 1203, art. 2 pkt 3). Ten sam dzień obowiązuje numer KSeF w tytule
-#: przelewu za fakturę (art. 108g ust. 1), więc dopasowanie wyciągu też z niego
-#: korzysta.
-OD_KIEDY_NUMER_KSEF_W_TYTULE = date(2027, 1, 1)
+def numer_ksef_w_komunikacie(dzien: date) -> bool:
+    """Czy od tego dnia numer KSeF zastępuje numer faktury w komunikacie MPP dla faktury
+    ustrukturyzowanej (art. 108a ust. 3 pkt 3 ustawy o VAT). Ten sam dzień obowiązuje numer KSeF
+    w tytule przelewu za fakturę (art. 108g ust. 1), więc dopasowanie wyciągu też z niego korzysta."""
+    return rejestr_regul.wartosc(rejestr_regul.VAT_MPP_NUMER_KSEF_W_KOMUNIKACIE, dzien) == 1
 
 
 def czy_mpp_z_dokumentu(sciezka_xml: str | None) -> bool | None:
@@ -74,7 +73,7 @@ def komunikat_mpp_dla_faktury(
         )
     if not mpp:
         return None
-    if nr_ksef and data_platnosci >= OD_KIEDY_NUMER_KSEF_W_TYTULE:
+    if nr_ksef and numer_ksef_w_komunikacie(data_platnosci):
         numer = f"numer KSeF {nr_ksef}"
     else:
         numer = f"numer faktury {numer_faktury}"

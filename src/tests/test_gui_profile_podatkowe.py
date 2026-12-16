@@ -27,7 +27,12 @@ from PySide6.QtWidgets import QDialog, QInputDialog, QMessageBox
 from eliczydlo.core import db
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.gui import polecenia
-from eliczydlo.gui.screens.profile_podatkowe import EkranProfilePodatkowe, _ProfilDialog
+from eliczydlo.gui.screens.profile_podatkowe import (
+    _POL_DANE,
+    _POL_METODA,
+    EkranProfilePodatkowe,
+    _ProfilDialog,
+)
 from eliczydlo.gui.watek_bazy import WatekBazy
 from eliczydlo.podatki import profil as podatki_profil
 from eliczydlo.podatki import urzedy as podatki_urzedy
@@ -91,6 +96,7 @@ def _zapisz_profil_wprost(
     kod_urzedu_skarbowego: str = "1435",
     nazwa_urzedu: str = "US Warszawa-Śródmieście",
     adres_urzedu: str = "ul. Marszałkowska 100/102, 00-017 Warszawa",
+    metoda_kasowa: bool | None = None,
 ) -> int:
     """Seed bezpośrednio przez `podatki.profil.zapisz` (nie przez adapter
     GUI) — dokładnie ten sam wzorzec co `_dodaj_fakture_sprzedazy` w
@@ -106,6 +112,7 @@ def _zapisz_profil_wprost(
         kod_urzedu_skarbowego=kod_urzedu_skarbowego,
         nazwa_urzedu=nazwa_urzedu,
         adres_urzedu=adres_urzedu,
+        metoda_kasowa=metoda_kasowa,
     )
 
 
@@ -567,6 +574,31 @@ def test_dialog_wylaczenia_art113_aktywne_tylko_przy_zwolnieniu(qtbot):
     assert dialog.wylaczenia_art113() is None
 
 
+def test_dialog_kwartalny_bez_metody_kasowej_odmawia_a_tak_przechodzi(qtbot, monkeypatch):
+    """Kwartalny JPK bez odpowiedzi o metodę kasową (art. 21 ust. 1 ustawy o VAT) to odmowa „Uzupełnij" w oknie.
+    Odpowiedź „tak” przechodzi i wraca jako `True` (art. 99 ust. 2: mały podatnik na metodzie kasowej składa
+    deklaracje kwartalne)."""
+    dialog = _ProfilDialog("Test", None, podatki_urzedy.WYKAZ)
+    qtbot.addWidget(dialog)
+    dialog._czestotliwosc_jpk.setCurrentIndex(dialog._czestotliwosc_jpk.findData("kwartalna"))
+    dialog._kod_urzedu.setCurrentIndex(dialog._kod_urzedu.findData("0202"))
+    dialog._adres_urzedu.setText("ul. Testowa 1, 00-001 Warszawa")
+    ostrzezenia: list[str] = []
+    monkeypatch.setattr(
+        QMessageBox,
+        "warning",
+        lambda parent, tytul, tekst, *a, **kw: ostrzezenia.append(tekst),
+    )
+    dialog._sprobuj_zaakceptowac()
+    assert ostrzezenia and "metoda kasowa" in ostrzezenia[0]
+    assert dialog.result() != QDialog.DialogCode.Accepted
+
+    dialog._metoda_kasowa.setCurrentIndex(dialog._metoda_kasowa.findData("tak"))
+    dialog._sprobuj_zaakceptowac()
+    assert dialog.result() == QDialog.DialogCode.Accepted
+    assert dialog.metoda_kasowa() is True
+
+
 def _zawieszenie_wprost(conn: sqlite3.Connection, od: str, do: str) -> None:
     conn.execute(
         "INSERT INTO okres_zawieszenia (od, do, podstawa) VALUES (?, ?, ?)",
@@ -601,6 +633,87 @@ def test_okno_pokazuje_zawieszenia_i_usuwa_zaznaczony_okres(qtbot, watek_gotowy)
     conn = db.polacz(sciezka_bazy)
     assert uslugi_zawieszenie.lista(conn) == []
     conn.close()
+def test_dialog_nowe_wybory_startuja_bez_odpowiedzi(qtbot):
+    """Sposób zaliczek i pośrednik startują jako brak odpowiedzi (`None`), a nie domyślnie.
+
+    Program nie zgaduje ani sposobu wpłat (brak wyboru = zaliczki miesięczne, jak dotychczas),
+    ani statusu pośrednika (brak odpowiedzi = limit standardowy)."""
+    dialog = _ProfilDialog("Test", None, podatki_urzedy.WYKAZ)
+    qtbot.addWidget(dialog)
+    assert dialog.zaliczki_sposob() is None
+    assert dialog.posrednik() is None
+
+
+def test_dialog_zwraca_wybrany_sposob_i_posrednika(qtbot):
+    dialog = _ProfilDialog("Test", None, podatki_urzedy.WYKAZ)
+    qtbot.addWidget(dialog)
+    dialog._zaliczki_sposob.setCurrentIndex(dialog._zaliczki_sposob.findData("kwartalne"))
+    dialog._posrednik.setCurrentIndex(dialog._posrednik.findData("tak"))
+    assert dialog.zaliczki_sposob() == "kwartalne"
+    assert dialog.posrednik() is True
+
+
+def _metoda_kasowa_w_bazie(sciezka_bazy, id_profilu: int) -> int | None:
+    conn = db.polacz(sciezka_bazy)
+    try:
+        return conn.execute(
+            "SELECT metoda_kasowa FROM profil_podatkowy WHERE id = ?", (id_profilu,)
+        ).fetchone()[0]
+    finally:
+        conn.close()
+
+
+def _odpowiedz_w_pytaniu_metody(monkeypatch, napis: str) -> None:
+    """Pytanie o metodę kasową to `QMessageBox` z przyciskami „Tak”, „Nie” i „Anuluj”. Zapadka
+    okien łapie `exec` i nie odda kliknięcia, więc za kliknięty uznajemy przycisk o tym napisie."""
+    monkeypatch.setattr(
+        QMessageBox,
+        "clickedButton",
+        lambda self: next(p for p in self.buttons() if p.text() == napis),
+    )
+
+
+def test_metoda_kasowa_z_ekranu_zapisuje_odpowiedz_w_profilu(qtbot, watek_gotowy, pomost_zadan, monkeypatch):
+    cfg, watek, sciezka_bazy = watek_gotowy
+    conn = db.polacz(sciezka_bazy)
+    # Kwartalny profil z odpowiedzią „nie” można zmienić na „tak” (art. 99 ust. 2 ustawy o VAT).
+    id_profilu = _zapisz_profil_wprost(
+        conn,
+        obowiazuje_od=date(2026, 1, 1),
+        czestotliwosc_jpk="kwartalna",
+        metoda_kasowa=False,
+    )
+    conn.close()
+
+    ekran = EkranProfilePodatkowe(cfg, watek)
+    qtbot.addWidget(ekran)
+    _pokaz_i_czekaj(qtbot, ekran)
+    ekran._tabela_profili.selectRow(0)
+    assert ekran._przycisk_metoda.isEnabled()
+    _odpowiedz_w_pytaniu_metody(monkeypatch, "Tak")
+
+    with pomost_zadan.czekaj_na(qtbot, _POL_METODA, _POL_DANE):
+        ekran._przycisk_metoda.click()
+
+    assert _metoda_kasowa_w_bazie(sciezka_bazy, id_profilu) == 1
+
+
+def test_metoda_kasowa_z_ekranu_bez_czynnego_vat_nie_zapisuje(qtbot, watek_gotowy, pomost_zadan, monkeypatch):
+    cfg, watek, sciezka_bazy = watek_gotowy
+    conn = db.polacz(sciezka_bazy)
+    id_profilu = _zapisz_profil_wprost(conn, obowiazuje_od=date(2026, 1, 1), status_vat="zwolniony")
+    conn.close()
+
+    ekran = EkranProfilePodatkowe(cfg, watek)
+    qtbot.addWidget(ekran)
+    _pokaz_i_czekaj(qtbot, ekran)
+    ekran._tabela_profili.selectRow(0)
+    _odpowiedz_w_pytaniu_metody(monkeypatch, "Tak")
+
+    ekran._przycisk_metoda.click()
+    qtbot.waitUntil(lambda: any(i == _POL_METODA for i, _ in pomost_zadan.bledy), timeout=5000)
+
+    assert _metoda_kasowa_w_bazie(sciezka_bazy, id_profilu) is None
 
 
 def test_okno_ustawia_metode_kasowa_okresu_zawieszenia(qtbot, watek_gotowy, monkeypatch):

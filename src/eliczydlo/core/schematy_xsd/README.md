@@ -432,6 +432,15 @@ Zdalne odwołania rozwiązują się lokalnie przez `uri_mapper` (`core/xsd.py`),
 | `PIT_O(31)_Z28_v1-0E.xsd` | `http://crd.gov.pl/xml/schematy/dziedzinowe/mf/2026/08/24/eD/PITO28/` | `http://crd.gov.pl/xml/schematy/dziedzinowe/mf/2026/08/24/eD/PITO28/PIT_O(31)_Z28_v1-0E.xsd` | `2d5090dff719b4701a89483d6248c2275abb713984e969ccd0a8a167984b7300` |
 | `PIT-28_B(20)_Z_v2-0E.xsd` | `http://crd.gov.pl/xml/schematy/dziedzinowe/mf/2026/08/27/eD/PIT28B/` | `http://crd.gov.pl/xml/schematy/dziedzinowe/mf/2026/08/27/eD/PIT28B/PIT-28_B(20)_Z_v2-0E.xsd` | `2c050150d3fe806d3837338a477a1ab849ab95a4ed27ca3f5a4da56af9b5b860` |
 
+## CIT-8E(5) — deklaracja ryczałtu od dochodów spółek (estoński CIT)
+
+| Plik | `targetNamespace` | Pobrano z | Data | Powód obecności |
+|---|---|---|---|---|
+| `CIT-8E(5)_v1-0E_schemat.xsd` | `http://crd.gov.pl/wzor/2026/10/22/14411/` | `http://crd.gov.pl/wzor/2026/10/22/14411/schemat.xsd` (wzór 2026/10/22/14411; `wyroznik.xml`: wzór stosuje się do dochodów w roku podatkowym rozpoczętym po 31.12.2026) | 16.12.2026 | Walidacja XML deklaracji CIT-8E przed zapisem pliku (`podatki/cit8e_xml.py`). Plik bez edycji, końce linii LF jak w źródle. SHA-256: `92150e7e8afa3b9f56d0cffb0cffedfda6f124ca25eea06dcf90b3dd6294d8c7`. |
+| `CIT_EZ(3)_Z_v3-0E.xsd` | `http://crd.gov.pl/xml/schematy/dziedzinowe/mf/2026/10/07/eD/CITEZ/` | `http://crd.gov.pl/xml/schematy/dziedzinowe/mf/2026/10/07/eD/CITEZ/CIT_EZ(3)_Z_v3-0E.xsd` (import schematu CIT-8E, załącznik CIT/EZ) | 16.12.2026 | Import schematu CIT-8E, bez którego walidacja nie przechodzi offline. Bajt w bajt z adresu importu. SHA-256: `1fa17011e47b6875d7065b89ddf95af03cdd6dba3cf6cf61d989a8caef09b11c`. Importy `StrukturyDanych_v12-0E`, `KodyUrzedowSkarbowych_v8-0E`, `KodyKrajow_v14-0E` i `ORD-ZU(3)_v12-0E` są w repo i mają te same sumy co pliki pobrane z adresów importu schematu CIT-8E. |
+
+Przed rokiem podatkowym 2027 sprawdź, czy MF nie wydał nowego wzoru CIT-8E. Nowy wzór to nowy plik obok tego, nie podmiana.
+
 ## PIT-8AR(14) — roczna deklaracja o zryczałtowanym podatku płatnika, wzór 1-0E (od dochodów 2024)
 
 Wzór z crd.gov.pl (`http://crd.gov.pl/wzor/2024/10/10/13525/`, `schemat.xsd` pobrany 16.12.2026). Wyróżnik 13525 podaje wariant 14 i zastosowanie do dochodów od 1 stycznia 2024 r., podstawa: art. 45b ust. 1 pkt 1 ustawy o PIT. `kodSystemowy` w schemacie to „PT-8AR (14)”, tak jak go podaje wzór.

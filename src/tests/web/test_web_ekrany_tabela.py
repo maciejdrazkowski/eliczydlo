@@ -25,7 +25,15 @@ from fastapi import APIRouter
 
 from eliczydlo.bledy import KonfiguracjaError
 from eliczydlo.core import config as core_config
+from eliczydlo.uslugi import inicjacja
 from eliczydlo.web import ekrany, ekrany_gui, trasy
+from tests.conftest import (
+    DATA_ROZPOCZECIA_TESTOWA,
+    NIP_TESTOWY,
+    NIP_TESTOWY_SPOLKA,
+    kontekst_testowy,
+    uzupelnij_braki_konfiguracji,
+)
 from tests.test_architektura import PACKAGE_ROOT, _parsuj
 
 GUI = PACKAGE_ROOT / "gui"
@@ -35,6 +43,11 @@ EKRANY_PLIKI = {
 TORY_Z_NAZW = {
     "TYLKO_KPIR": ekrany_gui.TOR_KPIR,
     "TYLKO_KSIEGI_HANDLOWE": ekrany_gui.TOR_KSIEGI_HANDLOWE,
+}
+# Druga oś nawigacji: pole `formy=` pozycji (JDG i spółka cywilna) mapuje na tor strony.
+TORY_Z_FORM = {
+    "TYLKO_JDG": ekrany_gui.TOR_JDG,
+    "TYLKO_SPOLKA_CYWILNA": ekrany_gui.TOR_SPOLKA_CYWILNA,
 }
 
 
@@ -54,6 +67,10 @@ def _nawigacja_okna() -> dict[str, tuple[str, str, str]]:
             nazwa = wezel.args[3]
             assert isinstance(nazwa, ast.Name), ast.dump(nazwa)
             tor = TORY_Z_NAZW[nazwa.id]
+        for slowo in wezel.keywords:
+            if slowo.arg == "formy":
+                assert isinstance(slowo.value, ast.Name), ast.dump(slowo.value)
+                tor = TORY_Z_FORM[slowo.value.id]
         wynik[tekst(wezel.args[2])] = (tekst(wezel.args[0]), grupa, tor)
 
     for przypisanie in drzewo.body:
@@ -197,24 +214,70 @@ def _rejestr_wszystkich() -> tuple[ekrany.Zarejestrowany, ...]:
     )
 
 
-@pytest.mark.parametrize("forma", ["jdg", "spolka"])
-def test_menu_ukrywa_pozycje_drugiego_toru(dwa_podmioty_jdg_i_spolka, forma):
-    wynik = getattr(dwa_podmioty_jdg_i_spolka, forma)
-    cfg = core_config.wczytaj(sciezka_config=wynik.plik_config)
-    handlowe = forma == "spolka"
+NIP_TESTOWY_CYWILNA = "6312000059"
+
+
+@pytest.fixture
+def trzy_formy(tmp_path, _rejestr_podmiotow_pod_tmp) -> dict[str, core_config.Konfiguracja]:
+    """JDG, spółka z o.o. (`sp_zoo`) i spółka cywilna, każda założona procedurą `zaloz_podmiot`
+    w osobnym katalogu, z jednym rejestrem i jednym katalogiem sekretów."""
+    sekrety = tmp_path / "sekrety-trzy-formy"
+    sekrety.mkdir()
+    wynik: dict[str, core_config.Konfiguracja] = {}
+    for forma, nip in (("jdg", NIP_TESTOWY), ("sp_zoo", NIP_TESTOWY_SPOLKA), ("sp_cywilna", NIP_TESTOWY_CYWILNA)):
+        zalozony = inicjacja.zaloz_podmiot(
+            tmp_path / f"firma-{forma}",
+            kontekst=kontekst_testowy(reason="menu", nip=nip),
+            nip=nip,
+            nazwa=f"Firma {forma}",
+            data_rozpoczecia=DATA_ROZPOCZECIA_TESTOWA,
+            sekrety_katalog=sekrety.as_posix(),
+            rejestr=_rejestr_podmiotow_pod_tmp,
+            forma_prawna=forma,
+        )
+        uzupelnij_braki_konfiguracji(zalozony.plik_config)
+        wynik[forma] = core_config.wczytaj(sciezka_config=zalozony.plik_config)
+    return wynik
+
+
+def _widoczny_w_formie(tor: str, forma: str) -> bool:
+    """Oczekiwany predykat toru strony dla formy prawnej (lustro `ekrany.dostepny`)."""
+    return {
+        ekrany_gui.TOR_OBA: True,
+        ekrany_gui.TOR_JDG: forma == "jdg",
+        ekrany_gui.TOR_SPOLKA_CYWILNA: forma == "sp_cywilna",
+        ekrany_gui.TOR_KPIR: forma in ("jdg", "sp_cywilna"),
+        ekrany_gui.TOR_KSIEGI_HANDLOWE: forma == "sp_zoo",
+    }[tor]
+
+
+@pytest.mark.parametrize("forma", ["jdg", "sp_cywilna", "sp_zoo"])
+def test_menu_pokazuje_dokladnie_ekrany_toru_formy(trzy_formy, forma):
+    cfg = trzy_formy[forma]
     menu = ekrany.menu_dla(cfg, "/ksiegi_dziennik", _rejestr_wszystkich())
     widoczne = {p.etykieta for g in menu for p in g.pozycje}
-    oczekiwane = {
-        e.etykieta
-        for e in ekrany_gui.EKRANY
-        if e.tor == ekrany_gui.TOR_OBA
-        or e.tor == (ekrany_gui.TOR_KSIEGI_HANDLOWE if handlowe else ekrany_gui.TOR_KPIR)
-    }
+    oczekiwane = {e.etykieta for e in ekrany_gui.EKRANY if _widoczny_w_formie(e.tor, forma)}
     assert widoczne == oczekiwane
-    assert ("KPiR" in widoczne) is (not handlowe)
-    assert ("Dziennik" in widoczne) is handlowe
     aktywne = [p.etykieta for g in menu for p in g.pozycje if p.aktywna]
-    assert aktywne == (["Dziennik"] if handlowe else [])
+    assert aktywne == (["Dziennik"] if forma == "sp_zoo" else [])
+
+
+def test_menu_rozdziela_pit_jdg_od_wspolnikow_spolki_cywilnej(trzy_formy):
+    """PIT osoby fizycznej jest tylko w menu JDG, a wspólnicy tylko w menu spółki cywilnej.
+    Spółka cywilna prowadzi KPiR jak JDG, więc `KPiR` i `Remanenty` zostają jej obu."""
+    menu = {forma: {p.etykieta for g in ekrany.menu_dla(trzy_formy[forma], "/", _rejestr_wszystkich()) for p in g.pozycje}
+            for forma in ("jdg", "sp_cywilna", "sp_zoo")}
+    for etykieta in ("Podatki", "Ryczałt", "Podsumowanie", "Rozliczenie roczne", "PIT-11 i danina", "Podatki lokalne"):
+        assert etykieta in menu["jdg"], etykieta
+        assert etykieta not in menu["sp_cywilna"], etykieta
+        assert etykieta not in menu["sp_zoo"], etykieta
+    assert "Wspólnicy spółki cywilnej" in menu["sp_cywilna"]
+    assert "Wspólnicy spółki cywilnej" not in menu["jdg"]
+    assert "Wspólnicy spółki cywilnej" not in menu["sp_zoo"]
+    assert {"KPiR", "Remanenty"} <= menu["jdg"] & menu["sp_cywilna"]
+    assert {"KPiR", "Remanenty"}.isdisjoint(menu["sp_zoo"])
+    assert {"Dziennik", "Plan kont"} <= menu["sp_zoo"]
+    assert {"Dziennik", "Plan kont"}.isdisjoint(menu["sp_cywilna"])
 
 
 def test_menu_pokazuje_tylko_zarejestrowane_ekrany_w_kolejnosci_okna(dwa_podmioty_jdg_i_spolka):

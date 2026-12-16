@@ -1,0 +1,1783 @@
+<?xml version="1.0" encoding="UTF-8"?><xsd:schema xmlns:xsd="http://www.w3.org/2001/XMLSchema" xmlns:czez="http://crd.gov.pl/xml/schematy/dziedzinowe/mf/2026/10/07/eD/CITEZ/" xmlns:etd="http://crd.gov.pl/xml/schematy/dziedzinowe/mf/2022/09/13/eD/DefinicjeTypy/" xmlns:kk="http://crd.gov.pl/xml/schematy/dziedzinowe/mf/2026/08/11/eD/KodyKrajow/" xmlns:kus="http://crd.gov.pl/xml/schematy/dziedzinowe/mf/2022/01/05/eD/KodyUrzedowSkarbowych/" xmlns:tns="http://crd.gov.pl/wzor/2026/10/22/14411/" xmlns:zzu="http://crd.gov.pl/xml/schematy/dziedzinowe/mf/2026/08/28/eD/ORDZU/" targetNamespace="http://crd.gov.pl/wzor/2026/10/22/14411/" elementFormDefault="qualified" attributeFormDefault="unqualified" xml:lang="pl">
+	<xsd:import namespace="http://crd.gov.pl/xml/schematy/dziedzinowe/mf/2026/10/07/eD/CITEZ/" schemaLocation="http://crd.gov.pl/xml/schematy/dziedzinowe/mf/2026/10/07/eD/CITEZ/CIT_EZ(3)_Z_v3-0E.xsd"/>
+	<xsd:import namespace="http://crd.gov.pl/xml/schematy/dziedzinowe/mf/2026/08/28/eD/ORDZU/" schemaLocation="http://crd.gov.pl/xml/schematy/dziedzinowe/mf/2026/08/28/eD/ORDZU/ORD-ZU(3)_v12-0E.xsd"/>
+	<xsd:import namespace="http://crd.gov.pl/xml/schematy/dziedzinowe/mf/2026/08/11/eD/KodyKrajow/" schemaLocation="http://crd.gov.pl/xml/schematy/dziedzinowe/mf/2026/08/11/eD/KodyKrajow/KodyKrajow_v14-0E.xsd"/>
+	<xsd:import namespace="http://crd.gov.pl/xml/schematy/dziedzinowe/mf/2022/09/13/eD/DefinicjeTypy/" schemaLocation="http://crd.gov.pl/xml/schematy/dziedzinowe/mf/2022/09/13/eD/DefinicjeTypy/StrukturyDanych_v12-0E.xsd"/>
+	<xsd:import namespace="http://crd.gov.pl/xml/schematy/dziedzinowe/mf/2022/01/05/eD/KodyUrzedowSkarbowych/" schemaLocation="http://crd.gov.pl/xml/schematy/dziedzinowe/mf/2022/01/05/eD/KodyUrzedowSkarbowych/KodyUrzedowSkarbowych_v8-0E.xsd"/>
+	<!--Podatnik wybierając ryczałt stosuje wyłącznie przepisy rozdziału 6b ustawy.-->
+	<!-- -->
+	<!--Rokiem podatkowym podatnika opodatkowanego ryczałtem jest rok obrotowy w rozumieniu przepisów o rachunkowości.-->
+	<!-- -->
+	<!--Formularz dotyczy podatników, którzy prowadzą działalność w formie spółki z ograniczoną odpowiedzialnością, spółki akcyjnej, prostej spółki akcyjnej, spółki komandytowej, spółki komandytowo-akcyjnej, której odpowiednio udziałowcami, akcjonariuszami lub wspólnikami są wyłącznie osoby fizyczne nieposiadające praw majątkowych związanych z prawem do otrzymania świadczenia jako założyciele (fundatorzy) lub beneficjenci fundacji, trustu lub innego podmiotu albo stosunku prawnego o charakterze powierniczym, z wyłączeniem fundatorów i beneficjentów fundacji rodzinnej.-->
+	<!-- -->
+	<!--Ilekroć jest mowa o urzędzie skarbowym, w tym urzędzie skarbowym, do którego jest adresowana deklaracja - oznacza to urząd skarbowy, przy pomocy którego właściwy dla podatnika naczelnik urzędu skarbowego wykonuje swoje zadania.-->
+	<xsd:complexType name="TNaglowek">
+		<xsd:annotation>
+			<xsd:documentation>Nagłówek deklaracji</xsd:documentation>
+		</xsd:annotation>
+		<xsd:sequence>
+			<xsd:element name="KodFormularza">
+				<xsd:complexType>
+					<xsd:simpleContent>
+						<xsd:extension base="tns:TKodFormularza">
+							<xsd:attribute name="kodSystemowy" type="xsd:string" use="required" fixed="CIT-8E (5)"/>
+							<xsd:attribute name="kodPodatku" type="xsd:string" use="required" fixed="CIT"/>
+							<xsd:attribute name="rodzajZobowiazania" type="xsd:token" use="required" fixed="Z"/>
+							<xsd:attribute name="wersjaSchemy" type="xsd:string" use="required" fixed="1-0E"/>
+						</xsd:extension>
+					</xsd:simpleContent>
+				</xsd:complexType>
+			</xsd:element>
+			<xsd:element name="WariantFormularza">
+				<xsd:simpleType>
+					<xsd:restriction base="xsd:byte">
+						<xsd:enumeration value="5"/>
+					</xsd:restriction>
+				</xsd:simpleType>
+			</xsd:element>
+			<xsd:element name="CelZlozenia">
+				<xsd:complexType>
+					<xsd:simpleContent>
+						<xsd:extension base="etd:TCelZlozenia">
+							<xsd:attribute name="poz" type="xsd:string" use="required" fixed="P_7"/>
+						</xsd:extension>
+					</xsd:simpleContent>
+				</xsd:complexType>
+			</xsd:element>
+			<xsd:element name="OkresOd">
+				<xsd:complexType>
+					<xsd:simpleContent>
+						<xsd:extension base="tns:TLData">
+							<xsd:attribute name="poz" type="xsd:string" use="required" fixed="P_4"/>
+						</xsd:extension>
+					</xsd:simpleContent>
+				</xsd:complexType>
+			</xsd:element>
+			<xsd:element name="OkresDo">
+				<xsd:complexType>
+					<xsd:simpleContent>
+						<xsd:extension base="tns:TLData">
+							<xsd:attribute name="poz" type="xsd:string" use="required" fixed="P_5"/>
+						</xsd:extension>
+					</xsd:simpleContent>
+				</xsd:complexType>
+			</xsd:element>
+			<xsd:element name="KodUrzedu" type="kus:TKodUS"/>
+		</xsd:sequence>
+	</xsd:complexType>
+	<xsd:simpleType name="TKodFormularza">
+		<xsd:annotation>
+			<xsd:documentation>Symbol wzoru formularza</xsd:documentation>
+		</xsd:annotation>
+		<xsd:restriction base="xsd:string">
+			<xsd:enumeration value="CIT-8E"/>
+		</xsd:restriction>
+	</xsd:simpleType>
+	<xsd:simpleType name="TAdresEmail">
+		<xsd:annotation>
+			<xsd:documentation>Adres poczty elektronicznej</xsd:documentation>
+		</xsd:annotation>
+		<xsd:restriction base="xsd:token">
+			<xsd:minLength value="3"/>
+			<xsd:maxLength value="255"/>
+			<xsd:pattern value="(.)+@(.)+"/>
+		</xsd:restriction>
+	</xsd:simpleType>
+	<xsd:simpleType name="TLData">
+		<xsd:annotation>
+			<xsd:documentation>Ograniczenie dla daty okresu</xsd:documentation>
+		</xsd:annotation>
+		<xsd:restriction base="etd:TData">
+			<xsd:minInclusive value="2027-01-01"/>
+		</xsd:restriction>
+	</xsd:simpleType>
+	<xsd:simpleType name="TKodPocztowy">
+		<xsd:annotation>
+			<xsd:documentation>Kod pocztowy</xsd:documentation>
+		</xsd:annotation>
+		<xsd:restriction base="xsd:string">
+			<xsd:pattern value="((\d{2})-(\d{3}))"/>
+		</xsd:restriction>
+	</xsd:simpleType>
+	<xsd:complexType name="TAdres">
+		<xsd:annotation>
+			<xsd:documentation>Dane określające adres</xsd:documentation>
+		</xsd:annotation>
+		<xsd:choice>
+			<xsd:sequence>
+				<xsd:element name="AdresPol" type="tns:TAdresPolski"/>
+			</xsd:sequence>
+			<xsd:sequence>
+				<xsd:element name="AdresZagr" type="tns:TAdresZagraniczny"/>
+			</xsd:sequence>
+		</xsd:choice>
+	</xsd:complexType>
+	<xsd:complexType name="TAdresPolski">
+		<xsd:annotation>
+			<xsd:documentation>Informacje opisujące adres polski</xsd:documentation>
+		</xsd:annotation>
+		<xsd:sequence>
+			<xsd:element name="KodKraju">
+				<xsd:annotation>
+					<xsd:documentation>Kraj</xsd:documentation>
+				</xsd:annotation>
+				<xsd:simpleType>
+					<xsd:restriction base="kk:TKodKraju">
+						<xsd:enumeration value="PL"/>
+					</xsd:restriction>
+				</xsd:simpleType>
+			</xsd:element>
+			<xsd:element name="Wojewodztwo" type="etd:TJednAdmin">
+				<xsd:annotation>
+					<xsd:documentation>Województwo</xsd:documentation>
+				</xsd:annotation>
+			</xsd:element>
+			<xsd:element name="Powiat" type="etd:TJednAdmin">
+				<xsd:annotation>
+					<xsd:documentation>Powiat</xsd:documentation>
+				</xsd:annotation>
+			</xsd:element>
+			<xsd:element name="Gmina" type="etd:TJednAdmin">
+				<xsd:annotation>
+					<xsd:documentation>Gmina</xsd:documentation>
+				</xsd:annotation>
+			</xsd:element>
+			<xsd:element name="Ulica" type="etd:TUlica" minOccurs="0">
+				<xsd:annotation>
+					<xsd:documentation>Ulica</xsd:documentation>
+				</xsd:annotation>
+			</xsd:element>
+			<xsd:element name="NrDomu" type="etd:TNrBudynku">
+				<xsd:annotation>
+					<xsd:documentation>Nr domu</xsd:documentation>
+				</xsd:annotation>
+			</xsd:element>
+			<xsd:element name="NrLokalu" type="etd:TNrLokalu" minOccurs="0">
+				<xsd:annotation>
+					<xsd:documentation>Nr lokalu</xsd:documentation>
+				</xsd:annotation>
+			</xsd:element>
+			<xsd:element name="Miejscowosc" type="etd:TMiejscowosc">
+				<xsd:annotation>
+					<xsd:documentation>Miejscowość</xsd:documentation>
+				</xsd:annotation>
+			</xsd:element>
+			<xsd:element name="KodPocztowy" type="tns:TKodPocztowy">
+				<xsd:annotation>
+					<xsd:documentation>Kod pocztowy</xsd:documentation>
+				</xsd:annotation>
+			</xsd:element>
+		</xsd:sequence>
+	</xsd:complexType>
+	<xsd:complexType name="TAdresZagraniczny">
+		<xsd:annotation>
+			<xsd:documentation>Informacje opisujące adres zagraniczny</xsd:documentation>
+		</xsd:annotation>
+		<xsd:sequence>
+			<xsd:element name="KodKraju">
+				<xsd:annotation>
+					<xsd:documentation>Kraj</xsd:documentation>
+				</xsd:annotation>
+				<xsd:simpleType>
+					<xsd:restriction base="kk:TKodKraju">
+						<xsd:pattern value="P[A-KM-Z]"/>
+						<xsd:pattern value="[A-OQ-Z][A-Z]"/>
+					</xsd:restriction>
+				</xsd:simpleType>
+			</xsd:element>
+			<xsd:element name="KodPocztowy" type="etd:TKodPocztowy" minOccurs="0">
+				<xsd:annotation>
+					<xsd:documentation>Kod pocztowy</xsd:documentation>
+				</xsd:annotation>
+			</xsd:element>
+			<xsd:element name="Miejscowosc" type="etd:TMiejscowosc">
+				<xsd:annotation>
+					<xsd:documentation>Miejscowość</xsd:documentation>
+				</xsd:annotation>
+			</xsd:element>
+			<xsd:element name="Ulica" type="etd:TUlica" minOccurs="0">
+				<xsd:annotation>
+					<xsd:documentation>Ulica</xsd:documentation>
+				</xsd:annotation>
+			</xsd:element>
+			<xsd:element name="NrDomu" type="etd:TNrBudynku" minOccurs="0">
+				<xsd:annotation>
+					<xsd:documentation>Nr domu</xsd:documentation>
+				</xsd:annotation>
+			</xsd:element>
+			<xsd:element name="NrLokalu" type="etd:TNrLokalu" minOccurs="0">
+				<xsd:annotation>
+					<xsd:documentation>Nr lokalu</xsd:documentation>
+				</xsd:annotation>
+			</xsd:element>
+		</xsd:sequence>
+	</xsd:complexType>
+	<xsd:complexType name="TOsobaNiefizyczna2">
+		<xsd:annotation>
+			<xsd:documentation>Podstawowy zestaw danych o osobie niefizycznej</xsd:documentation>
+		</xsd:annotation>
+		<xsd:sequence>
+			<xsd:element name="OsobaNiefizyczna" type="etd:TIdentyfikatorOsobyNiefizycznej1"/>
+			<xsd:element name="AdresSiedziby">
+				<xsd:complexType>
+					<xsd:complexContent>
+						<xsd:extension base="tns:TAdres">
+							<xsd:attribute name="rodzajAdresu" type="xsd:string" use="required" fixed="RAD"/>
+						</xsd:extension>
+					</xsd:complexContent>
+				</xsd:complexType>
+			</xsd:element>
+		</xsd:sequence>
+	</xsd:complexType>
+	<xsd:element name="Deklaracja">
+		<xsd:annotation>
+			<xsd:documentation>Deklaracja o wysokości osiągniętego dochodu i należnego ryczałtu od dochodów spółek</xsd:documentation>
+		</xsd:annotation>
+		<xsd:complexType>
+			<xsd:sequence>
+				<xsd:element name="Naglowek" type="tns:TNaglowek">
+					<xsd:annotation>
+						<xsd:documentation>Nagłówek deklaracji</xsd:documentation>
+					</xsd:annotation>
+				</xsd:element>
+				<xsd:element name="Podmiot1">
+					<xsd:complexType>
+						<xsd:complexContent>
+							<xsd:extension base="tns:TOsobaNiefizyczna2">
+								<xsd:attribute name="rola" type="xsd:string" use="required" fixed="Podatnik"/>
+							</xsd:extension>
+						</xsd:complexContent>
+					</xsd:complexType>
+				</xsd:element>
+				<xsd:element name="PozycjeSzczegolowe">
+					<xsd:annotation>
+						<xsd:documentation>Informacja o załącznikach, podstawa opodatkowania, należny ryczałt i zapłacony ryczałt, osoba do kontaktu podatnika</xsd:documentation>
+					</xsd:annotation>
+					<xsd:complexType>
+						<xsd:sequence>
+							<xsd:element name="P_8" type="etd:TWybor1_2" minOccurs="0">
+								<xsd:annotation>
+									<xsd:documentation>Rodzaj korekty. Wartość: 1 - korekta deklaracji, o której mowa w art. 81 Ordynacji podatkowej, 2 - korekta deklaracji, o której mowa w art. 81b § 1a Ordynacji podatkowej</xsd:documentation>
+								</xsd:annotation>
+								<!--Ilekroć jest mowa o Ordynacji podatkowej, oznacza to ustawę z dnia 29 sierpnia 1997 r. - Ordynacja podatkowa.-->
+								<!-- -->
+								<!--Korekta składana w toku postępowania podatkowego w przypadku unikania opodatkowania; korektę składa się wraz z uzasadnieniem przyczyn korekty.-->
+							</xsd:element>
+							<!--B.3. Dane dodatkowe-->
+							<xsd:sequence minOccurs="0">
+								<xsd:element name="P_19" type="etd:TWybor1_2" minOccurs="0">
+									<xsd:annotation>
+										<xsd:documentation>Podatnik osiągnął w roku podatkowym przychody (dochody) z działalności prowadzonej poza terytorium Rzeczypospolitej Polskiej za pośrednictwem zagranicznego zakładu. Wybór: 1 - tak, 2 - nie</xsd:documentation>
+									</xsd:annotation>
+								</xsd:element>
+								<xsd:element name="P_20" type="etd:TWybor1_2" minOccurs="0">
+									<xsd:annotation>
+										<xsd:documentation>Podatnik osiągnął w roku podatkowym przychody (dochody) poza terytorium Rzeczypospolitej Polskiej wyłączone lub wolne od podatku na podstawie umowy o unikaniu podwójnego opodatkowania lub innej umowy międzynarodowej, inne niż za pośrednictwem zagranicznego zakładu. Wybór: 1 - tak, 2 - nie</xsd:documentation>
+									</xsd:annotation>
+								</xsd:element>
+								<xsd:element name="P_21" type="etd:TWybor1_2" minOccurs="0">
+									<xsd:annotation>
+										<xsd:documentation>Podatnik osiągnął w roku podatkowym przychody (dochody) poza terytorium Rzeczypospolitej Polskiej, inne niż wskazane w poz. 19 i 20. Wybór: 1 - tak, 2 - nie</xsd:documentation>
+									</xsd:annotation>
+								</xsd:element>
+								<xsd:element name="P_22" type="etd:TWybor1_2" minOccurs="0">
+									<xsd:annotation>
+										<xsd:documentation>Podatnik jest małym podatnikiem. Wybór: 1 - tak, 2 - nie</xsd:documentation>
+									</xsd:annotation>
+								</xsd:element>
+								<xsd:element name="P_23" type="etd:TWybor1_2" minOccurs="0">
+									<xsd:annotation>
+										<xsd:documentation>Podatnik jest podatnikiem rozpoczynającym działalność. Wybór: 1 - tak, 2 - nie</xsd:documentation>
+									</xsd:annotation>
+								</xsd:element>
+								<xsd:element name="P_24" type="etd:TWybor1_2" minOccurs="0">
+									<xsd:annotation>
+										<xsd:documentation>Podatnik dokonuje transakcji z podmiotami powiązanymi w rozumieniu art. 28c pkt 1 ustawy. Wybór: 1 - tak, 2 - nie</xsd:documentation>
+									</xsd:annotation>
+								</xsd:element>
+								<xsd:element name="P_25" type="etd:TWybor1_2" minOccurs="0">
+									<xsd:annotation>
+										<xsd:documentation>Podatnik z końcem roku podatkowego, o którym mowa w poz. 4 i 5, rezygnuje z opodatkowania ryczałtem. Wybór: 1 - tak, 2 - nie</xsd:documentation>
+									</xsd:annotation>
+									<!--Zgodnie z art. 28f ustawy opodatkowanie ryczałtem obejmuje okres bezpośrednio po sobie następujących czterech lat podatkowych, przy czym opodatkowanie ryczałtem przedłuża się na kolejne okresy bezpośrednio po sobie następujących czterech lat podatkowych. Jeżeli podatnik nie chce kontynuować opodatkowania ryczałtem, składa informację o rezygnacji z tego opodatkowania w deklaracji składanej za ostatni rok podatkowy, w którym podatnik stosował to opodatkowanie.-->
+								</xsd:element>
+							</xsd:sequence>
+							<!--C. Informacja o załącznikach-->
+							<xsd:element name="P_26" type="etd:TWybor1_2">
+								<xsd:annotation>
+									<xsd:documentation>Podatnik dołącza załącznik CIT/EZ: 1 - tak, 2 - nie</xsd:documentation>
+								</xsd:annotation>
+							</xsd:element>
+							<!--D. Podstawa opodatkowania, należny i zapłacony ryczałt-->
+							<!-- -->
+							<!--D.1. Suma dochodu z tytułu podzielonego zysku i dochodu z tytułu zysku przeznaczonego na pokrycie strat, należny i zapłacony ryczałt za rok podatkowy-->
+							<!-- -->
+							<!--Dotyczy jedynie strat powstałych w okresie poprzedzającym okres opodatkowania ryczałtem (dochód z tytułu zysku przeznaczonego na pokrycie strat).-->
+							<xsd:sequence minOccurs="0">
+								<xsd:sequence minOccurs="0">
+									<xsd:element name="P_27" type="etd:TKwota2Nieujemna" minOccurs="0">
+										<xsd:annotation>
+											<xsd:documentation>Suma dochodu z tytułu podzielonego zysku i dochodu z tytułu zysku przeznaczonego na pokrycie strat</xsd:documentation>
+										</xsd:annotation>
+									</xsd:element>
+									<xsd:element name="P_28" type="etd:TKwota2Nieujemna" minOccurs="0">
+										<xsd:annotation>
+											<xsd:documentation>Wysokość obniżeń, o których mowa w art. 28n ust. 4 i 6 ustawy</xsd:documentation>
+										</xsd:annotation>
+									</xsd:element>
+								</xsd:sequence>
+								<xsd:element name="P_29" type="etd:TKwota2Nieujemna" minOccurs="0">
+									<xsd:annotation>
+										<xsd:documentation>Wysokość podwyższeń, o których mowa w art. 28n ust. 4, 5 i 6 ustawy</xsd:documentation>
+									</xsd:annotation>
+								</xsd:element>
+								<xsd:element name="P_30" type="etd:TKwotaCNieujemna" minOccurs="0">
+									<xsd:annotation>
+										<xsd:documentation>Suma dochodu po dokonaniu obniżeń i podwyższeń, o których mowa w art. 28n ust. 4, 5 lub 6 ustawy</xsd:documentation>
+									</xsd:annotation>
+									<!--Od kwoty z poz. 27 należy odjąć kwotę z poz. 28, a następnie podwyższyć o kwotę z poz. 29. (podaje się po zaokrągleniu do pełnych złotych)-->
+								</xsd:element>
+								<xsd:sequence minOccurs="0">
+									<xsd:element name="P_31" type="etd:TKwotaCNieujemna">
+										<xsd:annotation>
+											<xsd:documentation>Należny ryczałt</xsd:documentation>
+										</xsd:annotation>
+										<!--Należy zastosować właściwą stawkę do dochodu wykazanego w poz. 30. (podaje się po zaokrągleniu do pełnych złotych)-->
+									</xsd:element>
+									<xsd:element name="P_32" type="etd:TKwotaCNieujemna" minOccurs="0">
+										<xsd:annotation>
+											<xsd:documentation>Podatek zapłacony za granicą zgodnie z art. 28p ust. 1 i 2 ustawy</xsd:documentation>
+										</xsd:annotation>
+										<!--(przeliczony na złote, podaje się po zaokrągleniu do pełnych złotych)-->
+										<!-- -->
+										<!--Odliczenie z tytułu podatku zapłaconego za granicą zgodnie z art. 28p ust. 1 i 2 ustawy nie może przekroczyć tej części ryczałtu obliczonego przed dokonaniem odliczenia, która proporcjonalnie przypada na przychód (dochód) uzyskany w obcym państwie. Jeżeli dochód stanowiący podstawę opodatkowania, o której mowa w art. 28n ust. 1 pkt 1 i 4 ustawy, nie odpowiada pełnej wysokości zysku netto osiągniętego za rok podatkowy, odliczenia tego dokonuje się proporcjonalnie do udziału tego dochodu w zysku netto.-->
+									</xsd:element>
+									<xsd:element name="P_33" type="etd:TKwotaCNieujemna">
+										<xsd:annotation>
+											<xsd:documentation>Należny ryczałt po obniżeniu o podatek zapłacony za granicą</xsd:documentation>
+										</xsd:annotation>
+										<!--Od kwoty z poz. 31 należy odjąć kwotę z poz. 32.-->
+									</xsd:element>
+								</xsd:sequence>
+								<xsd:element name="P_34" type="etd:TKwotaCNieujemna" minOccurs="0">
+									<xsd:annotation>
+										<xsd:documentation>Należny ryczałt po obniżeniu o ryczałt od zaliczki wypłaconej na poczet dywidendy wykazanej w dochodzie z tytułu podzielonego zysku</xsd:documentation>
+									</xsd:annotation>
+									<!--Obniżenie dotyczy ryczałtu od zaliczki wypłaconej na poczet przewidywanej dywidendy, wykazanego w deklaracji złożonej za poprzedni rok podatkowy. (podaje się po zaokrągleniu do pełnych złotych)-->
+									<!-- -->
+									<!--Jeżeli podatnik dokonał wypłaty zaliczki na poczet przewidywanej dywidendy zgodnie z odrębnymi przepisami, od ryczałtu obliczonego po odliczeniach, o których mowa w art. 28p ust. 2 ustawy, odlicza się należny ryczałt od wypłaconej zaliczki. Należny ryczałt od wypłaconej zaliczki może zostać odliczony od należnego ryczałtu od zysku, na poczet którego zaliczka ta została wypłacona.-->
+								</xsd:element>
+								<xsd:sequence minOccurs="0">
+									<xsd:element name="P_35" type="etd:TKwota2Nieujemna">
+										<xsd:annotation>
+											<xsd:documentation>Wysokość wypłaconej w roku podatkowym zaliczki na poczet przewidywanej dywidendy</xsd:documentation>
+										</xsd:annotation>
+									</xsd:element>
+									<xsd:element name="P_36" type="etd:TKwotaCNieujemna" minOccurs="0">
+										<xsd:annotation>
+											<xsd:documentation>Należny ryczałt od wypłaconej w roku podatkowym zaliczki na poczet przewidywanej dywidendy</xsd:documentation>
+										</xsd:annotation>
+										<!--Należy zastosować właściwą stawkę ryczałtu do dochodu wykazanego w poz. 35. (podaje się po zaokrągleniu do pełnych złotych)-->
+										<!-- -->
+										<!--Jeżeli podatnik dokonał wypłaty zaliczki na poczet przewidywanej dywidendy zgodnie z odrębnymi przepisami, od ryczałtu obliczonego po odliczeniach, o których mowa w art. 28p ust. 2 ustawy, odlicza się należny ryczałt od wypłaconej zaliczki. Należny ryczałt od wypłaconej zaliczki może zostać odliczony od należnego ryczałtu od zysku, na poczet którego zaliczka ta została wypłacona.-->
+									</xsd:element>
+								</xsd:sequence>
+								<xsd:element name="P_37" type="etd:TKwotaCNieujemna" minOccurs="0">
+									<xsd:annotation>
+										<xsd:documentation>Zapłacony ryczałt</xsd:documentation>
+									</xsd:annotation>
+									<!--(podaje się po zaokrągleniu do pełnych złotych)-->
+								</xsd:element>
+								<xsd:choice minOccurs="0">
+									<xsd:element name="P_38" type="etd:TKwotaCNieujemna" minOccurs="0">
+										<xsd:annotation>
+											<xsd:documentation>Ryczałt do zapłaty</xsd:documentation>
+										</xsd:annotation>
+										<!--Od sumy kwot z poz. 34 i 36 należy odjąć kwotę z poz. 37. Jeżeli różnica jest liczbą ujemną, należy wpisać 0.-->
+									</xsd:element>
+									<xsd:element name="P_39" type="etd:TKwotaCNieujemna" minOccurs="0">
+										<xsd:annotation>
+											<xsd:documentation>Nadpłata</xsd:documentation>
+										</xsd:annotation>
+										<!--Od kwoty z poz. 37 należy odjąć sumę kwot z poz. 34 i 36. Jeżeli różnica jest liczbą ujemną, należy wpisać 0.-->
+									</xsd:element>
+								</xsd:choice>
+							</xsd:sequence>
+							<!--D.2. Suma dochodu z tytułu ukrytych zysków i dochodu z tytułu wydatków niezwiązanych z działalnością gospodarczą, należny i zapłacony ryczałt za poszczególne miesiące-->
+							<xsd:sequence minOccurs="0">
+								<xsd:annotation>
+									<xsd:documentation>Suma dochodu z tytułu ukrytych zysków i dochodu z tytułu wydatków niezwiązanych z działalnością gospodarczą, należny i zapłacony ryczałt za poszczególne miesiące</xsd:documentation>
+								</xsd:annotation>
+								<xsd:sequence minOccurs="0">
+									<xsd:annotation>
+										<xsd:documentation>Miesiąc osiągnięcia dochodu - I</xsd:documentation>
+									</xsd:annotation>
+									<xsd:element name="P_40" type="etd:TKwota2Nieujemna">
+										<xsd:annotation>
+											<xsd:documentation>I miesiąc osiągnięcia dochodu - Wysokość dochodu</xsd:documentation>
+										</xsd:annotation>
+									</xsd:element>
+									<xsd:element name="P_41" type="etd:TKwotaCNieujemna">
+										<xsd:annotation>
+											<xsd:documentation>I miesiąc osiągnięcia dochodu - Wysokość należnego ryczałtu</xsd:documentation>
+										</xsd:annotation>
+										<!--(wysokość dochodu należy pomnożyć przez właściwą stawkę ryczałtu, podaje się po zaokrągleniu do pełnych złotych)-->
+									</xsd:element>
+									<xsd:element name="P_42" type="etd:TKwotaCNieujemna" minOccurs="0">
+										<xsd:annotation>
+											<xsd:documentation>I miesiąc osiągnięcia dochodu - Wysokość zapłaconego ryczałtu</xsd:documentation>
+										</xsd:annotation>
+										<!--(podaje się po zaokrągleniu do pełnych złotych)-->
+									</xsd:element>
+									<xsd:element name="P_43" type="etd:TKwotaCNieujemna" minOccurs="0">
+										<xsd:annotation>
+											<xsd:documentation>I miesiąc osiągnięcia dochodu - Ryczałt do zapłaty</xsd:documentation>
+										</xsd:annotation>
+										<!--(Od wysokości należnego ryczałtu należy odjąć wysokość zapłaconego ryczałtu. Jeżeli różnica jest liczbą ujemną, należy wpisać 0.)-->
+									</xsd:element>
+									<xsd:element name="P_44" type="etd:TKwotaCNieujemna" minOccurs="0">
+										<xsd:annotation>
+											<xsd:documentation>I miesiąc osiągnięcia dochodu - Nadpłata</xsd:documentation>
+										</xsd:annotation>
+										<!--(Od wysokości zapłaconego ryczałtu należy odjąć wysokość należnego ryczałtu. Jeżeli różnica jest liczbą ujemną, należy wpisać 0.)-->
+									</xsd:element>
+								</xsd:sequence>
+								<xsd:sequence minOccurs="0">
+									<xsd:annotation>
+										<xsd:documentation>Miesiąc osiągnięcia dochodu - II</xsd:documentation>
+									</xsd:annotation>
+									<xsd:element name="P_45" type="etd:TKwota2Nieujemna">
+										<xsd:annotation>
+											<xsd:documentation>II miesiąc osiągnięcia dochodu - Wysokość dochodu</xsd:documentation>
+										</xsd:annotation>
+									</xsd:element>
+									<xsd:element name="P_46" type="etd:TKwotaCNieujemna">
+										<xsd:annotation>
+											<xsd:documentation>II miesiąc osiągnięcia dochodu - Wysokość należnego ryczałtu</xsd:documentation>
+										</xsd:annotation>
+										<!--(wysokość dochodu należy pomnożyć przez właściwą stawkę ryczałtu, podaje się po zaokrągleniu do pełnych złotych)-->
+									</xsd:element>
+									<xsd:element name="P_47" type="etd:TKwotaCNieujemna" minOccurs="0">
+										<xsd:annotation>
+											<xsd:documentation>II miesiąc osiągnięcia dochodu - Wysokość zapłaconego ryczałtu</xsd:documentation>
+										</xsd:annotation>
+										<!--(podaje się po zaokrągleniu do pełnych złotych)-->
+									</xsd:element>
+									<xsd:element name="P_48" type="etd:TKwotaCNieujemna" minOccurs="0">
+										<xsd:annotation>
+											<xsd:documentation>II miesiąc osiągnięcia dochodu - Ryczałt do zapłaty</xsd:documentation>
+										</xsd:annotation>
+										<!--(Od wysokości należnego ryczałtu należy odjąć wysokość zapłaconego ryczałtu. Jeżeli różnica jest liczbą ujemną, należy wpisać 0.)-->
+									</xsd:element>
+									<xsd:element name="P_49" type="etd:TKwotaCNieujemna" minOccurs="0">
+										<xsd:annotation>
+											<xsd:documentation>II miesiąc osiągnięcia dochodu - Nadpłata</xsd:documentation>
+										</xsd:annotation>
+										<!--(Od wysokości zapłaconego ryczałtu należy odjąć wysokość należnego ryczałtu. Jeżeli różnica jest liczbą ujemną, należy wpisać 0.)-->
+									</xsd:element>
+								</xsd:sequence>
+								<xsd:sequence minOccurs="0">
+									<xsd:annotation>
+										<xsd:documentation>Miesiąc osiągnięcia dochodu - III</xsd:documentation>
+									</xsd:annotation>
+									<xsd:element name="P_50" type="etd:TKwota2Nieujemna">
+										<xsd:annotation>
+											<xsd:documentation>III miesiąc osiągnięcia dochodu - Wysokość dochodu</xsd:documentation>
+										</xsd:annotation>
+									</xsd:element>
+									<xsd:element name="P_51" type="etd:TKwotaCNieujemna">
+										<xsd:annotation>
+											<xsd:documentation>III miesiąc osiągnięcia dochodu - Wysokość należnego ryczałtu</xsd:documentation>
+										</xsd:annotation>
+										<!--(wysokość dochodu należy pomnożyć przez właściwą stawkę ryczałtu, podaje się po zaokrągleniu do pełnych złotych)-->
+									</xsd:element>
+									<xsd:element name="P_52" type="etd:TKwotaCNieujemna" minOccurs="0">
+										<xsd:annotation>
+											<xsd:documentation>III miesiąc osiągnięcia dochodu - Wysokość zapłaconego ryczałtu</xsd:documentation>
+										</xsd:annotation>
+										<!--(podaje się po zaokrągleniu do pełnych złotych)-->
+									</xsd:element>
+									<xsd:element name="P_53" type="etd:TKwotaCNieujemna" minOccurs="0">
+										<xsd:annotation>
+											<xsd:documentation>III miesiąc osiągnięcia dochodu - Ryczałt do zapłaty</xsd:documentation>
+										</xsd:annotation>
+										<!--(Od wysokości należnego ryczałtu należy odjąć wysokość zapłaconego ryczałtu. Jeżeli różnica jest liczbą ujemną, należy wpisać 0.)-->
+									</xsd:element>
+									<xsd:element name="P_54" type="etd:TKwotaCNieujemna" minOccurs="0">
+										<xsd:annotation>
+											<xsd:documentation>III miesiąc osiągnięcia dochodu - Nadpłata</xsd:documentation>
+										</xsd:annotation>
+										<!--(Od wysokości zapłaconego ryczałtu należy odjąć wysokość należnego ryczałtu. Jeżeli różnica jest liczbą ujemną, należy wpisać 0.)-->
+									</xsd:element>
+								</xsd:sequence>
+								<xsd:sequence minOccurs="0">
+									<xsd:annotation>
+										<xsd:documentation>Miesiąc osiągnięcia dochodu - IV</xsd:documentation>
+									</xsd:annotation>
+									<xsd:element name="P_55" type="etd:TKwota2Nieujemna">
+										<xsd:annotation>
+											<xsd:documentation>IV miesiąc osiągnięcia dochodu - Wysokość dochodu</xsd:documentation>
+										</xsd:annotation>
+									</xsd:element>
+									<xsd:element name="P_56" type="etd:TKwotaCNieujemna">
+										<xsd:annotation>
+											<xsd:documentation>IV miesiąc osiągnięcia dochodu - Wysokość należnego ryczałtu</xsd:documentation>
+										</xsd:annotation>
+										<!--(wysokość dochodu należy pomnożyć przez właściwą stawkę ryczałtu, podaje się po zaokrągleniu do pełnych złotych)-->
+									</xsd:element>
+									<xsd:element name="P_57" type="etd:TKwotaCNieujemna" minOccurs="0">
+										<xsd:annotation>
+											<xsd:documentation>IV miesiąc osiągnięcia dochodu - Wysokość zapłaconego ryczałtu</xsd:documentation>
+										</xsd:annotation>
+										<!--(podaje się po zaokrągleniu do pełnych złotych)-->
+									</xsd:element>
+									<xsd:element name="P_58" type="etd:TKwotaCNieujemna" minOccurs="0">
+										<xsd:annotation>
+											<xsd:documentation>IV miesiąc osiągnięcia dochodu - Ryczałt do zapłaty</xsd:documentation>
+										</xsd:annotation>
+										<!--(Od wysokości należnego ryczałtu należy odjąć wysokość zapłaconego ryczałtu. Jeżeli różnica jest liczbą ujemną, należy wpisać 0.)-->
+									</xsd:element>
+									<xsd:element name="P_59" type="etd:TKwotaCNieujemna" minOccurs="0">
+										<xsd:annotation>
+											<xsd:documentation>IV miesiąc osiągnięcia dochodu - Nadpłata</xsd:documentation>
+										</xsd:annotation>
+										<!--(Od wysokości zapłaconego ryczałtu należy odjąć wysokość należnego ryczałtu. Jeżeli różnica jest liczbą ujemną, należy wpisać 0.)-->
+									</xsd:element>
+								</xsd:sequence>
+								<xsd:sequence minOccurs="0">
+									<xsd:annotation>
+										<xsd:documentation>Miesiąc osiągnięcia dochodu - V</xsd:documentation>
+									</xsd:annotation>
+									<xsd:element name="P_60" type="etd:TKwota2Nieujemna">
+										<xsd:annotation>
+											<xsd:documentation>V miesiąc osiągnięcia dochodu - Wysokość dochodu</xsd:documentation>
+										</xsd:annotation>
+									</xsd:element>
+									<xsd:element name="P_61" type="etd:TKwotaCNieujemna">
+										<xsd:annotation>
+											<xsd:documentation>V miesiąc osiągnięcia dochodu - Wysokość należnego ryczałtu</xsd:documentation>
+										</xsd:annotation>
+										<!--(wysokość dochodu należy pomnożyć przez właściwą stawkę ryczałtu, podaje się po zaokrągleniu do pełnych złotych)-->
+									</xsd:element>
+									<xsd:element name="P_62" type="etd:TKwotaCNieujemna" minOccurs="0">
+										<xsd:annotation>
+											<xsd:documentation>V miesiąc osiągnięcia dochodu - Wysokość zapłaconego ryczałtu</xsd:documentation>
+										</xsd:annotation>
+										<!--(podaje się po zaokrągleniu do pełnych złotych)-->
+									</xsd:element>
+									<xsd:element name="P_63" type="etd:TKwotaCNieujemna" minOccurs="0">
+										<xsd:annotation>
+											<xsd:documentation>V miesiąc osiągnięcia dochodu - Ryczałt do zapłaty</xsd:documentation>
+										</xsd:annotation>
+										<!--(Od wysokości należnego ryczałtu należy odjąć wysokość zapłaconego ryczałtu. Jeżeli różnica jest liczbą ujemną, należy wpisać 0.)-->
+									</xsd:element>
+									<xsd:element name="P_64" type="etd:TKwotaCNieujemna" minOccurs="0">
+										<xsd:annotation>
+											<xsd:documentation>V miesiąc osiągnięcia dochodu - Nadpłata</xsd:documentation>
+										</xsd:annotation>
+										<!--(Od wysokości zapłaconego ryczałtu należy odjąć wysokość należnego ryczałtu. Jeżeli różnica jest liczbą ujemną, należy wpisać 0.)-->
+									</xsd:element>
+								</xsd:sequence>
+								<xsd:sequence minOccurs="0">
+									<xsd:annotation>
+										<xsd:documentation>Miesiąc osiągnięcia dochodu - VI</xsd:documentation>
+									</xsd:annotation>
+									<xsd:element name="P_65" type="etd:TKwota2Nieujemna">
+										<xsd:annotation>
+											<xsd:documentation>VI miesiąc osiągnięcia dochodu - Wysokość dochodu</xsd:documentation>
+										</xsd:annotation>
+									</xsd:element>
+									<xsd:element name="P_66" type="etd:TKwotaCNieujemna">
+										<xsd:annotation>
+											<xsd:documentation>VI miesiąc osiągnięcia dochodu - Wysokość należnego ryczałtu</xsd:documentation>
+										</xsd:annotation>
+										<!--(wysokość dochodu należy pomnożyć przez właściwą stawkę ryczałtu, podaje się po zaokrągleniu do pełnych złotych)-->
+									</xsd:element>
+									<xsd:element name="P_67" type="etd:TKwotaCNieujemna" minOccurs="0">
+										<xsd:annotation>
+											<xsd:documentation>VI miesiąc osiągnięcia dochodu - Wysokość zapłaconego ryczałtu</xsd:documentation>
+										</xsd:annotation>
+										<!--(podaje się po zaokrągleniu do pełnych złotych)-->
+									</xsd:element>
+									<xsd:element name="P_68" type="etd:TKwotaCNieujemna" minOccurs="0">
+										<xsd:annotation>
+											<xsd:documentation>VI miesiąc osiągnięcia dochodu - Ryczałt do zapłaty</xsd:documentation>
+										</xsd:annotation>
+										<!--(Od wysokości należnego ryczałtu należy odjąć wysokość zapłaconego ryczałtu. Jeżeli różnica jest liczbą ujemną, należy wpisać 0.)-->
+									</xsd:element>
+									<xsd:element name="P_69" type="etd:TKwotaCNieujemna" minOccurs="0">
+										<xsd:annotation>
+											<xsd:documentation>VI miesiąc osiągnięcia dochodu - Nadpłata</xsd:documentation>
+										</xsd:annotation>
+										<!--(Od wysokości zapłaconego ryczałtu należy odjąć wysokość należnego ryczałtu. Jeżeli różnica jest liczbą ujemną, należy wpisać 0.)-->
+									</xsd:element>
+								</xsd:sequence>
+								<xsd:sequence minOccurs="0">
+									<xsd:annotation>
+										<xsd:documentation>Miesiąc osiągnięcia dochodu - VII</xsd:documentation>
+									</xsd:annotation>
+									<xsd:element name="P_70" type="etd:TKwota2Nieujemna">
+										<xsd:annotation>
+											<xsd:documentation>VII miesiąc osiągnięcia dochodu - Wysokość dochodu</xsd:documentation>
+										</xsd:annotation>
+									</xsd:element>
+									<xsd:element name="P_71" type="etd:TKwotaCNieujemna">
+										<xsd:annotation>
+											<xsd:documentation>VII miesiąc osiągnięcia dochodu - Wysokość należnego ryczałtu</xsd:documentation>
+										</xsd:annotation>
+										<!--(wysokość dochodu należy pomnożyć przez właściwą stawkę ryczałtu, podaje się po zaokrągleniu do pełnych złotych)-->
+									</xsd:element>
+									<xsd:element name="P_72" type="etd:TKwotaCNieujemna" minOccurs="0">
+										<xsd:annotation>
+											<xsd:documentation>VII miesiąc osiągnięcia dochodu - Wysokość zapłaconego ryczałtu</xsd:documentation>
+										</xsd:annotation>
+										<!--(podaje się po zaokrągleniu do pełnych złotych)-->
+									</xsd:element>
+									<xsd:element name="P_73" type="etd:TKwotaCNieujemna" minOccurs="0">
+										<xsd:annotation>
+											<xsd:documentation>VII miesiąc osiągnięcia dochodu - Ryczałt do zapłaty</xsd:documentation>
+										</xsd:annotation>
+										<!--(Od wysokości należnego ryczałtu należy odjąć wysokość zapłaconego ryczałtu. Jeżeli różnica jest liczbą ujemną, należy wpisać 0.)-->
+									</xsd:element>
+									<xsd:element name="P_74" type="etd:TKwotaCNieujemna" minOccurs="0">
+										<xsd:annotation>
+											<xsd:documentation>VII miesiąc osiągnięcia dochodu - Nadpłata</xsd:documentation>
+										</xsd:annotation>
+										<!--(Od wysokości zapłaconego ryczałtu należy odjąć wysokość należnego ryczałtu. Jeżeli różnica jest liczbą ujemną, należy wpisać 0.)-->
+									</xsd:element>
+								</xsd:sequence>
+								<xsd:sequence minOccurs="0">
+									<xsd:annotation>
+										<xsd:documentation>Miesiąc osiągnięcia dochodu - VIII</xsd:documentation>
+									</xsd:annotation>
+									<xsd:element name="P_75" type="etd:TKwota2Nieujemna">
+										<xsd:annotation>
+											<xsd:documentation>VIII miesiąc osiągnięcia dochodu - Wysokość dochodu</xsd:documentation>
+										</xsd:annotation>
+									</xsd:element>
+									<xsd:element name="P_76" type="etd:TKwotaCNieujemna">
+										<xsd:annotation>
+											<xsd:documentation>VIII miesiąc osiągnięcia dochodu - Wysokość należnego ryczałtu</xsd:documentation>
+										</xsd:annotation>
+										<!--(wysokość dochodu należy pomnożyć przez właściwą stawkę ryczałtu, podaje się po zaokrągleniu do pełnych złotych)-->
+									</xsd:element>
+									<xsd:element name="P_77" type="etd:TKwotaCNieujemna" minOccurs="0">
+										<xsd:annotation>
+											<xsd:documentation>VIII miesiąc osiągnięcia dochodu - Wysokość zapłaconego ryczałtu</xsd:documentation>
+										</xsd:annotation>
+										<!--(podaje się po zaokrągleniu do pełnych złotych)-->
+									</xsd:element>
+									<xsd:element name="P_78" type="etd:TKwotaCNieujemna" minOccurs="0">
+										<xsd:annotation>
+											<xsd:documentation>VIII miesiąc osiągnięcia dochodu - Ryczałt do zapłaty</xsd:documentation>
+										</xsd:annotation>
+										<!--(Od wysokości należnego ryczałtu należy odjąć wysokość zapłaconego ryczałtu. Jeżeli różnica jest liczbą ujemną, należy wpisać 0.)-->
+									</xsd:element>
+									<xsd:element name="P_79" type="etd:TKwotaCNieujemna" minOccurs="0">
+										<xsd:annotation>
+											<xsd:documentation>VIII miesiąc osiągnięcia dochodu - Nadpłata</xsd:documentation>
+										</xsd:annotation>
+										<!--(Od wysokości zapłaconego ryczałtu należy odjąć wysokość należnego ryczałtu. Jeżeli różnica jest liczbą ujemną, należy wpisać 0.)-->
+									</xsd:element>
+								</xsd:sequence>
+								<xsd:sequence minOccurs="0">
+									<xsd:annotation>
+										<xsd:documentation>Miesiąc osiągnięcia dochodu - IX</xsd:documentation>
+									</xsd:annotation>
+									<xsd:element name="P_80" type="etd:TKwota2Nieujemna">
+										<xsd:annotation>
+											<xsd:documentation>IX miesiąc osiągnięcia dochodu - Wysokość dochodu</xsd:documentation>
+										</xsd:annotation>
+									</xsd:element>
+									<xsd:element name="P_81" type="etd:TKwotaCNieujemna">
+										<xsd:annotation>
+											<xsd:documentation>IX miesiąc osiągnięcia dochodu - Wysokość należnego ryczałtu</xsd:documentation>
+										</xsd:annotation>
+										<!--(wysokość dochodu należy pomnożyć przez właściwą stawkę ryczałtu, podaje się po zaokrągleniu do pełnych złotych)-->
+									</xsd:element>
+									<xsd:element name="P_82" type="etd:TKwotaCNieujemna" minOccurs="0">
+										<xsd:annotation>
+											<xsd:documentation>IX miesiąc osiągnięcia dochodu - Wysokość zapłaconego ryczałtu</xsd:documentation>
+										</xsd:annotation>
+										<!--(podaje się po zaokrągleniu do pełnych złotych)-->
+									</xsd:element>
+									<xsd:element name="P_83" type="etd:TKwotaCNieujemna" minOccurs="0">
+										<xsd:annotation>
+											<xsd:documentation>IX miesiąc osiągnięcia dochodu - Ryczałt do zapłaty</xsd:documentation>
+										</xsd:annotation>
+										<!--(Od wysokości należnego ryczałtu należy odjąć wysokość zapłaconego ryczałtu. Jeżeli różnica jest liczbą ujemną, należy wpisać 0.)-->
+									</xsd:element>
+									<xsd:element name="P_84" type="etd:TKwotaCNieujemna" minOccurs="0">
+										<xsd:annotation>
+											<xsd:documentation>IX miesiąc osiągnięcia dochodu - Nadpłata</xsd:documentation>
+										</xsd:annotation>
+										<!--(Od wysokości zapłaconego ryczałtu należy odjąć wysokość należnego ryczałtu. Jeżeli różnica jest liczbą ujemną, należy wpisać 0.)-->
+									</xsd:element>
+								</xsd:sequence>
+								<xsd:sequence minOccurs="0">
+									<xsd:annotation>
+										<xsd:documentation>Miesiąc osiągnięcia dochodu - X</xsd:documentation>
+									</xsd:annotation>
+									<xsd:element name="P_85" type="etd:TKwota2Nieujemna">
+										<xsd:annotation>
+											<xsd:documentation>X miesiąc osiągnięcia dochodu - Wysokość dochodu</xsd:documentation>
+										</xsd:annotation>
+									</xsd:element>
+									<xsd:element name="P_86" type="etd:TKwotaCNieujemna">
+										<xsd:annotation>
+											<xsd:documentation>X miesiąc osiągnięcia dochodu - Wysokość należnego ryczałtu</xsd:documentation>
+										</xsd:annotation>
+										<!--(wysokość dochodu należy pomnożyć przez właściwą stawkę ryczałtu, podaje się po zaokrągleniu do pełnych złotych)-->
+									</xsd:element>
+									<xsd:element name="P_87" type="etd:TKwotaCNieujemna" minOccurs="0">
+										<xsd:annotation>
+											<xsd:documentation>X miesiąc osiągnięcia dochodu - Wysokość zapłaconego ryczałtu</xsd:documentation>
+										</xsd:annotation>
+										<!--(podaje się po zaokrągleniu do pełnych złotych)-->
+									</xsd:element>
+									<xsd:element name="P_88" type="etd:TKwotaCNieujemna" minOccurs="0">
+										<xsd:annotation>
+											<xsd:documentation>X miesiąc osiągnięcia dochodu - Ryczałt do zapłaty</xsd:documentation>
+										</xsd:annotation>
+										<!--(Od wysokości należnego ryczałtu należy odjąć wysokość zapłaconego ryczałtu. Jeżeli różnica jest liczbą ujemną, należy wpisać 0.)-->
+									</xsd:element>
+									<xsd:element name="P_89" type="etd:TKwotaCNieujemna" minOccurs="0">
+										<xsd:annotation>
+											<xsd:documentation>X miesiąc osiągnięcia dochodu - Nadpłata</xsd:documentation>
+										</xsd:annotation>
+										<!--(Od wysokości zapłaconego ryczałtu należy odjąć wysokość należnego ryczałtu. Jeżeli różnica jest liczbą ujemną, należy wpisać 0.)-->
+									</xsd:element>
+								</xsd:sequence>
+								<xsd:sequence minOccurs="0">
+									<xsd:annotation>
+										<xsd:documentation>Miesiąc osiągnięcia dochodu - XI</xsd:documentation>
+									</xsd:annotation>
+									<xsd:element name="P_90" type="etd:TKwota2Nieujemna">
+										<xsd:annotation>
+											<xsd:documentation>XI miesiąc osiągnięcia dochodu - Wysokość dochodu</xsd:documentation>
+										</xsd:annotation>
+									</xsd:element>
+									<xsd:element name="P_91" type="etd:TKwotaCNieujemna">
+										<xsd:annotation>
+											<xsd:documentation>XI miesiąc osiągnięcia dochodu - Wysokość należnego ryczałtu</xsd:documentation>
+										</xsd:annotation>
+										<!--(wysokość dochodu należy pomnożyć przez właściwą stawkę ryczałtu, podaje się po zaokrągleniu do pełnych złotych)-->
+									</xsd:element>
+									<xsd:element name="P_92" type="etd:TKwotaCNieujemna" minOccurs="0">
+										<xsd:annotation>
+											<xsd:documentation>XI miesiąc osiągnięcia dochodu - Wysokość zapłaconego ryczałtu</xsd:documentation>
+										</xsd:annotation>
+										<!--(podaje się po zaokrągleniu do pełnych złotych)-->
+									</xsd:element>
+									<xsd:element name="P_93" type="etd:TKwotaCNieujemna" minOccurs="0">
+										<xsd:annotation>
+											<xsd:documentation>XI miesiąc osiągnięcia dochodu - Ryczałt do zapłaty</xsd:documentation>
+										</xsd:annotation>
+										<!--(Od wysokości należnego ryczałtu należy odjąć wysokość zapłaconego ryczałtu. Jeżeli różnica jest liczbą ujemną, należy wpisać 0.)-->
+									</xsd:element>
+									<xsd:element name="P_94" type="etd:TKwotaCNieujemna" minOccurs="0">
+										<xsd:annotation>
+											<xsd:documentation>XI miesiąc osiągnięcia dochodu - Nadpłata</xsd:documentation>
+										</xsd:annotation>
+										<!--(Od wysokości zapłaconego ryczałtu należy odjąć wysokość należnego ryczałtu. Jeżeli różnica jest liczbą ujemną, należy wpisać 0.)-->
+									</xsd:element>
+								</xsd:sequence>
+								<xsd:sequence minOccurs="0">
+									<xsd:annotation>
+										<xsd:documentation>Miesiąc osiągnięcia dochodu - XII</xsd:documentation>
+									</xsd:annotation>
+									<xsd:element name="P_95" type="etd:TKwota2Nieujemna">
+										<xsd:annotation>
+											<xsd:documentation>XII miesiąc osiągnięcia dochodu - Wysokość dochodu</xsd:documentation>
+										</xsd:annotation>
+									</xsd:element>
+									<xsd:element name="P_96" type="etd:TKwotaCNieujemna">
+										<xsd:annotation>
+											<xsd:documentation>XII miesiąc osiągnięcia dochodu - Wysokość należnego ryczałtu</xsd:documentation>
+										</xsd:annotation>
+										<!--(wysokość dochodu należy pomnożyć przez właściwą stawkę ryczałtu, podaje się po zaokrągleniu do pełnych złotych)-->
+									</xsd:element>
+									<xsd:element name="P_97" type="etd:TKwotaCNieujemna" minOccurs="0">
+										<xsd:annotation>
+											<xsd:documentation>XII miesiąc osiągnięcia dochodu - Wysokość zapłaconego ryczałtu</xsd:documentation>
+										</xsd:annotation>
+										<!--(podaje się po zaokrągleniu do pełnych złotych)-->
+									</xsd:element>
+									<xsd:element name="P_98" type="etd:TKwotaCNieujemna" minOccurs="0">
+										<xsd:annotation>
+											<xsd:documentation>XII miesiąc osiągnięcia dochodu - Ryczałt do zapłaty</xsd:documentation>
+										</xsd:annotation>
+										<!--(Od wysokości należnego ryczałtu należy odjąć wysokość zapłaconego ryczałtu. Jeżeli różnica jest liczbą ujemną, należy wpisać 0.)-->
+									</xsd:element>
+									<xsd:element name="P_99" type="etd:TKwotaCNieujemna" minOccurs="0">
+										<xsd:annotation>
+											<xsd:documentation>XII miesiąc osiągnięcia dochodu - Nadpłata</xsd:documentation>
+										</xsd:annotation>
+										<!--(Od wysokości zapłaconego ryczałtu należy odjąć wysokość należnego ryczałtu. Jeżeli różnica jest liczbą ujemną, należy wpisać 0.)-->
+									</xsd:element>
+								</xsd:sequence>
+								<xsd:sequence minOccurs="0">
+									<xsd:annotation>
+										<xsd:documentation>Miesiąc osiągnięcia dochodu - XIII</xsd:documentation>
+									</xsd:annotation>
+									<xsd:element name="P_100" type="etd:TKwota2Nieujemna">
+										<xsd:annotation>
+											<xsd:documentation>XIII miesiąc osiągnięcia dochodu - Wysokość dochodu</xsd:documentation>
+										</xsd:annotation>
+									</xsd:element>
+									<xsd:element name="P_101" type="etd:TKwotaCNieujemna">
+										<xsd:annotation>
+											<xsd:documentation>XIII miesiąc osiągnięcia dochodu - Wysokość należnego ryczałtu</xsd:documentation>
+										</xsd:annotation>
+										<!--(wysokość dochodu należy pomnożyć przez właściwą stawkę ryczałtu, podaje się po zaokrągleniu do pełnych złotych)-->
+									</xsd:element>
+									<xsd:element name="P_102" type="etd:TKwotaCNieujemna" minOccurs="0">
+										<xsd:annotation>
+											<xsd:documentation>XIII miesiąc osiągnięcia dochodu - Wysokość zapłaconego ryczałtu</xsd:documentation>
+										</xsd:annotation>
+										<!--(podaje się po zaokrągleniu do pełnych złotych)-->
+									</xsd:element>
+									<xsd:element name="P_103" type="etd:TKwotaCNieujemna" minOccurs="0">
+										<xsd:annotation>
+											<xsd:documentation>XIII miesiąc osiągnięcia dochodu - Ryczałt do zapłaty</xsd:documentation>
+										</xsd:annotation>
+										<!--(Od wysokości należnego ryczałtu należy odjąć wysokość zapłaconego ryczałtu. Jeżeli różnica jest liczbą ujemną, należy wpisać 0.)-->
+									</xsd:element>
+									<xsd:element name="P_104" type="etd:TKwotaCNieujemna" minOccurs="0">
+										<xsd:annotation>
+											<xsd:documentation>XIII miesiąc osiągnięcia dochodu - Nadpłata</xsd:documentation>
+										</xsd:annotation>
+										<!--(Od wysokości zapłaconego ryczałtu należy odjąć wysokość należnego ryczałtu. Jeżeli różnica jest liczbą ujemną, należy wpisać 0.)-->
+									</xsd:element>
+								</xsd:sequence>
+								<xsd:sequence minOccurs="0">
+									<xsd:annotation>
+										<xsd:documentation>Miesiąc osiągnięcia dochodu - XIV</xsd:documentation>
+									</xsd:annotation>
+									<xsd:element name="P_105" type="etd:TKwota2Nieujemna">
+										<xsd:annotation>
+											<xsd:documentation>XIV miesiąc osiągnięcia dochodu - Wysokość dochodu</xsd:documentation>
+										</xsd:annotation>
+									</xsd:element>
+									<xsd:element name="P_106" type="etd:TKwotaCNieujemna">
+										<xsd:annotation>
+											<xsd:documentation>XIV miesiąc osiągnięcia dochodu - Wysokość należnego ryczałtu</xsd:documentation>
+										</xsd:annotation>
+										<!--(wysokość dochodu należy pomnożyć przez właściwą stawkę ryczałtu, podaje się po zaokrągleniu do pełnych złotych)-->
+									</xsd:element>
+									<xsd:element name="P_107" type="etd:TKwotaCNieujemna" minOccurs="0">
+										<xsd:annotation>
+											<xsd:documentation>XIV miesiąc osiągnięcia dochodu - Wysokość zapłaconego ryczałtu</xsd:documentation>
+										</xsd:annotation>
+										<!--(podaje się po zaokrągleniu do pełnych złotych)-->
+									</xsd:element>
+									<xsd:element name="P_108" type="etd:TKwotaCNieujemna" minOccurs="0">
+										<xsd:annotation>
+											<xsd:documentation>XIV miesiąc osiągnięcia dochodu - Ryczałt do zapłaty</xsd:documentation>
+										</xsd:annotation>
+										<!--(Od wysokości należnego ryczałtu należy odjąć wysokość zapłaconego ryczałtu. Jeżeli różnica jest liczbą ujemną, należy wpisać 0.)-->
+									</xsd:element>
+									<xsd:element name="P_109" type="etd:TKwotaCNieujemna" minOccurs="0">
+										<xsd:annotation>
+											<xsd:documentation>XIV miesiąc osiągnięcia dochodu - Nadpłata</xsd:documentation>
+										</xsd:annotation>
+										<!--(Od wysokości zapłaconego ryczałtu należy odjąć wysokość należnego ryczałtu. Jeżeli różnica jest liczbą ujemną, należy wpisać 0.)-->
+									</xsd:element>
+								</xsd:sequence>
+								<xsd:sequence minOccurs="0">
+									<xsd:annotation>
+										<xsd:documentation>Miesiąc osiągnięcia dochodu - XV</xsd:documentation>
+									</xsd:annotation>
+									<xsd:element name="P_110" type="etd:TKwota2Nieujemna">
+										<xsd:annotation>
+											<xsd:documentation>XV miesiąc osiągnięcia dochodu - Wysokość dochodu</xsd:documentation>
+										</xsd:annotation>
+									</xsd:element>
+									<xsd:element name="P_111" type="etd:TKwotaCNieujemna">
+										<xsd:annotation>
+											<xsd:documentation>XV miesiąc osiągnięcia dochodu - Wysokość należnego ryczałtu</xsd:documentation>
+										</xsd:annotation>
+										<!--(wysokość dochodu należy pomnożyć przez właściwą stawkę ryczałtu, podaje się po zaokrągleniu do pełnych złotych)-->
+									</xsd:element>
+									<xsd:element name="P_112" type="etd:TKwotaCNieujemna" minOccurs="0">
+										<xsd:annotation>
+											<xsd:documentation>XV miesiąc osiągnięcia dochodu - Wysokość zapłaconego ryczałtu</xsd:documentation>
+										</xsd:annotation>
+										<!--(podaje się po zaokrągleniu do pełnych złotych)-->
+									</xsd:element>
+									<xsd:element name="P_113" type="etd:TKwotaCNieujemna" minOccurs="0">
+										<xsd:annotation>
+											<xsd:documentation>XV miesiąc osiągnięcia dochodu - Ryczałt do zapłaty</xsd:documentation>
+										</xsd:annotation>
+										<!--(Od wysokości należnego ryczałtu należy odjąć wysokość zapłaconego ryczałtu. Jeżeli różnica jest liczbą ujemną, należy wpisać 0.)-->
+									</xsd:element>
+									<xsd:element name="P_114" type="etd:TKwotaCNieujemna" minOccurs="0">
+										<xsd:annotation>
+											<xsd:documentation>XV miesiąc osiągnięcia dochodu - Nadpłata</xsd:documentation>
+										</xsd:annotation>
+										<!--(Od wysokości zapłaconego ryczałtu należy odjąć wysokość należnego ryczałtu. Jeżeli różnica jest liczbą ujemną, należy wpisać 0.)-->
+									</xsd:element>
+								</xsd:sequence>
+								<xsd:sequence minOccurs="0">
+									<xsd:annotation>
+										<xsd:documentation>Miesiąc osiągnięcia dochodu - XVI</xsd:documentation>
+									</xsd:annotation>
+									<xsd:element name="P_115" type="etd:TKwota2Nieujemna">
+										<xsd:annotation>
+											<xsd:documentation>XVI miesiąc osiągnięcia dochodu - Wysokość dochodu</xsd:documentation>
+										</xsd:annotation>
+									</xsd:element>
+									<xsd:element name="P_116" type="etd:TKwotaCNieujemna">
+										<xsd:annotation>
+											<xsd:documentation>XVI miesiąc osiągnięcia dochodu - Wysokość należnego ryczałtu</xsd:documentation>
+										</xsd:annotation>
+										<!--(wysokość dochodu należy pomnożyć przez właściwą stawkę ryczałtu, podaje się po zaokrągleniu do pełnych złotych)-->
+									</xsd:element>
+									<xsd:element name="P_117" type="etd:TKwotaCNieujemna" minOccurs="0">
+										<xsd:annotation>
+											<xsd:documentation>XVI miesiąc osiągnięcia dochodu - Wysokość zapłaconego ryczałtu</xsd:documentation>
+										</xsd:annotation>
+										<!--(podaje się po zaokrągleniu do pełnych złotych)-->
+									</xsd:element>
+									<xsd:element name="P_118" type="etd:TKwotaCNieujemna" minOccurs="0">
+										<xsd:annotation>
+											<xsd:documentation>XVI miesiąc osiągnięcia dochodu - Ryczałt do zapłaty</xsd:documentation>
+										</xsd:annotation>
+										<!--(Od wysokości należnego ryczałtu należy odjąć wysokość zapłaconego ryczałtu. Jeżeli różnica jest liczbą ujemną, należy wpisać 0.)-->
+									</xsd:element>
+									<xsd:element name="P_119" type="etd:TKwotaCNieujemna" minOccurs="0">
+										<xsd:annotation>
+											<xsd:documentation>XVI miesiąc osiągnięcia dochodu - Nadpłata</xsd:documentation>
+										</xsd:annotation>
+										<!--(Od wysokości zapłaconego ryczałtu należy odjąć wysokość należnego ryczałtu. Jeżeli różnica jest liczbą ujemną, należy wpisać 0.)-->
+									</xsd:element>
+								</xsd:sequence>
+								<xsd:sequence minOccurs="0">
+									<xsd:annotation>
+										<xsd:documentation>Miesiąc osiągnięcia dochodu - XVII</xsd:documentation>
+									</xsd:annotation>
+									<xsd:element name="P_120" type="etd:TKwota2Nieujemna">
+										<xsd:annotation>
+											<xsd:documentation>XVII miesiąc osiągnięcia dochodu - Wysokość dochodu</xsd:documentation>
+										</xsd:annotation>
+									</xsd:element>
+									<xsd:element name="P_121" type="etd:TKwotaCNieujemna">
+										<xsd:annotation>
+											<xsd:documentation>XVII miesiąc osiągnięcia dochodu - Wysokość należnego ryczałtu</xsd:documentation>
+										</xsd:annotation>
+										<!--(wysokość dochodu należy pomnożyć przez właściwą stawkę ryczałtu, podaje się po zaokrągleniu do pełnych złotych)-->
+									</xsd:element>
+									<xsd:element name="P_122" type="etd:TKwotaCNieujemna" minOccurs="0">
+										<xsd:annotation>
+											<xsd:documentation>XVII miesiąc osiągnięcia dochodu - Wysokość zapłaconego ryczałtu</xsd:documentation>
+										</xsd:annotation>
+										<!--(podaje się po zaokrągleniu do pełnych złotych)-->
+									</xsd:element>
+									<xsd:element name="P_123" type="etd:TKwotaCNieujemna" minOccurs="0">
+										<xsd:annotation>
+											<xsd:documentation>XVII miesiąc osiągnięcia dochodu - Ryczałt do zapłaty</xsd:documentation>
+										</xsd:annotation>
+										<!--(Od wysokości należnego ryczałtu należy odjąć wysokość zapłaconego ryczałtu. Jeżeli różnica jest liczbą ujemną, należy wpisać 0.)-->
+									</xsd:element>
+									<xsd:element name="P_124" type="etd:TKwotaCNieujemna" minOccurs="0">
+										<xsd:annotation>
+											<xsd:documentation>XVII miesiąc osiągnięcia dochodu - Nadpłata</xsd:documentation>
+										</xsd:annotation>
+										<!--(Od wysokości zapłaconego ryczałtu należy odjąć wysokość należnego ryczałtu. Jeżeli różnica jest liczbą ujemną, należy wpisać 0.)-->
+									</xsd:element>
+								</xsd:sequence>
+								<xsd:sequence minOccurs="0">
+									<xsd:annotation>
+										<xsd:documentation>Miesiąc osiągnięcia dochodu - XVIII</xsd:documentation>
+									</xsd:annotation>
+									<xsd:element name="P_125" type="etd:TKwota2Nieujemna">
+										<xsd:annotation>
+											<xsd:documentation>XVIII miesiąc osiągnięcia dochodu - Wysokość dochodu</xsd:documentation>
+										</xsd:annotation>
+									</xsd:element>
+									<xsd:element name="P_126" type="etd:TKwotaCNieujemna">
+										<xsd:annotation>
+											<xsd:documentation>XVIII miesiąc osiągnięcia dochodu - Wysokość należnego ryczałtu</xsd:documentation>
+										</xsd:annotation>
+										<!--(wysokość dochodu należy pomnożyć przez właściwą stawkę ryczałtu, podaje się po zaokrągleniu do pełnych złotych)-->
+									</xsd:element>
+									<xsd:element name="P_127" type="etd:TKwotaCNieujemna" minOccurs="0">
+										<xsd:annotation>
+											<xsd:documentation>XVIII miesiąc osiągnięcia dochodu - Wysokość zapłaconego ryczałtu</xsd:documentation>
+										</xsd:annotation>
+										<!--(podaje się po zaokrągleniu do pełnych złotych)-->
+									</xsd:element>
+									<xsd:element name="P_128" type="etd:TKwotaCNieujemna" minOccurs="0">
+										<xsd:annotation>
+											<xsd:documentation>XVIII miesiąc osiągnięcia dochodu - Ryczałt do zapłaty</xsd:documentation>
+										</xsd:annotation>
+										<!--(Od wysokości należnego ryczałtu należy odjąć wysokość zapłaconego ryczałtu. Jeżeli różnica jest liczbą ujemną, należy wpisać 0.)-->
+									</xsd:element>
+									<xsd:element name="P_129" type="etd:TKwotaCNieujemna" minOccurs="0">
+										<xsd:annotation>
+											<xsd:documentation>XVIII miesiąc osiągnięcia dochodu - Nadpłata</xsd:documentation>
+										</xsd:annotation>
+										<!--(Od wysokości zapłaconego ryczałtu należy odjąć wysokość należnego ryczałtu. Jeżeli różnica jest liczbą ujemną, należy wpisać 0.)-->
+									</xsd:element>
+								</xsd:sequence>
+								<xsd:sequence minOccurs="0">
+									<xsd:annotation>
+										<xsd:documentation>Miesiąc osiągnięcia dochodu - XIX</xsd:documentation>
+									</xsd:annotation>
+									<xsd:element name="P_130" type="etd:TKwota2Nieujemna">
+										<xsd:annotation>
+											<xsd:documentation>XIX miesiąc osiągnięcia dochodu - Wysokość dochodu</xsd:documentation>
+										</xsd:annotation>
+									</xsd:element>
+									<xsd:element name="P_131" type="etd:TKwotaCNieujemna">
+										<xsd:annotation>
+											<xsd:documentation>XIX miesiąc osiągnięcia dochodu - Wysokość należnego ryczałtu</xsd:documentation>
+										</xsd:annotation>
+										<!--(wysokość dochodu należy pomnożyć przez właściwą stawkę ryczałtu, podaje się po zaokrągleniu do pełnych złotych)-->
+									</xsd:element>
+									<xsd:element name="P_132" type="etd:TKwotaCNieujemna" minOccurs="0">
+										<xsd:annotation>
+											<xsd:documentation>XIX miesiąc osiągnięcia dochodu - Wysokość zapłaconego ryczałtu</xsd:documentation>
+										</xsd:annotation>
+										<!--(podaje się po zaokrągleniu do pełnych złotych)-->
+									</xsd:element>
+									<xsd:element name="P_133" type="etd:TKwotaCNieujemna" minOccurs="0">
+										<xsd:annotation>
+											<xsd:documentation>XIX miesiąc osiągnięcia dochodu - Ryczałt do zapłaty</xsd:documentation>
+										</xsd:annotation>
+										<!--(Od wysokości należnego ryczałtu należy odjąć wysokość zapłaconego ryczałtu. Jeżeli różnica jest liczbą ujemną, należy wpisać 0.)-->
+									</xsd:element>
+									<xsd:element name="P_134" type="etd:TKwotaCNieujemna" minOccurs="0">
+										<xsd:annotation>
+											<xsd:documentation>XIX miesiąc osiągnięcia dochodu - Nadpłata</xsd:documentation>
+										</xsd:annotation>
+										<!--(Od wysokości zapłaconego ryczałtu należy odjąć wysokość należnego ryczałtu. Jeżeli różnica jest liczbą ujemną, należy wpisać 0.)-->
+									</xsd:element>
+								</xsd:sequence>
+								<xsd:sequence minOccurs="0">
+									<xsd:annotation>
+										<xsd:documentation>Miesiąc osiągnięcia dochodu - XX</xsd:documentation>
+									</xsd:annotation>
+									<xsd:element name="P_135" type="etd:TKwota2Nieujemna">
+										<xsd:annotation>
+											<xsd:documentation>XX miesiąc osiągnięcia dochodu - Wysokość dochodu</xsd:documentation>
+										</xsd:annotation>
+									</xsd:element>
+									<xsd:element name="P_136" type="etd:TKwotaCNieujemna">
+										<xsd:annotation>
+											<xsd:documentation>XX miesiąc osiągnięcia dochodu - Wysokość należnego ryczałtu</xsd:documentation>
+										</xsd:annotation>
+										<!--(wysokość dochodu należy pomnożyć przez właściwą stawkę ryczałtu, podaje się po zaokrągleniu do pełnych złotych)-->
+									</xsd:element>
+									<xsd:element name="P_137" type="etd:TKwotaCNieujemna" minOccurs="0">
+										<xsd:annotation>
+											<xsd:documentation>XX miesiąc osiągnięcia dochodu - Wysokość zapłaconego ryczałtu</xsd:documentation>
+										</xsd:annotation>
+										<!--(podaje się po zaokrągleniu do pełnych złotych)-->
+									</xsd:element>
+									<xsd:element name="P_138" type="etd:TKwotaCNieujemna" minOccurs="0">
+										<xsd:annotation>
+											<xsd:documentation>XX miesiąc osiągnięcia dochodu - Ryczałt do zapłaty</xsd:documentation>
+										</xsd:annotation>
+										<!--(Od wysokości należnego ryczałtu należy odjąć wysokość zapłaconego ryczałtu. Jeżeli różnica jest liczbą ujemną, należy wpisać 0.)-->
+									</xsd:element>
+									<xsd:element name="P_139" type="etd:TKwotaCNieujemna" minOccurs="0">
+										<xsd:annotation>
+											<xsd:documentation>XX miesiąc osiągnięcia dochodu - Nadpłata</xsd:documentation>
+										</xsd:annotation>
+										<!--(Od wysokości zapłaconego ryczałtu należy odjąć wysokość należnego ryczałtu. Jeżeli różnica jest liczbą ujemną, należy wpisać 0.)-->
+									</xsd:element>
+								</xsd:sequence>
+								<xsd:sequence minOccurs="0">
+									<xsd:annotation>
+										<xsd:documentation>Miesiąc osiągnięcia dochodu - XXI</xsd:documentation>
+									</xsd:annotation>
+									<xsd:element name="P_140" type="etd:TKwota2Nieujemna">
+										<xsd:annotation>
+											<xsd:documentation>XXI miesiąc osiągnięcia dochodu - Wysokość dochodu</xsd:documentation>
+										</xsd:annotation>
+									</xsd:element>
+									<xsd:element name="P_141" type="etd:TKwotaCNieujemna">
+										<xsd:annotation>
+											<xsd:documentation>XXI miesiąc osiągnięcia dochodu - Wysokość należnego ryczałtu</xsd:documentation>
+										</xsd:annotation>
+										<!--(wysokość dochodu należy pomnożyć przez właściwą stawkę ryczałtu, podaje się po zaokrągleniu do pełnych złotych)-->
+									</xsd:element>
+									<xsd:element name="P_142" type="etd:TKwotaCNieujemna" minOccurs="0">
+										<xsd:annotation>
+											<xsd:documentation>XXI miesiąc osiągnięcia dochodu - Wysokość zapłaconego ryczałtu</xsd:documentation>
+										</xsd:annotation>
+										<!--(podaje się po zaokrągleniu do pełnych złotych)-->
+									</xsd:element>
+									<xsd:element name="P_143" type="etd:TKwotaCNieujemna" minOccurs="0">
+										<xsd:annotation>
+											<xsd:documentation>XXI miesiąc osiągnięcia dochodu - Ryczałt do zapłaty</xsd:documentation>
+										</xsd:annotation>
+										<!--(Od wysokości należnego ryczałtu należy odjąć wysokość zapłaconego ryczałtu. Jeżeli różnica jest liczbą ujemną, należy wpisać 0.)-->
+									</xsd:element>
+									<xsd:element name="P_144" type="etd:TKwotaCNieujemna" minOccurs="0">
+										<xsd:annotation>
+											<xsd:documentation>XXI miesiąc osiągnięcia dochodu - Nadpłata</xsd:documentation>
+										</xsd:annotation>
+										<!--(Od wysokości zapłaconego ryczałtu należy odjąć wysokość należnego ryczałtu. Jeżeli różnica jest liczbą ujemną, należy wpisać 0.)-->
+									</xsd:element>
+								</xsd:sequence>
+								<xsd:sequence minOccurs="0">
+									<xsd:annotation>
+										<xsd:documentation>Miesiąc osiągnięcia dochodu - XXII</xsd:documentation>
+									</xsd:annotation>
+									<xsd:element name="P_145" type="etd:TKwota2Nieujemna">
+										<xsd:annotation>
+											<xsd:documentation>XXII miesiąc osiągnięcia dochodu - Wysokość dochodu</xsd:documentation>
+										</xsd:annotation>
+									</xsd:element>
+									<xsd:element name="P_146" type="etd:TKwotaCNieujemna">
+										<xsd:annotation>
+											<xsd:documentation>XXII miesiąc osiągnięcia dochodu - Wysokość należnego ryczałtu</xsd:documentation>
+										</xsd:annotation>
+										<!--(wysokość dochodu należy pomnożyć przez właściwą stawkę ryczałtu, podaje się po zaokrągleniu do pełnych złotych)-->
+									</xsd:element>
+									<xsd:element name="P_147" type="etd:TKwotaCNieujemna" minOccurs="0">
+										<xsd:annotation>
+											<xsd:documentation>XXII miesiąc osiągnięcia dochodu - Wysokość zapłaconego ryczałtu</xsd:documentation>
+										</xsd:annotation>
+										<!--(podaje się po zaokrągleniu do pełnych złotych)-->
+									</xsd:element>
+									<xsd:element name="P_148" type="etd:TKwotaCNieujemna" minOccurs="0">
+										<xsd:annotation>
+											<xsd:documentation>XXII miesiąc osiągnięcia dochodu - Ryczałt do zapłaty</xsd:documentation>
+										</xsd:annotation>
+										<!--(Od wysokości należnego ryczałtu należy odjąć wysokość zapłaconego ryczałtu. Jeżeli różnica jest liczbą ujemną, należy wpisać 0.)-->
+									</xsd:element>
+									<xsd:element name="P_149" type="etd:TKwotaCNieujemna" minOccurs="0">
+										<xsd:annotation>
+											<xsd:documentation>XXII miesiąc osiągnięcia dochodu - Nadpłata</xsd:documentation>
+										</xsd:annotation>
+										<!--(Od wysokości zapłaconego ryczałtu należy odjąć wysokość należnego ryczałtu. Jeżeli różnica jest liczbą ujemną, należy wpisać 0.)-->
+									</xsd:element>
+								</xsd:sequence>
+								<xsd:sequence minOccurs="0">
+									<xsd:annotation>
+										<xsd:documentation>Miesiąc osiągnięcia dochodu - XXIII</xsd:documentation>
+									</xsd:annotation>
+									<xsd:element name="P_150" type="etd:TKwota2Nieujemna">
+										<xsd:annotation>
+											<xsd:documentation>XXIII miesiąc osiągnięcia dochodu - Wysokość dochodu</xsd:documentation>
+										</xsd:annotation>
+									</xsd:element>
+									<xsd:element name="P_151" type="etd:TKwotaCNieujemna">
+										<xsd:annotation>
+											<xsd:documentation>XXIII miesiąc osiągnięcia dochodu - Wysokość należnego ryczałtu</xsd:documentation>
+										</xsd:annotation>
+										<!--(wysokość dochodu należy pomnożyć przez właściwą stawkę ryczałtu, podaje się po zaokrągleniu do pełnych złotych)-->
+									</xsd:element>
+									<xsd:element name="P_152" type="etd:TKwotaCNieujemna" minOccurs="0">
+										<xsd:annotation>
+											<xsd:documentation>XXIII miesiąc osiągnięcia dochodu - Wysokość zapłaconego ryczałtu</xsd:documentation>
+										</xsd:annotation>
+										<!--(podaje się po zaokrągleniu do pełnych złotych)-->
+									</xsd:element>
+									<xsd:element name="P_153" type="etd:TKwotaCNieujemna" minOccurs="0">
+										<xsd:annotation>
+											<xsd:documentation>XXIII miesiąc osiągnięcia dochodu - Ryczałt do zapłaty</xsd:documentation>
+										</xsd:annotation>
+										<!--(Od wysokości należnego ryczałtu należy odjąć wysokość zapłaconego ryczałtu. Jeżeli różnica jest liczbą ujemną, należy wpisać 0.)-->
+									</xsd:element>
+									<xsd:element name="P_154" type="etd:TKwotaCNieujemna" minOccurs="0">
+										<xsd:annotation>
+											<xsd:documentation>XXIII miesiąc osiągnięcia dochodu - Nadpłata</xsd:documentation>
+										</xsd:annotation>
+										<!--(Od wysokości zapłaconego ryczałtu należy odjąć wysokość należnego ryczałtu. Jeżeli różnica jest liczbą ujemną, należy wpisać 0.)-->
+									</xsd:element>
+								</xsd:sequence>
+							</xsd:sequence>
+							<!--D.3. Dochód z tytułu zmiany wartości składników majątku osiągnięty w miesiącu, w którym nastąpiło łączenie, podział, przekształcenie podmiotów lub wniesienie wkładu niepieniężnego, należny i zapłacony ryczałt za poszczególne miesiące-->
+							<xsd:sequence minOccurs="0">
+								<xsd:annotation>
+									<xsd:documentation>Dochód z tytułu zmiany wartości składników majątku osiągnięty w miesiącu, w którym nastąpiło łączenie, podział, przekształcenie podmiotów lub wniesienie wkładu niepieniężnego, należny i zapłacony ryczałt za poszczególne miesiące</xsd:documentation>
+								</xsd:annotation>
+								<xsd:sequence minOccurs="0">
+									<xsd:element name="P_155">
+										<xsd:annotation>
+											<xsd:documentation>Miesiąc osiągnięcia dochodu</xsd:documentation>
+										</xsd:annotation>
+										<!--(należy podać numer miesiąca roku podatkowego)-->
+										<xsd:simpleType>
+											<xsd:restriction base="etd:TNaturalny">
+												<xsd:minInclusive value="1"/>
+												<xsd:maxInclusive value="23"/>
+											</xsd:restriction>
+										</xsd:simpleType>
+									</xsd:element>
+									<xsd:element name="P_156" type="etd:TKwota2Nieujemna">
+										<xsd:annotation>
+											<xsd:documentation>Wysokość dochodu</xsd:documentation>
+										</xsd:annotation>
+									</xsd:element>
+									<xsd:element name="P_157" type="etd:TKwotaCNieujemna">
+										<xsd:annotation>
+											<xsd:documentation>Wysokość należnego ryczałtu</xsd:documentation>
+										</xsd:annotation>
+										<!--(wysokość dochodu należy pomnożyć przez właściwą stawkę ryczałtu, podaje się po zaokrągleniu do pełnych złotych)-->
+									</xsd:element>
+									<xsd:element name="P_158" type="etd:TKwotaCNieujemna" minOccurs="0">
+										<xsd:annotation>
+											<xsd:documentation>Wysokość zapłaconego ryczałtu</xsd:documentation>
+										</xsd:annotation>
+										<!--(podaje się po zaokrągleniu do pełnych złotych)-->
+									</xsd:element>
+									<xsd:element name="P_159" type="etd:TKwotaCNieujemna" minOccurs="0">
+										<xsd:annotation>
+											<xsd:documentation>Ryczałt do zapłaty</xsd:documentation>
+										</xsd:annotation>
+										<!--(Od wysokości należnego ryczałtu należy odjąć wysokość zapłaconego ryczałtu. Jeżeli różnica jest liczbą ujemną, należy wpisać 0.)-->
+									</xsd:element>
+									<xsd:element name="P_160" type="etd:TKwotaCNieujemna" minOccurs="0">
+										<xsd:annotation>
+											<xsd:documentation>Nadpłata</xsd:documentation>
+										</xsd:annotation>
+										<!--(Od wysokości zapłaconego ryczałtu należy odjąć wysokość należnego ryczałtu. Jeżeli różnica jest liczbą ujemną, należy wpisać 0.)-->
+									</xsd:element>
+								</xsd:sequence>
+								<xsd:sequence minOccurs="0">
+									<xsd:element name="P_161">
+										<xsd:annotation>
+											<xsd:documentation>Miesiąc osiągnięcia dochodu</xsd:documentation>
+										</xsd:annotation>
+										<!--(należy podać numer miesiąca roku podatkowego)-->
+										<xsd:simpleType>
+											<xsd:restriction base="etd:TNaturalny">
+												<xsd:minInclusive value="1"/>
+												<xsd:maxInclusive value="23"/>
+											</xsd:restriction>
+										</xsd:simpleType>
+									</xsd:element>
+									<xsd:element name="P_162" type="etd:TKwota2Nieujemna">
+										<xsd:annotation>
+											<xsd:documentation>Wysokość dochodu</xsd:documentation>
+										</xsd:annotation>
+									</xsd:element>
+									<xsd:element name="P_163" type="etd:TKwotaCNieujemna">
+										<xsd:annotation>
+											<xsd:documentation>Wysokość należnego ryczałtu</xsd:documentation>
+										</xsd:annotation>
+										<!--(wysokość dochodu należy pomnożyć przez właściwą stawkę ryczałtu, podaje się po zaokrągleniu do pełnych złotych)-->
+									</xsd:element>
+									<xsd:element name="P_164" type="etd:TKwotaCNieujemna" minOccurs="0">
+										<xsd:annotation>
+											<xsd:documentation>Wysokość zapłaconego ryczałtu</xsd:documentation>
+										</xsd:annotation>
+										<!--(podaje się po zaokrągleniu do pełnych złotych)-->
+									</xsd:element>
+									<xsd:element name="P_165" type="etd:TKwotaCNieujemna" minOccurs="0">
+										<xsd:annotation>
+											<xsd:documentation>Ryczałt do zapłaty</xsd:documentation>
+										</xsd:annotation>
+										<!--(Od wysokości należnego ryczałtu należy odjąć wysokość zapłaconego ryczałtu. Jeżeli różnica jest liczbą ujemną, należy wpisać 0.)-->
+									</xsd:element>
+									<xsd:element name="P_166" type="etd:TKwotaCNieujemna" minOccurs="0">
+										<xsd:annotation>
+											<xsd:documentation>Nadpłata</xsd:documentation>
+										</xsd:annotation>
+										<!--(Od wysokości zapłaconego ryczałtu należy odjąć wysokość należnego ryczałtu. Jeżeli różnica jest liczbą ujemną, należy wpisać 0.)-->
+									</xsd:element>
+								</xsd:sequence>
+								<xsd:sequence minOccurs="0">
+									<xsd:element name="P_167">
+										<xsd:annotation>
+											<xsd:documentation>Miesiąc osiągnięcia dochodu</xsd:documentation>
+										</xsd:annotation>
+										<!--(należy podać numer miesiąca roku podatkowego)-->
+										<xsd:simpleType>
+											<xsd:restriction base="etd:TNaturalny">
+												<xsd:minInclusive value="1"/>
+												<xsd:maxInclusive value="23"/>
+											</xsd:restriction>
+										</xsd:simpleType>
+									</xsd:element>
+									<xsd:element name="P_168" type="etd:TKwota2Nieujemna">
+										<xsd:annotation>
+											<xsd:documentation>Wysokość dochodu</xsd:documentation>
+										</xsd:annotation>
+									</xsd:element>
+									<xsd:element name="P_169" type="etd:TKwotaCNieujemna">
+										<xsd:annotation>
+											<xsd:documentation>Wysokość należnego ryczałtu</xsd:documentation>
+										</xsd:annotation>
+										<!--(wysokość dochodu należy pomnożyć przez właściwą stawkę ryczałtu, podaje się po zaokrągleniu do pełnych złotych)-->
+									</xsd:element>
+									<xsd:element name="P_170" type="etd:TKwotaCNieujemna" minOccurs="0">
+										<xsd:annotation>
+											<xsd:documentation>Wysokość zapłaconego ryczałtu</xsd:documentation>
+										</xsd:annotation>
+										<!--(podaje się po zaokrągleniu do pełnych złotych)-->
+									</xsd:element>
+									<xsd:element name="P_171" type="etd:TKwotaCNieujemna" minOccurs="0">
+										<xsd:annotation>
+											<xsd:documentation>Ryczałt do zapłaty</xsd:documentation>
+										</xsd:annotation>
+										<!--(Od wysokości należnego ryczałtu należy odjąć wysokość zapłaconego ryczałtu. Jeżeli różnica jest liczbą ujemną, należy wpisać 0.)-->
+									</xsd:element>
+									<xsd:element name="P_172" type="etd:TKwotaCNieujemna" minOccurs="0">
+										<xsd:annotation>
+											<xsd:documentation>Nadpłata</xsd:documentation>
+										</xsd:annotation>
+										<!--(Od wysokości zapłaconego ryczałtu należy odjąć wysokość należnego ryczałtu. Jeżeli różnica jest liczbą ujemną, należy wpisać 0.)-->
+									</xsd:element>
+								</xsd:sequence>
+								<xsd:sequence minOccurs="0">
+									<xsd:element name="P_173">
+										<xsd:annotation>
+											<xsd:documentation>Miesiąc osiągnięcia dochodu</xsd:documentation>
+										</xsd:annotation>
+										<!--(należy podać numer miesiąca roku podatkowego)-->
+										<xsd:simpleType>
+											<xsd:restriction base="etd:TNaturalny">
+												<xsd:minInclusive value="1"/>
+												<xsd:maxInclusive value="23"/>
+											</xsd:restriction>
+										</xsd:simpleType>
+									</xsd:element>
+									<xsd:element name="P_174" type="etd:TKwota2Nieujemna">
+										<xsd:annotation>
+											<xsd:documentation>Wysokość dochodu</xsd:documentation>
+										</xsd:annotation>
+									</xsd:element>
+									<xsd:element name="P_175" type="etd:TKwotaCNieujemna">
+										<xsd:annotation>
+											<xsd:documentation>Wysokość należnego ryczałtu</xsd:documentation>
+										</xsd:annotation>
+										<!--(wysokość dochodu należy pomnożyć przez właściwą stawkę ryczałtu, podaje się po zaokrągleniu do pełnych złotych)-->
+									</xsd:element>
+									<xsd:element name="P_176" type="etd:TKwotaCNieujemna" minOccurs="0">
+										<xsd:annotation>
+											<xsd:documentation>Wysokość zapłaconego ryczałtu</xsd:documentation>
+										</xsd:annotation>
+										<!--(podaje się po zaokrągleniu do pełnych złotych)-->
+									</xsd:element>
+									<xsd:element name="P_177" type="etd:TKwotaCNieujemna" minOccurs="0">
+										<xsd:annotation>
+											<xsd:documentation>Ryczałt do zapłaty</xsd:documentation>
+										</xsd:annotation>
+										<!--(Od wysokości należnego ryczałtu należy odjąć wysokość zapłaconego ryczałtu. Jeżeli różnica jest liczbą ujemną, należy wpisać 0.)-->
+									</xsd:element>
+									<xsd:element name="P_178" type="etd:TKwotaCNieujemna" minOccurs="0">
+										<xsd:annotation>
+											<xsd:documentation>Nadpłata</xsd:documentation>
+										</xsd:annotation>
+										<!--(Od wysokości zapłaconego ryczałtu należy odjąć wysokość należnego ryczałtu. Jeżeli różnica jest liczbą ujemną, należy wpisać 0.)-->
+									</xsd:element>
+								</xsd:sequence>
+								<xsd:sequence minOccurs="0">
+									<xsd:element name="P_179">
+										<xsd:annotation>
+											<xsd:documentation>Miesiąc osiągnięcia dochodu</xsd:documentation>
+										</xsd:annotation>
+										<!--(należy podać numer miesiąca roku podatkowego)-->
+										<xsd:simpleType>
+											<xsd:restriction base="etd:TNaturalny">
+												<xsd:minInclusive value="1"/>
+												<xsd:maxInclusive value="23"/>
+											</xsd:restriction>
+										</xsd:simpleType>
+									</xsd:element>
+									<xsd:element name="P_180" type="etd:TKwota2Nieujemna">
+										<xsd:annotation>
+											<xsd:documentation>Wysokość dochodu</xsd:documentation>
+										</xsd:annotation>
+									</xsd:element>
+									<xsd:element name="P_181" type="etd:TKwotaCNieujemna">
+										<xsd:annotation>
+											<xsd:documentation>Wysokość należnego ryczałtu</xsd:documentation>
+										</xsd:annotation>
+										<!--(wysokość dochodu należy pomnożyć przez właściwą stawkę ryczałtu, podaje się po zaokrągleniu do pełnych złotych)-->
+									</xsd:element>
+									<xsd:element name="P_182" type="etd:TKwotaCNieujemna" minOccurs="0">
+										<xsd:annotation>
+											<xsd:documentation>Wysokość zapłaconego ryczałtu</xsd:documentation>
+										</xsd:annotation>
+										<!--(podaje się po zaokrągleniu do pełnych złotych)-->
+									</xsd:element>
+									<xsd:element name="P_183" type="etd:TKwotaCNieujemna" minOccurs="0">
+										<xsd:annotation>
+											<xsd:documentation>Ryczałt do zapłaty</xsd:documentation>
+										</xsd:annotation>
+										<!--(Od wysokości należnego ryczałtu należy odjąć wysokość zapłaconego ryczałtu. Jeżeli różnica jest liczbą ujemną, należy wpisać 0.)-->
+									</xsd:element>
+									<xsd:element name="P_184" type="etd:TKwotaCNieujemna" minOccurs="0">
+										<xsd:annotation>
+											<xsd:documentation>Nadpłata</xsd:documentation>
+										</xsd:annotation>
+										<!--(Od wysokości zapłaconego ryczałtu należy odjąć wysokość należnego ryczałtu. Jeżeli różnica jest liczbą ujemną, należy wpisać 0.)-->
+									</xsd:element>
+								</xsd:sequence>
+								<xsd:sequence minOccurs="0">
+									<xsd:element name="P_185">
+										<xsd:annotation>
+											<xsd:documentation>Miesiąc osiągnięcia dochodu</xsd:documentation>
+										</xsd:annotation>
+										<!--(należy podać numer miesiąca roku podatkowego)-->
+										<xsd:simpleType>
+											<xsd:restriction base="etd:TNaturalny">
+												<xsd:minInclusive value="1"/>
+												<xsd:maxInclusive value="23"/>
+											</xsd:restriction>
+										</xsd:simpleType>
+									</xsd:element>
+									<xsd:element name="P_186" type="etd:TKwota2Nieujemna">
+										<xsd:annotation>
+											<xsd:documentation>Wysokość dochodu</xsd:documentation>
+										</xsd:annotation>
+									</xsd:element>
+									<xsd:element name="P_187" type="etd:TKwotaCNieujemna">
+										<xsd:annotation>
+											<xsd:documentation>Wysokość należnego ryczałtu</xsd:documentation>
+										</xsd:annotation>
+										<!--(wysokość dochodu należy pomnożyć przez właściwą stawkę ryczałtu, podaje się po zaokrągleniu do pełnych złotych)-->
+									</xsd:element>
+									<xsd:element name="P_188" type="etd:TKwotaCNieujemna" minOccurs="0">
+										<xsd:annotation>
+											<xsd:documentation>Wysokość zapłaconego ryczałtu</xsd:documentation>
+										</xsd:annotation>
+										<!--(podaje się po zaokrągleniu do pełnych złotych)-->
+									</xsd:element>
+									<xsd:element name="P_189" type="etd:TKwotaCNieujemna" minOccurs="0">
+										<xsd:annotation>
+											<xsd:documentation>Ryczałt do zapłaty</xsd:documentation>
+										</xsd:annotation>
+										<!--(Od wysokości należnego ryczałtu należy odjąć wysokość zapłaconego ryczałtu. Jeżeli różnica jest liczbą ujemną, należy wpisać 0.)-->
+									</xsd:element>
+									<xsd:element name="P_190" type="etd:TKwotaCNieujemna" minOccurs="0">
+										<xsd:annotation>
+											<xsd:documentation>Nadpłata</xsd:documentation>
+										</xsd:annotation>
+										<!--(Od wysokości zapłaconego ryczałtu należy odjąć wysokość należnego ryczałtu. Jeżeli różnica jest liczbą ujemną, należy wpisać 0.)-->
+									</xsd:element>
+								</xsd:sequence>
+								<xsd:sequence minOccurs="0">
+									<xsd:element name="P_191">
+										<xsd:annotation>
+											<xsd:documentation>Miesiąc osiągnięcia dochodu</xsd:documentation>
+										</xsd:annotation>
+										<!--(należy podać numer miesiąca roku podatkowego)-->
+										<xsd:simpleType>
+											<xsd:restriction base="etd:TNaturalny">
+												<xsd:minInclusive value="1"/>
+												<xsd:maxInclusive value="23"/>
+											</xsd:restriction>
+										</xsd:simpleType>
+									</xsd:element>
+									<xsd:element name="P_192" type="etd:TKwota2Nieujemna">
+										<xsd:annotation>
+											<xsd:documentation>Wysokość dochodu</xsd:documentation>
+										</xsd:annotation>
+									</xsd:element>
+									<xsd:element name="P_193" type="etd:TKwotaCNieujemna">
+										<xsd:annotation>
+											<xsd:documentation>Wysokość należnego ryczałtu</xsd:documentation>
+										</xsd:annotation>
+										<!--(wysokość dochodu należy pomnożyć przez właściwą stawkę ryczałtu, podaje się po zaokrągleniu do pełnych złotych)-->
+									</xsd:element>
+									<xsd:element name="P_194" type="etd:TKwotaCNieujemna" minOccurs="0">
+										<xsd:annotation>
+											<xsd:documentation>Wysokość zapłaconego ryczałtu</xsd:documentation>
+										</xsd:annotation>
+										<!--(podaje się po zaokrągleniu do pełnych złotych)-->
+									</xsd:element>
+									<xsd:element name="P_195" type="etd:TKwotaCNieujemna" minOccurs="0">
+										<xsd:annotation>
+											<xsd:documentation>Ryczałt do zapłaty</xsd:documentation>
+										</xsd:annotation>
+										<!--(Od wysokości należnego ryczałtu należy odjąć wysokość zapłaconego ryczałtu. Jeżeli różnica jest liczbą ujemną, należy wpisać 0.)-->
+									</xsd:element>
+									<xsd:element name="P_196" type="etd:TKwotaCNieujemna" minOccurs="0">
+										<xsd:annotation>
+											<xsd:documentation>Nadpłata</xsd:documentation>
+										</xsd:annotation>
+										<!--(Od wysokości zapłaconego ryczałtu należy odjąć wysokość należnego ryczałtu. Jeżeli różnica jest liczbą ujemną, należy wpisać 0.)-->
+									</xsd:element>
+								</xsd:sequence>
+								<xsd:sequence minOccurs="0">
+									<xsd:element name="P_197">
+										<xsd:annotation>
+											<xsd:documentation>Miesiąc osiągnięcia dochodu</xsd:documentation>
+										</xsd:annotation>
+										<!--(należy podać numer miesiąca roku podatkowego)-->
+										<xsd:simpleType>
+											<xsd:restriction base="etd:TNaturalny">
+												<xsd:minInclusive value="1"/>
+												<xsd:maxInclusive value="23"/>
+											</xsd:restriction>
+										</xsd:simpleType>
+									</xsd:element>
+									<xsd:element name="P_198" type="etd:TKwota2Nieujemna">
+										<xsd:annotation>
+											<xsd:documentation>Wysokość dochodu</xsd:documentation>
+										</xsd:annotation>
+									</xsd:element>
+									<xsd:element name="P_199" type="etd:TKwotaCNieujemna">
+										<xsd:annotation>
+											<xsd:documentation>Wysokość należnego ryczałtu</xsd:documentation>
+										</xsd:annotation>
+										<!--(wysokość dochodu należy pomnożyć przez właściwą stawkę ryczałtu, podaje się po zaokrągleniu do pełnych złotych)-->
+									</xsd:element>
+									<xsd:element name="P_200" type="etd:TKwotaCNieujemna" minOccurs="0">
+										<xsd:annotation>
+											<xsd:documentation>Wysokość zapłaconego ryczałtu</xsd:documentation>
+										</xsd:annotation>
+										<!--(podaje się po zaokrągleniu do pełnych złotych)-->
+									</xsd:element>
+									<xsd:element name="P_201" type="etd:TKwotaCNieujemna" minOccurs="0">
+										<xsd:annotation>
+											<xsd:documentation>Ryczałt do zapłaty</xsd:documentation>
+										</xsd:annotation>
+										<!--(Od wysokości należnego ryczałtu należy odjąć wysokość zapłaconego ryczałtu. Jeżeli różnica jest liczbą ujemną, należy wpisać 0.)-->
+									</xsd:element>
+									<xsd:element name="P_202" type="etd:TKwotaCNieujemna" minOccurs="0">
+										<xsd:annotation>
+											<xsd:documentation>Nadpłata</xsd:documentation>
+										</xsd:annotation>
+										<!--(Od wysokości zapłaconego ryczałtu należy odjąć wysokość należnego ryczałtu. Jeżeli różnica jest liczbą ujemną, należy wpisać 0.)-->
+									</xsd:element>
+								</xsd:sequence>
+							</xsd:sequence>
+							<!--D.4. Dochód z tytułu nieujawnionych operacji gospodarczych, należny i zapłacony ryczałt za rok podatkowy-->
+							<xsd:sequence minOccurs="0">
+								<xsd:annotation>
+									<xsd:documentation>Dochód z tytułu nieujawnionych operacji gospodarczych, należny i zapłacony ryczałt za rok podatkowy</xsd:documentation>
+								</xsd:annotation>
+								<xsd:element name="P_203" type="etd:TKwota2Nieujemna">
+									<xsd:annotation>
+										<xsd:documentation>Wysokość dochodu</xsd:documentation>
+									</xsd:annotation>
+									<!--(wartość wykazana w poz. 203 powinna uwzględniać udział w strukturach hybrydowych zgodnie z art. 28h ust. 2 ustawy)-->
+								</xsd:element>
+								<xsd:element name="P_204" type="etd:TKwotaCNieujemna">
+									<xsd:annotation>
+										<xsd:documentation>Wysokość należnego ryczałtu</xsd:documentation>
+									</xsd:annotation>
+									<!--(wysokość dochodu należy pomnożyć przez właściwą stawkę ryczałtu, podaje się po zaokrągleniu do pełnych złotych)-->
+								</xsd:element>
+								<xsd:element name="P_205" type="etd:TKwotaCNieujemna" minOccurs="0">
+									<xsd:annotation>
+										<xsd:documentation>Wysokość zapłaconego ryczałtu</xsd:documentation>
+									</xsd:annotation>
+									<!--(podaje się po zaokrągleniu do pełnych złotych)-->
+								</xsd:element>
+								<xsd:choice>
+									<xsd:element name="P_206" type="etd:TKwotaCNieujemna">
+										<xsd:annotation>
+											<xsd:documentation>Ryczałt do zapłaty</xsd:documentation>
+										</xsd:annotation>
+										<!--Od kwoty z poz. 204 należy odjąć kwotę z poz. 205. Jeżeli różnica jest liczbą ujemną, należy wpisać 0.-->
+									</xsd:element>
+									<xsd:element name="P_207" type="etd:TKwotaCNieujemna">
+										<xsd:annotation>
+											<xsd:documentation>Nadpłata</xsd:documentation>
+										</xsd:annotation>
+										<!--Od kwoty z poz. 205 należy odjąć kwotę z poz. 204. Jeżeli różnica jest liczbą ujemną, należy wpisać 0.-->
+									</xsd:element>
+								</xsd:choice>
+							</xsd:sequence>
+							<!--D.5. Dochód z tytułu zysku netto osiągniętego w roku podatkowym, w którym podatnik zakończył opodatkowanie ryczałtem, należny i zapłacony ryczałt za rok podatkowy-->
+							<!-- -->
+							<!--(wypełnia podatnik, który składa deklarację za ostatni rok opodatkowania ryczałtem lub w okresie następującym po zakończeniu opodatkowania ryczałtem)-->
+							<!-- -->
+							<!--D.5.1. Dochód z tytułu zysku netto, należny i zapłacony ryczałt za rok podatkowy-->
+							<xsd:sequence>
+								<xsd:annotation>
+									<xsd:documentation>Dochód z tytułu zysku netto, należny i zapłacony ryczałt za rok podatkowy</xsd:documentation>
+								</xsd:annotation>
+								<xsd:sequence minOccurs="0">
+									<xsd:element name="P_208" type="etd:TKwota2Nieujemna" minOccurs="0">
+										<xsd:annotation>
+											<xsd:documentation>Suma dochodu z tytułu zysku netto</xsd:documentation>
+										</xsd:annotation>
+										<!--Suma zysków netto osiągniętych w każdym roku podatkowym opodatkowania ryczałtem w części, w jakiej te zyski nie były zyskami podzielonymi lub nie zostały przeznaczone na pokrycie straty.-->
+									</xsd:element>
+									<xsd:element name="P_209" type="etd:TKwota2Nieujemna" minOccurs="0">
+										<xsd:annotation>
+											<xsd:documentation>Wysokość obniżeń, o których mowa w art. 28n ust. 4 i 6 ustawy</xsd:documentation>
+										</xsd:annotation>
+									</xsd:element>
+									<xsd:element name="P_210" type="etd:TKwota2Nieujemna" minOccurs="0">
+										<xsd:annotation>
+											<xsd:documentation>Wysokość podwyższeń, o których mowa w art. 28n ust. 4, 5 i 6 ustawy</xsd:documentation>
+										</xsd:annotation>
+									</xsd:element>
+									<xsd:sequence minOccurs="0">
+										<xsd:element name="P_211" type="etd:TKwotaCNieujemna" minOccurs="0">
+											<xsd:annotation>
+												<xsd:documentation>Dochód z tytułu zysku netto po dokonaniu obniżeń i podwyższeń, o których mowa w art. 28n ust. 4, 5 lub 6 ustawy</xsd:documentation>
+											</xsd:annotation>
+											<!--Od kwoty z poz. 208 należy odjąć kwotę z poz. 209, a następnie podwyższyć o kwotę z poz. 210. (podaje się po zaokrągleniu do pełnych złotych)-->
+										</xsd:element>
+										<xsd:element name="P_212" type="etd:TKwotaCNieujemna">
+											<xsd:annotation>
+												<xsd:documentation>Należny ryczałt</xsd:documentation>
+											</xsd:annotation>
+											<!--Do dochodu wykazanego w poz. 211 należy zastosować właściwą stawkę ryczałtu. (podaje się po zaokrągleniu do pełnych złotych).-->
+										</xsd:element>
+									</xsd:sequence>
+									<xsd:element name="P_213" type="etd:TKwotaCNieujemna" minOccurs="0">
+										<xsd:annotation>
+											<xsd:documentation>Podatek zapłacony za granicą zgodnie z art. 28p ust. 1 i 2 ustawy</xsd:documentation>
+										</xsd:annotation>
+										<!--(przeliczony na złote, podaje się po zaokrągleniu do pełnych złotych)-->
+										<!-- -->
+										<!--Odliczenie z tytułu podatku zapłaconego za granicą zgodnie z art. 28p ust. 1 i 2 ustawy nie może przekroczyć tej części ryczałtu obliczonego przed dokonaniem odliczenia, która proporcjonalnie przypada na przychód (dochód) uzyskany w obcym państwie. Jeżeli dochód stanowiący podstawę opodatkowania, o której mowa w art. 28n ust. 1 pkt 1 i 4 ustawy, nie odpowiada pełnej wysokości zysku netto osiągniętego za rok podatkowy, odliczenia tego dokonuje się proporcjonalnie do udziału tego dochodu w zysku netto.-->
+									</xsd:element>
+									<xsd:element name="P_214" type="etd:TKwotaCNieujemna" minOccurs="0">
+										<xsd:annotation>
+											<xsd:documentation>Należny ryczałt po obniżeniu o podatek zapłacony za granicą</xsd:documentation>
+										</xsd:annotation>
+										<!--Od kwoty z poz. 212 należy odjąć kwotę z poz. 213.-->
+									</xsd:element>
+								</xsd:sequence>
+								<xsd:sequence minOccurs="0">
+									<xsd:element name="P_215" type="etd:TWybor1_2" minOccurs="0">
+										<xsd:annotation>
+											<xsd:documentation>Zapłata ryczałtu z tytułu zysku netto nastąpi jednorazowo zgodnie z art. 28t ust. 2 ustawy. Wybór: 1 - tak, 2 - nie</xsd:documentation>
+										</xsd:annotation>
+									</xsd:element>
+									<xsd:element name="P_216" type="etd:TKwotaCNieujemna" minOccurs="0">
+										<xsd:annotation>
+											<xsd:documentation>Zapłacony ryczałt od dochodu z tytułu zysku netto</xsd:documentation>
+										</xsd:annotation>
+										<!--Wypełnia podatnik, który w poz. 215 zaznaczył kwadrat nr 1. (podaje się po zaokrągleniu do pełnych złotych)-->
+									</xsd:element>
+									<xsd:choice minOccurs="0">
+										<xsd:element name="P_217" type="etd:TKwotaCNieujemna" minOccurs="0">
+											<xsd:annotation>
+												<xsd:documentation>Ryczałt do zapłaty</xsd:documentation>
+											</xsd:annotation>
+											<!--Wypełnia podatnik, który w poz. 215 zaznaczył kwadrat nr 1. Od kwoty z poz. 214 należy odjąć kwotę z poz. 216. Jeżeli różnica jest liczbą ujemną, należy wpisać 0.-->
+										</xsd:element>
+										<xsd:element name="P_218" type="etd:TKwotaCNieujemna" minOccurs="0">
+											<xsd:annotation>
+												<xsd:documentation>Nadpłata</xsd:documentation>
+											</xsd:annotation>
+											<!--Wypełnia podatnik, który w poz. 215 zaznaczył kwadrat nr 1. Od kwoty z poz. 216 należy odjąć kwotę z poz. 214. Jeżeli różnica jest liczbą ujemną, należy wpisać 0.-->
+										</xsd:element>
+									</xsd:choice>
+								</xsd:sequence>
+							</xsd:sequence>
+							<!--D.5.3. Rozdysponowany dochód z tytułu zysku netto, należny i zapłacony ryczałt za rok podatkowy-->
+							<!-- -->
+							<!--(wypełnia podatnik, który w poz. 215 zaznaczył kwadrat nr 2)-->
+							<!-- -->
+							<!--Zgodnie z art. 28c pkt 5 ustawy rozdysponowany dochód z tytułu zysku netto oznacza część dochodu z tytułu zysku netto, która została przeznaczona do dystrybucji w jakiejkolwiek formie, w tym do wypłaty wspólnikom, na pokrycie strat powstałych w okresie innym niż okres opodatkowania ryczałtem, na wypłatę wynagrodzeń związanych z udziałami, na podwyższenie kapitału zakładowego.-->
+							<xsd:sequence minOccurs="0">
+								<xsd:annotation>
+									<xsd:documentation>Rozdysponowany dochód z tytułu zysku netto, należny i zapłacony ryczałt za rok podatkowy</xsd:documentation>
+								</xsd:annotation>
+								<xsd:sequence minOccurs="0">
+									<xsd:element name="P_219" type="etd:TKwota2Nieujemna">
+										<xsd:annotation>
+											<xsd:documentation>Rozdysponowany dochód z tytułu zysku netto w roku podatkowym, o którym mowa w poz. 4 i 5</xsd:documentation>
+										</xsd:annotation>
+									</xsd:element>
+									<xsd:element name="P_220" type="etd:TKwotaCNieujemna" minOccurs="0">
+										<xsd:annotation>
+											<xsd:documentation>Należny ryczałt od rozdysponowanego dochodu z tytułu zysku netto w roku podatkowym, o którym mowa w poz. 4 i 5</xsd:documentation>
+										</xsd:annotation>
+										<!--Do dochodu wykazanego w poz. 219 należy zastosować właściwą stawkę ryczałtu. (podaje się po zaokrągleniu do pełnych złotych)-->
+									</xsd:element>
+									<xsd:element name="P_221" type="etd:TKwotaCNieujemna" minOccurs="0">
+										<xsd:annotation>
+											<xsd:documentation>Zapłacony ryczałt od rozdysponowanego dochodu z tytułu zysku netto w roku podatkowym, o którym mowa w poz. 4 i 5</xsd:documentation>
+										</xsd:annotation>
+										<!--(podaje się po zaokrągleniu do pełnych złotych)-->
+									</xsd:element>
+								</xsd:sequence>
+								<xsd:choice minOccurs="0">
+									<xsd:element name="P_222" type="etd:TKwotaCNieujemna" minOccurs="0">
+										<xsd:annotation>
+											<xsd:documentation>Ryczałt do zapłaty</xsd:documentation>
+										</xsd:annotation>
+										<!--Od kwoty wykazanej w poz. 220 należy odjąć kwotę wykazaną w poz. 221. Jeżeli różnica jest liczbą ujemną, należy wpisać 0.-->
+									</xsd:element>
+									<xsd:element name="P_223" type="etd:TKwotaCNieujemna" minOccurs="0">
+										<xsd:annotation>
+											<xsd:documentation>Nadpłata</xsd:documentation>
+										</xsd:annotation>
+										<!--Od kwoty wykazanej w poz. 221 należy odjąć kwotę wykazaną w poz. 220. Jeżeli różnica jest liczbą ujemną, należy wpisać 0.-->
+									</xsd:element>
+								</xsd:choice>
+							</xsd:sequence>
+							<!--E. Osoba do kontaktu-->
+							<xsd:sequence>
+								<xsd:annotation>
+									<xsd:documentation>Osoba do kontaktu</xsd:documentation>
+								</xsd:annotation>
+								<xsd:element name="P_224" type="etd:TImie">
+									<xsd:annotation>
+										<xsd:documentation>Imię</xsd:documentation>
+									</xsd:annotation>
+								</xsd:element>
+								<xsd:element name="P_225" type="etd:TNazwisko">
+									<xsd:annotation>
+										<xsd:documentation>Nazwisko</xsd:documentation>
+									</xsd:annotation>
+								</xsd:element>
+								<xsd:element name="P_226">
+									<xsd:annotation>
+										<xsd:documentation>Data wypełnienia</xsd:documentation>
+									</xsd:annotation>
+									<xsd:simpleType>
+										<xsd:restriction base="etd:TData">
+											<xsd:minInclusive value="2027-01-01"/>
+										</xsd:restriction>
+									</xsd:simpleType>
+								</xsd:element>
+								<xsd:element name="P_227" minOccurs="0">
+									<xsd:annotation>
+										<xsd:documentation>Telefon</xsd:documentation>
+									</xsd:annotation>
+									<xsd:simpleType>
+										<xsd:restriction base="etd:TZnakowy">
+											<xsd:maxLength value="16"/>
+										</xsd:restriction>
+									</xsd:simpleType>
+								</xsd:element>
+								<xsd:element name="P_228" type="tns:TAdresEmail" minOccurs="0">
+									<xsd:annotation>
+										<xsd:documentation>Adres e-mail</xsd:documentation>
+									</xsd:annotation>
+								</xsd:element>
+							</xsd:sequence>
+						</xsd:sequence>
+					</xsd:complexType>
+				</xsd:element>
+				<xsd:element name="Pouczenia">
+					<xsd:annotation>
+						<xsd:documentation>Wartość 1 oznacza potwierdzenie zapoznania się z treścią i akceptację poniższych pouczeń:
+W przypadku niewpłacenia w obowiązujących terminach należności z poz. 34, 36, 41, 46, 51, 56, 61, 66, 71, 76, 81, 86, 91, 96, 101, 106, 111, 116, 121, 126, 131, 136, 141, 146, 151, 157, 163, 169, 175, 181, 187, 193, 199, 204, 214 oraz 220 lub wpłacenia ich w niepełnej wysokości niniejsza deklaracja stanowi podstawę do wystawienia tytułu wykonawczego zgodnie z art. 3a § 1 pkt 1 ustawy z dnia 17 czerwca 1966 r. o postępowaniu egzekucyjnym w administracji.
+
+Za podanie nieprawdy lub zatajenie prawdy i przez to narażenie podatku na uszczuplenie grozi odpowiedzialność przewidziana w Kodeksie karnym skarbowym.
+</xsd:documentation>
+					</xsd:annotation>
+					<xsd:simpleType>
+						<xsd:restriction base="etd:TKwota2Nieujemna">
+							<xsd:minExclusive value="0"/>
+							<xsd:maxExclusive value="2"/>
+							<xsd:fractionDigits value="0"/>
+						</xsd:restriction>
+					</xsd:simpleType>
+				</xsd:element>
+				<xsd:element name="Zalaczniki" minOccurs="0">
+					<xsd:complexType>
+						<xsd:sequence minOccurs="0">
+							<xsd:element ref="czez:Zalacznik_CIT_EZ" minOccurs="0"/>
+							<xsd:element ref="zzu:Zalacznik_ORD-ZU" minOccurs="0"/>
+						</xsd:sequence>
+					</xsd:complexType>
+				</xsd:element>
+			</xsd:sequence>
+		</xsd:complexType>
+		<xsd:unique name="klucz_miesiac">
+			<xsd:selector xpath="tns:PozycjeSzczegolowe/tns:P_155|tns:PozycjeSzczegolowe/tns:P_161|tns:PozycjeSzczegolowe/tns:P_167|tns:PozycjeSzczegolowe/tns:P_173|tns:PozycjeSzczegolowe/tns:P_179|tns:PozycjeSzczegolowe/tns:P_185|tns:PozycjeSzczegolowe/tns:P_191|tns:PozycjeSzczegolowe/tns:P_197"/>
+			<xsd:field xpath="."/>
+		</xsd:unique>
+	</xsd:element>
+</xsd:schema>

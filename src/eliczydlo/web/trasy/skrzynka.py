@@ -26,6 +26,7 @@ from eliczydlo.klienci import polecenia
 from eliczydlo.uslugi import monitoring as uslugi_monitoring
 from eliczydlo.uslugi import skrzynka as uslugi_skrzynka
 from eliczydlo.uslugi.ksiegi_dokumenty import prowadzi_ksiegi_handlowe
+from eliczydlo.uslugi import spolka_cywilna as uslugi_spolka
 from eliczydlo.uslugi.skrzynka import KATEGORIE
 from eliczydlo.web import operacje
 from eliczydlo.web.akcje import plik_po_operacji
@@ -70,7 +71,17 @@ CELE_SKRZYNKI_KSIEGI_HANDLOWE: dict[str, str | None] = {
 }
 
 
-def klucz_celu(etykieta: str, handlowe: bool) -> str | None:
+#: Nadpisania dla spółki cywilnej (lustro `_CELE_SKRZYNKI_SPOLKA_CYWILNA`): prowadzi KPiR,
+#: ale PIT-owe ekrany (`Podatki`, `Rozliczenie roczne`) są tylko dla JDG.
+CELE_SKRZYNKI_SPOLKA_CYWILNA: dict[str, str | None] = {
+    "Podatki i deklaracje": "vat_jpk",
+    "Rozliczenie roczne": None,
+}
+
+
+def klucz_celu(etykieta: str, handlowe: bool, spolka_cywilna: bool) -> str | None:
+    if spolka_cywilna and etykieta in CELE_SKRZYNKI_SPOLKA_CYWILNA:
+        return CELE_SKRZYNKI_SPOLKA_CYWILNA[etykieta]
     if handlowe and etykieta in CELE_SKRZYNKI_KSIEGI_HANDLOWE:
         return CELE_SKRZYNKI_KSIEGI_HANDLOWE[etykieta]
     return CELE_SKRZYNKI.get(etykieta)
@@ -121,10 +132,11 @@ def skrzynka(request: Request) -> Response:
         except ValueError as blad:
             raise HTTPException(status_code=400, detail=str(blad)) from blad
         handlowe = prowadzi_ksiegi_handlowe(kon.cfg)
+        spolka_cywilna = uslugi_spolka.jest_spolka_cywilna(kon.cfg)
         pozycje = [p for p in dane.pozycje if kategoria == WSZYSTKIE or p.kategoria == kategoria]
         widoki = []
         for p in pozycje:
-            klucz = klucz_celu(p.cel_nawigacji, handlowe) if p.cel_nawigacji else None
+            klucz = klucz_celu(p.cel_nawigacji, handlowe, spolka_cywilna) if p.cel_nawigacji else None
             widoki.append(
                 {
                     "termin": p.termin_tekst or BRAK,
@@ -157,6 +169,11 @@ def skrzynka(request: Request) -> Response:
             "zdanie": zdanie_stanu(dane, kategoria, len(pozycje)),
             "pozycje": widoki,
             "token_kalendarz": operacje.nowy_token(),
+            "token_pkd": operacje.nowy_token(),
+            "token_zdarzenie": operacje.nowy_token(),
+            "token_likwidacja": operacje.nowy_token(),
+            "token_zawieszenie": operacje.nowy_token(),
+            "token_ogloszenie": operacje.nowy_token(),
             "kalendarz_od": date(kon.teraz.year, 1, 1).isoformat(),
             "kalendarz_do": date(kon.teraz.year, 12, 31).isoformat(),
         },
@@ -194,23 +211,37 @@ def kalendarz(
     )
 
 
+def _przekierowanie_albo_409(wynik: dict[str, Any]) -> Response:
+    """Sukces wraca na skrzynkę (303). Odmowa, także ta zapisana pod tokenem
+    z poprzedniej próby, to 409 z komunikatem."""
+    if "blad" in wynik:
+        raise HTTPException(status_code=409, detail=str(wynik["blad"]))
+    return RedirectResponse(EKRAN.sciezka, status_code=303)
+
+
 @router.post(f"{EKRAN.sciezka}/pkd")
-def pkd_potwierdz(request: Request) -> Response:
+def pkd_potwierdz(request: Request, token_operacji: str = Form("")) -> Response:
     """Potwierdza kod PKD 2025 z konfiguracji: TA SAMA usługa co okno i CLI
-    (`klienci.polecenia.potwierdz_pkd`). Bez kodu w konfiguracji to 409."""
+    (`klienci.polecenia.potwierdz_pkd`). Bez kodu w konfiguracji to 409, a token
+    zostaje do ponowienia, bo odmowa nic nie zapisała."""
     with otworz(request, EKRAN) as kon:
-        try:
-            polecenia.potwierdz_pkd(
+
+        def wykonaj() -> dict[str, str]:
+            potwierdzenie = polecenia.potwierdz_pkd(
                 kon.cfg, kon.conn, kontekst=kon.kontekst("strona: potwierdzenie kodu PKD 2025")
             )
-        except NieprawidloweDaneError as blad:
-            raise HTTPException(status_code=409, detail=str(blad)) from blad
-    return RedirectResponse(EKRAN.sciezka, status_code=303)
+            return {"tekst": f"Kod PKD {potwierdzenie.pkd} potwierdzony."}
+
+        wynik, _stan = operacje.jednorazowo(
+            kon.ust, "skrzynka_potwierdz_pkd", token_operacji, wykonaj, odmowa_zwalnia_token=True
+        )
+    return _przekierowanie_albo_409(wynik)
 
 
 @router.post(f"{EKRAN.sciezka}/zdarzenie")
 def zdarzenie_dodaj(
     request: Request,
+    token_operacji: str = Form(""),
     rodzaj: str = Form(""),
     data: str = Form(""),
     forma: str = Form(""),
@@ -221,28 +252,144 @@ def zdarzenie_dodaj(
 ) -> Response:
     """Wpisuje datę zdarzenia podmiotu: TA SAMA usługa co okno i CLI
     (`klienci.polecenia.zapisz_zdarzenie_podmiotu`). Zły napis daty to 400,
-    odmowa przepisu (kapitał, brak danej) to 409 bez wpisu."""
+    odmowa przepisu (kapitał, brak danej, zły dzień bilansowy) to 409 bez wpisu."""
+    operacje.sprawdz_token(token_operacji)
     try:
         data_zdarzenia = date.fromisoformat(data)
-        data_bilansu = date.fromisoformat(bilans) if bilans else None
     except ValueError as blad:
         raise HTTPException(status_code=400, detail="Data musi mieć postać RRRR-MM-DD.") from blad
     with otworz(request, EKRAN) as kon:
-        try:
-            polecenia.zapisz_zdarzenie_podmiotu(
+
+        def wykonaj() -> dict[str, str]:
+            zdarzenie = polecenia.zapisz_zdarzenie_podmiotu(
+                kon.cfg,
                 kon.conn,
                 rodzaj=rodzaj,
                 data=data_zdarzenia,
                 kontekst=kon.kontekst("strona: zdarzenie podmiotu"),
-                forma=forma or None,
-                kapital=kapital or None,
-                udzial=udzial or None,
-                oplaty=oplaty or None,
-                bilans=data_bilansu,
+                forma=forma,
+                kapital=kapital,
+                udzial=udzial,
+                oplaty=oplaty,
+                bilans_tekst=bilans,
             )
-        except NieprawidloweDaneError as blad:
-            raise HTTPException(status_code=409, detail=str(blad)) from blad
-    return RedirectResponse(EKRAN.sciezka, status_code=303)
+            return {"tekst": f"Zapisano zdarzenie {zdarzenie.rodzaj} z dnia {zdarzenie.data.isoformat()}."}
+
+        wynik, _stan = operacje.jednorazowo(
+            kon.ust, "skrzynka_zdarzenie", token_operacji, wykonaj, odmowa_zwalnia_token=True
+        )
+    return _przekierowanie_albo_409(wynik)
+
+
+@router.post(f"{EKRAN.sciezka}/likwidacja")
+def likwidacja_otworz(
+    request: Request,
+    token_operacji: str = Form(""),
+    data: str = Form(""),
+    podstawa: str = Form(""),
+) -> Response:
+    """Otwiera likwidację spółki: TA SAMA usługa co okno i CLI
+    (`klienci.polecenia.otworz_likwidacje`). Zły napis daty to 400, odmowa przepisu
+    (okres, zapisy po dniu przed otwarciem, druga likwidacja) to 409 bez zapisu i zwalnia
+    token, żeby poprawiony formularz mógł wykonać się ponownie."""
+    operacje.sprawdz_token(token_operacji)
+    try:
+        date.fromisoformat(data)
+    except ValueError as blad:
+        raise HTTPException(status_code=400, detail="Data musi mieć postać RRRR-MM-DD.") from blad
+    with otworz(request, EKRAN) as kon:
+
+        def wykonaj() -> dict[str, str]:
+            polecenia.otworz_likwidacje(
+                kon.cfg,
+                kon.conn,
+                kontekst=kon.kontekst("strona: otwarcie likwidacji"),
+                data_tekst=data,
+                podstawa=podstawa,
+            )
+            return {"tekst": f"Otwarto likwidację od dnia {data}."}
+
+        wynik, _stan = operacje.jednorazowo(
+            kon.ust, "skrzynka_likwidacja", token_operacji, wykonaj, odmowa_zwalnia_token=True
+        )
+    return _przekierowanie_albo_409(wynik)
+
+
+@router.post(f"{EKRAN.sciezka}/likwidacja/ogloszenie")
+def likwidacja_ogloszenie(
+    request: Request,
+    token_operacji: str = Form(""),
+    data: str = Form(""),
+) -> Response:
+    """Wpisuje datę ogłoszenia o otwarciu likwidacji: TA SAMA usługa co okno i CLI
+    (`klienci.polecenia.wpisz_ogloszenie_likwidacji`). Zły napis daty to 400, odmowa przepisu
+    (brak otwarcia, druga data, data przed otwarciem, z przyszłości) to 409 bez zapisu.
+    Token jednorazowy: powtórka tego samego POST nie zapisuje drugi raz."""
+    operacje.sprawdz_token(token_operacji)
+    try:
+        date.fromisoformat(data)
+    except ValueError as blad:
+        raise HTTPException(status_code=400, detail="Data musi mieć postać RRRR-MM-DD.") from blad
+    with otworz(request, EKRAN) as kon:
+
+        def wykonaj() -> dict[str, str]:
+            wynik = polecenia.wpisz_ogloszenie_likwidacji(
+                kon.cfg,
+                kon.conn,
+                kontekst=kon.kontekst("strona: ogłoszenie o otwarciu likwidacji"),
+                data_tekst=data,
+            )
+            return {
+                "tekst": (
+                    f"Zapisano ogłoszenie z dnia {wynik.data_ogloszenia.isoformat()}. "
+                    f"Podział majątku najwcześniej {wynik.podzial_najwczesniej.isoformat()}."
+                )
+            }
+
+        wynik, _stan = operacje.jednorazowo(
+            kon.ust, "skrzynka_ogloszenie", token_operacji, wykonaj, odmowa_zwalnia_token=True
+        )
+    return _przekierowanie_albo_409(wynik)
+
+
+@router.post(f"{EKRAN.sciezka}/zawieszenie")
+def zawieszenie_dodaj(
+    request: Request,
+    token_operacji: str = Form(""),
+    od: str = Form(""),
+    do: str = Form(""),
+    podstawa: str = Form(""),
+) -> Response:
+    """Wpisuje zawieszenie działalności: TA SAMA usługa co okno i CLI
+    (`klienci.polecenia.zapisz_zawieszenie`). Spółka wpisuje je do KRS z datą końca,
+    jednoosobowa działalność do CEIDG. Zły napis daty to 400, odmowa przepisu (brak końca
+    w KRS, 30 dni, 24 miesiące, nakładanie, pracownik) to 409 bez wpisu i zwalnia token."""
+    operacje.sprawdz_token(token_operacji)
+    for nazwa, tekst in (("Od", od), ("Do", do)):
+        if tekst.strip():
+            try:
+                date.fromisoformat(tekst.strip())
+            except ValueError as blad:
+                raise HTTPException(
+                    status_code=400, detail=f"Zła data w polu „{nazwa}”: {tekst!r} (oczekiwano RRRR-MM-DD)."
+                ) from blad
+    with otworz(request, EKRAN) as kon:
+
+        def wykonaj() -> dict[str, str]:
+            polecenia.zapisz_zawieszenie(
+                kon.cfg,
+                kon.conn,
+                kontekst=kon.kontekst(f"strona: zawieszenie działalności od {od.strip()}"),
+                od_tekst=od,
+                do_tekst=do,
+                podstawa=podstawa,
+            )
+            return {"tekst": f"Zapisano zawieszenie od dnia {od.strip()}."}
+
+        wynik, _stan = operacje.jednorazowo(
+            kon.ust, "skrzynka_zawieszenie", token_operacji, wykonaj, odmowa_zwalnia_token=True
+        )
+    return _przekierowanie_albo_409(wynik)
 
 
 @router.post(f"{EKRAN.sciezka}/monitoring")

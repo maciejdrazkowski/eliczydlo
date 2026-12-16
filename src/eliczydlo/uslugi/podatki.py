@@ -54,6 +54,7 @@ from eliczydlo.podatki import (
     obliczenia,
     pit36_dane,
     pit36_roczny,
+    pit36_ulgi,
     pit36_xml,
     pit36l_roczny,
     pit36l_xml,
@@ -67,6 +68,7 @@ from eliczydlo.podatki import kody_tytulu as podatki_kody_tytulu
 from eliczydlo.podatki import mikrorachunek as podatki_mikrorachunek
 from eliczydlo.podatki import profil as podatki_profil
 from eliczydlo.podatki import ubezpieczenie as podatki_ubezpieczenie
+from eliczydlo.podatki import wspolnik as podatki_wspolnik
 from eliczydlo.podatki import urzedy as podatki_urzedy
 from eliczydlo.podatki.deklaracja import WynikMiesiaca
 from eliczydlo.podatki.profil import WYLACZENIA_ART113_UST13
@@ -77,6 +79,7 @@ from eliczydlo.uslugi import dokumenty as uslugi_dokumenty
 from eliczydlo.uslugi import faktury as uslugi_faktury
 from eliczydlo.uslugi import ksiegi_dokumenty as uslugi_ksiegi_dokumenty
 from eliczydlo.uslugi import kpir as uslugi_kpir
+from eliczydlo.uslugi import spolka_cywilna as uslugi_spolka
 from eliczydlo.uslugi import zamkniecie_okresu
 from eliczydlo.uslugi import zawieszenie as uslugi_zawieszenie
 from eliczydlo.uslugi import zwolnienie_vat as uslugi_zwolnienie_vat
@@ -981,6 +984,18 @@ def dane_skladki_zdrowotnej(
     )
 
 
+def prog_uzasadnienia_korekty(
+    cfg: Konfiguracja, conn: sqlite3.Connection, *, na_dzien: date
+) -> Decimal:
+    """Próg nadpłaty z art. 81 § 2b Ordynacji podatkowej obowiązujący `na_dzien`.
+
+    Okno i strona piszą tę kwotę przy polu uzasadnienia korekty. Odmowę przy zapisie
+    (`podatki.korekta.sprawdz`) liczy się z tego samego klucza rejestru, więc napis
+    i odmowa nie mogą się rozjechać. Brak reguły na ten dzień to odmowa rejestru,
+    a nie wartość zastępcza."""
+    return rejestr_regul.wartosc(rejestr_regul.KOREKTA_PROG_UZASADNIENIA, na_dzien)
+
+
 def zrodla_reguly(
     cfg: Konfiguracja, conn: sqlite3.Connection, klucz: str, na_dzien: date
 ) -> tuple[Regula, ...]:
@@ -1088,7 +1103,7 @@ def pobierz_dane_danina_solidarnosciowa(
     (`DaninaSolidarnosciowa.czy_nalezna is False`), patrz docstring tamtej
     funkcji."""
     uslugi_kpir.wymagaj_kpir(cfg)
-    return danina_solidarnosciowa.wylicz(conn, rok)
+    return danina_solidarnosciowa.wylicz(conn, rok, od_dzialalnosci=cfg.data_rozpoczecia)
 
 
 def zapisz_wydruk_danina_solidarnosciowa(
@@ -1164,6 +1179,8 @@ class DanePlatnosci:
     #: `do_zaplaty_razem` i `po_terminie_razem` jako `Decimal`.
     do_zaplaty_razem_dec: Decimal | None = None
     po_terminie_razem_dec: Decimal | None = None
+    #: Zdania informacyjne spółki cywilnej (zaliczki wspólników), nie zobowiązania.
+    informacje: tuple[str, ...] = ()
 
 
 def _pozycja_kwotowa(
@@ -1327,7 +1344,12 @@ def dane_platnosci(
     KWARTALNEJ z `jpk.dane.zbierz_kwartal` (art. 103 ust. 2 ustawy o VAT);
     brak profilu obejmującego okres — kwota „—” z powodem, co uzupełnić.
     Symbol formularza w wierszu idzie za metodą (JPK_V7M albo JPK_V7K)."""
-    uslugi_kpir.wymagaj_kpir(cfg)
+    sp_cywilna = uslugi_spolka.jest_spolka_cywilna(cfg)
+    if sp_cywilna:
+        # Spółka cywilna prowadzi KPiR, ale PIT i składkę płacą wspólnicy: brama księgi, nie brama PIT.
+        uslugi_kpir.wymagaj_ksiege_podatkowej(cfg)
+    else:
+        uslugi_kpir.wymagaj_kpir(cfg)
     sprawdz_okres_w_zakresie_dzialalnosci(cfg, okres)
     rok = int(okres[:4])
     nip = cfg.firma_nip
@@ -1358,17 +1380,16 @@ def dane_platnosci(
     metoda = podatki_profil.jpk_kwartalny(conn, okres, cfg.data_rozpoczecia)
     miesiac_3_kwartalu = metoda is True and int(okres[5:7]) % 3 == 0
 
-    kwota_pit: Decimal | None
-    kwota_skladka: Decimal | None
-    try:
-        wynik = dane_zaliczki(cfg, conn, okres).wynik
-        kwota_pit = wynik.zaliczka_biezaca
-        kwota_skladka = wynik.skladka_zdrowotna
-    except PodatkiError as blad:
-        if blad.kod != "podatki.brak_stawek_dla_roku":
-            raise
-        kwota_pit = None
-        kwota_skladka = None
+    kwota_pit: Decimal | None = None
+    kwota_skladka: Decimal | None = None
+    if not sp_cywilna:
+        try:
+            wynik = dane_zaliczki(cfg, conn, okres).wynik
+            kwota_pit = wynik.zaliczka_biezaca
+            kwota_skladka = wynik.skladka_zdrowotna
+        except PodatkiError as blad:
+            if blad.kod != "podatki.brak_stawek_dla_roku":
+                raise
 
     wplacono_pit = wplaty.sumy_po_okresach(
         conn, rodzaj=wplaty.RODZAJ_ZALICZKA_PIT, rok=rok
@@ -1446,7 +1467,7 @@ def dane_platnosci(
     dec_skl = _kwoty_dec(kwota_skladka, wplacono_skladka)
     dec_vat = _kwoty_dec(kwota_vat, wplacono_vat)
 
-    zobowiazania = (
+    zobowiazania: tuple[Zobowiazanie, ...] = (
         Zobowiazanie(
             rodzaj=wplaty.RODZAJ_ZALICZKA_PIT,
             nazwa="PIT-36L",
@@ -1497,6 +1518,11 @@ def dane_platnosci(
         ),
     )
 
+    if sp_cywilna:
+        # PIT-36L i składka zdrowotna to zobowiązania wspólników (art. 8 ust. 1 ustawy o PIT),
+        # więc zostaje VAT spółki; zaliczki wspólników idą do `informacje`, bez kodu QR.
+        zobowiazania = tuple(z for z in zobowiazania if z.rodzaj == "vat")
+
     do_zaplaty_razem = Decimal("0")
     po_terminie_razem = Decimal("0")
     for kwota, wplacono, termin in (
@@ -1519,6 +1545,7 @@ def dane_platnosci(
         zobowiazania=zobowiazania,
         do_zaplaty_razem_dec=do_zaplaty_razem,
         po_terminie_razem_dec=po_terminie_razem,
+        informacje=uslugi_spolka.zdania_zaliczek_wspolnikow(conn, okres) if sp_cywilna else (),
     )
 
 
@@ -1601,6 +1628,8 @@ class ProfilPodatkowy:
     adres_urzedu: str
     nip_urzedu: str | None
     metoda_kasowa: bool | None
+    zaliczki_sposob: str | None
+    posrednik_art2pkt25b: bool | None
     #: Czy ten profil OBEJMUJE dzień, na który liczono
     #: (`dane_profili_podatkowych(..., na_dzien=...)`) — NIE „czy jest
     #: otwarty". Dla przeszłego `na_dzien` bieżący jest profil ówczesny,
@@ -1639,6 +1668,8 @@ def dane_profili_podatkowych(
             adres_urzedu=p.adres_urzedu,
             nip_urzedu=p.nip_urzedu,
             metoda_kasowa=p.metoda_kasowa,
+            zaliczki_sposob=p.zaliczki_sposob,
+            posrednik_art2pkt25b=p.posrednik_art2pkt25b,
             biezacy=p.obowiazuje(na_dzien),
             wplaty_ryczaltu=p.wplaty_ryczaltu,
         )
@@ -1766,6 +1797,8 @@ def zapisz_profil_podatkowy(
     wylaczenia_art113: tuple[str, ...] | None = None,
     metoda_kasowa: bool | None = None,
     wplaty_ryczaltu: str = "miesieczna",
+    zaliczki_sposob: str | None = None,
+    posrednik_art2pkt25b: bool | None = None,
 ) -> WynikZapisuProfilu:
     """`+ Dodaj profil` (kartoteka „Profile podatkowe") — zakłada profil OTWARTY
     (`obowiazuje_do=None`); baza odmówi
@@ -1796,6 +1829,8 @@ def zapisz_profil_podatkowy(
             wylaczenia_art113=wylaczenia_art113,
             metoda_kasowa=metoda_kasowa,
             wplaty_ryczaltu=wplaty_ryczaltu,
+            zaliczki_sposob=zaliczki_sposob,
+            posrednik_art2pkt25b=posrednik_art2pkt25b,
         )
         dziennik.zapisz(
             conn,
@@ -1851,6 +1886,8 @@ def zaplanuj_zmiane_profilu(
     wylaczenia_art113: tuple[str, ...] | None = None,
     metoda_kasowa: bool | None = None,
     wplaty_ryczaltu: str = "miesieczna",
+    zaliczki_sposob: str | None = None,
+    posrednik_art2pkt25b: bool | None = None,
 ) -> WynikZapisuProfilu:
     """`Zaplanuj zmianę profilu` — domyka bieżący otwarty
     profil dniem POPRZEDZAJĄCYM `obowiazuje_od_tekst` i zakłada nowy.
@@ -1882,6 +1919,8 @@ def zaplanuj_zmiane_profilu(
             wylaczenia_art113=wylaczenia_art113,
             metoda_kasowa=metoda_kasowa,
             wplaty_ryczaltu=wplaty_ryczaltu,
+            zaliczki_sposob=zaliczki_sposob,
+            posrednik_art2pkt25b=posrednik_art2pkt25b,
         )
         dziennik.zapisz(
             conn,
@@ -2159,6 +2198,112 @@ def zapisz_okres_ubezpieczenia(
         return id_nowy
 
 
+def zapisz_okres_wspolnika(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    obowiazuje_od_tekst: str,
+    obowiazuje_do_tekst: str | None,
+    tytul_skladek_tekst: str = "",
+) -> int:
+    """`podatki wspolnik-okres`, okno i strona: wpis spółki do KRS jedynego wspólnika w kartotece właściciela.
+    Data wykreślenia jest pusta, dopóki spółka istnieje. Tytuł składek (`jdg`, `wspolnik`) jest pusty, dopóki
+    nie wybrano go przy zbiegu. Odmowa bez JDG w kartotece (`podatki.wspolnik`)."""
+    uslugi_kpir.wymagaj_kpir(cfg)
+    obowiazuje_od = _parsuj_date_pola(
+        obowiazuje_od_tekst, blad=NieprawidloweDaneError, nazwa_pola="Wpis do KRS"
+    )
+    obowiazuje_do = (
+        _parsuj_date_pola(obowiazuje_do_tekst, blad=NieprawidloweDaneError, nazwa_pola="Wykreślenie z KRS")
+        if obowiazuje_do_tekst
+        else None
+    )
+    tytul_skladek = tytul_skladek_tekst.strip() or None
+    with operacja(conn, kontekst), transakcja(conn):
+        id_nowy = podatki_wspolnik.zapisz_okres(
+            conn, obowiazuje_od=obowiazuje_od, obowiazuje_do=obowiazuje_do, tytul_skladek=tytul_skladek
+        )
+        dziennik.zapisz(
+            conn,
+            operacja="okres_wspolnika_zapisany",
+            encja="okres_wspolnika",
+            encja_id=id_nowy,
+            dane_po={
+                "obowiazuje_od": obowiazuje_od.isoformat(),
+                "obowiazuje_do": obowiazuje_do.isoformat() if obowiazuje_do is not None else None,
+                "tytul_skladek": tytul_skladek,
+            },
+        )
+        return id_nowy
+
+
+def ustaw_tytul_skladek_wspolnika(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    tytul_skladek_tekst: str,
+) -> int:
+    """`podatki wspolnik-okres --tytul-skladek`, okno i strona: wybór tytułu składek przy zbiegu JDG i wspólnictwa
+    w najnowszym okresie wspólnika. Bez wyboru DRA i składki miesiąca w zbiegu odmawiają."""
+    uslugi_kpir.wymagaj_kpir(cfg)
+    tytul_skladek = tytul_skladek_tekst.strip()
+    with operacja(conn, kontekst), transakcja(conn):
+        id_okresu = podatki_wspolnik.ustaw_tytul_skladek(conn, tytul_skladek=tytul_skladek)
+        dziennik.zapisz(
+            conn,
+            operacja="okres_wspolnika_tytul_skladek",
+            encja="okres_wspolnika",
+            encja_id=id_okresu,
+            dane_po={"tytul_skladek": tytul_skladek},
+        )
+        return id_okresu
+
+
+def zamknij_okres_wspolnika(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    obowiazuje_do_tekst: str,
+) -> int:
+    """`podatki wspolnik-zamknij`, okno i strona: wykreślenie z KRS w okresie wspólnika, który trwa."""
+    uslugi_kpir.wymagaj_kpir(cfg)
+    obowiazuje_do = _parsuj_date_pola(
+        obowiazuje_do_tekst, blad=NieprawidloweDaneError, nazwa_pola="Wykreślenie z KRS"
+    )
+    with operacja(conn, kontekst), transakcja(conn):
+        id_okresu = podatki_wspolnik.zamknij_okres(conn, obowiazuje_do=obowiazuje_do)
+        dziennik.zapisz(
+            conn,
+            operacja="okres_wspolnika_zamkniety",
+            encja="okres_wspolnika",
+            encja_id=id_okresu,
+            dane_po={"obowiazuje_do": obowiazuje_do.isoformat()},
+        )
+        return id_okresu
+
+
+def skladka_zdrowotna_wspolnika(
+    cfg: Konfiguracja, conn: sqlite3.Connection, *, miesiac: str
+) -> podatki_wspolnik.SkladkaWspolnika | None:
+    """Składka zdrowotna wspólnika za miesiąc RRRR-MM, odrębna od składki JDG. `None`, gdy w tym miesiącu
+    wspólnik nie podlega. Czysty odczyt."""
+    uslugi_kpir.wymagaj_kpir(cfg)
+    pierwszy = _parsuj_date_pola(f"{miesiac}-01", blad=NieprawidloweDaneError, nazwa_pola="Miesiąc")
+    return podatki_wspolnik.skladka_zdrowotna_za_miesiac(conn, pierwszy)
+
+
+def opis_skladki_zdrowotnej_wspolnika(wynik: podatki_wspolnik.SkladkaWspolnika) -> str:
+    """Jeden wiersz dla konsoli, okna i strony: składka wspólnika za miesiąc z podstawą i przepisem."""
+    return (
+        f"Składka zdrowotna wspólnika za {wynik.miesiac}: {formatuj_kwote(wynik.skladka)} zł "
+        f"(podstawa {formatuj_kwote(wynik.podstawa)} zł: przeciętne wynagrodzenie z IV kwartału "
+        f"{int(wynik.miesiac[:4]) - 1} r., art. 81 ust. 2za ustawy o świadczeniach). Odrębnie od składki JDG."
+    )
+
+
 def zapisz_ulge_skladkowa(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,
@@ -2169,11 +2314,14 @@ def zapisz_ulge_skladkowa(
     obowiazuje_od_tekst: str,
     obowiazuje_do_tekst: str | None,
     podstawa_prawna: str,
+    byly_pracodawca: bool | None,
 ) -> int:
     """Zapisuje ulgę składkową danego okresu. Dla `rodzaj='ulga_na_start'`
     odmawia, gdy okres przekracza sześć miesięcy (art. 18 ust. 1 ustawy —
     Prawo przedsiębiorców) — `podatki.ubezpieczenie.zapisz_ulge`, stan
-    7(b) ekranu Profile ubezpieczeniowe."""
+    7(b) ekranu Profile ubezpieczeniowe. `byly_pracodawca` to odpowiedź
+    właściciela dla ulgi na start i składek preferencyjnych (`None` przy
+    Małym ZUS Plus)."""
     uslugi_kpir.wymagaj_kpir(cfg)
     obowiazuje_od = _parsuj_date_pola(
         obowiazuje_od_tekst,
@@ -2197,6 +2345,7 @@ def zapisz_ulge_skladkowa(
             obowiazuje_od=obowiazuje_od,
             obowiazuje_do=obowiazuje_do,
             podstawa_prawna=podstawa_prawna,
+            byly_pracodawca=byly_pracodawca,
         )
         dziennik.zapisz(
             conn,
@@ -2208,6 +2357,7 @@ def zapisz_ulge_skladkowa(
                 "rodzaj": rodzaj,
                 "obowiazuje_od": obowiazuje_od.isoformat(),
                 "podstawa_prawna": podstawa_prawna,
+                "byly_pracodawca": byly_pracodawca,
             },
         )
         return id_nowy
@@ -2305,6 +2455,7 @@ def wylicz_podstawe_mzp(
     dochod_roczny: Decimal | None = None,
     przychod_roczny: Decimal | None = None,
     dni: int | None = None,
+    skladki_w_kup: Decimal | None = None,
 ) -> skladki_spoleczne.PodstawyMZP:
     """Wyliczenie podstawy Małego ZUS Plus na rok `rok` (wzór art. 18c
     ust. 3–4 u.s.u.s.) z danych ZA rok `rok - 1`.
@@ -2316,7 +2467,10 @@ def wylicz_podstawe_mzp(
     karcie podatkowej program nie prowadzi księgi, więc TYLKO od
     użytkownika; roczny dochód — z zapisu zamknięcia roku (kwota
     zapieczętowana sumą kontrolną), tylko skala/liniowy; liczba dni —
-    z kartoteki okresów ubezpieczenia. Rok KPiR nie zamknięty i brak
+    z kartoteki okresów ubezpieczenia. Składki zaliczone w KUP (ust. 4a) dodaje się do dochodu
+    tylko wtedy, gdy są podane: KPiR nie ma pozycji na składki, a składki właściciela idą pod
+    odliczenie od dochodu (art. 26 ust. 1 pkt 2 lit. a ustawy o PIT), więc bez kwoty przyjmuje
+    się 0 zł i wynik to mówi. Rok KPiR nie zamknięty i brak
     kwoty od użytkownika to odmowa (`podatki.zakres_skladek_nieobslugiwany`),
     nie szacowanie. Wynik jest kwotą DO ZATWIERDZENIA: zapisu dokonuje
     właściciel (`podatki okres-ubezpieczenia --podstawa-deklarowana`),
@@ -2375,6 +2529,7 @@ def wylicz_podstawe_mzp(
         dochod_roczny=dochod_roczny,
         przychod_roczny=przychod_roczny,
         dni=dni,
+        skladki_w_kup=Decimal("0") if skladki_w_kup is None else skladki_w_kup,
         na_dzien=date(rok, 1, 1),
     )
 
@@ -2695,7 +2850,11 @@ def _powod_braku_stawek(rok: int) -> str:
 
 
 def _pozycja_pit36l(
-    conn: sqlite3.Connection, rok: int, *, stawki_dostepne: bool
+    conn: sqlite3.Connection,
+    rok: int,
+    *,
+    stawki_dostepne: bool,
+    od_dzialalnosci: date,
 ) -> PozycjaListyKontrolnej:
     """`podatki.pit36l_roczny.wylicz(conn, rok)` — wołane dla WYNIKU
     logicznego („czy da się policzyć”), nie dla kwot: te pokazuje
@@ -2713,7 +2872,7 @@ def _pozycja_pit36l(
             powod=_powod_braku_stawek(rok),
         )
     try:
-        pit36l_roczny.wylicz(conn, rok)
+        pit36l_roczny.wylicz(conn, rok, od_dzialalnosci=od_dzialalnosci)
     except (KpirError, PodatkiError) as blad:
         return PozycjaListyKontrolnej(
             nazwa=POZYCJA_PIT36L,
@@ -3105,7 +3264,7 @@ def dane_rozliczenia_rocznego(
     else:
         stawki_dostepne = stawki.czy_dostepne(rok)
         pozycje = (
-            _pozycja_pit36l(conn, rok, stawki_dostepne=stawki_dostepne),
+            _pozycja_pit36l(conn, rok, stawki_dostepne=stawki_dostepne, od_dzialalnosci=cfg.data_rozpoczecia),
             _pozycja_skladka_roczna(
                 cfg, conn, rok, dzis=dzis, stawki_dostepne=stawki_dostepne
             ),
@@ -3262,7 +3421,7 @@ def _zeznanie_pit36l_xml_zapisz(
         data_wytworzenia=dzis,
     )
 
-    dane = pit36l_roczny.wylicz(conn, rok)
+    dane = pit36l_roczny.wylicz(conn, rok, od_dzialalnosci=cfg.data_rozpoczecia)
     if pit36l_xml.zbycie_skladnika_w_roku(conn, rok):
         raise PodatkiError(
             f"W {rok} r. zaksięgowano zbycie składnika majątku. PIT/B wymaga wtedy "
@@ -3277,9 +3436,12 @@ def _zeznanie_pit36l_xml_zapisz(
         uzasadnienie=uzasadnienie,
         na_dzien=dzis,
     )
-    zaliczki = pit36l_xml.zaliczki_miesieczne(conn, rok)
+    zaliczki = pit36l_xml.zaliczki_miesieczne(conn, rok, od_dzialalnosci=cfg.data_rozpoczecia)
     pozycje = pit36l_xml.pozycje(
-        dane, zaliczki, stawka_pit=stawki.pobierz_modul_stawek(rok).PIT_LINIOWY_STAWKA
+        dane,
+        zaliczki,
+        stawka_pit=stawki.pobierz_modul_stawek(rok).PIT_LINIOWY_STAWKA,
+        sposob_zaliczek=pit36l_xml.sposob_zaliczek_roku(conn, rok),
     )
     podatnik = pit36l_xml.DanePodatnika(
         nip=nip,
@@ -3333,6 +3495,9 @@ class ZeznaniePit36Xml:
     podatek_nalezny: Decimal
     podatek_do_zaplaty: Decimal
     nadplata: Decimal
+    dodatkowy_zwrot: Decimal
+    zalacznik_pit_o: bool
+    sha256: str
 
 
 def zeznanie_pit36_xml(
@@ -3413,8 +3578,11 @@ def _zeznanie_pit36_xml_zapisz(
         adres=dane_zeznania.adres,
         kod_urzedu=kod_urzedu,
     )
-    zaliczki = pit36l_xml.zaliczki_miesieczne(conn, rok)
-    obl = pit36_xml.wylicz(conn, rok, zaliczki, malzonek=dane_zeznania.malzonek)
+    zaliczki = pit36l_xml.zaliczki_miesieczne(conn, rok, od_dzialalnosci=cfg.data_rozpoczecia)
+    ulgi = pit36_ulgi.wczytaj(conn, rok)
+    obl = pit36_xml.wylicz(
+        conn, rok, zaliczki, malzonek=dane_zeznania.malzonek, ulgi=ulgi
+    )
     xml = pit36_xml.buduj_xml(
         obl,
         podatnik,
@@ -3434,7 +3602,60 @@ def _zeznanie_pit36_xml_zapisz(
         podatek_nalezny=obl.poz["P_306"],
         podatek_do_zaplaty=obl.podatek_do_zaplaty,
         nadplata=obl.nadplata,
+        dodatkowy_zwrot=obl.dodatkowy_zwrot,
+        zalacznik_pit_o=obl.pit_o is not None,
+        sha256=hashlib.sha256(xml).hexdigest(),
     )
+
+
+RODZAJE_ULG_PIT36 = ("dziecko", "ikze", "darowizna", "internet")
+
+
+def pokaz_ulgi_pit36(cfg: Konfiguracja, conn: sqlite3.Connection, rok: int) -> pit36_ulgi.UlgiZeznania:
+    """Ulgi wpisane do zeznania PIT-36 za `rok` (migracja 0218), także puste. Bramka JDG jak zeznanie."""
+    uslugi_kpir.wymagaj_kpir(cfg)
+    return pit36_ulgi.wczytaj(conn, rok)
+
+
+def dodaj_ulge_pit36(cfg: Konfiguracja, conn: sqlite3.Connection, rok: int, rodzaj: str, /, **dane: object) -> None:
+    """Wpisuje jedną ulgę do zeznania za `rok`. `rodzaj` z `RODZAJE_ULG_PIT36`; pola
+    zależą od rodzaju (`pit36_ulgi`). Przekroczenie limitu odmawia przed zapisem."""
+    uslugi_kpir.wymagaj_kpir(cfg)
+    with transakcja(conn):
+        if rodzaj == "dziecko":
+            pit36_ulgi.dodaj_dziecko(conn, rok, **dane)  # type: ignore[arg-type]
+        elif rodzaj == "ikze":
+            pit36_ulgi.dodaj_wplate_ikze(conn, rok, **dane)  # type: ignore[arg-type]
+        elif rodzaj == "darowizna":
+            pit36_ulgi.dodaj_darowizne(conn, rok, **dane)  # type: ignore[arg-type]
+        elif rodzaj == "internet":
+            pit36_ulgi.ustaw_internet(conn, rok, **dane)  # type: ignore[arg-type]
+        else:
+            raise PodatkiError(
+                f"Nieznany rodzaj ulgi {rodzaj!r}: {', '.join(RODZAJE_ULG_PIT36)}.",
+                kod="podatki.pit36_ulgi_dane",
+            )
+
+
+def usun_ulge_pit36(
+    cfg: Konfiguracja, conn: sqlite3.Connection, rok: int, rodzaj: str, id_wpisu: int | None = None
+) -> None:
+    """Usuwa wpis ulgi za `rok`. Internet ma jeden wiersz za rok, więc bez numeru."""
+    uslugi_kpir.wymagaj_kpir(cfg)
+    with transakcja(conn):
+        if rodzaj == "dziecko" and id_wpisu is not None:
+            pit36_ulgi.usun_dziecko(conn, rok, id_wpisu)
+        elif rodzaj == "ikze" and id_wpisu is not None:
+            pit36_ulgi.usun_wplate_ikze(conn, rok, id_wpisu)
+        elif rodzaj == "darowizna" and id_wpisu is not None:
+            pit36_ulgi.usun_darowizne(conn, rok, id_wpisu)
+        elif rodzaj == "internet" and id_wpisu is None:
+            pit36_ulgi.usun_internet(conn, rok)
+        else:
+            raise PodatkiError(
+                f"Usunięcie ulgi {rodzaj!r} wymaga numeru wpisu z `pokaz` (internet: bez numeru).",
+                kod="podatki.pit36_ulgi_dane",
+            )
 
 
 def zapisz_dane_pit36(
@@ -3458,3 +3679,129 @@ def zapisz_dane_pit36(
         )
     with transakcja(conn):
         pit36_dane.zapisz(conn, rok, pit36_dane.DanePitZeznania(adres=adres, malzonek=malzonek))
+
+
+def zapisz_dane_pit36_z_napisow(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    rok: int,
+    *,
+    wojewodztwo: str,
+    powiat: str,
+    gmina: str,
+    miejscowosc: str,
+    kod_pocztowy: str,
+    nr_domu: str,
+    ulica: str = "",
+    nr_lokalu: str = "",
+    malzonek_nip: str = "",
+    malzonek_imie: str = "",
+    malzonek_nazwisko: str = "",
+    malzonek_data_urodzenia: str = "",
+    malzonek_przychod: str = "",
+    malzonek_koszty: str = "",
+    malzonek_zaliczka: str = "",
+) -> None:
+    """Dane zeznania PIT-36 z napisów formularza: okno, strona i CLI
+    `podatki pit36-dane ustaw` wołają tę samą funkcję.
+
+    Adres: pola poza ulicą i numerem lokalu są wymagane, pusty to odmowa z ich
+    nazwami. Małżonek: albo wszystkie siedem pól, albo żadne (rozliczenie
+    indywidualne). Część pól to odmowa, bo pozycje wspólnego rozliczenia nie
+    mają wtedy pełnych danych. Kwoty przechodzą przez `parsuj_kwote`; grosze
+    w zaliczce odrzuca `zapisz_dane_pit36`."""
+    adres_wymagany = {
+        "województwo": wojewodztwo,
+        "powiat": powiat,
+        "gmina": gmina,
+        "miejscowość": miejscowosc,
+        "kod pocztowy": kod_pocztowy,
+        "nr domu": nr_domu,
+    }
+    brak_adresu = [nazwa for nazwa, wartosc in adres_wymagany.items() if not wartosc.strip()]
+    if brak_adresu:
+        raise NieprawidloweDaneError(
+            "Uzupełnij adres zamieszkania: " + ", ".join(brak_adresu) + ".",
+            kod="podatki.pit36_adres_niepelny",
+        )
+    pola_malzonka = (
+        malzonek_nip,
+        malzonek_imie,
+        malzonek_nazwisko,
+        malzonek_data_urodzenia,
+        malzonek_przychod,
+        malzonek_koszty,
+        malzonek_zaliczka,
+    )
+    malzonek: pit36_xml.DaneMalzonkaP36 | None = None
+    if any(pole.strip() for pole in pola_malzonka):
+        if not all(pole.strip() for pole in pola_malzonka):
+            raise NieprawidloweDaneError(
+                "Dane małżonka są w komplecie (NIP, imię, nazwisko, data urodzenia, przychód, "
+                "koszty, zaliczka pobrana) albo wcale. Brakuje części pól.",
+                kod="podatki.pit36_malzonek_niepelny",
+            )
+        try:
+            data_urodzenia = date.fromisoformat(malzonek_data_urodzenia.strip())
+        except ValueError:
+            # Bez wartości w komunikacie: to dana osobowa.
+            raise NieprawidloweDaneError(
+                "Data urodzenia małżonka: wpisz datę w formacie RRRR-MM-DD.",
+                kod="podatki.pit36_malzonek_data",
+            ) from None
+        malzonek = pit36_xml.DaneMalzonkaP36(
+            nip=malzonek_nip.strip(),
+            imie=malzonek_imie.strip(),
+            nazwisko=malzonek_nazwisko.strip(),
+            data_urodzenia=data_urodzenia,
+            przychod=parsuj_kwote(malzonek_przychod),
+            koszty=parsuj_kwote(malzonek_koszty),
+            zaliczka_pobrana=parsuj_kwote(malzonek_zaliczka),
+        )
+    adres = pit36_xml.AdresPolski(
+        wojewodztwo=wojewodztwo.strip(),
+        powiat=powiat.strip(),
+        gmina=gmina.strip(),
+        miejscowosc=miejscowosc.strip(),
+        kod_pocztowy=kod_pocztowy.strip(),
+        nr_domu=nr_domu.strip(),
+        ulica=ulica.strip() or None,
+        nr_lokalu=nr_lokalu.strip() or None,
+    )
+    zapisz_dane_pit36(cfg, conn, rok, adres=adres, malzonek=malzonek)
+
+
+def opis_dane_pit36(cfg: Konfiguracja, conn: sqlite3.Connection, rok: int) -> str:
+    """Adres i małżonek zeznania PIT-36 za `rok` jako tekst. Ten sam tekst wypisuje
+    CLI `podatki pit36-dane pokaz`, a okno i strona pokazują go przy formularzu."""
+    uslugi_kpir.wymagaj_kpir(cfg)
+    dane = pit36_dane.wczytaj(conn, rok)
+    a = dane.adres
+    linie = [
+        f"Adres: {a.wojewodztwo}, pow. {a.powiat}, gm. {a.gmina}, {a.miejscowosc}, "
+        f"{a.kod_pocztowy}, ul. {a.ulica or '-'} {a.nr_domu}/{a.nr_lokalu or '-'}"
+    ]
+    if dane.malzonek is None:
+        linie.append("Rozliczenie indywidualne.")
+    else:
+        m = dane.malzonek
+        linie.append(
+            f"Małżonek: NIP {m.nip}, przychód {m.przychod} zł, koszty {m.koszty} zł, "
+            f"zaliczka pobrana {m.zaliczka_pobrana} zł"
+        )
+    return "\n".join(linie)
+
+
+def wydruk_zeznania_pit36(wynik: ZeznaniePit36Xml) -> str:
+    """Tekst po zapisie zeznania PIT-36: ścieżka pliku i kwoty z pozycji wzoru.
+    CLI `podatki pit36-xml`, okno i strona pokazują ten sam tekst."""
+    linie = [
+        f"Zeznanie PIT-36 za {wynik.rok} zapisane: {wynik.sciezka}",
+        f"Sposób rozliczenia (poz. 6): {wynik.sposob_rozliczenia}",
+        f"Podatek należny (poz. 306): {wynik.podatek_nalezny} zł",
+    ]
+    if wynik.podatek_do_zaplaty:
+        linie.append(f"Do zapłaty (poz. 433): {wynik.podatek_do_zaplaty} zł")
+    if wynik.nadplata:
+        linie.append(f"Nadpłata (poz. 435): {wynik.nadplata} zł")
+    return "\n".join(linie)

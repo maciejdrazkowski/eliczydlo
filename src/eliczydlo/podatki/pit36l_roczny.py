@@ -31,6 +31,7 @@ zapłaconych w całym roku.
 from __future__ import annotations
 
 import sqlite3
+from datetime import date
 from dataclasses import dataclass
 from decimal import Decimal
 
@@ -112,7 +113,9 @@ class DaneRoczneP36L:
         return abs(self.kwota_do_doplaty)
 
 
-def wylicz(conn: sqlite3.Connection, rok: int) -> DaneRoczneP36L:
+def wylicz(
+    conn: sqlite3.Connection, rok: int, *, od_dzialalnosci: date | None = None
+) -> DaneRoczneP36L:
     """Liczy komplet danych do PIT-36L za `rok`. Wymaga zapisanych obu
     remanentów (poczatkowy, koncowy) dla `rok` I każdego miesiąca roku
     FORMALNIE ZAMKNIĘTEGO (`kpir_zamkniecie_roku.waliduj_kompletnosc_roku`
@@ -185,7 +188,9 @@ def wylicz(conn: sqlite3.Connection, rok: int) -> DaneRoczneP36L:
     dochod_roczny = kpir_zamkniecie_roku.dochod_roczny(conn, rok)
 
     miesiac_startowy = kpir_zamkniecie_roku.miesiac_startowy_roku(conn, rok)
-    wynik_grudzien = deklaracja.wylicz_narastajaco(conn, miesiac_startowy, f"{rok}-12", rok=rok)
+    wynik_grudzien = deklaracja.wylicz_narastajaco(
+        conn, miesiac_startowy, f"{rok}-12", rok=rok, od_dzialalnosci=od_dzialalnosci
+    )
 
     # Sanity (nie test, asercja architektoniczna): przychód i koszty z sum SQL
     # (kpir.zamkniecie_roku) muszą się zgadzać z akumulacją miesiąc po miesiącu

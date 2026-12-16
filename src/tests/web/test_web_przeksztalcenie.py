@@ -1,0 +1,102 @@
+"""Wpis przekształcenia JDG w spółkę na stronie remanentów.
+
+Strona woła te same funkcje co CLI i okno (`klienci.polecenia`). Zapis daty zostawia ślad w dzienniku
+zdarzeń i w tabeli `przeksztalcenie`; test sprawdza ten skutek, a nie tylko kod odpowiedzi."""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+import pytest
+
+from eliczydlo.core import config as core_config
+from eliczydlo.web.ustawienia import UstawieniaWeb, ustawienia_kont
+from tests.web.mapa_pokrycia import pokrywa_mutacje
+from tests.web.pomocnicze import KLUCZ_SESJI, KLUCZ_TOTP, zaloguj
+
+TOKEN = "token-przeksztalcenia-0123456789abcdef"
+FRAZA = "ZAPISZ WPIS PRZEKSZTAŁCENIA"
+
+
+@pytest.fixture
+def ustawienia(podmiot_web: Path, zegar) -> UstawieniaWeb:
+    cfg = core_config.wczytaj(sciezka_config=podmiot_web)
+    return UstawieniaWeb(
+        cfg=cfg,
+        konta=ustawienia_kont(cfg),
+        klucz_totp=KLUCZ_TOTP,
+        klucz_sesji=KLUCZ_SESJI,
+        zegar=zegar,
+    )
+
+
+def _liczba_dziennika(baza, operacja: str) -> int:
+    return baza.execute("SELECT count(*) FROM dziennik_zdarzen WHERE operacja = ?", (operacja,)).fetchone()[0]
+
+
+def test_strona_pokazuje_sekcje_przeksztalcenia_bez_wpisu(klient, konto, zegar, ustawienia):
+    zaloguj(klient, zegar)
+
+    odp = klient.get("/remanenty")
+
+    assert odp.status_code == 200
+    assert "Przekształcenie w spółkę" in odp.text
+    assert "Brak wpisu przekształcenia" in odp.text
+
+
+@pokrywa_mutacje("zapisz_przeksztalcenia")
+def test_zapis_wpisu_zostawia_wiersz_slad_i_skutki(klient, konto, zegar, ustawienia, baza_ksiegowa):
+    csrf = zaloguj(klient, zegar)
+    przed = _liczba_dziennika(baza_ksiegowa, "przeksztalcenie")
+
+    odp = klient.post(
+        "/remanenty/przeksztalcenie/data",
+        data={"csrf": csrf, "token_operacji": TOKEN, "data": "2027-07-01", "potwierdzenie": FRAZA},
+    )
+
+    assert odp.status_code == 200, odp.text
+    assert "Wpis przekształcenia 2027-07-01 zapisany" in odp.text
+    assert baza_ksiegowa.execute("SELECT data_wpisu_krs FROM przeksztalcenie WHERE id = 1").fetchone()[0] == "2027-07-01"
+    assert _liczba_dziennika(baza_ksiegowa, "przeksztalcenie") == przed + 1
+
+
+def test_zapis_wpisu_bez_pisemnego_potwierdzenia_to_400(klient, konto, zegar, ustawienia, baza_ksiegowa):
+    csrf = zaloguj(klient, zegar)
+
+    odp = klient.post(
+        "/remanenty/przeksztalcenie/data",
+        data={"csrf": csrf, "token_operacji": TOKEN, "data": "2027-07-01", "potwierdzenie": "tak"},
+    )
+
+    assert odp.status_code == 400
+    assert baza_ksiegowa.execute("SELECT count(*) FROM przeksztalcenie").fetchone()[0] == 0
+
+
+def test_zla_data_wpisu_to_400(klient, konto, zegar, ustawienia, baza_ksiegowa):
+    csrf = zaloguj(klient, zegar)
+
+    odp = klient.post(
+        "/remanenty/przeksztalcenie/data",
+        data={"csrf": csrf, "token_operacji": TOKEN, "data": "1.07.2027", "potwierdzenie": FRAZA},
+    )
+
+    assert odp.status_code == 400
+    assert baza_ksiegowa.execute("SELECT count(*) FROM przeksztalcenie").fetchone()[0] == 0
+
+
+@pokrywa_mutacje("zapisz_spis_przeksztalcenia")
+def test_spis_bez_wpisu_nie_zapisuje_remanentu(klient, konto, zegar, ustawienia, baza_ksiegowa):
+    csrf = zaloguj(klient, zegar)
+
+    odp = klient.post(
+        "/remanenty/przeksztalcenie/spis",
+        data={
+            "csrf": csrf,
+            "token_operacji": TOKEN + "s",
+            "pozycje": "Towar:1:szt:4000:23",
+            "potwierdzenie": "ZAPISZ SPIS PRZEKSZTAŁCENIA",
+        },
+    )
+
+    assert odp.status_code != 200
+    assert baza_ksiegowa.execute("SELECT count(*) FROM remanent WHERE typ = 'koncowy'").fetchone()[0] == 0

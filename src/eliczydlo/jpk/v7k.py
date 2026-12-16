@@ -47,6 +47,7 @@ from eliczydlo.jpk import do_bajtow
 from eliczydlo.jpk import v7m
 from eliczydlo.jpk.dane import DaneKwartaluV7K
 from eliczydlo.podatki import korekta as podatki_korekta
+from eliczydlo.podatki import maly_podatnik as podatki_maly
 from eliczydlo.podatki import profil as podatki_profil
 
 #: Przestrzeń nazw wzoru JPK_V7K(3) — różni się od V7M ostatnim składnikiem
@@ -70,7 +71,7 @@ WYKLUCZENIA_KWARTALNE = (
     "poprzedzających je kwartałach dostawy towarów z załącznika nr 15 przekroczyły "
     "50 000 zł w którymkolwiek miesiącu (art. 99 ust. 3a pkt 2 i ust. 3c), po "
     "imporcie towarów na zasadach art. 33a ust. 1 — przez 12 miesięcy po "
-    "kwartale, w którym taki import nastąpił (art. 99 ust. 3a pkt 3 i ust. 3d), "
+    "kwartale, w którym taki import nastąpił (art. 99 ust. 3a pkt 3 i ust. 4a), "
     "oraz od stwierdzenia naruszenia obowiązku umożliwiania zapłaty instrumentem "
     "płatniczym (art. 99 ust. 3e). W każdym z tych przypadków deklaracje wracają "
     "na okresy miesięczne. Program nie ma danych o załączniku nr 15 ani o naruszeniach "
@@ -262,6 +263,9 @@ def generuj(
     dla plików z deklaracją). Nadpisywanie i transakcja — patrz
     `jpk.v7m.generuj`, oba powody (idempotencja roboczego pliku przed
     wysyłką, spójny snapshot rejestrów) przenoszą się słowo w słowo."""
+    # Rozliczenie kwartalne przysługuje małemu podatnikowi VAT (art. 99 ust. 2 i 3 pkt 1 ustawy o VAT);
+    # status ustala sprzedaż roku poprzedniego, więc sprawdzamy go przed zbieraniem danych.
+    podatki_maly.wymagaj_maly_podatnik_vat(conn, rok=int(okres[:4]))
     with transakcja(conn):
         dane = jpk_dane.zbierz_kwartal(conn, okres, korekty=korekty, zwrot_termin=zwrot_termin)
         wytworzenie = data_wytworzenia or zegar.teraz()

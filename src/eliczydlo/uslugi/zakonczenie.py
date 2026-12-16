@@ -211,13 +211,27 @@ def zapisz_spis_zakonczenia(
     kontekst: Kontekst,
     spis_pusty: bool,
 ) -> WynikSpisu:
-    """Remanent końcowy na dzień zakończenia: wartość to suma pozycji (nie wpisana z zewnątrz),
-    a każda pozycja niesie stawkę VAT. Zapis idzie przez `uslugi.kpir.zapisz_remanent_koncowy_i_
-    eksportuj`, więc obowiązują tam te same odmowy i ten sam eksport co przy spisie na 31.12.
-    Spis bez towarów (wartość zero) wymaga jawnego `spis_pusty=True`; brak pozycji bez tej zgody
-    to pomyłka formularza, nie spis, więc odmowa."""
+    """Spis z natury na dzień zakończenia z `config.toml [dzialalnosc] data_zakonczenia`."""
+    return zapisz_spis_na_dzien(
+        cfg, conn, _wymagaj_zakonczenia(cfg), wiersze, kontekst=kontekst, spis_pusty=spis_pusty
+    )
+
+
+def zapisz_spis_na_dzien(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    koniec: date,
+    wiersze: tuple[str, ...],
+    *,
+    kontekst: Kontekst,
+    spis_pusty: bool,
+) -> WynikSpisu:
+    """Remanent końcowy na dzień `koniec` (zakończenie albo przekształcenie JDG): wartość to suma
+    pozycji (nie wpisana z zewnątrz), a każda pozycja niesie stawkę VAT. Zapis idzie przez
+    `uslugi.kpir.zapisz_remanent_koncowy_i_eksportuj`, więc obowiązują tam te same odmowy i ten
+    sam eksport co przy spisie na 31.12. Spis bez towarów (wartość zero) wymaga jawnego
+    `spis_pusty=True`; brak pozycji bez tej zgody to pomyłka formularza, nie spis, więc odmowa."""
     wymagaj_kpir(cfg)
-    koniec = _wymagaj_zakonczenia(cfg)
     if bool(wiersze) == spis_pusty:
         raise NieprawidloweDaneError(
             "Podaj pozycje spisu albo zaznacz spis bez towarów. Pozycje i zaznaczenie spisu pustego "
@@ -235,6 +249,7 @@ def zapisz_spis_zakonczenia(
         data_spisu=koniec,
         wartosc=wartosc,
         pozycje=list(pozycje),
+        dzien_zakonczenia=koniec,
     )
     return WynikSpisu(
         remanent_id=wynik.remanent_id,

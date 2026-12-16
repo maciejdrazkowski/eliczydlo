@@ -99,6 +99,11 @@ _ZAKRES_POL: dict[str, str] = {
         "KRS, kapitał zakładowy i organ zatwierdzający spółki są w sekcji "
         "[spolka] w config.toml i zmienia się je tam ręcznie."
     ),
+    "sp_cywilna": (
+        "Pokazane są pola z config.toml, które ten ekran umie zapisać: "
+        "dane rejestrowe, status VAT, kod urzędu skarbowego, e-mail i PKD. "
+        "Spółka cywilna nie ma KRS ani kapitału zakładowego; wspólników i ich udziały prowadzi ekran wspólników spółki."
+    ),
 }
 
 

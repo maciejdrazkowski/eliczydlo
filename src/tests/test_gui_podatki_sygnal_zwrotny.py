@@ -54,7 +54,7 @@ def cfg(tmp_path) -> Konfiguracja:
     dane = {
         "baza": {"migracja_przy_starcie": True},
         "harmonogram": {"system": "schtasks"},
-        "firma": {"nazwa": "Testowa Firma", "nip": NIP_A},
+        "firma": {"nazwa": "Testowa Firma", "nip": NIP_A, "forma_prawna": "jdg"},
         "podatnik": {"imie": "Jan", "nazwisko": "Testowy"},
         "dzialalnosc": {"data_rozpoczecia": date(2026, 7, 14)},
         "sciezki": {"eksport": "eksport"},

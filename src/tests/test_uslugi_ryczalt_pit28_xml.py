@@ -14,10 +14,11 @@ from eliczydlo.core import db
 from eliczydlo.core.xsd import WalidatorXSD
 from eliczydlo.podatki import pit28_xml
 from eliczydlo.podatki import profil as podatki_profil
+from eliczydlo.podatki import skladki_spoleczne
 from eliczydlo.podatki.pit36_xml import AdresPolski
 from eliczydlo.uslugi import podatki as uslugi_podatki
 from eliczydlo.uslugi import ryczalt as uslugi_ryczalt
-from tests.conftest import XSD_DIR, oznacz_podmiot
+from tests.conftest import XSD_DIR, oznacz_podmiot, zasiej_zus_wlasciciela
 from tests.test_uslugi_ryczalt import _cfg, _dodaj
 
 ROK = 2026
@@ -49,12 +50,13 @@ def _profil(conn, *, od: date, do: date | None, wplaty: str) -> None:
     )
 
 
-def _baza(tmp_path, *, wplaty: str = "miesieczna"):
+def _baza(tmp_path, *, wplaty: str = "miesieczna", pominiete_miesiace: tuple[int, ...] = ()):
     cfg = _cfg(tmp_path)
     conn = db.polacz(tmp_path / "test.db")
     db.migruj(conn)
     oznacz_podmiot(conn)
     _profil(conn, od=date(2025, 1, 1), do=None, wplaty=wplaty)
+    zasiej_zus_wlasciciela(conn, rok=ROK, pominiete_miesiace=pominiete_miesiace)
     return cfg, conn
 
 
@@ -180,3 +182,16 @@ def test_tekst_zeznania_ma_pozycje_232_do_238(tmp_path):
     tekst = uslugi_ryczalt.tekst_zeznania_pit28(wynik)
     assert "poz. 232" in tekst and "poz. 237" in tekst and "poz. 238" in tekst
     assert str(wynik.sciezka) in tekst
+
+
+def test_zeznanie_bez_wplaty_skladki_odmawia_bez_pliku(tmp_path):
+    cfg, conn = _baza(tmp_path, pominiete_miesiace=(3,))
+    try:
+        _dodaj(conn, kwota="10000", punkt="2b", dowod="FV/1", data_uzyskania=date(2026, 3, 1))
+        with pytest.raises(PodatkiError) as blad:
+            uslugi_ryczalt.zeznanie_pit28_xml(cfg, conn, rok=ROK, dzis=date(2027, 1, 20))
+    finally:
+        conn.close()
+    assert blad.value.kod == skladki_spoleczne.KOD_SKLADKA_NIEOPLACONA
+    assert "2026-03" in str(blad.value)
+    assert not _plik(cfg).exists()
