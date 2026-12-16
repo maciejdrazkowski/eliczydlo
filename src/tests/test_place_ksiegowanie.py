@@ -43,7 +43,7 @@ from pathlib import Path
 
 import pytest
 
-from eliczydlo.bledy import NieprawidloweDaneError
+from eliczydlo.bledy import KpirError, NieprawidloweDaneError
 from eliczydlo.core import config as core_config
 from eliczydlo.core import db
 from eliczydlo.core.config import Konfiguracja
@@ -649,3 +649,19 @@ def test_spolka_zamkniety_okres_to_odmowa_bez_dekretu(spolka):
     assert conn.execute(
         "SELECT dekret_id FROM lista_plac WHERE id = ?", (lista_id,)
     ).fetchone()[0] is None
+
+
+def test_jdg_lista_z_dowodem_po_zakonczeniu_dzialalnosci_to_odmowa_bez_wpisu(jdg):
+    """Po dniu zakończenia działalności wpis KPiR nie powstaje (kod `kpir.po_zakonczeniu`).
+    Dowód zlecenia wypada 2026-12-09, więc zakończenie 2026-11-30 go odcina; przed zapisem."""
+    cfg, conn = jdg
+    cfg.dane_surowe["dzialalnosc"]["data_zakonczenia"] = date(2026, 11, 30)
+    umowa = _umowa(cfg, conn, pesel=PESEL_ZLECENIUSZ, rodzaj="umowa_zlecenia",
+                   kod="041100", kup="procent20", pit2=False)
+    _stopa(cfg, conn)
+    lista_id = _lista_zatwierdzona(cfg, conn, [(umowa, "3000,00")], data_wyplaty="2026-12-11")
+
+    with pytest.raises(KpirError) as blad:
+        _zaksieguj(cfg, conn, lista_id)
+    assert blad.value.kod == "kpir.po_zakonczeniu"
+    assert _wpisy_kpir(conn) == []

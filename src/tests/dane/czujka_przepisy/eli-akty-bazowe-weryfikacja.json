@@ -223,6 +223,13 @@
     "status": "akt posiada tekst jednolity",
     "ma_tekst_jednolity": false
   },
+  "DU/2022/1377": {
+    "opis_programowy": "rozporzadzenie o wynagrodzeniu platnika i inkasenta",
+    "tytul": "Rozporządzenie Ministra Finansów z dnia 28 czerwca 2022 r. w sprawie wynagrodzenia płatnika i inkasenta z tytułu terminowego wpłacania podatków na rzecz budżetu państwa",
+    "displayAddress": "Dz.U. 2022 poz. 1377",
+    "status": "obowiązujący",
+    "ma_tekst_jednolity": false
+  },
   "DU/2024/1902": {
     "opis_programowy": "rozporzadzenie o zwolnieniach z ewidencji sprzedazy (kasy)",
     "tytul": "Rozporządzenie Ministra Finansów z dnia 17 grudnia 2024 r. w sprawie zwolnień z obowiązku prowadzenia ewidencji sprzedaży przy zastosowaniu kas rejestrujących",
@@ -270,6 +277,27 @@
     "tytul": "Ustawa z dnia 6 marca 2018 r. o Centralnej Ewidencji i Informacji o Działalności Gospodarczej i Punkcie Informacji dla Przedsiębiorcy",
     "displayAddress": "Dz.U. 2018 poz. 647",
     "status": "akt posiada tekst jednolity",
+    "ma_tekst_jednolity": false
+  },
+  "DU/2024/1915": {
+    "opis_programowy": "ustawa o zmianie ustawy o swiadczeniach opieki zdrowotnej (art. 4)",
+    "tytul": "Ustawa z dnia 6 grudnia 2024 r. o zmianie ustawy o świadczeniach opieki zdrowotnej finansowanych ze środków publicznych",
+    "displayAddress": "Dz.U. 2024 poz. 1915",
+    "status": "akt objęty tekstem jednolitym",
+    "ma_tekst_jednolity": false
+  },
+  "MP/2023/1465": {
+    "opis_programowy": "odsetki handlowe za polrocze 2024 (klucz `odsetki_handlowe_stopa`)",
+    "tytul": "Obwieszczenie Ministra Rozwoju i Technologii z dnia 22 grudnia 2023 r. w sprawie wysokości odsetek ustawowych za opóźnienie w transakcjach handlowych",
+    "displayAddress": "M.P. 2023 poz. 1465",
+    "status": "bez statusu",
+    "ma_tekst_jednolity": false
+  },
+  "DU/2026/1585": {
+    "opis_programowy": "ustawa zmieniająca PIT, CIT i ryczałt (zmiana stawki amortyzacji na rok od 2027)",
+    "tytul": "Ustawa z dnia 5 listopada 2026 r. o zmianie ustawy o podatku dochodowym od osób fizycznych, ustawy o podatku dochodowym od osób prawnych oraz ustawy o zryczałtowanym podatku dochodowym od niektórych przychodów osiąganych przez osoby fizyczne",
+    "displayAddress": "Dz.U. 2026 poz. 1585",
+    "status": "obowiązujący",
     "ma_tekst_jednolity": false
   }
 }

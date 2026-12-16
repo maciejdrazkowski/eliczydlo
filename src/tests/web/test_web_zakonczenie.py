@@ -1,0 +1,104 @@
+"""Zakończenie działalności na stronie remanentów, gdy config nie ma jeszcze daty zakończenia.
+
+Strona woła te same funkcje co CLI i okno (`klienci.polecenia`). Zapis daty zostawia
+ślad w dzienniku i zwraca blok do wklejenia; config zmienia właściciel, więc test
+sprawdza tekst bloku, a nie zmianę pliku. Przypadki z datą w configu są w
+`test_web_zakonczenie_z_data.py`, bo `ustawienia` czyta config raz, przy budowie aplikacji."""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+import pytest
+
+from eliczydlo.core import config as core_config
+from eliczydlo.web.ustawienia import UstawieniaWeb, ustawienia_kont
+from tests.web.mapa_pokrycia import pokrywa_mutacje
+from tests.web.pomocnicze import KLUCZ_SESJI, KLUCZ_TOTP, zaloguj
+
+TOKEN = "token-zakonczenia-0123456789abcdef"
+FRAZA = "ZAPISZ ZAKOŃCZENIE"
+
+
+@pytest.fixture
+def ustawienia(podmiot_web: Path, zegar) -> UstawieniaWeb:
+    cfg = core_config.wczytaj(sciezka_config=podmiot_web)
+    return UstawieniaWeb(
+        cfg=cfg,
+        konta=ustawienia_kont(cfg),
+        klucz_totp=KLUCZ_TOTP,
+        klucz_sesji=KLUCZ_SESJI,
+        zegar=zegar,
+    )
+
+
+def _liczba_dziennika(baza, operacja: str) -> int:
+    return baza.execute("SELECT count(*) FROM dziennik_zdarzen WHERE operacja = ?", (operacja,)).fetchone()[0]
+
+
+def test_strona_pokazuje_sekcje_zakonczenia_i_stan_trwania(klient, konto, zegar, ustawienia):
+    zaloguj(klient, zegar)
+
+    odp = klient.get("/remanenty")
+
+    assert odp.status_code == 200
+    assert "Zakończenie działalności" in odp.text
+    assert "Działalność trwa" in odp.text
+
+
+@pokrywa_mutacje("zapisz_zakonczenie_dzialalnosci")
+def test_zapis_zakonczenia_zostawia_slad_i_pokazuje_blok_do_configu(
+    klient, konto, zegar, ustawienia, baza_ksiegowa
+):
+    csrf = zaloguj(klient, zegar)
+    przed = _liczba_dziennika(baza_ksiegowa, "dzialalnosc_zakonczenie")
+
+    odp = klient.post(
+        "/remanenty/zakonczenie/data",
+        data={"csrf": csrf, "token_operacji": TOKEN, "data": "2026-12-31", "potwierdzenie": FRAZA},
+    )
+
+    assert odp.status_code == 200, odp.text
+    assert "data_zakonczenia = " in odp.text and "2026-12-31" in odp.text
+    assert _liczba_dziennika(baza_ksiegowa, "dzialalnosc_zakonczenie") == przed + 1
+
+
+def test_zapis_zakonczenia_bez_pisemnego_potwierdzenia_to_400(klient, konto, zegar, ustawienia, baza_ksiegowa):
+    csrf = zaloguj(klient, zegar)
+
+    odp = klient.post(
+        "/remanenty/zakonczenie/data",
+        data={"csrf": csrf, "token_operacji": TOKEN, "data": "2026-12-31", "potwierdzenie": "tak"},
+    )
+
+    assert odp.status_code == 400
+    assert _liczba_dziennika(baza_ksiegowa, "dzialalnosc_zakonczenie") == 0
+
+
+def test_zapis_zakonczenia_zla_data_to_400(klient, konto, zegar, ustawienia, baza_ksiegowa):
+    csrf = zaloguj(klient, zegar)
+
+    odp = klient.post(
+        "/remanenty/zakonczenie/data",
+        data={"csrf": csrf, "token_operacji": TOKEN, "data": "31.12.2026", "potwierdzenie": FRAZA},
+    )
+
+    assert odp.status_code == 400
+    assert _liczba_dziennika(baza_ksiegowa, "dzialalnosc_zakonczenie") == 0
+
+
+def test_spis_bez_daty_zakonczenia_nie_zapisuje_remanentu(klient, konto, zegar, ustawienia, baza_ksiegowa):
+    csrf = zaloguj(klient, zegar)
+
+    odp = klient.post(
+        "/remanenty/zakonczenie/spis",
+        data={
+            "csrf": csrf,
+            "token_operacji": TOKEN + "s",
+            "pozycje": "Towar:1:szt:4000:23",
+            "potwierdzenie": "ZAPISZ SPIS ZAKOŃCZENIA",
+        },
+    )
+
+    assert odp.status_code != 200
+    assert baza_ksiegowa.execute("SELECT count(*) FROM remanent WHERE typ = 'koncowy'").fetchone()[0] == 0

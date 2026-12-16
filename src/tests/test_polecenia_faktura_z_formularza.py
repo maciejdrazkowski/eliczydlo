@@ -229,7 +229,8 @@ def test_podsumowanie_to_sumy_z_modelu_a_9a_to_ten_sam_predykat(cfg, conn):
     oczekiwane = podsumuj_pozycje(
         formularze_faktury.pozycje_z_wierszy(
             [formularze_faktury.WierszPozycji("Usługa testowa", "2", "szt", "500,00", "zw", False)]
-        )
+        ),
+        date.fromisoformat(POLA["data_sprzedazy"]),
     )
     assert podsumowanie.brutto == oczekiwane.brutto == Decimal("1000.00")
     assert podsumowanie.mpp_obowiazkowy_opis == oczekiwane.mpp_obowiazkowy_opis

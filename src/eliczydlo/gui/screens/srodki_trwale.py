@@ -21,6 +21,7 @@ from __future__ import annotations
 
 from PySide6.QtWidgets import (
 
+    QDialog,
     QHBoxLayout,
     QHeaderView,
     QLabel,
@@ -37,6 +38,7 @@ from pathlib import Path
 
 from eliczydlo.bledy import NieprawidloweDaneError
 from eliczydlo.core.config import Konfiguracja
+from eliczydlo.core.kwoty import parsuj_procent
 from eliczydlo.gui import polecenia
 from eliczydlo.gui.dialogi import PowlokaEkranu, pokaz_blad_domenowy
 from eliczydlo.gui.dialogi_srodki_trwale import (
@@ -46,6 +48,7 @@ from eliczydlo.gui.dialogi_srodki_trwale import (
     ZakupNieSrodekDialog,
     ZaksiegujOdpisDialog,
     ZbadzSkladnikDialog,
+    ZmienStawkeDialog,
 )
 from eliczydlo.gui.model_srodki_trwale import ModelSrodkiTrwale
 from eliczydlo.gui.pliki_zdalne import PanelPlikowSerwera, opis_pliku
@@ -69,6 +72,7 @@ _POL_LISTA_DO_NIE_SRODEK = "srodki_trwale_lista_do_nie_srodek"
 _POL_ZAKSIEGUJ_ODPIS = "srodki_trwale_zaksieguj_odpis"
 _POL_ZBADZ = "srodki_trwale_zbadz"
 _POL_JPK_ST = "srodki_trwale_jpk_st"
+_POL_ZMIEN_STAWKE = "srodki_trwale_zmien_stawke"
 
 
 def _slad_odpisu(wynik) -> str:
@@ -176,6 +180,8 @@ class EkranSrodkiTrwale(QWidget):
         self._przycisk_plan.setEnabled(False)
         self._przycisk_zaksieguj = QPushButton("Zaksięguj odpis")
         self._przycisk_zaksieguj.setEnabled(False)
+        self._przycisk_stawka = QPushButton("Stawka na rok…")
+        self._przycisk_stawka.setEnabled(False)
         self._przycisk_zbadz = QPushButton("Zbądź składnik…")
         self._przycisk_zbadz.setEnabled(False)
         self._przycisk_jpk_st = QPushButton("Uzupełnij metadane JPK_ST…")
@@ -191,6 +197,7 @@ class EkranSrodkiTrwale(QWidget):
         pasek.addWidget(self._przycisk_przyjmij)
         pasek.addWidget(self._przycisk_plan)
         pasek.addWidget(self._przycisk_zaksieguj)
+        pasek.addWidget(self._przycisk_stawka)
         pasek.addWidget(self._przycisk_zbadz)
         pasek.addWidget(self._przycisk_jpk_st)
         pasek.addWidget(self._przycisk_nie_srodek)
@@ -231,6 +238,7 @@ class EkranSrodkiTrwale(QWidget):
         self._przycisk_przyjmij.clicked.connect(self._przyjmij_srodek)
         self._przycisk_plan.clicked.connect(self._pokaz_plan)
         self._przycisk_zaksieguj.clicked.connect(self._zaksieguj_odpis)
+        self._przycisk_stawka.clicked.connect(self._zmien_stawke)
         self._przycisk_zbadz.clicked.connect(self._zbadz_skladnik)
         self._przycisk_jpk_st.clicked.connect(self._uzupelnij_jpk_st)
         self._przycisk_nie_srodek.clicked.connect(self._oznacz_nie_srodek)
@@ -252,6 +260,7 @@ class EkranSrodkiTrwale(QWidget):
         router.zarejestruj(_POL_ZAKSIEGUJ_ODPIS, self._blad)
         router.zarejestruj(_POL_ZBADZ, self._blad)
         router.zarejestruj(_POL_JPK_ST, self._blad)
+        router.zarejestruj(_POL_ZMIEN_STAWKE, self._blad)
 
     def odswiez(self) -> None:
         self._kontekst.wyslij(self._watek, _POL_LISTA, polecenia.pobierz_srodki_trwale)
@@ -266,6 +275,7 @@ class EkranSrodkiTrwale(QWidget):
         wiersz = self._zaznaczony_wiersz()
         self._przycisk_plan.setEnabled(wiersz is not None)
         self._przycisk_zaksieguj.setEnabled(wiersz is not None)
+        self._przycisk_stawka.setEnabled(wiersz is not None)
         # „Zbądź" wyłączony Z POWODEM, gdy składnik jest już zbyty —
         # `zbadz_skladnik` i tak by odmówił (`KpirError`, kod `kpir.zbycie_niemozliwe`,
         # ewidencja nie zna cofania), ale bramka widoczna PRZED
@@ -353,6 +363,14 @@ class EkranSrodkiTrwale(QWidget):
             self._ustaw_zajety(False)
             self._pokaz_wynik_jpk_st(wynik)  # type: ignore[arg-type]
             self.odswiez()
+        elif id_polecenia == _POL_ZMIEN_STAWKE:
+            self._ustaw_zajety(False)
+            QMessageBox.information(
+                self,
+                "Stawka ustalona",
+                "Stawka na wskazany rok zapisana. Odpisy tego roku liczą się z nowej stawki.",
+            )
+            self.odswiez()
 
     def _pokaz_wynik_zbycia(self, wynik: WynikZbyciaSkladnika) -> None:
         self._panel_eksportu.ustaw_pliki(wynik.eksport)
@@ -387,6 +405,7 @@ class EkranSrodkiTrwale(QWidget):
             _POL_ZAKSIEGUJ_ODPIS,
             _POL_ZBADZ,
             _POL_JPK_ST,
+            _POL_ZMIEN_STAWKE,
         ):
             self._ustaw_zajety(False)
         pokaz_blad_domenowy(self, wyjatek)
@@ -397,6 +416,7 @@ class EkranSrodkiTrwale(QWidget):
         self._przycisk_przyjmij.setEnabled(not zajety)
         self._przycisk_plan.setEnabled(not zajety and wiersz_zaznaczony)
         self._przycisk_zaksieguj.setEnabled(not zajety and wiersz_zaznaczony)
+        self._przycisk_stawka.setEnabled(not zajety and wiersz_zaznaczony)
         self._przycisk_zbadz.setEnabled(
             not zajety and wiersz is not None and wiersz.data_zbycia is None
         )
@@ -484,6 +504,10 @@ class EkranSrodkiTrwale(QWidget):
             wartosc_poczatkowa=wartosc,
             stawka_amortyzacji_roczna=stawka,
             faktura_zakupu_id=dialog.faktura_zakupu_id(),
+            metoda=dialog.metoda(),
+            kategoria_samochodu=dialog.kategoria_samochodu(),
+            uzywany=dialog.uzywany(),
+            uprawnienie_jednorazowe=dialog.uprawnienie_jednorazowe(),
         )
 
     def _pokaz_plan(self) -> None:
@@ -517,6 +541,32 @@ class EkranSrodkiTrwale(QWidget):
                 f"Zaksięgowanie odpisu amortyzacyjnego środka (id {wiersz.id}) "
                 f"za {dialog.miesiac()}"
             ),
+        )
+
+    def _zmien_stawke(self) -> None:
+        wiersz = self._zaznaczony_wiersz()
+        if wiersz is None:
+            return
+        dialog = ZmienStawkeDialog(wiersz, parent=self)
+        if dialog.exec() != QDialog.DialogCode.Accepted:
+            return
+        try:
+            rok = dialog.rok()
+            stawka = parsuj_procent(dialog.stawka())
+        except NieprawidloweDaneError as e:
+            QMessageBox.warning(self, "Nieprawidłowa wartość", str(e))
+            return
+
+        self._ustaw_zajety(True)
+        self._kontekst.wyslij(
+            self._watek,
+            _POL_ZMIEN_STAWKE,
+            polecenia.zmien_stawke_roku,
+            wiersz.id,
+            rok,
+            stawka,
+            podstawa=dialog.podstawa(),
+            opis=f"Zmiana stawki amortyzacyjnej składnika (id {wiersz.id}) na {rok} rok",
         )
 
     def _zbadz_skladnik(self) -> None:
