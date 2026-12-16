@@ -83,6 +83,7 @@ from eliczydlo.gui.dialogi_edeklaracje import (
 )
 from eliczydlo.gui.dialogi_dra_kedu import PanelDraKedu
 from eliczydlo.gui.dialogi_dra_rca import PanelDraRcaPlatnika
+from eliczydlo.gui.dialogi_pit36_xml import PanelXmlPit36
 from eliczydlo.gui.dialogi_pit36l_xml import PanelXmlPit36l
 from eliczydlo.gui.dialogi_wspolnik import PanelWspolnika
 from eliczydlo.gui.dialogi_zgloszenia_zus import PanelZgloszeniaZus
@@ -749,6 +750,9 @@ class EkranPodatki(QWidget):
         # --- plik XML zeznania PIT-36L (panel w osobnym module) ---
         self.panel_xml_pit36l = PanelXmlPit36l(cfg, watek, stan.rok_podatkowy)
         uklad.addWidget(self.panel_xml_pit36l)
+        # --- zeznanie PIT-36 (skala) i jego dane: adres, małżonek (panel w osobnym module) ---
+        self.panel_xml_pit36 = PanelXmlPit36(cfg, watek, stan.rok_podatkowy)
+        uklad.addWidget(self.panel_xml_pit36)
         # --- wysyłka testowa świeżo zapisanego pliku (ten sam dialog co wyżej) ---
         self._plik_xml_do_wyslania: ZeznaniePit36LXml | None = None
         # Stan „wysyłka wolna” trzymany jawnie: `isEnabled` jest fałszem także

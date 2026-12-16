@@ -1,0 +1,26 @@
+{% extends "baza.html" %}
+{% from "wspolne/makra.html" import komunikat with context %}
+{% block tytul %}PIT-36 za {{ rok }}{% endblock %}
+{% block naglowek_tytul %}PIT-36 za {{ rok }}{% endblock %}
+{% block style %}<link rel="stylesheet" href="{{ statyka('ekrany/rozliczenie.css') }}">{% endblock %}
+{% block tresc %}
+<section id="pit36-wynik" aria-labelledby="naglowek-pit36-wynik">
+  <div class="karta-naglowek"><h2 id="naglowek-pit36-wynik">PIT-36 za {{ rok }} (skala podatkowa)</h2></div>
+  {% if xml %}
+    {% if xml.blad %}
+      {{ komunikat("blad", xml.tekst) }}
+    {% else %}
+      <pre id="zeznanie-pit36-xml">{{ xml.tekst }}</pre>
+    {% endif %}
+  {% endif %}
+  {% if dane %}
+    {% if dane.blad %}
+      {{ komunikat("blad", dane.tekst) }}
+    {% else %}
+      <p id="dane-pit36-zapisane">{{ dane.tekst }}</p>
+    {% endif %}
+  {% endif %}
+  {% include "podatki/_pit36_akcje.html" %}
+  <p><a href="{{ powrot }}">Wróć do Podatków</a></p>
+</section>
+{% endblock %}

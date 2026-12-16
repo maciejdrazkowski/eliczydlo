@@ -197,6 +197,13 @@ ELEMENTY: tuple[ElementGui, ...] = (
         "dialogi_pit36l_xml", "dialogi", "gui/dialogi_pit36l_xml.py", "Zapis zeznania PIT-36L za rok jako XML", "w3"
     ),
     ElementGui(
+        "dialogi_pit36_xml",
+        "dialogi",
+        "gui/dialogi_pit36_xml.py",
+        "Zapis zeznania PIT-36 za rok jako XML i dane zeznania (adres, małżonek)",
+        "w3",
+    ),
+    ElementGui(
         "dialogi_dra_kedu", "dialogi", "gui/dialogi_dra_kedu.py", "Zapis DRA za miesiąc w KEDU 5.7 i odnotowanie złożenia", "w3"
     ),
     ElementGui(

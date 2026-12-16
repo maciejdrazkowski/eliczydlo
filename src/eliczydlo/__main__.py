@@ -6891,76 +6891,41 @@ def _polecenie_podatki_pit36_xml(args: argparse.Namespace) -> int:
         return 1
     finally:
         conn.close()
-    print(f"Zeznanie PIT-36 za {wynik.rok} zapisane: {wynik.sciezka}")
-    print(f"Sposób rozliczenia (poz. 6): {wynik.sposob_rozliczenia}")
-    print(f"Podatek należny (poz. 306): {wynik.podatek_nalezny} zł")
-    if wynik.podatek_do_zaplaty:
-        print(f"Do zapłaty (poz. 433): {wynik.podatek_do_zaplaty} zł")
-    if wynik.nadplata:
-        print(f"Nadpłata (poz. 435): {wynik.nadplata} zł")
+    print(uslugi_podatki.wydruk_zeznania_pit36(wynik))
     return 0
 
 
 def _polecenie_podatki_pit36_dane(args: argparse.Namespace) -> int:
     """`podatki pit36-dane ustaw|pokaz --rok RRRR`: adres zamieszkania i małżonek
-    przy wspólnym rozliczeniu, których program nie zna z księgi (migracja 0120)."""
-    from decimal import Decimal
-
-    from eliczydlo.podatki import pit36_dane as podatki_pit36_dane
-    from eliczydlo.podatki import pit36_xml
+    przy wspólnym rozliczeniu, których program nie zna z księgi (migracja 0120).
+    Okno i strona zapisują te dane tymi samymi funkcjami usługi."""
     from eliczydlo.uslugi import podatki as uslugi_podatki
 
     cfg, conn = _otworz_baze(args)
     try:
         if args.akcja == "pokaz":
-            dane = podatki_pit36_dane.wczytaj(conn, args.rok)
-            a = dane.adres
-            print(f"Adres: {a.wojewodztwo}, pow. {a.powiat}, gm. {a.gmina}, {a.miejscowosc}, "
-                  f"{a.kod_pocztowy}, ul. {a.ulica or '-'} {a.nr_domu}/{a.nr_lokalu or '-'}")
-            if dane.malzonek is None:
-                print("Rozliczenie indywidualne.")
-            else:
-                m = dane.malzonek
-                print(f"Małżonek: NIP {m.nip}, przychód {m.przychod} zł, koszty {m.koszty} zł, "
-                      f"zaliczka pobrana {m.zaliczka_pobrana} zł")
+            print(uslugi_podatki.opis_dane_pit36(cfg, conn, args.rok))
             return 0
-        wymagane = {
-            "--wojewodztwo": args.wojewodztwo, "--powiat": args.powiat, "--gmina": args.gmina,
-            "--miejscowosc": args.miejscowosc, "--kod-pocztowy": args.kod_pocztowy, "--nr-domu": args.nr_domu,
-        }
-        brak = [nazwa for nazwa, wartosc in wymagane.items() if not wartosc]
-        if brak:
-            print(f"BŁĄD: brak wymaganych pól adresu: {', '.join(brak)}")
-            return 1
-        malzonek_pola = [args.malzonek_nip, args.malzonek_imie, args.malzonek_nazwisko,
-                         args.malzonek_data_urodzenia, args.malzonek_przychod, args.malzonek_koszty,
-                         args.malzonek_zaliczka]
-        malzonek = None
-        if any(v is not None for v in malzonek_pola):
-            if any(v is None for v in malzonek_pola):
-                print("BŁĄD: dane małżonka są w komplecie (NIP, imię, nazwisko, data urodzenia, "
-                      "przychód, koszty, zaliczka) albo wcale.")
-                return 1
-            malzonek = pit36_xml.DaneMalzonkaP36(
-                nip=args.malzonek_nip,
-                imie=args.malzonek_imie,
-                nazwisko=args.malzonek_nazwisko,
-                data_urodzenia=date.fromisoformat(args.malzonek_data_urodzenia),
-                przychod=Decimal(args.malzonek_przychod),
-                koszty=Decimal(args.malzonek_koszty),
-                zaliczka_pobrana=Decimal(args.malzonek_zaliczka),
-            )
-        adres = pit36_xml.AdresPolski(
-            wojewodztwo=args.wojewodztwo,
-            powiat=args.powiat,
-            gmina=args.gmina,
-            miejscowosc=args.miejscowosc,
-            kod_pocztowy=args.kod_pocztowy,
-            nr_domu=args.nr_domu,
-            ulica=args.ulica,
-            nr_lokalu=args.nr_lokalu,
+        uslugi_podatki.zapisz_dane_pit36_z_napisow(
+            cfg,
+            conn,
+            args.rok,
+            wojewodztwo=args.wojewodztwo or "",
+            powiat=args.powiat or "",
+            gmina=args.gmina or "",
+            miejscowosc=args.miejscowosc or "",
+            kod_pocztowy=args.kod_pocztowy or "",
+            nr_domu=args.nr_domu or "",
+            ulica=args.ulica or "",
+            nr_lokalu=args.nr_lokalu or "",
+            malzonek_nip=args.malzonek_nip or "",
+            malzonek_imie=args.malzonek_imie or "",
+            malzonek_nazwisko=args.malzonek_nazwisko or "",
+            malzonek_data_urodzenia=args.malzonek_data_urodzenia or "",
+            malzonek_przychod=args.malzonek_przychod or "",
+            malzonek_koszty=args.malzonek_koszty or "",
+            malzonek_zaliczka=args.malzonek_zaliczka or "",
         )
-        uslugi_podatki.zapisz_dane_pit36(cfg, conn, args.rok, adres=adres, malzonek=malzonek)
     except (ValueError, RuntimeError, ArithmeticError) as e:
         print(f"BŁĄD: {e}")
         return 1

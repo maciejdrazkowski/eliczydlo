@@ -3540,3 +3540,129 @@ def zapisz_dane_pit36(
         )
     with transakcja(conn):
         pit36_dane.zapisz(conn, rok, pit36_dane.DanePitZeznania(adres=adres, malzonek=malzonek))
+
+
+def zapisz_dane_pit36_z_napisow(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    rok: int,
+    *,
+    wojewodztwo: str,
+    powiat: str,
+    gmina: str,
+    miejscowosc: str,
+    kod_pocztowy: str,
+    nr_domu: str,
+    ulica: str = "",
+    nr_lokalu: str = "",
+    malzonek_nip: str = "",
+    malzonek_imie: str = "",
+    malzonek_nazwisko: str = "",
+    malzonek_data_urodzenia: str = "",
+    malzonek_przychod: str = "",
+    malzonek_koszty: str = "",
+    malzonek_zaliczka: str = "",
+) -> None:
+    """Dane zeznania PIT-36 z napisów formularza: okno, strona i CLI
+    `podatki pit36-dane ustaw` wołają tę samą funkcję.
+
+    Adres: pola poza ulicą i numerem lokalu są wymagane, pusty to odmowa z ich
+    nazwami. Małżonek: albo wszystkie siedem pól, albo żadne (rozliczenie
+    indywidualne). Część pól to odmowa, bo pozycje wspólnego rozliczenia nie
+    mają wtedy pełnych danych. Kwoty przechodzą przez `parsuj_kwote`; grosze
+    w zaliczce odrzuca `zapisz_dane_pit36`."""
+    adres_wymagany = {
+        "województwo": wojewodztwo,
+        "powiat": powiat,
+        "gmina": gmina,
+        "miejscowość": miejscowosc,
+        "kod pocztowy": kod_pocztowy,
+        "nr domu": nr_domu,
+    }
+    brak_adresu = [nazwa for nazwa, wartosc in adres_wymagany.items() if not wartosc.strip()]
+    if brak_adresu:
+        raise NieprawidloweDaneError(
+            "Uzupełnij adres zamieszkania: " + ", ".join(brak_adresu) + ".",
+            kod="podatki.pit36_adres_niepelny",
+        )
+    pola_malzonka = (
+        malzonek_nip,
+        malzonek_imie,
+        malzonek_nazwisko,
+        malzonek_data_urodzenia,
+        malzonek_przychod,
+        malzonek_koszty,
+        malzonek_zaliczka,
+    )
+    malzonek: pit36_xml.DaneMalzonkaP36 | None = None
+    if any(pole.strip() for pole in pola_malzonka):
+        if not all(pole.strip() for pole in pola_malzonka):
+            raise NieprawidloweDaneError(
+                "Dane małżonka są w komplecie (NIP, imię, nazwisko, data urodzenia, przychód, "
+                "koszty, zaliczka pobrana) albo wcale. Brakuje części pól.",
+                kod="podatki.pit36_malzonek_niepelny",
+            )
+        try:
+            data_urodzenia = date.fromisoformat(malzonek_data_urodzenia.strip())
+        except ValueError:
+            # Bez wartości w komunikacie: to dana osobowa.
+            raise NieprawidloweDaneError(
+                "Data urodzenia małżonka: wpisz datę w formacie RRRR-MM-DD.",
+                kod="podatki.pit36_malzonek_data",
+            ) from None
+        malzonek = pit36_xml.DaneMalzonkaP36(
+            nip=malzonek_nip.strip(),
+            imie=malzonek_imie.strip(),
+            nazwisko=malzonek_nazwisko.strip(),
+            data_urodzenia=data_urodzenia,
+            przychod=parsuj_kwote(malzonek_przychod),
+            koszty=parsuj_kwote(malzonek_koszty),
+            zaliczka_pobrana=parsuj_kwote(malzonek_zaliczka),
+        )
+    adres = pit36_xml.AdresPolski(
+        wojewodztwo=wojewodztwo.strip(),
+        powiat=powiat.strip(),
+        gmina=gmina.strip(),
+        miejscowosc=miejscowosc.strip(),
+        kod_pocztowy=kod_pocztowy.strip(),
+        nr_domu=nr_domu.strip(),
+        ulica=ulica.strip() or None,
+        nr_lokalu=nr_lokalu.strip() or None,
+    )
+    zapisz_dane_pit36(cfg, conn, rok, adres=adres, malzonek=malzonek)
+
+
+def opis_dane_pit36(cfg: Konfiguracja, conn: sqlite3.Connection, rok: int) -> str:
+    """Adres i małżonek zeznania PIT-36 za `rok` jako tekst. Ten sam tekst wypisuje
+    CLI `podatki pit36-dane pokaz`, a okno i strona pokazują go przy formularzu."""
+    uslugi_kpir.wymagaj_kpir(cfg)
+    dane = pit36_dane.wczytaj(conn, rok)
+    a = dane.adres
+    linie = [
+        f"Adres: {a.wojewodztwo}, pow. {a.powiat}, gm. {a.gmina}, {a.miejscowosc}, "
+        f"{a.kod_pocztowy}, ul. {a.ulica or '-'} {a.nr_domu}/{a.nr_lokalu or '-'}"
+    ]
+    if dane.malzonek is None:
+        linie.append("Rozliczenie indywidualne.")
+    else:
+        m = dane.malzonek
+        linie.append(
+            f"Małżonek: NIP {m.nip}, przychód {m.przychod} zł, koszty {m.koszty} zł, "
+            f"zaliczka pobrana {m.zaliczka_pobrana} zł"
+        )
+    return "\n".join(linie)
+
+
+def wydruk_zeznania_pit36(wynik: ZeznaniePit36Xml) -> str:
+    """Tekst po zapisie zeznania PIT-36: ścieżka pliku i kwoty z pozycji wzoru.
+    CLI `podatki pit36-xml`, okno i strona pokazują ten sam tekst."""
+    linie = [
+        f"Zeznanie PIT-36 za {wynik.rok} zapisane: {wynik.sciezka}",
+        f"Sposób rozliczenia (poz. 6): {wynik.sposob_rozliczenia}",
+        f"Podatek należny (poz. 306): {wynik.podatek_nalezny} zł",
+    ]
+    if wynik.podatek_do_zaplaty:
+        linie.append(f"Do zapłaty (poz. 433): {wynik.podatek_do_zaplaty} zł")
+    if wynik.nadplata:
+        linie.append(f"Nadpłata (poz. 435): {wynik.nadplata} zł")
+    return "\n".join(linie)

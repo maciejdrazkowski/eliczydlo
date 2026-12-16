@@ -334,6 +334,9 @@ def _strona(
     pit36l, odm_pit36l = odczyt_lub_odmowa(
         lambda: polecenia.pobierz_dane_pit36l_roczny(kon.cfg, kon.conn, rok, kontekst=kp)
     )
+    dane_pit36, odm_dane_pit36 = odczyt_lub_odmowa(
+        lambda: polecenia.opis_dane_pit36(kon.cfg, kon.conn, rok, kontekst=kp)
+    )
     progi, odm_progi = odczyt_lub_odmowa(
         lambda: polecenia.pobierz_os_podatkow(kon.cfg, kon.conn, rok, kontekst=kp)
     )
@@ -364,6 +367,10 @@ def _strona(
         "odm_wplat": odm_wplat,
         "pit36l": _widok_pit36l(pit36l) if pit36l is not None else None,
         "odm_pit36l": odm_pit36l,
+        "dane_pit36": dane_pit36,
+        "odm_dane_pit36": odm_dane_pit36,
+        "token_pit36_xml": operacje.nowy_token(),
+        "token_pit36_dane": operacje.nowy_token(),
         "progi": _widok_progi(progi) if progi is not None else None,
         "odm_progi": odm_progi,
         "edeklaracje": {
@@ -684,6 +691,116 @@ def pobierz_xml_pit36l(
                 status=409,
             )
         return odpowiedz_plikiem(wynik.sciezka, korzenie=dozwolone_korzenie(kon.cfg))
+
+
+# --- PIT-36 (skala podatkowa): dane zeznania i plik XML ---
+#
+# `POST /podatki/pit36-dane` zapisuje adres i małżonka (ta sama funkcja co okno
+# i CLI `podatki pit36-dane ustaw`), `POST /podatki/pit36-xml` zapisuje plik
+# zeznania (ta sama funkcja co CLI `podatki pit36-xml`). Obie trasy idą przez
+# `operacje.jednorazowo`, więc powtórka z tym samym tokenem nie zapisuje drugi raz.
+# Wynik to ścieżka i kwoty z pozycji wzoru albo tekst zapisu, bez danych osobowych,
+# więc może trafić do `web.db`. Formę skali i JDG pilnuje usługa (odmowa domenowa).
+
+
+def _wynik_pit36(wynik: dict[str, Any]) -> dict[str, Any]:
+    return {"tekst": str(wynik.get("tekst", wynik.get("blad", ""))), "blad": "blad" in wynik}
+
+
+def _strona_pit36(
+    request: Request,
+    kon: KontekstEkranu,
+    rok: int,
+    *,
+    xml: dict[str, Any] | None = None,
+    dane: dict[str, Any] | None = None,
+    status: int = 200,
+) -> Response:
+    kontekst: dict[str, Any] = {
+        "rok": str(rok),
+        "xml": xml,
+        "dane": dane,
+        "token_pit36_xml": operacje.nowy_token(),
+        "token_pit36_dane": operacje.nowy_token(),
+        "powrot": "/podatki?" + urlencode({"karta": "roczne", "rok": str(rok)}),
+    }
+    return strona_ekranu(request, kon, "podatki/pit36.html", kontekst, status=status)
+
+
+@router.post("/podatki/pit36-dane")
+def dane_pit36(
+    request: Request,
+    rok: str = Form(""),
+    token_operacji: str = Form(""),
+    wojewodztwo: str = Form(""),
+    powiat: str = Form(""),
+    gmina: str = Form(""),
+    miejscowosc: str = Form(""),
+    kod_pocztowy: str = Form(""),
+    nr_domu: str = Form(""),
+    ulica: str = Form(""),
+    nr_lokalu: str = Form(""),
+    malzonek_nip: str = Form(""),
+    malzonek_imie: str = Form(""),
+    malzonek_nazwisko: str = Form(""),
+    malzonek_data_urodzenia: str = Form(""),
+    malzonek_przychod: str = Form(""),
+    malzonek_koszty: str = Form(""),
+    malzonek_zaliczka: str = Form(""),
+) -> Response:
+    rok_zeznania = _rok_formularza(rok)
+    operacje.sprawdz_token(token_operacji)
+    with otworz(request, EKRAN) as kon:
+
+        def wykonaj() -> dict[str, str]:
+            polecenia.zapisz_dane_pit36(
+                kon.cfg,
+                kon.conn,
+                rok_zeznania,
+                kontekst=kon.kontekst(f"strona: dane zeznania PIT-36 za {rok_zeznania}"),
+                wojewodztwo=wojewodztwo,
+                powiat=powiat,
+                gmina=gmina,
+                miejscowosc=miejscowosc,
+                kod_pocztowy=kod_pocztowy,
+                nr_domu=nr_domu,
+                ulica=ulica,
+                nr_lokalu=nr_lokalu,
+                malzonek_nip=malzonek_nip,
+                malzonek_imie=malzonek_imie,
+                malzonek_nazwisko=malzonek_nazwisko,
+                malzonek_data_urodzenia=malzonek_data_urodzenia,
+                malzonek_przychod=malzonek_przychod,
+                malzonek_koszty=malzonek_koszty,
+                malzonek_zaliczka=malzonek_zaliczka,
+            )
+            return {"tekst": f"Dane zeznania PIT-36 za {rok_zeznania} zapisane."}
+
+        wynik, stan = operacje.jednorazowo(kon.ust, "podatki_pit36_dane", token_operacji, wykonaj)
+        return _strona_pit36(
+            request, kon, rok_zeznania, dane=_wynik_pit36(wynik), status=409 if stan == "w_toku" else 200
+        )
+
+
+@router.post("/podatki/pit36-xml")
+def plik_xml_pit36(request: Request, rok: str = Form(""), token_operacji: str = Form("")) -> Response:
+    rok_zeznania = _rok_formularza(rok)
+    operacje.sprawdz_token(token_operacji)
+    with otworz(request, EKRAN) as kon:
+
+        def wykonaj() -> dict[str, str]:
+            wynik = polecenia.zapisz_xml_pit36(
+                kon.cfg,
+                kon.conn,
+                rok_zeznania,
+                kontekst=kon.kontekst(f"strona: plik XML PIT-36 za {rok_zeznania}"),
+            )
+            return {"tekst": polecenia.wydruk_kontrolny_xml_pit36(wynik)}
+
+        wynik, stan = operacje.jednorazowo(kon.ust, "podatki_pit36_xml", token_operacji, wykonaj)
+        return _strona_pit36(
+            request, kon, rok_zeznania, xml=_wynik_pit36(wynik), status=409 if stan == "w_toku" else 200
+        )
 
 
 # --- DRA w KEDU 5.7 ---
