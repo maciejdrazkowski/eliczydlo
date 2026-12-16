@@ -19,6 +19,10 @@ przyciski, trzy dialogi, trzy adaptery, nigdy jeden pod etykietą
 drugiego. Dokładnie ta sama zasada, którą udowodniło testem na dwa
 wiersze dla „Dodaj profil" / „Zaplanuj zmianę".
 
+Podstawa z etatu (art. 9 ust. 1a) to kartoteka OSOBY, nie okresu: zmienia się
+co rok, więc ma własną tabelę („Podstawa z etatu”) i własny dialog, a okres jej
+nie niesie. Zapis przechodzi przez `zapisz_podstawe_etatu`, tak jak w CLI.
+
 ## Brak „edytuj" — świadome ograniczenie
 
 `podatki/ubezpieczenie.py` ma WYŁĄCZNIE trzy funkcje zapisu (`zapisz_
@@ -95,6 +99,7 @@ _POL_DODAJ_PROFIL = "profile_ubezpieczeniowe_dodaj_profil"
 _POL_DODAJ_OKRES = "profile_ubezpieczeniowe_dodaj_okres"
 _POL_DODAJ_ULGE = "profile_ubezpieczeniowe_dodaj_ulge"
 _POL_SKLADKA_RECZNA = "profile_ubezpieczeniowe_skladka_reczna"
+_POL_DODAJ_PODSTAWE = "profile_ubezpieczeniowe_dodaj_podstawe_etatu"
 _POL_HISTORIA = "profile_ubezpieczeniowe_historia"
 
 _KOLUMNY_OSOBY = ("Imię", "Nazwisko", "PESEL", "Rola", "Aktywny")
@@ -108,6 +113,7 @@ _KOLUMNY_OKRESY = (
     "Bieżący",
 )
 _KOLUMNY_ULGI = ("Rodzaj", "Obowiązuje od", "Obowiązuje do", "Podstawa prawna")
+_KOLUMNY_PODSTAW = ("Miesiąc od", "Miesiąc do", "Kwota za miesiąc (zł)")
 
 # Stan 3
 #: dwóch tabel ZALEŻNYCH od zaznaczenia w tabeli wyżej. Ich pustka ma tu
@@ -124,6 +130,9 @@ _ZDANIE_OKRESY_BEZ_ZAZNACZENIA = (
 _ZDANIE_ULGI_BEZ_ZAZNACZENIA = (
     "Zaznacz okres w tabeli „Okresy ubezpieczenia” wyżej, żeby zobaczyć "
     "jego ulgi i preferencje."
+)
+_ZDANIE_PODSTAWY_BEZ_ZAZNACZENIA = (
+    "Zaznacz osobę w tabeli „Ubezpieczeni”, żeby zobaczyć jej podstawę z etatu."
 )
 
 #: Stan 3 po przełączeniu podmiotu. Ten ekran NIE jest odświeżany kaskadą
@@ -304,9 +313,6 @@ class _OkresUbezpieczeniaDialog(QDialog):
         self._podstawa_deklarowana = QLineEdit()
         self._podstawa_deklarowana.setPlaceholderText("np. 5652,00; puste = bez deklaracji")
 
-        self._podstawa_er_z_etatu = QLineEdit()
-        self._podstawa_er_z_etatu.setPlaceholderText("np. 5000.00; puste = nie zapisana")
-
         self._obowiazuje_od = QDateEdit(QDate.currentDate())
         self._obowiazuje_od.setCalendarPopup(True)
         self._obowiazuje_do = _DataOpcjonalnaWidget(QDate.currentDate())
@@ -314,7 +320,6 @@ class _OkresUbezpieczeniaDialog(QDialog):
         uklad_formularza = QFormLayout()
         uklad_formularza.addRow("Kod tytułu ubezpieczenia:", self._kod_tytulu)
         uklad_formularza.addRow("Podstawa deklarowana:", self._podstawa_deklarowana)
-        uklad_formularza.addRow("Podstawa E i R z etatu:", self._podstawa_er_z_etatu)
         uklad_formularza.addRow("Zakres składek:", self._lista_skladek)
         uklad_formularza.addRow("Podstawa składki zdrowotnej:", self._podstawa_zdrowotnej)
         uklad_formularza.addRow("Obowiązuje od:", self._obowiazuje_od)
@@ -349,11 +354,6 @@ class _OkresUbezpieczeniaDialog(QDialog):
         """Zawartość pola bez spacji brzegowych; pusty napis znaczy
         „bez deklaracji" — kwotę zweryfikuje warstwa domenowa."""
         return self._podstawa_deklarowana.text().strip()
-
-    def podstawa_er_z_etatu(self) -> str:
-        """Zawartość pola bez spacji brzegowych; pusty napis znaczy "nie zapisana",
-        a kwotę zweryfikuje warstwa domenowa."""
-        return self._podstawa_er_z_etatu.text().strip()
 
     def zakres_skladek(self) -> tuple[str, ...]:
         wybrane = []
@@ -465,6 +465,66 @@ class _SkladkaRecznaDialog(QDialog):
         return self._kwota.text().strip()
 
 
+class _PodstawaEtatuDialog(QDialog):
+    """„+ Podstawa z etatu": podstawa emerytalna i rentowa z etatu za miesiące
+    od–do (albo bez końca). Zmiana od miesiąca zamyka poprzednie otwarte okno
+    miesiąc wcześniej; to robi usługa, dialog tylko zbiera tekst."""
+
+    def __init__(self, opis_osoby: str, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self.setWindowTitle(f"Podstawa z etatu: {opis_osoby}")
+
+        self._miesiac_od = QLineEdit()
+        self._miesiac_od.setPlaceholderText("RRRR-MM, np. 2027-01")
+        self._miesiac_do = QLineEdit()
+        self._miesiac_do.setPlaceholderText("RRRR-MM, ostatni miesiąc włącznie")
+        self._miesiac_do.setEnabled(False)
+        # Domyślnie okno trwa: przypadkowy Ok nie zamknie go na jakimś miesiącu.
+        self._trwa = QCheckBox("Okno trwa (bez końca)")
+        self._trwa.setChecked(True)
+        self._trwa.toggled.connect(lambda zaznaczony: self._miesiac_do.setEnabled(not zaznaczony))
+        self._kwota = QLineEdit()
+        self._kwota.setPlaceholderText("np. 4950,00; nie niższa niż minimalne wynagrodzenie")
+
+        uklad_formularza = QFormLayout()
+        uklad_formularza.addRow("Miesiąc od:", self._miesiac_od)
+        uklad_formularza.addRow("Miesiąc do:", self._miesiac_do)
+        uklad_formularza.addRow("", self._trwa)
+        uklad_formularza.addRow("Kwota za miesiąc (zł):", self._kwota)
+
+        przyciski = QDialogButtonBox(
+            QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel
+        )
+        przyciski.accepted.connect(self._sprobuj_zaakceptowac)
+        przyciski.rejected.connect(self.reject)
+
+        uklad = QVBoxLayout(self)
+        uklad.addLayout(uklad_formularza)
+        uklad.addWidget(przyciski)
+
+    def _sprobuj_zaakceptowac(self) -> None:
+        if not self._miesiac_od.text().strip() or not self._kwota.text().strip():
+            QMessageBox.warning(self, "Brak danych", "Podaj miesiąc początku i kwotę.")
+            return
+        if not self._trwa.isChecked() and not self._miesiac_do.text().strip():
+            QMessageBox.warning(
+                self,
+                "Brak danych",
+                "Podaj miesiąc końca albo zaznacz „Okno trwa (bez końca)”.",
+            )
+            return
+        self.accept()
+
+    def miesiac_od(self) -> str:
+        return self._miesiac_od.text().strip()
+
+    def miesiac_do(self) -> str | None:
+        return None if self._trwa.isChecked() else self._miesiac_do.text().strip()
+
+    def kwota(self) -> str:
+        return self._kwota.text().strip()
+
+
 class EkranProfileUbezpieczeniowe(QWidget):
     def __init__(self, cfg: Konfiguracja, watek: WatekBazy, parent=None) -> None:
         super().__init__(parent)
@@ -544,6 +604,24 @@ class EkranProfileUbezpieczeniowe(QWidget):
         pasek_osoby.addStretch()
         karta_osoby.dodaj(_owin(pasek_osoby))
 
+        # ---: podstawa z etatu osoby zaznaczonej wyżej (kartoteka podstaw, nie okres) ---
+        self._tabela_podstawy = QTableWidget(0, len(_KOLUMNY_PODSTAW))
+        self._tabela_podstawy.setHorizontalHeaderLabels(_KOLUMNY_PODSTAW)
+        zastosuj_wyglad_tabeli(self._tabela_podstawy)
+        self._przycisk_dodaj_podstawe = QPushButton("+ Podstawa z etatu…")
+        self._przycisk_dodaj_podstawe.setEnabled(False)
+        self._przycisk_dodaj_podstawe.clicked.connect(self._dodaj_podstawe_etatu)
+        self._werdykt_podstawy = QLabel()
+        self._werdykt_podstawy.setWordWrap(True)
+
+        karta_podstawy = Karta("Podstawa z etatu (zaznaczonej osoby, zbieg tytułów)")
+        karta_podstawy.dodaj(self._tabela_podstawy)
+        karta_podstawy.dodaj(self._werdykt_podstawy)
+        pasek_podstawy = QHBoxLayout()
+        pasek_podstawy.addWidget(self._przycisk_dodaj_podstawe)
+        pasek_podstawy.addStretch()
+        karta_podstawy.dodaj(_owin(pasek_podstawy))
+
         # ---: okresy ubezpieczenia osoby zaznaczonej wyżej ---
         self._tabela_okresy = QTableWidget(0, len(_KOLUMNY_OKRESY))
         self._tabela_okresy.setHorizontalHeaderLabels(_KOLUMNY_OKRESY)
@@ -604,6 +682,7 @@ class EkranProfileUbezpieczeniowe(QWidget):
         uklad_tresci.addLayout(kafelki)
         uklad_tresci.addLayout(pasek_na_dzien)
         uklad_tresci.addWidget(karta_osoby)
+        uklad_tresci.addWidget(karta_podstawy)
         uklad_tresci.addWidget(karta_okresy)
         uklad_tresci.addWidget(karta_ulgi)
 
@@ -627,6 +706,7 @@ class EkranProfileUbezpieczeniowe(QWidget):
             _POL_DODAJ_OKRES,
             _POL_DODAJ_ULGE,
             _POL_SKLADKA_RECZNA,
+            _POL_DODAJ_PODSTAWE,
             _POL_HISTORIA,
         ):
             router.zarejestruj(id_polecenia, self._blad)
@@ -674,6 +754,8 @@ class EkranProfileUbezpieczeniowe(QWidget):
         self._tabela_osoby.setRowCount(0)
         self._tabela_okresy.setRowCount(0)
         self._tabela_ulgi.setRowCount(0)
+        self._tabela_podstawy.setRowCount(0)
+        self._werdykt_podstawy.setText(_ZDANIE_PODSTAWY_BEZ_ZAZNACZENIA)
         self._werdykt_osoby.setText(_ZDANIE_PO_ZMIANIE_PODMIOTU)
         self._pusty_osoby.ustaw(
             STAN_INFORMACJA, "pusty-dokumenty", naglowek=_ZDANIE_PO_ZMIANIE_PODMIOTU
@@ -703,6 +785,7 @@ class EkranProfileUbezpieczeniowe(QWidget):
             _POL_DODAJ_OKRES,
             _POL_DODAJ_ULGE,
             _POL_SKLADKA_RECZNA,
+            _POL_DODAJ_PODSTAWE,
         ):
             self._ustaw_zajety(False)
             self._pokaz()
@@ -865,6 +948,7 @@ class EkranProfileUbezpieczeniowe(QWidget):
         po kliku), nigdy pośrednio przez sam sygnał `selectRow`, bo Qt
         nie emituje `selectionChanged`, gdy nowe zaznaczenie jest
         identyczne ze starym (patrz `_pokaz_dane`)."""
+        self._wypelnij_podstawy(osoba)
         self._przycisk_dodaj_okres.setEnabled(osoba is not None)
         self._tabela_okresy.setRowCount(0)
         if osoba is None:
@@ -923,6 +1007,31 @@ class EkranProfileUbezpieczeniowe(QWidget):
             self._tabela_okresy.clearSelection()
             self._wypelnij_ulgi(None)
 
+    def _wypelnij_podstawy(self, osoba: ProfilUbezpieczonego | None) -> None:
+        """Przemalowanie kartoteki podstaw z etatu zaznaczonej osoby. Podstawa jest
+        przypisana do osoby i miesięcy, a nie do okresu, więc zaznaczenie okresu
+        jej nie zmienia."""
+        self._przycisk_dodaj_podstawe.setEnabled(osoba is not None)
+        self._tabela_podstawy.setRowCount(0)
+        if osoba is None:
+            self._werdykt_podstawy.setText(_ZDANIE_PODSTAWY_BEZ_ZAZNACZENIA)
+            return
+        self._tabela_podstawy.setRowCount(len(osoba.podstawy_etatu))
+        for wiersz, podstawa in enumerate(osoba.podstawy_etatu):
+            self._tabela_podstawy.setItem(wiersz, 0, QTableWidgetItem(podstawa.miesiac_od))
+            self._tabela_podstawy.setItem(
+                wiersz, 1, QTableWidgetItem(podstawa.miesiac_do or "nadal")
+            )
+            self._tabela_podstawy.setItem(wiersz, 2, QTableWidgetItem(podstawa.kwota_tekst))
+        if not osoba.podstawy_etatu:
+            self._werdykt_podstawy.setText(
+                "Ta osoba nie ma jeszcze podstawy z etatu. Zbieg tytułów (składki "
+                "z działalności tylko zdrowotne) odmawia wyliczenia za każdy miesiąc "
+                "bez podstawy."
+            )
+        else:
+            self._werdykt_podstawy.setText("")
+
     def _wypelnij_ulgi(self, okres: OkresUbezpieczenia | None) -> None:
         """Przemalowanie tabeli ulg dla `okres` — sam liść hierarchii,
         nie ma czego dalej odtwarzać po nim."""
@@ -968,12 +1077,14 @@ class EkranProfileUbezpieczeniowe(QWidget):
             self._przycisk_dodaj_okres.setEnabled(False)
             self._przycisk_dodaj_ulge.setEnabled(False)
             self._przycisk_skladka_reczna.setEnabled(False)
+            self._przycisk_dodaj_podstawe.setEnabled(False)
         else:
             osoba = self._zaznaczona_osoba()
             self._przycisk_historia.setEnabled(osoba is not None)
             self._przycisk_dodaj_okres.setEnabled(osoba is not None)
             self._przycisk_dodaj_ulge.setEnabled(self._zaznaczony_okres() is not None)
             self._przycisk_skladka_reczna.setEnabled(True)
+            self._przycisk_dodaj_podstawe.setEnabled(osoba is not None)
 
     def _ustaw_zajety(self, zajety: bool) -> None:
         self._ustaw_stan_przyciskow(zajety)
@@ -1020,7 +1131,6 @@ class EkranProfileUbezpieczeniowe(QWidget):
             zakres_skladek=dialog.zakres_skladek(),
             podstawa_zdrowotnej=dialog.podstawa_zdrowotnej(),
             podstawa_deklarowana=dialog.podstawa_deklarowana() or None,
-            podstawa_er_z_etatu=dialog.podstawa_er_z_etatu() or None,
         )
 
     def _dodaj_ulge(self) -> None:
@@ -1041,6 +1151,25 @@ class EkranProfileUbezpieczeniowe(QWidget):
             obowiazuje_od_tekst=dialog.obowiazuje_od_tekst(),
             obowiazuje_do_tekst=dialog.obowiazuje_do_tekst(),
             podstawa_prawna=dialog.podstawa_prawna(),
+        )
+
+    def _dodaj_podstawe_etatu(self) -> None:
+        osoba = self._zaznaczona_osoba()
+        if osoba is None:
+            return
+        dialog = _PodstawaEtatuDialog(f"{osoba.imie} {osoba.nazwisko}", parent=self)
+        if dialog.exec() != QDialog.DialogCode.Accepted:
+            return
+        self._ustaw_zajety(True)
+        self._kontekst.wyslij(
+            self._watek,
+            _POL_DODAJ_PODSTAWE,
+            polecenia.zapisz_podstawe_etatu,
+            opis=f"Podstawa z etatu dla {osoba.imie} {osoba.nazwisko} od {dialog.miesiac_od()}.",
+            ubezpieczony_id=osoba.id,
+            miesiac_od=dialog.miesiac_od(),
+            miesiac_do=dialog.miesiac_do(),
+            kwota_tekst=dialog.kwota(),
         )
 
     def _dodaj_skladke_reczna(self) -> None:

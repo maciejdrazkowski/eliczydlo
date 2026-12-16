@@ -1967,6 +1967,22 @@ class OkresUbezpieczenia:
 
 
 @dataclass(frozen=True)
+class PodstawaEtatu:
+    """Okno podstawy emerytalnej i rentowej z etatu za miesiące
+    `miesiac_od`–`miesiac_do` (RRRR-MM, `None` = trwa). Kwota za miesiąc."""
+
+    id: int
+    miesiac_od: str
+    miesiac_do: str | None
+    kwota: Decimal
+
+    @property
+    def kwota_tekst(self) -> str:
+        """Kwota do wyświetlenia (okno, strona) w formacie kwot programu."""
+        return formatuj_kwote(self.kwota)
+
+
+@dataclass(frozen=True)
 class ProfilUbezpieczonego:
     id: int
     imie: str
@@ -1976,6 +1992,8 @@ class ProfilUbezpieczonego:
     rola: str
     aktywny: bool
     okresy: tuple[OkresUbezpieczenia, ...]
+    #: Kartoteka podstaw z etatu, od najnowszej; niezależna od okresów.
+    podstawy_etatu: tuple[PodstawaEtatu, ...]
 
 
 def _widok_okresu_ubezpieczenia(
@@ -2024,9 +2042,26 @@ def dane_profili_ubezpieczeniowych(
                 _widok_okresu_ubezpieczenia(conn, o, na_dzien)
                 for o in podatki_ubezpieczenie.okresy_osoby(conn, osoba.id)
             ),
+            podstawy_etatu=tuple(
+                _widok_podstawy_etatu(p)
+                for p in podatki_ubezpieczenie.lista_podstaw_etatu(conn, osoba.id)
+            ),
         )
         for osoba in podatki_ubezpieczenie.lista_ubezpieczonych(conn)
     )
+
+
+def _widok_podstawy_etatu(p: podatki_ubezpieczenie.PodstawaEtatu) -> PodstawaEtatu:
+    return PodstawaEtatu(id=p.id, miesiac_od=p.miesiac_od, miesiac_do=p.miesiac_do, kwota=p.kwota)
+
+
+def _okno_do_dziennika(p: podatki_ubezpieczenie.PodstawaEtatu) -> dict[str, object]:
+    return {
+        "id": p.id,
+        "miesiac_od": p.miesiac_od,
+        "miesiac_do": p.miesiac_do,
+        "kwota": f"{p.kwota:.2f}",
+    }
 
 
 def zapisz_profil_ubezpieczonego(
@@ -2071,7 +2106,6 @@ def zapisz_okres_ubezpieczenia(
     zakres_skladek: tuple[str, ...],
     podstawa_zdrowotnej: str,
     podstawa_deklarowana: str | None = None,
-    podstawa_er_z_etatu: str | None = None,
 ) -> int:
     """`+ Dodaj okres ubezpieczenia` — `kod_tytulu` przyjmuje dowolny
     zapis (`'05 70 00'` albo `'057000'`), normalizacja do postaci
@@ -2079,9 +2113,7 @@ def zapisz_okres_ubezpieczenia(
     `podstawa_deklarowana` to kwota składki standardowej/preferencyjnej/
     Małego ZUS Plus (art. 18 ust. 8, 18a, 18c u.s.u.s.) albo `None` —
     tryb jej wymagający odmówi wyliczenia, dopóki jej nie zapisano.
-    `podstawa_er_z_etatu` to emerytalna i rentowa podstawa z etatu w tym
-    okresie (art. 9 ust. 1a u.s.u.s.) albo `None`; zbieg w miesiącu otwartym
-    bez niej odmówi wyliczenia.
+    Podstawę z etatu zapisuje `zapisz_podstawe_etatu`, nie okres.
     Odmawia przy nakładających się okresach tej samej osoby (baza,
     `podatki.nakladanie_okresow_ubezpieczenia`)."""
     uslugi_kpir.wymagaj_kpir(cfg)
@@ -2108,7 +2140,6 @@ def zapisz_okres_ubezpieczenia(
             obowiazuje_do=obowiazuje_do,
             podstawa_zdrowotnej=podstawa_zdrowotnej,
             podstawa_deklarowana=podstawa_deklarowana,
-            podstawa_er_z_etatu=podstawa_er_z_etatu,
             zakres_skladek=zakres_skladek,
         )
         dziennik.zapisz(
@@ -2122,7 +2153,6 @@ def zapisz_okres_ubezpieczenia(
                 "obowiazuje_od": obowiazuje_od.isoformat(),
                 "podstawa_zdrowotnej": podstawa_zdrowotnej,
                 "podstawa_deklarowana": podstawa_deklarowana,
-                "podstawa_er_z_etatu": podstawa_er_z_etatu,
                 "zakres_skladek": list(zakres_skladek),
             },
         )
@@ -2210,6 +2240,60 @@ def zapisz_skladke_reczna(
             dane_po={"miesiac": miesiac, "kwota": f"{kwota:.2f}"},
         )
         return id_wpisu
+
+
+def zapisz_podstawe_etatu(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    ubezpieczony_id: int,
+    miesiac_od: str,
+    miesiac_do: str | None,
+    kwota_tekst: str,
+) -> int:
+    """Podstawa emerytalna i rentowa z etatu za miesiące `miesiac_od`–`miesiac_do`
+    (CLI `podatki podstawa-etatu`, okno profilu, strona). Zmiana od miesiąca
+    zamyka otwarte okno osoby miesiąc wcześniej; dziennik ma stan przed i po."""
+    uslugi_kpir.wymagaj_kpir(cfg)
+    kwota = parsuj_kwote(kwota_tekst)
+    with operacja(conn, kontekst), transakcja(conn):
+        zapis = podatki_ubezpieczenie.zapisz_podstawe_etatu(
+            conn,
+            ubezpieczony_id=ubezpieczony_id,
+            miesiac_od=miesiac_od,
+            miesiac_do=miesiac_do,
+            kwota=kwota,
+        )
+        dziennik.zapisz(
+            conn,
+            operacja="podstawa_etatu_zapisana",
+            encja="podstawa_etatu",
+            encja_id=zapis.id,
+            dane_przed={
+                "ubezpieczony_id": ubezpieczony_id,
+                "okna": [_okno_do_dziennika(p) for p in zapis.przed],
+            },
+            dane_po={
+                "ubezpieczony_id": ubezpieczony_id,
+                "miesiac_od": miesiac_od,
+                "miesiac_do": miesiac_do,
+                "kwota": f"{kwota:.2f}",
+                "okna": [_okno_do_dziennika(p) for p in zapis.po],
+            },
+        )
+        return zapis.id
+
+
+def lista_podstaw_etatu(
+    cfg: Konfiguracja, conn: sqlite3.Connection, *, ubezpieczony_id: int
+) -> tuple[PodstawaEtatu, ...]:
+    """Okna podstawy z etatu osoby, od najnowszego (CLI `podatki podstawa-etatu --lista`)."""
+    uslugi_kpir.wymagaj_kpir(cfg)
+    return tuple(
+        _widok_podstawy_etatu(p)
+        for p in podatki_ubezpieczenie.lista_podstaw_etatu(conn, ubezpieczony_id)
+    )
 
 
 def wylicz_podstawe_mzp(

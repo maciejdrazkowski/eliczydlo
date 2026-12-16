@@ -95,16 +95,41 @@ def test_dodaj_okres_zapisuje_okres_i_zakres(klient, konto, csrf_sesji, ustawien
     assert len(wiersze(ustawienia, "SELECT id FROM okres_ubezpieczenia")) == 1
 
 
-@pokrywa_mutacje("zapisz_okres_ubezpieczenia")
-def test_okres_zbiegu_zapisuje_podstawe_z_etatu(klient, konto, csrf_sesji, ustawienia):
+def _podstawa(klient, csrf, osoba_id, token=TOKEN + "p", **zmiany):
+    dane = {
+        "csrf": csrf,
+        "token_operacji": token,
+        "ubezpieczony_id": str(osoba_id),
+        "miesiac_od": "2026-07",
+        "miesiac_do": "",
+        "bez_konca": "1",
+        "kwota": "4806,00",
+    }
+    return klient.post(f"{URL}/podstawa-etatu", data={**dane, **zmiany})
+
+
+@pokrywa_mutacje("zapisz_podstawe_etatu")
+def test_podstawa_z_etatu_zapisuje_okno_i_zamyka_poprzednie(klient, konto, csrf_sesji, ustawienia):
     _osoba(klient, csrf_sesji)
     osoba = _id_osoby(ustawienia)
-    odp = _okres(
-        klient, csrf_sesji, osoba, kod_tytulu="05 10 00",
-        zakres_skladek=["zdrowotne"], podstawa_er_z_etatu="5000.00",
-    )
-    assert "Zapisano okres ubezpieczenia" in odp.text
-    assert wiersze(ustawienia, "SELECT podstawa_er_z_etatu FROM okres_ubezpieczenia") == [("5000.00",)]
+    odp = _podstawa(klient, csrf_sesji, osoba)
+    assert "Zapisano podstawę z etatu" in odp.text, odp.text
+    odp = _podstawa(klient, csrf_sesji, osoba, token=TOKEN + "p2", miesiac_od="2027-01", kwota="4950,00")
+    assert "Zapisano podstawę z etatu" in odp.text, odp.text
+    assert wiersze(
+        ustawienia, "SELECT miesiac_od, miesiac_do, kwota FROM podstawa_etatu ORDER BY miesiac_od"
+    ) == [("2026-07", "2026-12", "4806.00"), ("2027-01", None, "4950.00")]
+    assert liczba_dziennika(ustawienia, "podstawa_etatu_zapisana") == 2
+    strona = klient.get(URL)
+    assert "Kwota za miesiąc" in strona.text
+    assert "4950,00" in strona.text and "4806,00" in strona.text
+
+
+def test_podstawa_z_etatu_bez_konca_bez_zaznaczenia_to_odmowa(klient, konto, csrf_sesji, ustawienia):
+    _osoba(klient, csrf_sesji)
+    odp = _podstawa(klient, csrf_sesji, _id_osoby(ustawienia), bez_konca="", miesiac_do="")
+    assert "Podaj miesiąc końca" in odp.text
+    assert wiersze(ustawienia, "SELECT id FROM podstawa_etatu") == []
 
 
 def test_pusta_data_konca_bez_zaznaczenia_to_odmowa(klient, konto, csrf_sesji, ustawienia):

@@ -949,6 +949,18 @@ _R8_POD_BRAMA: dict[str, Callable[[Konfiguracja, sqlite3.Connection], object]] =
     "pobierz_historie_ubezpieczenia": (
         lambda cfg, conn: uslugi_podatki.pobierz_historie_ubezpieczenia(cfg, conn, 1)
     ),
+    "zapisz_podstawe_etatu": lambda cfg, conn: uslugi_podatki.zapisz_podstawe_etatu(
+        cfg,
+        conn,
+        kontekst=kontekst_testowy("reguła 8"),
+        ubezpieczony_id=1,
+        miesiac_od="2026-07",
+        miesiac_do=None,
+        kwota_tekst="4806,00",
+    ),
+    "lista_podstaw_etatu": lambda cfg, conn: uslugi_podatki.lista_podstaw_etatu(
+        cfg, conn, ubezpieczony_id=1
+    ),
     "rozliczenie_roczne_skladki": lambda cfg, conn: uslugi_podatki.rozliczenie_roczne_skladki(
         cfg, conn, rok_skladkowy=2027, dzis=_R8_DZIS
     ),
@@ -1203,8 +1215,10 @@ def test_regula_8_obie_listy_wyczerpuja_publiczne_funkcje_modulu():
         f"  bez przypisania (dopisz do jednej z list, z powodem): {sorted(publiczne - opisane)}\n"
         f"  na liście, a nie ma ich w module (wykreśl): {sorted(opisane - publiczne)}"
     )
-    assert len(_R8_POD_BRAMA) == 27 and len(_R8_JAWNIE_WSPOLNE) == 9, (
-        "Zestawienie wylicza 27 funkcji pod bramą i 9 jawnie wspólnych; "
+    assert len(_R8_POD_BRAMA) == 29 and len(_R8_JAWNIE_WSPOLNE) == 9, (
+        "Zestawienie wylicza 29 funkcji pod bramą i 9 jawnie wspólnych; "
+        "podstawa z etatu `zapisz_podstawe_etatu` i `lista_podstaw_etatu` są pod bramą, "
+        "bo opisują ubezpieczenie osoby fizycznej; "
         "zeznanie PIT-36 w XML (`zeznanie_pit36_xml`) i zapis jego danych "
         "(`zapisz_dane_pit36`) są pod bramą, bo opisują osobę fizyczną; "
         "tytuł dopłaty z zeznania `tytul_doplaty_z_zeznania` jest pod bramą, "

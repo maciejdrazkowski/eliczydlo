@@ -547,6 +547,8 @@ _ADAPTERY_Z_DROGA_CLI = frozenset(
         (_MODUL_ADAPTERA, "zaliczka_kwartalna_ryczalt"),
         (_MODUL_ADAPTERA, "zapisz_umowe_placowa"),
         (_MODUL_ADAPTERA, "skoryguj_umowe_placowa"),
+        (_MODUL_ADAPTERA, "zapisz_podstawe_etatu"),
+        (_MODUL_ADAPTERA, "lista_podstaw_etatu"),
     }
 )
 

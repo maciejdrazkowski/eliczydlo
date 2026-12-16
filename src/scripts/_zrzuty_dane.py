@@ -254,7 +254,15 @@ def zasiej(cfg: core_config.Konfiguracja, sciezka_bazy: Path) -> None:
         obowiazuje_do_tekst=None,
         zakres_skladek=("zdrowotne",),
         podstawa_zdrowotnej="dochod",
-        podstawa_er_z_etatu="5000.00",
+    )
+    polecenia.zapisz_podstawe_etatu(
+        cfg,
+        conn,
+        kontekst=_kontekst_zasiewu(cfg, "podstawa z etatu"),
+        ubezpieczony_id=id_ubezpieczonego,
+        miesiac_od=cfg.data_rozpoczecia.strftime("%Y-%m"),
+        miesiac_do=None,
+        kwota_tekst="5000.00",
     )
     kpir_model.zapisz_remanent_poczatkowy(
         conn, 2026, cfg.data_rozpoczecia, Decimal("0"), pozycje=[]

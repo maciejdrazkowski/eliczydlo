@@ -24,6 +24,8 @@
 <section aria-labelledby="osoba-{{ loop.index }}">
   <div class="karta-naglowek"><h2 id="osoba-{{ loop.index }}"><svg class="ikona" aria-hidden="true"><use href="{{ statyka('ikony.svg') }}#ludzie"/></svg>{{ osoba.naglowek }}</h2></div>
   {{ tabela(kolumny_okresow, osoba.okresy, "Ta osoba nie ma jeszcze okresów ubezpieczenia.") }}
+  <h3>Podstawa z etatu (zbieg tytułów)</h3>
+  {{ tabela(kolumny_podstaw, osoba.podstawy, "Ta osoba nie ma jeszcze podstawy z etatu; zbieg odmawia za każdy miesiąc bez niej.") }}
   {% for okres in osoba.okresy %}{% if okres.ulgi %}
   <h3>Ulgi okresu {{ okres.kod }} (od {{ okres.od }})</h3>
   {{ tabela(kolumny_ulg, okres.ulgi) }}
@@ -62,11 +64,23 @@
       {{ wybor("ubezpieczony_id", "Osoba", osoby_do_wyboru, prefiks="okres-") }}
       {{ pole("kod_tytulu", "Kod tytułu ubezpieczenia", podpowiedz="np. 05 70 00") }}
       {{ pole("podstawa_deklarowana", "Podstawa deklarowana (składek społecznych)", podpowiedz="np. 4 806,00; puste = brak deklaracji") }}
-      {{ pole("podstawa_er_z_etatu", "Podstawa E i R z etatu (zbieg tytułów)", podpowiedz="np. 5000.00; puste = nie zapisana") }}
       {{ zaznaczane("zakres_skladek", "Zakres składek", skladki) }}
       {{ wybor("podstawa_zdrowotnej", "Podstawa składki zdrowotnej", podstawy) }}
       {{ pole("obowiazuje_od", "Obowiązuje od", dzisiaj, typ="date", prefiks="okres-") }}
       {{ bez_konca("okres-") }}
+    {% endcall %}
+  </details>
+  {% endif %}
+  {% if osoby_do_wyboru %}
+  <details class="sekcja">
+    <summary>Dodaj podstawę z etatu</summary>
+    <p class="przytlumiony">Podstawa emerytalna i rentowa z etatu za miesiące (zbieg tytułów). Zmiana od miesiąca zamyka poprzednie otwarte okno miesiąc wcześniej. Okna jednej osoby nie mogą się nakładać.</p>
+    {% call formularz("/profile-ubezpieczeniowe/podstawa-etatu", "wynik-podstawa-etatu", token_podstawa_etatu, "Zapisz podstawę z etatu") %}
+      {{ wybor("ubezpieczony_id", "Osoba", osoby_do_wyboru, prefiks="podstawa-") }}
+      {{ pole("miesiac_od", "Miesiąc od", podpowiedz="RRRR-MM, np. 2027-01") }}
+      {{ pole("miesiac_do", "Miesiąc do", wymagane=False, podpowiedz="RRRR-MM, ostatni miesiąc włącznie") }}
+      <p class="pole"><label class="zaznacz"><input type="checkbox" name="bez_konca" value="1" checked> Okno trwa (bez końca)</label></p>
+      {{ pole("kwota", "Kwota za miesiąc (zł)", podpowiedz="np. 4950,00; nie niższa niż minimalne wynagrodzenie") }}
     {% endcall %}
   </details>
   {% endif %}
