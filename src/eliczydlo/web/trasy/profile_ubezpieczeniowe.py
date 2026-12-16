@@ -3,6 +3,8 @@
 
 Trzy OSOBNE czynności, jak w oknie: osoba (`zapisz_profil_ubezpieczonego`)
 → okres (`zapisz_okres_ubezpieczenia`) → ulga (`zapisz_ulge_skladkowa`).
+Podstawę z etatu (`zapisz_podstawe_etatu`) zapisuje osobna czynność: jest kartoteką
+osoby w miesiącach, nie okresu.
 PESEL wchodzi tylko w formularzu osoby i nigdy nie wraca na stronę
 (widok ma `pesel_zamaskowany`); komunikat odmowy nie może go powtórzyć,
 bo wynik operacji trafia do `web.db`. Data końca okresu/ulgi wymaga
@@ -60,6 +62,11 @@ KOLUMNY_ULG = (
     Kolumna("do", "Obowiązuje do"),
     Kolumna("podstawa", "Podstawa prawna"),
 )
+KOLUMNY_PODSTAW = (
+    Kolumna("od", "Miesiąc od"),
+    Kolumna("do", "Miesiąc do"),
+    Kolumna("kwota", "Kwota za miesiąc (zł)"),
+)
 
 
 def _koniec(obowiazuje_do: str, bez_konca: str) -> str | None:
@@ -70,6 +77,16 @@ def _koniec(obowiazuje_do: str, bez_konca: str) -> str | None:
     if not obowiazuje_do.strip():
         raise ValueError("Podaj datę końca albo zaznacz „Bez daty końca (okres otwarty)”.")
     return obowiazuje_do.strip()
+
+
+def _koniec_miesiaca(miesiac_do: str, trwa: str) -> str | None:
+    """Ostatni miesiąc okna podstawy z etatu; zaznaczone „okno trwa” to `None`.
+    Pusty miesiąc bez zaznaczenia to odmowa, nie okno bez końca."""
+    if trwa:
+        return None
+    if not miesiac_do.strip():
+        raise ValueError("Podaj miesiąc końca albo zaznacz „Okno trwa (bez końca)”.")
+    return miesiac_do.strip()
 
 
 @router.get(EKRAN.sciezka)
@@ -113,6 +130,14 @@ def profile_ubezpieczeniowe(request: Request) -> Response:
                     "naglowek": f"{osoba.imie} {osoba.nazwisko} · {osoba.pesel_zamaskowany} · "
                     f"{_ETYKIETY_ROLI.get(osoba.rola, osoba.rola)} · {'aktywny' if osoba.aktywny else 'nieaktywny'}",
                     "okresy": okresy,
+                    "podstawy": [
+                        {
+                            "od": p.miesiac_od,
+                            "do": p.miesiac_do or "nadal",
+                            "kwota": p.kwota_tekst,
+                        }
+                        for p in osoba.podstawy_etatu
+                    ],
                 }
             )
         osoby_do_wyboru = [(str(o.id), f"{o.imie} {o.nazwisko}") for o in profile]
@@ -135,6 +160,7 @@ def profile_ubezpieczeniowe(request: Request) -> Response:
             "dzisiaj": dzisiaj.isoformat(),
             "kolumny_okresow": KOLUMNY_OKRESOW,
             "kolumny_ulg": KOLUMNY_ULG,
+            "kolumny_podstaw": KOLUMNY_PODSTAW,
             "role": ROLE,
             "podstawy": PODSTAWY_ZDROWOTNEJ,
             "skladki": SKLADKI,
@@ -143,6 +169,7 @@ def profile_ubezpieczeniowe(request: Request) -> Response:
             "token_okres": operacje.nowy_token(),
             "token_ulga": operacje.nowy_token(),
             "token_skladka_reczna": operacje.nowy_token(),
+            "token_podstawa_etatu": operacje.nowy_token(),
         },
     )
 
@@ -204,7 +231,6 @@ def dodaj_okres(
     zakres_skladek: list[str] = Form(default_factory=list),
     podstawa_zdrowotnej: str = Form(""),
     podstawa_deklarowana: str = Form(""),
-    podstawa_er_z_etatu: str = Form(""),
     obowiazuje_od: str = Form(""),
     obowiazuje_do: str = Form(""),
     bez_konca: str = Form(""),
@@ -224,7 +250,6 @@ def dodaj_okres(
             zakres_skladek=tuple(zakres_skladek),
             podstawa_zdrowotnej=podstawa_zdrowotnej,
             podstawa_deklarowana=podstawa_deklarowana.strip() or None,
-            podstawa_er_z_etatu=podstawa_er_z_etatu.strip() or None,
         )
         return f"Zapisano okres ubezpieczenia nr {okres_id}."
 
@@ -233,6 +258,40 @@ def dodaj_okres(
         EKRAN,
         operacja="okres_ubezpieczenia_dodaj",
         tytul="Dodanie okresu ubezpieczenia",
+        token=token_operacji,
+        wykonaj=wykonaj,
+        odswiez=EKRAN.sciezka,
+    )
+
+
+@router.post(f"{EKRAN.sciezka}/podstawa-etatu")
+def dodaj_podstawe_etatu(
+    request: Request,
+    token_operacji: str = Form(""),
+    ubezpieczony_id: int = Form(...),
+    miesiac_od: str = Form(""),
+    miesiac_do: str = Form(""),
+    bez_konca: str = Form(""),
+    kwota: str = Form(""),
+) -> Response:
+    def wykonaj(kon: KontekstEkranu) -> str:
+        uzupelnij({"miesiąc od": miesiac_od, "kwota": kwota})
+        okno_id = polecenia.zapisz_podstawe_etatu(
+            kon.cfg,
+            kon.conn,
+            kontekst=kon.kontekst(f"strona: podstawa z etatu osoby nr {ubezpieczony_id} od {miesiac_od.strip()}"),
+            ubezpieczony_id=ubezpieczony_id,
+            miesiac_od=miesiac_od.strip(),
+            miesiac_do=_koniec_miesiaca(miesiac_do, bez_konca),
+            kwota_tekst=kwota.strip(),
+        )
+        return f"Zapisano podstawę z etatu od {miesiac_od.strip()} (okno nr {okno_id})."
+
+    return uruchom(
+        request,
+        EKRAN,
+        operacja="podstawa_etatu_dodaj",
+        tytul="Dodanie podstawy z etatu",
         token=token_operacji,
         wykonaj=wykonaj,
         odswiez=EKRAN.sciezka,

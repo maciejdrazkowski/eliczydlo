@@ -27,6 +27,7 @@ from eliczydlo.core import db
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.gui import polecenia
 from eliczydlo.gui.screens.profile_ubezpieczeniowe import (
+    _PodstawaEtatuDialog,
     _ZDANIE_OKRESY_BEZ_ZAZNACZENIA,
     _ZDANIE_PO_ZMIANIE_PODMIOTU,
     _ZDANIE_ULGI_BEZ_ZAZNACZENIA,
@@ -127,29 +128,41 @@ def _pokaz_i_czekaj(qtbot, ekran: EkranProfileUbezpieczeniowe) -> None:
 # --- adaptery `polecenia.py` (mutacja + odczyt wprost, bez ekranu) ---
 
 
-def test_dialog_okresu_odczytuje_podstawe_z_etatu(qtbot):
+def test_dialog_okresu_nie_ma_pola_podstawy_z_etatu(qtbot):
+    """Podstawa z etatu idzie do kartoteki podstaw, nie do okresu, więc dialog okresu
+    jej nie zbiera."""
     dialog = _OkresUbezpieczeniaDialog("Anna Testowa", parent=None)
     qtbot.addWidget(dialog)
-    dialog._podstawa_er_z_etatu.setText("  5000.00 ")
-    assert dialog.podstawa_er_z_etatu() == "5000.00"
+    assert not hasattr(dialog, "_podstawa_er_z_etatu")
 
 
-def test_adapter_zapisz_okres_zapisuje_podstawe_z_etatu(watek_gotowy):
+def test_dialog_podstawy_z_etatu_odczytuje_miesiace_i_kwote(qtbot):
+    dialog = _PodstawaEtatuDialog("Anna Testowa", parent=None)
+    qtbot.addWidget(dialog)
+    dialog._miesiac_od.setText(" 2027-01 ")
+    dialog._kwota.setText(" 4950,00 ")
+    assert dialog.miesiac_od() == "2027-01"
+    assert dialog.miesiac_do() is None  # domyślnie okno trwa
+    assert dialog.kwota() == "4950,00"
+
+    dialog._trwa.setChecked(False)
+    dialog._miesiac_do.setText(" 2027-06 ")
+    assert dialog.miesiac_do() == "2027-06"
+
+
+def test_adapter_zapisz_podstawe_etatu_mutuje(watek_gotowy):
     cfg, watek, sciezka_bazy = watek_gotowy
     conn = db.polacz(sciezka_bazy)
-    id_osoby = polecenia.zapisz_profil_ubezpieczonego(
-        cfg, conn, kontekst=kontekst_testowy(), imie="Anna", nazwisko="Testowa",
-        pesel="87010112345", rola="wlasciciel",
-    )
-    polecenia.zapisz_okres_ubezpieczenia(
+    id_osoby = _zapisz_osobe_wprost(conn)
+    okno_id = polecenia.zapisz_podstawe_etatu(
         cfg, conn, kontekst=kontekst_testowy(), ubezpieczony_id=id_osoby,
-        kod_tytulu="05 10 00", obowiazuje_od_tekst="2026-01-01",
-        obowiazuje_do_tekst=None, zakres_skladek=("zdrowotne",),
-        podstawa_zdrowotnej="dochod", podstawa_er_z_etatu="5000",
+        miesiac_od="2026-07", miesiac_do=None, kwota_tekst="4806,00",
     )
-    zapisana = conn.execute("SELECT podstawa_er_z_etatu FROM okres_ubezpieczenia").fetchone()
+    zapisane = conn.execute(
+        "SELECT id, miesiac_od, miesiac_do, kwota FROM podstawa_etatu"
+    ).fetchall()
     conn.close()
-    assert zapisana[0] == "5000.00"
+    assert [tuple(w) for w in zapisane] == [(okno_id, "2026-07", None, "4806.00")]
 
 
 def test_adapter_zapisz_profil_ubezpieczonego_mutuje(watek_gotowy):

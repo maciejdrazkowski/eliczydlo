@@ -14,6 +14,7 @@ import hashlib
 import logging
 import re
 from datetime import date
+from decimal import Decimal
 from pathlib import Path
 
 import pytest
@@ -56,7 +57,9 @@ def _platnik(conn, *, kod_tytulu: str = "05 10 00") -> None:
         podstawa_zdrowotnej="dochod",
         zakres_skladek=("zdrowotne",),
         podstawa_deklarowana=None,
-        podstawa_er_z_etatu="5000.00",
+    )
+    podatki_ubezpieczenie.zapisz_podstawe_etatu(
+        conn, ubezpieczony_id=uid, miesiac_od="2026-07", miesiac_do=None, kwota=Decimal("5000.00")
     )
     conn.commit()
 
@@ -80,7 +83,6 @@ def _platnik_mzp(conn) -> None:
         podstawa_zdrowotnej="dochod",
         zakres_skladek=("emerytalne", "rentowe", "chorobowe", "wypadkowe"),
         podstawa_deklarowana="2465.76",
-        podstawa_er_z_etatu=None,
     )
     podatki_ubezpieczenie.zapisz_ulge(
         conn,
@@ -328,7 +330,10 @@ def test_zly_pesel_platnika_to_409_bez_wartosci_peselu(klient, csrf_sesji, ustaw
         podstawa_zdrowotnej="dochod",
         zakres_skladek=("zdrowotne",),
         podstawa_deklarowana=None,
-        podstawa_er_z_etatu="5000.00",
+    )
+    podatki_ubezpieczenie.zapisz_podstawe_etatu(
+        baza_ksiegowa, ubezpieczony_id=uid, miesiac_od="2026-07", miesiac_do=None,
+        kwota=Decimal("5000.00"),
     )
     baza_ksiegowa.commit()
 

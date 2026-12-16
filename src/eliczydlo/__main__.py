@@ -9024,7 +9024,6 @@ def _polecenie_podatki_okres_ubezpieczenia(args: argparse.Namespace) -> int:
             zakres_skladek=tuple(args.zakres),
             podstawa_zdrowotnej=args.podstawa_zdrowotnej,
             podstawa_deklarowana=args.podstawa_deklarowana,
-            podstawa_er_z_etatu=args.podstawa_etat,
         )
     except (
         NieprawidloweDaneError,
@@ -9137,6 +9136,48 @@ def _polecenie_podatki_skladka_reczna(args: argparse.Namespace) -> int:
     finally:
         conn.close()
     print(f"Zapisano składki za {args.miesiac}: {args.kwota} zł (wpis nr {id_wpisu}).")
+    return 0
+
+
+def _polecenie_podatki_podstawa_etatu(args: argparse.Namespace) -> int:
+    """`podatki podstawa-etatu`: podstawa z etatu osoby w czasie (okno profilu i
+    strona przechodzą przez te same adaptery). `--lista` wypisuje okna, bez
+    `--lista` dodaje okno z `--od` i `--kwota`."""
+    from eliczydlo.bledy import NieprawidloweDaneError, PodatkiError
+    from eliczydlo.klienci import polecenia
+
+    cfg, conn = _otworz_baze(args)
+    try:
+        if args.lista:
+            okna = polecenia.lista_podstaw_etatu(
+                cfg, conn, ubezpieczony_id=args.ubezpieczony
+            )
+            if not okna:
+                print("Brak okien podstawy z etatu tej osoby.")
+            for okno in okna:
+                print(
+                    f"od {okno.miesiac_od} do {okno.miesiac_do or 'nadal'}: "
+                    f"{okno.kwota_tekst} zł (okno nr {okno.id})"
+                )
+            return 0
+        if args.od is None or args.kwota is None:
+            print("BŁĄD: dodanie okna podstawy wymaga --od RRRR-MM i --kwota KWOTA (albo --lista).")
+            return 1
+        id_okna = polecenia.zapisz_podstawe_etatu(
+            cfg,
+            conn,
+            kontekst=_kontekst(cfg, f"podatki podstawa-etatu od {args.od}"),
+            ubezpieczony_id=args.ubezpieczony,
+            miesiac_od=args.od,
+            miesiac_do=args.do or None,
+            kwota_tekst=args.kwota,
+        )
+    except (NieprawidloweDaneError, PodatkiError) as e:
+        print(f"BŁĄD: {e}")
+        return 1
+    finally:
+        conn.close()
+    print(f"Zapisano podstawę z etatu od {args.od}: {args.kwota} zł (okno nr {id_okna}).")
     return 0
 
 
@@ -16299,12 +16340,6 @@ def _uruchom(argv: list[str] | None = None) -> int:
         "— nie niższa niż 30%% minimalnego; 05 90/05 92 — nie niższa niż "
         "wyliczenie wzoru art. 18c); pusta = brak deklaracji i odmowa trybu",
     )
-    okres_ubezp_parser.add_argument(
-        "--podstawa-etat", default=None, metavar="KWOTA",
-        help="emerytalna i rentowa podstawa z etatu w tym okresie (zbieg tytułów, "
-        "art. 9 ust. 1a u.s.u.s.: nie niższa niż minimalne wynagrodzenie miesiąca); "
-        "pusta = nie zapisana, a zbieg w miesiącu otwartym odmówi",
-    )
 
     ulga_parser = podatki_sub.add_parser(
         "ulga-skladkowa", help="dodaj ulgę składkową do okresu ubezpieczenia"
@@ -16332,6 +16367,30 @@ def _uruchom(argv: list[str] | None = None) -> int:
     skladka_reczna_parser.add_argument("--miesiac", required=True, metavar="RRRR-MM")
     skladka_reczna_parser.add_argument(
         "--kwota", required=True, metavar="ZŁ", help="suma czterech składników, np. 1234.56"
+    )
+
+    podstawa_etatu_parser = podatki_sub.add_parser(
+        "podstawa-etatu",
+        help=(
+            "podstawa emerytalna i rentowa z etatu w czasie (zbieg tytułów, art. 9 ust. 1a): "
+            "dodanie okna z --od i --kwota, wypisanie okien z --lista"
+        ),
+    )
+    podstawa_etatu_parser.add_argument("--ubezpieczony", type=int, required=True, metavar="ID")
+    podstawa_etatu_parser.add_argument(
+        "--lista", action="store_true", help="wypisz okna podstawy tej osoby zamiast dodawać"
+    )
+    podstawa_etatu_parser.add_argument(
+        "--od", default=None, metavar="RRRR-MM", help="pierwszy miesiąc okna"
+    )
+    podstawa_etatu_parser.add_argument(
+        "--do", default=None, metavar="RRRR-MM",
+        help="ostatni miesiąc okna włącznie; pominieęty = okno trwa",
+    )
+    podstawa_etatu_parser.add_argument(
+        "--kwota", default=None, metavar="KWOTA",
+        help="emerytalna i rentowa podstawa z etatu za miesiąc, np. 4950,00; nie niższa "
+        "niż minimalne wynagrodzenie miesiąca (art. 9 ust. 1a u.s.u.s.)",
     )
 
     wydruk_skladki_parser = podatki_sub.add_parser(
@@ -18067,6 +18126,8 @@ def _uruchom(argv: list[str] | None = None) -> int:
             return _polecenie_podatki_ulga_skladkowa(args)
         if args.podatki_polecenie == "skladka-reczna":
             return _polecenie_podatki_skladka_reczna(args)
+        if args.podatki_polecenie == "podstawa-etatu":
+            return _polecenie_podatki_podstawa_etatu(args)
         if args.podatki_polecenie == "wydruk-skladki":
             return _polecenie_podatki_wydruk_skladki(args)
         if args.podatki_polecenie == "qr-przelew":

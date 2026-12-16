@@ -23,6 +23,7 @@ from __future__ import annotations
 
 import sqlite3
 from datetime import date
+from decimal import Decimal
 from pathlib import Path
 
 import pytest
@@ -334,7 +335,10 @@ def test_wczesniejszy_plik_dra_dostaje_nazwe_nieaktualny(tmp_path, kontekst):
             podstawa_zdrowotnej="dochod",
             zakres_skladek=("zdrowotne",),
             podstawa_deklarowana=None,
-            podstawa_er_z_etatu="5000.00",
+        )
+        podatki_ubezpieczenie.zapisz_podstawe_etatu(
+            conn, ubezpieczony_id=uid, miesiac_od="2026-07", miesiac_do=None,
+            kwota=Decimal("5000.00"),
         )
         wynik = uslugi_zus.dra_kedu(cfg, conn, _OKRES_LISTOPAD, dzis=date(2026, 12, 1))
         assert wynik.sciezka.is_file()
