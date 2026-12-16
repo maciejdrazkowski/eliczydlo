@@ -283,6 +283,20 @@ def formatuj_wydruk(dane: DaneRoczneP36L) -> str:
     zdanie_o_zaliczkach = (
         straty.ZASTRZEZENIE_ZALICZKI_PRZY_STRACIE + "\n\n" if dane.strata_odliczona != 0 else ""
     )
+    # Przy stracie dochód roczny jest ujemny, więc wiersz i zdanie pokazują kwotę straty
+    # wprost i mówią, gdzie ją wpisać, zamiast zostawiać samą ujemną liczbę.
+    wiersz_straty = (
+        f"| Strata roku z działalności (PIT-36L poz. 31, PIT/B poz. 10, 25 i 33) | {-dane.dochod_roczny} zł |\n"
+        if dane.dochod_roczny < 0
+        else ""
+    )
+    zdanie_o_stracie = (
+        f"Strata roku nie obniża dochodu tego roku. Wpisz ją do ewidencji strat po zamknięciu roku "
+        f"(`straty z-ksiag --rok-powstania {dane.rok}`). Najwyższą kwotę odliczenia w kolejnych latach "
+        "podaje `straty maks`, a odliczenie wpisuje `straty odlicz`.\n\n"
+        if dane.dochod_roczny < 0
+        else ""
+    )
 
     return f"""# Dane do PIT-36L + PIT/B za rok {dane.rok}
 
@@ -300,7 +314,7 @@ albo e-Urzędzie Skarbowym.
 | Remanent końcowy roku (spis na 31.12) | {dane.remanent_koncowy} zł |
 | Korekta remanentowa (art. 24 ust. 2 ustawy o PIT) | {dane.korekta_remanentowa:+} zł |
 | **Dochód roczny (po korekcie remanentowej)** | **{dane.dochod_roczny} zł** |
-
+{wiersz_straty}
 ## Podatek (PIT-36L, liniowy {modul.PIT_LINIOWY_STAWKA * 100}%)
 
 | Pozycja | Kwota |
@@ -326,7 +340,7 @@ mikrorachunku podatkowego. Zanim przepiszesz cokolwiek do zeznania,
 porównaj wiersze „należna" i „ZAPŁACONA": rozbieżność znaczy albo
 brakujący wpis w ewidencji, albo faktyczną zaległość.
 
-{zdanie_o_zaliczkach}Dwie różne reguły przypisania do roku, celowo — nie pomyl ich przy
+{zdanie_o_stracie}{zdanie_o_zaliczkach}Dwie różne reguły przypisania do roku, celowo — nie pomyl ich przy
 przełomie roku. Składka zdrowotna liczy się KASOWO (dzień obciążenia
 rachunku), więc składka za grudzień zapłacona w styczniu odliczy się
 dopiero w zeznaniu za rok następny. Zaliczki liczą się PER OKRES, więc

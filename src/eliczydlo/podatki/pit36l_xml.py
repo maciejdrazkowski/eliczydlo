@@ -15,6 +15,12 @@ których program nie obsługuje, a każda pozycja, którą zna też
 tekst objaśnień 1-0E identyczny z 2-0E). Cytaty niżej są z
 tych arkuszy. Przepisy: ustawa o PIT t.j. Dz.U. 2026 poz. 592 (ELI).
 
+Strata roku (dochód roczny ujemny) nie jest odmową. Poz. 30 PIT-36L jest zerem,
+a kwota straty idzie do poz. 31, bo schemat nie przyjmuje wartości ujemnej w poz. 30.
+W PIT/B strata zajmuje miejsce dochodu: poz. 10, 25 i 33 zamiast poz. 9, 24 i 32.
+W roku straty nie ma odliczenia straty z lat ubiegłych ani składki zdrowotnej, bo
+odliczenie nie może obniżyć dochodu poniżej zera (art. 9 ust. 3, art. 30c ust. 2 pkt 2).
+
 Pozycje, których program nie obsługuje, i dlaczego zeznanie wtedy NIE
 powstaje (`podatki.zeznanie_nieobslugiwane`, nigdy cichy zerowy wpis):
 
@@ -22,7 +28,6 @@ powstaje (`podatki.zeznanie_nieobslugiwane`, nigdy cichy zerowy wpis):
   powiększyć albo pomniejszyć o różnicę remanentów, a kolumna d poz. 30
   to „Dochód (b – c)”; objaśnienia wzoru nie mówią, czy różnica remanentów
   idzie do kolumny c (koszty), więc program tego nie rozstrzyga;
-* strata (dochód roczny ujemny) — poz. 31 jest poza zakresem;
 * odliczenie straty z lat ubiegłych (art. 9 ust. 3) wpisuje się w poz. 38–39 tylko
   dla wzoru z `pozycje_straty_zweryfikowane`; dla pozostałych wzorów zeznanie
   z odliczeniem nie powstaje;
@@ -223,12 +228,6 @@ def pozycje(
             "dochód (poz. 30) to „b – c” — program tego nie rozstrzyga. Złóż "
             "zeznanie ręcznie z wydruku `podatki pit36l --rok`.", kod="podatki.zeznanie_nieobslugiwane"
         )
-    if dane.dochod_roczny < _ZERO:
-        raise PodatkiError(
-            f"Rok {dane.rok} kończy się stratą {-dane.dochod_roczny} zł. Strata "
-            "(poz. 31) i jej rozliczanie w kolejnych latach są poza zakresem "
-            "generatora — złóż zeznanie ręcznie.", kod="podatki.zeznanie_nieobslugiwane"
-        )
     if dane.strata_odliczona != _ZERO and not wzor_dla_roku(dane.rok).pozycje_straty_zweryfikowane:
         raise PodatkiError(
             f"Rok {dane.rok} odlicza stratę z lat ubiegłych {dane.strata_odliczona} zł (art. 9 ust. 3 "
@@ -261,14 +260,17 @@ def pozycje(
     przychod = dane.przychod_roczny
     koszty = dane.koszty_roczne
     dochod = dane.dochod_roczny
+    # Poz. 30 to dochód dodatni, a strata roku idzie do poz. 31 (zob. docstring modułu).
+    dochod_dodatni = max(dochod, _ZERO)
+    strata_roku = max(-dochod, _ZERO)
     # „Suma odliczeń nie może przekroczyć dochodu z poz. 30” (objaśnienie
     # części F). `pit36l_roczny` ucina podstawę w zerze tym samym skutkiem.
-    p41 = min(dane.odliczenie_skladki_zdrowotnej, dochod)
+    p41 = min(dane.odliczenie_skladki_zdrowotnej, dochod_dodatni)
     strata = dane.strata_odliczona
-    if strata + p41 > dochod:
+    if strata + p41 > dochod_dodatni:
         raise PodatkiError(
             f"Rok {dane.rok}: odliczenie straty ({strata} zł) i składki zdrowotnej ({p41} zł) razem "
-            f"przekraczają dochód z poz. 30 ({dochod} zł). Objaśnienia wzoru nie mówią, którą kwotę "
+            f"przekraczają dochód z poz. 30 ({dochod_dodatni} zł). Objaśnienia wzoru nie mówią, którą kwotę "
             "wpisać w poz. 39 i 41 w takim przypadku. Złóż zeznanie ręcznie z wydruku "
             "`podatki pit36l --rok`.",
             kod="podatki.zeznanie_nieobslugiwane",
@@ -280,7 +282,7 @@ def pozycje(
     # należy odjąć kwotę z poz. 71” — poz. 39 to odliczona strata, poz. 41 składka,
     # pozycje 35–38, 40, 42–49, 52, 61, 66, 68, 69 i 71 są zerowe (nieobsługiwane),
     # więc 50 = 67 = 70 = 72.
-    p50 = dochod - p41 - strata
+    p50 = dochod_dodatni - p41 - strata
     p73 = p50.quantize(_ZLOTY, rounding=ROUND_HALF_UP)
     if p73 != dane.podstawa_opodatkowania:
         raise AssertionError(f"poz. 73 {p73} ≠ podstawa {dane.podstawa_opodatkowania}")
@@ -309,9 +311,11 @@ def pozycje(
     zeznanie: list[Pozycja] = [
         Pozycja("P_28", "Pozarolnicza działalność gospodarcza — przychód", przychod),
         Pozycja("P_29", "Pozarolnicza działalność gospodarcza — koszty uzyskania przychodów", koszty),
-        Pozycja("P_30", "Pozarolnicza działalność gospodarcza — dochód", dochod),
-        Pozycja("P_32", "Pozarolnicza działalność gospodarcza — należna zaliczka", p32),
+        Pozycja("P_30", "Pozarolnicza działalność gospodarcza — dochód", dochod_dodatni),
     ]
+    if strata_roku > _ZERO:
+        zeznanie.append(Pozycja("P_31", "Pozarolnicza działalność gospodarcza — strata", strata_roku))
+    zeznanie.append(Pozycja("P_32", "Pozarolnicza działalność gospodarcza — należna zaliczka", p32))
     tekstowe: list[PozycjaTekstowa] = []
     if strata != _ZERO:
         tekstowe.append(PozycjaTekstowa("P_38", "pozarolnicza działalność gospodarcza", "P_39"))
@@ -356,16 +360,26 @@ def pozycje(
     # 17” (15, 17 — spółki, brak); objaśnienie 3): „W poz. 30 i 31 należy
     # wpisać odpowiednio kwoty z poz. 22 i 23, natomiast w poz. 32 i 33
     # odpowiednio kwoty z poz. 29 i 27” (IP Box pominięty: 29 = 24, 27 = 0).
+    # PIT/B: dochód i strata to wybór z jednej pozycji (XSD: P_9 albo P_10, P_24 albo
+    # P_25, P_32 albo P_33). Przy stracie wpisuje się pozycje straty, z kwotą straty.
+    if dochod < _ZERO:
+        poz_dochod, poz_lacznie, poz_po_doliczeniu = "P_10", "P_25", "P_33"
+        opis_wyniku = "strata"
+        wynik_pitb = strata_roku
+    else:
+        poz_dochod, poz_lacznie, poz_po_doliczeniu = "P_9", "P_24", "P_32"
+        opis_wyniku = "dochód"
+        wynik_pitb = dochod
     pitb = (
         Pozycja("P_7", "Działalność gospodarcza — przychód", przychod),
         Pozycja("P_8", "Działalność gospodarcza — koszty uzyskania przychodów", koszty),
-        Pozycja("P_9", "Działalność gospodarcza — dochód", dochod),
+        Pozycja(poz_dochod, f"Działalność gospodarcza — {opis_wyniku}", wynik_pitb),
         Pozycja("P_22", "Łącznie — przychody", przychod),
         Pozycja("P_23", "Łącznie — koszty uzyskania przychodów", koszty),
-        Pozycja("P_24", "Łącznie — dochód", dochod),
+        Pozycja(poz_lacznie, f"Łącznie — {opis_wyniku}", wynik_pitb),
         Pozycja("P_30", "Łącznie po doliczeniu — przychody", przychod),
         Pozycja("P_31", "Łącznie po doliczeniu — koszty uzyskania przychodów", koszty),
-        Pozycja("P_32", "Łącznie po doliczeniu — dochód", dochod),
+        Pozycja(poz_po_doliczeniu, f"Łącznie po doliczeniu — {opis_wyniku}", wynik_pitb),
     )
     return PozycjeZeznania(zeznanie=tuple(zeznanie), pitb=pitb, tekstowe=tuple(tekstowe))
 

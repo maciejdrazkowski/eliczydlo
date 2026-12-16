@@ -27,6 +27,10 @@ Przyjęte wykładnie:
   korekcie remanentowej, bez składek.
 * Straty za rok z dochodem ujemnym w roku odliczenia nie da się odliczyć
   w tym roku: odliczenie jest najwyżej równe dochodowi.
+* Art. 9 ust. 3a: strata z KPiR nie jest wyłączona z ust. 3, bo pkt 1 dotyczy
+  zbycia rzeczy i praw z art. 10 ust. 1 pkt 8, czyli spoza działalności. Strata
+  wpisana ręcznie (`reczne`) nie ma źródła widocznego dla programu, więc wyłączeń
+  z ust. 3a nie sprawdza się; odpowiada za to wpisujący.
 
 Reguły (50%, 5 000 000 zł, 5 lat) są w `podatki.rejestr_regul` z datami.
 Program zna je od 1.01.2026, więc odliczenie za rok wcześniejszy niż 2026

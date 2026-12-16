@@ -171,10 +171,10 @@ def test_zaliczka_narastajaco_po_odliczeniu_straty_skala(conn):
     assert po.zaliczka_narastajaco == pit36_roczny.wylicz(conn, rok).podatek_nalezny_roczny
 
 
-def _rok_ze_strata(conn, rok: int, koszt: str) -> None:
+def _rok_ze_strata(conn, rok: int, koszt: str, *, forma: str = "liniowy") -> None:
     """Rok z dochodem ujemnym: wpis kosztowy w kol. 12 (kol. 16 = kol. 14 + kol. 15 = 0),
     remanenty zerowe, miesiące zamknięte. Dochód = 0 − koszt."""
-    _profil(conn, forma_opodatkowania="liniowy")
+    _profil(conn, forma_opodatkowania=forma)
     _remanent_poczatkowy(conn, rok)
     conn.execute(
         """
@@ -319,3 +319,42 @@ def test_danina_2027_kwota_liczona_z_podstawy_po_odliczeniu(conn):
     assert dane.podstawa_zrodlowa == D("1640000")
     assert dane.nadwyzka == D("640000")
     assert dane.danina_nalezna == D("25600")
+
+
+def test_wydruk_pit36l_przy_stracie_pokazuje_kwote_i_wpis_do_ewidencji(conn):
+    rok = 2026
+    _rok_ze_strata(conn, rok, "10000.00")
+
+    wydruk = pit36l_roczny.formatuj_wydruk(pit36l_roczny.wylicz(conn, rok))
+    assert "| Strata roku z działalności (PIT-36L poz. 31, PIT/B poz. 10, 25 i 33) | 10000.00 zł |" in wydruk
+    assert "`straty z-ksiag --rok-powstania 2026`" in wydruk
+
+
+def test_wydruk_pit36_przy_stracie_pokazuje_kwote_i_wpis_do_ewidencji(conn):
+    rok = 2026
+    _rok_ze_strata(conn, rok, "10000.00", forma="skala")
+
+    wydruk = pit36_roczny.formatuj_wydruk(pit36_roczny.wylicz(conn, rok))
+    assert "| Strata roku z działalności (numeru pozycji wzoru PIT-36 program nie zna) | 10000.00 zł |" in wydruk
+    assert "`straty z-ksiag --rok-powstania 2026`" in wydruk
+
+
+def test_strata_roku_z_ksiag_to_wpis_ewidencji_z_ktorego_idzie_odliczenie_w_2027(conn):
+    # Strata 10 000 zł z 2026 wpisana z zamkniętych ksiąg, potem odliczenie za 2027.
+    # Limit 50 % z rejestru: 5 000 zł, a 6 000 zł przekracza go i jest odmawiane.
+    rok = 2026
+    _rok_ze_strata(conn, rok, "10000.00")
+    strata_id = straty.wstaw_strate(
+        conn,
+        rok_powstania=rok,
+        kwota=D("10000.00"),
+        pochodzenie="ksiegi",
+        odliczono_przed_programem=D("0"),
+        uwagi=None,
+    )
+    strata = straty.wczytaj_strate(conn, strata_id)
+    assert strata is not None
+    assert straty.maks_odliczenie(strata, [], 2027, jednorazowe=False, dochod_roku=D("20000")) == D("5000")
+    with pytest.raises(PodatkiError) as blad:
+        straty.sprawdz_odliczenia(strata, [straty.Odliczenie(id=1, strata_id=strata_id, rok=2027, kwota=D("6000"), jednorazowe=False)])
+    assert blad.value.kod == "podatki.strata_limit_udzialu"
