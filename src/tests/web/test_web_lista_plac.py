@@ -361,6 +361,33 @@ def test_pozycja_ze_strony_z_natura_samochodem_i_autorskimi(klient, konto, csrf_
     assert wiersze(ustawienia, "SELECT natura FROM pozycja_listy_plac") == [("383.33",)]
 
 
+@pokrywa_mutacje("dodaj_pozycje_listy_plac")
+def test_odplatnosc_za_samochod_ze_strony_zmniejsza_nature(klient, konto, csrf_sesji, ustawienia):
+    """Samochód powyżej 60 kW (400 zł) z odpłatnością pracownika 150,00 zł: natura w pozycji 250,00 zł
+    (art. 12 ust. 2c ustawy o PIT). Strona przekazuje pole do tej samej usługi co CLI."""
+    _umowa(klient, csrf_sesji)
+    _stopa(klient, csrf_sesji)
+    lista_id = _utworz(klient, csrf_sesji, TOKEN + "u", ustawienia)
+    odp = klient.post(
+        f"{URL}/pozycja",
+        data={
+            "csrf": csrf_sesji,
+            "token_operacji": TOKEN + "p",
+            "lista_id": str(lista_id),
+            "umowa_id": str(_id_umowy(ustawienia)),
+            "brutto": "6000,00",
+            "data_rachunku": "",
+            "natura": "",
+            "samochod": "powyzej_60kw",
+            "samochod_dni": "",
+            "samochod_odplatnosc": "150,00",
+            "autorskie": "",
+        },
+    )
+    assert "Dodano pozycję" in odp.text, odp.text
+    assert wiersze(ustawienia, "SELECT natura FROM pozycja_listy_plac") == [("250.00",)]
+
+
 def test_pole_dni_przepracowane_idzie_do_uslugi(klient, konto, csrf_sesji, ustawienia):
     """Pracownik od 15 listopada: 16 dni z formularza trafia do pozycji, a 17 dni odmawia usługa
     z nazwą okresu umowy (ta sama odmowa co w CLI)."""

@@ -206,6 +206,7 @@ MAPA: dict[str, Wpis] = {
     "zakoncz_umowe_placowa": Wpis("kartoteka_placowa", "5"),
     "zapisz_stope_wypadkowa": Wpis("kartoteka_placowa", "5"),
     "zapisz_status_osoby": Wpis("kartoteka_placowa", "5"),
+    "ustaw_zwolnienie_art21_umowy": Wpis("kartoteka_placowa", "5"),
     "potwierdz_ciaglosc_zgloszenia_iwa": Wpis("kartoteka_placowa", "5"),
     "skoryguj_umowe_placowa": Wpis("kartoteka_placowa", "5"),
     "zakoncz_stope_wypadkowa": Wpis("kartoteka_placowa", "5"),

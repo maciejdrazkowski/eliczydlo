@@ -7,6 +7,7 @@ w tabeli pozycji i wydruk na ekranie muszą być równe wydrukowi z usługi."""
 from __future__ import annotations
 
 from datetime import date
+from decimal import Decimal
 
 import pytest
 
@@ -43,8 +44,8 @@ def _cfg(tmp_path) -> Konfiguracja:
     )
 
 
-def _zasiej(cfg: Konfiguracja, sciezka_bazy) -> int:
-    """Umowa o pracę, stopa 1,67% i robocza lista z pozycją 6000,00. Zwraca id listy."""
+def _zasiej(cfg: Konfiguracja, sciezka_bazy, *, z_pozycja: bool = True) -> int:
+    """Umowa o pracę, stopa 1,67% i robocza lista (z pozycją 6000,00, gdy `z_pozycja`). Zwraca id listy."""
     conn = db.polacz(sciezka_bazy)
     db.migruj(conn)
     oznacz_podmiot(conn)
@@ -84,14 +85,15 @@ def _zasiej(cfg: Konfiguracja, sciezka_bazy) -> int:
         data_wyplaty_tekst="2026-12-10",
         numer_tekst="11/2026",
     )
-    uslugi_place.dodaj_pozycje_listy_plac(
-        cfg,
-        conn,
-        kontekst=kontekst,
-        lista_id=lista_id,
-        umowa_id=umowa,
-        brutto_tekst="6000,00",
-    )
+    if z_pozycja:
+        uslugi_place.dodaj_pozycje_listy_plac(
+            cfg,
+            conn,
+            kontekst=kontekst,
+            lista_id=lista_id,
+            umowa_id=umowa,
+            brutto_tekst="6000,00",
+        )
     conn.close()
     return lista_id
 
@@ -288,3 +290,46 @@ def test_dialog_pozycji_bez_dodatkow_daje_puste_pola(qtbot):
     assert dane["samochod"] is None
     assert dane["samochod_dni_tekst"] == ""
     assert dane["autorskie_tekst"] == ""
+
+
+def test_odplatnosc_za_samochod_z_okna_zmniejsza_nature(qtbot, tmp_path, pomost_zadan, monkeypatch):
+    """Samochód powyżej 60 kW (400 zł) z odpłatnością pracownika 150 zł: w pozycji natura 250 zł
+    (art. 12 ust. 2c ustawy o PIT). Okno wpisuje pola, a liczy usługa."""
+    cfg = _cfg(tmp_path)
+    sciezka_bazy = tmp_path / "test.db"
+    lista_id = _zasiej(cfg, sciezka_bazy, z_pozycja=False)
+    conn = db.polacz(sciezka_bazy)
+    umowa_id = uslugi_place.lista_umow_placowych(conn)[0].id
+    conn.close()
+    watek = WatekBazy(cfg, sciezka_bazy)
+    pomost_zadan.sledz(watek)
+    with qtbot.waitSignal(watek.gotowy, timeout=5000):
+        watek.start()
+    try:
+        ekran = EkranListaPlac(cfg, watek)
+        qtbot.addWidget(ekran)
+        _czekaj_na_odczyt(qtbot, ekran)
+        _wybierz_liste(qtbot, ekran, lista_id)
+
+        def wypelnij_i_zatwierdz(self):
+            self._umowa.setCurrentIndex(self._umowa.findData(umowa_id))
+            self._brutto.setText("6000,00")
+            self._samochod.setCurrentIndex(self._samochod.findData("powyzej_60kw"))
+            self._samochod_odplatnosc.setText("150,00")
+            return QDialog.DialogCode.Accepted
+
+        monkeypatch.setattr(_DodajPozycjeDialog, "exec", wypelnij_i_zatwierdz)
+        ekran._dodaj_pozycje()
+
+        def natury() -> list[tuple[object, ...]]:
+            baza = db.polacz(sciezka_bazy)
+            try:
+                return baza.execute("SELECT natura FROM pozycja_listy_plac").fetchall()
+            finally:
+                baza.close()
+
+        qtbot.waitUntil(lambda: bool(natury()), timeout=5000)
+        assert [Decimal(natura) for (natura,) in natury()] == [Decimal("250")]
+    finally:
+        watek.zatrzymaj()
+        watek.wait()

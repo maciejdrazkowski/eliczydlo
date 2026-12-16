@@ -390,3 +390,65 @@ def test_okno_potwierdza_ciaglosc_iwa_przez_usluge(qtbot, tmp_path, pomost_zadan
     finally:
         watek.zatrzymaj()
         watek.wait()
+
+
+def _zwolnienie_w_oknie(monkeypatch, *, rodzaj: str, data: str, rok_od: str = "", dzieci: str = "") -> None:
+    """Okno zwolnienia z wypełnionymi polami i „Ok”: `exec` zastępuje klik, a `dane()` zostaje prawdziwe,
+    więc test idzie przez to, co okno faktycznie zbiera."""
+
+    def wypelnij_i_zatwierdz(self):
+        self._rodzaj.setCurrentIndex(self._rodzaj.findData(rodzaj))
+        self._data.setText(data)
+        self._rok_od.setText(rok_od)
+        self._dzieci.setText(dzieci)
+        return QDialog.DialogCode.Accepted
+
+    monkeypatch.setattr(modul_ekranu._ZwolnienieArt21Dialog, "exec", wypelnij_i_zatwierdz)
+
+
+def test_zwolnienie_pkt_154_z_okna_zapisuje_oswiadczenie(qtbot, watek_z_umowa, monkeypatch):
+    """Pkt 154 z okna: rodzaj i data oświadczenia idą do usługi i zostają w tabeli zwolnień."""
+    cfg, watek, sciezka_bazy = watek_z_umowa
+    ekran = EkranKartotekaPlacowa(cfg, watek)
+    qtbot.addWidget(ekran)
+    _czekaj_na_odczyt(qtbot, ekran)
+    ekran._tabela_umow.selectRow(0)
+    _zwolnienie_w_oknie(monkeypatch, rodzaj="emeryt_154", data="2026-12-01")
+
+    ekran._zwolnienie()
+
+    def zapisane() -> list[tuple[object, ...]]:
+        baza = db.polacz(sciezka_bazy)
+        try:
+            return baza.execute(
+                "SELECT rodzaj, data_oswiadczenia, rok_od, dzieci FROM umowa_zwolnienie_art21"
+            ).fetchall()
+        finally:
+            baza.close()
+
+    qtbot.waitUntil(lambda: bool(zapisane()), timeout=5000)
+    assert zapisane() == [("emeryt_154", "2026-12-01", None, None)]
+
+
+def test_zwolnienie_pkt_153_bez_dzieci_z_okna_to_odmowa_bez_wiersza(qtbot, watek_z_umowa, monkeypatch):
+    """Pkt 153 bez liczby dzieci: usługa odmawia, okno pokazuje jej komunikat i wiersz nie powstaje."""
+    cfg, watek, sciezka_bazy = watek_z_umowa
+    ekran = EkranKartotekaPlacowa(cfg, watek)
+    qtbot.addWidget(ekran)
+    _czekaj_na_odczyt(qtbot, ekran)
+    ekran._tabela_umow.selectRow(0)
+    odmowy: list[BaseException] = []
+    monkeypatch.setattr(
+        modul_ekranu, "pokaz_blad_domenowy", lambda _rodzic, wyjatek: odmowy.append(wyjatek)
+    )
+    _zwolnienie_w_oknie(monkeypatch, rodzaj="rodzina_153", data="2026-12-01")
+
+    ekran._zwolnienie()
+    qtbot.waitUntil(lambda: bool(odmowy), timeout=5000)
+
+    assert "co najmniej 4 dzieci" in str(odmowy[0])
+    baza = db.polacz(sciezka_bazy)
+    try:
+        assert baza.execute("SELECT count(*) FROM umowa_zwolnienie_art21").fetchone()[0] == 0
+    finally:
+        baza.close()
