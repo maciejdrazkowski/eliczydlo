@@ -925,6 +925,20 @@ def _terminy_pit4r(conn: sqlite3.Connection, koniec: date | None = None) -> list
     return terminarz_model.pit4r_roczny(sorted(lata))
 
 
+def _terminy_iwa(conn: sqlite3.Connection, dzisiaj: date) -> list[tuple[date, str]]:
+    """Termin informacji ZUS-IWA za każdy rok, w którym płatnik ma co najmniej 10 ubezpieczonych
+    do wypadkowego. Liczy to kartoteka umów płacowych (`place_kartoteka.lata_z_informacja_iwa`)."""
+    return terminarz_model.zus_iwa_roczny(
+        place_kartoteka.lata_z_informacja_iwa(conn, dzisiaj),
+        place_kartoteka.lata_z_potwierdzona_ciagloscia(conn),
+    )
+
+
+def _terminy_zawiadomienia_stopy(conn: sqlite3.Connection, dzisiaj: date) -> list[tuple[date, str]]:
+    """Zawiadomienie ZUS o stopie na rok następny za każdy rok ZUS-IWA (płatnik od 10 ubezpieczonych)."""
+    return terminarz_model.zawiadomienie_stopy_roczne(place_kartoteka.lata_z_informacja_iwa(conn, dzisiaj))
+
+
 def _zaprzestanie_w_roku_pit4r(rok: int, koniec: date) -> bool:
     """Czy zaprzestanie wypada w oknie PIT-4R za `rok`: od 1.01 roku do końca stycznia roku następnego."""
     return date(rok, 1, 1) <= koniec < date(rok + 1, 2, 1)
@@ -1005,6 +1019,8 @@ def _terminy_spolki(
     if zaliczka is not None:
         przesuwane.append(zaliczka)
     przesuwane.extend(_terminy_pit4r(conn))
+    przesuwane.extend(_terminy_iwa(conn, dzisiaj))
+    nieprzesuwane.extend(_terminy_zawiadomienia_stopy(conn, dzisiaj))
     przesuwane.extend(_terminy_pit11(conn))
     przesuwane.extend(_terminy_pit11_na_wniosek(conn))
     przesuwane.extend(_terminy_pit4(conn))
@@ -1423,6 +1439,7 @@ def terminy_podmiotu(
                     *przesuwane,
                     *uslugi_tpr.terminy_tpr(cfg, conn),
                     *_terminy_pit4r(conn, koniec),
+                    *_terminy_iwa(conn, dzisiaj),
                     *_terminy_pit11(conn),
                     *_terminy_pit11_na_wniosek(conn),
                     *_terminy_pit4(conn),
@@ -2118,11 +2135,31 @@ _KLUCZE_OSOBY_FIZYCZNEJ = frozenset(
         rejestr_regul.PODSTAWA_MINIMALNA_SKLADKI_ZDROWOTNEJ,
         rejestr_regul.SKLADKA_ZDROWOTNA_LIMIT_ODLICZENIA_ROCZNY,
         rejestr_regul.MINIMALNE_WYNAGRODZENIE,
+        # Minimalna stawka godzinowa (art. 8a ust. 1 ustawy o minimalnym wynagrodzeniu) z tego samego
+        # corocznego rozporządzenia RM co minimalne wynagrodzenie; braki zamykają pozycję stawek.
+        rejestr_regul.MINIMALNA_STAWKA_GODZINOWA,
         rejestr_regul.ULGA_NA_START_LIMIT_MIESIECY,
         # Termin wniosku o zmianę danych dotyczy wyłącznie JDG (CEIDG i NIP); spółka zgłasza do KRS.
         rejestr_regul.ZMIANA_DANYCH_CEIDG_TERMIN_DNI,
         rejestr_regul.RYCZALT_STAWKA_PKT_1,
         rejestr_regul.RYCZALT_STAWKA_PKT_2,
+        # Kwoty PIT dla osoby fizycznej z przychodów pracowniczych i cywilnoprawnych: ryczałt zlecenia,
+        # zwolnienie młodych, samochód służbowy, KUP twórcy, PIT-2 dla wielu płatników i wniosek 31c.
+        rejestr_regul.RYCZALT_ZLECENIA_STAWKA,
+        rejestr_regul.RYCZALT_ZLECENIA_PROG,
+        rejestr_regul.ZWOLNIENIE_MLODYCH_LIMIT,
+        rejestr_regul.ZWOLNIENIE_MLODYCH_WIEK,
+        rejestr_regul.ZWOLNIENIE_POWROT_LAT,
+        rejestr_regul.ZWOLNIENIE_RODZINA_DZIECI,
+        rejestr_regul.ZWOLNIENIE_EMERYT_WIEK_KOBIETA,
+        rejestr_regul.ZWOLNIENIE_EMERYT_WIEK_MEZCZYZNA,
+        rejestr_regul.SAMOCHOD_PRYWATNY_DO_60KW,
+        rejestr_regul.SAMOCHOD_PRYWATNY_POZOSTALE,
+        rejestr_regul.KUP_PROCENT_TWORCA,
+        rejestr_regul.PIT2_DZIELNIK_1,
+        rejestr_regul.PIT2_DZIELNIK_2,
+        rejestr_regul.PIT2_DZIELNIK_3,
+        rejestr_regul.WNIOSEK_31C_PROG_DOCHODU,
         rejestr_regul.RYCZALT_STAWKA_PKT_2A,
         rejestr_regul.RYCZALT_STAWKA_PKT_2B,
         rejestr_regul.RYCZALT_STAWKA_PKT_3,
@@ -2145,7 +2182,9 @@ _KLUCZE_OSOBY_FIZYCZNEJ = frozenset(
         rejestr_regul.ZUS_STAWKA_EMERYTALNA,
         rejestr_regul.ZUS_STAWKA_RENTOWA,
         rejestr_regul.ZUS_STAWKA_CHOROBOWA,
-        rejestr_regul.ZUS_STAWKA_WYPADKOWA_DZIALALNOSC,
+        rejestr_regul.ZUS_NAJWYZSZA_STOPA_WYPADKOWA,
+        rejestr_regul.ZUS_STOPA_WYPADKOWA_MIN,
+        rejestr_regul.ZUS_STOPA_WYPADKOWA_MAX,
         rejestr_regul.ZUS_PREFERENCYJNE_MINIMUM_UDZIAL,
         rejestr_regul.ZUS_MZP_LIMIT_ROCZNEJ_BAZY,
         rejestr_regul.FP_STAWKA,

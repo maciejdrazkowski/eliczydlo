@@ -186,6 +186,15 @@ def jdg_z_pracownica(tmp_path: Path):
     conn.close()
 
 
+def _godziny_zlecenia(conn, umowa_id: int, brutto_tekst: str) -> str | None:
+    """Godziny pozycji zlecenia w teście: brutto // 40, czyli stawka 40 zł za godzinę (powyżej
+    minimum 31,40 zł z 2026 r. i 32,30 zł z 2027 r.). Dla umowy innej niż zlecenie None."""
+    rodzaj = conn.execute("SELECT rodzaj FROM umowa_placowa WHERE id = ?", (umowa_id,)).fetchone()[0]
+    if rodzaj != "umowa_zlecenia":
+        return None
+    return str(int(Decimal(brutto_tekst.replace(",", ".")) // 40))
+
+
 def _zaplac(cfg, conn, *, data_tekst: str, kwota_tekst: str) -> uslugi_place.WynikWplatyPlatnika:
     return uslugi_place.zaplac_skladki_platnika(
         cfg,
@@ -634,6 +643,7 @@ def _druga_lista_trzy_osoby(cfg, conn) -> None:
             lista_id=lista_id,
             umowa_id=umowy[imie],
             brutto_tekst=brutto,
+            godziny_tekst=_godziny_zlecenia(conn, umowy[imie], brutto),
         )
     uslugi_place.zatwierdz_liste_plac(
         cfg, conn, kontekst=kontekst_testowy("lista płac"), lista_id=lista_id

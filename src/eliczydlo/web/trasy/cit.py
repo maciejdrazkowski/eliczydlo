@@ -24,10 +24,11 @@ from eliczydlo.klienci import polecenia
 from eliczydlo.uslugi import kolejka
 from eliczydlo.web import operacje
 from eliczydlo.web.ekrany import Ekran, Kolumna, KontekstEkranu, otworz, strona_ekranu
-from eliczydlo.web.formaty import ODMOWY_DOMENOWE, opis_odmowy
+from eliczydlo.web.formaty import opis_odmowy
 from eliczydlo.web.okres import okres_z_napisu
 from eliczydlo.web.okres_miesiaca import odpowiedz_wyniku
 from eliczydlo.web.trasy.zadania import fragment_zadania
+from eliczydlo.web.wynik_strony import widok_wyniku
 
 router = APIRouter()
 EKRAN = Ekran(klucz="cit", sciezka="/cit", pokrywa=("dialogi_cit8",))
@@ -272,9 +273,10 @@ def cit(request: Request) -> Response:
 
 # --- CIT-8: zeznanie spółki (odpowiedzi człowieka, straty, plik XML) ---
 #
-# Każda trasa zapisu woła tę samą funkcję co CLI i okno (`klienci.polecenia`). Zapisy są
-# lokalne (bez sieci), więc idą wprost, bez kolejki, jak PIT-36L XML. Strona niczego nie
-# liczy: pokazuje to, co zwróciła usługa, albo odmowę z komunikatem.
+# Każda trasa zapisu woła tę samą funkcję co CLI i okno (`klienci.polecenia`) przez
+# `operacje.jednorazowo`: powtórka formularza (ten sam token) pokazuje wynik pierwszego
+# wysłania, a nie drugi zapis. Zapisy są lokalne (bez sieci), więc idą wprost, bez kolejki,
+# jak PIT-36L XML. Strona niczego nie liczy: pokazuje to, co zwróciła usługa, albo odmowę.
 
 _STRONA_CIT8 = "cit/cit8.html"
 
@@ -290,8 +292,8 @@ def _strona_cit8(
     kon: KontekstEkranu,
     rok: int | None,
     *,
-    wynik: Any = None,
-    blad: str = "",
+    operacja: dict[str, str] | None = None,
+    eksport: dict[str, Any] | None = None,
     status: int = 200,
 ) -> Response:
     odpowiedzi = (
@@ -299,18 +301,20 @@ def _strona_cit8(
         if rok is not None
         else {}
     )
+    # Każde pytanie ma własny token: stara strona z innym pytaniem nie trafia w wynik poprzedniego zapisu.
     pytania = [
-        {"pole": pole, "etykieta": etykieta, "wartosc": odpowiedzi.get(pole, "")}
+        {"pole": pole, "etykieta": etykieta, "wartosc": odpowiedzi.get(pole, ""), "token": operacje.nowy_token()}
         for pole, etykieta in polecenia.ETYKIETY_ODPOWIEDZI_CIT8.items()
     ]
+    plik = eksport or {}
     kontekst: dict[str, Any] = {
         "rok": rok,
         "pytania": pytania,
         "straty": polecenia.wiersze_strat_cit8(kon.cfg, kon.conn, kontekst=kon.kontekst("strona: straty CIT")),
-        "blad": blad,
-        "wydruk": polecenia.wydruk_kontrolny_cit8(wynik) if wynik is not None else "",
-        "sciezka": str(wynik.sciezka) if wynik is not None else "",
-        "sha256": wynik.sha256 if wynik is not None else "",
+        "wynik": operacja,
+        "wydruk": plik.get("wydruk", ""),
+        "sciezka": plik.get("sciezka", ""),
+        "sha256": plik.get("sha256", ""),
         "token_operacji": operacje.nowy_token(),
     }
     return strona_ekranu(request, kon, _STRONA_CIT8, kontekst, status=status)
@@ -334,7 +338,8 @@ def odpowiedz_cit8(
     rok_zeznania = _rok_cit8(rok)
     operacje.sprawdz_token(token_operacji)
     with otworz(request, EKRAN) as kon:
-        try:
+
+        def wykonaj() -> dict[str, Any]:
             polecenia.odpowiedz_cit8(
                 kon.cfg,
                 kon.conn,
@@ -343,9 +348,11 @@ def odpowiedz_cit8(
                 pole=pole,
                 wartosc=wartosc,
             )
-        except ODMOWY_DOMENOWE as blad:
-            return _strona_cit8(request, kon, rok_zeznania, blad=opis_odmowy(blad), status=409)
-        return _strona_cit8(request, kon, rok_zeznania)
+            return {"tekst": f"Zapisano odpowiedź na pole {pole} za {rok_zeznania}."}
+
+        wynik, stan = operacje.jednorazowo(kon.ust, "cit8_odpowiedz", token_operacji, wykonaj)
+        opis, kod = widok_wyniku(wynik, stan, f"Zeznanie CIT-8 {rok_zeznania}")
+        return _strona_cit8(request, kon, rok_zeznania, operacja=opis, status=kod)
 
 
 @router.post("/cit/cit8/strata")
@@ -357,19 +364,23 @@ def zapisz_strate_cit8_strona(
     token_operacji: str = Form(""),
 ) -> Response:
     rok_zeznania = _rok_cit8(rok) if rok.strip() else None
+    rok_straty = _rok_cit8(rok_powstania)
     operacje.sprawdz_token(token_operacji)
     with otworz(request, EKRAN) as kon:
-        try:
+
+        def wykonaj() -> dict[str, Any]:
             polecenia.zapisz_strate_cit8(
                 kon.cfg,
                 kon.conn,
-                kontekst=kon.kontekst(f"strona: strata CIT z {rok_powstania}"),
-                rok_powstania=_rok_cit8(rok_powstania),
+                kontekst=kon.kontekst(f"strona: strata CIT z {rok_straty}"),
+                rok_powstania=rok_straty,
                 kwota_tekst=kwota,
             )
-        except ODMOWY_DOMENOWE as blad:
-            return _strona_cit8(request, kon, rok_zeznania, blad=opis_odmowy(blad), status=409)
-        return _strona_cit8(request, kon, rok_zeznania)
+            return {"tekst": f"Zapisano stratę z {rok_straty} roku."}
+
+        wynik, stan = operacje.jednorazowo(kon.ust, "cit8_strata", token_operacji, wykonaj)
+        opis, kod = widok_wyniku(wynik, stan, f"Strata CIT z {rok_straty}")
+        return _strona_cit8(request, kon, rok_zeznania, operacja=opis, status=kod)
 
 
 @router.post("/cit/cit8/odlicz")
@@ -382,21 +393,25 @@ def odlicz_strate_cit8_strona(
     token_operacji: str = Form(""),
 ) -> Response:
     rok_zeznania = _rok_cit8(rok)
+    rok_straty = _rok_cit8(rok_powstania)
     operacje.sprawdz_token(token_operacji)
     with otworz(request, EKRAN) as kon:
-        try:
+
+        def wykonaj() -> dict[str, Any]:
             polecenia.odlicz_strate_cit8(
                 kon.cfg,
                 kon.conn,
-                kontekst=kon.kontekst(f"strona: odliczenie straty CIT z {rok_powstania} za {rok_zeznania}"),
-                rok_powstania=_rok_cit8(rok_powstania),
+                kontekst=kon.kontekst(f"strona: odliczenie straty CIT z {rok_straty} za {rok_zeznania}"),
+                rok_powstania=rok_straty,
                 rok=rok_zeznania,
                 kwota_tekst=kwota,
                 jednorazowe=jednorazowe == "tak",
             )
-        except ODMOWY_DOMENOWE as blad:
-            return _strona_cit8(request, kon, rok_zeznania, blad=opis_odmowy(blad), status=409)
-        return _strona_cit8(request, kon, rok_zeznania)
+            return {"tekst": f"Zapisano odliczenie straty z {rok_straty} za {rok_zeznania} rok."}
+
+        wynik, stan = operacje.jednorazowo(kon.ust, "cit8_odlicz", token_operacji, wykonaj)
+        opis, kod = widok_wyniku(wynik, stan, f"Odliczenie straty CIT za {rok_zeznania}")
+        return _strona_cit8(request, kon, rok_zeznania, operacja=opis, status=kod)
 
 
 @router.post("/cit/cit8/eksport")
@@ -408,13 +423,22 @@ def eksport_cit8(
     rok_zeznania = _rok_cit8(rok)
     operacje.sprawdz_token(token_operacji)
     with otworz(request, EKRAN) as kon:
-        try:
-            wynik = polecenia.zapisz_xml_cit8(
+
+        def wykonaj() -> dict[str, Any]:
+            zeznanie = polecenia.zapisz_xml_cit8(
                 kon.cfg,
                 kon.conn,
                 rok_zeznania,
                 kontekst=kon.kontekst(f"strona: plik XML CIT-8 za {rok_zeznania}"),
             )
-        except ODMOWY_DOMENOWE as blad:
-            return _strona_cit8(request, kon, rok_zeznania, blad=opis_odmowy(blad), status=409)
-        return _strona_cit8(request, kon, rok_zeznania, wynik=wynik)
+            # Wydruk i ścieżka wracają w wyniku tokenu, żeby powtórka pokazała ten sam plik, nie drugi zapis.
+            return {
+                "tekst": "Plik zapisany i zwalidowany schematem XSD. Program pliku do urzędu nie wysyła.",
+                "wydruk": polecenia.wydruk_kontrolny_cit8(zeznanie),
+                "sciezka": str(zeznanie.sciezka),
+                "sha256": zeznanie.sha256,
+            }
+
+        wynik, stan = operacje.jednorazowo(kon.ust, "cit8_eksport", token_operacji, wykonaj)
+        opis, kod = widok_wyniku(wynik, stan, f"Plik XML CIT-8 za {rok_zeznania}")
+        return _strona_cit8(request, kon, rok_zeznania, operacja=opis, eksport=wynik, status=kod)

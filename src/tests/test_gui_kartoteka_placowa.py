@@ -23,7 +23,11 @@ from eliczydlo.core import db
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.gui import polecenia
 from eliczydlo.gui.screens import kartoteka_placowa as modul_ekranu
-from eliczydlo.gui.screens.kartoteka_placowa import EkranKartotekaPlacowa, _DodajStopeDialog
+from eliczydlo.gui.screens.kartoteka_placowa import (
+    EkranKartotekaPlacowa,
+    _DodajStopeDialog,
+    _StatusOsobyDialog,
+)
 from eliczydlo.gui.watek_bazy import WatekBazy
 from eliczydlo.uslugi import place as uslugi_place
 from eliczydlo.uslugi.place import PODPOWIEDZ_ZRODLA_STOPY
@@ -120,9 +124,9 @@ def test_okno_pokazuje_umowe_z_zamaskowanym_pesel(qtbot, watek_z_umowa):
     # PESEL w całości nie trafia do żadnej komórki tabeli.
     assert all(PESEL_PRACOWNIKA not in komorka for komorka in _teksty_tabeli(ekran._tabela_umow))
     assert ekran._werdykt_umow.text() == ""
-    # Brak stopy to jawny werdykt, nie pusta ramka.
+    # Do dziewięciu ubezpieczonych stopa jest z rozporządzenia: werdykt to komunikat z usługi, nie pusta ramka.
     assert ekran._tabela_stop.rowCount() == 0
-    assert "Stopa bez źródła" in ekran._werdykt_stop.text()
+    assert "Do dziewięciu ubezpieczonych stopa wypadkowa to 1,67 %" in ekran._werdykt_stop.text()
 
 
 def test_zakonczona_umowa_nie_ma_zakoncz_w_selekcji(qtbot, watek_z_umowa):
@@ -201,9 +205,10 @@ def test_dialog_stopy_ma_podpowiedz_zrodla_z_uslugi(qtbot):
     """Podpowiedź źródła stopy w oknie jest ta sama, którą usługa pokazuje w CLI
     (art. 28 ust. 1 ustawy wypadkowej dla płatnika do 9 ubezpieczonych albo
     informacja ZUS od 10)."""
-    dialog = _DodajStopeDialog()
+    dialog = _DodajStopeDialog(zakres="od 0,40 do 8,12 %")
     qtbot.addWidget(dialog)
     assert dialog._podstawa.placeholderText() == PODPOWIEDZ_ZRODLA_STOPY
+    assert dialog._stopa.placeholderText() == "od 0,40 do 8,12 %"
 
 
 def test_powolanie_z_okna_w_jednoosobowej_dzialalnosci_to_odmowa_bez_wiersza(
@@ -304,3 +309,146 @@ def test_okno_pokazuje_umowy_na_obu_formach(qtbot, tmp_path, pomost_zadan, forma
     finally:
         watek.zatrzymaj()
         watek.wait()
+
+
+def test_dialog_umowy_niesie_liczbe_platnikow_pit2_i_wniosek_31c(qtbot):
+    """Okno przekazuje liczbę płatników z PIT-2 (art. 31b ust. 3) i wniosek z art. 31c do tej samej usługi co CLI."""
+    dialog = modul_ekranu._DodajUmoweDialog()
+    qtbot.addWidget(dialog)
+    dialog._pit2_platnikow.setCurrentIndex(dialog._pit2_platnikow.findData("3"))
+    dialog._wniosek_31c.setCurrentIndex(dialog._wniosek_31c.findData("tak"))
+
+    dane = dialog.dane()
+
+    assert dane["pit2_platnikow"] == 3
+    assert dane["wniosek_31c"] is True
+
+
+def test_okno_stopy_bez_braku_przy_do_dziewieciu_ubezpieczonych(qtbot, tmp_path, pomost_zadan, monkeypatch):
+    """Przy do dziewięciu ubezpieczonych (z właścicielem JDG) okno nie pisze „Brak wpisanej stopy”:
+    stopa jest z rozporządzenia, a komunikat przychodzi z tej samej usługi co w CLI i na stronie."""
+    from eliczydlo.place import kartoteka as place_kartoteka
+
+    monkeypatch.setattr(place_kartoteka, "liczba_zgloszonych_do_wypadkowego", lambda conn, od, do: 8)
+    cfg = _cfg(tmp_path, "jdg")
+    sciezka_bazy = tmp_path / "test.db"
+    _zasiej_umowe_pracownika(cfg, sciezka_bazy)
+    watek = WatekBazy(cfg, sciezka_bazy)
+    pomost_zadan.sledz(watek)
+    with qtbot.waitSignal(watek.gotowy, timeout=5000):
+        watek.start()
+    try:
+        ekran = EkranKartotekaPlacowa(cfg, watek)
+        qtbot.addWidget(ekran)
+        _czekaj_na_odczyt(qtbot, ekran)
+        assert "Brak wpisanej stopy" not in ekran._werdykt_stop.text()
+        assert "1,67 %" in ekran._werdykt_stop.text()
+    finally:
+        watek.zatrzymaj()
+        watek.wait()
+
+
+def test_dialog_statusu_osoby_niesie_wybory_do_uslugi(qtbot):
+    """Okno przekazuje do usługi PESEL, prawo do emerytury lub renty i stopień tak, jak wybrano."""
+    dialog = _StatusOsobyDialog()
+    qtbot.addWidget(dialog)
+    dialog._pesel.setText("90010100009")
+    dialog._prawo.setCurrentIndex(dialog._prawo.findData("renta"))
+    dialog._stopien.setCurrentIndex(dialog._stopien.findData("2"))
+    assert dialog.dane() == {
+        "pesel_tekst": "90010100009",
+        "prawo_emerytury_renty": "renta",
+        "stopien_tekst": "2",
+    }
+
+
+def test_okno_potwierdza_ciaglosc_iwa_przez_usluge(qtbot, tmp_path, pomost_zadan, monkeypatch):
+    """Przycisk „Potwierdź ciągłość ZUS-IWA” pyta o rok i zapisuje go przez tę samą usługę co CLI."""
+    import sqlite3
+
+    from PySide6.QtWidgets import QInputDialog
+
+    monkeypatch.setattr(QInputDialog, "getText", lambda *args, **kwargs: ("2027", True))
+    cfg = _cfg(tmp_path, "sp_zoo")
+    sciezka_bazy = tmp_path / "test.db"
+    _zasiej_umowe_pracownika(cfg, sciezka_bazy)
+    watek = WatekBazy(cfg, sciezka_bazy)
+    pomost_zadan.sledz(watek)
+    with qtbot.waitSignal(watek.gotowy, timeout=5000):
+        watek.start()
+    try:
+        ekran = EkranKartotekaPlacowa(cfg, watek)
+        qtbot.addWidget(ekran)
+        _czekaj_na_odczyt(qtbot, ekran)
+        ekran._potwierdz_iwa()
+
+        def rok_zapisany() -> bool:
+            with sqlite3.connect(sciezka_bazy) as polaczenie:
+                return polaczenie.execute("SELECT rok FROM iwa_ciaglosc_zgloszenia").fetchall() == [(2027,)]
+
+        qtbot.waitUntil(rok_zapisany, timeout=5000)
+    finally:
+        watek.zatrzymaj()
+        watek.wait()
+
+
+def _zwolnienie_w_oknie(monkeypatch, *, rodzaj: str, data: str, rok_od: str = "", dzieci: str = "") -> None:
+    """Okno zwolnienia z wypełnionymi polami i „Ok”: `exec` zastępuje klik, a `dane()` zostaje prawdziwe,
+    więc test idzie przez to, co okno faktycznie zbiera."""
+
+    def wypelnij_i_zatwierdz(self):
+        self._rodzaj.setCurrentIndex(self._rodzaj.findData(rodzaj))
+        self._data.setText(data)
+        self._rok_od.setText(rok_od)
+        self._dzieci.setText(dzieci)
+        return QDialog.DialogCode.Accepted
+
+    monkeypatch.setattr(modul_ekranu._ZwolnienieArt21Dialog, "exec", wypelnij_i_zatwierdz)
+
+
+def test_zwolnienie_pkt_154_z_okna_zapisuje_oswiadczenie(qtbot, watek_z_umowa, monkeypatch):
+    """Pkt 154 z okna: rodzaj i data oświadczenia idą do usługi i zostają w tabeli zwolnień."""
+    cfg, watek, sciezka_bazy = watek_z_umowa
+    ekran = EkranKartotekaPlacowa(cfg, watek)
+    qtbot.addWidget(ekran)
+    _czekaj_na_odczyt(qtbot, ekran)
+    ekran._tabela_umow.selectRow(0)
+    _zwolnienie_w_oknie(monkeypatch, rodzaj="emeryt_154", data="2026-12-01")
+
+    ekran._zwolnienie()
+
+    def zapisane() -> list[tuple[object, ...]]:
+        baza = db.polacz(sciezka_bazy)
+        try:
+            return baza.execute(
+                "SELECT rodzaj, data_oswiadczenia, rok_od, dzieci FROM umowa_zwolnienie_art21"
+            ).fetchall()
+        finally:
+            baza.close()
+
+    qtbot.waitUntil(lambda: bool(zapisane()), timeout=5000)
+    assert zapisane() == [("emeryt_154", "2026-12-01", None, None)]
+
+
+def test_zwolnienie_pkt_153_bez_dzieci_z_okna_to_odmowa_bez_wiersza(qtbot, watek_z_umowa, monkeypatch):
+    """Pkt 153 bez liczby dzieci: usługa odmawia, okno pokazuje jej komunikat i wiersz nie powstaje."""
+    cfg, watek, sciezka_bazy = watek_z_umowa
+    ekran = EkranKartotekaPlacowa(cfg, watek)
+    qtbot.addWidget(ekran)
+    _czekaj_na_odczyt(qtbot, ekran)
+    ekran._tabela_umow.selectRow(0)
+    odmowy: list[BaseException] = []
+    monkeypatch.setattr(
+        modul_ekranu, "pokaz_blad_domenowy", lambda _rodzic, wyjatek: odmowy.append(wyjatek)
+    )
+    _zwolnienie_w_oknie(monkeypatch, rodzaj="rodzina_153", data="2026-12-01")
+
+    ekran._zwolnienie()
+    qtbot.waitUntil(lambda: bool(odmowy), timeout=5000)
+
+    assert "co najmniej 4 dzieci" in str(odmowy[0])
+    baza = db.polacz(sciezka_bazy)
+    try:
+        assert baza.execute("SELECT count(*) FROM umowa_zwolnienie_art21").fetchone()[0] == 0
+    finally:
+        baza.close()
