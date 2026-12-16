@@ -83,7 +83,6 @@ class EkranEstonski(QWidget):
         self._warunki: dict[str, QCheckBox] = {}
         for o in podatki_estonski.OSWIADCZENIA:
             pole = QCheckBox(f"{o.tekst} ({o.podstawa})")
-            pole.setWordWrap(True)
             self._warunki[o.kod] = pole
         self._przycisk_warunki = QPushButton("Zapisz odpowiedzi")
 
@@ -262,7 +261,7 @@ class EkranEstonski(QWidget):
             return
         self._zaslona.ukryj()
         if id_polecenia == _POL_STAN:
-            self._pokaz_stan(wynik)  # type: ignore[arg-type]
+            self._pokaz_stan(wynik)
             return
         if id_polecenia in _ZAPISY:
             self._wyczysc_po_zapisie(id_polecenia)

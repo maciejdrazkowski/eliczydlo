@@ -1458,7 +1458,7 @@ def dane_platnosci(
     dec_skl = _kwoty_dec(kwota_skladka, wplacono_skladka)
     dec_vat = _kwoty_dec(kwota_vat, wplacono_vat)
 
-    zobowiazania = (
+    zobowiazania: tuple[Zobowiazanie, ...] = (
         Zobowiazanie(
             rodzaj=wplaty.RODZAJ_ZALICZKA_PIT,
             nazwa="PIT-36L",

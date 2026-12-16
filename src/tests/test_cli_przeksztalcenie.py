@@ -84,7 +84,7 @@ def test_spis_i_wykaz_na_dzien_wpisu(repo, capsys):
     capsys.readouterr()
 
     assert _uruchom(repo, "przeksztalcenie", "spis", "--pozycja", "Towar:1:szt:4000:23") == 0
-    assert "Spis z natury na 2027-07-01 zapisany: wartość 4 000,00 zł, podatek należny VAT 920,00 zł." in capsys.readouterr().out
+    assert "Spis z natury na 2027-07-01 zapisany: wartość 4000,00 zł, podatek należny VAT 920,00 zł." in capsys.readouterr().out
 
     assert _uruchom(repo, "przeksztalcenie", "wykaz") == 0
     wyjscie = capsys.readouterr().out

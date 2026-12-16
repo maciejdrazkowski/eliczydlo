@@ -10257,7 +10257,7 @@ def _polecenie_estonski(args: argparse.Namespace) -> int:
                 )
             return 0
         if args.estonski_polecenie == "cit8e":
-            wynik = uslugi_estonski.cit8e(
+            wynik_cit8e = uslugi_estonski.cit8e(
                 cfg,
                 conn,
                 kontekst=_kontekst(cfg, f"estonski: CIT-8E za {args.rok}"),
@@ -10267,7 +10267,7 @@ def _polecenie_estonski(args: argparse.Namespace) -> int:
                 data_wypelnienia=args.data_wypelnienia,
                 nadpisz=args.nadpisz,
             )
-            print(f"CIT-8E za {wynik.rok} zapisany i zwalidowany schematem: {wynik.sciezka}")
+            print(f"CIT-8E za {wynik_cit8e.rok} zapisany i zwalidowany schematem: {wynik_cit8e.sciezka}")
             return 0
         return 1
     except BladProgramuError as blad:
@@ -18742,7 +18742,14 @@ def _uruchom(argv: list[str] | None = None) -> int:
             return _polecenie_dzialalnosc_wykaz(args)
 
     if args.polecenie == "przeksztalcenie" and args.przeksztalcenie_polecenie is not None:
-        return _polecenie_przeksztalcenie(args)
+        if args.przeksztalcenie_polecenie == "zapisz":
+            return _polecenie_przeksztalcenie(args)
+        if args.przeksztalcenie_polecenie == "spis":
+            return _polecenie_przeksztalcenie(args)
+        if args.przeksztalcenie_polecenie == "stan":
+            return _polecenie_przeksztalcenie(args)
+        if args.przeksztalcenie_polecenie == "wykaz":
+            return _polecenie_przeksztalcenie(args)
 
     if args.polecenie == "ryczalt":
         if args.ryczalt_polecenie == "przychod" and args.ryczalt_przychod_polecenie == "dodaj":

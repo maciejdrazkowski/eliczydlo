@@ -624,6 +624,10 @@ def generuj(
     # (bez I/O), dopiero potem `kod_urzedu_dla_okresu`, które odpytuje
     # `profil_podatkowy` w bazie.
     nip = cfg.firma_nip
+    imie: str | None
+    nazwisko: str | None
+    data_urodzenia: date | None
+    email: str | None
     # Spółka nie ma `[podatnik]`, więc jej dane osoby fizycznej nie istnieją i nie
     # wolno ich czytać (odczyt rzuciłby odmową konfiguracji).
     if nazwa_spolki is None:

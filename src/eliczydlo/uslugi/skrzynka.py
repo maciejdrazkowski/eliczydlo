@@ -2129,6 +2129,12 @@ _KLUCZE_OSOBY_FIZYCZNEJ = frozenset(
         rejestr_regul.RYCZALT_STAWKA_PKT_5,
         rejestr_regul.RYCZALT_STAWKA_PKT_6,
         rejestr_regul.RYCZALT_STAWKA_PKT_7,
+        # Stawki punktu 1b i 4 oraz próg punktu 4 art. 12 ust. 1 ustawy o ryczałcie: liczy je tylko ryczałt JDG.
+        rejestr_regul.RYCZALT_STAWKA_PKT_1B,
+        rejestr_regul.RYCZALT_STAWKA_PKT_4_NISKA,
+        rejestr_regul.RYCZALT_STAWKA_PKT_4_WYSOKA,
+        rejestr_regul.RYCZALT_STAWKA_PKT_4_POWIAZANY,
+        rejestr_regul.RYCZALT_PROG_PKT_4,
         rejestr_regul.RYCZALT_ZDROWOTNA_PROG_NISKI,
         rejestr_regul.RYCZALT_ZDROWOTNA_PROG_WYSOKI,
         rejestr_regul.RYCZALT_ZDROWOTNA_PROCENT_NISKI,
@@ -2160,14 +2166,35 @@ _KLUCZE_OSOBY_FIZYCZNEJ = frozenset(
         rejestr_regul.FGSP_STAWKA,
     }
 )
-#: Klucze, które liczy SPÓŁKA: stawki CIT. `podatki.cit` czyta je wprost
-#: z rejestru, nie przez moduł stawek roku.
+#: Klucze, które liczy SPÓŁKA: stawki CIT, progi i limity strat CIT oraz progi
+#: ustawy o rachunkowości, według których spółka ustala swój status jednostki i
+#: obowiązek badania. `podatki.cit` i `uslugi.ksiegi` czytają je wprost z rejestru,
+#: nie przez moduł stawek roku.
 _KLUCZE_SPOLKI = frozenset(
     {
         rejestr_regul.CIT_STAWKA_PODSTAWOWA,
         rejestr_regul.CIT_STAWKA_OBNIZONA,
         rejestr_regul.CIT_LIMIT_PRZYCHODOW_EURO,
         rejestr_regul.PCC_UMOWA_SPOLKI_STAWKA,
+        rejestr_regul.CIT_PROG_NIE_WPLACANIA_ZALICZKI,
+        rejestr_regul.CIT_STRATA_LIMIT_JEDNORAZOWY,
+        rejestr_regul.CIT_STRATA_UDZIAL_ROCZNY,
+        rejestr_regul.CIT_STRATA_LATA,
+        rejestr_regul.CIT_EST_STAWKA_MALY,
+        rejestr_regul.CIT_EST_STAWKA_POZOSTALY,
+        rejestr_regul.PIT_EST_POMNIEJSZENIE_MALY,
+        rejestr_regul.PIT_EST_POMNIEJSZENIE_POZOSTALY,
+        rejestr_regul.DYWIDENDA_PIT_STAWKA,
+        rejestr_regul.ODSETKI_POZYCZKA_PIT_STAWKA,
+        rejestr_regul.UOR_MIKRO_AKTYWA_ZL,
+        rejestr_regul.UOR_MIKRO_PRZYCHODY_ZL,
+        rejestr_regul.UOR_MIKRO_ZATRUDNIENIE,
+        rejestr_regul.UOR_MALA_AKTYWA_ZL,
+        rejestr_regul.UOR_MALA_PRZYCHODY_ZL,
+        rejestr_regul.UOR_MALA_ZATRUDNIENIE,
+        rejestr_regul.UOR_BADANIE_AKTYWA_EURO,
+        rejestr_regul.UOR_BADANIE_PRZYCHODY_EURO,
+        rejestr_regul.UOR_BADANIE_ZATRUDNIENIE,
     }
 )
 #: Klucze wspólne obu formom. Limit zwolnienia z VAT (art. 113) obie formy
@@ -2181,6 +2208,7 @@ _KLUCZE_SPOLKI = frozenset(
 _KLUCZE_WSPOLNE = frozenset(
     {
         rejestr_regul.LIMIT_ZWOLNIENIA_VAT_ART113,
+        rejestr_regul.ZDROWOTNA_WSPOLNIKA_PROCENT_PRZECIETNEGO,
         rejestr_regul.KOREKTA_PROG_UZASADNIENIA,
         rejestr_regul.ODSETEKI_HANDLOWE_STOPA,
         rejestr_regul.ODSETKI_ZA_ZWLOKE_STAWKA,
