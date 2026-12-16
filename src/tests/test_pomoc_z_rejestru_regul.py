@@ -59,7 +59,7 @@ def test_wskazowka_strat_podaje_udzial_i_limit_z_rejestru(monkeypatch):
 
     assert tekst == (
         "Strata obniża dochód tego źródła w kolejnych 5 latach: w każdym roku najwyżej 40% straty, "
-        "albo jednorazowo do 6 000 000 zł (wtedy 40% dotyczy pozostałych lat)."
+        "a jednorazowo do 6 000 000 zł, raz dla tej straty w dowolnym roku okresu."
     )
 
 
