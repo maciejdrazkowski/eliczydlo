@@ -31,7 +31,7 @@ from eliczydlo.uslugi.wejscie import operacja
 
 
 def _minimalny_okres_dni(na_dzien: date) -> int:
-    """Najkrótsze zawieszenie wpisywane do CEIDG, z rejestru reguł (art. 23 ust. 1)."""
+    """Najkrótsze zawieszenie wpisywane do CEIDG (art. 23 ust. 1) i do KRS (art. 23 ust. 2), z rejestru reguł."""
     return int(rejestr_regul.wartosc(rejestr_regul.ZAWIESZENIE_MINIMALNY_OKRES_DNI, na_dzien))
 
 
@@ -154,14 +154,24 @@ def sprawdz(
             )
         dni = (do - od).days + 1
         minimum = _minimalny_okres_dni(od)
-        if dni < minimum and not _pelny_luty(od, do):
+        # Wyjątek art. 23 ust. 3 (wyłącznie pełny luty) dotyczy tylko wpisu do CEIDG.
+        wyjatek_luty = rejestr == REJESTR_CEIDG and _pelny_luty(od, do)
+        if dni < minimum and not wyjatek_luty:
+            if rejestr == REJESTR_CEIDG:
+                podstawa_ustawy = "art. 23 ust. 1"
+                wskazowka = (
+                    "Wpisz dłuższy okres albo, gdy zawieszenie ma objąć cały luty, okres od 1.02 "
+                    "do ostatniego dnia lutego: art. 23 ust. 3 mówi o zawieszeniu „wyłącznie pełny "
+                    "miesiąc luty danego roku kalendarzowego”."
+                )
+            else:
+                podstawa_ustawy = "art. 23 ust. 2"
+                wskazowka = "Wpisz dłuższy okres."
             raise NieprawidloweDaneError(
                 f"Zawieszenie od {od.isoformat()} do {do.isoformat()} trwa {dni} dni. "
-                f"Najkrótsze zawieszenie wpisywane do CEIDG to {minimum} dni: "
-                f"„niekrótszy jednak niż {minimum} dni” (art. 23 ust. 1 ustawy Prawo "
-                "przedsiębiorców). Wpisz dłuższy okres albo, gdy zawieszenie ma objąć "
-                "cały luty, okres od 1.02 do ostatniego dnia lutego: art. 23 ust. 3 mówi "
-                "o zawieszeniu „wyłącznie pełny miesiąc luty danego roku kalendarzowego”."
+                f"Najkrótsze zawieszenie wpisywane do {_nazwa_rejestru(rejestr)} to {minimum} dni: "
+                f"„niekrótszy jednak niż {minimum} dni” ({podstawa_ustawy} ustawy Prawo "
+                f"przedsiębiorców). {wskazowka}"
             )
     if rejestr == REJESTR_KRS:
         if do is None:

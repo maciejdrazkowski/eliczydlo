@@ -374,8 +374,8 @@ def test_korekta_ponad_prog_bez_pola_pokazuje_odmowe_w_panelu(
     monkeypatch.setattr(
         pit36l_roczny,
         "wylicz",
-        lambda c, rok, **kwargs: dataclasses.replace(
-            prawdziwe(c, rok, **kwargs), kwota_do_doplaty=Decimal("-10000.01")
+        lambda c, rok, *, rok_startu=None: dataclasses.replace(
+            prawdziwe(c, rok, rok_startu=rok_startu), kwota_do_doplaty=Decimal("-10000.01")
         ),
     )
     okna: list[str] = []

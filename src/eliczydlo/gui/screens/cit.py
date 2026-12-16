@@ -1018,6 +1018,7 @@ class EkranCit(QWidget):
             self._zaslona.ukryj()
             self._etykieta_nkup_stan.setText(f"Ujęto nkup z limitu samochodu (różnica nr {wynik}).")
             self._ustaw_stan_nkupu()
+            self.odswiez_roznice()
         elif id_polecenia == _POL_ZLE_DLUGI_LISTA:
             self._pokaz_zle_dlugi(wynik)
         elif id_polecenia == _POL_ZLE_DLUGI:

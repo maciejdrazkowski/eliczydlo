@@ -217,6 +217,7 @@ def test_migruj_jest_idempotentny(conn: sqlite3.Connection):
         "0200_ulga_byly_pracodawca",
         "0201_przeksztalcenie_entity_id",
         "0203_zawieszenie_pelny_luty",
+        "0204_srodek_korekty_vat",
         "0211_znacznik_podmiotu_podstawa_i_kurs",
         "0213_zawieszenie_rejestr",
     ]

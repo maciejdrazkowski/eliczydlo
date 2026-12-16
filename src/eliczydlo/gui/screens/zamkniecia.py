@@ -578,7 +578,8 @@ class _RemanentKoncowyDialog(QDialog):
             QLabel(
                 "Remanent końcowy koryguje dochód roczny (art. 24 ust. 2 "
                 "ustawy o PIT) i jest warunkiem zamknięcia roku. Spis z "
-                "natury wymienia towary, nie samą sumę."
+                "natury wymienia towary, nie samą sumę (§ 21 ust. 2 "
+                "rozporządzenia DU/2025/1299)."
             )
         )
         uklad.addLayout(formularz)
