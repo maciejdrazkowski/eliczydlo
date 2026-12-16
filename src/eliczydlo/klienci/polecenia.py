@@ -7077,6 +7077,17 @@ def pit28_ryczalt_roku(
     return uslugi_ryczalt.pit28_roczny(conn, rok=rok)
 
 
+def zeznanie_pit28_ryczalt_xml(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    rok: int,
+    kontekst: Kontekst,
+) -> uslugi_ryczalt.ZeznaniePit28Xml:
+    """Zeznanie PIT-28(28) w XML za rok do `dane/eksport`. Ta sama usługa co CLI `ryczalt pit28 --xml`."""
+    return uslugi_ryczalt.zeznanie_pit28_xml(cfg, conn, rok=rok, dzis=date.today())
+
+
 def zapisz_jpk_ewp(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,

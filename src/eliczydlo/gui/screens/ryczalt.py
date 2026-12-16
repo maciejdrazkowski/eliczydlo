@@ -8,6 +8,7 @@ wraca jako wyjątek domenowy i pokazuje się w oknie komunikatu.
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from datetime import date
 
 from PySide6.QtCore import QDate
@@ -52,8 +53,10 @@ from eliczydlo.uslugi.ryczalt import (
     WynikJpkEwp,
     ZaliczkaKwartalnaRyczaltu,
     ZaliczkaRyczaltu,
+    ZeznaniePit28Xml,
     punkty_do_wyboru,
     tekst_pit28,
+    tekst_zeznania_pit28,
 )
 
 _POL_LISTA = "ryczalt_ewidencja"
@@ -65,6 +68,7 @@ _POL_ZDROWOTNA = "ryczalt_zdrowotna"
 _POL_ROCZNA = "ryczalt_zdrowotna_roczna"
 _POL_KWARTALNA = "ryczalt_zaliczka_kwartalna"
 _POL_PIT28 = "ryczalt_pit28"
+_POL_PIT28_XML = "ryczalt_pit28_xml"
 
 _KOLUMNY = (
     "Nr",
@@ -467,6 +471,8 @@ class EkranRyczalt(QWidget):
         self._przycisk_kwartalna.clicked.connect(self._zaliczka_kwartalna)
         self._przycisk_pit28 = QPushButton("Wydruk PIT-28…")
         self._przycisk_pit28.clicked.connect(self._pit28)
+        self._przycisk_pit28_xml = QPushButton("Zeznanie PIT-28 (XML)…")
+        self._przycisk_pit28_xml.clicked.connect(self._pit28_xml)
 
         pasek_akcji = QHBoxLayout()
         pasek_akcji.addWidget(self._przycisk_przychod)
@@ -477,6 +483,7 @@ class EkranRyczalt(QWidget):
         pasek_akcji.addWidget(self._przycisk_roczna)
         pasek_akcji.addWidget(self._przycisk_kwartalna)
         pasek_akcji.addWidget(self._przycisk_pit28)
+        pasek_akcji.addWidget(self._przycisk_pit28_xml)
         pasek_akcji.addStretch()
 
         karta = Karta(f"Ewidencja {self._rok}")
@@ -631,6 +638,12 @@ class EkranRyczalt(QWidget):
         )
 
     def _pit28(self) -> None:
+        self._wyslij_pit28(_POL_PIT28, polecenia.pit28_ryczalt_roku)
+
+    def _pit28_xml(self) -> None:
+        self._wyslij_pit28(_POL_PIT28_XML, polecenia.zeznanie_pit28_ryczalt_xml)
+
+    def _wyslij_pit28(self, id_polecenia: str, polecenie: Callable[..., object]) -> None:
         dialog = _PitDialog(self._rok, parent=self)
         if dialog.exec() != QDialog.DialogCode.Accepted:
             return
@@ -640,12 +653,7 @@ class EkranRyczalt(QWidget):
             QMessageBox.warning(self, "Brak danych", "Rok musi być liczbą całkowitą.")
             return
         self._ustaw_zajety(True)
-        self._kontekst.wyslij(
-            self._watek,
-            _POL_PIT28,
-            polecenia.pit28_ryczalt_roku,
-            rok=rok,
-        )
+        self._kontekst.wyslij(self._watek, id_polecenia, polecenie, rok=rok)
 
     def _skoryguj(self) -> None:
         dialog = _KorektaDialog(parent=self)
@@ -734,6 +742,10 @@ class EkranRyczalt(QWidget):
             pit28: Pit28Ryczaltu = wynik  # type: ignore[assignment]
             self._ustaw_zajety(False)
             QMessageBox.information(self, "Wydruk PIT-28", tekst_pit28(pit28))
+        elif id_polecenia == _POL_PIT28_XML:
+            zeznanie: ZeznaniePit28Xml = wynik  # type: ignore[assignment]
+            self._ustaw_zajety(False)
+            QMessageBox.information(self, "Zeznanie PIT-28 zapisane", tekst_zeznania_pit28(zeznanie))
 
     def _blad(self, id_polecenia: object, wyjatek: BaseException) -> None:
         if not self._kontekst.przyjmij(id_polecenia):
@@ -750,6 +762,7 @@ class EkranRyczalt(QWidget):
         self._przycisk_roczna.setEnabled(not zajety)
         self._przycisk_kwartalna.setEnabled(not zajety)
         self._przycisk_pit28.setEnabled(not zajety)
+        self._przycisk_pit28_xml.setEnabled(not zajety)
         if zajety:
             self._zaslona.pokaz("Trwa operacja…")
         else:

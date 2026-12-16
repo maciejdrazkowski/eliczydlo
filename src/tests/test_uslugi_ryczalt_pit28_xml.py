@@ -1,0 +1,182 @@
+"""Usługa `uslugi.ryczalt.zeznanie_pit28_xml`: zapis zeznania PIT-28(28) do `eksport`, odmowy i
+nazwa `.nieaktualny`. Pozycje rachunku są w `test_podatki_pit28_xml.py`; tu sprawdzamy drogę z bazy.
+"""
+
+from __future__ import annotations
+
+from datetime import date
+
+import pytest
+from lxml import etree
+
+from eliczydlo.bledy import PodatkiError
+from eliczydlo.core import db
+from eliczydlo.core.xsd import WalidatorXSD
+from eliczydlo.podatki import pit28_xml
+from eliczydlo.podatki import profil as podatki_profil
+from eliczydlo.podatki.pit36_xml import AdresPolski
+from eliczydlo.uslugi import podatki as uslugi_podatki
+from eliczydlo.uslugi import ryczalt as uslugi_ryczalt
+from tests.conftest import XSD_DIR, oznacz_podmiot
+from tests.test_uslugi_ryczalt import _cfg, _dodaj
+
+ROK = 2026
+_NS = {"p": pit28_xml.NAMESPACE_PIT28}
+_ADRES = AdresPolski(
+    wojewodztwo="mazowieckie",
+    powiat="Testowy",
+    gmina="Testowo",
+    miejscowosc="Testowo",
+    kod_pocztowy="00-001",
+    nr_domu="1",
+    ulica="Testowa",
+)
+
+
+def _profil(conn, *, od: date, do: date | None, wplaty: str) -> None:
+    podatki_profil.zapisz(
+        conn,
+        obowiazuje_od=od,
+        obowiazuje_do=do,
+        forma_opodatkowania="ryczalt",
+        status_vat="czynny",
+        czestotliwosc_jpk="miesieczna",
+        metoda_kasowa=False,
+        kod_urzedu_skarbowego="0202",
+        nazwa_urzedu="Urząd Skarbowy Testowy",
+        adres_urzedu="ul. Testowa 1",
+        wplaty_ryczaltu=wplaty,
+    )
+
+
+def _baza(tmp_path, *, wplaty: str = "miesieczna"):
+    cfg = _cfg(tmp_path)
+    conn = db.polacz(tmp_path / "test.db")
+    db.migruj(conn)
+    oznacz_podmiot(conn)
+    _profil(conn, od=date(2025, 1, 1), do=None, wplaty=wplaty)
+    return cfg, conn
+
+
+def _pozycje(sciezka) -> dict[str, str]:
+    korzen = etree.fromstring(sciezka.read_bytes())
+    return {el.tag.rsplit("}", 1)[-1]: el.text or "" for el in korzen.xpath("//p:PozycjeSzczegolowe/*", namespaces=_NS)}
+
+
+def _plik(cfg) -> object:
+    return cfg.sciezka("eksport") / f"{ROK}-pit28.xml"
+
+
+def test_zeznanie_zapisuje_plik_przechodzacy_xsd_wzoru_14369(tmp_path):
+    cfg, conn = _baza(tmp_path)
+    try:
+        _dodaj(conn, kwota="10000", punkt="2b", dowod="FV/1", data_uzyskania=date(2026, 3, 1))
+        uslugi_podatki.zapisz_dane_pit36(conn, ROK, adres=_ADRES, malzonek=None)
+        wynik = uslugi_ryczalt.zeznanie_pit28_xml(cfg, conn, rok=ROK, dzis=date(2027, 1, 20))
+    finally:
+        conn.close()
+
+    assert wynik.sciezka == _plik(cfg)
+    bajty = wynik.sciezka.read_bytes()
+    assert WalidatorXSD(XSD_DIR / pit28_xml.PLIK_XSD).waliduj(bajty).ok
+    pozycje = _pozycje(wynik.sciezka)
+    # 12 % z 10 000 zł; poz. 30 to przychód stawki, poz. 232 należny w pełnych złotych.
+    assert pozycje["P_30"] == "10000.00"
+    assert pozycje["P_232"] == str(wynik.ryczalt_nalezny)
+    assert not (cfg.sciezka("eksport") / f"{ROK}-pit28.xml.tmp").exists()
+
+
+def test_bez_adresu_odmawia_i_nie_zapisuje_pliku(tmp_path):
+    cfg, conn = _baza(tmp_path)
+    try:
+        _dodaj(conn, kwota="10000", punkt="2b", dowod="FV/1", data_uzyskania=date(2026, 3, 1))
+        with pytest.raises(PodatkiError) as blad:
+            uslugi_ryczalt.zeznanie_pit28_xml(cfg, conn, rok=ROK, dzis=date(2027, 1, 20))
+    finally:
+        conn.close()
+    assert blad.value.kod == uslugi_ryczalt.KOD_PIT28_XML_ADRES
+    assert not _plik(cfg).exists()
+
+
+def test_przychod_punktu_4_odmawia_zeznaniem_xml(tmp_path):
+    cfg, conn = _baza(tmp_path)
+    try:
+        _dodaj(conn, kwota="1000", punkt="4", dowod="FV/n", data_uzyskania=date(2026, 3, 1))
+        uslugi_podatki.zapisz_dane_pit36(conn, ROK, adres=_ADRES, malzonek=None)
+        with pytest.raises(PodatkiError) as blad:
+            uslugi_ryczalt.zeznanie_pit28_xml(cfg, conn, rok=ROK, dzis=date(2027, 1, 20))
+    finally:
+        conn.close()
+    assert blad.value.kod == uslugi_ryczalt.KOD_PIT28_XML_NAJEM
+    assert not _plik(cfg).exists()
+
+
+def test_rok_bez_wzoru_odmawia_bez_pliku(tmp_path):
+    cfg, conn = _baza(tmp_path)
+    try:
+        with pytest.raises(PodatkiError) as blad:
+            uslugi_ryczalt.zeznanie_pit28_xml(cfg, conn, rok=2027, dzis=date(2028, 1, 20))
+    finally:
+        conn.close()
+    assert blad.value.kod == pit28_xml.KOD_BRAK_WZORU
+    assert not (cfg.sciezka("eksport") / "2027-pit28.xml").exists()
+
+
+def test_zmiana_wplat_w_roku_odmawia(tmp_path):
+    # Miesięczne do czerwca, kwartalne od lipca: zeznanie XML wpisuje jeden sposób dla całego roku.
+    cfg, conn = _baza(tmp_path)
+    try:
+        conn.execute("UPDATE profil_podatkowy SET obowiazuje_do = ? WHERE obowiazuje_do IS NULL", (date(2026, 6, 30).isoformat(),))
+        _profil(conn, od=date(2026, 7, 1), do=None, wplaty="kwartalna")
+        _dodaj(conn, kwota="10000", punkt="2b", dowod="FV/1", data_uzyskania=date(2026, 3, 1))
+        uslugi_podatki.zapisz_dane_pit36(conn, ROK, adres=_ADRES, malzonek=None)
+        with pytest.raises(PodatkiError) as blad:
+            uslugi_ryczalt.zeznanie_pit28_xml(cfg, conn, rok=ROK, dzis=date(2027, 1, 20))
+    finally:
+        conn.close()
+    assert blad.value.kod == uslugi_ryczalt.KOD_PIT28_XML_SPOSOB
+    assert not _plik(cfg).exists()
+
+
+def test_wplaty_kwartalne_ustawiaja_p_267_i_kwartaly(tmp_path):
+    cfg, conn = _baza(tmp_path, wplaty="kwartalna")
+    try:
+        _dodaj(conn, kwota="10000", punkt="2b", dowod="FV/1", data_uzyskania=date(2026, 3, 1))
+        uslugi_podatki.zapisz_dane_pit36(conn, ROK, adres=_ADRES, malzonek=None)
+        wynik = uslugi_ryczalt.zeznanie_pit28_xml(cfg, conn, rok=ROK, dzis=date(2027, 1, 20))
+    finally:
+        conn.close()
+    pozycje = _pozycje(wynik.sciezka)
+    assert pozycje["P_267"] == "1"
+    assert "P_239" not in pozycje
+    assert "P_241" in pozycje and "P_250" in pozycje
+
+
+def test_odmowa_po_zapisanym_pliku_zmienia_go_na_nieaktualny(tmp_path):
+    cfg, conn = _baza(tmp_path)
+    try:
+        _dodaj(conn, kwota="10000", punkt="2b", dowod="FV/1", data_uzyskania=date(2026, 3, 1))
+        uslugi_podatki.zapisz_dane_pit36(conn, ROK, adres=_ADRES, malzonek=None)
+        uslugi_ryczalt.zeznanie_pit28_xml(cfg, conn, rok=ROK, dzis=date(2027, 1, 20))
+        conn.execute("DELETE FROM zeznanie_pit36_dane WHERE rok = ?", (ROK,))
+        conn.commit()
+        with pytest.raises(PodatkiError) as blad:
+            uslugi_ryczalt.zeznanie_pit28_xml(cfg, conn, rok=ROK, dzis=date(2027, 1, 20))
+    finally:
+        conn.close()
+    assert not _plik(cfg).exists()
+    assert _plik(cfg).with_name(f"{ROK}-pit28.xml.nieaktualny").exists()
+    assert any("nieaktualny" in n for n in blad.value.__notes__)
+
+
+def test_tekst_zeznania_ma_pozycje_232_do_238(tmp_path):
+    cfg, conn = _baza(tmp_path)
+    try:
+        _dodaj(conn, kwota="10000", punkt="2b", dowod="FV/1", data_uzyskania=date(2026, 3, 1))
+        uslugi_podatki.zapisz_dane_pit36(conn, ROK, adres=_ADRES, malzonek=None)
+        wynik = uslugi_ryczalt.zeznanie_pit28_xml(cfg, conn, rok=ROK, dzis=date(2027, 1, 20))
+    finally:
+        conn.close()
+    tekst = uslugi_ryczalt.tekst_zeznania_pit28(wynik)
+    assert "poz. 232" in tekst and "poz. 237" in tekst and "poz. 238" in tekst
+    assert str(wynik.sciezka) in tekst

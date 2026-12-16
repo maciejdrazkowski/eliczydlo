@@ -9216,22 +9216,21 @@ def _polecenie_ryczalt_zdrowotna(args: argparse.Namespace) -> int:
 
 
 def _polecenie_ryczalt_pit28(args: argparse.Namespace) -> int:
-    """`ryczalt pit28 --rok [--xml]`: wydruk PIT-28 z ewidencji. `--xml` odmawia, bo wzoru
-    zeznania nie ma w programie. Ta sama usługa co okno i strona (`uslugi.ryczalt.pit28_roczny`)."""
+    """`ryczalt pit28 --rok [--xml]`: wydruk PIT-28 z ewidencji, a z `--xml` zeznanie PIT-28(28)
+    w `dane/eksport`. Ta sama usługa co okno i strona (`uslugi.ryczalt.pit28_roczny`,
+    `uslugi.ryczalt.zeznanie_pit28_xml`)."""
     from eliczydlo.bledy import BladProgramuError
     from eliczydlo.uslugi import ryczalt as uslugi_ryczalt
 
     if not 1 <= args.rok <= 9999:
         print(f"BŁĄD: --rok {args.rok} jest poza zakresem 1-9999.")
         return 1
-    if args.xml:
-        try:
-            uslugi_ryczalt.pit28_xml(rok=args.rok)
-        except BladProgramuError as blad:
-            print(f"BŁĄD: {blad}")
-            return 1
-    _cfg, conn = _otworz_baze(args)
+    cfg, conn = _otworz_baze(args)
     try:
+        if args.xml:
+            zeznanie = uslugi_ryczalt.zeznanie_pit28_xml(cfg, conn, rok=args.rok, dzis=date.today())
+            print(uslugi_ryczalt.tekst_zeznania_pit28(zeznanie))
+            return 0
         wynik = uslugi_ryczalt.pit28_roczny(conn, rok=args.rok)
     except BladProgramuError as blad:
         print(f"BŁĄD: {blad}")
@@ -15566,11 +15565,11 @@ def _uruchom(argv: list[str] | None = None) -> int:
     )
 
     pit28_parser = ryczalt_sub.add_parser(
-        "pit28", help="wydruk PIT-28 za rok z ewidencji; --xml odmawia (brak wzoru w programie)"
+        "pit28", help="wydruk PIT-28 za rok z ewidencji; --xml zapisuje zeznanie do dane/eksport"
     )
     pit28_parser.add_argument("--rok", type=int, required=True)
     pit28_parser.add_argument(
-        "--xml", action="store_true", help="zeznanie XML: program wzoru nie ma, więc odmawia"
+        "--xml", action="store_true", help="zeznanie PIT-28(28) w XML do dane/eksport (wzór 2026)"
     )
 
     import_parser = subparsers.add_parser(

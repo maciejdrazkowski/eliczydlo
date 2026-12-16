@@ -91,6 +91,9 @@ def test_wydruk_pit28_pokazuje_kwote_z_ewidencji():
         przychod_roku=Decimal("10000"),
         zaliczki_roku=Decimal("1170.10"),
         odliczenie_zdrowotnej_roku=Decimal("249.18"),
+        przychod_wg_stawki={Decimal("12"): Decimal("10000")},
+        przychod_pkt_4=Decimal("0"),
+        zaliczki_miesieczne=(Decimal("1170.10"),) + (Decimal("0"),) * 11,
     )
     tekst = tekst_pit28(wynik)
     assert "Przychód roku: 10000,00 zł" in tekst

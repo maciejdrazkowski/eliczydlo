@@ -150,12 +150,12 @@ def zapisz_blok_rocznego(blok: etree._Element, roczna: RocznaSkladkaWlasciciela,
 
 @dataclass(frozen=True)
 class DaneDRA:
-    """Wszystko, co wchodzi do deklaracji. `forma` to 'liniowy' albo
-    'skala' (forma obowiązująca w miesiącu), `dochod_podstawy` to dochód
+    """Wszystko, co wchodzi do deklaracji. `forma` to 'liniowy', 'skala' albo
+    'ryczalt' (forma obowiązująca w miesiącu), `dochod_podstawy` to dochód
     miesiąca poprzedzającego (ujemny przy stracie; do bloku XI idzie wtedy
     0,00 — patrz `dochod_do_bloku_xi`), `podstawa` to podstawa wymiaru składki
-    zdrowotnej (dochód, nie mniej niż podstawa minimalna), `skladka` to
-    składka zdrowotna należna za `okres`."""
+    zdrowotnej (dochód, nie mniej niż podstawa minimalna; przy ryczałcie procent
+    przeciętnego wynagrodzenia), `skladka` to składka zdrowotna należna za `okres`."""
 
     okres: str
     nip: str
@@ -194,6 +194,9 @@ class DaneDRA:
     #: Roczne rozliczenie składki zdrowotnej właściciela (blok XII). Tylko w kwietniu, bo za kwiecień
     #: składa się je w DRA; przy innym miesiącu i przy braku w kwietniu buduj_xml odmawia.
     roczna: RocznaSkladkaWlasciciela | None = None
+    #: Przychód narastająco w roku do końca okresu (blok XI p13), tylko przy `forma` 'ryczalt';
+    #: ryczałt nie ma dochodu, więc przy nim `dochod_podstawy` nie trafia do bloku XI.
+    przychod_roku: Decimal | None = None
 
 
 def _kwota(nazwa: str, wartosc: Decimal) -> str:
@@ -322,8 +325,13 @@ def buduj_xml(dane: DaneDRA, *, katalog_xsd: Path) -> bytes:
             f"Kod {kod} (preferencyjna podstawa albo Mały ZUS Plus) wymaga "
             "niezerowych składek społecznych.", kod="zus.dra_kedu"
         )
-    if dane.forma not in ("liniowy", "skala"):
+    if dane.forma not in ("liniowy", "skala", "ryczalt"):
         raise NieprawidloweDaneError(f"Forma opodatkowania {dane.forma!r} nie jest obsługiwana.", kod="zus.dra_kedu")
+    if (dane.forma == "ryczalt") != (dane.przychod_roku is not None):
+        raise NieprawidloweDaneError(
+            "Przychód narastająco w roku (blok XI p13) jest wymagany przy ryczalełcie i tylko przy nim.",
+            kod="zus.dra_kedu",
+        )
 
     skladka = _kwota("Składka zdrowotna", dane.skladka)
     podstawa = _kwota("Podstawa składki zdrowotnej", dane.podstawa)
@@ -498,13 +506,24 @@ def buduj_xml(dane: DaneDRA, *, katalog_xsd: Path) -> bytes:
             "Podstawa wypadkowa (X.04)", dane.podstawa_spol
         )
 
-    # XI: p1–p4 skala, p5–p8 liniowy; zaznaczona tylko forma miesiąca.
+    # XI: p1–p4 skala, p5–p8 liniowy, p12–p17 ryczałt (p13 przychód, p16 podstawa, p17 składka).
+    # Przy ryczałcie p14 „false”: podstawa liczy się z przychodów bieżącego roku, nie poprzedniego.
+    # Zaznaczona tylko forma miesiąca.
     blok_xi = el(dra, "XI")
-    pierwsze = 1 if dane.forma == "skala" else 5
-    el(blok_xi, f"p{pierwsze}", "true")
-    el(blok_xi, f"p{pierwsze + 1}", dochod)
-    el(blok_xi, f"p{pierwsze + 2}", podstawa)
-    el(blok_xi, f"p{pierwsze + 3}", skladka)
+    if dane.forma == "ryczalt" and dane.przychod_roku is not None:
+        el(blok_xi, "p12", "true")
+        el(blok_xi, "p13", _kwota("Przychód narastająco w roku", dane.przychod_roku))
+        el(blok_xi, "p14", "false")
+        el(blok_xi, "p16", podstawa)
+        el(blok_xi, "p17", skladka)
+        pole_skladki = "p17"
+    else:
+        pierwsze = 1 if dane.forma == "skala" else 5
+        el(blok_xi, f"p{pierwsze}", "true")
+        el(blok_xi, f"p{pierwsze + 1}", dochod)
+        el(blok_xi, f"p{pierwsze + 2}", podstawa)
+        el(blok_xi, f"p{pierwsze + 3}", skladka)
+        pole_skladki = f"p{pierwsze + 3}"
 
     # Spójność wpisanych sum: IX.02 = IV.37 (społeczne, jeśli są) + VI.07
     # (zdrowotna) + VII.03 + VIII.03 − V.05; blok XI pokazuje wyłącznie
@@ -515,7 +534,7 @@ def buduj_xml(dane: DaneDRA, *, katalog_xsd: Path) -> bytes:
     )
     if (
         zdrowotna_w_ix != zdrowotna_razem
-        or _suma(blok_xi, f"p{pierwsze + 3}") != dane.skladka
+        or _suma(blok_xi, pole_skladki) != dane.skladka
     ):
         raise NieprawidloweDaneError(
             f"Sumy DRA za {dane.okres} nie zgadzają się ze składką zdrowotną "

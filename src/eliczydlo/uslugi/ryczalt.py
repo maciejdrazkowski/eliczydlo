@@ -16,6 +16,7 @@ from __future__ import annotations
 import calendar
 import hashlib
 import json
+import os
 import re
 import sqlite3
 from dataclasses import dataclass
@@ -24,15 +25,19 @@ from decimal import Decimal, InvalidOperation
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from eliczydlo.bledy import NieprawidloweDaneError, PodatkiError
+from eliczydlo.bledy import KonfiguracjaError, NieprawidloweDaneError, PodatkiError
 from eliczydlo.core import dziennik
 from eliczydlo.core.kwoty import formatuj_kwote
 from eliczydlo.core.db import wymagany_lastrowid
+from eliczydlo.core.pliki import oznacz_plik_nieaktualny
 from eliczydlo.core.plik_wyniku import PlikWynikuError, zapisz_wpis_z_plikiem
 from eliczydlo.core.transakcja import transakcja
 from eliczydlo.jpk import ewp as jpk_ewp
 from eliczydlo.kursy.nbp import przelicz_euro
 from eliczydlo.podatki import mikrorachunek as podatki_mikrorachunek
+from eliczydlo.podatki import pit28_xml
+from eliczydlo.podatki import pit36_dane
+from eliczydlo.podatki import pit36_xml
 from eliczydlo.podatki import profil as podatki_profil
 from eliczydlo.podatki import ryczalt as podatki_ryczalt
 from eliczydlo.podatki import wplaty as podatki_wplaty
@@ -985,22 +990,42 @@ class Pit28Ryczaltu:
     zaliczki_roku: Decimal
     #: Połowa składki zdrowotnej odliczona od przychodu w roku (art. 11 ust. 1a).
     odliczenie_zdrowotnej_roku: Decimal
+    #: Przychód roku według stawki w procentach (np. 17), bez punktu 4, czyli bez najmu prywatnego.
+    przychod_wg_stawki: dict[Decimal, Decimal]
+    #: Przychód punktu 4 (najem prywatny): zeznanie XML go nie obsługuje, wydruk pokazuje sumę.
+    przychod_pkt_4: Decimal
+    #: Zaliczka za każdy miesiąc w groszach (art. 21 ust. 1), przed zaokrągleniem do pełnych złotych.
+    zaliczki_miesieczne: tuple[Decimal, ...]
 
 
-KOD_PIT28_XML = "ryczalt.pit28_xml_brak_wzoru"
+KOD_PIT28_XML_NAJEM = "ryczalt.pit28_xml_najem"
+KOD_PIT28_XML_SPOSOB = "ryczalt.pit28_xml_sposob_mieszany"
+KOD_PIT28_XML_ADRES = "ryczalt.pit28_xml_brak_adresu"
 
 
 def pit28_roczny(conn: sqlite3.Connection, *, rok: int) -> Pit28Ryczaltu:
     """Dane do PIT-28 za `rok` z ewidencji: przychód, suma zaliczek miesięcznych i odliczenie
-    składki. Czysty odczyt; wymaga formy ryczałtu na 1 stycznia roku."""
+    składki, a przy zeznaniu XML także przychód według stawek. Czysty odczyt; wymaga formy
+    ryczałtu na 1 stycznia roku."""
     _wymaga_formy_ryczalt(conn, date(rok, 1, 1))
     zaliczki = _zaliczki_roku_do(conn, rok, 12)
-    przychod = _suma_kwot(_wiersze(conn, date(rok, 1, 1), date(rok, 12, 31)))
+    wiersze = _wiersze(conn, date(rok, 1, 1), date(rok, 12, 31))
+    wg_stawki: dict[Decimal, Decimal] = {}
+    pkt_4 = Decimal("0")
+    for w in wiersze:
+        if w.punkt == podatki_ryczalt.PUNKT_PROGOWY:
+            pkt_4 += w.kwota
+        else:
+            stawka = Decimal(w.stawka_procent)
+            wg_stawki[stawka] = wg_stawki.get(stawka, Decimal("0")) + w.kwota
     return Pit28Ryczaltu(
         rok=rok,
-        przychod_roku=przychod,
+        przychod_roku=_suma_kwot(wiersze),
         zaliczki_roku=sum((z.zaliczka for z in zaliczki), Decimal("0")),
         odliczenie_zdrowotnej_roku=sum((z.odliczenie_zdrowotnej for z in zaliczki), Decimal("0")),
+        przychod_wg_stawki=wg_stawki,
+        przychod_pkt_4=pkt_4,
+        zaliczki_miesieczne=tuple(z.zaliczka for z in zaliczki),
     )
 
 
@@ -1021,14 +1046,138 @@ def tekst_pit28(dane: Pit28Ryczaltu) -> str:
     )
 
 
-def pit28_xml(*, rok: int) -> None:
-    """Odmowa XML PIT-28: program nie ma wzoru tego zeznania za `rok` (plik XSD z crd.gov.pl
-    i podatki.gov.pl nie był dostępny), więc nie zgaduje struktury. Wydruk tekstowy:
-    `pit28_roczny` i `tekst_pit28`."""
-    raise PodatkiError(
-        f"Brak wzoru XML PIT-28 za {rok} w programie: zeznanie składa się z wydruku tekstowego, "
-        "a kwoty przepisuje się do formularza.",
-        kod=KOD_PIT28_XML,
+@dataclass(frozen=True)
+class ZeznaniePit28Xml:
+    rok: int
+    sciezka: Path
+    ryczalt_nalezny: Decimal
+    zaliczki_wplacone: Decimal
+    do_zaplaty: Decimal
+    nadplata: Decimal
+
+
+def tekst_zeznania_pit28(zeznanie: ZeznaniePit28Xml) -> str:
+    """Komunikat po zapisie zeznania: ścieżka pliku i pozycje 232 do 238 w pełnych złotych.
+    Te same słowa w CLI, oknie i na stronie."""
+    return "\n".join(
+        [
+            f"Zapisano zeznanie PIT-28 za {zeznanie.rok} r.: {zeznanie.sciezka}",
+            f"Ryczałt należny (poz. 232): {int(zeznanie.ryczalt_nalezny)} zł",
+            f"Zaliczki zapłacone (poz. 236): {int(zeznanie.zaliczki_wplacone)} zł",
+            f"Do zapłaty (poz. 237): {int(zeznanie.do_zaplaty)} zł",
+            f"Nadpłata (poz. 238): {int(zeznanie.nadplata)} zł",
+        ]
+    )
+
+
+def zeznanie_pit28_xml(cfg: Konfiguracja, conn: sqlite3.Connection, *, rok: int, dzis: date) -> ZeznaniePit28Xml:
+    """Zeznanie PIT-28(28) w XML za `rok` z ewidencji ryczałtu, zwalidowane XSD wzoru 14369 PRZED
+    zapisem. Dane podatnika z config.toml, adres z tabeli `zeznanie_pit36_dane` (brak = odmowa, ten
+    sam wpis co dla PIT-36), urząd z profilu na dzień `dzis`. Plik:
+    `cfg.sciezka("eksport") / "{rok}-pit28.xml"`. Po każdej odmowie i błędzie poprzedni plik
+    tego roku dostaje nazwę `.nieaktualny`."""
+    sciezka_pliku = cfg.sciezka("eksport") / f"{rok}-pit28.xml"
+    try:
+        return _zeznanie_pit28_xml_zapisz(cfg, conn, rok=rok, dzis=dzis, sciezka_pliku=sciezka_pliku)
+    except BaseException as e:
+        try:
+            nieaktualny = oznacz_plik_nieaktualny(sciezka_pliku)
+        except OSError as blad_nazwy:
+            e.add_note(
+                f"Nie udało się zmienić nazwy {sciezka_pliku}: {blad_nazwy}, plik ma "
+                "stare kwoty, nie składaj go."
+            )
+        else:
+            if nieaktualny is not None:
+                e.add_note(
+                    f"Poprzedni plik zeznania za {rok} miał dane sprzed tego błędu albo "
+                    f"odmowy, więc zmieniono jego nazwę na {nieaktualny}, nie składaj go."
+                )
+        raise
+
+
+def _zeznanie_pit28_xml_zapisz(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    rok: int,
+    dzis: date,
+    sciezka_pliku: Path,
+) -> ZeznaniePit28Xml:
+    if rok != pit28_xml.ROK_WZORU:
+        raise PodatkiError(
+            f"Wzór PIT-28(28) obowiązuje za {pit28_xml.ROK_WZORU} r., a zlecono rok {rok}. "
+            "Brak wzoru dla tego roku, program nie zgaduje struktury.",
+            kod=pit28_xml.KOD_BRAK_WZORU,
+        )
+    dane = pit28_roczny(conn, rok=rok)
+    if dane.przychod_pkt_4 != Decimal("0"):
+        raise PodatkiError(
+            "W roku są przychody punktu 4 (najem prywatny). Zeznanie XML ich nie obsługuje: "
+            "odliczenie składki zdrowotnej dotyczy tylko przychodów z pozarolniczej działalności, "
+            "a program nie rozdziela ich od najmu. Złóż zeznanie z wydruku `ryczalt pit28`.",
+            kod=KOD_PIT28_XML_NAJEM,
+        )
+    sposoby = {_sposob_wplat(conn, rok, nr) for nr in range(1, 13)}
+    if len(sposoby) != 1:
+        raise PodatkiError(
+            f"Profil w {rok} r. zmienia sposób wpłat ryczałtu (miesięczne i kwartalne). Zeznanie XML "
+            "wpisuje jeden sposób dla całego roku, złóż zeznanie z wydruku `ryczalt pit28`.",
+            kod=KOD_PIT28_XML_SPOSOB,
+        )
+    try:
+        data_urodzenia = date.fromisoformat(str(cfg.podatnik_data_urodzenia))
+    except ValueError:
+        # Bez wartości w komunikacie: to dana osobowa, a komunikat idzie na stronę.
+        raise KonfiguracjaError(
+            "config.toml [podatnik] data_urodzenia: zły format RRRR-MM-DD.",
+            kod="konfiguracja.podatnik_data_urodzenia_format",
+        ) from None
+    try:
+        dane_adresu = pit36_dane.wczytaj(conn, rok)
+    except PodatkiError:
+        # Ten sam wpis co dla PIT-36, ale komunikat musi mówić, do czego brakuje adresu.
+        raise PodatkiError(
+            f"Zeznanie PIT-28 za {rok} bierze adres zamieszkania z tego samego wpisu co PIT-36, a go nie ma. "
+            f"Wpisz go poleceniem `podatki pit36-dane ustaw --rok {rok}`.",
+            kod=KOD_PIT28_XML_ADRES,
+        ) from None
+    kod_urzedu = podatki_profil.kod_urzedu_dla_okresu(
+        cfg,
+        conn,
+        pierwszy_dzien_okresu=dzis,
+        ostatni_dzien_okresu=dzis,
+        data_wytworzenia=dzis,
+    )
+    podatnik = pit36_xml.DanePodatnikaP36(
+        nip=cfg.firma_nip,
+        imie=cfg.podatnik_imie,
+        nazwisko=cfg.podatnik_nazwisko,
+        data_urodzenia=data_urodzenia,
+        adres=dane_adresu.adres,
+        kod_urzedu=kod_urzedu,
+    )
+    obl = pit28_xml.wylicz(
+        pit28_xml.DanePit28(
+            rok=rok,
+            przychody=dane.przychod_wg_stawki,
+            odliczenie_zdrowotnej=dane.odliczenie_zdrowotnej_roku,
+            zaliczki=dane.zaliczki_miesieczne,
+            kwartalnie=sposoby == {"kwartalna"},
+        )
+    )
+    xml = pit28_xml.buduj_xml(obl, podatnik, rok=rok, katalog_xsd=cfg.sciezka("xsd"))
+    sciezka_pliku.parent.mkdir(parents=True, exist_ok=True)
+    tymczasowy = sciezka_pliku.with_name(sciezka_pliku.name + ".tmp")
+    tymczasowy.write_bytes(xml)
+    os.replace(tymczasowy, sciezka_pliku)
+    return ZeznaniePit28Xml(
+        rok=rok,
+        sciezka=sciezka_pliku,
+        ryczalt_nalezny=obl.ryczalt_nalezny,
+        zaliczki_wplacone=obl.zaliczki_wplacone,
+        do_zaplaty=obl.do_zaplaty,
+        nadplata=obl.nadplata,
     )
 
 

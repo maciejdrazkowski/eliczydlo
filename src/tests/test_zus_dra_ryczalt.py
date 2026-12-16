@@ -12,8 +12,15 @@ from __future__ import annotations
 from datetime import date
 from decimal import Decimal
 
+import pytest
+from lxml import etree
+
+from eliczydlo.bledy import NieprawidloweDaneError
 from eliczydlo.uslugi import zus as uslugi_zus
+from eliczydlo.zus import kedu
+from tests.conftest import XSD_DIR
 from tests.test_uslugi_ryczalt import _dodaj, _zbuduj_baze
+from tests.test_zus_kedu import _dane_dra
 
 
 def test_skladka_ryczaltu_w_dra_liczy_sie_z_ewidencji(tmp_path):
@@ -21,14 +28,44 @@ def test_skladka_ryczaltu_w_dra_liczy_sie_z_ewidencji(tmp_path):
     try:
         _dodaj(conn, kwota="10000", punkt="2b", dowod="FV/1", data_uzyskania=date(2026, 3, 1))
         # Tryb składek społecznych nie dotyczy zdrowotnej ryczałtu, więc przekazujemy None.
-        wynik, podstawa = uslugi_zus._zdrowotna_wlasciciela(conn, "2026-03", None, Decimal("3499.50"))
+        wynik, podstawa, przychod = uslugi_zus._zdrowotna_wlasciciela(conn, "2026-03", None, Decimal("3499.50"))
     finally:
         conn.close()
     assert wynik.forma == "ryczalt"
     assert podstawa == Decimal("5537.18")
-    assert wynik.dochod_podstawy == Decimal("5537.18")
+    # Ryczałt nie ma dochodu: podstawa idzie do XI p16, przychód narastająco do p13.
+    assert wynik.dochod_podstawy == Decimal("0")
+    assert przychod == Decimal("10000")
     assert wynik.stopa == Decimal("0.09")
     assert wynik.skladka == Decimal("498.35")
+
+
+def test_dra_ryczaltu_niesie_przychod_w_xi_p13_i_podstawe_w_p16(tmp_path):
+    # Blok XI przy ryczałcie to p12–p17 wg EWD 2.27 (III.E): p12 forma ryczałt, p13 suma przychodów
+    # w bieżącym roku, p14 „false” (składka od przychodów bieżącego roku, nie poprzedniego), p16 podstawa
+    # wymiaru, p17 należna składka. Podstawa 5 537,18 zł i składka 498,35 zł jak wyżej.
+    dane = _dane_dra(
+        okres="2026-03",
+        forma="ryczalt",
+        dochod_podstawy=Decimal("0"),
+        przychod_roku=Decimal("10000"),
+        podstawa=Decimal("5537.18"),
+        skladka=Decimal("498.35"),
+    )
+    xml = kedu.buduj_xml(dane, katalog_xsd=XSD_DIR)
+    xi = {el.tag.rsplit("}", 1)[-1]: el.text for el in etree.fromstring(xml).xpath("//*[local-name()='XI']/*")}
+    assert xi == {
+        "p12": "true",
+        "p13": "10000.00",
+        "p14": "false",
+        "p16": "5537.18",
+        "p17": "498.35",
+    }
+
+
+def test_dra_ryczaltu_bez_przychodu_odmawia():
+    with pytest.raises(NieprawidloweDaneError):
+        kedu.buduj_xml(_dane_dra(okres="2026-03", forma="ryczalt"), katalog_xsd=XSD_DIR)
 
 
 def test_skladka_ryczaltu_w_dra_przy_braku_przychodu_jest_minimalna_podstawa_zero(tmp_path):
@@ -36,7 +73,7 @@ def test_skladka_ryczaltu_w_dra_przy_braku_przychodu_jest_minimalna_podstawa_zer
     # to te same 60 % przeciętnego wynagrodzenia.
     _cfg, conn = _zbuduj_baze(tmp_path)
     try:
-        wynik, podstawa = uslugi_zus._zdrowotna_wlasciciela(conn, "2026-03", None, Decimal("3499.50"))
+        wynik, podstawa, _przychod = uslugi_zus._zdrowotna_wlasciciela(conn, "2026-03", None, Decimal("3499.50"))
     finally:
         conn.close()
     assert wynik.forma == "ryczalt"

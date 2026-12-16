@@ -64,6 +64,8 @@ class PlikDraKedu:
     dochod_podstawy: Decimal
     podstawa: Decimal
     skladka: Decimal
+    #: Przychód narastająco w roku, tylko przy ryczałcie (blok XI p13).
+    przychod_roku: Decimal | None = None
     #: Cała kwota do zapłaty z IX.02 DRA: składka zdrowotna plus składki
     #: społeczne i FP/FS, jeśli miesiąc je niesie. Równa `skladka` przy
     #: zbiegu tytułów i uldze na start.
@@ -252,23 +254,24 @@ def _dane_podatnika(cfg: Konfiguracja) -> tuple[str, str, date]:
 
 def _zdrowotna_ryczalt(
     conn: sqlite3.Connection, okres: str
-) -> tuple[deklaracja.SkladkaZaMiesiacWgProfilu, Decimal]:
+) -> tuple[deklaracja.SkladkaZaMiesiacWgProfilu, Decimal, Decimal]:
     """Składka zdrowotna ryczałtu za `okres` z ewidencji (art. 81 ust. 2f): ta sama usługa co
-    okno i strona, `uslugi.ryczalt.skladka_zdrowotna_miesiaca`. Podstawa wymiaru to procent przeciętnego
-    wynagrodzenia, nie dochód. Wpisujemy ją w miejsce dochodu, czyli w to samo pole bloku XI, w którym
-    liniowy niesie dochód. Zgodność tego pola z wytycznymi ZUS dla ryczałtu NIE jest zweryfikowana:
-    to decyzja właściciela do sprawdzenia przed złożeniem pliku."""
+    okno i strona, `uslugi.ryczalt.skladka_zdrowotna_miesiaca`. Zwraca wynik, podstawę wymiaru
+    (procent przeciętnego wynagrodzenia, nie dochód) i przychód narastająco w roku. W bloku XI DRA
+    podstawa idzie do p16, przychód do p13, składka do p17 (forma ryczałtu nie ma wiersza dochodu,
+    więc `dochod_podstawy` zostaje zerem)."""
     wynik = uslugi_ryczalt.skladka_zdrowotna_miesiaca(conn, miesiac=okres)
     return (
         deklaracja.SkladkaZaMiesiacWgProfilu(
             forma="ryczalt",
             miesiac_podstawy=okres,
-            dochod_podstawy=wynik.podstawa,
+            dochod_podstawy=Decimal("0"),
             skladka=wynik.skladka,
             stopa=wynik.stopa,
             stopa_klucz=rejestr_regul.SKLADKA_ZDROWOTNA_STAWKA_OGOLNA,
         ),
         wynik.podstawa,
+        wynik.przychod_narastajaco,
     )
 
 
@@ -277,14 +280,14 @@ def _zdrowotna_wlasciciela(
     okres: str,
     tryb: podatki_skladki_spoleczne.SkladkiSpoleczne,
     podstawa_minimalna: Decimal,
-) -> tuple[deklaracja.SkladkaZaMiesiacWgProfilu, Decimal]:
+) -> tuple[deklaracja.SkladkaZaMiesiacWgProfilu, Decimal, Decimal | None]:
     """Składka zdrowotna właściciela za `okres` i jej podstawa (dochód, nie mniej
     niż podstawa minimalna). Ta sama dla `dra_kedu` i dla właściciela w DRA
     płatnika, żeby obie deklaracje niosły te same kwoty. Ryczałt liczy składkę z
     przychodów ewidencji (`_zdrowotna_ryczalt`), a nie z dochodu."""
     pierwszy_dzien = date(int(okres[:4]), int(okres[5:7]), 1)
     if deklaracja.forma_na_dzien(conn, pierwszy_dzien) == "ryczalt":
-        wynik_ryczaltu, podstawa_ryczaltu = _zdrowotna_ryczalt(conn, okres)
+        wynik_ryczaltu, podstawa_ryczaltu, przychod_ryczaltu = _zdrowotna_ryczalt(conn, okres)
         # Ta sama zasada co dla liniowego, bez minimum: podstawa ryczałtu to już 60 % i więcej
         # przeciętnego wynagrodzenia (art. 81 ust. 2f), a nie podstawa minimalna.
         oczekiwana_ryczaltu = (podstawa_ryczaltu * wynik_ryczaltu.stopa).quantize(
@@ -296,7 +299,7 @@ def _zdrowotna_wlasciciela(
                 f"{podstawa_ryczaltu} zł × {wynik_ryczaltu.stopa} (oczekiwano {oczekiwana_ryczaltu} zł).",
                 kod="zus.dra_kedu",
             )
-        return wynik_ryczaltu, podstawa_ryczaltu
+        return wynik_ryczaltu, podstawa_ryczaltu, przychod_ryczaltu
     wynik = deklaracja.skladka_za_miesiac_wg_profilu(
         conn, okres, skladki_spoleczne=tryb.odliczenie_pit
     )
@@ -313,7 +316,7 @@ def _zdrowotna_wlasciciela(
             f"Składka {wynik.skladka} zł z modułu deklaracji nie zgadza się z "
             f"podstawą {podstawa} zł × {wynik.stopa} (oczekiwano {oczekiwana} zł).", kod="zus.dra_kedu"
         )
-    return wynik, podstawa
+    return wynik, podstawa, None
 
 
 def _dra_kedu_zapisz(
@@ -343,7 +346,7 @@ def _dra_kedu_zapisz(
     # 05 70/05 72, Mały ZUS Plus 05 90/05 92). Brak okresu i 05 11
     # (współpracujący) odmawiają w środku, zanim cokolwiek trafi do pliku.
     tryb = podatki_skladki_spoleczne.tryb_skladek_w_miesiacu(conn, okres)
-    wynik, podstawa = _zdrowotna_wlasciciela(conn, okres, tryb, podstawa_minimalna)
+    wynik, podstawa, przychod_roku = _zdrowotna_wlasciciela(conn, okres, tryb, podstawa_minimalna)
     # Kwiecień niesie roczne rozliczenie w bloku XII (poradnik ZUS DRA); ta sama kwota co III.F w RCA.
     roczna = (
         _roczne_rozliczenie_wlasciciela(cfg, conn, okres, dzis, tryb.kod_tytulu)
@@ -384,6 +387,7 @@ def _dra_kedu_zapisz(
         symbol=SYMBOL_PROGRAMU,
         wersja=__version__,
         roczna=roczna,
+        przychod_roku=przychod_roku,
     )
     xml = kedu.buduj_xml(dane, katalog_xsd=cfg.sciezka("xsd"))
     skrot = hashlib.sha256(xml).hexdigest()
@@ -396,6 +400,7 @@ def _dra_kedu_zapisz(
         xml=xml,
         forma=wynik.forma,
         dochod_podstawy=dane.dochod_podstawy,
+        przychod_roku=przychod_roku,
         podstawa=podstawa,
         skladka=wynik.skladka,
         do_zaplaty=tryb.suma_do_zaplaty + wynik.skladka + doplata_roczna,
@@ -424,7 +429,11 @@ def opis_wyniku(wynik: PlikDraKedu) -> str:
     return "\n".join(
         (
             f"ZUS DRA 01 za {wynik.okres} (KEDU 5.7), kod tytułu {_kod_z_spacjami(wynik.kod_tytulu)}, forma: {wynik.forma}",
-            _wiersz_dochodu(wynik.dochod_podstawy),
+            (
+                f"Przychód narastająco w roku: {wynik.przychod_roku:.2f} zł"
+                if wynik.przychod_roku is not None
+                else _wiersz_dochodu(wynik.dochod_podstawy)
+            ),
             f"Podstawa składki zdrowotnej: {wynik.podstawa:.2f} zł",
             f"Do zapłaty (IX.02): {wynik.do_zaplaty:.2f} zł, w tym składka "
             f"zdrowotna {wynik.skladka:.2f} zł",
@@ -702,7 +711,7 @@ def _platnik_jdg(
     minimalna = rejestr_regul.wartosc(
         rejestr_regul.PODSTAWA_MINIMALNA_SKLADKI_ZDROWOTNEJ, pierwszy_dzien
     )
-    wynik, podstawa = _zdrowotna_wlasciciela(conn, okres, tryb, minimalna)
+    wynik, podstawa, _przychod = _zdrowotna_wlasciciela(conn, okres, tryb, minimalna)
     tozsamosc = kedu_platnika.PlatnikOsoba(
         pesel=platnik.pesel, nazwisko=nazwisko, imie=imie, data_urodzenia=data_urodzenia
     )

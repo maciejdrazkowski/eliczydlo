@@ -325,3 +325,17 @@ Główny schemat i trzy załączniki skali (`PIT_B(23)_Z36`, `PIT_BR(7)_Z36`, `P
 | `PIT_NZI(1)_Z36_v6-0E.xsd` | `http://crd.gov.pl/xml/schematy/dziedzinowe/mf/2026/08/27/eD/PITNZI36/` | `http://crd.gov.pl/xml/schematy/dziedzinowe/mf/2026/08/27/eD/PITNZI36/PIT_NZI(1)_Z36_v6-0E.xsd` | `93fde2feb524e192a69fdf5dc5022f79a97bfef0aea94e711de6467285928903` |
 | `SSE_A(2)_Z_v11-0E.xsd` | `http://crd.gov.pl/xml/schematy/dziedzinowe/mf/2026/09/10/eD/SSEA/` | `http://crd.gov.pl/xml/schematy/dziedzinowe/mf/2026/09/10/eD/SSEA/SSE_A(2)_Z_v11-0E.xsd` | `0307ff7e66353ae1ef3b2ad0814789a9437e217a69190e5b81ed99d24c3fecdd` |
 | `SSE-R_A(3)_Z_v11-0E.xsd` | `http://crd.gov.pl/xml/schematy/dziedzinowe/mf/2026/09/10/eD/SSERA/` | `http://crd.gov.pl/xml/schematy/dziedzinowe/mf/2026/09/10/eD/SSERA/SSE-R_A(3)_Z_v11-0E.xsd` | `4cf729ffdd4abe2d5a6fd9a857318073eb98bf6ae696e91402932a7418c788a8` |
+
+## PIT-28(28) — ryczałt od przychodów ewidencjonowanych, wzór 1-1E (od 2026)
+
+Wzór z crd.gov.pl (`http://crd.gov.pl/wzor/2026/09/14/14369/`, `schemat.xsd` i `wyr.xml` pobrane 16.12.2026). Wybór za właściciela: wzór 14369 z 14.09.2026, nie 14364 z 10.09.2026 (ten sam formularz, późniejsza wersja; 14364 nie jest w repo). Wyróżnik `wyr.xml` podaje `WaznoscWzoru` od 2026-06-10 i opis „PIT-28(28) ZEZNANIE O WYSOKOŚCI UZYSKANEGO PRZYCHODU, WYSOKOŚCI DOKONANYCH ODLICZEŃ I NALEŻNEGO RYCZAŁTU OD PRZYCHODÓW EWIDENCJONOWANYCH”, podstawa prawna: ustawa o zryczałtowanym podatku (Dz.U. 2025 poz. 843, z 2026 poz. 779). `kodSystemowy="PIT-28 (28)"`, `wersjaSchemy="1-1E"`, `Rok` z `minInclusive` 2026, więc za 2027 r. wzoru w programie nie ma i XML odmawia.
+
+Import domknięty: schemat główny wskazuje PIT/O(31) Z28 i PIT-28/B(20) (wspólnicy spółki cywilnej) oraz wspólne importy, które były już w katalogu i są bajt w bajt równe (`cmp`): `PIT_D(31)_Z_v2-0E.xsd`, `PIT-2K(9)_Z_v3-0E.xsd`, `ORD-ZU(3)_v12-0E.xsd`, `KodyUrzedowSkarbowychExWUS_v8-0E.xsd`, `KodyKrajow_v14-0E.xsd`, `KodyWalut_v2-0E.xsd`, `StrukturyDanych_v12-0E.xsd`. Program nie składa PIT/O ani PIT-28/B, więc te załączniki w XML nie występują; schematy są potrzebne tylko do kompilacji.
+
+Zdalne odwołania rozwiązują się lokalnie przez `uri_mapper` (`core/xsd.py`), bez sieci.
+
+| Plik | `targetNamespace` | Pobrano z | SHA-256 |
+|---|---|---|---|
+| `PIT-28(28)_v1-1E_schemat.xsd` | `http://crd.gov.pl/wzor/2026/09/14/14369/` | `http://crd.gov.pl/wzor/2026/09/14/14369/schemat.xsd` | `ab3f294489360ce4b7a251542083b75161109018bf4a24e67ee1a6dffa5c1c33` |
+| `PIT_O(31)_Z28_v1-0E.xsd` | `http://crd.gov.pl/xml/schematy/dziedzinowe/mf/2026/08/24/eD/PITO28/` | `http://crd.gov.pl/xml/schematy/dziedzinowe/mf/2026/08/24/eD/PITO28/PIT_O(31)_Z28_v1-0E.xsd` | `2d5090dff719b4701a89483d6248c2275abb713984e969ccd0a8a167984b7300` |
+| `PIT-28_B(20)_Z_v2-0E.xsd` | `http://crd.gov.pl/xml/schematy/dziedzinowe/mf/2026/08/27/eD/PIT28B/` | `http://crd.gov.pl/xml/schematy/dziedzinowe/mf/2026/08/27/eD/PIT28B/PIT-28_B(20)_Z_v2-0E.xsd` | `2c050150d3fe806d3837338a477a1ab849ab95a4ed27ca3f5a4da56af9b5b860` |

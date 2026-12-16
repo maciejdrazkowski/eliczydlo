@@ -807,18 +807,15 @@ def test_pit28_roczny_sumuje_zaliczki_miesieczne_i_polowe_skladki(baza):
     assert wynik.zaliczki_roku == miesieczne
 
 
-def test_pit28_xml_odmawia_kodem_bez_wzoru():
-    with pytest.raises(PodatkiError) as blad:
-        uslugi_ryczalt.pit28_xml(rok=2026)
-    assert blad.value.kod == uslugi_ryczalt.KOD_PIT28_XML
-
-
 def test_tekst_pit28_nie_zaokragla_i_podaje_symbol_ppe():
     wynik = uslugi_ryczalt.Pit28Ryczaltu(
         rok=2026,
         przychod_roku=Decimal("10000"),
         zaliczki_roku=Decimal("1170.10"),
         odliczenie_zdrowotnej_roku=Decimal("249.18"),
+        przychod_wg_stawki={Decimal("12"): Decimal("10000")},
+        przychod_pkt_4=Decimal("0"),
+        zaliczki_miesieczne=(Decimal("1170.10"),) + (Decimal("0"),) * 11,
     )
     tekst = uslugi_ryczalt.tekst_pit28(wynik)
     assert "suma 12 miesięcy: 1170,10 zł" in tekst

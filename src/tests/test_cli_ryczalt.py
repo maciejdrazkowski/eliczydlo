@@ -326,11 +326,11 @@ def test_pit28_z_cli_drukuje_sumy_z_ewidencji(repo, capsys):
     assert "Symbol wpłaty zaliczki ryczałtu w mikrorachunku: PPE." in wyjscie
 
 
-def test_pit28_xml_z_cli_odmawia_bez_wzoru(repo, capsys):
-    assert _uruchom(repo, "ryczalt", "pit28", "--rok", "2026", "--xml") == 1
+def test_pit28_xml_z_cli_odmawia_roku_bez_wzoru(repo, capsys):
+    assert _uruchom(repo, "ryczalt", "pit28", "--rok", "2027", "--xml") == 1
     wyjscie = capsys.readouterr().out
     assert "BŁĄD:" in wyjscie
-    assert "Brak wzoru XML PIT-28 za 2026" in wyjscie
+    assert "Wzór PIT-28(28) obowiązuje za 2026" in wyjscie
 
 
 def test_pit28_z_cli_odmawia_rok_spoza_zakresu(repo, capsys):

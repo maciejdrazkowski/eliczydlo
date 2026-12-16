@@ -94,6 +94,7 @@ def _strona(
     wynik_rocznej: dict[str, Any] | None = None,
     wynik_kwartalnej: dict[str, Any] | None = None,
     wynik_pit28: dict[str, Any] | None = None,
+    wynik_pit28_xml: dict[str, Any] | None = None,
     status: int = 200,
 ) -> Response:
     # Bez `?rok=` strona pokazuje bieżący rok podatkowy; `?rok=RRRR` wybiera inny.
@@ -121,6 +122,7 @@ def _strona(
         "token_roczna": operacje.nowy_token(),
         "token_kwartalna": operacje.nowy_token(),
         "token_pit28": operacje.nowy_token(),
+        "token_pit28_xml": operacje.nowy_token(),
     }
     if wynik_przychodu is not None:
         kontekst["wynik_przychodu"] = wynik_przychodu
@@ -138,6 +140,8 @@ def _strona(
         kontekst["wynik_kwartalnej"] = wynik_kwartalnej
     if wynik_pit28 is not None:
         kontekst["wynik_pit28"] = wynik_pit28
+    if wynik_pit28_xml is not None:
+        kontekst["wynik_pit28_xml"] = wynik_pit28_xml
     return ekrany.strona_ekranu(request, kon, "ryczalt/ryczalt.html", kontekst, status=status)
 
 
@@ -403,14 +407,41 @@ def post_zdrowotna_roczna(
         )
 
 
+@router.post("/ryczalt/pit28-xml")
+def post_pit28_xml(
+    request: Request,
+    rok: str = Form(""),
+    token_operacji: str = Form(""),
+) -> Response:
+    """Zeznanie PIT-28(28) w XML za rok do `dane/eksport` (ta sama usługa co CLI `ryczalt pit28 --xml`)."""
+    operacje.sprawdz_token(token_operacji)
+    with otworz(request, EKRAN) as kon:
+
+        def wykonaj() -> dict[str, str]:
+            zeznanie = polecenia.zeznanie_pit28_ryczalt_xml(
+                kon.cfg,
+                kon.conn,
+                rok=_liczba(rok, "Rok"),
+                kontekst=kon.kontekst("strona: zeznanie PIT-28 ryczałtu"),
+            )
+            return {"tekst": uslugi_ryczalt.tekst_zeznania_pit28(zeznanie)}
+
+        wynik, stan = operacje.jednorazowo(kon.ust, "ryczalt_pit28_xml", token_operacji, wykonaj)
+        return _strona(
+            request,
+            kon,
+            wynik_pit28_xml=_widok_wyniku(wynik, stan),
+            status=409 if stan == "w_toku" else 200,
+        )
+
+
 @router.post("/ryczalt/pit28")
 def post_pit28(
     request: Request,
     rok: str = Form(""),
     token_operacji: str = Form(""),
 ) -> Response:
-    """Wydruk PIT-28 za rok z ewidencji (ta sama usługa co CLI `ryczalt pit28`). Zeznania XML
-    nie ma: program nie ma wzoru PIT-28."""
+    """Wydruk PIT-28 za rok z ewidencji (ta sama usługa co CLI `ryczalt pit28`)."""
     operacje.sprawdz_token(token_operacji)
     with otworz(request, EKRAN) as kon:
 
