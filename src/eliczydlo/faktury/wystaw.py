@@ -323,6 +323,24 @@ def _sprawdz_metode_kasowa_faktury(conn: sqlite3.Connection, dzien: date) -> Non
         raise FakturyError(f"Faktury nie wystawiono. {zdanie}", kod="faktury.metoda_kasowa")
 
 
+def _sprawdz_zwolnienie_wobec_nabywcy_ue(dane: DaneFaktury) -> None:
+    """Zwolnienie z art. 113 ust. 1 dotyczy sprzedaży opodatkowanej na terytorium kraju. Sprzedaż
+    nabywcy z numerem VAT UE tego nie spełnia w sposób, który program umie policzyć: towar wysłany
+    do innego państwa UE to WDT, a usługa dla podatnika z UE ma miejsce świadczenia w jego państwie.
+    Program nie ustala, gdzie leży towar, więc zapisanie takiej sprzedaży jako zwolnionej wpisałoby
+    do rejestru i do limitu sprzedaż, która w Polsce nie podlega VAT."""
+    if dane.tryb_vat == "zwolniony_113" and dane.nabywca.rodzaj_id == "vat_ue":
+        raise FakturyError(
+            "Faktury nie wystawiono. Zwolnienie z art. 113 ust. 1 ustawy o VAT dotyczy sprzedaży "
+            "opodatkowanej na terytorium kraju, a sprzedaży dla nabywcy z numerem VAT UE w tym trybie "
+            "nie wystawia się: dostawa towaru wysłanego do innego państwa UE to WDT (art. 13 ust. 1 "
+            "ustawy o VAT), a usługa dla podatnika z UE jest opodatkowana w jego państwie (art. 28b ust. 1). "
+            "Program nie ustala, gdzie leży towar, więc tej sprzedaży nie rozlicza. Rozlicz ją poza "
+            "programem. Zwolnienia w innym państwie UE (art. 113b ust. 1) program też nie prowadzi.",
+            kod="faktury.zwolnienie_nabywca_ue",
+        )
+
+
 def wystaw(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,
@@ -428,6 +446,7 @@ def wystaw(
     probe = zbuduj_dane(f"{seria}/{rok}/0")
     _sprawdz_zgodnosc_serii(probe, seria, typ_korekty)
     _sprawdz_metode_kasowa_faktury(conn, probe.data_wystawienia)
+    _sprawdz_zwolnienie_wobec_nabywcy_ue(probe)
     _sprawdz_sprzedaz_poza_zawieszeniem(conn, seria, probe.data_sprzedazy)
     WalidatorXSD(cfg.sciezka("xsd") / "schemat_FA(3)_v1-0E.xsd").waliduj_lub_wyjatek(
         buduj_fa3(probe)

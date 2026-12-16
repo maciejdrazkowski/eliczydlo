@@ -17,7 +17,7 @@ Kilka adnotacji FA(3) zależy od wyboru człowieka, którego program nie zgaduje
 
 - **np I** (`P_18`, odwrotne obciążenie): wymagane „tak” albo „nie”, czy nabywca rozlicza podatek (art. 106e ust. 1 pkt 18). Przy np II zawsze tak; wskazanie poza np I to odmowa.
 - **WDT** (`P_23`): wymagane „tak”/„nie”, czy wystawiający jest pośrednikiem w uproszczonej procedurze trójstronnej (art. 135 ust. 1 pkt 4 lit. b i c). Przy „tak” faktura niesie adnotację i stwierdzenie z art. 136 ust. 1 pkt 1 i 2 oraz numer VAT UE ostatniego w kolejności (pkt 4). Pierwszy nabywca musi mieć numer VAT UE; faktury pośrednika nie da się korygować tym programem. Flaga w `vat-ue posrednik` nie zmienia się po zapisaniu XML, bo P_23 jest już w dokumencie.
-- **Zwolnienie** (`P_19A`): podstawa to art. 113 ust. 1, a w roku rozpoczęcia działalności (`[dzialalnosc].data_rozpoczecia`) art. 113 ust. 9 (art. 106e ust. 1 pkt 19 lit. a).
+- **Zwolnienie** (`P_19A`): podstawa to art. 113 ust. 1, a w roku rozpoczęcia działalności (`[dzialalnosc].data_rozpoczecia`) art. 113 ust. 9 (art. 106e ust. 1 pkt 19 lit. a). Nabywca z numerem VAT UE przy zwolnieniu: odmowa przed numerem (art. 13 ust. 1 i art. 28b ust. 1 ustawy o VAT), bo sprzedaż nie leży na terytorium kraju; rozlicz ją poza programem.
 - **Prefiks PL** przed NIP sprzedawcy przy WDT, np II i pośredniku (art. 97 ust. 10 pkt 2 i 3, art. 136 ust. 1 pkt 3).
 - **Kwota podatku w wierszu** (`P_11Vat`) przy stawkach z podatkiem, tak jak sumy `P_14`.
 - **Termin wystawienia** (art. 106i ust. 1 i 3): 15. dzień miesiąca następnego po dostawie, a przy usłudze budowlanej 30 dni od wykonania. Po terminie faktura się wystawia, ale wynik niesie ostrzeżenie.
