@@ -354,8 +354,8 @@ def wskazowka_strat(rok: int) -> str:
         return f"Limitów straty za {rok} program nie zna: {blad}"
     return (
         f"Strata obniża dochód tego źródła w kolejnych {opis.lata} latach: w każdym roku "
-        f"najwyżej {opis.udzial} straty, albo jednorazowo do {opis.jednorazowo} "
-        f"(wtedy {opis.udzial} dotyczy pozostałych lat)."
+        f"najwyżej {opis.udzial} straty, a jednorazowo do {opis.jednorazowo}, raz dla tej straty "
+        "w dowolnym roku okresu."
     )
 
 
