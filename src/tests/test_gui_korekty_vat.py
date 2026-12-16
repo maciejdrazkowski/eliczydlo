@@ -7,6 +7,7 @@ Prawdziwy `WatekBazy` i prawdziwe usługi. Przycisk pojazdu zakłada ten sam wie
 from __future__ import annotations
 
 from datetime import date
+from decimal import Decimal
 from pathlib import Path
 
 import pytest
@@ -16,12 +17,14 @@ pytestmark = pytest.mark.gui
 
 from eliczydlo.core import config as core_config
 from eliczydlo.core import db
+from eliczydlo.faktury import odtworz as faktury_odtworz
 from eliczydlo.gui.dialogi_korekty_vat import PanelKorektVat
 from eliczydlo.gui.watek_bazy import WatekBazy
 from eliczydlo.klienci import sesja as sesja_bazy
+from eliczydlo.rejestr_vat import model as rv
 from eliczydlo.uslugi import inicjacja
 from tests.conftest import NIP_TESTOWY, kontekst_testowy
-from tests.test_rejestr_vat_model import _dodaj_fakture_zakupu
+from tests.test_rejestr_vat_model import _dodaj_fakture_sprzedazy, _dodaj_fakture_zakupu
 
 
 @pytest.fixture
@@ -108,3 +111,116 @@ def test_proporcja_z_panelu_pokazuje_zdania_z_uslugi(qtbot, tmp_path, pomost_zad
 
     qtbot.waitUntil(lambda: "Proporcja za 2027: szacunkowa (art. 90 ust. 8)" in panel._wynik.text(), timeout=5000)
     assert panel._przycisk_proporcja.isEnabled()
+
+
+def test_zmiana_przeznaczenia_z_panelu_zapisuje_wiersz_jak_usluga(qtbot, tmp_path, pomost_zadan, zamknij_watek):
+    # Środek za 24 600 zł (netto 20 000 + VAT 4 600 nieodliczony) przekracza próg 15 000 zł z art. 91
+    # ust. 7a, więc zmiana z prawa 'brak' na 'pełne' od 1.01.2027 jest dozwolona. Wiersz zmiany
+    # to skutek w bazie; komunikat panelu podaje jego id.
+    cfg, sciezka_bazy = _podmiot(tmp_path)
+    conn = sesja_bazy.otworz_baze(cfg, zrodlo="test", tryb_migracji="wedlug_configu")
+    try:
+        faktura = _dodaj_fakture_zakupu(conn, netto="20000.00", vat="4600.00", data="2026-12-10")
+        rv.zasilanie_zakup(conn, faktura, prawo_do_odliczenia="brak", srodek_trwaly=True)
+    finally:
+        conn.close()
+    watek = _watek(qtbot, cfg, sciezka_bazy, pomost_zadan, zamknij_watek)
+    panel = PanelKorektVat(cfg, watek)
+    qtbot.addWidget(panel)
+
+    panel._zmiana_faktura.setText(str(faktura))
+    panel._zmiana_od.setText("2027-01-01")
+    panel._zmiana_prawo.setCurrentIndex(panel._zmiana_prawo.findData("pelne"))
+    panel._przycisk_zmiana.click()
+    qtbot.waitUntil(lambda: panel._wynik.text().startswith("Zmiana przeznaczenia zapisana"), timeout=5000)
+
+    conn = db.polacz(sciezka_bazy)
+    try:
+        wiersze = conn.execute(
+            "SELECT id, data_zmiany, prawo_do_odliczenia FROM rejestr_vat_zmiana_przeznaczenia "
+            "WHERE faktura_zakupu_id = ?",
+            (faktura,),
+        ).fetchall()
+    finally:
+        conn.close()
+    assert len(wiersze) == 1
+    wiersz_id, data_zmiany, prawo = wiersze[0]
+    assert (data_zmiany, prawo) == ("2027-01-01", "pelne")
+    assert panel._wynik.text() == f"Zmiana przeznaczenia zapisana (id {wiersz_id}). Korekta idzie do K_44 w JPK."
+    assert panel._przycisk_zmiana.isEnabled()
+
+
+def test_zmiana_przeznaczenia_ze_zla_data_nie_zapisuje_wiersza(qtbot, tmp_path, pomost_zadan, zamknij_watek):
+    cfg, sciezka_bazy = _podmiot(tmp_path)
+    conn = sesja_bazy.otworz_baze(cfg, zrodlo="test", tryb_migracji="wedlug_configu")
+    try:
+        faktura = _dodaj_fakture_zakupu(conn, netto="20000.00", vat="4600.00", data="2026-12-10")
+        rv.zasilanie_zakup(conn, faktura, prawo_do_odliczenia="brak", srodek_trwaly=True)
+    finally:
+        conn.close()
+    watek = _watek(qtbot, cfg, sciezka_bazy, pomost_zadan, zamknij_watek)
+    panel = PanelKorektVat(cfg, watek)
+    qtbot.addWidget(panel)
+
+    panel._zmiana_faktura.setText(str(faktura))
+    panel._zmiana_od.setText("1.01.2027")
+    panel._zmiana_prawo.setCurrentIndex(panel._zmiana_prawo.findData("pelne"))
+    panel._przycisk_zmiana.click()
+    qtbot.waitUntil(lambda: panel._wynik.text().startswith("Odmowa:"), timeout=5000)
+
+    assert panel._wynik.text().startswith("Odmowa: Data zmiany musi mieć postać RRRR-MM-DD")
+    conn = db.polacz(sciezka_bazy)
+    try:
+        liczba = conn.execute(
+            "SELECT COUNT(*) FROM rejestr_vat_zmiana_przeznaczenia WHERE faktura_zakupu_id = ?",
+            (faktura,),
+        ).fetchone()[0]
+    finally:
+        conn.close()
+    assert liczba == 0
+    assert panel._przycisk_zmiana.isEnabled()
+
+
+def test_ulga_na_zle_dlugi_z_panelu_zapisuje_korekte_w_okresie_ulgi(
+    qtbot, tmp_path, pomost_zadan, zamknij_watek, monkeypatch
+):
+    # Faktura sprzedaży netto 1 000 zł, VAT 230 zł, termin płatności 10.01.2026, brak zapłaty.
+    # 90 dni od 10.01.2026 to 10.04.2026, więc ulga od 11.04 i okres korekty to kwiecień 2026
+    # (art. 89a ust. 1a, ust. 1). Termin z XML jest podmieniony, bo usługa czyta go z dokumentu.
+    cfg, sciezka_bazy = _podmiot(tmp_path)
+    conn = sesja_bazy.otworz_baze(cfg, zrodlo="test", tryb_migracji="wedlug_configu")
+    try:
+        faktura = _dodaj_fakture_sprzedazy(conn, data="2026-01-05")
+        rv.zasilanie_sprzedaz(conn, faktura)
+        conn.execute(
+            "UPDATE faktura_sprzedazy SET nabywca_rodzaj_id = 'nip', "
+            "weryfikacja_bialej_listy = '{\"status_vat\": \"Czynny\"}' WHERE id = ?",
+            (faktura,),
+        )
+        conn.commit()
+    finally:
+        conn.close()
+    monkeypatch.setattr(faktury_odtworz, "termin_platnosci_z_xml", lambda _conn, _id: date(2026, 1, 10))
+    watek = _watek(qtbot, cfg, sciezka_bazy, pomost_zadan, zamknij_watek)
+    panel = PanelKorektVat(cfg, watek)
+    qtbot.addWidget(panel)
+
+    panel._ulga_faktura.setText(str(faktura))
+    panel._przycisk_ulga.click()
+    qtbot.waitUntil(lambda: panel._wynik.text().startswith("Ulga zastosowana"), timeout=5000)
+
+    assert panel._wynik.text() == "Ulga zastosowana. Korekta podatku należnego wejdzie do JPK za 2026-04."
+    conn = db.polacz(sciezka_bazy)
+    try:
+        wiersze = conn.execute(
+            "SELECT stawka, okres, netto, vat FROM rejestr_vat_zle_dlugi WHERE faktura_sprzedazy_id = ?",
+            (faktura,),
+        ).fetchall()
+    finally:
+        conn.close()
+    assert len(wiersze) == 1
+    stawka, okres, netto, vat = wiersze[0]
+    assert (stawka, okres) == ("23", "2026-04")
+    assert Decimal(netto) == Decimal("1000")
+    assert Decimal(vat) == Decimal("230")
+    assert panel._przycisk_ulga.isEnabled()
