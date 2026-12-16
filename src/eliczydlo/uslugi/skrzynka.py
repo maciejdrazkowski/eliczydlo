@@ -2583,6 +2583,23 @@ _KLUCZE_WSPOLNE = frozenset(
         rejestr_regul.AMORT_ZMIANA_STAWKI_OD_ROKU,
         rejestr_regul.AMORT_PODWYZSZENIE_BUDYNKI_POGORSZONE,
         rejestr_regul.AMORT_PODWYZSZENIE_BUDYNKI_ZLE,
+        # Klucze VAT (art. 86a, 89a, 90, 91, 103, 106i, 108a ustawy o VAT) i progi transakcji z art. 19 pkt 2
+        # Prawa przedsiębiorców oraz terminy ZAW-NR (art. 22p PIT, art. 15d CIT, art. 117ba OP) liczą JDG i spółka
+        # tak samo, więc braki widać w obu formach.
+        rejestr_regul.VAT_PROG_PROPORCJI_100,
+        rejestr_regul.VAT_PROG_PROPORCJI_0,
+        rejestr_regul.VAT_PROG_NIEODLICZONEGO_UST10,
+        rejestr_regul.VAT_PROG_OBROTU_UST8,
+        rejestr_regul.VAT_UDZIAL_POJAZDU_MIESZANEGO,
+        rejestr_regul.VAT_PROG_KORYGOWANIA_SRODKA,
+        rejestr_regul.VAT_DNI_ULGI_ZLE_DLUGI,
+        rejestr_regul.VAT_DZIEN_DEKLARACJI,
+        rejestr_regul.VAT_DNI_FAKTURY_BUDOWLANEJ,
+        rejestr_regul.VAT_PROG_MPP_BRUTTO,
+        rejestr_regul.VAT_MPP_NUMER_KSEF_W_KOMUNIKACIE,
+        rejestr_regul.PRAWO_PRZEDS_PROG_TRANSAKCJI,
+        rejestr_regul.BIALA_LISTA_DNI_ZAW_NR,
+        rejestr_regul.BIALA_LISTA_ZAPLATA_SPOZA_WYKAZU_WYKLUCZA_KOSZT,
         rejestr_regul.AMORT_PODWYZSZENIE_INTENSYWNE,
         rejestr_regul.AMORT_PODWYZSZENIE_SZYBKI_POSTEP,
         rejestr_regul.MALY_PODATNIK_VAT_EURO,
@@ -3206,6 +3223,7 @@ def _pozycje_bialej_listy(conn: sqlite3.Connection) -> tuple[PozycjaSkrzynki, ..
     krokiem nieodwracalnym (koszt przepada), więc ostrzeżenie musi
     przyjść PRZED przelewem (reguła twarda 8), a nie dopiero przy
     rozliczeniu miesiąca."""
+    dni_zaw = int(rejestr_regul.wartosc(rejestr_regul.BIALA_LISTA_DNI_ZAW_NR, date.today()))
     pozycje: list[PozycjaSkrzynki] = []
     for f in uslugi_kontrahenci.faktury_wymagajace_sprawdzenia(conn):
         pozycje.append(
@@ -3223,7 +3241,7 @@ def _pozycje_bialej_listy(conn: sqlite3.Connection) -> tuple[PozycjaSkrzynki, ..
                     f"{f.data_wystawienia}) nie ma potwierdzenia rachunku w "
                     "wykazie MF. "
                     f"{ZDANIE_SKUTKU_SPOZA_WYKAZU} "
-                    "Zawiadomienie ZAW-NR składa się w 7 dni od dnia zlecenia "
+                    f"Zawiadomienie ZAW-NR składa się w {dni_zaw} dni od dnia zlecenia "
                     "przelewu, przy pierwszej zapłacie na ten rachunek "
                     "(art. 117ba § 3 pkt 2 Ordynacji podatkowej, na którą "
                     "odsyła art. 22p ust. 4 pkt 1 ustawy o PIT)."

@@ -385,6 +385,21 @@ VAT_STAWKA_OBNIZONA_8 = "vat_stawka_obnizona_8"
 VAT_LATA_KOREKTY_SRODKA = "vat_lata_korekty_srodka"
 VAT_LATA_KOREKTY_NIERUCHOMOSCI = "vat_lata_korekty_nieruchomosci"
 VAT_MIESIECY_KOREKTY_7C = "vat_miesiecy_korekty_7c"
+#: Art. 90 ust. 10 pkt 1 i 2: progi proporcji, przy których podatnik może przyjąć 100 % albo 0 %.
+VAT_PROG_PROPORCJI_100 = "vat_prog_proporcji_100"
+VAT_PROG_PROPORCJI_0 = "vat_prog_proporcji_0"
+VAT_PROG_NIEODLICZONEGO_UST10 = "vat_prog_nieodliczonego_ust10"
+VAT_PROG_OBROTU_UST8 = "vat_prog_obrotu_ust8"
+VAT_UDZIAL_POJAZDU_MIESZANEGO = "vat_udzial_pojazdu_mieszanego"
+VAT_PROG_KORYGOWANIA_SRODKA = "vat_prog_korygowania_srodka"
+VAT_DNI_ULGI_ZLE_DLUGI = "vat_dni_ulgi_zle_dlugi"
+VAT_DZIEN_DEKLARACJI = "vat_dzien_deklaracji"
+VAT_DNI_FAKTURY_BUDOWLANEJ = "vat_dni_faktury_budowlanej"
+VAT_PROG_MPP_BRUTTO = "vat_prog_mpp_brutto"
+VAT_MPP_NUMER_KSEF_W_KOMUNIKACIE = "vat_mpp_numer_ksef_w_komunikacie"
+PRAWO_PRZEDS_PROG_TRANSAKCJI = "prawo_przedsiebiorcow_prog_transakcji"
+BIALA_LISTA_DNI_ZAW_NR = "biala_lista_dni_zaw_nr"
+BIALA_LISTA_ZAPLATA_SPOZA_WYKAZU_WYKLUCZA_KOSZT = "biala_lista_zaplata_spoza_wykazu_wyklucza_koszt"
 #: Stawki ryczałtu od przychodów ewidencjonowanych — art. 12 ust. 1 ustawy
 #: o zryczałtowanym podatku dochodowym. Jeden klucz na punkt. Stawki liczy
 #: ewidencja przychodów (`podatki/ryczalt.py`), nie miesięczny stempel KPiR,
@@ -2860,6 +2875,266 @@ REGULY: tuple[Regula, ...] = (
             Podstawa("DU/2004/535", "art. 91 ust. 7c"),
         ),
     ),
+    # Art. 90 ust. 10 (progi proporcji) i art. 86a: od 1.05.2004, czyli od wejścia w życie ustawy o VAT.
+    # Program nie zna późniejszego brzmienia tych progów, więc okno obejmuje każdą datę, którą obsługuje.
+    Regula(
+        klucz=VAT_PROG_PROPORCJI_100,
+        wartosc=Decimal("0.98"),
+        obowiazuje_od=date(2004, 5, 1),
+        obowiazuje_do=None,
+        zrodlo=(
+            "art. 90 ust. 10 pkt 1 ustawy o VAT (tekst jednolity Dz.U. 2026 poz. 1263): proporcję "
+            "powyżej 98 % wolno uznać za 100 %, gdy nieodliczony VAT w roku jest poniżej 10 000 zł. "
+            "Sprawdzone 16.12.2026 w tekście z ELI."
+        ),
+        zakres=ZAKRES_VAT,
+        podstawy=(
+            Podstawa("DU/2004/535", "art. 90 ust. 10 pkt 1"),
+        ),
+    ),
+    Regula(
+        klucz=VAT_PROG_PROPORCJI_0,
+        wartosc=Decimal("0.02"),
+        obowiazuje_od=date(2004, 5, 1),
+        obowiazuje_do=None,
+        zrodlo=(
+            "art. 90 ust. 10 pkt 2 ustawy o VAT (tekst jednolity Dz.U. 2026 poz. 1263): proporcję "
+            "nie wyższą niż 2 % wolno uznać za 0 %. Sprawdzone 16.12.2026 w tekście z ELI."
+        ),
+        zakres=ZAKRES_VAT,
+        podstawy=(
+            Podstawa("DU/2004/535", "art. 90 ust. 10 pkt 2"),
+        ),
+    ),
+    Regula(
+        klucz=VAT_PROG_NIEODLICZONEGO_UST10,
+        wartosc=Decimal("10000"),
+        obowiazuje_od=date(2004, 5, 1),
+        obowiazuje_do=None,
+        zrodlo=(
+            "art. 90 ust. 10 pkt 1 ustawy o VAT (tekst jednolity Dz.U. 2026 poz. 1263): nieodliczony "
+            "VAT w skali roku poniżej 10 000 zł warunkuje uznanie proporcji powyżej 98 % za 100 %. "
+            "Sprawdzone 16.12.2026 w tekście z ELI."
+        ),
+        zakres=ZAKRES_VAT,
+        podstawy=(
+            Podstawa("DU/2004/535", "art. 90 ust. 10 pkt 1"),
+        ),
+    ),
+    Regula(
+        klucz=VAT_PROG_OBROTU_UST8,
+        wartosc=Decimal("30000"),
+        obowiazuje_od=date(2004, 5, 1),
+        obowiazuje_do=None,
+        zrodlo=(
+            "art. 90 ust. 8 ustawy o VAT (tekst jednolity Dz.U. 2026 poz. 1263): obrót poprzedniego "
+            "roku poniżej 30 000 zł albo brak obrotu daje proporcję szacunkową. Sprawdzone 16.12.2026 "
+            "w tekście z ELI."
+        ),
+        zakres=ZAKRES_VAT,
+        podstawy=(
+            Podstawa("DU/2004/535", "art. 90 ust. 8"),
+        ),
+    ),
+    Regula(
+        klucz=VAT_UDZIAL_POJAZDU_MIESZANEGO,
+        wartosc=Decimal("0.5"),
+        obowiazuje_od=date(2004, 5, 1),
+        obowiazuje_do=None,
+        zrodlo=(
+            "art. 86a ust. 1 ustawy o VAT (tekst jednolity Dz.U. 2026 poz. 1263): dla wydatku na pojazd "
+            "używany także poza działalnością kwota VAT do odliczenia to 50 %. Sprawdzone 16.12.2026 "
+            "w tekście z ELI."
+        ),
+        zakres=ZAKRES_VAT,
+        podstawy=(
+            Podstawa("DU/2004/535", "art. 86a ust. 1"),
+        ),
+    ),
+    # Art. 91 ust. 2 i 7a: próg wartości początkowej środka trwałego (wyłącznie powyżej 15 000 zł).
+    Regula(
+        klucz=VAT_PROG_KORYGOWANIA_SRODKA,
+        wartosc=Decimal("15000"),
+        obowiazuje_od=date(2004, 5, 1),
+        obowiazuje_do=None,
+        zrodlo=(
+            "art. 91 ust. 2 i 7a ustawy o VAT (tekst jednolity Dz.U. 2026 poz. 1263): korekta wieloletnia "
+            "nie dotyczy środków trwałych i wartości niematerialnych o wartości początkowej nieprzekraczającej "
+            "15 000 zł. Sprawdzone 16.12.2026 w tekście z ELI."
+        ),
+        zakres=ZAKRES_VAT,
+        podstawy=(
+            Podstawa("DU/2004/535", "art. 91 ust. 2"),
+            Podstawa("DU/2004/535", "art. 91 ust. 7a"),
+        ),
+    ),
+    # Terminy VAT: zakres TERMINY, poza stemplem miesiąca i poza stemplem CIT.
+    Regula(
+        klucz=VAT_DNI_ULGI_ZLE_DLUGI,
+        wartosc=Decimal("90"),
+        obowiazuje_od=date(2004, 5, 1),
+        obowiazuje_do=None,
+        zrodlo=(
+            "art. 89a ust. 1a ustawy o VAT (tekst jednolity Dz.U. 2026 poz. 1263): wierzytelność uważa się "
+            "za nieściągalną, gdy nie została uregulowana w ciągu 90 dni od terminu płatności. Sprawdzone "
+            "16.12.2026 w tekście z ELI."
+        ),
+        zakres=ZAKRES_TERMINY,
+        podstawy=(
+            Podstawa("DU/2004/535", "art. 89a ust. 1a"),
+        ),
+    ),
+    Regula(
+        klucz=VAT_DZIEN_DEKLARACJI,
+        wartosc=Decimal("25"),
+        obowiazuje_od=date(2004, 5, 1),
+        obowiazuje_do=None,
+        zrodlo=(
+            "art. 103 ust. 1 i 2 ustawy o VAT (tekst jednolity Dz.U. 2026 poz. 1263): deklarację za okres "
+            "miesięczny i kwartalny składa się do 25. dnia miesiąca następującego po okresie. Sprawdzone "
+            "16.12.2026 w tekście z ELI. Zmiany ust. 1, 1a i 2 od 1.01.2027 nie zmieniają tego dnia."
+        ),
+        zakres=ZAKRES_TERMINY,
+        podstawy=(
+            Podstawa("DU/2004/535", "art. 103 ust. 1"),
+            Podstawa("DU/2004/535", "art. 103 ust. 2"),
+        ),
+    ),
+    Regula(
+        klucz=VAT_DNI_FAKTURY_BUDOWLANEJ,
+        wartosc=Decimal("30"),
+        obowiazuje_od=date(2004, 5, 1),
+        obowiazuje_do=None,
+        zrodlo=(
+            "art. 106i ust. 3 pkt 1 ustawy o VAT (tekst jednolity Dz.U. 2026 poz. 1263): fakturę za usługę, "
+            "o której mowa w art. 19a ust. 5 pkt 3 lit. a, wystawia się najpóźniej 30. dnia od dnia wykonania "
+            "usługi. Sprawdzone 16.12.2026 w tekście z ELI."
+        ),
+        zakres=ZAKRES_TERMINY,
+        podstawy=(
+            Podstawa("DU/2004/535", "art. 106i ust. 3 pkt 1"),
+        ),
+    ),
+    # Próg MPP: wartość brutto CAŁEJ faktury (kwota należności ogółem), nie suma pozycji z załącznika 15.
+    Regula(
+        klucz=VAT_PROG_MPP_BRUTTO,
+        wartosc=Decimal("15000.00"),
+        obowiazuje_od=date(2004, 5, 1),
+        obowiazuje_do=None,
+        zrodlo=(
+            "art. 108a ust. 1a ustawy o VAT (tekst jednolity Dz.U. 2026 poz. 1263): przy płatności za towary "
+            "i usługi z załącznika nr 15, udokumentowane fakturą, której kwota należności ogółem przekracza "
+            "15 000 zł, stosuje się MPP. Sprawdzone 16.12.2026 w tekście z ELI."
+        ),
+        zakres=ZAKRES_VAT,
+        podstawy=(
+            Podstawa("DU/2004/535", "art. 108a ust. 1a"),
+            Podstawa("DU/2004/535", "zał. 15"),
+        ),
+    ),
+    # Komunikat MPP: numer KSeF zamiast numeru faktury dla faktury ustrukturyzowanej od płatności z 1.01.2027.
+    Regula(
+        klucz=VAT_MPP_NUMER_KSEF_W_KOMUNIKACIE,
+        wartosc=Decimal("0"),
+        obowiazuje_od=date(2004, 5, 1),
+        obowiazuje_do=date(2026, 12, 31),
+        zrodlo=(
+            "art. 108a ust. 3 pkt 3 ustawy o VAT (tekst jednolity Dz.U. 2026 poz. 1263): numer faktury, a dla "
+            "faktury ustrukturyzowanej numer KSeF. Przed 1.01.2027 w komunikacie idzie numer faktury. "
+            "Sprawdzone 16.12.2026 w tekście z ELI."
+        ),
+        zakres=ZAKRES_INFORMACYJNY,
+        podstawy=(
+            Podstawa("DU/2004/535", "art. 108a ust. 3 pkt 3"),
+        ),
+    ),
+    Regula(
+        klucz=VAT_MPP_NUMER_KSEF_W_KOMUNIKACIE,
+        wartosc=Decimal("1"),
+        obowiazuje_od=date(2027, 1, 1),
+        obowiazuje_do=None,
+        zrodlo=(
+            "art. 108a ust. 3 pkt 3 ustawy o VAT (tekst jednolity Dz.U. 2026 poz. 1263) w brzmieniu nadanym "
+            "ustawą z 5.08.2025 (Dz.U. 2025 poz. 1203): przepis przejściowy stosuje nowe brzmienie art. 108a "
+            "do płatności dokonanych od 1.01.2027. Sprawdzone 16.12.2026 w tekstach z ELI."
+        ),
+        zakres=ZAKRES_INFORMACYJNY,
+        podstawy=(
+            Podstawa("DU/2004/535", "art. 108a ust. 3 pkt 3"),
+        ),
+    ),
+    # Art. 19 pkt 2 Prawa przedsiębiorców: wejście w życie przepisów z 30.04.2018 (DU/2018/650, przypis 15 do DU/2018/646).
+    Regula(
+        klucz=PRAWO_PRZEDS_PROG_TRANSAKCJI,
+        wartosc=Decimal("15000"),
+        obowiazuje_od=date(2018, 4, 30),
+        obowiazuje_do=None,
+        zrodlo=(
+            "art. 19 pkt 2 ustawy z 6.03.2018 Prawo przedsiębiorców (tekst jednolity Dz.U. 2026 poz. 1484): "
+            "płatność za transakcję o jednorazowej wartości przekraczającej 15 000 zł (albo równowartość) "
+            "idzie przez rachunek płatniczy. Wejście w życie 30.04.2018. Sprawdzone 16.12.2026 w tekście z ELI."
+        ),
+        zakres=ZAKRES_INFORMACYJNY,
+        podstawy=(
+            Podstawa("DU/2018/646", "art. 19 pkt 2"),
+        ),
+    ),
+    # Termin ZAW-NR: 7 dni od zlecenia przelewu. Ten sam termin jest w art. 22p ust. 4 pkt 1 PIT i w art. 15d ust. 4 pkt 1
+    # CIT do 31.12.2026; od 1.01.2027 zostaje tylko w Ordynacji (DU/2026/1371 art. 1 pkt 2 lit. c i art. 2 pkt 4 lit. c
+    # uchylają ust. 4 art. 22p i art. 15d).
+    Regula(
+        klucz=BIALA_LISTA_DNI_ZAW_NR,
+        wartosc=Decimal("7"),
+        obowiazuje_od=date(2018, 4, 30),
+        obowiazuje_do=None,
+        zrodlo=(
+            "art. 117ba § 3 pkt 2 ustawy Ordynacja podatkowa (tekst jednolity Dz.U. 2026 poz. 622): "
+            "zawiadomienie ZAW-NR w terminie 7 dni od dnia zlecenia przelewu. Art. 22p ust. 4 pkt 1 PIT "
+            "(Dz.U. 2026 poz. 592) i art. 15d ust. 4 pkt 1 CIT (Dz.U. 2026 poz. 554) podają ten sam termin do "
+            "31.12.2026. Okno od wejścia w życie przepisów z 2018 r. (DU/2018/650). Sprawdzone 16.12.2026 "
+            "w tekstach z ELI."
+        ),
+        zakres=ZAKRES_TERMINY,
+        podstawy=(
+            Podstawa("DU/1997/926", "art. 117ba § 3 pkt 2"),
+            Podstawa("DU/1991/350", "art. 22p ust. 4 pkt 1"),
+            Podstawa("DU/1992/86", "art. 15d ust. 4 pkt 1"),
+        ),
+    ),
+    # Płatność spoza wykazu wyłącza koszt tylko dla faktury wystawionej przed 1.01.2027 (DU/2026/1371 art. 3 ust. 2).
+    Regula(
+        klucz=BIALA_LISTA_ZAPLATA_SPOZA_WYKAZU_WYKLUCZA_KOSZT,
+        wartosc=Decimal("1"),
+        obowiazuje_od=date(2018, 4, 30),
+        obowiazuje_do=date(2026, 12, 31),
+        zrodlo=(
+            "art. 22p ust. 1 pkt 2 ustawy o PIT (tekst jednolity Dz.U. 2026 poz. 592) i art. 15d ust. 1 pkt 2 "
+            "ustawy o CIT (Dz.U. 2026 poz. 554): płatność na rachunek spoza wykazu wyłącza koszt w tej części. "
+            "Dla faktur wystawionych przed 1.01.2027 stosuje się to brzmienie (DU/2026/1371 art. 3 ust. 2). "
+            "Sprawdzone 16.12.2026 w tekstach z ELI."
+        ),
+        zakres=ZAKRES_INFORMACYJNY,
+        podstawy=(
+            Podstawa("DU/1991/350", "art. 22p ust. 1 pkt 2"),
+            Podstawa("DU/1992/86", "art. 15d ust. 1 pkt 2"),
+        ),
+    ),
+    Regula(
+        klucz=BIALA_LISTA_ZAPLATA_SPOZA_WYKAZU_WYKLUCZA_KOSZT,
+        wartosc=Decimal("0"),
+        obowiazuje_od=date(2027, 1, 1),
+        obowiazuje_do=None,
+        zrodlo=(
+            "art. 22p ust. 1 ustawy o PIT i art. 15d ust. 1 ustawy o CIT w brzmieniu DU/2026/1371 art. 1 pkt 2 "
+            "lit. a i art. 2 pkt 4 (od 1.01.2027): koszt wyłącza tylko płatność bez rachunku płatniczego, a "
+            "płatność spoza wykazu rodzi odpowiedzialność z art. 117ba OP. Sprawdzone 16.12.2026 w tekście z ELI."
+        ),
+        zakres=ZAKRES_INFORMACYJNY,
+        podstawy=(
+            Podstawa("DU/1991/350", "art. 22p ust. 1"),
+            Podstawa("DU/1992/86", "art. 15d ust. 1"),
+        ),
+    ),
     # Punkt 1 przed 1.01.2027: wolne zawody (brzmienie z Dz.U. 2025 poz. 843).
     # Koniec okna to granica zmiany z Dz.U. 2026 poz. 1585, nie koniec
     # obowiązywania stawki — stawka 17% przechodzi na nowe brzmienie.
@@ -4253,6 +4528,20 @@ GDZIE_SZUKAC: dict[str, str] = {
         "i prawa wieczystego użytkowania gruntu)"
     ),
     VAT_MIESIECY_KOREKTY_7C: "art. 91 ust. 7c ustawy o VAT (12 miesięcy od końca okresu oddania)",
+    VAT_PROG_PROPORCJI_100: "art. 90 ust. 10 pkt 1 ustawy o VAT (proporcja powyżej 98 %)",
+    VAT_PROG_PROPORCJI_0: "art. 90 ust. 10 pkt 2 ustawy o VAT (proporcja nie większa niż 2 %)",
+    VAT_PROG_NIEODLICZONEGO_UST10: "art. 90 ust. 10 pkt 1 ustawy o VAT (nieodliczony VAT w roku poniżej 10 000 zł)",
+    VAT_PROG_OBROTU_UST8: "art. 90 ust. 8 ustawy o VAT (obrót poprzedniego roku poniżej 30 000 zł)",
+    VAT_UDZIAL_POJAZDU_MIESZANEGO: "art. 86a ust. 1 ustawy o VAT (50 % VAT z pojazdu używanego poza działalnością)",
+    VAT_PROG_KORYGOWANIA_SRODKA: "art. 91 ust. 2 i 7a ustawy o VAT (wartość początkowa powyżej 15 000 zł)",
+    VAT_DNI_ULGI_ZLE_DLUGI: "art. 89a ust. 1a ustawy o VAT (90 dni od terminu płatności)",
+    VAT_DZIEN_DEKLARACJI: "art. 103 ust. 1 i 2 ustawy o VAT (25. dzień miesiąca następującego po okresie)",
+    VAT_DNI_FAKTURY_BUDOWLANEJ: "art. 106i ust. 3 pkt 1 ustawy o VAT (30 dni od wykonania usługi budowlanej)",
+    VAT_PROG_MPP_BRUTTO: "art. 108a ust. 1a ustawy o VAT i załącznik nr 15 (kwota należności ogółem powyżej 15 000 zł)",
+    VAT_MPP_NUMER_KSEF_W_KOMUNIKACIE: "art. 108a ust. 3 pkt 3 ustawy o VAT (numer KSeF w komunikacie MPP od 1.01.2027)",
+    PRAWO_PRZEDS_PROG_TRANSAKCJI: "art. 19 pkt 2 ustawy Prawo przedsiębiorców (jednorazowa wartość transakcji powyżej 15 000 zł)",
+    BIALA_LISTA_DNI_ZAW_NR: "art. 117ba § 3 pkt 2 Ordynacji podatkowej (ZAW-NR w terminie 7 dni od zlecenia przelewu)",
+    BIALA_LISTA_ZAPLATA_SPOZA_WYKAZU_WYKLUCZA_KOSZT: "art. 22p ust. 1 pkt 2 ustawy o PIT i art. 15d ust. 1 pkt 2 ustawy o CIT (płatność spoza wykazu wyłącza koszt, faktury sprzed 1.01.2027)",
     RYCZALT_STAWKA_PKT_1: "art. 12 ust. 1 pkt 1 ustawy o zryczałtowanym podatku dochodowym (stawka 17%)",
     RYCZALT_STAWKA_PKT_2: "art. 12 ust. 1 pkt 2 ustawy o zryczałtowanym podatku dochodowym (stawka 15%)",
     RYCZALT_STAWKA_PKT_2A: "art. 12 ust. 1 pkt 2a ustawy o zryczałtowanym podatku dochodowym (stawka 14%)",
