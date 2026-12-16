@@ -5,6 +5,7 @@ Plik prowadzi zmiany widoczne dla użytkownika, od wersji 0.1.0. Nowe wpisy traf
 ## Nieopublikowane
 
 ### Dodano
+- Ulgi zeznania PIT-36 w oknie: karta ulg w panelu „Zeznanie PIT-36” na ekranie Podatki (lista za wybrany rok, dodanie przez dialog z rodzajem dziecko, IKZE, darowizna albo internet, usunięcie zaznaczonego wpisu). Okno woła tę samą funkcję co `podatki pit36-ulgi` i stronę; odmowa domeny, np. wpłaty na IKZE ponad limit, zostaje pod przyciskiem.
 - Obowiązki likwidatorów po otwarciu w skrzynce: otwarcie ksiąg w 15 dni od dnia otwarcia (UoR art. 12 ust. 1 pkt 5), zamknięcie ksiąg w 3 miesiące od dnia otwarcia (UoR art. 12 ust. 2 pkt 6), a bez terminu w ustawie bilans otwarcia i sprawozdania likwidatorów do zatwierdzenia (KSH art. 281), sprawozdanie likwidacyjne, przechowanie ksiąg (KSH art. 288) i zamknięcie ksiąg na dzień zakończenia likwidacji (UoR art. 12 ust. 2 pkt 2).
 - Ogłoszenie o otwarciu likwidacji i wezwaniu wierzycieli (`ksiegi likwidacja ogloszenie --data RRRR-MM-DD`, okno Skrzynka, strona skrzynki): data ogłoszenia (KSH art. 279) wpisywana raz po otwarciu; skrzynka pokazuje najwcześniejszy dzień podziału majątku, dzień po upływie sześciu miesięcy od ogłoszenia (art. 286 § 1 KSH, termin według art. 112 KC), do tego dnia (migracja 0202).
 - Dywidenda i zaliczka wypłacana w okresie likwidacji są odmawiane przed zapisem, z cytatem art. 275 § 2 KSH (`place dywidenda`, okno i strona).
@@ -100,6 +101,7 @@ Plik prowadzi zmiany widoczne dla użytkownika, od wersji 0.1.0. Nowe wpisy traf
 
 ### Naprawiono
 
+- Ulgi zeznania PIT-36 (dzieci, IKZE, darowizny, internet) trafiają do dziennika zdarzeń przy dodaniu i usunięciu, z rodzajem, rokiem i kwotami (bez imion, nazwisk i PESEL).
 - Teksty dla użytkownika cytują właściwe jednostki przepisów: VIES i 0% dla WDT w art. 42 ust. 1 pkt 1 ustawy o VAT (dotąd pkt 3), PIT-4R w art. 38 ust. 1a i art. 42 ust. 1a ustawy o PIT, PIT-4 w art. 38 ust. 1 i art. 42 ust. 1, usługa budowlana w art. 19a ust. 5 pkt 3 lit. a ustawy o VAT zamiast uchylonego art. 28, spis z natury w § 20-22 rozporządzenia DU/2025/1299 zamiast art. 24 ust. 2 PIT (korekta remanentowa zostaje w art. 24 ust. 2), limit zasiłku opiekuńczego w art. 33 ust. 1 pkt 1a i wyjątek dla chorego dziecka w art. 34 zdanie drugie, a zasiłek ZUS w art. 61 ust. 1 i 2. Tekst ustawy o systemie ubezpieczeń społecznych cytuje tekst jednolity Dz.U. 2026 poz. 1474, a nie wygasłe poz. 199.
 - Składka zdrowotna liniowa cytuje art. 79a ust. 1 zamiast art. 81 ust. 2, a rozporządzenie o zaokrąglaniu składek zdrowotnych to rozporządzenie Rady Ministrów (Dz.U. 2017 poz. 1831). Mały ZUS Plus liczy roczny przychód (art. 18c ust. 1), a nie dochód. Stopa wypadkowa 1,67 % cytuje połowę 3,33 % zaokrągloną według § 6 ust. 2 rozporządzenia MPiPS (DU/2002/1692).
 

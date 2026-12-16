@@ -8121,7 +8121,9 @@ def usun_strate(
 # --- XML PIT-36L ---
 
 
-def pokaz_ulgi_pit36(cfg: Konfiguracja, conn: sqlite3.Connection, rok: int) -> pit36_ulgi.UlgiZeznania:
+def pokaz_ulgi_pit36(
+    cfg: Konfiguracja, conn: sqlite3.Connection, rok: int, *, kontekst: Kontekst
+) -> pit36_ulgi.UlgiZeznania:
     """Ulgi wpisane do zeznania PIT-36 za `rok` (okno i strona): czysty odczyt tabel z migracji 0218."""
     return uslugi_podatki.pokaz_ulgi_pit36(cfg, conn, rok)
 
@@ -8150,6 +8152,7 @@ def dodaj_ulge_pit36(
     rok: int,
     rodzaj: str,
     *,
+    kontekst: Kontekst,
     imie: str = "",
     nazwisko: str = "",
     data_urodzenia: str = "",
@@ -8191,14 +8194,20 @@ def dodaj_ulge_pit36(
             "wydatki": parsuj_kwote(wydatki),
             "rok_pierwszego_odliczenia": _liczba_calkowita(rok_pierwszego, "rok pierwszego odliczenia"),
         }
-    uslugi_podatki.dodaj_ulge_pit36(cfg, conn, rok, rodzaj, **dane)
+    uslugi_podatki.dodaj_ulge_pit36(cfg, conn, rok, rodzaj, kontekst=kontekst, **dane)
 
 
 def usun_ulge_pit36(
-    cfg: Konfiguracja, conn: sqlite3.Connection, rok: int, rodzaj: str, id_wpisu: int | None = None
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    rok: int,
+    rodzaj: str,
+    id_wpisu: int | None = None,
+    *,
+    kontekst: Kontekst,
 ) -> None:
     """Usuwa wpis ulgi za `rok` (numer z `pokaz`; internet bez numeru)."""
-    uslugi_podatki.usun_ulge_pit36(cfg, conn, rok, rodzaj, id_wpisu)
+    uslugi_podatki.usun_ulge_pit36(cfg, conn, rok, rodzaj, id_wpisu, kontekst=kontekst)
 
 
 def _liczba_calkowita(tekst: str, nazwa: str) -> int:

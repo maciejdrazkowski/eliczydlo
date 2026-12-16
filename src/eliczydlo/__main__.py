@@ -6972,7 +6972,14 @@ def _polecenie_podatki_pit36_ulgi(args: argparse.Namespace) -> int:
             print("BŁĄD: wymagany --rodzaj (dziecko, ikze, darowizna, internet).")
             return 1
         if args.akcja == "usun":
-            uslugi_podatki.usun_ulge_pit36(cfg, conn, args.rok, args.rodzaj, args.id)
+            uslugi_podatki.usun_ulge_pit36(
+                cfg,
+                conn,
+                args.rok,
+                args.rodzaj,
+                args.id,
+                kontekst=_kontekst(cfg, f"podatki pit36-ulgi usun {args.rodzaj} za {args.rok}"),
+            )
             print(f"Usunięto wpis ({args.rodzaj}) za {args.rok}.")
             return 0
         if args.rodzaj == "dziecko":
@@ -6999,7 +7006,14 @@ def _polecenie_podatki_pit36_ulgi(args: argparse.Namespace) -> int:
                 "wydatki": parsuj_kwote(args.wydatki),
                 "rok_pierwszego_odliczenia": args.rok_pierwszego,
             }
-        uslugi_podatki.dodaj_ulge_pit36(cfg, conn, args.rok, args.rodzaj, **dane)
+        uslugi_podatki.dodaj_ulge_pit36(
+            cfg,
+            conn,
+            args.rok,
+            args.rodzaj,
+            kontekst=_kontekst(cfg, f"podatki pit36-ulgi dodaj {args.rodzaj} za {args.rok}"),
+            **dane,
+        )
         print(f"Zapisano ulgę ({args.rodzaj}) za {args.rok}.")
     except (ValueError, RuntimeError, ArithmeticError) as e:
         print(f"BŁĄD: {e}")
