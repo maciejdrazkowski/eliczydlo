@@ -40,13 +40,15 @@ from decimal import ROUND_HALF_UP, Decimal
 
 from eliczydlo.core.db import wymagany_lastrowid
 from eliczydlo.core.transakcja import transakcja
+from eliczydlo.faktury.model import procent_stawki
 from eliczydlo.podatki.momenty import data_obowiazku_vat
 
 _GROSZ = Decimal("0.01")
 
-#: Stawka podatku należnego z importu usług (art. 28b + art. 41 ust. 1 ustawy
-#: o VAT) w procentach — podstawą jest kwota w złotych po kursie NBP.
-STAWKA_IMPORTU_USLUG_PROC = Decimal("23")
+#: Kod stawki podatku należnego z importu usług (art. 28b + art. 41 ust. 1 ustawy
+#: o VAT). Procent bierze się z rejestru na dzień obowiązku podatkowego, a podstawą
+#: jest kwota w złotych po kursie NBP.
+STAWKA_IMPORTU_USLUG = "23"
 
 #: Od tej daty obowiązku podatkowego pytamy o zwolnienie u usługodawcy: art. 17
 #: ust. 1k ustawy o VAT (wprowadzony ustawą z 4.09.2026, Dz.U. poz. 1270) działa
@@ -361,7 +363,7 @@ def przygotuj(
         vat_obcy_pln=vat_pln,
         netto_vat_pln=netto_vat_pln,
         podatek_import_pln=(
-            _zaokr(netto_vat_pln * STAWKA_IMPORTU_USLUG_PROC / Decimal("100"))
+            _zaokr(netto_vat_pln * procent_stawki(STAWKA_IMPORTU_USLUG, d_obow))
             if netto_vat_pln is not None
             else None
         ),

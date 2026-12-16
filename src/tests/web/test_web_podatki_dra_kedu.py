@@ -17,8 +17,10 @@ from datetime import date
 from pathlib import Path
 
 import pytest
+from lxml import etree
 
 from eliczydlo.klienci import polecenia
+from eliczydlo.podatki import profil as podatki_profil
 from eliczydlo.podatki import ubezpieczenie as podatki_ubezpieczenie
 from tests.web.mapa_pokrycia import pokrywa_mutacje
 from tests.web.pomocnicze_miesiaca import TOKEN, tekst_strony, uruchom_cli
@@ -59,6 +61,54 @@ def _platnik(conn, *, kod_tytulu: str = "05 10 00") -> None:
 
 def _plik(cfg):
     return cfg.sciezka("biezace") / "2026" / "zus" / f"{OKRES}-dra-01-kedu.xml"
+
+
+def _platnik_mzp(conn) -> None:
+    """Właściciel na Małym ZUS Plus od 14.07.2026 z podstawą 2 465,76 zł i ulgą maly_zus_plus,
+    profil liniowy od 1.01.2025 i rok 2026 zamknięty w KPiR (przychód 100 000,00 zł, dochód 60 000,00 zł)."""
+    uid = podatki_ubezpieczenie.zapisz_ubezpieczonego(
+        conn, imie="Jan", nazwisko="Platnikowy", pesel=PESEL_TESTOWY, rola="wlasciciel"
+    )
+    okres_id = podatki_ubezpieczenie.zapisz_okres(
+        conn,
+        ubezpieczony_id=uid,
+        kod_tytulu="05 90 00",
+        obowiazuje_od=date(2026, 7, 14),
+        obowiazuje_do=None,
+        podstawa_zdrowotnej="dochod",
+        zakres_skladek=("emerytalne", "rentowe", "chorobowe", "wypadkowe"),
+        podstawa_deklarowana="2465.76",
+        podstawa_er_z_etatu=None,
+    )
+    podatki_ubezpieczenie.zapisz_ulge(
+        conn,
+        okres_ubezpieczenia_id=okres_id,
+        rodzaj="maly_zus_plus",
+        obowiazuje_od=date(2026, 7, 14),
+        obowiazuje_do=None,
+        podstawa_prawna="art. 18c ustawy o systemie ubezpieczeń społecznych",
+    )
+    podatki_profil.zapisz(
+        conn,
+        obowiazuje_od=date(2025, 1, 1),
+        obowiazuje_do=None,
+        forma_opodatkowania="liniowy",
+        status_vat="czynny",
+        czestotliwosc_jpk="miesieczna",
+        kod_urzedu_skarbowego="1435",
+        nazwa_urzedu="US Warszawa-Śródmieście",
+        adres_urzedu="ul. Marszałkowska 100/102, 00-017 Warszawa",
+    )
+    conn.execute(
+        "INSERT INTO kpir_wpis (rok, lp, miesiac, data_zdarzenia, kol8_opis, zrodlo_typ,"
+        " kol11_razem_przychod, kol16_razem_wydatki)"
+        " VALUES (2026, 1, '2026-06', '2026-06-10', 'Wpis testowy', 'faktura_zakupu', '100000.00', '40000.00')"
+    )
+    conn.execute(
+        "INSERT INTO zamkniecie_roku (rok, suma_kontrolna, dochod_roczny, "
+        "remanent_poczatkowy, remanent_koncowy) VALUES (2026, 'test', '60000.00', '0.00', '0.00')"
+    )
+    conn.commit()
 
 
 def _post(klient, csrf, sciezka, token=TOKEN, **pola):
@@ -207,6 +257,30 @@ def test_przycisk_jest_na_ekranie_podatki_w_karcie_skladki(klient, csrf_sesji, k
     assert 'action="/podatki/dra-kedu"' in odp.text
     assert f"Plik DRA (KEDU) za {OKRES}" in tekst_strony(odp)
     assert polecenia.ZDANIE_IMPORT_DRA_KEDU in tekst_strony(odp)
+
+
+def test_plik_dra_za_styczen_mzp_zawiera_zusdra2_jak_z_cli(
+    klient, csrf_sesji, ustawienia, podmiot_web, baza_ksiegowa, capsys
+):
+    _platnik_mzp(baza_ksiegowa)
+    plik = ustawienia.cfg.sciezka("biezace") / "2027" / "zus" / "2027-01-dra-01-kedu.xml"
+
+    odp = _post(klient, csrf_sesji, "/podatki/dra-kedu", okres="2027-01")
+
+    assert odp.status_code == 200, odp.text
+    tekst = tekst_strony(odp)
+    assert "DRA cz. II (ZUSDRA2, art. 18c ust. 9 pkt 2): przychód za 2026 100000.00 zł" in tekst
+    korzen = etree.fromstring(plik.read_bytes())
+    ns = {"k": "http://www.zus.pl/2026/KEDU_5_7"}
+    assert korzen.xpath("/k:KEDU/k:ZUSDRA2/k:III/k:p2/text()", namespaces=ns) == ["2465.76"]
+    assert korzen.xpath("/k:KEDU/k:ZUSDRA2/k:IV/k:p6/text()", namespaces=ns) == ["60000.00"]
+    _bez_danych_osobowych(odp.text)
+    sha = hashlib.sha256(plik.read_bytes()).hexdigest()
+
+    plik.unlink()
+    kod, wyjscie = uruchom_cli(podmiot_web, capsys, "zus", "dra-kedu", "--okres", "2027-01")
+    assert kod == 0, wyjscie
+    assert hashlib.sha256(plik.read_bytes()).hexdigest() == sha
 
 
 # --- odmowy ---

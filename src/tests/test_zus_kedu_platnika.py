@@ -1459,6 +1459,7 @@ def _rozliczenie_2025_doplata() -> skladka_roczna.RozliczenieRoczneSkladki:
         suma_skladek_zaplaconych=Decimal("3000.00"),
         rok_dochodu=2025,
         roczna_podstawa=Decimal("40000.00"),
+        skladki_spoleczne_odliczone=Decimal("0.00"),
         przychod_zbycia_majatku=Decimal("0.00"),
         koszt_zbycia_majatku=Decimal("0.00"),
         zbycie_wliczone=False,

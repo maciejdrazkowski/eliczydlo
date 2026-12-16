@@ -7,6 +7,12 @@ migracja 0056); kwoty pochodzą z `podatki.rejestr_regul`.
 
 ## Tryby (cztery pierwsze cyfry kodu, wykaz kodów tytułu ZUS)
 
+Wakacje składkowe (zapis ulgi `wakacje_skladkowe` na cały miesiąc, art. 17a
+u.s.u.s.) zmieniają tylko kwoty tych trybów: 05 10/05 12 i 05 90/05 92 (art. 18d).
+Podstawą jest wtedy najniższa obowiązująca podstawa (60% prognozy dla pełnego ZUS,
+albo podstawa Małego ZUS Plus), a składki za miesiąc idą do kolumny budżetu
+(art. 16 ust. 4a), nie do ubezpieczonego.
+
 * `05 10` / `05 12` — działalność ze składkami standardowymi
   (podstawa zadeklarowana, nie niższa niż 60% prognozowanego przeciętnego
   wynagrodzenia, art. 18 ust. 8 u.s.u.s.). Kod sam nie rozstrzyga ZBIEGU: przy etacie
@@ -54,12 +60,9 @@ nie wymieniają preferencyjnej podstawy). Przy podstawie preferencyjnej
 30% minimalnego próg nie jest osiągnięty, więc kwota wychodzi zero;
 przy podstawie zadeklarowanej powyżej minimalnego — nie. Przy zbiegu i
 uldze na start (podstawy brak albo od podstawy idzie tylko zdrowotna)
-wynosi zero. Zero obejmuje też
-miesiąc zwolnienia z opłacenia składek emerytalnych i rentowych za
-wskazany miesiąc (art. 17a u.s.u.s.; art. 259 ust. 1 pkt 4 lit. o
-ustawy o rynku pracy wyłącza takie osoby z FP): kod tytułu zostaje
-05 10, a miesiąc zwolnienia jest w kartotece zapisany z zakresem
-wyłącznie zdrowotnym i bez podstawy — program rozlicza go jak zbieg.
+wynosi zero. Zero obejmuje też miesiąc wakacji składkowych (art. 17a u.s.u.s.;
+art. 259 ust. 1 pkt 4 lit. o ustawy o rynku pracy wyłącza takie osoby
+z FP): kod tytułu zostaje, a kwoty za ten miesiąc idą do budżetu.
 FGŚP dotyczy pracowników (art. 9–10 ustawy o ochronie roszczeń
 pracowniczych) — dla przedsiębiorcy bez pracowników zawsze 0,00.
 
@@ -80,7 +83,7 @@ from decimal import ROUND_HALF_UP, Decimal
 from typing import NamedTuple
 
 from eliczydlo.kpir import model as kpir_model
-from eliczydlo.podatki import rejestr_regul
+from eliczydlo.podatki import rejestr_regul, wplaty
 from eliczydlo.podatki import ubezpieczenie as podatki_ubezpieczenie
 from eliczydlo.place import kartoteka as place_kartoteka
 
@@ -127,23 +130,36 @@ class SkladkiSpoleczne:
     wypadkowe: Decimal
     fp_fs: Decimal = Decimal("0.00")
     fgsp: Decimal = Decimal("0.00")
+    #: Część kwot należnych finansowana z budżetu za wakacje składkowe (art. 16 ust. 4a).
+    budzet_emerytalne: Decimal = Decimal("0.00")
+    budzet_rentowe: Decimal = Decimal("0.00")
+    budzet_chorobowe: Decimal = Decimal("0.00")
+    budzet_wypadkowe: Decimal = Decimal("0.00")
+
+    @property
+    def budzet_suma(self) -> Decimal:
+        return (
+            self.budzet_emerytalne + self.budzet_rentowe
+            + self.budzet_chorobowe + self.budzet_wypadkowe
+        )
 
     @property
     def odliczenie_pit(self) -> Decimal:
         """Odliczenie od dochodu dla zaliczki (art. 26 ust. 1 pkt 2 lit. a
-        ustawy o PIT, t.j. Dz.U. 2026 poz. 592: składki „zapłaconych
+        ustawy o PIT, t.j. Dz.U. 2026 poz. 592: składki „zapłacone
         w roku podatkowym bezpośrednio na własne ubezpieczenia emerytalne,
-        rentowe, chorobowe oraz wypadkowe”): emerytalne + rentowe +
-        chorobowe + wypadkowe,
-        których podstawę wymiaru stanowi dochód (przychód). Składki na
-        FP i FS nie podlegają odliczeniu — przepisy podatkowe ich nie
+        rentowe, chorobowe oraz wypadkowe”): składki należne bez części
+        finansowanej z budżetu, bo ta nie jest zapłacona przez podatnika.
+        Składki na FP i FS nie podlegają odliczeniu. Przepisy podatkowe ich nie
         wymieniają (u przedsiębiorcy idą w koszty, jeśli księgowane)."""
-        return self.emerytalne + self.rentowe + self.chorobowe + self.wypadkowe
+        return self.suma
 
     @property
     def suma(self) -> Decimal:
-        """IV.37 DRA — składki społeczne do przekazania."""
-        return self.emerytalne + self.rentowe + self.chorobowe + self.wypadkowe
+        """IV.37 DRA: składki społeczne do przekazania przez ubezpieczonego:
+        należne bez części z budżetu (art. 16 ust. 4a)."""
+        nalezne = self.emerytalne + self.rentowe + self.chorobowe + self.wypadkowe
+        return nalezne - self.budzet_suma
 
     @property
     def suma_do_zaplaty(self) -> Decimal:
@@ -377,12 +393,24 @@ def _ulga_nadajaca(
 class PodstawyMZP(NamedTuple):
     """Wyliczenie podstawy Małego ZUS Plus (art. 18c u.s.u.s.)."""
 
-    #: Wzór z ust. 3–4: baza / dni × 30 × 0,5.
+    #: Wzór z ust. 3–4: przeciętny dochód × 0,5, zaokrąglony do grosza.
     wyliczona: Decimal
+    #: Podstawa po widełkach ust. 2: `wyliczona` obcięta do granic `dolna`–`gorna`.
+    podstawa: Decimal
     #: Dolna granica widełek (ust. 2): 30% minimalnego wynagrodzenia.
     dolna: Decimal
     #: Górna granica widełek (ust. 2): 60% prognozowanego przeciętnego.
     gorna: Decimal
+
+
+def granice_mzp(na_dzien: date) -> tuple[Decimal, Decimal]:
+    """Widełki podstawy Małego ZUS Plus (art. 18c ust. 2 u.s.u.s.): 30% minimalnego
+    wynagrodzenia i 60% prognozowanego przeciętnego, z reguł na `na_dzien`."""
+    minimum = rejestr_regul.wartosc(rejestr_regul.MINIMALNE_WYNAGRODZENIE, na_dzien)
+    prognoza = rejestr_regul.wartosc(rejestr_regul.ZUS_PROGNOZOWANE_WYNAGRODZENIE, na_dzien)
+    dolna = (minimum * Decimal("0.3")).quantize(_GROSZ, rounding=ROUND_HALF_UP)
+    gorna = (prognoza * Decimal("0.6")).quantize(_GROSZ, rounding=ROUND_HALF_UP)
+    return dolna, gorna
 
 
 def wylicz_podstawe_mzp(
@@ -458,26 +486,13 @@ def wylicz_podstawe_mzp(
         baza = dochod_roczny
     przecietny_miesieczny = _grosz(baza * Decimal(30) / Decimal(dni))
     wyliczona = _grosz(przecietny_miesieczny * Decimal("0.5"))
-    minimum = rejestr_regul.wartosc(rejestr_regul.MINIMALNE_WYNAGRODZENIE, na_dzien)
-    prognoza = rejestr_regul.wartosc(
-        rejestr_regul.ZUS_PROGNOZOWANE_WYNAGRODZENIE, na_dzien
+    dolna, gorna = granice_mzp(na_dzien)
+    return PodstawyMZP(
+        wyliczona=wyliczona,
+        podstawa=min(max(wyliczona, dolna), gorna),
+        dolna=dolna,
+        gorna=gorna,
     )
-    dolna = (minimum * Decimal("0.3")).quantize(_GROSZ, rounding=ROUND_HALF_UP)
-    gorna = (prognoza * Decimal("0.6")).quantize(_GROSZ, rounding=ROUND_HALF_UP)
-    if wyliczona < dolna:
-        raise PodatkiError(
-            f"Podstawa z wzoru art. 18c ({wyliczona} zł) jest niższa niż "
-            f"dolna granica {dolna} zł (30% minimalnego wynagrodzenia, "
-            "ust. 2) — przy takich liczbach Mały ZUS Plus nie przysługuje.", kod="podatki.zakres_skladek_nieobslugiwany"
-        )
-    if wyliczona > gorna:
-        raise PodatkiError(
-            f"Podstawa z wzoru art. 18c ({wyliczona} zł) przekracza górną "
-            f"granicę {gorna} zł (60% prognozowanego przeciętnego "
-            "wynagrodzenia, ust. 2) — przy takim dochodzie Mały ZUS Plus "
-            "nie ma zastosowania; rozlicz miesiące z kodem 05 10/05 12.", kod="podatki.zakres_skladek_nieobslugiwany"
-        )
-    return PodstawyMZP(wyliczona=wyliczona, dolna=dolna, gorna=gorna)
 
 
 #: Od tej liczby ubezpieczonych stopę wypadkową płatnika ustala ZUS (art. 28 ust. 2 ustawy
@@ -637,49 +652,73 @@ def _skladka_fp_fs(
     return _kwota_skladki(podstawa, stawka_fp + stawka_fs)
 
 
+def _miesiace_w_zakresie(
+    od: date, do: date | None, granica: tuple[int, int]
+) -> list[tuple[int, int]]:
+    """Miesiące kalendarzowe od `od` do `do` (albo do `granica`, gdy zapis trwa
+    nadal), nie później niż `granica` (rok, miesiąc)."""
+    rok, mies = od.year, od.month
+    koniec = granica if do is None else min((do.year, do.month), granica)
+    wynik: list[tuple[int, int]] = []
+    while (rok, mies) <= koniec:
+        wynik.append((rok, mies))
+        mies += 1
+        if mies > 12:
+            mies = 1
+            rok += 1
+    return wynik
+
+
 def _limit_mzp_36_z_60(
     conn: sqlite3.Connection, wlasciciel: int, poczatek: date
 ) -> None:
-    """Limit Małego ZUS Plus: 36 miesięcy w każdym okresie 60 miesięcy
-    (art. 18c ust. 11a–11c u.s.u.s.). Zbiera miesiące wszystkich zapisów
-    ulgi „maly_zus_plus” właściciela i sprawdza, czy dołączenie `poczatek`
-    nie przepełnia któregoś okna 60-miesięcznego."""
-    miesiace: set[tuple[int, int]] = set()
+    """Limit Małego ZUS Plus z art. 18c ust. 11a–11c u.s.u.s.: w każdym okresie
+    60 miesięcy prowadzenia działalności najwyżej 36 miesięcy z podstawą z art. 18c.
+
+    Pierwszy okres zaczyna się od pierwszego miesiąca z podstawą (ust. 11b), a każdy
+    następny od pierwszego miesiąca prowadzenia działalności po poprzednim okresie.
+    Miesiąc działalności to każdy miesiąc z co najmniej jednym dniem w kartotece,
+    miesiąc z podstawą to miesiąc zapisu ulgi „maly_zus_plus” (ust. 11c). Sprawdza
+    okresy do `poczatek` włącznie: miesiąc, który wychodzi poza 36 w swoim okresie,
+    jest odmawiany."""
+    granica = (poczatek.year, poczatek.month)
+    dzialalnosc: set[tuple[int, int]] = set()
+    z_podstawa: set[tuple[int, int]] = set()
     for o in podatki_ubezpieczenie.okresy_osoby(conn, wlasciciel):
+        dzialalnosc.update(_miesiace_w_zakresie(o.obowiazuje_od, o.obowiazuje_do, granica))
         for ulga in podatki_ubezpieczenie.ulgi_okresu(conn, o.id):
-            if ulga.rodzaj != "maly_zus_plus":
-                continue
-            do = ulga.obowiazuje_do or poczatek
-            kursor = date(ulga.obowiazuje_od.year, ulga.obowiazuje_od.month, 1)
-            while kursor <= do:
-                miesiace.add((kursor.year, kursor.month))
-                kursor = date(
-                    kursor.year + (kursor.month == 12),
-                    1 if kursor.month == 12 else kursor.month + 1,
-                    1,
+            if ulga.rodzaj == "maly_zus_plus":
+                z_podstawa.update(
+                    _miesiace_w_zakresie(ulga.obowiazuje_od, ulga.obowiazuje_do, granica)
                 )
-    miesiace.add((poczatek.year, poczatek.month))
-    for (rok, mies) in sorted(miesiace):
-        # Okno 60 miesięcy otwierane w każdym miesiącu z zapisem MZP.
-        licznik = 0
-        k = 0
-        rok_o, mies_o = rok, mies
-        while k < 60:
-            if (rok_o, mies_o) in miesiace:
-                licznik += 1
-            mies_o += 1
-            if mies_o > 12:
-                mies_o = 1
-                rok_o += 1
-            k += 1
-        if licznik > 36:
-            raise PodatkiError(
-                f"Dołączenie miesiąca {poczatek.year}-{poczatek.month:02d} "
-                "przepełnia limit Małego ZUS Plus: w oknie 60 miesięcy "
-                f"od {rok}-{mies:02d} ulga obejmowałaby {licznik} miesięcy, "
-                "a limit to 36 z 60 (art. 18c ust. 11a–11c u.s.u.s.). "
-                "Dalsze miesiące rozlicz standardowo (kod 05 10/05 12).", kod="podatki.zakres_skladek_nieobslugiwany"
-            )
+    dzialalnosc.add(granica)
+    z_podstawa.add(granica)
+    z_podstawa &= dzialalnosc
+
+    # Okresy 60 miesięcy liczy się po miesiącach działalności, od pierwszego miesiąca
+    # z podstawą. Po sześćdziesiątym miesiącu następny miesiąc działalności otwiera nowy okres.
+    od_pierwszego = min(z_podstawa)
+    liczba_w_okresie = 0
+    z_podstawa_w_okresie = 0
+    okres_otwarty = False
+    for miesiac in sorted(m for m in dzialalnosc if m >= od_pierwszego):
+        if not okres_otwarty:
+            okres_otwarty = True
+            liczba_w_okresie = 0
+            z_podstawa_w_okresie = 0
+        liczba_w_okresie += 1
+        if miesiac in z_podstawa:
+            z_podstawa_w_okresie += 1
+        if liczba_w_okresie == 60:
+            okres_otwarty = False
+    if z_podstawa_w_okresie > 36:
+        raise PodatkiError(
+            f"Dołączenie miesiąca {poczatek.year}-{poczatek.month:02d} "
+            "przepełnia limit Małego ZUS Plus: w okresie 60 miesięcy działalności "
+            f"z podstawą z art. 18c jest {z_podstawa_w_okresie} miesięcy, "
+            "a limit to 36 z 60 (art. 18c ust. 11a–11c u.s.u.s.). "
+            "Dalsze miesiące rozlicz standardowo (kod 05 10/05 12).", kod="podatki.zakres_skladek_nieobslugiwany"
+        )
 
 
 def dni_dzialalnosci_wlasciciela(
@@ -784,6 +823,52 @@ def odliczenie_miesiaca(conn: sqlite3.Connection, miesiac: str) -> OdliczenieMie
     return OdliczenieMiesiaca(miesiac, tryb.kod_tytulu, tryb.odliczenie_pit, reczna=False)
 
 
+#: Kod odmowy, gdy składka należna za miesiąc nie jest zapłacona w całości.
+KOD_SKLADKA_NIEOPLACONA = "podatki.skladka_nieoplacona"
+
+
+def odliczenie_zaplacone_w_roku(
+    conn: sqlite3.Connection, *, rok: int, miesiac_startowy: str
+) -> Decimal:
+    """Składki społeczne właściciela odliczane od dochodu roku `rok` (art. 26 ust. 1
+    pkt 2 lit. a i art. 30c ust. 2 pkt 1 ustawy o PIT).
+
+    Odliczenie działa kasowo: składka wchodzi do roku, w którym pieniądze wyszły z
+    rachunku, a nie do roku, za który się należy. Za każdy okres z wpłatą w roku
+    `rok` liczy się kwota wpłacona w tym roku, najwyżej składka należna za ten okres.
+    Nadpłata za okres nie zwiększa odliczenia.
+
+    Odmawia, gdy składka należna za miesiąc roku `rok` (od `miesiac_startowy`) nie
+    jest zapłacona w całości, czyli suma wpłat za ten okres, z dowolnym dniem wpłaty,
+    jest mniejsza niż należna. Program nie odlicza składki, której nie ma w rejestrze.
+    Brakującą wpłatę dopisuje się poleceniem `podatki wplata dodaj`.
+    """
+    rodzaj = wplaty.RODZAJ_SKLADKI_SPOLECZNE_WLASCICIELA
+    zaplacone_za_okres = wplaty.sumy_po_okresach(conn, rodzaj=rodzaj, rok=rok)
+    for miesiac in (f"{rok:04d}-{m:02d}" for m in range(1, 13)):
+        if miesiac < miesiac_startowy:
+            continue
+        naleznosc = odliczenie_miesiaca(conn, miesiac).odliczenie_pit
+        zaplacone = zaplacone_za_okres.get(miesiac, Decimal("0"))
+        if naleznosc > 0 and zaplacone < naleznosc:
+            raise PodatkiError(
+                f"Składka społeczna właściciela za {miesiac} jest należna w kwocie "
+                f"{naleznosc} zł, a zapisane wpłaty za ten okres to {zaplacone} zł. "
+                "Składki nie odlicza się bez pełnej wpłaty, więc zeznanie roku "
+                "nie zostanie policzone. CO ZROBIĆ: dopisz brakującą wpłatę poleceniem "
+                f"`podatki wplata dodaj --rodzaj {rodzaj} --okres {miesiac} --data RRRR-MM-DD "
+                "--kwota KWOTA`.",
+                kod=KOD_SKLADKA_NIEOPLACONA,
+            )
+
+    odliczenie = Decimal("0")
+    wplacone_w_roku = wplaty.sumy_za_okresy_wplaconych_w_roku(conn, rodzaj=rodzaj, rok=rok)
+    for okres, zaplacone in wplacone_w_roku.items():
+        naleznosc = odliczenie_miesiaca(conn, okres).odliczenie_pit
+        odliczenie += min(zaplacone, naleznosc)
+    return odliczenie
+
+
 def zapisz_skladke_reczna(
     conn: sqlite3.Connection, *, miesiac: str, kwota: Decimal
 ) -> tuple[int, Decimal | None]:
@@ -867,8 +952,18 @@ def tryb_skladek_w_miesiacu(conn: sqlite3.Connection, miesiac: str) -> SkladkiSp
 
     tryb = tryby.pop()
     okres = okresy[0]
+    wakacje = _wakacje_w_miesiacu(conn, okresy, poczatek, koniec)
+    if wakacje and tryb not in KOD_STANDARADOWE and tryb not in KOD_MALY_ZUS_PLUS:
+        raise PodatkiError(
+            f"W miesiącu {miesiac} jest zwolnienie z art. 17a (wakacje składkowe), "
+            f"a tytuł {podatki_ubezpieczenie.sformatuj_do_czytania(okres.kod_tytulu)} "
+            "nie jest pełnym ZUS ani Małym ZUS Plus. Program obsługuje wakacje tylko "
+            "dla tych tytułów (art. 18d u.s.u.s.).", kod="podatki.zakres_skladek_nieobslugiwany"
+        )
 
     if tryb in KOD_STANDARADOWE:
+        if wakacje:
+            return _wakacje_pelny(conn, okres, okresy, poczatek, miesiac)
         # Pełny ZUS albo zbieg — rozstrzyga kartoteka: zapisana podstawa
         # albo zakres z emerytalnym znaczy pełny ZUS; zakres wyłącznie
         # zdrowotny bez podstawy znaczy zbieg. Cokolwiek pomiędzy — odmowa,
@@ -1033,31 +1128,11 @@ def tryb_skladek_w_miesiacu(conn: sqlite3.Connection, miesiac: str) -> SkladkiSp
             )
         _zakres_jeden_w_miesiacu(okresy, miesiac)
         _odmowa_niepelnego_miesiaca(okres, poczatek, miesiac)
-        podstawa = Decimal(str(okres.podstawa_deklarowana))
-        minimum = rejestr_regul.wartosc(rejestr_regul.MINIMALNE_WYNAGRODZENIE, poczatek)
-        dolna = (minimum * Decimal("0.3")).quantize(_GROSZ, rounding=ROUND_HALF_UP)
-        if podstawa < dolna:
-            raise PodatkiError(
-                f"Zadeklarowana podstawa Małego ZUS Plus {podstawa} zł jest "
-                f"niższa niż dolna granica {dolna} zł (30% minimalnego, "
-                "art. 18c ust. 2 u.s.u.s.). Zwiększ podstawę w kartotece.", kod="podatki.zakres_skladek_nieobslugiwany"
-            )
-        # Widełki art. 18c ust. 2 mają też górny kran: 60% prognozy
-        # (5 652,00 zł w 2026 r., 6 019,80 zł w 2027 r.). Deklaracja
-        # „powyżej wzoru" (ust. 8) nie znosi widełek — podstawa ponad nie
-        # znaczy, że Mały ZUS Plus w ogóle nie przysługuje.
-        prognoza = rejestr_regul.wartosc(
-            rejestr_regul.ZUS_PROGNOZOWANE_WYNAGRODZENIE, poczatek
-        )
-        gorna = (prognoza * Decimal("0.6")).quantize(_GROSZ, rounding=ROUND_HALF_UP)
-        if podstawa > gorna:
-            raise PodatkiError(
-                f"Zadeklarowana podstawa Małego ZUS Plus {podstawa} zł jest "
-                f"wyższa niż górna granica {gorna} zł (60% prognozowanego "
-                f"przeciętnego wynagrodzenia {prognoza} zł, art. 18c ust. 2 "
-                "u.s.u.s.) — miesiąc rozlicz z kodem 05 10/05 12 od "
-                "zadeklarowanej podstawy.", kod="podatki.zakres_skladek_nieobslugiwany"
-            )
+        # Widełki art. 18c ust. 2 wiążą podstawę zadeklarowaną: poniżej 30% minimalnego
+        # przyjmuje się 30%, powyżej 60% prognozy 60%. To granice przepisu, nie wpis
+        # właściciela, więc program nie odmawia, tylko ich pilnuje.
+        dolna, gorna = granice_mzp(poczatek)
+        podstawa = min(max(Decimal(str(okres.podstawa_deklarowana)), dolna), gorna)
         _warunki_mzp_ust11(conn, wlasciciel, poczatek.year - 1, poczatek)
         _limit_mzp_36_z_60(conn, wlasciciel, poczatek)
         chorobowe_oplacana = "chorobowe" in okres.zakres_skladek
@@ -1069,6 +1144,9 @@ def tryb_skladek_w_miesiacu(conn: sqlite3.Connection, miesiac: str) -> SkladkiSp
             chorobowe_oplacana=chorobowe_oplacana,
         )
         wynik = replace(wynik, fp_fs=_skladka_fp_fs(conn, podstawa, poczatek))
+        if wakacje:
+            # Art. 18d: za miesiąc wakacji podstawą jest ta sama podstawa z art. 18c.
+            return _na_budzet_panstwa(wynik)
         return wynik
 
     raise PodatkiError(
@@ -1078,6 +1156,71 @@ def tryb_skladek_w_miesiacu(conn: sqlite3.Connection, miesiac: str) -> SkladkiSp
         "obsługiwany przez program. "
         f"{podatki_ubezpieczenie.ZAKRES_SKLADEK}", kod="podatki.zakres_skladek_nieobslugiwany"
     )
+
+
+def _wakacje_w_miesiacu(
+    conn: sqlite3.Connection,
+    okresy: tuple[podatki_ubezpieczenie.OkresUbezpieczenia, ...],
+    poczatek: date,
+    koniec: date,
+) -> bool:
+    """Czy kartoteka ma zwolnienie z art. 17a na cały miesiąc (zapis ulgi
+    „wakacje_skladkowe”). Zapis dotyczy jednego pełnego miesiąca, więc wystarczy
+    pokrycie od pierwszego do ostatniego dnia."""
+    for o in okresy:
+        for ulga in podatki_ubezpieczenie.ulgi_okresu(conn, o.id):
+            if (
+                ulga.rodzaj == "wakacje_skladkowe"
+                and ulga.obowiazuje_od <= poczatek
+                and ulga.obowiazuje_do is not None
+                and ulga.obowiazuje_do >= koniec
+            ):
+                return True
+    return False
+
+
+def _na_budzet_panstwa(wynik: SkladkiSpoleczne) -> SkladkiSpoleczne:
+    """Wakacje składkowe: składki za miesiąc finansuje budżet (art. 16 ust. 4a
+    u.s.u.s.), więc cała kwota należna trafia do kolumny budżetu, a ubezpieczony
+    płaci zero. FP i FS za ten miesiąc są zerowe (art. 259 ust. 1 pkt 4 lit. o
+    ustawy o rynku pracy)."""
+    return replace(
+        wynik,
+        fp_fs=Decimal("0.00"),
+        budzet_emerytalne=wynik.emerytalne,
+        budzet_rentowe=wynik.rentowe,
+        budzet_chorobowe=wynik.chorobowe,
+        budzet_wypadkowe=wynik.wypadkowe,
+    )
+
+
+def _wakacje_pelny(
+    conn: sqlite3.Connection,
+    okres: podatki_ubezpieczenie.OkresUbezpieczenia,
+    okresy: tuple[podatki_ubezpieczenie.OkresUbezpieczenia, ...],
+    poczatek: date,
+    miesiac: str,
+) -> SkladkiSpoleczne:
+    """Wakacje składkowe przy pełnym ZUS (kod 05 10/05 12). Podstawą jest najniższa
+    obowiązująca podstawa wymiaru (art. 18d u.s.u.s.), czyli 60% prognozowanego
+    przeciętnego wynagrodzenia z art. 18 ust. 8, a nie zadeklarowana w kartotece.
+    Zbieg bez składek społecznych nie ma czego zwalniać, więc odmowa."""
+    pelny = okres.podstawa_deklarowana is not None or "emerytalne" in okres.zakres_skladek
+    if not pelny:
+        raise PodatkiError(
+            f"Wakacje składkowe w {miesiac} wymagają okresu z pełnymi składkami "
+            "społecznymi (zakres z emerytalnym), a ten okres ma tylko zdrowotną. "
+            "Zwolnienie z art. 17a nie ma tu czego zwalniać.", kod="podatki.zakres_skladek_nieobslugiwany"
+        )
+    _zakres_jeden_w_miesiacu(okresy, miesiac)
+    kwoty = _kwoty_od_zadeklarowanej(
+        conn,
+        okres.kod_tytulu,
+        dolna_granica_pelnego_zus(poczatek),
+        poczatek,
+        chorobowe_oplacana="chorobowe" in okres.zakres_skladek,
+    )
+    return _na_budzet_panstwa(kwoty)
 
 
 def _kwoty_preferencyjne(

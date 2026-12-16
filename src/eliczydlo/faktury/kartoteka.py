@@ -333,16 +333,19 @@ def _pozycja_z_wiersza_formularza(wiersz: dict[str, Any], numer: int) -> Pozycja
         ) from e
 
 
-def suma_wierszy(wiersze: tuple[dict[str, Any], ...]) -> tuple[Decimal, Decimal, Decimal]:
+def suma_wierszy(
+    wiersze: tuple[dict[str, Any], ...], na_dzien: date
+) -> tuple[Decimal, Decimal, Decimal]:
     """(netto, VAT, brutto) wierszy formularza — pozycje liczone przez
     `faktury.model.podsumuj_pozycje`, więc to dokładnie te sumy, które
-    pójdą do XML przy zatwierdzeniu planu. Zła stawka albo napis, który
-    nie jest liczbą, to odmowa z numerem wiersza."""
+    pójdą do XML przy zatwierdzeniu planu. `na_dzien` to P_6 faktury, od którego
+    zależy procent stawki. Zła stawka albo napis, który nie jest liczbą, to
+    odmowa z numerem wiersza."""
     pozycje = tuple(
         _pozycja_z_wiersza_formularza(wiersz, numer)
         for numer, wiersz in enumerate(wiersze, start=1)
     )
-    sumy = podsumuj_pozycje(pozycje)
+    sumy = podsumuj_pozycje(pozycje, na_dzien)
     return (sumy.netto, sumy.vat, sumy.brutto)
 
 

@@ -356,7 +356,7 @@ def test_suma_wierszy_liczy_jak_xml_a_zla_pozycja_ma_numer(conn):
         _wiersz(cena="1000.00", stawka="23"),
         _wiersz(nazwa="Media", cena="364,80", stawka="8"),
     )
-    netto, vat, brutto = uslugi_kartoteka.suma_planu(wiersze)
+    netto, vat, brutto = uslugi_kartoteka.suma_planu(wiersze, date(2026, 8, 25))
     # 1000 netto + 230 VAT = 1230; 364,80 netto + 29,184 -> zaokrąglone
     # 29,18 VAT = 393,98 brutto.
     assert (netto, vat, brutto) == (
@@ -365,7 +365,7 @@ def test_suma_wierszy_liczy_jak_xml_a_zla_pozycja_ma_numer(conn):
 
     zle = _wiersz(nazwa="Zła stawka", cena="10.00", stawka="18")
     with pytest.raises(ValueError, match="Pozycja 1"):
-        uslugi_kartoteka.suma_planu((zle, _wiersz(nazwa="Dobra", cena="10.00", stawka="23")))
+        uslugi_kartoteka.suma_planu((zle, _wiersz(nazwa="Dobra", cena="10.00", stawka="23")), date(2026, 8, 25))
 
 
 def test_plan_podobnej_odmawia_braku_faktury_i_korekty(conn):

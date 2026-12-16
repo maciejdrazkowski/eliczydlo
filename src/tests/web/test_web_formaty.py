@@ -77,6 +77,7 @@ def test_widok_pit36l_pokazuje_strate_i_podstawe_przed_odliczeniem():
         remanent_koncowy=Decimal("0"),
         korekta_remanentowa=Decimal("0"),
         dochod_roczny=Decimal("80000.00"),
+        odliczenie_skladek_spolecznych=Decimal("0.00"),
         skladka_zdrowotna_roczna=Decimal("0.00"),
         skladka_zdrowotna_zaplacona_w_roku=Decimal("0.00"),
         odliczenie_skladki_zdrowotnej=Decimal("0.00"),

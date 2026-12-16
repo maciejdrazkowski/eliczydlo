@@ -40,6 +40,7 @@ ADAPTERY: dict[str, str] = {
     "faktura_email": "wyslij_fakture_email",
     "podsumowanie_email": "wyslij_podsumowanie_email",
     "aktualizacja_sprawdz": "sprawdz_aktualizacje_programu",
+    "srodek_przyjmij": "przyjmij_srodek_trwaly",
 }
 
 

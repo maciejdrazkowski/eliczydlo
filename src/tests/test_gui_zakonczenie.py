@@ -1,0 +1,160 @@
+"""Sekcja „Zakończenie działalności” na ekranie Remanenty (`gui/zakonczenie_dzialalnosci.py`).
+
+Wzorem `test_gui_remanenty.py`: ekran przez wątek roboczy, fixtury z `tests.conftest`
+(`pomost_zadan`, `oznacz_podmiot`). Dialogi i potwierdzenia podmieniane są przez
+`monkeypatch`, bo test sprawdza skutek w bazie i w treści komunikatu, nie klikanie.
+
+Wartości liczone ręcznie: remanent końcowy na dzień zakończenia, wykaz bez składników
+(zdanie „nie ma składników”), a zapis daty zostawia jeden wpis w dzienniku zdarzeń."""
+
+from __future__ import annotations
+
+from datetime import date
+
+import pytest
+
+pytest.importorskip("PySide6", reason="test GUI wymaga PySide6 (extras `gui`)")
+pytestmark = pytest.mark.gui
+
+from PySide6.QtWidgets import QDialog, QMessageBox, QPushButton  # noqa: E402
+
+from eliczydlo.core import db  # noqa: E402
+from eliczydlo.core.config import Konfiguracja  # noqa: E402
+from eliczydlo.gui import zakonczenie_dzialalnosci as ekran_zakonczenia  # noqa: E402
+from eliczydlo.gui.screens.remanenty import EkranRemanenty  # noqa: E402
+from eliczydlo.gui.watek_bazy import WatekBazy  # noqa: E402
+from tests.conftest import NIP_TESTOWY, oznacz_podmiot  # noqa: E402
+
+ROK = 2026
+KONIEC = date(ROK, 12, 31)
+
+
+def _cfg(tmp_path, *, z_zakonczeniem: bool) -> Konfiguracja:
+    dzialalnosc: dict = {"data_rozpoczecia": date(ROK, 1, 1)}
+    if z_zakonczeniem:
+        dzialalnosc["data_zakonczenia"] = KONIEC
+    return Konfiguracja(
+        katalog_glowny=tmp_path,
+        dane_surowe={
+            "baza": {"migracja_przy_starcie": True},
+            "harmonogram": {"system": "schtasks"},
+            "firma": {"nazwa": "Testowa Firma", "nip": NIP_TESTOWY, "forma_prawna": "jdg"},
+            "podatnik": {"imie": "Jan", "nazwisko": "Testowy"},
+            "dzialalnosc": dzialalnosc,
+            "sciezki": {"eksport": "eksport", "baza_danych": "test.db"},
+            "ksef": {"srodowisko_domyslne": "test"},
+            "podatki": {},
+            "jpk": {},
+        },
+    )
+
+
+@pytest.fixture
+def uruchom_watek(qtbot, pomost_zadan):
+    """Fabryka wątku bazy na świeżej bazie. Każdy wątek zatrzymuje się po teście."""
+    watki: list[WatekBazy] = []
+
+    def fabryka(tmp_path, *, z_zakonczeniem: bool):
+        cfg, watek = _uruchom(qtbot, pomost_zadan, tmp_path, z_zakonczeniem=z_zakonczeniem)
+        watki.append(watek)
+        return cfg, watek
+
+    yield fabryka
+    for watek in watki:
+        watek.zatrzymaj()
+        watek.wait()
+
+
+def _uruchom(qtbot, pomost_zadan, tmp_path, *, z_zakonczeniem: bool):
+    cfg = _cfg(tmp_path, z_zakonczeniem=z_zakonczeniem)
+    sciezka_bazy = tmp_path / "test.db"
+    conn_setup = db.polacz(sciezka_bazy)
+    db.migruj(conn_setup)
+    oznacz_podmiot(conn_setup)
+    conn_setup.close()
+
+    watek = WatekBazy(cfg, sciezka_bazy)
+    pomost_zadan.sledz(watek)
+    with qtbot.waitSignal(watek.gotowy, timeout=5000):
+        watek.start()
+    return cfg, watek
+
+
+def _zbuduj_ekran(qtbot, cfg, watek) -> EkranRemanenty:
+    ekran = EkranRemanenty(cfg, watek)
+    qtbot.addWidget(ekran)
+    ekran._pole_rok.setValue(ROK)
+    return ekran
+
+
+def _czekaj_na_stan(qtbot, pomost_zadan, ekran) -> None:
+    with pomost_zadan.czekaj_na(qtbot, ekran_zakonczenia._POL_STAN):
+        ekran._zakonczenie.odswiez()
+
+
+def _przyciski(ekran) -> dict[str, QPushButton]:
+    sekcja = ekran._zakonczenie
+    return {
+        "zapisz": sekcja._przycisk_zapisz,
+        "spis": sekcja._przycisk_spis,
+        "wykaz": sekcja._przycisk_wykaz,
+    }
+
+
+def test_bez_daty_w_configu_sekcja_pokazuje_trwanie_i_blokuje_spis(qtbot, tmp_path, pomost_zadan, uruchom_watek):
+    cfg, watek = uruchom_watek(tmp_path, z_zakonczeniem=False)
+    ekran = _zbuduj_ekran(qtbot, cfg, watek)
+
+    _czekaj_na_stan(qtbot, pomost_zadan, ekran)
+
+    assert "Działalność trwa" in ekran._zakonczenie._opis.text()
+    przyciski = _przyciski(ekran)
+    assert przyciski["zapisz"].isEnabled()
+    assert not przyciski["spis"].isEnabled()
+    assert not przyciski["wykaz"].isEnabled()
+
+
+def test_z_data_w_configu_sekcja_pokazuje_skutki_i_odblokowuje_spis(qtbot, tmp_path, pomost_zadan, uruchom_watek):
+    cfg, watek = uruchom_watek(tmp_path, z_zakonczeniem=True)
+    ekran = _zbuduj_ekran(qtbot, cfg, watek)
+
+    _czekaj_na_stan(qtbot, pomost_zadan, ekran)
+
+    assert "2026-12-31" in ekran._zakonczenie._opis.text()
+    przyciski = _przyciski(ekran)
+    assert not przyciski["zapisz"].isEnabled()
+    assert przyciski["spis"].isEnabled()
+    assert przyciski["wykaz"].isEnabled()
+
+
+def test_zapis_zakonczenia_przez_dialog_zostawia_slad_w_dzienniku(
+    qtbot, tmp_path, pomost_zadan, uruchom_watek, monkeypatch
+):
+    cfg, watek = uruchom_watek(tmp_path, z_zakonczeniem=False)
+    ekran = _zbuduj_ekran(qtbot, cfg, watek)
+    _czekaj_na_stan(qtbot, pomost_zadan, ekran)
+    monkeypatch.setattr(ekran_zakonczenia._DialogDaty, "exec", lambda self: QDialog.DialogCode.Accepted)
+    monkeypatch.setattr(ekran_zakonczenia._DialogDaty, "data", lambda self: KONIEC)
+    monkeypatch.setattr(QMessageBox, "question", lambda *a, **k: QMessageBox.StandardButton.Yes)
+    komunikaty: list[str] = []
+    monkeypatch.setattr(QMessageBox, "information", lambda self, tytul, tekst, *a: komunikaty.append(tekst))
+
+    with pomost_zadan.czekaj_na(qtbot, ekran_zakonczenia._POL_ZAPISZ_ZAKONCZENIE):
+        ekran._zakonczenie._zapisz_zakonczenie()
+
+    qtbot.waitUntil(lambda: any("data_zakonczenia" in t for t in komunikaty), timeout=5000)
+    assert any("Wklej do config.toml" in t for t in komunikaty)
+
+
+def test_wykaz_bez_skladnikow_mowi_zdaniem(qtbot, tmp_path, pomost_zadan, uruchom_watek, monkeypatch):
+    cfg, watek = uruchom_watek(tmp_path, z_zakonczeniem=True)
+    ekran = _zbuduj_ekran(qtbot, cfg, watek)
+    _czekaj_na_stan(qtbot, pomost_zadan, ekran)
+    komunikaty: list[str] = []
+    monkeypatch.setattr(QMessageBox, "information", lambda self, tytul, tekst, *a: komunikaty.append(tekst))
+
+    with pomost_zadan.czekaj_na(qtbot, ekran_zakonczenia._POL_WYKAZ):
+        ekran._zakonczenie._pokaz_wykaz()
+
+    qtbot.waitUntil(lambda: bool(komunikaty), timeout=5000)
+    assert komunikaty == ["Na dzień zakończenia nie ma składników majątku w ewidencji."]
