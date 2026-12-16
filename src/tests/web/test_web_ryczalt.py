@@ -12,7 +12,7 @@ import pytest
 
 from eliczydlo.podatki import profil as podatki_profil
 from eliczydlo.uslugi import ryczalt as uslugi_ryczalt
-from tests.conftest import kontekst_testowy
+from tests.conftest import kontekst_testowy, zasiej_zus_wlasciciela
 from tests.web.mapa_pokrycia import pokrywa_mutacje
 from tests.web.pomocnicze_ekranow import liczba_dziennika
 
@@ -212,7 +212,8 @@ def test_zeznanie_pit28_xml_odmawia_roku_bez_wzoru_bez_pliku(klient, csrf_sesji,
     assert not (ustawienia.cfg.sciezka("eksport") / "2027-pit28.xml").exists()
 
 
-def test_zeznanie_pit28_xml_bez_adresu_odmawia_bez_pliku(klient, csrf_sesji, ustawienia):
+def test_zeznanie_pit28_xml_bez_adresu_odmawia_bez_pliku(klient, csrf_sesji, ustawienia, baza_ksiegowa):
+    zasiej_zus_wlasciciela(baza_ksiegowa, rok=2026)
     odp = klient.post(
         "/ryczalt/pit28-xml",
         data={"csrf": csrf_sesji, "token_operacji": TOKEN, "rok": "2026"},

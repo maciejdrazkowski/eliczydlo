@@ -75,6 +75,7 @@ from __future__ import annotations
 
 import calendar
 import re
+from collections.abc import Iterable
 from eliczydlo.bledy import NieprawidloweDaneError, PodatkiError
 import sqlite3
 from dataclasses import dataclass, replace
@@ -830,27 +831,24 @@ def odliczenie_miesiaca(conn: sqlite3.Connection, miesiac: str) -> OdliczenieMie
 KOD_SKLADKA_NIEOPLACONA = "podatki.skladka_nieoplacona"
 
 
-def odliczenie_zaplacone_w_roku(
-    conn: sqlite3.Connection, *, rok: int, miesiac_startowy: str
-) -> Decimal:
-    """Składki społeczne właściciela odliczane od dochodu roku `rok` (art. 26 ust. 1
-    pkt 2 lit. a i art. 30c ust. 2 pkt 1 ustawy o PIT).
+def sprawdz_zaplacone_za_miesiace(
+    conn: sqlite3.Connection, *, rok: int, miesiace: Iterable[str]
+) -> None:
+    """Odmowa, gdy składka społeczna należna za któryś z `miesiace` roku `rok` nie jest
+    zapłacona w całości. Wspólna kontrola zeznań z odliczeniem kasowym: PIT-36L
+    (`odliczenie_zaplacone_w_roku`) i PIT-28 (miesiące na ryczałcie).
 
-    Odliczenie działa kasowo: składka wchodzi do roku, w którym pieniądze wyszły z
-    rachunku, a nie do roku, za który się należy. Za każdy okres z wpłatą w roku
-    `rok` liczy się kwota wpłacona w tym roku, najwyżej składka należna za ten okres.
-    Nadpłata za okres nie zwiększa odliczenia.
+    Liczy się suma wpłat za okres z dowolnym dniem wpłaty, bo pytanie brzmi, czy składka
+    za miesiąc jest zapłacona. Rok, w którym wpłata wchodzi do odliczenia, rozstrzyga osobno
+    `sumy_za_okresy_wplaconych_w_roku`. Miesiąc, za który kartoteka nie każe płacić składek,
+    nie odmawia.
 
-    Odmawia, gdy składka należna za miesiąc roku `rok` (od `miesiac_startowy`) nie
-    jest zapłacona w całości, czyli suma wpłat za ten okres, z dowolnym dniem wpłaty,
-    jest mniejsza niż należna. Program nie odlicza składki, której nie ma w rejestrze.
-    Brakującą wpłatę dopisuje się poleceniem `podatki wplata dodaj`.
+    Program nie odlicza składki, której nie ma w rejestrze. Brakującą wpłatę dopisuje się
+    poleceniem `podatki wplata dodaj`.
     """
     rodzaj = wplaty.RODZAJ_SKLADKI_SPOLECZNE_WLASCICIELA
     zaplacone_za_okres = wplaty.sumy_po_okresach(conn, rodzaj=rodzaj, rok=rok)
-    for miesiac in (f"{rok:04d}-{m:02d}" for m in range(1, 13)):
-        if miesiac < miesiac_startowy:
-            continue
+    for miesiac in miesiace:
         naleznosc = odliczenie_miesiaca(conn, miesiac).odliczenie_pit
         zaplacone = zaplacone_za_okres.get(miesiac, Decimal("0"))
         if naleznosc > 0 and zaplacone < naleznosc:
@@ -863,6 +861,32 @@ def odliczenie_zaplacone_w_roku(
                 "--kwota KWOTA`.",
                 kod=KOD_SKLADKA_NIEOPLACONA,
             )
+
+
+def odliczenie_zaplacone_w_roku(
+    conn: sqlite3.Connection, *, rok: int, miesiac_startowy: str
+) -> Decimal:
+    """Składki społeczne właściciela odliczane od dochodu roku `rok` (art. 26 ust. 1
+    pkt 2 lit. a i art. 30c ust. 2 pkt 1 ustawy o PIT).
+
+    Odliczenie działa kasowo: składka wchodzi do roku, w którym pieniądze wyszły z
+    rachunku, a nie do roku, za który się należy. Za każdy okres z wpłatą w roku
+    `rok` liczy się kwota wpłacona w tym roku, najwyżej składka należna za ten okres.
+    Nadpłata za okres nie zwiększa odliczenia.
+
+    Odmawia, gdy składka należna za miesiąc roku `rok` (od `miesiac_startowy`) nie
+    jest zapłacona w całości (`sprawdz_zaplacone_za_miesiace`).
+    """
+    rodzaj = wplaty.RODZAJ_SKLADKI_SPOLECZNE_WLASCICIELA
+    sprawdz_zaplacone_za_miesiace(
+        conn,
+        rok=rok,
+        miesiace=[
+            miesiac
+            for miesiac in (f"{rok:04d}-{m:02d}" for m in range(1, 13))
+            if miesiac >= miesiac_startowy
+        ],
+    )
 
     odliczenie = Decimal("0")
     wplacone_w_roku = wplaty.sumy_za_okresy_wplaconych_w_roku(conn, rodzaj=rodzaj, rok=rok)
