@@ -305,10 +305,12 @@ def _dra_cz2(
     platnik: podatki_ubezpieczenie.Ubezpieczony,
     tryb: podatki_skladki_spoleczne.SkladkiSpoleczne,
 ) -> kedu.DaneDraCz2 | None:
-    """Blok ZUSDRA2 za `okres`, albo None, gdy DRA za ten miesiąc go nie niesie.
+    """Blok cz. II za `okres`, albo None, gdy ten miesiąc go nie niesie. Ten sam blok idzie do
+    ZUSDRA2 płatnika bez osób (`dra_kedu`) i do ZUSRCA2 płatnika z osobami (`dra_rca_kedu_platnika`,
+    art. 18c ust. 9 pkt 1 u.s.u.s.: imienny raport miesięczny, gdy są osoby w RCA).
 
-    Niesie go DRA za styczeń albo za pierwszy miesiąc Małego ZUS Plus w roku, z kodem 05 90/05 92
-    (art. 18c ust. 9 pkt 2 u.s.u.s. w zw. z art. 46 ust. 4 pkt 3a). Dane biorą się z programu, nie
+    Niesie go DRA (albo RCA) za styczeń albo za pierwszy miesiąc Małego ZUS Plus w roku, z kodem 05 90/05 92
+    (art. 18c ust. 9 u.s.u.s. w zw. z art. 46 ust. 4 pkt 3a). Dane biorą się z programu, nie
     z domysłu: przychód i dochód za rok poprzedni z zamkniętego roku KPiR, forma opodatkowania z
     profilu obowiązującego 31 grudnia tego roku, podstawa z `tryb` (wyliczona i zatwierdzona przez
     właściciela). Odmowa, gdy forma zmieniała się w roku (program nie rozbija kwot na formy)
@@ -467,7 +469,7 @@ def opis_wyniku(wynik: PlikDraKedu) -> str:
             f"Do zapłaty (IX.02): {wynik.do_zaplaty:.2f} zł, w tym składka "
             f"zdrowotna {wynik.skladka:.2f} zł",
             *_wiersze_rocznego(wynik.doplata_roczna, wynik.zwrot_roczny),
-            *_wiersz_cz2(wynik.dra_cz2, wynik.okres),
+            *_wiersz_cz2(wynik.dra_cz2, wynik.okres, dokument="DRA", pkt=2),
             f"Zapisano: {wynik.sciezka}",
             f"SHA-256: {wynik.sha256}",
             ZDANIE_IMPORT_EPLATNIKA,
@@ -475,13 +477,14 @@ def opis_wyniku(wynik: PlikDraKedu) -> str:
     )
 
 
-def _wiersz_cz2(cz2: kedu.DaneDraCz2 | None, okres: str) -> tuple[str, ...]:
-    """Blok ZUSDRA2 w wydruku: kwoty, z których program go zbudował (art. 18c ust. 9 pkt 2)."""
+def _wiersz_cz2(cz2: kedu.DaneDraCz2 | None, okres: str, *, dokument: str, pkt: int) -> tuple[str, ...]:
+    """Blok cz. II w wydruku (ZUSDRA2 albo ZUSRCA2): kwoty, z których program go zbudował. `pkt` to
+    art. 18c ust. 9 pkt 2 dla DRA (deklaracja rozliczeniowa) albo pkt 1 dla RCA (imienny raport miesięczny)."""
     if cz2 is None:
         return ()
     rok_dochodu = int(okres[:4]) - 1
     return (
-        f"DRA cz. II (ZUSDRA2, art. 18c ust. 9 pkt 2): przychód za {rok_dochodu} {cz2.przychod:.2f} zł, "
+        f"{dokument} cz. II (ZUS{dokument}2, art. 18c ust. 9 pkt {pkt}): przychód za {rok_dochodu} {cz2.przychod:.2f} zł, "
         f"dochód za {rok_dochodu} {cz2.dochod:.2f} zł, forma {cz2.forma}, podstawa na {okres[:4]} "
         f"{cz2.podstawa:.2f} zł",
     )
@@ -622,6 +625,8 @@ class PlikDraRcaKedu:
     #: Nadpłata z rocznego rozliczenia (III.F p20). Nie pomniejsza VI.07 ani IX.02: poradnik ZUS DRA (przypis 8)
     #: każe ją zaliczyć z urzędu na poczet składek albo zwrócić po wniosku płatnika.
     zwrot_roczny: Decimal = _ZERO
+    #: ZUSRCA2 (RCA cz. II) w tym pliku; `None`, gdy właściciel w tym miesiącu go nie niesie.
+    cz2: kedu.DaneDraCz2 | None = None
 
 
 @dataclass
@@ -732,13 +737,14 @@ def _zbierz_osoby(
 
 def _platnik_jdg(
     cfg: Konfiguracja, conn: sqlite3.Connection, okres: str, dzis: date
-) -> tuple[kedu_platnika.PlatnikOsoba, _ZbiorOsoby, Decimal, Decimal]:
+) -> tuple[kedu_platnika.PlatnikOsoba, _ZbiorOsoby, Decimal, Decimal, kedu.DaneDraCz2 | None]:
     """Właściciel JDG z pracownikami (E3d) jako płatnik składek za siebie. Jego
     blok III niesie składki z `tryb_skladek_w_miesiacu` i zdrowotną z
     `deklaracja.skladka_za_miesiac_wg_profilu`, czyli te same kwoty, które
     `dra_kedu` wpisuje do własnej deklaracji. Zwraca tożsamość płatnika (II,
     osoba fizyczna), blok właściciela, FP+FS i FGŚ z `tryb` (FGŚ przy
-    samozatrudnieniu to 0,00)."""
+    samozatrudnieniu to 0,00) oraz blok cz. II właściciela na Małym ZUS Plus
+    (`None` poza styczniem i pierwszym miesiącem tej formy)."""
     uslugi_kpir.wymagaj_kpir(cfg)
     sprawdz_okres_w_zakresie_dzialalnosci(cfg, okres)
     imie, nazwisko, data_urodzenia = _dane_podatnika(cfg)
@@ -783,7 +789,8 @@ def _platnik_jdg(
     )
     if okres.endswith("-04"):
         wlasciciel.roczna = _roczne_rozliczenie_wlasciciela(cfg, conn, okres, dzis, tryb.kod_tytulu)
-    return tozsamosc, wlasciciel, tryb.fp_fs, tryb.fgsp
+    cz2 = _dra_cz2(conn, okres, platnik, tryb)
+    return tozsamosc, wlasciciel, tryb.fp_fs, tryb.fgsp, cz2
 
 
 def _roczne_rozliczenie_wlasciciela(
@@ -1020,8 +1027,9 @@ def _dane_platnika(
         )
     platnik_osoba: kedu_platnika.PlatnikOsoba | None = None
     nazwa_skrocona: str | None = None
+    cz2: kedu.DaneDraCz2 | None = None
     if cfg.forma_prawna == "jdg":
-        platnik_osoba, wlasciciel, fp_wlasciciela, fgsp_wlasciciela = _platnik_jdg(cfg, conn, okres, dzis)
+        platnik_osoba, wlasciciel, fp_wlasciciela, fgsp_wlasciciela, cz2 = _platnik_jdg(cfg, conn, okres, dzis)
         # PESEL właściciela nie wejdzie na listę jako pracownik: kartoteka odmawia
         # umowy na PESEL z rolą 'wlasciciel' (`place.osoba`), więc klucz nie zderzy się.
         zbiory[(wlasciciel.pesel, wlasciciel.kod)] = wlasciciel
@@ -1101,6 +1109,7 @@ def _dane_platnika(
         zasilki_z_ubezpieczenia_chorobowego=zasilki_z_ubezpieczenia_chorobowego,
         zasilki_wypadkowe=zasilki_wypadkowe,
         wynagrodzenie_od_zasilkow=place_zasilki.wynagrodzenie_platnika_od_zasilkow(wynagrodzenie_podstawa),
+        cz2=cz2,
     )
 
 
@@ -1159,6 +1168,7 @@ def dra_rca_kedu_platnika(
         zwrot_roczny=sum(
             (o.roczna.zwrot for o in dane.osoby if o.roczna is not None), _ZERO
         ),
+        cz2=dane.cz2,
     )
 
 
@@ -1176,6 +1186,7 @@ def opis_wyniku_platnika(wynik: PlikDraRcaKedu) -> str:
             f"FP, FS i FGŚP (VII.03): {wynik.fp_fs_fgsp:.2f} zł",
             f"Zasiłki do potrącenia (V.05): {wynik.zasilki_do_potracenia:.2f} zł",
             f"Do zapłaty (IX.02): {wynik.do_zaplaty:.2f} zł",
+            *_wiersz_cz2(wynik.cz2, wynik.okres, dokument="RCA", pkt=1),
             f"Zapisano: {wynik.sciezka}",
             f"SHA-256: {wynik.sha256}",
             ZDANIE_IMPORT_EPLATNIKA,

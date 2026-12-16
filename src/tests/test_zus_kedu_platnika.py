@@ -44,13 +44,14 @@ from eliczydlo.bledy import KonfiguracjaError, NieprawidloweDaneError, PodatkiEr
 from eliczydlo.core import db
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.klienci import polecenia
+from eliczydlo.podatki import profil as podatki_profil
 from eliczydlo.podatki import skladka_roczna, skladki_spoleczne
 from eliczydlo.podatki import ubezpieczenie as podatki_ubezpieczenie
 from eliczydlo.uslugi import place as uslugi_place
 from eliczydlo.uslugi import podatki as uslugi_podatki
 from eliczydlo.uslugi import zus as uslugi_zus
 from eliczydlo.zus import kedu_platnika
-from eliczydlo.zus.kedu import PRZESTRZEN_NAZW
+from eliczydlo.zus.kedu import PRZESTRZEN_NAZW, DaneDraCz2
 from tests.conftest import NIP_TESTOWY, czas_pracy_tak, oznacz_podmiot, zasiej_ksiege_2025_z_nadplata
 
 PESEL_PRACOWNIK = "90010100009"  # 1990-01-01, jak w test_place_lista.py
@@ -1604,3 +1605,120 @@ def test_roczne_rozliczenie_poza_kodem_0510_odmawia(tmp_path, conn):
     with pytest.raises(NieprawidloweDaneError) as blad:
         uslugi_zus._roczne_rozliczenie_wlasciciela(cfg, conn, "2026-04", DZIS, "054000")
     assert blad.value.kod == "zus.dra_rca_roczne_kod"
+
+
+# --- RCA cz. II (ZUSRCA2): właściciel JDG na Małym ZUS Plus, płatnik zgłasza osoby ---
+
+ZAKRES_MZP = ("emerytalne", "rentowe", "chorobowe", "wypadkowe")
+PODSTAWA_MZP_RCA = "2465.76"
+
+
+def _wlasciciel_mzp(conn: sqlite3.Connection) -> None:
+    """Właściciel 05 90 00 od 1.01.2025 z zakresem jak w MZP i podstawą 2 465,76 zł (jak `_baza_mzp`
+    w test_zus_kedu.py), ulga maly_zus_plus. Profil podatkowy dokłada wołający."""
+    uid = podatki_ubezpieczenie.zapisz_ubezpieczonego(
+        conn, imie="Jan", nazwisko="Testowy", pesel=PESEL_WLASCICIEL, rola="wlasciciel"
+    )
+    podatki_ubezpieczenie.zapisz_okres(
+        conn,
+        ubezpieczony_id=uid,
+        kod_tytulu="05 90 00",
+        obowiazuje_od=date(2025, 1, 1),
+        obowiazuje_do=None,
+        podstawa_zdrowotnej="dochod",
+        zakres_skladek=ZAKRES_MZP,
+        podstawa_deklarowana=PODSTAWA_MZP_RCA,
+    )
+    okres_id = conn.execute("SELECT id FROM okres_ubezpieczenia").fetchone()[0]
+    podatki_ubezpieczenie.zapisz_ulge(
+        conn,
+        okres_ubezpieczenia_id=okres_id,
+        rodzaj="maly_zus_plus",
+        obowiazuje_od=date(2025, 1, 1),
+        obowiazuje_do=None,
+        podstawa_prawna="art. 18c ustawy o systemie ubezpieczeń społecznych",
+    )
+
+
+def test_jdg_mzp_w_styczniu_niesie_zusrca2_z_danymi_wlasciciela(tmp_path, conn, kontekst):
+    # Styczeń 2026: właściciel na Małym ZUS Plus zgłasza w tym samym płatniku Annę (lista za grudzień 2025,
+    # wypłata 10.01.2026). Blok cz. II (art. 18c ust. 9 pkt 1 u.s.u.s., imienny raport miesięczny) niesie to,
+    # co DRA cz. II niesie dla właściciela bez osób: przychód i dochód za 2025 z `zasiej_ksiege_2025_z_nadplata`
+    # (5 000,00 zł × 12, bez kosztów: 60 000,00 i 60 000,00), podstawę 2 465,76 z kartoteki, formę liniową.
+    cfg = _cfg(tmp_path, forma="jdg", rozpoczecie=date(2025, 1, 1))
+    _wlasciciel_mzp(conn)
+    zasiej_ksiege_2025_z_nadplata(conn)
+    _stopa_od_2025(cfg, conn, kontekst)
+    umowa_id = _umowa(
+        cfg, conn, kontekst, imie="Anna", nazwisko="Testowa", obowiazuje_od_tekst="2025-01-01"
+    )
+    _lista_zatwierdzona(cfg, conn, kontekst, "2025-12", [(umowa_id, "6000.00")])
+
+    wynik = uslugi_zus.dra_rca_kedu_platnika(cfg, conn, "2026-01", dzis=DZIS)
+
+    assert wynik.cz2 == DaneDraCz2(
+        przychod=Decimal("60000.00"),
+        dochod=Decimal("60000.00"),
+        podstawa=Decimal(PODSTAWA_MZP_RCA),
+        forma="liniowy",
+    )
+    xml = etree.fromstring(wynik.xml)
+    assert xml.xpath("/k:KEDU/k:ZUSDRA2", namespaces=NS) == []
+    rca2 = xml.xpath("/k:KEDU/k:ZUSRCA2", namespaces=NS)
+    assert len(rca2) == 1 and rca2[0].get("id_dokumentu") == "3"
+    assert _pole(xml, "/k:KEDU/k:ZUSRCA2/k:I/k:p1") == "01"
+    assert _pole(xml, "/k:KEDU/k:ZUSRCA2/k:I/k:p2") == "2026"
+    assert _pole(xml, "/k:KEDU/k:ZUSRCA2/k:II/k:p3") == PESEL_WLASCICIEL
+    assert _pole(xml, "/k:KEDU/k:ZUSRCA2/k:III/k:p1") == "60000.00"
+    assert _pole(xml, "/k:KEDU/k:ZUSRCA2/k:III/k:p2") == PODSTAWA_MZP_RCA
+    assert _pole(xml, "/k:KEDU/k:ZUSRCA2/k:III/k:p3") == "60000.00"
+    assert _pole(xml, "/k:KEDU/k:ZUSRCA2/k:IV/k:p5") == "60000.00"
+    assert _pole(xml, "/k:KEDU/k:ZUSRCA2/k:IV/k:p6") == "60000.00"
+    assert _pole(xml, "/k:KEDU/k:ZUSRCA2/k:V/k:p1") == DZIS.isoformat()
+    # Blok RCA właściciela jak zawsze z kodem 05 90 00 i składkami z tego samego trybu.
+    assert _pole(_blok_rca(xml, PESEL_WLASCICIEL), "k:B/k:p1/k:p1") == "0590"
+    assert "RCA cz. II (ZUSRCA2, art. 18c ust. 9 pkt 1): przychód za 2025 60000.00 zł" in (
+        uslugi_zus.opis_wyniku_platnika(wynik)
+    )
+
+
+def test_jdg_mzp_w_styczniu_bez_zamknietego_roku_odmawia_bez_pliku(tmp_path, conn, kontekst):
+    # Bez zamkniętego 2025 roku w KPiR program nie zna przychodu i dochodu do bloku cz. II: odmowa przed plikiem.
+    cfg = _cfg(tmp_path, forma="jdg", rozpoczecie=date(2025, 1, 1))
+    _wlasciciel_mzp(conn)
+    podatki_profil.zapisz(
+        conn,
+        obowiazuje_od=date(2025, 1, 1),
+        obowiazuje_do=None,
+        forma_opodatkowania="liniowy",
+        status_vat="czynny",
+        czestotliwosc_jpk="miesieczna",
+        kod_urzedu_skarbowego="1435",
+        nazwa_urzedu="US Warszawa-Śródmieście",
+        adres_urzedu="ul. Marszałkowska 100/102, 00-017 Warszawa",
+    )
+    _stopa_od_2025(cfg, conn, kontekst)
+    umowa_id = _umowa(
+        cfg, conn, kontekst, imie="Anna", nazwisko="Testowa", obowiazuje_od_tekst="2025-01-01"
+    )
+    _lista_zatwierdzona(cfg, conn, kontekst, "2025-12", [(umowa_id, "6000.00")])
+
+    with pytest.raises(PodatkiError) as blad:
+        uslugi_zus.dra_rca_kedu_platnika(cfg, conn, "2026-01", dzis=DZIS)
+
+    assert blad.value.kod == "zus.dra_cz2_rok_niezamkniety"
+    assert not uslugi_zus.sciezka_pliku_platnika(cfg, "2026-01").exists()
+
+
+def test_jdg_bez_mzp_rca_bez_zusrca2(tmp_path, conn, kontekst):
+    # Właściciel 05 10 na pełnym ZUS: blok cz. II nie powstaje, a wydruk go nie wymienia.
+    cfg = _cfg(tmp_path, forma="jdg")
+    _wlasciciel_jdg(conn)
+    _anna_zatwierdzona(cfg, conn, kontekst)
+
+    wynik = uslugi_zus.dra_rca_kedu_platnika(cfg, conn, "2026-12", dzis=DZIS)
+
+    assert wynik.cz2 is None
+    xml = etree.fromstring(wynik.xml)
+    assert xml.xpath("/k:KEDU/k:ZUSRCA2", namespaces=NS) == []
+    assert "RCA cz. II" not in uslugi_zus.opis_wyniku_platnika(wynik)

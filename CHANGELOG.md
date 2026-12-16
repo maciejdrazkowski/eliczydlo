@@ -6,6 +6,7 @@ Plik prowadzi zmiany widoczne dla użytkownika, od wersji 0.1.0. Nowe wpisy traf
 
 ### Dodano
 
+- DRA i RCA płatnika z właścicielem JDG na Małym ZUS Plus w styczniu albo w pierwszym miesiącu tej formy niesie blok ZUSRCA2 (RCA cz. II, art. 18c ust. 9 pkt 1 ustawy o systemie ubezpieczeń społecznych) z przychodem, dochodem, formą opodatkowania i podstawą za poprzedni rok.
 - Wakacje składkowe (art. 17a ustawy o systemie ubezpieczeń społecznych): ulga `wakacje_skladkowe` na jeden pełny miesiąc (`podatki ulga-skladkowa --rodzaj wakacje_skladkowe`, to samo w oknie i na stronie). Za ten miesiąc składki z pełnego ZUS albo Małego ZUS Plus finansuje budżet (art. 16 ust. 4a), ubezpieczony płaci zero, a DRA wpisuje je w kolumnie budżetu. Migracja 0136.
 - Składki społeczne właściciela JDG (emerytalne, rentowe, chorobowe, wypadkowe) w ewidencji wpłat jako rodzaj `skladki_spoleczne_wlasciciela`: `podatki wplata dodaj --rodzaj skladki_spoleczne_wlasciciela --okres RRRR-MM --data RRRR-MM-DD --kwota KWOTA`, to samo w oknie i na stronie. Zeznania roczne PIT-36L, PIT-36 i roczne rozliczenie składki zdrowotnej odliczają je od dochodu kasowo, według dnia wpłaty (art. 26 ust. 1 pkt 2 lit. a ustawy o PIT). Za miesiąc bez pełnej wpłaty rozliczenie odmawia i podaje polecenie, którym dopisać wpłatę. Migracja 0135.
 - Korekta złożonego zeznania PIT-36L (`podatki pit36l-xml --rok RRRR --korekta`) oraz korekta JPK_V7M i JPK_V7K (`jpk v7m|v7k --okres RRRR-MM`, gdy okres ma już złożenie). Plik korekty idzie obok złożonego. Przy nadpłacie ponad 10 000 zł korekta wymaga pisemnego uzasadnienia (`--uzasadnienie`, art. 81 § 2b Ordynacji podatkowej), które program zapisuje w bazie; bez uzasadnienia odmawia. Migracja 0128.
@@ -71,6 +72,7 @@ Plik prowadzi zmiany widoczne dla użytkownika, od wersji 0.1.0. Nowe wpisy traf
 
 ### Zmieniono
 
+- Podstawa Małego ZUS Plus (`podatki mzp-podstawa`): dochód z art. 18c ust. 4 powiększa się o składki społeczne zaliczone w KUP (ust. 4a), podawane w `--skladki-w-kup`; bez tej kwoty dochód zostaje bez zmian, a wynik to pokazuje. Przy ryczałcie i karcie podanie kwoty to odmowa.
 - Zasiłek chorobowy 313 wymaga przyczyny z art. 11 ust. 2 ustawy zasiłkowej (`--przyczyna-100`, wybierana też na stronie i w oknie): `brak` to 80 %, ciąża, dawca albo wypadek w drodze to 100 %. Bez przyczyny program odmawia.
 - Podstawa zasiłku płatnika (ponad 20 ubezpieczonych) bierze odpowiedzi za 12 miesięcy: połowa czasu pracy (`--czas-pracy`, art. 38 ust. 2 i 3) i kwotę uzupełnienia z art. 37 ust. 2. Miesiąc „nie” wypada ze średniej, a brak odpowiedzi odmawia. Dotychczas wszystkie 12 miesięcy wchodziło do średniej, co zaniżyło podstawę.
 - Zasiłek za 31. dzień miesiąca (kody 311, 312, 313, 319, 327) jest liczony jak pozostałe dni (art. 11 ust. 4); dotychczas program obcinał miesiąc do 30 dni.

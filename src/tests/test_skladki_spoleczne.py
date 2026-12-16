@@ -767,6 +767,7 @@ def test_mzp_wzor_skala_z_dwoma_zaokragleniami():
         dochod_roczny=Decimal("60000"),
         przychod_roczny=Decimal("100000"),
         dni=365,
+        skladki_w_kup=Decimal("0"),
         na_dzien=date(2026, 1, 1),
     )
     assert wynik.wyliczona == Decimal("2465.76")
@@ -784,6 +785,7 @@ def test_mzp_wzor_ryczalt_przychod_polowa_dwa_razy():
         dochod_roczny=None,
         przychod_roczny=Decimal("100000"),
         dni=365,
+        skladki_w_kup=Decimal("0"),
         na_dzien=date(2026, 1, 1),
     )
     assert wynik.wyliczona == Decimal("2054.80")
@@ -841,6 +843,7 @@ def test_mzp_wynik_ponizej_dolnej_granicy_przyjmuje_30_procent():
         dochod_roczny=Decimal("20000"),
         przychod_roczny=Decimal("50000"),
         dni=365,
+        skladki_w_kup=Decimal("0"),
         na_dzien=date(2026, 1, 1),
     )
     assert wynik.wyliczona == Decimal("821.92")
@@ -857,6 +860,7 @@ def test_mzp_wynik_ponad_gorna_granica_przyjmuje_60_procent():
         dochod_roczny=Decimal("200000"),
         przychod_roczny=Decimal("119000"),
         dni=365,
+        skladki_w_kup=Decimal("0"),
         na_dzien=date(2026, 1, 1),
     )
     assert wynik.wyliczona == Decimal("8219.18")
@@ -873,6 +877,7 @@ def test_mzp_widelki_2027_pelna_sciezka_przyjmuje_wzor():
         dochod_roczny=Decimal("120000"),
         przychod_roczny=Decimal("120000"),
         dni=365,
+        skladki_w_kup=Decimal("0"),
         na_dzien=date(2027, 1, 1),
     )
     assert wynik.wyliczona == Decimal("4931.51")
@@ -895,6 +900,63 @@ def test_mzp_wzor_ponizej_30_procent_dla_malego_przychodu_przyjmuje_granice():
     assert wynik.podstawa == Decimal("1441.80")
 
 
+def test_mzp_ust_4a_dodaje_skladki_w_kup_do_dochodu():
+    """Ręcznie: dochód 60 000 zł + składki w KUP 10 000 zł = 70 000 zł; 70 000 × 30 / 365 =
+    5 753,424… → 5 753,42 (ust. 4); × 0,5 = 2 876,71 (ust. 3). Bez składek (60 000 zł) wyszłoby 2 465,76 zł."""
+    wynik = skladki_spoleczne.wylicz_podstawe_mzp(
+        rok=2025,
+        forma_opodatkowania="skala",
+        dochod_roczny=Decimal("60000"),
+        przychod_roczny=Decimal("100000"),
+        dni=365,
+        skladki_w_kup=Decimal("10000"),
+        na_dzien=date(2026, 1, 1),
+    )
+    assert wynik.wyliczona == Decimal("2876.71")
+    assert wynik.podstawa == Decimal("2876.71")
+    assert wynik.skladki_w_kup == Decimal("10000")
+
+
+def test_mzp_ust_4a_nie_dotyczy_ryczaltu_ani_karty():
+    """Przy ryczałcie dochód to przychód × 0,5 (ust. 12), więc składki w KUP nie mogą go powiększać:
+    podanie kwoty to odmowa, a zero przechodzi. Ręcznie przy zerze: przychód 100 000 × 0,5 = 50 000;
+    50 000 × 30 / 365 = 4 109,589… → 4 109,59; × 0,5 = 2 054,795 → 2 054,80."""
+    for forma in ("ryczalt", "karta"):
+        with pytest.raises(PodatkiError, match="ust. 4a"):
+            skladki_spoleczne.wylicz_podstawe_mzp(
+                rok=2025,
+                forma_opodatkowania=forma,
+                dochod_roczny=None,
+                przychod_roczny=Decimal("100000"),
+                dni=365,
+                skladki_w_kup=Decimal("1000"),
+                na_dzien=date(2026, 1, 1),
+            )
+        wynik = skladki_spoleczne.wylicz_podstawe_mzp(
+            rok=2025,
+            forma_opodatkowania=forma,
+            dochod_roczny=None,
+            przychod_roczny=Decimal("100000"),
+            dni=365,
+            skladki_w_kup=Decimal("0"),
+            na_dzien=date(2026, 1, 1),
+        )
+        assert wynik.wyliczona == Decimal("2054.80")
+
+
+def test_mzp_ust_4a_odmawia_ujemnych_skladek():
+    with pytest.raises(PodatkiError, match="nie mogą być ujemne"):
+        skladki_spoleczne.wylicz_podstawe_mzp(
+            rok=2025,
+            forma_opodatkowania="skala",
+            dochod_roczny=Decimal("60000"),
+            przychod_roczny=Decimal("100000"),
+            dni=365,
+            skladki_w_kup=Decimal("-1"),
+            na_dzien=date(2026, 1, 1),
+        )
+
+
 def test_mzp_brak_danych_odmowa():
     for kwargs in (
         dict(forma="skala", dochod=Decimal("60000"), przychod=None),  # brak przychodu
@@ -910,6 +972,7 @@ def test_mzp_brak_danych_odmowa():
                 dochod_roczny=kwargs["dochod"],
                 przychod_roczny=kwargs["przychod"],
                 dni=kwargs.get("dni", 365),
+                skladki_w_kup=Decimal("0"),
                 na_dzien=date(2026, 1, 1),
             )
 
@@ -941,6 +1004,28 @@ def test_cli_mzp_podstawa_od_uzytkownika(tmp_path: Path, capsys):
     assert "2465.76" in wyjscie
     assert "1441.80" in wyjscie and "5652.00" in wyjscie
     assert "--podstawa-deklarowana" in wyjscie
+
+
+def test_cli_mzp_podstawa_skladki_w_kup_dodane_do_dochodu(tmp_path: Path, capsys):
+    plik_config = _plik_config(tmp_path)
+
+    kod = main(
+        [
+            "--config", str(plik_config),
+            "podatki", "mzp-podstawa",
+            "--rok", "2026",
+            "--forma", "skala",
+            "--dochod", "60000",
+            "--przychod", "100000",
+            "--dni", "365",
+            "--skladki-w-kup", "10000",
+        ]
+    )
+
+    wyjscie = capsys.readouterr().out
+    assert kod == 0, wyjscie
+    assert "2876.71" in wyjscie
+    assert "dodane do dochodu (art. 18c ust. 4a): 10000 zł." in wyjscie
 
 
 def test_cli_mzp_podstawa_rok_niezamkniety_odmowa(tmp_path: Path, capsys):

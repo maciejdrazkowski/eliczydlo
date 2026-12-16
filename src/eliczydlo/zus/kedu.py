@@ -47,6 +47,7 @@ from __future__ import annotations
 
 from eliczydlo.bledy import NieprawidloweDaneError
 import re
+from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import date, timedelta
 from decimal import Decimal
@@ -274,28 +275,51 @@ def dochod_do_bloku_xi(dochod_podstawy: Decimal) -> Decimal:
     return max(dochod_podstawy, _ZERO)
 
 
-def _zapisz_dra_cz2(root: etree._Element, dane: DaneDRA) -> None:
-    """Blok ZUSDRA2 (DRA cz. II, numer 02 w kolekcji) obok ZUSDRA. Układ wg EWD 2.27,
-    „ZAKRES INFORMACYJNY DOKUMENTU ZUS DRA cz.II” (`ewd227.txt`:467-583): I p1 numer
-    deklaracji i p2 rok podstawy, II dane płatnika, III p1 przychód za rok poprzedni,
-    p2 podstawa na rok, p3 dochód za rok poprzedni, IV kolumny formy opodatkowania
-    (zasady ogólne: p5 przychód, p6 dochód), V data wypełnienia. Typy kwot i zakresy
-    lat sprawdza schemat przy `buduj_xml`."""
-    cz2 = dane.dra_cz2
-    if cz2 is None:
-        raise NieprawidloweDaneError("Brak danych bloku ZUSDRA2.", kod="zus.dra_kedu")
+def zapisz_blok_cz2(
+    dokument: etree._Element,
+    cz2: DaneDraCz2,
+    *,
+    okres: str,
+    data_wypelnienia: date,
+    zapisz_ii: Callable[[etree._Element], None],
+) -> None:
+    """Pola bloku cz. II (ZUSDRA2 w DRA albo ZUSRCA2 w RCA, ten sam typ `t_DRR2`) w kolejności XSD:
+    I, II, III, IV, V. Układ wg EWD 2.27, „ZAKRES INFORMACYJNY DOKUMENTU ZUS DRA cz.II” (`ewd227.txt`:467-583)
+    i „ZUS RCA cz.II” (`ewd227.txt`:583-691): I p1 numer deklaracji i p2 rok podstawy, II dane płatnika
+    (pisze je wołający przez `zapisz_ii`, bo DRA i RCA mają ten sam kształt, ale różne źródła danych),
+    III p1 przychód za rok poprzedni, p2 podstawa na rok, p3 dochód za rok poprzedni, IV kolumny formy
+    opodatkowania (zasady ogólne: p5 przychód, p6 dochód), V data wypełnienia. Typy kwot i zakresy lat
+    sprawdza schemat przy `buduj_xml`."""
     if cz2.forma not in ("liniowy", "skala"):
         raise NieprawidloweDaneError(
-            f"DRA cz. II obsługuje formę zasady ogólne (skala albo liniowy), a podano {cz2.forma!r}.",
+            f"Blok cz. II obsługuje formę zasady ogólne (skala albo liniowy), a podano {cz2.forma!r}.",
             kod="zus.dra_cz2_forma",
         )
-    dra2 = etree.SubElement(root, f"{{{PRZESTRZEN_NAZW}}}ZUSDRA2", id_dokumentu="2")
 
-    blok_i = _el(dra2, "I")
+    blok_i = _el(dokument, "I")
     _el(blok_i, "p1", "01")
-    _el(blok_i, "p2", dane.okres[:4])
+    _el(blok_i, "p2", okres[:4])
 
-    blok_ii = _el(dra2, "II")
+    zapisz_ii(_el(dokument, "II"))
+
+    blok_iii = _el(dokument, "III")
+    _el(blok_iii, "p1", _kwota("Przychód za rok poprzedni (III.1)", cz2.przychod))
+    _el(blok_iii, "p2", _kwota("Podstawa na rok (III.2)", cz2.podstawa))
+    _el(blok_iii, "p3", _kwota("Dochód za rok poprzedni (III.3)", cz2.dochod))
+
+    # Karta i ryczałt (p1-p4) nie dotyczą zasad ogólnych: zera, jak w pozostałych blokach DRA.
+    blok_iv = _el(dokument, "IV")
+    zero = _kwota("zero", _ZERO)
+    for nr in range(1, 5):
+        _el(blok_iv, f"p{nr}", zero)
+    _el(blok_iv, "p5", _kwota("Przychód zasady ogólne (IV.5)", cz2.przychod))
+    _el(blok_iv, "p6", _kwota("Dochód zasady ogólne (IV.6)", cz2.dochod))
+
+    _el(_el(dokument, "V"), "p1", data_wypelnienia.isoformat())
+
+
+def _zapisz_ii_dra(blok_ii: etree._Element, dane: DaneDRA) -> None:
+    """II płatnika w DRA cz. II: osoba fizyczna z config.toml i PESEL z kartoteki."""
     _el(blok_ii, "p1", dane.nip)
     if dane.regon:
         _el(blok_ii, "p2", dane.regon)
@@ -304,20 +328,20 @@ def _zapisz_dra_cz2(root: etree._Element, dane: DaneDRA) -> None:
     _el(blok_ii, "p8", dane.imie.upper())
     _el(blok_ii, "p9", dane.data_urodzenia.isoformat())
 
-    blok_iii = _el(dra2, "III")
-    _el(blok_iii, "p1", _kwota("Przychód za rok poprzedni (III.1)", cz2.przychod))
-    _el(blok_iii, "p2", _kwota("Podstawa na rok (III.2)", cz2.podstawa))
-    _el(blok_iii, "p3", _kwota("Dochód za rok poprzedni (III.3)", cz2.dochod))
 
-    # Karta i ryczałt (p1-p4) nie dotyczą zasad ogólnych: zera, jak w pozostałych blokach DRA.
-    blok_iv = _el(dra2, "IV")
-    zero = _kwota("zero", _ZERO)
-    for nr in range(1, 5):
-        _el(blok_iv, f"p{nr}", zero)
-    _el(blok_iv, "p5", _kwota("Przychód zasady ogólne (IV.5)", cz2.przychod))
-    _el(blok_iv, "p6", _kwota("Dochód zasady ogólne (IV.6)", cz2.dochod))
-
-    _el(_el(dra2, "V"), "p1", dane.data_wypelnienia.isoformat())
+def _zapisz_dra_cz2(root: etree._Element, dane: DaneDRA) -> None:
+    """Blok ZUSDRA2 (DRA cz. II, numer 02 w kolekcji) obok ZUSDRA. Układ w `zapisz_blok_cz2`."""
+    cz2 = dane.dra_cz2
+    if cz2 is None:
+        raise NieprawidloweDaneError("Brak danych bloku ZUSDRA2.", kod="zus.dra_kedu")
+    dra2 = etree.SubElement(root, f"{{{PRZESTRZEN_NAZW}}}ZUSDRA2", id_dokumentu="2")
+    zapisz_blok_cz2(
+        dra2,
+        cz2,
+        okres=dane.okres,
+        data_wypelnienia=dane.data_wypelnienia,
+        zapisz_ii=lambda blok_ii: _zapisz_ii_dra(blok_ii, dane),
+    )
 
 
 def buduj_xml(dane: DaneDRA, *, katalog_xsd: Path) -> bytes:
