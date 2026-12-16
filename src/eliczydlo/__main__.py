@@ -8224,11 +8224,13 @@ def _polecenie_podatki_mzp_podstawa(args: argparse.Namespace) -> int:
           f"{wynik.wyliczona} zł")
     print(f"Widełki art. 18c ust. 2: od {wynik.dolna} zł "
           f"do {wynik.gorna} zł.")
-    print("Podstawą z art. 18c ust. 8 może być tylko kwota nie niższa niż "
+    print(f"Podstawa po widełkach (granica zamiast wyniku poza nimi): "
+          f"{wynik.podstawa} zł.")
+    print("Podstawą z art. 18c ust. 8 może być kwota wyższa, nie niższa niż "
           "wynik wzoru; program tego nie pilnuje przy zapisie z ręki — "
           "o wysokości podstawy decyduje wyłącznie właściciel.")
     print("Zatwierdzenie: `podatki okres-ubezpieczenia --podstawa-deklarowana "
-          f"{wynik.wyliczona}` w okresie z kodem 05 90/05 92.")
+          f"{wynik.podstawa}` w okresie z kodem 05 90/05 92.")
     return 0
 
 
@@ -14555,7 +14557,14 @@ def _uruchom(argv: list[str] | None = None) -> int:
         "ulga-skladkowa", help="dodaj ulgę składkową do okresu ubezpieczenia"
     )
     ulga_parser.add_argument("--okres-ubezpieczenia", type=int, required=True, metavar="ID")
-    ulga_parser.add_argument("--rodzaj", required=True)
+    ulga_parser.add_argument(
+        "--rodzaj", required=True,
+        help=(
+            "ulga_na_start, preferencyjne_skladki, maly_zus_plus albo "
+            "wakacje_skladkowe (zwolnienie z art. 17a na jeden pełny miesiąc: "
+            "--od pierwszy dzień, --do ostatni dzień tego miesiąca)"
+        ),
+    )
     ulga_parser.add_argument("--od", required=True, metavar="RRRR-MM-DD")
     ulga_parser.add_argument("--do", default=None, metavar="RRRR-MM-DD")
     ulga_parser.add_argument("--podstawa-prawna", required=True)

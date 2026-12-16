@@ -63,6 +63,15 @@ def czy_rok_zamkniety(conn: sqlite3.Connection, rok: int) -> bool:
     return row is not None
 
 
+def dochod_zapieczetowany(conn: sqlite3.Connection, rok: int) -> Decimal:
+    """Dochód roczny zapisany przy `zamknij_rok` (`zamkniecie_roku.dochod_roczny`). Rok
+    niezamknięty to błąd wołającego: najpierw `czy_rok_zamkniety`."""
+    row = conn.execute("SELECT dochod_roczny FROM zamkniecie_roku WHERE rok = ?", (rok,)).fetchone()
+    if row is None:
+        raise ValueError(f"Rok {rok} nie jest zamknięty, więc nie ma zapieczętowanego dochodu.")
+    return Decimal(row[0])
+
+
 def wartosc_remanentu(conn: sqlite3.Connection, rok: int, typ: str) -> Decimal | None:
     """Zwraca wartość remanentu danego typu ('poczatkowy'/'koncowy') dla
     `rok`, albo `None`, jeśli jeszcze nie zapisany.
