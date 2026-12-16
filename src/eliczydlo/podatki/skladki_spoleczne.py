@@ -580,7 +580,7 @@ def _kwoty_od_zadeklarowanej(
     chorobowe_oplacana: bool,
 ) -> SkladkiSpoleczne:
     """Składki E/R/W (+ chorobowa dobrowolna) od zadeklarowanej podstawy;
-    podstawa chorobowej ucięta do 250% prognozy (art. 19 ust. 3)."""
+    podstawa chorobowej ucięta do 250% prognozy (art. 20 ust. 3)."""
     stawka_emerytalna = rejestr_regul.wartosc(rejestr_regul.ZUS_STAWKA_EMERYTALNA, poczatek)
     stawka_rentowa = rejestr_regul.wartosc(rejestr_regul.ZUS_STAWKA_RENTOWA, poczatek)
     stawka_wypadkowa = _stopa_wypadkowa_wlasciciela(conn, poczatek)

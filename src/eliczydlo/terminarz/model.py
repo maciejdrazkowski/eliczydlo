@@ -24,7 +24,7 @@ dotyczy tej bazy, i nie wolno mu tego zapytać.
 Przesunięcie terminu przypadającego w sobotę, niedzielę albo święto
 ustawowe na najbliższy dzień roboczy — art. 12 § 5 Ordynacji podatkowej
 (Dz.U. 2026 poz. 622), stosowany do składek przez art. 31 i art. 32 ust. 1
-ustawy o systemie ubezpieczeń społecznych (Dz.U. 2026 poz. 199) — patrz
+ustawy o systemie ubezpieczeń społecznych (Dz.U. 2026 poz. 1474) — patrz
 `przesun_na_dzien_roboczy`.
 """
 
@@ -56,7 +56,7 @@ class Termin:
 
 #: (dzień miesiąca, opis) — ZUS DRA i składka zdrowotna osoby opłacającej
 #: składki wyłącznie za siebie: art. 47 ust. 1 pkt 4 ustawy o systemie
-#: ubezpieczeń społecznych (t.j. Dz.U. 2026 poz. 199, sprawdzone w ELI):
+#: ubezpieczeń społecznych (t.j. Dz.U. 2026 poz. 1474, sprawdzone w ELI):
 #: deklarację rozliczeniową przesyła się i składki opłaca
 #: „do 20 dnia następnego miesiąca – dla pozostałych płatników składek”.
 #: Przesunięcie na dzień roboczy składki zdrowotnej: art. 32 ust. 1 i art. 31
@@ -187,7 +187,7 @@ def termin_pit4(okres: str) -> Termin:
     return Termin(
         data=przesun_na_dzien_roboczy(ustawowa),
         opis=(
-            f"Zaliczki PIT od wynagrodzeń (PIT-4) za wypłaty {okres} — "
+            f"Zaliczki PIT od wynagrodżeń (PIT-4, art. 38 ust. 1 i art. 42 ust. 1 ustawy o PIT) za wypłaty {okres} — "
             "wpłata na mikrorachunek podatkowy"
         ),
         data_ustawowa=ustawowa,
@@ -271,7 +271,7 @@ def przesun_na_dzien_roboczy(dzien: date) -> date:
     ostatni dzień terminu uważa się następny dzień po dniu lub dniach
     wolnych od pracy, chyba że ustawy podatkowe stanowią inaczej."
     Składki na ubezpieczenia społeczne i zdrowotne: art. 32 ust. 1 i art. 31
-    ustawy o systemie ubezpieczeń społecznych (Dz.U. 2026 poz. 199) stosują
+    ustawy o systemie ubezpieczeń społecznych (Dz.U. 2026 poz. 1474) stosują
     ten przepis odpowiednio do należności z tytułu składek.
     """
     swieta_zakres = swieta_ustawowe(dzien.year) | swieta_ustawowe(dzien.year + 1)
@@ -486,9 +486,9 @@ def roczne_kpir(
 
 #: Informacja o cenach transferowych (TPR) toru JDG/PIT. Podstawa
 #: sprawdzona w ELI: art. 23zf ust. 1 pkt 2 ustawy o PIT (t.j.
-#: Dz.U. 2026 poz. 592) — informację składają podmioty realizujące
-#: transakcje kontrolowane z art. 23z pkt 1 (krajowe, wyłączone z
-#: dokumentacji lokalnej), „do końca jedenastego miesiąca” po zakończeniu
+#: Dz.U. 2026 poz. 592) — informację składają podmioty obowiązane do
+#: lokalnej dokumentacji (pkt 1) i realizujące transakcje z art. 23z pkt 1 do 2
+#: lub 9 do 11 (pkt 2), „do końca jedenastego miesiąca” po zakończeniu
 #: roku podatkowego, elektronicznie (ust. 1b). Rok R → 30.11.R+1,
 # przesuwany na dzień roboczy jak inne terminy podatkowe (art. 12 
 #: Ordynacji).
@@ -514,7 +514,7 @@ def tpr_jdg(lata_z_tp: Sequence[int]) -> list[tuple[date, str]]:
 def pit4r_roczny(lata_z_lista_plac: Sequence[int]) -> list[tuple[date, str]]:
     """Terminy PIT-4R (data ustawowa, opis) dla lat, w których są zatwierdzone listy płac.
 
-    Art. 42 ust. 1a ustawy o PIT: deklaracja w terminie do końca stycznia roku następującego
+    Art. 38 ust. 1a i art. 42 ust. 1a ustawy o PIT: deklaracja w terminie do końca stycznia roku następującego
     po roku podatkowym. Data ustawowa to 31 stycznia; przesunięcie na dzień roboczy robi
     `najblizsze` (art. 12 § 5 Ordynacji podatkowej)."""
     return [

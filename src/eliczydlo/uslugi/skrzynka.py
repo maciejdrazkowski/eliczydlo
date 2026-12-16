@@ -963,7 +963,7 @@ def _terminy_pit11(conn: sqlite3.Connection) -> list[tuple[date, str]]:
 
 
 def _terminy_pit4(conn: sqlite3.Connection) -> list[tuple[date, str]]:
-    """Termin zaliczek PIT-4 (art. 42 ust. 1 ustawy o PIT) za każdy miesiąc wypłaty, w którym
+    """Termin zaliczek PIT-4 (art. 38 ust. 1 i art. 42 ust. 1 ustawy o PIT) za każdy miesiąc wypłaty, w którym
     zatwierdzone listy niosą dodatnią sumę zaliczek. Bez zatwierdzonej listy nie ma terminu."""
     okresy = place_lista.zaliczki_pit4_po_miesiacu_wyplaty(conn)
     return [
@@ -2151,7 +2151,7 @@ _KLUCZE_OSOBY_FIZYCZNEJ = frozenset(
         rejestr_regul.FP_STAWKA,
         rejestr_regul.FS_STAWKA,
         # Płace E2a: listy płac liczą z tych kluczy `place.obliczenia` —
-        # udziały w składkach (art. 16 ust. 1 pkt 12 i ust. 1b u.s.u.s.), KUP
+        # udziały w składkach (art. 16 ust. 1 (część wspólna po pkt 12) i ust. 1b u.s.u.s.), KUP
         # (art. 22 ustawy o PIT) i stawka FGŚP z ustawy budżetowej (art. 27
         # na podstawie art. 29 ust. 2 ustawy o ochronie roszczeń
         # pracowniczych), więc jej brak na rok następny też musi zajść na

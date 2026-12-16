@@ -202,13 +202,15 @@ SKLADKA_ZDROWOTNA_STAWKA = "skladka_zdrowotna_stawka"
 SKLADKA_ZDROWOTNA_STAWKA_OGOLNA = "skladka_zdrowotna_stawka_ogolna"
 SKLADKA_ZDROWOTNA_MINIMUM = "skladka_zdrowotna_minimum"
 PODSTAWA_MINIMALNA_SKLADKI_ZDROWOTNEJ = "podstawa_minimalna_skladki_zdrowotnej"
-#: Minimalne wynagrodzenie za pracę w roku KALENDARZOWYM z ustawy o
-#: minimalnym wynagrodzeniu za pracę (art. 2 ust. 4: ustala się je na
-#: okres roku kalendarzowego). Jedyny użytkownik to próg odsetek za
-#: zwłokę w ZUS: art. 23 ust. 1a ustawy o systemie ubezpieczeń
-#: społecznych (1% tej kwoty). Nie wolno go czytać z
-#: `PODSTAWA_MINIMALNA_SKLADKI_ZDROWOTNEJ`: tamta obowiązuje w roku
-#: składkowym od lutego do stycznia i służy kwocie składki.
+#: Minimalne wynagrodzenie za pracę w roku kalendarzowym (art. 2 ust. 4
+#: ustawy o minimalnym wynagrodzeniu za pracę: obwieszczenie; art. 2 ust. 5:
+#: rozporządzenie Rady Ministrów, gdy brak uzgodnienia). Kwota zmienia się
+#: od 1 stycznia, a przy wskaźniku cen co najmniej 105 % także od 1 lipca
+#: (art. 3 tej ustawy). Używa jej m.in. próg odsetek za zwłokę w ZUS
+#: (art. 23 ust. 1a ustawy o systemie ubezpieczeń społecznych, 1% tej kwoty).
+#: Nie wolno go czytać z `PODSTAWA_MINIMALNA_SKLADKI_ZDROWOTNEJ`: tamta
+#: obowiązuje w roku składkowym od lutego do stycznia i służy kwocie
+#: składki.
 MINIMALNE_WYNAGRODZENIE = "minimalne_wynagrodzenie"
 SWIADCZENIE_RODZICIELSKIE_MIESIECZNE = "swiadczenie_rodzicielskie_miesieczne"
 SKLADKA_ZDROWOTNA_LIMIT_ODLICZENIA_ROCZNY = "skladka_zdrowotna_limit_odliczenia_roczny"
@@ -396,7 +398,7 @@ ZUS_PREFERENCYJNE_MINIMUM_UDZIAL = "zus_preferencyjne_minimum_udzial"
 #: Podział składek społecznych między ubezpieczonego i płatnika (art. 16
 #: u.s.u.s.). Sumy stawek mają klucze ZUS_STAWKA_* wyżej; tu są połowy i
 #: części, z których składa się kwota za każdego ubezpieczonego na liście
-#: płac: emerytalne w równych częściach (ust. 1 pkt 12), rentowe 1,5%/6,5%
+# płac: emerytalne w równych częściach (ust. 1, część wspólna po pkt 12), rentowe 1,5%/6,5%
 #: (ust. 1b), chorobowe w całości finansowane przez ubezpieczonego (ust. 2 —
 #: kwota to stawka ZUS_STAWKA_CHOROBOWA).
 ZUS_UDZIAL_EMERYTALNY_UBEZPIECZONEGO = "zus_udzial_emerytalny_ubezpieczonego"
@@ -1179,11 +1181,8 @@ REGULY: tuple[Regula, ...] = (
     # Stawka wypadkowa płatnika z do 9 ubezpieczonymi: 50% najwyższej stopy dla
     # grup działalności (art. 28 ust. 1 ustawy wypadkowej). Od 10 ubezpieczonych
     # stopę ustala ZUS (art. 28 ust. 2), więc tę wartość bierze się tylko przy
-    # dziewięciu albo mniej. Najwyższa stopa grupy w obecnym t.j. rozporządzenia
-    # wynosi 3,33%, a ZUS w swoim poradniku (stan prawny 1.01.2026) ogłasza zryczałtowaną
-    # stawkę 1,67% obowiązującą od 1.04.2018 —
-    # tę ogłoszoną wartość koduje program, a rozjazd 1,665 vs 1,67
-    # odnotowano w WYNIK do potwierdzenia.
+    # dziewięciu albo mniej. Najwyższa stopa grupy to 3,33%, a połowa to 1,665%,
+    # które § 6 ust. 2 rozporządzenia zaokrągla matematycznie do 1,67%.
     Regula(
         klucz=ZUS_STAWKA_WYPADKOWA_DZIALALNOSC,
         wartosc=Decimal("0.0167"),
@@ -1193,7 +1192,7 @@ REGULY: tuple[Regula, ...] = (
             "art. 28 ust. 1 ustawy z 30.10.2002 r. o ubezpieczeniu "
             "społecznym z tytułu wypadków przy pracy i chorób zawodowych "
             "(t.j. Dz.U. 2025 poz. 1644) — 50% najwyższej stopy dla grup "
-            "działalności; § 2 i załącznik nr 2 rozporządzenia MPiPS w "
+            "działalności; § 3 i załącznik nr 2 rozporządzenia MPiPS w "
             "sprawie różnicowania stopy procentowej składki wypadkowej "
             "(t.j. Dz.U. 2025 poz. 1874) podają najwyższą stopę 3,33%; "
             "ZUS, poradnik „Ustalanie stopy procentowej składki na "
@@ -1203,6 +1202,7 @@ REGULY: tuple[Regula, ...] = (
         ),
         podstawy=(
             Podstawa("DU/2002/1673", "art. 28 ust. 1"),
+            Podstawa("DU/2002/1692", "§ 3 zał. 2"),
             Podstawa("DU/2002/1692", "§ 6 ust. 2"),
         ),
     ),
@@ -1226,7 +1226,7 @@ REGULY: tuple[Regula, ...] = (
     ),
     # Podział składek społecznych między ubezpieczonego i płatnika
     # (art. 16 u.s.u.s.) — t.j., strony 17-18: emerytalne finansują
-    # „w równych częściach" (ust. 1 pkt 12), czyli po połowie stawki
+    # „w równych częściach" (ust. 1, część wspólna po pkt 12), czyli po połowie stawki
     # 19,52% z art. 22 ust. 1 pkt 1; rentowe 1,5% ubezpieczony i 6,5%
     # płatnik (ust. 1b); chorobowe w całości finansuje ubezpieczony
     # (ust. 2, kwota to stawka ZUS_STAWKA_CHOROBOWA). Odczytuje je
@@ -1237,7 +1237,7 @@ REGULY: tuple[Regula, ...] = (
         obowiazuje_od=date(2022, 1, 1),
         obowiazuje_do=None,
         zrodlo=(
-            "art. 16 ust. 1 pkt 12 ustawy o systemie ubezpieczeń społecznych "
+            "art. 16 ust. 1 (część wspólna po pkt 12) ustawy o systemie ubezpieczeń społecznych "
             "(t.j. Dz.U. 2026 poz. 1474, strona 17): składki emerytalne "
             "finansują ubezpieczeni i płatnicy w równych częściach — połowa "
             "stawki 19,52% (art. 22 ust. 1 pkt 1), czyli 9,76%. "
@@ -1254,7 +1254,7 @@ REGULY: tuple[Regula, ...] = (
         obowiazuje_od=date(2022, 1, 1),
         obowiazuje_do=None,
         zrodlo=(
-            "art. 16 ust. 1 pkt 12 ustawy o systemie ubezpieczeń społecznych "
+            "art. 16 ust. 1 (część wspólna po pkt 12) ustawy o systemie ubezpieczeń społecznych "
             "(t.j. Dz.U. 2026 poz. 1474, strona 17): druga równa część "
             "stawki 19,52% — 9,76% po stronie płatnika. Sprawdzone 09.12.2026"
         ),
@@ -1452,7 +1452,7 @@ REGULY: tuple[Regula, ...] = (
         obowiazuje_do=None,
         zrodlo=(
             "art. 18c ust. 1 ustawy o systemie ubezpieczeń społecznych "
-            "(t.j. Dz.U. 2026 poz. 1474, strony 23-24): roczny dochód nie "
+            "(t.j. Dz.U. 2026 poz. 1474, strony 23-24): roczny przychód nie "
             "wyższy niż 120 000 zł; limit proporcjonalny do dni — ust. 7"
         ),
         podstawy=(
@@ -3258,8 +3258,9 @@ GDZIE_SZUKAC: dict[str, str] = {
         "który ukończył 50 lat, w latach po roku ukończenia 50 lat)"
     ),
     MINIMALNE_WYNAGRODZENIE: (
-        "rozporządzenie Rady Ministrów o minimalnym wynagrodzeniu na dany "
-        "rok kalendarzowy (Dziennik Ustaw)"
+        "obwieszczenie Prezesa Rady Ministrów (Monitor Polski, art. 2 ust. 4 ustawy "
+        "o minimalnym wynagrodzeniu) albo rozporządzenie Rady Ministrów (art. 2 ust. 5) "
+        "na dany rok kalendarzowy"
     ),
     ZUS_PROGNOZOWANE_WYNAGRODZENIE: (
         "obwieszczenie Ministra Rodziny, Pracy i Polityki Społecznej o "
@@ -3315,11 +3316,11 @@ GDZIE_SZUKAC: dict[str, str] = {
         "przy fp_stawka: program odmawia do ogłoszenia ustawy budżetowej"
     ),
     ZUS_UDZIAL_EMERYTALNY_UBEZPIECZONEGO: (
-        "art. 16 ust. 1 pkt 12 ustawy o systemie ubezpieczeń społecznych "
+        "art. 16 ust. 1 (część wspólna po pkt 12) ustawy o systemie ubezpieczeń społecznych "
         "(równe części, 9,76%)"
     ),
     ZUS_UDZIAL_EMERYTALNY_PLATNIKA: (
-        "art. 16 ust. 1 pkt 12 ustawy o systemie ubezpieczeń społecznych "
+        "art. 16 ust. 1 (część wspólna po pkt 12) ustawy o systemie ubezpieczeń społecznych "
         "(równe części, 9,76%)"
     ),
     ZUS_UDZIAL_RENTOWY_UBEZPIECZONEGO: (

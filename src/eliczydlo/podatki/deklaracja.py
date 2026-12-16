@@ -265,7 +265,7 @@ def _skladka_za_miesiac_ze_stawka(
     formy opodatkowania liczą składkę zdrowotną tym samym wzorem (dochód
     miesiąca poprzedzającego, art. 81 ust. 2c) i różnią się WYŁĄCZNIE
     stawką (4,9% liniowy / 9% skala, ta sama `SKLADKA_ZDROWOTNA_MINIMUM`
-    dla obu — art. 79 ust. 1 ustawy o świadczeniach zdrowotnych liczy
+    dla obu — art. 79a ust. 1 pkt 1 ustawy o świadczeniach zdrowotnych (liniowy) i art. 81 ust. 2d w zw. z art. 79 ust. 1 (skala) liczą
     minimum jako 9% płacy minimalnej niezależnie od formy opodatkowania
     podatnika). `klucz_stawki` przyjmowany jako WYMAGANY parametr, bez
     wartości domyślnej — ten sam powód co w `podatki.obliczenia`: domyślny
@@ -664,7 +664,7 @@ def wylicz_narastajaco(
 
     # Strata z lat ubiegłych odliczona za ten rok (zestaw sprawdzony przez
     # `straty.suma_odliczen_roku`) pomniejsza dochód narastająco w każdym miesiącu
-    # (art. 44 ust. 3f w związku z art. 26 ust. 1 i art. 30c ust. 2 ustawy o PIT).
+    # (art. 44 ust. 3f dla liniowego, ust. 3 pkt 2 i 3 dla skali, w związku z art. 26 ust. 1 i art. 30c ust. 2 ustawy o PIT).
     odliczenie_roku = straty.suma_odliczen_roku(conn, rok_efektywny)
     dochod_narastajaco = Decimal("0")
     przychod_narastajaco = Decimal("0")

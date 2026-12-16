@@ -45,6 +45,7 @@ dokumentacji medycznej, sprawdzone w ELI, i kodów tytułu nie ogłasza.
 from __future__ import annotations
 
 #: klucz: kod KANONICZNY (sześć cyfr, bez spacji) -> opis słowny.
+#: Kody grupy 05 wg załącznika nr 24 pkt I.1 do rozporządzenia (Dz.U. 2026 poz. 518).
 _OPISY: dict[str, str] = {
     "051000": (
         "Osoba prowadząca pozarolniczą działalność gospodarczą bez "

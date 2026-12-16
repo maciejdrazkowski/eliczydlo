@@ -33,7 +33,7 @@
 </section>
 <section aria-labelledby="naglowek-gus">
   <div class="karta-naglowek"><h2 id="naglowek-gus">Sprawdź w GUS i VIES</h2></div>
-  <p class="przytlumiony">REGON (GUS BIR1) poda nazwę, adres i REGON kontrahenta; VIES potwierdza rejestrację VAT UE nabywcy (art. 42 ust. 1 pkt 3 ustawy o VAT). Oba sprawdzenia idą przez worker (strona nie ma łączności z rejestrami); GUS domyślnie działa w środowisku testowym, środowisko produkcyjne wymaga klucza z sekretów.</p>
+  <p class="przytlumiony">REGON (GUS BIR1) poda nazwę, adres i REGON kontrahenta; VIES potwierdza rejestrację VAT UE nabywcy (art. 42 ust. 1 pkt 1 ustawy o VAT). Oba sprawdzenia idą przez worker (strona nie ma łączności z rejestrami); GUS domyślnie działa w środowisku testowym, środowisko produkcyjne wymaga klucza z sekretów.</p>
   <form method="post" action="/kontrahenci/sprawdz-gus" hx-post="/kontrahenci/sprawdz-gus" hx-target="#zadanie-gus" class="w-wierszu">
     <input type="hidden" name="csrf" value="{{ csrf }}">
     <input type="hidden" name="token_operacji" value="{{ token_gus }}">
