@@ -48,6 +48,31 @@ def _wylicz(**zmiany):
     return obliczenia.wylicz(**argumenty)
 
 
+def test_zwolniony_przychod_zmniejsza_podstawe_w_czesci_opodatkowanej():
+    # Brutto 8000 zł, zwolnione 5528 zł z art. 21 ust. 1 pkt 148: część opodatkowana 2472 zł.
+    # Składki społeczne 1096,80 (9,76% + 1,5% + 2,45% z 8000) i KUP 250 odliczają się w
+    # proporcji 2472/8000 (art. 26 ust. 1 pkt 2 lit. b): 338,91 i 77,25. Podstawa PIT
+    # 2472 − 338,91 − 77,25 = 2055,84 → 2056; zaliczka 12% × 2056 = 246,72 → 247 zł.
+    # Zdrowotna i netto liczą się od całego brutto, bo zwolnienie dotyczy tylko PIT.
+    w = _wylicz(brutto=Decimal("8000"), zwolniony=Decimal("5528"), pit2=False)
+    assert w.zwolniony_art21 == Decimal("5528")
+    assert w.podstawa_pit == Decimal("2056")
+    assert w.zaliczka == Decimal("247")
+    assert w.zdrowotna == _wylicz(brutto=Decimal("8000"), pit2=False).zdrowotna
+
+
+def test_zwolniony_ponad_brutto_odmowa():
+    with pytest.raises(ValueError):
+        _wylicz(brutto=Decimal("6000"), zwolniony=Decimal("6001"))
+
+
+def test_ryczalt_zlecenia_12_procent_bez_kup_i_skladek():
+    # Zlecenie 200 zł (art. 30 ust. 1 pkt 5a): 12% × 200 = 24 zł. KUP i składki nie zmniejszają
+    # przychodu, a pomniejszenie z PIT-2 nie dotyczy ryczałtu.
+    w = _wylicz(brutto=Decimal("200"), zakres=ZAKRES_ZLECENIE, kup="procent20", pit2=True, ryczalt=True)
+    assert (w.zaliczka, w.podstawa_pit, w.kup) == (Decimal("24"), Decimal("200"), Decimal("0"))
+
+
 def test_zasilek_platnika_wchodzi_do_zaliczki_i_netto_poza_skladki():
     # Ten sam pracownik co w pierwszym teście (brutto 6000,00, KUP 250 zł, PIT-2) plus zasiłek
     # 1000,00 zł wypłacony przez płatnika (art. 20 ust. 2 ustawy o PIT: przychód z innych źródeł).
@@ -354,15 +379,26 @@ def test_zaliczka_nie_wychodzi_ujemna():
     assert w.zaliczka == Decimal("0")
 
 
-def test_brak_reguly_na_rok_2027_odmawia():
-    # Na 2027 r. ustawy budżetowej (FP, FS, FGŚP) nie ma — Stawki odmawiają
-    # `podatki.brak_reguly`, zamiast liczyć starą stawką.
+def test_brak_reguly_na_rok_2027_odmawia_tylko_przy_podstawie_er():
+    # Na 2027 r. ustawy budżetowej (FP, FS, FGŚP) nie ma: Stawki ich nie zgadują (`None`),
+    # a pozycja z podstawą E/R odmawia `podatki.brak_reguly`. Zlecenie tylko zdrowotne tych
+    # stawek nie potrzebuje i przechodzi.
+    stawki_2027 = obliczenia.Stawki.z_rejestru(date(2027, 1, 1))
+    assert stawki_2027.stawka_fp_fs is None
+    assert stawki_2027.stawka_fgsp is None
     with pytest.raises(PodatkiError) as blad:
-        obliczenia.Stawki.z_rejestru(date(2027, 1, 1))
+        _wylicz(pierwszy_dzien=date(2027, 1, 1), stawki=stawki_2027)
     assert blad.value.kod == "podatki.brak_reguly"
+    wynik = _wylicz(
+        pierwszy_dzien=date(2027, 1, 1), stawki=stawki_2027,
+        zakres=("zdrowotne",), stopa_wypadkowa=None,
+    )
+    assert wynik.fp_fs == Decimal("0")
 
 
 def test_stawki_licza_kwote_zmniejszajaca_z_rocznej():
-    # 1/12 × 3600 = 300 zł — pomniejszenie zaliczki przy PIT-2 (art. 32 ust. 6
-    # ustawy o PIT, t.j. Dz.U. 2026 poz. 592; kwota roczna z art. 27 ust. 1).
-    assert STAWKI.kwota_zmniejszajaca_miesieczna == Decimal("300.00")
+    # 3600 zł rocznie (art. 27 ust. 1). Przy jednym płatniku 1/12 = 300 zł (art. 31b ust. 1 i 3 pkt 1),
+    # przy dwóch 1/24 = 150 zł, przy trzech 1/36 = 100 zł (art. 31b ust. 3 pkt 2 i 3).
+    assert STAWKI.pomniejszenie_miesieczne(1) == Decimal("300.00")
+    assert STAWKI.pomniejszenie_miesieczne(2) == Decimal("150.00")
+    assert STAWKI.pomniejszenie_miesieczne(3) == Decimal("100.00")

@@ -21,7 +21,7 @@ URL = "/lista-plac"
 KARTOTEKA = "/kartoteka-placowa"
 
 
-def _umowa(klient, csrf, token=TOKEN) -> None:
+def _umowa(klient, csrf, token=TOKEN, *, od="2026-01-01") -> None:
     dane = {
         "csrf": csrf,
         "token_operacji": token,
@@ -35,7 +35,7 @@ def _umowa(klient, csrf, token=TOKEN) -> None:
         "kup": "podstawowe",
         "pit2": "tak",
         "ppk": "nie_uczestniczy",
-        "obowiazuje_od": "2025-01-01",
+        "obowiazuje_od": od,
         "obowiazuje_do": "",
     }
     odp = klient.post(f"{KARTOTEKA}/umowa", data=dane)
@@ -77,7 +77,8 @@ def _utworz(klient, csrf, token, ustawienia, nieobecnosci: str = "brak") -> int:
     return wiersze(ustawienia, "SELECT id FROM lista_plac WHERE miesiac_naleznosci = '2026-11'")[0][0]
 
 
-def _pozycja(klient, csrf, token, lista_id, umowa_id, brutto="6000,00", rachunek=""):
+def _pozycja(klient, csrf, token, lista_id, umowa_id, brutto="6000,00", rachunek="",
+             podstawa_etatu="", godziny="", dni_przepracowane=""):
     return klient.post(
         f"{URL}/pozycja",
         data={
@@ -87,6 +88,9 @@ def _pozycja(klient, csrf, token, lista_id, umowa_id, brutto="6000,00", rachunek
             "umowa_id": str(umowa_id),
             "brutto": brutto,
             "data_rachunku": rachunek,
+            "podstawa_etatu": podstawa_etatu,
+            "godziny": godziny,
+            "dni_przepracowane": dni_przepracowane,
         },
     )
 
@@ -130,7 +134,8 @@ def test_nieobecnosc_331_ze_strony_i_z_cli_to_ten_sam_wiersz(
     """Parytet strony i CLI: wynagrodzenie za czas choroby liczy usługa, więc strona i CLI dają ten sam wiersz.
     Anna z formularza strony, Jan z `place lista nieobecnosc`; obie podstawy 6000 z 12 list historii.
     10 dni przy „brak”: 6000 / 30 × 10 × 0,80 = 1600,00."""
-    _umowa(klient, csrf_sesji)
+    # Historia 12 miesięcy zaczyna się od 2025-11, więc umowa Anny obejmuje ten okres jak umowa Jana.
+    _umowa(klient, csrf_sesji, od="2025-01-01")
     _stopa(klient, csrf_sesji)
     kontekst = kontekst_testowy("parytet nieobecności 331")
     jan = _osoba(
@@ -314,3 +319,87 @@ def test_pusty_identyfikator_listy_to_komunikat_bez_zapisu(klient, konto, csrf_s
 
     assert "komunikat-blad" in odp.text, odp.text
     assert wiersze(ustawienia, "SELECT id FROM lista_plac") == []
+
+
+@pokrywa_mutacje("dodaj_pozycje_listy_plac")
+def test_pole_godzin_i_podstawy_z_etatu_idzie_do_uslugi(klient, konto, csrf_sesji, ustawienia):
+    # Umowa w tym teście to umowa o pracę: usługa odmawia godzin i podstawy z etatu (nie są jej),
+    # więc odmowa z ich nazwą dowodzi, że pola z formularza dotarły do liczenia.
+    _umowa(klient, csrf_sesji)
+    _stopa(klient, csrf_sesji)
+    lista_id = _utworz(klient, csrf_sesji, TOKEN + "u", ustawienia)
+    odp = _pozycja(klient, csrf_sesji, TOKEN + "g", lista_id, _id_umowy(ustawienia), godziny="90")
+    assert "komunikat-blad" in odp.text, odp.text
+    assert "Liczba godzin dotyczy wyłącznie umowy zlecenia" in odp.text
+
+    odp = _pozycja(klient, csrf_sesji, TOKEN + "e", lista_id, _id_umowy(ustawienia), podstawa_etatu="4950")
+    assert "komunikat-blad" in odp.text, odp.text
+    assert "Podstawa z etatu dotyczy wyłącznie zlecenia" in odp.text
+    assert wiersze(ustawienia, "SELECT id FROM pozycja_listy_plac") == []
+
+
+def test_pozycja_ze_strony_z_natura_samochodem_i_autorskimi(klient, konto, csrf_sesji, ustawienia):
+    """Strona wpisuje natura, samochód i udział autorski tą samą drogą co CLI: wiersz ma kwoty z usługi."""
+    _umowa(klient, csrf_sesji)
+    _stopa(klient, csrf_sesji)
+    lista_id = _utworz(klient, csrf_sesji, TOKEN + "u", ustawienia)
+    odp = klient.post(
+        f"{URL}/pozycja",
+        data={
+            "csrf": csrf_sesji,
+            "token_operacji": TOKEN + "p",
+            "lista_id": str(lista_id),
+            "umowa_id": str(_id_umowy(ustawienia)),
+            "brutto": "6000,00",
+            "data_rachunku": "",
+            "natura": "300,00",
+            "samochod": "do_60kw",
+            "samochod_dni": "10",
+            "autorskie": "",
+        },
+    )
+    assert "Dodano pozycję" in odp.text, odp.text
+    assert wiersze(ustawienia, "SELECT natura FROM pozycja_listy_plac") == [("383.33",)]
+
+
+@pokrywa_mutacje("dodaj_pozycje_listy_plac")
+def test_odplatnosc_za_samochod_ze_strony_zmniejsza_nature(klient, konto, csrf_sesji, ustawienia):
+    """Samochód powyżej 60 kW (400 zł) z odpłatnością pracownika 150,00 zł: natura w pozycji 250,00 zł
+    (art. 12 ust. 2c ustawy o PIT). Strona przekazuje pole do tej samej usługi co CLI."""
+    _umowa(klient, csrf_sesji)
+    _stopa(klient, csrf_sesji)
+    lista_id = _utworz(klient, csrf_sesji, TOKEN + "u", ustawienia)
+    odp = klient.post(
+        f"{URL}/pozycja",
+        data={
+            "csrf": csrf_sesji,
+            "token_operacji": TOKEN + "p",
+            "lista_id": str(lista_id),
+            "umowa_id": str(_id_umowy(ustawienia)),
+            "brutto": "6000,00",
+            "data_rachunku": "",
+            "natura": "",
+            "samochod": "powyzej_60kw",
+            "samochod_dni": "",
+            "samochod_odplatnosc": "150,00",
+            "autorskie": "",
+        },
+    )
+    assert "Dodano pozycję" in odp.text, odp.text
+    assert wiersze(ustawienia, "SELECT natura FROM pozycja_listy_plac") == [("250.00",)]
+
+
+def test_pole_dni_przepracowane_idzie_do_uslugi(klient, konto, csrf_sesji, ustawienia):
+    """Pracownik od 15 listopada: 16 dni z formularza trafia do pozycji, a 17 dni odmawia usługa
+    z nazwą okresu umowy (ta sama odmowa co w CLI)."""
+    _umowa(klient, csrf_sesji, TOKEN + "u15", od="2026-11-15")
+    _stopa(klient, csrf_sesji)
+    lista_id = _utworz(klient, csrf_sesji, TOKEN + "u", ustawienia)
+    odp = _pozycja(klient, csrf_sesji, TOKEN + "e", lista_id, _id_umowy(ustawienia),
+                   brutto="17000,00", dni_przepracowane="17")
+    assert "komunikat-blad" in odp.text, odp.text
+    assert "obowiązuje w tym miesiącu 16 dni" in odp.text
+    odp = _pozycja(klient, csrf_sesji, TOKEN + "d", lista_id, _id_umowy(ustawienia),
+                   brutto="2600,00", dni_przepracowane="16")
+    assert "Dodano pozycję" in odp.text, odp.text
+    assert wiersze(ustawienia, "SELECT dni_przepracowane FROM pozycja_listy_plac") == [(16,)]
