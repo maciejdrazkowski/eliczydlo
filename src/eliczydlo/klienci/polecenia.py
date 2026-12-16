@@ -1800,6 +1800,10 @@ def zaksieguj_fakture_zakupu(
     # w adnotacji — patrz blok `TYPE_CHECKING` na górze modułu.
     proporcja: Decimal | None = None,
     srodek_trwaly: bool = False,
+    # Limit z art. 23 ust. 1 pkt 47a: wszystkie trzy pola albo żadne (`uslugi.kpir.leasing_samochodu_z_pol`).
+    leasing_wartosc_samochodu: Decimal | None = None,
+    leasing_kategoria: str | None = None,
+    leasing_czesc_objeta_limitem: Decimal | None = None,
 ) -> WynikZaksiegowaniaZakupu:
     return uslugi_kpir.zaksieguj_zakup_i_eksportuj(
         cfg,
@@ -1811,6 +1815,9 @@ def zaksieguj_fakture_zakupu(
         odliczenie=odliczenie,
         proporcja=proporcja,
         srodek_trwaly=srodek_trwaly,
+        leasing_samochodu=uslugi_kpir.leasing_samochodu_z_pol(
+            leasing_wartosc_samochodu, leasing_kategoria, leasing_czesc_objeta_limitem
+        ),
     )
 
 
@@ -2255,8 +2262,12 @@ def przyjmij_srodek_trwaly(
     data_przyjecia: date,
     # Kwoty gotowe z ekranu (`core.kwoty`), tu tylko przekazywane.
     wartosc_poczatkowa: Decimal,
-    stawka_amortyzacji_roczna: Decimal,
+    stawka_amortyzacji_roczna: Decimal | None = None,
     faktura_zakupu_id: int | None = None,
+    metoda: str = "liniowa",
+    kategoria_samochodu: str | None = None,
+    uzywany: bool = False,
+    uprawnienie_jednorazowe: bool = False,
 ) -> int:
     return uslugi_kpir.przyjmij_srodek_trwaly_i_eksportuj(
         cfg,
@@ -2268,6 +2279,10 @@ def przyjmij_srodek_trwaly(
         wartosc_poczatkowa=wartosc_poczatkowa,
         stawka_amortyzacji_roczna=stawka_amortyzacji_roczna,
         faktura_zakupu_id=faktura_zakupu_id,
+        metoda=metoda,
+        kategoria_samochodu=kategoria_samochodu,
+        uzywany=uzywany,
+        uprawnienie_jednorazowe=uprawnienie_jednorazowe,
     ).srodek_trwaly_id
 
 
@@ -2370,6 +2385,49 @@ def zaksieguj_odpis(
         )
     return uslugi_kpir.zaksieguj_odpis_i_eksportuj(
         cfg, conn, srodek_trwaly_id, miesiac, kontekst=kontekst
+    )
+
+
+@dataclass(frozen=True)
+class PrzypadekStawki:
+    """Przypadek podwyższenia z art. 22i ust. 2 dla okna i strony: kod do zapisu i opis."""
+
+    kod: str
+    opis: str
+
+
+def przypadki_podwyzszenia_stawki() -> tuple[PrzypadekStawki, ...]:
+    """Przypadki podwyższenia stawki z art. 22i ust. 2 (CIT: art. 16i ust. 2), w kolejności reguły."""
+    from eliczydlo.podatki.amortyzacja_stawki import PODSTAWY_PODWYZSZENIA
+
+    return tuple(
+        PrzypadekStawki(kod=kod, opis=przypadek.opis)
+        for kod, przypadek in PODSTAWY_PODWYZSZENIA.items()
+    )
+
+
+def zmien_stawke_roku(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    srodek_trwaly_id: int,
+    rok: int,
+    stawka: Decimal,
+    *,
+    podstawa: str | None = None,
+    kontekst: Kontekst,
+) -> None:
+    """Stawka amortyzacyjna składnika na rok podatkowy (art. 22i ust. 9 PIT, art. 16i ust. 9 CIT).
+
+    Tor KPiR albo ksiąg wybiera `uslugi.kpir.zmien_stawke_roku` po formie prawnej; okno i
+    strona tylko zbierają dane, termin i granice stawki sprawdza usługa."""
+    uslugi_kpir.zmien_stawke_roku(
+        cfg,
+        conn,
+        kontekst=kontekst,
+        srodek_trwaly_id=srodek_trwaly_id,
+        rok=rok,
+        stawka=stawka,
+        podstawa=podstawa,
     )
 
 

@@ -136,9 +136,12 @@ def test_stemple_juz_lezace_w_bazie_daja_sie_nadal_odtworzyc():
     podstawie art. 29 ust. 2 ustawy o ochronie roszczeń pracowniczych,
     Dz.U. 2026 poz. 62 i poz. 186). Obie daty testowe są w oknach
     nowych reguł, więc skrót znów się zmienił (wartość policzona
-    wprost `wersja_regul` na tym stosie)."""
-    assert rejestr_regul.wersja_regul(DZIEN_PELNY) == "d98f418dac918b37"
-    assert rejestr_regul.wersja_regul(DZIEN_STYCZNIOWY_2026) == "fb14d247aa282538"
+    wprost `wersja_regul` na tym stosie). Ostatnio: limity samochodu i
+    metody degresywna i jednorazowa (art. 23 ust. 1 pkt 4, art. 22k) to zakres
+    miesięczny, więc skrót zmienił się po raz kolejny; wykaz stawek nie jest
+    regułą i do skrótu nie wchodzi."""
+    assert rejestr_regul.wersja_regul(DZIEN_PELNY) == "8a0629b459eb05f5"
+    assert rejestr_regul.wersja_regul(DZIEN_STYCZNIOWY_2026) == "cae7045a229c3e92"
 
 
 def test_styczen_2026_jest_w_pelni_znany():
@@ -244,5 +247,5 @@ def test_zamkniecie_miesiaca_znanego_stempluje_bez_znacznika(conn: sqlite3.Conne
     zamkniecie.zamknij_miesiac(conn, "2026-07")
 
     stempel = _stempel_zamkniecia(conn, "2026-07")
-    assert stempel == "d98f418dac918b37"
+    assert stempel == "8a0629b459eb05f5"
     assert rejestr_regul.czy_stempel_niepelny(stempel) is False

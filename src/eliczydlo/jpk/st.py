@@ -113,6 +113,7 @@ from eliczydlo.core import zegar
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core.xsd import WalidatorXSD
 from eliczydlo.jpk import do_bajtow
+from eliczydlo.podatki import amortyzacja_stawki
 from eliczydlo.podatki import profil as podatki_profil
 
 #: targetNamespace `JPK_ST(1)_v1-2.xsd` — INNY niż JPK_PKPiR(3)
@@ -316,7 +317,10 @@ def zbierz(conn: sqlite3.Connection, rok: int) -> DaneRokuST:
                 nazwa=s["nazwa"],
                 kst=s["kst"],
                 metoda_amortyzacji=_metoda(s),
-                stawka_amortyzacji_roczna=_dec(s["stawka_amortyzacji_roczna"]),
+                # G_10 pokazuje stawkę ROKU: po zmianie na rok (art. 22i ust. 9 PIT) to nie stawka bazowa.
+                stawka_amortyzacji_roczna=amortyzacja_stawki.stawki_roczne(conn, int(s["id"])).get(
+                    rok, _dec(s["stawka_amortyzacji_roczna"])
+                ),
                 wartosc_poczatkowa=_dec(s["wartosc_poczatkowa"]),
                 odpisy_za_rok=za_rok,
                 odpisy_narastajaco=narastajaco,

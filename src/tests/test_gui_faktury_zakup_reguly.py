@@ -201,3 +201,37 @@ def test_okno_pokazuje_zdanie_o_koszcie_srodka_z_wyniku_uslugi(
         assert fraza in tresc, tresc
     for fraza in zakazane:
         assert fraza not in tresc, tresc
+
+
+def test_okno_leasingu_samochodu_przekazuje_limit_i_pokazuje_koszt_po_limicie(
+    qtbot, watek_gotowy, pomost_zadan, monkeypatch
+):
+    # Faktura leasingu 4 000 zł, samochód 200 000 zł, lit. b (150 000 zł), spłata wartości 3 000 zł:
+    # poza kosztem 3 000 × 0,25 = 750 zł, w KPiR 3 250 zł (art. 23 ust. 1 pkt 47a, ust. 5c).
+    cfg, watek = watek_gotowy
+    _wstaw_fakture_zakupu(watek.conn, netto="4000.00", vat="0.00")
+    ekran = _ekran(qtbot, cfg, watek, pomost_zadan)
+    ekran._tabela.selectRow(0)
+
+    monkeypatch.setattr(ZaksiegujZakupDialog, "exec", lambda self: QDialog.DialogCode.Accepted)
+    monkeypatch.setattr(ZaksiegujZakupDialog, "miesiac", lambda self: "2026-08")
+    monkeypatch.setattr(ZaksiegujZakupDialog, "kolumna_kosztu", lambda self: "15")
+    monkeypatch.setattr(ZaksiegujZakupDialog, "odliczenie", lambda self: "brak")
+    monkeypatch.setattr(ZaksiegujZakupDialog, "proporcja", lambda self: None)
+    monkeypatch.setattr(ZaksiegujZakupDialog, "srodek_trwaly", lambda self: False)
+    monkeypatch.setattr(
+        ZaksiegujZakupDialog,
+        "leasing_samochodu",
+        lambda self: (Decimal("200000"), "b", Decimal("3000")),
+    )
+
+    komunikaty: list[str] = []
+    monkeypatch.setattr(
+        ekran_modul.QMessageBox, "information", lambda *a, **k: komunikaty.append(a[-1])
+    )
+
+    with pomost_zadan.czekaj_na(qtbot, ekran_modul._POL_ZAKSIEGUJ, timeout=10000):
+        ekran._zaksieguj()
+
+    assert len(komunikaty) == 1, "po udanym księgowaniu okno ma pokazać jeden komunikat"
+    assert "Koszt w KPiR: 3250.00 zł." in komunikaty[0], komunikaty[0]

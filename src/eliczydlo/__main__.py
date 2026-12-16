@@ -212,7 +212,7 @@ def _brama_cit(args: argparse.Namespace) -> int | None:
 #: a nie dopiero w usłudze. Wyjmie stąd tę nazwę
 #: dopisanie zbycia bilansowego, nie poprawka w tym pliku.
 _SRODEK_TRWALY_POZA_BRAMA: frozenset[str] = frozenset(
-    {"lista", "przyjmij", "uzupelnij", "odpis", "eksportuj"}
+    {"lista", "przyjmij", "uzupelnij", "odpis", "zmien-stawke", "eksportuj"}
 )
 
 #: To samo dla `kpir eksportuj <co>`: eksport ewidencji środków trwałych
@@ -540,7 +540,7 @@ def _polecenie_kpir_remanent(args: argparse.Namespace) -> int:
 
 
 def _polecenie_kpir_zaksieguj_zakup(args: argparse.Namespace) -> int:
-    from decimal import Decimal
+    from decimal import Decimal, InvalidOperation
 
     from eliczydlo.kpir import model as kpir_model
     from eliczydlo.uslugi import kpir as uslugi_kpir
@@ -562,6 +562,13 @@ def _polecenie_kpir_zaksieguj_zakup(args: argparse.Namespace) -> int:
             odliczenie=args.odliczenie,
             proporcja=Decimal(args.proporcja) if args.proporcja else None,
             srodek_trwaly=args.srodek_trwaly,
+            leasing_samochodu=uslugi_kpir.leasing_samochodu_z_pol(
+                Decimal(args.leasing_wartosc_samochodu) if args.leasing_wartosc_samochodu else None,
+                args.leasing_kategoria,
+                Decimal(args.leasing_czesc_objeta_limitem)
+                if args.leasing_czesc_objeta_limitem
+                else None,
+            ),
         )
     except NieprawidloweDaneError as e:
         print(f"BŁĄD (rejestr VAT): {e}")
@@ -569,6 +576,7 @@ def _polecenie_kpir_zaksieguj_zakup(args: argparse.Namespace) -> int:
         return 1
     except (
         ValueError,
+        InvalidOperation,
         # Faktura pominięta (migracja 0039): odmowa z kodem
         # `kpir.faktura_zakupu_pominieta` niesie DROGĘ WYJŚCIA
         # (`ksef cofnij-pominiecie`) — dokładnie to, co ma przeczytać.
@@ -589,6 +597,8 @@ def _polecenie_kpir_zaksieguj_zakup(args: argparse.Namespace) -> int:
     print(f"Zaksięgowano fakturę zakupu id={args.faktura_id} jako kpir_wpis id={wynik.wpis_id}.")
     if wynik.opis_kosztu:
         print(f"  {wynik.opis_kosztu}")
+    if args.leasing_wartosc_samochodu:
+        print(f"  Limit z art. 23 ust. 1 pkt 47a: koszt w KPiR po limicie {wynik.koszt_w_kpir} zł.")
     if wynik.informacja is not None:
         print(wynik.informacja)
     if wynik.propozycja_reguly is not None:
@@ -7320,12 +7330,13 @@ def _polecenie_kpir_srodek_lista(args: argparse.Namespace) -> int:
 def _polecenie_kpir_srodek_przyjmij(args: argparse.Namespace) -> int:
     from decimal import Decimal, InvalidOperation
 
+    from eliczydlo.bledy import KpirError
     from eliczydlo.core.kwoty import parsuj_kwote
     from eliczydlo.uslugi import kpir as uslugi_kpir
 
     try:
         wartosc = parsuj_kwote(args.wartosc)
-        stawka = Decimal(args.stawka)
+        stawka = Decimal(args.stawka) if args.stawka is not None else None
     except (InvalidOperation, ValueError) as e:
         print(f"BŁĄD: {e}")
         return 1
@@ -7348,8 +7359,13 @@ def _polecenie_kpir_srodek_przyjmij(args: argparse.Namespace) -> int:
             sposob_nabycia=args.sposob_nabycia,
             dokument_przyjecia=args.dokument,
             faktura_zakupu_id=args.faktura_id,
+            metoda=args.metoda,
+            kategoria_samochodu=args.kategoria_samochodu,
+            uzywany=args.uzywany,
+            uprawnienie_jednorazowe=args.potwierdzam_uprawnienie_jednorazowe,
+            rodzaj_wnip=args.rodzaj_wnip,
         )
-    except ValueError as e:
+    except (ValueError, KpirError) as e:
         print(f"BŁĄD: {e}")
         conn.close()
         return 1
@@ -7620,6 +7636,8 @@ def _dyspozytor_srodkow_trwalych(args: argparse.Namespace) -> int | None:
         return _polecenie_kpir_srodek_uzupelnij(args)
     if args.srodek_polecenie == "odpis":
         return _polecenie_srodek_odpis(args)
+    if args.srodek_polecenie == "zmien-stawke":
+        return _polecenie_kpir_srodek_zmien_stawke(args)
     if args.srodek_polecenie == "zbycie":
         return _polecenie_kpir_srodek_trwaly_zbycie(args)
     if args.srodek_polecenie == "eksportuj":
@@ -7627,6 +7645,46 @@ def _dyspozytor_srodkow_trwalych(args: argparse.Namespace) -> int | None:
     if args.srodek_polecenie == "nie-srodek":
         return _polecenie_kpir_srodek_nie_srodek(args)
     return None
+
+
+def _polecenie_kpir_srodek_zmien_stawke(args: argparse.Namespace) -> int:
+    """`srodki-trwale zmien-stawke` — stawka amortyzacyjna składnika na jeden rok podatkowy
+    (art. 22i ust. 9 PIT, art. 16i ust. 9 CIT). Tor KPiR albo ksiąg wybiera usługa po formie
+    prawnej, a nie ta funkcja."""
+    from decimal import Decimal, InvalidOperation
+
+    from eliczydlo.bledy import BladProgramuError
+    from eliczydlo.uslugi import kpir as uslugi_kpir
+
+    try:
+        stawka = Decimal(args.stawka)
+    except InvalidOperation as e:
+        print(f"BŁĄD: stawka {args.stawka!r} nie jest liczbą: {e}")
+        return 1
+
+    cfg, conn = _otworz_baze(args)
+    try:
+        uslugi_kpir.zmien_stawke_roku(
+            cfg,
+            conn,
+            kontekst=_kontekst(cfg, f"srodki-trwale zmien-stawke {args.id} {args.rok}"),
+            srodek_trwaly_id=args.id,
+            rok=args.rok,
+            stawka=stawka,
+            podstawa=args.podstawa,
+        )
+    except BladProgramuError as e:
+        print(f"BŁĄD: {e}")
+        conn.close()
+        return 1
+
+    podstawa = f", przypadek {args.podstawa}" if args.podstawa else ", obniżenie"
+    print(
+        f"Ustalono stawkę {args.stawka} dla składnika id={args.id} za {args.rok} rok"
+        f"{podstawa}. Odpisy za ten rok liczą się z tej stawki."
+    )
+    conn.close()
+    return 0
 
 
 def _polecenie_kpir_srodek_nie_srodek(args: argparse.Namespace) -> int:
@@ -7921,14 +7979,52 @@ def _dodaj_podpolecenia_srodkow_trwalych(srodek_sub, *, z_eksportem: bool) -> No
     srodek_przyjmij.add_argument("--wartosc", required=True, help="wartość początkowa w zł")
     srodek_przyjmij.add_argument(
         "--stawka",
-        required=True,
-        help="roczna stawka amortyzacji jako ułamek, np. 0.20 dla 20%%",
+        default=None,
+        help=(
+            "roczna stawka amortyzacji jako ułamek, np. 0.20 dla 20%%; bez podania "
+            "stawka z Wykazu stawek dla KŚT (art. 22i), a przy niejednoznacznym symbolu odmowa"
+        ),
+    )
+    srodek_przyjmij.add_argument(
+        "--metoda",
+        choices=["liniowa", "degresywna", "jednorazowa"],
+        default="liniowa",
+        help=(
+            "metoda amortyzacji: liniowa (art. 22i), degresywna (art. 22k ust. 1); "
+            "jednorazowa (art. 22k ust. 7) z limitem 50 000 euro w złotych po kursie NBP "
+            "z art. 22k ust. 12, który program pobiera przy przyjęciu"
+        ),
+    )
+    srodek_przyjmij.add_argument(
+        "--kategoria-samochodu",
+        choices=["a", "b", "c"],
+        default=None,
+        help="dla samochodu osobowego: lit. a, b albo c art. 23 ust. 1 pkt 4 ustawy o PIT",
+    )
+    srodek_przyjmij.add_argument(
+        "--uzywany",
+        action="store_true",
+        help="środek używany albo ulepszony przed wprowadzeniem do ewidencji (art. 22j)",
+    )
+    srodek_przyjmij.add_argument(
+        "--potwierdzam-uprawnienie-jednorazowe",
+        action="store_true",
+        help="podatnik potwierdza prawo do jednorazowego odpisu (art. 22k ust. 7)",
     )
 
     srodek_przyjmij.add_argument(
         "--rodzaj",
         choices=["srodek_trwaly", "wnip"],
         help="środek trwały czy wartość niematerialna i prawna (JPK_ST: G_2 albo G_3)",
+    )
+    srodek_przyjmij.add_argument(
+        "--rodzaj-wnip",
+        choices=list(kpir_srodki_trwale.RODZAJE_WNIP),
+        default=None,
+        help=(
+            "dla WNiP (--rodzaj wnip): okres z art. 22m ust. 1 ustawy o PIT zależy od rodzaju; "
+            "licencja_program 24 miesiące, licencja_film_emisja 24, prace_rozwojowe 12, pozostale 60"
+        ),
     )
     srodek_przyjmij.add_argument(
         "--data-nabycia",
@@ -7992,6 +8088,25 @@ def _dodaj_podpolecenia_srodkow_trwalych(srodek_sub, *, z_eksportem: bool) -> No
     )
     srodek_odpis.add_argument("--id", type=int, required=True, help="id środka trwałego")
     srodek_odpis.add_argument("--miesiac", required=True, metavar="YYYY-MM")
+
+    from eliczydlo.podatki.amortyzacja_stawki import PODSTAWY_PODWYZSZENIA
+
+    srodek_zmien_stawke = srodek_sub.add_parser(
+        "zmien-stawke",
+        help=(
+            "ustaw stawkę amortyzacyjną składnika na jeden rok podatkowy od 2027 "
+            "(art. 22i ust. 9 PIT, art. 16i ust. 9 CIT); stawka ułamkiem, 0.20 = 20%%"
+        ),
+    )
+    srodek_zmien_stawke.add_argument("--id", type=int, required=True, help="id środka trwałego")
+    srodek_zmien_stawke.add_argument("--rok", type=int, required=True, metavar="RRRR")
+    srodek_zmien_stawke.add_argument("--stawka", required=True, metavar="0.20")
+    srodek_zmien_stawke.add_argument(
+        "--podstawa",
+        choices=sorted(PODSTAWY_PODWYZSZENIA),
+        default=None,
+        help="przypadek podwyższenia z art. 22i ust. 2; przy obniżeniu pomiń",
+    )
 
     srodek_zbycie = srodek_sub.add_parser(
         "zbycie",
@@ -11243,6 +11358,30 @@ def _uruchom(argv: list[str] | None = None) -> int:
             "zakup dotyczy środka trwałego (rejestr VAT: K_40/K_41 zamiast K_42/K_43); "
             "powyżej 10 000 zł wartości początkowej (z VAT nieodliczonym) koszt nie idzie "
             "do KPiR, tylko odpisami z ewidencji (art. 22d ust. 1 PIT)"
+        ),
+    )
+    zakup_parser.add_argument(
+        "--leasing-wartosc-samochodu",
+        default=None,
+        metavar="ZL",
+        help=(
+            "opłata leasingu, najmu albo dzierżawy samochodu osobowego (art. 23 ust. 1 pkt 47a): "
+            "wartość samochodu w złotych; wymaga --leasing-kategoria i --leasing-czesc-objeta-limitem"
+        ),
+    )
+    zakup_parser.add_argument(
+        "--leasing-kategoria",
+        choices=["a", "b", "c"],
+        default=None,
+        help="kategoria samochodu jak w pkt 4: a (225 000 zł, także pojazd elektryczny), b (150 000), c (100 000)",
+    )
+    zakup_parser.add_argument(
+        "--leasing-czesc-objeta-limitem",
+        default=None,
+        metavar="ZL",
+        help=(
+            "część opłaty z tej faktury, do której odnosi się limit: przy leasingu spłata wartości "
+            "samochodu z harmonogramu (ust. 5c), przy najmie i dzierżawie cała opłata bez składek na ubezpieczenie"
         ),
     )
 

@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import sqlite3
 from dataclasses import dataclass
+from collections.abc import Callable
 from datetime import date
 from decimal import ROUND_HALF_UP, Decimal
 from typing import Any, Literal
@@ -491,9 +492,15 @@ def zaksieguj_fakture_zakupu(
     kolumna_kosztu: str = "15",
     srodek_trwaly: bool = False,
     vat_nieodliczony: Decimal = Decimal("0"),
+    ograniczenie_kosztu: Callable[[Decimal], Decimal] | None = None,
 ) -> WynikKsiegowaniaFaktury | None:
     """Księguje jedną fakturę zakupu jako
     wpis KPIR — wpis per faktura, bez zestawień zbiorczych.
+
+    `ograniczenie_kosztu`: ograniczenie kosztu z przepisu, np. limit opłat leasingu samochodu
+    (art. 23 ust. 1 pkt 47a). Dostaje koszt po VAT nieodliczonym i zwraca koszt po ograniczeniu.
+    Liczy je warstwa usług, bo to ona zna dane samochodu; ta funkcja nie zna przepisów.
+    Korekta zakupu nie ma ograniczenia w programie, więc z ograniczeniem odmawia.
 
     `srodek_trwaly` i `vat_nieodliczony`: gdy faktura dotyczy środka trwałego,
     którego wartość początkowa (netto + `vat_nieodliczony`, art. 22g ust. 3
@@ -614,6 +621,14 @@ def zaksieguj_fakture_zakupu(
         # przychodów, więc cały zakup, także jego VAT nieodliczony, zostaje poza kosztem.
         reprezentacja = bool(row["reprezentacja"])
         kwota_kosztu = kwota_netto + vat_nieodliczony if koszt_w_kpir and not reprezentacja else zero
+        if ograniczenie_kosztu is not None:
+            if korekta:
+                raise KpirError(
+                    "Korekta zakupu, której dotyczy ograniczenie kosztu, nie jest obsługiwana: "
+                    "program nie wylicza jej ograniczenia.",
+                    kod="kpir.ograniczenie_korekta_nieobslugiwana",
+                )
+            kwota_kosztu = ograniczenie_kosztu(kwota_kosztu)
         przychod_z_korekty = zero
         if korekta and kwota_kosztu < zero:
             # Koszt miesiąca nie schodzi poniżej zera: to, czego nie da się odjąć od kosztów,

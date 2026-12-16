@@ -1321,6 +1321,9 @@ _R8_KPIR_BEZ_BRAMY: dict[str, str] = {
         "uzupełnia kartotekę środka trwałego — ta sama ewidencja wspólna"
     ),
     "opis_kosztu_zakupu": "czysta funkcja: zdanie o koszcie z wyniku, nic nie czyta ani nie zapisuje",
+    "leasing_samochodu_z_pol": (
+        "czysta funkcja: składa dane limitu leasingu z pól formularza, nic nie czyta ani nie zapisuje"
+    ),
     "zakupy_bez_przyjetego_srodka": (
         "odczyt skrzynki: zakupy powyżej progu bez powiązanego środka, nic nie zapisuje"
     ),
@@ -1337,6 +1340,10 @@ _R8_KPIR_BEZ_BRAMY: dict[str, str] = {
     "propozycje_regul_zakupu": "odczyt propozycji reguł — licznik decyzji, nic nie zapisuje",
     "reguly_zakupow": "odczyt listy reguł księgowania zakupu — nic nie zapisuje",
     "zakupy_do_ksiegowania": "odczyt zakupów niezaksięgowanych z flagą reprezentacji, nic nie zapisuje",
+    "zmien_stawke_roku": (
+        "stawka na rok (art. 22i ust. 9 PIT, art. 16i ust. 9 CIT) jest wspólna dla obu torów: "
+        "sama wybiera KPiR albo księgi po formie prawnej, więc spółka nie jest odmawiana"
+    ),
 }
 
 #: Funkcje `uslugi.faktury` pod bramą — cztery, wszystkie z toru KPiR.

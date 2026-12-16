@@ -130,10 +130,12 @@ def _widok(kon: KontekstEkranu, wybrany: int | None, *, wynik: dict[str, str] | 
         "token_nie_srodek": operacje.nowy_token(),
         "token_odpisu": operacje.nowy_token(),
         "token_zbycia": operacje.nowy_token(),
+        "token_stawki": operacje.nowy_token(),
         "token_jpk": operacje.nowy_token(),
         "przyczyny": [{"kod": k, "opis": o} for k, o in PRZYCZYNY_ZBYCIA.items()],
         "rodzaje": [{"kod": k, "opis": o} for k, o in RODZAJE_SKLADNIKA.items()],
         "sposoby": [{"kod": k, "opis": o} for k, o in SPOSOBY_NABYCIA.items()],
+        "przypadki_stawki": [{"kod": p.kod, "opis": p.opis} for p in polecenia.przypadki_podwyzszenia_stawki()],
     }
     cel = next((s for s in srodki if s.id == wybrany), None)
     if wybrany is not None and cel is None:
@@ -186,6 +188,10 @@ def przyjmij(
     wartosc_poczatkowa: str = Form(""),
     stawka: str = Form(""),
     faktura_zakupu: str = Form(""),
+    metoda: str = Form("liniowa"),
+    kategoria_samochodu: str = Form(""),
+    uzywany: str = Form(""),
+    potwierdzam_uprawnienie_jednorazowe: str = Form(""),
 ) -> Response:
     nazwa, kst = nazwa.strip(), kst.strip()
     faktura_id = _id(faktura_zakupu)
@@ -196,7 +202,8 @@ def przyjmij(
     data = _data(data_przyjecia, "Data przyjęcia")
     wartosc = _kwota(wartosc_poczatkowa, "Wartość początkowa")
     try:
-        ulamek = parsuj_procent(stawka)
+        # Pusta stawka znaczy: stawka z Wykazu stawek dla KŚT (art. 22i).
+        ulamek = parsuj_procent(stawka) if stawka.strip() else None
     except NieprawidloweDaneError as blad:
         raise HTTPException(status_code=400, detail=f"Stawka amortyzacji roczna: {blad}") from blad
     with otworz(request, EKRAN) as kon:
@@ -212,6 +219,10 @@ def przyjmij(
                 wartosc_poczatkowa=wartosc,
                 stawka_amortyzacji_roczna=ulamek,
                 faktura_zakupu_id=faktura_id,
+                metoda=metoda,
+                kategoria_samochodu=kategoria_samochodu or None,
+                uzywany=bool(uzywany),
+                uprawnienie_jednorazowe=bool(potwierdzam_uprawnienie_jednorazowe),
             )
             return {"tekst": f"Przyjęto do ewidencji: „{nazwa}”, numer {nowy}."}
 
@@ -276,6 +287,45 @@ def zaksieguj_odpis(
 
         wynik, stan = operacje.jednorazowo(kon.ust, "srodek_odpis", token_operacji, wykonaj)
         opis, kod = widok_wyniku(wynik, stan, f"Odpis amortyzacyjny {okres}")
+        return _strona(request, kon, srodek, wynik=opis, status=kod)
+
+
+@router.post("/srodki-trwale/stawka-roku")
+def zmien_stawke_roku(
+    request: Request,
+    token_operacji: str = Form(""),
+    id: str = Form(""),  # noqa: A002 — nazwa pola formularza
+    rok: str = Form(""),
+    stawka: str = Form(""),
+    podstawa: str = Form(""),
+) -> Response:
+    srodek = _id(id)
+    if srodek is None:
+        raise HTTPException(status_code=400, detail="Wskaż środek trwały.")
+    if len(rok.strip()) != 4 or not rok.strip().isdigit():
+        raise HTTPException(status_code=400, detail="Rok podaj czterema cyframami, np. 2027.")
+    try:
+        stawka_ulamek = parsuj_procent(stawka)
+    except NieprawidloweDaneError as blad:
+        raise HTTPException(status_code=400, detail=str(blad)) from blad
+    rok_liczba = int(rok)
+    przypadek = podstawa.strip() or None
+    with otworz(request, EKRAN) as kon:
+
+        def wykonaj() -> dict[str, Any]:
+            polecenia.zmien_stawke_roku(
+                kon.cfg,
+                kon.conn,
+                srodek,
+                rok_liczba,
+                stawka_ulamek,
+                podstawa=przypadek,
+                kontekst=kon.kontekst(f"strona: stawka na rok {rok_liczba}, składnik {srodek}"),
+            )
+            return {"tekst": f"Stawka za {rok_liczba} rok zapisana dla składnika {srodek}."}
+
+        wynik, stan = operacje.jednorazowo(kon.ust, "srodek_stawka_roku", token_operacji, wykonaj)
+        opis, kod = widok_wyniku(wynik, stan, "Stawka na rok")
         return _strona(request, kon, srodek, wynik=opis, status=kod)
 
 

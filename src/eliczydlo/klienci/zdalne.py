@@ -338,6 +338,7 @@ _ZAPISY_PROSTE: tuple[str, ...] = (
     "zbadz_skladnik",
     "zbuduj_teke_ksiegowa",
     "zmien_srodowisko_ksef",
+    "zmien_stawke_roku",
     "zrob_kopie_przed_aktualizacja",
     "zrob_kopie_zapasowa",
 )
