@@ -370,23 +370,28 @@ def test_oswiadczenie_152_154_dla_dziela_odmowa(jdg, rejestr_2027):
     ).fetchone()[0] == 0
 
 
-def test_wplata_ppk_pracodawcy_wchodzi_do_zwolnienia_z_pkt_148(jdg, rejestr_2027):
-    """Pracownica 22 lata, wynagrodzenie 9000 zł, PPK: wpłata pracodawcy 1,5 % = 135 zł (art. 26 ust. 1
-    ustawy o PPK). To świadczenie ponoszone za pracownika (art. 12 ust. 1 ustawy o PIT), czyli przychód
-    ze stosunku pracy, więc mieści się w limicie 85 528 zł z pkt 148 razem z wynagrodzeniem: zwolnione
-    9 135 zł, zaliczka 0 zł. Przed zmianą wpłata wchodziła do podstawy: 12 % × 135 = 16,20 → 16 zł."""
+def test_przychod_ppk_pracodawcy_wchodzi_do_zwolnienia_w_miesiacu_przekazania(jdg, rejestr_2027):
+    """Pracownica 22 lata, wynagrodzenie 9000 zł w lutym i w kwietniu, PPK: wpłata pracodawcy 1,5 % = 135 zł
+    (art. 26 ust. 1 ustawy o PPK) z listy lutowej. Termin przekazania z ustawy o PPK to 15.04 (art. 28 ust. 4),
+    więc przychód 135 zł (art. 11 ust. 1 i art. 12 ust. 1 ustawy o PIT) przypada na kwiecień i mieści się
+    w limicie 85 528 zł z pkt 148 razem z wynagrodzeniem kwietnia: zwolnione 9 135 zł, zaliczka 0 zł.
+    Lista lutowa nie ma przychodu PPK: zwolnione 9 000 zł, a jej wpłata 135 zł jest kosztem lutowej listy."""
     cfg, conn = jdg
     _stopa(cfg, conn)
     umowa = _umowa(cfg, conn, pesel=PESEL_MLODY, ppk="uczestniczy")
-    lista_id = _lista(cfg, conn, miesiac="2027-02", data_wyplaty="2027-03-10", numer="2/2027")
-    pozycja = _pozycja(cfg, conn, lista_id=lista_id, umowa_id=umowa, brutto="9000")
-    _zatwierdz(cfg, conn, lista_id, date(2027, 3, 10))
+    luty = _lista(cfg, conn, miesiac="2027-02", data_wyplaty="2027-03-10", numer="2/2027")
+    pozycja_lutego = _pozycja(cfg, conn, lista_id=luty, umowa_id=umowa, brutto="9000")
+    _zatwierdz(cfg, conn, luty, date(2027, 3, 10))
+    kwiecien = _lista(cfg, conn, miesiac="2027-04", data_wyplaty="2027-04-12", numer="4/2027")
+    pozycja_kwietnia = _pozycja(cfg, conn, lista_id=kwiecien, umowa_id=umowa, brutto="9000")
+    _zatwierdz(cfg, conn, kwiecien, date(2027, 4, 12))
 
-    ppk, zwolniony, zaliczka = conn.execute(
-        "SELECT ppk_pracodawcy, zwolniony_art21, zaliczka FROM pozycja_listy_plac WHERE id = ?", (pozycja,)
-    ).fetchone()
-    assert (Decimal(str(ppk)), Decimal(str(zwolniony)), Decimal(str(zaliczka))) == (
-        Decimal("135"),
-        Decimal("9135"),
-        Decimal("0"),
-    )
+    def wiersz(pozycja: int) -> tuple[Decimal, ...]:
+        w = conn.execute(
+            "SELECT ppk_pracodawcy, ppk_przychod, zwolniony_art21, zaliczka FROM pozycja_listy_plac WHERE id = ?",
+            (pozycja,),
+        ).fetchone()
+        return tuple(Decimal(str(x)) for x in w)
+
+    assert wiersz(pozycja_lutego) == (Decimal("135"), Decimal("0"), Decimal("9000"), Decimal("0"))
+    assert wiersz(pozycja_kwietnia) == (Decimal("135"), Decimal("135"), Decimal("9135"), Decimal("0"))

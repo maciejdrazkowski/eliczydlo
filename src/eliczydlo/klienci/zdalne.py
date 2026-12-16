@@ -319,6 +319,7 @@ _ZAPISY_PROSTE: tuple[str, ...] = (
     "zaksieguj_liste_plac",
     "zaksieguj_odpis",
     "ustaw_wynagrodzenie_natura",
+    "ustaw_przekazanie_ppk_listy",
     "zamknij_miesiac",
     "zakoncz_stope_wypadkowa",
     "zakoncz_umowe_placowa",

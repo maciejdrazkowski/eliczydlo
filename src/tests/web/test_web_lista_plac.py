@@ -294,6 +294,25 @@ def test_zatwierdzenie_zmienia_status_i_druga_proba_odmawia(klient, konto, csrf_
     ]
 
 
+@pokrywa_mutacje("ustaw_przekazanie_ppk_listy")
+def test_przekazanie_ppk_tylko_dla_zatwierdzonej_listy_zapisuje_date(klient, konto, csrf_sesji, ustawienia):
+    lista_id = _przygotuj_liste(klient, csrf_sesji, ustawienia)
+    dane = {"csrf": csrf_sesji, "lista_id": str(lista_id), "data_przekazania": "2027-01-10"}
+
+    odp = klient.post(f"{URL}/przekazanie-ppk", data={**dane, "token_operacji": TOKEN + "x1"})
+    assert "komunikat-blad" in odp.text, odp.text
+
+    odp = klient.post(
+        f"{URL}/zatwierdz", data={"csrf": csrf_sesji, "lista_id": str(lista_id), "token_operacji": TOKEN + "x2"}
+    )
+    assert "Zatwierdzono listę płac" in odp.text, odp.text
+    odp = klient.post(f"{URL}/przekazanie-ppk", data={**dane, "token_operacji": TOKEN + "x3"})
+    assert "Zapisano przekazanie PPK" in odp.text, odp.text
+    assert wiersze(ustawienia, "SELECT data_przekazania_ppk FROM lista_plac WHERE id = ?", (lista_id,)) == [
+        ("2027-01-10",)
+    ]
+
+
 @pokrywa_mutacje("zaksieguj_liste_plac")
 def test_zaksieguj_robocza_lista_to_odmowa_bez_dekretu_i_wpisu(klient, konto, csrf_sesji, ustawienia):
     lista_id = _przygotuj_liste(klient, csrf_sesji, ustawienia)

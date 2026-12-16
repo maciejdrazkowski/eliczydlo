@@ -675,13 +675,15 @@ def test_spolka_dekret_ppk_wplata_pracodawcy_w_405_i_rozrachunek_w_240(spolka):
         "SELECT dekret_id FROM lista_plac WHERE id = ?", (lista_id,)
     ).fetchone()[0]
     obroty = _obroty_dekretu(conn, dekret_id)
+    # Wpłata PPK pracodawcy idzie na 405 i 240 w miesiącu listy, a jej przychód PPK wejdzie do zaliczki
+    # w miesiącu przekazania. Dlatego zaliczka tej listy jest bez 1100 zł, a netto (230) o tyle wyższe.
     assert obroty == {
         ("404", "Wn"): 900000,
         ("405", "Wn"): 176970 + 9000,
         ("240", "Ma"): 21000,
-        ("230", "Ma"): 658703 - 13100,
+        ("230", "Ma"): 658703 - 13100 + 1100,
         ("225", "Ma"): 363567,
-        ("224", "Ma"): 54700 + 1100,
+        ("224", "Ma"): 54700,
     }
     wn = sum(v for (_, s), v in obroty.items() if s == "Wn")
     ma = sum(v for (_, s), v in obroty.items() if s == "Ma")

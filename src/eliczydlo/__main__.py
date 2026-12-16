@@ -11782,6 +11782,27 @@ def _polecenie_place_lista_zaksieguj(args: argparse.Namespace) -> int:
     return 0
 
 
+def _polecenie_place_lista_przekazanie_ppk(args: argparse.Namespace) -> int:
+    from eliczydlo.uslugi import place as uslugi_place
+
+    cfg, conn = _otworz_baze(args)
+    try:
+        uslugi_place.ustaw_przekazanie_ppk_listy(
+            cfg,
+            conn,
+            kontekst=_kontekst(cfg, "place lista przekazanie-ppk"),
+            lista_id=args.lista,
+            data_tekst=args.data,
+        )
+    except NieprawidloweDaneError as e:
+        print(f"ODMOWA: {e}")
+        return 1
+    finally:
+        conn.close()
+    print(f"Zapisano dzień przekazania PPK dla listy płac nr {args.lista}: {args.data}.")
+    return 0
+
+
 def _polecenie_place_lista_zatwierdz(args: argparse.Namespace) -> int:
     from eliczydlo.uslugi import place as uslugi_place
 
@@ -16941,6 +16962,12 @@ def _uruchom(argv: list[str] | None = None) -> int:
         "zatwierdz", help="zamknij listę: bez powrotu i bez edycji"
     )
     place_lista_zatwierdz.add_argument("--lista", type=int, required=True)
+    place_lista_przekazanie_ppk = place_lista_sub.add_parser(
+        "przekazanie-ppk",
+        help="dzień przekazania wpłat PPK pracodawcy: przychód wchodzi do listy z wypłatą w tym miesiącu",
+    )
+    place_lista_przekazanie_ppk.add_argument("--lista", type=int, required=True)
+    place_lista_przekazanie_ppk.add_argument("--data", required=True, metavar="RRRR-MM-DD")
     place_lista_zaksieguj = place_lista_sub.add_parser(
         "zaksieguj",
         help="księguj zatwierdzoną listę: wpisy KPiR (JDG, pracownicy i zlecenia) albo dekret (spółka)",
@@ -18119,6 +18146,8 @@ def _uruchom(argv: list[str] | None = None) -> int:
                 return _polecenie_place_lista_nieobecnosc_usun(args)
             if args.place_lista_polecenie == "zatwierdz":
                 return _polecenie_place_lista_zatwierdz(args)
+            if args.place_lista_polecenie == "przekazanie-ppk":
+                return _polecenie_place_lista_przekazanie_ppk(args)
             if args.place_lista_polecenie == "zaksieguj":
                 return _polecenie_place_lista_zaksieguj(args)
             if args.place_lista_polecenie == "wydruk":

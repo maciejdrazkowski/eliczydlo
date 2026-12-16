@@ -1685,6 +1685,7 @@ def _licz_pozycje(
     autorskie: Decimal = Decimal("0"),
     dni_przepracowane: int | None = None,
     samochod_odplatnosc: Decimal = Decimal("0"),
+    ppk_przychod: Decimal | None = None,
 ) -> obliczenia.WynikPozycji:
     """Wszystkie odmowy związane z liczeniem jednej pozycji, potem czyste
     wyliczenie. Zwraca kwoty po zaokrągleniach.
@@ -1802,16 +1803,20 @@ def _licz_pozycje(
     wykorzystane = lista_plac.zwolniono_narastajaco_osoby(
         conn, umowa.ubezpieczony_id, rok=data_wyplaty.year
     )
-    # Wpłata PPK pracodawcy to przychód pracownika (art. 12 ust. 1 ustawy o PIT), więc stoi w limicie
-    # zwolnienia obok wynagrodzenia: zwolnienie liczy się od przychodu razem z tą wpłatą.
-    ppk_pracodawcy = obliczenia.ppk_pracodawcy_kwota(
-        stawki,
-        brutto=przychod,
-        wynagrodzenie_chorobowe=wynagrodzenie_chorobowe,
-        zakres=umowa.zakres,
-        ppk_uczestniczy=umowa.ppk == "uczestniczy",
+    # Przychód PPK tej listy (wpłaty pracodawcy z przekazań) stoi w limicie zwolnienia obok wynagrodzenia.
+    # Lista sprzed migracji 0217 wlicza własną wpłatę w miesiącu wypłaty, więc bierze ją z własnej kwoty.
+    przychod_ppk: Decimal = (
+        ppk_przychod
+        if ppk_przychod is not None
+        else obliczenia.ppk_pracodawcy_kwota(
+            stawki,
+            brutto=przychod,
+            wynagrodzenie_chorobowe=wynagrodzenie_chorobowe,
+            zakres=umowa.zakres,
+            ppk_uczestniczy=umowa.ppk == "uczestniczy",
+        )
     )
-    przychod_zwolnienia = przychod + ppk_pracodawcy
+    przychod_zwolnienia = przychod + przychod_ppk
     zwolniony = _zwolnienie_mlodych(
         umowa,
         brutto=przychod_zwolnienia,
@@ -1888,6 +1893,7 @@ def _licz_pozycje(
             zwolniony_152_154=zwolniony_152,
             ryczalt=ryczalt,
             ppk_uczestniczy=umowa.ppk == "uczestniczy",
+            ppk_przychod=przychod_ppk,
             natura=natura,
             autorskie=autorskie,
             limit_kup_autorski=limit_kup,
@@ -1910,6 +1916,13 @@ def _licz_pozycje(
         else:
             wynik = wylicz(pit2=False, bez_zaliczki=False)
 
+    if wynik.netto < Decimal("0") and natura == 0 and przychod_ppk > 0:
+        raise NieprawidloweDaneError(
+            f"Gotówka z pozycji ({brutto} zł) nie wystarcza na zaliczkę od przychodu PPK z przekazania "
+            f"({przychod_ppk} zł). Zaliczka idzie z wynagrodzenia w tym miesiącu, więc wpisz wynagrodzenie "
+            "w gotówce tej umowy.",
+            kod="place.ppk",
+        )
     if wynik.netto < Decimal("0"):
         raise NieprawidloweDaneError(
             f"Gotówka z pozycji ({brutto} zł) nie wystarcza na składki i zaliczkę od świadczeń "
@@ -2012,9 +2025,27 @@ def dodaj_pozycje_listy_plac(
         )
     _sprawdz_zarzad_u_innego_platnika(umowa)
     zasilek_platnika = _zasilek_platnika_umowy(conn, umowa_id, lista.miesiac_naleznosci)
-    # Zasiłek płatnika bez wynagrodzenia w miesiącu (cała należność to zasiłek) to pozycja z brutto 0.
+    okres_wyplaty = _okres_wyplaty(lista.data_wyplaty)
+    # Przychód PPK z wpłat przekazanych w miesiącu wypłaty (art. 11 ust. 1 ustawy o PIT) dopisuje się do
+    # pozycji tej umowy w tej liście. Lista sprzed migracji 0217 nie ma przychodu z przekazań.
+    ppk_przychod: Decimal | None = None
+    if lista.ppk_od_nastepnego:
+        ppk_przychod = lista_plac.przychod_ppk_z_przekazan(conn, okres_wyplaty).get(umowa_id, Decimal(0))
+        if ppk_przychod > 0 and lista_plac.pozycja_z_przychodem_ppk_w_innej_liscie(
+            conn, umowa_id, okres_wyplaty, lista_id=lista_id
+        ):
+            raise NieprawidloweDaneError(
+                f"Umowa nr {umowa_id} ma już w innej liście z wypłatą w {okres_wyplaty} przychód z wpłat "
+                "PPK. Przychód z jednej wpłaty wchodzi do jednej listy, więc tej umowy nie dopisuje się "
+                "drugi raz.",
+                kod="place.ppk",
+            )
+    ma_przychod_ppk = ppk_przychod is not None and ppk_przychod > 0
+    # Zasiłek płatnika albo przychód PPK bez wynagrodzenia w miesiącu to pozycja z brutto 0.
     brutto = (
-        _nieujemna_kwota(brutto_tekst, "Brutto") if zasilek_platnika else _kwota(brutto_tekst, "Brutto")
+        _nieujemna_kwota(brutto_tekst, "Brutto")
+        if zasilek_platnika or ma_przychod_ppk
+        else _kwota(brutto_tekst, "Brutto")
     )
     data_rachunku: date | None = None
     if data_rachunku_tekst is not None and data_rachunku_tekst.strip():
@@ -2087,6 +2118,7 @@ def dodaj_pozycje_listy_plac(
         autorskie=autorskie,
         dni_przepracowane=dni_przepracowane,
         samochod_odplatnosc=samochod_odplatnosc,
+        ppk_przychod=ppk_przychod,
     )
     kwoty = {pole: getattr(wynik, pole) for pole in lista_plac.KWOTY_POZYCJI}
     with operacja(conn, kontekst), transakcja(conn):
@@ -3327,6 +3359,43 @@ def _bez_ubezpieczen(umowa: UmowaPlacowa) -> bool:
     return umowa.rodzaj == "umowa_o_dzielo"
 
 
+def _sprawdz_przychod_ppk_przed_zatwierdzeniem(
+    conn: sqlite3.Connection, lista: ListaPlac, pozycje: list[PozycjaListy]
+) -> None:
+    """Przychód PPK z przekazań wchodzi do listy z wypłatą w miesiącu przychodu. Lista z wpłatami PPK
+    nie zatwierdza się, gdy lista tego miesiąca już istnieje (nie ma w niej jej przychodu). Każda umowa
+    z przychodem PPK tego miesiąca musi mieć pozycję na jakiejś liście z wypłatą w tym miesiącu."""
+    wszystkie = lista_plac.lista_list(conn)
+    if lista.ppk_od_nastepnego and sum((p.ppk_pracodawcy for p in pozycje), Decimal(0)) > 0:
+        okres_przychodu = lista_plac.miesiac_przychodu_ppk(lista)
+        obce = [
+            l for l in wszystkie if l.id != lista.id and _okres_wyplaty(l.data_wyplaty) == okres_przychodu
+        ]
+        if obce:
+            raise NieprawidloweDaneError(
+                f"Wpłaty PPK tej listy przychodzą w {okres_przychodu} (miesiąc przekazania albo termin "
+                f"z ustawy o PPK), a lista nr {obce[0].id} z wypłatą w tym miesiącu już jest i nie ma "
+                "tego przychodu. Zatwierdź tę listę przed utworzeniem listy następnego miesiąca.",
+                kod="place.ppk",
+            )
+    okres_wyplaty = _okres_wyplaty(lista.data_wyplaty)
+    przychod = lista_plac.przychod_ppk_z_przekazan(conn, okres_wyplaty)
+    if not przychod:
+        return
+    ujete: set[int] = set()
+    for l in wszystkie:
+        if _okres_wyplaty(l.data_wyplaty) == okres_wyplaty:
+            ujete.update(p.umowa_id for p in lista_plac.pozycje_listy(conn, l.id))
+    brak = sorted(umowa for umowa in przychod if umowa not in ujete)
+    if brak:
+        raise NieprawidloweDaneError(
+            "Umowy nr " + ", ".join(str(u) for u in brak) + f" mają w {okres_wyplaty} przychód z wpłat PPK "
+            "z przekazania, a nie ma ich na listach z wypłatą w tym miesiącu. Dopisz ich pozycje "
+            "(z brutto 0, jeśli nie pracowały) zanim zatwierdzisz listę.",
+            kod="place.ppk",
+        )
+
+
 def zatwierdz_liste_plac(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,
@@ -3363,8 +3432,9 @@ def zatwierdz_liste_plac(
         umowa_pozycji = kartoteka.pobierz_umowe(conn, pozycja.umowa_id)
         if umowa_pozycji is not None:
             _sprawdz_zarzad_u_innego_platnika(umowa_pozycji)
+    _sprawdz_przychod_ppk_przed_zatwierdzeniem(conn, lista, pozycje)
 
-    # Miesiąc DRA i PIT to miesiąc wypłaty (przychód powstaje w dniu wypłaty);
+    # Miesiąc DRA i PIT to miesiąc wypłaty (przychód powstaje w dniu wypłaty; przychód PPK z przekazań idzie do listy miesiąca przekazania);
     # złożona DRA za ten miesiąc jest rozliczona i pozycje nie mogą jej zmienić.
     okres_wyplaty = _okres_wyplaty(lista.data_wyplaty)
     if uslugi_zlozenia.czy_zlozono(
@@ -3456,6 +3526,73 @@ def zatwierdz_liste_plac(
                 "okres_wyplaty": okres_wyplaty,
                 "zatwierdzono": dnia.isoformat(),
             },
+        )
+
+
+def ustaw_przekazanie_ppk_listy(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    lista_id: int,
+    data_tekst: str,
+) -> None:
+    """Wpisuje dzień, w którym wpłaty PPK pracodawcy tej listy przekazano do instytucji finansowej.
+    Przychód PPK wchodzi do listy z wypłatą w miesiącu przekazania. Bez wpisu przyjmuje się termin
+    z ustawy o PPK (art. 28 ust. 4). Odmowy: lista niezatwierdzona, lista sprzed migracji 0217, dzień nie
+    w miesiącu po wypłacie albo lista z wypłatą w tym miesiącu już istnieje."""
+    lista = lista_plac.odczytaj_liste(conn, lista_id)
+    if lista is None:
+        raise NieprawidloweDaneError(f"Nie ma listy płac nr {lista_id}.", kod="place.lista")
+    if lista.status != STATUS_ZATWIERDZONA:
+        raise NieprawidloweDaneError(
+            f"Lista płac nr {lista_id} nie jest zatwierdzona. Dzień przekazania wpisuje się po zatwierdzeniu, "
+            "bo wpłaty PPK liczy się z zatwierdzonych pozycji.",
+            kod="place.lista",
+        )
+    if not lista.ppk_od_nastepnego:
+        raise NieprawidloweDaneError(
+            f"Lista płac nr {lista_id} jest liczona przed migracją 0217: przychód PPK jest w miesiącu "
+            "wypłaty i się nie przenosi, więc dnia przekazania nie wpisuje się na tej liście.",
+            kod="place.ppk",
+        )
+    dnia = _data(data_tekst, "Data przekazania PPK")
+    if (dnia.year, dnia.month) <= (lista.data_wyplaty.year, lista.data_wyplaty.month):
+        raise NieprawidloweDaneError(
+            f"Przekazanie {dnia.isoformat()} jest w miesiącu wypłaty tej listy ({_okres_wyplaty(lista.data_wyplaty)}) "
+            "albo wcześniej. Przychód z wpłaty przypada na miesiąc przekazania, a zatwierdzona lista "
+            "wypłaty się nie przelicza. Wpisz dzień w miesiącu po wypłacie.",
+            kod="place.ppk",
+        )
+    okres = dnia.strftime("%Y-%m")
+    biezacy = lista_plac.miesiac_przychodu_ppk(lista)
+    ppk = sum((p.ppk_pracodawcy for p in lista_plac.pozycje_listy(conn, lista_id)), Decimal(0))
+    if okres != biezacy and ppk > 0:
+        # Lista z miesiąca, z którego przychód zabierany albo do którego dodawany, jest już policzona bez
+        # zmiany albo z nią: zmiana miesiąca oddaje przychód innej liście niż ta, która go ma.
+        obce = [
+            l for l in lista_plac.lista_list(conn)
+            if l.id != lista_id and _okres_wyplaty(l.data_wyplaty) in (okres, biezacy)
+        ]
+        if obce:
+            raise NieprawidloweDaneError(
+                f"Przekazanie w {okres} zmieniłoby miesiąc przychodu tej listy ({biezacy}), a lista nr {obce[0].id} "
+                "z wypłatą w jednym z tych miesięcy już jest policzona. Wpisz datę przed utworzeniem tamtej listy.",
+                kod="place.ppk",
+            )
+    with operacja(conn, kontekst), transakcja(conn):
+        lista_plac.ustaw_przekazanie_ppk(conn, lista_id, dnia)
+        dziennik.zapisz(
+            conn,
+            operacja="lista_plac_przekazanie_ppk",
+            encja="lista_plac",
+            encja_id=lista_id,
+            dane_przed={
+                "data_przekazania_ppk": None
+                if lista.data_przekazania_ppk is None
+                else lista.data_przekazania_ppk.isoformat(),
+            },
+            dane_po={"data_przekazania_ppk": dnia.isoformat(), "miesiac_przychodu_ppk": okres},
         )
 
 
@@ -4515,7 +4652,7 @@ def wydruk_listy_plac(
                 f"{_kwota_tekst(pozycja.zwolniony_152_154)}"
             )
         if pozycja.zwolniony_art21 or pozycja.zwolniony_152_154:
-            przychod = pozycja.brutto + pozycja.ppk_pracodawcy
+            przychod = pozycja.brutto + pozycja.ppk_przychod
             linie.append(
                 f"  przychód opodatkowany "
                 f"{_kwota_tekst(przychod - pozycja.zwolniony_art21 - pozycja.zwolniony_152_154)}"
@@ -4683,7 +4820,7 @@ def _informacja(
         # z pkt 152–154 do P_114 (P_115 pracy, P_116 zlecenia); w wierszu zostaje tylko przychód
         # opodatkowany. Wpłata PPK pracodawcy to przychód pracownika (art. 12 ust. 1 ustawy o PIT),
         # więc wchodzi do wiersza.
-        s[0] += p.brutto - p.zwolniony - p.zwolniony_152_154 + p.ppk_pracodawcy
+        s[0] += p.brutto - p.zwolniony - p.zwolniony_152_154 + p.ppk_przychod
         if p.rodzaj_152_154 is not None:
             podstawy_152_154.add(p.rodzaj_152_154)
         if p.rodzaj == "umowa_o_prace":
