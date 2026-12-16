@@ -60,7 +60,7 @@ from glob import escape as glob_escape
 from pathlib import Path
 from collections.abc import Sequence
 from dataclasses import dataclass, replace
-from typing import TYPE_CHECKING, Any, Callable, Literal
+from typing import TYPE_CHECKING, Any, Callable, Literal, cast
 
 # `Decimal`, `httpx` i wiersz sprawozdania domeny TYLKO dla adnotacji
 # Import pod `TYPE_CHECKING` nie istnieje w
@@ -142,6 +142,7 @@ from eliczydlo.kpir import zamkniecie_roku as kpir_zamkniecie_roku
 from eliczydlo.kpir.widok import WierszKpir, wiersze_roku
 from eliczydlo.kpir.reguly import PropozycjaReguly, RegulaZakupu
 from eliczydlo.ksiegi import model as ksiegi_model
+from eliczydlo.ksiegi import polityka as ksiegi_polityka
 from eliczydlo.ksef import certyfikaty as ksef_certyfikaty
 from eliczydlo.ksef import proba as ksef_proba
 from eliczydlo.ksef import rozstrzygnij as ksef_rozstrzygnij
@@ -7453,6 +7454,166 @@ def pobierz_okresy_obrotowe(
             ),
         )
         for o in sorted(uslugi_ksiegi.okresy(conn), key=lambda o: (o.data_od, o.id), reverse=True)
+    )
+
+
+# --- Polityka rachunkowości spółki: okno, strona i CLI wołają te same funkcje ---
+
+#: Wybory polityki jako pary (wartość zapisywana, etykieta). Zbiory są te same,
+#: co w `ksiegi.polityka` i w `CHECK` migracji 0036. Amortyzacja bilansowa ma w
+#: formularzu tylko „własna”: dla spółki kapitałowej równanie do podatkowej
+#: odmawia usługa (UoR art. 32 ust. 7 i 8 pkt 2), więc pokazywanie drugiej
+#: wartości byłoby zapraszaniem do odmowy.
+WYBORY_POLITYKI: dict[str, tuple[tuple[str, str], ...]] = {
+    "zalacznik_sprawozdania": (("1", "Załącznik nr 1"), ("4", "Załącznik nr 4"), ("5", "Załącznik nr 5")),
+    "wariant_rzis": (("porownawczy", "porównawczy"), ("kalkulacyjny", "kalkulacyjny")),
+    "odroczony_podatek": (("ustalany", "ustalany"), ("pominiety", "pominięty")),
+    "amortyzacja_bilansowa": (("wlasna", "własna"),),
+    "leasing": (("podatkowy", "według przepisów podatkowych"), ("bilansowy", "według przepisów o rachunkowości")),
+    "rachunek_przeplywow": (("sporzadzany", "sporządzany"), ("pominiety", "pominięty")),
+}
+
+
+@dataclass(frozen=True)
+class WierszPolityki:
+    """Jedna wersja polityki rachunkowości na ekranie. Pola są gotowymi
+    napisami: okno i strona nie formatują dat, kwot ani wyborów."""
+
+    id: int
+    obowiazuje_od: str
+    obowiazuje_do: str
+    uchwala: str
+    zalacznik: str
+    wariant_rzis: str
+    odroczony_podatek: str
+    amortyzacja_bilansowa: str
+    leasing: str
+    rachunek_przeplywow: str
+    prog_rmk: str
+    konto_emerytalne: str
+    uproszczenia: tuple[str, ...]
+
+
+@dataclass(frozen=True)
+class DanePolityki:
+    """Historia polityki od najstarszej i komunikat o tej, która obowiązuje na dzień.
+    `biezaca_id` to `None`, gdy na ten dzień polityki nie ma; program wtedy nie wybiera
+    wariantu za jednostkę, a komunikat mówi to wprost."""
+
+    wiersze: tuple[WierszPolityki, ...]
+    biezaca_id: int | None
+    komunikat_biezaca: str
+
+
+def _wybor_polityki(pole: str, wartosc: str) -> str:
+    dozwolone = tuple(wartosc_wyboru for wartosc_wyboru, _ in WYBORY_POLITYKI[pole])
+    if wartosc not in dozwolone:
+        raise NieprawidloweDaneError(
+            f"Pole „{pole}” polityki rachunkowości wymaga wyboru z listy. Program nie wybiera "
+            "tej wartości za jednostkę.",
+            kod="ksiegi.polityka_wybor",
+        )
+    return wartosc
+
+
+def _data_polityki(tekst: str, pole: str) -> date:
+    try:
+        return date.fromisoformat(tekst.strip())
+    except ValueError:
+        raise NieprawidloweDaneError(
+            f"Pole „{pole}” musi mieć postać RRRR-MM-DD.", kod="ksiegi.polityka_data"
+        ) from None
+
+
+def _wiersz_polityki(p: uslugi_ksiegi.PolitykaRachunkowosci) -> WierszPolityki:
+    def etykieta(pole: str, wartosc: str) -> str:
+        return dict(WYBORY_POLITYKI[pole]).get(wartosc, wartosc)
+
+    return WierszPolityki(
+        id=p.id,
+        obowiazuje_od=p.obowiazuje_od.isoformat(),
+        obowiazuje_do="nadal" if p.obowiazuje_do is None else p.obowiazuje_do.isoformat(),
+        uchwala=f"{p.uchwala_oznaczenie} z {p.uchwala_data.isoformat()}",
+        zalacznik=etykieta("zalacznik_sprawozdania", p.zalacznik_sprawozdania),
+        wariant_rzis=etykieta("wariant_rzis", p.wariant_rzis),
+        odroczony_podatek=etykieta("odroczony_podatek", p.odroczony_podatek),
+        amortyzacja_bilansowa=etykieta("amortyzacja_bilansowa", p.amortyzacja_bilansowa),
+        leasing=etykieta("leasing", p.leasing),
+        rachunek_przeplywow=etykieta("rachunek_przeplywow", p.rachunek_przeplywow),
+        prog_rmk=f"{formatuj_kwote(p.prog_istotnosci_rmk)} zł",
+        konto_emerytalne=p.konto_emerytalne or "—",
+        uproszczenia=p.uproszczenia,
+    )
+
+
+def pobierz_polityke_rachunkowosci(
+    cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst, na_dzien: date | None = None
+) -> DanePolityki:
+    """Historia polityki rachunkowości i ta obowiązująca na dzień (domyślnie dziś):
+    ta sama usługa co CLI `ksiegi polityka pokaz`. Brak polityki na dzień to dane,
+    nie wyjątek, bo ekran ma to pokazać zdaniem, a nie oknem błędu."""
+    dzien = date.today() if na_dzien is None else na_dzien
+    biezaca = uslugi_ksiegi.polityka_rachunkowosci(conn, na_dzien=dzien)
+    if biezaca is None:
+        komunikat = (
+            f"Na dzień {dzien.isoformat()} nie ma ustalonej polityki rachunkowości. Program nie "
+            "wybiera wariantu sprawozdania ani zakresu uproszczeń za jednostkę."
+        )
+    else:
+        komunikat = (
+            f"Na dzień {dzien.isoformat()} obowiązuje polityka nr {biezaca.id}, "
+            f"od {biezaca.obowiazuje_od.isoformat()}."
+        )
+    return DanePolityki(
+        wiersze=tuple(_wiersz_polityki(p) for p in uslugi_ksiegi.historia_polityki(conn)),
+        biezaca_id=None if biezaca is None else biezaca.id,
+        komunikat_biezaca=komunikat,
+    )
+
+
+def ustal_polityke_rachunkowosci(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    obowiazuje_od_tekst: str,
+    uchwala_data_tekst: str,
+    uchwala_oznaczenie: str,
+    zalacznik_sprawozdania: str,
+    wariant_rzis: str,
+    odroczony_podatek: str,
+    amortyzacja_bilansowa: str,
+    prog_istotnosci_tekst: str,
+    leasing: str,
+    rachunek_przeplywow: str,
+    konto_emerytalne: str | None = None,
+) -> int:
+    """„Ustal politykę rachunkowości” z okna, strony i CLI, ta sama usługa co
+    `ksiegi polityka ustal`. Adapter nie podstawia żadnej pozycji: pusty albo spoza
+    zbioru wybór to odmowa przed zapisem. Domknięcie poprzedniej polityki robi usługa."""
+    konto = (konto_emerytalne or "").strip() or None
+    return uslugi_ksiegi.ustal_polityke_rachunkowosci(
+        conn,
+        kontekst=kontekst,
+        obowiazuje_od=_data_polityki(obowiazuje_od_tekst, "obowiązuje od"),
+        uchwala_data=_data_polityki(uchwala_data_tekst, "data uchwały"),
+        uchwala_oznaczenie=uchwala_oznaczenie,
+        zalacznik_sprawozdania=cast(
+            ksiegi_polityka.ZalacznikSprawozdania, _wybor_polityki("zalacznik_sprawozdania", zalacznik_sprawozdania)
+        ),
+        wariant_rzis=cast(ksiegi_polityka.WariantRzis, _wybor_polityki("wariant_rzis", wariant_rzis)),
+        odroczony_podatek=cast(
+            ksiegi_polityka.OdroczonyPodatek, _wybor_polityki("odroczony_podatek", odroczony_podatek)
+        ),
+        amortyzacja_bilansowa=cast(
+            ksiegi_polityka.AmortyzacjaBilansowa, _wybor_polityki("amortyzacja_bilansowa", amortyzacja_bilansowa)
+        ),
+        prog_istotnosci_rmk=parsuj_kwote(prog_istotnosci_tekst),
+        leasing=cast(ksiegi_polityka.Leasing, _wybor_polityki("leasing", leasing)),
+        rachunek_przeplywow=cast(
+            ksiegi_polityka.RachunekPrzeplywow, _wybor_polityki("rachunek_przeplywow", rachunek_przeplywow)
+        ),
+        konto_emerytalne=konto,
     )
 
 

@@ -126,6 +126,7 @@ EKRANY: tuple[EkranGui, ...] = (
     EkranGui("ksiegi_dziennik", "dziennik", "Dziennik", "Księgowość", TOR_KSIEGI_HANDLOWE, "5"),
     EkranGui("ksiegi_obroty_salda", "obroty_salda", "Obroty i salda", "Księgowość", TOR_KSIEGI_HANDLOWE, "5"),
     EkranGui("sprawozdanie", "sprawozdanie", "Sprawozdanie finansowe", "Księgowość", TOR_KSIEGI_HANDLOWE, "5"),
+    EkranGui("ksiegi_polityka", "polityka", "Polityka rachunkowości", "Księgowość", TOR_KSIEGI_HANDLOWE, "5"),
     EkranGui("zamkniecia", "zamkniecia", "Zamknięcia", "Księgowość", TOR_OBA, "4"),
     EkranGui("podatki", "podatki", "Podatki", "Podatki i deklaracje", TOR_JDG, "3"),
     EkranGui("ryczalt", "ryczalt", "Ryczałt", "Podatki i deklaracje", TOR_JDG, "2"),

@@ -67,6 +67,7 @@ from eliczydlo.gui.screens.ksiega import EkranKsiega
 from eliczydlo.gui.screens.ksiegi_dziennik import EkranDziennik
 from eliczydlo.gui.screens.ksiegi_obroty_salda import EkranObrotySalda
 from eliczydlo.gui.screens.ksiegi_plan_kont import EkranPlanKont
+from eliczydlo.gui.screens.ksiegi_polityka import EkranPolityka
 from eliczydlo.gui.screens.lista_plac import EkranListaPlac
 from eliczydlo.gui.screens.pit11_danina import EkranPit11Danina
 from eliczydlo.gui.screens.podatki import EkranPodatki
@@ -299,6 +300,12 @@ _GRUPY: tuple[Grupa, ...] = (
                 "Sprawozdanie finansowe",
                 "eliczydlo",
                 "sprawozdanie",
+                TYLKO_KSIEGI_HANDLOWE,
+            ),
+            Pozycja(
+                "Polityka rachunkowości",
+                "eliczydlo",
+                "polityka",
                 TYLKO_KSIEGI_HANDLOWE,
             ),
             Pozycja("Zamknięcia", "zamkniecie", "zamkniecia"),
@@ -755,6 +762,9 @@ class OknoGlowne(QMainWindow):
         self._ekran_sprawozdanie = (
             EkranSprawozdanie(cfg, watek) if ksiegi_handlowe else None
         )
+        self._ekran_polityka = (
+            EkranPolityka(cfg, watek) if ksiegi_handlowe else None
+        )
         self._ekran_cit = EkranCit(cfg, watek) if ksiegi_handlowe else None
         self._ekran_estonski = EkranEstonski(cfg, watek) if ksiegi_handlowe else None
         self._ekran_jpk_kr_pd = EkranJpkKrPd(cfg, watek) if ksiegi_handlowe else None
@@ -819,6 +829,7 @@ class OknoGlowne(QMainWindow):
             "dziennik": self._ekran_dziennik,
             "obroty_salda": self._ekran_obroty_salda,
             "sprawozdanie": self._ekran_sprawozdanie,
+            "polityka": self._ekran_polityka,
             "cit": self._ekran_cit,
             "estonski": self._ekran_estonski,
             "jpk_kr_pd": self._ekran_jpk_kr_pd,
@@ -1105,6 +1116,8 @@ class OknoGlowne(QMainWindow):
             self._ekran_dziennik.odswiez()
         if self._ekran_obroty_salda is not None:
             self._ekran_obroty_salda.odswiez()
+        if self._ekran_polityka is not None:
+            self._ekran_polityka.odswiez()
         self._ekran_centrum_podmioty.odswiez()
         self._ekran_centrum_ustawienia_firmy.odswiez()
         self._ekran_centrum_backup.odswiez()
