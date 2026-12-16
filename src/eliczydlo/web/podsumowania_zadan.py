@@ -202,6 +202,13 @@ def _tak_nie(wartosc: object) -> str:
     return "tak" if wartosc is True else "nie" if wartosc is False else "—"
 
 
+def _cit_kurs_art38ae(wynik: dict[str, Any]) -> list[str]:
+    return [
+        f"Zapisano kurs NBP {wynik.get('kurs')} z dnia {wynik.get('dzien_kursu')} "
+        f"(tabela {wynik.get('tabela')}) do progu art. 38ae."
+    ]
+
+
 def _cit_stawka_potwierdz(wynik: dict[str, Any]) -> list[str]:
     return [
         "Potwierdzono warunki stawki 9%: wyłączenie z ust. 1a "
@@ -233,6 +240,7 @@ PODSUMOWANIA: dict[str, Podsumowanie] = {
     "edeklaracje_wyslij_test_z_konfiguracji": _edeklaracje_status_test,
     "kurs_nbp_pobierz": _kurs_nbp_pobierz,
     "cit_stawka_potwierdz": _cit_stawka_potwierdz,
+    "cit_kurs_art38ae": _cit_kurs_art38ae,
     "kontrahent_sprawdz": _kontrahent_sprawdz,
     "kontrahent_gus_sprawdz": _kontrahent_gus_sprawdz,
     "kontrahent_vies_sprawdz": _kontrahent_vies_sprawdz,

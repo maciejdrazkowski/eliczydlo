@@ -2291,6 +2291,8 @@ _KLUCZE_SPOLKI = frozenset(
         rejestr_regul.KSIEGI_ST_CIT_ZWOLNIENIE,
         rejestr_regul.CIT_STAWKA_OBNIZONA,
         rejestr_regul.CIT_LIMIT_PRZYCHODOW_EURO,
+        rejestr_regul.CIT_ART38AE_PROG_PRZYCHODOW_EURO,
+        rejestr_regul.CIT_ART38AE_PROG_GRUPY_EURO,
         rejestr_regul.PCC_UMOWA_SPOLKI_STAWKA,
         rejestr_regul.CIT_PROG_NIE_WPLACANIA_ZALICZKI,
         rejestr_regul.CIT_STRATA_LIMIT_JEDNORAZOWY,

@@ -1,0 +1,390 @@
+"""CIT: podwyższona stawka z art. 38ae dla sektora paliwowo-energetycznego (DU/2026/1584 art. 24).
+
+Wartości oczekiwane są policzone ręcznie z przepisu, nie z kodu:
+
+* próg z ust. 4 pkt 3: 50 000 000 euro × kurs 4,2 = 210 000 000 zł z ostatniego dnia roboczego
+  roku poprzedniego (31.12.2026, czwartek);
+* ust. 6, rok poprzedni 9-miesięczny: 9/12 × 50 000 000 euro × 4,2 = 157 500 000 zł;
+* przychód roku poprzedniego 1 000 000 zł jest poniżej każdego progu, więc art. 38ae nie działa.
+
+Sieci nie ma: kurs NBP pochodzi z atrapy tabeli (`_zapisz_kurs`), a `nbp._dzis` jest przesunięte,
+bo okresy testowe leżą w latach 2026 i 2027, a zegar CI jest wcześniej.
+"""
+
+from __future__ import annotations
+
+import dataclasses
+from datetime import date
+from decimal import Decimal
+from pathlib import Path
+from unittest import mock
+
+import httpx
+import pytest
+
+from eliczydlo.bledy import NieprawidloweDaneError, PodatkiError
+from eliczydlo.core import db
+from eliczydlo.kursy import nbp
+from eliczydlo.ksiegi import model as ksiegi_model
+from eliczydlo.ksiegi import osoba
+from eliczydlo.podatki import cit as podatki_cit
+from eliczydlo.podatki import rejestr_regul
+from eliczydlo.uslugi import cit as uslugi_cit
+from eliczydlo.uslugi import inicjacja
+from eliczydlo.uslugi import ksiegi as uslugi_ksiegi
+from eliczydlo.uslugi.ksiegi import PozycjaBilansuOtwarcia, PozycjaDekretu
+from tests.conftest import NIP_TESTOWY, kontekst_testowy
+
+_PIERWSZY_ROK_ART38AE = date(2027, 1, 1)
+
+
+def _zaloz_spolke(tmp_path: Path, data_rozpoczecia: date):
+    wynik = inicjacja.zaloz_podmiot(
+        tmp_path / "spolka",
+        kontekst=kontekst_testowy("założenie spółki"),
+        nip=NIP_TESTOWY,
+        nazwa="Testowa sp. z o.o.",
+        data_rozpoczecia=data_rozpoczecia,
+        forma_prawna="sp_zoo",
+    )
+    return db.polacz(wynik.sciezka_bazy)
+
+
+def _otworz_okresy(conn) -> dict[int, int]:
+    """Okres 2026 (ten, z którego liczy się przychód roku poprzedniego) i okres 2027 (liczony)."""
+    kontekst = kontekst_testowy("przygotowanie ksiąg")
+    osoba.ustal(conn, nazwa="Anna Testowa", od=date(2026, 1, 1))
+    uslugi_ksiegi.zasiej_plan_kont(conn, kontekst=kontekst, obowiazuje_od=date(2026, 1, 1))
+    okres_2026 = uslugi_ksiegi.otworz_okres_obrotowy(
+        conn,
+        kontekst=kontekst,
+        nazwa="2026",
+        data_od=date(2026, 1, 1),
+        data_do=date(2026, 12, 31),
+    )
+    okres_2027 = uslugi_ksiegi.otworz_okres_obrotowy(
+        conn,
+        kontekst=kontekst,
+        nazwa="2027",
+        data_od=date(2027, 1, 1),
+        data_do=date(2027, 12, 31),
+    )
+    uslugi_ksiegi.ustal_polityke_rachunkowosci(
+        conn,
+        kontekst=kontekst,
+        obowiazuje_od=date(2026, 1, 1),
+        uchwala_data=date(2025, 12, 15),
+        uchwala_oznaczenie="Uchwała nr 1/2026 Zgromadzenia Wspólników",
+        zalacznik_sprawozdania="5",
+        wariant_rzis="porownawczy",
+        odroczony_podatek="pominiety",
+        amortyzacja_bilansowa="wlasna",
+        prog_istotnosci_rmk=Decimal("500.00"),
+        leasing="podatkowy",
+        rachunek_przeplywow="pominiety",
+    )
+    uslugi_ksiegi.wprowadz_bilans_otwarcia(
+        conn,
+        kontekst=kontekst,
+        okres_id=okres_2026,
+        pozycje=[
+            PozycjaBilansuOtwarcia(konto_numer="130", strona="Wn", kwota=Decimal("20000.00")),
+            PozycjaBilansuOtwarcia(konto_numer="800", strona="Ma", kwota=Decimal("20000.00")),
+        ],
+    )
+    return {2026: okres_2026, 2027: okres_2027}
+
+
+def _dopisz_przychod(conn, data: date, kwota: Decimal) -> None:
+    """Sprzedaż: 700 (Ma) i należność 200 (Wn). Przychód zespołu 7 rośnie o `kwota`."""
+    uslugi_ksiegi.zaksieguj_dekret(
+        conn,
+        kontekst=kontekst_testowy("sprzedaż"),
+        data_operacji=data,
+        data_zaksiegowania=data,
+        opis="Sprzedaż testowa",
+        pozycje=[
+            PozycjaDekretu(konto_numer="200", strona="Wn", kwota=kwota),
+            PozycjaDekretu(konto_numer="700", strona="Ma", kwota=kwota),
+        ],
+    )
+
+
+def _zapisz_kurs(conn, okres_id: int, kurs: str = "4.2000") -> None:
+    """Kurs z atrapy tabeli NBP: ten sam kurs dla każdego dnia, o który pyta program."""
+
+    def odpowiedz(request: httpx.Request) -> httpx.Response:
+        dzien = request.url.path.rstrip("/").rsplit("/", 1)[-1]
+        tresc = (
+            '[{"table":"A","no":"250/A/NBP/2026","effectiveDate":"%s",'
+            '"rates":[{"currency":"euro","code":"EUR","mid":%s}]}]' % (dzien, kurs)
+        )
+        return httpx.Response(200, text=tresc)
+
+    with mock.patch.object(nbp, "_dzis", lambda: date.max):
+        uslugi_cit.zapisz_kurs_roku_art38ae(
+            conn,
+            kontekst=kontekst_testowy("kurs NBP do progu art. 38ae"),
+            okres_id=okres_id,
+            client=httpx.Client(transport=httpx.MockTransport(odpowiedz)),
+        )
+
+
+@pytest.fixture
+def spolka_2027(tmp_path: Path):
+    """Spółka z 2026 (księgi przychodu) i 2027 (liczony). Kartoteka CIT: pozostały podatnik,
+    więc stawką podstawową jest 19%, a nie 9%, i nie trzeba potwierdzać stawki 9%."""
+    conn = _zaloz_spolke(tmp_path, date(2026, 1, 1))
+    okresy = _otworz_okresy(conn)
+    profil_2026 = uslugi_cit.ustal_profil(
+        conn,
+        kontekst=kontekst_testowy("kartoteka CIT"),
+        obowiazuje_od=date(2026, 1, 1),
+        status_podatnika="pozostaly",
+        czestotliwosc_zaliczek="miesieczna",
+        podstawa="test: spółka pozostała",
+    )
+    uslugi_cit.ustal_profil(
+        conn,
+        kontekst=kontekst_testowy("kartoteka CIT"),
+        obowiazuje_od=date(2027, 1, 1),
+        status_podatnika="pozostaly",
+        czestotliwosc_zaliczek="miesieczna",
+        podstawa="test: spółka pozostała",
+    )
+    return conn, okresy, profil_2026
+
+
+def _przychod_2026(conn, kwota: Decimal) -> None:
+    _dopisz_przychod(conn, date(2026, 6, 15), kwota)
+
+
+def test_art38ae_nie_dotyczy_roku_2026_niezaleznie_od_przychodu(spolka_2027):
+    conn, okresy, _ = spolka_2027
+    _przychod_2026(conn, Decimal("60000000"))  # ponad próg, ale rok 2026 jest poza przepisem
+    zaliczka = uslugi_cit.zaliczka(conn, okres_id=okresy[2026], miesiac="2026-03")
+    assert zaliczka.stawka == Decimal("0.19")
+
+
+def test_przychod_roku_poprzedniego_ponizej_progu_liczy_cit_bez_zmian_i_bez_pytania(spolka_2027):
+    conn, okresy, _ = spolka_2027
+    _przychod_2026(conn, Decimal("1000000"))
+    _zapisz_kurs(conn, okresy[2026])
+    zaliczka = uslugi_cit.zaliczka(conn, okres_id=okresy[2027], miesiac="2027-03")
+    assert zaliczka.stawka == Decimal("0.19")
+    assert uslugi_cit.profil(conn, na_dzien=date(2027, 3, 31)).dzialalnosc_38ae is None
+
+
+def test_przychod_ponad_prog_bez_odpowiedzi_odmawia_z_poleceniem(spolka_2027):
+    conn, okresy, _ = spolka_2027
+    # 250 mln zł > 50 mln euro × 4,2 = 210 mln zł
+    _przychod_2026(conn, Decimal("250000000"))
+    _zapisz_kurs(conn, okresy[2026])
+    with pytest.raises(PodatkiError) as blad:
+        uslugi_cit.zaliczka(conn, okres_id=okresy[2027], miesiac="2027-03")
+    assert blad.value.kod == "podatki.cit_brak_odpowiedzi_art38ae"
+    assert "cit art38ae odpowiedz" in str(blad.value)
+
+
+def test_odpowiedz_nie_liczy_19_procent(spolka_2027):
+    conn, okresy, _ = spolka_2027
+    _przychod_2026(conn, Decimal("250000000"))
+    _zapisz_kurs(conn, okresy[2026])
+    karta = uslugi_cit.profil(conn, na_dzien=date(2027, 3, 31))
+    uslugi_cit.ustaw_dzialalnosc_art38ae(
+        conn, kontekst=kontekst_testowy("odpowiedź"), profil_id=karta.id, odpowiedz="nie"
+    )
+    assert uslugi_cit.zaliczka(conn, okres_id=okresy[2027], miesiac="2027-03").stawka == Decimal(
+        "0.19"
+    )
+
+
+def test_odpowiedz_tak_odmawia_z_przepisem_i_nie_liczy_stawki(spolka_2027):
+    conn, okresy, _ = spolka_2027
+    _przychod_2026(conn, Decimal("250000000"))
+    _zapisz_kurs(conn, okresy[2026])
+    karta = uslugi_cit.profil(conn, na_dzien=date(2027, 3, 31))
+    uslugi_cit.ustaw_dzialalnosc_art38ae(
+        conn, kontekst=kontekst_testowy("odpowiedź"), profil_id=karta.id, odpowiedz="tak"
+    )
+    with pytest.raises(PodatkiError) as blad:
+        uslugi_cit.zaliczka(conn, okres_id=okresy[2027], miesiac="2027-03")
+    assert blad.value.kod == "podatki.cit_art38ae_poza_programem"
+    assert "art. 38ae" in str(blad.value)
+    assert "poza programem" in str(blad.value)
+
+
+def test_brak_kursu_przy_przychodzie_roku_poprzedniego_odmawia_z_poleceniem(spolka_2027):
+    conn, okresy, _ = spolka_2027
+    _przychod_2026(conn, Decimal("1000000"))
+    with pytest.raises(PodatkiError) as blad:
+        uslugi_cit.zaliczka(conn, okres_id=okresy[2027], miesiac="2027-03")
+    assert blad.value.kod == "podatki.cit_brak_kursu_art38ae"
+    assert f"cit art38ae kurs --okres {okresy[2026]}" in str(blad.value)
+
+
+def test_kurs_z_innego_dnia_niz_ostatni_dzien_roboczy_odmawia(spolka_2027):
+    conn, okresy, _ = spolka_2027
+    _przychod_2026(conn, Decimal("1000000"))
+    okres_2026 = ksiegi_model.okres_po_id(conn, okresy[2026])
+    podatki_cit.zapisz_kurs_roku_art38ae(
+        conn,
+        okres=okres_2026,
+        dzien_kursu=date(2026, 12, 30),
+        kurs=Decimal("4.2"),
+        tabela="250/A/NBP/2026",
+        data_publikacji=date(2026, 12, 30),
+    )
+    with pytest.raises(PodatkiError) as blad:
+        uslugi_cit.zaliczka(conn, okres_id=okresy[2027], miesiac="2027-03")
+    assert blad.value.kod == "podatki.cit_kurs_nie_z_dnia_art38ae"
+
+
+def test_ostatni_dzien_roboczy_pomija_weekend_i_swieta():
+    # 1.01.2027 to piątek wolny, 31.12.2026 to czwartek roboczy
+    assert podatki_cit.ostatni_dzien_roboczy(date(2027, 1, 1)) == date(2026, 12, 31)
+    # 2.01.2028 to niedziela, 1.01.2028 wolny (sobota): wstecz do piątku 31.12.2027
+    assert podatki_cit.ostatni_dzien_roboczy(date(2028, 1, 2)) == date(2027, 12, 31)
+
+
+def test_prog_roku_9_miesiecy_ma_9_dwunastych_kwoty(spolka_2027):
+    conn, okresy, _ = spolka_2027
+    okres_2026 = ksiegi_model.okres_po_id(conn, okresy[2026])
+    okres_9 = dataclasses.replace(okres_2026, data_od=date(2026, 4, 1), data_do=date(2026, 12, 31))
+    # 9/12 × 50 000 000 euro × 4,2 = 157 500 000 zł
+    assert podatki_cit._prog_zl(
+        rejestr_regul.CIT_ART38AE_PROG_PRZYCHODOW_EURO,
+        okres_9,
+        Decimal("4.2"),
+        rok_stosowania=_PIERWSZY_ROK_ART38AE,
+    ) == Decimal("157500000")
+    # rok 12-miesięczny: 50 000 000 euro × 4,2 = 210 000 000 zł
+    assert podatki_cit._prog_zl(
+        rejestr_regul.CIT_ART38AE_PROG_PRZYCHODOW_EURO,
+        okres_2026,
+        Decimal("4.2"),
+        rok_stosowania=_PIERWSZY_ROK_ART38AE,
+    ) == Decimal("210000000")
+
+
+def test_przychod_9_miesiecy_ponad_skalowany_prog_wymaga_odpowiedzi(tmp_path: Path):
+    """Rok poprzedni 9-miesięczny (od 1.04 do 31.12.2026): próg 157 500 000 zł. Przychód 160 mln zł
+    go przekracza, choć przy pełnym roku (210 mln zł) nie przekroczyłby."""
+    conn = _zaloz_spolke(tmp_path, date(2026, 4, 1))
+    okresy = {}
+    kontekst = kontekst_testowy("przygotowanie ksiąg")
+    osoba.ustal(conn, nazwa="Anna Testowa", od=date(2026, 4, 1))
+    uslugi_ksiegi.zasiej_plan_kont(conn, kontekst=kontekst, obowiazuje_od=date(2026, 4, 1))
+    okresy[2026] = uslugi_ksiegi.otworz_okres_obrotowy(
+        conn, kontekst=kontekst, nazwa="2026", data_od=date(2026, 4, 1), data_do=date(2026, 12, 31)
+    )
+    okresy[2027] = uslugi_ksiegi.otworz_okres_obrotowy(
+        conn, kontekst=kontekst, nazwa="2027", data_od=date(2027, 1, 1), data_do=date(2027, 12, 31)
+    )
+    uslugi_ksiegi.ustal_polityke_rachunkowosci(
+        conn,
+        kontekst=kontekst,
+        obowiazuje_od=date(2026, 4, 1),
+        uchwala_data=date(2026, 3, 15),
+        uchwala_oznaczenie="Uchwała nr 1/2026 Zgromadzenia Wspólników",
+        zalacznik_sprawozdania="5",
+        wariant_rzis="porownawczy",
+        odroczony_podatek="pominiety",
+        amortyzacja_bilansowa="wlasna",
+        prog_istotnosci_rmk=Decimal("500.00"),
+        leasing="podatkowy",
+        rachunek_przeplywow="pominiety",
+    )
+    uslugi_cit.ustal_profil(
+        conn,
+        kontekst=kontekst,
+        obowiazuje_od=date(2027, 1, 1),
+        status_podatnika="pozostaly",
+        czestotliwosc_zaliczek="miesieczna",
+        podstawa="test: spółka pozostała",
+    )
+    _dopisz_przychod(conn, date(2026, 6, 15), Decimal("160000000"))
+    _zapisz_kurs(conn, okresy[2026])
+    with pytest.raises(PodatkiError) as blad:
+        uslugi_cit.zaliczka(conn, okres_id=okresy[2027], miesiac="2027-03")
+    assert blad.value.kod == "podatki.cit_brak_odpowiedzi_art38ae"
+
+
+def test_odpowiedz_jest_trwale_zapisana_w_kartotece_i_w_dzienniku(spolka_2027):
+    conn, _okresy, _ = spolka_2027
+    karta = uslugi_cit.profil(conn, na_dzien=date(2027, 3, 31))
+    uslugi_cit.ustaw_dzialalnosc_art38ae(
+        conn, kontekst=kontekst_testowy("odpowiedź"), profil_id=karta.id, odpowiedz="nie"
+    )
+    assert uslugi_cit.profil(conn, na_dzien=date(2027, 3, 31)).dzialalnosc_38ae == "nie"
+    operacje = [
+        w["operacja"]
+        for w in conn.execute("SELECT operacja FROM dziennik_zdarzen WHERE encja = 'profil_cit'")
+    ]
+    assert "odpowiedz_art38ae" in operacje
+
+
+def test_odpowiedz_spoza_zbioru_i_nieistniejaca_kartoteka_odmawiaja(spolka_2027):
+    conn, _okresy, _ = spolka_2027
+    karta = uslugi_cit.profil(conn, na_dzien=date(2027, 3, 31))
+    with pytest.raises(NieprawidloweDaneError):
+        uslugi_cit.ustaw_dzialalnosc_art38ae(
+            conn, kontekst=kontekst_testowy("odpowiedź"), profil_id=karta.id, odpowiedz="może"
+        )
+    with pytest.raises(PodatkiError) as blad:
+        uslugi_cit.ustaw_dzialalnosc_art38ae(
+            conn, kontekst=kontekst_testowy("odpowiedź"), profil_id=999999, odpowiedz="nie"
+        )
+    assert blad.value.kod == "podatki.profil_cit_nieznany"
+
+
+def test_regula_progu_obowiazuje_od_2027_i_nie_wczesniej():
+    klucz = rejestr_regul.CIT_ART38AE_PROG_PRZYCHODOW_EURO
+    assert not rejestr_regul.obowiazuje_klucz(klucz, date(2026, 12, 31))
+    assert rejestr_regul.obowiazuje_klucz(klucz, date(2027, 1, 1))
+    assert rejestr_regul.wartosc(klucz, date(2027, 1, 1)) == Decimal("50000000")
+    assert rejestr_regul.wartosc(
+        rejestr_regul.CIT_ART38AE_PROG_GRUPY_EURO, date(2027, 1, 1)
+    ) == Decimal("750000000")
+
+
+def test_luka_w_ksiegach_roku_poprzedniego_odmawia_zamiast_zakladac_zera(tmp_path: Path):
+    """Okres 2026 kończy się 30.06, więc rok poprzedni nie ma okresu obejmującego 31.12.2026.
+    Księgi zaczęły się przed końcem roku poprzedniego, więc przychodu nie da się ustalić:
+    program odmawia, zamiast przyjąć zero."""
+    conn = _zaloz_spolke(tmp_path, date(2026, 1, 1))
+    kontekst = kontekst_testowy("przygotowanie ksiąg")
+    osoba.ustal(conn, nazwa="Anna Testowa", od=date(2026, 1, 1))
+    uslugi_ksiegi.zasiej_plan_kont(conn, kontekst=kontekst, obowiazuje_od=date(2026, 1, 1))
+    okres_2026 = uslugi_ksiegi.otworz_okres_obrotowy(
+        conn, kontekst=kontekst, nazwa="2026 I poł.", data_od=date(2026, 1, 1), data_do=date(2026, 6, 30)
+    )
+    okres_2027 = uslugi_ksiegi.otworz_okres_obrotowy(
+        conn, kontekst=kontekst, nazwa="2027", data_od=date(2027, 1, 1), data_do=date(2027, 12, 31)
+    )
+    uslugi_ksiegi.ustal_polityke_rachunkowosci(
+        conn,
+        kontekst=kontekst,
+        obowiazuje_od=date(2026, 1, 1),
+        uchwala_data=date(2025, 12, 15),
+        uchwala_oznaczenie="Uchwała nr 1/2026 Zgromadzenia Wspólników",
+        zalacznik_sprawozdania="5",
+        wariant_rzis="porownawczy",
+        odroczony_podatek="pominiety",
+        amortyzacja_bilansowa="wlasna",
+        prog_istotnosci_rmk=Decimal("500.00"),
+        leasing="podatkowy",
+        rachunek_przeplywow="pominiety",
+    )
+    uslugi_cit.ustal_profil(
+        conn,
+        kontekst=kontekst,
+        obowiazuje_od=date(2027, 1, 1),
+        status_podatnika="pozostaly",
+        czestotliwosc_zaliczek="miesieczna",
+        podstawa="test: spółka pozostała",
+    )
+    with pytest.raises(PodatkiError) as blad:
+        uslugi_cit.zaliczka(conn, okres_id=okres_2027, miesiac="2027-03")
+    assert blad.value.kod == "podatki.cit_brak_danych_roku_poprzedniego"
+    assert "2026-12-31" in str(blad.value)

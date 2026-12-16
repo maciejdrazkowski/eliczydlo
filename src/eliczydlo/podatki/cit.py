@@ -96,6 +96,7 @@ from typing import Literal, TypeVar
 from eliczydlo.core import db, dziennik as core_dziennik
 from eliczydlo.core.transakcja import transakcja
 from eliczydlo.ksiegi import amortyzacja as ksiegi_amortyzacja
+from eliczydlo.ksiegi import model as ksiegi_model
 from eliczydlo.ksiegi import zamkniecie as ksiegi_zamkniecie
 from eliczydlo.ksiegi.model import OkresObrotowy, na_grosze, z_groszy
 from eliczydlo.kursy.nbp import przelicz_euro
@@ -107,6 +108,8 @@ _KONIEC_SWIATA = "9999-12-31"
 
 StatusPodatnika = Literal["maly", "rozpoczynajacy", "pozostaly", "ryczalt"]
 CzestotliwoscZaliczek = Literal["miesieczna", "kwartalna"]
+#: Odpowiedź spółki na pytanie z art. 38ae ust. 4 pkt 1. Brak odpowiedzi to `None` w kartotece.
+DzialalnoscArt38ae = Literal["tak", "nie"]
 Kierunek = Literal["zwieksza", "zmniejsza"]
 RodzajRoznicy = Literal[
     "nkup",
@@ -128,6 +131,8 @@ CZESTOTLIWOSCI_ZALICZEK: tuple[CzestotliwoscZaliczek, ...] = (
     "miesieczna",
     "kwartalna",
 )
+
+DZIALALNOSCI_ART38AE: tuple[DzialalnoscArt38ae, ...] = ("tak", "nie")
 
 #: Rodzaj korekty amortyzacyjnej. NIE MA GO w `CHECK` migracji 0037 i to
 #: jest celowe: ten rodzaj nigdy nie powstaje jako wiersz ewidencji, bo
@@ -209,6 +214,9 @@ class ProfilCit:
     status_podatnika: StatusPodatnika
     czestotliwosc_zaliczek: CzestotliwoscZaliczek
     podstawa: str
+    #: Działalność z art. 38ae ust. 4 pkt 1 (`None`: nie odpowiedziano). Czyta ją tylko
+    #: `_ocena_art38ae`, i to dopiero przy przekroczonym progu przychodu roku poprzedniego.
+    dzialalnosc_38ae: DzialalnoscArt38ae | None = None
 
     @property
     def klucz_stawki(self) -> str:
@@ -239,6 +247,13 @@ def _profil_z_wiersza(w: sqlite3.Row) -> ProfilCit:
             "czestotliwosc_zaliczek",
         ),
         podstawa=str(w["podstawa"]),
+        dzialalnosc_38ae=(
+            None
+            if w["dzialalnosc_38ae"] is None
+            else _dozwolona(
+                str(w["dzialalnosc_38ae"]), DZIALALNOSCI_ART38AE, "dzialalnosc_38ae"
+            )
+        ),
     )
 
 
@@ -993,6 +1008,267 @@ def przychod_narastajaco(
     )
 
 
+# ---------------------------------------------------------------------
+# Art. 38ae: podwyższona stawka dla sektora paliwowo-energetycznego
+# ---------------------------------------------------------------------
+
+#: Operacja dziennika z kursem NBP z ostatniego dnia roboczego roku. Zapis idzie
+#: do dziennika ROKU POPRZEDNIEGO, bo to jego przychód mierzy próg.
+OPERACJA_KURSU_ART38AE = "kurs_roku_art38ae"
+OPERACJA_ODPOWIEDZI_ART38AE = "odpowiedz_art38ae"
+ENCJA_PROFIL_CIT = "profil_cit"
+
+#: Wynik oceny: „nie” (przepis nie dotyczy roku), „tak” (działalność i próg),
+#: „ust_3” (rok poprzedni krótszy niż 12 miesięcy i podlegał przepisowi).
+OcenaArt38ae = Literal["nie", "tak", "ust_3"]
+
+
+@dataclass(frozen=True)
+class KursRokuPodatkowego:
+    """Kurs EUR z ostatniego dnia roboczego roku, z którego liczy się próg art. 38ae."""
+
+    okres_id: int
+    dzien_kursu: date
+    kurs: Decimal
+    tabela: str
+    data_publikacji: date
+
+
+@dataclass(frozen=True)
+class _Ocena:
+    dotyczy: OcenaArt38ae
+    #: Zdanie dla człowieka, dlaczego program nie liczy stawki. Pusty przy „nie”.
+    uzasadnienie: str
+
+
+def ostatni_dzien_roboczy(do: date) -> date:
+    """Ostatni dzień roboczy nie później niż `do`: bez sobót, niedziel i dni ustawowo wolnych."""
+    kandydat = do
+    while kandydat.weekday() >= 5 or kandydat in swieta_ustawowe(kandydat.year):
+        kandydat -= timedelta(days=1)
+    return kandydat
+
+
+def kurs_roku_art38ae(conn: sqlite3.Connection, okres: OkresObrotowy) -> KursRokuPodatkowego | None:
+    """Ostatni zapisany kurs roku tego okresu albo `None`."""
+    ostatni: sqlite3.Row | None = None
+    for wpis in core_dziennik.wpisy_encji(conn, encja=ENCJA_OKRES, encja_id=okres.id):
+        if wpis["operacja"] == OPERACJA_KURSU_ART38AE:
+            ostatni = wpis
+    if ostatni is None:
+        return None
+    dane = json.loads(str(ostatni["dane_po"]))
+    return KursRokuPodatkowego(
+        okres_id=okres.id,
+        dzien_kursu=date.fromisoformat(dane["dzien_kursu"]),
+        kurs=Decimal(dane["kurs"]),
+        tabela=str(dane["tabela"]),
+        data_publikacji=date.fromisoformat(dane["data_publikacji"]),
+    )
+
+
+def zapisz_kurs_roku_art38ae(
+    conn: sqlite3.Connection,
+    *,
+    okres: OkresObrotowy,
+    dzien_kursu: date,
+    kurs: Decimal,
+    tabela: str,
+    data_publikacji: date,
+) -> None:
+    """Dopisuje do dziennika roku kurs NBP z ostatniego dnia roboczego. Wpis jest dopisany,
+    nie nadpisany, jak potwierdzenie stawki 9%."""
+    if kurs <= 0:
+        raise NieprawidloweDaneError(
+            f"Kurs {kurs} nie jest dodatni. Bez kursu nie da się przeliczyć progu "
+            "przychodów z art. 38ae, więc kurs nie zostaje zapisany.",
+            kod="podatki.cit_kurs_nieprawidlowy",
+        )
+    with transakcja(conn):
+        core_dziennik.zapisz(
+            conn,
+            operacja=OPERACJA_KURSU_ART38AE,
+            encja=ENCJA_OKRES,
+            encja_id=okres.id,
+            dane_po={
+                "dzien_kursu": dzien_kursu.isoformat(),
+                "kurs": str(kurs),
+                "tabela": tabela,
+                "data_publikacji": data_publikacji.isoformat(),
+            },
+        )
+
+
+def ustaw_dzialalnosc_art38ae(
+    conn: sqlite3.Connection, *, profil_id: int, odpowiedz: str
+) -> None:
+    """Wpisuje odpowiedź „tak” albo „nie” do kartoteki CIT i zapisuje to w dzienniku."""
+    if odpowiedz not in DZIALALNOSCI_ART38AE:
+        raise NieprawidloweDaneError(
+            f"Odpowiedź {odpowiedz!r} nie jest „tak” ani „nie”.",
+            kod="podatki.cit_odpowiedz_art38ae",
+        )
+    with transakcja(conn):
+        wiersz = conn.execute(
+            "SELECT id FROM profil_cit WHERE id = ?", (profil_id,)
+        ).fetchone()
+        if wiersz is None:
+            raise PodatkiError(
+                f"Nie ma kartoteki CIT o numerze {profil_id}, więc odpowiedzi o art. 38ae "
+                "nie ma gdzie zapisać. Numer kartoteki pokazuje `cit profil pokaz --na-dzien RRRR-MM-DD`.",
+                kod="podatki.profil_cit_nieznany",
+            )
+        conn.execute(
+            "UPDATE profil_cit SET dzialalnosc_38ae = ? WHERE id = ?", (odpowiedz, profil_id)
+        )
+        core_dziennik.zapisz(
+            conn,
+            operacja=OPERACJA_ODPOWIEDZI_ART38AE,
+            encja=ENCJA_PROFIL_CIT,
+            encja_id=profil_id,
+            dane_po={"dzialalnosc_38ae": odpowiedz},
+        )
+
+
+def _prog_zl(
+    klucz: str, poprzedni: OkresObrotowy, kurs: Decimal, *, rok_stosowania: date
+) -> Decimal:
+    """Próg z art. 38ae w złotych dla roku, którego przychód mierzy `poprzedni`.
+
+    Ust. 6: rok poprzedni krótszy albo dłuższy niż 12 miesięcy ma próg iloczynem 1/12
+    kwoty i pełnych miesięcy. Rok krótszy niż miesiąc liczy się jako jeden pełny miesiąc:
+    `_pelne_miesiace` daje wtedy zero albo dni podzielone przez 30, więc `max(1, …)`.
+    Przepis nie każe zaokrąglać, więc kwota idzie bez zaokrąglenia."""
+    kwota = rejestr_regul.wartosc(klucz, rok_stosowania)
+    miesiace = max(1, _pelne_miesiace(poprzedni.data_od, poprzedni.data_do))
+    return kwota * kurs * Decimal(miesiace) / Decimal(12)
+
+
+def _zerowy_przychod_roku_poprzedniego(conn: sqlite3.Connection, okres: OkresObrotowy) -> None:
+    """Brak okresu kończącego się dzień przed `okres`. Gdy księgi zaczynają się po tym dniu,
+    spółka w roku poprzednim nie prowadziła ksiąg programu, więc jej przychód wynosi zero.
+    Gdy księgi sięgają wcześniej, brak okresu to luka i przychodu nie da się ustalić: odmowa."""
+    koniec_poprzedniego = okres.data_od - timedelta(days=1)
+    pierwszy = min(
+        (o.data_od for o in ksiegi_model.okresy(conn)), default=okres.data_od
+    )
+    if pierwszy <= koniec_poprzedniego:
+        raise PodatkiError(
+            f"Księgi programu zaczynają się {pierwszy.isoformat()}, a nie ma okresu "
+            f"obrotowego kończącego się {koniec_poprzedniego.isoformat()}. Przychód roku "
+            "poprzedniego jest więc nieznany, a od niego zależy, czy art. 38ae dotyczy tego "
+            "roku. CO ZROBIĆ: otwórz brakujący okres roku poprzedniego albo zaimportuj jego "
+            "księgi (`ksiegi okres lista` pokazuje istniejące okresy).",
+            kod="podatki.cit_brak_danych_roku_poprzedniego",
+        )
+
+
+def _kurs_progu_art38ae(conn: sqlite3.Connection, poprzedni: OkresObrotowy) -> KursRokuPodatkowego:
+    kurs = kurs_roku_art38ae(conn, poprzedni)
+    if kurs is None:
+        raise PodatkiError(
+            f"Nie ma kursu NBP z ostatniego dnia roboczego roku {poprzedni.data_od.isoformat()} "
+            f"do {poprzedni.data_do.isoformat()}, a od niego zależy próg art. 38ae. "
+            f"CO ZROBIĆ: pobierz kurs poleceniem `cit art38ae kurs --okres {poprzedni.id}`.",
+            kod="podatki.cit_brak_kursu_art38ae",
+        )
+    dzien = ostatni_dzien_roboczy(poprzedni.data_do)
+    if kurs.dzien_kursu != dzien:
+        raise PodatkiError(
+            f"Kurs z dnia {kurs.dzien_kursu.isoformat()} nie jest kursem z ostatniego dnia "
+            f"roboczego roku poprzedniego ({dzien.isoformat()}), który wskazuje art. 38ae ust. 4 "
+            "pkt 3. CO ZROBIĆ: pobierz kurs ponownie poleceniem `cit art38ae kurs`.",
+            kod="podatki.cit_kurs_nie_z_dnia_art38ae",
+        )
+    return kurs
+
+
+def _ocena_art38ae(
+    conn: sqlite3.Connection, *, okres: OkresObrotowy, karta: ProfilCit | None
+) -> _Ocena:
+    """Czy art. 38ae dotyczy roku `okres` (ust. 1 i 3, ust. 4 pkt 1 i 3, ust. 5, ust. 6).
+
+    Rok przed wejściem przepisu i rok, w którym spółka nie miała przychodu poprzedniego,
+    są „nie” bez kursu. Przekroczenie progu bez odpowiedzi o działalność to odmowa:
+    program nie zgaduje, czy spółka prowadzi działalność z pkt 1. Pkt 2 i 4 oraz ust. 13 i 14
+    wymagają danych spoza programu, więc przy odpowiedzi „tak” program tylko odmawia."""
+    if not rejestr_regul.obowiazuje_klucz(
+        rejestr_regul.CIT_ART38AE_PROG_PRZYCHODOW_EURO, okres.data_od
+    ):
+        return _Ocena("nie", "")
+    poprzedni = ksiegi_model.okres_dla_daty(conn, okres.data_od - timedelta(days=1))
+    przychod = Decimal("0")
+    if poprzedni is None:
+        _zerowy_przychod_roku_poprzedniego(conn, okres)
+    else:
+        przychod = przychod_narastajaco(conn, okres=poprzedni, na_dzien=poprzedni.data_do)
+    if poprzedni is not None and przychod > 0:
+        kurs = _kurs_progu_art38ae(conn, poprzedni)
+        prog = _prog_zl(
+            rejestr_regul.CIT_ART38AE_PROG_PRZYCHODOW_EURO,
+            poprzedni,
+            kurs.kurs,
+            rok_stosowania=okres.data_od,
+        )
+        if przychod > prog:
+            if karta is None:
+                raise PodatkiError(
+                    f"Na dzień {okres.data_od.isoformat()} nie ma kartoteki podatkowej CIT, "
+                    "a przychód roku poprzedniego przekracza próg art. 38ae. Bez kartoteki "
+                    "nie wiadomo, czy spółka prowadzi tę działalność. CO ZROBIĆ: zapisz "
+                    "kartotekę poleceniem `cit profil ustal`.",
+                    kod="podatki.profil_cit_nieustalony",
+                )
+            if karta.dzialalnosc_38ae is None:
+                raise PodatkiError(
+                    "Przychód roku poprzedniego przekracza próg z art. 38ae ust. 4 pkt 3, "
+                    "więc program musi wiedzieć, czy spółka prowadzi działalność z ust. 4 "
+                    "pkt 1 (wydobycie gazu lub ropy, produkcja paliw ciekłych, obrót gazem, "
+                    "paliwami lub ropą, przesył lub dystrybucja energii). Bez odpowiedzi "
+                    "program nie liczy stawki. CO ZROBIĆ: odpowiedz poleceniem `cit art38ae "
+                    "odpowiedz --profil "
+                    f"{karta.id} --odpowiedz tak` albo `--odpowiedz nie`.",
+                    kod="podatki.cit_brak_odpowiedzi_art38ae",
+                )
+            if karta.dzialalnosc_38ae == "tak":
+                ponad_750 = przychod > _prog_zl(
+                    rejestr_regul.CIT_ART38AE_PROG_GRUPY_EURO,
+                    poprzedni,
+                    kurs.kurs,
+                    rok_stosowania=okres.data_od,
+                )
+                warunek_grupy = (
+                    "Przychód roku poprzedniego ponad 750 000 000 euro wyłącza warunek pkt 2 "
+                    "(ust. 5), ale pkt 4 i ust. 13 i 14 wymagają danych spoza programu."
+                    if ponad_750
+                    else "Warunek pkt 2 (jednostka grupy z ustawy o opodatkowaniu wyrównawczym) "
+                    "program też musiałby sprawdzić."
+                )
+                return _Ocena(
+                    "tak",
+                    "Spółka prowadzi działalność z art. 38ae ust. 4 pkt 1 i przychód roku "
+                    "poprzedniego przekracza próg z ust. 4 pkt 3, więc stawki 30 %, 26 % albo "
+                    "23 % (ust. 1) mogą dotyczyć tego roku. " + warunek_grupy + " Program "
+                    "tych stawek nie liczy, bo nie zna danych tych warunków. CO ZROBIĆ: policz "
+                    "CIT za ten rok poza programem.",
+                )
+    if poprzedni is not None and not _dwanascie_miesiecy(
+        poprzedni.data_od, poprzedni.data_do
+    ):
+        # Ust. 3: po roku krótszym niż 12 miesięcy, który podlegał przepisowi, następny rok
+        # też podlega, choćby spółka nie spełniała warunków. Stąd rekurencja po roku poprzednim.
+        karta_poprzedni = profil_lub_brak(conn, poprzedni.data_do)
+        if _ocena_art38ae(conn, okres=poprzedni, karta=karta_poprzedni).dotyczy != "nie":
+            return _Ocena(
+                "ust_3",
+                "Rok poprzedni trwał krócej niż 12 miesięcy i podlegał art. 38ae, więc ust. 3 "
+                "każe stosować podwyższoną stawkę także w tym roku, choćby spółka nie spełniała "
+                "warunków. Stawki 30 %, 26 % albo 23 % program nie liczy. CO ZROBIĆ: policz "
+                "CIT za ten rok poza programem.",
+            )
+    return _Ocena("nie", "")
+
+
 def stawka_cit(
     conn: sqlite3.Connection,
     *,
@@ -1017,6 +1293,9 @@ def stawka_cit(
             "Program nie liczy CIT klasycznego, więc zaliczki i CIT-8 są poza programem.",
             kod="podatki.cit_forma_ryczalt",
         )
+    ocena = _ocena_art38ae(conn, okres=okres, karta=karta)
+    if ocena.dotyczy != "nie":
+        raise PodatkiError(ocena.uzasadnienie, kod="podatki.cit_art38ae_poza_programem")
     if karta.status_podatnika == "pozostaly":
         return rejestr_regul.wartosc(rejestr_regul.CIT_STAWKA_PODSTAWOWA, na_dzien)
     potwierdzenie = potwierdzenie_stawki(conn, okres)

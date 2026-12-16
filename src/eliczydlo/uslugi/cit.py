@@ -58,8 +58,10 @@ from eliczydlo.podatki import cit as podatki_cit
 from eliczydlo.podatki.cit import (
     CzestotliwoscZaliczek,
     DochodPodatkowy,
+    DzialalnoscArt38ae,
     EwidencjaRoczna,
     KorektaDochodu,
+    KursRokuPodatkowego,
     PotwierdzenieStawki,
     ProfilCit,
     RodzajRoznicy,
@@ -84,10 +86,14 @@ __all__ = [
     "eksportuj_ewidencje_roczna",
     "ewidencja_roczna",
     "historia_profili",
+    "kurs_roku_art38ae",
     "miesiace_zaliczek",
     "PotwierdzenieStawki",
     "potwierdz_stawke",
     "potwierdzenie_stawki",
+    "KursRokuPodatkowego",
+    "ustaw_dzialalnosc_art38ae",
+    "zapisz_kurs_roku_art38ae",
     "profil",
     "profil_lub_brak",
     "roznice",
@@ -270,6 +276,65 @@ def potwierdz_stawke(
     potwierdzenie = podatki_cit.potwierdzenie_stawki(conn, okres)
     assert potwierdzenie is not None
     return potwierdzenie
+
+
+def zapisz_kurs_roku_art38ae(
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    okres_id: int,
+    client: httpx.Client | None = None,
+) -> KursRokuPodatkowego:
+    """Pobiera kurs NBP z ostatniego dnia roboczego roku tego okresu i zapisuje go w dzienniku.
+
+    Próg art. 38ae ust. 4 pkt 3 liczy się z tego kursu. Sieć rusza tylko tu, na polecenie,
+    a nie w czasie liczenia stawki. Brak kursu odmawia i nic nie zapisuje."""
+    okres = ksiegi_model.okres_po_id(conn, okres_id)
+    dzien = podatki_cit.ostatni_dzien_roboczy(okres.data_do)
+    # Sieć przed zapisem: transakcja nie trzyma blokady bazy przez czas odpowiedzi NBP.
+    wynik = nbp.kurs_dnia("EUR", dzien, client=client)
+    if wynik.blad is not None or wynik.kurs is None:
+        raise PodatkiError(
+            wynik.blad or "NBP nie podał kursu.",
+            kod="podatki.cit_brak_kursu_nbp",
+        )
+    assert wynik.tabela is not None
+    assert wynik.data_publikacji is not None
+    with operacja(conn, kontekst):
+        podatki_cit.zapisz_kurs_roku_art38ae(
+            conn,
+            okres=okres,
+            dzien_kursu=dzien,
+            kurs=wynik.kurs,
+            tabela=wynik.tabela,
+            data_publikacji=wynik.data_publikacji,
+        )
+    zapisany = podatki_cit.kurs_roku_art38ae(conn, okres)
+    assert zapisany is not None
+    return zapisany
+
+
+def kurs_roku_art38ae(
+    conn: sqlite3.Connection, *, okres_id: int
+) -> KursRokuPodatkowego | None:
+    """Ostatni zapisany kurs roku okresu albo `None`. Czysty odczyt."""
+    okres = ksiegi_model.okres_po_id(conn, okres_id)
+    return podatki_cit.kurs_roku_art38ae(conn, okres)
+
+
+def ustaw_dzialalnosc_art38ae(
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    profil_id: int,
+    odpowiedz: DzialalnoscArt38ae,
+) -> None:
+    """Odpowiedź spółki „tak” albo „nie” o działalności z art. 38ae ust. 4 pkt 1 w kartotece
+    CIT. Bez sieci. Okno, strona i CLI wołają tę samą funkcję."""
+    with operacja(conn, kontekst):
+        podatki_cit.ustaw_dzialalnosc_art38ae(
+            conn, profil_id=profil_id, odpowiedz=odpowiedz
+        )
 
 
 def potwierdzenie_stawki(

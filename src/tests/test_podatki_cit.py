@@ -875,6 +875,8 @@ def test_stemple_regul_pit_nie_zmienily_sie_po_dolozeniu_regul_cit() -> None:
         rejestr_regul.CIT_STRATA_UDZIAL_ROCZNY,
         rejestr_regul.CIT_STRATA_LIMIT_JEDNORAZOWY,
         rejestr_regul.CIT_STRATA_LATA,
+        rejestr_regul.CIT_ART38AE_PROG_PRZYCHODOW_EURO,
+        rejestr_regul.CIT_ART38AE_PROG_GRUPY_EURO,
     }
 
     dzien = date(2026, 8, 31)

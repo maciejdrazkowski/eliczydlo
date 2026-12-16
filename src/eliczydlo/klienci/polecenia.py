@@ -6832,6 +6832,12 @@ _ETYKIETY_CZESTOTLIWOSC_ZALICZEK: dict[str, str] = {
     "kwartalna": "Kwartalna",
 }
 
+_ETYKIETY_DZIALALNOSCI_38AE: dict[str | None, str] = {
+    "tak": "tak",
+    "nie": "nie",
+    None: "brak odpowiedzi",
+}
+
 _ETYKIETY_KIERUNKU_ROZNICY: dict[str, str] = {
     "zwieksza": "zwiększa dochód",
     "zmniejsza": "zmniejsza dochód",
@@ -6844,10 +6850,25 @@ class DaneProfiluCit:
     `obowiazuje_od` znaczy „nie ma kartoteki" — ten sam sentynel, co w
     `DaneSprawozdania`, żeby ekran wiedział bez łapania wyjątku."""
 
+    id: int
     obowiazuje_od: str
     status_podatnika: str
     czestotliwosc_zaliczek: str
     podstawa: str
+    #: „tak”, „nie” albo „brak odpowiedzi”: odpowiedź o działalności z art. 38ae ust. 4 pkt 1.
+    dzialalnosc_38ae: str
+
+
+@dataclass(frozen=True)
+class DaneKursuRokuCit:
+    """Kurs NBP z ostatniego dnia roboczego roku, z którego liczy się próg art. 38ae,
+    już jako napisy dla okna i strony."""
+
+    okres_id: int
+    dzien_kursu: str
+    kurs: str
+    tabela: str
+    data_publikacji: str
 
 
 @dataclass(frozen=True)
@@ -6945,12 +6966,14 @@ def pobierz_profil_cit(
     if profil is None:
         return None
     return DaneProfiluCit(
+        id=profil.id,
         obowiazuje_od=profil.obowiazuje_od.isoformat(),
         status_podatnika=_ETYKIETY_STATUS_PODATNIKA[profil.status_podatnika],
         czestotliwosc_zaliczek=_ETYKIETY_CZESTOTLIWOSC_ZALICZEK[
             profil.czestotliwosc_zaliczek
         ],
         podstawa=profil.podstawa,
+        dzialalnosc_38ae=_ETYKIETY_DZIALALNOSCI_38AE[profil.dzialalnosc_38ae],
     )
 
 
@@ -6999,6 +7022,56 @@ def potwierdz_stawke_cit(
             zyski_kapitalowe=zyski_kapitalowe,
             client=client,
         )
+    )
+
+
+def _dane_kursu_roku_cit(kurs: uslugi_cit.KursRokuPodatkowego) -> DaneKursuRokuCit:
+    return DaneKursuRokuCit(
+        okres_id=kurs.okres_id,
+        dzien_kursu=kurs.dzien_kursu.isoformat(),
+        kurs=str(kurs.kurs).replace(".", ","),
+        tabela=kurs.tabela,
+        data_publikacji=kurs.data_publikacji.isoformat(),
+    )
+
+
+def pobierz_kurs_roku_art38ae_cit(
+    cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst, okres_id: int
+) -> DaneKursuRokuCit | None:
+    """Ostatni zapisany kurs roku z art. 38ae albo `None`, gdy go jeszcze nie ma. Czysty odczyt."""
+    wynik = uslugi_cit.kurs_roku_art38ae(conn, okres_id=okres_id)
+    return None if wynik is None else _dane_kursu_roku_cit(wynik)
+
+
+def zapisz_kurs_roku_art38ae_cit(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    okres_id: int,
+    client: httpx.Client | None = None,
+) -> DaneKursuRokuCit:
+    """Pobranie kursu NBP z ostatniego dnia roboczego roku i zapis w dzienniku. Ta sama
+    funkcja co CLI `cit art38ae kurs`; sieć rusza tu, na polecenie, a odmowa NBP nic nie zapisuje."""
+    return _dane_kursu_roku_cit(
+        uslugi_cit.zapisz_kurs_roku_art38ae(
+            conn, kontekst=kontekst, okres_id=okres_id, client=client
+        )
+    )
+
+
+def ustaw_dzialalnosc_art38ae_cit(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    profil_id: int,
+    odpowiedz: str,
+) -> None:
+    """Odpowiedź „tak” albo „nie” o działalności z art. 38ae ust. 4 pkt 1 w kartotece CIT.
+    Ta sama funkcja co CLI `cit art38ae odpowiedz`, okno i strona; bez sieci."""
+    uslugi_cit.ustaw_dzialalnosc_art38ae(
+        conn, kontekst=kontekst, profil_id=profil_id, odpowiedz=odpowiedz
     )
 
 

@@ -2027,6 +2027,8 @@ def _polecenie_cit_profil_pokaz(args: argparse.Namespace) -> int:
     print(f"  Status podatnika: {karta.status_podatnika}")
     print(f"  Podstawa statusu: {karta.podstawa}")
     print(f"  Zaliczki: {karta.czestotliwosc_zaliczek}")
+    odpowiedz_38ae = "brak odpowiedzi" if karta.dzialalnosc_38ae is None else karta.dzialalnosc_38ae
+    print(f"  Działalność z art. 38ae ust. 4 pkt 1: {odpowiedz_38ae}")
     print(f"  Stawka: {regula.wartosc} ({regula.klucz})")
     print(f"  Źródło stawki: {regula.zrodlo}")
     return 0
@@ -2365,6 +2367,44 @@ def _polecenie_cit_stawka_pokaz(args: argparse.Namespace) -> int:
         f"{'tak' if potwierdzenie.zyski_kapitalowe else 'nie'}. Kurs EUR z dnia "
         f"{potwierdzenie.dzien_kursu.isoformat()}: "
         f"{str(potwierdzenie.kurs).replace('.', ',')} (tabela {potwierdzenie.tabela})."
+    )
+    return 0
+
+
+def _polecenie_cit_art38ae_odpowiedz(args: argparse.Namespace) -> int:
+    """`cit art38ae odpowiedz --profil N --odpowiedz tak|nie`: odpowiedź o działalności z art. 38ae
+    ust. 4 pkt 1 w kartotece CIT. Ta sama funkcja co okno i strona (reguła 4 AGENTS.md)."""
+    from eliczydlo.klienci import polecenia
+
+    cfg, conn = _otworz_baze(args)
+    polecenia.ustaw_dzialalnosc_art38ae_cit(
+        cfg,
+        conn,
+        kontekst=_kontekst(cfg, f"cit art38ae odpowiedz nr {args.profil}"),
+        profil_id=args.profil,
+        odpowiedz=args.odpowiedz,
+    )
+    conn.close()
+    print(f"Kartoteka CIT {args.profil}: działalność z art. 38ae ust. 4 pkt 1 to {args.odpowiedz}.")
+    return 0
+
+
+def _polecenie_cit_art38ae_kurs(args: argparse.Namespace) -> int:
+    """`cit art38ae kurs --okres N`: kurs EUR NBP z ostatniego dnia roboczego roku okresu, zapisany
+    w dzienniku. Próg art. 38ae następnego roku liczy się z tego kursu; bez niego program odmawia."""
+    from eliczydlo.klienci import polecenia
+
+    cfg, conn = _otworz_baze(args)
+    kurs = polecenia.zapisz_kurs_roku_art38ae_cit(
+        cfg,
+        conn,
+        kontekst=_kontekst(cfg, f"cit art38ae kurs {args.okres}"),
+        okres_id=args.okres,
+    )
+    conn.close()
+    print(
+        f"Zapisano kurs EUR z dnia {kurs.dzien_kursu} do progu art. 38ae okresu {args.okres}: "
+        f"{kurs.kurs} (tabela {kurs.tabela}, publikacja {kurs.data_publikacji})."
     )
     return 0
 
@@ -13541,6 +13581,23 @@ def _uruchom(argv: list[str] | None = None) -> int:
     )
     cit_stawka_pokaz.add_argument("--okres", type=int, required=True)
 
+    cit_art38ae_parser = cit_sub.add_parser(
+        "art38ae",
+        help="art. 38ae: odpowiedź o działalności paliwowo-energetycznej i kurs NBP roku poprzedniego",
+    )
+    cit_art38ae_sub = cit_art38ae_parser.add_subparsers(dest="cit_art38ae_polecenie")
+    cit_art38ae_odpowiedz = cit_art38ae_sub.add_parser(
+        "odpowiedz",
+        help="odpowiedz tak albo nie o działalności z art. 38ae ust. 4 pkt 1 w kartotece CIT",
+    )
+    cit_art38ae_odpowiedz.add_argument("--profil", type=int, required=True)
+    cit_art38ae_odpowiedz.add_argument("--odpowiedz", required=True, choices=["tak", "nie"])
+    cit_art38ae_kurs = cit_art38ae_sub.add_parser(
+        "kurs",
+        help="pobierz z NBP kurs EUR z ostatniego dnia roboczego roku okresu i zapisz go w dzienniku",
+    )
+    cit_art38ae_kurs.add_argument("--okres", type=int, required=True)
+
     cit_roznica_parser = cit_sub.add_parser(
         "roznica",
         help="ewidencja różnic między wynikiem rachunkowym a podatkowym",
@@ -17604,6 +17661,11 @@ def _uruchom(argv: list[str] | None = None) -> int:
                 return _polecenie_cit_stawka_potwierdz(args)
             if args.cit_stawka_polecenie == "pokaz":
                 return _polecenie_cit_stawka_pokaz(args)
+        if args.cit_polecenie == "art38ae":
+            if args.cit_art38ae_polecenie == "odpowiedz":
+                return _polecenie_cit_art38ae_odpowiedz(args)
+            if args.cit_art38ae_polecenie == "kurs":
+                return _polecenie_cit_art38ae_kurs(args)
         if args.cit_polecenie == "zaliczka":
             return _polecenie_cit_zaliczka(args)
         if args.cit_polecenie == "roczne":

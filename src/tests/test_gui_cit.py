@@ -682,3 +682,57 @@ def test_warunki_stawki_wysylaja_adapter_z_trzema_odpowiedziami(
     finally:
         watek.zatrzymaj()
         watek.wait()
+
+
+def test_dzialalnosc_art38ae_wola_adapter_z_odpowiedzia_wybrana_w_oknie(
+    qtbot, dwa_podmioty_jdg_i_spolka, pomost_zadan, monkeypatch
+):
+    """Przycisk „Działalność z art. 38ae…” jest wyłączony, dopóki kartoteka nie istnieje. Gdy
+    istnieje, pyta tak albo nie i woła nazwany adapter `polecenia.ustaw_dzialalnosc_art38ae_cit`
+    z kartoteką i odpowiedzią, ten sam co CLI i strona."""
+    dwa = dwa_podmioty_jdg_i_spolka
+    _otworz_okres(dwa.spolka.sciezka_bazy, dwa.spolka.entity_id)
+    _ustal_kartoteke(dwa.spolka.sciezka_bazy, dwa.spolka.entity_id)
+    okno, watek = _okno(qtbot, pomost_zadan, dwa.spolka)
+    wywolania: list[dict[str, object]] = []
+
+    def adapter(cfg, conn, *, kontekst, profil_id, odpowiedz):
+        wywolania.append({"profil_id": profil_id, "odpowiedz": odpowiedz})
+
+    monkeypatch.setattr(polecenia, "ustaw_dzialalnosc_art38ae_cit", adapter)
+    monkeypatch.setattr(
+        cit_modul.QInputDialog,
+        "getItem",
+        staticmethod(lambda *_a, **_k: ("tak", True)),
+    )
+    try:
+        ekran = okno._ekran_cit
+        with pomost_zadan.czekaj_na(qtbot, cit_modul._POL_PROFIL, timeout=10000):
+            ekran.odswiez_profil()
+        qtbot.waitUntil(lambda: ekran._profil_id is not None, timeout=10000)
+        assert ekran._przycisk_art38ae.isEnabled()
+
+        ekran._przycisk_art38ae.click()
+        qtbot.waitUntil(lambda: len(wywolania) == 1, timeout=10000)
+        assert wywolania[0] == {"profil_id": ekran._profil_id, "odpowiedz": "tak"}
+    finally:
+        watek.zatrzymaj()
+        watek.wait()
+
+
+def test_dzialalnosc_art38ae_bez_kartoteki_jest_wylaczona(
+    qtbot, dwa_podmioty_jdg_i_spolka, pomost_zadan
+):
+    dwa = dwa_podmioty_jdg_i_spolka
+    _otworz_okres(dwa.spolka.sciezka_bazy, dwa.spolka.entity_id)
+    okno, watek = _okno(qtbot, pomost_zadan, dwa.spolka)
+    try:
+        ekran = okno._ekran_cit
+        with pomost_zadan.czekaj_na(qtbot, cit_modul._POL_PROFIL, timeout=10000):
+            ekran.odswiez_profil()
+        qtbot.waitUntil(lambda: ekran._stos_profil.currentWidget() is ekran._pusty_profil, timeout=10000)
+        assert ekran._profil_id is None
+        assert not ekran._przycisk_art38ae.isEnabled()
+    finally:
+        watek.zatrzymaj()
+        watek.wait()
