@@ -248,6 +248,17 @@ def test_dialog_pozycji_bez_pol_zbiegu_i_godzin_przekazuje_brak(qtbot):
     assert dane["godziny_tekst"] is None
 
 
+def test_dialog_pozycji_przekazuje_dni_przepracowane(qtbot):
+    # Pracownica od 15. dnia: 16 dni trafia do usługi, która liczy minimum proporcjonalne.
+    dialog = _DodajPozycjeDialog(())
+    qtbot.addWidget(dialog)
+    dialog._brutto.setText("2600,00")
+    dialog._dni.setText("16")
+    assert dialog.dane()["dni_przepracowane_tekst"] == "16"
+    dialog._dni.setText("")
+    assert dialog.dane()["dni_przepracowane_tekst"] is None
+
+
 def test_dialog_pozycji_niesie_natura_samochod_i_autorskie(qtbot):
     """Okno przekazuje natura, samochód, dni prywatnego użycia i udział autorski do tej samej usługi co CLI."""
     dialog = _DodajPozycjeDialog(())
