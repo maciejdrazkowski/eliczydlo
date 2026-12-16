@@ -68,6 +68,7 @@ from PySide6.QtWidgets import (
     QFormLayout,
     QHBoxLayout,
     QHeaderView,
+    QInputDialog,
     QLabel,
     QLineEdit,
     QMessageBox,
@@ -115,6 +116,7 @@ _POL_METODA = "profile_podatkowe_metoda_kasowa"
 _POL_ZAWIESZENIE = "profile_podatkowe_zawieszenie"
 _POL_USUN_ZAWIESZENIE = "profile_podatkowe_usun_zawieszenie"
 _POL_KASOWE_ZAWIESZENIA = "profile_podatkowe_kasowe_zawieszenia"
+_POL_PODMIOT_POWIAZANY = "profile_podatkowe_podmiot_powiazany"
 
 _KOLUMNY = ("Bieżacy", "Obowiązuje od", "Obowiązuje do", "Forma", "VAT", "JPK", "Urząd")
 _KOLUMNY_ZAWIESZEN = ("Nr", "Od", "Do", "Podstawa", "Metoda kasowa (art. 14c)")
@@ -489,6 +491,8 @@ class EkranProfilePodatkowe(QWidget):
         self._przycisk_usun_zawieszenie.clicked.connect(self._usun_zawieszenie)
         self._przycisk_kasowe_zawieszenia = QPushButton("Metoda kasowa okresu…")
         self._przycisk_kasowe_zawieszenia.clicked.connect(self._ustaw_kasowe_zawieszenia)
+        self._przycisk_podmiot_powiazany = QPushButton("Podmiot powiązany kontrahenta…")
+        self._przycisk_podmiot_powiazany.clicked.connect(self._ustaw_podmiot_powiazany)
 
         pasek_akcji = QHBoxLayout()
         pasek_akcji.addWidget(self._przycisk_dodaj)
@@ -496,6 +500,7 @@ class EkranProfilePodatkowe(QWidget):
         pasek_akcji.addWidget(self._przycisk_historia)
         pasek_akcji.addWidget(self._przycisk_metoda)
         pasek_akcji.addWidget(self._przycisk_zawieszenie)
+        pasek_akcji.addWidget(self._przycisk_podmiot_powiazany)
         pasek_akcji.addStretch()
 
         pasek_zawieszenia = QHBoxLayout()
@@ -793,6 +798,7 @@ class EkranProfilePodatkowe(QWidget):
         self._przycisk_zaplanuj.setEnabled(not zajety)
         self._przycisk_metoda.setEnabled(not zajety)
         self._przycisk_zawieszenie.setEnabled(not zajety)
+        self._przycisk_podmiot_powiazany.setEnabled(not zajety)
         self._przycisk_usun_zawieszenie.setEnabled(
             not zajety and self._zaznaczone_zawieszenie() is not None
         )
@@ -903,6 +909,43 @@ class EkranProfilePodatkowe(QWidget):
             ),
             zawieszenie_id=zawieszenie.id,
             kasowe=wartosc,
+        )
+
+    def _ustaw_podmiot_powiazany(self) -> None:
+        # Odpowiedź o powiązaniu kontrahenta (art. 23m ust. 1 pkt 4 PIT). Od niej zależy, czy jego
+        # przychody z metody kasowej zostają w podstawie składki; ta sama funkcja co CLI i strona.
+        identyfikator, ok = QInputDialog.getText(
+            self,
+            "Podmiot powiązany kontrahenta",
+            "Kontrahent: kod kraju i NIP tak jak w KPiR, np. PL1234567890",
+        )
+        if not ok or not identyfikator.strip():
+            return
+        kontrahent = identyfikator.strip().upper()
+        pytanie = QMessageBox(self)
+        pytanie.setWindowTitle("Podmiot powiązany kontrahenta")
+        pytanie.setText(
+            f"Czy kontrahent {kontrahent} jest podmiotem powiązanym (art. 23m ust. 1 pkt 4 ustawy o PIT)? "
+            "Tak: jego przychody nie są z metody kasowej. Nie: są."
+        )
+        przycisk_tak = pytanie.addButton("Tak", QMessageBox.ButtonRole.YesRole)
+        przycisk_nie = pytanie.addButton("Nie", QMessageBox.ButtonRole.NoRole)
+        pytanie.addButton("Anuluj", QMessageBox.ButtonRole.RejectRole)
+        pytanie.exec()
+        if pytanie.clickedButton() is przycisk_tak:
+            wartosc = True
+        elif pytanie.clickedButton() is przycisk_nie:
+            wartosc = False
+        else:
+            return
+        self._ustaw_zajety(True)
+        self._kontekst.wyslij(
+            self._watek,
+            _POL_PODMIOT_POWIAZANY,
+            polecenia.ustaw_podmiot_powiazany_kontrahenta,
+            opis=f"Podmiot powiązany kontrahenta {kontrahent}: {'tak' if wartosc else 'nie'}.",
+            identyfikator=kontrahent,
+            podmiot_powiazany=wartosc,
         )
 
     def _zaplanuj_zmiane(self) -> None:

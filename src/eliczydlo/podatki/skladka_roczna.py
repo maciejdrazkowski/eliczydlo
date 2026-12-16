@@ -79,6 +79,7 @@ from decimal import ROUND_HALF_UP, Decimal
 from eliczydlo.kpir import kolumny, zamkniecie_roku
 from eliczydlo.podatki import (
     deklaracja,
+    momenty,
     rejestr_regul,
     skladki_spoleczne,
     stawki,
@@ -311,6 +312,50 @@ def _ma_identyfikator_kontrahenta(kol5: str | None) -> bool:
     return kol5 is not None and len(kol5.strip()) > 2
 
 
+def _ocena_sprzedazy_kasowej(
+    *,
+    seria: str | None,
+    data_wystawienia: str | None,
+    data_sprzedazy: str | None,
+    usluga_budowlana: int | None,
+    podmiot_powiazany: int | None,
+) -> tuple[str, str]:
+    """Czy sprzedaż dla przedsiębiorcy z NIP wchodzi do metody kasowej (art. 14c ust. 4 i 5 PIT).
+
+    Zwraca `(ocena, powód)`. `zostaje`: przychód zostaje w podstawie przy „tak”. `wychodzi`:
+    jest poza art. 14c, więc wychodzi z podstawy jak przy „nie”. `brak_faktury`,
+    `brak_daty`, `brak_powiazania`, `inna_faktura`: program nie ma danej, od której zależy
+    wynik, i odmawia.
+
+    Kolejność ma znaczenie. Faktura spóźniona wyłącza przychód bez względu na powiązanie,
+    więc odpowiedź o powiązaniu trzeba mieć dopiero wtedy, gdy termin jest dobry.
+    Termin z ust. 4 pkt 2 to termin wystawienia z art. 106i ust. 1 i 3 ustawy o VAT. Termin
+    zapłaty takim terminem nie jest. Zapłatę przed dostawą (art. 106i ust. 2 VAT) program
+    nie rejestruje, więc tej części nie sprawdza."""
+    if seria is None:
+        return "brak_faktury", "przychód nie wynika z faktury wpisanej w KPiR (art. 14c ust. 4 pkt 2 PIT)"
+    if seria != "FV":
+        return (
+            "inna_faktura",
+            "korekta albo faktura zaliczkowa: program nie rozstrzyga ich metody i terminu",
+        )
+    if data_wystawienia is None or data_sprzedazy is None:
+        return "brak_daty", "brak daty wystawienia albo sprzedaży na fakturze"
+    termin = momenty.termin_wystawienia_faktury(
+        date.fromisoformat(data_sprzedazy), usluga_budowlana=bool(usluga_budowlana)
+    )
+    if date.fromisoformat(data_wystawienia) > termin:
+        return "wychodzi", ""
+    if podmiot_powiazany is None:
+        return (
+            "brak_powiazania",
+            "brak odpowiedzi, czy kontrahent jest podmiotem powiązanym (art. 23m ust. 1 pkt 4 PIT)",
+        )
+    if podmiot_powiazany:
+        return "wychodzi", ""
+    return "zostaje", ""
+
+
 def _przychod_i_koszt_zawieszony(conn: sqlite3.Connection, rok: int) -> tuple[Decimal, Decimal]:
     """`(przychód, koszt)` KPiR roku `rok` z okresów zawieszenia, które art. 81 ust. 2zd
     pkt 1 ustawy o świadczeniach wyłącza z podstawy rocznej. Zwracane kwoty to te,
@@ -335,10 +380,10 @@ def _przychod_i_koszt_zawieszony(conn: sqlite3.Connection, rok: int) -> tuple[De
     - przychody z art. 14c ust. 4 i 5 PIT: z transakcji z przedsiębiorcą, udokumentowane
       fakturą, bez podmiotów powiązanych. Przychód od kontrahenta bez identyfikatora
       (osoba nieprowadząca działalności) albo wpis, który nie jest sprzedażą, nie spełnia
-      ust. 4 i wychodzi z podstawy jak przy „nie”. Przychód przedsiębiorcy z NIP wymaga
-      ustalenia, czy jest udokumentowany fakturą, czy kontrahent nie jest podmiotem
-      powiązanym (ust. 5 pkt 1) i czy terminy faktury są dopuszczalne (ust. 4 pkt 2).
-      Program tego nie wie, więc odmawia i wymienia wpisy do ustalenia.
+      ust. 4 i wychodzi z podstawy jak przy „nie”. Przychód przedsiębiorcy z NIP
+      ocenia `_ocena_sprzedazy_kasowej`: faktura z KPiR (seria i daty, ust. 4 pkt 2), termin
+      wystawienia i odpowiedź o powiązaniu kontrahenta (ust. 5 pkt 1). Brak którejkolwiek
+      z tych danych to odmowa z nazwą polecenia, które ją uzupełnia, a nie zgadnięcie.
 
     Okres bez odpowiedzi z przychodem albo kosztem poza zbyciem to odmowa: program
     nie wie, czy to metoda kasowa, a od tego zależy kwota."""
@@ -352,14 +397,19 @@ def _przychod_i_koszt_zawieszony(conn: sqlite3.Connection, rok: int) -> tuple[De
         "AND z.przychody_kasowe = 1) AS kasowe, "
         "EXISTS (SELECT 1 FROM okres_zawieszenia AS z "
         "WHERE w.data_zdarzenia BETWEEN z.od AND COALESCE(z.do, '9999-12-31') "
-        "AND z.przychody_kasowe IS NULL) AS bez_odpowiedzi "
-        "FROM kpir_wpis AS w WHERE w.rok = ? AND EXISTS (SELECT 1 FROM okres_zawieszenia AS z "
+        "AND z.przychody_kasowe IS NULL) AS bez_odpowiedzi, "
+        "f.seria, f.data_wystawienia, f.data_sprzedazy, f.usluga_budowlana, "
+        "kp.podmiot_powiazany "
+        "FROM kpir_wpis AS w "
+        "LEFT JOIN faktura_sprzedazy AS f ON w.zrodlo_typ = 'faktura_sprzedazy' AND f.id = w.zrodlo_id "
+        "LEFT JOIN kontrahent_powiazany AS kp ON kp.identyfikator = w.kol5_id_podatkowy_kraj "
+        "WHERE w.rok = ? AND EXISTS (SELECT 1 FROM okres_zawieszenia AS z "
         "WHERE w.data_zdarzenia BETWEEN z.od AND COALESCE(z.do, '9999-12-31'))",
         (rok,),
     ).fetchall()
     wykluczony_przychod = Decimal("0")
     wykluczony_koszt = Decimal("0")
-    nieustalone: list[tuple[str, str, Decimal]] = []
+    nieustalone: list[tuple[str, str, Decimal, str, str]] = []
     for (
         wpis_id,
         lp,
@@ -372,6 +422,11 @@ def _przychod_i_koszt_zawieszony(conn: sqlite3.Connection, rok: int) -> tuple[De
         data_zdarzenia,
         kasowe,
         bez_odpowiedzi,
+        seria,
+        data_wystawienia,
+        data_sprzedazy,
+        usluga_budowlana,
+        podmiot_powiazany,
     ) in wiersze:
         przychod_wpisu = Decimal(kol11) - przychod_wyl.get(wpis_id, Decimal("0"))
         koszt_wpisu = (
@@ -409,35 +464,58 @@ def _przychod_i_koszt_zawieszony(conn: sqlite3.Connection, rok: int) -> tuple[De
             wykluczony_koszt += koszt_wpisu
         if przychod_wpisu == 0:
             continue
-        # Sprzedaż dla przedsiębiorcy z NIP: o jej wejściu do art. 14c rozstrzyga powiązanie
-        # i termin faktury, których wpis nie niesie. Wszystko inne (bez NIP, nie sprzedaż)
+        # Sprzedaż dla przedsiębiorcy z NIP: o jej wejściu do art. 14c rozstrzyga faktura
+        # (seria, daty), termin i powiązanie kontrahenta. Wszystko inne (bez NIP, nie sprzedaż)
         # jest poza art. 14c już z samych danych wpisu.
         if zrodlo_typ == "faktura_sprzedazy" and _ma_identyfikator_kontrahenta(kol5):
-            nieustalone.append((str(data_zdarzenia), kol5 or "", przychod_wpisu))
+            ocena, powod = _ocena_sprzedazy_kasowej(
+                seria=seria,
+                data_wystawienia=data_wystawienia,
+                data_sprzedazy=data_sprzedazy,
+                usluga_budowlana=usluga_budowlana,
+                podmiot_powiazany=podmiot_powiazany,
+            )
+            if ocena == "wychodzi":
+                wykluczony_przychod += przychod_wpisu
+            elif ocena != "zostaje":
+                nieustalone.append((str(data_zdarzenia), kol5 or "", przychod_wpisu, powod, ocena))
         else:
             wykluczony_przychod += przychod_wpisu
     if nieustalone:
         zaw_ids: set[int] = set()
         opisy: list[str] = []
-        for data, kontrahent, kwota in nieustalone:
+        bez_powiazania: set[str] = set()
+        for data, kontrahent, kwota, powod, ocena in nieustalone:
             zawieszenie = conn.execute(
                 "SELECT id FROM okres_zawieszenia WHERE ? BETWEEN od AND COALESCE(do, '9999-12-31')",
                 (data,),
             ).fetchone()
             zaw_ids.add(zawieszenie[0])
-            opisy.append(f"{data}, kontrahent {kontrahent}, przychód {kwota} zł")
+            if ocena == "brak_powiazania":
+                bez_powiazania.add(kontrahent)
+            opisy.append(f"{data}, kontrahent {kontrahent}, przychód {kwota} zł ({powod})")
         polecenia = " albo ".join(
             f"podatki zawieszenie ustaw-kasowe --id {zaw} --przychody-kasowe nie"
             for zaw in sorted(zaw_ids)
         )
+        powiazania = ""
+        if bez_powiazania:
+            polecenia_powiazan = " albo ".join(
+                f"podatki zawieszenie kontrahent-powiazany --identyfikator {kontrahent} "
+                "--podmiot-powiazany tak|nie"
+                for kontrahent in sorted(bez_powiazania)
+            )
+            powiazania = f"Powiązanie kontrahenta ustawia się poleceniem: {polecenia_powiazan}. "
         raise PodatkiError(
             "Okres zawieszenia ma przychody od przedsiębiorców z NIP. Metoda kasowa "
             "obejmuje je tylko wtedy, gdy spełniają art. 14c ust. 4–5 PIT, a program nie "
             "wie, czy przychód jest udokumentowany fakturą, czy kontrahent nie jest podmiotem "
-            "powiązanym (ust. 5 pkt 1) i czy terminy faktury są dopuszczalne (ust. 4 pkt 2). "
+            "powiązanym (ust. 5 pkt 1) i czy faktura jest wystawiona w terminie (ust. 4 pkt 2). "
             "Do ustalenia: "
             + "; ".join(opisy)
-            + ". Przy odpowiedzi „tak” roczna podstawa nie zostanie policzona, dopóki to nie "
+            + ". "
+            + powiazania
+            + "Przy odpowiedzi „tak” roczna podstawa nie zostanie policzona, dopóki to nie "
             f"będzie ustalone. Odpowiedź „nie” wyłącza te przychody z podstawy: {polecenia}.",
             kod="podatki.zawieszenie_kasowe_nieustalone",
         )
