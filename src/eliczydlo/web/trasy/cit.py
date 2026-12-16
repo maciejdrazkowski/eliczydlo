@@ -20,7 +20,7 @@ from fastapi import APIRouter, Form, HTTPException, Request
 from fastapi.responses import Response
 
 from eliczydlo.bledy import KolejkaError
-from eliczydlo.core.kwoty import formatuj_kwote, liczba_przepisowa, procent_przepisowy
+from eliczydlo.core.kwoty import formatuj_kwote
 from eliczydlo.klienci import polecenia
 from eliczydlo.podatki import rejestr_regul
 from eliczydlo.uslugi import kolejka
@@ -54,8 +54,8 @@ _KOLUMNY_ROCZNE = (Kolumna("pozycja", "Pozycja"), Kolumna("tytul", "Tytuł"), Ko
 
 def _brak_profilu(dzien: date) -> str:
     """Komunikat o braku kartoteki z obiema stawkami CIT z rejestru reguł na dzień."""
-    obnizona = procent_przepisowy(rejestr_regul.wartosc(rejestr_regul.CIT_STAWKA_OBNIZONA, dzien))
-    podstawowa = procent_przepisowy(rejestr_regul.wartosc(rejestr_regul.CIT_STAWKA_PODSTAWOWA, dzien))
+    obnizona = rejestr_regul.procent_tekst(rejestr_regul.CIT_STAWKA_OBNIZONA, dzien)
+    podstawowa = rejestr_regul.procent_tekst(rejestr_regul.CIT_STAWKA_PODSTAWOWA, dzien)
     return (
         "Spółka nie ma jeszcze zapisanej kartoteki podatkowej. Bez niej program nie wie, czy dochód liczyć stawką "
         f"{obnizona}% czy {podstawowa}% — zakłada ją polecenie `cit profil ustal`."
@@ -78,13 +78,9 @@ def _widok(kon: KontekstEkranu, miesiac: str | None, okres_id: int | None) -> tu
     okresy = polecenia.pobierz_okresy_obrotowe(kon.cfg, kon.conn, kontekst=kontekst)
     widok: dict[str, Any] = {
         "brak_profilu": _brak_profilu(kon.teraz.date()),
-        "stawka_obnizona": procent_przepisowy(
-            rejestr_regul.wartosc(rejestr_regul.CIT_STAWKA_OBNIZONA, kon.teraz.date())
-        ),
-        "udzial_samochod_wylaczony": procent_przepisowy(
-            rejestr_regul.wartosc(rejestr_regul.CIT_SAMOCHOD_UDZIAL_WYLACZONY_51, kon.teraz.date())
-        ),
-        "zle_dlugi_dni": liczba_przepisowa(rejestr_regul.wartosc(rejestr_regul.CIT_ZLE_DLUGI_DNI, kon.teraz.date())),
+        "stawka_obnizona": rejestr_regul.procent_tekst(rejestr_regul.CIT_STAWKA_OBNIZONA, kon.teraz.date()),
+        "udzial_samochod_wylaczony": rejestr_regul.procent_tekst(rejestr_regul.CIT_SAMOCHOD_UDZIAL_WYLACZONY_51, kon.teraz.date()),
+        "zle_dlugi_dni": rejestr_regul.liczba_tekst(rejestr_regul.CIT_ZLE_DLUGI_DNI, kon.teraz.date()),
         "profil": None
         if profil is None
         else [
@@ -412,12 +408,8 @@ def _strona_cit8(
         "wydruk": plik.get("wydruk", ""),
         "sciezka": plik.get("sciezka", ""),
         "sha256": plik.get("sha256", ""),
-        "limit_jednorazowy_straty": liczba_przepisowa(
-            rejestr_regul.wartosc(rejestr_regul.CIT_STRATA_LIMIT_JEDNORAZOWY, kon.teraz.date())
-        ),
-        "udzial_straty_rocznie": procent_przepisowy(
-            rejestr_regul.wartosc(rejestr_regul.CIT_STRATA_UDZIAL_ROCZNY, kon.teraz.date())
-        ),
+        "limit_jednorazowy_straty": rejestr_regul.liczba_tekst(rejestr_regul.CIT_STRATA_LIMIT_JEDNORAZOWY, kon.teraz.date()),
+        "udzial_straty_rocznie": rejestr_regul.procent_tekst(rejestr_regul.CIT_STRATA_UDZIAL_ROCZNY, kon.teraz.date()),
         "token_operacji": operacje.nowy_token(),
     }
     return strona_ekranu(request, kon, _STRONA_CIT8, kontekst, status=status)

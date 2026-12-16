@@ -137,21 +137,6 @@ def formatuj_procent(ulamek: Decimal) -> str:
     return f"{formatuj_kwote(ulamek * Decimal('100'))}%"
 
 
-def procent_przepisowy(ulamek: Decimal) -> str:
-    """Ułamek z rejestru reguł jako liczba procentów w zdaniu: `0.09` daje `9`,
-    `0.5` daje `50`, `0.815` daje `81,5`. Bez znaku `%`, bo ten stoi w zdaniu."""
-    return format((ulamek * Decimal("100")).normalize(), "f").replace(".", ",")
-
-
-def liczba_przepisowa(wartosc: Decimal | int) -> str:
-    """Całkowita kwota albo liczba z rejestru w zdaniu: `225000` daje `225 000`.
-    Ułamkowa wartość to błąd wywołania, nie zaokrąglenie: przepis podaje całe złote
-    albo całe dni, a obcięcie cichaby zmieniłoby kwotę w komunikacie."""
-    if wartosc != int(wartosc):
-        raise ValueError(f"Liczba przepisowa musi być całkowita, dostałem {wartosc}.")
-    return f"{int(wartosc):,}".replace(",", "\u202f")
-
-
 _JEDNOSCI = ("", "jeden", "dwa", "trzy", "cztery", "pięć", "sześć", "siedem", "osiem", "dziewięć")
 _NASTKI = (
     "dziesięć", "jedenaście", "dwanaście", "trzynaście", "czternaście",

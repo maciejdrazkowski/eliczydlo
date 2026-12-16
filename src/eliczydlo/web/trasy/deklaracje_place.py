@@ -17,8 +17,7 @@ from fastapi import APIRouter, File, Form, Query, Request, UploadFile
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import Response
 
-from eliczydlo.core.kwoty import formatuj_kwote, kwota_groszy, parsuj_kwote, parsuj_udzial_procent, procent_przepisowy
-from eliczydlo.core.kwoty import parsuj_kwote
+from eliczydlo.core.kwoty import formatuj_kwote, kwota_groszy, parsuj_kwote, parsuj_udzial_procent
 from eliczydlo.klienci import polecenia
 from eliczydlo.podatki import rejestr_regul
 from eliczydlo.uslugi.ksiegi_dokumenty import prowadzi_ksiegi_handlowe
@@ -135,15 +134,9 @@ def deklaracje_place(request: Request, rok: str = Query("")) -> Response:
         {
             "rok": rok.strip(),
             "rok_ok": rok_ok,
-            "stawka_dywidendy": procent_przepisowy(
-                rejestr_regul.wartosc(rejestr_regul.DYWIDENDA_PIT_STAWKA, kon.teraz.date())
-            ),
-            "stawka_odsetek": procent_przepisowy(
-                rejestr_regul.wartosc(rejestr_regul.ODSETKI_POZYCZKA_PIT_STAWKA, kon.teraz.date())
-            ),
-            "stawka_pcc_pozyczki": procent_przepisowy(
-                rejestr_regul.wartosc(rejestr_regul.PCC_POZYCZKA_STAWKA, kon.teraz.date())
-            ),
+            "stawka_dywidendy": rejestr_regul.procent_tekst(rejestr_regul.DYWIDENDA_PIT_STAWKA, kon.teraz.date()),
+            "stawka_odsetek": rejestr_regul.procent_tekst(rejestr_regul.ODSETKI_POZYCZKA_PIT_STAWKA, kon.teraz.date()),
+            "stawka_pcc_pozyczki": rejestr_regul.procent_tekst(rejestr_regul.PCC_POZYCZKA_STAWKA, kon.teraz.date()),
             "kolumny_pit8ar": KOLUMNY_PIT8AR,
             "wiersze_pit8ar": wiersze_pit8ar,
             "kolumny_pit11": KOLUMNY_PIT11,
@@ -502,9 +495,7 @@ def zapisz_dywidende(
             udzial=None if not udzial.strip() else parsuj_udzial_procent(udzial),
         )
         # Stawka na dzień wypłaty; bez daty wypłaty to dzisiaj.
-        stawka = procent_przepisowy(
-            rejestr_regul.wartosc(rejestr_regul.DYWIDENDA_PIT_STAWKA, _data_albo_brak(wyplata, "wypłata") or kon.teraz.date())
-        )
+        stawka = rejestr_regul.procent_tekst(rejestr_regul.DYWIDENDA_PIT_STAWKA, _data_albo_brak(wyplata, "wypłata") or kon.teraz.date())
         return (
             f"Zapisano wypłatę ({wynik.rodzaj}) za {rok_i} r.: podatek {stawka} % {wynik.pit} zł, "
             f"wpłata do {wynik.termin_wplaty.strftime('%d.%m.%Y')}, PIT-8AR do "
@@ -577,11 +568,7 @@ def zapisz_odsetki_wspolnika(
             kwota=parsuj_kwote(kwota),
             data_wyplaty=_data_albo_brak(wyplata, "wypłata"),
         )
-        stawka = procent_przepisowy(
-            rejestr_regul.wartosc(
-                rejestr_regul.ODSETKI_POZYCZKA_PIT_STAWKA, _data_albo_brak(wyplata, "wypłata") or kon.teraz.date()
-            )
-        )
+        stawka = rejestr_regul.procent_tekst(rejestr_regul.ODSETKI_POZYCZKA_PIT_STAWKA, _data_albo_brak(wyplata, "wypłata") or kon.teraz.date())
         return (
             f"Zapisano odsetki od pożyczki wspólnika: podatek {stawka} % {wynik.pit} zł, wpłata do "
             f"{wynik.termin_wplaty.strftime('%d.%m.%Y')}, PIT-8AR do {wynik.termin_pit8ar.strftime('%d.%m.%Y')}."

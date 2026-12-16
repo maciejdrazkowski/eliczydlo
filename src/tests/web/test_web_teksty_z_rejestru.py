@@ -15,29 +15,16 @@ from decimal import Decimal
 
 import pytest
 
-from eliczydlo.core.kwoty import liczba_przepisowa, procent_przepisowy
 from eliczydlo.podatki import rejestr_regul
 from tests.web.pomocnicze import zaloguj
 from tests.web.test_web_cit import SPOLKA
+from tests.web.test_web_lista_plac import _przygotuj_liste
 
 
 def _podmien(monkeypatch: pytest.MonkeyPatch, klucz: str, wartosc: Decimal) -> None:
     """Ta sama wartość we wszystkich oknach dat klucza; daty zostają, więc odczyt idzie tą samą drogą."""
     reguly = tuple(dataclasses.replace(r, wartosc=wartosc) if r.klucz == klucz else r for r in rejestr_regul.REGULY)
     monkeypatch.setattr(rejestr_regul, "REGULY", reguly)
-
-
-def test_procent_przepisowy_bez_zer_i_z_przecinkiem() -> None:
-    assert procent_przepisowy(Decimal("0.09")) == "9"
-    assert procent_przepisowy(Decimal("0.5")) == "50"
-    assert procent_przepisowy(Decimal("0.815")) == "81,5"
-
-
-def test_liczba_przepisowa_z_odstepem_tysiecy_i_odmowa_dla_ulamka() -> None:
-    assert liczba_przepisowa(Decimal("225000")) == "225\u202f000"
-    assert liczba_przepisowa(33) == "33"
-    with pytest.raises(ValueError):
-        liczba_przepisowa(Decimal("1.5"))
 
 
 @SPOLKA
@@ -69,5 +56,95 @@ def test_srodki_trwale_pokazuje_limit_kategorii_z_rejestru(
     zaloguj(klient, zegar)
     odp = klient.get("/srodki-trwale")
     assert odp.status_code == 200
-    assert "300\u202f000 zł" in odp.text
-    assert "225\u202f000 zł" not in odp.text
+    assert "300 000 zł" in odp.text
+    assert "225 000 zł" not in odp.text
+
+
+def test_korekty_vat_pokazuja_okresy_i_progi_z_rejestru(klient, konto, zegar, ustawienia, baza_ksiegowa, monkeypatch):
+    # Art. 91 ust. 2 i 7c, art. 89a ust. 1a: 11 lat dla nieruchomości, próg 16 000 zł, 100 dni.
+    _podmien(monkeypatch, rejestr_regul.VAT_LATA_KOREKTY_NIERUCHOMOSCI, Decimal("11"))
+    _podmien(monkeypatch, rejestr_regul.VAT_PROG_KORYGOWANIA_SRODKA, Decimal("16000"))
+    _podmien(monkeypatch, rejestr_regul.VAT_DNI_ULGI_ZLE_DLUGI, Decimal("100"))
+    zaloguj(klient, zegar)
+    odp = klient.get("/vat-jpk")
+    assert odp.status_code == 200
+    assert "powyżej 16 000 zł idzie do K_44" in odp.text
+    assert "a 11 lat dla nieruchomości" in odp.text
+    assert '<option value="tak">tak, 11 lat</option>' in odp.text
+    assert "Po 100 dniach od terminu płatności" in odp.text
+    assert "Po 90 dniach" not in odp.text
+
+
+def test_zawieszenie_krs_pokazuje_maksimum_miesiecy_z_rejestru(
+    klient, konto, zegar, ustawienia, baza_ksiegowa, monkeypatch
+):
+    # Art. 23 ust. 2 Prawa przedsiębiorców: spółka z KRS zawiesza od 30 dni do 24 miesięcy.
+    _podmien(monkeypatch, rejestr_regul.ZAWIESZENIE_KRS_MAKS_MIESIECY, Decimal("18"))
+    zaloguj(klient, zegar)
+    odp = klient.get("/skrzynka")
+    assert odp.status_code == 200
+    assert "od 30 dni do 18 miesięcy od początku" in odp.text
+    assert "do 24 miesięcy" not in odp.text
+
+
+def test_ryczalt_pkt_4_powiazany_pokazuje_stawke_od_poczatku_obowiazywania(
+    klient, konto, zegar, ustawienia, baza_ksiegowa, monkeypatch
+):
+    # Art. 12 ust. 1 pkt 4 ustawy o ryczałcie: 15 % od 1.01.2027 r. Stawka czytana od dnia, od którego obowiązuje.
+    _podmien(monkeypatch, rejestr_regul.RYCZALT_STAWKA_PKT_4_POWIAZANY, Decimal("0.18"))
+    zaloguj(klient, zegar)
+    odp = klient.get("/ryczalt")
+    assert odp.status_code == 200
+    assert "dla punktu 4 od 01.01.2027 stawka 18 % od nadwyżki progu" in odp.text
+    assert "stawka 15 %" not in odp.text
+
+
+def test_kontrahenci_mpp_pokazuje_prog_z_rejestru(klient, konto, zegar, ustawienia, baza_ksiegowa, monkeypatch):
+    # Art. 108a ust. 1a ustawy o VAT: próg MPP brutto, 15 000 zł w rejestrze.
+    _podmien(monkeypatch, rejestr_regul.VAT_PROG_MPP_BRUTTO, Decimal("12000"))
+    zaloguj(klient, zegar)
+    odp = klient.get("/kontrahenci")
+    assert odp.status_code == 200
+    assert "Faktury powyżej 12 000 zł, dla których" in odp.text
+    assert "Faktury powyżej 15 000 zł" not in odp.text
+
+
+def test_czynnosci_pcc_pokazuje_termin_z_rejestru(klient, konto, zegar, ustawienia, baza_ksiegowa, monkeypatch):
+    # Art. 10 ust. 1 ustawy o PCC: 14 dni od powstania obowiązku podatkowego.
+    _podmien(monkeypatch, rejestr_regul.PCC_ZGLOSZENIE_TERMIN_DNI, Decimal("21"))
+    zaloguj(klient, zegar)
+    odp = klient.get("/czynnosci-cywilnoprawne")
+    assert odp.status_code == 200
+    assert "Termin 21 dni przesuwa się" in odp.text
+    assert "Termin 14 dni" not in odp.text
+
+
+def test_kartoteka_pokazuje_kup_zwolnienia_i_wiek_studenta_z_rejestru(
+    klient, konto, zegar, ustawienia, baza_ksiegowa, monkeypatch
+):
+    # Art. 22 ust. 9 pkt 4 (KUP 20 % dla zlecenia), art. 21 ust. 1 pkt 152 i 153, art. 6 ust. 4 ustawy systemowej.
+    _podmien(monkeypatch, rejestr_regul.KUP_PROCENT_ZLECENIA, Decimal("0.25"))
+    _podmien(monkeypatch, rejestr_regul.ZWOLNIENIE_POWROT_LAT, Decimal("5"))
+    _podmien(monkeypatch, rejestr_regul.ZWOLNIENIE_RODZINA_DZIECI, Decimal("3"))
+    _podmien(monkeypatch, rejestr_regul.ZUS_STUDENT_WIEK_DO_LAT, Decimal("27"))
+    zaloguj(klient, zegar)
+    odp = klient.get("/kartoteka-placowa")
+    assert odp.status_code == 200
+    assert "25% (zlecenie, dzieło)" in odp.text
+    assert "Pkt 152 liczy 5 lata od podanego roku" in odp.text
+    assert "co najmniej 3 dzieci" in odp.text
+    assert "Student do 27 lat" in odp.text
+
+
+def test_lista_plac_pokazuje_limity_samochodu_i_choroby_z_rejestru(
+    klient, konto, csrf_sesji, ustawienia, monkeypatch
+):
+    # Art. 12 ust. 2a pkt 1 (250 zł do 60 kW) i art. 92 § 1 pkt 1 KP (33 dni, 14 dni po 50. roku życia).
+    _podmien(monkeypatch, rejestr_regul.SAMOCHOD_PRYWATNY_DO_60KW, Decimal("300"))
+    _podmien(monkeypatch, rejestr_regul.CHOROBOWE_LIMIT_DNI, Decimal("30"))
+    lista_id = _przygotuj_liste(klient, csrf_sesji, ustawienia)
+    odp = klient.get(f"/lista-plac?lista={lista_id}")
+    assert odp.status_code == 200
+    assert "do 60 kW (300 zł miesięcznie)" in odp.text
+    assert "(30 dni, a 14 dni po 50. roku życia)" in odp.text
+    assert "(33 dni, a 14" not in odp.text

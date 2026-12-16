@@ -23,6 +23,7 @@ from fastapi.responses import RedirectResponse, Response
 
 from eliczydlo.bledy import NieprawidloweDaneError
 from eliczydlo.klienci import polecenia
+from eliczydlo.podatki import rejestr_regul
 from eliczydlo.uslugi import monitoring as uslugi_monitoring
 from eliczydlo.uslugi import skrzynka as uslugi_skrzynka
 from eliczydlo.uslugi.ksiegi_dokumenty import prowadzi_ksiegi_handlowe
@@ -176,6 +177,12 @@ def skrzynka(request: Request) -> Response:
             "token_ogloszenie": operacje.nowy_token(),
             "kalendarz_od": date(kon.teraz.year, 1, 1).isoformat(),
             "kalendarz_do": date(kon.teraz.year, 12, 31).isoformat(),
+            "zawieszenie_min_dni": rejestr_regul.liczba_tekst(
+                rejestr_regul.ZAWIESZENIE_MINIMALNY_OKRES_DNI, kon.teraz.date()
+            ),
+            "zawieszenie_maks_miesiecy": rejestr_regul.liczba_tekst(
+                rejestr_regul.ZAWIESZENIE_KRS_MAKS_MIESIECY, kon.teraz.date()
+            ),
         },
     )
 

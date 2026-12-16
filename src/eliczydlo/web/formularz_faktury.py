@@ -29,8 +29,7 @@ from typing import Any
 
 from fastapi import Form, HTTPException, Request
 
-from eliczydlo.core.kwoty import liczba_przepisowa, procent_przepisowy
-from eliczydlo.faktury.model import procent_stawki
+from eliczydlo.faktury.model import KLUCZE_STAWEK_VAT
 from eliczydlo.kpir.srodki_trwale import KATEGORIE_SAMOCHODU
 from eliczydlo.podatki import rejestr_regul
 from eliczydlo.podatki.cit import KLUCZE_LIMITU_CIT
@@ -86,7 +85,7 @@ def limity_samochodu_wybor(na_dzien: date, ksiegi_handlowe: bool) -> list[tuple[
     return [
         (
             kategoria,
-            f"{kategoria}: {liczba_przepisowa(rejestr_regul.wartosc(klucz, na_dzien))} zł ({OPISY_KATEGORII_SAMOCHODU[kategoria]})",
+            f"{kategoria}: {rejestr_regul.liczba_tekst(klucz, na_dzien)} zł ({OPISY_KATEGORII_SAMOCHODU[kategoria]})",
         )
         for kategoria, klucz in klucze.items()
     ]
@@ -95,13 +94,13 @@ def limity_samochodu_wybor(na_dzien: date, ksiegi_handlowe: bool) -> list[tuple[
 def stawki_vat_do_wyboru(na_dzien: date) -> list[dict[str, str]]:
     """Stawki 23, 8 i 5 do list wyboru na szablonach: `procent` to napis z rejestru na dzień (`23`),
     bez znaku `%`, bo szablon go dopisuje."""
-    return [{"wartosc": s, "procent": procent_przepisowy(procent_stawki(s, na_dzien))} for s in STAWKI_Z_REJESTRU]
+    return [{"wartosc": s, "procent": rejestr_regul.procent_tekst(KLUCZE_STAWEK_VAT[s], na_dzien)} for s in STAWKI_Z_REJESTRU]
 
 
 def etykieta_stawki(stawka: str, na_dzien: date) -> str:
     """Napis stawki do przełącznika: 23, 8 i 5 z rejestru na dzień (`23%`), reszta bez zmian."""
     if stawka in STAWKI_Z_REJESTRU:
-        return f"{procent_przepisowy(procent_stawki(stawka, na_dzien))}%"
+        return f"{rejestr_regul.procent_tekst(KLUCZE_STAWEK_VAT[stawka], na_dzien)}%"
     return ETYKIETY_STAWEK_BEZ_REJESTRU.get(stawka, stawka)
 #: Rodzaj identyfikatora nabywcy (`Podmiot.rodzaj_id` w domenie). Etykiety dla przełącznika.
 ETYKIETY_RODZAJOW_ID = {

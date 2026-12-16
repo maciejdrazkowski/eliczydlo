@@ -245,6 +245,12 @@ CRBR_TERMIN_DNI_ROBOCZYCH = "crbr_termin_dni_roboczych"
 #: przedsiębiorców). Wyjątek z art. 23 ust. 3 (zawieszenie obejmujące wyłącznie pełny luty)
 #: nie jest osobną wartością: usługa zawieszenia liczy go z kalendarza, nie z rejestru.
 ZAWIESZENIE_MINIMALNY_OKRES_DNI = "zawieszenie_minimalny_okres_dni"
+#: Najdłuższe zawieszenie działalności wpisanej do KRS (art. 23 ust. 2 Prawa przedsiębiorców): 24 miesiące.
+ZAWIESZENIE_KRS_MAKS_MIESIECY = "zawieszenie_krs_maks_miesiecy"
+#: Termin zgłoszenia PCC i zapłaty podatku w dniach od powstania obowiązku (art. 10 ust. 1 ustawy o PCC).
+PCC_ZGLOSZENIE_TERMIN_DNI = "pcc_zgloszenie_termin_dni"
+#: Wiek, do którego uczeń albo student wyłączony z emerytalnego i rentowego (art. 6 ust. 4 ustawy o systemie ubezpieczeń społecznych).
+ZUS_STUDENT_WIEK_DO_LAT = "zus_student_wiek_do_lat"
 #: Zwolnienie JDG z przesyłania ewidencji środków trwałych i WNiP (JPK_ST) za rok, osobno dla ksiąg (art. 24a)
 #: i dla ryczałtu (wykaz z art. 15 ust. 12). Wartość 1 znaczy zwolnienie za rok, 0 brak zwolnienia.
 #: Okno to lata, nie dni: `zwolnienie_na_dzien` sprawdza 1 stycznia roku.
@@ -4133,6 +4139,53 @@ REGULY: tuple[Regula, ...] = (
         podstawy=(
             Podstawa("DU/2018/646", "art. 23 ust. 1"),
             Podstawa("DU/2018/646", "art. 23 ust. 3"),
+        ),
+    ),
+    Regula(
+        klucz=ZAWIESZENIE_KRS_MAKS_MIESIECY,
+        wartosc=Decimal("24"),
+        obowiazuje_od=date(2018, 4, 30),
+        obowiazuje_do=None,
+        zrodlo=(
+            "ustawa z 6.03.2018 Prawo przedsiębiorców, art. 23 ust. 2: przedsiębiorca wpisany do rejestru "
+            "przedsiębiorców KRS może zawiesić wykonywanie działalności na okres od 30 dni do 24 miesięcy. "
+            "Stan wg tekstu jednolitego DU/2026/1484 (API ELI, api.sejm.gov.pl/eli/acts/DU/2018/646); "
+            "obowiazuje_od jak przy ZAWIESZENIE_MINIMALNY_OKRES_DNI (30.04.2018); sprawdzono 16.12.2026. Do odwołania."
+        ),
+        zakres=ZAKRES_TERMINY,
+        podstawy=(
+            Podstawa("DU/2018/646", "art. 23 ust. 2"),
+        ),
+    ),
+    Regula(
+        klucz=PCC_ZGLOSZENIE_TERMIN_DNI,
+        wartosc=Decimal("14"),
+        obowiazuje_od=date(2001, 1, 1),
+        obowiazuje_do=None,
+        zrodlo=(
+            "ustawa z 9.09.2000 o podatku od czynności cywilnoprawnych, art. 10 ust. 1: podatnik "
+            "składa deklarację, oblicza i wpłaca podatek w terminie 14 dni od dnia powstania obowiązku "
+            "podatkowego. Akt bazowy DU/2000/959, tekst jednolity DU/2026/191 (API ELI, api.sejm.gov.pl/eli/acts/DU/2000/959); sprawdzono 16.12.2026. Do odwołania."
+        ),
+        zakres=ZAKRES_TERMINY,
+        podstawy=(
+            Podstawa("DU/2000/959", "art. 10 ust. 1"),
+        ),
+    ),
+    Regula(
+        klucz=ZUS_STUDENT_WIEK_DO_LAT,
+        wartosc=Decimal("26"),
+        obowiazuje_od=date(1999, 1, 1),
+        obowiazuje_do=None,
+        zrodlo=(
+            "ustawa z 13.10.1998 o systemie ubezpieczeń społecznych, art. 6 ust. 4: osoby z art. 6 ust. 1 pkt 4 "
+            "nie podlegają obowiązkowo emerytalnemu i rentowym, jeżeli są uczniami szkół ponadpodstawowych "
+            "lub studentami do ukończenia 26 lat. Akt DU/1998/887, tekst jednolity DU/2026/1474 (API ELI, "
+            "api.sejm.gov.pl/eli/acts/DU/1998/887); sprawdzono 16.12.2026. Do odwołania."
+        ),
+        zakres=ZAKRES_INFORMACYJNY,
+        podstawy=(
+            Podstawa("DU/1998/887", "art. 6 ust. 4"),
         ),
     ),
     # Zwolnienia z JPK_ST (ewidencji ŚT i WNiP) z rozporządzeń MFiG z 2026 r. Okno obejmuje lata,

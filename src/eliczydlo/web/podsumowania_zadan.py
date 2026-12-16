@@ -16,7 +16,6 @@ from collections.abc import Callable
 from datetime import date
 from typing import Any
 
-from eliczydlo.core.kwoty import procent_przepisowy
 from eliczydlo.podatki import rejestr_regul
 from eliczydlo.web.formaty import tekst
 
@@ -230,7 +229,7 @@ def _tak_nie(wartosc: object) -> str:
 def _cit_stawka_potwierdz(wynik: dict[str, Any]) -> list[str]:
     # Stawka z rejestru na dzień kursu, czyli dzień, którego dotyczy potwierdzenie; brak kursu to dzisiaj.
     dzien = date.fromisoformat(str(wynik["dzien_kursu"])) if wynik.get("dzien_kursu") else date.today()
-    stawka = procent_przepisowy(rejestr_regul.wartosc(rejestr_regul.CIT_STAWKA_OBNIZONA, dzien))
+    stawka = rejestr_regul.procent_tekst(rejestr_regul.CIT_STAWKA_OBNIZONA, dzien)
     return [
         f"Potwierdzono warunki stawki {stawka}%: wyłączenie z ust. 1a "
         f"{_tak_nie(wynik.get('ust_1a'))}, z ust. 1c "
