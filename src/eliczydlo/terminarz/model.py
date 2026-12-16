@@ -173,6 +173,10 @@ def termin_vat_ue(okres: str) -> Termin:
 #: terminach ustawowych (`przesun_na_dzien_roboczy`).
 REGULA_PIT4_DZIEN = 20
 
+#: Wycena spisu z natury: najpóźniej 14 dni od zakończenia spisu (rozporządzenie DU/2025/1299,
+#: § 22 ust. 7). Termin liczy od dnia zakończenia spisu, a nie od dnia wyceny.
+DNI_NA_WYCENE_SPISU = 14
+
 
 def termin_pit4(okres: str) -> Termin:
     """Termin wpłaty zaliczek PIT płatnika pobranych w miesiącu `okres` ('RRRR-MM',
@@ -361,6 +365,17 @@ def termin_jpk_kpir(rok: int, uwaga: str = "") -> tuple[date, str]:
     return date(rok + 1, 4, 30), opis
 
 
+def regula_obowiazuje_do(regula: tuple[int, str], od_daty: date, koniec: date) -> bool:
+    """Prawda, gdy najbliższy nieminiony termin cykliczny dotyczy okresu nie późniejszego
+    niż miesiąc `koniec`. Okres to miesiąc PRZED miesiącem terminu (DRA, zaliczka, JPK za
+    poprzedni miesiąc), więc po zakończeniu działalności termin za pierwszy miesiąc bez
+    działalności przestaje istnieć. Termin ustawowy, nie efektywny, decyduje o okresie."""
+    ustawowa, _ = _nastepne_wystapienie_cykliczne(od_daty, regula[0])
+    if ustawowa.month == 1:
+        okres = (ustawowa.year - 1, 12)
+    else:
+        okres = (ustawowa.year, ustawowa.month - 1)
+    return okres <= (koniec.year, koniec.month)
 def termin_wniosku_o_zwrot_skladki_zdrowotnej(rok_dochodu: int) -> date:
     """Termin wniosku RZS-R o zwrot nadpłaty z rozliczenia rocznego składki
     zdrowotnej za rok dochodu `rok_dochodu` (art. 81 ust. 2m–2o ustawy o
@@ -373,7 +388,11 @@ def termin_wniosku_o_zwrot_skladki_zdrowotnej(rok_dochodu: int) -> date:
 
 
 def roczne_kpir(
-    od_daty: date, *, jpk_za_rok: int | None, jpk_uwaga: str = ""
+    od_daty: date,
+    *,
+    jpk_za_rok: int | None,
+    jpk_uwaga: str = "",
+    po_zakonczeniu: date | None = None,
 ) -> tuple[list[tuple[date, str]], list[tuple[date, str]]]:
     """`(przesuwane, nieprzesuwane)` — najbliższe nieminione terminy
     roczne toru KPiR, w postaci gotowej dla `najblizsze`
@@ -416,6 +435,12 @@ def roczne_kpir(
             "od zakończenia spisu (spis zakończony później przesuwa ten dzień)",
         ),
     ]
+    if po_zakonczeniu is not None:
+        # Po zakończeniu działalności spis z natury jest na dzień zakończenia, a jego wycenę
+        # podaje program z tej daty, więc terminy 31.12 znikają. Roczne zeznanie i rozliczenie
+        # ZUS za rok (rok składkowy) zostają tylko dla lat nie późniejszych niż rok zakończenia.
+        przesuwane = [(d, o) for d, o in przesuwane if d.year - 1 <= po_zakonczeniu.year]
+        nieprzesuwane = []
     return przesuwane, nieprzesuwane
 
 

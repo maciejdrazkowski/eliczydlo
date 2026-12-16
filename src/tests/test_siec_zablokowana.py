@@ -31,15 +31,15 @@ import pytest
 def test_proba_wyjscia_na_siec_dostaje_zrozumiala_odmowe():
     """Test bez markera `ksef_test`/`siec_test`/`rclone_test`, który
     próbuje połączyć się z prawdziwym serwerem — dokładnie ten przypadek,
-    który wcześniej cichcem wychodził na `wl-api.mf.gov.pl` przy każdym
+    który wcześniej cichcem wychodził na `wykazpodatnikowvat.mf.gov.pl` przy każdym
     biegu bramki."""
     with pytest.raises(httpx.HTTPError) as exc_info:
         with httpx.Client() as client:
-            client.get("https://wl-api.mf.gov.pl/api/search/nip/1111111111")
+            client.get("https://wykazpodatnikowvat.mf.gov.pl/api/search/nip/1111111111")
 
     tresc = str(exc_info.value)
     assert "SIEĆ ZABLOKOWANA" in tresc
-    assert "wl-api.mf.gov.pl" in tresc, "komunikat ma pokazywać, dokąd test próbował wyjść"
+    assert "wykazpodatnikowvat.mf.gov.pl" in tresc, "komunikat ma pokazywać, dokąd test próbował wyjść"
     assert "MockTransport" in tresc, "komunikat ma podpowiadać, jak podstawić odpowiedź"
     assert "POMINIETE.md" in tresc, "komunikat ma podpowiadać, gdzie jest konwencja markerów"
 

@@ -511,10 +511,10 @@ class _Uklad:
         return (5.0 + (linii - 1) * 4.2 + 2.9) * mm
 
     @staticmethod
-    def _komorki(lp: int, poz: PozycjaFaktury) -> tuple[str, ...]:
+    def _komorki(lp: int, poz: PozycjaFaktury, na_dzien: date) -> tuple[str, ...]:
         return (
             str(lp), "", _liczba(poz.ilosc), poz.jm, _liczba(poz.cena_netto, 2),
-            _kwota(poz.wartosc_netto), _stawka(poz.stawka_vat), _kwota(poz.wartosc_brutto),
+            _kwota(poz.wartosc_netto), _stawka(poz.stawka_vat), _kwota(poz.wartosc_brutto(na_dzien)),
         )
 
     def _wiersz(self, y: float, komorki: tuple[str, ...], nazwa: list[str], ostatni: bool,
@@ -573,15 +573,20 @@ class _Uklad:
         for lp, poz in enumerate(pozycje, start=1):
             nazwa = simpleSplit(poz.nazwa, _ZWYKLA, 9, _SZEROKOSC_NAZWY) or [""]
             if self.dane.korekta is None:
-                wiersze.append((self._komorki(lp, poz), nazwa, None))
+                wiersze.append((self._komorki(lp, poz, self.dane.data_sprzedazy), nazwa, None))
                 continue
             wiersze.append((
-                self._komorki(lp, poz), nazwa, "przed korektą" if poz.stan_przed else "po korekcie"
+                self._komorki(lp, poz, self.dane.data_sprzedazy),
+                nazwa,
+                "przed korektą" if poz.stan_przed else "po korekcie",
             ))
             if not poz.stan_przed and lp > 1 and pozycje[lp - 2].stan_przed:
                 przed = pozycje[lp - 2]
                 netto = poz.wartosc_netto - przed.wartosc_netto
-                brutto = poz.wartosc_brutto - przed.wartosc_brutto
+                brutto = (
+                    poz.wartosc_brutto(self.dane.data_sprzedazy)
+                    - przed.wartosc_brutto(self.dane.data_sprzedazy)
+                )
                 wiersze.append((
                     ("", "", "", "", "", _kwota(netto), _stawka(poz.stawka_vat), _kwota(brutto)),
                     ["Różnica"],

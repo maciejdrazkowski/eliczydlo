@@ -644,19 +644,101 @@ def test_odmowa_pierwszego_miesiaca_blokuje_zaliczke_i_karte(tmp_path: Path):
     assert blad_karty.value.kod == "podatki.zakres_skladek_nieobslugiwany"
 
 
-def test_mzp_podstawa_ponad_gorna_granica_widelok_odmowa(tmp_path: Path):
-    """Widełki art. 18c ust. 2 wiążą też podstawę zadeklarowaną wyżej niż
-    wzór (ust. 8): ponad 60% prognozy (5 652,00 zł w 2026 r.) Mały ZUS
-    Plus nie przysługuje — miesiąc rozlicza się z kodem 05 10/05 12."""
+def test_mzp_podstawa_ponad_gorna_granica_przyjeta_jako_granica(tmp_path: Path):
+    """Widełki art. 18c ust. 2: podstawa zadeklarowana ponad 60% prognozy
+    (5 652,00 zł w 2026 r.) nie wchodzi w należności. Program przyjmuje granicę
+    5 652,00 zł, a Mały ZUS Plus nadal przysługuje."""
     conn, uid = _baza(tmp_path)
     okres = _okres(conn, uid, "05 90 00", od=date(2025, 1, 1), podstawa="5652.01")
     _ulga(conn, okres, "maly_zus_plus")
 
-    with pytest.raises(
-        PodatkiError,
-        match="górna granica",
-    ):
-        skladki_spoleczne.tryb_skladek_w_miesiacu(conn, "2026-08")
+    wynik = skladki_spoleczne.tryb_skladek_w_miesiacu(conn, "2026-08")
+    conn.close()
+    assert wynik.podstawa == Decimal("5652.00")
+    assert wynik.emerytalne == Decimal("1103.27")  # 5 652,00 × 19,52%
+
+
+def test_limit_mzp_okresy_60_miesiecy_otwiera_nowy_okres(tmp_path: Path):
+    """Ręcznie (art. 18c ust. 11a–11c): okres 60 miesięcy działalności zaczyna się
+    od 11.2021 (pierwszy miesiąc z podstawą) i kończy 10.2026. Z podstawą były
+    11–12.2021 (2) i 01.2024–10.2026 (34): razem 36, czyli limit. Od 11.2026 zaczyna się
+    nowy okres, więc 01.2027 ma pełne prawo (0 z 36). Ograniczenie krocziące 60 miesięcy
+    odmawiałoby 01.2027 (w oknie 02.2022–01.2027 jest 36 miesięcy z podstawą)."""
+    conn, uid = _baza(tmp_path)
+    mzp_a = _okres(conn, uid, "05 90 00", od=date(2021, 11, 1), do=date(2021, 12, 31), podstawa="4000.00")
+    _ulga(conn, mzp_a, "maly_zus_plus", od=date(2021, 11, 1), do=date(2021, 12, 31))
+    _okres(conn, uid, "05 10 00", od=date(2022, 1, 1), do=date(2023, 12, 31))
+    mzp_b = _okres(conn, uid, "05 90 00", od=date(2024, 1, 1), do=date(2026, 10, 31), podstawa="4000.00")
+    _ulga(conn, mzp_b, "maly_zus_plus", od=date(2024, 1, 1), do=date(2026, 10, 31))
+    _okres(conn, uid, "05 10 00", od=date(2026, 11, 1), do=date(2026, 12, 31))
+    _okres(conn, uid, "05 10 00", od=date(2027, 1, 1))
+    skladki_spoleczne._limit_mzp_36_z_60(conn, uid, date(2027, 1, 1))
+    conn.close()
+
+
+def test_limit_mzp_37_miesiac_w_okresie_odmowa(tmp_path: Path):
+    """11.2021–10.2024 to 36 miesięcy z podstawą; 11.2024 jako 37. w tym samym
+    okresie 60 miesięcy przekracza limit."""
+    conn, uid = _baza(tmp_path)
+    mzp = _okres(conn, uid, "05 90 00", od=date(2021, 11, 1), do=date(2024, 10, 31), podstawa="4000.00")
+    _ulga(conn, mzp, "maly_zus_plus", od=date(2021, 11, 1), do=date(2024, 10, 31))
+    _okres(conn, uid, "05 10 00", od=date(2024, 11, 1))
+    with pytest.raises(PodatkiError, match="limit Małego ZUS Plus"):
+        skladki_spoleczne._limit_mzp_36_z_60(conn, uid, date(2024, 11, 1))
+    conn.close()
+
+
+def test_wakacje_pelny_zus_podstawa_60_procent_z_budzetu(tmp_path: Path):
+    """Wakacje 12.2026 przy pełnym ZUS (art. 18d): podstawa 60% prognozy 2026
+    = 9 420 × 60% = 5 652,00 zł. Emerytalna 5 652 × 19,52% = 1 103,27 zł, rentowa
+    5 652 × 8% = 452,16 zł. Całość z budżetu (art. 16 ust. 4a): ubezpieczony 0,00 zł,
+    FP i FS 0,00 zł. Podstawa z kartoteki nie jest brana pod uwagę."""
+    conn, uid = _baza(tmp_path)
+    okres = _okres(conn, uid, "05 10 00", od=date(2025, 1, 1))
+    _ulga(conn, okres, "wakacje_skladkowe", od=date(2026, 12, 1), do=date(2026, 12, 31))
+    wynik = skladki_spoleczne.tryb_skladek_w_miesiacu(conn, "2026-12")
+    conn.close()
+    assert wynik.podstawa == Decimal("5652.00")
+    assert wynik.emerytalne == Decimal("1103.27")
+    assert wynik.rentowe == Decimal("452.16")
+    assert wynik.budzet_emerytalne == Decimal("1103.27")
+    assert wynik.budzet_rentowe == Decimal("452.16")
+    assert wynik.suma == Decimal("0.00")
+    assert wynik.odliczenie_pit == Decimal("0.00")
+    assert wynik.fp_fs == Decimal("0.00")
+
+
+def test_wakacje_maly_zus_plus_podstawa_z_art_18c(tmp_path: Path):
+    """Wakacje 12.2026 przy Małym ZUS Plus: podstawa z art. 18c z kartoteki 4 000,00 zł
+    (w widełkach 1 441,80–5 652,00). Emerytalna 4 000 × 19,52% = 780,80 zł idzie
+    do budżetu, ubezpieczony 0,00 zł."""
+    conn, uid = _baza(tmp_path)
+    okres = _okres(conn, uid, "05 90 00", od=date(2025, 1, 1), podstawa="4000.00")
+    _ulga(conn, okres, "maly_zus_plus")
+    _ulga(conn, okres, "wakacje_skladkowe", od=date(2026, 12, 1), do=date(2026, 12, 31))
+    wynik = skladki_spoleczne.tryb_skladek_w_miesiacu(conn, "2026-12")
+    conn.close()
+    assert wynik.podstawa == Decimal("4000.00")
+    assert wynik.budzet_emerytalne == Decimal("780.80")
+    assert wynik.suma == Decimal("0.00")
+
+
+def test_wakacje_zbieg_bez_skladek_odmowa(tmp_path: Path):
+    conn, uid = _baza(tmp_path)
+    okres = _okres(conn, uid, "05 10 00", od=date(2025, 1, 1), zakres=("zdrowotne",))
+    _ulga(conn, okres, "wakacje_skladkowe", od=date(2026, 12, 1), do=date(2026, 12, 31))
+    with pytest.raises(PodatkiError, match="pełnymi składkami"):
+        skladki_spoleczne.tryb_skladek_w_miesiacu(conn, "2026-12")
+    conn.close()
+
+
+def test_wakacje_zapis_tylko_na_caly_miesiac(tmp_path: Path):
+    conn, uid = _baza(tmp_path)
+    okres = _okres(conn, uid, "05 10 00", od=date(2025, 1, 1))
+    with pytest.raises(NieprawidloweDaneError, match="jednego pełnego miesiąca"):
+        _ulga(conn, okres, "wakacje_skladkowe", od=date(2026, 12, 2), do=date(2026, 12, 31))
+    with pytest.raises(NieprawidloweDaneError, match="jednego pełnego miesiąca"):
+        _ulga(conn, okres, "wakacje_skladkowe", od=date(2026, 12, 1), do=date(2027, 1, 31))
     conn.close()
 
 
@@ -749,32 +831,68 @@ def test_mzp_limit_proporcjonalny_do_dni_rok_przestepny():
         )
 
 
-def test_mzp_wynik_ponizej_dolnej_granicy_odmowa():
-    with pytest.raises(
-        PodatkiError, match="dolna granica"
-    ):
-        skladki_spoleczne.wylicz_podstawe_mzp(
-            rok=2025,
-            forma_opodatkowania="skala",
-            dochod_roczny=Decimal("20000"),
-            przychod_roczny=Decimal("50000"),
-            dni=365,
-            na_dzien=date(2026, 1, 1),
-        )
+def test_mzp_wynik_ponizej_dolnej_granicy_przyjmuje_30_procent():
+    """Ręcznie: 20 000 × 30 / 365 = 1 643,835… → 1 643,84 (ust. 4); × 0,5 =
+    821,92 (ust. 3). Poniżej 30% minimalnego (1 441,80 zł na 2026 r.) przyjmuje
+    się dolną granicę (ust. 2), a nie odmowę."""
+    wynik = skladki_spoleczne.wylicz_podstawe_mzp(
+        rok=2025,
+        forma_opodatkowania="skala",
+        dochod_roczny=Decimal("20000"),
+        przychod_roczny=Decimal("50000"),
+        dni=365,
+        na_dzien=date(2026, 1, 1),
+    )
+    assert wynik.wyliczona == Decimal("821.92")
+    assert wynik.podstawa == Decimal("1441.80")
 
 
-def test_mzp_wynik_ponad_gorna_granica_odmowa():
-    with pytest.raises(
-        PodatkiError, match="górną granicę"
-    ):
-        skladki_spoleczne.wylicz_podstawe_mzp(
-            rok=2025,
-            forma_opodatkowania="skala",
-            dochod_roczny=Decimal("200000"),
-            przychod_roczny=Decimal("119000"),
-            dni=365,
-            na_dzien=date(2026, 1, 1),
-        )
+def test_mzp_wynik_ponad_gorna_granica_przyjmuje_60_procent():
+    """Ręcznie: 200 000 × 30 / 365 = 16 438,356… → 16 438,36; × 0,5 = 8 219,18.
+    Powyżej 60% prognozy 2026 (9 420 zł × 60% = 5 652,00 zł) przyjmuje się górną
+    granicę (ust. 2)."""
+    wynik = skladki_spoleczne.wylicz_podstawe_mzp(
+        rok=2025,
+        forma_opodatkowania="skala",
+        dochod_roczny=Decimal("200000"),
+        przychod_roczny=Decimal("119000"),
+        dni=365,
+        na_dzien=date(2026, 1, 1),
+    )
+    assert wynik.wyliczona == Decimal("8219.18")
+    assert wynik.podstawa == Decimal("5652.00")
+
+
+def test_mzp_widelki_2027_pelna_sciezka_przyjmuje_wzor():
+    """Przychód i dochód 120 000 zł, 365 dni 2026: 120 000 × 30 / 365 =
+    9 863,013… → 9 863,01 (ust. 4); × 0,5 = 4 931,505 → 4 931,51 (ust. 3).
+    Widełki 2027: 30% z 4 950 zł = 1 485,00 i 60% z 10 033 zł = 6 019,80."""
+    wynik = skladki_spoleczne.wylicz_podstawe_mzp(
+        rok=2026,
+        forma_opodatkowania="skala",
+        dochod_roczny=Decimal("120000"),
+        przychod_roczny=Decimal("120000"),
+        dni=365,
+        na_dzien=date(2027, 1, 1),
+    )
+    assert wynik.wyliczona == Decimal("4931.51")
+    assert wynik.podstawa == Decimal("4931.51")
+    assert wynik.dolna == Decimal("1485.00")
+    assert wynik.gorna == Decimal("6019.80")
+
+
+def test_mzp_wzor_ponizej_30_procent_dla_malego_przychodu_przyjmuje_granice():
+    """Przeciętny dochód 1 600 zł (30 dni): × 0,5 = 800,00 zł, poniżej 1 441,80 zł."""
+    wynik = skladki_spoleczne.wylicz_podstawe_mzp(
+        rok=2025,
+        forma_opodatkowania="skala",
+        dochod_roczny=Decimal("1600"),
+        przychod_roczny=Decimal("2000"),
+        dni=30,
+        na_dzien=date(2026, 1, 1),
+    )
+    assert wynik.wyliczona == Decimal("800.00")
+    assert wynik.podstawa == Decimal("1441.80")
 
 
 def test_mzp_brak_danych_odmowa():

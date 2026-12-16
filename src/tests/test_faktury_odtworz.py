@@ -360,7 +360,8 @@ def test_odtworz_z_bazy_czyta_xml_i_flagi_z_bazy(conn, tmp_path):
             (
                 faktura_id, lp, pozycja.nazwa, str(pozycja.ilosc), pozycja.jm,
                 str(pozycja.cena_netto), str(pozycja.wartosc_netto), pozycja.stawka_vat,
-                str(pozycja.kwota_vat), str(pozycja.wartosc_brutto),
+                str(pozycja.kwota_vat(dane.data_sprzedazy)),
+                str(pozycja.wartosc_brutto(dane.data_sprzedazy)),
                 1 if pozycja.zalacznik_15 else 0,
             ),
         )

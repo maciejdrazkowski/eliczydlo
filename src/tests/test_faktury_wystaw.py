@@ -118,7 +118,7 @@ def _mock_handler(request: httpx.Request) -> httpx.Response:
     if "/api/search/nip/" in path:
         # Biała lista VAT — ten sam `httpx.Client` (`http=`) obsługuje
         # teraz i KSeF, i `bialalista.sprawdz` (patrz `faktury/wystaw.py`),
-        # więc żądanie do wl-api.mf.gov.pl trafia w ten sam mock. Domyślnie
+        # więc żądanie do wykazpodatnikowvat.mf.gov.pl trafia w ten sam mock. Domyślnie
         # odpowiedź "Czynny", żeby testy niezainteresowane białą listą nie
         # dostawały niespodziewanych ostrzeżeń.
         return httpx.Response(

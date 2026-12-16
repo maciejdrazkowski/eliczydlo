@@ -1,6 +1,7 @@
 {% extends "baza.html" %}
 {% from "wspolne/makra.html" import tabela, komunikat, plakietka with context %}
-{% from "kartoteki/_pola.html" import pole, wybor as wybor_faktury with context %}
+{% from "kartoteki/_pola.html" import pole, wybor as wybor_pola with context %}
+{% from "kartoteki/_pola.html" import wybor as wybor_faktury with context %}
 {% block tytul %}Środki trwałe{% endblock %}
 {% block style %}<link rel="stylesheet" href="{{ statyka('ekrany/kartoteki.css') }}">{% endblock %}
 {% block podtytul %}<p class="podtytul">Ewidencja, plan odpisów amortyzacyjnych, zbycie i metadane JPK_ST.</p>{% endblock %}
@@ -72,6 +73,27 @@
   {% endif %}
 </section>
 
+<section aria-labelledby="naglowek-stawka">
+  <div class="karta-naglowek"><h2 id="naglowek-stawka"><svg class="ikona" aria-hidden="true"><use href="{{ statyka('ikony.svg') }}#kalendarz"/></svg>Stawka na rok</h2></div>
+  <p>Nowa stawka obowiązuje odpisy całego wskazanego roku (art. 22i ust. 9 ustawy o PIT, art. 16i ust. 9 ustawy o CIT). Termin to zeznanie za ten rok; po nim zmiany nie ma. Podwyższenie wymaga przypadku z art. 22i ust. 2, obniżenie go nie wymaga.</p>
+  <form method="post" action="/srodki-trwale/stawka-roku">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <input type="hidden" name="token_operacji" value="{{ token_stawki }}">
+    <input type="hidden" name="id" value="{{ wybrany.id }}">
+    <label for="stawka-rok">Rok podatkowy (RRRR)</label>
+    <input type="text" id="stawka-rok" name="rok" pattern="[0-9]{4}" placeholder="RRRR" required autocomplete="off">
+    <label for="stawka-wartosc">Stawka (%)</label>
+    <input type="text" id="stawka-wartosc" name="stawka" placeholder="np. 20" inputmode="decimal" required autocomplete="off">
+    <fieldset class="pole wybor-segmenty"><legend>Przypadek podwyższenia (przy obniżeniu bez wyboru)</legend>
+      <div class="segmenty-radio">
+        <label><input type="radio" name="podstawa" value="" checked><span>obniżenie</span></label>
+        {% for p in przypadki_stawki %}<label><input type="radio" name="podstawa" value="{{ p.kod }}"><span>{{ p.opis }}</span></label>{% endfor %}
+      </div>
+    </fieldset>
+    <button type="submit">Zapisz stawkę na rok</button>
+  </form>
+</section>
+
 <section aria-labelledby="naglowek-jpk">
   <div class="karta-naglowek"><h2 id="naglowek-jpk"><svg class="ikona" aria-hidden="true"><use href="{{ statyka('ikony.svg') }}#plik"/></svg>Metadane JPK_ST</h2></div>
   <p class="przytlumiony">Puste pole = „nie zmieniaj”.</p>
@@ -109,7 +131,11 @@
     {{ pole("kst", "KŚT") }}
     {{ pole("data_przyjecia", "Data przyjęcia", typ="date") }}
     {{ pole("wartosc_poczatkowa", "Wartość początkowa", tryb="decimal") }}
-    {{ pole("stawka", "Stawka amortyzacji roczna (%)", tryb="decimal") }}
+    {{ pole("stawka", "Stawka amortyzacji roczna (%), puste = z Wykazu stawek", wymagane=False, tryb="decimal") }}
+    {{ wybor_pola("metoda", "Metoda amortyzacji", [("liniowa", "liniowa (art. 22i)"), ("degresywna", "degresywna (art. 22k ust. 1)"), ("jednorazowa", "jednorazowa (art. 22k ust. 7)")], wybrana="liniowa") }}
+    {{ wybor_pola("kategoria_samochodu", "Kategoria samochodu osobowego (art. 23 ust. 1 pkt 4)", [("a", "lit. a: elektryczny lub wodorowy, 225 000 zł"), ("b", "lit. b: CO2 poniżej 50 g/km, 150 000 zł"), ("c", "lit. c: CO2 od 50 g/km, 100 000 zł")], wymagane=False, pusta="nie dotyczy (nie samochód osobowy)", radio_do=0) }}
+    <p class="pole"><label class="zaznacz"><input type="checkbox" name="uzywany" value="1"> Środek używany albo ulepszony przed wprowadzeniem do ewidencji (art. 22j)</label></p>
+    <p class="pole"><label class="zaznacz"><input type="checkbox" name="potwierdzam_uprawnienie_jednorazowe" value="1"> Potwierdzam uprawnienie do jednorazowego odpisu (art. 22k ust. 7): rozpoczęcie działalności albo mały podatnik</label></p>
     {{ wybor_faktury("faktura_zakupu", "Faktura zakupu, z której wynika (opcjonalnie)", faktury, wymagane=False, pusta="— brak (środek bez faktury w programie) —", radio_do=0) }}
     <button type="submit">Przyjmij do ewidencji</button>
   </form>
