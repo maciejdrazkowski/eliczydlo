@@ -17,6 +17,7 @@ import pytest
 from eliczydlo.podatki import ryczalt
 from eliczydlo.podatki import ubezpieczenie as podatki_ubezpieczenie
 from eliczydlo.podatki import wspolnik as podatki_wspolnik
+from tests.web.mapa_pokrycia import pokrywa_mutacje
 from tests.web.pomocnicze_miesiaca import TOKEN, tekst_strony
 
 PESEL_TESTOWY = "44051401458"
@@ -64,6 +65,7 @@ def test_strona_podatkow_ma_formularze_wspolnika_i_wybor_w_zgloszeniach(klient, 
     assert '<option value="wspolnik">' in odp.text
 
 
+@pokrywa_mutacje("zapisz_okres_wspolnika")
 def test_wpis_wspolnika_na_stronie_zapisuje_okres_w_kartotece(klient, csrf_sesji, ustawienia, baza_ksiegowa):
     _wlasciciel_z_jdg(baza_ksiegowa)
 
@@ -75,6 +77,7 @@ def test_wpis_wspolnika_na_stronie_zapisuje_okres_w_kartotece(klient, csrf_sesji
     assert [tuple(w) for w in wiersze] == [("2027-03-01", None)]
 
 
+@pokrywa_mutacje("ustaw_tytul_skladek_wspolnika")
 def test_tytul_skladek_na_stronie_zapisuje_wybor_w_okresie(klient, csrf_sesji, ustawienia, baza_ksiegowa):
     _wlasciciel_z_jdg(baza_ksiegowa)
     _post(klient, csrf_sesji, "/podatki/wspolnik/okres", obowiazuje_od="2027-03-01", obowiazuje_do="")
@@ -96,6 +99,7 @@ def test_tytul_skladek_na_stronie_odrzuca_wartosc_spoza_listy(klient, csrf_sesji
     assert baza_ksiegowa.execute("SELECT tytul_skladek FROM okres_wspolnika").fetchone()[0] is None
 
 
+@pokrywa_mutacje("zamknij_okres_wspolnika")
 def test_wykreslenie_na_stronie_zamyka_okres_i_bez_jdg_odmawia(klient, csrf_sesji, ustawienia, baza_ksiegowa):
     _wlasciciel_z_jdg(baza_ksiegowa)
     _post(klient, csrf_sesji, "/podatki/wspolnik/okres", obowiazuje_od="2027-03-01", obowiazuje_do="")

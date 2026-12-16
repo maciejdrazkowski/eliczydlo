@@ -195,6 +195,13 @@ ELEMENTY: tuple[ElementGui, ...] = (
         "Zgłoszenia ZUS w KEDU 5.7: ZUA, ZZA, ZWUA i ZPA z kartoteki", "w3",
     ),
     ElementGui(
+        "dialogi_wspolnik",
+        "dialogi",
+        "gui/dialogi_wspolnik.py",
+        "Wspólnik jednoosobowej spółki z o.o.: okres w kartotece, tytuł składek, składka zdrowotna",
+        "w3",
+    ),
+    ElementGui(
         "dialogi_dra_rca",
         "dialogi",
         "gui/dialogi_dra_rca.py",

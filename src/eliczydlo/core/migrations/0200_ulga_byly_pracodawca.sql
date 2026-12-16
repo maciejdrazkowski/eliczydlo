@@ -1,5 +1,9 @@
 -- Odpowiedź o byłego pracodawcę przy uldze na start i przy składkach preferencyjnych.
 --
+-- Migracja stoi po 0199, a nie przy swoim pierwotnym numerze: 0136 przebudowuje tabelę
+-- ulga_skladkowa z kolumnami sprzed tej zmiany, więc przy zakładaniu nowej bazy kolumna dodana
+-- wcześniej zginęłaby. Kolejność stosowania musi być taka, że kolumna powstaje po przebudowie.
+--
 -- Art. 18 ust. 1 ustawy Prawo przedsiębiorców i art. 18a ust. 2 pkt 2 u.s.u.s. wyłączają ulgę,
 -- gdy działalność jest wykonywana na rzecz byłego pracodawcy, u którego przed rozpoczęciem
 -- działalności wykonywano pracę w bieżącym lub poprzednim roku kalendarzowym. Program nie

@@ -116,8 +116,8 @@ def test_cli_liczy_zaliczke_wspolnikow_z_kpir_spolki(tmp_path: Path, capsys) -> 
 
 
 def test_cli_kod_qr_pit_wspolnikow_odmawia_bez_bramy_pit(tmp_path: Path, capsys) -> None:
-    """PIT-36L płacą wspólnicy, więc krok 6 spółki cywilnej go nie ma. Kod QR tego rodzaju to odmowa
-    z usługi (`przelew_qr.brak_pozycji`), a nie komunikat o bramie PIT: spółka dostaje VAT, nie PIT."""
+    """PIT-36L płacą wspólnicy, więc spółka cywilna nie płaci PIT. Kod QR tego rodzaju odmawia od razu,
+    z powodem, że spółka nie płaci podatku dochodowego, zanim dojdzie do usługi przelewu."""
     config, _ = _zaloz(tmp_path / "spolka", "sp_cywilna")
 
     kod = main(
@@ -126,4 +126,6 @@ def test_cli_kod_qr_pit_wspolnikow_odmawia_bez_bramy_pit(tmp_path: Path, capsys)
     )
 
     assert kod == 1
-    assert "nie istnieje za 2027-01" in capsys.readouterr().out
+    wyjscie = capsys.readouterr().out
+    assert "nie płaci podatku dochodowego" in wyjscie
+    assert "Plik NIE powstał" in wyjscie

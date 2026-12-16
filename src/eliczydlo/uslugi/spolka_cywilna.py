@@ -15,7 +15,8 @@ from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core.kontekst import Kontekst
 from eliczydlo.core.kwoty import formatuj_kwote
 from eliczydlo.podatki import wspolnicy as podatki_wspolnicy
-from eliczydlo.podatki.wspolnicy import Wspolnik, ZaliczkaWspolnika
+# Typy wspólnika są częścią interfejsu tej usługi: okno, strona i CLI odwołują się do nich przez `uslugi_spolka`.
+from eliczydlo.podatki.wspolnicy import Wspolnik as Wspolnik, ZaliczkaWspolnika as ZaliczkaWspolnika
 
 FORMA_SPOLKI_CYWILNEJ = "sp_cywilna"
 #: Formy opodatkowania wspólnika, z których wybiera się przy dopisywaniu (okno, strona, CLI).

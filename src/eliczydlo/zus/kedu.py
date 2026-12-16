@@ -157,6 +157,7 @@ class ZdrowotnaWspolnika:
     skladka: Decimal
 
 
+@dataclass(frozen=True)
 class DaneDraCz2:
     """Blok ZUSDRA2 (DRA cz. II) dla osoby opłacającej składki wyłącznie za siebie w
     Małym ZUS Plus: przychód i dochód z pozarolniczej działalności za rok poprzedni,

@@ -293,6 +293,10 @@ MAPA: dict[str, Wpis] = {
     # Wspólnicy spółki cywilnej: dopisanie wspólnika i policzenie zaliczek za miesiąc (okno, strona, CLI).
     "dodaj_wspolnika_spolki": Wpis("wspolnicy_spolki", "5"),
     "policz_zaliczki_wspolnikow": Wpis("wspolnicy_spolki", "5"),
+    # Wspólnik jednoosobowej spółki z o.o.: panel Podatki pod zgłoszeniami ZUS (wpis, wykreślenie, tytuł składek).
+    "zapisz_okres_wspolnika": Wpis("podatki", "w3"),
+    "zamknij_okres_wspolnika": Wpis("podatki", "w3"),
+    "ustaw_tytul_skladek_wspolnika": Wpis("podatki", "w3"),
 }
 
 

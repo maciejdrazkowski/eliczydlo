@@ -36,7 +36,7 @@ def _cfg(tmp_path) -> Konfiguracja:
         dane_surowe={
             "baza": {"migracja_przy_starcie": True},
             "harmonogram": {"system": "cron"},
-            "firma": {"nazwa": "Testowa Firma", "nip": "1122003017"},
+            "firma": {"nazwa": "Testowa Firma", "nip": "1122003017", "forma_prawna": "jdg"},
             "podatnik": {
                 "imie": "Jan",
                 "nazwisko": "Testowy",
