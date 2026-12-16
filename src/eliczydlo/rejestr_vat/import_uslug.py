@@ -18,8 +18,8 @@ JPK_V7M:
 Dwa dni i dwa kursy. Dzień obowiązku podatkowego to wcześniejsza z dat
 wykonania usługi i zapłaty (art. 19a ust. 1 i 8; `podatki.momenty`). Od niego
 zależy miesiąc JPK i kurs VAT (ostatni dzień roboczy przed tym dniem, art. 31a
-ust. 1). Kurs kosztu PIT to kurs z dnia przed wystawieniem faktury (KPiR
-miesiąc wystawienia, art. 22 ust. 6b ustawy o PIT). Te dwa dni mogą się różnić.
+ust. 1). Kurs kosztu PIT to kurs z dnia przed wystawieniem faktury (art. 11a ust. 2
+ustawy o PIT). Te dwa dni mogą się różnić.
 
 Od 1.01.2027 zwolnienie u usługodawcy (art. 43 ust. 1 albo art. 113a ust. 1)
 wyłącza import: art. 17 ust. 1k ustawy o VAT. Wtedy nie ma wierszy JPK.
