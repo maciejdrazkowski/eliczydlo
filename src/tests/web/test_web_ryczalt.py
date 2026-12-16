@@ -201,6 +201,7 @@ def test_jpk_okres_bez_wpisow_odmawia_bez_pliku(klient, csrf_sesji, ustawienia):
     assert not (ustawienia.cfg.sciezka("biezace") / "2026" / "jpk").exists()
 
 
+@pokrywa_mutacje("zeznanie_pit28_ryczalt_xml")
 def test_zeznanie_pit28_xml_odmawia_roku_bez_wzoru_bez_pliku(klient, csrf_sesji, ustawienia):
     odp = klient.post(
         "/ryczalt/pit28-xml",

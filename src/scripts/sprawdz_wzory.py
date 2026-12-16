@@ -112,6 +112,7 @@ ZRODLA_JAWNE: dict[str, ZalacznikStrony | StalyAdres | KeduZus] = {
     "upo-v4-3.xsd": StalyAdres(SUROWE_GITHUB + "faktury/upo/schemy/upo-v4-3.xsd"),
     # Import wzorów wskazuje przestrzeń UNECE, której nie ma w repozytorium CRD; kopia pochodzi z CRD.
     "CountryCode.xsd": StalyAdres("http://crd.gov.pl/xml/schematy/zewnetrzne/2008/05/09/CountryCode.xsd"),
+    "adres.xsd": StalyAdres("http://crd.gov.pl/xml/schematy/adres/2009/11/09/adres.xsd"),
     "kedu_5_7.xsd": KeduZus(ZNANA_WERSJA_KEDU),
 }
 
