@@ -369,6 +369,76 @@ def test_odsetki_wspolnika_w_oknie_zapisuja_19_procent(qtbot, watek, monkeypatch
 
 
 
+def test_odsetki_zla_kwota_pokazuje_komunikat_i_przyjmuje_kolejne_polecenie(qtbot, watek, monkeypatch):
+    # Kwota 0 zł nie jest kwotą odsetek: usługa odmawia przed zapisem, więc nie ma wiersza.
+    # Kolejne polecenie, 5 000 zł, daje 19 % = 950 zł: ekran wrócił do stanu wolnego.
+    cfg, kolejka, sciezka_bazy = watek
+    ekran = EkranDeklaracjePlace(cfg, kolejka)
+    qtbot.addWidget(ekran)
+    odpowiedzi = iter(
+        [
+            ("Wspólnik Pierwszy", True),
+            ("0", True),
+            ("2027-03-10", True),
+            ("Wspólnik Pierwszy", True),
+            ("5000", True),
+            ("2027-03-10", True),
+        ]
+    )
+    monkeypatch.setattr(QInputDialog, "getText", lambda *a, **k: next(odpowiedzi))
+    bledy: list[str] = []
+    monkeypatch.setattr(modul_ekranu, "pokaz_blad_domenowy", lambda _rodzic, wyjatek: bledy.append(str(wyjatek)))
+
+    ekran._odsetki_wspolnika()
+    _czekaj(qtbot, ekran)
+
+    assert bledy == ["Kwota odsetek musi być dodatnia."]
+    assert ekran._zajety is False
+    assert ekran._przycisk_odsetki.isEnabled()
+
+    ekran._odsetki_wspolnika()
+    _czekaj(qtbot, ekran)
+
+    assert "podatek 19 % 950 zł" in ekran._werdykt_wyniku.text()
+    conn = db.polacz(sciezka_bazy)
+    try:
+        wiersze = conn.execute("SELECT kwota_grosze, pit_grosze FROM odsetki_wspolnika").fetchall()
+    finally:
+        conn.close()
+    assert [tuple(w) for w in wiersze] == [(500000, 95000)]
+
+
+@pytest.mark.parametrize("forma_prawna", ["jdg"])
+def test_odsetki_w_jdg_odmawiaja_komunikatem_i_przyjmuja_kolejne_polecenie(qtbot, watek, monkeypatch):
+    # JDG nie ma wspólnika: odmowa idzie przed zapisem, a kolejne polecenie (odczyt roku) wraca do ekranu.
+    cfg, kolejka, sciezka_bazy = watek
+    ekran = EkranDeklaracjePlace(cfg, kolejka)
+    qtbot.addWidget(ekran)
+    ekran._pole_rok.setText("2026")
+    odpowiedzi = iter([("Wspólnik Pierwszy", True), ("5000", True), ("2027-03-10", True)])
+    monkeypatch.setattr(QInputDialog, "getText", lambda *a, **k: next(odpowiedzi))
+    bledy: list[str] = []
+    monkeypatch.setattr(modul_ekranu, "pokaz_blad_domenowy", lambda _rodzic, wyjatek: bledy.append(str(wyjatek)))
+
+    ekran._odsetki_wspolnika()
+    _czekaj(qtbot, ekran)
+
+    assert len(bledy) == 1
+    assert "dotyczą spółki z o.o." in bledy[0]
+    assert ekran._zajety is False
+
+    ekran._pokaz_rok()
+    _czekaj(qtbot, ekran)
+
+    assert ekran._werdykt_roku.text() == "Brak osób z zatwierdzonymi wypłatami w tym roku."
+    conn = db.polacz(sciezka_bazy)
+    try:
+        liczba = conn.execute("SELECT count(*) FROM odsetki_wspolnika").fetchone()[0]
+    finally:
+        conn.close()
+    assert liczba == 0
+
+
 def test_przyciski_wspolnika_sa_w_oknie(qtbot, watek):
     cfg, kolejka, _ = watek
     ekran = EkranDeklaracjePlace(cfg, kolejka)

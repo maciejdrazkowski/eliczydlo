@@ -264,6 +264,8 @@ class EkranDeklaracjePlace(QWidget):
             _POL_WNIOSEK,
             _POL_RYCZALT,
             _POL_DYWIDENDA,
+            _POL_ODSETKI,
+            _POL_POZYCZKA,
         ):
             router.zarejestruj(id_polecenia, self._blad)
 
