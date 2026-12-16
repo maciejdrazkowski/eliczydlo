@@ -492,6 +492,8 @@ def roczne_kpir(
 #: roku podatkowego, elektronicznie (ust. 1b). Rok R → 30.11.R+1,
 # przesuwany na dzień roboczy jak inne terminy podatkowe (art. 12 
 #: Ordynacji).
+#: Od 1.01.2027 (Dz.U. 2026 poz. 1542 art. 4 pkt 3 lit. a) z art. 23z pkt 1 lit. a znika
+#: wyraz „63a i”, a pkt 2 odsyła do art. 23z pkt 1, więc zakres transakcji się zmienia.
 #: To PRZYPOMNIENIE, nie stwierdzenie obowiązku: przepis nie podaje progu
 #: kwotowego i nie rozstrzygnięto, czy MF stosuje progi z art. 23w, a to,
 #: czy faktury z znacznikiem TP są „transakcją kontrolowaną”, jest oceną

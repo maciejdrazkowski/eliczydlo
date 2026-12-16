@@ -217,7 +217,8 @@ def wylicz(
 
     # Podstawa składki zdrowotnej: przychód pomniejszony o potrącone składki
     # społeczne (art. 81 ust. 6 u.ś.o.z.); przy powołaniu składki społeczne
-    # nie istnieją, więc podstawą jest samo wynagrodzenie.
+    # nie istnieją, a podstawą zdrowotnej jest wynagrodzenie z tytułu powołania
+    # (art. 81 ust. 8 pkt 11a u.ś.o.z.).
     podstawa_zdrowotnej = brutto - spoleczne_u
     zdrowotna = _grosz(podstawa_zdrowotnej * stawki.stawka_zdrowotnej)
 

@@ -122,7 +122,7 @@ class SkladkiSpoleczne:
     ust. 1 u.s.u.s. wspólna podstawa; 0,00 przy tytułach bez składek),
     `podstawa_chorobowej` — po ucięciu do 250% prognozowanego
     przeciętnego wynagrodzenia, gdy chorobowa jest opłacana
-    (art. 19 ust. 3 u.s.u.s.). `fp_fs` to składka na Fundusz Pracy i
+    (art. 20 ust. 3 u.s.u.s.). `fp_fs` to składka na Fundusz Pracy i
     Fundusz Solidarnościowy (blok VII DRA, art. 259–261 ustawy o rynku
     pracy), `fgsp` — na FGŚP (dla przedsiębiorcy bez pracowników zawsze
     0,00, art. 9–10 ustawy o ochronie roszczeń pracowniczych)."""

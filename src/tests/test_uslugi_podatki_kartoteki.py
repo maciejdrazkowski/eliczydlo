@@ -259,7 +259,8 @@ def test_zapisz_okres_ubezpieczenia_z_kodem_i_zakresem(tmp_path, conn, kontekst)
     assert okres.kod_tytulu == "05 11 00"
     assert okres.kod_tytulu_opis == (
         "Osoba współpracująca z osobą prowadzącą pozarolniczą działalność "
-        "gospodarczą (nie tytuł właściciela działalności)"
+        "oraz osobą fizyczną, o której mowa w art. 18 ust. 1 ustawy z 6.03.2018 r. "
+        "Prawo przedsiębiorców (nie tytuł właściciela działalności)"
     )
     assert set(okres.zakres_skladek) == {"zdrowotne", "emerytalne"}
     assert okres.biezacy is True

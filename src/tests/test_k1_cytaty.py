@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import re
 from datetime import date
+from decimal import Decimal
 from pathlib import Path
 
 import pytest
@@ -21,6 +22,8 @@ from eliczydlo.__main__ import main
 from eliczydlo.kontrahenci.vies import WynikVies
 from eliczydlo.klienci.formularze_remanentu import zbierz_spis
 from eliczydlo.bledy import NieprawidloweDaneError
+from eliczydlo.podatki import kody_tytulu
+from eliczydlo.podatki import rejestr_regul
 from eliczydlo.terminarz import model as terminarz_model
 from eliczydlo.uslugi import place as uslugi_place
 
@@ -37,6 +40,9 @@ SPIS_ZAWARTOSC = "§ 21 ust. 2 rozporządzenia DU/2025/1299"
 SPIS_KONIEC_ROKU = "§ 20 ust. 1 rozporządzenia DU/2025/1299"
 ZASILEK_DZIECKO_CHORE = "art. 34 zdanie drugie"
 ZASILEK_LICZBA_UBEZPIECZONYCH = "art. 61 ust. 1 i 2 ustawy zasiłkowej"
+PROG_SKALI_ZALICZKI = "art. 32 ust. 2 pkt 1 i 2 ustawy o PIT"
+OPIS_OSOBY_WSPOLPRACUJACEJ = "art. 18 ust. 1 ustawy z 6.03.2018 r. Prawo przedsiębiorców"
+FP_BEZ_TERMINU_Z_USTAWY = "art. 219 ust. 4 Konstytucji RP"
 
 #: Literały, których program nie może już zawierać (błędne jednostki w tekstach).
 ZAKAZANE_FRAZY = (
@@ -44,6 +50,9 @@ ZAKAZANE_FRAZY = (
     "nie samą sumę (art. 24 ust. 2",
     "art. 24 ust. 2 ustawy o PIT: spis",
     "31.12 danego roku (art. 24 ust. 2",
+    "(art. 27 ust. 1 ustawy o PIT). Program nie liczy",
+    "z lat ubłych",
+    "spodziewane w styczniu 2027",
 )
 
 
@@ -127,6 +136,27 @@ def test_odmowa_pit_4r_za_rok_nieskonczony_cytuje_oba_ustepy():
         uslugi_place.zbuduj_pit4r(None, None, rok=2026, dzisiaj=date(2026, 12, 16))  # type: ignore[arg-type]
 
     assert PIT_4R_USTEPY in str(blad.value)
+
+
+def test_odmowa_progu_skali_cytuje_art_32_ust_2_pkt_1_i_2():
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        uslugi_place._sprawdz_progi(
+            przychod=Decimal("120001"),
+            podstawa_er=Decimal("0"),
+            prog_skali=Decimal("120000"),
+            ograniczenie_roczne=Decimal("1000000"),
+            rok=2026,
+        )
+
+    assert PROG_SKALI_ZALICZKI in str(blad.value)
+
+
+def test_opis_grupy_05_11_cytuje_podstawe_wykazu():
+    assert OPIS_OSOBY_WSPOLPRACUJACEJ in kody_tytulu.opis("051100")
+
+
+def test_brak_fp_stawki_wskazuje_konstytucje_zamiast_zgadywanego_terminu():
+    assert FP_BEZ_TERMINU_Z_USTAWY in rejestr_regul.opis_brakow(("fp_stawka",))
 
 
 def test_odmowa_spisu_bez_pozycji_cytuje_par_21_ust_2():

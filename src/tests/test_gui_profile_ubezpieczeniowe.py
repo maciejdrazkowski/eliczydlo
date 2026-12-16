@@ -206,8 +206,9 @@ def test_adapter_zapisz_okres_ubezpieczenia_mutuje(watek_gotowy):
     okres = profile[0].okresy[0]
     assert okres.kod_tytulu == "05 11 00"  # sformatowany do czytania
     assert okres.kod_tytulu_opis == (
-        "Osoba współpracująca z osobą prowadzącą pozarolniczą działalność gospodarczą "
-        "(nie tytuł właściciela działalności)"
+        "Osoba współpracująca z osobą prowadzącą pozarolniczą działalność "
+        "oraz osobą fizyczną, o której mowa w art. 18 ust. 1 ustawy z 6.03.2018 r. "
+        "Prawo przedsiębiorców (nie tytuł właściciela działalności)"
     )
     assert okres.biezacy is True
     conn.close()

@@ -763,7 +763,7 @@ def wylicz_narastajaco(
                 stawka_pit=modul.PIT_LINIOWY_STAWKA,
                 limit_odliczenia_roczny=modul.SKLADKA_ZDROWOTNA_LIMIT_ODLICZENIA_ROCZNY,
             )
-        # Art. 44 ust. 3f: zaliczka za miesiąc to różnica między podatkiem
+        # Art. 44 ust. 3f (liniowy) i ust. 3 pkt 3 (skala): zaliczka za miesiąc to różnica między podatkiem
         # narastająco a SUMĄ NALEŻNYCH zaliczek za poprzednie miesiące, nie między
         # dwoma podatkami narastająco. Miesiąc ze stratą daje różnicę ujemną,
         # a zaliczka nie bywa ujemna: wtedy 0, a nadpłata zostaje w sumie.

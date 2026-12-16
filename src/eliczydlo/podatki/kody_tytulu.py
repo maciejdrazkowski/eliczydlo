@@ -55,7 +55,8 @@ _OPISY: dict[str, str] = {
     ),
     "051100": (
         "Osoba współpracująca z osobą prowadzącą pozarolniczą działalność "
-        "gospodarczą (nie tytuł właściciela działalności)"
+        "oraz osobą fizyczną, o której mowa w art. 18 ust. 1 ustawy z 6.03.2018 r. "
+        "Prawo przedsiębiorców (nie tytuł właściciela działalności)"
     ),
     "051200": (
         "Osoba prowadząca pozarolniczą działalność gospodarczą z ustalonym "

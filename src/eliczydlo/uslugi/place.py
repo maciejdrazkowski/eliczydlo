@@ -1130,15 +1130,15 @@ def _sprawdz_progi(
     ograniczenie_roczne: Decimal,
     rok: int,
 ) -> None:
-    """Progi kwotowe narastająco w roku: próg skali dla przychodów (art. 27
-    ust. 1 ustawy o PIT) i roczne ograniczenie podstawy E/R — 30-krotność
+    """Progi kwotowe narastająco w roku: próg skali dla przychodów (art. 32
+    ust. 2 pkt 1 i 2 ustawy o PIT) i roczne ograniczenie podstawy E/R — 30-krotność
     (art. 19 ust. 1 u.s.u.s.). Obie odmowy nazywają kwotę narastającą; pełne
     liczenie ponad progami (32%/koniec naliczania składek) to późniejsza warstwa."""
     if przychod > prog_skali:
         raise NieprawidloweDaneError(
             f"Przychody tej osoby w roku {rok} po dodaniu pozycji wyniosłyby "
             f"{przychod} zł i przekroczyły próg skali {prog_skali} zł "
-            "(art. 27 ust. 1 ustawy o PIT). Program nie liczy zaliczki z dwiema "
+            "(art. 32 ust. 2 pkt 1 i 2 ustawy o PIT). Program nie liczy zaliczki z dwiema "
             "stawkami — rozliczenie ponad progiem jest poza zakresem.",
             kod="place.prog",
         )
