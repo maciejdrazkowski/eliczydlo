@@ -634,7 +634,7 @@ def test_miesiace_zaliczek_kwartalnych_licza_sie_od_poczatku_okresu(spolka) -> N
     Mierzone na okresie ZACZYNAJĄCYM SIĘ W LIPCU, bo dla roku
     kalendarzowego obie reguły dają ten sam wynik i test niczego by nie
     odróżnił."""
-    conn, _okres_id, _ = spolka
+    _cfg, conn, _okres_id, _ = spolka
     kontekst = kontekst_testowy("okres łamany")
     lamany_id = uslugi_ksiegi.otworz_okres_obrotowy(
         conn,
@@ -829,15 +829,12 @@ def test_strata_daje_podstawe_zero_i_zostaje_wykazana(spolka) -> None:
     assert ewidencja.strata_podatkowa == -ewidencja.dochod.dochod
 
 
-def test_wydruk_lezy_w_20_biezace(spolka, tmp_path: Path) -> None:
+def test_wydruk_lezy_w_20_biezace(spolka) -> None:
     """`20_BIEZACE/`, a nie `dane/eksport/` — to samo rozstrzygnięcie, co
     przy sprawozdaniu finansowym: zestawienie, z którego wypełnia się
     CIT-8, jest dokumentem roku, a nie zrzutem roboczym."""
-    from eliczydlo.core import config as core_config
-
     cfg, conn, okres_id, _ = spolka
     _wpisz_roznice(conn, okres_id)
-    cfg = core_config.wczytaj(sciezka_config=tmp_path / "spolka" / "config.toml")
 
     ewidencja = uslugi_cit.ewidencja_roczna(cfg, conn, okres_id=okres_id)
     sciezka = uslugi_cit.eksportuj_ewidencje_roczna(cfg, ewidencja)

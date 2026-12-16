@@ -72,6 +72,10 @@ _HISTORIA = (
     "`dane/eksport/dziennik-zdarzen.jsonl` albo z bazy"
 )
 _TYLKO_OKNO: dict[Klucz, str] = {
+    ("eliczydlo.uslugi.cit", "kurs_roku_art38ae"): (
+        "odczyt zapisanego kursu NBP roku na karcie „Kurs NBP do progu art. 38ae” (okno i strona); "
+        "czysty odczyt dziennika okresu, a zapis kursu idzie przez `cit art38ae kurs`."
+    ),
     ("eliczydlo.uslugi.cit8", "wiersze_strat"): (
         "odczyt tabeli strat CIT (rok powstania, kwota, źródło, odliczenia) na stronie CIT; "
         "CLI nie wypisuje strat, zapis i odliczenie idą przez `cit cit8 strata`."
@@ -549,6 +553,8 @@ _ADAPTERY_Z_DROGA_CLI = frozenset(
         (_MODUL_ADAPTERA, "skoryguj_umowe_placowa"),
         (_MODUL_ADAPTERA, "zapisz_podstawe_etatu"),
         (_MODUL_ADAPTERA, "lista_podstaw_etatu"),
+        (_MODUL_ADAPTERA, "ustaw_dzialalnosc_art38ae_cit"),
+        (_MODUL_ADAPTERA, "zapisz_kurs_roku_art38ae_cit"),
     }
 )
 
