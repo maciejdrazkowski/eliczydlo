@@ -60,6 +60,8 @@
       {{ pole("wymiar_etatu", "Wymiar etatu (tylko umowa o pracę, wymagane)", wymagane=False, podpowiedz="licznik/mianownik, np. 1/2") }}
       {{ wybierz("zarzad_inny_platnik", "Członek zarządu także u innego płatnika (tylko powołanie)", opcje_zarzadu_inny, wymagane=False) }}
       {{ wybierz("pit2", "PIT-2", opcje_pit2) }}
+      {{ wybierz("pit2_platnikow", "PIT-2: liczba płatników", opcje_pit2_platnikow, wymagane=False) }}
+      {{ wybierz("wniosek_31c", "Wniosek o niepobieranie zaliczek (art. 31c)", opcje_wniosek_31c, wymagane=False) }}
       {{ wybierz("ppk", "PPK", opcje_ppk) }}
       <p class="pole"><label class="zaznacz"><input type="checkbox" name="dobrowolne_chorobowe" value="1"> Dobrowolne chorobowe (tylko umowa zlecenia)</label></p>
       {{ wybierz("oswiadczenie", "Oświadczenie o innym tytule", opcje_oswiadczenia) }}
@@ -81,6 +83,8 @@
       {{ pole("wymiar_etatu", "Wymiar etatu (tylko umowa o pracę, wymagane)", wymagane=False, prefiks="skoryguj-", podpowiedz="licznik/mianownik, np. 1/2") }}
       {{ wybierz("zarzad_inny_platnik", "Członek zarządu także u innego płatnika (tylko powołanie)", opcje_zarzadu_inny, prefiks="skoryguj-", wymagane=False) }}
       {{ wybierz("pit2", "PIT-2", opcje_pit2, prefiks="skoryguj-") }}
+      {{ wybierz("pit2_platnikow", "PIT-2: liczba płatników", opcje_pit2_platnikow, prefiks="skoryguj-", wymagane=False) }}
+      {{ wybierz("wniosek_31c", "Wniosek o niepobieranie zaliczek (art. 31c)", opcje_wniosek_31c, prefiks="skoryguj-", wymagane=False) }}
       {{ wybierz("ppk", "PPK", opcje_ppk, prefiks="skoryguj-") }}
       <p class="pole"><label class="zaznacz"><input type="checkbox" name="dobrowolne_chorobowe" value="1"> Dobrowolne chorobowe (tylko umowa zlecenia)</label></p>
       {{ wybierz("oswiadczenie", "Oświadczenie o innym tytule", opcje_oswiadczenia, prefiks="skoryguj-") }}

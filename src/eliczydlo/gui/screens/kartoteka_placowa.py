@@ -87,6 +87,7 @@ _WYBIERZ = "__wybierz__"
 _RODZAJE: tuple[tuple[str, str], ...] = (
     ("umowa_o_prace", "Umowa o pracę"),
     ("umowa_zlecenia", "Umowa zlecenia"),
+    ("umowa_o_dzielo", "Umowa o dzieło"),
     ("powolanie", "Powołanie (członek zarządu)"),
 )
 _ODPLATNOSC: tuple[tuple[str, str], ...] = (("tak", "Tak, wypłacana"), ("nie", "Nie, nieodpłatna"))
@@ -94,15 +95,22 @@ _KODY: tuple[tuple[str, str], ...] = (
     ("011000", "011000 — umowa o pracę"),
     ("041100", "041100 — umowa zlecenia"),
     ("225000", "225000 — powołanie z wynagrodzeniem"),
-    ("", "brak — powołanie nieodpłatne"),
+    ("", "brak — bez kodu (powołanie nieodpłatne, umowa o dzieło)"),
 )
 _KUP: tuple[tuple[str, str], ...] = (
     ("podstawowe", "Podstawowe"),
     ("podwyzszone", "Podwyższone"),
-    ("procent20", "20% (zlecenie)"),
+    ("procent20", "20% (zlecenie, dzieło)"),
+    ("tworca", "50% z praw autorskich (twórca)"),
     ("brak", "Brak"),
 )
 _PIT2: tuple[tuple[str, str], ...] = (("tak", "Tak"), ("nie", "Nie"))
+_PIT2_PLATNIKOW: tuple[tuple[str, str], ...] = (
+    ("1", "Jeden płatnik (1/12)"),
+    ("2", "Dwóch płatników (1/24)"),
+    ("3", "Trzech płatników (1/36)"),
+)
+_WNIOSEK_31C: tuple[tuple[str, str], ...] = (("nie", "Nie"), ("tak", "Tak"))
 _ZARZAD_INNY: tuple[tuple[str, str], ...] = (("tak", "Tak"), ("nie", "Nie"))
 _PPK: tuple[tuple[str, str], ...] = (
     ("nie_uczestniczy", "Nie uczestniczy"),
@@ -165,6 +173,8 @@ class _DodajUmoweDialog(QDialog):
         self._rodzaj.currentIndexChanged.connect(self._odswiez_kup)
         self._odplatnosc.currentIndexChanged.connect(self._odswiez_kup)
         self._pit2 = _combo(_PIT2)
+        self._pit2_platnikow = _combo(_PIT2_PLATNIKOW)
+        self._wniosek_31c = _combo(_WNIOSEK_31C)
         self._ppk = _combo(_PPK)
         self._chorobowe = QCheckBox("Dobrowolne chorobowe (tylko umowa zlecenia)")
         self._oswiadczenie = _combo(_OSWIADCZENIA)
@@ -186,6 +196,8 @@ class _DodajUmoweDialog(QDialog):
         uklad_formularza.addRow("Wymiar etatu:", self._wymiar)
         uklad_formularza.addRow("Członek zarządu u innego płatnika:", self._zarzad_inny)
         uklad_formularza.addRow("PIT-2:", self._pit2)
+        uklad_formularza.addRow("PIT-2: liczba płatników:", self._pit2_platnikow)
+        uklad_formularza.addRow("Wniosek o niepobieranie zaliczek (art. 31c):", self._wniosek_31c)
         uklad_formularza.addRow("PPK:", self._ppk)
         uklad_formularza.addRow("", self._chorobowe)
         uklad_formularza.addRow("Oświadczenie o innym tytule:", self._oswiadczenie)
@@ -252,6 +264,8 @@ class _DodajUmoweDialog(QDialog):
             "kod_tytulu": _wybrane(self._kod),
             "kup": _wybrane(self._kup),
             "pit2": _wybrane(self._pit2) == "tak",
+            "pit2_platnikow": int(_wybrane(self._pit2_platnikow) or "1"),
+            "wniosek_31c": _wybrane(self._wniosek_31c) == "tak",
             "zarzad_inny_platnik": None
             if _wybrane(self._zarzad_inny) is None
             else _wybrane(self._zarzad_inny) == "tak",
@@ -287,6 +301,8 @@ class _SkorygujUmoweDialog(_DodajUmoweDialog):
             "" if umowa.zarzad_inny_platnik is None else "tak" if umowa.zarzad_inny_platnik else "nie",
         )
         self._ustaw_combo(self._pit2, "tak" if umowa.pit2 else "nie")
+        self._ustaw_combo(self._pit2_platnikow, str(umowa.pit2_platnikow))
+        self._ustaw_combo(self._wniosek_31c, "tak" if umowa.wniosek_31c else "nie")
         self._ustaw_combo(self._ppk, umowa.ppk)
         self._wymiar.setText(umowa.wymiar_etatu or "")
         self._chorobowe.setChecked("chorobowe" in umowa.zakres and umowa.rodzaj == "umowa_zlecenia")

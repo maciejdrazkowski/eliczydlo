@@ -241,3 +241,27 @@ def test_pole_godzin_i_podstawy_z_etatu_idzie_do_uslugi(klient, konto, csrf_sesj
     assert "komunikat-blad" in odp.text, odp.text
     assert "Podstawa z etatu dotyczy wyłącznie zlecenia" in odp.text
     assert wiersze(ustawienia, "SELECT id FROM pozycja_listy_plac") == []
+
+
+def test_pozycja_ze_strony_z_natura_samochodem_i_autorskimi(klient, konto, csrf_sesji, ustawienia):
+    """Strona wpisuje natura, samochód i udział autorski tą samą drogą co CLI: wiersz ma kwoty z usługi."""
+    _umowa(klient, csrf_sesji)
+    _stopa(klient, csrf_sesji)
+    lista_id = _utworz(klient, csrf_sesji, TOKEN + "u", ustawienia)
+    odp = klient.post(
+        f"{URL}/pozycja",
+        data={
+            "csrf": csrf_sesji,
+            "token_operacji": TOKEN + "p",
+            "lista_id": str(lista_id),
+            "umowa_id": str(_id_umowy(ustawienia)),
+            "brutto": "6000,00",
+            "data_rachunku": "",
+            "natura": "300,00",
+            "samochod": "do_60kw",
+            "samochod_dni": "10",
+            "autorskie": "",
+        },
+    )
+    assert "Dodano pozycję" in odp.text, odp.text
+    assert wiersze(ustawienia, "SELECT natura FROM pozycja_listy_plac") == [("383.33",)]

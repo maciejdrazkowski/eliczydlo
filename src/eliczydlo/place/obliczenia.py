@@ -54,6 +54,16 @@ def plec_z_pesel(pesel: str) -> str:
     return "kobieta" if int(pesel[9]) % 2 == 0 else "mezczyzna"
 
 
+def skladki_od_czesci_opodatkowanej(spoleczne: Decimal, *, brutto: Decimal, zwolniony: Decimal) -> Decimal:
+    """Składki E/R/C przypadające na część opodatkowaną przychodu. Część zwolniona z art. 21 ust. 1
+    pkt 148 nie zmniejsza podstawy (art. 26 ust. 1 pkt 2 lit. b ustawy o PIT), więc składki dzielą się
+    w proporcji przychodu opodatkowanego do brutto. Ta sama formuła liczy pozycję i wzór PIT-11."""
+    if not zwolniony:
+        return spoleczne
+    udzial = (brutto - zwolniony) / brutto
+    return _grosz(spoleczne * udzial)
+
+
 def wiek_na_dzien(urodzenie: date, dzien: date) -> int:
     """Wiek ukończony w dniu `dzien`."""
     return dzien.year - urodzenie.year - (
@@ -103,10 +113,33 @@ class Stawki:
     kup_procent_zlecenia: Decimal
     stawka_pit: Decimal
     stawka_pit_ii: Decimal
-    kwota_zmniejszajaca_miesieczna: Decimal
+    kwota_zmniejszajaca_roczna: Decimal
+    pit2_dzielnik_1: Decimal
+    pit2_dzielnik_2: Decimal
+    pit2_dzielnik_3: Decimal
     minimalne_wynagrodzenie: Decimal
     prog_skali: Decimal
     ograniczenie_roczne: Decimal
+    ryczalt_zlecenia_stawka: Decimal
+    ryczalt_zlecenia_prog: Decimal
+    zwolnienie_limit: Decimal
+    zwolnienie_wiek_do: Decimal
+    samochod_do_60kw: Decimal
+    samochod_pozostale: Decimal
+    kup_procent_tworca: Decimal
+    wniosek_31c_prog_dochodu: Decimal
+
+    def pomniejszenie_miesieczne(self, platnikow: int) -> Decimal:
+        """Miesięczne pomniejszenie zaliczki z art. 31b: roczna kwota zmniejszająca podzielona
+        przez dzielnik z rejestru (12 u jednego płatnika, 24 u dwóch, 36 u trzech)."""
+        dzielnik = {
+            1: self.pit2_dzielnik_1,
+            2: self.pit2_dzielnik_2,
+            3: self.pit2_dzielnik_3,
+        }.get(platnikow)
+        if dzielnik is None:
+            raise ValueError(f"Oświadczenie PIT-2 obejmuje 1-3 płatników, nie {platnikow}.")
+        return _grosz(self.kwota_zmniejszajaca_roczna / dzielnik)
 
     @classmethod
     def z_rejestru(cls, na_dzien: date) -> "Stawki":
@@ -137,14 +170,25 @@ class Stawki:
             kup_procent_zlecenia=r.wartosc(r.KUP_PROCENT_ZLECENIA, na_dzien),
             stawka_pit=r.wartosc(r.PIT_SKALA_STAWKA_I, na_dzien),
             stawka_pit_ii=r.wartosc(r.PIT_SKALA_STAWKA_II, na_dzien),
-            # 1/12 kwoty zmniejszającej (art. 32 ust. 6 ustawy o PIT, na
-            # oświadczenie PIT-2); rok 3600 zł daje 300 zł miesięcznie.
-            kwota_zmniejszajaca_miesieczna=_grosz(
-                r.wartosc(r.PIT_SKALA_KWOTA_ZMNIEJSZAJACA_ROCZNA, na_dzien) / 12
+            # Kwota zmniejszająca z art. 27 ust. 1 (roczna); miesięczne pomniejszenie
+            # z art. 31b zależy od liczby płatników, patrz `pomniejszenie_miesieczne`.
+            kwota_zmniejszajaca_roczna=r.wartosc(
+                r.PIT_SKALA_KWOTA_ZMNIEJSZAJACA_ROCZNA, na_dzien
             ),
+            pit2_dzielnik_1=r.wartosc(r.PIT2_DZIELNIK_1, na_dzien),
+            pit2_dzielnik_2=r.wartosc(r.PIT2_DZIELNIK_2, na_dzien),
+            pit2_dzielnik_3=r.wartosc(r.PIT2_DZIELNIK_3, na_dzien),
             minimalne_wynagrodzenie=r.wartosc(r.MINIMALNE_WYNAGRODZENIE, na_dzien),
             prog_skali=r.wartosc(r.PIT_SKALA_PROG, na_dzien),
             ograniczenie_roczne=r.wartosc(r.ZUS_KWOTA_OGRANICZENIA_ROCZNEJ, na_dzien),
+            ryczalt_zlecenia_stawka=r.wartosc(r.RYCZALT_ZLECENIA_STAWKA, na_dzien),
+            ryczalt_zlecenia_prog=r.wartosc(r.RYCZALT_ZLECENIA_PROG, na_dzien),
+            zwolnienie_limit=r.wartosc(r.ZWOLNIENIE_MLODYCH_LIMIT, na_dzien),
+            zwolnienie_wiek_do=r.wartosc(r.ZWOLNIENIE_MLODYCH_WIEK, na_dzien),
+            samochod_do_60kw=r.wartosc(r.SAMOCHOD_PRYWATNY_DO_60KW, na_dzien),
+            samochod_pozostale=r.wartosc(r.SAMOCHOD_PRYWATNY_POZOSTALE, na_dzien),
+            kup_procent_tworca=r.wartosc(r.KUP_PROCENT_TWORCA, na_dzien),
+            wniosek_31c_prog_dochodu=r.wartosc(r.WNIOSEK_31C_PROG_DOCHODU, na_dzien),
         )
 
 
@@ -176,6 +220,34 @@ class WynikPozycji:
     #: Zasiłek wypłacony przez płatnika (art. 20 ust. 2 ustawy o PIT): przychód z innych źródeł,
     #: bez składek społecznych i zdrowotnej, bez KUP. Wchodzi do podstawy zaliczki i do netto.
     zasilek_platnika: Decimal
+    #: Przychód zwolniony od podatku z art. 21 ust. 1 pkt 148 (ulga dla młodych); nie zmniejsza
+    #: składek ani zdrowotnej, tylko podstawę zaliczki.
+    zwolniony_art21: Decimal
+    #: Świadczenie w naturze (także samochód służbowy): część brutto, której nie wypłaca się w gotówce.
+    natura: Decimal
+    #: KUP 50% z praw autorskich (art. 22 ust. 9 pkt 3) w części KUP pozycji; 0 bez udziału.
+    kup_autorski: Decimal
+
+
+#: Silniki samochodu służbowego z art. 12 ust. 2a: do 60 kW i elektryczny (albo wodorowy) wchodzą w
+#: stawkę 250 zł, pozostałe w 400 zł.
+SILNIKI_SAMOCHODU: tuple[str, ...] = ("do_60kw", "powyzej_60kw", "elektryczny")
+
+
+def natura_samochodu(stawki: Stawki, silnik: str, dni: int | None) -> Decimal:
+    """Wartość miesięczna natury z prywatnego użytku samochodu służbowego (art. 12 ust. 2a–2b).
+
+    `dni` to None przy użyciu przez cały miesiąc (stawka miesięczna). Przy części miesiąca
+    wartość to 1/30 stawki za każdy dzień prywatnego użycia, zaokrąglona do grosza.
+    Silnik spoza `SILNIKI_SAMOCHODU` to ValueError: program nie zgaduje stawki."""
+    if silnik not in SILNIKI_SAMOCHODU:
+        raise ValueError(f"Nieznany silnik samochodu: {silnik!r}.")
+    stawka = stawki.samochod_pozostale if silnik == "powyzej_60kw" else stawki.samochod_do_60kw
+    if dni is None:
+        return stawka
+    if not 1 <= dni <= 30:
+        raise ValueError("Dni prywatnego użycia w części miesiąca to liczba od 1 do 30.")
+    return _grosz(stawka * dni / 30)
 
 
 def wylicz(
@@ -193,6 +265,13 @@ def wylicz(
     stawki: Stawki,
     limit_er: Decimal | None = None,
     dochod_narastajaco_przed: Decimal = ZERO,
+    zwolniony: Decimal = ZERO,
+    ryczalt: bool = False,
+    natura: Decimal = ZERO,
+    autorskie: Decimal = ZERO,
+    limit_kup_autorski: Decimal | None = None,
+    pit2_platnikow: int = 1,
+    bez_zaliczki: bool = False,
 ) -> WynikPozycji:
     """Kwoty jednej pozycji listy za PEŁNY miesiąc. Nieobecność wchodzi tylko przez
     `wynagrodzenie_chorobowe` (wynagrodzenie za czas choroby z listy), bez zmiany okresu.
@@ -208,6 +287,17 @@ def wylicz(
     w roku (30-krotność minus narastanie z zatwierdzonych list i tej roboczej). `None`
     znaczy brak limitu. Powyżej niego składki emerytalne i rentowe nie liczą się od
     nadwyżki, a chorobowe, wypadkowe i FGŚP liczą się od całej podstawy.
+
+    `dochod_narastajaco_przed` to dochód narastająco z zatwierdzonych list tego roku przed tym
+    miesiącem; od niego zależy, gdzie przebiega próg skali (art. 32 ust. 2 ustawy o PIT).
+
+    `zwolniony` to przychód z art. 21 ust. 1 pkt 148, który liczy usługa z rocznego limitu.
+    `ryczalt` wybiera zaliczkę 12% z art. 30 ust. 1 pkt 5a zamiast skali.
+
+    `brutto` to cały przychód pozycji, w tym `natura` (świadczenie w naturze: wchodzi do składek
+    i zaliczki, nie do gotówki). `autorskie` to część brutto z praw autorskich (KUP 50%);
+    `limit_kup_autorski` to pozostały roczny limit tego KUP z art. 22 ust. 9a. `pit2_platnikow`
+    (1-3) wybiera dzielnik pomniejszenia z art. 31b. `bez_zaliczki` to wniosek z art. 31c.
     """
     skladki_spoeczne = (
         "emerytalne" in zakres
@@ -257,45 +347,98 @@ def wylicz(
     # społeczne (art. 81 ust. 1 u.ś.o.z.); przy powołaniu składki społeczne
     # nie istnieją, więc podstawą jest samo wynagrodzenie (art. 81 ust. 5).
     podstawa_zdrowotnej = brutto - spoleczne_u
-    zdrowotna = _grosz(podstawa_zdrowotnej * stawki.stawka_zdrowotnej)
+    # Bez zakresu składek nie ma ubezpieczenia (umowa o dzieło): zdrowotna też nie idzie.
+    zdrowotna = _grosz(podstawa_zdrowotnej * stawki.stawka_zdrowotnej) if zakres else ZERO
 
-    if kup == "podstawowe":
-        kwota_kup = stawki.kup_podstawowe
-    elif kup == "podwyzszone":
-        kwota_kup = stawki.kup_podwyzszone
+    if natura < ZERO or natura > brutto:
+        raise ValueError("Świadczenie w naturze musi mieścić się w brutto pozycji.")
+    if autorskie < ZERO or autorskie > brutto:
+        raise ValueError("Przychód z praw autorskich musi mieścić się w brutto.")
+    if autorskie and ryczalt:
+        raise ValueError("KUP twórcy nie łączy się z ryczałtem 12%.")
+
+    # Składki i KUP dzielą się między część z praw autorskich a resztę według przychodu:
+    # składki przypadające na część autorską to proporcja składek E/R/C pozycji.
+    spoleczne_autorskie = _grosz(spoleczne_u * autorskie / brutto) if autorskie else ZERO
+    spoleczne_reszty = spoleczne_u - spoleczne_autorskie
+    reszta = brutto - autorskie
+    if kup == "podstawowe" or kup == "podwyzszone":
+        stala = stawki.kup_podstawowe if kup == "podstawowe" else stawki.kup_podwyzszone
+        # Stały KUP nie idzie od samego udziału autorskiego: przy całym przychodzie z praw
+        # autorskich reszta jest zero i KUP reszty też.
+        kup_reszty = stala if (reszta > ZERO or not autorskie) else ZERO
     elif kup == "procent20":
         # Art. 22 ust. 9 pkt 4 ustawy o PIT: 20% przychodu POMNIESZONEGO
         # o potrącone składki emerytalne, rentowe i chorobowe.
-        kwota_kup = _grosz(podstawa_zdrowotnej * stawki.kup_procent_zlecenia)
+        kup_reszty = _grosz((reszta - spoleczne_reszty) * stawki.kup_procent_zlecenia)
     elif kup == "brak":
-        kwota_kup = ZERO
+        kup_reszty = ZERO
     else:
         raise ValueError(f"Nieznany rodzaj KUP: {kup!r}.")
 
-    # Podstawa PIT: świadczenie pomniejszone o KUP i o składki społeczne
-    # (art. 41 ust. 1 ustawy o PIT), zaokrąglona do pełnych złotych.
-    # Zasiłek płatnika (art. 20 ust. 2 ustawy o PIT, przychód z innych źródeł) wchodzi do
-    # przychodu bez składek społecznych (art. 18 ust. 2 u.s.u.s.) i bez KUP.
-    podstawa_pit = _zlote(brutto + zasilek_platnika - spoleczne_u - kwota_kup)
-    # Art. 32 ust. 2 pkt 1-3 ustawy o PIT: dochód narastająco do progu skali liczy się 12 %,
-    # nadwyżka nad progiem w miesiącu przekroczenia i w kolejnych miesiącach 32 %. Kwota
-    # zmniejszająca (1/12 z oświadczenia PIT-2) dotyczy tylko miesiąca w całości w pierwszym
-    # przedziale, bo ust. 3 pkt 1 mówi o zaliczkach 12 %.
-    w_pierwszym_przedziale = max(ZERO, min(podstawa_pit, stawki.prog_skali - dochod_narastajaco_przed))
-    nadwyzka_ponad_prog = podstawa_pit - w_pierwszym_przedziale
-    if nadwyzka_ponad_prog > ZERO:
-        pomniejszenie = ZERO
+    # Art. 22 ust. 9 pkt 3 ustawy o PIT: 50% przychodu z praw autorskich, od przychodu pomniejszonego
+    # o składki przypadające na tę część. Roczny limit (ust. 9a) przycina wołający.
+    kup_autorski = ZERO
+    if autorskie:
+        kup_autorski = _grosz((autorskie - spoleczne_autorskie) * stawki.kup_procent_tworca)
+        if limit_kup_autorski is not None:
+            kup_autorski = min(kup_autorski, max(ZERO, limit_kup_autorski))
+    kwota_kup = kup_reszty + kup_autorski
+
+    if zwolniony < ZERO or zwolniony > brutto:
+        raise ValueError("Przychód zwolniony musi mieścić się w brutto.")
+    przychod_opodatkowany = brutto - zwolniony
+    if ryczalt:
+        if zasilek_platnika:
+            raise ValueError("Ryczałt 12% nie łączy się z zasiłkiem płatnika w tej samej pozycji.")
+        # Art. 30 ust. 1 pkt 5a: 12% przychodu bez KUP i bez składek. Pomniejszenie z PIT-2
+        # nie dotyczy ryczałtu, bo art. 31b ust. 1 wymienia tylko art. 32, 34 ust. 3,
+        # 35 ust. 1 pkt 1–4 i 7–9 oraz art. 41 ust. 1.
+        kwota_kup = ZERO
+        kup_autorski = ZERO
+        podstawa_pit = _zlote(przychod_opodatkowany)
+        zaliczka = _zlote(przychod_opodatkowany * stawki.ryczalt_zlecenia_stawka)
     else:
-        pomniejszenie = stawki.kwota_zmniejszajaca_miesieczna if pit2 else ZERO
-    zaliczka = max(
-        ZERO,
-        _zlote(
-            w_pierwszym_przedziale * stawki.stawka_pit
-            + nadwyzka_ponad_prog * stawki.stawka_pit_ii
-            - pomniejszenie
-        ),
-    )
-    netto = brutto + zasilek_platnika - spoleczne_u - zdrowotna - zaliczka
+        # Składki społeczne i KUP przypadające na część zwolnioną nie zmniejszają
+        # podstawy (art. 26 ust. 1 pkt 2 lit. b ustawy o PIT: odliczenia nie dotyczą
+        # składek, których podstawę stanowi przychód zwolniony). Część opodatkowaną
+        # obciążają w proporcji przychodu opodatkowanego do brutto.
+        if zwolniony:
+            udzial = przychod_opodatkowany / brutto
+            spoleczne_pit = skladki_od_czesci_opodatkowanej(spoleczne_u, brutto=brutto, zwolniony=zwolniony)
+            kwota_kup = _grosz(kwota_kup * udzial)
+            kup_autorski = _grosz(kup_autorski * udzial)
+        else:
+            spoleczne_pit = spoleczne_u
+        # Podstawa PIT: świadczenie pomniejszone o KUP i o składki społeczne
+        # (art. 41 ust. 1 ustawy o PIT), zaokrąglona do pełnych złotych.
+        # Zasiłek płatnika (art. 20 ust. 2 ustawy o PIT, przychód z innych źródeł) wchodzi do
+        # przychodu bez składek społecznych (art. 18 ust. 2 u.s.u.s.) i bez KUP.
+        podstawa_pit = _zlote(
+            przychod_opodatkowany + zasilek_platnika - spoleczne_pit - kwota_kup
+        )
+        # Art. 32 ust. 2 pkt 1-3 ustawy o PIT: dochód narastająco do progu skali liczy się 12 %,
+        # nadwyżka nad progiem w miesiącu przekroczenia i w kolejnych miesiącach 32 %. Pomniejszenie
+        # z art. 31b dotyczy tylko miesiąca w całości w pierwszym przedziale, bo ust. 3 pkt 1 mówi
+        # o zaliczkach 12 %.
+        w_pierwszym_przedziale = max(ZERO, min(podstawa_pit, stawki.prog_skali - dochod_narastajaco_przed))
+        nadwyzka_ponad_prog = podstawa_pit - w_pierwszym_przedziale
+        if nadwyzka_ponad_prog > ZERO:
+            pomniejszenie = ZERO
+        else:
+            pomniejszenie = stawki.pomniejszenie_miesieczne(pit2_platnikow) if pit2 else ZERO
+        zaliczka = max(
+            ZERO,
+            _zlote(
+                w_pierwszym_przedziale * stawki.stawka_pit
+                + nadwyzka_ponad_prog * stawki.stawka_pit_ii
+                - pomniejszenie
+            ),
+        )
+        if bez_zaliczki:
+            zaliczka = ZERO
+    # Netto to gotówka: natura nie jest wypłacana, więc odejmuje się ją od brutto.
+    netto = brutto - natura + zasilek_platnika - spoleczne_u - zdrowotna - zaliczka
 
     e_p = _grosz(podstawa_er * stawki.udzial_emerytalny_platnika) \
         if "emerytalne" in zakres else ZERO
@@ -365,4 +508,7 @@ def wylicz(
         fgsp=fgsp,
         koszt_pracodawcy=koszt_pracodawcy,
         zasilek_platnika=zasilek_platnika,
+        zwolniony_art21=zwolniony,
+        natura=natura,
+        kup_autorski=kup_autorski,
     )

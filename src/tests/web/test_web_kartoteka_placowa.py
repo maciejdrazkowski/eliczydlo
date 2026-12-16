@@ -323,3 +323,22 @@ def test_student_do_26_z_oswiadczeniem_daje_zakres_zdrowotne_bez_pesel_w_dzienni
     # PESEL studentki (ten, który poszedł do formularza) nie wraca ani na stronę, ani do dziennika.
     assert PESEL_STUDENTKA not in odp.text
     assert PESEL_STUDENTKA not in str(wiersze(ustawienia, "SELECT * FROM dziennik_zdarzen"))
+
+
+def test_dzielo_z_kup_tworcy_ze_strony_bez_kodu_i_skladek(klient, konto, csrf_sesji, ustawienia):
+    odp = _umowa(
+        klient, csrf_sesji, rodzaj="umowa_o_dzielo", kup="tworca", kod_tytulu="brak",
+        pit2="nie", wymiar_etatu="",
+    )
+    assert odp.status_code == 200 and "Zapisano umowę" in odp.text, odp.text
+    assert wiersze(ustawienia, "SELECT rodzaj, kup, kod_tytulu FROM umowa_placowa") == [
+        ("umowa_o_dzielo", "tworca", None)
+    ]
+    assert wiersze(ustawienia, "SELECT COUNT(*) FROM zakres_skladek_umowy") == [(0,)]
+
+
+def test_pit2_dla_dwoch_platnikow_bez_oswiadczenia_odmawia_bez_wiersza(klient, konto, csrf_sesji, ustawienia):
+    odp = _umowa(klient, csrf_sesji, pit2="nie", pit2_platnikow="2")
+    assert "Zapisano umowę" not in odp.text
+    assert "oświadczenia PIT-2" in odp.text, odp.text
+    assert wiersze(ustawienia, "SELECT COUNT(*) FROM umowa_placowa") == [(0,)]

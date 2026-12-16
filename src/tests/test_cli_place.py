@@ -317,6 +317,54 @@ def test_zbieg_z_podstawa_ponizej_minimum_odmawia_przez_cli(repo, monkeypatch, c
     assert _zapytaj(repo, "SELECT COUNT(*) FROM pozycja_listy_plac")[0][0] == 0
 
 
+def test_dzielo_z_kup_tworcy_bez_skladek_przez_cli(repo, monkeypatch):
+    """Umowa o dzieło (art. 13 pkt 8) nie niesie składek ZUS, więc zakres jest pusty i nie ma kodu tytułu."""
+    assert _dodaj_umowe(
+        repo, monkeypatch, PESEL_ANNA,
+        "--imie", "Anna", "--nazwisko", "Testowa", "--rodzaj", "umowa_o_dzielo",
+        "--od", "2027-01-01", "--kup", "tworca", "--pit2", "nie", "--ppk", "nie_uczestniczy",
+    ) == 0
+    assert [tuple(w) for w in _zapytaj(repo, "SELECT rodzaj, kup, kod_tytulu FROM umowa_placowa")] == [
+        ("umowa_o_dzielo", "tworca", None)
+    ]
+    assert _zapytaj(repo, "SELECT COUNT(*) FROM zakres_skladek_umowy")[0][0] == 0
+
+
+def test_pit2_platnikow_bez_oswiadczenia_odmawia(repo, monkeypatch, capsys):
+    assert _dodaj_umowe(
+        repo, monkeypatch, PESEL_ANNA,
+        "--imie", "Anna", "--nazwisko", "Testowa", "--rodzaj", "umowa_o_prace", "--wymiar-etatu", "1/1",
+        "--od", "2026-01-01", "--kod", "011000", "--kup", "podstawowe",
+        "--pit2", "nie", "--pit2-platnikow", "2", "--ppk", "nie_uczestniczy",
+    ) == 1
+    assert "oświadczenia PIT-2" in capsys.readouterr().out
+    assert _zapytaj(repo, "SELECT COUNT(*) FROM umowa_placowa")[0][0] == 0
+
+
+def test_natura_samochod_i_autorskie_na_pozycji_przez_cli(repo, monkeypatch, capsys):
+    """Natura 300 zł i samochód do 60 kW przez 10 dni (250 × 10 / 30 = 83,33), udział autorski 1000 zł."""
+    assert _dodaj_umowe(
+        repo, monkeypatch, PESEL_ANNA,
+        "--imie", "Anna", "--nazwisko", "Testowa", "--rodzaj", "umowa_o_prace", "--wymiar-etatu", "1/1",
+        "--od", "2026-01-01", "--kod", "011000", "--kup", "tworca",
+        "--pit2", "nie", "--ppk", "nie_uczestniczy",
+    ) == 0
+    assert _uruchom(
+        repo, "place", "stopa-wypadkowa", "dodaj",
+        "--od", "2026-01-01", "--stopa", "1,67",
+        "--podstawa", "art. 28 ust. 1 ustawy wypadkowej",
+    ) == 0
+    assert _uruchom(
+        repo, "place", "lista", "utworz",
+        "--miesiac", "2026-11", "--data-wyplaty", "2026-12-10", "--numer", "11/2026",
+    ) == 0
+    assert _uruchom(
+        repo, "place", "lista", "pozycja", "--lista", "1", "--umowa", "1", "--brutto", "6000,00",
+        "--natura", "300,00", "--samochod", "do_60kw", "--samochod-dni", "10", "--autorskie", "1000,00",
+    ) == 0
+    natura, autorskie = _zapytaj(repo, "SELECT natura, kup_autorski FROM pozycja_listy_plac")[0]
+    assert natura == "383.33"
+    assert autorskie not in (None, "0", "0.00")
 def test_zlecenie_ponizej_minimalnej_stawki_godzinowej_odmawia_przez_cli(repo, monkeypatch, capsys):
     # 3000 zł / 100 godz. = 30,00 zł < 31,40 zł (minimalna stawka godzinowa 2026, art. 8a ust. 1).
     assert _dodaj_umowe(

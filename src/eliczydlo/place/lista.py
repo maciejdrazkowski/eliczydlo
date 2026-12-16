@@ -55,6 +55,9 @@ KWOTY_POZYCJI: tuple[str, ...] = (
     "fgsp",
     "koszt_pracodawcy",
     "zasilek_platnika",
+    "zwolniony_art21",
+    "natura",
+    "kup_autorski",
 )
 
 _KOLUMNY_POZYCJI = (
@@ -112,6 +115,9 @@ class PozycjaListy:
     fgsp: Decimal
     koszt_pracodawcy: Decimal
     zasilek_platnika: Decimal
+    zwolniony_art21: Decimal
+    natura: Decimal
+    kup_autorski: Decimal
 
     kod_tytulu: str | None
     #: Data rachunku zlecenia albo zarządu (dowód kosztu w KPiR); None, gdy nie wpisano.
@@ -207,7 +213,9 @@ def wstaw_pozycje(
 ) -> int:
     """Zapisuje pozycję z kwotami `place.obliczenia.WynikPozycji` jako słownikiem
     po nazwach z `KWOTY_POZYCJI`. Kod tytułu wstawia dopiero zatwierdzenie.
-    `podstawa_etatu` i `godziny` to wejścia pozycji, zapisane z dwoma miejscami po przecinku."""
+    `podstawa_etatu` i `godziny` to wejścia pozycji, zapisane z dwoma miejscami po przecinku.
+    Przed przecinkiem są co najmniej dwie cyfry (zero wiodące przy jednocyfrowych), bo CHECK
+    kolumn z migracji 0147 odrzuca zapis jednej cyfry, np. „4.00”."""
     kolumny = ", ".join(KWOTY_POZYCJI)
     placeholdery = ", ".join("?" for _ in KWOTY_POZYCJI)
     wartosci = [str(kwoty[nazwa]) for nazwa in KWOTY_POZYCJI]
@@ -219,8 +227,8 @@ def wstaw_pozycje(
             umowa_id,
             *wartosci,
             None if data_rachunku is None else data_rachunku.isoformat(),
-            None if podstawa_etatu is None else f"{podstawa_etatu:.2f}",
-            None if godziny is None else f"{godziny:.2f}",
+            None if podstawa_etatu is None else f"{podstawa_etatu:05.2f}",
+            None if godziny is None else f"{godziny:05.2f}",
         ),
     )
     return wymagany_lastrowid(kursor)
@@ -296,19 +304,64 @@ def narastajaco_osoby(
     )
 
 
-def dochod_pit_narastajaco_osoby(conn: sqlite3.Connection, ubezpieczony_id: int, *, rok: int) -> Decimal:
-    """Dochod PIT (podstawa zaliczki po KUP i składkach) osoby z POZYCJI LIST ZATWIERDZONYCH,
-    narastająco w roku wypłaty. Od niego zależy, która część zaliczki wchodzi w 32 %
-    (art. 32 ust. 2 ustawy o PIT). Pozycje list roboczych się nie liczą, jak w `narastajaco_osoby`."""
+#: Kolumny pozycji, z których sumuje się osobą w roku wypłaty (art. 21 ust. 44, art. 22 ust. 9a,
+#: art. 31c ust. 3). Tylko te nazwy trafiają do SQL.
+_KOLUMNY_ROCZNE = frozenset({"zwolniony_art21", "podstawa_pit"})
+
+
+def suma_roku_wyplaty_osoby(
+    conn: sqlite3.Connection, ubezpieczony_id: int, *, rok: int, kolumna: str
+) -> Decimal:
+    """Suma kolumny `kolumna` pozycji osoby z ZATWIERDZONYCH list z wypłatą w `rok`
+    (przychód powstaje w dniu wypłaty). Pozycje list roboczych nie wchodzą do sumy."""
+    if kolumna not in _KOLUMNY_ROCZNE:
+        raise ValueError(f"Nieznana kolumna roczna: {kolumna!r}.")
     wiersze = conn.execute(
-        "SELECT p.podstawa_pit FROM pozycja_listy_plac AS p JOIN lista_plac AS l ON l.id = p.lista_plac_id "
-        "WHERE l.status = 'zatwierdzona' AND substr(l.data_wyplaty, 1, 4) = ? "
+        f"SELECT p.{kolumna} "
+        "FROM pozycja_listy_plac AS p JOIN lista_plac AS l ON l.id = p.lista_plac_id "
+        "WHERE l.status = 'zatwierdzona' "
+        "AND substr(l.data_wyplaty, 1, 4) = ? "
         "AND p.umowa_placowa_id IN "
         "(SELECT id FROM umowa_placowa WHERE ubezpieczony_id = ?)",
         (str(rok), ubezpieczony_id),
     ).fetchall()
     # Suma w Pythonie z Decimal, jak w `narastajaco_osoby`: SUM() w SQLite gubi grosze.
     return sum((Decimal(w[0]) for w in wiersze), Decimal(0))
+
+
+def dochod_pit_narastajaco_osoby(conn: sqlite3.Connection, ubezpieczony_id: int, *, rok: int) -> Decimal:
+    """Dochod PIT (podstawa zaliczki po KUP i składkach) osoby z POZYCJI LIST ZATWIERDZONYCH,
+    narastająco w roku wypłaty. Od niego zależy, która część zaliczki wchodzi w 32 %
+    (art. 32 ust. 2 ustawy o PIT). Pozycje list roboczych się nie liczą, jak w `narastajaco_osoby`."""
+    return suma_roku_wyplaty_osoby(conn, ubezpieczony_id, rok=rok, kolumna="podstawa_pit")
+
+
+def obciazenie_limitu_kup_roku(conn: sqlite3.Connection, ubezpieczony_id: int, *, rok: int) -> Decimal:
+    """Suma z zatwierdzonych list roku wypłaty, która zajmuje roczny limit art. 22 ust. 9a: KUP z ust. 9
+    pkt 1–3 i przychód zwolniony ze stosunku pracy (ust. 9aa). KUP pracownika jest w kolumnie `kup`
+    razem z częścią autorską, więc część autorską liczy się tylko raz. Zlecenie i dzieło z KUP 20%
+    (pkt 4) i powołanie (pkt 5) limitu nie zajmują; zwolnienie z zlecenia (pkt 148 lit. b) też nie."""
+    wiersze = conn.execute(
+        "SELECT p.kup, p.kup_autorski, p.zwolniony_art21, u.rodzaj "
+        "FROM pozycja_listy_plac AS p JOIN lista_plac AS l ON l.id = p.lista_plac_id "
+        "JOIN umowa_placowa AS u ON u.id = p.umowa_placowa_id "
+        "WHERE l.status = 'zatwierdzona' AND substr(l.data_wyplaty, 1, 4) = ? "
+        "AND u.ubezpieczony_id = ?",
+        (str(rok), ubezpieczony_id),
+    ).fetchall()
+    suma = Decimal(0)
+    for kup, kup_autorski, zwolniony, rodzaj in wiersze:
+        if rodzaj == "umowa_o_prace":
+            suma += Decimal(kup) + Decimal(zwolniony)
+        else:
+            suma += Decimal(kup_autorski)
+    return suma
+
+
+def zwolniono_narastajaco_osoby(conn: sqlite3.Connection, ubezpieczony_id: int, *, rok: int) -> Decimal:
+    """Suma przychodów zwolnionych z art. 21 ust. 1 pkt 148 osoby z ZATWIERDZONYCH list, według
+    roku wypłaty (przychód powstaje w dniu wypłaty), tak jak limit z art. 21 ust. 44."""
+    return suma_roku_wyplaty_osoby(conn, ubezpieczony_id, rok=rok, kolumna="zwolniony_art21")
 
 
 def umowa_ma_pozycje_w_miesiacu(conn: sqlite3.Connection, umowa_id: int, miesiac_naleznosci: str) -> bool:

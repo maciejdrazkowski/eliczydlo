@@ -244,3 +244,16 @@ def test_okno_pokazuje_umowy_na_obu_formach(qtbot, tmp_path, pomost_zadan, forma
     finally:
         watek.zatrzymaj()
         watek.wait()
+
+
+def test_dialog_umowy_niesie_liczbe_platnikow_pit2_i_wniosek_31c(qtbot):
+    """Okno przekazuje liczbę płatników z PIT-2 (art. 31b ust. 3) i wniosek z art. 31c do tej samej usługi co CLI."""
+    dialog = modul_ekranu._DodajUmoweDialog()
+    qtbot.addWidget(dialog)
+    dialog._pit2_platnikow.setCurrentIndex(dialog._pit2_platnikow.findData("3"))
+    dialog._wniosek_31c.setCurrentIndex(dialog._wniosek_31c.findData("tak"))
+
+    dane = dialog.dane()
+
+    assert dane["pit2_platnikow"] == 3
+    assert dane["wniosek_31c"] is True

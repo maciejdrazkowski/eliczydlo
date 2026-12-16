@@ -218,6 +218,24 @@ PIT_SKALA_KWOTA_ZMNIEJSZAJACA_ROCZNA = "pit_skala_kwota_zmniejszajaca_roczna"
 KUP_PODSTAWOWE = "kup_podstawowe"
 KUP_PODWYZSZONE = "kup_podwyzszone"
 KUP_PROCENT_ZLECENIA = "kup_procent_zlecenia"
+RYCZALT_ZLECENIA_STAWKA = "ryczalt_zlecenia_stawka"
+RYCZALT_ZLECENIA_PROG = "ryczalt_zlecenia_prog"
+ZWOLNIENIE_MLODYCH_LIMIT = "zwolnienie_mlodych_limit"
+ZWOLNIENIE_MLODYCH_WIEK = "zwolnienie_mlodych_wiek"
+#: Samochód służbowy do celów prywatnych (art. 12 ust. 2a pkt 1 i 2): wartość miesięczna
+#: natury, zależna od mocy silnika albo napędu elektrycznego.
+SAMOCHOD_PRYWATNY_DO_60KW = "samochod_prywatny_do_60kw"
+SAMOCHOD_PRYWATNY_POZOSTALE = "samochod_prywatny_pozostale"
+#: KUP 50% przychodu z praw autorskich (art. 22 ust. 9 pkt 3). Roczny limit tych kosztów
+#: to pierwszy przedział skali (art. 22 ust. 9a), czytany z PIT_SKALA_PROG.
+KUP_PROCENT_TWORCA = "kup_procent_tworca"
+#: Dzielniki kwoty zmniejszającej z art. 31b ust. 1 i 3: 1/12 u jednego płatnika, 1/24 u dwóch,
+#: 1/36 u trzech. Roczna kwota zmniejszająca dzielona przez dzielnik daje miesięczne pomniejszenie.
+PIT2_DZIELNIK_1 = "pit2_dzielnik_1"
+#: Próg dochodu u płatnika, po którym wniosek o niepobieranie zaliczek przestaje działać (art. 31c ust. 2 i 3).
+WNIOSEK_31C_PROG_DOCHODU = "wniosek_31c_prog_dochodu"
+PIT2_DZIELNIK_2 = "pit2_dzielnik_2"
+PIT2_DZIELNIK_3 = "pit2_dzielnik_3"
 #: Danina solidarnościowa — art. 30h ustawy o PIT. Dwa klucze, nie
 #: jeden, z tego samego powodu co skala wyżej: próg i stawka to dwie
 #: niezależne liczby, które ustawa mogłaby kiedyś zmienić osobno.
@@ -1449,6 +1467,164 @@ REGULY: tuple[Regula, ...] = (
             Podstawa("DU/1991/350", "art. 22 ust. 9 pkt 4"),
         ),
     ),
+    Regula(
+        klucz=RYCZALT_ZLECENIA_STAWKA,
+        wartosc=Decimal("0.12"),
+        obowiazuje_od=date(2022, 1, 1),
+        obowiazuje_do=None,
+        zrodlo=(
+            "art. 30 ust. 1 pkt 5a ustawy o PIT (t.j. Dz.U. 2026 poz. 592): "
+            "zaliczka 12% przychodu z umów z art. 13 pkt 2 i 5–9, gdy należność "
+            "z umowy zawartej z osobą niebędącą pracownikiem płatnika nie "
+            "przekracza progu z tego przepisu. Sprawdzone 16.12.2026"
+        ),
+        podstawy=(
+            Podstawa("DU/1991/350", "art. 30 ust. 1 pkt 5a"),
+        ),
+    ),
+    Regula(
+        klucz=RYCZALT_ZLECENIA_PROG,
+        wartosc=Decimal("200.00"),
+        obowiazuje_od=date(2022, 1, 1),
+        obowiazuje_do=None,
+        zrodlo=(
+            "art. 30 ust. 1 pkt 5a ustawy o PIT (t.j. Dz.U. 2026 poz. 592): "
+            "należność z umowy do 200 zł, zawartej z osobą niebędącą pracownikiem "
+            "płatnika. Sprawdzone 16.12.2026"
+        ),
+        podstawy=(
+            Podstawa("DU/1991/350", "art. 30 ust. 1 pkt 5a"),
+        ),
+    ),
+    Regula(
+        klucz=ZWOLNIENIE_MLODYCH_LIMIT,
+        wartosc=Decimal("85528.00"),
+        obowiazuje_od=date(2022, 1, 1),
+        obowiazuje_do=None,
+        zrodlo=(
+            "art. 21 ust. 1 pkt 148 i ust. 44 ustawy o PIT (t.j. Dz.U. 2026 poz. 592): "
+            "suma przychodów zwolnionych od podatku w roku podatkowym nie może "
+            "przekroczyć 85 528 zł. Sprawdzone 16.12.2026"
+        ),
+        podstawy=(
+            Podstawa("DU/1991/350", "art. 21 ust. 1 pkt 148"),
+            Podstawa("DU/1991/350", "art. 21 ust. 44"),
+        ),
+    ),
+    Regula(
+        klucz=ZWOLNIENIE_MLODYCH_WIEK,
+        wartosc=Decimal("26"),
+        obowiazuje_od=date(2022, 1, 1),
+        obowiazuje_do=None,
+        zrodlo=(
+            "art. 21 ust. 1 pkt 148 ustawy o PIT (t.j. Dz.U. 2026 poz. 592): "
+            "przychody otrzymane do ukończenia 26. roku życia. Sprawdzone 16.12.2026"
+        ),
+        podstawy=(
+            Podstawa("DU/1991/350", "art. 21 ust. 1 pkt 148"),
+        ),
+    ),
+    Regula(
+        klucz=SAMOCHOD_PRYWATNY_DO_60KW,
+        wartosc=Decimal("250.00"),
+        obowiazuje_od=date(2022, 1, 1),
+        obowiazuje_do=None,
+        zrodlo=(
+            "art. 12 ust. 2a pkt 1 ustawy o PIT (t.j. Dz.U. 2026 poz. 592): 250 zł miesięcznie "
+            "dla samochodu o mocy silnika do 60 kW albo pojazdu elektrycznego lub wodorowego. "
+            "Część miesiąca: 1/30 za każdy dzień (ust. 2b). Brak zmiany na 2027 w t.j. "
+            "(DU/2026/1585, 1586, 1541, 1609 nie dotyczą art. 12). Sprawdzone 16.12.2026"
+        ),
+        podstawy=(
+            Podstawa("DU/1991/350", "art. 12 ust. 2a pkt 1"),
+            Podstawa("DU/1991/350", "art. 12 ust. 2b"),
+        ),
+    ),
+    Regula(
+        klucz=SAMOCHOD_PRYWATNY_POZOSTALE,
+        wartosc=Decimal("400.00"),
+        obowiazuje_od=date(2022, 1, 1),
+        obowiazuje_do=None,
+        zrodlo=(
+            "art. 12 ust. 2a pkt 2 ustawy o PIT (t.j. Dz.U. 2026 poz. 592): 400 zł miesięcznie "
+            "dla samochodu innego niż z pkt 1. Część miesiąca: 1/30 za każdy dzień (ust. 2b). "
+            "Brak zmiany na 2027 w t.j. Sprawdzone 16.12.2026"
+        ),
+        podstawy=(
+            Podstawa("DU/1991/350", "art. 12 ust. 2a pkt 2"),
+            Podstawa("DU/1991/350", "art. 12 ust. 2b"),
+        ),
+    ),
+    Regula(
+        klucz=KUP_PROCENT_TWORCA,
+        wartosc=Decimal("0.50"),
+        obowiazuje_od=date(2022, 1, 1),
+        obowiazuje_do=None,
+        zrodlo=(
+            "art. 22 ust. 9 pkt 3 ustawy o PIT (t.j. Dz.U. 2026 poz. 592): 50% przychodu "
+            "z praw autorskich (ust. 9b wyznacza rodzaje działalności), od przychodu "
+            "pomniejszonego o składki emerytalne, rentowe i chorobowe. Sprawdzone 16.12.2026"
+        ),
+        podstawy=(
+            Podstawa("DU/1991/350", "art. 22 ust. 9 pkt 3"),
+            Podstawa("DU/1991/350", "art. 22 ust. 9b"),
+        ),
+    ),
+    Regula(
+        klucz=WNIOSEK_31C_PROG_DOCHODU,
+        wartosc=Decimal("30000.00"),
+        obowiazuje_od=date(2022, 1, 1),
+        obowiazuje_do=None,
+        zrodlo=(
+            "art. 31c ust. 2 i 3 ustawy o PIT (t.j. Dz.U. 2026 poz. 592): wniosek o niepobieranie "
+            "zaliczek, dopóki dochody u płatnika w roku nie przekroczą 30 000 zł. Wartość z tekstu "
+            "jednolitego DU/2026/592; od kiedy obowiązuje, program nie sprawdził i przyjmuje 1.01.2022 jak pozostałe "
+            "reguły PIT"
+        ),
+        podstawy=(
+            Podstawa("DU/1991/350", "art. 31c ust. 2"),
+            Podstawa("DU/1991/350", "art. 31c ust. 3"),
+        ),
+    ),
+    Regula(
+        klucz=PIT2_DZIELNIK_1,
+        wartosc=Decimal("12"),
+        obowiazuje_od=date(2022, 1, 1),
+        obowiazuje_do=None,
+        zrodlo=(
+            "art. 31b ust. 3 pkt 1 ustawy o PIT (t.j. Dz.U. 2026 poz. 592): 1/12 kwoty "
+            "zmniejszającej podatek. Sprawdzone 16.12.2026"
+        ),
+        podstawy=(
+            Podstawa("DU/1991/350", "art. 31b ust. 3 pkt 1"),
+        ),
+    ),
+    Regula(
+        klucz=PIT2_DZIELNIK_2,
+        wartosc=Decimal("24"),
+        obowiazuje_od=date(2022, 1, 1),
+        obowiazuje_do=None,
+        zrodlo=(
+            "art. 31b ust. 3 pkt 2 ustawy o PIT (t.j. Dz.U. 2026 poz. 592): 1/24 kwoty "
+            "zmniejszającej podatek (oświadczenie dla dwóch płatników). Sprawdzone 16.12.2026"
+        ),
+        podstawy=(
+            Podstawa("DU/1991/350", "art. 31b ust. 3 pkt 2"),
+        ),
+    ),
+    Regula(
+        klucz=PIT2_DZIELNIK_3,
+        wartosc=Decimal("36"),
+        obowiazuje_od=date(2022, 1, 1),
+        obowiazuje_do=None,
+        zrodlo=(
+            "art. 31b ust. 3 pkt 3 ustawy o PIT (t.j. Dz.U. 2026 poz. 592): 1/36 kwoty "
+            "zmniejszającej podatek (oświadczenie dla trzech płatników). Sprawdzone 16.12.2026"
+        ),
+        podstawy=(
+            Podstawa("DU/1991/350", "art. 31b ust. 3 pkt 3"),
+        ),
+    ),
     # Danina solidarnościowa — rozdział 6a ustawy o PIT (art. 30h),
     # dodany ustawą z 23.10.2018 r. o Solidarnościowym Funduszu Wsparcia
     # Osób Niepełnosprawnych (Dz.U. 2018 poz. 2192), art. 8. Stosuje się
@@ -2162,6 +2338,17 @@ GDZIE_SZUKAC: dict[str, str] = {
         "art. 22 ust. 9 pkt 4 ustawy o PIT (20% przychodu z umowy zlecenia "
         "pomniejszonego o składki społeczne)"
     ),
+    RYCZALT_ZLECENIA_STAWKA: "art. 30 ust. 1 pkt 5a ustawy o PIT (12% przychodu)",
+    RYCZALT_ZLECENIA_PROG: "art. 30 ust. 1 pkt 5a ustawy o PIT (należność do 200 zł)",
+    ZWOLNIENIE_MLODYCH_LIMIT: "art. 21 ust. 1 pkt 148 i ust. 44 ustawy o PIT (roczny limit 85 528 zł)",
+    ZWOLNIENIE_MLODYCH_WIEK: "art. 21 ust. 1 pkt 148 ustawy o PIT (wiek 26 lat)",
+    SAMOCHOD_PRYWATNY_DO_60KW: "art. 12 ust. 2a pkt 1 ustawy o PIT (250 zł miesięcznie)",
+    SAMOCHOD_PRYWATNY_POZOSTALE: "art. 12 ust. 2a pkt 2 ustawy o PIT (400 zł miesięcznie)",
+    KUP_PROCENT_TWORCA: "art. 22 ust. 9 pkt 3 ustawy o PIT (50% przychodu z praw autorskich)",
+    WNIOSEK_31C_PROG_DOCHODU: "art. 31c ust. 2 i 3 ustawy o PIT (30 000 zł dochodu u płatnika)",
+    PIT2_DZIELNIK_1: "art. 31b ust. 3 pkt 1 ustawy o PIT (1/12 kwoty zmniejszającej)",
+    PIT2_DZIELNIK_2: "art. 31b ust. 3 pkt 2 ustawy o PIT (1/24 kwoty zmniejszającej)",
+    PIT2_DZIELNIK_3: "art. 31b ust. 3 pkt 3 ustawy o PIT (1/36 kwoty zmniejszającej)",
     PIT_DANINA_SOLIDARNOSCIOWA_PROG: "art. 30h ust. 2 ustawy o PIT",
     PIT_DANINA_SOLIDARNOSCIOWA_STAWKA: "art. 30h ust. 1 ustawy o PIT",
     PIT_WYNAGRODZENIE_PLATNIKA_STAWKA: (

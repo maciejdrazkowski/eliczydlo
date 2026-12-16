@@ -136,9 +136,21 @@ def test_stemple_juz_lezace_w_bazie_daja_sie_nadal_odtworzyc():
     podstawie art. 29 ust. 2 ustawy o ochronie roszczeń pracowniczych,
     Dz.U. 2026 poz. 62 i poz. 186). Obie daty testowe są w oknach
     nowych reguł, więc skrót znów się zmienił (wartość policzona
-    wprost `wersja_regul` na tym stosie)."""
-    assert rejestr_regul.wersja_regul(DZIEN_PELNY) == "d98f418dac918b37"
-    assert rejestr_regul.wersja_regul(DZIEN_STYCZNIOWY_2026) == "fb14d247aa282538"
+    wprost `wersja_regul` na tym stosie).
+
+    ZAKTUALIZOWANO po dodaniu ryczałtu i ulgi dla młodych do listy płac: cztery reguły
+    miesięczne (`ryczalt_zlecenia_stawka` 12%, `ryczalt_zlecenia_prog` 200 zł,
+    `zwolnienie_mlodych_limit` 85 528 zł, `zwolnienie_mlodych_wiek` 26 lat), wszystkie
+    od 1.01.2022 bez końca. Ich wejście do składu miesięcznego zmienia skrót dla
+    od 1.01.2022, bo listy płac liczy się z nich od tej pory. Wartości policzone
+    wprost `wersja_regul` na tym stosie.
+
+    ZAKTUALIZOWANO po dodaniu samochodu służbowego, KUP twórcy, dzieła w PIT-2 u wielu płatników
+    i wniosku z art. 31c (sześć kluczy miesięcznych od 1.01.2022 i próg 30 000 zł): ich wejście do
+    składu miesięcznego zmienia skrót dla dni od 1.01.2022. Wartości policzone wprost
+    `wersja_regul` na tym stosie."""
+    assert rejestr_regul.wersja_regul(DZIEN_PELNY) == "0936c67ac3be7cdf"
+    assert rejestr_regul.wersja_regul(DZIEN_STYCZNIOWY_2026) == "2473df9465c028b4"
 
 
 def test_styczen_2026_jest_w_pelni_znany():
@@ -244,5 +256,5 @@ def test_zamkniecie_miesiaca_znanego_stempluje_bez_znacznika(conn: sqlite3.Conne
     zamkniecie.zamknij_miesiac(conn, "2026-07")
 
     stempel = _stempel_zamkniecia(conn, "2026-07")
-    assert stempel == "d98f418dac918b37"
+    assert stempel == "0936c67ac3be7cdf"
     assert rejestr_regul.czy_stempel_niepelny(stempel) is False

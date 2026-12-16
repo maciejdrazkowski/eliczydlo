@@ -31,6 +31,7 @@ _RODZAJE = (
     ("umowa_o_prace", "Umowa o pracę"),
     ("umowa_zlecenia", "Umowa zlecenia"),
     ("powolanie", "Powołanie (członek zarządu)"),
+    ("umowa_o_dzielo", "Umowa o dzieło"),
 )
 _ODPLATNOSC = (("tak", "Tak, wypłacana"), ("nie", "Nie, nieodpłatna"))
 _ZARZAD_INNY = (("tak", "Tak"), ("nie", "Nie"))
@@ -38,15 +39,18 @@ _KODY = (
     ("011000", "011000 — umowa o pracę"),
     ("041100", "041100 — umowa zlecenia"),
     ("225000", "225000 — powołanie z wynagrodzeniem"),
-    ("brak", "brak — powołanie nieodpłatne"),
+    ("brak", "brak — bez kodu (powołanie nieodpłatne, umowa o dzieło)"),
 )
 _KUP = (
     ("podstawowe", "Podstawowe"),
     ("podwyzszone", "Podwyższone"),
-    ("procent20", "20% (zlecenie)"),
+    ("procent20", "20% (zlecenie, dzieło)"),
+    ("tworca", "50% z praw autorskich (twórca)"),
     ("brak", "Brak"),
 )
 _PIT2 = (("tak", "Tak"), ("nie", "Nie"))
+_PIT2_PLATNIKOW = (("1", "Jeden płatnik (1/12)"), ("2", "Dwóch płatników (1/24)"), ("3", "Trzech płatników (1/36)"))
+_WNIOSEK_31C = (("nie", "Nie"), ("tak", "Tak"))
 _PPK = (("nie_uczestniczy", "Nie uczestniczy"), ("uczestniczy", "Uczestniczy"))
 _OSWIADCZENIA = (
     ("student_do_26", "Student do 26 lat (bez emerytalnego, rentowego i wypadkowego)"),
@@ -179,6 +183,8 @@ def kartoteka_placowa(request: Request) -> Response:
             "opcje_kup": _opcje_kup_z_uslugi(),
             "opcje_zarzadu_inny": _ZARZAD_INNY,
             "opcje_pit2": _PIT2,
+            "opcje_pit2_platnikow": _PIT2_PLATNIKOW,
+            "opcje_wniosek_31c": _WNIOSEK_31C,
             "opcje_ppk": _PPK,
             "opcje_oswiadczenia": _OSWIADCZENIA,
             "podpowiedz_zrodla_stopy": PODPOWIEDZ_ZRODLA_STOPY,
@@ -204,6 +210,8 @@ def dodaj_umowe(
     kod_tytulu: str = Form(""),
     kup: str = Form(""),
     pit2: str = Form(""),
+    pit2_platnikow: str = Form("1"),
+    wniosek_31c: str = Form("nie"),
     zarzad_inny_platnik: str = Form(""),
     ppk: str = Form(""),
     obowiazuje_od: str = Form(""),
@@ -244,6 +252,8 @@ def dodaj_umowe(
             kod_tytulu=_kod_z_formularza(kod_tytulu),
             kup=kup,
             pit2=pit2 == "tak",
+            pit2_platnikow=int(pit2_platnikow or "1"),
+            wniosek_31c=wniosek_31c == "tak",
             zarzad_inny_platnik=_zarzad_z_formularza(zarzad_inny_platnik),
             ppk=ppk,
             dobrowolne_chorobowe=bool(dobrowolne_chorobowe),
@@ -274,6 +284,8 @@ def skoryguj_umowe(
     kod_tytulu: str = Form(""),
     kup: str = Form(""),
     pit2: str = Form(""),
+    pit2_platnikow: str = Form("1"),
+    wniosek_31c: str = Form("nie"),
     zarzad_inny_platnik: str = Form(""),
     ppk: str = Form(""),
     obowiazuje_od: str = Form(""),
@@ -307,6 +319,8 @@ def skoryguj_umowe(
             kod_tytulu=_kod_z_formularza(kod_tytulu),
             kup=kup,
             pit2=pit2 == "tak",
+            pit2_platnikow=int(pit2_platnikow or "1"),
+            wniosek_31c=wniosek_31c == "tak",
             zarzad_inny_platnik=_zarzad_z_formularza(zarzad_inny_platnik),
             ppk=ppk,
             dobrowolne_chorobowe=bool(dobrowolne_chorobowe),

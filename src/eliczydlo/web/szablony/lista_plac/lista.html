@@ -69,6 +69,16 @@
       {{ pole("data_rachunku", "Data rachunku", wymagane=False, podpowiedz="RRRR-MM-DD, tylko zlecenie i zarząd") }}
       {{ pole("podstawa_etatu", "Podstawa z etatu (zł)", wymagane=False, podpowiedz="tylko zbieg z etatem, np. 4950,00") }}
       {{ pole("godziny", "Godziny zlecenia", wymagane=False, podpowiedz="tylko zlecenie, np. 100") }}
+      {{ pole("natura", "Świadczenie w naturze (zł)", wymagane=False, podpowiedz="bez samochodu, np. 300,00") }}
+      <p class="pole"><label for="pozycja-samochod">Samochód służbowy (tylko pracownik)</label>
+      <select id="pozycja-samochod" name="samochod">
+        <option value="">— brak —</option>
+        <option value="do_60kw">do 60 kW (250 zł miesięcznie)</option>
+        <option value="powyzej_60kw">powyżej 60 kW (400 zł miesięcznie)</option>
+        <option value="elektryczny">elektryczny albo wodorowy (250 zł miesięcznie)</option>
+      </select></p>
+      {{ pole("samochod_dni", "Dni prywatnego użytku", wymagane=False, podpowiedz="1-30; puste = cały miesiąc") }}
+      {{ pole("autorskie", "Część z praw autorskich (zł)", wymagane=False, podpowiedz="tylko umowa z KUP twórcy") }}
     {% endcall %}
   </details>
 

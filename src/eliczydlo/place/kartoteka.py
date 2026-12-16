@@ -26,8 +26,9 @@ from eliczydlo.core.db import wymagany_lastrowid
 from eliczydlo.podatki.ubezpieczenie import maskuj_pesel
 from eliczydlo.zus.kedu import pesel_ma_poprawna_cyfre_kontrolna
 
-RODZAJE_UMOWY: tuple[str, ...] = ("umowa_o_prace", "umowa_zlecenia", "powolanie")
-KUP_ZNANE: tuple[str, ...] = ("podstawowe", "podwyzszone", "procent20", "brak")
+RODZAJE_UMOWY: tuple[str, ...] = ("umowa_o_prace", "umowa_zlecenia", "powolanie", "umowa_o_dzielo")
+#: `tworca`: KUP 50% z praw autorskich (art. 22 ust. 9 pkt 3) z resztą według rodzaju umowy.
+KUP_ZNANE: tuple[str, ...] = ("podstawowe", "podwyzszone", "procent20", "tworca", "brak")
 PPK_ZNANE: tuple[str, ...] = ("nie_uczestniczy", "uczestniczy")
 PPK_OBSLUGIWANE: tuple[str, ...] = ("nie_uczestniczy",)
 SKLADKI: tuple[str, ...] = ("emerytalne", "rentowe", "wypadkowe", "chorobowe", "zdrowotne")
@@ -66,7 +67,7 @@ _SQL_UMOWY = (
     "SELECT u.id, u.ubezpieczony_id, p.imie, p.nazwisko, p.pesel, u.rodzaj, "
     "u.obowiazuje_od, u.obowiazuje_do, u.wynagradzany, u.kod_tytulu, u.kup, "
     "u.pit2, u.ppk, u.oswiadczenie_innego_tytulu, u.oswiadczenie_data, "
-    "u.zarzad_inny_platnik, u.wymiar_etatu "
+    "u.zarzad_inny_platnik, u.wymiar_etatu, u.pit2_platnikow, u.wniosek_31c "
     "FROM umowa_placowa AS u JOIN ubezpieczony AS p ON p.id = u.ubezpieczony_id "
 )
 _SQL_KOLEJNOSC_UMOW = " ORDER BY p.nazwisko, p.imie, u.obowiazuje_od, u.id"
@@ -97,6 +98,10 @@ class UmowaPlacowa:
     #: i dla umów innych niż o pracę.
     wymiar_etatu: str | None
     zakres: tuple[str, ...]
+    #: Ilu płatników obejmuje oświadczenie PIT-2 (art. 31b ust. 3): 1, 2 albo 3.
+    pit2_platnikow: int = 1
+    #: Wniosek o niepobieranie zaliczek (art. 31c ust. 1) w tym roku.
+    wniosek_31c: bool = False
 
 
 @dataclass(frozen=True)
@@ -120,6 +125,9 @@ def kod_tytulu_dla(rodzaj: str, *, wynagradzany: bool) -> str | None:
         return KOD_ZLECENIA
     if rodzaj == "powolanie":
         return KOD_POWOLANIA_Z_WYNAGRODZENIEM if wynagradzany else None
+    if rodzaj == "umowa_o_dzielo":
+        # Umowa o dzieło nie podlega ubezpieczeniom (art. 6 ust. 1 pkt 4 u.s.u.s.), więc nie ma kodu tytułu.
+        return None
     raise NieprawidloweDaneError(f"Rodzaj umowy „{rodzaj}” jest nieznany.", kod="place.rodzaj")
 
 
@@ -164,9 +172,12 @@ def kup_dozwolone(rodzaj: str, *, wynagradzany: bool) -> tuple[str, ...]:
     koszty są z mocy ustawy, a nie z wyboru płatnika.
     """
     if rodzaj == "umowa_o_prace":
-        return ("podstawowe", "podwyzszone")
+        return ("podstawowe", "podwyzszone", "tworca")
     if rodzaj == "umowa_zlecenia":
-        return ("procent20", "brak")
+        return ("procent20", "brak", "tworca")
+    if rodzaj == "umowa_o_dzielo":
+        # Dzieło: 20% (art. 22 ust. 9 pkt 4) albo 50% z praw autorskich (pkt 3), bez KUP stałego.
+        return ("procent20", "tworca")
     if rodzaj == "powolanie" and wynagradzany:
         return ("podstawowe",)
     return ("brak",)
@@ -298,6 +309,8 @@ def _z_wiersza(conn: sqlite3.Connection, w: tuple) -> UmowaPlacowa:
         zarzad_inny_platnik=None if w[15] is None else bool(w[15]),
         wymiar_etatu=w[16],
         zakres=_zakres(conn, umowa_id),
+        pit2_platnikow=int(w[17]),
+        wniosek_31c=bool(w[18]),
     )
 
 
@@ -452,14 +465,17 @@ def wstaw_umowe(
     zarzad_inny_platnik: bool | None,
     wymiar_etatu: str | None,
     zakres: tuple[str, ...],
+    pit2_platnikow: int = 1,
+    wniosek_31c: bool = False,
 ) -> int:
     """Zapisuje umowę i jej zakres składek. Wywołuje to wyłącznie `uslugi.place`
     w jednej transakcji z osobą i dziennikiem."""
     kursor = conn.execute(
         "INSERT INTO umowa_placowa (ubezpieczony_id, rodzaj, obowiazuje_od, "
         "obowiazuje_do, wynagradzany, kod_tytulu, kup, pit2, ppk, "
-        "oswiadczenie_innego_tytulu, oswiadczenie_data, zarzad_inny_platnik, wymiar_etatu) "
-        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        "oswiadczenie_innego_tytulu, oswiadczenie_data, zarzad_inny_platnik, wymiar_etatu, "
+        "pit2_platnikow, wniosek_31c) "
+        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
         (
             ubezpieczony_id,
             rodzaj,
@@ -474,6 +490,8 @@ def wstaw_umowe(
             None if oswiadczenie_data is None else oswiadczenie_data.isoformat(),
             None if zarzad_inny_platnik is None else int(zarzad_inny_platnik),
             wymiar_etatu,
+            pit2_platnikow,
+            int(wniosek_31c),
         ),
     )
     umowa_id = wymagany_lastrowid(kursor)
@@ -501,6 +519,8 @@ def aktualizuj_umowe(
     zarzad_inny_platnik: bool | None,
     wymiar_etatu: str | None,
     zakres: tuple[str, ...],
+    pit2_platnikow: int = 1,
+    wniosek_31c: bool = False,
 ) -> None:
     """Korekta pól umowy i jej zakresu. Wyzwalacz nakładania pilnuje zmiany dat
     i rodzaju; usługa pilnuje reszty przed zapisem. Zakres wymienia się w całości."""
@@ -508,7 +528,7 @@ def aktualizuj_umowe(
         "UPDATE umowa_placowa SET rodzaj = ?, obowiazuje_od = ?, obowiazuje_do = ?, "
         "wynagradzany = ?, kod_tytulu = ?, kup = ?, pit2 = ?, ppk = ?, "
         "oswiadczenie_innego_tytulu = ?, oswiadczenie_data = ?, zarzad_inny_platnik = ?, "
-        "wymiar_etatu = ? WHERE id = ?",
+        "wymiar_etatu = ?, pit2_platnikow = ?, wniosek_31c = ? WHERE id = ?",
         (
             rodzaj,
             od.isoformat(),
@@ -522,6 +542,8 @@ def aktualizuj_umowe(
             None if oswiadczenie_data is None else oswiadczenie_data.isoformat(),
             None if zarzad_inny_platnik is None else int(zarzad_inny_platnik),
             wymiar_etatu,
+            pit2_platnikow,
+            int(wniosek_31c),
             umowa_id,
         ),
     )
