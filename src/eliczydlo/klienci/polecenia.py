@@ -90,7 +90,7 @@ from eliczydlo.bledy import FakturyError, KonfiguracjaError, KpirError, KsiegiEr
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core.kontekst import Kontekst
 from eliczydlo.core.kwoty import formatuj_kwote, formatuj_procent, parsuj_kwote
-from eliczydlo.bledy import BladFormularzaFakturyError, FakturyError, PodatkiError, RozliczenieError
+from eliczydlo.bledy import BladFormularzaFakturyError, PodatkiError, RozliczenieError
 from eliczydlo.core.stop_9a import sprawdz as stop_9a_sprawdz
 from eliczydlo.dokumenty.model import Dokument
 from eliczydlo.edeklaracje.bramka import rok_kwoty_autoryzujacej
@@ -1533,7 +1533,9 @@ def pobierz_plan_faktury(
     """Podgląd JEDNEGO planu z sumami (okno i strona); brak planu to
     odmowa usługi, nie pusty ekran."""
     plan = uslugi_kartoteka.plan_po_id(conn, plan_id)
-    netto, vat, brutto = uslugi_kartoteka.suma_planu(plan.pozycje)
+    netto, vat, brutto = uslugi_kartoteka.suma_planu(
+        plan.pozycje, date.fromisoformat(str(plan.pola["data_sprzedazy"]))
+    )
     return PodgladPlanu(
         plan=plan,
         netto=netto,
@@ -1640,7 +1642,7 @@ def podsumuj_fakture_z_formularza(
     _zbuduj_dane, pozycje_faktury = _przygotuj_dane_z_formularza(
         cfg, nabywca_nip=nabywca_nip, pola=pola, pozycje=pozycje, termin=termin
     )
-    sumy = podsumuj_pozycje(pozycje_faktury)
+    sumy = podsumuj_pozycje(pozycje_faktury, date.fromisoformat(str(pola["data_sprzedazy"])))
     ostrzezenie_9a = _ostrzezenie_9a(cfg, nabywca_nip)
     return PodsumowanieFaktury(
         per_stawka=tuple(

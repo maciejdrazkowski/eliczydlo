@@ -24,7 +24,6 @@ from eliczydlo.bledy import (
     KpirError,
     KsefError,
     KsiegiError,
-    NieprawidloweDaneError,
     PodatkiError,
     PrzeniesienieError,
     RejestrError,
@@ -9339,7 +9338,9 @@ def _polecenie_faktury_podobna(args: argparse.Namespace) -> int:
             kontekst=_kontekst(cfg, f"faktury podobna z {args.faktura}"),
         )
         plan = uslugi_kartoteka.plan_po_id(conn, plan_id)
-        netto, vat, brutto = uslugi_kartoteka.suma_planu(plan.pozycje)
+        netto, vat, brutto = uslugi_kartoteka.suma_planu(
+            plan.pozycje, date.fromisoformat(str(plan.pola["data_sprzedazy"]))
+        )
     except (FakturyError, NieprawidloweDaneError) as e:
         print(f"ODMOWA: {e}")
         return 1
@@ -9710,7 +9711,9 @@ def _polecenie_faktury_plan_podglad(args: argparse.Namespace) -> int:
     cfg, conn = _otworz_baze(args)
     try:
         plan = uslugi_kartoteka.plan_po_id(conn, args.id)
-        netto, vat, brutto = uslugi_kartoteka.suma_planu(plan.pozycje)
+        netto, vat, brutto = uslugi_kartoteka.suma_planu(
+            plan.pozycje, date.fromisoformat(str(plan.pola["data_sprzedazy"]))
+        )
         termin = uslugi_kartoteka.termin_z_planu(
             plan, date.fromisoformat(str(plan.pola["data_wystawienia"]))
         )

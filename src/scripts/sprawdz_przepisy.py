@@ -1102,6 +1102,55 @@ def sprawdz_brak_wartosci(raport: Raport, *, dzisiaj: date) -> None:
     raport.sprawdzone.append(f"rejestr reguł na {dzisiaj.isoformat()}: braki zgłoszone {len(zgloszenia)}")
 
 
+# --- Certyfikat klucza publicznego MF (wysyłka JPK) ---
+
+#: Certyfikat, którym program szyfruje klucz AES przed wysyłką JPK (`jpk/szyfrowanie.py`).
+CERTYFIKAT_MF_PROD = Path(__file__).resolve().parents[1] / "eliczydlo" / "jpk" / "certyfikaty" / "mf-prod.pem"
+#: Zgłoszenie z tym wyprzedzeniem: nowy certyfikat przychodzi od MF pobieranego ze strony podatki.gov.pl,
+#: a po wygaśnięciu bramka przestaje przyjmować wysyłkę.
+DNI_ZAPASU_CERTYFIKATU_MF = 60
+
+
+def koniec_waznosci_certyfikatu(plik: Path) -> date:
+    """Dzień `notAfter` certyfikatu PEM. Stdlib nie czyta X.509, więc pyta `openssl x509`."""
+    wynik = subprocess.run(
+        ["openssl", "x509", "-in", str(plik), "-noout", "-enddate"],
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    # Wyjście: `notAfter=Jul  7 10:34:11 2027 GMT`; podwójna spacja przed dniem jednoczyć.
+    surowy = " ".join(wynik.stdout.strip().split("=", 1)[1].split())
+    return datetime.strptime(surowy, "%b %d %H:%M:%S %Y %Z").date()
+
+
+def sprawdz_certyfikat_mf(raport: Raport, *, dzisiaj: date, plik: Path = CERTYFIKAT_MF_PROD) -> None:
+    """Certyfikat MF do szyfrowania JPK: zgłoszenie od `DNI_ZAPASU_CERTYFIKATU_MF` dni przed
+    końcem ważności, a błąd odczytu to ostrzeżenie, nie zgłoszenie. Tytuł niesie datę
+    końca, więc ten sam stan w kolejnych biegach ma jedno zgłoszenie."""
+    try:
+        koniec = koniec_waznosci_certyfikatu(plik)
+    except (OSError, ValueError, subprocess.CalledProcessError) as blad:
+        raport.ostrzezenia.append(f"nie odczytano certyfikatu MF {plik.name}: {blad}")
+        return
+    if dzisiaj < koniec - timedelta(days=DNI_ZAPASU_CERTYFIKATU_MF):
+        raport.sprawdzone.append(f"certyfikat MF {plik.name}: ważny do {koniec.isoformat()}")
+        return
+    raport.zmiany.append(
+        Zmiana(
+            zrodlo="JPK: certyfikat MF",
+            tytul=f"Przepisy: certyfikat MF {plik.name} wygasa {koniec.isoformat()}",
+            tresc=(
+                f"Certyfikat {plik.name}, którym program szyfruje klucz AES przed wysyłką JPK, "
+                f"wygasa {koniec.isoformat()}. Od tego dnia bramka nie przyjmie wysyłki zaszyfrowanej tym certyfikatem.\n\n"
+                "Co zrobić: pobrać nowy plik z Plików do pobrania na podatki.gov.pl (JPK_VAT, certyfikat MF), "
+                f"podmienić `src/eliczydlo/jpk/certyfikaty/{plik.name}` i zamknąć zgłoszenie."
+            ),
+        )
+    )
+    raport.sprawdzone.append(f"certyfikat MF {plik.name}: zgłoszony, koniec {koniec.isoformat()}")
+
+
 # --- Bieg i wyjście ---
 
 
@@ -1114,7 +1163,9 @@ def sprawdz(pobierz: Pobieracz = pobierz, *, od: str | None = None, dzisiaj: dat
     for adres, nazwa in ADRESY_RSS_ZUS:
         sprawdz_rss(raport, pobierz, adres=adres, nazwa=f"ZUS {nazwa}", frazy=SLOWA_ZUS, od=moment)
     sprawdz_releases_ksef(raport, pobierz, od=moment)
-    sprawdz_brak_wartosci(raport, dzisiaj=dzisiaj or datetime.now(timezone.utc).date())
+    dzien = dzisiaj or datetime.now(timezone.utc).date()
+    sprawdz_brak_wartosci(raport, dzisiaj=dzien)
+    sprawdz_certyfikat_mf(raport, dzisiaj=dzien)
     return raport
 
 

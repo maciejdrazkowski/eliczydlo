@@ -41,6 +41,7 @@ tylko AGREGUJE (wzorzec: `uslugi.diagnostyka.stan_systemu`):
 | Dosyłki offline | zapytanie o `faktura_sprzedazy` ze `status='offline'` (kolumny `offline_przypadek`, `offline_przypadek_zakonczono`, migracja 0052 i 0053) | obowiązek dosyłki do KSeF: otwarty dla zadeklarowanej awarii i niedostępności bez daty zakończenia, po terminie dla przypadków z datą |
 | Zaległości | `uslugi.zaleglosci.zaleglosci` | wymagalne terminy zaliczki PIT i składki zdrowotnej bez pokrycia wpłatą |
 | KSeF | `uslugi.ksef.otwarte_proby` | przerwane wysyłki bez znanego wyniku |
+| Certyfikat KSeF | `uslugi.diagnostyka.stan_sekretow` | certyfikat KSeF środowiska domyślnego wygasa w ciągu 30 dni: pozycja z terminem końca ważności, bo nowy certyfikat wymaga wniosku przed tym dniem |
 | Dziennik | `uslugi.diagnostyka.nieudane_operacje` | nieudane biegi backupu, eksportu, pobrań |
 | Automat KSeF | `uslugi.harmonogram.ostrzezenie_dla_pulpitu` | milczący albo przerwany automat pobierania |
 | Rozliczenie roczne | `uslugi.podatki.dane_rozliczenia_rocznego` | karta „Brakujące elementy" |
@@ -1705,6 +1706,45 @@ def _pozycje_nieudanych(conn: sqlite3.Connection) -> tuple[PozycjaSkrzynki, ...]
 # --- źródło 6: automat pobierania KSeF -------------------------------------
 
 
+#: Od ilu dni przed końcem ważności certyfikatu KSeF pozycja trafia do skrzynki. Nowy
+#: certyfikat wymaga wniosku i czasu na obsługę, a po wygaśnięciu uwierzytelnienie się nie uda.
+DNI_OSTRZEZENIA_CERTYFIKATU_KSEF = 30
+
+
+def _pozycje_certyfikatu_ksef(cfg: Konfiguracja, dzisiaj: date) -> tuple[PozycjaSkrzynki, ...]:
+    """Certyfikat KSeF w środowisku domyślnym wygasa w ciągu `DNI_OSTRZEZENIA_CERTYFIKATU_KSEF`
+    dni. Brak certyfikatu w sekretach to brak pozycji, nie zgadywany termin. Config bez sekcji
+    `[ksef]` oznacza, że program nie korzysta z KSeF, więc nie ma czego pilnować."""
+    try:
+        srodowisko = cfg.ksef_srodowisko_domyslne
+    except KeyError:
+        return ()
+    stan = uslugi_diagnostyka.stan_sekretow(cfg, srodowisko)
+    if not stan.certyfikat_wygasa_tekst:
+        return ()
+    wygasa = date.fromisoformat(stan.certyfikat_wygasa_tekst)
+    dni = (wygasa - dzisiaj).days
+    if dni > DNI_OSTRZEZENIA_CERTYFIKATU_KSEF:
+        return ()
+    return (
+        PozycjaSkrzynki(
+            identyfikator=f"certyfikat-ksef:{stan.certyfikat_srodowisko}",
+            kategoria="Terminy",
+            waga="Wysoki" if dni <= 7 else "Średni",
+            tytul=f"Certyfikat KSeF ({stan.certyfikat_srodowisko}) wygasa",
+            zdanie=(
+                f"Certyfikat KSeF środowiska {stan.certyfikat_srodowisko} wygasa "
+                f"{wygasa.isoformat()}; wniosek o nowy certyfikat trzeba złożyć przed tym dniem."
+            ),
+            termin=wygasa,
+            termin_tekst=_termin_tekst(wygasa, dzisiaj),
+            zrodlo="KSeF",
+            cel_nawigacji="Centrum systemu",
+            naprawa="python -m eliczydlo ksef certyfikat-wniosek",
+        ),
+    )
+
+
 def _pozycje_automatu(
     conn: sqlite3.Connection, *, teraz: datetime
 ) -> tuple[PozycjaSkrzynki, ...]:
@@ -3288,6 +3328,7 @@ def skrzynka_pracy(
         ("Dosyłki offline24", lambda: _pozycje_offline_niedoslane(conn, dzisiaj)),
         ("Zaległości", lambda: _pozycje_zaleglosci(cfg, conn, dzisiaj)),
         ("KSeF", lambda: _pozycje_ksef(conn)),
+        ("Certyfikat KSeF", lambda: _pozycje_certyfikatu_ksef(cfg, dzisiaj)),
         ("Dziennik", lambda: _pozycje_nieudanych(conn)),
         ("Automat KSeF", lambda: _pozycje_automatu(conn, teraz=teraz)),
         ("Rozliczenie roczne", lambda: _pozycje_roczne(cfg, conn, rok, dzisiaj)),

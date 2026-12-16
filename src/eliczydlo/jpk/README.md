@@ -7,6 +7,13 @@ e-Deklaracji (`jpk.podglad`). Czysty konsument: czyta
 `rejestr_vat`/`kpir`/`kontrahenci` (ten ostatni — patrz
 niżej), nigdy nie księguje ani nie zapisuje do cudzych tabel.
 
+## Certyfikat MF do szyfrowania
+
+Klucz AES paczki szyfruje się certyfikatem `jpk/certyfikaty/mf-{srodowisko}.pem`. Ostatni dzień
+jego ważności (`notAfter`) jest jeszcze dobry, od następnego dnia `jpk.szyfrowanie` odmawia
+wysyłki z komunikatem o dacie wygaśnięcia. Czujka przepisów zgłasza certyfikat `mf-prod.pem` 60
+dni przed końcem ważności. Wymiana: nowy plik z podatki.gov.pl w tym samym katalogu.
+
 ## JPK_V7K(3) — `jpk.v7k`
 
 Podatnik kwartalny (mały podatnik, art. 99 ust. 2 i 3 ustawy o VAT,

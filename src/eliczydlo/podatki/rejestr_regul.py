@@ -97,8 +97,9 @@ ZAKRES_TERMINY = "terminy"
 #: `VAT`: stawki podatku od towarów i usług (art. 146ef ust. 1 ustawy o VAT,
 #: okres warunku obronnego). Osobny zakres, nie `MIESIECZNY`: dopisanie
 #: stawki nie może zmienić stempla zamkniętego miesiąca, dopóki żaden miesięczny
-#: moduł jej nie liczy. Gdy moduł faktur zacznie ją czytać, zakres trzeba ocenić
-#: od nowa, bo wtedy stempel miesiąca powinien ją zawierać.
+#: moduł jej nie liczy. Faktury czytają stawkę na dzień P_6 przy wystawieniu i
+#: zapisują kwotę VAT w pozycji faktury, więc zamknięty miesiąc nie przelicza
+#: podatku z reguły. Dlatego stempel miesiąca zostaje bez tego zakresu.
 ZAKRES_VAT = "vat"
 
 
