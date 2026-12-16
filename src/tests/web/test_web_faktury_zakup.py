@@ -369,6 +369,35 @@ def test_odliczenie_importu_dopisane_do_faktury_sprzed_migracji_odblokowuje_jpk(
     assert wiersz(ustawienia, "SELECT prawo_do_odliczenia, k_42, k_43 FROM rejestr_vat_zakup") == ("brak", None, None)
 
 
+@pokrywa_mutacje("ustaw_odliczenie_zakupu_zagranicznego")
+@JDG
+def test_odliczenie_importu_faktury_sprzed_0144_daje_k42_k43_jak_dawny_wiersz(
+    klient, csrf_sesji, baza_ksiegowa, ustawienia, forma_prawna
+):
+    # Faktura sprzed migracji 0144 nie ma dnia obowiązku ani podstawy VAT w PLN: rok bierze się z okresu
+    # wiersza rejestru, a K_42/K_43 z wiersza sprzedaży importu (775,80 zł i 178,43 zł jak przy zapisie).
+    dane_testowe.zasiej_kpir(ustawienia.cfg, baza_ksiegowa)
+    assert klient.post("/faktury-zakup/zagraniczna", data=_dane_zagraniczne(csrf_sesji)).status_code == 200
+    _zmien_baze(
+        ustawienia,
+        "UPDATE faktura_zakupu SET data_obowiazku = NULL, kurs_vat = NULL, tabela_vat = NULL, "
+        "netto_vat_pln = NULL, usluga_zwolniona = NULL, prawo_do_odliczenia_importu = NULL "
+        "WHERE zrodlo = 'poza_ksef'",
+    )
+
+    odp = klient.post(
+        "/faktury-zakup/zagraniczna-odliczenie",
+        data={**_podstawa(csrf_sesji, "token-odliczenie-importu-3"), "faktura_id": "1", "odliczenie": "pelne"},
+    )
+
+    assert odp.status_code == 200, odp.text
+    assert wiersz(ustawienia, "SELECT prawo_do_odliczenia, k_42, k_43 FROM rejestr_vat_zakup") == (
+        "pelne",
+        "775.80",
+        "178.43",
+    )
+
+
 @JDG
 def test_odliczenie_importu_pusty_wybor_to_odmowa(klient, csrf_sesji, baza_ksiegowa, ustawienia, forma_prawna):
     dane_testowe.zasiej_kpir(ustawienia.cfg, baza_ksiegowa)
