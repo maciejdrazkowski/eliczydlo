@@ -26,6 +26,7 @@ from eliczydlo.core.config import Konfiguracja
 from eliczydlo.gui import polecenia
 from eliczydlo.gui.dialogi import PowlokaEkranu
 from eliczydlo.gui.pliki_zdalne import opis_pliku
+from eliczydlo.uslugi.cit8 import Cit8Wynik
 
 if TYPE_CHECKING:
     from eliczydlo.gui.watek_bazy import WatekBazy
@@ -235,6 +236,7 @@ class PanelCit8(QGroupBox):
         elif id_polecenia == _POL_ODLICZENIE:
             self._komunikat.setText("Odliczenie straty zapisane.")
         else:
+            assert isinstance(wynik, Cit8Wynik)
             self._komunikat.setText("Plik zapisany i zwalidowany schematem XSD. Plik do urzędu wysyła właściciel sam.")
             self._wydruk.setPlainText(polecenia.wydruk_kontrolny_cit8(wynik))
             self._komunikat.setToolTip(opis_pliku(wynik.sciezka, tryb_zdalny=self._watek.tryb_zdalny))

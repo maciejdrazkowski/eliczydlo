@@ -107,22 +107,20 @@ class PanelKorektVat(QGroupBox):
         self._wynik.setObjectName("korekty_wynik")
         self._wynik.setWordWrap(True)
 
-        uklad_odczyt = QHBoxLayout()
-        uklad_odczyt.addWidget(QLabel("Proporcja, rok:"))
-        uklad_odczyt.addWidget(self._rok_proporcji)
-        uklad_odczyt.addWidget(self._przycisk_proporcja)
-        uklad_odczyt.addWidget(QLabel("Harmonogram K_44, faktura zakupu:"))
-        uklad_odczyt.addWidget(self._harmonogram_faktura)
-        uklad_odczyt.addWidget(self._przycisk_harmonogram)
-
+        # Każdy wiersz mieści się w szerokości ekranu VAT i JPK (stos 928 px przy oknie 1180 px).
+        # Pojazd, zmiana przeznaczenia i odczyt K_44 dzielą się na dwa wiersze, bo w jednym
+        # ich minimalna szerokość przekraczała stos i ekran dostawał poziome przewijanie.
         uklad_pojazd = QHBoxLayout()
         uklad_pojazd.addWidget(QLabel("Pojazd, faktura zakupu:"))
         uklad_pojazd.addWidget(self._pojazd_faktura)
         uklad_pojazd.addWidget(self._pojazd_udzial)
-        uklad_pojazd.addWidget(self._pojazd_przebieg)
-        uklad_pojazd.addWidget(self._pojazd_przewoz)
-        uklad_pojazd.addWidget(self._pojazd_srodek)
         uklad_pojazd.addWidget(self._przycisk_pojazd)
+
+        uklad_pojazd_cechy = QHBoxLayout()
+        uklad_pojazd_cechy.addWidget(self._pojazd_przebieg)
+        uklad_pojazd_cechy.addWidget(self._pojazd_przewoz)
+        uklad_pojazd_cechy.addWidget(self._pojazd_srodek)
+        uklad_pojazd_cechy.addStretch()
 
         uklad_zmiana = QHBoxLayout()
         uklad_zmiana.addWidget(QLabel("Zmiana przeznaczenia, faktura:"))
@@ -130,19 +128,35 @@ class PanelKorektVat(QGroupBox):
         uklad_zmiana.addWidget(QLabel("od:"))
         uklad_zmiana.addWidget(self._zmiana_od)
         uklad_zmiana.addWidget(self._zmiana_prawo)
-        uklad_zmiana.addWidget(self._zmiana_proporcja)
-        uklad_zmiana.addWidget(self._przycisk_zmiana)
+
+        uklad_zmiana_proporcja = QHBoxLayout()
+        uklad_zmiana_proporcja.addWidget(QLabel("Proporcja (tylko przy częściowym):"))
+        uklad_zmiana_proporcja.addWidget(self._zmiana_proporcja)
+        uklad_zmiana_proporcja.addWidget(self._przycisk_zmiana)
 
         uklad_ulga = QHBoxLayout()
         uklad_ulga.addWidget(QLabel("Ulga na złe długi, faktura sprzedaży:"))
         uklad_ulga.addWidget(self._ulga_faktura)
         uklad_ulga.addWidget(self._przycisk_ulga)
 
+        uklad_proporcja = QHBoxLayout()
+        uklad_proporcja.addWidget(QLabel("Proporcja, rok:"))
+        uklad_proporcja.addWidget(self._rok_proporcji)
+        uklad_proporcja.addWidget(self._przycisk_proporcja)
+
+        uklad_harmonogram = QHBoxLayout()
+        uklad_harmonogram.addWidget(QLabel("Harmonogram K_44, faktura zakupu:"))
+        uklad_harmonogram.addWidget(self._harmonogram_faktura)
+        uklad_harmonogram.addWidget(self._przycisk_harmonogram)
+
         uklad = QVBoxLayout(self)
         uklad.addLayout(uklad_pojazd)
+        uklad.addLayout(uklad_pojazd_cechy)
         uklad.addLayout(uklad_zmiana)
+        uklad.addLayout(uklad_zmiana_proporcja)
         uklad.addLayout(uklad_ulga)
-        uklad.addLayout(uklad_odczyt)
+        uklad.addLayout(uklad_proporcja)
+        uklad.addLayout(uklad_harmonogram)
         uklad.addWidget(self._wynik)
 
         self._przycisk_pojazd.clicked.connect(self._zapisz_pojazd)

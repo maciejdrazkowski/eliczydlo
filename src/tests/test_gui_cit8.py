@@ -10,6 +10,8 @@ from pathlib import Path
 
 import pytest
 
+pytest.importorskip("PySide6", reason="test GUI wymaga PySide6 (extras `gui`)")
+
 from eliczydlo.core import config as core_config
 from eliczydlo.core import db
 from eliczydlo.gui import polecenia

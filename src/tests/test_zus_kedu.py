@@ -1099,6 +1099,7 @@ def _baza_mzp(tmp_path: Path, *, forma: str = "liniowy"):
         zakres=ZAKRES_MZP,
         podstawa_deklarowana=PODSTAWA_MZP,
         od=date(2025, 1, 1),
+        forma_profilu=forma,
     )
     okres_id = conn.execute("SELECT id FROM okres_ubezpieczenia").fetchone()[0]
     podatki_ubezpieczenie.zapisz_ulge(
@@ -1108,17 +1109,6 @@ def _baza_mzp(tmp_path: Path, *, forma: str = "liniowy"):
         obowiazuje_od=date(2025, 1, 1),
         obowiazuje_do=None,
         podstawa_prawna="art. 18c ustawy o systemie ubezpieczeń społecznych",
-    )
-    podatki_profil.zapisz(
-        conn,
-        obowiazuje_od=date(2025, 1, 1),
-        obowiazuje_do=None,
-        forma_opodatkowania=forma,
-        status_vat="czynny",
-        czestotliwosc_jpk="miesieczna",
-        kod_urzedu_skarbowego="1435",
-        nazwa_urzedu="US Warszawa-Śródmieście",
-        adres_urzedu="ul. Marszałkowska 100/102, 00-017 Warszawa",
     )
     return plik_config, cfg, conn
 

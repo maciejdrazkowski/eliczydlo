@@ -67,7 +67,12 @@ from eliczydlo.gui.dialogi_sprawozdanie import (
     ZatrudnienieDialog,
 )
 from eliczydlo.gui.pliki_zdalne import PanelPlikowSerwera, opis_pliku
-from eliczydlo.gui.polecenia import DaneProgowSprawozdania, DaneSprawozdania, WierszSprawozdania
+from eliczydlo.gui.polecenia import (
+    DaneProgowSprawozdania,
+    DaneSprawozdania,
+    WierszSprawozdania,
+    WynikXmlSprawozdania,
+)
 from eliczydlo.gui.powloka import (
     STAN_INFORMACJA,
     Karta,
@@ -412,6 +417,7 @@ class EkranSprawozdanie(QWidget):
             plik = opis_pliku(str(wynik), tryb_zdalny=self._watek.tryb_zdalny)
             QMessageBox.information(self, "Dokumentacja zapisana", f"Zapisano {plik}.")
         elif id_polecenia == _POL_XML:
+            assert isinstance(wynik, WynikXmlSprawozdania)
             self._ustaw_wydruki(self._dane is not None)
             self._zaslona.ukryj()
             self._panel_pliku.ustaw_pliki([str(wynik.sciezka)])
