@@ -212,6 +212,10 @@ PIT_SKALA_KWOTA_ZMNIEJSZAJACA_ROCZNA = "pit_skala_kwota_zmniejszajaca_roczna"
 KUP_PODSTAWOWE = "kup_podstawowe"
 KUP_PODWYZSZONE = "kup_podwyzszone"
 KUP_PROCENT_ZLECENIA = "kup_procent_zlecenia"
+RYCZALT_ZLECENIA_STAWKA = "ryczalt_zlecenia_stawka"
+RYCZALT_ZLECENIA_PROG = "ryczalt_zlecenia_prog"
+ZWOLNIENIE_MLODYCH_LIMIT = "zwolnienie_mlodych_limit"
+ZWOLNIENIE_MLODYCH_WIEK = "zwolnienie_mlodych_wiek"
 #: Danina solidarnościowa — art. 30h ustawy o PIT. Dwa klucze, nie
 #: jeden, z tego samego powodu co skala wyżej: próg i stawka to dwie
 #: niezależne liczby, które ustawa mogłaby kiedyś zmienić osobno.
@@ -1397,6 +1401,63 @@ REGULY: tuple[Regula, ...] = (
             Podstawa("DU/1991/350", "art. 22 ust. 9 pkt 4"),
         ),
     ),
+    Regula(
+        klucz=RYCZALT_ZLECENIA_STAWKA,
+        wartosc=Decimal("0.12"),
+        obowiazuje_od=date(2022, 1, 1),
+        obowiazuje_do=None,
+        zrodlo=(
+            "art. 30 ust. 1 pkt 5a ustawy o PIT (t.j. Dz.U. 2026 poz. 592): "
+            "zaliczka 12% przychodu z umów z art. 13 pkt 2 i 5–9, gdy należność "
+            "z umowy zawartej z osobą niebędącą pracownikiem płatnika nie "
+            "przekracza progu z tego przepisu. Sprawdzone 16.12.2026"
+        ),
+        podstawy=(
+            Podstawa("DU/1991/350", "art. 30 ust. 1 pkt 5a"),
+        ),
+    ),
+    Regula(
+        klucz=RYCZALT_ZLECENIA_PROG,
+        wartosc=Decimal("200.00"),
+        obowiazuje_od=date(2022, 1, 1),
+        obowiazuje_do=None,
+        zrodlo=(
+            "art. 30 ust. 1 pkt 5a ustawy o PIT (t.j. Dz.U. 2026 poz. 592): "
+            "należność z umowy do 200 zł, zawartej z osobą niebędącą pracownikiem "
+            "płatnika. Sprawdzone 16.12.2026"
+        ),
+        podstawy=(
+            Podstawa("DU/1991/350", "art. 30 ust. 1 pkt 5a"),
+        ),
+    ),
+    Regula(
+        klucz=ZWOLNIENIE_MLODYCH_LIMIT,
+        wartosc=Decimal("85528.00"),
+        obowiazuje_od=date(2022, 1, 1),
+        obowiazuje_do=None,
+        zrodlo=(
+            "art. 21 ust. 1 pkt 148 i ust. 44 ustawy o PIT (t.j. Dz.U. 2026 poz. 592): "
+            "suma przychodów zwolnionych od podatku w roku podatkowym nie może "
+            "przekroczyć 85 528 zł. Sprawdzone 16.12.2026"
+        ),
+        podstawy=(
+            Podstawa("DU/1991/350", "art. 21 ust. 1 pkt 148"),
+            Podstawa("DU/1991/350", "art. 21 ust. 44"),
+        ),
+    ),
+    Regula(
+        klucz=ZWOLNIENIE_MLODYCH_WIEK,
+        wartosc=Decimal("26"),
+        obowiazuje_od=date(2022, 1, 1),
+        obowiazuje_do=None,
+        zrodlo=(
+            "art. 21 ust. 1 pkt 148 ustawy o PIT (t.j. Dz.U. 2026 poz. 592): "
+            "przychody otrzymane do ukończenia 26. roku życia. Sprawdzone 16.12.2026"
+        ),
+        podstawy=(
+            Podstawa("DU/1991/350", "art. 21 ust. 1 pkt 148"),
+        ),
+    ),
     # Danina solidarnościowa — rozdział 6a ustawy o PIT (art. 30h),
     # dodany ustawą z 23.10.2018 r. o Solidarnościowym Funduszu Wsparcia
     # Osób Niepełnosprawnych (Dz.U. 2018 poz. 2192), art. 8. Stosuje się
@@ -2110,6 +2171,10 @@ GDZIE_SZUKAC: dict[str, str] = {
         "art. 22 ust. 9 pkt 4 ustawy o PIT (20% przychodu z umowy zlecenia "
         "pomniejszonego o składki społeczne)"
     ),
+    RYCZALT_ZLECENIA_STAWKA: "art. 30 ust. 1 pkt 5a ustawy o PIT (12% przychodu)",
+    RYCZALT_ZLECENIA_PROG: "art. 30 ust. 1 pkt 5a ustawy o PIT (należność do 200 zł)",
+    ZWOLNIENIE_MLODYCH_LIMIT: "art. 21 ust. 1 pkt 148 i ust. 44 ustawy o PIT (roczny limit 85 528 zł)",
+    ZWOLNIENIE_MLODYCH_WIEK: "art. 21 ust. 1 pkt 148 ustawy o PIT (wiek 26 lat)",
     PIT_DANINA_SOLIDARNOSCIOWA_PROG: "art. 30h ust. 2 ustawy o PIT",
     PIT_DANINA_SOLIDARNOSCIOWA_STAWKA: "art. 30h ust. 1 ustawy o PIT",
     PIT_WYNAGRODZENIE_PLATNIKA_STAWKA: (

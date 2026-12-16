@@ -269,25 +269,25 @@ def test_jdg_pracownik_w_terminie_wpis_kpir_w_miesiacu_naleznosci(jdg):
     assert tuple(powiazanie) == (wpis["id"], None, None)
 
 
-def test_jdg_wyplata_po_terminie_to_odmowa_bez_wpisu(jdg):
+def test_jdg_wyplata_po_terminie_idzie_na_miesiac_wyplaty(jdg):
     """Wypłata 2026-12-11 jest po 10. dniu: art. 22 ust. 6ba u.p.d.o.f. nie daje kosztu
-    w miesiącu należności, a program nie przesuwa go na miesiąc wypłaty. Odmowa
-    przed zapisem: brak wpisu KPiR, lista nie wiąże się z KPiR."""
+    w miesiącu należności. Koszt powstaje w miesiącu wypłaty (art. 23 ust. 1 pkt 55),
+    więc wpis kol. 14 idzie na 2026-12 z datą wypłaty, a nie na 2026-11."""
     cfg, conn = jdg
     umowa = _umowa(cfg, conn, pesel=PESEL_PRACOWNIK, rodzaj="umowa_o_prace",
                    kod="011000", kup="podstawowe", pit2=True)
     _stopa(cfg, conn)
     lista_id = _lista_zatwierdzona(cfg, conn, [(umowa, "6000,00")], data_wyplaty="2026-12-11")
 
-    with pytest.raises(NieprawidloweDaneError, match="po terminie") as blad:
-        _zaksieguj(cfg, conn, lista_id)
-    assert "ust. 6ba" in str(blad.value)
+    _zaksieguj(cfg, conn, lista_id)
 
-    assert _wpisy_kpir(conn) == []
-    assert tuple(conn.execute(
-        "SELECT kpir_wpis_pracownikow_id, kpir_wpis_zlecenia_id FROM lista_plac WHERE id = ?",
-        (lista_id,),
-    ).fetchone()) == (None, None)
+    wpisy = _wpisy_kpir(conn)
+    assert len(wpisy) == 1
+    wpis = wpisy[0]
+    assert (wpis["rok"], wpis["miesiac"]) == (2026, "2026-12")
+    assert wpis["data_zdarzenia"] == "2026-12-11"
+    assert Decimal(wpis["kol14_wynagrodzenia"]) == Decimal("6000")
+    assert (wpis["zrodlo_typ"], wpis["zrodlo_id"]) == ("dowod_wewnetrzny", lista_id)
 
 
 def test_jdg_zlecenie_wpis_kpir_w_dniu_dowodu_niezaleznie_od_wyplaty(jdg):
@@ -416,9 +416,9 @@ def test_jdg_lista_mieszana_bez_rachunku_dowodem_zatwierdzenie(jdg):
     assert wpisy["2026-12"]["data_zdarzenia"] == "2026-12-09"
 
 
-def test_jdg_lista_mieszana_pracownik_po_terminie_odmawia_cala_liste(jdg):
-    """Wypłata pracownika 2026-12-11 jest po terminie (art. 22 ust. 6ba). Odmowa dotyczy
-    całej listy: zleceniowy wpis byłby zapisany, a lista zostałaby w połowie."""
+def test_jdg_lista_mieszana_pracownik_po_terminie_dwa_wpisy_w_miesiacach_kosztu(jdg):
+    """Wypłata pracownika 2026-12-11 jest po terminie: jego kol. 14 idzie na 2026-12 z datą
+    wypłaty. Zlecenie ma swój dowód (rachunek 2026-12-03) i też wypada w grudniu."""
     cfg, conn = jdg
     pracownik = _umowa(cfg, conn, pesel=PESEL_PRACOWNIK, rodzaj="umowa_o_prace",
                        kod="011000", kup="podstawowe", pit2=True)
@@ -430,13 +430,13 @@ def test_jdg_lista_mieszana_pracownik_po_terminie_odmawia_cala_liste(jdg):
         data_wyplaty="2026-12-11", rachunki={zleceniobiorca: "2026-12-03"},
     )
 
-    with pytest.raises(NieprawidloweDaneError, match="po terminie"):
-        _zaksieguj(cfg, conn, lista_id)
-    assert _wpisy_kpir(conn) == []
-    assert tuple(conn.execute(
-        "SELECT kpir_wpis_pracownikow_id, kpir_wpis_zlecenia_id FROM lista_plac WHERE id = ?",
-        (lista_id,),
-    ).fetchone()) == (None, None)
+    _zaksieguj(cfg, conn, lista_id)
+
+    wpisy = {wpis["data_zdarzenia"]: wpis for wpis in _wpisy_kpir(conn)}
+    assert set(wpisy) == {"2026-12-11", "2026-12-03"}
+    assert (wpisy["2026-12-11"]["rok"], wpisy["2026-12-11"]["miesiac"]) == (2026, "2026-12")
+    assert Decimal(wpisy["2026-12-11"]["kol14_wynagrodzenia"]) == Decimal("6000")
+    assert Decimal(wpisy["2026-12-03"]["kol14_wynagrodzenia"]) == Decimal("3000")
 
 
 def test_jdg_lista_mieszana_zamkniety_miesiac_zlecenia_odmawia_obu_wpisow(jdg):

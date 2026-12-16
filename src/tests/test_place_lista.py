@@ -450,21 +450,28 @@ def test_odmowa_nieobecnosci_inne_niz_brak(tmp_path, conn, kontekst):
     assert conn.execute("SELECT COUNT(*) FROM lista_plac").fetchone()[0] == 0
 
 
-def test_odmowa_zlecenie_do_200_zl_ryczalt(tmp_path, conn, kontekst):
-    # Należność zlecenia co najwyżej 200 zł: ryczałt 12% (art. 30 ust. 1
-    # pkt 5a ustawy o PIT), którego program nie liczy — odmowa.
+def test_zlecenie_do_200_zl_ryczalt_12_procent(tmp_path, conn, kontekst):
+    # Należność zlecenia do 200 zł od osoby niebędącej pracownikiem płatnika: zaliczka
+    # 12% przychodu (art. 30 ust. 1 pkt 5a ustawy o PIT), bez KUP i bez pomniejszenia.
+    # Ręcznie: 200 zł × 12% = 24 zł; 150 zł × 12% = 18 zł; podstawa PIT to całe 200 zł.
+    # Powyżej progu (200,01 zł) wchodzi zwykłe liczenie z KUP 20%, więc KUP jest wyższy od zera.
     cfg = _cfg(tmp_path)
     umowa_id = _umowa(cfg, conn, kontekst, pesel=PESEL_ZLECENIUSZ, rodzaj="umowa_zlecenia")
     _stopa(cfg, conn, kontekst)
-    lista_id = _lista(cfg, conn, kontekst)
-    for brutto in ("200", "150"):
-        with pytest.raises(NieprawidloweDaneError) as blad:
-            uslugi_place.dodaj_pozycje_listy_plac(
-                cfg, conn, kontekst=kontekst, lista_id=lista_id, umowa_id=umowa_id,
-                brutto_tekst=brutto,
-            )
-        assert blad.value.kod == "place.ryczalt"
-    assert conn.execute("SELECT COUNT(*) FROM pozycja_listy_plac").fetchone()[0] == 0
+    wyniki = {}
+    for numer, brutto in enumerate(("200", "150", "200,01"), start=1):
+        # Jedna umowa ma jedną pozycję na liście, więc każdy przypadek ma własną listę.
+        lista_id = _lista(cfg, conn, kontekst, numer=f"{numer}/2026")
+        pozycja_id = uslugi_place.dodaj_pozycje_listy_plac(
+            cfg, conn, kontekst=kontekst, lista_id=lista_id, umowa_id=umowa_id,
+            brutto_tekst=brutto,
+        )
+        wyniki[brutto] = _kwoty(conn, pozycja_id)
+    assert Decimal(wyniki["200"]["zaliczka"]) == Decimal("24")
+    assert Decimal(wyniki["200"]["kup"]) == Decimal("0")
+    assert Decimal(wyniki["200"]["podstawa_pit"]) == Decimal("200")
+    assert Decimal(wyniki["150"]["zaliczka"]) == Decimal("18")
+    assert Decimal(wyniki["200,01"]["kup"]) > Decimal("0")
 
 
 def test_odmowa_brak_stopy_wypadkowej(tmp_path, conn, kontekst):

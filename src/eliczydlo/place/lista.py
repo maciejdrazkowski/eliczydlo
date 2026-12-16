@@ -54,6 +54,7 @@ KWOTY_POZYCJI: tuple[str, ...] = (
     "fgsp",
     "koszt_pracodawcy",
     "zasilek_platnika",
+    "zwolniony_art21",
 )
 
 _KOLUMNY_POZYCJI = (
@@ -110,6 +111,7 @@ class PozycjaListy:
     fgsp: Decimal
     koszt_pracodawcy: Decimal
     zasilek_platnika: Decimal
+    zwolniony_art21: Decimal
 
     kod_tytulu: str | None
     #: Data rachunku zlecenia albo zarządu (dowód kosztu w KPiR); None, gdy nie wpisano.
@@ -287,6 +289,21 @@ def narastajaco_osoby(
         sum((Decimal(w[0]) + Decimal(w[1]) for w in wiersze), Decimal(0)),
         sum((Decimal(w[2]) for w in wiersze), Decimal(0)),
     )
+
+
+def zwolniono_narastajaco_osoby(conn: sqlite3.Connection, ubezpieczony_id: int, *, rok: int) -> Decimal:
+    """Suma przychodów zwolnionych z art. 21 ust. 1 pkt 148 osoby z ZATWIERDZONYCH list, według
+    roku wypłaty (przychód powstaje w dniu wypłaty), tak jak limit z art. 21 ust. 44."""
+    wiersze = conn.execute(
+        "SELECT p.zwolniony_art21 "
+        "FROM pozycja_listy_plac AS p JOIN lista_plac AS l ON l.id = p.lista_plac_id "
+        "WHERE l.status = 'zatwierdzona' "
+        "AND substr(l.data_wyplaty, 1, 4) = ? "
+        "AND p.umowa_placowa_id IN "
+        "(SELECT id FROM umowa_placowa WHERE ubezpieczony_id = ?)",
+        (str(rok), ubezpieczony_id),
+    ).fetchall()
+    return sum((Decimal(w[0]) for w in wiersze), Decimal(0))
 
 
 def umowa_ma_pozycje_w_miesiacu(conn: sqlite3.Connection, umowa_id: int, miesiac_naleznosci: str) -> bool:

@@ -1020,11 +1020,6 @@ def lista_stop_wypadkowych(conn: sqlite3.Connection) -> list[StopaWypadkowa]:
 STATUS_ROBOCZY = lista_plac.STATUS_ROBOCZY
 STATUS_ZATWIERDZONA = lista_plac.STATUS_ZATWIERDZONA
 
-#: Umowy zlecenia z należnością co najwyżej 200 zł podlegają ryczałtowi 12%
-#: (art. 30 ust. 1 pkt 5a ustawy o PIT), którego program nie liczy — pozycja
-#: na liście jest odmową, nie zgadywaniem.
-PROG_RYCZALTU_ZLECENIA = Decimal("200")
-
 ODMOWA_NIEOBECNOSCI = (
     "Oświadczenie o nieobecnościach może mieć wartość „brak” albo „wystepuja”. "
     "Inne wartości nie są obsługiwane; zasiłki ZUS i przerwy w opłacaniu składek "
@@ -1132,6 +1127,27 @@ def _zasilek_platnika_umowy(conn: sqlite3.Connection, umowa_id: int, miesiac_nal
     )
 
 
+def _zwolnienie_mlodych(
+    conn: sqlite3.Connection,
+    umowa: UmowaPlacowa,
+    *,
+    brutto: Decimal,
+    data_wyplaty: date,
+    urodzenie: date,
+    stawki: obliczenia.Stawki,
+) -> Decimal:
+    """Przychód zwolniony z art. 21 ust. 1 pkt 148: wypłata przed ukończeniem 26. roku życia,
+    do wyczerpania rocznego limitu z art. 21 ust. 44 liczonego z zatwierdzonych list
+    roku wypłaty. Zwolnienie idzie tylko z przychodu, składki liczy się od całego brutto."""
+    if obliczenia.wiek_na_dzien(urodzenie, data_wyplaty) >= int(stawki.zwolnienie_wiek_do):
+        return Decimal("0")
+    wykorzystane = lista_plac.zwolniono_narastajaco_osoby(
+        conn, umowa.ubezpieczony_id, rok=data_wyplaty.year
+    )
+    pozostalo = max(Decimal("0"), stawki.zwolnienie_limit - wykorzystane)
+    return min(brutto, pozostalo)
+
+
 def _licz_pozycje(
     conn: sqlite3.Connection,
     *,
@@ -1141,7 +1157,7 @@ def _licz_pozycje(
     zasilek_platnika: Decimal,
     pierwszy: date,
     ostatni: date,
-    rok_wyplaty: int,
+    data_wyplaty: date,
 ) -> obliczenia.WynikPozycji:
     """Wszystkie odmowy związane z liczeniem jednej pozycji, potem czyste
     wyliczenie. Zwraca kwoty po zaokrągleniach."""
@@ -1157,14 +1173,6 @@ def _licz_pozycje(
             "składek. Uzupełnij zakres umowy (korekta w kartotece) — pozycja bez "
             "zakresu nie mówi, od czego liczyć składki.",
             kod="place.zakres",
-        )
-    if umowa.rodzaj == "umowa_zlecenia" and brutto <= PROG_RYCZALTU_ZLECENIA:
-        raise NieprawidloweDaneError(
-            f"Zlecenie z należnością {brutto} zł podlega zryczałtowanemu podatkowi "
-            f"12% (art. 30 ust. 1 pkt 5a ustawy o PIT, należność do {PROG_RYCZALTU_ZLECENIA} "
-            "zł od osoby niebędącej pracownikiem płatnika). Program nie liczy ryczałtu — "
-            "takiej pozycji nie zapisze.",
-            kod="place.ryczalt",
         )
     _sprawdz_zakrywa_miesiac(umowa, pierwszy, ostatni)
 
@@ -1193,6 +1201,25 @@ def _licz_pozycje(
         )
     stawki = obliczenia.Stawki.z_rejestru(pierwszy)
     pesel = kartoteka.pesel_osoby(conn, umowa.ubezpieczony_id)
+    urodzenie = kartoteka.data_urodzenia_z_pesel(pesel)
+    # Zlecenie do progu z rejestru (art. 30 ust. 1 pkt 5a) idzie ryczałtem 12%, bez KUP
+    # i bez pomniejszenia. Ryczałt nie łączy się z zasiłkiem w tej samej pozycji.
+    ryczalt = umowa.rodzaj == "umowa_zlecenia" and brutto <= stawki.ryczalt_zlecenia_prog
+    if ryczalt and zasilek_platnika:
+        raise NieprawidloweDaneError(
+            f"Zlecenie z należnością {brutto} zł idzie ryczałtem 12%, a w tej samej "
+            f"pozycji jest zasiłek płatnika {zasilek_platnika} zł. Zasiłek nie łączy się "
+            "z ryczałtem: program nie rozdzieli tej pozycji.",
+            kod="place.ryczalt",
+        )
+    zwolniony = _zwolnienie_mlodych(
+        conn,
+        umowa,
+        brutto=brutto,
+        data_wyplaty=data_wyplaty,
+        urodzenie=urodzenie,
+        stawki=stawki,
+    )
     wynik = obliczenia.wylicz(
         brutto=brutto,
         wynagrodzenie_chorobowe=wynagrodzenie_chorobowe,
@@ -1202,15 +1229,17 @@ def _licz_pozycje(
         pit2=umowa.pit2,
         stopa_wypadkowa=stopa,
         plec=obliczenia.plec_z_pesel(pesel),
-        urodzenie=kartoteka.data_urodzenia_z_pesel(pesel),
+        urodzenie=urodzenie,
         pierwszy_dzien=pierwszy,
         stawki=stawki,
+        zwolniony=zwolniony,
+        ryczalt=ryczalt,
     )
 
     # Progi narastająco: stan z zatwierdzonych list plus TA pozycja. Rok wypłaty
     # podaje wołający (przychód narasta według roku wypłaty).
     przychod_zatw, podstawa_zatw = _narastajaco(
-        conn, umowa, rok_wyplaty=rok_wyplaty, rok_naleznosci=pierwszy.year
+        conn, umowa, rok_wyplaty=data_wyplaty.year, rok_naleznosci=pierwszy.year
     )
     _sprawdz_progi(
         przychod=przychod_zatw + brutto + zasilek_platnika,
@@ -1273,9 +1302,9 @@ def dodaj_pozycje_listy_plac(
     data_rachunku_tekst: str | None = None,
 ) -> int:
     """Liczy pozycję dla umowy i dopisuje ją do roboczej listy. Odmowy: lista
-    zatwierdzona, umowa nieistniejąca albo nieobejmująca miesiąca, zlecenie
-    pod ryczałtem, brak stopy, brak reguły na rok, progi narastająco, data rachunku
-    przy wynagrodzeniu pracownika. Data rachunku (opcjonalna) jest dowodem kosztu zlecenia
+    zatwierdzona, umowa nieistniejąca albo nieobejmująca miesiąca, brak stopy, brak
+    reguły na rok, progi narastająco, data rachunku przy wynagrodzeniu pracownika, zasiłek
+    w pozycji ryczałtowej. Data rachunku (opcjonalna) jest dowodem kosztu zlecenia
     i zarządu w KPiR; pusta to dowód dzień zatwierdzenia listy."""
     lista = lista_plac.odczytaj_liste(conn, lista_id)
     if lista is None:
@@ -1314,7 +1343,7 @@ def dodaj_pozycje_listy_plac(
         zasilek_platnika=_zasilek_platnika_umowy(conn, umowa_id, lista.miesiac_naleznosci),
         pierwszy=pierwszy,
         ostatni=ostatni,
-        rok_wyplaty=lista.data_wyplaty.year,
+        data_wyplaty=lista.data_wyplaty,
     )
     kwoty = {pole: getattr(wynik, pole) for pole in lista_plac.KWOTY_POZYCJI}
     with operacja(conn, kontekst), transakcja(conn):
@@ -2345,6 +2374,7 @@ def zatwierdz_liste_plac(
     # stan z zatwierdzonych list (ta lista jest jeszcze robocza) plus jej
     # pozycje z tej listy.
     po_osobie: dict[int, tuple[Decimal, Decimal]] = {}
+    zwolnione_po_osobie: dict[int, Decimal] = {}
     for pozycja in pozycje:
         umowa = kartoteka.pobierz_umowe(conn, pozycja.umowa_id)
         if umowa is None:
@@ -2368,6 +2398,9 @@ def zatwierdz_liste_plac(
             przychod + pozycja.brutto + pozycja.zasilek_platnika,
             podstawa + pozycja.podstawa_spoeczna,
         )
+        zwolnione_po_osobie[umowa.ubezpieczony_id] = (
+            zwolnione_po_osobie.get(umowa.ubezpieczony_id, Decimal(0)) + pozycja.zwolniony_art21
+        )
     for ubezpieczony_id, (przychod, podstawa) in po_osobie.items():
         przychod_zatw, podstawa_zatw = lista_plac.narastajaco_osoby(
             conn, ubezpieczony_id, rok=pierwszy.year, wedlug="miesiac_naleznosci"
@@ -2383,6 +2416,20 @@ def zatwierdz_liste_plac(
             ograniczenie_roczne=stawki.ograniczenie_roczne,
             rok=pierwszy.year,
         )
+    for ubezpieczony_id, zwolnione in zwolnione_po_osobie.items():
+        # Zwolnienie liczy pozycja przy dodaniu z zatwierdzonych list; dwie listy robocze
+        # liczone na ten sam limit mogą razem go przekroczyć, więc sprawdza się to tu.
+        wykorzystane = lista_plac.zwolniono_narastajaco_osoby(
+            conn, ubezpieczony_id, rok=lista.data_wyplaty.year
+        )
+        if wykorzystane + zwolnione > stawki.zwolnienie_limit:
+            raise NieprawidloweDaneError(
+                f"Zwolnienie z art. 21 ust. 1 pkt 148 tej osoby w roku {lista.data_wyplaty.year} "
+                f"wyniosłoby {wykorzystane + zwolnione} zł i przekroczyłoby limit "
+                f"{stawki.zwolnienie_limit} zł (art. 21 ust. 44 ustawy o PIT). Zatwierdź "
+                "wcześniejszą listę, a potem dodaj pozycje tej listy ponownie.",
+                kod="place.zwolnienie",
+            )
 
     with operacja(conn, kontekst), transakcja(conn):
         for pozycja in pozycje:
@@ -2456,9 +2503,9 @@ def _wpisy_kpir_listy(
     """Wpisy KPiR listy: (pracownicy, zlecenia i zarząd). Brak takich pozycji to `None`.
 
     Wynagrodzenie pracownika ma koszt w miesiącu należności, pod warunkiem wypłaty
-    w terminie (art. 22 ust. 6ba u.p.d.o.f.; KP art. 85 § 2). Zlecenie i członek zarządu
-    mają koszt w dniu dowodu (art. 22 ust. 6b). Wypłata pracownika po terminie odmawia
-    CAŁEJ listy, bo zaksięgowanie samej części zostawiłoby listę w połowie."""
+    w terminie (art. 22 ust. 6ba u.p.d.o.f.; KP art. 85 § 2). Wypłata po terminie nie jest
+    kosztem miesiąca należności (art. 23 ust. 1 pkt 55), więc koszt wchodzi w miesiącu wypłaty.
+    Zlecenie i członek zarządu mają koszt w dniu dowodu (art. 22 ust. 6b)."""
     pracownicy: list[PozycjaListy] = []
     zlecenia: list[PozycjaListy] = []
     for pozycja in pozycje:
@@ -2477,17 +2524,10 @@ def _wpisy_kpir_listy(
     if pracownicy:
         termin = _termin_wyplaty(lista.miesiac_naleznosci)
         if lista.data_wyplaty > termin:
-            raise NieprawidloweDaneError(
-                f"Wypłata {lista.data_wyplaty.isoformat()} jest po terminie "
-                f"({termin.isoformat()}). Art. 22 ust. 6ba ustawy o PIT: wynagrodzenie "
-                "jest kosztem w miesiącu należności pod warunkiem wypłaty w terminie "
-                "z prawa pracy (KP art. 85 § 2); w przypadku uchybienia stosuje się "
-                "art. 23 ust. 1 pkt 55. Program nie przesuwa kosztu na miesiąc wypłaty. "
-                "Księgowanie w KPiR odmówione.",
-                kod="place.ksiegowanie",
-            )
-        _, ostatni = kartoteka.granice_miesiaca(lista.miesiac_naleznosci)
-        wpis_pracownikow = _WpisKpir(dzien=ostatni, pozycje=pracownicy)
+            dzien = lista.data_wyplaty
+        else:
+            _, dzien = kartoteka.granice_miesiaca(lista.miesiac_naleznosci)
+        wpis_pracownikow = _WpisKpir(dzien=dzien, pozycje=pracownicy)
 
     wpis_zlecen: _WpisKpir | None = None
     if zlecenia:
@@ -3457,6 +3497,12 @@ def wydruk_listy_plac(
             f"{_kwota_tekst(pozycja.kup)} | podstawa PIT {_kwota_tekst(pozycja.podstawa_pit)} "
             f"| zaliczka {_kwota_tekst(pozycja.zaliczka)}"
         )
+        if pozycja.zwolniony_art21:
+            linie.append(
+                f"  przychód zwolniony z art. 21 ust. 1 pkt 148 "
+                f"{_kwota_tekst(pozycja.zwolniony_art21)}, opodatkowany "
+                f"{_kwota_tekst(pozycja.brutto - pozycja.zwolniony_art21)}"
+            )
         linie.append(
             f"  netto {_kwota_tekst(pozycja.netto)} | składki płatnika: emerytalne "
             f"{_kwota_tekst(pozycja.emerytalne_platnika)}, rentowe "

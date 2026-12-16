@@ -81,6 +81,10 @@ class Stawki:
     minimalne_wynagrodzenie: Decimal
     prog_skali: Decimal
     ograniczenie_roczne: Decimal
+    ryczalt_zlecenia_stawka: Decimal
+    ryczalt_zlecenia_prog: Decimal
+    zwolnienie_limit: Decimal
+    zwolnienie_wiek_do: Decimal
 
     @classmethod
     def z_rejestru(cls, na_dzien: date) -> "Stawki":
@@ -110,14 +114,18 @@ class Stawki:
             kup_podwyzszone=r.wartosc(r.KUP_PODWYZSZONE, na_dzien),
             kup_procent_zlecenia=r.wartosc(r.KUP_PROCENT_ZLECENIA, na_dzien),
             stawka_pit=r.wartosc(r.PIT_SKALA_STAWKA_I, na_dzien),
-            # 1/12 kwoty zmniejszającej (art. 32 ust. 6 ustawy o PIT, na
-            # oświadczenie PIT-2); rok 3600 zł daje 300 zł miesięcznie.
+            # 1/12 kwoty zmniejszającej z art. 27 ust. 1 (oświadczenie PIT-2,
+            # art. 31b ust. 1); rok 3600 zł daje 300 zł miesięcznie.
             kwota_zmniejszajaca_miesieczna=_grosz(
                 r.wartosc(r.PIT_SKALA_KWOTA_ZMNIEJSZAJACA_ROCZNA, na_dzien) / 12
             ),
             minimalne_wynagrodzenie=r.wartosc(r.MINIMALNE_WYNAGRODZENIE, na_dzien),
             prog_skali=r.wartosc(r.PIT_SKALA_PROG, na_dzien),
             ograniczenie_roczne=r.wartosc(r.ZUS_KWOTA_OGRANICZENIA_ROCZNEJ, na_dzien),
+            ryczalt_zlecenia_stawka=r.wartosc(r.RYCZALT_ZLECENIA_STAWKA, na_dzien),
+            ryczalt_zlecenia_prog=r.wartosc(r.RYCZALT_ZLECENIA_PROG, na_dzien),
+            zwolnienie_limit=r.wartosc(r.ZWOLNIENIE_MLODYCH_LIMIT, na_dzien),
+            zwolnienie_wiek_do=r.wartosc(r.ZWOLNIENIE_MLODYCH_WIEK, na_dzien),
         )
 
 
@@ -146,6 +154,9 @@ class WynikPozycji:
     #: Zasiłek wypłacony przez płatnika (art. 20 ust. 2 ustawy o PIT): przychód z innych źródeł,
     #: bez składek społecznych i zdrowotnej, bez KUP. Wchodzi do podstawy zaliczki i do netto.
     zasilek_platnika: Decimal
+    #: Przychód zwolniony od podatku z art. 21 ust. 1 pkt 148 (ulga dla młodych); nie zmniejsza
+    #: składek ani zdrowotnej, tylko podstawę zaliczki.
+    zwolniony_art21: Decimal
 
 
 def wylicz(
@@ -161,6 +172,8 @@ def wylicz(
     urodzenie: date,
     pierwszy_dzien: date,
     stawki: Stawki,
+    zwolniony: Decimal = ZERO,
+    ryczalt: bool = False,
 ) -> WynikPozycji:
     """Kwoty jednej pozycji listy za PEŁNY miesiąc. Nieobecność wchodzi tylko przez
     `wynagrodzenie_chorobowe` (wynagrodzenie za czas choroby z listy), bez zmiany okresu.
@@ -171,6 +184,9 @@ def wylicz(
     (powołanie, student) wynosi zero i FP, FS i FGŚP wychodzą zero. `stopa_wypadkowa`
     jest wymagana, gdy zakres zawiera wypadkowe, i przychodzi z kartoteki
     płatnika na ostatni dzień miesiąca należności.
+
+    `zwolniony` to przychód z art. 21 ust. 1 pkt 148, który liczy usługa z rocznego limitu.
+    `ryczalt` wybiera zaliczkę 12% z art. 30 ust. 1 pkt 5a zamiast skali.
     """
     skladki_spoeczne = (
         "emerytalne" in zakres
@@ -222,13 +238,38 @@ def wylicz(
     else:
         raise ValueError(f"Nieznany rodzaj KUP: {kup!r}.")
 
-    # Podstawa PIT: świadczenie pomniejszone o KUP i o składki społeczne
-    # (art. 41 ust. 1 ustawy o PIT), zaokrąglona do pełnych złotych.
-    # Zasiłek płatnika (art. 20 ust. 2 ustawy o PIT, przychód z innych źródeł) wchodzi do
-    # przychodu bez składek społecznych (art. 18 ust. 2 u.s.u.s.) i bez KUP.
-    podstawa_pit = _zlote(brutto + zasilek_platnika - spoleczne_u - kwota_kup)
-    pomniejszenie = stawki.kwota_zmniejszajaca_miesieczna if pit2 else ZERO
-    zaliczka = max(ZERO, _zlote(podstawa_pit * stawki.stawka_pit - pomniejszenie))
+    if zwolniony < ZERO or zwolniony > brutto:
+        raise ValueError("Przychód zwolniony musi mieścić się w brutto.")
+    przychod_opodatkowany = brutto - zwolniony
+    if ryczalt:
+        if zasilek_platnika:
+            raise ValueError("Ryczałt 12% nie łączy się z zasiłkiem płatnika w tej samej pozycji.")
+        # Art. 30 ust. 1 pkt 5a: 12% przychodu bez KUP i bez składek. Pomniejszenie z PIT-2
+        # nie dotyczy ryczałtu, bo art. 31b ust. 1 wymienia tylko art. 32, 34 ust. 3,
+        # 35 ust. 1 pkt 1–4 i 7–9 oraz art. 41 ust. 1.
+        kwota_kup = ZERO
+        podstawa_pit = _zlote(przychod_opodatkowany)
+        zaliczka = _zlote(przychod_opodatkowany * stawki.ryczalt_zlecenia_stawka)
+    else:
+        # Składki społeczne i KUP przypadające na część zwolnioną nie zmniejszają
+        # podstawy (art. 26 ust. 1 pkt 2 lit. b ustawy o PIT: odliczenia nie dotyczą
+        # składek, których podstawę stanowi przychód zwolniony). Część opodatkowaną
+        # obciążają w proporcji przychodu opodatkowanego do brutto.
+        if zwolniony:
+            udzial = przychod_opodatkowany / brutto
+            spoleczne_pit = _grosz(spoleczne_u * udzial)
+            kwota_kup = _grosz(kwota_kup * udzial)
+        else:
+            spoleczne_pit = spoleczne_u
+        # Podstawa PIT: świadczenie pomniejszone o KUP i o składki społeczne
+        # (art. 41 ust. 1 ustawy o PIT), zaokrąglona do pełnych złotych.
+        # Zasiłek płatnika (art. 20 ust. 2 ustawy o PIT, przychód z innych źródeł) wchodzi do
+        # przychodu bez składek społecznych (art. 18 ust. 2 u.s.u.s.) i bez KUP.
+        podstawa_pit = _zlote(
+            przychod_opodatkowany + zasilek_platnika - spoleczne_pit - kwota_kup
+        )
+        pomniejszenie = stawki.kwota_zmniejszajaca_miesieczna if pit2 else ZERO
+        zaliczka = max(ZERO, _zlote(podstawa_pit * stawki.stawka_pit - pomniejszenie))
     netto = brutto + zasilek_platnika - spoleczne_u - zdrowotna - zaliczka
 
     e_p = _grosz(podstawa * stawki.udzial_emerytalny_platnika) \
@@ -292,4 +333,5 @@ def wylicz(
         fgsp=fgsp,
         koszt_pracodawcy=koszt_pracodawcy,
         zasilek_platnika=zasilek_platnika,
+        zwolniony_art21=zwolniony,
     )
