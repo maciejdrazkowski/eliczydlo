@@ -169,3 +169,10 @@ def test_pole_sprzeczne_z_torem_krajowym_to_odmowa_przed_numeracja(cfg, conn, po
     with pytest.raises(BladFormularzaFakturyError, match="tylko krajowe"):
         _wystaw_zal(cfg, conn, pola)
     assert conn.execute("SELECT count(*) FROM faktura_sprzedazy").fetchone()[0] == 0
+
+
+def test_brak_trybu_vat_to_odmowa_przed_numeracja(cfg, conn):
+    """Tryb VAT nie ma wartości z góry: pusty wybór odmawia przed rezerwacją numeru i przed KSeF."""
+    with pytest.raises(BladFormularzaFakturyError, match="tryb VAT"):
+        _wystaw_zal(cfg, conn, {**POLA, "tryb_vat": ""})
+    assert conn.execute("SELECT count(*) FROM faktura_sprzedazy").fetchone()[0] == 0

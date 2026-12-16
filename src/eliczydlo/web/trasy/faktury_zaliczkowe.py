@@ -58,7 +58,7 @@ def wystaw(
     miejsce: str = Form(""),
     data_wystawienia: str = Form(""),
     data_sprzedazy: str = Form(""),
-    tryb_vat: str = Form("vat"),
+    tryb_vat: str = Form(""),
     pozycja_nazwa: str = Form(""),
     pozycja_ilosc: str = Form("1"),
     pozycja_jm: str = Form("szt"),
