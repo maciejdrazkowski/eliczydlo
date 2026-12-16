@@ -113,7 +113,7 @@ wołający:
   był czynnym podatnikiem VAT. To prawo, nie obowiązek. Kwota zależy od pozostałego
   okresu korekty środka (ust. 7a, rozkład K_44) i od wyboru podatnika, którego program
   nie zna. Program tej korekty nie wpisuje i nie liczy.
-- **Korekta środka trwałego** (art. 91 ust. 2, 3 i 7a): człowiek wpisuje zmianę
+- **Korekta środka trwałego** (art. 91 ust. 2, 3, 7a, 7b i 7c): człowiek wpisuje zmianę
   prawa do odliczenia poleceniem `korekty-vat zmiana-przeznaczenia` (tabela
   `rejestr_vat_zmiana_przeznaczenia`, migracja 0164). Okres korekty to 5 lat od roku
   oddania do użytkowania, a 10 lat dla nieruchomości i prawa wieczystego użytkowania
@@ -126,12 +126,21 @@ wołający:
   środka (`--nieruchomosc tak|nie`) program nie zna, więc człowiek podaje go zawsze;
   dane zapisuje tabela `rejestr_vat_srodek_korekty` (migracja 0204), a kolejne zmiany
   tej faktury muszą podać te same dane. Bez danych odmowa, nie wartość domyślna.
-  Środek o wartości początkowej do 15 000 zł (netto plus VAT nieodliczony) nie wchodzi
-  do tej korekty: art. 91 ust. 2 zdanie trzecie daje mu korektę jednorazową po roku
-  oddania, a program jej nie liczy. Zmiana w roku wcześniejszym niż rok oddania odmawia
-  (kod `korekty.zmiana_przed_oddaniem`): okres z ust. 2 liczy się od roku oddania, więc
-  taka zmiana to korekta z art. 91 ust. 7d (jednorazowa w deklaracji za okres zmiany),
-  której program nie liczy. Kwoty wchodzą do JPK przez `jpk.dane.zbierz`.
+  Środek o wartości początkowej do 15 000 zł (netto plus VAT nieodliczony) ma korektę
+  jednorazową z ust. 7b i 7c, bez okresu wieloletniego. Liczy się tylko zmiana wyłączna:
+  na czynności opodatkowane (`--prawo pelne`) albo na zwolnione lub niepodlegające
+  (`--prawo brak`). Zmiana częściowa (`czesciowe`) odmawia, bo jej korekta liczy się rocznie
+  z ust. 1 i 2 zdanie trzecie. Korekta to różnica udziałów razy cały VAT z zakupu, w deklaracji
+  za okres zmiany: miesiąc, a przy JPK_V7K kwartał, do którego miesiąc należy, bo
+  harmonogram JPK sumuje miesiące kwartału. Kwota jest, gdy zmiana wypada w miesiącu, który
+  kończy 12 miesiący od końca okresu rozliczeniowego oddania (u kwartalnego od końca kwartału)
+  albo wcześniej. Później korekty nie ma, a zmiana i tak zapisuje stan (ust. 7c). Miesiąc oddania bierze się z ewidencji (`data_przyjecia`), a bez
+  niej podaje go człowiek (`--miesiac-oddania`). Rodzaju nieruchomości przepis przy tej
+  wartości nie pyta, więc program go nie wymaga. Zmiana przed miesiącem oddania nie ma
+  podstawy w ust. 7c (termin liczy się od oddania) i odmawia. Brak profilu, z którego wiadomo, czy podatnik jest miesięczny, czy kwartalny,
+  odmawia, bo od tego zależy koniec okresu. Przy wartości powyżej 15 000 zł zmiana w roku
+  wcześniejszym niż rok oddania odmawia (kod `korekty.zmiana_przed_oddaniem`): okres z ust. 2 liczy
+  się od roku oddania, a program tej korekty nie liczy. Kwoty wchodzą do JPK przez `jpk.dane.zbierz`.
 - **Ulga na złe długi wierzyciela** (art. 89a ust. 1): `korekty-vat
   ulga-zle-dlugi` stosuje ulgę do faktury sprzedaży po 90 dniach od terminu
   płatności, bez zapłaty w dopasowaniach bankowych. Korekta idzie do K_19 i K_20
@@ -145,7 +154,7 @@ wołający:
   „Korekta art. 89b” z terminem wysyłki JPK_V7M za ten okres.
 - **Zmiana przeznaczenia towaru innego niż środek trwały** (art. 91 ust. 7b do
   7d): `zmiana_przeznaczenia` odmawia (kod `korekty.nie_srodek_trwaly`), bo program
-  liczy tylko korektę środka z ust. 7a.
+  liczy korektę tylko dla środka trwałego (ust. 7a i 7b, 7c).
 
 ### Okres odliczenia zakupu z KSeF
 

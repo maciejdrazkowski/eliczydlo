@@ -31,7 +31,8 @@ PROG_NIEODLICZONEGO_UST10 = Decimal("10000")
 UDZIAL_POJAZDU_MIESZANEGO = Decimal("0.5")
 
 #: Wartość początkowa środka trwałego, od której obowiązuje korekta wieloletnia
-#: (art. 91 ust. 2 ustawy o VAT). Próg jest wyłączny: 15 000 zł korekty nie daje.
+#: (art. 91 ust. 2 i 7a ustawy o VAT). Równa 15 000 zł albo niższa idzie pod ust. 7b i 7c:
+#: jednorazowa korekta w deklaracji za okres zmiany.
 PROG_KORYGOWANIA_SRODKA = Decimal("15000")
 
 #: Dni od terminu płatności, po których wierzyciel może skorygować podatek
@@ -151,6 +152,20 @@ def korekty_art91_ust7a(
         if rok >= rok_zmiany:
             wynik[f"{rok + 1:04d}-01"] = kwota
     return wynik
+
+
+def ostatni_okres_korekty_7c(okres_oddania: str, *, kwartalny: bool, miesiecy: int) -> str:
+    """Ostatni okres `'RRRR-MM'`, w którym zmiana jeszcze mieści się w terminie z art. 91 ust. 7c.
+
+    Termin liczy się od końca okresu rozliczeniowego oddania do użytkowania: u podatnika
+    miesięcznego to miesiąc oddania, u kwartalnego koniec kwartału, w którym ten miesiąc wypada.
+    Po `miesiecy` miesiącach od tego końca korekty już nie ma, więc zmiana w miesiącu, który jest
+    tym ostatnim, mieści się jeszcze w terminie, a w następnym nie."""
+    rok, miesiac = int(okres_oddania[:4]), int(okres_oddania[5:7])
+    if kwartalny:
+        miesiac = (miesiac - 1) // 3 * 3 + 3
+    indeks = rok * 12 + (miesiac - 1) + miesiecy
+    return f"{indeks // 12:04d}-{indeks % 12 + 1:02d}"
 
 
 def okres_ulgi_zle_dlugi(termin_platnosci: date) -> str:

@@ -3245,14 +3245,25 @@ def zmiana_przeznaczenia_vat(
     prawo_do_odliczenia: str,
     proporcja_tekst: str,
     rok_oddania_tekst: str,
+    miesiac_oddania_tekst: str,
     nieruchomosc_tekst: str,
     kontekst: Kontekst,
 ) -> int:
-    """Zmiana prawa do odliczenia środka trwałego (art. 91 ust. 7a). Zwraca id wpisu zmiany.
+    """Zmiana prawa do odliczenia środka trwałego (art. 91 ust. 7a i 7b). Zwraca id wpisu zmiany.
     Data w formacie RRRR-MM-DD, proporcja jako procent (pusta przy `pelne` i `brak`). Rok oddania
-    jest potrzebny tylko, gdy środka nie ma w ewidencji (pusty przy ewidencji), a nieruchomość to
-    `tak` albo `nie`. Okno i strona podają napisy z formularza, a CLI `korekty-vat
-    zmiana-przeznaczenia` te same napisy; każdy z nich woła tę funkcję."""
+    jest potrzebny tylko, gdy środka nie ma w ewidencji (pusty przy ewidencji). Miesiąc oddania (1-12)
+    potrzebny jest przy wartości do 15 000 zł, a nieruchomość (`tak` albo `nie`) przy wyższej.
+    Okno i strona podają napisy z formularza, a CLI `korekty-vat zmiana-przeznaczenia` te same
+    napisy; każdy z nich woła tę funkcję."""
+    miesiac_oddania: int | None = None
+    if miesiac_oddania_tekst.strip():
+        try:
+            miesiac_oddania = int(miesiac_oddania_tekst.strip())
+        except ValueError as blad:
+            raise NieprawidloweDaneError(
+                f"Miesiąc oddania musi być liczbą od 1 do 12, jest {miesiac_oddania_tekst!r}.",
+                kod="korekty.miesiac_oddania_zly",
+            ) from blad
     try:
         data_zmiany = date.fromisoformat(data_zmiany_tekst.strip())
     except ValueError as blad:
@@ -3284,6 +3295,7 @@ def zmiana_przeznaczenia_vat(
         prawo_do_odliczenia=prawo_do_odliczenia,
         proporcja=proporcja,
         rok_oddania=rok_oddania,
+        miesiac_oddania=miesiac_oddania,
         nieruchomosc=nieruchomosc,
         kontekst=kontekst,
     )

@@ -2062,6 +2062,7 @@ def _polecenie_korekty_vat(args: argparse.Namespace) -> int:
                 prawo_do_odliczenia=args.prawo,
                 proporcja_tekst=args.proporcja or "",
                 rok_oddania_tekst=args.rok_oddania or "",
+                miesiac_oddania_tekst=args.miesiac_oddania or "",
                 nieruchomosc_tekst=args.nieruchomosc or "",
                 kontekst=_kontekst(cfg, "korekty-vat zmiana-przeznaczenia"),
             )
@@ -13637,7 +13638,7 @@ def _uruchom(argv: list[str] | None = None) -> int:
     kv_pojazd.add_argument("--przewoz-10-osob", action="store_true")
     kv_pojazd.add_argument("--srodek-trwaly", action="store_true")
     kv_zmiana = korekty_vat_sub.add_parser(
-        "zmiana-przeznaczenia", help="zmiana prawa do odliczenia środka trwałego (art. 91 ust. 7a)"
+        "zmiana-przeznaczenia", help="zmiana prawa do odliczenia środka trwałego (art. 91 ust. 7a i 7b)"
     )
     kv_zmiana.add_argument("--faktura-zakup", type=int, required=True)
     kv_zmiana.add_argument("--od", required=True, metavar="RRRR-MM-DD")
@@ -13653,7 +13654,16 @@ def _uruchom(argv: list[str] | None = None) -> int:
         "--nieruchomosc",
         choices=["tak", "nie"],
         default=None,
-        help="tak: nieruchomość albo prawo wieczystego użytkowania gruntu (10 lat), nie: 5 lat",
+        help=(
+            "tak: nieruchomość albo prawo wieczystego użytkowania gruntu (10 lat), nie: 5 lat; "
+            "tylko przy wartości powyżej 15 000 zł"
+        ),
+    )
+    kv_zmiana.add_argument(
+        "--miesiac-oddania",
+        default=None,
+        metavar="MM",
+        help="miesiąc oddania do użytkowania (1-12); potrzebny przy wartości do 15 000 zł, gdy środka nie ma w ewidencji",
     )
     kv_ulga = korekty_vat_sub.add_parser(
         "ulga-zle-dlugi", help="zastosuj ulgę na złe długi do faktury sprzedaży (art. 89a)"
