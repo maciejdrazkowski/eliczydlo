@@ -369,8 +369,8 @@ def _owin(uklad: QHBoxLayout) -> QWidget:
 
 
 class _ZawieszenieDialog(QDialog):
-    """Wpis okresu zawieszenia z CEIDG. Walidację robi `uslugi.zawieszenie` (30 dni,
-    nakładanie, pracownik w umowie), więc dialog nie sprawdza dat sam."""
+    """Wpis okresu zawieszenia z CEIDG. Walidację robi `uslugi.zawieszenie` (minimum
+    z rejestru, nakładanie, pracownik w umowie), więc dialog nie sprawdza dat sam."""
 
     def __init__(self, parent=None) -> None:
         super().__init__(parent)

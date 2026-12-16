@@ -485,3 +485,20 @@ def test_kazde_okno_minimalnej_podstawy_skladki_ma_ustawe_o_swiadczeniach() -> N
     assert len(okna) == 3
     for regula in okna:
         assert rejestr_regul.Podstawa("DU/2004/2135", "art. 81") in regula.podstawy
+
+
+def test_minimalny_okres_zawieszenia_w_ceidg_to_30_dni_od_wejscia_w_zycie_ustawy():
+    """Art. 23 ust. 1 ustawy Prawo przedsiębiorców (DU/2018/646): zawieszenie w CEIDG niekrótsze niż
+    30 dni. Wejście w życie ustawy według ELI: 30.04.2018, więc reguła zaczyna się od tego dnia.
+    Przed nim program nie zna przepisu i odmawia, zamiast zgadywać."""
+    klucz = rejestr_regul.ZAWIESZENIE_MINIMALNY_OKRES_DNI
+    assert rejestr_regul.wartosc(klucz, date(2018, 4, 30)) == Decimal("30")
+    assert rejestr_regul.wartosc(klucz, date(2027, 2, 1)) == Decimal("30")
+    with pytest.raises(PodatkiError):
+        rejestr_regul.wartosc(klucz, date(2018, 4, 29))
+    regula = rejestr_regul.obowiazujaca(klucz, date(2027, 2, 1))
+    assert regula.zakres == rejestr_regul.ZAKRES_TERMINY
+    assert regula.podstawy == (
+        rejestr_regul.Podstawa("DU/2018/646", "art. 23 ust. 1"),
+        rejestr_regul.Podstawa("DU/2018/646", "art. 23 ust. 3"),
+    )
