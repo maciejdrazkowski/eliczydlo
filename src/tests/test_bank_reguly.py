@@ -25,6 +25,7 @@ from eliczydlo.bledy import NieprawidloweDaneError
 from eliczydlo.core import db
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.bledy import BankError
+from eliczydlo.ksiegi import osoba
 from eliczydlo.podatki import mikrorachunek, wplaty
 from eliczydlo.uslugi import bank as uslugi_bank
 from tests.conftest import NIP_TESTOWY, kontekst_testowy, oznacz_podmiot
@@ -1329,6 +1330,7 @@ def test_zaliczka_cit_wchodzi_do_cit8_za_rok_poczatku_okresu_obrotowego(cfg, con
     from eliczydlo.ksiegi import model as ksiegi_model
 
     ksiegi_model.otworz_okres(conn, nazwa="2026", data_od=date(2026, 1, 1), data_do=date(2026, 12, 31))
+    osoba.ustal(conn, nazwa="Anna Testowa", od=date(2026, 1, 1))
     _zloz(conn, kanal="edeklaracje", rodzaj="CIT-8", okres="2025")
     zaliczka = _zapisz(
         cfg, conn, rodzaj=wplaty.RODZAJ_ZALICZKA_CIT, data_tekst="2026-12-05", okres="2026-11", kwota_tekst="500,00"
@@ -1341,6 +1343,7 @@ def test_zaliczka_cit_do_zlozonego_cit8_odmawia_usuniecia_i_zapisu(cfg, conn):
     from eliczydlo.ksiegi import model as ksiegi_model
 
     ksiegi_model.otworz_okres(conn, nazwa="2026", data_od=date(2026, 1, 1), data_do=date(2026, 12, 31))
+    osoba.ustal(conn, nazwa="Anna Testowa", od=date(2026, 1, 1))
     zaliczka = wplaty.zapisz(
         conn, rodzaj=wplaty.RODZAJ_ZALICZKA_CIT, data_wplaty=date(2026, 12, 5), okres="2026-11", kwota=Decimal("500.00")
     )

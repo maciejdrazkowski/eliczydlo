@@ -52,6 +52,7 @@ from pathlib import Path
 import pytest
 from PySide6.QtGui import QFont, QFontDatabase
 
+from eliczydlo.ksiegi import osoba
 from eliczydlo.core import config as core_config
 from eliczydlo.core import db
 from eliczydlo.gui import styl
@@ -108,6 +109,7 @@ def _zasiej(sciezka_bazy: Path) -> None:
             data_od=date(ROK, 1, 1),
             data_do=date(ROK, 12, 31),
         )
+        osoba.ustal(conn, nazwa="Anna Testowa", od=date(ROK, 1, 1))
         uslugi_ksiegi.zasiej_plan_kont(conn, kontekst=kontekst, obowiazuje_od=date(ROK, 1, 1))
         for numer in range(15):
             uslugi_ksiegi.zaksieguj_dekret(

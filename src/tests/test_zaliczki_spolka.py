@@ -19,6 +19,7 @@ from pathlib import Path
 
 import pytest
 
+from eliczydlo.ksiegi import osoba
 from eliczydlo.bledy import KsiegiError
 from eliczydlo.core import config as core_config
 from eliczydlo.core import db
@@ -84,6 +85,7 @@ def spolka(tmp_path: Path) -> tuple[Konfiguracja, sqlite3.Connection]:
     uslugi_ksiegi.otworz_okres_obrotowy(
         conn, kontekst=kontekst, nazwa="2027", data_od=_START, data_do=_KONIEC
     )
+    osoba.ustal(conn, nazwa="Anna Testowa", od=_START)
     uslugi_ksiegi.zasiej_plan_kont(conn, kontekst=kontekst, obowiazuje_od=_START)
     wstaw_rachunek_wlasny_domyslny(
         conn, iban="PL27114020040000300201355387", nazwa_banku="mBank",

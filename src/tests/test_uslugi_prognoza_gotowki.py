@@ -29,6 +29,7 @@ from pathlib import Path
 
 import pytest
 
+from eliczydlo.ksiegi import osoba
 from eliczydlo.bank import model as bank_model
 from eliczydlo.core import config as core_config
 from eliczydlo.core import db
@@ -603,6 +604,7 @@ def _zaloz_spolke(tmp_path):
         data_od=_START_SPOLKI,
         data_do=_KONIEC_SPOLKI,
     )
+    osoba.ustal(conn, nazwa="Anna Testowa", od=_START_SPOLKI)
     uslugi_ksiegi.zasiej_plan_kont(conn, kontekst=kontekst, obowiazuje_od=_START_SPOLKI)
     uslugi_cit.ustal_profil(
         conn,

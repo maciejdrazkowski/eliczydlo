@@ -26,16 +26,20 @@ from datetime import date, datetime, timezone
 from decimal import Decimal
 from pathlib import Path
 
+from eliczydlo import __version__ as wersja_programu
+from eliczydlo.bledy import KsiegiError
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core.kontekst import Kontekst
 from eliczydlo.core.plik_wyniku import zapisz_wpis_z_plikiem
 from eliczydlo.core.transakcja import transakcja
 from eliczydlo.ksiegi import amortyzacja as ksiegi_amortyzacja
 from eliczydlo.ksiegi import bilans_otwarcia as ksiegi_bilans_otwarcia
+from eliczydlo.ksiegi import dokumentacja_polityki as ksiegi_dokumentacja
 from eliczydlo.ksiegi import dziennik as ksiegi_dziennik
 from eliczydlo.ksiegi import eksport as ksiegi_eksport
 from eliczydlo.ksiegi import ksiega_glowna as ksiegi_ksiega_glowna
 from eliczydlo.ksiegi import model as ksiegi_model
+from eliczydlo.ksiegi import osoba as ksiegi_osoba
 from eliczydlo.ksiegi import obroty_salda as ksiegi_obroty_salda
 from eliczydlo.ksiegi import plan_kont as ksiegi_plan_kont
 from eliczydlo.ksiegi import polityka as ksiegi_polityka
@@ -46,7 +50,7 @@ from eliczydlo.ksiegi.amortyzacja import RataAmortyzacji, WynikOdpisu
 from eliczydlo.ksiegi.bilans_otwarcia import PozycjaBilansuOtwarcia, SaldoKapitalu
 from eliczydlo.ksiegi.dziennik import PozycjaDekretu
 from eliczydlo.ksiegi.ksiega_glowna import KsiegaKonta
-from eliczydlo.ksiegi.model import OkresObrotowy, RodzajKonta, TypSalda
+from eliczydlo.ksiegi.model import OkresObrotowy, RodzajKonta, TypDowodu, TypSalda
 from eliczydlo.ksiegi.obroty_salda import ZestawienieObrotowISald
 from eliczydlo.ksiegi.plan_kont import Konto
 from eliczydlo.ksiegi.polityka import (
@@ -238,6 +242,9 @@ def zapisz_dekret_roboczy(
     opis: str,
     pozycje: list[PozycjaDekretu],
     dokument_id: int | None = None,
+    typ_dowodu: TypDowodu | None = None,
+    uzasadnienie_dowodu: str | None = None,
+    wykaz_dowodow: str | None = None,
 ) -> int:
     """Dekret roboczy — wolno mieć niezbilansowany, wolno poprawiać."""
     with operacja(conn, kontekst):
@@ -248,6 +255,9 @@ def zapisz_dekret_roboczy(
             opis=opis,
             pozycje=pozycje,
             dokument_id=dokument_id,
+            typ_dowodu=typ_dowodu,
+            uzasadnienie_dowodu=uzasadnienie_dowodu,
+            wykaz_dowodow=wykaz_dowodow,
         )
 
 
@@ -268,6 +278,9 @@ def zaksieguj_dekret(
     opis: str,
     pozycje: list[PozycjaDekretu],
     dokument_id: int | None = None,
+    typ_dowodu: TypDowodu | None = None,
+    uzasadnienie_dowodu: str | None = None,
+    wykaz_dowodow: str | None = None,
 ) -> int:
     """Dekret i jego zatwierdzenie w jednej operacji.
 
@@ -281,6 +294,9 @@ def zaksieguj_dekret(
             opis=opis,
             pozycje=pozycje,
             dokument_id=dokument_id,
+            typ_dowodu=typ_dowodu,
+            uzasadnienie_dowodu=uzasadnienie_dowodu,
+            wykaz_dowodow=wykaz_dowodow,
         )
 
 
@@ -388,22 +404,138 @@ def obroty_i_salda(
     )
 
 
+def _nazwa_podmiotu(conn: sqlite3.Connection) -> str:
+    """Nazwa jednostki z podmiotu. Bez niej żadna księga nie jest oznaczona (UoR art. 13 ust. 4 pkt 1)."""
+    podmiot = conn.execute("SELECT nazwa FROM podmiot WHERE id = 1").fetchone()
+    if podmiot is None:
+        raise KsiegiError(
+            "Brak danych podmiotu: księga musi nieść nazwę jednostki "
+            "(UoR art. 13 ust. 4 pkt 1). Uzupełnij dane podmiotu.",
+            kod="ksiegi.podmiot_brak",
+        )
+    return str(podmiot[0])
+
+
+def naglowek_ksiegi(
+    conn: sqlite3.Connection, *, nazwa_ksiegi: str, okres_od: date, okres_do: date
+) -> ksiegi_eksport.NaglowekKsiegi:
+    """Oznaczenie pliku ksiąg: nazwa jednostki z podmiotu i program z wersji.
+
+    Jedno miejsce dla wszystkich eksportów CSV ksiąg, żeby zestawienie, księga
+    konta i dziennik nie mogły oznaczać się inaczej (UoR art. 13 ust. 4 pkt 1 i 2)."""
+    return ksiegi_eksport.NaglowekKsiegi(
+        nazwa_jednostki=_nazwa_podmiotu(conn),
+        nazwa_ksiegi=nazwa_ksiegi,
+        okres_od=okres_od,
+        okres_do=okres_do,
+        nazwa_programu=f"eLiczydło {wersja_programu}",
+    )
+
+
 def eksportuj_zestawienie(
-    cfg: Konfiguracja, zestawienie: ZestawienieObrotowISald
+    cfg: Konfiguracja, conn: sqlite3.Connection, zestawienie: ZestawienieObrotowISald
 ) -> Path:
-    """Zrzut zestawienia obrotów i sald do `dane/eksport/`."""
+    """Zrzut zestawienia obrotów i sald do `dane/eksport/`, z nagłówkiem księgi."""
     katalog = cfg.sciezka("eksport")
+    naglowek = naglowek_ksiegi(
+        conn,
+        nazwa_ksiegi="Zestawienie obrotów i sald",
+        okres_od=zestawienie.od,
+        okres_do=zestawienie.na_dzien,
+    )
     return ksiegi_eksport.eksportuj_zestawienie(
-        zestawienie, katalog / ksiegi_eksport.nazwa_pliku_zestawienia(zestawienie)
+        zestawienie,
+        katalog / ksiegi_eksport.nazwa_pliku_zestawienia(zestawienie),
+        naglowek,
     )
 
 
-def eksportuj_ksiege_glowna(cfg: Konfiguracja, ksiega: KsiegaKonta) -> Path:
-    """Zrzut księgi jednego konta do `dane/eksport/`."""
+def eksportuj_ksiege_glowna(cfg: Konfiguracja, conn: sqlite3.Connection, ksiega: KsiegaKonta) -> Path:
+    """Zrzut księgi jednego konta do `dane/eksport/`, z nagłówkiem księgi."""
     katalog = cfg.sciezka("eksport")
-    return ksiegi_eksport.eksportuj_ksiege_konta(
-        ksiega, katalog / ksiegi_eksport.nazwa_pliku_ksiegi(ksiega)
+    naglowek = naglowek_ksiegi(
+        conn,
+        nazwa_ksiegi=f"Księga główna, konto {ksiega.konto.numer}",
+        okres_od=ksiega.od,
+        okres_do=ksiega.do,
     )
+    return ksiegi_eksport.eksportuj_ksiege_konta(
+        ksiega, katalog / ksiegi_eksport.nazwa_pliku_ksiegi(ksiega), naglowek
+    )
+
+
+def ustal_osobe_ksiag(conn: sqlite3.Connection, *, kontekst: Kontekst, nazwa: str, od: date) -> None:
+    """Wskazuje osobę odpowiedzialną za zapisy od dnia `od` (UoR art. 14 ust. 4).
+
+    Bez niej każdy nowy dekret jest odmawiany, więc to pierwsze polecenie
+    świeżej księgi."""
+    with operacja(conn, kontekst):
+        ksiegi_osoba.ustal(conn, nazwa=nazwa, od=od)
+
+
+def osoby_ksiag(conn: sqlite3.Connection) -> list[ksiegi_osoba.OsobaKsiag]:
+    """Czysty odczyt — bez koperty."""
+    return ksiegi_osoba.historia(conn)
+
+
+def eksportuj_wydruk_dziennika(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    okres_id: int,
+    data_sporzadzenia: date,
+) -> Path:
+    """Wydruk dziennika okresu do `20_BIEZACE/{rok}/ksiegi/`, ze śladem w dzienniku zdarzeń.
+
+    Wydruk nadpisuje poprzedni plik tego samego okresu w trybie `"w"`, więc
+    nadpisanie idzie do `dane_przed`, tak jak przy sprawozdaniu: druga wersja
+    wydruku to inny dokument, a bez śladu nie wiadomo, która wyszła."""
+    okres = ksiegi_model.okres_po_id(conn, okres_id)
+    wiersze = ksiegi_eksport.wiersze_dziennika(conn, okres)
+    podmiot = conn.execute("SELECT nazwa FROM podmiot WHERE id = 1").fetchone()
+    if podmiot is None:
+        raise KsiegiError(
+            "Brak danych podmiotu: wydruk dziennika musi nieść nazwę jednostki "
+            "(UoR art. 13 ust. 4 pkt 1). Uzupełnij dane podmiotu.",
+            kod="ksiegi.podmiot_brak",
+        )
+    wydruk = ksiegi_eksport.przygotuj_wydruk_dziennika(
+        wiersze,
+        okres=okres,
+        nazwa_jednostki=str(podmiot["nazwa"]),
+        nazwa_programu=f"eLiczydło {wersja_programu}",
+        data_sporzadzenia=data_sporzadzenia,
+    )
+    katalog = cfg.sciezka("biezace") / str(okres.data_do.year) / "ksiegi"
+    sciezka = katalog / ksiegi_eksport.nazwa_pliku_wydruku_dziennika(okres)
+    with operacja(conn, kontekst):
+        poprzedni: dict[str, object] | None = None
+        if sciezka.exists():
+            stan = sciezka.stat()
+            poprzedni = {
+                "sciezka": str(sciezka),
+                "rozmiar_bajtow": stan.st_size,
+                "zmodyfikowany": datetime.fromtimestamp(stan.st_mtime, tz=timezone.utc).isoformat(),
+            }
+        with transakcja(conn):
+            zapisz_wpis_z_plikiem(
+                conn,
+                operacja="dziennik_wydruk",
+                encja="dziennik",
+                sciezka=sciezka,
+                bajty=ksiegi_eksport.tekst_wydruku_dziennika(wydruk).encode("utf-8"),
+                dane_przed=poprzedni,
+                dane_po={
+                    "sciezka": str(sciezka),
+                    "okres_id": okres.id,
+                    "strony": len(wydruk.strony),
+                    "suma_wn": str(wydruk.suma_wn),
+                    "suma_ma": str(wydruk.suma_ma),
+                    "nadpisanie": poprzedni is not None,
+                },
+            )
+    return sciezka
 
 
 # ---------------------------------------------------------------------
@@ -669,6 +801,7 @@ def ustal_polityke_rachunkowosci(
     leasing: Leasing,
     rachunek_przeplywow: RachunekPrzeplywow,
     konto_emerytalne: str | None = None,
+    metoda_wyceny: str | None = None,
 ) -> int:
     """Zapisuje politykę rachunkowości obowiązującą od wskazanego dnia
     Poprzednia zostaje domknięta, nie nadpisana."""
@@ -686,6 +819,7 @@ def ustal_polityke_rachunkowosci(
             leasing=leasing,
             rachunek_przeplywow=rachunek_przeplywow,
             konto_emerytalne=konto_emerytalne,
+            metoda_wyceny=metoda_wyceny,
         )
 
 
@@ -702,6 +836,47 @@ def polityka_rachunkowosci(
 def historia_polityki(conn: sqlite3.Connection) -> list[PolitykaRachunkowosci]:
     """Wszystkie polityki od najstarszej. Czysty odczyt."""
     return ksiegi_polityka.historia(conn)
+
+
+def eksportuj_dokumentacje_polityki(
+    cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst, na_dzien: date
+) -> Path:
+    """Wydruk dokumentacji polityki do `20_BIEZACE/{rok}/ksiegi/`, ze śladem w dzienniku zdarzeń.
+
+    Tryb jak przy wydruku dziennika: nadpisanie idzie do `dane_przed`, bo druga
+    wersja dokumentacji to inny dokument, a bez śladu nie wiadomo, która wyszła."""
+    tekst = ksiegi_dokumentacja.tekst(
+        conn,
+        na_dzien=na_dzien,
+        nazwa_jednostki=_nazwa_podmiotu(conn),
+        nazwa_programu=f"eLiczydło {wersja_programu}",
+    )
+    katalog = cfg.sciezka("biezace") / str(na_dzien.year) / "ksiegi"
+    sciezka = katalog / f"dokumentacja-polityki-{na_dzien.isoformat()}.txt"
+    with operacja(conn, kontekst):
+        poprzedni: dict[str, object] | None = None
+        if sciezka.exists():
+            stan = sciezka.stat()
+            poprzedni = {
+                "sciezka": str(sciezka),
+                "rozmiar_bajtow": stan.st_size,
+                "zmodyfikowany": datetime.fromtimestamp(stan.st_mtime, tz=timezone.utc).isoformat(),
+            }
+        with transakcja(conn):
+            zapisz_wpis_z_plikiem(
+                conn,
+                operacja="dokumentacja_polityki",
+                encja="polityka_rachunkowosci",
+                sciezka=sciezka,
+                bajty=tekst.encode("utf-8"),
+                dane_przed=poprzedni,
+                dane_po={
+                    "sciezka": str(sciezka),
+                    "na_dzien": na_dzien.isoformat(),
+                    "nadpisanie": poprzedni is not None,
+                },
+            )
+    return sciezka
 
 
 def zamknij_okres(

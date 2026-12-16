@@ -24,6 +24,7 @@ from typing import Any
 
 import pytest
 
+from eliczydlo.ksiegi import osoba
 from eliczydlo.core import config as core_config
 from eliczydlo.core import db
 from eliczydlo.core.kwoty import formatuj_kwote
@@ -122,6 +123,7 @@ def spolka_bez_kartoteki(tmp_path: Path):
         data_od=date(2026, 1, 1),
         data_do=date(2026, 12, 31),
     )
+    osoba.ustal(polaczenie, nazwa="Anna Testowa", od=date(2026, 1, 1))
     yield cfg, polaczenie
     polaczenie.close()
 

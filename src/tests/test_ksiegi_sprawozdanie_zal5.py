@@ -77,6 +77,7 @@ def _zaloz(tmp_path: Path, konto_emerytalne: str | None):
         rachunek_przeplywow="pominiety",
         konto_emerytalne=konto_emerytalne,
     )
+    uslugi_ksiegi.ustal_osobe_ksiag(conn, kontekst=kontekst, nazwa="Anna Testowa", od=_START_2026)
     uslugi_ksiegi.wprowadz_bilans_otwarcia(
         conn,
         kontekst=kontekst,

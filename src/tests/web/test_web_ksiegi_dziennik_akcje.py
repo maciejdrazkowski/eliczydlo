@@ -1,0 +1,66 @@
+"""Dziennik na stronie: wskazanie osoby odpowiedzialnej (UoR art. 14 ust. 4)
+i wydruk dziennika. Oba przyciski wołają te same polecenia co CLI.
+
+Osoba jest wskazywana od początku okresu. Test zapisu najpierw kasuje wskazanie,
+które zakłada `zasiej_ksiegi`, żeby sprawdzić zapis od zera.
+"""
+
+from __future__ import annotations
+
+import pytest
+
+from tests.web.mapa_pokrycia import pokrywa_mutacje
+from tests.web.pomocnicze_ekranow import TOKEN, liczba_dziennika, wiersze, zasiej_ksiegi
+
+
+@pokrywa_mutacje("ustal_osobe_odpowiedzialna")
+@pytest.mark.parametrize("forma_prawna", ["sp_zoo"])
+def test_osoba_bez_okresu_to_odmowa_bez_wpisu(klient, konto, csrf_sesji, ustawienia, forma_prawna):
+    odp = klient.post(
+        "/ksiegi/dziennik/osoba",
+        data={"csrf": csrf_sesji, "token_operacji": TOKEN, "nazwa": "Jan Próbny"},
+    )
+    assert odp.status_code == 200
+    assert "Nie ma żadnego okresu obrotowego" in odp.text
+    assert wiersze(ustawienia, "SELECT count(*) FROM osoba_odpowiedzialna_ksiag")[0][0] == 0
+
+
+@pokrywa_mutacje("ustal_osobe_odpowiedzialna")
+@pytest.mark.parametrize("forma_prawna", ["sp_zoo"])
+def test_osoba_zapisuje_sie_od_poczatku_okresu_i_druga_odmawia(
+    klient, konto, csrf_sesji, ustawienia, baza_ksiegowa, forma_prawna
+):
+    zasiej_ksiegi(baza_ksiegowa, ustawienia.cfg.firma_nip)
+    baza_ksiegowa.execute("DELETE FROM osoba_odpowiedzialna_ksiag")
+    baza_ksiegowa.commit()
+
+    odp = klient.post(
+        "/ksiegi/dziennik/osoba",
+        data={"csrf": csrf_sesji, "token_operacji": TOKEN, "nazwa": "Jan Próbny"},
+    )
+    assert odp.status_code == 200
+    assert "Osoba odpowiedzialna za zapisy od 2026-01-01: Jan Próbny." in odp.text
+    assert wiersze(ustawienia, "SELECT nazwa, od FROM osoba_odpowiedzialna_ksiag") == [("Jan Próbny", "2026-01-01")]
+
+    # Druga próba to nowy formularz, więc nowy token: ten sam token oddałby wynik pierwszej.
+    token_nowy = "token-operacji-fedcba9876543210"
+    powtorka = klient.post(
+        "/ksiegi/dziennik/osoba",
+        data={"csrf": csrf_sesji, "token_operacji": token_nowy, "nazwa": "Anna Testowa"},
+    )
+    assert "już jest wskazana od 2026-01-01" in powtorka.text
+    assert wiersze(ustawienia, "SELECT nazwa FROM osoba_odpowiedzialna_ksiag") == [("Jan Próbny",)]
+
+
+@pokrywa_mutacje("wydruk_dziennika")
+@pytest.mark.parametrize("forma_prawna", ["sp_zoo"])
+def test_wydruk_dziennika_zapisuje_plik_i_wpis_dziennika(
+    klient, konto, csrf_sesji, ustawienia, baza_ksiegowa, forma_prawna
+):
+    zasiej_ksiegi(baza_ksiegowa, ustawienia.cfg.firma_nip)
+    odp = klient.post("/ksiegi/dziennik/wydruk", data={"csrf": csrf_sesji, "token_operacji": TOKEN})
+    assert odp.status_code == 200
+    assert "attachment" in odp.headers["content-disposition"]
+    tekst = odp.content.decode("utf-8")
+    assert "Strona 1 z 1, pierwsza strona, ostatnia strona" in tekst
+    assert liczba_dziennika(ustawienia, "dziennik_wydruk") == 1

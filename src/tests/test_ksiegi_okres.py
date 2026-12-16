@@ -14,6 +14,7 @@ from pathlib import Path
 
 import pytest
 
+from eliczydlo.ksiegi import osoba
 from eliczydlo.bledy import KsiegiError
 from eliczydlo.core import db
 from eliczydlo.ksiegi import model
@@ -35,6 +36,7 @@ def test_okres_dluzszy_niz_rok_przechodzi(conn: sqlite3.Connection):
         data_od=date(2026, 7, 14),
         data_do=date(2027, 12, 31),
     )
+    osoba.ustal(conn, nazwa="Anna Testowa", od=date(2026, 7, 14))
     okres = model.okres_dla_daty(conn, date(2027, 6, 1))
     assert okres is not None
     assert okres.id == okres_id
@@ -46,6 +48,7 @@ def test_okres_nie_moze_konczyc_sie_przed_poczatkiem(conn: sqlite3.Connection):
         model.otworz_okres(
             conn, nazwa="wsteczny", data_od=date(2027, 5, 1), data_do=date(2027, 1, 1)
         )
+        osoba.ustal(conn, nazwa="Anna Testowa", od=date(2027, 5, 1))
     assert model.okresy(conn) == []
 
 
@@ -55,10 +58,12 @@ def test_dwa_okresy_nie_moga_nachodzic(conn: sqlite3.Connection):
     model.otworz_okres(
         conn, nazwa="2027", data_od=date(2027, 1, 1), data_do=date(2027, 12, 31)
     )
+    osoba.ustal(conn, nazwa="Anna Testowa", od=date(2027, 1, 1))
     with pytest.raises(sqlite3.IntegrityError, match="nachodzi"):
         model.otworz_okres(
             conn, nazwa="2027b", data_od=date(2027, 12, 31), data_do=date(2028, 6, 30)
         )
+        osoba.ustal(conn, nazwa="Anna Testowa", od=date(2027, 12, 31))
     assert [o.nazwa for o in model.okresy(conn)] == ["2027"]
 
 
@@ -69,9 +74,11 @@ def test_okresy_stykajace_sie_dzien_po_dniu_przechodza(conn: sqlite3.Connection)
     model.otworz_okres(
         conn, nazwa="2027", data_od=date(2027, 1, 1), data_do=date(2027, 12, 31)
     )
+    osoba.ustal(conn, nazwa="Anna Testowa", od=date(2027, 1, 1))
     model.otworz_okres(
         conn, nazwa="2028", data_od=date(2028, 1, 1), data_do=date(2028, 12, 31)
     )
+    osoba.ustal(conn, nazwa="Anna Testowa", od=date(2028, 1, 1))
     assert [o.nazwa for o in model.okresy(conn)] == ["2027", "2028"]
 
 
@@ -92,6 +99,7 @@ def test_zamkniety_okres_nie_przyjmuje_ksiegowan(conn: sqlite3.Connection):
     model.otworz_okres(
         conn, nazwa="2027", data_od=date(2027, 1, 1), data_do=date(2027, 12, 31)
     )
+    osoba.ustal(conn, nazwa="Anna Testowa", od=date(2027, 1, 1))
     conn.execute("UPDATE okres_obrotowy SET status = 'zamkniety'")
     with pytest.raises(KsiegiError) as exc:
         model.wymagaj_okres_otwarty(conn, date(2027, 3, 1))

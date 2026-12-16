@@ -111,6 +111,7 @@ def test_domkniecie_miesiaca_ksiegi_handlowe_zostawia_wpis_w_dzienniku(
     kod, wyjscie = uruchom_cli(
         podmiot_web, capsys, "ksiegi", "okres", "otworz", "--nazwa", "2026", "--od", "2026-01-01", "--do", "2026-12-31"
     )
+    uruchom_cli(podmiot_web, capsys, "ksiegi", "osoba", "ustal", "--nazwa", "Anna Testowa", "--od", "2026-01-01")
     assert kod == 0, wyjscie
     przed = liczba_dziennika(baza_ksiegowa, "rozliczenie_miesiac_domkniety")
     # Fraza KPiR nie pasuje do toru ksiąg handlowych.

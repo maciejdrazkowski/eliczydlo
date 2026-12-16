@@ -53,6 +53,7 @@ from pathlib import Path
 import pytest
 from PySide6.QtWidgets import QLabel
 
+from eliczydlo.ksiegi import osoba
 from eliczydlo.core import config as core_config
 from eliczydlo.core import db
 from eliczydlo.gui.dialogi_jpk import PotwierdzenieWysylkiJPKDialog
@@ -167,6 +168,7 @@ def _zasiej_ksiegi(sciezka_bazy: Path) -> int:
             data_od=date(ROK, 1, 1),
             data_do=date(ROK, 12, 31),
         )
+        osoba.ustal(conn, nazwa="Anna Testowa", od=date(ROK, 1, 1))
         ile = uslugi_ksiegi.zasiej_plan_kont(
             conn, kontekst=kontekst, obowiazuje_od=date(ROK, 1, 1)
         )

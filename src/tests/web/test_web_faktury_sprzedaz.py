@@ -19,6 +19,7 @@ from datetime import date
 
 import pytest
 
+from eliczydlo.ksiegi import osoba
 from eliczydlo.klienci import polecenia
 from eliczydlo.ksef.rozstrzygnij import WynikRozstrzygniecia
 from eliczydlo.uslugi import ksiegi as uslugi_ksiegi
@@ -44,6 +45,7 @@ def _podstawa(csrf: str, token: str = TOKEN) -> dict[str, str]:
 def _przygotuj_ksiegi_spolki(baza) -> None:
     kontekst = kontekst_testowy("przygotowanie ksiąg")
     uslugi_ksiegi.otworz_okres_obrotowy(baza, kontekst=kontekst, nazwa="2026", data_od=date(2026, 1, 1), data_do=date(2026, 12, 31))
+    osoba.ustal(baza, nazwa="Anna Testowa", od=date(2026, 1, 1))
     uslugi_ksiegi.zasiej_plan_kont(baza, kontekst=kontekst, obowiazuje_od=date(2026, 1, 1))
 
 

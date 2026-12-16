@@ -28,7 +28,7 @@ import pytest
 
 from eliczydlo.bledy import KsiegiError, NieprawidloweDaneError
 from eliczydlo.core import db
-from eliczydlo.ksiegi import dziennik, model, plan_kont
+from eliczydlo.ksiegi import dziennik, model, plan_kont, osoba
 from eliczydlo.ksiegi.dziennik import PozycjaDekretu
 
 _START = date(2027, 1, 1)
@@ -42,6 +42,7 @@ def conn(tmp_path: Path):
     db.migruj(polaczenie)
     plan_kont.zasiej_plan_kont(polaczenie, obowiazuje_od=_START)
     model.otworz_okres(polaczenie, nazwa="2027", data_od=_START, data_do=_KONIEC)
+    osoba.ustal(polaczenie, nazwa="Anna Testowa", od=_START)
     yield polaczenie
     polaczenie.close()
 
@@ -222,8 +223,9 @@ def _recznie_dekret_z_zapisami(
     `ksiegi.dziennik` — tak jak zrobiłby to ręczny `sqlite3` albo kod
     dopisany za rok przez kogoś, kto o tej warstwie nie wie."""
     cur = conn.execute(
-        "INSERT INTO dekret (okres_id, numer, data_operacji, data_zaksiegowania, opis)"
-        " VALUES (1, 999, '2027-03-01', '2027-03-01', 'ręcznie')"
+        "INSERT INTO dekret (okres_id, numer, data_operacji, data_zaksiegowania, opis,"
+        " osoba_odpowiedzialna)"
+        " VALUES (1, 999, '2027-03-01', '2027-03-01', 'ręcznie', 'Anna Testowa')"
     )
     dekret_id = int(cur.lastrowid or 0)
     for lp, (konto_numer, strona, grosze) in enumerate(pozycje, start=1):

@@ -40,6 +40,7 @@
   <div class="karta-naglowek"><h2 id="naglowek-wydruk"><svg class="ikona" aria-hidden="true"><use href="{{ statyka('ikony.svg') }}#plik"/></svg>Wydruk</h2></div>
   <p class="przytlumiony">Wydruk liczy sprawozdanie od nowa, zapisuje plik w dokumentach bieżących roku (nadpisuje poprzedni wydruk tego okresu, ślad w dzienniku zdarzeń) i pobiera go.</p>
   {{ przycisk_pobrania("/sprawozdanie/eksport", token_eksportu, "Eksportuj sprawozdanie") }}
+  {{ przycisk_pobrania("/sprawozdanie/dokumentacja-polityki", token_dokumentacji, "Dokumentacja polityki") }}
 </section>
 {% endif %}
 {% endblock %}

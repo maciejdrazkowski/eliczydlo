@@ -56,6 +56,7 @@ from eliczydlo.__main__ import main
 from eliczydlo.core import config as core_config
 from eliczydlo.core import db
 from eliczydlo.core.config import Konfiguracja
+from eliczydlo.ksiegi import osoba
 from eliczydlo.ksiegi.dziennik import PozycjaDekretu
 from eliczydlo.podatki import profil as podatki_profil
 from eliczydlo.terminarz import model as terminarz_model
@@ -135,6 +136,7 @@ def spolka(tmp_path: Path):
     uslugi_ksiegi.otworz_okres_obrotowy(
         podmiot.conn, kontekst=kontekst, nazwa="2026", data_od=_START, data_do=_KONIEC
     )
+    osoba.ustal(podmiot.conn, nazwa="Anna Testowa", od=_START)
     uslugi_ksiegi.zasiej_plan_kont(
         podmiot.conn, kontekst=kontekst, obowiazuje_od=_START
     )
@@ -172,6 +174,7 @@ def spolka_po_pierwszym_roku(tmp_path: Path):
         data_od=date(2025, 1, 1),
         data_do=date(2025, 12, 31),
     )
+    osoba.ustal(podmiot.conn, nazwa="Anna Testowa", od=date(2025, 1, 1))
     uslugi_ksiegi.ustal_polityke_rachunkowosci(
         podmiot.conn,
         kontekst=kontekst,
@@ -190,6 +193,7 @@ def spolka_po_pierwszym_roku(tmp_path: Path):
     uslugi_ksiegi.otworz_okres_obrotowy(
         podmiot.conn, kontekst=kontekst, nazwa="2026", data_od=_START, data_do=_KONIEC
     )
+    osoba.ustal(podmiot.conn, nazwa="Anna Testowa", od=_START)
     _ustal_kartoteke(podmiot, "miesieczna", obowiazuje_od=date(2025, 1, 1))
     yield podmiot
     podmiot.conn.close()
@@ -204,6 +208,7 @@ def spolka_kwartalna(tmp_path: Path):
     uslugi_ksiegi.otworz_okres_obrotowy(
         podmiot.conn, kontekst=kontekst, nazwa="2026", data_od=_START, data_do=_KONIEC
     )
+    osoba.ustal(podmiot.conn, nazwa="Anna Testowa", od=_START)
     uslugi_ksiegi.zasiej_plan_kont(
         podmiot.conn, kontekst=kontekst, obowiazuje_od=_START
     )
@@ -222,6 +227,7 @@ def spolka_bez_kartoteki(tmp_path: Path):
     uslugi_ksiegi.otworz_okres_obrotowy(
         podmiot.conn, kontekst=kontekst, nazwa="2026", data_od=_START, data_do=_KONIEC
     )
+    osoba.ustal(podmiot.conn, nazwa="Anna Testowa", od=_START)
     uslugi_ksiegi.zasiej_plan_kont(
         podmiot.conn, kontekst=kontekst, obowiazuje_od=_START
     )
@@ -528,6 +534,7 @@ def test_jpk_kr_pd_kwartalna_2026_bez_terminu_a_2027_do_31_07_2028(spolka: Podmi
         data_od=date(2027, 1, 1),
         data_do=date(2027, 12, 31),
     )
+    osoba.ustal(spolka.conn, nazwa="Anna Testowa", od=date(2027, 1, 1))
     assert _terminy_jpk_kr_pd(spolka) == [(date(2028, 7, 31), "JPK_KR_PD za okres obrotowy 2027")]
 
 

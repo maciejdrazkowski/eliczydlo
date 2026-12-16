@@ -39,8 +39,8 @@ from decimal import Decimal
 from eliczydlo.bledy import KsiegiError
 from eliczydlo.core import db, dziennik as core_dziennik
 from eliczydlo.core.transakcja import transakcja
-from eliczydlo.ksiegi import model, plan_kont
-from eliczydlo.ksiegi.model import RodzajDekretu, Strona, na_grosze, z_groszy
+from eliczydlo.ksiegi import model, osoba, plan_kont
+from eliczydlo.ksiegi.model import TYPY_DOWODU, RodzajDekretu, Strona, TypDowodu, na_grosze, z_groszy
 
 
 @dataclass(frozen=True)
@@ -88,6 +88,42 @@ def _wymagaj_zbilansowany(pozycje: list[PozycjaDekretu]) -> None:
             "Wn = Ma nie jest księgowaniem, tylko notatką — nie da się z niego "
             "zbudować ani bilansu, ani zestawienia obrotów i sald. Żaden "
             "wiersz nie powstał.", kod="ksiegi.dekret_niezbilansowany"
+        )
+
+
+def _wymagaj_dowod(
+    typ_dowodu: TypDowodu | None,
+    uzasadnienie_dowodu: str | None,
+    wykaz_dowodow: str | None,
+) -> None:
+    """Warunki typu dowodu, sprawdzane przed numerem i INSERT-em.
+
+    Typ jest opcjonalny: zapis bez typu to stan prawdziwy, a nie brak danych,
+    i tak zostaje. Uzasadnienie i wykaz należą tylko do typu, który ich
+    wymaga, więc zapis z obcym polem jest odmową, a nie cichym wyrzuceniem."""
+    if typ_dowodu is not None and typ_dowodu not in TYPY_DOWODU:
+        raise KsiegiError(f"Nie ma typu dowodu „{typ_dowodu}”.", kod="ksiegi.dowod_typ_nieznany")
+    if typ_dowodu == "zastepczy" and not (uzasadnienie_dowodu or "").strip():
+        raise KsiegiError(
+            "Dowód zastępczy wymaga uzasadnienia: dlaczego nie ma zewnętrznego "
+            "obcego dowodu źródłowego (UoR art. 20 ust. 4).",
+            kod="ksiegi.dowod_zastepczy_bez_uzasadnienia",
+        )
+    if typ_dowodu != "zastepczy" and uzasadnienie_dowodu is not None:
+        raise KsiegiError(
+            "Uzasadnienie dotyczy tylko dowodu zastępczego.",
+            kod="ksiegi.dowod_uzasadnienie_obce",
+        )
+    if typ_dowodu == "zbiorczy" and not (wykaz_dowodow or "").strip():
+        raise KsiegiError(
+            "Dowód zbiorczy wymaga wykazu dowodów źródłowych, wymienionych "
+            "pojedynczo (UoR art. 20 ust. 3 pkt 1).",
+            kod="ksiegi.dowod_zbiorczy_bez_wykazu",
+        )
+    if typ_dowodu != "zbiorczy" and wykaz_dowodow is not None:
+        raise KsiegiError(
+            "Wykaz dowodów dotyczy tylko dowodu zbiorczego.",
+            kod="ksiegi.dowod_wykaz_obcy",
         )
 
 
@@ -142,6 +178,9 @@ def utworz_dekret_roboczy(
     dokument_id: int | None = None,
     storno_do_dekretu_id: int | None = None,
     rodzaj: RodzajDekretu = "zwykly",
+    typ_dowodu: TypDowodu | None = None,
+    uzasadnienie_dowodu: str | None = None,
+    wykaz_dowodow: str | None = None,
 ) -> int:
     """Zakłada dekret ROBOCZY wraz z jego zapisami.
 
@@ -171,6 +210,7 @@ def utworz_dekret_roboczy(
             f"Data zaksięgowania ({data_zaksiegowania.isoformat()}) jest "
             f"wcześniejsza niż data operacji ({data_operacji.isoformat()})."
         )
+    _wymagaj_dowod(typ_dowodu, uzasadnienie_dowodu, wykaz_dowodow)
 
     with transakcja(conn):
         okres = model.wymagaj_okres_otwarty(conn, data_operacji)
@@ -180,13 +220,17 @@ def utworz_dekret_roboczy(
             # pozycji, którą da się wskazać — nie później, przy sumie.
             na_grosze(pozycja.kwota)
 
+        # Odmowa bez osoby pada przed numerem i INSERT-em: zapis bez osoby
+        # odpowiedzialnej nie zostawia po sobie nawet dekretu roboczego.
+        odpowiedzialna = osoba.wymagaj_obowiazujacej(conn, data_zaksiegowania)
         numer = _nastepny_numer(conn, okres.id)
         cur = conn.execute(
             """
             INSERT INTO dekret (
                 okres_id, numer, data_operacji, data_zaksiegowania,
-                dokument_id, opis, status, storno_do_dekretu_id, rodzaj
-            ) VALUES (?, ?, ?, ?, ?, ?, 'roboczy', ?, ?)
+                dokument_id, opis, status, storno_do_dekretu_id, rodzaj,
+                osoba_odpowiedzialna, typ_dowodu, uzasadnienie_dowodu, wykaz_dowodow
+            ) VALUES (?, ?, ?, ?, ?, ?, 'roboczy', ?, ?, ?, ?, ?, ?)
             """,
             (
                 okres.id,
@@ -197,6 +241,10 @@ def utworz_dekret_roboczy(
                 opis.strip(),
                 storno_do_dekretu_id,
                 rodzaj,
+                odpowiedzialna,
+                typ_dowodu,
+                None if uzasadnienie_dowodu is None else uzasadnienie_dowodu.strip(),
+                None if wykaz_dowodow is None else wykaz_dowodow.strip(),
             ),
         )
         dekret_id = db.wymagany_lastrowid(cur)
@@ -226,6 +274,7 @@ def utworz_dekret_roboczy(
                 "data_operacji": data_operacji.isoformat(),
                 "pozycji": len(pozycje),
                 "rodzaj": rodzaj,
+                "typ_dowodu": typ_dowodu,
             },
         )
     return dekret_id
@@ -276,6 +325,9 @@ def zaksieguj(
     pozycje: list[PozycjaDekretu],
     dokument_id: int | None = None,
     rodzaj: RodzajDekretu = "zwykly",
+    typ_dowodu: TypDowodu | None = None,
+    uzasadnienie_dowodu: str | None = None,
+    wykaz_dowodow: str | None = None,
 ) -> int:
     """Dekret roboczy i jego zatwierdzenie w JEDNEJ transakcji.
 
@@ -293,6 +345,9 @@ def zaksieguj(
             pozycje=pozycje,
             dokument_id=dokument_id,
             rodzaj=rodzaj,
+            typ_dowodu=typ_dowodu,
+            uzasadnienie_dowodu=uzasadnienie_dowodu,
+            wykaz_dowodow=wykaz_dowodow,
         )
         zatwierdz_dekret(conn, dekret_id)
     return dekret_id

@@ -41,6 +41,7 @@ from types import SimpleNamespace
 
 import pytest
 
+from eliczydlo.ksiegi import osoba
 from eliczydlo.core import db
 from eliczydlo.gui import polecenia
 from eliczydlo.gui.okno_glowne import OknoGlowne
@@ -105,6 +106,7 @@ def _otworz_okres(sciezka_bazy: Path, nip: str) -> None:
             data_od=date(2027, 1, 1),
             data_do=date(2027, 12, 31),
         )
+        osoba.ustal(conn, nazwa="Anna Testowa", od=date(2027, 1, 1))
         # Zestawienie roczne i zaliczka odmawiają bez potwierdzenia warunków stawki 9%.
         potwierdz_stawke_cit_testowo(conn)
     finally:
@@ -271,6 +273,7 @@ def _otworz_drugi_okres(sciezka_bazy: Path, nip: str) -> None:
             data_od=date(2028, 1, 1),
             data_do=date(2028, 12, 31),
         )
+        osoba.ustal(conn, nazwa="Anna Testowa", od=date(2028, 1, 1))
     finally:
         conn.close()
 

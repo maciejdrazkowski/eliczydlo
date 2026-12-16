@@ -50,6 +50,7 @@ from decimal import Decimal
 
 import pytest
 
+from eliczydlo.ksiegi import osoba
 from eliczydlo.bledy import KonfiguracjaError
 from eliczydlo.core import config as core_config
 from eliczydlo.core import db
@@ -115,6 +116,7 @@ def spolka_z_ksiegami(spolka):
             data_od=_START,
             data_do=date(2026, 12, 31),
         )
+        osoba.ustal(conn, nazwa="Anna Testowa", od=_START)
         uslugi_ksiegi.zasiej_plan_kont(conn, kontekst=kontekst, obowiazuje_od=_START)
         uslugi_cit.ustal_profil(
             conn,

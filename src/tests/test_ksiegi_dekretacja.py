@@ -31,8 +31,9 @@ import pytest
 
 from eliczydlo.bledy import KsiegiError
 from eliczydlo.core import db
-from eliczydlo.ksiegi import dekretacja, model, plan_kont, rozrachunki
+from eliczydlo.ksiegi import dekretacja, model, plan_kont, rozrachunki, osoba
 from eliczydlo.ksiegi import dziennik as ksiegi_dziennik
+from eliczydlo.ksiegi import osoba
 from eliczydlo.ksiegi.dekretacja import KwotyDokumentu
 from tests.conftest import NIP_TESTOWY, oznacz_podmiot
 
@@ -51,6 +52,7 @@ def conn(tmp_path: Path):
     db.migruj(polaczenie)
     oznacz_podmiot(polaczenie, nip=NIP_TESTOWY)
     model.otworz_okres(polaczenie, nazwa="2027", data_od=_START, data_do=_KONIEC)
+    osoba.ustal(polaczenie, nazwa="Anna Testowa", od=_START)
     plan_kont.zasiej_plan_kont(polaczenie, obowiazuje_od=_START)
     yield polaczenie
     polaczenie.close()

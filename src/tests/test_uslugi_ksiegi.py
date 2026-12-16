@@ -23,6 +23,7 @@ from pathlib import Path
 
 import pytest
 
+from eliczydlo.ksiegi import osoba
 from eliczydlo.bledy import BazaError, KsiegiError
 from eliczydlo.__main__ import main
 from eliczydlo.core import db
@@ -51,6 +52,7 @@ def gotowa(conn: sqlite3.Connection) -> sqlite3.Connection:
     uslugi_ksiegi.otworz_okres_obrotowy(
         conn, kontekst=kontekst, nazwa="2027", data_od=_START, data_do=_KONIEC
     )
+    osoba.ustal(conn, nazwa="Anna Testowa", od=_START)
     uslugi_ksiegi.zasiej_plan_kont(conn, kontekst=kontekst, obowiazuje_od=_START)
     return conn
 
@@ -210,6 +212,7 @@ def test_cli_zaklada_okres_plan_kont_i_ksieguje(repo: Path, capsys):
         )
         == 0
     )
+    _uruchom(repo, "ksiegi", "osoba", "ustal", "--nazwa", "Anna Testowa", "--od", "2027-01-01")
     assert _uruchom(repo, "ksiegi", "konto", "zasiej", "--od", "2027-01-01") == 0
     capsys.readouterr()
 
@@ -246,6 +249,7 @@ def test_cli_odmawia_dekretu_niezbilansowanego(repo: Path):
         repo, "ksiegi", "okres", "otworz", "--nazwa", "2027",
         "--od", "2027-01-01", "--do", "2027-12-31",
     )
+    _uruchom(repo, "ksiegi", "osoba", "ustal", "--nazwa", "Anna Testowa", "--od", "2027-01-01")
     _uruchom(repo, "ksiegi", "konto", "zasiej", "--od", "2027-01-01")
 
     with pytest.raises(KsiegiError) as exc:
@@ -270,6 +274,7 @@ def test_cli_odmawia_pozycji_o_nieznanej_stronie(repo: Path):
         repo, "ksiegi", "okres", "otworz", "--nazwa", "2027",
         "--od", "2027-01-01", "--do", "2027-12-31",
     )
+    _uruchom(repo, "ksiegi", "osoba", "ustal", "--nazwa", "Anna Testowa", "--od", "2027-01-01")
     _uruchom(repo, "ksiegi", "konto", "zasiej", "--od", "2027-01-01")
     with pytest.raises(ValueError, match="stronę"):
         _uruchom(
@@ -287,6 +292,7 @@ def test_cli_storno_i_lista(repo: Path, capsys):
         repo, "ksiegi", "okres", "otworz", "--nazwa", "2027",
         "--od", "2027-01-01", "--do", "2027-12-31",
     )
+    _uruchom(repo, "ksiegi", "osoba", "ustal", "--nazwa", "Anna Testowa", "--od", "2027-01-01")
     _uruchom(repo, "ksiegi", "konto", "zasiej", "--od", "2027-01-01")
     _uruchom(
         repo, "ksiegi", "dekret", "ksieguj",
@@ -333,6 +339,7 @@ def test_cli_okres_dluzszy_niz_rok_jest_dopuszczalny(repo: Path, capsys):
         )
         == 0
     )
+    _uruchom(repo, "ksiegi", "osoba", "ustal", "--nazwa", "Anna Testowa", "--od", "2026-07-14")
     wyjscie = capsys.readouterr().out
     assert "536 dni" in wyjscie
     assert "dopuszczalne" in wyjscie

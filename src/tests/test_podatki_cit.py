@@ -33,6 +33,7 @@ każda jest osobna:
 
 from __future__ import annotations
 
+from eliczydlo.ksiegi import osoba
 from eliczydlo.bledy import NieprawidloweDaneError, PodatkiError
 import sqlite3
 from datetime import date
@@ -156,6 +157,7 @@ def spolka(tmp_path: Path):
     okres_id = uslugi_ksiegi.otworz_okres_obrotowy(
         conn, kontekst=kontekst, nazwa="2027", data_od=_START, data_do=_KONIEC
     )
+    osoba.ustal(conn, nazwa="Anna Testowa", od=_START)
     uslugi_ksiegi.zasiej_plan_kont(conn, kontekst=kontekst, obowiazuje_od=_START)
     _ustal_polityke(conn)
     uslugi_ksiegi.wprowadz_bilans_otwarcia(
@@ -500,6 +502,7 @@ def test_bez_kartoteki_podatkowej_program_odmawia_zamiast_wybrac_stawke(
     okres_id = uslugi_ksiegi.otworz_okres_obrotowy(
         conn, kontekst=kontekst, nazwa="2027", data_od=_START, data_do=_KONIEC
     )
+    osoba.ustal(conn, nazwa="Anna Testowa", od=_START)
     uslugi_ksiegi.zasiej_plan_kont(conn, kontekst=kontekst, obowiazuje_od=_START)
 
     assert uslugi_cit.profil_lub_brak(conn, na_dzien=_KONIEC) is None
@@ -631,6 +634,7 @@ def test_miesiace_zaliczek_kwartalnych_licza_sie_od_poczatku_okresu(spolka) -> N
         data_od=date(2028, 7, 1),
         data_do=date(2029, 6, 30),
     )
+    osoba.ustal(conn, nazwa="Anna Testowa", od=date(2028, 7, 1))
     lamany = uslugi_cit.okres_po_id(conn, lamany_id)
 
     kwartalne = podatki_cit.miesiace_zaliczek(lamany, "kwartalna")

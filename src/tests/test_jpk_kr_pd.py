@@ -16,6 +16,7 @@ from pathlib import Path
 import pytest
 from lxml import etree
 
+from eliczydlo.ksiegi import osoba
 from eliczydlo.bledy import KsiegiError, NieprawidloweDaneError
 from eliczydlo.core import config as core_config
 from eliczydlo.core import db
@@ -212,6 +213,7 @@ def spolka_jpk(tmp_path: Path):
         conn, kontekst=kontekst, nazwa=str(_ROK),
         data_od=date(_ROK, 1, 1), data_do=date(_ROK, 12, 31),
     )
+    osoba.ustal(conn, nazwa="Anna Testowa", od=date(_ROK, 1, 1))
     ksiegi.ustal_polityke_rachunkowosci(
         conn,
         kontekst=kontekst,
@@ -504,6 +506,7 @@ def test_drugi_okres_przenosi_salda_zamkniecia_i_przechodzi_xsd(spolka_jpk):
         conn, kontekst=kontekst, nazwa="2027",
         data_od=date(2027, 1, 1), data_do=date(2027, 12, 31),
     )
+    osoba.ustal(conn, nazwa="Anna Testowa", od=date(2027, 1, 1))
     ksiegi.zaksieguj_dekret(
         conn,
         kontekst=kontekst,

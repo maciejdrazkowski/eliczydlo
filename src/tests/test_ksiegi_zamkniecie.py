@@ -35,6 +35,7 @@ from pathlib import Path
 
 import pytest
 
+from eliczydlo.ksiegi import osoba
 from eliczydlo.core import db
 from eliczydlo.ksiegi import zamkniecie as ksiegi_zamkniecie
 from eliczydlo.ksiegi.dziennik import PozycjaDekretu
@@ -100,6 +101,7 @@ def spolka(tmp_path: Path):
     okres_1 = uslugi_ksiegi.otworz_okres_obrotowy(
         conn, kontekst=kontekst, nazwa="2027", data_od=_START, data_do=_KONIEC
     )
+    osoba.ustal(conn, nazwa="Anna Testowa", od=_START)
     okres_2 = uslugi_ksiegi.otworz_okres_obrotowy(
         conn,
         kontekst=kontekst,
@@ -107,6 +109,7 @@ def spolka(tmp_path: Path):
         data_od=_START_2028,
         data_do=_KONIEC_2028,
     )
+    osoba.ustal(conn, nazwa="Anna Testowa", od=_START_2028)
     uslugi_ksiegi.zasiej_plan_kont(conn, kontekst=kontekst, obowiazuje_od=_START)
     _ustal_polityke(conn)
 
@@ -363,6 +366,7 @@ def test_zamkniecie_bez_polityki_rachunkowosci_odmawia(tmp_path: Path) -> None:
     okres_id = uslugi_ksiegi.otworz_okres_obrotowy(
         conn, kontekst=kontekst, nazwa="2027", data_od=_START, data_do=_KONIEC
     )
+    osoba.ustal(conn, nazwa="Anna Testowa", od=_START)
     uslugi_ksiegi.zasiej_plan_kont(conn, kontekst=kontekst, obowiazuje_od=_START)
     try:
         with pytest.raises(KsiegiError) as exc:

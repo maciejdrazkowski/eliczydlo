@@ -8,6 +8,7 @@ from __future__ import annotations
 import re
 from typing import Any
 
+from eliczydlo.ksiegi import osoba
 from eliczydlo.klienci import sesja as sesja_bazy
 
 TOKEN = "token-operacji-0123456789abcdef"
@@ -51,6 +52,7 @@ def zasiej_ksiegi(conn: Any, nip: str, rok: int = 2026) -> None:
     start, koniec = date(rok, 1, 1), date(rok, 12, 31)
     kontekst = kontekst_testowy(reason="zasiew ksiąg strony", nip=nip)
     okres_id = uslugi_ksiegi.otworz_okres_obrotowy(conn, kontekst=kontekst, nazwa=str(rok), data_od=start, data_do=koniec)
+    osoba.ustal(conn, nazwa="Anna Testowa", od=start)
     uslugi_ksiegi.zasiej_plan_kont(conn, kontekst=kontekst, obowiazuje_od=start)
     uslugi_ksiegi.ustal_polityke_rachunkowosci(
         conn,

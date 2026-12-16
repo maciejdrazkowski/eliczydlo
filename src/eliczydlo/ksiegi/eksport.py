@@ -36,10 +36,14 @@ from __future__ import annotations
 
 import csv
 import io
+import sqlite3
+from dataclasses import dataclass
+from datetime import date
 from decimal import Decimal
 from pathlib import Path
 
 from eliczydlo.ksiegi.ksiega_glowna import KsiegaKonta
+from eliczydlo.ksiegi.model import STATUSY_W_KSIEGACH, OkresObrotowy, Strona, z_groszy
 from eliczydlo.ksiegi.obroty_salda import ZestawienieObrotowISald
 from eliczydlo.ksiegi.sprawozdanie import Sprawozdanie
 
@@ -85,11 +89,35 @@ def _kwota(wartosc: Decimal) -> str:
     return str(wartosc.quantize(_GROSZ))
 
 
+@dataclass(frozen=True)
+class NaglowekKsiegi:
+    """Oznaczenie pliku CSV ksiąg: jednostka, księga, okres, program.
+
+    Bez niego plik to same liczby, które da się przypisać do dowolnej
+    jednostki i dowolnego roku. Wiersze nagłówka idą przed tabelą i są
+    w pliku jeden raz, bo cały plik ma być czytelny jako jeden dokument."""
+
+    nazwa_jednostki: str
+    nazwa_ksiegi: str
+    okres_od: date
+    okres_do: date
+    nazwa_programu: str
+
+
+def wiersze_naglowka(naglowek: NaglowekKsiegi) -> list[list[str]]:
+    return [
+        ["jednostka", naglowek.nazwa_jednostki],
+        ["ksiega", naglowek.nazwa_ksiegi],
+        ["okres", naglowek.okres_od.isoformat(), naglowek.okres_do.isoformat()],
+        ["program", naglowek.nazwa_programu],
+    ]
+
+
 def eksportuj_zestawienie(
-    zestawienie: ZestawienieObrotowISald, sciezka: Path
+    zestawienie: ZestawienieObrotowISald, sciezka: Path, naglowek: NaglowekKsiegi
 ) -> Path:
-    """`obroty-salda-{od}_{na_dzien}.csv` — jeden wiersz na konto plus
-    wiersz sum.
+    """`obroty-salda-{od}_{na_dzien}.csv`: nagłówek pliku, jeden wiersz na
+    konto plus wiersz sum.
 
     Zestawienie NIE jest tu sprawdzane: `sprawdz` należy do wołającego,
     bo to on wie, czy niezgodność ma zatrzymać eksport, czy zostać
@@ -98,6 +126,7 @@ def eksportuj_zestawienie(
     sciezka.parent.mkdir(parents=True, exist_ok=True)
     with sciezka.open("w", encoding="utf-8", newline="") as f:
         writer = csv.writer(f, lineterminator="\n")
+        writer.writerows(wiersze_naglowka(naglowek))
         writer.writerow(_POLA_ZESTAWIENIA)
         for w in zestawienie.wiersze:
             writer.writerow(
@@ -127,9 +156,9 @@ def eksportuj_zestawienie(
     return sciezka
 
 
-def eksportuj_ksiege_konta(ksiega: KsiegaKonta, sciezka: Path) -> Path:
-    """`ksiega-glowna-{konto}-{od}_{do}.csv` — zapisy konta z saldem
-    narastającym.
+def eksportuj_ksiege_konta(ksiega: KsiegaKonta, sciezka: Path, naglowek: NaglowekKsiegi) -> Path:
+    """`ksiega-glowna-{konto}-{od}_{do}.csv`: nagłówek pliku, zapisy konta
+    z saldem narastającym.
 
     Pierwszy wiersz danych to BILANS OTWARCIA konta, bez kwoty i bez
     strony: saldo narastające zaczyna się od liczby, która nie pochodzi
@@ -139,6 +168,7 @@ def eksportuj_ksiege_konta(ksiega: KsiegaKonta, sciezka: Path) -> Path:
     sciezka.parent.mkdir(parents=True, exist_ok=True)
     with sciezka.open("w", encoding="utf-8", newline="") as f:
         writer = csv.writer(f, lineterminator="\n")
+        writer.writerows(wiersze_naglowka(naglowek))
         writer.writerow(_POLA_KSIEGI)
         writer.writerow(
             [
@@ -256,3 +286,233 @@ def nazwa_pliku_ksiegi(ksiega: KsiegaKonta) -> str:
         f"ksiega-glowna-{ksiega.konto.numer}-"
         f"{ksiega.od.isoformat()}_{ksiega.do.isoformat()}.csv"
     )
+
+
+# ---------------------------------------------------------------------
+# Wydruk dziennika
+#
+# Dziennik to chronologiczne ujęcie zapisów okresu (UoR art. 14 ust. 1), a
+# wydruk komputerowy ma automatycznie numerowane strony z oznaczeniem
+# pierwszej i ostatniej oraz sumy liczone ciągle przez cały rok (art. 13
+# ust. 5 i art. 14 ust. 2). Suma na ostatniej stronie musi być tą samą liczbą,
+# którą daje zestawienie obrotów i sald, bo to ona łączy dziennik z księgą
+# główną.
+
+#: Zapisów na stronie wydruku. Stała, a nie parametr: numer strony, pod
+#: którym czytający szuka zapisu, nie może zależeć od tego, kto drukował.
+WIERSZY_NA_STRONIE = 40
+
+
+@dataclass(frozen=True)
+class WierszDziennika:
+    """Jeden zapis (jedna strona konta) z dziennika okresu.
+
+    `obroty_*_narastajaco` to suma obrotów od początku okresu do tego
+    zapisu włącznie. Bilans otwarcia nie wchodzi do obrotów, tak jak nie
+    wchodzi do obrotów zestawienia, więc jego wiersz niesie poprzednią sumę."""
+
+    numer_dekretu: int
+    data_operacji: date
+    data_zaksiegowania: date
+    konto_numer: str
+    strona: Strona
+    kwota: Decimal
+    opis: str
+    osoba_odpowiedzialna: str | None
+    typ_dowodu: str | None
+    bilans_otwarcia: bool
+    obroty_wn_narastajaco: Decimal
+    obroty_ma_narastajaco: Decimal
+
+
+@dataclass(frozen=True)
+class StronaDziennika:
+    numer: int
+    wiersze: tuple[WierszDziennika, ...]
+    przeniesiona_wn: Decimal
+    przeniesiona_ma: Decimal
+
+    @property
+    def pierwsza(self) -> bool:
+        return self.numer == 1
+
+
+@dataclass(frozen=True)
+class WydrukDziennika:
+    okres: OkresObrotowy
+    nazwa_jednostki: str
+    nazwa_programu: str
+    data_sporzadzenia: date
+    strony: tuple[StronaDziennika, ...]
+
+    @property
+    def ostatnia_strona(self) -> StronaDziennika:
+        return self.strony[-1]
+
+    @property
+    def suma_wn(self) -> Decimal:
+        """Suma ciągła obrotów Wn na ostatniej stronie: cały rok."""
+        return _suma_strony(self.ostatnia_strona, "wn")
+
+    @property
+    def suma_ma(self) -> Decimal:
+        return _suma_strony(self.ostatnia_strona, "ma")
+
+
+def _suma_strony(strona: StronaDziennika, strona_salda: str) -> Decimal:
+    if not strona.wiersze:
+        return strona.przeniesiona_wn if strona_salda == "wn" else strona.przeniesiona_ma
+    ostatni = strona.wiersze[-1]
+    return ostatni.obroty_wn_narastajaco if strona_salda == "wn" else ostatni.obroty_ma_narastajaco
+
+
+def wiersze_dziennika(conn: sqlite3.Connection, okres: OkresObrotowy) -> list[WierszDziennika]:
+    """Zapisy okresu w kolejności numerów dekretów, z sumami narastającymi.
+
+    Zapytanie bierze te same statusy co zestawienie (`STATUSY_W_KSIEGACH`),
+    a obroty liczy tak samo: bilans otwarcia i jego storno nie wchodzą do
+    obrotów, bo zestawienie też ich tam nie liczy."""
+    conn.row_factory = sqlite3.Row
+    statusy = ", ".join("?" for _ in STATUSY_W_KSIEGACH)
+    rzedy = conn.execute(
+        f"""
+        SELECT d.numer, d.data_operacji, d.data_zaksiegowania, d.rodzaj,
+               d.osoba_odpowiedzialna, d.typ_dowodu, d.opis AS opis_dekretu,
+               z.konto_numer, z.strona, z.kwota_grosze, z.opis AS opis_zapisu
+          FROM zapis AS z
+          JOIN dekret AS d ON d.id = z.dekret_id
+         WHERE d.okres_id = ? AND d.status IN ({statusy})
+         ORDER BY d.numer, z.lp
+        """,
+        (okres.id, *STATUSY_W_KSIEGACH),
+    ).fetchall()
+
+    wiersze: list[WierszDziennika] = []
+    wn = Decimal("0")
+    ma = Decimal("0")
+    for r in rzedy:
+        kwota = z_groszy(int(r["kwota_grosze"]))
+        bilans_otwarcia = r["rodzaj"] == "bilans_otwarcia"
+        if not bilans_otwarcia:
+            if r["strona"] == "Wn":
+                wn += kwota
+            else:
+                ma += kwota
+        wiersze.append(
+            WierszDziennika(
+                numer_dekretu=int(r["numer"]),
+                data_operacji=date.fromisoformat(str(r["data_operacji"])),
+                data_zaksiegowania=date.fromisoformat(str(r["data_zaksiegowania"])),
+                konto_numer=str(r["konto_numer"]),
+                strona="Wn" if r["strona"] == "Wn" else "Ma",
+                kwota=kwota,
+                opis=str(r["opis_dekretu"]),
+                osoba_odpowiedzialna=None if r["osoba_odpowiedzialna"] is None else str(r["osoba_odpowiedzialna"]),
+                typ_dowodu=None if r["typ_dowodu"] is None else str(r["typ_dowodu"]),
+                bilans_otwarcia=bilans_otwarcia,
+                obroty_wn_narastajaco=wn,
+                obroty_ma_narastajaco=ma,
+            )
+        )
+    return wiersze
+
+
+def przygotuj_wydruk_dziennika(
+    wiersze: list[WierszDziennika],
+    *,
+    okres: OkresObrotowy,
+    nazwa_jednostki: str,
+    nazwa_programu: str,
+    data_sporzadzenia: date,
+) -> WydrukDziennika:
+    """Dzieli zapisy na strony po `WIERSZY_NA_STRONIE`.
+
+    Każda strona niesie sumę przeniesioną z poprzedniej, więc suma ciągła
+    nie zależy od tego, gdzie kończy się strona. Pusty okres daje jedną pustą
+    stronę, bo wydruk bez strony nie ma pierwszej ani ostatniej."""
+    strony: list[StronaDziennika] = []
+    przeniesiona_wn = Decimal("0")
+    przeniesiona_ma = Decimal("0")
+    for start in range(0, max(len(wiersze), 1), WIERSZY_NA_STRONIE):
+        porcja = tuple(wiersze[start : start + WIERSZY_NA_STRONIE])
+        strony.append(
+            StronaDziennika(
+                numer=len(strony) + 1,
+                wiersze=porcja,
+                przeniesiona_wn=przeniesiona_wn,
+                przeniesiona_ma=przeniesiona_ma,
+            )
+        )
+        if porcja:
+            przeniesiona_wn = porcja[-1].obroty_wn_narastajaco
+            przeniesiona_ma = porcja[-1].obroty_ma_narastajaco
+    return WydrukDziennika(
+        okres=okres,
+        nazwa_jednostki=nazwa_jednostki,
+        nazwa_programu=nazwa_programu,
+        data_sporzadzenia=data_sporzadzenia,
+        strony=tuple(strony),
+    )
+
+
+def tekst_wydruku_dziennika(wydruk: WydrukDziennika) -> str:
+    """Wydruk tekstowy: strony rozdzielone znakiem nowej strony (\\f).
+
+    Oznaczenia z art. 13 ust. 4 (nazwa jednostki, rodzaj księgi, nazwa
+    programu, rok obrotowy i okres, data sporządzenia) są na każdej stronie,
+    bo strona wydrukowana osobno ma się obronić sama."""
+    okres = wydruk.okres
+    liczba_stron = len(wydruk.strony)
+    bloki: list[str] = []
+    for strona in wydruk.strony:
+        linie = [
+            wydruk.nazwa_jednostki,
+            f"Dziennik, rok obrotowy „{okres.nazwa}”, "
+            f"okres {okres.data_od.isoformat()} do {okres.data_do.isoformat()}",
+            f"Program: {wydruk.nazwa_programu}. Data sporządzenia: {wydruk.data_sporzadzenia.isoformat()}",
+        ]
+        znacznik = ""
+        if strona.pierwsza:
+            znacznik += ", pierwsza strona"
+        if strona.numer == liczba_stron:
+            znacznik += ", ostatnia strona"
+        linie.append(f"Strona {strona.numer} z {liczba_stron}{znacznik}")
+        linie.append(
+            f"Suma przeniesiona z poprzedniej strony: Wn {_kwota(strona.przeniesiona_wn)}, "
+            f"Ma {_kwota(strona.przeniesiona_ma)}"
+        )
+        linie.append(
+            "nr dekretu | data operacji | data zaksięgowania | konto | strona | kwota | "
+            "opis | osoba odpowiedzialna | typ dowodu | obroty Wn narastająco | "
+            "obroty Ma narastająco"
+        )
+        for w in strona.wiersze:
+            osoba = "" if w.osoba_odpowiedzialna is None else w.osoba_odpowiedzialna
+            dowod = "" if w.typ_dowodu is None else w.typ_dowodu
+            linie.append(
+                f"{w.numer_dekretu} | {w.data_operacji.isoformat()} | "
+                f"{w.data_zaksiegowania.isoformat()} | {w.konto_numer} | {w.strona} | "
+                f"{_kwota(w.kwota)} | {w.opis} | {osoba} | {dowod} | "
+                f"{_kwota(w.obroty_wn_narastajaco)} | {_kwota(w.obroty_ma_narastajaco)}"
+            )
+        wn = _suma_strony(strona, "wn")
+        ma = _suma_strony(strona, "ma")
+        if strona.numer == liczba_stron:
+            linie.append(
+                f"Suma ciągła za rok obrotowy: obroty Wn {_kwota(wn)}, Ma {_kwota(ma)}"
+            )
+        else:
+            linie.append(f"Suma przenoszona na następną stronę: Wn {_kwota(wn)}, Ma {_kwota(ma)}")
+        bloki.append("\n".join(linie) + "\n")
+    return "\f".join(bloki)
+
+
+def eksportuj_wydruk_dziennika(wydruk: WydrukDziennika, sciezka: Path) -> Path:
+    sciezka.parent.mkdir(parents=True, exist_ok=True)
+    with sciezka.open("w", encoding="utf-8", newline="") as f:
+        f.write(tekst_wydruku_dziennika(wydruk))
+    return sciezka
+
+
+def nazwa_pliku_wydruku_dziennika(okres: OkresObrotowy) -> str:
+    return f"dziennik-{okres.data_od.isoformat()}_{okres.data_do.isoformat()}.txt"

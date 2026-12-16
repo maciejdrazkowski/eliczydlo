@@ -29,6 +29,7 @@ from pathlib import Path
 
 import pytest
 
+from eliczydlo.ksiegi import osoba
 from eliczydlo.__main__ import main
 from eliczydlo.core import db
 from eliczydlo.ksiegi import eksport as ksiegi_eksport
@@ -60,6 +61,7 @@ def okres(conn: sqlite3.Connection) -> model.OkresObrotowy:
     okres_id = uslugi_ksiegi.otworz_okres_obrotowy(
         conn, kontekst=kontekst, nazwa="2027", data_od=_START, data_do=_KONIEC
     )
+    osoba.ustal(conn, nazwa="Anna Testowa", od=_START)
     uslugi_ksiegi.zasiej_plan_kont(conn, kontekst=kontekst, obowiazuje_od=_START)
     return model.okres_po_id(conn, okres_id)
 
@@ -306,9 +308,11 @@ def test_bilans_otwarcia_przenosi_saldo_z_poprzedniego_okresu(
         data_od=date(2026, 1, 1),
         data_do=date(2026, 12, 31),
     )
+    osoba.ustal(conn, nazwa="Anna Testowa", od=date(2026, 1, 1))
     biezacy_id = uslugi_ksiegi.otworz_okres_obrotowy(
         conn, kontekst=kontekst, nazwa="2027", data_od=_START, data_do=_KONIEC
     )
+    osoba.ustal(conn, nazwa="Anna Testowa", od=_START)
     uslugi_ksiegi.zasiej_plan_kont(
         conn, kontekst=kontekst, obowiazuje_od=date(2026, 1, 1)
     )
@@ -531,6 +535,14 @@ def test_zestawienie_odmawia_gdy_kwota_ominela_zatwierdzenie(
 
 # --- eksport CSV ------------------------------------------------------
 
+_NAGLOWEK_ZESTAWIENIA = ksiegi_eksport.NaglowekKsiegi(
+    nazwa_jednostki="Testowa spółka z o.o.",
+    nazwa_ksiegi="Zestawienie obrotów i sald",
+    okres_od=date(2027, 1, 1),
+    okres_do=date(2027, 12, 31),
+    nazwa_programu="eLiczydło 0.0.0-test",
+)
+
 
 def test_eksport_zestawienia_jest_deterministyczny_i_konczy_wierszem_sum(
     conn: sqlite3.Connection, okres: model.OkresObrotowy, tmp_path: Path
@@ -539,10 +551,14 @@ def test_eksport_zestawienia_jest_deterministyczny_i_konczy_wierszem_sum(
     zestawienie = obroty_salda.zestawienie(conn, okres=okres)
 
     pierwszy = ksiegi_eksport.eksportuj_zestawienie(
-        zestawienie, tmp_path / "a" / ksiegi_eksport.nazwa_pliku_zestawienia(zestawienie)
+        zestawienie,
+        tmp_path / "a" / ksiegi_eksport.nazwa_pliku_zestawienia(zestawienie),
+        _NAGLOWEK_ZESTAWIENIA,
     )
     drugi = ksiegi_eksport.eksportuj_zestawienie(
-        zestawienie, tmp_path / "b" / ksiegi_eksport.nazwa_pliku_zestawienia(zestawienie)
+        zestawienie,
+        tmp_path / "b" / ksiegi_eksport.nazwa_pliku_zestawienia(zestawienie),
+        _NAGLOWEK_ZESTAWIENIA,
     )
     bajty = pierwszy.read_bytes()
     assert bajty == drugi.read_bytes()
@@ -550,7 +566,14 @@ def test_eksport_zestawienia_jest_deterministyczny_i_konczy_wierszem_sum(
     assert pierwszy.name == "obroty-salda-2027-01-01_2027-12-31.csv"
 
     linie = bajty.decode("utf-8").splitlines()
-    assert linie[0].startswith("konto,nazwa,bo_wn")
+    # Cztery wiersze nagłówka pliku, potem tabela: jednostka, księga, okres, program.
+    assert linie[:4] == [
+        "jednostka,Testowa spółka z o.o.",
+        "ksiega,Zestawienie obrotów i sald",
+        "okres,2027-01-01,2027-12-31",
+        "program,eLiczydło 0.0.0-test",
+    ]
+    assert linie[4].startswith("konto,nazwa,bo_wn")
     ostatnia = linie[-1].split(",")
     assert ostatnia[0] == ksiegi_eksport.WIERSZ_SUM
     # Wiersz sum niesie obie kontrole: obroty Wn = obroty Ma, salda Wn =
@@ -571,9 +594,11 @@ def test_eksport_ksiegi_zaczyna_od_bilansu_otwarcia(
         data_od=date(2026, 1, 1),
         data_do=date(2026, 12, 31),
     )
+    osoba.ustal(conn, nazwa="Anna Testowa", od=date(2026, 1, 1))
     biezacy_id = uslugi_ksiegi.otworz_okres_obrotowy(
         conn, kontekst=kontekst, nazwa="2027", data_od=_START, data_do=_KONIEC
     )
+    osoba.ustal(conn, nazwa="Anna Testowa", od=_START)
     uslugi_ksiegi.zasiej_plan_kont(
         conn, kontekst=kontekst, obowiazuje_od=date(2026, 1, 1)
     )
@@ -599,15 +624,29 @@ def test_eksport_ksiegi_zaczyna_od_bilansu_otwarcia(
     ksiega = ksiega_glowna.ksiega_konta(
         conn, konto_numer="130", okres=model.okres_po_id(conn, biezacy_id)
     )
+    naglowek = ksiegi_eksport.NaglowekKsiegi(
+        nazwa_jednostki="Testowa spółka z o.o.",
+        nazwa_ksiegi="Księga główna, konto 130",
+        okres_od=_START,
+        okres_do=_KONIEC,
+        nazwa_programu="eLiczydło 0.0.0-test",
+    )
     plik = ksiegi_eksport.eksportuj_ksiege_konta(
-        ksiega, tmp_path / ksiegi_eksport.nazwa_pliku_ksiegi(ksiega)
+        ksiega, tmp_path / ksiegi_eksport.nazwa_pliku_ksiegi(ksiega), naglowek
     )
     linie = plik.read_text(encoding="utf-8").splitlines()
 
     assert plik.name == "ksiega-glowna-130-2027-01-01_2027-12-31.csv"
-    assert linie[1].split(",")[6] == "1000.00"
-    assert "bilans otwarcia" in linie[1]
-    assert linie[2].split(",")[6] == "970.00"
+    # Nagłówek pliku zajmuje cztery wiersze, więc kolumny zaczynają się od piątego.
+    assert linie[0] == "jednostka,Testowa spółka z o.o."
+    # Przecinek w nazwie księgi musi być w cudzysłowie, inaczej czytnik CSV zmieniłby kolumny.
+    assert linie[1] == 'ksiega,"Księga główna, konto 130"'
+    assert linie[2] == "okres,2027-01-01,2027-12-31"
+    assert linie[3] == "program,eLiczydło 0.0.0-test"
+    assert linie[4].startswith("data_operacji,")
+    assert linie[5].split(",")[6] == "1000.00"
+    assert "bilans otwarcia" in linie[5]
+    assert linie[6].split(",")[6] == "970.00"
     assert ksiega.saldo_koncowe == Decimal("970.00")
 
 
@@ -640,6 +679,7 @@ def _przygotuj_cli(repo: Path) -> None:
         repo, "ksiegi", "okres", "otworz", "--nazwa", "2027",
         "--od", "2027-01-01", "--do", "2027-12-31",
     )
+    _uruchom(repo, "ksiegi", "osoba", "ustal", "--nazwa", "Anna Testowa", "--od", "2027-01-01")
     _uruchom(repo, "ksiegi", "konto", "zasiej", "--od", "2027-01-01")
     _uruchom(
         repo, "ksiegi", "dekret", "ksieguj",
@@ -665,7 +705,14 @@ def test_cli_obroty_wypisuje_kontrole_i_zapisuje_csv(repo: Path, capsys):
 
     plik = repo / "dane" / "eksport" / "obroty-salda-2027-01-01_2027-12-31.csv"
     assert plik.is_file()
-    assert plik.read_text(encoding="utf-8").splitlines()[-1].startswith("RAZEM")
+    linie = plik.read_text(encoding="utf-8").splitlines()
+    # Nagłówek pliku: jednostka z podmiotu, księga, okres i program (UoR art. 13 ust. 4).
+    assert linie[0].startswith("jednostka,") and linie[0] != "jednostka,"
+    assert linie[1] == "ksiega,Zestawienie obrotów i sald"
+    assert linie[2] == "okres,2027-01-01,2027-12-31"
+    assert linie[3].startswith("program,eLiczydło ")
+    assert linie[4].startswith("konto,nazwa,bo_wn")
+    assert linie[-1].startswith("RAZEM")
 
 
 def test_cli_obroty_na_dzien_i_syntetycznie(repo: Path, capsys):
@@ -718,9 +765,9 @@ def test_cli_obroty_konczy_kodem_1_gdy_ksiega_sie_nie_domyka(repo: Path, capsys)
         conn.execute("DROP TRIGGER trg_dekret_bilans_przy_zatwierdzeniu")
         conn.execute(
             "INSERT INTO dekret (okres_id, numer, data_operacji, data_zaksiegowania,"
-            " opis, status, zatwierdzono_ts)"
+            " opis, status, zatwierdzono_ts, osoba_odpowiedzialna)"
             " VALUES (1, 900, '2027-06-01', '2027-06-01', 'z pominięciem bramki',"
-            " 'roboczy', NULL)"
+            " 'roboczy', NULL, 'Anna Testowa')"
         )
         dekret_id = conn.execute("SELECT MAX(id) FROM dekret").fetchone()[0]
         conn.execute(

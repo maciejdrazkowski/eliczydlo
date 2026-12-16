@@ -46,6 +46,7 @@ from pathlib import Path
 
 import pytest
 
+from eliczydlo.ksiegi import osoba
 from eliczydlo.core import config as core_config
 from eliczydlo.core import db
 from eliczydlo.gui.okno_glowne import OknoGlowne
@@ -128,6 +129,7 @@ def _zasiej_sprawozdanie(sciezka_bazy: Path) -> None:
         okres_id = uslugi_ksiegi.otworz_okres_obrotowy(
             conn, kontekst=kontekst, nazwa=str(ROK), data_od=_START, data_do=_KONIEC
         )
+        osoba.ustal(conn, nazwa="Anna Testowa", od=_START)
         uslugi_ksiegi.zasiej_plan_kont(conn, kontekst=kontekst, obowiazuje_od=_START)
         uslugi_ksiegi.ustal_polityke_rachunkowosci(
             conn,
@@ -361,6 +363,49 @@ def test_eksport_zapisuje_plik_w_biezacych_nie_w_eksporcie(
         assert not any(
             "sprawozdanie" in p.name.lower() for p in katalog_eksport.glob("*")
         ), "eksport sprawozdania trafił do dane/eksport/, ma iść do 20_BIEZACE/"
+    finally:
+        watek.zatrzymaj()
+        watek.wait()
+
+
+def test_dokumentacja_polityki_zapisuje_plik_w_ksiegach_roku(
+    qtbot, dwie_formy, pomost_zadan
+):
+    """Przycisk „Dokumentacja polityki” zapisuje ten sam plik co CLI
+    `ksiegi polityka dokumentacja`, w `20_BIEZACE/{rok}/ksiegi/`, na dzień
+    wyświetlonego sprawozdania."""
+    _jdg, spolka = dwie_formy
+    _zasiej_sprawozdanie(spolka.sciezka_bazy)
+
+    okno, watek = _okno(qtbot, pomost_zadan, spolka)
+    try:
+        ekran = okno._ekran_sprawozdanie
+        assert ekran is not None
+        with qtbot.waitSignal(
+            pomost_zadan.wynik_gotowy,
+            timeout=10000,
+            check_params_cb=_wynik_zlecenia(sprawozdanie_modul._POL_SPRAWOZDANIE),
+        ):
+            ekran.odswiez()
+        assert ekran._przycisk_dokumentacja.isEnabled()
+
+        with qtbot.waitSignal(
+            pomost_zadan.wynik_gotowy,
+            timeout=10000,
+            check_params_cb=_wynik_zlecenia(sprawozdanie_modul._POL_DOKUMENTACJA),
+        ):
+            ekran._wydruk_dokumentacji()
+
+        plik = (
+            okno._cfg.sciezka("biezace")
+            / str(ROK)
+            / "ksiegi"
+            / f"dokumentacja-polityki-{ekran._dane.na_dzien}.txt"
+        )
+        qtbot.waitUntil(plik.is_file, timeout=10000)
+        assert plik.read_text(encoding="utf-8").startswith(
+            "Dokumentacja przyjętych zasad (polityki) rachunkowości\n"
+        )
     finally:
         watek.zatrzymaj()
         watek.wait()

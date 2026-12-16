@@ -576,6 +576,7 @@ def test_adapter_odpisu_na_spolce_daje_dekret_i_zero_wpisow_kpir(tmp_path) -> No
     for polecenie in (
         ["ksiegi", "okres", "otworz", "--nazwa", "2027",
          "--od", "2027-01-01", "--do", "2027-12-31"],
+        ["ksiegi", "osoba", "ustal", "--nazwa", "Anna Testowa", "--od", "2027-01-01"],
         ["ksiegi", "konto", "zasiej", "--od", "2027-01-01"],
         ["srodki-trwale", "przyjmij", "--nazwa", "Serwer", "--kst", "491",
          "--data", "2027-01-15", "--wartosc", "12000.00", "--stawka", "0.20"],
