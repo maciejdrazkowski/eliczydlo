@@ -1405,24 +1405,6 @@ def strona_pit36_xml(request: Request, rok: str = "") -> Response:
         return _strona_pit36_xml(request, kon, rok_zeznania)
 
 
-@router.post("/podatki/pit36-xml")
-def plik_xml_pit36(
-    request: Request,
-    rok: str = Form(""),
-    token_operacji: str = Form(""),
-) -> Response:
-    rok_zeznania = _rok_formularza(rok)
-    operacje.sprawdz_token(token_operacji)
-    with otworz(request, EKRAN) as kon:
-        try:
-            wynik = polecenia.zapisz_xml_pit36(kon.cfg, kon.conn, rok_zeznania)
-        except ODMOWY_DOMENOWE as blad:
-            return _strona_pit36_xml(
-                request, kon, rok_zeznania, blad=odmowa_xml(blad, polecenie_cli="podatki pit36-xml"), status=409
-            )
-        return _strona_pit36_xml(request, kon, rok_zeznania, wynik=wynik)
-
-
 @router.post("/podatki/pit36-xml/pobierz")
 def pobierz_xml_pit36(
     request: Request,
@@ -1438,7 +1420,12 @@ def pobierz_xml_pit36(
     operacje.sprawdz_token(token_operacji)
     with otworz(request, EKRAN) as kon:
         try:
-            wynik = polecenia.zapisz_xml_pit36(kon.cfg, kon.conn, rok_zeznania)
+            wynik = polecenia.zapisz_xml_pit36(
+                kon.cfg,
+                kon.conn,
+                rok_zeznania,
+                kontekst=kon.kontekst(f"strona: pobranie pliku XML PIT-36 za {rok_zeznania}"),
+            )
         except ODMOWY_DOMENOWE as blad:
             return _strona_pit36_xml(
                 request, kon, rok_zeznania, blad=odmowa_xml(blad, polecenie_cli="podatki pit36-xml"), status=409

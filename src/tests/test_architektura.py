@@ -1048,6 +1048,9 @@ _R8_JAWNIE_WSPOLNE: dict[str, Callable[[Konfiguracja, sqlite3.Connection], objec
             podatek_nalezny=Decimal("0"),
             podatek_do_zaplaty=Decimal("0"),
             nadplata=Decimal("0"),
+            dodatkowy_zwrot=Decimal("0"),
+            zalacznik_pit_o=False,
+            sha256="0" * 64,
         )
     ),
     "wylaczenia_art113_z_tekstu": lambda cfg, conn: uslugi_podatki.wylaczenia_art113_z_tekstu("brak"),

@@ -126,8 +126,8 @@ def test_usuniecie_darowizny_kasuje_wiersz(klient, csrf_sesji, baza_ksiegowa):
 def test_bez_danych_zeznania_odmawia_i_nie_zapisuje_pliku(klient, csrf_sesji, ustawienia, baza_ksiegowa):
     odp = _post(klient, csrf_sesji, "/podatki/pit36-xml", rok=ROK)
 
-    assert odp.status_code == 409, odp.text
-    assert "Plik XML nie powstał" in odp.text
+    assert odp.status_code == 200, odp.text
+    assert "Brak danych zeznania PIT-36 za 2026" in odp.text
     plik: Path = ustawienia.cfg.sciezka("biezace") / ROK / "deklaracje" / f"{ROK}-pit36.xml"
     assert not plik.exists()
     assert baza_ksiegowa.execute("SELECT COUNT(*) FROM zeznanie_pit36_dane").fetchone()[0] == 0
