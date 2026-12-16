@@ -175,7 +175,7 @@ def test_wpis_zapisuje_stawke_z_dnia_uzyskania_i_dziennik(baza):
     assert _liczba(conn, "SELECT count(*) FROM dziennik_zdarzen WHERE operacja = 'ryczalt_przychod_dodaj'") == 1
 
 
-@pytest.mark.parametrize("punkt", ["4", "8", "1b", "9"])
+@pytest.mark.parametrize("punkt", ["8", "9"])
 def test_odmowa_punktu_nie_zostawia_wiersza(baza, punkt):
     _cfg_, conn = baza
     with pytest.raises(PodatkiError):
@@ -323,7 +323,8 @@ def test_punkty_do_wyboru_w_kolejnosci_artykulu_z_odmowami_widocznymi():
     assert [p for p, _ in punkty] == ["1", "1b", "2", "2a", "2b", "3", "4", "5", "6", "7", "8"]
     etykiety = dict(punkty)
     assert etykiety["1"] == "pkt 1"
-    assert etykiety["4"] == "pkt 4 (program tego punktu nie przyjmuje)"
+    assert etykiety["4"] == "pkt 4"
+    assert etykiety["8"] == "pkt 8 (program tego punktu nie przyjmuje)"
 
 
 # --- profil podatkowy (MEDIUM 5) ---

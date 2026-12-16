@@ -58,7 +58,7 @@ def test_strona_pokazuje_formularze_ewidencje_i_punkty(klient, csrf_sesji):
     assert odp.status_code == 200
     assert 'action="/ryczalt/przychod"' in odp.text
     assert 'action="/ryczalt/jpk-ewp"' in odp.text
-    assert "pkt 4 (program tego punktu nie przyjmuje)" in odp.text
+    assert "pkt 8 (program tego punktu nie przyjmuje)" in odp.text
     assert "Ewidencja —" in odp.text
 
 
@@ -72,7 +72,7 @@ def test_post_przychodu_zapisuje_wiersz_ze_stawka_i_dziennik(klient, csrf_sesji,
     assert liczba_dziennika(ustawienia, "ryczalt_przychod_dodaj") == 1
 
 
-@pytest.mark.parametrize(("punkt", "przepis"), [("1b", "Punkt 1 lit. b"), ("4", "Punkt 4"), ("8", "Punkt 8")])
+@pytest.mark.parametrize(("punkt", "przepis"), [("8", "Punkt 8")])
 def test_punkt_poza_wersja_odmawia_i_nie_zapisuje(klient, csrf_sesji, baza_ksiegowa, punkt, przepis):
     odp = _przychod(klient, csrf_sesji, punkt=punkt)
     assert odp.status_code == 200

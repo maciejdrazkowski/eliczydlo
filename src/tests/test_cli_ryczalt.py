@@ -145,13 +145,18 @@ def test_pierwsze_zlozenie_z_cli_odmawia_okres_czesciowy(repo, capsys):
     assert not list((repo / "biezace").rglob("JPK_EWP_*"))
 
 
-def test_punkt_4_odmawia_zdaniem_i_nie_zapisuje(repo, capsys):
-    assert _dodaj_przychod(repo, "4", "FV/4") == 1
+def test_punkt_1b_bez_flagi_odmawia_zdaniem_i_nie_zapisuje(repo, capsys):
+    assert _dodaj_przychod(repo, "1b", "FV/1b") == 1
     wyjscie = capsys.readouterr().out
     assert "BŁĄD:" in wyjscie
-    assert "art. 12 ust. 1" in wyjscie
-    assert "Wpis nie został zapisany." in wyjscie
+    assert "Zaznacz flagę podmiotu powiązanego" in wyjscie
     assert _wiersze_w_bazie(repo) == 0
+
+
+def test_punkt_4_zapisuje_stawke_z_progu(repo, capsys):
+    assert _dodaj_przychod(repo, "4", "FV/4") == 0
+    assert "stawka 8.5%" in capsys.readouterr().out
+    assert _wiersze_w_bazie(repo) == 1
 
 
 def test_jpk_ewp_bez_wpisow_odmawia_bez_pliku(repo, capsys):
@@ -240,7 +245,7 @@ def test_kwota_nieliczbowa_lub_za_duza_odmawia_zdaniem(repo, capsys, kwota):
     assert _wiersze_w_bazie(repo) == 0
 
 
-@pytest.mark.parametrize("punkt", ["1b", "8"])
+@pytest.mark.parametrize("punkt", ["8"])
 def test_punkt_poza_wersja_odmawia_zdaniem_i_nie_zapisuje(repo, capsys, punkt):
     assert _dodaj_przychod(repo, punkt, f"FV/{punkt}") == 1
     wyjscie = capsys.readouterr().out

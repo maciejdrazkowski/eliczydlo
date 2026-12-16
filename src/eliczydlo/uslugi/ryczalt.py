@@ -53,7 +53,9 @@ _ZNAKI_SPOZA_XML = re.compile("[^\t\n\r\u0020-\ud7ff\ue000-\ufffd\U00010000-\U00
 _ROK_PIERWSZEGO_OBOWIAZKU = 2026
 _ROK_OBOWIAZKU_DLA_WSZYSTKICH = 2027
 _FORMA_RYCZALT = "ryczalt"
-_KOLUMNY_WIERSZA = "id, data_wpisu, data_uzyskania, numer_dowodu, kwota, punkt, stawka_procent, korygowany_id"
+_KOLUMNY_WIERSZA = (
+    "id, data_wpisu, data_uzyskania, numer_dowodu, kwota, punkt, stawka_procent, korygowany_id, podmiot_powiazany"
+)
 
 
 @dataclass(frozen=True)
@@ -69,6 +71,8 @@ class PrzychodRyczaltu:
     stawka_procent: str
     #: Id wpisu pierwotnego, gdy ten wiersz jest korektą.
     korygowany_id: int | None
+    #: Przychód od podmiotu powiązanego (art. 12 ust. 1 pkt 1 lit. b i pkt 4 od 2027 r.).
+    podmiot_powiazany: bool
 
 
 @dataclass(frozen=True)
@@ -185,6 +189,7 @@ def _z_wiersza(r: tuple[Any, ...]) -> PrzychodRyczaltu:
         punkt=str(r[5]),
         stawka_procent=str(r[6]),
         korygowany_id=None if korygowany is None else int(korygowany),
+        podmiot_powiazany=bool(int(r[8])),
     )
 
 
@@ -198,12 +203,14 @@ def _wstaw_wiersz(
     punkt: str,
     stawka_procent: str,
     korygowany_id: int | None,
+    podmiot_powiazany: bool,
 ) -> int:
     cur = conn.execute(
         """
         INSERT INTO ryczalt_przychod
-            (data_wpisu, data_uzyskania, numer_dowodu, kwota, punkt, stawka_procent, korygowany_id)
-        VALUES (?, ?, ?, ?, ?, ?, ?)
+            (data_wpisu, data_uzyskania, numer_dowodu, kwota, punkt, stawka_procent, korygowany_id,
+             podmiot_powiazany)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?)
         """,
         (
             data_wpisu.isoformat(),
@@ -213,9 +220,60 @@ def _wstaw_wiersz(
             punkt,
             stawka_procent,
             korygowany_id,
+            int(podmiot_powiazany),
         ),
     )
     return wymagany_lastrowid(cur)
+
+
+def _suma_pkt_4_roku(conn: sqlite3.Connection, rok: int, do: date) -> Decimal:
+    """Suma przychodów punktu 4 w roku od 1 stycznia do `do` (z wpisami korygującymi)."""
+    rows = conn.execute(
+        "SELECT kwota FROM ryczalt_przychod WHERE punkt = ? AND data_uzyskania BETWEEN ? AND ?",
+        (podatki_ryczalt.PUNKT_PROGOWY, date(rok, 1, 1).isoformat(), do.isoformat()),
+    ).fetchall()
+    return sum((Decimal(str(r[0])) for r in rows), Decimal("0"))
+
+
+def _sprawdz_kolejnosc_pkt_4(conn: sqlite3.Connection, data_uzyskania: date) -> None:
+    """Stawka punktu 4 zależy od progu narastającego w roku, a stawka wiersza jest zapisana przy wpisie.
+    Wpis wsteczny przed istniejącym wierszem punktu 4 zmieniłby progi tych wierszy, więc odmawiamy."""
+    row = conn.execute(
+        "SELECT MAX(data_uzyskania) FROM ryczalt_przychod WHERE punkt = ? AND data_uzyskania BETWEEN ? AND ?",
+        (
+            podatki_ryczalt.PUNKT_PROGOWY,
+            date(data_uzyskania.year, 1, 1).isoformat(),
+            date(data_uzyskania.year, 12, 31).isoformat(),
+        ),
+    ).fetchone()
+    if row[0] is not None and date.fromisoformat(str(row[0])) > data_uzyskania:
+        raise NieprawidloweDaneError(
+            f"Ewidencja ma już przychód punktu 4 z późniejszej daty niż {data_uzyskania.isoformat()}. "
+            "Punkt 4 wpisuje się chronologicznie: próg 100 000 zł i stawka każdego wiersza zależą od kolejności.",
+            kod="ryczalt.pkt_4_kolejnosc",
+        )
+
+
+def _stawka_wpisu_z_bazy(
+    conn: sqlite3.Connection,
+    *,
+    punkt: str,
+    kwota: Decimal,
+    data_uzyskania: date,
+    podmiot_powiazany: bool,
+) -> Decimal:
+    """Stawka nowego wpisu: dla punktu 4 z przychodami punktu 4 wcześniej w roku."""
+    przed = Decimal("0")
+    if punkt == podatki_ryczalt.PUNKT_PROGOWY:
+        _sprawdz_kolejnosc_pkt_4(conn, data_uzyskania)
+        przed = _suma_pkt_4_roku(conn, data_uzyskania.year, data_uzyskania)
+    return podatki_ryczalt.stawka_wpisu(
+        punkt,
+        kwota=kwota,
+        na_dzien=data_uzyskania,
+        podmiot_powiazany=podmiot_powiazany,
+        przychod_pkt_4_przed=przed,
+    )
 
 
 def dodaj_przychod(
@@ -228,14 +286,22 @@ def dodaj_przychod(
     numer_dowodu: str,
     data_wpisu: date,
     dzisiaj: date,
+    podmiot_powiazany: bool = False,
 ) -> PrzychodRyczaltu:
     """Dopisuje przychód do ewidencji. Odmawia przed zapisem, gdy punkt jest poza tą
-    wersją (4, 8, 1b), kwota lub numer dowodu są złe, data wpisu jest z przyszłości,
-    data uzyskania jest po dacie wpisu albo profil nie ma formy ryczałtu."""
+    wersją (8), kwota lub numer dowodu są złe, data wpisu jest z przyszłości,
+    data uzyskania jest po dacie wpisu, flaga podmiotu powiązanego nie pasuje do punktu,
+    wpis punktu 4 przekracza próg albo profil nie ma formy ryczałtu."""
     punkt_znormalny = punkt.strip().lower()
     kwota, numer = _sprawdz_wpis(kwota, numer_dowodu, "przychodu")
     _sprawdz_daty(data_uzyskania=data_uzyskania, data_wpisu=data_wpisu, dzisiaj=dzisiaj)
-    stawka = podatki_ryczalt.stawka_punktu(punkt_znormalny, data_uzyskania)
+    stawka = _stawka_wpisu_z_bazy(
+        conn,
+        punkt=punkt_znormalny,
+        kwota=kwota,
+        data_uzyskania=data_uzyskania,
+        podmiot_powiazany=podmiot_powiazany,
+    )
     stawka_tekst = podatki_ryczalt.stawka_procent_tekst(stawka)
 
     with operacja(conn, kontekst):
@@ -250,6 +316,7 @@ def dodaj_przychod(
                 punkt=punkt_znormalny,
                 stawka_procent=stawka_tekst,
                 korygowany_id=None,
+                podmiot_powiazany=podmiot_powiazany,
             )
             dziennik.zapisz(
                 conn,
@@ -261,6 +328,7 @@ def dodaj_przychod(
                     "punkt": punkt_znormalny,
                     "kwota": format(kwota, "f"),
                     "stawka_procent": stawka_tekst,
+                    "podmiot_powiazany": "tak" if podmiot_powiazany else "nie",
                 },
             )
     return PrzychodRyczaltu(
@@ -272,6 +340,7 @@ def dodaj_przychod(
         punkt=punkt_znormalny,
         stawka_procent=stawka_tekst,
         korygowany_id=None,
+        podmiot_powiazany=podmiot_powiazany,
     )
 
 
@@ -339,6 +408,9 @@ def skoryguj_przychod(
             # połknąć wyjątek), więc pola wpisu bierzemy tu, gdzie `wpis` jest pewny.
             punkt = wpis.punkt
             stawka = wpis.stawka_procent
+            powiazany = wpis.podmiot_powiazany
+            if punkt == podatki_ryczalt.PUNKT_PROGOWY:
+                _sprawdz_kolejnosc_pkt_4(conn, data_uzyskania)
             id_korekty = _wstaw_wiersz(
                 conn,
                 data_wpisu=data_wpisu,
@@ -348,6 +420,7 @@ def skoryguj_przychod(
                 punkt=punkt,
                 stawka_procent=stawka,
                 korygowany_id=id_wpisu,
+                podmiot_powiazany=powiazany,
             )
             dziennik.zapisz(
                 conn,
@@ -370,6 +443,7 @@ def skoryguj_przychod(
         punkt=punkt,
         stawka_procent=stawka,
         korygowany_id=id_wpisu,
+        podmiot_powiazany=powiazany,
     )
 
 
@@ -769,12 +843,12 @@ def punkty_do_wyboru() -> tuple[tuple[str, str], ...]:
     def klucz(punkt: str) -> tuple[int, str]:
         return int(punkt.rstrip("ab")), punkt
 
-    punkty = sorted({*podatki_ryczalt.STAWKI_PUNKTOW, *podatki_ryczalt.ODMOWY_PUNKTOW}, key=klucz)
+    punkty = sorted({*podatki_ryczalt.PUNKTY_PRZYJMOWANE, *podatki_ryczalt.ODMOWY_PUNKTOW}, key=klucz)
     return tuple(
         (
             p,
             f"pkt {p}"
-            + ("" if p in podatki_ryczalt.STAWKI_PUNKTOW else " (program tego punktu nie przyjmuje)"),
+            + ("" if p in podatki_ryczalt.PUNKTY_PRZYJMOWANE else " (program tego punktu nie przyjmuje)"),
         )
         for p in punkty
     )

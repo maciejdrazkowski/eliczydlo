@@ -8958,6 +8958,7 @@ def _polecenie_ryczalt_dodaj(args: argparse.Namespace) -> int:
             numer_dowodu=args.dowod,
             data_wpisu=data_wpisu,
             dzisiaj=dzisiaj,
+            podmiot_powiazany=args.podmiot_powiazany,
         )
     except BladProgramuError as blad:
         print(f"BŁĄD: {blad}")
@@ -15295,9 +15296,14 @@ def _uruchom(argv: list[str] | None = None) -> int:
     ryczalt_dodaj.add_argument("--data", required=True, metavar="YYYY-MM-DD", help="data uzyskania przychodu")
     ryczalt_dodaj.add_argument("--kwota", required=True, help="kwota przychodu, np. 1234,56")
     ryczalt_dodaj.add_argument(
-        "--punkt", required=True, help="punkt art. 12 ust. 1: 1, 2, 2a, 2b, 3, 5, 6 albo 7"
+        "--punkt", required=True, help="punkt art. 12 ust. 1: 1, 1b, 2, 2a, 2b, 3, 4, 5, 6 albo 7"
     )
     ryczalt_dodaj.add_argument("--dowod", required=True, help="numer dowodu, np. numer faktury")
+    ryczalt_dodaj.add_argument(
+        "--podmiot-powiazany",
+        action="store_true",
+        help="przychód od podmiotu powiązanego (wymagany dla punktu 1b; dla punktu 4 od 1.01.2027 r.)",
+    )
     ryczalt_dodaj.add_argument(
         "--data-wpisu", default=None, metavar="YYYY-MM-DD", help="data wpisu (domyślnie dziś)"
     )

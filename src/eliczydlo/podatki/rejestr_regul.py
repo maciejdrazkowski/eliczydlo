@@ -274,6 +274,13 @@ RYCZALT_STAWKA_PKT_3 = "ryczalt_stawka_pkt_3"
 RYCZALT_STAWKA_PKT_5 = "ryczalt_stawka_pkt_5"
 RYCZALT_STAWKA_PKT_6 = "ryczalt_stawka_pkt_6"
 RYCZALT_STAWKA_PKT_7 = "ryczalt_stawka_pkt_7"
+#: Punkt 1 lit. b art. 12 ust. 1 od 1.01.2027: najem, dzierżawa i własność intelektualna od podmiotu powiązanego.
+RYCZALT_STAWKA_PKT_1B = "ryczalt_stawka_pkt_1b"
+#: Punkt 4 art. 12 ust. 1: stawka do progu i od nadwyżki ponad próg, oraz od 1.01.2027 od nadwyżki dla podmiotu powiązanego.
+RYCZALT_STAWKA_PKT_4_NISKA = "ryczalt_stawka_pkt_4_niska"
+RYCZALT_STAWKA_PKT_4_WYSOKA = "ryczalt_stawka_pkt_4_wysoka"
+RYCZALT_STAWKA_PKT_4_POWIAZANY = "ryczalt_stawka_pkt_4_powiazany"
+RYCZALT_PROG_PKT_4 = "ryczalt_prog_pkt_4"
 
 #: Odsetki ustawowe za opóźnienie w transakcjach handlowych dla
 #: dłużnika, który NIE jest podmiotem publicznym będącym podmiotem
@@ -1791,6 +1798,88 @@ REGULY: tuple[Regula, ...] = (
             Podstawa("DU/1998/930", "art. 12 ust. 1 pkt 7"),
         ),
     ),
+    # Punkt 1 lit. b od 1.01.2027 (Dz.U. 2026 poz. 1585 art. 3 pkt 3 lit. a): najem, dzierżawa
+    # i własność intelektualna od podmiotu powiązanego, 17%. Przed 2027 tej części nie ma.
+    Regula(
+        klucz=RYCZALT_STAWKA_PKT_1B,
+        wartosc=Decimal("0.17"),
+        obowiazuje_od=date(2027, 1, 1),
+        obowiazuje_do=None,
+        zrodlo=(
+            "art. 12 ust. 1 pkt 1 lit. b ustawy o zryczałtowanym podatku dochodowym w brzmieniu z "
+            "art. 3 pkt 3 lit. a ustawy z 5.11.2026 (Dz.U. 2026 poz. 1585): 17% przychodów z tytułu "
+            "umowy najmu, dzierżawy lub umowy o podobnym charakterze, własności intelektualnej i "
+            "podobnych produktów, zawartej z podmiotem powiązanym. Stosuje się do przychodów od "
+            "1.01.2027 (art. 4 ust. 1)."
+        ),
+        zakres=ZAKRES_INFORMACYJNY,
+        podstawy=(
+            Podstawa("DU/1998/930", "art. 12 ust. 1 pkt 1 lit. b"),
+        ),
+    ),
+    # Punkt 4: 8,5% przychodów do progu, 12,5% od nadwyżki. Próg 100 000 zł liczy się narastająco
+    # w roku z przychodów punktu 4. Od 1.01.2027 nadwyżka od podmiotu powiązanego to 15%.
+    Regula(
+        klucz=RYCZALT_STAWKA_PKT_4_NISKA,
+        wartosc=Decimal("0.085"),
+        obowiazuje_od=date(2022, 1, 1),
+        obowiazuje_do=None,
+        zrodlo=(
+            "art. 12 ust. 1 pkt 4 ustawy o zryczałtowanym podatku dochodowym (Dz.U. 2025 poz. 843; "
+            "w 2026 r. bez zmian wg Dz.U. 2026 poz. 779, 1098 i 1541): 8,5% przychodów do kwoty "
+            "100 000 zł. Początek 2022-01-01 to początek kodowanego stanu prawnego."
+        ),
+        zakres=ZAKRES_INFORMACYJNY,
+        podstawy=(
+            Podstawa("DU/1998/930", "art. 12 ust. 1 pkt 4"),
+        ),
+    ),
+    Regula(
+        klucz=RYCZALT_STAWKA_PKT_4_WYSOKA,
+        wartosc=Decimal("0.125"),
+        obowiazuje_od=date(2022, 1, 1),
+        obowiazuje_do=None,
+        zrodlo=(
+            "art. 12 ust. 1 pkt 4 ustawy o zryczałtowanym podatku dochodowym (Dz.U. 2025 poz. 843): "
+            "12,5% przychodów od nadwyżki ponad kwotę 100 000 zł. Początek 2022-01-01 to początek "
+            "kodowanego stanu prawnego."
+        ),
+        zakres=ZAKRES_INFORMACYJNY,
+        podstawy=(
+            Podstawa("DU/1998/930", "art. 12 ust. 1 pkt 4"),
+        ),
+    ),
+    Regula(
+        klucz=RYCZALT_STAWKA_PKT_4_POWIAZANY,
+        wartosc=Decimal("0.15"),
+        obowiazuje_od=date(2027, 1, 1),
+        obowiazuje_do=None,
+        zrodlo=(
+            "art. 12 ust. 1 pkt 4 ustawy o zryczałtowanym podatku dochodowym w brzmieniu z art. 3 "
+            "pkt 3 lit. a ustawy z 5.11.2026 (Dz.U. 2026 poz. 1585): 15% przychodów od nadwyżki "
+            "ponad kwotę 100 000 zł uzyskanych od podmiotu powiązanego. Stosuje się do przychodów od "
+            "1.01.2027 (art. 4 ust. 1)."
+        ),
+        zakres=ZAKRES_INFORMACYJNY,
+        podstawy=(
+            Podstawa("DU/1998/930", "art. 12 ust. 1 pkt 4"),
+        ),
+    ),
+    Regula(
+        klucz=RYCZALT_PROG_PKT_4,
+        wartosc=Decimal("100000"),
+        obowiazuje_od=date(2022, 1, 1),
+        obowiazuje_do=None,
+        zrodlo=(
+            "art. 12 ust. 1 pkt 4 ustawy o zryczałtowanym podatku dochodowym (Dz.U. 2025 poz. 843): kwota "
+            "100 000 zł, od której stawka rośnie z 8,5% do 12,5%, liczona narastająco w roku podatkowym. "
+            "Początek 2022-01-01 to początek kodowanego stanu prawnego."
+        ),
+        zakres=ZAKRES_INFORMACYJNY,
+        podstawy=(
+            Podstawa("DU/1998/930", "art. 12 ust. 1 pkt 4"),
+        ),
+    ),
     Regula(
         klucz=ODSETEKI_HANDLOWE_STOPA,
         wartosc=Decimal("0.1575"),
@@ -2225,6 +2314,11 @@ GDZIE_SZUKAC: dict[str, str] = {
     RYCZALT_STAWKA_PKT_5: "art. 12 ust. 1 pkt 5 ustawy o zryczałtowanym podatku dochodowym (stawka 8,5%)",
     RYCZALT_STAWKA_PKT_6: "art. 12 ust. 1 pkt 6 ustawy o zryczałtowanym podatku dochodowym (stawka 5,5%)",
     RYCZALT_STAWKA_PKT_7: "art. 12 ust. 1 pkt 7 ustawy o zryczałtowanym podatku dochodowym (stawka 3%)",
+    RYCZALT_STAWKA_PKT_1B: "art. 12 ust. 1 pkt 1 lit. b ustawy o zryczałtowanym podatku dochodowym (stawka 17%, od 2027)",
+    RYCZALT_STAWKA_PKT_4_NISKA: "art. 12 ust. 1 pkt 4 ustawy o zryczałtowanym podatku dochodowym (stawka 8,5% do progu)",
+    RYCZALT_STAWKA_PKT_4_WYSOKA: "art. 12 ust. 1 pkt 4 ustawy o zryczałtowanym podatku dochodowym (stawka 12,5% od nadwyżki)",
+    RYCZALT_STAWKA_PKT_4_POWIAZANY: "art. 12 ust. 1 pkt 4 ustawy o zryczałtowanym podatku dochodowym (stawka 15% od nadwyżki, podmiot powiązany, od 2027)",
+    RYCZALT_PROG_PKT_4: "art. 12 ust. 1 pkt 4 ustawy o zryczałtowanym podatku dochodowym (próg 100 000 zł)",
     ODSETEKI_HANDLOWE_STOPA: (
         "obwieszczenie w sprawie wysokości odsetek ustawowych za "
         "opóźnienie w transakcjach handlowych (Monitor Polski, na "
@@ -2385,6 +2479,10 @@ class StanKlucza:
         """Ostatni dzień, na który program zna wartość. `None` = bezterminowa."""
         return self.ostatnia_zakodowana.obowiazuje_do
 
+    def przed_poczatkiem(self, na_dzien: date) -> bool:
+        """Dzień sprzed pierwszej zakodowanej reguły klucza: przepis jeszcze nie obowiązuje."""
+        return na_dzien < self.pierwsza_zakodowana.obowiazuje_od
+
     def przepisow_jeszcze_nie_znamy(self, na_dzien: date) -> bool:
         """Czy brak reguły znaczy NIEWIEDZĘ, a nie decyzję.
 
@@ -2455,11 +2553,17 @@ def inwentarz(na_dzien: date) -> tuple[StanKlucza, ...]:
 
 
 def brakujace(na_dzien: date) -> tuple[str, ...]:
-    """Klucze, dla których program NIE zna wartości na ten dzień.
+    """Klucze, dla których program NIE zna wartości na ten dzień i których przepis już obowiązuje.
 
     Pusta krotka znaczy „na ten dzień program policzy"; niepusta znaczy
-    „odmówi, i to są brakujące przepisy"."""
-    return tuple(s.klucz for s in inwentarz(na_dzien) if not s.znana)
+    „odmówi, i to są brakujące przepisy". Klucz, którego pierwsza reguła zaczyna się później, nie
+    jest brakiem na wcześniejszy dzień: rok bez jego wartości nie staje się przez to nieliczalny. Wyliczenie
+    dla takiego klucza i tak odmawia (`wartosc`), a wydruk gotowości pokazuje go osobno."""
+    return tuple(
+        s.klucz
+        for s in inwentarz(na_dzien)
+        if not s.znana and not s.przed_poczatkiem(na_dzien)
+    )
 
 
 def nieznane_przepisy(na_dzien: date) -> tuple[str, ...]:
@@ -2490,14 +2594,23 @@ def raport_gotowosci(na_dzien: date) -> tuple[str, ...]:
     całego CLI."""
     stany = inwentarz(na_dzien)
     braki = [s for s in stany if not s.znana]
+    # Klucz, którego pierwsza reguła zaczyna się później (np. punkt 1 lit. b od 2027 r.), nie jest
+    # brakiem na dzień wcześniejszy: program go wtedy nie potrzebuje. Odmowa wyliczenia dotyczy tylko
+    # kluczy, dla których przepis na ten okres jeszcze nie jest zakodowany.
+    do_zdobycia = [s for s in braki if s.przepisow_jeszcze_nie_znamy(na_dzien)]
 
     wiersze: list[str] = [
         f"Gotowość reguł przepisowych na dzień {na_dzien.isoformat()}",
     ]
-    if braki:
+    if do_zdobycia:
         wiersze.append(
-            f"BRAKUJE {len(braki)} z {len(stany)} kluczy — na ten dzień program "
+            f"BRAKUJE {len(do_zdobycia)} z {len(stany)} kluczy — na ten dzień program "
             "ODMÓWI wyliczenia zamiast policzyć starą stawką."
+        )
+    elif braki:
+        wiersze.append(
+            "Wszystkie kluczy obowiązujące na ten dzień mają wartość; "
+            f"{len(braki)} z {len(stany)} zaczyna się później i na ten dzień nie jest potrzebne."
         )
     else:
         wiersze.append(
@@ -2509,6 +2622,13 @@ def raport_gotowosci(na_dzien: date) -> tuple[str, ...]:
         if biezaca is not None:
             wiersze.append(f"\n  ZNANA  {stan.klucz} = {biezaca.wartosc}")
             wiersze.append(f"         okres: {biezaca.opis_okresu}")
+        elif stan.przed_poczatkiem(na_dzien):
+            # Przepis jeszcze nie obowiązuje, więc brak wartości nie jest brakiem ani zadaniem.
+            wiersze.append(f"\n  PRZED  {stan.klucz}")
+            wiersze.append(
+                "         przyczyna: przepis obowiązuje od "
+                f"{stan.pierwsza_zakodowana.obowiazuje_od.isoformat()} — na ten dzień nie dotyczy"
+            )
         else:
             wiersze.append(f"\n  BRAK   {stan.klucz}")
             # Bez tej linijki oba rodzaje braku wyglądają identycznie, a

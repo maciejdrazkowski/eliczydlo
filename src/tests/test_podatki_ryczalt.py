@@ -47,13 +47,69 @@ def test_punkt_1_od_2027_stawka_lit_a_bez_zmian():
     assert ryczalt.stawka_procent_tekst(ryczalt.stawka_punktu("1", date(2027, 3, 1))) == "17"
 
 
-@pytest.mark.parametrize("punkt", ["1b", "4", "8"])
-def test_odmowa_punktu_poza_wersja_ma_przepis_i_kod(punkt):
+def test_odmowa_punktu_poza_wersja_ma_przepis_i_kod():
     with pytest.raises(PodatkiError) as blad:
-        ryczalt.stawka_punktu(punkt, date(2026, 6, 1))
+        ryczalt.stawka_punktu("8", date(2026, 6, 1))
     assert blad.value.kod == ryczalt.KOD_PUNKT_NIEOBSLUGIWANY
     assert "art. 12 ust. 1" in str(blad.value)
     assert "Wpis nie został zapisany." in str(blad.value)
+
+
+def test_stawka_1b_od_2027_17_procent_a_przed_odmowa_z_kodem_terminu():
+    assert ryczalt.stawka_procent_tekst(ryczalt.stawka_wpisu("1b", kwota=Decimal("1"), na_dzien=date(2027, 2, 1), podmiot_powiazany=True, przychod_pkt_4_przed=Decimal("0"))) == "17"
+    with pytest.raises(PodatkiError) as blad:
+        ryczalt.stawka_wpisu("1b", kwota=Decimal("1"), na_dzien=date(2026, 12, 31), podmiot_powiazany=True, przychod_pkt_4_przed=Decimal("0"))
+    assert blad.value.kod == ryczalt.KOD_PUNKT_OD_LAT
+
+
+def test_punkt_1b_bez_flagi_podmiotu_odmawia():
+    with pytest.raises(PodatkiError) as blad:
+        ryczalt.stawka_wpisu("1b", kwota=Decimal("1"), na_dzien=date(2027, 2, 1), podmiot_powiazany=False, przychod_pkt_4_przed=Decimal("0"))
+    assert blad.value.kod == ryczalt.KOD_1B_BEZ_FLAGI
+
+
+def test_flaga_podmiotu_nie_dotyczy_punktu_2():
+    with pytest.raises(PodatkiError) as blad:
+        ryczalt.stawka_wpisu("2", kwota=Decimal("1"), na_dzien=date(2027, 2, 1), podmiot_powiazany=True, przychod_pkt_4_przed=Decimal("0"))
+    assert blad.value.kod == ryczalt.KOD_FLAGA_NIE_DOTYCZY
+
+
+@pytest.mark.parametrize(
+    ("przed", "kwota", "powiazany", "dzien", "stawka"),
+    [
+        # Do progu 100 000 zł włącznie 8,5 %: suma po wpisie równa progowi jest jeszcze "do progu".
+        (Decimal("0"), Decimal("60000"), False, date(2026, 3, 1), "8.5"),
+        (Decimal("60000"), Decimal("40000"), False, date(2026, 6, 1), "8.5"),
+        # Ponad próg, bez flagi: 12,5 %.
+        (Decimal("100000"), Decimal("10000"), False, date(2026, 9, 1), "12.5"),
+        # Od 2027 podmiot powiązany ponad próg: 15 %; poniżej progu nadal 8,5 %.
+        (Decimal("100000"), Decimal("10000"), True, date(2027, 4, 1), "15"),
+        (Decimal("0"), Decimal("10000"), True, date(2027, 4, 1), "8.5"),
+    ],
+)
+def test_stawka_punktu_4_wedlug_progu_i_flagi(przed, kwota, powiazany, dzien, stawka):
+    wynik = ryczalt.stawka_wpisu(
+        "4", kwota=kwota, na_dzien=dzien, podmiot_powiazany=powiazany, przychod_pkt_4_przed=przed
+    )
+    assert ryczalt.stawka_procent_tekst(wynik) == stawka
+
+
+def test_punkt_4_przekraczajacy_prog_odmawia_zamiast_dzielic_stawki():
+    with pytest.raises(PodatkiError) as blad:
+        ryczalt.stawka_wpisu(
+            "4", kwota=Decimal("50000"), na_dzien=date(2026, 9, 1), podmiot_powiazany=False,
+            przychod_pkt_4_przed=Decimal("60000"),
+        )
+    assert blad.value.kod == ryczalt.KOD_PKT_4_PROG
+
+
+def test_flaga_podmiotu_przy_punkcie_4_przed_2027_odmawia():
+    with pytest.raises(PodatkiError) as blad:
+        ryczalt.stawka_wpisu(
+            "4", kwota=Decimal("1000"), na_dzien=date(2026, 9, 1), podmiot_powiazany=True,
+            przychod_pkt_4_przed=Decimal("0"),
+        )
+    assert blad.value.kod == ryczalt.KOD_PUNKT_OD_LAT
 
 
 def test_odliczenie_polowy_zdrowotnej_od_przychodu_10000_pkt_2b():

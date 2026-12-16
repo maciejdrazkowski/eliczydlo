@@ -6963,10 +6963,11 @@ def dodaj_przychod_ryczalt(
     punkt: str,
     numer_dowodu: str,
     data_wpisu: date | None = None,
+    podmiot_powiazany: bool = False,
     kontekst: Kontekst,
 ) -> uslugi_ryczalt.PrzychodRyczaltu:
     """Wpis przychodu do ewidencji. `kwota` to tekst z formularza (przecinek
-    albo kropka). Bez `data_wpisu` datą wpisu jest dzisiejsza data."""
+    albo kropka). Bez `data_wpisu` wpis dostaje dzisiejszą datę."""
     dzisiaj = date.today()
     return uslugi_ryczalt.dodaj_przychod(
         conn,
@@ -6977,6 +6978,7 @@ def dodaj_przychod_ryczalt(
         numer_dowodu=numer_dowodu,
         data_wpisu=dzisiaj if data_wpisu is None else data_wpisu,
         dzisiaj=dzisiaj,
+        podmiot_powiazany=podmiot_powiazany,
     )
 
 
