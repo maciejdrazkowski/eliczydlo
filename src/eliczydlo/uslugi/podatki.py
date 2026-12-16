@@ -2374,6 +2374,7 @@ def wylicz_podstawe_mzp(
     dochod_roczny: Decimal | None = None,
     przychod_roczny: Decimal | None = None,
     dni: int | None = None,
+    skladki_w_kup: Decimal | None = None,
 ) -> skladki_spoleczne.PodstawyMZP:
     """Wyliczenie podstawy Małego ZUS Plus na rok `rok` (wzór art. 18c
     ust. 3–4 u.s.u.s.) z danych ZA rok `rok - 1`.
@@ -2385,7 +2386,10 @@ def wylicz_podstawe_mzp(
     karcie podatkowej program nie prowadzi księgi, więc TYLKO od
     użytkownika; roczny dochód — z zapisu zamknięcia roku (kwota
     zapieczętowana sumą kontrolną), tylko skala/liniowy; liczba dni —
-    z kartoteki okresów ubezpieczenia. Rok KPiR nie zamknięty i brak
+    z kartoteki okresów ubezpieczenia. Składki zaliczone w KUP (ust. 4a) dodaje się do dochodu
+    tylko wtedy, gdy są podane: KPiR nie ma pozycji na składki, a składki właściciela idą pod
+    odliczenie od dochodu (art. 26 ust. 1 pkt 2 lit. a ustawy o PIT), więc bez kwoty przyjmuje
+    się 0 zł i wynik to mówi. Rok KPiR nie zamknięty i brak
     kwoty od użytkownika to odmowa (`podatki.zakres_skladek_nieobslugiwany`),
     nie szacowanie. Wynik jest kwotą DO ZATWIERDZENIA: zapisu dokonuje
     właściciel (`podatki okres-ubezpieczenia --podstawa-deklarowana`),
@@ -2444,6 +2448,7 @@ def wylicz_podstawe_mzp(
         dochod_roczny=dochod_roczny,
         przychod_roczny=przychod_roczny,
         dni=dni,
+        skladki_w_kup=Decimal("0") if skladki_w_kup is None else skladki_w_kup,
         na_dzien=date(rok, 1, 1),
     )
 

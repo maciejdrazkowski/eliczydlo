@@ -450,6 +450,8 @@ class PodstawyMZP(NamedTuple):
     dolna: Decimal
     #: Górna granica widełek (ust. 2): 60% prognozowanego przeciętnego.
     gorna: Decimal
+    #: Składki zaliczone w KUP, o które powiększono roczny dochód (ust. 4a); 0 przy ryczałcie i karcie.
+    skladki_w_kup: Decimal
 
 
 def granice_mzp(na_dzien: date) -> tuple[Decimal, Decimal]:
@@ -469,6 +471,7 @@ def wylicz_podstawe_mzp(
     dochod_roczny: Decimal | None,
     przychod_roczny: Decimal | None,
     dni: int,
+    skladki_w_kup: Decimal,
     na_dzien: date,
 ) -> PodstawyMZP:
     """Podstawa Małego ZUS Plus z wzoru art. 18c ust. 3–4 u.s.u.s.
@@ -479,9 +482,12 @@ def wylicz_podstawe_mzp(
     zryczałtowanych „roczny dochód" znaczy przychód × 0,5 (ust. 12);
     przeciętny miesięczny dochód = roczny dochód × 30 / dni, zaokrąglony
     groszowo (ust. 4); podstawa = przeciętny miesięczny dochód × 0,5,
-    zaokrąglona groszowo (ust. 3). Przy skali i liniowym dochód już ZAWIERA
-    składki społeczne zaliczone w KUP, jeśli takie były (ust. 4a) — to
-    podaje wołający, program nie zna tych kwot z księgi. Wynik powyżej
+    zaokrąglona groszowo (ust. 3). Ust. 4a: jeśli składki społeczne
+    ubezpieczonego i osób z nim współpracujących były zaliczone do kosztów
+    uzyskania przychodu, roczny dochód powiększa się o te kwoty. Przy skali
+    i liniowym `dochod_roczny` to dochód PRZED ust. 4a, a `skladki_w_kup`
+    jest dodawane do niego. Przy ryczałcie i karcie dochód to ust. 12
+    (przychód × 0,5), więc `skladki_w_kup` musi tam wynosić 0. Wynik powyżej
     wzoru wolno zadeklarować (ust. 8), a funkcja zwraca właśnie wyliczenie
     wzoru; karty podatkowej zwolnionej z VAT według art. 113 ust. 1 i 9
     uVAT wzór nie obejmuje (ust. 11 pkt 1) — deklaruje to właściciel.
@@ -520,19 +526,32 @@ def wylicz_podstawe_mzp(
             "przysługuje; rozlicz miesiące z kodem 05 10/05 12 od "
             "zadeklarowanej podstawy (art. 18 ust. 8).", kod="podatki.zakres_skladek_nieobslugiwany"
         )
+    if skladki_w_kup < 0:
+        raise PodatkiError(
+            f"Składki zaliczone w KUP ({skladki_w_kup} zł) nie mogą być ujemne (art. 18c ust. 4a u.s.u.s.).",
+            kod="podatki.zakres_skladek_nieobslugiwany",
+        )
     if forma_opodatkowania in ("ryczalt", "karta"):
         # ust. 12: przy formach zryczałtowanych „roczny dochód" to przychód
         # × 0,5 (karta — wartość sprzedaży bez VAT z ust. 12 pkt 1 lit. a).
+        # Ust. 4a powiększa dochód z ust. 4, którego tu nie ma, więc składek w KUP nie dodaje się.
+        if skladki_w_kup != 0:
+            raise PodatkiError(
+                f"Przy formie {forma_opodatkowania!r} dochód z art. 18c ust. 12 to przychód × 0,5, "
+                "a ust. 4a powiększa tylko dochód z ust. 4. Podaj składki w KUP równe 0.",
+                kod="podatki.zakres_skladek_nieobslugiwany",
+            )
         baza = _grosz(przychod_roczny * Decimal("0.5"))
     else:
         if dochod_roczny is None:
             raise PodatkiError(
                 f"Dla formy {forma_opodatkowania!r} podaj roczny dochód za "
-                "rok poprzedni (powiększony o składki społeczne zaliczone "
-                "w KUP, ust. 4a) — bez niego wzór art. 18c ust. 3–4 niczego "
-                "nie wyliczy, a program nie zgadnie dochodu.", kod="podatki.zakres_skladek_nieobslugiwany"
+                "rok poprzedni (przed powiększeniem o składki w KUP, ust. 4a) — "
+                "bez niego wzór art. 18c ust. 3–4 niczego nie wyliczy, a program "
+                "nie zgadnie dochodu.", kod="podatki.zakres_skladek_nieobslugiwany"
             )
-        baza = dochod_roczny
+        # ust. 4a: składki społeczne zaliczone do KUP wracają do dochodu, zanim wejdą do wzoru.
+        baza = dochod_roczny + skladki_w_kup
     przecietny_miesieczny = _grosz(baza * Decimal(30) / Decimal(dni))
     wyliczona = _grosz(przecietny_miesieczny * Decimal("0.5"))
     dolna, gorna = granice_mzp(na_dzien)
@@ -541,6 +560,7 @@ def wylicz_podstawe_mzp(
         podstawa=min(max(wyliczona, dolna), gorna),
         dolna=dolna,
         gorna=gorna,
+        skladki_w_kup=skladki_w_kup,
     )
 
 

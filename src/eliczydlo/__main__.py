@@ -9577,6 +9577,7 @@ def _polecenie_podatki_mzp_podstawa(args: argparse.Namespace) -> int:
             dochod_roczny=_kwota(args.dochod),
             przychod_roczny=_kwota(args.przychod),
             dni=args.dni,
+            skladki_w_kup=_kwota(args.skladki_w_kup),
         )
     except (PodatkiError, NieprawidloweDaneError) as e:
         print(f"BŁĄD: {e}")
@@ -9589,6 +9590,8 @@ def _polecenie_podatki_mzp_podstawa(args: argparse.Namespace) -> int:
           f"do {wynik.gorna} zł.")
     print(f"Podstawa po widełkach (granica zamiast wyniku poza nimi): "
           f"{wynik.podstawa} zł.")
+    print(f"Składki zaliczone w KUP, dodane do dochodu (art. 18c ust. 4a): "
+          f"{wynik.skladki_w_kup} zł.")
     print("Podstawą z art. 18c ust. 8 może być kwota wyższa, nie niższa niż "
           "wynik wzoru; program tego nie pilnuje przy zapisie z ręki — "
           "o wysokości podstawy decyduje wyłącznie właściciel.")
@@ -17068,9 +17071,14 @@ def _uruchom(argv: list[str] | None = None) -> int:
     )
     mzp_parser.add_argument(
         "--dochod", default=None, metavar="KWOTA",
-        help="roczny dochód z działalności za rok poprzedni, powiększony "
-        "o składki społeczne zaliczone w KUP (art. 18c ust. 4a); bez tego "
+        help="roczny dochód z działalności za rok poprzedni przed powiększeniem "
+        "o składki zaliczone w KUP (art. 18c ust. 4a); bez tego "
         "z zamknięcia roku KPiR",
+    )
+    mzp_parser.add_argument(
+        "--skladki-w-kup", default=None, metavar="KWOTA",
+        help="składki na ubezpieczenia społeczne zaliczone w KUP za rok poprzedni, "
+        "dodawane do dochodu (art. 18c ust. 4a); bez tego 0 zł",
     )
     mzp_parser.add_argument(
         "--przychod", default=None, metavar="KWOTA",

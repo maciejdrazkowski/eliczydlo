@@ -9,7 +9,7 @@ Ministra Rodziny, Pracy i Polityki Społecznej z 9.04.2026 (Dz.U. 2026 poz. 518)
 - `kedu.py`: deklaracja DRA za miesiąc (`buduj_xml`), w styczniu i w pierwszym miesiącu Małego ZUS Plus blok ZUSDRA2 (DRA cz. II, `DaneDraCz2`), zgłoszenia osobowe ZUA i ZZA
   (`buduj_zgloszenie_xml`), wyrejestrowanie ZWUA (`buduj_wyrejestrowanie_xml`), zgłoszenie płatnika
   ZPA (`buduj_zgloszenie_platnika_xml`), terminy (`termin_zgloszenia`, `termin_wyrejestrowania`).
-- `kedu_platnika.py`: deklaracja DRA płatnika z pracownikami i imienne raporty RCA.
+- `kedu_platnika.py`: deklaracja DRA płatnika z pracownikami i imienne raporty RCA. Gdy właściciel JDG jest na Małym ZUS Plus w styczniu albo w pierwszym miesiącu tej formy, ten sam plik niesie ZUSRCA2 (RCA cz. II, `DaneDraCz2`, art. 18c ust. 9 pkt 1 u.s.u.s.) zamiast ZUSDRA2: osoby zgłoszone raportują w RCA, a DRA cz. II tylko dla właściciela bez osób (pkt 2, art. 47 ust. 2).
 
 ## Korekta DRA i zgłoszenia z kartoteki
 
