@@ -115,11 +115,20 @@ wołający:
   nie zna. Program tej korekty nie wpisuje i nie liczy.
 - **Korekta środka trwałego** (art. 91 ust. 2, 3 i 7a): człowiek wpisuje zmianę
   prawa do odliczenia poleceniem `korekty-vat zmiana-przeznaczenia` (tabela
-  `rejestr_vat_zmiana_przeznaczenia`, migracja 0164). `korekty_zmiany_przeznaczenia`
-  dla wartości początkowej powyżej 15 000 zł (netto plus VAT nieodliczony) daje
-  jedną piątą różnicy VAT rocznie przez pięć lat, każdą w pierwszym okresie roku
-  następnego, w K_44 (zmniejszenie prawa daje kwoty ze znakiem minus). Kwoty
-  wchodzą do JPK przez `jpk.dane.zbierz`.
+  `rejestr_vat_zmiana_przeznaczenia`, migracja 0164). Okres korekty to 5 lat od roku
+  oddania do użytkowania, a 10 lat dla nieruchomości i prawa wieczystego użytkowania
+  gruntu (art. 91 ust. 2 zdanie pierwsze; obie długości w rejestrze reguł
+  `podatki/rejestr_regul.py`). Rok oddania to pierwszy rok okresu. Zmiana
+  koryguje tylko lata okresu nie wcześniejsze niż rok zmiany. Roczna rata to jedna
+  piąta (dziesiąta) VAT, każda w pierwszym okresie roku następnego, w K_44 (zmniejszenie
+  prawa daje kwoty ze znakiem minus). Rok oddania bierze się z ewidencji środka
+  (`data_przyjecia`); bez ewidencji podaje go człowiek (`--rok-oddania`). Rodzaju
+  środka (`--nieruchomosc tak|nie`) program nie zna, więc człowiek podaje go zawsze;
+  dane zapisuje tabela `rejestr_vat_srodek_korekty` (migracja 0204), a kolejne zmiany
+  tej faktury muszą podać te same dane. Bez danych odmowa, nie wartość domyślna.
+  Środek o wartości początkowej do 15 000 zł (netto plus VAT nieodliczony) nie wchodzi
+  do tej korekty: art. 91 ust. 2 zdanie trzecie daje mu korektę jednorazową po roku
+  oddania, a program jej nie liczy. Kwoty wchodzą do JPK przez `jpk.dane.zbierz`.
 - **Ulga na złe długi wierzyciela** (art. 89a ust. 1): `korekty-vat
   ulga-zle-dlugi` stosuje ulgę do faktury sprzedaży po 90 dniach od terminu
   płatności, bez zapłaty w dopasowaniach bankowych. Korekta idzie do K_19 i K_20

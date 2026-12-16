@@ -3357,12 +3357,15 @@ def zmiana_przeznaczenia_vat(
     data_zmiany_tekst: str,
     prawo_do_odliczenia: str,
     proporcja_tekst: str,
+    rok_oddania_tekst: str,
+    nieruchomosc_tekst: str,
     kontekst: Kontekst,
 ) -> int:
     """Zmiana prawa do odliczenia środka trwałego (art. 91 ust. 7a). Zwraca id wpisu zmiany.
-    Data w formacie RRRR-MM-DD, proporcja jako procent (pusta przy `pelne` i `brak`). Okno i
-    strona podają napisy z formularza, a CLI `korekty-vat zmiana-przeznaczenia` te same napisy;
-    każdy z nich woła tę funkcję."""
+    Data w formacie RRRR-MM-DD, proporcja jako procent (pusta przy `pelne` i `brak`). Rok oddania
+    jest potrzebny tylko, gdy środka nie ma w ewidencji (pusty przy ewidencji), a nieruchomość to
+    `tak` albo `nie`. Okno i strona podają napisy z formularza, a CLI `korekty-vat
+    zmiana-przeznaczenia` te same napisy; każdy z nich woła tę funkcję."""
     try:
         data_zmiany = date.fromisoformat(data_zmiany_tekst.strip())
     except ValueError as blad:
@@ -3371,12 +3374,30 @@ def zmiana_przeznaczenia_vat(
             kod="korekty.data_zmiany_zla",
         ) from blad
     proporcja = parsuj_procent(proporcja_tekst) if proporcja_tekst.strip() else None
+    rok_oddania: int | None = None
+    if rok_oddania_tekst.strip():
+        try:
+            rok_oddania = int(rok_oddania_tekst.strip())
+        except ValueError as blad:
+            raise NieprawidloweDaneError(
+                f"Rok oddania musi być liczbą, jest {rok_oddania_tekst!r}.",
+                kod="korekty.rok_oddania_zly",
+            ) from blad
+    rodzaj = nieruchomosc_tekst.strip()
+    if rodzaj not in ("", "tak", "nie"):
+        raise NieprawidloweDaneError(
+            f"Nieruchomość podaj jako tak albo nie, jest {nieruchomosc_tekst!r}.",
+            kod="korekty.nieruchomosc_zla",
+        )
+    nieruchomosc = None if not rodzaj else rodzaj == "tak"
     return uslugi_korekty_vat.zmiana_przeznaczenia(
         conn,
         faktura_zakupu_id=faktura_zakupu_id,
         data_zmiany=data_zmiany,
         prawo_do_odliczenia=prawo_do_odliczenia,
         proporcja=proporcja,
+        rok_oddania=rok_oddania,
+        nieruchomosc=nieruchomosc,
         kontekst=kontekst,
     )
 
