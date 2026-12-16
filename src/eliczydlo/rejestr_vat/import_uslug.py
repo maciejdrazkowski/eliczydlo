@@ -606,11 +606,16 @@ def ustaw_odliczenie(
 ) -> None:
     """Prawo do odliczenia z importu usług dla faktury zapisanej bez niego (sprzed migracji 0216)
     albo jego zmiana. Zmienia wiersz zakupu, a K_42/K_43 (albo K_40/K_41 dla środka) idą za nim.
-    Podatek należny (K_27-K_30) się nie zmienia."""
+    Podatek należny (K_27-K_30) się nie zmienia.
+
+    Podstawa i podatek idą z wiersza sprzedaży importu, czyli z kwot, które JPK już wykazał.
+    Faktura sprzed migracji 0144 nie ma `netto_vat_pln`, więc z samej faktury nie da się policzyć
+    K_42/K_43 tak, by równały się K_27/K_28 albo K_29/K_30."""
     with transakcja(conn):
         conn.row_factory = sqlite3.Row
         f = conn.execute(
-            "SELECT zrodlo, usluga_zwolniona, netto_vat_pln, podatek_import_pln FROM faktura_zakupu WHERE id = ?",
+            "SELECT zrodlo, usluga_zwolniona, kraj_dostawcy, dostawca_nr_vat, podatek_import_pln "
+            "FROM faktura_zakupu WHERE id = ?",
             (faktura_zakupu_id,),
         ).fetchone()
         if f is None:
@@ -630,9 +635,20 @@ def ustaw_odliczenie(
                 f"Faktura zakupu id={faktura_zakupu_id} nie ma wiersza zakupu w rejestrze VAT.",
                 kod="rejestr_vat.import_uslug_odliczenie",
             )
-        podatek = _zaokr(Decimal(f["podatek_import_pln"]))
+        z_ue = klasyfikuj_dostawce(f["kraj_dostawcy"], f["dostawca_nr_vat"]).z_ue
+        k_podstawa, k_podatek = ("k_29", "k_30") if z_ue else ("k_27", "k_28")
+        sprzedaz = conn.execute(
+            "SELECT k_27, k_28, k_29, k_30 FROM rejestr_vat_import_uslug WHERE faktura_zakupu_id = ?",
+            (faktura_zakupu_id,),
+        ).fetchone()
+        if sprzedaz is None or sprzedaz[k_podstawa] is None or sprzedaz[k_podatek] is None:
+            raise NieprawidloweDaneError(
+                f"Faktura zakupu id={faktura_zakupu_id} nie ma wiersza importu usług w rejestrze VAT.",
+                kod="rejestr_vat.import_uslug_odliczenie",
+            )
+        podatek = Decimal(sprzedaz[k_podatek])
         vat_do_odliczenia = _vat_do_odliczenia(prawo_do_odliczenia, proporcja, podatek)
-        podstawa = _zaokr(Decimal(f["netto_vat_pln"]))
+        podstawa = Decimal(sprzedaz[k_podstawa])
         kol_netto, kol_vat = ("k_40", "k_41") if zakup["srodek_trwaly"] else ("k_42", "k_43")
         conn.execute(
             "UPDATE faktura_zakupu SET prawo_do_odliczenia_importu = ?, proporcja_odliczenia_importu = ? WHERE id = ?",
