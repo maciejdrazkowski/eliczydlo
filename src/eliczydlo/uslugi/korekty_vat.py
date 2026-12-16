@@ -19,11 +19,12 @@ from datetime import date, timedelta
 from decimal import ROUND_HALF_UP, Decimal
 from typing import Literal
 
-from eliczydlo.bledy import NieprawidloweDaneError
+from eliczydlo.bledy import NieprawidloweDaneError, PodatkiError
 from eliczydlo.core.kontekst import Kontekst
 from eliczydlo.core.transakcja import transakcja
 from eliczydlo.faktury import odtworz as faktury_odtworz
 from eliczydlo.jpk.dane import WierszSprzedazy, WierszZakupu
+from eliczydlo.podatki import rejestr_regul
 from eliczydlo.rejestr_vat import korekty as rv_korekty
 from eliczydlo.rejestr_vat import model as rv
 from eliczydlo.uslugi.wejscie import operacja
@@ -354,7 +355,7 @@ def zdania_proporcji(p: ProporcjaRoku) -> tuple[str, ...]:
 def zdania_harmonogramu(kwoty: dict[str, Decimal]) -> tuple[str, ...]:
     """Zdania o K_44 z zmiany przeznaczenia: w której deklaracji i ile (art. 91 ust. 3)."""
     if not kwoty:
-        return ("Ta faktura nie ma zmiany przeznaczenia: harmonogramu K_44 nie ma.",)
+        return ("Ta faktura nie ma korekty K_44 z zmiany przeznaczenia w okresie korekty.",)
     return tuple(f"K_44 {kwota} zł w deklaracji za {okres}" for okres, kwota in kwoty.items())
 
 
@@ -380,6 +381,68 @@ def _data_wyslania_jpk(conn: sqlite3.Connection, okres: str) -> date | None:
 # --- Zmiana przeznaczenia środka trwałego (art. 91 ust. 7a) ---
 
 
+def _rok_z_ewidencji(conn: sqlite3.Connection, faktura_zakupu_id: int) -> int | None:
+    """Rok przyjęcia do użytkowania z ewidencji środka tej faktury (`data_przyjecia`), albo None."""
+    wiersz = conn.execute(
+        "SELECT data_przyjecia FROM srodek_trwaly WHERE faktura_zakupu_id = ?", (faktura_zakupu_id,)
+    ).fetchone()
+    return None if wiersz is None else int(str(wiersz[0])[:4])
+
+
+@dataclass(frozen=True)
+class DaneSrodkaKorekty:
+    """Rok oddania do użytkowania i rodzaj środka, od których liczy się okres korekty."""
+
+    rok_oddania: int
+    nieruchomosc: bool
+
+
+def _dane_srodka(conn: sqlite3.Connection, faktura_zakupu_id: int) -> DaneSrodkaKorekty:
+    """Dane korekty tej faktury: rok z ewidencji, a gdy go tam nie ma, z wpisu przy zmianie.
+    Brak wpisu to odmowa, nie wartość domyślna."""
+    brak = NieprawidloweDaneError(
+        f"Faktura zakupu #{faktura_zakupu_id} ma zmianę przeznaczenia bez roku oddania i "
+        "rodzaju środka, więc korekty K_44 nie da się policzyć. Program nie zgaduje: "
+        "podaj te dane przy kolejnej zmianie tej faktury (`korekty-vat zmiana-przeznaczenia` "
+        "z `--rok-oddania` i `--nieruchomosc`).",
+        kod="korekty.brak_danych_srodka",
+    )
+    zapisane = conn.execute(
+        "SELECT rok_oddania, nieruchomosc FROM rejestr_vat_srodek_korekty WHERE faktura_zakupu_id = ?",
+        (faktura_zakupu_id,),
+    ).fetchone()
+    if zapisane is None:
+        raise brak
+    rok_ewidencji = _rok_z_ewidencji(conn, faktura_zakupu_id)
+    rok = zapisane["rok_oddania"] if rok_ewidencji is None else rok_ewidencji
+    if rok_ewidencji is not None and zapisane["rok_oddania"] not in (None, rok_ewidencji):
+        raise NieprawidloweDaneError(
+            f"Rok oddania w ewidencji ({rok_ewidencji}) różni się od roku podanego przy "
+            f"zmianie ({zapisane['rok_oddania']}). Korekty liczy się z jednych danych.",
+            kod="korekty.rok_rozni_sie_od_ewidencji",
+        )
+    if rok is None:
+        raise brak
+    return DaneSrodkaKorekty(rok_oddania=int(rok), nieruchomosc=bool(zapisane["nieruchomosc"]))
+
+
+def _lata_korekty(dane: DaneSrodkaKorekty) -> int:
+    """Okres korekty z rejestru reguł (art. 91 ust. 2): 5 lat, a 10 dla nieruchomości. Reguła
+    obowiązująca w roku oddania. Brak reguły to odmowa, nie wyjątek złego typu."""
+    klucz = (
+        rejestr_regul.VAT_LATA_KOREKTY_NIERUCHOMOSCI
+        if dane.nieruchomosc
+        else rejestr_regul.VAT_LATA_KOREKTY_SRODKA
+    )
+    try:
+        return int(rejestr_regul.wartosc(klucz, date(dane.rok_oddania, 1, 1)))
+    except PodatkiError as blad:
+        raise NieprawidloweDaneError(
+            f"Nie ma okresu korekty dla roku oddania {dane.rok_oddania}: {blad}",
+            kod="korekty.brak_okresu",
+        ) from blad
+
+
 def zmiana_przeznaczenia(
     conn: sqlite3.Connection,
     *,
@@ -387,11 +450,14 @@ def zmiana_przeznaczenia(
     data_zmiany: date,
     prawo_do_odliczenia: str,
     proporcja: Decimal | None,
+    rok_oddania: int | None,
+    nieruchomosc: bool | None,
     kontekst: Kontekst,
 ) -> int:
     """Zapisuje zmianę prawa do odliczenia środka trwałego, który ma wartość początkową
-    powyżej 15 000 zł (art. 91 ust. 7a). Korekta z tej zmiany idzie do K_44 w pierwszym
-    okresie kolejnych pięciu lat. Zwraca id wiersza zmiany."""
+    powyżej 15 000 zł (art. 91 ust. 7a). Korekta z tej zmiany idzie do K_44 w okresach,
+    które zostają w okresie korekty. Rok oddania i rodzaj środka są wymagane: rok bierze się
+    z ewidencji, jeśli środek tam jest, a rodzaju program nie zna. Zwraca id wiersza zmiany."""
     _waliduj_prawo(prawo_do_odliczenia, proporcja)
     with operacja(conn, kontekst), transakcja(conn):
         zakup = _zakup_z_rejestru(conn, faktura_zakupu_id)
@@ -404,14 +470,60 @@ def zmiana_przeznaczenia(
         wartosc = _wartosc_poczatkowa(zakup)
         if wartosc <= rv_korekty.PROG_KORYGOWANIA_SRODKA:
             raise NieprawidloweDaneError(
-                f"Wartość początkowa {wartosc} zł nie przekracza 15 000 zł: korekty z art. 91 "
-                "ust. 7a nie ma (ust. 7a wyłącza te środki).",
+                f"Wartość początkowa {wartosc} zł nie przekracza 15 000 zł: art. 91 ust. 7a "
+                "tego nie obejmuje. Korekta takiego środka jest jednorazowa po roku oddania "
+                "(art. 91 ust. 2 zdanie trzecie, ust. 7b) i program jej nie liczy.",
                 kod="korekty.prog_nieprzekroczony",
             )
         if data_zmiany < date.fromisoformat(zakup["data_zakupu"]):
             raise NieprawidloweDaneError(
                 "Data zmiany nie może być wcześniejsza niż data zakupu.",
                 kod="korekty.data_zmiany_przed_zakupem",
+            )
+        rok_ewidencji = _rok_z_ewidencji(conn, faktura_zakupu_id)
+        if nieruchomosc is None:
+            raise NieprawidloweDaneError(
+                "Podaj, czy środek jest nieruchomością albo prawem wieczystego użytkowania gruntu: "
+                "od tego zależy okres korekty (5 albo 10 lat, art. 91 ust. 2).",
+                kod="korekty.brak_nieruchomosci",
+            )
+        if rok_ewidencji is None and rok_oddania is None:
+            raise NieprawidloweDaneError(
+                "Brak roku oddania do użytkowania: środka nie ma w ewidencji, więc podaj rok, "
+                "od którego liczy się okres korekty (art. 91 ust. 2). Program nie zgaduje.",
+                kod="korekty.brak_roku_oddania",
+            )
+        if rok_oddania is not None and not 2004 <= rok_oddania <= 2100:
+            raise NieprawidloweDaneError(
+                f"Rok oddania {rok_oddania} jest poza zakresem 2004-2100 (ustawa o VAT z 2004 r.).",
+                kod="korekty.rok_oddania_zly",
+            )
+        if rok_ewidencji is not None and rok_oddania is not None and rok_oddania != rok_ewidencji:
+            raise NieprawidloweDaneError(
+                f"Podany rok oddania {rok_oddania} różni się od roku z ewidencji ({rok_ewidencji}).",
+                kod="korekty.rok_rozni_sie_od_ewidencji",
+            )
+        zapisane = conn.execute(
+            "SELECT rok_oddania, nieruchomosc FROM rejestr_vat_srodek_korekty WHERE faktura_zakupu_id = ?",
+            (faktura_zakupu_id,),
+        ).fetchone()
+        if zapisane is None:
+            conn.execute(
+                "INSERT INTO rejestr_vat_srodek_korekty (faktura_zakupu_id, rok_oddania, nieruchomosc) "
+                "VALUES (?, ?, ?)",
+                (
+                    faktura_zakupu_id,
+                    rok_oddania if rok_ewidencji is None else None,
+                    int(nieruchomosc),
+                ),
+            )
+        elif zapisane["nieruchomosc"] != int(nieruchomosc) or (
+            rok_ewidencji is None and zapisane["rok_oddania"] != rok_oddania
+        ):
+            raise NieprawidloweDaneError(
+                "Rok oddania albo rodzaj środka różnią się od danych podanych przy poprzedniej "
+                "zmianie tej faktury. Korekty każdej zmiany liczą się z jednych danych.",
+                kod="korekty.dane_srodka_inne",
             )
         ostatni = conn.execute(
             "SELECT data_zmiany, prawo_do_odliczenia, proporcja_odliczenia "
@@ -452,7 +564,8 @@ def zmiana_przeznaczenia(
 def korekty_zmiany_przeznaczenia(conn: sqlite3.Connection, faktura_zakupu_id: int) -> dict[str, Decimal]:
     """Kwoty K_44 z zmian przeznaczenia tej faktury, klucz `RRRR-01` (pierwszy okres roku
     następnego, art. 91 ust. 3). Każda zmiana koryguje różnicę udziału względem poprzedniego
-    stanu; pięć rat z `rv_korekty.korekty_art91_ust7a` sumuje się do tej różnicy."""
+    stanu, a jej raty z `rv_korekty.korekty_art91_ust7a` obejmują lata okresu korekty od roku
+    oddania, które nie są wcześniejsze niż rok tej zmiany. Brak danych środka to odmowa."""
     zakup = _zakup_z_rejestru(conn, faktura_zakupu_id) if _ma_wpis(conn, faktura_zakupu_id) else None
     if zakup is None or not zakup["srodek_trwaly"]:
         return {}
@@ -467,6 +580,8 @@ def korekty_zmiany_przeznaczenia(conn: sqlite3.Connection, faktura_zakupu_id: in
         return {}
     wartosc = _wartosc_poczatkowa(zakup)
     vat = _zaokr(_dec(zakup["vat_faktury"]))
+    dane = _dane_srodka(conn, faktura_zakupu_id)
+    lata = _lata_korekty(dane)
     udzial = _udzial_prawa(zakup["prawo_do_odliczenia"], zakup["proporcja_odliczenia"])
     wynik: dict[str, Decimal] = {}
     for zmiana in zmiany:
@@ -478,7 +593,11 @@ def korekty_zmiany_przeznaczenia(conn: sqlite3.Connection, faktura_zakupu_id: in
         # minus: funkcja liczy od dodatniego VAT, więc wartość bezwzględna plus znak.
         znak = _JEDEN if roznica >= _ZERO else -_JEDEN
         for okres, kwota in rv_korekty.korekty_art91_ust7a(
-            wartosc_netto=wartosc, vat=abs(roznica), rok_zmiany=rok
+            wartosc_netto=wartosc,
+            vat=abs(roznica),
+            rok_oddania=dane.rok_oddania,
+            lata=lata,
+            rok_zmiany=rok,
         ).items():
             wynik[okres] = wynik.get(okres, _ZERO) + znak * kwota
     return {okres: kwota for okres, kwota in wynik.items() if kwota != _ZERO}

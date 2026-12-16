@@ -66,6 +66,7 @@ Plik prowadzi zmiany widoczne dla użytkownika, od wersji 0.1.0. Nowe wpisy traf
 
 ### Naprawiono
 
+- Korekta VAT z zmiany przeznaczenia środka trwałego (art. 91 ust. 7a) liczyła zawsze pięć rat po jednej piątej od roku zmiany, także poza okresem korekty. Teraz korygowane są tylko lata okresu, który liczy się od roku oddania do użytkowania (5 lat, a 10 dla nieruchomości i prawa wieczystego użytkowania gruntu), a zmiana po końcu okresu nie daje korekty. Zmiana wymaga roku oddania (chyba że środek jest w ewidencji) i rodzaju środka (`--rok-oddania`, `--nieruchomosc tak|nie`); bez nich odmowa.
 - Odmowa domenowa z polecenia, które nie łapie własnych odmów (na przykład `ksiegi amortyzacja ksieguj` albo polecenia ksiąg bez `try`), wychodziła śladem stosu. Teraz wypisuje `BŁĄD: ...` na wyjściu i kończy się kodem 1, tak jak odmowy pozostałych poleceń. Zwykły błąd programu dalej daje ślad stosu, bo to usterka, nie odmowa.
 - Świeża baza nie miała `umowa_placowa.ppk_rezygnacja`: migracja 0149 przebudowuje tabelę bez tej kolumny, więc każdy zapis umowy padał. Migracja 0156 przywraca kolumnę z ograniczeniem z 0130; 0130 i 0149 bez zmian.
 - Pozycja listy płac padała na błędnym wywołaniu (`ppk_uczestniczy` podawany do `_zwolnienie_mlodych`); teraz liczy się z kartoteki umowy.
