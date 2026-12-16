@@ -17,10 +17,13 @@ from eliczydlo.bledy import KonfiguracjaError, PodatkiError
 from eliczydlo.__main__ import main
 from eliczydlo.core import config as core_config
 from eliczydlo.core import db
+from eliczydlo.core.config import SCHEMATY_XSD_DOMYSLNE
+from eliczydlo.core.xsd import WalidatorXSD
 from eliczydlo.kpir import model as kpir_model
 from eliczydlo.kpir import zamkniecie, zamkniecie_roku
 from eliczydlo.klienci import polecenia
 from eliczydlo.bledy import PodatkiError
+from eliczydlo.podatki.wzory_pit36l import wzor_dla_roku
 from tests.conftest import kontekst_testowy, oznacz_profil_vat, zasiej_koszt_kpir, zasiej_zbieg_tytulow
 from tests.test_pit36l_xml import _GOLDEN_2026, _config, _zbuduj_rok_2026
 
@@ -60,6 +63,19 @@ def test_adapter_zapisuje_plik_przy_stracie_ze_strata_w_poz_31(tmp_path: Path):
     wydruk = polecenia.wydruk_kontrolny_xml_pit36l(wynik)
     assert "| P_31 |" in wydruk and "| P_30 |" in wydruk
     assert wynik.sciezka.is_file()
+
+
+def test_strata_5000_adapter_zapisuje_plik_zgodny_z_xsd_z_kwota_w_poz_31(tmp_path: Path):
+    # Strata 5 000 zł w 2026 r. (sam koszt, bez przychodu): poz. 31 to 5 000,00 zł, a plik przechodzi XSD wzoru
+    # roku. Adapter oddaje to samo oknu i stronie, więc ta droga musi dać plik, a nie odmowę.
+    _plik_config, cfg, conn = _baza(tmp_path)
+    _zbuduj_rok_strata_2026(conn)
+
+    wynik = polecenia.zapisz_xml_pit36l(cfg, conn, 2026, kontekst=kontekst_testowy())
+    conn.close()
+
+    assert wynik.pozycje.kwota("P_31") == Decimal("5000")
+    assert WalidatorXSD(SCHEMATY_XSD_DOMYSLNE / wzor_dla_roku(2026).plik_xsd).waliduj(wynik.xml).ok
 
 
 def test_adapter_zapisuje_ten_sam_plik_co_usluga_i_oddaje_sha256(tmp_path: Path):

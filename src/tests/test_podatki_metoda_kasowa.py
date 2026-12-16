@@ -192,6 +192,13 @@ def test_v7k_odmawia_przy_tak_cytujac_art_99_ust_2(conn):
         uslugi_jpk._wymagaj_metody_kasowej_jpk(conn, KONFIG, "2026-06", "V7K")
 
 
+def test_v7k_przy_miesiecznym_profilu_odmawia_cytujac_art_99_ust_3(conn):
+    # Profil miesięczny: deklaracje kwartalne nie przysługują bez zawiadomienia (art. 99 ust. 3 ustawy o VAT).
+    _profil(conn, czestotliwosc="miesieczna", metoda=None)
+    with pytest.raises(uslugi_jpk.VatJpkError, match=r"art\. 99 ust\. 3"):
+        uslugi_jpk._wymagaj_metody_kwartalnej(conn, KONFIG, "2026-06")
+
+
 def test_v7k_odmawia_przy_kwartalnym_bez_odpowiedzi(conn):
     pid = _profil(conn, czestotliwosc="kwartalna", metoda=False)
     _wiersz_bez_odpowiedzi(conn, pid)
