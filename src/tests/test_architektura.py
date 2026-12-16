@@ -858,6 +858,19 @@ _R8_POD_BRAMA: dict[str, Callable[[Konfiguracja, sqlite3.Connection], object]] =
     "zapisz_dane_pit36": lambda cfg, conn: uslugi_podatki.zapisz_dane_pit36(
         cfg, conn, 2027, adres=_R8_ADRES, malzonek=None
     ),
+    # Napisy formularza (okno, strona, CLI) przechodzą przez tę samą bramę w `zapisz_dane_pit36`.
+    "zapisz_dane_pit36_z_napisow": lambda cfg, conn: uslugi_podatki.zapisz_dane_pit36_z_napisow(
+        cfg,
+        conn,
+        2027,
+        wojewodztwo="mazowieckie",
+        powiat="Warszawa",
+        gmina="Warszawa",
+        miejscowosc="Warszawa",
+        kod_pocztowy="00-001",
+        nr_domu="1",
+    ),
+    "opis_dane_pit36": lambda cfg, conn: uslugi_podatki.opis_dane_pit36(cfg, conn, 2027),
     "pobierz_dane_danina_solidarnosciowa": (
         lambda cfg, conn: uslugi_podatki.pobierz_dane_danina_solidarnosciowa(cfg, conn, 2027)
     ),
@@ -975,6 +988,18 @@ _R8_POD_BRAMA: dict[str, Callable[[Konfiguracja, sqlite3.Connection], object]] =
 #: (`uslugi.rozliczenie`).
 _R8_JAWNIE_WSPOLNE: dict[str, Callable[[Konfiguracja, sqlite3.Connection], object]] = {
     # Zamienia tekst z okna, strony albo CLI na odpowiedź; nie liczy nic o formie prawnej.
+    # Wynik zapisu zeznania PIT-36 zamienia na tekst; nie liczy nic, a sam wynik może
+    # powstać tylko pod bramą (`zeznanie_pit36_xml`).
+    "wydruk_zeznania_pit36": lambda cfg, conn: uslugi_podatki.wydruk_zeznania_pit36(
+        uslugi_podatki.ZeznaniePit36Xml(
+            rok=2027,
+            sciezka=Path("2027-pit36.xml"),
+            sposob_rozliczenia=1,
+            podatek_nalezny=Decimal("0"),
+            podatek_do_zaplaty=Decimal("0"),
+            nadplata=Decimal("0"),
+        )
+    ),
     "wylaczenia_art113_z_tekstu": lambda cfg, conn: uslugi_podatki.wylaczenia_art113_z_tekstu("brak"),
     "dane_ewidencji_wplat": lambda cfg, conn: uslugi_podatki.dane_ewidencji_wplat(cfg, conn, 2027),
     "zapisz_wplate": lambda cfg, conn: uslugi_podatki.zapisz_wplate(
@@ -1203,8 +1228,11 @@ def test_regula_8_obie_listy_wyczerpuja_publiczne_funkcje_modulu():
         f"  bez przypisania (dopisz do jednej z list, z powodem): {sorted(publiczne - opisane)}\n"
         f"  na liście, a nie ma ich w module (wykreśl): {sorted(opisane - publiczne)}"
     )
-    assert len(_R8_POD_BRAMA) == 27 and len(_R8_JAWNIE_WSPOLNE) == 9, (
-        "Zestawienie wylicza 27 funkcji pod bramą i 9 jawnie wspólnych; "
+    assert len(_R8_POD_BRAMA) == 29 and len(_R8_JAWNIE_WSPOLNE) == 10, (
+        "Zestawienie wylicza 29 funkcji pod bramą i 10 jawnie wspólnych; "
+        "napisowy zapis danych zeznania PIT-36 (`zapisz_dane_pit36_z_napisow`) i jego odczyt "
+        "(`opis_dane_pit36`) są pod bramą, bo opisują osobę fizyczną; "
+        "wydruk zapisanego zeznania (`wydruk_zeznania_pit36`) jest wspólny, bo tylko zamienia wynik na tekst; "
         "zeznanie PIT-36 w XML (`zeznanie_pit36_xml`) i zapis jego danych "
         "(`zapisz_dane_pit36`) są pod bramą, bo opisują osobę fizyczną; "
         "tytuł dopłaty z zeznania `tytul_doplaty_z_zeznania` jest pod bramą, "

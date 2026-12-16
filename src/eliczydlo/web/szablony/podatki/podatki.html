@@ -234,6 +234,16 @@
     {% include "podatki/_pit36l_xml_akcja.html" %}
   </section>
 
+  <section id="pit36" aria-labelledby="naglowek-pit36">
+    <div class="karta-naglowek"><h2 id="naglowek-pit36"><svg class="ikona" aria-hidden="true"><use href="{{ statyka('ikony.svg') }}#raport"/></svg>PIT-36 za {{ rok }} (skala podatkowa)</h2></div>
+    {% if odm_dane_pit36 %}
+      {{ komunikat("uwaga", "Dane zeznania PIT-36 nie są wpisane. " ~ odm_dane_pit36) }}
+    {% elif dane_pit36 %}
+      <pre id="dane-pit36">{{ dane_pit36 }}</pre>
+    {% endif %}
+    {% include "podatki/_pit36_akcje.html" %}
+  </section>
+
   <section id="edeklaracje" aria-labelledby="naglowek-edeklaracji">
     <div class="karta-naglowek"><h2 id="naglowek-edeklaracji"><svg class="ikona" aria-hidden="true"><use href="{{ statyka('ikony.svg') }}#raport"/></svg>Bramka e-Deklaracji: środowisko TESTOWE</h2></div>
     {{ komunikat("uwaga", edeklaracje.nie_jest_zlozeniem) }}

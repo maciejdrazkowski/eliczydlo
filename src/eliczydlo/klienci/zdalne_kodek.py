@@ -216,6 +216,7 @@ _DANE: tuple[str, ...] = (
     "eliczydlo.uslugi.podatki:WynikZapisuProfilu",
     "eliczydlo.uslugi.podatki:WynikZapisuWplaty",
     "eliczydlo.uslugi.podatki:ZeznaniePit36LXml",
+    "eliczydlo.uslugi.podatki:ZeznaniePit36Xml",
     "eliczydlo.uslugi.podatki_lokalne:Decyzja",
     "eliczydlo.uslugi.podatki_lokalne:Rata",
     "eliczydlo.uslugi.podmiot:OpisSrodowiska",

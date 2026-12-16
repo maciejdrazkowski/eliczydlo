@@ -7192,6 +7192,74 @@ def wydruk_kontrolny_xml_pit36l(wynik: uslugi_podatki.ZeznaniePit36LXml) -> str:
     return uslugi_wydruk_pit36l_xml.wydruk_kontrolny(wynik)
 
 
+# --- XML PIT-36 i dane zeznania (adres, małżonek) ---
+
+
+def zapisz_xml_pit36(
+    cfg: Konfiguracja, conn: sqlite3.Connection, rok: int, *, kontekst: Kontekst
+) -> uslugi_podatki.ZeznaniePit36Xml:
+    """Zeznanie PIT-36 w XML za `rok` (okno i strona): ta sama funkcja co CLI
+    `podatki pit36-xml --rok`. Plik trafia do `20_BIEZACE/<rok>/deklaracje/`, przechodzi
+    walidację XSD przed zapisem i niczego nie wysyła. Odmowa wychodzi wyjątkiem domenowym."""
+    return uslugi_podatki.zeznanie_pit36_xml(cfg, conn, rok, dzis=date.today())
+
+
+def wydruk_kontrolny_xml_pit36(wynik: uslugi_podatki.ZeznaniePit36Xml) -> str:
+    """Tekst po zapisie zeznania PIT-36, ten sam co wypisuje CLI. Czysty odczyt wyniku."""
+    return uslugi_podatki.wydruk_zeznania_pit36(wynik)
+
+
+def opis_dane_pit36(cfg: Konfiguracja, conn: sqlite3.Connection, rok: int, *, kontekst: Kontekst) -> str:
+    """Adres i małżonek zeznania PIT-36 za `rok` jako tekst (to samo co `podatki pit36-dane pokaz`)."""
+    return uslugi_podatki.opis_dane_pit36(cfg, conn, rok)
+
+
+def zapisz_dane_pit36(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    rok: int,
+    *,
+    kontekst: Kontekst,
+    wojewodztwo: str,
+    powiat: str,
+    gmina: str,
+    miejscowosc: str,
+    kod_pocztowy: str,
+    nr_domu: str,
+    ulica: str = "",
+    nr_lokalu: str = "",
+    malzonek_nip: str = "",
+    malzonek_imie: str = "",
+    malzonek_nazwisko: str = "",
+    malzonek_data_urodzenia: str = "",
+    malzonek_przychod: str = "",
+    malzonek_koszty: str = "",
+    malzonek_zaliczka: str = "",
+) -> None:
+    """Adres i małżonek do zeznania PIT-36 za `rok` z napisów formularza (okno, strona
+    i CLI `podatki pit36-dane ustaw`). Liczby przychodzą jako napisy, parsuje je usługa."""
+    uslugi_podatki.zapisz_dane_pit36_z_napisow(
+        cfg,
+        conn,
+        rok,
+        wojewodztwo=wojewodztwo,
+        powiat=powiat,
+        gmina=gmina,
+        miejscowosc=miejscowosc,
+        kod_pocztowy=kod_pocztowy,
+        nr_domu=nr_domu,
+        ulica=ulica,
+        nr_lokalu=nr_lokalu,
+        malzonek_nip=malzonek_nip,
+        malzonek_imie=malzonek_imie,
+        malzonek_nazwisko=malzonek_nazwisko,
+        malzonek_data_urodzenia=malzonek_data_urodzenia,
+        malzonek_przychod=malzonek_przychod,
+        malzonek_koszty=malzonek_koszty,
+        malzonek_zaliczka=malzonek_zaliczka,
+    )
+
+
 # --- CIT-8 ---
 
 

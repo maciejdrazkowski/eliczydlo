@@ -6,6 +6,7 @@ Plik prowadzi zmiany widoczne dla użytkownika, od wersji 0.1.0. Nowe wpisy traf
 
 ### Dodano
 
+- Zeznanie PIT-36 na skali podatkowej w XML (`podatki pit36-xml --rok RRRR`) i jego dane, adres zamieszkania oraz małżonek przy wspólnym rozliczeniu (`podatki pit36-dane ustaw|pokaz --rok RRRR`), także w oknie (zakładka Podatki, panel „Zeznanie PIT-36”) i na stronie (sekcja PIT-36 na ekranie Podatki). Okno i strona wołają te same funkcje co CLI; brak adresu w zeznaniu PIT-28 odsyła teraz do formularza danych PIT-36 zamiast do polecenia. Liczy usługa, a forma inna niż skala albo spółka są odmową.
 - Zwolnienia z art. 21 ust. 1 pkt 152–154 z oświadczenia pracownika (`place umowa zwolnienie --id N --rodzaj powrot_152|rodzina_153|emeryt_154 --data RRRR-MM-DD [--rok-od RRRR] [--dzieci N]`, okno Kartoteki, strona): zwolnienie działa od daty oświadczenia; pkt 152 to cztery lata od podanego roku, pkt 153 co najmniej czworo dzieci, pkt 154 wiek z PESEL i składka emerytalna w zakresie. Bez oświadczenia zwolnienia nie ma, a brak roku albo liczby dzieci odmawia. Limit 85 528 zł w roku jest wspólny z pkt 148 (art. 21 ust. 44). PIT-11 wykazuje to w P_114–P_116 i wskaźnikach P_118–P_120. Migracja 0105 (tabela `umowa_zwolnienie_art21`, kolumna pozycji).
 - Odpłatność pracownika za prywatny użytek samochodu służbowego (art. 12 ust. 2c): `place lista pozycja --samochod-odplatnosc KWOTA`, to samo w oknie i na stronie. Przychód z natury to wartość z ust. 2a–2b minus odpłatność, nie niżej niż zero.
 
