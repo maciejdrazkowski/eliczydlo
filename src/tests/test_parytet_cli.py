@@ -76,6 +76,10 @@ _TYLKO_OKNO: dict[Klucz, str] = {
         "odczyt skrótu plików DRA na dysku (bez zapisu): numer z wydruku dla odnotowania z okna i strony; "
         "CLI odnotowuje złożenie przez `zlozenia dodaj --plik-zlozony` ze ścieżką, więc numer wybiera człowiek"
     ),
+    ("eliczydlo.uslugi.cit8", "wiersze_strat"): (
+        "odczyt tabeli strat CIT (rok powstania, kwota, źródło, odliczenia) na stronie CIT; "
+        "CLI nie wypisuje strat, zapis i odliczenie idą przez `cit cit8 strata`."
+    ),
     ("eliczydlo.uslugi.kpir", "zakupy_do_ksiegowania"): (
         "odczyt listy zakupów jeszcze niezaksięgowanych z flagą reprezentacji; okno i strona "
         "pokazują z niej wybór faktury. Tylko odczyt, CLI wybiera fakturę po `--faktura-id`."
@@ -538,6 +542,13 @@ _ADAPTERY_Z_DROGA_CLI = frozenset(
         (_MODUL_ADAPTERA, "zdania_harmonogramu_vat"),
         (_MODUL_ADAPTERA, "zdania_proporcji_vat"),
         (_MODUL_ADAPTERA, "terminy_vat26_pojazdow"),
+        (_MODUL_ADAPTERA, "zapisz_xml_cit8"),
+        (_MODUL_ADAPTERA, "odpowiedz_cit8"),
+        (_MODUL_ADAPTERA, "odpowiedzi_cit8"),
+        (_MODUL_ADAPTERA, "zapisz_strate_cit8"),
+        (_MODUL_ADAPTERA, "odlicz_strate_cit8"),
+        (_MODUL_ADAPTERA, "wydruk_kontrolny_cit8"),
+        (_MODUL_ADAPTERA, "zaliczka_kwartalna_ryczalt"),
     }
 )
 

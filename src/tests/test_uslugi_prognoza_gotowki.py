@@ -681,11 +681,11 @@ def test_prognoza_spolki_niesie_zaliczke_cit_i_vat_z_ksiag(tmp_path):
     zdekretowana i zatwierdzona; przychód idzie na konto 700, więc dochód
     narastająco do końca listopada to 1000,00 zł (bez kosztów i różnic).
     VAT za listopad to 230,00 zł (rejestr sprzedaży, brak zakupów). Zaliczka
-    CIT za listopad to 9% z podstawy 1000 zł: 90,00 zł, bo wcześniej nie
-    wpłacono żadnej zaliczki (art. 19 ust. 1 pkt 2 ustawy o CIT). Termin
-    zaliczki wypada w niedzielę i przesuwa się na poniedziałek 21 grudnia, a
-    termin VAT to 25 grudnia, dzień ustawowo wolny; oba mieszczą się w oknie 30.
-    Wydatki okna 30 to 90,00 + 230,00 = 320,00 zł."""
+    CIT za listopad liczy się jak 9% z podstawy 1000 zł: 90,00 zł. Podatek
+    narastająco 90,00 zł nie przekracza progu 1000 zł z art. 25 ust. 18 ustawy
+    o CIT, więc program nie zalicza zaliczki do wpłaty (pozycja 0,00 zł, jak w
+    `cit` i w zeznaniu CIT-8). Termin VAT to 25 grudnia, dzień ustawowo wolny;
+    mieści się w oknie 30. Wydatki okna 30 to 0,00 + 230,00 = 230,00 zł."""
     cfg, conn = _zaloz_spolke(tmp_path)
     # VAT spolki z profilem (czynny, miesieczny). Bez profilu metoda jest nieznana,
     # wiec VAT nie ma kwoty (regula 5); kwota 230,00 jest tylko z profilu i ksiag.
@@ -710,10 +710,10 @@ def test_prognoza_spolki_niesie_zaliczke_cit_i_vat_z_ksiag(tmp_path):
 
     listopad = [(w.nazwa, w.okno, w.pozostalo) for w in dane.wplaty if w.okres == "2026-11"]
     assert listopad == [
-        ("Zaliczka CIT", "30", Decimal("90.00")),
+        ("Zaliczka CIT", "30", Decimal("0.00")),
         ("VAT", "30", Decimal("230.00")),
     ]
-    assert dane.okno_30.wydatki == Decimal("320.00")
+    assert dane.okno_30.wydatki == Decimal("230.00")
 
 # --- zakupy i pozycje bez kwoty ------------------------------------------------
 
