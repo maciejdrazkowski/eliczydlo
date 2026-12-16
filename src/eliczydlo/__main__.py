@@ -11744,11 +11744,11 @@ def _polecenie_place_lista_zaksieguj(args: argparse.Namespace) -> int:
 
 
 def _polecenie_place_lista_przekazanie_ppk(args: argparse.Namespace) -> int:
-    from eliczydlo.klienci import polecenia
+    from eliczydlo.uslugi import place as uslugi_place
 
     cfg, conn = _otworz_baze(args)
     try:
-        polecenia.ustaw_przekazanie_ppk_listy(
+        uslugi_place.ustaw_przekazanie_ppk_listy(
             cfg,
             conn,
             kontekst=_kontekst(cfg, "place lista przekazanie-ppk"),
