@@ -9041,6 +9041,78 @@ def _polecenie_ryczalt_ewidencja(args: argparse.Namespace) -> int:
     return 0
 
 
+def _polecenie_ryczalt_zaliczka(args: argparse.Namespace) -> int:
+    """`ryczalt zaliczka --miesiac`: ryczałt za miesiąc z ewidencji po odliczeniu składki
+    zdrowotnej (art. 21 ust. 1 i art. 11 ust. 1a). Ta sama usługa co okno i strona
+    (`uslugi.ryczalt.zaliczka_miesiaca`)."""
+    from eliczydlo.bledy import BladProgramuError
+    from eliczydlo.core.kwoty import formatuj_kwote
+    from eliczydlo.uslugi import ryczalt as uslugi_ryczalt
+
+    _cfg, conn = _otworz_baze(args)
+    try:
+        wynik = uslugi_ryczalt.zaliczka_miesiaca(conn, miesiac=args.miesiac)
+    except BladProgramuError as blad:
+        print(f"BŁĄD: {blad}")
+        return 1
+    finally:
+        conn.close()
+    print(f"Przychód ewidencji za {wynik.miesiac}: {formatuj_kwote(wynik.przychod)} zł")
+    print(f"Odliczenie 50 % składki zdrowotnej (art. 11 ust. 1a): {formatuj_kwote(wynik.odliczenie_zdrowotnej)} zł")
+    print(f"Zaliczka ryczałtu (art. 21 ust. 1): {formatuj_kwote(wynik.zaliczka)} zł")
+    return 0
+
+
+def _polecenie_ryczalt_zdrowotna(args: argparse.Namespace) -> int:
+    """`ryczalt zdrowotna --miesiac`: składka zdrowotna ryczałtu należna za miesiąc, od
+    przychodów narastająco (art. 81 ust. 2f). Ta sama usługa co okno i strona
+    (`uslugi.ryczalt.skladka_zdrowotna_miesiaca`)."""
+    from eliczydlo.bledy import BladProgramuError
+    from eliczydlo.core.kwoty import formatuj_kwote
+    from eliczydlo.uslugi import ryczalt as uslugi_ryczalt
+
+    _cfg, conn = _otworz_baze(args)
+    try:
+        wynik = uslugi_ryczalt.skladka_zdrowotna_miesiaca(conn, miesiac=args.miesiac)
+    except BladProgramuError as blad:
+        print(f"BŁĄD: {blad}")
+        return 1
+    finally:
+        conn.close()
+    print(f"Przychód ewidencji narastająco do {wynik.miesiac}: {formatuj_kwote(wynik.przychod_narastajaco)} zł")
+    print(f"Składka zdrowotna za {wynik.miesiac}: {formatuj_kwote(wynik.skladka)} zł")
+    return 0
+
+
+def _polecenie_ryczalt_zdrowotna_roczna(args: argparse.Namespace) -> int:
+    """`ryczalt zdrowotna-roczna --rok --miesiace`: roczna składka zdrowotna ryczałtu i dopłata
+    względem wpłat roku (art. 81 ust. 2e i 2g). Ta sama usługa co okno i strona
+    (`uslugi.ryczalt.rozliczenie_zdrowotnej_roku`)."""
+    from eliczydlo.bledy import BladProgramuError
+    from eliczydlo.core.kwoty import formatuj_kwote
+    from eliczydlo.uslugi import ryczalt as uslugi_ryczalt
+
+    if not 1 <= args.rok <= 9999:
+        print(f"BŁĄD: --rok {args.rok} jest poza zakresem 1-9999.")
+        return 1
+    if not 1 <= args.miesiace <= 12:
+        print(f"BŁĄD: --miesiace {args.miesiace} jest poza zakresem 1-12.")
+        return 1
+    _cfg, conn = _otworz_baze(args)
+    try:
+        wynik = uslugi_ryczalt.rozliczenie_zdrowotnej_roku(conn, rok=args.rok, miesiace=args.miesiace)
+    except BladProgramuError as blad:
+        print(f"BŁĄD: {blad}")
+        return 1
+    finally:
+        conn.close()
+    print(f"Przychód ewidencji za {wynik.rok}: {formatuj_kwote(wynik.przychod_roku)} zł")
+    print(f"Składka zdrowotna roczna: {formatuj_kwote(wynik.skladka_roczna)} zł")
+    print(f"Zapłacono w roku: {formatuj_kwote(wynik.zaplacona)} zł")
+    print(f"Dopłata (ujemna oznacza nadpłatę): {formatuj_kwote(wynik.doplata)} zł")
+    return 0
+
+
 def _polecenie_ryczalt_jpk_ewp(args: argparse.Namespace) -> int:
     """`ryczalt jpk-ewp --od --do`: JPK_EWP(4) za okres, z walidacją XSD przed zapisem.
     Ta sama usługa co okno i strona (`uslugi.ryczalt.zapisz_jpk_ewp`, adapter
@@ -15256,6 +15328,21 @@ def _uruchom(argv: list[str] | None = None) -> int:
         action="store_true",
         help="CelZlozenia 2 (korekta obligatoryjnego JPK za rok): tylko po zapisanym pierwszym pliku za ten rok",
     )
+    ryczalt_zaliczka_parser = ryczalt_sub.add_parser(
+        "zaliczka", help="ryczałt za miesiąc z ewidencji po odliczeniu składki zdrowotnej (art. 21 ust. 1)"
+    )
+    ryczalt_zaliczka_parser.add_argument("--miesiac", required=True, metavar="RRRR-MM")
+    ryczalt_zdrowotna_parser = ryczalt_sub.add_parser(
+        "zdrowotna", help="składka zdrowotna ryczałtu za miesiąc (art. 81 ust. 2f)"
+    )
+    ryczalt_zdrowotna_parser.add_argument("--miesiac", required=True, metavar="RRRR-MM")
+    ryczalt_roczna_parser = ryczalt_sub.add_parser(
+        "zdrowotna-roczna", help="roczna składka zdrowotna ryczałtu i dopłata (art. 81 ust. 2e i 2g)"
+    )
+    ryczalt_roczna_parser.add_argument("--rok", type=int, required=True)
+    ryczalt_roczna_parser.add_argument(
+        "--miesiace", type=int, required=True, metavar="1-12", help="miesiące podlegania ubezpieczeniu w roku"
+    )
 
     import_parser = subparsers.add_parser(
         "import-historii", help="import historii z innego programu (faktury FA(3))"
@@ -16146,6 +16233,12 @@ def _uruchom(argv: list[str] | None = None) -> int:
             return _polecenie_ryczalt_ewidencja(args)
         if args.ryczalt_polecenie == "jpk-ewp":
             return _polecenie_ryczalt_jpk_ewp(args)
+        if args.ryczalt_polecenie == "zaliczka":
+            return _polecenie_ryczalt_zaliczka(args)
+        if args.ryczalt_polecenie == "zdrowotna":
+            return _polecenie_ryczalt_zdrowotna(args)
+        if args.ryczalt_polecenie == "zdrowotna-roczna":
+            return _polecenie_ryczalt_zdrowotna_roczna(args)
 
     if args.polecenie == "straty" and args.straty_polecenie is not None:
         # Strata z art. 9 to strata ze źródła działalności, więc JDG z KPiR;

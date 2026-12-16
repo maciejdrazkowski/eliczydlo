@@ -9,6 +9,7 @@ stały, żeby okno i strona rozpoznawały ją bez czytania treści.
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from datetime import date
 from decimal import ROUND_HALF_UP, Decimal
 
@@ -152,3 +153,40 @@ def podstawa_roczna_zdrowotna_ryczalt(rok: int, miesiace: int, przychody_roku: D
     wynagrodzenie = przecietne_wynagrodzenie_iv_kw(rok)
     procent = _procent_przecietnego(przychody_roku, na_dzien)
     return (wynagrodzenie * procent * miesiace).quantize(_GROSZ, rounding=ROUND_HALF_UP)
+
+
+def skladka_roczna_zdrowotna_ryczalt(rok: int, miesiace: int, przychody_roku: Decimal) -> Decimal:
+    """Roczna składka zdrowotna ryczałtu (art. 81 ust. 2e i 2g): podstawa z
+    `podstawa_roczna_zdrowotna_ryczalt` razy stawka 9 %, do grosza. Dopłata to ta kwota
+    minus składki zapłacone w roku; odejmuje ją wołający."""
+    podstawa = podstawa_roczna_zdrowotna_ryczalt(rok, miesiace, przychody_roku)
+    stawka = rr.wartosc(rr.SKLADKA_ZDROWOTNA_STAWKA_OGOLNA, date(rok, 1, 1))
+    return (podstawa * stawka).quantize(_GROSZ, rounding=ROUND_HALF_UP)
+
+
+def odliczenie_zdrowotnej(
+    zaplacona_narastajaco: Decimal, odliczona_wczesniej: Decimal, przychod_miesiaca: Decimal
+) -> Decimal:
+    """Odliczenie za miesiąc z art. 11 ust. 1a: 50 % składek zdrowotnych zapłaconych
+    narastająco w roku, minus to, co odliczono w poprzednich miesiącach. Nie więcej niż
+    przychód miesiąca i nie poniżej zera; nadwyżka przechodzi na kolejne miesiące, bo
+    odliczenie dotyczy składek zapłaconych w roku, a nie w miesiącu."""
+    limit_roku = (zaplacona_narastajaco * Decimal("0.5")).quantize(_GROSZ, rounding=ROUND_HALF_UP)
+    return max(min(limit_roku - odliczona_wczesniej, przychod_miesiaca), Decimal("0")).quantize(
+        _GROSZ, rounding=ROUND_HALF_UP
+    )
+
+
+def zaliczka_miesieczna(przychody: Sequence[tuple[Decimal, Decimal]], odliczenie: Decimal) -> Decimal:
+    """Ryczałt za miesiąc (art. 21 ust. 1): kwota każdego wiersza ewidencji razy jego stawka
+    (`przychody` to pary kwota, stawka ułamkowa). Odliczenie z art. 11 ust. 1a rozkłada się
+    na wiersze proporcjonalnie do kwot (art. 11 ust. 3). Wynik do grosza, nigdy poniżej zera:
+    miesiąc bez dodatniego przychodu nie daje zwrotu podatku."""
+    razem = sum((kwota for kwota, _ in przychody), Decimal("0"))
+    if razem <= 0:
+        return Decimal("0.00")
+    podatek = sum(
+        ((kwota - odliczenie * kwota / razem) * stawka for kwota, stawka in przychody),
+        Decimal("0"),
+    )
+    return max(podatek, Decimal("0")).quantize(_GROSZ, rounding=ROUND_HALF_UP)

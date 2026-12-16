@@ -13,6 +13,7 @@ zegara, więc testy i ponowne wygenerowanie dają ten sam wynik.
 
 from __future__ import annotations
 
+import calendar
 import hashlib
 import json
 import re
@@ -31,6 +32,7 @@ from eliczydlo.core.transakcja import transakcja
 from eliczydlo.jpk import ewp as jpk_ewp
 from eliczydlo.podatki import profil as podatki_profil
 from eliczydlo.podatki import ryczalt as podatki_ryczalt
+from eliczydlo.podatki import wplaty as podatki_wplaty
 from eliczydlo.uslugi.wejscie import operacja
 
 if TYPE_CHECKING:
@@ -638,6 +640,124 @@ def zapisz_jpk_ewp(
         suma=suma,
         sha256=skrot,
         cel_zlozenia=cel,
+    )
+
+
+@dataclass(frozen=True)
+class ZaliczkaRyczaltu:
+    miesiac: str
+    #: Suma kwot wierszy ewidencji za miesiąc, przed odliczeniem składki.
+    przychod: Decimal
+    odliczenie_zdrowotnej: Decimal
+    zaliczka: Decimal
+
+
+@dataclass(frozen=True)
+class SkladkaZdrowotnaRyczaltu:
+    miesiac: str
+    #: Przychody roku od 1 stycznia do końca miesiąca; od nich liczy się składka (art. 81 ust. 2f).
+    przychod_narastajaco: Decimal
+    skladka: Decimal
+
+
+@dataclass(frozen=True)
+class RozliczenieZdrowotnejRyczaltu:
+    rok: int
+    miesiace: int
+    przychod_roku: Decimal
+    skladka_roczna: Decimal
+    #: Suma wpłat składki zdrowotnej, których dzień wpłaty mieści się w roku.
+    zaplacona: Decimal
+
+    @property
+    def doplata(self) -> Decimal:
+        return self.skladka_roczna - self.zaplacona
+
+
+def _rok_i_miesiac(miesiac: str) -> tuple[int, int]:
+    podatki_wplaty.sprawdz_okres(miesiac)
+    rok, nr = int(miesiac[:4]), int(miesiac[5:7])
+    if not 1 <= nr <= 12:
+        raise NieprawidloweDaneError(
+            f"Miesiąc „{miesiac}” ma numer spoza zakresu 01 do 12.", kod="ryczalt.miesiac_zly"
+        )
+    return rok, nr
+
+
+def _ostatni_dzien_miesiaca(rok: int, nr: int) -> date:
+    return date(rok, nr, calendar.monthrange(rok, nr)[1])
+
+
+def _suma_kwot(wiersze: tuple[PrzychodRyczaltu, ...]) -> Decimal:
+    return sum((w.kwota for w in wiersze), Decimal("0"))
+
+
+def _zaliczki_roku_do(conn: sqlite3.Connection, rok: int, nr: int) -> list[ZaliczkaRyczaltu]:
+    """Zaliczki za każdy miesiąc od stycznia do `nr` włącznie. Odliczenie składki zdrowotnej
+    (art. 11 ust. 1a) idzie narastająco, więc miesiąc liczy się po poprzednich."""
+    odliczona = Decimal("0")
+    wyniki: list[ZaliczkaRyczaltu] = []
+    for m in range(1, nr + 1):
+        okres = f"{rok}-{m:02d}"
+        wiersze = _wiersze(conn, date(rok, m, 1), _ostatni_dzien_miesiaca(rok, m))
+        przychod = _suma_kwot(wiersze)
+        zaplacona = podatki_wplaty.suma_zaplacona_do_miesiaca(
+            conn, rodzaj=podatki_wplaty.RODZAJ_SKLADKA_ZDROWOTNA, rok=rok, do_miesiaca=okres
+        )
+        odliczenie = podatki_ryczalt.odliczenie_zdrowotnej(zaplacona, odliczona, przychod)
+        odliczona += odliczenie
+        przychody = tuple((w.kwota, Decimal(w.stawka_procent) / Decimal("100")) for w in wiersze)
+        wyniki.append(
+            ZaliczkaRyczaltu(
+                miesiac=okres,
+                przychod=przychod,
+                odliczenie_zdrowotnej=odliczenie,
+                zaliczka=podatki_ryczalt.zaliczka_miesieczna(przychody, odliczenie),
+            )
+        )
+    return wyniki
+
+
+def zaliczka_miesiaca(conn: sqlite3.Connection, *, miesiac: str) -> ZaliczkaRyczaltu:
+    """Ryczałt za `miesiac` (RRRR-MM) z ewidencji (art. 21 ust. 1) po odliczeniu 50 % składek
+    zdrowotnych zapłaconych do końca miesiąca (art. 11 ust. 1a). Wymaga formy ryczałtu na
+    pierwszy dzień miesiąca. Czysty odczyt."""
+    rok, nr = _rok_i_miesiac(miesiac)
+    _wymaga_formy_ryczalt(conn, date(rok, nr, 1))
+    return _zaliczki_roku_do(conn, rok, nr)[-1]
+
+
+def skladka_zdrowotna_miesiaca(conn: sqlite3.Connection, *, miesiac: str) -> SkladkaZdrowotnaRyczaltu:
+    """Składka zdrowotna ryczałtu należna za `miesiac` (RRRR-MM), liczona od przychodów
+    narastająco od stycznia do końca tego miesiąca (art. 81 ust. 2f). Czysty odczyt."""
+    rok, nr = _rok_i_miesiac(miesiac)
+    _wymaga_formy_ryczalt(conn, date(rok, nr, 1))
+    przychod = _suma_kwot(_wiersze(conn, date(rok, 1, 1), _ostatni_dzien_miesiaca(rok, nr)))
+    return SkladkaZdrowotnaRyczaltu(
+        miesiac=miesiac,
+        przychod_narastajaco=przychod,
+        skladka=podatki_ryczalt.skladka_zdrowotna_ryczalt_miesieczna(rok, przychod),
+    )
+
+
+def rozliczenie_zdrowotnej_roku(
+    conn: sqlite3.Connection, *, rok: int, miesiace: int
+) -> RozliczenieZdrowotnejRyczaltu:
+    """Roczna składka zdrowotna ryczałtu (art. 81 ust. 2e i 2g) i dopłata względem wpłat
+    roku. `miesiace` to liczba miesięcy podlegania ubezpieczeniu w roku; program nie wyprowadza
+    jej z ewidencji, więc podaje ją wołający. Czysty odczyt."""
+    _wymaga_formy_ryczalt(conn, date(rok, 1, 1))
+    przychod = _suma_kwot(_wiersze(conn, date(rok, 1, 1), date(rok, 12, 31)))
+    skladka_roczna = podatki_ryczalt.skladka_roczna_zdrowotna_ryczalt(rok, miesiace, przychod)
+    zaplacona = podatki_wplaty.suma_zaplacona_do_miesiaca(
+        conn, rodzaj=podatki_wplaty.RODZAJ_SKLADKA_ZDROWOTNA, rok=rok, do_miesiaca=f"{rok}-12"
+    )
+    return RozliczenieZdrowotnejRyczaltu(
+        rok=rok,
+        miesiace=miesiace,
+        przychod_roku=przychod,
+        skladka_roczna=skladka_roczna,
+        zaplacona=zaplacona,
     )
 
 

@@ -248,3 +248,33 @@ def test_punkt_poza_wersja_odmawia_zdaniem_i_nie_zapisuje(repo, capsys, punkt):
     assert "art. 12 ust. 1" in wyjscie
     assert "Wpis nie został zapisany." in wyjscie
     assert _wiersze_w_bazie(repo) == 0
+
+
+def test_zaliczka_z_cli_pokazuje_ryczalt_z_ewidencji(repo, capsys):
+    assert _uruchom(repo, "ryczalt", "przychod", "dodaj", "--data", "2026-03-01", "--kwota", "10000", "--punkt", "2b", "--dowod", "FV/1") == 0
+    capsys.readouterr()
+    # Bez wpłaty składki nie ma czego odliczyć: 10 000 zł × 12 % = 1 200,00 zł.
+    assert _uruchom(repo, "ryczalt", "zaliczka", "--miesiac", "2026-03") == 0
+    wyjscie = capsys.readouterr().out
+    assert "Zaliczka ryczałtu (art. 21 ust. 1): 1200,00 zł" in wyjscie
+
+
+def test_zdrowotna_miesieczna_z_cli_liczy_od_przychodu_narastajaco(repo, capsys):
+    assert _uruchom(repo, "ryczalt", "przychod", "dodaj", "--data", "2026-07-01", "--kwota", "80000", "--punkt", "2b", "--dowod", "FV/7") == 0
+    capsys.readouterr()
+    # 80 000 zł narastająco to przedział 100 % przeciętnego wynagrodzenia: 830,58 zł.
+    assert _uruchom(repo, "ryczalt", "zdrowotna", "--miesiac", "2026-07") == 0
+    wyjscie = capsys.readouterr().out
+    assert "Składka zdrowotna za 2026-07: 830,58 zł" in wyjscie
+
+
+def test_zdrowotna_roczna_z_cli_odmawia_2027_zdaniem(repo, capsys):
+    assert _uruchom(repo, "ryczalt", "zdrowotna-roczna", "--rok", "2027", "--miesiace", "12") == 1
+    wyjscie = capsys.readouterr().out
+    assert "BŁĄD:" in wyjscie
+    assert "przeciętnego wynagrodzenia" in wyjscie
+
+
+def test_zdrowotna_roczna_z_cli_odmawia_miesiace_spoza_zakresu(repo, capsys):
+    assert _uruchom(repo, "ryczalt", "zdrowotna-roczna", "--rok", "2026", "--miesiace", "13") == 1
+    assert "poza zakresem 1-12" in capsys.readouterr().out
