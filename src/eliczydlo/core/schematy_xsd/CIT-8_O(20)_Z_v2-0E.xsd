@@ -1,0 +1,1262 @@
+<?xml version="1.0" encoding="utf-8"?>
+<xsd:schema xmlns:xsd="http://www.w3.org/2001/XMLSchema" xmlns:cz8o="http://crd.gov.pl/xml/schematy/dziedzinowe/mf/2026/10/01/eD/CIT8O/" xmlns:etd="http://crd.gov.pl/xml/schematy/dziedzinowe/mf/2022/09/13/eD/DefinicjeTypy/" targetNamespace="http://crd.gov.pl/xml/schematy/dziedzinowe/mf/2026/10/01/eD/CIT8O/" elementFormDefault="qualified" attributeFormDefault="unqualified" xml:lang="pl">
+	<xsd:import namespace="http://crd.gov.pl/xml/schematy/dziedzinowe/mf/2022/09/13/eD/DefinicjeTypy/" schemaLocation="http://crd.gov.pl/xml/schematy/dziedzinowe/mf/2022/09/13/eD/DefinicjeTypy/StrukturyDanych_v12-0E.xsd"/>
+	<!--Załącznik do zeznania CIT-8.-->
+	<xsd:complexType name="TNaglowek_CIT-8_O">
+		<xsd:annotation>
+			<xsd:documentation>Nagłówek deklaracji</xsd:documentation>
+		</xsd:annotation>
+		<xsd:sequence>
+			<xsd:element name="KodFormularza">
+				<xsd:complexType>
+					<xsd:simpleContent>
+						<xsd:extension base="cz8o:TKodFormularza_CIT-8_O">
+							<xsd:attribute name="kodSystemowy" type="xsd:string" use="required" fixed="CIT8/O (20)"/>
+							<xsd:attribute name="wersjaSchemy" type="xsd:string" use="required" fixed="2-0E"/>
+						</xsd:extension>
+					</xsd:simpleContent>
+				</xsd:complexType>
+			</xsd:element>
+			<xsd:element name="WariantFormularza">
+				<xsd:simpleType>
+					<xsd:restriction base="xsd:byte">
+						<xsd:enumeration value="20"/>
+					</xsd:restriction>
+				</xsd:simpleType>
+			</xsd:element>
+			<xsd:element name="OkresOd">
+				<xsd:complexType>
+					<xsd:simpleContent>
+						<xsd:extension base="cz8o:TLData">
+							<xsd:attribute name="poz" type="xsd:string" use="required" fixed="P_4"/>
+						</xsd:extension>
+					</xsd:simpleContent>
+				</xsd:complexType>
+			</xsd:element>
+			<xsd:element name="OkresDo">
+				<xsd:complexType>
+					<xsd:simpleContent>
+						<xsd:extension base="cz8o:TLData">
+							<xsd:attribute name="poz" type="xsd:string" use="required" fixed="P_5"/>
+						</xsd:extension>
+					</xsd:simpleContent>
+				</xsd:complexType>
+			</xsd:element>
+		</xsd:sequence>
+	</xsd:complexType>
+	<xsd:simpleType name="TLData">
+		<xsd:annotation>
+			<xsd:documentation>Ograniczenie dla daty</xsd:documentation>
+		</xsd:annotation>
+		<xsd:restriction base="etd:TData">
+			<xsd:minInclusive value="2025-01-01"/>
+		</xsd:restriction>
+	</xsd:simpleType>
+	<xsd:simpleType name="TKodFormularza_CIT-8_O">
+		<xsd:annotation>
+			<xsd:documentation>Symbol wzoru formularza</xsd:documentation>
+		</xsd:annotation>
+		<xsd:restriction base="xsd:string">
+			<xsd:enumeration value="CIT-8/O"/>
+		</xsd:restriction>
+	</xsd:simpleType>
+	<xsd:element name="Zalacznik_CIT-8_O">
+		<xsd:annotation>
+			<xsd:documentation>Informacja o odliczeniach od dochodu i od podatku oraz o dochodach (przychodach) wolnych od podatku</xsd:documentation>
+		</xsd:annotation>
+		<xsd:complexType>
+			<xsd:sequence>
+				<xsd:element name="Naglowek" type="cz8o:TNaglowek_CIT-8_O"/>
+				<xsd:element name="PozycjeSzczegolowe">
+					<xsd:annotation>
+						<xsd:documentation>Dochody (przychody) wolne od podatku i odliczenia od dochodu, odliczenia z tytułu wydatków inwestycyjnych, odliczenia od podstawy opodatkowania, zwolnienia, zaniechania, obniżki i odliczenia od podatku, dane informacyjne</xsd:documentation>
+					</xsd:annotation>
+					<xsd:complexType>
+						<xsd:sequence>
+							<!--B. Dochody (przychody) wolne od podatku i odliczenia od dochodu-->
+							<!-- -->
+							<!--B.1. Dochody (przychody) wolne od podatku-->
+							<xsd:element name="P_7" type="etd:TKwota2Nieujemna" minOccurs="0">
+								<xsd:annotation>
+									<xsd:documentation>Dochody (przychody) wolne od podatku, przeznaczone na cele statutowe lub inne cele wymienione w art. 17 ust. 1 pkt 4d, 4g-4u, 5a, 26, 37, 42, 43, 45 i 46 ustawy - Dochody (przychody) z zysków kapitałowych</xsd:documentation>
+								</xsd:annotation>
+							</xsd:element>
+							<xsd:element name="P_8" type="etd:TKwota2Nieujemna" minOccurs="0">
+								<xsd:annotation>
+									<xsd:documentation>Dochody (przychody) wolne od podatku, przeznaczone na cele statutowe lub inne cele wymienione w art. 17 ust. 1 pkt 4d, 4g-4u, 5a, 26, 37, 42, 43, 45 i 46 ustawy - Dochody (przychody) z innych źródeł przychodów</xsd:documentation>
+								</xsd:annotation>
+							</xsd:element>
+							<xsd:element name="P_9" type="etd:TKwota2Nieujemna" minOccurs="0">
+								<xsd:annotation>
+									<xsd:documentation>Dochody z tytułu sprzedaży całości, części nieruchomości lub udziału w nieruchomości wchodzącej w skład gospodarstwa rolnego - wolne od podatku na podstawie art. 17 ust. 1 pkt 1 ustawy - Dochody (przychody) z zysków kapitałowych</xsd:documentation>
+								</xsd:annotation>
+							</xsd:element>
+							<xsd:element name="P_10" type="etd:TKwota2Nieujemna" minOccurs="0">
+								<xsd:annotation>
+									<xsd:documentation>Dochody z tytułu sprzedaży całości, części nieruchomości lub udziału w nieruchomości wchodzącej w skład gospodarstwa rolnego - wolne od podatku na podstawie art. 17 ust. 1 pkt 1 ustawy - Dochody (przychody) z innych źródeł przychodów</xsd:documentation>
+								</xsd:annotation>
+							</xsd:element>
+							<xsd:element name="P_11" type="etd:TKwota2Nieujemna" minOccurs="0">
+								<xsd:annotation>
+									<xsd:documentation>Dochody wolne od podatku na podstawie art. 17 ust. 1 pkt 3 ustawy osiągane poza RP, jeżeli umowa międzynarodowa tak stanowi - Dochody (przychody) z zysków kapitałowych</xsd:documentation>
+								</xsd:annotation>
+							</xsd:element>
+							<xsd:element name="P_12" type="etd:TKwota2Nieujemna" minOccurs="0">
+								<xsd:annotation>
+									<xsd:documentation>Dochody wolne od podatku na podstawie art. 17 ust. 1 pkt 3 ustawy osiągane poza RP, jeżeli umowa międzynarodowa tak stanowi - Dochody (przychody) z innych źródeł przychodów</xsd:documentation>
+								</xsd:annotation>
+							</xsd:element>
+							<xsd:element name="P_13" type="etd:TKwota2Nieujemna" minOccurs="0">
+								<xsd:annotation>
+									<xsd:documentation>Dochody (przychody) wolne od podatku na podstawie art. 17 ust. 1 pkt 4 ustawy w części przeznaczonej na cele statutowe - Dochody (przychody) z zysków kapitałowych</xsd:documentation>
+								</xsd:annotation>
+							</xsd:element>
+							<xsd:element name="P_14" type="etd:TKwota2Nieujemna" minOccurs="0">
+								<xsd:annotation>
+									<xsd:documentation>Dochody (przychody) wolne od podatku na podstawie art. 17 ust. 1 pkt 4 ustawy w części przeznaczonej na cele statutowe - Dochody (przychody) z innych źródeł przychodów</xsd:documentation>
+								</xsd:annotation>
+							</xsd:element>
+							<xsd:element name="P_15" type="etd:TKwota2Nieujemna" minOccurs="0">
+								<xsd:annotation>
+									<xsd:documentation>Dochody kościelnych osób prawnych oraz dochody spółek, których jedynymi udziałowcami są kościelne osoby prawne - wolne od podatku na podstawie art. 17 ust. 1 pkt 4a i 4b ustawy - Dochody (przychody) z zysków kapitałowych</xsd:documentation>
+								</xsd:annotation>
+							</xsd:element>
+							<xsd:element name="P_16" type="etd:TKwota2Nieujemna" minOccurs="0">
+								<xsd:annotation>
+									<xsd:documentation>Dochody kościelnych osób prawnych oraz dochody spółek, których jedynymi udziałowcami są kościelne osoby prawne - wolne od podatku na podstawie art. 17 ust. 1 pkt 4a i 4b ustawy - Dochody (przychody) z innych źródeł przychodów</xsd:documentation>
+								</xsd:annotation>
+							</xsd:element>
+							<xsd:element name="P_17" type="etd:TKwota2Nieujemna" minOccurs="0">
+								<xsd:annotation>
+									<xsd:documentation>Dochody spółek, których udziałowcami (akcjonariuszami) są wyłącznie organizacje działające na podstawie ustawy - Prawo o stowarzyszeniach - wolne od podatku na podstawie art. 17 ust. 1 pkt 5 ustawy - Dochody (przychody) z zysków kapitałowych</xsd:documentation>
+								</xsd:annotation>
+							</xsd:element>
+							<xsd:element name="P_18" type="etd:TKwota2Nieujemna" minOccurs="0">
+								<xsd:annotation>
+									<xsd:documentation>Dochody spółek, których udziałowcami (akcjonariuszami) są wyłącznie organizacje działające na podstawie ustawy - Prawo o stowarzyszeniach - wolne od podatku na podstawie art. 17 ust. 1 pkt 5 ustawy - Dochody (przychody) z innych źródeł przychodów</xsd:documentation>
+								</xsd:annotation>
+							</xsd:element>
+							<xsd:element name="P_19" type="etd:TKwota2Nieujemna" minOccurs="0">
+								<xsd:annotation>
+									<xsd:documentation>Dochody organizacji pożytku publicznego - wolne od podatku na podstawie art. 17 ust. 1 pkt 6c ustawy, w części przeznaczonej na działalność statutową, z wyłączeniem działalności gospodarczej - Dochody (przychody) z zysków kapitałowych</xsd:documentation>
+								</xsd:annotation>
+							</xsd:element>
+							<xsd:element name="P_20" type="etd:TKwota2Nieujemna" minOccurs="0">
+								<xsd:annotation>
+									<xsd:documentation>Dochody organizacji pożytku publicznego - wolne od podatku na podstawie art. 17 ust. 1 pkt 6c ustawy, w części przeznaczonej na działalność statutową, z wyłączeniem działalności gospodarczej - Dochody (przychody) z innych źródeł przychodów</xsd:documentation>
+								</xsd:annotation>
+							</xsd:element>
+							<xsd:element name="P_21" type="etd:TKwota2Nieujemna" minOccurs="0">
+								<xsd:annotation>
+									<xsd:documentation>Dochody z działalności pozarolniczej i z działów specjalnych produkcji rolnej - wolne od podatku na podstawie art. 17 ust. 1 pkt 15 ustawy - Dochody (przychody) z zysków kapitałowych</xsd:documentation>
+								</xsd:annotation>
+							</xsd:element>
+							<xsd:element name="P_22" type="etd:TKwota2Nieujemna" minOccurs="0">
+								<xsd:annotation>
+									<xsd:documentation>Dochody z działalności pozarolniczej i z działów specjalnych produkcji rolnej - wolne od podatku na podstawie art. 17 ust. 1 pkt 15 ustawy - Dochody (przychody) z innych źródeł przychodów</xsd:documentation>
+								</xsd:annotation>
+							</xsd:element>
+							<xsd:element name="P_23" type="etd:TKwota2Nieujemna" minOccurs="0">
+								<xsd:annotation>
+									<xsd:documentation>Dotacje, subwencje, dopłaty i inne nieodpłatne świadczenia - wolne od podatku na podstawie art. 17 ust. 1 pkt 21 ustawy - Dochody (przychody) z zysków kapitałowych</xsd:documentation>
+								</xsd:annotation>
+							</xsd:element>
+							<xsd:element name="P_24" type="etd:TKwota2Nieujemna" minOccurs="0">
+								<xsd:annotation>
+									<xsd:documentation>Dotacje, subwencje, dopłaty i inne nieodpłatne świadczenia - wolne od podatku na podstawie art. 17 ust. 1 pkt 21 ustawy - Dochody (przychody) z innych źródeł przychodów</xsd:documentation>
+								</xsd:annotation>
+							</xsd:element>
+							<xsd:element name="P_25" type="etd:TKwota2Nieujemna" minOccurs="0">
+								<xsd:annotation>
+									<xsd:documentation>Dochody wolne od podatku na podstawie art. 17 ust. 1 pkt 23 i 24 ustawy - Dochody (przychody) z zysków kapitałowych</xsd:documentation>
+								</xsd:annotation>
+							</xsd:element>
+							<xsd:element name="P_26" type="etd:TKwota2Nieujemna" minOccurs="0">
+								<xsd:annotation>
+									<xsd:documentation>Dochody wolne od podatku na podstawie art. 17 ust. 1 pkt 23 i 24 ustawy - Dochody (przychody) z innych źródeł przychodów</xsd:documentation>
+								</xsd:annotation>
+							</xsd:element>
+							<xsd:element name="P_27" minOccurs="0">
+								<xsd:annotation>
+									<xsd:documentation>Dochody wolne od podatku zgodnie z art. 17 ust. 1 pkt 34 ustawy, uzyskane z działalności gospodarczej prowadzonej na terenie specjalnej strefy ekonomicznej lub dochody wolne od 
+podatku zgodnie z art. 17 ust. 1 pkt 34a ustawy uzyskane z działalności gospodarczej osiągnięte z realizacji nowej inwestycji określonej w decyzji o wsparciu - Dochody (przychody) z zysków kapitałowych</xsd:documentation>
+								</xsd:annotation>
+								<xsd:simpleType>
+									<xsd:restriction base="etd:TKwota2Nieujemna">
+										<xsd:enumeration value="0"/>
+									</xsd:restriction>
+								</xsd:simpleType>
+							</xsd:element>
+							<xsd:element name="P_28" type="etd:TKwota2Nieujemna" minOccurs="0">
+								<xsd:annotation>
+									<xsd:documentation>Dochody wolne od podatku zgodnie z art. 17 ust. 1 pkt 34 ustawy, uzyskane z działalności gospodarczej prowadzonej na terenie specjalnej strefy ekonomicznej lub dochody wolne od 
+podatku zgodnie z art. 17 ust. 1 pkt 34a ustawy uzyskane z działalności gospodarczej osiągnięte z realizacji nowej inwestycji określonej w decyzji o wsparciu - Dochody (przychody) z innych źródeł przychodów</xsd:documentation>
+								</xsd:annotation>
+								<!--Nie wykazuje się dochodów wolnych od podatku, które podatnik odliczył w CIT/IP.-->
+								<!-- -->
+								<!--Wypełniają podatnicy, którzy prawo do zwolnienia nabyli po dniu 31 grudnia 2000 r.-->
+							</xsd:element>
+							<xsd:element name="P_29" type="etd:TKwota2Nieujemna" minOccurs="0">
+								<xsd:annotation>
+									<xsd:documentation>Dopłaty bezpośrednie stosowane w ramach Wspólnej Polityki Rolnej Unii Europejskiej - wolne od podatku na podstawie art. 17 ust. 1 pkt 36 ustawy - Dochody (przychody) z zysków kapitałowych</xsd:documentation>
+								</xsd:annotation>
+							</xsd:element>
+							<xsd:element name="P_30" type="etd:TKwota2Nieujemna" minOccurs="0">
+								<xsd:annotation>
+									<xsd:documentation>Dopłaty bezpośrednie stosowane w ramach Wspólnej Polityki Rolnej Unii Europejskiej - wolne od podatku na podstawie art. 17 ust. 1 pkt 36 ustawy - Dochody (przychody) z innych źródeł przychodów</xsd:documentation>
+								</xsd:annotation>
+							</xsd:element>
+							<xsd:element name="P_31" type="etd:TKwota2Nieujemna" minOccurs="0">
+								<xsd:annotation>
+									<xsd:documentation>Umorzone należności i wierzytelności przypadające agencjom płatniczym w ramach Wspólnej Polityki Rolnej - wolne od podatku na podstawie art. 17 ust. 1 pkt 36a ustawy - Dochody (przychody) z zysków kapitałowych</xsd:documentation>
+								</xsd:annotation>
+							</xsd:element>
+							<xsd:element name="P_32" type="etd:TKwota2Nieujemna" minOccurs="0">
+								<xsd:annotation>
+									<xsd:documentation>Umorzone należności i wierzytelności przypadające agencjom płatniczym w ramach Wspólnej Polityki Rolnej - wolne od podatku na podstawie art. 17 ust. 1 pkt 36a ustawy - Dochody (przychody) z innych źródeł przychodów</xsd:documentation>
+								</xsd:annotation>
+							</xsd:element>
+							<xsd:element name="P_33" type="etd:TKwota2Nieujemna" minOccurs="0">
+								<xsd:annotation>
+									<xsd:documentation>Dochody związków zawodowych, społeczno-zawodowych organizacji rolników, izb rolniczych, izb gospodarczych, organizacji samorządu gospodarczego rzemiosła, spółdzielczych związków rewizyjnych, organizacji pracodawców, partii politycznych, europejskich partii politycznych, europejskich fundacji politycznych oraz dochody kół gospodyń wiejskich - wolne od podatku na podstawie art. 17 ust. 1 pkt 39 i 39a ustawy - Dochody (przychody) z zysków kapitałowych</xsd:documentation>
+								</xsd:annotation>
+							</xsd:element>
+							<xsd:element name="P_34" type="etd:TKwota2Nieujemna" minOccurs="0">
+								<xsd:annotation>
+									<xsd:documentation>Dochody związków zawodowych, społeczno-zawodowych organizacji rolników, izb rolniczych, izb gospodarczych, organizacji samorządu gospodarczego rzemiosła, spółdzielczych związków rewizyjnych, organizacji pracodawców, partii politycznych, europejskich partii politycznych, europejskich fundacji politycznych oraz dochody kół gospodyń wiejskich - wolne od podatku na podstawie art. 17 ust. 1 pkt 39 i 39a ustawy - Dochody (przychody) z innych źródeł przychodów</xsd:documentation>
+								</xsd:annotation>
+							</xsd:element>
+							<xsd:element name="P_35" type="etd:TKwota2Nieujemna" minOccurs="0">
+								<xsd:annotation>
+									<xsd:documentation>Składki członkowskie członków organizacji politycznych, społecznych i zawodowych na podstawie art. 17 ust. 1 pkt 40 ustawy - Dochody (przychody) z zysków kapitałowych</xsd:documentation>
+								</xsd:annotation>
+							</xsd:element>
+							<xsd:element name="P_36" type="etd:TKwota2Nieujemna" minOccurs="0">
+								<xsd:annotation>
+									<xsd:documentation>Składki członkowskie członków organizacji politycznych, społecznych i zawodowych na podstawie art. 17 ust. 1 pkt 40 ustawy - Dochody (przychody) z innych źródeł przychodów</xsd:documentation>
+								</xsd:annotation>
+							</xsd:element>
+							<xsd:element name="P_37" type="etd:TKwota2Nieujemna" minOccurs="0">
+								<xsd:annotation>
+									<xsd:documentation>Dochody spółdzielni mieszkaniowych, wspólnot mieszkaniowych, towarzystw budownictwa społecznego oraz samorządowych jednostek organizacyjnych prowadzących działalność w zakresie gospodarki mieszkaniowej uzyskane z gospodarki zasobami mieszkaniowymi - wolne od podatku na podstawie art. 17 ust. 1 pkt 44 ustawy - w części przeznaczonej na cele związane z utrzymaniem tych zasobów - Dochody (przychody) z zysków kapitałowych</xsd:documentation>
+								</xsd:annotation>
+							</xsd:element>
+							<xsd:element name="P_38" type="etd:TKwota2Nieujemna" minOccurs="0">
+								<xsd:annotation>
+									<xsd:documentation>Dochody spółdzielni mieszkaniowych, wspólnot mieszkaniowych, towarzystw budownictwa społecznego oraz samorządowych jednostek organizacyjnych prowadzących działalność w zakresie gospodarki mieszkaniowej uzyskane z gospodarki zasobami mieszkaniowymi - wolne od podatku na podstawie art. 17 ust. 1 pkt 44 ustawy - w części przeznaczonej na cele związane z utrzymaniem tych zasobów - Dochody (przychody) z innych źródeł przychodów</xsd:documentation>
+								</xsd:annotation>
+							</xsd:element>
+							<xsd:element name="P_39" type="etd:TKwota2Nieujemna" minOccurs="0">
+								<xsd:annotation>
+									<xsd:documentation>Dotacje otrzymane z budżetu państwa lub budżetu jednostek samorządowych - wolne od podatku na podstawie art. 17 ust. 1 pkt 47 ustawy - Dochody (przychody) z zysków kapitałowych</xsd:documentation>
+								</xsd:annotation>
+							</xsd:element>
+							<xsd:element name="P_40" type="etd:TKwota2Nieujemna" minOccurs="0">
+								<xsd:annotation>
+									<xsd:documentation>Dotacje otrzymane z budżetu państwa lub budżetu jednostek samorządowych - wolne od podatku na podstawie art. 17 ust. 1 pkt 47 ustawy - Dochody (przychody) z innych źródeł przychodów</xsd:documentation>
+								</xsd:annotation>
+							</xsd:element>
+							<xsd:element name="P_41" type="etd:TKwota2Nieujemna" minOccurs="0">
+								<xsd:annotation>
+									<xsd:documentation>Kwoty otrzymane od agencji rządowych lub agencji wykonawczych - wolne od podatku na podstawie art. 17 ust. 1 pkt 48 ustawy - Dochody (przychody) z zysków kapitałowych</xsd:documentation>
+								</xsd:annotation>
+							</xsd:element>
+							<xsd:element name="P_42" type="etd:TKwota2Nieujemna" minOccurs="0">
+								<xsd:annotation>
+									<xsd:documentation>Kwoty otrzymane od agencji rządowych lub agencji wykonawczych - wolne od podatku na podstawie art. 17 ust. 1 pkt 48 ustawy - Dochody (przychody) z innych źródeł przychodów</xsd:documentation>
+								</xsd:annotation>
+							</xsd:element>
+							<xsd:element name="P_43" type="etd:TKwota2Nieujemna" minOccurs="0">
+								<xsd:annotation>
+									<xsd:documentation>Dochody grupy producentów rolnych - wolne od podatku na podstawie art. 17 ust. 1 pkt 49 ustawy - Dochody (przychody) z zysków kapitałowych</xsd:documentation>
+								</xsd:annotation>
+							</xsd:element>
+							<xsd:element name="P_44" type="etd:TKwota2Nieujemna" minOccurs="0">
+								<xsd:annotation>
+									<xsd:documentation>Dochody grupy producentów rolnych - wolne od podatku na podstawie art. 17 ust. 1 pkt 49 ustawy - Dochody (przychody) z innych źródeł przychodów</xsd:documentation>
+								</xsd:annotation>
+							</xsd:element>
+							<xsd:element name="P_45" type="etd:TKwota2Nieujemna" minOccurs="0">
+								<xsd:annotation>
+									<xsd:documentation>Dochody (przychody) z tytułu płatności w ramach programów finansowych z udziałem środków europejskich - wolne od podatku na podstawie art. 17 ust. 1 pkt 52 ustawy - otrzymane z Banku Gospodarstwa Krajowego - Dochody (przychody) z zysków kapitałowych</xsd:documentation>
+								</xsd:annotation>
+							</xsd:element>
+							<xsd:element name="P_46" type="etd:TKwota2Nieujemna" minOccurs="0">
+								<xsd:annotation>
+									<xsd:documentation>Dochody (przychody) z tytułu płatności w ramach programów finansowych z udziałem środków europejskich - wolne od podatku na podstawie art. 17 ust. 1 pkt 52 ustawy - otrzymane z Banku Gospodarstwa Krajowego - Dochody (przychody) z innych źródeł przychodów</xsd:documentation>
+								</xsd:annotation>
+							</xsd:element>
+							<xsd:element name="P_47" type="etd:TKwota2Nieujemna" minOccurs="0">
+								<xsd:annotation>
+									<xsd:documentation>Dochody (przychody) z tytułu środków finansowych, otrzymanych przez uczestnika projektu - wolne od podatku na podstawie art. 17 ust. 1 pkt 53 ustawy - Dochody (przychody) z zysków kapitałowych</xsd:documentation>
+								</xsd:annotation>
+							</xsd:element>
+							<xsd:element name="P_48" type="etd:TKwota2Nieujemna" minOccurs="0">
+								<xsd:annotation>
+									<xsd:documentation>Dochody (przychody) z tytułu środków finansowych, otrzymanych przez uczestnika projektu - wolne od podatku na podstawie art. 17 ust. 1 pkt 53 ustawy - Dochody (przychody) z innych źródeł przychodów</xsd:documentation>
+								</xsd:annotation>
+							</xsd:element>
+							<xsd:element name="P_49" type="etd:TKwota2Nieujemna" minOccurs="0">
+								<xsd:annotation>
+									<xsd:documentation>Wpłaty uczestników systemu ochrony na fundusz pomocowy - wolne od podatku na podstawie art. 17 ust. 1 pkt 56c i 56d ustawy - Dochody (przychody) z zysków kapitałowych</xsd:documentation>
+								</xsd:annotation>
+							</xsd:element>
+							<xsd:element name="P_50" type="etd:TKwota2Nieujemna" minOccurs="0">
+								<xsd:annotation>
+									<xsd:documentation>Wpłaty uczestników systemu ochrony na fundusz pomocowy - wolne od podatku na podstawie art. 17 ust. 1 pkt 56c i 56d ustawy - Dochody (przychody) z innych źródeł przychodów</xsd:documentation>
+								</xsd:annotation>
+							</xsd:element>
+							<xsd:element name="P_51" type="etd:TKwota2Nieujemna" minOccurs="0">
+								<xsd:annotation>
+									<xsd:documentation>Dochody (przychody) wolne od podatku na podstawie art. 17 ust. 1 pkt 57 ustawy - Dochody (przychody) z zysków kapitałowych</xsd:documentation>
+								</xsd:annotation>
+							</xsd:element>
+							<xsd:element name="P_52" type="etd:TKwota2Nieujemna" minOccurs="0">
+								<xsd:annotation>
+									<xsd:documentation>Dochody (przychody) wolne od podatku na podstawie art. 17 ust. 1 pkt 57 ustawy - Dochody (przychody) z innych źródeł przychodów</xsd:documentation>
+								</xsd:annotation>
+							</xsd:element>
+							<xsd:element name="P_53" type="etd:TKwota2Nieujemna" minOccurs="0">
+								<xsd:annotation>
+									<xsd:documentation>Dochody (przychody) wolne od podatku na podstawie art. 17 ust. 1 pkt 58 ustawy - Dochody (przychody) z zysków kapitałowych</xsd:documentation>
+								</xsd:annotation>
+							</xsd:element>
+							<xsd:element name="P_54" type="etd:TKwota2Nieujemna" minOccurs="0">
+								<xsd:annotation>
+									<xsd:documentation>Dochody (przychody) wolne od podatku na podstawie art. 17 ust. 1 pkt 58 ustawy - Dochody (przychody) z innych źródeł przychodów</xsd:documentation>
+								</xsd:annotation>
+							</xsd:element>
+							<xsd:element name="P_55" type="etd:TKwota2Nieujemna" minOccurs="0">
+								<xsd:annotation>
+									<xsd:documentation>Pozostałe dochody (przychody) wolne od podatku na podstawie art. 17 ust. 1 ustawy, z wyjątkiem wymienionych w poz. 7-54 - Dochody (przychody) z zysków kapitałowych</xsd:documentation>
+								</xsd:annotation>
+							</xsd:element>
+							<xsd:element name="P_56" type="etd:TKwota2Nieujemna" minOccurs="0">
+								<xsd:annotation>
+									<xsd:documentation>Pozostałe dochody (przychody) wolne od podatku na podstawie art. 17 ust. 1 ustawy, z wyjątkiem wymienionych w poz. 7-54 - Dochody (przychody) z innych źródeł przychodów</xsd:documentation>
+								</xsd:annotation>
+							</xsd:element>
+							<xsd:element name="P_57" type="etd:TKwota2Nieujemna" minOccurs="0">
+								<xsd:annotation>
+									<xsd:documentation>Dochody wolne od podatku w zakresie określonym ustawą wymienioną w art. 40 ust. 2 pkt 3 ustawy - Dochody (przychody) z zysków kapitałowych</xsd:documentation>
+								</xsd:annotation>
+							</xsd:element>
+							<xsd:element name="P_58" type="etd:TKwota2Nieujemna" minOccurs="0">
+								<xsd:annotation>
+									<xsd:documentation>Dochody wolne od podatku w zakresie określonym ustawą wymienioną w art. 40 ust. 2 pkt 3 ustawy - Dochody (przychody) z innych źródeł przychodów</xsd:documentation>
+								</xsd:annotation>
+							</xsd:element>
+							<xsd:element name="P_59" type="etd:TKwota2Nieujemna" minOccurs="0">
+								<xsd:annotation>
+									<xsd:documentation>Dochody spółek zarządzających specjalnymi strefami ekonomicznymi - wolne od podatku na podstawie przepisów wykonawczych do ustawy z dnia 20 października 1994 r. o specjalnych 
+strefach ekonomicznych (Dz. U. z 2023 r. poz. 1604) - Dochody (przychody) z zysków kapitałowych</xsd:documentation>
+								</xsd:annotation>
+							</xsd:element>
+							<xsd:element name="P_60" type="etd:TKwota2Nieujemna" minOccurs="0">
+								<xsd:annotation>
+									<xsd:documentation>Dochody spółek zarządzających specjalnymi strefami ekonomicznymi - wolne od podatku na podstawie przepisów wykonawczych do ustawy z dnia 20 października 1994 r. o specjalnych 
+strefach ekonomicznych (Dz. U. z 2023 r. poz. 1604) - Dochody (przychody) z innych źródeł przychodów</xsd:documentation>
+								</xsd:annotation>
+							</xsd:element>
+							<xsd:element name="P_61" type="etd:TKwota2Nieujemna" minOccurs="0">
+								<xsd:annotation>
+									<xsd:documentation>Dochody zarządzającego wolne od podatku na podstawie art. 17 ust. 1 pkt 59 ustawy - Dochody (przychody) z zysków kapitałowych</xsd:documentation>
+								</xsd:annotation>
+							</xsd:element>
+							<xsd:element name="P_62" type="etd:TKwota2Nieujemna" minOccurs="0">
+								<xsd:annotation>
+									<xsd:documentation>Dochody zarządzającego wolne od podatku na podstawie art. 17 ust. 1 pkt 59 ustawy - Dochody (przychody) z innych źródeł przychodów</xsd:documentation>
+								</xsd:annotation>
+							</xsd:element>
+							<xsd:element name="P_63" minOccurs="0">
+								<xsd:annotation>
+									<xsd:documentation>Dochody wolne od podatku na podstawie ustawy z dnia 20 października 1994 r. o specjalnych strefach ekonomicznych i przepisów wykonawczych do tej ustawy w oparciu o zezwolenia uzyskane przed dniem 1 stycznia 2001 r., osiągnięte przez podatników, którzy nie wystąpili o zmianę zezwoleń, zgodnie z art. 6 ustawy z dnia 2 października 2003 r. o zmianie ustawy o specjalnych strefach ekonomicznych i niektórych ustaw (Dz. U. poz. 1840, z późn. zm.) - Dochody (przychody) z zysków kapitałowych</xsd:documentation>
+								</xsd:annotation>
+								<xsd:simpleType>
+									<xsd:restriction base="etd:TKwota2Nieujemna">
+										<xsd:enumeration value="0"/>
+									</xsd:restriction>
+								</xsd:simpleType>
+							</xsd:element>
+							<xsd:element name="P_64" type="etd:TKwota2Nieujemna" minOccurs="0">
+								<xsd:annotation>
+									<xsd:documentation>Dochody wolne od podatku na podstawie ustawy z dnia 20 października 1994 r. o specjalnych strefach ekonomicznych i przepisów wykonawczych do tej ustawy w oparciu o zezwolenia uzyskane przed dniem 1 stycznia 2001 r., osiągnięte przez podatników, którzy nie wystąpili o zmianę zezwoleń, zgodnie z art. 6 ustawy z dnia 2 października 2003 r. o zmianie ustawy o specjalnych strefach ekonomicznych i niektórych ustaw (Dz. U. poz. 1840, z późn. zm.) - Dochody (przychody) z innych źródeł przychodów</xsd:documentation>
+								</xsd:annotation>
+							</xsd:element>
+							<xsd:element name="P_65" minOccurs="0">
+								<xsd:annotation>
+									<xsd:documentation>Dochody wolne od podatku na podstawie ustawy z dnia 20 października 1994 r. o specjalnych strefach ekonomicznych i przepisów wykonawczych do tej ustawy w oparciu o zezwolenia uzyskane przed dniem 1 stycznia 2001 r., osiągnięte przez podatników, którzy korzystają ze zwolnienia na podstawie zmienionego zezwolenia i jednocześnie nie przekroczyli maksymalnej dopuszczalnej wielkości pomocy publicznej (art. 5 ustawy wymienionej w poz. 63 i 64) - Dochody (przychody) z zysków kapitałowych</xsd:documentation>
+								</xsd:annotation>
+								<xsd:simpleType>
+									<xsd:restriction base="etd:TKwota2Nieujemna">
+										<xsd:enumeration value="0"/>
+									</xsd:restriction>
+								</xsd:simpleType>
+							</xsd:element>
+							<xsd:element name="P_66" type="etd:TKwota2Nieujemna" minOccurs="0">
+								<xsd:annotation>
+									<xsd:documentation>Dochody wolne od podatku na podstawie ustawy z dnia 20 października 1994 r. o specjalnych strefach ekonomicznych i przepisów wykonawczych do tej ustawy w oparciu o zezwolenia uzyskane przed dniem 1 stycznia 2001 r., osiągnięte przez podatników, którzy korzystają ze zwolnienia na podstawie zmienionego zezwolenia i jednocześnie nie przekroczyli maksymalnej dopuszczalnej wielkości pomocy publicznej (art. 5 ustawy wymienionej w poz. 63 i 64) - Dochody (przychody) z innych źródeł przychodów</xsd:documentation>
+								</xsd:annotation>
+							</xsd:element>
+							<xsd:element name="P_67" type="etd:TKwota2Nieujemna" minOccurs="0">
+								<xsd:annotation>
+									<xsd:documentation>Dochody zwolnione od podatku na podstawie art. 20 ust. 3 ustawy - Dochody (przychody) z zysków kapitałowych</xsd:documentation>
+								</xsd:annotation>
+							</xsd:element>
+							<xsd:element name="P_68" type="etd:TKwota2Nieujemna" minOccurs="0">
+								<xsd:annotation>
+									<xsd:documentation>Dochody zwolnione od podatku na podstawie art. 20 ust. 3 ustawy - Dochody (przychody) z innych źródeł przychodów</xsd:documentation>
+								</xsd:annotation>
+							</xsd:element>
+							<xsd:element name="P_69" type="etd:TKwota2Nieujemna" minOccurs="0">
+								<xsd:annotation>
+									<xsd:documentation>Dochody ze zbycia udziałów lub akcji zwolnione od podatku na podstawie art. 14 ustawy z dnia 25 września 2015 r. o zmianie niektórych ustaw w związku ze wspieraniem innowacyjności (Dz. U. poz. 1767, z późn. zm.) - Dochody (przychody) z zysków kapitałowych</xsd:documentation>
+								</xsd:annotation>
+							</xsd:element>
+							<xsd:element name="P_70" type="etd:TKwota2Nieujemna" minOccurs="0">
+								<xsd:annotation>
+									<xsd:documentation>Dochody ze zbycia udziałów lub akcji zwolnione od podatku na podstawie art. 14 ustawy z dnia 25 września 2015 r. o zmianie niektórych ustaw w związku ze wspieraniem innowacyjności (Dz. U. poz. 1767, z późn. zm.) - Dochody (przychody) z innych źródeł przychodów</xsd:documentation>
+								</xsd:annotation>
+							</xsd:element>
+							<xsd:element name="P_71" type="etd:TKwota2Nieujemna" minOccurs="0">
+								<xsd:annotation>
+									<xsd:documentation>Dochody osiągnięte przez spółkę holdingową z tytułu odpłatnego zbycia udziałów (akcji) na podstawie art. 24o ustawy - Dochody (przychody) z zysków kapitałowych</xsd:documentation>
+								</xsd:annotation>
+							</xsd:element>
+							<xsd:element name="P_72" type="etd:TKwota2Nieujemna" minOccurs="0">
+								<xsd:annotation>
+									<xsd:documentation>Dochody osiągnięte przez spółkę holdingową z tytułu odpłatnego zbycia udziałów (akcji) na podstawie art. 24o ustawy - Dochody (przychody) z innych źródeł przychodów</xsd:documentation>
+								</xsd:annotation>
+							</xsd:element>
+							<xsd:sequence minOccurs="0">
+								<!--Nie wykazuje się dochodów wolnych od podatku, które podatnik odliczył w CIT/IP.-->
+								<xsd:element name="P_73" type="etd:TZnakowy">
+									<xsd:annotation>
+										<xsd:documentation>Inne dochody (przychody) wolne (zwolnione) od podatku, w tym na podstawie odrębnych ustaw - Tytuł</xsd:documentation>
+									</xsd:annotation>
+								</xsd:element>
+								<xsd:element name="P_74" type="etd:TKwota2Nieujemna" minOccurs="0">
+									<xsd:annotation>
+										<xsd:documentation>Inne dochody (przychody) wolne (zwolnione) od podatku, w tym na podstawie odrębnych ustaw - Dochody (przychody) z zysków kapitałowych</xsd:documentation>
+									</xsd:annotation>
+								</xsd:element>
+								<xsd:element name="P_75" type="etd:TKwota2Nieujemna" minOccurs="0">
+									<xsd:annotation>
+										<xsd:documentation>Inne dochody (przychody) wolne (zwolnione) od podatku, w tym na podstawie odrębnych ustaw - Dochody (przychody) z innych źródeł przychodów</xsd:documentation>
+									</xsd:annotation>
+								</xsd:element>
+							</xsd:sequence>
+							<xsd:element name="P_76" type="etd:TKwota2Nieujemna" minOccurs="0">
+								<xsd:annotation>
+									<xsd:documentation>Razem dochody (przychody) wolne od podatku - Dochody (przychody) z zysków kapitałowych</xsd:documentation>
+								</xsd:annotation>
+								<!--W poz. 76 należy wpisać sumę kwot z poz. 7, 9, 11, 13, 15, 17, 19, 21, 23, 25, 27, 29, 31, 33, 35, 37, 39, 41, 43, 45, 47, 49, 51, 53, 55, 57, 59, 61, 63, 65, 67, 69, 71 i 74.-->
+							</xsd:element>
+							<xsd:element name="P_77" type="etd:TKwota2Nieujemna" minOccurs="0">
+								<xsd:annotation>
+									<xsd:documentation>Razem dochody (przychody) wolne od podatku - Dochody (przychody) z innych źródeł przychodów</xsd:documentation>
+								</xsd:annotation>
+								<!--W poz. 77 należy wpisać sumę kwot z poz. 8, 10, 12, 14, 16, 18, 20, 22, 24, 26, 28, 30, 32, 34, 36, 38, 40, 42, 44, 46, 48, 50, 52, 54, 56, 58, 60, 62, 64, 66, 68, 70, 72 i 75.-->
+							</xsd:element>
+							<!--B.2. Odliczenia od dochodu strat z lat ubiegłych-->
+							<!-- -->
+							<!--Nie wykazuje się strat, o których mowa w art. 24d ust. 10 ustawy.-->
+							<!-- -->
+							<!--Suma strat do odliczenia w poszczególnych pozycjach oraz łączna suma strat odpowiednio z poz. 98 i 119 lub 98 i 140 nie może przekraczać kwoty dochodu odpowiednio z poz. 94 lub 95 CIT-8 pomniejszonej o kwotę odpowiednio z poz. 76 lub 77 CIT-8/O.-->
+							<!-- -->
+							<!--B.2.1. Straty z lat ubiegłych obniżające dochody według zasad obowiązujących do dnia 31 grudnia 2017 r.-->
+							<xsd:sequence minOccurs="0">
+								<xsd:element name="P_78">
+									<xsd:annotation>
+										<xsd:documentation>Rok poniesienia straty</xsd:documentation>
+									</xsd:annotation>
+									<xsd:simpleType>
+										<xsd:restriction base="etd:TRok">
+											<xsd:minInclusive value="2014"/>
+										</xsd:restriction>
+									</xsd:simpleType>
+								</xsd:element>
+								<xsd:element name="P_79" type="etd:TKwota2Nieujemna">
+									<xsd:annotation>
+										<xsd:documentation>Poniesiona strata</xsd:documentation>
+									</xsd:annotation>
+								</xsd:element>
+								<xsd:element name="P_80" type="etd:TKwota2Nieujemna" minOccurs="0">
+									<xsd:annotation>
+										<xsd:documentation>Strata odliczona w latach ubiegłych</xsd:documentation>
+									</xsd:annotation>
+								</xsd:element>
+								<xsd:element name="P_81" type="etd:TKwota2Nieujemna">
+									<xsd:annotation>
+										<xsd:documentation>Strata do odliczenia w roku bieżącym</xsd:documentation>
+									</xsd:annotation>
+								</xsd:element>
+							</xsd:sequence>
+							<xsd:sequence minOccurs="0">
+								<xsd:element name="P_82">
+									<xsd:annotation>
+										<xsd:documentation>Rok poniesienia straty</xsd:documentation>
+									</xsd:annotation>
+									<xsd:simpleType>
+										<xsd:restriction base="etd:TRok">
+											<xsd:minInclusive value="2014"/>
+										</xsd:restriction>
+									</xsd:simpleType>
+								</xsd:element>
+								<xsd:element name="P_83" type="etd:TKwota2Nieujemna">
+									<xsd:annotation>
+										<xsd:documentation>Poniesiona strata</xsd:documentation>
+									</xsd:annotation>
+								</xsd:element>
+								<xsd:element name="P_84" type="etd:TKwota2Nieujemna" minOccurs="0">
+									<xsd:annotation>
+										<xsd:documentation>Strata odliczona w latach ubiegłych</xsd:documentation>
+									</xsd:annotation>
+								</xsd:element>
+								<xsd:element name="P_85" type="etd:TKwota2Nieujemna">
+									<xsd:annotation>
+										<xsd:documentation>Strata do odliczenia w roku bieżącym</xsd:documentation>
+									</xsd:annotation>
+								</xsd:element>
+							</xsd:sequence>
+							<xsd:sequence minOccurs="0">
+								<xsd:element name="P_86">
+									<xsd:annotation>
+										<xsd:documentation>Rok poniesienia straty</xsd:documentation>
+									</xsd:annotation>
+									<xsd:simpleType>
+										<xsd:restriction base="etd:TRok">
+											<xsd:minInclusive value="2014"/>
+										</xsd:restriction>
+									</xsd:simpleType>
+								</xsd:element>
+								<xsd:element name="P_87" type="etd:TKwota2Nieujemna">
+									<xsd:annotation>
+										<xsd:documentation>Poniesiona strata</xsd:documentation>
+									</xsd:annotation>
+								</xsd:element>
+								<xsd:element name="P_88" type="etd:TKwota2Nieujemna" minOccurs="0">
+									<xsd:annotation>
+										<xsd:documentation>Strata odliczona w latach ubiegłych</xsd:documentation>
+									</xsd:annotation>
+								</xsd:element>
+								<xsd:element name="P_89" type="etd:TKwota2Nieujemna">
+									<xsd:annotation>
+										<xsd:documentation>Strata do odliczenia w roku bieżącym</xsd:documentation>
+									</xsd:annotation>
+								</xsd:element>
+							</xsd:sequence>
+							<xsd:sequence minOccurs="0">
+								<xsd:element name="P_90">
+									<xsd:annotation>
+										<xsd:documentation>Rok poniesienia straty</xsd:documentation>
+									</xsd:annotation>
+									<xsd:simpleType>
+										<xsd:restriction base="etd:TRok">
+											<xsd:minInclusive value="2014"/>
+										</xsd:restriction>
+									</xsd:simpleType>
+								</xsd:element>
+								<xsd:element name="P_91" type="etd:TKwota2Nieujemna">
+									<xsd:annotation>
+										<xsd:documentation>Poniesiona strata</xsd:documentation>
+									</xsd:annotation>
+								</xsd:element>
+								<xsd:element name="P_92" type="etd:TKwota2Nieujemna" minOccurs="0">
+									<xsd:annotation>
+										<xsd:documentation>Strata odliczona w latach ubiegłych</xsd:documentation>
+									</xsd:annotation>
+								</xsd:element>
+								<xsd:element name="P_93" type="etd:TKwota2Nieujemna">
+									<xsd:annotation>
+										<xsd:documentation>Strata do odliczenia w roku bieżącym</xsd:documentation>
+									</xsd:annotation>
+								</xsd:element>
+							</xsd:sequence>
+							<xsd:sequence minOccurs="0">
+								<xsd:element name="P_94">
+									<xsd:annotation>
+										<xsd:documentation>Rok poniesienia straty</xsd:documentation>
+									</xsd:annotation>
+									<xsd:simpleType>
+										<xsd:restriction base="etd:TRok">
+											<xsd:minInclusive value="2014"/>
+										</xsd:restriction>
+									</xsd:simpleType>
+								</xsd:element>
+								<xsd:element name="P_95" type="etd:TKwota2Nieujemna">
+									<xsd:annotation>
+										<xsd:documentation>Poniesiona strata</xsd:documentation>
+									</xsd:annotation>
+								</xsd:element>
+								<xsd:element name="P_96" type="etd:TKwota2Nieujemna" minOccurs="0">
+									<xsd:annotation>
+										<xsd:documentation>Strata odliczona w latach ubiegłych</xsd:documentation>
+									</xsd:annotation>
+								</xsd:element>
+								<xsd:element name="P_97" type="etd:TKwota2Nieujemna">
+									<xsd:annotation>
+										<xsd:documentation>Strata do odliczenia w roku bieżącym</xsd:documentation>
+									</xsd:annotation>
+								</xsd:element>
+							</xsd:sequence>
+							<xsd:sequence minOccurs="0">
+								<xsd:element name="P_98" type="etd:TKwota2Nieujemna">
+									<xsd:annotation>
+										<xsd:documentation>Straty z lat ubiegłych podlegające odliczeniu</xsd:documentation>
+									</xsd:annotation>
+									<!--Suma kwot z poz. 81, 85, 89, 93 i 97.-->
+								</xsd:element>
+								<xsd:element name="P_98A" type="etd:TKwota2Nieujemna" minOccurs="0">
+									<xsd:annotation>
+										<xsd:documentation>Wartość strat z poz. 98 odliczana w poz. 158 od dochodów (przychodów) z zysków kapitałowych</xsd:documentation>
+									</xsd:annotation>
+									<!--Suma strat wykazywanych w poz. 98a i 98b nie może przekraczać kwoty strat z poz. 98.-->
+								</xsd:element>
+								<xsd:element name="P_98B" type="etd:TKwota2Nieujemna" minOccurs="0">
+									<xsd:annotation>
+										<xsd:documentation>Wartość strat z poz. 98 odliczana w poz. 159 od dochodów (przychodów) z innych źródeł przychodów</xsd:documentation>
+									</xsd:annotation>
+									<!--Suma strat wykazywanych w poz. 98a i 98b nie może przekraczać kwoty strat z poz. 98.-->
+								</xsd:element>
+							</xsd:sequence>
+							<!--B.2.2. Straty z zysków kapitałowych z lat ubiegłych-->
+							<xsd:sequence minOccurs="0">
+								<xsd:element name="P_99">
+									<xsd:annotation>
+										<xsd:documentation>Rok poniesienia straty</xsd:documentation>
+									</xsd:annotation>
+									<xsd:simpleType>
+										<xsd:restriction base="etd:TRok">
+											<xsd:minInclusive value="2014"/>
+										</xsd:restriction>
+									</xsd:simpleType>
+								</xsd:element>
+								<xsd:element name="P_100" type="etd:TKwota2Nieujemna">
+									<xsd:annotation>
+										<xsd:documentation>Poniesiona strata</xsd:documentation>
+									</xsd:annotation>
+								</xsd:element>
+								<xsd:element name="P_101" type="etd:TKwota2Nieujemna" minOccurs="0">
+									<xsd:annotation>
+										<xsd:documentation>Strata odliczona w latach ubiegłych</xsd:documentation>
+									</xsd:annotation>
+								</xsd:element>
+								<xsd:element name="P_102" type="etd:TKwota2Nieujemna">
+									<xsd:annotation>
+										<xsd:documentation>Strata do odliczenia w roku bieżącym</xsd:documentation>
+									</xsd:annotation>
+								</xsd:element>
+							</xsd:sequence>
+							<xsd:sequence minOccurs="0">
+								<xsd:element name="P_103">
+									<xsd:annotation>
+										<xsd:documentation>Rok poniesienia straty</xsd:documentation>
+									</xsd:annotation>
+									<xsd:simpleType>
+										<xsd:restriction base="etd:TRok">
+											<xsd:minInclusive value="2014"/>
+										</xsd:restriction>
+									</xsd:simpleType>
+								</xsd:element>
+								<xsd:element name="P_104" type="etd:TKwota2Nieujemna">
+									<xsd:annotation>
+										<xsd:documentation>Poniesiona strata</xsd:documentation>
+									</xsd:annotation>
+								</xsd:element>
+								<xsd:element name="P_105" type="etd:TKwota2Nieujemna" minOccurs="0">
+									<xsd:annotation>
+										<xsd:documentation>Strata odliczona w latach ubiegłych</xsd:documentation>
+									</xsd:annotation>
+								</xsd:element>
+								<xsd:element name="P_106" type="etd:TKwota2Nieujemna">
+									<xsd:annotation>
+										<xsd:documentation>Strata do odliczenia w roku bieżącym</xsd:documentation>
+									</xsd:annotation>
+								</xsd:element>
+							</xsd:sequence>
+							<xsd:sequence minOccurs="0">
+								<xsd:element name="P_107">
+									<xsd:annotation>
+										<xsd:documentation>Rok poniesienia straty</xsd:documentation>
+									</xsd:annotation>
+									<xsd:simpleType>
+										<xsd:restriction base="etd:TRok">
+											<xsd:minInclusive value="2014"/>
+										</xsd:restriction>
+									</xsd:simpleType>
+								</xsd:element>
+								<xsd:element name="P_108" type="etd:TKwota2Nieujemna">
+									<xsd:annotation>
+										<xsd:documentation>Poniesiona strata</xsd:documentation>
+									</xsd:annotation>
+								</xsd:element>
+								<xsd:element name="P_109" type="etd:TKwota2Nieujemna" minOccurs="0">
+									<xsd:annotation>
+										<xsd:documentation>Strata odliczona w latach ubiegłych</xsd:documentation>
+									</xsd:annotation>
+								</xsd:element>
+								<xsd:element name="P_110" type="etd:TKwota2Nieujemna">
+									<xsd:annotation>
+										<xsd:documentation>Strata do odliczenia w roku bieżącym</xsd:documentation>
+									</xsd:annotation>
+								</xsd:element>
+							</xsd:sequence>
+							<xsd:sequence minOccurs="0">
+								<xsd:element name="P_111">
+									<xsd:annotation>
+										<xsd:documentation>Rok poniesienia straty</xsd:documentation>
+									</xsd:annotation>
+									<xsd:simpleType>
+										<xsd:restriction base="etd:TRok">
+											<xsd:minInclusive value="2014"/>
+										</xsd:restriction>
+									</xsd:simpleType>
+								</xsd:element>
+								<xsd:element name="P_112" type="etd:TKwota2Nieujemna">
+									<xsd:annotation>
+										<xsd:documentation>Poniesiona strata</xsd:documentation>
+									</xsd:annotation>
+								</xsd:element>
+								<xsd:element name="P_113" type="etd:TKwota2Nieujemna" minOccurs="0">
+									<xsd:annotation>
+										<xsd:documentation>Strata odliczona w latach ubiegłych</xsd:documentation>
+									</xsd:annotation>
+								</xsd:element>
+								<xsd:element name="P_114" type="etd:TKwota2Nieujemna">
+									<xsd:annotation>
+										<xsd:documentation>Strata do odliczenia w roku bieżącym</xsd:documentation>
+									</xsd:annotation>
+								</xsd:element>
+							</xsd:sequence>
+							<xsd:sequence minOccurs="0">
+								<xsd:element name="P_115">
+									<xsd:annotation>
+										<xsd:documentation>Rok poniesienia straty</xsd:documentation>
+									</xsd:annotation>
+									<xsd:simpleType>
+										<xsd:restriction base="etd:TRok">
+											<xsd:minInclusive value="2014"/>
+										</xsd:restriction>
+									</xsd:simpleType>
+								</xsd:element>
+								<xsd:element name="P_116" type="etd:TKwota2Nieujemna">
+									<xsd:annotation>
+										<xsd:documentation>Poniesiona strata</xsd:documentation>
+									</xsd:annotation>
+								</xsd:element>
+								<xsd:element name="P_117" type="etd:TKwota2Nieujemna" minOccurs="0">
+									<xsd:annotation>
+										<xsd:documentation>Strata odliczona w latach ubiegłych</xsd:documentation>
+									</xsd:annotation>
+								</xsd:element>
+								<xsd:element name="P_118" type="etd:TKwota2Nieujemna">
+									<xsd:annotation>
+										<xsd:documentation>Strata do odliczenia w roku bieżącym</xsd:documentation>
+									</xsd:annotation>
+								</xsd:element>
+							</xsd:sequence>
+							<xsd:element name="P_119" type="etd:TKwota2Nieujemna" minOccurs="0">
+								<xsd:annotation>
+									<xsd:documentation>Straty z lat ubiegłych podlegające odliczeniu</xsd:documentation>
+								</xsd:annotation>
+								<!--Suma kwot z poz. 102, 106, 110, 114 i 118.-->
+							</xsd:element>
+							<!--B.2.3. Straty z innych źródeł przychodów z lat ubiegłych-->
+							<xsd:sequence minOccurs="0">
+								<xsd:element name="P_120">
+									<xsd:annotation>
+										<xsd:documentation>Rok poniesienia straty</xsd:documentation>
+									</xsd:annotation>
+									<xsd:simpleType>
+										<xsd:restriction base="etd:TRok">
+											<xsd:minInclusive value="2014"/>
+										</xsd:restriction>
+									</xsd:simpleType>
+								</xsd:element>
+								<xsd:element name="P_121" type="etd:TKwota2Nieujemna">
+									<xsd:annotation>
+										<xsd:documentation>Poniesiona strata</xsd:documentation>
+									</xsd:annotation>
+								</xsd:element>
+								<xsd:element name="P_122" type="etd:TKwota2Nieujemna" minOccurs="0">
+									<xsd:annotation>
+										<xsd:documentation>Strata odliczona w latach ubiegłych</xsd:documentation>
+									</xsd:annotation>
+								</xsd:element>
+								<xsd:element name="P_123" type="etd:TKwota2Nieujemna">
+									<xsd:annotation>
+										<xsd:documentation>Strata do odliczenia w roku bieżącym</xsd:documentation>
+									</xsd:annotation>
+								</xsd:element>
+							</xsd:sequence>
+							<xsd:sequence minOccurs="0">
+								<xsd:element name="P_124">
+									<xsd:annotation>
+										<xsd:documentation>Rok poniesienia straty</xsd:documentation>
+									</xsd:annotation>
+									<xsd:simpleType>
+										<xsd:restriction base="etd:TRok">
+											<xsd:minInclusive value="2014"/>
+										</xsd:restriction>
+									</xsd:simpleType>
+								</xsd:element>
+								<xsd:element name="P_125" type="etd:TKwota2Nieujemna">
+									<xsd:annotation>
+										<xsd:documentation>Poniesiona strata</xsd:documentation>
+									</xsd:annotation>
+								</xsd:element>
+								<xsd:element name="P_126" type="etd:TKwota2Nieujemna" minOccurs="0">
+									<xsd:annotation>
+										<xsd:documentation>Strata odliczona w latach ubiegłych</xsd:documentation>
+									</xsd:annotation>
+								</xsd:element>
+								<xsd:element name="P_127" type="etd:TKwota2Nieujemna">
+									<xsd:annotation>
+										<xsd:documentation>Strata do odliczenia w roku bieżącym</xsd:documentation>
+									</xsd:annotation>
+								</xsd:element>
+							</xsd:sequence>
+							<xsd:sequence minOccurs="0">
+								<xsd:element name="P_128">
+									<xsd:annotation>
+										<xsd:documentation>Rok poniesienia straty</xsd:documentation>
+									</xsd:annotation>
+									<xsd:simpleType>
+										<xsd:restriction base="etd:TRok">
+											<xsd:minInclusive value="2014"/>
+										</xsd:restriction>
+									</xsd:simpleType>
+								</xsd:element>
+								<xsd:element name="P_129" type="etd:TKwota2Nieujemna">
+									<xsd:annotation>
+										<xsd:documentation>Poniesiona strata</xsd:documentation>
+									</xsd:annotation>
+								</xsd:element>
+								<xsd:element name="P_130" type="etd:TKwota2Nieujemna" minOccurs="0">
+									<xsd:annotation>
+										<xsd:documentation>Strata odliczona w latach ubiegłych</xsd:documentation>
+									</xsd:annotation>
+								</xsd:element>
+								<xsd:element name="P_131" type="etd:TKwota2Nieujemna">
+									<xsd:annotation>
+										<xsd:documentation>Strata do odliczenia w roku bieżącym</xsd:documentation>
+									</xsd:annotation>
+								</xsd:element>
+							</xsd:sequence>
+							<xsd:sequence minOccurs="0">
+								<xsd:element name="P_132">
+									<xsd:annotation>
+										<xsd:documentation>Rok poniesienia straty</xsd:documentation>
+									</xsd:annotation>
+									<xsd:simpleType>
+										<xsd:restriction base="etd:TRok">
+											<xsd:minInclusive value="2014"/>
+										</xsd:restriction>
+									</xsd:simpleType>
+								</xsd:element>
+								<xsd:element name="P_133" type="etd:TKwota2Nieujemna">
+									<xsd:annotation>
+										<xsd:documentation>Poniesiona strata</xsd:documentation>
+									</xsd:annotation>
+								</xsd:element>
+								<xsd:element name="P_134" type="etd:TKwota2Nieujemna" minOccurs="0">
+									<xsd:annotation>
+										<xsd:documentation>Strata odliczona w latach ubiegłych</xsd:documentation>
+									</xsd:annotation>
+								</xsd:element>
+								<xsd:element name="P_135" type="etd:TKwota2Nieujemna">
+									<xsd:annotation>
+										<xsd:documentation>Strata do odliczenia w roku bieżącym</xsd:documentation>
+									</xsd:annotation>
+								</xsd:element>
+							</xsd:sequence>
+							<xsd:sequence minOccurs="0">
+								<xsd:element name="P_136">
+									<xsd:annotation>
+										<xsd:documentation>Rok poniesienia straty</xsd:documentation>
+									</xsd:annotation>
+									<xsd:simpleType>
+										<xsd:restriction base="etd:TRok">
+											<xsd:minInclusive value="2014"/>
+										</xsd:restriction>
+									</xsd:simpleType>
+								</xsd:element>
+								<xsd:element name="P_137" type="etd:TKwota2Nieujemna">
+									<xsd:annotation>
+										<xsd:documentation>Poniesiona strata</xsd:documentation>
+									</xsd:annotation>
+								</xsd:element>
+								<xsd:element name="P_138" type="etd:TKwota2Nieujemna" minOccurs="0">
+									<xsd:annotation>
+										<xsd:documentation>Strata odliczona w latach ubiegłych</xsd:documentation>
+									</xsd:annotation>
+								</xsd:element>
+								<xsd:element name="P_139" type="etd:TKwota2Nieujemna">
+									<xsd:annotation>
+										<xsd:documentation>Strata do odliczenia w roku bieżącym</xsd:documentation>
+									</xsd:annotation>
+								</xsd:element>
+							</xsd:sequence>
+							<xsd:element name="P_140" type="etd:TKwota2Nieujemna" minOccurs="0">
+								<xsd:annotation>
+									<xsd:documentation>Straty z lat ubiegłych podlegające odliczeniu</xsd:documentation>
+								</xsd:annotation>
+								<!--Suma kwot z poz. 123, 127, 131, 135 i 139-->
+							</xsd:element>
+							<!--B.3. Inne odliczenia od dochodu-->
+							<!-- -->
+							<!--Suma odliczanych kwot w poszczególnych pozycjach oraz łączna suma odliczeń nie może przekroczyć kwoty dochodu odpowiednio z poz. 94 lub 95 CIT-8 pomniejszonej o sumę kwot odpowiednio z poz. 76, 98a i 119 lub 77, 98b i 140 CIT-8/O. Kwota pomniejszeń z poz. 98a i 98b nie może przekraczać kwoty z poz. 98 CIT-8/O.-->
+							<xsd:element name="P_141" type="etd:TKwota2Nieujemna" minOccurs="0">
+								<xsd:annotation>
+									<xsd:documentation>Odliczenia darowizn zgodnie z art. 18 ust. 1 pkt 1 ustawy - Dochody (przychody) z zysków kapitałowych</xsd:documentation>
+								</xsd:annotation>
+								<!--Kwota odliczeń z tytułu darowizn nie może przekroczyć 10% dochodu wykazanego odpowiednio w poz. 94 lub 95 CIT-8 pomniejszonego o kwotę odpowiednio z poz. 76 lub 77 CIT-8/O.-->
+							</xsd:element>
+							<xsd:element name="P_142" type="etd:TKwota2Nieujemna" minOccurs="0">
+								<xsd:annotation>
+									<xsd:documentation>Odliczenia darowizn zgodnie z art. 18 ust. 1 pkt 1 ustawy - Dochody (przychody) z innych źródeł przychodów</xsd:documentation>
+								</xsd:annotation>
+								<!--Kwota odliczeń z tytułu darowizn nie może przekroczyć 10% dochodu wykazanego odpowiednio w poz. 94 lub 95 CIT-8 pomniejszonego o kwotę odpowiednio z poz. 76 lub 77 CIT-8/O.-->
+							</xsd:element>
+							<xsd:element name="P_143" type="etd:TKwota2Nieujemna" minOccurs="0">
+								<xsd:annotation>
+									<xsd:documentation>Odliczenia darowizn na cele kultu religijnego zgodnie z art. 18 ust. 1 pkt 7 ustawy - Dochody (przychody) z zysków kapitałowych</xsd:documentation>
+								</xsd:annotation>
+								<!--Kwota odliczeń z tytułu darowizn nie może przekroczyć 10% dochodu wykazanego odpowiednio w poz. 94 lub 95 CIT-8 pomniejszonego o kwotę odpowiednio z poz. 76 lub 77 CIT-8/O.-->
+							</xsd:element>
+							<xsd:element name="P_144" type="etd:TKwota2Nieujemna" minOccurs="0">
+								<xsd:annotation>
+									<xsd:documentation>Odliczenia darowizn na cele kultu religijnego zgodnie z art. 18 ust. 1 pkt 7 ustawy - Dochody (przychody) z innych źródeł przychodów</xsd:documentation>
+								</xsd:annotation>
+								<!--Kwota odliczeń z tytułu darowizn nie może przekroczyć 10% dochodu wykazanego odpowiednio w poz. 94 lub 95 CIT-8 pomniejszonego o kwotę odpowiednio z poz. 76 lub 77 CIT-8/O.-->
+							</xsd:element>
+							<xsd:element name="P_145" type="etd:TKwota2Nieujemna" minOccurs="0">
+								<xsd:annotation>
+									<xsd:documentation>Odliczenia darowizn na cele kształcenia zawodowego - art. 18 ust. 1 pkt 8 ustawy - Dochody (przychody) z zysków kapitałowych</xsd:documentation>
+								</xsd:annotation>
+								<!--Kwota odliczeń z tytułu darowizn nie może przekroczyć 10% dochodu wykazanego odpowiednio w poz. 94 lub 95 CIT-8 pomniejszonego o kwotę odpowiednio z poz. 76 lub 77 CIT-8/O.-->
+							</xsd:element>
+							<xsd:element name="P_146" type="etd:TKwota2Nieujemna" minOccurs="0">
+								<xsd:annotation>
+									<xsd:documentation>Odliczenia darowizn na cele kształcenia zawodowego - art. 18 ust. 1 pkt 8 ustawy - Dochody (przychody) z innych źródeł przychodów</xsd:documentation>
+								</xsd:annotation>
+								<!--Kwota odliczeń z tytułu darowizn nie może przekroczyć 10% dochodu wykazanego odpowiednio w poz. 94 lub 95 CIT-8 pomniejszonego o kwotę odpowiednio z poz. 76 lub 77 CIT-8/O.-->
+							</xsd:element>
+							<xsd:element name="P_147" type="etd:TKwota2Nieujemna" minOccurs="0">
+								<xsd:annotation>
+									<xsd:documentation>Odliczenia darowizn na podstawie odrębnych ustaw - Dochody (przychody) z zysków kapitałowych</xsd:documentation>
+								</xsd:annotation>
+							</xsd:element>
+							<xsd:element name="P_148" type="etd:TKwota2Nieujemna" minOccurs="0">
+								<xsd:annotation>
+									<xsd:documentation>Odliczenia darowizn na podstawie odrębnych ustaw - Dochody (przychody) z innych źródeł przychodów</xsd:documentation>
+								</xsd:annotation>
+							</xsd:element>
+							<xsd:element name="P_149" type="etd:TKwota2Nieujemna" minOccurs="0">
+								<xsd:annotation>
+									<xsd:documentation>Ogółem odliczenia darowizn - Dochody (przychody) z zysków kapitałowych</xsd:documentation>
+								</xsd:annotation>
+								<!--W poz. 149 należy wpisać sumę kwot z poz. 141, 143, 145 i 147. W poz. 150 należy wpisać sumę kwot z poz. 142, 144, 146 i 148. Suma kwot z poz. 141, 143 i 145 nie może przekroczyć 10 % dochodu, wykazanego w poz. 94 CIT-8, pomniejszonego o kwotę z poz. 76 CIT-8/O. Suma kwot z poz. 142, 144 i 146 nie może przekroczyć 10 % dochodu, wykazanego w poz. 95 CIT-8 pomniejszonego o kwotę z poz. 77 CIT-8/O.-->
+							</xsd:element>
+							<xsd:element name="P_150" type="etd:TKwota2Nieujemna" minOccurs="0">
+								<xsd:annotation>
+									<xsd:documentation>Ogółem odliczenia darowizn - Dochody (przychody) z innych źródeł przychodów</xsd:documentation>
+								</xsd:annotation>
+								<!--W poz. 149 należy wpisać sumę kwot z poz. 141, 143, 145 i 147. W poz. 150 należy wpisać sumę kwot z poz. 142, 144, 146 i 148. Suma kwot z poz. 141, 143 i 145 nie może przekroczyć 10 % dochodu, wykazanego w poz. 94 CIT-8, pomniejszonego o kwotę z poz. 76 CIT-8/O. Suma kwot z poz. 142, 144 i 146 nie może przekroczyć 10 % dochodu, wykazanego w poz. 95 CIT-8 pomniejszonego o kwotę z poz. 77 CIT-8/O.-->
+							</xsd:element>
+							<xsd:element name="P_151" type="etd:TKwota2Nieujemna" minOccurs="0">
+								<xsd:annotation>
+									<xsd:documentation>Odliczenia zgodnie z art. 18 ust. 1 pkt 6 ustawy - Dochody (przychody) z zysków kapitałowych</xsd:documentation>
+								</xsd:annotation>
+								<!--W bankach - 20% kwoty kredytów (pożyczek) umorzonych w związku z realizacją programu restrukturyzacji na podstawie odrębnych ustaw, zakwalifikowanych do straconych kredytów (pożyczek) i zaliczonych do kosztów uzyskania przychodów.-->
+							</xsd:element>
+							<xsd:element name="P_152" type="etd:TKwota2Nieujemna" minOccurs="0">
+								<xsd:annotation>
+									<xsd:documentation>Odliczenia zgodnie z art. 18 ust. 1 pkt 6 ustawy - Dochody (przychody) z innych źródeł przychodów</xsd:documentation>
+								</xsd:annotation>
+								<!--W bankach - 20% kwoty kredytów (pożyczek) umorzonych w związku z realizacją programu restrukturyzacji na podstawie odrębnych ustaw, zakwalifikowanych do straconych kredytów (pożyczek) i zaliczonych do kosztów uzyskania przychodów.-->
+							</xsd:element>
+							<xsd:sequence minOccurs="0">
+								<xsd:element name="P_153" type="etd:TZnakowy">
+									<xsd:annotation>
+										<xsd:documentation>Inne odliczenia niż wymienione odpowiednio w poz. 141, 143, 145, 147 i 151 lub 142, 144, 146, 148 i 152 - Tytuł</xsd:documentation>
+									</xsd:annotation>
+								</xsd:element>
+								<xsd:element name="P_154" type="etd:TKwota2Nieujemna" minOccurs="0">
+									<xsd:annotation>
+										<xsd:documentation>Inne odliczenia niż wymienione odpowiednio w poz. 141, 143, 145, 147 i 151 lub 142, 144, 146, 148 i 152 - Dochody (przychody) z zysków kapitałowych</xsd:documentation>
+									</xsd:annotation>
+								</xsd:element>
+								<xsd:element name="P_155" type="etd:TKwota2Nieujemna" minOccurs="0">
+									<xsd:annotation>
+										<xsd:documentation>Inne odliczenia niż wymienione odpowiednio w poz. 141, 143, 145, 147 i 151 lub 142, 144, 146, 148 i 152 - Dochody (przychody) z innych źródeł przychodów</xsd:documentation>
+									</xsd:annotation>
+								</xsd:element>
+							</xsd:sequence>
+							<xsd:element name="P_156" type="etd:TKwota2Nieujemna">
+								<xsd:annotation>
+									<xsd:documentation>Razem inne odliczenia od dochodu - Dochody (przychody) z zysków kapitałowych</xsd:documentation>
+								</xsd:annotation>
+								<!--W poz. 156 należy wpisać sumę kwot z poz. 149, 151 i 154.-->
+							</xsd:element>
+							<xsd:element name="P_157" type="etd:TKwota2Nieujemna">
+								<xsd:annotation>
+									<xsd:documentation>Razem inne odliczenia od dochodu - Dochody (przychody) z innych źródeł przychodów</xsd:documentation>
+								</xsd:annotation>
+								<!--W poz. 157 należy wpisać sumę kwot z poz. 150, 152 i 155.-->
+							</xsd:element>
+							<!--B.4. Razem odliczenia od dochodu-->
+							<xsd:element name="P_158" type="etd:TKwota2Nieujemna">
+								<xsd:annotation>
+									<xsd:documentation>Razem odliczenia od dochodu - Dochody (przychody) z zysków kapitałowych</xsd:documentation>
+								</xsd:annotation>
+								<!--W poz. 158 należy wpisać sumę kwot z poz. 98a, 119 i 156.-->
+							</xsd:element>
+							<xsd:element name="P_159" type="etd:TKwota2Nieujemna">
+								<xsd:annotation>
+									<xsd:documentation>Razem odliczenia od dochodu - Dochody (przychody) z innych źródeł przychodów</xsd:documentation>
+								</xsd:annotation>
+								<!--W poz. 159 należy wpisać sumę kwot z poz. 98b, 140 i 157.-->
+							</xsd:element>
+							<!--C. Odliczenia z tytułu wydatków inwestycyjnych-->
+							<!-- -->
+							<!--Suma odliczanych kwot w poszczególnych pozycjach oraz łączna suma odliczeń nie może przekroczyć kwoty odpowiednio z poz. 94 lub 95 CIT-8 pomniejszonej o sumę kwot odpowiednio z poz. 76 i 158 oraz 77 i 159 CIT-8/O.-->
+							<xsd:element name="P_160" type="etd:TKwota2Nieujemna" minOccurs="0">
+								<xsd:annotation>
+									<xsd:documentation>Wydatki inwestycyjne, o których mowa w art. 39 ust. 4 ustawy - Dochody (przychody) z zysków kapitałowych</xsd:documentation>
+								</xsd:annotation>
+							</xsd:element>
+							<xsd:element name="P_161" type="etd:TKwota2Nieujemna" minOccurs="0">
+								<xsd:annotation>
+									<xsd:documentation>Wydatki inwestycyjne, o których mowa w art. 39 ust. 4 ustawy - Dochody (przychody) z innych źródeł przychodów</xsd:documentation>
+								</xsd:annotation>
+							</xsd:element>
+							<xsd:element name="P_162" type="etd:TKwota2Nieujemna" minOccurs="0">
+								<xsd:annotation>
+									<xsd:documentation>Dodatkowa obniżka dochodu przysługująca na podstawie § 10 rozporządzenia Rady Ministrów z dnia 24 stycznia 1995 r. w sprawie odliczeń od dochodu wydatków inwestycyjnych oraz obniżek podatku dochodowego w gminach zagrożonych szczególnie wysokim bezrobociem strukturalnym (Dz. U. poz. 63, z późn. zm.) w związku z art. 6 ust. 2 ustawy z dnia 21 listopada 1996 r. o zmianie ustawy o podatku dochodowym od osób prawnych (Dz. U. poz. 639) - Dochody (przychody) z zysków kapitałowych</xsd:documentation>
+								</xsd:annotation>
+							</xsd:element>
+							<xsd:element name="P_163" type="etd:TKwota2Nieujemna" minOccurs="0">
+								<xsd:annotation>
+									<xsd:documentation>Dodatkowa obniżka dochodu przysługująca na podstawie § 10 rozporządzenia Rady Ministrów z dnia 24 stycznia 1995 r. w sprawie odliczeń od dochodu wydatków inwestycyjnych oraz obniżek podatku dochodowego w gminach zagrożonych szczególnie wysokim bezrobociem strukturalnym (Dz. U. poz. 63, z późn. zm.) w związku z art. 6 ust. 2 ustawy z dnia 21 listopada 1996 r. o zmianie ustawy o podatku dochodowym od osób prawnych (Dz. U. poz. 639) - Dochody (przychody) z innych źródeł przychodów</xsd:documentation>
+								</xsd:annotation>
+							</xsd:element>
+							<xsd:element name="P_164" type="etd:TKwota2Nieujemna">
+								<xsd:annotation>
+									<xsd:documentation>Razem odliczenia od dochodu - Dochody (przychody) z zysków kapitałowych</xsd:documentation>
+								</xsd:annotation>
+								<!--W poz. 164 należy wpisać sumę kwot z poz. 160 i 162.-->
+							</xsd:element>
+							<xsd:element name="P_165" type="etd:TKwota2Nieujemna">
+								<xsd:annotation>
+									<xsd:documentation>Razem odliczenia od dochodu - Dochody (przychody) z innych źródeł przychodów</xsd:documentation>
+								</xsd:annotation>
+								<!--W poz. 165 należy wpisać sumę kwot z poz. 161 i 163.-->
+							</xsd:element>
+							<!--D. Odliczenia od podstawy opodatkowania-->
+							<!-- -->
+							<!--Kwota odliczenia nie może przekroczyć kwoty z poz. 114 CIT-8.-->
+							<xsd:element name="P_166" type="etd:TKwota2Nieujemna" minOccurs="0">
+								<xsd:annotation>
+									<xsd:documentation>Wydatki na nabycie nowej technologii lub inne odliczenia niewykazane w innych pozycjach zeznania</xsd:documentation>
+								</xsd:annotation>
+								<!--Kwotę tę należy wpisać w poz. 116 CIT-8.-->
+							</xsd:element>
+							<xsd:element name="P_167" type="etd:TKwota2Nieujemna" minOccurs="0">
+								<xsd:annotation>
+									<xsd:documentation>Odliczenie z tytułu kosztów produkcji próbnej nowego produktu i wprowadzenia na rynek nowego produktu, na podstawie art. 18ea ustawy</xsd:documentation>
+									<!--Kwotę wpisać do odpowiedniej pozycji w CIT-8.-->
+								</xsd:annotation>
+							</xsd:element>
+							<xsd:element name="P_168" minOccurs="0">
+								<xsd:annotation>
+									<xsd:documentation>Odliczenie z tytułu kosztów uzyskania przychodów poniesionych w celu zwiększenia przychodów ze sprzedaży produktów, na podstawie art. 18eb ustawy</xsd:documentation>
+								</xsd:annotation>
+								<xsd:simpleType>
+									<xsd:restriction base="etd:TKwota2Nieujemna">
+										<xsd:maxInclusive value="1000000"/>
+									</xsd:restriction>
+								</xsd:simpleType>
+								<!--Kwotę wpisać do odpowiedniej pozycji w CIT-8.-->
+							</xsd:element>
+							<xsd:element name="P_169" minOccurs="0">
+								<xsd:annotation>
+									<xsd:documentation>Odliczenie z tytułu nabycia udziałów (akcji) w innej spółce (ulga konsolidacyjna), na podstawie art. 18ec ustawy</xsd:documentation>
+								</xsd:annotation>
+								<xsd:simpleType>
+									<xsd:restriction base="etd:TKwota2Nieujemna">
+										<xsd:maxInclusive value="250000"/>
+									</xsd:restriction>
+								</xsd:simpleType>
+								<!--Kwotę wpisać do odpowiedniej pozycji w CIT-8.-->
+							</xsd:element>
+							<xsd:element name="P_170" type="etd:TKwota2Nieujemna" minOccurs="0">
+								<xsd:annotation>
+									<xsd:documentation>Odliczenie z tytułu dokonania pierwszej oferty publicznej, na podstawie art. 18ed ustawy</xsd:documentation>
+								</xsd:annotation>
+								<!--Kwotę wpisać do odpowiedniej pozycji w CIT-8.-->
+							</xsd:element>
+							<xsd:element name="P_171" type="etd:TKwota2Nieujemna" minOccurs="0">
+								<xsd:annotation>
+									<xsd:documentation>Odliczenie z tytułu kosztów uzyskania przychodów poniesionych na działalność sportową, kulturalną oraz wspierającą szkolnictwo wyższe i naukę, na podstawie art. 18ee ustawy</xsd:documentation>
+								</xsd:annotation>
+								<!--Kwotę wpisać do odpowiedniej pozycji w CIT-8.-->
+							</xsd:element>
+							<xsd:element name="P_172" type="etd:TKwota2Nieujemna" minOccurs="0">
+								<xsd:annotation>
+									<xsd:documentation>Odliczenie z tytułu wydatków na nabycie terminala płatniczego oraz wydatków związanych z obsługą transakcji płatniczych przy użyciu terminala płatniczego, na podstawie art. 18ef ustawy</xsd:documentation>
+								</xsd:annotation>
+								<!--Kwotę wpisać do odpowiedniej pozycji w CIT-8.-->
+							</xsd:element>
+							<xsd:element name="P_173" type="etd:TKwota2Nieujemna" minOccurs="0">
+								<xsd:annotation>
+									<xsd:documentation>Odliczenie z tytułu kosztów uzyskania przychodów poniesionych na robotyzację, na podstawie art. 38eb ustawy</xsd:documentation>
+								</xsd:annotation>
+								<!--Kwotę wpisać do odpowiedniej pozycji w CIT-8.-->
+							</xsd:element>
+							<xsd:element name="P_174" type="etd:TKwota2Nieujemna" minOccurs="0">
+								<xsd:annotation>
+									<xsd:documentation>Kwota odliczenia, o którym mowa w art. 18eg ustawy</xsd:documentation>
+								</xsd:annotation>
+								<!--Kwotę wpisać do odpowiedniej pozycji w CIT-8.-->
+							</xsd:element>
+							<!--E. Zwolnienia, zaniechania, obniżki i odliczenia od podatku-->
+							<!-- -->
+							<!--Suma odliczanych kwot w poszczególnych pozycjach oraz łączna suma odliczeń nie może przekroczyć sumy podatku z poz. 146 CIT-8.-->
+							<xsd:element name="P_175" type="etd:TKwota2Nieujemna" minOccurs="0">
+								<xsd:annotation>
+									<xsd:documentation>Odliczenia od podatku zgodnie z art. 20 ustawy</xsd:documentation>
+								</xsd:annotation>
+							</xsd:element>
+							<xsd:element name="P_176" type="etd:TKwota2Nieujemna" minOccurs="0">
+								<xsd:annotation>
+									<xsd:documentation>Inne odliczenia od podatku</xsd:documentation>
+								</xsd:annotation>
+							</xsd:element>
+							<xsd:sequence minOccurs="0">
+								<xsd:annotation>
+									<xsd:documentation>Zwolnienie na podstawie art. 23 ustawy z dnia 14 czerwca 1991 r. o spółkach z udziałem zagranicznym (Dz. U. poz. 253, z późn. zm.)</xsd:documentation>
+								</xsd:annotation>
+								<xsd:element name="P_177" type="etd:TZnakowy">
+									<xsd:annotation>
+										<xsd:documentation>Numer decyzji Ministra Finansów</xsd:documentation>
+									</xsd:annotation>
+								</xsd:element>
+								<xsd:element name="P_178" type="etd:TKwota2Nieujemna">
+									<xsd:annotation>
+										<xsd:documentation>Zwolnienie na podstawie art. 23 ustawy z dnia 14 czerwca 1991 r. o spółkach z udziałem zagranicznym (Dz. U. poz. 253, z późn. zm.) - kwota</xsd:documentation>
+									</xsd:annotation>
+								</xsd:element>
+								<xsd:element name="P_179" type="etd:TData">
+									<xsd:annotation>
+										<xsd:documentation>Data decyzji Ministra Finansów</xsd:documentation>
+									</xsd:annotation>
+								</xsd:element>
+							</xsd:sequence>
+							<xsd:sequence minOccurs="0">
+								<xsd:annotation>
+									<xsd:documentation>Zaniechanie poboru podatku na podstawie rozporządzeń ministra właściwego do spraw finansów publicznych</xsd:documentation>
+								</xsd:annotation>
+								<xsd:element name="P_180" type="etd:TData">
+									<xsd:annotation>
+										<xsd:documentation>Data rozporządzenia</xsd:documentation>
+									</xsd:annotation>
+								</xsd:element>
+								<xsd:element name="P_181" type="etd:TKwota2Nieujemna">
+									<xsd:annotation>
+										<xsd:documentation>Zaniechanie poboru podatku na podstawie rozporządzeń ministra właściwego do spraw finansów publicznych - kwota</xsd:documentation>
+									</xsd:annotation>
+								</xsd:element>
+								<xsd:element name="P_182" type="etd:TZnakowy">
+									<xsd:annotation>
+										<xsd:documentation>Tytuł rozporządzenia</xsd:documentation>
+									</xsd:annotation>
+								</xsd:element>
+							</xsd:sequence>
+							<xsd:sequence minOccurs="0">
+								<xsd:element name="P_183" type="etd:TZnakowy">
+									<xsd:annotation>
+										<xsd:documentation>Obniżki z innych tytułów - Tytuł</xsd:documentation>
+									</xsd:annotation>
+								</xsd:element>
+								<xsd:element name="P_184" type="etd:TKwota2Nieujemna">
+									<xsd:annotation>
+										<xsd:documentation>Obniżki z innych tytułów - kwota</xsd:documentation>
+									</xsd:annotation>
+								</xsd:element>
+							</xsd:sequence>
+							<xsd:element name="P_185" type="etd:TKwota2Nieujemna" minOccurs="0">
+								<xsd:annotation>
+									<xsd:documentation>Obniżka podatku na podstawie art. 1a ust. 10c pkt 1 ustawy</xsd:documentation>
+								</xsd:annotation>
+							</xsd:element>
+							<xsd:element name="P_186" type="etd:TKwota2Nieujemna" minOccurs="0">
+								<xsd:annotation>
+									<xsd:documentation>Obniżka podatku na podstawie art. 24ca ust. 13 ustawy</xsd:documentation>
+								</xsd:annotation>
+							</xsd:element>
+							<xsd:element name="P_187" type="etd:TKwota2Nieujemna">
+								<xsd:annotation>
+									<xsd:documentation>Ogółem zwolnienia, zaniechania, obniżki i odliczenia od podatku</xsd:documentation>
+								</xsd:annotation>
+								<!--Suma kwot z poz. 175, 176, 178, 181, 184, 185 i 186. Kwotę wpisać do odpowiedniej pozycji w CIT-8.-->
+							</xsd:element>
+							<!--F. Dane informacyjne-->
+							<!-- -->
+							<!--F.1. Dane o dochodach z tytułu dywidend i innych przychodach z tytułu udziału w zyskach osób prawnych oraz o pobranym przez płatnika podatku (art. 22 ustawy)-->
+							<xsd:element name="P_188" type="etd:TKwota2Nieujemna" minOccurs="0">
+								<xsd:annotation>
+									<xsd:documentation>Dochody (przychody), o których mowa w art. 7b ust. 1 pkt 1 ustawy, w wysokości wykazanej w oświadczeniu CIT-5 lub deklaracji CIT-6AR, przeznaczone na cele statutowe lub inne cele wymienione w art. 17 ust. 1 ustawy</xsd:documentation>
+								</xsd:annotation>
+							</xsd:element>
+							<xsd:element name="P_189" type="etd:TKwota2Nieujemna" minOccurs="0">
+								<xsd:annotation>
+									<xsd:documentation>Dochody (przychody), o których mowa w art. 7b ust. 1 pkt 1 ustawy w związku z art. 17 ust. 1 pkt 20 ustawy, w związku z art. 14 ustawy z dnia 30 marca 2012 r. o uchyleniu ustawy o narodowych funduszach inwestycyjnych i ich prywatyzacji oraz o zmianie niektórych innych ustaw (Dz. U. poz. 596), podlegające wykazaniu w roku podatkowym wskazanym w poz. 4 i 5.</xsd:documentation>
+								</xsd:annotation>
+							</xsd:element>
+							<xsd:element name="P_190" type="etd:TKwota2Nieujemna" minOccurs="0">
+								<xsd:annotation>
+									<xsd:documentation>Dochody (przychody), o których mowa w art. 7b ust. 1 pkt 1 ustawy, inne niż wymienione w opisie do poz. 188 i 189, a podlegające opodatkowaniu</xsd:documentation>
+								</xsd:annotation>
+							</xsd:element>
+							<xsd:element name="P_191" type="etd:TKwotaCNieujemna" minOccurs="0">
+								<xsd:annotation>
+									<xsd:documentation>Pobrany przez płatnika podatek od dochodów (przychodów) z poz. 190, jednak w wysokości nie większej niż wykazana w „Informacji o wysokości pobranego podatku dochodowego” (podaje się po zaokrągleniu do pełnych złotych)</xsd:documentation>
+								</xsd:annotation>
+							</xsd:element>
+							<xsd:element name="P_192" type="etd:TKwotaCNieujemna" minOccurs="0">
+								<xsd:annotation>
+									<xsd:documentation>Wpłacony bezpośrednio przez podatnika podatek od dochodu z poz. 190, jednak w wysokości nie większej niż wykazana w deklaracji CIT-6AR (podaje się po zaokrągleniu do pełnych złotych)</xsd:documentation>
+								</xsd:annotation>
+							</xsd:element>
+							<!--F.2. Dane o dochodach wolnych od podatku zgodnie z art. 17 ust. 1 ustawy, przeznaczonych, a niewydatkowanych na cele statutowe lub inne cele określone w tym przepisie-->
+							<xsd:element name="P_193" type="etd:TKwota2Nieujemna" minOccurs="0">
+								<xsd:annotation>
+									<xsd:documentation>Suma dochodów uzyskanych w roku podatkowym i w latach poprzedzających rok podatkowy, w tym także dochody uzyskane przed 1995 r. (art. 6 ust. 2 ustawy z dnia 2 grudnia 1994 r. o zmianie niektórych ustaw regulujących zasady opodatkowania oraz niektórych innych ustaw - Dz. U. z 1995 r. poz. 25), i niewydatkowanych do końca roku podatkowego - art. 25 ust. 4 i 4a ustawy</xsd:documentation>
+								</xsd:annotation>
+							</xsd:element>
+							<!--F.3. Dane o wypłatach dokonanych zagranicznym osobom prawnym niemającym siedziby na terytorium RP oraz o pobranym od nich podatku-->
+							<xsd:element name="P_194" type="etd:TKwotaCNieujemna" minOccurs="0">
+								<xsd:annotation>
+									<xsd:documentation>Wypłaty, o których mowa w art. 21 ustawy (podaje się po zaokrągleniu do pełnych złotych)</xsd:documentation>
+								</xsd:annotation>
+							</xsd:element>
+							<xsd:element name="P_195" type="etd:TKwotaCNieujemna" minOccurs="0">
+								<xsd:annotation>
+									<xsd:documentation>Podatek potrącony od wypłat z poz. 194 - art. 26 ust. 1 ustawy (podaje się po zaokrągleniu do pełnych złotych)</xsd:documentation>
+								</xsd:annotation>
+							</xsd:element>
+							<!--F.4. Dane o przychodach z dywidend uzyskanych przez spółkę holdingową (art. 24n ustawy)-->
+							<xsd:element name="P_196" type="etd:TKwotaCNieujemna" minOccurs="0">
+								<xsd:annotation>
+									<xsd:documentation>Przychody z dywidend, o których mowa w art. 24n ustawy (podaje się po zaokrągleniu do pełnych złotych)</xsd:documentation>
+								</xsd:annotation>
+							</xsd:element>
+						</xsd:sequence>
+					</xsd:complexType>
+				</xsd:element>
+			</xsd:sequence>
+		</xsd:complexType>
+	</xsd:element>
+</xsd:schema>
