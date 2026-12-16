@@ -402,3 +402,45 @@ def test_stawki_licza_kwote_zmniejszajaca_z_rocznej():
     assert STAWKI.pomniejszenie_miesieczne(1) == Decimal("300.00")
     assert STAWKI.pomniejszenie_miesieczne(2) == Decimal("150.00")
     assert STAWKI.pomniejszenie_miesieczne(3) == Decimal("100.00")
+
+
+def test_pomniejszenie_31b_obowiazuje_w_miesiacu_przekroczenia_120000():
+    # Dochód narastająco przed miesiącem 115 000 zł, w miesiącu 10 000 zł, bez składek i KUP (zakres pusty).
+    # Art. 32 ust. 2 pkt 2 ustawy o PIT: 12 % × 5000 + 32 % × 5000 = 600 + 1600 = 2200 zł. Art. 31b ust. 1
+    # nie ma wyjątku dla miesiąca przekroczenia: minus 1/12 kwoty zmniejszającej 3600 zł = 300 zł → 1900 zł.
+    w = _wylicz(zakres=(), kup="brak", brutto=Decimal("10000"), dochod_narastajaco_przed=Decimal("115000"))
+    assert w.podstawa_pit == Decimal("10000")
+    assert w.zaliczka == Decimal("1900")
+    # Kolejny miesiąc, dochód przed miesiącem 125 000 zł: całe 10 000 zł w 32 % = 3200 zł, minus 300 zł → 2900 zł.
+    w = _wylicz(zakres=(), kup="brak", brutto=Decimal("10000"), dochod_narastajaco_przed=Decimal("125000"))
+    assert w.zaliczka == Decimal("2900")
+    # Oświadczenie na dwóch płatników (1/24 = 150 zł) i trzech (1/36 = 100 zł) w miesiącu przekroczenia.
+    w = _wylicz(zakres=(), kup="brak", brutto=Decimal("10000"), dochod_narastajaco_przed=Decimal("115000"), pit2_platnikow=2)
+    assert w.zaliczka == Decimal("2050")
+    w = _wylicz(zakres=(), kup="brak", brutto=Decimal("10000"), dochod_narastajaco_przed=Decimal("115000"), pit2_platnikow=3)
+    assert w.zaliczka == Decimal("2100")
+
+
+def test_zwolnienie_obejmuje_wplate_ppk_najpierw_z_wynagrodzenia():
+    # Brutto 5000 zł, wpłata PPK pracodawcy 1,5 % = 75 zł (art. 26 ust. 1 ustawy o PPK). Zwolnienie 5040 zł:
+    # całe wynagrodzenie (5000 zł) i 40 zł z wpłaty. Składki nie zmniejszają podstawy za zwolnioną część
+    # wynagrodzenia, więc przy zwolnionym całym wynagrodzeniu zostają w zerze. Opodatkowane: 75 − 40 = 35 zł,
+    # zaliczka 12 % × 35 = 4,20 → 4 zł (bez PIT-2).
+    w = _wylicz(
+        brutto=Decimal("5000"),
+        zakres=ZAKRES_ETAT,
+        zwolniony=Decimal("5040"),
+        ppk_uczestniczy=True,
+        kup="brak",
+        pit2=False,
+    )
+    assert w.ppk_pracodawcy == Decimal("75")
+    assert w.podstawa_pit == Decimal("35")
+    assert w.zaliczka == Decimal("4")
+
+
+def test_zwolnienie_ponad_wynagrodzenie_i_wplate_ppk_odmowa():
+    with pytest.raises(ValueError, match="wpłacie PPK"):
+        _wylicz(
+            brutto=Decimal("5000"), zakres=ZAKRES_ETAT, zwolniony=Decimal("5076"), ppk_uczestniczy=True, kup="brak"
+        )

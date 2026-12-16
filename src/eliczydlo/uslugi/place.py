@@ -1077,6 +1077,13 @@ def ustaw_zwolnienie_art21(
                 + ".",
                 kod="place.zwolnienie",
             )
+        if umowa.rodzaj == "umowa_o_dzielo":
+            raise NieprawidloweDaneError(
+                "Umowa o dzieło nie korzysta z art. 21 ust. 1 pkt 152–154 ustawy o PIT: te punkty "
+                "wymieniają pracodawcę, pracę nakładczą, zlecenie z art. 13 pkt 8 i zasiłek "
+                "macierzyński, a dzieła nie. Oświadczenia nie zapisano.",
+                kod="place.zwolnienie",
+            )
         if umowa.rodzaj == "powolanie":
             raise NieprawidloweDaneError(
                 "Zwolnienia z art. 21 ust. 1 pkt 152–154 dotyczą pracy, zlecenia i dzieła (art. 13 pkt 8), "
@@ -1571,6 +1578,13 @@ def _sprawdz_stawke_godzinowa(
         )
 
 
+#: Rodzaje umowy, których przychodu nie zwalniają pkt 148 ani pkt 152–154: powołanie (członek zarządu)
+#: i umowa o dzieło. Przepisy wymieniają pracodawcę, pracę nakładczą, zlecenie z art. 13 pkt 8 i zasiłek
+#: macierzyński, a dzieła nie. Zlecenie z art. 13 pkt 8 to każde zlecenie w programie, bo płatnikiem są
+#: tylko podmioty prowadzące działalność (`forma_prawna` jdg albo sp_zoo).
+_RODZAJE_BEZ_ZWOLNIEN = ("powolanie", "umowa_o_dzielo")
+
+
 def _zwolnienie_mlodych(
     umowa: UmowaPlacowa,
     *,
@@ -1582,12 +1596,12 @@ def _zwolnienie_mlodych(
 ) -> Decimal:
     """Przychód zwolniony z art. 21 ust. 1 pkt 148: wypłata przed ukończeniem 26. roku życia,
     do wyczerpania rocznego limitu z art. 21 ust. 44 liczonego z zatwierdzonych list
-    roku wypłaty. Zwolnienie idzie tylko z przychodu, składki liczy się od całego brutto.
+    roku wypłaty. `brutto` to przychód pozycji razem z wpłatą PPK pracodawcy; zwolnienie idzie
+    tylko z przychodu, składki liczy się od wynagrodzenia.
     `wykorzystane` to już zwolnione w roku (pkt 148 i 152–154 z zatwierdzonych list)."""
     if obliczenia.wiek_na_dzien(urodzenie, data_wyplaty) >= int(stawki.zwolnienie_wiek_do):
         return Decimal("0")
-    if umowa.rodzaj == "powolanie":
-        # Art. 21 ust. 1 pkt 148 wymienia pracę, zlecenie i dzieło (art. 13 pkt 8), nie członka zarządu.
+    if umowa.rodzaj in _RODZAJE_BEZ_ZWOLNIEN:
         return Decimal("0")
     pozostalo = max(Decimal("0"), stawki.zwolnienie_limit - wykorzystane)
     return min(brutto, pozostalo)
@@ -1607,6 +1621,8 @@ def _zwolnienie_152_154(
     Bez oświadczenia zero; oświadczenie działa od swojej daty. Pkt 152 to cztery lata od roku
     z oświadczenia, pkt 153 co najmniej czworo dzieci, pkt 154 wiek z PESEL i podleganie
     ubezpieczeniu emerytalnemu. Ten sam limit co pkt 148 (`wykorzystane` już zawiera pkt 148)."""
+    if umowa.rodzaj in _RODZAJE_BEZ_ZWOLNIEN:
+        return Decimal("0")
     if umowa.zwolnienie_art21 is None or umowa.zwolnienie_data is None:
         return Decimal("0")
     if data_wyplaty < umowa.zwolnienie_data:
@@ -1770,9 +1786,19 @@ def _licz_pozycje(
     wykorzystane = lista_plac.zwolniono_narastajaco_osoby(
         conn, umowa.ubezpieczony_id, rok=data_wyplaty.year
     )
+    # Wpłata PPK pracodawcy to przychód pracownika (art. 12 ust. 1 ustawy o PIT), więc stoi w limicie
+    # zwolnienia obok wynagrodzenia: zwolnienie liczy się od przychodu razem z tą wpłatą.
+    ppk_pracodawcy = obliczenia.ppk_pracodawcy_kwota(
+        stawki,
+        brutto=przychod,
+        wynagrodzenie_chorobowe=wynagrodzenie_chorobowe,
+        zakres=umowa.zakres,
+        ppk_uczestniczy=umowa.ppk == "uczestniczy",
+    )
+    przychod_zwolnienia = przychod + ppk_pracodawcy
     zwolniony = _zwolnienie_mlodych(
         umowa,
-        brutto=przychod,
+        brutto=przychod_zwolnienia,
         data_wyplaty=data_wyplaty,
         urodzenie=urodzenie,
         stawki=stawki,
@@ -1780,7 +1806,7 @@ def _licz_pozycje(
     )
     zwolniony_152 = _zwolnienie_152_154(
         umowa,
-        brutto=przychod - zwolniony,
+        brutto=przychod_zwolnienia - zwolniony,
         data_wyplaty=data_wyplaty,
         urodzenie=urodzenie,
         plec=obliczenia.plec_z_pesel(pesel),
@@ -4433,9 +4459,10 @@ def wydruk_listy_plac(
                 f"{_kwota_tekst(pozycja.zwolniony_152_154)}"
             )
         if pozycja.zwolniony_art21 or pozycja.zwolniony_152_154:
+            przychod = pozycja.brutto + pozycja.ppk_pracodawcy
             linie.append(
                 f"  przychód opodatkowany "
-                f"{_kwota_tekst(pozycja.brutto - pozycja.zwolniony_art21 - pozycja.zwolniony_152_154)}"
+                f"{_kwota_tekst(przychod - pozycja.zwolniony_art21 - pozycja.zwolniony_152_154)}"
             )
         linie.append(
             f"  netto {_kwota_tekst(pozycja.netto)} | składki płatnika: emerytalne "

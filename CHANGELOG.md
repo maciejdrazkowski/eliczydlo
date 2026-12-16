@@ -66,6 +66,9 @@ Plik prowadzi zmiany widoczne dla użytkownika, od wersji 0.1.0. Nowe wpisy traf
 
 ### Naprawiono
 
+- Zaliczka PIT w miesiącu przekroczenia progu 120 000 zł pomniejsza się o kwotę z PIT-2 jak w każdym innym miesiącu (art. 31b ust. 1 ustawy o PIT nie ma wyjątku). Wcześniej od tego miesiąca pomniejszenie się zerowało, co zawyżało zaliczkę.
+- Umowa o dzieło nie dostaje zwolnienia z art. 21 ust. 1 pkt 148 ani pkt 152–154: przepisy wymieniają pracodawcę, pracę nakładczą i zlecenie z art. 13 pkt 8. Oświadczenie z pkt 152–154 przy dziele jest odmową z cytatem. Wcześniej dzieło zwalniało przychód do limitu i zaliczka wychodziła zaniżona.
+- Wpłata PPK pracodawcy wchodzi w limit zwolnienia z pkt 148 i 152–154 razem z wynagrodzeniem, bo jest przychodem ze stosunku pracy (art. 12 ust. 1 ustawy o PIT). Wcześniej była opodatkowana także wtedy, gdy wynagrodzenie było w całości zwolnione.
 - Odmowa domenowa z polecenia, które nie łapie własnych odmów (na przykład `ksiegi amortyzacja ksieguj` albo polecenia ksiąg bez `try`), wychodziła śladem stosu. Teraz wypisuje `BŁĄD: ...` na wyjściu i kończy się kodem 1, tak jak odmowy pozostałych poleceń. Zwykły błąd programu dalej daje ślad stosu, bo to usterka, nie odmowa.
 - Świeża baza nie miała `umowa_placowa.ppk_rezygnacja`: migracja 0149 przebudowuje tabelę bez tej kolumny, więc każdy zapis umowy padał. Migracja 0156 przywraca kolumnę z ograniczeniem z 0130; 0130 i 0149 bez zmian.
 - Pozycja listy płac padała na błędnym wywołaniu (`ppk_uczestniczy` podawany do `_zwolnienie_mlodych`); teraz liczy się z kartoteki umowy.
