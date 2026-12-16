@@ -279,3 +279,27 @@ def test_nieznana_forma_odmawia(conn: sqlite3.Connection):
         wplaty.suma_zaplacona_do_miesiaca(
             conn, rodzaj=wplaty.RODZAJ_SKLADKA_ZDROWOTNA, rok=2026, do_miesiaca="2026-12", forma="ryczałt"
         )
+
+
+def test_miesiac_startu_dziala_gdy_profil_zaczyna_sie_w_jego_trakcie(conn: sqlite3.Connection):
+    # Działalność od 14.07.2025, profil od tego dnia. Pierwszego lipca profilu nie ma, ale składka za
+    # lipiec (zapłacona 20.08) należy do formy działalności od startu, czyli liniowej, i wchodzi do sumy.
+    oznacz_podmiot(conn)
+    podatki_profil.zapisz(
+        conn,
+        obowiazuje_od=date(2025, 7, 14),
+        forma_opodatkowania="liniowy",
+        status_vat="czynny",
+        czestotliwosc_jpk="miesieczna",
+        metoda_kasowa=False,
+        kod_urzedu_skarbowego="0202",
+        nazwa_urzedu="Urząd Skarbowy Testowy",
+        adres_urzedu="ul. Testowa 1",
+    )
+    _wplac(conn, wplaty.RODZAJ_SKLADKA_ZDROWOTNA, date(2025, 8, 20), "2025-07", "300")
+    assert (
+        wplaty.suma_zaplacona_do_miesiaca(
+            conn, rodzaj=wplaty.RODZAJ_SKLADKA_ZDROWOTNA, rok=2025, do_miesiaca="2025-12", forma="liniowy"
+        )
+        == Decimal("300")
+    )

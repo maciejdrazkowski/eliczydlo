@@ -335,20 +335,30 @@ def _ostatni_dzien_miesiaca(miesiac: str) -> str:
 
 
 def _forma_okresu(conn: sqlite3.Connection, okres: str) -> str:
-    """Forma opodatkowania z profilu obowiązującego pierwszego dnia `okres`. Okres bez profilu
-    odmawia: bez formy nie wiadomo, czy wpłata wchodzi do odliczenia. Składka zdrowotna liniowca
-    odlicza się na podstawie art. 30c ust. 2 ustawy o PIT, a ryczałtowca na podstawie art. 11 ust. 1a
-    ustawy o zryczałtowanym podatku dochodowym."""
+    """Forma opodatkowania okresu: z profilu obowiązującego pierwszego dnia `okres`. Okres bez
+    profilu odmawia: bez formy nie wiadomo, czy wpłata wchodzi do odliczenia. Składka zdrowotna
+    liniowca odlicza się na podstawie art. 30c ust. 2 ustawy o PIT, a ryczałtowca na podstawie art. 11
+    ust. 1a ustawy o zryczałtowanym podatku dochodowym.
+
+    Miesiąc startu działalności: profil zaczyna się w jego trakcie, więc pierwszego dnia go nie ma.
+    Forma tego miesiąca to forma działalności od startu, czyli ta z ostatniego dnia miesiąca."""
     rok, mies = (int(x) for x in okres.split("-"))
     try:
         return podatki_profil.obowiazujacy(conn, date(rok, mies, 1)).forma_opodatkowania
     except PodatkiError as blad:
         if blad.kod != "podatki.brak_profilu":
             raise
+        pierwszy_bez_profilu = blad
+    try:
+        ostatni = date.fromisoformat(_ostatni_dzien_miesiaca(okres))
+        return podatki_profil.obowiazujacy(conn, ostatni).forma_opodatkowania
+    except PodatkiError as blad:
+        if blad.kod != "podatki.brak_profilu":
+            raise
         raise PodatkiError(
-            f"Wpłata składki za okres {okres} nie ma profilu na pierwszy dzień tego okresu, więc nie wiadomo, "
-            "czy wchodzi do odliczenia tej formy. Odliczenie liniowca to art. 30c ust. 2 ustawy o PIT, "
-            "ryczałtowca art. 11 ust. 1a ustawy o zryczałtowanym podatku. " f"{blad}",
+            f"Wpłata składki za okres {okres} nie ma profilu ani na pierwszy, ani na ostatni dzień tego okresu, "
+            "więc nie wiadomo, czy wchodzi do odliczenia tej formy. Odliczenie liniowca to art. 30c ust. 2 "
+            "ustawy o PIT, ryczałtowca art. 11 ust. 1a ustawy o zryczałtowanym podatku. " f"{pierwszy_bez_profilu}",
             kod="podatki.brak_profilu",
         ) from blad
 
