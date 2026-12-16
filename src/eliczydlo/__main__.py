@@ -6923,6 +6923,87 @@ def _polecenie_podatki_pit36_xml(args: argparse.Namespace) -> int:
     return 0
 
 
+def _polecenie_podatki_pit36_ulgi(args: argparse.Namespace) -> int:
+    """`podatki pit36-ulgi dodaj|usun|pokaz --rok RRRR`: ulgi zeznania PIT-36 za rok, których
+    program nie zna z księgi (migracja 0122): dzieci do ulgi na dzieci, wpłaty na IKZE,
+    darowizny i wydatki na internet. Ta sama funkcja co w oknie i na stronie."""
+    from eliczydlo.core.kwoty import parsuj_kwote
+    from eliczydlo.uslugi import podatki as uslugi_podatki
+
+    cfg, conn = _otworz_baze(args)
+    try:
+        if args.akcja == "pokaz":
+            _wypisz_ulgi_pit36(uslugi_podatki.pokaz_ulgi_pit36(cfg, conn, args.rok))
+            return 0
+        if args.rodzaj is None:
+            print("BŁĄD: wymagany --rodzaj (dziecko, ikze, darowizna, internet).")
+            return 1
+        if args.akcja == "usun":
+            uslugi_podatki.usun_ulge_pit36(cfg, conn, args.rok, args.rodzaj, args.id)
+            print(f"Usunięto wpis ({args.rodzaj}) za {args.rok}.")
+            return 0
+        if args.rodzaj == "dziecko":
+            dane = {
+                "imie": args.imie,
+                "nazwisko": args.nazwisko,
+                "data_urodzenia": args.data_urodzenia,
+                "pesel": args.pesel,
+                "miesiace": args.miesiace,
+                "odlicza": args.odlicza,
+            }
+        elif args.rodzaj == "ikze":
+            dane = {"data_wplaty": args.data, "kwota": parsuj_kwote(args.kwota)}
+        elif args.rodzaj == "darowizna":
+            dane = {
+                "rodzaj": args.rodzaj_darowizny,
+                "nazwa_obdarowanego": args.nazwa,
+                "identyfikator": args.identyfikator,
+                "kraj": args.kraj,
+                "kwota": parsuj_kwote(args.kwota),
+            }
+        else:
+            dane = {
+                "wydatki": parsuj_kwote(args.wydatki),
+                "rok_pierwszego_odliczenia": args.rok_pierwszego,
+            }
+        uslugi_podatki.dodaj_ulge_pit36(cfg, conn, args.rok, args.rodzaj, **dane)
+        print(f"Zapisano ulgę ({args.rodzaj}) za {args.rok}.")
+    except (ValueError, RuntimeError, ArithmeticError) as e:
+        print(f"BŁĄD: {e}")
+        for notatka in getattr(e, "__notes__", ()):
+            print(f"UWAGA: {notatka}")
+        return 1
+    finally:
+        conn.close()
+    return 0
+
+
+def _wypisz_ulgi_pit36(ulgi) -> None:
+    print(f"Dzieci do ulgi na dzieci (art. 27f): {len(ulgi.dzieci)}")
+    for d in ulgi.dzieci:
+        pesel = d.pesel or "bez PESEL"
+        print(
+            f"  id={d.id} {d.imie} {d.nazwisko}, ur. {d.data_urodzenia.isoformat()}, {pesel}, "
+            f"miesięcy {d.miesiace}, odlicza: {d.odlicza}"
+        )
+    print(f"Wpłaty na IKZE (art. 26 ust. 1 pkt 2b): {len(ulgi.ikze)}")
+    for w in ulgi.ikze:
+        print(f"  id={w.id} {w.data_wplaty.isoformat()} {w.kwota} zł")
+    print(f"Darowizny (art. 26 ust. 1 pkt 9): {len(ulgi.darowizny)}")
+    for dar in ulgi.darowizny:
+        print(
+            f"  id={dar.id} {dar.rodzaj}, {dar.nazwa_obdarowanego}, {dar.identyfikator}, "
+            f"{dar.kraj}, {dar.kwota} zł"
+        )
+    if ulgi.internet is None:
+        print("Internet (art. 26 ust. 1 pkt 6a): brak")
+    else:
+        print(
+            f"Internet (art. 26 ust. 1 pkt 6a): wydatki {ulgi.internet.wydatki} zł, "
+            f"rok pierwszego odliczenia {ulgi.internet.rok_pierwszego_odliczenia}"
+        )
+
+
 def _polecenie_podatki_pit36_dane(args: argparse.Namespace) -> int:
     """`podatki pit36-dane ustaw|pokaz --rok RRRR`: adres zamieszkania i małżonek
     przy wspólnym rozliczeniu, których program nie zna z księgi (migracja 0120).
@@ -14863,6 +14944,30 @@ def _uruchom(argv: list[str] | None = None) -> int:
     pit36_dane_parser.add_argument("--malzonek-koszty", default=None, help="koszty uzyskania, zł (0 gdy brak)")
     pit36_dane_parser.add_argument("--malzonek-zaliczka", default=None, help="zaliczka pobrana przez płatnika, pełne zł (PIT-11)")
 
+    # --- ulgi zeznania PIT-36 za rok (handler: _polecenie_podatki_pit36_ulgi, migracja 0122) ---
+    pit36_ulgi_parser = podatki_sub.add_parser(
+        "pit36-ulgi",
+        help="ulgi PIT-36 za rok: dzieci do ulgi na dzieci, wpłaty IKZE, darowizny, internet",
+    )
+    pit36_ulgi_parser.add_argument("akcja", choices=["dodaj", "usun", "pokaz"])
+    pit36_ulgi_parser.add_argument("--rok", type=int, required=True)
+    pit36_ulgi_parser.add_argument("--rodzaj", choices=["dziecko", "ikze", "darowizna", "internet"], default=None)
+    pit36_ulgi_parser.add_argument("--id", type=int, default=None, help="numer wpisu z `pokaz`")
+    pit36_ulgi_parser.add_argument("--imie", default=None)
+    pit36_ulgi_parser.add_argument("--nazwisko", default=None)
+    pit36_ulgi_parser.add_argument("--data-urodzenia", default=None, help="RRRR-MM-DD")
+    pit36_ulgi_parser.add_argument("--pesel", default=None, help="gdy dziecko ma PESEL")
+    pit36_ulgi_parser.add_argument("--miesiace", type=int, default=None, help="miesiące ulgi w roku, 1-12")
+    pit36_ulgi_parser.add_argument("--odlicza", choices=["podatnik", "malzonek"], default="podatnik")
+    pit36_ulgi_parser.add_argument("--data", default=None, help="wpłaty na IKZE, RRRR-MM-DD")
+    pit36_ulgi_parser.add_argument("--kwota", default=None, help="kwota w zł z groszami")
+    pit36_ulgi_parser.add_argument("--rodzaj-darowizny", choices=["pozytku", "kultu", "krwiodawstwa", "ksztalcenia", "odbudowy", "odrebna"], default=None)
+    pit36_ulgi_parser.add_argument("--nazwa", default=None, help="nazwa obdarowanego")
+    pit36_ulgi_parser.add_argument("--identyfikator", default=None, help="KRS albo NIP obdarowanego")
+    pit36_ulgi_parser.add_argument("--kraj", default="PL", help="kod kraju obdarowanego")
+    pit36_ulgi_parser.add_argument("--wydatki", default=None, help="wydatki na internet za rok, zł")
+    pit36_ulgi_parser.add_argument("--rok-pierwszego", type=int, default=None, help="rok pierwszego odliczenia ulgi internetowej")
+
     pit36_parser = podatki_sub.add_parser(
         "pit36",
         help=(
@@ -18554,6 +18659,8 @@ def _uruchom(argv: list[str] | None = None) -> int:
             return _polecenie_podatki_pit36_xml(args)
         if args.podatki_polecenie == "pit36-dane":
             return _polecenie_podatki_pit36_dane(args)
+        if args.podatki_polecenie == "pit36-ulgi":
+            return _polecenie_podatki_pit36_ulgi(args)
         if args.podatki_polecenie == "pit36":
             return _polecenie_podatki_pit36(args)
         if args.podatki_polecenie == "danina-solidarnosciowa":

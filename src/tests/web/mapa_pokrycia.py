@@ -129,6 +129,8 @@ MAPA: dict[str, Wpis] = {
     # --- plik XML zeznania PIT-36 (skala) i dane zeznania: adres i małżonek ---
     "zapisz_xml_pit36": Wpis("podatki", "3"),
     "zapisz_dane_pit36": Wpis("podatki", "3"),
+    "dodaj_ulge_pit36": Wpis("podatki", "3"),
+    "usun_ulge_pit36": Wpis("podatki", "3"),
     # --- plik DRA w KEDU 5.7 i odnotowanie jego złożenia ---
     "zapisz_dra_kedu": Wpis("podatki", "3"),
     # Zgłoszenia ZUS (ZUA, ZZA, ZWUA, ZPA) na Podatkach, pod DRA; okno i strona wołają tę samą usługę.

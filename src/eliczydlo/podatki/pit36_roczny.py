@@ -78,6 +78,9 @@ class DaneRoczneP36:
     #: Składki społeczne właściciela zapłacone w roku (kasowo), odejmowane od
     #: `dochod_roczny` przed podstawą (art. 26 ust. 1 pkt 2 lit. a ustawy o PIT).
     odliczenie_skladek_spolecznych: Decimal
+    #: Składka zdrowotna ZAPŁACONA w roku (kasowo). Skala jej nie odlicza od dochodu, więc
+    #: to górna granica zwrotu nadwyżki ulgi na dzieci (art. 27f ust. 9 pkt 2 ustawy o PIT).
+    skladka_zdrowotna_zaplacona_w_roku: Decimal
     #: Dochód z DZIAŁALNOŚCI do podstawy: `dochod_roczny` po składkach społecznych nie mniej niż zero,
     #: NIE zaokrąglony. Strata nie kompensuje dochodu z pracy. Danina bierze
     #: tę liczbę, żeby zaokrąglić sumę z PIT-11 raz (art. 63 Ordynacji).
@@ -268,6 +271,7 @@ def wylicz(conn: sqlite3.Connection, rok: int, *, rok_startu: int | None = None)
         korekta_remanentowa=korekta_remanentowa,
         dochod_roczny=dochod_roczny,
         odliczenie_skladek_spolecznych=odliczenie_skladek_spolecznych,
+        skladka_zdrowotna_zaplacona_w_roku=wynik_grudzien.skladka_zdrowotna_zaplacona_narastajaco,
         dochod_dzialalnosci=dochod_dzialalnosci,
         podstawa_przed_strata=podstawa_przed_strata,
         strata_odliczona=strata_odliczona,

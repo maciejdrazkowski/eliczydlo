@@ -154,7 +154,7 @@ from eliczydlo.kursy.nbp import WynikKursu
 from eliczydlo.podatki import deklaracja as podatki_deklaracja
 from eliczydlo.podatki import pit37 as podatki_pit37
 from eliczydlo.podatki import profil as podatki_profil
-from eliczydlo.podatki import pit36l_roczny
+from eliczydlo.podatki import pit36_ulgi, pit36l_roczny
 from eliczydlo.podatki import skladka_roczna
 from eliczydlo.podatki.cit import PotwierdzenieStawki, RODZAJE_ROZNIC
 from eliczydlo.podatki import danina_solidarnosciowa
@@ -7978,6 +7978,99 @@ def usun_strate(
 
 #: Zdanie pod wynikiem (sukces i odmowa) w oknie i na stronie: plik do
 #: urzędu wysyła właściciel sam; wysyłka testowa to osobna ścieżka (F-C).
+def zapisz_xml_pit36(cfg: Konfiguracja, conn: sqlite3.Connection, rok: int) -> uslugi_podatki.ZeznaniePit36Xml:
+    """Zeznanie PIT-36(32) w XML za `rok` z ulgami z migracji 0122: ta sama funkcja co
+    `podatki pit36-xml --rok`, okno i strona. Plik zapisuje się w katalogu biezace/deklaracje."""
+    return uslugi_podatki.zeznanie_pit36_xml(cfg, conn, rok, dzis=date.today())
+
+
+def pokaz_ulgi_pit36(cfg: Konfiguracja, conn: sqlite3.Connection, rok: int) -> pit36_ulgi.UlgiZeznania:
+    """Ulgi wpisane do zeznania PIT-36 za `rok` (okno i strona): czysty odczyt tabel z migracji 0122."""
+    return uslugi_podatki.pokaz_ulgi_pit36(cfg, conn, rok)
+
+
+def wydruk_kontrolny_xml_pit36(wynik: uslugi_podatki.ZeznaniePit36Xml) -> str:
+    """Wydruk kontrolny pliku z `zapisz_xml_pit36`: ten sam tekst co CLI, czysty odczyt wyniku."""
+    linie = [
+        f"Zeznanie PIT-36(32) za {wynik.rok}, sposób rozliczenia (poz. 6): {wynik.sposob_rozliczenia}",
+        f"Podatek należny (poz. 306): {wynik.podatek_nalezny} zł",
+        f"Załącznik PIT/O: {'tak (poz. 525)' if wynik.zalacznik_pit_o else 'nie'}",
+    ]
+    if wynik.dodatkowy_zwrot:
+        linie.append(f"Dodatkowy zwrot z ulgi na dzieci (poz. 418): {wynik.dodatkowy_zwrot} zł")
+    if wynik.podatek_do_zaplaty:
+        linie.append(f"Do zapłaty (poz. 433, 434 po zwrocie): {wynik.podatek_do_zaplaty} zł")
+    if wynik.nadplata:
+        linie.append(f"Nadpłata (poz. 435): {wynik.nadplata} zł")
+    linie.append(f"Plik: {wynik.sciezka}")
+    linie.append(f"SHA-256: {wynik.sha256}")
+    return "\n".join(linie)
+
+
+def dodaj_ulge_pit36(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    rok: int,
+    rodzaj: str,
+    *,
+    imie: str = "",
+    nazwisko: str = "",
+    data_urodzenia: str = "",
+    pesel: str = "",
+    miesiace: str = "",
+    odlicza: str = "podatnik",
+    data_wplaty: str = "",
+    kwota: str = "",
+    rodzaj_darowizny: str = "",
+    nazwa: str = "",
+    identyfikator: str = "",
+    kraj: str = "PL",
+    wydatki: str = "",
+    rok_pierwszego: str = "",
+) -> None:
+    """Wpisuje ulgę do zeznania PIT-36 za `rok`. Napisy z formularza okna i strony, te same
+    pola co `podatki pit36-ulgi dodaj`. Pola niepotrzebne dla `rodzaju` są ignorowane."""
+    if rodzaj == "dziecko":
+        dane: dict[str, object] = {
+            "imie": imie,
+            "nazwisko": nazwisko,
+            "data_urodzenia": data_urodzenia,
+            "pesel": pesel or None,
+            "miesiace": _liczba_calkowita(miesiace, "liczba miesięcy ulgi"),
+            "odlicza": odlicza,
+        }
+    elif rodzaj == "ikze":
+        dane = {"data_wplaty": data_wplaty, "kwota": parsuj_kwote(kwota)}
+    elif rodzaj == "darowizna":
+        dane = {
+            "rodzaj": rodzaj_darowizny,
+            "nazwa_obdarowanego": nazwa,
+            "identyfikator": identyfikator,
+            "kraj": kraj,
+            "kwota": parsuj_kwote(kwota),
+        }
+    else:
+        dane = {
+            "wydatki": parsuj_kwote(wydatki),
+            "rok_pierwszego_odliczenia": _liczba_calkowita(rok_pierwszego, "rok pierwszego odliczenia"),
+        }
+    uslugi_podatki.dodaj_ulge_pit36(cfg, conn, rok, rodzaj, **dane)
+
+
+def usun_ulge_pit36(
+    cfg: Konfiguracja, conn: sqlite3.Connection, rok: int, rodzaj: str, id_wpisu: int | None = None
+) -> None:
+    """Usuwa wpis ulgi za `rok` (numer z `pokaz`; internet bez numeru)."""
+    uslugi_podatki.usun_ulge_pit36(cfg, conn, rok, rodzaj, id_wpisu)
+
+
+def _liczba_calkowita(tekst: str, nazwa: str) -> int:
+    try:
+        return int(tekst)
+    except ValueError:
+        raise PodatkiError(f"{nazwa}: podaj liczbę całkowitą.", kod="podatki.pit36_ulgi_dane") from None
+
+
 ZDANIE_WYSYLKA_XML_PIT36L = uslugi_wydruk_pit36l_xml.ZDANIE_WYSYLKA_WLASCICIELA
 
 

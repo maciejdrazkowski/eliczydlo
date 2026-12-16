@@ -54,6 +54,7 @@ from eliczydlo.podatki import (
     obliczenia,
     pit36_dane,
     pit36_roczny,
+    pit36_ulgi,
     pit36_xml,
     pit36l_roczny,
     pit36l_xml,
@@ -3413,6 +3414,9 @@ class ZeznaniePit36Xml:
     podatek_nalezny: Decimal
     podatek_do_zaplaty: Decimal
     nadplata: Decimal
+    dodatkowy_zwrot: Decimal
+    zalacznik_pit_o: bool
+    sha256: str
 
 
 def zeznanie_pit36_xml(
@@ -3494,8 +3498,9 @@ def _zeznanie_pit36_xml_zapisz(
         kod_urzedu=kod_urzedu,
     )
     zaliczki = pit36l_xml.zaliczki_miesieczne(conn, rok)
+    ulgi = pit36_ulgi.wczytaj(conn, rok)
     obl = pit36_xml.wylicz(
-        conn, rok, zaliczki, malzonek=dane_zeznania.malzonek, rok_startu=cfg.data_rozpoczecia.year
+        conn, rok, zaliczki, malzonek=dane_zeznania.malzonek, rok_startu=cfg.data_rozpoczecia.year, ulgi=ulgi
     )
     xml = pit36_xml.buduj_xml(
         obl,
@@ -3516,7 +3521,60 @@ def _zeznanie_pit36_xml_zapisz(
         podatek_nalezny=obl.poz["P_306"],
         podatek_do_zaplaty=obl.podatek_do_zaplaty,
         nadplata=obl.nadplata,
+        dodatkowy_zwrot=obl.dodatkowy_zwrot,
+        zalacznik_pit_o=obl.pit_o is not None,
+        sha256=hashlib.sha256(xml).hexdigest(),
     )
+
+
+RODZAJE_ULG_PIT36 = ("dziecko", "ikze", "darowizna", "internet")
+
+
+def pokaz_ulgi_pit36(cfg: Konfiguracja, conn: sqlite3.Connection, rok: int) -> pit36_ulgi.UlgiZeznania:
+    """Ulgi wpisane do zeznania PIT-36 za `rok` (migracja 0122), także puste. Bramka JDG jak zeznanie."""
+    uslugi_kpir.wymagaj_kpir(cfg)
+    return pit36_ulgi.wczytaj(conn, rok)
+
+
+def dodaj_ulge_pit36(cfg: Konfiguracja, conn: sqlite3.Connection, rok: int, rodzaj: str, /, **dane: object) -> None:
+    """Wpisuje jedną ulgę do zeznania za `rok`. `rodzaj` z `RODZAJE_ULG_PIT36`; pola
+    zależą od rodzaju (`pit36_ulgi`). Przekroczenie limitu odmawia przed zapisem."""
+    uslugi_kpir.wymagaj_kpir(cfg)
+    with transakcja(conn):
+        if rodzaj == "dziecko":
+            pit36_ulgi.dodaj_dziecko(conn, rok, **dane)  # type: ignore[arg-type]
+        elif rodzaj == "ikze":
+            pit36_ulgi.dodaj_wplate_ikze(conn, rok, **dane)  # type: ignore[arg-type]
+        elif rodzaj == "darowizna":
+            pit36_ulgi.dodaj_darowizne(conn, rok, **dane)  # type: ignore[arg-type]
+        elif rodzaj == "internet":
+            pit36_ulgi.ustaw_internet(conn, rok, **dane)  # type: ignore[arg-type]
+        else:
+            raise PodatkiError(
+                f"Nieznany rodzaj ulgi {rodzaj!r}: {', '.join(RODZAJE_ULG_PIT36)}.",
+                kod="podatki.pit36_ulgi_dane",
+            )
+
+
+def usun_ulge_pit36(
+    cfg: Konfiguracja, conn: sqlite3.Connection, rok: int, rodzaj: str, id_wpisu: int | None = None
+) -> None:
+    """Usuwa wpis ulgi za `rok`. Internet ma jeden wiersz za rok, więc bez numeru."""
+    uslugi_kpir.wymagaj_kpir(cfg)
+    with transakcja(conn):
+        if rodzaj == "dziecko" and id_wpisu is not None:
+            pit36_ulgi.usun_dziecko(conn, rok, id_wpisu)
+        elif rodzaj == "ikze" and id_wpisu is not None:
+            pit36_ulgi.usun_wplate_ikze(conn, rok, id_wpisu)
+        elif rodzaj == "darowizna" and id_wpisu is not None:
+            pit36_ulgi.usun_darowizne(conn, rok, id_wpisu)
+        elif rodzaj == "internet" and id_wpisu is None:
+            pit36_ulgi.usun_internet(conn, rok)
+        else:
+            raise PodatkiError(
+                f"Usunięcie ulgi {rodzaj!r} wymaga numeru wpisu z `pokaz` (internet: bez numeru).",
+                kod="podatki.pit36_ulgi_dane",
+            )
 
 
 def zapisz_dane_pit36(
