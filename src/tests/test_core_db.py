@@ -143,6 +143,7 @@ def test_migruj_jest_idempotentny(conn: sqlite3.Connection):
         "0151_zasilek_przyczyna_art_11_ust_2",
         "0158_profil_wylaczenia_art113",
         "0160_wniosek_pit11",
+        "0162_pozyczka_wspolnika",
         "0163_profil_metoda_kasowa",
         "0169_rejestr_vat_wewnetrzny",
         "0170_polityka_bez_rowna_podatkowej",

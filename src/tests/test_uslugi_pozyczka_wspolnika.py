@@ -1,0 +1,111 @@
+"""Usługa pożyczki między spółką a wspólnikiem na bazie: wiersz, komunikat PCC i odmowa bez zapisu.
+
+Przepis: pożyczka od wspólnika jest zwolniona z PCC (art. 9 pkt 10 lit. i ustawy o PCC), a pożyczka
+spółki wspólnikowi nie ma pozycji spółki; podatek 0,5 % płaci wspólnik (art. 4 pkt 7). Spółka nie
+ma terminu w skrzynce w żadnym kierunku, więc test sprawdza wiersz, dziennik i komunikat.
+"""
+
+from __future__ import annotations
+
+import sqlite3
+from datetime import date
+from decimal import Decimal
+
+import pytest
+
+from eliczydlo.bledy import NieprawidloweDaneError
+from eliczydlo.core import db
+from eliczydlo.podatki import pcc
+from eliczydlo.uslugi import pozyczka_wspolnika as uslugi_pozyczka
+from tests.conftest import kontekst_testowy, oznacz_podmiot
+
+
+@pytest.fixture
+def conn(tmp_path):
+    polaczenie = db.polacz(tmp_path / "k.db")
+    polaczenie.row_factory = sqlite3.Row
+    db.migruj(polaczenie)
+    oznacz_podmiot(polaczenie)
+    yield polaczenie
+    polaczenie.close()
+
+
+def _pozyczka(conn, **zmiany):
+    dane = dict(
+        kontekst=kontekst_testowy("pożyczka wspólnika"),
+        kierunek=pcc.POZYCZKA_OD_WSPOLNIKA,
+        wspolnik="Wspólnik Pierwszy",
+        data=date(2027, 3, 10),
+        kwota=Decimal("20000.00"),
+    )
+    dane.update(zmiany)
+    return uslugi_pozyczka.zapisz_pozyczke_wspolnika(conn, **dane)
+
+
+def _wiersze(conn):
+    return conn.execute("SELECT kierunek, wspolnik, data, kwota_grosze FROM pozyczka_wspolnika").fetchall()
+
+
+def test_wspolnik_pozycza_spolce_jest_zwolniony_i_bez_pozycji(conn):
+    wynik = _pozyczka(conn)
+
+    assert wynik.rozstrzygniecie.zwolniona is True
+    assert wynik.rozstrzygniecie.platnik is None
+    assert "art. 9 pkt 10 lit. i" in wynik.komunikat
+    assert "nie wpisuje pozycji" in wynik.komunikat
+    assert [tuple(w) for w in _wiersze(conn)] == [
+        ("od_wspolnika", "Wspólnik Pierwszy", "2027-03-10", 2000000),
+    ]
+    # Pożyczka spółki nie wchodzi do rejestru czynności JDG, a więc nie ma terminu PCC.
+    assert conn.execute("SELECT COUNT(*) FROM czynnosc_cywilnoprawna").fetchone()[0] == 0
+
+
+def test_spolka_pozycza_wspolnikowi_komunikat_mowi_ze_podatek_placi_wspolnik(conn):
+    wynik = _pozyczka(conn, kierunek=pcc.POZYCZKA_DLA_WSPOLNIKA, kwota=Decimal("50000"))
+
+    assert wynik.rozstrzygniecie.zwolniona is False
+    assert wynik.rozstrzygniecie.platnik == "wspólnik"
+    assert "spółka nie ma pozycji PCC" in wynik.komunikat
+    assert "płaci wspólnik (art. 4 pkt 7" in wynik.komunikat
+    # Stawka 0,5 % idzie z reguły PCC_POZYCZKA_STAWKA (art. 7 ust. 1 pkt 4 ustawy o PCC), nie z tekstu.
+    assert "Stawka 0,5 % od kwoty pożyczki." in wynik.komunikat
+    assert [tuple(w) for w in _wiersze(conn)] == [
+        ("dla_wspolnika", "Wspólnik Pierwszy", "2027-03-10", 5000000),
+    ]
+
+
+def test_wpis_trafia_do_dziennika_z_kierunkiem_i_kwota(conn):
+    wynik = _pozyczka(conn, kierunek=pcc.POZYCZKA_DLA_WSPOLNIKA)
+
+    wpisy = conn.execute(
+        "SELECT encja_id, dane_po FROM dziennik_zdarzen WHERE operacja = 'pozyczka_wspolnika_wpis'"
+    ).fetchall()
+    assert [w["encja_id"] for w in wpisy] == [wynik.id]
+    assert '"kierunek": "dla_wspolnika"' in wpisy[0]["dane_po"]
+    assert '"kwota_grosze": 2000000' in wpisy[0]["dane_po"]
+
+
+@pytest.mark.parametrize("kierunek", ["", "kto_wie", "od_wspolnika_ale_zle"])
+def test_nieznany_kierunek_odmawia_i_nic_nie_zapisuje(conn, kierunek):
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        _pozyczka(conn, kierunek=kierunek)
+
+    assert blad.value.kod == "pozyczka_wspolnika.kierunek"
+    assert _wiersze(conn) == []
+
+
+@pytest.mark.parametrize("kwota", [Decimal("0"), Decimal("-5"), Decimal("100.001")])
+def test_kwota_zero_ujemna_lub_z_ulamkiem_grosza_odmawia(conn, kwota):
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        _pozyczka(conn, kwota=kwota)
+
+    assert blad.value.kod == "pozyczka_wspolnika.kwota"
+    assert _wiersze(conn) == []
+
+
+def test_brak_nazwy_wspolnika_odmawia_i_nic_nie_zapisuje(conn):
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        _pozyczka(conn, wspolnik="   ")
+
+    assert blad.value.kod == "pozyczka_wspolnika.wspolnik"
+    assert _wiersze(conn) == []
