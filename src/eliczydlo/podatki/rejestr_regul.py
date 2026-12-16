@@ -706,6 +706,10 @@ CIT_ZLE_DLUGI_LAT_OD_FAKTURY = "cit_zle_dlugi_lat_od_faktury"
 #: `podatki/korekta.py`. Zakres INFORMACYJNY: kwota decyduje o przyjęciu
 #: korekty, nie wchodzi do żadnego obliczenia, więc nie zmienia stempla miesiąca.
 KOREKTA_PROG_UZASADNIENIA = "korekta_prog_uzasadnienia"
+#: Lata przedawnienia zobowiązania podatkowego, licząc od końca roku, w którym upłynął termin
+#: płatności (art. 70 § 1 OP). Czyta go wyłącznie `podatki/przechowywanie.py`. Zakres
+#: INFORMACYJNY: liczba nie wchodzi do żadnego podatku, więc nie zmienia stempla miesiąca.
+PRZEDAWNIENIE_ZOBOWIAZANIA_LAT = "przedawnienie_zobowiazania_lat"
 #: Limity prezentów o małej wartości, art. 7 ust. 4 ustawy o VAT (dokument wewnętrzny w `rejestr_vat`).
 VAT_PREZENT_LIMIT_ROCZNY_EWIDENCJA = "vat_prezent_limit_roczny_ewidencja"
 VAT_PREZENT_LIMIT_JEDNOSTKOWY = "vat_prezent_limit_jednostkowy"
@@ -3505,6 +3509,23 @@ REGULY: tuple[Regula, ...] = (
         zakres=ZAKRES_INFORMACYJNY,
         podstawy=(Podstawa("DU/1997/926", "art. 81 § 2b"),),
     ),
+    # Art. 70 § 1 OP (tekst jednolity Dz.U. 2026 poz. 622): zobowiązanie podatkowe przedawnia się z upływem
+    # 5 lat, licząc od końca roku kalendarzowego, w którym upłynął termin płatności. Okno od 1.01.2026 jak przy
+    # progu korekty. Zakres INFORMACYJNY: liczba nie wchodzi do podatku, wyznacza tylko, kiedy wolno usunąć
+    # dokument z ksiąg.
+    Regula(
+        klucz=PRZEDAWNIENIE_ZOBOWIAZANIA_LAT,
+        wartosc=Decimal("5"),
+        obowiazuje_od=date(2026, 1, 1),
+        obowiazuje_do=None,
+        zakres=ZAKRES_INFORMACYJNY,
+        zrodlo=(
+            "ustawa Ordynacja podatkowa, tekst jednolity Dz.U. 2026 poz. 622 (ELI DU/1997/926), art. 70 § 1: "
+            "zobowiązanie podatkowe przedawnia się z upływem 5 lat, licząc od końca roku kalendarzowego, w którym "
+            "upłynął termin płatności podatku. Okno od 1.01.2026 jak przy progu korekty."
+        ),
+        podstawy=(Podstawa("DU/1997/926", "art. 70 § 1"),),
+    ),
     Regula(
         klucz=PCC_UMOWA_SPOLKI_STAWKA,
         wartosc=Decimal("0.005"),
@@ -4296,6 +4317,10 @@ GDZIE_SZUKAC: dict[str, str] = {
     KOREKTA_PROG_UZASADNIENIA: (
         "art. 81 § 2b ustawy Ordynacja podatkowa (tekst jednolity Dz.U. 2026 poz. 622): "
         "korekta z nadpłatą powyżej progu wymaga pisemnego uzasadnienia"
+    ),
+    PRZEDAWNIENIE_ZOBOWIAZANIA_LAT: (
+        "art. 70 § 1 ustawy Ordynacja podatkowa (tekst jednolity Dz.U. 2026 poz. 622): "
+        "zobowiązanie przedawnia się po 5 latach od końca roku, w którym upłynął termin płatności"
     ),
     ODSETKI_ZA_ZWLOKE_STAWKA: (
         "obwieszczenie Ministra Finansów w sprawie stawki odsetek za zwłokę od "

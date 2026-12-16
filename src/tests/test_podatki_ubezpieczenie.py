@@ -377,6 +377,24 @@ def test_jdg_0510_ze_skladka_tylko_zdrowotna_bez_podstawy_to_zbieg(conn):
     assert ub.zbieg_tytulow_w_roku(conn, 2026) is True
 
 
+def test_zbieg_podstawa_z_etatu_liczy_sie_tylko_w_miesiacach_okresu(conn):
+    """Okno podstawy z etatu sprzed okresu 0510 nie tworzy zbiegu, a okno od jego pierwszego
+    miesiąca już tak (zbieg liczy się miesiącem, nie całym rokiem)."""
+    _wlasciciel_z_okresem(conn, od=date(2026, 7, 1), do=None, zakres=PELNY_ZAKRES)
+    uid = conn.execute("SELECT id FROM ubezpieczony WHERE rola = 'wlasciciel'").fetchone()[0]
+    ub.zapisz_podstawe_etatu(
+        conn, ubezpieczony_id=uid, miesiac_od="2026-01", miesiac_do="2026-03", kwota=Decimal("3000.00")
+    )
+
+    assert ub.zbieg_tytulow_w_roku(conn, 2026) is False
+
+    ub.zapisz_podstawe_etatu(
+        conn, ubezpieczony_id=uid, miesiac_od="2026-07", miesiac_do=None, kwota=Decimal("3000.00")
+    )
+
+    assert ub.zbieg_tytulow_w_roku(conn, 2026) is True
+
+
 def test_jdg_0510_z_podstawa_z_etatu_to_zbieg(conn):
     """Zapisana podstawa emerytalna i rentowa z etatu (art. 9 ust. 1a u.s.u.s.)
     znaczy zbieg, nawet gdy zakres składek jest pełny."""

@@ -410,26 +410,42 @@ def zbieg_tytulow_w_roku(conn: sqlite3.Connection, rok: int) -> bool:
     w okresach daje `wymagaj_zbiegu_tytulow` i `obowiazujacy_okres`.
     Czyta bazę bez zmiany `conn.row_factory`."""
     wiersze = conn.execute(
-        "SELECT o.kod_tytulu, o.obowiazuje_od, o.obowiazuje_do, "
-        "o.podstawa_deklarowana, o.podstawa_er_z_etatu, "
+        "SELECT o.ubezpieczony_id, o.kod_tytulu, o.obowiazuje_od, o.obowiazuje_do, "
+        "o.podstawa_deklarowana, "
         "(SELECT COUNT(*) FROM zakres_skladek_okresu z "
         "WHERE z.okres_ubezpieczenia_id = o.id AND z.skladka = 'emerytalne') "
         "FROM okres_ubezpieczenia o "
         "JOIN ubezpieczony u ON u.id = o.ubezpieczony_id "
         "WHERE u.rola = 'wlasciciel' AND u.aktywny = 1"
     ).fetchall()
+    okna_etatu = conn.execute(
+        "SELECT p.ubezpieczony_id, p.miesiac_od, p.miesiac_do FROM podstawa_etatu p "
+        "JOIN ubezpieczony u ON u.id = p.ubezpieczony_id "
+        "WHERE u.rola = 'wlasciciel' AND u.aktywny = 1"
+    ).fetchall()
     poczatek = f"{rok}-01-01"
     koniec = f"{rok}-12-31"
-    for kod, od, do, podstawa, podstawa_er, ma_emerytalne in wiersze:
+    for uid, kod, od, do, podstawa, ma_emerytalne in wiersze:
         if str(kod)[:4] != KOD_ZBIEGU_TYTULOW or str(od) > koniec:
             continue
         if do is not None and str(do) < poczatek:
             continue
-        if podstawa_er is not None:
+        if _ma_podstawe_etatu_w_okresie(okna_etatu, uid, od, do, rok):
             return True
         if podstawa is None and not ma_emerytalne:
             return True
     return False
+
+
+def _ma_podstawe_etatu_w_okresie(okna, uid: int, od: object, do: object, rok: int) -> bool:
+    """Czy okres osoby `uid` nachodzi miesiącem na okno podstawy z etatu w roku `rok`.
+    Okna i okres porównuje się jako 'RRRR-MM', tak jak zapisuje je kartoteka podstaw."""
+    start = max(str(od)[:7], f"{rok}-01")
+    koniec_okresu = f"{rok}-12" if do is None else min(str(do)[:7], f"{rok}-12")
+    return any(
+        ubezpieczony == uid and str(m_od) <= koniec_okresu and (m_do is None or str(m_do) >= start)
+        for ubezpieczony, m_od, m_do in okna
+    )
 
 
 def _miesiace(miesiac_od: str, miesiac_do: str) -> list[tuple[date, date]]:
