@@ -63,6 +63,15 @@ def czy_rok_zamkniety(conn: sqlite3.Connection, rok: int) -> bool:
     return row is not None
 
 
+def dochod_zapieczetowany(conn: sqlite3.Connection, rok: int) -> Decimal:
+    """Dochód roczny zapisany przy `zamknij_rok` (`zamkniecie_roku.dochod_roczny`). Rok
+    niezamknięty to błąd wołającego: najpierw `czy_rok_zamkniety`."""
+    row = conn.execute("SELECT dochod_roczny FROM zamkniecie_roku WHERE rok = ?", (rok,)).fetchone()
+    if row is None:
+        raise ValueError(f"Rok {rok} nie jest zamknięty, więc nie ma zapieczętowanego dochodu.")
+    return Decimal(row[0])
+
+
 def wartosc_remanentu(conn: sqlite3.Connection, rok: int, typ: str) -> Decimal | None:
     """Zwraca wartość remanentu danego typu ('poczatkowy'/'koncowy') dla
     `rok`, albo `None`, jeśli jeszcze nie zapisany.
@@ -86,12 +95,13 @@ def zapisz_remanent_koncowy(
     *,
     pierwszy_rok_dzialalnosci: int | None = None,
     pozycje: list[kpir_model.PozycjaRemanentu] | None = None,
+    dzien_zakonczenia: date | None = None,
 ) -> int:
-    """Zapisuje remanent końcowy roku podatkowego — zawsze na 31.12
-    (i plan "remanent końcowy
-    na 31.12"; podstawa: spis z natury na koniec roku podatkowego, który
-    dla podatnika PIT rozliczającego się rocznie kalendarzowo pokrywa
-    się z 31 grudnia). Zwraca id wiersza `remanent` (w odróżnieniu od
+    """Zapisuje remanent końcowy roku podatkowego: na 31.12 albo, gdy działalność
+    zakończyła się w tym roku, na dzień zakończenia (`dzien_zakonczenia` z configu).
+    Podstawa spisu na dzień zakończenia: art. 24 ust. 2 i 3a ustawy o PIT oraz art. 14
+    ust. 5 ustawy o VAT, więc każda pozycja takiego spisu niesie stawkę VAT. Spis na
+    31.12 stawki nie niesie. Zwraca id wiersza `remanent` (w odróżnieniu od
     `zapisz_remanent_poczatkowy` NIE tworzy wpisu w `kpir_wpis` — wartość
     remanentu końcowego koryguje dochód roczny bezpośrednio (art. 24 ust.
     2 ustawy o PIT), nie jest kwotą żadnej z kolumn 9-16 księgi).
@@ -112,10 +122,25 @@ def zapisz_remanent_koncowy(
     poczatkowy` dla pełnego wyjaśnienia): muszą sumować się do
     `wartosc`, którą i tylko którą dalej czyta `dochod_roczny`, pieczęć
     roku i JPK_PKPiR P_2."""
-    if data_spisu != date(rok, 12, 31):
+    # Dzień zakończenia sprawdzany pierwszy: gdy działalność kończy się 31.12, spis na ten dzień
+    # to spis zakończenia (ze stawką VAT), a nie zwykły spis roczny.
+    if dzien_zakonczenia is not None and data_spisu == dzien_zakonczenia and data_spisu.year == rok:
+        if pozycje is None or any(p.stawka_vat is None for p in pozycje):
+            raise ValueError(
+                "Spis z dnia zakończenia działalności wymaga stawki VAT przy każdej pozycji "
+                "(art. 14 ust. 5 ustawy o VAT)."
+            )
+    elif data_spisu == date(rok, 12, 31):
+        if pozycje and any(p.stawka_vat is not None for p in pozycje):
+            raise ValueError(
+                "Stawkę VAT podaje się tylko w spisie z dnia zakończenia działalności, "
+                f"a spis na 31.12.{rok} jej nie ma."
+            )
+    else:
         raise ValueError(
             f"Remanent końcowy musi być sporządzony na 31.12.{rok} "
-            f"(spis z natury na koniec roku podatkowego), a podano {data_spisu.isoformat()}."
+            f"(spis z natury na koniec roku podatkowego) albo na dzień zakończenia "
+            f"działalności w tym roku, a podano {data_spisu.isoformat()}."
         )
     # Obecność remanentu początkowego i brak końcowego czytają stan bazy —
     # poza transakcją dwa równoległe wywołania przeszłyby kontrolę „już
@@ -222,15 +247,26 @@ def dochod_roczny(conn: sqlite3.Connection, rok: int) -> Decimal:
 
 def waliduj_kompletnosc_roku(conn: sqlite3.Connection, rok: int) -> None:
     """Rzuca `kpir.rok_niekompletny`, jeśli brakuje któregoś z remanentów
-    albo istnieje choćby jeden niezamknięty miesiąc w zakresie roku."""
+    albo istnieje choćby jeden niezamknięty miesiąc w zakresie roku.
+
+    Rok zakończony wcześniej niż 31.12 kończy się miesiącem remanentu końcowego:
+    miesiące po nim nie istnieją w księdze i nie muszą być zamknięte."""
     if wartosc_remanentu(conn, rok, "poczatkowy") is None:
         raise KpirError(f"Brak remanentu początkowego dla roku {rok}.", kod="kpir.rok_niekompletny")
     if wartosc_remanentu(conn, rok, "koncowy") is None:
         raise KpirError(
-            f"Brak remanentu końcowego dla roku {rok} (spis na 31.12).", kod="kpir.rok_niekompletny"
+            f"Brak remanentu końcowego dla roku {rok} (spis na 31.12 albo na dzień "
+            "zakończenia działalności).",
+            kod="kpir.rok_niekompletny",
         )
+    data_koncowego = conn.execute(
+        "SELECT data FROM remanent WHERE rok = ? AND typ = 'koncowy'", (rok,)
+    ).fetchone()[0]
+    koniec = data_koncowego[:7]
     brakujace = [
-        m for m in miesiace_roku(conn, rok) if not kpir_model.czy_miesiac_zamkniety(conn, m)
+        m
+        for m in miesiace_roku(conn, rok)
+        if m <= koniec and not kpir_model.czy_miesiac_zamkniety(conn, m)
     ]
     if brakujace:
         raise KpirError(

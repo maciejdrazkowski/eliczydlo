@@ -48,6 +48,9 @@ jobs:
         with:
           python-version: "3.14"
 
+      - name: pdftotext (odczyt brzmienia jednostek z PDF)
+        run: sudo apt-get update && sudo apt-get install -y poppler-utils
+
       - name: Etykieta zgłoszeń
         env:
           GH_TOKEN: ${{ github.token }}

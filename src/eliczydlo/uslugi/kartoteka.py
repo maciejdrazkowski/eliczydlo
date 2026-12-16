@@ -172,13 +172,15 @@ def zmien_stan_pozycji(
     return wynik
 
 
-def suma_planu(pozycje: tuple[dict[str, Any], ...] | list[dict[str, Any]]) -> tuple[Decimal, Decimal, Decimal]:
+def suma_planu(
+    pozycje: tuple[dict[str, Any], ...] | list[dict[str, Any]], na_dzien: date
+) -> tuple[Decimal, Decimal, Decimal]:
     """(netto, VAT, brutto) wierszy planu — do pokazania przy
     zatwierdzaniu. Liczy `faktury.model.podsumuj_pozycje` na pozycjach
     zbudowanych w `faktury.kartoteka` (tam wolno je budować, reguła 19),
     więc przy zatwierdzaniu widać dokładnie te sumy, które potem pójdą
-    do XML."""
-    return fak_kartoteka.suma_wierszy(tuple(pozycje))
+    do XML. `na_dzien` to data sprzedaży planu (P_6)."""
+    return fak_kartoteka.suma_wierszy(tuple(pozycje), na_dzien)
 
 
 # ---------------------------------------------------------------------
