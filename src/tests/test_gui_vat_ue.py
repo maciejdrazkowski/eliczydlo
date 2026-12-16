@@ -205,6 +205,7 @@ def test_import_z_okna_zapisuje_wiersz_nabycia(qtbot, tmp_path, watek_gotowy, po
     ):
         pola[nazwa].setText(tekst)
     ekran._import.stawka.setCurrentIndex(ekran._import.stawka.findText("23"))
+    ekran._import.odliczenie.setCurrentIndex(ekran._import.odliczenie.findData("pelne"))
 
     with pomost_zadan.czekaj_na(qtbot, _POL_IMPORT, timeout=5000):
         ekran.zapisz_import()
