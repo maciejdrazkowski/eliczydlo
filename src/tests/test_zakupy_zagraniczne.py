@@ -691,6 +691,84 @@ def test_faktura_sprzed_migracji_bez_prawa_blokuje_jpk_do_wyboru(cfg, conn):
     )
 
 
+def _zasiej_stan_sprzed_0144(conn: sqlite3.Connection, faktura_zakupu_id: int) -> None:
+    """Faktura spoza KSeF tak, jak ją zapisał kod przed migracją 0144 (dzień obowiązku, kursy VAT, podstawa
+    VAT w PLN) i 0216 (prawo do odliczenia). Wiersze rejestru VAT zostają takie, jakie zapisał dawny kod."""
+    conn.execute(
+        "UPDATE faktura_zakupu SET data_obowiazku = NULL, kurs_vat = NULL, tabela_vat = NULL, "
+        "netto_vat_pln = NULL, usluga_zwolniona = NULL, prawo_do_odliczenia_importu = NULL, "
+        "proporcja_odliczenia_importu = NULL WHERE id = ?",
+        (faktura_zakupu_id,),
+    )
+    conn.commit()
+
+
+def test_faktura_sprzed_0144_bez_dnia_obowiazku_odlicza_sie_jak_dawny_wiersz(cfg, conn):
+    # Import 10 000 zł netto w PLN, stawka 23 % (art. 28b i 41 ust. 1): należny 2 300 zł. Dawny wiersz
+    # miał K_42 = podstawę 10 000 zł i K_43 = VAT 2 300 zł (pełne odliczenie). Po wyborze pełnego JPK ma
+    # to samo: K_42/K_43 równe K_29/K_30 z wiersza sprzedaży.
+    oznacz_profil_vat(conn, status_vat="niezarejestrowany")
+    wynik = _dodaj(cfg, conn, _IMPORT_10000, odliczenie="pelne")
+    _zasiej_stan_sprzed_0144(conn, wynik.faktura_zakupu_id)
+
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        jpk_dane.zbierz(conn, "2026-09")
+    assert blad.value.kod == "rejestr_vat.import_uslug_bez_odliczenia"
+    assert f"--faktura {wynik.faktura_zakupu_id} --odliczenie" in str(blad.value)
+
+    zakupy_zagraniczne.ustaw_odliczenie(
+        conn, kontekst=_kontekst(), faktura_zakupu_id=wynik.faktura_zakupu_id, odliczenie="pelne"
+    )
+    dane = jpk_dane.zbierz(conn, "2026-09")
+    assert (dane.k_29, dane.k_30, dane.k_42, dane.k_43) == (
+        Decimal("10000.00"), Decimal("2300.00"), Decimal("10000.00"), Decimal("2300.00"),
+    )
+    assert [tuple(w) for w in conn.execute(
+        "SELECT okres, k_42, k_43, prawo_do_odliczenia, proporcja_odliczenia FROM rejestr_vat_zakup"
+    ).fetchall()] == [("2026-09", "10000.00", "2300.00", "pelne", None)]
+
+
+def test_faktura_sprzed_0144_proporcja_art90_bierze_rok_z_okresu_wiersza(cfg, conn, monkeypatch):
+    # Brak dnia obowiązku: rok do proporcji z art. 90 to rok okresu wiersza rejestru (2026-09), nie rok
+    # z kalendarza. Proporcja 40 %: naliczony 2 300 × 40 % = 920 zł (art. 90 ust. 2), K_42 zostaje 10 000 zł.
+    lata: list[int] = []
+
+    def proporcja_roku(_conn, rok):
+        lata.append(rok)
+        return SimpleNamespace(proporcja=Decimal("0.40"))
+
+    monkeypatch.setattr(korekty_vat, "proporcja_roku", proporcja_roku)
+    oznacz_profil_vat(conn, status_vat="niezarejestrowany")
+    wynik = _dodaj(cfg, conn, _IMPORT_10000, odliczenie="pelne")
+    _zasiej_stan_sprzed_0144(conn, wynik.faktura_zakupu_id)
+
+    zakupy_zagraniczne.ustaw_odliczenie(
+        conn, kontekst=_kontekst(), faktura_zakupu_id=wynik.faktura_zakupu_id, odliczenie="proporcja-art90"
+    )
+    assert lata == [2026]
+    assert [tuple(w) for w in conn.execute(
+        "SELECT k_42, k_43, prawo_do_odliczenia, proporcja_odliczenia FROM rejestr_vat_zakup"
+    ).fetchall()] == [("10000.00", "920.00", "czesciowe", "0.40")]
+
+
+def test_faktura_bez_dnia_obowiazku_i_bez_wiersza_importu_to_odmowa_bez_zapisu(cfg, conn):
+    # Brak obu źródeł roku to odmowa, nie zgadywanie roku i nie zapis prawa.
+    oznacz_profil_vat(conn, status_vat="niezarejestrowany")
+    wynik = _dodaj(cfg, conn, _IMPORT_10000, odliczenie="pelne")
+    _zasiej_stan_sprzed_0144(conn, wynik.faktura_zakupu_id)
+    conn.execute("DELETE FROM rejestr_vat_import_uslug WHERE faktura_zakupu_id = ?", (wynik.faktura_zakupu_id,))
+    conn.commit()
+
+    with pytest.raises(NieprawidloweDaneError, match="z obowiązkiem podatkowym VAT") as blad:
+        zakupy_zagraniczne.ustaw_odliczenie(
+            conn, kontekst=_kontekst(), faktura_zakupu_id=wynik.faktura_zakupu_id, odliczenie="pelne"
+        )
+    assert blad.value.kod == "rejestr_vat.import_uslug_odliczenie"
+    assert conn.execute(
+        "SELECT prawo_do_odliczenia_importu FROM faktura_zakupu WHERE id = ?", (wynik.faktura_zakupu_id,)
+    ).fetchone()[0] is None
+
+
 def test_cli_import_uslug_odliczenie_uzupelnia_fakture_sprzed_migracji(cfg, tmp_path):
     sciezka_bazy = cfg.sciezka("baza_danych")
     sciezka_bazy.parent.mkdir(parents=True, exist_ok=True)
@@ -701,10 +779,7 @@ def test_cli_import_uslug_odliczenie_uzupelnia_fakture_sprzed_migracji(cfg, tmp_
     oznacz_profil_vat(baza, status_vat="niezarejestrowany")
     kpir_model.zapisz_remanent_poczatkowy(baza, rok=2026, data_spisu=date(2026, 7, 14), wartosc=Decimal("0"))
     wynik = _dodaj(cfg, baza, _IMPORT_10000, odliczenie="pelne")
-    baza.execute(
-        "UPDATE faktura_zakupu SET prawo_do_odliczenia_importu = NULL WHERE id = ?", (wynik.faktura_zakupu_id,)
-    )
-    baza.commit()
+    _zasiej_stan_sprzed_0144(baza, wynik.faktura_zakupu_id)
     baza.close()
 
     kod = main([
@@ -717,4 +792,5 @@ def test_cli_import_uslug_odliczenie_uzupelnia_fakture_sprzed_migracji(cfg, tmp_
         "SELECT prawo_do_odliczenia_importu FROM faktura_zakupu WHERE id = ?", (wynik.faktura_zakupu_id,)
     ).fetchone()[0] == "pelne"
     assert tuple(baza.execute("SELECT prawo_do_odliczenia, k_43 FROM rejestr_vat_zakup").fetchone()) == ("pelne", "2300.00")
+    assert jpk_dane.zbierz(baza, "2026-09").k_43 == Decimal("2300.00")
     baza.close()

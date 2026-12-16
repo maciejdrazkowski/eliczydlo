@@ -254,7 +254,9 @@ te same formularze, o tej samej funkcji (`uslugi.towary_ue`, reguła 4 `AGENTS.m
   Przykład: import 10 000 zł netto, 23 %, należny 2 300 zł; proporcja 40 % daje naliczony 920 zł.
 - Faktura zapisana bez prawa (sprzed migracji 0216) blokuje JPK za swój okres komunikatem odmowy.
   Uzupełnia się ją przez `rejestr-vat import-uslug-odliczenie --faktura ID --odliczenie …`, w oknie
-  („Prawo do odliczenia importu”) albo na stronie „Faktury zakupu”.
+  („Prawo do odliczenia importu”) albo na stronie „Faktury zakupu”. Rok do proporcji z art. 90 to rok
+  dnia obowiązku; faktura sprzed migracji 0144, która go nie ma, bierze rok z okresu swojego wiersza
+  w rejestrze VAT (miesiąc, w którym import wykazano). K_42/K_43 idą z wiersza sprzedaży importu.
 - Brak daty wykonania, kursu VAT dla waluty obcej albo odpowiedzi o zwolnieniu (od 2027) to odmowa z podaniem daty, dla której trzeba kursu.
 - Zapłata przed wykonaniem jest traktowana jak zapłata całej faktury: program nie dzieli faktury na zaliczkę i resztę.
 - Nieobsługiwane: import usług budowlanych, dla których obowiązek powstaje z chwilą wystawienia faktury (art. 19a ust. 5 pkt 3 lit. a). Program nie ma tu znacznika, więc taką fakturę trzeba sprawdzić ręcznie.

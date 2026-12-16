@@ -127,19 +127,28 @@ def ustaw_odliczenie(
     odliczenie: str | None,
 ) -> None:
     """Prawo do odliczenia importu usług dla faktury zapisanej bez niego (sprzed migracji 0216)
-    albo jego zmiana. Ta sama funkcja dla CLI, okna i strony (reguła 4 `AGENTS.md`)."""
+    albo jego zmiana. Ta sama funkcja dla CLI, okna i strony (reguła 4 `AGENTS.md`).
+
+    Rok do proporcji z art. 90 to rok obowiązku podatkowego. Faktura sprzed migracji 0144 go nie ma,
+    więc bierze się okres jej wiersza w rejestrze VAT: miesiąc, w którym import wykazano w JPK.
+    Brak obu to odmowa, bo program nie zgaduje roku."""
     with operacja(conn, kontekst):
         wiersz = conn.execute(
             "SELECT data_obowiazku FROM faktura_zakupu WHERE id = ?", (faktura_zakupu_id,)
         ).fetchone()
-        if wiersz is None or wiersz[0] is None:
+        okres_wiersza = conn.execute(
+            "SELECT okres FROM rejestr_vat_import_uslug WHERE faktura_zakupu_id = ?", (faktura_zakupu_id,)
+        ).fetchone()
+        if wiersz is not None and wiersz[0] is not None:
+            rok = date.fromisoformat(wiersz[0]).year
+        elif okres_wiersza is not None:
+            rok = int(okres_wiersza[0][:4])
+        else:
             raise NieprawidloweDaneError(
                 f"Brak faktury zakupu id={faktura_zakupu_id} z obowiązkiem podatkowym VAT.",
                 kod="rejestr_vat.import_uslug_odliczenie",
             )
-        prawo, proporcja = prawo_odliczenia.prawo_do_odliczenia(
-            conn, odliczenie, date.fromisoformat(wiersz[0]).year
-        )
+        prawo, proporcja = prawo_odliczenia.prawo_do_odliczenia(conn, odliczenie, rok)
         import_uslug.ustaw_odliczenie(
             conn, faktura_zakupu_id=faktura_zakupu_id, prawo_do_odliczenia=prawo, proporcja=proporcja
         )
