@@ -240,7 +240,10 @@ def termin_zryczaltowanego_podatku(data_pobrania: date) -> Termin:
     od pożyczki wspólnika (PIT art. 42 ust. 1): 20. dnia miesiąca następującego po miesiącu
     pobrania, z przesunięciem na dzień roboczy jak przy `termin_pit4`."""
     rok_t, miesiac_t = _nastepny_miesiac(data_pobrania.year, data_pobrania.month)
-    ustawowa = date(rok_t, miesiac_t, REGULA_PIT4_DZIEN)
+    dzien = _liczba_z_rejestru(
+        rejestr_regul.PIT4_DZIEN_ZALICZKI, date(data_pobrania.year, data_pobrania.month, 1)
+    )
+    ustawowa = date(rok_t, miesiac_t, dzien)
     return Termin(
         data=przesun_na_dzien_roboczy(ustawowa),
         opis=(
