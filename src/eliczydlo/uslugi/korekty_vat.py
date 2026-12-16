@@ -628,8 +628,8 @@ def zmiana_przeznaczenia(
                 )
             if data_zmiany < date(rok_efektywny, miesiac_efektywny, 1):
                 raise NieprawidloweDaneError(
-                    "Zmiana przed miesiącem oddania do użytkowania to art. 91 ust. 7d (towar jeszcze "
-                    "niewykorzystany), a program tej korekty nie liczy.",
+                    "Zmiana przed miesiącem oddania do użytkowania nie ma podstawy w art. 91 ust. 7c, "
+                    "który liczy 12 miesięcy od końca okresu oddania, a program tej korekty nie liczy.",
                     kod="korekty.zmiana_przed_oddaniem",
                 )
             # Odmowa bez profilu metody JPK, zanim zmiana trafi do rejestru: koniec okresu

@@ -370,8 +370,8 @@ def test_do_15000_z_nieruchomoscia_to_odmowa(conn):
     assert blad.value.kod == "korekty.nieruchomosc_zbedna"
 
 
-def test_do_15000_zmiana_przed_oddaniem_to_odmowa_art_91_ust_7d(conn):
-    # Zakup w 01.2026, oddany w 03.2026: zmiana w 02.2026 dotyczy towaru jeszcze nieużywanego (ust. 7d).
+def test_do_15000_zmiana_przed_oddaniem_to_odmowa(conn):
+    # Zakup w 01.2026, oddany w 03.2026: zmiana w 02.2026 jest przed oddaniem, a ust. 7c liczy od oddania.
     oznacz_profil_vat(conn)
     faktura = _srodek_do_15000(conn, netto="12000.00", vat="2760.00", data="2026-01-10", prawo="pelne")
 

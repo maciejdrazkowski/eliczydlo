@@ -136,11 +136,11 @@ wołający:
   kończy 12 miesiący od końca okresu rozliczeniowego oddania (u kwartalnego od końca kwartału)
   albo wcześniej. Później korekty nie ma, a zmiana i tak zapisuje stan (ust. 7c). Miesiąc oddania bierze się z ewidencji (`data_przyjecia`), a bez
   niej podaje go człowiek (`--miesiac-oddania`). Rodzaju nieruchomości przepis przy tej
-  wartości nie pyta, więc program go nie wymaga. Zmiana przed miesiącem oddania to ust. 7d
-  i odmowa. Brak profilu, z którego wiadomo, czy podatnik jest miesięczny, czy kwartalny,
+  wartości nie pyta, więc program go nie wymaga. Zmiana przed miesiącem oddania nie ma
+  podstawy w ust. 7c (termin liczy się od oddania) i odmawia. Brak profilu, z którego wiadomo, czy podatnik jest miesięczny, czy kwartalny,
   odmawia, bo od tego zależy koniec okresu. Przy wartości powyżej 15 000 zł zmiana w roku
   wcześniejszym niż rok oddania odmawia (kod `korekty.zmiana_przed_oddaniem`): okres z ust. 2 liczy
-  się od roku oddania, więc taka zmiana to ust. 7d. Kwoty wchodzą do JPK przez `jpk.dane.zbierz`.
+  się od roku oddania, a program tej korekty nie liczy. Kwoty wchodzą do JPK przez `jpk.dane.zbierz`.
 - **Ulga na złe długi wierzyciela** (art. 89a ust. 1): `korekty-vat
   ulga-zle-dlugi` stosuje ulgę do faktury sprzedaży po 90 dniach od terminu
   płatności, bez zapłaty w dopasowaniach bankowych. Korekta idzie do K_19 i K_20
