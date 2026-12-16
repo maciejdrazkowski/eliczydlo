@@ -1304,6 +1304,10 @@ _R8_KPIR_POD_BRAMA: dict[str, Callable[[Konfiguracja, sqlite3.Connection], objec
 #: od „zapomniano bramy”.
 _R8_KPIR_BEZ_BRAMY: dict[str, str] = {
     "wymagaj_kpir": "to JEST brama, nie funkcja pod nią",
+    "wymagaj_przed_zakonczeniem": (
+        "brama daty zakończenia: odmawia wpisowi z datą po dniu zakończenia i sama niczego nie "
+        "zapisuje; wołający sprawdzają ją przed zapisem KPiR, a `wymagaj_kpir` stoi obok"
+    ),
     "blokady_zamkniecia_miesiaca": "odczyt — lista przeszkód, nic nie zapisuje",
     "dane_zamkniec": "odczyt dla ekranu i CLI",
     "sprawdz_ciaglosc_remanentow": "odczyt — kontrola spójności, nic nie zapisuje",

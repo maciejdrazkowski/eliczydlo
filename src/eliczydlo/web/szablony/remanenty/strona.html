@@ -31,6 +31,39 @@
   {% endif %}
 </section>
 
+<section aria-labelledby="naglowek-zakonczenie">
+  <div class="karta-naglowek"><h2 id="naglowek-zakonczenie"><svg class="ikona" aria-hidden="true"><use href="{{ statyka('ikony.svg') }}#plus"/></svg>Zakończenie działalności</h2></div>
+  {% if zakonczenie.data %}
+  <p>Działalność kończy się {{ zakonczenie.data }}. Z tej daty wynika:</p>
+  <ul>{% for zdanie in zakonczenie.konsekwencje %}<li>{{ zdanie }}</li>{% endfor %}</ul>
+  <h3>Wykaz składników majątku (art. 24 ust. 3a ustawy o PIT)</h3>
+  {{ tabela(zakonczenie.kolumny_wykazu, zakonczenie.wykaz, "Brak składników majątku na dzień zakończenia.", "wykaz-zakonczenia") }}
+  {% else %}
+  <p class="przytlumiony">Działalność trwa. Zapis daty zapisuje ją w dzienniku zdarzeń i zwraca blok do wklejenia do config.toml. Program nie zmienia configu sam.</p>
+  {% endif %}
+  <form method="post" action="/remanenty/zakonczenie/data" class="zakonczenie-data">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <input type="hidden" name="token_operacji" value="{{ zakonczenie.token_zakonczenia }}">
+    <p class="pole"><label for="data-zakonczenia">Ostatni dzień działalności</label>
+    <input type="date" id="data-zakonczenia" name="data" required></p>
+    <p class="pole"><label for="potwierdzenie-zakonczenia">Aby potwierdzić, wpisz: <code>{{ zakonczenie.fraza_zakonczenia }}</code></label>
+    <input type="text" id="potwierdzenie-zakonczenia" name="potwierdzenie" required autocomplete="off" autocapitalize="off" spellcheck="false"></p>
+    <button type="submit">Zapisz zakończenie</button>
+  </form>
+  {% if zakonczenie.data %}
+  <form method="post" action="/remanenty/zakonczenie/spis" class="zakonczenie-spis">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <input type="hidden" name="token_operacji" value="{{ zakonczenie.token_spisu }}">
+    <p class="pole"><label for="pozycje-spisu-zakonczenia">Pozycje spisu, jedna w wierszu: NAZWA:ILOSC:JM:CENA_JEDNOSTKOWA:STAWKA_VAT (stawka 23, 8, 5, 0 albo zw)</label>
+    <textarea id="pozycje-spisu-zakonczenia" name="pozycje" rows="8" spellcheck="false"></textarea></p>
+    <p class="pole"><label class="zaznacz"><input type="checkbox" name="spis_pusty" value="tak"> Spis wykonany, nic nie było do wymienienia</label></p>
+    <p class="pole"><label for="potwierdzenie-spisu-zakonczenia">Aby potwierdzić, wpisz: <code>{{ zakonczenie.fraza_spisu }}</code></label>
+    <input type="text" id="potwierdzenie-spisu-zakonczenia" name="potwierdzenie" required autocomplete="off" autocapitalize="off" spellcheck="false"></p>
+    <button type="submit">Zapisz spis z natury na dzień zakończenia</button>
+  </form>
+  {% endif %}
+</section>
+
 {% for f in formularze %}
 <section aria-labelledby="naglowek-spis-{{ f.rodzaj }}">
   <div class="karta-naglowek"><h2 id="naglowek-spis-{{ f.rodzaj }}"><svg class="ikona" aria-hidden="true"><use href="{{ statyka('ikony.svg') }}#plus"/></svg>{{ f.naglowek }}</h2></div>

@@ -48,6 +48,7 @@ Dane w tym repozytorium (firmy, NIP, adresy, rachunki, numery faktur) są fikcyj
 
 **Dla JDG**
 - księga przychodów i rozchodów, remanenty, środki trwałe i wyposażenie, zamknięcie roku; stawkę amortyzacyjną składnika można zmienić na jeden rok podatkowy od 2027 (podwyższenie tylko w granicach art. 22i ust. 2 PIT z przypadkiem wskazanym przy zmianie, obniżenie dowolne), najpóźniej do terminu zeznania za ten rok; po złożeniu zeznania, przy odpisach już zaksięgowanych za ten rok albo po terminie zmiany nie ma, a stawka WNiP i stawka indywidualna nie podlegają zmianie na rok;
+- zakończenie działalności: data zakończenia w configu (wpis KPiR po tej dacie jest odmawiany), spis z natury na dzień zakończenia ze stawkami VAT, podatek od spisu w P_33 deklaracji za okres zakończenia, wykaz składników majątku (art. 24 ust. 3a ustawy o PIT), wyrejestrowanie z VAT (VAT-Z do 2026, od 2027 wniosek o wykreślenie z CEIDG), PIT-4R przy zaprzestaniu płatnika i terminy, które z zakończenia wynikają;
 - wyliczenia PIT (liniowy, skala), składka zdrowotna, zaliczki, informacje od płatników (PIT-11) i zestawienie PIT-37, zeznanie PIT-36L w XML, także korekta złożonego zeznania (przy nadpłacie ponad próg z art. 81 § 2b Ordynacji program wymaga pisemnego uzasadnienia, a korekta JPK_V7M i JPK_V7K też);
 - rejestr VAT sprzedaży i zakupu, miesięczny JPK_V7M i kwartalny JPK_V7K (deklaracja za cały kwartał w pliku za ostatni miesiąc kwartału) z walidacją względem schematu XSD; podgląd z samego pliku z kontrolą pól P_ wobec ewidencji i czytelny podgląd UPO e-Deklaracji; wysyłka do bramki JPK działa dziś tylko na środowisku testowym, plik do urzędu wysyła się ręcznie (np. Klient JPK_WEB Ministerstwa Finansów);
 - faktury sprzedaży w FA(3), wysyłka do KSeF, faktury korygujące, pobieranie faktur zakupu;
@@ -204,7 +205,7 @@ Przykładowa konfiguracja z danymi fikcyjnymi leży w `config.toml` w korzeniu r
 |---|---|
 | `[firma]` | nazwa, NIP, REGON, PKD, forma prawna (`jdg` albo `sp_zoo`), adres |
 | `[podatnik]` | dane osoby fizycznej prowadzącej działalność |
-| `[dzialalnosc]` | data rozpoczęcia, model sprzedaży, status VAT |
+| `[dzialalnosc]` | data rozpoczęcia, data zakończenia (dopisywana ręcznie po `dzialalnosc zakonczenie`), model sprzedaży, status VAT |
 | `[sciezki]` | baza, eksporty, katalog dokumentów bieżących |
 | `[sekrety]` | katalog z certyfikatem KSeF i tokenami (poza repozytorium) |
 | `[ksef]` | środowisko domyślne (`test` albo `prod`) i adresy API |

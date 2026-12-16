@@ -137,6 +137,7 @@ from eliczydlo.kpir.srodki_trwale import (
     wszystkie_srodki_trwale as kpir_wszystkie_srodki_trwale,
 )
 from eliczydlo.kpir import model as kpir_model
+from eliczydlo.kpir import srodki_trwale as kpir_srodki_trwale
 from eliczydlo.kpir import zamkniecie_roku as kpir_zamkniecie_roku
 from eliczydlo.kpir.widok import WierszKpir, wiersze_roku
 from eliczydlo.kpir.reguly import PropozycjaReguly, RegulaZakupu
@@ -249,6 +250,7 @@ from eliczydlo.uslugi import skrzynka as uslugi_skrzynka
 from eliczydlo.uslugi import straty as uslugi_straty
 from eliczydlo.uslugi import vat_ue as uslugi_vat_ue
 from eliczydlo.uslugi import vat_spolki as uslugi_vat_spolki
+from eliczydlo.uslugi import zakonczenie as uslugi_zakonczenie
 from eliczydlo.uslugi import podatki_lokalne as uslugi_podatki_lokalne
 from eliczydlo.uslugi import zmiana_danych_podmiotu as uslugi_zmiana_danych
 from eliczydlo.uslugi.ustawienia import DaneFirmy, WynikZapisu, ZmianaUstawienia
@@ -5431,6 +5433,49 @@ def zapisz_remanent_poczatkowy(
         wartosc=wartosc,
         pozycje=pozycje,
     )
+
+
+# --- Zakończenie działalności: data, spis z natury na ten dzień, wykaz ---
+#
+# Te same funkcje co `python -m eliczydlo dzialalnosc ...` (`uslugi.zakonczenie`).
+# Spis przyjmuje pozycje jako teksty `NAZWA:ILOSC:JM:CENA:STAWKA_VAT`, nie obiekty:
+# tekst przechodzi przez łącze zdalne bez rejestru typów, a parsuje go ta sama
+# funkcja usługi, co w CLI.
+
+
+def pobierz_stan_zakonczenia(
+    cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst
+) -> uslugi_zakonczenie.StanZakonczenia:
+    return uslugi_zakonczenie.stan_zakonczenia(cfg)
+
+
+def zapisz_zakonczenie_dzialalnosci(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    data_zakonczenia: date,
+    *,
+    kontekst: Kontekst,
+) -> uslugi_zakonczenie.WynikZakonczenia:
+    return uslugi_zakonczenie.zapisz_zakonczenie(cfg, conn, data_zakonczenia, kontekst=kontekst)
+
+
+def zapisz_spis_zakonczenia(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    wiersze: tuple[str, ...],
+    *,
+    kontekst: Kontekst,
+    spis_pusty: bool,
+) -> uslugi_zakonczenie.WynikSpisu:
+    return uslugi_zakonczenie.zapisz_spis_zakonczenia(
+        cfg, conn, wiersze, kontekst=kontekst, spis_pusty=spis_pusty
+    )
+
+
+def pobierz_wykaz_zakonczenia(
+    cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst
+) -> tuple[kpir_srodki_trwale.WierszWykazu, ...]:
+    return uslugi_zakonczenie.wykaz_skladnikow(cfg, conn)
 
 
 def zapisz_remanent_koncowy(

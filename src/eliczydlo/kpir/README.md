@@ -103,6 +103,36 @@ roczny i P_3 w JPK_PKPiR, a pieczęć zamkniętego roku ją obejmuje.
 Program nie wykrywa, czy świadczenie w naturze jest na liście płac: kwotę podaje
 użytkownik przy wpisie.
 
+## Zakończenie działalności (`dzialalnosc`)
+
+Data zakończenia to `data_zakonczenia` w `[dzialalnosc]` configu. Program jej nie zapisuje sam:
+`python -m eliczydlo dzialalnosc zakonczenie --data RRRR-MM-DD` zostawia ślad w dzienniku zdarzeń
+i wypisuje blok do wklejenia (`data_zakonczenia = RRRR-MM-DD`, bez cudzysłowu, bo to data TOML).
+Druga data przy ustawionej już dacie to odmowa.
+
+Skutki w KPiR:
+
+- Wpis KPiR z datą po dniu zakończenia nie powstaje. Odmowa ma kod `kpir.po_zakonczeniu`.
+  Bramka `uslugi.kpir.wymagaj_przed_zakonczeniem` stoi przed każdym zapisem wpisu: przychód,
+  zakup z faktury (data wystawienia), korekta, remanent początkowy, wynagrodzenia i składki z list
+  płac oraz składki z DRA. Dzień zakończenia sam jest dopuszczalny.
+- Spis z natury na dzień zakończenia nie jest wpisem KPiR, więc bramka go nie dotyczy. Zapisuje się
+  w tabeli remanentów: `python -m eliczydlo dzialalnosc spis --pozycja NAZWA:ILOSC:JM:CENA:STAWKA_VAT`
+  (stawka 23, 8, 5, 0 albo zw; każda pozycja ją niesie, art. 14 ust. 5 ustawy o VAT). Spis bez
+  towarów wymaga jawnego `--spis-pusty`. Wartość spisu to suma pozycji. Gdy działalność kończy się
+  31.12, spis tego dnia to spis zakończenia, czyli wymaga stawek.
+- `python -m eliczydlo dzialalnosc wykaz` wypisuje wykaz składników majątku na dzień zakończenia
+  (art. 24 ust. 3a ustawy o PIT) jako CSV z nagłówkiem. Czysty odczyt.
+
+- Podatek od spisu z natury (art. 14 ust. 5 ustawy o VAT) wchodzi do P_33 deklaracji za miesiąc (JPK_V7M)
+  albo kwartał (JPK_V7K) dnia zakończenia. Kwartalna deklaracja sumuje P_33 z trzech miesięcy.
+- Skrzynka pokazuje wyrejestrowanie z VAT bez daty (ustawa nie podaje terminu): VAT-Z do 2026, od 2027
+  wniosek o wykreślenie z CEIDG zamiast VAT-Z. Znika po odnotowaniu złożenia (`zlozenia dodaj`).
+- PIT-4R za rok zaprzestania płatnika ma termin w dniu zaprzestania (art. 38 ust. 1b ustawy o PIT),
+  bez zwykłego terminu 31 stycznia następnego roku.
+
+Okno (Remanenty, sekcja „Zakończenie działalności”) i strona (Remanenty) wołają te same funkcje
+`uslugi.zakonczenie` co CLI. Zmiany daty w configu robi człowiek.
 ## Różnice kursowe (art. 24c PIT, `kpir/roznice_kursowe.py`)
 
 Przypisanie pozycji wyciągu do faktury w walucie obcej (`bank rozstrzygnij`, okno, strona)

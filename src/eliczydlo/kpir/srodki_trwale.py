@@ -1309,6 +1309,50 @@ def plan_odpisow(conn: sqlite3.Connection, srodek_trwaly_id: int) -> tuple[Pozyc
 # brakach JPK_ST — czyli dla kartoteki jest bezużyteczna podwójnie.
 
 
+@dataclass(frozen=True)
+class WierszWykazu:
+    """Jeden składnik wykazu na dzień zakończenia działalności (art. 24 ust. 3a ustawy o PIT)."""
+
+    lp: int
+    nazwa: str
+    data_nabycia: date
+    #: Wydatki na nabycie: program nie zapisuje ich osobno od wartości początkowej.
+    wydatki: Decimal
+    wartosc_poczatkowa: Decimal
+    metoda_amortyzacji: str
+    #: Suma odpisów zaksięgowanych do dnia zakończenia włącznie (miesiąc dnia).
+    suma_odpisow: Decimal
+
+
+def wykaz_skladnikow_na_dzien(conn: sqlite3.Connection, dzien: date) -> tuple[WierszWykazu, ...]:
+    """Wykaz składników majątku na dzień `dzien` (zakończenie działalności): środki trwałe
+    przyjęte do tego dnia, z sumą odpisów zaksięgowanych do końca miesiąca `dzien`.
+    Składniki liczone z ewidencji środków trwałych, a nie z tekstu; kolejność po dacie przyjęcia."""
+    odpisy: dict[int, Decimal] = {}
+    for srodek_id, kwota in conn.execute(
+        "SELECT srodek_trwaly_id, kwota FROM odpis_amortyzacyjny WHERE miesiac <= ?",
+        (dzien.strftime("%Y-%m"),),
+    ).fetchall():
+        odpisy[srodek_id] = odpisy.get(srodek_id, Decimal("0")) + Decimal(kwota)
+    wiersze = conn.execute(
+        "SELECT id, nazwa, data_przyjecia, wartosc_poczatkowa, metoda_amortyzacji "
+        "FROM srodek_trwaly WHERE data_przyjecia <= ? ORDER BY data_przyjecia, id",
+        (dzien.isoformat(),),
+    ).fetchall()
+    return tuple(
+        WierszWykazu(
+            lp=lp,
+            nazwa=nazwa,
+            data_nabycia=date.fromisoformat(data_przyjecia),
+            wydatki=Decimal(wartosc),
+            wartosc_poczatkowa=Decimal(wartosc),
+            metoda_amortyzacji=metoda,
+            suma_odpisow=odpisy.get(srodek_id, Decimal("0")),
+        )
+        for lp, (srodek_id, nazwa, data_przyjecia, wartosc, metoda) in enumerate(wiersze, start=1)
+    )
+
+
 def _procent_tekst(stawka: Decimal) -> str:
     """'0.20' -> '20%'. Bez zer nieznaczących, bez zaokrąglania w dół."""
     procent = (stawka * Decimal("100")).normalize()

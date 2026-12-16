@@ -49,6 +49,10 @@ NAZWA_SPRZEDAWCY_TESTOWEGO = "Seed Test Sprzedawca"
 #: netto takiego zakupu nie wchodzi do kolumn kosztów KPiR.
 PROG_SRODKA_TRWALEGO = Decimal("10000")
 
+#: Stawki VAT, jakie może mieć towar w spisie z dnia zakończenia działalności, jako
+#: napisy zgodne z kolumną `pozycja_remanentu.stawka_vat` (`zw` to zwolnienie).
+STAWKI_VAT_SPISU = ("23", "8", "5", "0", "zw")
+
 #: Długość pól K_5A i K_6 w JPK_PKPiR(3) (`TZnakowyJPK`, maxLength 256). Opis
 #: wpisu idzie do obu, więc skracana jest nazwa kontrahenta, a nie opis.
 MAKS_OPIS_KPIR = 256
@@ -261,10 +265,22 @@ class PozycjaRemanentu:
     ilosc: Decimal
     jm: str
     cena_jednostkowa: Decimal
+    #: Stawka VAT towaru (`STAWKI_VAT_SPISU`). Podaje się ją tylko w spisie z dnia
+    #: zakończenia działalności; w spisie na 31.12 zostaje pusta.
+    stawka_vat: str | None = None
 
     @property
     def wartosc(self) -> Decimal:
         return _zaokraglij(self.ilosc * self.cena_jednostkowa)
+
+    @property
+    def podatek_vat(self) -> Decimal:
+        """Podatek należny od pozycji spisu (art. 14 ust. 5 ustawy o VAT): podstawa
+        to cena nabycia, czyli `wartosc`, a stawka z `stawka_vat`. Pozycja bez
+        stawki albo zwolniona (`zw`) nie niesie podatku."""
+        if self.stawka_vat is None or self.stawka_vat == "zw":
+            return Decimal("0")
+        return _zaokraglij(self.wartosc * Decimal(self.stawka_vat) / Decimal("100"))
 
 
 def zapisz_pozycje_remanentu(
@@ -321,12 +337,17 @@ def zapisz_pozycje_remanentu(
             raise ValueError(f"Pozycja {i} ({pozycja.nazwa}): ilość musi być dodatnia.")
         if pozycja.cena_jednostkowa < 0:
             raise ValueError(f"Pozycja {i} ({pozycja.nazwa}): cena nie może być ujemna.")
+        if pozycja.stawka_vat is not None and pozycja.stawka_vat not in STAWKI_VAT_SPISU:
+            raise ValueError(
+                f"Pozycja {i} ({pozycja.nazwa}): stawka VAT {pozycja.stawka_vat!r} "
+                f"nie jest jedną z {', '.join(STAWKI_VAT_SPISU)}."
+            )
         suma += pozycja.wartosc
         conn.execute(
             """
             INSERT INTO pozycja_remanentu
-                (remanent_id, lp, nazwa, ilosc, jm, cena_jednostkowa, wartosc)
-            VALUES (?, ?, ?, ?, ?, ?, ?)
+                (remanent_id, lp, nazwa, ilosc, jm, cena_jednostkowa, wartosc, stawka_vat)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?)
             """,
             (
                 remanent_id,
@@ -336,6 +357,7 @@ def zapisz_pozycje_remanentu(
                 pozycja.jm,
                 _fmt(pozycja.cena_jednostkowa),
                 _fmt(pozycja.wartosc),
+                pozycja.stawka_vat,
             ),
         )
     if _zaokraglij(suma) != _zaokraglij(oczekiwana_wartosc):

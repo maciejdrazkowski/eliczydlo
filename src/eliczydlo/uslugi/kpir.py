@@ -43,7 +43,6 @@ from eliczydlo.kpir import zamkniecie as kpir_zamkniecie
 from eliczydlo.kpir import zamkniecie_roku as kpir_zamkniecie_roku
 from eliczydlo.podatki import cit as podatki_cit
 from eliczydlo.podatki.momenty import dzien_w_polsce, okres_miesieczny
-from eliczydlo.terminarz import model as terminarz_model
 from eliczydlo.rejestr_vat import model as rv_model
 from eliczydlo.rejestr_vat.model import PrawoDoOdliczenia
 from eliczydlo.uslugi import rozliczenie as uslugi_rozliczenie
@@ -97,6 +96,23 @@ def wymagaj_kpir(cfg: Konfiguracja) -> None:
     )
 
 
+def wymagaj_przed_zakonczeniem(cfg: Konfiguracja, data: date) -> None:
+    """Odmawia wpisu KPiR z datą po dniu zakończenia działalności.
+
+    Po zakończeniu zostaje zeznanie i JPK_PKPiR za rok zakończenia; nowy wpis w księdze
+    nie ma podstawy. Spis z natury na dzień zakończenia nie jest wpisem KPiR (idzie do
+    tabeli remanentów), więc ta bramka go nie dotyczy. Bez daty zakończenia działalność
+    trwa i bramka przepuszcza każdą datę."""
+    koniec = cfg.data_zakonczenia
+    if koniec is not None and data > koniec:
+        raise KpirError(
+            f"Wpis KPiR z datą {data.isoformat()} jest po zakończeniu działalności "
+            f"({koniec.isoformat()}). Po zakończeniu nie dopisuje się wpisów do księgi; "
+            "zostaje zeznanie i JPK_PKPiR za rok zakończenia.",
+            kod="kpir.po_zakonczeniu",
+        )
+
+
 @dataclass(frozen=True)
 class WynikRemanentu:
     wpis_id: int
@@ -124,6 +140,7 @@ def zapisz_remanent_i_eksportuj(
     pozycje: list[kpir_model.PozycjaRemanentu] | None = None,
 ) -> WynikRemanentu:
     wymagaj_kpir(cfg)
+    wymagaj_przed_zakonczeniem(cfg, data_spisu)
     with operacja(conn, kontekst):
         wpis_id = kpir_model.zapisz_remanent_poczatkowy(
             conn,
@@ -497,6 +514,11 @@ def zaksieguj_zakup_i_eksportuj(
     # deklarację niezgodną z księgą, a program nie ma czym takiej
     # rozbieżności wykryć.
     wymagaj_kpir(cfg)
+    wiersz_faktury = conn.execute(
+        "SELECT data_wystawienia FROM faktura_zakupu WHERE id = ?", (faktura_zakupu_id,)
+    ).fetchone()
+    if wiersz_faktury is not None:
+        wymagaj_przed_zakonczeniem(cfg, date.fromisoformat(wiersz_faktury[0]))
     with operacja(conn, kontekst):
         with transakcja(conn):
             _wymagaj_miesiaca_korekty(conn, faktura_zakupu_id, miesiac)
@@ -777,6 +799,7 @@ def zaksieguj_przychod_i_eksportuj(
     przychod --faktura-id N`) podaje ten argument, kiedy odsyła tu z
     bramki."""
     wymagaj_kpir(cfg)
+    wymagaj_przed_zakonczeniem(cfg, data_zdarzenia)
     with operacja(conn, kontekst):
         wpis_id = kpir_model.zaksieguj_przychod(
             conn,
@@ -1193,6 +1216,7 @@ def zapisz_remanent_koncowy_i_eksportuj(
             sciezka_dokumentu=sciezka_dokumentu,
             pierwszy_rok_dzialalnosci=cfg.data_rozpoczecia.year,
             pozycje=pozycje,
+            dzien_zakonczenia=cfg.data_zakonczenia,
         )
         # Jw. `zapisz_remanent_i_eksportuj` — czysty odczyt, ślad (jeśli
         # jest) zostawiony już wewnątrz `zapisz_remanent_koncowy`.

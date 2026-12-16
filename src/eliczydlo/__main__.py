@@ -2606,13 +2606,13 @@ def _parsuj_pozycje_remanentu(wpisy: list[str]) -> list[kpir_model.PozycjaRemane
 
     pozycje = []
     for wpis in wpisy:
-        czesci = wpis.split(":", 3)
-        if len(czesci) != 4:
+        czesci = wpis.split(":", 4)
+        if len(czesci) not in (4, 5):
             raise ValueError(
                 f"--pozycja {wpis!r} ma zły format — oczekiwano "
-                "'NAZWA:ILOSC:JM:CENA_JEDNOSTKOWA' (nazwa nie może zawierać ':')."
+                "'NAZWA:ILOSC:JM:CENA_JEDNOSTKOWA[:STAWKA_VAT]' (nazwa nie może zawierać ':')."
             )
-        nazwa, ilosc_str, jm, cena_str = czesci
+        nazwa, ilosc_str, jm, cena_str, *stawka = czesci
         try:
             ilosc = Decimal(ilosc_str)
             cena_jednostkowa = Decimal(cena_str)
@@ -2626,6 +2626,7 @@ def _parsuj_pozycje_remanentu(wpisy: list[str]) -> list[kpir_model.PozycjaRemane
                 ilosc=ilosc,
                 jm=jm,
                 cena_jednostkowa=cena_jednostkowa,
+                stawka_vat=stawka[0] if stawka else None,
             )
         )
     return pozycje
@@ -5905,6 +5906,101 @@ def _polecenie_kpir_eksportuj_zamkniecia(args: argparse.Namespace) -> int:
         print("Brak zamknięć miesięcy w bazie — nic do wyeksportowania.")
     else:
         _wypisz_eksport([plik])
+    conn.close()
+    return 0
+
+
+def _polecenie_dzialalnosc_zakonczenie(args: argparse.Namespace) -> int:
+    """`dzialalnosc zakonczenie --data`: zapis w dzienniku i blok do wklejenia do config.toml."""
+    from eliczydlo.bledy import BladProgramuError
+    from eliczydlo.uslugi import zakonczenie as uslugi_zakonczenie
+
+    try:
+        data = date.fromisoformat(args.data)
+    except ValueError:
+        print(f"BŁĄD: --data {args.data!r} nie jest datą w zapisie RRRR-MM-DD.")
+        return 1
+    cfg, conn = _otworz_baze(args)
+    try:
+        wynik = uslugi_zakonczenie.zapisz_zakonczenie(
+            cfg, conn, data, kontekst=_kontekst(cfg, "dzialalnosc zakonczenie")
+        )
+    except BladProgramuError as e:
+        print(f"BŁĄD: {e}")
+        conn.close()
+        return 1
+    print(f"Zakończenie zapisane w dzienniku (id={wynik.dziennik_id}).")
+    print("Wklej do config.toml (program pliku nie zmienia sam):")
+    print(wynik.do_recznego_wklejenia)
+    print("Z tej daty wynika:")
+    for zdanie in wynik.konsekwencje:
+        print(f"  - {zdanie}")
+    conn.close()
+    return 0
+
+
+def _polecenie_dzialalnosc_spis(args: argparse.Namespace) -> int:
+    """`dzialalnosc spis`: spis z natury na dzień zakończenia, każda pozycja z
+    stawką VAT (art. 14 ust. 5 ustawy o VAT). Ta sama funkcja co okno i strona."""
+    from eliczydlo.bledy import BladProgramuError
+    from eliczydlo.core.kwoty import formatuj_kwote
+    from eliczydlo.uslugi import zakonczenie as uslugi_zakonczenie
+
+    cfg, conn = _otworz_baze(args)
+    try:
+        wynik = uslugi_zakonczenie.zapisz_spis_zakonczenia(
+            cfg,
+            conn,
+            tuple(args.pozycja or ()),
+            kontekst=_kontekst(cfg, "dzialalnosc spis"),
+            spis_pusty=args.spis_pusty,
+        )
+    except (BladProgramuError, ValueError) as e:
+        print(f"BŁĄD: {e}")
+        conn.close()
+        return 1
+    print(
+        f"Spis z natury na {wynik.dzien.isoformat()} zapisany: wartość "
+        f"{formatuj_kwote(wynik.wartosc)} zł, podatek należny VAT {formatuj_kwote(wynik.podatek_vat)} zł."
+    )
+    conn.close()
+    return 0
+
+
+def _polecenie_dzialalnosc_stan(args: argparse.Namespace) -> int:
+    """`dzialalnosc stan`: odczyt daty zakończenia z configu i jej skutków; nic nie zapisuje."""
+    from eliczydlo.uslugi import zakonczenie as uslugi_zakonczenie
+
+    cfg, conn = _otworz_baze(args)
+    stan = uslugi_zakonczenie.stan_zakonczenia(cfg)
+    conn.close()
+    if stan.data_zakonczenia is None:
+        print("Działalność trwa: w configu nie ma data_zakonczenia.")
+        return 0
+    print(f"Działalność kończy się {stan.data_zakonczenia.isoformat()}. Z tej daty wynika:")
+    for zdanie in stan.konsekwencje:
+        print(f"  - {zdanie}")
+    return 0
+
+
+def _polecenie_dzialalnosc_wykaz(args: argparse.Namespace) -> int:
+    """`dzialalnosc wykaz`: wykaz składników majątku na dzień zakończenia, średnik CSV."""
+    from eliczydlo.bledy import BladProgramuError
+    from eliczydlo.uslugi import zakonczenie as uslugi_zakonczenie
+
+    cfg, conn = _otworz_baze(args)
+    try:
+        wiersze = uslugi_zakonczenie.wykaz_skladnikow(cfg, conn)
+    except BladProgramuError as e:
+        print(f"BŁĄD: {e}")
+        conn.close()
+        return 1
+    print("lp;nazwa;data_nabycia;wydatki;wartosc_poczatkowa;metoda_amortyzacji;suma_odpisow")
+    for w in wiersze:
+        print(
+            f"{w.lp};{w.nazwa};{w.data_nabycia.isoformat()};{w.wydatki};"
+            f"{w.wartosc_poczatkowa};{w.metoda_amortyzacji};{w.suma_odpisow}"
+        )
     conn.close()
     return 0
 
@@ -15362,6 +15458,41 @@ def _uruchom(argv: list[str] | None = None) -> int:
     straty_usun.add_argument("--id", type=int, required=True)
 
     # --- edeklaracje (parser) ---
+    dzialalnosc_parser = subparsers.add_parser(
+        "dzialalnosc", help="zakończenie działalności JDG: data i wykaz składników majątku"
+    )
+    dzialalnosc_sub = dzialalnosc_parser.add_subparsers(dest="dzialalnosc_polecenie")
+    dzialalnosc_zakonczenie_parser = dzialalnosc_sub.add_parser(
+        "zakonczenie",
+        help="zapisuje datę zakończenia w dzienniku i podaje blok do wklejenia do config.toml",
+    )
+    dzialalnosc_zakonczenie_parser.add_argument(
+        "--data", required=True, metavar="RRRR-MM-DD", help="ostatni dzień działalności"
+    )
+    dzialalnosc_spis_parser = dzialalnosc_sub.add_parser(
+        "spis",
+        help="spis z natury na dzień zakończenia, każda pozycja ze stawką VAT (art. 14 ust. 5 ustawy o VAT)",
+    )
+    dzialalnosc_spis_parser.add_argument(
+        "--pozycja",
+        action="append",
+        metavar="NAZWA:ILOSC:JM:CENA_JEDNOSTKOWA:STAWKA_VAT",
+        help="pozycja spisu, można podać wiele razy; stawka z 23, 8, 5, 0 albo zw",
+    )
+    dzialalnosc_spis_parser.add_argument(
+        "--spis-pusty",
+        action="store_true",
+        help="spis bez towarów (wartość 0,00 zł), zamiast pozycji",
+    )
+    dzialalnosc_sub.add_parser(
+        "stan",
+        help="czy działalność ma datę zakończenia w configu i jakie z niej wynikają skutki (tylko odczyt)",
+    )
+    dzialalnosc_sub.add_parser(
+        "wykaz",
+        help="wykaz składników majątku na dzień zakończenia (art. 24 ust. 3a ustawy o PIT)",
+    )
+
     ryczalt_parser = subparsers.add_parser(
         "ryczalt", help="ewidencja przychodów ryczałtowca i JPK_EWP(4)"
     )
@@ -16287,6 +16418,19 @@ def _uruchom(argv: list[str] | None = None) -> int:
             return _polecenie_pit37_lista(args)
         if args.pit37_polecenie == "zestawienie":
             return _polecenie_pit37_zestawienie(args)
+
+    if args.polecenie == "dzialalnosc" and args.dzialalnosc_polecenie is not None:
+        odmowa = _brama_kpir(args)
+        if odmowa is not None:
+            return odmowa
+        if args.dzialalnosc_polecenie == "zakonczenie":
+            return _polecenie_dzialalnosc_zakonczenie(args)
+        if args.dzialalnosc_polecenie == "spis":
+            return _polecenie_dzialalnosc_spis(args)
+        if args.dzialalnosc_polecenie == "stan":
+            return _polecenie_dzialalnosc_stan(args)
+        if args.dzialalnosc_polecenie == "wykaz":
+            return _polecenie_dzialalnosc_wykaz(args)
 
     if args.polecenie == "ryczalt":
         if args.ryczalt_polecenie == "przychod" and args.ryczalt_przychod_polecenie == "dodaj":

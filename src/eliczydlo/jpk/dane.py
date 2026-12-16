@@ -21,6 +21,7 @@ from dataclasses import dataclass
 from decimal import ROUND_HALF_UP, Decimal
 
 from eliczydlo.faktury.model import prefiks_vat_ue
+from eliczydlo.kpir import model as kpir_model
 
 _ZERO = Decimal("0")
 _ZLOTY = Decimal("1")
@@ -96,6 +97,10 @@ class DaneOkresuJPK:
     #: `CelZlozenia` (P_7): 1 = złożenie pierwotne, 2 = korekta okresu, za który
     #: istnieje złożenie przyjęte przez urząd (`zbierz` ustala to z `v_zlozenie`).
     cel_zlozenia: int = 1
+    #: Podatek należny od spisu z natury na dzień zakończenia działalności
+    #: (art. 14 ust. 5 ustawy o VAT), sumowany z pozycji spisu w okresie zakończenia.
+    #: Pole P_33 („Wysokość podatku należnego od towarów objętych spisem”).
+    p_33_spis_zaprzestania: Decimal = Decimal("0")
 
     # --- Ewidencja: sumy per K_xx (SprzedazCtrl/ZakupCtrl) ---
 
@@ -227,10 +232,13 @@ class DaneOkresuJPK:
     def p_38_podatek_nalezny(self) -> Decimal:
         """"Łączna wysokość podatku należnego. Suma kwot z P_16, P_18, P_20,
         [...] pomniejszona o kwotę z P_35, P_36 i P_360" — u nas suma
-        P_16(=k_16)+P_18(=k_18)+P_20(=k_20)+P_28(=k_28)+P_30(=k_30), reszta
+        P_16(=k_16)+P_18(=k_18)+P_20(=k_20)+P_28(=k_28)+P_30(=k_30)+P_33, reszta
         zawsze 0. Każde pole w pełnych złotych."""
         return sum(
-            (pole_deklaracji(k) for k in (self.k_16, self.k_18, self.k_20, self.k_28, self.k_30)),
+            (
+                pole_deklaracji(k)
+                for k in (self.k_16, self.k_18, self.k_20, self.k_28, self.k_30, self.p_33_spis_zaprzestania)
+            ),
             _ZERO,
         )
 
@@ -306,6 +314,38 @@ def _kod_kraju_tin_sprzedaz(rodzaj_id: str, kod_kraju: str) -> str | None:
     if rodzaj_id != "vat_ue":
         return None
     return prefiks_vat_ue(kod_kraju)
+
+
+def _p33_spisu_zaprzestania(conn: sqlite3.Connection, okres: str) -> Decimal:
+    """Podatek od spisu z natury z dnia zakończenia, jeśli wypada w `okres`.
+
+    Stawkę VAT niesie tylko spis z dnia zakończenia (`kpir.model.zapisz_pozycje_remanentu`),
+    więc pozycje ze stawką w danym miesiącu to cały spis zaprzestania. Podatek liczy
+    `PozycjaRemanentu.podatek_vat` (podstawa: cena nabycia, art. 14 ust. 8 ustawy o VAT).
+
+    Okres to miesiąc dnia zakończenia (JPK_V7M) albo kwartał, do którego on należy (JPK_V7K, sumowany w
+    `zbierz_kwartal`). Art. 14 ust. 5 zdanie drugie ustawy o VAT w brzmieniu od 1.01.2027 (DU/2026/1270,
+    art. 1 pkt 3) wykazuje tę kwotę w deklaracji za okres obejmujący dzień zaprzestania."""
+    wiersze = conn.execute(
+        "SELECT p.nazwa, p.ilosc, p.jm, p.cena_jednostkowa, p.stawka_vat "
+        "FROM pozycja_remanentu p JOIN remanent r ON r.id = p.remanent_id "
+        "WHERE r.typ = 'koncowy' AND substr(r.data, 1, 7) = ? AND p.stawka_vat IS NOT NULL "
+        "ORDER BY p.lp",
+        (okres,),
+    ).fetchall()
+    return sum(
+        (
+            kpir_model.PozycjaRemanentu(
+                nazwa=w[0],
+                ilosc=Decimal(w[1]),
+                jm=w[2],
+                cena_jednostkowa=Decimal(w[3]),
+                stawka_vat=w[4],
+            ).podatek_vat
+            for w in wiersze
+        ),
+        _ZERO,
+    )
 
 
 def zbierz(
@@ -461,6 +501,7 @@ def zbierz(
         zakup=tuple(zakup),
         p_39_nadwyzka_z_poprzedniej=p_39,
         cel_zlozenia=2 if zlozone is not None else 1,
+        p_33_spis_zaprzestania=_p33_spisu_zaprzestania(conn, okres),
     )
 
 
@@ -578,12 +619,15 @@ def zbierz_kwartal(
         (okres,),
     ).fetchone()
 
+    # Podatek od spisu z natury wchodzi do P_33 deklaracji kwartalnej tylko przez sumę
+    # trzech miesięcy: bez tej sumy kwartalny plik zgubiłby podatek ze spisu zakończenia.
     kwartal_dane = DaneOkresuJPK(
         okres=okres,
         sprzedaz=tuple(w for d in dane_miesiecy for w in d.sprzedaz),
         zakup=tuple(w for d in dane_miesiecy for w in d.zakup),
         p_39_nadwyzka_z_poprzedniej=p_39,
         cel_zlozenia=2 if zlozone is not None else 1,
+        p_33_spis_zaprzestania=sum((d.p_33_spis_zaprzestania for d in dane_miesiecy), _ZERO),
     )
     return DaneKwartaluV7K(
         okres=okres,
