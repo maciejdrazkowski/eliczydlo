@@ -81,6 +81,11 @@
 
   <h3>Dywidenda albo zaliczka</h3>
   <p class="przypis">Dzień dywidendy wypada w ciągu dwóch miesięcy od uchwały (KSH art. 193 § 3). Zaliczka nie ma dnia dywidendy, za to podaje zysk, od którego liczy się połowę (art. 195 § 1).</p>
+  <p class="przypis">Społka na ryczałcie od dochodów spółek: wypłatę wiążą z podziałem zysku z uchwały (numer z listy) i udziałem wspólnika w procentach. Bez nich program odmówi zapisu. Spółka na zwykłym CIT tych pól nie wypełnia.</p>
+  {% if opisy_podzialow %}
+  <p class="przypis">Podziały zysku z ryczałtu uchwalone w {{ rok }} r.:</p>
+  <ul>{% for opis in opisy_podzialow %}<li>{{ opis }}</li>{% endfor %}</ul>
+  {% endif %}
   {% call formularz("/deklaracje-place/dywidenda/zapisz", "wynik-dywidenda", token_dywidenda, "Zapisz wypłatę") %}
     {{ pole("rodzaj", "Rodzaj", podpowiedz="dywidenda albo zaliczka", prefiks="dyw-") }}
     {{ pole("wspolnik", "Wspólnik", prefiks="dyw-") }}
@@ -90,6 +95,8 @@
     {{ pole("kwota", "Kwota wypłaty", podpowiedz="zł", prefiks="dyw-") }}
     {{ pole("wyplata", "Dzień wypłaty", podpowiedz="RRRR-MM-DD, bez niego odmowa", wymagane=False, prefiks="dyw-") }}
     {{ pole("podstawa_zaliczki", "Zysk do zaliczki", podpowiedz="tylko zaliczka, zł", wymagane=False, prefiks="dyw-") }}
+    {{ pole("podzial", "Nr podziału zysku z ryczałtu", podpowiedz="tylko ryczałt, numer z listy", wymagane=False, prefiks="dyw-") }}
+    {{ pole("udzial", "Udział wspólnika w zysku", podpowiedz="tylko ryczałt, procent, np. 100", wymagane=False, prefiks="dyw-") }}
   {% endcall %}
 
   <h3>Odsetki od pożyczki wspólnika</h3>

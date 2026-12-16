@@ -3447,6 +3447,12 @@ _WSPOLNIK_POD_BRAMA: dict[str, Callable[[Konfiguracja, sqlite3.Connection], obje
         kwota=Decimal("5000"),
         data_wyplaty=date(2027, 3, 10),
     ),
+    "dywidenda.stan_ryczaltu": lambda cfg, conn: uslugi_dywidenda.stan_ryczaltu(
+        cfg, conn, na_dzien=date(2027, 7, 15), rok=2027
+    ),
+    "dywidenda.podzialy_zysku_ryczaltu": lambda cfg, conn: uslugi_dywidenda.podzialy_zysku_ryczaltu(
+        cfg, conn, rok=2027
+    ),
     "pozyczka_wspolnika.zapisz_pozyczke_wspolnika": lambda cfg, conn: uslugi_pozyczka.zapisz_pozyczke_wspolnika(
         cfg,
         conn,

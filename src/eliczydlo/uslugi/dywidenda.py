@@ -185,6 +185,34 @@ def _ostrzezenia_art233(conn: sqlite3.Connection, rok_obrotowy: int) -> tuple[st
     return () if tekst is None else (tekst,)
 
 
+@dataclass(frozen=True)
+class StanRyczaltu:
+    """Czy wypłata z dnia wypłaty idzie z ryczałtu i, gdy tak, jakie podziały zysku można wskazać."""
+
+    ryczalt: bool
+    podzialy: tuple[uslugi_estonski.Podstawa, ...]
+
+
+def podzialy_zysku_ryczaltu(
+    cfg: Konfiguracja, conn: sqlite3.Connection, *, rok: int
+) -> tuple[uslugi_estonski.Podstawa, ...]:
+    """Pozycje „podział zysku” z ryczałtu za rok uchwały, chronologicznie. Czysty odczyt; JDG odmawia."""
+    wymagaj_spolki_wspolnika(cfg)
+    return tuple(
+        p for p in uslugi_estonski.pozycje(conn, rok=rok) if p.rodzaj == podatki_estonski.RODZAJ_PODZIELONY_ZYSK
+    )
+
+
+def stan_ryczaltu(cfg: Konfiguracja, conn: sqlite3.Connection, *, na_dzien: date, rok: int) -> StanRyczaltu:
+    """Kartoteka CIT na dzień wypłaty. Przy ryczałcie dołącza podziały zysku za `rok`, żeby wpisujący
+    wybrał podział i udział. Czysty odczyt: nie odmawia wpisu, odmowę wydaje zapis."""
+    wymagaj_spolki_wspolnika(cfg)
+    profil = uslugi_cit.profil_lub_brak(conn, na_dzien=na_dzien)
+    if profil is None or profil.status_podatnika != "ryczalt":
+        return StanRyczaltu(ryczalt=False, podzialy=())
+    return StanRyczaltu(ryczalt=True, podzialy=podzialy_zysku_ryczaltu(cfg, conn, rok=rok))
+
+
 def zapisz_dywidende(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,

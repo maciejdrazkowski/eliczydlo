@@ -14,6 +14,7 @@ import pytest
 
 from eliczydlo.klienci import polecenia
 from tests.conftest import kontekst_testowy
+from tests.estonski_pomocnicze import ryczalt_z_podzialem_2027
 from tests.test_place_lista import PESEL_PRACOWNIK
 from tests.test_place_pit11 import _adres_pracownika, _wyplata_60000_z_zasilkiem
 from tests.web.mapa_pokrycia import pokrywa_mutacje
@@ -267,6 +268,70 @@ def test_dywidenda_bez_daty_wyplaty_to_odmowa_bez_wiersza(klient, konto, csrf_se
     assert "komunikat-blad" in odp.text, odp.text
     assert "Brak daty wypłaty" in tekst_widoczny(odp.text)
     assert wiersze(ustawienia, "SELECT count(*) FROM dywidenda") == [(0,)]
+
+
+@pokrywa_mutacje("zapisz_dywidende")
+@pytest.mark.parametrize("forma_prawna", ["sp_zoo"])
+def test_dywidenda_na_ryczalcie_z_podzialem_i_udzialem_pomniejsza_pit(
+    klient, konto, csrf_sesji, ustawienia, baza_ksiegowa
+):
+    # Podział 100 000 zł, ryczałt 10 000 zł. Wypłata 100 000 zł: PIT 19 % = 19 000 zł, pomniejszony o 90 %
+    # ryczałtu (9 000 zł) daje 10 000 zł, czyli 1 000 000 groszy.
+    podzial = ryczalt_z_podzialem_2027(baza_ksiegowa)
+    odp = _post(
+        klient,
+        csrf_sesji,
+        "/dywidenda/zapisz",
+        rodzaj="dywidenda",
+        wspolnik="Wspólnik Pierwszy",
+        rok_obrotowy="2026",
+        uchwala="2027-06-30",
+        dzien_dywidendy="2027-07-01",
+        kwota="100000",
+        wyplata="2027-07-15",
+        podzial=str(podzial),
+        udzial="100",
+    )
+
+    assert odp.status_code == 200
+    assert "komunikat-blad" not in odp.text, odp.text
+    assert wiersze(
+        ustawienia, "SELECT pit_grosze, pomniejszenie_grosze, podzial_id, udzial_bps FROM dywidenda"
+    ) == [(1000000, 900000, podzial, 10000)]
+
+
+@pokrywa_mutacje("zapisz_dywidende")
+@pytest.mark.parametrize("forma_prawna", ["sp_zoo"])
+def test_dywidenda_na_ryczalcie_bez_podzialu_to_odmowa_bez_wiersza(
+    klient, konto, csrf_sesji, ustawienia, baza_ksiegowa
+):
+    ryczalt_z_podzialem_2027(baza_ksiegowa)
+    odp = _post(
+        klient,
+        csrf_sesji,
+        "/dywidenda/zapisz",
+        rodzaj="dywidenda",
+        wspolnik="Wspólnik Pierwszy",
+        rok_obrotowy="2026",
+        uchwala="2027-06-30",
+        dzien_dywidendy="2027-07-01",
+        kwota="100000",
+        wyplata="2027-07-15",
+    )
+
+    assert "komunikat-blad" in odp.text, odp.text
+    assert "wymaga podziału" in tekst_widoczny(odp.text)
+    assert wiersze(ustawienia, "SELECT count(*) FROM dywidenda") == [(0,)]
+
+
+@pytest.mark.parametrize("forma_prawna", ["sp_zoo"])
+def test_strona_pokazuje_podzialy_zysku_z_ryczaltu_do_wyboru(klient, konto, csrf_sesji, ustawienia, baza_ksiegowa):
+    podzial = ryczalt_z_podzialem_2027(baza_ksiegowa)
+
+    odp = klient.get(f"{URL}?rok=2027")
+
+    assert odp.status_code == 200
+    assert f"nr {podzial}, uchwała 2027-06-30, zysk 100000,00 zł" in tekst_widoczny(odp.text)
 
 
 @pokrywa_mutacje("zapisz_odsetki_wspolnika")

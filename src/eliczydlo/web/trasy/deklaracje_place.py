@@ -16,7 +16,7 @@ from fastapi import APIRouter, File, Form, Query, Request, UploadFile
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import Response
 
-from eliczydlo.core.kwoty import parsuj_kwote
+from eliczydlo.core.kwoty import formatuj_kwote, kwota_groszy, parsuj_kwote, parsuj_udzial_procent
 from eliczydlo.klienci import polecenia
 from eliczydlo.uslugi.ksiegi_dokumenty import prowadzi_ksiegi_handlowe
 from eliczydlo.web import operacje
@@ -55,6 +55,15 @@ def _data_wymagana(tekst: str, nazwa: str) -> date:
     return data
 
 
+def _liczba_albo_brak(tekst: str, nazwa: str) -> int | None:
+    """Liczba całkowita albo brak (pusty tekst); zły napis to odmowa z nazwą pola."""
+    if not tekst.strip():
+        return None
+    if not tekst.strip().isdigit():
+        raise ValueError(f"Pole „{nazwa}”: podaj numer, np. 3.")
+    return int(tekst.strip())
+
+
 def _rok(tekst: str) -> int:
     """Rok z formularza; pusty albo cudzy napis to odmowa, nie zgadywanie."""
     if not tekst.strip().isdigit():
@@ -83,6 +92,15 @@ def deklaracje_place(request: Request, rok: str = Query("")) -> Response:
             }
             for w in stan
         ]
+        # Podziały zysku z ryczałtu za rok strony: numer podziału wpisuje się w formularzu dywidendy.
+        opisy_podzialow = (
+            [
+                f"nr {p.id}, uchwała {p.data.isoformat()}, zysk {formatuj_kwote(kwota_groszy(p.kwota_grosze))} zł"
+                for p in polecenia.podzialy_zysku_ryczaltu(kon.cfg, kon.conn, rok=int(rok))
+            ]
+            if rok_ok and prowadzi_ksiegi_handlowe(kon.cfg)
+            else []
+        )
     return strona_ekranu(
         request,
         kon,
@@ -102,6 +120,7 @@ def deklaracje_place(request: Request, rok: str = Query("")) -> Response:
             "token_odsetki": operacje.nowy_token(),
             "token_pozyczka": operacje.nowy_token(),
             "spolka": prowadzi_ksiegi_handlowe(kon.cfg),
+            "opisy_podzialow": opisy_podzialow,
             "limit_pliku": f"{polecenia.LIMIT_PLIKU_ZEZNANIA // 1024} KiB",
         },
     )
@@ -332,6 +351,8 @@ def zapisz_dywidende(
     kwota: str = Form(""),
     wyplata: str = Form(""),
     podstawa_zaliczki: str = Form(""),
+    podzial: str = Form(""),
+    udzial: str = Form(""),
 ) -> Response:
     def wykonaj(kon: KontekstEkranu) -> str:
         uzupelnij(
@@ -356,6 +377,8 @@ def zapisz_dywidende(
             kwota=parsuj_kwote(kwota),
             data_wyplaty=_data_albo_brak(wyplata, "wypłata"),
             podstawa_zaliczki=None if not podstawa_zaliczki.strip() else parsuj_kwote(podstawa_zaliczki),
+            podzial_id=_liczba_albo_brak(podzial, "podział zysku z ryczałtu"),
+            udzial=None if not udzial.strip() else parsuj_udzial_procent(udzial),
         )
         return (
             f"Zapisano wypłatę ({wynik.rodzaj}) za {rok_i} r.: podatek 19 % {wynik.pit} zł, "

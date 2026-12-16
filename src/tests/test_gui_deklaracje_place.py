@@ -24,6 +24,7 @@ from eliczydlo.gui.watek_bazy import WatekBazy
 from eliczydlo.podatki import pcc
 from eliczydlo.uslugi.pozyczka_wspolnika import KIERUNKI
 from tests.conftest import NIP_TESTOWY, kontekst_testowy, oznacz_podmiot
+from tests.estonski_pomocnicze import ryczalt_z_podzialem_2027, spolka_pozostala_do_2025
 from tests.test_place_lista import PESEL_PRACOWNIK
 from tests.test_place_pit11 import _adres_pracownika, _wyplata_60000_z_zasilkiem
 
@@ -252,6 +253,108 @@ def test_dywidenda_w_oknie_zapisuje_wplate_i_pokazuje_pit_i_termin(qtbot, watek,
     assert [tuple(w) for w in wiersze] == [(190000,)]
 
 
+_ODPOWIEDZI_DYWIDENDY = [
+    ("dywidenda", True),
+    ("Wspólnik Pierwszy", True),
+    ("2027-06-30", True),
+    ("2027-07-01", True),
+    ("100000", True),
+    ("2027-07-15", True),
+    ("", True),
+]
+
+
+def test_dywidenda_na_ryczalcie_w_oknie_pyta_o_podzial_i_udzial(qtbot, watek, monkeypatch):
+    # Ryczałt 10 000 zł z podziału 100 000 zł: PIT 19 000 zł minus 90 % ryczałtu (9 000 zł) = 10 000 zł.
+    cfg, kolejka, sciezka_bazy = watek
+    conn = db.polacz(sciezka_bazy)
+    try:
+        podzial = ryczalt_z_podzialem_2027(conn)
+    finally:
+        conn.close()
+    ekran = EkranDeklaracjePlace(cfg, kolejka)
+    qtbot.addWidget(ekran)
+    ekran._pole_rok.setText("2026")
+    odpowiedzi = iter([*_ODPOWIEDZI_DYWIDENDY, ("100", True)])
+    monkeypatch.setattr(QInputDialog, "getText", lambda *a, **k: next(odpowiedzi))
+    opisy_wyboru: list[list[str]] = []
+
+    def wybierz_podzial(*a, **k):
+        opisy_wyboru.append(a[3])
+        return a[3][1], True
+
+    monkeypatch.setattr(QInputDialog, "getItem", wybierz_podzial)
+
+    ekran._dywidenda()
+    _czekaj(qtbot, ekran)
+
+    assert f"nr {podzial}, uchwała 2027-06-30" in opisy_wyboru[0][1]
+    conn = db.polacz(sciezka_bazy)
+    try:
+        wiersze = conn.execute("SELECT pit_grosze, podzial_id, udzial_bps FROM dywidenda").fetchall()
+    finally:
+        conn.close()
+    assert [tuple(w) for w in wiersze] == [(1000000, podzial, 10000)]
+
+
+def test_dywidenda_na_ryczalcie_bez_wyboru_podzialu_odmawia_bez_wiersza(qtbot, watek, monkeypatch):
+    cfg, kolejka, sciezka_bazy = watek
+    conn = db.polacz(sciezka_bazy)
+    try:
+        ryczalt_z_podzialem_2027(conn)
+    finally:
+        conn.close()
+    ekran = EkranDeklaracjePlace(cfg, kolejka)
+    qtbot.addWidget(ekran)
+    ekran._pole_rok.setText("2026")
+    odpowiedzi = iter([*_ODPOWIEDZI_DYWIDENDY, ("", True)])
+    monkeypatch.setattr(QInputDialog, "getText", lambda *a, **k: next(odpowiedzi))
+    # Pierwsza pozycja listy to „(bez wyboru)”: zapis bez podziału odmawia usługa.
+    monkeypatch.setattr(QInputDialog, "getItem", lambda *a, **k: (a[3][0], True))
+    bledy: list[str] = []
+    monkeypatch.setattr(modul_ekranu, "pokaz_blad_domenowy", lambda _rodzic, wyjatek: bledy.append(str(wyjatek)))
+
+    ekran._dywidenda()
+    _czekaj(qtbot, ekran)
+
+    assert any("wymaga podziału" in tekst for tekst in bledy), bledy
+    conn = db.polacz(sciezka_bazy)
+    try:
+        liczba = conn.execute("SELECT count(*) FROM dywidenda").fetchone()[0]
+    finally:
+        conn.close()
+    assert liczba == 0
+
+
+def test_dywidenda_poza_ryczaltem_nie_pyta_o_podzial(qtbot, watek, monkeypatch):
+    cfg, kolejka, sciezka_bazy = watek
+    conn = db.polacz(sciezka_bazy)
+    try:
+        spolka_pozostala_do_2025(conn)
+    finally:
+        conn.close()
+    ekran = EkranDeklaracjePlace(cfg, kolejka)
+    qtbot.addWidget(ekran)
+    ekran._pole_rok.setText("2026")
+    odpowiedzi = iter(_ODPOWIEDZI_DYWIDENDY)
+    monkeypatch.setattr(QInputDialog, "getText", lambda *a, **k: next(odpowiedzi))
+
+    def nie_pytaj(*a, **k):
+        raise AssertionError("społka poza ryczałtem nie wybiera podziału")
+
+    monkeypatch.setattr(QInputDialog, "getItem", nie_pytaj)
+
+    ekran._dywidenda()
+    _czekaj(qtbot, ekran)
+
+    conn = db.polacz(sciezka_bazy)
+    try:
+        wiersze = conn.execute("SELECT podzial_id, udzial_bps FROM dywidenda").fetchall()
+    finally:
+        conn.close()
+    assert [tuple(w) for w in wiersze] == [(None, None)]
+
+
 def test_odsetki_wspolnika_w_oknie_zapisuja_19_procent(qtbot, watek, monkeypatch):
     cfg, kolejka, sciezka_bazy = watek
     ekran = EkranDeklaracjePlace(cfg, kolejka)
@@ -264,6 +367,76 @@ def test_odsetki_wspolnika_w_oknie_zapisuja_19_procent(qtbot, watek, monkeypatch
 
     assert "podatek 19 % 950 zł" in ekran._werdykt_wyniku.text()
 
+
+
+def test_odsetki_zla_kwota_pokazuje_komunikat_i_przyjmuje_kolejne_polecenie(qtbot, watek, monkeypatch):
+    # Kwota 0 zł nie jest kwotą odsetek: usługa odmawia przed zapisem, więc nie ma wiersza.
+    # Kolejne polecenie, 5 000 zł, daje 19 % = 950 zł: ekran wrócił do stanu wolnego.
+    cfg, kolejka, sciezka_bazy = watek
+    ekran = EkranDeklaracjePlace(cfg, kolejka)
+    qtbot.addWidget(ekran)
+    odpowiedzi = iter(
+        [
+            ("Wspólnik Pierwszy", True),
+            ("0", True),
+            ("2027-03-10", True),
+            ("Wspólnik Pierwszy", True),
+            ("5000", True),
+            ("2027-03-10", True),
+        ]
+    )
+    monkeypatch.setattr(QInputDialog, "getText", lambda *a, **k: next(odpowiedzi))
+    bledy: list[str] = []
+    monkeypatch.setattr(modul_ekranu, "pokaz_blad_domenowy", lambda _rodzic, wyjatek: bledy.append(str(wyjatek)))
+
+    ekran._odsetki_wspolnika()
+    _czekaj(qtbot, ekran)
+
+    assert bledy == ["Kwota odsetek musi być dodatnia."]
+    assert ekran._zajety is False
+    assert ekran._przycisk_odsetki.isEnabled()
+
+    ekran._odsetki_wspolnika()
+    _czekaj(qtbot, ekran)
+
+    assert "podatek 19 % 950 zł" in ekran._werdykt_wyniku.text()
+    conn = db.polacz(sciezka_bazy)
+    try:
+        wiersze = conn.execute("SELECT kwota_grosze, pit_grosze FROM odsetki_wspolnika").fetchall()
+    finally:
+        conn.close()
+    assert [tuple(w) for w in wiersze] == [(500000, 95000)]
+
+
+@pytest.mark.parametrize("forma_prawna", ["jdg"])
+def test_odsetki_w_jdg_odmawiaja_komunikatem_i_przyjmuja_kolejne_polecenie(qtbot, watek, monkeypatch):
+    # JDG nie ma wspólnika: odmowa idzie przed zapisem, a kolejne polecenie (odczyt roku) wraca do ekranu.
+    cfg, kolejka, sciezka_bazy = watek
+    ekran = EkranDeklaracjePlace(cfg, kolejka)
+    qtbot.addWidget(ekran)
+    ekran._pole_rok.setText("2026")
+    odpowiedzi = iter([("Wspólnik Pierwszy", True), ("5000", True), ("2027-03-10", True)])
+    monkeypatch.setattr(QInputDialog, "getText", lambda *a, **k: next(odpowiedzi))
+    bledy: list[str] = []
+    monkeypatch.setattr(modul_ekranu, "pokaz_blad_domenowy", lambda _rodzic, wyjatek: bledy.append(str(wyjatek)))
+
+    ekran._odsetki_wspolnika()
+    _czekaj(qtbot, ekran)
+
+    assert len(bledy) == 1
+    assert "dotyczą spółki z o.o." in bledy[0]
+    assert ekran._zajety is False
+
+    ekran._pokaz_rok()
+    _czekaj(qtbot, ekran)
+
+    assert ekran._werdykt_roku.text() == "Brak osób z zatwierdzonymi wypłatami w tym roku."
+    conn = db.polacz(sciezka_bazy)
+    try:
+        liczba = conn.execute("SELECT count(*) FROM odsetki_wspolnika").fetchone()[0]
+    finally:
+        conn.close()
+    assert liczba == 0
 
 
 def test_przyciski_wspolnika_sa_w_oknie(qtbot, watek):
