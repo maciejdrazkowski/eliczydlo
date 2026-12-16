@@ -74,10 +74,10 @@ KOD_UBEZPIECZENIA_ZDROWOTNE = "0510"
 #: przyjmuje tam zarówno zera, jak i pełne kwoty.
 KODY_MOZNA_ZERO = ("0510", "0512", "0540")
 #: Tytuły z NIEZEROWYMI składkami społecznymi z definicji, wykazywanymi
-#: w bloku IV i podstawami w bloku X: 05 70/05 72 — preferencyjna
-#: podstawa (art. 18a u.s.u.s.), 05 90/05 92 — Mały ZUS Plus
-#: (art. 18c u.s.u.s.).
-KODY_Z_SKLADNEKAMI = ("0570", "0572", "0590", "0592")
+#: w bloku IV i podstawami w bloku X: 05 43 (wspólnik jednoosobowej spółki z o.o. przy wybranym tytule
+#: wspólnika, składki od najniższej podstawy pełnego ZUS), 05 70/05 72 (preferencyjna podstawa, art. 18a
+#: u.s.u.s.), 05 90/05 92 (Mały ZUS Plus, art. 18c u.s.u.s.).
+KODY_Z_SKLADNEKAMI = ("0543", "0570", "0572", "0590", "0592")
 #: Jedyne czterocyfrowe początki kodu, dla których generator buduje DRA.
 KODY_DRA = KODY_MOZNA_ZERO + KODY_Z_SKLADNEKAMI
 
@@ -149,6 +149,14 @@ def zapisz_blok_rocznego(blok: etree._Element, roczna: RocznaSkladkaWlasciciela,
 
 
 @dataclass(frozen=True)
+class ZdrowotnaWspolnika:
+    """Składka zdrowotna wspólnika za miesiąc: podstawa (100 % przeciętnego wynagrodzenia, art. 81 ust. 2za)
+    i składka (9 %). W XI idzie jako forma „bez formy opodatkowania”, bo nie jest dochodem z działalności."""
+
+    podstawa: Decimal
+    skladka: Decimal
+
+
 class DaneDraCz2:
     """Blok ZUSDRA2 (DRA cz. II) dla osoby opłacającej składki wyłącznie za siebie w
     Małym ZUS Plus: przychód i dochód z pozarolniczej działalności za rok poprzedni,
@@ -218,6 +226,11 @@ class DaneDRA:
     #: Przychód narastająco w roku do końca okresu (blok XI p13), tylko przy `forma` 'ryczalt';
     #: ryczałt nie ma dochodu, więc przy nim `dochod_podstawy` nie trafia do bloku XI.
     przychod_roku: Decimal | None = None
+    #: Numer deklaracji (I.p2.p1): 1 dla deklaracji pierwotnej, 2 i dalej dla korekt (art. 47 ust. 3 u.s.u.s.).
+    numer: int = 1
+    #: Składka zdrowotna wspólnika jednoosobowej spółki z o.o. (VI.02 i blok XI „bez formy opodatkowania”),
+    #: odrębna od składki JDG. `None`, gdy okres wspólnika nie obejmuje miesiąca.
+    zdrowotna_wspolnika: ZdrowotnaWspolnika | None = None
     #: Blok ZUSDRA2 w tym samym KEDU: tylko w DRA za styczeń albo za pierwszy miesiąc Małego
     #: ZUS Plus w roku (art. 18c ust. 9 pkt 2 u.s.u.s.); `None` poza tymi miesiącami.
     dra_cz2: DaneDraCz2 | None = None
@@ -259,6 +272,19 @@ def sprawdz_pesel(pesel: str, data_urodzenia: date) -> None:
         )
 
 
+def data_urodzenia_z_pesel(pesel: str) -> date:
+    """Data urodzenia zakodowana w PESEL-u (rok, miesiąc z przesunięciem stulecia, dzień). Bez sprawdzania cyfry
+    kontrolnej: wywołujący ma już PESEL po `_sprawdz_zgloszenie` albo `sprawdz_pesel`."""
+    miesiac_pola = int(pesel[2:4])
+    stulecie = _PESEL_STULECIA.get(miesiac_pola // 20)
+    if stulecie is None:
+        raise NieprawidloweDaneError("PESEL ma miesiąc spoza zakresu.", kod="zus.zgloszenie_dane")
+    try:
+        return date(stulecie + int(pesel[0:2]), miesiac_pola % 20, int(pesel[4:6]))
+    except ValueError:
+        raise NieprawidloweDaneError("PESEL ma dzień urodzenia spoza kalendarza.", kod="zus.zgloszenie_dane") from None
+
+
 def sprawdz_format_okresu(okres: str) -> None:
     """Format RRRR-MM. Sam format nie decyduje, którym generatorem DRA za okres się zajmiemy."""
     if not _OKRES.fullmatch(okres):
@@ -275,6 +301,19 @@ def dochod_do_bloku_xi(dochod_podstawy: Decimal) -> Decimal:
     składki – kwotę minimalnego wynagrodzenia.” Podstawę i składkę liczy
     wołający; ta funkcja dotyczy wyłącznie pola dochodu."""
     return max(dochod_podstawy, _ZERO)
+
+
+def numer_deklaracji_z_xml(tresc: bytes) -> int | None:
+    """Numer deklaracji DRA z pliku KEDU (I.p2.p1): 1 dla deklaracji pierwotnej, 2 i dalej dla korekt.
+    `None`, gdy plik nie jest KEDU z DRA (np. skan wydruku): rejestr zapisuje wtedy wpis bez numeru."""
+    try:
+        root = etree.fromstring(tresc)
+    except etree.XMLSyntaxError:
+        return None
+    numer = root.findtext(f"{{{PRZESTRZEN_NAZW}}}ZUSDRA/{{{PRZESTRZEN_NAZW}}}I/{{{PRZESTRZEN_NAZW}}}p2/{{{PRZESTRZEN_NAZW}}}p1")
+    if numer is None or not re.fullmatch(r"\d{2}", numer):
+        return None
+    return int(numer)
 
 
 def _zapisz_dra_cz2(root: etree._Element, dane: DaneDRA) -> None:
@@ -324,10 +363,14 @@ def _zapisz_dra_cz2(root: etree._Element, dane: DaneDRA) -> None:
 
 
 def buduj_xml(dane: DaneDRA, *, katalog_xsd: Path) -> bytes:
-    """KEDU z deklaracją DRA (numer 01, korekty poza zakresem) i, gdy `dane.dra_cz2`
-    jest podane, z blokiem ZUSDRA2 (DRA cz. II, numer 02) w tym samym pliku. Zwalidowany
-    XSD przed zwróceniem (AGENTS.md, reguła twarda 8). Deterministyczny: te same dane
-    dają te same bajty."""
+    """KEDU z deklaracją DRA o numerze `dane.numer` (01 pierwotna, 02 i dalej korekty) i, gdy
+    `dane.dra_cz2` jest podane, z blokiem ZUSDRA2 (DRA cz. II, numer 02) w tym samym pliku.
+    Zwalidowany XSD przed zwróceniem (AGENTS.md, reguła twarda 8). Deterministyczny: te same
+    dane dają te same bajty."""
+    if not 1 <= dane.numer <= 99:
+        raise NieprawidloweDaneError(
+            f"Numer deklaracji DRA {dane.numer} nie jest z zakresu 1-99.", kod="zus.dra_kedu"
+        )
     sprawdz_format_okresu(dane.okres)
     kwiecien = dane.okres.endswith("-04")
     if kwiecien and dane.roczna is None:
@@ -440,7 +483,7 @@ def buduj_xml(dane: DaneDRA, *, katalog_xsd: Path) -> bytes:
     blok_i = el(dra, "I")
     el(blok_i, "p1", TERMIN_PRZESYLANIA)
     identyfikator = el(blok_i, "p2")
-    el(identyfikator, "p1", "01")
+    el(identyfikator, "p1", f"{dane.numer:02d}")
     el(identyfikator, "p2", dane.okres)
 
     blok_ii = el(dra, "II")
@@ -515,6 +558,8 @@ def buduj_xml(dane: DaneDRA, *, katalog_xsd: Path) -> bytes:
     # VI.02 = składka za miesiąc plus dopłata z rocznego rozliczenia (XII p19); poradnik ZUS DRA, blok XIII:
     # „Wysokość dopłaty należy również wykazać w blokach VI i IX”. Zwrot w VI nie wchodzi (przypis 8, zob. `RocznaSkladkaWlasciciela.zwrot`).
     zdrowotna_razem = dane.skladka + (dane.roczna.doplata if dane.roczna is not None else _ZERO)
+    if dane.zdrowotna_wspolnika is not None:
+        zdrowotna_razem += dane.zdrowotna_wspolnika.skladka
     blok_vi = el(dra, "VI")
     el(blok_vi, "p1", zero)
     el(blok_vi, "p2", _kwota("VI.02", zdrowotna_razem))
@@ -599,6 +644,13 @@ def buduj_xml(dane: DaneDRA, *, katalog_xsd: Path) -> bytes:
         el(blok_xi, f"p{pierwsze + 2}", podstawa)
         el(blok_xi, f"p{pierwsze + 3}", skladka)
         pole_skladki = f"p{pierwsze + 3}"
+    if dane.zdrowotna_wspolnika is not None:
+        # Składka wspólnika nie ma formy opodatkowania (art. 81 ust. 2za): p18 zaznacza formę „bez formy”,
+        # p19 to podstawa, p20 składka. Stoi obok formy JDG, bo płatnik-osoba niesie jeden blok XI.
+        wspolnik = dane.zdrowotna_wspolnika
+        el(blok_xi, "p18", "true")
+        el(blok_xi, "p19", _kwota("XI.19 podstawa wspólnika", wspolnik.podstawa))
+        el(blok_xi, "p20", _kwota("XI.20 składka wspólnika", wspolnik.skladka))
 
     # Spójność wpisanych sum: IX.02 = IV.37 (społeczne, jeśli są) + VI.07
     # (zdrowotna) + VII.03 + VIII.03 − V.05; blok XI pokazuje wyłącznie
@@ -607,9 +659,12 @@ def buduj_xml(dane: DaneDRA, *, katalog_xsd: Path) -> bytes:
     zdrowotna_w_ix = (
         do_zaplaty - _suma(blok_iv, "p37") - _suma(blok_vii, "p3")
     )
+    skladka_wspolnika_w_xi = _suma(blok_xi, "p20")
+    oczekiwana_wspolnika = dane.zdrowotna_wspolnika.skladka if dane.zdrowotna_wspolnika is not None else _ZERO
     if (
         zdrowotna_w_ix != zdrowotna_razem
         or _suma(blok_xi, pole_skladki) != dane.skladka
+        or skladka_wspolnika_w_xi != oczekiwana_wspolnika
     ):
         raise NieprawidloweDaneError(
             f"Sumy DRA za {dane.okres} nie zgadzają się ze składką zdrowotną "

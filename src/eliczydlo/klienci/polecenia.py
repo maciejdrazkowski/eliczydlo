@@ -2908,6 +2908,57 @@ def zapisz_skladke_reczna(
     )
 
 
+def zapisz_okres_wspolnika(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    obowiazuje_od_tekst: str,
+    obowiazuje_do_tekst: str | None = None,
+    tytul_skladek_tekst: str = "",
+) -> int:
+    """Okno i strona: wpis do KRS jedynego wspólnika (`uslugi.podatki.zapisz_okres_wspolnika`), ta sama
+    usługa co CLI `podatki wspolnik-okres`."""
+    return uslugi_podatki.zapisz_okres_wspolnika(
+        cfg,
+        conn,
+        kontekst=kontekst,
+        obowiazuje_od_tekst=obowiazuje_od_tekst,
+        obowiazuje_do_tekst=obowiazuje_do_tekst or None,
+        tytul_skladek_tekst=tytul_skladek_tekst,
+    )
+
+
+def ustaw_tytul_skladek_wspolnika(
+    cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst, tytul_skladek_tekst: str
+) -> int:
+    """Okno i strona: wybór tytułu składek przy zbiegu JDG i wspólnictwa (`uslugi.podatki.ustaw_tytul_skladek_wspolnika`),
+    ta sama usługa co CLI `podatki wspolnik-okres --tytul-skladek`."""
+    return uslugi_podatki.ustaw_tytul_skladek_wspolnika(
+        cfg, conn, kontekst=kontekst, tytul_skladek_tekst=tytul_skladek_tekst
+    )
+
+
+def zamknij_okres_wspolnika(
+    cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst, obowiazuje_do_tekst: str
+) -> int:
+    """Okno i strona: wykreślenie z KRS w otwartym okresie wspólnika (`uslugi.podatki.zamknij_okres_wspolnika`)."""
+    return uslugi_podatki.zamknij_okres_wspolnika(
+        cfg, conn, kontekst=kontekst, obowiazuje_do_tekst=obowiazuje_do_tekst
+    )
+
+
+def pobierz_skladke_zdrowotnej_wspolnika(
+    cfg: Konfiguracja, conn: sqlite3.Connection, miesiac: str, *, kontekst: Kontekst
+) -> str:
+    """Okno i strona: składka zdrowotna wspólnika za miesiąc jako jedno zdanie (`uslugi.podatki
+    .opis_skladki_zdrowotnej_wspolnika`); bez okresu wspólnika w tym miesiącu wynik to tekst o braku."""
+    wynik = uslugi_podatki.skladka_zdrowotna_wspolnika(cfg, conn, miesiac=miesiac)
+    if wynik is None:
+        return f"Wspólnik nie podlega składce zdrowotnej w miesiącu {miesiac}: brak okresu wspólnika."
+    return uslugi_podatki.opis_skladki_zdrowotnej_wspolnika(wynik)
+
+
 def zapisz_ulge_skladkowa(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,
@@ -2918,6 +2969,7 @@ def zapisz_ulge_skladkowa(
     obowiazuje_od_tekst: str,
     obowiazuje_do_tekst: str | None,
     podstawa_prawna: str,
+    byly_pracodawca: bool | None,
 ) -> int:
     """„+ Dodaj ulgę" — TRZECIA i ostatnia z osobnych
     czynności właściciela w tej kartotece: osoba -> okres -> ulga, każda
@@ -2934,6 +2986,7 @@ def zapisz_ulge_skladkowa(
         obowiazuje_od_tekst=obowiazuje_od_tekst,
         obowiazuje_do_tekst=obowiazuje_do_tekst,
         podstawa_prawna=podstawa_prawna,
+        byly_pracodawca=byly_pracodawca,
     )
 
 
@@ -7363,15 +7416,16 @@ ZDANIE_IMPORT_DRA_KEDU = uslugi_zus.ZDANIE_IMPORT_EPLATNIKA
 
 
 def zapisz_dra_kedu(
-    cfg: Konfiguracja, conn: sqlite3.Connection, okres: str, *, kontekst: Kontekst
+    cfg: Konfiguracja, conn: sqlite3.Connection, okres: str, *, kontekst: Kontekst, korekta: bool = False
 ) -> uslugi_zus.PlikDraKedu:
     """Plik KEDU 5.7 z deklaracją ZUS DRA za `okres` ('RRRR-MM') dla okna i
     strony: ta sama funkcja co `eliczydlo.__main__._polecenie_zus_dra_kedu`
     (CLI `zus dra-kedu --okres`). Zapisuje plik w `20_BIEZACE/<rok>/zus/`,
     waliduje go XSD przed zapisem i niczego nie wysyła. Odmowa (inny kod
     tytułu, okres przed działalnością albo bez reguł, brak danych płatnika)
-    wychodzi wyjątkiem domenowym bez pliku. Operacja lokalna, bez kolejki."""
-    return uslugi_zus.dra_kedu(cfg, conn, okres, dzis=date.today())
+    wychodzi wyjątkiem domenowym bez pliku. Operacja lokalna, bez kolejki. `korekta=True` zapisuje
+    korektę z numerem o jeden wyższym niż ostatnia złożona deklaracja (okno i strona pokazują to pole)."""
+    return uslugi_zus.dra_kedu(cfg, conn, okres, dzis=date.today(), korekta=korekta)
 
 
 def wydruk_kontrolny_dra_kedu(wynik: uslugi_zus.PlikDraKedu) -> str:
@@ -7417,9 +7471,56 @@ def odnotuj_zlozenie_dra_kedu(
         zrodlo="recznie",
         okres=okres,
         identyfikator=identyfikator,
-        plik_zlozony=uslugi_zus.sciezka_pliku(cfg, okres),
+        plik_zlozony=uslugi_zus.sciezka_pliku(
+            cfg, okres, uslugi_zus.numer_pliku_do_zlozenia(cfg, okres, oczekiwany_sha256)
+        ),
         oczekiwany_sha256=oczekiwany_sha256,
     )
+
+
+# --- Zgłoszenia ZUS w KEDU 5.7: ZUA, ZZA, ZWUA, ZPA ---
+
+#: Rodzaje zgłoszeń, które okno i strona pokazują jako wybór (ZPA tylko dla spółki).
+RODZAJE_ZGLOSZEN_ZUS = uslugi_zus.RODZAJE_ZGLOSZEN_ZUS
+#: Kody przyczyny wyrejestrowania (ZWUA) do wyboru na ekranie.
+KODY_PRZYCZYN_WYREJESTROWANIA = uslugi_zus.KODY_PRZYCZYN_WYREJESTROWANIA
+
+
+def zapisz_zgloszenie_zus(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    rodzaj: str,
+    umowa_id: int | None = None,
+    kod_przyczyny: str = "",
+    data_wpisu_tekst: str = "",
+    organ: str = "",
+    data_skladek_tekst: str = "",
+    wspolnik: bool = False,
+) -> uslugi_zus.PlikZgloszeniaKedu:
+    """Plik KEDU 5.7 ze zgłoszeniem ZUA, ZZA, ZWUA albo ZPA dla okna i strony. Woła tę samą usługę co CLI
+    (`uslugi.zus.zgloszenie_zus`). Zapisuje plik w `dane/eksport/`, waliduje XSD i niczego nie wysyła.
+    Odmowa wychodzi wyjątkiem domenowym bez pliku. Pola, których rodzaj nie używa, przychodzą puste.
+    `wspolnik=True` zgłasza wspólnika jednoosobowej spółki z o.o. (ZUA albo ZWUA, bez `umowa_id`)."""
+    return uslugi_zus.zgloszenie_zus(
+        cfg,
+        conn,
+        rodzaj=rodzaj,
+        umowa_id=umowa_id,
+        kod_przyczyny=kod_przyczyny,
+        data_wpisu_tekst=data_wpisu_tekst,
+        organ=organ,
+        data_skladek_tekst=data_skladek_tekst,
+        dzis=date.today(),
+        wspolnik=wspolnik,
+    )
+
+
+def wydruk_kontrolny_zgloszenia_zus(wynik: uslugi_zus.PlikZgloszeniaKedu) -> str:
+    """Wydruk kontrolny zgłoszenia z `zapisz_zgloszenie_zus` (rodzaj, kod tytułu, data, termin, ścieżka,
+    SHA-256). Ten sam tekst co CLI; bez PESEL-u i nazwiska."""
+    return uslugi_zus.opis_zgloszenia(wynik)
 
 
 # --- DRA i RCA płatnika z osobami zgłoszonymi (KEDU 5.7: ZUSDRA + ZUSRCA) ---

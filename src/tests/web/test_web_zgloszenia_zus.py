@@ -1,0 +1,152 @@
+"""Zgłoszenia ZUS w KEDU 5.7 na stronie (Podatki, karta „Składka zdrowotna”).
+
+`POST /podatki/zgloszenie-zus` woła ten sam adapter co okno (`zapisz_zgloszenie_zus`), a przez niego usługę
+`zgloszenie_zus`, którą wołają też CLI `zus zgloszenie`, `zus wyrejestrowanie` i `zus zgloszenie-platnika`.
+Plik leży w `dane/eksport/`; wydruk pokazuje SHA-256 bez PESEL-u i nazwiska. `POST /podatki/zgloszenie-zus/pobierz`
+oddaje plik zapisany na nowo; inny SHA-256 niż na wydruku to 409. PESEL płatnika jest zmyślony (dane testowe ZUS).
+"""
+
+from __future__ import annotations
+
+import hashlib
+from datetime import date
+from pathlib import Path
+
+import pytest
+
+from eliczydlo.podatki import ubezpieczenie as podatki_ubezpieczenie
+from tests.web.mapa_pokrycia import pokrywa_mutacje
+from tests.web.pomocnicze_miesiaca import TOKEN, tekst_strony, uruchom_cli
+
+PESEL_TESTOWY = "44051401458"
+TOKEN_2 = "c" * 32
+
+
+@pytest.fixture(autouse=True)
+def _data_urodzenia_z_peselu(podmiot_web: Path) -> None:
+    """Data urodzenia zgodna z PESEL-em testowym (generator sprawdza je razem)."""
+    import re
+
+    tekst = podmiot_web.read_bytes().decode("utf-8")
+    tekst, ile = re.subn(r'(?m)^data_urodzenia = "[^"]*"', 'data_urodzenia = "1944-05-14"', tekst)
+    assert ile == 1
+    podmiot_web.write_bytes(tekst.encode("utf-8"))
+
+
+def _platnik(conn) -> None:
+    uid = podatki_ubezpieczenie.zapisz_ubezpieczonego(
+        conn, imie="Jan", nazwisko="Platnikowy", pesel=PESEL_TESTOWY, rola="wlasciciel"
+    )
+    podatki_ubezpieczenie.zapisz_okres(
+        conn,
+        ubezpieczony_id=uid,
+        kod_tytulu="05 10 00",
+        obowiazuje_od=date(2026, 7, 14),
+        obowiazuje_do=None,
+        podstawa_zdrowotnej="dochod",
+        zakres_skladek=("zdrowotne",),
+        podstawa_deklarowana=None,
+        podstawa_er_z_etatu="5000.00",
+    )
+    conn.commit()
+
+
+def _post(klient, csrf, sciezka, token=TOKEN, **pola):
+    return klient.post(sciezka, data={"csrf": csrf, "token_operacji": token, **pola})
+
+
+def _bez_danych_osobowych(tekst: str) -> None:
+    assert PESEL_TESTOWY not in tekst and "Platnikowy" not in tekst
+
+
+@pokrywa_mutacje("zapisz_zgloszenie_zus")
+def test_zua_wlasciciela_na_stronie_pokazuje_plik_sha256_i_wydruk_jak_w_cli(
+    klient, csrf_sesji, ustawienia, baza_ksiegowa, podmiot_web, capsys
+):
+    _platnik(baza_ksiegowa)
+
+    odp = _post(klient, csrf_sesji, "/podatki/zgloszenie-zus", rodzaj="ZUA", osoba="wlasciciel")
+
+    assert odp.status_code == 200, odp.text
+    plik = ustawienia.cfg.sciezka("eksport") / "ZUA-wlasciciel-2026-07-14.xml"
+    sha = hashlib.sha256(plik.read_bytes()).hexdigest()
+    tekst = tekst_strony(odp)
+    assert sha in tekst and str(plik) in tekst
+    assert "Plik zapisany i zwalidowany schematem XSD KEDU 5.7" in tekst
+    assert "kod tytułu 05 10 00" in tekst and "termin zgłoszenia: 2026-07-21" in tekst
+    _bez_danych_osobowych(odp.text)
+
+    # Ten sam plik co w wierszu poleceń.
+    plik.unlink()
+    kod, wyjscie = uruchom_cli(podmiot_web, capsys, "zus", "zgloszenie", "--rodzaj", "ZUA")
+    assert kod == 0, wyjscie
+    assert hashlib.sha256(plik.read_bytes()).hexdigest() == sha
+
+
+def test_pobranie_oddaje_plik_i_odmawia_przy_innym_sha256(klient, csrf_sesji, ustawienia, baza_ksiegowa):
+    _platnik(baza_ksiegowa)
+    assert _post(klient, csrf_sesji, "/podatki/zgloszenie-zus", rodzaj="ZUA", osoba="wlasciciel").status_code == 200
+    plik = ustawienia.cfg.sciezka("eksport") / "ZUA-wlasciciel-2026-07-14.xml"
+    sha = hashlib.sha256(plik.read_bytes()).hexdigest()
+
+    odp = _post(
+        klient, csrf_sesji, "/podatki/zgloszenie-zus/pobierz",
+        token=TOKEN_2, rodzaj="ZUA", osoba="wlasciciel", sha256=sha,
+    )
+    assert odp.status_code == 200
+    assert "attachment" in odp.headers["content-disposition"]
+    assert "ZUA-wlasciciel-2026-07-14.xml" in odp.headers["content-disposition"]
+    assert odp.content == plik.read_bytes()
+
+    inny = _post(
+        klient, csrf_sesji, "/podatki/zgloszenie-zus/pobierz",
+        token=TOKEN, rodzaj="ZUA", osoba="wlasciciel", sha256="0" * 64,
+    )
+    assert inny.status_code == 409
+    assert "inny SHA-256" in tekst_strony(inny) and sha in tekst_strony(inny)
+    assert inny.headers["content-type"].startswith("text/html")
+
+
+def test_zwua_bez_daty_konca_tytulu_to_409_bez_pliku(klient, csrf_sesji, ustawienia, baza_ksiegowa):
+    _platnik(baza_ksiegowa)
+
+    odp = _post(klient, csrf_sesji, "/podatki/zgloszenie-zus", rodzaj="ZWUA", osoba="wlasciciel", kod_przyczyny="100")
+
+    assert odp.status_code == 409
+    tekst = tekst_strony(odp)
+    assert "Zgłoszenie nie powstało" in tekst and "nie ma daty końca" in tekst
+    assert "Pobierz plik KEDU" not in tekst
+    assert not any(ustawienia.cfg.sciezka("eksport").glob("ZWUA-*"))
+
+
+def test_zpa_poza_spolka_to_409_z_powodem(klient, csrf_sesji, ustawienia):
+    odp = _post(
+        klient, csrf_sesji, "/podatki/zgloszenie-zus",
+        rodzaj="ZPA", data_wpisu="2027-03-01", organ="Sąd Rejonowy", data_skladek="2027-03-01",
+    )
+
+    assert odp.status_code == 409
+    assert "sp_zoo" in tekst_strony(odp)
+    assert not any(ustawienia.cfg.sciezka("eksport").glob("ZPA-*"))
+
+
+def test_strona_podatkow_ma_formularz_zgloszen_bez_zpa_w_jdg(klient, csrf_sesji):
+    odp = klient.get("/podatki?karta=skladka")
+
+    assert odp.status_code == 200
+    assert 'action="/podatki/zgloszenie-zus"' in odp.text
+    assert 'name="rodzaj"' in odp.text and 'name="kod_przyczyny"' in odp.text
+    assert "ZPA (zgłoszenie płatnika spółki)" not in odp.text
+
+
+def test_zwua_bez_kodu_przyczyny_to_odmowa_a_program_nie_wybiera_kodu(klient, csrf_sesji, ustawienia, baza_ksiegowa):
+    """Przyczynę wyrejestrowania wybiera człowiek: pusty wybór to odmowa z wykazu, nie domyślny kod."""
+    _platnik(baza_ksiegowa)
+    baza_ksiegowa.execute("UPDATE okres_ubezpieczenia SET obowiazuje_do = '2026-12-31'")
+    baza_ksiegowa.commit()
+
+    odp = _post(klient, csrf_sesji, "/podatki/zgloszenie-zus", rodzaj="ZWUA", osoba="wlasciciel", kod_przyczyny="")
+
+    assert odp.status_code == 409
+    assert "nie jest w wykazie z załącznika nr 24" in tekst_strony(odp)
+    assert not any(ustawienia.cfg.sciezka("eksport").glob("ZWUA-*"))

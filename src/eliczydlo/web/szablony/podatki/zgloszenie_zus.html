@@ -1,0 +1,24 @@
+{% extends "baza.html" %}
+{% from "wspolne/makra.html" import komunikat, przycisk_pobrania with context %}
+{% block tytul %}Zgłoszenie ZUS (KEDU){% endblock %}
+{% block naglowek_tytul %}Zgłoszenie ZUS (KEDU 5.7){% endblock %}
+{% block style %}<link rel="stylesheet" href="{{ statyka('ekrany/rozliczenie.css') }}">{% endblock %}
+{% block tresc %}
+<section id="zgloszenie-zus" aria-labelledby="naglowek-zgloszenie-zus">
+  <div class="karta-naglowek"><h2 id="naglowek-zgloszenie-zus">Zgłoszenie ZUS do ePłatnika</h2></div>
+  {% if blad %}
+    {{ komunikat("blad", blad) }}
+  {% endif %}
+  {% if wydruk %}
+    {% if not blad %}{{ komunikat("ok", "Plik zapisany i zwalidowany schematem XSD KEDU 5.7.") }}{% endif %}
+    <dl class="dane">
+      <dt>Plik</dt><dd>{{ sciezka }}</dd>
+      <dt>SHA-256</dt><dd><code>{{ sha256 }}</code></dd>
+    </dl>
+    <h3>Wydruk kontrolny</h3>
+    <pre class="wydruk-kontrolny">{{ wydruk }}</pre>
+    {{ przycisk_pobrania("/podatki/zgloszenie-zus/pobierz", token_pobrania, "Pobierz plik KEDU", pola_pobrania) }}
+  {% endif %}
+  <p><a href="{{ powrot }}">Wróć do ekranu Podatki</a></p>
+</section>
+{% endblock %}

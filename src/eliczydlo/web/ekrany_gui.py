@@ -178,6 +178,10 @@ ELEMENTY: tuple[ElementGui, ...] = (
         "dialogi_dra_kedu", "dialogi", "gui/dialogi_dra_kedu.py", "Zapis DRA za miesiąc w KEDU 5.7 i odnotowanie złożenia", "w3"
     ),
     ElementGui(
+        "dialogi_zgloszenia_zus", "dialogi", "gui/dialogi_zgloszenia_zus.py",
+        "Zgłoszenia ZUS w KEDU 5.7: ZUA, ZZA, ZWUA i ZPA z kartoteki", "w3",
+    ),
+    ElementGui(
         "dialogi_dra_rca",
         "dialogi",
         "gui/dialogi_dra_rca.py",

@@ -42,6 +42,13 @@ RODZAJE_ULG = (
     ("maly_zus_plus", "Mały ZUS Plus"),
     ("wakacje_skladkowe", "Wakacje składkowe (art. 17a)"),
 )
+#: Pierwsza opcja to brak odpowiedzi i jest zaznaczona domyślnie: bez tego formularz wysłałby „nie”
+#: bez świadomego wyboru właściciela.
+ODPOWIEDZI_PRACODAWCA = (
+    ("", "Nie wybrano"),
+    ("nie", "Nie"),
+    ("tak", "Tak"),
+)
 _ETYKIETY_ROLI = dict(ROLE)
 _ETYKIETY_SKLADEK = dict(SKLADKI)
 
@@ -139,6 +146,7 @@ def profile_ubezpieczeniowe(request: Request) -> Response:
             "podstawy": PODSTAWY_ZDROWOTNEJ,
             "skladki": SKLADKI,
             "rodzaje_ulg": RODZAJE_ULG,
+            "odpowiedzi_pracodawca": ODPOWIEDZI_PRACODAWCA,
             "token_osoba": operacje.nowy_token(),
             "token_okres": operacje.nowy_token(),
             "token_ulga": operacje.nowy_token(),
@@ -249,6 +257,7 @@ def dodaj_ulge(
     obowiazuje_do: str = Form(""),
     bez_konca: str = Form(""),
     podstawa_prawna: str = Form(""),
+    byly_pracodawca: str = Form(""),
 ) -> Response:
     def wykonaj(kon: KontekstEkranu) -> str:
         uzupelnij({"podstawa prawna": podstawa_prawna})
@@ -261,6 +270,7 @@ def dodaj_ulge(
             obowiazuje_od_tekst=obowiazuje_od,
             obowiazuje_do_tekst=_koniec(obowiazuje_do, bez_konca),
             podstawa_prawna=podstawa_prawna.strip(),
+            byly_pracodawca=None if not byly_pracodawca else byly_pracodawca == "tak",
         )
         return f"Zapisano ulgę składkową nr {ulga_id}."
 

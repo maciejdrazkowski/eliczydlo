@@ -136,13 +136,56 @@ def test_dodaj_ulge_zapisuje_wiersz(klient, konto, csrf_sesji, ustawienia):
             "obowiazuje_od": "2026-01-01",
             "obowiazuje_do": "2026-06-30",
             "podstawa_prawna": "art. 18 ust. 1 ustawy — Prawo przedsiębiorców",
+            "byly_pracodawca": "nie",
         },
     )
     assert "Zapisano ulgę składkową" in odp.text, odp.text
-    assert wiersze(ustawienia, "SELECT okres_ubezpieczenia_id, rodzaj, obowiazuje_do FROM ulga_skladkowa") == [
-        (okres, "ulga_na_start", "2026-06-30")
+    assert wiersze(ustawienia, "SELECT okres_ubezpieczenia_id, rodzaj, obowiazuje_do, byly_pracodawca FROM ulga_skladkowa") == [
+        (okres, "ulga_na_start", "2026-06-30", 0)
     ]
     assert liczba_dziennika(ustawienia, "ulga_skladkowa_zapisana") == 1
+
+
+def test_dodaj_ulge_bez_odpowiedzi_o_pracodawce_odmawia(klient, konto, csrf_sesji, ustawienia):
+    _osoba(klient, csrf_sesji)
+    _okres(klient, csrf_sesji, _id_osoby(ustawienia))
+    okres = _id_okresu(ustawienia)
+    odp = klient.post(
+        f"{URL}/ulga",
+        data={
+            "csrf": csrf_sesji,
+            "token_operacji": TOKEN + "u",
+            "okres_id": str(okres),
+            "rodzaj": "ulga_na_start",
+            "obowiazuje_od": "2026-01-01",
+            "obowiazuje_do": "2026-06-30",
+            "podstawa_prawna": "art. 18 ust. 1 ustawy",
+            "byly_pracodawca": "",
+        },
+    )
+    assert "wymaga odpowiedzi" in odp.text, odp.text
+    assert wiersze(ustawienia, "SELECT id FROM ulga_skladkowa") == []
+
+
+def test_dodaj_ulge_dla_bylego_pracodawcy_odmawia(klient, konto, csrf_sesji, ustawienia):
+    _osoba(klient, csrf_sesji)
+    _okres(klient, csrf_sesji, _id_osoby(ustawienia))
+    okres = _id_okresu(ustawienia)
+    odp = klient.post(
+        f"{URL}/ulga",
+        data={
+            "csrf": csrf_sesji,
+            "token_operacji": TOKEN + "u",
+            "okres_id": str(okres),
+            "rodzaj": "ulga_na_start",
+            "obowiazuje_od": "2026-01-01",
+            "obowiazuje_do": "2026-06-30",
+            "podstawa_prawna": "art. 18 ust. 1 ustawy",
+            "byly_pracodawca": "tak",
+        },
+    )
+    assert "nie przysługuje" in odp.text, odp.text
+    assert wiersze(ustawienia, "SELECT id FROM ulga_skladkowa") == []
 
 
 @pokrywa_mutacje("zapisz_ulge_skladkowa")
@@ -203,10 +246,24 @@ def test_skladka_reczna_za_pierwszy_miesiac_zapisuje_wiersz(
     _osoba(klient, csrf_sesji)
     osoba = _id_osoby(ustawienia)
     okres = _okres(
-        klient, csrf_sesji, osoba, kod_tytulu="05 10 00",
-        podstawa_deklarowana="5652.00", obowiazuje_od="2026-07-14",
+        klient, csrf_sesji, osoba, kod_tytulu="05 90 00",
+        podstawa_deklarowana="2465.76", obowiazuje_od="2026-07-14",
     )
     assert "Zapisano okres ubezpieczenia" in okres.text, okres.text
+    # Mały ZUS Plus od połowy miesiąca to jedyna odmowa, za którą wpisuje się kwotę ręcznie.
+    ulga = klient.post(
+        f"{URL}/ulga",
+        data={
+            "csrf": csrf_sesji,
+            "token_operacji": TOKEN + "u",
+            "okres_id": str(_id_okresu(ustawienia)),
+            "rodzaj": "maly_zus_plus",
+            "obowiazuje_od": "2026-07-14",
+            "obowiazuje_do": "2026-12-31",
+            "podstawa_prawna": "art. 18c ustawy o systemie ubezpieczeń społecznych",
+        },
+    )
+    assert "Zapisano ulgę składkową" in ulga.text, ulga.text
     dane = {
         "csrf": csrf_sesji,
         "token_operacji": TOKEN + "r",

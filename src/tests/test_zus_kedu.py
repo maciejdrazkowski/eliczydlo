@@ -863,21 +863,22 @@ def test_cli_zlozenia_dodaj_z_plikiem_zlozonym(tmp_path: Path, capsys):
     assert f"SHA-256 pliku: {wynik.sha256}" in capsys.readouterr().out
 
 
-def test_dra_nie_bierze_recznej_sumy_za_pierwszy_miesiac(tmp_path: Path):
-    """Ręczna suma czterech składników odblokowuje zaliczkę i kartę, nie DRA:
-    DRA wymaga podziału na składniki, którego suma nie ma. Za miesiąc z ręczną
-    sumą DRA odmawia i pliku KEDU nie tworzy."""
+def test_dra_liczy_pierwszy_miesiac_z_proporcji_bez_recznej_sumy(tmp_path: Path):
+    """Pełny ZUS od 14. lipca 2026 z najniższą podstawą 5 652,00 zł: DRA za lipiec liczy składki
+    z podstawy proporcjonalnej do dni (art. 18 ust. 9 u.s.u.s.), 5 652,00 × 18 / 31 = 3 281,81 zł.
+    Ręczna suma za ten miesiąc nie jest potrzebna, więc program jej nie przyjmuje."""
     _plik, cfg, conn = _baza(
         tmp_path, zakres=("emerytalne", "zdrowotne"), podstawa_deklarowana="5652.00"
     )
-    podatki_skladki_spoleczne.zapisz_skladke_reczna(
-        conn, miesiac="2026-07", kwota=Decimal("1234.56")
-    )
+    with pytest.raises(NieprawidloweDaneError, match="program liczy sam"):
+        podatki_skladki_spoleczne.zapisz_skladke_reczna(
+            conn, miesiac="2026-07", kwota=Decimal("1234.56")
+        )
 
-    with pytest.raises(PodatkiError):
-        uslugi_zus.dra_kedu(cfg, conn, "2026-07", dzis=DZIS)
+    wynik = uslugi_zus.dra_kedu(cfg, conn, "2026-07", dzis=DZIS)
     conn.close()
-    assert not _sciezka(cfg, "2026-07").exists()
+    assert wynik.sciezka.is_file()
+    assert b">3281.81<" in wynik.sciezka.read_bytes()
 
 
 OSOBA_ZGLOSZENIA = kedu.OsobaZgloszenia(
@@ -897,6 +898,28 @@ def _zgloszenie(rodzaj: str = "ZUA", **zmiany) -> bytes:
     )
     pola.update(zmiany)
     return kedu.buduj_zgloszenie_xml(rodzaj, OSOBA_ZGLOSZENIA, **pola)
+
+
+def test_dra_korekta_numer_02_przechodzi_kedu_i_numer_sie_odczytuje(tmp_path):
+    """Korekta DRA: I.p2.p1 = 02 przechodzi XSD (generator waliduje przed zwrotem), a numer wraca z pliku."""
+    xml = kedu.buduj_xml(_dane_dra(numer=2), katalog_xsd=XSD_DIR)
+    assert kedu.numer_deklaracji_z_xml(xml) == 2
+    assert kedu.numer_deklaracji_z_xml(kedu.buduj_xml(_dane_dra(), katalog_xsd=XSD_DIR)) == 1
+
+
+def test_numer_deklaracji_z_pliku_bez_numeru_to_none():
+    """Plik spoza KEDU z DRA nie ma numeru: rejestr zapisuje wpis bez numeru, a nie odmawia."""
+    assert kedu.numer_deklaracji_z_xml(b"<nie-kedu/>") is None
+    assert kedu.numer_deklaracji_z_xml(b"%PDF-1.4") is None
+
+
+def test_numer_dra_poza_dwoma_cyframi_odmowa_bez_pliku():
+    with pytest.raises(NieprawidloweDaneError, match="1-99"):
+        kedu.buduj_xml(_dane_dra(numer=100), katalog_xsd=XSD_DIR)
+
+
+def test_data_urodzenia_z_peselu_testowego():
+    assert kedu.data_urodzenia_z_pesel(PESEL_TESTOWY) == date(1944, 5, 14)
 
 
 def test_termin_zgloszenia_nie_przesuwa_sie_z_soboty_na_poniedzialek():

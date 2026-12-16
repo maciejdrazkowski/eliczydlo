@@ -1,0 +1,163 @@
+"""Strona Podatki: wspólnik jednoosobowej spółki z o.o. (kod 05 43 00).
+
+Formularze wpisu i wykreślenia w KRS, składka zdrowotna za miesiąc i zgłoszenie ZUA/ZWUA z wyborem „wspolnik”.
+Każdy POST woła tę samą usługę co CLI `podatki wspolnik-*` i `zus zgloszenie-wspolnika`. Składka za marzec 2027
+przy fikstury 9 000,00 zł to 810,00 zł (9 % z 100 % przeciętnego wynagrodzenia, art. 81 ust. 2za).
+"""
+
+from __future__ import annotations
+
+import re
+from datetime import date
+from decimal import Decimal
+from pathlib import Path
+
+import pytest
+
+from eliczydlo.podatki import ryczalt
+from eliczydlo.podatki import ubezpieczenie as podatki_ubezpieczenie
+from eliczydlo.podatki import wspolnik as podatki_wspolnik
+from tests.web.pomocnicze_miesiaca import TOKEN, tekst_strony
+
+PESEL_TESTOWY = "44051401458"
+TOKEN_2 = "c" * 32
+
+
+@pytest.fixture(autouse=True)
+def _data_urodzenia_z_peselu(podmiot_web: Path) -> None:
+    """Data urodzenia zgodna z PESEL-em testowym (generator sprawdza je razem)."""
+    tekst = podmiot_web.read_bytes().decode("utf-8")
+    tekst, ile = re.subn(r'(?m)^data_urodzenia = "[^"]*"', 'data_urodzenia = "1944-05-14"', tekst)
+    assert ile == 1
+    podmiot_web.write_bytes(tekst.encode("utf-8"))
+
+
+def _wlasciciel_z_jdg(conn) -> None:
+    uid = podatki_ubezpieczenie.zapisz_ubezpieczonego(
+        conn, imie="Jan", nazwisko="Platnikowy", pesel=PESEL_TESTOWY, rola="wlasciciel"
+    )
+    podatki_ubezpieczenie.zapisz_okres(
+        conn,
+        ubezpieczony_id=uid,
+        kod_tytulu="05 10 00",
+        obowiazuje_od=date(2026, 7, 14),
+        obowiazuje_do=None,
+        podstawa_zdrowotnej="dochod",
+        podstawa_deklarowana=None,
+        zakres_skladek=("zdrowotne",),
+    )
+    conn.commit()
+
+
+def _post(klient, csrf, sciezka, token=TOKEN, **pola):
+    return klient.post(sciezka, data={"csrf": csrf, "token_operacji": token, **pola})
+
+
+def test_strona_podatkow_ma_formularze_wspolnika_i_wybor_w_zgloszeniach(klient, csrf_sesji):
+    odp = klient.get("/podatki?karta=skladka")
+
+    assert odp.status_code == 200
+    assert 'action="/podatki/wspolnik/okres"' in odp.text
+    assert 'action="/podatki/wspolnik/zamknij"' in odp.text
+    assert 'action="/podatki/wspolnik/skladka"' in odp.text
+    assert 'action="/podatki/wspolnik/tytul"' in odp.text
+    assert '<option value="wspolnik">' in odp.text
+
+
+def test_wpis_wspolnika_na_stronie_zapisuje_okres_w_kartotece(klient, csrf_sesji, ustawienia, baza_ksiegowa):
+    _wlasciciel_z_jdg(baza_ksiegowa)
+
+    odp = _post(klient, csrf_sesji, "/podatki/wspolnik/okres", obowiazuje_od="2027-03-01", obowiazuje_do="")
+
+    assert odp.status_code == 200
+    assert "Zapisano wpis wspólnika do KRS" in tekst_strony(odp)
+    wiersze = baza_ksiegowa.execute("SELECT obowiazuje_od, obowiazuje_do FROM okres_wspolnika").fetchall()
+    assert [tuple(w) for w in wiersze] == [("2027-03-01", None)]
+
+
+def test_tytul_skladek_na_stronie_zapisuje_wybor_w_okresie(klient, csrf_sesji, ustawienia, baza_ksiegowa):
+    _wlasciciel_z_jdg(baza_ksiegowa)
+    _post(klient, csrf_sesji, "/podatki/wspolnik/okres", obowiazuje_od="2027-03-01", obowiazuje_do="")
+
+    odp = _post(klient, csrf_sesji, "/podatki/wspolnik/tytul", token=TOKEN_2, tytul_skladek="wspolnik")
+
+    assert odp.status_code == 200
+    assert "Zapisano tytuł składek w okresie wspólnika" in tekst_strony(odp)
+    assert baza_ksiegowa.execute("SELECT tytul_skladek FROM okres_wspolnika").fetchone()[0] == "wspolnik"
+
+
+def test_tytul_skladek_na_stronie_odrzuca_wartosc_spoza_listy(klient, csrf_sesji, ustawienia, baza_ksiegowa):
+    _wlasciciel_z_jdg(baza_ksiegowa)
+    _post(klient, csrf_sesji, "/podatki/wspolnik/okres", obowiazuje_od="2027-03-01", obowiazuje_do="")
+
+    odp = _post(klient, csrf_sesji, "/podatki/wspolnik/tytul", token=TOKEN_2, tytul_skladek="oba")
+
+    assert "nie istnieje" in tekst_strony(odp)
+    assert baza_ksiegowa.execute("SELECT tytul_skladek FROM okres_wspolnika").fetchone()[0] is None
+
+
+def test_wykreslenie_na_stronie_zamyka_okres_i_bez_jdg_odmawia(klient, csrf_sesji, ustawienia, baza_ksiegowa):
+    _wlasciciel_z_jdg(baza_ksiegowa)
+    _post(klient, csrf_sesji, "/podatki/wspolnik/okres", obowiazuje_od="2027-03-01", obowiazuje_do="")
+
+    odp = _post(klient, csrf_sesji, "/podatki/wspolnik/zamknij", token=TOKEN_2, obowiazuje_do="2027-06-30")
+
+    assert odp.status_code == 200
+    assert "Zapisano wykreślenie wspólnika z KRS" in tekst_strony(odp)
+    assert baza_ksiegowa.execute("SELECT obowiazuje_do FROM okres_wspolnika").fetchone()[0] == "2027-06-30"
+
+
+def test_wspolnik_bez_jdg_na_stronie_to_odmowa_z_kodem_w_tekscie(klient, csrf_sesji, ustawienia, baza_ksiegowa):
+    uid = podatki_ubezpieczenie.zapisz_ubezpieczonego(
+        baza_ksiegowa, imie="Jan", nazwisko="Platnikowy", pesel=PESEL_TESTOWY, rola="wlasciciel"
+    )
+    baza_ksiegowa.commit()
+    assert uid
+
+    odp = _post(klient, csrf_sesji, "/podatki/wspolnik/okres", obowiazuje_od="2027-03-01", obowiazuje_do="")
+
+    assert "okresu działalności" in tekst_strony(odp)
+    assert baza_ksiegowa.execute("SELECT COUNT(*) FROM okres_wspolnika").fetchone()[0] == 0
+
+
+def test_skladka_wspolnika_na_stronie_podaje_810_zl(klient, csrf_sesji, ustawienia, baza_ksiegowa, monkeypatch):
+    monkeypatch.setitem(ryczalt.PRZECIETNE_WYNAGRODZENIE_IV_KW, 2027, Decimal("9000"))
+    _wlasciciel_z_jdg(baza_ksiegowa)
+    podatki_wspolnik.zapisz_okres(baza_ksiegowa, obowiazuje_od=date(2027, 3, 1), obowiazuje_do=None)
+    baza_ksiegowa.commit()
+
+    odp = _post(klient, csrf_sesji, "/podatki/wspolnik/skladka", token=TOKEN_2, miesiac="2027-03")
+
+    assert odp.status_code == 200
+    assert "Składka zdrowotna wspólnika za 2027-03: 810,00 zł" in tekst_strony(odp)
+
+
+def test_zua_wspolnika_na_stronie_pokazuje_plik_i_termin(klient, csrf_sesji, ustawienia, baza_ksiegowa):
+    _wlasciciel_z_jdg(baza_ksiegowa)
+    _post(klient, csrf_sesji, "/podatki/wspolnik/okres", obowiazuje_od="2027-03-01", obowiazuje_do="")
+
+    odp = _post(
+        klient, csrf_sesji, "/podatki/zgloszenie-zus", token=TOKEN_2,
+        rodzaj="ZUA", osoba="wspolnik", kod_przyczyny="", data_wpisu="", organ="", data_skladek="",
+    )
+
+    assert odp.status_code == 200
+    tekst = tekst_strony(odp)
+    assert "kod tytułu 05 43 00" in tekst
+    assert "termin zgłoszenia: 2027-03-08" in tekst
+    assert (ustawienia.cfg.sciezka("eksport") / "ZUA-wspolnik-2027-03-01.xml").is_file()
+    assert PESEL_TESTOWY not in tekst
+
+
+def test_zwua_wspolnika_przy_trwajacym_okresie_to_odmowa(klient, csrf_sesji, ustawienia, baza_ksiegowa):
+    _wlasciciel_z_jdg(baza_ksiegowa)
+    _post(klient, csrf_sesji, "/podatki/wspolnik/okres", obowiazuje_od="2027-03-01", obowiazuje_do="")
+
+    odp = _post(
+        klient, csrf_sesji, "/podatki/zgloszenie-zus", token=TOKEN_2,
+        rodzaj="ZWUA", osoba="wspolnik", kod_przyczyny="100", data_wpisu="", organ="", data_skladek="",
+    )
+
+    assert odp.status_code == 409
+    assert "Okres wspólnika trwa" in tekst_strony(odp)
+    assert not any(ustawienia.cfg.sciezka("eksport").glob("ZWUA-*"))

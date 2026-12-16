@@ -67,6 +67,7 @@ from eliczydlo.podatki import kody_tytulu as podatki_kody_tytulu
 from eliczydlo.podatki import mikrorachunek as podatki_mikrorachunek
 from eliczydlo.podatki import profil as podatki_profil
 from eliczydlo.podatki import ubezpieczenie as podatki_ubezpieczenie
+from eliczydlo.podatki import wspolnik as podatki_wspolnik
 from eliczydlo.podatki import urzedy as podatki_urzedy
 from eliczydlo.podatki.deklaracja import WynikMiesiaca
 from eliczydlo.podatki.profil import WYLACZENIA_ART113_UST13
@@ -2128,6 +2129,112 @@ def zapisz_okres_ubezpieczenia(
         return id_nowy
 
 
+def zapisz_okres_wspolnika(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    obowiazuje_od_tekst: str,
+    obowiazuje_do_tekst: str | None,
+    tytul_skladek_tekst: str = "",
+) -> int:
+    """`podatki wspolnik-okres`, okno i strona: wpis spółki do KRS jedynego wspólnika w kartotece właściciela.
+    Data wykreślenia jest pusta, dopóki spółka istnieje. Tytuł składek (`jdg`, `wspolnik`) jest pusty, dopóki
+    nie wybrano go przy zbiegu. Odmowa bez JDG w kartotece (`podatki.wspolnik`)."""
+    uslugi_kpir.wymagaj_kpir(cfg)
+    obowiazuje_od = _parsuj_date_pola(
+        obowiazuje_od_tekst, blad=NieprawidloweDaneError, nazwa_pola="Wpis do KRS"
+    )
+    obowiazuje_do = (
+        _parsuj_date_pola(obowiazuje_do_tekst, blad=NieprawidloweDaneError, nazwa_pola="Wykreślenie z KRS")
+        if obowiazuje_do_tekst
+        else None
+    )
+    tytul_skladek = tytul_skladek_tekst.strip() or None
+    with operacja(conn, kontekst), transakcja(conn):
+        id_nowy = podatki_wspolnik.zapisz_okres(
+            conn, obowiazuje_od=obowiazuje_od, obowiazuje_do=obowiazuje_do, tytul_skladek=tytul_skladek
+        )
+        dziennik.zapisz(
+            conn,
+            operacja="okres_wspolnika_zapisany",
+            encja="okres_wspolnika",
+            encja_id=id_nowy,
+            dane_po={
+                "obowiazuje_od": obowiazuje_od.isoformat(),
+                "obowiazuje_do": obowiazuje_do.isoformat() if obowiazuje_do is not None else None,
+                "tytul_skladek": tytul_skladek,
+            },
+        )
+        return id_nowy
+
+
+def ustaw_tytul_skladek_wspolnika(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    tytul_skladek_tekst: str,
+) -> int:
+    """`podatki wspolnik-okres --tytul-skladek`, okno i strona: wybór tytułu składek przy zbiegu JDG i wspólnictwa
+    w najnowszym okresie wspólnika. Bez wyboru DRA i składki miesiąca w zbiegu odmawiają."""
+    uslugi_kpir.wymagaj_kpir(cfg)
+    tytul_skladek = tytul_skladek_tekst.strip()
+    with operacja(conn, kontekst), transakcja(conn):
+        id_okresu = podatki_wspolnik.ustaw_tytul_skladek(conn, tytul_skladek=tytul_skladek)
+        dziennik.zapisz(
+            conn,
+            operacja="okres_wspolnika_tytul_skladek",
+            encja="okres_wspolnika",
+            encja_id=id_okresu,
+            dane_po={"tytul_skladek": tytul_skladek},
+        )
+        return id_okresu
+
+
+def zamknij_okres_wspolnika(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    obowiazuje_do_tekst: str,
+) -> int:
+    """`podatki wspolnik-zamknij`, okno i strona: wykreślenie z KRS w okresie wspólnika, który trwa."""
+    uslugi_kpir.wymagaj_kpir(cfg)
+    obowiazuje_do = _parsuj_date_pola(
+        obowiazuje_do_tekst, blad=NieprawidloweDaneError, nazwa_pola="Wykreślenie z KRS"
+    )
+    with operacja(conn, kontekst), transakcja(conn):
+        id_okresu = podatki_wspolnik.zamknij_okres(conn, obowiazuje_do=obowiazuje_do)
+        dziennik.zapisz(
+            conn,
+            operacja="okres_wspolnika_zamkniety",
+            encja="okres_wspolnika",
+            encja_id=id_okresu,
+            dane_po={"obowiazuje_do": obowiazuje_do.isoformat()},
+        )
+        return id_okresu
+
+
+def skladka_zdrowotna_wspolnika(
+    cfg: Konfiguracja, conn: sqlite3.Connection, *, miesiac: str
+) -> podatki_wspolnik.SkladkaWspolnika | None:
+    """Składka zdrowotna wspólnika za miesiąc RRRR-MM, odrębna od składki JDG. `None`, gdy w tym miesiącu
+    wspólnik nie podlega. Czysty odczyt."""
+    uslugi_kpir.wymagaj_kpir(cfg)
+    pierwszy = _parsuj_date_pola(f"{miesiac}-01", blad=NieprawidloweDaneError, nazwa_pola="Miesiąc")
+    return podatki_wspolnik.skladka_zdrowotna_za_miesiac(conn, pierwszy)
+
+
+def opis_skladki_zdrowotnej_wspolnika(wynik: podatki_wspolnik.SkladkaWspolnika) -> str:
+    """Jeden wiersz dla konsoli, okna i strony: składka wspólnika za miesiąc z podstawą i przepisem."""
+    return (
+        f"Składka zdrowotna wspólnika za {wynik.miesiac}: {formatuj_kwote(wynik.skladka)} zł "
+        f"(podstawa {formatuj_kwote(wynik.podstawa)} zł: przeciętne wynagrodzenie z IV kwartału "
+        f"{int(wynik.miesiac[:4]) - 1} r., art. 81 ust. 2za ustawy o świadczeniach). Odrębnie od składki JDG."
+    )
+
+
 def zapisz_ulge_skladkowa(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,
@@ -2138,11 +2245,14 @@ def zapisz_ulge_skladkowa(
     obowiazuje_od_tekst: str,
     obowiazuje_do_tekst: str | None,
     podstawa_prawna: str,
+    byly_pracodawca: bool | None,
 ) -> int:
     """Zapisuje ulgę składkową danego okresu. Dla `rodzaj='ulga_na_start'`
     odmawia, gdy okres przekracza sześć miesięcy (art. 18 ust. 1 ustawy —
     Prawo przedsiębiorców) — `podatki.ubezpieczenie.zapisz_ulge`, stan
-    7(b) ekranu Profile ubezpieczeniowe."""
+    7(b) ekranu Profile ubezpieczeniowe. `byly_pracodawca` to odpowiedź
+    właściciela dla ulgi na start i składek preferencyjnych (`None` przy
+    Małym ZUS Plus)."""
     uslugi_kpir.wymagaj_kpir(cfg)
     obowiazuje_od = _parsuj_date_pola(
         obowiazuje_od_tekst,
@@ -2166,6 +2276,7 @@ def zapisz_ulge_skladkowa(
             obowiazuje_od=obowiazuje_od,
             obowiazuje_do=obowiazuje_do,
             podstawa_prawna=podstawa_prawna,
+            byly_pracodawca=byly_pracodawca,
         )
         dziennik.zapisz(
             conn,
@@ -2177,6 +2288,7 @@ def zapisz_ulge_skladkowa(
                 "rodzaj": rodzaj,
                 "obowiazuje_od": obowiazuje_od.isoformat(),
                 "podstawa_prawna": podstawa_prawna,
+                "byly_pracodawca": byly_pracodawca,
             },
         )
         return id_nowy

@@ -123,6 +123,8 @@ MAPA: dict[str, Wpis] = {
     "zapisz_xml_pit36l": Wpis("podatki", "3"),
     # --- plik DRA w KEDU 5.7 i odnotowanie jego złożenia ---
     "zapisz_dra_kedu": Wpis("podatki", "3"),
+    # Zgłoszenia ZUS (ZUA, ZZA, ZWUA, ZPA) na Podatkach, pod DRA; okno i strona wołają tę samą usługę.
+    "zapisz_zgloszenie_zus": Wpis("podatki", "w3"),
     "odnotuj_zlozenie_dra_kedu": Wpis("podatki", "3"),
     "oznacz_kontrole_zakonczona": Wpis("kontrola_miesiaca", "3"),
     "dopasuj_wyciag_i_eksportuj": Wpis("bank", "3"),
@@ -291,8 +293,12 @@ MAPA: dict[str, Wpis] = {
 
 
 #: Funkcje, które heurystyka nie wykrywa, a mutują (powód obowiązkowy).
-#: Dziś pusty: heurystyka łapie wszystkie zapisy plików i transakcje.
-DODATKOWE_MUTUJACE: dict[str, str] = {}
+#: Heurystyka łapie zapisy plików i transakcje do dwóch poziomów w głąb.
+DODATKOWE_MUTUJACE: dict[str, str] = {
+    # Zapis pliku zgłoszenia idzie przez `zgloszenie_zus` -> `zgloszenie_do_ubezpieczen` -> `_zapisz_zgloszenie`;
+    # heurystyka sięga dwóch poziomów w głąb, a zapis pliku jest na trzecim.
+    "zapisz_zgloszenie_zus": "zapis pliku KEDU w dane/eksport przez usługę zgloszenie_zus",
+}
 
 #: Funkcja adaptera, której wariantu na stronie nie ma pod tą nazwą: zastępca jest
 #: osobną funkcją adaptera (np. bajty z przeglądarki zamiast ścieżki z okna). Test
