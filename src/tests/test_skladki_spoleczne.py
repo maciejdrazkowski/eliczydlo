@@ -13,6 +13,7 @@ poprawną sumę kontrolną, daty urodzenia w treści testu."""
 from __future__ import annotations
 
 import sqlite3
+from dataclasses import replace
 from datetime import date
 from decimal import Decimal
 from pathlib import Path
@@ -25,6 +26,7 @@ from eliczydlo.core import config as core_config
 from eliczydlo.core import db
 from eliczydlo.podatki import ubezpieczenie as podatki_ubezpieczenie
 from eliczydlo.podatki import deklaracja
+from eliczydlo.podatki import rejestr_regul
 from eliczydlo.podatki import skladka_roczna
 from eliczydlo.podatki import skladki_spoleczne
 from tests.conftest import oznacz_profil_vat
@@ -658,6 +660,65 @@ def test_mzp_podstawa_ponad_gorna_granica_przyjeta_jako_granica(tmp_path: Path):
     conn.close()
     assert wynik.podstawa == Decimal("5652.00")
     assert wynik.emerytalne == Decimal("1103.27")  # 5 652,00 × 19,52%
+
+
+def _rok_2026_z_dwiema_kwotami_minimalnego(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Rejestr zna jedną kwotę minimalnego wynagrodzenia na rok, więc rok z dwiema
+    kwotami trzeba podmienić w fiksturze: 4 806 zł od 1 stycznia (kwota z rejestru),
+    a od 1 lipca kwota FIKCYJNA 5 000 zł, żeby dolna granica z lipca dała inną liczbę."""
+    reguly: list[rejestr_regul.Regula] = []
+    for regula in rejestr_regul.REGULY:
+        if (
+            regula.klucz == rejestr_regul.MINIMALNE_WYNAGRODZENIE
+            and regula.obowiazuje_od == date(2026, 1, 1)
+        ):
+            reguly.append(replace(regula, obowiazuje_do=date(2026, 6, 30)))
+            reguly.append(
+                replace(
+                    regula,
+                    wartosc=Decimal("5000.00"),
+                    obowiazuje_od=date(2026, 7, 1),
+                    obowiazuje_do=date(2026, 12, 31),
+                    zrodlo="fikstura testu: kwota fikcyjna od 1 lipca 2026, nie z rozporządzenia",
+                )
+            )
+        else:
+            reguly.append(regula)
+    monkeypatch.setattr(rejestr_regul, "REGULY", tuple(reguly))
+
+
+def test_mzp_dolna_granica_z_minimalnego_ze_stycznia_nie_z_lipca(
+    monkeypatch: pytest.MonkeyPatch,
+):
+    """Art. 18c ust. 2: podstawa nie może być niższa niż 30% minimalnego obowiązującego
+    w styczniu. Ręcznie: 30% × 4 806 zł = 1 441,80 zł; 30% z kwoty fikcyjnej z lipca
+    dałoby 1 500,00 zł, czyli błąd. Górna granica: 60% × 9 420 zł = 5 652,00 zł."""
+    _rok_2026_z_dwiema_kwotami_minimalnego(monkeypatch)
+    assert skladki_spoleczne.granice_mzp(date(2026, 7, 1)) == (
+        Decimal("1441.80"),
+        Decimal("5652.00"),
+    )
+    assert skladki_spoleczne.granice_mzp(date(2026, 1, 1)) == (
+        Decimal("1441.80"),
+        Decimal("5652.00"),
+    )
+
+
+def test_mzp_od_lipca_podstawa_nizsza_od_dolnej_liczona_z_minimum_ze_stycznia(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    """Podstawa zadeklarowana 1 000 zł za lipiec 2026 w roku z dwiema kwotami minimalnego
+    (4 806 zł od 1 stycznia, fikcyjne 5 000 zł od 1 lipca) przyjmuje dolną granicę z
+    kwoty ze stycznia: 1 441,80 zł. Ręcznie: 19,52% × 1 441,80 zł = 281,44 zł (emerytalne)."""
+    _rok_2026_z_dwiema_kwotami_minimalnego(monkeypatch)
+    conn, uid = _baza(tmp_path)
+    okres = _okres(conn, uid, "05 90 00", od=date(2025, 1, 1), podstawa="1000.00")
+    _ulga(conn, okres, "maly_zus_plus")
+
+    wynik = skladki_spoleczne.tryb_skladek_w_miesiacu(conn, "2026-07")
+    conn.close()
+    assert wynik.podstawa == Decimal("1441.80")
+    assert wynik.emerytalne == Decimal("281.44")
 
 
 def test_limit_mzp_okresy_60_miesiecy_otwiera_nowy_okres(tmp_path: Path):
