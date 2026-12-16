@@ -128,7 +128,10 @@ wołający:
   tej faktury muszą podać te same dane. Bez danych odmowa, nie wartość domyślna.
   Środek o wartości początkowej do 15 000 zł (netto plus VAT nieodliczony) nie wchodzi
   do tej korekty: art. 91 ust. 2 zdanie trzecie daje mu korektę jednorazową po roku
-  oddania, a program jej nie liczy. Kwoty wchodzą do JPK przez `jpk.dane.zbierz`.
+  oddania, a program jej nie liczy. Zmiana w roku wcześniejszym niż rok oddania odmawia
+  (kod `korekty.zmiana_przed_oddaniem`): okres z ust. 2 liczy się od roku oddania, więc
+  taka zmiana to korekta z art. 91 ust. 7d (jednorazowa w deklaracji za okres zmiany),
+  której program nie liczy. Kwoty wchodzą do JPK przez `jpk.dane.zbierz`.
 - **Ulga na złe długi wierzyciela** (art. 89a ust. 1): `korekty-vat
   ulga-zle-dlugi` stosuje ulgę do faktury sprzedaży po 90 dniach od terminu
   płatności, bez zapłaty w dopasowaniach bankowych. Korekta idzie do K_19 i K_20

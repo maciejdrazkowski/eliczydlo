@@ -2093,7 +2093,10 @@ REGULY: tuple[Regula, ...] = (
         zrodlo=(
             "art. 7 ust. 5 pkt 1 ustawy o CIT (t.j. Dz.U. 2026 poz. 554): kwota odliczenia "
             "straty w roku nie może przekroczyć 50% jej wysokości. Zakres dat od 1.01.2026 "
-            "jak w zleceniu wdrożenia; tekst ustawy w tej sesji nie był sprawdzany ponownie."
+            "jak przy pozostałych regułach straty CIT. Sprawdzone 16.12.2026 w tekście jednolitym: "
+            "„obniżyć dochód uzyskany z tego źródła w najbliższych kolejno po sobie "
+            "następujących pięciu latach podatkowych, z tym że kwota obniżenia w którymkolwiek z tych "
+            "lat nie może przekroczyć 50 % wysokości tej straty, albo”."
         ),
         zakres=ZAKRES_CIT,
         podstawy=(
@@ -2108,7 +2111,10 @@ REGULY: tuple[Regula, ...] = (
         zrodlo=(
             "art. 7 ust. 5 pkt 2 ustawy o CIT (t.j. Dz.U. 2026 poz. 554): jednorazowe "
             "odliczenie straty do 5 000 000 zł w jednym z pięciu lat. Zakres dat jak przy "
-            "CIT_STRATA_UDZIAL_ROCZNY; tekst ustawy w tej sesji nie był sprawdzany ponownie."
+            "CIT_STRATA_UDZIAL_ROCZNY. Sprawdzone 16.12.2026 w tekście jednolitym: „o kwotę "
+            "nieprzekraczającą 5 000 000 zł, nieodliczona kwota podlega rozliczeniu w pozostałych "
+            "latach tego pięcioletniego okresu, z tym że kwota obniżenia w którymkolwiek z tych lat "
+            "nie może przekroczyć 50 % wysokości tej straty”."
         ),
         zakres=ZAKRES_CIT,
         podstawy=(
@@ -2123,7 +2129,8 @@ REGULY: tuple[Regula, ...] = (
         zrodlo=(
             "art. 7 ust. 5 ustawy o CIT (t.j. Dz.U. 2026 poz. 554): odliczenie w pięciu "
             "kolejnych latach podatkowych po roku powstania straty. Zakres dat jak przy "
-            "CIT_STRATA_UDZIAL_ROCZNY; tekst ustawy w tej sesji nie był sprawdzany ponownie."
+            "CIT_STRATA_UDZIAL_ROCZNY. Sprawdzone 16.12.2026 w tekście jednolitym: „najbliższych "
+            "kolejno po sobie następujących pięciu latach podatkowych”."
         ),
         zakres=ZAKRES_CIT,
         podstawy=(
