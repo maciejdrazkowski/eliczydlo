@@ -1,0 +1,517 @@
+"""Zawieszenie działalności wpisane do CEIDG (`okres_zawieszenia`, migracja 0185).
+
+Oczekiwane wartości liczone ręcznie z przepisów:
+- art. 23 ust. 1 ustawy Prawo przedsiębiorców: najkrótsze zawieszenie 30 dni,
+  dni liczone włącznie (1.02 do 2.03.2027 to 28 + 2 = 30 dni);
+- art. 99 ust. 7a ustawy o VAT: nie ma deklaracji za okresy objęte zawieszeniem
+  w całości; art. 99 ust. 7b pkt 4: okres tylko częściowo objęty nadal ją ma;
+- art. 22c pkt 5 ustawy o PIT: odpis zakazany od miesiąca następującego po
+  miesiącu zawieszenia (zawieszenie od 1.02 zakazuje odpisu od 1.03);
+- art. 36a ust. 3 ustawy o systemie ubezpieczeń społecznych: w zawieszeniu brak
+  składek i DRA za siebie, więc miesiąc objęty w całości nie ma składki;
+- art. 25 ust. 1 ustawy Prawo przedsiębiorców: w zawieszeniu brak sprzedaży.
+"""
+
+from __future__ import annotations
+
+import sqlite3
+from datetime import date
+from decimal import Decimal
+
+import pytest
+
+from eliczydlo.__main__ import main
+from eliczydlo.bledy import FakturyError, NieprawidloweDaneError
+from eliczydlo.faktury import wystaw as faktury_wystaw
+from eliczydlo.kpir import model as kpir_model
+from eliczydlo.podatki import deklaracja
+from eliczydlo.podatki import profil as podatki_profil
+from eliczydlo.podatki import skladka_roczna, skladki_spoleczne
+from eliczydlo.uslugi import zakupy_zagraniczne
+from eliczydlo.uslugi import zawieszenie as uslugi_zawieszenie
+from eliczydlo.uslugi import zus as uslugi_zus
+from tests.conftest import kontekst_testowy, oznacz_podmiot
+from tests.test_uslugi_rozliczenie_procesy import _zasiej_podmiot
+
+OD_DZIALALNOSCI = date(2026, 7, 14)
+
+
+@pytest.fixture
+def miesieczny(tmp_path):
+    cfg, conn = _zasiej_podmiot(tmp_path, "miesieczna")
+    oznacz_podmiot(conn)
+    yield cfg, conn
+    conn.close()
+
+
+@pytest.fixture
+def kwartalny(tmp_path):
+    cfg, conn = _zasiej_podmiot(tmp_path, "kwartalna")
+    oznacz_podmiot(conn)
+    yield cfg, conn
+    conn.close()
+
+
+def _wpisz(conn, od: str, do: str | None) -> None:
+    conn.execute(
+        "INSERT INTO okres_zawieszenia (od, do, podstawa) VALUES (?, ?, ?)",
+        (od, do, "wniosek CEIDG testowy"),
+    )
+
+
+def test_baza_odrzuca_nakladanie_okresow(miesieczny):
+    _cfg, conn = miesieczny
+    _wpisz(conn, "2027-02-01", "2027-03-31")
+    with pytest.raises(sqlite3.IntegrityError, match="nakładać"):
+        _wpisz(conn, "2027-03-31", "2027-04-30")
+
+
+def test_baza_odrzuca_okres_krotszy_niz_30_dni(miesieczny):
+    _cfg, conn = miesieczny
+    # 1.02 do 28.02.2027 to 28 dni, poniżej minimum z art. 23 ust. 1.
+    with pytest.raises(sqlite3.IntegrityError):
+        _wpisz(conn, "2027-02-01", "2027-02-28")
+
+
+def test_czy_zawieszona_granice_dni(miesieczny):
+    _cfg, conn = miesieczny
+    _wpisz(conn, "2027-02-01", "2027-03-31")
+    assert podatki_profil.czy_zawieszona(conn, date(2027, 1, 31)) is False
+    assert podatki_profil.czy_zawieszona(conn, date(2027, 2, 1)) is True
+    assert podatki_profil.czy_zawieszona(conn, date(2027, 3, 31)) is True
+    assert podatki_profil.czy_zawieszona(conn, date(2027, 4, 1)) is False
+
+
+def test_zawieszenie_bezterminowe_obejmuje_przyszlosc(miesieczny):
+    _cfg, conn = miesieczny
+    _wpisz(conn, "2027-05-01", None)
+    assert podatki_profil.czy_zawieszona(conn, date(2040, 1, 1)) is True
+    assert podatki_profil.czy_zawieszona(conn, date(2027, 4, 30)) is False
+
+
+def test_caly_okres_wymaga_pokrycia_kazdego_dnia(miesieczny):
+    _cfg, conn = miesieczny
+    _wpisz(conn, "2027-02-01", "2027-03-31")
+    assert podatki_profil.zawieszony_caly_okres(conn, date(2027, 2, 1), date(2027, 3, 31)) is True
+    # Styczeń ma dni czynne, więc okres od 1.01 nie jest zawieszony w całości.
+    assert podatki_profil.zawieszony_caly_okres(conn, date(2027, 1, 1), date(2027, 3, 31)) is False
+    # Luka 1.04 do 2.04 nie jest pokryta.
+    assert podatki_profil.zawieszony_caly_okres(conn, date(2027, 3, 1), date(2027, 4, 2)) is False
+
+
+def test_jpk_v7m_zawieszenie_od_1_02_do_31_03(miesieczny):
+    cfg, conn = miesieczny
+    _wpisz(conn, "2027-02-01", "2027-03-31")
+    dotyczy = lambda okres: podatki_profil.jpk_dotyczy_okresu(cfg, conn, okres, OD_DZIALALNOSCI)
+    assert dotyczy("2027-01") is True
+    assert dotyczy("2027-02") is False
+    assert dotyczy("2027-03") is False
+    assert dotyczy("2027-04") is True
+
+
+def test_jpk_v7m_zawieszenie_od_15_02_do_31_03(miesieczny):
+    cfg, conn = miesieczny
+    _wpisz(conn, "2027-02-15", "2027-03-31")
+    dotyczy = lambda okres: podatki_profil.jpk_dotyczy_okresu(cfg, conn, okres, OD_DZIALALNOSCI)
+    # Luty ma dni czynne 1 do 14.02, więc JPK za luty jest.
+    assert dotyczy("2027-02") is True
+    assert dotyczy("2027-03") is False
+
+
+def test_jpk_v7k_kwartal_z_dniami_czynnymi_jest(kwartalny):
+    cfg, conn = kwartalny
+    _wpisz(conn, "2027-02-01", "2027-03-31")
+    # Kwartał I ma czynny styczeń, więc JPK_V7K za I kwartał jest, także
+    # gdy wołający podaje marzec.
+    assert podatki_profil.jpk_dotyczy_okresu(cfg, conn, "2027-03", OD_DZIALALNOSCI) is True
+    assert podatki_profil.jpk_dotyczy_okresu(cfg, conn, "2027-02", OD_DZIALALNOSCI) is True
+
+
+def test_jpk_v7k_kwartal_zawieszony_w_calosci_nie_jest(kwartalny):
+    cfg, conn = kwartalny
+    _wpisz(conn, "2027-01-01", "2027-03-31")
+    assert podatki_profil.jpk_dotyczy_okresu(cfg, conn, "2027-03", OD_DZIALALNOSCI) is False
+
+
+def test_odpis_zakazany_od_miesiaca_po_miesiacu_zawieszenia(miesieczny):
+    _cfg, conn = miesieczny
+    _wpisz(conn, "2027-02-01", "2027-03-31")
+    # Zawieszenie zaczęło się w lutym: odpis za luty jest, za marzec nie.
+    assert podatki_profil.odpis_zawieszony(conn, date(2027, 2, 1)) is False
+    assert podatki_profil.odpis_zawieszony(conn, date(2027, 3, 1)) is True
+    assert podatki_profil.odpis_zawieszony(conn, date(2027, 4, 1)) is False
+
+
+def test_odpis_zawieszenie_w_polowie_miesiaca(miesieczny):
+    _cfg, conn = miesieczny
+    _wpisz(conn, "2027-02-15", "2027-03-31")
+    assert podatki_profil.odpis_zawieszony(conn, date(2027, 2, 1)) is False
+    assert podatki_profil.odpis_zawieszony(conn, date(2027, 3, 1)) is True
+
+
+def test_uslugi_odmawia_okresu_krotszego_niz_30_dni(miesieczny):
+    cfg, conn = miesieczny
+    with pytest.raises(NieprawidloweDaneError, match="29 dni"):
+        uslugi_zawieszenie.dodaj(
+            cfg,
+            conn,
+            kontekst_testowy(),
+            od_tekst="2027-02-01",
+            do_tekst="2027-03-01",
+            podstawa="wniosek testowy",
+        )
+    assert uslugi_zawieszenie.lista(conn) == []
+
+
+def test_uslugi_przyjmuje_dokladnie_30_dni(miesieczny):
+    cfg, conn = miesieczny
+    id_nowy = uslugi_zawieszenie.dodaj(
+        cfg,
+        conn,
+        kontekst_testowy(),
+        od_tekst="2027-02-01",
+        do_tekst="2027-03-02",
+        podstawa="wniosek testowy",
+    )
+    assert [(z.id, z.od, z.do) for z in uslugi_zawieszenie.lista(conn)] == [
+        (id_nowy, date(2027, 2, 1), date(2027, 3, 2))
+    ]
+
+
+def test_uslugi_odmawia_nakladania_przed_zapisem(miesieczny):
+    cfg, conn = miesieczny
+    _wpisz(conn, "2027-02-01", "2027-03-31")
+    with pytest.raises(NieprawidloweDaneError, match="nachodzi"):
+        uslugi_zawieszenie.dodaj(
+            cfg,
+            conn,
+            kontekst_testowy(),
+            od_tekst="2027-03-15",
+            do_tekst="2027-04-30",
+            podstawa="wniosek testowy",
+        )
+    assert len(uslugi_zawieszenie.lista(conn)) == 1
+
+
+def test_uslugi_odmawia_bez_podstawy_i_z_koncem_przed_poczatkiem(miesieczny):
+    cfg, conn = miesieczny
+    with pytest.raises(NieprawidloweDaneError, match="podstawę"):
+        uslugi_zawieszenie.dodaj(
+            cfg, conn, kontekst_testowy(), od_tekst="2027-02-01", do_tekst=None, podstawa="  "
+        )
+    with pytest.raises(NieprawidloweDaneError, match="przed jego początkiem"):
+        uslugi_zawieszenie.dodaj(
+            cfg,
+            conn,
+            kontekst_testowy(),
+            od_tekst="2027-03-31",
+            do_tekst="2027-02-01",
+            podstawa="wniosek testowy",
+        )
+
+
+def test_sprzedaz_w_zawieszeniu_odmawia_przed_numerem(miesieczny):
+    _cfg, conn = miesieczny
+    _wpisz(conn, "2027-02-01", "2027-03-31")
+    with pytest.raises(FakturyError, match="zawieszeniu"):
+        faktury_wystaw._sprawdz_sprzedaz_poza_zawieszeniem(conn, "FV", date(2027, 2, 15))
+    # Sprzedaż sprzed zawieszenia (29.01) przechodzi, nawet gdy faktura wystawiona w lutym.
+    faktury_wystaw._sprawdz_sprzedaz_poza_zawieszeniem(conn, "FV", date(2027, 1, 29))
+    # Korekta poprawia sprzedaż sprzed zawieszenia, więc przechodzi także w zawieszeniu.
+    faktury_wystaw._sprawdz_sprzedaz_poza_zawieszeniem(conn, "FK", date(2027, 2, 15))
+
+
+def test_miesiac_w_zawieszeniu_bez_skladek_i_bez_okresu(miesieczny):
+    _cfg, conn = miesieczny
+    _wpisz(conn, "2027-02-01", "2027-03-31")
+    # Brak okresu ubezpieczenia w bazie: w zawieszeniu to nie jest błąd, bo
+    # składek za zawieszony miesiąc nie ma.
+    odliczenie = skladki_spoleczne.odliczenie_miesiaca(conn, "2027-03")
+    assert odliczenie.odliczenie_pit == Decimal("0.00")
+
+
+def test_skladka_zdrowotna_za_zawieszony_miesiac_jest_zero(miesieczny):
+    _cfg, conn = miesieczny
+    _wpisz(conn, "2027-02-01", "2027-03-31")
+    wynik = deklaracja.skladka_za_miesiac_wg_profilu(
+        conn, "2027-03", skladki_spoleczne=Decimal("0.00")
+    )
+    assert wynik.skladka == Decimal("0")
+    assert wynik.dochod_podstawy == Decimal("0")
+
+
+def test_podstawa_roczna_bez_przychodow_i_kosztow_z_zawieszenia(miesieczny):
+    _cfg, conn = miesieczny
+    _wpisz(conn, "2027-02-01", "2027-03-31")
+    wpisy = [
+        # (lp, data, przychod, koszt): poza zawieszeniem tylko styczeń i kwiecień.
+        (1, "2027-01-10", "1000.00", "0"),
+        (2, "2027-02-10", "500.00", "0"),
+        (3, "2027-03-10", "0", "200.00"),
+        (4, "2027-04-01", "0", "300.00"),
+    ]
+    for lp, data, przychod, koszt in wpisy:
+        conn.execute(
+            "INSERT INTO kpir_wpis (rok, lp, miesiac, data_zdarzenia, kol8_opis, zrodlo_typ,"
+            " kol11_razem_przychod, kol16_razem_wydatki)"
+            " VALUES (2027, ?, ?, ?, 'Wpis testowy', 'faktura_zakupu', ?, ?)",
+            (lp, data[:7], data, przychod, koszt),
+        )
+    # Przychód 500 i koszt 200 z dni zawieszenia wychodzą z podstawy rocznej
+    # składki zdrowotnej (art. 81 ust. 2zd pkt 1 ustawy o zdrowotnej).
+    assert skladka_roczna._przychod_i_koszt_zawieszony(conn, 2027) == (
+        Decimal("500.00"),
+        Decimal("200"),
+    )
+
+
+def test_cli_dodaje_zawieszenie_i_odmawia_krotkiego(tmp_path, capsys):
+    _cfg, conn = _zasiej_podmiot(tmp_path, "miesieczna")
+    oznacz_podmiot(conn)
+    conn.close()
+    assert (
+        main(
+            [
+                "--config", str(tmp_path / "config.toml"), "podatki", "zawieszenie", "dodaj",
+                "--od", "2027-02-01", "--do", "2027-03-31", "--podstawa", "wniosek testowy",
+            ]
+        )
+        == 0
+    )
+    assert "Zapisano zawieszenie nr 1 od 2027-02-01 do 2027-03-31." in capsys.readouterr().out
+    assert (
+        main(
+            [
+                "--config", str(tmp_path / "config.toml"), "podatki", "zawieszenie", "dodaj",
+                "--od", "2027-04-01", "--do", "2027-04-10", "--podstawa", "wniosek testowy",
+            ]
+        )
+        == 1
+    )
+    assert "BŁĄD" in capsys.readouterr().out
+    assert main(["--config", str(tmp_path / "config.toml"), "podatki", "zawieszenie", "lista"]) == 0
+    wyjscie = capsys.readouterr().out
+    assert "1: od 2027-02-01 do 2027-03-31, podstawa: wniosek testowy" in wyjscie
+    assert "2027-04-01" not in wyjscie
+
+
+def _umowa_placowa(rodzaj: str, od: date, do: date | None):
+    from eliczydlo.place import kartoteka as place_kartoteka
+
+    return place_kartoteka.UmowaPlacowa(
+        id=1,
+        ubezpieczony_id=1,
+        imie="Anna",
+        nazwisko="Testowa",
+        pesel_zamaskowany="*******0009",
+        rodzaj=rodzaj,
+        obowiazuje_od=od,
+        obowiazuje_do=do,
+        wynagradzany=True,
+        kod_tytulu="011000",
+        kup="podstawowe",
+        pit2=False,
+        ppk="nie",
+        oswiadczenie=None,
+        oswiadczenie_data=None,
+        zarzad_inny_platnik=None,
+        wymiar_etatu="1/1",
+        ppk_rezygnacja=None,
+        zakres=(),
+    )
+
+
+def test_pracownik_w_okresie_odmawia_zawieszenia(miesieczny, monkeypatch):
+    cfg, conn = miesieczny
+    from eliczydlo.place import kartoteka as place_kartoteka
+
+    monkeypatch.setattr(
+        place_kartoteka,
+        "lista_umow",
+        lambda _conn: [_umowa_placowa("umowa_o_prace", date(2026, 1, 1), None)],
+    )
+    with pytest.raises(NieprawidloweDaneError, match="pracownik"):
+        uslugi_zawieszenie.dodaj(
+            cfg,
+            conn,
+            kontekst_testowy(),
+            od_tekst="2027-02-01",
+            do_tekst="2027-03-31",
+            podstawa="wniosek testowy",
+        )
+    assert uslugi_zawieszenie.lista(conn) == []
+
+
+def test_umowa_zlecenia_nie_blokuje_zawieszenia(miesieczny, monkeypatch):
+    cfg, conn = miesieczny
+    from eliczydlo.place import kartoteka as place_kartoteka
+
+    monkeypatch.setattr(
+        place_kartoteka,
+        "lista_umow",
+        lambda _conn: [_umowa_placowa("umowa_zlecenia", date(2026, 1, 1), None)],
+    )
+    id_nowy = uslugi_zawieszenie.dodaj(
+        cfg,
+        conn,
+        kontekst_testowy(),
+        od_tekst="2027-02-01",
+        do_tekst="2027-03-31",
+        podstawa="wniosek testowy",
+    )
+    assert id_nowy == 1
+
+
+def _remanent_2026(conn: sqlite3.Connection) -> None:
+    kpir_model.zapisz_remanent_poczatkowy(
+        conn, rok=2026, data_spisu=date(2026, 7, 14), wartosc=Decimal("0")
+    )
+
+
+def _import_uslug(cfg, conn: sqlite3.Connection, dzien: str, numer: str) -> None:
+    """Import usług od dostawcy z UE (art. 28b ustawy o VAT). Wykonanie, wystawienie
+    i zapłata tego samego dnia, więc obowiązek i okres VAT to miesiąc `dzien`.
+    Kursy podaje się wprost, bo program nie ma dostępu do NBP."""
+    zakupy_zagraniczne.dodaj_i_zaksieguj_zakup_zagraniczny(
+        cfg,
+        conn,
+        kontekst=kontekst_testowy(),
+        numer_faktury=numer,
+        nazwa_dostawcy="Dostawca Alfa Ireland, Limited",
+        kraj_dostawcy="IE",
+        nr_vat_dostawcy="IE1234567FA",
+        data_wystawienia=dzien,
+        data_wykonania=dzien,
+        data_zaplaty=dzien,
+        waluta="EUR",
+        kwota_netto="1000.00",
+        kurs_nbp="4,3000",
+        tabela_nbp="233/A/NBP/2026",
+        kurs_vat="4,2000",
+        tabela_vat="232/A/NBP/2026",
+    )
+
+
+def test_jpk_zawieszony_miesiac_z_importem_uslug_jest_art_99_ust_7b_pkt_3(miesieczny):
+    """Import usług w zawieszonym miesiącu znosi zwolnienie z art. 99 ust. 7a, więc
+    JPK_V7M za ten miesiąc się składa. Miesiąc bez takiego zapisu zostaje bez JPK."""
+    cfg, conn = miesieczny
+    _wpisz(conn, "2026-08-01", "2026-09-30")
+    _remanent_2026(conn)
+    dotyczy = lambda okres: podatki_profil.jpk_dotyczy_okresu(cfg, conn, okres, OD_DZIALALNOSCI)
+    assert dotyczy("2026-08") is False
+
+    _import_uslug(cfg, conn, "2026-08-10", "DA-ZAW-1")
+
+    # Okres VAT importu to 08.2026 (dzień obowiązku, art. 19a), a wrzesień nic nie ma.
+    assert [tuple(w) for w in conn.execute("SELECT okres FROM rejestr_vat_import_uslug").fetchall()] == [("2026-08",)]
+    assert dotyczy("2026-08") is True
+    assert dotyczy("2026-09") is False
+
+
+def test_import_w_innym_miesiacu_nie_znosi_zwolnienia_zawieszonego(miesieczny):
+    """Import z lipca nie przechodzi na sierpień: zawieszony sierpień nadal bez JPK."""
+    cfg, conn = miesieczny
+    _wpisz(conn, "2026-08-01", "2026-09-30")
+    _remanent_2026(conn)
+    _import_uslug(cfg, conn, "2026-07-20", "DA-ZAW-2")
+
+    assert podatki_profil.jpk_dotyczy_okresu(cfg, conn, "2026-07", OD_DZIALALNOSCI) is True
+    assert podatki_profil.jpk_dotyczy_okresu(cfg, conn, "2026-08", OD_DZIALALNOSCI) is False
+
+
+def test_jpk_v7k_kwartal_zawieszony_w_calosci_z_importem_w_kwartale_jest(kwartalny):
+    """Przy metodzie kwartalnej okresem jest kwartał: import w listopadzie wystarcza
+    dla całego IV kwartału, także dla wołającego, który podaje grudzień."""
+    cfg, conn = kwartalny
+    _wpisz(conn, "2026-10-01", "2026-12-31")
+    _remanent_2026(conn)
+    dotyczy = lambda okres: podatki_profil.jpk_dotyczy_okresu(cfg, conn, okres, OD_DZIALALNOSCI)
+    assert dotyczy("2026-12") is False
+
+    _import_uslug(cfg, conn, "2026-11-05", "DA-ZAW-K")
+
+    assert dotyczy("2026-12") is True
+    assert dotyczy("2026-10") is True
+
+
+def test_usun_okres_zawieszenia_przywraca_jpk_i_zostawia_wpis(miesieczny):
+    cfg, conn = miesieczny
+    id_okresu = uslugi_zawieszenie.dodaj(
+        cfg,
+        conn,
+        kontekst_testowy(),
+        od_tekst="2026-08-01",
+        do_tekst="2026-09-30",
+        podstawa="wniosek testowy",
+    )
+    dotyczy = lambda okres: podatki_profil.jpk_dotyczy_okresu(cfg, conn, okres, OD_DZIALALNOSCI)
+    assert dotyczy("2026-08") is False
+
+    uslugi_zawieszenie.usun(cfg, conn, kontekst_testowy(), id_okresu)
+
+    assert uslugi_zawieszenie.lista(conn) == []
+    assert dotyczy("2026-08") is True
+    assert conn.execute(
+        "SELECT COUNT(*) FROM dziennik_zdarzen WHERE operacja = 'zawieszenie_usuniete'"
+    ).fetchone()[0] == 1
+
+
+def test_usun_nieistniejacy_okres_to_odmowa(miesieczny):
+    cfg, conn = miesieczny
+    with pytest.raises(NieprawidloweDaneError, match="Nie ma okresu zawieszenia nr 7"):
+        uslugi_zawieszenie.usun(cfg, conn, kontekst_testowy(), 7)
+
+
+def test_zaliczka_w_zawieszeniu_zero_i_po_wznowieniu_narastajaco(miesieczny):
+    """Art. 44 ust. 10 i 13 ustawy o PIT: za okres zawieszenia zaliczki nie ma, a po
+    wznowieniu zaliczka wynika z podatku narastająco minus wszystkie należne zaliczki
+    (art. 44 ust. 3f), więc nadrabia to, czego zawieszony miesiąc nie wniósł.
+    Liniowy 19 %, bez składki zdrowotnej do odliczenia (brak wpłat), stawki 2026.
+    Ręcznie: lipiec 10 000 zł, 10 000 x 0,19 = 1900,00 zł. Sierpień i wrzesień
+    w zawieszeniu, przychód 1 000 zł ujęty w sierpniu (zapłata za sprzedaż sprzed
+    zawieszenia): narastająco 11 000 x 0,19 = 2090,00 zł, zaliczka 0. Październik
+    przychód 5 000 zł: narastająco 16 000 x 0,19 = 3040,00 zł, zaliczka 3040 - 1900 = 1140,00 zł."""
+    cfg, conn = miesieczny
+    _wpisz(conn, "2026-08-01", "2026-09-30")
+    _remanent_2026(conn)
+    for miesiac, dzien, kwota in (
+        ("2026-07", "2026-07-20", "10000"),
+        ("2026-08", "2026-08-10", "1000"),
+        ("2026-10", "2026-10-10", "5000"),
+    ):
+        kpir_model.zaksieguj_przychod(
+            conn,
+            rok=2026,
+            miesiac=miesiac,
+            data_zdarzenia=date.fromisoformat(dzien),
+            kraj_kontrahenta="PL",
+            nip_kontrahenta="9990001122",
+            nazwa_kontrahenta="Kontrahent",
+            opis="Faktura",
+            kwota_netto=Decimal(kwota),
+            nip_pracodawcow=[],
+        )
+
+    wrzesien = deklaracja.wylicz_narastajaco(conn, "2026-07", "2026-09")
+    pazdziernik = deklaracja.wylicz_narastajaco(conn, "2026-07", "2026-10")
+
+    assert wrzesien.zaliczka_narastajaco == Decimal("2090.00")
+    assert wrzesien.zaliczka_biezaca == Decimal("0")
+    assert pazdziernik.zaliczka_narastajaco == Decimal("3040.00")
+    assert pazdziernik.zaliczki_nalezne_wczesniej == Decimal("1900.00")
+    assert pazdziernik.zaliczka_biezaca == Decimal("1140.00")
+
+
+def test_dra_za_zawieszony_miesiac_odmowa_bez_pliku(miesieczny):
+    """Art. 36a ust. 3 ustawy o systemie ubezpieczeń społecznych: w zawieszeniu nie
+    opłaca się składek za siebie, więc DRA za zawieszony miesiąc nie powstaje. Program
+    odmawia z kodem `zus.zawieszenie` i nie zapisuje pliku KEDU."""
+    cfg, conn = miesieczny
+    _wpisz(conn, "2026-08-01", "2026-09-30")
+
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        uslugi_zus.dra_kedu(cfg, conn, "2026-08", dzis=date(2026, 9, 20))
+
+    assert blad.value.kod == "zus.zawieszenie"
+    assert not uslugi_zus.sciezka_pliku(cfg, "2026-08").exists()

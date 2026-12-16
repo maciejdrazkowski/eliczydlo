@@ -80,6 +80,7 @@ from decimal import ROUND_HALF_UP, Decimal
 from typing import NamedTuple
 
 from eliczydlo.kpir import model as kpir_model
+from eliczydlo.podatki import profil as podatki_profil
 from eliczydlo.podatki import rejestr_regul
 from eliczydlo.podatki import ubezpieczenie as podatki_ubezpieczenie
 from eliczydlo.place import kartoteka as place_kartoteka
@@ -836,6 +837,12 @@ def tryb_skladek_w_miesiacu(conn: sqlite3.Connection, miesiac: str) -> SkladkiSp
     koniec = date(
         rok + (mies == 12), 1 if mies == 12 else mies + 1, 1
     ) - timedelta(days=1)
+    # Art. 36a ust. 2 i 3 ustawy o systemie ubezpieczeń: w zawieszeniu
+    # przedsiębiorca nie opłaca składek za siebie, więc miesiąc objęty zawieszeniem
+    # w całości nie ma tytułu do składek. Sprawdza się to przed kartoteką, bo po
+    # zawieszeniu okres ubezpieczenia zwykle się kończy i brak okresu nie jest tu błędem.
+    if podatki_profil.zawieszony_caly_okres(conn, poczatek, koniec):
+        return _zlote_bez_skladki("")
     wlasciciel = _id_wlasciciela(conn)
     okresy = _okresy_w_miesiacu(conn, wlasciciel, poczatek, koniec)
 

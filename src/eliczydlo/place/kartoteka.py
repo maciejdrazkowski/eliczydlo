@@ -23,6 +23,7 @@ from decimal import Decimal
 
 from eliczydlo.bledy import NieprawidloweDaneError
 from eliczydlo.core.db import wymagany_lastrowid
+from eliczydlo.podatki import profil as podatki_profil
 from eliczydlo.podatki.ubezpieczenie import maskuj_pesel
 from eliczydlo.zus.kedu import pesel_ma_poprawna_cyfre_kontrolna
 
@@ -439,6 +440,10 @@ def czy_platnik_skladek(conn: sqlite3.Connection, okres: str) -> bool:
     (bez kodu) nie liczy się. Właściciel JDG też się nie liczy: jego tytuł
     żyje w `okres_ubezpieczenia`, nie tutaj."""
     pierwszy, ostatni = granice_miesiaca(okres)
+    # Zawieszona działalność nie ma płatnika: w miesiącu zawieszenia w całości
+    # DRA za ten miesiąc nie idzie (art. 36a ust. 3 ustawy o systemie ubezpieczeń).
+    if podatki_profil.zawieszony_caly_okres(conn, pierwszy, ostatni):
+        return False
     wiersz = conn.execute(
         "SELECT 1 FROM umowa_placowa WHERE kod_tytulu IS NOT NULL "
         "AND obowiazuje_od <= ? AND COALESCE(obowiazuje_do, ?) >= ? LIMIT 1",

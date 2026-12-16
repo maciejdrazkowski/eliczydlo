@@ -187,6 +187,7 @@ from eliczydlo.uslugi import os_podatkow as uslugi_os_podatkow
 from eliczydlo.uslugi import place as uslugi_place
 from eliczydlo.uslugi import pit37 as uslugi_pit37
 from eliczydlo.uslugi import podatki as uslugi_podatki
+from eliczydlo.uslugi import zawieszenie as uslugi_zawieszenie
 from eliczydlo.uslugi import podmiot as uslugi_podmiot
 from eliczydlo.uslugi import podsumowanie as uslugi_podsumowanie
 from eliczydlo.uslugi import przelew_qr as uslugi_przelew_qr
@@ -2670,6 +2671,37 @@ def ustaw_metode_kasowa_profilu(
         profil_id=profil_id,
         metoda_kasowa=metoda_kasowa,
     )
+
+
+def zapisz_zawieszenie(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    od_tekst: str,
+    do_tekst: str | None,
+    podstawa: str,
+) -> int:
+    """„+ Zawieszenie działalności” (ekran profili podatkowych, strona): ta sama
+    funkcja co CLI `podatki zawieszenie dodaj`, `uslugi.zawieszenie.dodaj`. Zwraca
+    id nowego okresu; odmowa przychodzi jako wyjątek z komunikatem dla użytkownika."""
+    return uslugi_zawieszenie.dodaj(
+        cfg,
+        conn,
+        kontekst,
+        od_tekst=od_tekst,
+        do_tekst=do_tekst,
+        podstawa=podstawa,
+    )
+
+
+def usun_zawieszenie(
+    cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst, zawieszenie_id: int
+) -> None:
+    """„Usuń okres zawieszenia” (ekran profili podatkowych, strona): ta sama funkcja co
+    CLI `podatki zawieszenie usun`, `uslugi.zawieszenie.usun`. Odmowa (brak okresu o tym
+    numerze) przychodzi jako wyjątek z komunikatem dla użytkownika."""
+    uslugi_zawieszenie.usun(cfg, conn, kontekst, zawieszenie_id)
 
 
 def pobierz_historie_profilu_podatkowego(

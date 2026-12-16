@@ -76,6 +76,7 @@ from eliczydlo.uslugi import faktury as uslugi_faktury
 from eliczydlo.uslugi import ksiegi_dokumenty as uslugi_ksiegi_dokumenty
 from eliczydlo.uslugi import kpir as uslugi_kpir
 from eliczydlo.uslugi import zamkniecie_okresu
+from eliczydlo.uslugi import zawieszenie as uslugi_zawieszenie
 from eliczydlo.uslugi import zwolnienie_vat as uslugi_zwolnienie_vat
 from eliczydlo.uslugi.wejscie import operacja
 from eliczydlo.zlozenia import model as zlozenia_model
@@ -1599,6 +1600,8 @@ class DaneProfiliPodatkowych:
     profile: tuple[ProfilPodatkowy, ...]
     biezacy_id: int | None
     ostrzezenie_silnika: str
+    #: Okresy zawieszenia z CEIDG (`uslugi.zawieszenie.lista`), od najwcześniejszego.
+    zawieszenia: tuple[uslugi_zawieszenie.Zawieszenie, ...]
 
 
 def dane_profili_podatkowych(
@@ -1633,6 +1636,7 @@ def dane_profili_podatkowych(
         profile=profile,
         biezacy_id=biezacy_id,
         ostrzezenie_silnika=OSTRZEZENIE_PROFIL_NIE_STERUJE_SILNIKIEM,
+        zawieszenia=tuple(uslugi_zawieszenie.lista(conn)),
     )
 
 

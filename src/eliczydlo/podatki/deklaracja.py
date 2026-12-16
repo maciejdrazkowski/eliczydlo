@@ -394,6 +394,14 @@ class SkladkaZaMiesiacWgProfilu:
     stopa_klucz: str
 
 
+def _miesiac_zawieszony(conn: sqlite3.Connection, miesiac: str) -> bool:
+    """Czy cały `miesiac` leży w zawieszeniu działalności (`okres_zawieszenia`).
+    Miesiąc tylko częściowo zawieszony liczy się normalnie: zawieszenie w połowie
+    miesiąca nie zwalnia z jego składek i zaliczki."""
+    pierwszy, ostatni = podatki_profil.dni_okresu(miesiac, date.min)
+    return podatki_profil.zawieszony_caly_okres(conn, pierwszy, ostatni)
+
+
 def skladka_za_miesiac_wg_profilu(
     conn: sqlite3.Connection, miesiac: str, *, skladki_spoleczne: Decimal
 ) -> SkladkaZaMiesiacWgProfilu:
@@ -436,13 +444,18 @@ def skladka_za_miesiac_wg_profilu(
             f"{podatki_ubezpieczenie.sformatuj_do_czytania(skladki_z_kartoteki.kod_tytulu)}). "
             f"{podatki_ubezpieczenie.ZAKRES_SKLADEK}", kod="podatki.zakres_skladek_nieobslugiwany"
         )
-    if forma == "skala":
-        stopa_klucz = rejestr_regul.SKLADKA_ZDROWOTNA_STAWKA_OGOLNA
+    stopa_klucz = (
+        rejestr_regul.SKLADKA_ZDROWOTNA_STAWKA_OGOLNA
+        if forma == "skala"
+        else rejestr_regul.SKLADKA_ZDROWOTNA_STAWKA
+    )
+    if _miesiac_zawieszony(conn, miesiac):
+        miesiac_podstawy, dochod_podstawy, skladka = miesiac, Decimal("0"), Decimal("0")
+    elif forma == "skala":
         miesiac_podstawy, dochod_podstawy, skladka = skladka_za_miesiac_skala(
             conn, miesiac, skladki_spoleczne=skladki_spoleczne
         )
     else:
-        stopa_klucz = rejestr_regul.SKLADKA_ZDROWOTNA_STAWKA
         miesiac_podstawy, dochod_podstawy, skladka = skladka_za_miesiac(
             conn, miesiac, skladki_spoleczne=skladki_spoleczne
         )
@@ -608,6 +621,7 @@ def wylicz_narastajaco(
                     f"{podatki_ubezpieczenie.ZAKRES_SKLADEK}", kod="podatki.zakres_skladek_nieobslugiwany"
                 )
         skladki_spoleczne_miesiac = tryb_miesiaca.odliczenie_pit
+        zawieszony = _miesiac_zawieszony(conn, miesiac)
         przychod = _suma_przychodu_miesiaca(conn, miesiac)
         koszty = _suma_kosztow_miesiaca(conn, miesiac)
         dochod_miesiac = obliczenia.dochod(
@@ -619,7 +633,9 @@ def wylicz_narastajaco(
         # (4,9% liniowy / 9% skala,) — `skladka_za_miesiac` samo
         # NIE wie nic o formie (patrz jej docstring), więc rozstrzyga to
         # wywołujący, czyli tutaj.
-        if forma == "skala":
+        if zawieszony:
+            miesiac_podstawy, dochod_podstawy, skladka_miesiac = miesiac, Decimal("0"), Decimal("0")
+        elif forma == "skala":
             miesiac_podstawy, dochod_podstawy, skladka_miesiac = skladka_za_miesiac_skala(
                 conn, miesiac, skladki_spoleczne=skladki_spoleczne_miesiac
             )
@@ -677,6 +693,11 @@ def wylicz_narastajaco(
         zaliczka_biezaca = max(
             zaliczka_narastajaco_calk - suma_naleznych_poprzednich, Decimal("0")
         )
+        # Za okres zawieszenia zaliczki nie ma (art. 44 ust. 10 ustawy o PIT). Podatek
+        # narastająco dalej liczy się od początku roku, więc po wznowieniu zaliczka
+        # nadrabia to, co zawieszony miesiąc nie wniósł.
+        if zawieszony:
+            zaliczka_biezaca = Decimal("0")
 
         if miesiac == miesiac_docelowy:
             # Zaległość liczy się do miesiąca POPRZEDNIEGO: składka i

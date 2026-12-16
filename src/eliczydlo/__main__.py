@@ -2377,6 +2377,44 @@ def _metoda_kasowa_z_argumentu(wartosc: str | None) -> bool | None:
     return None if wartosc is None else wartosc == "tak"
 
 
+def _polecenie_podatki_zawieszenie(args: argparse.Namespace) -> int:
+    """`podatki zawieszenie dodaj|lista|usun`: okresy zawieszenia z CEIDG
+    (`uslugi.zawieszenie`). Odmowy (krótszy niż 30 dni, nakładanie, pracownik w
+    umowie) wychodzą jako `BŁĄD:` przed jakimkolwiek zapisem."""
+    from eliczydlo.uslugi import zawieszenie as uslugi_zawieszenie
+
+    cfg, conn = _otworz_baze(args)
+    try:
+        if args.zawieszenie_polecenie == "dodaj":
+            id_nowy = uslugi_zawieszenie.dodaj(
+                cfg,
+                conn,
+                _kontekst(cfg, f"podatki zawieszenie dodaj od {args.od}"),
+                od_tekst=args.od,
+                do_tekst=args.do,
+                podstawa=args.podstawa,
+            )
+            print(
+                f"Zapisano zawieszenie nr {id_nowy} od {args.od} do "
+                f"{args.do or 'odwołania'}."
+            )
+        elif args.zawieszenie_polecenie == "usun":
+            uslugi_zawieszenie.usun(
+                cfg, conn, _kontekst(cfg, f"podatki zawieszenie usun {args.id}"), args.id
+            )
+            print(f"Usunięto zawieszenie nr {args.id}.")
+        else:
+            for z in uslugi_zawieszenie.lista(conn):
+                do_tekst = z.do.isoformat() if z.do else "odwołania"
+                print(f"{z.id}: od {z.od.isoformat()} do {do_tekst}, podstawa: {z.podstawa}")
+    except (NieprawidloweDaneError, PodatkiError) as e:
+        print(f"BŁĄD: {e}")
+        conn.close()
+        return 1
+    conn.close()
+    return 0
+
+
 def _polecenie_podatki_profil_zapisz(args: argparse.Namespace) -> int:
     """`podatki profil zapisz` — zakłada PIERWSZY (albo kolejny, gdy w tej
     chwili nie ma żadnego otwartego) profil podatkowy.
@@ -12678,6 +12716,30 @@ def _uruchom(argv: list[str] | None = None) -> int:
         "--rok", type=int, default=None, help="filtr po ROKU PRZELEWU, nie po roku okresu"
     )
 
+    zawieszenie_parser = podatki_sub.add_parser(
+        "zawieszenie",
+        help=(
+            "zawieszenie działalności wpisane do CEIDG (JPK, składki, zaliczki, faktury, odpis)"
+        ),
+    )
+    zawieszenie_sub = zawieszenie_parser.add_subparsers(dest="zawieszenie_polecenie")
+    zawieszenie_dodaj = zawieszenie_sub.add_parser(
+        "dodaj", help="wpisz okres zawieszenia (co najmniej 30 dni)"
+    )
+    zawieszenie_dodaj.add_argument("--od", required=True, metavar="RRRR-MM-DD")
+    zawieszenie_dodaj.add_argument(
+        "--do",
+        default=None,
+        metavar="RRRR-MM-DD",
+        help="ostatni dzień zawieszenia; brak znaczy zawieszenie bezterminowe",
+    )
+    zawieszenie_dodaj.add_argument(
+        "--podstawa", required=True, help="skąd wiadomo o zawieszeniu, np. numer wniosku CEIDG"
+    )
+    zawieszenie_sub.add_parser("lista", help="pokaż wpisane okresy zawieszenia")
+    zawieszenie_usun = zawieszenie_sub.add_parser("usun", help="usuń błędnie wpisany okres")
+    zawieszenie_usun.add_argument("--id", required=True, type=int)
+
     profil_parser = podatki_sub.add_parser(
         "profil",
         help=(
@@ -15966,6 +16028,13 @@ def _uruchom(argv: list[str] | None = None) -> int:
                 return _polecenie_podatki_wplata_usun(args)
             if args.wplata_polecenie == "lista":
                 return _polecenie_podatki_wplata_lista(args)
+        if args.podatki_polecenie == "zawieszenie":
+            if args.zawieszenie_polecenie == "dodaj":
+                return _polecenie_podatki_zawieszenie(args)
+            if args.zawieszenie_polecenie == "usun":
+                return _polecenie_podatki_zawieszenie(args)
+            if args.zawieszenie_polecenie == "lista":
+                return _polecenie_podatki_zawieszenie(args)
         if args.podatki_polecenie == "profil":
             if args.profil_polecenie == "zapisz":
                 return _polecenie_podatki_profil_zapisz(args)

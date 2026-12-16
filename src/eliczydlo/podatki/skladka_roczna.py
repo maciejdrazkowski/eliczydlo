@@ -76,7 +76,7 @@ from dataclasses import dataclass
 from datetime import date
 from decimal import ROUND_HALF_UP, Decimal
 
-from eliczydlo.kpir import zamkniecie_roku
+from eliczydlo.kpir import kolumny, zamkniecie_roku
 from eliczydlo.podatki import (
     deklaracja,
     rejestr_regul,
@@ -279,6 +279,27 @@ def skladki_miesieczne(
     return tuple(wynik)
 
 
+def _przychod_i_koszt_zawieszony(conn: sqlite3.Connection, rok: int) -> tuple[Decimal, Decimal]:
+    """Przychody i koszty KPiR roku `rok` zapisane w dniach zawieszenia działalności.
+    Koszt liczy `kpir.kolumny.koszty_do_dochodu`, tak jak `dochod_roczny`."""
+    wiersze = conn.execute(
+        "SELECT w.kol11_razem_przychod, w.kol12_zakup_towarow, "
+        "w.kol13_koszty_uboczne_zakupu, w.kol16_razem_wydatki FROM kpir_wpis AS w "
+        "WHERE w.rok = ? AND EXISTS (SELECT 1 FROM okres_zawieszenia AS z "
+        "WHERE w.data_zdarzenia BETWEEN z.od AND COALESCE(z.do, '9999-12-31'))",
+        (rok,),
+    ).fetchall()
+    przychod = sum((Decimal(w[0]) for w in wiersze), Decimal("0"))
+    koszty = sum(
+        (
+            kolumny.koszty_do_dochodu(Decimal(w[1]), Decimal(w[2]), Decimal(w[3]))
+            for w in wiersze
+        ),
+        Decimal("0"),
+    )
+    return przychod, koszty
+
+
 def _sumy_zbycia_majatku_roku(
     conn: sqlite3.Connection, rok: int
 ) -> tuple[Decimal, Decimal]:
@@ -365,6 +386,11 @@ def wylicz(
             f"Rok {rok_dochodu} nie jest domknięty, a roczna podstawa wymiaru "
             f"bierze się z jego dochodu: {blad}", kod="podatki.rozliczenie_niemozliwe"
         ) from blad
+    # Przychody i koszty z dni zawieszenia wychodzą z podstawy rocznej (art. 81 ust. 2zd
+    # pkt 1 ustawy o zdrowotnej). Odejmuje się je tu, nie w `dochod_roczny`, bo ten liczy
+    # dochod podatkowy, w którym te kwoty zostają.
+    przychod_zawieszony, koszt_zawieszony = _przychod_i_koszt_zawieszony(conn, rok_dochodu)
+    roczna_podstawa = roczna_podstawa - przychod_zawieszony + koszt_zawieszony
 
     # Zbycie składników majątku wychodzi z podstawy rocznej tak samo jak z
     # miesięcznej (art. 81 ust. 2zd pkt 3 — odesłanie obejmuje ust. 2 i 2b
