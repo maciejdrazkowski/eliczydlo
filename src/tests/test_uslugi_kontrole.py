@@ -25,6 +25,7 @@ from pathlib import Path
 import pytest
 
 from eliczydlo.core import db
+from eliczydlo.bledy import PodatkiError
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.kpir import model as kpir_model
 from eliczydlo.ksiegi import dziennik, model as ksiegi_model, plan_kont
@@ -35,7 +36,7 @@ from eliczydlo.podatki import profil as podatki_profil
 from eliczydlo.terminarz import model as terminarz_model
 from eliczydlo.uslugi import kontrole
 from eliczydlo.uslugi import skrzynka
-from tests.conftest import NIP_TESTOWY, oznacz_podmiot, zasiej_zbieg_tytulow
+from tests.conftest import NIP_TESTOWY, oznacz_podmiot, oznacz_profil_vat, zasiej_zbieg_tytulow
 
 GRUDZIEN_2026 = date(2026, 12, 8)
 LIPIEC_2026 = date(2026, 7, 8)
@@ -403,8 +404,9 @@ def test_stan_progu_skali_zly_prog_daje_brak():
 
 
 def test_prog_skali_poza_skala_daje_none(conn: sqlite3.Connection):
-    """Na świeżej bazie (bez profilu, silnik liczy liniowo) kontrolka
-    progu skali nie istnieje: próg skali liniowego nie dotyczy."""
+    """Profil liniowy: kontrolka progu skali nie istnieje, bo próg skali
+    liniowego nie dotyczy. Bez profilu `prog_skali` odmawia, nie zgaduje formy."""
+    oznacz_profil_vat(conn)
     assert (
         kontrole.prog_skali(
             conn, dzisiaj=GRUDZIEN_2026, miesiac_startowy="2026-01"
@@ -683,6 +685,7 @@ def test_pakiet_ksef_2027_daty_bez_kopii_z_terminarza(
 def test_pakiet_ksef_2027_poza_grudniem_i_po_2026_nie_istnieje(
     cfg_jdg: Konfiguracja, conn: sqlite3.Connection
 ):
+    oznacz_profil_vat(conn)
     wynik_lipiec = skrzynka.skrzynka_pracy(cfg_jdg, conn, dzisiaj=LIPIEC_2026)
     assert not any(
         i.startswith("kontrola:") for i in _identyfikatory(wynik_lipiec)
@@ -1226,3 +1229,69 @@ def test_kontrole_nie_mutuja_bazy(
         skrzynka.skrzynka_pracy(cfg_jdg, polaczenie, dzisiaj=GRUDZIEN_2026)
         skrzynka.skrzynka_pracy(cfg_jdg, polaczenie, dzisiaj=LIPIEC_2026)
         assert polaczenie.total_changes == przed
+
+
+def _baza_bez_profilu(tmp_path: Path) -> sqlite3.Connection:
+    """Firma z remanentem i zbiegiem tytułów, bez wiersza profilu podatkowego:
+    program nie zna formy opodatkowania, więc każde liczenie zaliczki odmawia."""
+    polaczenie = db.polacz(tmp_path / "bez-profilu.db")
+    db.migruj(polaczenie)
+    oznacz_podmiot(polaczenie)
+    zasiej_zbieg_tytulow(polaczenie)
+    _zasiej_remanent(polaczenie, 2026)
+    return polaczenie
+
+
+def test_prog_skali_bez_profilu_odmawia_kodem(tmp_path: Path):
+    polaczenie = _baza_bez_profilu(tmp_path)
+
+    with pytest.raises(PodatkiError) as blad:
+        kontrole.prog_skali(
+            polaczenie,
+            dzisiaj=date(2026, 7, 20),
+            miesiac_startowy="2026-01",
+            miesiac_docelowy="2026-07",
+        )
+
+    assert blad.value.kod == "podatki.brak_profilu"
+    polaczenie.close()
+
+
+def test_skrzynka_bez_profilu_pokazuje_prog_skali_jako_zablokowany(
+    cfg_jdg: Konfiguracja, tmp_path: Path
+):
+    """Bez profilu skrzynka nie milczy o progu skali (ani nie pada): pozycja
+    mówi, że próg nie jest oceniany, i podaje dzień, dla którego brakuje profilu."""
+    polaczenie = _baza_bez_profilu(tmp_path)
+    _dodaj_wpis_dzialalnosci(polaczenie, miesiac="2026-07", kwota="10000.00")
+
+    wynik = skrzynka.skrzynka_pracy(cfg_jdg, polaczenie, dzisiaj=date(2026, 7, 20))
+    pozycja = next(
+        p for p in wynik.pozycje if p.identyfikator == "kontrola:prog-skali:2026"
+    )
+
+    assert pozycja.kategoria == "Zablokowane"
+    assert pozycja.waga == "Wysoki"
+    assert pozycja.tytul == "Próg skali: brak profilu podatkowego"
+    assert "Żaden profil podatkowy nie obejmuje dnia 2026-07-01" in pozycja.zdanie
+    polaczenie.close()
+
+
+def test_skrzynka_bez_profilu_termin_formy_bez_nazwy_formy(
+    cfg_jdg: Konfiguracja, tmp_path: Path
+):
+    """Termin oświadczenia o formie (art. 9a ust. 2) zostaje, bo wynika z
+    księgi, ale bez profilu pozycja nie podaje „obecnej formy”."""
+    polaczenie = _baza_bez_profilu(tmp_path)
+    _dodaj_wpis_dzialalnosci(polaczenie, miesiac="2026-11", kwota="5000.00")
+
+    wynik = skrzynka.skrzynka_pracy(cfg_jdg, polaczenie, dzisiaj=GRUDZIEN_2026)
+    pozycja = next(
+        p
+        for p in wynik.pozycje
+        if p.identyfikator == "kontrola:forma-opodatkowania:2026"
+    )
+
+    assert pozycja.termin == date(2026, 12, 21)
+    assert "Obecna forma" not in pozycja.zdanie
+    polaczenie.close()

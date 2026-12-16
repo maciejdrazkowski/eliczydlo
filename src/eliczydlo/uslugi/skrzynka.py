@@ -51,7 +51,7 @@ tylko AGREGUJE (wzorzec: `uslugi.diagnostyka.stan_systemu`):
 | KSeF od 2027 | `uslugi.kontrole` | grudzień 2026: koniec wyjątku faktur poza KSeF (liczby offline24; limitu 10 000 zł z art. 145m program nie liczy, bo przepis liczy tylko sprzedaż udokumentowaną fakturami poza KSeF, których program nie wystawia), stan prawny kar z art. 106ni, numer KSeF w tytule przelewu (art. 108g) — każda każe sprawdzić Dz.U. przed 1.01.2027, bo program nowelizacji nie śledzi |
 | Biała lista | `uslugi.kontrahenci.faktury_wymagajace_sprawdzenia` | faktury zakupu powyżej 15 000 zł bez potwierdzonego rachunku w wykazie MF |
 | Ulga 90 dni | `uslugi.kontrole.rozrachunki_po_terminie` | rozrachunki ksiąg niezapłacone 90 dni po terminie: dłużnik (zwiększenie przychodu, korekta odliczonego VAT) i wierzyciel (obniżenie przychodu albo podstawy opodatkowania, korekta podatku należnego) |
-| Próg skali | `uslugi.kontrole.prog_skali` | dochód narastająco wobec progu 120 000 zł (80 i 95 procent udziału); pozycja tylko przy formie wg skali |
+| Próg skali | `uslugi.kontrole.prog_skali` | dochód narastająco wobec progu 120 000 zł (80 i 95 procent udziału); pozycja tylko przy formie wg skali; bez profilu podatkowego pozycja „Zablokowane” |
 | Forma opodatkowania | `uslugi.kontrole.termin_wyboru_formy_opodatkowania` | miesiąc pierwszego przychodu z ksiąg wyznacza termin oświadczenia o formie (art. 9a ust. 2 ustawy o PIT: 20. dzień miesiąca następnego, pierwszy przychód w grudniu — koniec roku) |
 | CIT na nowy rok | `uslugi.kontrole.profil_cit_pokrywa_rok` | grudzień: kartoteka podatkowa spółki nie obejmuje roku następnego |
 | Kalendarz publikacji | `uslugi.monitoring.braki` | roczna publikacja przepisowa (minimalne wynagrodzenie, obwieszczenie o kwocie zdrowotnej) nie nadeszła, a rejestr reguł nie zna jej wartości: od 1 grudnia ostrzeżenie, po oknie brak; pozycja znika po regule w rejestrze albo po potwierdzeniu przeglądu, które działa do dnia odmowy; tylko tor osoby fizycznej (rozstrzyga usługa) |
@@ -2961,9 +2961,33 @@ def _pozycje_progu_skali(
     dochodach, a to jest otwarta decyzja właściciela (reguła twarda 5)."""
     if uslugi_ksiegi_dokumenty.prowadzi_ksiegi_handlowe(cfg):
         return ()
-    prog = uslugi_kontrole.prog_skali(
-        conn, dzisiaj=dzisiaj, miesiac_startowy=_okres_z_daty(cfg.data_rozpoczecia)
-    )
+    try:
+        prog = uslugi_kontrole.prog_skali(
+            conn, dzisiaj=dzisiaj, miesiac_startowy=_okres_z_daty(cfg.data_rozpoczecia)
+        )
+    except PodatkiError as blad:
+        if blad.kod != "podatki.brak_profilu":
+            raise
+        # Bez profilu nie wiadomo, czy próg skali dotyczy firmy. Pozycja mówi to
+        # wprost, zamiast znikać z listy.
+        return (
+            PozycjaSkrzynki(
+                identyfikator=f"kontrola:prog-skali:{dzisiaj.year}",
+                kategoria="Zablokowane",
+                waga="Wysoki",
+                tytul="Próg skali: brak profilu podatkowego",
+                zdanie=f"Bez profilu podatkowego program nie ocenia progu skali. {blad}",
+                termin=None,
+                termin_tekst="",
+                zrodlo="Próg skali",
+                cel_nawigacji="Ustawienia firmy",
+                naprawa=(
+                    "Załóż profil podatkowy firmy w oknie „Kartoteki > Profile "
+                    "podatkowe”, na stronie /profile-podatkowe albo poleceniem "
+                    "`python -m eliczydlo podatki profil zapisz`."
+                ),
+            ),
+        )
     if prog is None:
         return ()
     stan = uslugi_kontrole.stan_progu_skali(prog.dochod_narastajaco, prog.prog)

@@ -74,6 +74,7 @@ def _zaksieguj_przychod(conn: sqlite3.Connection, miesiac: str, kwota: str, nr: 
 
 def test_dochod_roczny_z_korekta_remanentowa_i_zaliczki(conn: sqlite3.Connection):
     rok = 2026
+    _profil_liniowy(conn, obowiazuje_od=date(rok, 1, 1))
     # Remanent początkowy 0.
     kpir_model.zapisz_remanent_poczatkowy(
         conn, rok=rok, data_spisu=date(rok, 1, 1), wartosc=Decimal("0")
@@ -137,6 +138,7 @@ def test_dochod_roczny_z_korekta_remanentowa_i_zaliczki(conn: sqlite3.Connection
 
 
 def test_dochod_roczny_remanent_poczatkowy_wiekszy_zmniejsza_dochod(conn: sqlite3.Connection):
+    _profil_liniowy(conn, obowiazuje_od=date(2026, 1, 1))
     # Rok 2026 (nie 2027, jak poprzednio): rozstrzyganie stawek przez
     # `podatki.stawki.pobierz_modul_stawek(rok)` w `pit36l_roczny.wylicz`
     # wymaga istniejącego modułu stawek dla `rok` — 2027 nie ma jeszcze
@@ -179,6 +181,7 @@ def test_wylicz_bez_remanentu_koncowego_rzuca_niekompletny(conn: sqlite3.Connect
 
 
 def test_formatuj_wydruk_zawiera_kluczowe_kwoty(conn: sqlite3.Connection):
+    _profil_liniowy(conn, obowiazuje_od=date(2026, 1, 1))
     rok = 2026
     kpir_model.zapisz_remanent_poczatkowy(
         conn, rok=rok, data_spisu=date(rok, 1, 1), wartosc=Decimal("0")
@@ -198,6 +201,7 @@ def test_formatuj_wydruk_zawiera_kluczowe_kwoty(conn: sqlite3.Connection):
 
 
 def test_wydruk_roczny_nie_nazywa_skladki_zaplacona(conn: sqlite3.Connection):
+    _profil_liniowy(conn, obowiazuje_od=date(2026, 1, 1))
     # Ten sam defekt co w wydruku miesięcznym: etykieta mówiła "Zapłacona",
     # a kwota jest składką NALEŻNĄ wyliczoną programem. Tu zastrzeżenie
     # istniało od początku — brakowało tylko zgodnej z nim etykiety.
@@ -237,6 +241,7 @@ def test_wplaty_wchodza_do_zeznania_rocznego_dwiema_roznymi_regulami(
     rachunku w styczniu 2027. Składka nie może wejść do odliczenia za 2026
     (kasowo należy do 2027); zaliczka MUSI wejść do rozliczenia 2026 (jej
     okres to grudzień 2026, termin 20 stycznia)."""
+    _profil_liniowy(conn, obowiazuje_od=date(2026, 1, 1))
     rok = 2026
     kpir_model.zapisz_remanent_poczatkowy(
         conn, rok=rok, data_spisu=date(rok, 1, 1), wartosc=Decimal("0")
@@ -316,6 +321,7 @@ def test_podatek_nalezny_polowa_zlotego_z_parzystej_podstawy_rozroznia_tryb(conn
     PARZYSTE, więc ROUND_HALF_UP daje 29 zł, a ROUND_HALF_EVEN dałoby 28
     zł. Wartość dociera tu PRAWDZIWĄ arytmetyką funkcji, nie jako gotowy
     `Decimal` podany prosto do `quantize`."""
+    _profil_liniowy(conn, obowiazuje_od=date(2026, 1, 1))
     rok = 2026
     kpir_model.zapisz_remanent_poczatkowy(
         conn, rok=rok, data_spisu=date(rok, 1, 1), wartosc=Decimal("0")
@@ -439,3 +445,23 @@ def test_liczy_normalnie_dla_roku_jednolicie_liniowego(conn: sqlite3.Connection)
     assert dane.dochod_roczny == Decimal("50000.00")
     assert dane.podstawa_opodatkowania == Decimal("50000")
     assert dane.podatek_nalezny_roczny == Decimal("9500")
+
+
+def test_bez_profilu_odmawia_kodem_brak_profilu(conn: sqlite3.Connection):
+    """Bez profilu na grudzień roku PIT-36L program nie zakłada liniowego:
+    odmowa kodem `podatki.brak_profilu`."""
+    rok = 2026
+    kpir_model.zapisz_remanent_poczatkowy(
+        conn, rok=rok, data_spisu=date(rok, 1, 1), wartosc=Decimal("0")
+    )
+    _zaksieguj_przychod(conn, f"{rok}-01", "50000.00", 1)
+    for m in range(1, 13):
+        zamkniecie.zamknij_miesiac(conn, f"{rok}-{m:02d}")
+    zamkniecie_roku.zapisz_remanent_koncowy(
+        conn, rok=rok, data_spisu=date(rok, 12, 31), wartosc=Decimal("0")
+    )
+
+    with pytest.raises(PodatkiError) as blad:
+        pit36l_roczny.wylicz(conn, rok)
+
+    assert blad.value.kod == "podatki.brak_profilu"

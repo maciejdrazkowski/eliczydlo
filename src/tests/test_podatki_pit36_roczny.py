@@ -178,16 +178,16 @@ def test_podstawa_powyzej_progu_uzywa_drugiej_stawki(conn: sqlite3.Connection):
 
 
 def test_odmawia_dla_roku_liniowego(conn: sqlite3.Connection):
-    """Bez profilu w bazie `deklaracja.forma_na_dzien` spada na
-    rusztowanie ("liniowy") — PIT-36 (skala) ma to odrzucić, nie
-    policzyć wg niewłaściwej formy."""
+    """Bez profilu w bazie PIT-36 nie zakłada formy: odmowa kodem
+    `podatki.brak_profilu`, nie wynik policzony wg cudzej formy."""
     rok = 2026
     _remanent_poczatkowy(conn, rok)
     _zaksieguj_przychod(conn, f"{rok}-01", "50000.00", 1)
     _zamknij_rok(conn, rok)
 
-    with pytest.raises(PodatkiError, match="liniowy"):
+    with pytest.raises(PodatkiError) as blad:
         pit36_roczny.wylicz(conn, rok)
+    assert blad.value.kod == "podatki.brak_profilu"
 
 
 def test_odmawia_dla_roku_o_formie_mieszanej(conn: sqlite3.Connection):
@@ -542,3 +542,4 @@ def test_podstawa_opodatkowania_polowa_zlotego_z_parzystej_podstawy_rozroznia_tr
 
     assert dane.dochod_roczny == Decimal("50000.50")
     assert dane.podstawa_opodatkowania == Decimal("50001")
+

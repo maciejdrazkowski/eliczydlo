@@ -414,6 +414,7 @@ def _blok_rca(xml, pesel: str):
 
 
 def test_jdg_z_pracownikiem_wlasciciel_w_tej_samej_dra(tmp_path, conn, kontekst):
+    _profil_liniowy(conn)
     cfg = _cfg(tmp_path, forma="jdg")
     _wlasciciel_jdg(conn)
     _anna_zatwierdzona(cfg, conn, kontekst)
@@ -507,6 +508,7 @@ def _reczny_wpis_zus_dra() -> dict:
 
 
 def test_jdg_z_pracownikiem_dra_wlasciciela_odmawia_obiema_drogami(tmp_path, conn, kontekst):
+    _profil_liniowy(conn)
     # Właściciel z pracownicą w grudniu jest blokiem III w DRA płatnika. Odnotowanie jego DRA
     # odmawia z odesłaniem do płatnika: i przez plik właściciela (okno, strona), i przez ręczny wpis
     # (`zlozenia dodaj`). Obie odmowy zostawiają zero wierszy, czy plik płatnika już leży, czy nie.
@@ -1368,6 +1370,22 @@ def test_zwrot_rocznego_rozliczenia_idzie_do_iii_f_p20_p29():
     assert kedu_platnika.kwota_do_zaplaty(dane) == Decimal("2359.30")
 
 
+def _profil_liniowy(conn: sqlite3.Connection, od: date = date(2025, 1, 1)) -> None:
+    """Profil liniowy bez odmowy `podatki.brak_profilu` przy liczeniu składek."""
+    from eliczydlo.podatki import profil as podatki_profil
+
+    podatki_profil.zapisz(
+        conn,
+        obowiazuje_od=od,
+        forma_opodatkowania="liniowy",
+        status_vat="czynny",
+        czestotliwosc_jpk="miesieczna",
+        kod_urzedu_skarbowego="1435",
+        nazwa_urzedu="US Warszawa-Śródmieście",
+        adres_urzedu="ul. Marszałkowska 100/102, 00-017 Warszawa",
+    )
+
+
 def _wlasciciel_zbieg_od_2025(conn: sqlite3.Connection) -> None:
     """Właściciel 05 10 00 od 1.01.2025 z zakresem wyłącznie zdrowotnym (zbieg z etatem, `tryb_skladek_w_miesiacu`):
     bez składek społecznych i FP/FS z działalności, więc IV.37 i VII.03 nioszą tylko pracowniczkę. Składka
@@ -1462,6 +1480,7 @@ def _podstaw_rozliczenie_roczne(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 def test_jdg_kwiecien_z_pracownica_iii_f_w_dra_platnika(tmp_path, conn, kontekst, monkeypatch):
+    _profil_liniowy(conn)
     # Kwiecień 2026: lista za marzec (wypłata 10.04.2026), Anna 6000,00 jak w grudniu. Ręcznie, kwoty
     # miesięczne jak w `test_jdg_z_pracownikiem_wlasciciel_w_tej_samej_dra`: IV.37 = 1788,29 + 1898,40 = 3686,69;
     # VI.07 miesięczne = 432,54 + 465,97 = 898,51; VII.03 = 138,47 + 147,00 + 6,00 = 291,47.
@@ -1559,6 +1578,7 @@ def _pracownicy_bez_listy(cfg, conn, kontekst, ilu: int) -> list[tuple[int, str]
 def test_jdg_z_dziewiecioma_pracownikami_wypadkowa_wlasciciela_wg_stopy_z_zawiadomienia(
     tmp_path, conn, kontekst
 ):
+    _profil_liniowy(conn)
     # Dziewięciu pracowników i właściciel to 10 ubezpieczonych (art. 28 ust. 2 ustawy wypadkowej), więc
     # stopa 1,20 % z kartoteki. Ręcznie: 5652,00 × 1,20 % = 67,824, czyli 67,82 zł (przy 1,67 % byłoby 94,39 zł).
     cfg = _cfg(tmp_path, forma="jdg")

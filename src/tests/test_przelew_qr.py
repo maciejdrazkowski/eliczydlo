@@ -93,7 +93,7 @@ def _zasiej_profil_miesieczny(conn) -> None:
 
     podatki_profil.zapisz(
         conn,
-        obowiazuje_od=date(2026, 7, 14),
+        obowiazuje_od=date(2026, 1, 1),
         forma_opodatkowania="liniowy",
         status_vat="czynny",
         czestotliwosc_jpk="miesieczna",
@@ -396,6 +396,7 @@ def test_vat_kwartalny_kod_niesie_kwartal_i_jpk_v7k(tmp_path):
 
 def test_generuj_zdrowotna_bierze_rachunek_z_configu(tmp_path):
     cfg, conn = _config(tmp_path, rachunek_zus=RACHUNEK_ZUS)
+    _zasiej_profil_miesieczny(conn)
     try:
         wynik = uslugi_przelew_qr.generuj(
             cfg,
@@ -429,6 +430,7 @@ def test_generuj_zdrowotna_bez_ostrzezenia_gdy_nip_na_koncu_nrb(tmp_path):
     nrb = mikrorachunek.suma_kontrolna(korpus) + korpus
     assert nrb[-10:] == NIP_TESTOWY
     cfg, conn = _config(tmp_path, rachunek_zus=nrb)
+    _zasiej_profil_miesieczny(conn)
     try:
         wynik = uslugi_przelew_qr.generuj(
             cfg,
@@ -449,6 +451,7 @@ def test_generuj_zdrowotna_odmowa_bez_rachunku_w_configu(tmp_path):
     indywidualnie) — puste pole configu to KonfiguracjaError z instrukcją
     („skąd wziąć numer"), nigdy zgadnięty numer."""
     cfg, conn = _config(tmp_path)
+    _zasiej_profil_miesieczny(conn)
     try:
         with pytest.raises(KonfiguracjaError, match=r"rachunek_skladkowy"):
             uslugi_przelew_qr.generuj(
@@ -617,6 +620,7 @@ def test_cli_qr_przelew_zapisuje_i_wypisuje_wynik(tmp_path, capsys):
 
 def test_cli_qr_przelew_odmowa_bez_rachunku_zus(tmp_path, capsys):
     cfg, conn = _config(tmp_path)
+    _zasiej_profil_miesieczny(conn)
     conn.close()
 
     kod = _uruchom(

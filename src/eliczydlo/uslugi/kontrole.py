@@ -301,7 +301,8 @@ def prog_skali(
     Kontrola dotyczy WYŁĄCZNIE skali: inna forma (i zmiana formy w
     środku roku, której silnik nie liczy) to `None`, a nie pozycja —
     brak pozycji przy liniowym jest prawdą (próg skali go nie dotyczy),
-    nie milczeniem o czymś, co istnieje.
+    nie milczeniem o czymś, co istnieje. Brak profilu na dzień podnosi
+    `podatki.brak_profilu`: skrzynka zamienia go w pozycję „Zablokowane”.
 
     Miesiąc przekroczenia liczy się przeglądem miesięcy od
     `miesiac_startowy` do docelowego silnikiem `podatki.deklaracja` —

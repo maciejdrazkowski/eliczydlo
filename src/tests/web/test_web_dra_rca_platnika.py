@@ -22,7 +22,7 @@ import pytest
 from eliczydlo.kpir import model as kpir_model
 from eliczydlo.podatki import wplaty as podatki_wplaty
 from eliczydlo.uslugi import place as uslugi_place
-from tests.conftest import kontekst_testowy
+from tests.conftest import kontekst_testowy, oznacz_profil_vat
 from tests.test_zus_kedu_platnika import _anna_zatwierdzona, _pesel_nr, _umowa, _wlasciciel_jdg
 from tests.web.mapa_pokrycia import pokrywa_mutacje
 from tests.web.pomocnicze_miesiaca import TOKEN, liczba_dziennika, tekst_strony, uruchom_cli, wiersze
@@ -53,6 +53,7 @@ def _przygotuj(ustawienia, conn, *, z_osobami: bool = True) -> None:
     JDG wpada do KPiR."""
     if not kpir_model.czy_remanent_istnieje(conn, 2026, "poczatkowy"):
         kpir_model.zapisz_remanent_poczatkowy(conn, rok=2026, data_spisu=date(2026, 1, 1), wartosc=Decimal("0"))
+    oznacz_profil_vat(conn)
     _wlasciciel_jdg(conn)
     if z_osobami:
         _anna_zatwierdzona(ustawienia.cfg, conn, kontekst_testowy("DRA płatnika: lista płac"))

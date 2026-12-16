@@ -20,6 +20,7 @@ import pytest
 
 from eliczydlo.klienci import polecenia
 from eliczydlo.podatki import ubezpieczenie as podatki_ubezpieczenie
+from tests.conftest import oznacz_profil_vat
 from tests.web.mapa_pokrycia import pokrywa_mutacje
 from tests.web.pomocnicze_miesiaca import TOKEN, tekst_strony, uruchom_cli
 
@@ -40,6 +41,7 @@ def _data_urodzenia_z_peselu(podmiot_web: Path) -> None:
 
 
 def _platnik(conn, *, kod_tytulu: str = "05 10 00") -> None:
+    oznacz_profil_vat(conn)
     uid = podatki_ubezpieczenie.zapisz_ubezpieczonego(
         conn, imie="Jan", nazwisko="Platnikowy", pesel=PESEL_TESTOWY, rola="wlasciciel"
     )

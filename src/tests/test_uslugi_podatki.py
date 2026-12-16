@@ -21,7 +21,7 @@ from eliczydlo.core.config import Konfiguracja
 from eliczydlo.kpir import model as kpir_model
 from eliczydlo.podatki import deklaracja, stawki
 from eliczydlo.uslugi import podatki as uslugi_podatki
-from tests.conftest import zasiej_zbieg_tytulow
+from tests.conftest import oznacz_profil_vat, zasiej_zbieg_tytulow
 
 
 def _cfg(tmp_path) -> Konfiguracja:
@@ -65,6 +65,7 @@ def _przygotuj_dane(conn) -> None:
 
 
 def test_dane_zaliczki_zgadzaja_sie_co_do_grosza_z_wylicz_narastajaco(tmp_path, conn):
+    oznacz_profil_vat(conn, status_vat="niezarejestrowany")
     _przygotuj_dane(conn)
     cfg = _cfg(tmp_path)
 
@@ -82,6 +83,7 @@ def test_dane_zaliczki_zgadzaja_sie_co_do_grosza_z_wylicz_narastajaco(tmp_path, 
 
 
 def test_dane_zaliczki_wyjasniaja_zerowe_skladki_spoleczne(tmp_path, conn):
+    oznacz_profil_vat(conn, status_vat="niezarejestrowany")
     _przygotuj_dane(conn)
     cfg = _cfg(tmp_path)
 
@@ -94,6 +96,7 @@ def test_dane_zaliczki_wyjasniaja_zerowe_skladki_spoleczne(tmp_path, conn):
 
 
 def test_dane_zaliczki_mikrorachunek_nip_z_konfiguracji(tmp_path, conn):
+    oznacz_profil_vat(conn, status_vat="niezarejestrowany")
     _przygotuj_dane(conn)
     cfg = _cfg(tmp_path)
 
@@ -103,6 +106,7 @@ def test_dane_zaliczki_mikrorachunek_nip_z_konfiguracji(tmp_path, conn):
 
 
 def test_dane_zaliczki_rok_bez_stawek_rzuca_blad_czytelny(tmp_path, conn):
+    oznacz_profil_vat(conn, status_vat="niezarejestrowany")
     # Ekran Podatki (GUI) i CLI wołają tę samą funkcję — brak stawki_2028.py
     # ma dawać `podatki.brak_stawek_dla_roku` tu, zanim `deklaracja.wylicz_
     # narastajaco` cokolwiek policzy, niezależnie od tego, czy w KPIR są
@@ -113,6 +117,7 @@ def test_dane_zaliczki_rok_bez_stawek_rzuca_blad_czytelny(tmp_path, conn):
 
 
 def test_zaliczki_nalezne_wczesniej_sierpien_zero(tmp_path, conn):
+    oznacz_profil_vat(conn, status_vat="niezarejestrowany")
     # Sierpień to pierwszy miesiąc z przychodem: nie ma zaliczek należnych za
     # poprzednie miesiące, więc zaliczka bieżąca równa się narastającej.
     _przygotuj_dane(conn)
@@ -125,6 +130,7 @@ def test_zaliczki_nalezne_wczesniej_sierpien_zero(tmp_path, conn):
 
 
 def test_zastrzezenie_o_skladce_naleznej_idzie_z_domeny_nie_z_okna(tmp_path, conn):
+    oznacz_profil_vat(conn, status_vat="niezarejestrowany")
     # GUI nie ma pisać treści prawnych samo: okno
     # podaje/odbiera napisy, nigdy ich nie wylicza). Ostrzeżenie o tym, że
     # składka jest NALEŻNA, a nie zapłacona, musi być tym samym napisem, co

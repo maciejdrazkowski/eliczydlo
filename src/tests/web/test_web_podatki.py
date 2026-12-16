@@ -32,7 +32,7 @@ from tests.web.pomocnicze_miesiaca import (
     wiersze,
     zasiej_przychod,
 )
-from tests.conftest import zasiej_zbieg_tytulow
+from tests.conftest import oznacz_profil_vat, zasiej_zbieg_tytulow
 
 
 @pytest.fixture(autouse=True)
@@ -57,6 +57,7 @@ def _wplata(csrf, **nadpisania):
 def test_liczby_widoku_zgodne_z_adapterem(klient, csrf_sesji, ustawienia, baza_ksiegowa):
     # Dwa miesiące przychodu i wpłata za sierpień: zaliczka narastająco i zaliczka do zapłaty za wrzesień
     # to RÓŻNE liczby, więc pomyłka jednej z drugą zmieni widok.
+    oznacz_profil_vat(baza_ksiegowa)
     zasiej_przychod(ustawienia.cfg, baza_ksiegowa, okres="2026-08", kwota="5000.00")
     zasiej_przychod(ustawienia.cfg, baza_ksiegowa, rok_kompletny=True, z_remanentem_poczatkowym=False, kwota="3000.00")
     polecenia.zapisz_wplate(
@@ -142,6 +143,22 @@ def _tabela_progi(odp) -> str:
     return html[poczatek : html.index("</table>", poczatek)]
 
 
+def _profil_liniowy_na_2026(baza_ksiegowa) -> None:
+    """Wydruki liczą zaliczkę i składkę tylko z zapisanego profilu podatkowego;
+    bez niego odmawiają, więc testy liczenia zakładają profil jawnie."""
+    podatki_profil.zapisz(
+        baza_ksiegowa,
+        obowiazuje_od=date(2026, 1, 1),
+        forma_opodatkowania="liniowy",
+        status_vat="zwolniony",
+        czestotliwosc_jpk="miesieczna",
+        kod_urzedu_skarbowego="2213",
+        nazwa_urzedu="Urząd Skarbowy Testowy",
+        adres_urzedu="ul. Testowa 1, 00-001 Testowo",
+    )
+    baza_ksiegowa.commit()
+
+
 def _profil_i_trzy_zamkniete_miesiace(ustawienia, baza_ksiegowa, forma: str) -> None:
     """Profil na koniec roku i trzy zamknięte miesiące po 20 000 zł: dochód z księgi 60 000 zł
     (dolne oszacowanie), tempo 20 000 zł miesięcznie, przekroczenie 120 000 zł wypada w lipcu."""
@@ -206,6 +223,7 @@ def test_karta_progi_rok_bez_wartosci_to_nieznane_z_powodem(klient, csrf_sesji):
 
 
 def test_zrodla_regul_skladki_sa_na_stronie(klient, csrf_sesji, ustawienia, baza_ksiegowa):
+    oznacz_profil_vat(baza_ksiegowa)
     skladka = polecenia.pobierz_dane_skladki_zdrowotnej(ustawienia.cfg, baza_ksiegowa, OKRES, kontekst=kontekst())
     z_kluczem = [r for r in skladka.wyliczenie if r.klucz]
     assert z_kluczem
@@ -305,7 +323,8 @@ def _pobierz(klient, csrf, sciezka, token=TOKEN, **pola):
 
 
 @pokrywa_mutacje("zapisz_wydruk_zaliczki")
-def test_wydruk_zaliczki_jest_bajt_w_bajt_taki_jak_z_cli(klient, csrf_sesji, ustawienia, podmiot_web, capsys):
+def test_wydruk_zaliczki_jest_bajt_w_bajt_taki_jak_z_cli(klient, csrf_sesji, ustawienia, podmiot_web, capsys, baza_ksiegowa):
+    _profil_liniowy_na_2026(baza_ksiegowa)
     odp = _pobierz(klient, csrf_sesji, "/podatki/wydruk-zaliczki", miesiac=OKRES)
     assert odp.status_code == 200
     assert "attachment" in odp.headers["content-disposition"] and f"{OKRES}-zaliczka.md" in odp.headers["content-disposition"]
@@ -318,6 +337,7 @@ def test_wydruk_zaliczki_jest_bajt_w_bajt_taki_jak_z_cli(klient, csrf_sesji, ust
 
 @pokrywa_mutacje("zapisz_wydruk_pit36l")
 def test_wydruk_pit36l_jest_bajt_w_bajt_taki_jak_z_cli(klient, csrf_sesji, ustawienia, podmiot_web, capsys, baza_ksiegowa):
+    _profil_liniowy_na_2026(baza_ksiegowa)
     zasiej_przychod(ustawienia.cfg, baza_ksiegowa, rok_kompletny=True)
     odp = _pobierz(klient, csrf_sesji, "/podatki/wydruk-pit36l", rok="2026")
     assert odp.status_code == 200 and "2026-pit36l.md" in odp.headers["content-disposition"]
@@ -328,7 +348,8 @@ def test_wydruk_pit36l_jest_bajt_w_bajt_taki_jak_z_cli(klient, csrf_sesji, ustaw
 
 
 @pokrywa_mutacje("zapisz_wydruk_skladki")
-def test_wydruk_skladki_jest_bajt_w_bajt_taki_jak_z_cli(klient, csrf_sesji, ustawienia, podmiot_web, capsys):
+def test_wydruk_skladki_jest_bajt_w_bajt_taki_jak_z_cli(klient, csrf_sesji, ustawienia, podmiot_web, capsys, baza_ksiegowa):
+    _profil_liniowy_na_2026(baza_ksiegowa)
     odp = _pobierz(klient, csrf_sesji, "/podatki/wydruk-skladki", miesiac=OKRES)
     assert odp.status_code == 200
     kod, wyjscie = uruchom_cli(podmiot_web, capsys, "podatki", "wydruk-skladki", "--miesiac", OKRES)
@@ -336,6 +357,15 @@ def test_wydruk_skladki_jest_bajt_w_bajt_taki_jak_z_cli(klient, csrf_sesji, usta
     sciezka = Path(wyjscie.split(": ", 1)[1].strip())
     assert odp.content == sciezka.read_bytes()
     assert odp.headers["content-disposition"].count(sciezka.name) >= 1
+
+
+def test_wydruk_zaliczki_bez_profilu_odmawia_409(klient, csrf_sesji):
+    """Bez profilu podatkowego wydruk zaliczki nie zakłada formy liniowej:
+    odmowa domeny jako 409 z komunikatem, bez pliku."""
+    odp = _pobierz(klient, csrf_sesji, "/podatki/wydruk-zaliczki", miesiac=OKRES)
+
+    assert odp.status_code == 409
+    assert "Żaden profil podatkowy" in odp.text
 
 
 def test_wydruk_ze_zlym_wejsciem_albo_odmowa_domeny(klient, csrf_sesji):

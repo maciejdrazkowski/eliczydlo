@@ -16,7 +16,7 @@ from eliczydlo.dokumenty import model as dokumenty_model
 from eliczydlo.uslugi import dokumenty as uslugi_dokumenty
 from eliczydlo.uslugi import skrzynka
 from eliczydlo.uslugi import umowy as uslugi_umowy
-from tests.conftest import NIP_TESTOWY, kontekst_testowy, oznacz_podmiot
+from tests.conftest import NIP_TESTOWY, kontekst_testowy, oznacz_podmiot, oznacz_profil_vat
 
 DZISIAJ = date(2026, 10, 28)
 
@@ -40,6 +40,7 @@ def conn(tmp_path: Path):
     polaczenie = db.polacz(tmp_path / "test.db")
     db.migruj(polaczenie)
     oznacz_podmiot(polaczenie)
+    oznacz_profil_vat(polaczenie, status_vat="niezarejestrowany")
     yield polaczenie
     polaczenie.close()
 

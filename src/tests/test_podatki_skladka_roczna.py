@@ -70,14 +70,24 @@ def _profil(conn: sqlite3.Connection, **nadpisz) -> int:
     return podatki_profil.zapisz(conn, **pola)
 
 
-def _rok_2026_z_dochodami(conn: sqlite3.Connection, dochody: dict[str, str]) -> None:
+def _rok_2026_z_dochodami(
+    conn: sqlite3.Connection,
+    dochody: dict[str, str],
+    *,
+    forma_opodatkowania: str | None = "liniowy",
+) -> None:
     """Księga roku 2026 z remanentami zerowymi i podanymi przychodami.
 
-: remanent początkowy sam jest pozycją nr 1 księgi (`miesiac` =
+    Profil od 1.01.2026 w formie `forma_opodatkowania` (None: bez profilu,
+    wtedy test zapisuje go sam).
+
+    Remanent początkowy sam jest pozycją nr 1 księgi (`miesiac` =
     2026-07, z `data_spisu` niżej), więc `zamkniecie_roku.miesiace_roku`
     liczy zakres roku od lipca do grudnia NIEZALEŻNIE od tego, które
     miesiące mają przychody w `dochody` — stąd zamknięcie wszystkich
     miesięcy VII-XII tutaj, nie tylko tych z wpisem."""
+    if forma_opodatkowania is not None:
+        _profil(conn, forma_opodatkowania=forma_opodatkowania)
     kpir_model.zapisz_remanent_poczatkowy(
         conn, rok=2026, data_spisu=date(2026, 7, 14), wartosc=Decimal("0")
     )
@@ -266,6 +276,7 @@ def test_odmowa_gdy_rok_skladkowy_jeszcze_trwa(conn: sqlite3.Connection):
 
 
 def test_odmowa_gdy_rok_dochodu_bez_remanentu_koncowego(conn: sqlite3.Connection):
+    _profil(conn, forma_opodatkowania="liniowy")
     kpir_model.zapisz_remanent_poczatkowy(
         conn, rok=2026, data_spisu=date(2026, 7, 14), wartosc=Decimal("0")
     )
@@ -380,8 +391,7 @@ def test_skladki_miesieczne_uzywa_stawki_skala_gdy_profil_wskazuje_skale(
 ):
     """Przed ta funkcja liczyła KAŻDY miesiąc stawką liniowca (4,9%)
     niezależnie od profilu — to dokładnie ten defekt, który zamyka."""
-    _rok_2026_z_dochodami(conn, {"2026-07": "40000"})
-    _profil(conn, obowiazuje_od=date(2026, 1, 1), forma_opodatkowania="skala")
+    _rok_2026_z_dochodami(conn, {"2026-07": "40000"}, forma_opodatkowania="skala")
 
     miesiace = skladka_roczna.skladki_miesieczne(
         conn, rok_skladkowy=2026, miesiac_startowy="2026-07", dzis=PO_KONCU_OKRESU
@@ -403,6 +413,15 @@ def _polacz_z_kartoteka_od(tmp_path, od: date) -> sqlite3.Connection:
     db.migruj(polaczenie)
     zasiej_zbieg_tytulow(polaczenie, od=od)
     return polaczenie
+
+
+def test_wylicz_odmawia_gdy_caly_rok_jest_na_skali(conn: sqlite3.Connection):
+    """Rozliczenie ROCZNE (art. 79a ust. 1 pkt 2) jest dziś napisane
+    wyłącznie pod liniowca (nieukończone) — tylko naprawia tor
+    miesięczny, więc rozliczenie roczne dla skali musi ODMÓWIĆ, zamiast
+    po cichu zmieszać sumę miesięczną liczoną wg profilu ze wzorem
+    rocznym, który wciąż zakłada 4,9%."""
+    _rok_2026_z_dochodami(conn, {"2026-07": "40000"}, forma_opodatkowania="skala")
 
 
 def _rok_2026_pelny(conn: sqlite3.Connection, dochody: dict[str, str]) -> None:
@@ -429,6 +448,7 @@ def test_pelny_rok_liczy_dwanascie_miesiecy_z_kartoteki(tmp_path):
     Dochód 50 000 × 4,9% = 2 450,00 < 5 190,48, więc minimum wiąże.
     Liczenie z miesięcy roku składkowego (11) dałoby 4 757,94."""
     conn = _polacz_z_kartoteka_od(tmp_path, date(2026, 1, 1))
+    _profil(conn, forma_opodatkowania="liniowy")
     try:
         _rok_2026_pelny(conn, {"2026-06": "50000"})
         r = skladka_roczna.wylicz(
@@ -483,6 +503,7 @@ def test_termin_rozliczenia_i_wniosku_przesuwaja_sie_na_dzien_roboczy(tmp_path):
     za 2027 do 30.04.2028 (niedziela): 1.05.2028 jest świętem, więc zeznanie
     upływa 2.05.2028 (wtorek); miesiąc później to 2.06.2028 (piątek)."""
     conn = _polacz_z_kartoteka_od(tmp_path, date(2026, 1, 1))
+    _profil(conn, forma_opodatkowania="liniowy")
     try:
         _rok_2026_pelny(conn, {"2026-06": "50000"})
         r = skladka_roczna.wylicz(
@@ -502,7 +523,7 @@ def test_wylicz_odmawia_gdy_forma_zmienia_sie_w_trakcie_roku(conn: sqlite3.Conne
     """Rok składkowy z MIESZANĄ formą (część liniowy, część skala) też ma
     odmówić — `formy_wystepujace != {"liniowy"}` obejmuje mieszankę, nie
     tylko czystą skalę."""
-    _rok_2026_z_dochodami(conn, {"2026-07": "40000", "2026-10": "40000"})
+    _rok_2026_z_dochodami(conn, {"2026-07": "40000", "2026-10": "40000"}, forma_opodatkowania=None)
     _profil(
         conn,
         obowiazuje_od=date(2026, 1, 1),
@@ -532,7 +553,6 @@ def test_wylicz_dziala_normalnie_gdy_caly_rok_jawnie_liniowy(conn: sqlite3.Conne
     profilu) ma dalej dawać normalne rozliczenie roczne — nowa odmowa w
     `wylicz` nie ma się uruchamiać, gdy forma jest jednolicie liniowa."""
     _rok_2026_z_dochodami(conn, {"2026-07": "12000"})
-    _profil(conn, obowiazuje_od=date(2026, 1, 1), forma_opodatkowania="liniowy")
 
     r = skladka_roczna.wylicz(
         conn, rok_skladkowy=2026, miesiac_startowy="2026-07", dzis=PO_KONCU_OKRESU

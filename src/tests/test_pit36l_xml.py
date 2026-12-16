@@ -31,7 +31,7 @@ from eliczydlo.podatki.pit36l_roczny import DaneRoczneP36L
 from eliczydlo.bledy import PodatkiError
 from eliczydlo.podatki.wzory_pit36l import wzor_dla_roku
 from eliczydlo.uslugi import podatki as uslugi_podatki
-from tests.conftest import REPO_ROOT, zasiej_koszt_kpir, zasiej_zbieg_tytulow
+from tests.conftest import REPO_ROOT, oznacz_profil_vat, zasiej_koszt_kpir, zasiej_zbieg_tytulow
 
 _GOLDEN = REPO_ROOT / "src" / "tests" / "golden"
 _GOLDEN_2025 = _GOLDEN / "PIT-36L_2025_syntetyczny.xml"
@@ -304,12 +304,13 @@ def _przychod(conn: sqlite3.Connection, miesiac: str, kwota: str, nr: int) -> No
     )
 
 
-def _zbuduj_rok_2026(conn: sqlite3.Connection) -> None:
+def _zbuduj_rok_2026(conn: sqlite3.Connection, kod_urzedu: str = "0202") -> None:
     """Rok 2026 od 13.07: przychód co miesiąc (rośnie zaliczka narastająca),
     koszt 1 000 zł w sierpniu, remanenty zerowe, składka zapłacona w 2026
     za VII–XI, zaliczki zapłacone za VII–XI (grudniowe — w 2027, poza
     ewidencją tego testu)."""
     zasiej_zbieg_tytulow(conn)
+    oznacz_profil_vat(conn, kod_urzedu_skarbowego=kod_urzedu)
     kpir_model.zapisz_remanent_poczatkowy(
         conn, rok=2026, data_spisu=date(2026, 7, 14), wartosc=Decimal("0")
     )
@@ -407,9 +408,9 @@ def test_usluga_dwa_przebiegi_te_same_bajty(jdg):
     assert pierwszy == drugi
 
 
-@pytest.mark.parametrize(
-    "klucz", ["data_urodzenia", "adres_zamieszkania", "kod_urzedu_skarbowego"]
-)
+# Kod urzędu PIT-36L bierze się z profilu, nie z `config.toml`, więc brak klucza w configu
+# nie jest tu odmową konfiguracji (profil go zastępuje).
+@pytest.mark.parametrize("klucz", ["data_urodzenia", "adres_zamieszkania"])
 def test_brak_pola_konfiguracji_odmowa_z_nazwa_klucza_bez_pliku(tmp_path: Path, klucz: str):
     cfg = core_config.wczytaj(sciezka_config=_config(tmp_path, bez=klucz))
     conn = db.polacz(cfg.sciezka("baza_danych"))
@@ -441,7 +442,7 @@ def test_usluga_kod_0271_odmowa_bez_pliku(tmp_path: Path):
     cfg = core_config.wczytaj(sciezka_config=plik_config)
     conn = db.polacz(cfg.sciezka("baza_danych"))
     db.migruj(conn)
-    _zbuduj_rok_2026(conn)
+    _zbuduj_rok_2026(conn, kod_urzedu="0271")
 
     with pytest.raises(PodatkiError, match="nie przechodzi"):
         uslugi_podatki.zeznanie_pit36l_xml(cfg, conn, 2026, dzis=_DZIS)
@@ -724,6 +725,7 @@ def conn(tmp_path: Path):
     polaczenie = db.polacz(tmp_path / "test.db")
     db.migruj(polaczenie)
     zasiej_zbieg_tytulow(polaczenie)
+    oznacz_profil_vat(polaczenie, kod_urzedu_skarbowego="0202")
     yield polaczenie
     polaczenie.close()
 

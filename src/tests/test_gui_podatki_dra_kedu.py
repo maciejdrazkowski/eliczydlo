@@ -25,6 +25,7 @@ from eliczydlo.gui.screens.podatki import EkranPodatki
 from eliczydlo.gui.stan_aplikacji import StanAplikacji
 from eliczydlo.gui.watek_bazy import WatekBazy
 from eliczydlo.podatki import ubezpieczenie as podatki_ubezpieczenie
+from tests.conftest import oznacz_profil_vat
 from tests.test_gui_podatki_pit36l_xml import _cfg
 
 PESEL_TESTOWY = "44051401458"
@@ -38,6 +39,7 @@ def _ekran(qtbot, tmp_path: Path, pomost_zadan, *, kod_tytulu: str = "05 10 00")
     sciezka_bazy = tmp_path / "test.db"
     conn = db.polacz(sciezka_bazy)
     db.migruj(conn)
+    oznacz_profil_vat(conn)
     uid = podatki_ubezpieczenie.zapisz_ubezpieczonego(
         conn, imie="Jan", nazwisko="Platnikowy", pesel=PESEL_TESTOWY, rola="wlasciciel"
     )

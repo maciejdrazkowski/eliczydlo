@@ -14,6 +14,7 @@ from __future__ import annotations
 import pytest
 
 from tests.web.mapa_pokrycia import pokrywa_mutacje
+from tests.conftest import oznacz_profil_vat
 from tests.web.pomocnicze_miesiaca import (
     OKRES,
     TOKEN,
@@ -116,6 +117,7 @@ def test_odmowa_bez_rachunku_zus_to_409_bez_pliku(klient, csrf_sesji, ustawienia
     from tests.web.pomocnicze_miesiaca import zasiej_przychod
 
     zasiej_przychod(ustawienia.cfg, baza_ksiegowa)
+    oznacz_profil_vat(baza_ksiegowa)
     odp = _post(klient, csrf_sesji, "/platnosci/qr-przelew", okres=OKRES, rodzaj="skladka_zdrowotna")
     assert odp.status_code == 409
     assert "rachunek_skladkowy" in odp.text and "PUE/eZUS" in odp.text

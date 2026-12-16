@@ -357,44 +357,18 @@ def skladka_za_miesiac_skala(
 
 
 def forma_na_dzien(conn: sqlite3.Connection, dzien: date) -> str:
-    """Forma opodatkowania obowiązująca `dzien`, z rusztowaniem
-    tymczasowym na brak profilu.
+    """Forma opodatkowania obowiązująca `dzien`, z zapisanego profilu.
 
-    JEDYNE miejsce, które tak rozstrzyga formę — `wylicz_narastajaco`,
-    `generuj_wydruk` i `skladka_za_miesiac_wg_profilu` niżej wołają
-    WYŁĄCZNIE tę funkcję (wydzielone stąd właśnie po to, żeby
-    trzecie miejsce potrzebujące tej decyzji nie skopiowało rozgałęzienia
-    po raz kolejny — dwie kopie już tu były, w `wylicz_narastajaco` i
-    `generuj_wydruk`, zanim doszła trzecia potrzeba).
+    Brak profilu na `dzien` podnosi `podatki.brak_profilu` z
+    `profil.obowiazujacy`; formy zastępczej nie ma. Ustawa przy braku
+    oświadczenia daje skalę (art. 9a ust. 1 ustawy o PIT), ale program jej
+    nie wpisuje za podatnika: forma w zaliczce, składce, wydruku i rozliczeniu
+    rocznym pochodzi wyłącznie z profilu.
 
-    Publiczna (bez `_`) od: `podatki.pit36_roczny.wylicz` — CZWARTE
-    miejsce potrzebujące tej samej decyzji, tym razem w INNYM module —
-    woła ją stąd zamiast kopiować rozgałęzienie albo powielać `try/except
-    odmowy `podatki.brak_profilu` po raz trzeci. Import międzymodułowy (`podatki.
-    pit36_roczny` -> `podatki.deklaracja`) jest zgodny z kierunkiem
-    zależności `podatki -> podatki` (nie zabrania modułom
-    tej samej warstwy wołać się nawzajem, tylko odwracania `podatki ->
-    uslugi`/`podatki -> gui`)."""
-    try:
-        return podatki_profil.obowiazujacy(conn, dzien).forma_opodatkowania
-    except PodatkiError:
-        # RUSZTOWANIE Z TERMINEM, NIE DOCELOWE ZACHOWANIE.
-        # Domyślnie przyjęta forma opodatkowania jest zgadnięciem o
-        # skutkach finansowych — dokładnie tym, czego ten program
-        # gdzie indziej odmawia robić. Jedyne, co to tu usprawiedliwia:
-        # (a) tak liczył silnik PRZED, więc to nie jest nowe
-        # zgadywanie, tylko zachowane stare, i (b) jedyna dziś dostępna
-        # alternatywa — odmowa — zablokowałaby żywą bazę właściciela,
-        # w której nie ma ani jednego wiersza `profil_podatkowy`, czyli
-        # naprawa uczyniłaby program niezdatnym do użytku.
-        #
-        # zasieje `profil_podatkowy` migracją z dzisiejszego
-        # `config.toml`, więc "brak profilu" przestanie być osiągalne
-        # dla właściciela. Od tego momentu ten fallback ma ZNIKNĄĆ na
-        # rzecz odmowy — zostawienie go wtedy zamieniłoby udokumentowane
-        # rusztowanie w niezauważoną, trwałą furtkę do cichego
-        # zgadywania.
-        return "liniowy"
+    Jedyne miejsce rozstrzygające formę dla tych wyjść, więc odmowa jest
+    identyczna we wszystkich: `wylicz_narastajaco`, `generuj_wydruk`,
+    `skladka_za_miesiac_wg_profilu` i rozliczenia PIT-36 oraz PIT-36L."""
+    return podatki_profil.obowiazujacy(conn, dzien).forma_opodatkowania
 
 
 @dataclass(frozen=True)
@@ -517,10 +491,9 @@ def wylicz_narastajaco(
     Forma opodatkowania jest rozstrzygana RAZ, na pierwszy dzień
     `miesiac_docelowy`, przez `podatki.profil.obowiazujacy` — ten sam
     wzorzec ziarnistości co `modul` wyżej (rozstrzygnięty raz na cały
-    przebieg, nie miesiąc po miesiącu). Brak zapisanego profilu NIE jest
-    zgadniętą formą podatnika — to zachowanie sprzed wprowadzenia profili
-    (silnik liczy liniowo), zachowane dla wstecznej zgodności, dopóki
-    nikt nie zapisał profilu; gdy profil istnieje, silnik go słucha.
+    przebieg, nie miesiąc po miesiącu). Brak profilu na miesiąc docelowy
+    podnosi `podatki.brak_profilu` z `forma_na_dzien`; silnik nie liczy
+    wtedy zaliczki żadną formą zastępczą.
     Profil wskazujący ryczałt podnosi `podatki.forma_opodatkowania_nieobslugiwana`
     — stawka ryczałtu zależy od rodzaju działalności, którego profil dziś
     nie przechowuje, więc policzenie czegokolwiek byłoby zgadywaniem.

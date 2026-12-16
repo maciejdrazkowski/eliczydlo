@@ -49,25 +49,41 @@ def _profil(conn, **nadpisz):
     return podatki_profil.zapisz(conn, **pola)
 
 
-def test_brak_profilu_liczy_liniowo_bez_zmian(conn: sqlite3.Connection):
-    """Bez zapisanego profilu silnik ma liczyć DOKŁADNIE tak jak przed
-     — to NIE jest zgadnięta forma podatnika, to zachowanie kompatybilności
-    wstecz. Ten sam scenariusz i te same liczby co `test_podatki_deklaracja
-    .test_lipiec_sierpien_bez_sprzedazy_zaliczka_zero_skladka_minimum`."""
+def test_brak_profilu_odmawia_kodem(conn: sqlite3.Connection):
+    """Bez zapisanego profilu na dzień liczenia każde wyjście odmawia kodem
+    `podatki.brak_profilu`: zaliczka narastająco, wydruk PIT-36L i składka
+    zdrowotna nie dostają formy zastępczej. Przy liniowym profilu te same
+    liczby co przed zmianą są w `test_profil_liniowy_liczy_tak_samo_jak_brak_profilu`."""
     kpir_model.zapisz_remanent_poczatkowy(
         conn, rok=2026, data_spisu=date(2026, 7, 14), wartosc=Decimal("0")
     )
 
-    wynik = deklaracja.wylicz_narastajaco(conn, "2026-07", "2026-07")
+    with pytest.raises(PodatkiError) as blad:
+        deklaracja.wylicz_narastajaco(conn, "2026-07", "2026-07")
+    assert blad.value.kod == "podatki.brak_profilu"
+    # Odmowa podaje drogę wpisu profilu: okno, stronę i polecenie CLI.
+    assert "Kartoteki > Profile podatkowe" in str(blad.value)
+    assert "/profile-podatkowe" in str(blad.value)
+    assert "podatki profil zapisz" in str(blad.value)
 
-    assert wynik.skladka_zdrowotna == Decimal("432.54")
-    assert wynik.zaliczka_biezaca == Decimal("0")
+    with pytest.raises(PodatkiError) as blad:
+        deklaracja.generuj_wydruk(
+            conn,
+            miesiac_startowy="2026-07",
+            miesiac_docelowy="2026-07",
+            nip_firmy="1122003017",
+        )
+    assert blad.value.kod == "podatki.brak_profilu"
+
+    with pytest.raises(PodatkiError) as blad:
+        deklaracja.skladka_za_miesiac_wg_profilu(conn, "2026-08", skladki_spoleczne=Decimal("0"))
+    assert blad.value.kod == "podatki.brak_profilu"
 
 
-def test_profil_liniowy_liczy_tak_samo_jak_brak_profilu(conn: sqlite3.Connection):
-    """Profil zapisany jawnie jako 'liniowy' ma dać ten sam wynik co brak
-    profilu — to dowód, że gałąź 'liniowy' w `wylicz_narastajaco` nie
-    zmieniła zachowania."""
+def test_profil_liniowy_liczy_zaliczke_narastajaco(conn: sqlite3.Connection):
+    """Profil zapisany jawnie jako 'liniowy' daje golden z pola: przychód
+    sierpnia 5 000 zł × 19 % = 950 zł zaliczki narastająco, minimum
+    zdrowotnej w lipcu 432,54 zł."""
     kpir_model.zapisz_remanent_poczatkowy(
         conn, rok=2026, data_spisu=date(2026, 7, 14), wartosc=Decimal("0")
     )
@@ -88,7 +104,7 @@ def test_profil_liniowy_liczy_tak_samo_jak_brak_profilu(conn: sqlite3.Connection
     wynik = deklaracja.wylicz_narastajaco(conn, "2026-07", "2026-08")
 
     # Te same liczby co test_narastajaco_z_przychodem_w_drugim_miesiacu w
-    # test_podatki_deklaracja.py (bez profilu).
+    # test_podatki_deklaracja.py.
     assert wynik.skladka_zdrowotna == Decimal("432.54")
     assert wynik.zaliczka_narastajaco == Decimal("950")
 
@@ -208,12 +224,12 @@ def test_generuj_wydruk_odmawia_dla_profilu_skala(conn: sqlite3.Connection):
         )
 
 
-def test_generuj_wydruk_dziala_bez_zmian_bez_profilu(conn: sqlite3.Connection):
-    """Kontrola: wydruk dla braku profilu (== liniowy, jak przed) ma
-    dalej działać, nie odmawiać."""
+def test_generuj_wydruk_dziala_dla_profilu_liniowy(conn: sqlite3.Connection):
+    """Wydruk PIT-36L dla profilu liniowego nadal powstaje."""
     kpir_model.zapisz_remanent_poczatkowy(
         conn, rok=2026, data_spisu=date(2026, 7, 14), wartosc=Decimal("0")
     )
+    _profil(conn, forma_opodatkowania="liniowy")
     tresc = deklaracja.generuj_wydruk(
         conn,
         miesiac_startowy="2026-07",
@@ -249,10 +265,11 @@ def _z_dochodem_lipca(conn: sqlite3.Connection, kwota: str = "40000") -> None:
 def test_skladka_za_miesiac_wg_profilu_liniowy_zgadza_sie_ze_skladka_za_miesiac(
     conn: sqlite3.Connection,
 ):
-    """Bez profilu (== liniowy) wynik ma być identyczny z bezpośrednim
-    wywołaniem `skladka_za_miesiac` — dowód, że dyspozytor niczego nie
-    przelicza inaczej, tylko wybiera właściwą funkcję."""
+    """Profil liniowy: wynik ma być identyczny z bezpośrednim wywołaniem
+    `skladka_za_miesiac` — dowód, że dyspozytor niczego nie przelicza
+    inaczej, tylko wybiera właściwą funkcję."""
     _z_dochodem_lipca(conn)
+    _profil(conn, forma_opodatkowania="liniowy")
 
     bezposrednio = deklaracja.skladka_za_miesiac(conn, "2026-08", skladki_spoleczne=Decimal("0"))
     wg_profilu = deklaracja.skladka_za_miesiac_wg_profilu(

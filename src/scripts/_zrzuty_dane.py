@@ -219,11 +219,13 @@ def zasiej(cfg: core_config.Konfiguracja, sciezka_bazy: Path) -> None:
     uslugi_podmiot.zapewnij_podmiot(cfg, conn)
     nip_firmy = cfg.firma_nip
 
+    # Forma miesiąca liczy się z jego pierwszego dnia, więc profil zaczyna się od 1. dnia
+    # miesiąca rozpoczęcia, inaczej pierwszy miesiąc działalności nie miałby formy.
     polecenia.zapisz_profil_podatkowy(
         cfg,
         conn,
         kontekst=_kontekst_zasiewu(cfg, "profil podatkowy"),
-        obowiazuje_od_tekst=cfg.data_rozpoczecia.isoformat(),
+        obowiazuje_od_tekst=cfg.data_rozpoczecia.replace(day=1).isoformat(),
         forma_opodatkowania="liniowy",
         status_vat="czynny",
         czestotliwosc_jpk="miesieczna",

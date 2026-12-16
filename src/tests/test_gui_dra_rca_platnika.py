@@ -27,7 +27,7 @@ from eliczydlo.gui.watek_bazy import WatekBazy
 from eliczydlo.kpir import model as kpir_model
 from eliczydlo.podatki import wplaty as podatki_wplaty
 from eliczydlo.uslugi import place as uslugi_place
-from tests.conftest import kontekst_testowy, oznacz_podmiot
+from tests.conftest import kontekst_testowy, oznacz_podmiot, oznacz_profil_vat
 from tests.test_gui_podatki_pit36l_xml import _cfg
 from tests.test_zus_kedu_platnika import _anna_zatwierdzona, _umowa_anny, _wlasciciel_jdg
 
@@ -46,6 +46,7 @@ def _ekran(qtbot, tmp_path: Path, pomost_zadan, *, z_osobami: bool = True):
     conn = db.polacz(sciezka_bazy)
     db.migruj(conn)
     oznacz_podmiot(conn)
+    oznacz_profil_vat(conn)
     kontekst = kontekst_testowy("DRA płatnika: dane testowe")
     kpir_model.zapisz_remanent_poczatkowy(conn, rok=2026, data_spisu=date(2026, 1, 1), wartosc=Decimal("0"))
     _wlasciciel_jdg(conn)

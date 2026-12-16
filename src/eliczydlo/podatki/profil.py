@@ -580,8 +580,13 @@ def obowiazujacy(conn: sqlite3.Connection, na_dzien: date) -> ProfilPodatkowy:
     ).fetchone()
     if wiersz is None:
         raise PodatkiError(
-            f"Żaden profil podatkowy nie obejmuje dnia {na_dzien.isoformat()} — "
-            "program nie zna formy opodatkowania ani statusu VAT na ten dzień.", kod="podatki.brak_profilu"
+            f"Żaden profil podatkowy nie obejmuje dnia {na_dzien.isoformat()}: "
+            "program nie zna formy opodatkowania ani statusu VAT na ten dzień. "
+            "Załóż profil w oknie „Kartoteki > Profile podatkowe”, na stronie "
+            "/profile-podatkowe albo poleceniem `python -m eliczydlo podatki profil zapisz "
+            "--od RRRR-MM-DD --forma-opodatkowania FORMA --status-vat STATUS "
+            "--czestotliwosc-jpk CZESTOTLIWOSC --kod-urzedu-skarbowego KOD "
+            "--nazwa-urzedu NAZWA --adres-urzedu ADRES`.", kod="podatki.brak_profilu"
         )
     return _z_wiersza(wiersz)
 

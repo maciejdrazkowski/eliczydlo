@@ -28,6 +28,22 @@ def conn(tmp_path):
     polaczenie.close()
 
 
+def _profil_liniowy(conn: sqlite3.Connection) -> None:
+    """Profil liniowy od 1.01.2026 (jak firma na produkcji). Bez profilu program
+    odmawia liczenia zaliczki i składki, więc każdy test liczący je go zakłada."""
+    podatki_profil.zapisz(
+        conn,
+        obowiazuje_od=date(2026, 1, 1),
+        obowiazuje_do=None,
+        forma_opodatkowania="liniowy",
+        status_vat="czynny",
+        czestotliwosc_jpk="miesieczna",
+        kod_urzedu_skarbowego="1435",
+        nazwa_urzedu="Urząd Skarbowy Warszawa-Śródmieście",
+        adres_urzedu="ul. Marszałkowska 100/102",
+    )
+
+
 def test_zakres_miesiecy_obejmuje_granice_roku():
     assert deklaracja._zakres_miesiecy("2026-11", "2027-02") == [
         "2026-11",
@@ -45,6 +61,7 @@ def test_zakres_miesiecy_odwrocony_to_blad():
 def test_lipiec_sierpien_bez_sprzedazy_zaliczka_zero_skladka_minimum(
     conn: sqlite3.Connection,
 ):
+    _profil_liniowy(conn)
     # Scenariusz: remanent zerowy na 14.07.2026, ZERO wpisów
     # przychodowych/kosztowych w lipcu i sierpniu (sprzedaży nie było).
     kpir_model.zapisz_remanent_poczatkowy(
@@ -77,6 +94,7 @@ def test_lipiec_sierpien_bez_sprzedazy_zaliczka_zero_skladka_minimum(
 
 
 def test_narastajaco_z_przychodem_w_drugim_miesiacu(conn: sqlite3.Connection):
+    _profil_liniowy(conn)
     kpir_model.zapisz_remanent_poczatkowy(
         conn, rok=2026, data_spisu=date(2026, 7, 14), wartosc=Decimal("0")
     )
@@ -136,6 +154,7 @@ def test_wplacona_skladka_wchodzi_do_odliczenia_i_obniza_zaliczke(
     PRZED wprowadzeniem ewidencji wpłat. To jest dowód, że ewidencja nie
     zmieniła reguły podatkowej, tylko przestała zakładać zapłatę: przy
     faktycznej zapłacie odliczenie jest identyczne jak dawniej."""
+    _profil_liniowy(conn)
     kpir_model.zapisz_remanent_poczatkowy(
         conn, rok=2026, data_spisu=date(2026, 7, 14), wartosc=Decimal("0")
     )
@@ -189,6 +208,7 @@ def test_wplacona_skladka_wchodzi_do_odliczenia_i_obniza_zaliczke(
 
 
 def test_wylicz_narastajaco_rok_bez_stawek_rzuca_blad_czytelny(conn: sqlite3.Connection):
+    _profil_liniowy(conn)
     # Defekt naprawiony: silnik NIE może po cichu policzyć
     # zaliczki roku 2028 stawkami 2027 — brak stawki_2028.py ma dawać
     # twardy, czytelny błąd, zanim cokolwiek się policzy.
@@ -197,6 +217,7 @@ def test_wylicz_narastajaco_rok_bez_stawek_rzuca_blad_czytelny(conn: sqlite3.Con
 
 
 def test_generuj_wydruk_zawiera_kluczowe_kwoty(conn: sqlite3.Connection):
+    _profil_liniowy(conn)
     kpir_model.zapisz_remanent_poczatkowy(
         conn, rok=2026, data_spisu=date(2026, 7, 14), wartosc=Decimal("0")
     )
@@ -216,6 +237,7 @@ def test_generuj_wydruk_zawiera_kluczowe_kwoty(conn: sqlite3.Connection):
 def test_wydruk_nie_nazywa_skladki_zaplacona_i_ostrzega_o_odliczeniu(
     conn: sqlite3.Connection,
 ):
+    _profil_liniowy(conn)
     # Defekt: wydruk pisał "Zapłacona składka zdrowotna narastająco", choć
     # program NIE ma źródła danych o wpłatach do ZUS — liczy wyłącznie
     # składkę należną. Przy dodatnim dochodzie i niezapłaconej składce
@@ -258,6 +280,7 @@ def test_wydruk_nie_nazywa_skladki_zaplacona_i_ostrzega_o_odliczeniu(
 
 
 def test_wydruk_nie_nazywa_zaliczek_zaplaconymi(conn: sqlite3.Connection):
+    _profil_liniowy(conn)
     # Bliźniak defektu ze składką: rubryka "Zaliczka zapłacona w
     # poprzednich miesiącach" była wynikiem przeliczenia księgi, nie
     # odczytem wpłat na mikrorachunek (program nie zna jego stanu).
@@ -312,6 +335,7 @@ def test_skladka_idzie_od_dochodu_miesiaca_poprzedniego(conn: sqlite3.Connection
     Kwoty dobrane tak, żeby obie reguły dawały różne liczby — przy dochodzie
     poniżej progu minimum (poniżej 8 827,35 zł) jedna i druga wychodzą na to
     samo 432,54 zł i test niczego by nie dowodził."""
+    _profil_liniowy(conn)
     kpir_model.zapisz_remanent_poczatkowy(
         conn, rok=2026, data_spisu=date(2026, 7, 14), wartosc=Decimal("0")
     )
@@ -346,6 +370,7 @@ def test_pierwszy_miesiac_dzialalnosci_idzie_z_minimum(conn: sqlite3.Connection)
     """Poprzednika w księdze nie ma, bo działalności jeszcze nie było —
     podstawa zerowa, składka z minimum. Tak liczy to ZUS i tak samo wyjdzie
     tu nawet przy wysokim przychodzie pierwszego miesiąca."""
+    _profil_liniowy(conn)
     kpir_model.zapisz_remanent_poczatkowy(
         conn, rok=2026, data_spisu=date(2026, 7, 14), wartosc=Decimal("0")
     )
@@ -369,6 +394,7 @@ def test_styczen_bierze_podstawe_z_grudnia_a_minimum_ze_swojego_roku_skladkowego
     w tej księdze nie ma. Reguła minimum rozstrzyga się po miesiącu, ZA
     który składka jest należna, a nie po miesiącu, z którego pochodzi
     dochód."""
+    _profil_liniowy(conn)
     kpir_model.zapisz_remanent_poczatkowy(
         conn, rok=2026, data_spisu=date(2026, 1, 1), wartosc=Decimal("0")
     )
@@ -389,6 +415,7 @@ def test_wydruk_nazywa_miesiac_podstawy_skladki(conn: sqlite3.Connection):
     """Wydruk pokazywał „Dochód za {miesiąc} (podstawa naliczenia)" z
     dochodem miesiąca bieżącego — czytelnik dostawał kwotę składki, której
     nie dało się odtworzyć z żadnej liczby w tej samej tabeli."""
+    _profil_liniowy(conn)
     kpir_model.zapisz_remanent_poczatkowy(
         conn, rok=2026, data_spisu=date(2026, 7, 14), wartosc=Decimal("0")
     )
@@ -414,6 +441,7 @@ def test_styczen_liczy_sie_od_niezerowego_grudnia(conn: sqlite3.Connection):
     Test na niezerowej kwocie świadomie: przy pustym grudniu przechodzi
     także implementacja, która nigdy nie sięga do księgi wstecz i po prostu
     podstawia zero dla pierwszego miesiąca zakresu."""
+    _profil_liniowy(conn)
     kpir_model.zapisz_remanent_poczatkowy(
         conn, rok=2026, data_spisu=date(2026, 7, 14), wartosc=Decimal("0")
     )
@@ -436,6 +464,7 @@ def test_wydruk_bierze_minimum_z_miesiaca_a_nie_ze_stalej_roku(conn: sqlite3.Con
     Wydruk za 2026-01 pokazywał „nie mniej niż 432,54 zł" przy składce
     policzonej z minimum 314,96 zł — dwa odczyty tego samego przepisu w
     jednej tabeli."""
+    _profil_liniowy(conn)
     kpir_model.zapisz_remanent_poczatkowy(
         conn, rok=2026, data_spisu=date(2026, 1, 1), wartosc=Decimal("0")
     )
@@ -457,6 +486,7 @@ def test_wydruk_nie_udaje_ze_miesiac_przed_startem_mial_zerowy_dochod(
 ):
     """Czerwiec 2026 nie jest miesiącem o zerowym dochodzie, tylko
     miesiącem, w którym firmy nie było."""
+    _profil_liniowy(conn)
     kpir_model.zapisz_remanent_poczatkowy(
         conn, rok=2026, data_spisu=date(2026, 7, 14), wartosc=Decimal("0")
     )

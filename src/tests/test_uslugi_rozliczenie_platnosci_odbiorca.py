@@ -30,7 +30,7 @@ import pytest
 from eliczydlo.bledy import KonfiguracjaError
 from eliczydlo.core import config as core_config, db
 from eliczydlo.uslugi import rozliczenie as uslugi_rozliczenie
-from tests.conftest import NIP_TESTOWY, zasiej_zbieg_tytulow
+from tests.conftest import NIP_TESTOWY, oznacz_profil_vat, zasiej_zbieg_tytulow
 
 OKRES = "2026-08"
 
@@ -63,56 +63,40 @@ def _cfg_conn(tmp_path: Path, *, kod_urzedu_skarbowego: str | None) -> tuple[cor
     conn = db.polacz(tmp_path / "dane" / "k.db")
     db.migruj(conn)
     zasiej_zbieg_tytulow(conn)
+    # Odbiorca urzędu bierze kod z profilu. Bez profilu PIT i VAT to odmowa bez odbiorcy.
+    if kod_urzedu_skarbowego is not None:
+        oznacz_profil_vat(conn, kod_urzedu_skarbowego=kod_urzedu_skarbowego)
     return cfg, conn
 
 
-def test_kod_z_wykazu_daje_prawdziwa_nazwe_urzedu(tmp_path: Path):
+def test_odbiorca_z_profilu_niesie_nazwe_i_adres(tmp_path: Path):
+    """Odbiorca PIT i VAT to urząd z profilu (nazwa i adres), a składka ić do ZUS."""
     cfg, conn = _cfg_conn(tmp_path, kod_urzedu_skarbowego="0202")
     try:
         wynik = uslugi_rozliczenie.platnosci_miesiaca(cfg, conn, OKRES)
         pit, skladka, vat = wynik.pozycje
 
-        assert pit.odbiorca == "URZĄD SKARBOWY W BOLESŁAWCU"
-        assert vat.odbiorca == "URZĄD SKARBOWY W BOLESŁAWCU"
+        assert pit.odbiorca == "Urząd Skarbowy Testowy, ul. Testowa 1, 00-001 Warszawa"
+        assert vat.odbiorca == "Urząd Skarbowy Testowy, ul. Testowa 1, 00-001 Warszawa"
         # Składka idzie do ZUS, nie do urzędu skarbowego — jej nie dotyczy.
         assert skladka.odbiorca == ""
     finally:
         conn.close()
 
 
-def test_kod_spoza_wykazu_niesie_komunikat_nie_pusty_string_nie_wyjatek(tmp_path: Path):
-    cfg, conn = _cfg_conn(tmp_path, kod_urzedu_skarbowego="9999")
-    try:
-        wynik = uslugi_rozliczenie.platnosci_miesiaca(cfg, conn, OKRES)
-        pit, _skladka, vat = wynik.pozycje
-
-        for odbiorca in (pit.odbiorca, vat.odbiorca):
-            assert odbiorca != ""
-            assert "9999" in odbiorca
-            assert "brak w wykazie" in odbiorca
-    finally:
-        conn.close()
-
-
-def test_kod_pusty_niesie_komunikat_o_braku_konfiguracji_rozny_od_braku_w_wykazie(
+def test_kod_pusty_niesie_komunikat_o_braku_profilu_zamiast_wyjatku(
     tmp_path: Path,
 ):
-    """To jest stan `config.toml` repozytorium — nie
-    przypadek brzegowy. `KonfiguracjaError` z `cfg.kod_urzedu_skarbowego`
-    NIE MOŻE przebić się jako wyjątek z `platnosci_miesiaca` (ekran by
-    się wywrócił zamiast pokazać pozostałe pięć pozycji) i NIE MOŻE dać
-    tego samego tekstu co „kod spoza wykazu" — to są dwa różne fakty
-    (nic nie wpisano / coś wpisano, wykaz tego nie zna) i dwie różne
-    czynności naprawcze."""
+    """Bez profilu (a więc bez kodu urzędu) `platnosci_miesiaca` nie rzuca
+    wyjątkiem, tylko podaje pozycję PIT jako odmowę z powodem w nazwie.
+    Odmowa nie ma odbiorcy, bo nie ma kwoty do przelania."""
     cfg, conn = _cfg_conn(tmp_path, kod_urzedu_skarbowego=None)
     try:
         wynik = uslugi_rozliczenie.platnosci_miesiaca(cfg, conn, OKRES)
-        pit, _skladka, vat = wynik.pozycje
+        pit, _skladka, _vat = wynik.pozycje
 
-        for odbiorca in (pit.odbiorca, vat.odbiorca):
-            assert odbiorca != ""
-            assert "brak konfiguracji" in odbiorca
-            assert "brak w wykazie" not in odbiorca
+        assert "Żaden profil podatkowy" in pit.nazwa
+        assert pit.odbiorca == ""
     finally:
         conn.close()
 
