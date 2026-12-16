@@ -15,8 +15,11 @@ from __future__ import annotations
 import sqlite3
 from base64 import b64encode
 from dataclasses import dataclass
+from datetime import date
 from hashlib import sha256
 from typing import Literal
+
+from eliczydlo.podatki import przechowywanie
 
 RodzajDokumentu = Literal[
     "faktura_sprzedazy", "faktura_zakupu", "wyciag_bankowy", "upo", "inny"
@@ -239,16 +242,21 @@ def ustaw_nr_ksef(
 
 
 def zapomnij_o_encji(
-    conn: sqlite3.Connection, *, encja_typ: str, encja_id: int
+    conn: sqlite3.Connection, *, encja_typ: str, encja_id: int, na_dzien: date
 ) -> None:
-    """Usuwa wpis rejestru dla WŁASNEGO, jeszcze niewysłanego dokumentu.
+    """Usuwa wpis rejestru dla WŁASNEGO dokumentu faktury sprzedaży.
 
-    Jedyne zastosowanie: wznowienie przerwanego szkicu faktury sprzedaży,
-    gdzie XML powstaje na nowo i ma inne bajty. Ten sam kompromis, co
-    DELETE+INSERT na pozycjach faktury w `faktury/wystaw.py`: to są dane
-    robocze przed wysłaniem, nie zaksięgowany zapis. Dokumentu OBCEGO
-    (pobranego z KSeF, wczytanego ręcznie) nie usuwa się nigdy — po to
-    jest wersjonowanie."""
+    Zgłoszenie robocze (szkic, który nie wyszedł z programu) usuwa się bez
+    ograniczeń: wznowienie przerwanego szkicu buduje XML na nowo i ma inne
+    bajty. Ten sam kompromis, co DELETE+INSERT na pozycjach faktury w
+    `faktury/wystaw.py`. Faktura, która ma już numer i weszła do ksiąg albo
+    JPK, nie znika przed przedawnieniem zobowiązania: bramka
+    `podatki.przechowywanie` odmawia z przepisem i datą, od której wolno.
+    Dokumentu OBCEGO (pobranego z KSeF, wczytanego ręcznie) nie usuwa się
+    nigdy. Po to jest wersjonowanie."""
+    if encja_typ != "faktura_sprzedazy":
+        raise ValueError(f"zapomnij_o_encji obsługuje tylko fakturę sprzedaży, nie {encja_typ!r}")
+    przechowywanie.sprawdz_fakture_sprzedazy(conn, faktura_id=encja_id, na_dzien=na_dzien)
     conn.execute(
         "DELETE FROM dokument WHERE encja_typ = ? AND encja_id = ? AND nr_ksef IS NULL",
         (encja_typ, encja_id),
