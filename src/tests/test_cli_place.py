@@ -70,6 +70,10 @@ def _dodaj_umowe(repo, monkeypatch, pesel, *argv):
     return _uruchom(repo, "place", "umowa", "dodaj", *argv)
 
 
+def _osoba_umowy(repo: Path, umowa_id: int) -> int:
+    return int(_zapytaj(repo, "SELECT ubezpieczony_id FROM umowa_placowa WHERE id = ?", umowa_id)[0][0])
+
+
 def test_umowa_dodaj_zapisuje_wiersz_zakres_i_dziennik(repo, monkeypatch, capsys):
     assert _dodaj_umowe(
         repo, monkeypatch, PESEL_ANNA,
@@ -286,9 +290,10 @@ def test_zlecenie_w_liscie_bez_godzin_odmawia_przez_cli(repo, monkeypatch, capsy
     assert _zapytaj(repo, "SELECT COUNT(*) FROM pozycja_listy_plac")[0][0] == 0
 
 
-def test_zlecenie_w_zbiegu_z_etatem_zapisuje_godziny_i_podstawe_przez_cli(repo, monkeypatch):
+def test_zlecenie_w_zbiegu_z_etatem_czyta_podstawe_z_kartoteki_przez_cli(repo, monkeypatch):
     # Zbieg (art. 9 ust. 1a): zlecenie 3000 zł za 90 godz. (33,33 zł za godz. ≥ 31,40 zł z 2026 r.)
-    # i podstawa z etatu 4806 zł (minimum 2026). Zakres tylko zdrowotny: 9 % x 3000 = 270,00 zł.
+    # i podstawa z etatu 4806 zł (minimum 2026) z kartoteki podstaw tej osoby. Zakres tylko
+    # zdrowotny: 9 % x 3000 = 270,00 zł. Pozycja nie ma własnego pola podstawy.
     assert _dodaj_umowe(
         repo, monkeypatch, PESEL_STUDENTKA,
         "--imie", "Ewa", "--nazwisko", "Testowa", "--rodzaj", "umowa_zlecenia",
@@ -306,13 +311,17 @@ def test_zlecenie_w_zbiegu_z_etatem_zapisuje_godziny_i_podstawe_przez_cli(repo, 
         "--miesiac", "2026-11", "--data-wyplaty", "2026-12-10", "--numer", "11/2026",
     ) == 0
     assert _uruchom(
+        repo, "podatki", "podstawa-etatu", "--ubezpieczony", str(_osoba_umowy(repo, 1)),
+        "--od", "2026-11", "--kwota", "4806,00",
+    ) == 0
+    assert _uruchom(
         repo, "place", "lista", "pozycja", "--lista", "1", "--umowa", "1", "--brutto", "3000,00",
-        "--godziny", "90", "--podstawa-etatu", "4806,00",
+        "--godziny", "90",
     ) == 0
     assert tuple(_zapytaj(
         repo,
-        "SELECT podstawa_etatu, godziny, emerytalne_ubezpieczonego, zdrowotna FROM pozycja_listy_plac",
-    )[0]) == ("4806.00", "90.00", "0.00", "270.00")
+        "SELECT godziny, emerytalne_ubezpieczonego, zdrowotna FROM pozycja_listy_plac",
+    )[0]) == ("90.00", "0.00", "270.00")
 
 
 def test_zbieg_z_podstawa_ponizej_minimum_odmawia_przez_cli(repo, monkeypatch, capsys):
@@ -333,11 +342,48 @@ def test_zbieg_z_podstawa_ponizej_minimum_odmawia_przez_cli(repo, monkeypatch, c
         "--miesiac", "2026-11", "--data-wyplaty", "2026-12-10", "--numer", "11/2026",
     ) == 0
     assert _uruchom(
+        repo, "podatki", "podstawa-etatu", "--ubezpieczony", str(_osoba_umowy(repo, 1)),
+        "--od", "2026-11", "--kwota", "4000,00",
+    ) == 0
+    assert _uruchom(
         repo, "place", "lista", "pozycja", "--lista", "1", "--umowa", "1", "--brutto", "3000,00",
-        "--godziny", "90", "--podstawa-etatu", "4000,00",
+        "--godziny", "90",
     ) == 1
     assert "niższa niż minimalne wynagrodzenie" in capsys.readouterr().out
     assert _zapytaj(repo, "SELECT COUNT(*) FROM pozycja_listy_plac")[0][0] == 0
+
+
+def test_zbieg_bez_podstawy_w_kartotece_odmawia_z_poleceniem_przez_cli(repo, monkeypatch, capsys):
+    # Pozycja nie ma pola podstawy z etatu, więc brak wpisu w kartotece to odmowa z poleceniem,
+    # które ten wpis dodaje. Flaga `--podstawa-etatu` została usunięta z CLI.
+    assert _dodaj_umowe(
+        repo, monkeypatch, PESEL_STUDENTKA,
+        "--imie", "Ewa", "--nazwisko", "Testowa", "--rodzaj", "umowa_zlecenia",
+        "--od", "2026-01-01", "--kod", "041100", "--kup", "procent20",
+        "--pit2", "nie", "--ppk", "nie_uczestniczy",
+        "--oswiadczenie", "zbieg_z_etatem", "--oswiadczenie-data", "2026-01-01",
+    ) == 0
+    assert _uruchom(
+        repo, "place", "stopa-wypadkowa", "dodaj",
+        "--od", "2026-01-01", "--stopa", "1,67",
+        "--podstawa", "art. 28 ust. 1 ustawy wypadkowej",
+    ) == 0
+    assert _uruchom(
+        repo, "place", "lista", "utworz",
+        "--miesiac", "2026-11", "--data-wyplaty", "2026-12-10", "--numer", "11/2026",
+    ) == 0
+    assert _uruchom(
+        repo, "place", "lista", "pozycja", "--lista", "1", "--umowa", "1", "--brutto", "3000,00",
+        "--godziny", "90",
+    ) == 1
+    wyjscie = capsys.readouterr().out
+    assert "podatki podstawa-etatu --ubezpieczony 1 --od 2026-11 --kwota KWOTA" in wyjscie
+    assert _zapytaj(repo, "SELECT COUNT(*) FROM pozycja_listy_plac")[0][0] == 0
+    with pytest.raises(SystemExit):
+        _uruchom(
+            repo, "place", "lista", "pozycja", "--lista", "1", "--umowa", "1", "--brutto", "3000,00",
+            "--podstawa-etatu", "4806,00",
+        )
 
 
 def test_dzielo_z_kup_tworcy_bez_skladek_przez_cli(repo, monkeypatch):
