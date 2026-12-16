@@ -31,7 +31,7 @@ from datetime import date
 from decimal import Decimal
 from pathlib import Path
 
-from eliczydlo.bledy import KonfiguracjaError, KpirError, NieprawidloweDaneError, PodatkiError
+from eliczydlo.bledy import BladProgramuError, KonfiguracjaError, KpirError, NieprawidloweDaneError, PodatkiError
 from eliczydlo.core import dziennik
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core.kontekst import Kontekst
@@ -52,7 +52,9 @@ from eliczydlo.podatki import (
     deklaracja,
     korekta,
     obliczenia,
+    pit36_dane,
     pit36_roczny,
+    pit36_xml,
     pit36l_roczny,
     pit36l_xml,
     rejestr_regul,
@@ -76,6 +78,7 @@ from eliczydlo.uslugi import faktury as uslugi_faktury
 from eliczydlo.uslugi import ksiegi_dokumenty as uslugi_ksiegi_dokumenty
 from eliczydlo.uslugi import kpir as uslugi_kpir
 from eliczydlo.uslugi import zamkniecie_okresu
+from eliczydlo.uslugi import zawieszenie as uslugi_zawieszenie
 from eliczydlo.uslugi import zwolnienie_vat as uslugi_zwolnienie_vat
 from eliczydlo.uslugi.wejscie import operacja
 from eliczydlo.zlozenia import model as zlozenia_model
@@ -273,6 +276,29 @@ def dane_zaliczki(cfg: Konfiguracja, conn: sqlite3.Connection, miesiac_docelowy:
     )
 
 
+def symbol_zaliczki_pit(cfg: Konfiguracja, conn: sqlite3.Connection, okres: str) -> str:
+    """Symbol zaliczki PIT za `okres` z formy opodatkowania obowiązującej w tym
+    miesiącu: liniowy to `PPL`, skala to `PIT` (wykaz, część II, Lp. 22 i Lp. 1).
+    Tym samym symbolem idzie kod QR i tytuł pozycji kroku 6, więc ekran i przelew
+    nie mogą się rozjechać. Zaliczka PIT jest podatkiem osoby fizycznej, więc spółka
+    dostaje odmowę KPiR, zanim cokolwiek się odczyta.
+
+    Brak profilu to odmowa z `podatki.brak_profilu`, a nie domyślna forma: symbol
+    z zgadniętej formy kieruje wpłatę na inne zobowiązanie."""
+    uslugi_kpir.wymagaj_kpir(cfg)
+    rok, miesiac = int(okres[:4]), int(okres[5:7])
+    forma = podatki_profil.obowiazujacy(conn, date(rok, miesiac, 1)).forma_opodatkowania
+    if forma == "liniowy":
+        return podatki_mikrorachunek.SYMBOL_ZALICZKA_PIT_LINIOWY
+    if forma == "skala":
+        return podatki_mikrorachunek.SYMBOL_ZALICZKA_PIT_SKALA
+    raise PodatkiError(
+        f"Forma opodatkowania „{forma}” za {okres} nie ma zaliczki PIT w wykazie: "
+        "symbol obsługuje podatek liniowy (PPL) i skalę (PIT).",
+        kod="podatki.forma_bez_zaliczki_pit",
+    )
+
+
 @dataclass(frozen=True)
 class WierszWplaty:
     """Jeden wiersz ewidencji wpłat, GOTOWY do wstawienia w tabelę okna.
@@ -351,7 +377,12 @@ def dane_ewidencji_wplat(
             for w in pozycje
         ),
         podsumowanie=f"Razem w {rok} r. — " + " · ".join(czesci),
-        rodzaje=tuple((kod, wplaty.NAZWY_RODZAJOW[kod]) for kod in rodzaje_do_podsumowania),
+        # Formularz wpłaty przyjmuje też dopłatę z zeznania. Ma okres roczny, więc nie
+        # wchodzi do podsumowania miesiąca (wiersz z zerem pod ewidencją byłby mylący).
+        rodzaje=tuple(
+            (kod, wplaty.NAZWY_RODZAJOW[kod])
+            for kod in (*rodzaje_do_podsumowania, wplaty.RODZAJ_DOPLATA_Z_ZEZNANIA)
+        ),
     )
 
 
@@ -415,6 +446,44 @@ def zapisz_wiersz_wplaty(
     return id_nowy
 
 
+#: Symbol formularza dopłaty z zeznania według formy opodatkowania na koniec roku.
+_SYMBOL_ZEZNANIA_WG_FORMY = {
+    "liniowy": podatki_mikrorachunek.SYMBOL_ZEZNANIE_PIT36L,
+    "skala": podatki_mikrorachunek.SYMBOL_ZEZNANIE_PIT36,
+    "ryczalt": podatki_mikrorachunek.SYMBOL_ZEZNANIE_PIT28,
+}
+
+
+def tytul_doplaty_z_zeznania(cfg: Konfiguracja, conn: sqlite3.Connection, rok: int) -> str:
+    """Tytuł przelewu dopłaty z zeznania za `rok`: symbol formularza zależny od formy
+    opodatkowania na koniec roku (liniowy PIT-36L, skala PIT-36, ryczałt PIT-28) i okres
+    roczny `RRR`. Brak profilu na koniec roku to odmowa, nie domyślna forma."""
+    uslugi_kpir.wymagaj_kpir(cfg)
+    profil = podatki_profil.obowiazujacy_na_koniec_roku(conn, rok)
+    symbol = _SYMBOL_ZEZNANIA_WG_FORMY.get(profil.forma_opodatkowania)
+    if symbol is None:
+        raise PodatkiError(
+            f"Forma opodatkowania „{profil.forma_opodatkowania}” nie ma formularza "
+            "zeznania, którego symbol program wpisuje w tytuł dopłaty.",
+            kod="podatki.doplata_forma",
+        )
+    return podatki_mikrorachunek.tytul_przelewu(symbol, rok=rok, roczny=True, nip=cfg.firma_nip)
+
+
+@dataclass(frozen=True)
+class WynikZapisuWplaty:
+    """Wynik `zapisz_wplate`: numer wiersza i to, co właściciel widzi po zapisie.
+
+    Dopłata z zeznania niesie tytuł przelewu, którym płaci się ją w banku. Gdy
+    tytułu nie da się ustalić (brak profilu na koniec roku), wpłata i tak zostaje
+    zapisana, a `zdanie` mówi dlaczego: wpłata jest faktem, tytuł tylko przelewem.
+    `zdanie` to jeden tekst dla konsoli, okna i strony."""
+
+    id: int
+    tytul_przelewu: str
+    zdanie: str
+
+
 def zapisz_wplate(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,
@@ -427,7 +496,7 @@ def zapisz_wplate(
     uwagi: str | None = None,
     plik: Path | None = None,
 ) -> int:
-    """Zapisuje wpłatę z napisów wpisanych w oknie albo w wierszu poleceń.
+    """Zapisuje wpłatę z napisów wpisanych w oknie albo w wierszu polecenia
 
     `plik` (opcjonalny) to potwierdzenie przelewu: kopia ląduje w
     `dane/zalaczniki/` (poza gitem, reguła twarda 1) przez rejestr
@@ -487,6 +556,58 @@ def zapisz_wplate(
             dokument_id=dokument_id,
             ponownie_uzyty=ponownie_uzyty,
         )
+
+
+def zapisz_wplate_i_tytul(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    rodzaj: str,
+    data_tekst: str,
+    okres: str,
+    kwota_tekst: str,
+    uwagi: str | None = None,
+    plik: Path | None = None,
+) -> WynikZapisuWplaty:
+    """`zapisz_wplate` i zdanie o tytule przelewu dla klientów: okno, strona i CLI
+    pokazują to samo po zapisie (`WynikZapisuWplaty.zdanie`). Wpłata zapisuje się tak
+    samo; tytuł czyta się dopiero po zatwierdzeniu transakcji, bo to tylko odczyt."""
+    id_wplaty = zapisz_wplate(
+        cfg,
+        conn,
+        kontekst=kontekst,
+        rodzaj=rodzaj,
+        data_tekst=data_tekst,
+        okres=okres,
+        kwota_tekst=kwota_tekst,
+        uwagi=uwagi,
+        plik=plik,
+    )
+    return _wynik_zapisu_wplaty(cfg, conn, id_wplaty, rodzaj=rodzaj, okres=okres.strip())
+
+
+def _wynik_zapisu_wplaty(
+    cfg: Konfiguracja, conn: sqlite3.Connection, id_wplaty: int, *, rodzaj: str, okres: str
+) -> WynikZapisuWplaty:
+    """Tytuł przelewu i zdanie po zapisie. Czyta tylko profil, więc działa po
+    zatwierdzeniu transakcji: odmowa tytułu nie cofa wpłaty."""
+    if rodzaj != wplaty.RODZAJ_DOPLATA_Z_ZEZNANIA:
+        return WynikZapisuWplaty(id=id_wplaty, tytul_przelewu="", zdanie="")
+    rok = int(okres[:4])
+    try:
+        tytul = tytul_doplaty_z_zeznania(cfg, conn, rok)
+    except BladProgramuError as blad:
+        return WynikZapisuWplaty(
+            id=id_wplaty,
+            tytul_przelewu="",
+            zdanie=f"Tytułu przelewu dopłaty za {rok} nie da się ustalić: {blad}",
+        )
+    return WynikZapisuWplaty(
+        id=id_wplaty,
+        tytul_przelewu=tytul,
+        zdanie=f"Tytuł przelewu dopłaty za {rok}: {tytul}.",
+    )
 
 
 def _zeznanie_obejmujace_wplate(
@@ -1484,6 +1605,8 @@ class ProfilPodatkowy:
     #: otwarty". Dla przeszłego `na_dzien` bieżący jest profil ówczesny,
     #: nawet zamknięty dziś kolejnym.
     biezacy: bool
+    #: Sposób wpłat ryczałtu (`miesieczna` albo `kwartalna`), z profilu.
+    wplaty_ryczaltu: str = "miesieczna"
 
 
 @dataclass(frozen=True)
@@ -1491,6 +1614,8 @@ class DaneProfiliPodatkowych:
     profile: tuple[ProfilPodatkowy, ...]
     biezacy_id: int | None
     ostrzezenie_silnika: str
+    #: Okresy zawieszenia z CEIDG (`uslugi.zawieszenie.lista`), od najwcześniejszego.
+    zawieszenia: tuple[uslugi_zawieszenie.Zawieszenie, ...]
 
 
 def dane_profili_podatkowych(
@@ -1514,6 +1639,7 @@ def dane_profili_podatkowych(
             nip_urzedu=p.nip_urzedu,
             metoda_kasowa=p.metoda_kasowa,
             biezacy=p.obowiazuje(na_dzien),
+            wplaty_ryczaltu=p.wplaty_ryczaltu,
         )
         for p in podatki_profil.lista(conn)
     )
@@ -1525,6 +1651,7 @@ def dane_profili_podatkowych(
         profile=profile,
         biezacy_id=biezacy_id,
         ostrzezenie_silnika=OSTRZEZENIE_PROFIL_NIE_STERUJE_SILNIKIEM,
+        zawieszenia=tuple(uslugi_zawieszenie.lista(conn)),
     )
 
 
@@ -1637,6 +1764,7 @@ def zapisz_profil_podatkowy(
     nip_urzedu: str | None = None,
     wylaczenia_art113: tuple[str, ...] | None = None,
     metoda_kasowa: bool | None = None,
+    wplaty_ryczaltu: str = "miesieczna",
 ) -> WynikZapisuProfilu:
     """`+ Dodaj profil` (kartoteka „Profile podatkowe") — zakłada profil OTWARTY
     (`obowiazuje_do=None`); baza odmówi
@@ -1666,6 +1794,7 @@ def zapisz_profil_podatkowy(
             nip_urzedu=nip_urzedu,
             wylaczenia_art113=wylaczenia_art113,
             metoda_kasowa=metoda_kasowa,
+            wplaty_ryczaltu=wplaty_ryczaltu,
         )
         dziennik.zapisz(
             conn,
@@ -1720,6 +1849,7 @@ def zaplanuj_zmiane_profilu(
     nip_urzedu: str | None = None,
     wylaczenia_art113: tuple[str, ...] | None = None,
     metoda_kasowa: bool | None = None,
+    wplaty_ryczaltu: str = "miesieczna",
 ) -> WynikZapisuProfilu:
     """`Zaplanuj zmianę profilu` — domyka bieżący otwarty
     profil dniem POPRZEDZAJĄCYM `obowiazuje_od_tekst` i zakłada nowy.
@@ -1750,6 +1880,7 @@ def zaplanuj_zmiane_profilu(
             nip_urzedu=nip_urzedu,
             wylaczenia_art113=wylaczenia_art113,
             metoda_kasowa=metoda_kasowa,
+            wplaty_ryczaltu=wplaty_ryczaltu,
         )
         dziennik.zapisz(
             conn,
@@ -3107,3 +3238,138 @@ def _zeznanie_pit36l_xml_zapisz(
         pozycje=pozycje,
         cel_zlozenia=cel_zlozenia,
     )
+
+
+@dataclass(frozen=True)
+class ZeznaniePit36Xml:
+    rok: int
+    sciezka: Path
+    sposob_rozliczenia: int
+    podatek_nalezny: Decimal
+    podatek_do_zaplaty: Decimal
+    nadplata: Decimal
+
+
+def zeznanie_pit36_xml(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    rok: int,
+    *,
+    dzis: date,
+) -> ZeznaniePit36Xml:
+    """Zeznanie PIT-36(32) w XML za `rok` (skala podatkowa, PIT/B i PIT/D, wspólne
+    rozliczenie z małżonkiem gdy wpisany w `pit36-dane`), zwalidowany XSD wzoru
+    PRZED zapisem. Program pliku nie wysyła.
+
+    Dane podatnika z config.toml (`[firma] nip`, `[podatnik]`), adres i małżonek
+    z tabeli `zeznanie_pit36_dane` (brak = odmowa), urząd z profilu na dzień
+    `dzis` (art. 45 ust. 1b ustawy o PIT). Plik:
+    `cfg.sciezka("biezace") / rok / "deklaracje" / "{rok}-pit36.xml"`. Po każdej
+    odmowie i błędzie poprzedni plik tego roku dostaje nazwę `.nieaktualny`.
+
+    """
+    uslugi_kpir.wymagaj_kpir(cfg)
+    sciezka_pliku = cfg.sciezka("biezace") / str(rok) / "deklaracje" / f"{rok}-pit36.xml"
+    try:
+        return _zeznanie_pit36_xml_zapisz(cfg, conn, rok, dzis, sciezka_pliku)
+    except BaseException as e:
+        try:
+            nieaktualny = oznacz_plik_nieaktualny(sciezka_pliku)
+        except OSError as blad_nazwy:
+            e.add_note(
+                f"Nie udało się zmienić nazwy {sciezka_pliku}: {blad_nazwy}, plik ma "
+                "stare kwoty, nie składaj go."
+            )
+        else:
+            if nieaktualny is not None:
+                e.add_note(
+                    f"Poprzedni plik zeznania za {rok} miał dane sprzed tego błędu albo "
+                    f"odmowy, więc zmieniono jego nazwę na {nieaktualny}, nie składaj go."
+                )
+        raise
+
+
+def _zeznanie_pit36_xml_zapisz(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    rok: int,
+    dzis: date,
+    sciezka_pliku: Path,
+) -> ZeznaniePit36Xml:
+    if pit36l_xml.zbycie_skladnika_w_roku(conn, rok):
+        raise PodatkiError(
+            f"W {rok} r. zaksięgowano zbycie składnika majątku. PIT/B wymaga wtedy "
+            "wydzielenia przychodów i kosztów zbycia (poz. 36 i 37 PIT/B), a roczny "
+            "silnik programu ich nie rozdziela, złóż zeznanie ręcznie z wydruku "
+            "`podatki pit36 --rok`.",
+            kod="podatki.zeznanie_nieobslugiwane",
+        )
+    try:
+        data_urodzenia = date.fromisoformat(str(cfg.podatnik_data_urodzenia))
+    except ValueError:
+        # Bez wartości w komunikacie: to dana osobowa, a komunikat idzie na stronę.
+        raise KonfiguracjaError(
+            "config.toml [podatnik] data_urodzenia: zły format RRRR-MM-DD.",
+            kod="konfiguracja.podatnik_data_urodzenia_format",
+        ) from None
+    dane_zeznania = pit36_dane.wczytaj(conn, rok)
+    kod_urzedu = podatki_profil.kod_urzedu_dla_okresu(
+        cfg,
+        conn,
+        pierwszy_dzien_okresu=dzis,
+        ostatni_dzien_okresu=dzis,
+        data_wytworzenia=dzis,
+    )
+    podatnik = pit36_xml.DanePodatnikaP36(
+        nip=cfg.firma_nip,
+        imie=cfg.podatnik_imie,
+        nazwisko=cfg.podatnik_nazwisko,
+        data_urodzenia=data_urodzenia,
+        adres=dane_zeznania.adres,
+        kod_urzedu=kod_urzedu,
+    )
+    zaliczki = pit36l_xml.zaliczki_miesieczne(conn, rok)
+    obl = pit36_xml.wylicz(conn, rok, zaliczki, malzonek=dane_zeznania.malzonek)
+    xml = pit36_xml.buduj_xml(
+        obl,
+        podatnik,
+        dane_zeznania.malzonek,
+        rok=rok,
+        katalog_xsd=cfg.sciezka("xsd"),
+    )
+
+    sciezka_pliku.parent.mkdir(parents=True, exist_ok=True)
+    tymczasowy = sciezka_pliku.with_name(sciezka_pliku.name + ".tmp")
+    tymczasowy.write_bytes(xml)
+    os.replace(tymczasowy, sciezka_pliku)
+    return ZeznaniePit36Xml(
+        rok=rok,
+        sciezka=sciezka_pliku,
+        sposob_rozliczenia=obl.sposob_rozliczenia,
+        podatek_nalezny=obl.poz["P_306"],
+        podatek_do_zaplaty=obl.podatek_do_zaplaty,
+        nadplata=obl.nadplata,
+    )
+
+
+def zapisz_dane_pit36(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    rok: int,
+    *,
+    adres: pit36_xml.AdresPolski,
+    malzonek: pit36_xml.DaneMalzonkaP36 | None,
+) -> None:
+    """Wpisuje adres i małżonka do zeznania za `rok` (migracja 0120). Kwoty
+    małżonka w groszach, zaliczka pobrana w pełnych złotych; grosze w zaliczce to
+    odmowa, bo pozycja wzoru jest w pełnych złotych. Dane są zeznania osoby fizycznej,
+    więc spółka dostaje odmowę przed zapisem (`wymagaj_kpir`)."""
+    uslugi_kpir.wymagaj_kpir(cfg)
+    if malzonek is not None and malzonek.zaliczka_pobrana != malzonek.zaliczka_pobrana.quantize(Decimal("1")):
+        raise PodatkiError(
+            f"Zaliczka pobrana przez płatnika małżonka ({malzonek.zaliczka_pobrana} zł) ma grosze, "
+            "a pozycja zeznania jest w pełnych złotych. Wpisz kwotę z PIT-11 w pełnych złotach.",
+            kod="podatki.zeznanie_nieobslugiwane",
+        )
+    with transakcja(conn):
+        pit36_dane.zapisz(conn, rok, pit36_dane.DanePitZeznania(adres=adres, malzonek=malzonek))

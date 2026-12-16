@@ -16,6 +16,7 @@ from eliczydlo.core import db
 from eliczydlo.kpir import model as kpir_model
 from eliczydlo.kpir import srodki_trwale, zamkniecie, zamkniecie_roku
 from eliczydlo.podatki import deklaracja, skladka_roczna
+from eliczydlo.podatki import profil as podatki_profil
 from tests.conftest import zasiej_zbieg_tytulow
 
 @pytest.fixture
@@ -23,6 +24,17 @@ def conn(tmp_path):
     polaczenie = db.polacz(tmp_path / "test.db")
     db.migruj(polaczenie)
     zasiej_zbieg_tytulow(polaczenie)
+    # Liniowy od 2026: liczenie zaliczki i składki wymaga formy z profilu.
+    podatki_profil.zapisz(
+        polaczenie,
+        obowiazuje_od=date(2026, 1, 1),
+        forma_opodatkowania="liniowy",
+        status_vat="czynny",
+        czestotliwosc_jpk="miesieczna",
+        kod_urzedu_skarbowego="1435",
+        nazwa_urzedu="Urząd Skarbowy Warszawa-Śródmieście",
+        adres_urzedu="ul. Marszałkowska 100/102",
+    )
     kpir_model.zapisz_remanent_poczatkowy(
         polaczenie, rok=2026, data_spisu=date(2026, 7, 14), wartosc=Decimal("0")
     )

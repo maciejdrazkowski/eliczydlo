@@ -19,6 +19,7 @@ pytest.importorskip("PySide6", reason="test GUI wymaga PySide6 (extras `gui`)")
 pytestmark = pytest.mark.gui
 
 from datetime import date
+from decimal import Decimal
 
 import pytest
 
@@ -191,14 +192,8 @@ def test_okno_pokazuje_komu_i_ile_wlasciciel_jest_winien_za_miesiac(
 
 
 def test_okno_bez_kodu_urzedu_pokazuje_odmowe_nie_pustke(qtbot, tmp_path, pomost_zadan):
-    """Przypadek odwrotny do testu wyżej: `config.toml` bez `kod_urzedu
-    _skarbowego` -> `odbiorca_urzedu_skarbowego` NIE rzuca wyjątku (ten
-    sam zasada co: odmowa jest tekstem WYNIKU, nie wyjątkiem
-    przerywającym) — łapie własny `KonfiguracjaError` i zwraca zdanie
-    „brak konfiguracji: ...” wprost jako `odbiorca`. Ekran ma to zdanie
-    POKAZAĆ w kolumnie, nie ukryć za pustym polem — to dowodzi, że
-    kolumna „Odbiorca” w teście wyżej naprawdę NIESIE wynik, a nie
-    jest zawsze tym samym stałym napisem niezależnie od konfiguracji."""
+    """Bez profilu i bez kodu w `config.toml` ekran nie wywraca się: PIT jest odmową z
+    powodem w nazwie i bez odbiorcy, a odbiorca VAT mówi, czego brakuje, zamiast być pusty."""
     # Bez profilu: profil przesłoniłby kod z configu, a test sprawdza właśnie jego brak.
     cfg, watek, _ = _uruchom_watek(
         qtbot, pomost_zadan, tmp_path, kod_urzedu_skarbowego=None, z_profilem=False
@@ -209,10 +204,18 @@ def test_okno_bez_kodu_urzedu_pokazuje_odmowe_nie_pustke(qtbot, tmp_path, pomost
 
         _pokaz_i_czekaj(qtbot, ekran)
 
+        nazwy = [
+            ekran._tabela.item(w, _INDEKS_NAZWA).text() for w in range(ekran._tabela.rowCount())
+        ]
         odbiorcy = [
             ekran._tabela.item(w, _INDEKS_ODBIORCA).text() for w in range(ekran._tabela.rowCount())
         ]
-        assert "brak konfiguracji" in odbiorcy[0]
+        # Odmowa PIT niesie powód w nazwie i nie ma odbiorcy; składka nie idzie do urzędu.
+        assert "Żaden profil podatkowy" in nazwy[0]
+        assert odbiorcy[0] == "—"
+        # VAT bez profilu nie ma kwoty; powód odmowy niesie `powod_braku_kwoty` (kod QR), wiersz zostaje nazwany „VAT”.
+        assert nazwy[2] == "VAT"
+        # Odbiorca VAT pochodzi od urzędu, a gdy go brak, pozycja mówi, czemu, zamiast być pusta.
         assert "brak konfiguracji" in odbiorcy[2]
         assert odbiorcy[1] == "—"
     finally:
@@ -375,6 +378,32 @@ def _zasiej_vat_okresu(sciezka_bazy) -> None:
         conn.close()
 
 
+def _zasiej_przychod_okresu(sciezka_bazy) -> None:
+    """Przychód w `OKRES`: bez dochodu zaliczka PIT wychodzi 0 zł, a kod QR zaliczki odmawia
+    („nic nie zostało do zapłaty”), więc przycisk nie pokazałby podglądu."""
+    from eliczydlo.kpir import model as kpir_model
+
+    conn = db.polacz(sciezka_bazy)
+    try:
+        kpir_model.zapisz_remanent_poczatkowy(
+            conn, rok=ROK, data_spisu=date(ROK, 7, 14), wartosc=Decimal("0")
+        )
+        kpir_model.zaksieguj_przychod(
+            conn,
+            rok=ROK,
+            miesiac=OKRES,
+            data_zdarzenia=date(ROK, 8, 20),
+            kraj_kontrahenta="PL",
+            nip_kontrahenta="1111111111",
+            nazwa_kontrahenta="Gmina Testowa",
+            opis="Faktura testowa",
+            kwota_netto=Decimal("10000.33"),
+            nip_pracodawcow=[],
+        )
+    finally:
+        conn.close()
+
+
 def test_adapter_zapisz_kod_qr_przelewu_zapisuje_png(tmp_path, conn, kontekst):
     """`gui.polecenia.zapisz_kod_qr_przelewu` to TEN SAM adapter, który woła
     strona (CLI idzie wprost do `uslugi.przelew_qr.generuj`): plik PNG w
@@ -433,6 +462,48 @@ def test_przycisk_kod_qr_zapisuje_png_i_pokazuje_podglad(qtbot, tmp_path, pomost
         assert plik.read_bytes().startswith(b"\x89PNG\r\n\x1a\n")
         # przycisk wrócił do stanu aktywnego po zapisie
         assert przycisk.isEnabled()
+    finally:
+        watek.zatrzymaj()
+        watek.wait()
+
+
+def test_kod_qr_zaliczki_pit_niesie_tytul_z_symbolu_formy(qtbot, tmp_path, pomost_zadan, monkeypatch):
+    """Kod QR zaliczki PIT (przycisk w wierszu tabeli) niesie tytuł z tego samego źródła co
+    ekran: przy podatku liniowym symbol `PPL` (`uslugi.podatki.symbol_zaliczki_pit`)."""
+    from PySide6.QtCore import Qt
+
+    cfg, watek, sciezka_bazy = _uruchom_watek(qtbot, pomost_zadan, tmp_path)
+    _zasiej_przychod_okresu(sciezka_bazy)
+    try:
+        ekran = EkranPlatnosciMiesiaca(cfg, watek)
+        qtbot.addWidget(ekran)
+        _pokaz_i_czekaj(qtbot, ekran)
+
+        pokazane = []
+
+        class AtrapkaDialogu:
+            def __init__(self, wynik, *, tryb_zdalny, parent=None, obraz=None):
+                self.wynik = wynik
+                self.tryb_zdalny = tryb_zdalny
+                pokazane.append(self)
+
+            def exec(self):
+                return 0
+
+        monkeypatch.setattr(
+            "eliczydlo.gui.screens.platnosci_miesiaca._KodQRDialog", AtrapkaDialogu
+        )
+        wiersz_pit = next(
+            w
+            for w in range(ekran._tabela.rowCount())
+            if ekran._tabela.item(w, _INDEKS_NAZWA).text() == "PIT-36L"
+        )
+        przycisk = ekran._tabela.cellWidget(wiersz_pit, _INDEKS_KOD_QR)
+        assert przycisk is not None
+        qtbot.mouseClick(przycisk, Qt.MouseButton.LeftButton)
+        qtbot.waitUntil(lambda: bool(pokazane), timeout=5000)
+
+        assert pokazane[0].wynik.tytul == f"PPL 26M08 / NIP {cfg.firma_nip}"
     finally:
         watek.zatrzymaj()
         watek.wait()

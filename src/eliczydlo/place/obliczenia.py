@@ -136,6 +136,8 @@ class Stawki:
     samochod_pozostale: Decimal
     kup_procent_tworca: Decimal
     wniosek_31c_prog_dochodu: Decimal
+    stawka_ppk_pracodawcy: Decimal
+    stawka_ppk_uczestnika: Decimal
 
     def pomniejszenie_miesieczne(self, platnikow: int) -> Decimal:
         """Miesięczne pomniejszenie zaliczki z art. 31b: roczna kwota zmniejszająca podzielona
@@ -197,6 +199,8 @@ class Stawki:
             samochod_pozostale=r.wartosc(r.SAMOCHOD_PRYWATNY_POZOSTALE, na_dzien),
             kup_procent_tworca=r.wartosc(r.KUP_PROCENT_TWORCA, na_dzien),
             wniosek_31c_prog_dochodu=r.wartosc(r.WNIOSEK_31C_PROG_DOCHODU, na_dzien),
+            stawka_ppk_pracodawcy=r.wartosc(r.PPK_WPLATA_PRACODAWCY_STAWKA, na_dzien),
+            stawka_ppk_uczestnika=r.wartosc(r.PPK_WPLATA_UCZESTNIKA_STAWKA, na_dzien),
         )
 
 
@@ -235,6 +239,13 @@ class WynikPozycji:
     natura: Decimal
     #: KUP 50% z praw autorskich (art. 22 ust. 9 pkt 3) w części KUP pozycji; 0 bez udziału.
     kup_autorski: Decimal
+    #: Wpłata podstawowa pracodawcy (1,5%, art. 26 ust. 1 ustawy o PPK). Przychód pracownika
+    #: (art. 12 ust. 1 ustawy o PIT), więc wchodzi do podstawy zaliczki; nie wchodzi do podstawy E/R
+    #: (art. 26 ust. 5), a przez to do zdrowotnej (art. 81 ust. 1 ustawy o świadczeniach).
+    ppk_pracodawcy: Decimal
+    #: Wpłata podstawowa uczestnika (2%, art. 27 ust. 1). Potrącana z wynagrodzenia po
+    #: opodatkowaniu (art. 27 ust. 9), więc nie zmienia podstawy zaliczki, tylko netto.
+    ppk_uczestnika: Decimal
 
 
 #: Silniki samochodu służbowego z art. 12 ust. 2a: do 60 kW i elektryczny (albo wodorowy) wchodzą w
@@ -281,6 +292,7 @@ def wylicz(
     pit2_platnikow: int = 1,
     bez_zaliczki: bool = False,
     minimum_za_okres: Decimal | None = None,
+    ppk_uczestniczy: bool,
 ) -> WynikPozycji:
     """Kwoty jednej pozycji listy za PEŁNY miesiąc. Nieobecność wchodzi tylko przez
     `wynagrodzenie_chorobowe` (wynagrodzenie za czas choroby z listy), bez zmiany okresu.
@@ -301,6 +313,8 @@ def wylicz(
     miesiącem; od niego zależy, gdzie przebiega próg skali (art. 32 ust. 2 ustawy o PIT).
 
     `zwolniony` to przychód z art. 21 ust. 1 pkt 148, który liczy usługa z rocznego limitu.
+    `ppk_uczestniczy` to umowa z wpłatami PPK (tylko pracownik): wpłata pracodawcy wchodzi do
+    przychodu i podstawy zaliczki, wpłata uczestnika tylko do netto.
     `ryczalt` wybiera zaliczkę 12% z art. 30 ust. 1 pkt 5a zamiast skali.
 
     `brutto` to cały przychód pozycji, w tym `natura` (świadczenie w naturze: wchodzi do składek
@@ -361,6 +375,11 @@ def wylicz(
     # Bez zakresu składek nie ma ubezpieczenia (umowa o dzieło): zdrowotna też nie idzie.
     zdrowotna = _grosz(podstawa_zdrowotnej * stawki.stawka_zdrowotnej) if zakres else ZERO
 
+    # Wpłaty PPK liczy się od podstawy wymiaru E/R uczestnika (art. 2 pkt 40 ustawy o PPK), czyli bez
+    # wynagrodzenia za czas choroby; przy samym zdrowotnym podstawa wynosi zero i wpłat nie ma.
+    ppk_pracodawcy = _grosz(podstawa * stawki.stawka_ppk_pracodawcy) if ppk_uczestniczy else ZERO
+    ppk_uczestnika = _grosz(podstawa * stawki.stawka_ppk_uczestnika) if ppk_uczestniczy else ZERO
+
     if natura < ZERO or natura > brutto:
         raise ValueError("Świadczenie w naturze musi mieścić się w brutto pozycji.")
     if autorskie < ZERO or autorskie > brutto:
@@ -411,8 +430,8 @@ def wylicz(
         zaliczka = _zlote(przychod_opodatkowany * stawki.ryczalt_zlecenia_stawka)
     else:
         # Składki społeczne i KUP przypadające na część zwolnioną nie zmniejszają
-        # podstawy (art. 26 ust. 1 pkt 2 lit. b ustawy o PIT: odliczenia nie dotyczą
-        # składek, których podstawę stanowi przychód zwolniony). Część opodatkowaną
+        # podstawy (art. 26 ust. 1 pkt 2 ustawy o PIT, zdanie końcowe: odliczenia nie dotyczą
+        # składek, których podstawę wymiaru stanowi przychód zwolniony). Część opodatkowaną
         # obciążają w proporcji przychodu opodatkowanego do brutto.
         if zwolniony:
             udzial = przychod_opodatkowany / brutto
@@ -424,9 +443,10 @@ def wylicz(
         # Podstawa PIT: świadczenie pomniejszone o KUP i o składki społeczne
         # (art. 41 ust. 1 ustawy o PIT), zaokrąglona do pełnych złotych.
         # Zasiłek płatnika (art. 20 ust. 2 ustawy o PIT, przychód z innych źródeł) wchodzi do
-        # przychodu bez składek społecznych (art. 18 ust. 2 u.s.u.s.) i bez KUP.
+        # przychodu bez składek społecznych (art. 18 ust. 2 u.s.u.s.) i bez KUP. Wpłata PPK
+        # pracodawcy to przychód pracownika (art. 12 ust. 1 ustawy o PIT), więc też wchodzi do podstawy.
         podstawa_pit = _zlote(
-            przychod_opodatkowany + zasilek_platnika - spoleczne_pit - kwota_kup
+            przychod_opodatkowany + zasilek_platnika + ppk_pracodawcy - spoleczne_pit - kwota_kup
         )
         # Art. 32 ust. 2 pkt 1-3 ustawy o PIT: dochód narastająco do progu skali liczy się 12 %,
         # nadwyżka nad progiem w miesiącu przekroczenia i w kolejnych miesiącach 32 %. Pomniejszenie
@@ -448,8 +468,9 @@ def wylicz(
         )
         if bez_zaliczki:
             zaliczka = ZERO
-    # Netto to gotówka: natura nie jest wypłacana, więc odejmuje się ją od brutto.
-    netto = brutto - natura + zasilek_platnika - spoleczne_u - zdrowotna - zaliczka
+    # Netto to gotówka: natura nie jest wypłacana, więc odejmuje się ją od brutto. Wpłata PPK
+    # uczestnika potrącana jest z wynagrodzenia po opodatkowaniu (art. 27 ust. 9 ustawy o PPK).
+    netto = brutto - natura + zasilek_platnika - spoleczne_u - zdrowotna - zaliczka - ppk_uczestnika
 
     e_p = _grosz(podstawa_er * stawki.udzial_emerytalny_platnika) \
         if "emerytalne" in zakres else ZERO
@@ -499,7 +520,7 @@ def wylicz(
     else:
         fgsp = ZERO
 
-    koszt_pracodawcy = brutto + e_p + r_p + w_p + fp_fs + fgsp
+    koszt_pracodawcy = brutto + e_p + r_p + w_p + fp_fs + fgsp + ppk_pracodawcy
     return WynikPozycji(
         brutto=brutto,
         podstawa_spoeczna=podstawa,
@@ -523,4 +544,6 @@ def wylicz(
         zwolniony_art21=zwolniony,
         natura=natura,
         kup_autorski=kup_autorski,
+        ppk_pracodawcy=ppk_pracodawcy,
+        ppk_uczestnika=ppk_uczestnika,
     )

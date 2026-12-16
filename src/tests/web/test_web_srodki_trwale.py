@@ -21,6 +21,7 @@ from decimal import Decimal
 
 import pytest
 
+from eliczydlo.ksiegi import osoba
 from eliczydlo.core.kwoty import formatuj_procent, parsuj_kwote, parsuj_procent
 from eliczydlo.klienci import polecenia
 from eliczydlo.worker import petla
@@ -236,6 +237,7 @@ def test_odpis_spolki_idzie_dekretem_a_nie_wpisem_kpir(klient, konto, zegar, ust
     uslugi_ksiegi.otworz_okres_obrotowy(
         baza_ksiegowa, kontekst=_kontekst(ustawienia), nazwa=str(ROK), data_od=date(ROK, 1, 1), data_do=date(ROK, 12, 31)
     )
+    osoba.ustal(baza_ksiegowa, nazwa="Anna Testowa", od=date(ROK, 1, 1))
     uslugi_ksiegi.zasiej_plan_kont(baza_ksiegowa, kontekst=_kontekst(ustawienia), obowiazuje_od=date(ROK, 1, 1))
     uslugi_ksiegi.ustal_stawke_amortyzacji_bilansowej(
         baza_ksiegowa, kontekst=_kontekst(ustawienia), srodek_trwaly_id=srodek, stawka=Decimal("0.20")

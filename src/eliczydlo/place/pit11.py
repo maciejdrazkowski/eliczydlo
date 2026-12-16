@@ -27,6 +27,8 @@ class PozycjaRoku:
     brutto: Decimal
     #: Zasiłek płatnika (przychód z innych źródeł, art. 20 ust. 2 ustawy o PIT), 0 gdy brak.
     zasilek_platnika: Decimal
+    #: Wpłata PPK pracodawcy (przychód pracownika, art. 12 ust. 1 ustawy o PIT), 0 gdy brak.
+    ppk_pracodawcy: Decimal
     #: Ten sam zasiłek rozbity na kody RSA (kod, kwota), tak jak nalicza go lista; suma daje `zasilek_platnika`.
     zasilki: tuple[tuple[str, Decimal], ...]
     kup: Decimal
@@ -100,10 +102,15 @@ def dane_osoby(conn: sqlite3.Connection, ubezpieczony_id: int) -> tuple[str, str
 
 
 def pozycje_zatwierdzone_roku(conn: sqlite3.Connection, rok: int) -> list[PozycjaRoku]:
-    """Pozycje list ZATWIERDZONYCH z wypłatą w `rok` (przychód powstaje w dniu wypłaty)."""
-    wiersze = conn.execute(
-        "SELECT p.id, u.ubezpieczony_id, u.rodzaj, p.brutto, p.zasilek_platnika, p.kup, "
-        "p.emerytalne_ubezpieczonego, p.rentowe_ubezpieczonego, "
+    """Pozycje list ZATWIERDZONYCH z wypłatą w `rok` (przychód powstaje w dniu wypłaty).
+
+    Kolumny czytane są po nazwie (`sqlite3.Row`), więc dopisanie kolumny do SELECT nie przesuwa reszty.
+    """
+    kursor = conn.cursor()
+    kursor.row_factory = sqlite3.Row
+    wiersze = kursor.execute(
+        "SELECT p.id AS pozycja_id, u.ubezpieczony_id, u.rodzaj, p.brutto, p.zasilek_platnika, "
+        "p.ppk_pracodawcy, p.kup, p.emerytalne_ubezpieczonego, p.rentowe_ubezpieczonego, "
         "p.chorobowe_ubezpieczonego, p.zdrowotna, p.zaliczka, p.zwolniony_art21 "
         "FROM pozycja_listy_plac AS p "
         "JOIN lista_plac AS l ON l.id = p.lista_plac_id "
@@ -115,20 +122,23 @@ def pozycje_zatwierdzone_roku(conn: sqlite3.Connection, rok: int) -> list[Pozycj
     zasilki = _zasilki_pozycji(conn, rok)
     return [
         PozycjaRoku(
-            ubezpieczony_id=int(w[1]),
-            rodzaj=w[2],
-            brutto=Decimal(w[3]),
-            zasilek_platnika=Decimal(w[4]),
-            zasilki=zasilki.get(int(w[0]), ()),
-            kup=Decimal(w[5]),
+            ubezpieczony_id=int(w["ubezpieczony_id"]),
+            rodzaj=w["rodzaj"],
+            brutto=Decimal(w["brutto"]),
+            zasilek_platnika=Decimal(w["zasilek_platnika"]),
+            ppk_pracodawcy=Decimal(w["ppk_pracodawcy"]),
+            zasilki=zasilki.get(int(w["pozycja_id"]), ()),
+            kup=Decimal(w["kup"]),
             skladki_spoleczne=obliczenia.skladki_od_czesci_opodatkowanej(
-                Decimal(w[6]) + Decimal(w[7]) + Decimal(w[8]),
-                brutto=Decimal(w[3]),
-                zwolniony=Decimal(w[11]),
+                Decimal(w["emerytalne_ubezpieczonego"])
+                + Decimal(w["rentowe_ubezpieczonego"])
+                + Decimal(w["chorobowe_ubezpieczonego"]),
+                brutto=Decimal(w["brutto"]),
+                zwolniony=Decimal(w["zwolniony_art21"]),
             ),
-            zdrowotna=Decimal(w[9]),
-            zaliczka=int(Decimal(w[10])),
-            zwolniony=Decimal(w[11]),
+            zdrowotna=Decimal(w["zdrowotna"]),
+            zaliczka=int(Decimal(w["zaliczka"])),
+            zwolniony=Decimal(w["zwolniony_art21"]),
         )
         for w in wiersze
     ]

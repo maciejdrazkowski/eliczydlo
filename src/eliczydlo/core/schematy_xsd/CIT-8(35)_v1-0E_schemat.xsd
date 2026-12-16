@@ -1,0 +1,2453 @@
+<?xml version="1.0" encoding="UTF-8"?><xsd:schema xmlns:xsd="http://www.w3.org/2001/XMLSchema" xmlns:czbr="http://crd.gov.pl/xml/schematy/dziedzinowe/mf/2026/10/01/eD/CITBR/" xmlns:czd="http://crd.gov.pl/xml/schematy/dziedzinowe/mf/2026/10/01/eD/CITD/" xmlns:czf="http://crd.gov.pl/xml/schematy/dziedzinowe/mf/2026/10/01/eD/CITF/" xmlns:czip="http://crd.gov.pl/xml/schematy/dziedzinowe/mf/2026/10/01/eD/CITIP/" xmlns:czkw="http://crd.gov.pl/xml/schematy/dziedzinowe/mf/2026/10/01/eD/CITKW/" xmlns:czm="http://crd.gov.pl/xml/schematy/dziedzinowe/mf/2026/10/01/eD/CITM/" xmlns:czmit="http://crd.gov.pl/xml/schematy/dziedzinowe/mf/2026/10/01/eD/CITMIT/" xmlns:cznz="http://crd.gov.pl/xml/schematy/dziedzinowe/mf/2026/10/01/eD/CITNZI/" xmlns:czpd="http://crd.gov.pl/xml/schematy/dziedzinowe/mf/2026/10/01/eD/CITPD/" xmlns:czpm="http://crd.gov.pl/xml/schematy/dziedzinowe/mf/2026/10/01/eD/CITPM/" xmlns:czww="http://crd.gov.pl/xml/schematy/dziedzinowe/mf/2026/10/01/eD/CITWW/" xmlns:cz8o="http://crd.gov.pl/xml/schematy/dziedzinowe/mf/2026/10/01/eD/CIT8O/" xmlns:cz8s="http://crd.gov.pl/xml/schematy/dziedzinowe/mf/2026/10/01/eD/CIT8S/" xmlns:cz8sp="http://crd.gov.pl/xml/schematy/dziedzinowe/mf/2026/10/01/eD/CIT8SP/" xmlns:zcwt="http://crd.gov.pl/xml/schematy/dziedzinowe/mf/2026/10/01/eD/CITWOT/" xmlns:etd="http://crd.gov.pl/xml/schematy/dziedzinowe/mf/2022/09/13/eD/DefinicjeTypy/" xmlns:kk="http://crd.gov.pl/xml/schematy/dziedzinowe/mf/2026/08/11/eD/KodyKrajow/" xmlns:kus="http://crd.gov.pl/xml/schematy/dziedzinowe/mf/2022/01/05/eD/KodyUrzedowSkarbowych/" xmlns:ssr="http://crd.gov.pl/xml/schematy/dziedzinowe/mf/2026/09/10/eD/SSER/" xmlns:tns="http://crd.gov.pl/wzor/2026/10/16/14409/" xmlns:zzu="http://crd.gov.pl/xml/schematy/dziedzinowe/mf/2026/08/28/eD/ORDZU/" targetNamespace="http://crd.gov.pl/wzor/2026/10/16/14409/" elementFormDefault="qualified" attributeFormDefault="unqualified" xml:lang="pl">
+	<xsd:import namespace="http://crd.gov.pl/xml/schematy/dziedzinowe/mf/2026/10/01/eD/CITM/" schemaLocation="http://crd.gov.pl/xml/schematy/dziedzinowe/mf/2026/10/01/eD/CITM/CIT_M(2)_Z_v2-0E.xsd"/>
+	<xsd:import namespace="http://crd.gov.pl/xml/schematy/dziedzinowe/mf/2026/10/01/eD/CITPD/" schemaLocation="http://crd.gov.pl/xml/schematy/dziedzinowe/mf/2026/10/01/eD/CITPD/CIT_PD(2)_Z_v3-0E.xsd"/>
+	<xsd:import namespace="http://crd.gov.pl/xml/schematy/dziedzinowe/mf/2026/09/10/eD/SSER/" schemaLocation="http://crd.gov.pl/xml/schematy/dziedzinowe/mf/2026/09/10/eD/SSER/SSE-R(5)_Z_v12-0E.xsd"/>
+	<xsd:import namespace="http://crd.gov.pl/xml/schematy/dziedzinowe/mf/2026/10/01/eD/CIT8O/" schemaLocation="http://crd.gov.pl/xml/schematy/dziedzinowe/mf/2026/10/01/eD/CIT8O/CIT-8_O(20)_Z_v2-0E.xsd"/>
+	<xsd:import namespace="http://crd.gov.pl/xml/schematy/dziedzinowe/mf/2026/10/01/eD/CITBR/" schemaLocation="http://crd.gov.pl/xml/schematy/dziedzinowe/mf/2026/10/01/eD/CITBR/CIT_BR(10)_Z_v3-0E.xsd"/>
+	<xsd:import namespace="http://crd.gov.pl/xml/schematy/dziedzinowe/mf/2026/10/01/eD/CITD/" schemaLocation="http://crd.gov.pl/xml/schematy/dziedzinowe/mf/2026/10/01/eD/CITD/CIT-D(8)_Z_v3-0E.xsd"/>
+	<xsd:import namespace="http://crd.gov.pl/xml/schematy/dziedzinowe/mf/2026/10/01/eD/CITMIT/" schemaLocation="http://crd.gov.pl/xml/schematy/dziedzinowe/mf/2026/10/01/eD/CITMIT/CIT_MIT(3)_Z_v8-0E.xsd"/>
+	<xsd:import namespace="http://crd.gov.pl/xml/schematy/dziedzinowe/mf/2026/10/01/eD/CITNZI/" schemaLocation="http://crd.gov.pl/xml/schematy/dziedzinowe/mf/2026/10/01/eD/CITNZI/CIT_NZI(2)_Z_v9-0E.xsd"/>
+	<xsd:import namespace="http://crd.gov.pl/xml/schematy/dziedzinowe/mf/2026/10/01/eD/CIT8SP/" schemaLocation="http://crd.gov.pl/xml/schematy/dziedzinowe/mf/2026/10/01/eD/CIT8SP/CIT_8SP(7)_Z_v2-0E.xsd"/>
+	<xsd:import namespace="http://crd.gov.pl/xml/schematy/dziedzinowe/mf/2026/10/01/eD/CIT8S/" schemaLocation="http://crd.gov.pl/xml/schematy/dziedzinowe/mf/2026/10/01/eD/CIT8S/CIT_8S(7)_Z_v2-0E.xsd"/>
+	<xsd:import namespace="http://crd.gov.pl/xml/schematy/dziedzinowe/mf/2026/10/01/eD/CITWOT/" schemaLocation="http://crd.gov.pl/xml/schematy/dziedzinowe/mf/2026/10/01/eD/CITWOT/CIT_WOT(1)_Z_v2-0E.xsd"/>
+	<xsd:import namespace="http://crd.gov.pl/xml/schematy/dziedzinowe/mf/2026/10/01/eD/CITWW/" schemaLocation="http://crd.gov.pl/xml/schematy/dziedzinowe/mf/2026/10/01/eD/CITWW/CIT_WW(3)_Z_v7-0E.xsd"/>
+	<xsd:import namespace="http://crd.gov.pl/xml/schematy/dziedzinowe/mf/2026/10/01/eD/CITPM/" schemaLocation="http://crd.gov.pl/xml/schematy/dziedzinowe/mf/2026/10/01/eD/CITPM/CIT_PM(1)_Z_v8-0E.xsd"/>
+	<xsd:import namespace="http://crd.gov.pl/xml/schematy/dziedzinowe/mf/2026/10/01/eD/CITIP/" schemaLocation="http://crd.gov.pl/xml/schematy/dziedzinowe/mf/2026/10/01/eD/CITIP/CIT_IP(5)_Z_v3-0E.xsd"/>
+	<xsd:import namespace="http://crd.gov.pl/xml/schematy/dziedzinowe/mf/2026/10/01/eD/CITKW/" schemaLocation="http://crd.gov.pl/xml/schematy/dziedzinowe/mf/2026/10/01/eD/CITKW/CIT_KW(4)_Z_v3-0E.xsd"/>
+	<xsd:import namespace="http://crd.gov.pl/xml/schematy/dziedzinowe/mf/2026/10/01/eD/CITF/" schemaLocation="http://crd.gov.pl/xml/schematy/dziedzinowe/mf/2026/10/01/eD/CITF/CIT_F(1)_Z_v2-0E.xsd"/>
+	<xsd:import namespace="http://crd.gov.pl/xml/schematy/dziedzinowe/mf/2026/08/28/eD/ORDZU/" schemaLocation="http://crd.gov.pl/xml/schematy/dziedzinowe/mf/2026/08/28/eD/ORDZU/ORD-ZU(3)_v12-0E.xsd"/>
+	<xsd:import namespace="http://crd.gov.pl/xml/schematy/dziedzinowe/mf/2026/08/11/eD/KodyKrajow/" schemaLocation="http://crd.gov.pl/xml/schematy/dziedzinowe/mf/2026/08/11/eD/KodyKrajow/KodyKrajow_v14-0E.xsd"/>
+	<xsd:import namespace="http://crd.gov.pl/xml/schematy/dziedzinowe/mf/2022/09/13/eD/DefinicjeTypy/" schemaLocation="http://crd.gov.pl/xml/schematy/dziedzinowe/mf/2022/09/13/eD/DefinicjeTypy/StrukturyDanych_v12-0E.xsd"/>
+	<xsd:import namespace="http://crd.gov.pl/xml/schematy/dziedzinowe/mf/2022/01/05/eD/KodyUrzedowSkarbowych/" schemaLocation="http://crd.gov.pl/xml/schematy/dziedzinowe/mf/2022/01/05/eD/KodyUrzedowSkarbowych/KodyUrzedowSkarbowych_v8-0E.xsd"/>
+	<!--Podstawa prawna: Art. 27 ust. 1 ustawy z dnia 15 lutego 1992 r. o podatku dochodowym od osób prawnych, zwanej dalej „ustawą”.-->
+	<!-- -->
+	<!--Składający: Podatnicy wymienieni w art. 1 ustawy, w zakresie dochodów określonych w art. 3 ust. 1 (mający siedzibę lub zarząd na terytorium RP) oraz w art. 3 
+ust. 2 (niemający siedziby lub zarządu na terytorium RP) ustawy, z wyjątkiem: 
+- podatników uzyskujących przychody wyłącznie z tytułów wymienionych w art. 2 ust. 1 ustawy,
+- podatników zwolnionych od składania zeznania - art. 27 ust. 1 ustawy,
+- podatników niemających siedziby na terytorium RP, uzyskujących przychody, o których mowa w art. 21 i art. 22 ustawy, wyłącznie od płatników wymienionych w art. 26 ust. 1 ustawy 
+ oraz podatnicy wymienieni w art. 7aa ustawy (składający informację CIT/KW)-->
+	<!-- -->
+	<!--Termin składania: Do końca trzeciego miesiąca następnego roku (art. 27 ust. 1 ustawy).-->
+	<!-- -->
+	<!--Miejsce składania: Urząd skarbowy.-->
+	<!-- -->
+	<!--Rokiem podatkowym jest rok kalendarzowy lub w przypadku, o którym mowa w art. 8 ust. 1 ustawy, okres kolejnych dwunastu miesięcy, z uwzględnieniem art. 8 ust. 2, 2a, 3, 6 i 6a ustawy. W przypadku podatników, o których mowa w art. 7aa ust. 8 ustawy, w poz. 4 i 5 należy wpisać dzień przekształcenia, który jest pierwszym dniem roku podatkowego podatnika.-->
+	<!-- -->
+	<!--Ilekroć jest mowa o urzędzie skarbowym, w tym urzędzie skarbowym, do którego jest adresowane zeznanie - oznacza to urząd skarbowy, przy pomocy którego właściwy dla podatnika naczelnik urzędu skarbowego wykonuje swoje zadania.-->
+	<xsd:complexType name="TNaglowek">
+		<xsd:annotation>
+			<xsd:documentation>Nagłówek deklaracji</xsd:documentation>
+		</xsd:annotation>
+		<xsd:sequence>
+			<xsd:element name="KodFormularza">
+				<xsd:complexType>
+					<xsd:simpleContent>
+						<xsd:extension base="tns:TKodFormularza">
+							<xsd:attribute name="kodSystemowy" type="xsd:string" use="required" fixed="CIT-8 (35)"/>
+							<xsd:attribute name="kodPodatku" type="xsd:string" use="required" fixed="CIT"/>
+							<xsd:attribute name="rodzajZobowiazania" type="xsd:token" use="required" fixed="Z"/>
+							<xsd:attribute name="wersjaSchemy" type="xsd:string" use="required" fixed="1-0E"/>
+						</xsd:extension>
+					</xsd:simpleContent>
+				</xsd:complexType>
+			</xsd:element>
+			<xsd:element name="WariantFormularza">
+				<xsd:simpleType>
+					<xsd:restriction base="xsd:byte">
+						<xsd:enumeration value="35"/>
+					</xsd:restriction>
+				</xsd:simpleType>
+			</xsd:element>
+			<xsd:element name="CelZlozenia">
+				<xsd:complexType>
+					<xsd:simpleContent>
+						<xsd:extension base="etd:TCelZlozenia">
+							<xsd:attribute name="poz" type="xsd:string" use="required" fixed="P_7"/>
+						</xsd:extension>
+					</xsd:simpleContent>
+				</xsd:complexType>
+			</xsd:element>
+			<xsd:element name="OkresOd">
+				<xsd:complexType>
+					<xsd:simpleContent>
+						<xsd:extension base="tns:TLDataP">
+							<xsd:attribute name="poz" type="xsd:string" use="required" fixed="P_4"/>
+						</xsd:extension>
+					</xsd:simpleContent>
+				</xsd:complexType>
+			</xsd:element>
+			<xsd:element name="OkresDo">
+				<xsd:complexType>
+					<xsd:simpleContent>
+						<xsd:extension base="tns:TLDataP">
+							<xsd:attribute name="poz" type="xsd:string" use="required" fixed="P_5"/>
+						</xsd:extension>
+					</xsd:simpleContent>
+				</xsd:complexType>
+			</xsd:element>
+			<xsd:element name="KodUrzedu" type="kus:TKodUS"/>
+		</xsd:sequence>
+	</xsd:complexType>
+	<xsd:simpleType name="TKodFormularza">
+		<xsd:annotation>
+			<xsd:documentation>Symbol wzoru formularza</xsd:documentation>
+		</xsd:annotation>
+		<xsd:restriction base="xsd:string">
+			<xsd:enumeration value="CIT-8"/>
+		</xsd:restriction>
+	</xsd:simpleType>
+	<xsd:simpleType name="TTekstowy">
+		<xsd:annotation>
+			<xsd:documentation>Typ tekstowy do 2000 znaków</xsd:documentation>
+		</xsd:annotation>
+		<xsd:restriction base="etd:TTekstowy">
+			<xsd:maxLength value="2000"/>
+		</xsd:restriction>
+	</xsd:simpleType>
+	<xsd:simpleType name="TLDataP">
+		<xsd:annotation>
+			<xsd:documentation>Ograniczenie dla daty początku okresu</xsd:documentation>
+		</xsd:annotation>
+		<xsd:restriction base="etd:TData">
+			<xsd:minInclusive value="2026-01-01"/>
+		</xsd:restriction>
+	</xsd:simpleType>
+	<xsd:simpleType name="TKodPocztowy">
+		<xsd:annotation>
+			<xsd:documentation>Kod pocztowy</xsd:documentation>
+		</xsd:annotation>
+		<xsd:restriction base="xsd:string">
+			<xsd:pattern value="((\d{2})-(\d{3}))"/>
+		</xsd:restriction>
+	</xsd:simpleType>
+	<xsd:complexType name="TAdres1">
+		<xsd:annotation>
+			<xsd:documentation>Dane określające adres</xsd:documentation>
+		</xsd:annotation>
+		<xsd:choice>
+			<xsd:sequence>
+				<xsd:element name="AdresPol" type="tns:TAdresPolski1"/>
+			</xsd:sequence>
+			<xsd:sequence>
+				<xsd:element name="AdresZagr" type="tns:TAdresZagraniczny"/>
+			</xsd:sequence>
+		</xsd:choice>
+	</xsd:complexType>
+	<xsd:complexType name="TAdresPolski1">
+		<xsd:annotation>
+			<xsd:documentation>Informacje opisujące adres polski</xsd:documentation>
+		</xsd:annotation>
+		<xsd:sequence>
+			<xsd:element name="KodKraju">
+				<xsd:annotation>
+					<xsd:documentation>Kraj</xsd:documentation>
+				</xsd:annotation>
+				<xsd:simpleType>
+					<xsd:restriction base="kk:TKodKraju">
+						<xsd:enumeration value="PL"/>
+					</xsd:restriction>
+				</xsd:simpleType>
+			</xsd:element>
+			<xsd:element name="Wojewodztwo" type="etd:TJednAdmin">
+				<xsd:annotation>
+					<xsd:documentation>Województwo</xsd:documentation>
+				</xsd:annotation>
+			</xsd:element>
+			<xsd:element name="Powiat" type="etd:TJednAdmin">
+				<xsd:annotation>
+					<xsd:documentation>Powiat</xsd:documentation>
+				</xsd:annotation>
+			</xsd:element>
+			<xsd:element name="Gmina" type="etd:TJednAdmin">
+				<xsd:annotation>
+					<xsd:documentation>Gmina</xsd:documentation>
+				</xsd:annotation>
+			</xsd:element>
+			<xsd:element name="Ulica" type="etd:TUlica" minOccurs="0">
+				<xsd:annotation>
+					<xsd:documentation>Nazwa ulicy</xsd:documentation>
+				</xsd:annotation>
+			</xsd:element>
+			<xsd:element name="NrDomu" type="etd:TNrBudynku">
+				<xsd:annotation>
+					<xsd:documentation>Numer budynku</xsd:documentation>
+				</xsd:annotation>
+			</xsd:element>
+			<xsd:element name="NrLokalu" type="etd:TNrLokalu" minOccurs="0">
+				<xsd:annotation>
+					<xsd:documentation>Numer lokalu</xsd:documentation>
+				</xsd:annotation>
+			</xsd:element>
+			<xsd:element name="Miejscowosc" type="etd:TMiejscowosc">
+				<xsd:annotation>
+					<xsd:documentation>Nazwa miejscowości</xsd:documentation>
+				</xsd:annotation>
+			</xsd:element>
+			<xsd:element name="KodPocztowy" type="tns:TKodPocztowy">
+				<xsd:annotation>
+					<xsd:documentation>Kod pocztowy</xsd:documentation>
+				</xsd:annotation>
+			</xsd:element>
+		</xsd:sequence>
+	</xsd:complexType>
+	<xsd:complexType name="TAdresZagraniczny">
+		<xsd:annotation>
+			<xsd:documentation>Informacje opisujące adres zagraniczny</xsd:documentation>
+		</xsd:annotation>
+		<xsd:sequence>
+			<xsd:element name="KodKraju">
+				<xsd:annotation>
+					<xsd:documentation>Kod Kraju [Country Code]</xsd:documentation>
+				</xsd:annotation>
+				<xsd:simpleType>
+					<xsd:restriction base="kk:TKodKraju">
+						<xsd:pattern value="P[A-KM-Z]"/>
+						<xsd:pattern value="[A-OQ-Z][A-Z]"/>
+					</xsd:restriction>
+				</xsd:simpleType>
+			</xsd:element>
+			<xsd:element name="KodPocztowy" type="etd:TKodPocztowy" minOccurs="0">
+				<xsd:annotation>
+					<xsd:documentation>Kod pocztowy [Postal code]</xsd:documentation>
+				</xsd:annotation>
+			</xsd:element>
+			<xsd:element name="Miejscowosc" type="etd:TMiejscowosc">
+				<xsd:annotation>
+					<xsd:documentation>Nazwa miejscowości [City]</xsd:documentation>
+				</xsd:annotation>
+			</xsd:element>
+			<xsd:element name="Ulica" type="etd:TUlica" minOccurs="0">
+				<xsd:annotation>
+					<xsd:documentation>Nazwa ulicy [Street]</xsd:documentation>
+				</xsd:annotation>
+			</xsd:element>
+			<xsd:element name="NrDomu" type="etd:TNrBudynku" minOccurs="0">
+				<xsd:annotation>
+					<xsd:documentation>Numer budynku [Building number]</xsd:documentation>
+				</xsd:annotation>
+			</xsd:element>
+			<xsd:element name="NrLokalu" type="etd:TNrLokalu" minOccurs="0">
+				<xsd:annotation>
+					<xsd:documentation>Numer lokalu [Flat number]</xsd:documentation>
+				</xsd:annotation>
+			</xsd:element>
+		</xsd:sequence>
+	</xsd:complexType>
+	<xsd:complexType name="TOsobaNiefizyczna2">
+		<xsd:annotation>
+			<xsd:documentation>Podstawowy zestaw danych o osobie niefizycznej</xsd:documentation>
+		</xsd:annotation>
+		<xsd:sequence>
+			<xsd:element name="OsobaNiefizyczna" type="etd:TIdentyfikatorOsobyNiefizycznej1"/>
+			<xsd:element name="AdresSiedziby">
+				<xsd:complexType>
+					<xsd:complexContent>
+						<xsd:extension base="tns:TAdres1">
+							<xsd:attribute name="rodzajAdresu" type="xsd:string" use="required" fixed="RAD"/>
+						</xsd:extension>
+					</xsd:complexContent>
+				</xsd:complexType>
+			</xsd:element>
+		</xsd:sequence>
+	</xsd:complexType>
+	<xsd:element name="Deklaracja">
+		<xsd:annotation>
+			<xsd:documentation>Zeznanie o wysokości osiągniętego dochodu (poniesionej straty) i należnego podatku dochodowego od osób prawnych</xsd:documentation>
+		</xsd:annotation>
+		<xsd:complexType>
+			<xsd:sequence>
+				<xsd:element name="Naglowek" type="tns:TNaglowek">
+					<xsd:annotation>
+						<xsd:documentation>Nagłówek deklaracji</xsd:documentation>
+					</xsd:annotation>
+				</xsd:element>
+				<xsd:element name="Podmiot1">
+					<xsd:complexType>
+						<xsd:complexContent>
+							<xsd:extension base="tns:TOsobaNiefizyczna2">
+								<xsd:attribute name="rola" type="xsd:string" use="required" fixed="Podatnik"/>
+							</xsd:extension>
+						</xsd:complexContent>
+					</xsd:complexType>
+				</xsd:element>
+				<xsd:element name="PozycjeSzczegolowe">
+					<xsd:annotation>
+						<xsd:documentation>Dane dodatkowe, informacja o załącznikach, ustalenie dochodu / straty, ustalenie podstawy opodatkowania /straty, obliczenie należnego podatku, Zaliczki miesięczne (art. 25 ust. 1, 1a i 6-6b, art. 38aa ust. 2 i art. 38ab ust. 2 ustawy) lub zaliczki kwartalne (art. 25 ust. 1b i 1c ustawy) oraz podatek, o którym mowa w art. 24b ustawy, różnica pomiędzy podatkiem należnym a należnymi zaliczkami, podatek do zapłaty/nadpłata, odrębne zobowiązanie podatkowe, inne zobowiązania podatkowe, informacje dodatkowe, informacje o okresach zawieszenia</xsd:documentation>
+					</xsd:annotation>
+					<xsd:complexType>
+						<xsd:sequence>
+							<xsd:element name="P_8" type="etd:TWybor1_2" minOccurs="0">
+								<xsd:annotation>
+									<xsd:documentation>Rodzaj korekty. Wartość: 1 - korekta zeznania, o której mowa w art. 81 Ordynacji podatkowej, 2 - korekta zeznania, o której mowa w art. 81b § 1a Ordynacji podatkowej</xsd:documentation>
+								</xsd:annotation>
+								<!--Ilekroć jest mowa o Ordynacji podatkowej, oznacza to ustawę z dnia 29 sierpnia 1997 r. - Ordynacja podatkowa.-->
+								<!-- -->
+								<!--W przypadku zaznaczenia w poz. 8 kwadratu nr 2 korektę składa się wraz z uzasadnieniem przyczyn korekty.-->
+							</xsd:element>
+							<xsd:element name="P_19" type="etd:TWybor1" minOccurs="0">
+								<xsd:annotation>
+									<xsd:documentation>Podatnik wybrał metodę ustalania daty powstawania przychodów na podstawie art. 12 ust. 3g ustawy. Wybór: 1 - tak</xsd:documentation>
+								</xsd:annotation>
+							</xsd:element>
+							<xsd:sequence minOccurs="0">
+								<xsd:element name="P_20" type="etd:TWybor1">
+									<xsd:annotation>
+										<xsd:documentation>Podatnik uwzględnia odsetki w kosztach uzyskania przychodów zgodnie z art. 15c ustawy, w brzmieniu obowiązującym do dnia 31 grudnia 2017 r., w roku podatkowym wskazanym w poz. 4 i 5. Wybór: 1 - tak</xsd:documentation>
+									</xsd:annotation>
+								</xsd:element>
+								<xsd:element name="P_21" type="etd:TKwota2Nieujemna">
+									<xsd:annotation>
+										<xsd:documentation>Odsetki wyłączone z kosztów uzyskania przychodów (wypełnia się w przypadku zaznaczenia poz. 20)</xsd:documentation>
+									</xsd:annotation>
+								</xsd:element>
+							</xsd:sequence>
+							<xsd:element name="P_22" type="etd:TWybor1" minOccurs="0">
+								<xsd:annotation>
+									<xsd:documentation>Podatnik jest przedsiębiorstwem finansowym, o którym mowa w art. 15c ust. 16 ustawy. Wybór: 1 - tak</xsd:documentation>
+								</xsd:annotation>
+							</xsd:element>
+							<xsd:element name="P_23" type="etd:TKwota2Nieujemna" minOccurs="0">
+								<xsd:annotation>
+									<xsd:documentation>Koszty finansowania dłużnego wyłączone z kosztów uzyskania przychodów zgodnie z art. 15c ustawy, w roku podatkowym wskazanym w poz. 4 i 5</xsd:documentation>
+								</xsd:annotation>
+							</xsd:element>
+							<xsd:element name="P_24" type="etd:TKwota2Nieujemna" minOccurs="0">
+								<xsd:annotation>
+									<xsd:documentation>Koszty finansowania dłużnego wyłączone z kosztów uzyskania przychodów zgodnie z art. 16 ust. 1 pkt 13f ustawy</xsd:documentation>
+								</xsd:annotation>
+							</xsd:element>
+							<xsd:element name="P_25" type="etd:TWybor1" minOccurs="0">
+								<xsd:annotation>
+									<xsd:documentation>Podatnik w roku podatkowym wskazanym w poz. 4 i 5 dokonuje obniżenia dochodu o stratę poniesioną przed utworzeniem podatkowej grupy kapitałowej,
+na podstawie art. 7 ust. 6a ustawy. Wybór: 1 - tak</xsd:documentation>
+								</xsd:annotation>
+								<!--Wypełnia się w przypadku upływu obowiązywania umowy lub utraty przez podatkową grupę kapitałową statusu podatnika. Dotyczy strat spełniających warunki określone w art. 7 ust. 6a ustawy i w granicach określonych w przepisie art. 69b ustawy z dnia 29 października 2021 r. o zmianie ustawy o podatku dochodowym od osób fizycznych, ustawy o podatku dochodowym od osób prawnych oraz niektórych innych ustaw (Dz. U. poz. 2105, z późn. zm.).-->
+							</xsd:element>
+							<xsd:element name="P_26" type="etd:TWybor1_3">
+								<xsd:annotation>
+									<xsd:documentation>Podatnik korzysta ze zwolnienia lub utracił prawo do zwolnienia, o którym mowa w art. 25 ust. 11-16 ustawy, w roku podatkowym wskazanym w poz. 4 i 5. Wybór: 1 - tak, 2 - utracił prawo do zwolnienia w związku z art. 25 ust. 14 ustawy, 3 - nie</xsd:documentation>
+								</xsd:annotation>
+							</xsd:element>
+							<xsd:element name="P_27" type="etd:TWybor1" minOccurs="0">
+								<xsd:annotation>
+									<xsd:documentation>Podatnik występuje o zwrot niewykorzystanego odliczenia na podstawie art. 18da ustawy. Wybór: 1 - tak</xsd:documentation>
+								</xsd:annotation>
+							</xsd:element>
+							<xsd:choice minOccurs="0">
+								<xsd:element name="P_28" type="etd:TWybor1" minOccurs="0">
+									<xsd:annotation>
+										<xsd:documentation>Podatnik wybrał kwartalny sposób wpłacania zaliczek na podstawie art. 25 ust. 1b ustawy. Wybór: 1 - tak</xsd:documentation>
+									</xsd:annotation>
+								</xsd:element>
+								<xsd:element name="P_29" type="etd:TWybor1" minOccurs="0">
+									<xsd:annotation>
+										<xsd:documentation>Podatnik wybrał wpłacanie zaliczek w formie uproszczonej na podstawie art. 25 ust. 6-6b ustawy. Wybór: 1 - tak</xsd:documentation>
+									</xsd:annotation>
+								</xsd:element>
+							</xsd:choice>
+							<xsd:choice minOccurs="0">
+								<xsd:element name="P_30" type="etd:TWybor1" minOccurs="0">
+									<xsd:annotation>
+										<xsd:documentation>Podatnik wybrał metodę ustalania różnic kursowych na podstawie przepisów o rachunkowości, o której mowa w art. 9b ust. 1 pkt 2 ustawy. Wybór: 1 - tak</xsd:documentation>
+									</xsd:annotation>
+								</xsd:element>
+								<xsd:element name="P_31" type="etd:TWybor1" minOccurs="0">
+									<xsd:annotation>
+										<xsd:documentation>Podatnik rezygnuje ze stosowania metody ustalania różnic kursowych na podstawie przepisów o rachunkowości, o której mowa w art. 9b ust. 1 pkt 2 ustawy. Wybór: 1 - tak</xsd:documentation>
+									</xsd:annotation>
+								</xsd:element>
+							</xsd:choice>
+							<xsd:element name="P_32" type="etd:TWybor1" minOccurs="0">
+								<xsd:annotation>
+									<xsd:documentation>Podmiot powstały w wyniku podziału/połączenia oraz przejmujący całość / część innego podmiotu rezygnuje ze stosowania metody ustalania różnic kursowych na podstawie przepisów o rachunkowości, o której mowa w art. 9b ust. 1 pkt 2 ustawy. Wybór: 1 - tak</xsd:documentation>
+								</xsd:annotation>
+							</xsd:element>
+							<xsd:sequence>
+								<xsd:element name="P_33" type="etd:TWybor1_2">
+									<xsd:annotation>
+										<xsd:documentation>Podatnik przeniósł tymczasowo składniki majątku poza terytorium Rzeczypospolitej Polskiej. Wybór: 1 - tak, 2 - nie</xsd:documentation>
+									</xsd:annotation>
+								</xsd:element>
+								<xsd:element name="P_34" type="etd:TKwota2Nieujemna" minOccurs="0">
+									<xsd:annotation>
+										<xsd:documentation>Wartość rynkowa składników majątku tymczasowo przeniesionych w roku podatkowym, za który jest składane zeznanie, poza terytorium Rzeczypospolitej Polskiej (poz. 34 wypełniają podatnicy, którzy w poz. 33 wybrali wartość 1)</xsd:documentation>
+									</xsd:annotation>
+								</xsd:element>
+							</xsd:sequence>
+							<xsd:sequence minOccurs="0">
+								<xsd:element name="P_35" type="etd:TWybor1">
+									<xsd:annotation>
+										<xsd:documentation>Podatnik uwzględnia w kosztach uzyskania przychodów hipotetyczne odsetki od dopłat do spółki lub zysku przekazanego na kapitał rezerwowy lub zapasowy spółki, obliczone zgodnie z art. 15cb ust. 1 ustawy. Wybór: 1 - tak</xsd:documentation>
+									</xsd:annotation>
+								</xsd:element>
+								<xsd:element name="P_36">
+									<xsd:annotation>
+										<xsd:documentation>Łączne koszty hipotetycznych odsetek odliczone w roku podatkowym wskazanym w poz. 4 i 5</xsd:documentation>
+									</xsd:annotation>
+									<!--(wypełnia się w przypadku zaznaczenia kwadratu w poz. 35)-->
+									<xsd:simpleType>
+										<xsd:restriction base="etd:TKwota2Nieujemna">
+											<xsd:minExclusive value="0"/>
+										</xsd:restriction>
+									</xsd:simpleType>
+								</xsd:element>
+							</xsd:sequence>
+							<!--C. Informacja o załącznikach-->
+							<!-- -->
+							<!--Należy podać liczbę dołączonych załączników.-->
+							<xsd:sequence minOccurs="0">
+								<xsd:annotation>
+									<xsd:documentation>Informacja o załącznikach</xsd:documentation>
+								</xsd:annotation>
+								<xsd:element name="P_37" type="etd:TWybor1" minOccurs="0">
+									<xsd:annotation>
+										<xsd:documentation>Informacja o załącznikach CIT/M</xsd:documentation>
+									</xsd:annotation>
+								</xsd:element>
+								<xsd:element name="P_38" type="etd:TWybor1" minOccurs="0">
+									<xsd:annotation>
+										<xsd:documentation>Informacja o załącznikach CIT/PD</xsd:documentation>
+									</xsd:annotation>
+								</xsd:element>
+								<xsd:element name="P_39" type="etd:TWybor1" minOccurs="0">
+									<xsd:annotation>
+										<xsd:documentation>Informacja o załącznikach SSE-R</xsd:documentation>
+									</xsd:annotation>
+								</xsd:element>
+								<xsd:element name="P_40" type="etd:TWybor1" minOccurs="0">
+									<xsd:annotation>
+										<xsd:documentation>Informacja o załącznikach CIT-8/O</xsd:documentation>
+									</xsd:annotation>
+								</xsd:element>
+								<xsd:element name="P_41" type="etd:TWybor1" minOccurs="0">
+									<xsd:annotation>
+										<xsd:documentation>Informacja o załącznikach CIT/KW</xsd:documentation>
+									</xsd:annotation>
+								</xsd:element>
+								<xsd:element name="P_42" type="etd:TWybor1" minOccurs="0">
+									<xsd:annotation>
+										<xsd:documentation>Informacja o załącznikach CIT/BR</xsd:documentation>
+									</xsd:annotation>
+								</xsd:element>
+								<xsd:element name="P_43" type="etd:TWybor1" minOccurs="0">
+									<xsd:annotation>
+										<xsd:documentation>Informacja o załącznikach CIT-D</xsd:documentation>
+									</xsd:annotation>
+								</xsd:element>
+								<xsd:element name="P_44" type="etd:TWybor1" minOccurs="0">
+									<xsd:annotation>
+										<xsd:documentation>Informacja o załącznikach CIT/MIT</xsd:documentation>
+									</xsd:annotation>
+								</xsd:element>
+								<xsd:element name="P_45" minOccurs="0">
+									<xsd:annotation>
+										<xsd:documentation>Informacja o załącznikach CIT/NZI</xsd:documentation>
+									</xsd:annotation>
+									<xsd:simpleType>
+										<xsd:restriction base="etd:TNaturalny">
+											<xsd:minInclusive value="0"/>
+											<xsd:maxInclusive value="99"/>
+										</xsd:restriction>
+									</xsd:simpleType>
+								</xsd:element>
+								<xsd:element name="P_46" type="etd:TWybor1" minOccurs="0">
+									<xsd:annotation>
+										<xsd:documentation>Informacja o załącznikach CIT/8SP</xsd:documentation>
+									</xsd:annotation>
+								</xsd:element>
+								<xsd:element name="P_47" type="etd:TWybor1" minOccurs="0">
+									<xsd:annotation>
+										<xsd:documentation>Informacja o załącznikach CIT/8S</xsd:documentation>
+									</xsd:annotation>
+								</xsd:element>
+								<xsd:element name="P_48" type="etd:TWybor1" minOccurs="0">
+									<xsd:annotation>
+										<xsd:documentation>Informacja o załącznikach CIT/WW</xsd:documentation>
+									</xsd:annotation>
+								</xsd:element>
+								<xsd:element name="P_49" minOccurs="0">
+									<xsd:annotation>
+										<xsd:documentation>Informacja o załącznikach CIT/PM</xsd:documentation>
+									</xsd:annotation>
+									<xsd:simpleType>
+										<xsd:restriction base="etd:TNaturalny">
+											<xsd:minInclusive value="0"/>
+											<xsd:maxInclusive value="99"/>
+										</xsd:restriction>
+									</xsd:simpleType>
+								</xsd:element>
+								<xsd:element name="P_50" type="etd:TWybor1" minOccurs="0">
+									<xsd:annotation>
+										<xsd:documentation>Informacja o załącznikach CIT/IP</xsd:documentation>
+									</xsd:annotation>
+								</xsd:element>
+								<xsd:element name="P_51" type="etd:TWybor1" minOccurs="0">
+									<xsd:annotation>
+										<xsd:documentation>Informacja o załącznikach CIT/F</xsd:documentation>
+									</xsd:annotation>
+								</xsd:element>
+								<xsd:element name="P_51A" type="etd:TWybor1" minOccurs="0">
+									<xsd:annotation>
+										<xsd:documentation>Informacja o załącznikach CIT/WOT</xsd:documentation>
+									</xsd:annotation>
+								</xsd:element>
+							</xsd:sequence>
+							<!--D. Ustalenie dochodu / straty-->
+							<!-- -->
+							<!--D.1. Przychody (w części D.1. nie wykazuje się przychodu, który podatnik wykazuje w załączniku CIT/IP lub w załączniku CIT/F)-->
+							<xsd:sequence minOccurs="0">
+								<xsd:element name="P_52" type="etd:TKwota2Nieujemna" minOccurs="0">
+									<xsd:annotation>
+										<xsd:documentation>Przychody ze źródeł przychodów położonych na terytorium RP - przychody z zysków kapitałowych</xsd:documentation>
+									</xsd:annotation>
+									<!--Bez przychodów, o których mowa w art. 2 ust. 1, art. 21 i art. 22 ustawy, z zastrzeżeniem art. 7 ust. 3 ustawy.-->
+								</xsd:element>
+								<xsd:element name="P_53" type="etd:TKwota2Nieujemna" minOccurs="0">
+									<xsd:annotation>
+										<xsd:documentation>Przychody ze źródeł przychodów położonych na terytorium RP - przychody z innych źródeł przychodów</xsd:documentation>
+									</xsd:annotation>
+									<!--Bez przychodów, o których mowa w art. 2 ust. 1, art. 21 i art. 22 ustawy, z zastrzeżeniem art. 7 ust. 3 ustawy.-->
+								</xsd:element>
+								<xsd:element name="P_54" type="etd:TKwota2Nieujemna" minOccurs="0">
+									<xsd:annotation>
+										<xsd:documentation>Przychody ze źródeł przychodów położonych poza terytorium RP - przychody z zysków kapitałowych</xsd:documentation>
+									</xsd:annotation>
+									<!--Przychody równorzędne do kategorii przychodów wymienionych w art. 21 ust. 1 ustawy oraz przychody z dywidend i inne przychody z udziałów w zyskach osób prawnych niemających siedziby na terytorium RP.-->
+								</xsd:element>
+								<xsd:element name="P_55" type="etd:TKwota2Nieujemna" minOccurs="0">
+									<xsd:annotation>
+										<xsd:documentation>Przychody ze źródeł przychodów położonych poza terytorium RP - przychody z innych źródeł przychodów</xsd:documentation>
+									</xsd:annotation>
+									<!--Przychody równorzędne do kategorii przychodów wymienionych w art. 21 ust. 1 ustawy oraz przychody z dywidend i inne przychody z udziałów w zyskach osób prawnych niemających siedziby na terytorium RP.-->
+								</xsd:element>
+								<xsd:element name="P_56" type="etd:TKwota2Nieujemna" minOccurs="0">
+									<xsd:annotation>
+										<xsd:documentation>Przychody ze źródeł przychodów położonych poza terytorium RP - inne niż wymienione odpowiednio w poz. 54 lub 55 - przychody z zysków kapitałowych</xsd:documentation>
+									</xsd:annotation>
+								</xsd:element>
+								<xsd:element name="P_57" type="etd:TKwota2Nieujemna" minOccurs="0">
+									<xsd:annotation>
+										<xsd:documentation>Przychody ze źródeł przychodów położonych poza terytorium RP - inne niż wymienione odpowiednio w poz. 54 lub 55 - przychody z innych źródeł przychodów</xsd:documentation>
+									</xsd:annotation>
+								</xsd:element>
+								<xsd:element name="P_58" type="etd:TKwota2Nieujemna" minOccurs="0">
+									<xsd:annotation>
+										<xsd:documentation>Przychody uzyskane w następstwie wniesienia do spółki wkładu niepieniężnego w postaci komercjalizowanej własności intelektualnej, które na podstawie art. 12 ust. 1b pkt 5 ustawy, w zw. z art. 12 ustawy z dnia 4 listopada 2016 r. o zmianie niektórych ustaw określających warunki prowadzenia działalności innowacyjnej (Dz. U. poz. 1933, z późn. zm.), podlegają wykazaniu w roku podatkowym wskazanym w poz. 4 i 5 - przychody z zysków kapitałowych</xsd:documentation>
+									</xsd:annotation>
+								</xsd:element>
+								<xsd:element name="P_59" type="etd:TKwota2Nieujemna" minOccurs="0">
+									<xsd:annotation>
+										<xsd:documentation>Przychody uzyskane w następstwie wniesienia do spółki wkładu niepieniężnego w postaci komercjalizowanej własności intelektualnej, które na podstawie art. 12 ust. 1b pkt 5 ustawy, w zw. z art. 12 ustawy z dnia 4 listopada 2016 r. o zmianie niektórych ustaw określających warunki prowadzenia działalności innowacyjnej (Dz. U. poz. 1933, z późn. zm.), podlegają wykazaniu w roku podatkowym wskazanym w poz. 4 i 5 - przychody z innych źródeł przychodów</xsd:documentation>
+									</xsd:annotation>
+								</xsd:element>
+								<xsd:element name="P_60" type="etd:TKwota2Nieujemna">
+									<xsd:annotation>
+										<xsd:documentation>Razem przychody z zysków kapitałowych</xsd:documentation>
+									</xsd:annotation>
+									<!--W poz. 60 należy wpisać sumę kwot z poz. 52, 54, 56 i 58.-->
+								</xsd:element>
+								<xsd:element name="P_61" type="etd:TKwota2Nieujemna">
+									<xsd:annotation>
+										<xsd:documentation>Razem przychody z innych źródeł przychodów</xsd:documentation>
+									</xsd:annotation>
+									<!--W poz. 61 należy wpisać sumę kwot z poz. 53, 55, 57 i 59.-->
+								</xsd:element>
+							</xsd:sequence>
+							<!--D.2. Koszty uzyskania przychodów (w części D.2. nie wykazuje się kosztów uzyskania przychodów, które podatnik wykazuje w załączniku CIT/IP lub w załączniku CIT/F)-->
+							<xsd:sequence minOccurs="0">
+								<xsd:element name="P_62" type="etd:TKwota2Nieujemna" minOccurs="0">
+									<xsd:annotation>
+										<xsd:documentation>Koszty uzyskania przychodów wymienionych odpowiednio w poz. 52 lub 53 - koszty uzyskania przychodów z zysków kapitałowych</xsd:documentation>
+									</xsd:annotation>
+								</xsd:element>
+								<xsd:element name="P_63" type="etd:TKwota2Nieujemna" minOccurs="0">
+									<xsd:annotation>
+										<xsd:documentation>Koszty uzyskania przychodów wymienionych odpowiednio w poz. 52 lub 53 - koszty uzyskania przychodów z innych źródeł przychodów</xsd:documentation>
+									</xsd:annotation>
+								</xsd:element>
+								<xsd:element name="P_64" type="etd:TKwota2Nieujemna" minOccurs="0">
+									<xsd:annotation>
+										<xsd:documentation>Koszty uzyskania przychodów wymienionych odpowiednio w poz. 54 lub 55 - koszty uzyskania przychodów z zysków kapitałowych</xsd:documentation>
+									</xsd:annotation>
+								</xsd:element>
+								<xsd:element name="P_65" type="etd:TKwota2Nieujemna" minOccurs="0">
+									<xsd:annotation>
+										<xsd:documentation>Koszty uzyskania przychodów wymienionych odpowiednio w poz. 54 lub 55 - koszty uzyskania przychodów z innych źródeł przychodów</xsd:documentation>
+									</xsd:annotation>
+								</xsd:element>
+								<xsd:element name="P_66" type="etd:TKwota2Nieujemna" minOccurs="0">
+									<xsd:annotation>
+										<xsd:documentation>Koszty uzyskania przychodów wymienionych odpowiednio w poz. 56 lub 57 - koszty uzyskania przychodów z zysków kapitałowych</xsd:documentation>
+									</xsd:annotation>
+								</xsd:element>
+								<xsd:element name="P_67" type="etd:TKwota2Nieujemna" minOccurs="0">
+									<xsd:annotation>
+										<xsd:documentation>Koszty uzyskania przychodów wymienionych odpowiednio w poz. 56 lub 57 - koszty uzyskania przychodów z innych źródeł przychodów</xsd:documentation>
+									</xsd:annotation>
+								</xsd:element>
+								<xsd:element name="P_68" type="etd:TKwota2Nieujemna" minOccurs="0">
+									<xsd:annotation>
+										<xsd:documentation>Koszty uzyskania przychodów wymienionych odpowiednio w poz. 58 lub 59 - koszty uzyskania przychodów z zysków kapitałowych</xsd:documentation>
+									</xsd:annotation>
+								</xsd:element>
+								<xsd:element name="P_69" type="etd:TKwota2Nieujemna" minOccurs="0">
+									<xsd:annotation>
+										<xsd:documentation>Koszty uzyskania przychodów wymienionych odpowiednio w poz. 58 lub 59 - koszty uzyskania przychodów z innych źródeł przychodów</xsd:documentation>
+									</xsd:annotation>
+								</xsd:element>
+								<xsd:element name="P_70" type="etd:TKwota2Nieujemna" minOccurs="0">
+									<xsd:annotation>
+										<xsd:documentation>Odsetki wyłączone w poprzednich pięciu latach podatkowych z kosztów uzyskania przychodów, podlegające na podstawie art. 15c ustawy, w brzmieniu obowiązującym do dnia 31 grudnia 2017 r., zaliczeniu do kosztów uzyskania przychodów w roku podatkowym wskazanym w poz. 4 i 5 - koszty uzyskania przychodów z zysków kapitałowych</xsd:documentation>
+									</xsd:annotation>
+								</xsd:element>
+								<xsd:element name="P_71" type="etd:TKwota2Nieujemna" minOccurs="0">
+									<xsd:annotation>
+										<xsd:documentation>Odsetki wyłączone w poprzednich pięciu latach podatkowych z kosztów uzyskania przychodów, podlegające na podstawie art. 15c ustawy, w brzmieniu obowiązującym do dnia 31 grudnia 2017 r., zaliczeniu do kosztów uzyskania przychodów w roku podatkowym wskazanym w poz. 4 i 5 - koszty uzyskania przychodów z innych źródeł przychodów</xsd:documentation>
+									</xsd:annotation>
+								</xsd:element>
+								<xsd:element name="P_72" type="etd:TKwota2Nieujemna" minOccurs="0">
+									<xsd:annotation>
+										<xsd:documentation>Koszty finansowania dłużnego wyłączone w poprzednich pięciu latach podatkowych z kosztów uzyskania przychodów, podlegające na podstawie art. 15c ustawy zaliczeniu do kosztów uzyskania przychodów w roku podatkowym wskazanym w poz. 4 i 5 - koszty uzyskania przychodów z zysków kapitałowych</xsd:documentation>
+									</xsd:annotation>
+								</xsd:element>
+								<xsd:element name="P_73" type="etd:TKwota2Nieujemna" minOccurs="0">
+									<xsd:annotation>
+										<xsd:documentation>Koszty finansowania dłużnego wyłączone w poprzednich pięciu latach podatkowych z kosztów uzyskania przychodów, podlegające na podstawie art. 15c ustawy zaliczeniu do kosztów uzyskania przychodów w roku podatkowym wskazanym w poz. 4 i 5 - koszty uzyskania przychodów z innych źródeł przychodów</xsd:documentation>
+									</xsd:annotation>
+								</xsd:element>
+								<xsd:element name="P_74" type="etd:TKwota2Nieujemna" minOccurs="0">
+									<xsd:annotation>
+										<xsd:documentation>Koszty, o których mowa w art. 15e ustawy, nieodliczone w poprzednich pięciu latach podatkowych z kosztów uzyskania przychodów, podlegające na podstawie art. 15e ust. 9 
+ustawy, w brzmieniu obowiązującym do dnia 31 grudnia 2021 r., zaliczeniu do kosztów uzyskania przychodów w roku podatkowym wskazanym w poz. 4 i 5 zgodnie z art. 60 ust. 1 ustawy z dnia 29 października 2021 r. o zmianie ustawy o podatku dochodowym od osób fizycznych, ustawy o podatku dochodowym od osób prawnych oraz niektórych innych ustaw (Dz. U. poz. 2105, z późn. zm.) - koszty uzyskania przychodów z zysków kapitałowych</xsd:documentation>
+									</xsd:annotation>
+								</xsd:element>
+								<xsd:element name="P_75" type="etd:TKwota2Nieujemna" minOccurs="0">
+									<xsd:annotation>
+										<xsd:documentation>Koszty, o których mowa w art. 15e ustawy, nieodliczone w poprzednich pięciu latach podatkowych z kosztów uzyskania przychodów, podlegające na podstawie art. 15e ust. 9 
+ustawy, w brzmieniu obowiązującym do dnia 31 grudnia 2021 r., zaliczeniu do kosztów uzyskania przychodów w roku podatkowym wskazanym w poz. 4 i 5 zgodnie z art. 60 ust. 1 ustawy z dnia 29 października 2021 r. o zmianie ustawy o podatku dochodowym od osób fizycznych, ustawy o podatku dochodowym od osób prawnych oraz niektórych innych ustaw (Dz. U. poz. 2105, z późn. zm.) - koszty uzyskania przychodów z innych źródeł przychodów</xsd:documentation>
+									</xsd:annotation>
+								</xsd:element>
+								<xsd:element name="P_76" type="etd:TKwota2Nieujemna">
+									<xsd:annotation>
+										<xsd:documentation>Razem koszty uzyskania przychodów z zysków kapitałowych</xsd:documentation>
+									</xsd:annotation>
+									<!--W poz. 76 należy wpisać sumę kwot z poz. 62, 64, 66, 68, 70, 72 i 74.-->
+								</xsd:element>
+								<xsd:element name="P_77" type="etd:TKwota2Nieujemna">
+									<xsd:annotation>
+										<xsd:documentation>Razem koszty uzyskania przychodów z innych źródeł przychodów</xsd:documentation>
+									</xsd:annotation>
+									<!--W poz. 77 należy wpisać sumę kwot z poz. 63, 65, 67, 69, 71, 73 i 75.-->
+								</xsd:element>
+							</xsd:sequence>
+							<!--D.3. Dochód / strata (w części D.3. nie wykazuje się dochodu / straty, które podatnik wykazuje w załączniku CIT/IP lub w załączniku CIT/F)-->
+							<xsd:choice minOccurs="0">
+								<xsd:element name="P_78" type="etd:TKwota2Nieujemna">
+									<xsd:annotation>
+										<xsd:documentation>Dochód (art. 7 ust. 2 ustawy) - dochód / strata z zysków kapitałowych</xsd:documentation>
+									</xsd:annotation>
+									<!--Od kwoty odpowiednio z poz. 60 lub 61 należy odjąć kwotę odpowiednio z poz. 76 lub 77. Jeżeli różnica jest liczbą ujemną, należy wpisać 0.-->
+								</xsd:element>
+								<xsd:element name="P_80" type="etd:TKwota2Nieujemna">
+									<xsd:annotation>
+										<xsd:documentation>Strata (art. 7 ust. 2 ustawy) - dochód / strata z zysków kapitałowych</xsd:documentation>
+									</xsd:annotation>
+									<!--Od kwoty odpowiednio z poz. 76 lub 77 należy odjąć kwotę odpowiednio z poz. 60 lub 61. Jeżeli różnica jest liczbą ujemną, należy wpisać 0.-->
+								</xsd:element>
+							</xsd:choice>
+							<xsd:choice minOccurs="0">
+								<xsd:element name="P_79" type="etd:TKwota2Nieujemna">
+									<xsd:annotation>
+										<xsd:documentation>Dochód (art. 7 ust. 2 ustawy) - dochód / strata z innych źródeł przychodów</xsd:documentation>
+									</xsd:annotation>
+									<!--Od kwoty odpowiednio z poz. 60 lub 61 należy odjąć kwotę odpowiednio z poz. 76 lub 77. Jeżeli różnica jest liczbą ujemną, należy wpisać 0.-->
+								</xsd:element>
+								<xsd:element name="P_81" type="etd:TKwota2Nieujemna">
+									<xsd:annotation>
+										<xsd:documentation>Strata (art. 7 ust. 2 ustawy) - dochód / strata z innych źródeł przychodów</xsd:documentation>
+									</xsd:annotation>
+									<!--Od kwoty odpowiednio z poz. 76 lub 77 należy odjąć kwotę odpowiednio z poz. 60 lub 61. Jeżeli różnica jest liczbą ujemną, należy wpisać 0.-->
+								</xsd:element>
+							</xsd:choice>
+							<xsd:element name="P_82" type="etd:TKwota2Nieujemna" minOccurs="0">
+								<xsd:annotation>
+									<xsd:documentation>Strata w związku z postanowieniami art. 7 ust. 3-4a ustawy oraz strata ze źródeł przychodów wykazanych odpowiednio w poz. 56 lub 57, podlegająca za granicą odliczeniu od dochodu do opodatkowania - dochód / strata z zysków kapitałowych</xsd:documentation>
+								</xsd:annotation>
+							</xsd:element>
+							<xsd:element name="P_83" type="etd:TKwota2Nieujemna" minOccurs="0">
+								<xsd:annotation>
+									<xsd:documentation>Strata w związku z postanowieniami art. 7 ust. 3-4a ustawy oraz strata ze źródeł przychodów wykazanych odpowiednio w poz. 56 lub 57, podlegająca za granicą odliczeniu od dochodu do opodatkowania - dochód / strata z innych źródeł przychodów</xsd:documentation>
+								</xsd:annotation>
+							</xsd:element>
+							<xsd:element name="P_84" type="etd:TKwota2Nieujemna" minOccurs="0">
+								<xsd:annotation>
+									<xsd:documentation>Dochód - dochód z zysków kapitałowych</xsd:documentation>
+								</xsd:annotation>
+								<!--Jeżeli w poz. odpowiednio 80 lub 81 wpisano 0, do kwoty z poz. odpowiednio 78 lub 79 należy dodać kwotę z poz. odpowiednio 82 lub 83. Jeżeli kwota z poz. odpowiednio 80 lub 81 jest większa od 0, a kwota z poz. odpowiednio 82 lub 83 jest większa od kwoty z poz. odpowiednio 80 lub 81, od kwoty z poz. odpowiednio 82 lub 83 należy odjąć kwotę z poz. odpowiednio 80 lub 81. W pozostałych przypadkach należy wpisać 0.-->
+							</xsd:element>
+							<xsd:element name="P_85" type="etd:TKwota2Nieujemna" minOccurs="0">
+								<xsd:annotation>
+									<xsd:documentation>Dochód - dochód z innych źródeł przychodów</xsd:documentation>
+								</xsd:annotation>
+								<!--Jeżeli w poz. odpowiednio 80 lub 81 wpisano 0, do kwoty z poz. odpowiednio 78 lub 79 należy dodać kwotę z poz. odpowiednio 82 lub 83. Jeżeli kwota z poz. odpowiednio 80 lub 81 jest większa od 0, a kwota z poz. odpowiednio 82 lub 83 jest większa od kwoty z poz. odpowiednio 80 lub 81, od kwoty z poz. odpowiednio 82 lub 83 należy odjąć kwotę z poz. odpowiednio 80 lub 81. W pozostałych przypadkach należy wpisać 0.-->
+							</xsd:element>
+							<xsd:element name="P_86" type="etd:TKwota2Nieujemna" minOccurs="0">
+								<xsd:annotation>
+									<xsd:documentation>Strata - strata z zysków kapitałowych</xsd:documentation>
+								</xsd:annotation>
+								<!--Jeżeli kwota z poz. odpowiednio 80 lub 81 jest większa od 0 i większa od kwoty odpowiednio z poz. 82 lub 83, od kwoty z poz. odpowiednio 80 lub 81 należy odjąć kwotę z poz. odpowiednio 82 lub 83. W pozostałych przypadkach należy wpisać 0.-->
+							</xsd:element>
+							<xsd:element name="P_87" type="etd:TKwota2Nieujemna" minOccurs="0">
+								<xsd:annotation>
+									<xsd:documentation>Strata - strata z innych źródeł przychodów</xsd:documentation>
+								</xsd:annotation>
+								<!--Jeżeli kwota z poz. odpowiednio 80 lub 81 jest większa od 0 i większa od kwoty odpowiednio z poz. 82 lub 83, od kwoty z poz. odpowiednio 80 lub 81 należy odjąć kwotę z poz. odpowiednio 82 lub 83. W pozostałych przypadkach należy wpisać 0.-->
+							</xsd:element>
+							<!--D.4. Zwiększenie dochodu / zmniejszenie straty-->
+							<!-- -->
+							<!--Wykazuje się dochody z kwalifikowanych praw własności intelektualnej niepodlegające opodatkowaniu na podstawie art. 24d ust. 1 ustawy, tj. według stawki 5% (dochody te zwiększają dochód bądź zmniejszają stratę) oraz kwotę doliczenia, o której mowa w art. 27 ust. 4a ustawy.-->
+							<!-- -->
+							<!--W przypadku, gdy podatnik poniósł w roku podatkowym stratę na działalności zwolnionej, prowadzonej w specjalnych strefach ekonomicznych na podstawie zezwolenia lub podatnik poniósł stratę z działalności zwolnionej w związku z realizacją nowej inwestycji na podstawie decyzji o wsparciu, w poz. 89 zwiększa dochód o wysokość sumy poniesionych strat na tych zwolnionych z opodatkowania podatkiem dochodowym działalnościach, w roku podatkowym, za który jest składane zeznanie.-->
+							<xsd:sequence minOccurs="0">
+								<xsd:annotation>
+									<xsd:documentation>Zwiększenie dochodu/zmniejszenie straty</xsd:documentation>
+								</xsd:annotation>
+								<xsd:element name="P_88" type="etd:TKwota2Nieujemna" minOccurs="0">
+									<xsd:annotation>
+										<xsd:documentation>Zwiększenie dochodu/zmniejszenie straty - dochód/strata z zysków kapitałowych</xsd:documentation>
+									</xsd:annotation>
+								</xsd:element>
+								<xsd:element name="P_89" type="etd:TKwota2Nieujemna" minOccurs="0">
+									<xsd:annotation>
+										<xsd:documentation>Zwiększenie dochodu/zmniejszenie straty - dochód/strata z innych źródeł przychodów</xsd:documentation>
+									</xsd:annotation>
+								</xsd:element>
+								<xsd:choice minOccurs="0">
+									<xsd:element name="P_90" type="etd:TKwota2Nieujemna" minOccurs="0">
+										<xsd:annotation>
+											<xsd:documentation>Strata po zmniejszeniu - dochód/strata z zysków kapitałowych</xsd:documentation>
+										</xsd:annotation>
+										<!--Od kwoty odpowiednio z poz. 86 lub 87 należy odjąć kwotę odpowiednio z poz. 88 lub 89; jeżeli różnica jest liczbą ujemną, należy wpisać 0.-->
+									</xsd:element>
+									<xsd:element name="P_92" type="etd:TKwota2Nieujemna" minOccurs="0">
+										<xsd:annotation>
+											<xsd:documentation>Dochód podlegający doliczeniu - dochód/strata z zysków kapitałowych</xsd:documentation>
+										</xsd:annotation>
+										<!--Od kwoty odpowiednio z poz. 88 lub 89 należy odjąć kwotę odpowiednio z poz. 86 lub 87; jeżeli różnica jest liczbą ujemną, należy wpisać 0.-->
+									</xsd:element>
+								</xsd:choice>
+								<xsd:choice minOccurs="0">
+									<xsd:element name="P_91" type="etd:TKwota2Nieujemna" minOccurs="0">
+										<xsd:annotation>
+											<xsd:documentation>Strata po zmniejszeniu - dochód/strata z innych źródeł przychodów</xsd:documentation>
+										</xsd:annotation>
+										<!--Od kwoty odpowiednio z poz. 86 lub 87 należy odjąć kwotę odpowiednio z poz. 88 lub 89; jeżeli różnica jest liczbą ujemną, należy wpisać 0.-->
+									</xsd:element>
+									<xsd:element name="P_93" type="etd:TKwota2Nieujemna" minOccurs="0">
+										<xsd:annotation>
+											<xsd:documentation>Dochód podlegający doliczeniu - dochód/strata z innych źródeł przychodów</xsd:documentation>
+										</xsd:annotation>
+										<!--Od kwoty odpowiednio z poz. 88 lub 89 należy odjąć kwotę odpowiednio z poz. 86 lub 87; jeżeli różnica jest liczbą ujemną, należy wpisać 0.-->
+									</xsd:element>
+								</xsd:choice>
+								<xsd:element name="P_94" type="etd:TKwota2Nieujemna" minOccurs="0">
+									<xsd:annotation>
+										<xsd:documentation>Dochód po doliczeniu - dochód/strata z zysków kapitałowych</xsd:documentation>
+									</xsd:annotation>
+									<!--Do kwoty odpowiednio z poz. 84 lub 85 należy dodać kwotę odpowiednio z poz. 92 lub 93.-->
+								</xsd:element>
+								<xsd:element name="P_95" type="etd:TKwota2Nieujemna" minOccurs="0">
+									<xsd:annotation>
+										<xsd:documentation>Dochód po doliczeniu - dochód/strata z innych źródeł przychodów</xsd:documentation>
+									</xsd:annotation>
+									<!--Do kwoty odpowiednio z poz. 84 lub 85 należy dodać kwotę odpowiednio z poz. 92 lub 93.-->
+								</xsd:element>
+							</xsd:sequence>
+							<!--E. Ustalenie podstawy opodatkowania / straty-->
+							<!-- -->
+							<!--E.1. Dochody (przychody) wolne i odliczenia-->
+							<xsd:sequence minOccurs="0">
+								<xsd:annotation>
+									<xsd:documentation>Dochody (przychody) wolne i odliczenia</xsd:documentation>
+								</xsd:annotation>
+								<xsd:element name="P_96" type="etd:TKwota2Nieujemna" minOccurs="0">
+									<xsd:annotation>
+										<xsd:documentation>Razem dochody (przychody) wolne - dochody (przychody) wolne i odliczenia z zysków kapitałowych</xsd:documentation>
+									</xsd:annotation>
+									<!--Należy wpisać odpowiednio kwoty z poz. 76 i 77 załącznika CIT-8/O.-->
+								</xsd:element>
+								<xsd:element name="P_97" type="etd:TKwota2Nieujemna" minOccurs="0">
+									<xsd:annotation>
+										<xsd:documentation>Razem dochody (przychody) wolne - dochody (przychody) wolne i odliczenia z innych źródeł przychodów</xsd:documentation>
+									</xsd:annotation>
+									<!--Należy wpisać odpowiednio kwoty z poz. 76 i 77 załącznika CIT-8/O.-->
+								</xsd:element>
+								<xsd:element name="P_98" type="etd:TKwota2Nieujemna" minOccurs="0">
+									<xsd:annotation>
+										<xsd:documentation>Dochód po odliczeniu dochodów (przychodów) wolnych - dochody (przychody) wolne i odliczenia z zysków kapitałowych</xsd:documentation>
+									</xsd:annotation>
+								</xsd:element>
+								<xsd:element name="P_99" type="etd:TKwota2Nieujemna" minOccurs="0">
+									<xsd:annotation>
+										<xsd:documentation>Dochód po odliczeniu dochodów (przychodów) wolnych - dochody (przychody) wolne i odliczenia z innych źródeł przychodów</xsd:documentation>
+									</xsd:annotation>
+								</xsd:element>
+								<xsd:element name="P_100" type="etd:TKwota2Nieujemna" minOccurs="0">
+									<xsd:annotation>
+										<xsd:documentation>Odliczenie od dochodu straty z lat ubiegłych według zasad obowiązujących do dnia 31 grudnia 2017 r. - dochody (przychody) wolne i odliczenia z zysków kapitałowych</xsd:documentation>
+									</xsd:annotation>
+								</xsd:element>
+								<xsd:element name="P_101" type="etd:TKwota2Nieujemna" minOccurs="0">
+									<xsd:annotation>
+										<xsd:documentation>Odliczenie od dochodu straty z lat ubiegłych według zasad obowiązujących do dnia 31 grudnia 2017 r. - dochody (przychody) wolne i odliczenia z innych źródeł przychodów</xsd:documentation>
+									</xsd:annotation>
+								</xsd:element>
+								<xsd:element name="P_102" type="etd:TKwota2Nieujemna" minOccurs="0">
+									<xsd:annotation>
+										<xsd:documentation>Dochód po odliczeniu straty z lat ubiegłych według zasad obowiązujących do dnia 31 grudnia 2017 r. - dochody (przychody) wolne i odliczenia z zysków kapitałowych</xsd:documentation>
+									</xsd:annotation>
+								</xsd:element>
+								<xsd:element name="P_103" type="etd:TKwota2Nieujemna" minOccurs="0">
+									<xsd:annotation>
+										<xsd:documentation>Dochód po odliczeniu straty z lat ubiegłych według zasad obowiązujących do dnia 31 grudnia 2017 r. - dochody (przychody) wolne i odliczenia z innych źródeł przychodów</xsd:documentation>
+									</xsd:annotation>
+								</xsd:element>
+								<xsd:element name="P_104" type="etd:TKwota2Nieujemna" minOccurs="0">
+									<xsd:annotation>
+										<xsd:documentation>Rozliczenie nieodliczonej straty na podstawie art. 7 ust. 7 i 8 ustawy - dochody (przychody) wolne i odliczenia z zysków kapitałowych</xsd:documentation>
+									</xsd:annotation>
+									<!--Należy wpisać kwotę odpowiednio z poz. 49 lub 52 bądź odpowiednio z poz. 50 lub 53 załącznika CIT/KW. Odliczana kwota nie może przekroczyć kwoty odpowiednio z poz. 94 lub 95 pomniejszonej o kwotę odpowiednio z poz. 96 lub 97.-->
+								</xsd:element>
+								<xsd:element name="P_105" type="etd:TKwota2Nieujemna" minOccurs="0">
+									<xsd:annotation>
+										<xsd:documentation>Rozliczenie nieodliczonej straty na podstawie art. 7 ust. 7 i 8 ustawy - dochody (przychody) wolne i odliczenia z innych źródeł przychodów</xsd:documentation>
+									</xsd:annotation>
+									<!--Należy wpisać kwotę odpowiednio z poz. 49 lub 52 bądź odpowiednio z poz. 50 lub 53 załącznika CIT/KW. Odliczana kwota nie może przekroczyć kwoty odpowiednio z poz. 94 lub 95 pomniejszonej o kwotę odpowiednio z poz. 96 lub 97.-->
+								</xsd:element>
+								<xsd:element name="P_106" type="etd:TKwota2Nieujemna" minOccurs="0">
+									<xsd:annotation>
+										<xsd:documentation>Inne odliczenia od dochodu - dochody (przychody) wolne i odliczenia z zysków kapitałowych</xsd:documentation>
+									</xsd:annotation>
+									<!--Należy wpisać kwotę odpowiednio z poz. 156 lub 157 załącznika CIT-8/O. Odliczana kwota nie może przekroczyć kwoty odpowiednio z poz. 94 lub 95 pomniejszonej o kwotę odpowiednio z poz. 96 i 104 lub 97 i 105.-->
+								</xsd:element>
+								<xsd:element name="P_107" type="etd:TKwota2Nieujemna" minOccurs="0">
+									<xsd:annotation>
+										<xsd:documentation>Inne odliczenia od dochodu - dochody (przychody) wolne i odliczenia z innych źródeł przychodów</xsd:documentation>
+									</xsd:annotation>
+									<!--Należy wpisać kwotę odpowiednio z poz. 156 lub 157 załącznika CIT-8/O. Odliczana kwota nie może przekroczyć kwoty odpowiednio z poz. 94 lub 95 pomniejszonej o kwotę odpowiednio z poz. 96 i 104 lub 97 i 105.-->
+								</xsd:element>
+								<xsd:element name="P_108" type="etd:TKwota2Nieujemna" minOccurs="0">
+									<xsd:annotation>
+										<xsd:documentation>Razem odliczenia od dochodu - dochody (przychody) wolne i odliczenia z zysków kapitałowych</xsd:documentation>
+									</xsd:annotation>
+									<!--Należy wpisać kwotę odpowiednio z poz. 158 lub 159 załącznika CIT-8/O. Odliczana kwota nie może przekroczyć kwoty odpowiednio z poz. 94 lub 95 pomniejszonej o sumę kwot odpowiednio z poz. 96 lub 97.-->
+								</xsd:element>
+								<xsd:element name="P_109" type="etd:TKwota2Nieujemna" minOccurs="0">
+									<xsd:annotation>
+										<xsd:documentation>Razem odliczenia od dochodu - dochody (przychody) wolne i odliczenia z innych źródeł przychodów</xsd:documentation>
+									</xsd:annotation>
+									<!--Należy wpisać kwotę odpowiednio z poz. 158 lub 159 załącznika CIT-8/O. Odliczana kwota nie może przekroczyć kwoty odpowiednio z poz. 94 lub 95 pomniejszonej o sumę kwot odpowiednio z poz. 96 lub 97.-->
+								</xsd:element>
+								<xsd:element name="P_110" type="etd:TKwota2Nieujemna" minOccurs="0">
+									<xsd:annotation>
+										<xsd:documentation>Odliczenia z tytułu wydatków inwestycyjnych - dochody (przychody) wolne i odliczenia z zysków kapitałowych</xsd:documentation>
+									</xsd:annotation>
+									<!--Należy wpisać kwotę odpowiednio z poz. 164 lub 165 załącznika CIT-8/O. Odliczana kwota nie może przekroczyć kwoty odpowiednio z poz. 94 lub 95 pomniejszonej o sumę kwot odpowiednio z poz. 96 i 108 lub 97 i 109.-->
+								</xsd:element>
+								<xsd:element name="P_111" type="etd:TKwota2Nieujemna" minOccurs="0">
+									<xsd:annotation>
+										<xsd:documentation>Odliczenia z tytułu wydatków inwestycyjnych - dochody (przychody) wolne i odliczenia z innych źródeł przychodów</xsd:documentation>
+									</xsd:annotation>
+									<!--Należy wpisać kwotę odpowiednio z poz. 164 lub 165 załącznika CIT-8/O. Odliczana kwota nie może przekroczyć kwoty odpowiednio z poz. 94 lub 95 pomniejszonej o sumę kwot odpowiednio z poz. 96 i 108 lub 97 i 109.-->
+								</xsd:element>
+								<xsd:element name="P_112" type="etd:TKwota2Nieujemna">
+									<xsd:annotation>
+										<xsd:documentation>Razem dochody (przychody) wolne i odliczenia - dochody (przychody) wolne i odliczenia z zysków kapitałowych</xsd:documentation>
+									</xsd:annotation>
+									<!--W poz. 112 należy wpisać sumę kwot z poz. 96, 104, 108 i 110.-->
+								</xsd:element>
+								<xsd:element name="P_113" type="etd:TKwota2Nieujemna">
+									<xsd:annotation>
+										<xsd:documentation>Razem dochody (przychody) wolne i odliczenia - dochody (przychody) wolne i odliczenia z innych źródeł przychodów</xsd:documentation>
+									</xsd:annotation>
+									<!--W poz. 113 należy wpisać sumę kwot z poz. 97, 105, 109 i 111.-->
+								</xsd:element>
+							</xsd:sequence>
+							<!--E.2. Podstawa opodatkowania / strata-->
+							<xsd:element name="P_114" type="etd:TKwota2Nieujemna">
+								<xsd:annotation>
+									<xsd:documentation>Podstawa opodatkowania</xsd:documentation>
+								</xsd:annotation>
+								<!--Jeżeli suma kwot z poz. 94 i 95 jest większa od 0, należy wpisać sumę kwot z poz. 94 i 95 pomniejszoną o sumę kwot z poz. 112 i 113. Jeżeli w poz. 94 albo 95 wpisano 0, od sumy kwot z poz. 94 i 95 nie odejmuje się kwoty z poz. 112 lub 113, która to kwota odpowiada pozycji odpowiednio 94 lub 95, w której wykazano 0. W pozostałych przypadkach oraz jeżeli wynik jest liczbą ujemną, należy wpisać 0.-->
+							</xsd:element>
+							<xsd:element name="P_115" type="etd:TKwota2Nieujemna" minOccurs="0">
+								<xsd:annotation>
+									<xsd:documentation>Strata</xsd:documentation>
+								</xsd:annotation>
+								<!--Od sumy kwot z poz. 90 i 91 oraz z poz. 112 i 113 należy odjąć sumę kwot z poz. 94 i 95. Jeżeli w poz. 90 albo 91 wpisano 0, do sumy tych pozycji nie dodaje się kwoty z poz. 112 lub 113 odpowiadającej pozycji 94 lub 95, w której wpisano 0, oraz nie odejmuje się kwoty z pozycji 94 lub 95, w której wpisano kwotę większą od 0. Jeżeli różnica jest liczbą ujemną, należy wpisać 0.-->
+							</xsd:element>
+							<!--E.3. Odliczenia od podstawy opodatkowania-->
+							<!-- -->
+							<!--Kwota odliczenia nie może przekroczyć wysokości podstawy opodatkowania z poz. 114.-->
+							<xsd:sequence minOccurs="0">
+								<xsd:annotation>
+									<xsd:documentation>Odliczenia od podstawy opodatkowania</xsd:documentation>
+								</xsd:annotation>
+								<xsd:element name="P_116" type="etd:TKwota2Nieujemna" minOccurs="0">
+									<xsd:annotation>
+										<xsd:documentation>Odliczenia zmniejszające podstawę opodatkowania z tytułu wydatków na nabycie nowej technologii lub inne odliczenia niewykazane w innych pozycjach zeznania</xsd:documentation>
+									</xsd:annotation>
+									<!--Należy wpisać kwotę z poz. 166 załącznika CIT-8/O.-->
+								</xsd:element>
+								<xsd:element name="P_117" type="etd:TKwota2Nieujemna" minOccurs="0">
+									<xsd:annotation>
+										<xsd:documentation>Odliczenia zmniejszające podstawę opodatkowania z tytułu kosztów uzyskania przychodów poniesionych na działalność badawczo-rozwojową</xsd:documentation>
+									</xsd:annotation>
+									<!--Nie wykazuje się kosztów uzyskania przychodów poniesionych na działalność badawczo-rozwojową, które podatnik wykazuje w załączniku CIT/IP.-->
+								</xsd:element>
+								<xsd:element name="P_118" type="etd:TKwota2Nieujemna" minOccurs="0">
+									<xsd:annotation>
+										<xsd:documentation>Odliczenia zmniejszające podstawę opodatkowania wykazane w poz. 167, 168, 169, 170, 171, 172, 173 i 174 załącznika CIT-8/O</xsd:documentation>
+									</xsd:annotation>
+								</xsd:element>
+								<xsd:element name="P_119" type="etd:TKwota2Nieujemna">
+									<xsd:annotation>
+										<xsd:documentation>Razem odliczenie zmniejszające podstawę opodatkowania</xsd:documentation>
+									</xsd:annotation>
+									<!--Suma kwot z poz. 116, 117 i 118.-->
+								</xsd:element>
+							</xsd:sequence>
+							<!--E.4. Podstawa opodatkowania po uwzględnieniu kwot z części E.3.-->
+							<xsd:element name="P_120" type="etd:TKwota2Nieujemna">
+								<xsd:annotation>
+									<xsd:documentation>Podstawa opodatkowania po odliczeniach</xsd:documentation>
+								</xsd:annotation>
+								<!--Od kwoty z poz. 114 należy odjąć kwotę z poz. 119.-->
+							</xsd:element>
+							<!--E.5. Zmniejszenia i zwiększenia podstawy opodatkowania (straty) o wartość wierzytelności i zobowiązań wynikających z transakcji handlowych-->
+							<!-- -->
+							<!--Podatnik wykazuje wierzytelności lub zobowiązania wynikające z art. 4 pkt 1a ustawy z dnia 8 marca 2013 r. o przeciwdziałaniu nadmiernym opóźnieniom w transakcjach handlowych (Dz. U. z 2023 r. poz. 1790) w zeznaniu składanym za rok podatkowy, w którym upłynęło 90 dni od dnia upływu terminu zapłaty określonego na fakturze (rachunku) lub w umowie. Podatnik będący wspólnikiem spółki osobowej wpisuje wartość wierzytelności/zobowiązania stosownie do swojego udziału.-->
+							<!-- -->
+							<!--(nie wykazuje się zobowiązań i wierzytelności (lub ich części), które zostały uwzględnione w załączniku CIT/IP)-->
+							<!-- -->
+							<!--E.5.1. Zmniejszenia podstawy opodatkowania / zwiększenie straty-->
+							<!-- -->
+							<!--(jeżeli do dnia złożenia zeznania podatkowego wierzytelność nie została uregulowana lub zbyta)-->
+							<xsd:sequence minOccurs="0">
+								<xsd:annotation>
+									<xsd:documentation>Zmniejszenia podstawy opodatkowania/zwiększenia straty (jeżeli do dnia złożenia zeznania podatkowego wierzytelność nie została uregulowana lub zbyta)</xsd:documentation>
+								</xsd:annotation>
+								<xsd:element name="P_121" type="etd:TKwota2Nieujemna" minOccurs="0">
+									<xsd:annotation>
+										<xsd:documentation>Wartość wierzytelności zmniejszających podstawę opodatkowania, o których mowa w art. 18f ust. 1 pkt 1 ustawy</xsd:documentation>
+									</xsd:annotation>
+									<!--Należy wpisać kwotę wierzytelności w części przypadającej na zmniejszenie podstawy opodatkowania. Poz. 121 wypełnia się, jeżeli kwota z poz. 120 jest większa od 0. Kwota zmniejszenia nie może przekroczyć kwoty z poz. 120.-->
+								</xsd:element>
+								<xsd:element name="P_122" type="etd:TKwota2Nieujemna" minOccurs="0">
+									<xsd:annotation>
+										<xsd:documentation>Wartość nieodliczonych w poprzednich latach wierzytelności zmniejszających podstawę opodatkowania, o których mowa w art. 18f ust. 3 ustawy</xsd:documentation>
+									</xsd:annotation>
+									<!--W poz. 122 wpisuje się kwotę nierozliczonych wierzytelności zmniejszających podstawę opodatkowania do odliczenia w roku bieżącym. Kwota odliczenia nie może być wyższa od kwoty z poz. 120 pomniejszonej o kwotę z poz. 121.-->
+								</xsd:element>
+								<xsd:element name="P_123" type="etd:TKwota2Nieujemna" minOccurs="0">
+									<xsd:annotation>
+										<xsd:documentation>Wartość wierzytelności zwiększających stratę, o których mowa w art. 18f ust. 2 pkt 1 ustawy</xsd:documentation>
+									</xsd:annotation>
+									<!--Należy wpisać kwotę wierzytelności w części przypadającej na zwiększenie straty ze źródła przychodów. Poz. 123 wypełnia się, jeżeli kwota z poz. 115 jest większa od 0.-->
+								</xsd:element>
+							</xsd:sequence>
+							<!--E.5.2. Zwiększenia podstawy opodatkowania / zmniejszenie straty-->
+							<!-- -->
+							<!--(jeżeli do dnia złożenia zeznania podatkowego zobowiązanie nie zostało uregulowane)-->
+							<xsd:sequence minOccurs="0">
+								<xsd:annotation>
+									<xsd:documentation>Zwiększenia podstawy opodatkowania / zmniejszenia straty (jeżeli do dnia złożenia zeznania podatkowego zobowiązanie nie zostało uregulowane)</xsd:documentation>
+								</xsd:annotation>
+								<xsd:element name="P_124" type="etd:TKwota2Nieujemna" minOccurs="0">
+									<xsd:annotation>
+										<xsd:documentation>Wartość zobowiązań zwiększających podstawę opodatkowania, o których mowa w art. 18f ust. 1 pkt 2 ustawy</xsd:documentation>
+									</xsd:annotation>
+									<!--Należy wpisać kwotę zobowiązań w części przypadającej na zwiększenie podstawy opodatkowania. Poz. 124 wypełnia się, jeżeli kwota z poz. 115 jest równa 0 lub poz. 120 jest większa lub równa 0.-->
+								</xsd:element>
+								<xsd:element name="P_125" type="etd:TKwota2Nieujemna" minOccurs="0">
+									<xsd:annotation>
+										<xsd:documentation>Wartość zobowiązań zmniejszających stratę, o których mowa w art. 18f ust. 2 pkt 2 ustawy</xsd:documentation>
+									</xsd:annotation>
+									<!--Należy wpisać kwotę zobowiązań w części przypadającej na zmniejszenie straty ze źródła przychodów. Poz. 125 wypełnia się, jeżeli kwota z poz. 115 jest większa od 0.-->
+								</xsd:element>
+							</xsd:sequence>
+							<!--E.5.3. Pozostałe zwiększenia i zmniejszenia podstawy opodatkowania (straty)-->
+							<!-- -->
+							<!--(jeżeli po roku podatkowym, za który dokonano zwiększeń lub zmniejszeń, zobowiązanie zostało uregulowane, a wierzytelność uregulowana lub zbyta)-->
+							<xsd:sequence minOccurs="0">
+								<xsd:annotation>
+									<xsd:documentation>Pozostałe zwiększenia i zmniejszenia podstawy opodatkowania (straty) (jeżeli po roku podatkowym, za który dokonano zwiększeń lub zmniejszeń, zobowiązanie zostało uregulowane, a wierzytelność uregulowana lub zbyta)</xsd:documentation>
+								</xsd:annotation>
+								<xsd:element name="P_126" type="etd:TKwota2Nieujemna" minOccurs="0">
+									<xsd:annotation>
+										<xsd:documentation>Wartość wierzytelności zwiększających podstawę opodatkowania, o których mowa w art. 18f ust. 7 ustawy</xsd:documentation>
+									</xsd:annotation>
+									<!--Należy wpisać kwotę wierzytelności w części przypadającej na zwiększenie podstawy opodatkowania. Poz. 126 wypełnia się, jeżeli kwota z poz. 115 jest równa 0 lub poz. 120 jest większa lub równa 0.-->
+								</xsd:element>
+								<xsd:element name="P_127" type="etd:TKwota2Nieujemna" minOccurs="0">
+									<xsd:annotation>
+										<xsd:documentation>Wartość wierzytelności zmniejszających stratę, o których mowa w art. 18f ust. 7 ustawy</xsd:documentation>
+									</xsd:annotation>
+									<!--Należy wpisać kwotę wierzytelności w części przypadającej na zmniejszenie straty ze źródła przychodów. Poz. 127 wypełnia się, jeżeli kwota z poz. 115 jest większa od 0.-->
+								</xsd:element>
+								<xsd:element name="P_128" type="etd:TKwota2Nieujemna" minOccurs="0">
+									<xsd:annotation>
+										<xsd:documentation>Wartość zobowiązań zmniejszających podstawę opodatkowania, o których mowa w art. 18f ust. 8 ustawy</xsd:documentation>
+									</xsd:annotation>
+									<!--Należy wpisać kwotę zobowiązań w części przypadającej na zmniejszenie podstawy opodatkowania. Kwota odliczenia nie może być wyższa od kwoty z poz. 120 pomniejszonej o sumę kwot z poz. 121 i 122.-->
+								</xsd:element>
+								<xsd:element name="P_129" type="etd:TKwota2Nieujemna" minOccurs="0">
+									<xsd:annotation>
+										<xsd:documentation>Wartość nieodliczonych w poprzednich latach zobowiązań zmniejszających podstawę opodatkowania, o których mowa w art. 18f ust. 8 ustawy</xsd:documentation>
+									</xsd:annotation>
+									<!--W poz. 129 wpisuje się kwotę uregulowanych zobowiązań zmniejszających podstawę opodatkowania do odliczenia w roku bieżącym. Kwota odliczenia nie może być wyższa od kwoty z poz. 120 pomniejszonej o sumę kwot z poz. 121, 122 i 128.-->
+								</xsd:element>
+								<xsd:element name="P_130" type="etd:TKwota2Nieujemna" minOccurs="0">
+									<xsd:annotation>
+										<xsd:documentation>Wartość zobowiązań zwiększających stratę, o których mowa w art. 18f ust. 8 ustawy</xsd:documentation>
+									</xsd:annotation>
+									<!--Należy wpisać kwotę zobowiązań w części przypadającej na zwiększenie straty ze źródła przychodów. Poz. 130 wypełnia się, jeżeli kwota z poz. 115 jest większa od 0.-->
+								</xsd:element>
+							</xsd:sequence>
+							<!--E.6. Podstawa opodatkowania / strata po uwzględnieniu kwot z części E.5-->
+							<xsd:sequence>
+								<xsd:annotation>
+									<xsd:documentation>Podstawa opodatkowania / strata po uwzględnieniu kwot z części E.5</xsd:documentation>
+								</xsd:annotation>
+								<xsd:element name="P_131" type="etd:TKwota2Nieujemna">
+									<xsd:annotation>
+										<xsd:documentation>Podstawa opodatkowania</xsd:documentation>
+									</xsd:annotation>
+									<!--Jeżeli kwota z poz. 120 jest większa od 0, należy wpisać kwotę z poz. 120 pomniejszoną o sumę kwot z poz. 121, 122, 128 i 129 oraz powiększoną o sumę kwot z poz. 124 i 126. Jeżeli kwoty w poz. 120 i 115 są równe 0, należy wpisać sumę kwot z poz. 124 i 126. Jeżeli kwota z poz. 120 równa się 0, a kwota z poz. 115 jest większa od 0, to sumę kwot z poz. 125 i 127 należy pomniejszyć o sumę kwot z poz. 115, 123 i 130.
+W pozostałych przypadkach oraz jeżeli różnica jest liczbą ujemną, należy wpisać 0.-->
+								</xsd:element>
+								<xsd:element name="P_132" type="etd:TKwota2Nieujemna" minOccurs="0">
+									<xsd:annotation>
+										<xsd:documentation>Strata</xsd:documentation>
+									</xsd:annotation>
+									<!--Kwotę z poz. 115 należy powiększyć o sumę kwot z poz. 123 i 130 oraz pomniejszyć o sumę kwot z poz. 125 i 127. Jeżeli różnica jest liczbą ujemną, należy wpisać 0.-->
+								</xsd:element>
+							</xsd:sequence>
+							<!--E.7. Inne zwiększenia podstawy opodatkowania / zmniejszenia straty-->
+							<xsd:sequence minOccurs="0">
+								<xsd:annotation>
+									<xsd:documentation>Inne zwiększenia podstawy opodatkowania / zmniejszenia straty</xsd:documentation>
+								</xsd:annotation>
+								<xsd:element name="P_133" type="etd:TKwota2Nieujemna" minOccurs="0">
+									<xsd:annotation>
+										<xsd:documentation>Odliczone w poprzednich latach wydatki inwestycyjne - w związku z utratą prawa do odliczeń</xsd:documentation>
+									</xsd:annotation>
+								</xsd:element>
+								<xsd:element name="P_134" type="etd:TKwota2Nieujemna" minOccurs="0">
+									<xsd:annotation>
+										<xsd:documentation>Odliczone wydatki z tytułu nabycia nowych technologii - w związku z utratą prawa do odliczeń</xsd:documentation>
+									</xsd:annotation>
+								</xsd:element>
+								<xsd:sequence minOccurs="0">
+									<xsd:element name="P_135" type="etd:TZnakowy">
+										<xsd:annotation>
+											<xsd:documentation>Inne doliczenia do podstawy opodatkowania - Tytuł</xsd:documentation>
+										</xsd:annotation>
+									</xsd:element>
+									<xsd:element name="P_136" type="etd:TKwota2Nieujemna">
+										<xsd:annotation>
+											<xsd:documentation>Inne doliczenia do podstawy opodatkowania - Kwota</xsd:documentation>
+										</xsd:annotation>
+									</xsd:element>
+								</xsd:sequence>
+								<xsd:element name="P_137" type="etd:TKwota2Nieujemna">
+									<xsd:annotation>
+										<xsd:documentation>Razem zwiększenie podstawy opodatkowania / zmniejszenie straty</xsd:documentation>
+									</xsd:annotation>
+									<!--Suma kwot z poz. 133, 134 i 136.-->
+								</xsd:element>
+							</xsd:sequence>
+							<!--E.8. Podstawa opodatkowania / strata po uwzględnieniu kwot z części E.7.-->
+							<xsd:sequence>
+								<xsd:annotation>
+									<xsd:documentation>Podstawa opodatkowania / strata po uwzględnieniu kwot z części E.7</xsd:documentation>
+								</xsd:annotation>
+								<xsd:element name="P_138" type="etd:TKwotaCNieujemna">
+									<xsd:annotation>
+										<xsd:documentation>Podstawa opodatkowania (podaje się po zaokrągleniu do pełnych złotych)</xsd:documentation>
+									</xsd:annotation>
+									<!--Jeżeli kwota z poz. 131 jest większa od 0, należy wpisać kwotę z poz. 131 powiększoną o kwotę z poz. 137. Jeżeli kwota z poz. 131 równa się 0, a kwota z poz. 132 jest mniejsza od kwoty z poz. 137, od kwoty z poz. 137 należy odjąć kwotę z poz. 132. W pozostałych przypadkach oraz jeżeli wynik jest liczbą ujemną, należy wpisać 0.-->
+								</xsd:element>
+								<xsd:sequence minOccurs="0">
+									<xsd:element name="P_139" type="etd:TKwotaCNieujemna">
+										<xsd:annotation>
+											<xsd:documentation>Podstawa opodatkowania objęta 19% stawką podatku (art. 19 ust. 1 pkt 1 ustawy)</xsd:documentation>
+										</xsd:annotation>
+										<!--Suma kwot z poz. 139 i 140 albo suma kwot z poz. 140a i 140b odpowiada kwocie z poz. 138.-->
+										<!-- -->
+										<!--(podaje się po zaokrągleniu do pełnych złotych)-->
+									</xsd:element>
+									<xsd:element name="P_142_1" type="etd:TWybor1">
+										<xsd:annotation>
+											<xsd:documentation>Stawka podatku - art. 19 ust. 1 pkt 1-2 ustawy: 19%</xsd:documentation>
+										</xsd:annotation>
+									</xsd:element>
+								</xsd:sequence>
+								<xsd:sequence minOccurs="0">
+									<xsd:element name="P_140" type="etd:TKwotaCNieujemna">
+										<xsd:annotation>
+											<xsd:documentation>Podstawa opodatkowania objęta 9% stawką podatku (art. 19 ust. 1 pkt 2 ustawy)</xsd:documentation>
+										</xsd:annotation>
+										<!--Suma kwot z poz. 139 i 140 albo suma kwot z poz. 140a i 140b odpowiada kwocie z poz. 138.-->
+										<!-- -->
+										<!--(podaje się po zaokrągleniu do pełnych złotych)-->
+									</xsd:element>
+									<xsd:element name="P_142_2" type="etd:TWybor1">
+										<xsd:annotation>
+											<xsd:documentation>Stawka podatku - art. 19 ust. 1 pkt 1-2 ustawy: 9%</xsd:documentation>
+										</xsd:annotation>
+									</xsd:element>
+								</xsd:sequence>
+								<xsd:sequence minOccurs="0">
+									<xsd:element name="P_140A" type="etd:TKwotaCNieujemna">
+										<xsd:annotation>
+											<xsd:documentation>Podstawa opodatkowania objęta inną stawką podatku (art. 19 ust. 1 pkt 3-4 lub art. 38aa-38ab ustawy)</xsd:documentation>
+										</xsd:annotation>
+										<!--Suma kwot z poz. 139 i 140 albo suma kwot z poz. 140a i 140b odpowiada kwocie z poz. 138.-->
+										<!-- -->
+										<!--(podaje się po zaokrągleniu do pełnych złotych)-->
+									</xsd:element>
+									<xsd:element name="P_142A">
+										<xsd:annotation>
+											<xsd:documentation>Inna stawka podatku (art. 19 ust. 1 pkt 3-4 lub art. 38aa-38ab ustawy)</xsd:documentation>
+										</xsd:annotation>
+										<xsd:simpleType>
+											<xsd:restriction base="etd:TCalkowity">
+												<xsd:enumeration value="21"/>
+												<xsd:enumeration value="23"/>
+												<xsd:enumeration value="26"/>
+												<xsd:enumeration value="27"/>
+												<xsd:enumeration value="30"/>
+											</xsd:restriction>
+										</xsd:simpleType>
+									</xsd:element>
+								</xsd:sequence>
+								<xsd:sequence minOccurs="0">
+									<xsd:element name="P_140B" type="etd:TKwotaCNieujemna">
+										<xsd:annotation>
+											<xsd:documentation>Podstawa opodatkowania objęta preferencyjną inną stawką podatku (art. 19 ust. 1 pkt 5 lub art. 38ac ustawy)</xsd:documentation>
+										</xsd:annotation>
+										<!--Suma kwot z poz. 139 i 140 albo suma kwot z poz. 140a i 140b odpowiada kwocie z poz. 138.-->
+										<!-- -->
+										<!--(podaje się po zaokrągleniu do pełnych złotych)-->
+									</xsd:element>
+									<xsd:element name="P_142B">
+										<xsd:annotation>
+											<xsd:documentation>Preferencyjna inna stawka podatku (art. 19 ust. 1 pkt 5 lub art. 38ac ustawy)</xsd:documentation>
+										</xsd:annotation>
+										<xsd:simpleType>
+											<xsd:restriction base="etd:TCalkowity">
+												<xsd:enumeration value="11"/>
+												<xsd:enumeration value="13"/>
+												<xsd:enumeration value="17"/>
+											</xsd:restriction>
+										</xsd:simpleType>
+									</xsd:element>
+								</xsd:sequence>
+								<xsd:element name="P_141" type="etd:TKwota2Nieujemna" minOccurs="0">
+									<xsd:annotation>
+										<xsd:documentation>Strata</xsd:documentation>
+									</xsd:annotation>
+									<!--Poz. 141 nie wypełnia się, jeżeli kwota z poz. 131 jest większa od 0. W pozostałych przypadkach od kwoty z poz. 132 należy odjąć kwotę z poz. 137. Jeżeli różnica jest liczbą ujemną, należy wpisać 0.-->
+								</xsd:element>
+							</xsd:sequence>
+							<!--F. Obliczenie należnego podatku-->
+							<!-- -->
+							<!--Jeżeli w poz. 26 zaznaczono kwadrat nr 1, w części F nie wypełnia się poz. 149 i 150. Poz. 148 i 150 wypełnia się po zaokrągleniu do pełnych złotych.-->
+							<xsd:sequence>
+								<xsd:annotation>
+									<xsd:documentation>Obliczenie należnego podatku</xsd:documentation>
+								</xsd:annotation>
+								<xsd:element name="P_143" type="etd:TKwota2Nieujemna" minOccurs="0">
+									<xsd:annotation>
+										<xsd:documentation>Podatek należny według stawki 19%, obliczony od podstawy z poz. 139</xsd:documentation>
+									</xsd:annotation>
+								</xsd:element>
+								<xsd:element name="P_144" type="etd:TKwota2Nieujemna" minOccurs="0">
+									<xsd:annotation>
+										<xsd:documentation>Podatek należny według stawki 9%, obliczony od podstawy z poz. 140</xsd:documentation>
+									</xsd:annotation>
+								</xsd:element>
+								<xsd:element name="P_144A" type="etd:TKwota2Nieujemna" minOccurs="0">
+									<xsd:annotation>
+										<xsd:documentation>Podatek należny według innej stawki podatku obliczony od podstawy z poz. 140a</xsd:documentation>
+									</xsd:annotation>
+								</xsd:element>
+								<xsd:element name="P_144B" type="etd:TKwota2Nieujemna" minOccurs="0">
+									<xsd:annotation>
+										<xsd:documentation>Podatek należny według preferencyjnej innej stawki podatku obliczony od podstawy z poz. 140b</xsd:documentation>
+									</xsd:annotation>
+								</xsd:element>
+								<xsd:element name="P_145" type="etd:TKwota2Nieujemna" minOccurs="0">
+									<xsd:annotation>
+										<xsd:documentation>Podatek należny wykazany w załączniku CIT/F</xsd:documentation>
+									</xsd:annotation>
+								</xsd:element>
+								<xsd:element name="P_146" type="etd:TKwota2Nieujemna">
+									<xsd:annotation>
+										<xsd:documentation>Suma należnego podatku</xsd:documentation>
+									</xsd:annotation>
+									<!--Suma kwot z poz. 143 i 144 albo 144a i 144b.-->
+								</xsd:element>
+								<xsd:element name="P_147" type="etd:TKwota2Nieujemna" minOccurs="0">
+									<xsd:annotation>
+										<xsd:documentation>Odliczenia od podatku</xsd:documentation>
+									</xsd:annotation>
+									<!--Należy wpisać kwotę z poz. 187 załącznika CIT-8/O. Odliczana kwota nie może przekroczyć kwoty z poz. 146.-->
+								</xsd:element>
+								<xsd:element name="P_148" type="etd:TKwotaCNieujemna">
+									<xsd:annotation>
+										<xsd:documentation>Podatek należny po odliczeniach za rok podatkowy wskazany w poz. 4 i 5</xsd:documentation>
+									</xsd:annotation>
+									<!--Od kwoty z poz. 146 należy odjąć kwotę z poz. 147 a następnie dodać kwotę z poz. 145.-->
+								</xsd:element>
+								<xsd:sequence minOccurs="0">
+									<xsd:element name="P_149">
+										<xsd:annotation>
+											<xsd:documentation>20% należnego podatku wykazanego w zeznaniu składanym za rok podatkowy objęty zwolnieniem, o którym mowa w art. 25 ust. 11-16 ustawy - rok</xsd:documentation>
+										</xsd:annotation>
+										<!--Należy podać rok kalendarzowy, w którym podatnik rozpoczął rok podatkowy objęty zwolnieniem, o którym mowa w art. 25 ust. 11-16 ustawy.-->
+										<xsd:simpleType>
+											<xsd:restriction base="etd:TRok">
+												<xsd:minInclusive value="2019"/>
+											</xsd:restriction>
+										</xsd:simpleType>
+									</xsd:element>
+									<xsd:element name="P_150" type="etd:TKwotaCNieujemna">
+										<xsd:annotation>
+											<xsd:documentation>20% należnego podatku wykazanego w zeznaniu składanym za rok podatkowy objęty zwolnieniem, o którym mowa w art. 25 ust. 11 - 16 ustawy - kwota</xsd:documentation>
+										</xsd:annotation>
+									</xsd:element>
+								</xsd:sequence>
+							</xsd:sequence>
+							<!--G. Zaliczki miesięczne (art. 25 ust. 1, 1a i 6-6b, art. 38aa ust. 2 i art. 38ab ust. 2 ustawy) lub zaliczki kwartalne (art. 25 ust. 1b i 1c ustawy) oraz podatek, o którym mowa w art. 24b ustawy-->
+							<xsd:sequence minOccurs="0">
+								<xsd:annotation>
+									<xsd:documentation>Zaliczki miesięczne (art. 25 ust. 1, 1a i 6-6b, art. 38aa ust. 2 i art. 38ab ust. 2 ustawy) lub zaliczki kwartalne (art. 25 ust. 1b i 1c ustawy) oraz podatek, o którym mowa w art. 24b ustawy</xsd:documentation>
+								</xsd:annotation>
+								<!--W wierszach ”Miesiące/Kwartały” liczby od 1 do 23 oznaczają kolejne miesiące roku podatkowego przy zaliczkach miesięcznych, a liczby 3, 6, 9, 12, 15, 18 i 21 odpowiednio kwartały roku podatkowego przy zaliczkach kwartalnych, w tym również u podatnika, którego rok podatkowy jest inny niż rok kalendarzowy. Podatnicy rozliczający zaliczki miesięczne wypełniają odpowiednio pozycje w zakresie poszczególnych miesięcy (od 1 do 23), a podatnicy rozliczający zaliczki kwartalne 
+pozycje w zakresie zaliczek kwartalnych (3, 6, 9, 12, 15, 18 i 21).-->
+								<xsd:sequence minOccurs="0">
+									<xsd:annotation>
+										<xsd:documentation>Miesiąc 1</xsd:documentation>
+									</xsd:annotation>
+									<xsd:element name="P_151" type="etd:TKwotaCNieujemna" minOccurs="0">
+										<xsd:annotation>
+											<xsd:documentation>Należna zaliczka za miesiąc 1</xsd:documentation>
+										</xsd:annotation>
+									</xsd:element>
+									<xsd:element name="P_157" type="etd:TKwotaCNieujemna" minOccurs="0">
+										<xsd:annotation>
+											<xsd:documentation>Należny podatek, o którym mowa w art. 24b ustawy</xsd:documentation>
+										</xsd:annotation>
+									</xsd:element>
+									<xsd:element name="P_163" type="etd:TKwotaCNieujemna" minOccurs="0">
+										<xsd:annotation>
+											<xsd:documentation>Zapłacony podatek, o którym mowa w art. 24b ustawy</xsd:documentation>
+										</xsd:annotation>
+									</xsd:element>
+									<xsd:element name="P_169" type="etd:TKwotaCNieujemna" minOccurs="0">
+										<xsd:annotation>
+											<xsd:documentation>Zaliczka zapłacona</xsd:documentation>
+										</xsd:annotation>
+									</xsd:element>
+								</xsd:sequence>
+								<xsd:sequence minOccurs="0">
+									<xsd:annotation>
+										<xsd:documentation>Miesiąc 2</xsd:documentation>
+									</xsd:annotation>
+									<xsd:element name="P_152" type="etd:TKwotaCNieujemna" minOccurs="0">
+										<xsd:annotation>
+											<xsd:documentation>Należna zaliczka</xsd:documentation>
+										</xsd:annotation>
+									</xsd:element>
+									<xsd:element name="P_158" type="etd:TKwotaCNieujemna" minOccurs="0">
+										<xsd:annotation>
+											<xsd:documentation>Należny podatek, o którym mowa w art. 24b ustawy</xsd:documentation>
+										</xsd:annotation>
+									</xsd:element>
+									<xsd:element name="P_164" type="etd:TKwotaCNieujemna" minOccurs="0">
+										<xsd:annotation>
+											<xsd:documentation>Zapłacony podatek, o którym mowa w art. 24b ustawy</xsd:documentation>
+										</xsd:annotation>
+									</xsd:element>
+									<xsd:element name="P_170" type="etd:TKwotaCNieujemna" minOccurs="0">
+										<xsd:annotation>
+											<xsd:documentation>Zaliczka zapłacona</xsd:documentation>
+										</xsd:annotation>
+									</xsd:element>
+								</xsd:sequence>
+								<xsd:sequence minOccurs="0">
+									<xsd:annotation>
+										<xsd:documentation>Miesiąc 3/1 Kwartał</xsd:documentation>
+									</xsd:annotation>
+									<xsd:element name="P_153" type="etd:TKwotaCNieujemna" minOccurs="0">
+										<xsd:annotation>
+											<xsd:documentation>Należna zaliczka</xsd:documentation>
+										</xsd:annotation>
+									</xsd:element>
+									<xsd:element name="P_159" type="etd:TKwotaCNieujemna" minOccurs="0">
+										<xsd:annotation>
+											<xsd:documentation>Należny podatek, o którym mowa w art. 24b ustawy</xsd:documentation>
+										</xsd:annotation>
+									</xsd:element>
+									<xsd:element name="P_165" type="etd:TKwotaCNieujemna" minOccurs="0">
+										<xsd:annotation>
+											<xsd:documentation>Zapłacony podatek, o którym mowa w art. 24b ustawy</xsd:documentation>
+										</xsd:annotation>
+									</xsd:element>
+									<xsd:element name="P_171" type="etd:TKwotaCNieujemna" minOccurs="0">
+										<xsd:annotation>
+											<xsd:documentation>Zaliczka zapłacona</xsd:documentation>
+										</xsd:annotation>
+									</xsd:element>
+								</xsd:sequence>
+								<xsd:sequence minOccurs="0">
+									<xsd:annotation>
+										<xsd:documentation>Miesiąc 4</xsd:documentation>
+									</xsd:annotation>
+									<xsd:element name="P_154" type="etd:TKwotaCNieujemna" minOccurs="0">
+										<xsd:annotation>
+											<xsd:documentation>Należna zaliczka</xsd:documentation>
+										</xsd:annotation>
+									</xsd:element>
+									<xsd:element name="P_160" type="etd:TKwotaCNieujemna" minOccurs="0">
+										<xsd:annotation>
+											<xsd:documentation>Należny podatek, o którym mowa w art. 24b ustawy</xsd:documentation>
+										</xsd:annotation>
+									</xsd:element>
+									<xsd:element name="P_166" type="etd:TKwotaCNieujemna" minOccurs="0">
+										<xsd:annotation>
+											<xsd:documentation>Zapłacony podatek, o którym mowa w art. 24b ustawy</xsd:documentation>
+										</xsd:annotation>
+									</xsd:element>
+									<xsd:element name="P_172" type="etd:TKwotaCNieujemna" minOccurs="0">
+										<xsd:annotation>
+											<xsd:documentation>Zaliczka zapłacona</xsd:documentation>
+										</xsd:annotation>
+									</xsd:element>
+								</xsd:sequence>
+								<xsd:sequence minOccurs="0">
+									<xsd:annotation>
+										<xsd:documentation>Miesiąc 5</xsd:documentation>
+									</xsd:annotation>
+									<xsd:element name="P_155" type="etd:TKwotaCNieujemna" minOccurs="0">
+										<xsd:annotation>
+											<xsd:documentation>Należna zaliczka</xsd:documentation>
+										</xsd:annotation>
+									</xsd:element>
+									<xsd:element name="P_161" type="etd:TKwotaCNieujemna" minOccurs="0">
+										<xsd:annotation>
+											<xsd:documentation>Należny podatek, o którym mowa w art. 24b ustawy</xsd:documentation>
+										</xsd:annotation>
+									</xsd:element>
+									<xsd:element name="P_167" type="etd:TKwotaCNieujemna" minOccurs="0">
+										<xsd:annotation>
+											<xsd:documentation>Zapłacony podatek, o którym mowa w art. 24b ustawy</xsd:documentation>
+										</xsd:annotation>
+									</xsd:element>
+									<xsd:element name="P_173" type="etd:TKwotaCNieujemna" minOccurs="0">
+										<xsd:annotation>
+											<xsd:documentation>Zaliczka zapłacona</xsd:documentation>
+										</xsd:annotation>
+									</xsd:element>
+								</xsd:sequence>
+								<xsd:sequence minOccurs="0">
+									<xsd:annotation>
+										<xsd:documentation>Miesiąc 6/2 Kwartał</xsd:documentation>
+									</xsd:annotation>
+									<xsd:element name="P_156" type="etd:TKwotaCNieujemna" minOccurs="0">
+										<xsd:annotation>
+											<xsd:documentation>Należna zaliczka</xsd:documentation>
+										</xsd:annotation>
+									</xsd:element>
+									<xsd:element name="P_162" type="etd:TKwotaCNieujemna" minOccurs="0">
+										<xsd:annotation>
+											<xsd:documentation>Należny podatek, o którym mowa w art. 24b ustawy</xsd:documentation>
+										</xsd:annotation>
+									</xsd:element>
+									<xsd:element name="P_168" type="etd:TKwotaCNieujemna" minOccurs="0">
+										<xsd:annotation>
+											<xsd:documentation>Zapłacony podatek, o którym mowa w art. 24b ustawy</xsd:documentation>
+										</xsd:annotation>
+									</xsd:element>
+									<xsd:element name="P_174" type="etd:TKwotaCNieujemna" minOccurs="0">
+										<xsd:annotation>
+											<xsd:documentation>Zaliczka zapłacona</xsd:documentation>
+										</xsd:annotation>
+									</xsd:element>
+								</xsd:sequence>
+								<xsd:sequence minOccurs="0">
+									<xsd:annotation>
+										<xsd:documentation>Miesiąc 7</xsd:documentation>
+									</xsd:annotation>
+									<xsd:element name="P_175" type="etd:TKwotaCNieujemna" minOccurs="0">
+										<xsd:annotation>
+											<xsd:documentation>Należna zaliczka</xsd:documentation>
+										</xsd:annotation>
+									</xsd:element>
+									<xsd:element name="P_181" type="etd:TKwotaCNieujemna" minOccurs="0">
+										<xsd:annotation>
+											<xsd:documentation>Należny podatek, o którym mowa w art. 24b ustawy</xsd:documentation>
+										</xsd:annotation>
+									</xsd:element>
+									<xsd:element name="P_187" type="etd:TKwotaCNieujemna" minOccurs="0">
+										<xsd:annotation>
+											<xsd:documentation>Zapłacony podatek, o którym mowa w art. 24b ustawy</xsd:documentation>
+										</xsd:annotation>
+									</xsd:element>
+									<xsd:element name="P_193" type="etd:TKwotaCNieujemna" minOccurs="0">
+										<xsd:annotation>
+											<xsd:documentation>Zaliczka zapłacona</xsd:documentation>
+										</xsd:annotation>
+									</xsd:element>
+								</xsd:sequence>
+								<xsd:sequence minOccurs="0">
+									<xsd:annotation>
+										<xsd:documentation>Miesiąc 8</xsd:documentation>
+									</xsd:annotation>
+									<xsd:element name="P_176" type="etd:TKwotaCNieujemna" minOccurs="0">
+										<xsd:annotation>
+											<xsd:documentation>Należna zaliczka</xsd:documentation>
+										</xsd:annotation>
+									</xsd:element>
+									<xsd:element name="P_182" type="etd:TKwotaCNieujemna" minOccurs="0">
+										<xsd:annotation>
+											<xsd:documentation>Należny podatek, o którym mowa w art. 24b ustawy</xsd:documentation>
+										</xsd:annotation>
+									</xsd:element>
+									<xsd:element name="P_188" type="etd:TKwotaCNieujemna" minOccurs="0">
+										<xsd:annotation>
+											<xsd:documentation>Zapłacony podatek, o którym mowa w art. 24b ustawy</xsd:documentation>
+										</xsd:annotation>
+									</xsd:element>
+									<xsd:element name="P_194" type="etd:TKwotaCNieujemna" minOccurs="0">
+										<xsd:annotation>
+											<xsd:documentation>Zaliczka zapłacona</xsd:documentation>
+										</xsd:annotation>
+									</xsd:element>
+								</xsd:sequence>
+								<xsd:sequence minOccurs="0">
+									<xsd:annotation>
+										<xsd:documentation>Miesiąc 9/3 Kwartał</xsd:documentation>
+									</xsd:annotation>
+									<xsd:element name="P_177" type="etd:TKwotaCNieujemna" minOccurs="0">
+										<xsd:annotation>
+											<xsd:documentation>Należna zaliczka</xsd:documentation>
+										</xsd:annotation>
+									</xsd:element>
+									<xsd:element name="P_183" type="etd:TKwotaCNieujemna" minOccurs="0">
+										<xsd:annotation>
+											<xsd:documentation>Należny podatek, o którym mowa w art. 24b ustawy</xsd:documentation>
+										</xsd:annotation>
+									</xsd:element>
+									<xsd:element name="P_189" type="etd:TKwotaCNieujemna" minOccurs="0">
+										<xsd:annotation>
+											<xsd:documentation>Zapłacony podatek, o którym mowa w art. 24b ustawy</xsd:documentation>
+										</xsd:annotation>
+									</xsd:element>
+									<xsd:element name="P_195" type="etd:TKwotaCNieujemna" minOccurs="0">
+										<xsd:annotation>
+											<xsd:documentation>Zaliczka zapłacona</xsd:documentation>
+										</xsd:annotation>
+									</xsd:element>
+								</xsd:sequence>
+								<xsd:sequence minOccurs="0">
+									<xsd:annotation>
+										<xsd:documentation>Miesiąc 10</xsd:documentation>
+									</xsd:annotation>
+									<xsd:element name="P_178" type="etd:TKwotaCNieujemna" minOccurs="0">
+										<xsd:annotation>
+											<xsd:documentation>Należna zaliczka</xsd:documentation>
+										</xsd:annotation>
+									</xsd:element>
+									<xsd:element name="P_184" type="etd:TKwotaCNieujemna" minOccurs="0">
+										<xsd:annotation>
+											<xsd:documentation>Należny podatek, o którym mowa w art. 24b ustawy</xsd:documentation>
+										</xsd:annotation>
+									</xsd:element>
+									<xsd:element name="P_190" type="etd:TKwotaCNieujemna" minOccurs="0">
+										<xsd:annotation>
+											<xsd:documentation>Zapłacony podatek, o którym mowa w art. 24b ustawy</xsd:documentation>
+										</xsd:annotation>
+									</xsd:element>
+									<xsd:element name="P_196" type="etd:TKwotaCNieujemna" minOccurs="0">
+										<xsd:annotation>
+											<xsd:documentation>Zaliczka zapłacona</xsd:documentation>
+										</xsd:annotation>
+									</xsd:element>
+								</xsd:sequence>
+								<xsd:sequence minOccurs="0">
+									<xsd:annotation>
+										<xsd:documentation>Miesiąc 11</xsd:documentation>
+									</xsd:annotation>
+									<xsd:element name="P_179" type="etd:TKwotaCNieujemna" minOccurs="0">
+										<xsd:annotation>
+											<xsd:documentation>Należna zaliczka</xsd:documentation>
+										</xsd:annotation>
+									</xsd:element>
+									<xsd:element name="P_185" type="etd:TKwotaCNieujemna" minOccurs="0">
+										<xsd:annotation>
+											<xsd:documentation>Należny podatek, o którym mowa w art. 24b ustawy</xsd:documentation>
+										</xsd:annotation>
+									</xsd:element>
+									<xsd:element name="P_191" type="etd:TKwotaCNieujemna" minOccurs="0">
+										<xsd:annotation>
+											<xsd:documentation>Zapłacony podatek, o którym mowa w art. 24b ustawy</xsd:documentation>
+										</xsd:annotation>
+									</xsd:element>
+									<xsd:element name="P_197" type="etd:TKwotaCNieujemna" minOccurs="0">
+										<xsd:annotation>
+											<xsd:documentation>Zaliczka zapłacona</xsd:documentation>
+										</xsd:annotation>
+									</xsd:element>
+								</xsd:sequence>
+								<xsd:sequence minOccurs="0">
+									<xsd:annotation>
+										<xsd:documentation>Miesiąc 12/4 Kwartał</xsd:documentation>
+									</xsd:annotation>
+									<xsd:element name="P_180" type="etd:TKwotaCNieujemna" minOccurs="0">
+										<xsd:annotation>
+											<xsd:documentation>Należna zaliczka</xsd:documentation>
+										</xsd:annotation>
+									</xsd:element>
+									<xsd:element name="P_186" type="etd:TKwotaCNieujemna" minOccurs="0">
+										<xsd:annotation>
+											<xsd:documentation>Należny podatek, o którym mowa w art. 24b ustawy</xsd:documentation>
+										</xsd:annotation>
+									</xsd:element>
+									<xsd:element name="P_192" type="etd:TKwotaCNieujemna" minOccurs="0">
+										<xsd:annotation>
+											<xsd:documentation>Zapłacony podatek, o którym mowa w art. 24b ustawy</xsd:documentation>
+										</xsd:annotation>
+									</xsd:element>
+									<xsd:element name="P_198" type="etd:TKwotaCNieujemna" minOccurs="0">
+										<xsd:annotation>
+											<xsd:documentation>Zaliczka zapłacona</xsd:documentation>
+										</xsd:annotation>
+									</xsd:element>
+								</xsd:sequence>
+								<xsd:sequence minOccurs="0">
+									<xsd:annotation>
+										<xsd:documentation>Miesiąc 13</xsd:documentation>
+									</xsd:annotation>
+									<xsd:element name="P_199" type="etd:TKwotaCNieujemna" minOccurs="0">
+										<xsd:annotation>
+											<xsd:documentation>Należna zaliczka</xsd:documentation>
+										</xsd:annotation>
+									</xsd:element>
+									<xsd:element name="P_205" type="etd:TKwotaCNieujemna" minOccurs="0">
+										<xsd:annotation>
+											<xsd:documentation>Należny podatek, o którym mowa w art. 24b ustawy</xsd:documentation>
+										</xsd:annotation>
+									</xsd:element>
+									<xsd:element name="P_211" type="etd:TKwotaCNieujemna" minOccurs="0">
+										<xsd:annotation>
+											<xsd:documentation>Zapłacony podatek, o którym mowa w art. 24b ustawy</xsd:documentation>
+										</xsd:annotation>
+									</xsd:element>
+									<xsd:element name="P_217" type="etd:TKwotaCNieujemna" minOccurs="0">
+										<xsd:annotation>
+											<xsd:documentation>Zaliczka zapłacona</xsd:documentation>
+										</xsd:annotation>
+									</xsd:element>
+								</xsd:sequence>
+								<xsd:sequence minOccurs="0">
+									<xsd:annotation>
+										<xsd:documentation>Miesiąc 14</xsd:documentation>
+									</xsd:annotation>
+									<xsd:element name="P_200" type="etd:TKwotaCNieujemna" minOccurs="0">
+										<xsd:annotation>
+											<xsd:documentation>Należna zaliczka</xsd:documentation>
+										</xsd:annotation>
+									</xsd:element>
+									<xsd:element name="P_206" type="etd:TKwotaCNieujemna" minOccurs="0">
+										<xsd:annotation>
+											<xsd:documentation>Należny podatek, o którym mowa w art. 24b ustawy</xsd:documentation>
+										</xsd:annotation>
+									</xsd:element>
+									<xsd:element name="P_212" type="etd:TKwotaCNieujemna" minOccurs="0">
+										<xsd:annotation>
+											<xsd:documentation>Zapłacony podatek, o którym mowa w art. 24b ustawy</xsd:documentation>
+										</xsd:annotation>
+									</xsd:element>
+									<xsd:element name="P_218" type="etd:TKwotaCNieujemna" minOccurs="0">
+										<xsd:annotation>
+											<xsd:documentation>Zaliczka zapłacona</xsd:documentation>
+										</xsd:annotation>
+									</xsd:element>
+								</xsd:sequence>
+								<xsd:sequence minOccurs="0">
+									<xsd:annotation>
+										<xsd:documentation>Miesiąc 15/5 Kwartał</xsd:documentation>
+									</xsd:annotation>
+									<xsd:element name="P_201" type="etd:TKwotaCNieujemna" minOccurs="0">
+										<xsd:annotation>
+											<xsd:documentation>Należna zaliczka</xsd:documentation>
+										</xsd:annotation>
+									</xsd:element>
+									<xsd:element name="P_207" type="etd:TKwotaCNieujemna" minOccurs="0">
+										<xsd:annotation>
+											<xsd:documentation>Należny podatek, o którym mowa w art. 24b ustawy</xsd:documentation>
+										</xsd:annotation>
+									</xsd:element>
+									<xsd:element name="P_213" type="etd:TKwotaCNieujemna" minOccurs="0">
+										<xsd:annotation>
+											<xsd:documentation>Zapłacony podatek, o którym mowa w art. 24b ustawy</xsd:documentation>
+										</xsd:annotation>
+									</xsd:element>
+									<xsd:element name="P_219" type="etd:TKwotaCNieujemna" minOccurs="0">
+										<xsd:annotation>
+											<xsd:documentation>Zaliczka zapłacona</xsd:documentation>
+										</xsd:annotation>
+									</xsd:element>
+								</xsd:sequence>
+								<xsd:sequence minOccurs="0">
+									<xsd:annotation>
+										<xsd:documentation>Miesiąc 16</xsd:documentation>
+									</xsd:annotation>
+									<xsd:element name="P_202" type="etd:TKwotaCNieujemna" minOccurs="0">
+										<xsd:annotation>
+											<xsd:documentation>Należna zaliczka</xsd:documentation>
+										</xsd:annotation>
+									</xsd:element>
+									<xsd:element name="P_208" type="etd:TKwotaCNieujemna" minOccurs="0">
+										<xsd:annotation>
+											<xsd:documentation>Należny podatek, o którym mowa w art. 24b ustawy</xsd:documentation>
+										</xsd:annotation>
+									</xsd:element>
+									<xsd:element name="P_214" type="etd:TKwotaCNieujemna" minOccurs="0">
+										<xsd:annotation>
+											<xsd:documentation>Zapłacony podatek, o którym mowa w art. 24b ustawy</xsd:documentation>
+										</xsd:annotation>
+									</xsd:element>
+									<xsd:element name="P_220" type="etd:TKwotaCNieujemna" minOccurs="0">
+										<xsd:annotation>
+											<xsd:documentation>Zaliczka zapłacona</xsd:documentation>
+										</xsd:annotation>
+									</xsd:element>
+								</xsd:sequence>
+								<xsd:sequence minOccurs="0">
+									<xsd:annotation>
+										<xsd:documentation>Miesiąc 17</xsd:documentation>
+									</xsd:annotation>
+									<xsd:element name="P_203" type="etd:TKwotaCNieujemna" minOccurs="0">
+										<xsd:annotation>
+											<xsd:documentation>Należna zaliczka</xsd:documentation>
+										</xsd:annotation>
+									</xsd:element>
+									<xsd:element name="P_209" type="etd:TKwotaCNieujemna" minOccurs="0">
+										<xsd:annotation>
+											<xsd:documentation>Należny podatek, o którym mowa w art. 24b ustawy</xsd:documentation>
+										</xsd:annotation>
+									</xsd:element>
+									<xsd:element name="P_215" type="etd:TKwotaCNieujemna" minOccurs="0">
+										<xsd:annotation>
+											<xsd:documentation>Zapłacony podatek, o którym mowa w art. 24b ustawy</xsd:documentation>
+										</xsd:annotation>
+									</xsd:element>
+									<xsd:element name="P_221" type="etd:TKwotaCNieujemna" minOccurs="0">
+										<xsd:annotation>
+											<xsd:documentation>Zaliczka zapłacona</xsd:documentation>
+										</xsd:annotation>
+									</xsd:element>
+								</xsd:sequence>
+								<xsd:sequence minOccurs="0">
+									<xsd:annotation>
+										<xsd:documentation>Miesiąc 18/6 Kwartał</xsd:documentation>
+									</xsd:annotation>
+									<xsd:element name="P_204" type="etd:TKwotaCNieujemna" minOccurs="0">
+										<xsd:annotation>
+											<xsd:documentation>Należna zaliczka</xsd:documentation>
+										</xsd:annotation>
+									</xsd:element>
+									<xsd:element name="P_210" type="etd:TKwotaCNieujemna" minOccurs="0">
+										<xsd:annotation>
+											<xsd:documentation>Należny podatek, o którym mowa w art. 24b ustawy</xsd:documentation>
+										</xsd:annotation>
+									</xsd:element>
+									<xsd:element name="P_216" type="etd:TKwotaCNieujemna" minOccurs="0">
+										<xsd:annotation>
+											<xsd:documentation>Zapłacony podatek, o którym mowa w art. 24b ustawy</xsd:documentation>
+										</xsd:annotation>
+									</xsd:element>
+									<xsd:element name="P_222" type="etd:TKwotaCNieujemna" minOccurs="0">
+										<xsd:annotation>
+											<xsd:documentation>Zaliczka zapłacona</xsd:documentation>
+										</xsd:annotation>
+									</xsd:element>
+								</xsd:sequence>
+								<xsd:sequence minOccurs="0">
+									<xsd:annotation>
+										<xsd:documentation>Miesiąc 19</xsd:documentation>
+									</xsd:annotation>
+									<xsd:element name="P_223" type="etd:TKwotaCNieujemna" minOccurs="0">
+										<xsd:annotation>
+											<xsd:documentation>Należna zaliczka</xsd:documentation>
+										</xsd:annotation>
+									</xsd:element>
+									<xsd:element name="P_229" type="etd:TKwotaCNieujemna" minOccurs="0">
+										<xsd:annotation>
+											<xsd:documentation>Należny podatek, o którym mowa w art. 24b ustawy</xsd:documentation>
+										</xsd:annotation>
+									</xsd:element>
+									<xsd:element name="P_235" type="etd:TKwotaCNieujemna" minOccurs="0">
+										<xsd:annotation>
+											<xsd:documentation>Zapłacony podatek, o którym mowa w art. 24b ustawy</xsd:documentation>
+										</xsd:annotation>
+									</xsd:element>
+									<xsd:element name="P_241" type="etd:TKwotaCNieujemna" minOccurs="0">
+										<xsd:annotation>
+											<xsd:documentation>Zaliczka zapłacona</xsd:documentation>
+										</xsd:annotation>
+									</xsd:element>
+								</xsd:sequence>
+								<xsd:sequence minOccurs="0">
+									<xsd:annotation>
+										<xsd:documentation>Miesiąc 20</xsd:documentation>
+									</xsd:annotation>
+									<xsd:element name="P_224" type="etd:TKwotaCNieujemna" minOccurs="0">
+										<xsd:annotation>
+											<xsd:documentation>Należna zaliczka</xsd:documentation>
+										</xsd:annotation>
+									</xsd:element>
+									<xsd:element name="P_230" type="etd:TKwotaCNieujemna" minOccurs="0">
+										<xsd:annotation>
+											<xsd:documentation>Należny podatek, o którym mowa w art. 24b ustawy</xsd:documentation>
+										</xsd:annotation>
+									</xsd:element>
+									<xsd:element name="P_236" type="etd:TKwotaCNieujemna" minOccurs="0">
+										<xsd:annotation>
+											<xsd:documentation>Zapłacony podatek, o którym mowa w art. 24b ustawy</xsd:documentation>
+										</xsd:annotation>
+									</xsd:element>
+									<xsd:element name="P_242" type="etd:TKwotaCNieujemna" minOccurs="0">
+										<xsd:annotation>
+											<xsd:documentation>Zaliczka zapłacona</xsd:documentation>
+										</xsd:annotation>
+									</xsd:element>
+								</xsd:sequence>
+								<xsd:sequence minOccurs="0">
+									<xsd:annotation>
+										<xsd:documentation>Miesiąc 21/7 Kwartał</xsd:documentation>
+									</xsd:annotation>
+									<xsd:element name="P_225" type="etd:TKwotaCNieujemna" minOccurs="0">
+										<xsd:annotation>
+											<xsd:documentation>Należna zaliczka</xsd:documentation>
+										</xsd:annotation>
+									</xsd:element>
+									<xsd:element name="P_231" type="etd:TKwotaCNieujemna" minOccurs="0">
+										<xsd:annotation>
+											<xsd:documentation>Należny podatek, o którym mowa w art. 24b ustawy</xsd:documentation>
+										</xsd:annotation>
+									</xsd:element>
+									<xsd:element name="P_237" type="etd:TKwotaCNieujemna" minOccurs="0">
+										<xsd:annotation>
+											<xsd:documentation>Zapłacony podatek, o którym mowa w art. 24b ustawy</xsd:documentation>
+										</xsd:annotation>
+									</xsd:element>
+									<xsd:element name="P_243" type="etd:TKwotaCNieujemna" minOccurs="0">
+										<xsd:annotation>
+											<xsd:documentation>Zaliczka zapłacona</xsd:documentation>
+										</xsd:annotation>
+									</xsd:element>
+								</xsd:sequence>
+								<xsd:sequence minOccurs="0">
+									<xsd:annotation>
+										<xsd:documentation>Miesiąc 22</xsd:documentation>
+									</xsd:annotation>
+									<xsd:element name="P_226" type="etd:TKwotaCNieujemna" minOccurs="0">
+										<xsd:annotation>
+											<xsd:documentation>Należna zaliczka</xsd:documentation>
+										</xsd:annotation>
+									</xsd:element>
+									<xsd:element name="P_232" type="etd:TKwotaCNieujemna" minOccurs="0">
+										<xsd:annotation>
+											<xsd:documentation>Należny podatek, o którym mowa w art. 24b ustawy</xsd:documentation>
+										</xsd:annotation>
+									</xsd:element>
+									<xsd:element name="P_238" type="etd:TKwotaCNieujemna" minOccurs="0">
+										<xsd:annotation>
+											<xsd:documentation>Zapłacony podatek, o którym mowa w art. 24b ustawy</xsd:documentation>
+										</xsd:annotation>
+									</xsd:element>
+									<xsd:element name="P_244" type="etd:TKwotaCNieujemna" minOccurs="0">
+										<xsd:annotation>
+											<xsd:documentation>Zaliczka zapłacona</xsd:documentation>
+										</xsd:annotation>
+									</xsd:element>
+								</xsd:sequence>
+								<xsd:sequence minOccurs="0">
+									<xsd:annotation>
+										<xsd:documentation>Miesiąc 23</xsd:documentation>
+									</xsd:annotation>
+									<xsd:element name="P_227" type="etd:TKwotaCNieujemna" minOccurs="0">
+										<xsd:annotation>
+											<xsd:documentation>Należna zaliczka</xsd:documentation>
+										</xsd:annotation>
+									</xsd:element>
+									<xsd:element name="P_233" type="etd:TKwotaCNieujemna" minOccurs="0">
+										<xsd:annotation>
+											<xsd:documentation>Należny podatek, o którym mowa w art. 24b ustawy</xsd:documentation>
+										</xsd:annotation>
+									</xsd:element>
+									<xsd:element name="P_239" type="etd:TKwotaCNieujemna" minOccurs="0">
+										<xsd:annotation>
+											<xsd:documentation>Zapłacony podatek, o którym mowa w art. 24b ustawy</xsd:documentation>
+										</xsd:annotation>
+									</xsd:element>
+									<xsd:element name="P_245" type="etd:TKwotaCNieujemna" minOccurs="0">
+										<xsd:annotation>
+											<xsd:documentation>Zaliczka zapłacona</xsd:documentation>
+										</xsd:annotation>
+									</xsd:element>
+								</xsd:sequence>
+								<xsd:sequence>
+									<xsd:annotation>
+										<xsd:documentation>Razem</xsd:documentation>
+									</xsd:annotation>
+									<xsd:element name="P_228" type="etd:TKwotaCNieujemna" minOccurs="0">
+										<xsd:annotation>
+											<xsd:documentation>Należna zaliczka</xsd:documentation>
+										</xsd:annotation>
+									</xsd:element>
+									<xsd:element name="P_234" type="etd:TKwotaCNieujemna" minOccurs="0">
+										<xsd:annotation>
+											<xsd:documentation>Należny podatek, o którym mowa w art. 24b ustawy</xsd:documentation>
+										</xsd:annotation>
+									</xsd:element>
+									<xsd:element name="P_240" type="etd:TKwotaCNieujemna" minOccurs="0">
+										<xsd:annotation>
+											<xsd:documentation>Zapłacony podatek, o którym mowa w art. 24b ustawy</xsd:documentation>
+										</xsd:annotation>
+									</xsd:element>
+									<xsd:element name="P_246" type="etd:TKwotaCNieujemna" minOccurs="0">
+										<xsd:annotation>
+											<xsd:documentation>Zaliczka zapłacona</xsd:documentation>
+										</xsd:annotation>
+									</xsd:element>
+								</xsd:sequence>
+							</xsd:sequence>
+							<!--H. Różnica pomiędzy podatkiem należnym a należnymi zaliczkami-->
+							<!-- -->
+							<!--Jeżeli w poz. 26 zaznaczono kwadrat nr 1, części H nie wypełnia się.-->
+							<xsd:choice minOccurs="0">
+								<xsd:element name="P_247" type="etd:TKwotaCNieujemna">
+									<xsd:annotation>
+										<xsd:documentation>Różnica pomiędzy podatkiem należnym a sumą należnych zaliczek za rok podatkowy</xsd:documentation>
+									</xsd:annotation>
+									<!--Od sumy kwot z poz. 148 i 150 należy odjąć kwotę z poz. 228. Jeżeli różnica jest liczbą ujemną, należy wpisać 0.-->
+								</xsd:element>
+								<xsd:element name="P_248" type="etd:TKwotaCNieujemna">
+									<xsd:annotation>
+										<xsd:documentation>Różnica pomiędzy sumą należnych zaliczek za rok podatkowy a podatkiem należnym</xsd:documentation>
+									</xsd:annotation>
+									<!--Od kwoty z poz. 228 należy odjąć sumę kwot z poz. 148 i 150. Jeżeli różnica jest liczbą ujemną, należy wpisać 0.-->
+								</xsd:element>
+							</xsd:choice>
+							<!--I. Podatek do zapłaty / nadpłata-->
+							<xsd:element name="P_249" type="etd:TKwotaCNieujemna" minOccurs="0">
+								<xsd:annotation>
+									<xsd:documentation>Różnica pomiędzy należnym podatkiem, o którym mowa w art. 24b ustawy, a podatkiem należnym</xsd:documentation>
+								</xsd:annotation>
+								<!--Od kwoty z poz. 234 należy odjąć kwotę z poz. 148. Jeżeli różnica jest liczbą ujemną, należy wpisać 0.-->
+							</xsd:element>
+							<xsd:element name="P_250" type="etd:TKwotaCNieujemna" minOccurs="0">
+								<xsd:annotation>
+									<xsd:documentation>Suma wpłat dokonanych przez podatnika</xsd:documentation>
+								</xsd:annotation>
+								<!--Należy wpisać sumę kwot z poz. 240 i 246.-->
+							</xsd:element>
+							<xsd:element name="P_251" type="etd:TKwotaCNieujemna" minOccurs="0">
+								<xsd:annotation>
+									<xsd:documentation>Zwiększenie podatku wynikające z załączników CIT/BR i CIT/WW</xsd:documentation>
+								</xsd:annotation>
+								<!--Należy wpisać sumę kwot z poz. 79 załącznika CIT/BR i poz. 15 załącznika CIT/WW. (podaje się po zaokrągleniu do pełnych złotych)-->
+							</xsd:element>
+							<xsd:element name="P_252" type="etd:TKwotaCNieujemna" minOccurs="0">
+								<xsd:annotation>
+									<xsd:documentation>Zwiększenie podatku w związku z utratą prawa do zwolnienia w przypadku cofnięcia zezwolenia lub uchylenia decyzji o wsparciu</xsd:documentation>
+								</xsd:annotation>
+								<!--Należy wpisać kwotę z poz. 39 załącznika CIT/8S i poz. 42 załącznika CIT/8SP. Jeżeli podatnik składa więcej niż jeden załącznik CIT/8S i CIT/8SP, w poz. 252 wpisuje zsumowaną wysokość podatku odpowiednio z poz. 39 ostatniego załącznika CIT/8S i z poz. 42 ostatniego załącznika CIT/8SP. (podaje się po zaokrągleniu do pełnych złotych)-->
+							</xsd:element>
+							<xsd:element name="P_253" type="etd:TKwotaCNieujemna" minOccurs="0">
+								<xsd:annotation>
+									<xsd:documentation>Zwiększenie podatku wynikające z innych przepisów niewymienionych w innych pozycjach zeznania</xsd:documentation>
+								</xsd:annotation>
+							</xsd:element>
+							<xsd:element name="P_254" type="etd:TKwotaCNieujemna" minOccurs="0">
+								<xsd:annotation>
+									<xsd:documentation>Podatek wykazany w załączniku CIT/IP</xsd:documentation>
+								</xsd:annotation>
+							</xsd:element>
+							<xsd:element name="P_255" type="etd:TKwotaCNieujemna" minOccurs="0">
+								<xsd:annotation>
+									<xsd:documentation>Podatek należny od dochodu z przekształcenia albo jego część, wykazane w załączniku CIT/KW, do zapłaty w terminie złożenia zeznania</xsd:documentation>
+								</xsd:annotation>
+								<!--Należy wpisać kwotę z poz. 54 załącznika CIT/KW.-->
+							</xsd:element>
+							<xsd:element name="P_256" type="etd:TKwotaCNieujemna" minOccurs="0">
+								<xsd:annotation>
+									<xsd:documentation>Suma zaliczek przekazanych płatnikowi (spółce nieruchomościowej) za rok podatkowy</xsd:documentation>
+								</xsd:annotation>
+							</xsd:element>
+							<xsd:element name="P_257" type="etd:TKwotaCNieujemna" minOccurs="0">
+								<xsd:annotation>
+									<xsd:documentation>Podatek od przerzuconych dochodów wykazany w załączniku CIT/PD</xsd:documentation>
+								</xsd:annotation>
+							</xsd:element>
+							<xsd:element name="P_258" type="etd:TKwotaCNieujemna" minOccurs="0">
+								<xsd:annotation>
+									<xsd:documentation>Minimalny podatek dochodowy wykazany w załączniku CIT/M</xsd:documentation>
+								</xsd:annotation>
+							</xsd:element>
+							<xsd:choice>
+								<xsd:element name="P_259" type="etd:TKwotaCNieujemna">
+									<xsd:annotation>
+										<xsd:documentation>Podatek do zapłaty</xsd:documentation>
+									</xsd:annotation>
+									<!--Od sumy kwot z poz. 148, 150, 249, 251, 252, 253, 254, 255, 257 i 258 należy odjąć kwotę z poz. 250 i 256. Jeżeli różnica jest liczbą ujemną, należy wpisać 0.-->
+								</xsd:element>
+								<xsd:element name="P_260" type="etd:TKwotaCNieujemna">
+									<xsd:annotation>
+										<xsd:documentation>Nadpłata</xsd:documentation>
+									</xsd:annotation>
+									<!--Od kwoty z poz. 250 i 256 należy odjąć sumę kwot z poz. 148, 150, 249, 251, 252, 253, 254, 255, 257 i 258. Jeżeli różnica jest liczbą ujemną, należy wpisać 0.-->
+								</xsd:element>
+							</xsd:choice>
+							<!--J. Odrębne zobowiązanie podatkowe - dochody wydatkowane przez podatników, o których mowa w art. 17 ust. 1 ustawy, na inne cele niż określone w tych przepisach lub niezgodnie z tymi przepisami - art. 25 ust. 4 ustawy-->
+							<!-- -->
+							<!--Podatek obliczony od dokonanego w danym miesiącu wydatku - wpłacany jest do 20 dnia miesiąca następującego po miesiącu, w którym dokonano wydatku lub w którym upłynął termin do wydatkowania dochodu.-->
+							<xsd:sequence minOccurs="0">
+								<xsd:annotation>
+									<xsd:documentation>Odrębne zobowiązanie podatkowe - dochody wydatkowane przez podatników, o których mowa w art. 17 ust. 1 ustawy, na inne cele niż określone w tych przepisach, lub niezgodnie z tymi przepisami - art. 25 ust. 4 ustawy</xsd:documentation>
+								</xsd:annotation>
+								<xsd:sequence minOccurs="0">
+									<xsd:annotation>
+										<xsd:documentation>Miesiąc 1</xsd:documentation>
+									</xsd:annotation>
+									<xsd:element name="P_261" type="etd:TKwotaCNieujemna">
+										<xsd:annotation>
+											<xsd:documentation>Wydatkowany dochód</xsd:documentation>
+										</xsd:annotation>
+									</xsd:element>
+									<xsd:element name="P_267" type="etd:TKwotaCNieujemna">
+										<xsd:annotation>
+											<xsd:documentation>Należny podatek</xsd:documentation>
+										</xsd:annotation>
+									</xsd:element>
+								</xsd:sequence>
+								<xsd:sequence minOccurs="0">
+									<xsd:annotation>
+										<xsd:documentation>Miesiąc 2</xsd:documentation>
+									</xsd:annotation>
+									<xsd:element name="P_262" type="etd:TKwotaCNieujemna">
+										<xsd:annotation>
+											<xsd:documentation>Wydatkowany dochód</xsd:documentation>
+										</xsd:annotation>
+									</xsd:element>
+									<xsd:element name="P_268" type="etd:TKwotaCNieujemna">
+										<xsd:annotation>
+											<xsd:documentation>Należny podatek</xsd:documentation>
+										</xsd:annotation>
+									</xsd:element>
+								</xsd:sequence>
+								<xsd:sequence minOccurs="0">
+									<xsd:annotation>
+										<xsd:documentation>Miesiąc 3</xsd:documentation>
+									</xsd:annotation>
+									<xsd:element name="P_263" type="etd:TKwotaCNieujemna">
+										<xsd:annotation>
+											<xsd:documentation>Wydatkowany dochód</xsd:documentation>
+										</xsd:annotation>
+									</xsd:element>
+									<xsd:element name="P_269" type="etd:TKwotaCNieujemna">
+										<xsd:annotation>
+											<xsd:documentation>Należny podatek</xsd:documentation>
+										</xsd:annotation>
+									</xsd:element>
+								</xsd:sequence>
+								<xsd:sequence minOccurs="0">
+									<xsd:annotation>
+										<xsd:documentation>Miesiąc 4</xsd:documentation>
+									</xsd:annotation>
+									<xsd:element name="P_264" type="etd:TKwotaCNieujemna">
+										<xsd:annotation>
+											<xsd:documentation>Wydatkowany dochód</xsd:documentation>
+										</xsd:annotation>
+									</xsd:element>
+									<xsd:element name="P_270" type="etd:TKwotaCNieujemna">
+										<xsd:annotation>
+											<xsd:documentation>Należny podatek</xsd:documentation>
+										</xsd:annotation>
+									</xsd:element>
+								</xsd:sequence>
+								<xsd:sequence minOccurs="0">
+									<xsd:annotation>
+										<xsd:documentation>Miesiąc 5</xsd:documentation>
+									</xsd:annotation>
+									<xsd:element name="P_265" type="etd:TKwotaCNieujemna">
+										<xsd:annotation>
+											<xsd:documentation>Wydatkowany dochód</xsd:documentation>
+										</xsd:annotation>
+									</xsd:element>
+									<xsd:element name="P_271" type="etd:TKwotaCNieujemna">
+										<xsd:annotation>
+											<xsd:documentation>Należny podatek</xsd:documentation>
+										</xsd:annotation>
+									</xsd:element>
+								</xsd:sequence>
+								<xsd:sequence minOccurs="0">
+									<xsd:annotation>
+										<xsd:documentation>Miesiąc 6</xsd:documentation>
+									</xsd:annotation>
+									<xsd:element name="P_266" type="etd:TKwotaCNieujemna">
+										<xsd:annotation>
+											<xsd:documentation>Wydatkowany dochód</xsd:documentation>
+										</xsd:annotation>
+									</xsd:element>
+									<xsd:element name="P_272" type="etd:TKwotaCNieujemna">
+										<xsd:annotation>
+											<xsd:documentation>Należny podatek</xsd:documentation>
+										</xsd:annotation>
+									</xsd:element>
+								</xsd:sequence>
+								<xsd:sequence minOccurs="0">
+									<xsd:annotation>
+										<xsd:documentation>Miesiąc 7</xsd:documentation>
+									</xsd:annotation>
+									<xsd:element name="P_273" type="etd:TKwotaCNieujemna">
+										<xsd:annotation>
+											<xsd:documentation>Wydatkowany dochód</xsd:documentation>
+										</xsd:annotation>
+									</xsd:element>
+									<xsd:element name="P_279" type="etd:TKwotaCNieujemna">
+										<xsd:annotation>
+											<xsd:documentation>Należny podatek</xsd:documentation>
+										</xsd:annotation>
+									</xsd:element>
+								</xsd:sequence>
+								<xsd:sequence minOccurs="0">
+									<xsd:annotation>
+										<xsd:documentation>Miesiąc 8</xsd:documentation>
+									</xsd:annotation>
+									<xsd:element name="P_274" type="etd:TKwotaCNieujemna">
+										<xsd:annotation>
+											<xsd:documentation>Wydatkowany dochód</xsd:documentation>
+										</xsd:annotation>
+									</xsd:element>
+									<xsd:element name="P_280" type="etd:TKwotaCNieujemna">
+										<xsd:annotation>
+											<xsd:documentation>Należny podatek</xsd:documentation>
+										</xsd:annotation>
+									</xsd:element>
+								</xsd:sequence>
+								<xsd:sequence minOccurs="0">
+									<xsd:annotation>
+										<xsd:documentation>Miesiąc 9</xsd:documentation>
+									</xsd:annotation>
+									<xsd:element name="P_275" type="etd:TKwotaCNieujemna">
+										<xsd:annotation>
+											<xsd:documentation>Wydatkowany dochód</xsd:documentation>
+										</xsd:annotation>
+									</xsd:element>
+									<xsd:element name="P_281" type="etd:TKwotaCNieujemna">
+										<xsd:annotation>
+											<xsd:documentation>Należny podatek</xsd:documentation>
+										</xsd:annotation>
+									</xsd:element>
+								</xsd:sequence>
+								<xsd:sequence minOccurs="0">
+									<xsd:annotation>
+										<xsd:documentation>Miesiąc 10</xsd:documentation>
+									</xsd:annotation>
+									<xsd:element name="P_276" type="etd:TKwotaCNieujemna">
+										<xsd:annotation>
+											<xsd:documentation>Wydatkowany dochód</xsd:documentation>
+										</xsd:annotation>
+									</xsd:element>
+									<xsd:element name="P_282" type="etd:TKwotaCNieujemna">
+										<xsd:annotation>
+											<xsd:documentation>Należny podatek</xsd:documentation>
+										</xsd:annotation>
+									</xsd:element>
+								</xsd:sequence>
+								<xsd:sequence minOccurs="0">
+									<xsd:annotation>
+										<xsd:documentation>Miesiąc 11</xsd:documentation>
+									</xsd:annotation>
+									<xsd:element name="P_277" type="etd:TKwotaCNieujemna">
+										<xsd:annotation>
+											<xsd:documentation>Wydatkowany dochód</xsd:documentation>
+										</xsd:annotation>
+									</xsd:element>
+									<xsd:element name="P_283" type="etd:TKwotaCNieujemna">
+										<xsd:annotation>
+											<xsd:documentation>Należny podatek</xsd:documentation>
+										</xsd:annotation>
+									</xsd:element>
+								</xsd:sequence>
+								<xsd:sequence minOccurs="0">
+									<xsd:annotation>
+										<xsd:documentation>Miesiąc 12</xsd:documentation>
+									</xsd:annotation>
+									<xsd:element name="P_278" type="etd:TKwotaCNieujemna">
+										<xsd:annotation>
+											<xsd:documentation>Wydatkowany dochód</xsd:documentation>
+										</xsd:annotation>
+									</xsd:element>
+									<xsd:element name="P_284" type="etd:TKwotaCNieujemna">
+										<xsd:annotation>
+											<xsd:documentation>Należny podatek</xsd:documentation>
+										</xsd:annotation>
+									</xsd:element>
+								</xsd:sequence>
+								<xsd:sequence minOccurs="0">
+									<xsd:annotation>
+										<xsd:documentation>Miesiąc 13</xsd:documentation>
+									</xsd:annotation>
+									<xsd:element name="P_285" type="etd:TKwotaCNieujemna">
+										<xsd:annotation>
+											<xsd:documentation>Wydatkowany dochód</xsd:documentation>
+										</xsd:annotation>
+									</xsd:element>
+									<xsd:element name="P_291" type="etd:TKwotaCNieujemna">
+										<xsd:annotation>
+											<xsd:documentation>Należny podatek</xsd:documentation>
+										</xsd:annotation>
+									</xsd:element>
+								</xsd:sequence>
+								<xsd:sequence minOccurs="0">
+									<xsd:annotation>
+										<xsd:documentation>Miesiąc 14</xsd:documentation>
+									</xsd:annotation>
+									<xsd:element name="P_286" type="etd:TKwotaCNieujemna">
+										<xsd:annotation>
+											<xsd:documentation>Wydatkowany dochód</xsd:documentation>
+										</xsd:annotation>
+									</xsd:element>
+									<xsd:element name="P_292" type="etd:TKwotaCNieujemna">
+										<xsd:annotation>
+											<xsd:documentation>Należny podatek</xsd:documentation>
+										</xsd:annotation>
+									</xsd:element>
+								</xsd:sequence>
+								<xsd:sequence minOccurs="0">
+									<xsd:annotation>
+										<xsd:documentation>Miesiąc 15</xsd:documentation>
+									</xsd:annotation>
+									<xsd:element name="P_287" type="etd:TKwotaCNieujemna">
+										<xsd:annotation>
+											<xsd:documentation>Wydatkowany dochód</xsd:documentation>
+										</xsd:annotation>
+									</xsd:element>
+									<xsd:element name="P_293" type="etd:TKwotaCNieujemna">
+										<xsd:annotation>
+											<xsd:documentation>Należny podatek</xsd:documentation>
+										</xsd:annotation>
+									</xsd:element>
+								</xsd:sequence>
+								<xsd:sequence minOccurs="0">
+									<xsd:annotation>
+										<xsd:documentation>Miesiąc 16</xsd:documentation>
+									</xsd:annotation>
+									<xsd:element name="P_288" type="etd:TKwotaCNieujemna">
+										<xsd:annotation>
+											<xsd:documentation>Wydatkowany dochód</xsd:documentation>
+										</xsd:annotation>
+									</xsd:element>
+									<xsd:element name="P_294" type="etd:TKwotaCNieujemna">
+										<xsd:annotation>
+											<xsd:documentation>Należny podatek</xsd:documentation>
+										</xsd:annotation>
+									</xsd:element>
+								</xsd:sequence>
+								<xsd:sequence minOccurs="0">
+									<xsd:annotation>
+										<xsd:documentation>Miesiąc 17</xsd:documentation>
+									</xsd:annotation>
+									<xsd:element name="P_289" type="etd:TKwotaCNieujemna">
+										<xsd:annotation>
+											<xsd:documentation>Wydatkowany dochód</xsd:documentation>
+										</xsd:annotation>
+									</xsd:element>
+									<xsd:element name="P_295" type="etd:TKwotaCNieujemna">
+										<xsd:annotation>
+											<xsd:documentation>Należny podatek</xsd:documentation>
+										</xsd:annotation>
+									</xsd:element>
+								</xsd:sequence>
+								<xsd:sequence minOccurs="0">
+									<xsd:annotation>
+										<xsd:documentation>Miesiąc 18</xsd:documentation>
+									</xsd:annotation>
+									<xsd:element name="P_290" type="etd:TKwotaCNieujemna">
+										<xsd:annotation>
+											<xsd:documentation>Wydatkowany dochód</xsd:documentation>
+										</xsd:annotation>
+									</xsd:element>
+									<xsd:element name="P_296" type="etd:TKwotaCNieujemna">
+										<xsd:annotation>
+											<xsd:documentation>Należny podatek</xsd:documentation>
+										</xsd:annotation>
+									</xsd:element>
+								</xsd:sequence>
+								<xsd:sequence minOccurs="0">
+									<xsd:annotation>
+										<xsd:documentation>Miesiąc 19</xsd:documentation>
+									</xsd:annotation>
+									<xsd:element name="P_297" type="etd:TKwotaCNieujemna">
+										<xsd:annotation>
+											<xsd:documentation>Wydatkowany dochód</xsd:documentation>
+										</xsd:annotation>
+									</xsd:element>
+									<xsd:element name="P_302" type="etd:TKwotaCNieujemna">
+										<xsd:annotation>
+											<xsd:documentation>Należny podatek</xsd:documentation>
+										</xsd:annotation>
+									</xsd:element>
+								</xsd:sequence>
+								<xsd:sequence minOccurs="0">
+									<xsd:annotation>
+										<xsd:documentation>Miesiąc 20</xsd:documentation>
+									</xsd:annotation>
+									<xsd:element name="P_298" type="etd:TKwotaCNieujemna">
+										<xsd:annotation>
+											<xsd:documentation>Wydatkowany dochód</xsd:documentation>
+										</xsd:annotation>
+									</xsd:element>
+									<xsd:element name="P_303" type="etd:TKwotaCNieujemna">
+										<xsd:annotation>
+											<xsd:documentation>Należny podatek</xsd:documentation>
+										</xsd:annotation>
+									</xsd:element>
+								</xsd:sequence>
+								<xsd:sequence minOccurs="0">
+									<xsd:annotation>
+										<xsd:documentation>Miesiąc 21</xsd:documentation>
+									</xsd:annotation>
+									<xsd:element name="P_299" type="etd:TKwotaCNieujemna">
+										<xsd:annotation>
+											<xsd:documentation>Wydatkowany dochód</xsd:documentation>
+										</xsd:annotation>
+									</xsd:element>
+									<xsd:element name="P_304" type="etd:TKwotaCNieujemna">
+										<xsd:annotation>
+											<xsd:documentation>Należny podatek</xsd:documentation>
+										</xsd:annotation>
+									</xsd:element>
+								</xsd:sequence>
+								<xsd:sequence minOccurs="0">
+									<xsd:annotation>
+										<xsd:documentation>Miesiąc 22</xsd:documentation>
+									</xsd:annotation>
+									<xsd:element name="P_300" type="etd:TKwotaCNieujemna">
+										<xsd:annotation>
+											<xsd:documentation>Wydatkowany dochód</xsd:documentation>
+										</xsd:annotation>
+									</xsd:element>
+									<xsd:element name="P_305" type="etd:TKwotaCNieujemna">
+										<xsd:annotation>
+											<xsd:documentation>Należny podatek</xsd:documentation>
+										</xsd:annotation>
+									</xsd:element>
+								</xsd:sequence>
+								<xsd:sequence minOccurs="0">
+									<xsd:annotation>
+										<xsd:documentation>Miesiąc 23</xsd:documentation>
+									</xsd:annotation>
+									<xsd:element name="P_301" type="etd:TKwotaCNieujemna">
+										<xsd:annotation>
+											<xsd:documentation>Wydatkowany dochód</xsd:documentation>
+										</xsd:annotation>
+									</xsd:element>
+									<xsd:element name="P_306" type="etd:TKwotaCNieujemna">
+										<xsd:annotation>
+											<xsd:documentation>Należny podatek</xsd:documentation>
+										</xsd:annotation>
+									</xsd:element>
+								</xsd:sequence>
+							</xsd:sequence>
+							<!--K. Inne zobowiązania podatkowe-->
+							<xsd:sequence minOccurs="0">
+								<xsd:element name="P_307" type="etd:TKwota2Nieujemna">
+									<xsd:annotation>
+										<xsd:documentation>Dochód uzyskany i niewydatkowany do końca 1994 r. (art. 6 ust. 2 ustawy z dnia 2 grudnia 1994 r. o zmianie niektórych ustaw regulujących zasady opodatkowania oraz niektórych innych ustaw (Dz. U. z 1995 r. poz. 25))</xsd:documentation>
+									</xsd:annotation>
+								</xsd:element>
+								<xsd:element name="P_308" type="etd:TKwotaCNieujemna">
+									<xsd:annotation>
+										<xsd:documentation>Podatek należny, obliczony od dochodu z poz. 307</xsd:documentation>
+									</xsd:annotation>
+								</xsd:element>
+							</xsd:sequence>
+							<xsd:element name="P_309" type="etd:TKwotaCNieujemna" minOccurs="0">
+								<xsd:annotation>
+									<xsd:documentation>Podatek naliczony zgodnie z art. 39 ust. 4 ustawy</xsd:documentation>
+								</xsd:annotation>
+								<!--Należy podać podatek przypadający do zapłaty za ostatni miesiąc roku podatkowego.-->
+							</xsd:element>
+							<xsd:element name="P_310" type="etd:TKwotaCNieujemna" minOccurs="0">
+								<xsd:annotation>
+									<xsd:documentation>Odsetki naliczone od dnia zaliczenia do kosztów uzyskania przychodów wydatków na nabycie lub wytworzenie we własnym zakresie składników majątku do dnia, w którym okres ich używania przekroczył rok, lub do dnia zaliczenia ich do środków trwałych lub wartości niematerialnych i prawnych - art. 16e ust. 1 pkt 4 i ust. 2 ustawy</xsd:documentation>
+								</xsd:annotation>
+							</xsd:element>
+							<xsd:element name="P_311" type="etd:TKwotaCNieujemna" minOccurs="0">
+								<xsd:annotation>
+									<xsd:documentation>Odsetki naliczone na podstawie art. 7 ust. 8 ustawy</xsd:documentation>
+								</xsd:annotation>
+							</xsd:element>
+							<xsd:element name="P_312" type="etd:TKwotaCNieujemna" minOccurs="0">
+								<xsd:annotation>
+									<xsd:documentation>Odsetki naliczone na podstawie art. 12 ust. 1ab ustawy</xsd:documentation>
+								</xsd:annotation>
+							</xsd:element>
+							<xsd:element name="P_313" type="etd:TKwotaCNieujemna" minOccurs="0">
+								<xsd:annotation>
+									<xsd:documentation>Podatek należny od dochodu z przekształcenia, wykazany w załączniku CIT/KW, płatny w częściach po terminie złożenia zeznania</xsd:documentation>
+								</xsd:annotation>
+								<!--Należy wpisać sumę kwot z poz. 55 załącznika CIT/KW.-->
+							</xsd:element>
+							<xsd:element name="P_314" type="etd:TKwotaCNieujemna" minOccurs="0">
+								<xsd:annotation>
+									<xsd:documentation>Podatek należny od dochodu, obliczony zgodnie z art. 7aa ust. 4 i 9 ustawy, wykazany w załączniku CIT/KW do zapłaty</xsd:documentation>
+								</xsd:annotation>
+								<!--Podatnik dokonuje zapłaty podatku należnego z końcem pierwszego miesiąca następującego po ostatnim roku opodatkowania ryczałtem od dochodów spółek, jeżeli podatnik stosował to opodatkowanie krócej niż cztery lata podatkowe. W przypadku opodatkowania ryczałtem od dochodów spółek w sposób nieprzerwany przez okres co najmniej czterech lat podatkowych zobowiązanie podatkowe wygasa w całości - art. 7aa ust. 5 ustawy.-->
+								<!-- -->
+								<!--Należy wpisać kwoty z poz. 35 lub 45 załącznika CIT/KW.-->
+							</xsd:element>
+							<!--L. Informacje dodatkowe-->
+							<xsd:element name="P_315" type="etd:TWybor1_2">
+								<xsd:annotation>
+									<xsd:documentation>Podatnik wybrał rok podatkowy inny niż rok kalendarzowy: 1 - tak, 2 - nie</xsd:documentation>
+								</xsd:annotation>
+							</xsd:element>
+							<xsd:element name="P_316" type="etd:TWybor1_2">
+								<xsd:annotation>
+									<xsd:documentation>Podatnik w roku podatkowym, następującym po roku wskazanym w poz. 4 i 5, rozpoczyna opodatkowanie ryczałtem od dochodów spółek określonym w rozdziale 6b ustawy: 1 - tak, 2 - nie</xsd:documentation>
+								</xsd:annotation>
+							</xsd:element>
+							<xsd:element name="P_317" type="etd:TWybor1_2">
+								<xsd:annotation>
+									<xsd:documentation>Podatnik w roku podatkowym, poprzedzającym rok wskazany w poz. 4 i 5, zakończył opodatkowanie ryczałtem od dochodów spółek określonym w rozdziale 6b ustawy: 1 - tak, 2 - nie</xsd:documentation>
+								</xsd:annotation>
+							</xsd:element>
+							<xsd:sequence>
+								<xsd:element name="P_318" type="etd:TWybor1_2">
+									<xsd:annotation>
+										<xsd:documentation>Podatnik dokonał odpisów na wyodrębniony w kapitale rezerwowym fundusz utworzony na cele inwestycyjne, zgodnie z art. 15 ust. 1hb ustawy: 1 - tak, 2 - nie</xsd:documentation>
+									</xsd:annotation>
+								</xsd:element>
+								<xsd:element name="P_319" minOccurs="0">
+									<xsd:annotation>
+										<xsd:documentation>Wysokość dokonanego odpisu w roku podatkowym wskazanym w poz. 4 i 5</xsd:documentation>
+									</xsd:annotation>
+									<!--(wypełnić w przypadku zaznaczenia kwadratu nr 1 w poz. 318)-->
+									<xsd:simpleType>
+										<xsd:restriction base="etd:TKwota2Nieujemna">
+											<xsd:minExclusive value="0"/>
+										</xsd:restriction>
+									</xsd:simpleType>
+								</xsd:element>
+							</xsd:sequence>
+							<xsd:element name="P_320" type="etd:TWybor1_2">
+								<xsd:annotation>
+									<xsd:documentation>Podatnik złożył do właściwego naczelnika urzędu skarbowego informację o planowanych inwestycjach zgodnie z art. 15 ust. 1hb pkt 4 lit. a ustawy: 1 - tak, 2 - nie</xsd:documentation>
+								</xsd:annotation>
+							</xsd:element>
+							<xsd:element name="P_321" type="etd:TWybor1_2">
+								<xsd:annotation>
+									<xsd:documentation>Podatnik jest spółką nieruchomościową, o której mowa w art. 4a pkt 35 ustawy: 1 - tak, 2 - nie</xsd:documentation>
+								</xsd:annotation>
+							</xsd:element>
+							<!--L.1. Informacje o okresach zawieszenia-->
+							<!-- -->
+							<!--L.1.1. Informacja o okresie zawieszenia w roku podatkowym wykonywania działalności gospodarczej przez podatnika, o której mowa w art. 25 ust. 5a ustawy-->
+							<xsd:sequence minOccurs="0">
+								<xsd:annotation>
+									<xsd:documentation>Informacje o okresach zawieszenia</xsd:documentation>
+								</xsd:annotation>
+								<xsd:element name="P_322" type="etd:TZnakowy" minOccurs="0">
+									<xsd:annotation>
+										<xsd:documentation>Okresy zawieszenia</xsd:documentation>
+									</xsd:annotation>
+								</xsd:element>
+								<!--L.1.2. Informacja o okresie zawieszenia w roku podatkowym wykonywania działalności gospodarczej spółki jawnej lub spółki komandytowej-->
+								<!-- -->
+								<!--Wypełnia podatnik, o którym mowa w art. 25 ust. 5b ustawy, będący wspólnikiem spółki jawnej lub spółki komandytowej, która w roku podatkowym zawiesiła wykonywanie działalności gospodarczej.-->
+								<xsd:element name="P_323" type="tns:TTekstowy" minOccurs="0">
+									<xsd:annotation>
+										<xsd:documentation>Nazwy spółek i okresy zawieszenia</xsd:documentation>
+									</xsd:annotation>
+								</xsd:element>
+								<!--L.2. Inne informacje-->
+								<xsd:element name="P_324" type="tns:TTekstowy" minOccurs="0">
+									<xsd:annotation>
+										<xsd:documentation>Inne informacje</xsd:documentation>
+									</xsd:annotation>
+								</xsd:element>
+							</xsd:sequence>
+						</xsd:sequence>
+					</xsd:complexType>
+				</xsd:element>
+				<xsd:element name="Pouczenia">
+					<xsd:annotation>
+						<xsd:documentation>Wartość 1 oznacza potwierdzenie zapoznania się z treścią i akceptację poniższych pouczeń:
+W przypadku niewpłacenia w obowiązujących terminach należności z poz. 259, 267-272, 279-284, 291-296, 302-306, 308, 309, 313 i 314 lub wpłacenia ich w niepełnej wysokości niniejsze zeznanie stanowi podstawę do wystawienia tytułu wykonawczego, w tym również na odsetki od należności wykazanych w poz. 151-227, 229-233, 235-239 i 241-245, zgodnie z art. 3a § 1 pkt 1 ustawy z dnia 17 czerwca 1966 r. o postępowaniu egzekucyjnym w administracji.
+
+Za podanie nieprawdy lub zatajenie prawdy i przez to narażenie podatku na uszczuplenie grozi odpowiedzialność przewidziana w Kodeksie karnym skarbowym.</xsd:documentation>
+					</xsd:annotation>
+					<xsd:simpleType>
+						<xsd:restriction base="etd:TKwota2Nieujemna">
+							<xsd:minExclusive value="0"/>
+							<xsd:maxExclusive value="2"/>
+							<xsd:fractionDigits value="0"/>
+						</xsd:restriction>
+					</xsd:simpleType>
+				</xsd:element>
+				<xsd:element name="Zalaczniki" minOccurs="0">
+					<xsd:complexType>
+						<xsd:sequence minOccurs="0">
+							<xsd:element ref="czm:Zalacznik_CIT_M" minOccurs="0"/>
+							<xsd:element ref="czpd:Zalacznik_CIT_PD" minOccurs="0"/>
+							<xsd:element ref="ssr:Zalacznik_SSE-R" minOccurs="0"/>
+							<xsd:element ref="cz8o:Zalacznik_CIT-8_O" minOccurs="0"/>
+							<xsd:element ref="czkw:Zalacznik_CIT_KW" minOccurs="0"/>
+							<xsd:element ref="czbr:Zalacznik_CIT_BR" minOccurs="0"/>
+							<xsd:element ref="czd:Zalacznik_CIT-D" minOccurs="0"/>
+							<xsd:element ref="czmit:Zalacznik_CIT_MIT" minOccurs="0"/>
+							<xsd:element ref="cznz:Zalacznik_CIT_NZI" minOccurs="0" maxOccurs="99"/>
+							<xsd:element ref="cz8sp:Zalacznik_CIT_8SP" minOccurs="0"/>
+							<xsd:element ref="cz8s:Zalacznik_CIT_8S" minOccurs="0"/>
+							<xsd:element ref="czww:Zalacznik_CIT_WW" minOccurs="0"/>
+							<xsd:element ref="czpm:Zalacznik_CIT_PM" minOccurs="0" maxOccurs="99"/>
+							<xsd:element ref="czip:Zalacznik_CIT_IP" minOccurs="0"/>
+							<xsd:element ref="czf:Zalacznik_CIT_F" minOccurs="0"/>
+							<xsd:element ref="zcwt:Zalacznik_CIT_WOT" minOccurs="0"/>
+							<xsd:element ref="zzu:Zalacznik_ORD-ZU" minOccurs="0"/>
+						</xsd:sequence>
+					</xsd:complexType>
+					<xsd:unique name="klucz_KodKrajuNZI">
+						<xsd:selector xpath="cznz:Zalacznik_CIT_NZI"/>
+						<xsd:field xpath="cznz:PozycjeSzczegolowe/cznz:P_8"/>
+					</xsd:unique>
+					<xsd:unique name="klucz_KodKrajuPM">
+						<xsd:selector xpath="czpm:Zalacznik_CIT_PM"/>
+						<xsd:field xpath="czpm:PozycjeSzczegolowe/czpm:P_8"/>
+					</xsd:unique>
+				</xsd:element>
+			</xsd:sequence>
+		</xsd:complexType>
+	</xsd:element>
+</xsd:schema>

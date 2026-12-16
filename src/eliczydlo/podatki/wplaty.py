@@ -83,6 +83,11 @@ RODZAJ_SKLADKI_ZUS_PLATNIKA = "skladki_zus_platnika"
 #: zapis wpłaty; rozliczenie zaliczek płatnika jest w osobnym etapie.
 RODZAJ_ZALICZKA_PIT4 = "zaliczka_pit4"
 
+#: Dopłata z zeznania rocznego (PIT-36L, PIT-36 albo PIT-28, zależnie od formy)
+#: na mikrorachunek (migracja 0112). Okres to rok zeznania zapisany jako
+#: `RRRR-12`: ewidencja liczy okresy po miesiącach, a dopłata nie należy do
+#: żadnego miesiąca.
+RODZAJ_DOPLATA_Z_ZEZNANIA = "doplata_z_zeznania"
 #: Składki na ubezpieczenie społeczne właściciela JDG (emerytalne, rentowe,
 #: chorobowe, wypadkowe) wpłacone na rachunek składkowy ZUS. Odliczenie w
 #: zeznaniu rocznym działa kasowo (art. 26 ust. 1 pkt 2 lit. a ustawy o PIT),
@@ -97,6 +102,7 @@ RODZAJE = (
     RODZAJ_ZALICZKA_CIT,
     RODZAJ_SKLADKI_ZUS_PLATNIKA,
     RODZAJ_ZALICZKA_PIT4,
+    RODZAJ_DOPLATA_Z_ZEZNANIA,
     RODZAJ_SKLADKI_SPOLECZNE_WLASCICIELA,
 )
 
@@ -111,6 +117,8 @@ RODZAJE = (
 #: zbiorem, którym waliduje się ZAPIS: tabela `wplata` jest jedna i
 #: przyjmuje każdy rodzaj, a zawężenie dotyczy wyłącznie tego, co dany
 #: ekran POKAZUJE.
+#: Dopłata z zeznania do tego toru nie należy: tor składa zobowiązania MIESIĄCA
+#: (krok 6 czeka na każdy rodzaj z toru w okresie), a dopłata ma okres roczny.
 RODZAJE_TORU_PIT = (RODZAJ_SKLADKA_ZDROWOTNA, RODZAJ_ZALICZKA_PIT, RODZAJ_VAT)
 
 #: To samo dla toru CIT. Składki zdrowotnej przedsiębiorcy tu nie ma —
@@ -132,6 +140,7 @@ NAZWY_RODZAJOW = {
     RODZAJ_ZALICZKA_CIT: "zaliczka CIT (mikrorachunek)",
     RODZAJ_SKLADKI_ZUS_PLATNIKA: "składki ZUS płatnika (DRA, rachunek składkowy)",
     RODZAJ_ZALICZKA_PIT4: "zaliczka PIT-4 (mikrorachunek)",
+    RODZAJ_DOPLATA_Z_ZEZNANIA: "dopłata z zeznania (mikrorachunek)",
     RODZAJ_SKLADKI_SPOLECZNE_WLASCICIELA: "składki społeczne właściciela (ZUS, rachunek składkowy)",
 }
 
@@ -226,6 +235,12 @@ def zapisz(
     „wpłata” cicho weszłaby do odliczenia i je zaniżyła."""
     _sprawdz_rodzaj(rodzaj)
     sprawdz_okres(okres)
+    if rodzaj == RODZAJ_DOPLATA_Z_ZEZNANIA and okres[5:] != "12":
+        raise NieprawidloweDaneError(
+            f"Dopłata z zeznania dotyczy roku, więc okres zapisuje się jako RRRR-12, "
+            f"podano „{okres}”.",
+            kod="podatki.wplata",
+        )
     if kwota <= 0:
         raise NieprawidloweDaneError(
             f"Kwota wpłaty musi być dodatnia, podano {kwota} zł.", kod="podatki.wplata"

@@ -16,7 +16,7 @@ pytestmark = pytest.mark.gui
 
 from eliczydlo.core import db  # noqa: E402
 from eliczydlo.core.config import Konfiguracja  # noqa: E402
-from eliczydlo.gui.screens.vat_ue import _POL_STAN, EkranVatUe  # noqa: E402
+from eliczydlo.gui.screens.vat_ue import _POL_STAN, _POL_WNT, EkranVatUe  # noqa: E402
 from eliczydlo.gui.watek_bazy import WatekBazy  # noqa: E402
 from tests.conftest import NIP_TESTOWY  # noqa: E402
 
@@ -81,3 +81,42 @@ def test_stan_okresu_bez_informacji_pokazuje_pusty_wynik_z_adaptera(qtbot, watek
 
     assert ekran._tabela.rowCount() == 0
     assert "nie wygenerowano jeszcze informacji" in ekran._wynik.toPlainText()
+
+
+def test_wnt_z_formularza_okna_zapisuje_wiersz(qtbot, watek_gotowy, pomost_zadan):
+    cfg, watek = watek_gotowy
+    ekran = EkranVatUe(cfg, watek)
+    qtbot.addWidget(ekran)
+
+    pola = ekran._wnt.pola
+    for nazwa, tekst in (
+        ("dowod", "DE-FV/2026/9"),
+        ("dostawca", "Muster GmbH"),
+        ("kraj", "DE"),
+        ("nr_vat", "DE123456789"),
+        ("data_dostawy", "2026-09-10"),
+        ("data_wystawienia", "2026-09-10"),
+        ("waluta", "EUR"),
+        ("kwota", "1000"),
+        ("kurs", "4,30"),
+        ("tabela", "173/A/NBP/2026"),
+    ):
+        pola[nazwa].setText(tekst)
+
+    with pomost_zadan.czekaj_na(qtbot, _POL_WNT, timeout=5000):
+        ekran.zapisz_wnt()
+
+    # 1000 EUR x 4,30 = 4300,00 zł; 23 % = 989,00 zł.
+    assert "podstawa 4300.00 zł, VAT 989.00 zł" in ekran._wynik.toPlainText()
+    assert ekran._przycisk_wnt.isEnabled(), "zapis nie może zostawić ekranu zajętego"
+
+
+def test_stawka_krajowa_bez_numeru_faktury_nie_idzie_do_bazy(qtbot, watek_gotowy):
+    cfg, watek = watek_gotowy
+    ekran = EkranVatUe(cfg, watek)
+    qtbot.addWidget(ekran)
+
+    ekran.zapisz_stawke_krajowa()
+
+    assert "Podaj numer id faktury sprzedaży" in ekran._wynik.toPlainText()
+    assert ekran._przycisk_stawka.isEnabled()

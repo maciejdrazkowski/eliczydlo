@@ -22,6 +22,7 @@
     <input type="text" id="dowod-przychodu" name="dowod" required autocomplete="off">
     <label for="data-wpisu-przychodu">Data wpisu (puste znaczy dziś)</label>
     <input type="date" id="data-wpisu-przychodu" name="data_wpisu">
+    <label><input type="checkbox" id="przychod-podmiot" name="podmiot_powiazany" value="on"> Przychód od podmiotu powiązanego (wymagane dla punktu 1b; dla punktu 4 od 1.01.2027 r. stawka 15 % od nadwyżki progu)</label>
     <button type="submit" id="przycisk-przychod">Dopisz przychód</button>
   </form>
 </section>
@@ -70,6 +71,85 @@
     <label><input type="checkbox" id="jpk-pierwsze" name="pierwsze_zlozenie" value="on"> Pierwsze złożenie (CelZlozenia 1): tylko za pełny, zakończony rok, za który podatnik ma obowiązek JPK_EWP</label>
     <label><input type="checkbox" id="jpk-korekta" name="korekta" value="on"> Korekta (CelZlozenia 2): tylko za rok z pierwszym plikiem w dzienniku</label>
     <button type="submit" id="przycisk-jpk">Wygeneruj JPK_EWP(4)</button>
+  </form>
+</section>
+
+<section aria-labelledby="naglowek-zaliczka">
+  <div class="karta-naglowek"><h2 id="naglowek-zaliczka">Zaliczka za miesiąc</h2></div>
+  <p class="przytlumiony">Zaliczka ryczałtu z ewidencji po odliczeniu 50 % składki zdrowotnej zapłaconej do końca miesiąca (art. 21 ust. 1 i art. 11 ust. 1a).</p>
+  {% if wynik_zaliczki %}{{ komunikat("blad" if wynik_zaliczki.blad else "ok", wynik_zaliczki.tekst) }}{% endif %}
+  <form method="post" action="/ryczalt/zaliczka">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <input type="hidden" name="token_operacji" value="{{ token_zaliczka }}">
+    <label for="zaliczka-miesiac">Miesiąc (RRRR-MM)</label>
+    <input type="text" id="zaliczka-miesiac" name="miesiac" required autocomplete="off" placeholder="2026-03">
+    <button type="submit" id="przycisk-zaliczka">Policz zaliczkę</button>
+  </form>
+</section>
+
+<section aria-labelledby="naglowek-zaliczka-kwartalna">
+  <div class="karta-naglowek"><h2 id="naglowek-zaliczka-kwartalna">Zaliczka za kwartał</h2></div>
+  <p class="przytlumiony">Dla profilu z wpłatami kwartalnymi: suma zaliczek trzech miesięcy kwartału (art. 21 ust. 1a). Prawo do wpłat kwartalnych wymaga rozpoczęcia działalności w roku albo przychodu roku poprzedniego do 200 000 euro (art. 21 ust. 1b): kurs NBP euro z ostatniego dnia roku poprzedniego podaje użytkownik.</p>
+  {% if wynik_kwartalnej %}{{ komunikat("blad" if wynik_kwartalnej.blad else "ok", wynik_kwartalnej.tekst) }}{% endif %}
+  <form method="post" action="/ryczalt/zaliczka-kwartalna">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <input type="hidden" name="token_operacji" value="{{ token_kwartalna }}">
+    <label for="kwartalna-rok">Rok</label>
+    <input type="text" id="kwartalna-rok" name="rok" required inputmode="numeric" autocomplete="off" placeholder="2027">
+    <label for="kwartalna-kwartal">Kwartał (1 do 4)</label>
+    <input type="text" id="kwartalna-kwartal" name="kwartal" required inputmode="numeric" autocomplete="off" placeholder="1">
+    <label for="kwartalna-kurs">Kurs NBP euro z ostatniego dnia roku poprzedniego (wymagany poza rokiem rozpoczęcia działalności)</label>
+    <input type="text" id="kwartalna-kurs" name="kurs_euro" inputmode="decimal" autocomplete="off" placeholder="4,3770">
+    <button type="submit" id="przycisk-kwartalna">Policz zaliczkę za kwartał</button>
+  </form>
+</section>
+
+<section aria-labelledby="naglowek-zdrowotna">
+  <div class="karta-naglowek"><h2 id="naglowek-zdrowotna">Składka zdrowotna za miesiąc</h2></div>
+  <p class="przytlumiony">Składka liczy się od przychodów narastająco od 1 stycznia do końca wskazanego miesiąca (art. 81 ust. 2f).</p>
+  {% if wynik_zdrowotnej %}{{ komunikat("blad" if wynik_zdrowotnej.blad else "ok", wynik_zdrowotnej.tekst) }}{% endif %}
+  <form method="post" action="/ryczalt/zdrowotna">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <input type="hidden" name="token_operacji" value="{{ token_zdrowotna }}">
+    <label for="zdrowotna-miesiac">Miesiąc (RRRR-MM)</label>
+    <input type="text" id="zdrowotna-miesiac" name="miesiac" required autocomplete="off" placeholder="2026-03">
+    <button type="submit" id="przycisk-zdrowotna">Policz składkę</button>
+  </form>
+</section>
+
+<section aria-labelledby="naglowek-zdrowotna-roczna">
+  <div class="karta-naglowek"><h2 id="naglowek-zdrowotna-roczna">Roczna składka zdrowotna i dopłata</h2></div>
+  <p class="przytlumiony">Podaj liczbę miesięcy podlegania ubezpieczeniu w roku: program jej nie wyprowadza z ewidencji (art. 81 ust. 2e i 2g).</p>
+  {% if wynik_rocznej %}{{ komunikat("blad" if wynik_rocznej.blad else "ok", wynik_rocznej.tekst) }}{% endif %}
+  <form method="post" action="/ryczalt/zdrowotna-roczna">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <input type="hidden" name="token_operacji" value="{{ token_roczna }}">
+    <label for="roczna-rok">Rok</label>
+    <input type="text" id="roczna-rok" name="rok" required inputmode="numeric" autocomplete="off" placeholder="2026">
+    <label for="roczna-miesiace">Miesiące podlegania ubezpieczeniu (1 do 12)</label>
+    <input type="text" id="roczna-miesiace" name="miesiace" required inputmode="numeric" autocomplete="off" placeholder="12">
+    <button type="submit" id="przycisk-roczna">Policz rozliczenie roczne</button>
+  </form>
+</section>
+
+<section aria-labelledby="naglowek-pit28">
+  <div class="karta-naglowek"><h2 id="naglowek-pit28">Wydruk PIT-28</h2></div>
+  <p class="przytlumiony">Sumy z ewidencji za rok. Zeznanie XML (wzór 14369 za 2026 r.) zapisuje się do katalogu eksportu.</p>
+  {% if wynik_pit28 %}{% if wynik_pit28.blad %}{{ komunikat("blad", wynik_pit28.tekst) }}{% else %}<pre id="wydruk-pit28">{{ wynik_pit28.tekst }}</pre>{% endif %}{% endif %}
+  <form method="post" action="/ryczalt/pit28">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <input type="hidden" name="token_operacji" value="{{ token_pit28 }}">
+    <label for="pit28-rok">Rok</label>
+    <input type="text" id="pit28-rok" name="rok" required inputmode="numeric" autocomplete="off" placeholder="2026">
+    <button type="submit" id="przycisk-pit28">Pokaż wydruk PIT-28</button>
+  </form>
+  {% if wynik_pit28_xml %}{% if wynik_pit28_xml.blad %}{{ komunikat("blad", wynik_pit28_xml.tekst) }}{% else %}<pre id="zeznanie-pit28-xml">{{ wynik_pit28_xml.tekst }}</pre>{% endif %}{% endif %}
+  <form method="post" action="/ryczalt/pit28-xml">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <input type="hidden" name="token_operacji" value="{{ token_pit28_xml }}">
+    <label for="pit28-xml-rok">Rok</label>
+    <input type="text" id="pit28-xml-rok" name="rok" required inputmode="numeric" autocomplete="off" placeholder="2026">
+    <button type="submit" id="przycisk-pit28-xml">Zapisz zeznanie PIT-28 (XML)</button>
   </form>
 </section>
 {% endblock %}

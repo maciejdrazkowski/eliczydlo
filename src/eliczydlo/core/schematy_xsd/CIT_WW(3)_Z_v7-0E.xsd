@@ -1,0 +1,143 @@
+<?xml version="1.0" encoding="utf-8"?>
+<xsd:schema xmlns:xsd="http://www.w3.org/2001/XMLSchema" xmlns:czww="http://crd.gov.pl/xml/schematy/dziedzinowe/mf/2026/10/01/eD/CITWW/" xmlns:etd="http://crd.gov.pl/xml/schematy/dziedzinowe/mf/2022/09/13/eD/DefinicjeTypy/" targetNamespace="http://crd.gov.pl/xml/schematy/dziedzinowe/mf/2026/10/01/eD/CITWW/" elementFormDefault="qualified" attributeFormDefault="unqualified" xml:lang="pl">
+	<xsd:import namespace="http://crd.gov.pl/xml/schematy/dziedzinowe/mf/2022/09/13/eD/DefinicjeTypy/" schemaLocation="http://crd.gov.pl/xml/schematy/dziedzinowe/mf/2022/09/13/eD/DefinicjeTypy/StrukturyDanych_v12-0E.xsd"/>
+	<!--Załącznik do zeznań: CIT-8 i CIT-8AB.-->
+	<!-- -->
+	<!--Wypełniają podatnicy, którzy na podstawie art. 22d ust. 5 ustawy są obowiązani wykazać dochody uzyskane w roku podatkowym z odpłatnego zbycia walut wirtualnych i obliczyć należny podatek dochodowy.-->
+	<!---->
+	<!--Informacja dotyczy wysokości dochodu osiągniętego z tytułu przychodów, o których mowa w art. 7b ust. 1 pkt 6 lit. f ustawy, tj. przychodów z wymiany waluty wirtualnej na środek płatniczy, towar, usługę lub prawo majątkowe inne niż waluta wirtualna lub z regulowania innych zobowiązań walutą wirtualną.-->
+	<xsd:complexType name="TNaglowek_CIT_WW">
+		<xsd:annotation>
+			<xsd:documentation>Nagłówek deklaracji</xsd:documentation>
+		</xsd:annotation>
+		<xsd:sequence>
+			<xsd:element name="KodFormularza">
+				<xsd:complexType>
+					<xsd:simpleContent>
+						<xsd:extension base="czww:TKodFormularza_CIT_WW">
+							<xsd:attribute name="kodSystemowy" type="xsd:string" use="required" fixed="CIT/WW (3)"/>
+							<xsd:attribute name="wersjaSchemy" type="xsd:string" use="required" fixed="7-0E"/>
+						</xsd:extension>
+					</xsd:simpleContent>
+				</xsd:complexType>
+			</xsd:element>
+			<xsd:element name="WariantFormularza" type="xsd:byte" fixed="3"/>
+			<xsd:element name="OkresOd">
+				<xsd:complexType>
+					<xsd:simpleContent>
+						<xsd:extension base="czww:TLData">
+							<xsd:attribute name="poz" type="xsd:string" use="required" fixed="P_4"/>
+						</xsd:extension>
+					</xsd:simpleContent>
+				</xsd:complexType>
+			</xsd:element>
+			<xsd:element name="OkresDo">
+				<xsd:complexType>
+					<xsd:simpleContent>
+						<xsd:extension base="czww:TLData">
+							<xsd:attribute name="poz" type="xsd:string" use="required" fixed="P_5"/>
+						</xsd:extension>
+					</xsd:simpleContent>
+				</xsd:complexType>
+			</xsd:element>
+		</xsd:sequence>
+	</xsd:complexType>
+	<xsd:simpleType name="TLData">
+		<xsd:annotation>
+			<xsd:documentation>Ograniczenie dla daty</xsd:documentation>
+		</xsd:annotation>
+		<xsd:restriction base="etd:TData">
+			<xsd:minInclusive value="2022-01-01"/>
+		</xsd:restriction>
+	</xsd:simpleType>
+	<xsd:simpleType name="TKodFormularza_CIT_WW">
+		<xsd:annotation>
+			<xsd:documentation>Symbol wzoru formularza</xsd:documentation>
+		</xsd:annotation>
+		<xsd:restriction base="xsd:string">
+			<xsd:enumeration value="CIT/WW"/>
+		</xsd:restriction>
+	</xsd:simpleType>
+	<xsd:element name="Zalacznik_CIT_WW">
+		<xsd:annotation>
+			<xsd:documentation>INFORMACJA O WYSOKOŚCI DOCHODU OSIĄGNIĘTEGO Z ODPŁATNEGO ZBYCIA WALUT WIRTUALNYCH ORAZ PODATKU DOCHODOWEGO OD OSÓB PRAWNYCH</xsd:documentation>
+		</xsd:annotation>
+		<xsd:complexType>
+			<xsd:sequence>
+				<xsd:element name="Naglowek" type="czww:TNaglowek_CIT_WW"/>
+				<xsd:element name="PozycjeSzczegolowe">
+					<xsd:annotation>
+						<xsd:documentation>Dochód / koszty (art. 22d ustawy), obliczenie podatku należnego (art. 22d ustawy)</xsd:documentation>
+					</xsd:annotation>
+					<xsd:complexType>
+						<xsd:sequence>
+							<xsd:sequence>
+								<xsd:annotation>
+									<xsd:documentation>Dochód / koszty (art. 22d ustawy), przychody z odpłatnego zbycia waluty wirtualnej (wymiany waluty wirtualnej na środek płatniczy, towar, usługę lub prawo majątkowe inne niż waluta wirtualna lub z regulowania innych zobowiązań walutą wirtualną)</xsd:documentation>
+								</xsd:annotation>
+								<xsd:element name="P_7" type="etd:TKwota2Nieujemna">
+									<xsd:annotation>
+										<xsd:documentation>Przychody, o których mowa w art. 7b ust. 1 pkt 6 lit. f ustawy</xsd:documentation>
+									</xsd:annotation>
+									<!--Należy wpisać przychody osiągnięte na terytorium Rzeczypospolitej Polskiej oraz przychody osiągnięte za granicą.-->
+								</xsd:element>
+								<xsd:element name="P_8" type="etd:TKwota2Nieujemna">
+									<xsd:annotation>
+										<xsd:documentation>Koszty uzyskania przychodów poniesione w roku podatkowym, o których mowa w art.15 ust.11 i 12 ustawy</xsd:documentation>
+									</xsd:annotation>
+								</xsd:element>
+								<xsd:element name="P_9" type="etd:TKwota2Nieujemna">
+									<xsd:annotation>
+										<xsd:documentation>Koszty uzyskania przychodów poniesione w latach ubiegłych i niepotrącone w roku poprzednim</xsd:documentation>
+									</xsd:annotation>
+									<!--należy wpisać kwotę z poz. 11 CIT/WW składanej za poprzedni rok podatkowy-->
+								</xsd:element>
+								<xsd:element name="P_10" type="etd:TKwota2Nieujemna">
+									<xsd:annotation>
+										<xsd:documentation>Dochód</xsd:documentation>
+									</xsd:annotation>
+									<!--P_7 - (P_8 + P_9) (jeśli wynik jest liczbą ujemną, należy wpisać 0)-->
+								</xsd:element>
+								<xsd:element name="P_11" type="etd:TKwota2Nieujemna">
+									<xsd:annotation>
+										<xsd:documentation>Koszty uzyskania przychodów, które nie zostały potrącone w roku podatkowym</xsd:documentation>
+									</xsd:annotation>
+									<!--(P_8+P_9) - P_7 (jeśli wynik jest liczbą ujemną, należy wpisać 0)-->
+								</xsd:element>
+							</xsd:sequence>
+							<xsd:sequence>
+								<xsd:annotation>
+									<xsd:documentation>Obliczenie podatku należnego (art. 22d ustawy)</xsd:documentation>
+								</xsd:annotation>
+								<xsd:element name="P_12" type="etd:TKwotaCNieujemna">
+									<xsd:annotation>
+										<xsd:documentation>Dochód z odpłatnego zbycia walut wirtualnych</xsd:documentation>
+									</xsd:annotation>
+									<!--Kwota z poz. 10.-->
+								</xsd:element>
+								<xsd:element name="P_13" type="etd:TKwota2Nieujemna">
+									<xsd:annotation>
+										<xsd:documentation>Podatek należny wg stawki określonej w art. 22d ust. 1 ustawy</xsd:documentation>
+									</xsd:annotation>
+									<!--Kwotę z poz. 12 należy pomnożyć przez stawkę podatku.-->
+								</xsd:element>
+								<xsd:element name="P_14" type="etd:TKwota2Nieujemna" minOccurs="0">
+									<xsd:annotation>
+										<xsd:documentation>Podatek od dochodów z odpłatnego zbycia walut wirtualnych zapłacony za granicą, o którym mowa w art. 20 ust. 1 ustawy</xsd:documentation>
+									</xsd:annotation>
+									<!--Podatek do odliczenia nie może przekroczyć tej części podatku obliczonego przed dokonaniem odliczenia, która proporcjonalnie przypada na dochód uzyskany w obcym państwie.-->
+								</xsd:element>
+								<xsd:element name="P_15" type="etd:TKwotaCNieujemna">
+									<xsd:annotation>
+										<xsd:documentation>Podatek należny</xsd:documentation>
+									</xsd:annotation>
+									<!--Od kwoty z poz. 13 należy odjąć kwotę z poz. 14. Jeżeli wynik jest liczbą ujemną, należy wpisać 0. Kwotę z poz. 15 należy wpisać odpowiednio we właściwej pozycji CIT-8 lub CIT-8AB.-->
+								</xsd:element>
+							</xsd:sequence>
+						</xsd:sequence>
+					</xsd:complexType>
+				</xsd:element>
+			</xsd:sequence>
+		</xsd:complexType>
+	</xsd:element>
+</xsd:schema>

@@ -23,6 +23,7 @@ from decimal import Decimal
 
 from eliczydlo.bledy import NieprawidloweDaneError
 from eliczydlo.core.db import wymagany_lastrowid
+from eliczydlo.podatki import profil as podatki_profil
 from eliczydlo.podatki.ubezpieczenie import maskuj_pesel
 from eliczydlo.zus.kedu import pesel_ma_poprawna_cyfre_kontrolna
 
@@ -30,7 +31,10 @@ RODZAJE_UMOWY: tuple[str, ...] = ("umowa_o_prace", "umowa_zlecenia", "powolanie"
 #: `tworca`: KUP 50% z praw autorskich (art. 22 ust. 9 pkt 3) z resztą według rodzaju umowy.
 KUP_ZNANE: tuple[str, ...] = ("podstawowe", "podwyzszone", "procent20", "tworca", "brak")
 PPK_ZNANE: tuple[str, ...] = ("nie_uczestniczy", "uczestniczy")
-PPK_OBSLUGIWANE: tuple[str, ...] = ("nie_uczestniczy",)
+#: Informacja o ponownym zapisie (art. 23 ust. 5 ustawy o PPK) wypada co 4 lata do ostatniego dnia lutego.
+#: Obowiązek wszedł w życie 1.01.2023 (art. 144 pkt 4 tej ustawy), więc cykle wypadają w latach 2023 + 4k.
+PPK_LAT_W_CYKLU_REZYGNACJI = 4
+PPK_ROK_POCZATKU_CYKLU = 2023
 SKLADKI: tuple[str, ...] = ("emerytalne", "rentowe", "wypadkowe", "chorobowe", "zdrowotne")
 OSWIADCZENIA_INNEGO_TYTULU: tuple[str, ...] = ("student_do_26", "zbieg_z_etatem")
 
@@ -67,7 +71,7 @@ _SQL_UMOWY = (
     "SELECT u.id, u.ubezpieczony_id, p.imie, p.nazwisko, p.pesel, u.rodzaj, "
     "u.obowiazuje_od, u.obowiazuje_do, u.wynagradzany, u.kod_tytulu, u.kup, "
     "u.pit2, u.ppk, u.oswiadczenie_innego_tytulu, u.oswiadczenie_data, "
-    "u.zarzad_inny_platnik, u.wymiar_etatu, u.pit2_platnikow, u.wniosek_31c "
+    "u.zarzad_inny_platnik, u.wymiar_etatu, u.pit2_platnikow, u.wniosek_31c, u.ppk_rezygnacja "
     "FROM umowa_placowa AS u JOIN ubezpieczony AS p ON p.id = u.ubezpieczony_id "
 )
 _SQL_KOLEJNOSC_UMOW = " ORDER BY p.nazwisko, p.imie, u.obowiazuje_od, u.id"
@@ -97,6 +101,8 @@ class UmowaPlacowa:
     #: Wymiar etatu jako „licznik/mianownik” (np. „1/2”); `None` tylko dla wierszy sprzed migracji 0104
     #: i dla umów innych niż o pracę.
     wymiar_etatu: str | None
+    #: Data deklaracji rezygnacji z PPK (art. 23 ust. 2 ustawy o PPK); `None`, gdy jej nie ma.
+    ppk_rezygnacja: date | None
     zakres: tuple[str, ...]
     #: Ilu płatników obejmuje oświadczenie PIT-2 (art. 31b ust. 3): 1, 2 albo 3.
     pit2_platnikow: int = 1
@@ -308,6 +314,7 @@ def _z_wiersza(conn: sqlite3.Connection, w: tuple) -> UmowaPlacowa:
         oswiadczenie_data=None if w[14] is None else date.fromisoformat(w[14]),
         zarzad_inny_platnik=None if w[15] is None else bool(w[15]),
         wymiar_etatu=w[16],
+        ppk_rezygnacja=None if w[19] is None else date.fromisoformat(w[19]),
         zakres=_zakres(conn, umowa_id),
         pit2_platnikow=int(w[17]),
         wniosek_31c=bool(w[18]),
@@ -474,6 +481,10 @@ def czy_platnik_skladek(conn: sqlite3.Connection, okres: str) -> bool:
     (bez kodu) nie liczy się. Właściciel JDG też się nie liczy: jego tytuł
     żyje w `okres_ubezpieczenia`, nie tutaj."""
     pierwszy, ostatni = granice_miesiaca(okres)
+    # Zawieszona działalność nie ma płatnika: w miesiącu zawieszenia w całości
+    # DRA za ten miesiąc nie idzie (art. 36a ust. 3 ustawy o systemie ubezpieczeń).
+    if podatki_profil.zawieszony_caly_okres(conn, pierwszy, ostatni):
+        return False
     wiersz = conn.execute(
         "SELECT 1 FROM umowa_placowa WHERE kod_tytulu IS NOT NULL "
         "AND obowiazuje_od <= ? AND COALESCE(obowiazuje_do, ?) >= ? LIMIT 1",
@@ -498,6 +509,7 @@ def wstaw_umowe(
     oswiadczenie_data: date | None,
     zarzad_inny_platnik: bool | None,
     wymiar_etatu: str | None,
+    ppk_rezygnacja: date | None,
     zakres: tuple[str, ...],
     pit2_platnikow: int = 1,
     wniosek_31c: bool = False,
@@ -508,8 +520,8 @@ def wstaw_umowe(
         "INSERT INTO umowa_placowa (ubezpieczony_id, rodzaj, obowiazuje_od, "
         "obowiazuje_do, wynagradzany, kod_tytulu, kup, pit2, ppk, "
         "oswiadczenie_innego_tytulu, oswiadczenie_data, zarzad_inny_platnik, wymiar_etatu, "
-        "pit2_platnikow, wniosek_31c) "
-        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        "pit2_platnikow, wniosek_31c, ppk_rezygnacja) "
+        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
         (
             ubezpieczony_id,
             rodzaj,
@@ -526,6 +538,7 @@ def wstaw_umowe(
             wymiar_etatu,
             pit2_platnikow,
             int(wniosek_31c),
+            None if ppk_rezygnacja is None else ppk_rezygnacja.isoformat(),
         ),
     )
     umowa_id = wymagany_lastrowid(kursor)
@@ -552,6 +565,7 @@ def aktualizuj_umowe(
     oswiadczenie_data: date | None,
     zarzad_inny_platnik: bool | None,
     wymiar_etatu: str | None,
+    ppk_rezygnacja: date | None,
     zakres: tuple[str, ...],
     pit2_platnikow: int = 1,
     wniosek_31c: bool = False,
@@ -562,7 +576,7 @@ def aktualizuj_umowe(
         "UPDATE umowa_placowa SET rodzaj = ?, obowiazuje_od = ?, obowiazuje_do = ?, "
         "wynagradzany = ?, kod_tytulu = ?, kup = ?, pit2 = ?, ppk = ?, "
         "oswiadczenie_innego_tytulu = ?, oswiadczenie_data = ?, zarzad_inny_platnik = ?, "
-        "wymiar_etatu = ?, pit2_platnikow = ?, wniosek_31c = ? WHERE id = ?",
+        "wymiar_etatu = ?, pit2_platnikow = ?, wniosek_31c = ?, ppk_rezygnacja = ? WHERE id = ?",
         (
             rodzaj,
             od.isoformat(),
@@ -578,6 +592,7 @@ def aktualizuj_umowe(
             wymiar_etatu,
             pit2_platnikow,
             int(wniosek_31c),
+            None if ppk_rezygnacja is None else ppk_rezygnacja.isoformat(),
             umowa_id,
         ),
     )
@@ -586,6 +601,18 @@ def aktualizuj_umowe(
         "INSERT INTO zakres_skladek_umowy (umowa_placowa_id, skladka) VALUES (?, ?)",
         [(umowa_id, skladka) for skladka in zakres],
     )
+
+
+def termin_ponownego_zapisu_ppk(dzien: date) -> date:
+    """Najbliższy ostatni dzień lutego, w którym wypada informacja o ponownym zapisie, w dniu
+    `dzien` włącznie albo później. Cykle to lata 2023 + 4k (art. 23 ust. 5 i art. 144 pkt 4)."""
+    rok = dzien.year
+    while True:
+        if (rok - PPK_ROK_POCZATKU_CYKLU) % PPK_LAT_W_CYKLU_REZYGNACJI == 0:
+            koniec = date(rok, 2, calendar.monthrange(rok, 2)[1])
+            if koniec >= dzien:
+                return koniec
+        rok += 1
 
 
 def zakoncz_umowe(conn: sqlite3.Connection, umowa_id: int, do: date) -> None:

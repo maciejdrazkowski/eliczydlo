@@ -47,13 +47,122 @@ def test_punkt_1_od_2027_stawka_lit_a_bez_zmian():
     assert ryczalt.stawka_procent_tekst(ryczalt.stawka_punktu("1", date(2027, 3, 1))) == "17"
 
 
-@pytest.mark.parametrize("punkt", ["1b", "4", "8"])
-def test_odmowa_punktu_poza_wersja_ma_przepis_i_kod(punkt):
+def test_odmowa_punktu_poza_wersja_ma_przepis_i_kod():
     with pytest.raises(PodatkiError) as blad:
-        ryczalt.stawka_punktu(punkt, date(2026, 6, 1))
+        ryczalt.stawka_punktu("8", date(2026, 6, 1))
     assert blad.value.kod == ryczalt.KOD_PUNKT_NIEOBSLUGIWANY
     assert "art. 12 ust. 1" in str(blad.value)
     assert "Wpis nie został zapisany." in str(blad.value)
+
+
+def test_stawka_1b_od_2027_17_procent_a_przed_odmowa_z_kodem_terminu():
+    assert ryczalt.stawka_procent_tekst(ryczalt.stawka_wpisu("1b", kwota=Decimal("1"), na_dzien=date(2027, 2, 1), podmiot_powiazany=True, przychod_pkt_4_przed=Decimal("0"))) == "17"
+    with pytest.raises(PodatkiError) as blad:
+        ryczalt.stawka_wpisu("1b", kwota=Decimal("1"), na_dzien=date(2026, 12, 31), podmiot_powiazany=True, przychod_pkt_4_przed=Decimal("0"))
+    assert blad.value.kod == ryczalt.KOD_PUNKT_OD_LAT
+
+
+def test_punkt_1b_bez_flagi_podmiotu_odmawia():
+    with pytest.raises(PodatkiError) as blad:
+        ryczalt.stawka_wpisu("1b", kwota=Decimal("1"), na_dzien=date(2027, 2, 1), podmiot_powiazany=False, przychod_pkt_4_przed=Decimal("0"))
+    assert blad.value.kod == ryczalt.KOD_1B_BEZ_FLAGI
+
+
+def test_flaga_podmiotu_nie_dotyczy_punktu_2():
+    with pytest.raises(PodatkiError) as blad:
+        ryczalt.stawka_wpisu("2", kwota=Decimal("1"), na_dzien=date(2027, 2, 1), podmiot_powiazany=True, przychod_pkt_4_przed=Decimal("0"))
+    assert blad.value.kod == ryczalt.KOD_FLAGA_NIE_DOTYCZY
+
+
+@pytest.mark.parametrize(
+    ("przed", "kwota", "powiazany", "dzien", "stawka"),
+    [
+        # Do progu 100 000 zł włącznie 8,5 %: suma po wpisie równa progowi jest jeszcze "do progu".
+        (Decimal("0"), Decimal("60000"), False, date(2026, 3, 1), "8.5"),
+        (Decimal("60000"), Decimal("40000"), False, date(2026, 6, 1), "8.5"),
+        # Ponad próg, bez flagi: 12,5 %.
+        (Decimal("100000"), Decimal("10000"), False, date(2026, 9, 1), "12.5"),
+        # Od 2027 podmiot powiązany ponad próg: 15 %; poniżej progu nadal 8,5 %.
+        (Decimal("100000"), Decimal("10000"), True, date(2027, 4, 1), "15"),
+        (Decimal("0"), Decimal("10000"), True, date(2027, 4, 1), "8.5"),
+    ],
+)
+def test_stawka_punktu_4_wedlug_progu_i_flagi(przed, kwota, powiazany, dzien, stawka):
+    wynik = ryczalt.stawka_wpisu(
+        "4", kwota=kwota, na_dzien=dzien, podmiot_powiazany=powiazany, przychod_pkt_4_przed=przed
+    )
+    assert ryczalt.stawka_procent_tekst(wynik) == stawka
+
+
+def test_punkt_4_przekraczajacy_prog_odmawia_zamiast_dzielic_stawki():
+    with pytest.raises(PodatkiError) as blad:
+        ryczalt.stawka_wpisu(
+            "4", kwota=Decimal("50000"), na_dzien=date(2026, 9, 1), podmiot_powiazany=False,
+            przychod_pkt_4_przed=Decimal("60000"),
+        )
+    assert blad.value.kod == ryczalt.KOD_PKT_4_PROG
+
+
+def test_flaga_podmiotu_przy_punkcie_4_przed_2027_odmawia():
+    with pytest.raises(PodatkiError) as blad:
+        ryczalt.stawka_wpisu(
+            "4", kwota=Decimal("1000"), na_dzien=date(2026, 9, 1), podmiot_powiazany=True,
+            przychod_pkt_4_przed=Decimal("0"),
+        )
+    assert blad.value.kod == ryczalt.KOD_PUNKT_OD_LAT
+
+
+def test_odliczenie_polowy_zdrowotnej_od_przychodu_10000_pkt_2b():
+    # Składka 498,35 zł za miesiąc z przychodem 10 000 zł. Odliczenie 50 % składki to
+    # 249,175 zł, po zaokrągleniu do grosza 249,18 zł. Podatek: (10 000 minus 249,18) × 12 % = 1 170,10 zł
+    # (art. 11 ust. 1a: odliczenie zmniejsza przychód, nie podatek).
+    stawka = ryczalt.stawka_punktu("2b", date(2026, 3, 1))
+    odliczenie = ryczalt.odliczenie_zdrowotnej(Decimal("498.35"), Decimal("0"), Decimal("10000"))
+    assert odliczenie == Decimal("249.18")
+    assert ryczalt.zaliczka_miesieczna([(Decimal("10000"), stawka)], odliczenie) == Decimal("1170.10")
+
+
+def test_odliczenie_nie_wykracza_poza_przychod_miesiaca_i_przechodzi_dalej():
+    # 50 % z 2 000 zł to 1 000 zł. Miesiąc z przychodem 500 zł przyjmuje 500 zł, reszta
+    # zostaje do odliczenia. Następny miesiąc (przychód 1 000 zł, już odliczono 500 zł) bierze resztę.
+    assert ryczalt.odliczenie_zdrowotnej(Decimal("2000"), Decimal("0"), Decimal("500")) == Decimal("500")
+    assert ryczalt.odliczenie_zdrowotnej(Decimal("2000"), Decimal("500"), Decimal("1000")) == Decimal("500")
+
+
+def test_odliczenie_nie_schodzi_ponizej_zera():
+    assert ryczalt.odliczenie_zdrowotnej(Decimal("498.35"), Decimal("300"), Decimal("1000")) == Decimal("0")
+
+
+def test_zaliczka_rozklada_odliczenie_na_stawki_proporcjonalnie():
+    # 6 000 zł po 12 % i 4 000 zł po 8,5 %, odliczenie 500 zł (art. 11 ust. 3):
+    # 5 700 zł × 12 % = 684,00 zł, 3 800 zł × 8,5 % = 323,00 zł, razem 1 007,00 zł.
+    przychody = [(Decimal("6000"), Decimal("0.12")), (Decimal("4000"), Decimal("0.085"))]
+    assert ryczalt.zaliczka_miesieczna(przychody, Decimal("500")) == Decimal("1007.00")
+
+
+def test_zaliczka_bez_dodatniego_przychodu_jest_zerem():
+    assert ryczalt.zaliczka_miesieczna([(Decimal("-100"), Decimal("0.12"))], Decimal("0")) == Decimal("0.00")
+
+
+def test_zdrowotna_miesieczna_i_roczna_przy_przychodzie_330000_w_2026():
+    # Przychód 5 000 zł w 01 do 06 i 50 000 zł w 07 do 12, narastająco 330 000 zł. Składka miesięczna
+    # od przychodu narastająco: 60 % × 9 228,64 zł × 9 % = 498,35 zł (do 60 000 zł), 100 % = 830,58 zł
+    # (do 300 000 zł), 180 % = 1 495,04 zł (powyżej). Sześć razy 498,35, pięć razy 830,58 (lipiec do listopad),
+    # grudzień 1 495,04: razem 8 638,04 zł. Roczna: 9 228,64 × 180 % × 12 × 9 % = 17 940,48 zł.
+    narastajaco = [
+        Decimal(5000 * m) if m <= 6 else Decimal(30000 + 50000 * (m - 6)) for m in range(1, 13)
+    ]
+    miesiecznie = [ryczalt.skladka_zdrowotna_ryczalt_miesieczna(2026, n) for n in narastajaco]
+    assert sum(miesiecznie, Decimal("0")) == Decimal("8638.04")
+    roczna = ryczalt.skladka_roczna_zdrowotna_ryczalt(2026, 12, Decimal("330000"))
+    assert roczna == Decimal("17940.48")
+    assert roczna - sum(miesiecznie, Decimal("0")) == Decimal("9302.44")
+
+
+def test_zdrowotna_2027_bez_przecietnego_wynagrodzenia_odmawia():
+    with pytest.raises(PodatkiError) as blad:
+        ryczalt.skladka_zdrowotna_ryczalt_miesieczna(2027, Decimal("10000"))
+    assert blad.value.kod == ryczalt.KOD_BRAK_PRZECIETNEGO_WYNAGRODZENIA
 
 
 def test_punkt_nieznany_odmawia_z_lista_przyjmowanych():

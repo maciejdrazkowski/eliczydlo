@@ -4,7 +4,7 @@ wrzesień 2026) w danych do DRA, zaliczce PIT i Skrzynce zaległości.
 Scenariusz: firma w pierwszych miesiącach działalności, właściciel
 z okresem ubezpieczenia 05 10 (fikstura `baza`). KPiR 2026: lipiec
 przychód 0, koszty 0; sierpień i wrzesień bez wpisów; ewidencja wpłat
-pusta; profil podatkowy pusty. Oczekiwane: składka zdrowotna 432,54 zł za
+pusta; profil podatkowy liniowy (fikstura `baza`). Oczekiwane: składka zdrowotna 432,54 zł za
 każdy z trzech miesięcy (wrzesień: podstawa to dochód sierpnia = 0), suma
 1 297,62 zł i zaliczka PIT-36L 0 zł; Skrzynka zaległości pod koniec
 października pokazuje trzy niezapłacone składki i trzy niezłożone DRA.

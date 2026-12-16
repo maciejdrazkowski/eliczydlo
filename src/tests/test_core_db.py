@@ -132,36 +132,62 @@ def test_migruj_jest_idempotentny(conn: sqlite3.Connection):
         "0104_umowa_wymiar_etatu",
         "0110_zawiadomienie_zaw_nr",
         "0111_zaplata_bez_rachunku",
+        "0112_wplata_doplata_z_zeznania",
         "0114_wynagrodzenie_natura",
         "0116_okres_podstawa_etatu",
+        "0117_ryczalt_podmiot_powiazany",
+        "0118_profil_wplaty_ryczaltu",
+        "0120_zeznanie_pit36_dane",
         "0121_zakup_ksef_data_wykonania",
         "0124_srodek_trwaly_metody_i_samochod",
         "0125_srodek_trwaly_rodzaj_wnip",
         "0126_srodek_stawka_roku",
         "0128_uzasadnienie_korekty",
+        "0129_ppk_wplaty_pozycji",
+        "0130_ppk_rezygnacja_umowy",
         "0131_zakup_reprezentacja",
         "0133_roznica_kursowa",
         "0135_wplata_skladki_wlasciciela",
         "0136_ulga_wakacje_skladkowe",
+        "0140_rejestr_vat_raport_kasy",
+        "0141_faktura_sprzedazy_brak_id",
         "0142_zwolnienie_mlodych_pozycja",
         "0143_natura_samochod_autorskie_pozycja",
         "0144_import_uslug_obowiazek",
         "0145_import_uslug_kurs_vat_rejestry",
+        "0146_stawka_krajowa_wywozu",
         "0147_pozycja_zbieg_godziny_er",
         "0148_osoba_emeryt_rencista_niepelnosprawnosc",
         "0149_umowa_dzielo_kup_tworca",
         "0150_pit2_platnikow_wniosek_31c",
         "0151_zasilek_przyczyna_art_11_ust_2",
+        "0152_ewidencja_czasu_pracy_listy",
+        "0153_ekwiwalent_urlopu_listy",
         "0154_pozycja_dni_przepracowane",
         "0155_iwa_ciaglosc_zgloszenia",
         "0158_profil_wylaczenia_art113",
         "0160_wniosek_pit11",
         "0163_profil_metoda_kasowa",
+        "0164_zmiana_przeznaczenia_i_pojazd",
+        "0165_ulga_na_zle_dlugi",
+        "0166_zwrot_nadwyzki_jpk",
+        "0167_nabycie_towarow_ue",
+        "0168_dowod_wdt_eksportu",
         "0169_rejestr_vat_wewnetrzny",
         "0170_polityka_bez_rowna_podatkowej",
+        "0171_cit8_odpowiedzi",
+        "0172_cit_straty",
+        "0173_sprawozdanie_zatrudnienie",
         "0174_polityka_konto_emerytalne",
+        "0175_sprawozdanie_podpis_badanie",
         "0179_profil_cit_forma_ryczalt",
+        "0182_osoba_odpowiedzialna_ksiag",
+        "0183_typ_dowodu_dekretu",
+        "0184_metoda_wyceny_polityki",
+        "0185_okres_zawieszenia",
+        "0186_sprawozdanie_zarzad",
         "0187_podatki_lokalne",
+        "0188_sprawozdanie_teksty",
         "0189_stawka_vat_spisu_zakonczenia",
     ]
     assert druga_runda == []  # nic nowego do zastosowania
@@ -175,7 +201,8 @@ def test_migracja_0067_przenosi_kolumny_sprzedazy_zagranicznej_z_0065(tmp_path):
     katalog = tmp_path / "do_0065"
     katalog.mkdir()
     for plik in db.dostepne_migracje():
-        if plik.stem != "0067_faktury_zaliczkowe":
+        # 0141 przebudowuje `faktura_sprzedazy` z kolumnami z 0067, więc bez 0067 nie ma co przebudować.
+        if plik.stem not in ("0067_faktury_zaliczkowe", "0141_faktura_sprzedazy_brak_id"):
             shutil.copy(plik, katalog / plik.name)
     conn = db.polacz(tmp_path / "przed0067.db")
     db.migruj(conn, katalog=katalog)
@@ -196,7 +223,14 @@ def test_migracja_0067_przenosi_kolumny_sprzedazy_zagranicznej_z_0065(tmp_path):
     )
     conn.commit()
 
-    db.migruj(conn)
+    # Tu 0067 wykonuje się po 0078, więc jego przebudowa gubi `vat_ue_posrednik`, którego
+    # 0141 potrzebuje. W produkcji 0067 idzie przed 0078, więc ta ścieżka sprawdza tylko 0067 bez 0141.
+    bez_0141 = tmp_path / "bez_0141"
+    bez_0141.mkdir()
+    for plik in db.dostepne_migracje():
+        if plik.stem != "0141_faktura_sprzedazy_brak_id":
+            shutil.copy(plik, bez_0141 / plik.name)
+    db.migruj(conn, katalog=bez_0141)
 
     wiersz = conn.execute(
         "SELECT netto_pln_kpir, kurs_nbp, tabela_nbp, data_publikacji_kursu,"

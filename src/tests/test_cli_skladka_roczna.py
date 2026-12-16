@@ -48,7 +48,18 @@ def _uruchom(repo: Path, *argv: str) -> int:
     return main(["--config", str(repo / "config.toml"), *argv])
 
 
+def _profil_liniowy_cli(repo: Path) -> None:
+    """Profil liniowy od 2026 przez CLI: składka liczy formę z profilu, a bez niego odmawia."""
+    assert _uruchom(
+        repo, "podatki", "profil", "zapisz", "--od", "2026-01-01",
+        "--forma-opodatkowania", "liniowy", "--status-vat", "czynny",
+        "--czestotliwosc-jpk", "miesieczna", "--kod-urzedu-skarbowego", "0202",
+        "--nazwa-urzedu", "Urząd Skarbowy Testowy", "--adres-urzedu", "ul. Testowa 1, 00-001 Warszawa",
+    ) == 0
+
+
 def test_trwajacy_rok_skladkowy_konczy_sie_niezerem_ale_pokazuje_tabele(repo, capsys):
+    _profil_liniowy_cli(repo)
     """Odmowa nie kończy rozmowy: tabela składek miesięcznych jest tym, po
     co się tu przychodzi w trakcie roku. Kod wyjścia zostaje niezerowy, bo
     ROZLICZENIA nie policzono."""
@@ -94,6 +105,7 @@ def test_rok_skladkowy_sprzed_dzialalnosci_konczy_sie_bledem(repo, capsys):
 
 
 def test_po_koncu_okresu_ale_bez_remanentow_tez_konczy_sie_niezerem(repo, capsys):
+    _profil_liniowy_cli(repo)
     """Okres się skończył, ale rok dochodu nie jest domknięty remanentami —
     rocznej podstawy wymiaru nie ma z czego policzyć."""
     kod = _uruchom(
@@ -130,6 +142,7 @@ def test_wydruk_pelnego_roku_podaje_termin_rozliczenia_i_wniosku(repo, capsys):
     """Pełny 2026 z przychodem 50 000 zł: 12 miesięcy podlegania z kartoteki,
     minimum 5 190,48 zł. Rozliczenie do 20.05.2027 (czwartek), wniosek RZS-R
     do 31.05.2027 (30.05 to niedziela)."""
+    _profil_liniowy_cli(repo)
     conn = db.polacz(repo / "dane" / "k.db")
     try:
         kpir_model.zapisz_remanent_poczatkowy(

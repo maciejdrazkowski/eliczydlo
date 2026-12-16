@@ -19,7 +19,7 @@ from lxml import etree
 
 from eliczydlo.bledy import KonfiguracjaError, VatUeError
 from eliczydlo.core.xsd import WalidatorXSD
-from eliczydlo.vat_ue.model import GRUPA_USL, GRUPA_WDT, KOLEJNOSC_GRUP, Klucz, klucz_sortowania
+from eliczydlo.vat_ue.model import GRUPA_USL, GRUPA_WDT, GRUPA_WNT, KOLEJNOSC_GRUP, Klucz, klucz_sortowania
 
 TNS_VAT_UE = "http://crd.gov.pl/wzor/2021/01/12/10293/"
 TNS_VAT_UEK = "http://crd.gov.pl/wzor/2021/01/26/10316/"
@@ -158,6 +158,12 @@ def _grupa_vat_ue(poz: etree._Element, klucz: Klucz, kwota: int) -> None:
         _el(g, f"{{{TNS_VAT_UE}}}P_Db", nr)
         _el(g, f"{{{TNS_VAT_UE}}}P_Dc", str(kwota))
         _el(g, f"{{{TNS_VAT_UE}}}P_Dd", str(flaga))
+    elif grupa == GRUPA_WNT:
+        g = _el(poz, f"{{{TNS_VAT_UE}}}Grupa2")
+        _el(g, f"{{{TNS_VAT_UE}}}P_Na", kraj)
+        _el(g, f"{{{TNS_VAT_UE}}}P_Nb", nr)
+        _el(g, f"{{{TNS_VAT_UE}}}P_Nc", str(kwota))
+        _el(g, f"{{{TNS_VAT_UE}}}P_Nd", str(flaga))
     elif grupa == GRUPA_USL:
         g = _el(poz, f"{{{TNS_VAT_UE}}}Grupa3")
         _el(g, f"{{{TNS_VAT_UE}}}P_Ua", kraj)
@@ -206,6 +212,9 @@ def _grupa_vat_uek(poz: etree._Element, klucz: Klucz, byl: int, jest: int) -> No
     if grupa == GRUPA_WDT:
         g = _el(poz, f"{{{TNS_VAT_UEK}}}Grupa1")
         prefiks = "P_D"
+    elif grupa == GRUPA_WNT:
+        g = _el(poz, f"{{{TNS_VAT_UEK}}}Grupa2")
+        prefiks = "P_N"
     elif grupa == GRUPA_USL:
         g = _el(poz, f"{{{TNS_VAT_UEK}}}Grupa3")
         prefiks = "P_U"
@@ -214,10 +223,10 @@ def _grupa_vat_uek(poz: etree._Element, klucz: Klucz, byl: int, jest: int) -> No
     _el(g, f"{{{TNS_VAT_UEK}}}{prefiks}Ba", kraj)
     _el(g, f"{{{TNS_VAT_UEK}}}{prefiks}Bb", nr)
     _el(g, f"{{{TNS_VAT_UEK}}}{prefiks}Bc", str(byl))
-    if grupa == GRUPA_WDT:
+    if grupa in (GRUPA_WDT, GRUPA_WNT):
         _el(g, f"{{{TNS_VAT_UEK}}}{prefiks}Bd", str(flaga))
     _el(g, f"{{{TNS_VAT_UEK}}}{prefiks}Ja", kraj)
     _el(g, f"{{{TNS_VAT_UEK}}}{prefiks}Jb", nr)
     _el(g, f"{{{TNS_VAT_UEK}}}{prefiks}Jc", str(jest))
-    if grupa == GRUPA_WDT:
+    if grupa in (GRUPA_WDT, GRUPA_WNT):
         _el(g, f"{{{TNS_VAT_UEK}}}{prefiks}Jd", str(flaga))

@@ -1,0 +1,336 @@
+"""Wynagrodzenie za czas choroby i ekwiwalent za urlop na liście płac (art. 85, 92, 149 i 171 KP).
+
+Wartości oczekiwane policzone z przepisów: podstawa 6000 zł, 10 dni → 1600,00; ciąża → 2000,00; pracownik po 50.
+roku życia, 20 dni → 14 dni po 2240,00 (reszta na zasiłku ZUS); lista bez ewidencji czasu pracy → odmowa; termin
+wypłaty za grudzień 2026 (10.01.2027, niedziela) → 8.01.2027.
+
+Podstawa 6000 zł po składkach (art. 3 pkt 3) to brutto 6953,30 zł w każdym z 12 miesięcy przed listopadem 2026:
+6953,30 − 9,76 % − 1,5 % − 2,45 % = 6000,00 (składki z zaokrągleniem do grosza).
+"""
+
+from __future__ import annotations
+
+from datetime import date
+from decimal import Decimal
+
+import pytest
+
+from eliczydlo.bledy import NieprawidloweDaneError
+from eliczydlo.core import db
+from eliczydlo.place import ekwiwalent as place_ekwiwalent
+from eliczydlo.place import lista as lista_plac
+from eliczydlo.place import zasilki as z
+from eliczydlo.uslugi import place as uslugi_place
+from tests.conftest import czas_pracy_tak, oznacz_podmiot
+from tests.test_place_lista import _cfg, _ewidencja, _historia_12, _stopa, _umowa
+
+PESEL_PO_50 = "70031500017"  # 1970-03-15: w 2026 r. ukończył 50 lat, więc 14 dni (art. 92 § 5 KP)
+BRUTTO_PODSTAWA_6000 = "6953.30"
+D = Decimal
+
+
+@pytest.fixture
+def conn(tmp_path):
+    polaczenie = db.polacz(tmp_path / "test.db")
+    db.migruj(polaczenie)
+    oznacz_podmiot(polaczenie)
+    yield polaczenie
+    polaczenie.close()
+
+
+# --- czyste funkcje: stawka, limit, termin, ekwiwalent -----------------------------
+
+@pytest.mark.parametrize("przyczyna, stopa", [("brak", D("0.80")), ("ciaza", D("1.00")),
+                                              ("wypadek_w_drodze", D("1.00")), ("dawca", D("1.00"))])
+def test_stopa_chorobowego_wedlug_przyczyny(przyczyna, stopa):
+    assert z.stopa_wynagrodzenia_chorobowego(przyczyna) == stopa
+
+
+@pytest.mark.parametrize("przyczyna", [None, "", "inna"])
+def test_stopa_chorobowego_bez_przyczyny_odmawia(przyczyna):
+    with pytest.raises(NieprawidloweDaneError):
+        z.stopa_wynagrodzenia_chorobowego(przyczyna)
+
+
+def test_kwota_6000_10_dni_to_1600_i_ciaza_2000():
+    assert z.kwota_zasilku(D("6000"), 10, z.stopa_wynagrodzenia_chorobowego("brak")) == D("1600.00")
+    assert z.kwota_zasilku(D("6000"), 10, z.stopa_wynagrodzenia_chorobowego("ciaza")) == D("2000.00")
+
+
+def test_limit_dni_po_50_roku_zycia():
+    # Ukończył 50 lat w 2020 r.: w 2026 r. limit 14 dni (art. 92 § 5 KP: niezdolność po roku ukończenia 50 lat).
+    assert z.limit_dni_chorobowego(date(1970, 3, 15), 2026, zwykly=33, po_50=14) == 14
+    # Ukończy 50 lat w 2026 r.: w roku ukończenia jeszcze 33 dni, od 2027 r. 14.
+    assert z.limit_dni_chorobowego(date(1976, 5, 1), 2026, zwykly=33, po_50=14) == 33
+    assert z.limit_dni_chorobowego(date(1976, 5, 1), 2027, zwykly=33, po_50=14) == 14
+
+
+def test_wspolczynnik_ekwiwalentu_2026_pelny_etat():
+    # 2026: 261 dni od poniedziałku do piątku, minus 8 świąt przypadających w dni robocze (w tym Wigilia, dzień
+    # wolny od 2025 r.) = 253.
+    assert place_ekwiwalent.dni_robocze_roku(2026) == 253
+    assert place_ekwiwalent.wspolczynnik_ekwiwalentu(2026, D("1")).quantize(D("0.0000000001")) == (
+        D(253) / D(12)
+    ).quantize(D("0.0000000001"))
+
+
+def test_wspolczynnik_ekwiwalentu_obniza_sie_przy_niepelnym_etacie():
+    wsp = place_ekwiwalent.wspolczynnik_ekwiwalentu(2026, D("0.5"))
+    assert wsp.quantize(D("0.0000000001")) == (D(253) / D(24)).quantize(D("0.0000000001"))
+
+
+def test_wspolczynnik_ekwiwalentu_odmawia_poza_zakresem_etatu():
+    with pytest.raises(NieprawidloweDaneError):
+        place_ekwiwalent.wspolczynnik_ekwiwalentu(2026, D("0"))
+    with pytest.raises(NieprawidloweDaneError):
+        place_ekwiwalent.wspolczynnik_ekwiwalentu(2026, D("1.5"))
+
+
+def test_ekwiwalent_72000_za_5_dni_przy_wspolczynniku_253_na_12():
+    wsp = place_ekwiwalent.wspolczynnik_ekwiwalentu(2026, D("1")).quantize(D("0.0000000001"))
+    assert place_ekwiwalent.ekwiwalent_za_dni(D("72000"), wsp, 5) == D("17075.10")
+
+
+def test_termin_wyplaty_grudzien_2026_przesuniety_z_niedzieli_na_pietek():
+    # 10.01.2027 to niedziela: art. 85 § 3 KP przesuwa termin wstecz na piątek 8.01.2027.
+    assert uslugi_place.termin_wyplaty_wynagrodzenia("2026-12") == date(2027, 1, 8)
+
+
+def test_termin_wyplaty_listopad_2026_bez_przesuniecia():
+    assert uslugi_place.termin_wyplaty_wynagrodzenia("2026-11") == date(2026, 12, 10)
+
+
+# --- usługa: liczenie kwoty na liście ----------------------------------------------
+
+def _lista_listopad(cfg, conn, kontekst) -> int:
+    return uslugi_place.utworz_liste_plac(
+        cfg,
+        conn,
+        kontekst=kontekst,
+        miesiac_tekst="2026-11",
+        data_wyplaty_tekst="2026-12-10",
+        numer_tekst="11/2026",
+        nieobecnosci="wystepuja",
+    )
+
+
+def _chorobowe(cfg, conn, kontekst, lista_id: int, umowa_id: int, *, od: str, do: str, przyczyna: str | None = "brak"):
+    return uslugi_place.dodaj_nieobecnosc_listy_plac(
+        cfg,
+        conn,
+        kontekst=kontekst,
+        lista_id=lista_id,
+        umowa_id=umowa_id,
+        rodzaj="choroba",
+        okres_od_tekst=od,
+        okres_do_tekst=do,
+        przyczyna=przyczyna,
+        czas_pracy_tekst=czas_pracy_tak("2026-11"),
+    )
+
+
+def test_choroba_10_dni_80_procent_z_podstawy_6000(tmp_path, conn, kontekst):
+    cfg = _cfg(tmp_path)
+    umowa_id = _umowa(cfg, conn, kontekst, od="2025-01-01")
+    _stopa(cfg, conn, kontekst)
+    _historia_12(cfg, conn, kontekst, umowa_id)
+    lista_id = _lista_listopad(cfg, conn, kontekst)
+    _ewidencja(cfg, conn, kontekst, lista_id, umowa_id)
+
+    wynik = _chorobowe(cfg, conn, kontekst, lista_id, umowa_id, od="2026-11-02", do="2026-11-11")
+
+    assert (wynik.dni_platnika, wynik.dni_zasilku) == (10, 0)
+    assert wynik.kwota == D("1600.00")
+    assert conn.execute("SELECT liczba_dni, kwota FROM nieobecnosc_listy_plac").fetchone() == (10, "1600.00")
+
+
+def test_choroba_w_ciazy_100_procent(tmp_path, conn, kontekst):
+    cfg = _cfg(tmp_path)
+    umowa_id = _umowa(cfg, conn, kontekst, od="2025-01-01")
+    _stopa(cfg, conn, kontekst)
+    _historia_12(cfg, conn, kontekst, umowa_id)
+    lista_id = _lista_listopad(cfg, conn, kontekst)
+    _ewidencja(cfg, conn, kontekst, lista_id, umowa_id)
+
+    wynik = _chorobowe(cfg, conn, kontekst, lista_id, umowa_id, od="2026-11-02", do="2026-11-11", przyczyna="ciaza")
+
+    assert wynik.kwota == D("2000.00")
+
+
+def test_choroba_po_50_roku_zycia_14_dni_reszta_na_zasilku(tmp_path, conn, kontekst):
+    cfg = _cfg(tmp_path)
+    umowa_id = _umowa(cfg, conn, kontekst, pesel=PESEL_PO_50, od="2025-01-01")
+    _stopa(cfg, conn, kontekst)
+    _historia_12(cfg, conn, kontekst, umowa_id)
+    lista_id = _lista_listopad(cfg, conn, kontekst)
+    _ewidencja(cfg, conn, kontekst, lista_id, umowa_id)
+
+    wynik = _chorobowe(cfg, conn, kontekst, lista_id, umowa_id, od="2026-11-01", do="2026-11-20")
+
+    assert (wynik.dni_platnika, wynik.dni_zasilku) == (14, 6)
+    assert wynik.kwota == D("2240.00")
+    assert wynik.okres_do_platnika == date(2026, 11, 14)
+
+
+def test_limit_roku_liczy_dni_juz_wpisane_w_roku(tmp_path, conn, kontekst):
+    # 30 dni wpisanych wcześniej w 2026 r. (seria wpisów do limitu 33): na listopad zostają 3 dni płatnika.
+    cfg = _cfg(tmp_path)
+    umowa_id = _umowa(cfg, conn, kontekst, od="2025-01-01")
+    _stopa(cfg, conn, kontekst)
+    _historia_12(cfg, conn, kontekst, umowa_id)
+    lista_id = _lista_listopad(cfg, conn, kontekst)
+    _ewidencja(cfg, conn, kontekst, lista_id, umowa_id)
+    lista_plac.wstaw_nieobecnosc(
+        conn,
+        lista_plac_id=lista_id,
+        umowa_id=umowa_id,
+        kod_swiadczenia="331",
+        okres_od=date(2026, 1, 1),
+        okres_do=date(2026, 1, 30),
+        liczba_dni=30,
+        kwota=D("4800.00"),
+    )
+
+    wynik = _chorobowe(cfg, conn, kontekst, lista_id, umowa_id, od="2026-11-01", do="2026-11-05")
+
+    assert (wynik.dni_platnika, wynik.dni_zasilku) == (3, 2)
+    assert wynik.kwota == D("480.00")
+
+
+def test_wyczerpany_limit_odmawia_bez_wiersza(tmp_path, conn, kontekst):
+    cfg = _cfg(tmp_path)
+    umowa_id = _umowa(cfg, conn, kontekst, od="2025-01-01")
+    _stopa(cfg, conn, kontekst)
+    _historia_12(cfg, conn, kontekst, umowa_id)
+    lista_id = _lista_listopad(cfg, conn, kontekst)
+    _ewidencja(cfg, conn, kontekst, lista_id, umowa_id)
+    lista_plac.wstaw_nieobecnosc(
+        conn, lista_plac_id=lista_id, umowa_id=umowa_id, kod_swiadczenia="331",
+        okres_od=date(2026, 1, 1), okres_do=date(2026, 1, 31), liczba_dni=31, kwota=D("4960.00"),
+    )
+    lista_plac.wstaw_nieobecnosc(
+        conn, lista_plac_id=lista_id, umowa_id=umowa_id, kod_swiadczenia="331",
+        okres_od=date(2026, 2, 1), okres_do=date(2026, 2, 2), liczba_dni=2, kwota=D("320.00"),
+    )
+
+    with pytest.raises(NieprawidloweDaneError, match="Limit 33"):
+        _chorobowe(cfg, conn, kontekst, lista_id, umowa_id, od="2026-11-01", do="2026-11-02")
+    assert conn.execute("SELECT COUNT(*) FROM nieobecnosc_listy_plac").fetchone()[0] == 2
+
+
+def test_lista_bez_ewidencji_czasu_pracy_odmawia(tmp_path, conn, kontekst):
+    cfg = _cfg(tmp_path)
+    umowa_id = _umowa(cfg, conn, kontekst, od="2025-01-01")
+    _stopa(cfg, conn, kontekst)
+    _historia_12(cfg, conn, kontekst, umowa_id)
+    lista_id = _lista_listopad(cfg, conn, kontekst)
+
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        _chorobowe(cfg, conn, kontekst, lista_id, umowa_id, od="2026-11-02", do="2026-11-11")
+    assert blad.value.kod == "place.ewidencja"
+    assert conn.execute("SELECT COUNT(*) FROM nieobecnosc_listy_plac").fetchone()[0] == 0
+
+
+def test_choroba_bez_przyczyny_odmawia(tmp_path, conn, kontekst):
+    cfg = _cfg(tmp_path)
+    umowa_id = _umowa(cfg, conn, kontekst, od="2025-01-01")
+    _stopa(cfg, conn, kontekst)
+    _historia_12(cfg, conn, kontekst, umowa_id)
+    lista_id = _lista_listopad(cfg, conn, kontekst)
+    _ewidencja(cfg, conn, kontekst, lista_id, umowa_id)
+
+    with pytest.raises(NieprawidloweDaneError, match="przyczyny"):
+        _chorobowe(cfg, conn, kontekst, lista_id, umowa_id, od="2026-11-02", do="2026-11-11", przyczyna=None)
+    assert conn.execute("SELECT COUNT(*) FROM nieobecnosc_listy_plac").fetchone()[0] == 0
+
+
+def test_ekwiwalent_wchodzi_do_brutto_pozycji(tmp_path, conn, kontekst):
+    cfg = _cfg(tmp_path)
+    umowa_id = _umowa(cfg, conn, kontekst, od="2025-01-01")
+    _stopa(cfg, conn, kontekst)
+    lista_id = _lista_listopad(cfg, conn, kontekst)
+
+    wynik = uslugi_place.zapisz_ekwiwalent_urlopu_listy(
+        cfg, conn, kontekst=kontekst, lista_id=lista_id, umowa_id=umowa_id,
+        dni_tekst="5", suma_wynagrodzen_tekst="72000,00",
+    )
+
+    assert wynik.kwota == D("17075.10")
+    assert wynik.wspolczynnik == D("21.0833333333")
+    assert conn.execute(
+        "SELECT dni, kwota, wspolczynnik FROM ekwiwalent_urlopu_listy"
+    ).fetchone() == (5, "17075.10", "21.0833333333")
+
+    uslugi_place.dodaj_pozycje_listy_plac(
+        cfg, conn, kontekst=kontekst, lista_id=lista_id, umowa_id=umowa_id, brutto_tekst="6000,00",
+    )
+    assert conn.execute("SELECT brutto FROM pozycja_listy_plac").fetchone()[0] == "23075.10"
+
+
+def test_ekwiwalent_ponowny_zapis_poprawia_wpis(tmp_path, conn, kontekst):
+    cfg = _cfg(tmp_path)
+    umowa_id = _umowa(cfg, conn, kontekst, od="2025-01-01")
+    _stopa(cfg, conn, kontekst)
+    lista_id = _lista_listopad(cfg, conn, kontekst)
+    uslugi_place.zapisz_ekwiwalent_urlopu_listy(
+        cfg, conn, kontekst=kontekst, lista_id=lista_id, umowa_id=umowa_id,
+        dni_tekst="5", suma_wynagrodzen_tekst="72000,00",
+    )
+    uslugi_place.zapisz_ekwiwalent_urlopu_listy(
+        cfg, conn, kontekst=kontekst, lista_id=lista_id, umowa_id=umowa_id,
+        dni_tekst="2", suma_wynagrodzen_tekst="72000,00",
+    )
+    assert conn.execute("SELECT COUNT(*) FROM ekwiwalent_urlopu_listy").fetchone()[0] == 1
+    assert conn.execute("SELECT dni FROM ekwiwalent_urlopu_listy").fetchone()[0] == 2
+
+
+def test_ewidencja_zero_przepracowanych_godzin_dozwolone_wymiar_zero_nie(tmp_path, conn, kontekst):
+    cfg = _cfg(tmp_path)
+    umowa_id = _umowa(cfg, conn, kontekst, od="2025-01-01")
+    lista_id = _lista_listopad(cfg, conn, kontekst)
+    _ewidencja(cfg, conn, kontekst, lista_id, umowa_id)
+    with pytest.raises(NieprawidloweDaneError):
+        uslugi_place.zapisz_ewidencje_czasu_pracy_listy(
+            cfg, conn, kontekst=kontekst, lista_id=lista_id, umowa_id=umowa_id,
+            godziny_przepracowane_tekst="0,00", godziny_wymiaru_tekst="0,00",
+        )
+    uslugi_place.zapisz_ewidencje_czasu_pracy_listy(
+        cfg, conn, kontekst=kontekst, lista_id=lista_id, umowa_id=umowa_id,
+        godziny_przepracowane_tekst="0,00", godziny_wymiaru_tekst="160,00",
+    )
+    assert conn.execute("SELECT godziny_przepracowane FROM ewidencja_czasu_pracy_listy").fetchone()[0] == "0.00"
+
+
+def test_wyniki_zapisow_przechodza_przez_kodek_zdalny():
+    # Okno na laptopie dostaje wynik zapisu przez kodek: oba wyniki muszą być w rejestrze `_DANE`.
+    from eliczydlo.klienci import zdalne_kodek
+    from eliczydlo.uslugi.place import WynikEkwiwalentu, WynikNieobecnosci
+
+    nieobecnosc = WynikNieobecnosci(
+        id=7, dni_platnika=10, dni_zasilku=0, okres_do_platnika=date(2026, 11, 10), kwota=D("1600.00"),
+    )
+    ekwiwalent = WynikEkwiwalentu(id=3, dni=5, wspolczynnik=D("21.0833333333"), kwota=D("17075.10"))
+    assert zdalne_kodek.odkoduj(zdalne_kodek.zakoduj(nieobecnosc)) == nieobecnosc
+    assert zdalne_kodek.odkoduj(zdalne_kodek.zakoduj(ekwiwalent)) == ekwiwalent
+
+
+def test_kwoty_bez_czesci_ulamkowej_zapisuja_sie_z_dwoma_miejscami(tmp_path, conn, kontekst):
+    # „72000” i „160” bez groszy: zapis ma dwa miejsca po przecinku, bo CHECK w migracjach 0152 i 0153 tego wymaga.
+    cfg = _cfg(tmp_path)
+    umowa_id = _umowa(cfg, conn, kontekst, od="2025-01-01")
+    _stopa(cfg, conn, kontekst)
+    lista_id = _lista_listopad(cfg, conn, kontekst)
+    uslugi_place.zapisz_ewidencje_czasu_pracy_listy(
+        cfg, conn, kontekst=kontekst, lista_id=lista_id, umowa_id=umowa_id,
+        godziny_przepracowane_tekst="160", godziny_wymiaru_tekst="160",
+    )
+    uslugi_place.zapisz_ekwiwalent_urlopu_listy(
+        cfg, conn, kontekst=kontekst, lista_id=lista_id, umowa_id=umowa_id,
+        dni_tekst="5", suma_wynagrodzen_tekst="72000",
+    )
+    assert conn.execute(
+        "SELECT godziny_przepracowane, godziny_wymiaru FROM ewidencja_czasu_pracy_listy"
+    ).fetchone() == ("160.00", "160.00")
+    assert conn.execute("SELECT suma_wynagrodzen, kwota FROM ekwiwalent_urlopu_listy").fetchone() == (
+        "72000.00", "17075.10",
+    )

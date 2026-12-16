@@ -83,7 +83,8 @@ def test_bez_kartoteki_strona_mowi_ze_obowiazuje_status_z_configu(klient, csrf_s
 
 def test_formularz_statusu_ma_wymagane_przelaczniki(klient, csrf_sesji):
     strona = klient.get("/vat-jpk").text
-    sekcja = strona[strona.index('id="naglowek-vat-spolki"') :]
+    poczatek = strona.index('id="naglowek-vat-spolki"')
+    sekcja = strona[poczatek : strona.index("</section>", poczatek)]
 
     radia = re.findall(r'<input type="radio"[^>]*>', sekcja)
     assert len(radia) == 3 and all(" required" in r for r in radia)

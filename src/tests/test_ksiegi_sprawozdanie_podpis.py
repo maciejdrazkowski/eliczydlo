@@ -1,0 +1,216 @@
+"""Podpis sprawozdania przy zarządzie jednoosobowym i wieloosobowym (art. 52 ust. 2b ustawy
+o rachunkowości): pozostali członkowie składają oświadczenie albo odmawiają, a program nie
+zgaduje wielkości zarządu.
+
+Oczekiwane wartości wpisane wprost: pozycje są napisami, więc test sprawdza ich obecność
+(słowo „zarząd”), a nie całe zdanie, i sprawdza wiersze tabeli członków w bazie.
+"""
+
+from __future__ import annotations
+
+from datetime import date
+from decimal import Decimal
+
+import pytest
+
+from eliczydlo.bledy import NieprawidloweDaneError
+from eliczydlo.klienci import polecenia
+from eliczydlo.uslugi import ksiegi as uslugi_ksiegi
+from tests.conftest import kontekst_testowy
+from tests.test_ksiegi_sprawozdanie_zal5 import spolka  # noqa: F401  (fixture)
+
+
+def _pozycje_zarzadu(pozycje: tuple[str, ...]) -> list[str]:
+    return [p for p in pozycje if "zarząd" in p]
+
+
+def _czlonkowie_w_bazie(conn, okres_id: int) -> list[tuple[str, str]]:
+    return [
+        (wiersz[0], wiersz[1])
+        for wiersz in conn.execute(
+            "SELECT nazwisko, oswiadczenie FROM sprawozdanie_czlonek_zarzadu "
+            "WHERE okres_id = ? ORDER BY nazwisko",
+            (okres_id,),
+        ).fetchall()
+    ]
+
+
+def _podpis(conn, okres_id: int, **kwargs) -> None:
+    uslugi_ksiegi.zapisz_podpis_i_badanie(
+        conn,
+        kontekst=kontekst_testowy("podpis"),
+        okres_id=okres_id,
+        podpisal="Testowy Prezes",
+        data_podpisu=date(2027, 3, 15),
+        **kwargs,
+    )
+
+
+def test_bez_podpisu_pozycja_zarzadu_nie_powstaje_osobno(spolka) -> None:
+    # Brak podpisu ma własną pozycję; zarząd nie dokłada drugiej, bo nie ma czego opisać.
+    conn, _okres_2026, okres_2027 = spolka
+    ocena = uslugi_ksiegi.progi_jednostki(conn, okres_id=okres_2027)
+    assert _pozycje_zarzadu(ocena.pozycje) == []
+    assert any("brak osoby i daty podpisu" in p for p in ocena.pozycje)
+
+
+def test_podpis_bez_wielkosci_zarzadu_to_pozycja(spolka) -> None:
+    conn, _okres_2026, okres_2027 = spolka
+    _podpis(conn, okres_2027)
+    ocena = uslugi_ksiegi.progi_jednostki(conn, okres_id=okres_2027)
+    assert len(_pozycje_zarzadu(ocena.pozycje)) == 1
+    assert "nie wpisano" in _pozycje_zarzadu(ocena.pozycje)[0]
+
+
+def test_zarzad_jednoosobowy_zamyka_pozycje(spolka) -> None:
+    conn, _okres_2026, okres_2027 = spolka
+    _podpis(conn, okres_2027, zarzad_jednoosobowy=True)
+    ocena = uslugi_ksiegi.progi_jednostki(conn, okres_id=okres_2027)
+    assert _pozycje_zarzadu(ocena.pozycje) == []
+    assert _czlonkowie_w_bazie(conn, okres_2027) == []
+
+
+def test_zarzad_wieloosobowy_z_oswiadczeniem_i_odmowa_zapisuje_obie_osoby(spolka) -> None:
+    conn, _okres_2026, okres_2027 = spolka
+    _podpis(
+        conn,
+        okres_2027,
+        czlonkowie=(
+            uslugi_ksiegi.CzlonekZarzadu(nazwisko="Anna Nowak", oswiadczenie="oswiadczenie"),
+            uslugi_ksiegi.CzlonekZarzadu(nazwisko="Piotr Kowal", oswiadczenie="odmowa"),
+        ),
+    )
+    ocena = uslugi_ksiegi.progi_jednostki(conn, okres_id=okres_2027)
+    assert _pozycje_zarzadu(ocena.pozycje) == []
+    assert _czlonkowie_w_bazie(conn, okres_2027) == [
+        ("Anna Nowak", "oswiadczenie"),
+        ("Piotr Kowal", "odmowa"),
+    ]
+
+
+def test_zarzad_wieloosobowy_bez_czlonkow_to_pozycja(spolka) -> None:
+    conn, _okres_2026, okres_2027 = spolka
+    _podpis(conn, okres_2027, zarzad_jednoosobowy=False)
+    ocena = uslugi_ksiegi.progi_jednostki(conn, okres_id=okres_2027)
+    pozycje = _pozycje_zarzadu(ocena.pozycje)
+    assert len(pozycje) == 1
+    assert "wieloosobowy" in pozycje[0]
+
+
+def test_ponowny_zapis_podpisu_zastepuje_czlonkow(spolka) -> None:
+    conn, _okres_2026, okres_2027 = spolka
+    _podpis(
+        conn,
+        okres_2027,
+        czlonkowie=(uslugi_ksiegi.CzlonekZarzadu(nazwisko="Anna Nowak", oswiadczenie="odmowa"),),
+    )
+    _podpis(conn, okres_2027, zarzad_jednoosobowy=True)
+    assert _czlonkowie_w_bazie(conn, okres_2027) == []
+
+
+def test_jednoosobowy_z_czlonkami_odmawia(spolka) -> None:
+    conn, _okres_2026, okres_2027 = spolka
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        _podpis(
+            conn,
+            okres_2027,
+            zarzad_jednoosobowy=True,
+            czlonkowie=(uslugi_ksiegi.CzlonekZarzadu(nazwisko="Anna Nowak", oswiadczenie="odmowa"),),
+        )
+    assert blad.value.kod == "ksiegi.zarzad_sprzeczny"
+
+
+def test_oswiadczenie_spoza_zbioru_odmawia_zapisu(spolka) -> None:
+    conn, _okres_2026, okres_2027 = spolka
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        _podpis(
+            conn,
+            okres_2027,
+            czlonkowie=(uslugi_ksiegi.CzlonekZarzadu(nazwisko="Anna Nowak", oswiadczenie="tak"),),
+        )
+    assert blad.value.kod == "ksiegi.czlonek_oswiadczenie"
+    assert _czlonkowie_w_bazie(conn, okres_2027) == []
+
+
+def test_ten_sam_czlonek_dwa_razy_odmawia(spolka) -> None:
+    conn, _okres_2026, okres_2027 = spolka
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        _podpis(
+            conn,
+            okres_2027,
+            czlonkowie=(
+                uslugi_ksiegi.CzlonekZarzadu(nazwisko="Anna Nowak", oswiadczenie="odmowa"),
+                uslugi_ksiegi.CzlonekZarzadu(nazwisko="Anna Nowak", oswiadczenie="oswiadczenie"),
+            ),
+        )
+    assert blad.value.kod == "ksiegi.czlonek_powtorzony"
+
+
+def test_wpis_czlonka_rozdziela_na_dwukropku_ostatnim(spolka) -> None:
+    assert uslugi_ksiegi.czlonek_zarzadu_z_wpisu("Anna Nowak:odmowa") == uslugi_ksiegi.CzlonekZarzadu(
+        nazwisko="Anna Nowak", oswiadczenie="odmowa"
+    )
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        uslugi_ksiegi.czlonek_zarzadu_z_wpisu("Anna Nowak odmowa")
+    assert blad.value.kod == "ksiegi.czlonek_format"
+
+
+def test_klient_zapisuje_podpis_z_tekstu_i_pokazuje_zarzad(spolka) -> None:
+    # Okno i strona przekazują tekst; ten sam zapis co CLI, a pozycja zarządu znika.
+    conn, _okres_2026, okres_2027 = spolka
+    polecenia.zapisz_podpis(
+        None,
+        conn,
+        kontekst=kontekst_testowy("okno"),
+        podpisal="Testowy Prezes",
+        dzien="2027-03-15",
+        zarzad="wieloosobowy",
+        czlonkowie_tekst="Anna Nowak: oswiadczenie\n\nPiotr Kowal: odmowa\n",
+    )
+    assert _czlonkowie_w_bazie(conn, okres_2027) == [
+        ("Anna Nowak", "oswiadczenie"),
+        ("Piotr Kowal", "odmowa"),
+    ]
+    dane = polecenia.pobierz_progi(None, conn, kontekst=kontekst_testowy("okno"))
+    assert _pozycje_zarzadu(dane.pozycje) == []
+
+
+def test_klient_odrzuca_nieznany_rodzaj_zarzadu(spolka) -> None:
+    conn, _okres_2026, _okres_2027 = spolka
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        polecenia.zapisz_podpis(
+            None,
+            conn,
+            kontekst=kontekst_testowy("okno"),
+            podpisal="Testowy Prezes",
+            dzien="2027-03-15",
+            zarzad="trzyosobowy",
+        )
+    assert blad.value.kod == "ksiegi.zarzad_nieznany"
+
+
+def test_klient_zatrudnienie_z_przecinkiem_i_zla_liczba(spolka) -> None:
+    # Okno i strona zapisują do ostatniego okresu obrotowego, jak `pobierz_sprawozdanie`.
+    conn, _okres_2026, okres_2027 = spolka
+    polecenia.zapisz_zatrudnienie(
+        None,
+        conn,
+        kontekst=kontekst_testowy("okno"),
+        etaty="12,5",
+        oswiadczyl="Testowy Kierownik",
+        dzien="2027-01-20",
+    )
+    wiersz = conn.execute(
+        "SELECT zatrudnienie FROM sprawozdanie_zatrudnienie WHERE okres_id = ?", (okres_2027,)
+    ).fetchone()
+    assert Decimal(wiersz[0]) == Decimal("12.5")
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        polecenia.zapisz_zatrudnienie(
+            None,
+            conn,
+            kontekst=kontekst_testowy("okno"),
+            etaty="dwanaście",
+            oswiadczyl="Testowy Kierownik",
+            dzien="2027-01-20",
+        )
+    assert blad.value.kod == "ksiegi.zle_liczba"

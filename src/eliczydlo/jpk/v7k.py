@@ -59,11 +59,12 @@ _NS_ETD = "http://crd.gov.pl/xml/schematy/dziedzinowe/mf/2022/09/13/eD/Definicje
 _KOD_SYSTEMOWY = "JPK_V7K (3)"
 
 #: Zdanie o wyłączeniach z metody kwartalnej, których program NIE MA JAK
-#: sprawdzić (nie trzyma danych o dostawach z załącznika nr 15, o importach
-#: art. 33a ust. 1 ani o stwierdzonych naruszeniach obowiązku z art. 19a
-#: ustawy Prawo przedsiębiorców) — pokazuje je ekran VAT i JPK (okno i
-#: strona) przy podatniku kwartalnym. Tekst ustawy: t.j. Dz.U. 2026
-#: poz. 1263, art. 99 ust. 3a-3e.
+#: sprawdzić (nie trzyma danych o dostawach z załącznika nr 15 ani o
+#: stwierdzonych naruszeniach obowiązku z art. 19a ustawy Prawo
+#: przedsiębiorców). Import towarów z art. 33a program ewidencjonuje w
+#: rejestrze nabyć, więc to zdanie go nie obejmuje. Pokazuje je ekran VAT i
+#: JPK (okno i strona) przy podatniku kwartalnym. Tekst ustawy: t.j. Dz.U.
+#: 2026 poz. 1263, art. 99 ust. 3a-3e.
 WYKLUCZENIA_KWARTALNE = (
     "Metody kwartalnej NIE wolno stosować, gdy w danym kwartale albo w 4 "
     "poprzedzających je kwartałach dostawy towarów z załącznika nr 15 przekroczyły "
@@ -72,8 +73,8 @@ WYKLUCZENIA_KWARTALNE = (
     "kwartale, w którym taki import nastąpił (art. 99 ust. 3a pkt 3 i ust. 3d), "
     "oraz od stwierdzenia naruszenia obowiązku umożliwiania zapłaty instrumentem "
     "płatniczym (art. 99 ust. 3e). W każdym z tych przypadków deklaracje wracają "
-    "na okresy miesięczne. Program nie ma o tych zdarzeniach danych — sprawdź je "
-    "sam, zanim złożysz deklaracje kwartalne."
+    "na okresy miesięczne. Program nie ma danych o załączniku nr 15 ani o naruszeniach "
+    "z art. 19a: sprawdź je sam, zanim złożysz deklaracje kwartalne."
 )
 
 
@@ -249,6 +250,7 @@ def generuj(
     *,
     korekty: dict[str, jpk_dane.KorektyZakupu] | None = None,
     data_wytworzenia: datetime | None = None,
+    zwrot_termin: str | None = None,
     uzasadnienie: str | None = None,
 ) -> WynikGeneracjiV7K:
     """Orkiestracja pełnego łańcucha `jpk v7k --okres`: zbiera dane pliku
@@ -261,7 +263,7 @@ def generuj(
     `jpk.v7m.generuj`, oba powody (idempotencja roboczego pliku przed
     wysyłką, spójny snapshot rejestrów) przenoszą się słowo w słowo."""
     with transakcja(conn):
-        dane = jpk_dane.zbierz_kwartal(conn, okres, korekty=korekty)
+        dane = jpk_dane.zbierz_kwartal(conn, okres, korekty=korekty, zwrot_termin=zwrot_termin)
         wytworzenie = data_wytworzenia or zegar.teraz()
         # Nadpłatę niesie deklaracja kwartalna. Plik za miesiąc 1 lub 2 kwartału jej
         # nie zawiera, więc nie ma z czego liczyć progu.
@@ -345,8 +347,8 @@ def generuj(
             INSERT INTO jpk_v7k_deklaracja (
                 okres, z_deklaracja, sciezka_xml, p_37_suma_podstaw,
                 p_38_podatek_nalezny, p_48_podatek_naliczony, p_51_do_zaplaty,
-                p_53_nadwyzka_naliczonego, p_62_do_przeniesienia
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                p_53_nadwyzka_naliczonego, p_62_do_przeniesienia, p_54_zwrot, zwrot_termin
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             ON CONFLICT (okres) DO UPDATE SET
                 z_deklaracja = excluded.z_deklaracja,
                 sciezka_xml = excluded.sciezka_xml,
@@ -356,6 +358,8 @@ def generuj(
                 p_51_do_zaplaty = excluded.p_51_do_zaplaty,
                 p_53_nadwyzka_naliczonego = excluded.p_53_nadwyzka_naliczonego,
                 p_62_do_przeniesienia = excluded.p_62_do_przeniesienia,
+                p_54_zwrot = excluded.p_54_zwrot,
+                zwrot_termin = excluded.zwrot_termin,
                 wygenerowano_ts = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
             """,
             (
@@ -368,6 +372,8 @@ def generuj(
                 str(kwoty.p_51_do_zaplaty) if kwoty else None,
                 str(kwoty.p_53_nadwyzka_naliczonego) if kwoty else None,
                 str(kwoty.p_62_do_przeniesienia) if kwoty else None,
+                str(kwoty.p_54_zwrot) if kwoty and kwoty.zwrot_termin is not None else None,
+                kwoty.zwrot_termin if kwoty else None,
             ),
         )
 

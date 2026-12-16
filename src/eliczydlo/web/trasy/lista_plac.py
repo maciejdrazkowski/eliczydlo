@@ -14,7 +14,13 @@ from fastapi import APIRouter, Form, Query, Request
 from fastapi.responses import Response
 
 from eliczydlo.klienci import polecenia
-from eliczydlo.uslugi.place import STATUS_ROBOCZY, STATUS_ZATWIERDZONA, ListaPlac, czy_zaksiegowana
+from eliczydlo.uslugi.place import (
+    OPISY_PRZYCZYN_CHOROBY_LISTY,
+    STATUS_ROBOCZY,
+    STATUS_ZATWIERDZONA,
+    ListaPlac,
+    czy_zaksiegowana,
+)
 from eliczydlo.web import formaty, operacje
 from eliczydlo.web.akcje import uruchom, uzupelnij
 from eliczydlo.web.ekrany import Ekran, Kolumna, KontekstEkranu, otworz, strona_ekranu
@@ -154,10 +160,13 @@ def lista_plac(request: Request, lista: str = Query("")) -> Response:
             "wiersze_pozycji": wiersze_pozycji,
             "wydruk": wydruk,
             "osoby": osoby_do_pozycji,
+            "przyczyny": OPISY_PRZYCZYN_CHOROBY_LISTY,
             "opcje_umowy_brak": not umowy,
             "token_utworz": operacje.nowy_token(),
             "token_pozycja": operacje.nowy_token(),
             "token_nieobecnosc": operacje.nowy_token(),
+            "token_ewidencja": operacje.nowy_token(),
+            "token_ekwiwalent": operacje.nowy_token(),
             "token_zatwierdz": operacje.nowy_token(),
             "token_zaksieguj": operacje.nowy_token(),
         },
@@ -253,16 +262,16 @@ def dodaj_nieobecnosc(
     umowa_id: str = Form(""),
     okres_od: str = Form(""),
     okres_do: str = Form(""),
-    liczba_dni: str = Form(""),
-    kwota: str = Form(""),
+    przyczyna: str = Form(""),
+    czas_pracy: str = Form(""),
 ) -> Response:
-    """Nieobecność listy (chorobowe, 331): ta sama funkcja co CLI `place lista nieobecnosc`.
-    Rodzaj stały, bo strona ma tylko chorobę; odmowa wraca jako komunikat."""
+    """Wynagrodzenie za czas choroby na liście: ta sama funkcja co CLI `place lista nieobecnosc`. Kwotę i limit
+    dni liczy usługa. Rodzaj stały, bo strona ma tylko chorobę; odmowa wraca jako komunikat."""
 
     def wykonaj(kon: KontekstEkranu) -> str:
-        uzupelnij({"umowa": umowa_id, "od": okres_od, "do": okres_do, "liczba dni": liczba_dni, "kwota": kwota})
+        uzupelnij({"umowa": umowa_id, "od": okres_od, "do": okres_do, "przyczyna": przyczyna, "odpowiedzi o czas pracy": czas_pracy})
         lid = _id(lista_id, "lista płac")
-        nowy_id = polecenia.dodaj_nieobecnosc_listy_plac(
+        wynik = polecenia.dodaj_nieobecnosc_listy_plac(
             kon.cfg,
             kon.conn,
             kontekst=kon.kontekst(f"strona: nieobecność listy płac nr {lid}"),
@@ -271,16 +280,91 @@ def dodaj_nieobecnosc(
             rodzaj=polecenia.RODZAJ_NIEOBECNOSCI_CHOROBA,
             okres_od_tekst=okres_od.strip(),
             okres_do_tekst=okres_do.strip(),
-            liczba_dni_tekst=liczba_dni.strip(),
-            kwota_tekst=kwota.strip(),
+            przyczyna=przyczyna.strip() or None,
+            czas_pracy_tekst=czas_pracy.strip() or None,
         )
-        return f"Dopisano nieobecność nr {nowy_id} do listy nr {lid}."
+        tekst = f"Dopisano nieobecność nr {wynik.id} do listy nr {lid}: płatnik płaci {wynik.dni_platnika} dni."
+        if wynik.dni_zasilku:
+            tekst += f" Pozostałe {wynik.dni_zasilku} dni idą na zasiłek ZUS (art. 92 § 4 Kodeksu pracy)."
+        return tekst
 
     return uruchom(
         request,
         EKRAN,
         operacja="lista_plac_nieobecnosc",
         tytul="Nieobecność na liście płac",
+        token=token_operacji,
+        wykonaj=wykonaj,
+        odswiez=EKRAN.sciezka,
+    )
+
+
+@router.post(f"{EKRAN.sciezka}/ewidencja")
+def zapisz_ewidencje(
+    request: Request,
+    token_operacji: str = Form(""),
+    lista_id: str = Form(""),
+    umowa_id: str = Form(""),
+    godziny_przepracowane: str = Form(""),
+    godziny_wymiaru: str = Form(""),
+) -> Response:
+    """Ewidencja czasu pracy za miesiąc listy: ta sama funkcja co CLI `place lista ewidencja`."""
+
+    def wykonaj(kon: KontekstEkranu) -> str:
+        uzupelnij({"umowa": umowa_id, "godziny przepracowane": godziny_przepracowane, "wymiar godzin": godziny_wymiaru})
+        lid = _id(lista_id, "lista płac")
+        nowy_id = polecenia.zapisz_ewidencje_czasu_pracy_listy(
+            kon.cfg,
+            kon.conn,
+            kontekst=kon.kontekst(f"strona: ewidencja czasu pracy listy płac nr {lid}"),
+            lista_id=lid,
+            umowa_id=_id(umowa_id, "umowa"),
+            godziny_przepracowane_tekst=godziny_przepracowane.strip(),
+            godziny_wymiaru_tekst=godziny_wymiaru.strip(),
+        )
+        return f"Zapisano ewidencję czasu pracy nr {nowy_id} na liście nr {lid}."
+
+    return uruchom(
+        request,
+        EKRAN,
+        operacja="lista_plac_ewidencja",
+        tytul="Ewidencja czasu pracy na liście płac",
+        token=token_operacji,
+        wykonaj=wykonaj,
+        odswiez=EKRAN.sciezka,
+    )
+
+
+@router.post(f"{EKRAN.sciezka}/ekwiwalent")
+def zapisz_ekwiwalent(
+    request: Request,
+    token_operacji: str = Form(""),
+    lista_id: str = Form(""),
+    umowa_id: str = Form(""),
+    dni: str = Form(""),
+    suma_wynagrodzen: str = Form(""),
+) -> Response:
+    """Ekwiwalent za niewykorzystany urlop na liście: ta sama funkcja co CLI `place lista ekwiwalent`."""
+
+    def wykonaj(kon: KontekstEkranu) -> str:
+        uzupelnij({"umowa": umowa_id, "dni urlopu": dni, "suma wynagrodzeń": suma_wynagrodzen})
+        lid = _id(lista_id, "lista płac")
+        wynik = polecenia.zapisz_ekwiwalent_urlopu_listy(
+            kon.cfg,
+            kon.conn,
+            kontekst=kon.kontekst(f"strona: ekwiwalent za urlop na liście płac nr {lid}"),
+            lista_id=lid,
+            umowa_id=_id(umowa_id, "umowa"),
+            dni_tekst=dni.strip(),
+            suma_wynagrodzen_tekst=suma_wynagrodzen.strip(),
+        )
+        return f"Zapisano ekwiwalent nr {wynik.id} na liście nr {lid}: {wynik.dni} dni."
+
+    return uruchom(
+        request,
+        EKRAN,
+        operacja="lista_plac_ekwiwalent",
+        tytul="Ekwiwalent za urlop na liście płac",
         token=token_operacji,
         wykonaj=wykonaj,
         odswiez=EKRAN.sciezka,

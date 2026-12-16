@@ -8,7 +8,7 @@ import pytest
 
 from eliczydlo.klienci import polecenia
 from eliczydlo.web.formaty import opis_odmowy
-from tests.conftest import zasiej_zbieg_tytulow
+from tests.conftest import oznacz_profil_vat, zasiej_zbieg_tytulow
 from tests.web.pomocnicze_miesiaca import OKRES, kontekst, tekst_strony, zasiej_przychod
 
 
@@ -20,6 +20,7 @@ def _odmowa_adaptera(ustawienia, baza_ksiegowa) -> str:
 
 def test_kod_inny_niz_0510_strona_pokazuje_odmowe_adaptera(klient, csrf_sesji, ustawienia, baza_ksiegowa):
     zasiej_przychod(ustawienia.cfg, baza_ksiegowa, okres="2026-08", kwota="5000.00")
+    oznacz_profil_vat(baza_ksiegowa)
     zasiej_zbieg_tytulow(baza_ksiegowa, kod_tytulu="05 70 00")
     odmowa = _odmowa_adaptera(ustawienia, baza_ksiegowa)
 
@@ -36,6 +37,7 @@ def test_kod_inny_niz_0510_strona_pokazuje_odmowe_adaptera(klient, csrf_sesji, u
 
 def test_bez_okresu_ubezpieczenia_strona_mowi_co_uzupelnic(klient, csrf_sesji, ustawienia, baza_ksiegowa):
     zasiej_przychod(ustawienia.cfg, baza_ksiegowa, okres="2026-08", kwota="5000.00")
+    oznacz_profil_vat(baza_ksiegowa)
     odmowa = _odmowa_adaptera(ustawienia, baza_ksiegowa)
 
     tekst = tekst_strony(klient.get(f"/podatki?okres={OKRES}"))
@@ -46,6 +48,7 @@ def test_bez_okresu_ubezpieczenia_strona_mowi_co_uzupelnic(klient, csrf_sesji, u
 
 def test_kod_0510_xx_strona_liczy_zaliczke_bez_odmowy(klient, csrf_sesji, ustawienia, baza_ksiegowa):
     zasiej_przychod(ustawienia.cfg, baza_ksiegowa, okres="2026-08", kwota="5000.00")
+    oznacz_profil_vat(baza_ksiegowa)
     zasiej_zbieg_tytulow(baza_ksiegowa, kod_tytulu="05 10 01")
     dane = polecenia.pobierz_dane_zaliczki(ustawienia.cfg, baza_ksiegowa, OKRES, kontekst=kontekst())
 

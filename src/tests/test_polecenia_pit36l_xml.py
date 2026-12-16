@@ -7,6 +7,8 @@ konsola wypisuje dokładnie to, co adapter oddaje oknu i stronie."""
 from __future__ import annotations
 
 import hashlib
+from datetime import date
+from decimal import Decimal
 from pathlib import Path
 
 import pytest
@@ -15,9 +17,11 @@ from eliczydlo.bledy import KonfiguracjaError, PodatkiError
 from eliczydlo.__main__ import main
 from eliczydlo.core import config as core_config
 from eliczydlo.core import db
+from eliczydlo.kpir import model as kpir_model
+from eliczydlo.kpir import zamkniecie, zamkniecie_roku
 from eliczydlo.klienci import polecenia
 from eliczydlo.bledy import PodatkiError
-from tests.conftest import kontekst_testowy
+from tests.conftest import kontekst_testowy, oznacz_profil_vat, zasiej_koszt_kpir, zasiej_zbieg_tytulow
 from tests.test_pit36l_xml import _GOLDEN_2026, _config, _zbuduj_rok_2026
 
 
@@ -27,6 +31,35 @@ def _baza(tmp_path: Path, **config):
     conn = db.polacz(cfg.sciezka("baza_danych"))
     db.migruj(conn)
     return plik_config, cfg, conn
+
+
+def _zbuduj_rok_strata_2026(conn) -> None:
+    """Rok 2026 od 14.07 ze stratą: sam koszt 5 000 zł w sierpniu, bez przychodu,
+    zerowe remanenty i wszystkie miesiące zamknięte. Dochód roku −5 000 zł."""
+    zasiej_zbieg_tytulow(conn)
+    oznacz_profil_vat(conn, kod_urzedu_skarbowego="0202")
+    kpir_model.zapisz_remanent_poczatkowy(
+        conn, rok=2026, data_spisu=date(2026, 7, 14), wartosc=Decimal("0")
+    )
+    zasiej_koszt_kpir(conn, "2026-08", Decimal("5000"))
+    for m in range(7, 13):
+        zamkniecie.zamknij_miesiac(conn, f"2026-{m:02d}")
+    zamkniecie_roku.zapisz_remanent_koncowy(
+        conn, rok=2026, data_spisu=date(2026, 12, 31), wartosc=Decimal("0")
+    )
+
+
+def test_adapter_zapisuje_plik_przy_stracie_ze_strata_w_poz_31(tmp_path: Path):
+    _plik_config, cfg, conn = _baza(tmp_path)
+    _zbuduj_rok_strata_2026(conn)
+
+    wynik = polecenia.zapisz_xml_pit36l(cfg, conn, 2026, kontekst=kontekst_testowy())
+    conn.close()
+
+    assert wynik.pozycje.kwota("P_31") == Decimal("5000")
+    wydruk = polecenia.wydruk_kontrolny_xml_pit36l(wynik)
+    assert "| P_31 |" in wydruk and "| P_30 |" in wydruk
+    assert wynik.sciezka.is_file()
 
 
 def test_adapter_zapisuje_ten_sam_plik_co_usluga_i_oddaje_sha256(tmp_path: Path):

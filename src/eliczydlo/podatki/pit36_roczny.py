@@ -289,6 +289,20 @@ def formatuj_wydruk(dane: DaneRoczneP36) -> str:
     zdanie_o_zaliczkach = (
         straty.ZASTRZEZENIE_ZALICZKI_PRZY_STRACIE + "\n\n" if dane.strata_odliczona != 0 else ""
     )
+    # Dochód z działalności na wydruku to zero przy stracie, więc kwotę straty pokazuje
+    # osobny wiersz i zdanie o ewidencji strat, a nie sam dochód roczny.
+    wiersz_straty = (
+        f"| Strata roku z działalności (numeru pozycji wzoru PIT-36 program nie zna) | {-dane.dochod_roczny} zł |\n"
+        if dane.dochod_roczny < 0
+        else ""
+    )
+    zdanie_o_stracie = (
+        f"Strata roku nie obniża dochodu tego roku. Wpisz ją do ewidencji strat po zamknięciu roku "
+        f"(`straty z-ksiag --rok-powstania {dane.rok}`). Najwyższą kwotę odliczenia w kolejnych "
+        "latach podaje `straty maks`, a odliczenie wpisuje `straty odlicz`.\n\n"
+        if dane.dochod_roczny < 0
+        else ""
+    )
 
     return f"""# Dane do PIT-36 + PIT/B za rok {dane.rok}
 
@@ -317,7 +331,7 @@ odliczenie składki zdrowotnej dotyczy wyłącznie podatku liniowego (art.
 |---|---|
 | Odliczenie składek społecznych zapłaconych w roku (art. 26 ust. 1 pkt 2 lit. a) | {dane.odliczenie_skladek_spolecznych} zł |
 | Dochód z działalności po składkach społecznych (nie mniej niż zero) | {dane.dochod_dzialalnosci} zł |
-| Dochód ze stosunku pracy z PIT-11 po składkach (art. 27 ust. 1) | {dane.podstawa_z_pracy} zł |
+{wiersz_straty}| Dochód ze stosunku pracy z PIT-11 po składkach (art. 27 ust. 1) | {dane.podstawa_z_pracy} zł |
 | Podstawa przed odliczeniem straty (zaokrąglona do pełnych zł) | {dane.podstawa_przed_strata} zł |
 | Strata z lat ubiegłych odliczona (art. 9 ust. 3) | {dane.strata_odliczona} zł |
 | Podstawa opodatkowania (suma zaokrąglona do pełnych zł) | {dane.podstawa_opodatkowania} zł |
@@ -337,7 +351,7 @@ zapłacone pochodzą z ewidencji wpłat (`podatki wplata`) — program zna
 wyłącznie wpłaty tam wpisane, nie pobiera salda z e-US ani stanu
 mikrorachunku podatkowego.
 
-{zdanie_o_zaliczkach}Zaliczki liczą się PER OKRES, nie kasowo: zaliczka za grudzień, płatna
+{zdanie_o_stracie}{zdanie_o_zaliczkach}Zaliczki liczą się PER OKRES, nie kasowo: zaliczka za grudzień, płatna
 do 20 stycznia, należy do TEGO roku — tak samo jak w rozliczeniu
 liniowca (PIT-36L).
 """

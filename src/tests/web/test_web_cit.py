@@ -20,6 +20,7 @@ from datetime import date
 
 import pytest
 
+from eliczydlo.ksiegi import osoba
 from eliczydlo.klienci import polecenia
 from eliczydlo.klienci import sesja as sesja_bazy
 from eliczydlo.uslugi import cit as uslugi_cit
@@ -43,6 +44,7 @@ def _okres_i_kartoteka(ustawienia, conn) -> int:
     okres_id = uslugi_ksiegi.otworz_okres_obrotowy(
         conn, kontekst=kontekst, nazwa=str(ROK), data_od=date(ROK, 1, 1), data_do=date(ROK, 12, 31)
     )
+    osoba.ustal(conn, nazwa="Anna Testowa", od=date(ROK, 1, 1))
     uslugi_cit.ustal_profil(
         conn,
         kontekst=kontekst,

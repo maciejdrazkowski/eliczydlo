@@ -184,6 +184,8 @@ class _DodajUmoweDialog(QDialog):
         self._oswiadczenie = _combo(_OSWIADCZENIA)
         self._oswiadczenie_data = QLineEdit()
         self._oswiadczenie_data.setPlaceholderText("RRRR-MM-DD — tylko z oświadczeniem")
+        self._ppk_rezygnacja = QLineEdit()
+        self._ppk_rezygnacja.setPlaceholderText("RRRR-MM-DD, tylko przy „nie uczestniczy”")
         self._wymiar = QLineEdit()
         self._wymiar.setPlaceholderText("licznik/mianownik, np. 1/2 — tylko umowa o pracę")
 
@@ -203,6 +205,7 @@ class _DodajUmoweDialog(QDialog):
         uklad_formularza.addRow("PIT-2: liczba płatników:", self._pit2_platnikow)
         uklad_formularza.addRow("Wniosek o niepobieranie zaliczek (art. 31c):", self._wniosek_31c)
         uklad_formularza.addRow("PPK:", self._ppk)
+        uklad_formularza.addRow("Data rezygnacji z PPK:", self._ppk_rezygnacja)
         uklad_formularza.addRow("", self._chorobowe)
         uklad_formularza.addRow("Oświadczenie o innym tytule:", self._oswiadczenie)
         uklad_formularza.addRow("Data oświadczenia:", self._oswiadczenie_data)
@@ -274,6 +277,7 @@ class _DodajUmoweDialog(QDialog):
             if _wybrane(self._zarzad_inny) is None
             else _wybrane(self._zarzad_inny) == "tak",
             "ppk": _wybrane(self._ppk),
+            "ppk_rezygnacja_tekst": self._ppk_rezygnacja.text().strip() or None,
             "dobrowolne_chorobowe": self._chorobowe.isChecked(),
             "oswiadczenie": _wybrane(self._oswiadczenie),
             "oswiadczenie_data_tekst": self._oswiadczenie_data.text().strip() or None,
@@ -308,6 +312,7 @@ class _SkorygujUmoweDialog(_DodajUmoweDialog):
         self._ustaw_combo(self._pit2_platnikow, str(umowa.pit2_platnikow))
         self._ustaw_combo(self._wniosek_31c, "tak" if umowa.wniosek_31c else "nie")
         self._ustaw_combo(self._ppk, umowa.ppk)
+        self._ppk_rezygnacja.setText(umowa.ppk_rezygnacja.isoformat() if umowa.ppk_rezygnacja else "")
         self._wymiar.setText(umowa.wymiar_etatu or "")
         self._chorobowe.setChecked("chorobowe" in umowa.zakres and umowa.rodzaj == "umowa_zlecenia")
         self._ustaw_combo(self._oswiadczenie, umowa.oswiadczenie or "")

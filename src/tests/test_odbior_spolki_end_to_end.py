@@ -61,6 +61,7 @@ import pytest
 
 from tests.conftest import oznacz_profil_vat, potwierdz_stawke_cit_testowo
 
+from eliczydlo.ksiegi import osoba
 from eliczydlo.__main__ import main
 from eliczydlo.core import config as core_config
 from eliczydlo.core import db
@@ -291,6 +292,7 @@ def spolka_po_pelnym_obiegu(tmp_path: Path):
     okres_id = uslugi_ksiegi.otworz_okres_obrotowy(
         conn, kontekst=kontekst, nazwa="2027", data_od=_START, data_do=_KONIEC
     )
+    osoba.ustal(conn, nazwa="Anna Testowa", od=_START)
     uslugi_ksiegi.zasiej_plan_kont(conn, kontekst=kontekst, obowiazuje_od=_START)
     uslugi_ksiegi.ustal_polityke_rachunkowosci(
         conn,
@@ -305,6 +307,15 @@ def spolka_po_pelnym_obiegu(tmp_path: Path):
         prog_istotnosci_rmk=Decimal("500.00"),
         leasing="podatkowy",
         rachunek_przeplywow="pominiety",
+    )
+    # Załącznik nr 5 wymaga zatrudnienia do progów; kartoteka tej spółki nie ma umów o pracę.
+    uslugi_ksiegi.zapisz_zatrudnienie(
+        conn,
+        kontekst=kontekst,
+        okres_id=okres_id,
+        zatrudnienie=Decimal("0"),
+        oswiadczyl="Kierownik spółki",
+        dzien=date(2027, 1, 20),
     )
 
     # --- Bilans otwarcia: kapitał zakładowy z UMOWY SPÓŁKI ---
@@ -962,6 +973,12 @@ def zbuduj_spolke_przez_wiersz_polecen(katalog: Path) -> PrzebiegCli:
         "--do", _KONIEC_CLI.isoformat(),
     )
     z_configiem(
+        "ksiegi osoba ustal",
+        "ksiegi", "osoba", "ustal",
+        "--nazwa", "Anna Testowa",
+        "--od", _START_CLI.isoformat(),
+    )
+    z_configiem(
         "ksiegi konto zasiej",
         "ksiegi", "konto", "zasiej", "--od", _START_CLI.isoformat(),
     )
@@ -1160,6 +1177,7 @@ def przebieg_cli(tmp_path_factory: pytest.TempPathFactory) -> PrzebiegCli:
 _KOLEJNOSC_OGNIW: tuple[str, ...] = (
     "podmiot zaloz",
     "ksiegi okres otworz",
+    "ksiegi osoba ustal",
     "ksiegi konto zasiej",
     "cit profil ustal",
     "bank rachunek dodaj",

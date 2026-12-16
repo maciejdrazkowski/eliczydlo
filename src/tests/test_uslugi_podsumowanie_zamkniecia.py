@@ -17,7 +17,7 @@ import pytest
 from eliczydlo.core import db
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.uslugi import rozliczenie
-from tests.conftest import NIP_TESTOWY, kontekst_testowy, oznacz_podmiot, zasiej_zbieg_tytulow
+from tests.conftest import kontekst_testowy, NIP_TESTOWY, oznacz_podmiot, oznacz_profil_vat, zasiej_zbieg_tytulow
 
 ROK = 2026
 OKRES = f"{ROK}-08"
@@ -96,6 +96,7 @@ def test_miesiac_pusty_melduje_pusty_ale_nie_odmawia(tmp_path, conn):
     czerwoną. Bez tego testu taki „zdroworozsądkowy" warunek wszedłby
     niezauważony i odebrałby właścicielowi możliwość zapieczętowania
     miesiąca bez obrotów."""
+    oznacz_profil_vat(conn, status_vat="niezarejestrowany")
     cfg = _cfg(tmp_path)
 
     podsumowanie = rozliczenie.podsumowanie_zamkniecia(cfg, conn, OKRES)
@@ -120,6 +121,7 @@ def test_miesiac_z_wpisami_nie_jest_pusty_i_ma_trzy_kwoty(tmp_path, conn):
     ta asercja czerwienieje. Krok 4 i krok muszą pokazywać tę samą
     liczbę — inaczej program mówi właścicielowi dwie różne rzeczy o
     jednym miesiącu."""
+    oznacz_profil_vat(conn, status_vat="niezarejestrowany")
     cfg = _cfg(tmp_path)
     _wpis_kosztowy(conn, rok=ROK, miesiac=OKRES)
 
@@ -150,6 +152,7 @@ def test_miesiac_zamkniety_niesie_sume_kontrolna_i_powod_zamiast_wyjatku(
     i `zamknieto_ts == ""` dla miesiąca zamkniętego — obie asercje niżej
     czerwienieją. To jest jedyna rzecz, którą ten ekran ma po zamknięciu
     do pokazania, więc jej cichy zanik byłby niewidoczny bez tego testu."""
+    oznacz_profil_vat(conn, status_vat="niezarejestrowany")
     cfg = _cfg(tmp_path)
     _wpis_kosztowy(conn, rok=ROK, miesiac=OKRES)
 
@@ -183,6 +186,7 @@ def test_miesiac_poza_zakresem_ksiegi(tmp_path, conn):
     `podsumowanie_zamkniecia` — ekran przestaje odróżniać stan 4 od stanu
     3 i mówi „nie ma czego zamykać" o miesiącu, którego księga w ogóle
     nie obejmuje."""
+    oznacz_profil_vat(conn, status_vat="niezarejestrowany")
     cfg = _cfg(tmp_path, data_rozpoczecia=date(ROK, 7, 14))
 
     podsumowanie = rozliczenie.podsumowanie_zamkniecia(cfg, conn, f"{ROK}-03")
@@ -213,6 +217,7 @@ def test_rok_bez_stawek_daje_myslniki_nie_zera_i_nie_blokuje(tmp_path, conn):
     Druga mutacja, którą ten test łapie: usunięcie predykatu `stawki.czy_dostepne(rok)`
     z `_kwoty_zamkniecia` — wtedy pas stanu 9 znika i asercja o „bez wersji reguł”
     czerwienieje."""
+    oznacz_profil_vat(conn, status_vat="niezarejestrowany")
     cfg = _cfg(tmp_path, data_rozpoczecia=date(ROK, 1, 1))
 
     podsumowanie = rozliczenie.podsumowanie_zamkniecia(cfg, conn, OKRES_BEZ_STAWEK)
@@ -229,6 +234,7 @@ def test_nazwy_kwot_sa_te_same_z_stawkami_i_bez(tmp_path, conn):
     """Lista nazw wierszy nie może się zmieniać między stanem 2 a 9 —
     inaczej tabela podmienia wiersze przy przełączeniu roku i właściciel
     czyta to jako zniknięcie pozycji, nie jako brak kwoty."""
+    oznacz_profil_vat(conn, status_vat="niezarejestrowany")
     cfg = _cfg(tmp_path)
     _wpis_kosztowy(conn, rok=ROK, miesiac=OKRES)
 
@@ -252,6 +258,7 @@ def test_artefakty_bez_plikow_na_dysku_sa_niegotowe(tmp_path, conn):
     `sciezka.is_file`) zamienia tę asercję w czerwoną. Panel artefaktów
     twierdzący, że deklaracja jest gotowa, kiedy pliku nie ma, wysyła
     właściciela na dysk po dokument, którego nikt nie wygenerował."""
+    oznacz_profil_vat(conn, status_vat="niezarejestrowany")
     cfg = _cfg(tmp_path)
 
     artefakty = rozliczenie.artefakty_miesiaca(cfg, conn, OKRES)
@@ -273,6 +280,7 @@ def test_artefakt_istniejacy_na_dysku_jest_gotowy(tmp_path, conn):
     `eksport`) sprawia, że istniejący plik przestaje być znajdowany i ta
     asercja czerwienieje — czyli ekran pokazywałby „Niedostępne" przy
     eksporcie, który program właśnie zapisał."""
+    oznacz_profil_vat(conn, status_vat="niezarejestrowany")
     cfg = _cfg(tmp_path)
     katalog = tmp_path / "eksport"
     katalog.mkdir(parents=True, exist_ok=True)
@@ -297,6 +305,7 @@ def test_brak_klucza_sciezki_w_konfiguracji_nie_wywraca_odczytu(tmp_path, conn):
     MUTACJA-DOWOD: usunięcie `except KeyError` z
     `_katalog_konfiguracji` — wywołanie kończy się `KeyError('biezace')`
     zamiast krotką, więc ten test czerwienieje natychmiast."""
+    oznacz_profil_vat(conn, status_vat="niezarejestrowany")
     cfg = Konfiguracja(
         katalog_glowny=tmp_path,
         dane_surowe={

@@ -37,7 +37,7 @@ from eliczydlo.gui.stan_aplikacji import StanAplikacji
 from eliczydlo.gui.watek_bazy import WatekBazy
 from eliczydlo.kpir import model as kpir_model
 from eliczydlo.podatki import deklaracja, wplaty
-from tests.conftest import zasiej_zbieg_tytulow
+from tests.conftest import oznacz_profil_vat, zasiej_zbieg_tytulow
 
 
 def _cfg(tmp_path) -> Konfiguracja:
@@ -63,6 +63,7 @@ def watek_gotowy(qtbot, tmp_path, pomost_zadan):
     conn_setup = db.polacz(sciezka_bazy)
     db.migruj(conn_setup)
     zasiej_zbieg_tytulow(conn_setup)
+    oznacz_profil_vat(conn_setup, status_vat="niezarejestrowany")
     kpir_model.zapisz_remanent_poczatkowy(
         conn_setup, rok=2026, data_spisu=date(2026, 7, 14), wartosc=Decimal("0")
     )
@@ -219,9 +220,16 @@ def test_ekran_zapisuje_wplate_i_pokazuje_ja_w_ewidencji(qtbot, watek_gotowy, po
         ekran.odswiez()
     # Czwarta: składki społeczne właściciela (migracja 0135). Odliczane w zeznaniu
     # rocznym, ale wpłacane z tego samego ekranu, więc są na liście toru PIT.
-    assert ekran._wybor_rodzaju_wplaty.count() == 4
+    # Piąta: dopłata z zeznania, okres roczny, poza podsumowaniem miesiąca.
+    assert ekran._wybor_rodzaju_wplaty.count() == 5
     kody_wyboru = {ekran._wybor_rodzaju_wplaty.itemData(i) for i in range(ekran._wybor_rodzaju_wplaty.count())}
-    assert kody_wyboru == {"skladka_zdrowotna", "zaliczka_pit", "vat", "skladki_spoleczne_wlasciciela"}
+    assert kody_wyboru == {
+        "skladka_zdrowotna",
+        "zaliczka_pit",
+        "vat",
+        "skladki_spoleczne_wlasciciela",
+        "doplata_z_zeznania",
+    }
 
     ekran._pole_data_wplaty.setText("2026-08-20")
     ekran._pole_okres_wplaty.setText("2026-07")
@@ -259,6 +267,45 @@ def test_ekran_zapisuje_wplate_i_pokazuje_ja_w_ewidencji(qtbot, watek_gotowy, po
         rok=2026,
         do_miesiaca="2026-08",
     ) == Decimal("432.54")
+
+
+def test_zapis_doplaty_pokazuje_tytul_przelewu_w_potwierdzeniu(
+    qtbot, watek_gotowy, pomost_zadan, monkeypatch, tmp_path
+):
+    """Po zapisie dopłaty z zeznania okno pokazuje tytuł przelewu z formularzem zależnym od
+    formy na koniec roku (liniowy: PIT-36L, okres RRR), ten sam co CLI i strona."""
+    # Profil liniowy z fikstury `watek_gotowy` już obowiązuje od 1.01.2026; tytuł zależy od formy, nie od statusu VAT.
+    cfg, watek = watek_gotowy
+    stan = StanAplikacji(rok_domyslny=2026, srodowisko_domyslne="test")
+    ekran = EkranPodatki(cfg, watek, stan)
+    qtbot.addWidget(ekran)
+    with pomost_zadan.czekaj_na(qtbot, podatki_modul._POL_WPLATY_LISTA, timeout=5000):
+        ekran.odswiez()
+
+    pokazane: list[tuple[str, str]] = []
+
+    class AtrapkaQMessageBox:
+        @staticmethod
+        def information(_rodzic, tytul, tresc):
+            pokazane.append((tytul, tresc))
+
+    monkeypatch.setattr("eliczydlo.gui.screens.podatki.QMessageBox", AtrapkaQMessageBox)
+    ekran._wybor_rodzaju_wplaty.setCurrentIndex(
+        ekran._wybor_rodzaju_wplaty.findData("doplata_z_zeznania")
+    )
+    ekran._pole_data_wplaty.setText("2027-04-20")
+    ekran._pole_okres_wplaty.setText("2026-12")
+    ekran._pole_kwota_wplaty.setText("1234,56")
+    with qtbot.waitSignal(
+        pomost_zadan.wynik_gotowy,
+        timeout=5000,
+        check_params_cb=lambda id_p, _w: id_p == "podatki_wplaty_lista",
+    ):
+        ekran._przycisk_zapisz_wplate.click()
+
+    assert pokazane == [
+        ("Zapisano wpłatę", f"Tytuł przelewu dopłaty za 2026: PIT-36L 26R / NIP {cfg.firma_nip}.")
+    ]
 
 
 def test_zapis_wplaty_uniewaznia_pokazane_kwoty_zamiast_zostawiac_nieaktualne(
@@ -359,6 +406,7 @@ def test_platnosci_karta_pokazuje_urzad_z_wykazu_wraz_z_instrukcja_rachunku(
     conn_setup = db.polacz(sciezka_bazy)
     db.migruj(conn_setup)
     zasiej_zbieg_tytulow(conn_setup)
+    oznacz_profil_vat(conn_setup, status_vat="niezarejestrowany")
     kpir_model.zapisz_remanent_poczatkowy(
         conn_setup, rok=2026, data_spisu=date(2026, 7, 14), wartosc=Decimal("0")
     )
@@ -392,7 +440,7 @@ def test_platnosci_karta_pokazuje_urzad_z_wykazu_wraz_z_instrukcja_rachunku(
         assert ekran._tabela_platnosci.rowCount() == 3
         # Kolumna 6 = "Odbiorca", kolumna 7 = "Instrukcja dot. rachunku"
         # (`_KOL_PLATNOSCI`). Wiersz 0 = PIT-36L, ten sam resolver co VAT.
-        assert ekran._tabela_platnosci.item(0, 6).text() == "URZĄD SKARBOWY W BOLESŁAWCU"
+        assert ekran._tabela_platnosci.item(0, 6).text() == "Urząd Skarbowy Testowy, ul. Testowa 1, 00-001 Warszawa"
         instrukcja = ekran._tabela_platnosci.item(0, 7).text()
         assert instrukcja != "—"
         assert "1122003017" in instrukcja
@@ -404,14 +452,11 @@ def test_platnosci_karta_pokazuje_urzad_z_wykazu_wraz_z_instrukcja_rachunku(
         watek.wait()
 
 
-def test_platnosci_bez_kodu_urzedu_pokazuje_odmowe_jako_zdanie_nie_wyjatek(
+def test_platnosci_bez_kodu_w_configu_bierze_urzad_z_profilu(
     qtbot, watek_gotowy, pomost_zadan
 ):
-    """Ten sam wzorzec, który poprawił w teście `EkranPlatnosciMiesiaca`
-    (`tests/test_gui_platnosci_miesiaca.py`): `odbiorca_urzedu_skarbowego`
-    bez skonfigurowanego kodu urzędu (fixture `_cfg` ma `jpk: {}`) ŁAPIE
-    własny `KonfiguracjaError` i zwraca zdanie jako WYNIK — ekran ma dostać
-    tekst do pokazania, nie wyjątek i nie pustą komórkę."""
+    """Profil podatkowy niesie kod i urząd, więc brak kodu w `config.toml` nie
+    psuje odbiorcy PIT: ekran pokazuje urząd z profilu, a nie wyjątek."""
     cfg, watek = watek_gotowy
     stan = StanAplikacji(rok_domyslny=2026, srodowisko_domyslne="test")
     ekran = EkranPodatki(cfg, watek, stan)
@@ -422,9 +467,7 @@ def test_platnosci_bez_kodu_urzedu_pokazuje_odmowe_jako_zdanie_nie_wyjatek(
         ekran._przycisk_pokaz_platnosci.click()
 
     odbiorca_pit = ekran._tabela_platnosci.item(0, 6).text()
-    assert odbiorca_pit != ""
-    assert odbiorca_pit != "—"
-    assert "brak konfiguracji" in odbiorca_pit.lower()
+    assert odbiorca_pit == "Urząd Skarbowy Testowy, ul. Testowa 1, 00-001 Warszawa"
 
 
 # --- Stan 3 (pusty pierwotny) ------------------------------

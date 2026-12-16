@@ -8,6 +8,7 @@ wraca jako wyjątek domenowy i pokazuje się w oknie komunikatu.
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from datetime import date
 
 from PySide6.QtCore import QDate
@@ -43,12 +44,31 @@ from eliczydlo.gui.powloka import (
 )
 from eliczydlo.gui.stan_aplikacji import StanAplikacji
 from eliczydlo.gui.watek_bazy import WatekBazy
-from eliczydlo.uslugi.ryczalt import EwidencjaRyczaltu, PrzychodRyczaltu, WynikJpkEwp, punkty_do_wyboru
+from eliczydlo.uslugi.ryczalt import (
+    EwidencjaRyczaltu,
+    Pit28Ryczaltu,
+    PrzychodRyczaltu,
+    RozliczenieZdrowotnejRyczaltu,
+    SkladkaZdrowotnaRyczaltu,
+    WynikJpkEwp,
+    ZaliczkaKwartalnaRyczaltu,
+    ZaliczkaRyczaltu,
+    ZeznaniePit28Xml,
+    punkty_do_wyboru,
+    tekst_pit28,
+    tekst_zeznania_pit28,
+)
 
 _POL_LISTA = "ryczalt_ewidencja"
 _POL_DODAJ = "ryczalt_dodaj_przychod"
 _POL_JPK = "ryczalt_jpk_ewp"
 _POL_KORYGUJ = "ryczalt_korekta"
+_POL_ZALICZKA = "ryczalt_zaliczka"
+_POL_ZDROWOTNA = "ryczalt_zdrowotna"
+_POL_ROCZNA = "ryczalt_zdrowotna_roczna"
+_POL_KWARTALNA = "ryczalt_zaliczka_kwartalna"
+_POL_PIT28 = "ryczalt_pit28"
+_POL_PIT28_XML = "ryczalt_pit28_xml"
 
 _KOLUMNY = (
     "Nr",
@@ -85,6 +105,7 @@ class _PrzychodDialog(QDialog):
             self._punkt.addItem(etykieta, punkt)
         self._dowod = QLineEdit()
         self._wpis_inny, self._data_wpisu = _pole_daty_wpisu()
+        self._podmiot = QCheckBox("Przychód od podmiotu powiązanego (wymagane dla punktu 1b)")
 
         formularz = QFormLayout()
         formularz.addRow("Data uzyskania przychodu", self._data)
@@ -92,6 +113,7 @@ class _PrzychodDialog(QDialog):
         formularz.addRow("Punkt art. 12 ust. 1", self._punkt)
         formularz.addRow("Numer dowodu (np. faktury)", self._dowod)
         formularz.addRow(self._wpis_inny, self._data_wpisu)
+        formularz.addRow(self._podmiot)
 
         przyciski = QDialogButtonBox(
             QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel
@@ -117,6 +139,133 @@ class _PrzychodDialog(QDialog):
 
     def data_wpisu(self) -> date | None:
         return _data_wpisu_z_pola(self._wpis_inny, self._data_wpisu)
+
+    def podmiot_powiazany(self) -> bool:
+        return self._podmiot.isChecked()
+
+
+class _MiesiacDialog(QDialog):
+    """Miesiąc RRRR-MM dla zaliczki i składki zdrowotnej; format sprawdza usługa."""
+
+    def __init__(self, tytul: str, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self.setWindowTitle(tytul)
+        self._miesiac = QLineEdit()
+        self._miesiac.setPlaceholderText("2026-03")
+
+        formularz = QFormLayout()
+        formularz.addRow("Miesiąc (RRRR-MM)", self._miesiac)
+
+        przyciski = QDialogButtonBox(
+            QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel
+        )
+        przyciski.accepted.connect(self.accept)
+        przyciski.rejected.connect(self.reject)
+
+        uklad = QVBoxLayout(self)
+        uklad.addLayout(formularz)
+        uklad.addWidget(przyciski)
+
+    def miesiac(self) -> str:
+        return self._miesiac.text().strip()
+
+
+class _PitDialog(QDialog):
+    """Rok dla wydruku PIT-28 z ewidencji ryczałtu."""
+
+    def __init__(self, rok: int, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self.setWindowTitle("Wydruk PIT-28")
+        self._rok = QLineEdit(str(rok))
+
+        formularz = QFormLayout()
+        formularz.addRow("Rok", self._rok)
+
+        przyciski = QDialogButtonBox(
+            QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel
+        )
+        przyciski.accepted.connect(self.accept)
+        przyciski.rejected.connect(self.reject)
+
+        uklad = QVBoxLayout(self)
+        uklad.addLayout(formularz)
+        uklad.addWidget(przyciski)
+
+    def rok(self) -> str:
+        return self._rok.text().strip()
+
+
+class _RocznaDialog(QDialog):
+    """Rok i liczba miesięcy podlegania ubezpieczeniu dla rocznej składki zdrowotnej."""
+
+    def __init__(self, rok: int, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self.setWindowTitle("Roczna składka zdrowotna ryczałtu")
+        self._rok = QLineEdit(str(rok))
+        self._miesiace = QLineEdit()
+        self._miesiace.setPlaceholderText("12")
+
+        formularz = QFormLayout()
+        formularz.addRow("Rok", self._rok)
+        formularz.addRow("Miesiące podlegania ubezpieczeniu (1 do 12)", self._miesiace)
+
+        przyciski = QDialogButtonBox(
+            QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel
+        )
+        przyciski.accepted.connect(self.accept)
+        przyciski.rejected.connect(self.reject)
+
+        uklad = QVBoxLayout(self)
+        uklad.addLayout(formularz)
+        uklad.addWidget(przyciski)
+
+    def rok(self) -> str:
+        return self._rok.text().strip()
+
+    def miesiace(self) -> str:
+        return self._miesiace.text().strip()
+
+
+class _KwartalnaDialog(QDialog):
+    """Rok, kwartał i kurs euro dla zaliczki za kwartał (art. 21 ust. 1a i 1b). Kurs jest wpisywany
+    przez człowieka: program go nie pobiera."""
+
+    def __init__(self, rok: int, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self.setWindowTitle("Zaliczka ryczałtu za kwartał")
+        self._rok = QLineEdit(str(rok))
+        self._kwartal = QComboBox()
+        for nr in (1, 2, 3, 4):
+            self._kwartal.addItem(str(nr), nr)
+        self._kurs = QLineEdit()
+        self._kurs.setPlaceholderText("4,3770")
+
+        formularz = QFormLayout()
+        formularz.addRow("Rok", self._rok)
+        formularz.addRow("Kwartał", self._kwartal)
+        formularz.addRow(
+            "Kurs NBP euro z ostatniego dnia roku poprzedniego (puste, gdy działalność zaczęła się w tym roku)",
+            self._kurs,
+        )
+
+        przyciski = QDialogButtonBox(
+            QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel
+        )
+        przyciski.accepted.connect(self.accept)
+        przyciski.rejected.connect(self.reject)
+
+        uklad = QVBoxLayout(self)
+        uklad.addLayout(formularz)
+        uklad.addWidget(przyciski)
+
+    def rok(self) -> str:
+        return self._rok.text().strip()
+
+    def kwartal(self) -> int:
+        return int(self._kwartal.currentData())
+
+    def kurs_euro(self) -> str:
+        return self._kurs.text().strip()
 
 
 class _KorektaDialog(QDialog):
@@ -232,6 +381,41 @@ def tekst_jpk_zapisany(plik: WynikJpkEwp) -> str:
     )
 
 
+def tekst_zaliczki(zaliczka: ZaliczkaRyczaltu) -> str:
+    """Komunikat o zaliczce: przychód ewidencji, odliczenie 50 % składki i zaliczka za miesiąc."""
+    return (
+        f"Za {zaliczka.miesiac}: przychód ewidencji {formatuj_kwote(zaliczka.przychod)} zł, "
+        f"odliczenie 50 % składki zdrowotnej {formatuj_kwote(zaliczka.odliczenie_zdrowotnej)} zł, "
+        f"zaliczka {formatuj_kwote(zaliczka.zaliczka)} zł."
+    )
+
+
+def tekst_skladki(skladka: SkladkaZdrowotnaRyczaltu) -> str:
+    """Składka zdrowotna za miesiąc z przychodami narastająco do końca miesiąca (art. 81 ust. 2f)."""
+    return (
+        f"Składka zdrowotna za {skladka.miesiac}: {formatuj_kwote(skladka.skladka)} zł "
+        f"(przychody narastająco {formatuj_kwote(skladka.przychod_narastajaco)} zł)."
+    )
+
+
+def tekst_rocznej(roczna: RozliczenieZdrowotnejRyczaltu) -> str:
+    """Roczna składka i dopłata względem wpłat roku; ujemna dopłata to nadpłata."""
+    return (
+        f"Za {roczna.rok}: przychód {formatuj_kwote(roczna.przychod_roku)} zł, składka roczna "
+        f"{formatuj_kwote(roczna.skladka_roczna)} zł, zapłacono w roku {formatuj_kwote(roczna.zaplacona)} zł, "
+        f"dopłata {formatuj_kwote(roczna.doplata)} zł (ujemna oznacza nadpłatę)."
+    )
+
+
+def tekst_kwartalnej(kwartalna: ZaliczkaKwartalnaRyczaltu) -> str:
+    """Zaliczka za kwartał z terminem, podstawą prawa do wpłat kwartalnych i tytułem przelewu (PPE)."""
+    return (
+        f"Za {kwartalna.rok} r., kwartał {kwartalna.kwartal}: zaliczka {formatuj_kwote(kwartalna.zaliczka)} zł, "
+        f"termin {kwartalna.termin.isoformat()}.\nPodstawa wpłat kwartalnych: {kwartalna.podstawa}.\n"
+        f"Tytuł przelewu: {kwartalna.tytul_przelewu}."
+    )
+
+
 def _pole_daty_wpisu() -> tuple[QCheckBox, QDateEdit]:
     """Domyślnie data wpisu to dziś. Zaznaczenie pozwala podać inną (wpis zaległy)."""
     wpis_inny = QCheckBox("Data wpisu inna niż dziś (wpis zaległy)")
@@ -277,11 +461,29 @@ class EkranRyczalt(QWidget):
         self._przycisk_korekta.clicked.connect(self._skoryguj)
         self._przycisk_jpk = QPushButton("JPK_EWP(4)…")
         self._przycisk_jpk.clicked.connect(self._jpk_ewp)
+        self._przycisk_zaliczka = QPushButton("Zaliczka za miesiąc…")
+        self._przycisk_zaliczka.clicked.connect(self._zaliczka)
+        self._przycisk_zdrowotna = QPushButton("Składka zdrowotna…")
+        self._przycisk_zdrowotna.clicked.connect(self._zdrowotna)
+        self._przycisk_roczna = QPushButton("Roczna składka zdrowotna…")
+        self._przycisk_roczna.clicked.connect(self._zdrowotna_roczna)
+        self._przycisk_kwartalna = QPushButton("Zaliczka za kwartał…")
+        self._przycisk_kwartalna.clicked.connect(self._zaliczka_kwartalna)
+        self._przycisk_pit28 = QPushButton("Wydruk PIT-28…")
+        self._przycisk_pit28.clicked.connect(self._pit28)
+        self._przycisk_pit28_xml = QPushButton("Zeznanie PIT-28 (XML)…")
+        self._przycisk_pit28_xml.clicked.connect(self._pit28_xml)
 
         pasek_akcji = QHBoxLayout()
         pasek_akcji.addWidget(self._przycisk_przychod)
         pasek_akcji.addWidget(self._przycisk_korekta)
         pasek_akcji.addWidget(self._przycisk_jpk)
+        pasek_akcji.addWidget(self._przycisk_zaliczka)
+        pasek_akcji.addWidget(self._przycisk_zdrowotna)
+        pasek_akcji.addWidget(self._przycisk_roczna)
+        pasek_akcji.addWidget(self._przycisk_kwartalna)
+        pasek_akcji.addWidget(self._przycisk_pit28)
+        pasek_akcji.addWidget(self._przycisk_pit28_xml)
         pasek_akcji.addStretch()
 
         karta = Karta(f"Ewidencja {self._rok}")
@@ -306,7 +508,16 @@ class EkranRyczalt(QWidget):
 
         self._watek.wynik_gotowy.connect(self._wynik_gotowy)
         router = self._watek.router_bledow
-        for id_polecenia in (_POL_LISTA, _POL_DODAJ, _POL_KORYGUJ, _POL_JPK):
+        for id_polecenia in (
+            _POL_LISTA,
+            _POL_DODAJ,
+            _POL_KORYGUJ,
+            _POL_JPK,
+            _POL_ZALICZKA,
+            _POL_ZDROWOTNA,
+            _POL_ROCZNA,
+            _POL_KWARTALNA,
+        ):
             router.zarejestruj(id_polecenia, self._blad)
 
     # --- pobieranie danych ---
@@ -361,7 +572,88 @@ class EkranRyczalt(QWidget):
             punkt=dialog.punkt(),
             numer_dowodu=dialog.dowod(),
             data_wpisu=dialog.data_wpisu(),
+            podmiot_powiazany=dialog.podmiot_powiazany(),
         )
+
+    def _zaliczka(self) -> None:
+        dialog = _MiesiacDialog("Zaliczka ryczałtu za miesiąc", parent=self)
+        if dialog.exec() != QDialog.DialogCode.Accepted:
+            return
+        self._ustaw_zajety(True)
+        self._kontekst.wyslij(
+            self._watek,
+            _POL_ZALICZKA,
+            polecenia.zaliczka_ryczalt_miesiaca,
+            miesiac=dialog.miesiac(),
+        )
+
+    def _zdrowotna(self) -> None:
+        dialog = _MiesiacDialog("Składka zdrowotna ryczałtu za miesiąc", parent=self)
+        if dialog.exec() != QDialog.DialogCode.Accepted:
+            return
+        self._ustaw_zajety(True)
+        self._kontekst.wyslij(
+            self._watek,
+            _POL_ZDROWOTNA,
+            polecenia.skladka_zdrowotna_ryczalt_miesiaca,
+            miesiac=dialog.miesiac(),
+        )
+
+    def _zaliczka_kwartalna(self) -> None:
+        dialog = _KwartalnaDialog(self._rok, parent=self)
+        if dialog.exec() != QDialog.DialogCode.Accepted:
+            return
+        try:
+            rok = int(dialog.rok())
+        except ValueError:
+            QMessageBox.warning(self, "Brak danych", "Rok musi być liczbą całkowitą.")
+            return
+        self._ustaw_zajety(True)
+        self._kontekst.wyslij(
+            self._watek,
+            _POL_KWARTALNA,
+            polecenia.zaliczka_kwartalna_ryczalt,
+            rok=rok,
+            kwartal=dialog.kwartal(),
+            kurs_euro=dialog.kurs_euro(),
+        )
+
+    def _zdrowotna_roczna(self) -> None:
+        dialog = _RocznaDialog(self._rok, parent=self)
+        if dialog.exec() != QDialog.DialogCode.Accepted:
+            return
+        try:
+            rok = int(dialog.rok())
+            miesiace = int(dialog.miesiace())
+        except ValueError:
+            QMessageBox.warning(self, "Brak danych", "Rok i liczba miesięcy muszą być liczbami całkowitymi.")
+            return
+        self._ustaw_zajety(True)
+        self._kontekst.wyslij(
+            self._watek,
+            _POL_ROCZNA,
+            polecenia.rozliczenie_zdrowotnej_ryczalt_roku,
+            rok=rok,
+            miesiace=miesiace,
+        )
+
+    def _pit28(self) -> None:
+        self._wyslij_pit28(_POL_PIT28, polecenia.pit28_ryczalt_roku)
+
+    def _pit28_xml(self) -> None:
+        self._wyslij_pit28(_POL_PIT28_XML, polecenia.zeznanie_pit28_ryczalt_xml)
+
+    def _wyslij_pit28(self, id_polecenia: str, polecenie: Callable[..., object]) -> None:
+        dialog = _PitDialog(self._rok, parent=self)
+        if dialog.exec() != QDialog.DialogCode.Accepted:
+            return
+        try:
+            rok = int(dialog.rok())
+        except ValueError:
+            QMessageBox.warning(self, "Brak danych", "Rok musi być liczbą całkowitą.")
+            return
+        self._ustaw_zajety(True)
+        self._kontekst.wyslij(self._watek, id_polecenia, polecenie, rok=rok)
 
     def _skoryguj(self) -> None:
         dialog = _KorektaDialog(parent=self)
@@ -430,6 +722,30 @@ class EkranRyczalt(QWidget):
             plik: WynikJpkEwp = wynik  # type: ignore[assignment]
             self._ustaw_zajety(False)
             QMessageBox.information(self, "JPK_EWP(4) zapisany", tekst_jpk_zapisany(plik))
+        elif id_polecenia == _POL_ZALICZKA:
+            zaliczka: ZaliczkaRyczaltu = wynik  # type: ignore[assignment]
+            self._ustaw_zajety(False)
+            QMessageBox.information(self, "Zaliczka ryczałtu", tekst_zaliczki(zaliczka))
+        elif id_polecenia == _POL_ZDROWOTNA:
+            skladka: SkladkaZdrowotnaRyczaltu = wynik  # type: ignore[assignment]
+            self._ustaw_zajety(False)
+            QMessageBox.information(self, "Składka zdrowotna ryczałtu", tekst_skladki(skladka))
+        elif id_polecenia == _POL_ROCZNA:
+            roczna: RozliczenieZdrowotnejRyczaltu = wynik  # type: ignore[assignment]
+            self._ustaw_zajety(False)
+            QMessageBox.information(self, "Roczna składka zdrowotna", tekst_rocznej(roczna))
+        elif id_polecenia == _POL_KWARTALNA:
+            kwartalna: ZaliczkaKwartalnaRyczaltu = wynik  # type: ignore[assignment]
+            self._ustaw_zajety(False)
+            QMessageBox.information(self, "Zaliczka ryczałtu za kwartał", tekst_kwartalnej(kwartalna))
+        elif id_polecenia == _POL_PIT28:
+            pit28: Pit28Ryczaltu = wynik  # type: ignore[assignment]
+            self._ustaw_zajety(False)
+            QMessageBox.information(self, "Wydruk PIT-28", tekst_pit28(pit28))
+        elif id_polecenia == _POL_PIT28_XML:
+            zeznanie: ZeznaniePit28Xml = wynik  # type: ignore[assignment]
+            self._ustaw_zajety(False)
+            QMessageBox.information(self, "Zeznanie PIT-28 zapisane", tekst_zeznania_pit28(zeznanie))
 
     def _blad(self, id_polecenia: object, wyjatek: BaseException) -> None:
         if not self._kontekst.przyjmij(id_polecenia):
@@ -441,6 +757,12 @@ class EkranRyczalt(QWidget):
         self._przycisk_przychod.setEnabled(not zajety)
         self._przycisk_korekta.setEnabled(not zajety)
         self._przycisk_jpk.setEnabled(not zajety)
+        self._przycisk_zaliczka.setEnabled(not zajety)
+        self._przycisk_zdrowotna.setEnabled(not zajety)
+        self._przycisk_roczna.setEnabled(not zajety)
+        self._przycisk_kwartalna.setEnabled(not zajety)
+        self._przycisk_pit28.setEnabled(not zajety)
+        self._przycisk_pit28_xml.setEnabled(not zajety)
         if zajety:
             self._zaslona.pokaz("Trwa operacja…")
         else:

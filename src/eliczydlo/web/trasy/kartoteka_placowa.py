@@ -234,6 +234,7 @@ def dodaj_umowe(
     dobrowolne_chorobowe: str = Form(""),
     oswiadczenie: str = Form(""),
     oswiadczenie_data: str = Form(""),
+    ppk_rezygnacja: str = Form(""),
     wymiar_etatu: str = Form(""),
 ) -> Response:
     def wykonaj(kon: KontekstEkranu) -> str:
@@ -274,6 +275,7 @@ def dodaj_umowe(
             dobrowolne_chorobowe=bool(dobrowolne_chorobowe),
             oswiadczenie=oswiadczenie or None,
             oswiadczenie_data_tekst=oswiadczenie_data.strip() or None,
+            ppk_rezygnacja_tekst=ppk_rezygnacja.strip() or None,
             wymiar_etatu=wymiar_etatu.strip() or None,
         )
         return f"Zapisano umowę nr {umowa_id}."
@@ -308,6 +310,7 @@ def skoryguj_umowe(
     dobrowolne_chorobowe: str = Form(""),
     oswiadczenie: str = Form(""),
     oswiadczenie_data: str = Form(""),
+    ppk_rezygnacja: str = Form(""),
     wymiar_etatu: str = Form(""),
 ) -> Response:
     def wykonaj(kon: KontekstEkranu) -> str:
@@ -341,6 +344,7 @@ def skoryguj_umowe(
             dobrowolne_chorobowe=bool(dobrowolne_chorobowe),
             oswiadczenie=oswiadczenie or None,
             oswiadczenie_data_tekst=oswiadczenie_data.strip() or None,
+            ppk_rezygnacja_tekst=ppk_rezygnacja.strip() or None,
             wymiar_etatu=wymiar_etatu.strip() or None,
         )
         return f"Skorygowano umowę nr {umowa_id}."

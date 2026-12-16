@@ -23,6 +23,7 @@ from eliczydlo.kpir import kst as kst_slownik
 from eliczydlo.kpir import model as kpir_model
 from eliczydlo.kursy import nbp as kursy_nbp
 from eliczydlo.podatki import amortyzacja_stawki, rejestr_regul
+from eliczydlo.podatki import profil as podatki_profil
 
 _GROSZ = Decimal("0.01")
 
@@ -619,6 +620,14 @@ def zaksieguj_odpis(conn: sqlite3.Connection, srodek_trwaly_id: int, miesiac: st
         ).fetchone()
         if srodek is None:
             raise ValueError(f"Brak środka trwałego id={srodek_trwaly_id}")
+
+        pierwszy_dzien = date(int(miesiac[:4]), int(miesiac[5:7]), 1)
+        if podatki_profil.odpis_zawieszony(conn, pierwszy_dzien):
+            raise KpirError(
+                f"Za {miesiac} nie ma odpisu amortyzacyjnego: działalność jest zawieszona "
+                "od wcześniejszego miesiąca, a składniki nieużywane na skutek zawieszenia "
+                "nie podlegają amortyzacji (art. 22c pkt 5 ustawy o podatku dochodowym).",
+                kod="kpir.odpis_zawieszenie")
 
         istniejacy = conn.execute(
             "SELECT 1 FROM odpis_amortyzacyjny WHERE srodek_trwaly_id = ? AND miesiac = ?",

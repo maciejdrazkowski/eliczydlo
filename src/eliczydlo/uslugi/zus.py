@@ -17,7 +17,7 @@ from datetime import date, timedelta
 from decimal import ROUND_HALF_UP, Decimal
 from pathlib import Path
 
-from eliczydlo.bledy import KonfiguracjaError, NieprawidloweDaneError
+from eliczydlo.bledy import KonfiguracjaError, NieprawidloweDaneError, PodatkiError
 from eliczydlo import __version__
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core.pliki import oznacz_plik_nieaktualny
@@ -32,6 +32,7 @@ from eliczydlo.podatki import skladki_spoleczne as podatki_skladki_spoleczne
 from eliczydlo.podatki import ubezpieczenie as podatki_ubezpieczenie
 from eliczydlo.terminarz import model as terminarz_model
 from eliczydlo.uslugi import kpir as uslugi_kpir
+from eliczydlo.uslugi import ryczalt as uslugi_ryczalt
 from eliczydlo.uslugi import zlozenia as uslugi_zlozenia
 from eliczydlo.uslugi.okres_dzialalnosci import sprawdz_okres_w_zakresie_dzialalnosci
 from eliczydlo.zus import kedu
@@ -65,6 +66,8 @@ class PlikDraKedu:
     dochod_podstawy: Decimal
     podstawa: Decimal
     skladka: Decimal
+    #: Przychód narastająco w roku, tylko przy ryczałcie (blok XI p13).
+    przychod_roku: Decimal | None = None
     #: Cała kwota do zapłaty z IX.02 DRA: składka zdrowotna plus składki
     #: społeczne i FP/FS, jeśli miesiąc je niesie. Równa `skladka` przy
     #: zbiegu tytułów i uldze na start.
@@ -180,6 +183,13 @@ def dra_kedu(
         # inna, więc wcześniejszy plik tego okresu schodzi na nazwę
         # `….nieaktualny` (komentarz niżej) i nie zostaje pod nazwą
         # bieżącej deklaracji.
+        if podatki_profil.zawieszony_caly_okres(conn, *place_kartoteka.granice_miesiaca(okres)):
+            raise NieprawidloweDaneError(
+                f"Za {okres} działalność jest zawieszona w całym miesiącu: DRA właściciela "
+                "nie powstaje, bo w zawieszeniu nie opłaca się składek za siebie "
+                "(art. 36a ust. 3 ustawy o systemie ubezpieczeń społecznych).",
+                kod="zus.zawieszenie",
+            )
         if place_kartoteka.czy_platnik_skladek(conn, okres):
             raise NieprawidloweDaneError(
                 f"Kartoteka płacowa ma osoby zgłaszane przez płatnika w miesiącu "
@@ -255,16 +265,54 @@ def _dane_podatnika(cfg: Konfiguracja) -> tuple[str, str, date]:
     return imie, nazwisko, data_urodzenia
 
 
+def _zdrowotna_ryczalt(
+    conn: sqlite3.Connection, okres: str
+) -> tuple[deklaracja.SkladkaZaMiesiacWgProfilu, Decimal, Decimal]:
+    """Składka zdrowotna ryczałtu za `okres` z ewidencji (art. 81 ust. 2f): ta sama usługa co
+    okno i strona, `uslugi.ryczalt.skladka_zdrowotna_miesiaca`. Zwraca wynik, podstawę wymiaru
+    (procent przeciętnego wynagrodzenia, nie dochód) i przychód narastająco w roku. W bloku XI DRA
+    podstawa idzie do p16, przychód do p13, składka do p17 (forma ryczałtu nie ma wiersza dochodu,
+    więc `dochod_podstawy` zostaje zerem)."""
+    wynik = uslugi_ryczalt.skladka_zdrowotna_miesiaca(conn, miesiac=okres)
+    return (
+        deklaracja.SkladkaZaMiesiacWgProfilu(
+            forma="ryczalt",
+            miesiac_podstawy=okres,
+            dochod_podstawy=Decimal("0"),
+            skladka=wynik.skladka,
+            stopa=wynik.stopa,
+            stopa_klucz=rejestr_regul.SKLADKA_ZDROWOTNA_STAWKA_OGOLNA,
+        ),
+        wynik.podstawa,
+        wynik.przychod_narastajaco,
+    )
+
+
 def _zdrowotna_wlasciciela(
     conn: sqlite3.Connection,
     okres: str,
     tryb: podatki_skladki_spoleczne.SkladkiSpoleczne,
     podstawa_minimalna: Decimal,
-) -> tuple[deklaracja.SkladkaZaMiesiacWgProfilu, Decimal]:
+) -> tuple[deklaracja.SkladkaZaMiesiacWgProfilu, Decimal, Decimal | None]:
     """Składka zdrowotna właściciela za `okres` i jej podstawa (dochód, nie mniej
     niż podstawa minimalna). Ta sama dla `dra_kedu` i dla właściciela w DRA
-    płatnika, żeby obie deklaracje niosły te same kwoty."""
+    płatnika, żeby obie deklaracje niosły te same kwoty. Ryczałt liczy składkę z
+    przychodów ewidencji (`_zdrowotna_ryczalt`), a nie z dochodu."""
     pierwszy_dzien = date(int(okres[:4]), int(okres[5:7]), 1)
+    if deklaracja.forma_na_dzien(conn, pierwszy_dzien) == "ryczalt":
+        wynik_ryczaltu, podstawa_ryczaltu, przychod_ryczaltu = _zdrowotna_ryczalt(conn, okres)
+        # Ta sama zasada co dla liniowego, bez minimum: podstawa ryczałtu to już 60 % i więcej
+        # przeciętnego wynagrodzenia (art. 81 ust. 2f), a nie podstawa minimalna.
+        oczekiwana_ryczaltu = (podstawa_ryczaltu * wynik_ryczaltu.stopa).quantize(
+            Decimal("0.01"), rounding=ROUND_HALF_UP
+        )
+        if wynik_ryczaltu.skladka != oczekiwana_ryczaltu:
+            raise NieprawidloweDaneError(
+                f"Składka ryczałtu {wynik_ryczaltu.skladka} zł nie zgadza się z podstawą "
+                f"{podstawa_ryczaltu} zł × {wynik_ryczaltu.stopa} (oczekiwano {oczekiwana_ryczaltu} zł).",
+                kod="zus.dra_kedu",
+            )
+        return wynik_ryczaltu, podstawa_ryczaltu, przychod_ryczaltu
     wynik = deklaracja.skladka_za_miesiac_wg_profilu(
         conn, okres, skladki_spoleczne=tryb.odliczenie_pit
     )
@@ -281,7 +329,7 @@ def _zdrowotna_wlasciciela(
             f"Składka {wynik.skladka} zł z modułu deklaracji nie zgadza się z "
             f"podstawą {podstawa} zł × {wynik.stopa} (oczekiwano {oczekiwana} zł).", kod="zus.dra_kedu"
         )
-    return wynik, podstawa
+    return wynik, podstawa, None
 
 
 def _pierwszy_miesiac_mzp(conn: sqlite3.Connection, ubezpieczony_id: int, okres: str) -> bool:
@@ -312,8 +360,9 @@ def _dra_cz2(
     z domysłu: przychód i dochód za rok poprzedni z zamkniętego roku KPiR, forma opodatkowania z
     profilu obowiązującego 31 grudnia tego roku, podstawa z `tryb` (wyliczona i zatwierdzona przez
     właściciela). Odmowa, gdy forma zmieniała się w roku (program nie rozbija kwot na formy)
-    i gdy rok nie jest zamknięty w KPiR. Ryczałt i karta nie dochodzą tutaj: silnik składki
-    zdrowotnej ich nie liczy, więc DRA za nie nie powstaje wcześniej (`deklaracja`)."""
+    i gdy rok nie jest zamknięty w KPiR. Ryczałt odmawia (`podatki.forma_opodatkowania_nieobslugiwana`):
+    blok ZUSDRA2 nie ma dla niego przychodu i dochodu w tej postaci, a składka ryczałtu w bloku XI
+    pliku DRA nie zmienia tej odmowy. Karta nie dochodzi tutaj."""
     if tryb.kod_tytulu[:4] not in podatki_skladki_spoleczne.KOD_MALY_ZUS_PLUS:
         return None
     if not _pierwszy_miesiac_mzp(conn, platnik.id, okres):
@@ -326,6 +375,12 @@ def _dra_cz2(
         for p in podatki_profil.lista(conn)
         if p.obowiazuje_od <= koniec and (p.obowiazuje_do is None or p.obowiazuje_do >= poczatek)
     }
+    if forma == "ryczalt":
+        raise PodatkiError(
+            "Blok ZUSDRA2 (DRA cz. II) dla ryczałtu nie jest jeszcze obsługiwany. Program nie wpisuje "
+            "przychodu i dochodu do tego bloku z domysłu; składka ryczałtu w bloku XI DRA powstaje normalnie.",
+            kod="podatki.forma_opodatkowania_nieobslugiwana",
+        )
     if len(formy) > 1:
         raise NieprawidloweDaneError(
             f"W {rok_dochodu} roku obowiązywało więcej niż jedna forma opodatkowania "
@@ -374,7 +429,9 @@ def _dra_kedu_zapisz(
     # 05 70/05 72, Mały ZUS Plus 05 90/05 92). Brak okresu i 05 11
     # (współpracujący) odmawiają w środku, zanim cokolwiek trafi do pliku.
     tryb = podatki_skladki_spoleczne.tryb_skladek_w_miesiacu(conn, okres)
-    wynik, podstawa = _zdrowotna_wlasciciela(conn, okres, tryb, podstawa_minimalna)
+    # Przed składką: odmowa DRA cz. II dla ryczałtu nie może zależeć od tego, czy składkę da się policzyć.
+    dra_cz2 = _dra_cz2(conn, okres, platnik, tryb)
+    wynik, podstawa, przychod_roku = _zdrowotna_wlasciciela(conn, okres, tryb, podstawa_minimalna)
     # Kwiecień niesie roczne rozliczenie w bloku XII (poradnik ZUS DRA); ta sama kwota co III.F w RCA.
     roczna = (
         _roczne_rozliczenie_wlasciciela(cfg, conn, okres, dzis, tryb.kod_tytulu)
@@ -383,7 +440,6 @@ def _dra_kedu_zapisz(
     )
     doplata_roczna = roczna.doplata if roczna is not None else _ZERO
     zwrot_roczny = roczna.zwrot if roczna is not None else _ZERO
-    dra_cz2 = _dra_cz2(conn, okres, platnik, tryb)
 
     dane = DaneDRA(
         okres=okres,
@@ -420,6 +476,7 @@ def _dra_kedu_zapisz(
         symbol=SYMBOL_PROGRAMU,
         wersja=__version__,
         roczna=roczna,
+        przychod_roku=przychod_roku,
         dra_cz2=dra_cz2,
     )
     xml = kedu.buduj_xml(dane, katalog_xsd=cfg.sciezka("xsd"))
@@ -433,6 +490,7 @@ def _dra_kedu_zapisz(
         xml=xml,
         forma=wynik.forma,
         dochod_podstawy=dane.dochod_podstawy,
+        przychod_roku=przychod_roku,
         podstawa=podstawa,
         skladka=wynik.skladka,
         do_zaplaty=tryb.suma_do_zaplaty + wynik.skladka + doplata_roczna,
@@ -462,7 +520,11 @@ def opis_wyniku(wynik: PlikDraKedu) -> str:
     return "\n".join(
         (
             f"ZUS DRA 01 za {wynik.okres} (KEDU 5.7), kod tytułu {_kod_z_spacjami(wynik.kod_tytulu)}, forma: {wynik.forma}",
-            _wiersz_dochodu(wynik.dochod_podstawy),
+            (
+                f"Przychód narastająco w roku: {wynik.przychod_roku:.2f} zł"
+                if wynik.przychod_roku is not None
+                else _wiersz_dochodu(wynik.dochod_podstawy)
+            ),
             f"Podstawa składki zdrowotnej: {wynik.podstawa:.2f} zł",
             f"Do zapłaty (IX.02): {wynik.do_zaplaty:.2f} zł, w tym składka "
             f"zdrowotna {wynik.skladka:.2f} zł",
@@ -755,7 +817,7 @@ def _platnik_jdg(
     minimalna = rejestr_regul.wartosc(
         rejestr_regul.PODSTAWA_MINIMALNA_SKLADKI_ZDROWOTNEJ, pierwszy_dzien
     )
-    wynik, podstawa = _zdrowotna_wlasciciela(conn, okres, tryb, minimalna)
+    wynik, podstawa, _przychod = _zdrowotna_wlasciciela(conn, okres, tryb, minimalna)
     if tryb.budzet_suma != 0:
         raise NieprawidloweDaneError(
             f"Za {okres} są wakacje składkowe (składki z budżetu, art. 16 ust. 4a). "

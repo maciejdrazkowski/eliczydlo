@@ -289,6 +289,7 @@ def test_limit_er_obcina_tylko_emerytalne_i_rentowe():
         pierwszy_dzien=dzien,
         stawki=obliczenia.Stawki.z_rejestru(dzien),
         limit_er=Decimal("4000"),
+        ppk_uczestniczy=False,
     )
     assert wynik.podstawa_er == Decimal("4000.00")
     assert wynik.podstawa_spoeczna == Decimal("6000.00")
@@ -319,6 +320,7 @@ def test_bez_limitu_er_podstawa_w_calosci():
         urodzenie=date(1985, 1, 1),
         pierwszy_dzien=dzien,
         stawki=obliczenia.Stawki.z_rejestru(dzien),
+        ppk_uczestniczy=False,
     )
     assert wynik.podstawa_er == Decimal("6000.00")
     assert wynik.emerytalne_ubezpieczonego == Decimal("585.60")

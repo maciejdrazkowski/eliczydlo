@@ -20,7 +20,7 @@ from eliczydlo.terminarz import model as terminarz_model
 from eliczydlo.uslugi import podatki as uslugi_podatki
 from eliczydlo.uslugi import zaleglosci as uslugi_zaleglosci
 from eliczydlo.zlozenia import model as zlozenia_model
-from tests.conftest import zasiej_koszt_kpir, zasiej_zbieg_tytulow
+from tests.conftest import oznacz_profil_vat, zasiej_koszt_kpir, zasiej_zbieg_tytulow
 
 DZIS = date(2026, 10, 27)
 
@@ -55,7 +55,7 @@ def _profile_vat_od_wrzesnia(conn: sqlite3.Connection) -> None:
         adres_urzedu="ul. Testowa 1, 00-001 Warszawa",
     )
     podatki_profil.zapisz(conn,
-        obowiazuje_od=date(2026, 7, 14),
+        obowiazuje_od=date(2026, 7, 1),
         obowiazuje_do=date(2026, 8, 31),
         status_vat="niezarejestrowany",
         **wspolne,
@@ -245,8 +245,11 @@ def test_brak_profilu_config_czynny_to_nie_sprawdzono(tmp_path, conn):
     wynik = uslugi_zaleglosci.zaleglosci(cfg, conn, dzisiaj=DZIS)
 
     assert all(z.obowiazek != "JPK_V7M" for z in wynik.pozycje)
-    assert [n.okres for n in wynik.nie_sprawdzono] == ["2026-07", "2026-08", "2026-09"]
-    assert all(n.obowiazek == "JPK_V7M" and "JPK_V7M" in n.powod for n in wynik.nie_sprawdzono)
+    jpk = [n.okres for n in wynik.nie_sprawdzono if n.obowiazek == "JPK_V7M"]
+    assert jpk == ["2026-07", "2026-08", "2026-09"]
+    assert all(
+        "JPK_V7M" in n.powod for n in wynik.nie_sprawdzono if n.obowiazek == "JPK_V7M"
+    )
 
 
 def test_brak_profilu_config_niezarejestrowany_to_vat_nie_dotyczy(tmp_path, conn):
@@ -376,7 +379,9 @@ def test_data_rozpoczecia_w_polowie_miesiaca_jpk_dotyczy_pierwszego_okresu(tmp_p
     wynik = uslugi_zaleglosci.zaleglosci(cfg, conn, dzisiaj=date(2026, 8, 26))
 
     assert ("JPK_V7M", "2026-07") in _klucze(wynik, "złożenie")
-    assert wynik.nie_sprawdzono == ()
+    # Zaliczka i składka lipca liczą formę z 1.07, a profil zaczyna się 14.07, więc
+    # te pozycje są „nie sprawdzono"; tu sprawdzamy tylko JPK.
+    assert [n for n in wynik.nie_sprawdzono if n.obowiazek == "JPK_V7M"] == []
 
 
 def test_profil_zmieniony_w_trakcie_miesiaca_liczy_sie_po_pierwszym_i_ostatnim_dniu(tmp_path, conn):
@@ -665,6 +670,7 @@ def test_przed_wrzesniem_terminarz_nie_ma_jpk_v7m(tmp_path, conn):
 
 
 def test_terminarz_podmiotu_ma_tpr_tylko_przy_sprzedazy_tp(tmp_path, conn, monkeypatch):
+    oznacz_profil_vat(conn, status_vat="niezarejestrowany")
     from eliczydlo.uslugi import skrzynka as uslugi_skrzynka
     from eliczydlo.uslugi import tpr as uslugi_tpr
 
@@ -685,6 +691,7 @@ def test_terminarz_podmiotu_ma_tpr_tylko_przy_sprzedazy_tp(tmp_path, conn, monke
 
 
 def test_skladka_nieoplacona_po_terminie_ma_flage(tmp_path, conn):
+    oznacz_profil_vat(conn, status_vat="niezarejestrowany")
     cfg = _cfg(tmp_path)
 
     po = uslugi_podatki.dane_skladki_zdrowotnej(cfg, conn, "2026-08", dzisiaj=date(2026, 9, 25))
@@ -700,6 +707,7 @@ def test_skladka_nieoplacona_po_terminie_ma_flage(tmp_path, conn):
 
 
 def test_skladka_oplacona_nie_jest_po_terminie(tmp_path, conn):
+    oznacz_profil_vat(conn, status_vat="niezarejestrowany")
     cfg = _cfg(tmp_path)
     wplaty.zapisz(conn,
         rodzaj=wplaty.RODZAJ_SKLADKA_ZDROWOTNA,
@@ -716,7 +724,7 @@ def test_skladka_oplacona_nie_jest_po_terminie(tmp_path, conn):
 
 def _profil_kwartalny(conn: sqlite3.Connection) -> None:
     podatki_profil.zapisz(conn,
-        obowiazuje_od=date(2026, 7, 14),
+        obowiazuje_od=date(2026, 7, 1),
         status_vat="czynny",
         forma_opodatkowania="liniowy",
         czestotliwosc_jpk="kwartalna", metoda_kasowa=False,
@@ -1073,7 +1081,7 @@ def test_zaliczka_nazwa_zalezy_od_formy_opodatkowania(tmp_path, conn, monkeypatc
     ]
 
     podatki_profil.zapisz(conn,
-        obowiazuje_od=date(2026, 7, 14),
+        obowiazuje_od=date(2026, 7, 1),
         status_vat="niezarejestrowany",
         forma_opodatkowania="skala",
         czestotliwosc_jpk="miesieczna",
@@ -1261,6 +1269,7 @@ def test_zaliczka_czesciowa_doplata_przy_dwoch_zaleglych_miesiacach(tmp_path, co
 
 def test_zaliczka_prawdziwy_silnik_bez_wplat_jest_pozycja_a_wplaty_z_silnika_ja_zdejmuja(tmp_path, conn
 ):
+    oznacz_profil_vat(conn, status_vat="niezarejestrowany")
     # Bez monkeypatch `dane_zaliczki`: prawdziwe dokumenty KPiR i wpłaty w
     # wysokości `zaliczka_biezaca` z silnika, miesiąc po miesiącu.
     cfg = _cfg(tmp_path)
@@ -1308,7 +1317,7 @@ def _zeznania_pit36l(wynik: uslugi_zaleglosci.Zaleglosci) -> list[uslugi_zaleglo
 def _profil_skala_od_poczatku(conn: sqlite3.Connection) -> None:
     podatki_profil.zapisz(
         conn,
-        obowiazuje_od=date(2026, 7, 14),
+        obowiazuje_od=date(2026, 7, 1),
         status_vat="niezarejestrowany",
         forma_opodatkowania="skala",
         czestotliwosc_jpk="miesieczna",
@@ -1484,7 +1493,7 @@ def test_zeznanie_pit36l_liniowy_2026_a_skala_od_2027_daje_zaleglosc_tylko_za_20
     )
     podatki_profil.zapisz(
         conn,
-        obowiazuje_od=date(2026, 7, 14),
+        obowiazuje_od=date(2026, 7, 1),
         obowiazuje_do=date(2026, 12, 31),
         forma_opodatkowania="liniowy",
         **wspolne,

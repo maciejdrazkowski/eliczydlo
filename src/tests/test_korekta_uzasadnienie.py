@@ -229,7 +229,7 @@ def _jpk_z_nadplata(monkeypatch, nadplata: Decimal) -> None:
         p_39_nadwyzka_z_poprzedniej=nadplata,
         cel_zlozenia=2,
     )
-    monkeypatch.setattr(jpk_dane, "zbierz", lambda conn, okres, korekty=None: dane)
+    monkeypatch.setattr(jpk_dane, "zbierz", lambda conn, okres, korekty=None, zwrot_termin=None: dane)
 
 
 def test_jpk_korekta_powyzej_progu_bez_uzasadnienia_odmowa(jdg, monkeypatch):

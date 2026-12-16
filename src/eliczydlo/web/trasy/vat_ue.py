@@ -55,6 +55,10 @@ def vat_ue(request: Request, okres: str = "") -> Response:
             "token_generuj": operacje.nowy_token(),
             "token_odnotuj": operacje.nowy_token(),
             "token_posrednik": operacje.nowy_token(),
+            "token_wnt": operacje.nowy_token(),
+            "token_import": operacje.nowy_token(),
+            "token_dowod": operacje.nowy_token(),
+            "token_stawka_krajowa": operacje.nowy_token(),
         }
         return strona_ekranu(request, kon, "vat_ue/vat_ue.html", kontekst)
 
@@ -143,6 +147,166 @@ def posrednik(
         EKRAN,
         operacja="vat_ue_posrednik",
         tytul="Flaga pośrednika (WDT)",
+        token=token_operacji,
+        wykonaj=wykonaj,
+        odswiez=EKRAN.sciezka,
+    )
+
+
+@router.post(f"{EKRAN.sciezka}/nabycie-wnt")
+def nabycie_wnt(
+    request: Request,
+    token_operacji: str = Form(""),
+    dowod: str = Form(""),
+    dostawca: str = Form(""),
+    kraj: str = Form(""),
+    nr_vat: str = Form(""),
+    data_dostawy: str = Form(""),
+    data_wystawienia: str = Form(""),
+    waluta: str = Form(""),
+    kwota: str = Form(""),
+    stawka: str = Form("23"),
+    kurs: str = Form(""),
+    tabela: str = Form(""),
+) -> Response:
+    def wykonaj(kon: KontekstEkranu) -> list[str]:
+        wynik = polecenia.zapisz_wnt_ue(
+            kon.cfg,
+            kon.conn,
+            dowod,
+            dostawca,
+            kraj,
+            nr_vat,
+            data_dostawy,
+            data_wystawienia,
+            waluta,
+            kwota,
+            stawka,
+            kurs or None,
+            tabela or None,
+            kontekst=kon.kontekst("vat-ue: WNT"),
+        )
+        return [
+            f"WNT zapisany w okresie {wynik.okres}: podstawa {wynik.netto_pln} zł, VAT {wynik.podatek_pln} zł."
+        ]
+
+    return uruchom(
+        request,
+        EKRAN,
+        operacja="vat_ue_wnt",
+        tytul="Nabycie WNT z UE",
+        token=token_operacji,
+        wykonaj=wykonaj,
+        odswiez=EKRAN.sciezka,
+    )
+
+
+@router.post(f"{EKRAN.sciezka}/nabycie-import")
+def nabycie_import(
+    request: Request,
+    token_operacji: str = Form(""),
+    dowod: str = Form(""),
+    dostawca: str = Form(""),
+    data_dopuszczenia: str = Form(""),
+    waluta: str = Form(""),
+    kwota: str = Form(""),
+    stawka: str = Form("23"),
+    kurs: str = Form(""),
+    tabela: str = Form(""),
+) -> Response:
+    def wykonaj(kon: KontekstEkranu) -> list[str]:
+        wynik = polecenia.zapisz_import_ue(
+            kon.cfg,
+            kon.conn,
+            dowod,
+            dostawca,
+            data_dopuszczenia,
+            waluta,
+            kwota,
+            stawka,
+            kurs or None,
+            tabela or None,
+            kontekst=kon.kontekst("vat-ue: import art. 33a"),
+        )
+        return [
+            f"Import zapisany w okresie {wynik.okres}: podstawa {wynik.netto_pln} zł, VAT {wynik.podatek_pln} zł."
+        ]
+
+    return uruchom(
+        request,
+        EKRAN,
+        operacja="vat_ue_import",
+        tytul="Import towarów (art. 33a)",
+        token=token_operacji,
+        wykonaj=wykonaj,
+        odswiez=EKRAN.sciezka,
+    )
+
+
+@router.post(f"{EKRAN.sciezka}/stawka-krajowa")
+def stawka_krajowa(
+    request: Request,
+    token_operacji: str = Form(""),
+    faktura_id: str = Form(""),
+    stawka: str = Form("23"),
+) -> Response:
+    def wykonaj(kon: KontekstEkranu) -> list[str]:
+        if not faktura_id.strip().isdigit():
+            raise VatUeError(
+                "Podaj numer id faktury sprzedaży (liczbę) przed zapisem stawki krajowej.",
+                kod="vat_ue.faktura_id",
+            )
+        polecenia.zapisz_stawke_krajowa_ue(
+            kon.cfg,
+            kon.conn,
+            int(faktura_id),
+            stawka,
+            kontekst=kon.kontekst("vat-ue: stawka krajowa"),
+        )
+        return [f"Stawka krajowa {stawka} zapisana dla faktury {faktura_id.strip()}."]
+
+    return uruchom(
+        request,
+        EKRAN,
+        operacja="vat_ue_stawka_krajowa",
+        tytul="Stawka krajowa (dostawa wykazana po terminie dowodu)",
+        token=token_operacji,
+        wykonaj=wykonaj,
+        odswiez=EKRAN.sciezka,
+    )
+
+
+@router.post(f"{EKRAN.sciezka}/dowod-wdt")
+def dowod_wdt(
+    request: Request,
+    token_operacji: str = Form(""),
+    faktura_id: str = Form(""),
+    rodzaj: str = Form("WDT"),
+    data_otrzymania: str = Form(""),
+    dokument: str = Form(""),
+) -> Response:
+    def wykonaj(kon: KontekstEkranu) -> list[str]:
+        if not faktura_id.strip().isdigit():
+            raise VatUeError(
+                "Podaj numer id faktury sprzedaży (liczbę) przed zapisem dowodu wywozu.",
+                kod="vat_ue.faktura_id",
+            )
+        polecenia.zapisz_dowod_wdt_ue(
+            kon.cfg,
+            kon.conn,
+            int(faktura_id),
+            rodzaj,
+            data_otrzymania,
+            dokument,
+            kontekst=kon.kontekst("vat-ue: dowód wywozu"),
+        )
+        return [f"Dowód wywozu zapisany dla faktury {faktura_id.strip()}."]
+
+    return uruchom(
+        request,
+        EKRAN,
+        operacja="vat_ue_dowod",
+        tytul="Dowód wywozu (stawka 0 %)",
         token=token_operacji,
         wykonaj=wykonaj,
         odswiez=EKRAN.sciezka,

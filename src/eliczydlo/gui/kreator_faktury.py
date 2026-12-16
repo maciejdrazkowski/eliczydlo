@@ -262,14 +262,21 @@ class KreatorFakturyDialog(QDialog):
             "Dwuliterowy kod ISO kraju nabywcy, np. PL albo DE. Dla nabywcy z Polski zostaw PL."
         )
         self._combo_rodzaj_id = QComboBox()
-        self._combo_rodzaj_id.addItems(["nip", "vat_ue", "nr_id"])
+        self._combo_rodzaj_id.addItems(["nip", "vat_ue", "nr_id", "brak_id"])
         self._combo_rodzaj_id.setToolTip(
             "nip: krajowy NIP. vat_ue: numer VAT UE nabywcy z UE, bez prefiksu kraju. "
-            "nr_id: identyfikator podatkowy spoza UE."
+            "nr_id: identyfikator podatkowy spoza UE. "
+            "brak_id: krajowy nabywca bez NIP (BrakID); pole NIP zostaje puste."
         )
         formularz_kontrahent.addRow("Identyfikator nabywcy:", pasek_nip)
         formularz_kontrahent.addRow("Kraj nabywcy (ISO):", self._pole_kraj_nabywcy)
         formularz_kontrahent.addRow("Rodzaj identyfikatora:", self._combo_rodzaj_id)
+        self._checkbox_fp = QCheckBox("Faktura do paragonu (FP): sprzedaż jest już w raporcie kasy RO")
+        self._checkbox_fp.setToolTip(
+            "Faktura do paragonu nie wchodzi do sum deklaracji, bo kwota jest już w raporcie kasy.\n"
+            "Wymaga NIP nabywcy (art. 106b ust. 5 ustawy o VAT)."
+        )
+        formularz_kontrahent.addRow("", self._checkbox_fp)
         # Wybór człowieka, bez domyślnej wartości: pusty napis to odmowa tam, gdzie pole jest wymagane.
         self._combo_rozlicza_podatek = QComboBox()
         self._combo_rozlicza_podatek.addItems(["", "tak", "nie"])
@@ -740,8 +747,9 @@ class KreatorFakturyDialog(QDialog):
 
     def _wystaw(self) -> None:
         nip = self._pole_nip.text().strip()
-        if not nip:
-            QMessageBox.warning(self, "Brak danych", "Podaj NIP nabywcy.")
+        bez_id = self._combo_rodzaj_id.currentText() == "brak_id"
+        if not nip and not bez_id:
+            QMessageBox.warning(self, "Brak danych", "Podaj NIP nabywcy albo wybierz rodzaj „brak_id”.")
             return
         if not self._pole_nazwa.text().strip():
             QMessageBox.warning(self, "Brak danych", "Podaj nazwę nabywcy.")
@@ -857,6 +865,7 @@ class KreatorFakturyDialog(QDialog):
             "nabywca_rozlicza_podatek": self._combo_rozlicza_podatek.currentText(),
             "vat_ue_posrednik": self._combo_posrednik.currentText(),
             "vat_ue_ostatni": self._pole_vat_ue_ostatni.text(),
+            "faktura_do_paragonu": self._checkbox_fp.isChecked(),
         }
 
     def _pobierz_kurs(self, tryb: str) -> None:

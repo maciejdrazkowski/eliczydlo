@@ -25,6 +25,7 @@ from eliczydlo.bledy import NieprawidloweDaneError
 from eliczydlo.core import db
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.bledy import BankError
+from eliczydlo.ksiegi import osoba
 from eliczydlo.podatki import mikrorachunek, wplaty
 from eliczydlo.uslugi import bank as uslugi_bank
 from tests.conftest import NIP_TESTOWY, kontekst_testowy, oznacz_podmiot
@@ -824,20 +825,38 @@ def _kontekst(opis: str):
     return kontekst_testowy(opis)
 
 
-def test_tytul_goly_pit_i_cit_nie_daje_rodzaju_wplaty():
-    """Uwaga 3: PIT albo CIT bez formularza to płatność z decyzji, nie zaliczka."""
-    for tytul in ("PIT 26M11", "PIT 26M11 / NIP 1122003017", "CIT 26M11", "PIT"):
+def test_tytul_goly_cit_i_pit_bez_okresu_nie_daje_rodzaju_wplaty():
+    """Uwaga 3: CIT bez formularza to płatność z decyzji, nie zaliczka. Goly `PIT` bez
+    okresu też nie daje rodzaju; `PIT` z okresem miesięcznym to zaliczka przy skali (test niżej)."""
+    for tytul in ("CIT 26M11", "PIT"):
         assert bank_reguly._z_tytulu(tytul, podatek=True)[0] is None, tytul
     assert bank_reguly._z_tytulu("PIT-36L 26M11", podatek=True)[0] == "zaliczka_pit"
 
 
-def test_goly_pit_na_mikrorachunku_daje_propozycje_bez_rodzaju_wplaty(cfg, conn):
+def test_tytul_pit_skali_z_okresem_miesiecznym_daje_zaliczke_pit():
+    """Zaliczka przy skali idzie w kodzie QR pod symbolem `PIT` (wykaz, cz. II Lp. 1), tak jak
+    `PPL` przy liniowym. Wcześniej ten tytuł był płatnością z decyzji, więc przelew z kodu
+    QR skali nie dopasowywał się do zaliczki. Zmiana tego testu jest zamierzona: symbol
+    `PIT` z okresem RRMM to teraz zaliczka, a goly `PIT` bez okresu nadal nie."""
+    assert bank_reguly._z_tytulu("PIT 26M11", podatek=True) == (
+        "zaliczka_pit",
+        "2026-11",
+        "z tytułu odczytano rodzaj wpłaty „zaliczka_pit”; okres 2026-11",
+    )
+    assert bank_reguly._z_tytulu("PIT 26M11 / NIP 1122003017", podatek=True)[0] == "zaliczka_pit"
+    assert bank_reguly._z_tytulu("PIT 26R", podatek=True)[0] is None
+
+
+def test_goly_pit_skali_na_mikrorachunku_daje_zaliczke_pit(cfg, conn):
+    """Tytuł z kodu QR zaliczki przy skali (`PIT 26M11 / NIP ...`) na mikrorachunku daje
+    propozycję podatku z rodzajem `zaliczka_pit` i okresem z tytułu."""
     pozycja_id = _pozycja(
         conn, kwota=Decimal("-1073.00"), opis="PIT 26M11 / NIP 1122003017", rachunek=MIKRO
     )
     propozycja = bank_reguly.zbadaj(cfg, _wiersz(conn, pozycja_id), bank_reguly.reguly(conn))
     assert propozycja is not None and propozycja.rodzaj == "podatek"
-    assert propozycja.rodzaj_wplaty is None
+    assert propozycja.rodzaj_wplaty == "zaliczka_pit"
+    assert propozycja.okres == "2026-11"
 
 
 def test_tytul_z_okresem_rocznym_lub_kwartalnym_nie_daje_rodzaju_wplaty():
@@ -1311,6 +1330,7 @@ def test_zaliczka_cit_wchodzi_do_cit8_za_rok_poczatku_okresu_obrotowego(cfg, con
     from eliczydlo.ksiegi import model as ksiegi_model
 
     ksiegi_model.otworz_okres(conn, nazwa="2026", data_od=date(2026, 1, 1), data_do=date(2026, 12, 31))
+    osoba.ustal(conn, nazwa="Anna Testowa", od=date(2026, 1, 1))
     _zloz(conn, kanal="edeklaracje", rodzaj="CIT-8", okres="2025")
     zaliczka = _zapisz(
         cfg, conn, rodzaj=wplaty.RODZAJ_ZALICZKA_CIT, data_tekst="2026-12-05", okres="2026-11", kwota_tekst="500,00"
@@ -1323,6 +1343,7 @@ def test_zaliczka_cit_do_zlozonego_cit8_odmawia_usuniecia_i_zapisu(cfg, conn):
     from eliczydlo.ksiegi import model as ksiegi_model
 
     ksiegi_model.otworz_okres(conn, nazwa="2026", data_od=date(2026, 1, 1), data_do=date(2026, 12, 31))
+    osoba.ustal(conn, nazwa="Anna Testowa", od=date(2026, 1, 1))
     zaliczka = wplaty.zapisz(
         conn, rodzaj=wplaty.RODZAJ_ZALICZKA_CIT, data_wplaty=date(2026, 12, 5), okres="2026-11", kwota=Decimal("500.00")
     )

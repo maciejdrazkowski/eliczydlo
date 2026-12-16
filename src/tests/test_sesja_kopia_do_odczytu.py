@@ -24,7 +24,7 @@ from eliczydlo.core import db
 from eliczydlo.core.config import Konfiguracja, wczytaj, wczytaj_config_serwera_do_odczytu
 from eliczydlo.kpir import model as kpir_model
 from eliczydlo.klienci import polecenia, sesja
-from tests.conftest import kontekst_testowy, oznacz_podmiot, zasiej_zbieg_tytulow
+from tests.conftest import kontekst_testowy, oznacz_podmiot, oznacz_profil_vat, zasiej_zbieg_tytulow
 
 NIP = "1122003135"
 INNY_NIP = "1122003141"
@@ -91,6 +91,7 @@ def _zrob_baze_zrodlowa(katalog: Path, *, nip: str = NIP, zmien=None) -> Path:
         db.migruj(conn)
         zasiej_zbieg_tytulow(conn)
         oznacz_podmiot(conn, nip, "Fikcyjna Firma Testowa")
+        oznacz_profil_vat(conn)
         kpir_model.zapisz_remanent_poczatkowy(
             conn, rok=2026, data_spisu=date(2026, 4, 14), wartosc=Decimal("0")
         )

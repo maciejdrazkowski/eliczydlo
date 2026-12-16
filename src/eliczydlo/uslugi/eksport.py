@@ -92,6 +92,7 @@ def _eksportuj_tor_ksiag_handlowych(
     obrotowy` w ogóle nie ma."""
     from eliczydlo.ksiegi import model as ksiegi_model
     from eliczydlo.ksiegi.eksport import eksportuj_zestawienie
+    from eliczydlo.uslugi.ksiegi import naglowek_ksiegi
 
     pliki: list[Path] = []
     for okres in ksiegi_model.okresy(conn):
@@ -108,7 +109,13 @@ def _eksportuj_tor_ksiag_handlowych(
         zestawienie, sciezka_zestawienia = zestawienie_okresu_do_eksportu(
             conn, okres, eksport_dir=eksport_dir
         )
-        pliki.append(eksportuj_zestawienie(zestawienie, sciezka_zestawienia))
+        naglowek = naglowek_ksiegi(
+            conn,
+            nazwa_ksiegi="Zestawienie obrotów i sald",
+            okres_od=zestawienie.od,
+            okres_do=zestawienie.na_dzien,
+        )
+        pliki.append(eksportuj_zestawienie(zestawienie, sciezka_zestawienia, naglowek))
     return pliki
 
 
@@ -136,12 +143,21 @@ def _eksportuj_dziennik_okresu(
     from decimal import Decimal
 
     from eliczydlo.ksiegi import dziennik as ksiegi_dziennik
+    from eliczydlo.ksiegi.eksport import wiersze_naglowka
     from eliczydlo.ksiegi.model import z_groszy
+    from eliczydlo.uslugi.ksiegi import naglowek_ksiegi
 
     grosz = Decimal("0.01")
+    naglowek = naglowek_ksiegi(
+        conn,
+        nazwa_ksiegi="Dziennik",
+        okres_od=okres.data_od,
+        okres_do=okres.data_do,
+    )
     sciezka.parent.mkdir(parents=True, exist_ok=True)
     with sciezka.open("w", encoding="utf-8", newline="") as f:
         writer = csv.writer(f, lineterminator="\n")
+        writer.writerows(wiersze_naglowka(naglowek))
         writer.writerow(_POLA_DZIENNIKA)
         for dekret in ksiegi_dziennik.dekrety_okresu(conn, okres.id):
             for zapis in ksiegi_dziennik.zapisy(conn, dekret["id"]):

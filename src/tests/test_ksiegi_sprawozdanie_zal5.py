@@ -77,6 +77,7 @@ def _zaloz(tmp_path: Path, konto_emerytalne: str | None):
         rachunek_przeplywow="pominiety",
         konto_emerytalne=konto_emerytalne,
     )
+    uslugi_ksiegi.ustal_osobe_ksiag(conn, kontekst=kontekst, nazwa="Anna Testowa", od=_START_2026)
     uslugi_ksiegi.wprowadz_bilans_otwarcia(
         conn,
         kontekst=kontekst,
@@ -90,6 +91,17 @@ def _zaloz(tmp_path: Path, konto_emerytalne: str | None):
             ),
         ],
     )
+    # Załącznik nr 5 wymaga zatrudnienia do progów; bez kartoteki płac (brak umów o pracę)
+    # sprawozdanie bierze je z oświadczenia, a bez oświadczenia odmawia.
+    for okres in (okres_2026, okres_2027):
+        uslugi_ksiegi.zapisz_zatrudnienie(
+            conn,
+            kontekst=kontekst,
+            okres_id=okres,
+            zatrudnienie=Decimal("3"),
+            oswiadczyl="Testowy Kierownik",
+            dzien=date(2027, 1, 20),
+        )
     return conn, kontekst, okres_2026, okres_2027
 
 

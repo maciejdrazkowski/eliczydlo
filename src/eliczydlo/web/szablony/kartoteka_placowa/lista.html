@@ -62,6 +62,7 @@
       {{ wybierz("pit2_platnikow", "PIT-2: liczba płatników", opcje_pit2_platnikow, wymagane=False) }}
       {{ wybierz("wniosek_31c", "Wniosek o niepobieranie zaliczek (art. 31c)", opcje_wniosek_31c, wymagane=False) }}
       {{ wybierz("ppk", "PPK", opcje_ppk) }}
+      {{ pole("ppk_rezygnacja", "Data rezygnacji z PPK", wymagane=False, podpowiedz="RRRR-MM-DD, tylko przy nie uczestniczy") }}
       <p class="pole"><label class="zaznacz"><input type="checkbox" name="dobrowolne_chorobowe" value="1"> Dobrowolne chorobowe (tylko umowa zlecenia)</label></p>
       {{ wybierz("oswiadczenie", "Oświadczenie o innym tytule", opcje_oswiadczenia) }}
       {{ pole("oswiadczenie_data", "Data oświadczenia", wymagane=False, podpowiedz="RRRR-MM-DD, tylko z oświadczeniem") }}
@@ -85,6 +86,7 @@
       {{ wybierz("pit2_platnikow", "PIT-2: liczba płatników", opcje_pit2_platnikow, prefiks="skoryguj-", wymagane=False) }}
       {{ wybierz("wniosek_31c", "Wniosek o niepobieranie zaliczek (art. 31c)", opcje_wniosek_31c, prefiks="skoryguj-", wymagane=False) }}
       {{ wybierz("ppk", "PPK", opcje_ppk, prefiks="skoryguj-") }}
+      {{ pole("ppk_rezygnacja", "Data rezygnacji z PPK", wymagane=False, podpowiedz="RRRR-MM-DD, tylko przy nie uczestniczy", prefiks="skoryguj-") }}
       <p class="pole"><label class="zaznacz"><input type="checkbox" name="dobrowolne_chorobowe" value="1"> Dobrowolne chorobowe (tylko umowa zlecenia)</label></p>
       {{ wybierz("oswiadczenie", "Oświadczenie o innym tytule", opcje_oswiadczenia, prefiks="skoryguj-") }}
       {{ pole("oswiadczenie_data", "Data oświadczenia", wymagane=False, podpowiedz="RRRR-MM-DD, tylko z oświadczeniem", prefiks="skoryguj-") }}

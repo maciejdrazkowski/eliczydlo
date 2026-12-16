@@ -26,7 +26,6 @@ from eliczydlo.faktury import odtworz as faktury_odtworz
 from eliczydlo.kpir.model import NAZWA_SPRZEDAWCY_TESTOWEGO
 from eliczydlo.podatki.momenty import data_obowiazku_vat, dzien_w_polsce, okres_miesieczny
 
-TypDokumentuSprzedazy = Literal["RO", "WEW", "FP"]
 DokumentZakupu = Literal["MK", "VAT_RR", "WEW"]
 PrawoDoOdliczenia = Literal["pelne", "czesciowe", "brak"]
 
@@ -106,9 +105,12 @@ def zasilanie_sprzedaz(
     *,
     gtu: frozenset[str] = frozenset(),
     tp: bool = False,
-    typ_dokumentu: TypDokumentuSprzedazy | None = None,
 ) -> int:
     """Zasila `rejestr_vat_sprzedaz` z jednej faktury sprzedaży.
+
+    Faktura do paragonu (`faktura_do_paragonu`) idzie jako TypDokumentu FP: sprzedaż
+    jest już w raporcie kasy (RO), więc `jpk` nie dolicza jej do sum deklaracji. Nabywca
+    bez NIP (`brak_id`) ma w JPK numer kontrahenta BRAK.
 
     Rozbicie kwot per stawkę VAT liczone z `pozycja_faktury_sprzedazy`
     (nie z samego zagregowanego `netto`/`vat` faktury — faktura
@@ -249,14 +251,14 @@ def zasilanie_sprzedaz(
         wartosci: list[object] = [
             okres,
             faktura_sprzedazy_id,
-            faktura["nabywca_nip"],
+            "BRAK" if faktura["nabywca_rodzaj_id"] == "brak_id" else faktura["nabywca_nip"],
             faktura["nabywca_nazwa"],
             faktura["numer"],
             faktura["data_wystawienia"],
             faktura["data_sprzedazy"],
             faktura["nr_ksef"],
             1 if faktura["status"] == "offline" else 0,
-            typ_dokumentu,
+            "FP" if faktura["faktura_do_paragonu"] else None,
             1 if tp else 0,
             *[gtu_wartosci[pole] for pole in _GTU_POLA],
             *wartosci_kolumn.values(),

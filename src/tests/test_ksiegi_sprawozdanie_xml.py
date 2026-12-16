@@ -1,0 +1,292 @@
+"""e-Sprawozdanie w XML (SFJMAZ(2) dla załącznika 5, SFJMIZ(2) dla załącznika 4).
+
+Plik przechodzi schemat wzoru zanim trafi na dysk; odmowy wymieniają, czego brakuje
+(teksty roku, adres siedziby, progi, podpis); wskazówka złożenia niesie KRS.
+"""
+
+from __future__ import annotations
+
+import re
+from datetime import date
+from decimal import Decimal
+from pathlib import Path
+
+import pytest
+from lxml import etree
+
+from eliczydlo.bledy import KonfiguracjaError, KsiegiError, NieprawidloweDaneError
+from eliczydlo.core import db
+from eliczydlo.core.config import wczytaj
+from eliczydlo.ksiegi import osoba
+from eliczydlo.ksiegi.sprawozdanie_xml import NS_MALA
+from eliczydlo.uslugi import inicjacja
+from eliczydlo.uslugi import ksiegi as uslugi_ksiegi
+from tests.conftest import NIP_TESTOWY, kontekst_testowy
+from tests.test_ksiegi_sprawozdanie_zal5 import _ksieguj_2026, _ksieguj_2027
+
+_START_2026 = date(2026, 1, 1)
+_KONIEC_2026 = date(2026, 12, 31)
+_START_2027 = date(2027, 1, 1)
+_KONIEC_2027 = date(2027, 12, 31)
+
+_SIEDZIBA = {
+    "siedziba_wojewodztwo": "mazowieckie",
+    "siedziba_powiat": "Warszawa",
+    "siedziba_gmina": "Warszawa",
+    "siedziba_miejscowosc": "Warszawa",
+    "siedziba_kod_pocztowy": "00-001",
+    "siedziba_nr_domu": "1",
+}
+
+
+def _wstaw(tekst: str, klucz: str, wartosc: str) -> str:
+    nowy, licznik = re.subn(rf'^{klucz} = ""$', f'{klucz} = "{wartosc}"', tekst, flags=re.M)
+    assert licznik == 1, klucz
+    return nowy
+
+
+def _uzupelnij_config(plik: Path, *, siedziba: bool) -> None:
+    tekst = plik.read_text(encoding="utf-8")
+    tekst = _wstaw(tekst, "krs", "0000123456")
+    if siedziba:
+        for klucz, wartosc in _SIEDZIBA.items():
+            tekst = _wstaw(tekst, klucz, wartosc)
+    plik.write_text(tekst, encoding="utf-8")
+
+
+def _zaloz(
+    tmp_path: Path,
+    zalacznik: str,
+    *,
+    aktywa: Decimal = Decimal("5000.00"),
+    zatrudnienie: Decimal = Decimal("3"),
+    siedziba: bool = True,
+):
+    wynik = inicjacja.zaloz_podmiot(
+        tmp_path / "spolka",
+        kontekst=kontekst_testowy("założenie spółki"),
+        nip=NIP_TESTOWY,
+        nazwa="Testowa sp. z o.o.",
+        data_rozpoczecia=_START_2026,
+        forma_prawna="sp_zoo",
+    )
+    conn = db.polacz(wynik.sciezka_bazy)
+    kontekst = kontekst_testowy("przygotowanie ksiąg")
+    # Zapisy ksiąg i wydruk dziennika wymagają osoby odpowiedzialnej od dnia początku roku.
+    osoba.ustal(conn, nazwa="Anna Testowa", od=_START_2026)
+    okres_2026 = uslugi_ksiegi.otworz_okres_obrotowy(
+        conn, kontekst=kontekst, nazwa="2026", data_od=_START_2026, data_do=_KONIEC_2026
+    )
+    okres_2027 = uslugi_ksiegi.otworz_okres_obrotowy(
+        conn, kontekst=kontekst, nazwa="2027", data_od=_START_2027, data_do=_KONIEC_2027
+    )
+    uslugi_ksiegi.zasiej_plan_kont(conn, kontekst=kontekst, obowiazuje_od=_START_2026)
+    for analityka in ("405.EMER", "405.INNE"):
+        uslugi_ksiegi.dodaj_konto(
+            conn,
+            kontekst=kontekst,
+            numer=analityka,
+            nazwa=f"Analityka {analityka}",
+            rodzaj="wynikowe",
+            typ_salda="Wn",
+            obowiazuje_od=_START_2026,
+        )
+    uslugi_ksiegi.ustal_polityke_rachunkowosci(
+        conn,
+        kontekst=kontekst,
+        obowiazuje_od=_START_2026,
+        uchwala_data=date(2025, 12, 15),
+        uchwala_oznaczenie="Uchwała nr 1/2025 Zgromadzenia Wspólników",
+        zalacznik_sprawozdania=zalacznik,
+        wariant_rzis="porownawczy",
+        odroczony_podatek="pominiety",
+        amortyzacja_bilansowa="wlasna",
+        prog_istotnosci_rmk=Decimal("500.00"),
+        leasing="podatkowy",
+        rachunek_przeplywow="pominiety",
+        konto_emerytalne="405.EMER",
+    )
+    uslugi_ksiegi.wprowadz_bilans_otwarcia(
+        conn,
+        kontekst=kontekst,
+        okres_id=okres_2026,
+        pozycje=[
+            uslugi_ksiegi.PozycjaBilansuOtwarcia(konto_numer="130", strona="Wn", kwota=aktywa),
+            uslugi_ksiegi.PozycjaBilansuOtwarcia(konto_numer="800", strona="Ma", kwota=aktywa),
+        ],
+    )
+    for okres in (okres_2026, okres_2027):
+        uslugi_ksiegi.zapisz_zatrudnienie(
+            conn,
+            kontekst=kontekst,
+            okres_id=okres,
+            zatrudnienie=zatrudnienie,
+            oswiadczyl="Testowy Kierownik",
+            dzien=date(2027, 1, 20),
+        )
+    _uzupelnij_config(wynik.plik_config, siedziba=siedziba)
+    cfg = wczytaj(katalog_glowny=wynik.katalog)
+    return conn, kontekst, okres_2026, okres_2027, cfg
+
+
+def _rok_2027(conn, kontekst, okres_2026: int, okres_2027: int) -> None:
+    _ksieguj_2026(conn, kontekst)
+    uslugi_ksiegi.zamknij_okres(conn, kontekst=kontekst, okres_id=okres_2026)
+    _ksieguj_2027(conn, kontekst)
+
+
+def _teksty(conn, kontekst, rok: int = 2027) -> None:
+    uslugi_ksiegi.zapisz_teksty_sprawozdania(
+        conn,
+        kontekst=kontekst,
+        rok=rok,
+        uproszczenia="Nie stosowano uproszczeń wymagających opisu.",
+        kontynuacja="tak",
+        zagrozenie="nie",
+        zagrozenie_opis="",
+        informacja_dodatkowa="Brak zdarzeń po dniu bilansowym istotnych dla sprawozdania.",
+    )
+
+
+def _podpis(conn, kontekst, okres_id: int) -> None:
+    uslugi_ksiegi.zapisz_podpis_i_badanie(
+        conn,
+        kontekst=kontekst,
+        okres_id=okres_id,
+        podpisal="Testowy Prezes",
+        data_podpisu=date(2028, 3, 15),
+        zarzad_jednoosobowy=True,
+    )
+
+
+def _kwota_a(dokument: etree._Element, element: str) -> str:
+    wynik = dokument.xpath(f"//*[local-name()='{element}']/*[local-name()='KwotaA']/text()")
+    assert wynik, element
+    return wynik[0]
+
+
+def test_mala_xml_przechodzi_schemat_i_aktywa_rowne_pasywom(tmp_path: Path) -> None:
+    conn, kontekst, okres_2026, okres_2027, cfg = _zaloz(tmp_path, "5")
+    _rok_2027(conn, kontekst, okres_2026, okres_2027)
+    _teksty(conn, kontekst)
+    _podpis(conn, kontekst, okres_2027)
+
+    wynik = uslugi_ksiegi.sprawozdanie_xml(
+        cfg, conn, rok=2027, kontekst=kontekst, kurs_eur=Decimal("4.2500")
+    )
+
+    assert wynik.rodzaj == "mala"
+    assert wynik.wzor == "SFJMAZ(2)"
+    assert wynik.sciezka.name == "e-sprawozdanie-SFJMAZ-2027.xml"
+    dokument = etree.fromstring(wynik.sciezka.read_bytes())
+    assert dokument.tag == f"{{{NS_MALA}}}Dokument"
+    assert _kwota_a(dokument, "Aktywa") == _kwota_a(dokument, "Pasywa")
+    conn.close()
+
+
+def test_mikro_xml_przechodzi_schemat_i_aktywa_rowne_pasywom(tmp_path: Path) -> None:
+    conn, kontekst, okres_2026, okres_2027, cfg = _zaloz(tmp_path, "4")
+    _rok_2027(conn, kontekst, okres_2026, okres_2027)
+    _teksty(conn, kontekst)
+    _podpis(conn, kontekst, okres_2027)
+
+    wynik = uslugi_ksiegi.sprawozdanie_xml(
+        cfg, conn, rok=2027, kontekst=kontekst, kurs_eur=Decimal("4.2500")
+    )
+
+    assert wynik.rodzaj == "mikro"
+    assert wynik.wzor == "SFJMIZ(2)"
+    assert wynik.sciezka.name == "e-sprawozdanie-SFJMIZ-2027.xml"
+    dokument = etree.fromstring(wynik.sciezka.read_bytes())
+    assert _kwota_a(dokument, "Aktywa") == _kwota_a(dokument, "Pasywa")
+    conn.close()
+
+
+def test_brak_tekstow_roku_to_odmowa_z_lista_pol(tmp_path: Path) -> None:
+    conn, kontekst, okres_2026, okres_2027, cfg = _zaloz(tmp_path, "5")
+    _rok_2027(conn, kontekst, okres_2026, okres_2027)
+    _podpis(conn, kontekst, okres_2027)
+
+    with pytest.raises(KsiegiError) as blad:
+        uslugi_ksiegi.sprawozdanie_xml(cfg, conn, rok=2027, kontekst=kontekst, kurs_eur=Decimal("4.25"))
+
+    assert blad.value.kod == "ksiegi.xml_brak_tekstow"
+    assert "uproszczenia (P_4)" in str(blad.value)
+    assert "informacja dodatkowa" in str(blad.value)
+    conn.close()
+
+
+def test_brak_adresu_siedziby_to_odmowa_z_lista_kluczy(tmp_path: Path) -> None:
+    conn, kontekst, okres_2026, okres_2027, cfg = _zaloz(tmp_path, "5", siedziba=False)
+    _rok_2027(conn, kontekst, okres_2026, okres_2027)
+    _teksty(conn, kontekst)
+    _podpis(conn, kontekst, okres_2027)
+
+    with pytest.raises(KonfiguracjaError) as blad:
+        uslugi_ksiegi.sprawozdanie_xml(cfg, conn, rok=2027, kontekst=kontekst, kurs_eur=Decimal("4.25"))
+
+    assert "siedziba_nr_domu" in str(blad.value)
+    assert "siedziba_wojewodztwo" in str(blad.value)
+    conn.close()
+
+
+def test_spolka_ponad_progi_malej_nie_ma_xml(tmp_path: Path) -> None:
+    # 200 mln zł aktywów i 300 etatów przekracza próg jednostki małej w dwóch z trzech
+    # wielkości w obu latach, więc status to „inna” i zał. 5 nie wchodzi w grę.
+    conn, kontekst, okres_2026, okres_2027, cfg = _zaloz(
+        tmp_path, "5", aktywa=Decimal("200000000.00"), zatrudnienie=Decimal("300")
+    )
+    _rok_2027(conn, kontekst, okres_2026, okres_2027)
+    _teksty(conn, kontekst)
+    _podpis(conn, kontekst, okres_2027)
+
+    with pytest.raises(KsiegiError) as blad:
+        uslugi_ksiegi.sprawozdanie_xml(cfg, conn, rok=2027, kontekst=kontekst, kurs_eur=Decimal("4.25"))
+
+    assert blad.value.kod == "ksiegi.xml_ponad_progi"
+    assert not (cfg.sciezka("eksport") / "e-sprawozdanie-SFJMAZ-2027.xml").exists()
+    conn.close()
+
+
+def test_zagrozenie_tak_wymaga_opisu(tmp_path: Path) -> None:
+    conn, kontekst, _okres_2026, _okres_2027, _cfg = _zaloz(tmp_path, "5")
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        uslugi_ksiegi.zapisz_teksty_sprawozdania(
+            conn,
+            kontekst=kontekst,
+            rok=2027,
+            uproszczenia="Brak.",
+            kontynuacja="tak",
+            zagrozenie="tak",
+            zagrozenie_opis="",
+            informacja_dodatkowa="Brak.",
+        )
+    assert blad.value.kod == "ksiegi.teksty_zagrozenie_bez_opisu"
+    conn.close()
+
+
+def test_pusty_tekst_nie_jest_zapisem(tmp_path: Path) -> None:
+    conn, kontekst, _okres_2026, _okres_2027, _cfg = _zaloz(tmp_path, "5")
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        uslugi_ksiegi.zapisz_teksty_sprawozdania(
+            conn,
+            kontekst=kontekst,
+            rok=2027,
+            uproszczenia="   ",
+            kontynuacja="nie",
+            zagrozenie="nie",
+            zagrozenie_opis="",
+            informacja_dodatkowa="Brak.",
+        )
+    assert blad.value.kod == "ksiegi.teksty_puste"
+    conn.close()
+
+
+def test_wskazowka_zlozenia_niesie_kanal_inny_rok_i_krs() -> None:
+    wynik = uslugi_ksiegi.WynikSprawozdaniaXml(
+        rodzaj="mala", rok=2027, wzor="SFJMAZ(2)", sciezka=Path("e.xml")
+    )
+    tekst = uslugi_ksiegi.wskazowka_zlozenia(wynik, "0000123456")
+    assert "zlozenia dodaj --kanal inny" in tekst
+    assert "--okres 2027" in tekst
+    assert "--uwagi 'KRS 0000123456'" in tekst

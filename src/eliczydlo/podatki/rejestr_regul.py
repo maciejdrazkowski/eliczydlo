@@ -257,6 +257,16 @@ PIT_WYNAGRODZENIE_PLATNIKA_STAWKA = "pit_wynagrodzenie_platnika_stawka"
 PIT_STRATA_UDZIAL_ROCZNY = "pit_strata_udzial_roczny"
 PIT_STRATA_LIMIT_JEDNORAZOWY = "pit_strata_limit_jednorazowy"
 PIT_STRATA_LATA = "pit_strata_lata"
+#: Limit roczny wynagrodzenia za czas choroby płatnika (art. 92 § 1 pkt 1 Kodeksu pracy): 33 dni w roku
+#: kalendarzowym, a 14 dni dla pracownika, który ukończył 50 lat, w latach po roku ukończenia 50 lat (§ 5).
+#: Zakres ROCZNY: limit liczy się w roku kalendarzowym, a czytają go wyłącznie listy płac.
+CHOROBOWE_LIMIT_DNI = "chorobowe_limit_dni"
+CHOROBOWE_LIMIT_DNI_PO_50 = "chorobowe_limit_dni_po_50"
+#: Straty z lat ubiegłych CIT (art. 7 ust. 5): te same trzy liczby co w PIT, ale z własnym
+#: przepisem, więc osobne klucze.
+CIT_STRATA_UDZIAL_ROCZNY = "cit_strata_udzial_roczny"
+CIT_STRATA_LIMIT_JEDNORAZOWY = "cit_strata_limit_jednorazowy"
+CIT_STRATA_LATA = "cit_strata_lata"
 # CIT klasyczny (decyzja budujemy CIT
 #: klasyczny, estońskiego nie). Dwie stawki, dwa klucze — to są dwie
 #: niezależne liczby z dwóch punktów tego samego ustępu i ustawa
@@ -273,6 +283,19 @@ PIT_STRATA_LATA = "pit_strata_lata"
 CIT_STAWKA_PODSTAWOWA = "cit_stawka_podstawowa"
 CIT_STAWKA_OBNIZONA = "cit_stawka_obnizona"
 CIT_LIMIT_PRZYCHODOW_EURO = "cit_limit_przychodow_euro"
+UOR_MIKRO_AKTYWA_ZL = "uor_mikro_aktywa_zl"
+UOR_MIKRO_PRZYCHODY_ZL = "uor_mikro_przychody_zl"
+UOR_MIKRO_ZATRUDNIENIE = "uor_mikro_zatrudnienie"
+UOR_MALA_AKTYWA_ZL = "uor_mala_aktywa_zl"
+UOR_MALA_PRZYCHODY_ZL = "uor_mala_przychody_zl"
+UOR_MALA_ZATRUDNIENIE = "uor_mala_zatrudnienie"
+UOR_BADANIE_AKTYWA_EURO = "uor_badanie_aktywa_euro"
+UOR_BADANIE_PRZYCHODY_EURO = "uor_badanie_przychody_euro"
+UOR_BADANIE_ZATRUDNIENIE = "uor_badanie_zatrudnienie"
+#: Zaliczka CIT, której podatek pomniejszony o wpłacone zaliczki nie przekracza tej
+#: kwoty, nie musi być wpłacona (art. 25 ust. 18). Okno od daty tekstu jednolitego,
+#: bo w tekście nie ma daty wejścia tego ustępu.
+CIT_PROG_NIE_WPLACANIA_ZALICZKI = "cit_prog_nie_wplacania_zaliczki"
 #: Limit zwolnienia podmiotowego z VAT — art. 113 ust. 1 ustawy o VAT.
 #: Kwota z USTAWY (zmieniana nowelizacjami, nie ogłaszana co roku
 #: rozporządzeniem), więc okna mają końce rokolarne tylko po to, żeby
@@ -304,6 +327,13 @@ RYCZALT_STAWKA_PKT_3 = "ryczalt_stawka_pkt_3"
 RYCZALT_STAWKA_PKT_5 = "ryczalt_stawka_pkt_5"
 RYCZALT_STAWKA_PKT_6 = "ryczalt_stawka_pkt_6"
 RYCZALT_STAWKA_PKT_7 = "ryczalt_stawka_pkt_7"
+#: Punkt 1 lit. b art. 12 ust. 1 od 1.01.2027: najem, dzierżawa i własność intelektualna od podmiotu powiązanego.
+RYCZALT_STAWKA_PKT_1B = "ryczalt_stawka_pkt_1b"
+#: Punkt 4 art. 12 ust. 1: stawka do progu i od nadwyżki ponad próg, oraz od 1.01.2027 od nadwyżki dla podmiotu powiązanego.
+RYCZALT_STAWKA_PKT_4_NISKA = "ryczalt_stawka_pkt_4_niska"
+RYCZALT_STAWKA_PKT_4_WYSOKA = "ryczalt_stawka_pkt_4_wysoka"
+RYCZALT_STAWKA_PKT_4_POWIAZANY = "ryczalt_stawka_pkt_4_powiazany"
+RYCZALT_PROG_PKT_4 = "ryczalt_prog_pkt_4"
 
 #: Odsetki ustawowe za opóźnienie w transakcjach handlowych dla
 #: dłużnika, który NIE jest podmiotem publicznym będącym podmiotem
@@ -389,6 +419,13 @@ FGSP_STAWKA = "fgsp_stawka"
 #: Roczny limit dochodu/przychodu dla Małego ZUS Plus (art. 18c ust. 1
 #: i ust. 7 u.s.u.s.), proporcjonalny do dni prowadzenia działalności.
 ZUS_MZP_LIMIT_ROCZNEJ_BAZY = "zus_mzp_limit_rocznej_bazy"
+#: Wpłata podstawowa PPK finansowana przez podmiot zatrudniający (art. 26 ust. 1
+#: ustawy o pracowniczych planach kapitałowych): 1,5% wynagrodzenia, czyli podstawy
+#: wymiaru E/R (art. 2 pkt 40 tej ustawy).
+PPK_WPLATA_PRACODAWCY_STAWKA = "ppk_wplata_pracodawcy_stawka"
+#: Wpłata podstawowa PPK finansowana przez uczestnika (art. 27 ust. 1): 2% wynagrodzenia.
+#: Obniżenie do 0,5% (art. 27 ust. 2) wymaga deklaracji, której program nie przyjmuje.
+PPK_WPLATA_UCZESTNIKA_STAWKA = "ppk_wplata_uczestnika_stawka"
 # --- środki trwałe: Wykaz stawek amortyzacyjnych (załącznik nr 1 do ustawy o PIT) ---
 #
 # Wiersz wiąże symbol KŚT ze stawką. Stawka obowiązuje wszystkie symbole pod nią w tabeli
@@ -589,6 +626,8 @@ KOREKTA_PROG_UZASADNIENIA = "korekta_prog_uzasadnienia"
 #: Limity prezentów o małej wartości, art. 7 ust. 4 ustawy o VAT (dokument wewnętrzny w `rejestr_vat`).
 VAT_PREZENT_LIMIT_ROCZNY_EWIDENCJA = "vat_prezent_limit_roczny_ewidencja"
 VAT_PREZENT_LIMIT_JEDNOSTKOWY = "vat_prezent_limit_jednostkowy"
+#: Próg sprzedaży na rzecz osób fizycznych nieprowadzących działalności, od którego zwolnienie z obowiązku kas przestaje działać (rozporządzenie DU/2024/1902).
+KASY_LIMIT_SPRZEDAZY_KONSUMENTOM = "kasy_limit_sprzedazy_konsumentom"
 REGULY: tuple[Regula, ...] = (
     # Art. 7 ust. 4 pkt 1 ustawy o VAT (t.j. Dz.U. 2026 poz. 1263, stan prawny na 15.12.2026): prezent o małej
     # wartości przekazany na cele działalności wyłączony z art. 7 ust. 2, gdy łączna wartość prezentów tej
@@ -627,6 +666,31 @@ REGULY: tuple[Regula, ...] = (
         ),
         podstawy=(
             Podstawa("DU/2004/535", "art. 7 ust. 4 pkt 2"),
+        ),
+    ),
+    # § 3 ust. 1 pkt 1 rozporządzenia w sprawie zwolnień z obowiązku prowadzenia ewidencji sprzedaży przy
+    # zastosowaniu kas rejestrujących (DU/2024/1902, w mocy od 1.01.2025): zwolnienie przysługuje, gdy wartość
+    # sprzedaży na rzecz osób fizycznych nieprowadzących działalności w poprzednim roku nie przekroczyła 20 000 zł.
+    # Samo zwolnienie wygasa najpóźniej 31.12.2027 (§ 3 ust. 1). Próg ma tę samą datę końcową co
+    # zwolnienie, bo bramka raportu kasy sprawdza obowiązywanie reguły, a po wygaśnięciu zwolnienia
+    # nie wolno zakładać, że próg obowiązuje dalej.
+    # Zakres ROCZNY: próg jest porównywany z sumą roku poprzedniego, a nie z miesięcznym stemplem.
+    Regula(
+        klucz=KASY_LIMIT_SPRZEDAZY_KONSUMENTOM,
+        wartosc=Decimal("20000.00"),
+        obowiazuje_od=date(2025, 1, 1),
+        obowiazuje_do=date(2027, 12, 31),
+        zakres=ZAKRES_ROCZNY,
+        zrodlo=(
+            "§ 3 ust. 1 pkt 1 rozporządzenia Ministra Finansów w sprawie zwolnień z obowiązku prowadzenia "
+            "ewidencji sprzedaży przy zastosowaniu kas rejestrujących (DU/2024/1902): sprzedaż na rzecz osób "
+            "fizycznych nieprowadzących działalności w poprzednim roku podatkowym nieprzekraczająca 20 000 zł, "
+            "nie dłużej niż do 31 grudnia 2027 r. Utrata zwolnienia po § 5 ust. 1 pkt 1 (dwa miesiące po miesiącu "
+            "przekroczenia). Stan prawny sprawdzony w ELI na 2026 r.: akt zmieniający DU/2026/420 nie zmienia § 3."
+        ),
+        podstawy=(
+            Podstawa("DU/2024/1902", "§ 3 ust. 1 pkt 1"),
+            Podstawa("DU/2024/1902", "§ 5 ust. 1 pkt 1"),
         ),
     ),
     # Art. 17c ust. 5 ustawy o świadczeniach rodzinnych (t.j. Dz.U. 2026 poz. 1240, stan prawny na 5.08.2026):
@@ -1927,6 +1991,81 @@ REGULY: tuple[Regula, ...] = (
         ),
     ),
     Regula(
+        klucz=CHOROBOWE_LIMIT_DNI,
+        wartosc=Decimal("33"),
+        obowiazuje_od=date(2026, 1, 1),
+        obowiazuje_do=None,
+        zrodlo=(
+            "art. 92 § 1 pkt 1 Kodeksu pracy (t.j. Dz.U. 2026 poz. 1245): 33 dni w roku "
+            "kalendarzowym z 80 % wynagrodzenia. Stan tekstu: DU/2026/1245, bez zmian tej jednostki w 2027 r."
+        ),
+        zakres=ZAKRES_ROCZNY,
+        podstawy=(
+            Podstawa("DU/1974/141", "art. 92 § 1 pkt 1"),
+        ),
+    ),
+    Regula(
+        klucz=CHOROBOWE_LIMIT_DNI_PO_50,
+        wartosc=Decimal("14"),
+        obowiazuje_od=date(2026, 1, 1),
+        obowiazuje_do=None,
+        zrodlo=(
+            "art. 92 § 1 pkt 1 i § 5 Kodeksu pracy (t.j. Dz.U. 2026 poz. 1245): 14 dni w roku "
+            "kalendarzowym dla pracownika, który ukończył 50 lat, w latach po roku ukończenia. "
+            "Stan tekstu: DU/2026/1245, bez zmian tej jednostki w 2027 r."
+        ),
+        zakres=ZAKRES_ROCZNY,
+        podstawy=(
+            Podstawa("DU/1974/141", "art. 92 § 1 pkt 1"),
+            Podstawa("DU/1974/141", "art. 92 § 5"),
+        ),
+    ),
+    Regula(
+        klucz=CIT_STRATA_UDZIAL_ROCZNY,
+        wartosc=Decimal("0.5"),
+        obowiazuje_od=date(2026, 1, 1),
+        obowiazuje_do=None,
+        zrodlo=(
+            "art. 7 ust. 5 pkt 1 ustawy o CIT (t.j. Dz.U. 2026 poz. 554): kwota odliczenia "
+            "straty w roku nie może przekroczyć 50% jej wysokości. Zakres dat od 1.01.2026 "
+            "jak w zleceniu wdrożenia; tekst ustawy w tej sesji nie był sprawdzany ponownie."
+        ),
+        zakres=ZAKRES_CIT,
+        podstawy=(
+            Podstawa("DU/1992/86", "art. 7 ust. 5 pkt 1"),
+        ),
+    ),
+    Regula(
+        klucz=CIT_STRATA_LIMIT_JEDNORAZOWY,
+        wartosc=Decimal("5000000"),
+        obowiazuje_od=date(2026, 1, 1),
+        obowiazuje_do=None,
+        zrodlo=(
+            "art. 7 ust. 5 pkt 2 ustawy o CIT (t.j. Dz.U. 2026 poz. 554): jednorazowe "
+            "odliczenie straty do 5 000 000 zł w jednym z pięciu lat. Zakres dat jak przy "
+            "CIT_STRATA_UDZIAL_ROCZNY; tekst ustawy w tej sesji nie był sprawdzany ponownie."
+        ),
+        zakres=ZAKRES_CIT,
+        podstawy=(
+            Podstawa("DU/1992/86", "art. 7 ust. 5 pkt 2"),
+        ),
+    ),
+    Regula(
+        klucz=CIT_STRATA_LATA,
+        wartosc=Decimal("5"),
+        obowiazuje_od=date(2026, 1, 1),
+        obowiazuje_do=None,
+        zrodlo=(
+            "art. 7 ust. 5 ustawy o CIT (t.j. Dz.U. 2026 poz. 554): odliczenie w pięciu "
+            "kolejnych latach podatkowych po roku powstania straty. Zakres dat jak przy "
+            "CIT_STRATA_UDZIAL_ROCZNY; tekst ustawy w tej sesji nie był sprawdzany ponownie."
+        ),
+        zakres=ZAKRES_CIT,
+        podstawy=(
+            Podstawa("DU/1992/86", "art. 7 ust. 5"),
+        ),
+    ),
+    Regula(
         klucz=CIT_STAWKA_PODSTAWOWA,
         wartosc=Decimal("0.19"),
         obowiazuje_od=date(2004, 1, 1),
@@ -1985,6 +2124,153 @@ REGULY: tuple[Regula, ...] = (
         zakres=ZAKRES_CIT,
         podstawy=(
             Podstawa("DU/1992/86", "art. 19 ust. 1 pkt 2 lit. a"),
+        ),
+    ),
+    Regula(
+        klucz=UOR_MIKRO_AKTYWA_ZL,
+        wartosc=Decimal("2000000"),
+        obowiazuje_od=date(2016, 1, 1),
+        obowiazuje_do=None,
+        zrodlo=(
+            "ustawa z 29.09.1994 o rachunkowości, art. 3 ust. 1 pkt 1a lit. a: suma aktywów "
+            "bilansu jednostki mikro, 2 000 000 zł na koniec roku obrotowego. Wartość z tekstu "
+            "jednolitego z ELI (DU/1994/591, t.j. DU/2026/522, sprawdzone 16.12.2026). Data "
+            "obowiazuje_od to przyjęty początek 1.01.2016, NIE potwierdzona w tekście: przed "
+            "użyciem dla lat wcześniejszych trzeba ją ustalić z nowelizacji tego przepisu."
+        ),
+        zakres=ZAKRES_INFORMACYJNY,
+        podstawy=(Podstawa("DU/1994/591", "art. 3 ust. 1 pkt 1a lit. a"),),
+    ),
+    Regula(
+        klucz=UOR_MIKRO_PRZYCHODY_ZL,
+        wartosc=Decimal("4000000"),
+        obowiazuje_od=date(2016, 1, 1),
+        obowiazuje_do=None,
+        zrodlo=(
+            "ustawa o rachunkowości, art. 3 ust. 1 pkt 1a lit. b: przychody netto ze sprzedaży "
+            "towarów i produktów jednostki mikro, 4 000 000 zł za rok obrotowy. Tekst jednolity "
+            "z ELI (DU/1994/591, t.j. DU/2026/522, sprawdzone 16.12.2026). Data obowiazuje_od "
+            "jak w regule aktywów mikro: przyjęte 1.01.2016, do potwierdzenia."
+        ),
+        zakres=ZAKRES_INFORMACYJNY,
+        podstawy=(Podstawa("DU/1994/591", "art. 3 ust. 1 pkt 1a lit. b"),),
+    ),
+    Regula(
+        klucz=UOR_MIKRO_ZATRUDNIENIE,
+        wartosc=Decimal("10"),
+        obowiazuje_od=date(2016, 1, 1),
+        obowiazuje_do=None,
+        zrodlo=(
+            "ustawa o rachunkowości, art. 3 ust. 1 pkt 1a lit. c: średnioroczne zatrudnienie "
+            "w przeliczeniu na pełne etaty jednostki mikro, 10 osób. Tekst jednolity z ELI "
+            "(DU/1994/591, t.j. DU/2026/522, sprawdzone 16.12.2026). Data obowiazuje_od jak w "
+            "regule aktywów mikro: przyjęte 1.01.2016, do potwierdzenia."
+        ),
+        zakres=ZAKRES_INFORMACYJNY,
+        podstawy=(Podstawa("DU/1994/591", "art. 3 ust. 1 pkt 1a lit. c"),),
+    ),
+    Regula(
+        klucz=UOR_MALA_AKTYWA_ZL,
+        wartosc=Decimal("33000000"),
+        obowiazuje_od=date(2016, 1, 1),
+        obowiazuje_do=None,
+        zrodlo=(
+            "ustawa o rachunkowości, art. 3 ust. 1 pkt 1b lit. a: suma aktywów bilansu jednostki "
+            "małej, 33 000 000 zł na koniec roku obrotowego. Tekst jednolity z ELI (DU/1994/591, "
+            "t.j. DU/2026/522, sprawdzone 16.12.2026). Data obowiazuje_od jak w regule mikro: "
+            "przyjęte 1.01.2016, do potwierdzenia."
+        ),
+        zakres=ZAKRES_INFORMACYJNY,
+        podstawy=(Podstawa("DU/1994/591", "art. 3 ust. 1 pkt 1b lit. a"),),
+    ),
+    Regula(
+        klucz=UOR_MALA_PRZYCHODY_ZL,
+        wartosc=Decimal("66000000"),
+        obowiazuje_od=date(2016, 1, 1),
+        obowiazuje_do=None,
+        zrodlo=(
+            "ustawa o rachunkowości, art. 3 ust. 1 pkt 1b lit. b: przychody netto ze sprzedaży "
+            "towarów i produktów jednostki małej, 66 000 000 zł za rok obrotowy. Tekst jednolity "
+            "z ELI (DU/1994/591, t.j. DU/2026/522, sprawdzone 16.12.2026). Data obowiazuje_od "
+            "jak w regule mikro: przyjęte 1.01.2016, do potwierdzenia."
+        ),
+        zakres=ZAKRES_INFORMACYJNY,
+        podstawy=(Podstawa("DU/1994/591", "art. 3 ust. 1 pkt 1b lit. b"),),
+    ),
+    Regula(
+        klucz=UOR_MALA_ZATRUDNIENIE,
+        wartosc=Decimal("50"),
+        obowiazuje_od=date(2016, 1, 1),
+        obowiazuje_do=None,
+        zrodlo=(
+            "ustawa o rachunkowości, art. 3 ust. 1 pkt 1b lit. c: średnioroczne zatrudnienie "
+            "w przeliczeniu na pełne etaty jednostki małej, 50 osób. Tekst jednolity z ELI "
+            "(DU/1994/591, t.j. DU/2026/522, sprawdzone 16.12.2026). Data obowiazuje_od jak w "
+            "regule mikro: przyjęte 1.01.2016, do potwierdzenia."
+        ),
+        zakres=ZAKRES_INFORMACYJNY,
+        podstawy=(Podstawa("DU/1994/591", "art. 3 ust. 1 pkt 1b lit. c"),),
+    ),
+    Regula(
+        klucz=UOR_BADANIE_AKTYWA_EURO,
+        wartosc=Decimal("3125000"),
+        obowiazuje_od=date(2016, 1, 1),
+        obowiazuje_do=None,
+        zrodlo=(
+            "ustawa o rachunkowości, art. 64 ust. 1 pkt 4 lit. b: suma aktywów bilansu "
+            "równowartość co najmniej 3 125 000 euro, przeliczona kursem NBP z dnia bilansowego "
+            "(art. 3 ust. 2). Tekst jednolity z ELI (DU/1994/591, t.j. DU/2026/522, sprawdzone "
+            "16.12.2026). Data obowiazuje_od jak w regule mikro: przyjęte 1.01.2016, do potwierdzenia."
+        ),
+        zakres=ZAKRES_INFORMACYJNY,
+        podstawy=(Podstawa("DU/1994/591", "art. 64 ust. 1 pkt 4 lit. b"),),
+    ),
+    Regula(
+        klucz=UOR_BADANIE_PRZYCHODY_EURO,
+        wartosc=Decimal("6250000"),
+        obowiazuje_od=date(2016, 1, 1),
+        obowiazuje_do=None,
+        zrodlo=(
+            "ustawa o rachunkowości, art. 64 ust. 1 pkt 4 lit. c: przychody netto ze sprzedaży "
+            "towarów i produktów co najmniej 6 250 000 euro, przeliczone kursem NBP z dnia "
+            "bilansowego (art. 3 ust. 2). Tekst jednolity z ELI (DU/1994/591, t.j. DU/2026/522, "
+            "sprawdzone 16.12.2026). Data obowiazuje_od jak w regule mikro: przyjęte 1.01.2016, "
+            "do potwierdzenia."
+        ),
+        zakres=ZAKRES_INFORMACYJNY,
+        podstawy=(Podstawa("DU/1994/591", "art. 64 ust. 1 pkt 4 lit. c"),),
+    ),
+    Regula(
+        klucz=UOR_BADANIE_ZATRUDNIENIE,
+        wartosc=Decimal("50"),
+        obowiazuje_od=date(2016, 1, 1),
+        obowiazuje_do=None,
+        zrodlo=(
+            "ustawa o rachunkowości, art. 64 ust. 1 pkt 4 lit. a: średnioroczne zatrudnienie "
+            "w przeliczeniu na pełne etaty co najmniej 50 osób w poprzednim roku obrotowym. "
+            "Tekst jednolity z ELI (DU/1994/591, t.j. DU/2026/522, sprawdzone 16.12.2026). Data "
+            "obowiazuje_od jak w regule mikro: przyjęte 1.01.2016, do potwierdzenia."
+        ),
+        zakres=ZAKRES_INFORMACYJNY,
+        podstawy=(Podstawa("DU/1994/591", "art. 64 ust. 1 pkt 4 lit. a"),),
+    ),
+    Regula(
+        klucz=CIT_PROG_NIE_WPLACANIA_ZALICZKI,
+        wartosc=Decimal("1000"),
+        obowiazuje_od=date(2026, 3, 18),
+        obowiazuje_do=None,
+        zrodlo=(
+            "art. 25 ust. 18 ustawy o podatku dochodowym od osób prawnych "
+            "(t.j. Dz.U. 2026 poz. 554, stan prawny na 18.03.2026): podatnicy mogą nie "
+            "wpłacać zaliczki, jeżeli podatek należny od dochodu od początku roku "
+            "pomniejszony o sumę zaliczek wpłaconych nie przekracza 1000 zł. Przekroczenie "
+            "progu oznacza wpłatę całej różnicy. Tekst nie podaje daty wejścia tego ustępu, "
+            "więc okno zaczyna się od daty stanu prawnego tekstu jednolitego; przed tą datą "
+            "program nie zwalnia z wpłaty."
+        ),
+        zakres=ZAKRES_CIT,
+        podstawy=(
+            Podstawa("DU/1992/86", "art. 25 ust. 18"),
         ),
     ),
     Regula(
@@ -2220,6 +2506,88 @@ REGULY: tuple[Regula, ...] = (
             Podstawa("DU/1998/930", "art. 12 ust. 1 pkt 7"),
         ),
     ),
+    # Punkt 1 lit. b od 1.01.2027 (Dz.U. 2026 poz. 1585 art. 3 pkt 3 lit. a): najem, dzierżawa
+    # i własność intelektualna od podmiotu powiązanego, 17%. Przed 2027 tej części nie ma.
+    Regula(
+        klucz=RYCZALT_STAWKA_PKT_1B,
+        wartosc=Decimal("0.17"),
+        obowiazuje_od=date(2027, 1, 1),
+        obowiazuje_do=None,
+        zrodlo=(
+            "art. 12 ust. 1 pkt 1 lit. b ustawy o zryczałtowanym podatku dochodowym w brzmieniu z "
+            "art. 3 pkt 3 lit. a ustawy z 5.11.2026 (Dz.U. 2026 poz. 1585): 17% przychodów z tytułu "
+            "umowy najmu, dzierżawy lub umowy o podobnym charakterze, własności intelektualnej i "
+            "podobnych produktów, zawartej z podmiotem powiązanym. Stosuje się do przychodów od "
+            "1.01.2027 (art. 4 ust. 1)."
+        ),
+        zakres=ZAKRES_INFORMACYJNY,
+        podstawy=(
+            Podstawa("DU/1998/930", "art. 12 ust. 1 pkt 1 lit. b"),
+        ),
+    ),
+    # Punkt 4: 8,5% przychodów do progu, 12,5% od nadwyżki. Próg 100 000 zł liczy się narastająco
+    # w roku z przychodów punktu 4. Od 1.01.2027 nadwyżka od podmiotu powiązanego to 15%.
+    Regula(
+        klucz=RYCZALT_STAWKA_PKT_4_NISKA,
+        wartosc=Decimal("0.085"),
+        obowiazuje_od=date(2022, 1, 1),
+        obowiazuje_do=None,
+        zrodlo=(
+            "art. 12 ust. 1 pkt 4 ustawy o zryczałtowanym podatku dochodowym (Dz.U. 2025 poz. 843; "
+            "w 2026 r. bez zmian wg Dz.U. 2026 poz. 779, 1098 i 1541): 8,5% przychodów do kwoty "
+            "100 000 zł. Początek 2022-01-01 to początek kodowanego stanu prawnego."
+        ),
+        zakres=ZAKRES_INFORMACYJNY,
+        podstawy=(
+            Podstawa("DU/1998/930", "art. 12 ust. 1 pkt 4"),
+        ),
+    ),
+    Regula(
+        klucz=RYCZALT_STAWKA_PKT_4_WYSOKA,
+        wartosc=Decimal("0.125"),
+        obowiazuje_od=date(2022, 1, 1),
+        obowiazuje_do=None,
+        zrodlo=(
+            "art. 12 ust. 1 pkt 4 ustawy o zryczałtowanym podatku dochodowym (Dz.U. 2025 poz. 843): "
+            "12,5% przychodów od nadwyżki ponad kwotę 100 000 zł. Początek 2022-01-01 to początek "
+            "kodowanego stanu prawnego."
+        ),
+        zakres=ZAKRES_INFORMACYJNY,
+        podstawy=(
+            Podstawa("DU/1998/930", "art. 12 ust. 1 pkt 4"),
+        ),
+    ),
+    Regula(
+        klucz=RYCZALT_STAWKA_PKT_4_POWIAZANY,
+        wartosc=Decimal("0.15"),
+        obowiazuje_od=date(2027, 1, 1),
+        obowiazuje_do=None,
+        zrodlo=(
+            "art. 12 ust. 1 pkt 4 ustawy o zryczałtowanym podatku dochodowym w brzmieniu z art. 3 "
+            "pkt 3 lit. a ustawy z 5.11.2026 (Dz.U. 2026 poz. 1585): 15% przychodów od nadwyżki "
+            "ponad kwotę 100 000 zł uzyskanych od podmiotu powiązanego. Stosuje się do przychodów od "
+            "1.01.2027 (art. 4 ust. 1)."
+        ),
+        zakres=ZAKRES_INFORMACYJNY,
+        podstawy=(
+            Podstawa("DU/1998/930", "art. 12 ust. 1 pkt 4"),
+        ),
+    ),
+    Regula(
+        klucz=RYCZALT_PROG_PKT_4,
+        wartosc=Decimal("100000"),
+        obowiazuje_od=date(2022, 1, 1),
+        obowiazuje_do=None,
+        zrodlo=(
+            "art. 12 ust. 1 pkt 4 ustawy o zryczałtowanym podatku dochodowym (Dz.U. 2025 poz. 843): kwota "
+            "100 000 zł, od której stawka rośnie z 8,5% do 12,5%, liczona narastająco w roku podatkowym. "
+            "Początek 2022-01-01 to początek kodowanego stanu prawnego."
+        ),
+        zakres=ZAKRES_INFORMACYJNY,
+        podstawy=(
+            Podstawa("DU/1998/930", "art. 12 ust. 1 pkt 4"),
+        ),
+    ),
     Regula(
         klucz=ODSETEKI_HANDLOWE_STOPA,
         wartosc=Decimal("0.1575"),
@@ -2349,6 +2717,37 @@ REGULY: tuple[Regula, ...] = (
         podstawy=(
             Podstawa("DU/2013/403", "art. 11c"),
             Podstawa("MP/2026/642", "pkt 2"),
+        ),
+    ),
+    # Stawki wpłat PPK są w ustawie, nie w ogłoszeniu, więc okno bezterminowe. Ustawa wchodzi
+    # w życie 1.01.2019 (art. 144); od tej daty wpłata podstawowa wynosi 1,5% (art. 26 ust. 1).
+    Regula(
+        klucz=PPK_WPLATA_PRACODAWCY_STAWKA,
+        wartosc=Decimal("0.015"),
+        obowiazuje_od=date(2019, 1, 1),
+        obowiazuje_do=None,
+        zrodlo=(
+            "art. 26 ust. 1 ustawy o pracowniczych planach kapitałowych (Dz.U. 2026 poz. 192, "
+            "t.j.): wpłata podstawowa finansowana przez podmiot zatrudniający wynosi 1,5% "
+            "wynagrodzenia (art. 2 pkt 40: podstawa wymiaru E/R bez limitu 30-krotności). "
+            "Wpłaty finansowane przez podmiot zatrudniający nie wchodzą do podstawy E/R (art. 26 ust. 5)"
+        ),
+        podstawy=(
+            Podstawa("DU/2018/2215", "art. 26 ust. 1"),
+        ),
+    ),
+    Regula(
+        klucz=PPK_WPLATA_UCZESTNIKA_STAWKA,
+        wartosc=Decimal("0.02"),
+        obowiazuje_od=date(2019, 1, 1),
+        obowiazuje_do=None,
+        zrodlo=(
+            "art. 27 ust. 1 ustawy o pracowniczych planach kapitałowych (Dz.U. 2026 poz. 192, "
+            "t.j.): wpłata podstawowa finansowana przez uczestnika PPK wynosi 2% wynagrodzenia; "
+            "potrącana z wynagrodzenia po opodatkowaniu (art. 27 ust. 9)"
+        ),
+        podstawy=(
+            Podstawa("DU/2018/2215", "art. 27 ust. 1"),
         ),
     ),
     Regula(
@@ -2774,7 +3173,15 @@ GDZIE_SZUKAC: dict[str, str] = {
     PIT_STRATA_UDZIAL_ROCZNY: "art. 9 ust. 3 pkt 1 i 2 ustawy o PIT (udział 50% straty w roku)",
     PIT_STRATA_LIMIT_JEDNORAZOWY: "art. 9 ust. 3 pkt 2 ustawy o PIT (limit jednorazowego odliczenia)",
     PIT_STRATA_LATA: "art. 9 ust. 3 pkt 1 i 2 ustawy o PIT (liczba lat odliczenia straty)",
+    CIT_STRATA_UDZIAL_ROCZNY: "art. 7 ust. 5 pkt 1 ustawy o CIT (udział 50% straty w roku)",
+    CIT_STRATA_LIMIT_JEDNORAZOWY: "art. 7 ust. 5 pkt 2 ustawy o CIT (limit jednorazowego odliczenia)",
+    CIT_STRATA_LATA: "art. 7 ust. 5 ustawy o CIT (liczba lat odliczenia straty)",
     CIT_STAWKA_PODSTAWOWA: "art. 19 ust. 1 ustawy o CIT",
+    CHOROBOWE_LIMIT_DNI: "art. 92 § 1 pkt 1 Kodeksu pracy (33 dni w roku kalendarzowym)",
+    CHOROBOWE_LIMIT_DNI_PO_50: (
+        "art. 92 § 1 pkt 1 i § 5 Kodeksu pracy (14 dni w roku kalendarzowym dla pracownika, "
+        "który ukończył 50 lat, w latach po roku ukończenia 50 lat)"
+    ),
     MINIMALNE_WYNAGRODZENIE: (
         "rozporządzenie Rady Ministrów o minimalnym wynagrodzeniu na dany "
         "rok kalendarzowy (Dziennik Ustaw)"
@@ -2865,8 +3272,19 @@ GDZIE_SZUKAC: dict[str, str] = {
     ),
     CIT_STAWKA_OBNIZONA: "art. 19 ust. 1 ustawy o CIT",
     CIT_LIMIT_PRZYCHODOW_EURO: "art. 19 ust. 1 pkt 2 lit. a ustawy o CIT",
+    UOR_MIKRO_AKTYWA_ZL: "art. 3 ust. 1 pkt 1a lit. a ustawy o rachunkowości (suma aktywów mikro)",
+    UOR_MIKRO_PRZYCHODY_ZL: "art. 3 ust. 1 pkt 1a lit. b ustawy o rachunkowości (przychody mikro)",
+    UOR_MIKRO_ZATRUDNIENIE: "art. 3 ust. 1 pkt 1a lit. c ustawy o rachunkowości (zatrudnienie mikro)",
+    UOR_MALA_AKTYWA_ZL: "art. 3 ust. 1 pkt 1b lit. a ustawy o rachunkowości (suma aktywów małej)",
+    UOR_MALA_PRZYCHODY_ZL: "art. 3 ust. 1 pkt 1b lit. b ustawy o rachunkowości (przychody małej)",
+    UOR_MALA_ZATRUDNIENIE: "art. 3 ust. 1 pkt 1b lit. c ustawy o rachunkowości (zatrudnienie małej)",
+    UOR_BADANIE_AKTYWA_EURO: "art. 64 ust. 1 pkt 4 lit. b ustawy o rachunkowości (aktywa do badania)",
+    UOR_BADANIE_PRZYCHODY_EURO: "art. 64 ust. 1 pkt 4 lit. c ustawy o rachunkowości (przychody do badania)",
+    UOR_BADANIE_ZATRUDNIENIE: "art. 64 ust. 1 pkt 4 lit. a ustawy o rachunkowości (zatrudnienie do badania)",
+    CIT_PROG_NIE_WPLACANIA_ZALICZKI: "art. 25 ust. 18 ustawy o CIT",
     VAT_PREZENT_LIMIT_ROCZNY_EWIDENCJA: "art. 7 ust. 4 pkt 1 ustawy o VAT (100 zł bez podatku w roku)",
     VAT_PREZENT_LIMIT_JEDNOSTKOWY: "art. 7 ust. 4 pkt 2 ustawy o VAT (20 zł jednostkowej ceny nabycia)",
+    KASY_LIMIT_SPRZEDAZY_KONSUMENTOM: "§ 3 ust. 1 pkt 1 rozporządzenia DU/2024/1902 (20 000 zł sprzedaży konsumentom w roku)",
     LIMIT_ZWOLNIENIA_VAT_ART113: (
         "art. 113 ust. 1 ustawy o VAT (limit zwolnienia podmiotowego; "
         "tekst jednolity Dz.U. 2026 poz. 1263)"
@@ -2887,6 +3305,19 @@ GDZIE_SZUKAC: dict[str, str] = {
     RYCZALT_STAWKA_PKT_5: "art. 12 ust. 1 pkt 5 ustawy o zryczałtowanym podatku dochodowym (stawka 8,5%)",
     RYCZALT_STAWKA_PKT_6: "art. 12 ust. 1 pkt 6 ustawy o zryczałtowanym podatku dochodowym (stawka 5,5%)",
     RYCZALT_STAWKA_PKT_7: "art. 12 ust. 1 pkt 7 ustawy o zryczałtowanym podatku dochodowym (stawka 3%)",
+    PPK_WPLATA_PRACODAWCY_STAWKA: (
+        "art. 26 ust. 1 ustawy o pracowniczych planach kapitałowych (wpłata podstawowa "
+        "podmiotu zatrudniającego, 1,5%)"
+    ),
+    PPK_WPLATA_UCZESTNIKA_STAWKA: (
+        "art. 27 ust. 1 ustawy o pracowniczych planach kapitałowych (wpłata podstawowa "
+        "uczestnika, 2%)"
+    ),
+    RYCZALT_STAWKA_PKT_1B: "art. 12 ust. 1 pkt 1 lit. b ustawy o zryczałtowanym podatku dochodowym (stawka 17%, od 2027)",
+    RYCZALT_STAWKA_PKT_4_NISKA: "art. 12 ust. 1 pkt 4 ustawy o zryczałtowanym podatku dochodowym (stawka 8,5% do progu)",
+    RYCZALT_STAWKA_PKT_4_WYSOKA: "art. 12 ust. 1 pkt 4 ustawy o zryczałtowanym podatku dochodowym (stawka 12,5% od nadwyżki)",
+    RYCZALT_STAWKA_PKT_4_POWIAZANY: "art. 12 ust. 1 pkt 4 ustawy o zryczałtowanym podatku dochodowym (stawka 15% od nadwyżki, podmiot powiązany, od 2027)",
+    RYCZALT_PROG_PKT_4: "art. 12 ust. 1 pkt 4 ustawy o zryczałtowanym podatku dochodowym (próg 100 000 zł)",
     ODSETEKI_HANDLOWE_STOPA: (
         "obwieszczenie w sprawie wysokości odsetek ustawowych za "
         "opóźnienie w transakcjach handlowych (Monitor Polski, na "
@@ -3071,6 +3502,10 @@ class StanKlucza:
         """Ostatni dzień, na który program zna wartość. `None` = bezterminowa."""
         return self.ostatnia_zakodowana.obowiazuje_do
 
+    def przed_poczatkiem(self, na_dzien: date) -> bool:
+        """Dzień sprzed pierwszej zakodowanej reguły klucza: przepis jeszcze nie obowiązuje."""
+        return na_dzien < self.pierwsza_zakodowana.obowiazuje_od
+
     def przepisow_jeszcze_nie_znamy(self, na_dzien: date) -> bool:
         """Czy brak reguły znaczy NIEWIEDZĘ, a nie decyzję.
 
@@ -3141,11 +3576,17 @@ def inwentarz(na_dzien: date) -> tuple[StanKlucza, ...]:
 
 
 def brakujace(na_dzien: date) -> tuple[str, ...]:
-    """Klucze, dla których program NIE zna wartości na ten dzień.
+    """Klucze, dla których program NIE zna wartości na ten dzień i których przepis już obowiązuje.
 
     Pusta krotka znaczy „na ten dzień program policzy"; niepusta znaczy
-    „odmówi, i to są brakujące przepisy"."""
-    return tuple(s.klucz for s in inwentarz(na_dzien) if not s.znana)
+    „odmówi, i to są brakujące przepisy". Klucz, którego pierwsza reguła zaczyna się później, nie
+    jest brakiem na wcześniejszy dzień: rok bez jego wartości nie staje się przez to nieliczalny. Wyliczenie
+    dla takiego klucza i tak odmawia (`wartosc`), a wydruk gotowości pokazuje go osobno."""
+    return tuple(
+        s.klucz
+        for s in inwentarz(na_dzien)
+        if not s.znana and not s.przed_poczatkiem(na_dzien)
+    )
 
 
 def nieznane_przepisy(na_dzien: date) -> tuple[str, ...]:
@@ -3176,14 +3617,23 @@ def raport_gotowosci(na_dzien: date) -> tuple[str, ...]:
     całego CLI."""
     stany = inwentarz(na_dzien)
     braki = [s for s in stany if not s.znana]
+    # Klucz, którego pierwsza reguła zaczyna się później (np. punkt 1 lit. b od 2027 r.), nie jest
+    # brakiem na dzień wcześniejszy: program go wtedy nie potrzebuje. Odmowa wyliczenia dotyczy tylko
+    # kluczy, dla których przepis na ten okres jeszcze nie jest zakodowany.
+    do_zdobycia = [s for s in braki if s.przepisow_jeszcze_nie_znamy(na_dzien)]
 
     wiersze: list[str] = [
         f"Gotowość reguł przepisowych na dzień {na_dzien.isoformat()}",
     ]
-    if braki:
+    if do_zdobycia:
         wiersze.append(
-            f"BRAKUJE {len(braki)} z {len(stany)} kluczy — na ten dzień program "
+            f"BRAKUJE {len(do_zdobycia)} z {len(stany)} kluczy — na ten dzień program "
             "ODMÓWI wyliczenia zamiast policzyć starą stawką."
+        )
+    elif braki:
+        wiersze.append(
+            "Wszystkie kluczy obowiązujące na ten dzień mają wartość; "
+            f"{len(braki)} z {len(stany)} zaczyna się później i na ten dzień nie jest potrzebne."
         )
     else:
         wiersze.append(
@@ -3195,6 +3645,13 @@ def raport_gotowosci(na_dzien: date) -> tuple[str, ...]:
         if biezaca is not None:
             wiersze.append(f"\n  ZNANA  {stan.klucz} = {biezaca.wartosc}")
             wiersze.append(f"         okres: {biezaca.opis_okresu}")
+        elif stan.przed_poczatkiem(na_dzien):
+            # Przepis jeszcze nie obowiązuje, więc brak wartości nie jest brakiem ani zadaniem.
+            wiersze.append(f"\n  PRZED  {stan.klucz}")
+            wiersze.append(
+                "         przyczyna: przepis obowiązuje od "
+                f"{stan.pierwsza_zakodowana.obowiazuje_od.isoformat()} — na ten dzień nie dotyczy"
+            )
         else:
             wiersze.append(f"\n  BRAK   {stan.klucz}")
             # Bez tej linijki oba rodzaje braku wyglądają identycznie, a

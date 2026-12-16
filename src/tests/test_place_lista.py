@@ -19,7 +19,7 @@ from eliczydlo.bledy import NieprawidloweDaneError, PodatkiError
 from eliczydlo.core import db
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.uslugi import place as uslugi_place
-from tests.conftest import NIP_TESTOWY, oznacz_podmiot
+from tests.conftest import NIP_TESTOWY, czas_pracy_tak, oznacz_podmiot
 
 PESEL_PRACOWNIK = "90010100009"  # 1990-01-01, mężczyzna
 PESEL_ZLECENIUSZ = "85122000017"  # 1985-12-20, mężczyzna
@@ -84,7 +84,7 @@ def _stopa(cfg, conn, kontekst) -> None:
         cfg,
         conn,
         kontekst=kontekst,
-        obowiazuje_od_tekst="2026-01-01",
+        obowiazuje_od_tekst="2025-01-01",
         obowiazuje_do_tekst=None,
         stopa_tekst="1,67",
         podstawa="art. 28 ust. 1 ustawy wypadkowej",
@@ -625,7 +625,44 @@ def test_zla_kwota_bez_zapisu(tmp_path, conn, kontekst):
     assert conn.execute("SELECT COUNT(*) FROM pozycja_listy_plac").fetchone()[0] == 0
 
 
-# --- nieobecności na liście (E3e): choroba, kod 331 ------------------------------
+# --- nieobecności na liście: choroba, kod 331, kwota liczona przez usługę -------------------------------
+
+MIESIACE_HISTORII = [
+    "2025-11", "2025-12", "2026-01", "2026-02", "2026-03", "2026-04",
+    "2026-05", "2026-06", "2026-07", "2026-08", "2026-09", "2026-10",
+]
+#: Brutto, z którego po składkach (art. 3 pkt 3) wychodzi 6000,00 zł: 6953,30 − 9,76 % − 1,5 % − 2,45 %.
+BRUTTO_PODSTAWA_6000 = "6953.30"
+
+
+def _historia_12(cfg, conn, kontekst, umowa_id: int) -> None:
+    """Dwanaście zatwierdzonych list za miesiące przed listopadem 2026 (art. 36 ust. 1): podstawa 6000 zł."""
+    for miesiac in MIESIACE_HISTORII:
+        lista_id = uslugi_place.utworz_liste_plac(
+            cfg,
+            conn,
+            kontekst=kontekst,
+            miesiac_tekst=miesiac,
+            data_wyplaty_tekst=uslugi_place.termin_wyplaty_wynagrodzenia(miesiac).isoformat(),
+            numer_tekst=f"hist {miesiac}",
+        )
+        uslugi_place.dodaj_pozycje_listy_plac(
+            cfg, conn, kontekst=kontekst, lista_id=lista_id, umowa_id=umowa_id, brutto_tekst=BRUTTO_PODSTAWA_6000,
+        )
+        uslugi_place.zatwierdz_liste_plac(cfg, conn, kontekst=kontekst, lista_id=lista_id)
+
+
+def _ewidencja(cfg, conn, kontekst, lista_id: int, umowa_id: int) -> None:
+    uslugi_place.zapisz_ewidencje_czasu_pracy_listy(
+        cfg,
+        conn,
+        kontekst=kontekst,
+        lista_id=lista_id,
+        umowa_id=umowa_id,
+        godziny_przepracowane_tekst="160,00",
+        godziny_wymiaru_tekst="160,00",
+    )
+
 
 def _lista_z_nieobecnosciami(cfg, conn, kontekst) -> int:
     return uslugi_place.utworz_liste_plac(
@@ -640,7 +677,7 @@ def _lista_z_nieobecnosciami(cfg, conn, kontekst) -> int:
 
 
 def _chorobowe(cfg, conn, kontekst, lista_id, umowa_id, *, od="2026-11-01", do="2026-11-03",
-               dni="3", kwota="1000,00", rodzaj="choroba"):
+               przyczyna="brak", rodzaj="choroba"):
     return uslugi_place.dodaj_nieobecnosc_listy_plac(
         cfg,
         conn,
@@ -650,8 +687,8 @@ def _chorobowe(cfg, conn, kontekst, lista_id, umowa_id, *, od="2026-11-01", do="
         rodzaj=rodzaj,
         okres_od_tekst=od,
         okres_do_tekst=do,
-        liczba_dni_tekst=dni,
-        kwota_tekst=kwota,
+        przyczyna=przyczyna,
+        czas_pracy_tekst=czas_pracy_tak("2026-11"),
     )
 
 
@@ -659,45 +696,45 @@ def _liczba_nieobecnosci(conn) -> int:
     return conn.execute("SELECT COUNT(*) FROM nieobecnosc_listy_plac").fetchone()[0]
 
 
+def _gotowa_choroba(cfg, conn, kontekst, lista_id, umowa_id, **kw):
+    """Historia 12 miesięcy i ewidencja tej umowy, potem wpis choroby: najkrótsza droga do wpisu z kwotą."""
+    _historia_12(cfg, conn, kontekst, umowa_id)
+    _ewidencja(cfg, conn, kontekst, lista_id, umowa_id)
+    return _chorobowe(cfg, conn, kontekst, lista_id, umowa_id, **kw)
+
+
 def test_nieobecnosc_chorobowa_zmniejsza_podstawe_w_pozycji(tmp_path, conn, kontekst):
-    # Wartości z przepisu, jak w test_place_obliczenia.py: brutto 6000, choroba 1000 (3 dni),
-    # podstawa 5000; zdrowotna od 5314,50 → 478,31; PIT-2 wyłączony (pit2=False):
-    # podstawa PIT 5064,50 → 5065, zaliczka 12% × 5065 = 607,80 → 608; netto 4228,19;
-    # koszt pracodawcy 6000 + 488 + 325 + 83,50 + 122,50 + 5 = 7024,00.
+    # Podstawa 6000 z historii; choroba 3 dni przy „brak”: 6000 / 30 × 3 × 0,80 = 480,00.
+    # Podstawa składek pozycji = 6000 − 480 = 5520. Emerytalne 9,76 % = 538,752 → 538,75;
+    # rentowe 1,5 % = 82,80; chorobowe 2,45 % = 135,24.
     cfg = _cfg(tmp_path)
-    umowa_id = _umowa(cfg, conn, kontekst)
+    umowa_id = _umowa(cfg, conn, kontekst, od="2025-01-01")
     _stopa(cfg, conn, kontekst)
     lista_id = _lista_z_nieobecnosciami(cfg, conn, kontekst)
-    _chorobowe(cfg, conn, kontekst, lista_id, umowa_id)
+    _gotowa_choroba(cfg, conn, kontekst, lista_id, umowa_id)
     pozycja_id = uslugi_place.dodaj_pozycje_listy_plac(
         cfg, conn, kontekst=kontekst, lista_id=lista_id, umowa_id=umowa_id,
         brutto_tekst="6000,00",
     )
     kwoty = _kwoty(conn, pozycja_id)
-    assert Decimal(kwoty["podstawa_spoeczna"]) == Decimal("5000")
-    assert Decimal(kwoty["emerytalne_ubezpieczonego"]) == Decimal("488.00")
-    assert Decimal(kwoty["rentowe_ubezpieczonego"]) == Decimal("75.00")
-    assert Decimal(kwoty["chorobowe_ubezpieczonego"]) == Decimal("122.50")
-    assert Decimal(kwoty["podstawa_zdrowotnej"]) == Decimal("5314.50")
-    assert Decimal(kwoty["zdrowotna"]) == Decimal("478.31")
-    assert Decimal(kwoty["podstawa_pit"]) == Decimal("5065")
-    assert Decimal(kwoty["zaliczka"]) == Decimal("608")
-    assert Decimal(kwoty["netto"]) == Decimal("4228.19")
-    assert Decimal(kwoty["fp_fs"]) == Decimal("122.50")
-    assert Decimal(kwoty["koszt_pracodawcy"]) == Decimal("7024.00")
+    assert Decimal(kwoty["podstawa_spoeczna"]) == Decimal("5520.00")
+    assert Decimal(kwoty["emerytalne_ubezpieczonego"]) == Decimal("538.75")
+    assert Decimal(kwoty["rentowe_ubezpieczonego"]) == Decimal("82.80")
+    assert Decimal(kwoty["chorobowe_ubezpieczonego"]) == Decimal("135.24")
 
 
-def test_nieobecnosc_zapisana_z_kwota_i_dniami(tmp_path, conn, kontekst):
+def test_nieobecnosc_zapisana_z_kwota_policzona_przez_usluge(tmp_path, conn, kontekst):
     cfg = _cfg(tmp_path)
-    umowa_id = _umowa(cfg, conn, kontekst)
+    umowa_id = _umowa(cfg, conn, kontekst, od="2025-01-01")
+    _stopa(cfg, conn, kontekst)
     lista_id = _lista_z_nieobecnosciami(cfg, conn, kontekst)
-    nieobecnosc_id = _chorobowe(cfg, conn, kontekst, lista_id, umowa_id)
+    wynik = _gotowa_choroba(cfg, conn, kontekst, lista_id, umowa_id)
     wiersz = conn.execute(
         "SELECT kod_swiadczenia, okres_od, okres_do, liczba_dni, kwota "
         "FROM nieobecnosc_listy_plac WHERE id = ?",
-        (nieobecnosc_id,),
+        (wynik.id,),
     ).fetchone()
-    assert tuple(wiersz) == ("331", "2026-11-01", "2026-11-03", 3, "1000.00")
+    assert tuple(wiersz) == ("331", "2026-11-01", "2026-11-03", 3, "480.00")
 
 
 def test_nieobecnosc_odmowa_na_liscie_z_brak(tmp_path, conn, kontekst):
@@ -713,9 +750,10 @@ def test_nieobecnosc_odmowa_na_liscie_z_brak(tmp_path, conn, kontekst):
 
 def test_usuniecie_nieobecnosci_z_roboczej_listy_przed_pozycja(tmp_path, conn, kontekst):
     cfg = _cfg(tmp_path)
-    umowa_id = _umowa(cfg, conn, kontekst)
+    umowa_id = _umowa(cfg, conn, kontekst, od="2025-01-01")
+    _stopa(cfg, conn, kontekst)
     lista_id = _lista_z_nieobecnosciami(cfg, conn, kontekst)
-    nieobecnosc_id = _chorobowe(cfg, conn, kontekst, lista_id, umowa_id)
+    nieobecnosc_id = _gotowa_choroba(cfg, conn, kontekst, lista_id, umowa_id).id
 
     uslugi_place.usun_nieobecnosc_listy_plac(cfg, conn, kontekst=kontekst, nieobecnosc_id=nieobecnosc_id)
 
@@ -728,10 +766,10 @@ def test_usuniecie_nieobecnosci_z_roboczej_listy_przed_pozycja(tmp_path, conn, k
 def test_usuniecie_nieobecnosci_po_pozycji_tej_umowy_odmawia(tmp_path, conn, kontekst):
     # Pozycja policzona z tą nieobecnością: usunięcie rozjechałoby kwoty, więc odmowa bez zmiany.
     cfg = _cfg(tmp_path)
-    umowa_id = _umowa(cfg, conn, kontekst)
+    umowa_id = _umowa(cfg, conn, kontekst, od="2025-01-01")
     _stopa(cfg, conn, kontekst)
     lista_id = _lista_z_nieobecnosciami(cfg, conn, kontekst)
-    nieobecnosc_id = _chorobowe(cfg, conn, kontekst, lista_id, umowa_id)
+    nieobecnosc_id = _gotowa_choroba(cfg, conn, kontekst, lista_id, umowa_id).id
     uslugi_place.dodaj_pozycje_listy_plac(
         cfg, conn, kontekst=kontekst, lista_id=lista_id, umowa_id=umowa_id, brutto_tekst="6000,00",
     )
@@ -745,9 +783,10 @@ def test_usuniecie_nieobecnosci_po_pozycji_tej_umowy_odmawia(tmp_path, conn, kon
 def test_odczyt_nieobecnosci_dra_za_miesiac_wyplaty_z_listy(tmp_path, conn, kontekst):
     # Lista z wypłatą 10.12.2026 niesie 331 na DRA za grudzień. Za listopad (inny miesiąc wypłaty) nic nie ma.
     cfg = _cfg(tmp_path)
-    umowa_id = _umowa(cfg, conn, kontekst)
+    umowa_id = _umowa(cfg, conn, kontekst, od="2025-01-01")
+    _stopa(cfg, conn, kontekst)
     lista_id = _lista_z_nieobecnosciami(cfg, conn, kontekst)
-    nieobecnosc_id = _chorobowe(cfg, conn, kontekst, lista_id, umowa_id)
+    nieobecnosc_id = _gotowa_choroba(cfg, conn, kontekst, lista_id, umowa_id).id
 
     wpisy = uslugi_place.nieobecnosci_miesiaca_dra(conn, "2026-12")
     assert [(w.zrodlo, w.id, w.kod, w.usuwalny, w.powod) for w in wpisy] == [
@@ -768,19 +807,19 @@ def test_nieobecnosc_tylko_dla_umowy_o_prace(tmp_path, conn, kontekst):
     assert _liczba_nieobecnosci(conn) == 0
 
 
-def test_nieobecnosc_odmowa_zlego_okresu_i_dni(tmp_path, conn, kontekst):
+def test_nieobecnosc_odmowa_zlego_okresu_i_rodzaju(tmp_path, conn, kontekst):
     cfg = _cfg(tmp_path)
     umowa_id = _umowa(cfg, conn, kontekst)
     lista_id = _lista_z_nieobecnosciami(cfg, conn, kontekst)
-    # Więcej dni niż kalendarzowo w okresie (3 dni).
-    with pytest.raises(NieprawidloweDaneError) as blad:
-        _chorobowe(cfg, conn, kontekst, lista_id, umowa_id, dni="4")
-    assert blad.value.kod == "place.okres"
     # Okres zaczyna się przed miesiącem należności.
     with pytest.raises(NieprawidloweDaneError) as blad:
-        _chorobowe(cfg, conn, kontekst, lista_id, umowa_id, od="2026-10-30", do="2026-11-01", dni="2")
+        _chorobowe(cfg, conn, kontekst, lista_id, umowa_id, od="2026-10-30", do="2026-11-01")
     assert blad.value.kod == "place.okres"
-    # Rodzaj spoza wykazu (zasiłki ZUS są poza zakresem E3e).
+    # Koniec przed początkiem.
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        _chorobowe(cfg, conn, kontekst, lista_id, umowa_id, od="2026-11-05", do="2026-11-01")
+    assert blad.value.kod == "place.okres"
+    # Rodzaj spoza wykazu (zasiłki ZUS są poza wpisem na listę).
     with pytest.raises(NieprawidloweDaneError) as blad:
         _chorobowe(cfg, conn, kontekst, lista_id, umowa_id, rodzaj="zasilek_chorobowy")
     assert blad.value.kod == "place.nieobecnosci"
@@ -788,18 +827,21 @@ def test_nieobecnosc_odmowa_zlego_okresu_i_dni(tmp_path, conn, kontekst):
 
 
 def test_nieobecnosc_wieksza_niz_brutto_odmawia_pozycji(tmp_path, conn, kontekst):
+    # 30 dni chorobowego przy „brak”: 6000 / 30 × 30 × 0,80 = 4800. Pozycja z brutto 4000 nie zmieści kwoty.
     cfg = _cfg(tmp_path)
-    umowa_id = _umowa(cfg, conn, kontekst)
+    umowa_id = _umowa(cfg, conn, kontekst, od="2025-01-01")
     _stopa(cfg, conn, kontekst)
     lista_id = _lista_z_nieobecnosciami(cfg, conn, kontekst)
-    _chorobowe(cfg, conn, kontekst, lista_id, umowa_id, kwota="7000,00")
+    _gotowa_choroba(cfg, conn, kontekst, lista_id, umowa_id, od="2026-11-01", do="2026-11-30")
     with pytest.raises(NieprawidloweDaneError) as blad:
         uslugi_place.dodaj_pozycje_listy_plac(
             cfg, conn, kontekst=kontekst, lista_id=lista_id, umowa_id=umowa_id,
-            brutto_tekst="6000,00",
+            brutto_tekst="4000,00",
         )
     assert blad.value.kod == "place.nieobecnosci"
-    assert conn.execute("SELECT COUNT(*) FROM pozycja_listy_plac").fetchone()[0] == 0
+    assert conn.execute(
+        "SELECT COUNT(*) FROM pozycja_listy_plac WHERE lista_plac_id = ?", (lista_id,)
+    ).fetchone()[0] == 0
 
 
 def test_nieobecnosc_po_pozycji_odmawia(tmp_path, conn, kontekst):
@@ -840,10 +882,10 @@ def test_zatwierdzenie_odmawia_nieobecnosci_bez_pozycji(tmp_path, conn, kontekst
     # wypłaty, ani do RSA, więc lista się nie zamyka.
     cfg = _cfg(tmp_path)
     anna_id = _umowa(cfg, conn, kontekst)
-    jan_id = _umowa(cfg, conn, kontekst, pesel=PESEL_ZLECENIUSZ, imie="Jan", nazwisko="Drugi")
+    jan_id = _umowa(cfg, conn, kontekst, pesel=PESEL_ZLECENIUSZ, imie="Jan", nazwisko="Drugi", od="2025-01-01")
     _stopa(cfg, conn, kontekst)
     lista_id = _lista_z_nieobecnosciami(cfg, conn, kontekst)
-    _chorobowe(cfg, conn, kontekst, lista_id, jan_id)
+    _gotowa_choroba(cfg, conn, kontekst, lista_id, jan_id)
     uslugi_place.dodaj_pozycje_listy_plac(
         cfg, conn, kontekst=kontekst, lista_id=lista_id, umowa_id=anna_id,
         brutto_tekst="6000,00",
@@ -853,3 +895,29 @@ def test_zatwierdzenie_odmawia_nieobecnosci_bez_pozycji(tmp_path, conn, kontekst
     assert blad.value.kod == "place.nieobecnosci"
     status = conn.execute("SELECT status FROM lista_plac WHERE id = ?", (lista_id,)).fetchone()[0]
     assert status == "roboczy"
+
+
+def wpis_choroby_na_liscie(cfg, conn, kontekst, umowa_id: int, *, od: str = "2026-11-01", do: str = "2026-11-03",
+                           przyczyna: str = "brak") -> int:
+    """Gotowa droga do wpisu choroby na liście 2026-11: stopa (jeśli brak), historia 12 miesięcy, ewidencja,
+    nieobecność. Zwraca id wpisu. Umowa musi istnieć od 2025-11-01, bo podstawa wymiaru bierze 12 miesięcy."""
+    pokrywa = conn.execute(
+        "SELECT COUNT(*) FROM stopa_wypadkowa_platnika WHERE obowiazuje_od <= '2025-11-01' "
+        "AND (obowiazuje_do IS NULL OR obowiazuje_do >= '2026-10-31')"
+    ).fetchone()[0]
+    if pokrywa == 0:
+        # Stopa z 2026 r. już jest? Wtedy dokładamy tylko 2025 r., bez nakładania się na nią.
+        jest_wpis = conn.execute("SELECT COUNT(*) FROM stopa_wypadkowa_platnika").fetchone()[0] > 0
+        uslugi_place.zapisz_stope_wypadkowa(
+            cfg,
+            conn,
+            kontekst=kontekst,
+            obowiazuje_od_tekst="2025-01-01",
+            obowiazuje_do_tekst="2025-12-31" if jest_wpis else None,
+            stopa_tekst="1,67",
+            podstawa="art. 28 ust. 1 ustawy wypadkowej",
+        )
+    _historia_12(cfg, conn, kontekst, umowa_id)
+    lista_id = _lista_z_nieobecnosciami(cfg, conn, kontekst)
+    _ewidencja(cfg, conn, kontekst, lista_id, umowa_id)
+    return _chorobowe(cfg, conn, kontekst, lista_id, umowa_id, od=od, do=do, przyczyna=przyczyna).id

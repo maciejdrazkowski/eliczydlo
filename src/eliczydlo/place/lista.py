@@ -58,6 +58,8 @@ KWOTY_POZYCJI: tuple[str, ...] = (
     "zwolniony_art21",
     "natura",
     "kup_autorski",
+    "ppk_pracodawcy",
+    "ppk_uczestnika",
 )
 
 _KOLUMNY_POZYCJI = (
@@ -118,6 +120,8 @@ class PozycjaListy:
     zwolniony_art21: Decimal
     natura: Decimal
     kup_autorski: Decimal
+    ppk_pracodawcy: Decimal
+    ppk_uczestnika: Decimal
 
     kod_tytulu: str | None
     #: Data rachunku zlecenia albo zarządu (dowód kosztu w KPiR); None, gdy nie wpisano.
@@ -280,9 +284,10 @@ def narastajaco_osoby(
     rok: int,
     wedlug: str,
 ) -> tuple[Decimal, Decimal]:
-    """(suma przychodu = brutto + zasiłek płatnika, suma podstawy emerytalnej i rentowej po limicie)
+    """(suma przychodu = brutto + zasiłek płatnika + wpłata PPK pracodawcy, suma podstawy emerytalnej i rentowej po limicie)
     osoby z POZYCJI LIST ZATWIERDZONYCH, narastająco w roku kalendarzowym. Zasiłek płatnika to przychód z innych źródeł
-    (art. 20 ust. 2 ustawy o PIT), więc przychód narasta z nim razem; podstawy składek go nie ma.
+    (art. 20 ust. 2 ustawy o PIT), a wpłata PPK pracodawcy to świadczenie ponoszone za pracownika
+    (art. 12 ust. 1 ustawy o PIT); przychód narasta z nimi razem, podstawy składek ich nie mają.
 
     `wedlug` rozstrzyga, który rok liczy dana kwota: 'data_wyplaty' dla
     przychodów PIT (przychód powstaje w dniu wypłaty) albo
@@ -296,7 +301,7 @@ def narastajaco_osoby(
     # Suma kwot dziesiętnych idzie w Pythonie: SUM() w SQLite zamienia
     # teksty na liczby binarne i grosze mogłyby się rozjechać.
     wiersze = conn.execute(
-        "SELECT p.brutto, p.zasilek_platnika, p.podstawa_er "
+        "SELECT p.brutto, p.zasilek_platnika, p.ppk_pracodawcy, p.podstawa_er "
         "FROM pozycja_listy_plac AS p JOIN lista_plac AS l ON l.id = p.lista_plac_id "
         "WHERE l.status = 'zatwierdzona' "
         f"AND substr(l.{wedlug}, 1, 4) = ? "
@@ -305,8 +310,8 @@ def narastajaco_osoby(
         (str(rok), ubezpieczony_id),
     ).fetchall()
     return (
-        sum((Decimal(w[0]) + Decimal(w[1]) for w in wiersze), Decimal(0)),
-        sum((Decimal(w[2]) for w in wiersze), Decimal(0)),
+        sum((Decimal(w[0]) + Decimal(w[1]) + Decimal(w[2]) for w in wiersze), Decimal(0)),
+        sum((Decimal(w[3]) for w in wiersze), Decimal(0)),
     )
 
 
@@ -402,6 +407,22 @@ def zaliczki_pit4_po_miesiacu_wyplaty(conn: sqlite3.Connection) -> dict[str, Dec
     return {okres: suma for okres, suma in sumy.items() if suma > 0}
 
 
+def wplaty_ppk_po_miesiacu_wyplaty(conn: sqlite3.Connection) -> dict[str, Decimal]:
+    """Suma wpłat PPK (pracodawcy i uczestnika) z ZATWIERDZONYCH list za każdy miesiąc wypłaty
+    ('RRRR-MM'), tylko miesiące z dodatnią sumą. Wpłaty oblicza się i pobiera w terminie wypłaty
+    (art. 28 ust. 3 ustawy o PPK), więc klucz to miesiąc `data_wyplaty`, nie `miesiac_naleznosci`."""
+    wiersze = conn.execute(
+        "SELECT l.data_wyplaty, p.ppk_pracodawcy, p.ppk_uczestnika "
+        "FROM pozycja_listy_plac AS p JOIN lista_plac AS l ON l.id = p.lista_plac_id "
+        "WHERE l.status = 'zatwierdzona'"
+    ).fetchall()
+    sumy: dict[str, Decimal] = {}
+    for data_wyplaty, pracodawcy, uczestnika in wiersze:
+        okres = str(data_wyplaty)[:7]
+        sumy[okres] = sumy.get(okres, Decimal(0)) + Decimal(pracodawcy) + Decimal(uczestnika)
+    return {okres: suma for okres, suma in sumy.items() if suma > 0}
+
+
 @dataclass(frozen=True)
 class NieobecnoscListy:
     """Nieobecność jednej umowy w liście: okres w miesiącu należności, liczba dni
@@ -481,3 +502,148 @@ def odczytaj_nieobecnosc(conn: sqlite3.Connection, nieobecnosc_id: int) -> Nieob
 
 def usun_nieobecnosc(conn: sqlite3.Connection, nieobecnosc_id: int) -> None:
     conn.execute("DELETE FROM nieobecnosc_listy_plac WHERE id = ?", (nieobecnosc_id,))
+
+
+@dataclass(frozen=True)
+class EwidencjaCzasuListy:
+    """Ewidencja czasu pracy umowy za miesiąc należności tej listy (art. 149 § 1 Kodeksu pracy)."""
+
+    id: int
+    lista_plac_id: int
+    umowa_id: int
+    godziny_przepracowane: Decimal
+    godziny_wymiaru: Decimal
+
+
+_KOLUMNY_EWIDENCJI = "id, lista_plac_id, umowa_placowa_id, godziny_przepracowane, godziny_wymiaru"
+
+
+def ewidencja_listy(conn: sqlite3.Connection, lista_id: int, umowa_id: int) -> EwidencjaCzasuListy | None:
+    w = conn.execute(
+        f"SELECT {_KOLUMNY_EWIDENCJI} FROM ewidencja_czasu_pracy_listy "
+        "WHERE lista_plac_id = ? AND umowa_placowa_id = ?",
+        (lista_id, umowa_id),
+    ).fetchone()
+    if w is None:
+        return None
+    return EwidencjaCzasuListy(
+        id=int(w[0]),
+        lista_plac_id=int(w[1]),
+        umowa_id=int(w[2]),
+        godziny_przepracowane=Decimal(w[3]),
+        godziny_wymiaru=Decimal(w[4]),
+    )
+
+
+def wstaw_ewidencje(
+    conn: sqlite3.Connection,
+    *,
+    lista_plac_id: int,
+    umowa_id: int,
+    godziny_przepracowane: Decimal,
+    godziny_wymiaru: Decimal,
+) -> int:
+    kursor = conn.execute(
+        "INSERT INTO ewidencja_czasu_pracy_listy (lista_plac_id, umowa_placowa_id, "
+        "godziny_przepracowane, godziny_wymiaru) VALUES (?, ?, ?, ?)",
+        (lista_plac_id, umowa_id, str(godziny_przepracowane), str(godziny_wymiaru)),
+    )
+    return wymagany_lastrowid(kursor)
+
+
+def aktualizuj_ewidencje(
+    conn: sqlite3.Connection, ewidencja_id: int, *, godziny_przepracowane: Decimal, godziny_wymiaru: Decimal
+) -> None:
+    conn.execute(
+        "UPDATE ewidencja_czasu_pracy_listy SET godziny_przepracowane = ?, godziny_wymiaru = ? WHERE id = ?",
+        (str(godziny_przepracowane), str(godziny_wymiaru), ewidencja_id),
+    )
+
+
+@dataclass(frozen=True)
+class EkwiwalentListy:
+    """Ekwiwalent za niewykorzystany urlop jednej umowy wpisany na liście (art. 171 § 1 Kodeksu pracy)."""
+
+    id: int
+    lista_plac_id: int
+    umowa_id: int
+    dni: int
+    suma_wynagrodzen: Decimal
+    wspolczynnik: Decimal
+    kwota: Decimal
+
+
+_KOLUMNY_EKWIWALENTU = "id, lista_plac_id, umowa_placowa_id, dni, suma_wynagrodzen, wspolczynnik, kwota"
+
+
+def _z_wiersza_ekwiwalentu(w: tuple) -> EkwiwalentListy:
+    return EkwiwalentListy(
+        id=int(w[0]),
+        lista_plac_id=int(w[1]),
+        umowa_id=int(w[2]),
+        dni=int(w[3]),
+        suma_wynagrodzen=Decimal(w[4]),
+        wspolczynnik=Decimal(w[5]),
+        kwota=Decimal(w[6]),
+    )
+
+
+def ekwiwalent_listy(conn: sqlite3.Connection, lista_id: int, umowa_id: int) -> EkwiwalentListy | None:
+    w = conn.execute(
+        f"SELECT {_KOLUMNY_EKWIWALENTU} FROM ekwiwalent_urlopu_listy "
+        "WHERE lista_plac_id = ? AND umowa_placowa_id = ?",
+        (lista_id, umowa_id),
+    ).fetchone()
+    return None if w is None else _z_wiersza_ekwiwalentu(w)
+
+
+def ekwiwalenty_listy(conn: sqlite3.Connection, lista_id: int) -> list[EkwiwalentListy]:
+    wiersze = conn.execute(
+        f"SELECT {_KOLUMNY_EKWIWALENTU} FROM ekwiwalent_urlopu_listy WHERE lista_plac_id = ? ORDER BY id",
+        (lista_id,),
+    ).fetchall()
+    return [_z_wiersza_ekwiwalentu(w) for w in wiersze]
+
+
+def wstaw_ekwiwalent(
+    conn: sqlite3.Connection,
+    *,
+    lista_plac_id: int,
+    umowa_id: int,
+    dni: int,
+    suma_wynagrodzen: Decimal,
+    wspolczynnik: Decimal,
+    kwota: Decimal,
+) -> int:
+    kursor = conn.execute(
+        "INSERT INTO ekwiwalent_urlopu_listy (lista_plac_id, umowa_placowa_id, dni, suma_wynagrodzen, "
+        "wspolczynnik, kwota) VALUES (?, ?, ?, ?, ?, ?)",
+        (lista_plac_id, umowa_id, dni, str(suma_wynagrodzen), str(wspolczynnik), str(kwota)),
+    )
+    return wymagany_lastrowid(kursor)
+
+
+def aktualizuj_ekwiwalent(
+    conn: sqlite3.Connection,
+    ekwiwalent_id: int,
+    *,
+    dni: int,
+    suma_wynagrodzen: Decimal,
+    wspolczynnik: Decimal,
+    kwota: Decimal,
+) -> None:
+    conn.execute(
+        "UPDATE ekwiwalent_urlopu_listy SET dni = ?, suma_wynagrodzen = ?, wspolczynnik = ?, kwota = ? WHERE id = ?",
+        (dni, str(suma_wynagrodzen), str(wspolczynnik), str(kwota), ekwiwalent_id),
+    )
+
+
+def dni_chorobowe_w_roku(conn: sqlite3.Connection, umowa_id: int, rok: int) -> int:
+    """Dni wynagrodzenia za czas choroby, które płatnik wpisał na listach tej umowy w `rok` (art. 92 § 1 pkt 1).
+    Liczy się wpisy na wszystkich listach, także roboczych: limit obejmuje to, co już wpisano."""
+    w = conn.execute(
+        "SELECT COALESCE(SUM(liczba_dni), 0) FROM nieobecnosc_listy_plac "
+        "WHERE umowa_placowa_id = ? AND kod_swiadczenia = ? AND substr(okres_od, 1, 4) = ?",
+        (umowa_id, KOD_SWIADCZENIA_CHOROBA, f"{rok:04d}"),
+    ).fetchone()
+    return int(w[0])

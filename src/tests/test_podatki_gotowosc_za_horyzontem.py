@@ -123,6 +123,7 @@ def test_inwentarz_nazywa_brakujace_reguly_na_luty_2028():
         rejestr_regul.FGSP_STAWKA,
         rejestr_regul.FP_STAWKA,
         rejestr_regul.FS_STAWKA,
+        rejestr_regul.KASY_LIMIT_SPRZEDAZY_KONSUMENTOM,
         rejestr_regul.SKLADKA_ZDROWOTNA_MINIMUM,
         rejestr_regul.PODSTAWA_MINIMALNA_SKLADKI_ZDROWOTNEJ,
         rejestr_regul.SKLADKA_ZDROWOTNA_LIMIT_ODLICZENIA_ROCZNY,
@@ -139,7 +140,8 @@ def test_inwentarz_nazywa_brakujace_reguly_na_luty_2028():
         "na koniec 2027 r. oraz FP, FS i FGŚ z ustaw budżetowych za rok "
         "2026 (FGŚ na podstawie art. 29 ust. 2 ustawy o ochronie roszczeń "
         "pracowniczych), którą 06.12.2026 jeszcze nie ogłoszono (trzy klucze); "
-        "stawki ustawowe "
+        "próg sprzedaży konsumentom z rozporządzenia o kasach kończy się razem ze "
+        "zwolnieniem 31.12.2027 (jeden klucz); stawki ustawowe "
         "(19%, 4,9%, 9%) są bezterminowe"
     )
 
@@ -205,6 +207,7 @@ def test_styczen_2028_zna_jeszcze_minimum_skladki_nie_zna_limitu():
         rejestr_regul.FGSP_STAWKA,
         rejestr_regul.FP_STAWKA,
         rejestr_regul.FS_STAWKA,
+        rejestr_regul.KASY_LIMIT_SPRZEDAZY_KONSUMENTOM,
         rejestr_regul.LIMIT_ZWOLNIENIA_VAT_ART113,
         rejestr_regul.MINIMALNA_STAWKA_GODZINOWA,
         rejestr_regul.MINIMALNE_WYNAGRODZENIE,
@@ -214,7 +217,7 @@ def test_styczen_2028_zna_jeszcze_minimum_skladki_nie_zna_limitu():
     ), (
         "w styczniu 2028 brakuje już minimalnego wynagrodzenia i minimalnej stawki godzinowej na 2028 r., "
         "limitu odliczenia, limitu VAT (wszystkie idzą za rokiem "
-        "kalendarzowym), FP+FS (okno reguły zamknięte na 2026 r.) oraz "
+        "kalendarzowym), próg sprzedaży konsumentom (zwolnienie do 31.12.2027), FP+FS (okno reguły zamknięte na 2026 r.) oraz "
         "prognozy i kwoty ograniczenia (zakodowane do 2027 r.), ale "
         "minimalna składka i jej podstawa są jeszcze znane"
     )
@@ -257,11 +260,13 @@ def test_raport_gotowosci_mowi_wprost_o_odmowie_i_nazywa_zrodla():
     assert "ZUS" in tekst, "wydruk ma nazwać źródło, w którym szukać kwoty"
     assert "Obwieszczenie" in tekst
 
-    # Grudzień 2026 to ostatni dzień „czysty": wszystkie klucze znane,
-    # wydruk nie straszy.
+    # Grudzień 2026 to ostatni dzień „czysty”: nic nie trzeba zdobyć, wydruk nie straszy.
+    # Klucze zaczynające się 1.01.2027 (punkt 1 lit. b, stawka podmiotu powiązanego przy punkcie 4)
+    # są w wydruku jako BRAK bez zadania do wykonania, bo przepis dla 2026 r. ich nie zna.
     czysty = "\n".join(rejestr_regul.raport_gotowosci(date(2026, 12, 1)))
     assert "ODMÓWI" not in czysty
-    assert "BRAK " not in czysty
+    assert "DO ZDOBYCIA" not in czysty
+    assert "ryczalt_stawka_pkt_1b" in czysty
 
     # Od 2027 r. brakuje FP+FS (ustawy budżetowe) — raport mówi to wprost i każe szukać ustawy budżetowej.
     czeka_na_ustawe = "\n".join(rejestr_regul.raport_gotowosci(date(2027, 7, 1)))

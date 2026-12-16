@@ -52,7 +52,7 @@ tylko AGREGUJE (wzorzec: `uslugi.diagnostyka.stan_systemu`):
 | KSeF od 2027 | `uslugi.kontrole` | grudzień 2026: koniec wyjątku faktur poza KSeF (liczby offline24; limitu 10 000 zł z art. 145m program nie liczy, bo przepis liczy tylko sprzedaż udokumentowaną fakturami poza KSeF, których program nie wystawia), stan prawny kar z art. 106ni, numer KSeF w tytule przelewu (art. 108g) — każda każe sprawdzić Dz.U. przed 1.01.2027, bo program nowelizacji nie śledzi |
 | Biała lista | `uslugi.kontrahenci.faktury_wymagajace_sprawdzenia` | faktury zakupu powyżej 15 000 zł bez potwierdzonego rachunku w wykazie MF |
 | Ulga 90 dni | `uslugi.kontrole.rozrachunki_po_terminie` | rozrachunki ksiąg niezapłacone 90 dni po terminie: dłużnik (zwiększenie przychodu, korekta odliczonego VAT) i wierzyciel (obniżenie przychodu albo podstawy opodatkowania, korekta podatku należnego) |
-| Próg skali | `uslugi.kontrole.prog_skali` | dochód narastająco wobec progu 120 000 zł (80 i 95 procent udziału); pozycja tylko przy formie wg skali |
+| Próg skali | `uslugi.kontrole.prog_skali` | dochód narastająco wobec progu 120 000 zł (80 i 95 procent udziału); pozycja tylko przy formie wg skali; bez profilu podatkowego pozycja „Zablokowane” |
 | Forma opodatkowania | `uslugi.kontrole.termin_wyboru_formy_opodatkowania` | miesiąc pierwszego przychodu z ksiąg wyznacza termin oświadczenia o formie (art. 9a ust. 2 ustawy o PIT: 20. dzień miesiąca następnego, pierwszy przychód w grudniu — koniec roku) |
 | CIT na nowy rok | `uslugi.kontrole.profil_cit_pokrywa_rok` | grudzień: kartoteka podatkowa spółki nie obejmuje roku następnego |
 | Kalendarz publikacji | `uslugi.monitoring.braki` | roczna publikacja przepisowa (minimalne wynagrodzenie, obwieszczenie o kwocie zdrowotnej) nie nadeszła, a rejestr reguł nie zna jej wartości: od 1 grudnia ostrzeżenie, po oknie brak; pozycja znika po regule w rejestrze albo po potwierdzeniu przeglądu, które działa do dnia odmowy; tylko tor osoby fizycznej (rozstrzyga usługa) |
@@ -93,6 +93,7 @@ from eliczydlo.bledy import PodatkiError
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core.kwoty import formatuj_kwote
 from eliczydlo.kontrahenci.bialalista import ZDANIE_SKUTKU_SPOZA_WYKAZU
+from eliczydlo.rejestr_vat import nabycie as rv_nabycie
 from eliczydlo.ksiegi import model as ksiegi_model
 from eliczydlo.kpir.stan import stan_ksiegi
 from eliczydlo.ksef.dosylka import (
@@ -127,6 +128,7 @@ from eliczydlo.uslugi import podatki_lokalne as uslugi_podatki_lokalne
 from eliczydlo.uslugi import rozliczenie as uslugi_rozliczenie
 from eliczydlo.uslugi import tpr as uslugi_tpr
 from eliczydlo.uslugi import umowy as uslugi_umowy
+from eliczydlo.uslugi import korekty_vat as uslugi_korekty_vat
 from eliczydlo.uslugi import vat_ue as uslugi_vat_ue
 from eliczydlo.uslugi import zakonczenie as uslugi_zakonczenie
 from eliczydlo.uslugi import zaleglosci as uslugi_zaleglosci
@@ -491,6 +493,11 @@ def _koniec_miesiaca(rok: int, miesiac: int) -> date:
     if miesiac == 12:
         return date(rok, 12, 31)
     return date(rok, miesiac + 1, 1) - timedelta(days=1)
+
+
+def termin_cit8(dzien_bilansowy: date) -> date:
+    """Termin złożenia CIT-8 dla dnia bilansowego (zob. `_termin_cit8`)."""
+    return _termin_cit8(dzien_bilansowy)
 
 
 def _termin_cit8(dzien_bilansowy: date) -> date:
@@ -904,6 +911,21 @@ def _terminy_pit11_na_wniosek(conn: sqlite3.Connection) -> list[tuple[date, str]
     return [terminarz_model.pit11_na_wniosek(data) for data in place_pit11.wnioski_bez_informacji(conn)]
 
 
+def _terminy_ppk(conn: sqlite3.Connection) -> list[tuple[date, str]]:
+    """Informacja o ponownym zapisie do PPK za każdą umowę z deklaracją rezygnacji (art. 23 ust. 5
+    ustawy o PPK): termin to najbliższy ostatni dzień lutego cyklu od dnia rezygnacji. Termin
+    ustawowy bez przesunięcia, więc idzie przez `terminy_jednorazowe_nieprzesuwane`."""
+    return [
+        (
+            place_kartoteka.termin_ponownego_zapisu_ppk(umowa.ppk_rezygnacja),
+            "Informacja o ponownym zapisie do PPK dla uczestnika, który złożył rezygnację "
+            f"{umowa.ppk_rezygnacja.strftime('%d.%m.%Y')} (art. 23 ust. 5 ustawy o PPK)",
+        )
+        for umowa in place_kartoteka.lista_umow(conn)
+        if umowa.ppk_rezygnacja is not None
+    ]
+
+
 def _terminy_pit11(conn: sqlite3.Connection) -> list[tuple[date, str]]:
     """Terminy PIT-11 (urząd i podatnik) za każdy rok z zatwierdzoną wypłatą. Bez wypłaty
     w roku nie ma czego wykazać, więc nie ma terminu."""
@@ -922,6 +944,16 @@ def _terminy_pit4(conn: sqlite3.Connection) -> list[tuple[date, str]]:
     return [
         (termin.data_ustawowa, termin.opis)
         for termin in (terminarz_model.termin_pit4(okres) for okres in sorted(okresy))
+    ]
+
+
+def _terminy_wplat_ppk(conn: sqlite3.Connection) -> list[tuple[date, str]]:
+    """Termin wpłat PPK za każdy miesiąc wypłaty z dodatnią wpłatą (art. 28 ust. 4 ustawy o PPK).
+    Data ustawowa, a przesunięcie na dzień roboczy robi `najblizsze`, jak przy PIT-4."""
+    okresy = place_lista.wplaty_ppk_po_miesiacu_wyplaty(conn)
+    return [
+        (termin.data_ustawowa, termin.opis)
+        for termin in (terminarz_model.termin_wplat_ppk(okres) for okres in sorted(okresy))
     ]
 
 
@@ -953,7 +985,10 @@ def _terminy_spolki(
     przesuwane.extend(_terminy_pit11(conn))
     przesuwane.extend(_terminy_pit11_na_wniosek(conn))
     przesuwane.extend(_terminy_pit4(conn))
+    przesuwane.extend(_terminy_vat26(conn))
+    przesuwane.extend(_terminy_wplat_ppk(conn))
 
+    nieprzesuwane.extend(_terminy_ppk(conn))
     jpk_kr_pd, brak_jpk_kr_pd = _terminy_jpk_kr_pd(cfg, conn)
     przesuwane.extend(jpk_kr_pd)
     braki.extend(brak_jpk_kr_pd)
@@ -1368,10 +1403,13 @@ def terminy_podmiotu(
                     *_terminy_pit11(conn),
                     *_terminy_pit11_na_wniosek(conn),
                     *_terminy_pit4(conn),
+                    *_terminy_vat26(conn),
                     *uslugi_podatki_lokalne.terminy(conn),
+                    *_terminy_wplat_ppk(conn),
                 ),
                 terminy_jednorazowe_nieprzesuwane=(
                     *nieprzesuwane,
+                    *_terminy_ppk(conn),
                     *_terminy_vat_r(conn),
                     *uslugi_zmiana_danych.terminy(conn),
                 ),
@@ -2140,11 +2178,20 @@ _KLUCZE_WSPOLNE = frozenset(
         # Progi prezentów z art. 7 ust. 4 ustawy o VAT czyta rejestr VAT obu form.
         rejestr_regul.VAT_PREZENT_LIMIT_ROCZNY_EWIDENCJA,
         rejestr_regul.VAT_PREZENT_LIMIT_JEDNOSTKOWY,
+        # Próg sprzedaży konsumentom czyta raport kasy rejestru VAT, który prowadzą obie formy.
+        rejestr_regul.KASY_LIMIT_SPRZEDAZY_KONSUMENTOM,
+        # Wpłaty PPK dotyczą pracowników obu form (płatnik JDG i spółka), a stawki są bezterminowe.
+        rejestr_regul.PPK_WPLATA_PRACODAWCY_STAWKA,
+        rejestr_regul.PPK_WPLATA_UCZESTNIKA_STAWKA,
         # Stawki VAT z art. 146ef ust. 1 ustawy o VAT są takie same dla JDG i spółki.
         rejestr_regul.VAT_STAWKA_PODSTAWOWA,
         rejestr_regul.VAT_STAWKA_OBNIZONA_8,
         # Wynagrodzenie płatnika z art. 28 § 1 Ordynacji podatkowej liczy PIT-4R i JDG, i spółki.
         rejestr_regul.PIT_WYNAGRODZENIE_PLATNIKA_STAWKA,
+        # Limit dni wynagrodzenia za czas choroby (art. 92 § 1 pkt 1 i § 5 Kodeksu pracy)
+        # dotyczy każdego pracodawcy, więc listy płac JDG i spółki czytają go tak samo.
+        rejestr_regul.CHOROBOWE_LIMIT_DNI,
+        rejestr_regul.CHOROBOWE_LIMIT_DNI_PO_50,
         # Podwyższenie i zmiana stawki amortyzacji z art. 22i ustawy o PIT oraz art. 16i ustawy o CIT:
         # obie formy liczą odpisy z tych współczynników.
         rejestr_regul.AMORT_ZMIANA_STAWKI_OD_ROKU,
@@ -3008,6 +3055,85 @@ def _pozycje_vat_ue(
     )
 
 
+def _pozycje_korekt_nabywcy(
+    conn: sqlite3.Connection, okres: str, dzisiaj: date
+) -> tuple[PozycjaSkrzynki, ...]:
+    """Korekta nabywcy (art. 89b) w okresie: VAT odliczony od faktury zakupu, której nie
+    zapłacono w 90 dni od terminu, wraca w JPK tego okresu (K_46). Zapłata późniejsza daje
+    ponowne odliczenie w okresie zapłaty (K_47). Pozycja mówi, co weszło do JPK, a program
+    nie zatwierdza jej sam. Termin to wysyłka JPK_V7M za `okres`."""
+    wiersze = uslugi_korekty_vat.korekty_nabywcy_okresu(conn, okres)
+    if not wiersze:
+        return ()
+    rok, miesiac = (int(okres[:4]), int(okres[5:7]))
+    rok, miesiac = (rok + 1, 1) if miesiac == 12 else (rok, miesiac + 1)
+    termin = terminarz_model.przesun_na_dzien_roboczy(date(rok, miesiac, 25))
+    pozycje: list[PozycjaSkrzynki] = []
+    for w in wiersze:
+        zmniejsza = "k_46" in w.kwoty
+        kwota = w.kwoty.get("k_46") or w.kwoty.get("k_47")
+        opis = (
+            "VAT odliczony od niezapłaconej faktury zmniejsza odliczenie (art. 89b ust. 1), "
+            "bo minęło 90 dni od terminu płatności."
+            if zmniejsza
+            else "Zapłacono fakturę po 90 dniach od terminu: VAT wraca do odliczenia (art. 89b ust. 4)."
+        )
+        pozycje.append(
+            PozycjaSkrzynki(
+                identyfikator=f"korekta-89b:{okres}:{w.dowod_zakupu}",
+                kategoria="Do zatwierdzenia",
+                waga="Średni",
+                tytul=f"Korekta nabywcy art. 89b za {okres}: {w.dowod_zakupu}",
+                zdanie=f"{opis} Kwota {kwota} zł idzie do JPK_V7M za {okres}.",
+                termin=termin,
+                termin_tekst=_termin_tekst(termin, dzisiaj),
+                zrodlo="VAT",
+                cel_nawigacji="VAT i JPK",
+                naprawa="Sprawdź fakturę zakupu i termin płatności; korekta jest w JPK_V7M za ten okres.",
+            )
+        )
+    return tuple(pozycje)
+
+
+def _terminy_vat26(conn: sqlite3.Connection) -> list[tuple[date, str]]:
+    """Termin VAT-26 za każdy wpisany pojazd (art. 86a ust. 12): 25. dzień miesiąca po
+    pierwszym wydatku, przesunięty na dzień roboczy, a nie później niż wysłanie JPK."""
+    return [
+        (
+            t.termin,
+            f"VAT-26 o pojeździe za zakup {t.dowod} (art. 86a ust. 12 ustawy o VAT)",
+        )
+        for t in uslugi_korekty_vat.terminy_vat26(conn)
+    ]
+_TYTUL_WYWOZU = {
+    "brak_dowodu": "Brak dowodu wywozu",
+    "korekta": "Dowód wywozu po terminie",
+    "brak_stawki": "Brak stawki krajowej",
+}
+
+
+def _pozycje_wywozu(conn: sqlite3.Connection, dzisiaj: date) -> tuple[PozycjaSkrzynki, ...]:
+    """Dostawy WDT i eksportu bez dowodu, z dowodem po terminie albo bez stawki krajowej.
+
+    Termin to termin deklaracji, do którego dowód jeszcze daje 0 % (art. 42 ust. 12 ustawy o VAT).
+    """
+    return tuple(
+        PozycjaSkrzynki(
+            identyfikator=f"wywoz:{b.faktura_sprzedazy_id}:{b.rodzaj_pozycji}",
+            kategoria="Do zatwierdzenia",
+            waga="Wysoki",
+            tytul=_TYTUL_WYWOZU[b.rodzaj_pozycji],
+            zdanie=b.komunikat,
+            termin=b.termin,
+            termin_tekst=_termin_tekst(b.termin, dzisiaj) if b.termin is not None else "",
+            zrodlo="JPK",
+            cel_nawigacji="VAT i JPK",
+            naprawa=b.naprawa,
+        )
+        for b in rv_nabycie.brakujace_wywozu(conn, dzisiaj)
+    )
+
+
 def _pozycje_ulgi_90_dni(
     cfg: Konfiguracja, conn: sqlite3.Connection, dzisiaj: date
 ) -> tuple[PozycjaSkrzynki, ...]:
@@ -3103,9 +3229,33 @@ def _pozycje_progu_skali(
     dochodach, a to jest otwarta decyzja właściciela (reguła twarda 5)."""
     if uslugi_ksiegi_dokumenty.prowadzi_ksiegi_handlowe(cfg):
         return ()
-    prog = uslugi_kontrole.prog_skali(
-        conn, dzisiaj=dzisiaj, miesiac_startowy=_okres_z_daty(cfg.data_rozpoczecia)
-    )
+    try:
+        prog = uslugi_kontrole.prog_skali(
+            conn, dzisiaj=dzisiaj, miesiac_startowy=_okres_z_daty(cfg.data_rozpoczecia)
+        )
+    except PodatkiError as blad:
+        if blad.kod != "podatki.brak_profilu":
+            raise
+        # Bez profilu nie wiadomo, czy próg skali dotyczy firmy. Pozycja mówi to
+        # wprost, zamiast znikać z listy.
+        return (
+            PozycjaSkrzynki(
+                identyfikator=f"kontrola:prog-skali:{dzisiaj.year}",
+                kategoria="Zablokowane",
+                waga="Wysoki",
+                tytul="Próg skali: brak profilu podatkowego",
+                zdanie=f"Bez profilu podatkowego program nie ocenia progu skali. {blad}",
+                termin=None,
+                termin_tekst="",
+                zrodlo="Próg skali",
+                cel_nawigacji="Ustawienia firmy",
+                naprawa=(
+                    "Załóż profil podatkowy firmy w oknie „Kartoteki > Profile "
+                    "podatkowe”, na stronie /profile-podatkowe albo poleceniem "
+                    "`python -m eliczydlo podatki profil zapisz`."
+                ),
+            ),
+        )
     if prog is None:
         return ()
     stan = uslugi_kontrole.stan_progu_skali(prog.dochod_narastajaco, prog.prog)
@@ -3500,6 +3650,8 @@ def skrzynka_pracy(
         ("Środki trwałe", lambda: _pozycje_srodkow_do_przyjecia(conn)),
         ("Polityka rachunkowości", lambda: _pozycje_polityki_rowna_podatkowej(conn, dzisiaj)),
         ("VAT-UE", lambda: _pozycje_vat_ue(conn, okres, dzisiaj)),
+        ("Korekta art. 89b", lambda: _pozycje_korekt_nabywcy(conn, okres, dzisiaj)),
+        ("Wywóz towarów UE", lambda: _pozycje_wywozu(conn, dzisiaj)),
         ("Ulga 90 dni", lambda: _pozycje_ulgi_90_dni(cfg, conn, dzisiaj)),
         ("Próg skali", lambda: _pozycje_progu_skali(cfg, conn, dzisiaj)),
         ("Forma opodatkowania", lambda: _pozycje_formy_opodatkowania(cfg, conn, dzisiaj)),

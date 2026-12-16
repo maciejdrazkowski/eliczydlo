@@ -38,7 +38,7 @@ from eliczydlo.uslugi import skrzynka as uslugi_skrzynka
 from eliczydlo.uslugi import zaleglosci as uslugi_zaleglosci
 from eliczydlo.uslugi import zlozenia as uslugi_zlozenia
 from eliczydlo.uslugi import zus as uslugi_zus
-from tests.conftest import NIP_TESTOWY, kontekst_testowy, oznacz_podmiot
+from tests.conftest import oznacz_profil_vat, NIP_TESTOWY, kontekst_testowy, oznacz_podmiot
 from tests.test_pit36l_xml import _config
 
 PESEL_PRACOWNIK = "90010100009"
@@ -316,6 +316,7 @@ def test_wczesniejszy_plik_dra_dostaje_nazwe_nieaktualny(tmp_path, kontekst):
     # NIP w configu z `_config` to ten sam NIP_TESTOWY, co domyślnik
     # oznaczenia podmiotu: warstwa usług odmawia pracy na nieoznaczonej bazie.
     oznacz_podmiot(conn)
+    oznacz_profil_vat(conn)
     try:
         uid = podatki_ubezpieczenie.zapisz_ubezpieczonego(
             conn,

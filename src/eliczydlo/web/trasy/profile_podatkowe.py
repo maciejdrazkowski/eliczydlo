@@ -31,12 +31,21 @@ FORMY = (("liniowy", "PIT liniowy"), ("skala", "Skala podatkowa"), ("ryczalt", "
 STATUSY_VAT = (("czynny", "Czynny"), ("zwolniony", "Zwolniony"), ("niezarejestrowany", "Niezarejestrowany"))
 CZESTOTLIWOSCI_JPK = (("miesieczna", "Miesięczna"), ("kwartalna", "Kwartalna"))
 METODY_KASOWE = (("tak", "Tak — metoda kasowa"), ("nie", "Nie"))
+#: Sposób wpłat ryczałtu (art. 21 ust. 1 i 1a); domyślnie pierwsza pozycja, czyli reguła ustawy.
+WPLATY_RYCZALTU = (("miesieczna", "Miesięcznie (art. 21 ust. 1)"), ("kwartalna", "Kwartalnie (art. 21 ust. 1a i 1b)"))
 
 
 def _metoda_z_formularza(wartosc: str) -> bool | None:
     """`tak`/`nie` z formularza; puste pole to brak odpowiedzi (`None`). Czy profil jej wymaga,
     rozstrzyga usługa, nie formularz."""
     return {"tak": True, "nie": False}.get(wartosc)
+
+KOLUMNY_ZAWIESZEN = (
+    Kolumna("id", "Nr"),
+    Kolumna("od", "Od"),
+    Kolumna("do", "Do"),
+    Kolumna("podstawa", "Podstawa"),
+)
 
 KOLUMNY = (
     Kolumna("biezacy", "Bieżący"),
@@ -80,6 +89,19 @@ def profile_podatkowe(request: Request) -> Response:
             ("Zamknięte", str(len(dane.profile) - otwarte)),
         )
         ostrzezenie = tekst(dane.ostrzezenie_silnika)
+        zawieszenia = [
+            {
+                "id": str(z.id),
+                "od": z.od.isoformat(),
+                "do": z.do.isoformat() if z.do else "odwołania",
+                "podstawa": z.podstawa,
+            }
+            for z in dane.zawieszenia
+        ]
+        opcje_zawieszen = [
+            (str(z.id), f"{z.id}: od {z.od.isoformat()} do {z.do.isoformat() if z.do else 'odwołania'}")
+            for z in dane.zawieszenia
+        ]
         opcje_urzedow = [
             (wpis.kod, f"{wpis.kod} — {wpis.nazwa}")
             for wpis in podatki_urzedy.wykaz_dla(kon.cfg)
@@ -100,11 +122,17 @@ def profile_podatkowe(request: Request) -> Response:
             "statusy_vat": STATUSY_VAT,
             "czestotliwosci_jpk": CZESTOTLIWOSCI_JPK,
             "metody_kasowe": METODY_KASOWE,
+            "wplaty_ryczaltu": WPLATY_RYCZALTU,
             "token_metoda": operacje.nowy_token(),
             "urzedy": opcje_urzedow,
             "wylaczenia_kody": tuple(WYLACZENIA_ART113_UST13.items()),
             "token_dodaj": operacje.nowy_token(),
             "token_zaplanuj": operacje.nowy_token(),
+            "zawieszenia": zawieszenia,
+            "opcje_zawieszen": opcje_zawieszen,
+            "kolumny_zawieszen": KOLUMNY_ZAWIESZEN,
+            "token_zawieszenie": operacje.nowy_token(),
+            "token_usun_zawieszenie": operacje.nowy_token(),
         },
     )
 
@@ -132,6 +160,7 @@ def dodaj(
     nip_urzedu: str = Form(""),
     wylaczenia_art113: str = Form(""),
     metoda_kasowa: str = Form(""),
+    wplaty_ryczaltu: str = Form("miesieczna"),
 ) -> Response:
     def wykonaj(kon: KontekstEkranu) -> list[str]:
         uzupelnij(
@@ -155,6 +184,7 @@ def dodaj(
             nip_urzedu=nip_urzedu.strip() or None,
             wylaczenia_art113=wylaczenia_art113_z_tekstu(wylaczenia_art113),
             metoda_kasowa=_metoda_z_formularza(metoda_kasowa),
+            wplaty_ryczaltu=wplaty_ryczaltu,
         )
         return [f"Zapisano profil podatkowy nr {wynik.profil_id}.", *wynik.ostrzezenia]
 
@@ -217,6 +247,7 @@ def zaplanuj(
     nip_urzedu: str = Form(""),
     wylaczenia_art113: str = Form(""),
     metoda_kasowa: str = Form(""),
+    wplaty_ryczaltu: str = Form("miesieczna"),
 ) -> Response:
     def wykonaj(kon: KontekstEkranu) -> list[str]:
         uzupelnij(
@@ -240,6 +271,7 @@ def zaplanuj(
             nip_urzedu=nip_urzedu.strip() or None,
             wylaczenia_art113=wylaczenia_art113_z_tekstu(wylaczenia_art113),
             metoda_kasowa=_metoda_z_formularza(metoda_kasowa),
+            wplaty_ryczaltu=wplaty_ryczaltu,
         )
         return [f"Zaplanowano zmianę profilu: nowy profil nr {wynik.profil_id}.", *wynik.ostrzezenia]
 
@@ -248,6 +280,62 @@ def zaplanuj(
         EKRAN,
         operacja="profil_podatkowy_zaplanuj",
         tytul="Zmiana profilu podatkowego",
+        token=token_operacji,
+        wykonaj=wykonaj,
+        odswiez=EKRAN.sciezka,
+    )
+
+
+@router.post(f"{EKRAN.sciezka}/zawieszenie")
+def dodaj_zawieszenie(
+    request: Request,
+    token_operacji: str = Form(""),
+    od: str = Form(""),
+    do: str = Form(""),
+    podstawa: str = Form(""),
+) -> Response:
+    def wykonaj(kon: KontekstEkranu) -> str:
+        nowy_id = polecenia.zapisz_zawieszenie(
+            kon.cfg,
+            kon.conn,
+            kontekst=kon.kontekst(f"strona: zawieszenie działalności od {od.strip()}"),
+            od_tekst=od,
+            do_tekst=do,
+            podstawa=podstawa,
+        )
+        return f"Zapisano zawieszenie nr {nowy_id}."
+
+    return uruchom(
+        request,
+        EKRAN,
+        operacja="zawieszenie_dodaj",
+        tytul="Zawieszenie działalności",
+        token=token_operacji,
+        wykonaj=wykonaj,
+        odswiez=EKRAN.sciezka,
+    )
+
+
+@router.post(f"{EKRAN.sciezka}/zawieszenie/usun")
+def usun_zawieszenie(
+    request: Request,
+    token_operacji: str = Form(""),
+    zawieszenie_id: int = Form(...),
+) -> Response:
+    def wykonaj(kon: KontekstEkranu) -> str:
+        polecenia.usun_zawieszenie(
+            kon.cfg,
+            kon.conn,
+            kontekst=kon.kontekst(f"strona: usunięcie zawieszenia nr {zawieszenie_id}"),
+            zawieszenie_id=zawieszenie_id,
+        )
+        return f"Usunięto zawieszenie nr {zawieszenie_id}."
+
+    return uruchom(
+        request,
+        EKRAN,
+        operacja="zawieszenie_usun",
+        tytul="Usunięcie zawieszenia działalności",
         token=token_operacji,
         wykonaj=wykonaj,
         odswiez=EKRAN.sciezka,

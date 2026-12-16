@@ -38,6 +38,7 @@ def spolka(tmp_path: Path) -> Path:
     assert main(["--config", str(plik), "ksiegi", "okres", "otworz",
                  "--nazwa", "2027", "--od", _START.isoformat(),
                  "--do", _KONIEC.isoformat()]) == 0
+    main(["--config", str(plik), "ksiegi", "osoba", "ustal", "--nazwa", "Anna Testowa", "--od", _START.isoformat()])
     assert main(["--config", str(plik), "ksiegi", "konto", "zasiej",
                  "--od", _START.isoformat()]) == 0
     assert main([
@@ -52,6 +53,10 @@ def spolka(tmp_path: Path) -> Path:
         "--prog-istotnosci", "500,00",
         "--leasing", "podatkowy",
         "--przeplywy", "pominiety",
+    ]) == 0
+    assert main([
+        "--config", str(plik), "ksiegi", "zatrudnienie", "--okres", "1",
+        "--etaty", "3", "--oswiadczyl", "Testowy Kierownik", "--dzien", "2027-01-20",
     ]) == 0
     assert main([
         "--config", str(plik), "ksiegi", "bilans-otwarcia", "--okres", "1",
@@ -150,6 +155,7 @@ def test_rozliczenie_wyniku_z_cli_w_roku_nastepnym(spolka: Path, capsys) -> None
     assert main(["--config", str(spolka), "ksiegi", "okres", "otworz",
                  "--nazwa", "2028", "--od", "2028-01-01",
                  "--do", "2028-12-31"]) == 0
+    main(["--config", str(spolka), "ksiegi", "osoba", "ustal", "--nazwa", "Anna Testowa", "--od", "2028-01-01"])
     assert main([
         "--config", str(spolka), "ksiegi", "wynik-rozlicz",
         "--data", "2028-06-30", "--konto", "801",

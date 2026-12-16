@@ -619,6 +619,53 @@ class DokumentWewnetrznyDialog(QDialog):
         }
 
 
+class RaportKasyDialog(QDialog):
+    """Zbiera raport dobowy z kasy rejestrującej (RO) PRZED wywołaniem
+    `polecenia.zapisz_raport_kasy`, czyli tej samej funkcji co CLI i strona (reguła 4).
+
+    Człowiek wpisuje sumę brutto z raportu kasy dla jednej stawki i datę raportu. Program
+    liczy netto i VAT. Brak stawki albo kwoty idzie do usługi jako pusty napis i jest odmową
+    (reguła 5). Kwotę parsuje `core.kwoty`."""
+
+    def __init__(self, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self.setWindowTitle("Raport kasy (RO)")
+
+        uklad = QVBoxLayout(self)
+        uklad.addWidget(
+            QLabel(
+                "Suma brutto z raportu dobowego kasy dla jednej stawki VAT. Program liczy netto i VAT\n"
+                "i wpisuje raport do rejestru VAT jako RO."
+            )
+        )
+        formularz = QFormLayout()
+        self._data = QLineEdit()
+        self._data.setPlaceholderText("RRRR-MM-DD: dzień, którego dotyczy raport")
+        self._brutto = QLineEdit()
+        self._brutto.setPlaceholderText("suma brutto z raportu, w zł (z VAT)")
+        self._stawka = _lista_wyboru([("", "— wybierz —"), ("23", "23 %"), ("8", "8 %"), ("5", "5 %")])
+        formularz.addRow("Data raportu", self._data)
+        formularz.addRow("Suma brutto z raportu", self._brutto)
+        formularz.addRow("Stawka VAT", self._stawka)
+        uklad.addLayout(formularz)
+
+        przyciski = QDialogButtonBox(
+            QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel
+        )
+        przyciski.button(QDialogButtonBox.StandardButton.Ok).setText("Zapisz raport")
+        przyciski.accepted.connect(self.accept)
+        przyciski.rejected.connect(self.reject)
+        uklad.addWidget(przyciski)
+
+    def parametry(self) -> dict[str, str]:
+        """Napisy z formularza w kształcie argumentów `polecenia.zapisz_raport_kasy`."""
+        return {
+            "data_raportu": self._data.text().strip(),
+            "brutto": self._brutto.text(),
+            "stawka": self._stawka.currentData(),
+        }
+
+
 class ZakupZagranicznyDialog(QDialog):
     """Zbiera dane faktury zagranicznego usługodawcy spoza KSeF PRZED
     wywołaniem `polecenia.dodaj_zakup_zagraniczny` (`uslugi

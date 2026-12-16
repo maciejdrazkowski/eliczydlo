@@ -1,5 +1,5 @@
 {% extends "baza.html" %}
-{% from "wspolne/makra.html" import tabela, komunikat, plakietka with context %}
+{% from "wspolne/makra.html" import tabela, komunikat, plakietka, przycisk_pobrania with context %}
 {% block tytul %}Dziennik{% endblock %}
 {% block naglowek_tytul %}Dziennik księgowań{% endblock %}
 {% block style %}<link rel="stylesheet" href="{{ statyka('ekrany/kartoteki.css') }}">{% endblock %}
@@ -11,6 +11,14 @@
   {{ komunikat("uwaga", "Nie ma żadnego okresu obrotowego, więc nie ma dziennika. Okres zakłada polecenie `ksiegi okres otworz` (wiersz poleceń programu, poza stroną).") }}
   {% else %}
   {{ tabela(kolumny, wiersze, "W tym okresie nie ma jeszcze żadnego dekretu.", "dziennik") }}
+  <form method="post" action="/ksiegi/dziennik/osoba" hx-post="/ksiegi/dziennik/osoba" hx-target="#dziennik-osoba">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <input type="hidden" name="token_operacji" value="{{ token }}">
+    <label>Osoba odpowiedzialna za zapisy od początku okresu <input type="text" name="nazwa" required></label>
+    <button type="submit">Wskaż osobę odpowiedzialną</button>
+  </form>
+  <div id="dziennik-osoba" aria-live="polite"></div>
+  {{ przycisk_pobrania("/ksiegi/dziennik/wydruk", token, "Wydruk dziennika") }}
   {% endif %}
 </section>
 {% endblock %}

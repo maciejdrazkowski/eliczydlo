@@ -42,6 +42,7 @@ def _wylicz(**zmiany):
         "stawki": STAWKI,
         "wynagrodzenie_chorobowe": Decimal("0"),
         "zasilek_platnika": Decimal("0"),
+        "ppk_uczestniczy": False,
     }
     argumenty.update(zmiany)
     return obliczenia.wylicz(**argumenty)

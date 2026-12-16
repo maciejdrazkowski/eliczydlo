@@ -221,3 +221,12 @@ def test_dialog_jpk_korekta_domyslnie_wylaczona_i_zwracana(qtbot):
     assert dialog.korekta() is False
     dialog._korekta.setChecked(True)
     assert dialog.korekta() is True
+
+
+def test_przycisk_zeznania_pit28_xml_jest_obok_wydruku(qtbot, watek_gotowy):
+    cfg, watek, _sciezka_bazy = watek_gotowy
+    stan = StanAplikacji(rok_domyslny=2026, srodowisko_domyslne="test")
+    ekran = EkranRyczalt(cfg, watek, stan)
+    assert ekran._przycisk_pit28.text() == "Wydruk PIT-28…"
+    assert ekran._przycisk_pit28_xml.text() == "Zeznanie PIT-28 (XML)…"
+    assert ekran._przycisk_pit28_xml.isEnabled()

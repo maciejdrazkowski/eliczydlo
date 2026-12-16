@@ -29,7 +29,7 @@ from eliczydlo.podatki import deklaracja, pit36l_roczny, wplaty
 from eliczydlo.podatki import profil as podatki_profil
 from eliczydlo.uslugi import podatki as uslugi_podatki
 from eliczydlo.uslugi import zaleglosci as uslugi_zaleglosci
-from tests.conftest import zasiej_koszt_kpir, zasiej_zbieg_tytulow
+from tests.conftest import oznacz_profil_vat, zasiej_koszt_kpir, zasiej_zbieg_tytulow
 
 NIP = "1122003017"
 ZDANIE_O_LATACH = "Zaległości z lat przed 2027 nie są liczone na tym wydruku"
@@ -120,6 +120,7 @@ def test_start_w_roku_docelowym_przycina_tylko_start_sprzed_stycznia():
 def test_a1_zaliczka_za_styczen_nie_bierze_dochodu_ani_zaliczek_poprzedniego_roku(
     conn: sqlite3.Connection, atrapa_2027
 ):
+    oznacz_profil_vat(conn, status_vat="niezarejestrowany")
     # Start 2026-08, przychody w obu latach, atrapa 2027 (stawka 20%, limit
     # odliczenia 250 zł). Składki społeczne pochodzą z KARTOTEKI (tryb:
     # zbieg — 0 zł/mies.), nie z modułu stawek. Ręcznie dla 2027-01:
@@ -152,6 +153,7 @@ def test_a1_zaliczka_za_styczen_nie_bierze_dochodu_ani_zaliczek_poprzedniego_rok
 
 
 def test_a1_regresja_2026_start_lipiec_zaliczki_bez_zmian(conn: sqlite3.Connection):
+    oznacz_profil_vat(conn, status_vat="niezarejestrowany")
     # Start w tym samym roku co miesiąc docelowy: przycięcie nic nie zmienia.
     # Ręcznie (pusty rejestr wpłat, więc odliczenie 0): przychód 5000 w
     # sierpniu -> zaliczka narastająco round(5000 * 0,19) = 950 od sierpnia.
@@ -177,6 +179,7 @@ def test_a1_regresja_2026_start_lipiec_zaliczki_bez_zmian(conn: sqlite3.Connecti
 def test_jawny_rok_rozny_od_roku_docelowego_nie_zostawia_petli_przez_granice_roku(
     conn: sqlite3.Connection,
 ):
+    oznacz_profil_vat(conn, status_vat="niezarejestrowany")
     # `rok=2026` (rok składkowy dla wpłat), miesiąc docelowy 2027-01, start
     # 2026-08: start jest przycinany według roku MIESIĄCA DOCELOWEGO, więc
     # zakres to 2027-01..2027-01 — bez ValueError i bez dochodu z 2026.
@@ -198,6 +201,7 @@ def test_jawny_rok_rozny_od_roku_docelowego_nie_zostawia_petli_przez_granice_rok
 def test_a2_zaliczka_narastajaco_grudnia_rowna_zaliczkom_naleznym_rocznie(
     tmp_path, conn: sqlite3.Connection, ze_strata_w_srodku: bool
 ):
+    oznacz_profil_vat(conn, status_vat="niezarejestrowany")
     # Działalność od 14.07.2026, pierwszy wpis KPiR w sierpniu: start okna
     # zaliczki (`dane_zaliczki`: lipiec) i start rocznego (pierwszy miesiąc z
     # wpisami: sierpień) różnią się, więc różni się też składka zdrowotna
@@ -234,6 +238,7 @@ def test_a2_zaliczka_narastajaco_grudnia_rowna_zaliczkom_naleznym_rocznie(
 def test_a2_zaliczka_narastajaco_grudnia_2027_rowna_zaliczkom_naleznym_rocznie(
     tmp_path, conn: sqlite3.Connection, atrapa_2027, monkeypatch: pytest.MonkeyPatch
 ):
+    oznacz_profil_vat(conn, status_vat="niezarejestrowany")
     # Działalność od 2026-08, dochód z 2026 nie może wejść do 2027. Atrapa bez
     # składek społecznych: rozliczenie roczne bierze dochód z sum księgi i
     # sprawdza zgodność z narastającym, więc składki społeczne muszą być zero.
@@ -273,6 +278,7 @@ def test_a2_zaliczka_narastajaco_grudnia_2027_rowna_zaliczkom_naleznym_rocznie(
 def test_a4_miesiac_ze_strata_nie_daje_ujemnej_zaliczki_i_zostaje_w_sumie_naleznych(
     conn: sqlite3.Connection,
 ):
+    oznacz_profil_vat(conn, status_vat="niezarejestrowany")
     # Start 2026-08, stawka 19%, bez odliczenia (brak wpłat składki). Ręcznie:
     #   sierpień +5000          -> dochód 5000,  podatek 950,  zaliczka 950
     #   wrzesień -8000          -> dochód -3000, podatek 0,    różnica -950 -> zaliczka 0
@@ -335,6 +341,7 @@ def test_a4_miesiac_ze_strata_skala_suma_naleznych_rowna_podatkowi_narastajaco(
 def test_a4_podstawa_z_groszami_zaokraglona_tak_samo_w_zaliczce_i_w_rocznym_zeznaniu(
     tmp_path, conn: sqlite3.Connection, przychod: str, podstawa: str, podatek: str
 ):
+    oznacz_profil_vat(conn, status_vat="niezarejestrowany")
     # Ordynacja art. 63 § 1: podstawa do pełnych złotych PRZED stawką 19%.
     # 1313,20 -> 1313 zł -> 249,47 -> 249 zł (bez zaokrąglenia podstawy 249,508 -> 250 zł).
     # 1328,50 -> 1329 zł -> 252,51 -> 253 zł (bez zaokrąglenia podstawy 252,415 -> 252 zł).
@@ -378,6 +385,7 @@ def _baza_przelom_roku(conn: sqlite3.Connection) -> None:
 def test_a3_wydruk_stycznia_nie_ma_zaleglosci_z_poprzedniego_roku_ma_zdanie_odsylajace(
     tmp_path, conn: sqlite3.Connection, atrapa_2027
 ):
+    oznacz_profil_vat(conn, status_vat="niezarejestrowany")
     _baza_przelom_roku(conn)
 
     tresc = deklaracja.generuj_wydruk(
@@ -398,6 +406,7 @@ def test_a3_wydruk_stycznia_nie_ma_zaleglosci_z_poprzedniego_roku_ma_zdanie_odsy
 def test_a3_rozliczenie_zaleglosci_zglasza_grudzien_2026_w_lutym(
     tmp_path, conn: sqlite3.Connection, atrapa_2027
 ):
+    oznacz_profil_vat(conn, status_vat="niezarejestrowany")
     cfg = _cfg(tmp_path)
     _baza_przelom_roku(conn)
 
@@ -414,6 +423,7 @@ def test_a3_rozliczenie_zaleglosci_zglasza_grudzien_2026_w_lutym(
 def test_a3_wydruk_lutego_liczy_zaleglosc_ze_stycznia_bez_grudnia_i_ma_zdanie(
     conn: sqlite3.Connection, atrapa_2027
 ):
+    oznacz_profil_vat(conn, status_vat="niezarejestrowany")
     _baza_przelom_roku(conn)
 
     w = deklaracja.wylicz_narastajaco(conn, "2026-08", "2027-02")
@@ -443,6 +453,7 @@ def test_a3_wydruk_lutego_liczy_zaleglosc_ze_stycznia_bez_grudnia_i_ma_zdanie(
 def test_a3_wydruk_za_miesiac_roku_startu_nie_ma_zdania_odsylajacego(
     conn: sqlite3.Connection,
 ):
+    oznacz_profil_vat(conn, status_vat="niezarejestrowany")
     _remanenty(conn, 2026)
     _przychod(conn, "2026-08", "10000")
 
@@ -463,6 +474,7 @@ def test_wydruk_2026_podaje_prog_odsetek_zus_z_minimalnego_wynagrodzenia_2026(
     którą wydruk podawał wcześniej, była w ustawie tylko do 17.09.2021 r.
     Próg podatkowy nie jest kwotą z ustawy, więc wydruk odsyła do przepisu
     i cennika operatora, zamiast podawać liczbę."""
+    oznacz_profil_vat(conn, status_vat="niezarejestrowany")
     _remanenty(conn, 2026)
     _przychod(conn, "2026-08", "10000")
 

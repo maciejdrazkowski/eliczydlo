@@ -49,11 +49,13 @@ from eliczydlo.gui.powloka import (
 )
 from eliczydlo.gui.watek_bazy import WatekBazy
 from eliczydlo.uslugi.place import (
+    OPISY_PRZYCZYN_CHOROBY_LISTY,
     STATUS_ROBOCZY,
     STATUS_ZATWIERDZONA,
     ListaPlac,
     PozycjaListy,
     UmowaPlacowa,
+    WynikNieobecnosci,
     czy_zaksiegowana,
 )
 
@@ -64,6 +66,8 @@ _POL_WYDRUK = "lista_plac_wydruk"
 _POL_UTWORZ = "lista_plac_utworz"
 _POL_DODAJ_POZYCJE = "lista_plac_dodaj_pozycje"
 _POL_DODAJ_NIEOBECNOSC = "lista_plac_dodaj_nieobecnosc"
+_POL_DODAJ_EWIDENCJE = "lista_plac_dodaj_ewidencje"
+_POL_DODAJ_EKWIWALENT = "lista_plac_dodaj_ekwiwalent"
 _POL_ZATWIERDZ = "lista_plac_zatwierdz"
 _POL_ZAKSIEGUJ = "lista_plac_zaksieguj"
 
@@ -253,35 +257,30 @@ class _DodajPozycjeDialog(QDialog):
 
 
 class _DodajNieobecnoscDialog(QDialog):
-    """„+ Nieobecność (331)…” — umowa z kartoteki, okres chorobowego, dni i wynagrodzenie za nie.
-    Program nie liczy kwoty: wpisuje to, co podaje płatnik; usługa sprawdzi okres i zgodność z brutto."""
+    """„+ Nieobecność (331)…”: umowa z kartoteki, okres choroby, przyczyna i odpowiedzi o czas pracy.
+    Okno niczego nie liczy: kwotę i limit dni podaje usługa, a odmowę wraca z komunikatem."""
 
     def __init__(self, umowy: tuple[UmowaPlacowa, ...], parent: QWidget | None = None) -> None:
         super().__init__(parent)
-        self.setWindowTitle("Dodaj nieobecność na liście płac")
-        self._umowa = QComboBox()
-        self._umowa.addItem("— wybierz —", None)
-        for umowa in umowy:
-            etykieta = (
-                f"{umowa.imie} {umowa.nazwisko} — {umowa.pesel_zamaskowany} — "
-                f"{_RODZAJE.get(umowa.rodzaj, umowa.rodzaj)} od {umowa.obowiazuje_od.isoformat()}"
-            )
-            self._umowa.addItem(etykieta, umowa.id)
+        self.setWindowTitle("Dodaj wynagrodzenie za czas choroby na liście płac")
+        self._umowa = _lista_umow(umowy)
         self._od = QLineEdit()
         self._od.setPlaceholderText("RRRR-MM-DD, pierwszy dzień choroby")
         self._do = QLineEdit()
         self._do.setPlaceholderText("RRRR-MM-DD, ostatni dzień choroby")
-        self._dni = QLineEdit()
-        self._dni.setPlaceholderText("liczba dni zasiłkowych")
-        self._kwota = QLineEdit()
-        self._kwota.setPlaceholderText("np. 1000,00")
+        self._przyczyna = QComboBox()
+        self._przyczyna.addItem("— wybierz —", None)
+        for klucz, opis in OPISY_PRZYCZYN_CHOROBY_LISTY:
+            self._przyczyna.addItem(opis, klucz)
+        self._czas_pracy = QLineEdit()
+        self._czas_pracy.setPlaceholderText("RRRR-MM:tak:KWOTA;RRRR-MM:nie, 12 miesięcy przed należnością")
 
         uklad_formularza = QFormLayout()
         uklad_formularza.addRow("Umowa:", self._umowa)
         uklad_formularza.addRow("Od:", self._od)
         uklad_formularza.addRow("Do:", self._do)
-        uklad_formularza.addRow("Liczba dni:", self._dni)
-        uklad_formularza.addRow("Wynagrodzenie za te dni (zł):", self._kwota)
+        uklad_formularza.addRow("Przyczyna:", self._przyczyna)
+        uklad_formularza.addRow("Odpowiedzi o czas pracy:", self._czas_pracy)
         przyciski = QDialogButtonBox(
             QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel
         )
@@ -293,17 +292,15 @@ class _DodajNieobecnoscDialog(QDialog):
         uklad.addWidget(przyciski)
 
     def _sprobuj_zaakceptowac(self) -> None:
-        brakujace: list[str] = []
-        if self._umowa.currentData() is None:
-            brakujace.append("umowa")
-        for etykieta, pole in (
-            ("od", self._od),
-            ("do", self._do),
-            ("liczba dni", self._dni),
-            ("wynagrodzenie", self._kwota),
-        ):
-            if not pole.text().strip():
-                brakujace.append(etykieta)
+        brakujace = _brakujace_pola(
+            (
+                ("umowa", self._umowa.currentData() is None),
+                ("od", not self._od.text().strip()),
+                ("do", not self._do.text().strip()),
+                ("przyczyna", self._przyczyna.currentData() is None),
+                ("odpowiedzi o czas pracy", not self._czas_pracy.text().strip()),
+            )
+        )
         if brakujace:
             QMessageBox.warning(self, "Brak danych", "Uzupełnij: " + ", ".join(brakujace) + ".")
             return
@@ -314,9 +311,133 @@ class _DodajNieobecnoscDialog(QDialog):
             "umowa_id": self._umowa.currentData(),
             "okres_od_tekst": self._od.text().strip(),
             "okres_do_tekst": self._do.text().strip(),
-            "liczba_dni_tekst": self._dni.text().strip(),
-            "kwota_tekst": self._kwota.text().strip(),
+            "przyczyna": self._przyczyna.currentData(),
+            "czas_pracy_tekst": self._czas_pracy.text().strip(),
         }
+
+
+class _DodajEwidencjeDialog(QDialog):
+    """„+ Ewidencja czasu pracy…”: godziny przepracowane i wymiar za miesiąc listy (art. 149 § 1 KP)."""
+
+    def __init__(self, umowy: tuple[UmowaPlacowa, ...], parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self.setWindowTitle("Ewidencja czasu pracy na liście płac")
+        self._umowa = _lista_umow(umowy)
+        self._przepracowane = QLineEdit()
+        self._przepracowane.setPlaceholderText("np. 160,00 (0,00, gdy cały miesiąc nieobecny)")
+        self._wymiar = QLineEdit()
+        self._wymiar.setPlaceholderText("np. 160,00, wymiar czasu pracy z umowy za ten miesiąc")
+
+        uklad_formularza = QFormLayout()
+        uklad_formularza.addRow("Umowa:", self._umowa)
+        uklad_formularza.addRow("Godziny przepracowane:", self._przepracowane)
+        uklad_formularza.addRow("Wymiar godzin:", self._wymiar)
+        przyciski = QDialogButtonBox(
+            QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel
+        )
+        przyciski.accepted.connect(self._sprobuj_zaakceptowac)
+        przyciski.rejected.connect(self.reject)
+
+        uklad = QVBoxLayout(self)
+        uklad.addLayout(uklad_formularza)
+        uklad.addWidget(przyciski)
+
+    def _sprobuj_zaakceptowac(self) -> None:
+        brakujace = _brakujace_pola(
+            (
+                ("umowa", self._umowa.currentData() is None),
+                ("godziny przepracowane", not self._przepracowane.text().strip()),
+                ("wymiar godzin", not self._wymiar.text().strip()),
+            )
+        )
+        if brakujace:
+            QMessageBox.warning(self, "Brak danych", "Uzupełnij: " + ", ".join(brakujace) + ".")
+            return
+        self.accept()
+
+    def dane(self) -> dict[str, object]:
+        return {
+            "umowa_id": self._umowa.currentData(),
+            "godziny_przepracowane_tekst": self._przepracowane.text().strip(),
+            "godziny_wymiaru_tekst": self._wymiar.text().strip(),
+        }
+
+
+class _DodajEkwiwalentDialog(QDialog):
+    """„+ Ekwiwalent za urlop…”: dni niewykorzystanego urlopu i suma 12 miesięcy wynagrodzeń (art. 171 KP)."""
+
+    def __init__(self, umowy: tuple[UmowaPlacowa, ...], parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self.setWindowTitle("Ekwiwalent za niewykorzystany urlop")
+        self._umowa = _lista_umow(umowy)
+        self._dni = QLineEdit()
+        self._dni.setPlaceholderText("liczba niewykorzystanych dni urlopu")
+        self._suma = QLineEdit()
+        self._suma.setPlaceholderText("np. 72000,00, suma 12 miesięcy wynagrodzeń (§ 15-17)")
+
+        uklad_formularza = QFormLayout()
+        uklad_formularza.addRow("Umowa:", self._umowa)
+        uklad_formularza.addRow("Dni urlopu:", self._dni)
+        uklad_formularza.addRow("Suma wynagrodzeń z 12 miesięcy (zł):", self._suma)
+        przyciski = QDialogButtonBox(
+            QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel
+        )
+        przyciski.accepted.connect(self._sprobuj_zaakceptowac)
+        przyciski.rejected.connect(self.reject)
+
+        uklad = QVBoxLayout(self)
+        uklad.addLayout(uklad_formularza)
+        uklad.addWidget(przyciski)
+
+    def _sprobuj_zaakceptowac(self) -> None:
+        brakujace = _brakujace_pola(
+            (
+                ("umowa", self._umowa.currentData() is None),
+                ("dni urlopu", not self._dni.text().strip()),
+                ("suma wynagrodzeń", not self._suma.text().strip()),
+            )
+        )
+        if brakujace:
+            QMessageBox.warning(self, "Brak danych", "Uzupełnij: " + ", ".join(brakujace) + ".")
+            return
+        self.accept()
+
+    def dane(self) -> dict[str, object]:
+        return {
+            "umowa_id": self._umowa.currentData(),
+            "dni_tekst": self._dni.text().strip(),
+            "suma_wynagrodzen_tekst": self._suma.text().strip(),
+        }
+
+
+def _lista_umow(umowy: tuple[UmowaPlacowa, ...]) -> QComboBox:
+    combo = QComboBox()
+    combo.addItem("— wybierz —", None)
+    for umowa in umowy:
+        etykieta = (
+            f"{umowa.imie} {umowa.nazwisko} — {umowa.pesel_zamaskowany} — "
+            f"{_RODZAJE.get(umowa.rodzaj, umowa.rodzaj)} od {umowa.obowiazuje_od.isoformat()}"
+        )
+        combo.addItem(etykieta, umowa.id)
+    return combo
+
+
+def _brakujace_pola(pola: tuple[tuple[str, bool], ...]) -> list[str]:
+    return [etykieta for etykieta, pusty in pola if pusty]
+
+
+def _pokaz_wynik_nieobecnosci(parent: QWidget, wynik: WynikNieobecnosci) -> None:
+    """Komunikat usługi po zapisie nieobecności: ile dni płaci płatnik i ile idzie na zasiłek ZUS (art. 92 § 4)."""
+    tekst = (
+        f"Dopisano na listę: {wynik.dni_platnika} dni płaci płatnik, "
+        f"wynagrodzenie {formatuj_kwote(wynik.kwota)} zł."
+    )
+    if wynik.dni_zasilku:
+        tekst += (
+            f"\nPozostałe {wynik.dni_zasilku} dni przekraczają limit roku i idą na zasiłek ZUS "
+            "(art. 92 § 4 Kodeksu pracy): wpisz je przez zasiłek ZUS do RSA."
+        )
+    QMessageBox.information(parent, "Nieobecność na liście płac", tekst)
 
 
 class EkranListaPlac(QWidget):
@@ -378,6 +499,10 @@ class EkranListaPlac(QWidget):
         self._przycisk_pozycja.clicked.connect(self._dodaj_pozycje)
         self._przycisk_nieobecnosc = QPushButton("+ Nieobecność (331)…")
         self._przycisk_nieobecnosc.clicked.connect(self._dodaj_nieobecnosc)
+        self._przycisk_ewidencja = QPushButton("+ Ewidencja czasu pracy…")
+        self._przycisk_ewidencja.clicked.connect(self._dodaj_ewidencje)
+        self._przycisk_ekwiwalent = QPushButton("+ Ekwiwalent za urlop…")
+        self._przycisk_ekwiwalent.clicked.connect(self._dodaj_ekwiwalent)
 
         pasek_list = QHBoxLayout()
         pasek_list.addWidget(self._przycisk_nowa)
@@ -387,7 +512,9 @@ class EkranListaPlac(QWidget):
 
         pasek_pozycji = QHBoxLayout()
         pasek_pozycji.addWidget(self._przycisk_pozycja)
+        pasek_pozycji.addWidget(self._przycisk_ewidencja)
         pasek_pozycji.addWidget(self._przycisk_nieobecnosc)
+        pasek_pozycji.addWidget(self._przycisk_ekwiwalent)
         pasek_pozycji.addStretch()
 
         kafelki = QHBoxLayout()
@@ -437,6 +564,8 @@ class EkranListaPlac(QWidget):
             _POL_UTWORZ,
             _POL_DODAJ_POZYCJE,
             _POL_DODAJ_NIEOBECNOSC,
+            _POL_DODAJ_EWIDENCJE,
+            _POL_DODAJ_EKWIWALENT,
             _POL_ZATWIERDZ,
             _POL_ZAKSIEGUJ,
         ):
@@ -520,10 +649,14 @@ class EkranListaPlac(QWidget):
             _POL_UTWORZ,
             _POL_DODAJ_POZYCJE,
             _POL_DODAJ_NIEOBECNOSC,
+            _POL_DODAJ_EWIDENCJE,
+            _POL_DODAJ_EKWIWALENT,
             _POL_ZATWIERDZ,
             _POL_ZAKSIEGUJ,
         ):
             # Zapis przeładowuje listy, umowy i wybraną listę; zasłona zdejmie się po nich.
+            if id_polecenia == _POL_DODAJ_NIEOBECNOSC:
+                _pokaz_wynik_nieobecnosci(self, wynik)  # type: ignore[arg-type]
             self._pokaz()
             return
         if not self._oczekiwane:
@@ -623,6 +756,8 @@ class EkranListaPlac(QWidget):
         self._przycisk_nowa.setEnabled(wolne)
         self._przycisk_pozycja.setEnabled(wolne and robocza)
         self._przycisk_nieobecnosc.setEnabled(wolne and robocza)
+        self._przycisk_ewidencja.setEnabled(wolne and robocza)
+        self._przycisk_ekwiwalent.setEnabled(wolne and robocza)
         self._przycisk_zatwierdz.setEnabled(wolne and robocza)
         # „Zaksięguj” tylko dla zatwierdzonej listy bez wpisu: drugie księgowanie jest odmową.
         self._przycisk_zaksieguj.setEnabled(
@@ -685,6 +820,40 @@ class EkranListaPlac(QWidget):
             opis=f"Nieobecność (331) na liście płac nr {lista.numer or lista.id}.",
             lista_id=lista.id,
             rodzaj=polecenia.RODZAJ_NIEOBECNOSCI_CHOROBA,
+            **dialog.dane(),
+        )
+
+    def _dodaj_ewidencje(self) -> None:
+        lista = self._zaznaczona_lista()
+        if lista is None or lista.status != STATUS_ROBOCZY:
+            return
+        dialog = _DodajEwidencjeDialog(self._umowy, parent=self)
+        if dialog.exec() != QDialog.DialogCode.Accepted:
+            return
+        self._ustaw_zajety(True)
+        self._kontekst.wyslij(
+            self._watek,
+            _POL_DODAJ_EWIDENCJE,
+            polecenia.zapisz_ewidencje_czasu_pracy_listy,
+            opis=f"Ewidencja czasu pracy na liście płac nr {lista.numer or lista.id}.",
+            lista_id=lista.id,
+            **dialog.dane(),
+        )
+
+    def _dodaj_ekwiwalent(self) -> None:
+        lista = self._zaznaczona_lista()
+        if lista is None or lista.status != STATUS_ROBOCZY:
+            return
+        dialog = _DodajEkwiwalentDialog(self._umowy, parent=self)
+        if dialog.exec() != QDialog.DialogCode.Accepted:
+            return
+        self._ustaw_zajety(True)
+        self._kontekst.wyslij(
+            self._watek,
+            _POL_DODAJ_EKWIWALENT,
+            polecenia.zapisz_ekwiwalent_urlopu_listy,
+            opis=f"Ekwiwalent za urlop na liście płac nr {lista.numer or lista.id}.",
+            lista_id=lista.id,
             **dialog.dane(),
         )
 

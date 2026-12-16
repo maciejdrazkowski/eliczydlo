@@ -16,6 +16,7 @@
   {{ wybor("forma_opodatkowania", "Forma opodatkowania", formy, prefiks=prefiks) }}
   {{ wybor("status_vat", "Status VAT", statusy_vat, prefiks=prefiks) }}
   {{ wybor("czestotliwosc_jpk", "Częstotliwość JPK", czestotliwosci_jpk, prefiks=prefiks) }}
+  {{ wybor("wplaty_ryczaltu", "Wpłaty ryczałtu (art. 21 ust. 1 i 1a)", wplaty_ryczaltu, prefiks=prefiks) }}
   {{ wybor("metoda_kasowa", "Metoda kasowa (art. 21), tylko przy kwartalnym JPK", metody_kasowe, prefiks=prefiks, wymagane=False, radio_do=0, pusta="— brak odpowiedzi (miesięczny JPK) —") }}
   {{ wybor("kod_urzedu_skarbowego", "Kod urzędu skarbowego", urzedy, prefiks=prefiks, pusta="— wybierz urząd —") }}
   {{ pole("nazwa_urzedu", "Nazwa urzędu", prefiks=prefiks) }}
@@ -38,6 +39,23 @@
   <div class="karta-naglowek"><h2 id="naglowek-profile"><svg class="ikona" aria-hidden="true"><use href="{{ statyka('ikony.svg') }}#teczka"/></svg>Zapisane profile</h2></div>
   {% if not wiersze %}{{ komunikat("uwaga", "Brak zapisanych profili podatkowych. Program nie zna formy opodatkowania ani statusu VAT i odmówi wyliczenia zaliczki, dopóki nie dodasz profilu.") }}{% endif %}
   {% if wiersze %}{{ tabela(kolumny, wiersze, "Brak zapisanych profili podatkowych.") }}{% endif %}
+</section>
+
+<section aria-labelledby="naglowek-zawieszenia">
+  <div class="karta-naglowek"><h2 id="naglowek-zawieszenia">Zawieszenie działalności</h2></div>
+  <p class="przytlumiony">Zawieszenie wpisane do CEIDG: najkrótsze 30 dni, bez nakładania się na inne. Za miesiąc zawieszony w całości program nie liczy składek i zaliczki PIT. JPK za taki miesiąc nie powstaje, chyba że w tym miesiącu jest import usług (art. 99 ust. 7b ustawy o VAT). W okresie zawieszenia nie wystawia sprzedaży.</p>
+  {% if not zawieszenia %}{{ komunikat("info", "Brak wpisanych zawieszeń działalności.") }}{% endif %}
+  {% if zawieszenia %}{{ tabela(kolumny_zawieszen, zawieszenia, "Brak zawieszeń.") }}{% endif %}
+  {% call formularz("/profile-podatkowe/zawieszenie", "wynik-zawieszenie", token_zawieszenie, "Dodaj zawieszenie") %}
+    {{ pole("od", "Zawieszenie od", dzisiaj, typ="date") }}
+    {{ pole("do", "Zawieszenie do", "", wymagane=False, typ="date", podpowiedz="puste = bezterminowo") }}
+    {{ pole("podstawa", "Podstawa (np. numer wniosku CEIDG)") }}
+  {% endcall %}
+  {% if opcje_zawieszen %}
+  {% call formularz("/profile-podatkowe/zawieszenie/usun", "wynik-usun-zawieszenie", token_usun_zawieszenie, "Usuń wybrany okres") %}
+    {{ wybor("zawieszenie_id", "Okres do usunięcia", opcje_zawieszen, pusta="wybierz okres", radio_do=0) }}
+  {% endcall %}
+  {% endif %}
 </section>
 
 {% if profile_do_historii %}

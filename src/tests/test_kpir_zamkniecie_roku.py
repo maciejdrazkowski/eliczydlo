@@ -14,11 +14,13 @@ import pytest
 from eliczydlo.core import db, dziennik
 from eliczydlo.kpir import model as kpir_model
 from eliczydlo.kpir import zamkniecie, zamkniecie_roku
+from tests.conftest import oznacz_profil_vat
 
 @pytest.fixture
 def conn(tmp_path):
     polaczenie = db.polacz(tmp_path / "test.db")
     db.migruj(polaczenie)
+    oznacz_profil_vat(polaczenie)
     yield polaczenie
     polaczenie.close()
 

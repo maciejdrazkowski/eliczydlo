@@ -27,6 +27,7 @@ from eliczydlo.podatki import ubezpieczenie as podatki_ubezpieczenie
 from eliczydlo.podatki import deklaracja
 from eliczydlo.podatki import skladka_roczna
 from eliczydlo.podatki import skladki_spoleczne
+from tests.conftest import oznacz_profil_vat
 from tests.test_pit36l_xml import _config
 
 #: Mężczyzna ur. 1990-01-01 (36 lat w 2026 — pod progiem FP).
@@ -630,6 +631,7 @@ def test_odmowa_pierwszego_miesiaca_blokuje_zaliczke_i_karte(tmp_path: Path):
     do grudnia i rocznego podglądu składki zdrowotnej. Program tych kwot nie
     wylicza, więc komunikat odmowy ma to mówić wprost."""
     conn, uid = _baza(tmp_path)
+    oznacz_profil_vat(conn)
     _okres(conn, uid, "05 10 00", od=date(2026, 7, 13), podstawa="5652.00")
 
     with pytest.raises(PodatkiError, match="zaliczkę PIT") as blad_zaliczki:

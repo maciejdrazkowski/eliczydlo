@@ -31,6 +31,7 @@ from eliczydlo.gui.screens.profile_podatkowe import EkranProfilePodatkowe, _Prof
 from eliczydlo.gui.watek_bazy import WatekBazy
 from eliczydlo.podatki import profil as podatki_profil
 from eliczydlo.podatki import urzedy as podatki_urzedy
+from eliczydlo.uslugi import zawieszenie as uslugi_zawieszenie
 from tests.conftest import NIP_TESTOWY, kontekst_testowy, oznacz_podmiot
 
 ROK = 2026
@@ -461,6 +462,41 @@ def test_historia_profilu_z_ekranu(qtbot, watek_gotowy, monkeypatch):
 # --- kod urzędu z LISTY (wykaz XSD zamiast wpisywania) ---
 
 
+def test_zawieszenie_z_ekranu_zapisuje_okres(qtbot, watek_gotowy, monkeypatch):
+    from eliczydlo.gui.screens import profile_podatkowe as ekran_profili
+
+    cfg, watek, sciezka_bazy = watek_gotowy
+    ekran = EkranProfilePodatkowe(cfg, watek)
+    qtbot.addWidget(ekran)
+    _pokaz_i_czekaj(qtbot, ekran)
+
+    class _Dialog:
+        def __init__(self, parent=None) -> None:
+            pass
+
+        def exec(self) -> QDialog.DialogCode:
+            return QDialog.DialogCode.Accepted
+
+        def od(self) -> str:
+            return "2027-02-01"
+
+        def do(self) -> str | None:
+            return "2027-03-31"
+
+        def podstawa(self) -> str:
+            return "wniosek testowy"
+
+    monkeypatch.setattr(ekran_profili, "_ZawieszenieDialog", _Dialog)
+    ekran._zawies_dzialalnosc()
+
+    conn = db.polacz(sciezka_bazy)
+    qtbot.waitUntil(lambda: len(uslugi_zawieszenie.lista(conn)) == 1, timeout=5000)
+    assert [(z.od, z.do) for z in uslugi_zawieszenie.lista(conn)] == [
+        (date(2027, 2, 1), date(2027, 3, 31))
+    ]
+    conn.close()
+
+
 def test_dialog_kod_urzedu_startuje_bez_wyboru(qtbot):
     """Lista zaczyna się BEZ zaznaczenia: program nie zgaduje urzędu
     (reguła „Program nie zgaduje"); getter oddaje pusty napis, a nie pierwszy
@@ -529,3 +565,39 @@ def test_dialog_wylaczenia_art113_aktywne_tylko_przy_zwolnieniu(qtbot):
     assert not dialog._wylaczenia_art113.isEnabled()
     dialog._wylaczenia_art113.setText("uslugi_prawnicze")
     assert dialog.wylaczenia_art113() is None
+
+
+def _zawieszenie_wprost(conn: sqlite3.Connection, od: str, do: str) -> None:
+    conn.execute(
+        "INSERT INTO okres_zawieszenia (od, do, podstawa) VALUES (?, ?, ?)",
+        (od, do, "wniosek testowy"),
+    )
+
+
+def test_okno_pokazuje_zawieszenia_i_usuwa_zaznaczony_okres(qtbot, watek_gotowy):
+    cfg, watek, sciezka_bazy = watek_gotowy
+    conn = db.polacz(sciezka_bazy)
+    _zapisz_profil_wprost(conn, obowiazuje_od=date(2026, 1, 1))
+    _zawieszenie_wprost(conn, "2027-02-01", "2027-03-31")
+    conn.close()
+
+    ekran = EkranProfilePodatkowe(cfg, watek)
+    qtbot.addWidget(ekran)
+    _pokaz_i_czekaj(qtbot, ekran)
+
+    assert ekran._tabela_zawieszen.rowCount() == 1
+    assert ekran._tabela_zawieszen.item(0, 1).text() == "2027-02-01"
+    assert ekran._tabela_zawieszen.item(0, 2).text() == "2027-03-31"
+    assert not ekran._przycisk_usun_zawieszenie.isEnabled()
+
+    ekran._tabela_zawieszen.selectRow(0)
+    assert ekran._przycisk_usun_zawieszenie.isEnabled()
+
+    ekran._usun_zawieszenie()
+    qtbot.waitUntil(lambda: ekran._tabela_zawieszen.rowCount() == 0, timeout=5000)
+    assert ekran._tabela_zawieszen.isHidden()
+    assert not ekran._zawieszenia_puste.isHidden()
+
+    conn = db.polacz(sciezka_bazy)
+    assert uslugi_zawieszenie.lista(conn) == []
+    conn.close()

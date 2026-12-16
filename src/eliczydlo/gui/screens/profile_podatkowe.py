@@ -105,14 +105,18 @@ from eliczydlo.uslugi.podatki import (
     WpisHistorii,
     wylaczenia_art113_z_tekstu,
 )
+from eliczydlo.uslugi.zawieszenie import Zawieszenie
 
 _POL_DANE = "profile_podatkowe_dane"
 _POL_DODAJ = "profile_podatkowe_dodaj"
 _POL_ZAPLANUJ = "profile_podatkowe_zaplanuj"
 _POL_HISTORIA = "profile_podatkowe_historia"
 _POL_METODA = "profile_podatkowe_metoda_kasowa"
+_POL_ZAWIESZENIE = "profile_podatkowe_zawieszenie"
+_POL_USUN_ZAWIESZENIE = "profile_podatkowe_usun_zawieszenie"
 
-_KOLUMNY = ("Bieżący", "Obowiązuje od", "Obowiązuje do", "Forma", "VAT", "JPK", "Urząd")
+_KOLUMNY = ("Bieżacy", "Obowiązuje od", "Obowiązuje do", "Forma", "VAT", "JPK", "Urząd")
+_KOLUMNY_ZAWIESZEN = ("Nr", "Od", "Do", "Podstawa")
 
 # Trzy zbiory zamknięte (CHECK migracji, te same wartości, które
 #: CLI
@@ -130,6 +134,11 @@ _STATUSY_VAT: tuple[tuple[str, str], ...] = (
 _CZESTOTLIWOSCI_JPK: tuple[tuple[str, str], ...] = (
     ("miesieczna", "Miesięczna"),
     ("kwartalna", "Kwartalna"),
+)
+# Sposób wpłat ryczałtu (art. 21 ust. 1 i 1a): pierwsza pozycja to reguła ustawy, więc domyślna.
+_WPLATY_RYCZALTU: tuple[tuple[str, str], ...] = (
+    ("miesieczna", "Miesięcznie (art. 21 ust. 1)"),
+    ("kwartalna", "Kwartalnie (art. 21 ust. 1a i 1b)"),
 )
 # Odpowiedź o metodzie kasowej (art. 21 ust. 1 ustawy o VAT): zamknięty zbiór tak/nie.
 _METODY_KASOWE: tuple[tuple[str, str], ...] = (
@@ -174,6 +183,8 @@ class _ProfilDialog(QDialog):
 
         self._czestotliwosc_jpk = QComboBox()
         _wypelnij_combo(self._czestotliwosc_jpk, _CZESTOTLIWOSCI_JPK)
+        self._wplaty_ryczaltu = QComboBox()
+        _wypelnij_combo(self._wplaty_ryczaltu, _WPLATY_RYCZALTU)
 
         # Bez wstępnego wyboru: odpowiedź o metodzie kasowej musi wpisać człowiek.
         self._metoda_kasowa = QComboBox()
@@ -207,6 +218,7 @@ class _ProfilDialog(QDialog):
         uklad_formularza.addRow("Forma opodatkowania:", self._forma)
         uklad_formularza.addRow("Status VAT:", self._status_vat)
         uklad_formularza.addRow("Częstotliwość JPK:", self._czestotliwosc_jpk)
+        uklad_formularza.addRow("Wpłaty ryczałtu (art. 21 ust. 1 i 1a):", self._wplaty_ryczaltu)
         uklad_formularza.addRow("Metoda kasowa (art. 21, przy kwartalnym JPK):", self._metoda_kasowa)
         uklad_formularza.addRow("Kod urzędu skarbowego:", self._kod_urzedu)
         uklad_formularza.addRow("Nazwa urzędu:", self._nazwa_urzedu)
@@ -276,6 +288,9 @@ class _ProfilDialog(QDialog):
     def czestotliwosc_jpk(self) -> str:
         return str(self._czestotliwosc_jpk.currentData())
 
+    def wplaty_ryczaltu(self) -> str:
+        return str(self._wplaty_ryczaltu.currentData())
+
     def metoda_kasowa(self) -> bool | None:
         # `None` = brak wyboru; czy profil go wymaga, rozstrzyga usługa (kwartalny), nie okno.
         wybor = self._metoda_kasowa.currentData()
@@ -321,6 +336,42 @@ def _owin(uklad: QHBoxLayout) -> QWidget:
     pojemnik = QWidget()
     pojemnik.setLayout(uklad)
     return pojemnik
+
+
+class _ZawieszenieDialog(QDialog):
+    """Wpis okresu zawieszenia z CEIDG. Walidację robi `uslugi.zawieszenie` (30 dni,
+    nakładanie, pracownik w umowie), więc dialog nie sprawdza dat sam."""
+
+    def __init__(self, parent=None) -> None:
+        super().__init__(parent)
+        self.setWindowTitle("Zawieś działalność")
+        self._od = QLineEdit()
+        self._od.setPlaceholderText("RRRR-MM-DD")
+        self._do = QLineEdit()
+        self._do.setPlaceholderText("RRRR-MM-DD, puste = bezterminowo")
+        self._podstawa = QLineEdit()
+        self._podstawa.setPlaceholderText("np. numer wniosku CEIDG")
+        formularz = QFormLayout()
+        formularz.addRow("Zawieszenie od", self._od)
+        formularz.addRow("Zawieszenie do", self._do)
+        formularz.addRow("Podstawa", self._podstawa)
+        przyciski = QDialogButtonBox(
+            QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel
+        )
+        przyciski.accepted.connect(self.accept)
+        przyciski.rejected.connect(self.reject)
+        uklad = QVBoxLayout(self)
+        uklad.addLayout(formularz)
+        uklad.addWidget(przyciski)
+
+    def od(self) -> str:
+        return self._od.text().strip()
+
+    def do(self) -> str | None:
+        return self._do.text().strip() or None
+
+    def podstawa(self) -> str:
+        return self._podstawa.text().strip()
 
 
 class EkranProfilePodatkowe(QWidget):
@@ -377,6 +428,21 @@ class EkranProfilePodatkowe(QWidget):
             self._selekcja_zmieniona
         )
 
+        self._tabela_zawieszen = QTableWidget(0, len(_KOLUMNY_ZAWIESZEN))
+        self._tabela_zawieszen.setHorizontalHeaderLabels(_KOLUMNY_ZAWIESZEN)
+        zastosuj_wyglad_tabeli(self._tabela_zawieszen)
+        self._tabela_zawieszen.setSelectionMode(
+            QAbstractItemView.SelectionMode.SingleSelection
+        )
+        self._tabela_zawieszen.selectionModel().selectionChanged.connect(
+            self._zawieszenie_zaznaczone
+        )
+        self._zawieszenia_puste = QLabel("Brak wpisanych zawieszeń działalności.")
+        self._zawieszenia_puste.setWordWrap(True)
+        # Ani tabela, ani napis o braku nie mówią nic, dopóki dane nie przyjdą.
+        self._tabela_zawieszen.setVisible(False)
+        self._zawieszenia_puste.setVisible(False)
+
         # Stan pusty pokazuje `_pusty_stan` zamiast tabeli bez wierszy.
         self._pusty_stan = PustyStan(stan=STAN_INFORMACJA, ilustracja="pusty-dokumenty")
         self._stos_profile = QStackedWidget()
@@ -410,13 +476,23 @@ class EkranProfilePodatkowe(QWidget):
         self._przycisk_metoda = QPushButton("Ustaw metodę kasową…")
         self._przycisk_metoda.setEnabled(False)
         self._przycisk_metoda.clicked.connect(self._ustaw_metode_kasowa)
+        self._przycisk_zawieszenie = QPushButton("Zawieś działalność…")
+        self._przycisk_zawieszenie.clicked.connect(self._zawies_dzialalnosc)
+        self._przycisk_usun_zawieszenie = QPushButton("Usuń zaznaczony okres…")
+        self._przycisk_usun_zawieszenie.setEnabled(False)
+        self._przycisk_usun_zawieszenie.clicked.connect(self._usun_zawieszenie)
 
         pasek_akcji = QHBoxLayout()
         pasek_akcji.addWidget(self._przycisk_dodaj)
         pasek_akcji.addWidget(self._przycisk_zaplanuj)
         pasek_akcji.addWidget(self._przycisk_historia)
         pasek_akcji.addWidget(self._przycisk_metoda)
+        pasek_akcji.addWidget(self._przycisk_zawieszenie)
         pasek_akcji.addStretch()
+
+        pasek_zawieszenia = QHBoxLayout()
+        pasek_zawieszenia.addWidget(self._przycisk_usun_zawieszenie)
+        pasek_zawieszenia.addStretch()
 
         kafelki = QHBoxLayout()
         kafelki.setSpacing(styl.ODSTEP_M)
@@ -434,6 +510,11 @@ class EkranProfilePodatkowe(QWidget):
         karta_profile.dodaj(self._etykieta_ostrzezenia)
         karta_profile.dodaj(_owin(pasek_akcji))
 
+        karta_zawieszenia = Karta("Zawieszenie działalności")
+        karta_zawieszenia.dodaj(self._tabela_zawieszen)
+        karta_zawieszenia.dodaj(self._zawieszenia_puste)
+        karta_zawieszenia.dodaj(_owin(pasek_zawieszenia))
+
         karta_szczegoly = Karta("Szczegóły rekordu")
         karta_szczegoly.dodaj(self._szczegoly_puste)
         karta_szczegoly.dodaj(self._panel_szczegolow)
@@ -445,6 +526,7 @@ class EkranProfilePodatkowe(QWidget):
         wiersz_glowny = QVBoxLayout()
         wiersz_glowny.setSpacing(styl.ODSTEP_L)
         wiersz_glowny.addWidget(karta_profile)
+        wiersz_glowny.addWidget(karta_zawieszenia)
         wiersz_glowny.addWidget(karta_szczegoly)
 
         tresc = QWidget()
@@ -467,7 +549,15 @@ class EkranProfilePodatkowe(QWidget):
 
         self._watek.wynik_gotowy.connect(self._wynik_gotowy)
         router = self._watek.router_bledow
-        for id_polecenia in (_POL_DANE, _POL_DODAJ, _POL_ZAPLANUJ, _POL_HISTORIA, _POL_METODA):
+        for id_polecenia in (
+            _POL_DANE,
+            _POL_DODAJ,
+            _POL_ZAPLANUJ,
+            _POL_HISTORIA,
+            _POL_METODA,
+            _POL_ZAWIESZENIE,
+            _POL_USUN_ZAWIESZENIE,
+        ):
             router.zarejestruj(id_polecenia, self._blad)
 
         # Dopiero TERAZ, po podłączeniu `connect`/rejestracji routera
@@ -499,6 +589,9 @@ class EkranProfilePodatkowe(QWidget):
         self._zaslona.ukryj()
         self._dane = None
         self._tabela_profili.setRowCount(0)
+        self._tabela_zawieszen.setRowCount(0)
+        self._tabela_zawieszen.setVisible(False)
+        self._zawieszenia_puste.setVisible(False)
         # Przełączenie podmiotu pokazuje TABELĘ (pustą, bez twierdzenia),
         # nie `_pusty_stan` — ekran jeszcze nic nie sprawdził dla nowego
         # podmiotu (ten sam wzorzec co `kontrahenci.py::_podmiot_zmieniony`).
@@ -533,7 +626,7 @@ class EkranProfilePodatkowe(QWidget):
         elif id_polecenia == _POL_HISTORIA:
             self._ustaw_zajety(False)
             self._pokaz_historie_wynik(wynik)  # type: ignore[arg-type]
-        elif id_polecenia == _POL_METODA:
+        elif id_polecenia in (_POL_METODA, _POL_ZAWIESZENIE, _POL_USUN_ZAWIESZENIE):
             self._ustaw_zajety(False)
             self._pokaz()
 
@@ -572,8 +665,19 @@ class EkranProfilePodatkowe(QWidget):
         else:
             self._stos_profile.setCurrentWidget(self._tabela_profili)
         self._etykieta_ostrzezenia.setText(dane.ostrzezenie_silnika)
+        self._pokaz_zawieszenia(dane)
         self._odswiez_kafelki(dane)
         self._selekcja_zmieniona()
+
+    def _pokaz_zawieszenia(self, dane: DaneProfiliPodatkowych) -> None:
+        self._tabela_zawieszen.setRowCount(len(dane.zawieszenia))
+        for wiersz, z in enumerate(dane.zawieszenia):
+            do_tekst = z.do.isoformat() if z.do else "odwołania"
+            for kolumna, tekst in enumerate((str(z.id), z.od.isoformat(), do_tekst, z.podstawa)):
+                self._tabela_zawieszen.setItem(wiersz, kolumna, QTableWidgetItem(tekst))
+        self._zawieszenia_puste.setVisible(not dane.zawieszenia)
+        self._tabela_zawieszen.setVisible(bool(dane.zawieszenia))
+        self._zawieszenie_zaznaczone()
 
     def _odswiez_kafelki(self, dane: DaneProfiliPodatkowych) -> None:
         otwarte = sum(1 for p in dane.profile if p.obowiazuje_do is None)
@@ -617,6 +721,18 @@ class EkranProfilePodatkowe(QWidget):
         wiersz = indeksy[0].row()
         return self._dane.profile[wiersz] if wiersz < len(self._dane.profile) else None
 
+    def _zaznaczone_zawieszenie(self) -> Zawieszenie | None:
+        if self._dane is None:
+            return None
+        indeksy = self._tabela_zawieszen.selectionModel().selectedRows()
+        if not indeksy:
+            return None
+        wiersz = indeksy[0].row()
+        return self._dane.zawieszenia[wiersz] if wiersz < len(self._dane.zawieszenia) else None
+
+    def _zawieszenie_zaznaczone(self, *_: object) -> None:
+        self._przycisk_usun_zawieszenie.setEnabled(self._zaznaczone_zawieszenie() is not None)
+
     def _selekcja_zmieniona(self) -> None:
         profil = self._zaznaczony_profil()
         self._ustaw_szczegoly(profil)
@@ -642,6 +758,7 @@ class EkranProfilePodatkowe(QWidget):
                 ("Forma opodatkowania", profil.etykieta_formy),
                 ("Status VAT", profil.status_vat),
                 ("Częstotliwość JPK", profil.czestotliwosc_jpk),
+                ("Wpłaty ryczałtu", "kwartalne" if profil.wplaty_ryczaltu == "kwartalna" else "miesięczne"),
                 ("Metoda kasowa (art. 21)", podatki_profil.etykieta_metody_kasowej(profil.metoda_kasowa)),
                 ("Urząd skarbowy", _etykieta_urzedu(profil)),
             )
@@ -655,6 +772,10 @@ class EkranProfilePodatkowe(QWidget):
         self._przycisk_dodaj.setEnabled(not zajety)
         self._przycisk_zaplanuj.setEnabled(not zajety)
         self._przycisk_metoda.setEnabled(not zajety)
+        self._przycisk_zawieszenie.setEnabled(not zajety)
+        self._przycisk_usun_zawieszenie.setEnabled(
+            not zajety and self._zaznaczone_zawieszenie() is not None
+        )
         if zajety:
             self._przycisk_historia.setEnabled(False)
         else:
@@ -694,6 +815,35 @@ class EkranProfilePodatkowe(QWidget):
             nip_urzedu=dialog.nip_urzedu(),
             wylaczenia_art113=dialog.wylaczenia_art113(),
             metoda_kasowa=dialog.metoda_kasowa(),
+            wplaty_ryczaltu=dialog.wplaty_ryczaltu(),
+        )
+
+    def _zawies_dzialalnosc(self) -> None:
+        dialog = _ZawieszenieDialog(parent=self)
+        if dialog.exec() != QDialog.DialogCode.Accepted:
+            return
+        self._ustaw_zajety(True)
+        self._kontekst.wyslij(
+            self._watek,
+            _POL_ZAWIESZENIE,
+            polecenia.zapisz_zawieszenie,
+            opis=f"Zawieszenie działalności od {dialog.od()}.",
+            od_tekst=dialog.od(),
+            do_tekst=dialog.do(),
+            podstawa=dialog.podstawa(),
+        )
+
+    def _usun_zawieszenie(self) -> None:
+        zawieszenie = self._zaznaczone_zawieszenie()
+        if zawieszenie is None:
+            return
+        self._ustaw_zajety(True)
+        self._kontekst.wyslij(
+            self._watek,
+            _POL_USUN_ZAWIESZENIE,
+            polecenia.usun_zawieszenie,
+            opis=f"Usunięcie zawieszenia nr {zawieszenie.id}.",
+            zawieszenie_id=zawieszenie.id,
         )
 
     def _zaplanuj_zmiane(self) -> None:
@@ -728,6 +878,7 @@ class EkranProfilePodatkowe(QWidget):
             nip_urzedu=dialog.nip_urzedu(),
             wylaczenia_art113=dialog.wylaczenia_art113(),
             metoda_kasowa=dialog.metoda_kasowa(),
+            wplaty_ryczaltu=dialog.wplaty_ryczaltu(),
         )
 
     def _ustaw_metode_kasowa(self) -> None:

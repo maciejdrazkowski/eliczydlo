@@ -236,7 +236,7 @@ def test_powolanie_bez_wynagrodzenia_bez_kodu_i_bez_zakresu(conn, kontekst, tmp_
         # Art. 22 ust. 9 pkt 5 ustawy o PIT: zarząd ma kwotę z ust. 2 pkt 1 (250 zł), nie 300 zł z pkt 3.
         ("zarząd z KUP 300 zł (dojazd pracownika)", {"rodzaj": "powolanie", "kup": "podwyzszone"}),
         ("zarząd z wynagrodzeniem bez KUP", {"rodzaj": "powolanie", "kup": "brak"}),
-        ("PPK uczestniczy", {"ppk": "uczestniczy"}),
+        ("PPK nieznane", {"ppk": "kiedys"}),
         ("chorobowe dobrowolne dla pracownika", {"dobrowolne_chorobowe": True}),
         ("umowa o pracę jako nieodpłatna", {"wynagradzany": False}),
         ("data końca przed początkiem", {"obowiazuje_do_tekst": "2025-12-31"}),

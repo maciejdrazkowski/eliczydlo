@@ -25,15 +25,13 @@ reżimy — ten pierwszy przetrwał zniesienie drugiego. Tabele `rejestr_vat_*`
 
 ### Oznaczenia dowodów — sprawdzone wprost w `TDowoduSprzedazy`/`TDowoduZakupu`
 
-- Sprzedaż (`TDowoduSprzedazy`): `RO`, `WEW`, `FP`. Program nie wystawia
-  paragonów (brak kasy fiskalnej, model sprzedaży B2B/B2G) —
-  `RO`/`FP` w praktyce nie wystąpią, ale kolumna `typ_dokumentu` jest ustawialna
-  na wypadek dowodu wewnętrznego (`WEW`).
+- Sprzedaż (`TDowoduSprzedazy`): `RO`, `WEW`, `FP`. `RO` to raport kasy wpisany
+  przez człowieka (`rejestr_vat_raport_kasy`), `FP` to faktura do paragonu
+  (`faktura_sprzedazy.faktura_do_paragonu`), `WEW` to dokument wewnętrzny.
 - Zakup (`TDowoduZakupu`): `MK`, `VAT_RR`, `WEW`.
 - Procedury sprzedaży w schemie: `WSTO_EE`, `IED`, `TP`, `TT_WNT`, `TT_D`,
   `MR_T`, `MR_UZ`, `I_42`, `I_63`, `B_SPV`, `B_SPV_DOSTAWA`, `B_MPV_PROWIZJA`.
-  Poza zakresem tej wersji (sprzedaż wyłącznie krajowa B2B/B2G, sekcja 9.9
-  planu — bez WDT/eksportu/importu/marży/bonów) jest tylko `TP` (powiązania,
+  Poza zakresem tej wersji (bez marży, bonów i OSS) jest tylko `TP` (powiązania,
   art. 32 ust. 2 pkt 1 ustawy o VAT) — kolumna `tp` istnieje, domyślnie `0`
   (nabywca będący podmiotem powiązanym ze sprzedawcą dostaje fakturę
   z `tp=1`). Znacznik
@@ -80,6 +78,63 @@ włącznie koszt wchodzi jak dotąd. Ten sam próg liczy `kpir` dla każdego zak
 z flagą środka; VAT nieodliczony w kosztach KPiR (art. 23 ust. 1 pkt 43 lit. a
 tiret drugie PIT) opisuje `kpir/README.md`.
 
+### Pojazd, proporcja i korekty (`rejestr_vat/korekty.py`)
+
+Składniki odliczenia, które wynikają z przepisu, liczy `korekty.py`, a nie
+wołający:
+
+- **Pojazd** (art. 86a): człowiek wpisuje pojazd z zakupu poleceniem
+  `korekty-vat pojazd` (`uslugi.korekty_vat.wejscie_pojazdu`). Udział 100 %
+  wymaga przewozu co najmniej 10 osób łącznie z kierowcą albo wyłącznego użycia
+  do działalności potwierdzonego ewidencją przebiegu; bez tego program odmawia.
+  Pozostałe wydatki na pojazd idą z połową VAT. Tabela `rejestr_vat_pojazd`
+  (migracja 0164) przechowuje udział. Informację VAT-26 liczy `termin_vat26`:
+  do 25. dnia miesiąca po pierwszym wydatku, a gdy to sobota, niedziela albo
+  święto, do najbliższego dnia roboczego (art. 115 Ordynacji); nie później niż
+  przesłanie JPK za ten miesiąc. Terminy idą do skrzynki i do `korekty-vat vat26`.
+  `zasilanie_zakup_pojazdu` to ta sama reguła w postaci funkcji bez zapisu
+  pojazdu.
+- **Proporcja** (art. 90 ust. 3 i 4): `proporcja_art90` dzieli obrót z prawem
+  do odliczenia przez obrót ogółem i zaokrągla w górę do pełnego procenta.
+  `uslugi.korekty_vat.proporcja_roku` liczy ją z rejestru sprzedaży roku
+  poprzedniego. Z prawem: K_13 (0 %), K_15, K_17, K_19 (stawki), K_21 (WDT),
+  K_22 (eksport). Bez prawa: K_10 (zw) i K_11 (niepodlegające). K_12 to „w tym”
+  z K_11 (stawka „np II”), więc nie wchodzi osobno do mianownika. Obrót poniżej
+  30 000 zł albo brak obrotu to prewspółczynnik szacunkowy z ust. 8 (zawiadomienie
+  do 25. dnia następnego miesiąca): program go nie wylicza, a `korekty-vat proporcja`
+  tylko to mówi. Wyłączenia z ust. 5 i 6 program nie zna, więc wchodzą do obrotu
+  w pełnej wysokości. Ust. 10 pkt 1 (100 %: proporcja powyżej 98 %, nieodliczony
+  VAT w roku poniżej 10 000 zł) i pkt 2 (0 %: proporcja nie wyższa niż 2 %) to
+  prawo podatnika: `korekta_proporcji_ust10` podaje wartość, którą przepis
+  dopuszcza, i nic nie zmienia sama.
+- **Art. 91 ust. 7e (nieliczone w tym kroku)**: podatnik, który korzysta ze zwolnień
+  z art. 43 ust. 1 pkt 3, art. 113 ust. 1 albo art. 113a ust. 1, “może” skorygować
+  podatek naliczony za pozostały okres korekty w deklaracji za ostatni okres, w którym
+  był czynnym podatnikiem VAT. To prawo, nie obowiązek. Kwota zależy od pozostałego
+  okresu korekty środka (ust. 7a, rozkład K_44) i od wyboru podatnika, którego program
+  nie zna. Program tej korekty nie wpisuje i nie liczy.
+- **Korekta środka trwałego** (art. 91 ust. 2, 3 i 7a): człowiek wpisuje zmianę
+  prawa do odliczenia poleceniem `korekty-vat zmiana-przeznaczenia` (tabela
+  `rejestr_vat_zmiana_przeznaczenia`, migracja 0164). `korekty_zmiany_przeznaczenia`
+  dla wartości początkowej powyżej 15 000 zł (netto plus VAT nieodliczony) daje
+  jedną piątą różnicy VAT rocznie przez pięć lat, każdą w pierwszym okresie roku
+  następnego, w K_44 (zmniejszenie prawa daje kwoty ze znakiem minus). Kwoty
+  wchodzą do JPK przez `jpk.dane.zbierz`.
+- **Ulga na złe długi wierzyciela** (art. 89a ust. 1): `korekty-vat
+  ulga-zle-dlugi` stosuje ulgę do faktury sprzedaży po 90 dniach od terminu
+  płatności, bez zapłaty w dopasowaniach bankowych. Korekta idzie do K_19 i K_20
+  ze znakiem minus w okresie z `okres_ulgi_zle_dlugi`; zapłata późniejsza daje
+  plus w okresie zapłaty (art. 89a ust. 4). Tabela `rejestr_vat_zle_dlugi`
+  (migracja 0165).
+- **Korekta nabywcy** (art. 89b ust. 1 i 4): faktura zakupu bez zapłaty w 90 dni
+  od terminu daje K_46 ze znakiem minus w okresie minięcia 90 dni; zapłata później
+  daje K_47 w okresie zapłaty. Wylicza się sama z dat i dopasowań, bez wpisu
+  człowieka. Skrzynka pracy pokazuje każdą taką korektę w okresie jako pozycję
+  „Korekta art. 89b” z terminem wysyłki JPK_V7M za ten okres.
+- **Zmiana przeznaczenia towaru innego niż środek trwały** (art. 91 ust. 7b do
+  7d): `zmiana_przeznaczenia` odmawia (kod `korekty.nie_srodek_trwaly`), bo program
+  liczy tylko korektę środka z ust. 7a.
+
 ### Okres odliczenia zakupu z KSeF
 
 Dzień wpływu zakupu z KSeF to dzień przydzielenia numeru KSeF (`data_nadania_numeru`, art.
@@ -89,6 +144,45 @@ bez obu wykonanie w dniu wystawienia). Wykonanie więcej niż trzy okresy po wp�
 `rejestr_vat.okres_po_trzech_okresach` (art. 86 ust. 11). Zakup spoza KSeF zostaje przy dniu
 przyjęcia.
 
+## WNT, import towarów (art. 33a) i dowody wywozu
+
+Moduł `nabycie.py` i tabele `rejestr_vat_nabycie_towarow` (migracja 0167) oraz
+`dowod_wdt_eksportu` (migracja 0168). Wiersz nabycia powstaje z ręcznie wpisanych
+danych dokumentu (faktura dostawcy z UE, zgłoszenie celne), bo faktury z UE nie ma
+w KSeF. Jeden wiersz niesie obie strony rejestru:
+
+- WNT: sprzedażowa K_23 (podstawa) i K_24 (podatek), zakupowa K_42/K_43 (prawo do
+  odliczenia pełne). Dostawca z numerem VAT UE z kraju UE; bez niego odmowa.
+  Kwota po kursie NBP z dnia poprzedzającego obowiązek; obowiązek jak przy WDT
+  (`podatki.momenty.obowiazek_wdt`).
+- import art. 33a: K_25/K_26 i K_42/K_43 z IMP=1; numer zgłoszenia celnego w
+  `dowod`, `NrKontrahenta` = `BRAK`. Obowiązek z dnia dopuszczenia.
+
+Stawka 23, 8 albo 5 % wynika z rodzaju towaru i wpisuje ją użytkownik; inne
+stawki są odmową. Kurs i numer tabeli A podaje użytkownik (program nie ma dostępu
+do NBP); bez nich dla waluty innej niż PLN odmowa.
+
+Dowód wywozu (`dowod_wdt_eksportu`) i stawka krajowa (`stawka_krajowa_wywozu`, migracja
+0146). Dostawa WDT albo eksportu (`0 WDT`, `0 EX`) wykazuje się ze stawką 0 % w okresie,
+w którym dowód przyszedł przed terminem deklaracji za ten okres (`nabycie.termin_deklaracji`:
+25. dzień następnego miesiąca, przesunięty na dzień roboczy). Bez takiego dowodu dostawa
+idzie do okresu następnego: WDT przy okresie miesięcznym do kolejnego po następnym (art. 42
+ust. 12 pkt 2 ustawy o VAT), WDT przy okresie kwartalnym i eksport do następnego (art. 42 ust.
+12 pkt 1, art. 41 ust. 7). Tam dowód przed terminem tego okresu daje 0 %, a brak dowodu
+stawkę krajową (art. 41 ust. 7a). Stawki krajowej program nie zna, więc wpisuje ją człowiek
+(`rejestr-vat stawka-krajowa`). Bez wpisu pozycja nie wchodzi do JPK, a odmowa dotyczy tylko
+tej pozycji. JPK za okres powstaje zawsze.
+
+Dowód po terminie, gdy dostawa poszła już ze stawką krajową, to korekta: WDT wraca do
+okresu powstania obowiązku (art. 42 ust. 12a), eksport do okresu otrzymania dowodu (art. 41
+ust. 9). Program nie generuje korekty sam; pokazuje ją w skrzynce pracy razem z brakiem
+dowodu (z terminem) i brakiem stawki krajowej. Informacja VAT-UE liczy WDT w okresie, w którym
+wykazano ją ze stawką 0 %.
+
+Wejście: `rejestr-vat nabycie-wnt`, `rejestr-vat nabycie-import`,
+`rejestr-vat dowod-wdt` i `rejestr-vat stawka-krajowa` w CLI, a w oknie i na stronie „VAT-UE”
+cztery formularze
+o tej samej funkcji (`uslugi.towary_ue`, reguła 4 `AGENTS.md`).
 ## Import usług spoza KSeF: dzień obowiązku i dwa kursy
 
 - Dzień obowiązku podatkowego to wcześniejsza z dat wykonania usługi i zapłaty (art. 19a ust. 1 i 8 ustawy o VAT; `podatki.momenty.data_obowiazku_vat`). Od niego zależy okres JPK_V7M (K_29/K_30 i K_42/K_43) i dzień kursu VAT: ostatni dzień roboczy przed nim (art. 31a ust. 1).
@@ -132,3 +226,24 @@ Granice tej wersji: nie rozpoznaje pojazdów (art. 8 ust. 5), więc użycie poja
 rozlicza się ręcznie; nie czyta prawa częściowego; eksport CSV rejestru sprzedaży
 (`rejestr-vat eksportuj-sprzedaz`) nie zawiera dokumentów wewnętrznych; kwota
 dokumentów nie wchodzi do limitu zwolnienia z art. 113 (`uslugi/zwolnienie_vat.py`).
+
+## Raport kasy (RO) i faktura do paragonu (FP)
+
+`rejestr-vat raport-kasy --data RRRR-MM-DD --brutto KWOTA --stawka 23|8|5` (okno
+„Raport kasy (RO)” na ekranie faktur sprzedaży i strona tego ekranu) zapisuje
+dobowy raport z kasy rejestrującej w `rejestr_vat_raport_kasy` (migracja 0140) z
+numerem `RO/RRRR/NNNN`. Człowiek wpisuje sumę brutto z raportu i stawkę; program
+liczy netto (brutto × 100 / (100 + stawka), do grosza) i VAT (brutto − netto).
+Raport 1230,00 zł przy 23 % to K_19 1000,00 i K_20 230,00. Raport wchodzi do JPK
+jako SprzedazWiersz z `TypDokumentu` RO, `BFK` i `NrKontrahenta` BRAK.
+
+Faktura do paragonu (`faktury wystaw --fp`, pole „faktura do paragonu” w kreatorze)
+dostaje w rejestrze `TypDokumentu` FP. Sprzedaż jest już w raporcie kasy, więc wiersz
+FP zostaje w ewidencji, ale nie wchodzi do sum K_xx ani P_38. Bez NIP nabywcy FP
+jest odmową (art. 106b ust. 5 ustawy o VAT).
+
+Próg zwolnienia z obowiązku kas (`KASY_LIMIT_SPRZEDAZY_KONSUMENTOM`, 20 000 zł,
+DU/2024/1902 § 3 ust. 1 pkt 1, zwolnienie nie dłużej niż do 31.12.2027) to ostrzeżenie
+przy zapisie raportu: suma sprzedaży konsumentom (raporty RO i faktury do nabywców
+bez NIP) z roku poprzedniego ponad próg oznacza, że zwolnienie w bieżącym roku nie
+przysługuje. Suma liczy tylko to, co wpisano w programie.

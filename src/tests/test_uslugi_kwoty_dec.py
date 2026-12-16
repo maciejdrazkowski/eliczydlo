@@ -24,6 +24,7 @@ from typing import Any
 
 import pytest
 
+from eliczydlo.ksiegi import osoba
 from eliczydlo.core import config as core_config
 from eliczydlo.core import db
 from eliczydlo.core.kwoty import formatuj_kwote
@@ -32,7 +33,7 @@ from eliczydlo.uslugi import inicjacja
 from eliczydlo.uslugi import ksiegi as uslugi_ksiegi
 from eliczydlo.uslugi import podatki as uslugi_podatki
 from eliczydlo.uslugi import rozliczenie as uslugi_rozliczenie
-from tests.conftest import NIP_TESTOWY, kontekst_testowy
+from tests.conftest import NIP_TESTOWY, kontekst_testowy, oznacz_profil_vat
 from tests.test_uslugi_podatki_skladka_i_platnosci import _cfg, conn  # noqa: F401 — fikstura `conn`
 from tests.test_uslugi_rozliczenie_procesy import cfg_conn  # noqa: F401 — fikstura `cfg_conn`
 from tests.test_uslugi_rozliczenie_spolka import spolka  # noqa: F401 — fikstura `spolka`
@@ -122,6 +123,7 @@ def spolka_bez_kartoteki(tmp_path: Path):
         data_od=date(2026, 1, 1),
         data_do=date(2026, 12, 31),
     )
+    osoba.ustal(polaczenie, nazwa="Anna Testowa", od=date(2026, 1, 1))
     yield cfg, polaczenie
     polaczenie.close()
 
@@ -141,6 +143,7 @@ def test_rozliczenie_spolka_cit_nieznany_to_myslnik_i_none(spolka_bez_kartoteki)
 
 
 def test_podatki_skladka_platnosci_i_ewidencja_wplat(tmp_path, conn):  # noqa: F811
+    oznacz_profil_vat(conn)
     cfg = _cfg(tmp_path)
     wplaty.zapisz(
         conn,

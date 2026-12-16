@@ -357,44 +357,18 @@ def skladka_za_miesiac_skala(
 
 
 def forma_na_dzien(conn: sqlite3.Connection, dzien: date) -> str:
-    """Forma opodatkowania obowiązująca `dzien`, z rusztowaniem
-    tymczasowym na brak profilu.
+    """Forma opodatkowania obowiązująca `dzien`, z zapisanego profilu.
 
-    JEDYNE miejsce, które tak rozstrzyga formę — `wylicz_narastajaco`,
-    `generuj_wydruk` i `skladka_za_miesiac_wg_profilu` niżej wołają
-    WYŁĄCZNIE tę funkcję (wydzielone stąd właśnie po to, żeby
-    trzecie miejsce potrzebujące tej decyzji nie skopiowało rozgałęzienia
-    po raz kolejny — dwie kopie już tu były, w `wylicz_narastajaco` i
-    `generuj_wydruk`, zanim doszła trzecia potrzeba).
+    Brak profilu na `dzien` podnosi `podatki.brak_profilu` z
+    `profil.obowiazujacy`; formy zastępczej nie ma. Ustawa przy braku
+    oświadczenia daje skalę (art. 9a ust. 1 ustawy o PIT), ale program jej
+    nie wpisuje za podatnika: forma w zaliczce, składce, wydruku i rozliczeniu
+    rocznym pochodzi wyłącznie z profilu.
 
-    Publiczna (bez `_`) od: `podatki.pit36_roczny.wylicz` — CZWARTE
-    miejsce potrzebujące tej samej decyzji, tym razem w INNYM module —
-    woła ją stąd zamiast kopiować rozgałęzienie albo powielać `try/except
-    odmowy `podatki.brak_profilu` po raz trzeci. Import międzymodułowy (`podatki.
-    pit36_roczny` -> `podatki.deklaracja`) jest zgodny z kierunkiem
-    zależności `podatki -> podatki` (nie zabrania modułom
-    tej samej warstwy wołać się nawzajem, tylko odwracania `podatki ->
-    uslugi`/`podatki -> gui`)."""
-    try:
-        return podatki_profil.obowiazujacy(conn, dzien).forma_opodatkowania
-    except PodatkiError:
-        # RUSZTOWANIE Z TERMINEM, NIE DOCELOWE ZACHOWANIE.
-        # Domyślnie przyjęta forma opodatkowania jest zgadnięciem o
-        # skutkach finansowych — dokładnie tym, czego ten program
-        # gdzie indziej odmawia robić. Jedyne, co to tu usprawiedliwia:
-        # (a) tak liczył silnik PRZED, więc to nie jest nowe
-        # zgadywanie, tylko zachowane stare, i (b) jedyna dziś dostępna
-        # alternatywa — odmowa — zablokowałaby żywą bazę właściciela,
-        # w której nie ma ani jednego wiersza `profil_podatkowy`, czyli
-        # naprawa uczyniłaby program niezdatnym do użytku.
-        #
-        # zasieje `profil_podatkowy` migracją z dzisiejszego
-        # `config.toml`, więc "brak profilu" przestanie być osiągalne
-        # dla właściciela. Od tego momentu ten fallback ma ZNIKNĄĆ na
-        # rzecz odmowy — zostawienie go wtedy zamieniłoby udokumentowane
-        # rusztowanie w niezauważoną, trwałą furtkę do cichego
-        # zgadywania.
-        return "liniowy"
+    Jedyne miejsce rozstrzygające formę dla tych wyjść, więc odmowa jest
+    identyczna we wszystkich: `wylicz_narastajaco`, `generuj_wydruk`,
+    `skladka_za_miesiac_wg_profilu` i rozliczenia PIT-36 oraz PIT-36L."""
+    return podatki_profil.obowiazujacy(conn, dzien).forma_opodatkowania
 
 
 @dataclass(frozen=True)
@@ -418,6 +392,14 @@ class SkladkaZaMiesiacWgProfilu:
     #: ekran 14), mógł odpytać `rejestr_regul.obowiazujaca(stopa_klucz,
     #: ...)` bez SAMODZIELNEGO rozstrzygania formy po raz kolejny.
     stopa_klucz: str
+
+
+def _miesiac_zawieszony(conn: sqlite3.Connection, miesiac: str) -> bool:
+    """Czy cały `miesiac` leży w zawieszeniu działalności (`okres_zawieszenia`).
+    Miesiąc tylko częściowo zawieszony liczy się normalnie: zawieszenie w połowie
+    miesiąca nie zwalnia z jego składek i zaliczki."""
+    pierwszy, ostatni = podatki_profil.dni_okresu(miesiac, date.min)
+    return podatki_profil.zawieszony_caly_okres(conn, pierwszy, ostatni)
 
 
 def skladka_za_miesiac_wg_profilu(
@@ -462,13 +444,18 @@ def skladka_za_miesiac_wg_profilu(
             f"{podatki_ubezpieczenie.sformatuj_do_czytania(skladki_z_kartoteki.kod_tytulu)}). "
             f"{podatki_ubezpieczenie.ZAKRES_SKLADEK}", kod="podatki.zakres_skladek_nieobslugiwany"
         )
-    if forma == "skala":
-        stopa_klucz = rejestr_regul.SKLADKA_ZDROWOTNA_STAWKA_OGOLNA
+    stopa_klucz = (
+        rejestr_regul.SKLADKA_ZDROWOTNA_STAWKA_OGOLNA
+        if forma == "skala"
+        else rejestr_regul.SKLADKA_ZDROWOTNA_STAWKA
+    )
+    if _miesiac_zawieszony(conn, miesiac):
+        miesiac_podstawy, dochod_podstawy, skladka = miesiac, Decimal("0"), Decimal("0")
+    elif forma == "skala":
         miesiac_podstawy, dochod_podstawy, skladka = skladka_za_miesiac_skala(
             conn, miesiac, skladki_spoleczne=skladki_spoleczne
         )
     else:
-        stopa_klucz = rejestr_regul.SKLADKA_ZDROWOTNA_STAWKA
         miesiac_podstawy, dochod_podstawy, skladka = skladka_za_miesiac(
             conn, miesiac, skladki_spoleczne=skladki_spoleczne
         )
@@ -517,10 +504,9 @@ def wylicz_narastajaco(
     Forma opodatkowania jest rozstrzygana RAZ, na pierwszy dzień
     `miesiac_docelowy`, przez `podatki.profil.obowiazujacy` — ten sam
     wzorzec ziarnistości co `modul` wyżej (rozstrzygnięty raz na cały
-    przebieg, nie miesiąc po miesiącu). Brak zapisanego profilu NIE jest
-    zgadniętą formą podatnika — to zachowanie sprzed wprowadzenia profili
-    (silnik liczy liniowo), zachowane dla wstecznej zgodności, dopóki
-    nikt nie zapisał profilu; gdy profil istnieje, silnik go słucha.
+    przebieg, nie miesiąc po miesiącu). Brak profilu na miesiąc docelowy
+    podnosi `podatki.brak_profilu` z `forma_na_dzien`; silnik nie liczy
+    wtedy zaliczki żadną formą zastępczą.
     Profil wskazujący ryczałt podnosi `podatki.forma_opodatkowania_nieobslugiwana`
     — stawka ryczałtu zależy od rodzaju działalności, którego profil dziś
     nie przechowuje, więc policzenie czegokolwiek byłoby zgadywaniem.
@@ -635,6 +621,7 @@ def wylicz_narastajaco(
                     f"{podatki_ubezpieczenie.ZAKRES_SKLADEK}", kod="podatki.zakres_skladek_nieobslugiwany"
                 )
         skladki_spoleczne_miesiac = tryb_miesiaca.odliczenie_pit
+        zawieszony = _miesiac_zawieszony(conn, miesiac)
         przychod = _suma_przychodu_miesiaca(conn, miesiac)
         koszty = _suma_kosztow_miesiaca(conn, miesiac)
         dochod_miesiac = obliczenia.dochod(
@@ -646,7 +633,9 @@ def wylicz_narastajaco(
         # (4,9% liniowy / 9% skala,) — `skladka_za_miesiac` samo
         # NIE wie nic o formie (patrz jej docstring), więc rozstrzyga to
         # wywołujący, czyli tutaj.
-        if forma == "skala":
+        if zawieszony:
+            miesiac_podstawy, dochod_podstawy, skladka_miesiac = miesiac, Decimal("0"), Decimal("0")
+        elif forma == "skala":
             miesiac_podstawy, dochod_podstawy, skladka_miesiac = skladka_za_miesiac_skala(
                 conn, miesiac, skladki_spoleczne=skladki_spoleczne_miesiac
             )
@@ -704,6 +693,11 @@ def wylicz_narastajaco(
         zaliczka_biezaca = max(
             zaliczka_narastajaco_calk - suma_naleznych_poprzednich, Decimal("0")
         )
+        # Za okres zawieszenia zaliczki nie ma (art. 44 ust. 10 ustawy o PIT). Podatek
+        # narastająco dalej liczy się od początku roku, więc po wznowieniu zaliczka
+        # nadrabia to, co zawieszony miesiąc nie wniósł.
+        if zawieszony:
+            zaliczka_biezaca = Decimal("0")
 
         if miesiac == miesiac_docelowy:
             # Zaległość liczy się do miesiąca POPRZEDNIEGO: składka i

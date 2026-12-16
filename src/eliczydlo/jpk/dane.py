@@ -6,21 +6,23 @@ ani do `kpir_wpis`.
 Mapowanie K_xx (ewidencja, `rejestr_vat`) -> P_xx (deklaracja) i wzory
 wyliczeniowe P_37..P_62 wprost z adnotacji `JPK_V7M(3)_schemat.xsd`
 (cytowane w docstringach niżej) — scenariusz ograniczony do sprzedaży i
-zakupu krajowego oraz importu usług (K_27-K_30, migracja 0050;
-planu: B2B/B2G, bez WDT/eksportu/importu towarów/marży/kas rejestrujących),
-więc pola tych procedur (P_11-P_36 poza P_13/15/17/19/27-30, P_40-P_47 poza
-P_41/P_43) zawsze wychodzą zerowe/pominięte. Dokumenty wewnętrzne
-(art. 7 ust. 2, art. 8 ust. 2 ustawy o VAT, migracja 0169) wchodzą do K_15-K_20 jak sprzedaż."""
+zakupu krajowego, importu usług (K_27-K_30, migracja 0050), WNT i importu
+towarów z art. 33a (K_23-K_26, K_42/K_43, rejestr nabyć `rejestr_vat.nabycie`),
+bez marży i kas rejestrujących. Pola pozostałych procedur (P_11-P_36 poza
+P_13/15/17/19/21-30, P_40-P_47 poza P_41/P_43) zawsze wychodzą zerowe/pominięte.
+Dokumenty wewnętrzne (art. 7 ust. 2, art. 8 ust. 2 ustawy o VAT, migracja 0169)
+wchodzą do K_15-K_20 jak sprzedaż."""
 
 from __future__ import annotations
 
 import json
 import sqlite3
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from decimal import ROUND_HALF_UP, Decimal
 
 from eliczydlo.faktury.model import prefiks_vat_ue
+from eliczydlo.rejestr_vat import nabycie as rv_nabycie
 from eliczydlo.kpir import model as kpir_model
 
 _ZERO = Decimal("0")
@@ -29,18 +31,34 @@ _ZLOTY = Decimal("1")
 
 @dataclass(frozen=True)
 class KorektyZakupu:
-    """Zakupy, których VAT w P_48 odbiega od rejestru (art. 91 ust. 7d ustawy o VAT).
+    """Korekty okresu, które zmieniają P_48 i ewidencję poza rejestrem (`rejestr_vat_*`).
 
     `wykluczone`: id `faktura_zakupu_id` zakupów tego okresu, których VAT nie wchodzi
     do P_48 ani do ewidencji. `dopisane`: id zakupów z innego okresu, których VAT
-    wchodzi do P_48 tego okresu (korekta w miesiącu zmiany). Wylicza je
-    `uslugi.zwolnienie_vat.korekty_zakupu`; moduł JPK nie zna zasad utraty zwolnienia."""
+    wchodzi do P_48 tego okresu (korekta w miesiącu zmiany). Oba wylicza
+    `uslugi.zwolnienie_vat.korekty_zakupu`; moduł JPK nie zna zasad utraty zwolnienia.
+
+    `sprzedaz` i `zakup`: gotowe wiersze korekt tego okresu (ulga art. 89a, korekty art. 89b
+    i art. 91 ust. 7a). Dopisywane za wierszami rejestru, z własnym numerem `Lp`, bo w
+    ewidencji JPK korekta to osobny wiersz z kwotą ze znakiem minus (albo z K_44 do K_47)."""
 
     wykluczone: frozenset[int] = frozenset()
     dopisane: frozenset[int] = frozenset()
+    sprzedaz: tuple[WierszSprzedazy, ...] = ()
+    zakup: tuple[WierszZakupu, ...] = ()
 
 
 BRAK_KOREKT = KorektyZakupu()
+
+#: Zwrot nadwyżki (art. 87 ustawy o VAT) wybrany przy generowaniu, klucz jak w kolumnie
+#: `zwrot_termin` deklaracji, a wartość to pole P_xx, które go oznacza w JPK. Termin 60 dni
+#: (art. 87 ust. 5a zdanie drugie, zwrot na wniosek z zabezpieczeniem) nie ma pola w schemie
+#: JPK_V7, więc nie jest tu wymieniony.
+ZWROTY_NADWYZKI: dict[str, str] = {
+    "rozliczeniowy-25": "P_56",
+    "vat-25": "P_55",
+    "rozliczeniowy-180": "P_58",
+}
 
 
 def pole_deklaracji(kwota: Decimal) -> Decimal:
@@ -97,6 +115,12 @@ class DaneOkresuJPK:
     #: `CelZlozenia` (P_7): 1 = złożenie pierwotne, 2 = korekta okresu, za który
     #: istnieje złożenie przyjęte przez urząd (`zbierz` ustala to z `v_zlozenie`).
     cel_zlozenia: int = 1
+    #: Wybrany zwrot nadwyżki (klucz z `ZWROTY_NADWYZKI`) albo None: bez wyboru nadwyżka
+    #: idzie do przeniesienia (P_62), a z wyborem cała nadwyżka z P_53 idzie do zwrotu (P_54).
+    zwrot_termin: str | None = None
+    #: Dostawy WDT albo eksportu, których nie wykazano w tym okresie, z powodem dla człowieka.
+    #: Odmowa dotyczy tylko tych pozycji; reszta JPK powstaje.
+    odmowy_pozycji: tuple[str, ...] = ()
     #: Podatek należny od spisu z natury na dzień zakończenia działalności
     #: (art. 14 ust. 5 ustawy o VAT), sumowany z pozycji spisu w okresie zakończenia.
     #: Pole P_33 („Wysokość podatku należnego od towarów objętych spisem”).
@@ -105,75 +129,99 @@ class DaneOkresuJPK:
     # --- Ewidencja: sumy per K_xx (SprzedazCtrl/ZakupCtrl) ---
 
     @property
+    def _sprzedaz_w_deklaracji(self) -> tuple[WierszSprzedazy, ...]:
+        """Wiersze sprzedaży wchodzące do sum deklaracji. Faktura do paragonu (TypDokumentu FP)
+        dokumentuje sprzedaż już ujętą w raporcie kasy RO, więc jej kwot nie dolicza się drugi raz.
+        Wiersz zostaje w ewidencji (LiczbaWierszySprzedazy), ale nie w sumach K_ i P_."""
+        return tuple(w for w in self.sprzedaz if w.typ_dokumentu != "FP")
+
+    @property
     def k_10(self) -> Decimal:
-        return sum((w.kwoty.get("k_10", _ZERO) for w in self.sprzedaz), _ZERO)
+        return sum((w.kwoty.get("k_10", _ZERO) for w in self._sprzedaz_w_deklaracji), _ZERO)
 
     @property
     def k_13(self) -> Decimal:
-        return sum((w.kwoty.get("k_13", _ZERO) for w in self.sprzedaz), _ZERO)
+        return sum((w.kwoty.get("k_13", _ZERO) for w in self._sprzedaz_w_deklaracji), _ZERO)
 
     @property
     def k_15(self) -> Decimal:
-        return sum((w.kwoty.get("k_15", _ZERO) for w in self.sprzedaz), _ZERO)
+        return sum((w.kwoty.get("k_15", _ZERO) for w in self._sprzedaz_w_deklaracji), _ZERO)
 
     @property
     def k_16(self) -> Decimal:
-        return sum((w.kwoty.get("k_16", _ZERO) for w in self.sprzedaz), _ZERO)
+        return sum((w.kwoty.get("k_16", _ZERO) for w in self._sprzedaz_w_deklaracji), _ZERO)
 
     @property
     def k_17(self) -> Decimal:
-        return sum((w.kwoty.get("k_17", _ZERO) for w in self.sprzedaz), _ZERO)
+        return sum((w.kwoty.get("k_17", _ZERO) for w in self._sprzedaz_w_deklaracji), _ZERO)
 
     @property
     def k_18(self) -> Decimal:
-        return sum((w.kwoty.get("k_18", _ZERO) for w in self.sprzedaz), _ZERO)
+        return sum((w.kwoty.get("k_18", _ZERO) for w in self._sprzedaz_w_deklaracji), _ZERO)
 
     @property
     def k_19(self) -> Decimal:
-        return sum((w.kwoty.get("k_19", _ZERO) for w in self.sprzedaz), _ZERO)
+        return sum((w.kwoty.get("k_19", _ZERO) for w in self._sprzedaz_w_deklaracji), _ZERO)
 
     @property
     def k_20(self) -> Decimal:
-        return sum((w.kwoty.get("k_20", _ZERO) for w in self.sprzedaz), _ZERO)
+        return sum((w.kwoty.get("k_20", _ZERO) for w in self._sprzedaz_w_deklaracji), _ZERO)
 
     @property
     def k_11(self) -> Decimal:
-        return sum((w.kwoty.get("k_11", _ZERO) for w in self.sprzedaz), _ZERO)
+        return sum((w.kwoty.get("k_11", _ZERO) for w in self._sprzedaz_w_deklaracji), _ZERO)
 
     @property
     def k_12(self) -> Decimal:
-        return sum((w.kwoty.get("k_12", _ZERO) for w in self.sprzedaz), _ZERO)
+        return sum((w.kwoty.get("k_12", _ZERO) for w in self._sprzedaz_w_deklaracji), _ZERO)
 
     @property
     def k_21(self) -> Decimal:
-        return sum((w.kwoty.get("k_21", _ZERO) for w in self.sprzedaz), _ZERO)
+        return sum((w.kwoty.get("k_21", _ZERO) for w in self._sprzedaz_w_deklaracji), _ZERO)
 
     @property
     def k_22(self) -> Decimal:
-        return sum((w.kwoty.get("k_22", _ZERO) for w in self.sprzedaz), _ZERO)
+        return sum((w.kwoty.get("k_22", _ZERO) for w in self._sprzedaz_w_deklaracji), _ZERO)
+
+    @property
+    def k_23(self) -> Decimal:
+        return sum((w.kwoty.get("k_23", _ZERO) for w in self.sprzedaz), _ZERO)
+
+    @property
+    def k_24(self) -> Decimal:
+        return sum((w.kwoty.get("k_24", _ZERO) for w in self.sprzedaz), _ZERO)
+
+    @property
+    def k_25(self) -> Decimal:
+        return sum((w.kwoty.get("k_25", _ZERO) for w in self.sprzedaz), _ZERO)
+
+    @property
+    def k_26(self) -> Decimal:
+        return sum((w.kwoty.get("k_26", _ZERO) for w in self.sprzedaz), _ZERO)
 
     @property
     def k_27(self) -> Decimal:
-        return sum((w.kwoty.get("k_27", _ZERO) for w in self.sprzedaz), _ZERO)
+        return sum((w.kwoty.get("k_27", _ZERO) for w in self._sprzedaz_w_deklaracji), _ZERO)
 
     @property
     def k_28(self) -> Decimal:
-        return sum((w.kwoty.get("k_28", _ZERO) for w in self.sprzedaz), _ZERO)
+        return sum((w.kwoty.get("k_28", _ZERO) for w in self._sprzedaz_w_deklaracji), _ZERO)
 
     @property
     def k_29(self) -> Decimal:
-        return sum((w.kwoty.get("k_29", _ZERO) for w in self.sprzedaz), _ZERO)
+        return sum((w.kwoty.get("k_29", _ZERO) for w in self._sprzedaz_w_deklaracji), _ZERO)
 
     @property
     def k_30(self) -> Decimal:
-        return sum((w.kwoty.get("k_30", _ZERO) for w in self.sprzedaz), _ZERO)
+        return sum((w.kwoty.get("k_30", _ZERO) for w in self._sprzedaz_w_deklaracji), _ZERO)
 
     @property
     def podatek_nalezny(self) -> Decimal:
         """SprzedazCtrl/PodatekNalezny — "suma kwot z K_16, K_18, K_20, K_24,
         K_26, K_28, K_30, K_32, K_33 i K_34 pomniejszona o kwotę z K_35, K_36 i
-        K_360" — u nas K_16+K_18+K_20+K_28+K_30 (import usług), reszta zawsze 0."""
-        return self.k_16 + self.k_18 + self.k_20 + self.k_28 + self.k_30
+        K_360" — u nas K_16+K_18+K_20+K_24+K_26+K_28+K_30 (WNT i import art. 33a,
+        import usług), reszta zawsze 0."""
+        return self.k_16 + self.k_18 + self.k_20 + self.k_24 + self.k_26 + self.k_28 + self.k_30
 
     # --- Zakup ---
 
@@ -194,10 +242,26 @@ class DaneOkresuJPK:
         return sum((w.kwoty.get("k_43", _ZERO) for w in self.zakup), _ZERO)
 
     @property
+    def k_44(self) -> Decimal:
+        return sum((w.kwoty.get("k_44", _ZERO) for w in self.zakup), _ZERO)
+
+    @property
+    def k_45(self) -> Decimal:
+        return sum((w.kwoty.get("k_45", _ZERO) for w in self.zakup), _ZERO)
+
+    @property
+    def k_46(self) -> Decimal:
+        return sum((w.kwoty.get("k_46", _ZERO) for w in self.zakup), _ZERO)
+
+    @property
+    def k_47(self) -> Decimal:
+        return sum((w.kwoty.get("k_47", _ZERO) for w in self.zakup), _ZERO)
+
+    @property
     def podatek_naliczony(self) -> Decimal:
-        """ZakupCtrl/PodatekNaliczony — suma K_41,K_43 (u nas: bez
-        K_44-K_47, zawsze 0 — brak korekt)."""
-        return self.k_41 + self.k_43
+        """ZakupCtrl/PodatekNaliczony — suma K_41, K_43 i K_44-K_47 (korekty art. 89b,
+        art. 91 ust. 7a z wierszy korekt okresu)."""
+        return self.k_41 + self.k_43 + self.k_44 + self.k_45 + self.k_46 + self.k_47
 
     # --- Deklaracja: P_10..P_69 (tylko pola relevantne dla naszego
     # scenariusza — sprzedaż/zakup wyłącznie krajowe) ---
@@ -215,14 +279,14 @@ class DaneOkresuJPK:
         """"Łączna wysokość podstawy opodatkowania. Suma kwot z P_10, P_11,
         P_13, P_15, P_17, P_19, P_21, P_22, P_23, P_25, P_27, P_29, P_31"
         — u nas P_10(=k_10)+P_11(=k_11)+P_13(=k_13)+P_15(=k_15)+P_17(=k_17)
-        +P_19(=k_19)+P_21(=k_21)+P_22(=k_22)+P_27(=k_27)+P_29(=k_29) (import
-        usług), reszta zawsze 0. Każde pole w pełnych złotych."""
+        +P_19(=k_19)+P_21(=k_21)+P_22(=k_22)+P_23(=k_23)+P_25(=k_25)+P_27(=k_27)
+        +P_29(=k_29) (import usług), reszta zawsze 0. Każde pole w pełnych złotych."""
         return sum(
             (
                 pole_deklaracji(k)
                 for k in (
                     self.k_10, self.k_11, self.k_13, self.k_15, self.k_17, self.k_19,
-                    self.k_21, self.k_22, self.k_27, self.k_29,
+                    self.k_21, self.k_22, self.k_23, self.k_25, self.k_27, self.k_29,
                 )
             ),
             _ZERO,
@@ -232,23 +296,47 @@ class DaneOkresuJPK:
     def p_38_podatek_nalezny(self) -> Decimal:
         """"Łączna wysokość podatku należnego. Suma kwot z P_16, P_18, P_20,
         [...] pomniejszona o kwotę z P_35, P_36 i P_360" — u nas suma
-        P_16(=k_16)+P_18(=k_18)+P_20(=k_20)+P_28(=k_28)+P_30(=k_30)+P_33, reszta
-        zawsze 0. Każde pole w pełnych złotych."""
+        P_16(=k_16)+P_18(=k_18)+P_20(=k_20)+P_24(=k_24)+P_26(=k_26)+P_28(=k_28)
+        +P_30(=k_30)+P_33, reszta zawsze 0. Każde pole w pełnych złotych."""
         return sum(
             (
                 pole_deklaracji(k)
-                for k in (self.k_16, self.k_18, self.k_20, self.k_28, self.k_30, self.p_33_spis_zaprzestania)
+                for k in (
+                    self.k_16, self.k_18, self.k_20, self.k_24, self.k_26, self.k_28, self.k_30,
+                    self.p_33_spis_zaprzestania,
+                )
             ),
             _ZERO,
         )
 
     @property
+    def p_44(self) -> Decimal:
+        return pole_deklaracji(self.k_44)
+
+    @property
+    def p_45(self) -> Decimal:
+        return pole_deklaracji(self.k_45)
+
+    @property
+    def p_46(self) -> Decimal:
+        return pole_deklaracji(self.k_46)
+
+    @property
+    def p_47(self) -> Decimal:
+        return pole_deklaracji(self.k_47)
+
+    @property
     def p_48_podatek_naliczony(self) -> Decimal:
-        """"Suma kwot z P_39, P_41, P_43, P_44, P_45, P_46 i P_47" — u nas
-        P_39(nadwyżka z poprzedniej) + P_41(=k_41) + P_43(=k_43). Każde pole w
-        pełnych złotych."""
+        """"Suma kwot z P_39, P_41, P_43, P_44, P_45, P_46 i P_47" — każde pole w pełnych
+        złotych, sumowane po zaokrągleniu, jak pozostałe pola sumowe."""
         return sum(
-            (pole_deklaracji(k) for k in (self.p_39_nadwyzka_z_poprzedniej, self.k_41, self.k_43)),
+            (
+                pole_deklaracji(k)
+                for k in (
+                    self.p_39_nadwyzka_z_poprzedniej, self.k_41, self.k_43,
+                    self.k_44, self.k_45, self.k_46, self.k_47,
+                )
+            ),
             _ZERO,
         )
 
@@ -273,11 +361,18 @@ class DaneOkresuJPK:
         return roznica if roznica > _ZERO else _ZERO
 
     @property
-    def p_62_do_przeniesienia(self) -> Decimal:
-        """"Od kwoty wykazanej w P_53 należy odjąć kwotę z P_54." — P_54
-        (zwrot na rachunek bankowy) zawsze 0: program nie wnioskuje o
-        zwrot, cała nadwyżka idzie do przeniesienia na kolejny okres."""
+    def p_54_zwrot(self) -> Decimal:
+        """P_54: nadwyżka z P_53 do zwrotu. Zwrot wymaga wyboru przy generowaniu i całej
+        nadwyżki (rozmiar zwrotu tylko w części nie jest tu obsługiwany). Bez wyboru 0."""
+        if self.zwrot_termin is None:
+            return _ZERO
         return self.p_53_nadwyzka_naliczonego
+
+    @property
+    def p_62_do_przeniesienia(self) -> Decimal:
+        """"Od kwoty wykazanej w P_53 należy odjąć kwotę z P_54." — to, co zostało po
+        zwrocie, idzie do przeniesienia na kolejny okres (P_39 następnej deklaracji)."""
+        return self.p_53_nadwyzka_naliczonego - self.p_54_zwrot
 
 
 def _dec(wartosc: object) -> Decimal:
@@ -353,6 +448,7 @@ def zbierz(
     okres: str,
     *,
     korekty: KorektyZakupu = BRAK_KOREKT,
+    zwrot_termin: str | None = None,
 ) -> DaneOkresuJPK:
     """Zbiera wszystkie wiersze `rejestr_vat_sprzedaz`/`rejestr_vat_zakup`
     danego okresu ('YYYY-MM') i P_39 (nadwyżka z poprzedniej deklaracji —
@@ -365,16 +461,25 @@ def zbierz(
     conn.row_factory = sqlite3.Row
 
     # Kod kraju nabywcy i rodzaj identyfikatora są na fakturze, nie w rejestrze.
-    wiersze_sprzedaz = conn.execute(
-        "SELECT w.*, f.nabywca_kod_kraju, f.nabywca_rodzaj_id "
-        "FROM rejestr_vat_sprzedaz w "
-        "LEFT JOIN faktura_sprzedazy f ON f.id = w.faktura_sprzedazy_id "
-        "WHERE w.okres = ? ORDER BY w.faktura_sprzedazy_id",
-        (okres,),
-    ).fetchall()
+    # WDT i eksport nie wchodzą tu z okresu powstania obowiązku: ich okres wykazania
+    # wynika z dowodu wywozu (`rejestr_vat.nabycie.wywoz_do_okresu`).
+    wiersze_sprzedaz = [
+        (w, {k: _dec(w[k]) for k in _KOLUMNY_SPRZEDAZ_K if w[k] is not None})
+        for w in conn.execute(
+            "SELECT w.*, f.nabywca_kod_kraju, f.nabywca_rodzaj_id "
+            "FROM rejestr_vat_sprzedaz w "
+            "LEFT JOIN faktura_sprzedazy f ON f.id = w.faktura_sprzedazy_id "
+            "WHERE w.okres = ? AND (w.k_21 IS NULL AND w.k_22 IS NULL OR f.koryguje_fakture_id IS NOT NULL) "
+            "ORDER BY w.faktura_sprzedazy_id",
+            (okres,),
+        ).fetchall()
+    ]
+    wywoz, odmowy_pozycji = rv_nabycie.wywoz_do_okresu(
+        conn, okres, kwartalny=rv_nabycie.okres_kwartalny(conn, okres)
+    )
+    wiersze_sprzedaz.extend(wywoz)
     sprzedaz = []
-    for lp, w in enumerate(wiersze_sprzedaz, start=1):
-        kwoty = {k: _dec(w[k]) for k in _KOLUMNY_SPRZEDAZ_K if w[k] is not None}
+    for lp, (w, kwoty) in enumerate(wiersze_sprzedaz, start=1):
         gtu = tuple(kod[-2:] for kod in _GTU_POLA if w[kod] == 1)
         sprzedaz.append(
             WierszSprzedazy(
@@ -448,6 +553,58 @@ def zbierz(
             )
         )
 
+    # WNT i import towarów (art. 33a): jeden wiersz nabycia to strona sprzedażowa
+    # (K_23/K_24 WNT, K_25/K_26 import) i strona zakupowa (K_42/K_43, prawo pełne).
+    # Numeracja wierszy jak przy importie usług: ciągła w każdej ewidencji.
+    nabycia = rv_nabycie.wiersze_okresu(conn, okres)
+    for n in nabycia:
+        if n.rodzaj == "WNT":
+            kwoty_sprzedaz = {"k_23": n.netto_pln, "k_24": n.podatek_pln}
+        else:
+            kwoty_sprzedaz = {"k_25": n.netto_pln, "k_26": n.podatek_pln}
+        sprzedaz.append(
+            WierszSprzedazy(
+                lp=len(sprzedaz) + 1,
+                nr_kontrahenta=n.nr_kontrahenta,
+                nazwa_kontrahenta=n.nazwa_kontrahenta,
+                dowod_sprzedazy=n.dowod,
+                data_wystawienia=n.data_wystawienia,
+                data_sprzedazy=None,
+                nr_ksef=None,
+                typ_dokumentu=None,
+                gtu=(),
+                tp=False,
+                kwoty=kwoty_sprzedaz,
+                kod_kraju_tin=n.kod_kraju_tin,
+                bfk=True,
+            )
+        )
+
+    # Raporty dobowe z kasy (RO, rejestr_vat/raport_kasy.py): sprzedaż zaewidencjonowana kasa
+    # bez faktury, więc BFK i TypDokumentu RO. Kontrahent nieznany, więc BRAK.
+    wiersze_raportow = conn.execute(
+        "SELECT * FROM rejestr_vat_raport_kasy WHERE okres = ? ORDER BY id",
+        (okres,),
+    ).fetchall()
+    for w in wiersze_raportow:
+        kwoty = {k: _dec(w[k]) for k in _KOLUMNY_WEWNETRZNE_K if w[k] is not None}
+        sprzedaz.append(
+            WierszSprzedazy(
+                lp=len(sprzedaz) + 1,
+                nr_kontrahenta="BRAK",
+                nazwa_kontrahenta="BRAK",
+                dowod_sprzedazy=w["dowod_sprzedazy"],
+                data_wystawienia=w["data_raportu"],
+                data_sprzedazy=None,
+                nr_ksef=None,
+                typ_dokumentu="RO",
+                gtu=(),
+                tp=False,
+                kwoty=kwoty,
+                bfk=True,
+            )
+        )
+
     # Faktury zakupu BEZ prawa do odliczenia nie wchodzą do ewidencji JPK
     # (rejestr_vat/README.md — brak podstawy do wykazania K_40-K_43).
     wiersze_zakup = conn.execute(
@@ -478,6 +635,37 @@ def zbierz(
             )
         )
 
+    # Wiersze korekt okresu idą za rejestrem, z kolejnym numerem Lp (korekta jest osobnym
+    # wierszem ewidencji, nie zmianą wiersza faktury, do której się odnosi).
+    for korekta in korekty.sprzedaz:
+        sprzedaz.append(replace(korekta, lp=len(sprzedaz) + 1))
+    for korekta_zakupu in korekty.zakup:
+        zakup.append(replace(korekta_zakupu, lp=len(zakup) + 1))
+
+    if zwrot_termin is not None and zwrot_termin not in ZWROTY_NADWYZKI:
+        raise ValueError(
+            f"Nieznany zwrot nadwyżki {zwrot_termin!r}: dopuszczone {', '.join(ZWROTY_NADWYZKI)}."
+        )
+
+    for n in nabycia:
+        zakup.append(
+            WierszZakupu(
+                lp=len(zakup) + 1,
+                nr_dostawcy=n.nr_kontrahenta,
+                nazwa_dostawcy=n.nazwa_kontrahenta,
+                dowod_zakupu=n.dowod,
+                data_zakupu=n.data_wystawienia,
+                data_wplywu=None,
+                nr_ksef=None,
+                dokument_zakupu=None,
+                imp=n.rodzaj == "IMP",
+                srodek_trwaly=False,
+                kwoty={"k_42": n.netto_pln, "k_43": n.podatek_pln},
+                kod_kraju_tin=n.kod_kraju_tin,
+                bfk=True,
+            )
+        )
+
     poprzedni = conn.execute(
         "SELECT p_62_do_przeniesienia FROM jpk_v7m_deklaracja WHERE okres = ?",
         (_poprzedni_okres(okres),),
@@ -501,6 +689,8 @@ def zbierz(
         zakup=tuple(zakup),
         p_39_nadwyzka_z_poprzedniej=p_39,
         cel_zlozenia=2 if zlozone is not None else 1,
+        zwrot_termin=zwrot_termin,
+        odmowy_pozycji=odmowy_pozycji,
         p_33_spis_zaprzestania=_p33_spisu_zaprzestania(conn, okres),
     )
 
@@ -559,7 +749,11 @@ class DaneKwartaluV7K:
 
 
 def zbierz_kwartal(
-    conn: sqlite3.Connection, okres: str, *, korekty: Mapping[str, KorektyZakupu] | None = None
+    conn: sqlite3.Connection,
+    okres: str,
+    *,
+    korekty: Mapping[str, KorektyZakupu] | None = None,
+    zwrot_termin: str | None = None,
 ) -> DaneKwartaluV7K:
     """Zbiera dane pliku JPK_V7K za miesiąc `okres` ('YYYY-MM').
 
@@ -627,6 +821,8 @@ def zbierz_kwartal(
         zakup=tuple(w for d in dane_miesiecy for w in d.zakup),
         p_39_nadwyzka_z_poprzedniej=p_39,
         cel_zlozenia=2 if zlozone is not None else 1,
+        zwrot_termin=zwrot_termin,
+        odmowy_pozycji=tuple(o for d in dane_miesiecy for o in d.odmowy_pozycji),
         p_33_spis_zaprzestania=sum((d.p_33_spis_zaprzestania for d in dane_miesiecy), _ZERO),
     )
     return DaneKwartaluV7K(

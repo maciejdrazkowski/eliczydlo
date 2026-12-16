@@ -136,12 +136,12 @@ def test_stemple_juz_lezace_w_bazie_daja_sie_nadal_odtworzyc():
     podstawie art. 29 ust. 2 ustawy o ochronie roszczeń pracowniczych,
     Dz.U. 2026 poz. 62 i poz. 186). Obie daty testowe są w oknach
     nowych reguł, więc skrót znów się zmienił (wartość policzona
-    wprost `wersja_regul` na tym stosie). Ostatnio: limity samochodu i
-    metody degresywna i jednorazowa (art. 23 ust. 1 pkt 4, art. 22k) to zakres
-    miesięczny, więc skrót zmienił się po raz kolejny; wykaz stawek nie jest
-    regułą i do skrótu nie wchodzi."""
-    assert rejestr_regul.wersja_regul(DZIEN_PELNY) == "16e05e5e3528321c"
-    assert rejestr_regul.wersja_regul(DZIEN_STYCZNIOWY_2026) == "491a8ff2a6816238"
+    wprost `wersja_regul` na tym stosie). Dwie stawki wpłat PPK (od 1.01.2019) należą do
+    miesięcznego stempla, a limity samochodu i metody degresywna i jednorazowa (art. 23 ust. 1
+    pkt 4, art. 22k) to zakres miesięczny, więc skrót zmienił się po raz kolejny; wykaz stawek nie
+    jest regułą i do skrótu nie wchodzi."""
+    assert rejestr_regul.wersja_regul(DZIEN_PELNY) == "7bd3607cba0ff6b8"
+    assert rejestr_regul.wersja_regul(DZIEN_STYCZNIOWY_2026) == "2b5af8b49fdb560b"
 
 
 def test_styczen_2026_jest_w_pelni_znany():
@@ -247,5 +247,5 @@ def test_zamkniecie_miesiaca_znanego_stempluje_bez_znacznika(conn: sqlite3.Conne
     zamkniecie.zamknij_miesiac(conn, "2026-07")
 
     stempel = _stempel_zamkniecia(conn, "2026-07")
-    assert stempel == "16e05e5e3528321c"
+    assert stempel == "7bd3607cba0ff6b8"
     assert rejestr_regul.czy_stempel_niepelny(stempel) is False

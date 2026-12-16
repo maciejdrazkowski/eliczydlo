@@ -214,7 +214,9 @@ Propozycja niczego nie księguje.
 
 - Podatek: rodzaj wpłaty i okres z tytułu, tylko gdy odczyt jest jednoznaczny
   (jeden symbol formularza, jeden okres RRMM albo RRKk). Symbol to cały token:
-  `PIT-36L`, `PIT 36L`, `CIT-8`, `VAT-7`, `JPK-V7M`, `JPK-V7K`, `VAT-7K`.
+  `PIT-36L`, `PIT 36L`, `PPL`, `CIT-8`, `VAT-7`, `JPK-V7M`, `JPK-V7K`, `VAT-7K`.
+  `PIT` z okresem miesięcznym (`PIT 26M11`) to zaliczka przy skali, tak jak `PPL`
+  przy podatku liniowym; goły `PIT` bez okresu i goły `CIT` to płatność z decyzji.
   Okres kwartalny (`26K03` albo `26K3`) czytany jest wyłącznie z symbolem VAT
   i oznacza jedyną wpłatę kwartału: ewidencja dostaje miesiąc 3 kwartału
   (art. 103 ust. 2 ustawy o VAT). Z zaliczkami PIT/CIT okres kwartalny nie

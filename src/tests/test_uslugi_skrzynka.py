@@ -34,7 +34,7 @@ from eliczydlo.core import db
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.uslugi import harmonogram as uslugi_harmonogram
 from eliczydlo.uslugi import skrzynka
-from tests.conftest import NIP_TESTOWY, oznacz_podmiot
+from tests.conftest import NIP_TESTOWY, oznacz_podmiot, oznacz_profil_vat
 
 DZISIAJ = date(2026, 8, 29)
 OKRES = "2026-08"
@@ -45,6 +45,7 @@ def conn(tmp_path: Path):
     polaczenie = db.polacz(tmp_path / "test.db")
     db.migruj(polaczenie)
     oznacz_podmiot(polaczenie)
+    oznacz_profil_vat(polaczenie, status_vat="niezarejestrowany")
     yield polaczenie
     polaczenie.close()
 

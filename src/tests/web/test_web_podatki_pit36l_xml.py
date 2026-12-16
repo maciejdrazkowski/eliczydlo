@@ -22,9 +22,15 @@ from eliczydlo.klienci import polecenia
 from eliczydlo.podatki import pit36l_roczny
 from eliczydlo.zlozenia import model as zlozenia_model
 from eliczydlo.web.podsumowania_zadan import NIE_JEST_ZLOZENIEM
-from tests.conftest import zasiej_zbieg_tytulow
+from tests.conftest import oznacz_profil_vat, zasiej_zbieg_tytulow
 from tests.web.mapa_pokrycia import pokrywa_mutacje
 from tests.web.pomocnicze_miesiaca import TOKEN, kontekst, tekst_strony, uruchom_cli, wiersze, zasiej_przychod
+
+
+def _zasiej_rok(ustawienia, baza) -> None:
+    """Profil liniowy od 2026 (kod urzędu 0202) i przychód roku: bez profilu PIT-36L odmawia."""
+    oznacz_profil_vat(baza, kod_urzedu_skarbowego="0202")
+    zasiej_przychod(ustawienia.cfg, baza, rok_kompletny=True)
 
 
 @pytest.fixture(autouse=True)
@@ -68,7 +74,7 @@ def _post(klient, csrf, sciezka, token=TOKEN, **pola):
 def test_plik_xml_jest_bajt_w_bajt_taki_jak_z_cli_a_strona_pokazuje_wydruk_i_sha256(
     klient, csrf_sesji, ustawienia, podmiot_web, baza_ksiegowa, capsys
 ):
-    zasiej_przychod(ustawienia.cfg, baza_ksiegowa, rok_kompletny=True)
+    _zasiej_rok(ustawienia, baza_ksiegowa)
 
     odp = _post(klient, csrf_sesji, "/podatki/pit36l-xml", rok="2026")
 
@@ -97,7 +103,7 @@ def test_wydruk_z_danymi_osobowymi_nie_trafia_do_bazy_kont(
     ani wydruku, ani imienia, nazwiska, adresu i daty urodzenia. NIP jest tam
     z natury (`entity_id` sesji), więc sprawdzamy, że POST nie dołożył go
     ani razu więcej."""
-    zasiej_przychod(ustawienia.cfg, baza_ksiegowa, rok_kompletny=True)
+    _zasiej_rok(ustawienia, baza_ksiegowa)
     nip = ustawienia.cfg.firma_nip
     przed = "\n".join(web_db.iterdump())
 
@@ -116,7 +122,7 @@ def test_wydruk_z_danymi_osobowymi_nie_trafia_do_bazy_kont(
 def test_pobranie_oddaje_zapisany_plik_i_odmawia_przy_innym_sha256(
     klient, csrf_sesji, ustawienia, baza_ksiegowa
 ):
-    zasiej_przychod(ustawienia.cfg, baza_ksiegowa, rok_kompletny=True)
+    _zasiej_rok(ustawienia, baza_ksiegowa)
     plik = ustawienia.cfg.sciezka("biezace") / "2026" / "deklaracje" / "2026-pit36l.xml"
     assert _post(klient, csrf_sesji, "/podatki/pit36l-xml", rok="2026").status_code == 200
     sha = hashlib.sha256(plik.read_bytes()).hexdigest()
@@ -136,7 +142,7 @@ def test_pobranie_oddaje_zapisany_plik_i_odmawia_przy_innym_sha256(
 
 def test_odmowa_domeny_to_409_z_nazwa_klucza_i_bez_pliku(klient, csrf_sesji, ustawienia, baza_ksiegowa):
     """Rok kompletny, ale rok bez wzoru (2027) → odmowa z powodem, bez pliku."""
-    zasiej_przychod(ustawienia.cfg, baza_ksiegowa, rok_kompletny=True)
+    _zasiej_rok(ustawienia, baza_ksiegowa)
 
     odp = _post(klient, csrf_sesji, "/podatki/pit36l-xml", rok="2027")
 
@@ -152,7 +158,7 @@ def test_odmowa_domeny_to_409_z_nazwa_klucza_i_bez_pliku(klient, csrf_sesji, ust
 def test_brak_klucza_configu_pokazuje_jego_nazwe_i_nie_zostawia_pliku(
     klient, csrf_sesji, ustawienia, baza_ksiegowa
 ):
-    zasiej_przychod(ustawienia.cfg, baza_ksiegowa, rok_kompletny=True)
+    _zasiej_rok(ustawienia, baza_ksiegowa)
 
     odp = _post(klient, csrf_sesji, "/podatki/pit36l-xml", rok="2026")
 
@@ -164,7 +170,7 @@ def test_brak_klucza_configu_pokazuje_jego_nazwe_i_nie_zostawia_pliku(
 def test_blad_schematu_nie_wypuszcza_danych_osobowych(klient, csrf_sesji, ustawienia, podmiot_web, baza_ksiegowa, monkeypatch):
     """Komunikat XSD potrafi cytować wartości z pliku; strona pokazuje tylko
     pierwszy wiersz, resztę zostawia wierszowi poleceń."""
-    zasiej_przychod(ustawienia.cfg, baza_ksiegowa, rok_kompletny=True)
+    _zasiej_rok(ustawienia, baza_ksiegowa)
 
     def odmowa(*_args, **_kwargs):
         raise PodatkiError(
@@ -237,7 +243,7 @@ def _formularz_wysylki(odp) -> dict[str, str]:
 def test_po_wygenerowaniu_jest_przycisk_wysylki_testowej_z_plikiem_i_sha256_bez_kwoty(
     klient, csrf_sesji, ustawienia, baza_ksiegowa
 ):
-    zasiej_przychod(ustawienia.cfg, baza_ksiegowa, rok_kompletny=True)
+    _zasiej_rok(ustawienia, baza_ksiegowa)
     plik = ustawienia.cfg.sciezka("biezace") / "2026" / "deklaracje" / "2026-pit36l.xml"
 
     odp = _post(klient, csrf_sesji, "/podatki/pit36l-xml", rok="2026")
@@ -258,7 +264,7 @@ def test_po_wygenerowaniu_jest_przycisk_wysylki_testowej_z_plikiem_i_sha256_bez_
 def test_wysylka_z_dobrym_sha256_zleca_zadanie_z_plikiem_i_rokiem_bez_kwoty(
     klient, csrf_sesji, ustawienia, baza_ksiegowa
 ):
-    zasiej_przychod(ustawienia.cfg, baza_ksiegowa, rok_kompletny=True)
+    _zasiej_rok(ustawienia, baza_ksiegowa)
     plik = ustawienia.cfg.sciezka("biezace") / "2026" / "deklaracje" / "2026-pit36l.xml"
     pola = _formularz_wysylki(_post(klient, csrf_sesji, "/podatki/pit36l-xml", rok="2026"))
 
@@ -279,7 +285,7 @@ def test_wysylka_z_dobrym_sha256_zleca_zadanie_z_plikiem_i_rokiem_bez_kwoty(
 
 
 def test_wysylka_z_innym_sha256_to_409_i_nic_nie_trafia_do_kolejki(klient, csrf_sesji, ustawienia, baza_ksiegowa):
-    zasiej_przychod(ustawienia.cfg, baza_ksiegowa, rok_kompletny=True)
+    _zasiej_rok(ustawienia, baza_ksiegowa)
     plik = ustawienia.cfg.sciezka("biezace") / "2026" / "deklaracje" / "2026-pit36l.xml"
     pola = _formularz_wysylki(_post(klient, csrf_sesji, "/podatki/pit36l-xml", rok="2026"))
 
@@ -298,7 +304,7 @@ def test_wysylka_z_innym_sha256_to_409_i_nic_nie_trafia_do_kolejki(klient, csrf_
 
 
 def test_wysylka_z_zlym_sha256_albo_plikiem_spoza_listy_nic_nie_zleca(klient, csrf_sesji, ustawienia, baza_ksiegowa):
-    zasiej_przychod(ustawienia.cfg, baza_ksiegowa, rok_kompletny=True)
+    _zasiej_rok(ustawienia, baza_ksiegowa)
     pola = _formularz_wysylki(_post(klient, csrf_sesji, "/podatki/pit36l-xml", rok="2026"))
 
     assert klient.post("/podatki/edeklaracje/wyslij", data={**pola, "sha256": "abc"}).status_code == 400
@@ -307,7 +313,7 @@ def test_wysylka_z_zlym_sha256_albo_plikiem_spoza_listy_nic_nie_zleca(klient, cs
 
 
 def test_wysylka_pliku_ktory_zniknal_po_wydruku_to_404_z_powodem_na_stronie(klient, csrf_sesji, ustawienia, baza_ksiegowa):
-    zasiej_przychod(ustawienia.cfg, baza_ksiegowa, rok_kompletny=True)
+    _zasiej_rok(ustawienia, baza_ksiegowa)
     plik = ustawienia.cfg.sciezka("biezace") / "2026" / "deklaracje" / "2026-pit36l.xml"
     pola = _formularz_wysylki(_post(klient, csrf_sesji, "/podatki/pit36l-xml", rok="2026"))
 
@@ -322,7 +328,7 @@ def test_wysylka_pliku_ktory_zniknal_po_wydruku_to_404_z_powodem_na_stronie(klie
 def test_plik_przemianowany_miedzy_lista_a_odczytem_to_404_a_nie_500(
     klient, csrf_sesji, ustawienia, baza_ksiegowa, monkeypatch
 ):
-    zasiej_przychod(ustawienia.cfg, baza_ksiegowa, rok_kompletny=True)
+    _zasiej_rok(ustawienia, baza_ksiegowa)
     plik = ustawienia.cfg.sciezka("biezace") / "2026" / "deklaracje" / "2026-pit36l.xml"
     pola = _formularz_wysylki(_post(klient, csrf_sesji, "/podatki/pit36l-xml", rok="2026"))
     lista = polecenia.pliki_zeznan_edeklaracji(
@@ -339,7 +345,7 @@ def test_plik_przemianowany_miedzy_lista_a_odczytem_to_404_a_nie_500(
 
 
 def test_odmowy_400_wysylki_to_fragment_z_powodem_nie_surowy_json(klient, csrf_sesji, ustawienia, baza_ksiegowa):
-    zasiej_przychod(ustawienia.cfg, baza_ksiegowa, rok_kompletny=True)
+    _zasiej_rok(ustawienia, baza_ksiegowa)
     pola = _formularz_wysylki(_post(klient, csrf_sesji, "/podatki/pit36l-xml", rok="2026"))
 
     odp = klient.post("/podatki/edeklaracje/wyslij", data={**pola, "sha256": "abc"})
@@ -362,7 +368,7 @@ def _zloz_pit36l_2026(baza_ksiegowa) -> None:
 
 
 def test_korekta_bez_zlozenia_odmawia_bez_pliku(klient, csrf_sesji, ustawienia, podmiot_web, baza_ksiegowa):
-    zasiej_przychod(ustawienia.cfg, baza_ksiegowa, rok_kompletny=True)
+    _zasiej_rok(ustawienia, baza_ksiegowa)
 
     odp = _post(klient, csrf_sesji, "/podatki/pit36l-xml", rok="2026", korekta="1")
 
@@ -374,7 +380,7 @@ def test_korekta_bez_zlozenia_odmawia_bez_pliku(klient, csrf_sesji, ustawienia, 
 def test_korekta_ze_zlozeniem_pisze_plik_obok_zlozonego_i_pobiera_ten_sam(
     klient, csrf_sesji, ustawienia, podmiot_web, baza_ksiegowa
 ):
-    zasiej_przychod(ustawienia.cfg, baza_ksiegowa, rok_kompletny=True)
+    _zasiej_rok(ustawienia, baza_ksiegowa)
     _zloz_pit36l_2026(baza_ksiegowa)
     katalog = ustawienia.cfg.sciezka("biezace") / "2026" / "deklaracje"
 
@@ -406,7 +412,7 @@ def test_korekta_ze_zlozeniem_pisze_plik_obok_zlozonego_i_pobiera_ten_sam(
 def test_korekta_nadplata_powyzej_progu_bez_uzasadnienia_odmawia(
     klient, csrf_sesji, ustawienia, podmiot_web, baza_ksiegowa, monkeypatch
 ):
-    zasiej_przychod(ustawienia.cfg, baza_ksiegowa, rok_kompletny=True)
+    _zasiej_rok(ustawienia, baza_ksiegowa)
     _zloz_pit36l_2026(baza_ksiegowa)
     prawdziwe = pit36l_roczny.wylicz
     monkeypatch.setattr(

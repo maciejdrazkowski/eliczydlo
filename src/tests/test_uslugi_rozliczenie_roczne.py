@@ -32,7 +32,7 @@ from eliczydlo.kpir import zamkniecie_roku
 from eliczydlo.podatki import skladka_roczna
 from eliczydlo.uslugi import dokumenty as uslugi_dokumenty
 from eliczydlo.uslugi import podatki as uslugi_podatki
-from tests.conftest import NIP_TESTOWY, kontekst_testowy, oznacz_podmiot, zasiej_zbieg_tytulow
+from tests.conftest import kontekst_testowy, NIP_TESTOWY, oznacz_podmiot, oznacz_profil_vat, zasiej_zbieg_tytulow
 
 ROK = 2026
 #: Rok bez modułu stawek (`podatki/stawki_2026.py` i `stawki_2027.py`
@@ -167,6 +167,7 @@ def test_rozliczenie_roczne_skladki_odmawia_gdy_rok_skladkowy_jeszcze_trwa(
     , więc `skladka_roczna.wylicz` odmawia i pośrednik przepuszcza tę
     odmowę BEZ zmiany typu — ekran ma z czego zrobić status „Niedostępne
     przed końcem roku” z powodem."""
+    oznacz_profil_vat(conn, status_vat="niezarejestrowany")
     cfg = _cfg(tmp_path)
 
     with pytest.raises(PodatkiError) as odmowa:
@@ -190,6 +191,7 @@ def test_rozliczenie_roczne_skladki_bierze_miesiac_startowy_z_konfiguracji(
     `skladka_roczna.skladki_miesieczne` nie ma ani jednego miesiąca do
     policzenia i domena odmawia, nazywając w komunikacie dokładnie ten
     miesiąc startowy, który dostała."""
+    oznacz_profil_vat(conn, status_vat="niezarejestrowany")
     cfg = _cfg(tmp_path, data_rozpoczecia=date(2027, 6, 1))
 
     with pytest.raises(PodatkiError) as odmowa:
@@ -206,6 +208,7 @@ def test_rozliczenie_roczne_skladki_bez_daty_rozpoczecia_odmawia_czytelnie(
     """Stan 9 ekranu, druga połowa: brak `cfg.data_rozpoczecia` ma
     dać odmowę pod odbiorcę w oknie, nie surowy `KeyError` z nazwą
     klucza TOML."""
+    oznacz_profil_vat(conn, status_vat="niezarejestrowany")
     cfg = _cfg_bez_daty_rozpoczecia(tmp_path)
 
     with pytest.raises(KonfiguracjaError, match="data_rozpoczecia"):
@@ -218,6 +221,7 @@ def test_rozliczenie_roczne_skladki_bez_daty_rozpoczecia_odmawia_czytelnie(
 
 
 def test_zalaczniki_roku_filtruje_po_roku_daty_dokumentu(tmp_path, conn):
+    oznacz_profil_vat(conn, status_vat="niezarejestrowany")
     w_roku = _zarejestruj(
         conn, _plik(tmp_path, "zestawienie-2026.pdf", b"A"), data_dokumentu="2026-07-31"
     )
@@ -240,6 +244,7 @@ def test_zalaczniki_roku_pomija_dokument_bez_daty(tmp_path, conn):
 
     To jest dokładnie ten dokument, który powstaje z `gui.polecenia
     .zarejestruj_zalacznik_roczny` (rejestruje bez `data_dokumentu`)."""
+    oznacz_profil_vat(conn, status_vat="niezarejestrowany")
     _zarejestruj(conn, _plik(tmp_path, "bez-daty.pdf", b"C"), data_dokumentu=None)
 
     assert uslugi_dokumenty.zalaczniki_roku(conn, ROK) == []
@@ -248,6 +253,7 @@ def test_zalaczniki_roku_pomija_dokument_bez_daty(tmp_path, conn):
 
 
 def test_zalaczniki_roku_filtruje_po_rodzaju(tmp_path, conn):
+    oznacz_profil_vat(conn, status_vat="niezarejestrowany")
     _zarejestruj(
         conn,
         _plik(tmp_path, "zestawienie.pdf", b"D"),
@@ -272,6 +278,7 @@ def test_zalaczniki_roku_filtruje_po_rodzaju(tmp_path, conn):
 def test_dane_rok_pusty_daje_szesc_pozycji_wymaga_uzupelnienia(tmp_path, conn):
     """Stan 3 ekranu — rok bez ani jednego wpisu w księdze. Wszystkie
     sześć pozycji ma status „Wymaga uzupełnienia”, ŻADNA „Gotowe”."""
+    oznacz_profil_vat(conn, status_vat="niezarejestrowany")
     cfg = _cfg(tmp_path)
 
     dane = uslugi_podatki.dane_rozliczenia_rocznego(
@@ -290,6 +297,7 @@ def test_dane_rok_pusty_daje_szesc_pozycji_wymaga_uzupelnienia(tmp_path, conn):
 
 def test_dane_rok_przed_rozpoczeciem_dzialalnosci_jest_poza_zakresem(tmp_path, conn):
     """Stan 4 ekranu — „pusty po filtrze”, osobne zdanie od stanu 3."""
+    oznacz_profil_vat(conn, status_vat="niezarejestrowany")
     cfg = _cfg(tmp_path, data_rozpoczecia=date(2026, 7, 14))
 
     dane = uslugi_podatki.dane_rozliczenia_rocznego(
@@ -307,6 +315,7 @@ def test_dane_rok_z_wpisami_ma_bramke_z_powodem_i_brakujace_elementy(tmp_path, c
     makiecie: grudzień niezamknięty i brak remanentu końcowego. Brama
     NIESIE POWÓD (nie jest samym `False`), a karta „Brakujące elementy”
     wymienia obie drogi wyjścia."""
+    oznacz_profil_vat(conn, status_vat="niezarejestrowany")
     cfg = _cfg(tmp_path)
     _rok_z_wpisami(conn, ROK)
 
@@ -339,6 +348,7 @@ def test_dane_rok_trwajacy_daje_kompletnosc_niedostepna_przed_koncem_roku(
     """Wiersz `Kompletność dokumentów` — ⊖ „Niedostępne przed
     końcem roku”, dopóki rok nie minął. Nigdy „Gotowe”: grudniowe
     dokumenty jeszcze nie przyszły."""
+    oznacz_profil_vat(conn, status_vat="niezarejestrowany")
     cfg = _cfg(tmp_path)
     _rok_z_wpisami(conn, ROK)
 
@@ -363,6 +373,7 @@ def test_dane_rok_bez_stawek_odmawia_obu_pozycjom_podatkowym(tmp_path, conn):
     jest `False`, więc `PIT-36L` i `Roczna składka zdrowotna` odmawiają
     z brzmieniem „Brak zakodowanych stawek podatkowych dla roku 2028.” —
     NIGDY ✓Gotowe."""
+    oznacz_profil_vat(conn, status_vat="niezarejestrowany")
     cfg = _cfg(tmp_path)
     _rok_z_wpisami(conn, ROK_BEZ_STAWEK)
 
@@ -394,6 +405,7 @@ def test_nieoczekiwany_blad_sprawdzenia_leci_w_gore_zamiast_dac_czesciowa_liste(
     NIEDOPUSZCZALNA: pozycja pokazana jako ✓Gotowe, gdy jej sprawdzenie
     padło, jest gorsza niż brak listy.” Ekran ma dostać WYJĄTEK i
     wyczyścić całą listę — nie listę z jedną dziurą zamalowaną."""
+    oznacz_profil_vat(conn, status_vat="niezarejestrowany")
     cfg = _cfg(tmp_path)
     _rok_z_wpisami(conn, ROK)
 
@@ -414,6 +426,7 @@ def test_dane_roku_zamknietego_niosa_sume_kontrolna_i_bramke_odmowy(tmp_path, co
     """Stan 8 ekranu — rok zamknięty. Plakietka ekranu bierze
     `suma_kontrolna` z UTRWALONEJ pieczęci (`zamkniecie_roku
     .suma_kontrolna`), a brama odmawia powtórnego przygotowania."""
+    oznacz_profil_vat(conn, status_vat="niezarejestrowany")
     cfg = _cfg(tmp_path)
     kpir_model.zapisz_remanent_poczatkowy(
         conn, rok=ROK, data_spisu=date(ROK, 1, 1), wartosc=Decimal("0")
@@ -445,6 +458,7 @@ def test_dochod_bez_obu_remanentow_jest_pusty_a_nie_zerowy(tmp_path, conn):
     wtedy liczbę BEZ korekty remanentowej (art. 24 ust. 2 ustawy o PIT)
     jako dochód roczny, czyli twierdzenie o kwocie zamiast przyznania
     się do braku danych."""
+    oznacz_profil_vat(conn, status_vat="niezarejestrowany")
     cfg = _cfg(tmp_path)
     _rok_z_wpisami(conn, ROK)
 
@@ -458,6 +472,7 @@ def test_dochod_bez_obu_remanentow_jest_pusty_a_nie_zerowy(tmp_path, conn):
 
 
 def test_zalaczniki_wchodza_do_modelu_widoku_z_formatem_i_rozmiarem(tmp_path, conn):
+    oznacz_profil_vat(conn, status_vat="niezarejestrowany")
     cfg = _cfg(tmp_path)
     _rok_z_wpisami(conn, ROK)
     sciezka = _plik(tmp_path, "zestawienie-kosztow.pdf", b"x" * 2048)
@@ -482,6 +497,7 @@ def test_rozmiar_zalacznika_pusty_gdy_pliku_nie_ma_na_dysku(tmp_path, conn):
     `"0 B"` albo odczyt kolumny `dokument.rozmiar_bajtow`) — panel
     twierdziłby wtedy, że plik ma rozmiar, choć nie ma go pod ścieżką, z
     której rejestr go zna."""
+    oznacz_profil_vat(conn, status_vat="niezarejestrowany")
     cfg = _cfg(tmp_path)
     _rok_z_wpisami(conn, ROK)
     sciezka = _plik(tmp_path, "znikajacy.pdf", b"y" * 100)

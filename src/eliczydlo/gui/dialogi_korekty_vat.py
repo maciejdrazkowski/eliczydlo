@@ -1,0 +1,292 @@
+"""Panel „Korekty odliczenia VAT” na ekranie VAT i JPK: pojazd (art. 86a), zmiana prawa do
+odliczenia środka trwałego (art. 91 ust. 7a) i ulga na złe długi (art. 89a).
+
+Panel nic nie liczy i nie decyduje: wysyła napisy z formularza do adaptera
+`klienci.polecenia`, czyli tej samej funkcji, którą wołają CLI `korekty-vat` i strona.
+Odmowę przepisu (brak podstawy 100 %, zła data, nabywca nieczynny) pokazuje zdanie z usługi.
+"""
+
+from __future__ import annotations
+
+from datetime import date
+
+from PySide6.QtWidgets import (
+    QCheckBox,
+    QComboBox,
+    QGroupBox,
+    QHBoxLayout,
+    QLabel,
+    QLineEdit,
+    QPushButton,
+    QSpinBox,
+    QVBoxLayout,
+    QWidget,
+)
+
+from eliczydlo.core.config import Konfiguracja
+from eliczydlo.gui import polecenia
+from eliczydlo.gui.dialogi import PowlokaEkranu
+from eliczydlo.gui.watek_bazy import WatekBazy
+
+_MIEJSCE = "korekty_vat"
+_POL_POJAZD = "pojazd"
+_POL_ZMIANA = "zmiana"
+_POL_ULGA = "ulga"
+_POL_PROPORCJA = "proporcja"
+_POL_HARMONOGRAM = "harmonogram"
+_UDZIALY = ((50, "50 % VAT"), (100, "100 % VAT"))
+_PRAWA = (
+    ("pelne", "Pełne"),
+    ("czesciowe", "Częściowe (proporcja)"),
+    ("brak", "Brak"),
+)
+
+
+class PanelKorektVat(QGroupBox):
+    def __init__(self, cfg: Konfiguracja, watek: WatekBazy, parent: QWidget | None = None) -> None:
+        super().__init__("Korekty odliczenia VAT", parent)
+        self._cfg = cfg
+        self._watek = watek
+        self._kontekst = PowlokaEkranu(self, watek, cfg.firma_nip, lambda _entity_id: None)
+
+        # --- pojazd (art. 86a) ---
+        self._pojazd_faktura = QLineEdit()
+        self._pojazd_faktura.setObjectName("korekty_pojazd_faktura")
+        self._pojazd_faktura.setPlaceholderText("numer faktury zakupu")
+        self._pojazd_udzial = QComboBox()
+        self._pojazd_udzial.setObjectName("korekty_pojazd_udzial")
+        for wartosc, napis in _UDZIALY:
+            self._pojazd_udzial.addItem(napis, wartosc)
+        self._pojazd_przebieg = QCheckBox("ewidencja przebiegu (wyłączne użycie)")
+        self._pojazd_przebieg.setObjectName("korekty_pojazd_przebieg")
+        self._pojazd_przewoz = QCheckBox("przewóz co najmniej 10 osób")
+        self._pojazd_przewoz.setObjectName("korekty_pojazd_przewoz")
+        self._pojazd_srodek = QCheckBox("środek trwały")
+        self._pojazd_srodek.setObjectName("korekty_pojazd_srodek")
+        self._przycisk_pojazd = QPushButton("Zapisz pojazd")
+        self._przycisk_pojazd.setObjectName("korekty_pojazd_zapisz")
+
+        # --- zmiana przeznaczenia (art. 91 ust. 7a) ---
+        self._zmiana_faktura = QLineEdit()
+        self._zmiana_faktura.setObjectName("korekty_zmiana_faktura")
+        self._zmiana_faktura.setPlaceholderText("numer faktury zakupu")
+        self._zmiana_od = QLineEdit()
+        self._zmiana_od.setObjectName("korekty_zmiana_od")
+        self._zmiana_od.setPlaceholderText("RRRR-MM-DD")
+        self._zmiana_prawo = QComboBox()
+        self._zmiana_prawo.setObjectName("korekty_zmiana_prawo")
+        for prawo, napis in _PRAWA:
+            self._zmiana_prawo.addItem(napis, prawo)
+        self._zmiana_proporcja = QLineEdit()
+        self._zmiana_proporcja.setObjectName("korekty_zmiana_proporcja")
+        self._zmiana_proporcja.setPlaceholderText("tylko przy częściowym, np. 80 %")
+        self._przycisk_zmiana = QPushButton("Zapisz zmianę przeznaczenia")
+        self._przycisk_zmiana.setObjectName("korekty_zmiana_zapisz")
+
+        # --- ulga na złe długi (art. 89a) ---
+        self._ulga_faktura = QLineEdit()
+        self._ulga_faktura.setObjectName("korekty_ulga_faktura")
+        self._ulga_faktura.setPlaceholderText("numer faktury sprzedaży")
+        self._przycisk_ulga = QPushButton("Zastosuj ulgę na złe długi")
+        self._przycisk_ulga.setObjectName("korekty_ulga_zapisz")
+
+        # --- odczyt: proporcja art. 90 za rok i harmonogram K_44 zmiany przeznaczenia ---
+        self._rok_proporcji = QSpinBox()
+        self._rok_proporcji.setObjectName("korekty_proporcja_rok")
+        self._rok_proporcji.setRange(2000, 2100)
+        self._rok_proporcji.setValue(date.today().year)
+        self._przycisk_proporcja = QPushButton("Pokaż proporcję art. 90")
+        self._przycisk_proporcja.setObjectName("korekty_proporcja_pokaz")
+        self._harmonogram_faktura = QLineEdit()
+        self._harmonogram_faktura.setObjectName("korekty_harmonogram_faktura")
+        self._harmonogram_faktura.setPlaceholderText("numer faktury zakupu")
+        self._przycisk_harmonogram = QPushButton("Pokaż harmonogram K_44")
+        self._przycisk_harmonogram.setObjectName("korekty_harmonogram_pokaz")
+
+        self._wynik = QLabel()
+        self._wynik.setObjectName("korekty_wynik")
+        self._wynik.setWordWrap(True)
+
+        # Każdy wiersz mieści się w szerokości ekranu VAT i JPK (stos 928 px przy oknie 1180 px).
+        # Pojazd, zmiana przeznaczenia i odczyt K_44 dzielą się na dwa wiersze, bo w jednym
+        # ich minimalna szerokość przekraczała stos i ekran dostawał poziome przewijanie.
+        uklad_pojazd = QHBoxLayout()
+        uklad_pojazd.addWidget(QLabel("Pojazd, faktura zakupu:"))
+        uklad_pojazd.addWidget(self._pojazd_faktura)
+        uklad_pojazd.addWidget(self._pojazd_udzial)
+        uklad_pojazd.addWidget(self._przycisk_pojazd)
+
+        uklad_pojazd_cechy = QHBoxLayout()
+        uklad_pojazd_cechy.addWidget(self._pojazd_przebieg)
+        uklad_pojazd_cechy.addWidget(self._pojazd_przewoz)
+        uklad_pojazd_cechy.addWidget(self._pojazd_srodek)
+        uklad_pojazd_cechy.addStretch()
+
+        uklad_zmiana = QHBoxLayout()
+        uklad_zmiana.addWidget(QLabel("Zmiana przeznaczenia, faktura:"))
+        uklad_zmiana.addWidget(self._zmiana_faktura)
+        uklad_zmiana.addWidget(QLabel("od:"))
+        uklad_zmiana.addWidget(self._zmiana_od)
+        uklad_zmiana.addWidget(self._zmiana_prawo)
+
+        uklad_zmiana_proporcja = QHBoxLayout()
+        uklad_zmiana_proporcja.addWidget(QLabel("Proporcja (tylko przy częściowym):"))
+        uklad_zmiana_proporcja.addWidget(self._zmiana_proporcja)
+        uklad_zmiana_proporcja.addWidget(self._przycisk_zmiana)
+
+        uklad_ulga = QHBoxLayout()
+        uklad_ulga.addWidget(QLabel("Ulga na złe długi, faktura sprzedaży:"))
+        uklad_ulga.addWidget(self._ulga_faktura)
+        uklad_ulga.addWidget(self._przycisk_ulga)
+
+        uklad_proporcja = QHBoxLayout()
+        uklad_proporcja.addWidget(QLabel("Proporcja, rok:"))
+        uklad_proporcja.addWidget(self._rok_proporcji)
+        uklad_proporcja.addWidget(self._przycisk_proporcja)
+
+        uklad_harmonogram = QHBoxLayout()
+        uklad_harmonogram.addWidget(QLabel("Harmonogram K_44, faktura zakupu:"))
+        uklad_harmonogram.addWidget(self._harmonogram_faktura)
+        uklad_harmonogram.addWidget(self._przycisk_harmonogram)
+
+        uklad = QVBoxLayout(self)
+        uklad.addLayout(uklad_pojazd)
+        uklad.addLayout(uklad_pojazd_cechy)
+        uklad.addLayout(uklad_zmiana)
+        uklad.addLayout(uklad_zmiana_proporcja)
+        uklad.addLayout(uklad_ulga)
+        uklad.addLayout(uklad_proporcja)
+        uklad.addLayout(uklad_harmonogram)
+        uklad.addWidget(self._wynik)
+
+        self._przycisk_pojazd.clicked.connect(self._zapisz_pojazd)
+        self._przycisk_zmiana.clicked.connect(self._zapisz_zmiane)
+        self._przycisk_ulga.clicked.connect(self._zastosuj_ulge)
+        self._przycisk_proporcja.clicked.connect(self._pokaz_proporcje)
+        self._przycisk_harmonogram.clicked.connect(self._pokaz_harmonogram)
+        self._watek.wynik_gotowy.connect(self._wynik_gotowy)
+        for pole in (_POL_POJAZD, _POL_ZMIANA, _POL_ULGA, _POL_PROPORCJA, _POL_HARMONOGRAM):
+            self._watek.router_bledow.zarejestruj(self._id(pole), self._blad)
+
+    # --- wysyłka: każdy przycisk wola adapter `klienci.polecenia` ---
+
+    def _zapisz_pojazd(self) -> None:
+        faktura = self._numer(self._pojazd_faktura.text(), "Numer faktury zakupu")
+        if faktura is None:
+            return
+        self._przycisk_pojazd.setEnabled(False)
+        self._kontekst.wyslij(
+            self._watek,
+            self._id(_POL_POJAZD),
+            polecenia.wpisz_pojazd_vat,
+            faktura_zakupu_id=faktura,
+            udzial_procent=int(self._pojazd_udzial.currentData()),
+            ewidencja_przebiegu=self._pojazd_przebieg.isChecked(),
+            przewoz_10_osob=self._pojazd_przewoz.isChecked(),
+            srodek_trwaly=self._pojazd_srodek.isChecked(),
+            opis="Zapis pojazdu z korektą odliczenia VAT",
+        )
+
+    def _zapisz_zmiane(self) -> None:
+        faktura = self._numer(self._zmiana_faktura.text(), "Numer faktury zakupu")
+        if faktura is None:
+            return
+        self._przycisk_zmiana.setEnabled(False)
+        self._kontekst.wyslij(
+            self._watek,
+            self._id(_POL_ZMIANA),
+            polecenia.zmiana_przeznaczenia_vat,
+            faktura_zakupu_id=faktura,
+            data_zmiany_tekst=self._zmiana_od.text(),
+            prawo_do_odliczenia=str(self._zmiana_prawo.currentData()),
+            proporcja_tekst=self._zmiana_proporcja.text(),
+            opis="Zmiana prawa do odliczenia środka trwałego",
+        )
+
+    def _zastosuj_ulge(self) -> None:
+        faktura = self._numer(self._ulga_faktura.text(), "Numer faktury sprzedaży")
+        if faktura is None:
+            return
+        self._przycisk_ulga.setEnabled(False)
+        self._kontekst.wyslij(
+            self._watek,
+            self._id(_POL_ULGA),
+            polecenia.zastosuj_ulge_zle_dlugi_vat,
+            faktura_sprzedazy_id=faktura,
+            opis="Ulga na złe długi (art. 89a)",
+        )
+
+    def _pokaz_proporcje(self) -> None:
+        self._przycisk_proporcja.setEnabled(False)
+        self._kontekst.wyslij(
+            self._watek,
+            self._id(_POL_PROPORCJA),
+            polecenia.zdania_proporcji_vat,
+            self._rok_proporcji.value(),
+            opis="Proporcja art. 90 za rok",
+        )
+
+    def _pokaz_harmonogram(self) -> None:
+        faktura = self._numer(self._harmonogram_faktura.text(), "Numer faktury zakupu")
+        if faktura is None:
+            return
+        self._przycisk_harmonogram.setEnabled(False)
+        self._kontekst.wyslij(
+            self._watek,
+            self._id(_POL_HARMONOGRAM),
+            polecenia.zdania_harmonogramu_vat,
+            faktura,
+            opis="Harmonogram K_44 zmiany przeznaczenia",
+        )
+
+    def _numer(self, tekst: str, pole: str) -> int | None:
+        if tekst.strip().isdigit():
+            return int(tekst.strip())
+        self._wynik.setText(f"{pole}: podaj numer z listy faktur.")
+        return None
+
+    # --- wynik i błąd wracają z wątku bazy przez router ---
+
+    def _wynik_gotowy(self, id_polecenia: object, wynik: object) -> None:
+        pole = self._pole(id_polecenia)
+        if pole is None or not self._kontekst.przyjmij(id_polecenia):
+            return
+        self._odblokuj(pole)
+        if pole == _POL_POJAZD:
+            self._wynik.setText("Pojazd zapisany. Odliczenie i terminy VAT-26 są w Skrzynce pracy.")
+        elif pole == _POL_ZMIANA:
+            self._wynik.setText(f"Zmiana przeznaczenia zapisana (id {wynik}). Korekta idzie do K_44 w JPK.")
+        elif pole in (_POL_PROPORCJA, _POL_HARMONOGRAM):
+            assert isinstance(wynik, tuple)
+            self._wynik.setText("\n".join(str(zdanie) for zdanie in wynik))
+        else:
+            self._wynik.setText(f"Ulga zastosowana. Korekta podatku należnego wejdzie do JPK za {wynik}.")
+
+    def _blad(self, id_polecenia: object, wyjatek: BaseException) -> None:
+        pole = self._pole(id_polecenia)
+        if pole is None or not self._kontekst.przyjmij(id_polecenia):
+            return
+        self._odblokuj(pole)
+        self._wynik.setText(f"Odmowa: {wyjatek}")
+
+    def _odblokuj(self, pole: str) -> None:
+        if pole == _POL_POJAZD:
+            self._przycisk_pojazd.setEnabled(True)
+        elif pole == _POL_ZMIANA:
+            self._przycisk_zmiana.setEnabled(True)
+        elif pole == _POL_PROPORCJA:
+            self._przycisk_proporcja.setEnabled(True)
+        elif pole == _POL_HARMONOGRAM:
+            self._przycisk_harmonogram.setEnabled(True)
+        else:
+            self._przycisk_ulga.setEnabled(True)
+
+    def _id(self, pole: str) -> tuple[str, str]:
+        """Identyfikator zlecenia tego panelu; router przyjmuje jednego właściciela na `id`."""
+        return (_MIEJSCE, pole)
+
+    def _pole(self, id_polecenia: object) -> str | None:
+        """Pole zlecenia tego panelu albo None, gdy zlecenie jest z innego miejsca."""
+        if isinstance(id_polecenia, tuple) and len(id_polecenia) == 2 and id_polecenia[0] == _MIEJSCE:
+            return str(id_polecenia[1])
+        return None

@@ -1,0 +1,105 @@
+"""Dane zeznania PIT-36(32) za rok, które wpisuje człowiek: adres zamieszkania
+podatnika i małżonek we wspólnym rozliczeniu (tabela `zeznanie_pit36_dane`,
+migracja 0120). Program nie zgaduje tych danych; brak wiersza za rok to
+odmowa zeznania, a nie wartość domyślna.
+
+Kwoty małżonka są w groszach (przychód, koszty) i w pełnych złotych (zaliczka
+pobrana przez płatnika), jak w PIT-11 i w pozycjach wzoru."""
+
+from __future__ import annotations
+
+import sqlite3
+from dataclasses import dataclass
+from datetime import date
+from decimal import Decimal
+
+from eliczydlo.bledy import PodatkiError
+from eliczydlo.podatki.pit36_xml import AdresPolski, DaneMalzonkaP36
+
+_GROSZ = Decimal("0.01")
+
+
+@dataclass(frozen=True)
+class DanePitZeznania:
+    adres: AdresPolski
+    malzonek: DaneMalzonkaP36 | None
+
+
+def wczytaj(conn: sqlite3.Connection, rok: int) -> DanePitZeznania:
+    """Dane za `rok`; brak wiersza odmawia z kodem, bez zgadywania adresu."""
+    wiersz = conn.execute(
+        "SELECT wojewodztwo, powiat, gmina, miejscowosc, kod_pocztowy, ulica, nr_domu, nr_lokalu, "
+        "malzonek_nip, malzonek_imie, malzonek_nazwisko, malzonek_data_urodzenia, "
+        "malzonek_przychod_grosze, malzonek_koszty_grosze, malzonek_zaliczka_zl "
+        "FROM zeznanie_pit36_dane WHERE rok = ?",
+        (rok,),
+    ).fetchone()
+    if wiersz is None:
+        raise PodatkiError(
+            f"Brak danych zeznania PIT-36 za {rok}: adresu zamieszkania (i małżonka przy wspólnym "
+            "rozliczeniu) nie ma w bazie. Wpisz je poleceniem `podatki pit36-dane ustaw`.",
+            kod="podatki.pit36_brak_danych",
+        )
+    adres = AdresPolski(
+        wojewodztwo=wiersz[0],
+        powiat=wiersz[1],
+        gmina=wiersz[2],
+        miejscowosc=wiersz[3],
+        kod_pocztowy=wiersz[4],
+        ulica=wiersz[5],
+        nr_domu=wiersz[6],
+        nr_lokalu=wiersz[7],
+    )
+    malzonek = None
+    if wiersz[8] is not None:
+        malzonek = DaneMalzonkaP36(
+            nip=wiersz[8],
+            imie=wiersz[9],
+            nazwisko=wiersz[10],
+            data_urodzenia=date.fromisoformat(wiersz[11]),
+            przychod=(Decimal(wiersz[12]) / 100).quantize(_GROSZ),
+            koszty=(Decimal(wiersz[13]) / 100).quantize(_GROSZ),
+            zaliczka_pobrana=Decimal(wiersz[14]),
+        )
+    return DanePitZeznania(adres=adres, malzonek=malzonek)
+
+
+def zapisz(conn: sqlite3.Connection, rok: int, dane: DanePitZeznania) -> None:
+    """Zastępuje wiersz za `rok`. Walidacja (format kodu, kwoty) jest w module
+    domenowym przed zapisem, bo tabela pilnuje tylko kształtu."""
+    m = dane.malzonek
+    conn.execute(
+        "INSERT INTO zeznanie_pit36_dane (rok, wojewodztwo, powiat, gmina, miejscowosc, kod_pocztowy, "
+        "ulica, nr_domu, nr_lokalu, malzonek_nip, malzonek_imie, malzonek_nazwisko, "
+        "malzonek_data_urodzenia, malzonek_przychod_grosze, malzonek_koszty_grosze, malzonek_zaliczka_zl) "
+        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) "
+        "ON CONFLICT (rok) DO UPDATE SET "
+        "wojewodztwo = excluded.wojewodztwo, powiat = excluded.powiat, gmina = excluded.gmina, "
+        "miejscowosc = excluded.miejscowosc, kod_pocztowy = excluded.kod_pocztowy, "
+        "ulica = excluded.ulica, nr_domu = excluded.nr_domu, nr_lokalu = excluded.nr_lokalu, "
+        "malzonek_nip = excluded.malzonek_nip, malzonek_imie = excluded.malzonek_imie, "
+        "malzonek_nazwisko = excluded.malzonek_nazwisko, "
+        "malzonek_data_urodzenia = excluded.malzonek_data_urodzenia, "
+        "malzonek_przychod_grosze = excluded.malzonek_przychod_grosze, "
+        "malzonek_koszty_grosze = excluded.malzonek_koszty_grosze, "
+        "malzonek_zaliczka_zl = excluded.malzonek_zaliczka_zl, "
+        "wpisano_ts = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')",
+        (
+            rok,
+            dane.adres.wojewodztwo,
+            dane.adres.powiat,
+            dane.adres.gmina,
+            dane.adres.miejscowosc,
+            dane.adres.kod_pocztowy,
+            dane.adres.ulica,
+            dane.adres.nr_domu,
+            dane.adres.nr_lokalu,
+            m.nip if m else None,
+            m.imie if m else None,
+            m.nazwisko if m else None,
+            m.data_urodzenia.isoformat() if m else None,
+            int((m.przychod / _GROSZ).to_integral_value()) if m else None,
+            int((m.koszty / _GROSZ).to_integral_value()) if m else None,
+            int(m.zaliczka_pobrana) if m else None,
+        ),
+    )

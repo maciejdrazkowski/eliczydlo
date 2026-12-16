@@ -28,6 +28,7 @@ from eliczydlo.bledy import KolejkaError
 from eliczydlo.klienci import polecenia
 from eliczydlo.podatki import profil as podatki_profil
 from eliczydlo.uslugi import kolejka
+from eliczydlo.uslugi.korekty_vat import OPCJE_ZWROTU
 from eliczydlo.web.wgrywanie import wczytaj_plik
 from eliczydlo.web import ekrany, ekrany_gui, operacje
 from eliczydlo.web.ekrany import (
@@ -48,12 +49,13 @@ from eliczydlo.web.okres_miesiaca import nawigacja_okresu, nazwa_miesiaca, poprz
 from eliczydlo.web.pobieranie import dozwolone_korzenie, odpowiedz_plikiem
 from eliczydlo.uslugi.jpk import srodowisko_wysylki_jpk
 from eliczydlo.web.trasy.zadania import fragment_zadania
+from eliczydlo.web.strony import SZABLONY
 
 router = APIRouter()
 EKRAN = Ekran(
     klucz="vat_jpk",
     sciezka="/vat-jpk",
-    pokrywa=("dialogi_jpk", "dialogi_vat_spolki"),
+    pokrywa=("dialogi_jpk", "dialogi_vat_spolki", "dialogi_korekty_vat"),
     limity_wgrywania={"/vat-jpk/podglad-plik": ekrany.LIMIT_PODGLAD_JPK},
 )
 
@@ -282,6 +284,18 @@ def _kartoteka_spolki(kon: KontekstEkranu) -> dict[str, Any]:
     }
 
 
+#: Kody zwrotu nadwyżki dopuszczone w formularzu JPK_V7M (`""` to brak zwrotu, czyli przeniesienie).
+_KODY_ZWROTU = frozenset(kod for kod, _ in OPCJE_ZWROTU if kod is not None)
+_ZWROTY_WIDOK = [(kod or "", opis) for kod, opis in OPCJE_ZWROTU]
+
+
+def _numer_formularza(tekst: str, pole: str) -> int:
+    """Numer z formularza (faktura, udział): same cyfry, inaczej 400 z nazwą pola."""
+    if not tekst.strip().isdigit():
+        raise HTTPException(status_code=400, detail=f"{pole}: podaj numer, jest {tekst!r}.")
+    return int(tekst.strip())
+
+
 def _strona(
     request: Request,
     kon: KontekstEkranu,
@@ -293,6 +307,11 @@ def _strona(
     status: int = 200,
 ) -> Response:
     widok = _widok(kon, okres, rok, blad=blad, uzgodnienie=uzgodnienie)
+    # Korekty odliczenia: formularze wpisów (pojazd, zmiana przeznaczenia, ulga) i wybór zwrotu.
+    widok["token_pojazd"] = operacje.nowy_token()
+    widok["token_zmiana"] = operacje.nowy_token()
+    widok["token_ulga"] = operacje.nowy_token()
+    widok["zwroty"] = _ZWROTY_WIDOK
     # Tor ksiąg handlowych: jedyny predykat toru strony (`web.ekrany.dostepny`).
     if dostepny(ekrany_gui.TOR_KSIEGI_HANDLOWE, kon.cfg):
         widok["kartoteka_spolki"] = _kartoteka_spolki(kon)
@@ -331,10 +350,14 @@ def generuj_v7m(
     request: Request,
     token_operacji: str = Form(""),
     okres: str = Form(""),
+    zwrot_termin: str = Form(""),
     uzasadnienie: str = Form(""),
 ) -> Response:
     operacje.sprawdz_token(token_operacji)
     napis = okres_z_napisu(okres)
+    zwrot = zwrot_termin.strip() or None
+    if zwrot is not None and zwrot not in _KODY_ZWROTU:
+        raise HTTPException(status_code=400, detail="Wybierz zwrot nadwyżki z listy.")
     with otworz(request, EKRAN) as kon:
         return _plik_albo_blad(
             request,
@@ -346,9 +369,149 @@ def generuj_v7m(
                 kon.conn,
                 napis,
                 kontekst=kon.kontekst(f"strona: JPK_V7M za {napis}"),
+                zwrot_termin=zwrot,
                 uzasadnienie=uzasadnienie.strip() or None,
             ).sciezka_xml,
         )
+
+
+def _fragment_odczytu(request: Request, tytul: str, zdania: tuple[str, ...]) -> Response:
+    """Zdania z usługi w tym samym fragmencie, którym strona pokazuje wyniki kartotek."""
+    return SZABLONY.TemplateResponse(
+        request,
+        "kartoteki/_wynik.html",
+        {"tytul": tytul, "linie": list(zdania), "blok": "", "blad": "", "powtorka": False, "odswiez": ""},
+    )
+
+
+@router.get("/vat-jpk/korekty/proporcja")
+def korekty_proporcja(request: Request, rok: str = "") -> Response:
+    """Proporcja art. 90 za rok. Ta sama usługa co CLI `korekty-vat proporcja` i okno."""
+    rok_liczba = _numer_formularza(rok, "Rok")
+    with otworz(request, EKRAN) as kon:
+        zdania = polecenia.zdania_proporcji_vat(
+            kon.cfg,
+            kon.conn,
+            rok_liczba,
+            kontekst=kon.kontekst(f"strona: proporcja art. 90 za {rok_liczba}"),
+        )
+    return _fragment_odczytu(request, f"Proporcja art. 90 za {rok_liczba}", zdania)
+
+
+@router.get("/vat-jpk/korekty/harmonogram")
+def korekty_harmonogram(request: Request, faktura_zakupu: str = "") -> Response:
+    """Harmonogram K_44 zmiany przeznaczenia faktury. Ta sama usługa co okno i CLI."""
+    faktura = _numer_formularza(faktura_zakupu, "Numer faktury zakupu")
+    with otworz(request, EKRAN) as kon:
+        zdania = polecenia.zdania_harmonogramu_vat(
+            kon.cfg,
+            kon.conn,
+            faktura,
+            kontekst=kon.kontekst(f"strona: harmonogram K_44, faktura zakupu {faktura}"),
+        )
+    return _fragment_odczytu(request, f"Harmonogram K_44, faktura zakupu {faktura}", zdania)
+
+
+@router.post("/vat-jpk/korekty/pojazd")
+def korekty_pojazd(
+    request: Request,
+    token_operacji: str = Form(""),
+    faktura_zakupu: str = Form(""),
+    udzial: str = Form(""),
+    przebieg: str = Form(""),
+    przewoz: str = Form(""),
+    srodek: str = Form(""),
+) -> Response:
+    """Pojazd z zakupu (art. 86a). Ta sama usługa co CLI `korekty-vat pojazd` i okno."""
+    faktura = _numer_formularza(faktura_zakupu, "Numer faktury zakupu")
+    udzial_procent = _numer_formularza(udzial, "Udział VAT")
+
+    def wykonaj(kon: KontekstEkranu) -> str:
+        polecenia.wpisz_pojazd_vat(
+            kon.cfg,
+            kon.conn,
+            faktura_zakupu_id=faktura,
+            udzial_procent=udzial_procent,
+            ewidencja_przebiegu=bool(przebieg),
+            przewoz_10_osob=bool(przewoz),
+            srodek_trwaly=bool(srodek),
+            kontekst=kon.kontekst(f"strona: pojazd z faktury zakupu {faktura}"),
+        )
+        return f"Pojazd z faktury zakupu {faktura} zapisany: odliczenie {udzial_procent} % VAT."
+
+    return uruchom(
+        request,
+        EKRAN,
+        operacja="korekty_pojazd",
+        tytul="Pojazd z korektą odliczenia VAT",
+        token=token_operacji,
+        wykonaj=wykonaj,
+        odswiez=EKRAN.sciezka,
+    )
+
+
+@router.post("/vat-jpk/korekty/zmiana")
+def korekty_zmiana(
+    request: Request,
+    token_operacji: str = Form(""),
+    faktura_zakupu: str = Form(""),
+    data_zmiany: str = Form(""),
+    prawo: str = Form(""),
+    proporcja: str = Form(""),
+) -> Response:
+    """Zmiana prawa do odliczenia środka trwałego (art. 91 ust. 7a). Ta sama usługa co CLI."""
+    faktura = _numer_formularza(faktura_zakupu, "Numer faktury zakupu")
+
+    def wykonaj(kon: KontekstEkranu) -> str:
+        zmiana_id = polecenia.zmiana_przeznaczenia_vat(
+            kon.cfg,
+            kon.conn,
+            faktura_zakupu_id=faktura,
+            data_zmiany_tekst=data_zmiany,
+            prawo_do_odliczenia=prawo,
+            proporcja_tekst=proporcja,
+            kontekst=kon.kontekst(f"strona: zmiana przeznaczenia, faktura zakupu {faktura}"),
+        )
+        return f"Zmiana przeznaczenia zapisana (id {zmiana_id}) od {data_zmiany.strip()}. Korekta idzie do K_44."
+
+    return uruchom(
+        request,
+        EKRAN,
+        operacja="korekty_zmiana",
+        tytul="Zmiana przeznaczenia środka trwałego",
+        token=token_operacji,
+        wykonaj=wykonaj,
+        odswiez=EKRAN.sciezka,
+    )
+
+
+@router.post("/vat-jpk/korekty/ulga")
+def korekty_ulga(
+    request: Request,
+    token_operacji: str = Form(""),
+    faktura_sprzedazy: str = Form(""),
+) -> Response:
+    """Ulga na złe długi (art. 89a) dla faktury sprzedaży. Ta sama usługa co CLI."""
+    faktura = _numer_formularza(faktura_sprzedazy, "Numer faktury sprzedaży")
+
+    def wykonaj(kon: KontekstEkranu) -> str:
+        okres = polecenia.zastosuj_ulge_zle_dlugi_vat(
+            kon.cfg,
+            kon.conn,
+            faktura_sprzedazy_id=faktura,
+            kontekst=kon.kontekst(f"strona: ulga na złe długi, faktura sprzedaży {faktura}"),
+        )
+        return f"Ulga zastosowana. Korekta podatku należnego wejdzie do JPK za {okres}."
+
+    return uruchom(
+        request,
+        EKRAN,
+        operacja="korekty_ulga",
+        tytul="Ulga na złe długi (art. 89a)",
+        token=token_operacji,
+        wykonaj=wykonaj,
+        odswiez=EKRAN.sciezka,
+    )
 
 
 @router.post("/vat-jpk/spolka/ustal")
