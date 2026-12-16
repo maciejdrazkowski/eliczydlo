@@ -15,7 +15,7 @@ czyli w przełom roku. Kwoty liczone ręcznie, nie testowaną funkcją.
 
 from __future__ import annotations
 
-from eliczydlo.bledy import NieprawidloweDaneError
+from eliczydlo.bledy import NieprawidloweDaneError, PodatkiError
 import sqlite3
 from datetime import date
 from decimal import Decimal
@@ -23,7 +23,9 @@ from decimal import Decimal
 import pytest
 
 from eliczydlo.core import db
+from eliczydlo.podatki import profil as podatki_profil
 from eliczydlo.podatki import wplaty
+from tests.conftest import oznacz_podmiot
 
 
 @pytest.fixture
@@ -208,3 +210,96 @@ def test_wplata_vat_zapisuje_sie_bez_bledu_bazy(conn: sqlite3.Connection):
     assert len(wpisy) == 1
     assert wpisy[0].id == id_wplaty
     assert wpisy[0].kwota == Decimal("230.00")
+
+
+def _profil(conn: sqlite3.Connection, *, od: date, forma: str) -> None:
+    podatki_profil.zapisz(
+        conn,
+        obowiazuje_od=od,
+        forma_opodatkowania=forma,
+        status_vat="czynny",
+        czestotliwosc_jpk="miesieczna",
+        metoda_kasowa=False,
+        kod_urzedu_skarbowego="0202",
+        nazwa_urzedu="Urząd Skarbowy Testowy",
+        adres_urzedu="ul. Testowa 1",
+    )
+
+
+def test_forma_wybiera_wplaty_za_okresy_na_tej_formie(conn: sqlite3.Connection):
+    # Grudzień 2025 na ryczałcie, styczeń 2026 na liniowym. Składka za grudzień zapłacona 20.01.2026
+    # (600 zł) należy do ryczałtu, a za styczeń zapłacona 20.02.2026 (400 zł) do liniowego.
+    oznacz_podmiot(conn)
+    _profil(conn, od=date(2025, 1, 1), forma="ryczalt")
+    podatki_profil.zaplanuj_zmiane(
+        conn,
+        obowiazuje_od=date(2026, 1, 1),
+        forma_opodatkowania="liniowy",
+        status_vat="czynny",
+        czestotliwosc_jpk="miesieczna",
+        kod_urzedu_skarbowego="0202",
+        nazwa_urzedu="Urząd Skarbowy Testowy",
+        adres_urzedu="ul. Testowa 1",
+    )
+    _wplac(conn, wplaty.RODZAJ_SKLADKA_ZDROWOTNA, date(2026, 1, 20), "2025-12", "600")
+    _wplac(conn, wplaty.RODZAJ_SKLADKA_ZDROWOTNA, date(2026, 2, 20), "2026-01", "400")
+
+    def suma(forma):
+        return wplaty.suma_zaplacona_do_miesiaca(
+            conn, rodzaj=wplaty.RODZAJ_SKLADKA_ZDROWOTNA, rok=2026, do_miesiaca="2026-12", forma=forma
+        )
+
+    assert suma("ryczalt") == Decimal("600")
+    assert suma("liniowy") == Decimal("400")
+    # Bez formy suma jak dotąd: wszystkie wpłaty roku, bez czytania profilu.
+    assert suma(None) == Decimal("1000")
+
+
+def test_okres_bez_profilu_odmawia_z_przepisem(conn: sqlite3.Connection):
+    # Składka za okres sprzed pierwszego profilu: bez formy nie wiadomo, czy wchodzi do odliczenia.
+    oznacz_podmiot(conn)
+    _profil(conn, od=date(2026, 1, 1), forma="ryczalt")
+    _wplac(conn, wplaty.RODZAJ_SKLADKA_ZDROWOTNA, date(2026, 3, 20), "2025-12", "600")
+    assert (
+        wplaty.suma_zaplacona_do_miesiaca(
+            conn, rodzaj=wplaty.RODZAJ_SKLADKA_ZDROWOTNA, rok=2026, do_miesiaca="2026-12"
+        )
+        == Decimal("600")
+    )
+    with pytest.raises(PodatkiError) as blad:
+        wplaty.suma_zaplacona_do_miesiaca(
+            conn, rodzaj=wplaty.RODZAJ_SKLADKA_ZDROWOTNA, rok=2026, do_miesiaca="2026-12", forma="ryczalt"
+        )
+    assert blad.value.kod == "podatki.brak_profilu"
+    assert "art. 11 ust. 1a" in str(blad.value)
+
+
+def test_nieznana_forma_odmawia(conn: sqlite3.Connection):
+    with pytest.raises(NieprawidloweDaneError, match="Dopuszczalne"):
+        wplaty.suma_zaplacona_do_miesiaca(
+            conn, rodzaj=wplaty.RODZAJ_SKLADKA_ZDROWOTNA, rok=2026, do_miesiaca="2026-12", forma="ryczałt"
+        )
+
+
+def test_miesiac_startu_dziala_gdy_profil_zaczyna_sie_w_jego_trakcie(conn: sqlite3.Connection):
+    # Działalność od 14.07.2025, profil od tego dnia. Pierwszego lipca profilu nie ma, ale składka za
+    # lipiec (zapłacona 20.08) należy do formy działalności od startu, czyli liniowej, i wchodzi do sumy.
+    oznacz_podmiot(conn)
+    podatki_profil.zapisz(
+        conn,
+        obowiazuje_od=date(2025, 7, 14),
+        forma_opodatkowania="liniowy",
+        status_vat="czynny",
+        czestotliwosc_jpk="miesieczna",
+        metoda_kasowa=False,
+        kod_urzedu_skarbowego="0202",
+        nazwa_urzedu="Urząd Skarbowy Testowy",
+        adres_urzedu="ul. Testowa 1",
+    )
+    _wplac(conn, wplaty.RODZAJ_SKLADKA_ZDROWOTNA, date(2025, 8, 20), "2025-07", "300")
+    assert (
+        wplaty.suma_zaplacona_do_miesiaca(
+            conn, rodzaj=wplaty.RODZAJ_SKLADKA_ZDROWOTNA, rok=2025, do_miesiaca="2025-12", forma="liniowy"
+        )
+        == Decimal("300")
+    )

@@ -581,3 +581,55 @@ def test_liczy_normalnie_gdy_forma_jednolita_w_calym_przebiegu(conn: sqlite3.Con
 
     assert wynik.dochod_narastajaco == Decimal("5000")
     assert wynik.zaliczka_narastajaco == Decimal("950")
+
+
+def test_skladka_za_okres_na_ryczalcie_nie_wchodzi_do_odliczenia_liniowca(conn: sqlite3.Connection):
+    """Grudzień 2025 był na ryczałcie, a od 1.01.2026 profil liniowy. Składka za grudzień 2025
+    zapłacona 20.01.2026 (600 zł) należy do ryczałtu, więc nie obniża odliczenia liniowca w 2026
+    (art. 30c ust. 2 ustawy o PIT: odlicza się składkę za okres liniowy zapłaconą w roku). Zapłacona
+    składka za styczeń 2026 na liniowym (432,54 zł, 20.02) wchodzi, a grudniowa nie."""
+    podatki_profil.zapisz(
+        conn,
+        obowiazuje_od=date(2025, 1, 1),
+        obowiazuje_do=date(2025, 12, 31),
+        forma_opodatkowania="ryczalt",
+        status_vat="czynny",
+        czestotliwosc_jpk="miesieczna",
+        kod_urzedu_skarbowego="1435",
+        nazwa_urzedu="Urząd Skarbowy Warszawa-Śródmieście",
+        adres_urzedu="ul. Marszałkowska 100/102",
+    )
+    _profil_liniowy(conn)
+    kpir_model.zapisz_remanent_poczatkowy(
+        conn, rok=2026, data_spisu=date(2026, 1, 1), wartosc=Decimal("0")
+    )
+    kpir_model.zaksieguj_przychod(
+        conn,
+        rok=2026,
+        miesiac="2026-08",
+        data_zdarzenia=date(2026, 8, 15),
+        kraj_kontrahenta="PL",
+        nip_kontrahenta="1111111111",
+        nazwa_kontrahenta="Kontrahent Testowy",
+        opis="Usługa programistyczna",
+        kwota_netto=Decimal("5000"),
+        nip_pracodawcow=[],
+    )
+    wplaty.zapisz(
+        conn,
+        rodzaj=wplaty.RODZAJ_SKLADKA_ZDROWOTNA,
+        data_wplaty=date(2026, 1, 20),
+        okres="2025-12",
+        kwota=Decimal("600"),
+    )
+    wplaty.zapisz(
+        conn,
+        rodzaj=wplaty.RODZAJ_SKLADKA_ZDROWOTNA,
+        data_wplaty=date(2026, 2, 20),
+        okres="2026-01",
+        kwota=Decimal("432.54"),
+    )
+
+    wynik = deklaracja.wylicz_narastajaco(conn, "2026-01", "2026-08")
+
+    assert wynik.skladka_zdrowotna_zaplacona_narastajaco == Decimal("432.54")

@@ -780,27 +780,40 @@ def _suma_kwot(wiersze: tuple[PrzychodRyczaltu, ...]) -> Decimal:
     return sum((w.kwota for w in wiersze), Decimal("0"))
 
 
+def _pary_kwota_stawka(wiersze: tuple[PrzychodRyczaltu, ...]) -> tuple[tuple[Decimal, Decimal], ...]:
+    return tuple((w.kwota, Decimal(w.stawka_procent) / Decimal("100")) for w in wiersze)
+
+
 def _zaliczki_roku_do(conn: sqlite3.Connection, rok: int, nr: int) -> list[ZaliczkaRyczaltu]:
     """Zaliczki za każdy miesiąc od stycznia do `nr` włącznie. Odliczenie składki zdrowotnej
-    (art. 11 ust. 1a) idzie narastająco, więc miesiąc liczy się po poprzednich."""
+    (art. 11 ust. 1a) idzie narastająco, więc miesiąc liczy się po poprzednich. Odliczenie i jego
+    rozkład na stawki biorą tylko przychody z art. 6 ust. 1; najem prywatny (punkt 4) płaci zaliczkę
+    bez odliczenia. Składka liczy się tylko za okresy na ryczałcie."""
     odliczona = Decimal("0")
     wyniki: list[ZaliczkaRyczaltu] = []
     for m in range(1, nr + 1):
         okres = f"{rok}-{m:02d}"
         wiersze = _wiersze(conn, date(rok, m, 1), _ostatni_dzien_miesiaca(rok, m))
-        przychod = _suma_kwot(wiersze)
+        art_6 = tuple(w for w in wiersze if w.punkt != podatki_ryczalt.PUNKT_PROGOWY)
+        najem = tuple(w for w in wiersze if w.punkt == podatki_ryczalt.PUNKT_PROGOWY)
         zaplacona = podatki_wplaty.suma_zaplacona_do_miesiaca(
-            conn, rodzaj=podatki_wplaty.RODZAJ_SKLADKA_ZDROWOTNA, rok=rok, do_miesiaca=okres
+            conn,
+            rodzaj=podatki_wplaty.RODZAJ_SKLADKA_ZDROWOTNA,
+            rok=rok,
+            do_miesiaca=okres,
+            forma="ryczalt",
         )
-        odliczenie = podatki_ryczalt.odliczenie_zdrowotnej(zaplacona, odliczona, przychod)
+        odliczenie = podatki_ryczalt.odliczenie_zdrowotnej(zaplacona, odliczona, _suma_kwot(art_6))
         odliczona += odliczenie
-        przychody = tuple((w.kwota, Decimal(w.stawka_procent) / Decimal("100")) for w in wiersze)
+        zaliczka = podatki_ryczalt.zaliczka_miesieczna(_pary_kwota_stawka(art_6), odliczenie) + (
+            podatki_ryczalt.zaliczka_miesieczna(_pary_kwota_stawka(najem), Decimal("0"))
+        )
         wyniki.append(
             ZaliczkaRyczaltu(
                 miesiac=okres,
-                przychod=przychod,
+                przychod=_suma_kwot(wiersze),
                 odliczenie_zdrowotnej=odliczenie,
-                zaliczka=podatki_ryczalt.zaliczka_miesieczna(przychody, odliczenie),
+                zaliczka=zaliczka,
             )
         )
     return wyniki
@@ -970,7 +983,11 @@ def rozliczenie_zdrowotnej_roku(
     przychod = _suma_kwot(_wiersze(conn, date(rok, 1, 1), date(rok, 12, 31)))
     skladka_roczna = podatki_ryczalt.skladka_roczna_zdrowotna_ryczalt(rok, miesiace, przychod)
     zaplacona = podatki_wplaty.suma_zaplacona_do_miesiaca(
-        conn, rodzaj=podatki_wplaty.RODZAJ_SKLADKA_ZDROWOTNA, rok=rok, do_miesiaca=f"{rok}-12"
+        conn,
+        rodzaj=podatki_wplaty.RODZAJ_SKLADKA_ZDROWOTNA,
+        rok=rok,
+        do_miesiaca=f"{rok}-12",
+        forma="ryczalt",
     )
     return RozliczenieZdrowotnejRyczaltu(
         rok=rok,
@@ -988,8 +1005,10 @@ class Pit28Ryczaltu:
     przychod_roku: Decimal
     #: Suma 12 zaliczek miesięcznych z ewidencji (art. 21 ust. 1), po odliczeniu składki.
     zaliczki_roku: Decimal
-    #: Połowa składki zdrowotnej odliczona od przychodu w roku (art. 11 ust. 1a).
+    #: Połowa składki zdrowotnej zapłaconej w roku, najwyżej przychód roku z art. 6 ust. 1 (art. 11 ust. 1a), poz. 105.
     odliczenie_zdrowotnej_roku: Decimal
+    #: Składki na ubezpieczenie społeczne zapłacone w roku za okresy na ryczałcie (art. 11 ust. 1), poz. 98.
+    skladki_spoleczne_roku: Decimal
     #: Przychód roku według stawki w procentach (np. 17), bez punktu 4, czyli bez najmu prywatnego.
     przychod_wg_stawki: dict[Decimal, Decimal]
     #: Przychód punktu 4 (najem prywatny): zeznanie XML go nie obsługuje, wydruk pokazuje sumę.
@@ -1010,6 +1029,21 @@ def pit28_roczny(conn: sqlite3.Connection, *, rok: int) -> Pit28Ryczaltu:
     _wymaga_formy_ryczalt(conn, date(rok, 1, 1))
     zaliczki = _zaliczki_roku_do(conn, rok, 12)
     wiersze = _wiersze(conn, date(rok, 1, 1), date(rok, 12, 31))
+    art_6 = tuple(w for w in wiersze if w.punkt != podatki_ryczalt.PUNKT_PROGOWY)
+    zaplacona = podatki_wplaty.suma_zaplacona_do_miesiaca(
+        conn,
+        rodzaj=podatki_wplaty.RODZAJ_SKLADKA_ZDROWOTNA,
+        rok=rok,
+        do_miesiaca=f"{rok}-12",
+        forma="ryczalt",
+    )
+    skladki_spoleczne = podatki_wplaty.suma_zaplacona_do_miesiaca(
+        conn,
+        rodzaj=podatki_wplaty.RODZAJ_SKLADKI_SPOLECZNE_WLASCICIELA,
+        rok=rok,
+        do_miesiaca=f"{rok}-12",
+        forma="ryczalt",
+    )
     wg_stawki: dict[Decimal, Decimal] = {}
     pkt_4 = Decimal("0")
     for w in wiersze:
@@ -1022,7 +1056,8 @@ def pit28_roczny(conn: sqlite3.Connection, *, rok: int) -> Pit28Ryczaltu:
         rok=rok,
         przychod_roku=_suma_kwot(wiersze),
         zaliczki_roku=sum((z.zaliczka for z in zaliczki), Decimal("0")),
-        odliczenie_zdrowotnej_roku=sum((z.odliczenie_zdrowotnej for z in zaliczki), Decimal("0")),
+        odliczenie_zdrowotnej_roku=podatki_ryczalt.odliczenie_zdrowotnej_roku(zaplacona, _suma_kwot(art_6)),
+        skladki_spoleczne_roku=skladki_spoleczne,
         przychod_wg_stawki=wg_stawki,
         przychod_pkt_4=pkt_4,
         zaliczki_miesieczne=tuple(z.zaliczka for z in zaliczki),
@@ -1040,6 +1075,8 @@ def tekst_pit28(dane: Pit28Ryczaltu) -> str:
             f"{formatuj_kwote(dane.zaliczki_roku)} zł",
             "Odliczona połowa składki zdrowotnej (art. 11 ust. 1a): "
             f"{formatuj_kwote(dane.odliczenie_zdrowotnej_roku)} zł",
+            "Składki na ubezpieczenie społeczne zapłacone w roku (art. 11 ust. 1): "
+            f"{formatuj_kwote(dane.skladki_spoleczne_roku)} zł",
             "Zaokrąglenia do pełnych złotych i wpłaty zaliczek nie są w tym wydruku.",
             f"Symbol wpłaty zaliczki ryczałtu w mikrorachunku: {podatki_mikrorachunek.SYMBOL_ZALICZKA_RYCZALTU}.",
         ]
@@ -1162,6 +1199,7 @@ def _zeznanie_pit28_xml_zapisz(
             rok=rok,
             przychody=dane.przychod_wg_stawki,
             odliczenie_zdrowotnej=dane.odliczenie_zdrowotnej_roku,
+            skladki_spoleczne=dane.skladki_spoleczne_roku,
             zaliczki=dane.zaliczki_miesieczne,
             kwartalnie=sposoby == {"kwartalna"},
         )
