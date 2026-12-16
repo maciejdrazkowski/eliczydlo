@@ -31,7 +31,7 @@ from eliczydlo.web.ekrany import Ekran, Kolumna, KontekstEkranu, otworz, strona_
 from eliczydlo.web.wynik_strony import widok_wyniku
 
 router = APIRouter()
-EKRAN = Ekran(klucz="sprawozdanie", sciezka="/sprawozdanie")
+EKRAN = Ekran(klucz="sprawozdanie", sciezka="/sprawozdanie", pokrywa=("dialogi_sprawozdanie",))
 
 #: Wybór rodzaju zarządu w formularzu podpisu: wartość i napis dla człowieka.
 _ZARZADY: tuple[tuple[str, str], ...] = (

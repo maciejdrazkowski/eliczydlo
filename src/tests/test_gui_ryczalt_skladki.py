@@ -7,6 +7,11 @@ from __future__ import annotations
 from datetime import date
 from decimal import Decimal
 
+import pytest
+
+pytest.importorskip("PySide6", reason="test GUI wymaga PySide6 (extras `gui`)")
+pytestmark = pytest.mark.gui
+
 from eliczydlo.gui.screens import ryczalt as ekran
 from eliczydlo.uslugi.ryczalt import (
     RozliczenieZdrowotnejRyczaltu,

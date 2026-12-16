@@ -71,7 +71,7 @@ def test_zeznanie_zapisuje_plik_przechodzacy_xsd_wzoru_14369(tmp_path):
     cfg, conn = _baza(tmp_path)
     try:
         _dodaj(conn, kwota="10000", punkt="2b", dowod="FV/1", data_uzyskania=date(2026, 3, 1))
-        uslugi_podatki.zapisz_dane_pit36(conn, ROK, adres=_ADRES, malzonek=None)
+        uslugi_podatki.zapisz_dane_pit36(cfg, conn, ROK, adres=_ADRES, malzonek=None)
         wynik = uslugi_ryczalt.zeznanie_pit28_xml(cfg, conn, rok=ROK, dzis=date(2027, 1, 20))
     finally:
         conn.close()
@@ -102,7 +102,7 @@ def test_przychod_punktu_4_odmawia_zeznaniem_xml(tmp_path):
     cfg, conn = _baza(tmp_path)
     try:
         _dodaj(conn, kwota="1000", punkt="4", dowod="FV/n", data_uzyskania=date(2026, 3, 1))
-        uslugi_podatki.zapisz_dane_pit36(conn, ROK, adres=_ADRES, malzonek=None)
+        uslugi_podatki.zapisz_dane_pit36(cfg, conn, ROK, adres=_ADRES, malzonek=None)
         with pytest.raises(PodatkiError) as blad:
             uslugi_ryczalt.zeznanie_pit28_xml(cfg, conn, rok=ROK, dzis=date(2027, 1, 20))
     finally:
@@ -129,7 +129,7 @@ def test_zmiana_wplat_w_roku_odmawia(tmp_path):
         conn.execute("UPDATE profil_podatkowy SET obowiazuje_do = ? WHERE obowiazuje_do IS NULL", (date(2026, 6, 30).isoformat(),))
         _profil(conn, od=date(2026, 7, 1), do=None, wplaty="kwartalna")
         _dodaj(conn, kwota="10000", punkt="2b", dowod="FV/1", data_uzyskania=date(2026, 3, 1))
-        uslugi_podatki.zapisz_dane_pit36(conn, ROK, adres=_ADRES, malzonek=None)
+        uslugi_podatki.zapisz_dane_pit36(cfg, conn, ROK, adres=_ADRES, malzonek=None)
         with pytest.raises(PodatkiError) as blad:
             uslugi_ryczalt.zeznanie_pit28_xml(cfg, conn, rok=ROK, dzis=date(2027, 1, 20))
     finally:
@@ -142,7 +142,7 @@ def test_wplaty_kwartalne_ustawiaja_p_267_i_kwartaly(tmp_path):
     cfg, conn = _baza(tmp_path, wplaty="kwartalna")
     try:
         _dodaj(conn, kwota="10000", punkt="2b", dowod="FV/1", data_uzyskania=date(2026, 3, 1))
-        uslugi_podatki.zapisz_dane_pit36(conn, ROK, adres=_ADRES, malzonek=None)
+        uslugi_podatki.zapisz_dane_pit36(cfg, conn, ROK, adres=_ADRES, malzonek=None)
         wynik = uslugi_ryczalt.zeznanie_pit28_xml(cfg, conn, rok=ROK, dzis=date(2027, 1, 20))
     finally:
         conn.close()
@@ -156,7 +156,7 @@ def test_odmowa_po_zapisanym_pliku_zmienia_go_na_nieaktualny(tmp_path):
     cfg, conn = _baza(tmp_path)
     try:
         _dodaj(conn, kwota="10000", punkt="2b", dowod="FV/1", data_uzyskania=date(2026, 3, 1))
-        uslugi_podatki.zapisz_dane_pit36(conn, ROK, adres=_ADRES, malzonek=None)
+        uslugi_podatki.zapisz_dane_pit36(cfg, conn, ROK, adres=_ADRES, malzonek=None)
         uslugi_ryczalt.zeznanie_pit28_xml(cfg, conn, rok=ROK, dzis=date(2027, 1, 20))
         conn.execute("DELETE FROM zeznanie_pit36_dane WHERE rok = ?", (ROK,))
         conn.commit()
@@ -173,7 +173,7 @@ def test_tekst_zeznania_ma_pozycje_232_do_238(tmp_path):
     cfg, conn = _baza(tmp_path)
     try:
         _dodaj(conn, kwota="10000", punkt="2b", dowod="FV/1", data_uzyskania=date(2026, 3, 1))
-        uslugi_podatki.zapisz_dane_pit36(conn, ROK, adres=_ADRES, malzonek=None)
+        uslugi_podatki.zapisz_dane_pit36(cfg, conn, ROK, adres=_ADRES, malzonek=None)
         wynik = uslugi_ryczalt.zeznanie_pit28_xml(cfg, conn, rok=ROK, dzis=date(2027, 1, 20))
     finally:
         conn.close()

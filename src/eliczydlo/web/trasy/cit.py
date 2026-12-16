@@ -30,7 +30,7 @@ from eliczydlo.web.okres_miesiaca import odpowiedz_wyniku
 from eliczydlo.web.trasy.zadania import fragment_zadania
 
 router = APIRouter()
-EKRAN = Ekran(klucz="cit", sciezka="/cit")
+EKRAN = Ekran(klucz="cit", sciezka="/cit", pokrywa=("dialogi_cit8",))
 
 _KOLUMNY_HISTORII = (
     Kolumna("od", "Obowiązuje od"),

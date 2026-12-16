@@ -282,6 +282,10 @@ def test_akt_zmieniajacy_ryczalt_wymienia_klucze_z_jednostkami() -> None:
         "ryczalt_stawka_pkt_5": ("art. 12 ust. 1 pkt 5",),
         "ryczalt_stawka_pkt_6": ("art. 12 ust. 1 pkt 6",),
         "ryczalt_stawka_pkt_7": ("art. 12 ust. 1 pkt 7",),
+        "ryczalt_stawka_pkt_1b": ("art. 12 ust. 1 pkt 1 lit. b",),
+        "ryczalt_stawka_pkt_4_niska": ("art. 12 ust. 1 pkt 4",),
+        "ryczalt_stawka_pkt_4_wysoka": ("art. 12 ust. 1 pkt 4",),
+        "ryczalt_stawka_pkt_4_powiazany": ("art. 12 ust. 1 pkt 4",),
     }
     for klucz, miejsca in oczekiwane.items():
         assert f"`{klucz}` ({'; '.join(miejsca)})" in tresc

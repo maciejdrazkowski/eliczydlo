@@ -272,8 +272,10 @@ def test_0067_odrzuca_zlamane_wskazanie_na_fakture_i_nie_zapisuje_migracji(tmp_p
     zapisana jako zastosowana."""
     katalog = tmp_path / "bez_0067"
     katalog.mkdir()
+    # Migracje późniejsze niż 0067 odwołują się do jej kolumn (np. 0141), więc przed nią
+    # zatrzymujemy się i zostawiamy 0067 pełnej migracji, która ma się na niej wywrócić.
     for plik in db.dostepne_migracje():
-        if plik.stem != "0067_faktury_zaliczkowe":
+        if plik.stem < "0067_faktury_zaliczkowe":
             shutil.copy(plik, katalog / plik.name)
     conn = db.polacz(tmp_path / "przed0067.db")
     db.migruj(conn, katalog=katalog)

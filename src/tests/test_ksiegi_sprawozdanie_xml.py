@@ -17,6 +17,7 @@ from lxml import etree
 from eliczydlo.bledy import KonfiguracjaError, KsiegiError, NieprawidloweDaneError
 from eliczydlo.core import db
 from eliczydlo.core.config import wczytaj
+from eliczydlo.ksiegi import osoba
 from eliczydlo.ksiegi.sprawozdanie_xml import NS_MALA
 from eliczydlo.uslugi import inicjacja
 from eliczydlo.uslugi import ksiegi as uslugi_ksiegi
@@ -71,6 +72,8 @@ def _zaloz(
     )
     conn = db.polacz(wynik.sciezka_bazy)
     kontekst = kontekst_testowy("przygotowanie ksiąg")
+    # Zapisy ksiąg i wydruk dziennika wymagają osoby odpowiedzialnej od dnia początku roku.
+    osoba.ustal(conn, nazwa="Anna Testowa", od=_START_2026)
     okres_2026 = uslugi_ksiegi.otworz_okres_obrotowy(
         conn, kontekst=kontekst, nazwa="2026", data_od=_START_2026, data_do=_KONIEC_2026
     )

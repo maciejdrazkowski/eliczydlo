@@ -6682,7 +6682,7 @@ def _polecenie_podatki_pit36_dane(args: argparse.Namespace) -> int:
             ulica=args.ulica,
             nr_lokalu=args.nr_lokalu,
         )
-        uslugi_podatki.zapisz_dane_pit36(conn, args.rok, adres=adres, malzonek=malzonek)
+        uslugi_podatki.zapisz_dane_pit36(cfg, conn, args.rok, adres=adres, malzonek=malzonek)
     except (ValueError, RuntimeError, ArithmeticError) as e:
         print(f"BŁĄD: {e}")
         return 1

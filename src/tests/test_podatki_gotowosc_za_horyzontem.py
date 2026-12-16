@@ -123,6 +123,7 @@ def test_inwentarz_nazywa_brakujace_reguly_na_luty_2028():
         rejestr_regul.FGSP_STAWKA,
         rejestr_regul.FP_STAWKA,
         rejestr_regul.FS_STAWKA,
+        rejestr_regul.KASY_LIMIT_SPRZEDAZY_KONSUMENTOM,
         rejestr_regul.SKLADKA_ZDROWOTNA_MINIMUM,
         rejestr_regul.PODSTAWA_MINIMALNA_SKLADKI_ZDROWOTNEJ,
         rejestr_regul.SKLADKA_ZDROWOTNA_LIMIT_ODLICZENIA_ROCZNY,
@@ -138,7 +139,8 @@ def test_inwentarz_nazywa_brakujace_reguly_na_luty_2028():
         "na koniec 2027 r. oraz FP, FS i FGŚ z ustaw budżetowych za rok "
         "2026 (FGŚ na podstawie art. 29 ust. 2 ustawy o ochronie roszczeń "
         "pracowniczych), którą 06.12.2026 jeszcze nie ogłoszono (trzy klucze); "
-        "stawki ustawowe "
+        "próg sprzedaży konsumentom z rozporządzenia o kasach kończy się razem ze "
+        "zwolnieniem 31.12.2027 (jeden klucz); stawki ustawowe "
         "(19%, 4,9%, 9%) są bezterminowe"
     )
 
@@ -204,6 +206,7 @@ def test_styczen_2028_zna_jeszcze_minimum_skladki_nie_zna_limitu():
         rejestr_regul.FGSP_STAWKA,
         rejestr_regul.FP_STAWKA,
         rejestr_regul.FS_STAWKA,
+        rejestr_regul.KASY_LIMIT_SPRZEDAZY_KONSUMENTOM,
         rejestr_regul.LIMIT_ZWOLNIENIA_VAT_ART113,
         rejestr_regul.MINIMALNE_WYNAGRODZENIE,
         rejestr_regul.SKLADKA_ZDROWOTNA_LIMIT_ODLICZENIA_ROCZNY,
@@ -212,7 +215,7 @@ def test_styczen_2028_zna_jeszcze_minimum_skladki_nie_zna_limitu():
     ), (
         "w styczniu 2028 brakuje już minimalnego wynagrodzenia na 2028 r., "
         "limitu odliczenia, limitu VAT (wszystkie idzą za rokiem "
-        "kalendarzowym), FP+FS (okno reguły zamknięte na 2026 r.) oraz "
+        "kalendarzowym), próg sprzedaży konsumentom (zwolnienie do 31.12.2027), FP+FS (okno reguły zamknięte na 2026 r.) oraz "
         "prognozy i kwoty ograniczenia (zakodowane do 2027 r.), ale "
         "minimalna składka i jej podstawa są jeszcze znane"
     )
