@@ -2319,6 +2319,9 @@ _KLUCZE_WSPOLNE = frozenset(
     {
         rejestr_regul.LIMIT_ZWOLNIENIA_VAT_ART113,
         rejestr_regul.KOREKTA_PROG_UZASADNIENIA,
+        # Przedawnienie z art. 70 § 1 Ordynacji podatkowej dotyczy JDG i spółki tak samo, a jego termin
+        # decyduje o przechowywaniu dokumentów obu form.
+        rejestr_regul.PRZEDAWNIENIE_ZOBOWIAZANIA_LAT,
         rejestr_regul.ODSETEKI_HANDLOWE_STOPA,
         rejestr_regul.ODSETKI_ZA_ZWLOKE_STAWKA,
         # Zryczałtowany podatek 19% od odsetek i dywidend (art. 30a ust. 1 pkt 1–4 u.p.d.o.f.): płatnik
