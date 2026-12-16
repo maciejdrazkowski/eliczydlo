@@ -313,15 +313,14 @@ def _przychod_i_koszt_zawieszony(conn: sqlite3.Connection, rok: int) -> tuple[De
     trafił tu też, koszt zbycia wróciłby do podstawy dwa razy, a przychód z
     faktury wyleciałby jako nadmiar.
 
-    Przychód z okresu z odpowiedzią „przychody kasowe” zostaje w podstawie: pkt 1
-    wyłącza przychody zawieszenia „z wyłączeniem przychodów rozliczanych w tym
-    okresie na podstawie art. 14c” (metoda kasowa PIT). Okres bez tej odpowiedzi,
-    z przychodem poza zbyciem, to odmowa: program nie wie, czy to metoda kasowa,
-    a od tego zależy kwota.
-
-    Koszty zawieszenia wyłącza pkt 1 zawsze. Odpowiedź dotyczy przychodów, bo to
-    art. 14c; koszty potrącone na podstawie art. 22 ust. 4a i 4b program nie
-    wyróżnia, więc przy odpowiedzi „tak” zostają wyłączone razem z resztą."""
+    Pkt 1 wyłącza przychody i koszty zawieszenia „z wyłączeniem przychodów
+    rozliczanych w tym okresie na podstawie art. 14c” oraz „kosztów potrąconych
+    w tym okresie na podstawie art. 22 ust. 4a i 4b” (metoda kasowa PIT). Program
+    nie rozdziela kosztów na te z art. 22 ust. 4a–4b i resztę, więc odpowiedź
+    „tak” obejmuje przychody i koszty okresu: zostają w podstawie. Odpowiedź „nie”
+    wyłącza je z podstawy. Okres bez odpowiedzi z przychodem albo kosztem poza
+    zbyciem to odmowa: program nie wie, czy to metoda kasowa, a od tego zależy
+    kwota."""
     przychod_wyl, koszt_zbycia = _wpisy_zbycia_roku(conn, rok)
     wiersze = conn.execute(
         "SELECT w.id, w.kol11_razem_przychod, w.kol12_zakup_towarow, "
@@ -340,14 +339,15 @@ def _przychod_i_koszt_zawieszony(conn: sqlite3.Connection, rok: int) -> tuple[De
     koszty = Decimal("0")
     for wpis_id, kol11, kol12, kol13, kol16, data_zdarzenia, kasowe, bez_odpowiedzi in wiersze:
         przychod_wpisu = Decimal(kol11) - przychod_wyl.get(wpis_id, Decimal("0"))
-        if kasowe:
-            przychod_wpisu = Decimal("0")
         koszt_wpisu = (
             Decimal("0")
             if wpis_id in koszt_zbycia
             else kolumny.koszty_do_dochodu(Decimal(kol12), Decimal(kol13), Decimal(kol16))
         )
-        if bez_odpowiedzi and przychod_wpisu != 0:
+        if kasowe:
+            przychod_wpisu = Decimal("0")
+            koszt_wpisu = Decimal("0")
+        if bez_odpowiedzi and (przychod_wpisu != 0 or koszt_wpisu != 0):
             zawieszenie = conn.execute(
                 "SELECT id, od, do FROM okres_zawieszenia "
                 "WHERE ? BETWEEN od AND COALESCE(do, '9999-12-31')",
@@ -358,10 +358,11 @@ def _przychod_i_koszt_zawieszony(conn: sqlite3.Connection, rok: int) -> tuple[De
                 f"do {zawieszenie[2] or 'odwołania'}"
             )
             raise PodatkiError(
-                f"Okres zawieszenia {okres} ma przychody w KPiR, a program nie wie, czy "
-                "są rozliczane metodą kasową (art. 14c "
-                "ustawy o PIT). Od tego zależy, czy zostają w podstawie składki (art. 81 "
-                "ust. 2zd pkt 1 ustawy o świadczeniach opieki zdrowotnej). Rozstrzygnij "
+                f"Okres zawieszenia {okres} ma wpisy w KPiR, a program nie wie, czy "
+                "przychody i koszty z tego okresu są rozliczane metodą kasową (art. 14c "
+                "i art. 22 ust. 4a–4b ustawy o PIT). Od tego zależy, czy zostają w podstawie "
+                "składki (art. 81 ust. 2zd pkt 1 ustawy o świadczeniach opieki zdrowotnej). "
+                "Rozstrzygnij "
                 f"poleceniem: podatki zawieszenie ustaw-kasowe --id {zawieszenie[0]} "
                 "--przychody-kasowe tak|nie",
                 kod="podatki.zawieszenie_metoda_kasowa_nierozstrzygnieta",

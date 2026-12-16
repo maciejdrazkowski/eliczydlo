@@ -57,7 +57,7 @@
   {% endcall %}
   {% call formularz("/profile-podatkowe/zawieszenie/kasowe", "wynik-kasowe-zawieszenie", token_kasowe_zawieszenie, "Zapisz metodę kasową okresu") %}
     {{ wybor("zawieszenie_id", "Okres", opcje_zawieszen, pusta="wybierz okres", radio_do=0) }}
-    {{ wybor("przychody_kasowe", "Przychody i koszty okresu z metody kasowej (art. 14c PIT)", metody_kasowe, pusta="— wybierz —", radio_do=0) }}
+    {{ wybor("przychody_kasowe", "Przychody i koszty okresu z metody kasowej (art. 14c i 22 ust. 4a–4b PIT)", metody_kasowe, pusta="— wybierz —", radio_do=0) }}
   {% endcall %}
   {% endif %}
 </section>

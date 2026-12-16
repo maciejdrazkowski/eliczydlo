@@ -879,7 +879,7 @@ class EkranProfilePodatkowe(QWidget):
         pytanie.setWindowTitle("Metoda kasowa w okresie zawieszenia")
         pytanie.setText(
             f"Okres nr {zawieszenie.id} (od {zawieszenie.od.isoformat()}): czy przychody i "
-            "koszty z tego okresu są rozliczane metodą kasową (art. 14c ustawy o PIT)? "
+            "koszty z tego okresu są rozliczane metodą kasową (art. 14c i art. 22 ust. 4a–4b ustawy o PIT)? "
             "Tak: zostają w podstawie składki. Nie: wyłączone z podstawy."
         )
         przycisk_tak = pytanie.addButton("Tak", QMessageBox.ButtonRole.YesRole)

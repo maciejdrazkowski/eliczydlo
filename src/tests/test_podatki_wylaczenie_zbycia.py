@@ -593,6 +593,8 @@ def test_zbycie_w_zawieszeniu_odejmuje_wartosc_raz_bez_faktury(conn: sqlite3.Con
         dokument="Umowa sprzedaży z 15.09.2026",
         przychod=Decimal("40000"),
     )
+    # Odpis IX przypada w zawieszeniu, więc program pyta o metodę kasową; „nie” wyłącza go z podstawy.
+    conn.execute("UPDATE okres_zawieszenia SET przychody_kasowe = 0")
 
     assert _domknij_rok_i_wylicz(conn).roczna_podstawa == Decimal("99900.00")
 
@@ -614,6 +616,7 @@ def test_zbycie_z_faktury_w_zawieszeniu_odejmuje_wartosc_raz(conn: sqlite3.Conne
         dokument="Faktura FV/2026/9",
         przychod_z_kpir_wpisu_id=faktura,
     )
+    conn.execute("UPDATE okres_zawieszenia SET przychody_kasowe = 0")
 
     assert _domknij_rok_i_wylicz(conn).roczna_podstawa == Decimal("99900.00")
 
@@ -658,10 +661,10 @@ def test_reszta_faktury_zbycia_w_zawieszeniu_idzie_wedlug_odpowiedzi(conn: sqlit
     # Faktura 40 000,00 we wrześniu (w zawieszeniu), z niej sprzedaż składnika za 12 000,00.
     # Reszta 28 000,00 to zwykły przychód w zawieszeniu, bez zbycia.
     # Dochód roczny: sierpień 100 000,00 + faktura 40 000,00 − koszty 6 000,00 = 134 000,00.
-    # Zbycie: −12 000,00 przychodu, +5 800,00 kosztu. Odpis IX (+100,00) wraca do podstawy jak koszt
-    # zawieszenia. Reszta 28 000,00 zależy od odpowiedzi:
+    # Zbycie: −12 000,00 przychodu, +5 800,00 kosztu. Odpis IX (100,00) w zawieszeniu zależy od
+    # odpowiedzi tak samo jak reszta faktury:
     # „nie”: 134 000,00 − 12 000,00 + 5 800,00 + 100,00 − 28 000,00 = 99 900,00;
-    # „tak”: 134 000,00 − 12 000,00 + 5 800,00 + 100,00 = 127 900,00 (reszta zostaje w podstawie).
+    # „tak”: 134 000,00 − 12 000,00 + 5 800,00 = 127 800,00 (reszta i odpis zostają w podstawie).
     _zawieszenie_wrzesien(conn)
     _przychod(conn, "2026-08", date(2026, 8, 10), "100000", "Usługi sierpniowe")
     srodek_id = _srodek_z_odpisami(conn)
@@ -695,4 +698,17 @@ def test_reszta_faktury_zbycia_w_zawieszeniu_idzie_wedlug_odpowiedzi(conn: sqlit
     tak = skladka_roczna.wylicz(
         conn, rok_skladkowy=2026, miesiac_startowy="2026-07", dzis=date(2027, 2, 1)
     )
-    assert tak.roczna_podstawa == Decimal("127900.00")
+    assert tak.roczna_podstawa == Decimal("127800.00")
+
+
+def test_koszt_w_zawieszeniu_bez_odpowiedzi_odmawia(conn: sqlite3.Connection):
+    # Sam odpis IX (100,00 zł = 6 000,00 × 20 % / 12) w zawieszeniu, bez przychodu w zawieszeniu.
+    # Program nie wie, czy to koszt z art. 22 ust. 4a–4b, więc odmawia, a nie zgaduje.
+    _zawieszenie_wrzesien(conn)
+    _przychod(conn, "2026-08", date(2026, 8, 10), "100000", "Usługi sierpniowe")
+    _srodek_z_odpisami(conn)
+
+    with pytest.raises(PodatkiError) as blad:
+        _domknij_rok_i_wylicz(conn)
+
+    assert blad.value.kod == "podatki.zawieszenie_metoda_kasowa_nierozstrzygnieta"
