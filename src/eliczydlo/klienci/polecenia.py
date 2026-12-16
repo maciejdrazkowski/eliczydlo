@@ -4117,6 +4117,7 @@ def zapisz_umowe_placowa(
     dobrowolne_chorobowe: bool,
     oswiadczenie: str | None = None,
     oswiadczenie_data_tekst: str | None = None,
+    ppk_rezygnacja_tekst: str | None = None,
     zarzad_inny_platnik: bool | None = None,
     wymiar_etatu: str | None = None,
 ) -> int:
@@ -4141,6 +4142,7 @@ def zapisz_umowe_placowa(
         dobrowolne_chorobowe=dobrowolne_chorobowe,
         oswiadczenie=oswiadczenie,
         oswiadczenie_data_tekst=oswiadczenie_data_tekst,
+        ppk_rezygnacja_tekst=ppk_rezygnacja_tekst,
         zarzad_inny_platnik=zarzad_inny_platnik,
         wymiar_etatu=wymiar_etatu,
     )
@@ -4163,6 +4165,7 @@ def skoryguj_umowe_placowa(
     dobrowolne_chorobowe: bool,
     oswiadczenie: str | None = None,
     oswiadczenie_data_tekst: str | None = None,
+    ppk_rezygnacja_tekst: str | None = None,
     zarzad_inny_platnik: bool | None = None,
     wymiar_etatu: str | None = None,
 ) -> None:
@@ -4184,6 +4187,7 @@ def skoryguj_umowe_placowa(
         dobrowolne_chorobowe=dobrowolne_chorobowe,
         oswiadczenie=oswiadczenie,
         oswiadczenie_data_tekst=oswiadczenie_data_tekst,
+        ppk_rezygnacja_tekst=ppk_rezygnacja_tekst,
         zarzad_inny_platnik=zarzad_inny_platnik,
         wymiar_etatu=wymiar_etatu,
     )

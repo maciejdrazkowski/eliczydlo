@@ -312,6 +312,45 @@ def test_dwa_miesiace_pracownika_i_zleceniobiorca_przez_usluge(tmp_path, conn, k
     assert PESEL_PRACOWNIK not in zapis and PESEL_ZLECENIUSZ not in zapis
 
 
+def test_wplata_pracodawcy_ppk_w_przychodzie_pit11(tmp_path, conn, kontekst):
+    """Wpłata pracodawcy PPK 1,5% × 6000 = 90,00 zł (art. 26 ust. 1 ustawy o PPK) jest przychodem
+    pracownika (art. 12 ust. 1 ustawy o PIT): wiersz 1 ma przychód 6000 + 90 = 6090,00 zł i KUP 250 zł
+    (art. 22 ust. 2 pkt 1). Podstawa zaliczki to 6090 − 822,60 − 250 = 5017,40 → 5017; 12% = 602,04
+    − 300 = 302,04 → 302 zł (art. 27 ust. 1 PIT). Wpłata uczestnika 120,00 zł nie jest przychodem."""
+    cfg = _cfg(tmp_path)
+    _stopa(cfg, conn, kontekst)
+    umowa = _umowa(cfg, conn, kontekst, pit2=True, ppk="uczestniczy")
+    lista = _lista(cfg, conn, kontekst, miesiac="2026-11", data_wyplaty="2026-12-10", numer="11/2026")
+    uslugi_place.dodaj_pozycje_listy_plac(
+        cfg, conn, kontekst=kontekst, lista_id=lista, umowa_id=umowa, brutto_tekst="6000,00"
+    )
+    uslugi_place.zatwierdz_liste_plac(cfg, conn, kontekst=kontekst, lista_id=lista)
+    dzis = date.today()
+    przyjmowane = podatki_pit11.kody_urzedow(KATALOG_XSD)
+    kod = next(
+        w.kod
+        for w in urzedy.wczytaj_wykaz(KATALOG_XSD)
+        if w.obowiazuje(dzis) and w.kod in przyjmowane
+    )
+    uslugi_place.ustaw_adres_podatnika(
+        cfg,
+        conn,
+        kontekst=kontekst,
+        pesel=PESEL_PRACOWNIK,
+        miejscowosc="Warszawa",
+        kod_pocztowy="00-950",
+        kod_urzedu=kod,
+        ulica="Testowa",
+        nr_domu="1",
+    )
+    wyniki = uslugi_place.wystaw_pit11(cfg, conn, kontekst=kontekst, rok=2026, katalog=tmp_path / "pit11")
+    xml = wyniki[0].sciezka.read_bytes()
+    assert _wartosc(xml, "P_29") == "6090.00"
+    assert _wartosc(xml, "P_30") == "250.00"
+    assert _wartosc(xml, "P_31") == "5840.00"
+    assert _wartosc(xml, "P_33") == "302"
+
+
 def test_kod_z_wykazu_spoza_wyliczenia_pit11_to_odmowa():
     # Wykaz ma kody, których wyliczenie `TKodUS1` schematu PIT-11 nie przyjmuje.
     assert "3271" in {w.kod for w in urzedy.wczytaj_wykaz(KATALOG_XSD)}

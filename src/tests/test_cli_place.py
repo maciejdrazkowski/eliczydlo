@@ -197,6 +197,29 @@ def test_stopa_dodaj_lista_zakoncz_skoryguj_przez_cli(repo, capsys):
     assert "1.80" in wyjscie and "informacja ZUS 2026" in wyjscie
 
 
+def test_ppk_rezygnacja_zapisuje_date_w_umowie(repo, monkeypatch):
+    assert _dodaj_umowe(
+        repo, monkeypatch, PESEL_ANNA,
+        "--imie", "Anna", "--nazwisko", "Testowa", "--rodzaj", "umowa_o_prace", "--wymiar-etatu", "1/1",
+        "--od", "2026-01-01", "--kod", "011000", "--kup", "podstawowe",
+        "--pit2", "tak", "--ppk", "nie_uczestniczy", "--ppk-rezygnacja", "2026-06-30",
+    ) == 0
+    assert [tuple(w) for w in _zapytaj(repo, "SELECT ppk, ppk_rezygnacja FROM umowa_placowa")] == [
+        ("nie_uczestniczy", "2026-06-30")
+    ]
+
+
+def test_ppk_rezygnacja_przy_uczestniczy_odmawia_bez_wiersza(repo, monkeypatch, capsys):
+    assert _dodaj_umowe(
+        repo, monkeypatch, PESEL_ANNA,
+        "--imie", "Anna", "--nazwisko", "Testowa", "--rodzaj", "umowa_o_prace", "--wymiar-etatu", "1/1",
+        "--od", "2026-01-01", "--kod", "011000", "--kup", "podstawowe",
+        "--pit2", "tak", "--ppk", "uczestniczy", "--ppk-rezygnacja", "2026-06-30",
+    ) == 1
+    assert "wyłącznie umowy bez uczestnictwa" in capsys.readouterr().out
+    assert _zapytaj(repo, "SELECT COUNT(*) FROM umowa_placowa")[0][0] == 0
+
+
 def test_stopa_bez_zrodla_odmawia(repo, capsys):
     assert _uruchom(
         repo, "place", "stopa-wypadkowa", "dodaj",

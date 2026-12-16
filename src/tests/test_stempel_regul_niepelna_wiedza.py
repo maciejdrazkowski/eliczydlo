@@ -137,8 +137,10 @@ def test_stemple_juz_lezace_w_bazie_daja_sie_nadal_odtworzyc():
     Dz.U. 2026 poz. 62 i poz. 186). Obie daty testowe są w oknach
     nowych reguł, więc skrót znów się zmienił (wartość policzona
     wprost `wersja_regul` na tym stosie)."""
-    assert rejestr_regul.wersja_regul(DZIEN_PELNY) == "d98f418dac918b37"
-    assert rejestr_regul.wersja_regul(DZIEN_STYCZNIOWY_2026) == "fb14d247aa282538"
+    # Dwie stawki wpłat PPK (od 1.01.2019) należą do miesięcznego stempla, więc skróty dla 2026 r.
+    # zmieniają się wraz z dodaniem tych reguł; wartości oczekiwane przepisane z przeliczenia.
+    assert rejestr_regul.wersja_regul(DZIEN_PELNY) == "f4c2d8869eb1574b"
+    assert rejestr_regul.wersja_regul(DZIEN_STYCZNIOWY_2026) == "7843062c46f9e819"
 
 
 def test_styczen_2026_jest_w_pelni_znany():
@@ -244,5 +246,5 @@ def test_zamkniecie_miesiaca_znanego_stempluje_bez_znacznika(conn: sqlite3.Conne
     zamkniecie.zamknij_miesiac(conn, "2026-07")
 
     stempel = _stempel_zamkniecia(conn, "2026-07")
-    assert stempel == "d98f418dac918b37"
+    assert stempel == "f4c2d8869eb1574b"
     assert rejestr_regul.czy_stempel_niepelny(stempel) is False

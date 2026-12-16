@@ -52,6 +52,7 @@ from eliczydlo.uslugi import cit as uslugi_cit
 from eliczydlo.uslugi import inicjacja
 from eliczydlo.uslugi import ksiegi as uslugi_ksiegi
 from eliczydlo.uslugi import place as uslugi_place
+from eliczydlo.uslugi import skrzynka
 from tests.conftest import NIP_TESTOWY, kontekst_testowy, oznacz_podmiot, potwierdz_stawke_cit_testowo
 
 PESEL_PRACOWNIK = "90010100009"  # 1990-01-01, mężczyzna
@@ -138,7 +139,8 @@ def spolka(tmp_path: Path):
     conn.close()
 
 
-def _umowa(cfg, conn, *, pesel, rodzaj, kod, kup, pit2, wynagradzany=True) -> int:
+def _umowa(cfg, conn, *, pesel, rodzaj, kod, kup, pit2, wynagradzany=True,
+           ppk="nie_uczestniczy") -> int:
     return uslugi_place.zapisz_umowe_placowa(
         cfg,
         conn,
@@ -153,7 +155,7 @@ def _umowa(cfg, conn, *, pesel, rodzaj, kod, kup, pit2, wynagradzany=True) -> in
         kod_tytulu=kod,
         kup=kup,
         pit2=pit2,
-        ppk="nie_uczestniczy",
+        ppk=ppk,
         dobrowolne_chorobowe=False,
         wymiar_etatu="1/1" if rodzaj == "umowa_o_prace" else None,
     )
@@ -618,6 +620,73 @@ def test_spolka_dekret_wn_rowne_ma_i_kwoty_z_przepisu(spolka):
         (lista_id,),
     ).fetchone()) == (None, None)
     assert _wpisy_kpir(conn) == []
+
+
+def test_jdg_wplata_ppk_pracodawcy_idzie_do_kol14_razem_z_brutto(jdg):
+    """Wpłata pracodawcy PPK 1,5% × 6000 = 90,00 zł (art. 26 ust. 1 ustawy o PPK) to świadczenie na rzecz
+    pracownika: kol. 14 w miesiącu należności 2026-11 wynosi 6000,00 + 90,00 = 6090,00. Wpłata uczestnika
+    (120,00 zł) potrącana z wynagrodzenia nie jest kosztem i w kol. 14 się nie pojawia."""
+    cfg, conn = jdg
+    umowa = _umowa(cfg, conn, pesel=PESEL_PRACOWNIK, rodzaj="umowa_o_prace",
+                   kod="011000", kup="podstawowe", pit2=True, ppk="uczestniczy")
+    _stopa(cfg, conn)
+    lista_id = _lista_zatwierdzona(cfg, conn, [(umowa, "6000,00")], data_wyplaty="2026-12-10")
+
+    _zaksieguj(cfg, conn, lista_id)
+
+    wpisy = _wpisy_kpir(conn)
+    assert len(wpisy) == 1
+    assert Decimal(wpisy[0]["kol14_wynagrodzenia"]) == Decimal("6090")
+
+
+def test_spolka_dekret_ppk_wplata_pracodawcy_w_405_i_rozrachunek_w_240(spolka):
+    """Ten sam przykład co w dekrecie bez PPK, pracownik uczestniczy w PPK. Różnice policzone ręcznie:
+    wpłata pracodawcy 1,5% × 6000 = 90,00 zł (art. 26 ust. 1) idzie w Wn 405 i w Ma 240;
+    wpłata uczestnika 2% × 6000 = 120,00 zł (art. 27 ust. 1) idzie w Ma 240, a netto spada o tę kwotę;
+    wpłata pracodawcy jest przychodem pracownika, więc podstawa zaliczki to 5017 zł zamiast 4927:
+    zaliczka 12% × 5017 = 602,04 − 300 = 302,04 → 302 zł zamiast 291 zł (+11,00 zł), netto spada
+    o 131,00 zł (120,00 + 11,00). Składki ZUS się nie zmieniają (art. 26 ust. 5)."""
+    cfg, conn = spolka
+    pracownik = _umowa(cfg, conn, pesel=PESEL_PRACOWNIK, rodzaj="umowa_o_prace",
+                       kod="011000", kup="podstawowe", pit2=True, ppk="uczestniczy")
+    zleceniobiorca = _umowa(cfg, conn, pesel=PESEL_ZLECENIUSZ, rodzaj="umowa_zlecenia",
+                            kod="041100", kup="procent20", pit2=False)
+    _stopa(cfg, conn)
+    lista_id = _lista_zatwierdzona(
+        cfg, conn, [(pracownik, "6000,00"), (zleceniobiorca, "3000,00")],
+        data_wyplaty="2026-12-10",
+    )
+
+    _zaksieguj(cfg, conn, lista_id)
+
+    dekret_id = conn.execute(
+        "SELECT dekret_id FROM lista_plac WHERE id = ?", (lista_id,)
+    ).fetchone()[0]
+    obroty = _obroty_dekretu(conn, dekret_id)
+    assert obroty == {
+        ("404", "Wn"): 900000,
+        ("405", "Wn"): 176970 + 9000,
+        ("240", "Ma"): 21000,
+        ("230", "Ma"): 658703 - 13100,
+        ("225", "Ma"): 363567,
+        ("224", "Ma"): 54700 + 1100,
+    }
+    wn = sum(v for (_, s), v in obroty.items() if s == "Wn")
+    ma = sum(v for (_, s), v in obroty.items() if s == "Ma")
+    assert wn == ma == 1085970
+
+
+def test_spolka_termin_wplat_ppk_za_wyplate_w_terminarzu(spolka):
+    """Wypłata 10.12.2026 (należność listopad): wpłaty PPK do 15.01.2027, piątek, bez przesunięcia."""
+    cfg, conn = spolka
+    pracownik = _umowa(cfg, conn, pesel=PESEL_PRACOWNIK, rodzaj="umowa_o_prace",
+                       kod="011000", kup="podstawowe", pit2=True, ppk="uczestniczy")
+    _stopa(cfg, conn)
+    _lista_zatwierdzona(cfg, conn, [(pracownik, "6000,00")], data_wyplaty="2026-12-10")
+
+    terminy = skrzynka.terminy_podmiotu(cfg, conn, date(2026, 12, 9))
+    wplaty = [t for t in terminy if t.opis.startswith("Wpłaty PPK")]
+    assert [(t.data, t.data_ustawowa) for t in wplaty] == [(date(2027, 1, 15), date(2027, 1, 15))]
 
 
 def test_spolka_ponowne_zaksieguj_to_odmowa_bez_duplikatu(spolka):

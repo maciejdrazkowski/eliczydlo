@@ -107,6 +107,20 @@ def test_zly_pesel_to_odmowa_bez_numeru_w_komunikacie(klient, konto, csrf_sesji,
     assert "90010100017" not in str(web_db.execute("SELECT wynik FROM token_operacji").fetchall())
 
 
+def test_rezygnacja_z_ppk_zapisuje_date_w_umowie(klient, konto, csrf_sesji, ustawienia):
+    odp = _umowa(klient, csrf_sesji, ppk="nie_uczestniczy", ppk_rezygnacja="2026-06-30")
+    assert "Zapisano umowę" in odp.text, odp.text
+    assert wiersze(ustawienia, "SELECT ppk, ppk_rezygnacja FROM umowa_placowa") == [
+        ("nie_uczestniczy", "2026-06-30")
+    ]
+
+
+def test_rezygnacja_z_ppk_przy_uczestniczy_to_odmowa_bez_wiersza(klient, konto, csrf_sesji, ustawienia):
+    odp = _umowa(klient, csrf_sesji, token=TOKEN + "r", ppk="uczestniczy", ppk_rezygnacja="2026-06-30")
+    assert "komunikat-blad" in odp.text and "wyłącznie umowy bez uczestnictwa" in odp.text
+    assert wiersze(ustawienia, "SELECT id FROM umowa_placowa") == []
+
+
 @pokrywa_mutacje("zakoncz_umowe_placowa")
 def test_zakoncz_umowe_ustawia_date_konca_i_dziennik(klient, konto, csrf_sesji, ustawienia):
     _umowa(klient, csrf_sesji)

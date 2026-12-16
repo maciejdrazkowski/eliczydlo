@@ -26,6 +26,8 @@ class PozycjaRoku:
     brutto: Decimal
     #: Zasiłek płatnika (przychód z innych źródeł, art. 20 ust. 2 ustawy o PIT), 0 gdy brak.
     zasilek_platnika: Decimal
+    #: Wpłata PPK pracodawcy (przychód pracownika, art. 12 ust. 1 ustawy o PIT), 0 gdy brak.
+    ppk_pracodawcy: Decimal
     #: Ten sam zasiłek rozbity na kody RSA (kod, kwota), tak jak nalicza go lista; suma daje `zasilek_platnika`.
     zasilki: tuple[tuple[str, Decimal], ...]
     kup: Decimal
@@ -99,7 +101,7 @@ def dane_osoby(conn: sqlite3.Connection, ubezpieczony_id: int) -> tuple[str, str
 def pozycje_zatwierdzone_roku(conn: sqlite3.Connection, rok: int) -> list[PozycjaRoku]:
     """Pozycje list ZATWIERDZONYCH z wypłatą w `rok` (przychód powstaje w dniu wypłaty)."""
     wiersze = conn.execute(
-        "SELECT p.id, u.ubezpieczony_id, u.rodzaj, p.brutto, p.zasilek_platnika, p.kup, "
+        "SELECT p.id, u.ubezpieczony_id, u.rodzaj, p.brutto, p.zasilek_platnika, p.ppk_pracodawcy, p.kup, "
         "p.emerytalne_ubezpieczonego, p.rentowe_ubezpieczonego, "
         "p.chorobowe_ubezpieczonego, p.zdrowotna, p.zaliczka "
         "FROM pozycja_listy_plac AS p "
@@ -116,11 +118,12 @@ def pozycje_zatwierdzone_roku(conn: sqlite3.Connection, rok: int) -> list[Pozycj
             rodzaj=w[2],
             brutto=Decimal(w[3]),
             zasilek_platnika=Decimal(w[4]),
+            ppk_pracodawcy=Decimal(w[5]),
             zasilki=zasilki.get(int(w[0]), ()),
-            kup=Decimal(w[5]),
-            skladki_spoleczne=Decimal(w[6]) + Decimal(w[7]) + Decimal(w[8]),
-            zdrowotna=Decimal(w[9]),
-            zaliczka=int(Decimal(w[10])),
+            kup=Decimal(w[6]),
+            skladki_spoleczne=Decimal(w[7]) + Decimal(w[8]) + Decimal(w[9]),
+            zdrowotna=Decimal(w[10]),
+            zaliczka=int(Decimal(w[11])),
         )
         for w in wiersze
     ]

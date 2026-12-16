@@ -61,6 +61,7 @@
       {{ wybierz("zarzad_inny_platnik", "Członek zarządu także u innego płatnika (tylko powołanie)", opcje_zarzadu_inny, wymagane=False) }}
       {{ wybierz("pit2", "PIT-2", opcje_pit2) }}
       {{ wybierz("ppk", "PPK", opcje_ppk) }}
+      {{ pole("ppk_rezygnacja", "Data rezygnacji z PPK", wymagane=False, podpowiedz="RRRR-MM-DD, tylko przy nie uczestniczy") }}
       <p class="pole"><label class="zaznacz"><input type="checkbox" name="dobrowolne_chorobowe" value="1"> Dobrowolne chorobowe (tylko umowa zlecenia)</label></p>
       {{ wybierz("oswiadczenie", "Oświadczenie o innym tytule", opcje_oswiadczenia) }}
       {{ pole("oswiadczenie_data", "Data oświadczenia", wymagane=False, podpowiedz="RRRR-MM-DD, tylko z oświadczeniem") }}
@@ -82,6 +83,7 @@
       {{ wybierz("zarzad_inny_platnik", "Członek zarządu także u innego płatnika (tylko powołanie)", opcje_zarzadu_inny, prefiks="skoryguj-", wymagane=False) }}
       {{ wybierz("pit2", "PIT-2", opcje_pit2, prefiks="skoryguj-") }}
       {{ wybierz("ppk", "PPK", opcje_ppk, prefiks="skoryguj-") }}
+      {{ pole("ppk_rezygnacja", "Data rezygnacji z PPK", wymagane=False, podpowiedz="RRRR-MM-DD, tylko przy nie uczestniczy", prefiks="skoryguj-") }}
       <p class="pole"><label class="zaznacz"><input type="checkbox" name="dobrowolne_chorobowe" value="1"> Dobrowolne chorobowe (tylko umowa zlecenia)</label></p>
       {{ wybierz("oswiadczenie", "Oświadczenie o innym tytule", opcje_oswiadczenia, prefiks="skoryguj-") }}
       {{ pole("oswiadczenie_data", "Data oświadczenia", wymagane=False, podpowiedz="RRRR-MM-DD, tylko z oświadczeniem", prefiks="skoryguj-") }}

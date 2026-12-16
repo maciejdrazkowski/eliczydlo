@@ -874,6 +874,21 @@ def _terminy_pit11_na_wniosek(conn: sqlite3.Connection) -> list[tuple[date, str]
     return [terminarz_model.pit11_na_wniosek(data) for data in place_pit11.wnioski_bez_informacji(conn)]
 
 
+def _terminy_ppk(conn: sqlite3.Connection) -> list[tuple[date, str]]:
+    """Informacja o ponownym zapisie do PPK za każdą umowę z deklaracją rezygnacji (art. 23 ust. 5
+    ustawy o PPK): termin to najbliższy ostatni dzień lutego cyklu od dnia rezygnacji. Termin
+    ustawowy bez przesunięcia, więc idzie przez `terminy_jednorazowe_nieprzesuwane`."""
+    return [
+        (
+            place_kartoteka.termin_ponownego_zapisu_ppk(umowa.ppk_rezygnacja),
+            "Informacja o ponownym zapisie do PPK dla uczestnika, który złożył rezygnację "
+            f"{umowa.ppk_rezygnacja.strftime('%d.%m.%Y')} (art. 23 ust. 5 ustawy o PPK)",
+        )
+        for umowa in place_kartoteka.lista_umow(conn)
+        if umowa.ppk_rezygnacja is not None
+    ]
+
+
 def _terminy_pit11(conn: sqlite3.Connection) -> list[tuple[date, str]]:
     """Terminy PIT-11 (urząd i podatnik) za każdy rok z zatwierdzoną wypłatą. Bez wypłaty
     w roku nie ma czego wykazać, więc nie ma terminu."""
@@ -892,6 +907,16 @@ def _terminy_pit4(conn: sqlite3.Connection) -> list[tuple[date, str]]:
     return [
         (termin.data_ustawowa, termin.opis)
         for termin in (terminarz_model.termin_pit4(okres) for okres in sorted(okresy))
+    ]
+
+
+def _terminy_wplat_ppk(conn: sqlite3.Connection) -> list[tuple[date, str]]:
+    """Termin wpłat PPK za każdy miesiąc wypłaty z dodatnią wpłatą (art. 28 ust. 4 ustawy o PPK).
+    Data ustawowa, a przesunięcie na dzień roboczy robi `najblizsze`, jak przy PIT-4."""
+    okresy = place_lista.wplaty_ppk_po_miesiacu_wyplaty(conn)
+    return [
+        (termin.data_ustawowa, termin.opis)
+        for termin in (terminarz_model.termin_wplat_ppk(okres) for okres in sorted(okresy))
     ]
 
 
@@ -922,7 +947,9 @@ def _terminy_spolki(
     przesuwane.extend(_terminy_pit11_na_wniosek(conn))
     przesuwane.extend(_terminy_pit4(conn))
     przesuwane.extend(_terminy_vat26(conn))
+    przesuwane.extend(_terminy_wplat_ppk(conn))
 
+    nieprzesuwane.extend(_terminy_ppk(conn))
     jpk_kr_pd, brak_jpk_kr_pd = _terminy_jpk_kr_pd(cfg, conn)
     przesuwane.extend(jpk_kr_pd)
     braki.extend(brak_jpk_kr_pd)
@@ -1301,9 +1328,11 @@ def terminy_podmiotu(
                     *_terminy_pit4(conn),
                     *_terminy_vat26(conn),
                     *uslugi_podatki_lokalne.terminy(conn),
+                    *_terminy_wplat_ppk(conn),
                 ),
                 terminy_jednorazowe_nieprzesuwane=(
                     *nieprzesuwane,
+                    *_terminy_ppk(conn),
                     *_terminy_vat_r(conn),
                     *uslugi_zmiana_danych.terminy(conn),
                 ),
@@ -1953,6 +1982,9 @@ _KLUCZE_WSPOLNE = frozenset(
         # Progi prezentów z art. 7 ust. 4 ustawy o VAT czyta rejestr VAT obu form.
         rejestr_regul.VAT_PREZENT_LIMIT_ROCZNY_EWIDENCJA,
         rejestr_regul.VAT_PREZENT_LIMIT_JEDNOSTKOWY,
+        # Wpłaty PPK dotyczą pracowników obu form (płatnik JDG i spółka), a stawki są bezterminowe.
+        rejestr_regul.PPK_WPLATA_PRACODAWCY_STAWKA,
+        rejestr_regul.PPK_WPLATA_UCZESTNIKA_STAWKA,
         # Stawki VAT z art. 146ef ust. 1 ustawy o VAT są takie same dla JDG i spółki.
         rejestr_regul.VAT_STAWKA_PODSTAWOWA,
         rejestr_regul.VAT_STAWKA_OBNIZONA_8,

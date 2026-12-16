@@ -355,6 +355,14 @@ FGSP_STAWKA = "fgsp_stawka"
 #: Roczny limit dochodu/przychodu dla Małego ZUS Plus (art. 18c ust. 1
 #: i ust. 7 u.s.u.s.), proporcjonalny do dni prowadzenia działalności.
 ZUS_MZP_LIMIT_ROCZNEJ_BAZY = "zus_mzp_limit_rocznej_bazy"
+#: Wpłata podstawowa PPK finansowana przez podmiot zatrudniający (art. 26 ust. 1
+#: ustawy o pracowniczych planach kapitałowych): 1,5% wynagrodzenia, czyli podstawy
+#: wymiaru E/R (art. 2 pkt 40 tej ustawy).
+PPK_WPLATA_PRACODAWCY_STAWKA = "ppk_wplata_pracodawcy_stawka"
+#: Wpłata podstawowa PPK finansowana przez uczestnika (art. 27 ust. 1): 2% wynagrodzenia.
+#: Obniżenie do 0,5% (art. 27 ust. 2) wymaga deklaracji, której program nie przyjmuje.
+PPK_WPLATA_UCZESTNIKA_STAWKA = "ppk_wplata_uczestnika_stawka"
+
 #: Próg nadpłaty, powyżej którego korekta deklaracji składa się z pisemnym
 #: uzasadnieniem przyczyn korekty (art. 81 § 2b OP). Czyta go wyłącznie
 #: `podatki/korekta.py`. Zakres INFORMACYJNY: kwota decyduje o przyjęciu
@@ -1922,6 +1930,37 @@ REGULY: tuple[Regula, ...] = (
             Podstawa("MP/2026/642", "pkt 2"),
         ),
     ),
+    # Stawki wpłat PPK są w ustawie, nie w ogłoszeniu, więc okno bezterminowe. Ustawa wchodzi
+    # w życie 1.01.2019 (art. 144); od tej daty wpłata podstawowa wynosi 1,5% (art. 26 ust. 1).
+    Regula(
+        klucz=PPK_WPLATA_PRACODAWCY_STAWKA,
+        wartosc=Decimal("0.015"),
+        obowiazuje_od=date(2019, 1, 1),
+        obowiazuje_do=None,
+        zrodlo=(
+            "art. 26 ust. 1 ustawy o pracowniczych planach kapitałowych (Dz.U. 2026 poz. 192, "
+            "t.j.): wpłata podstawowa finansowana przez podmiot zatrudniający wynosi 1,5% "
+            "wynagrodzenia (art. 2 pkt 40: podstawa wymiaru E/R bez limitu 30-krotności). "
+            "Wpłaty finansowane przez podmiot zatrudniający nie wchodzą do podstawy E/R (art. 26 ust. 5)"
+        ),
+        podstawy=(
+            Podstawa("DU/2018/2215", "art. 26 ust. 1"),
+        ),
+    ),
+    Regula(
+        klucz=PPK_WPLATA_UCZESTNIKA_STAWKA,
+        wartosc=Decimal("0.02"),
+        obowiazuje_od=date(2019, 1, 1),
+        obowiazuje_do=None,
+        zrodlo=(
+            "art. 27 ust. 1 ustawy o pracowniczych planach kapitałowych (Dz.U. 2026 poz. 192, "
+            "t.j.): wpłata podstawowa finansowana przez uczestnika PPK wynosi 2% wynagrodzenia; "
+            "potrącana z wynagrodzenia po opodatkowaniu (art. 27 ust. 9)"
+        ),
+        podstawy=(
+            Podstawa("DU/2018/2215", "art. 27 ust. 1"),
+        ),
+    ),
     Regula(
         klucz=KOREKTA_PROG_UZASADNIENIA,
         wartosc=Decimal("10000"),
@@ -2225,6 +2264,14 @@ GDZIE_SZUKAC: dict[str, str] = {
     RYCZALT_STAWKA_PKT_5: "art. 12 ust. 1 pkt 5 ustawy o zryczałtowanym podatku dochodowym (stawka 8,5%)",
     RYCZALT_STAWKA_PKT_6: "art. 12 ust. 1 pkt 6 ustawy o zryczałtowanym podatku dochodowym (stawka 5,5%)",
     RYCZALT_STAWKA_PKT_7: "art. 12 ust. 1 pkt 7 ustawy o zryczałtowanym podatku dochodowym (stawka 3%)",
+    PPK_WPLATA_PRACODAWCY_STAWKA: (
+        "art. 26 ust. 1 ustawy o pracowniczych planach kapitałowych (wpłata podstawowa "
+        "podmiotu zatrudniającego, 1,5%)"
+    ),
+    PPK_WPLATA_UCZESTNIKA_STAWKA: (
+        "art. 27 ust. 1 ustawy o pracowniczych planach kapitałowych (wpłata podstawowa "
+        "uczestnika, 2%)"
+    ),
     ODSETEKI_HANDLOWE_STOPA: (
         "obwieszczenie w sprawie wysokości odsetek ustawowych za "
         "opóźnienie w transakcjach handlowych (Monitor Polski, na "
