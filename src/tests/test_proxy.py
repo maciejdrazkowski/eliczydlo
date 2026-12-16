@@ -26,7 +26,7 @@ from eliczydlo.proxy import __main__ as proxy_main
 from eliczydlo.proxy.serwer import ListaDomen, Proxy, adres_publiczny, wczytaj_liste_domen
 
 HASLO = "p@ss:wo rd%"
-DOMENY = wczytaj_liste_domen("api-test.ksef.mf.gov.pl\nwl-api.mf.gov.pl\n")
+DOMENY = wczytaj_liste_domen("api-test.ksef.mf.gov.pl\nwykazpodatnikowvat.mf.gov.pl\n")
 DEPLOY = Path(__file__).resolve().parents[2] / "deploy"
 
 
@@ -99,7 +99,7 @@ def test_domena_spoza_listy_403_bez_polaczenia():
 
 
 def test_niedozwolony_port_403():
-    odpowiedz, proby = asyncio.run(_rozmowa(_connect("wl-api.mf.gov.pl:80", _auth())))
+    odpowiedz, proby = asyncio.run(_rozmowa(_connect("wykazpodatnikowvat.mf.gov.pl:80", _auth())))
     assert odpowiedz.startswith(b"HTTP/1.1 403 ")
     assert proby == []
 
@@ -137,14 +137,14 @@ def test_brak_albo_zle_haslo_407_przed_lista_domen(naglowek):
     ],
 )
 def test_adres_prywatny_po_rozwiazaniu_nazwy_403(adresy):
-    odpowiedz, proby = asyncio.run(_rozmowa(_connect("wl-api.mf.gov.pl:443", _auth()), adresy=adresy))
+    odpowiedz, proby = asyncio.run(_rozmowa(_connect("wykazpodatnikowvat.mf.gov.pl:443", _auth()), adresy=adresy))
     assert odpowiedz.startswith(b"HTTP/1.1 403 ")
     assert proby == []
 
 
 def test_metoda_inna_niz_connect_405():
     odpowiedz, proby = asyncio.run(
-        _rozmowa(b"GET http://wl-api.mf.gov.pl/ HTTP/1.1\r\nHost: wl-api.mf.gov.pl\r\n" + _auth() + b"\r\n")
+        _rozmowa(b"GET http://wykazpodatnikowvat.mf.gov.pl/ HTTP/1.1\r\nHost: wykazpodatnikowvat.mf.gov.pl\r\n" + _auth() + b"\r\n")
     )
     assert odpowiedz.startswith(b"HTTP/1.1 405 ")
     assert proby == []
@@ -157,7 +157,7 @@ def test_adres_publiczny():
         assert not adres_publiczny(prywatny), prywatny
 
 
-@pytest.mark.parametrize("wpis", ["*.mf.gov.pl", "http://wl-api.mf.gov.pl", "a b", "host:x", "host:70000"])
+@pytest.mark.parametrize("wpis", ["*.mf.gov.pl", "http://wykazpodatnikowvat.mf.gov.pl", "a b", "host:x", "host:70000"])
 def test_zly_wpis_listy_domen_to_blad(wpis):
     with pytest.raises(ValueError):
         wczytaj_liste_domen(wpis)
@@ -245,7 +245,7 @@ def test_wzorzec_z_kropka_koncowa_przechodzi_po_normalizacji():
     [
         ("taxdocumentstorage07.blob.core.windows.net", "mf-magazyn-jpk"),
         ("taxdocumentstorage07tst.blob.core.windows.net", "mf-magazyn-jpk-tst"),
-        ("wl-api.mf.gov.pl", None),
+        ("wykazpodatnikowvat.mf.gov.pl", None),
     ],
 )
 def test_wzorzec_hosta_nazywa_wzorzec_z_listy(host, nazwa):
@@ -327,7 +327,7 @@ def test_lista_domen_z_deploy_to_hosty_z_kodu():
         "api-demo.ksef.mf.gov.pl": frozenset({443}),
         "e-dokumenty.mf.gov.pl": frozenset({443}),
         "test-e-dokumenty.mf.gov.pl": frozenset({443}),
-        "wl-api.mf.gov.pl": frozenset({443}),
+        "wykazpodatnikowvat.mf.gov.pl": frozenset({443}),
         "api.github.com": frozenset({443}),
         "api.nbp.pl": frozenset({443}),
         "wyszukiwarkaregontest.stat.gov.pl": frozenset({443}),
@@ -340,7 +340,7 @@ def test_lista_domen_z_deploy_to_hosty_z_kodu():
 
 def test_main_odmawia_bez_poswiadczenia(tmp_path, monkeypatch, capsys):
     lista = tmp_path / "domeny.txt"
-    lista.write_bytes(b"wl-api.mf.gov.pl\n")
+    lista.write_bytes(b"wykazpodatnikowvat.mf.gov.pl\n")
     monkeypatch.delenv("CREDENTIALS_DIRECTORY", raising=False)
     assert proxy_main.main(["--domeny", str(lista)]) == 1
     assert "CREDENTIALS_DIRECTORY" in capsys.readouterr().err
@@ -354,7 +354,7 @@ def test_main_odmawia_bez_poswiadczenia(tmp_path, monkeypatch, capsys):
 def test_main_odmawia_bez_gniazda_od_systemd(tmp_path, monkeypatch, capsys):
     """Bez aktywacji gniazdem proxy nie otwiera żadnego portu samo."""
     lista = tmp_path / "domeny.txt"
-    lista.write_bytes(b"wl-api.mf.gov.pl\n")
+    lista.write_bytes(b"wykazpodatnikowvat.mf.gov.pl\n")
     monkeypatch.setenv("CREDENTIALS_DIRECTORY", str(tmp_path))
     (tmp_path / "proxy_haslo").write_bytes(b"sekret\n")
     monkeypatch.delenv("LISTEN_FDS", raising=False)
@@ -380,7 +380,7 @@ def katalog_krotki():
 
 def _proxy_jak_z_systemd(nasluch: socket.socket, katalog: Path) -> subprocess.Popen[bytes]:
     """`python -m eliczydlo.proxy` z gniazdem na deskryptorze 3 i LISTEN_PID/LISTEN_FDS, jak od systemd."""
-    (katalog / "domeny.txt").write_bytes(b"wl-api.mf.gov.pl\n")
+    (katalog / "domeny.txt").write_bytes(b"wykazpodatnikowvat.mf.gov.pl\n")
     (katalog / "proxy_haslo").write_bytes(HASLO.encode() + b"\n")
     srodowisko = {
         **os.environ,

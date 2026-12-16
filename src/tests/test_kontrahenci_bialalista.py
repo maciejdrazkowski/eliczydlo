@@ -81,12 +81,12 @@ def test_blad_sieci_zwraca_wynik_z_ostrzezeniem_nie_rzuca_wyjatku():
 
 @pytest.mark.siec_test
 def test_realny_e2e_wlasny_nip_niezarejestrowany_na_biale_liste():
-    """Realne zapytanie do wl-api.mf.gov.pl dla naszego NIP-u
+    """Realne zapytanie do wykazpodatnikowvat.mf.gov.pl dla naszego NIP-u
     (1122003017) — firma NIE jest zarejestrowana jako VAT czynny
     (VAT-R jeszcze niezłożony), więc oczekiwany status to cokolwiek
     innego niż 'Czynny' (typowo 'Niezarejestrowany')."""
     wynik = bialalista.sprawdz("1122003017", date.today())
-    assert wynik.blad is None, f"Zapytanie do wl-api.mf.gov.pl nie powiodło się: {wynik.blad}"
+    assert wynik.blad is None, f"Zapytanie do wykazpodatnikowvat.mf.gov.pl nie powiodło się: {wynik.blad}"
     assert wynik.znaleziony is True
     assert wynik.status_vat != "Czynny"
     assert len(wynik.ostrzezenia) == 1
