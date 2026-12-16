@@ -2255,9 +2255,11 @@ _KLUCZE_OSOBY_FIZYCZNEJ = frozenset(
 #: Klucze, które liczy SPÓŁKA: stawki CIT, progi i limity strat CIT oraz progi
 #: ustawy o rachunkowości, według których spółka ustala swój status jednostki i
 #: obowiązek badania. `podatki.cit` i `uslugi.ksiegi` czytają je wprost z rejestru,
-#: nie przez moduł stawek roku.
+#: nie przez moduł stawek roku. Termin CRBR liczy tylko spółka: JDG nie jest podmiotem z art. 58
+#: ustawy o przeciwdziałaniu praniu pieniędzy.
 _KLUCZE_SPOLKI = frozenset(
     {
+        rejestr_regul.CRBR_TERMIN_DNI_ROBOCZYCH,
         rejestr_regul.CIT_STAWKA_PODSTAWOWA,
         rejestr_regul.CIT_STAWKA_OBNIZONA,
         rejestr_regul.CIT_LIMIT_PRZYCHODOW_EURO,
