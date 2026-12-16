@@ -270,7 +270,7 @@ def _dzielo_bez_tytulu_na_liscie(cfg, conn, kontekst) -> None:
     _umowa(cfg, conn, kontekst, obowiazuje_od_tekst="2026-12-01")
     dzielo = _umowa(
         cfg, conn, kontekst, imie="Ewa", nazwisko="Dzielo", pesel=PESEL_DZIELO,
-        rodzaj="umowa_o_dzielo", kod_tytulu=None, kup="procent20",
+        rodzaj="umowa_o_dzielo", kod_tytulu=None, kup="procent20", dzielo_na_rzecz_pracodawcy=False,
     )
     lista_id = _lista(cfg, conn, kontekst)
     uslugi_place.dodaj_pozycje_listy_plac(

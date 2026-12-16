@@ -34,7 +34,7 @@ _RODZAJE = (
     ("umowa_o_dzielo", "Umowa o dzieło"),
 )
 _ODPLATNOSC = (("tak", "Tak, wypłacana"), ("nie", "Nie, nieodpłatna"))
-_ZARZAD_INNY = (("tak", "Tak"), ("nie", "Nie"))
+_TAK_NIE = (("tak", "Tak"), ("nie", "Nie"))
 _KODY = (
     ("011000", "011000 — umowa o pracę"),
     ("041100", "041100 — umowa zlecenia"),
@@ -113,9 +113,8 @@ def _opcje_kup_z_uslugi() -> tuple[tuple[str, str, str], ...]:
     return tuple((kup, etykieta, " ".join(dla[kup])) for kup, etykieta in _KUP)
 
 
-def _zarzad_z_formularza(wartosc: str) -> bool | None:
-    """Pole „członek zarządu u innego płatnika”: brak wyboru to `None`, a usługa odmawia,
-    gdy go brak przy powołaniu."""
+def _tak_nie_z_formularza(wartosc: str) -> bool | None:
+    """Pole tak/nie formularza: brak wyboru to `None`. Usługa decyduje, czy go brak jest odmową."""
     return {"tak": True, "nie": False}.get(wartosc)
 
 
@@ -196,7 +195,8 @@ def kartoteka_placowa(request: Request) -> Response:
             "opcje_odplatnosci": _ODPLATNOSC,
             "opcje_kodu": _KODY,
             "opcje_kup": _opcje_kup_z_uslugi(),
-            "opcje_zarzadu_inny": _ZARZAD_INNY,
+            "opcje_zarzadu_inny": _TAK_NIE,
+            "opcje_dzielo_na_rzecz": _TAK_NIE,
             "opcje_pit2": _PIT2,
             "opcje_prawo_emerytury_renty": _PRAWO_EMERYTURY_RENTY,
             "opcje_zwolnienia_art21": _ZWOLNIENIE_ART21,
@@ -236,6 +236,7 @@ def dodaj_umowe(
     pit2_platnikow: str = Form("1"),
     wniosek_31c: str = Form("nie"),
     zarzad_inny_platnik: str = Form(""),
+    dzielo_na_rzecz_pracodawcy: str = Form(""),
     ppk: str = Form(""),
     obowiazuje_od: str = Form(""),
     obowiazuje_do: str = Form(""),
@@ -278,7 +279,8 @@ def dodaj_umowe(
             pit2=pit2 == "tak",
             pit2_platnikow=int(pit2_platnikow or "1"),
             wniosek_31c=wniosek_31c == "tak",
-            zarzad_inny_platnik=_zarzad_z_formularza(zarzad_inny_platnik),
+            zarzad_inny_platnik=_tak_nie_z_formularza(zarzad_inny_platnik),
+            dzielo_na_rzecz_pracodawcy=_tak_nie_z_formularza(dzielo_na_rzecz_pracodawcy),
             ppk=ppk,
             dobrowolne_chorobowe=bool(dobrowolne_chorobowe),
             oswiadczenie=oswiadczenie or None,
@@ -312,6 +314,7 @@ def skoryguj_umowe(
     pit2_platnikow: str = Form("1"),
     wniosek_31c: str = Form("nie"),
     zarzad_inny_platnik: str = Form(""),
+    dzielo_na_rzecz_pracodawcy: str = Form(""),
     ppk: str = Form(""),
     obowiazuje_od: str = Form(""),
     obowiazuje_do: str = Form(""),
@@ -347,7 +350,8 @@ def skoryguj_umowe(
             pit2=pit2 == "tak",
             pit2_platnikow=int(pit2_platnikow or "1"),
             wniosek_31c=wniosek_31c == "tak",
-            zarzad_inny_platnik=_zarzad_z_formularza(zarzad_inny_platnik),
+            zarzad_inny_platnik=_tak_nie_z_formularza(zarzad_inny_platnik),
+            dzielo_na_rzecz_pracodawcy=_tak_nie_z_formularza(dzielo_na_rzecz_pracodawcy),
             ppk=ppk,
             dobrowolne_chorobowe=bool(dobrowolne_chorobowe),
             oswiadczenie=oswiadczenie or None,

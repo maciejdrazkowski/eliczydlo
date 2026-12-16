@@ -7,7 +7,9 @@ PIT-8AR nie wynika z listy płac, więc `pit8ar.py` zapisuje i czyta wpisane prz
 ## Pracownicze plany kapitałowe (PPK)
 
 - Rodzaj wpłaty w umowie: `kartoteka.PPK_ZNANE` to `nie_uczestniczy` i `uczestniczy`. Wpłaty liczy program tylko dla umowy o pracę; przy innym rodzaju `uczestniczy` jest odmową.
-- Wpłata podstawowa pracodawcy 1,5 % (art. 26 ust. 1 ustawy o PPK) jest przychodem pracownika: wchodzi do przychodu w PIT-11 i do podstawy zaliczki, a w limicie zwolnienia z art. 21 ust. 1 pkt 148 i 152–154 stoi obok wynagrodzenia. Nie wchodzi do podstawy składek ZUS.
+- Wpłata podstawowa pracodawcy 1,5 % (art. 26 ust. 1 ustawy o PPK) jest kosztem pracodawcy na liście, w której została policzona. Przychodem pracownika jest w miesiącu przekazania wpłaty do instytucji finansowej (art. 11 ust. 1 i art. 12 ust. 1 ustawy o PIT). Ten przychód wchodzi do listy z wypłatą w tym miesiącu: do zaliczki, do limitu zwolnienia z art. 21 ust. 1 pkt 148 i 152–154 oraz do PIT-11 roku tej wypłaty. Nie wchodzi do podstawy składek ZUS.
+- Dzień przekazania wpłat listy wpisuje się po jej zatwierdzeniu: `place lista przekazanie-ppk --lista N --data RRRR-MM-DD`, w oknie i na stronie tak samo. Bez wpisu program przyjmuje termin z ustawy (art. 28 ust. 4), czyli miesiąc po wypłacie. Dzień w miesiącu wypłaty albo wcześniej jest odmową: zatwierdzona lista tego miesiąca się nie przelicza. Przychód z jednej wpłaty wchodzi do jednej listy; zatwierdzenie listy odmawia, gdy lista następnego miesiąca już istnieje albo gdy umowa z przychodem nie ma na niej pozycji (wtedy dopisz pozycję z brutto 0, a bez wynagrodzenia w tym miesiącu program odmawia z powodu gotówki na zaliczkę).
+- Listy sprzed migracji 0217 wliczają wpłatę w miesiącu wypłaty, jak wcześniej, i nie przyjmują dnia przekazania.
 - Wpłata podstawowa uczestnika 2 % (art. 27 ust. 1) jest potrącana z wynagrodzenia po opodatkowaniu (art. 27 ust. 9): nie zmienia zaliczki, tylko zmniejsza netto.
 - Program nie liczy obniżenia wpłaty uczestnika do 0,5 % (art. 27 ust. 2) ani wpłat dodatkowych; ich deklaracji nie przyjmuje.
 - Termin wpłat: do 15. dnia miesiąca następującego po miesiącu wypłaty (art. 28 ust. 4). Terminarz (`terminarz/model.py`, `termin_wplat_ppk`) przesuwa go na dzień roboczy.
@@ -17,6 +19,7 @@ PIT-8AR nie wynika z listy płac, więc `pit8ar.py` zapisuje i czyta wpisane prz
 ## Umowa o dzieło i zasiłek płatnika
 
 - Umowa o dzieło bez związku z własnym pracodawcą nie ma kodu tytułu i nie ma składek. Jej pozycja idzie do PIT-4R (zaliczka) i PIT-11, nie do DRA ani RCA. Dzieło z własnym pracodawcą (art. 8 ust. 2a ustawy o systemie ubezpieczeń społecznych) program odmawia przy zapisie, bo kartoteka płatnika zna umowę o pracę tej osoby.
+- Drugi przypadek z art. 8 ust. 2a, czyli dzieło z innym podmiotem wykonywane na rzecz własnego pracodawcy wykonawcy, płatnik nie widzi w swojej kartotece, więc pyta wykonawcę. Pole `dzielo_na_rzecz_pracodawcy` (migracja 0219, tabela `umowa_placowa`) jest wymaganą odpowiedzią przy zapisie i korekcie umowy o dzieło. „Tak” nie blokuje zapisu, ale odmawia pozycji listy i jej zatwierdzeniu z komunikatem, że takie dzieło rozlicza pracodawca jako stosunek pracy. Brak odpowiedzi w umowie sprzed migracji odmawia zatwierdzenia listy z poleceniem `place umowa skoryguj --id N --dzielo-na-rzecz-pracodawcy tak|nie`.
 - Zasiłek płatnika (kody 311, 319, 327 w RSA) wchodzi do przychodu pozycji. Zasiłek macierzyński zwalnia się z art. 21 ust. 1 pkt 148 lit. e (osoba do 26. roku życia) albo z pkt 152–154 lit. d, w tym samym rocznym limicie 85 528 zł co wynagrodzenie; zwolnienie idzie po wynagrodzeniu i wpłacie PPK. Zasiłek chorobowy (313) i pozostałe nie są zwolnione.
 - Pozycja z zasiłkiem płatnika może mieć brutto 0, gdy cała należność za miesiąc to zasiłek.
 

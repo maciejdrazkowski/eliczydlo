@@ -4,12 +4,11 @@ Tabele z migracji 0172: `cit_strata` (strata roku powstania, wpisana przez czło
 albo zapisana po zamknięciu roku) i `cit_odliczenie_straty` (kwota odliczona w roku).
 Jedno odliczenie na rok i stratę.
 
-Limity z rejestru reguł (`CIT_STRATA_*`): w roku najwyżej 50% straty (pkt 1) albo
-jednorazowo najwyżej 5 000 000 zł (pkt 2), a odliczenie w ciągu pięciu lat po roku
-powstania. Ustawa daje „albo”: strata ma jeden z tych dwóch sposobów. Odliczenie roczne
-za rok X wyklucza jednorazowe za późniejszy rok, a jednorazowe wyklucza roczne za rok
-wcześniejszy. Wynik nie zależy od kolejności wpisów. Po jednorazowym nieodliczona reszta
-rozlicza się w kolejnych latach okresu, w każdym najwyżej 50% straty, aż do wyczerpania.
+Limity z rejestru reguł (`CIT_STRATA_*`): w roku najwyżej 50% straty (pkt 1), a jednorazowo
+najwyżej 5 000 000 zł (pkt 2), i to raz dla danej straty. Obie drogi wolno łączyć w dowolnej
+kolejności lat okresu, a odliczenie jest możliwe w ciągu pięciu lat po roku powstania. Po
+jednorazowym nieodliczona reszta rozlicza się w kolejnych latach, w każdym najwyżej 50% straty,
+aż do wyczerpania. Suma odliczeń nie przekracza straty.
 
 Kwota odliczenia zawsze mieści się w dochodzie roku. Tę kontrolę robi generator
 zeznania (`uslugi.cit8`), bo tu nie ma dochodu."""
@@ -97,21 +96,19 @@ def odliczenia_roku(conn: sqlite3.Connection, rok: int) -> tuple[tuple[Strata, D
 
 def maks_odliczenie(strata: Strata, istniejace: Sequence[Odliczenie], rok: int, *, jednorazowe: bool) -> Decimal:
     """Najwyższa kwota, jaką wolno odliczyć za `rok` przy `istniejących` odliczeniach tej straty
-    (innych lat). Zero, gdy nic nie wolno: rok poza oknem, strata wyczerpana, jednorazowe przy
-    jakimkolwiek wcześniejszym odliczeniu, roczne za rok przed jednorazowym."""
+    (innych lat). Zero, gdy nic nie wolno: rok poza oknem, strata wyczerpana, a jednorazowe, gdy
+    ta strata ma już swoje jednorazowe odliczenie."""
     udzial, limit, lata = reguly(rok)
     if not strata.rok_powstania < rok <= strata.rok_powstania + lata:
-        return _ZERO
-    if not jednorazowe and any(o.jednorazowe and o.rok > rok for o in istniejace):
         return _ZERO
     pozostalo = strata.kwota - sum((o.kwota for o in istniejace), _ZERO)
     if pozostalo <= _ZERO:
         return _ZERO
     if jednorazowe:
-        if istniejace:
+        if any(o.jednorazowe for o in istniejace):
             return _ZERO
         return min(limit, pozostalo)
-    # Po jednorazowym to jest reszta z pkt 2, z tym samym limitem 50% pierwotnej straty.
+    # Limit 50% liczy się od pierwotnej straty, także gdy część straty poszła już jednorazowo.
     polowa = (strata.kwota * udzial).quantize(_GROSZ, rounding=ROUND_DOWN)
     return min(polowa, pozostalo)
 
@@ -134,20 +131,12 @@ def sprawdz_odliczenie(
             f"pozwala na {lata} kolejnych lat po roku powstania.",
             kod="podatki.cit_strata_poza_okresem",
         )
-    if jednorazowe and istniejace:
+    if jednorazowe and any(o.jednorazowe for o in istniejace):
+        pierwsze = next(o for o in istniejace if o.jednorazowe)
         raise PodatkiError(
-            f"Strata z {strata.rok_powstania} ma już odliczenia za inne lata. Jednorazowe odliczenie "
-            "(art. 7 ust. 5 pkt 2) jest możliwe tylko jako pierwsze odliczenie tej straty, bo ustawa daje "
-            "albo pkt 1, albo pkt 2.",
-            kod="podatki.cit_strata_jednorazowe_po_odliczeniu",
-        )
-    jednorazowe_pozniej = [o for o in istniejace if o.jednorazowe and o.rok > rok]
-    if not jednorazowe and jednorazowe_pozniej:
-        raise PodatkiError(
-            f"Odliczenie za {rok} do 50% straty z {strata.rok_powstania} jest niedopuszczalne: ta strata "
-            f"ma już jednorazowe odliczenie za {jednorazowe_pozniej[0].rok}. Art. 7 ust. 5 daje albo pkt 1, "
-            "albo pkt 2, a po jednorazowym wolno odliczać tylko reszty w latach następnych.",
-            kod="podatki.cit_strata_zwykle_przed_jednorazowym",
+            f"Strata z {strata.rok_powstania} ma już jednorazowe odliczenie za {pierwsze.rok}. "
+            "Jednorazowe odliczenie (art. 7 ust. 5 pkt 2) można wykorzystać raz dla jednej straty.",
+            kod="podatki.cit_strata_jednorazowe_drugi_raz",
         )
     dopuszczalna = maks_odliczenie(strata, istniejace, rok, jednorazowe=jednorazowe)
     if kwota > dopuszczalna:

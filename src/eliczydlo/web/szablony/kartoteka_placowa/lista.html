@@ -58,6 +58,7 @@
       {{ wybierz_kup(opcje_kup) }}
       {{ pole("wymiar_etatu", "Wymiar etatu (tylko umowa o pracę, wymagane)", wymagane=False, podpowiedz="licznik/mianownik, np. 1/2") }}
       {{ wybierz("zarzad_inny_platnik", "Członek zarządu także u innego płatnika (tylko powołanie)", opcje_zarzadu_inny, wymagane=False) }}
+      {{ wybierz("dzielo_na_rzecz_pracodawcy", "Dzieło wykonywane na rzecz własnego pracodawcy (tylko umowa o dzieło, wymagane)", opcje_dzielo_na_rzecz, wymagane=False) }}
       {{ wybierz("pit2", "PIT-2", opcje_pit2) }}
       {{ wybierz("pit2_platnikow", "PIT-2: liczba płatników", opcje_pit2_platnikow, wymagane=False) }}
       {{ wybierz("wniosek_31c", "Wniosek o niepobieranie zaliczek (art. 31c)", opcje_wniosek_31c, wymagane=False) }}
@@ -82,6 +83,7 @@
       {{ wybierz_kup(opcje_kup, prefiks="skoryguj-") }}
       {{ pole("wymiar_etatu", "Wymiar etatu (tylko umowa o pracę, wymagane)", wymagane=False, prefiks="skoryguj-", podpowiedz="licznik/mianownik, np. 1/2") }}
       {{ wybierz("zarzad_inny_platnik", "Członek zarządu także u innego płatnika (tylko powołanie)", opcje_zarzadu_inny, prefiks="skoryguj-", wymagane=False) }}
+      {{ wybierz("dzielo_na_rzecz_pracodawcy", "Dzieło wykonywane na rzecz własnego pracodawcy (tylko umowa o dzieło, wymagane)", opcje_dzielo_na_rzecz, prefiks="skoryguj-", wymagane=False) }}
       {{ wybierz("pit2", "PIT-2", opcje_pit2, prefiks="skoryguj-") }}
       {{ wybierz("pit2_platnikow", "PIT-2: liczba płatników", opcje_pit2_platnikow, prefiks="skoryguj-", wymagane=False) }}
       {{ wybierz("wniosek_31c", "Wniosek o niepobieranie zaliczek (art. 31c)", opcje_wniosek_31c, prefiks="skoryguj-", wymagane=False) }}

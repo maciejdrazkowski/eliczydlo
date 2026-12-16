@@ -168,6 +168,7 @@ def lista_plac(request: Request, lista: str = Query("")) -> Response:
             "token_ewidencja": operacje.nowy_token(),
             "token_ekwiwalent": operacje.nowy_token(),
             "token_zatwierdz": operacje.nowy_token(),
+            "token_przekazanie_ppk": operacje.nowy_token(),
             "token_zaksieguj": operacje.nowy_token(),
         },
     )
@@ -367,6 +368,35 @@ def zapisz_ekwiwalent(
         EKRAN,
         operacja="lista_plac_ekwiwalent",
         tytul="Ekwiwalent za urlop na liście płac",
+        token=token_operacji,
+        wykonaj=wykonaj,
+        odswiez=EKRAN.sciezka,
+    )
+
+
+@router.post(f"{EKRAN.sciezka}/przekazanie-ppk")
+def przekazanie_ppk_listy(
+    request: Request,
+    token_operacji: str = Form(""),
+    lista_id: str = Form(""),
+    data_przekazania: str = Form(""),
+) -> Response:
+    def wykonaj(kon: KontekstEkranu) -> str:
+        lid = _id(lista_id, "lista płac")
+        polecenia.ustaw_przekazanie_ppk_listy(
+            kon.cfg,
+            kon.conn,
+            kontekst=kon.kontekst(f"strona: przekazanie PPK listy płac nr {lid}"),
+            lista_id=lid,
+            data_tekst=data_przekazania,
+        )
+        return f"Zapisano przekazanie PPK listy płac nr {lid}: {data_przekazania.strip()}."
+
+    return uruchom(
+        request,
+        EKRAN,
+        operacja="lista_plac_przekazanie_ppk",
+        tytul="Przekazanie wpłat PPK",
         token=token_operacji,
         wykonaj=wykonaj,
         odswiez=EKRAN.sciezka,

@@ -1,7 +1,7 @@
 """Straty CIT z lat ubiegłych w bazie: zapis, odliczenie i odmowy usługi (art. 7 ust. 5 ustawy o CIT).
 
-Liczby ręcznie z przepisu: w roku najwyżej 50% straty (pkt 1), albo jednorazowo do 5 000 000 zł
-(pkt 2), a odliczenie w ciągu pięciu kolejnych lat po roku powstania. Odmowa idzie przed zapisem,
+Liczby ręcznie z przepisu: w roku najwyżej 50% straty (pkt 1), a jednorazowo do 5 000 000 zł raz dla
+straty (pkt 2), obie drogi w dowolnej kolejności, a odliczenie w ciągu pięciu kolejnych lat po roku powstania. Odmowa idzie przed zapisem,
 więc przy odmowie tabela `cit_odliczenie_straty` zostaje pusta.
 
 Limit 50% nie zależy od dochodu roku odliczenia: dochód sprawdza generator zeznania
@@ -127,27 +127,37 @@ def test_po_jednorazowym_reszta_w_kolejnych_latach(spolka):
     ).fetchall() == [(2027, 500000000, 1), (2028, 600000000, 0), (2029, 100000000, 0)]
 
 
-def test_jednorazowe_po_rocznym_odmowa_bez_zapisu(spolka):
-    # Odliczenie roczne 1 000 zł za 2027 r. wyklucza jednorazowe za 2028 r. (art. 7 ust. 5: albo pkt 1, albo pkt 2).
+def test_jednorazowe_po_rocznym_przechodzi(spolka):
+    # Odliczenie roczne 1 000 zł za 2027 r. nie wyklucza jednorazowego za 2028 r.: jednorazowe do 5 000 000 zł.
     conn, cfg = spolka
     _zapisz(conn, cfg, 2026, "12000000,00")
     _odlicz(conn, cfg, rok_powstania=2026, rok=2027, kwota="1000,00")
+    _odlicz(conn, cfg, rok_powstania=2026, rok=2028, kwota="5000000,00", jednorazowe=True)
+    assert conn.execute(
+        "SELECT rok, kwota_grosze, jednorazowe FROM cit_odliczenie_straty ORDER BY rok"
+    ).fetchall() == [(2027, 100000, 0), (2028, 500000000, 1)]
+
+
+def test_drugie_jednorazowe_odmowa_bez_zapisu(spolka):
+    conn, cfg = spolka
+    _zapisz(conn, cfg, 2026, "12000000,00")
+    _odlicz(conn, cfg, rok_powstania=2026, rok=2027, kwota="5000000,00", jednorazowe=True)
     with pytest.raises(PodatkiError) as blad:
         _odlicz(conn, cfg, rok_powstania=2026, rok=2028, kwota="5000000,00", jednorazowe=True)
-    assert blad.value.kod == "podatki.cit_strata_jednorazowe_po_odliczeniu"
+    assert blad.value.kod == "podatki.cit_strata_jednorazowe_drugi_raz"
     assert _liczba_odliczen(conn) == 1
 
 
-def test_roczne_za_wczesniejszy_rok_po_jednorazowym_odmowa_bez_zapisu(spolka):
+def test_roczne_za_wczesniejszy_rok_po_jednorazowym_przechodzi(spolka):
     # Strata 8 000 000 zł z 2025 r., jednorazowo 3 000 000 zł za 2028 r., potem roczne 1 000 000 zł
-    # za 2026 r. (wpis w odwrotnej kolejności): art. 7 ust. 5 to „albo”, więc odmowa bez zapisu.
+    # za 2026 r. (wpis w odwrotnej kolejności): 50% straty to 4 000 000 zł, więc mieści się.
     conn, cfg = spolka
     _zapisz(conn, cfg, 2025, "8000000,00")
     _odlicz(conn, cfg, rok_powstania=2025, rok=2028, kwota="3000000,00", jednorazowe=True)
-    with pytest.raises(PodatkiError) as blad:
-        _odlicz(conn, cfg, rok_powstania=2025, rok=2026, kwota="1000000,00")
-    assert blad.value.kod == "podatki.cit_strata_zwykle_przed_jednorazowym"
-    assert _liczba_odliczen(conn) == 1
+    _odlicz(conn, cfg, rok_powstania=2025, rok=2026, kwota="1000000,00")
+    assert conn.execute(
+        "SELECT rok, kwota_grosze, jednorazowe FROM cit_odliczenie_straty ORDER BY rok"
+    ).fetchall() == [(2026, 100000000, 0), (2028, 300000000, 1)]
 
 
 def test_reszta_po_jednorazowym_w_pozniejszym_roku_przechodzi(spolka):

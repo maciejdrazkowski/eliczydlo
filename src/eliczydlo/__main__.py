@@ -2587,7 +2587,7 @@ def _metoda_kasowa_z_argumentu(wartosc: str | None) -> bool | None:
 
 
 def _polecenie_podatki_zawieszenie(args: argparse.Namespace) -> int:
-    """`podatki zawieszenie dodaj|lista|usun|ustaw-kasowe`: okresy zawieszenia z CEIDG
+    """`podatki zawieszenie dodaj|lista|usun|ustaw-kasowe|kontrahent-powiazany`: okresy zawieszenia z CEIDG
     (`uslugi.zawieszenie`). Odmowy (krótszy niż minimum z rejestru, nakładanie, pracownik w
     umowie) wychodzą jako `BŁĄD:` przed jakimkolwiek zapisem."""
     from eliczydlo.uslugi import zawieszenie as uslugi_zawieszenie
@@ -2623,6 +2623,18 @@ def _polecenie_podatki_zawieszenie(args: argparse.Namespace) -> int:
             print(
                 f"Zapisano odpowiedź dla zawieszenia nr {args.id}: przychody kasowe "
                 f"{args.przychody_kasowe}."
+            )
+        elif args.zawieszenie_polecenie == "kontrahent-powiazany":
+            uslugi_zawieszenie.ustaw_podmiot_powiazany(
+                cfg,
+                conn,
+                _kontekst(cfg, f"podatki zawieszenie kontrahent-powiazany {args.identyfikator}"),
+                identyfikator=args.identyfikator,
+                podmiot_powiazany=args.podmiot_powiazany == "tak",
+            )
+            print(
+                f"Zapisano odpowiedź o powiązaniu kontrahenta {args.identyfikator.strip().upper()}: "
+                f"{args.podmiot_powiazany}."
             )
         else:
             for z in uslugi_zawieszenie.lista(conn):
@@ -10902,7 +10914,7 @@ def _polecenie_place_umowa_dodaj(args: argparse.Namespace) -> int:
     """`place umowa dodaj` — osoba zgłaszana przez płatnika i jej umowa.
     PESEL czyta się z wejścia standardowego, nie z argumentu (jak w
     `podatki profil-ubezpieczonego`): argument zostaje w historii powłoki."""
-    from eliczydlo.uslugi import place as uslugi_place
+    from eliczydlo.klienci import polecenia
 
     pesel = sys.stdin.readline().strip()
     if not pesel:
@@ -10910,7 +10922,7 @@ def _polecenie_place_umowa_dodaj(args: argparse.Namespace) -> int:
         return 1
     cfg, conn = _otworz_baze(args)
     try:
-        nowy_id = uslugi_place.zapisz_umowe_placowa(
+        nowy_id = polecenia.zapisz_umowe_placowa(
             cfg,
             conn,
             kontekst=_kontekst(cfg, "place umowa dodaj"),
@@ -10929,6 +10941,9 @@ def _polecenie_place_umowa_dodaj(args: argparse.Namespace) -> int:
             ppk=args.ppk,
             ppk_rezygnacja_tekst=args.ppk_rezygnacja,
             zarzad_inny_platnik=None if args.zarzad_inny_platnik is None else args.zarzad_inny_platnik == "tak",
+            dzielo_na_rzecz_pracodawcy=None
+            if args.dzielo_na_rzecz_pracodawcy is None
+            else args.dzielo_na_rzecz_pracodawcy == "tak",
             wymiar_etatu=args.wymiar_etatu,
             dobrowolne_chorobowe=args.chorobowe,
             oswiadczenie=args.oswiadczenie,
@@ -11381,11 +11396,11 @@ def _polecenie_place_lista_pozycje(args: argparse.Namespace) -> int:
 
 def _polecenie_place_umowa_skoryguj(args: argparse.Namespace) -> int:
     """`place umowa skoryguj` — zmiana pól umowy. Odmowa, gdy zmiana dotyka okresu rozliczonego w DRA."""
-    from eliczydlo.uslugi import place as uslugi_place
+    from eliczydlo.klienci import polecenia
 
     cfg, conn = _otworz_baze(args)
     try:
-        uslugi_place.skoryguj_umowe_placowa(
+        polecenia.skoryguj_umowe_placowa(
             cfg,
             conn,
             kontekst=_kontekst(cfg, "place umowa skoryguj"),
@@ -11402,6 +11417,9 @@ def _polecenie_place_umowa_skoryguj(args: argparse.Namespace) -> int:
             ppk=args.ppk,
             ppk_rezygnacja_tekst=args.ppk_rezygnacja,
             zarzad_inny_platnik=None if args.zarzad_inny_platnik is None else args.zarzad_inny_platnik == "tak",
+            dzielo_na_rzecz_pracodawcy=None
+            if args.dzielo_na_rzecz_pracodawcy is None
+            else args.dzielo_na_rzecz_pracodawcy == "tak",
             wymiar_etatu=args.wymiar_etatu,
             dobrowolne_chorobowe=args.chorobowe,
             oswiadczenie=args.oswiadczenie,
@@ -11779,6 +11797,27 @@ def _polecenie_place_lista_zaksieguj(args: argparse.Namespace) -> int:
     finally:
         conn.close()
     print(f"Zaksięgowano listę płac nr {args.lista}.")
+    return 0
+
+
+def _polecenie_place_lista_przekazanie_ppk(args: argparse.Namespace) -> int:
+    from eliczydlo.uslugi import place as uslugi_place
+
+    cfg, conn = _otworz_baze(args)
+    try:
+        uslugi_place.ustaw_przekazanie_ppk_listy(
+            cfg,
+            conn,
+            kontekst=_kontekst(cfg, "place lista przekazanie-ppk"),
+            lista_id=args.lista,
+            data_tekst=args.data,
+        )
+    except NieprawidloweDaneError as e:
+        print(f"ODMOWA: {e}")
+        return 1
+    finally:
+        conn.close()
+    print(f"Zapisano dzień przekazania PPK dla listy płac nr {args.lista}: {args.data}.")
     return 0
 
 
@@ -13899,6 +13938,26 @@ def _uruchom(argv: list[str] | None = None) -> int:
         help=(
             "tak: rozliczane metodą kasową, zostają w podstawie składki; nie: wyłączone "
             "z podstawy (art. 81 ust. 2zd pkt 1 ustawy o świadczeniach opieki zdrowotnej)"
+        ),
+    )
+
+    zawieszenie_kontrahent = zawieszenie_sub.add_parser(
+        "kontrahent-powiazany",
+        help="odpowiedz, czy kontrahent jest podmiotem powiązanym (art. 23m ust. 1 pkt 4 PIT)",
+    )
+    zawieszenie_kontrahent.add_argument(
+        "--identyfikator",
+        required=True,
+        metavar="KRAJ+NIP",
+        help="kod kraju i numer tak jak w KPiR, np. PL1234567890",
+    )
+    zawieszenie_kontrahent.add_argument(
+        "--podmiot-powiazany",
+        required=True,
+        choices=["tak", "nie"],
+        help=(
+            "tak: kontrahent jest podmiotem powiązanym, więc jego przychody nie są z metody "
+            "kasowej (art. 14c ust. 5 pkt 1 PIT); nie: nie jest"
         ),
     )
 
@@ -16520,6 +16579,10 @@ def _uruchom(argv: list[str] | None = None) -> int:
         help="tylko powołanie, wymagane: członek zarządu także u innego płatnika",
     )
     place_umowa_dodaj.add_argument(
+        "--dzielo-na-rzecz-pracodawcy", default=None, choices=["tak", "nie"],
+        help="tylko umowa o dzieło, wymagane: czy dzieło wykonujesz na rzecz własnego pracodawcy (art. 8 ust. 2a)",
+    )
+    place_umowa_dodaj.add_argument(
         "--wymiar-etatu", default=None, metavar="L/M",
         help="tylko umowa o pracę, wymagane: wymiar etatu jako ułamek, np. 1/1 albo 1/2",
     )
@@ -16601,6 +16664,10 @@ def _uruchom(argv: list[str] | None = None) -> int:
     place_umowa_skoryguj.add_argument(
         "--zarzad-inny-platnik", default=None, choices=["tak", "nie"],
         help="tylko powołanie, wymagane: członek zarządu także u innego płatnika",
+    )
+    place_umowa_skoryguj.add_argument(
+        "--dzielo-na-rzecz-pracodawcy", default=None, choices=["tak", "nie"],
+        help="tylko umowa o dzieło, wymagane: czy dzieło wykonujesz na rzecz własnego pracodawcy (art. 8 ust. 2a)",
     )
     place_umowa_skoryguj.add_argument(
         "--wymiar-etatu", default=None, metavar="L/M",
@@ -16941,6 +17008,12 @@ def _uruchom(argv: list[str] | None = None) -> int:
         "zatwierdz", help="zamknij listę: bez powrotu i bez edycji"
     )
     place_lista_zatwierdz.add_argument("--lista", type=int, required=True)
+    place_lista_przekazanie_ppk = place_lista_sub.add_parser(
+        "przekazanie-ppk",
+        help="dzień przekazania wpłat PPK pracodawcy: przychód wchodzi do listy z wypłatą w tym miesiącu",
+    )
+    place_lista_przekazanie_ppk.add_argument("--lista", type=int, required=True)
+    place_lista_przekazanie_ppk.add_argument("--data", required=True, metavar="RRRR-MM-DD")
     place_lista_zaksieguj = place_lista_sub.add_parser(
         "zaksieguj",
         help="księguj zatwierdzoną listę: wpisy KPiR (JDG, pracownicy i zlecenia) albo dekret (spółka)",
@@ -17588,6 +17661,8 @@ def _uruchom(argv: list[str] | None = None) -> int:
                 return _polecenie_podatki_zawieszenie(args)
             if args.zawieszenie_polecenie == "ustaw-kasowe":
                 return _polecenie_podatki_zawieszenie(args)
+            if args.zawieszenie_polecenie == "kontrahent-powiazany":
+                return _polecenie_podatki_zawieszenie(args)
         if args.podatki_polecenie == "profil":
             if args.profil_polecenie == "zapisz":
                 return _polecenie_podatki_profil_zapisz(args)
@@ -18119,6 +18194,8 @@ def _uruchom(argv: list[str] | None = None) -> int:
                 return _polecenie_place_lista_nieobecnosc_usun(args)
             if args.place_lista_polecenie == "zatwierdz":
                 return _polecenie_place_lista_zatwierdz(args)
+            if args.place_lista_polecenie == "przekazanie-ppk":
+                return _polecenie_place_lista_przekazanie_ppk(args)
             if args.place_lista_polecenie == "zaksieguj":
                 return _polecenie_place_lista_zaksieguj(args)
             if args.place_lista_polecenie == "wydruk":

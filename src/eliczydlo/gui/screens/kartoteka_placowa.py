@@ -117,6 +117,7 @@ _PIT2_PLATNIKOW: tuple[tuple[str, str], ...] = (
 )
 _WNIOSEK_31C: tuple[tuple[str, str], ...] = (("nie", "Nie"), ("tak", "Tak"))
 _ZARZAD_INNY: tuple[tuple[str, str], ...] = (("tak", "Tak"), ("nie", "Nie"))
+_DZIELO_NA_RZECZ: tuple[tuple[str, str], ...] = (("tak", "Tak"), ("nie", "Nie"))
 _PPK: tuple[tuple[str, str], ...] = (
     ("nie_uczestniczy", "Nie uczestniczy"),
     ("uczestniczy", "Uczestniczy"),
@@ -175,6 +176,7 @@ class _DodajUmoweDialog(QDialog):
         # KUP układa usługa dla rodzaju i odpłatności (`opcje_kup`), więc lista startuje pusta.
         self._kup = _combo(())
         self._zarzad_inny = _combo(_ZARZAD_INNY)
+        self._dzielo_na_rzecz = _combo(_DZIELO_NA_RZECZ)
         self._rodzaj.currentIndexChanged.connect(self._odswiez_kup)
         self._odplatnosc.currentIndexChanged.connect(self._odswiez_kup)
         self._pit2 = _combo(_PIT2)
@@ -202,6 +204,7 @@ class _DodajUmoweDialog(QDialog):
         uklad_formularza.addRow("KUP:", self._kup)
         uklad_formularza.addRow("Wymiar etatu:", self._wymiar)
         uklad_formularza.addRow("Członek zarządu u innego płatnika:", self._zarzad_inny)
+        uklad_formularza.addRow("Dzieło na rzecz własnego pracodawcy:", self._dzielo_na_rzecz)
         uklad_formularza.addRow("PIT-2:", self._pit2)
         uklad_formularza.addRow("PIT-2: liczba płatników:", self._pit2_platnikow)
         uklad_formularza.addRow("Wniosek o niepobieranie zaliczek (art. 31c):", self._wniosek_31c)
@@ -277,6 +280,9 @@ class _DodajUmoweDialog(QDialog):
             "zarzad_inny_platnik": None
             if _wybrane(self._zarzad_inny) is None
             else _wybrane(self._zarzad_inny) == "tak",
+            "dzielo_na_rzecz_pracodawcy": None
+            if _wybrane(self._dzielo_na_rzecz) is None
+            else _wybrane(self._dzielo_na_rzecz) == "tak",
             "ppk": _wybrane(self._ppk),
             "ppk_rezygnacja_tekst": self._ppk_rezygnacja.text().strip() or None,
             "dobrowolne_chorobowe": self._chorobowe.isChecked(),
@@ -308,6 +314,10 @@ class _SkorygujUmoweDialog(_DodajUmoweDialog):
         self._ustaw_combo(
             self._zarzad_inny,
             "" if umowa.zarzad_inny_platnik is None else "tak" if umowa.zarzad_inny_platnik else "nie",
+        )
+        self._ustaw_combo(
+            self._dzielo_na_rzecz,
+            "" if umowa.dzielo_na_rzecz_pracodawcy is None else "tak" if umowa.dzielo_na_rzecz_pracodawcy else "nie",
         )
         self._ustaw_combo(self._pit2, "tak" if umowa.pit2 else "nie")
         self._ustaw_combo(self._pit2_platnikow, str(umowa.pit2_platnikow))

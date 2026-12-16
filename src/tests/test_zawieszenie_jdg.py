@@ -15,6 +15,7 @@ Oczekiwane wartości liczone ręcznie z przepisów:
 from __future__ import annotations
 
 import dataclasses
+import json
 import sqlite3
 from datetime import date
 from decimal import Decimal
@@ -791,3 +792,55 @@ def test_cli_zawieszenie_ustaw_kasowe_pokazuje_odpowiedz_na_liscie(tmp_path, cap
 
     assert main([*konfiguracja, "podatki", "zawieszenie", "lista"]) == 0
     assert "metoda kasowa (art. 14c): tak" in capsys.readouterr().out
+
+
+def test_ustaw_podmiot_powiazany_zapisuje_klucz_jak_w_kpir_i_dziennik(miesieczny):
+    """Odpowiedź o powiązaniu trafia do tabeli pod kodem kraju i NIP tak jak w KPiR (spacje
+    i wielkość liter nie tworzą drugiego kontrahenta). Zmiana zostaje w dzienniku z wartością
+    poprzednią, tak jak metoda kasowa okresu."""
+    cfg, conn = miesieczny
+    uslugi_zawieszenie.ustaw_podmiot_powiazany(
+        cfg, conn, kontekst_testowy(), identyfikator=" pl1234567890 ", podmiot_powiazany=True
+    )
+    uslugi_zawieszenie.ustaw_podmiot_powiazany(
+        cfg, conn, kontekst_testowy(), identyfikator="PL1234567890", podmiot_powiazany=False
+    )
+
+    assert conn.execute("SELECT identyfikator, podmiot_powiazany FROM kontrahent_powiazany").fetchall() == [
+        ("PL1234567890", 0)
+    ]
+    wpisy = conn.execute(
+        "SELECT dane_przed, dane_po FROM dziennik_zdarzen WHERE operacja = 'kontrahent_podmiot_powiazany' ORDER BY id"
+    ).fetchall()
+    assert [(json.loads(przed), json.loads(po)) for przed, po in wpisy] == [
+        ({"podmiot_powiazany": None}, {"podmiot_powiazany": 1, "identyfikator": "PL1234567890"}),
+        ({"podmiot_powiazany": 1}, {"podmiot_powiazany": 0, "identyfikator": "PL1234567890"}),
+    ]
+
+
+def test_ustaw_podmiot_powiazany_odrzuca_identyfikator_bez_kraju_i_numeru(miesieczny):
+    cfg, conn = miesieczny
+    for zly in ("1234567890", "PL", "PL 123", "PL12-34"):
+        with pytest.raises(NieprawidloweDaneError, match="nie jest identyfikatorem kontrahenta"):
+            uslugi_zawieszenie.ustaw_podmiot_powiazany(
+                cfg, conn, kontekst_testowy(), identyfikator=zly, podmiot_powiazany=True
+            )
+    assert conn.execute("SELECT COUNT(*) FROM kontrahent_powiazany").fetchone()[0] == 0
+
+
+def test_cli_kontrahent_powiazany_potwierdza_zapis_i_odrzuca_zly_identyfikator(tmp_path, capsys):
+    _cfg, conn = _zasiej_podmiot(tmp_path, "miesieczna")
+    oznacz_podmiot(conn)
+    conn.close()
+    konfiguracja = ["--config", str(tmp_path / "config.toml")]
+
+    assert main([*konfiguracja, "podatki", "zawieszenie", "kontrahent-powiazany",
+                 "--identyfikator", "PL1234567890", "--podmiot-powiazany", "tak"]) == 0
+    assert (
+        "Zapisano odpowiedź o powiązaniu kontrahenta PL1234567890: tak."
+        in capsys.readouterr().out
+    )
+
+    assert main([*konfiguracja, "podatki", "zawieszenie", "kontrahent-powiazany",
+                 "--identyfikator", "1234567890", "--podmiot-powiazany", "nie"]) == 1
+    assert "BŁĄD: „1234567890” nie jest identyfikatorem kontrahenta" in capsys.readouterr().out

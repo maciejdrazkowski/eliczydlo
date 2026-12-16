@@ -55,9 +55,11 @@ def test_jednorazowe_do_5_mln_i_nie_wiecej_niz_dochod_roku():
     assert straty.maks_odliczenie(strata, [], 2026, jednorazowe=True, dochod_roku=D("80000")) == D("80000")
 
 
-def test_jednorazowe_niedostepne_gdy_czesc_straty_odliczono_przed_programem():
+def test_jednorazowe_po_odliczeniu_przed_programem_dozwolone():
+    # Strata 100 000 zł, z czego 1 zł odliczono przed programem: zostaje 99 999 zł.
+    # Dochód roku 80 000 zł jest niższy niż limit 5 000 000 zł i niższy niż reszta.
     strata = _strata(przed="1")
-    assert straty.maks_odliczenie(strata, [], 2026, jednorazowe=True, dochod_roku=D("80000")) == D("0")
+    assert straty.maks_odliczenie(strata, [], 2026, jednorazowe=True, dochod_roku=D("80000")) == D("80000")
 
 
 def test_jednorazowe_drugi_raz_nie_wolno():
@@ -91,6 +93,31 @@ def test_jednorazowe_tylko_raz():
     with pytest.raises(PodatkiError) as blad:
         straty.sprawdz_odliczenia(_strata(kwota="6000000"), odliczenia)
     assert blad.value.kod == "podatki.strata_jednorazowe_drugi_raz"
+
+
+def test_zwykle_przed_jednorazowym_i_po_nim_z_limitami_z_przepisu():
+    # Strata 12 000 000 zł z 2025 r., dochód każdego roku 9 000 000 zł.
+    # 2026 roczne 6 000 000 zł (50%), 2027 jednorazowo 5 000 000 zł (limit pkt 2, reszta 6 000 000 zł),
+    # 2028 roczne 1 000 000 zł (reszta 1 000 000 zł, mniej niż 50%).
+    strata = _strata(kwota="12000000", rok=2025)
+    dochod = D("9000000")
+    roczne_2026 = [_odliczenie(2026, "6000000", id_=1)]
+    assert straty.maks_odliczenie(strata, [], 2026, jednorazowe=False, dochod_roku=dochod) == D("6000000")
+    assert straty.maks_odliczenie(strata, roczne_2026, 2027, jednorazowe=True, dochod_roku=dochod) == D("5000000")
+    po_2027 = [*roczne_2026, _odliczenie(2027, "5000000", id_=2, jednorazowe=True)]
+    assert straty.maks_odliczenie(strata, po_2027, 2028, jednorazowe=False, dochod_roku=dochod) == D("1000000")
+    straty.sprawdz_odliczenia(strata, [*po_2027, _odliczenie(2028, "1000000", id_=3)])
+
+
+def test_jednorazowe_po_rocznym_za_wczesniejszy_rok_przechodzi_w_obu_kolejnosciach():
+    # Strata 100 000 zł z 2025 r.: 50 000 zł rocznie w 2026 r. i 50 000 zł jednorazowo w 2027 r.
+    # Jednorazowe mieści się w reszcie (50 000 zł), a suma równa stracie.
+    strata = _strata()
+    roczne = _odliczenie(2026, "50000", id_=1)
+    jednorazowe = _odliczenie(2027, "50000", id_=2, jednorazowe=True)
+    assert straty.maks_odliczenie(strata, [roczne], 2027, jednorazowe=True, dochod_roku=D("80000")) == D("50000")
+    straty.sprawdz_odliczenia(strata, [roczne, jednorazowe])
+    straty.sprawdz_odliczenia(strata, [jednorazowe, roczne])
 
 
 def test_jednorazowe_ponad_5_mln_odmowa():

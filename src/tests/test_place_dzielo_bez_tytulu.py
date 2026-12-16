@@ -79,7 +79,7 @@ def rejestr_2027(monkeypatch):
     monkeypatch.setattr(rejestr_regul, "REGULY", rejestr_regul.REGULY + kopie)
 
 
-def _dzielo(cfg, conn) -> int:
+def _dzielo(cfg, conn, dzielo_na_rzecz_pracodawcy: bool | None = False) -> int:
     return uslugi_place.zapisz_umowe_placowa(
         cfg,
         conn,
@@ -96,6 +96,7 @@ def _dzielo(cfg, conn) -> int:
         pit2=False,
         ppk="nie_uczestniczy",
         dobrowolne_chorobowe=False,
+        dzielo_na_rzecz_pracodawcy=dzielo_na_rzecz_pracodawcy,
     )
 
 
@@ -171,3 +172,114 @@ def test_dzielo_z_wlasnym_pracodawca_odmawia_przy_zapisie(jdg, rejestr_2027):
     with pytest.raises(NieprawidloweDaneError) as blad:
         _dzielo(cfg, conn)
     assert blad.value.kod == "place.dzielo"
+
+
+def test_dzielo_bez_odpowiedzi_o_pracodawce_nie_zapisuje_umowy(jdg, rejestr_2027):
+    """Bez odpowiedzi wykonawcy program nie wie, czy dzieło jest zatrudnieniem dla jego pracodawcy
+    (art. 8 ust. 2a), więc umowy nie zapisuje i nie zgaduje."""
+    cfg, conn = jdg
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        _dzielo(cfg, conn, dzielo_na_rzecz_pracodawcy=None)
+    assert blad.value.kod == "place.dzielo"
+    assert conn.execute("SELECT COUNT(*) FROM umowa_placowa").fetchone()[0] == 0
+
+
+def test_odpowiedz_o_dziele_przy_innym_rodzaju_odmawia(jdg, rejestr_2027):
+    cfg, conn = jdg
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        uslugi_place.zapisz_umowe_placowa(
+            cfg,
+            conn,
+            kontekst=kontekst_testowy("umowa"),
+            imie="Ewa",
+            nazwisko="Testowa",
+            pesel=PESEL_DZIELO,
+            rodzaj="umowa_zlecenia",
+            obowiazuje_od_tekst="2027-01-01",
+            obowiazuje_do_tekst=None,
+            wynagradzany=True,
+            kod_tytulu="041100",
+            kup="brak",
+            pit2=False,
+            ppk="nie_uczestniczy",
+            dobrowolne_chorobowe=False,
+            dzielo_na_rzecz_pracodawcy=False,
+        )
+    assert blad.value.kod == "place.dzielo"
+
+
+def test_dzielo_na_rzecz_pracodawcy_zapisuje_fakt_i_odmawia_pozycji(jdg, rejestr_2027):
+    """„Tak”: program zapisuje odpowiedź, ale dzieło rozlicza pracodawca jako stosunek pracy, więc
+    pozycja listy nie powstaje."""
+    cfg, conn = jdg
+    umowa = _dzielo(cfg, conn, dzielo_na_rzecz_pracodawcy=True)
+    lista = _lista(cfg, conn)
+    with pytest.raises(NieprawidloweDaneError, match="stosunek pracy") as blad:
+        uslugi_place.dodaj_pozycje_listy_plac(
+            cfg, conn, kontekst=kontekst_testowy("pozycja"), lista_id=lista, umowa_id=umowa, brutto_tekst="5000"
+        )
+    assert blad.value.kod == "place.dzielo"
+    assert conn.execute("SELECT COUNT(*) FROM pozycja_listy_plac").fetchone()[0] == 0
+
+
+def test_zatwierdzenie_odmawia_gdy_wykonawca_wskaze_pracodawce_po_pozycji(jdg, rejestr_2027):
+    """Korekta na „tak” po dopisaniu pozycji przechodzi, ale zatwierdzenie listy odmawia."""
+    cfg, conn = jdg
+    umowa = _dzielo(cfg, conn, dzielo_na_rzecz_pracodawcy=False)
+    lista = _lista(cfg, conn)
+    uslugi_place.dodaj_pozycje_listy_plac(
+        cfg, conn, kontekst=kontekst_testowy("pozycja"), lista_id=lista, umowa_id=umowa, brutto_tekst="5000"
+    )
+    uslugi_place.skoryguj_umowe_placowa(
+        cfg,
+        conn,
+        kontekst=kontekst_testowy("korekta"),
+        umowa_id=umowa,
+        rodzaj="umowa_o_dzielo",
+        obowiazuje_od_tekst="2027-01-01",
+        obowiazuje_do_tekst=None,
+        wynagradzany=True,
+        kod_tytulu=None,
+        kup="procent20",
+        pit2=False,
+        ppk="nie_uczestniczy",
+        dobrowolne_chorobowe=False,
+        dzielo_na_rzecz_pracodawcy=True,
+    )
+    with pytest.raises(NieprawidloweDaneError, match="stosunek pracy") as blad:
+        _zatwierdz(cfg, conn, lista)
+    assert blad.value.kod == "place.dzielo"
+
+
+def test_dzielo_sprzed_migracji_bez_odpowiedzi_odmawia_liste_z_poleceniem(jdg, rejestr_2027):
+    """Wiersz sprzed migracji 0219 ma NULL. Lista odmawia i podaje polecenie uzupełnienia; po wpisaniu
+    odpowiedzi przez korektę lista zatwierdza się."""
+    cfg, conn = jdg
+    umowa = _dzielo(cfg, conn, dzielo_na_rzecz_pracodawcy=False)
+    lista = _lista(cfg, conn)
+    uslugi_place.dodaj_pozycje_listy_plac(
+        cfg, conn, kontekst=kontekst_testowy("pozycja"), lista_id=lista, umowa_id=umowa, brutto_tekst="5000"
+    )
+    conn.execute("UPDATE umowa_placowa SET dzielo_na_rzecz_pracodawcy = NULL WHERE id = ?", (umowa,))
+    with pytest.raises(NieprawidloweDaneError, match="place umowa skoryguj") as blad:
+        _zatwierdz(cfg, conn, lista)
+    assert blad.value.kod == "place.dzielo"
+
+    uslugi_place.skoryguj_umowe_placowa(
+        cfg,
+        conn,
+        kontekst=kontekst_testowy("korekta"),
+        umowa_id=umowa,
+        rodzaj="umowa_o_dzielo",
+        obowiazuje_od_tekst="2027-01-01",
+        obowiazuje_do_tekst=None,
+        wynagradzany=True,
+        kod_tytulu=None,
+        kup="procent20",
+        pit2=False,
+        ppk="nie_uczestniczy",
+        dobrowolne_chorobowe=False,
+        dzielo_na_rzecz_pracodawcy=False,
+    )
+    _zatwierdz(cfg, conn, lista)
+    assert uslugi_place.odczytaj_liste_plac(conn, lista).status == "zatwierdzona"

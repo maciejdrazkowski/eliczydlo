@@ -545,6 +545,8 @@ _ADAPTERY_Z_DROGA_CLI = frozenset(
         (_MODUL_ADAPTERA, "odlicz_strate_cit8"),
         (_MODUL_ADAPTERA, "wydruk_kontrolny_cit8"),
         (_MODUL_ADAPTERA, "zaliczka_kwartalna_ryczalt"),
+        (_MODUL_ADAPTERA, "zapisz_umowe_placowa"),
+        (_MODUL_ADAPTERA, "skoryguj_umowe_placowa"),
     }
 )
 

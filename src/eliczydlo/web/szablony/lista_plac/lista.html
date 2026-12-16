@@ -144,9 +144,20 @@
   </details>
   {% endif %}
 
+  {% if wybrana and wybrana.zatwierdzona %}
+  <details class="sekcja">
+    <summary>Przekazanie wpłat PPK</summary>
+    <p class="przytlumiony">Przychód z wpłaty PPK pracodawcy wchodzi do listy z wypłatą w miesiącu przekazania. Bez daty program przyjmuje termin z ustawy o PPK (15. dnia miesiąca po wypłacie).</p>
+    {% call formularz("/lista-plac/przekazanie-ppk", "wynik-przekazanie-ppk", token_przekazanie_ppk, "Zapisz przekazanie") %}
+      <input type="hidden" name="lista_id" value="{{ wybrana.id }}">
+      {{ pole("data_przekazania", "Data przekazania PPK", podpowiedz="RRRR-MM-DD") }}
+    {% endcall %}
+  </details>
+  {% endif %}
+
   {% if wybrana and wybrana.zatwierdzona and not wybrana.zaksiegowana %}
   <details class="sekcja">
-    <summary>Zaksięguj listę</summary>
+    <summary>Zaksięgłać listę</summary>
     <p class="przytlumiony">Księgowanie tworzy wpis KPiR albo dekret i nie da się go powtórzyć. Tor księgowy wybiera program.</p>
     {% call formularz("/lista-plac/zaksieguj", "wynik-zaksieguj", token_zaksieguj, "Zaksięguj listę") %}
       <input type="hidden" name="lista_id" value="{{ wybrana.id }}">

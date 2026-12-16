@@ -60,6 +60,10 @@
     {{ wybor("przychody_kasowe", "Przychody i koszty okresu z metody kasowej (art. 14c i 22 ust. 4a–4b PIT)", metody_kasowe, pusta="— wybierz —", radio_do=0) }}
   {% endcall %}
   {% endif %}
+  {% call formularz("/profile-podatkowe/kontrahent-powiazany", "wynik-kontrahent-powiazany", token_kontrahent_powiazany, "Zapisz powiązanie kontrahenta") %}
+    {{ pole("identyfikator", "Kontrahent: kod kraju i NIP tak jak w KPiR, np. PL1234567890") }}
+    {{ wybor("podmiot_powiazany", "Czy kontrahent jest podmiotem powiązanym (art. 23m ust. 1 pkt 4 PIT)? Tak: jego przychody nie są z metody kasowej.", powiazanie_kontrahenta, pusta="— wybierz —", radio_do=0) }}
+  {% endcall %}
 </section>
 
 {% if profile_do_historii %}
