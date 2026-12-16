@@ -231,6 +231,7 @@ def test_migruj_jest_idempotentny(conn: sqlite3.Connection):
         "0219_dzielo_oswiadczenie_pracodawcy",
         "0220_kontrahent_powiazany",
         "0221_podstawa_etatu",
+        "0227_podstawa_etatu_z_pozycji",
     ]
     assert druga_runda == []  # nic nowego do zastosowania
 
