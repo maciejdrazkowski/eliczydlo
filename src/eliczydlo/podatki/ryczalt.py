@@ -59,6 +59,22 @@ ODMOWY_PUNKTOW: dict[str, str] = {
 }
 
 
+def termin_oswiadczenia_o_ryczalcie(miesiac: str) -> date:
+    """Ustawowy termin oświadczenia o wyborze ryczałtu (art. 9 ust. 1 ustawy o ryczałcie) dla roku,
+    w którym przypadał pierwszy przychód (`miesiac`, 'RRRR-MM').
+
+    Przepis: „do 20. dnia miesiąca następującego po miesiącu, w którym podatnik osiągnął pierwszy
+    przychód z tego tytułu w roku podatkowym, albo do końca roku podatkowego, jeżeli pierwszy taki
+    przychód osiągnął w grudniu roku podatkowego” (t.j. Dz.U. 2025 poz. 843).
+
+    Data jest USTAWOWA; przesunięcie na dzień roboczy robi wołający (art. 12 § 5 Ordynacji)."""
+    rok = int(miesiac[:4])
+    nr = int(miesiac[5:7])
+    if nr == 12:
+        return date(rok, 12, 31)
+    return date(rok, nr + 1, 20)
+
+
 def stawka_punktu(punkt: str, na_dzien: date) -> Decimal:
     """Stawka ułamkowa punktu o stałej stawce na dzień uzyskania przychodu
     (np. `0.17`). Odmawia `PodatkiError`, gdy punkt jest poza tą wersją albo

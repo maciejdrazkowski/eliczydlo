@@ -8,6 +8,10 @@ stawek ani kwot: rok bez wzoru albo bez stawki to odmowa w module, który liczy 
 - `model.py`: terminy miesięczne, kwartalne i roczne (zaliczka PIT `REGULA_ZALICZKA_PIT`, PIT-4R,
   VAT-UE, roczne KPiR `roczne_kpir`), terminy cykliczne (`wystapienia`), najbliższy termin
   (`najblizsze`) i przesuwanie na dzień roboczy (`przesun_na_dzien_roboczy`).
+- Nazwy wg formy opodatkowania: `opis_formy(forma)` daje wzór zeznania (liniowy PIT-36L, skala PIT-36,
+  ryczałt PIT-28) i nazwę wpłaty (ryczałt: „Ryczałt od przychodów ewidencjonowanych”). Forma spoza
+  listy to odmowa. Zeznanie roczne układa `zeznanie_roczne_opis(rok, forma)`. Program nie podstawia
+  PIT-36L za domyślnie: brak profilu wywołujący zgłasza jako brak (`roczne_kpir` dostaje `forma_zeznania=None`).
 - `swieta.py`: Wielkanoc, święta ustawowe i ostatni dzień roboczy przed datą.
 - `ics.py`: eksport terminów do pliku kalendarza (`buduj`).
 
@@ -18,7 +22,7 @@ Po dniu `data_zakonczenia` z `[dzialalnosc]` terminy przestają wynikać z dzia�
 - zaliczka PIT za miesiąc zakończenia, płatna do 20. dnia następnego miesiąca;
 - ZWUA do 7 dni od ostatniego dnia tytułu ubezpieczeń (`zus/kedu.py`, `termin_wyrejestrowania`);
 - wycena spisu z natury do 14 dni od jego zakończenia (`DNI_NA_WYCENE_SPISU`, § 22 ust. 7 rozporządzenia, DU/2025/1299);
-- PIT-36L i JPK_PKPiR za rok zakończenia do 30 kwietnia następnego roku.
+- zeznanie roczne (PIT-36L, PIT-36 albo PIT-28, wg formy z profilu) i JPK_PKPiR za rok zakończenia do 30 kwietnia następnego roku.
 
 Nie ma już miesięcznych zaliczek ani deklaracji za kolejne miesiące, a spis z natury nie pojawia się
 jako termin po dacie zakończenia. Wyliczenie robi `uslugi.skrzynka.terminy_podmiotu`, a tekst

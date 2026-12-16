@@ -93,7 +93,7 @@ REGULA_DRA_OSOBY_PRAWNEJ: tuple[int, str] = (
 #: Miesięcznej deklaracji nie ma, obowiązkiem jest sama wpłata.
 REGULA_ZALICZKA_PIT: tuple[int, str] = (
     20,
-    "Zaliczka PIT-36L za poprzedni miesiąc",
+    "Zaliczka PIT za poprzedni miesiąc",
 )
 
 #: (dzień miesiąca, opis) — zaliczka na podatek dochodowy od osób
@@ -432,10 +432,62 @@ def termin_wniosku_o_zwrot_skladki_zdrowotnej(rok_dochodu: int) -> date:
     return przesun_na_dzien_roboczy(_miesiac_pozniej(zeznanie))
 
 
+def rok_zeznania_nastepnego(od_daty: date) -> int:
+    """Najbliższy rok `R`, za który zeznanie roczne PIT (30 kwietnia `R+1`, przesuwany na dzień
+    roboczy) jeszcze nie minęło. Forma tego zeznania to forma z profilu na 1 stycznia `R`."""
+    return _rok_nastepnego(od_daty, 4, 30, przesuwany=True) - 1
+
+
+#: Nazwy z przepisów dla jednej formy opodatkowania z profilu. Wzory deklaracji (PIT-36L, PIT-36,
+#: PIT-28) i nazwy wpłat zaliczkowych; ryczałt nie ma zaliczki PIT, tylko własną wpłatę.
+@dataclass(frozen=True)
+class OpisFormy:
+    #: Wzór zeznania rocznego.
+    zeznanie: str
+    #: Nazwa wpłaty miesięcznej albo kwartalnej.
+    zaliczka: str
+
+
+OPISY_FORM: dict[str, OpisFormy] = {
+    "liniowy": OpisFormy(zeznanie="PIT-36L", zaliczka="Zaliczka PIT-36L"),
+    "skala": OpisFormy(zeznanie="PIT-36", zaliczka="Zaliczka PIT (PIT-36)"),
+    "ryczalt": OpisFormy(
+        zeznanie="PIT-28", zaliczka="Ryczałt od przychodów ewidencjonowanych"
+    ),
+}
+
+
+def opis_formy(forma: str) -> OpisFormy:
+    """Nazwy deklaracji rocznej i wpłaty dla formy z profilu. Forma spoza `OPISY_FORM` to odmowa:
+    program nie podstawia PIT-36L za nieznaną formę."""
+    try:
+        return OPISY_FORM[forma]
+    except KeyError:
+        raise NieprawidloweDaneError(
+            f"Forma opodatkowania „{forma}” nie ma nazw deklaracji w terminarzu.",
+            kod="terminarz.forma_nieznana",
+        ) from None
+
+
+def zeznanie_roczne_opis(rok: int, forma: str) -> str:
+    """Opis zeznania rocznego za `rok`: złożenie i wpłata podatku z zeznania (art. 45 ust. 1 i ust. 4
+    pkt 1 ustawy o PIT; art. 21 ust. 2 pkt 2 ustawy o ryczałcie). Bez pauzy w opisie."""
+    return f"Zeznanie {opis_formy(forma).zeznanie} za {rok} i wpłata podatku z zeznania"
+
+
+def opis_kwartalu(okres: str) -> str:
+    """Kwartał, za który płatna jest wpłata w miesiącu następującym po jego końcu, np. `2027-03` →
+    `I kwartał 2027`. `okres` to RRRR-MM ostatniego miesiąca kwartału."""
+    rok, miesiac = int(okres[:4]), int(okres[5:7])
+    numer = {1: "I", 2: "II", 3: "III", 4: "IV"}[miesiac // 3 + (0 if miesiac % 3 == 0 else 1)]
+    return f"{numer} kwartał {rok}"
+
+
 def roczne_kpir(
     od_daty: date,
     *,
     jpk_za_rok: int | None,
+    forma_zeznania: str | None,
     jpk_uwaga: str = "",
     jpk_st: bool = True,
     po_zakonczeniu: date | None = None,
@@ -444,17 +496,23 @@ def roczne_kpir(
     roczne toru KPiR, w postaci gotowej dla `najblizsze`
     (`terminy_jednorazowe`, `terminy_jednorazowe_nieprzesuwane`).
     `jpk_za_rok` to rok, za który JPK jest obowiązkowy i którego termin
-    jeszcze nie minął (`None`, gdy nie ma takiego roku). Podstawy — komentarz wyżej."""
-    rok_pit = _rok_nastepnego(od_daty, 4, 30, przesuwany=True)
+    jeszcze nie minął (`None`, gdy nie ma takiego roku). `forma_zeznania` to forma z profilu
+    na 1 stycznia roku zeznania; `None` (brak profilu) nie daje pozycji zeznania, wołający
+    zgłasza brak. Podstawy: komentarz wyżej."""
+    rok_pit = rok_zeznania_nastepnego(od_daty) + 1
     rok_dra = _rok_nastepnego(od_daty, 5, 20, przesuwany=True)
     rok_spisu = _rok_nastepnego(od_daty, 12, 31, przesuwany=False)
     # Wycena biegnie od zakończenia spisu z 31.12 roku poprzedniego.
     rok_wyceny = _rok_nastepnego(od_daty, 1, 14, przesuwany=False)
-    przesuwane = [
-        (
-            date(rok_pit, 4, 30),
-            f"Zeznanie PIT-36L za {rok_pit - 1} r. — złożenie do urzędu skarbowego",
-        ),
+    przesuwane: list[tuple[date, str]] = []
+    if forma_zeznania is not None:
+        przesuwane.append(
+            (
+                date(rok_pit, 4, 30),
+                zeznanie_roczne_opis(rok_pit - 1, forma_zeznania),
+            )
+        )
+    przesuwane += [
         (
             date(rok_dra, 5, 20),
             "Roczne rozliczenie składki zdrowotnej za rok składkowy "
@@ -655,26 +713,6 @@ def pit11_na_wniosek(data_wniosku: date) -> tuple[date, str]:
         data_wniosku + timedelta(days=14),
         f"PIT-11 po wniosku z {data_wniosku.strftime('%d.%m.%Y')}: informacja w 14 dni (art. 39 ust. 2)",
     )
-
-
-OPIS_ZALICZKA_PIT_KWARTALNA = "Zaliczka PIT-36L za kwartał"
-
-
-def najblizsza_zaliczka_kwartalna(od_daty: date) -> tuple[date, str]:
-    """Najbliższa zaliczka kwartalna PIT od `od_daty` (włącznie), jako termin jednorazowy.
-
-    Zaliczka kwartalna jest płatna 20. dnia miesiąca po kwartale (art. 44 ust. 6 ustawy o PIT),
-    więc kandydaci to 20 kwietnia, lipca, października i stycznia. Termin przesuwa się na dzień
-    roboczy jak każdy termin podatkowy, a przesunięta data decyduje, czy termin jeszcze nie minął."""
-    kandydaci: list[date] = []
-    for rok in (od_daty.year - 1, od_daty.year, od_daty.year + 1):
-        for koniec_kwartalu in (3, 6, 9, 12):
-            miesiac = 1 if koniec_kwartalu == 12 else koniec_kwartalu + 1
-            rok_terminu = rok + 1 if koniec_kwartalu == 12 else rok
-            ustawowa = date(rok_terminu, miesiac, 20)
-            if przesun_na_dzien_roboczy(ustawowa) >= od_daty:
-                kandydaci.append(ustawowa)
-    return min(kandydaci), OPIS_ZALICZKA_PIT_KWARTALNA
 
 
 def najblizsze(
