@@ -164,6 +164,18 @@ def zrodla_zlote() -> FikcyjneZrodla:
     return zrodla
 
 
+def _pamiec_pusta() -> dict:
+    """Pamięć odnośników bez zapamiętanych pozycji: każdy odnośnik aktu bazowego jest nowy."""
+    return {eli: sprawdz_przepisy.StanAktu(None, None, frozenset()) for eli in sprawdz_przepisy.AKTY_BAZOWE}
+
+
+@pytest.fixture(autouse=True)
+def pamiec_odnosnikow(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    plik = tmp_path / "przepisy_odnosniki.json"
+    sprawdz_przepisy.zapisz_odnosniki(_pamiec_pusta(), plik)
+    monkeypatch.setattr(sprawdz_przepisy, "PLIK_ODNOSNIKOW", plik)
+
+
 @pytest.fixture
 def bez_tokenu(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
     monkeypatch.delenv("GITHUB_TOKEN", raising=False)
@@ -180,11 +192,11 @@ def test_zmiany_eli_czytane_po_stronach_az_do_totalcount() -> None:
     sprawdz_przepisy.sprawdz_zmiany_eli(raport, zrodla, od=OD)
     assert zrodla.odebrane == [sprawdz_przepisy.adres_zmian(OD), sprawdz_przepisy.adres_zmian(OD, offset=200)]
     assert raport.ostrzezenia == []
-    assert len(raport.zmiany) == 14, [z.tytul for z in raport.zmiany]
+    assert len(raport.zmiany) == 7, [z.tytul for z in raport.zmiany]
     # Dwie nowelizacje leżą na drugiej stronie: bez czytania do końca ich nie ma.
-    assert any(z.tytul.endswith("(DU/2026/1605)") for z in raport.zmiany)
-    assert any(z.tytul.endswith("(DU/2026/1609)") for z in raport.zmiany)
-    assert raport.sprawdzone[-1] == f"zmiany ELI od {OD}: 205 zmian, 14 dotyka aktów bazowych"
+    assert any("(DU/2026/1605)" in z.tresc for z in raport.zmiany)
+    assert any("(DU/2026/1609)" in z.tresc for z in raport.zmiany)
+    assert raport.sprawdzone[-1] == f"zmiany ELI od {OD}: 205 zmian, 7 dotyka aktów bazowych"
 
 
 def test_niedostepna_druga_strona_ostrzezenie_a_pierwsza_dzieje() -> None:
@@ -194,8 +206,8 @@ def test_niedostepna_druga_strona_ostrzezenie_a_pierwsza_dzieje() -> None:
     sprawdz_przepisy.sprawdz_zmiany_eli(raport, zrodla, od=OD)
     assert len(raport.ostrzezenia) == 1 and "wczytano 200 zmian" in raport.ostrzezenia[0]
     # Zgłoszenia z pierwszej strony zostają; z resztki nie ma nikogo.
-    assert len(raport.zmiany) == 12
-    assert all("DU/2026/1605" not in z.tytul and "DU/2026/1609" not in z.tytul for z in raport.zmiany)
+    assert len(raport.zmiany) == 5
+    assert all("(DU/2026/1605)" not in z.tresc and "(DU/2026/1609)" not in z.tresc for z in raport.zmiany)
 
 
 def test_granica_stron_zmian_daje_ostrzezenie(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -238,9 +250,9 @@ def test_akt_zmieniajacy_trzy_akty_bazowe_daje_jedno_zgloszenie() -> None:
     raport = _czujka.Raport()
     sprawdz_przepisy.sprawdz_zmiany_eli(raport, zrodla, od=OD)
     tytuly = [z.tytul for z in raport.zmiany]
-    assert tytuly.count("Przepisy: zmiana aktu pilnowanego przez program — Dz.U. 2026 poz. 1585 (DU/2026/1585)") == 1
-    tresc = next(z.tresc for z in raport.zmiany if z.tytul.endswith("(DU/2026/1585)"))
-    assert tresc.count("zmienia od 2027-01-01") == 3
+    assert sum("zmiana Dz.U. 2026 poz. 1585, wejście w życie 2027-01-01" in t for t in tytuly) == 1
+    tresc = next(z.tresc for z in raport.zmiany if "(DU/2026/1585)" in z.tresc)
+    assert tresc.count("zmienia, data odnośnika 2027-01-01") == 3
     assert "`DU/1998/930`" in tresc and "`DU/1992/86`" in tresc and "`DU/1991/350`" in tresc
 
 
@@ -248,9 +260,12 @@ def test_akt_zmieniajacy_vat_daje_klucz_rejestru_w_tresci() -> None:
     zrodla = zrodla_zmian_eli()
     raport = _czujka.Raport()
     sprawdz_przepisy.sprawdz_zmiany_eli(raport, zrodla, od=OD)
-    zmiana = next(z for z in raport.zmiany if z.tytul.endswith("(DU/2026/1556)"))
+    zmiana = next(z for z in raport.zmiany if "(DU/2026/1556)" in z.tresc)
     assert "`DU/2004/535`" in zmiana.tresc
-    assert "zmienia od 2026-12-10" in zmiana.tresc
+    assert "zmienia, data odnośnika 2026-12-10" in zmiana.tresc
+    # Tytuł niesie wejście w życie nowelizacji, a data aktu bazowego (2004 r.) jest tylko w treści.
+    assert "zmiana Dz.U. 2026 poz. 1556, wejście w życie 2026-12-10" in zmiana.tytul
+    assert "2004" not in zmiana.tytul
     assert "`limit_zwolnienia_vat_art113`" in zmiana.tresc
 
 
@@ -302,7 +317,7 @@ def test_powtorzony_wpis_zlozony_w_jedno_zgloszenie() -> None:
     zrodla.dodaj(sprawdz_przepisy.adres_zmian(OD, offset=200), json.dumps(dane).encode())
     raport = _czujka.Raport()
     sprawdz_przepisy.sprawdz_zmiany_eli(raport, zrodla, od=OD)
-    assert sum(z.tytul.endswith("(DU/2026/1605)") for z in raport.zmiany) == 1
+    assert sum("(DU/2026/1605)" in z.tresc for z in raport.zmiany) == 1
     assert any("powtórzonych wpisów" in s for s in raport.sprawdzone)
     assert raport.ostrzezenia == []
 
@@ -317,20 +332,18 @@ def test_stara_nowelizacja_podbita_w_rejestrze_nie_daje_zgloszenia() -> None:
     zrodla = zrodla_zmian_eli()
     raport = _czujka.Raport()
     sprawdz_przepisy.sprawdz_zmiany_eli(raport, zrodla, od=OD)
-    assert not any(z.tytul.endswith("(DU/2021/2376)") for z in raport.zmiany)
-    assert not any(z.tytul.endswith("(DU/2020/568)") for z in raport.zmiany)
-    assert any(z.tytul.endswith("(DU/2026/1556)") for z in raport.zmiany)
+    assert not any("(DU/2021/2376)" in z.tresc for z in raport.zmiany)
+    assert not any("(DU/2020/568)" in z.tresc for z in raport.zmiany)
+    assert any("(DU/2026/1556)" in z.tresc for z in raport.zmiany)
 
 
-def test_samoistna_zmiana_aktu_bazowego_daje_zgloszenie() -> None:
-    """Nowy tekst jednolity uderza w metadane samego aktu bazowego: zgłoszenie bez odnośników."""
+def test_metadane_aktu_bazowego_bez_nowego_odnosnika_nie_daja_zgloszenia() -> None:
+    """Metadane samego aktu bazowego (w próbce zmienione 2026-12-03) bez nowego odnośnika to wpis w logu."""
     zrodla = zrodla_zmian_eli()
     raport = _czujka.Raport()
     sprawdz_przepisy.sprawdz_zmiany_eli(raport, zrodla, od=OD)
-    zmiana = next(z for z in raport.zmiany if z.tytul.endswith("(DU/1991/350)"))
-    assert "metadane samego aktu bazowego" in zmiana.tresc
-    assert "akt posiada tekst jednolity" in zmiana.tresc
-    assert "Ustawa z dnia 26 lipca 1991 r. o podatku dochodowym od osób fizycznych" in zmiana.tresc
+    assert not any("(DU/1991/350)" in z.tresc for z in raport.zmiany)
+    assert any("metadane aktu bazowego DU/1991/350 w rejestrze zmian" in s and "bez zgłoszenia z tej pozycji" in s for s in raport.sprawdzone)
 
 
 def test_status_poza_zgloszeniowym_pomija_akt_zmieniajacy() -> None:
@@ -340,11 +353,11 @@ def test_status_poza_zgloszeniowym_pomija_akt_zmieniajacy() -> None:
     zrodla.dodaj(sprawdz_przepisy.adres_zmian(OD), json.dumps(dane).encode())
     raport = _czujka.Raport()
     sprawdz_przepisy.sprawdz_zmiany_eli(raport, zrodla, od=OD)
-    assert not any(z.tytul.endswith("(DU/2026/1556)") for z in raport.zmiany)
+    assert not any("(DU/2026/1556)" in z.tresc for z in raport.zmiany)
     assert any(
         "pominięto Dz.U. 2026 poz. 1556" in s and "akt objęty tekstem jednolitym" in s for s in raport.sprawdzone
     )
-    assert len(raport.zmiany) == 13
+    assert len(raport.zmiany) == 6
 
 
 # --- Tytuły ELI (dane z próbek wyszukiwania) ---
@@ -677,8 +690,8 @@ def test_pelny_bieg_na_zlotych_probkach_kod_zero(monkeypatch: pytest.MonkeyPatch
     assert sprawdz_przepisy.main(["--od", OD]) == 0
     raport = sprawdz_przepisy.sprawdz(zrodla, od=OD, dzisiaj=DZIEN_BIEGU)
     assert raport.ostrzezenia == []
-    assert len(raport.zmiany) == 15, [z.tytul for z in raport.zmiany]
-    assert sum(z.zrodlo == "ELI Sejmu: zmiany aktów" for z in raport.zmiany) == 14
+    assert len(raport.zmiany) == 8, [z.tytul for z in raport.zmiany]
+    assert sum(z.zrodlo == "ELI Sejmu: zmiany aktów" for z in raport.zmiany) == 7
     assert sum(z.zrodlo == "ELI Sejmu: wyszukiwanie po tytułach" for z in raport.zmiany) == 0
     assert sum(z.zrodlo.startswith("RSS:") for z in raport.zmiany) == 0
     assert sum(z.zrodlo == "GitHub: CIRFMF/ksef-api (wydania)" for z in raport.zmiany) == 1
@@ -689,10 +702,10 @@ def test_niedostepny_kanal_ostrzezenie_a_pozostale_zgloszenia_utworzone() -> Non
     zrodla.bez(sprawdz_przepisy.ADRES_RSS_GUS)
     raport = sprawdz_przepisy.sprawdz(zrodla, od=OD, dzisiaj=DZIEN_BIEGU)
     assert len(raport.ostrzezenia) == 1 and "pominięto kanał GUS" in raport.ostrzezenia[0]
-    assert len(raport.zmiany) == 15
+    assert len(raport.zmiany) == 8
     gh = FikcyjnyGh(otwarte=[])
     utworzone = _czujka.zglos(raport, gh, etykieta="przepisy")
-    assert len(utworzone) == 15
+    assert len(utworzone) == 8
     assert gh.wywolania[-1][:2] == ("issue", "create")
 
 
@@ -767,7 +780,7 @@ def test_akt_zmieniajacy_ewidencje_ryczaltu_daje_nazwe_aktu() -> None:
     raport = _czujka.Raport()
     sprawdz_przepisy.sprawdz_zmiany_eli(raport, zrodla, od=OD)
     assert [z.tytul for z in raport.zmiany] == [
-        "Przepisy: zmiana aktu pilnowanego przez program — Dz.U. 2026 poz. 1700 (DU/2026/1700)"
+        "Przepisy: rozporządzenie o prowadzeniu ewidencji przychodów w ryczałcie, zmiana Dz.U. 2026 poz. 1700"
     ]
     tresc = raport.zmiany[0].tresc
     assert "rozporządzenie o prowadzeniu ewidencji przychodów w ryczałcie" in tresc
@@ -972,7 +985,7 @@ def test_nowelizacja_po_tekscie_jednolitym_idzie_do_recznego_sprawdzenia(rejestr
     assert czytane == []
     assert len(raport.zmiany) == 1
     assert f"{ART_22P} w" in raport.zmiany[0].tresc
-    assert "do ręcznego sprawdzenia, zmiana nie podaje tekstu jednolitego" in raport.zmiany[0].tresc
+    assert "do ręcznego sprawdzenia, odnośnik nie podaje tekstu jednolitego" in raport.zmiany[0].tresc
 
 
 def test_tekst_jednolity_z_nowelizacjami_po_nim_idzie_do_recznego_sprawdzenia(rejestr_22p: None) -> None:
@@ -1121,3 +1134,115 @@ def test_zgloszenie_zmiany_ustawy_o_swiadczeniach_wymienia_klucz_skladki_minimal
     sprawdz_przepisy.sprawdz_zmiany_eli(raport, _zmiana_w_oknie(pozycja), od=OD, skroty={}, czytaj=lambda eli: "")
     assert len(raport.zmiany) == 1
     assert "`podstawa_minimalna_skladki_zdrowotnej` (art. 81)" in raport.zmiany[0].tresc
+
+
+def test_nowy_tekst_jednolity_daje_zgloszenie_z_eli_datami_i_kluczami(rejestr_22p: None) -> None:
+    """Nowy t.j. niesie swój ELI, datę ogłoszenia i wejścia w życie oraz klucze rejestru z datą aktu bazowego."""
+    pamiec = _pamiec_pusta()
+    pamiec[ELI_PIT] = sprawdz_przepisy.StanAktu("1991-07-26", "1992-01-01", frozenset())
+    pozycja = {**_tj_pozycja(), "displayAddress": "Dz.U. 2026 poz. 592", "promulgation": "2026-12-01", "entryIntoForce": "2026-12-01"}
+    raport = _czujka.Raport()
+    sprawdz_przepisy.sprawdz_zmiany_eli(
+        raport, _zmiana_w_oknie(pozycja), od=OD, skroty={}, czytaj=lambda eli: "", zapamietane=pamiec,
+    )
+    assert [z.tytul for z in raport.zmiany] == [
+        "Przepisy: ustawa o podatku dochodowym od osób fizycznych, nowy tekst jednolity Dz.U. 2026 poz. 592"
+    ]
+    tresc = raport.zmiany[0].tresc
+    assert f"Adres: Dz.U. 2026 poz. 592 ({TJ_FIKCYJNY})" in tresc
+    assert "Ogłoszenie tego aktu: 2026-12-01. Wejście w życie tego aktu: 2026-12-01." in tresc
+    assert "akt bazowy z dnia 1991-07-26, w życiu od 1992-01-01: ogłasza tekst jednolity, data odnośnika 2026-12-01" in tresc
+    assert f"`pit_koszty_bez_rachunku` ({ART_22P})" in tresc
+    assert "wszystkie klucze tego aktu, bo API nie podaje zmienionych jednostek" in tresc
+
+
+def test_nowelizacja_niesie_wejscie_w_zycie_zmiany_a_nie_aktu_bazowego(rejestr_22p: None) -> None:
+    pamiec = _pamiec_pusta()
+    pamiec[ELI_PIT] = sprawdz_przepisy.StanAktu("1991-07-26", "1992-01-01", frozenset())
+    pozycja = {
+        **_pozycja_zmiany("DU/2026/1800", {"Akty zmienione": [{"id": ELI_PIT, "date": "2027-03-01"}]}),
+        "displayAddress": "Dz.U. 2026 poz. 1800",
+        "entryIntoForce": "2027-03-01",
+        "promulgation": "2026-12-10",
+    }
+    raport = _czujka.Raport()
+    sprawdz_przepisy.sprawdz_zmiany_eli(
+        raport, _zmiana_w_oknie(pozycja), od=OD, skroty={}, czytaj=lambda eli: "", zapamietane=pamiec,
+    )
+    assert [z.tytul for z in raport.zmiany] == [
+        "Przepisy: ustawa o podatku dochodowym od osób fizycznych, zmiana Dz.U. 2026 poz. 1800, wejście w życie 2027-03-01"
+    ]
+    assert "1992" not in raport.zmiany[0].tytul
+    assert "akt bazowy z dnia 1991-07-26, w życiu od 1992-01-01: zmienia, data odnośnika 2027-03-01" in raport.zmiany[0].tresc
+
+
+def test_akt_wykonawczy_daje_zgloszenie_nowy_akt_wykonawczy(rejestr_22p: None) -> None:
+    pamiec = _pamiec_pusta()
+    pamiec[ELI_PIT] = sprawdz_przepisy.StanAktu("1991-07-26", "1992-01-01", frozenset())
+    pozycja = {
+        **_pozycja_zmiany("DU/2026/1695", {"Podstawa prawna": [{"id": ELI_PIT}]}),
+        "displayAddress": "Dz.U. 2026 poz. 1695",
+        "entryIntoForce": "2026-12-16",
+    }
+    raport = _czujka.Raport()
+    sprawdz_przepisy.sprawdz_zmiany_eli(
+        raport, _zmiana_w_oknie(pozycja), od=OD, skroty={}, czytaj=lambda eli: "", zapamietane=pamiec,
+    )
+    assert [z.tytul for z in raport.zmiany] == [
+        "Przepisy: ustawa o podatku dochodowym od osób fizycznych, nowy akt wykonawczy Dz.U. 2026 poz. 1695, wejście w życie 2026-12-16"
+    ]
+    assert "wydany na podstawie; klucze rejestru:" in raport.zmiany[0].tresc
+
+
+def test_zapamietany_odnosnik_nie_daje_zgloszenia() -> None:
+    pamiec = _pamiec_pusta()
+    pamiec[ELI_PIT] = sprawdz_przepisy.StanAktu("1991-07-26", "1992-01-01", frozenset({"DU/2026/1800"}))
+    pozycja = _pozycja_zmiany("DU/2026/1800", {"Akty zmienione": [{"id": ELI_PIT, "date": "2027-03-01"}]})
+    raport = _czujka.Raport()
+    sprawdz_przepisy.sprawdz_zmiany_eli(
+        raport, _zmiana_w_oknie(pozycja), od=OD, skroty={}, czytaj=lambda eli: "", zapamietane=pamiec,
+    )
+    assert raport.zmiany == []
+    assert raport.ostrzezenia == []
+
+
+def test_akt_bez_wpisu_w_pamieci_to_ostrzezenie() -> None:
+    pamiec = _pamiec_pusta()
+    del pamiec[ELI_PIT]
+    raport = _czujka.Raport()
+    sprawdz_przepisy.sprawdz_zmiany_eli(raport, FikcyjneZrodla(), od=OD, skroty={}, zapamietane=pamiec)
+    assert any(f"brak zapamiętanych odnośników {ELI_PIT}" in ostrzezenie for ostrzezenie in raport.ostrzezenia)
+
+
+def test_zapisz_odnosniki_aktow_zapisuje_daty_i_odnosniki_z_metadanych(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Zapis bierze odnośniki zmieniające, t.j. i wykonawcze; `Akty zmienione` aktu bazowego to nie jego odnośniki."""
+    plik = tmp_path / "przepisy_odnosniki.json"
+    monkeypatch.setattr(sprawdz_przepisy, "PLIK_ODNOSNIKOW", plik)
+    zrodla = FikcyjneZrodla()
+    zrodla.dodaj(
+        sprawdz_przepisy.adres_szczegolow(ELI_PIT),
+        json.dumps(
+            {
+                "announcementDate": "1991-07-26",
+                "entryIntoForce": "1992-01-01",
+                "references": {
+                    "Akty zmieniające": [{"id": "DU/2026/1800"}],
+                    "Akty wykonawcze": [{"id": "DU/2026/1695"}],
+                    "Inf. o tekście jednolitym": [{"id": "DU/2026/592"}],
+                    "Akty zmienione": [{"id": "DU/1990/1"}],
+                },
+            }
+        ),
+    )
+    raport = _czujka.Raport()
+    sprawdz_przepisy.zapisz_odnosniki_aktow(raport, zrodla, akty={ELI_PIT: sprawdz_przepisy.AktBazowy("test")})
+    assert sprawdz_przepisy.wczytaj_odnosniki(plik)[ELI_PIT] == sprawdz_przepisy.StanAktu(
+        "1991-07-26", "1992-01-01", frozenset({"DU/2026/1800", "DU/2026/1695", "DU/2026/592"})
+    )
+    assert raport.ostrzezenia == []
+
+
+def test_plik_odnosnikow_w_repo_ma_stan_kazdego_aktu_bazowego() -> None:
+    """Plik zapisany `--zapisz-odnosniki`: bez wpisu aktu czujka ostrzega przy każdym biegu."""
+    plik = Path(sprawdz_przepisy.__file__).resolve().parent / "przepisy_odnosniki.json"
+    assert set(sprawdz_przepisy.wczytaj_odnosniki(plik)) == set(sprawdz_przepisy.AKTY_BAZOWE)
