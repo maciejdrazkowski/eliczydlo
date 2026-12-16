@@ -193,7 +193,7 @@ def test_strata_roku_idzie_do_poz_31_a_poz_30_jest_zerem_i_xml_przechodzi_xsd():
         kwota_do_doplaty=_D("0"),
     )
     zaliczki = [pit36l_xml.ZaliczkaMiesiaca(m, _D("0"), _D("0")) for m in range(1, 13)]
-    poz = pit36l_xml.pozycje(dane, zaliczki, stawka_pit=_D("0.19"))
+    poz = pit36l_xml.pozycje(dane, zaliczki, stawka_pit=_D("0.19"), sposob_zaliczek="miesieczne")
     xml = pit36l_xml.buduj_xml(poz, _PODATNIK, wzor_dla_roku(2026), katalog_xsd=SCHEMATY_XSD_DOMYSLNE)
 
     assert WalidatorXSD(SCHEMATY_XSD_DOMYSLNE / wzor_dla_roku(2026).plik_xsd).waliduj(xml).ok
@@ -922,6 +922,19 @@ def test_strata_roku_z_ksiag_zeznanie_powstaje_ze_strata_w_poz_31(conn):
 
 
 def _profil_sposob(conn: sqlite3.Connection, sposob: str | None) -> None:
+    # Profil obejmujący 1.01.2026 zakłada już fixtura; drugi profil na ten sam dzień odrzuca
+    # trigger nakładania, więc sposob zaliczek ustawia się w istniejącym wierszu.
+    obejmujace = conn.execute(
+        "SELECT COUNT(*) FROM profil_podatkowy WHERE obowiazuje_od <= '2026-01-01' "
+        "AND (obowiazuje_do IS NULL OR obowiazuje_do >= '2026-01-01')"
+    ).fetchone()[0]
+    if obejmujace:
+        conn.execute(
+            "UPDATE profil_podatkowy SET zaliczki_sposob = ? "
+            "WHERE obowiazuje_od <= '2026-01-01' AND (obowiazuje_do IS NULL OR obowiazuje_do >= '2026-01-01')",
+            (sposob,),
+        )
+        return
     podatki_profil.zapisz(
         conn,
         obowiazuje_od=date(2026, 1, 1),
@@ -1000,8 +1013,8 @@ def test_zaliczki_miesieczne_nie_zglaszaja_sposobu_w_zeznaniu(conn):
 
 def test_usluga_zeznanie_kwartalne_przekazuje_rok_startu_z_konfiguracji(jdg):
     cfg, conn = jdg
-    _profil_sposob(conn, "kwartalne")
     _zbuduj_rok_2026(conn)
+    _profil_sposob(conn, "kwartalne")
 
     wynik = uslugi_podatki.zeznanie_pit36l_xml(cfg, conn, 2026, dzis=_DZIS)
 
