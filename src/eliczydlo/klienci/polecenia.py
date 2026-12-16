@@ -4676,6 +4676,21 @@ def zatwierdz_liste_plac(
     uslugi_place.zatwierdz_liste_plac(cfg, conn, kontekst=kontekst, lista_id=lista_id)
 
 
+def ustaw_przekazanie_ppk_listy(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    lista_id: int,
+    data_tekst: str,
+) -> None:
+    """„Przekazano PPK”: dzień przekazania wpłat PPK pracodawcy tej listy. Przychód PPK wchodzi do listy
+    z wypłatą w miesiącu przekazania; bez wpisu obowiązuje termin z ustawy o PPK."""
+    uslugi_place.ustaw_przekazanie_ppk_listy(
+        cfg, conn, kontekst=kontekst, lista_id=lista_id, data_tekst=data_tekst
+    )
+
+
 def zaksieguj_liste_plac(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,

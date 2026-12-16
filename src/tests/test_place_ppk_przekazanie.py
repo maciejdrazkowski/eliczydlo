@@ -1,0 +1,319 @@
+"""Przychód z wpłaty PPK pracodawcy w miesiącu przekazania (art. 11 ust. 1 i art. 12 ust. 1 ustawy o PIT,
+art. 28 ust. 4 ustawy o PPK). Wpłata z listy grudniowej, przekazana 10.01, wchodzi do listy stycznia:
+zaliczka, limit zwolnienia z pkt 148 i 152–154 oraz PIT-11 roku wypłaty listy stycznia.
+
+Dane fikcyjne: PESEL-e z poprawną cyfrą kontrolną, nazwiska wymyślone.
+"""
+
+from __future__ import annotations
+
+import dataclasses
+from datetime import date
+from decimal import Decimal
+from pathlib import Path
+
+import pytest
+
+from eliczydlo.bledy import NieprawidloweDaneError
+from eliczydlo.core import db
+from eliczydlo.core.config import Konfiguracja
+from eliczydlo.kpir import model as kpir_model
+from eliczydlo.podatki import rejestr_regul
+from eliczydlo.uslugi import place as uslugi_place
+from tests.conftest import NIP_TESTOWY, kontekst_testowy, oznacz_podmiot
+
+PESEL_UCZESTNIK = "90010100009"  # 1990-01-01, pracownik powyżej 26 lat
+PESEL_BEZ_PPK = "85020212343"  # 1985-02-02, pracownik powyżej 26 lat
+_START = date(2026, 1, 1)
+
+
+def _cfg(tmp_path: Path) -> Konfiguracja:
+    return Konfiguracja(
+        katalog_glowny=tmp_path,
+        dane_surowe={
+            "baza": {"migracja_przy_starcie": True},
+            "harmonogram": {"system": "schtasks"},
+            "firma": {"nazwa": "Testowa JDG", "nip": NIP_TESTOWY, "forma_prawna": "jdg"},
+            "dzialalnosc": {"data_rozpoczecia": _START},
+            "sciezki": {"eksport": "eksport", "biezace": "biezace"},
+            "zus": {"platnik_pobiera_wynagrodzenie": False},
+        },
+    )
+
+
+@pytest.fixture
+def jdg(tmp_path: Path):
+    cfg = _cfg(tmp_path)
+    conn = db.polacz(tmp_path / "jdg.db")
+    db.migruj(conn)
+    oznacz_podmiot(conn)
+    kpir_model.zapisz_remanent_poczatkowy(conn, rok=2026, data_spisu=_START, wartosc=Decimal("0"))
+    yield cfg, conn
+    conn.close()
+
+
+@pytest.fixture
+def rejestr_2027(monkeypatch):
+    """Stawki FP, FS i FGŚP od 1.01.2027 (wartości z 2026, tylko na potrzeby testu)."""
+    kopie = tuple(
+        dataclasses.replace(regula, obowiazuje_od=date(2027, 1, 1), obowiazuje_do=None)
+        for regula in rejestr_regul.REGULY
+        if regula.klucz in (rejestr_regul.FP_STAWKA, rejestr_regul.FS_STAWKA, rejestr_regul.FGSP_STAWKA)
+    )
+    monkeypatch.setattr(rejestr_regul, "REGULY", rejestr_regul.REGULY + kopie)
+
+
+def _umowa(cfg, conn, *, pesel: str, ppk: str) -> int:
+    return uslugi_place.zapisz_umowe_placowa(
+        cfg,
+        conn,
+        kontekst=kontekst_testowy("umowa"),
+        imie="Anna",
+        nazwisko="Testowa",
+        pesel=pesel,
+        rodzaj="umowa_o_prace",
+        obowiazuje_od_tekst="2026-01-01",
+        obowiazuje_do_tekst=None,
+        wynagradzany=True,
+        kod_tytulu="011000",
+        kup="podstawowe",
+        pit2=False,
+        ppk=ppk,
+        dobrowolne_chorobowe=False,
+        wymiar_etatu="1/1",
+    )
+
+
+def _stopa(cfg, conn) -> None:
+    uslugi_place.zapisz_stope_wypadkowa(
+        cfg,
+        conn,
+        kontekst=kontekst_testowy("stopa wypadkowa"),
+        obowiazuje_od_tekst="2026-01-01",
+        obowiazuje_do_tekst=None,
+        stopa_tekst="1,67",
+        podstawa="art. 28 ust. 1 ustawy wypadkowej",
+    )
+
+
+def _lista(cfg, conn, *, miesiac: str, data_wyplaty: str, numer: str) -> int:
+    return uslugi_place.utworz_liste_plac(
+        cfg,
+        conn,
+        kontekst=kontekst_testowy("lista"),
+        miesiac_tekst=miesiac,
+        data_wyplaty_tekst=data_wyplaty,
+        numer_tekst=numer,
+    )
+
+
+def _pozycja(cfg, conn, *, lista_id: int, umowa_id: int, brutto: str) -> int:
+    return uslugi_place.dodaj_pozycje_listy_plac(
+        cfg,
+        conn,
+        kontekst=kontekst_testowy("pozycja"),
+        lista_id=lista_id,
+        umowa_id=umowa_id,
+        brutto_tekst=brutto,
+    )
+
+
+def _zatwierdz(cfg, conn, lista_id: int, dnia: date) -> None:
+    uslugi_place.zatwierdz_liste_plac(
+        cfg, conn, kontekst=kontekst_testowy("zatwierdzenie"), lista_id=lista_id, dzisiaj=dnia
+    )
+
+
+def _przekaz(cfg, conn, lista_id: int, data: str) -> None:
+    uslugi_place.ustaw_przekazanie_ppk_listy(
+        cfg, conn, kontekst=kontekst_testowy("przekazanie"), lista_id=lista_id, data_tekst=data
+    )
+
+
+def _umowy(cfg, conn) -> tuple[int, int]:
+    return (
+        _umowa(cfg, conn, pesel=PESEL_UCZESTNIK, ppk="uczestniczy"),
+        _umowa(cfg, conn, pesel=PESEL_BEZ_PPK, ppk="nie_uczestniczy"),
+    )
+
+
+def _lista_grudnia(cfg, conn, uczestnik: int, bez_ppk: int) -> int:
+    """Lista za grudzień, wypłata 31.12.2026: 10 000 zł brutto, wpłata PPK 1,5 % = 150 zł (art. 26 ust. 1
+    ustawy o PPK) dla uczestnika."""
+    lista = _lista(cfg, conn, miesiac="2026-12", data_wyplaty="2026-12-31", numer="12/2026")
+    _pozycja(cfg, conn, lista_id=lista, umowa_id=uczestnik, brutto="10000")
+    _pozycja(cfg, conn, lista_id=lista, umowa_id=bez_ppk, brutto="10000")
+    return lista
+
+
+def _lista_stycznia(cfg, conn, uczestnik: int, bez_ppk: int) -> int:
+    lista = _lista(cfg, conn, miesiac="2027-01", data_wyplaty="2027-01-29", numer="1/2027")
+    _pozycja(cfg, conn, lista_id=lista, umowa_id=uczestnik, brutto="10000")
+    _pozycja(cfg, conn, lista_id=lista, umowa_id=bez_ppk, brutto="10000")
+    return lista
+
+
+def _pozycje(conn, lista_id: int) -> dict[int, tuple[Decimal, ...]]:
+    """Umowa -> (wpłata PPK pracodawcy, przychód PPK, podstawa zaliczki, zaliczka)."""
+    wiersze = conn.execute(
+        "SELECT umowa_placowa_id, ppk_pracodawcy, ppk_przychod, podstawa_pit, zaliczka "
+        "FROM pozycja_listy_plac WHERE lista_plac_id = ?",
+        (lista_id,),
+    ).fetchall()
+    return {int(w[0]): tuple(Decimal(str(x)) for x in w[1:]) for w in wiersze}
+
+
+def test_przychod_ppk_z_grudnia_wchodzi_do_listy_stycznia(jdg, rejestr_2027):
+    """Przekazanie 10.01.2027 wpłaty 150 zł: przychód w styczniu 2027. Ręcznie: 1,5 % × 10 000 = 150 zł.
+    Pracownik bez PPK z tym samym brutto różni się od uczestnika podstawą zaliczki o dokładnie 150 zł,
+    a zaliczką o 12 % × 150 = 18 zł (pierwszy przedział skali, bez pomniejszenia PIT-2)."""
+    cfg, conn = jdg
+    _stopa(cfg, conn)
+    uczestnik, bez_ppk = _umowy(cfg, conn)
+    grudzien = _lista_grudnia(cfg, conn, uczestnik, bez_ppk)
+    _zatwierdz(cfg, conn, grudzien, date(2026, 12, 31))
+    _przekaz(cfg, conn, grudzien, "2027-01-10")
+    styczen = _lista_stycznia(cfg, conn, uczestnik, bez_ppk)
+    _zatwierdz(cfg, conn, styczen, date(2027, 1, 29))
+
+    grudniowe = _pozycje(conn, grudzien)
+    stycznia = _pozycje(conn, styczen)
+    assert grudniowe[uczestnik][0] == Decimal("150")  # wpłata pracodawcy jest kosztem grudnia
+    assert grudniowe[uczestnik][1] == Decimal("0")  # przychód PPK nie wchodzi do listy grudnia
+    assert stycznia[uczestnik][1] == Decimal("150")  # przychód PPK wchodzi do listy stycznia
+    assert stycznia[bez_ppk][1] == Decimal("0")
+    assert stycznia[uczestnik][2] - stycznia[bez_ppk][2] == Decimal("150")
+    assert stycznia[uczestnik][3] - stycznia[bez_ppk][3] == Decimal("18")
+
+
+def test_bez_daty_przekazania_przychod_idzie_do_miesiaca_po_wyplacie(jdg, rejestr_2027):
+    """Bez wpisu daty program przyjmuje termin z ustawy o PPK (art. 28 ust. 4: do 15. dnia następnego
+    miesiąca), czyli miesiąc po wypłacie: przychód 150 zł w styczniu."""
+    cfg, conn = jdg
+    _stopa(cfg, conn)
+    uczestnik, bez_ppk = _umowy(cfg, conn)
+    grudzien = _lista_grudnia(cfg, conn, uczestnik, bez_ppk)
+    _zatwierdz(cfg, conn, grudzien, date(2026, 12, 31))
+    styczen = _lista_stycznia(cfg, conn, uczestnik, bez_ppk)
+    _zatwierdz(cfg, conn, styczen, date(2027, 1, 29))
+
+    assert _pozycje(conn, styczen)[uczestnik][1] == Decimal("150")
+    assert _pozycje(conn, grudzien)[uczestnik][1] == Decimal("0")
+
+
+def test_przekazanie_w_miesiacu_wyplaty_albo_wczesniej_odmowa(jdg, rejestr_2027):
+    """Przychód z przekazania w miesiącu wypłaty wpadłby do zatwierdzonej listy grudnia, która już jest
+    policzona bez niego. Program odmawia i wskazuje miesiąc następny."""
+    cfg, conn = jdg
+    _stopa(cfg, conn)
+    uczestnik, bez_ppk = _umowy(cfg, conn)
+    grudzien = _lista_grudnia(cfg, conn, uczestnik, bez_ppk)
+    _zatwierdz(cfg, conn, grudzien, date(2026, 12, 31))
+    for data in ("2026-12-20", "2026-11-30"):
+        with pytest.raises(NieprawidloweDaneError) as blad:
+            _przekaz(cfg, conn, grudzien, data)
+        assert blad.value.kod == "place.ppk"
+
+
+def test_przekazanie_tylko_dla_zatwierdzonej_listy(jdg, rejestr_2027):
+    cfg, conn = jdg
+    _stopa(cfg, conn)
+    uczestnik, bez_ppk = _umowy(cfg, conn)
+    grudzien = _lista_grudnia(cfg, conn, uczestnik, bez_ppk)
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        _przekaz(cfg, conn, grudzien, "2027-01-10")
+    assert blad.value.kod == "place.lista"
+
+
+def test_zatwierdzenie_grudnia_odmowa_gdy_lista_stycznia_juz_jest(jdg, rejestr_2027):
+    """Lista stycznia już liczona bez przychodu grudnia: zatwierdzenie grudnia musi odmówić, a lista
+    grudnia zostaje robocza."""
+    cfg, conn = jdg
+    _stopa(cfg, conn)
+    uczestnik, bez_ppk = _umowy(cfg, conn)
+    grudzien = _lista_grudnia(cfg, conn, uczestnik, bez_ppk)
+    _lista_stycznia(cfg, conn, uczestnik, bez_ppk)
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        _zatwierdz(cfg, conn, grudzien, date(2026, 12, 31))
+    assert blad.value.kod == "place.ppk"
+    assert conn.execute("SELECT status FROM lista_plac WHERE id = ?", (grudzien,)).fetchone()[0] == "roboczy"
+
+
+def test_przekazanie_w_miesiacu_z_istniejaca_lista_odmowa_chyba_ze_to_miesiac_domyslny(jdg, rejestr_2027):
+    """Lista stycznia istnieje i ma przychód z domyślnego terminu: przekazanie w styczniu zostaje, ale
+    przeniesienie na luty przenosiłoby przychód do listy, która go nie ma."""
+    cfg, conn = jdg
+    _stopa(cfg, conn)
+    uczestnik, bez_ppk = _umowy(cfg, conn)
+    grudzien = _lista_grudnia(cfg, conn, uczestnik, bez_ppk)
+    _zatwierdz(cfg, conn, grudzien, date(2026, 12, 31))
+    _lista_stycznia(cfg, conn, uczestnik, bez_ppk)
+    _przekaz(cfg, conn, grudzien, "2027-01-14")
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        _przekaz(cfg, conn, grudzien, "2027-02-05")
+    assert blad.value.kod == "place.ppk"
+
+
+def test_druga_lista_tego_samego_miesiaca_nie_dostaje_przychodu_ppk(jdg, rejestr_2027):
+    """Przychód z jednej wpłaty wchodzi do jednej listy: druga lista z wypłatą w styczniu nie może
+    dopisać tej samej umowy z przychodem grudnia."""
+    cfg, conn = jdg
+    _stopa(cfg, conn)
+    uczestnik, bez_ppk = _umowy(cfg, conn)
+    grudzien = _lista_grudnia(cfg, conn, uczestnik, bez_ppk)
+    _zatwierdz(cfg, conn, grudzien, date(2026, 12, 31))
+    _lista_stycznia(cfg, conn, uczestnik, bez_ppk)
+    druga = _lista(cfg, conn, miesiac="2027-01", data_wyplaty="2027-01-30", numer="1b/2027")
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        _pozycja(cfg, conn, lista_id=druga, umowa_id=uczestnik, brutto="1000")
+    assert blad.value.kod == "place.ppk"
+
+
+def test_zatwierdzenie_stycznia_odmowa_gdy_uczestnik_nie_ma_pozycji(jdg, rejestr_2027):
+    """Przychód PPK uczestnika musi mieć pozycję na liście stycznia; bez niej nie zostanie zaliczony,
+    więc lista się nie zatwierdza."""
+    cfg, conn = jdg
+    _stopa(cfg, conn)
+    uczestnik, bez_ppk = _umowy(cfg, conn)
+    grudzien = _lista_grudnia(cfg, conn, uczestnik, bez_ppk)
+    _zatwierdz(cfg, conn, grudzien, date(2026, 12, 31))
+    styczen = _lista(cfg, conn, miesiac="2027-01", data_wyplaty="2027-01-29", numer="1/2027")
+    _pozycja(cfg, conn, lista_id=styczen, umowa_id=bez_ppk, brutto="10000")
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        _zatwierdz(cfg, conn, styczen, date(2027, 1, 29))
+    assert blad.value.kod == "place.ppk"
+
+
+def test_przychod_ppk_bez_wynagrodzenia_odmowa_bez_gotowki(jdg, rejestr_2027):
+    """Pozycja z samym przychodem PPK i brutto 0: zaliczka 18 zł nie ma z czego być potrącona, więc odmowa
+    z komunikatem o wynagrodzeniu w gotówce."""
+    cfg, conn = jdg
+    _stopa(cfg, conn)
+    uczestnik, bez_ppk = _umowy(cfg, conn)
+    grudzien = _lista_grudnia(cfg, conn, uczestnik, bez_ppk)
+    _zatwierdz(cfg, conn, grudzien, date(2026, 12, 31))
+    _przekaz(cfg, conn, grudzien, "2027-01-10")
+    styczen = _lista(cfg, conn, miesiac="2027-01", data_wyplaty="2027-01-29", numer="1/2027")
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        _pozycja(cfg, conn, lista_id=styczen, umowa_id=uczestnik, brutto="0")
+    assert blad.value.kod == "place.ppk"
+
+
+def test_lista_sprzed_migracji_wlicza_wplate_w_miesiacu_wyplaty(jdg, rejestr_2027):
+    """Lista sprzed migracji 0217 (`ppk_od_nastepnego` = 0) liczy wpłatę w miesiącu wypłaty, jak dotąd:
+    przychód 150 zł w pozycji grudnia, a przekazania nie da się na niej wpisać."""
+    cfg, conn = jdg
+    _stopa(cfg, conn)
+    uczestnik, bez_ppk = _umowy(cfg, conn)
+    grudzien = _lista(cfg, conn, miesiac="2026-12", data_wyplaty="2026-12-31", numer="12/2026")
+    conn.execute("UPDATE lista_plac SET ppk_od_nastepnego = 0 WHERE id = ?", (grudzien,))
+    _pozycja(cfg, conn, lista_id=grudzien, umowa_id=uczestnik, brutto="10000")
+    _pozycja(cfg, conn, lista_id=grudzien, umowa_id=bez_ppk, brutto="10000")
+    _zatwierdz(cfg, conn, grudzien, date(2026, 12, 31))
+
+    grudniowe = _pozycje(conn, grudzien)
+    assert grudniowe[uczestnik][1] == Decimal("150")
+    assert grudniowe[uczestnik][2] - grudniowe[bez_ppk][2] == Decimal("150")
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        _przekaz(cfg, conn, grudzien, "2027-01-10")
+    assert blad.value.kod == "place.ppk"

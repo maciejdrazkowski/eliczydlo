@@ -43,6 +43,7 @@ def _wylicz(**zmiany):
         "wynagrodzenie_chorobowe": Decimal("0"),
         "zasilek_platnika": Decimal("0"),
         "ppk_uczestniczy": False,
+        "ppk_przychod": Decimal("0"),
     }
     argumenty.update(zmiany)
     return obliczenia.wylicz(**argumenty)
@@ -422,15 +423,16 @@ def test_pomniejszenie_31b_obowiazuje_w_miesiacu_przekroczenia_120000():
 
 
 def test_zwolnienie_obejmuje_wplate_ppk_najpierw_z_wynagrodzenia():
-    # Brutto 5000 zł, wpłata PPK pracodawcy 1,5 % = 75 zł (art. 26 ust. 1 ustawy o PPK). Zwolnienie 5040 zł:
-    # całe wynagrodzenie (5000 zł) i 40 zł z wpłaty. Składki nie zmniejszają podstawy za zwolnioną część
-    # wynagrodzenia, więc przy zwolnionym całym wynagrodzeniu zostają w zerze. Opodatkowane: 75 − 40 = 35 zł,
-    # zaliczka 12 % × 35 = 4,20 → 4 zł (bez PIT-2).
+    # Brutto 5000 zł, wpłata PPK pracodawcy 1,5 % = 75 zł (art. 26 ust. 1 ustawy o PPK), przychodem tego miesiąca
+    # przy przekazaniu w tym miesiącu (ppk_przychod). Zwolnienie 5040 zł: całe wynagrodzenie (5000 zł)
+    # i 40 zł z przychodu PPK. Składki nie zmniejszają podstawy za zwolnioną część wynagrodzenia, więc przy
+    # zwolnionym całym wynagrodzeniu zostają w zerze. Opodatkowane: 75 − 40 = 35 zł, zaliczka 12 % × 35 = 4,20 → 4 zł.
     w = _wylicz(
         brutto=Decimal("5000"),
         zakres=ZAKRES_ETAT,
         zwolniony=Decimal("5040"),
         ppk_uczestniczy=True,
+        ppk_przychod=Decimal("75"),
         kup="brak",
         pit2=False,
     )
@@ -440,7 +442,12 @@ def test_zwolnienie_obejmuje_wplate_ppk_najpierw_z_wynagrodzenia():
 
 
 def test_zwolnienie_ponad_wynagrodzenie_i_wplate_ppk_odmowa():
-    with pytest.raises(ValueError, match="wpłacie PPK"):
+    with pytest.raises(ValueError, match="przychodzie PPK"):
         _wylicz(
-            brutto=Decimal("5000"), zakres=ZAKRES_ETAT, zwolniony=Decimal("5076"), ppk_uczestniczy=True, kup="brak"
+            brutto=Decimal("5000"),
+            zakres=ZAKRES_ETAT,
+            zwolniony=Decimal("5076"),
+            ppk_uczestniczy=True,
+            ppk_przychod=Decimal("75"),
+            kup="brak",
         )

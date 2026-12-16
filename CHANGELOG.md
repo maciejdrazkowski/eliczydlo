@@ -100,6 +100,7 @@ Plik prowadzi zmiany widoczne dla użytkownika, od wersji 0.1.0. Nowe wpisy traf
 
 ### Zmieniono
 
+- Wpłata PPK pracodawcy jest przychodem pracownika w miesiącu przekazania wpłaty do instytucji finansowej, a nie w miesiącu wypłaty (art. 11 ust. 1 i art. 12 ust. 1 ustawy o PIT). Przychód wchodzi do listy z wypłatą w tym miesiącu: zaliczki, limitu zwolnienia i PIT-11 roku tej listy. Dzień przekazania wpisuje się po zatwierdzeniu listy (`place lista przekazanie-ppk`, okno i strona); bez wpisu przyjmowany jest termin z ustawy o PPK (miesiąc po wypłacie). Listy zatwierdzone przed tą zmianą zostają bez zmian.
 - Okno i strona kartoteki płacowej nie piszą „Brak wpisanej stopy wypadkowej”, gdy do dziewięciu ubezpieczonych stopę daje rozporządzenie (1,67 % z rejestru); formularz stopy podpowiada zakres 0,40 do 8,12 % z rejestru reguł. Tak samo `place stopa-wypadkowa lista`.
 
 - Zasiłek chorobowy 313 wymaga przyczyny z art. 11 ust. 2 ustawy zasiłkowej (`--przyczyna-100`, wybierana też na stronie i w oknie): `brak` to 80 %, ciąża, dawca albo wypadek w drodze to 100 %. Bez przyczyny program odmawia.

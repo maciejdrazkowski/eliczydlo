@@ -334,7 +334,7 @@ def test_dwa_miesiace_pracownika_i_zleceniobiorca_przez_usluge(tmp_path, conn, k
     assert PESEL_PRACOWNIK not in zapis and PESEL_ZLECENIUSZ not in zapis
 
 
-def test_wplata_pracodawcy_ppk_w_przychodzie_pit11(tmp_path, conn, kontekst):
+def test_wplata_pracodawcy_ppk_nie_wchodzi_do_pit11_roku_wyplaty(tmp_path, conn, kontekst):
     """Wpłata pracodawcy PPK 1,5% × 6000 = 90,00 zł (art. 26 ust. 1 ustawy o PPK) jest przychodem
     pracownika (art. 12 ust. 1 ustawy o PIT): wiersz 1 ma przychód 6000 + 90 = 6090,00 zł i KUP 250 zł
     (art. 22 ust. 2 pkt 1). Podstawa zaliczki to 6090 − 822,60 − 250 = 5017,40 → 5017; 12% = 602,04
@@ -367,10 +367,13 @@ def test_wplata_pracodawcy_ppk_w_przychodzie_pit11(tmp_path, conn, kontekst):
     )
     wyniki = uslugi_place.wystaw_pit11(cfg, conn, kontekst=kontekst, rok=2026, katalog=tmp_path / "pit11")
     xml = wyniki[0].sciezka.read_bytes()
-    assert _wartosc(xml, "P_29") == "6090.00"
+    # Wpłata PPK 90 zł z listy za listopad (wypłata 10.12.2026) przychodzi w miesiącu przekazania, czyli w
+    # 2027 (termin z ustawy o PPK), więc nie ma jej w PIT-11 za 2026. Podstawa 6000 − 822,60 − 250 = 4927,40 → 4927,
+    # zaliczka 12 % × 4927 − 300 (pomniejszenie PIT-2) = 291,24 → 291 zł.
+    assert _wartosc(xml, "P_29") == "6000.00"
     assert _wartosc(xml, "P_30") == "250.00"
-    assert _wartosc(xml, "P_31") == "5840.00"
-    assert _wartosc(xml, "P_33") == "302"
+    assert _wartosc(xml, "P_31") == "5750.00"
+    assert _wartosc(xml, "P_33") == "291"
 
 
 def test_wplata_ppk_i_przychod_zwolniony_w_tym_samym_roku_pit11(tmp_path, conn, kontekst):
@@ -410,7 +413,7 @@ def test_wplata_ppk_i_przychod_zwolniony_w_tym_samym_roku_pit11(tmp_path, conn, 
     ).fetchone()
     assert tuple(Decimal(str(v)) for v in wiersz) == (
         Decimal("12.42"), Decimal("1350.00"), Decimal("1800.00"),
-        Decimal("85528"), Decimal("6989.49"), Decimal("624"),
+        Decimal("85528"), Decimal("6989.49"), Decimal("462"),
     )
 
     dzis = date.today()
@@ -433,10 +436,12 @@ def test_wplata_ppk_i_przychod_zwolniony_w_tym_samym_roku_pit11(tmp_path, conn, 
     )
     wyniki = uslugi_place.wystaw_pit11(cfg, conn, kontekst=kontekst, rok=2026, katalog=tmp_path / "pit11")
     xml = wyniki[0].sciezka.read_bytes()
-    assert _wartosc(xml, "P_29") == "5822.00"
+    # Wpłata PPK 1350 zł z tej listy przychodzi w 2027 (miesiąc przekazania), więc P_29 to tylko
+    # przychód opodatkowany 90000 − 85528 = 4472 zł; zaliczka 12 % × (4472 − 12,42 − składki) → 462 zł.
+    assert _wartosc(xml, "P_29") == "4472.00"
     assert _wartosc(xml, "P_30") == "12.42"
-    assert _wartosc(xml, "P_31") == "5809.58"
-    assert _wartosc(xml, "P_33") == "624"
+    assert _wartosc(xml, "P_31") == "4459.58"
+    assert _wartosc(xml, "P_33") == "462"
     assert _wartosc(xml, "P_95") == "613.11"
     assert _wartosc(xml, "P_109") == "85528.00"
 

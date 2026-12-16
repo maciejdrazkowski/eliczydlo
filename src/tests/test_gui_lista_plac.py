@@ -186,6 +186,47 @@ def test_zatwierdzenie_z_okna_odblokowuje_zaksieguj(qtbot, monkeypatch, watek_z_
     assert not ekran._przycisk_zatwierdz.isEnabled()
 
 
+def test_przekazanie_ppk_z_okna_dziala_dopiero_po_zatwierdzeniu(qtbot, monkeypatch, watek_z_lista):
+    """„Przekazano PPK” z okna woła to samo polecenie co CLI i strona: dzień zapisuje się tylko na zatwierdzonej
+    liście, a przycisk jest czynny dopiero wtedy."""
+    cfg, watek, _sciezka, lista_id = watek_z_lista
+    ekran = EkranListaPlac(cfg, watek)
+    qtbot.addWidget(ekran)
+    _czekaj_na_odczyt(qtbot, ekran)
+    _wybierz_liste(qtbot, ekran, lista_id)
+    assert not ekran._przycisk_przekazanie_ppk.isEnabled()
+
+    class _PytanieTak:
+        StandardButton = QMessageBox.StandardButton
+
+        @staticmethod
+        def question(*_args, **_kwargs):
+            return QMessageBox.StandardButton.Yes
+
+    monkeypatch.setattr(modul_ekranu, "QMessageBox", _PytanieTak)
+    ekran._zatwierdz()
+    qtbot.waitUntil(
+        lambda: ekran._zaznaczona_lista() is not None
+        and ekran._zaznaczona_lista().status == "zatwierdzona",
+        timeout=5000,
+    )
+    _czekaj_na_odczyt(qtbot, ekran)
+    assert ekran._przycisk_przekazanie_ppk.isEnabled()
+
+    class _WpisanieDaty:
+        @staticmethod
+        def getText(*_args, **_kwargs):
+            return "2027-01-10", True
+
+    monkeypatch.setattr(modul_ekranu, "QInputDialog", _WpisanieDaty)
+    ekran._przekazanie_ppk()
+    qtbot.waitUntil(
+        lambda: ekran._zaznaczona_lista() is not None
+        and ekran._zaznaczona_lista().data_przekazania_ppk == date(2027, 1, 10),
+        timeout=5000,
+    )
+
+
 def test_dialog_pozycji_z_powtorzona_umowa_pokazuje_odmowe_bez_wiersza(
     qtbot, tmp_path, pomost_zadan, monkeypatch
 ):
