@@ -382,6 +382,8 @@ LIMIT_ZWOLNIENIA_VAT_ART113 = "limit_zwolnienia_vat_art113"
 #: reguła nie ma daty końca i liczy się do odwołania.
 VAT_STAWKA_PODSTAWOWA = "vat_stawka_podstawowa"
 VAT_STAWKA_OBNIZONA_8 = "vat_stawka_obnizona_8"
+#: Stawka 5 % dla towarów z załącznika nr 10 (art. 41 ust. 2a): stała, bez okresu przejściowego.
+VAT_STAWKA_OBNIZONA_5 = "vat_stawka_obnizona_5"
 VAT_LATA_KOREKTY_SRODKA = "vat_lata_korekty_srodka"
 VAT_LATA_KOREKTY_NIERUCHOMOSCI = "vat_lata_korekty_nieruchomosci"
 VAT_MIESIECY_KOREKTY_7C = "vat_miesiecy_korekty_7c"
@@ -2826,6 +2828,21 @@ REGULY: tuple[Regula, ...] = (
         ),
     ),
     Regula(
+        klucz=VAT_STAWKA_OBNIZONA_5,
+        wartosc=Decimal("0.05"),
+        obowiazuje_od=date(2011, 1, 1),
+        obowiazuje_do=None,
+        zrodlo=(
+            "art. 41 ust. 2a ustawy o VAT (tekst jednolity Dz.U. 2026 poz. 1263): stawka 5 % dla towarów "
+            "z załącznika nr 10. Przepis nie ma okresu przejściowego; data od 1 stycznia 2011 r. to data "
+            "wejścia tego brzmienia, do potwierdzenia w historii aktu. Sprawdzone 16.12.2026"
+        ),
+        zakres=ZAKRES_VAT,
+        podstawy=(
+            Podstawa("DU/2004/535", "art. 41 ust. 2a"),
+        ),
+    ),
+    Regula(
         klucz=VAT_LATA_KOREKTY_SRODKA,
         wartosc=Decimal("5"),
         obowiazuje_od=date(2004, 5, 1),
@@ -4522,6 +4539,7 @@ GDZIE_SZUKAC: dict[str, str] = {
         "obwieszczenie Ministra Finansów w Monitorze Polskim o końcu okresu "
         "stawek z art. 146ef ust. 2 ustawy o VAT (stawka 8 %, art. 146ef ust. 1 pkt 2)"
     ),
+    VAT_STAWKA_OBNIZONA_5: "art. 41 ust. 2a ustawy o VAT (stawka 5 % dla załącznika nr 10, stała)",
     VAT_LATA_KOREKTY_SRODKA: "art. 91 ust. 2 zdanie pierwsze ustawy o VAT (5 lat od roku oddania)",
     VAT_LATA_KOREKTY_NIERUCHOMOSCI: (
         "art. 91 ust. 2 zdanie pierwsze ustawy o VAT (10 lat od roku oddania dla nieruchomości "

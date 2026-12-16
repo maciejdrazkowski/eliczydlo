@@ -47,7 +47,7 @@
     </form>
     <div id="wynik-nkup" aria-live="polite"></div>
     <h3>Ulga na złe długi (art. 18f CIT)</h3>
-    <p class="przypis">Rozrachunki z terminem sprzed 90 dni, które nadal nie są zapłacone, albo zapłacone po wcześniejszej korekcie. Wpisujesz korektę po potwierdzeniu warunków z art. 18f ust. 9, 10 i 18: dłużnik nie jest w restrukturyzacji, upadłości ani likwidacji, transakcja jest handlowa, a strony nie są powiązane.</p>
+    <p class="przypis">Rozrachunki z terminem sprzed {{ zle_dlugi_dni }} dni, które nadal nie są zapłacone, albo zapłacone po wcześniejszej korekcie. Wpisujesz korektę po potwierdzeniu warunków z art. 18f ust. 9, 10 i 18: dłużnik nie jest w restrukturyzacji, upadłości ani likwidacji, transakcja jest handlowa, a strony nie są powiązane.</p>
     {% if zle_dlugi %}
     <ul>{% for k in zle_dlugi %}<li>{{ k.opis }}: {{ k.kwota }} zł, etap {{ k.etap }}</li>{% endfor %}</ul>
     <form method="post" action="/cit/zle-dlugi/ujmij" hx-post="/cit/zle-dlugi/ujmij" hx-target="#wynik-zle-dlugi">
@@ -63,7 +63,7 @@
     {% endif %}
     <div id="wynik-zle-dlugi" aria-live="polite"></div>
     <h3>Koszt samochodu osobowego: nkup z limitu</h3>
-    <p class="przypis">Leasing, najem i dzierżawa (pkt 49a): podaj wartość samochodu, napęd, emisję CO2 i część opłaty objętą limitem. Używanie w użytku mieszanym (pkt 51): program odejmuje 25 %. Bez danych program odmawia.</p>
+    <p class="przypis">Leasing, najem i dzierżawa (pkt 49a): podaj wartość samochodu, napęd, emisję CO2 i część opłaty objętą limitem. Używanie w użytku mieszanym (pkt 51): program odejmuje {{ udzial_samochod_wylaczony }} %. Bez danych program odmawia.</p>
     <form method="post" action="/cit/samochod/nkup" hx-post="/cit/samochod/nkup" hx-target="#wynik-nkup-samochodu">
       <input type="hidden" name="csrf" value="{{ csrf }}">
       <input type="hidden" name="token_operacji" value="{{ token_nkup_samochodu }}">
@@ -118,8 +118,8 @@
 
 {% if okresy %}
 <section aria-labelledby="naglowek-stawka">
-  <div class="karta-naglowek"><h2 id="naglowek-stawka"><svg class="ikona" aria-hidden="true"><use href="{{ statyka('ikony.svg') }}#waga"/></svg>Warunki stawki 9%</h2></div>
-  <p class="przypis">Stawka 9% przysługuje, gdy nie ma wyłączeń z ust. 1a i 1c ani zysków kapitałowych, a przychód roku mieści się w limicie. Potwierdzasz to tutaj, a program zapisuje kurs NBP z pierwszego dnia roboczego roku. Bez potwierdzenia program nie liczy stawki 9%.</p>
+  <div class="karta-naglowek"><h2 id="naglowek-stawka"><svg class="ikona" aria-hidden="true"><use href="{{ statyka('ikony.svg') }}#waga"/></svg>Warunki stawki {{ stawka_obnizona }}%</h2></div>
+  <p class="przypis">Stawka {{ stawka_obnizona }}% przysługuje, gdy nie ma wyłączeń z ust. 1a i 1c ani zysków kapitałowych, a przychód roku mieści się w limicie. Potwierdzasz to tutaj, a program zapisuje kurs NBP z pierwszego dnia roboczego roku. Bez potwierdzenia program nie liczy stawki {{ stawka_obnizona }}%.</p>
   <form method="post" action="/cit/stawka/potwierdz" hx-post="/cit/stawka/potwierdz" hx-target="#wynik-stawka">
     <input type="hidden" name="csrf" value="{{ csrf }}">
     <input type="hidden" name="token_operacji" value="{{ token_stawka }}">
@@ -136,7 +136,7 @@
     <button type="submit">Potwierdź warunki</button>
   </form>
   <div id="wynik-stawka" aria-live="polite"></div>
-  {% if stawka %}{{ dane(stawka) }}{% elif okres_id %}{{ komunikat("uwaga", "Okres nie ma potwierdzenia warunków stawki 9%. Bez niego program nie liczy stawki 9%.") }}{% endif %}
+  {% if stawka %}{{ dane(stawka) }}{% elif okres_id %}{{ komunikat("uwaga", "Okres nie ma potwierdzenia warunków stawki " ~ stawka_obnizona ~ "%. Bez niego program nie liczy stawki " ~ stawka_obnizona ~ "%.") }}{% endif %}
 </section>
 {% endif %}
 

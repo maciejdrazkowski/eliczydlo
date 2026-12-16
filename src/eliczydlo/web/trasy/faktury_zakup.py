@@ -34,9 +34,10 @@ from fastapi.responses import Response
 from markupsafe import Markup
 
 from eliczydlo.bledy import KolejkaError, NieprawidloweDaneError
-from eliczydlo.core.kwoty import parsuj_kwote, parsuj_procent
+from eliczydlo.core.kwoty import parsuj_kwote, parsuj_procent, procent_przepisowy
 from eliczydlo.klienci import polecenia
 from eliczydlo.kpir.reguly import opis_decyzji, zdanie_propozycji
+from eliczydlo.podatki import rejestr_regul
 from eliczydlo.uslugi import kolejka
 from eliczydlo.web import operacje
 from eliczydlo.web.ekrany import (
@@ -50,6 +51,7 @@ from eliczydlo.web.ekrany import (
     strona_ekranu,
 )
 from eliczydlo.web.ekrany_gui import TOR_KPIR, TOR_KSIEGI_HANDLOWE
+from eliczydlo.web.formularz_faktury import limity_samochodu_wybor, stawki_vat_do_wyboru
 from eliczydlo.web.formaty import kwota, tekst
 from eliczydlo.web.komponenty import (
 
@@ -210,6 +212,10 @@ def faktury_zakup(request: Request) -> Response:
             "token_odliczenie_importu": operacje.nowy_token(),
             "token_kurs_nbp": operacje.nowy_token(),
             "token_wewnetrzny": operacje.nowy_token(),
+            "stawki_vat": stawki_vat_do_wyboru(kon.teraz.date()),
+            "pojazd_udzial": procent_przepisowy(
+                rejestr_regul.wartosc(rejestr_regul.VAT_UDZIAL_POJAZDU_MIESZANEGO, kon.teraz.date())
+            ),
             "tor_kpir": dostepny(TOR_KPIR, kon.cfg),
             "kolumny_kosztu": KOLUMNY_KOSZTU,
             "reguly_zakupow": [_wiersz_reguly(r) for r in reguly_zakupow],
@@ -575,6 +581,7 @@ def szczegoly(request: Request, faktura_id: int) -> Response:
             "rok": str(rok or w.data_wystawienia[:4]),
             "tor_kpir": kpir,
             "tor_ksiegi": ksiegi_handlowe,
+            "limity_samochodu": limity_samochodu_wybor(kon.teraz.date(), ksiegi_handlowe),
             "kolumny_kosztu": KOLUMNY_KOSZTU,
             "odliczenia": ODLICZENIA,
             "regula": None

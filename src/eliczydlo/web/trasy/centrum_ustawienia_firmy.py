@@ -23,6 +23,8 @@ from fastapi import APIRouter, Form, Request
 from fastapi.responses import Response
 
 from eliczydlo.klienci import polecenia
+from eliczydlo.core.kwoty import liczba_przepisowa
+from eliczydlo.podatki import rejestr_regul
 from eliczydlo.podatki import urzedy as podatki_urzedy
 from eliczydlo.uslugi.ustawienia import ZmianaUstawienia
 from eliczydlo.web import ekrany_gui, operacje
@@ -82,6 +84,7 @@ def ustawienia_firmy(request: Request) -> Response:
             "urzedy": opcje_urzedow,
             "jdg": dostepny(ekrany_gui.TOR_KPIR, kon.cfg),
             "token_zmiany": operacje.nowy_token(),
+            "termin_dni": liczba_przepisowa(rejestr_regul.wartosc(rejestr_regul.ZMIANA_DANYCH_CEIDG_TERMIN_DNI, kon.teraz.date())),
         },
     )
 
@@ -176,9 +179,10 @@ def zmiana_danych(
             data,
             kontekst=kon.kontekst(f"strona: zmiana danych w CEIDG i NIP-8 z {data.isoformat()}"),
         )
+        dni = liczba_przepisowa(rejestr_regul.wartosc(rejestr_regul.ZMIANA_DANYCH_CEIDG_TERMIN_DNI, data))
         return Wynik(
             (
-                f"Wpisano zmianę danych z dnia {data:%d.%m.%Y}. Terminy zgłoszeń (7 dni od zmiany) "
+                f"Wpisano zmianę danych z dnia {data:%d.%m.%Y}. Terminy zgłoszeń ({dni} dni od zmiany) "
                 "są w skrzynce pracy.",
             )
         )

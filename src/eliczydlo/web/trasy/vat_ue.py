@@ -16,10 +16,13 @@ from fastapi import APIRouter, Form, Request
 from fastapi.responses import Response
 
 from eliczydlo.bledy import VatUeError
+from eliczydlo.core.kwoty import procent_przepisowy
 from eliczydlo.klienci import polecenia
+from eliczydlo.podatki import rejestr_regul
 from eliczydlo.web import operacje
 from eliczydlo.web.akcje import uruchom
 from eliczydlo.web.ekrany import Ekran, KontekstEkranu, otworz, strona_ekranu
+from eliczydlo.web.formularz_faktury import stawki_vat_do_wyboru
 from eliczydlo.web.okres_miesiaca import okres_z_napisu
 
 router = APIRouter()
@@ -60,6 +63,10 @@ def vat_ue(request: Request, okres: str = "") -> Response:
             "token_import": operacje.nowy_token(),
             "token_dowod": operacje.nowy_token(),
             "token_stawka_krajowa": operacje.nowy_token(),
+            "stawki_vat": stawki_vat_do_wyboru(kon.teraz.date()),
+            "pojazd_udzial": procent_przepisowy(
+                rejestr_regul.wartosc(rejestr_regul.VAT_UDZIAL_POJAZDU_MIESZANEGO, kon.teraz.date())
+            ),
         }
         return strona_ekranu(request, kon, "vat_ue/vat_ue.html", kontekst)
 

@@ -84,7 +84,8 @@ from eliczydlo.web.komponenty import (
 from eliczydlo.web.formularz_faktury import (
     ETYKIETY_RODZAJOW_ID,
 
-    ETYKIETY_STAWEK,
+    etykieta_stawki,
+    stawki_vat_do_wyboru,
     ETYKIETY_TRYBOW,
     TRYBY_VAT,
     FormularzFaktury,
@@ -174,6 +175,7 @@ def faktury_sprzedaz(request: Request) -> Response:
             "liczba": str(len(wiersze)),
             "liczba_prob": str(len(proby)),
             "liczba_planow": str(len(plany)),
+            "stawki_vat": stawki_vat_do_wyboru(kon.teraz.date()),
             "token_raport_kasy": operacje.nowy_token(),
         },
     )
@@ -733,7 +735,7 @@ def _ctx_kreatora(
         "z": znaczniki or {"tp": "nie", "gtu": ()},
         "kody_gtu": [{"kod": kod, "opis": opis} for kod, opis in OPISY_GTU.items()],
         "wiersze": uzupelnione,
-        "stawki": _stawki_widoku(),
+        "stawki": _stawki_widoku(kon.teraz.date()),
         "tryby_vat": [{"wartosc": t, "etykieta": ETYKIETY_TRYBOW.get(t, t)} for t in TRYBY_VAT],
         "rodzaje_id": [{"wartosc": r, "etykieta": e} for r, e in ETYKIETY_RODZAJOW_ID.items()],
         "kontrahenci": [{"nip": k.nip, "nazwa": k.nazwa or ""} for k in kontrahenci],
@@ -745,8 +747,8 @@ def _ctx_kreatora(
     }
 
 
-def _stawki_widoku() -> list[dict[str, str]]:
-    return [{"wartosc": s, "etykieta": ETYKIETY_STAWEK.get(s, s)} for s in STAWKI_DOPUSZCZONE]
+def _stawki_widoku(dzien: date) -> list[dict[str, str]]:
+    return [{"wartosc": s, "etykieta": etykieta_stawki(s, dzien)} for s in STAWKI_DOPUSZCZONE]
 
 
 def _kontrahenci_do_podpowiedzi(kon: Any) -> Any:
@@ -845,11 +847,11 @@ def kreator_nowa_pozycja(request: Request, poz_id: list[str] = Query([])) -> Res
     """Fragment HTMX: jeden pusty wiersz pozycji („Dodaj pozycję”). Identyfikator
     wiersza jest losowy (wiersze można usuwać, więc numer by się powtarzał);
     numer do podpisów to największy numer w formularzu + 1."""
-    with otworz(request, EKRAN):
-        pass
+    with otworz(request, EKRAN) as kon:
+        dzien = kon.teraz.date()
     numer = _numer_nowej_pozycji(poz_id)
     wiersz = {**_wiersz_startowy(), "id": f"n{numer}x{uuid4().hex[:8]}", "numer": str(numer)}
-    return SZABLONY.TemplateResponse(request, "faktury/_pozycja.html", {"w": wiersz, "stawki": _stawki_widoku()})
+    return SZABLONY.TemplateResponse(request, "faktury/_pozycja.html", {"w": wiersz, "stawki": _stawki_widoku(dzien)})
 
 
 @router.get("/faktury-sprzedaz/nowa/pozycja/usun")
