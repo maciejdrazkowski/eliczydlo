@@ -1,8 +1,8 @@
 """Zmiana stawki amortyzacyjnej na rok z wiersza poleceń (art. 22i ust. 9 PIT, art. 16i ust. 9 CIT).
 
-Test jedzie przez `main(argv)`, czyli tę drogę, którą uruchamia właściciel. Liczby są te z
-zlecenia: maszyna 100 000 zł, KŚT 803 (Wykaz 14 %), w 2027 podwyższenie do 20 % daje
-odpis roczny 20 000,00 zł; zmiana za 2026 jest odmową."""
+Test jedzie przez `main(argv)`, czyli tę drogę, którą uruchamia użytkownik. Liczby: maszyna
+100 000 zł, KŚT 803 (Wykaz 14 %), w 2027 podwyższenie do 20 % daje odpis roczny 20 000,00 zł;
+zmiana za 2026 jest odmową."""
 
 from __future__ import annotations
 

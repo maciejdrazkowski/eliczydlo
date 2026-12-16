@@ -103,7 +103,7 @@ def _plan_roku(conn: sqlite3.Connection, srodek_id: int, rok: int) -> list[tuple
     ]
 
 
-# --- liczby z zlecenia: podwyższenie i obniżenie na rok 2027 ---
+# --- kwoty planu: podwyższenie i obniżenie na rok 2027 ---
 
 
 def test_podwyzszenie_do_20_procent_daje_20000_zl_w_2027(conn, cfg_jdg):
