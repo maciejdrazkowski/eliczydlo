@@ -219,6 +219,11 @@ JPK_ST_PIT_ZWOLNIENIE = "jpk_st_pit_zwolnienie"
 #: Ta sama konwencja wartości co `JPK_ST_PIT_ZWOLNIENIE`, a okno liczone od początku okresu
 #: obrotowego. Warunek z art. 9 ust. 1d CIT nie jest tu kluczem: program go nie zna w całości.
 KSIEGI_ST_CIT_ZWOLNIENIE = "ksiegi_st_cit_zwolnienie"
+
+#: Zgłoszenie i aktualizacja w Centralnym Rejestrze Beneficjentów Rzeczywistych: 14 dni roboczych od
+#: wpisu do KRS, od zmiany w KRS i od zmiany niewymagającej wpisu (zbycie udziałów). Art. 60 ust. 1 pkt 1,
+#: ust. 1a pkt 1 i ust. 2 ustawy o przeciwdziałaniu praniu pieniędzy.
+CRBR_TERMIN_DNI_ROBOCZYCH = "crbr_termin_dni_roboczych"
 # Skala podatkowa (12%/32%). Cztery klucze, nie jeden, bo próg,
 #: obie stawki i kwota zmniejszająca to cztery niezależne liczby, które
 #: ustawa może w przyszłości zmienić osobno (tak jak już raz zmieniła
@@ -3262,6 +3267,28 @@ REGULY: tuple[Regula, ...] = (
         zakres=ZAKRES_TERMINY,
         podstawy=(Podstawa("DU/1992/86", "art. 9 ust. 1c"),),
     ),
+
+    Regula(
+        klucz=CRBR_TERMIN_DNI_ROBOCZYCH,
+        wartosc=Decimal("14"),
+        obowiazuje_od=date(2019, 10, 13),
+        obowiazuje_do=None,
+        zrodlo=(
+            "ustawa z 1.03.2018 o przeciwdziałaniu praniu pieniędzy oraz finansowaniu terroryzmu, "
+            "art. 60 ust. 1 pkt 1 (zgłoszenie w 14 dni od wpisu do KRS), ust. 1a pkt 1 (aktualizacja w 14 dni "
+            "od zmiany w KRS albo od zmiany niewymagającej wpisu, w tym zbycia udziałów) i ust. 2 (do biegu "
+            "nie wlicza się sobót i dni ustawowo wolnych od pracy). Tekst jednolity DU/2025/644 z urzędowego "
+            "PDF, ze zmianami do DU/2026/1206, sprawdzono 16.12.2026. Rozdział 6 (art. 194 i 195) wchodzi w "
+            "życie 13.10.2019 (komentarz w API ELI do DU/2018/723); wcześniejsze zdarzenia nie rodzą obowiązku. "
+            "Do odwołania."
+        ),
+        zakres=ZAKRES_TERMINY,
+        podstawy=(
+            Podstawa("DU/2018/723", "art. 60 ust. 1 pkt 1"),
+            Podstawa("DU/2018/723", "art. 60 ust. 1a pkt 1"),
+            Podstawa("DU/2018/723", "art. 60 ust. 2"),
+        ),
+    ),
     # Okresy z art. 22m ust. 1 dotyczą każdej WNiP, także używanej. Program ich nie
     # wylicza, tylko sprawdza stawkę podaną przy przyjęciu, więc zakres INFORMACYJNY:
     # kwota odpisu nie zależy od tych reguł i stempel miesiąca się nie zmienia.
@@ -3383,6 +3410,10 @@ GDZIE_SZUKAC: dict[str, str] = {
     ),
     ZAWIESZENIE_MINIMALNY_OKRES_DNI: (
         "art. 23 ust. 1 ustawy Prawo przedsiębiorców (DU/2018/646), najkrótszy okres zawieszenia w CEIDG"
+    ),
+    CRBR_TERMIN_DNI_ROBOCZYCH: (
+        "art. 60 ust. 1 pkt 1, ust. 1a pkt 1 i ust. 2 ustawy o przeciwdziałaniu praniu pieniędzy "
+        "(DU/2018/723): 14 dni roboczych, bez sobót i dni wolnych"
     ),
     PIT_SKALA_STAWKA_I: "art. 27 ust. 1 ustawy o PIT (pierwszy przedział skali)",
     PIT_SKALA_STAWKA_II: "art. 27 ust. 1 ustawy o PIT (drugi przedział skali)",
@@ -3673,6 +3704,12 @@ def zwolnienie_na_dzien(klucz: str, na_dzien: date) -> bool:
     Bez reguły na ten dzień odmawia tak samo jak `wartosc`: brak wpisu nie jest
     cichym brakiem zwolnienia."""
     return wartosc(klucz, na_dzien) == 1
+
+
+def poczatek(klucz: str) -> date:
+    """Pierwszy dzień, od którego reguła klucza ma wartość. Odróżnia zdarzenie sprzed przepisu, które
+    nie rodzi obowiązku, od zdarzenia, na które przepis działa, bez odmowy `podatki.brak_reguly`."""
+    return min(regula.obowiazuje_od for regula in REGULY if regula.klucz == klucz)
 
 
 #: Art. 23 ust. 1a ustawy o systemie ubezpieczeń społecznych: odsetek za

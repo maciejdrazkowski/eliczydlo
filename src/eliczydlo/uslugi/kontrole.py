@@ -310,8 +310,7 @@ def prog_skali(
     z nią rozjechać."""
     if miesiac_docelowy is None:
         miesiac_docelowy = f"{dzisiaj.year:04d}-{dzisiaj.month:02d}"
-    pierwszy_dzien = date(int(miesiac_docelowy[:4]), int(miesiac_docelowy[5:7]), 1)
-    if podatki_deklaracja.forma_na_dzien(conn, pierwszy_dzien) != "skala":
+    if podatki_deklaracja.forma_w_okresie(conn, miesiac_docelowy) != "skala":
         return None
     try:
         wynik = podatki_deklaracja.wylicz_narastajaco(

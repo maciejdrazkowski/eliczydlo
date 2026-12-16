@@ -323,7 +323,7 @@ def generuj(
         cfg,
         conn,
         rodzaj=rodzaj,
-        pierwszy_dzien_okresu=date(rok, miesiac, 1),
+        pierwszy_dzien_okresu=podatki_profil.dzien_profilu_w_okresie(okres, cfg.data_rozpoczecia),
         ostatni_dzien_okresu=date(rok, miesiac, calendar.monthrange(rok, miesiac)[1]),
         dzien_wytworzenia=dzisiaj if dzisiaj is not None else date.today(),
     )
