@@ -2285,8 +2285,8 @@ def _polecenie_cit_zaliczka(args: argparse.Namespace) -> int:
     from eliczydlo.core.kwoty import formatuj_kwote
     from eliczydlo.uslugi import cit as uslugi_cit
 
-    _cfg, conn = _otworz_baze(args)
-    wynik = uslugi_cit.zaliczka(conn, okres_id=args.okres, miesiac=args.miesiac)
+    cfg, conn = _otworz_baze(args)
+    wynik = uslugi_cit.zaliczka(cfg, conn, okres_id=args.okres, miesiac=args.miesiac)
     conn.close()
 
     print(
@@ -2485,7 +2485,7 @@ def _polecenie_cit_roczne(args: argparse.Namespace) -> int:
     from eliczydlo.uslugi import cit as uslugi_cit
 
     cfg, conn = _otworz_baze(args)
-    ewidencja = uslugi_cit.ewidencja_roczna(conn, okres_id=args.okres)
+    ewidencja = uslugi_cit.ewidencja_roczna(cfg, conn, okres_id=args.okres)
     plik = (
         uslugi_cit.eksportuj_ewidencje_roczna(cfg, ewidencja) if args.wydruk else None
     )

@@ -81,6 +81,11 @@ _KODY_NIEZNANEJ_CIT: frozenset[str] = frozenset(
         "podatki.cit_brak_potwierdzenia_stawki",
         "podatki.cit_kurs_nie_z_dnia_przepisu",
         "podatki.cit_forma_ryczalt",
+        "podatki.cit_brak_odpowiedzi_art38ae",
+        "podatki.cit_brak_danych_roku_poprzedniego",
+        "podatki.cit_brak_kursu_art38ae",
+        "podatki.cit_kurs_nie_z_dnia_art38ae",
+        "podatki.cit_art38ae_poza_programem",
     }
 )
 
@@ -585,7 +590,7 @@ def _okres_obrotowy_miesiaca(
 
 
 def _cit_wiersz(
-    conn: sqlite3.Connection, rok: int, do_m: int
+    cfg: Konfiguracja, conn: sqlite3.Connection, rok: int, do_m: int
 ) -> tuple[Skladnik, Decimal]:
     """Należne CIT na dziś i zaliczki CIT zapłacone w tym samym okresie.
 
@@ -616,7 +621,7 @@ def _cit_wiersz(
         if not zaliczka_months:
             return Skladnik.kwota_z(Decimal("0")), Decimal("0")
         zaliczka = uslugi_cit.zaliczka(
-            conn, okres_id=okres_obrotowy.id, miesiac=zaliczka_months[-1]
+            cfg, conn, okres_id=okres_obrotowy.id, miesiac=zaliczka_months[-1]
         )
         # Należne PRZED odjęciem zaliczek zapłaconych: je odejmuje `_roznica`
         # od wpłat. `zaplacono` idzie z tej samej funkcji, więc okres wpłat
@@ -713,7 +718,7 @@ def zestawienie_roczne(
     )
 
     if prowadzi_ksiegi:
-        cit_nalezne, cit_wplacone = _cit_wiersz(conn, rok, do_m)
+        cit_nalezne, cit_wplacone = _cit_wiersz(cfg, conn, rok, do_m)
     else:
         cit_nalezne = Skladnik.nie_dotyczy(
             "zaliczki CIT płaci spółka, nie działalność jednoosobowa"

@@ -69,6 +69,7 @@ from eliczydlo.podatki.cit import (
     StatusPodatnika,
     Zaliczka,
 )
+from eliczydlo.uslugi import zdarzenia_podmiotu
 from eliczydlo.uslugi.wejscie import operacja
 
 __all__ = [
@@ -358,10 +359,30 @@ def dochod_podatkowy(
     return podatki_cit.dochod_podatkowy(conn, okres=okres, na_dzien=na_dzien)
 
 
-def zaliczka(conn: sqlite3.Connection, *, okres_id: int, miesiac: str) -> Zaliczka:
+def poczatek_spolki(cfg: Konfiguracja, conn: sqlite3.Connection) -> date | None:
+    """Najwcześniejszy dzień, od którego spółka istnieje: wpis do KRS ze zdarzeń podmiotu albo
+    data rozpoczęcia z `[dzialalnosc]` configu. `None`, gdy nie ma żadnej z nich.
+
+    Najwcześniejszy ślad, bo o tym, czy był rok poprzedni, decyduje samo istnienie spółki: spółka
+    wpisana do KRS wcześniej niż zaczęła działać już wtedy istniała."""
+    dane = cfg.dane_surowe.get("dzialalnosc", {}).get("data_rozpoczecia")
+    daty = [zdarzenie.data for zdarzenie in zdarzenia_podmiotu.odczytaj(conn, "wpis_krs")]
+    if isinstance(dane, date):
+        daty.append(dane)
+    return min(daty, default=None)
+
+
+def zaliczka(
+    cfg: Konfiguracja, conn: sqlite3.Connection, *, okres_id: int, miesiac: str
+) -> Zaliczka:
     """Zaliczka CIT narastająco do wskazanego miesiąca włącznie."""
     okres = ksiegi_model.okres_po_id(conn, okres_id)
-    return podatki_cit.zaliczka(conn, okres=okres, miesiac=miesiac)
+    return podatki_cit.zaliczka(
+        conn,
+        okres=okres,
+        miesiac=miesiac,
+        poczatek_dzialalnosci=poczatek_spolki(cfg, conn),
+    )
 
 
 def miesiace_zaliczek(conn: sqlite3.Connection, *, okres_id: int) -> tuple[str, ...]:
@@ -374,10 +395,14 @@ def miesiace_zaliczek(conn: sqlite3.Connection, *, okres_id: int) -> tuple[str, 
     return podatki_cit.miesiace_zaliczek(okres, karta.czestotliwosc_zaliczek)
 
 
-def ewidencja_roczna(conn: sqlite3.Connection, *, okres_id: int) -> EwidencjaRoczna:
+def ewidencja_roczna(
+    cfg: Konfiguracja, conn: sqlite3.Connection, *, okres_id: int
+) -> EwidencjaRoczna:
     """Zestawienie danych do CIT-8 za cały okres obrotowy."""
     okres = ksiegi_model.okres_po_id(conn, okres_id)
-    return podatki_cit.ewidencja_roczna(conn, okres=okres)
+    return podatki_cit.ewidencja_roczna(
+        conn, okres=okres, poczatek_dzialalnosci=poczatek_spolki(cfg, conn)
+    )
 
 
 def wiersze_ewidencji(

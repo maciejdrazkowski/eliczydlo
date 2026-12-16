@@ -7140,7 +7140,7 @@ def policz_zaliczke_cit(
             "nie ma okresu, za który liczyłaby się zaliczka CIT narastająco — "
             "okres zakłada polecenie `ksiegi okres otworz`."
         )
-    wynik = uslugi_cit.zaliczka(conn, okres_id=okres.id, miesiac=miesiac)
+    wynik = uslugi_cit.zaliczka(cfg, conn, okres_id=okres.id, miesiac=miesiac)
     return DaneZaliczkiCit(
         miesiac=wynik.miesiac,
         status_podatnika=_ETYKIETY_STATUS_PODATNIKA[wynik.status_podatnika],
@@ -7199,7 +7199,7 @@ def pobierz_ewidencje_roczna_cit(
     Przedtem adapter brał `_okres_ostatni`, czyli
     okno wybierało rok podatkowy za właściciela — a zestawienie roczne
     idzie do CIT-8."""
-    ewidencja = uslugi_cit.ewidencja_roczna(conn, okres_id=okres_id)
+    ewidencja = uslugi_cit.ewidencja_roczna(cfg, conn, okres_id=okres_id)
     wiersze = tuple(
         WierszEwidencjiCit(pozycja=pozycja, tytul=tytul, kwota=kwota)
         for pozycja, tytul, kwota in uslugi_cit.wiersze_ewidencji(ewidencja)

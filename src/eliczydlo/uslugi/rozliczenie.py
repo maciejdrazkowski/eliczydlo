@@ -1255,6 +1255,7 @@ def _krok(
 
 
 def _stan_kroku_wyliczen_ksiegi(
+    cfg: Konfiguracja,
     conn: sqlite3.Connection,
     okres: str,
     okres_obrotowy: ksiegi_model.OkresObrotowy | None,
@@ -1306,7 +1307,7 @@ def _stan_kroku_wyliczen_ksiegi(
             "okresu, za który liczyłaby się zaliczka CIT narastająco. Otwórz "
             "okres: `ksiegi okres otworz`.",
         )
-    zaliczka_cit, powod = _zaliczka_cit_lub_powod(conn, okres)
+    zaliczka_cit, powod = _zaliczka_cit_lub_powod(cfg, conn, okres)
     if zaliczka_cit is None:
         return "Zablokowane", powod
     if not _dekrety_miesiaca(conn, okres, okres_obrotowy):
@@ -1393,7 +1394,7 @@ def stan_miesiaca(
     status_4: Status
     powod_4: str
     if ksiegi_handlowe:
-        status_4, powod_4 = _stan_kroku_wyliczen_ksiegi(conn, okres, okres_obrotowy)
+        status_4, powod_4 = _stan_kroku_wyliczen_ksiegi(cfg, conn, okres, okres_obrotowy)
     elif not stawki.czy_dostepne(rok):
         status_4 = "Zablokowane"
         powod_4 = (
@@ -1797,7 +1798,7 @@ ZASTRZEZENIE_ZALICZKI_CIT = (
 
 
 def _zaliczka_cit_lub_powod(
-    conn: sqlite3.Connection, okres: str
+    cfg: Konfiguracja, conn: sqlite3.Connection, okres: str
 ) -> tuple[podatki_cit.Zaliczka | None, str]:
     """`(zaliczka, "")` albo `(None, powód)` — nigdy `(None, "")`.
 
@@ -1821,7 +1822,7 @@ def _zaliczka_cit_lub_powod(
         )
     try:
         return (
-            uslugi_cit.zaliczka(conn, okres_id=okres_obrotowy.id, miesiac=okres),
+            uslugi_cit.zaliczka(cfg, conn, okres_id=okres_obrotowy.id, miesiac=okres),
             "",
         )
     except (
@@ -1855,7 +1856,7 @@ def _miesiace_zaliczek_lub_powod(
         return (), "brak kartoteki podatkowej spółki (`cit profil ustal`)"
 
 
-def _pozycja_cit(conn: sqlite3.Connection, okres: str) -> PozycjaWyliczenia:
+def _pozycja_cit(cfg: Konfiguracja, conn: sqlite3.Connection, okres: str) -> PozycjaWyliczenia:
     """Karta „Zaliczka CIT" kroku 4 — kształt `PozycjaWyliczenia`
     współdzielony z PIT-em i VAT-em.
 
@@ -1868,7 +1869,7 @@ def _pozycja_cit(conn: sqlite3.Connection, okres: str) -> PozycjaWyliczenia:
     Braku nie zastępuje zero: `_KWOTA_NIEZNANA` we wszystkich trzech
     polach i powód w `zastrzezenie`. Zero jest twierdzeniem („nic nie
     należne"), myślnik jest brakiem wiedzy."""
-    zaliczka_cit, powod = _zaliczka_cit_lub_powod(conn, okres)
+    zaliczka_cit, powod = _zaliczka_cit_lub_powod(cfg, conn, okres)
     if zaliczka_cit is None:
         return PozycjaWyliczenia(
             nazwa="Zaliczka CIT",
@@ -2002,10 +2003,10 @@ def _wyliczenia_miesiaca_ksiegi(
     policzyć się nie dało — suma z nieznanym składnikiem nie jest sumą,
     a „VAT + 0" byłoby twierdzeniem, że CIT albo kwartalny VAT wynosi
     zero."""
-    zaliczka_cit, _ = _zaliczka_cit_lub_powod(conn, okres)
+    zaliczka_cit, _ = _zaliczka_cit_lub_powod(cfg, conn, okres)
     kwoty_vat = _kwoty_vat_wg_metody(conn, cfg, okres)
 
-    cit = _pozycja_cit(conn, okres)
+    cit = _pozycja_cit(cfg, conn, okres)
     vat = _vat_wyliczenie(kwoty_vat)
 
     razem_cit: Decimal | None = None
@@ -2820,7 +2821,7 @@ def _platnosci_miesiaca_ksiegi(
     # KTÓRE miesiące okresu dostają zobowiązanie z tytułu zaliczki CIT,
     # rozstrzyga kartoteka podatkowa, nie kalendarz.
     miesiace_zaliczek, powod_kalendarza = _miesiace_zaliczek_lub_powod(conn, okres)
-    zaliczka_cit, powod_zaliczki = _zaliczka_cit_lub_powod(conn, okres)
+    zaliczka_cit, powod_zaliczki = _zaliczka_cit_lub_powod(cfg, conn, okres)
     wplacono_cit = wplaty.sumy_po_okresach(
         conn, rodzaj=wplaty.RODZAJ_ZALICZKA_CIT, rok=rok
     ).get(okres, Decimal("0"))

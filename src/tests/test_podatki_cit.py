@@ -42,6 +42,7 @@ from pathlib import Path
 
 import pytest
 
+from eliczydlo.core import config as core_config
 from eliczydlo.core import db
 from eliczydlo.ksiegi.model import OkresObrotowy
 from eliczydlo.podatki import cit as podatki_cit
@@ -152,6 +153,7 @@ def spolka(tmp_path: Path):
         data_rozpoczecia=_START,
         forma_prawna="sp_zoo",
     )
+    cfg = core_config.wczytaj(sciezka_config=wynik.plik_config)
     conn = db.polacz(wynik.sciezka_bazy)
     kontekst = kontekst_testowy("przygotowanie ksiąg")
     okres_id = uslugi_ksiegi.otworz_okres_obrotowy(
@@ -241,7 +243,7 @@ def spolka(tmp_path: Path):
         podstawa="przychód 2026 poniżej limitu — protokół ZW nr 3/2027",
     )
     potwierdz_stawke_cit_testowo(conn, okres_id)
-    yield conn, okres_id, srodek_id
+    yield cfg, conn, okres_id, srodek_id
     conn.close()
 
 
@@ -292,7 +294,7 @@ def test_dochod_podatkowy_rozni_sie_od_rachunkowego_o_dokladnie_sume_korekt(
        wpisana liczbą policzoną ręcznie (500,00 = +500 NKUP − 300
        przychód niepodatkowy + 300 amortyzacja), a nie wzięta z tego
        samego kodu, który liczy dochód."""
-    conn, okres_id, _ = spolka
+    cfg, conn, okres_id, _ = spolka
     _wpisz_roznice(conn, okres_id)
 
     dochod = uslugi_cit.dochod_podatkowy(conn, okres_id=okres_id)
@@ -321,7 +323,7 @@ def test_sprawdz_lapie_wpis_policzony_dwa_razy_i_odwrocony_kierunek(spolka) -> N
     Równości „dochód − wynik = suma korekt" ta metoda NIE sprawdza (to
     tożsamość z konstrukcji); jej kotwicą jest test wyżej, w którym
     spodziewana różnica jest wpisana liczbą policzoną ręcznie."""
-    conn, okres_id, _ = spolka
+    cfg, conn, okres_id, _ = spolka
     _wpisz_roznice(conn, okres_id)
     dochod = uslugi_cit.dochod_podatkowy(conn, okres_id=okres_id)
     wpis = next(k for k in dochod.korekty if k.roznica_id is not None)
@@ -370,7 +372,7 @@ def test_roznica_amortyzacyjna_bierze_sie_z_kartoteki_a_nie_z_wpisu(spolka) -> N
     Test sprawdza też, że korekta NIE MA `roznica_id` — bo to jest
     jedyne, co odróżnia ją od wpisu, a kontrola pyta o dowód innego
     rodzaju dla jednego i drugiego (kartoteka kontra dokument)."""
-    conn, okres_id, srodek_id = spolka
+    cfg, conn, okres_id, srodek_id = spolka
 
     dochod = uslugi_cit.dochod_podatkowy(conn, okres_id=okres_id)
     amortyzacyjne = [
@@ -401,7 +403,7 @@ def test_rata_niezaksiegowana_nie_daje_korekty(spolka) -> None:
     luką W KSIĘGACH, a cicha korekta podatkowa sprawiłaby, że nikt tej
     luki nigdy nie zobaczy. Plan ma dwanaście rat roku 2027, w księgach
     są trzy — korekta ma odpowiadać trzem."""
-    conn, okres_id, srodek_id = spolka
+    cfg, conn, okres_id, srodek_id = spolka
     plan = uslugi_ksiegi.plan_amortyzacji(conn, srodek_id)
     raty_2027 = [r for r in plan if r.miesiac.startswith("2027")]
     zaksiegowane = [r for r in raty_2027 if r.zaksiegowany]
@@ -431,7 +433,7 @@ def test_korekta_drobniejsza_niz_grosz_konczy_sie_odmowa(spolka) -> None:
     ODMAWIA zamiast zaokrąglić (`ksiegi.model.na_grosze`)."""
     from eliczydlo.bledy import NieprawidloweDaneError
 
-    conn, okres_id, _ = spolka
+    cfg, conn, okres_id, _ = spolka
     with pytest.raises(NieprawidloweDaneError) as exc:
         uslugi_cit.zapisz_roznice(
             conn,
@@ -451,7 +453,7 @@ def test_kwota_ujemna_konczy_sie_odmowa_bo_kierunek_jest_wlasnoscia_rodzaju(
 ) -> None:
     """Minus przy kwocie odwróciłby korektę po cichu. Kierunek bierze
     się z RODZAJU i nie ma innej drogi, żeby go zmienić."""
-    conn, okres_id, _ = spolka
+    cfg, conn, okres_id, _ = spolka
     with pytest.raises(NieprawidloweDaneError) as blad:
         uslugi_cit.zapisz_roznice(
             conn,
@@ -469,7 +471,7 @@ def test_kwota_ujemna_konczy_sie_odmowa_bo_kierunek_jest_wlasnoscia_rodzaju(
 def test_korekta_bez_podstawy_prawnej_konczy_sie_odmowa(spolka) -> None:
     """Wpis bez podstawy prawnej jest liczbą dopisaną do dochodu bez
     powodu — a to jest pierwszy wiersz, o który zapyta kontrola."""
-    conn, okres_id, _ = spolka
+    cfg, conn, okres_id, _ = spolka
     with pytest.raises(NieprawidloweDaneError):
         uslugi_cit.zapisz_roznice(
             conn,
@@ -497,6 +499,7 @@ def test_bez_kartoteki_podatkowej_program_odmawia_zamiast_wybrac_stawke(
         data_rozpoczecia=_START,
         forma_prawna="sp_zoo",
     )
+    cfg = core_config.wczytaj(sciezka_config=wynik.plik_config)
     conn = db.polacz(wynik.sciezka_bazy)
     kontekst = kontekst_testowy("przygotowanie ksiąg")
     okres_id = uslugi_ksiegi.otworz_okres_obrotowy(
@@ -507,7 +510,7 @@ def test_bez_kartoteki_podatkowej_program_odmawia_zamiast_wybrac_stawke(
 
     assert uslugi_cit.profil_lub_brak(conn, na_dzien=_KONIEC) is None
     with pytest.raises(PodatkiError) as blad:
-        uslugi_cit.zaliczka(conn, okres_id=okres_id, miesiac="2027-06")
+        uslugi_cit.zaliczka(cfg, conn, okres_id=okres_id, miesiac="2027-06")
     assert "cit profil ustal" in str(blad.value)
     conn.close()
 
@@ -515,7 +518,7 @@ def test_bez_kartoteki_podatkowej_program_odmawia_zamiast_wybrac_stawke(
 def test_dzien_spoza_okresu_konczy_sie_odmowa(spolka) -> None:
     """Dochód narastająco „do dnia spoza okresu" albo pomija część roku,
     albo wciąga rok następny — obie odpowiedzi wyglądają jak liczba."""
-    conn, okres_id, _ = spolka
+    cfg, conn, okres_id, _ = spolka
     with pytest.raises(NieprawidloweDaneError):
         uslugi_cit.dochod_podatkowy(
             conn, okres_id=okres_id, na_dzien=date(2028, 3, 31)
@@ -533,10 +536,10 @@ def test_zaliczka_liczy_dziewiec_procent_i_zaokragla_do_pelnych_zlotych(
     """Mały podatnik: 9% podstawy, podstawa i podatek do pełnych złotych
     (`[WIEDZA]` art. 63 Ordynacji podatkowej — ten sam wzorzec, co w
     `podatki.pit36l_roczny`)."""
-    conn, okres_id, _ = spolka
+    cfg, conn, okres_id, _ = spolka
     _wpisz_roznice(conn, okres_id)
 
-    wynik = uslugi_cit.zaliczka(conn, okres_id=okres_id, miesiac="2027-12")
+    wynik = uslugi_cit.zaliczka(cfg, conn, okres_id=okres_id, miesiac="2027-12")
 
     assert wynik.stawka == Decimal("0.09")
     assert wynik.status_podatnika == "maly"
@@ -560,10 +563,10 @@ def test_zaliczka_odejmuje_wplaty_faktyczne_a_pusty_rejestr_znaczy_nie_zaplacono
     Próg z art. 25 ust. 18 (1000 zł) zerowałby tu każdą wpłatę mniejszą niż podatek, więc
     próg jest wyłączony tylko w tym teście: sprawdza odejmowanie wpłat, a nie próg."""
     monkeypatch.setattr("eliczydlo.podatki.cit._prog_nie_wplacania", lambda _na_dzien: None)
-    conn, okres_id, _ = spolka
+    cfg, conn, okres_id, _ = spolka
     _wpisz_roznice(conn, okres_id)
 
-    przed = uslugi_cit.zaliczka(conn, okres_id=okres_id, miesiac="2027-12")
+    przed = uslugi_cit.zaliczka(cfg, conn, okres_id=okres_id, miesiac="2027-12")
     assert przed.zaplacono == Decimal("0")
     assert przed.do_zaplaty == _PODATEK_9
 
@@ -574,7 +577,7 @@ def test_zaliczka_odejmuje_wplaty_faktyczne_a_pusty_rejestr_znaczy_nie_zaplacono
         okres="2027-07",
         kwota=Decimal("400.00"),
     )
-    po = uslugi_cit.zaliczka(conn, okres_id=okres_id, miesiac="2027-12")
+    po = uslugi_cit.zaliczka(cfg, conn, okres_id=okres_id, miesiac="2027-12")
     assert po.zaplacono == Decimal("400.00")
     assert po.do_zaplaty == _PODATEK_9 - Decimal("400.00")
 
@@ -583,10 +586,10 @@ def test_zaliczka_narastajaco_widzi_tylko_korekty_do_tego_miesiaca(spolka) -> No
     """Zaliczka za maj liczy dochód narastająco DO maja — korekta z
     czerwca nie ma prawa do niej wejść. Inaczej suma miesięcy nie
     zgadzałaby się z rokiem i nikt by nie wiedział dlaczego."""
-    conn, okres_id, _ = spolka
+    cfg, conn, okres_id, _ = spolka
     _wpisz_roznice(conn, okres_id)
 
-    maj = uslugi_cit.zaliczka(conn, okres_id=okres_id, miesiac="2027-05")
+    maj = uslugi_cit.zaliczka(cfg, conn, okres_id=okres_id, miesiac="2027-05")
     rodzaje_maja = {k.rodzaj for k in maj.dochod.korekty}
 
     assert "nkup" in rodzaje_maja, "korekta z 12 maja ma wejść do maja"
@@ -600,7 +603,7 @@ def test_status_pozostaly_daje_stawke_podstawowa(spolka) -> None:
     jednej linii kodu, a rok już policzony zostaje przy stawce, która
     wtedy obowiązywała (poprzednia kartoteka jest DOMYKANA, nie
     nadpisywana)."""
-    conn, okres_id, _ = spolka
+    cfg, conn, okres_id, _ = spolka
     _wpisz_roznice(conn, okres_id)
 
     uslugi_cit.ustal_profil(
@@ -612,8 +615,8 @@ def test_status_pozostaly_daje_stawke_podstawowa(spolka) -> None:
         podstawa="przekroczenie limitu — protokół ZW nr 8/2027",
     )
 
-    czerwiec = uslugi_cit.zaliczka(conn, okres_id=okres_id, miesiac="2027-06")
-    grudzien = uslugi_cit.zaliczka(conn, okres_id=okres_id, miesiac="2027-12")
+    czerwiec = uslugi_cit.zaliczka(cfg, conn, okres_id=okres_id, miesiac="2027-06")
+    grudzien = uslugi_cit.zaliczka(cfg, conn, okres_id=okres_id, miesiac="2027-12")
 
     assert czerwiec.stawka == Decimal("0.09")
     assert grudzien.stawka == Decimal("0.19")
@@ -665,7 +668,7 @@ def test_wynik_rachunkowy_po_zamknieciu_bierze_sie_z_pieczeci(spolka) -> None:
     liczbę fałszywą, wyglądającą jak spółka bez obrotów, i podatek
     wyszedłby zerowy. Dlatego po zamknięciu wynik bierze się z
     PIECZĘCI."""
-    conn, okres_id, _ = spolka
+    cfg, conn, okres_id, _ = spolka
     _wpisz_roznice(conn, okres_id)
 
     zamkniecie = uslugi_ksiegi.zamknij_okres(
@@ -691,7 +694,7 @@ def test_zamkniety_okres_nie_przyjmuje_nowej_korekty(spolka) -> None:
     fakcie zmieniałaby liczbę już złożoną. Pilnuje tego WYZWALACZ
     migracji 0037, nie warstwa usług — więc test wchodzi też surowym
     SQL-em, którego Python nie widzi."""
-    conn, okres_id, _ = spolka
+    cfg, conn, okres_id, _ = spolka
     nkup_id, _ = _wpisz_roznice(conn, okres_id)
     uslugi_ksiegi.zamknij_okres(
         conn, kontekst=kontekst_testowy("zamknięcie 2027"), okres_id=okres_id
@@ -757,7 +760,7 @@ def test_data_ujecia_musi_lezec_w_okresie(spolka) -> None:
     """Korekta z grudnia 2028 przypisana do okresu 2027 weszłaby do
     dochodu roku, w którym się nie zdarzyła — a zaliczki liczone
     narastająco „do miesiąca" po prostu by jej nie zobaczyły."""
-    conn, okres_id, _ = spolka
+    cfg, conn, okres_id, _ = spolka
     with pytest.raises(sqlite3.IntegrityError):
         uslugi_cit.zapisz_roznice(
             conn,
@@ -781,10 +784,10 @@ def test_ewidencja_roczna_wypisuje_kazda_korekte_osobnym_wierszem(spolka) -> Non
     """Zestawienie z samą sumą korekt byłoby zestawieniem, którego nie
     da się sprawdzić — a cała jego wartość polega na tym, że da się
     przejść od wyniku ksiąg do dochodu podatkowego pozycja po pozycji."""
-    conn, okres_id, _ = spolka
+    cfg, conn, okres_id, _ = spolka
     _wpisz_roznice(conn, okres_id)
 
-    ewidencja = uslugi_cit.ewidencja_roczna(conn, okres_id=okres_id)
+    ewidencja = uslugi_cit.ewidencja_roczna(cfg, conn, okres_id=okres_id)
     wiersze = {p: (t, k) for p, t, k in uslugi_cit.wiersze_ewidencji(ewidencja)}
 
     assert wiersze["WYNIK_RACHUNKOWY"][1] == "6900.00"
@@ -806,7 +809,7 @@ def test_ewidencja_roczna_wypisuje_kazda_korekte_osobnym_wierszem(spolka) -> Non
 def test_strata_daje_podstawe_zero_i_zostaje_wykazana(spolka) -> None:
     """Podatek od ujemnej podstawy byłby zwrotem, którego ustawa nie
     przewiduje — ale sama strata jest liczbą, którą trzeba wykazać."""
-    conn, okres_id, _ = spolka
+    cfg, conn, okres_id, _ = spolka
     uslugi_cit.zapisz_roznice(
         conn,
         kontekst=kontekst_testowy("wielka korekta zmniejszająca"),
@@ -818,7 +821,7 @@ def test_strata_daje_podstawe_zero_i_zostaje_wykazana(spolka) -> None:
         podstawa_prawna="art. 15 ust. 1 ustawy o CIT",
     )
 
-    ewidencja = uslugi_cit.ewidencja_roczna(conn, okres_id=okres_id)
+    ewidencja = uslugi_cit.ewidencja_roczna(cfg, conn, okres_id=okres_id)
 
     assert ewidencja.dochod.dochod < 0
     assert ewidencja.podstawa_opodatkowania == Decimal("0")
@@ -832,11 +835,11 @@ def test_wydruk_lezy_w_20_biezace(spolka, tmp_path: Path) -> None:
     CIT-8, jest dokumentem roku, a nie zrzutem roboczym."""
     from eliczydlo.core import config as core_config
 
-    conn, okres_id, _ = spolka
+    cfg, conn, okres_id, _ = spolka
     _wpisz_roznice(conn, okres_id)
     cfg = core_config.wczytaj(sciezka_config=tmp_path / "spolka" / "config.toml")
 
-    ewidencja = uslugi_cit.ewidencja_roczna(conn, okres_id=okres_id)
+    ewidencja = uslugi_cit.ewidencja_roczna(cfg, conn, okres_id=okres_id)
     sciezka = uslugi_cit.eksportuj_ewidencje_roczna(cfg, ewidencja)
 
     assert sciezka.exists()

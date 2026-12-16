@@ -1144,10 +1144,11 @@ def _prog_zl(
     return kwota * kurs * Decimal(miesiace) / Decimal(12)
 
 
-def _zerowy_przychod_roku_poprzedniego(conn: sqlite3.Connection, okres: OkresObrotowy) -> None:
-    """Brak okresu kończącego się dzień przed `okres`. Gdy księgi zaczynają się po tym dniu,
-    spółka w roku poprzednim nie prowadziła ksiąg programu, więc jej przychód wynosi zero.
-    Gdy księgi sięgają wcześniej, brak okresu to luka i przychodu nie da się ustalić: odmowa."""
+def _luka_w_ksiegach_roku_poprzedniego(conn: sqlite3.Connection, okres: OkresObrotowy) -> None:
+    """Brak okresu kończącego się dzień przed `okres`, a księgi programu sięgają wcześniej: to
+    luka, w której przychodu roku poprzedniego nie da się ustalić, więc odmowa. Gdy księgi zaczynają
+    się dopiero w `okres` albo po nim, luki nie ma; to, czy spółka wtedy istniała, rozstrzyga
+    data rozpoczęcia (`_ocena_art38ae`), nie brak ksiąg."""
     koniec_poprzedniego = okres.data_od - timedelta(days=1)
     pierwszy = min(
         (o.data_od for o in ksiegi_model.okresy(conn)), default=okres.data_od
@@ -1183,15 +1184,60 @@ def _kurs_progu_art38ae(conn: sqlite3.Connection, poprzedni: OkresObrotowy) -> K
     return kurs
 
 
+def _bez_ksiag_roku_poprzedniego(
+    karta: ProfilCit | None, okres: OkresObrotowy, poczatek: date
+) -> _Ocena:
+    """Spółka istniała przed `okres`, a program nie ma ksiąg jej roku poprzedniego, więc nie zna
+    przychodu, od którego zależy próg. Próg dotyczy tylko działalności z ust. 4 pkt 1: odpowiedź
+    „nie” zamyka sprawę (stawka jak dziś), a „tak” albo brak odpowiedzi to odmowa. Zerowego
+    przychodu program tu nie zakłada."""
+    if karta is None:
+        raise PodatkiError(
+            f"Na dzień {okres.data_od.isoformat()} nie ma kartoteki podatkowej CIT. Spółka istnieje "
+            f"od {poczatek.isoformat()}, a program nie ma ksiąg roku poprzedniego, więc bez kartoteki "
+            "nie wiadomo, czy art. 38ae dotyczy tego roku. CO ZROBIĆ: zapisz kartotekę poleceniem "
+            "`cit profil ustal`.",
+            kod="podatki.profil_cit_nieustalony",
+        )
+    if karta.dzialalnosc_38ae == "nie":
+        return _Ocena("nie", "")
+    if karta.dzialalnosc_38ae is None:
+        raise PodatkiError(
+            f"Spółka istnieje od {poczatek.isoformat()}, a program nie ma ksiąg roku poprzedniego, "
+            "więc nie zna jej przychodu. Od przychodu zależy próg z art. 38ae ust. 4 pkt 3, ale "
+            "tylko przy działalności z pkt 1 (wydobycie gazu lub ropy, produkcja paliw ciekłych, "
+            "obrót gazem, paliwami lub ropą, przesył lub dystrybucja energii), a program nie wie, "
+            "czy spółka ją prowadzi. CO ZROBIĆ: odpowiedz poleceniem `cit art38ae odpowiedz --profil "
+            f"{karta.id} --odpowiedz nie` (gdy nie prowadzi) albo `--odpowiedz tak`, który wymaga "
+            "ksiąg roku poprzedniego.",
+            kod="podatki.cit_brak_odpowiedzi_art38ae",
+        )
+    raise PodatkiError(
+        f"Spółka istnieje od {poczatek.isoformat()} i prowadzi działalność z art. 38ae ust. 4 pkt 1, "
+        "a program nie ma ksiąg roku poprzedniego, więc nie zna przychodu, od którego zależy próg "
+        "50 000 000 euro. Program nie ma osobnego wpisu przychodu roku poprzedniego. CO ZROBIĆ: "
+        "otwórz okres roku poprzedniego i zaimportuj jego księgi (`ksiegi okres lista` pokazuje "
+        "okresy), potem `cit art38ae kurs --okres N`.",
+        kod="podatki.cit_brak_danych_roku_poprzedniego",
+    )
+
+
 def _ocena_art38ae(
-    conn: sqlite3.Connection, *, okres: OkresObrotowy, karta: ProfilCit | None
+    conn: sqlite3.Connection,
+    *,
+    okres: OkresObrotowy,
+    karta: ProfilCit | None,
+    poczatek_dzialalnosci: date | None,
 ) -> _Ocena:
     """Czy art. 38ae dotyczy roku `okres` (ust. 1 i 3, ust. 4 pkt 1 i 3, ust. 5, ust. 6).
 
-    Rok przed wejściem przepisu i rok, w którym spółka nie miała przychodu poprzedniego,
-    są „nie” bez kursu. Przekroczenie progu bez odpowiedzi o działalność to odmowa:
-    program nie zgaduje, czy spółka prowadzi działalność z pkt 1. Pkt 2 i 4 oraz ust. 13 i 14
-    wymagają danych spoza programu, więc przy odpowiedzi „tak” program tylko odmawia."""
+    Rok przed wejściem przepisu jest „nie” bez kursu. Gdy księgi roku poprzedniego są, próg liczy
+    się z ich przychodu. Gdy ich nie ma, rozstrzyga data rozpoczęcia spółki: spółka założona w tym
+    roku nie miała roku poprzedniego, więc przychód wynosi zero; spółka istniejąca wcześniej
+    wymaga odpowiedzi o działalność (`_bez_ksiag_roku_poprzedniego`). Przekroczenie progu bez
+    odpowiedzi o działalność to odmowa: program nie zgaduje, czy spółka prowadzi działalność z pkt 1.
+    Pkt 2 i 4 oraz ust. 13 i 14 wymagają danych spoza programu, więc przy odpowiedzi „tak”
+    program tylko odmawia."""
     if not rejestr_regul.obowiazuje_klucz(
         rejestr_regul.CIT_ART38AE_PROG_PRZYCHODOW_EURO, okres.data_od
     ):
@@ -1199,7 +1245,17 @@ def _ocena_art38ae(
     poprzedni = ksiegi_model.okres_dla_daty(conn, okres.data_od - timedelta(days=1))
     przychod = Decimal("0")
     if poprzedni is None:
-        _zerowy_przychod_roku_poprzedniego(conn, okres)
+        _luka_w_ksiegach_roku_poprzedniego(conn, okres)
+        if poczatek_dzialalnosci is None:
+            raise PodatkiError(
+                "Brak daty rozpoczęcia działalności w config.toml [dzialalnosc] i brak ksiąg roku "
+                "poprzedniego: program nie wie, czy rok poprzedni był, więc nie liczy progu art. 38ae. "
+                "CO ZROBIĆ: wpisz data_rozpoczecia w [dzialalnosc] albo zaimportuj księgi roku "
+                "poprzedniego (`ksiegi okres lista` pokazuje okresy).",
+                kod="podatki.cit_brak_danych_roku_poprzedniego",
+            )
+        if poczatek_dzialalnosci < okres.data_od:
+            return _bez_ksiag_roku_poprzedniego(karta, okres, poczatek_dzialalnosci)
     else:
         przychod = przychod_narastajaco(conn, okres=poprzedni, na_dzien=poprzedni.data_do)
     if poprzedni is not None and przychod > 0:
@@ -1258,7 +1314,13 @@ def _ocena_art38ae(
         # Ust. 3: po roku krótszym niż 12 miesięcy, który podlegał przepisowi, następny rok
         # też podlega, choćby spółka nie spełniała warunków. Stąd rekurencja po roku poprzednim.
         karta_poprzedni = profil_lub_brak(conn, poprzedni.data_do)
-        if _ocena_art38ae(conn, okres=poprzedni, karta=karta_poprzedni).dotyczy != "nie":
+        ocena_poprzedniego = _ocena_art38ae(
+            conn,
+            okres=poprzedni,
+            karta=karta_poprzedni,
+            poczatek_dzialalnosci=poczatek_dzialalnosci,
+        )
+        if ocena_poprzedniego.dotyczy != "nie":
             return _Ocena(
                 "ust_3",
                 "Rok poprzedni trwał krócej niż 12 miesięcy i podlegał art. 38ae, więc ust. 3 "
@@ -1275,6 +1337,7 @@ def stawka_cit(
     okres: OkresObrotowy,
     karta: ProfilCit,
     na_dzien: date,
+    poczatek_dzialalnosci: date | None,
 ) -> Decimal:
     """Stawka CIT, którą liczy się podatek na dzień `na_dzien` okresu.
 
@@ -1293,7 +1356,9 @@ def stawka_cit(
             "Program nie liczy CIT klasycznego, więc zaliczki i CIT-8 są poza programem.",
             kod="podatki.cit_forma_ryczalt",
         )
-    ocena = _ocena_art38ae(conn, okres=okres, karta=karta)
+    ocena = _ocena_art38ae(
+        conn, okres=okres, karta=karta, poczatek_dzialalnosci=poczatek_dzialalnosci
+    )
     if ocena.dotyczy != "nie":
         raise PodatkiError(ocena.uzasadnienie, kod="podatki.cit_art38ae_poza_programem")
     if karta.status_podatnika == "pozostaly":
@@ -1403,7 +1468,11 @@ class Zaliczka:
 
 
 def zaliczka(
-    conn: sqlite3.Connection, *, okres: OkresObrotowy, miesiac: str
+    conn: sqlite3.Connection,
+    *,
+    okres: OkresObrotowy,
+    miesiac: str,
+    poczatek_dzialalnosci: date | None,
 ) -> Zaliczka:
     """Zaliczka CIT narastająco za miesiące od początku okresu do
     `miesiac` ('YYYY-MM') włącznie.
@@ -1423,7 +1492,13 @@ def zaliczka(
     _wymagaj_dzien_w_okresie(okres, na_dzien)
 
     karta = profil(conn, na_dzien)
-    stawka = stawka_cit(conn, okres=okres, karta=karta, na_dzien=na_dzien)
+    stawka = stawka_cit(
+        conn,
+        okres=okres,
+        karta=karta,
+        na_dzien=na_dzien,
+        poczatek_dzialalnosci=poczatek_dzialalnosci,
+    )
     dochod = dochod_podatkowy(conn, okres=okres, na_dzien=na_dzien)
     dochod.sprawdz()
 
@@ -1519,11 +1594,20 @@ class EwidencjaRoczna:
 
 
 def ewidencja_roczna(
-    conn: sqlite3.Connection, *, okres: OkresObrotowy
+    conn: sqlite3.Connection,
+    *,
+    okres: OkresObrotowy,
+    poczatek_dzialalnosci: date | None,
 ) -> EwidencjaRoczna:
     """Zestawienie danych do CIT-8 za cały okres obrotowy."""
     karta = profil(conn, okres.data_do)
-    stawka = stawka_cit(conn, okres=okres, karta=karta, na_dzien=okres.data_do)
+    stawka = stawka_cit(
+        conn,
+        okres=okres,
+        karta=karta,
+        na_dzien=okres.data_do,
+        poczatek_dzialalnosci=poczatek_dzialalnosci,
+    )
     dochod = dochod_podatkowy(conn, okres=okres)
     dochod.sprawdz()
     ostatni = f"{okres.data_do.year:04d}-{okres.data_do.month:02d}"
