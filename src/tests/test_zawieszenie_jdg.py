@@ -766,3 +766,18 @@ def test_dra_za_zawieszony_miesiac_odmowa_bez_pliku(miesieczny):
 
     assert blad.value.kod == "zus.zawieszenie"
     assert not uslugi_zus.sciezka_pliku(cfg, "2026-08").exists()
+
+
+def test_rejestr_krs_zapisuje_sie_i_odczytuje_po_wszystkich_migracjach(miesieczny):
+    """Po 0213 kolumna `rejestr` istnieje: wpis KRS czyta się z listy, a obcy rejestr odrzuca CHECK."""
+    _cfg, conn = miesieczny
+    conn.execute(
+        "INSERT INTO okres_zawieszenia (od, do, podstawa, rejestr) VALUES (?, ?, ?, 'krs')",
+        ("2027-02-01", "2027-03-31", "uchwala wspolnikow"),
+    )
+    assert [z.rejestr for z in uslugi_zawieszenie.lista(conn)] == ["krs"]
+    with pytest.raises(sqlite3.IntegrityError):
+        conn.execute(
+            "INSERT INTO okres_zawieszenia (od, do, podstawa, rejestr) VALUES (?, ?, ?, 'inny')",
+            ("2027-05-01", "2027-06-30", "zle"),
+        )

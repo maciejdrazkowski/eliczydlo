@@ -218,6 +218,7 @@ def test_migruj_jest_idempotentny(conn: sqlite3.Connection):
         "0201_przeksztalcenie_entity_id",
         "0203_zawieszenie_pelny_luty",
         "0211_znacznik_podmiotu_podstawa_i_kurs",
+        "0213_zawieszenie_rejestr",
     ]
     assert druga_runda == []  # nic nowego do zastosowania
 
@@ -229,8 +230,9 @@ def test_migracja_0203_przebudowa_zachowuje_okresy_i_licznik_id(tmp_path):
     nakładania działają dalej. Przed 0203 ten sam luty jest odrzucany."""
     katalog = tmp_path / "przed0203"
     katalog.mkdir()
+    # Stan przed 0203 nie ma też 0213 (przywraca `rejestr` zgubiony przez 0203), więc go pomijamy.
     for plik in db.dostepne_migracje():
-        if plik.stem != "0203_zawieszenie_pelny_luty":
+        if plik.stem not in {"0203_zawieszenie_pelny_luty", "0213_zawieszenie_rejestr"}:
             shutil.copy(plik, katalog / plik.name)
     conn = db.polacz(tmp_path / "przed0203.db")
     db.migruj(conn, katalog=katalog)
