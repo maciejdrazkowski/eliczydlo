@@ -778,3 +778,88 @@ def sporzadz(
         okres_poprzedni=okres_poprzedni,
         kontrole_poprzedniego=None if poprzednia is None else poprzednia.kontrole(),
     )
+
+
+#: Wielkości, po których liczy się status jednostki (art. 3 ust. 1 pkt 1a i 1b
+#: i art. 64 ust. 1 pkt 4): aktywa, przychody netto i średnioroczne zatrudnienie
+#: w etatach. Wartości progów przychodzą od wołającego z rejestru reguł; ten
+#: moduł nie zna żadnej liczby z przepisu.
+@dataclass(frozen=True)
+class DaneProgow:
+    aktywa: Decimal
+    przychody: Decimal
+    zatrudnienie: Decimal
+
+
+@dataclass(frozen=True)
+class Progi:
+    aktywa: Decimal
+    przychody: Decimal
+    zatrudnienie: Decimal
+
+
+KategoriaJednostki = Literal["mikro", "mala", "inna"]
+
+_POZYCJA_PRZYCHODOW_NETTO = "A.I"
+
+
+def aktywa_i_przychody(sprawozdanie: Sprawozdanie, *, poprzedni: bool) -> tuple[Decimal, Decimal]:
+    """Suma aktywów bilansu i przychody netto ze sprzedaży roku bieżącego albo
+    poprzedniego. Pozycja zerowa znikła ze sprawozdania (`_bez_zer`), więc brak
+    wiersza to zero, a brak kwoty roku poprzedniego to też zero."""
+
+    def kwota(w: WierszSprawozdania) -> Decimal:
+        wartosc = w.kwota_poprzedni if poprzedni else w.kwota
+        return _ZERO if wartosc is None else wartosc
+
+    aktywa = sum((kwota(w) for w in sprawozdanie.aktywa), start=_ZERO)
+    przychody = sum(
+        (kwota(w) for w in sprawozdanie.rzis if w.pozycja == _POZYCJA_PRZYCHODOW_NETTO),
+        start=_ZERO,
+    )
+    return aktywa, przychody
+
+
+def przekroczenia(dane: DaneProgow, progi: Progi) -> int:
+    """Ile z trzech wielkości PRZEKRACZA próg. Próg równy wartości to nie przekroczenie."""
+    return (
+        (dane.aktywa > progi.aktywa)
+        + (dane.przychody > progi.przychody)
+        + (dane.zatrudnienie > progi.zatrudnienie)
+    )
+
+
+def spelnienia(dane: DaneProgow, progi: Progi) -> int:
+    """Ile z trzech wielkości osiąga próg (co najmniej równą wartość)."""
+    return (
+        (dane.aktywa >= progi.aktywa)
+        + (dane.przychody >= progi.przychody)
+        + (dane.zatrudnienie >= progi.zatrudnienie)
+    )
+
+
+def kategoria_jednostki(
+    biezacy: DaneProgow,
+    poprzedni: DaneProgow | None,
+    *,
+    mikro: Progi,
+    mala: Progi,
+) -> KategoriaJednostki:
+    """Status z art. 3 ust. 1 pkt 1a i 1b: jednostka mikro (odpowiednio mała),
+    jeżeli w roku bieżącym ORAZ w poprzedzającym nie przekroczyła co najmniej
+    dwóch z trzech wielkości. Jednostka rozpoczynająca działalność (brak roku
+    poprzedniego) ocenia się tylko według roku, w którym ją rozpoczęła."""
+    lata = (biezacy,) if poprzedni is None else (biezacy, poprzedni)
+    if all(przekroczenia(d, mikro) <= 1 for d in lata):
+        return "mikro"
+    if all(przekroczenia(d, mala) <= 1 for d in lata):
+        return "mala"
+    return "inna"
+
+
+def obowiazek_badania(poprzedni: DaneProgow | None, badanie: Progi) -> bool:
+    """Art. 64 ust. 1 pkt 4: w poprzedzającym roku obrotowym spełnione co najmniej
+    dwa z trzech warunków. Bez roku poprzedniego warunku nie da się spełnić."""
+    if poprzedni is None:
+        return False
+    return spelnienia(poprzedni, badanie) >= 2

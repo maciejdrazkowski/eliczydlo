@@ -22,10 +22,12 @@ decyduje, jak je pokazać.
 from __future__ import annotations
 
 import sqlite3
+from dataclasses import dataclass
 from datetime import date, datetime, timezone
 from decimal import Decimal
 from pathlib import Path
 
+from eliczydlo.bledy import KsiegiError, NieprawidloweDaneError
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core.kontekst import Kontekst
 from eliczydlo.core.plik_wyniku import zapisz_wpis_z_plikiem
@@ -58,8 +60,11 @@ from eliczydlo.ksiegi.polityka import (
     WariantRzis,
     ZalacznikSprawozdania,
 )
-from eliczydlo.ksiegi.sprawozdanie import Sprawozdanie, WierszSprawozdania
+from eliczydlo.ksiegi.sprawozdanie import DaneProgow, Sprawozdanie, WierszSprawozdania
 from eliczydlo.ksiegi.zamkniecie import WynikZamknieciaOkresu
+from eliczydlo.kursy.nbp import przelicz_euro
+from eliczydlo.place import kartoteka as place_kartoteka
+from eliczydlo.podatki import rejestr_regul
 from eliczydlo.ksiegi.rozrachunki import (
     PozycjaWyciaguDoRozliczenia,
     RodzajRozrachunku,
@@ -76,6 +81,7 @@ __all__ = [
     "KsiegaKonta",
     "Leasing",
     "OdroczonyPodatek",
+    "OcenaJednostki",
     "OkresObrotowy",
     "PolitykaRachunkowosci",
     "PozycjaBilansuOtwarcia",
@@ -123,7 +129,10 @@ __all__ = [
     "saldo_konta",
     "sprawozdanie",
     "stornuj_dekret",
+    "progi_jednostki",
     "ustal_polityke_rachunkowosci",
+    "zapisz_podpis_i_badanie",
+    "zapisz_zatrudnienie",
     "ustal_stawke_amortyzacji_bilansowej",
     "ustaw_znacznik_jpk_kr",
     "wiekowanie",
@@ -761,7 +770,274 @@ def sprawozdanie(
     `sprawdz` i decyduje, czy niezgodność ma zatrzymać jego pracę, czy
     zostać pokazana jako to, czym jest."""
     okres = ksiegi_model.okres_po_id(conn, okres_id)
-    return ksiegi_sprawozdanie.sporzadz(conn, okres=okres, na_dzien=na_dzien)
+    spr = ksiegi_sprawozdanie.sporzadz(conn, okres=okres, na_dzien=na_dzien)
+    # Załącznik nr 5 jest uproszczeniem tylko dla jednostki mikro i małej. Spółka
+    # ponad progami małej go nie dostaje, więc odmowa jest tu, a nie w kliencie.
+    if spr.zalacznik == "5" and _ocena(conn, okres=okres, sprawozdanie=spr, kurs_eur=None).kategoria == "inna":
+        raise KsiegiError(
+            "Załącznik nr 5 (jednostka mała) nie dotyczy spółki ponad progami małej: "
+            "według progów z art. 3 ust. 1 pkt 1b ustawy o rachunkowości okres "
+            f"„{okres.nazwa}” kwalifikuje ją jako jednostkę średnią lub dużą. Wybierz "
+            "załącznik właściwy dla tej kategorii w polityce rachunkowości.",
+            kod="ksiegi.zalacznik_ponad_progi",
+        )
+    return spr
+
+
+#: Zatrudnienie na pełne etaty (art. 3 ust. 1 pkt 1a lit. c, pkt 1b lit. c).
+#: Ten sam obraz kartoteki płac dla każdego miesiąca okresu jest liczony w
+#: `_zatrudnienie_okresu`; ta stała to tylko nazwa źródła w wyniku.
+ZRODLO_KARTOTEKA = "kartoteka"
+ZRODLO_OSWIADCZENIE = "oswiadczenie"
+
+
+@dataclass(frozen=True)
+class OcenaJednostki:
+    """Status jednostki i wielkości, na których stoi, oraz pozycje do zrobienia
+    przed zatwierdzeniem. `obowiazek_badania` to `None`, gdy brakuje kursu
+    z dnia bilansowego roku poprzedniego: program nie zgaduje kursu."""
+
+    kategoria: str
+    biezacy: DaneProgow
+    zrodlo_zatrudnienia: str
+    poprzedni: DaneProgow | None
+    zrodlo_zatrudnienia_poprzedniego: str | None
+    obowiazek_badania: bool | None
+    pozycje: tuple[str, ...]
+
+
+def _miesiace_okresu(okres: OkresObrotowy) -> list[str]:
+    """Miesiące kalendarzowe okresu jako „RRRR-MM”, od pierwszego do ostatniego."""
+    miesiace: list[str] = []
+    rok, miesiac = okres.data_od.year, okres.data_od.month
+    while (rok, miesiac) <= (okres.data_do.year, okres.data_do.month):
+        miesiace.append(f"{rok:04d}-{miesiac:02d}")
+        rok, miesiac = (rok + 1, 1) if miesiac == 12 else (rok, miesiac + 1)
+    return miesiace
+
+
+def _etaty_wymiaru(wymiar: str) -> Decimal:
+    """„licznik/mianownik” z kartoteki na ułamek etatu."""
+    licznik, _, mianownik = wymiar.partition("/")
+    return Decimal(licznik) / Decimal(mianownik)
+
+
+def _zatrudnienie_okresu(conn: sqlite3.Connection, okres: OkresObrotowy) -> tuple[Decimal, str]:
+    """Średnioroczne zatrudnienie w etatach: suma stanów miesięcznych / liczba miesięcy.
+
+    Stan miesiąca to suma wymiarów umów o pracę obejmujących ten miesiąc, z jedną
+    pozycją na osobę (najwyższy wymiar, gdy umów kilka). Gdy kartoteka nie ma
+    żadnej umowy o pracę w okresie, źródłem jest oświadczenie kierownika. Gdy
+    brak obu, sprawozdanie odmawia: zero etatów to wartość, której program nie zgaduje."""
+    miesiace = _miesiace_okresu(okres)
+    suma = Decimal("0")
+    kartoteka_ma_umowy = False
+    for miesiac in miesiace:
+        wymiary: dict[int, Decimal] = {}
+        for umowa in place_kartoteka.umowy_w_miesiacu(conn, miesiac):
+            if umowa.rodzaj != "umowa_o_prace":
+                continue
+            kartoteka_ma_umowy = True
+            if umowa.wymiar_etatu is None:
+                raise KsiegiError(
+                    f"Umowa o pracę osoby z kartoteki ({miesiac}) nie ma wymiaru etatu, "
+                    "a bez wymiaru nie da się policzyć zatrudnienia. Uzupełnij wymiar w kartotece.",
+                    kod="ksiegi.zatrudnienie_brak_wymiaru",
+                )
+            etat = _etaty_wymiaru(umowa.wymiar_etatu)
+            wymiary[umowa.ubezpieczony_id] = max(
+                wymiary.get(umowa.ubezpieczony_id, Decimal("0")), etat
+            )
+        suma += sum(wymiary.values(), Decimal("0"))
+    if kartoteka_ma_umowy:
+        return suma / Decimal(len(miesiace)), ZRODLO_KARTOTEKA
+    wiersz = conn.execute(
+        "SELECT zatrudnienie FROM sprawozdanie_zatrudnienie WHERE okres_id = ?",
+        (okres.id,),
+    ).fetchone()
+    if wiersz is None:
+        raise KsiegiError(
+            f"Brak średniorocznego zatrudnienia dla okresu „{okres.nazwa}”: kartoteka płac "
+            "nie ma umów o pracę, a oświadczenia nie ma. Wpisz zatrudnienie oświadczeniem "
+            "kierownika (komenda „ksiegi zatrudnienie”).",
+            kod="ksiegi.brak_zatrudnienia",
+        )
+    return Decimal(wiersz[0]), ZRODLO_OSWIADCZENIE
+
+
+def _dane_roku(
+    conn: sqlite3.Connection,
+    okres: OkresObrotowy,
+    sprawozdanie: Sprawozdanie,
+    *,
+    poprzedni: bool,
+) -> tuple[DaneProgow, str]:
+    aktywa, przychody = ksiegi_sprawozdanie.aktywa_i_przychody(sprawozdanie, poprzedni=poprzedni)
+    zatrudnienie, zrodlo = _zatrudnienie_okresu(conn, okres)
+    return DaneProgow(aktywa, przychody, zatrudnienie), zrodlo
+
+
+def _ocena(
+    conn: sqlite3.Connection,
+    *,
+    okres: OkresObrotowy,
+    sprawozdanie: Sprawozdanie,
+    kurs_eur: Decimal | None,
+) -> OcenaJednostki:
+    """Status i badanie jednostki z rejestru reguł. Dla roku poprzedniego bierze
+    wielkości z kolumny roku poprzedniego sprawozdania, a zatrudnienie z jego okresu."""
+    na_dzien = okres.data_do
+    mikro = ksiegi_sprawozdanie.Progi(
+        aktywa=rejestr_regul.wartosc(rejestr_regul.UOR_MIKRO_AKTYWA_ZL, na_dzien),
+        przychody=rejestr_regul.wartosc(rejestr_regul.UOR_MIKRO_PRZYCHODY_ZL, na_dzien),
+        zatrudnienie=rejestr_regul.wartosc(rejestr_regul.UOR_MIKRO_ZATRUDNIENIE, na_dzien),
+    )
+    mala = ksiegi_sprawozdanie.Progi(
+        aktywa=rejestr_regul.wartosc(rejestr_regul.UOR_MALA_AKTYWA_ZL, na_dzien),
+        przychody=rejestr_regul.wartosc(rejestr_regul.UOR_MALA_PRZYCHODY_ZL, na_dzien),
+        zatrudnienie=rejestr_regul.wartosc(rejestr_regul.UOR_MALA_ZATRUDNIENIE, na_dzien),
+    )
+    biezacy, zrodlo = _dane_roku(conn, okres, sprawozdanie, poprzedni=False)
+
+    poprzedni: DaneProgow | None = None
+    zrodlo_poprzedni: str | None = None
+    obowiazek: bool | None = False
+    pozycje: list[str] = []
+    if sprawozdanie.okres_poprzedni is not None:
+        poprzedni, zrodlo_poprzedni = _dane_roku(
+            conn, sprawozdanie.okres_poprzedni, sprawozdanie, poprzedni=True
+        )
+        if kurs_eur is None:
+            obowiazek = None
+            pozycje.append(
+                "badanie: brak kursu NBP z dnia bilansowego roku poprzedniego "
+                "(art. 3 ust. 2 ustawy o rachunkowości), progi w euro nie da się przeliczyć"
+            )
+        else:
+            dzien_poprz = sprawozdanie.okres_poprzedni.data_do
+            badanie = ksiegi_sprawozdanie.Progi(
+                aktywa=przelicz_euro(
+                    rejestr_regul.wartosc(rejestr_regul.UOR_BADANIE_AKTYWA_EURO, dzien_poprz), kurs_eur
+                ),
+                przychody=przelicz_euro(
+                    rejestr_regul.wartosc(rejestr_regul.UOR_BADANIE_PRZYCHODY_EURO, dzien_poprz), kurs_eur
+                ),
+                zatrudnienie=rejestr_regul.wartosc(rejestr_regul.UOR_BADANIE_ZATRUDNIENIE, dzien_poprz),
+            )
+            obowiazek = ksiegi_sprawozdanie.obowiazek_badania(poprzedni, badanie)
+    kategoria = ksiegi_sprawozdanie.kategoria_jednostki(biezacy, poprzedni, mikro=mikro, mala=mala)
+    return OcenaJednostki(
+        kategoria=kategoria,
+        biezacy=biezacy,
+        zrodlo_zatrudnienia=zrodlo,
+        poprzedni=poprzedni,
+        zrodlo_zatrudnienia_poprzedniego=zrodlo_poprzedni,
+        obowiazek_badania=obowiazek,
+        pozycje=tuple(pozycje),
+    )
+
+
+def progi_jednostki(
+    conn: sqlite3.Connection,
+    *,
+    okres_id: int,
+    kurs_eur: Decimal | None = None,
+) -> OcenaJednostki:
+    """Kategoria jednostki (mikro, mała, inna) i obowiązek badania przed zatwierdzeniem.
+
+    `kurs_eur` to kurs NBP z dnia bilansowego roku poprzedniego, wpisany przez
+    człowieka. Bez niego badanie da się ocenić tylko dla okresu bez roku poprzedniego."""
+    okres = ksiegi_model.okres_po_id(conn, okres_id)
+    spr = ksiegi_sprawozdanie.sporzadz(conn, okres=okres, na_dzien=None)
+    ocena = _ocena(conn, okres=okres, sprawozdanie=spr, kurs_eur=kurs_eur)
+    pozycje = list(ocena.pozycje)
+    podpis = conn.execute(
+        "SELECT dzialalnosc_data, badanie_firma FROM sprawozdanie_podpis WHERE okres_id = ?",
+        (okres.id,),
+    ).fetchone()
+    if podpis is None:
+        pozycje.append("podpis sprawozdania: brak osoby i daty podpisu (art. 52 ust. 2 ustawy o rachunkowości)")
+    if ocena.kategoria == "inna" and (podpis is None or podpis[0] is None):
+        pozycje.append(
+            "sprawozdanie z działalności: brak daty sporządzenia (art. 49 ust. 1 ustawy o rachunkowości)"
+        )
+    if ocena.obowiazek_badania and (podpis is None or podpis[1] is None):
+        pozycje.append(
+            "badanie przed zatwierdzeniem: brak firmy audytorskiej i umowy "
+            "(art. 53 ust. 1a, art. 64 ust. 1 pkt 4 ustawy o rachunkowości)"
+        )
+    return OcenaJednostki(
+        kategoria=ocena.kategoria,
+        biezacy=ocena.biezacy,
+        zrodlo_zatrudnienia=ocena.zrodlo_zatrudnienia,
+        poprzedni=ocena.poprzedni,
+        zrodlo_zatrudnienia_poprzedniego=ocena.zrodlo_zatrudnienia_poprzedniego,
+        obowiazek_badania=ocena.obowiazek_badania,
+        pozycje=tuple(pozycje),
+    )
+
+
+def zapisz_zatrudnienie(
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    okres_id: int,
+    zatrudnienie: Decimal,
+    oswiadczyl: str,
+    dzien: date,
+) -> None:
+    """Oświadczenie kierownika o średniorocznym zatrudnieniu w etatach. Używane,
+    gdy kartoteka płac nie ma umów o pracę w okresie."""
+    if zatrudnienie < 0:
+        raise NieprawidloweDaneError("Zatrudnienie w etatach nie może być ujemne.", kod="ksiegi.zatrudnienie")
+    okres = ksiegi_model.okres_po_id(conn, okres_id)
+    with operacja(conn, kontekst):
+        conn.execute(
+            "INSERT INTO sprawozdanie_zatrudnienie "
+            "(okres_id, zatrudnienie, oswiadczyl, oswiadczenie_data) VALUES (?, ?, ?, ?) "
+            "ON CONFLICT(okres_id) DO UPDATE SET zatrudnienie = excluded.zatrudnienie, "
+            "oswiadczyl = excluded.oswiadczyl, oswiadczenie_data = excluded.oswiadczenie_data",
+            (okres.id, str(zatrudnienie), oswiadczyl, dzien.isoformat()),
+        )
+
+
+def zapisz_podpis_i_badanie(
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    okres_id: int,
+    podpisal: str,
+    data_podpisu: date,
+    dzialalnosc_data: date | None = None,
+    badanie_firma: str | None = None,
+    badanie_umowa_data: date | None = None,
+) -> None:
+    """Fakty po stronie człowieka: kto podpisał sprawozdanie i kiedy (art. 52 ust. 2),
+    kiedy sporządzono sprawozdanie z działalności (art. 49 ust. 1) i z którą firmą
+    audytorską oraz kiedy zawarto umowę o badanie (art. 53 ust. 1a)."""
+    if (badanie_firma is None) != (badanie_umowa_data is None):
+        raise NieprawidloweDaneError(
+            "Firma audytorska i data umowy o badanie idą razem: podaj obie albo żadnej.",
+            kod="ksiegi.badanie_niepelne",
+        )
+    okres = ksiegi_model.okres_po_id(conn, okres_id)
+    with operacja(conn, kontekst):
+        conn.execute(
+            "INSERT INTO sprawozdanie_podpis "
+            "(okres_id, podpisal, data_podpisu, dzialalnosc_data, badanie_firma, badanie_umowa_data) "
+            "VALUES (?, ?, ?, ?, ?, ?) "
+            "ON CONFLICT(okres_id) DO UPDATE SET podpisal = excluded.podpisal, "
+            "data_podpisu = excluded.data_podpisu, dzialalnosc_data = excluded.dzialalnosc_data, "
+            "badanie_firma = excluded.badanie_firma, badanie_umowa_data = excluded.badanie_umowa_data",
+            (
+                okres.id,
+                podpisal,
+                data_podpisu.isoformat(),
+                None if dzialalnosc_data is None else dzialalnosc_data.isoformat(),
+                badanie_firma,
+                None if badanie_umowa_data is None else badanie_umowa_data.isoformat(),
+            ),
+        )
 
 
 def eksportuj_sprawozdanie(

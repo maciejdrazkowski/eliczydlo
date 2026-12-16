@@ -143,6 +143,15 @@ def _zasiej_sprawozdanie(sciezka_bazy: Path) -> None:
             leasing="podatkowy",
             rachunek_przeplywow="pominiety",
         )
+        # Załącznik nr 5 wymaga zatrudnienia do progów; kartoteka tej spółki nie ma umów o pracę.
+        uslugi_ksiegi.zapisz_zatrudnienie(
+            conn,
+            kontekst=kontekst,
+            okres_id=okres_id,
+            zatrudnienie=Decimal("3"),
+            oswiadczyl="Testowy Kierownik",
+            dzien=date(ROK, 1, 20),
+        )
         uslugi_ksiegi.wprowadz_bilans_otwarcia(
             conn,
             kontekst=kontekst,

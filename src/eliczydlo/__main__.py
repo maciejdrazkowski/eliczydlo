@@ -1521,6 +1521,86 @@ def _polecenie_ksiegi_wynik_rozlicz(args: argparse.Namespace) -> int:
     return 0
 
 
+def _polecenie_ksiegi_progi(args: argparse.Namespace) -> int:
+    """Kategoria jednostki z progów art. 3 ust. 1 pkt 1a i 1b oraz pozycje do zrobienia
+    przed zatwierdzeniem. Odczyt: nic nie zapisuje."""
+    from decimal import Decimal
+
+    from eliczydlo.core.kwoty import formatuj_kwote
+    from eliczydlo.uslugi import ksiegi as uslugi_ksiegi
+
+    cfg, conn = _otworz_baze(args)
+    ocena = uslugi_ksiegi.progi_jednostki(
+        conn,
+        okres_id=args.okres,
+        kurs_eur=None if args.kurs_eur is None else Decimal(args.kurs_eur),
+    )
+    conn.close()
+    print(f"Kategoria jednostki: {ocena.kategoria}")
+    biezacy = ocena.biezacy
+    print(
+        f"  rok bieżący: aktywa {formatuj_kwote(biezacy.aktywa)}, przychody "
+        f"{formatuj_kwote(biezacy.przychody)}, zatrudnienie {biezacy.zatrudnienie} "
+        f"(źródło: {ocena.zrodlo_zatrudnienia})"
+    )
+    if ocena.poprzedni is not None:
+        poprzedni = ocena.poprzedni
+        print(
+            f"  rok poprzedni: aktywa {formatuj_kwote(poprzedni.aktywa)}, przychody "
+            f"{formatuj_kwote(poprzedni.przychody)}, zatrudnienie {poprzedni.zatrudnienie} "
+            f"(źródło: {ocena.zrodlo_zatrudnienia_poprzedniego})"
+        )
+    obowiazek = {True: "tak", False: "nie", None: "nie ustalono (brak kursu)"}[ocena.obowiazek_badania]
+    print(f"Obowiązek badania (art. 64 ust. 1 pkt 4): {obowiazek}")
+    for pozycja in ocena.pozycje:
+        print(f"  do zrobienia: {pozycja}")
+    return 0
+
+
+def _polecenie_ksiegi_zatrudnienie(args: argparse.Namespace) -> int:
+    from decimal import Decimal
+
+    from eliczydlo.uslugi import ksiegi as uslugi_ksiegi
+
+    cfg, conn = _otworz_baze(args)
+    uslugi_ksiegi.zapisz_zatrudnienie(
+        conn,
+        kontekst=_kontekst(cfg, "ksiegi zatrudnienie"),
+        okres_id=args.okres,
+        zatrudnienie=Decimal(args.etaty),
+        oswiadczyl=args.oswiadczyl,
+        dzien=date.fromisoformat(args.dzien),
+    )
+    conn.close()
+    print(
+        f"Zapisano zatrudnienie {args.etaty} etatów dla okresu {args.okres} "
+        f"(oświadczenie: {args.oswiadczyl}, {args.dzien})."
+    )
+    return 0
+
+
+def _polecenie_ksiegi_podpis(args: argparse.Namespace) -> int:
+    from eliczydlo.uslugi import ksiegi as uslugi_ksiegi
+
+    def _data(tekst: str | None) -> date | None:
+        return None if tekst is None else date.fromisoformat(tekst)
+
+    cfg, conn = _otworz_baze(args)
+    uslugi_ksiegi.zapisz_podpis_i_badanie(
+        conn,
+        kontekst=_kontekst(cfg, "ksiegi podpis"),
+        okres_id=args.okres,
+        podpisal=args.podpisal,
+        data_podpisu=date.fromisoformat(args.dzien),
+        dzialalnosc_data=_data(args.dzialalnosc_dzien),
+        badanie_firma=args.badanie_firma,
+        badanie_umowa_data=_data(args.badanie_umowa_dzien),
+    )
+    conn.close()
+    print(f"Zapisano podpis sprawozdania dla okresu {args.okres} ({args.podpisal}, {args.dzien}).")
+    return 0
+
+
 def _polecenie_ksiegi_sprawozdanie(args: argparse.Namespace) -> int:
     """Bilans i rachunek zysków i strat z WYPISANĄ kontrolą.
 
@@ -11944,6 +12024,41 @@ def _uruchom(argv: list[str] | None = None) -> int:
         help="zapisz sprawozdanie do 20_BIEZACE/{rok}/sprawozdanie/",
     )
 
+    ksiegi_progi = ksiegi_sub.add_parser(
+        "progi",
+        help="kategoria jednostki (mikro, mała, inna) i pozycje przed zatwierdzeniem",
+    )
+    ksiegi_progi.add_argument("--okres", type=int, required=True)
+    ksiegi_progi.add_argument(
+        "--kurs-eur", metavar="KURS",
+        help="kurs NBP EUR z dnia bilansowego roku poprzedniego (np. 4.3100); bez niego badanie nie jest oceniane",
+    )
+
+    ksiegi_zatrudnienie = ksiegi_sub.add_parser(
+        "zatrudnienie",
+        help="oświadczenie o średniorocznym zatrudnieniu w etatach (gdy kartoteka płac nie ma umów o pracę)",
+    )
+    ksiegi_zatrudnienie.add_argument("--okres", type=int, required=True)
+    ksiegi_zatrudnienie.add_argument("--etaty", metavar="ILOSC", required=True)
+    ksiegi_zatrudnienie.add_argument("--oswiadczyl", required=True, help="osoba składająca oświadczenie")
+    ksiegi_zatrudnienie.add_argument("--dzien", metavar="YYYY-MM-DD", required=True)
+
+    ksiegi_podpis = ksiegi_sub.add_parser(
+        "podpis",
+        help="podpis sprawozdania, sprawozdanie z działalności i umowa o badanie",
+    )
+    ksiegi_podpis.add_argument("--okres", type=int, required=True)
+    ksiegi_podpis.add_argument("--podpisal", required=True, help="osoba podpisująca sprawozdanie")
+    ksiegi_podpis.add_argument("--dzien", metavar="YYYY-MM-DD", required=True, help="data podpisu")
+    ksiegi_podpis.add_argument(
+        "--dzialalnosc-dzien", metavar="YYYY-MM-DD",
+        help="data sporządzenia sprawozdania z działalności",
+    )
+    ksiegi_podpis.add_argument("--badanie-firma", help="firma audytorska, z którą zawarto umowę o badanie")
+    ksiegi_podpis.add_argument(
+        "--badanie-umowa-dzien", metavar="YYYY-MM-DD", help="data umowy o badanie",
+    )
+
     ksiegi_obroty = ksiegi_sub.add_parser(
         "obroty",
         help=(
@@ -15526,6 +15641,12 @@ def _uruchom(argv: list[str] | None = None) -> int:
             return _polecenie_ksiegi_wynik_rozlicz(args)
         if args.ksiegi_polecenie == "sprawozdanie":
             return _polecenie_ksiegi_sprawozdanie(args)
+        if args.ksiegi_polecenie == "progi":
+            return _polecenie_ksiegi_progi(args)
+        if args.ksiegi_polecenie == "zatrudnienie":
+            return _polecenie_ksiegi_zatrudnienie(args)
+        if args.ksiegi_polecenie == "podpis":
+            return _polecenie_ksiegi_podpis(args)
         if args.ksiegi_polecenie == "obroty":
             return _polecenie_ksiegi_obroty(args)
         if args.ksiegi_polecenie == "ksiega":

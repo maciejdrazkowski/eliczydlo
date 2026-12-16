@@ -1,0 +1,180 @@
+"""Progi wielkości jednostki (art. 3 ust. 1 pkt 1a i 1b) i badania (art. 64 ust. 1 pkt 4)
+ustawy o rachunkowości, ze sprawozdania i z kartoteki zatrudnienia.
+
+Liczby oczekiwane policzono ręcznie z przepisu: progi z tekstu jednolitego (DU/1994/591,
+t.j. DU/2026/522), euro przeliczone kursem 4,3000 i zaokrąglone do 1000 zł (art. 3 ust. 3).
+"""
+
+from __future__ import annotations
+
+from datetime import date
+from decimal import Decimal
+
+import pytest
+
+from eliczydlo.bledy import KsiegiError, NieprawidloweDaneError
+from eliczydlo.kursy.nbp import przelicz_euro
+from eliczydlo.ksiegi.sprawozdanie import DaneProgow, Progi, kategoria_jednostki, obowiazek_badania
+from eliczydlo.podatki import rejestr_regul
+from eliczydlo.uslugi import ksiegi as uslugi_ksiegi
+from tests.conftest import kontekst_testowy
+from tests.test_ksiegi_sprawozdanie_zal5 import spolka  # noqa: F401  (fixture)
+
+#: Mikro: 2 000 000 zł aktywa, 4 000 000 zł przychody, 10 etatów.
+MIKRO = Progi(Decimal("2000000"), Decimal("4000000"), Decimal("10"))
+#: Mała: 33 000 000 zł aktywa, 66 000 000 zł przychody, 50 etatów.
+MALA = Progi(Decimal("33000000"), Decimal("66000000"), Decimal("50"))
+
+
+def _dane(aktywa: str, przychody: str, zatrudnienie: str) -> DaneProgow:
+    return DaneProgow(Decimal(aktywa), Decimal(przychody), Decimal(zatrudnienie))
+
+
+def test_mala_spolka_w_obu_latach_bez_przekroczen_dwoch_progow() -> None:
+    # Rok bieżący i poprzedni: aktywa 30 mln zł (≤ 33 mln), przychody 60 mln zł (≤ 66 mln),
+    # zatrudnienie 40 (≤ 50). Mikro przekroczona we wszystkich trzech, mała w żadnym.
+    dane = _dane("30000000", "60000000", "40")
+    assert kategoria_jednostki(dane, dane, mikro=MIKRO, mala=MALA) == "mala"
+
+
+def test_prog_rowny_wartosci_to_nie_przekroczenie() -> None:
+    # Dokładnie 33 mln zł aktywów, 66 mln zł przychodów, 50 etatów: „nie przekroczyła”.
+    dane = _dane("33000000", "66000000", "50")
+    assert kategoria_jednostki(dane, None, mikro=MIKRO, mala=MALA) == "mala"
+
+
+def test_trzy_przekroczenia_to_jednostka_inna() -> None:
+    dane = _dane("40000000", "70000000", "60")
+    assert kategoria_jednostki(dane, None, mikro=MIKRO, mala=MALA) == "inna"
+
+
+def test_status_wymaga_obu_lat_rok_poprzedni_odbiera_mikro() -> None:
+    # Rok bieżący mieści się w progach mikro (1,5 mln zł, 3 mln zł, 8 osób), ale poprzedni
+    # przekracza je dwoma (5 mln zł aktywów, 5 mln zł przychodów): nie jest już mikro.
+    biezacy = _dane("1500000", "3000000", "8")
+    poprzedni = _dane("5000000", "5000000", "8")
+    assert kategoria_jednostki(biezacy, poprzedni, mikro=MIKRO, mala=MALA) == "mala"
+
+
+def test_jeden_przekroczony_prog_nie_odbiera_statusu_mikro() -> None:
+    # Rok poprzedni przekracza tylko aktywa (2,5 mln zł > 2 mln zł): wciąż co najmniej dwa
+    # z trzech progów nie są przekroczone, więc mikro się utrzymuje.
+    biezacy = _dane("1500000", "3000000", "8")
+    poprzedni = _dane("2500000", "3000000", "8")
+    assert kategoria_jednostki(biezacy, poprzedni, mikro=MIKRO, mala=MALA) == "mikro"
+
+
+def test_eur_przeliczony_kursem_zaokragla_sie_do_tysiecy_zl() -> None:
+    # 3 125 000 euro × 4,3000 = 13 437 500 zł; w zaokrągleniu do 1000 zł (połowa w górę)
+    # to 13 438 000 zł. Próg przychodów: 6 250 000 euro × 4,3000 = 26 875 000 zł.
+    assert przelicz_euro(Decimal("3125000"), Decimal("4.3")) == Decimal("13438000")
+    assert przelicz_euro(Decimal("6250000"), Decimal("4.3")) == Decimal("26875000")
+
+
+BADANIE = Progi(Decimal("13438000"), Decimal("26875000"), Decimal("50"))
+
+
+def test_badanie_gdy_w_roku_poprzednim_spelnione_wszystkie_trzy() -> None:
+    poprzedni = _dane("13438000", "26875000", "50")
+    assert obowiazek_badania(poprzedni, BADANIE) is True
+
+
+def test_badanie_wymaga_dwoch_z_trzech_nie_jednego() -> None:
+    # Spełnione tylko zatrudnienie (50 osób): aktywa 13 437 000 zł są poniżej progu
+    # 13 438 000 zł, a przychody 26 000 000 zł poniżej 26 875 000 zł. Jeden z trzech, brak badania.
+    poprzedni = _dane("13437000", "26000000", "50")
+    assert obowiazek_badania(poprzedni, BADANIE) is False
+
+
+def test_badanie_bez_roku_poprzedniego_nie_powstaje() -> None:
+    assert obowiazek_badania(None, BADANIE) is False
+
+
+# --- Usługi na księgach (spółka z fixtury: rok 2026 zamknięty, rok 2027 otwarty) ---
+
+
+def test_progi_jednostki_zapisuja_zatrudnienie_z_oswiadczenia(spolka) -> None:
+    conn, okres_2026, _okres_2027 = spolka
+    ocena = uslugi_ksiegi.progi_jednostki(conn, okres_id=okres_2026)
+    assert ocena.kategoria == "mikro"
+    assert ocena.zrodlo_zatrudnienia == "oswiadczenie"
+    assert ocena.biezacy.zatrudnienie == Decimal("3")
+    assert ocena.poprzedni is None
+    assert ocena.obowiazek_badania is False
+
+
+def test_brak_podpisu_to_pozycja_do_zrobienia_a_zapis_ja_zdejmuje(spolka) -> None:
+    conn, okres_2026, _okres_2027 = spolka
+    kontekst = kontekst_testowy("podpis sprawozdania")
+    ocena = uslugi_ksiegi.progi_jednostki(conn, okres_id=okres_2026)
+    assert any("podpis sprawozdania: brak" in p for p in ocena.pozycje)
+
+    uslugi_ksiegi.zapisz_podpis_i_badanie(
+        conn,
+        kontekst=kontekst,
+        okres_id=okres_2026,
+        podpisal="Testowa Osoba",
+        data_podpisu=date(2027, 3, 1),
+    )
+    ocena = uslugi_ksiegi.progi_jednostki(conn, okres_id=okres_2026)
+    assert ocena.pozycje == ()
+
+
+def test_brak_zatrudnienia_to_odmowa_a_nie_zero(spolka) -> None:
+    conn, okres_2026, _okres_2027 = spolka
+    conn.execute("DELETE FROM sprawozdanie_zatrudnienie WHERE okres_id = ?", (okres_2026,))
+    with pytest.raises(KsiegiError) as blad:
+        uslugi_ksiegi.progi_jednostki(conn, okres_id=okres_2026)
+    assert blad.value.kod == "ksiegi.brak_zatrudnienia"
+
+
+def test_zatrudnienie_ujemne_odmawia_zapisu(spolka) -> None:
+    conn, okres_2026, _okres_2027 = spolka
+    with pytest.raises(NieprawidloweDaneError):
+        uslugi_ksiegi.zapisz_zatrudnienie(
+            conn,
+            kontekst=kontekst_testowy("zatrudnienie"),
+            okres_id=okres_2026,
+            zatrudnienie=Decimal("-1"),
+            oswiadczyl="Testowy Kierownik",
+            dzien=date(2027, 1, 20),
+        )
+
+
+def test_badanie_bez_kursu_to_nie_ustalono_i_pozycja(spolka) -> None:
+    conn, _okres_2026, okres_2027 = spolka
+    ocena = uslugi_ksiegi.progi_jednostki(conn, okres_id=okres_2027)
+    assert ocena.poprzedni is not None
+    assert ocena.obowiazek_badania is None
+    assert any("brak kursu NBP" in p for p in ocena.pozycje)
+
+
+def test_badanie_z_kursem_dla_malej_spolki_nie_powstaje(spolka) -> None:
+    conn, _okres_2026, okres_2027 = spolka
+    ocena = uslugi_ksiegi.progi_jednostki(conn, okres_id=okres_2027, kurs_eur=Decimal("4.3"))
+    assert ocena.obowiazek_badania is False
+    assert not any("badanie" in p for p in ocena.pozycje)
+
+
+def test_zalacznik_5_odmowa_gdy_spolka_ponad_progami(spolka, monkeypatch) -> None:
+    # Progi mikro i małej ustawione na 1 zł: księgi spółki (5 000 zł aktywów, 3 etaty)
+    # przekraczają je tak, że spółka staje się „inna”, a załącznik nr 5 odmawia.
+    prawdziwe = rejestr_regul.wartosc
+
+    def prog_jednostkowy(klucz: str, dzien: date) -> Decimal:
+        if klucz.startswith(("uor_mikro_", "uor_mala_")):
+            return Decimal("1")
+        return prawdziwe(klucz, dzien)
+
+    monkeypatch.setattr(rejestr_regul, "wartosc", prog_jednostkowy)
+    conn, okres_2026, _okres_2027 = spolka
+    with pytest.raises(KsiegiError) as blad:
+        uslugi_ksiegi.sprawozdanie(conn, okres_id=okres_2026)
+    assert blad.value.kod == "ksiegi.zalacznik_ponad_progi"
+
+
+def test_zalacznik_5_dla_malej_spolki_daje_sprawozdanie(spolka) -> None:
+    conn, okres_2026, _okres_2027 = spolka
+    sprawozdanie = uslugi_ksiegi.sprawozdanie(conn, okres_id=okres_2026)
+    assert sprawozdanie.zalacznik == "5"
+
