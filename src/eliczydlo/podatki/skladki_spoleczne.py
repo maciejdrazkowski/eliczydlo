@@ -455,9 +455,16 @@ class PodstawyMZP(NamedTuple):
 
 
 def granice_mzp(na_dzien: date) -> tuple[Decimal, Decimal]:
-    """Widełki podstawy Małego ZUS Plus (art. 18c ust. 2 u.s.u.s.): 30% minimalnego
-    wynagrodzenia i 60% prognozowanego przeciętnego, z reguł na `na_dzien`."""
-    minimum = rejestr_regul.wartosc(rejestr_regul.MINIMALNE_WYNAGRODZENIE, na_dzien)
+    """Widełki podstawy Małego ZUS Plus (art. 18c ust. 2 u.s.u.s.): podstawa nie
+    może być niższa niż 30% kwoty minimalnego wynagrodzenia obowiązującego w
+    styczniu danego roku, ani wyższa niż 60% prognozowanego przeciętnego
+    wynagrodzenia na dany rok. Rok bierze się z `na_dzien`, a dolna granica jest
+    liczona z kwoty z 1 stycznia, nawet gdy okres zaczyna się w lipcu, bo w roku
+    z dwiema kwotami minimalnego wynagrodzenia (od 1 stycznia i od 1 lipca)
+    przepis wiąże się tylko z tą pierwszą."""
+    minimum = rejestr_regul.wartosc(
+        rejestr_regul.MINIMALNE_WYNAGRODZENIE, date(na_dzien.year, 1, 1)
+    )
     prognoza = rejestr_regul.wartosc(rejestr_regul.ZUS_PROGNOZOWANE_WYNAGRODZENIE, na_dzien)
     dolna = (minimum * Decimal("0.3")).quantize(_GROSZ, rounding=ROUND_HALF_UP)
     gorna = (prognoza * Decimal("0.6")).quantize(_GROSZ, rounding=ROUND_HALF_UP)
@@ -1251,8 +1258,8 @@ def tryb_skladek_w_miesiacu(conn: sqlite3.Connection, miesiac: str) -> SkladkiSp
         _zakres_jeden_w_miesiacu(okresy, miesiac)
         _odmowa_niepelnego_miesiaca(okres, poczatek, miesiac)
         # Widełki art. 18c ust. 2 wiążą podstawę zadeklarowaną: poniżej 30% minimalnego
-        # przyjmuje się 30%, powyżej 60% prognozy 60%. To granice przepisu, nie wpis
-        # właściciela, więc program nie odmawia, tylko ich pilnuje.
+        # z 1 stycznia roku przyjmuje się 30%, powyżej 60% prognozy 60%. To granice
+        # przepisu, nie wpis właściciela, więc program nie odmawia, tylko ich pilnuje.
         dolna, gorna = granice_mzp(poczatek)
         podstawa = min(max(Decimal(str(okres.podstawa_deklarowana)), dolna), gorna)
         _warunki_mzp_ust11(conn, wlasciciel, poczatek.year - 1, poczatek)
