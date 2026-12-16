@@ -21,7 +21,7 @@ from eliczydlo.kpir import model as kpir_model
 from eliczydlo.kpir import zamkniecie, zamkniecie_roku
 from eliczydlo.klienci import polecenia
 from eliczydlo.bledy import PodatkiError
-from tests.conftest import kontekst_testowy, zasiej_koszt_kpir, zasiej_zbieg_tytulow
+from tests.conftest import kontekst_testowy, oznacz_profil_vat, zasiej_koszt_kpir, zasiej_zbieg_tytulow
 from tests.test_pit36l_xml import _GOLDEN_2026, _config, _zbuduj_rok_2026
 
 
@@ -37,6 +37,7 @@ def _zbuduj_rok_strata_2026(conn) -> None:
     """Rok 2026 od 14.07 ze stratą: sam koszt 5 000 zł w sierpniu, bez przychodu,
     zerowe remanenty i wszystkie miesiące zamknięte. Dochód roku −5 000 zł."""
     zasiej_zbieg_tytulow(conn)
+    oznacz_profil_vat(conn, kod_urzedu_skarbowego="0202")
     kpir_model.zapisz_remanent_poczatkowy(
         conn, rok=2026, data_spisu=date(2026, 7, 14), wartosc=Decimal("0")
     )

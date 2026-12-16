@@ -142,6 +142,7 @@ def test_wydruk_pelnego_roku_podaje_termin_rozliczenia_i_wniosku(repo, capsys):
     """Pełny 2026 z przychodem 50 000 zł: 12 miesięcy podlegania z kartoteki,
     minimum 5 190,48 zł. Rozliczenie do 20.05.2027 (czwartek), wniosek RZS-R
     do 31.05.2027 (30.05 to niedziela)."""
+    _profil_liniowy_cli(repo)
     conn = db.polacz(repo / "dane" / "k.db")
     try:
         kpir_model.zapisz_remanent_poczatkowy(

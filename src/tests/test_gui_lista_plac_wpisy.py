@@ -5,6 +5,11 @@ bez umowy ani pustego pola. Zapis i odmowy usługi testują testy usługi i stro
 
 from __future__ import annotations
 
+import pytest
+
+pytest.importorskip("PySide6", reason="test GUI wymaga PySide6 (extras `gui`)")
+pytestmark = pytest.mark.gui
+
 from PySide6.QtWidgets import QMessageBox
 
 from eliczydlo.gui.screens import lista_plac as ekran_lista

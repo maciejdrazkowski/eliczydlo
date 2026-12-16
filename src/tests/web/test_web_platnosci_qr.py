@@ -170,9 +170,10 @@ def test_kod_qr_zaliczki_pit_niesie_tytul_z_symbolu_formy(klient, csrf_sesji, us
     from eliczydlo.podatki import profil as podatki_profil
     from tests.web.pomocnicze_miesiaca import zasiej_przychod
 
+    # Zaliczka PIT liczy się narastająco od 1 stycznia, więc profil musi obejmować cały rok.
     podatki_profil.zapisz(
         baza_ksiegowa,
-        obowiazuje_od=date(2026, 7, 14),
+        obowiazuje_od=date(2026, 1, 1),
         forma_opodatkowania="liniowy",
         status_vat="czynny",
         czestotliwosc_jpk="miesieczna",

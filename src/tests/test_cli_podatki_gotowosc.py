@@ -72,8 +72,9 @@ def test_styczen_2026_ma_pelna_wiedze_bez_brakow(capsys):
     assert main(["podatki", "gotowosc", "--na-dzien", "2026-01-15"]) == 0
 
     wydruk = capsys.readouterr().out
-    # Dwa klucze PPK (wpłaty pracodawcy i uczestnika) wchodzą do zbioru gotowości roku.
-    assert "Wszystkie 63 kluczy mają zakodowaną wartość" in wydruk
+    # Zbiór gotowości roku: 61 kluczy, do których dołączają dwa klucze PPK (wpłaty
+    # pracodawcy i uczestnika) i dwa limity dni chorobowego, razem 65.
+    assert "Wszystkie 65 kluczy mają zakodowaną wartość" in wydruk
     assert "DO ZDOBYCIA" not in wydruk
 
 

@@ -75,8 +75,8 @@ class PanelKorektVat(QGroupBox):
         self._zmiana_od.setPlaceholderText("RRRR-MM-DD")
         self._zmiana_prawo = QComboBox()
         self._zmiana_prawo.setObjectName("korekty_zmiana_prawo")
-        for wartosc, napis in _PRAWA:
-            self._zmiana_prawo.addItem(napis, wartosc)
+        for prawo, napis in _PRAWA:
+            self._zmiana_prawo.addItem(napis, prawo)
         self._zmiana_proporcja = QLineEdit()
         self._zmiana_proporcja.setObjectName("korekty_zmiana_proporcja")
         self._zmiana_proporcja.setPlaceholderText("tylko przy częściowym, np. 80 %")

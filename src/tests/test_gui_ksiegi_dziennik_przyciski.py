@@ -7,6 +7,11 @@ wydruku w `20_BIEZACE/{rok}/ksiegi/`, a nie tylko sygnał z wątku bazy.
 
 from __future__ import annotations
 
+import pytest
+
+pytest.importorskip("PySide6", reason="test GUI wymaga PySide6 (extras `gui`)")
+pytestmark = pytest.mark.gui
+
 from datetime import date
 from pathlib import Path
 
