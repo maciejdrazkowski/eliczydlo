@@ -47,6 +47,7 @@ from eliczydlo.gui.screens.centrum_ustawienia_firmy import EkranCentrumUstawieni
 from eliczydlo.gui.screens.cit import EkranCit
 from eliczydlo.gui.screens.jpk_kr_pd import EkranJpkKrPd
 from eliczydlo.gui.screens.podatki_lokalne import EkranPodatkiLokalne
+from eliczydlo.gui.screens.czynnosci_cywilnoprawne import EkranCzynnosciCywilnoprawne
 from eliczydlo.gui.screens.deklaracje_place import EkranDeklaracjePlace
 from eliczydlo.gui.screens.dra_rca_platnika import EkranDraRcaPlatnika
 from eliczydlo.gui.screens.dokumenty import EkranDokumenty
@@ -305,6 +306,7 @@ _GRUPY: tuple[Grupa, ...] = (
             Pozycja("JPK_KR_PD", "podatki", "jpk_kr_pd", TYLKO_KSIEGI_HANDLOWE),
             # Decyzje i deklaracje podatków lokalnych JDG wpisuje człowiek; spółka ich jeszcze nie ma.
             Pozycja("Podatki lokalne", "podatki", "podatki_lokalne", TYLKO_KPIR),
+            Pozycja("Czynności cywilnoprawne (PCC)", "podatki", "czynnosci_cywilnoprawne", TYLKO_KPIR),
             Pozycja("VAT i JPK", "wyliczenia", "vat_jpk"),
             # Rezerwa przy wpłatach i zestawienie „należne a wpłacone"
             # — dla OBU form prawnych: JDG liczy PIT i składkę, spółka
@@ -714,6 +716,7 @@ class OknoGlowne(QMainWindow):
         self._ekran_cit = EkranCit(cfg, watek) if ksiegi_handlowe else None
         self._ekran_jpk_kr_pd = EkranJpkKrPd(cfg, watek) if ksiegi_handlowe else None
         self._ekran_podatki_lokalne = EkranPodatkiLokalne(cfg, watek) if not ksiegi_handlowe else None
+        self._ekran_czynnosci_cywilnoprawne = EkranCzynnosciCywilnoprawne(cfg, watek) if not ksiegi_handlowe else None
 
         # Klucz -> widget. Zastępuje dwudziestotrzygałęziowy łańcuch
         # `if nazwa == "..."`, który stał tu wcześniej: łańcuch dopasowywał
@@ -776,6 +779,7 @@ class OknoGlowne(QMainWindow):
             "cit": self._ekran_cit,
             "jpk_kr_pd": self._ekran_jpk_kr_pd,
             "podatki_lokalne": self._ekran_podatki_lokalne,
+            "czynnosci_cywilnoprawne": self._ekran_czynnosci_cywilnoprawne,
         }
         ekrany: dict[str, QWidget] = {
             klucz: widget

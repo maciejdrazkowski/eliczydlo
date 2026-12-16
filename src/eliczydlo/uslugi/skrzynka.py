@@ -121,6 +121,7 @@ from eliczydlo.uslugi import kontrole as uslugi_kontrole
 from eliczydlo.uslugi import ksiegi as uslugi_ksiegi
 from eliczydlo.uslugi import ksiegi_dokumenty as uslugi_ksiegi_dokumenty
 from eliczydlo.uslugi import monitoring as uslugi_monitoring
+from eliczydlo.uslugi import czynnosci_cywilnoprawne as uslugi_czynnosci
 from eliczydlo.uslugi import podatki as uslugi_podatki
 from eliczydlo.uslugi import podatki_lokalne as uslugi_podatki_lokalne
 from eliczydlo.uslugi import rozliczenie as uslugi_rozliczenie
@@ -1298,6 +1299,7 @@ def terminy_podmiotu(
                     *_terminy_pit11_na_wniosek(conn),
                     *_terminy_pit4(conn),
                     *uslugi_podatki_lokalne.terminy(conn),
+                    *uslugi_czynnosci.terminy(conn),
                 ),
                 terminy_jednorazowe_nieprzesuwane=(
                     *nieprzesuwane,
@@ -1856,6 +1858,11 @@ def _pozycje_umow(
 #: ich brak nie jest jej sprawą.
 _KLUCZE_OSOBY_FIZYCZNEJ = frozenset(
     {
+        # PCC od czynności JDG (zakup, pożyczka) czyta usługa `czynnosci_cywilnoprawne`; spółka tego toru nie ma.
+        rejestr_regul.PCC_RUCHOMOSCI_STAWKA,
+        rejestr_regul.PCC_RUCHOMOSCI_PROG_ZWOLNIENIA,
+        rejestr_regul.PCC_POZYCZKA_STAWKA,
+        rejestr_regul.PCC_POZYCZKA_PROG_ZWOLNIENIA,
         rejestr_regul.PIT_LINIOWY_STAWKA,
         rejestr_regul.PIT_SKALA_STAWKA_I,
         rejestr_regul.PIT_SKALA_STAWKA_II,

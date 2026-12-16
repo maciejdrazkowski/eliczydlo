@@ -249,6 +249,7 @@ from eliczydlo.uslugi import skrzynka as uslugi_skrzynka
 from eliczydlo.uslugi import straty as uslugi_straty
 from eliczydlo.uslugi import vat_ue as uslugi_vat_ue
 from eliczydlo.uslugi import vat_spolki as uslugi_vat_spolki
+from eliczydlo.uslugi import czynnosci_cywilnoprawne as uslugi_czynnosci
 from eliczydlo.uslugi import podatki_lokalne as uslugi_podatki_lokalne
 from eliczydlo.uslugi import zmiana_danych_podmiotu as uslugi_zmiana_danych
 from eliczydlo.uslugi.ustawienia import DaneFirmy, WynikZapisu, ZmianaUstawienia
@@ -3191,6 +3192,36 @@ def zapisz_zmiane_danych_podmiotu(
 ) -> date:
     """Wpisuje w dzienniku datę zmiany danych JDG: od niej liczy się termin 7 dni na wniosek w CEIDG."""
     return uslugi_zmiana_danych.zapisz(cfg, conn, data_zmiany, kontekst=kontekst)
+
+
+def zapisz_czynnosc_cywilnoprawna(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    rodzaj: str,
+    data: date,
+    wartosc: str,
+    pozyczkodawca: str | None,
+    kontekst: Kontekst,
+) -> uslugi_czynnosci.Czynnosc:
+    """Wpis czynności cywilnoprawnej JDG (PCC) z okna, strony i CLI. Ta sama usługa co
+    `czynnosci-cywilnoprawne zapisz`; wartość w złotych jako napis, termin liczy skrzynka."""
+    return uslugi_czynnosci.zapisz(
+        cfg,
+        conn,
+        rodzaj=rodzaj,
+        data=data,
+        wartosc=wartosc,
+        pozyczkodawca=pozyczkodawca,
+        kontekst=kontekst,
+    )
+
+
+def stan_czynnosci_cywilnoprawnych(
+    cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst
+) -> tuple[uslugi_czynnosci.Czynnosc, ...]:
+    """Wpisane czynności cywilnoprawne JDG z podatkiem, od najstarszej."""
+    return uslugi_czynnosci.czynnosci(conn)
 
 
 def zapisz_decyzje_podatku_lokalnego(
