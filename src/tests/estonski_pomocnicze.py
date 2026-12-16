@@ -62,11 +62,13 @@ def otworz_baze(katalog: Path) -> sqlite3.Connection:
     return conn
 
 
-def spolka_pozostala_do_2025(conn: sqlite3.Connection) -> None:
-    """Kartoteka CIT przed ryczałtem: spółka pozostała, zaliczki miesięczne od 1.01.2020."""
+def spolka_pozostala_do_2025(conn: sqlite3.Connection, nip: str = NIP_TESTOWY) -> None:
+    """Kartoteka CIT przed ryczałtem: spółka pozostała, zaliczki miesięczne od 1.01.2020.
+
+    `nip` to podmiot bazy: usługi odmawiają zapisu, gdy kopertę podpisuje inny NIP."""
     uslugi_cit.ustal_profil(
         conn,
-        kontekst=kontekst_testowy("kartoteka przed ryczałtem"),
+        kontekst=kontekst_testowy("kartoteka przed ryczałtem", nip=nip),
         obowiazuje_od=date(2020, 1, 1),
         status_podatnika="pozostaly",
         czestotliwosc_zaliczek="miesieczna",

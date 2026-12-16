@@ -20,6 +20,7 @@ from eliczydlo.core.config import Konfiguracja  # noqa: E402
 from eliczydlo.gui import zakonczenie_dzialalnosci as ekran_zakonczenia  # noqa: E402
 from eliczydlo.gui.screens.remanenty import EkranRemanenty  # noqa: E402
 from eliczydlo.gui.watek_bazy import WatekBazy  # noqa: E402
+from eliczydlo.kpir import model as kpir_model  # noqa: E402
 from tests.conftest import NIP_TESTOWY, oznacz_podmiot  # noqa: E402
 
 ROK = 2027
@@ -48,7 +49,7 @@ def uruchom_watek(qtbot, pomost_zadan, tmp_path):
     """Wątek bazy ze świeżą bazą; opcjonalnie z wpisem przekształcenia zapisanym przed startem."""
     watki: list[WatekBazy] = []
 
-    def fabryka(*, z_wpisem: bool):
+    def fabryka(*, z_wpisem: bool, z_remanentem_poczatkowym: bool = False):
         cfg = _cfg(tmp_path)
         sciezka_bazy = tmp_path / "test.db"
         conn_setup = db.polacz(sciezka_bazy)
@@ -57,6 +58,9 @@ def uruchom_watek(qtbot, pomost_zadan, tmp_path):
         if z_wpisem:
             conn_setup.execute("INSERT INTO przeksztalcenie (id, data_wpisu_krs) VALUES (1, ?)", (WPIS.isoformat(),))
             conn_setup.commit()
+        if z_remanentem_poczatkowym:
+            # Spis na dzień wpisu zamyka rok, który ma początek: remanent początkowy 2027 jest warunkiem zapisu.
+            kpir_model.zapisz_remanent_poczatkowy(conn_setup, rok=ROK, data_spisu=date(ROK, 1, 1), wartosc=Decimal("0"))
         conn_setup.close()
         watek = WatekBazy(cfg, sciezka_bazy)
         pomost_zadan.sledz(watek)
@@ -157,7 +161,7 @@ def test_zapis_wpisu_z_ekranu_wpisuje_date_do_bazy_i_dziennika(qtbot, tmp_path, 
 
 def test_spis_z_ekranu_zapisuje_remanent_koncowy_na_dzien_wpisu(qtbot, tmp_path, pomost_zadan, uruchom_watek, monkeypatch):
     # Jedna pozycja: 1 szt. po 4000 zł netto, VAT 23 %. Spis z natury na 1.07.2027 to 4000 zł (remanent końcowy).
-    cfg, watek = uruchom_watek(z_wpisem=True)
+    cfg, watek = uruchom_watek(z_wpisem=True, z_remanentem_poczatkowym=True)
     ekran = _ekran(qtbot, cfg, watek)
     _czekaj_na_stan(qtbot, pomost_zadan, ekran)
     _potwierdz_dialogi(monkeypatch, wiersze=("Towar:1:szt:4000:23",), pusty=False)

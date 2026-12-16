@@ -133,18 +133,19 @@ def _przygotuj(wynik, *, zawiadomienie: bool = False, podstawa: bool = False) ->
     opcjonalnie ZAW-RD i pozycja podziału zysku. Zwraca id pozycji, gdy ją dopisano.
     Zapisy idą tymi samymi usługami co CLI, bo testowany jest przycisk, a nie przygotowanie."""
     conn = db.polacz(wynik.sciezka_bazy)
+    nip = wynik.entity_id
     try:
-        spolka_pozostala_do_2025(conn)
+        spolka_pozostala_do_2025(conn, nip)
         uslugi_estonski.zapisz_oswiadczenia(
             conn,
-            kontekst=kontekst_testowy("oświadczenia"),
+            kontekst=kontekst_testowy("oświadczenia", nip=nip),
             okres_od=_OKRES,
             odpowiedzi={o.kod: True for o in podatki_estonski.OSWIADCZENIA},
         )
         if zawiadomienie:
             uslugi_estonski.zloz_zawiadomienie(
                 conn,
-                kontekst=kontekst_testowy("ZAW-RD"),
+                kontekst=kontekst_testowy("ZAW-RD", nip=nip),
                 okres_od=_OKRES,
                 data_zlozenia=date(2026, 1, 20),
                 status_stawki="maly",
@@ -155,7 +156,7 @@ def _przygotuj(wynik, *, zawiadomienie: bool = False, podstawa: bool = False) ->
             return None
         pozycja = uslugi_estonski.dodaj_podstawe(
             conn,
-            kontekst=kontekst_testowy("podział"),
+            kontekst=kontekst_testowy("podział", nip=nip),
             rodzaj="podzielony_zysk",
             data=date(2027, 6, 30),
             kwota=Decimal("100000"),
