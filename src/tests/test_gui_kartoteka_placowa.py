@@ -124,9 +124,9 @@ def test_okno_pokazuje_umowe_z_zamaskowanym_pesel(qtbot, watek_z_umowa):
     # PESEL w całości nie trafia do żadnej komórki tabeli.
     assert all(PESEL_PRACOWNIKA not in komorka for komorka in _teksty_tabeli(ekran._tabela_umow))
     assert ekran._werdykt_umow.text() == ""
-    # Brak stopy to jawny werdykt, nie pusta ramka.
+    # Do dziewięciu ubezpieczonych stopa jest z rozporządzenia: werdykt to komunikat z usługi, nie pusta ramka.
     assert ekran._tabela_stop.rowCount() == 0
-    assert "Stopa bez źródła" in ekran._werdykt_stop.text()
+    assert "Do dziewięciu ubezpieczonych stopa wypadkowa to 1,67 %" in ekran._werdykt_stop.text()
 
 
 def test_zakonczona_umowa_nie_ma_zakoncz_w_selekcji(qtbot, watek_z_umowa):

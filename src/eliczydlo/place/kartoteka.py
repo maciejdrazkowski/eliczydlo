@@ -644,6 +644,8 @@ def ustaw_zwolnienie_umowy(
     if rodzaj is None:
         conn.execute("DELETE FROM umowa_zwolnienie_art21 WHERE umowa_placowa_id = ?", (umowa_id,))
         return
+    if data is None:
+        raise ValueError("Zwolnienie z art. 21 wymaga daty oświadczenia pracownika.")
     conn.execute(
         "INSERT OR REPLACE INTO umowa_zwolnienie_art21 "
         "(umowa_placowa_id, rodzaj, data_oswiadczenia, rok_od, dzieci) VALUES (?, ?, ?, ?, ?)",

@@ -4421,8 +4421,9 @@ def lista_umow_placowych(
 def lista_stop_wypadkowych(
     cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst
 ) -> list[StopaWypadkowa]:
-    """Czysty odczyt stóp wypadkowych płatnika dla okna i strony."""
-    return uslugi_place.lista_stop_wypadkowych(conn)
+    """Stopy wypadkowe płatnika dla strony i zdalnego odczytu: ta sama usługa co stan okna
+    i CLI `place stopa-wypadkowa lista`, bez komunikatu o braku stopy."""
+    return uslugi_place.stan_stop_wypadkowych(cfg, conn, dzisiaj=date.today()).stopy
 
 
 def stan_stop_wypadkowych(

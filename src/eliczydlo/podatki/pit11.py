@@ -332,9 +332,9 @@ def buduj_xml(info: InformacjaPit11, *, katalog_xsd: Path) -> bytes:
         if zwolnione.zlecenie_152_154 > 0:
             _el(pozycje, "P_116", _grosze(zwolnione.zlecenie_152_154, "P_116"))
         # Wskaźnik podstawy zwolnienia: „1” przy punkcie, z którego idzie przychód w P_114 (wzór P_118–P_120).
-        for numer, punkt in (("P_118", "powrot_152"), ("P_119", "rodzina_153"), ("P_120", "emeryt_154")):
+        for pole, punkt in (("P_118", "powrot_152"), ("P_119", "rodzina_153"), ("P_120", "emeryt_154")):
             if punkt in zwolnione.podstawy_152_154:
-                _el(pozycje, numer, "1")
+                _el(pozycje, pole, "1")
     _el(pozycje, "P_121", "2")
     _el(pozycje, "P_122", _grosze(info.zdrowotna, "P_122"))
 

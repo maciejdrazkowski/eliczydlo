@@ -1066,6 +1066,7 @@ def ustaw_zwolnienie_art21(
     if umowa is None:
         raise NieprawidloweDaneError(f"Nie ma umowy płacowej nr {umowa_id}.", kod="place.umowa")
     przed = (umowa.zwolnienie_art21, umowa.zwolnienie_data, umowa.zwolnienie_rok_od, umowa.zwolnienie_dzieci)
+    dane: tuple[str | None, date | None, int | None, int | None]
     if rodzaj is None:
         dane = (None, None, None, None)
     else:

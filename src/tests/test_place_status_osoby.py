@@ -25,6 +25,7 @@ from tests.test_zus_kedu_platnika import (
     _blok_rca,
     _cfg,
     _pole,
+    _profil_liniowy,
     _wlasciciel_jdg,
 )
 
@@ -53,6 +54,7 @@ def _ustaw(cfg, conn, kontekst, *, prawo="emerytura", stopien="3", pesel=PESEL_P
 
 def test_status_emeryta_trafia_do_kodu_w_dra(tmp_path, conn, kontekst):
     cfg = _cfg(tmp_path, forma="jdg")
+    _profil_liniowy(conn)
     _wlasciciel_jdg(conn)
     _anna_zatwierdzona(cfg, conn, kontekst)
     _ustaw(cfg, conn, kontekst, prawo="emerytura", stopien="3")
@@ -68,6 +70,7 @@ def test_status_emeryta_trafia_do_kodu_w_dra(tmp_path, conn, kontekst):
 
 def test_renta_bez_orzeczenia_daje_dwojke_i_zero(tmp_path, conn, kontekst):
     cfg = _cfg(tmp_path, forma="jdg")
+    _profil_liniowy(conn)
     _wlasciciel_jdg(conn)
     _anna_zatwierdzona(cfg, conn, kontekst)
     _ustaw(cfg, conn, kontekst, prawo="renta", stopien="0")
@@ -82,6 +85,7 @@ def test_renta_bez_orzeczenia_daje_dwojke_i_zero(tmp_path, conn, kontekst):
 def test_bez_statusu_kod_jak_dotad(tmp_path, conn, kontekst):
     # Osoba bez wpisu na karcie ma w DRA 011000 jak przed zmianą (domyślne 0 0 z migracji 0148).
     cfg = _cfg(tmp_path, forma="jdg")
+    _profil_liniowy(conn)
     _wlasciciel_jdg(conn)
     _anna_zatwierdzona(cfg, conn, kontekst)
 

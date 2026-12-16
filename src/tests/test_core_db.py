@@ -167,6 +167,7 @@ def test_migruj_jest_idempotentny(conn: sqlite3.Connection):
         "0154_pozycja_dni_przepracowane",
         "0155_iwa_ciaglosc_zgloszenia",
         "0156_umowa_placowa_ppk_rezygnacja_po_0149",
+        "0157_znacznik_podmiotu_zwolnienie_iwa",
         "0158_profil_wylaczenia_art113",
         "0160_wniosek_pit11",
         "0163_profil_metoda_kasowa",

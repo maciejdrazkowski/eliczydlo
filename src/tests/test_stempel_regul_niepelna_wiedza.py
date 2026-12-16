@@ -139,9 +139,11 @@ def test_stemple_juz_lezace_w_bazie_daja_sie_nadal_odtworzyc():
     wprost `wersja_regul` na tym stosie). Dwie stawki wpłat PPK (od 1.01.2019) należą do
     miesięcznego stempla, a limity samochodu i metody degresywna i jednorazowa (art. 23 ust. 1
     pkt 4, art. 22k) to zakres miesięczny, więc skrót zmienił się po raz kolejny; wykaz stawek nie
-    jest regułą i do skrótu nie wchodzi."""
-    assert rejestr_regul.wersja_regul(DZIEN_PELNY) == "7bd3607cba0ff6b8"
-    assert rejestr_regul.wersja_regul(DZIEN_STYCZNIOWY_2026) == "2b5af8b49fdb560b"
+    jest regułą i do skrótu nie wchodzi. Zwolnienia z art. 21 ust. 1 pkt 152–154 i odpłatność za
+    samochód służbowy (art. 12 ust. 2c) dołożyły reguły do zakresu miesięcznego, więc skrót znów się
+    zmienił (wartości policzone wprost `wersja_regul` na tym stosie)."""
+    assert rejestr_regul.wersja_regul(DZIEN_PELNY) == "752998a03e5ae210"
+    assert rejestr_regul.wersja_regul(DZIEN_STYCZNIOWY_2026) == "e0ff922407476cb4"
 
 
 def test_styczen_2026_jest_w_pelni_znany():
@@ -247,5 +249,5 @@ def test_zamkniecie_miesiaca_znanego_stempluje_bez_znacznika(conn: sqlite3.Conne
     zamkniecie.zamknij_miesiac(conn, "2026-07")
 
     stempel = _stempel_zamkniecia(conn, "2026-07")
-    assert stempel == "7bd3607cba0ff6b8"
+    assert stempel == "752998a03e5ae210"
     assert rejestr_regul.czy_stempel_niepelny(stempel) is False
