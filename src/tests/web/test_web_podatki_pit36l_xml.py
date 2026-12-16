@@ -472,7 +472,7 @@ def test_znacznik_korekty_spoza_formularza_jest_odrzucony(klient, csrf_sesji, us
     assert _post(klient, csrf_sesji, "/podatki/pit36l-xml", rok="2026", korekta="2").status_code == 400
 
 
-def test_prog_uzasadnienia_na_stronie_pochodzi_z_uslugi(klient, monkeypatch):
+def test_prog_uzasadnienia_na_stronie_pochodzi_z_uslugi(klient, csrf_sesji, monkeypatch):
     """Strona pisze próg z usługi w napisie pola: inna kwota z usługi, inny napis."""
     monkeypatch.setattr(
         polecenia, "pobierz_prog_uzasadnienia_korekty", lambda cfg, conn, *, kontekst: Decimal("12345.67")

@@ -2235,6 +2235,7 @@ _KLUCZE_OSOBY_FIZYCZNEJ = frozenset(
         rejestr_regul.KUP_PODWYZSZONE,
         rejestr_regul.KUP_PROCENT_ZLECENIA,
         rejestr_regul.FGSP_STAWKA,
+        rejestr_regul.MALY_PODATNIK_PIT_EURO,
     }
 )
 #: Klucze, które liczy SPÓŁKA: stawki CIT, progi i limity strat CIT oraz progi
@@ -2266,6 +2267,13 @@ _KLUCZE_SPOLKI = frozenset(
         rejestr_regul.UOR_BADANIE_AKTYWA_EURO,
         rejestr_regul.UOR_BADANIE_PRZYCHODY_EURO,
         rejestr_regul.UOR_BADANIE_ZATRUDNIENIE,
+        rejestr_regul.CIT_SAMOCHOD_LIMIT_KAT_A,
+        rejestr_regul.CIT_SAMOCHOD_LIMIT_KAT_B,
+        rejestr_regul.CIT_SAMOCHOD_LIMIT_KAT_C,
+        rejestr_regul.CIT_SAMOCHOD_UDZIAL_WYLACZONY_51,
+        rejestr_regul.CIT_ZLE_DLUGI_DNI,
+        rejestr_regul.CIT_ZLE_DLUGI_LAT_OD_FAKTURY,
+        rejestr_regul.VAT_KWARTALNY_RYCZALT_SPOLKI_EURO,
         # Termin CRBR jest liczony z dat zdarzeń spółki, nie z modułu stawek. Klucz bezterminowy od 2022 r.,
         # więc jego brak na nowy rok nie zdarza się; wpis tu pilnuje, że spółka go nie przeoczy.
         rejestr_regul.CRBR_TERMIN_DNI_ROBOCZYCH,
@@ -2312,6 +2320,8 @@ _KLUCZE_WSPOLNE = frozenset(
         rejestr_regul.AMORT_PODWYZSZENIE_BUDYNKI_ZLE,
         rejestr_regul.AMORT_PODWYZSZENIE_INTENSYWNE,
         rejestr_regul.AMORT_PODWYZSZENIE_SZYBKI_POSTEP,
+        rejestr_regul.MALY_PODATNIK_VAT_EURO,
+        rejestr_regul.MALY_PODATNIK_VAT_POSREDNIK_EURO,
     }
 )
 

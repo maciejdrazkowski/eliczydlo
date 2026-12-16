@@ -139,7 +139,7 @@ EKRANY: tuple[EkranGui, ...] = (
         "czynnosci_cywilnoprawne",
         "Czynności cywilnoprawne (PCC)",
         "Podatki i deklaracje",
-        TOR_KPIR,
+        TOR_JDG,
         "3",
     ),
     EkranGui("vat_jpk", "vat_jpk", "VAT i JPK", "Podatki i deklaracje", TOR_OBA, "4"),
