@@ -9,8 +9,10 @@ oraz wydania API KSeF.
 
 1. ELI Sejmu, zmiany deltowo: `changes/acts?since=...` od ostatnich dni (bieg
    dwa razy w tygodniu, więc okno `OKNO_DNI` nakrywa przerwę między biegami).
-   Zgłoszenie dostaje akt, który zmienia akt bazowy z `AKTY_BAZOWE`, ogłasza
-   jego tekst jednolity albo sam jest aktem bazowym. Parametr `since` wymaga
+   Zgłoszenie dostaje nowy odnośnik do aktu bazowego z `AKTY_BAZOWE`: akt, który
+   go zmienia, ogłasza jego tekst jednolity albo jest na nim wydany (`Podstawa prawna`).
+   Odnośnik zapamiętany w `przepisy_odnosniki.json` nie daje zgłoszenia;
+   metadane samego aktu bazowego bez nowego odnośnika to wpis w logu. Parametr `since` wymaga
    pełnego znacznika czasu: sama data zwraca HTTP 400. Odpowiedź jest czytana
    strona po stronie (`limit` i `offset` aż do `totalCount`), bo jedna strona
    nie nakrywa tygodnia zmian; przerwana strona albo rejestr podający więcej
@@ -178,8 +180,30 @@ AKTY_BAZOWE: Mapping[str, AktBazowy] = {
 #: Statusy w rejestrze ELI, przy których akt daje zgłoszenie; reszta (uchylony,
 #: objęty tekstem jednolitym, wygasły) to pominięcie z dopiskiem w logu.
 STATUSY_ZGLOSZENIA = frozenset({"obowiązujący", "akt jednorazowy", "bez statusu"})
-#: Odnośniki metadanych ELI, których trafienie na akt bazowy znaczy zmianę.
-KLUCZE_ODNOSNIKOW = ("Akty zmienione", "Tekst jednolity dla aktu")
+#: Odnośniki metadanych ELI aktu zmieniającego, tekstu jednolitego albo wykonawczego, które wiążą go z aktem bazowym.
+#: Kolejność ustala rodzaj zgłoszenia: tekst jednolity przed zmianą i aktem wykonawczym.
+KLUCZE_ODNOSNIKOW = ("Tekst jednolity dla aktu", "Akty zmienione", "Podstawa prawna")
+#: Rodzaj nowego aktu według odnośnika, w kolejności `KLUCZE_ODNOSNIKOW`.
+RODZAJE_ODNOSNIKOW = {
+    "Tekst jednolity dla aktu": "nowy tekst jednolity",
+    "Akty zmienione": "zmiana",
+    "Podstawa prawna": "nowy akt wykonawczy",
+}
+#: Odnośniki aktu bazowego zapamiętywane w `przepisy_odnosniki.json`: akty zmieniające, teksty jednolite
+#: i akty wykonawcze. Odnośnik spoza tej pamięci to nowy odnośnik i daje zgłoszenie.
+KLUCZE_ZAPAMIETANE = ("Akty zmieniające", "Inf. o tekście jednolitym", "Akty wykonawcze")
+#: Stan aktów bazowych: daty z ELI i zapamiętane odnośniki. Zapisuje go `--zapisz-odnosniki` po obejrzeniu
+#: zgłoszeń przez człowieka; bieg czujki go nie nadpisuje.
+PLIK_ODNOSNIKOW = Path(__file__).resolve().parent / "przepisy_odnosniki.json"
+
+
+@dataclass(frozen=True)
+class StanAktu:
+    """Co czujka pamięta o akcie bazowym: daty z ELI i odnośniki, które już są znane."""
+
+    z_dnia: str | None
+    w_zyciu_od: str | None
+    odnosniki: frozenset[str]
 
 
 @dataclass(frozen=True)
@@ -275,6 +299,12 @@ FRAZY_TYTULOW: Sequence[FrazaTytulow] = (
         "stawka w `ODSETKI_ZA_ZWLOKE_STAWKA`; nowe obwieszczenie zmienia stawkę od dnia zmiany stopy lombardowej",
         frozenset({"MP/2025/950", "MP/2025/1105", "MP/2025/1208", "MP/2025/1252", "MP/2026/269"}),
     ),
+    FrazaTytulow(
+        "zwolnienia z obowiązku prowadzenia przy użyciu programów komputerowych",
+        "rozporządzenia MFiG o zwolnieniu z przesyłania ksiąg i ewidencji środków trwałych (JPK_ST za lata "
+        "2026–2028 w rejestrze: `jpk_st_pit_zwolnienie`, `ksiegi_st_cit_zwolnienie`; 1697 dla ryczałtu)",
+        frozenset({"DU/2026/1695", "DU/2026/1697", "DU/2026/1444"}),
+    ),
 )
 
 ADRES_ZMIAN = "https://api.sejm.gov.pl/eli/changes/acts"
@@ -332,36 +362,56 @@ GRANICA_TRESCI_WYDANIA = 4000
 # --- Zmiany ELI ---
 
 
+def opis_okna(regula: rr.Regula) -> str:
+    """Wartość reguły z oknem dat, w którym obowiązuje."""
+    koniec = f" do {regula.obowiazuje_do.isoformat()}" if regula.obowiazuje_do else " (bez końca)"
+    return f"{regula.wartosc} od {regula.obowiazuje_od.isoformat()}{koniec}"
+
+
 def klucze_aktu(eli: str) -> str:
-    """Klucze rejestru z miejscem w akcie, z `podstawy` reguł: `klucz` (art. 12 ust. 1 pkt 1).
+    """Klucze rejestru z miejscem w akcie, z `podstawy` reguł, z wartością i oknem każdej reguły.
 
     Lista idzie wprost z rejestru, więc reguła dopisana z tym aktem w `podstawy`
-    trafia do zgłoszenia bez zmiany czujki.
+    trafia do zgłoszenia bez zmiany czujki. API nie podaje, które jednostki
+    nowelizacja zmieniła, więc lista obejmuje wszystkie klucze aktu.
     """
     jednostki: dict[str, list[str]] = {}
+    okna: dict[str, list[str]] = {}
     for regula in rr.REGULY:
-        for podstawa in regula.podstawy:
-            if podstawa.eli != eli:
-                continue
-            miejsca = jednostki.setdefault(regula.klucz, [])
-            if podstawa.jednostka not in miejsca:
-                miejsca.append(podstawa.jednostka)
+        miejsca = [podstawa.jednostka for podstawa in regula.podstawy if podstawa.eli == eli]
+        if not miejsca:
+            continue
+        zebrane = jednostki.setdefault(regula.klucz, [])
+        for miejsce in miejsca:
+            if miejsce not in zebrane:
+                zebrane.append(miejsce)
+        okna.setdefault(regula.klucz, []).append(opis_okna(regula))
     if not jednostki:
         return "klucze nieprzypisane, sprawdź `podatki gotowosc`"
-    return ", ".join(f"`{klucz}` ({'; '.join(miejsca)})" for klucz, miejsca in jednostki.items())
+    lista = ", ".join(
+        f"`{klucz}` ({'; '.join(miejsca)}): {' | '.join(okna[klucz])}" for klucz, miejsca in jednostki.items()
+    )
+    return f"wszystkie klucze tego aktu, bo API nie podaje zmienionych jednostek (pozostałych nie da się odróżnić): {lista}"
 
 
-#: Akt bazowy dotknięty przez zmianę: ELI, klucz odnośnika (pusty, gdy to sam akt bazowy) i data.
+#: Akt bazowy związany z aktem zmieniającym: ELI aktu bazowego, klucz odnośnika i data odnośnika.
 Dotkniecie = tuple[str, str, str | None]
 
 
-def dotkniete_akty(referencje: object, akty: Mapping[str, AktBazowy], od: str) -> list[Dotkniecie]:
-    """Akty bazowe dotknięte przez akt, z odnośników metadanych ELI.
+def dotkniete_akty(
+    referencje: object,
+    akty: Mapping[str, AktBazowy],
+    od: str,
+    zapamietane: Mapping[str, StanAktu],
+    eli_zmiany: str,
+) -> list[Dotkniecie]:
+    """Odnośniki metadanych ELI do aktów bazowych, których czujka jeszcze nie zapamiętała.
 
-    Dotknięcie liczy się, gdy data wejścia w życie zmiany nie jest sprzed
-    początku okna `od`; dotknięcie bez daty zostaje, bo nie da się udowodnić,
-    że jest stare. Porównanie po dziesięciu znakach porównuje same daty:
-    znacznik `od` ma godzinę, odnośnik ELI tylko dzień.
+    Odnośnik liczy się, gdy data wejścia w życie zmiany nie jest sprzed
+    początku okna `od`; odnośnik bez daty zostaje, bo nie da się udowodnić,
+    że jest stary. Porównanie po dziesięciu znakach porównuje same daty:
+    znacznik `od` ma godzinę, odnośnik ELI tylko dzień. Akt bazowy bez
+    zapamiętanego stanu jest pomijany, bo bez niego każdy odnośnik wyglądałby na nowy.
     """
     if not isinstance(referencje, dict):
         return []
@@ -379,20 +429,58 @@ def dotkniete_akty(referencje: object, akty: Mapping[str, AktBazowy], od: str) -
             data = odnosnik.get("date")
             if isinstance(data, str) and data[:10] < od[:10]:
                 continue
+            stan = zapamietane.get(eli)
+            if stan is None or eli_zmiany in stan.odnosniki:
+                continue
             dotkniete.append((eli, klucz, data if isinstance(data, str) and data else None))
     return dotkniete
 
 
-def dotkniecia_aktu_bazowego(dotkniete: Sequence[Dotkniecie], akty: Mapping[str, AktBazowy]) -> list[str]:
-    """Wiersze o aktach bazowych dotkniętych przez akt, z odnośników metadanych ELI."""
+#: Co wiersz o akcie bazowym mówi o związku nowego aktu z tym aktem, według klucza odnośnika.
+OPISY_ODNOSNIKOW = {
+    "Tekst jednolity dla aktu": "ogłasza tekst jednolity",
+    "Akty zmienione": "zmienia",
+    "Podstawa prawna": "wydany na podstawie",
+}
+
+
+def rodzaj_nowego_aktu(dotkniete: Sequence[Dotkniecie]) -> str:
+    """Rodzaj nowego aktu: tekst jednolity przed zmianą, zmianą przed aktem wykonawczym."""
+    klucze = {klucz for _eli, klucz, _data in dotkniete}
+    return next(RODZAJE_ODNOSNIKOW[klucz] for klucz in KLUCZE_ODNOSNIKOW if klucz in klucze)
+
+
+def dotkniecia_aktu_bazowego(
+    dotkniete: Sequence[Dotkniecie],
+    akty: Mapping[str, AktBazowy],
+    zapamietane: Mapping[str, StanAktu],
+) -> list[str]:
+    """Wiersze o aktach bazowych, których dotyczy nowy akt.
+
+    Data aktu bazowego jest podpisana jako data tego aktu i jego wejście w życie,
+    żeby nikt nie brał jej za datę zmiany.
+    """
     wiersze: list[str] = []
     for eli, klucz, data in dotkniete:
-        if not klucz:
-            continue
-        kiedy = f" od {data}" if data else ""
-        rodzaj = "zmienia" if klucz == "Akty zmienione" else "ogłasza tekst jednolity"
-        wiersze.append(f"- {akty[eli].nazwa} (`{eli}`): {rodzaj}{kiedy}; klucze rejestru: {klucze_aktu(eli)}")
+        stan = zapamietane[eli]
+        z_dnia = stan.z_dnia or "brak danych"
+        w_zyciu_od = stan.w_zyciu_od or "brak danych"
+        kiedy = f", data odnośnika {data}" if data else ""
+        wiersze.append(
+            f"- {akty[eli].nazwa} (`{eli}`), akt bazowy z dnia {z_dnia}, w życiu od {w_zyciu_od}: "
+            f"{OPISY_ODNOSNIKOW[klucz]}{kiedy}; klucze rejestru: {klucze_aktu(eli)}"
+        )
     return wiersze
+
+
+def tytul_zmiany(pozycja: dict, dotkniete: Sequence[Dotkniecie], akty: Mapping[str, AktBazowy]) -> str:
+    """Tytuł niesie nazwę ustawy i nowy akt; data wejścia w życie to data nowego aktu, nie aktu bazowego."""
+    display = str(pozycja.get("displayAddress", pozycja.get("ELI", "?")))
+    nazwy = list(dict.fromkeys(akty[eli].nazwa for eli, _klucz, _data in dotkniete))
+    rodzaj = rodzaj_nowego_aktu(dotkniete)
+    wejscie = pozycja.get("entryIntoForce")
+    koniec = f", wejście w życie {wejscie}" if rodzaj != "nowy tekst jednolity" and isinstance(wejscie, str) and wejscie else ""
+    return f"Przepisy: {', '.join(nazwy)}, {rodzaj} {display}{koniec}"
 
 
 # --- Brzmienie jednostek z podstawy ---
@@ -653,6 +741,76 @@ def zapisz_skroty_aktow(raport: Raport, pobierz: Pobieracz, *, akty: Mapping[str
     raport.sprawdzone.append(f"zapisano {len(skroty)} skrótów do {PLIK_SKROTOW.name}")
 
 
+def wczytaj_odnosniki(sciezka: Path) -> dict[str, StanAktu]:
+    """Stan aktów bazowych z pliku; brak pliku to brak stanu, a plik zepsuty to błąd źródła."""
+    if not sciezka.exists():
+        return {}
+    try:
+        zapisane = json.loads(sciezka.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as blad:
+        raise BladZrodla(f"nie udało się wczytać {sciezka}: {blad}") from blad
+    if not isinstance(zapisane, dict):
+        raise BladZrodla(f"{sciezka} nie jest słownikiem stanu aktów")
+    stan: dict[str, StanAktu] = {}
+    for eli, pozycja in zapisane.items():
+        if not (
+            isinstance(pozycja, dict)
+            and isinstance(pozycja.get("odnosniki"), list)
+            and all(isinstance(odnosnik, str) for odnosnik in pozycja["odnosniki"])
+            and all(pozycja.get(pole) is None or isinstance(pozycja.get(pole), str) for pole in ("z_dnia", "w_zyciu_od"))
+        ):
+            raise BladZrodla(f"{sciezka}: pozycja {eli} nie ma pól z_dnia, w_zyciu_od i odnosniki")
+        stan[eli] = StanAktu(pozycja.get("z_dnia"), pozycja.get("w_zyciu_od"), frozenset(pozycja["odnosniki"]))
+    return stan
+
+
+def zapisz_odnosniki(stan: Mapping[str, StanAktu], sciezka: Path) -> None:
+    do_zapisu = {
+        eli: {"z_dnia": pozycja.z_dnia, "w_zyciu_od": pozycja.w_zyciu_od, "odnosniki": sorted(pozycja.odnosniki)}
+        for eli, pozycja in sorted(stan.items())
+    }
+    sciezka.write_text(json.dumps(do_zapisu, indent=1, ensure_ascii=False) + "\n", encoding="utf-8", newline="\n")
+
+
+def _odnosniki_z_pliku(raport: Raport) -> dict[str, StanAktu]:
+    try:
+        return wczytaj_odnosniki(PLIK_ODNOSNIKOW)
+    except BladZrodla as blad:
+        raport.ostrzezenia.append(str(blad))
+        return {}
+
+
+def _odnosniki_metadanych(metadane: Mapping[str, object]) -> frozenset[str]:
+    """Wszystkie odnośniki aktu bazowego, które czujka zapamiętuje: zmieniające, tekst jednolity i wykonawcze."""
+    return frozenset(odnosnik for klucz in KLUCZE_ZAPAMIETANE for odnosnik in _odnosniki(metadane, klucz))
+
+
+def zapisz_odnosniki_aktow(raport: Raport, pobierz: Pobieracz, *, akty: Mapping[str, AktBazowy] = AKTY_BAZOWE) -> None:
+    """Zapisuje bieżący stan odnośników każdego aktu bazowego: daty z ELI i odnośniki z metadanych.
+
+    Akt, którego metadanych nie da się odczytać, zostaje z dotychczasowym wpisem, żeby błąd źródła
+    nie wyczyścił pamięci i nie wywołał fali zgłoszeń przy następnym biegu.
+    """
+    try:
+        stan = dict(wczytaj_odnosniki(PLIK_ODNOSNIKOW))
+    except BladZrodla as blad:
+        raport.ostrzezenia.append(f"{blad}; plik odnośników zapisany od nowa")
+        stan = {}
+    for eli in akty:
+        try:
+            metadane = _metadane(pobierz, eli)
+        except (BladZrodla, ValueError) as blad:
+            raport.ostrzezenia.append(f"{eli}: nie odczytano metadanych ({blad}), odnośniki bez zmian")
+            continue
+        stan[eli] = StanAktu(
+            z_dnia=metadane.get("announcementDate") if isinstance(metadane.get("announcementDate"), str) else None,
+            w_zyciu_od=metadane.get("entryIntoForce") if isinstance(metadane.get("entryIntoForce"), str) else None,
+            odnosniki=_odnosniki_metadanych(metadane),
+        )
+    zapisz_odnosniki(stan, PLIK_ODNOSNIKOW)
+    raport.sprawdzone.append(f"zapisano odnośniki {len(akty)} aktów bazowych do {PLIK_ODNOSNIKOW.name}")
+
+
 def jednostki_zmiany(
     pozycja: dict,
     dotkniete: Sequence[Dotkniecie],
@@ -675,7 +833,7 @@ def jednostki_zmiany(
         for jednostka in pary_jednostek(akt_eli):
             opis = f"- {jednostka} w {akty[akt_eli].nazwa} (`{akt_eli}`)"
             if klucz != TEKST_JEDNOLITY:
-                wiersze.append(f"{opis}: do ręcznego sprawdzenia, zmiana nie podaje tekstu jednolitego")
+                wiersze.append(f"{opis}: do ręcznego sprawdzenia, odnośnik nie podaje tekstu jednolitego")
                 continue
             if po_tekscie:
                 wiersze.append(f"{opis}: do ręcznego sprawdzenia, tekst jednolity ma nowelizacje po sobie ({', '.join(po_tekscie)})")
@@ -705,23 +863,23 @@ def jednostki_zmiany(
 def tresc_zmiany_eli(pozycja: dict, dotknie: list[str], jednostki: Sequence[str]) -> str:
     eli = str(pozycja.get("ELI", ""))
     linie = [
-        f"Rejestr zmian ELI Sejmu przyniósł akt, który dotyka aktów bazowych programu: {pozycja.get('title', '(bez tytułu)')}",
+        f"Rejestr zmian ELI Sejmu przyniósł nowy akt związany z aktem bazowym programu: {pozycja.get('title', '(bez tytułu)')}",
         "",
         f"Adres: {pozycja.get('displayAddress', eli)} ({eli})",
         f"Status: {pozycja.get('status', 'nieznany')}. Typ: {pozycja.get('type', 'nieznany')}.",
-        f"Ogłoszenie: {pozycja.get('promulgation', '?')}, wpis w rejestrze zmian: {pozycja.get('changeDate', '?')}.",
-        f"Wejście w życie: {pozycja.get('entryIntoForce', 'brak danych')}.",
+        f"Ogłoszenie tego aktu: {pozycja.get('promulgation', '?')}. Wejście w życie tego aktu: {pozycja.get('entryIntoForce', 'brak danych')}.",
         "",
-        "Dotknięte akty bazowe:",
+        "Akty bazowe, których dotyczy (data aktu bazowego to data tego aktu, nie zmiany):",
         *dotknie,
         "",
+        "Zmienione jednostki: API ich nie podaje, sprawdź w tekście aktu.",
         *(["Brzmienie jednostek z podstawy:", *jednostki, ""] if jednostki else []),
         f"Dokument: {adres_szczegolow(eli)}/text.pdf, metadane: {adres_szczegolow(eli)}",
         "",
         "Co zrobić: porównać przepis z rejestrem reguł (`src/eliczydlo/podatki/rejestr_regul.py`) "
-        "i modułami wskazanymi przy kluczach, uaktualnić wartości, jeśli akt je zmienia, a po przyjęciu "
-        "zmiany zamknąć zgłoszenie. Otwarte zgłoszenie blokuje duplikaty, a akt wypada z okna "
-        f"{OKNO_DNI} dni od wpisu w rejestrze zmian, więc zamknięte nie wraca.",
+        "i modułami wskazanymi przy kluczach, uaktualnić wartości, jeśli akt je zmienia. Po przyjęciu "
+        "zmiany zamknąć zgłoszenie i uruchomić `--zapisz-odnosniki`, żeby odnośnik trafił do pamięci. "
+        f"Do tego czasu zamknięte zgłoszenie może wrócić w oknie delty ({OKNO_DNI} dni).",
     ]
     return "\n".join(linie)
 
@@ -734,8 +892,10 @@ def sprawdz_zmiany_eli(
     akty: Mapping[str, AktBazowy] = AKTY_BAZOWE,
     skroty: Mapping[str, SkrotJednostki] | None = None,
     czytaj: Callable[[str], str] | None = None,
+    zapamietane: Mapping[str, StanAktu] | None = None,
 ) -> None:
-    """Zgłasza akty z delty ELI, które zmieniają albo ogłaszają akt bazowy, albo nim są.
+    """Zgłasza nowe odnośniki do aktów bazowych: akty, które je zmieniają, ogłaszają ich tekst jednolity
+    albo są na nich wydane. Odnośnik zapamiętany w pliku odnośników nie daje zgłoszenia.
 
     Strony zmian czyta do końca wskazanego przez `totalCount`; przerwana
     strona, śmieciowy JSON albo rejestr podający więcej zmian niż przeczytane
@@ -746,6 +906,11 @@ def sprawdz_zmiany_eli(
         skroty = _skroty_z_pliku(raport)
     if czytaj is None:
         czytaj = partial(tekst_aktu, pobierz)
+    if zapamietane is None:
+        zapamietane = _odnosniki_z_pliku(raport)
+    for eli in sorted(akty):
+        if eli not in zapamietane:
+            raport.ostrzezenia.append(f"brak zapamiętanych odnośników {eli} w {PLIK_ODNOSNIKOW.name} (`--zapisz-odnosniki`)")
     pozycje: list[dict] = []
     wstrzymanie: str | None = None
     offset = 0
@@ -792,26 +957,28 @@ def sprawdz_zmiany_eli(
             continue
         widziane.add(eli)
         status = str(pozycja.get("status", ""))
-        dotkniete = dotkniete_akty(pozycja.get("references"), akty, od)
-        dotknie = dotkniecia_aktu_bazowego(dotkniete, akty)
         if eli in akty:
-            dotknie.append(
-                f"- {akty[eli].nazwa} (`{eli}`): metadane samego aktu bazowego zmieniły się u źródła (status: {status})"
+            # Metadane aktu bazowego zmieniają się także przy wpisie jego pochodnych, a nowy odnośnik
+            # zgłasza akt, który go wnosi. Akt bazowy może jednak sam zmieniać inne akty bazowe,
+            # więc jego odnośniki przechodzą dalej.
+            raport.sprawdzone.append(
+                f"metadane aktu bazowego {eli} w rejestrze zmian: bez zgłoszenia z tej pozycji, nowe odnośniki zgłasza pozycja ich aktu"
             )
-            dotkniete.append((eli, "", None))
-        if not dotknie:
+        dotkniete = dotkniete_akty(pozycja.get("references"), akty, od, zapamietane, eli)
+        if not dotkniete:
             continue
-        if eli not in akty and status not in STATUSY_ZGLOSZENIA:
+        if status not in STATUSY_ZGLOSZENIA:
             raport.sprawdzone.append(
                 f"zmiany ELI: pominięto {display} (status {status!r}); dotyka aktów bazowych, ale sam już ich nie obowiązuje"
             )
             continue
         zgloszone += 1
+        dotknie = dotkniecia_aktu_bazowego(dotkniete, akty, zapamietane)
         jednostki = jednostki_zmiany(pozycja, dotkniete, akty, skroty, czytaj, raport)
         raport.zmiany.append(
             Zmiana(
                 zrodlo="ELI Sejmu: zmiany aktów",
-                tytul=f"Przepisy: zmiana aktu pilnowanego przez program — {display} ({eli})",
+                tytul=tytul_zmiany(pozycja, dotkniete, akty),
                 tresc=tresc_zmiany_eli(pozycja, dotknie, jednostki),
             )
         )
@@ -1224,10 +1391,16 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--zglos", action="store_true", help="tworzy zgłoszenia zmian bez otwartego zgłoszenia o tym tytule")
     parser.add_argument("--od", default=None, help="początek okna delty: zmiany ELI, pozycje RSS i wydania KSeF (domyślnie 9 dni wstecz)")
     parser.add_argument("--zapisz-skroty", action="store_true", help="zapisuje skróty brzmienia jednostek z podstawy (po obejrzeniu zmian), bez biegu czujki")
+    parser.add_argument("--zapisz-odnosniki", action="store_true", help="zapisuje odnośniki aktów bazowych (po obejrzeniu zgłoszeń), bez biegu czujki")
     argumenty = parser.parse_args(argv)
     if argumenty.zapisz_skroty:
         raport = Raport()
         zapisz_skroty_aktow(raport, pobierz)
+        wypisz(raport)
+        return 1 if raport.ostrzezenia else 0
+    if argumenty.zapisz_odnosniki:
+        raport = Raport()
+        zapisz_odnosniki_aktow(raport, pobierz)
         wypisz(raport)
         return 1 if raport.ostrzezenia else 0
     # `pobierz` czytany z modułu w chwili wywołania, żeby testy mogły go podstawiać.

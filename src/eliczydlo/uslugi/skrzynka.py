@@ -1263,6 +1263,16 @@ def _brak_metody_vat_jpk_kr_pd(nazwa_okresu: str) -> _BrakTerminu:
     )
 
 
+#: Dopisek przy JPK_KR_PD za okres objęty zwolnieniem z części ksiąg (Dz.U. 2026 poz. 1444).
+#: Pozycji nie zdejmuje: plik obejmuje całe księgi, a program nie ma danych o warunku z art. 9
+#: ust. 1d ustawy o CIT, więc nie rozstrzyga, czy zwolnienie dotyczy tej spółki.
+_DOPISEK_ZWOLNIENIE_ST_CIT = (
+    "Możliwe zwolnienie z części ksiąg w zakresie ewidencji środków trwałych (rozporządzenie "
+    "z Dz.U. 2026 poz. 1444, § 1 pkt 1 i 2). Pozycja zostaje: plik obejmuje całe księgi, "
+    "a program nie ma danych o warunku z art. 9 ust. 1d ustawy o CIT."
+)
+
+
 def _terminy_jpk_kr_pd(
     cfg: Konfiguracja, conn: sqlite3.Connection, okresy: list[ksiegi_model.OkresObrotowy]
 ) -> tuple[list[tuple[date, str]], list[_BrakTerminu]]:
@@ -1286,17 +1296,17 @@ def _terminy_jpk_kr_pd(
                 continue
         rok_t = okres.data_do.year + (1 if okres.data_do.month > 5 else 0)
         miesiac_t = (okres.data_do.month + 7 - 1) % 12 + 1
-        terminy.append(
-            (
-                _koniec_miesiaca(rok_t, miesiac_t),
-                f"JPK_KR_PD za okres obrotowy {okres.nazwa}: przesłanie ksiąg do "
-                "urzędu skarbowego (art. 9 ust. 1c ustawy o CIT)",
-            )
+        opis = (
+            f"JPK_KR_PD za okres obrotowy {okres.nazwa}: przesłanie ksiąg do "
+            "urzędu skarbowego (art. 9 ust. 1c ustawy o CIT)"
         )
+        if rejestr_regul.zwolnienie_na_dzien(rejestr_regul.KSIEGI_ST_CIT_ZWOLNIENIE, okres.data_od):
+            opis = f"{opis}\n{_DOPISEK_ZWOLNIENIE_ST_CIT}"
+        terminy.append((_koniec_miesiaca(rok_t, miesiac_t), opis))
     return terminy, braki
 
 
-#: Pierwszy rok, za który JPK_PKPiR i JPK_ST obowiązują podatnika składającego
+#: Pierwszy rok, za który JPK_PKPiR obowiązuje podatnika składającego
 #: JPK_V7M (art. 66 ust. 1 pkt 1 ustawy zmieniającej, Dz.U. 2021 poz. 2105):
 #: rok podatkowy po 31.12.2025.
 _ROK_JPK_KPIR_MIESIECZNY = 2026
@@ -1316,7 +1326,7 @@ def _brak_jpk_kpir(rok: int) -> _BrakTerminu:
         zdanie=(
             f"Profil podatkowy nie mówi jednoznacznie, czy w {rok} r. w czynnych "
             "miesiącach firma składa JPK_V7M czy JPK_V7K, a od tego zależy, czy za "
-            "ten rok składa się JPK_PKPiR i JPK_ST (art. 66 ust. 1 ustawy zmieniającej, "
+            "ten rok składa się JPK_PKPiR (art. 66 ust. 1 ustawy zmieniającej, "
             "Dz.U. 2021 poz. 2105). Program nie wpisuje terminu zgadywanego."
         ),
         cel_nawigacji="Podatki i deklaracje",
@@ -1324,11 +1334,20 @@ def _brak_jpk_kpir(rok: int) -> _BrakTerminu:
     )
 
 
+def _jpk_st_za_rok(rok: int) -> bool:
+    """Czy JDG składa za `rok` JPK_ST (ewidencję środków trwałych i WNiP).
+
+    Rozporządzenie MFiG z Dz.U. 2026 poz. 1695 (§ 1 pkt 2, a dla ryczałtu poz. 1697 § 1)
+    zwalnia z tego obowiązku za lata 2026–2028, a w rejestrze reguł zwolnienie kończy się z 2028 r.
+    Od roku 2029 obowiązek wraca, bo tak stanowi art. 24a ust. 1e pkt 1 ustawy o PIT."""
+    return not rejestr_regul.zwolnienie_na_dzien(rejestr_regul.JPK_ST_PIT_ZWOLNIENIE, date(rok, 1, 1))
+
+
 def _obowiazek_jpk_kpir(
     cfg: Konfiguracja, conn: sqlite3.Connection, rok: int
 ) -> tuple[bool | None, str]:
-    """`(obowiązek, uwaga)` JPK_PKPiR i JPK_ST za `rok`. `None`, gdy profil nie
-    rozstrzyga: wtedy program nie zgaduje i nie wpisuje terminu.
+    """`(obowiązek, uwaga)` JPK_PKPiR za `rok`; JPK_ST idzie osobno (`_jpk_st_za_rok`).
+    `None`, gdy profil nie rozstrzyga: wtedy program nie zgaduje i nie wpisuje terminu.
 
     Rok 2026 zależy od miesięcy: wystarczy jeden czynny miesiąc składany jako JPK_V7M,
     żeby obowiązek był (wariant wcześniejszy). Rok mieszany, czyli taki, w którym
@@ -1559,12 +1578,17 @@ def terminy_podmiotu(
         )
     # Tor KPiR: DRA i zaliczka PIT-36L jako OSOBNE pozycje, JPK_V7 tylko gdy
     # dotyczy okresu, plus roczne terminy z `terminarz.model.roczne_kpir`;
-    # JPK_PKPiR i JPK_ST wchodzą tylko za rok, którego obowiązek profil rozstrzyga.
+    # JPK_PKPiR wchodzi tylko za rok, którego obowiązek profil rozstrzyga; JPK_ST dochodzi do
+    # tego terminu, gdy za ten rok zwolnienie nie obowiązuje.
     koniec = cfg.data_zakonczenia
     jpk_kpir, _brak = _termin_jpk_kpir(cfg, conn, dzisiaj)
     jpk_za_rok, jpk_uwaga = jpk_kpir if jpk_kpir is not None else (None, "")
     przesuwane, nieprzesuwane = terminarz_model.roczne_kpir(
-        dzisiaj, jpk_za_rok=jpk_za_rok, jpk_uwaga=jpk_uwaga, po_zakonczeniu=koniec
+        dzisiaj,
+        jpk_za_rok=jpk_za_rok,
+        jpk_uwaga=jpk_uwaga,
+        jpk_st=jpk_za_rok is None or _jpk_st_za_rok(jpk_za_rok),
+        po_zakonczeniu=koniec,
     )
     kwartalne = zaliczki_sposob.sposob_na_dzien(conn, dzisiaj) == zaliczki_sposob.SPOSOB_KWARTALNE
     reguly_cykliczne: tuple[tuple[int, str], ...] = (
@@ -1615,7 +1639,7 @@ def uwaga_terminow(cfg: Konfiguracja, conn: sqlite3.Connection, dzisiaj: date) -
     `terminy_podmiotu` jest NIEPEŁNA — puste, gdy jest pełna.
 
     Tor KPiR ma powód tylko wtedy, gdy profil nie pozwala ustalić, czy za
-    rok składa się JPK_PKPiR i JPK_ST. Spółce brakuje terminów, gdy nie ma
+    rok składa się JPK_PKPiR. Spółce brakuje terminów, gdy nie ma
     okresu obrotowego albo kartoteki podatkowej — i to jest brak wiedzy
     programu, który ma być widoczny na ekranie, a nie zamilczany pustym
     miejscem (reguła twarda 5)."""
@@ -2344,6 +2368,8 @@ _KLUCZE_OSOBY_FIZYCZNEJ = frozenset(
         rejestr_regul.PCC_POZYCZKA_STAWKA,
         rejestr_regul.PCC_POZYCZKA_PROG_ZWOLNIENIA,
         rejestr_regul.PIT_LINIOWY_STAWKA,
+        # Zwolnienie z JPK_ST (ewidencji środków trwałych) za lata 2026–2028 dotyczy JDG, nie spółki.
+        rejestr_regul.JPK_ST_PIT_ZWOLNIENIE,
         rejestr_regul.AMORT_DEGRESYWNA_WSPOLCZYNNIK,
         rejestr_regul.AMORT_JEDNORAZOWY_LIMIT_EURO,
         rejestr_regul.AMORT_JEDNORAZOWY_PROG_ZL,
@@ -2471,6 +2497,8 @@ _KLUCZE_SPOLKI = frozenset(
     {
         rejestr_regul.CRBR_TERMIN_DNI_ROBOCZYCH,
         rejestr_regul.CIT_STAWKA_PODSTAWOWA,
+        # Zwolnienie z części ksiąg w zakresie ewidencji środków trwałych (JPK_KR_PD) za lata 2026–2028.
+        rejestr_regul.KSIEGI_ST_CIT_ZWOLNIENIE,
         rejestr_regul.CIT_STAWKA_OBNIZONA,
         rejestr_regul.CIT_LIMIT_PRZYCHODOW_EURO,
         rejestr_regul.PCC_UMOWA_SPOLKI_STAWKA,

@@ -388,7 +388,7 @@ def rok_jpk_kpir_nastepny(od_daty: date) -> int:
     return _rok_nastepnego(od_daty, 4, 30, przesuwany=True) - 1
 
 
-def termin_jpk_kpir(rok: int, uwaga: str = "") -> tuple[date, str]:
+def termin_jpk_kpir(rok: int, uwaga: str = "", *, jpk_st: bool = True) -> tuple[date, str]:
     """`(data ustawowa, opis)` JPK_PKPiR, JPK_ST i dla ryczałtu JPK_EWP za
     `rok`. Termin to dzień upływu terminu złożenia zeznania (art. 24a ust. 1e pkt 1
     ustawy o PIT, art. 15 ust. 12 pkt 2 ustawy o ryczałcie), czyli 30 kwietnia
@@ -398,8 +398,13 @@ def termin_jpk_kpir(rok: int, uwaga: str = "") -> tuple[date, str]:
     Obowiązek za `rok` ustala wołający według art. 66 ust. 1 ustawy zmieniającej
     (Dz.U. 2021 poz. 2105, brzmienie po Dz.U. 2022 poz. 1265 i Dz.U. 2023 poz. 1059):
     od roku 2026 dla podatnika składającego JPK_V7M, od roku 2027 dla pozostałych.
+    `jpk_st` to wynik zwolnienia z JPK_ST za `rok` (rozporządzenia z Dz.U. 2026 poz. 1695 i 1697,
+    lata 2026–2028): bez JPK_ST termin nazywa tylko JPK_PKPiR.
     `uwaga` dokłada się do opisu w roku mieszanym."""
-    opis = f"JPK_PKPiR i JPK_ST (ryczałt: JPK_EWP) za {rok} r.: wysyłka do urzędu skarbowego"
+    if jpk_st:
+        opis = f"JPK_PKPiR i JPK_ST (ryczałt: JPK_EWP) za {rok} r.: wysyłka do urzędu skarbowego"
+    else:
+        opis = f"JPK_PKPiR (ryczałt: JPK_EWP) za {rok} r.: wysyłka do urzędu skarbowego"
     if uwaga:
         opis = f"{opis}. {uwaga}"
     return date(rok + 1, 4, 30), opis
@@ -432,6 +437,7 @@ def roczne_kpir(
     *,
     jpk_za_rok: int | None,
     jpk_uwaga: str = "",
+    jpk_st: bool = True,
     po_zakonczeniu: date | None = None,
 ) -> tuple[list[tuple[date, str]], list[tuple[date, str]]]:
     """`(przesuwane, nieprzesuwane)` — najbliższe nieminione terminy
@@ -461,7 +467,7 @@ def roczne_kpir(
         ),
     ]
     if jpk_za_rok is not None:
-        przesuwane.append(termin_jpk_kpir(jpk_za_rok, jpk_uwaga))
+        przesuwane.append(termin_jpk_kpir(jpk_za_rok, jpk_uwaga, jpk_st=jpk_st))
     nieprzesuwane = [
         (
             date(rok_spisu, 12, 31),

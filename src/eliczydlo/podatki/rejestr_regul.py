@@ -245,6 +245,15 @@ CRBR_TERMIN_DNI_ROBOCZYCH = "crbr_termin_dni_roboczych"
 #: przedsiębiorców). Wyjątek z art. 23 ust. 3 (zawieszenie obejmujące wyłącznie pełny luty)
 #: nie jest osobną wartością: usługa zawieszenia liczy go z kalendarza, nie z rejestru.
 ZAWIESZENIE_MINIMALNY_OKRES_DNI = "zawieszenie_minimalny_okres_dni"
+#: Zwolnienie JDG z przesyłania ewidencji środków trwałych i WNiP (JPK_ST) za rok, osobno dla ksiąg (art. 24a)
+#: i dla ryczałtu (wykaz z art. 15 ust. 12). Wartość 1 znaczy zwolnienie za rok, 0 brak zwolnienia.
+#: Okno to lata, nie dni: `zwolnienie_na_dzien` sprawdza 1 stycznia roku.
+JPK_ST_PIT_ZWOLNIENIE = "jpk_st_pit_zwolnienie"
+#: Zwolnienie spółki z części ksiąg w zakresie ewidencji środków trwałych i WNiP (JPK_KR_PD).
+#: Ta sama konwencja wartości co `JPK_ST_PIT_ZWOLNIENIE`, a okno liczone od początku okresu
+#: obrotowego. Warunek z art. 9 ust. 1d CIT nie jest tu kluczem: program go nie zna w całości.
+KSIEGI_ST_CIT_ZWOLNIENIE = "ksiegi_st_cit_zwolnienie"
+
 #: Zgłoszenie i aktualizacja w Centralnym Rejestrze Beneficjentów Rzeczywistych: 14 dni roboczych od
 #: wpisu do KRS, od zmiany w KRS i od zmiany niewymagającej wpisu (zbycie udziałów). Art. 60 ust. 1 pkt 1,
 #: ust. 1a pkt 1 i ust. 2 ustawy o przeciwdziałaniu praniu pieniędzy.
@@ -3376,8 +3385,11 @@ REGULY: tuple[Regula, ...] = (
         obowiazuje_od=date(2026, 1, 1),
         obowiazuje_do=None,
         zrodlo=(
-            "art. 23 ust. 1 pkt 4 lit. b ustawy o PIT (t.j. Dz.U. 2026 poz. 592): samochód osobowy "
-            "o emisji CO2 silnika spalinowego poniżej 50 g/km."
+            "art. 23 ust. 1 pkt 4 lit. b ustawy o PIT (t.j. Dz.U. 2026 poz. 592) w brzmieniu z ustawy "
+            "Dz.U. 2026 poz. 1585, art. 1 pkt 10: samochód osobowy z silnikiem spalinowym o emisji CO2 poniżej "
+            "50 g/km, potwierdzonej co najmniej jednym z dowodów z tej litery (CEPiK, świadectwo zgodności, "
+            "świadectwo indywidualnego dopuszczenia, dokument DTD). Stosuje się do dochodów od 1.01.2026 "
+            "(art. 4 ust. 1 pkt 2 tej ustawy); przepis wszedł w życie z dniem ogłoszenia (art. 6)."
         ),
         podstawy=(Podstawa("DU/1991/350", "art. 23 ust. 1 pkt 4 lit. b"),),
     ),
@@ -3387,8 +3399,10 @@ REGULY: tuple[Regula, ...] = (
         obowiazuje_od=date(2026, 1, 1),
         obowiazuje_do=None,
         zrodlo=(
-            "art. 23 ust. 1 pkt 4 lit. c ustawy o PIT (t.j. Dz.U. 2026 poz. 592): samochód osobowy "
-            "o emisji CO2 silnika spalinowego równej lub wyższej niż 50 g/km."
+            "art. 23 ust. 1 pkt 4 lit. c ustawy o PIT (t.j. Dz.U. 2026 poz. 592) w brzmieniu z Dz.U. 2026 "
+            "poz. 1585, art. 1 pkt 10: samochodu osobowego innego niż określony w lit. a i b, czyli także o emisji "
+            "50 g/km i wyższej albo o emisji poniżej 50 g/km bez dowodu z lit. b. Stosuje się do dochodów od "
+            "1.01.2026 (art. 4 ust. 1 pkt 2 tej ustawy); przepis wszedł w życie z dniem ogłoszenia (art. 6)."
         ),
         podstawy=(Podstawa("DU/1991/350", "art. 23 ust. 1 pkt 4 lit. c"),),
     ),
@@ -3813,6 +3827,78 @@ REGULY: tuple[Regula, ...] = (
             Podstawa("DU/2018/646", "art. 23 ust. 3"),
         ),
     ),
+    # Zwolnienia z JPK_ST (ewidencji ŚT i WNiP) z rozporządzeń MFiG z 2026 r. Okno obejmuje lata,
+    # więc wpis 0 od 1.01.2029 jest zapisem przepisu (zwolnienie kończy się z 2028 r.), a nie luką.
+    Regula(
+        klucz=JPK_ST_PIT_ZWOLNIENIE,
+        wartosc=Decimal("1"),
+        obowiazuje_od=date(2026, 1, 1),
+        obowiazuje_do=date(2028, 12, 31),
+        zrodlo=(
+            "rozporządzenie MFiG z 10.12.2026 (Dz.U. 2026 poz. 1695) § 1 pkt 2 w zw. z art. 24a ust. 1e "
+            "ustawy o PIT (t.j. Dz.U. 2026 poz. 592): zwolnienie z przesyłania ewidencji środków trwałych "
+            "oraz WNiP (art. 22n ust. 2) i części ksiąg w tym zakresie (art. 22n ust. 1) za lata 2026–2028, "
+            "dla podmiotów z art. 24a ust. 1 i ust. 2 pkt 2 oraz art. 15 ust. 2. Rozporządzenie wchodzi w życie "
+            "dnia następującego po dniu ogłoszenia (§ 2). Dobrowolne przesyłanie pliku nie jest zakazane. "
+            "Dla podatników ryczałtu (wykaz środków trwałych, art. 15 ust. 12 ustawy o ryczałcie, "
+            "Dz.U. 1998 nr 144 poz. 930) to samo okno daje rozporządzenie MFiG z 10.12.2026 (Dz.U. 2026 poz. 1697) § 1."
+        ),
+        zakres=ZAKRES_TERMINY,
+        podstawy=(
+            Podstawa("DU/2026/1695", "§ 1"),
+            Podstawa("DU/2026/1697", "§ 1"),
+            Podstawa("DU/1991/350", "art. 24a ust. 1e"),
+            Podstawa("DU/1998/930", "art. 15 ust. 12"),
+        ),
+    ),
+    Regula(
+        klucz=JPK_ST_PIT_ZWOLNIENIE,
+        wartosc=Decimal("0"),
+        obowiazuje_od=date(2029, 1, 1),
+        obowiazuje_do=None,
+        zrodlo=(
+            "rozporządzenia MFiG z 10.12.2026 (Dz.U. 2026 poz. 1695 i 1697) § 1 obejmują wyłącznie lata 2026–2028. "
+            "Od roku 2029 nie ma zwolnienia i obowiązek z art. 24a ust. 1e pkt 1 ustawy o PIT "
+            "(t.j. Dz.U. 2026 poz. 592) oraz z art. 15 ust. 12 ustawy o ryczałcie wraca. Wartość 0 znaczy brak zwolnienia."
+        ),
+        zakres=ZAKRES_TERMINY,
+        podstawy=(
+            Podstawa("DU/1991/350", "art. 24a ust. 1e"),
+            Podstawa("DU/1998/930", "art. 15 ust. 12"),
+        ),
+    ),
+    Regula(
+        klucz=KSIEGI_ST_CIT_ZWOLNIENIE,
+        wartosc=Decimal("1"),
+        obowiazuje_od=date(2026, 1, 1),
+        obowiazuje_do=date(2028, 12, 31),
+        zrodlo=(
+            "rozporządzenie MFiG z 29.10.2026 (Dz.U. 2026 poz. 1444) § 1 pkt 1 i 2 w zw. z art. 9 ust. 1c "
+            "ustawy o CIT (t.j. Dz.U. 2026 poz. 554): zwolnienie z przesyłania części ksiąg w zakresie danych "
+            "z ewidencji środków trwałych oraz WNiP za rok podatkowy (obrotowy) rozpoczynający się po 31.12.2025 "
+            "a przed 1.01.2029, dla podatników innych niż z art. 9 ust. 1d oraz spółek niebędących osobami "
+            "prawnymi. Warunek z art. 9 ust. 1d nie jest w rejestrze."
+        ),
+        zakres=ZAKRES_TERMINY,
+        podstawy=(
+            Podstawa("DU/2026/1444", "§ 1"),
+            Podstawa("DU/1992/86", "art. 9 ust. 1c"),
+        ),
+    ),
+    Regula(
+        klucz=KSIEGI_ST_CIT_ZWOLNIENIE,
+        wartosc=Decimal("0"),
+        obowiazuje_od=date(2029, 1, 1),
+        obowiazuje_do=None,
+        zrodlo=(
+            "rozporządzenie MFiG z 29.10.2026 (Dz.U. 2026 poz. 1444) § 1 obejmuje rok podatkowy rozpoczynający "
+            "się przed 1.01.2029. Od roku rozpoczynającego się 1.01.2029 nie ma zwolnienia i obowiązek z art. 9 "
+            "ust. 1c ustawy o CIT (t.j. Dz.U. 2026 poz. 554) wraca. Wartość 0 znaczy brak zwolnienia."
+        ),
+        zakres=ZAKRES_TERMINY,
+        podstawy=(Podstawa("DU/1992/86", "art. 9 ust. 1c"),),
+    ),
+
     Regula(
         klucz=CRBR_TERMIN_DNI_ROBOCZYCH,
         wartosc=Decimal("14"),
@@ -4223,8 +4309,10 @@ GDZIE_SZUKAC: dict[str, str] = {
     WNIP_OKRES_PRACE_ROZWOJOWE: "art. 22m ust. 1 pkt 3 ustawy o PIT (zakończone prace rozwojowe)",
     WNIP_OKRES_POZOSTALE: "art. 22m ust. 1 pkt 4 ustawy o PIT (pozostałe wartości niematerialne i prawne)",
     SAMOCHOD_LIMIT_KAT_A: "art. 23 ust. 1 pkt 4 lit. a ustawy o PIT (samochód elektryczny lub wodorowy)",
-    SAMOCHOD_LIMIT_KAT_B: "art. 23 ust. 1 pkt 4 lit. b ustawy o PIT (samochód o emisji CO2 poniżej 50 g/km)",
-    SAMOCHOD_LIMIT_KAT_C: "art. 23 ust. 1 pkt 4 lit. c ustawy o PIT (samochód o emisji CO2 od 50 g/km)",
+    SAMOCHOD_LIMIT_KAT_B: "art. 23 ust. 1 pkt 4 lit. b ustawy o PIT (samochód o emisji CO2 poniżej 50 g/km z dowodem z tej litery, Dz.U. 2026 poz. 1585)",
+    SAMOCHOD_LIMIT_KAT_C: "art. 23 ust. 1 pkt 4 lit. c ustawy o PIT (samochód osobowy inny niż z lit. a i b, Dz.U. 2026 poz. 1585)",
+    JPK_ST_PIT_ZWOLNIENIE: "rozporządzenie MFiG z 10.12.2026 (Dz.U. 2026 poz. 1695) § 1 pkt 2 dla ksiąg i Dz.U. 2026 poz. 1697 § 1 dla ryczałtu (zwolnienie za lata 2026–2028), art. 24a ust. 1e ustawy o PIT",
+    KSIEGI_ST_CIT_ZWOLNIENIE: "rozporządzenie MFiG z 29.10.2026 (Dz.U. 2026 poz. 1444) § 1 pkt 1 i 2 (zwolnienie za lata 2026–2028), art. 9 ust. 1c ustawy o CIT",
     SAMOCHOD_LIMIT_UBEZPIECZENIE: "art. 23 ust. 1 pkt 47 ustawy o PIT (limit składek na ubezpieczenie samochodu)",
     SAMOCHOD_UDZIAL_WYLACZONY_46A: "art. 23 ust. 1 pkt 46a ustawy o PIT (udział wyłączony z kosztu w użytku mieszanym)",
     SAMOCHOD_UDZIAL_POZA_MAJATKIEM: "art. 23 ust. 1 pkt 46 ustawy o PIT (samochód spoza majątku firmy, koszty w 20 %)",
@@ -4291,6 +4379,14 @@ def obowiazujaca(klucz: str, na_dzien: date) -> Regula:
 
 def wartosc(klucz: str, na_dzien: date) -> Decimal:
     return obowiazujaca(klucz, na_dzien).wartosc
+
+
+def zwolnienie_na_dzien(klucz: str, na_dzien: date) -> bool:
+    """Czy klucz zwolnienia (wartość 1 = zwolnienie, 0 = brak) obowiązuje na dzień.
+
+    Bez reguły na ten dzień odmawia tak samo jak `wartosc`: brak wpisu nie jest
+    cichym brakiem zwolnienia."""
+    return wartosc(klucz, na_dzien) == 1
 
 
 def poczatek(klucz: str) -> date:

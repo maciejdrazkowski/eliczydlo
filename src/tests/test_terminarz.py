@@ -161,6 +161,13 @@ def test_roczne_kpir_bez_roku_jpk_nie_dodaje_terminu_jpk():
     assert not any("JPK_PKPiR" in opis for _, opis in przesuwane)
 
 
+def test_jpk_kpir_bez_jpk_st_nazywa_tylko_pkpir():
+    # Zwolnienie z DU/2026/1695 § 1 pkt 2 znosi JPK_ST za 2026 r., termin 30.04.2027 zostaje.
+    przesuwane, _ = roczne_kpir(date(2027, 4, 1), jpk_za_rok=2026, jpk_st=False)
+    jpk = [(data, opis) for data, opis in przesuwane if "JPK_PKPiR" in opis]
+    assert jpk == [(date(2027, 4, 30), "JPK_PKPiR (ryczałt: JPK_EWP) za 2026 r.: wysyłka do urzędu skarbowego")]
+
+
 def test_najblizsze_grudzien_2027_przesuwa_termin_25_dnia_przez_swieta():
     # Grudniowy termin 25. dnia miesiąca to dosłownie Boże Narodzenie —
     # musi się przesunąć na pierwszy dzień roboczy po świętach.

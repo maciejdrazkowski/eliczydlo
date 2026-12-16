@@ -59,6 +59,12 @@ zgłoszenia etykietą `wzory-mf`, trzeci etykietą `przepisy`:
   `src/scripts/sprawdz_przepisy.py`; po obejrzeniu nowego aktu dopisuje się identyfikator ELI do
   `znane` frazy w tym skrypcie, podobnie jak identyfikatory CRD wyżej. Wydania KSeF i pozycje RSS
   wychodzą z okna same, więc nie mają list w kodzie.
+  Zgłoszenie aktu bazowego powstaje tylko z nowego odnośnika: aktu zmieniającego, tekstu jednolitego
+  albo aktu wykonawczego (`Podstawa prawna`), którego nie ma w `src/scripts/przepisy_odnosniki.json`.
+  Treść niesie akt z ELI, datę ogłoszenia i wejścia w życie tego aktu oraz klucze rejestru z podstawą
+  w tym akcie; datę aktu bazowego zgłoszenie podpisuje jako datę tego aktu, nie zmiany. Zmiana samych
+  metadanych aktu bazowego to wpis w logu. Plik odnośników zapisuje człowiek po obejrzeniu zgłoszeń:
+  `python3 src/scripts/sprawdz_przepisy.py --zapisz-odnosniki`, tak jak skróty brzmienia.
 
 Zgłoszenie znaczy zmianę wzoru albo API po stronie MF lub ZUS, nie błąd programu. Czujka niczego
 sama nie pobiera do repozytorium i nie zmienia programu; błąd sieci to ostrzeżenie w logu biegu,
