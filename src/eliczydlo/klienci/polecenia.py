@@ -5112,6 +5112,22 @@ def zapisz_dywidende(
     )
 
 
+def stan_ryczaltu_dywidendy(
+    cfg: Konfiguracja, conn: sqlite3.Connection, *, na_dzien: date, rok: int
+) -> uslugi_dywidenda.StanRyczaltu:
+    """Kartoteka CIT na dzień wypłaty dywidendy i podziały zysku z ryczałtu do wyboru. Okno pokazuje
+    pola podziału i udziału tylko wtedy, gdy `ryczalt` jest prawdą. Czysty odczyt, `cfg` jak przy dywidendzie."""
+    return uslugi_dywidenda.stan_ryczaltu(cfg, conn, na_dzien=na_dzien, rok=rok)
+
+
+def podzialy_zysku_ryczaltu(
+    cfg: Konfiguracja, conn: sqlite3.Connection, *, rok: int
+) -> tuple[uslugi_estonski.Podstawa, ...]:
+    """Podziały zysku z ryczałtu za rok, do wyboru przy dywidendzie na stronie. Czysty odczyt, `cfg` jak
+    przy dywidendzie."""
+    return uslugi_dywidenda.podzialy_zysku_ryczaltu(cfg, conn, rok=rok)
+
+
 def zapisz_odsetki_wspolnika(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,

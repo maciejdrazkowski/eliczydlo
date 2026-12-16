@@ -12,6 +12,7 @@ from __future__ import annotations
 
 from datetime import date
 from pathlib import Path
+from typing import Any
 
 from PySide6.QtWidgets import (
     QAbstractItemView,
@@ -36,7 +37,7 @@ from PySide6.QtWidgets import (
 
 from eliczydlo.bledy import NieprawidloweDaneError
 from eliczydlo.core.config import Konfiguracja
-from eliczydlo.core.kwoty import parsuj_kwote
+from eliczydlo.core.kwoty import formatuj_kwote, kwota_groszy, parsuj_kwote, parsuj_udzial_procent
 from eliczydlo.gui import polecenia, styl
 from eliczydlo.gui.dialogi import PowlokaEkranu, pokaz_blad_domenowy
 from eliczydlo.gui.powloka import (
@@ -47,7 +48,7 @@ from eliczydlo.gui.powloka import (
     zastosuj_wyglad_tabeli,
 )
 from eliczydlo.gui.watek_bazy import WatekBazy
-from eliczydlo.uslugi.dywidenda import WynikDywidendy, WynikOdsetek
+from eliczydlo.uslugi.dywidenda import StanRyczaltu, WynikDywidendy, WynikOdsetek
 from eliczydlo.uslugi.ksiegi_dokumenty import prowadzi_ksiegi_handlowe
 from eliczydlo.uslugi.pozyczka_wspolnika import KIERUNKI, WynikPozyczkiWspolnika
 from eliczydlo.uslugi.place import PlikPit4R, WierszPit11, WynikPit11
@@ -59,6 +60,7 @@ _POL_ADRES = "deklaracje_place_adres_pit11"
 _POL_WYSTAW = "deklaracje_place_wystaw_pit11"
 _POL_WNIOSEK = "deklaracje_place_wniosek_pit11"
 _POL_DYWIDENDA = "deklaracje_place_dywidenda"
+_POL_RYCZALT = "deklaracje_place_stan_ryczaltu_dywidendy"
 _POL_ODSETKI = "deklaracje_place_odsetki_wspolnika"
 _POL_POZYCZKA = "deklaracje_place_pozyczka_wspolnika"
 
@@ -136,6 +138,8 @@ class EkranDeklaracjePlace(QWidget):
         self._kontekst = PowlokaEkranu(self, watek, cfg.firma_nip, self._podmiot_zmieniony)
         self._stan: tuple[WierszPit11, ...] = ()
         self._zajety = False
+        # Wypłata czekająca na odczyt kartoteki CIT i wybór podziału (tylko dla spółki na ryczałcie).
+        self._wpis_dywidendy: dict[str, Any] | None = None
 
         self._naglowek = naglowek_ekranu("Płace — PIT-4R i PIT-11")
 
@@ -251,7 +255,16 @@ class EkranDeklaracjePlace(QWidget):
 
         self._watek.wynik_gotowy.connect(self._wynik_gotowy)
         router = self._watek.router_bledow
-        for id_polecenia in (_POL_STAN, _POL_ZAPISZ, _POL_ODNOTUJ, _POL_ADRES, _POL_WYSTAW, _POL_WNIOSEK):
+        for id_polecenia in (
+            _POL_STAN,
+            _POL_ZAPISZ,
+            _POL_ODNOTUJ,
+            _POL_ADRES,
+            _POL_WYSTAW,
+            _POL_WNIOSEK,
+            _POL_RYCZALT,
+            _POL_DYWIDENDA,
+        ):
             router.zarejestruj(id_polecenia, self._blad)
 
         self._odswiez_przyciski()
@@ -319,6 +332,8 @@ class EkranDeklaracjePlace(QWidget):
             self._czytaj_stan()
         elif id_polecenia == _POL_WNIOSEK:
             self._pokaz_wniosek(wynik)  # type: ignore[arg-type]
+        elif id_polecenia == _POL_RYCZALT:
+            self._pokaz_ryczalt_dywidendy(wynik)  # type: ignore[arg-type]
         elif id_polecenia == _POL_DYWIDENDA:
             self._pokaz_dywidende(wynik)  # type: ignore[arg-type]
         elif id_polecenia == _POL_ODSETKI:
@@ -528,20 +543,80 @@ class EkranDeklaracjePlace(QWidget):
         except (ValueError, NieprawidloweDaneError) as blad:
             QMessageBox.warning(self, "Dywidenda", f"Popraw pole: {blad}")
             return
+        self._wpis_dywidendy = {
+            "rodzaj": wpisane["rodzaj"].strip(),
+            "wspolnik": wpisane["wspolnik"],
+            "rok_obrotowy": rok,
+            "uchwala": uchwala,
+            "dzien_dywidendy": dzien,
+            "kwota": kwota,
+            "data_wyplaty": wyplata,
+            "podstawa_zaliczki": podstawa,
+        }
+        if wyplata is None:
+            # Bez daty wypłaty nie ma kartoteki CIT na dzień wypłaty; usługa odmówi brakiem daty.
+            self._zapisz_dywidende(podzial_id=None, udzial=None)
+            return
+        # Pola podziału i udziału pokazuje się tylko przy ryczałcie, a o tym decyduje kartoteka czytana z usługi.
+        self._ustaw_zajety(True)
+        self._kontekst.wyslij(
+            self._watek,
+            _POL_RYCZALT,
+            polecenia.stan_ryczaltu_dywidendy,
+            opis=f"Kartoteka CIT na dzień wypłaty {wyplata.isoformat()}.",
+            na_dzien=wyplata,
+            rok=uchwala.year,
+        )
+
+    def _pokaz_ryczalt_dywidendy(self, stan: StanRyczaltu) -> None:
+        if not stan.ryczalt:
+            self._zapisz_dywidende(podzial_id=None, udzial=None)
+            return
+        podzial_id: int | None = None
+        if stan.podzialy:
+            opisy = ["(bez wyboru)"] + [
+                f"nr {p.id}, uchwała {p.data.isoformat()}, zysk {formatuj_kwote(kwota_groszy(p.kwota_grosze))} zł"
+                for p in stan.podzialy
+            ]
+            wybor, ok = QInputDialog.getItem(
+                self, "Dywidenda", "Podział zysku z ryczałtu (wypłata z tego podziału):", opisy, 0, False
+            )
+            if not ok:
+                return
+            indeks = opisy.index(wybor)
+            if indeks > 0:
+                podzial_id = stan.podzialy[indeks - 1].id
+        udzial_tekst, ok = QInputDialog.getText(
+            self, "Dywidenda", "Udział wspólnika w zysku z podziału (%, np. 100; pusty = brak):"
+        )
+        if not ok:
+            return
+        try:
+            udzial = None if not udzial_tekst.strip() else parsuj_udzial_procent(udzial_tekst)
+        except NieprawidloweDaneError as blad:
+            QMessageBox.warning(self, "Dywidenda", f"Popraw pole: {blad}")
+            return
+        self._zapisz_dywidende(podzial_id=podzial_id, udzial=udzial)
+
+    def _zapisz_dywidende(self, *, podzial_id: int | None, udzial: Any) -> None:
+        wpis = self._wpis_dywidendy
+        assert wpis is not None, "dywidenda zapisywana bez wpisanej wypłaty"
         self._ustaw_zajety(True)
         self._kontekst.wyslij(
             self._watek,
             _POL_DYWIDENDA,
             polecenia.zapisz_dywidende,
-            opis=f"Dywidenda za {rok} r.",
-            rodzaj=wpisane["rodzaj"].strip(),
-            wspolnik=wpisane["wspolnik"],
-            rok_obrotowy=rok,
-            uchwala=uchwala,
-            dzien_dywidendy=dzien,
-            kwota=kwota,
-            data_wyplaty=wyplata,
-            podstawa_zaliczki=podstawa,
+            opis=f"Dywidenda za {wpis['rok_obrotowy']} r.",
+            rodzaj=wpis["rodzaj"],
+            wspolnik=wpis["wspolnik"],
+            rok_obrotowy=wpis["rok_obrotowy"],
+            uchwala=wpis["uchwala"],
+            dzien_dywidendy=wpis["dzien_dywidendy"],
+            kwota=wpis["kwota"],
+            data_wyplaty=wpis["data_wyplaty"],
+            podstawa_zaliczki=wpis["podstawa_zaliczki"],
+            podzial_id=podzial_id,
+            udzial=udzial,
         )
 
     def _odsetki_wspolnika(self) -> None:

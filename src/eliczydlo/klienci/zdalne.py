@@ -85,6 +85,7 @@ ODCZYTY_LOKALNE: frozenset[str] = frozenset(
         "nieobecnosci_miesiaca_dra",
         "lista_list_plac",
         "lista_pit11",
+        "stan_ryczaltu_dywidendy",
         "pozycje_listy_plac",
         "wydruk_kontrolny_cit8",
         "wydruk_listy_plac",

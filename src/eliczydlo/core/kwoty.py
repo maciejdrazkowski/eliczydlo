@@ -85,6 +85,26 @@ def formatuj_kwote(kwota: Decimal) -> str:
     return str(zaokraglona).replace(".", ",")
 
 
+def _liczba_procentowa(tekst: str) -> Decimal:
+    """Liczba procentów z napisu (`"20"`, `"20%"`, `"20,5"`) jako `Decimal` bez zmiany jednostki."""
+    if not isinstance(tekst, str):
+        raise NieprawidloweDaneError(
+            f"Wartość procentowa musi być tekstem, otrzymano {type(tekst).__name__}.", kod="kwoty.nieprawidlowa_kwota"
+        )
+
+    oczyszczony = tekst.strip()
+    if oczyszczony.endswith("%"):
+        oczyszczony = oczyszczony[:-1].strip()
+
+    try:
+        return parsuj_kwote(oczyszczony)
+    except NieprawidloweDaneError:
+        raise NieprawidloweDaneError(
+            f"„{tekst}” nie jest poprawną wartością procentową. Wpisz liczbę, "
+            "np. „20” albo „20,5”.", kod="kwoty.nieprawidlowa_kwota"
+        )
+
+
 def parsuj_procent(tekst: str) -> Decimal:
     """Zamienia napis wpisany jako procent (np. `"20"`, `"20%"`,
     `"20,5"`) na ułamek `Decimal` (`0.20`, `0.205`) — potrzebne przy
@@ -97,23 +117,14 @@ def parsuj_procent(tekst: str) -> Decimal:
     dostaje z powrotem gotowy `Decimal` — dzielenie przez 100 jest
     konwersją jednostki (procent -> ułamek), nie regułą księgową, więc
     mieszka tutaj, po tej samej stronie granicy co `parsuj_kwote`."""
-    if not isinstance(tekst, str):
-        raise NieprawidloweDaneError(
-            f"Wartość procentowa musi być tekstem, otrzymano {type(tekst).__name__}.", kod="kwoty.nieprawidlowa_kwota"
-        )
+    return _liczba_procentowa(tekst) / Decimal("100")
 
-    oczyszczony = tekst.strip()
-    if oczyszczony.endswith("%"):
-        oczyszczony = oczyszczony[:-1].strip()
 
-    try:
-        wartosc = parsuj_kwote(oczyszczony)
-    except NieprawidloweDaneError:
-        raise NieprawidloweDaneError(
-            f"„{tekst}” nie jest poprawną wartością procentową. Wpisz liczbę, "
-            "np. „20” albo „20,5”.", kod="kwoty.nieprawidlowa_kwota"
-        )
-    return wartosc / Decimal("100")
+def parsuj_udzial_procent(tekst: str) -> Decimal:
+    """Zamienia napis wpisany jako udział w procentach (np. `"50"`, `"49,5%"`) na liczbę procentów
+    `Decimal` (`50`, `49.5`), bez zamiany na ułamek. Usługa dywidendy przyjmuje udział w procentach
+    i sama przelicza go na punkty bazowe, więc `parsuj_procent` tu nie pasuje."""
+    return _liczba_procentowa(tekst)
 
 
 def formatuj_procent(ulamek: Decimal) -> str:
