@@ -30,7 +30,9 @@ ZAKRES_ETAT = ("emerytalne", "rentowe", "chorobowe", "wypadkowe", "zdrowotne")
 STOPA = Decimal("0.0167")
 
 
-def _wylicz(*, ppk_uczestniczy: bool, wynagrodzenie_chorobowe: str = "0") -> obliczenia.WynikPozycji:
+def _wylicz(
+    *, ppk_uczestniczy: bool, wynagrodzenie_chorobowe: str = "0", ppk_przychod: str = "0"
+) -> obliczenia.WynikPozycji:
     return obliczenia.wylicz(
         brutto=Decimal("6000.00"),
         wynagrodzenie_chorobowe=Decimal(wynagrodzenie_chorobowe),
@@ -44,6 +46,7 @@ def _wylicz(*, ppk_uczestniczy: bool, wynagrodzenie_chorobowe: str = "0") -> obl
         pierwszy_dzien=MIESIAC,
         stawki=STAWKI,
         ppk_uczestniczy=ppk_uczestniczy,
+        ppk_przychod=Decimal(ppk_przychod),
     )
 
 
@@ -53,10 +56,12 @@ def test_stawki_ppk_z_rejestru_1_5_i_2_procent():
 
 
 def test_uczestniczy_6000_wplaty_90_i_120_podstawa_zaliczki_z_pracodawca():
-    wynik = _wylicz(ppk_uczestniczy=True)
+    # Wpłata pracodawcy z tej listy to koszt tej listy, a przychód PPK wchodzi do listy z miesiącem
+    # przekazania (ppk_przychod). Tu przekazanie przypada na miesiąc tej listy: 90 zł w podstawie.
+    wynik = _wylicz(ppk_uczestniczy=True, ppk_przychod="90")
     assert wynik.ppk_pracodawcy == Decimal("90.00")
     assert wynik.ppk_uczestnika == Decimal("120.00")
-    # Podstawa PIT: 6000 − 822,60 (składki społeczne) − 250 (KUP) + 90 (PPK pracodawcy) = 5017,40 → 5017.
+    # Podstawa PIT: 6000 − 822,60 (składki społeczne) − 250 (KUP) + 90 (przychód PPK) = 5017,40 → 5017.
     # Bez PPK było 4927,40 → 4927, więc różnica to dokładnie 90 zł.
     assert wynik.podstawa_pit == Decimal("5017")
     assert wynik.podstawa_pit - _wylicz(ppk_uczestniczy=False).podstawa_pit == Decimal("90")
@@ -65,8 +70,18 @@ def test_uczestniczy_6000_wplaty_90_i_120_podstawa_zaliczki_z_pracodawca():
     # Zdrowotna liczy się z podstawy E/R (art. 81 ust. 1 u.ś.o.z.), a PPK pracodawcy nie wchodzi
     # do podstawy E/R (art. 26 ust. 5 ustawy o PPK), więc zdrowotna zostaje jak bez PPK.
     assert wynik.zdrowotna == _wylicz(ppk_uczestniczy=False).zdrowotna == Decimal("465.97")
-    # Koszt pracodawcy rośnie o wpłatę podstawową 90 zł.
+
+
+def test_wplata_pracodawcy_bez_przychodu_w_tym_miesiacu_nie_wchodzi_do_podstawy():
+    # Wpłata 90 zł jest kosztem tej listy, ale przychód PPK wejdzie w miesiącu przekazania: podstawa
+    # zostaje 4927 (6000 − 822,60 − 250), jak bez PPK, a koszt pracodawcy rośnie o 90 zł.
+    wynik = _wylicz(ppk_uczestniczy=True)
+    assert wynik.ppk_pracodawcy == Decimal("90.00")
+    assert wynik.ppk_przychod == Decimal("0")
+    assert wynik.podstawa_pit == _wylicz(ppk_uczestniczy=False).podstawa_pit == Decimal("4927")
     assert wynik.koszt_pracodawcy - _wylicz(ppk_uczestniczy=False).koszt_pracodawcy == Decimal("90.00")
+    # Bez przychodu PPK w tym miesiącu zaliczka jest niższa o 12 % × 90 = 10,80 → 11 zł, więc netto wyższe o 11 zł niż 4289,43.
+    assert wynik.netto == Decimal("4300.43")
 
 
 def test_nie_uczestniczy_zero_wplat_i_stare_kwoty():

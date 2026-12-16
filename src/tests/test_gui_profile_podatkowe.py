@@ -22,7 +22,7 @@ import sqlite3
 from datetime import date
 
 import pytest
-from PySide6.QtWidgets import QDialog, QMessageBox
+from PySide6.QtWidgets import QDialog, QInputDialog, QMessageBox
 
 from eliczydlo.core import db
 from eliczydlo.core.config import Konfiguracja
@@ -633,3 +633,34 @@ def test_okno_ustawia_metode_kasowa_okresu_zawieszenia(qtbot, watek_gotowy, monk
     conn = db.polacz(sciezka_bazy)
     assert [z.przychody_kasowe for z in uslugi_zawieszenie.lista(conn)] == [True]
     conn.close()
+
+
+def test_okno_zapisuje_podmiot_powiazany_kontrahenta(qtbot, watek_gotowy, monkeypatch):
+    """Przycisk „Podmiot powiązany kontrahenta…” pyta o kod kraju i NIP, potem o tak albo nie, i zapisuje
+    odpowiedź tą samą funkcją co CLI i strona: wiersz `kontrahent_powiazany` pod kluczem jak w KPiR."""
+    cfg, watek, sciezka_bazy = watek_gotowy
+    conn = db.polacz(sciezka_bazy)
+    _zapisz_profil_wprost(conn, obowiazuje_od=date(2026, 1, 1))
+    conn.close()
+
+    ekran = EkranProfilePodatkowe(cfg, watek)
+    qtbot.addWidget(ekran)
+    _pokaz_i_czekaj(qtbot, ekran)
+
+    monkeypatch.setattr(QInputDialog, "getText", lambda *args, **kwargs: ("pl1234567890", True))
+    monkeypatch.setattr(QMessageBox, "exec", lambda self: 0)
+    monkeypatch.setattr(
+        QMessageBox,
+        "clickedButton",
+        lambda self: next(b for b in self.buttons() if b.text() == "Tak"),
+    )
+    ekran._przycisk_podmiot_powiazany.click()
+
+    def _powiazania() -> list[tuple[str, int]]:
+        czytanie = db.polacz(sciezka_bazy)
+        try:
+            return czytanie.execute("SELECT identyfikator, podmiot_powiazany FROM kontrahent_powiazany").fetchall()
+        finally:
+            czytanie.close()
+
+    qtbot.waitUntil(lambda: _powiazania() == [("PL1234567890", 1)], timeout=5000)

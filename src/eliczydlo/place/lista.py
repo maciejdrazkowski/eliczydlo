@@ -18,6 +18,7 @@ from datetime import date
 from decimal import Decimal
 
 from eliczydlo.core.db import wymagany_lastrowid
+from eliczydlo.terminarz.model import termin_wplat_ppk
 
 STATUS_ROBOCZY = "roboczy"
 STATUS_ZATWIERDZONA = "zatwierdzona"
@@ -61,6 +62,7 @@ KWOTY_POZYCJI: tuple[str, ...] = (
     "kup_autorski",
     "ppk_pracodawcy",
     "ppk_uczestnika",
+    "ppk_przychod",
 )
 
 _KOLUMNY_POZYCJI = (
@@ -89,6 +91,10 @@ class ListaPlac:
     kpir_wpis_zlecenia_id: int | None
     dekret_id: int | None
     zatwierdzono_dnia: date | None = None
+    #: Dzień przekazania wpłat PPK pracodawcy tej listy do instytucji finansowej; None znaczy termin z ustawy.
+    data_przekazania_ppk: date | None = None
+    #: Lista liczona według zasad od migracji 0217: przychód PPK wchodzi w miesiącu przekazania.
+    ppk_od_nastepnego: bool = False
 
 
 @dataclass(frozen=True)
@@ -124,6 +130,8 @@ class PozycjaListy:
     kup_autorski: Decimal
     ppk_pracodawcy: Decimal
     ppk_uczestnika: Decimal
+    #: Przychód PPK tej pozycji w miesiącu wypłaty tej listy (wpłaty PPK z przekazań, a dla list sprzed 0217 własna wpłata).
+    ppk_przychod: Decimal
 
     kod_tytulu: str | None
     #: Data rachunku zlecenia albo zarządu (dowód kosztu w KPiR); None, gdy nie wpisano.
@@ -142,8 +150,8 @@ def wstaw_liste(
     nieobecnosci: str = "brak",
 ) -> int:
     kursor = conn.execute(
-        "INSERT INTO lista_plac (miesiac_naleznosci, data_wyplaty, numer, nieobecnosci) "
-        "VALUES (?, ?, ?, ?)",
+        "INSERT INTO lista_plac (miesiac_naleznosci, data_wyplaty, numer, nieobecnosci, ppk_od_nastepnego) "
+        "VALUES (?, ?, ?, ?, 1)",
         (miesiac_naleznosci, data_wyplaty.isoformat(), numer.strip(), nieobecnosci),
     )
     return wymagany_lastrowid(kursor)
@@ -161,12 +169,15 @@ def _z_wiersza_listy(w: tuple) -> ListaPlac:
         kpir_wpis_zlecenia_id=None if w[7] is None else int(w[7]),
         dekret_id=None if w[8] is None else int(w[8]),
         zatwierdzono_dnia=None if w[9] is None else date.fromisoformat(w[9]),
+        data_przekazania_ppk=None if w[10] is None else date.fromisoformat(w[10]),
+        ppk_od_nastepnego=bool(w[11]),
     )
 
 
 _SQL_LISTY = (
     "SELECT id, miesiac_naleznosci, data_wyplaty, numer, status, nieobecnosci, "
-    "kpir_wpis_pracownikow_id, kpir_wpis_zlecenia_id, dekret_id, zatwierdzono_dnia FROM lista_plac"
+    "kpir_wpis_pracownikow_id, kpir_wpis_zlecenia_id, dekret_id, zatwierdzono_dnia, "
+    "data_przekazania_ppk, ppk_od_nastepnego FROM lista_plac"
 )
 
 
@@ -303,7 +314,7 @@ def narastajaco_osoby(
     # Suma kwot dziesiętnych idzie w Pythonie: SUM() w SQLite zamienia
     # teksty na liczby binarne i grosze mogłyby się rozjechać.
     wiersze = conn.execute(
-        "SELECT p.brutto, p.zasilek_platnika, p.ppk_pracodawcy, p.podstawa_er "
+        "SELECT p.brutto, p.zasilek_platnika, p.ppk_przychod, p.podstawa_er "
         "FROM pozycja_listy_plac AS p JOIN lista_plac AS l ON l.id = p.lista_plac_id "
         "WHERE l.status = 'zatwierdzona' "
         f"AND substr(l.{wedlug}, 1, 4) = ? "
@@ -427,6 +438,58 @@ def wplaty_ppk_po_miesiacu_wyplaty(conn: sqlite3.Connection) -> dict[str, Decima
         okres = str(data_wyplaty)[:7]
         sumy[okres] = sumy.get(okres, Decimal(0)) + Decimal(pracodawcy) + Decimal(uczestnika)
     return {okres: suma for okres, suma in sumy.items() if suma > 0}
+
+
+def miesiac_przychodu_ppk_wg_dat(data_wyplaty: date, data_przekazania: date | None) -> str:
+    """Miesiąc ('RRRR-MM'), w którym przychód z wpłaty PPK pracodawcy trafia do listy płac: przychód
+    powstaje, gdy wpłatę przekazano do instytucji finansowej (art. 11 ust. 1 i art. 12 ust. 1 ustawy
+    o PIT). Bez dnia przekazania przyjmuje się termin z ustawy o PPK (art. 28 ust. 4): 15. dnia
+    miesiąca po wypłacie, czyli miesiąc następny po wypłacie."""
+    if data_przekazania is not None:
+        return data_przekazania.strftime("%Y-%m")
+    return termin_wplat_ppk(data_wyplaty.strftime("%Y-%m")).data.strftime("%Y-%m")
+
+
+def miesiac_przychodu_ppk(lista: ListaPlac) -> str:
+    return miesiac_przychodu_ppk_wg_dat(lista.data_wyplaty, lista.data_przekazania_ppk)
+
+
+def przychod_ppk_z_przekazan(conn: sqlite3.Connection, okres: str) -> dict[int, Decimal]:
+    """Przychód PPK, który zatwierdzone listy wnoszą do miesiąca `okres` ('RRRR-MM'), per umowa:
+    suma wpłat PPK pracodawcy z pozycji list, których miesiąc przychodu to `okres`. Listy sprzed
+    migracji 0217 się nie liczą: ich przychód już jest w miesiącu wypłaty."""
+    wiersze = conn.execute(
+        "SELECT l.data_wyplaty, l.data_przekazania_ppk, p.umowa_placowa_id, p.ppk_pracodawcy "
+        "FROM pozycja_listy_plac AS p JOIN lista_plac AS l ON l.id = p.lista_plac_id "
+        "WHERE l.status = ? AND l.ppk_od_nastepnego = 1 AND CAST(p.ppk_pracodawcy AS REAL) > 0",
+        (STATUS_ZATWIERDZONA,),
+    ).fetchall()
+    suma: dict[int, Decimal] = {}
+    for wyplata, przekazanie, umowa_id, ppk in wiersze:
+        miesiac = miesiac_przychodu_ppk_wg_dat(
+            date.fromisoformat(wyplata), None if przekazanie is None else date.fromisoformat(przekazanie)
+        )
+        if miesiac == okres:
+            suma[int(umowa_id)] = suma.get(int(umowa_id), Decimal(0)) + Decimal(ppk)
+    return suma
+
+
+def pozycja_z_przychodem_ppk_w_innej_liscie(
+    conn: sqlite3.Connection, umowa_id: int, okres: str, *, lista_id: int
+) -> bool:
+    """Czy umowa ma już pozycję z przychodem PPK w innej liście z wypłatą w `okres`. Przychód
+    z jednej wpłaty wchodzi do jednej listy, więc druga pozycja tej umowy w tym miesiącu go nie dostaje."""
+    w = conn.execute(
+        "SELECT 1 FROM pozycja_listy_plac AS p JOIN lista_plac AS l ON l.id = p.lista_plac_id "
+        "WHERE p.umowa_placowa_id = ? AND l.id <> ? AND substr(l.data_wyplaty, 1, 7) = ? "
+        "AND CAST(p.ppk_przychod AS REAL) > 0 LIMIT 1",
+        (umowa_id, lista_id, okres),
+    ).fetchone()
+    return w is not None
+
+
+def ustaw_przekazanie_ppk(conn: sqlite3.Connection, lista_id: int, dnia: date) -> None:
+    conn.execute("UPDATE lista_plac SET data_przekazania_ppk = ? WHERE id = ?", (dnia.isoformat(), lista_id))
 
 
 @dataclass(frozen=True)

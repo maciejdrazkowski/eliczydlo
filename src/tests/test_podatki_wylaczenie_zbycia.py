@@ -795,3 +795,152 @@ def test_koszt_w_zawieszeniu_bez_odpowiedzi_odmawia(conn: sqlite3.Connection):
         _domknij_rok_i_wylicz(conn)
 
     assert blad.value.kod == "podatki.zawieszenie_metoda_kasowa_nierozstrzygnieta"
+
+
+def _faktura(
+    conn: sqlite3.Connection,
+    faktura_id: int,
+    *,
+    seria: str = "FV",
+    data_wystawienia: str,
+    data_sprzedazy: str,
+    usluga_budowlana: int = 0,
+) -> None:
+    """Faktura sprzedaży z rejestru programu, na którą wskazuje wpis KPiR (`zrodlo_id`)."""
+    conn.execute(
+        "INSERT INTO faktura_sprzedazy (id, numer, rok, nr_w_roku, seria, data_wystawienia, "
+        "data_sprzedazy, usluga_budowlana) VALUES (?, ?, 2026, ?, ?, ?, ?, ?)",
+        (
+            faktura_id,
+            f"{seria}/2026/{faktura_id}",
+            faktura_id,
+            seria,
+            data_wystawienia,
+            data_sprzedazy,
+            usluga_budowlana,
+        ),
+    )
+
+
+def _sprzedaz_z_faktury(conn: sqlite3.Connection, dzien: date, kwota: str, faktura_id: int) -> int:
+    """Sprzedaż dla przedsiębiorcy z NIP (kol. 5 „PL1234567890”), zaksięgowana z faktury."""
+    return kpir_model.zaksieguj_przychod(
+        conn,
+        rok=2026,
+        miesiac=dzien.strftime("%Y-%m"),
+        data_zdarzenia=dzien,
+        kraj_kontrahenta="PL",
+        nip_kontrahenta="1234567890",
+        nazwa_kontrahenta="Klient sp. z o.o.",
+        opis=f"Faktura FV/2026/{faktura_id}",
+        kwota_netto=Decimal(kwota),
+        nip_pracodawcow=[],
+        zrodlo_id=faktura_id,
+    )
+
+
+def _powiazanie(conn: sqlite3.Connection, podmiot_powiazany: int) -> None:
+    conn.execute(
+        "INSERT INTO kontrahent_powiazany (identyfikator, podmiot_powiazany) VALUES (?, ?)",
+        ("PL1234567890", podmiot_powiazany),
+    )
+
+
+def _zawieszenie_z_sprzedaza_wrzesniowa(conn: sqlite3.Connection, faktura: dict) -> None:
+    """Przychód sierpnia 100 000,00 poza zawieszeniem i sprzedaż 5 000,00 z 10.09.2026 w zawieszeniu
+    (od 1 do 30.09). Podstawa bez wyłączeń: 105 000,00. Odpowiedź „tak” (metoda kasowa)."""
+    _zawieszenie_wrzesien(conn)
+    _przychod(conn, "2026-08", date(2026, 8, 10), "100000", "Usługi sierpniowe")
+    _faktura(conn, 1, **faktura)
+    _sprzedaz_z_faktury(conn, date(2026, 9, 10), "5000", 1)
+    conn.execute("UPDATE okres_zawieszenia SET przychody_kasowe = 1")
+
+
+_FAKTURA_W_TERMINIE = {"data_wystawienia": "2026-09-15", "data_sprzedazy": "2026-09-10"}
+
+
+def test_tak_sprzedaz_niepowiazanemu_przedsiebiorcy_z_faktura_w_terminie_zostaje_w_podstawie(
+    conn: sqlite3.Connection,
+):
+    # Ręcznie: 100 000,00 (sierpień) + 5 000,00 (sprzedaż 10.09, faktura 15.09 przed terminem
+    # 15.10 z art. 106i ust. 1 VAT) = 105 000,00. Kontrahent niepowiązany (0): art. 14c ust. 5
+    # pkt 1 nie wyłącza, więc przychód zostaje w podstawie przy „tak”.
+    _zawieszenie_z_sprzedaza_wrzesniowa(conn, _FAKTURA_W_TERMINIE)
+    _powiazanie(conn, 0)
+
+    assert _domknij_rok_i_wylicz(conn).roczna_podstawa == Decimal("105000.00")
+
+
+def test_tak_sprzedaz_w_ostatnim_dniu_terminu_faktury_zostaje_w_podstawie(conn: sqlite3.Connection):
+    # Ręcznie: termin z art. 106i ust. 1 VAT dla dostawy w 09.2026 to 15.10.2026, włącznie.
+    _zawieszenie_z_sprzedaza_wrzesniowa(
+        conn, {"data_wystawienia": "2026-10-15", "data_sprzedazy": "2026-09-10"}
+    )
+    _powiazanie(conn, 0)
+
+    assert _domknij_rok_i_wylicz(conn).roczna_podstawa == Decimal("105000.00")
+
+
+def test_tak_sprzedaz_podmiotowi_powiazanemu_wychodzi_z_podstawy(conn: sqlite3.Connection):
+    # Ręcznie: 105 000,00 − 5 000,00 = 100 000,00. Art. 14c ust. 5 pkt 1 PIT: metoda kasowa nie
+    # ma zastosowania do transakcji z podmiotem powiązanym, więc przychód wychodzi jak przy „nie”.
+    _zawieszenie_z_sprzedaza_wrzesniowa(conn, _FAKTURA_W_TERMINIE)
+    _powiazanie(conn, 1)
+
+    assert _domknij_rok_i_wylicz(conn).roczna_podstawa == Decimal("100000.00")
+
+
+def test_tak_sprzedaz_bez_odpowiedzi_o_powiazaniu_odmawia_z_poleceniem(conn: sqlite3.Connection):
+    _zawieszenie_z_sprzedaza_wrzesniowa(conn, _FAKTURA_W_TERMINIE)
+
+    with pytest.raises(PodatkiError) as blad:
+        _domknij_rok_i_wylicz(conn)
+
+    assert blad.value.kod == "podatki.zawieszenie_kasowe_nieustalone"
+    assert "2026-09-10, kontrahent PL1234567890, przychód" in str(blad.value)
+    assert "(brak odpowiedzi, czy kontrahent jest podmiotem powiązanym" in str(blad.value)
+    assert (
+        "podatki zawieszenie kontrahent-powiazany --identyfikator PL1234567890 "
+        "--podmiot-powiazany tak|nie"
+    ) in str(blad.value)
+    assert "podatki zawieszenie ustaw-kasowe --id 1 --przychody-kasowe nie" in str(blad.value)
+
+
+def test_tak_faktura_po_terminie_wychodzi_bez_pytania_o_powiazanie(conn: sqlite3.Connection):
+    # Faktura 16.10.2026 po terminie 15.10: przychód nie spełnia art. 14c ust. 4 pkt 2 PIT, więc
+    # wychodzi z podstawy bez względu na powiązanie. Program nie pyta o nie, bo odpowiedź o
+    # powiązaniu nie zmienia wyniku. Podstawa = 105 000,00 − 5 000,00 = 100 000,00.
+    _zawieszenie_z_sprzedaza_wrzesniowa(
+        conn, {"data_wystawienia": "2026-10-16", "data_sprzedazy": "2026-09-10"}
+    )
+
+    assert _domknij_rok_i_wylicz(conn).roczna_podstawa == Decimal("100000.00")
+
+
+def test_tak_sprzedaz_budowlana_liczy_termin_30_dni(conn: sqlite3.Connection):
+    # Usługa budowlana (art. 106i ust. 3 pkt 1 VAT): faktura w ciągu 30 dni od wykonania, czyli
+    # do 10.10.2026. Faktura 12.10 spełnia zasadę ogólną (15.10), a nie spełnia tej reguły.
+    # Podstawa = 105 000,00 − 5 000,00 = 100 000,00.
+    _zawieszenie_z_sprzedaza_wrzesniowa(
+        conn,
+        {"data_wystawienia": "2026-10-12", "data_sprzedazy": "2026-09-10", "usluga_budowlana": 1},
+    )
+    _powiazanie(conn, 0)
+
+    assert _domknij_rok_i_wylicz(conn).roczna_podstawa == Decimal("100000.00")
+
+
+def test_tak_faktura_zaliczkowa_odmawia_bo_jej_termin_ma_inna_regule(conn: sqlite3.Connection):
+    # Faktura zaliczkowa (ZAL) ma termin z art. 106i ust. 2 VAT, czyli od daty zapłaty, której
+    # program nie zna. Odmowa, a nie liczenie z terminu z ust. 1.
+    _zawieszenie_wrzesien(conn)
+    _faktura(conn, 1, seria="ZAL", data_wystawienia="2026-09-15", data_sprzedazy="2026-09-10")
+    _sprzedaz_z_faktury(conn, date(2026, 9, 10), "5000", 1)
+    conn.execute("UPDATE okres_zawieszenia SET przychody_kasowe = 1")
+    _powiazanie(conn, 0)
+
+    with pytest.raises(PodatkiError) as blad:
+        _domknij_rok_i_wylicz(conn)
+
+    assert blad.value.kod == "podatki.zawieszenie_kasowe_nieustalone"
+    assert "faktura zaliczkowa" in str(blad.value)

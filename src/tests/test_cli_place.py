@@ -346,11 +346,37 @@ def test_dzielo_z_kup_tworcy_bez_skladek_przez_cli(repo, monkeypatch):
         repo, monkeypatch, PESEL_ANNA,
         "--imie", "Anna", "--nazwisko", "Testowa", "--rodzaj", "umowa_o_dzielo",
         "--od", "2027-01-01", "--kup", "tworca", "--pit2", "nie", "--ppk", "nie_uczestniczy",
+        "--dzielo-na-rzecz-pracodawcy", "nie",
     ) == 0
     assert [tuple(w) for w in _zapytaj(repo, "SELECT rodzaj, kup, kod_tytulu FROM umowa_placowa")] == [
         ("umowa_o_dzielo", "tworca", None)
     ]
     assert _zapytaj(repo, "SELECT COUNT(*) FROM zakres_skladek_umowy")[0][0] == 0
+
+
+def test_dzielo_bez_odpowiedzi_o_pracodawce_odmawia_przez_cli(repo, monkeypatch, capsys):
+    assert _dodaj_umowe(
+        repo, monkeypatch, PESEL_ANNA,
+        "--imie", "Anna", "--nazwisko", "Testowa", "--rodzaj", "umowa_o_dzielo",
+        "--od", "2027-01-01", "--kup", "tworca", "--pit2", "nie", "--ppk", "nie_uczestniczy",
+    ) == 1
+    assert "na rzecz własnego pracodawcy" in capsys.readouterr().out
+    assert _zapytaj(repo, "SELECT COUNT(*) FROM umowa_placowa")[0][0] == 0
+
+
+def test_skoryguj_dzielo_ustawia_odpowiedz_o_pracodawce_przez_cli(repo, monkeypatch):
+    assert _dodaj_umowe(
+        repo, monkeypatch, PESEL_ANNA,
+        "--imie", "Anna", "--nazwisko", "Testowa", "--rodzaj", "umowa_o_dzielo",
+        "--od", "2027-01-01", "--kup", "tworca", "--pit2", "nie", "--ppk", "nie_uczestniczy",
+        "--dzielo-na-rzecz-pracodawcy", "nie",
+    ) == 0
+    assert _uruchom(
+        repo, "place", "umowa", "skoryguj", "--id", "1", "--rodzaj", "umowa_o_dzielo",
+        "--od", "2027-01-01", "--kup", "tworca", "--pit2", "nie", "--ppk", "nie_uczestniczy",
+        "--dzielo-na-rzecz-pracodawcy", "tak",
+    ) == 0
+    assert [tuple(w) for w in _zapytaj(repo, "SELECT dzielo_na_rzecz_pracodawcy FROM umowa_placowa")] == [(1,)]
 
 
 def test_pit2_platnikow_bez_oswiadczenia_odmawia(repo, monkeypatch, capsys):
@@ -502,6 +528,38 @@ def test_zwolnienie_art21_152_154_przez_cli_zapisuje_i_kasuje(repo, monkeypatch,
     assert "co najmniej 4" in capsys.readouterr().out
     assert _uruchom(repo, "place", "umowa", "zwolnienie", "--id", str(umowa_id)) == 0
     assert _zapytaj(repo, "SELECT COUNT(*) FROM umowa_zwolnienie_art21")[0][0] == 0
+
+
+def test_przekazanie_ppk_listy_przez_cli_odmawia_przed_zatwierdzeniem_i_w_miesiacu_wyplaty(
+    repo, monkeypatch, capsys
+):
+    """Dzień przekazania PPK idzie przez to samo polecenie co okno i strona. Na roboczej liście odmowa,
+    przekazanie w miesiącu wypłaty to odmowa (przychód wpadłby do policzonej listy), dzień w miesiącu
+    po wypłacie zapisuje się w bazie."""
+    assert _dodaj_umowe(
+        repo, monkeypatch, PESEL_ANNA,
+        "--imie", "Anna", "--nazwisko", "Testowa", "--rodzaj", "umowa_o_prace", "--wymiar-etatu", "1/1",
+        "--od", "2026-01-01", "--kod", "011000", "--kup", "podstawowe",
+        "--pit2", "tak", "--ppk", "uczestniczy",
+    ) == 0
+    assert _uruchom(
+        repo, "place", "stopa-wypadkowa", "dodaj",
+        "--od", "2026-01-01", "--stopa", "1,67", "--podstawa", "art. 28 ust. 1 ustawy wypadkowej",
+    ) == 0
+    assert _uruchom(
+        repo, "place", "lista", "utworz",
+        "--miesiac", "2026-12", "--data-wyplaty", "2026-12-31", "--numer", "12/2026",
+    ) == 0
+    assert _uruchom(
+        repo, "place", "lista", "pozycja", "--lista", "1", "--umowa", "1", "--brutto", "10000,00",
+    ) == 0
+    assert _uruchom(repo, "place", "lista", "przekazanie-ppk", "--lista", "1", "--data", "2027-01-10") == 1
+    assert "nie jest zatwierdzona" in capsys.readouterr().out
+    assert _uruchom(repo, "place", "lista", "zatwierdz", "--lista", "1") == 0
+    assert _uruchom(repo, "place", "lista", "przekazanie-ppk", "--lista", "1", "--data", "2026-12-20") == 1
+    assert "miesiącu wypłaty" in capsys.readouterr().out
+    assert _uruchom(repo, "place", "lista", "przekazanie-ppk", "--lista", "1", "--data", "2027-01-10") == 0
+    assert _zapytaj(repo, "SELECT data_przekazania_ppk FROM lista_plac")[0][0] == "2027-01-10"
 
 
 def test_samochod_odplatnosc_na_pozycji_przez_cli_zmniejsza_nature(repo, monkeypatch, capsys):
