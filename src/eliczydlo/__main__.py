@@ -4364,19 +4364,16 @@ def _polecenie_kontrahenci_do_zaplaty(args: argparse.Namespace) -> int:
     Przy każdej pozycji wypisana jest GOTOWA komenda sprawdzenia. Lista,
     która mówi wyłącznie „masz problem", zostawia właściciela ze składaniem
     argumentów z ręki — a to jest dokładnie ten moment, w którym
-    sprawdzenie zostaje odłożone „na później" i nie odbywa się wcale."""
-    from eliczydlo.bank import dopasowanie as bank_dopasowanie
+    sprawdzenie zostaje odłożone „na później" i nie odbywa się wcale.
+    Tytuł przelewu i komunikat MPP składa `uslugi.kontrahenci.do_zaplaty`
+    (ta sama lista w oknie i na stronie)."""
     from eliczydlo.core.kwoty import formatuj_kwote
     from eliczydlo.uslugi import kontrahenci as uslugi_kontrahenci
 
     data_platnosci = date.fromisoformat(args.data) if args.data else date.today()
     cfg, conn = _otworz_baze(args)
     try:
-        pozycje = uslugi_kontrahenci.faktury_wymagajace_sprawdzenia(conn)
-        komunikaty = {
-            p.faktura_zakupu_id: _komunikat_mpp_albo_powod(conn, p.faktura_zakupu_id, data_platnosci)
-            for p in pozycje
-        }
+        pozycje = uslugi_kontrahenci.do_zaplaty(conn, data_platnosci)
     finally:
         conn.close()
 
@@ -4389,42 +4386,25 @@ def _polecenie_kontrahenci_do_zaplaty(args: argparse.Namespace) -> int:
 
     print(f"Faktury do zapłaty wymagające sprawdzenia rachunku: {len(pozycje)}")
     for pozycja in pozycje:
+        faktura = pozycja.faktura
         print()
-        print(
-            f"  {pozycja.numer_faktury} — {pozycja.sprzedawca_nazwa} "
-            f"(NIP {pozycja.sprzedawca_nip})"
-        )
-        print(
-            f"    brutto {formatuj_kwote(pozycja.brutto)} zł, "
-            f"wystawiona {pozycja.data_wystawienia}"
-        )
+        print(f"  {faktura.numer_faktury} — {faktura.sprzedawca_nazwa} (NIP {faktura.sprzedawca_nip})")
+        print(f"    brutto {formatuj_kwote(faktura.brutto)} zł, wystawiona {faktura.data_wystawienia}")
         print(
             "    kontrahenci sprawdz-rachunek "
-            f"--nip {pozycja.sprzedawca_nip} "
-            f"--faktura {pozycja.faktura_zakupu_id} "
-            f"--kwota {pozycja.brutto} --rachunek NUMER_RACHUNKU_Z_FAKTURY"
+            f"--nip {faktura.sprzedawca_nip} "
+            f"--faktura {faktura.faktura_zakupu_id} "
+            f"--kwota {faktura.brutto} --rachunek NUMER_RACHUNKU_Z_FAKTURY"
         )
-        if pozycja.nr_ksef:
-            # Ta sama funkcja składa tytuł przy dopasowaniu wyciągu
-            # (reguła twarda 4); od 1.01.2027 numer KSeF w tytule
-            # przelewu za fakturę ustrukturyzowaną jest obowiązkiem
-            # (art. 108g ustawy o VAT).
+        if pozycja.tytul_przelewu is not None:
             print(
-                "    tytuł przelewu: "
-                + bank_dopasowanie.tytul_przelewu_za_fakture_zakupu(
-                    pozycja.nr_ksef, pozycja.numer_faktury
-                )
-                + " (numer KSeF w tytule obowiązkowy od 1.01.2027, "
-                "art. 108g ustawy o VAT)"
+                f"    tytuł przelewu: {pozycja.tytul_przelewu} "
+                "(numer KSeF w tytule obowiązkowy od 1.01.2027, art. 108g ustawy o VAT)"
             )
         else:
-            print(
-                "    numer KSeF: brak — faktura spoza KSeF, tytuł przelewu "
-                "bez numeru KSeF"
-            )
-        komunikat = komunikaty[pozycja.faktura_zakupu_id]
-        if komunikat is not None:
-            print("    " + komunikat)
+            print("    numer KSeF: brak — faktura spoza KSeF, tytuł przelewu bez numeru KSeF")
+        if pozycja.komunikat_mpp is not None:
+            print("    " + pozycja.komunikat_mpp)
     return 0
 
 
@@ -4485,16 +4465,38 @@ def _polecenie_kontrahenci_zaplata_bez_rachunku(args: argparse.Namespace) -> int
     return 0
 
 
-def _komunikat_mpp_albo_powod(conn: sqlite3.Connection, faktura_zakupu_id: int, data_platnosci: date) -> str | None:
-    """Komunikat MPP dla faktury z P_18A = 1; dla P_18A = 2 None. Gdy P_18A
-    nie da się ustalić, zwraca wyjaśnienie zamiast komunikatu: lista ma pokazać,
-    dlaczego komunikatu nie ma, a nie go zgadywać."""
-    from eliczydlo.bank import przelew_mpp as bank_przelew_mpp
+def _polecenie_kurs_uzupelnij(args: argparse.Namespace) -> int:
+    """`kurs uzupelnij --faktura ID (--z-nbp | --kurs K --tabela T)`: uzupełnia kurs NBP
+    faktury zakupu w walucie, której odbiór z KSeF go nie zapisał. Okno i strona wołają
+    tę samą funkcję (`klienci.polecenia.uzupelnij_kurs_zakupu`)."""
+    from eliczydlo.bledy import NieprawidloweDaneError
+    from eliczydlo.klienci import polecenia
 
+    cfg, conn = _otworz_baze(args)
     try:
-        return bank_przelew_mpp.komunikat_mpp_dla_faktury(conn, faktura_zakupu_id, data_platnosci)
-    except BankError as blad:
-        return f"komunikat MPP nie powstaje: {blad}"
+        wynik = polecenia.uzupelnij_kurs_zakupu(
+            cfg,
+            conn,
+            args.faktura,
+            kontekst=_kontekst(cfg, "kurs uzupelnij"),
+            kurs=args.kurs,
+            tabela=args.tabela,
+            z_nbp=args.z_nbp,
+        )
+    except NieprawidloweDaneError as e:
+        print(f"BŁĄD: {e}")
+        return 1
+    finally:
+        conn.close()
+    kurs = str(wynik.kurs).replace(".", ",")
+    zrodlo = (
+        f"z NBP, tabela {wynik.tabela} z dnia {wynik.data_publikacji.isoformat()}"
+        if wynik.zrodlo == "nbp"
+        else f"wpisany ręcznie, tabela {wynik.tabela}"
+    )
+    print(f"Uzupełniono kurs faktury {wynik.numer_faktury}: {kurs} ({zrodlo}).")
+    print(f"  netto w złotych dla KPiR: {wynik.netto_pln} zł")
+    return 0
 
 
 def _polecenie_kurs_nbp(
@@ -16054,6 +16056,20 @@ def _uruchom(argv: list[str] | None = None) -> int:
         "kurs", help="kursy średnie NBP do przepisania do faktur walutowych"
     )
     kurs_sub = kurs_parser.add_subparsers(dest="kurs_polecenie")
+    uzupelnij_parser = kurs_sub.add_parser(
+        "uzupelnij",
+        help="uzupełnij kurs NBP faktury zakupu, którego odbiór z KSeF nie pobrał (NBP nie odpowiedział)",
+    )
+    uzupelnij_parser.add_argument("--faktura", type=int, required=True, metavar="ID", help="id faktury zakupu")
+    uzupelnij_parser.add_argument(
+        "--z-nbp",
+        action="store_true",
+        help="pobierz kurs z NBP z ostatniego dnia roboczego przed wystawieniem faktury",
+    )
+    uzupelnij_parser.add_argument("--kurs", default=None, metavar="KURS", help="kurs wpisany z tab NBP, np. 4,3100")
+    uzupelnij_parser.add_argument(
+        "--tabela", default=None, metavar="TABELA", help="numer tabeli NBP, np. 173/A/NBP/2026"
+    )
     nbp_parser = kurs_sub.add_parser(
         "nbp",
         help="kurs tabeli A z ostatniego dnia roboczego poprzedzającego podany dzień "
@@ -18118,6 +18134,8 @@ def _uruchom(argv: list[str] | None = None) -> int:
     ):
         return _polecenie_kontrahenci_zaplata_bez_rachunku(args)
 
+    if args.polecenie == "kurs" and getattr(args, "kurs_polecenie", None) == "uzupelnij":
+        return _polecenie_kurs_uzupelnij(args)
     if args.polecenie == "kurs" and getattr(args, "kurs_polecenie", None) == "nbp":
         return _polecenie_kurs_nbp(args)
     if args.polecenie == "kontrahenci" and (

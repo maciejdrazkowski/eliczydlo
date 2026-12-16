@@ -88,6 +88,10 @@ class WierszFakturyZakupu:
     #: 'ksef' albo 'poza_ksef' (import usług, migracja 0050): druga nie ma
     #: pliku XML, więc ekran nie pokazuje „Pobierz XML".
     zrodlo: str = "ksef"
+    #: Waluta faktury (`PLN` albo kod ISO). Pusta tylko w starych wierszach bez kolumny.
+    waluta: str = "PLN"
+    #: Kurs NBP z kolumny `kurs_nbp` (migracja 0050), `None` gdy brak. Dla PLN zawsze `None`.
+    kurs_nbp: str | None = None
 
 
 def faktury_zakupu_roku(conn: sqlite3.Connection, rok: int) -> tuple[WierszFakturyZakupu, ...]:
@@ -112,7 +116,7 @@ def faktury_zakupu_roku(conn: sqlite3.Connection, rok: int) -> tuple[WierszFaktu
                f.sprzedawca_nazwa, f.data_wystawienia, f.data_trwalego_zapisu,
                f.netto, f.vat, f.brutto, f.status_walidacji_xsd,
                f.status_ksiegowania, f.sciezka_xml,
-               f.zrodlo, p.powod AS powod_pominiecia
+               f.zrodlo, f.waluta, f.kurs_nbp, p.powod AS powod_pominiecia
           FROM faktura_zakupu AS f
           LEFT JOIN pominiecie_faktury_zakupu AS p
                  ON p.faktura_zakupu_id = f.id
@@ -150,6 +154,8 @@ def faktury_zakupu_roku(conn: sqlite3.Connection, rok: int) -> tuple[WierszFaktu
             pominieta=bool(w["powod_pominiecia"]),
             powod_pominiecia=w["powod_pominiecia"] or "",
             zrodlo=w["zrodlo"],
+            waluta=w["waluta"],
+            kurs_nbp=w["kurs_nbp"],
         )
         for w in wiersze
     )

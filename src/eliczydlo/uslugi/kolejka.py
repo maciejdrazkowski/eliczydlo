@@ -66,6 +66,7 @@ RODZAJE: frozenset[str] = frozenset(
         "kontrahent_vies_sprawdz",
         "rachunek_dostawcy_sprawdz",
         "kurs_nbp_pobierz",
+        "faktura_kurs_uzupelnij",
         "srodek_przyjmij",
         "cit_stawka_potwierdz",
         "backup_wyslij",
@@ -193,6 +194,13 @@ PARAMETRY: dict[str, dict[str, str]] = {
         "kwota": "kwota?",
     },
     "kurs_nbp_pobierz": {"waluta": "str", "na_dzien": "data?"},
+    # Odczyt kursu z NBP idzie przez sieć, więc zapis kursu do faktury też idzie przez kolejkę.
+    "faktura_kurs_uzupelnij": {
+        "faktura_zakupu_id": "int",
+        "kurs": "str?",
+        "tabela": "str?",
+        "z_nbp": "bool?",
+    },
     # Metoda jednorazowa liczy limit z kursu euro z NBP (art. 22k ust. 12), więc przyjęcie idzie z sieci.
     "srodek_przyjmij": {
         "nazwa": "str",

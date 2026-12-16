@@ -306,6 +306,57 @@ def pobierz_kurs_nbp(
     return fragment_zadania(request, zadanie)
 
 
+@router.post("/faktury-zakup/{faktura_id}/kurs")
+def uzupelnij_kurs(
+    request: Request,
+    faktura_id: int,
+    token_operacji: str = Form(""),
+    tryb: str = Form(""),
+    kurs: str = Form(""),
+    tabela: str = Form(""),
+) -> Response:
+    """Uzupełnienie kursu NBP faktury zakupu w walucie (K2.3). `tryb` = `reczny`: kurs i tabela
+    z formularza, zapis od razu jak w CLI. `tryb` = `nbp`: kurs z NBP idzie przez kolejkę
+    (strona nie ma sieci), a zapis robi worker tą samą funkcją. Puste pole kursu nie jest zgadywane."""
+    if tryb == "nbp":
+        token = operacje.sprawdz_token(token_operacji)
+        with otworz(request, EKRAN) as kon:
+            try:
+                zadanie = kolejka.zlec(
+                    kon.conn,
+                    token,
+                    "faktura_kurs_uzupelnij",
+                    {"faktura_zakupu_id": faktura_id, "z_nbp": True},
+                    kontekst=kon.kontekst(f"strona: kurs NBP faktury zakupu id {faktura_id}"),
+                )
+            except KolejkaError as blad:
+                status = 409 if blad.kod == "kolejka.konflikt_tokenu" else 400
+                return fragment_zadania(request, None, blad=str(blad), status=status)
+        return fragment_zadania(request, zadanie)
+    if tryb != "reczny":
+        raise HTTPException(status_code=400, detail="Kurs: wybierz tryb nbp albo reczny.")
+    kurs_napis = kurs.strip() or None
+    tabela_napis = tabela.strip() or None
+    with otworz(request, EKRAN) as kon:
+
+        def wykonaj() -> dict[str, Any]:
+            wynik = polecenia.uzupelnij_kurs_zakupu(
+                kon.cfg,
+                kon.conn,
+                faktura_id,
+                kontekst=kon.kontekst(f"strona: ręczny kurs faktury zakupu id {faktura_id}"),
+                kurs=kurs_napis,
+                tabela=tabela_napis,
+            )
+            return {
+                "wynik": f"Uzupełniono kurs faktury {wynik.numer_faktury}: {wynik.kurs} (tabela {wynik.tabela}). "
+                f"Netto w złotych dla KPiR: {wynik.netto_pln} zł."
+            }
+
+        wynik, stan = operacje.jednorazowo(kon.ust, f"zakup_kurs:{faktura_id}", token_operacji, wykonaj)
+    return odpowiedz_operacji(request, "Uzupełnienie kursu", wynik, stan)
+
+
 @router.post("/faktury-zakup/zagraniczna")
 def dodaj_zagraniczna(
     request: Request,
@@ -453,6 +504,10 @@ def szczegoly(request: Request, faktura_id: int) -> Response:
                 for z in polecenia.zakupy_do_ksiegowania(kon.cfg, kon.conn)
             ),
             "miesiac": w.data_wystawienia[:7],
+            "waluta": w.waluta,
+            # Kurs potrzebny tylko w walucie obcej; brak kursu to pole do uzupełnienia.
+            "bez_kursu": w.waluta != "PLN" and w.kurs_nbp is None,
+            "kurs_nbp": w.kurs_nbp or "",
         }
         ksiegi_handlowe = dostepny(TOR_KSIEGI_HANDLOWE, kon.cfg)
         kpir = dostepny(TOR_KPIR, kon.cfg)
@@ -497,6 +552,8 @@ def szczegoly(request: Request, faktura_id: int) -> Response:
             "token_pomin": operacje.nowy_token(),
             "token_reprezentacja": operacje.nowy_token(),
             "token_cofnij": operacje.nowy_token(),
+            "token_kurs": operacje.nowy_token(),
+            "token_kurs_nbp": operacje.nowy_token(),
         },
     )
 

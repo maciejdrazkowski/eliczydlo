@@ -718,6 +718,18 @@ def zaliczki_do_rozliczenia(
     return tuple(wynik)
 
 
+def _ostrzezenie_zapisu_przychodu(dane: DaneFaktury, kpir_wpis_id: int | None) -> str | None:
+    """Zdanie o zapisie przychodu po terminie z KPiR (§ 11 ust. 2 rozporządzenia). Liczy je
+    wystawienie zwykłe i korekta, więc okno, strona i CLI dostają ten sam tekst. Bez wpisu
+    KPiR (zaliczka, spółka) nie ma czego pilnować."""
+    if kpir_wpis_id is None:
+        return None
+    return terminarz_model.ostrzezenie_zapisu_przychodu(
+        okres_miesieczny(data_przychodu_pit(dane.data_sprzedazy, dane.data_wystawienia)),
+        zegar.teraz().date(),
+    )
+
+
 def wystaw_i_zaksieguj(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,
@@ -878,6 +890,7 @@ def wystaw_i_zaksieguj(
             kpir_wpis_id=kpir_wpis_id,
             rejestr_vat_id=rejestr_vat_id,
             eksport=eksport,
+            ostrzezenie_zapisu=_ostrzezenie_zapisu_przychodu(dane, kpir_wpis_id),
         )
 
 
@@ -1347,15 +1360,6 @@ def koryguj_i_zaksieguj(
 
         lata = sorted({data_wystawienia.year, plan.rok_kpir})
         eksport = [plik for rok in lata for plik in eksportuj_po_zmianie(cfg, conn, rok)]
-        ostrzezenie_zapisu = (
-            None
-            if kpir_wpis_id is None
-            else terminarz_model.ostrzezenie_zapisu_przychodu(
-                okres_miesieczny(data_przychodu_pit(dane.data_sprzedazy, dane.data_wystawienia)),
-                zegar.teraz().date(),
-            )
-        )
-
         return WynikWystawieniaIZaksiegowania(
             wystawienie=wynik,
             dane=dane,
@@ -1363,7 +1367,7 @@ def koryguj_i_zaksieguj(
             kpir_wpis_id=kpir_wpis_id,
             rejestr_vat_id=rejestr_vat_id,
             eksport=eksport,
-            ostrzezenie_zapisu=ostrzezenie_zapisu,
+            ostrzezenie_zapisu=_ostrzezenie_zapisu_przychodu(dane, kpir_wpis_id),
         )
 
 

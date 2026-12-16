@@ -38,6 +38,7 @@ from eliczydlo.gui.dialogi_ksef import (
     PominFaktureZakupuDialog,
     RaportPullDialog,
     RegulaZakupuDialog,
+    UzupelnijKursZakupuDialog,
     ZadekretujFaktureZakupuDialog,
     ZaksiegujZakupDialog,
     ZakupZagranicznyDialog,
@@ -60,6 +61,7 @@ from eliczydlo.uslugi.ksiegi_dokumenty import prowadzi_ksiegi_handlowe
 _POL_LISTA = "faktury_zakupu_lista"
 _POL_PULL = "faktury_zakupu_pull"
 _POL_ZAKSIEGUJ = "faktury_zakupu_zaksieguj"
+_POL_KURS = "faktury_zakupu_kurs"
 _POL_ZADEKRETUJ = "faktury_zakupu_zadekretuj"
 _POL_POMIN = "faktury_zakupu_pomin"
 _POL_REPREZENTACJA = "faktury_zakupu_reprezentacja"
@@ -165,6 +167,9 @@ class EkranFakturyZakupu(QWidget):
         self._przycisk_zaksieguj.setEnabled(False)
         self._przycisk_zadekretuj = QPushButton("Zadekretuj")
         self._przycisk_zadekretuj.setEnabled(False)
+        # Faktura w walucie bez kursu NBP nie wejdzie do KPiR; kurs uzupełnia człowiek albo worker z NBP.
+        self._przycisk_kurs = QPushButton("Uzupełnij kurs")
+        self._przycisk_kurs.setEnabled(False)
         # Reguła 4 w obie strony: jeden podmiot widzi
         # WYŁĄCZNIE przycisk swojego toru księgowego. KPIR i dekret to
         # dwie różne funkcje usługowe (`uslugi.kpir` kontra
@@ -196,6 +201,7 @@ class EkranFakturyZakupu(QWidget):
         pasek.addWidget(self._przycisk_pobierz)
         pasek.addWidget(self._przycisk_zaksieguj)
         pasek.addWidget(self._przycisk_zadekretuj)
+        pasek.addWidget(self._przycisk_kurs)
         pasek.addWidget(self._przycisk_zagraniczny)
         pasek.addWidget(self._przycisk_wewnetrzny)
         pasek.addWidget(self._przycisk_pomin)
@@ -261,6 +267,7 @@ class EkranFakturyZakupu(QWidget):
         self._przycisk_pobierz.clicked.connect(self._pobierz_z_ksef)
         self._przycisk_zaksieguj.clicked.connect(self._zaksieguj)
         self._przycisk_zadekretuj.clicked.connect(self._zadekretuj)
+        self._przycisk_kurs.clicked.connect(self._uzupelnij_kurs)
         self._przycisk_zagraniczny.clicked.connect(self._dodaj_zagraniczny)
         self._przycisk_wewnetrzny.clicked.connect(self._dodaj_wewnetrzny)
         self._przycisk_pomin.clicked.connect(self._przelacz_pominiecie)
@@ -277,6 +284,7 @@ class EkranFakturyZakupu(QWidget):
         router.zarejestruj(_POL_LISTA, self._blad)
         router.zarejestruj(_POL_PULL, self._blad)
         router.zarejestruj(_POL_ZAKSIEGUJ, self._blad)
+        router.zarejestruj(_POL_KURS, self._blad)
         router.zarejestruj(_POL_ZADEKRETUJ, self._blad)
         router.zarejestruj(_POL_POMIN, self._blad)
         router.zarejestruj(_POL_REPREZENTACJA, self._blad)
@@ -566,6 +574,10 @@ class EkranFakturyZakupu(QWidget):
             self._ustaw_zajety(False)
             self._pokaz_wynik_zaksiegowania(wynik)
             self.odswiez()
+        elif id_polecenia == _POL_KURS:
+            self._ustaw_zajety(False)
+            self._pokaz_wynik_kursu(wynik)
+            self.odswiez()
         elif id_polecenia == _POL_REGULY:
             self._reguly = tuple(wynik)  # type: ignore[arg-type]
             self._wypelnij_tabele_regul()
@@ -660,6 +672,7 @@ class EkranFakturyZakupu(QWidget):
             _POL_REGULA_DODAJ,
             _POL_REGULA_USUN,
             _POL_PROPOZYCJA_ODRZUC,
+            _POL_KURS,
         ):
             self._ustaw_zajety(False)
         if id_polecenia in (_POL_PULL, _POL_ZAKSIEGUJ, _POL_ZADEKRETUJ, _POL_ZAGRANICZNY):
@@ -759,6 +772,10 @@ class EkranFakturyZakupu(QWidget):
         self._przycisk_zadekretuj.setEnabled(
             wolny and wiersz is not None and wiersz.mozna_zaksiegowac
         )
+        # Kurs potrzebny tylko w walucie obcej, a zapisany kurs nie jest nadpisywany.
+        self._przycisk_kurs.setEnabled(
+            wolny and wiersz is not None and wiersz.waluta != "PLN" and wiersz.kurs_nbp is None
+        )
         # Pominąć wolno tylko fakturę NIEZAKSIĘGOWANĄ (zaksięgowana jest
         # elementem KPiR — wypisanie jej stamtąd to storno, osobna
         # decyzja). Cofnąć wolno zawsze, gdy pominięcie istnieje. Ta sama
@@ -809,6 +826,42 @@ class EkranFakturyZakupu(QWidget):
             opis="Pobranie faktur zakupu z KSeF",
             srodowisko=self._stan.ksef_srodowisko,
             od_daty=dialog.od_daty(),
+        )
+
+    def _uzupelnij_kurs(self) -> None:
+        """Kurs faktury w walucie bez kursu NBP. Okno woła tę samą funkcję co CLI
+        `kurs uzupelnij` i stronę (`polecenia.uzupelnij_kurs_zakupu`); odmowy (kurs już
+        jest, faktura w PLN, brak kursu z NBP) wpadają w `_blad`."""
+        wiersz = self._zaznaczony_wiersz()
+        if wiersz is None or wiersz.waluta == "PLN" or wiersz.kurs_nbp is not None:
+            return
+        dialog = UzupelnijKursZakupuDialog(wiersz, parent=self)
+        if dialog.exec() != UzupelnijKursZakupuDialog.DialogCode.Accepted:
+            return
+        z_nbp = dialog.z_nbp()
+        self._ustaw_zajety(True)
+        self._kontekst.wyslij(
+            self._watek,
+            _POL_KURS,
+            polecenia.uzupelnij_kurs_zakupu,
+            wiersz.id,
+            opis=f"Uzupełnienie kursu faktury zakupu (id {wiersz.id})",
+            kurs=None if z_nbp else dialog.kurs(),
+            tabela=None if z_nbp else dialog.tabela(),
+            z_nbp=z_nbp,
+        )
+
+    def _pokaz_wynik_kursu(self, wynik) -> None:
+        zrodlo = (
+            f"z NBP, tabela {wynik.tabela} z dnia {wynik.data_publikacji.isoformat()}"
+            if wynik.zrodlo == "nbp"
+            else f"wpisany ręcznie, tabela {wynik.tabela}"
+        )
+        QMessageBox.information(
+            self,
+            "Kurs uzupełniony",
+            f"Uzupełniono kurs faktury {wynik.numer_faktury}: {wynik.kurs} ({zrodlo}).\n"
+            f"Netto w złotych dla KPiR: {wynik.netto_pln} zł.",
         )
 
     def _zaksieguj(self) -> None:

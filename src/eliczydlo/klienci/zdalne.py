@@ -116,6 +116,7 @@ ODCZYTY_LOKALNE: frozenset[str] = frozenset(
         "pobierz_skladke_zdrowotnej_wspolnika",
         "pobierz_dane_zaliczki",
         "pobierz_decyzje_propozycji_bankowe",
+        "pobierz_do_zaplaty",
         "pobierz_dokumenty_lezace",
         "pobierz_dziennik",
         "wspolnicy_spolki",
@@ -398,6 +399,7 @@ _ZAPISY_Z_OPISEM: dict[str, OpisZapisu] = {
     # Sieć: klienta HTTP dokłada wykonawca, okno przesyła tylko resztę.
     "sprawdz_kontrahenta": OpisZapisu(dokladane_na_serwerze=_KLIENT_HTTP),
     "pobierz_kurs_nbp": OpisZapisu(dokladane_na_serwerze=_KLIENT_HTTP),
+    "uzupelnij_kurs_zakupu": OpisZapisu(dokladane_na_serwerze=_KLIENT_HTTP),
     "potwierdz_stawke_cit": OpisZapisu(dokladane_na_serwerze=_KLIENT_HTTP),
     "sprawdz_rachunek_dostawcy": OpisZapisu(dokladane_na_serwerze=_KLIENT_HTTP),
     "sprawdz_kontrahenta_gus": OpisZapisu(dokladane_na_serwerze=_KLIENT_HTTP),
