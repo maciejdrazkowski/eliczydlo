@@ -2,12 +2,13 @@
 widoczny wyłącznie dla podmiotu prowadzącego księgi handlowe (tor
 rozstrzyga rejestr ekranów przez `ekrany.dostepny`; dla JDG 404).
 
-Ekran tylko do odczytu: kartoteka podatkowa i jej historia, ewidencja
+Ekran w większości do odczytu: kartoteka podatkowa i jej historia, ewidencja
 różnic, zaliczka CIT narastająco do wskazanego miesiąca i zestawienie
 roczne (dane do CIT-8). Wszystkie kwoty i stawki przychodzą z adaptera
 jako gotowe napisy; strona niczego nie liczy. Miesiąc zaliczki i okres
 zestawienia rocznego nie mają wartości domyślnej (reguła 5): bez wyboru
-strona nie liczy, tylko pokazuje formularz. To NIE jest deklaracja CIT-8.
+strona nie liczy, tylko pokazuje formularz. Zeznanie CIT-8 (plik XML, odpowiedzi,
+straty) to osobna strona `/cit/cit8` poniżej.
 """
 
 from __future__ import annotations
@@ -20,11 +21,11 @@ from fastapi.responses import Response
 
 from eliczydlo.bledy import KolejkaError
 from eliczydlo.klienci import polecenia
+from eliczydlo.uslugi import kolejka
 from eliczydlo.web import operacje
 from eliczydlo.web.ekrany import Ekran, Kolumna, KontekstEkranu, otworz, strona_ekranu
-from eliczydlo.web.formaty import opis_odmowy
+from eliczydlo.web.formaty import ODMOWY_DOMENOWE, opis_odmowy
 from eliczydlo.web.okres import okres_z_napisu
-from eliczydlo.uslugi import kolejka
 from eliczydlo.web.okres_miesiaca import odpowiedz_wyniku
 from eliczydlo.web.trasy.zadania import fragment_zadania
 
@@ -267,3 +268,153 @@ def cit(request: Request) -> Response:
     with otworz(request, EKRAN) as kon:
         widok, status = _widok(kon, miesiac, okres_id)
         return strona_ekranu(request, kon, "cit/strona.html", widok, status=status)
+
+
+# --- CIT-8: zeznanie spółki (odpowiedzi człowieka, straty, plik XML) ---
+#
+# Każda trasa zapisu woła tę samą funkcję co CLI i okno (`klienci.polecenia`). Zapisy są
+# lokalne (bez sieci), więc idą wprost, bez kolejki, jak PIT-36L XML. Strona niczego nie
+# liczy: pokazuje to, co zwróciła usługa, albo odmowę z komunikatem.
+
+_STRONA_CIT8 = "cit/cit8.html"
+
+
+def _rok_cit8(napis: str) -> int:
+    if not napis.strip().isdigit():
+        raise HTTPException(status_code=400, detail="Rok zeznania CIT-8 musi być liczbą, np. 2026.")
+    return int(napis)
+
+
+def _strona_cit8(
+    request: Request,
+    kon: KontekstEkranu,
+    rok: int | None,
+    *,
+    wynik: Any = None,
+    blad: str = "",
+    status: int = 200,
+) -> Response:
+    odpowiedzi = (
+        polecenia.odpowiedzi_cit8(kon.cfg, kon.conn, kontekst=kon.kontekst("strona: odpowiedzi CIT-8"), rok=rok)
+        if rok is not None
+        else {}
+    )
+    pytania = [
+        {"pole": pole, "etykieta": etykieta, "wartosc": odpowiedzi.get(pole, "")}
+        for pole, etykieta in polecenia.ETYKIETY_ODPOWIEDZI_CIT8.items()
+    ]
+    kontekst: dict[str, Any] = {
+        "rok": rok,
+        "pytania": pytania,
+        "straty": polecenia.wiersze_strat_cit8(kon.cfg, kon.conn, kontekst=kon.kontekst("strona: straty CIT")),
+        "blad": blad,
+        "wydruk": polecenia.wydruk_kontrolny_cit8(wynik) if wynik is not None else "",
+        "sciezka": str(wynik.sciezka) if wynik is not None else "",
+        "sha256": wynik.sha256 if wynik is not None else "",
+        "token_operacji": operacje.nowy_token(),
+    }
+    return strona_ekranu(request, kon, _STRONA_CIT8, kontekst, status=status)
+
+
+@router.get("/cit/cit8")
+def strona_cit8(request: Request, rok: str = "") -> Response:
+    """Strona zeznania CIT-8. Bez roku nie pokazuje odpowiedzi (reguła 5: brak domyślnego roku)."""
+    with otworz(request, EKRAN) as kon:
+        return _strona_cit8(request, kon, _rok_cit8(rok) if rok.strip() else None)
+
+
+@router.post("/cit/cit8/odpowiedz")
+def odpowiedz_cit8(
+    request: Request,
+    rok: str = Form(""),
+    pole: str = Form(""),
+    wartosc: str = Form(""),
+    token_operacji: str = Form(""),
+) -> Response:
+    rok_zeznania = _rok_cit8(rok)
+    operacje.sprawdz_token(token_operacji)
+    with otworz(request, EKRAN) as kon:
+        try:
+            polecenia.odpowiedz_cit8(
+                kon.cfg,
+                kon.conn,
+                kontekst=kon.kontekst(f"strona: odpowiedź CIT-8 {rok_zeznania} {pole}"),
+                rok=rok_zeznania,
+                pole=pole,
+                wartosc=wartosc,
+            )
+        except ODMOWY_DOMENOWE as blad:
+            return _strona_cit8(request, kon, rok_zeznania, blad=opis_odmowy(blad), status=409)
+        return _strona_cit8(request, kon, rok_zeznania)
+
+
+@router.post("/cit/cit8/strata")
+def zapisz_strate_cit8_strona(
+    request: Request,
+    rok_powstania: str = Form(""),
+    kwota: str = Form(""),
+    rok: str = Form(""),
+    token_operacji: str = Form(""),
+) -> Response:
+    rok_zeznania = _rok_cit8(rok) if rok.strip() else None
+    operacje.sprawdz_token(token_operacji)
+    with otworz(request, EKRAN) as kon:
+        try:
+            polecenia.zapisz_strate_cit8(
+                kon.cfg,
+                kon.conn,
+                kontekst=kon.kontekst(f"strona: strata CIT z {rok_powstania}"),
+                rok_powstania=_rok_cit8(rok_powstania),
+                kwota_tekst=kwota,
+            )
+        except ODMOWY_DOMENOWE as blad:
+            return _strona_cit8(request, kon, rok_zeznania, blad=opis_odmowy(blad), status=409)
+        return _strona_cit8(request, kon, rok_zeznania)
+
+
+@router.post("/cit/cit8/odlicz")
+def odlicz_strate_cit8_strona(
+    request: Request,
+    rok_powstania: str = Form(""),
+    rok: str = Form(""),
+    kwota: str = Form(""),
+    jednorazowe: str = Form(""),
+    token_operacji: str = Form(""),
+) -> Response:
+    rok_zeznania = _rok_cit8(rok)
+    operacje.sprawdz_token(token_operacji)
+    with otworz(request, EKRAN) as kon:
+        try:
+            polecenia.odlicz_strate_cit8(
+                kon.cfg,
+                kon.conn,
+                kontekst=kon.kontekst(f"strona: odliczenie straty CIT z {rok_powstania} za {rok_zeznania}"),
+                rok_powstania=_rok_cit8(rok_powstania),
+                rok=rok_zeznania,
+                kwota_tekst=kwota,
+                jednorazowe=jednorazowe == "tak",
+            )
+        except ODMOWY_DOMENOWE as blad:
+            return _strona_cit8(request, kon, rok_zeznania, blad=opis_odmowy(blad), status=409)
+        return _strona_cit8(request, kon, rok_zeznania)
+
+
+@router.post("/cit/cit8/eksport")
+def eksport_cit8(
+    request: Request,
+    rok: str = Form(""),
+    token_operacji: str = Form(""),
+) -> Response:
+    rok_zeznania = _rok_cit8(rok)
+    operacje.sprawdz_token(token_operacji)
+    with otworz(request, EKRAN) as kon:
+        try:
+            wynik = polecenia.zapisz_xml_cit8(
+                kon.cfg,
+                kon.conn,
+                rok_zeznania,
+                kontekst=kon.kontekst(f"strona: plik XML CIT-8 za {rok_zeznania}"),
+            )
+        except ODMOWY_DOMENOWE as blad:
+            return _strona_cit8(request, kon, rok_zeznania, blad=opis_odmowy(blad), status=409)
+        return _strona_cit8(request, kon, rok_zeznania, wynik=wynik)

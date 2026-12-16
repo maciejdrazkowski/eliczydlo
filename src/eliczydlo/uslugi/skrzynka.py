@@ -489,6 +489,11 @@ def _koniec_miesiaca(rok: int, miesiac: int) -> date:
     return date(rok, miesiac + 1, 1) - timedelta(days=1)
 
 
+def termin_cit8(dzien_bilansowy: date) -> date:
+    """Termin złożenia CIT-8 dla dnia bilansowego (zob. `_termin_cit8`)."""
+    return _termin_cit8(dzien_bilansowy)
+
+
 def _termin_cit8(dzien_bilansowy: date) -> date:
     """Termin złożenia CIT-8 — KONIEC trzeciego miesiąca po dniu
     bilansowym, art. 27 ust. 1 ustawy o CIT („do końca trzeciego miesiąca

@@ -4,7 +4,7 @@
 {% block style %}<link rel="stylesheet" href="{{ statyka('ekrany/kartoteki.css') }}">{% endblock %}
 {% block podtytul %}<p class="podtytul">Kartoteka podatkowa, ewidencja różnic, zaliczka narastająco i zestawienie danych do CIT-8.</p>{% endblock %}
 {% block tresc %}
-{{ komunikat("info", "To NIE jest deklaracja CIT-8 — program nie generuje pliku deklaracji, tylko zestawienie, z którego właściciel ją wypełnia.") }}
+{{ komunikat("info", "To zestawienie danych, nie plik zeznania. Plik XML CIT-8 zapisuje ekran „Zeznanie CIT-8” (/cit/cit8).") }}
 {% if blad %}{{ komunikat("blad", blad) }}{% endif %}
 
 <div class="siatka-2-rowne">

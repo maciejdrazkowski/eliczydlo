@@ -227,6 +227,11 @@ PIT_WYNAGRODZENIE_PLATNIKA_STAWKA = "pit_wynagrodzenie_platnika_stawka"
 PIT_STRATA_UDZIAL_ROCZNY = "pit_strata_udzial_roczny"
 PIT_STRATA_LIMIT_JEDNORAZOWY = "pit_strata_limit_jednorazowy"
 PIT_STRATA_LATA = "pit_strata_lata"
+#: Straty z lat ubiegłych CIT (art. 7 ust. 5): te same trzy liczby co w PIT, ale z własnym
+#: przepisem, więc osobne klucze.
+CIT_STRATA_UDZIAL_ROCZNY = "cit_strata_udzial_roczny"
+CIT_STRATA_LIMIT_JEDNORAZOWY = "cit_strata_limit_jednorazowy"
+CIT_STRATA_LATA = "cit_strata_lata"
 # CIT klasyczny (decyzja budujemy CIT
 #: klasyczny, estońskiego nie). Dwie stawki, dwa klucze — to są dwie
 #: niezależne liczby z dwóch punktów tego samego ustępu i ustawa
@@ -1502,6 +1507,51 @@ REGULY: tuple[Regula, ...] = (
         ),
     ),
     Regula(
+        klucz=CIT_STRATA_UDZIAL_ROCZNY,
+        wartosc=Decimal("0.5"),
+        obowiazuje_od=date(2026, 1, 1),
+        obowiazuje_do=None,
+        zrodlo=(
+            "art. 7 ust. 5 pkt 1 ustawy o CIT (t.j. Dz.U. 2026 poz. 554): kwota odliczenia "
+            "straty w roku nie może przekroczyć 50% jej wysokości. Zakres dat od 1.01.2026 "
+            "jak w zleceniu wdrożenia; tekst ustawy w tej sesji nie był sprawdzany ponownie."
+        ),
+        zakres=ZAKRES_CIT,
+        podstawy=(
+            Podstawa("DU/1992/86", "art. 7 ust. 5 pkt 1"),
+        ),
+    ),
+    Regula(
+        klucz=CIT_STRATA_LIMIT_JEDNORAZOWY,
+        wartosc=Decimal("5000000"),
+        obowiazuje_od=date(2026, 1, 1),
+        obowiazuje_do=None,
+        zrodlo=(
+            "art. 7 ust. 5 pkt 2 ustawy o CIT (t.j. Dz.U. 2026 poz. 554): jednorazowe "
+            "odliczenie straty do 5 000 000 zł w jednym z pięciu lat. Zakres dat jak przy "
+            "CIT_STRATA_UDZIAL_ROCZNY; tekst ustawy w tej sesji nie był sprawdzany ponownie."
+        ),
+        zakres=ZAKRES_CIT,
+        podstawy=(
+            Podstawa("DU/1992/86", "art. 7 ust. 5 pkt 2"),
+        ),
+    ),
+    Regula(
+        klucz=CIT_STRATA_LATA,
+        wartosc=Decimal("5"),
+        obowiazuje_od=date(2026, 1, 1),
+        obowiazuje_do=None,
+        zrodlo=(
+            "art. 7 ust. 5 ustawy o CIT (t.j. Dz.U. 2026 poz. 554): odliczenie w pięciu "
+            "kolejnych latach podatkowych po roku powstania straty. Zakres dat jak przy "
+            "CIT_STRATA_UDZIAL_ROCZNY; tekst ustawy w tej sesji nie był sprawdzany ponownie."
+        ),
+        zakres=ZAKRES_CIT,
+        podstawy=(
+            Podstawa("DU/1992/86", "art. 7 ust. 5"),
+        ),
+    ),
+    Regula(
         klucz=CIT_STAWKA_PODSTAWOWA,
         wartosc=Decimal("0.19"),
         obowiazuje_od=date(2004, 1, 1),
@@ -2141,6 +2191,9 @@ GDZIE_SZUKAC: dict[str, str] = {
     PIT_STRATA_UDZIAL_ROCZNY: "art. 9 ust. 3 pkt 1 i 2 ustawy o PIT (udział 50% straty w roku)",
     PIT_STRATA_LIMIT_JEDNORAZOWY: "art. 9 ust. 3 pkt 2 ustawy o PIT (limit jednorazowego odliczenia)",
     PIT_STRATA_LATA: "art. 9 ust. 3 pkt 1 i 2 ustawy o PIT (liczba lat odliczenia straty)",
+    CIT_STRATA_UDZIAL_ROCZNY: "art. 7 ust. 5 pkt 1 ustawy o CIT (udział 50% straty w roku)",
+    CIT_STRATA_LIMIT_JEDNORAZOWY: "art. 7 ust. 5 pkt 2 ustawy o CIT (limit jednorazowego odliczenia)",
+    CIT_STRATA_LATA: "art. 7 ust. 5 ustawy o CIT (liczba lat odliczenia straty)",
     CIT_STAWKA_PODSTAWOWA: "art. 19 ust. 1 ustawy o CIT",
     MINIMALNE_WYNAGRODZENIE: (
         "rozporządzenie Rady Ministrów o minimalnym wynagrodzeniu na dany "

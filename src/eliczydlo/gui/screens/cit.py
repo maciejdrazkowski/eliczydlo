@@ -74,6 +74,7 @@ from PySide6.QtWidgets import (
 )
 
 from eliczydlo.core.config import Konfiguracja
+from eliczydlo.gui.dialogi_cit8 import PanelCit8
 from eliczydlo.gui import polecenia, styl
 from eliczydlo.gui.dialogi import PowlokaEkranu, pokaz_blad_domenowy
 from eliczydlo.gui.polecenia import (
@@ -244,6 +245,8 @@ class EkranCit(QWidget):
         self._zakladki.currentChanged.connect(self._zakladka_zmieniona)
 
         uklad = QVBoxLayout(self)
+        self._panel_cit8 = PanelCit8(cfg, watek)
+        uklad.addWidget(self._panel_cit8)
         uklad.setContentsMargins(
             styl.ODSTEP_XL, styl.ODSTEP_XL, styl.ODSTEP_XL, styl.ODSTEP_XL
         )

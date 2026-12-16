@@ -187,6 +187,7 @@ from eliczydlo.uslugi import os_podatkow as uslugi_os_podatkow
 from eliczydlo.uslugi import place as uslugi_place
 from eliczydlo.uslugi import pit37 as uslugi_pit37
 from eliczydlo.uslugi import podatki as uslugi_podatki
+from eliczydlo.uslugi import cit8 as uslugi_cit8
 from eliczydlo.uslugi import podmiot as uslugi_podmiot
 from eliczydlo.uslugi import podsumowanie as uslugi_podsumowanie
 from eliczydlo.uslugi import przelew_qr as uslugi_przelew_qr
@@ -6581,6 +6582,90 @@ def wydruk_kontrolny_xml_pit36l(wynik: uslugi_podatki.ZeznaniePit36LXml) -> str:
     wypisuje CLI (dane podatnika, urząd, adres i każda pozycja pliku, na
     końcu ścieżka i SHA-256). Czysty odczyt wyniku, niczego nie liczy."""
     return uslugi_wydruk_pit36l_xml.wydruk_kontrolny(wynik)
+
+
+# --- CIT-8 ---
+
+
+def zapisz_xml_cit8(
+    cfg: Konfiguracja, conn: sqlite3.Connection, rok: int, *, kontekst: Kontekst
+) -> uslugi_cit8.Cit8Wynik:
+    """Zeznanie CIT-8 za `rok` jako plik XML: ta sama funkcja dla okna, strony
+    i CLI `cit cit8 eksport --rok`. Plik trafia do `dane/eksport/`, przechodzi
+    walidację XSD przed zapisem. Odmowa wychodzi wyjątkiem domenowym z komunikatem
+    pod odbiorcę, bez pliku. Program pliku do urzędu nie wysyła."""
+    return uslugi_cit8.eksport(cfg, conn, kontekst=kontekst, rok=rok)
+
+
+def odpowiedz_cit8(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    rok: int,
+    pole: str,
+    wartosc: str,
+) -> None:
+    """Zapis odpowiedzi człowieka na pole CIT-8 bez źródła w programie (okno, strona, CLI)."""
+    uslugi_cit8.odpowiedz(cfg, conn, kontekst=kontekst, rok=rok, pole=pole, wartosc=wartosc)
+
+
+def odpowiedzi_cit8(
+    cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst, rok: int
+) -> dict[str, str]:
+    """Odczyt odpowiedzi człowieka za `rok`: pole -> '1' albo '2'."""
+    return uslugi_cit8.odpowiedzi(conn, rok=rok)
+
+
+def zapisz_strate_cit8(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    rok_powstania: int,
+    kwota_tekst: str,
+) -> None:
+    """Wpis straty spółki z lat ubiegłych (okno, strona, CLI)."""
+    uslugi_cit8.zapisz_strate(
+        cfg, conn, kontekst=kontekst, rok_powstania=rok_powstania, kwota_tekst=kwota_tekst
+    )
+
+
+def odlicz_strate_cit8(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    rok_powstania: int,
+    rok: int,
+    kwota_tekst: str,
+    jednorazowe: bool,
+) -> None:
+    """Odliczenie straty z lat ubiegłych za `rok` (okno, strona, CLI)."""
+    uslugi_cit8.odlicz_strate(
+        cfg,
+        conn,
+        kontekst=kontekst,
+        rok_powstania=rok_powstania,
+        rok=rok,
+        kwota_tekst=kwota_tekst,
+        jednorazowe=jednorazowe,
+    )
+
+
+ETYKIETY_ODPOWIEDZI_CIT8 = uslugi_cit8.ETYKIETY_ODPOWIEDZI
+
+
+def wiersze_strat_cit8(
+    cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst
+) -> tuple[tuple[str, str, str, str], ...]:
+    """Straty CIT do ekranu i CLI (odczyt): rok powstania, kwota, źródło, odliczenia."""
+    return uslugi_cit8.wiersze_strat(conn)
+
+
+def wydruk_kontrolny_cit8(wynik: uslugi_cit8.Cit8Wynik) -> str:
+    """Wydruk kontrolny eksportu CIT-8 — ten sam tekst w CLI, oknie i na stronie."""
+    return uslugi_cit8.wydruk_kontrolny(wynik)
 
 
 # --- DRA w KEDU 5.7 ---

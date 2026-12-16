@@ -540,17 +540,23 @@ def test_zaliczka_liczy_dziewiec_procent_i_zaokragla_do_pelnych_zlotych(
     assert wynik.dochod.dochod == _DOCHOD_PODATKOWY
     assert wynik.podstawa == Decimal("7400")
     assert wynik.podatek_narastajaco == _PODATEK_9
-    assert wynik.do_zaplaty == _PODATEK_9
+    # Podatek 666 zł nie przekracza progu 1000 zł z art. 25 ust. 18 (różnica narastająco
+    # bez wpłat), więc zaliczka do wpłaty wynosi zero. Zaokrąglenie podatku nie zmienia się.
+    assert wynik.do_zaplaty == Decimal("0")
 
 
 def test_zaliczka_odejmuje_wplaty_faktyczne_a_pusty_rejestr_znaczy_nie_zaplacono(
-    spolka,
+    spolka, monkeypatch
 ) -> None:
     """Ta sama zasada obowiązuje w torze CIT.
 
     Odjęcie zaliczek NALEŻNYCH schowałoby zaległość: program
     pokazywałby zaliczkę jako rozliczoną, mimo że pieniądze nie
-    wyszły."""
+    wyszły.
+
+    Próg z art. 25 ust. 18 (1000 zł) zerowałby tu każdą wpłatę mniejszą niż podatek, więc
+    próg jest wyłączony tylko w tym teście: sprawdza odejmowanie wpłat, a nie próg."""
+    monkeypatch.setattr("eliczydlo.podatki.cit._prog_nie_wplacania", lambda _na_dzien: None)
     conn, okres_id, _ = spolka
     _wpisz_roznice(conn, okres_id)
 
@@ -788,10 +794,9 @@ def test_ewidencja_roczna_wypisuje_kazda_korekte_osobnym_wierszem(spolka) -> Non
     korekty = [p for p in wiersze if p.startswith("KOREKTA_")]
     assert len(korekty) == 3, "dwa wpisy plus jedna różnica amortyzacyjna"
     assert wiersze["STRATA"][1] == "0.00"
-    assert "NIE prowadzi" in wiersze["STRATA"][0], (
-        "brak odliczenia straty ma być powiedziany wprost, bo milczenie o "
-        "nim czyta się jak „liczy”"
-    )
+    # Odliczenie straty z lat ubiegłych ma własny wiersz, zero, gdy strat nie ma w tabeli 0172:
+    # milczenie o nim czytałoby się jak „nie odliczono”.
+    assert wiersze["ODLICZENIE_STRATY"][1] == "0.00"
 
 
 def test_strata_daje_podstawe_zero_i_zostaje_wykazana(spolka) -> None:
@@ -862,6 +867,10 @@ def test_stemple_regul_pit_nie_zmienily_sie_po_dolozeniu_regul_cit() -> None:
         rejestr_regul.CIT_STAWKA_PODSTAWOWA,
         rejestr_regul.CIT_STAWKA_OBNIZONA,
         rejestr_regul.CIT_LIMIT_PRZYCHODOW_EURO,
+        rejestr_regul.CIT_PROG_NIE_WPLACANIA_ZALICZKI,
+        rejestr_regul.CIT_STRATA_UDZIAL_ROCZNY,
+        rejestr_regul.CIT_STRATA_LIMIT_JEDNORAZOWY,
+        rejestr_regul.CIT_STRATA_LATA,
     }
 
     dzien = date(2026, 8, 31)

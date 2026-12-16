@@ -1,0 +1,86 @@
+"""Panel „Zeznanie CIT-8 (plik XML)” w oknie: pytania, odpowiedź, odczyt i odmowa bez pliku.
+
+Panel woła te same funkcje co CLI i strona (`klienci.polecenia`) przez wątek bazy.
+Test działa w oknie PySide6, więc biegnie w GitHub Actions (`tests.yml`), nie lokalnie."""
+
+from __future__ import annotations
+
+from datetime import date
+from pathlib import Path
+
+import pytest
+
+from eliczydlo.core import config as core_config
+from eliczydlo.gui import polecenia
+from eliczydlo.gui.dialogi_cit8 import PanelCit8
+from eliczydlo.gui.watek_bazy import WatekBazy
+from eliczydlo.uslugi import inicjacja
+from tests.conftest import NIP_TESTOWY, kontekst_testowy
+
+pytestmark = pytest.mark.gui
+
+
+@pytest.fixture
+def zamknij_watek():
+    watki: list[WatekBazy] = []
+    yield watki
+    for watek in watki:
+        watek.zatrzymaj()
+        watek.wait()
+
+
+def _panel(qtbot, tmp_path: Path, pomost_zadan, zamknij_watek):
+    wynik = inicjacja.zaloz_podmiot(
+        tmp_path / "spolka",
+        kontekst=kontekst_testowy("założenie spółki"),
+        nip=NIP_TESTOWY,
+        nazwa="Testowa sp. z o.o.",
+        data_rozpoczecia=date(2026, 1, 1),
+        forma_prawna="sp_zoo",
+    )
+    cfg = core_config.wczytaj(tmp_path / "spolka")
+    watek = WatekBazy(cfg, wynik.sciezka_bazy)
+    pomost_zadan.sledz(watek)
+    zamknij_watek.append(watek)
+    with qtbot.waitSignal(watek.gotowy, timeout=5000):
+        watek.start()
+    panel = PanelCit8(cfg, watek)
+    qtbot.addWidget(panel)
+    return cfg, watek, panel
+
+
+def test_panel_pokazuje_wszystkie_pytania_z_etykietami(qtbot, tmp_path, pomost_zadan, zamknij_watek):
+    _cfg, _watek, panel = _panel(qtbot, tmp_path, pomost_zadan, zamknij_watek)
+    assert panel._pole.count() == len(polecenia.ETYKIETY_ODPOWIEDZI_CIT8)
+    assert panel._pole.itemData(0) == next(iter(polecenia.ETYKIETY_ODPOWIEDZI_CIT8))
+
+
+def test_plik_bez_roku_nie_leci_do_uslugi(qtbot, tmp_path, pomost_zadan, zamknij_watek):
+    _cfg, _, panel = _panel(qtbot, tmp_path, pomost_zadan, zamknij_watek)
+    panel._zapisz_plik()
+    assert panel._komunikat.text() == "Najpierw wybierz rok zeznania."
+    assert not list((tmp_path / "spolka" / "dane" / "eksport").glob("*-cit8.xml"))
+
+
+def test_zapis_odpowiedzi_idzie_przez_watek_i_pokazuje_potwierdzenie(
+    qtbot, tmp_path, pomost_zadan, zamknij_watek
+):
+    _cfg, watek, panel = _panel(qtbot, tmp_path, pomost_zadan, zamknij_watek)
+    panel._rok.setValue(2026)
+    panel._pole.setCurrentIndex(0)
+    panel._wartosc.setCurrentIndex(1)  # nie
+    with qtbot.waitSignal(watek.wynik_gotowy, timeout=10000):
+        panel._zapisz_odpowiedz()
+    assert panel._komunikat.text() == "Odpowiedź zapisana."
+
+
+def test_zeznanie_bez_wzoru_pokazuje_odmowe_i_nie_zostawia_pliku(
+    qtbot, tmp_path, pomost_zadan, zamknij_watek
+):
+    _cfg, _, panel = _panel(qtbot, tmp_path, pomost_zadan, zamknij_watek)
+    panel._rok.setValue(2025)  # brak wzoru CIT-8 za 2025 r.
+    panel._zapisz_plik()
+    # Odmowa idzie przez router błędów, nie przez `wynik_gotowy`: czekamy na jej skutek w panelu.
+    qtbot.waitUntil(lambda: panel._przycisk_plik.isEnabled() and "2025" in panel._komunikat.text(), timeout=10000)
+    assert "Program nie zna wzoru zeznania CIT-8 za rok 2025" in panel._komunikat.text()
+    assert not list((tmp_path / "spolka" / "dane" / "eksport").glob("*-cit8.xml"))

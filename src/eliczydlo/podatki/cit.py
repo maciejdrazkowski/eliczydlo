@@ -99,7 +99,7 @@ from eliczydlo.ksiegi import amortyzacja as ksiegi_amortyzacja
 from eliczydlo.ksiegi import zamkniecie as ksiegi_zamkniecie
 from eliczydlo.ksiegi.model import OkresObrotowy, na_grosze, z_groszy
 from eliczydlo.kursy.nbp import przelicz_euro
-from eliczydlo.podatki import rejestr_regul, wplaty
+from eliczydlo.podatki import cit8_odpowiedzi, cit_straty, rejestr_regul, wplaty
 from eliczydlo.terminarz.swieta import swieta_ustawowe
 
 _ZLOTY = Decimal("1")
@@ -1096,6 +1096,9 @@ class Zaliczka:
     #: Próg z art. 25 ust. 18 obowiązujący tego dnia, albo `None`, gdy reguła
     #: jeszcze nie obowiązuje — wtedy nie ma zwolnienia z wpłaty.
     prog_nie_wplacania: Decimal | None = None
+    #: Zwolnienie z zaliczek na starcie (art. 25 ust. 11–16): odpowiedź człowieka
+    #: „korzysta” za rok okresu. Zaliczki tego roku są zerem.
+    zwolniona_z_zaliczek: bool = False
 
     @property
     def podstawa(self) -> Decimal:
@@ -1109,7 +1112,11 @@ class Zaliczka:
 
         Różnica do progu z art. 25 ust. 18 nie jest wpłacana, gdy nie
         przekracza progu. Porównanie idzie do różnicy NARASTAJĄCO, więc
-        niewpłacona kwota wraca w następnym miesiącu razem z nową zaliczką."""
+        niewpłacona kwota wraca w następnym miesiącu razem z nową zaliczką.
+
+        Przy zwolnieniu z zaliczek na starcie zaliczka wynosi zero w całym roku."""
+        if self.zwolniona_z_zaliczek:
+            return Decimal("0")
         roznica = max(self.podatek_narastajaco - self.zaplacono, Decimal("0"))
         if self.prog_nie_wplacania is not None and roznica <= self.prog_nie_wplacania:
             return Decimal("0")
@@ -1157,6 +1164,7 @@ def zaliczka(
         ),
         wersja_regul=rejestr_regul.wersja_regul_cit(na_dzien),
         prog_nie_wplacania=_prog_nie_wplacania(na_dzien),
+        zwolniona_z_zaliczek=cit8_odpowiedzi.zwolnienie_z_zaliczek(conn, rok=okres.data_od.year),
     )
 
 
@@ -1194,10 +1202,12 @@ class EwidencjaRoczna:
     dochod: DochodPodatkowy
     zaliczki_zaplacone: Decimal
     wersja_regul: str
+    #: Odliczona strata z lat ubiegłych (art. 7 ust. 5) za rok zeznania; zero, gdy jej nie ma.
+    odliczenie_straty: Decimal = Decimal("0")
 
     @property
     def podstawa_opodatkowania(self) -> Decimal:
-        return podstawa_opodatkowania(self.dochod.dochod)
+        return podstawa_opodatkowania(self.dochod.dochod - self.odliczenie_straty)
 
     @property
     def podatek_nalezny(self) -> Decimal:
@@ -1238,6 +1248,10 @@ def ewidencja_roczna(
     dochod = dochod_podatkowy(conn, okres=okres)
     dochod.sprawdz()
     ostatni = f"{okres.data_do.year:04d}-{okres.data_do.month:02d}"
+    odliczenie = sum(
+        (kwota for _strata, kwota, _wczesniej in cit_straty.odliczenia_roku(conn, okres.data_do.year)),
+        Decimal("0"),
+    )
     return EwidencjaRoczna(
         okres=okres,
         status_podatnika=karta.status_podatnika,
@@ -1252,6 +1266,7 @@ def ewidencja_roczna(
             do_miesiaca=ostatni,
         ),
         wersja_regul=rejestr_regul.wersja_regul_cit(okres.data_do),
+        odliczenie_straty=odliczenie,
     )
 
 
@@ -1310,9 +1325,13 @@ def wiersze_ewidencji(ewidencja: EwidencjaRoczna) -> tuple[tuple[str, str, str],
             ),
             (
                 "STRATA",
-                "Strata podatkowa roku — program NIE prowadzi jej "
-                "odliczenia w latach następnych",
+                "Strata podatkowa roku (do odliczenia w latach następnych)",
                 kwota(ewidencja.strata_podatkowa),
+            ),
+            (
+                "ODLICZENIE_STRATY",
+                "Odliczenie straty z lat ubiegłych (art. 7 ust. 5, z tabeli strat CIT)",
+                kwota(ewidencja.odliczenie_straty),
             ),
             (
                 "PODSTAWA",

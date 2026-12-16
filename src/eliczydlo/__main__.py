@@ -2083,6 +2083,65 @@ def _polecenie_cit_stawka_pokaz(args: argparse.Namespace) -> int:
     return 0
 
 
+def _polecenie_cit8(args: argparse.Namespace) -> int:
+    """`cit cit8 …`: zeznanie CIT-8 za rok. Każde polecenie woła tę samą funkcję
+    `klienci.polecenia`, co okno i strona."""
+    from eliczydlo.klienci import polecenia
+    from eliczydlo.podatki.cit8_odpowiedzi import POLA_WYMAGANE_DO_EKSPORTU
+
+    cfg, conn = _otworz_baze(args)
+    try:
+        if args.cit8_polecenie == "eksport":
+            wynik = polecenia.zapisz_xml_cit8(cfg, conn, args.rok, kontekst=_kontekst(cfg, "cit8 eksport"))
+            print(polecenia.wydruk_kontrolny_cit8(wynik))
+            return 0
+        if args.cit8_polecenie == "odpowiedz":
+            polecenia.odpowiedz_cit8(
+                cfg,
+                conn,
+                kontekst=_kontekst(cfg, "cit8 odpowiedz"),
+                rok=args.rok,
+                pole=args.pole,
+                wartosc=args.wartosc,
+            )
+            print(f"CIT-8 {args.rok}: {args.pole} = {args.wartosc} (zapisano)")
+            return 0
+        if args.cit8_polecenie == "odpowiedzi":
+            dane = polecenia.odpowiedzi_cit8(cfg, conn, kontekst=_kontekst(cfg, "cit8 odpowiedzi"), rok=args.rok)
+            for pole in POLA_WYMAGANE_DO_EKSPORTU:
+                wartosc = dane.get(pole, "brak odpowiedzi")
+                print(f"{pole:<18} {wartosc}")
+            return 0
+        if args.cit8_polecenie == "strata":
+            if args.cit8_strata_polecenie == "dodaj":
+                polecenia.zapisz_strate_cit8(
+                    cfg,
+                    conn,
+                    kontekst=_kontekst(cfg, "cit8 strata dodaj"),
+                    rok_powstania=args.rok_powstania,
+                    kwota_tekst=args.kwota,
+                )
+                print(f"Strata za {args.rok_powstania} zapisana.")
+                return 0
+            polecenia.odlicz_strate_cit8(
+                cfg,
+                conn,
+                kontekst=_kontekst(cfg, "cit8 strata odlicz"),
+                rok_powstania=args.rok_powstania,
+                rok=args.rok,
+                kwota_tekst=args.kwota,
+                jednorazowe=args.jednorazowe,
+            )
+            print(
+                f"Odliczenie straty z {args.rok_powstania} za {args.rok} zapisane "
+                f"({'jednorazowe' if args.jednorazowe else 'do 50% straty'})."
+            )
+            return 0
+    finally:
+        conn.close()
+    raise SystemExit("cit cit8: brak podpolecenia")
+
+
 def _polecenie_cit_roczne(args: argparse.Namespace) -> int:
     """Zestawienie danych do CIT-8 z opcjonalnym wydrukiem.
 
@@ -12149,6 +12208,38 @@ def _uruchom(argv: list[str] | None = None) -> int:
         help="zapisz zestawienie do `20_BIEZACE/{rok}/cit/` jako plik CSV",
     )
 
+    cit8_parser = cit_sub.add_parser(
+        "cit8",
+        help="zeznanie CIT-8 za rok: odpowiedzi człowieka, straty z lat ubiegłych, eksport XML",
+    )
+    cit8_sub = cit8_parser.add_subparsers(dest="cit8_polecenie")
+    cit8_eksport = cit8_sub.add_parser(
+        "eksport", help="zapisz XML zeznania CIT-8 (walidacja XSD przed zapisem)"
+    )
+    cit8_eksport.add_argument("--rok", type=int, required=True)
+    from eliczydlo.podatki.cit8_odpowiedzi import POLA_WYMAGANE_DO_EKSPORTU
+
+    cit8_odp = cit8_sub.add_parser(
+        "odpowiedz", help="odpowiedź człowieka na pole CIT-8 bez źródła w programie (1 tak, 2 nie)"
+    )
+    cit8_odp.add_argument("--rok", type=int, required=True)
+    cit8_odp.add_argument("--pole", required=True, choices=POLA_WYMAGANE_DO_EKSPORTU)
+    cit8_odp.add_argument("--wartosc", required=True, choices=("1", "2"))
+    cit8_odpowiedzi = cit8_sub.add_parser("odpowiedzi", help="odpowiedzi człowieka za rok")
+    cit8_odpowiedzi.add_argument("--rok", type=int, required=True)
+    cit8_strata = cit8_sub.add_parser("strata", help="straty z lat ubiegłych spółki (art. 7 ust. 5)")
+    cit8_strata_sub = cit8_strata.add_subparsers(dest="cit8_strata_polecenie")
+    cit8_strata_dodaj = cit8_strata_sub.add_parser("dodaj", help="wpis straty z roku powstania")
+    cit8_strata_dodaj.add_argument("--rok-powstania", type=int, required=True)
+    cit8_strata_dodaj.add_argument("--kwota", required=True)
+    cit8_strata_odlicz = cit8_strata_sub.add_parser(
+        "odlicz", help="odliczenie straty za rok (limit 50% albo jednorazowo 5 000 000 zł)"
+    )
+    cit8_strata_odlicz.add_argument("--rok-powstania", type=int, required=True)
+    cit8_strata_odlicz.add_argument("--rok", type=int, required=True)
+    cit8_strata_odlicz.add_argument("--kwota", required=True)
+    cit8_strata_odlicz.add_argument("--jednorazowe", action="store_true")
+
     vat_spolki_parser = subparsers.add_parser(
         "vat-spolki",
         help="status VAT spółki z o.o. (VAT-R, zwolnienie z art. 113): kartoteka spółki",
@@ -15563,6 +15654,8 @@ def _uruchom(argv: list[str] | None = None) -> int:
             return _polecenie_cit_zaliczka(args)
         if args.cit_polecenie == "roczne":
             return _polecenie_cit_roczne(args)
+        if args.cit_polecenie == "cit8":
+            return _polecenie_cit8(args)
 
     if args.polecenie == "podatki":
         # Podatek dochodowy OSOBY FIZYCZNEJ i składka zdrowotna

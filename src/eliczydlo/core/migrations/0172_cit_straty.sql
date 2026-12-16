@@ -21,6 +21,8 @@ CREATE TABLE IF NOT EXISTS cit_odliczenie_straty (
     strata_id INTEGER NOT NULL REFERENCES cit_strata (id),
     rok INTEGER NOT NULL CHECK (rok BETWEEN 2000 AND 2100),
     kwota_grosze INTEGER NOT NULL CHECK (kwota_grosze > 0),
+    -- 1: odliczenie jednorazowe (art. 7 ust. 5 pkt 2), 0: do 50% straty w roku (pkt 1).
+    jednorazowe INTEGER NOT NULL DEFAULT 0 CHECK (jednorazowe IN (0, 1)),
     entity_id TEXT NOT NULL DEFAULT '',
     UNIQUE (strata_id, rok)
 );

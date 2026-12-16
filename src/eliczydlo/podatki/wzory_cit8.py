@@ -33,6 +33,11 @@ class WzorCit8:
     wariant: str
     #: Adres wzoru w CRD — skąd jest schemat.
     zrodlo: str
+    #: Załącznik CIT-8/O: przestrzeń nazw, plik schematu, `KodFormularza`, wariant.
+    przestrzen_nazw_cit8o: str
+    plik_xsd_cit8o: str
+    kod_systemowy_cit8o: str
+    wariant_cit8o: str
 
 
 WZORY: dict[int, WzorCit8] = {
@@ -43,6 +48,10 @@ WZORY: dict[int, WzorCit8] = {
         kod_systemowy="CIT-8 (35)",
         wariant="35",
         zrodlo="http://crd.gov.pl/wzor/2026/10/16/14409/",
+        przestrzen_nazw_cit8o="http://crd.gov.pl/xml/schematy/dziedzinowe/mf/2026/10/01/eD/CIT8O/",
+        plik_xsd_cit8o="CIT-8_O(20)_Z_v2-0E.xsd",
+        kod_systemowy_cit8o="CIT8/O (20)",
+        wariant_cit8o="20",
     ),
 }
 

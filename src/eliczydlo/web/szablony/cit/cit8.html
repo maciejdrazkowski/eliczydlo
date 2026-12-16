@@ -1,0 +1,94 @@
+{% extends "baza.html" %}
+{% from "wspolne/makra.html" import komunikat with context %}
+{% block tytul %}Zeznanie CIT-8{% endblock %}
+{% block style %}<link rel="stylesheet" href="{{ statyka('ekrany/kartoteki.css') }}">{% endblock %}
+{% block podtytul %}<p class="podtytul">Odpowiedzi człowieka, straty z lat ubiegłych i plik XML zeznania CIT-8.</p>{% endblock %}
+{% block tresc %}
+<section id="zeznanie-cit8" aria-labelledby="naglowek-cit8">
+  <h2 id="naglowek-cit8">Zeznanie CIT-8{% if rok %} za {{ rok }}{% endif %}</h2>
+  {% if blad %}{{ komunikat("blad", blad) }}{% endif %}
+
+  <form method="get" action="/cit/cit8">
+    <label>Rok zeznania <input name="rok" value="{{ rok or '' }}" inputmode="numeric" required></label>
+    <button type="submit">Pokaż</button>
+  </form>
+
+  {% if rok %}
+    <h3>Odpowiedzi na pytania bez źródła w programie</h3>
+    <p>Eksport nie zgaduje tych pól. Brak odpowiedzi odmawia eksportu z listą pytań.</p>
+    <table>
+      <thead><tr><th>Pytanie</th><th>Odpowiedź</th></tr></thead>
+      <tbody>
+      {% for p in pytania %}
+        <tr>
+          <td>{{ p.etykieta }}</td>
+          <td>
+            <form method="post" action="/cit/cit8/odpowiedz">
+              <input type="hidden" name="csrf" value="{{ csrf }}">
+              <input type="hidden" name="token_operacji" value="{{ token_operacji }}">
+              <input type="hidden" name="rok" value="{{ rok }}">
+              <input type="hidden" name="pole" value="{{ p.pole }}">
+              <select name="wartosc" aria-label="{{ p.etykieta }}">
+                <option value="1" {% if p.wartosc == "1" %}selected{% endif %}>tak</option>
+                <option value="2" {% if p.wartosc == "2" %}selected{% endif %}>nie</option>
+              </select>
+              <button type="submit">Zapisz</button>
+            </form>
+          </td>
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+
+    <h3>Straty z lat ubiegłych (art. 7 ust. 5)</h3>
+    {% if straty %}
+    <table>
+      <thead><tr><th>Rok powstania</th><th>Kwota</th><th>Źródło</th><th>Odliczenia</th></tr></thead>
+      <tbody>
+      {% for s in straty %}
+        <tr><td>{{ s[0] }}</td><td>{{ s[1] }}</td><td>{{ s[2] }}</td><td>{{ s[3] }}</td></tr>
+      {% endfor %}
+      </tbody>
+    </table>
+    {% else %}
+    <p>Brak strat w ewidencji. Strata z roku, którego zeznanie ma już program, pojawia się sama po eksporcie.</p>
+    {% endif %}
+
+    <form method="post" action="/cit/cit8/strata">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <input type="hidden" name="token_operacji" value="{{ token_operacji }}">
+      <input type="hidden" name="rok" value="{{ rok }}">
+      <label>Rok powstania straty <input name="rok_powstania" inputmode="numeric" required></label>
+      <label>Kwota straty (zł) <input name="kwota" inputmode="decimal" required></label>
+      <button type="submit">Dodaj stratę</button>
+    </form>
+
+    <form method="post" action="/cit/cit8/odlicz">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <input type="hidden" name="token_operacji" value="{{ token_operacji }}">
+      <input type="hidden" name="rok" value="{{ rok }}">
+      <label>Rok powstania straty <input name="rok_powstania" inputmode="numeric" required></label>
+      <label>Kwota odliczenia (zł) <input name="kwota" inputmode="decimal" required></label>
+      <label><input type="checkbox" name="jednorazowe" value="tak"> jednorazowo (do 5 000 000 zł), a nie do 50% straty</label>
+      <button type="submit">Odlicz za {{ rok }}</button>
+    </form>
+
+    <h3>Plik XML</h3>
+    <form method="post" action="/cit/cit8/eksport">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <input type="hidden" name="token_operacji" value="{{ token_operacji }}">
+      <input type="hidden" name="rok" value="{{ rok }}">
+      <button type="submit">Zapisz plik XML CIT-8 za {{ rok }}</button>
+    </form>
+    {% if wydruk %}
+      {{ komunikat("ok", "Plik zapisany i zwalidowany schematem XSD. Program pliku do urzędu nie wysyła.") }}
+      <dl class="dane">
+        <dt>Plik</dt><dd>{{ sciezka }}</dd>
+        <dt>SHA-256</dt><dd><code>{{ sha256 }}</code></dd>
+      </dl>
+      <h3>Wydruk kontrolny</h3>
+      <pre class="wydruk-kontrolny">{{ wydruk }}</pre>
+    {% endif %}
+  {% endif %}
+</section>
+{% endblock %}
