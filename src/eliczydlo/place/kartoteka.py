@@ -143,7 +143,8 @@ def kod_tytulu_dla(rodzaj: str, *, wynagradzany: bool) -> str | None:
     if rodzaj == "powolanie":
         return KOD_POWOLANIA_Z_WYNAGRODZENIEM if wynagradzany else None
     if rodzaj == "umowa_o_dzielo":
-        # Umowa o dzieło nie podlega ubezpieczeniom (art. 6 ust. 1 pkt 4 u.s.u.s.), więc nie ma kodu tytułu.
+        # Umowa o dzieło nie jest tytułem ubezpieczenia (art. 6 ust. 1 u.s.u.s. jej nie wymienia). Dzieło z własnym
+        # pracodawcą (art. 8 ust. 2a) traktuje się jak zatrudnienie, a takie umowy usługa odmawia przy zapisie.
         return None
     raise NieprawidloweDaneError(f"Rodzaj umowy „{rodzaj}” jest nieznany.", kod="place.rodzaj")
 
