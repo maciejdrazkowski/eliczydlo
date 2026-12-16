@@ -810,10 +810,12 @@ class DaneFaktury:
 
     @property
     def ostrzezenia_vat_ue(self) -> tuple[str, ...]:
-        """Ostrzeżenia przy stawkach 0 WDT i np II. Program nie składa informacji podsumowującej
-        i nie sprawdza numeru VAT UE w VIES, więc może tylko przypomnieć o tym obowiązku:
-        art. 100 ust. 1 pkt 1 i 4 oraz ust. 3 ustawy o VAT (termin: 25. dzień miesiąca następującego
-        po okresie). Stawka 0% WDT zależy też od rejestracji sprzedawcy jako podatnika VAT UE (art. 42 ust. 1)."""
+        """Ostrzeżenia przy stawkach 0 WDT i np II oraz przy zwolnieniu dla nabywcy z numerem VAT UE.
+        Program nie składa informacji podsumowującej i nie sprawdza numeru VAT UE w VIES, więc może tylko
+        przypomnieć o tym obowiązku: art. 100 ust. 1 pkt 1 i 4 oraz ust. 3 ustawy o VAT (termin: 25. dzień
+        miesiąca następującego po okresie). Stawka 0% WDT zależy też od rejestracji sprzedawcy jako podatnika
+        VAT UE (art. 42 ust. 1). Zwolnienie dla takiego nabywcy program przyjmuje, bo nie odróżnia towaru
+        od usługi, więc tylko ostrzega."""
         ostrzezenia: list[str] = []
         if self.czy_wdt:
             ostrzezenia.append(
@@ -828,6 +830,13 @@ class DaneFaktury:
             ostrzezenia.append(
                 "informację podsumowującą VAT UE składasz sam (art. 100 ust. 1 pkt 1 i 4 ustawy o VAT), "
                 "do 25. dnia miesiąca następującego po okresie (art. 100 ust. 3)."
+            )
+        if self.tryb_vat == "zwolniony_113" and self.nabywca.rodzaj_id == "vat_ue":
+            ostrzezenia.append(
+                "faktura zwolniona z art. 113 ust. 1 dla nabywcy z numerem VAT UE. Program nie wie, czy to "
+                "towar czy usługa. Przy usłudze dla podatnika z UE miejscem świadczenia jest kraj nabywcy "
+                "(art. 28b ust. 1 ustawy o VAT), więc właściwa jest stawka „np”, a nie zwolnienie. Przy dostawie "
+                "towaru zwolnienie z art. 113 jest poprawne."
             )
         return tuple(ostrzezenia)
 

@@ -86,11 +86,13 @@ def test_etykieta_pola_nie_udaje_odpowiedzi_przy_braku():
     assert profil.etykieta_metody_kasowej(False) == "nie"
 
 
-def test_tak_cytuje_art_21_i_99_ust_2_z_odeslaniem_do_kroku_3_28():
+def test_tak_cytuje_art_21_i_99_ust_2_i_mowi_o_rozliczeniu_poza_programem():
     tekst = profil.komunikat_metody_kasowej(True)
     assert "art. 21 ust. 1" in tekst
     assert "art. 99 ust. 2" in tekst
-    assert "krok 3.28" in tekst
+    assert "Program nie prowadzi metody kasowej VAT" in tekst
+    assert "rozlicz poza programem" in tekst
+    assert "3.28" not in tekst
 
 
 def test_brak_odpowiedzi_podaje_polecenie_wpisu():

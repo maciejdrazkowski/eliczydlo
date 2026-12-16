@@ -423,12 +423,11 @@ def zaplanuj_zmiane(
 
 
 #: Odmowa faktury i JPK przy metodzie kasowej „tak”: art. 21 ust. 1 i art. 99 ust. 2
-#: ustawy o VAT, t.j. Dz.U. 2026 poz. 1263. Obsługa tej metody to krok 3.28 planu.
+#: ustawy o VAT, t.j. Dz.U. 2026 poz. 1263.
 TEKST_METODA_KASOWA_TAK = (
     "Podatnik rozlicza się metodą kasową (art. 21 ust. 1 ustawy o VAT, t.j. Dz.U. 2026 "
     "poz. 1263). Mali podatnicy na tej metodzie składają deklaracje kwartalne (art. 99 ust. 2). "
-    "Obsługa metody kasowej w programie nie jest jeszcze gotowa (krok 3.28), więc program "
-    "nie wystawi faktury ani nie wygeneruje JPK za ten okres."
+    "Program nie prowadzi metody kasowej VAT: fakturę i JPK za ten okres rozlicz poza programem."
 )
 
 

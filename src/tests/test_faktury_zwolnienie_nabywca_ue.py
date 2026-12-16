@@ -1,10 +1,10 @@
-"""Zwolnienie z art. 113 ust. 1 ustawy o VAT dla nabywcy z numerem VAT UE: odmowa przed numerem.
+"""Zwolnienie z art. 113 ust. 1 ustawy o VAT dla nabywcy z numerem VAT UE: faktura z ostrzeżeniem.
 
-Zwolnienie dotyczy sprzedaży opodatkowanej na terytorium kraju. Towar wysłany do innego państwa UE
-to WDT (art. 13 ust. 1 ustawy o VAT), a usługa dla podatnika z UE ma miejsce świadczenia w jego
-państwie (art. 28b ust. 1). Program nie ustala miejsca dostawy, więc takiej sprzedaży nie wystawia
-w trybie zwolnienia. Testy sprawdzają, że odmowa pada przed rezerwacją numeru, a sprzedaż krajowa
-i opodatkowana dla tego samego nabywcy przechodzą tę kontrolę.
+Program nie odróżnia towaru od usługi. Dostawa towaru dla podatnika z UE przy zwolnieniu jest dostawą
+krajową zwolnioną, gdy sprzedawca nie jest zarejestrowany jako VAT UE, więc zwolnienie jest poprawne.
+Usługa dla takiego nabywcy ma miejsce świadczenia w jego państwie (art. 28b ust. 1), więc zwolnienie
+jest błędne i właściwa jest stawka np. Testy sprawdzają, że faktura się wystawia z ostrzeżeniem,
+a sprzedaż krajowa i opodatkowana dla tego samego nabywcy ostrzeżenia nie mają.
 """
 
 from __future__ import annotations
@@ -15,7 +15,6 @@ from pathlib import Path
 
 import pytest
 
-from eliczydlo.bledy import FakturyError
 from eliczydlo.core import db
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.faktury import wystaw as faktury_wystaw
@@ -98,29 +97,25 @@ def _dane(nabywca: Podmiot, tryb_vat: str, stawka: str = "zw"):
     return zbuduj
 
 
-def test_wystaw_odmawia_zwolnienia_dla_nabywcy_z_ue_przed_numerem(conn, cfg):
-    with pytest.raises(FakturyError, match="art. 13 ust. 1") as blad:
-        faktury_wystaw.wystaw(
-            cfg,
-            conn,
-            zbuduj_dane=_dane(_NABYWCA_UE, "zwolniony_113"),
-            rok=2026,
-            nabywca_nip=_NABYWCA_UE.nip,
-            tryb="offline",
-            offline_przypadek="niedostepnosc",
-        )
-
-    assert blad.value.kod == "faktury.zwolnienie_nabywca_ue"
-    assert conn.execute("SELECT COUNT(*) FROM faktura_sprzedazy").fetchone()[0] == 0
-
-
-def test_zwolnienie_dla_nabywcy_krajowego_przechodzi_kontrole():
-    faktury_wystaw._sprawdz_zwolnienie_wobec_nabywcy_ue(
-        _dane(_NABYWCA_KRAJOWY, "zwolniony_113")("FV/2026/1")
+def test_wystaw_zwolnienia_dla_nabywcy_z_ue_wystawia_fakture_z_ostrzezeniem(conn, cfg):
+    wynik = faktury_wystaw.wystaw(
+        cfg,
+        conn,
+        zbuduj_dane=_dane(_NABYWCA_UE, "zwolniony_113"),
+        rok=2026,
+        nabywca_nip=_NABYWCA_UE.nip,
+        tryb="offline",
+        offline_przypadek="niedostepnosc",
     )
 
+    assert conn.execute("SELECT COUNT(*) FROM faktura_sprzedazy").fetchone()[0] == 1
+    ostrzezenia = " ".join(wynik.ostrzezenia_vat_ue)
+    assert "art. 28b ust. 1" in ostrzezenia
+    assert "stawka „np”, a nie zwolnienie" in ostrzezenia
+    assert "Przy dostawie towaru zwolnienie z art. 113 jest poprawne" in ostrzezenia
 
-def test_opodatkowana_sprzedaz_dla_nabywcy_z_ue_przechodzi_kontrole():
-    faktury_wystaw._sprawdz_zwolnienie_wobec_nabywcy_ue(
-        _dane(_NABYWCA_UE, "vat", stawka="23")("FV/2026/1")
-    )
+
+def test_ostrzezenie_tylko_dla_zwolnienia_dla_nabywcy_z_ue():
+    assert len(_dane(_NABYWCA_UE, "zwolniony_113")("FV/2026/1").ostrzezenia_vat_ue) == 1
+    assert _dane(_NABYWCA_KRAJOWY, "zwolniony_113")("FV/2026/1").ostrzezenia_vat_ue == ()
+    assert _dane(_NABYWCA_UE, "vat", stawka="23")("FV/2026/1").ostrzezenia_vat_ue == ()

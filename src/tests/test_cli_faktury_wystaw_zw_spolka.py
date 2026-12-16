@@ -135,11 +135,11 @@ def test_zw_w_granicy_limitu_ksiegowana_z_wn_rownym_ma(spolka: Path, capsys) -> 
     )
 
 
-def test_zw_dla_nabywcy_z_ue_odmawia_przed_numerem_i_dekretem(spolka: Path, capsys) -> None:
-    """Dowód 3: zwolnienie z art. 113 dla nabywcy z numerem VAT UE kończy się kodem 1 i odmową
-    na terminalu, zanim powstanie numer. Sprzedaż dla podatnika z UE nie leży na terytorium
-    kraju (art. 13 ust. 1 i art. 28b ust. 1 ustawy o VAT), więc zwolnienie z art. 113 jej nie
-    obejmuje. Baza: zostaje tylko faktura zasiewu, bez dekretu."""
+def test_zw_dla_nabywcy_z_ue_wystawia_z_ostrzezeniem_w_cli(spolka: Path, capsys) -> None:
+    """Zwolnienie z art. 113 dla nabywcy z numerem VAT UE: faktura się wystawia, a wiersz poleceń
+    pokazuje ostrzeżenie, że program nie odróżnia towaru od usługi. Usługa dla podatnika z UE ma
+    miejsce świadczenia w jego państwie (art. 28b ust. 1 ustawy o VAT), więc wtedy właściwa jest
+    stawka np. Baza: faktura i dekret zapisane jak zwykła zw."""
     kod = main([
         "--config", str(spolka), "faktury", "wystaw",
         "--rok", "2027",
@@ -160,15 +160,16 @@ def test_zw_dla_nabywcy_z_ue_odmawia_przed_numerem_i_dekretem(spolka: Path, caps
         "--termin", _TERMIN,
     ])
 
-    assert kod == 1
+    assert kod == 0
     wydruk = capsys.readouterr().out
-    assert "art. 13 ust. 1" in wydruk
-    assert "Wystawiono fakturę" not in wydruk
+    assert "UWAGA VAT UE" in wydruk
+    assert "art. 28b ust. 1" in wydruk
+    assert "Wystawiono fakturę" in wydruk
 
     conn = _baza(spolka)
     try:
-        assert conn.execute("SELECT COUNT(*) FROM faktura_sprzedazy").fetchone()[0] == 1
-        assert conn.execute("SELECT COUNT(*) FROM dekret").fetchone()[0] == 0
+        assert conn.execute("SELECT COUNT(*) FROM faktura_sprzedazy").fetchone()[0] == 2
+        assert conn.execute("SELECT COUNT(*) FROM dekret").fetchone()[0] == 1
     finally:
         conn.close()
 
