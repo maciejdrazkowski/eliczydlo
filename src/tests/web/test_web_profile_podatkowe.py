@@ -186,3 +186,66 @@ def test_ekran_tylko_na_torze_kpir(klient, konto, csrf_sesji, forma_prawna):
     else:
         assert strona.status_code == 404
         assert klient.post("/profile-podatkowe/dodaj", data={"csrf": csrf_sesji, "token_operacji": TOKEN, **DANE}).status_code == 404
+
+
+@pokrywa_mutacje("potwierdz_kurs_malego_podatnika")
+def test_kurs_malego_podatnika_zapisuje_kurs_i_wpis_dziennika(
+    klient, konto, csrf_sesji, ustawienia, monkeypatch
+):
+    from decimal import Decimal
+
+    from eliczydlo.kursy import nbp
+    from eliczydlo.kursy.nbp import WynikKursu
+
+    def kurs_dnia(waluta, dzien, client=None):
+        return WynikKursu(
+            waluta="EUR",
+            na_dzien=dzien,
+            kurs=Decimal("4.3770"),
+            tabela="193/A/NBP/2026",
+            data_publikacji=dzien,
+        )
+
+    monkeypatch.setattr(nbp, "kurs_dnia", kurs_dnia)
+    from eliczydlo.podatki.maly_podatnik import OPERACJA_KURS_MALEGO
+
+    przed = liczba_dziennika(ustawienia, OPERACJA_KURS_MALEGO)
+    odp = klient.post(
+        "/profile-podatkowe/kurs",
+        data={"csrf": csrf_sesji, "token_operacji": TOKEN + "k", "rok": "2027"},
+    )
+    assert odp.status_code == 200
+    assert "Potwierdzono kurs euro na 2027" in odp.text
+    assert liczba_dziennika(ustawienia, OPERACJA_KURS_MALEGO) == przed + 1
+    assert "4.3770" in odp.text
+
+
+@pokrywa_mutacje("zapisz_podstawe_zaliczek_uproszczonych")
+def test_podstawa_uproszczona_zapisuje_dochod_i_odmawia_nieczytelnej_kwoty(
+    klient, konto, csrf_sesji, ustawienia
+):
+    odp = klient.post(
+        "/profile-podatkowe/zaliczka-uproszczona",
+        data={
+            "csrf": csrf_sesji,
+            "token_operacji": TOKEN + "u",
+            "rok": "2027",
+            "dochod_r1": "120000,00",
+            "dochod_r2": "",
+        },
+    )
+    assert odp.status_code == 200
+    assert "Zapisano podstawę zaliczek uproszczonych za 2027" in odp.text
+
+    odp_zla = klient.post(
+        "/profile-podatkowe/zaliczka-uproszczona",
+        data={
+            "csrf": csrf_sesji,
+            "token_operacji": TOKEN + "v",
+            "rok": "2027",
+            "dochod_r1": "sto tysięcy",
+            "dochod_r2": "",
+        },
+    )
+    assert odp_zla.status_code == 200
+    assert "Zapisano podstawę" not in odp_zla.text
