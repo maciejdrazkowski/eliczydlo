@@ -56,7 +56,6 @@ pusta, choć skrzynka pusta nie jest."""
 
 from __future__ import annotations
 
-import sqlite3
 from datetime import date
 
 from PySide6.QtCore import QDate, Qt, Signal
@@ -83,7 +82,6 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from eliczydlo.bledy import NieprawidloweDaneError
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.gui import polecenia, styl
 from eliczydlo.gui.dialogi import PowlokaEkranu, pokaz_blad_domenowy
@@ -112,38 +110,6 @@ _POL_KALENDARZ = "skrzynka_kalendarz"
 _POL_POTWIERDZ = "skrzynka_potwierdz_monitoring"
 
 
-def _zapisz_zdarzenie_z_ekranu(
-    cfg: Konfiguracja,
-    conn: sqlite3.Connection,
-    *,
-    kontekst: object,
-    rodzaj: str,
-    data: date,
-    forma: str,
-    kapital: str,
-    udzial: str,
-    oplaty: str,
-    bilans_tekst: str,
-) -> object:
-    """Wpis daty zdarzenia z ekranu: ta sama funkcja co CLI i strona. Zły napis
-    daty bilansu to odmowa z komunikatem, nie wyjątek biblioteki."""
-    try:
-        bilans = date.fromisoformat(bilans_tekst) if bilans_tekst.strip() else None
-    except ValueError as blad:
-        raise NieprawidloweDaneError(
-            "Dzień bilansowy musi mieć postać RRRR-MM-DD.", kod="podmiot.zle_dane"
-        ) from blad
-    return polecenia.zapisz_zdarzenie_podmiotu(
-        conn,
-        rodzaj=rodzaj,
-        data=data,
-        kontekst=kontekst,  # type: ignore[arg-type]
-        forma=forma or None,
-        kapital=kapital or None,
-        udzial=udzial or None,
-        oplaty=oplaty or None,
-        bilans=bilans,
-    )
 _POL_PKD = "skrzynka_potwierdz_pkd"
 _POL_ZDARZENIE = "skrzynka_zdarzenie_podmiotu"
 
@@ -934,7 +900,7 @@ class EkranSkrzynka(QWidget):
         self._kontekst.wyslij(
             self._watek,
             _POL_ZDARZENIE,
-            _zapisz_zdarzenie_z_ekranu,
+            polecenia.zapisz_zdarzenie_podmiotu,
             rodzaj=self._zdarzenie_rodzaj.currentData(),
             data=self._zdarzenie_data.date().toPython(),
             forma=self._zdarzenie_forma.currentData(),
