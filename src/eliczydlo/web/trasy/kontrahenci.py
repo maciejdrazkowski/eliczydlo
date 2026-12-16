@@ -3,7 +3,7 @@ białej liście VAT, „Do zapłaty — rachunki do sprawdzenia”, audyt rachun
 oraz sprawdzenie kontrahenta w REGON (GUS BIR1) i w VIES.
 
 Odczyt idzie przez te same adaptery co okno. Cztery operacje wymagają
-sieci (wl-api.mf.gov.pl, GUS BIR1, VIES), więc strona ich nie wykonuje:
+sieci (wykazpodatnikowvat.mf.gov.pl, GUS BIR1, VIES), więc strona ich nie wykonuje:
 trasa tylko ZLECA zadanie kolejki (`kontrahent_sprawdz`,
 `rachunek_dostawcy_sprawdz`, `kontrahent_gus_sprawdz`,
 `kontrahent_vies_sprawdz`) z jednorazowym tokenem, a stan zadania odpytuje

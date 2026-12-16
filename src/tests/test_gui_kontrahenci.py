@@ -728,7 +728,7 @@ def test_sprawdzenie_rachunku_usluga_niedostepna_ustawia_status_bialej_listy(
 ):
     """Stan 6 po DRUGIEJ ścieżce sieciowej tego ekranu — sprawdzenie
     rachunku (`bialalista.sprawdz_rachunek`, inny adres tego samego
-    `wl-api.mf.gov.pl`). `WynikRachunku.komunikat` już rozróżnia awarię
+    `wykazpodatnikowvat.mf.gov.pl`). `WynikRachunku.komunikat` już rozróżnia awarię
     słowem („NIE UDAŁO SIĘ sprawdzić...") — to jest stan 6 zaadresowany
     PRZEZ WARSTWĘ DOMENY (patrz `_pokaz_wynik_rachunku`); ten test dowodzi
     dodatkowo TRWAŁEGO śladu na ekranie, którego domena sama nie daje."""

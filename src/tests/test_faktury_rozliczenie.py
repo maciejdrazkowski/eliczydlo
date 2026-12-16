@@ -259,8 +259,8 @@ def _wystawiona_zaliczka(
                 str(p.cena_netto),
                 str(p.wartosc_netto),
                 p.stawka_vat,
-                str(p.kwota_vat),
-                str(p.wartosc_brutto),
+                str(p.kwota_vat(zaliczka.data_otrzymania)),
+                str(p.wartosc_brutto(zaliczka.data_otrzymania)),
             ),
         )
     _zapisz_xml(
@@ -438,8 +438,8 @@ def test_roz_odlicza_zaliczke_po_korekcie_kor_zal_z_xml(conn, tmp_path):
                 str(p.cena_netto),
                 str(p.wartosc_netto),
                 p.stawka_vat,
-                str(p.kwota_vat),
-                str(p.wartosc_brutto),
+                str(p.kwota_vat(dane_kor.data_sprzedazy)),
+                str(p.wartosc_brutto(dane_kor.data_sprzedazy)),
                 1 if p.stan_przed else 0,
             ),
         )

@@ -360,7 +360,7 @@ def test_odsetki_wezwania_nie_wchodza_do_stempla(monkeypatch: pytest.MonkeyPatch
 _ELI = re.compile(r"^(DU|MP)/\d{4}/\d+$")
 #: Jedno miejsce w akcie: `art. 27 ust. 1`, `§ 6 ust. 2`, `pkt 2`, `poz. 3`.
 #: Tokeny oddzielone pojedynczą spacją (format opisany w `Podstawa`).
-_TOKEN = r"(?:art\. \d+[a-z]*|§ \d+[a-z]*|ust\. \d+[a-z]*|pkt \d+[a-z]*|lit\. [a-z]|poz\. \d+)"
+_TOKEN = r"(?:art\. \d+[a-z]*|§ \d+[a-z]*|ust\. \d+[a-z]*|pkt \d+[a-z]*|lit\. [a-z]|poz\. \d+|zał\. \d+)"
 _JEDNOSTKA = re.compile(rf"^{_TOKEN}(?: {_TOKEN})*$")
 
 
@@ -429,3 +429,14 @@ def test_gdzie_szukac_nie_powtarza_klucza():
     powtorzone = sorted({k for k in klucze if klucze.count(k) > 1})
     assert not powtorzone
     assert len(klucze) == len(rejestr_regul.GDZIE_SZUKAC)
+
+
+def test_kazde_okno_minimalnej_podstawy_skladki_ma_ustawe_o_swiadczeniach() -> None:
+    """Art. 81 ustawy o świadczeniach jest źródłem obowiązku, więc zmiana tej ustawy wskazuje klucz.
+
+    Każde okno klucza ma tę podstawę obok rozporządzeń i DU/2024/1915, a czujka czyta ją z `podstawy`.
+    """
+    okna = [r for r in rejestr_regul.REGULY if r.klucz == rejestr_regul.PODSTAWA_MINIMALNA_SKLADKI_ZDROWOTNEJ]
+    assert len(okna) == 3
+    for regula in okna:
+        assert rejestr_regul.Podstawa("DU/2004/2135", "art. 81") in regula.podstawy

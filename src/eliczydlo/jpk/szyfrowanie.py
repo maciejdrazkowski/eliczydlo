@@ -33,6 +33,7 @@ import os
 import re
 import zipfile
 from dataclasses import dataclass
+from datetime import UTC, date, datetime
 from pathlib import Path
 
 from cryptography import x509
@@ -42,6 +43,7 @@ from cryptography.hazmat.primitives.asymmetric.rsa import RSAPublicKey
 from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes
 
 from eliczydlo.bledy import VatJpkError
+from eliczydlo.podatki.momenty import dzien_w_polsce
 
 #: Wzorzec nazwy pliku z pola ``FileName`` schemy InitUpload MF:
 #: [a-zA-Z0-9_.\-]{5,55}. Do nazwy części dochodzi przyrostek (``1.zip``),
@@ -184,7 +186,7 @@ def klucz_publiczny(certyfikat: bytes) -> RSAPublicKey:
     return klucz
 
 
-def certyfikat_mf(srodowisko: str) -> bytes:
+def certyfikat_mf(srodowisko: str, *, dzisiaj: date | None = None) -> bytes:
     """Certyfikat klucza publicznego MF do szyfrowania klucza AES.
 
     ``mf-{srodowisko}.pem`` leży w pakiecie. Certyfikat produkcyjny
@@ -206,7 +208,30 @@ def certyfikat_mf(srodowisko: str) -> bytes:
             kod="jpk.szyfrowanie.brak_certyfikatu",
         ) from None
     klucz_publiczny(certyfikat)
+    _sprawdz_waznosc_certyfikatu(
+        certyfikat, srodowisko, dzisiaj or dzien_w_polsce(datetime.now(UTC).isoformat())
+    )
     return certyfikat
+
+
+def _sprawdz_waznosc_certyfikatu(certyfikat: bytes, srodowisko: str, dzisiaj: date) -> None:
+    """Certyfikat po końcu ważności (`notAfter`) odmawia: bramka nie przyjmie klucza AES
+    zaszyfrowanego kluczem, którego MF już nie uznaje. Ostatni dzień ważności jest jeszcze dobry."""
+    try:
+        wygasa = x509.load_pem_x509_certificate(certyfikat).not_valid_after_utc.date()
+    except ValueError as blad:
+        raise VatJpkError(
+            f"Certyfikat klucza publicznego MF dla środowiska {srodowisko!r} nie jest "
+            f"certyfikatem X.509 ({blad}), więc nie wiadomo, do kiedy jest ważny.",
+            kod="jpk.szyfrowanie.certyfikat_bez_waznosci",
+        ) from blad
+    if dzisiaj > wygasa:
+        raise VatJpkError(
+            f"Certyfikat klucza publicznego MF dla środowiska {srodowisko!r} wygasł "
+            f"{wygasa.isoformat()}. Wysyłka JPK bez nowego certyfikatu jest odmowiona; "
+            f"podmień plik mf-{srodowisko}.pem na świeży z podatki.gov.pl.",
+            kod="jpk.szyfrowanie.certyfikat_wygasl",
+        )
 
 
 def sha256_b64(dane: bytes) -> str:
@@ -221,7 +246,9 @@ def md5_b64(dane: bytes) -> str:
     return base64.b64encode(hashlib.md5(dane).digest()).decode("ascii")
 
 
-def szyfruj_paczke(xml: bytes, srodowisko: str, nazwa_pliku: str) -> PaczkaZaszyfrowana:
+def szyfruj_paczke(
+    xml: bytes, srodowisko: str, nazwa_pliku: str, *, dzisiaj: date | None = None
+) -> PaczkaZaszyfrowana:
     """Pełny pipeline: ZIP -> AES-256-CBC -> RSA klucza AES.
 
     Nazwa wpisu w archiwum i nazwa w metadanych to TA SAMA nazwa
@@ -244,7 +271,7 @@ def szyfruj_paczke(xml: bytes, srodowisko: str, nazwa_pliku: str) -> PaczkaZaszy
         zaszyfrowane=zaszyfrowane,
         klucz_aes=klucz_aes,
         iv=iv,
-        klucz_aes_zaszyfrowany=rsa_zaszyfruj(certyfikat_mf(srodowisko), klucz_aes),
+        klucz_aes_zaszyfrowany=rsa_zaszyfruj(certyfikat_mf(srodowisko, dzisiaj=dzisiaj), klucz_aes),
         nazwa_wpisu=wpis,
     )
 

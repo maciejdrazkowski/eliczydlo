@@ -1,4 +1,4 @@
-"""Biała lista podatników VAT (`wl-api.mf.gov.pl`).
+"""Biała lista podatników VAT (`wykazpodatnikowvat.mf.gov.pl`).
 
 API jest otwarte, bez uwierzytelnienia (zweryfikowane realnym
 zapytaniem — patrz testy tego modułu).
@@ -28,8 +28,8 @@ import httpx
 
 from eliczydlo.core.kwoty import formatuj_kwote
 
-_BASE_URL = "https://wl-api.mf.gov.pl/api/search/nip"
-_BASE_URL_RACHUNEK = "https://wl-api.mf.gov.pl/api/check/nip"
+_BASE_URL = "https://wykazpodatnikowvat.mf.gov.pl/api/search/nip"
+_BASE_URL_RACHUNEK = "https://wykazpodatnikowvat.mf.gov.pl/api/check/nip"
 _HTTP_TIMEOUT_S = 15.0
 
 

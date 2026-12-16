@@ -17,18 +17,24 @@ księgi.
 sprawie Klasyfikacji Środków Trwałych (KŚT) — Dz.U. 2016 poz. 1864,
 załącznik, podział na grupy 0–9.
 
-Moduł NIE zna podgrup ani rodzajów (drugi i trzeci znak symbolu).
-Rozwinięcie samej grupy wystarcza kartotece środków trwałych; pełny
-wykaz to kilkaset pozycji, których program nie ma po co znać, dopóki
-nikt o nie nie pyta.
+Nazwy grup służą kartotece. Stawkę amortyzacji z Wykazu stawek
+(załącznik nr 1 do ustawy o PIT) program bierze z rejestru reguł przez
+`stawka_z_wykazu`: najdłuższy pasujący symbol (grupa, podgrupa albo
+rodzaj) wygrywa, a gdy najdłuższy pasujący symbol ma dwie różne stawki,
+program odmawia zamiast wybierać.
 
-Modul nie jest też walidatorem: nie orzeka, czy symbol istnieje w
-klasyfikacji. Sprawdza wyłącznie, czy da się z niego odczytać grupę, i
-przy odpowiedzi odmownej zwraca `None`, żeby wołający pokazał brak, a
-nie zgadniętą nazwę.
+Modul nie jest walidatorem klasyfikacji: nie orzeka, czy symbol istnieje.
+Sprawdza, czy da się odczytać grupę (`None` przy odmowie), i czy symbol
+ma stawkę w Wykazie (odmowa `kpir.kst_bez_stawki`).
 """
 
 from __future__ import annotations
+
+from datetime import date
+from decimal import Decimal
+
+from eliczydlo.bledy import KpirError
+from eliczydlo.podatki import rejestr_regul
 
 #: Grupy KŚT 2016 wraz z pełnym brzmieniem nazw z załącznika do
 #: rozporządzenia. Nazwy są długie i takie zostają — skracanie ich
@@ -72,3 +78,60 @@ def nazwa_grupy(kst: str) -> str | None:
     if not oczyszczony:
         return None
     return GRUPY.get(oczyszczony[0])
+
+
+#: Zespoły komputerowe: KŚT 2010 491 to KŚT 2016 487 w "Kluczu powiązań KŚT 2010 – KŚT 2016"
+#: w załączniku do rozporządzenia Rady Ministrów z 18 listopada 2016 r. w sprawie KŚT (Dz.U. 2016
+#: poz. 1864). Wykaz z ustawy o PIT (t.j. Dz.U. 2026 poz. 592) ma pozycję 487 po 30 % i nie ma 491.
+#: Wykaz zna tylko symbole obowiązujące, więc stary symbol trzeba przekodować przed szukaniem stawki.
+PRZEKODOWANIA_KST_2010: dict[str, str] = {"491": "487"}
+
+#: Rodzaj samochodu osobowego w grupie 7 Wykazu (pozycja 07/20).
+SYMBOL_SAMOCHOD_OSOBOWY = "741"
+
+
+def symbol_wykazu(kst: str) -> str:
+    """Symbol, pod którym rodzaj figuruje w obowiązującym Wykazie stawek."""
+    oczyszczony = kst.strip()
+    return PRZEKODOWANIA_KST_2010.get(oczyszczony, oczyszczony)
+
+
+def jest_samochod_osobowy(kst: str) -> bool:
+    """Czy symbol to samochód osobowy (art. 23 ust. 1 pkt 4 ustawy o PIT)."""
+    return symbol_wykazu(kst).startswith(SYMBOL_SAMOCHOD_OSOBOWY)
+
+
+def stawka_z_wykazu(kst: str, na_dzien: date) -> Decimal:
+    """Roczna stawka amortyzacyjna z Wykazu dla symbolu KŚT na dany dzień.
+
+    Bierze najdłuższy symbol Wykazu, który jest początkiem symbolu KŚT.
+    Gdy ten najdłuższy symbol występuje w dwóch pozycjach z różnymi
+    stawkami (np. 745: 14 % i 18 %), program nie wybiera: odmawia, a
+    stawkę podaje wołający wprost. Brak symbolu w Wykazie to odmowa, nigdy
+    stawka domyślna."""
+    if na_dzien < rejestr_regul.WYKAZ_STAWEK_OBOWIAZUJE_OD:
+        raise KpirError(
+            f"Wykaz stawek amortyzacyjnych nie obowiązuje na dzień {na_dzien.isoformat()}, "
+            "więc stawki dla KŚT program nie zna. Podaj stawkę wprost.",
+            kod="kpir.kst_bez_stawki",
+        )
+    symbol = symbol_wykazu(kst)
+    pasujace = [
+        w for w in rejestr_regul.WYKAZ_STAWEK_AMORTYZACYJNYCH if symbol.startswith(w.symbol_kst)
+    ]
+    if not pasujace:
+        raise KpirError(
+            f"Symbol KŚT {kst!r} nie ma stawki w Wykazie stawek amortyzacyjnych. "
+            "Podaj stawkę wprost.",
+            kod="kpir.kst_bez_stawki",
+        )
+    najdluzszy = max(len(w.symbol_kst) for w in pasujace)
+    kandydaci = {w.stawka for w in pasujace if len(w.symbol_kst) == najdluzszy}
+    if len(kandydaci) > 1:
+        opcje = ", ".join(f"{(s * 100).normalize():f} %" for s in sorted(kandydaci))
+        raise KpirError(
+            f"Symbol KŚT {kst!r} ma w Wykazie różne stawki ({opcje}) zależnie od "
+            "rodzaju składnika. Program nie wybiera między nimi: podaj stawkę wprost.",
+            kod="kpir.kst_niejednoznaczny",
+        )
+    return kandydaci.pop()

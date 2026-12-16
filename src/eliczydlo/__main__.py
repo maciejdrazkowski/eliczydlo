@@ -24,7 +24,6 @@ from eliczydlo.bledy import (
     KpirError,
     KsefError,
     KsiegiError,
-    NieprawidloweDaneError,
     PodatkiError,
     PrzeniesienieError,
     RejestrError,
@@ -213,7 +212,7 @@ def _brama_cit(args: argparse.Namespace) -> int | None:
 #: a nie dopiero w usłudze. Wyjmie stąd tę nazwę
 #: dopisanie zbycia bilansowego, nie poprawka w tym pliku.
 _SRODEK_TRWALY_POZA_BRAMA: frozenset[str] = frozenset(
-    {"lista", "przyjmij", "uzupelnij", "odpis", "eksportuj"}
+    {"lista", "przyjmij", "uzupelnij", "odpis", "zmien-stawke", "eksportuj"}
 )
 
 #: To samo dla `kpir eksportuj <co>`: eksport ewidencji środków trwałych
@@ -541,7 +540,7 @@ def _polecenie_kpir_remanent(args: argparse.Namespace) -> int:
 
 
 def _polecenie_kpir_zaksieguj_zakup(args: argparse.Namespace) -> int:
-    from decimal import Decimal
+    from decimal import Decimal, InvalidOperation
 
     from eliczydlo.kpir import model as kpir_model
     from eliczydlo.uslugi import kpir as uslugi_kpir
@@ -563,6 +562,13 @@ def _polecenie_kpir_zaksieguj_zakup(args: argparse.Namespace) -> int:
             odliczenie=args.odliczenie,
             proporcja=Decimal(args.proporcja) if args.proporcja else None,
             srodek_trwaly=args.srodek_trwaly,
+            leasing_samochodu=uslugi_kpir.leasing_samochodu_z_pol(
+                Decimal(args.leasing_wartosc_samochodu) if args.leasing_wartosc_samochodu else None,
+                args.leasing_kategoria,
+                Decimal(args.leasing_czesc_objeta_limitem)
+                if args.leasing_czesc_objeta_limitem
+                else None,
+            ),
         )
     except NieprawidloweDaneError as e:
         print(f"BŁĄD (rejestr VAT): {e}")
@@ -570,6 +576,7 @@ def _polecenie_kpir_zaksieguj_zakup(args: argparse.Namespace) -> int:
         return 1
     except (
         ValueError,
+        InvalidOperation,
         # Faktura pominięta (migracja 0039): odmowa z kodem
         # `kpir.faktura_zakupu_pominieta` niesie DROGĘ WYJŚCIA
         # (`ksef cofnij-pominiecie`) — dokładnie to, co ma przeczytać.
@@ -590,6 +597,8 @@ def _polecenie_kpir_zaksieguj_zakup(args: argparse.Namespace) -> int:
     print(f"Zaksięgowano fakturę zakupu id={args.faktura_id} jako kpir_wpis id={wynik.wpis_id}.")
     if wynik.opis_kosztu:
         print(f"  {wynik.opis_kosztu}")
+    if args.leasing_wartosc_samochodu:
+        print(f"  Limit z art. 23 ust. 1 pkt 47a: koszt w KPiR po limicie {wynik.koszt_w_kpir} zł.")
     if wynik.informacja is not None:
         print(wynik.informacja)
     if wynik.propozycja_reguly is not None:
@@ -2597,13 +2606,13 @@ def _parsuj_pozycje_remanentu(wpisy: list[str]) -> list[kpir_model.PozycjaRemane
 
     pozycje = []
     for wpis in wpisy:
-        czesci = wpis.split(":", 3)
-        if len(czesci) != 4:
+        czesci = wpis.split(":", 4)
+        if len(czesci) not in (4, 5):
             raise ValueError(
                 f"--pozycja {wpis!r} ma zły format — oczekiwano "
-                "'NAZWA:ILOSC:JM:CENA_JEDNOSTKOWA' (nazwa nie może zawierać ':')."
+                "'NAZWA:ILOSC:JM:CENA_JEDNOSTKOWA[:STAWKA_VAT]' (nazwa nie może zawierać ':')."
             )
-        nazwa, ilosc_str, jm, cena_str = czesci
+        nazwa, ilosc_str, jm, cena_str, *stawka = czesci
         try:
             ilosc = Decimal(ilosc_str)
             cena_jednostkowa = Decimal(cena_str)
@@ -2617,6 +2626,7 @@ def _parsuj_pozycje_remanentu(wpisy: list[str]) -> list[kpir_model.PozycjaRemane
                 ilosc=ilosc,
                 jm=jm,
                 cena_jednostkowa=cena_jednostkowa,
+                stawka_vat=stawka[0] if stawka else None,
             )
         )
     return pozycje
@@ -5951,6 +5961,101 @@ def _polecenie_kpir_eksportuj_zamkniecia(args: argparse.Namespace) -> int:
     return 0
 
 
+def _polecenie_dzialalnosc_zakonczenie(args: argparse.Namespace) -> int:
+    """`dzialalnosc zakonczenie --data`: zapis w dzienniku i blok do wklejenia do config.toml."""
+    from eliczydlo.bledy import BladProgramuError
+    from eliczydlo.uslugi import zakonczenie as uslugi_zakonczenie
+
+    try:
+        data = date.fromisoformat(args.data)
+    except ValueError:
+        print(f"BŁĄD: --data {args.data!r} nie jest datą w zapisie RRRR-MM-DD.")
+        return 1
+    cfg, conn = _otworz_baze(args)
+    try:
+        wynik = uslugi_zakonczenie.zapisz_zakonczenie(
+            cfg, conn, data, kontekst=_kontekst(cfg, "dzialalnosc zakonczenie")
+        )
+    except BladProgramuError as e:
+        print(f"BŁĄD: {e}")
+        conn.close()
+        return 1
+    print(f"Zakończenie zapisane w dzienniku (id={wynik.dziennik_id}).")
+    print("Wklej do config.toml (program pliku nie zmienia sam):")
+    print(wynik.do_recznego_wklejenia)
+    print("Z tej daty wynika:")
+    for zdanie in wynik.konsekwencje:
+        print(f"  - {zdanie}")
+    conn.close()
+    return 0
+
+
+def _polecenie_dzialalnosc_spis(args: argparse.Namespace) -> int:
+    """`dzialalnosc spis`: spis z natury na dzień zakończenia, każda pozycja z
+    stawką VAT (art. 14 ust. 5 ustawy o VAT). Ta sama funkcja co okno i strona."""
+    from eliczydlo.bledy import BladProgramuError
+    from eliczydlo.core.kwoty import formatuj_kwote
+    from eliczydlo.uslugi import zakonczenie as uslugi_zakonczenie
+
+    cfg, conn = _otworz_baze(args)
+    try:
+        wynik = uslugi_zakonczenie.zapisz_spis_zakonczenia(
+            cfg,
+            conn,
+            tuple(args.pozycja or ()),
+            kontekst=_kontekst(cfg, "dzialalnosc spis"),
+            spis_pusty=args.spis_pusty,
+        )
+    except (BladProgramuError, ValueError) as e:
+        print(f"BŁĄD: {e}")
+        conn.close()
+        return 1
+    print(
+        f"Spis z natury na {wynik.dzien.isoformat()} zapisany: wartość "
+        f"{formatuj_kwote(wynik.wartosc)} zł, podatek należny VAT {formatuj_kwote(wynik.podatek_vat)} zł."
+    )
+    conn.close()
+    return 0
+
+
+def _polecenie_dzialalnosc_stan(args: argparse.Namespace) -> int:
+    """`dzialalnosc stan`: odczyt daty zakończenia z configu i jej skutków; nic nie zapisuje."""
+    from eliczydlo.uslugi import zakonczenie as uslugi_zakonczenie
+
+    cfg, conn = _otworz_baze(args)
+    stan = uslugi_zakonczenie.stan_zakonczenia(cfg)
+    conn.close()
+    if stan.data_zakonczenia is None:
+        print("Działalność trwa: w configu nie ma data_zakonczenia.")
+        return 0
+    print(f"Działalność kończy się {stan.data_zakonczenia.isoformat()}. Z tej daty wynika:")
+    for zdanie in stan.konsekwencje:
+        print(f"  - {zdanie}")
+    return 0
+
+
+def _polecenie_dzialalnosc_wykaz(args: argparse.Namespace) -> int:
+    """`dzialalnosc wykaz`: wykaz składników majątku na dzień zakończenia, średnik CSV."""
+    from eliczydlo.bledy import BladProgramuError
+    from eliczydlo.uslugi import zakonczenie as uslugi_zakonczenie
+
+    cfg, conn = _otworz_baze(args)
+    try:
+        wiersze = uslugi_zakonczenie.wykaz_skladnikow(cfg, conn)
+    except BladProgramuError as e:
+        print(f"BŁĄD: {e}")
+        conn.close()
+        return 1
+    print("lp;nazwa;data_nabycia;wydatki;wartosc_poczatkowa;metoda_amortyzacji;suma_odpisow")
+    for w in wiersze:
+        print(
+            f"{w.lp};{w.nazwa};{w.data_nabycia.isoformat()};{w.wydatki};"
+            f"{w.wartosc_poczatkowa};{w.metoda_amortyzacji};{w.suma_odpisow}"
+        )
+    conn.close()
+    return 0
+
+
 def _polecenie_kpir_wydruk(args: argparse.Namespace) -> int:
     """`kpir wydruk` — PDF księgi KPiR za rok: te same wiersze i sumy co
     `kpir-{rok}.csv` (`uslugi.kpir.drukuj_ksiege`)."""
@@ -7372,12 +7477,13 @@ def _polecenie_kpir_srodek_lista(args: argparse.Namespace) -> int:
 def _polecenie_kpir_srodek_przyjmij(args: argparse.Namespace) -> int:
     from decimal import Decimal, InvalidOperation
 
+    from eliczydlo.bledy import KpirError
     from eliczydlo.core.kwoty import parsuj_kwote
     from eliczydlo.uslugi import kpir as uslugi_kpir
 
     try:
         wartosc = parsuj_kwote(args.wartosc)
-        stawka = Decimal(args.stawka)
+        stawka = Decimal(args.stawka) if args.stawka is not None else None
     except (InvalidOperation, ValueError) as e:
         print(f"BŁĄD: {e}")
         return 1
@@ -7400,8 +7506,13 @@ def _polecenie_kpir_srodek_przyjmij(args: argparse.Namespace) -> int:
             sposob_nabycia=args.sposob_nabycia,
             dokument_przyjecia=args.dokument,
             faktura_zakupu_id=args.faktura_id,
+            metoda=args.metoda,
+            kategoria_samochodu=args.kategoria_samochodu,
+            uzywany=args.uzywany,
+            uprawnienie_jednorazowe=args.potwierdzam_uprawnienie_jednorazowe,
+            rodzaj_wnip=args.rodzaj_wnip,
         )
-    except ValueError as e:
+    except (ValueError, KpirError) as e:
         print(f"BŁĄD: {e}")
         conn.close()
         return 1
@@ -7672,6 +7783,8 @@ def _dyspozytor_srodkow_trwalych(args: argparse.Namespace) -> int | None:
         return _polecenie_kpir_srodek_uzupelnij(args)
     if args.srodek_polecenie == "odpis":
         return _polecenie_srodek_odpis(args)
+    if args.srodek_polecenie == "zmien-stawke":
+        return _polecenie_kpir_srodek_zmien_stawke(args)
     if args.srodek_polecenie == "zbycie":
         return _polecenie_kpir_srodek_trwaly_zbycie(args)
     if args.srodek_polecenie == "eksportuj":
@@ -7679,6 +7792,46 @@ def _dyspozytor_srodkow_trwalych(args: argparse.Namespace) -> int | None:
     if args.srodek_polecenie == "nie-srodek":
         return _polecenie_kpir_srodek_nie_srodek(args)
     return None
+
+
+def _polecenie_kpir_srodek_zmien_stawke(args: argparse.Namespace) -> int:
+    """`srodki-trwale zmien-stawke` — stawka amortyzacyjna składnika na jeden rok podatkowy
+    (art. 22i ust. 9 PIT, art. 16i ust. 9 CIT). Tor KPiR albo ksiąg wybiera usługa po formie
+    prawnej, a nie ta funkcja."""
+    from decimal import Decimal, InvalidOperation
+
+    from eliczydlo.bledy import BladProgramuError
+    from eliczydlo.uslugi import kpir as uslugi_kpir
+
+    try:
+        stawka = Decimal(args.stawka)
+    except InvalidOperation as e:
+        print(f"BŁĄD: stawka {args.stawka!r} nie jest liczbą: {e}")
+        return 1
+
+    cfg, conn = _otworz_baze(args)
+    try:
+        uslugi_kpir.zmien_stawke_roku(
+            cfg,
+            conn,
+            kontekst=_kontekst(cfg, f"srodki-trwale zmien-stawke {args.id} {args.rok}"),
+            srodek_trwaly_id=args.id,
+            rok=args.rok,
+            stawka=stawka,
+            podstawa=args.podstawa,
+        )
+    except BladProgramuError as e:
+        print(f"BŁĄD: {e}")
+        conn.close()
+        return 1
+
+    podstawa = f", przypadek {args.podstawa}" if args.podstawa else ", obniżenie"
+    print(
+        f"Ustalono stawkę {args.stawka} dla składnika id={args.id} za {args.rok} rok"
+        f"{podstawa}. Odpisy za ten rok liczą się z tej stawki."
+    )
+    conn.close()
+    return 0
 
 
 def _polecenie_kpir_srodek_nie_srodek(args: argparse.Namespace) -> int:
@@ -7973,14 +8126,52 @@ def _dodaj_podpolecenia_srodkow_trwalych(srodek_sub, *, z_eksportem: bool) -> No
     srodek_przyjmij.add_argument("--wartosc", required=True, help="wartość początkowa w zł")
     srodek_przyjmij.add_argument(
         "--stawka",
-        required=True,
-        help="roczna stawka amortyzacji jako ułamek, np. 0.20 dla 20%%",
+        default=None,
+        help=(
+            "roczna stawka amortyzacji jako ułamek, np. 0.20 dla 20%%; bez podania "
+            "stawka z Wykazu stawek dla KŚT (art. 22i), a przy niejednoznacznym symbolu odmowa"
+        ),
+    )
+    srodek_przyjmij.add_argument(
+        "--metoda",
+        choices=["liniowa", "degresywna", "jednorazowa"],
+        default="liniowa",
+        help=(
+            "metoda amortyzacji: liniowa (art. 22i), degresywna (art. 22k ust. 1); "
+            "jednorazowa (art. 22k ust. 7) z limitem 50 000 euro w złotych po kursie NBP "
+            "z art. 22k ust. 12, który program pobiera przy przyjęciu"
+        ),
+    )
+    srodek_przyjmij.add_argument(
+        "--kategoria-samochodu",
+        choices=["a", "b", "c"],
+        default=None,
+        help="dla samochodu osobowego: lit. a, b albo c art. 23 ust. 1 pkt 4 ustawy o PIT",
+    )
+    srodek_przyjmij.add_argument(
+        "--uzywany",
+        action="store_true",
+        help="środek używany albo ulepszony przed wprowadzeniem do ewidencji (art. 22j)",
+    )
+    srodek_przyjmij.add_argument(
+        "--potwierdzam-uprawnienie-jednorazowe",
+        action="store_true",
+        help="podatnik potwierdza prawo do jednorazowego odpisu (art. 22k ust. 7)",
     )
 
     srodek_przyjmij.add_argument(
         "--rodzaj",
         choices=["srodek_trwaly", "wnip"],
         help="środek trwały czy wartość niematerialna i prawna (JPK_ST: G_2 albo G_3)",
+    )
+    srodek_przyjmij.add_argument(
+        "--rodzaj-wnip",
+        choices=list(kpir_srodki_trwale.RODZAJE_WNIP),
+        default=None,
+        help=(
+            "dla WNiP (--rodzaj wnip): okres z art. 22m ust. 1 ustawy o PIT zależy od rodzaju; "
+            "licencja_program 24 miesiące, licencja_film_emisja 24, prace_rozwojowe 12, pozostale 60"
+        ),
     )
     srodek_przyjmij.add_argument(
         "--data-nabycia",
@@ -8044,6 +8235,25 @@ def _dodaj_podpolecenia_srodkow_trwalych(srodek_sub, *, z_eksportem: bool) -> No
     )
     srodek_odpis.add_argument("--id", type=int, required=True, help="id środka trwałego")
     srodek_odpis.add_argument("--miesiac", required=True, metavar="YYYY-MM")
+
+    from eliczydlo.podatki.amortyzacja_stawki import PODSTAWY_PODWYZSZENIA
+
+    srodek_zmien_stawke = srodek_sub.add_parser(
+        "zmien-stawke",
+        help=(
+            "ustaw stawkę amortyzacyjną składnika na jeden rok podatkowy od 2027 "
+            "(art. 22i ust. 9 PIT, art. 16i ust. 9 CIT); stawka ułamkiem, 0.20 = 20%%"
+        ),
+    )
+    srodek_zmien_stawke.add_argument("--id", type=int, required=True, help="id środka trwałego")
+    srodek_zmien_stawke.add_argument("--rok", type=int, required=True, metavar="RRRR")
+    srodek_zmien_stawke.add_argument("--stawka", required=True, metavar="0.20")
+    srodek_zmien_stawke.add_argument(
+        "--podstawa",
+        choices=sorted(PODSTAWY_PODWYZSZENIA),
+        default=None,
+        help="przypadek podwyższenia z art. 22i ust. 2; przy obniżeniu pomiń",
+    )
 
     srodek_zbycie = srodek_sub.add_parser(
         "zbycie",
@@ -8276,11 +8486,13 @@ def _polecenie_podatki_mzp_podstawa(args: argparse.Namespace) -> int:
           f"{wynik.wyliczona} zł")
     print(f"Widełki art. 18c ust. 2: od {wynik.dolna} zł "
           f"do {wynik.gorna} zł.")
-    print("Podstawą z art. 18c ust. 8 może być tylko kwota nie niższa niż "
+    print(f"Podstawa po widełkach (granica zamiast wyniku poza nimi): "
+          f"{wynik.podstawa} zł.")
+    print("Podstawą z art. 18c ust. 8 może być kwota wyższa, nie niższa niż "
           "wynik wzoru; program tego nie pilnuje przy zapisie z ręki — "
           "o wysokości podstawy decyduje wyłącznie właściciel.")
     print("Zatwierdzenie: `podatki okres-ubezpieczenia --podstawa-deklarowana "
-          f"{wynik.wyliczona}` w okresie z kodem 05 90/05 92.")
+          f"{wynik.podstawa}` w okresie z kodem 05 90/05 92.")
     return 0
 
 
@@ -9390,7 +9602,9 @@ def _polecenie_faktury_podobna(args: argparse.Namespace) -> int:
             kontekst=_kontekst(cfg, f"faktury podobna z {args.faktura}"),
         )
         plan = uslugi_kartoteka.plan_po_id(conn, plan_id)
-        netto, vat, brutto = uslugi_kartoteka.suma_planu(plan.pozycje)
+        netto, vat, brutto = uslugi_kartoteka.suma_planu(
+            plan.pozycje, date.fromisoformat(str(plan.pola["data_sprzedazy"]))
+        )
     except (FakturyError, NieprawidloweDaneError) as e:
         print(f"ODMOWA: {e}")
         return 1
@@ -9761,7 +9975,9 @@ def _polecenie_faktury_plan_podglad(args: argparse.Namespace) -> int:
     cfg, conn = _otworz_baze(args)
     try:
         plan = uslugi_kartoteka.plan_po_id(conn, args.id)
-        netto, vat, brutto = uslugi_kartoteka.suma_planu(plan.pozycje)
+        netto, vat, brutto = uslugi_kartoteka.suma_planu(
+            plan.pozycje, date.fromisoformat(str(plan.pola["data_sprzedazy"]))
+        )
         termin = uslugi_kartoteka.termin_z_planu(
             plan, date.fromisoformat(str(plan.pola["data_wystawienia"]))
         )
@@ -11374,6 +11590,30 @@ def _uruchom(argv: list[str] | None = None) -> int:
             "do KPiR, tylko odpisami z ewidencji (art. 22d ust. 1 PIT)"
         ),
     )
+    zakup_parser.add_argument(
+        "--leasing-wartosc-samochodu",
+        default=None,
+        metavar="ZL",
+        help=(
+            "opłata leasingu, najmu albo dzierżawy samochodu osobowego (art. 23 ust. 1 pkt 47a): "
+            "wartość samochodu w złotych; wymaga --leasing-kategoria i --leasing-czesc-objeta-limitem"
+        ),
+    )
+    zakup_parser.add_argument(
+        "--leasing-kategoria",
+        choices=["a", "b", "c"],
+        default=None,
+        help="kategoria samochodu jak w pkt 4: a (225 000 zł, także pojazd elektryczny), b (150 000), c (100 000)",
+    )
+    zakup_parser.add_argument(
+        "--leasing-czesc-objeta-limitem",
+        default=None,
+        metavar="ZL",
+        help=(
+            "część opłaty z tej faktury, do której odnosi się limit: przy leasingu spłata wartości "
+            "samochodu z harmonogramu (ust. 5c), przy najmie i dzierżawie cała opłata bez składek na ubezpieczenie"
+        ),
+    )
 
     korekta_vat_parser = kpir_sub.add_parser(
         "korekta-vat",
@@ -12454,7 +12694,7 @@ def _uruchom(argv: list[str] | None = None) -> int:
 
     wplata_parser = podatki_sub.add_parser(
         "wplata",
-        help="ewidencja FAKTYCZNYCH wpłat składki zdrowotnej, zaliczek PIT i VAT",
+        help="ewidencja FAKTYCZNYCH wpłat składki zdrowotnej, składek społecznych właściciela, zaliczek PIT i VAT",
     )
     wplata_sub = wplata_parser.add_subparsers(dest="wplata_polecenie")
 
@@ -14244,7 +14484,7 @@ def _uruchom(argv: list[str] | None = None) -> int:
     kontrahenci_parser = subparsers.add_parser("kontrahenci", help="weryfikacja kontrahentów")
     kontrahenci_sub = kontrahenci_parser.add_subparsers(dest="kontrahenci_polecenie")
 
-    sprawdz_parser = kontrahenci_sub.add_parser("sprawdz", help="sprawdź NIP na białej liście VAT (wl-api.mf.gov.pl)")
+    sprawdz_parser = kontrahenci_sub.add_parser("sprawdz", help="sprawdź NIP na białej liście VAT (wykazpodatnikowvat.mf.gov.pl)")
     sprawdz_parser.add_argument("nip")
     sprawdz_parser.add_argument("--data", default=None, metavar="YYYY-MM-DD", help="domyślnie dziś")
 
@@ -14712,7 +14952,14 @@ def _uruchom(argv: list[str] | None = None) -> int:
         "ulga-skladkowa", help="dodaj ulgę składkową do okresu ubezpieczenia"
     )
     ulga_parser.add_argument("--okres-ubezpieczenia", type=int, required=True, metavar="ID")
-    ulga_parser.add_argument("--rodzaj", required=True)
+    ulga_parser.add_argument(
+        "--rodzaj", required=True,
+        help=(
+            "ulga_na_start, preferencyjne_skladki, maly_zus_plus albo "
+            "wakacje_skladkowe (zwolnienie z art. 17a na jeden pełny miesiąc: "
+            "--od pierwszy dzień, --do ostatni dzień tego miesiąca)"
+        ),
+    )
     ulga_parser.add_argument("--od", required=True, metavar="RRRR-MM-DD")
     ulga_parser.add_argument("--do", default=None, metavar="RRRR-MM-DD")
     ulga_parser.add_argument("--podstawa-prawna", required=True)
@@ -15420,6 +15667,41 @@ def _uruchom(argv: list[str] | None = None) -> int:
     straty_usun.add_argument("--id", type=int, required=True)
 
     # --- edeklaracje (parser) ---
+    dzialalnosc_parser = subparsers.add_parser(
+        "dzialalnosc", help="zakończenie działalności JDG: data i wykaz składników majątku"
+    )
+    dzialalnosc_sub = dzialalnosc_parser.add_subparsers(dest="dzialalnosc_polecenie")
+    dzialalnosc_zakonczenie_parser = dzialalnosc_sub.add_parser(
+        "zakonczenie",
+        help="zapisuje datę zakończenia w dzienniku i podaje blok do wklejenia do config.toml",
+    )
+    dzialalnosc_zakonczenie_parser.add_argument(
+        "--data", required=True, metavar="RRRR-MM-DD", help="ostatni dzień działalności"
+    )
+    dzialalnosc_spis_parser = dzialalnosc_sub.add_parser(
+        "spis",
+        help="spis z natury na dzień zakończenia, każda pozycja ze stawką VAT (art. 14 ust. 5 ustawy o VAT)",
+    )
+    dzialalnosc_spis_parser.add_argument(
+        "--pozycja",
+        action="append",
+        metavar="NAZWA:ILOSC:JM:CENA_JEDNOSTKOWA:STAWKA_VAT",
+        help="pozycja spisu, można podać wiele razy; stawka z 23, 8, 5, 0 albo zw",
+    )
+    dzialalnosc_spis_parser.add_argument(
+        "--spis-pusty",
+        action="store_true",
+        help="spis bez towarów (wartość 0,00 zł), zamiast pozycji",
+    )
+    dzialalnosc_sub.add_parser(
+        "stan",
+        help="czy działalność ma datę zakończenia w configu i jakie z niej wynikają skutki (tylko odczyt)",
+    )
+    dzialalnosc_sub.add_parser(
+        "wykaz",
+        help="wykaz składników majątku na dzień zakończenia (art. 24 ust. 3a ustawy o PIT)",
+    )
+
     ryczalt_parser = subparsers.add_parser(
         "ryczalt", help="ewidencja przychodów ryczałtowca i JPK_EWP(4)"
     )
@@ -16351,6 +16633,19 @@ def _uruchom(argv: list[str] | None = None) -> int:
             return _polecenie_pit37_lista(args)
         if args.pit37_polecenie == "zestawienie":
             return _polecenie_pit37_zestawienie(args)
+
+    if args.polecenie == "dzialalnosc" and args.dzialalnosc_polecenie is not None:
+        odmowa = _brama_kpir(args)
+        if odmowa is not None:
+            return odmowa
+        if args.dzialalnosc_polecenie == "zakonczenie":
+            return _polecenie_dzialalnosc_zakonczenie(args)
+        if args.dzialalnosc_polecenie == "spis":
+            return _polecenie_dzialalnosc_spis(args)
+        if args.dzialalnosc_polecenie == "stan":
+            return _polecenie_dzialalnosc_stan(args)
+        if args.dzialalnosc_polecenie == "wykaz":
+            return _polecenie_dzialalnosc_wykaz(args)
 
     if args.polecenie == "ryczalt":
         if args.ryczalt_polecenie == "przychod" and args.ryczalt_przychod_polecenie == "dodaj":

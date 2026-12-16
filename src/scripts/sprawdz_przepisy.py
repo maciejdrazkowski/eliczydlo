@@ -3,6 +3,7 @@ rozporządzenia i obwieszczenia z frazami z naszej listy, komunikaty GUS i ZUS
 oraz wydania API KSeF.
 
     python3 scripts/sprawdz_przepisy.py [--zglos] [--od RRRR-MM-DDTHH:MM:SS]
+    python3 scripts/sprawdz_przepisy.py --zapisz-skroty
 
 Źródła i filtry:
 
@@ -45,6 +46,12 @@ oraz wydania API KSeF.
    w `ryczalt`) od 1.02. Tytuł zgłoszenia niesie datę, od której wartości brak,
    więc ten sam brak w kolejnych biegach nie otwiera nowego zgłoszenia.
 
+Brzmienie jednostek z `podstawy` (skróty w `przepisy_skroty.json`): zmiana tekstu
+jednolitego porównuje skrót wyciętej z PDF jednostki z zapisanym, a nowelizacja
+albo brak jednostki w tekście daje zgłoszenie „do ręcznego sprawdzenia”. Odczyt
+PDF wymaga `pdftotext` (pakiet poppler-utils). Skróty zapisuje `--zapisz-skroty`
+człowiek po obejrzeniu zmian; bieg czujki ich nie nadpisuje.
+
 Obwieszczenia o tekstach jednolitych aktów bazowych wpadają przez punkt 1
 (odnośnik „Tekst jednolity dla aktu”), więc osobne frazy wyszukiwania dla
 tekstów jednolitych byłyby drugim źródłem tego samego sygnału.
@@ -71,14 +78,20 @@ from __future__ import annotations
 
 import argparse
 import email.utils
+import hashlib
 import json
 import os
+import re
+import shutil
+import subprocess
 import sys
+import tempfile
 import urllib.parse
 import xml.etree.ElementTree as drzewo_xml
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta, timezone
+from functools import partial
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -94,11 +107,13 @@ from eliczydlo.podatki import ryczalt  # noqa: E402
 
 @dataclass(frozen=True)
 class AktBazowy:
-    """Akt, którego zmiana może dotknąć wartości liczone przez program."""
+    """Akt, którego zmiana może dotknąć wartości liczone przez program.
+
+    Klucze, których dotyka akt, nie są tu wpisane: wynikają z `podstawy` reguł
+    w rejestrze (`klucze_aktu`), więc jedno źródło prawdy nie rozjedzie się z listą.
+    """
 
     nazwa: str
-    #: Klucze `src/eliczydlo/podatki/rejestr_regul.py`, których dotyka ten akt.
-    klucze: tuple[str, ...] = ()
 
 
 #: Identyfikatory potwierdzone zapytaniami do API ELI (plik
@@ -106,66 +121,39 @@ class AktBazowy:
 #: potwierdzenia nie ma prawa tu wejść. Prawo przedsiębiorców, minimalne
 #: wynagrodzenie i odsetki są tu jako akty bazowe rozporządzeń, nie ustaw.
 AKTY_BAZOWE: Mapping[str, AktBazowy] = {
-    "DU/1991/350": AktBazowy(
-        "ustawa o podatku dochodowym od osób fizycznych",
-        (
-            "pit_liniowy_stawka",
-            "pit_skala_stawka_i",
-            "pit_skala_stawka_ii",
-            "pit_skala_prog",
-            "pit_skala_kwota_zmniejszajaca_roczna",
-            "pit_danina_solidarnosciowa_prog",
-            "pit_danina_solidarnosciowa_stawka",
-        ),
-    ),
-    "DU/2004/535": AktBazowy("ustawa o podatku od towarów i usług", ("limit_zwolnienia_vat_art113",)),
+    "DU/1991/350": AktBazowy("ustawa o podatku dochodowym od osób fizycznych"),
+    "DU/2004/535": AktBazowy("ustawa o podatku od towarów i usług"),
     "DU/1998/887": AktBazowy("ustawa o systemie ubezpieczeń społecznych"),
-    "DU/2004/2135": AktBazowy(
-        "ustawa o świadczeniach opieki zdrowotnej finansowanych ze środków publicznych",
-        (
-            "skladka_zdrowotna_stawka",
-            "skladka_zdrowotna_stawka_ogolna",
-            "skladka_zdrowotna_minimum",
-            "podstawa_minimalna_skladki_zdrowotnej",
-        ),
-    ),
-    "DU/1992/86": AktBazowy("ustawa o podatku dochodowym od osób prawnych", ("cit_stawka_podstawowa", "cit_stawka_obnizona")),
+    "DU/2004/2135": AktBazowy("ustawa o świadczeniach opieki zdrowotnej finansowanych ze środków publicznych"),
+    "DU/1992/86": AktBazowy("ustawa o podatku dochodowym od osób prawnych"),
     # Terminy, odsetki i zaokrąglenia (art. 63) nie mają kluczy w rejestrze reguł.
     "DU/1997/926": AktBazowy("ustawa - Ordynacja podatkowa"),
     "DU/1998/930": AktBazowy("ustawa o zryczałtowanym podatku dochodowym od niektórych przychodów osiąganych przez osoby fizyczne"),
     # Terminy sprawozdania i zamknięcia roku nie mają kluczy w rejestrze reguł.
     "DU/1994/591": AktBazowy("ustawa o rachunkowości"),
-    "DU/1995/702": AktBazowy(
-        "ustawa o zasadach ewidencji i identyfikacji podatników i płatników",
-        ("zmiana_danych_ceidg_termin_dni",),
-    ),
-    "DU/2018/646": AktBazowy("ustawa - Prawo przedsiębiorców", ("ulga_na_start_limit_miesiecy",)),
-    "DU/2018/647": AktBazowy("ustawa o CEIDG", ("zmiana_danych_ceidg_termin_dni",)),
+    "DU/1995/702": AktBazowy("ustawa o zasadach ewidencji i identyfikacji podatników i płatników"),
+    "DU/2018/646": AktBazowy("ustawa - Prawo przedsiębiorców"),
     # Ustawa ramowa: wartości przychodzą z rozporządzeń pod jej podstawą.
     "DU/2002/1679": AktBazowy("ustawa o minimalnym wynagrodzeniu za pracę"),
-    "DU/2025/620": AktBazowy("ustawa o rynku pracy i służbach zatrudnienia", ("fp_stawka",)),
-    "DU/2018/2192": AktBazowy("ustawa o Funduszu Solidarnościowym", ("fs_stawka",)),
-    "DU/2006/1121": AktBazowy("ustawa o ochronie roszczeń pracowniczych w razie niewypłacalności pracodawcy", ("fgsp_stawka",)),
+    "DU/2025/620": AktBazowy("ustawa o rynku pracy i służbach zatrudnienia"),
+    "DU/2018/2192": AktBazowy("ustawa o Funduszu Solidarnościowym"),
+    "DU/2006/1121": AktBazowy("ustawa o ochronie roszczeń pracowniczych w razie niewypłacalności pracodawcy"),
     # Akt bazowy jest rozporządzeniem albo ustawą, a nie obwieszczeniem o jej tekście jednolitym:
     # zmiany przychodzą w ELI pod identyfikatorem aktu, a tekst jednolity jest tylko odnośnikiem.
-    "DU/2002/1673": AktBazowy(
-        "ustawa o ubezpieczeniu społecznym z tytułu wypadków przy pracy i chorób zawodowych",
-        ("zus_stawka_wypadkowa_dzialalnosc",),
-    ),
+    "DU/2002/1673": AktBazowy("ustawa o ubezpieczeniu społecznym z tytułu wypadków przy pracy i chorób zawodowych"),
     "DU/2002/1692": AktBazowy("rozporządzenie o różnicowaniu stopy procentowej składki na ubezpieczenie wypadkowe"),
-    "DU/2003/2255": AktBazowy("ustawa o świadczeniach rodzinnych", ("swiadczenie_rodzicielskie_miesieczne",)),
-    "DU/1999/636": AktBazowy(
-        "ustawa o świadczeniach pieniężnych z ubezpieczenia społecznego w razie choroby i macierzyństwa",
-        ("swiadczenie_rodzicielskie_miesieczne",),
-    ),
-    "DU/2013/403": AktBazowy(
-        "ustawa o przeciwdziałaniu nadmiernym opóźnieniom w transakcjach handlowych",
-        ("odsetki_handlowe_stopa",),
-    ),
+    "DU/2003/2255": AktBazowy("ustawa o świadczeniach rodzinnych"),
+    "DU/1999/636": AktBazowy("ustawa o świadczeniach pieniężnych z ubezpieczenia społecznego w razie choroby i macierzyństwa"),
+    "DU/2013/403": AktBazowy("ustawa o przeciwdziałaniu nadmiernym opóźnieniom w transakcjach handlowych"),
+    # Nowelizacja składki zdrowotnej: art. 4 daje podstawę i minimum na rok składkowy 2025.
+    "DU/2024/1915": AktBazowy("ustawa o zmianie ustawy o świadczeniach opieki zdrowotnej (art. 4, rok składkowy 2025)"),
+    "DU/2022/1377": AktBazowy("rozporządzenie o wynagrodzeniu płatnika i inkasenta z tytułu terminowego wpłacania podatków"),
     "DU/2025/1299": AktBazowy("rozporządzenie o prowadzeniu podatkowej księgi przychodów i rozchodów"),
     "DU/2016/932": AktBazowy("rozporządzenie o przesyłaniu ksiąg podatkowych za pomocą środków komunikacji elektronicznej"),
     "DU/2025/1294": AktBazowy("rozporządzenie o prowadzeniu ewidencji przychodów w ryczałcie"),
     "DU/2021/2105": AktBazowy("ustawa o zmianie ustawy o PIT, ustawy o CIT oraz niektórych innych ustaw"),
+    # Zmiana stawki amortyzacji na rok (art. 22i ust. 9 PIT, art. 16i ust. 9 CIT) z reguły `amort_zmiana_stawki_od_roku`.
+    "DU/2026/1585": AktBazowy("ustawa o zmianie ustawy o PIT, ustawy o CIT i ustawy o zryczałtowanym podatku dochodowym"),
     "DU/2025/1815": AktBazowy("rozporządzenie o korzystaniu z Krajowego Systemu e-Faktur"),
     "DU/2025/1740": AktBazowy("rozporządzenie o przypadkach, w których nie ma obowiązku wystawiania faktur ustrukturyzowanych"),
     "DU/2019/1988": AktBazowy("rozporządzenie o szczegółowym zakresie danych w deklaracjach podatkowych i ewidencji VAT"),
@@ -247,7 +235,8 @@ FRAZY_TYTULOW: Sequence[FrazaTytulow] = (
     FrazaTytulow(
         "odsetek ustawowych za opóźnienie w transakcjach handlowych",
         "obwieszczenie MF o wysokości odsetek handlowych na półrocze (klucz `odsetki_handlowe_stopa`)",
-        frozenset({"MP/2026/642", "MP/2025/1257", "MP/2025/602", "MP/2024/1106", "MP/2024/546"}),
+        # Obwieszczenie na półrocze 2024, na które wskazuje rejestr reguł (odsetki za 1.01 do 30.06.2024).
+        frozenset({"MP/2026/642", "MP/2025/1257", "MP/2025/602", "MP/2024/1106", "MP/2024/546", "MP/2023/1465"}),
     ),
     FrazaTytulow(
         "przeciętnego miesięcznego wynagrodzenia w sektorze przedsiębiorstw",
@@ -332,12 +321,31 @@ GRANICA_TRESCI_WYDANIA = 4000
 # --- Zmiany ELI ---
 
 
-def klucze_aktu(akt: AktBazowy) -> str:
-    return ", ".join(f"`{klucz}`" for klucz in akt.klucze) if akt.klucze else "klucze nieprzypisane, sprawdź `podatki gotowosc`"
+def klucze_aktu(eli: str) -> str:
+    """Klucze rejestru z miejscem w akcie, z `podstawy` reguł: `klucz` (art. 12 ust. 1 pkt 1).
+
+    Lista idzie wprost z rejestru, więc reguła dopisana z tym aktem w `podstawy`
+    trafia do zgłoszenia bez zmiany czujki.
+    """
+    jednostki: dict[str, list[str]] = {}
+    for regula in rr.REGULY:
+        for podstawa in regula.podstawy:
+            if podstawa.eli != eli:
+                continue
+            miejsca = jednostki.setdefault(regula.klucz, [])
+            if podstawa.jednostka not in miejsca:
+                miejsca.append(podstawa.jednostka)
+    if not jednostki:
+        return "klucze nieprzypisane, sprawdź `podatki gotowosc`"
+    return ", ".join(f"`{klucz}` ({'; '.join(miejsca)})" for klucz, miejsca in jednostki.items())
 
 
-def dotkniecia_aktu_bazowego(referencje: object, akty: Mapping[str, AktBazowy], od: str) -> list[str]:
-    """Wiersze o aktach bazowych dotkniętych przez akt, z odnośników metadanych ELI.
+#: Akt bazowy dotknięty przez zmianę: ELI, klucz odnośnika (pusty, gdy to sam akt bazowy) i data.
+Dotkniecie = tuple[str, str, str | None]
+
+
+def dotkniete_akty(referencje: object, akty: Mapping[str, AktBazowy], od: str) -> list[Dotkniecie]:
+    """Akty bazowe dotknięte przez akt, z odnośników metadanych ELI.
 
     Dotknięcie liczy się, gdy data wejścia w życie zmiany nie jest sprzed
     początku okna `od`; dotknięcie bez daty zostaje, bo nie da się udowodnić,
@@ -346,7 +354,7 @@ def dotkniecia_aktu_bazowego(referencje: object, akty: Mapping[str, AktBazowy], 
     """
     if not isinstance(referencje, dict):
         return []
-    wiersze: list[str] = []
+    dotkniete: list[Dotkniecie] = []
     for klucz in KLUCZE_ODNOSNIKOW:
         grupa = referencje.get(klucz)
         if not isinstance(grupa, list):
@@ -355,19 +363,298 @@ def dotkniecia_aktu_bazowego(referencje: object, akty: Mapping[str, AktBazowy], 
             if not isinstance(odnosnik, dict):
                 continue
             eli = str(odnosnik.get("id", ""))
-            akt = akty.get(eli)
-            if akt is None:
+            if eli not in akty:
                 continue
             data = odnosnik.get("date")
             if isinstance(data, str) and data[:10] < od[:10]:
                 continue
-            kiedy = f" od {data}" if data else ""
-            rodzaj = "zmienia" if klucz == "Akty zmienione" else "ogłasza tekst jednolity"
-            wiersze.append(f"- {akt.nazwa} (`{eli}`): {rodzaj}{kiedy}; klucze rejestru: {klucze_aktu(akt)}")
+            dotkniete.append((eli, klucz, data if isinstance(data, str) and data else None))
+    return dotkniete
+
+
+def dotkniecia_aktu_bazowego(dotkniete: Sequence[Dotkniecie], akty: Mapping[str, AktBazowy]) -> list[str]:
+    """Wiersze o aktach bazowych dotkniętych przez akt, z odnośników metadanych ELI."""
+    wiersze: list[str] = []
+    for eli, klucz, data in dotkniete:
+        if not klucz:
+            continue
+        kiedy = f" od {data}" if data else ""
+        rodzaj = "zmienia" if klucz == "Akty zmienione" else "ogłasza tekst jednolity"
+        wiersze.append(f"- {akty[eli].nazwa} (`{eli}`): {rodzaj}{kiedy}; klucze rejestru: {klucze_aktu(eli)}")
     return wiersze
 
 
-def tresc_zmiany_eli(pozycja: dict, dotknie: list[str]) -> str:
+# --- Brzmienie jednostek z podstawy ---
+
+#: Skróty brzmienia jednostek z `podstawy` reguł, klucz `ELI#jednostka`. Czujka je
+#: tylko czyta; zapisuje je `--zapisz-skroty`, po obejrzeniu zmiany człowiekiem.
+PLIK_SKROTOW = Path(__file__).resolve().parent / "przepisy_skroty.json"
+#: Jedyny odnośnik, z którego brzmienie wolno czytać: tekst jednolity ogłoszony przez zmianę.
+TEKST_JEDNOLITY = "Tekst jednolity dla aktu"
+#: Nowelizacje wydane po tekście jednolitym; gdy są, tekst jednolity nie jest już aktualny.
+NOWELIZACJE_PO_TJ = "Nowelizacje po tekście jednolitym"
+#: Jednostka z `podstawy` w zapisie polskim. Pkt i lit. nie są wycinane osobno: porównuje
+#: się cały ustęp, więc zmiana innego punktu tego ustępu też daje zgłoszenie.
+JEDNOSTKA = re.compile(r"art\. (\d+[a-z]*)(?: ust\. (\d+[a-z]*))?(?: pkt \d+[a-z]*)?(?: lit\. [a-z])?")
+#: Wiersze PDF, które nie są treścią przepisu: nagłówki i stopki stron oraz numery stron.
+SZUM_PDF = re.compile(r"\s*(Dziennik Ustaw\b|Dz\. U\. |Poz\. \d|-?\s*\d+\s*-?$)")
+#: Numer przypisu doklejony do poprzedniego znaku, np. „1.29)” albo „podatku29)”. Numeracja
+#: przypisów zmienia się między tekstami jednolitymi, więc zostawiona dawałaby fałszywe zmiany.
+PRZYPIS = re.compile(r"(?<=\S)\d{1,3}\)")
+#: Nagłówek artykułu i etykieta ustępu („2d.”) na początku wiersza.
+NAGLOWEK_ARTYKULU = re.compile(r"\s*Art\. (\d+[a-z]*)\.")
+ETYKIETA_USTEPU = re.compile(r"\s*(\d+[a-z]*)\.\s")
+_ROK_POZ = re.compile(r"(?:DU|MP)/(\d{4})/(\d+)")
+
+
+@dataclass(frozen=True)
+class SkrotJednostki:
+    """Skrót brzmienia jednostki i tekst jednolity, z którego go wzięto.
+
+    `stan_prawny` to nowelizacje wydane po tym tekście przy zapisie; pusty,
+    gdy tekst jest aktualny.
+    """
+
+    eli_tekstu: str
+    stan_prawny: tuple[str, ...]
+    sha256: str
+
+
+def klucz_skrotu(eli: str, jednostka: str) -> str:
+    return f"{eli}#{jednostka}"
+
+
+def pary_jednostek(eli: str) -> list[str]:
+    """Jednostki z `podstawy` reguł dla aktu, bez powtórzeń, w kolejności rejestru."""
+    jednostki: list[str] = []
+    for regula in rr.REGULY:
+        for podstawa in regula.podstawy:
+            if podstawa.eli == eli and podstawa.jednostka not in jednostki:
+                jednostki.append(podstawa.jednostka)
+    return jednostki
+
+
+def _normalizuj(wiersze: Sequence[str]) -> str:
+    """Tekst ustępu niezależny od podziału wierszy w PDF; dzielony wyraz jest składany."""
+    tekst_ustepu = ""
+    for wiersz in wiersze:
+        czesc = " ".join(wiersz.split())
+        if not czesc:
+            continue
+        if not tekst_ustepu:
+            tekst_ustepu = czesc
+        elif tekst_ustepu.endswith("-") and czesc[0].islower():
+            tekst_ustepu = tekst_ustepu[:-1] + czesc
+        else:
+            tekst_ustepu += " " + czesc
+    return tekst_ustepu
+
+
+def wytnij_jednostke(tekst_aktu: str, jednostka: str) -> str | None:
+    """Znormalizowane brzmienie jednostki z tekstu aktu; None, gdy nie da się jej jednoznacznie wyciąć.
+
+    Ustęp to wiersze od etykiety `N.` do następnej etykiety albo nagłówka artykułu;
+    artykuł bez ustępu to cały artykuł. Brak jednoznacznego nagłówka albo ustępu
+    daje None: czujka nie zgaduje, tylko prosi o ręczne sprawdzenie.
+    """
+    dopasowanie = JEDNOSTKA.fullmatch(jednostka)
+    if dopasowanie is None:
+        return None
+    artykul, ustep = dopasowanie.group(1), dopasowanie.group(2)
+    wiersze = [PRZYPIS.sub("", wiersz) for wiersz in tekst_aktu.splitlines() if not SZUM_PDF.match(wiersz)]
+    poczatki = [i for i, wiersz in enumerate(wiersze) if (naglowek := NAGLOWEK_ARTYKULU.match(wiersz)) and naglowek.group(1) == artykul]
+    if len(poczatki) != 1:
+        return None
+    start = poczatki[0]
+    koniec = next((i for i in range(start + 1, len(wiersze)) if NAGLOWEK_ARTYKULU.match(wiersze[i])), len(wiersze))
+    cialo = [NAGLOWEK_ARTYKULU.sub("", wiersze[start], count=1), *wiersze[start + 1 : koniec]]
+    if ustep is None:
+        return _normalizuj(cialo)
+    ustepy: list[tuple[str, list[str]]] = []
+    for wiersz in cialo:
+        etykieta = ETYKIETA_USTEPU.match(wiersz)
+        if etykieta:
+            ustepy.append((etykieta.group(1), [wiersz]))
+        elif ustepy:
+            ustepy[-1][1].append(wiersz)
+    pasujace = [linie for etykieta, linie in ustepy if etykieta == ustep]
+    if len(pasujace) != 1:
+        return None
+    return _normalizuj(pasujace[0])
+
+
+def skrot_brzmienia(brzmienie: str) -> str:
+    return hashlib.sha256(brzmienie.encode("utf-8")).hexdigest()
+
+
+def tekst_pdf(bajty: bytes) -> str:
+    """Tekst PDF w układzie wierszy (`pdftotext -layout`); brak programu to błąd źródła, nie pusty tekst."""
+    if shutil.which("pdftotext") is None:
+        raise BladZrodla("brak programu pdftotext (pakiet poppler-utils)")
+    with tempfile.TemporaryDirectory() as katalog:
+        plik = Path(katalog) / "akt.pdf"
+        plik.write_bytes(bajty)
+        wynik = subprocess.run(["pdftotext", "-layout", "-enc", "UTF-8", str(plik), "-"], capture_output=True, check=False)
+    if wynik.returncode != 0:
+        raise BladZrodla(f"pdftotext nie odczytał PDF: {wynik.stderr.decode('utf-8', 'replace').strip()[:200]}")
+    return wynik.stdout.decode("utf-8")
+
+
+def tekst_aktu(pobierz: Pobieracz, eli: str) -> str:
+    """Tekst aktu z jego PDF w ELI."""
+    return tekst_pdf(pobierz(f"{adres_szczegolow(eli)}/text.pdf"))
+
+
+def _metadane(pobierz: Pobieracz, eli: str) -> dict:
+    metadane = json.loads(tekst(pobierz(adres_szczegolow(eli))))
+    if not isinstance(metadane, dict):
+        raise ValueError(f"metadane {eli} nie są słownikiem")
+    return metadane
+
+
+def _odnosniki(metadane: Mapping[str, object], klucz: str) -> list[str]:
+    referencje = metadane.get("references")
+    grupa = referencje.get(klucz) if isinstance(referencje, dict) else None
+    if not isinstance(grupa, list):
+        return []
+    return [str(odnosnik["id"]) for odnosnik in grupa if isinstance(odnosnik, dict) and "id" in odnosnik]
+
+
+def _klucz_daty(eli: str) -> tuple[int, int]:
+    """Rok i pozycja aktu z ELI: kolejność wydania w obrębie roku."""
+    dopasowanie = _ROK_POZ.fullmatch(eli)
+    return (int(dopasowanie.group(1)), int(dopasowanie.group(2))) if dopasowanie else (0, 0)
+
+
+def biezacy_tekst(pobierz: Pobieracz, eli: str) -> tuple[str, tuple[str, ...]]:
+    """Najnowszy tekst jednolity aktu i nowelizacje po nim; akt bez tekstu jednolitego jest swoim tekstem."""
+    tekst_jednolite = sorted(_odnosniki(_metadane(pobierz, eli), "Inf. o tekście jednolitym"), key=_klucz_daty)
+    if not tekst_jednolite:
+        return eli, ()
+    najnowszy = tekst_jednolite[-1]
+    nowelizacje = sorted(_odnosniki(_metadane(pobierz, najnowszy), NOWELIZACJE_PO_TJ), key=_klucz_daty)
+    return najnowszy, tuple(nowelizacje)
+
+
+def wczytaj_skroty(sciezka: Path) -> dict[str, SkrotJednostki]:
+    """Skróty z pliku; brak pliku to brak skrótów, a plik zepsuty to błąd źródła."""
+    if not sciezka.exists():
+        return {}
+    try:
+        zapisane = json.loads(sciezka.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as blad:
+        raise BladZrodla(f"nie udało się wczytać {sciezka}: {blad}") from blad
+    if not isinstance(zapisane, dict):
+        raise BladZrodla(f"{sciezka} nie jest słownikiem skrótów")
+    skroty: dict[str, SkrotJednostki] = {}
+    for klucz, pozycja in zapisane.items():
+        if not (
+            isinstance(pozycja, dict)
+            and isinstance(pozycja.get("eli_tekstu"), str)
+            and isinstance(pozycja.get("sha256"), str)
+            and isinstance(pozycja.get("stan_prawny"), list)
+            and all(isinstance(wartosc, str) for wartosc in pozycja["stan_prawny"])
+        ):
+            raise BladZrodla(f"{sciezka}: pozycja {klucz} nie ma pól eli_tekstu, stan_prawny i sha256")
+        skroty[klucz] = SkrotJednostki(pozycja["eli_tekstu"], tuple(pozycja["stan_prawny"]), pozycja["sha256"])
+    return skroty
+
+
+def zapisz_skroty(skroty: Mapping[str, SkrotJednostki], sciezka: Path) -> None:
+    do_zapisu = {
+        klucz: {"eli_tekstu": skrot.eli_tekstu, "stan_prawny": list(skrot.stan_prawny), "sha256": skrot.sha256}
+        for klucz, skrot in sorted(skroty.items())
+    }
+    sciezka.write_text(json.dumps(do_zapisu, indent=1, sort_keys=True, ensure_ascii=False) + "\n", encoding="utf-8", newline="\n")
+
+
+def _skroty_z_pliku(raport: Raport) -> dict[str, SkrotJednostki]:
+    try:
+        return wczytaj_skroty(PLIK_SKROTOW)
+    except BladZrodla as blad:
+        raport.ostrzezenia.append(str(blad))
+        return {}
+
+
+def zapisz_skroty_aktow(raport: Raport, pobierz: Pobieracz, *, akty: Mapping[str, AktBazowy] = AKTY_BAZOWE) -> None:
+    """Zapisuje skrót brzmienia każdej jednostki z podstawy w bieżącym tekście jednolitym aktu.
+
+    Jednostka, której nie da się wyciąć, nie dostaje skrótu, a jej dotychczasowy wpis zostaje.
+    Bez skrótu zmiana tej jednostki idzie do ręcznego sprawdzenia, więc brak wpisu nie jest ciszą.
+    """
+    try:
+        skroty = dict(wczytaj_skroty(PLIK_SKROTOW))
+    except BladZrodla as blad:
+        raport.ostrzezenia.append(f"{blad}; plik skrótów zapisany od nowa")
+        skroty = {}
+    for eli in akty:
+        try:
+            tekst_jednolity, nowelizacje = biezacy_tekst(pobierz, eli)
+            brzmienie = tekst_aktu(pobierz, tekst_jednolity)
+        except (BladZrodla, ValueError) as blad:
+            raport.ostrzezenia.append(f"{eli}: nie odczytano tekstu jednolitego ({blad})")
+            continue
+        for jednostka in pary_jednostek(eli):
+            fragment = wytnij_jednostke(brzmienie, jednostka)
+            if fragment is None:
+                powod = "nie znaleziono jednostki w" if JEDNOSTKA.fullmatch(jednostka) else "zapis jednostki nieobsługiwany przez czujkę, nie wyciąto z"
+                raport.ostrzezenia.append(f"{eli} {jednostka}: {powod} {tekst_jednolity}")
+                continue
+            skroty[klucz_skrotu(eli, jednostka)] = SkrotJednostki(tekst_jednolity, nowelizacje, skrot_brzmienia(fragment))
+    zapisz_skroty(skroty, PLIK_SKROTOW)
+    raport.sprawdzone.append(f"zapisano {len(skroty)} skrótów do {PLIK_SKROTOW.name}")
+
+
+def jednostki_zmiany(
+    pozycja: dict,
+    dotkniete: Sequence[Dotkniecie],
+    akty: Mapping[str, AktBazowy],
+    skroty: Mapping[str, SkrotJednostki],
+    czytaj: Callable[[str], str],
+    raport: Raport,
+) -> list[str]:
+    """Wiersze o brzmieniu jednostek z podstawy aktów bazowych dotkniętych przez zmianę.
+
+    Porównanie idzie tylko dla tekstu jednolitego, który zmiana sama ogłasza i który
+    nie ma nowelizacji po sobie. Nowelizacja, akt bez tekstu jednolitego albo tekst
+    z późniejszymi nowelizacjami nie ma jeszcze brzmienia do porównania, więc jednostka
+    idzie do ręcznego sprawdzenia. Brak zapisanego skrótu też jest zgłoszeniem.
+    """
+    eli = str(pozycja.get("ELI", ""))
+    po_tekscie = _odnosniki(pozycja, NOWELIZACJE_PO_TJ)
+    wiersze: list[str] = []
+    for akt_eli, klucz, _data in dotkniete:
+        for jednostka in pary_jednostek(akt_eli):
+            opis = f"- {jednostka} w {akty[akt_eli].nazwa} (`{akt_eli}`)"
+            if klucz != TEKST_JEDNOLITY:
+                wiersze.append(f"{opis}: do ręcznego sprawdzenia, zmiana nie podaje tekstu jednolitego")
+                continue
+            if po_tekscie:
+                wiersze.append(f"{opis}: do ręcznego sprawdzenia, tekst jednolity ma nowelizacje po sobie ({', '.join(po_tekscie)})")
+                continue
+            zapisany = skroty.get(klucz_skrotu(akt_eli, jednostka))
+            if zapisany is None:
+                wiersze.append(f"{opis}: do ręcznego sprawdzenia, brak zapisanego skrótu (`--zapisz-skroty`)")
+                continue
+            if zapisany.eli_tekstu == eli:
+                continue
+            try:
+                brzmienie = czytaj(eli)
+            except BladZrodla as blad:
+                raport.ostrzezenia.append(f"nie odczytano tekstu {eli}: {blad}")
+                wiersze.append(f"{opis}: do ręcznego sprawdzenia, nie odczytano tekstu {eli}")
+                continue
+            fragment = wytnij_jednostke(brzmienie, jednostka)
+            if fragment is None:
+                wiersze.append(f"{opis}: do ręcznego sprawdzenia, nie znaleziono jednostki w {eli}")
+            elif skrot_brzmienia(fragment) == zapisany.sha256:
+                raport.sprawdzone.append(f"{jednostka} w {akt_eli}: brzmienie bez zmiany względem {zapisany.eli_tekstu}")
+            else:
+                wiersze.append(f"{opis}: ZMIANA BRZMIENIA względem {zapisany.eli_tekstu}; porównać z nowym tekstem i zapisać skrót")
+    return wiersze
+
+
+def tresc_zmiany_eli(pozycja: dict, dotknie: list[str], jednostki: Sequence[str]) -> str:
     eli = str(pozycja.get("ELI", ""))
     linie = [
         f"Rejestr zmian ELI Sejmu przyniósł akt, który dotyka aktów bazowych programu: {pozycja.get('title', '(bez tytułu)')}",
@@ -380,6 +667,7 @@ def tresc_zmiany_eli(pozycja: dict, dotknie: list[str]) -> str:
         "Dotknięte akty bazowe:",
         *dotknie,
         "",
+        *(["Brzmienie jednostek z podstawy:", *jednostki, ""] if jednostki else []),
         f"Dokument: {adres_szczegolow(eli)}/text.pdf, metadane: {adres_szczegolow(eli)}",
         "",
         "Co zrobić: porównać przepis z rejestrem reguł (`src/eliczydlo/podatki/rejestr_regul.py`) "
@@ -390,7 +678,15 @@ def tresc_zmiany_eli(pozycja: dict, dotknie: list[str]) -> str:
     return "\n".join(linie)
 
 
-def sprawdz_zmiany_eli(raport: Raport, pobierz: Pobieracz, *, od: str, akty: Mapping[str, AktBazowy] = AKTY_BAZOWE) -> None:
+def sprawdz_zmiany_eli(
+    raport: Raport,
+    pobierz: Pobieracz,
+    *,
+    od: str,
+    akty: Mapping[str, AktBazowy] = AKTY_BAZOWE,
+    skroty: Mapping[str, SkrotJednostki] | None = None,
+    czytaj: Callable[[str], str] | None = None,
+) -> None:
     """Zgłasza akty z delty ELI, które zmieniają albo ogłaszają akt bazowy, albo nim są.
 
     Strony zmian czyta do końca wskazanego przez `totalCount`; przerwana
@@ -398,6 +694,10 @@ def sprawdz_zmiany_eli(raport: Raport, pobierz: Pobieracz, *, od: str, akty: Map
     to ostrzeżenie, bo bieg nie był pełny. Powtórzone wpisy składają się w
     jedno zgłoszenie na akt zmieniający.
     """
+    if skroty is None:
+        skroty = _skroty_z_pliku(raport)
+    if czytaj is None:
+        czytaj = partial(tekst_aktu, pobierz)
     pozycje: list[dict] = []
     wstrzymanie: str | None = None
     offset = 0
@@ -444,11 +744,13 @@ def sprawdz_zmiany_eli(raport: Raport, pobierz: Pobieracz, *, od: str, akty: Map
             continue
         widziane.add(eli)
         status = str(pozycja.get("status", ""))
-        dotknie = dotkniecia_aktu_bazowego(pozycja.get("references"), akty, od)
+        dotkniete = dotkniete_akty(pozycja.get("references"), akty, od)
+        dotknie = dotkniecia_aktu_bazowego(dotkniete, akty)
         if eli in akty:
             dotknie.append(
                 f"- {akty[eli].nazwa} (`{eli}`): metadane samego aktu bazowego zmieniły się u źródła (status: {status})"
             )
+            dotkniete.append((eli, "", None))
         if not dotknie:
             continue
         if eli not in akty and status not in STATUSY_ZGLOSZENIA:
@@ -457,11 +759,12 @@ def sprawdz_zmiany_eli(raport: Raport, pobierz: Pobieracz, *, od: str, akty: Map
             )
             continue
         zgloszone += 1
+        jednostki = jednostki_zmiany(pozycja, dotkniete, akty, skroty, czytaj, raport)
         raport.zmiany.append(
             Zmiana(
                 zrodlo="ELI Sejmu: zmiany aktów",
                 tytul=f"Przepisy: zmiana aktu pilnowanego przez program — {display} ({eli})",
-                tresc=tresc_zmiany_eli(pozycja, dotknie),
+                tresc=tresc_zmiany_eli(pozycja, dotknie, jednostki),
             )
         )
     if powtorzone:
@@ -801,6 +1104,55 @@ def sprawdz_brak_wartosci(raport: Raport, *, dzisiaj: date) -> None:
     raport.sprawdzone.append(f"rejestr reguł na {dzisiaj.isoformat()}: braki zgłoszone {len(zgloszenia)}")
 
 
+# --- Certyfikat klucza publicznego MF (wysyłka JPK) ---
+
+#: Certyfikat, którym program szyfruje klucz AES przed wysyłką JPK (`jpk/szyfrowanie.py`).
+CERTYFIKAT_MF_PROD = Path(__file__).resolve().parents[1] / "eliczydlo" / "jpk" / "certyfikaty" / "mf-prod.pem"
+#: Zgłoszenie z tym wyprzedzeniem: nowy certyfikat przychodzi od MF pobieranego ze strony podatki.gov.pl,
+#: a po wygaśnięciu bramka przestaje przyjmować wysyłkę.
+DNI_ZAPASU_CERTYFIKATU_MF = 60
+
+
+def koniec_waznosci_certyfikatu(plik: Path) -> date:
+    """Dzień `notAfter` certyfikatu PEM. Stdlib nie czyta X.509, więc pyta `openssl x509`."""
+    wynik = subprocess.run(
+        ["openssl", "x509", "-in", str(plik), "-noout", "-enddate"],
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    # Wyjście: `notAfter=Jul  7 10:34:11 2027 GMT`; podwójna spacja przed dniem jednoczyć.
+    surowy = " ".join(wynik.stdout.strip().split("=", 1)[1].split())
+    return datetime.strptime(surowy, "%b %d %H:%M:%S %Y %Z").date()
+
+
+def sprawdz_certyfikat_mf(raport: Raport, *, dzisiaj: date, plik: Path = CERTYFIKAT_MF_PROD) -> None:
+    """Certyfikat MF do szyfrowania JPK: zgłoszenie od `DNI_ZAPASU_CERTYFIKATU_MF` dni przed
+    końcem ważności, a błąd odczytu to ostrzeżenie, nie zgłoszenie. Tytuł niesie datę
+    końca, więc ten sam stan w kolejnych biegach ma jedno zgłoszenie."""
+    try:
+        koniec = koniec_waznosci_certyfikatu(plik)
+    except (OSError, ValueError, subprocess.CalledProcessError) as blad:
+        raport.ostrzezenia.append(f"nie odczytano certyfikatu MF {plik.name}: {blad}")
+        return
+    if dzisiaj < koniec - timedelta(days=DNI_ZAPASU_CERTYFIKATU_MF):
+        raport.sprawdzone.append(f"certyfikat MF {plik.name}: ważny do {koniec.isoformat()}")
+        return
+    raport.zmiany.append(
+        Zmiana(
+            zrodlo="JPK: certyfikat MF",
+            tytul=f"Przepisy: certyfikat MF {plik.name} wygasa {koniec.isoformat()}",
+            tresc=(
+                f"Certyfikat {plik.name}, którym program szyfruje klucz AES przed wysyłką JPK, "
+                f"wygasa {koniec.isoformat()}. Od tego dnia bramka nie przyjmie wysyłki zaszyfrowanej tym certyfikatem.\n\n"
+                "Co zrobić: pobrać nowy plik z Plików do pobrania na podatki.gov.pl (JPK_VAT, certyfikat MF), "
+                f"podmienić `src/eliczydlo/jpk/certyfikaty/{plik.name}` i zamknąć zgłoszenie."
+            ),
+        )
+    )
+    raport.sprawdzone.append(f"certyfikat MF {plik.name}: zgłoszony, koniec {koniec.isoformat()}")
+
+
 # --- Bieg i wyjście ---
 
 
@@ -813,7 +1165,9 @@ def sprawdz(pobierz: Pobieracz = pobierz, *, od: str | None = None, dzisiaj: dat
     for adres, nazwa in ADRESY_RSS_ZUS:
         sprawdz_rss(raport, pobierz, adres=adres, nazwa=f"ZUS {nazwa}", frazy=SLOWA_ZUS, od=moment)
     sprawdz_releases_ksef(raport, pobierz, od=moment)
-    sprawdz_brak_wartosci(raport, dzisiaj=dzisiaj or datetime.now(timezone.utc).date())
+    dzien = dzisiaj or datetime.now(timezone.utc).date()
+    sprawdz_brak_wartosci(raport, dzisiaj=dzien)
+    sprawdz_certyfikat_mf(raport, dzisiaj=dzien)
     return raport
 
 
@@ -821,7 +1175,13 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Czujka zmian przepisów: ELI Sejmu, RSS GUS i ZUS, wydania API KSeF.")
     parser.add_argument("--zglos", action="store_true", help="tworzy zgłoszenia zmian bez otwartego zgłoszenia o tym tytule")
     parser.add_argument("--od", default=None, help="początek okna delty: zmiany ELI, pozycje RSS i wydania KSeF (domyślnie 9 dni wstecz)")
+    parser.add_argument("--zapisz-skroty", action="store_true", help="zapisuje skróty brzmienia jednostek z podstawy (po obejrzeniu zmian), bez biegu czujki")
     argumenty = parser.parse_args(argv)
+    if argumenty.zapisz_skroty:
+        raport = Raport()
+        zapisz_skroty_aktow(raport, pobierz)
+        wypisz(raport)
+        return 1 if raport.ostrzezenia else 0
     # `pobierz` czytany z modułu w chwili wywołania, żeby testy mogły go podstawiać.
     raport = sprawdz(pobierz, od=argumenty.od)
     if argumenty.zglos:
