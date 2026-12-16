@@ -2459,7 +2459,9 @@ _KLUCZE_OSOBY_FIZYCZNEJ = frozenset(
         rejestr_regul.RYCZALT_ZDROWOTNA_PROCENT_NISKI,
         rejestr_regul.RYCZALT_ZDROWOTNA_PROCENT_SREDNI,
         rejestr_regul.RYCZALT_ZDROWOTNA_PROCENT_WYSOKI,
-        # Przeciętne wynagrodzenie do składki zdrowotnej ryczałtu: składkę ryczałtu liczy tylko JDG na ryczałcie.
+        # Przeciętne wynagrodzenie IV kw. liczy składkę zdrowotną ryczałtu JDG i składkę wspólnika. Wspólnik
+        # wymaga kartoteki JDG, więc to forma osoby fizycznej; klucz roczny nie trafia do kluczy wspólnych,
+        # które są bezterminowe.
         rejestr_regul.RYCZALT_ZDROWOTNA_PRZECIETNE_IV_KW,
         rejestr_regul.ZUS_PROGNOZOWANE_WYNAGRODZENIE,
         rejestr_regul.ZUS_KWOTA_OGRANICZENIA_ROCZNEJ,
