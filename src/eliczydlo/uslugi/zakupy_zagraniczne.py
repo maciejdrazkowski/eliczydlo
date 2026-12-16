@@ -32,6 +32,7 @@ from eliczydlo.core.transakcja import transakcja
 from eliczydlo.kpir import model as kpir_model
 from eliczydlo.bledy import NieprawidloweDaneError
 from eliczydlo.rejestr_vat import import_uslug
+from eliczydlo.rejestr_vat import model as rv
 from eliczydlo.uslugi import prawo_odliczenia
 from eliczydlo.uslugi.eksport import eksportuj_po_zmianie
 from eliczydlo.uslugi.kpir import opis_kosztu_zakupu, wymagaj_kpir, wymagaj_przed_zakonczeniem
@@ -103,7 +104,7 @@ def _prawo_importu(
     data_wystawienia: str,
     data_zaplaty: str,
     usluga_zwolniona: bool | None,
-) -> tuple[str | None, Decimal | None]:
+) -> tuple[rv.PrawoDoOdliczenia | None, Decimal | None]:
     """Prawo i proporcja importu. Usługa zwolniona nie ma VAT do odliczenia, więc wybór byłby
     zbędny i jest odmową; przy VAT wybór jest wymagany, a proporcja z art. 90 liczy się z roku
     obowiązku podatkowego."""

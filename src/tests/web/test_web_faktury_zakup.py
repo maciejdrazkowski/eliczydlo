@@ -349,6 +349,7 @@ def test_faktura_zagraniczna_bez_wyboru_odliczenia_to_odmowa_i_brak_zapisu(
     assert liczba(ustawienia, "SELECT count(*) FROM faktura_zakupu WHERE zrodlo = 'poza_ksef'") == 0
 
 
+@pokrywa_mutacje("ustaw_odliczenie_zakupu_zagranicznego")
 @JDG
 def test_odliczenie_importu_dopisane_do_faktury_sprzed_migracji_odblokowuje_jpk(
     klient, csrf_sesji, baza_ksiegowa, ustawienia, forma_prawna
