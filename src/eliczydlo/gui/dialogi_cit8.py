@@ -7,6 +7,7 @@ odmowę. Straty z lat ubiegłych (wpis i odliczenie) idą tymi samymi funkcjami 
 
 from __future__ import annotations
 
+from datetime import date
 from typing import TYPE_CHECKING
 
 from PySide6.QtWidgets import (
@@ -26,6 +27,7 @@ from eliczydlo.core.config import Konfiguracja
 from eliczydlo.gui import polecenia
 from eliczydlo.gui.dialogi import PowlokaEkranu
 from eliczydlo.gui.pliki_zdalne import opis_pliku
+from eliczydlo.podatki import rejestr_regul
 from eliczydlo.uslugi.cit8 import Cit8Wynik
 
 if TYPE_CHECKING:
@@ -84,7 +86,11 @@ class PanelCit8(QGroupBox):
         self._strata_odliczenia.setValue(0)
         self._kwota_odliczenia = QLineEdit()
         self._kwota_odliczenia.setPlaceholderText("np. 50000,00")
-        self._jednorazowe = QCheckBox("jednorazowo do 5 000 000 zł (zamiast do 50% straty)")
+        dzis = date.today()
+        self._jednorazowe = QCheckBox(
+            f"jednorazowo do {rejestr_regul.liczba_tekst(rejestr_regul.CIT_STRATA_LIMIT_JEDNORAZOWY, dzis)} zł "
+            f"(zamiast do {rejestr_regul.procent_tekst(rejestr_regul.CIT_STRATA_UDZIAL_ROCZNY, dzis)}% straty)"
+        )
         self._przycisk_odliczenie = QPushButton("Zapisz odliczenie za rok zeznania")
 
         self._komunikat = QLabel(_ZDANIE_PUSTE)

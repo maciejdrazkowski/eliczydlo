@@ -428,3 +428,20 @@ def test_podmiot_powiazany_bez_tak_albo_nie_to_odmowa(
     assert odp.status_code == 200 and "komunikat-blad" in odp.text
     assert komunikat in odp.text
     assert wiersze(ustawienia, "SELECT COUNT(*) FROM kontrahent_powiazany") == [(0,)]
+
+
+def test_zawieszenie_najkrotsze_dni_na_stronie_z_rejestru(klient, konto, csrf_sesji, monkeypatch):
+    from dataclasses import replace
+    from decimal import Decimal
+
+    from eliczydlo.podatki import rejestr_regul
+
+    nowe = tuple(
+        replace(r, wartosc=Decimal("45")) if r.klucz == rejestr_regul.ZAWIESZENIE_MINIMALNY_OKRES_DNI else r
+        for r in rejestr_regul.REGULY
+    )
+    monkeypatch.setattr(rejestr_regul, "REGULY", nowe)
+
+    strona = klient.get("/profile-podatkowe")
+
+    assert "najkrótsze 45 dni (albo cały luty" in strona.text
