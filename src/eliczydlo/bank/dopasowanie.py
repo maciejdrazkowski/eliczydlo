@@ -54,7 +54,7 @@ from dataclasses import dataclass
 from datetime import date
 from decimal import ROUND_HALF_UP, Decimal
 
-from eliczydlo.bank.przelew_mpp import OD_KIEDY_NUMER_KSEF_W_TYTULE, czy_mpp_z_dokumentu
+from eliczydlo.bank.przelew_mpp import czy_mpp_z_dokumentu, numer_ksef_w_komunikacie
 from eliczydlo.bledy import BankError
 from eliczydlo.core import dziennik
 from eliczydlo.core.kwoty import formatuj_kwote
@@ -311,7 +311,7 @@ def _uwaga_mpp_105a(wiersz: sqlite3.Row, data_waluty: date) -> str:
     idzie od 1.01.2027 r. Odpowiedzialność solidarna nabywcy z art. 105a ust. 1
     wygasa przy zapłacie w mechanizmie podzielonej płatności (art. 105a ust. 3
     pkt 6), więc dopisek wskazuje tę drogę."""
-    if data_waluty < OD_KIEDY_NUMER_KSEF_W_TYTULE:
+    if not numer_ksef_w_komunikacie(data_waluty):
         return ""
     if czy_mpp_z_dokumentu(wiersz["sciezka_xml"]) is not True:
         return ""
@@ -341,7 +341,7 @@ def _uwaga_o_tytule(
     if (
         not wiersz["nr_ksef"]
         or wiersz["nr_ksef"].casefold() in opis.casefold()
-        or data_waluty < OD_KIEDY_NUMER_KSEF_W_TYTULE
+        or not numer_ksef_w_komunikacie(data_waluty)
         or not obowiazek_108g
     ):
         return ""
@@ -363,7 +363,7 @@ def _wiele_faktur_ksef_w_przelewie(
     ustawy o VAT). Program nie zna formatu identyfikatora zbiorczego, więc przy
     kilku numerach KSeF w opisie ostrzega, a nie przypisuje przelewu do jednej faktury.
     Podpowiedź jest `niepewne`, bo żadna z faktur nie została stwierdzona."""
-    if data_waluty < OD_KIEDY_NUMER_KSEF_W_TYTULE:
+    if not numer_ksef_w_komunikacie(data_waluty):
         return None
     opis_fold = opis.casefold()
     nazwane = [

@@ -576,15 +576,17 @@ def test_proporcja_art90_ust4_zaokragla_w_gore_do_procenta():
 def test_ust10_pkt1_powyzej_98_procent_i_mniej_niz_10000_zl(conn):
     # Proporcja 99 % i nieodliczony VAT w roku 9 999,99 zł: wolno przyjąć 100 % (ust. 10 pkt 1).
     # Przy 10 000 zł warunek „mniejsza niż 10 000 zł” nie jest spełniony, więc nic nie wolno.
-    assert rv_korekty.korekta_proporcji_ust10(Decimal("0.99"), Decimal("9999.99")) == Decimal("1")
-    assert rv_korekty.korekta_proporcji_ust10(Decimal("0.99"), Decimal("10000")) is None
-    assert rv_korekty.korekta_proporcji_ust10(Decimal("0.98"), Decimal("100")) is None
+    dzien = date(2026, 1, 1)
+    assert rv_korekty.korekta_proporcji_ust10(Decimal("0.99"), Decimal("9999.99"), na_dzien=dzien) == Decimal("1")
+    assert rv_korekty.korekta_proporcji_ust10(Decimal("0.99"), Decimal("10000"), na_dzien=dzien) is None
+    assert rv_korekty.korekta_proporcji_ust10(Decimal("0.98"), Decimal("100"), na_dzien=dzien) is None
 
 
 def test_ust10_pkt2_nie_wiecej_niz_2_procent_daje_zero():
     # Proporcja 2 % wolno uznać za 0 % (ust. 10 pkt 2); 3 % już nie.
-    assert rv_korekty.korekta_proporcji_ust10(Decimal("0.02"), Decimal("500")) == Decimal("0")
-    assert rv_korekty.korekta_proporcji_ust10(Decimal("0.03"), Decimal("500")) is None
+    dzien = date(2026, 1, 1)
+    assert rv_korekty.korekta_proporcji_ust10(Decimal("0.02"), Decimal("500"), na_dzien=dzien) == Decimal("0")
+    assert rv_korekty.korekta_proporcji_ust10(Decimal("0.03"), Decimal("500"), na_dzien=dzien) is None
 
 
 def test_proporcja_roku_bez_obrotu_w_roku_poprzednim_to_szacunek_ust8(conn):

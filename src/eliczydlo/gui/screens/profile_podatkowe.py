@@ -97,6 +97,7 @@ from eliczydlo.gui.powloka import (
 )
 from eliczydlo.gui.watek_bazy import WatekBazy
 from eliczydlo.podatki import profil as podatki_profil
+from eliczydlo.podatki import rejestr_regul
 from eliczydlo.podatki import urzedy as podatki_urzedy
 from eliczydlo.podatki.maly_podatnik import KursMalego
 from eliczydlo.podatki.zaliczki_sposob import PodstawaUproszczona
@@ -133,11 +134,13 @@ _ETYKIETY_KASOWE_ZAWIESZENIA: dict[bool | None, str] = {
 # Trzy zbiory zamknięte (CHECK migracji, te same wartości, które
 #: CLI
 #: przyjmuje jako `choices=[...]`) — (wartość zapisywana, etykieta w oknie).
-_FORMY_OPODATKOWANIA: tuple[tuple[str, str], ...] = (
-    ("liniowy", "Liniowy 19%"),
-    ("skala", "Skala podatkowa"),
-    ("ryczalt", "Ryczałt"),
-)
+def _formy_opodatkowania(dzis: date) -> tuple[tuple[str, str], ...]:
+    liniowy = rejestr_regul.procent_tekst(rejestr_regul.PIT_LINIOWY_STAWKA, dzis)
+    return (
+        ("liniowy", f"Liniowy {liniowy}%"),
+        ("skala", "Skala podatkowa"),
+        ("ryczalt", "Ryczałt"),
+    )
 _STATUSY_VAT: tuple[tuple[str, str], ...] = (
     ("czynny", "Czynny"),
     ("zwolniony", "Zwolniony"),
@@ -194,7 +197,7 @@ class _ProfilDialog(QDialog):
         self._obowiazuje_od.setCalendarPopup(True)
 
         self._forma = QComboBox()
-        _wypelnij_combo(self._forma, _FORMY_OPODATKOWANIA)
+        _wypelnij_combo(self._forma, _formy_opodatkowania(date.today()))
 
         self._status_vat = QComboBox()
         _wypelnij_combo(self._status_vat, _STATUSY_VAT)
