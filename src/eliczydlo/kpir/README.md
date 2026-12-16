@@ -133,6 +133,16 @@ innymi dochodami, a program ich nie zna.
 Zaliczka liniowa nie odlicza składki zdrowotnej wspólnika, bo program nie prowadzi składek
 wspólników. Wspólnik płacący zdrowotną dostaje zaliczkę wyższą o 19 % tej składki.
 
+Okno i strona: ekran „Wspólnicy spółki cywilnej” (okno w grupie Kartoteki, strona `/wspolnicy-spolki`)
+widzi tylko spółka cywilna. Pokazuje wspólników, dopisuje ich i liczy zaliczki za miesiąc przez te same
+funkcje co CLI (`klienci.polecenia.wspolnicy_spolki`, `dodaj_wspolnika_spolki`, `policz_zaliczki_wspolnikow`,
+`zaliczki_wspolnikow`). Ekrany PIT-u osoby fizycznej (`formy=TYLKO_JDG` w `gui/okno_glowne._GRUPY`, tor
+`TOR_JDG` w `web/ekrany_gui.py`) nie powstają przy spółce cywilnej, a przy odmowie PIT w usłudze
+taka sama odmowa wskazuje drogę do wspólników.
+
+Płatności miesiąca (`dane_platnosci`) i DRA (`zus.dra_kedu`) nadal odmawiają spółce cywilnej bramą PIT
+w usłudze: ekran jest w nawigacji, a odmowa przychodzi przy wejściu (patrz raport kroku).
+
 ## Samochód osobowy w użytku mieszanym
 
 Limit 75% kosztów używania samochodu osobowego w użytku mieszanym (art. 23 ust. 1

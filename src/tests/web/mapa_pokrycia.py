@@ -254,6 +254,9 @@ MAPA: dict[str, Wpis] = {
     "dodaj_przychod_ryczalt": Wpis("ryczalt", "2"),
     "skoryguj_przychod_ryczalt": Wpis("ryczalt", "2"),
     "zapisz_jpk_ewp": Wpis("ryczalt", "2"),
+    # Wspólnicy spółki cywilnej: dopisanie wspólnika i policzenie zaliczek za miesiąc (okno, strona, CLI).
+    "dodaj_wspolnika_spolki": Wpis("wspolnicy_spolki", "5"),
+    "policz_zaliczki_wspolnikow": Wpis("wspolnicy_spolki", "5"),
 }
 
 

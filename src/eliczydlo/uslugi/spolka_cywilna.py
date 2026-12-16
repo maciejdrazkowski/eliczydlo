@@ -17,6 +17,14 @@ from eliczydlo.podatki import wspolnicy as podatki_wspolnicy
 from eliczydlo.podatki.wspolnicy import Wspolnik, ZaliczkaWspolnika
 
 FORMA_SPOLKI_CYWILNEJ = "sp_cywilna"
+#: Formy opodatkowania wspólnika, z których wybiera się przy dopisywaniu (okno, strona, CLI).
+FORMY_OPODATKOWANIA = podatki_wspolnicy.FORMY_OPODATKOWANIA
+
+
+def jest_spolka_cywilna(cfg: Konfiguracja) -> bool:
+    """Czy podmiot jest spółką cywilną: okno i strona pokazują jej ekrany wspólników, a nie
+    ekrany spółki z o.o. ani PIT-u osoby fizycznej."""
+    return cfg.forma_prawna == FORMA_SPOLKI_CYWILNEJ
 
 
 def wymagaj_spolki_cywilnej(cfg: Konfiguracja) -> None:

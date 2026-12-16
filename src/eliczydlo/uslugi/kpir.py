@@ -76,6 +76,15 @@ def wymagaj_kpir(cfg: Konfiguracja) -> None:
     wymagaj_ksiege_podatkowej(cfg)
 
 
+def placi_pit_osoby_fizycznej(cfg: Konfiguracja) -> bool:
+    """Czy podmiot płaci PIT jako osoba fizyczna, czyli czy ekrany i polecenia PIT-u osoby
+    fizycznej (podatki, ryczałt, PIT-36L, straty, profile ubezpieczeniowe) są jego.
+
+    Predykat, a nie porównanie w kliencie: okno, strona i CLI pytają tu, zanim pokażą PIT.
+    Spółka cywilna prowadzi tę samą KPiR, ale jej PIT płacą wspólnicy, więc zwraca `False`."""
+    return cfg.forma_prawna == "jdg"
+
+
 def wymagaj_ksiege_podatkowej(cfg: Konfiguracja) -> None:
     """Odmawia wpisu do KPiR podmiotowi, który prowadzi księgi rachunkowe.
 

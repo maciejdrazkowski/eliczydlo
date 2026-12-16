@@ -461,13 +461,17 @@ def test_przelaczenie_jdg_spolka_wymienia_nawigacje(qtbot, dwie_formy, pomost_za
 # --- zupełność dla OBU form, bez budowania okna ------------------------
 
 
-@pytest.mark.parametrize("rodzaj", [KPIR, KSIEGI_HANDLOWE])
-def test_kroki_pulpitu_prowadza_do_istniejacych_ekranow_dla_obu_form(rodzaj):
+#: Formy prawne z rodzajem księgi. JDG i spółka cywilna prowadzą KPiR, spółka z o.o. księgi handlowe.
+_FORMY_I_KSIEGI = [("jdg", KPIR), ("sp_cywilna", KPIR), ("sp_zoo", KSIEGI_HANDLOWE)]
+
+
+@pytest.mark.parametrize("forma, rodzaj", _FORMY_I_KSIEGI)
+def test_kroki_pulpitu_prowadza_do_istniejacych_ekranow_dla_obu_form(forma, rodzaj):
     """Asercja zupełności z `OknoGlowne.__init__`, sprawdzona dla obu
     rodzajów ksiąg naraz — okno buduje tylko jedną z nich, więc sama
     asercja nigdy nie zobaczy tej drugiej."""
     klucze = set(
-        klucze_ekranow(grupy_nawigacji(rodzaj) + grupy_nawigacji(rodzaj, _GRUPY_DOLNE))
+        klucze_ekranow(grupy_nawigacji(rodzaj, forma) + grupy_nawigacji(rodzaj, forma, _GRUPY_DOLNE))
     )
     brakujace = [k for _n, k, _e, _i in KROKI if k not in klucze]
     assert brakujace == [], (
@@ -476,22 +480,22 @@ def test_kroki_pulpitu_prowadza_do_istniejacych_ekranow_dla_obu_form(rodzaj):
     )
 
 
-@pytest.mark.parametrize("rodzaj", [KPIR, KSIEGI_HANDLOWE])
-def test_cele_skrzynki_prowadza_do_istniejacych_ekranow_dla_obu_form(rodzaj):
+@pytest.mark.parametrize("forma, rodzaj", _FORMY_I_KSIEGI)
+def test_cele_skrzynki_prowadza_do_istniejacych_ekranow_dla_obu_form(forma, rodzaj):
     klucze = set(
-        klucze_ekranow(grupy_nawigacji(rodzaj) + grupy_nawigacji(rodzaj, _GRUPY_DOLNE))
+        klucze_ekranow(grupy_nawigacji(rodzaj, forma) + grupy_nawigacji(rodzaj, forma, _GRUPY_DOLNE))
     )
-    bez_ekranu = sorted(k for k in cele_skrzynki(rodzaj).values() if k not in klucze)
+    bez_ekranu = sorted(k for k in cele_skrzynki(rodzaj, forma).values() if k not in klucze)
     assert bez_ekranu == [], (
         f"Skrzynka pracy odsyła do nieistniejących ekranów przy księgach "
         f"{rodzaj!r}: {bez_ekranu}"
     )
 
 
-@pytest.mark.parametrize("rodzaj", [KPIR, KSIEGI_HANDLOWE])
-def test_menu_pod_awatarem_prowadzi_do_istniejacych_ekranow_dla_obu_form(rodzaj):
+@pytest.mark.parametrize("forma, rodzaj", _FORMY_I_KSIEGI)
+def test_menu_pod_awatarem_prowadzi_do_istniejacych_ekranow_dla_obu_form(forma, rodzaj):
     klucze = set(
-        klucze_ekranow(grupy_nawigacji(rodzaj) + grupy_nawigacji(rodzaj, _GRUPY_DOLNE))
+        klucze_ekranow(grupy_nawigacji(rodzaj, forma) + grupy_nawigacji(rodzaj, forma, _GRUPY_DOLNE))
     )
     bez_ekranu = [
         pozycja[0]
@@ -510,8 +514,8 @@ def test_grupy_nawigacji_filtruja_po_rodzaju_ksiegi():
     """Funkcja, nie stała — i wynik ma się RÓŻNIĆ. Bez tej asercji
     `grupy_nawigacji` mogłaby zwracać `_GRUPY` bez zmian i wszystkie
     testy zupełności wyżej dalej byłyby zielone."""
-    kpir = set(klucze_ekranow(grupy_nawigacji(KPIR)))
-    ksiegi = set(klucze_ekranow(grupy_nawigacji(KSIEGI_HANDLOWE)))
+    kpir = set(klucze_ekranow(grupy_nawigacji(KPIR, "jdg")))
+    ksiegi = set(klucze_ekranow(grupy_nawigacji(KSIEGI_HANDLOWE, "sp_zoo")))
     assert kpir != ksiegi
     assert {"ksiega", "remanenty", "podatki"} <= kpir
     assert {"ksiega", "remanenty", "podatki"}.isdisjoint(ksiegi)
@@ -520,8 +524,8 @@ def test_grupy_nawigacji_filtruja_po_rodzaju_ksiegi():
     # Wspólne zostaje wspólne — nawigacja nie rozpadła się na dwie listy.
     assert {"pulpit", "skrzynka", "bank", "vat_jpk", "kontrahenci", "kartoteka_placowa"} <= kpir & ksiegi
     # `Centrum systemu` przechodzi w całości dla obu form.
-    assert klucze_ekranow(grupy_nawigacji(KPIR, _GRUPY_DOLNE)) == klucze_ekranow(
-        grupy_nawigacji(KSIEGI_HANDLOWE, _GRUPY_DOLNE)
+    assert klucze_ekranow(grupy_nawigacji(KPIR, "jdg", _GRUPY_DOLNE)) == klucze_ekranow(
+        grupy_nawigacji(KSIEGI_HANDLOWE, "sp_zoo", _GRUPY_DOLNE)
     )
 
 
@@ -529,8 +533,8 @@ def test_grupa_bez_ani_jednego_lisca_znika_z_nawigacji():
     """Nagłówek grupy bez ekranu pod spodem byłby pozycją prowadzącą
     donikąd. Mierzone na `Kartoteki` i `Podatki i deklaracje`, którym
     liście ubywają, ale nie wszystkie."""
-    for rodzaj in (KPIR, KSIEGI_HANDLOWE):
-        for grupa in grupy_nawigacji(rodzaj):
+    for forma, rodzaj in _FORMY_I_KSIEGI:
+        for grupa in grupy_nawigacji(rodzaj, forma):
             assert grupa.klucz or grupa.dzieci, (
                 f"grupa {grupa.etykieta!r} przy księgach {rodzaj!r} nie ma ani "
                 "własnego ekranu, ani ani jednego liścia"

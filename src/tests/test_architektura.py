@@ -1305,6 +1305,7 @@ _R8_KPIR_POD_BRAMA: dict[str, Callable[[Konfiguracja, sqlite3.Connection], objec
 _R8_KPIR_BEZ_BRAMY: dict[str, str] = {
     "wymagaj_kpir": "to JEST brama, nie funkcja pod nią",
     "wymagaj_ksiege_podatkowej": "to JEST brama KPiR, nie funkcja pod nią",
+    "placi_pit_osoby_fizycznej": "predykat formy prawnej dla nawigacji: nic nie czyta z bazy ani nie zapisuje",
     "blokady_zamkniecia_miesiaca": "odczyt — lista przeszkód, nic nie zapisuje",
     "dane_zamkniec": "odczyt dla ekranu i CLI",
     "sprawdz_ciaglosc_remanentow": "odczyt — kontrola spójności, nic nie zapisuje",
@@ -3367,7 +3368,9 @@ def test_regula_8_panel_vat_spolki_osadzony_tylko_w_ekranach_z_listy():
 
 #: Klucz ekranu -> tor (wartości `TOR_KPIR` i `TOR_OBA` z `web/ekrany_gui.py`).
 _R22_EKRANY_Z_PANELEM: dict[str, str] = {
-    "podatki": "kpir",
+    # Podatki to ekran PIT-u osoby fizycznej (tor JDG). Spółka cywilna nie ma go w nawigacji,
+    # a panel DRA i RCA ma ten sam ekran na torze obu ksiąg (`dra_rca_platnika`).
+    "podatki": "jdg",
     "dra_rca_platnika": "oba",
 }
 

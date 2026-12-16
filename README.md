@@ -86,6 +86,8 @@ Składki ZUS program rozstrzyga z kartoteki ubezpieczeń właściciela (profil u
 - zmiana danych JDG (CEIDG i NIP): wpisujesz dzień zmiany, a skrzynka pracy pokazuje jeden termin, wniosek o zmianę wpisu w CEIDG w ciągu 7 dni od zmiany (termin bez przesunięcia na dzień roboczy); wniosek aktualizuje też dane zgłoszenia NIP, więc osobnego zgłoszenia NIP-8 nie ma; wpis trafia do dziennika zdarzeń (`podmiot zmiana-danych`, ekran Ustawienia firmy);
 - podatki lokalne JDG (podatek od nieruchomości i od środków transportowych): wpisujesz decyzję albo deklarację z kwotami rat; każda rata to termin przesuwany na dzień roboczy (art. 12 Ordynacji podatkowej). Program nie liczy stawek i nie sprawdza górnych granic. Gdy w poprzednim roku podatek był wpisany, a za bieżący brak wpisu, skrzynka to pokazuje (`podatki-lokalne`, ekran Podatki lokalne).
 
+- spółka cywilna (`forma_prawna = "sp_cywilna"`): prowadzi KPiR jak JDG, a PIT płacą wspólnicy. Ekran „Wspólnicy spółki cywilnej” (okno: Kartoteki; strona: ten sam ekran) pokazuje wspólników z udziałem L/M i formą opodatkowania, dopisuje wspólnika i liczy zaliczki PIT za miesiąc tą samą usługą co `spolka wspolnik dodaj` i `spolka zaliczki policz`. Ekrany PIT-u osoby fizycznej (Podatki, Ryczałt, Podsumowanie, Rozliczenie roczne, PIT-11 i danina, Podatki lokalne, Profile podatkowe, Profile ubezpieczeniowe) są tylko dla JDG i spółce się nie pokazują.
+
 Zasady, na których program stoi: nie zgaduje (brak wymaganej wartości to zatrzymanie z komunikatem), waliduje przed krokiem nieodwracalnym, a status na ekranie traktuje jako deklarację, nie dowód. Szczegóły w `AGENTS.md`.
 
 ## Zrzuty ekranu
