@@ -17,7 +17,7 @@ from decimal import Decimal, InvalidOperation
 import httpx
 from lxml import etree
 
-from eliczydlo.bledy import NieprawidloweDaneError
+from eliczydlo.bledy import BankError, NieprawidloweDaneError
 from eliczydlo.core import dziennik, sekrety
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core.kontekst import Kontekst
@@ -1015,3 +1015,38 @@ def zapisz_kontrahenta(
             f"Zapis kontrahenta {nip} nie doszedł do bazy.", kod="kontrahent.zapis_bez_skutku"
         )
     return nowy
+
+
+@dataclass(frozen=True)
+class PlatnoscDoZaplaty:
+    """Faktura z listy „Do zapłaty” z tym, co trzeba mieć przed przelewem."""
+
+    faktura: FakturaDoSprawdzenia
+    #: Tytuł przelewu z numerem KSeF (art. 108g ustawy o VAT). `None` dla faktury spoza KSeF.
+    tytul_przelewu: str | None
+    #: Komunikat MPP (art. 108a ust. 3 ustawy o VAT) dla faktury z P_18A = 1. Gdy nie da się
+    #: go złożyć, zdanie z powodem. `None` dla P_18A = 2.
+    komunikat_mpp: str | None
+
+
+def do_zaplaty(conn: sqlite3.Connection, data_platnosci: date) -> tuple[PlatnoscDoZaplaty, ...]:
+    """Lista „Do zapłaty” z tytułem przelewu i komunikatem MPP na dzień płatności. CLI, okno
+    i strona biorą ją stąd; żaden klient nie składa tytułu ani komunikatu sam."""
+    from eliczydlo.bank import dopasowanie as bank_dopasowanie
+    from eliczydlo.bank import przelew_mpp as bank_przelew_mpp
+
+    pozycje: list[PlatnoscDoZaplaty] = []
+    for faktura in faktury_wymagajace_sprawdzenia(conn):
+        tytul = (
+            None
+            if faktura.nr_ksef is None
+            else bank_dopasowanie.tytul_przelewu_za_fakture_zakupu(faktura.nr_ksef, faktura.numer_faktury)
+        )
+        try:
+            mpp: str | None = bank_przelew_mpp.komunikat_mpp_dla_faktury(
+                conn, faktura.faktura_zakupu_id, data_platnosci
+            )
+        except BankError as blad:
+            mpp = f"komunikat MPP nie powstaje: {blad}"
+        pozycje.append(PlatnoscDoZaplaty(faktura=faktura, tytul_przelewu=tytul, komunikat_mpp=mpp))
+    return tuple(pozycje)

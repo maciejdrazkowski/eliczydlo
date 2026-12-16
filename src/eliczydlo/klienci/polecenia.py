@@ -2071,6 +2071,14 @@ def pobierz_kontrahentow(
     return kontrahenci_wszyscy(conn)
 
 
+def pobierz_do_zaplaty(
+    cfg: Konfiguracja, conn: sqlite3.Connection, *, data_platnosci: date, kontekst: Kontekst
+) -> tuple[uslugi_kontrahenci.PlatnoscDoZaplaty, ...]:
+    """Lista „Do zapłaty” z tytułem przelewu i komunikatem MPP na `data_platnosci`:
+    ta sama funkcja co CLI `kontrahenci do-zaplaty`, okno i strona."""
+    return uslugi_kontrahenci.do_zaplaty(conn, data_platnosci)
+
+
 def pobierz_faktury_do_sprawdzenia_rachunku(
     cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst
 ) -> list[FakturaDoSprawdzenia]:
@@ -2145,6 +2153,32 @@ def zapisz_zaplate_bez_rachunku(
         data=data,
         kwota_tekst=kwota_tekst,
         kontekst=kontekst,
+    )
+
+
+def uzupelnij_kurs_zakupu(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    faktura_zakupu_id: int,
+    *,
+    kontekst: Kontekst,
+    kurs: str | None = None,
+    tabela: str | None = None,
+    z_nbp: bool = False,
+    client: "httpx.Client | None" = None,
+) -> uslugi_kursy.WynikUzupelnieniaKursu:
+    """Kurs idzie napisem z formularza albo z wiersza poleceń (`core.kwoty` czyta
+    przecinek i kropkę), a odczyt z NBP idzie przez usługę. CLI `kurs uzupelnij`,
+    okno i strona (kolejka `faktura_kurs_uzupelnij`) wołają tę samą funkcję."""
+    return uslugi_kursy.uzupelnij_kurs_zakupu(
+        cfg,
+        conn,
+        faktura_zakupu_id,
+        kontekst=kontekst,
+        kurs=None if kurs is None else parsuj_kwote(kurs),
+        tabela=tabela,
+        z_nbp=z_nbp,
+        client=client,
     )
 
 

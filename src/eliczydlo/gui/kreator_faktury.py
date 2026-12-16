@@ -113,6 +113,7 @@ from eliczydlo.klienci.formularze_faktury import (
     przygotuj_dane_faktury,
     sprzedawca_z_konfiguracji,
 )
+from eliczydlo.uslugi.faktury import WynikWystawieniaIZaksiegowania
 from eliczydlo.uslugi.ksiegi_dokumenty import prowadzi_ksiegi_handlowe
 
 _POL_SZKIC = "kreator_szkic"
@@ -1218,6 +1219,13 @@ class KreatorFakturyDialog(QDialog):
                 self,
                 "Faktura wystawiona: termin wystawienia",
                 "\n\n".join(wystawienie.ostrzezenia_terminu),
+            )
+        # Spółka dekretuje zamiast księgować w KPiR, więc jej wynik nie ma tego pola.
+        if isinstance(wynik, WynikWystawieniaIZaksiegowania) and wynik.ostrzezenie_zapisu:
+            QMessageBox.warning(
+                self,
+                "Faktura wystawiona: termin zapisu w KPiR",
+                wynik.ostrzezenie_zapisu,
             )
         self.faktura_wystawiona.emit()
         self.accept()

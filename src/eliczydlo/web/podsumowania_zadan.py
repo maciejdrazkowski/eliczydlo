@@ -141,6 +141,8 @@ def _faktura_wystaw(wynik: dict[str, Any]) -> list[str]:
     linie += [f"OSTRZEŻENIE (sekrety): {o}" for o in _lista(w.get("ostrzezenia_bezpieczenstwa"))]
     linie += [f"UWAGA VAT UE: {o}" for o in _lista(w.get("ostrzezenia_vat_ue"))]
     linie += [f"OSTRZEŻENIE (termin wystawienia): {o}" for o in _lista(w.get("ostrzezenia_terminu"))]
+    if wynik.get("ostrzezenie_zapisu"):
+        linie.append(f"OSTRZEŻENIE (termin zapisu KPiR): {wynik['ostrzezenie_zapisu']}")
     if wynik.get("kpir_wpis_id") is not None:
         linie.append(f"Zaksięgowano jako kpir_wpis id={tekst(wynik.get('kpir_wpis_id'))}.")
     if wynik.get("dekret_id") is not None:
@@ -184,6 +186,18 @@ def _edeklaracje_status_test(wynik: dict[str, Any]) -> list[str]:
             f"Numer referencyjny: {ref}. Sprawdź status ponownie za chwilę.",
         ]
     return [*linie, NIE_JEST_ZLOZENIEM]
+
+
+def _faktura_kurs_uzupelnij(wynik: dict[str, Any]) -> list[str]:
+    zrodlo = (
+        f"z NBP, tabela {tekst(wynik.get('tabela'))} z dnia {tekst(wynik.get('data_publikacji'))}"
+        if wynik.get("zrodlo") == "nbp"
+        else f"wpisany ręcznie, tabela {tekst(wynik.get('tabela'))}"
+    )
+    return [
+        f"Uzupełniono kurs faktury {tekst(wynik.get('numer_faktury'))}: {tekst(wynik.get('kurs'))} ({zrodlo}).",
+        f"Netto w złotych dla KPiR: {tekst(wynik.get('netto_pln'))} zł.",
+    ]
 
 
 def _kurs_nbp_pobierz(wynik: dict[str, Any]) -> list[str]:
@@ -232,6 +246,7 @@ PODSUMOWANIA: dict[str, Podsumowanie] = {
     "edeklaracje_status_test": _edeklaracje_status_test,
     "edeklaracje_wyslij_test_z_konfiguracji": _edeklaracje_status_test,
     "kurs_nbp_pobierz": _kurs_nbp_pobierz,
+    "faktura_kurs_uzupelnij": _faktura_kurs_uzupelnij,
     "cit_stawka_potwierdz": _cit_stawka_potwierdz,
     "kontrahent_sprawdz": _kontrahent_sprawdz,
     "kontrahent_gus_sprawdz": _kontrahent_gus_sprawdz,

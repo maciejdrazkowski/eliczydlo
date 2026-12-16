@@ -144,6 +144,8 @@ _KOLUMNY_DO_ZAPLATY: tuple[str, ...] = (
     "NIP",
     "Brutto",
     "Wystawiona",
+    "Tytuł przelewu",
+    "Komunikat MPP",
 )
 
 #: Kolumna "Adres" (indeks 2) jest jedyną o nieprzewidywalnie długiej
@@ -444,7 +446,8 @@ class EkranKontrahenci(QWidget):
         self._kontekst.wyslij(
             self._watek,
             _POL_DO_ZAPLATY,
-            polecenia.pobierz_faktury_do_sprawdzenia_rachunku,
+            polecenia.pobierz_do_zaplaty,
+            data_platnosci=date.today(),
             opis="Faktury powyżej 15 000 zł czekające na sprawdzenie rachunku",
         )
         self._kontekst.wyslij(
@@ -731,17 +734,21 @@ class EkranKontrahenci(QWidget):
             self._status_bialej_listy.setText("")
 
     def _ustaw_do_zaplaty(self, pozycje) -> None:
-        self._pozycje_do_zaplaty = list(pozycje)
+        self._platnosci_do_zaplaty = list(pozycje)
+        self._pozycje_do_zaplaty = [p.faktura for p in pozycje]
         # Komunikat dotyczy faktury z dawnego zaznaczenia; po odświeżeniu listy znika.
         self._werdykt_kosztu.setText("")
         self._tabela_do_zaplaty.setRowCount(len(self._pozycje_do_zaplaty))
-        for nr, pozycja in enumerate(self._pozycje_do_zaplaty):
+        for nr, platnosc in enumerate(self._platnosci_do_zaplaty):
+            pozycja = platnosc.faktura
             komorki = (
                 pozycja.numer_faktury,
                 pozycja.sprzedawca_nazwa,
                 pozycja.sprzedawca_nip,
                 f"{formatuj_kwote(pozycja.brutto)} zł",
                 pozycja.data_wystawienia,
+                platnosc.tytul_przelewu or "brak numeru KSeF: tytuł bez numeru KSeF",
+                platnosc.komunikat_mpp or "",
             )
             for kolumna, tekst in enumerate(komorki):
                 self._tabela_do_zaplaty.setItem(nr, kolumna, QTableWidgetItem(tekst))

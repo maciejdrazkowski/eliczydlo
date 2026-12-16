@@ -2855,6 +2855,44 @@ def _pozycje_zaplat_zakupow(
     return tuple(pozycje)
 
 
+def _pozycje_kursow_zakupu(conn: sqlite3.Connection) -> tuple[PozycjaSkrzynki, ...]:
+    """Faktura zakupu w walucie obcej bez kursu NBP. Odbiór z KSeF zapisuje kurs, a gdy NBP
+    nie odpowiedział, faktura zostaje bez niego. KPiR odmawia jej księgowania, dopóki kurs nie
+    wejdzie do faktury, więc pozycja blokuje księgę. Zdejmuje ją `kurs uzupelnij`: kurs z NBP
+    albo wpis człowieka z tabelą."""
+    poprzednie = conn.row_factory
+    conn.row_factory = sqlite3.Row
+    try:
+        wiersze = conn.execute(
+            "SELECT id, numer_faktury, sprzedawca_nazwa, waluta, brutto FROM faktura_zakupu "
+            "WHERE waluta <> 'PLN' AND kurs_nbp IS NULL ORDER BY data_wystawienia, id"
+        ).fetchall()
+    finally:
+        conn.row_factory = poprzednie
+    return tuple(
+        PozycjaSkrzynki(
+            identyfikator=f"kurs:zakup-bez-kursu:{w['id']}",
+            kategoria="Zablokowane",
+            waga="Wysoki",
+            tytul="Faktura w walucie bez kursu NBP",
+            zdanie=(
+                f"Faktura zakupu {w['numer_faktury']} ({w['sprzedawca_nazwa'] or 'bez nazwy'}, "
+                f"{w['brutto']} {w['waluta']}) nie ma kursu NBP: przy odbiorze z KSeF NBP nie "
+                "odpowiedział. KPiR nie zaksięguje tej faktury, dopóki kurs nie wejdzie do faktury."
+            ),
+            termin=None,
+            termin_tekst="",
+            zrodlo="KSeF",
+            cel_nawigacji="Faktury zakupu",
+            naprawa=(
+                f"python -m eliczydlo kurs uzupelnij --faktura {w['id']} --z-nbp "
+                "(albo --kurs K --tabela T z tab NBP)"
+            ),
+        )
+        for w in wiersze
+    )
+
+
 def _pozycje_srodkow_do_przyjecia(conn: sqlite3.Connection) -> tuple[PozycjaSkrzynki, ...]:
     """Zakup powyżej progu art. 22d ust. 1 PIT, oznaczony jako środek trwały,
     bez powiązanego środka i bez decyzji „to nie środek”. Jego koszt w KPiR
@@ -3462,6 +3500,7 @@ def skrzynka_pracy(
         ("KSeF od 2027", lambda: _pozycje_zmian_ksef(conn, dzisiaj)),
         ("Biała lista", lambda: _pozycje_bialej_listy(conn)),
         ("Zapłaty zakupów", lambda: _pozycje_zaplat_zakupow(conn, dzisiaj)),
+        ("Kursy zakupu", lambda: _pozycje_kursow_zakupu(conn)),
         ("Środki trwałe", lambda: _pozycje_srodkow_do_przyjecia(conn)),
         ("Polityka rachunkowości", lambda: _pozycje_polityki_rowna_podatkowej(conn, dzisiaj)),
         ("VAT-UE", lambda: _pozycje_vat_ue(conn, okres, dzisiaj)),
