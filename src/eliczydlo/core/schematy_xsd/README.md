@@ -292,3 +292,25 @@ można w e-formularzu MF albo w e-Urzędzie Skarbowym, program nie wysyła. Bram
 | `PIT-4R(13)_v1-0E_schemat.xsd` | `http://crd.gov.pl/wzor/2023/11/07/12978/` | `http://crd.gov.pl/wzor/2023/11/07/12978/schemat.xsd` (wzór 2023/11/07/12978; `wyroznik.xml`: wzór stosuje się do dochodów od 1.01.2023) | 09.12.2026 | Walidacja XML deklaracji PIT-4R przed zapisem pliku (`podatki/pit4r.py`). Plik bez edycji, końce linii LF jak w źródle. Importy `ORD-ZU(3)_v10-0E`, `StrukturyDanych_v12-0E` i `KodyUrzedowSkarbowych_v8-0E` są w repo, więc walidacja działa offline. |
 
 Przed rokiem podatkowym 2027 sprawdź, czy MF nie wydał nowego wzoru PIT-4R. Nowy wzór to nowy plik obok tego, nie podmiana.
+
+## e-Sprawozdanie finansowe — jednostka mała i mikro (wzory SFJMAZ(2) i SFJMIZ(2))
+
+Źródło: strona Ministerstwa Finansów `https://www.podatki.gov.pl/e-sprawozdania-finansowe/`, sekcja „Struktury logiczne oraz informacje o nich”, pozycja „Aktualnie obowiązujące” (łącze do `https://www.gov.pl/web/kas/struktury-e-sprawozdan`, lista wzorów CRWDE). Wzory pobrano z `http://crd.gov.pl/wzor/2025/08/07/13818/schemat.xsd` (SFJMAZ(2), jednostka mała, w złotych) i `http://crd.gov.pl/wzor/2025/08/12/13821/schemat.xsd` (SFJMIZ(2), jednostka mikro, w złotych). Serwer crd.gov.pl odpowiada tylko na żądanie z nagłówkiem przeglądarki (inaczej 202). Importy zebrano rekurencyjnie z `schemaLocation`, każdy plik bajt w bajt z odpowiedzi serwera. Walidator ładuje je przez mapowanie po nazwie pliku (`core/xsd.py`), więc nazwy plików to nazwy z adresów importu.
+
+| Plik | `targetNamespace` | Pobrano z | Data | Powód obecności |
+|---|---|---|---|---|
+| `SFJMAZ(2)_v1-0E_schemat.xsd` | `http://crd.gov.pl/wzor/2025/08/07/13818/` | `http://crd.gov.pl/wzor/2025/08/07/13818/schemat.xsd` | 16.12.2026 | Wzór e-SF jednostki małej w złotych, walidacja XML przed zapisem pliku. |
+| `SFJMIZ(2)_v1-0E_schemat.xsd` | `http://crd.gov.pl/wzor/2025/08/12/13821/` | `http://crd.gov.pl/wzor/2025/08/12/13821/schemat.xsd` | 16.12.2026 | Wzór e-SF jednostki mikro w złotych. |
+| `JednostkaMalaStrukturyDanychSprFin_v2-0E.xsd` | `http://crd.gov.pl/xml/schematy/dziedzinowe/mf/2025/07/31/eD/JednostkaMalaStruktury/` | import wzoru 13818 | 16.12.2026 | Struktura jednostki małej (załącznik nr 5). |
+| `JednostkaMikroStrukturyDanychSprFin_v2-0E.xsd` | `http://crd.gov.pl/xml/schematy/dziedzinowe/mf/2025/07/31/eD/JednostkaMikroStruktury/` | import wzoru 13821 | 16.12.2026 | Struktura jednostki mikro (załącznik nr 4). |
+| `JednostkaInnaStrukturyDanychSprFin_v2-0E.xsd` | `http://crd.gov.pl/xml/schematy/dziedzinowe/mf/2025/07/31/eD/JednostkaInnaStruktury/` | import wzoru 13818 | 16.12.2026 | Struktura jednostki innej (zał. nr 1), importowana przez wzór 13818 bez użycia w programie. |
+| `StrukturyDanychSprFin_v2-0E.xsd` | `http://crd.gov.pl/xml/schematy/dziedzinowe/mf/2025/07/31/eD/StrukturyDanychSprFin/` | import struktur e-SF | 16.12.2026 | Typy wspólne sprawozdania (nagłówek, kwoty pozycji, zakresy dat). |
+| `struktura.xsd` | `http://crd.gov.pl/xml/schematy/struktura/2009/11/16/` | import wzoru | 16.12.2026 | Struktura dokumentu CRD. |
+| `meta.xsd`, `instytucja.xsd`, `osoba.xsd`, `adres.xsd`, `CountryCode.xsd` | zob. nagłówek pliku | import wzoru i struktur | 16.12.2026 | Typy metadanych, instytucji, osoby, adresu i kraju. `CountryCode.xsd` pobrano z `http://crd.gov.pl/xml/schematy/zewnetrzne/2008/05/09/CountryCode.xsd`; import w strukturze wskazuje `unece.org`, a walidator mapuje go po nazwie pliku na tę kopię. |
+| `KodyPKD_v3-0E.xsd`, `KodyPKD_v4-0E.xsd`, `KodyCechKrajowWaluty_v6-0E.xsd` | zob. nagłówek pliku | import struktur e-SF | 16.12.2026 | Słowniki PKD i cech krajowych waluty. |
+
+Już w repozytorium i bajt w bajt zgodne z pobraniem: `StrukturyDanych_v12-0E.xsd` i `KodyKrajow_v13-0E.xsd`.
+
+SHA-256 (pierwsze 16 znaków) pobranych plików: `JednostkaMalaStrukturyDanychSprFin_v2-0E.xsd` a599651a7d5d324b, `JednostkaMikroStrukturyDanychSprFin_v2-0E.xsd` 7fce74c846c53af8, `JednostkaInnaStrukturyDanychSprFin_v2-0E.xsd` a0077b666d973767, `StrukturyDanychSprFin_v2-0E.xsd` cbec85e7f791d9df, `struktura.xsd` 43357b41167c34ef, `meta.xsd` fe9e92f38474318a, `instytucja.xsd` 9ac928bc1c91449e, `osoba.xsd` 98ddc0fc996380f0, `adres.xsd` 4e09bc5931caba66, `CountryCode.xsd` bda9c6135f36fa70, `KodyPKD_v3-0E.xsd` 98ec0252fdb63630, `KodyPKD_v4-0E.xsd` e34cfb13eabe3bb7, `KodyCechKrajowWaluty_v6-0E.xsd` 215199738d3fa6e5, `SFJMAZ(2)_v1-0E_schemat.xsd` cde6d07a29272574, `SFJMIZ(2)_v1-0E_schemat.xsd` eb20e39ca85aafc3.
+
+Przed rokiem podatkowym 2027 sprawdź, czy MF nie wydał nowego wzoru SFJMAZ ani SFJMIZ (lista CRWDE na stronie KAS). Nowy wzór to nowe pliki obok tych, nie podmiana.
