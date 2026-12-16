@@ -44,6 +44,7 @@ from eliczydlo.bledy import KonfiguracjaError, NieprawidloweDaneError, PodatkiEr
 from eliczydlo.core import db
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.klienci import polecenia
+from eliczydlo.kpir import zamkniecie_roku as kpir_zamkniecie_roku
 from eliczydlo.podatki import profil as podatki_profil
 from eliczydlo.podatki import skladka_roczna, skladki_spoleczne
 from eliczydlo.podatki import ubezpieczenie as podatki_ubezpieczenie
@@ -1648,6 +1649,7 @@ def test_jdg_mzp_w_styczniu_niesie_zusrca2_z_danymi_wlasciciela(tmp_path, conn, 
     cfg = _cfg(tmp_path, forma="jdg", rozpoczecie=date(2025, 1, 1))
     _wlasciciel_mzp(conn)
     zasiej_ksiege_2025_z_nadplata(conn)
+    kpir_zamkniecie_roku.zamknij_rok(conn, 2025)
     _stopa_od_2025(cfg, conn, kontekst)
     umowa_id = _umowa(
         cfg, conn, kontekst, imie="Anna", nazwisko="Testowa", obowiazuje_od_tekst="2025-01-01"
