@@ -744,6 +744,52 @@ def test_student_od_dnia_26_urodzin_to_odmowa(conn, kontekst, tmp_path):
     assert _stan(conn) == przed
 
 
+def test_baza_przyjmuje_odpowiedz_o_dziele_tylko_przy_umowie_o_dzielo(conn):
+    osoba = podatki_ubezpieczenie.zapisz_ubezpieczonego(
+        conn, imie="Anna", nazwisko="Testowa", pesel=PESEL_A, rola="pracownik"
+    )
+    with pytest.raises(sqlite3.IntegrityError):
+        conn.execute(
+            "INSERT INTO umowa_placowa (ubezpieczony_id, rodzaj, obowiazuje_od, kod_tytulu, kup, pit2, ppk, "
+            "dzielo_na_rzecz_pracodawcy) "
+            "VALUES (?, 'umowa_zlecenia', '2026-01-01', '041100', 'procent20', 0, 'nie_uczestniczy', 1)",
+            (osoba,),
+        )
+    conn.execute(
+        "INSERT INTO umowa_placowa (ubezpieczony_id, rodzaj, obowiazuje_od, kod_tytulu, kup, pit2, ppk, "
+        "dzielo_na_rzecz_pracodawcy) "
+        "VALUES (?, 'umowa_o_dzielo', '2026-01-01', NULL, 'procent20', 0, 'nie_uczestniczy', 0)",
+        (osoba,),
+    )
+
+
+def test_kartoteka_czyta_odpowiedz_o_dziele_tak_nie_i_brak(conn, kontekst, tmp_path):
+    cfg = _cfg(tmp_path)
+    umowa = uslugi_place.zapisz_umowe_placowa(
+        cfg,
+        conn,
+        kontekst=kontekst,
+        imie="Anna",
+        nazwisko="Testowa",
+        pesel=PESEL_A,
+        rodzaj="umowa_o_dzielo",
+        obowiazuje_od_tekst="2026-01-01",
+        obowiazuje_do_tekst=None,
+        wynagradzany=True,
+        kod_tytulu=None,
+        kup="procent20",
+        pit2=False,
+        ppk="nie_uczestniczy",
+        dobrowolne_chorobowe=False,
+        dzielo_na_rzecz_pracodawcy=True,
+    )
+    assert kartoteka.pobierz_umowe(conn, umowa).dzielo_na_rzecz_pracodawcy is True
+    conn.execute("UPDATE umowa_placowa SET dzielo_na_rzecz_pracodawcy = 0 WHERE id = ?", (umowa,))
+    assert kartoteka.pobierz_umowe(conn, umowa).dzielo_na_rzecz_pracodawcy is False
+    conn.execute("UPDATE umowa_placowa SET dzielo_na_rzecz_pracodawcy = NULL WHERE id = ?", (umowa,))
+    assert kartoteka.pobierz_umowe(conn, umowa).dzielo_na_rzecz_pracodawcy is None
+
+
 def test_student_urodzony_29_lutego_bez_granicy_w_roku_zwyklym_odmawia(conn, kontekst, tmp_path):
     # Student z 2000-02-29: 26. urodziny to 2026-02-29, którego nie ma. Program nie zgaduje
     # dnia granicy, więc odmawia, zamiast wybrać 28 lutego albo 1 marca.

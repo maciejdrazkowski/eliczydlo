@@ -346,11 +346,37 @@ def test_dzielo_z_kup_tworcy_bez_skladek_przez_cli(repo, monkeypatch):
         repo, monkeypatch, PESEL_ANNA,
         "--imie", "Anna", "--nazwisko", "Testowa", "--rodzaj", "umowa_o_dzielo",
         "--od", "2027-01-01", "--kup", "tworca", "--pit2", "nie", "--ppk", "nie_uczestniczy",
+        "--dzielo-na-rzecz-pracodawcy", "nie",
     ) == 0
     assert [tuple(w) for w in _zapytaj(repo, "SELECT rodzaj, kup, kod_tytulu FROM umowa_placowa")] == [
         ("umowa_o_dzielo", "tworca", None)
     ]
     assert _zapytaj(repo, "SELECT COUNT(*) FROM zakres_skladek_umowy")[0][0] == 0
+
+
+def test_dzielo_bez_odpowiedzi_o_pracodawce_odmawia_przez_cli(repo, monkeypatch, capsys):
+    assert _dodaj_umowe(
+        repo, monkeypatch, PESEL_ANNA,
+        "--imie", "Anna", "--nazwisko", "Testowa", "--rodzaj", "umowa_o_dzielo",
+        "--od", "2027-01-01", "--kup", "tworca", "--pit2", "nie", "--ppk", "nie_uczestniczy",
+    ) == 1
+    assert "na rzecz własnego pracodawcy" in capsys.readouterr().out
+    assert _zapytaj(repo, "SELECT COUNT(*) FROM umowa_placowa")[0][0] == 0
+
+
+def test_skoryguj_dzielo_ustawia_odpowiedz_o_pracodawce_przez_cli(repo, monkeypatch):
+    assert _dodaj_umowe(
+        repo, monkeypatch, PESEL_ANNA,
+        "--imie", "Anna", "--nazwisko", "Testowa", "--rodzaj", "umowa_o_dzielo",
+        "--od", "2027-01-01", "--kup", "tworca", "--pit2", "nie", "--ppk", "nie_uczestniczy",
+        "--dzielo-na-rzecz-pracodawcy", "nie",
+    ) == 0
+    assert _uruchom(
+        repo, "place", "umowa", "skoryguj", "--id", "1", "--rodzaj", "umowa_o_dzielo",
+        "--od", "2027-01-01", "--kup", "tworca", "--pit2", "nie", "--ppk", "nie_uczestniczy",
+        "--dzielo-na-rzecz-pracodawcy", "tak",
+    ) == 0
+    assert [tuple(w) for w in _zapytaj(repo, "SELECT dzielo_na_rzecz_pracodawcy FROM umowa_placowa")] == [(1,)]
 
 
 def test_pit2_platnikow_bez_oswiadczenia_odmawia(repo, monkeypatch, capsys):

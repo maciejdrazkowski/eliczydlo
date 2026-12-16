@@ -74,7 +74,7 @@ _SQL_UMOWY = (
     "u.obowiazuje_od, u.obowiazuje_do, u.wynagradzany, u.kod_tytulu, u.kup, "
     "u.pit2, u.ppk, u.oswiadczenie_innego_tytulu, u.oswiadczenie_data, "
     "u.zarzad_inny_platnik, u.wymiar_etatu, u.pit2_platnikow, u.wniosek_31c, u.ppk_rezygnacja, "
-    "z.rodzaj, z.data_oswiadczenia, z.rok_od, z.dzieci "
+    "z.rodzaj, z.data_oswiadczenia, z.rok_od, z.dzieci, u.dzielo_na_rzecz_pracodawcy "
     "FROM umowa_placowa AS u JOIN ubezpieczony AS p ON p.id = u.ubezpieczony_id "
     "LEFT JOIN umowa_zwolnienie_art21 AS z ON z.umowa_placowa_id = u.id "
 )
@@ -119,6 +119,9 @@ class UmowaPlacowa:
     zwolnienie_rok_od: int | None = None
     #: Liczba dzieci z pkt 153 (tylko dla `rodzina_153`).
     zwolnienie_dzieci: int | None = None
+    #: Dzieło wykonywane na rzecz własnego pracodawcy (art. 8 ust. 2a); `None` przy innym rodzaju
+    #: i przy dziele bez odpowiedzi sprzed migracji 0219.
+    dzielo_na_rzecz_pracodawcy: bool | None = None
 
 
 @dataclass(frozen=True)
@@ -334,6 +337,7 @@ def _z_wiersza(conn: sqlite3.Connection, w: tuple) -> UmowaPlacowa:
         zwolnienie_data=None if w[21] is None else date.fromisoformat(w[21]),
         zwolnienie_rok_od=None if w[22] is None else int(w[22]),
         zwolnienie_dzieci=None if w[23] is None else int(w[23]),
+        dzielo_na_rzecz_pracodawcy=None if w[24] is None else bool(w[24]),
     )
 
 
@@ -529,6 +533,7 @@ def wstaw_umowe(
     zakres: tuple[str, ...],
     pit2_platnikow: int = 1,
     wniosek_31c: bool = False,
+    dzielo_na_rzecz_pracodawcy: bool | None,
 ) -> int:
     """Zapisuje umowę i jej zakres składek. Wywołuje to wyłącznie `uslugi.place`
     w jednej transakcji z osobą i dziennikiem."""
@@ -536,8 +541,8 @@ def wstaw_umowe(
         "INSERT INTO umowa_placowa (ubezpieczony_id, rodzaj, obowiazuje_od, "
         "obowiazuje_do, wynagradzany, kod_tytulu, kup, pit2, ppk, "
         "oswiadczenie_innego_tytulu, oswiadczenie_data, zarzad_inny_platnik, wymiar_etatu, "
-        "pit2_platnikow, wniosek_31c, ppk_rezygnacja) "
-        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        "pit2_platnikow, wniosek_31c, ppk_rezygnacja, dzielo_na_rzecz_pracodawcy) "
+        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
         (
             ubezpieczony_id,
             rodzaj,
@@ -555,6 +560,7 @@ def wstaw_umowe(
             pit2_platnikow,
             int(wniosek_31c),
             None if ppk_rezygnacja is None else ppk_rezygnacja.isoformat(),
+            None if dzielo_na_rzecz_pracodawcy is None else int(dzielo_na_rzecz_pracodawcy),
         ),
     )
     umowa_id = wymagany_lastrowid(kursor)
@@ -585,6 +591,7 @@ def aktualizuj_umowe(
     zakres: tuple[str, ...],
     pit2_platnikow: int = 1,
     wniosek_31c: bool = False,
+    dzielo_na_rzecz_pracodawcy: bool | None,
 ) -> None:
     """Korekta pól umowy i jej zakresu. Wyzwalacz nakładania pilnuje zmiany dat
     i rodzaju; usługa pilnuje reszty przed zapisem. Zakres wymienia się w całości."""
@@ -592,7 +599,8 @@ def aktualizuj_umowe(
         "UPDATE umowa_placowa SET rodzaj = ?, obowiazuje_od = ?, obowiazuje_do = ?, "
         "wynagradzany = ?, kod_tytulu = ?, kup = ?, pit2 = ?, ppk = ?, "
         "oswiadczenie_innego_tytulu = ?, oswiadczenie_data = ?, zarzad_inny_platnik = ?, "
-        "wymiar_etatu = ?, pit2_platnikow = ?, wniosek_31c = ?, ppk_rezygnacja = ? WHERE id = ?",
+        "wymiar_etatu = ?, pit2_platnikow = ?, wniosek_31c = ?, ppk_rezygnacja = ?, "
+        "dzielo_na_rzecz_pracodawcy = ? WHERE id = ?",
         (
             rodzaj,
             od.isoformat(),
@@ -609,6 +617,7 @@ def aktualizuj_umowe(
             pit2_platnikow,
             int(wniosek_31c),
             None if ppk_rezygnacja is None else ppk_rezygnacja.isoformat(),
+            None if dzielo_na_rzecz_pracodawcy is None else int(dzielo_na_rzecz_pracodawcy),
             umowa_id,
         ),
     )

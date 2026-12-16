@@ -99,6 +99,7 @@ class _Pola:
     oswiadczenie: str | None
     oswiadczenie_data: date | None
     zarzad_inny_platnik: bool | None
+    dzielo_na_rzecz_pracodawcy: bool | None
     wymiar_etatu: str | None
     ppk_rezygnacja: date | None
 
@@ -217,6 +218,7 @@ def _sprawdz_pola_umowy(
     oswiadczenie: str | None,
     oswiadczenie_data_tekst: str | None,
     zarzad_inny_platnik: bool | None,
+    dzielo_na_rzecz_pracodawcy: bool | None,
     wymiar_etatu_tekst: str | None,
     ppk_rezygnacja_tekst: str | None,
 ) -> _Pola:
@@ -248,6 +250,20 @@ def _sprawdz_pola_umowy(
         raise NieprawidloweDaneError(
             "Pole „członek zarządu u innego płatnika” dotyczy wyłącznie powołania.",
             kod="place.zarzad",
+        )
+
+    if rodzaj == "umowa_o_dzielo":
+        if dzielo_na_rzecz_pracodawcy is None:
+            raise NieprawidloweDaneError(
+                "Podaj, czy dzieło wykonujesz na rzecz własnego pracodawcy (tak albo nie). Od tej odpowiedzi "
+                "zależy, czy dzieło rozlicza pracodawca jako stosunek pracy (art. 8 ust. 2a ustawy o systemie "
+                "ubezpieczeń społecznych), więc program nie zgaduje.",
+                kod="place.dzielo",
+            )
+    elif dzielo_na_rzecz_pracodawcy is not None:
+        raise NieprawidloweDaneError(
+            "Pole „dzieło na rzecz własnego pracodawcy” dotyczy wyłącznie umowy o dzieło.",
+            kod="place.dzielo",
         )
 
     wymiar_etatu: str | None = None
@@ -365,6 +381,7 @@ def _sprawdz_pola_umowy(
         oswiadczenie=oswiadczenie,
         oswiadczenie_data=oswiadczenie_dzien,
         zarzad_inny_platnik=zarzad_inny_platnik,
+        dzielo_na_rzecz_pracodawcy=dzielo_na_rzecz_pracodawcy,
         wymiar_etatu=wymiar_etatu,
         ppk_rezygnacja=ppk_rezygnacja,
     )
@@ -504,6 +521,7 @@ def _slownik_umowy(
     oswiadczenie: str | None,
     oswiadczenie_data: date | None,
     zarzad_inny_platnik: bool | None,
+    dzielo_na_rzecz_pracodawcy: bool | None,
     wymiar_etatu: str | None,
     zakres: tuple[str, ...],
     pit2_platnikow: int,
@@ -524,6 +542,7 @@ def _slownik_umowy(
         "oswiadczenie": oswiadczenie,
         "oswiadczenie_data": None if oswiadczenie_data is None else oswiadczenie_data.isoformat(),
         "zarzad_inny_platnik": zarzad_inny_platnik,
+        "dzielo_na_rzecz_pracodawcy": dzielo_na_rzecz_pracodawcy,
         "wymiar_etatu": wymiar_etatu,
         "zakres": list(zakres),
         "pit2_platnikow": pit2_platnikow,
@@ -656,6 +675,7 @@ def zapisz_umowe_placowa(
     pit2_platnikow: int = 1,
     wniosek_31c: bool = False,
     ppk_rezygnacja_tekst: str | None = None,
+    dzielo_na_rzecz_pracodawcy: bool | None = None,
 ) -> int:
     """Wpisuje umowę osoby zgłaszanej przez płatnika i zwraca jej `id`.
 
@@ -678,6 +698,7 @@ def zapisz_umowe_placowa(
         oswiadczenie=oswiadczenie,
         oswiadczenie_data_tekst=oswiadczenie_data_tekst,
         zarzad_inny_platnik=zarzad_inny_platnik,
+        dzielo_na_rzecz_pracodawcy=dzielo_na_rzecz_pracodawcy,
         wymiar_etatu_tekst=wymiar_etatu,
         ppk_rezygnacja_tekst=ppk_rezygnacja_tekst,
     )
@@ -705,6 +726,7 @@ def zapisz_umowe_placowa(
                 ubezpieczony_id = osoba[0]
             id_nowy = kartoteka.wstaw_umowe(
                 conn,
+                dzielo_na_rzecz_pracodawcy=pola.dzielo_na_rzecz_pracodawcy,
                 ubezpieczony_id=ubezpieczony_id,
                 rodzaj=rodzaj,
                 od=pola.od,
@@ -732,6 +754,7 @@ def zapisz_umowe_placowa(
             encja_id=id_nowy,
             dane_po=_slownik_umowy(
                 ubezpieczony_id=ubezpieczony_id,
+                dzielo_na_rzecz_pracodawcy=pola.dzielo_na_rzecz_pracodawcy,
                 rodzaj=rodzaj,
                 od=pola.od,
                 do=pola.do,
@@ -775,6 +798,7 @@ def skoryguj_umowe_placowa(
     pit2_platnikow: int = 1,
     wniosek_31c: bool = False,
     ppk_rezygnacja_tekst: str | None = None,
+    dzielo_na_rzecz_pracodawcy: bool | None = None,
 ) -> None:
     """Korekta umowy: wszystkie pola poza osobą, z tymi samymi odmowami co przy zapisie.
     Zmiana, która dotyka okresu rozliczonego w DRA, jest odmową z nazwanym okresem."""
@@ -796,6 +820,7 @@ def skoryguj_umowe_placowa(
         oswiadczenie=oswiadczenie,
         oswiadczenie_data_tekst=oswiadczenie_data_tekst,
         zarzad_inny_platnik=zarzad_inny_platnik,
+        dzielo_na_rzecz_pracodawcy=dzielo_na_rzecz_pracodawcy,
         wymiar_etatu_tekst=wymiar_etatu,
         ppk_rezygnacja_tekst=ppk_rezygnacja_tekst,
     )
@@ -818,6 +843,7 @@ def skoryguj_umowe_placowa(
             kartoteka.aktualizuj_umowe(
                 conn,
                 umowa_id,
+                dzielo_na_rzecz_pracodawcy=pola.dzielo_na_rzecz_pracodawcy,
                 rodzaj=rodzaj,
                 od=pola.od,
                 do=pola.do,
@@ -844,6 +870,7 @@ def skoryguj_umowe_placowa(
             encja_id=umowa_id,
             dane_przed=_slownik_umowy(
                 ubezpieczony_id=stara.ubezpieczony_id,
+                dzielo_na_rzecz_pracodawcy=stara.dzielo_na_rzecz_pracodawcy,
                 rodzaj=stara.rodzaj,
                 od=stara.obowiazuje_od,
                 do=stara.obowiazuje_do,
@@ -863,6 +890,7 @@ def skoryguj_umowe_placowa(
             ),
             dane_po=_slownik_umowy(
                 ubezpieczony_id=stara.ubezpieczony_id,
+                dzielo_na_rzecz_pracodawcy=pola.dzielo_na_rzecz_pracodawcy,
                 rodzaj=rodzaj,
                 od=pola.od,
                 do=pola.do,
@@ -1324,6 +1352,30 @@ def _sprawdz_zarzad_u_innego_platnika(umowa: UmowaPlacowa) -> None:
             "„nie mogą przekroczyć łącznie 4500 zł za rok podatkowy” (art. 22 ust. 2 pkt 2), "
             "a program nie zna przychodów u innego płatnika. Lista płac nie powstaje.",
             kod="place.zarzad",
+        )
+
+
+def _sprawdz_dzielo_na_rzecz_pracodawcy(umowa: UmowaPlacowa) -> None:
+    """Dzieło wykonywane na rzecz własnego pracodawcy, u którego wykonawca jest w stosunku pracy, jest
+    dla tego pracodawcy przychodem ze stosunku pracy (art. 8 ust. 2a ustawy o systemie ubezpieczeń
+    społecznych). Płatnik tego nie widzi w swojej kartotece, więc pyta wykonawcę. Program nie prowadzi
+    takiego dzieła dla innego płatnika, a brak odpowiedzi (umowa sprzed migracji 0219) to odmowa,
+    bo program nie zgaduje."""
+    if umowa.rodzaj != "umowa_o_dzielo":
+        return
+    if umowa.dzielo_na_rzecz_pracodawcy is None:
+        raise NieprawidloweDaneError(
+            f"Umowa nr {umowa.id} (dzieło) nie ma odpowiedzi, czy dzieło wykonujesz na rzecz własnego "
+            f"pracodawcy. Wpisz ją poleceniem `place umowa skoryguj --id {umowa.id} "
+            "--dzielo-na-rzecz-pracodawcy tak|nie` z resztą pól umowy. Lista płac nie powstaje.",
+            kod="place.dzielo",
+        )
+    if umowa.dzielo_na_rzecz_pracodawcy:
+        raise NieprawidloweDaneError(
+            f"Umowa nr {umowa.id}: dzieło wykonywane na rzecz własnego pracodawcy. Takie dzieło rozlicza "
+            "pracodawca jako stosunek pracy (art. 8 ust. 2a ustawy o systemie ubezpieczeń społecznych), "
+            "a program nie prowadzi tego dla innego płatnika. Lista płac nie powstaje.",
+            kod="place.dzielo",
         )
 
 
@@ -2011,6 +2063,7 @@ def dodaj_pozycje_listy_plac(
             f"Nie ma umowy płacowej nr {umowa_id}.", kod="place.umowa"
         )
     _sprawdz_zarzad_u_innego_platnika(umowa)
+    _sprawdz_dzielo_na_rzecz_pracodawcy(umowa)
     zasilek_platnika = _zasilek_platnika_umowy(conn, umowa_id, lista.miesiac_naleznosci)
     # Zasiłek płatnika bez wynagrodzenia w miesiącu (cała należność to zasiłek) to pozycja z brutto 0.
     brutto = (
@@ -3320,10 +3373,11 @@ def _sprawdz_nieobecnosci_przed_zatwierdzeniem(
 
 
 def _bez_ubezpieczen(umowa: UmowaPlacowa) -> bool:
-    """Umowa o dzieło bez związku z własnym pracodawcą nie ma tytułu ubezpieczenia (art. 6 ust. 1
-    u.s.u.s. nie wymienia jej, a art. 8 ust. 2a robi wyjątek tylko dla własnego pracodawcy, co kartoteka
-    sprawdza przy zapisie). Jej pozycja idzie do PIT-4R i PIT-11, nie do DRA ani RCA. Każdy inny rodzaj bez
-    kodu to odmowa."""
+    """Umowa o dzieło nie ma tytułu ubezpieczenia (art. 6 ust. 1 u.s.u.s. jej nie wymienia). Art. 8 ust. 2a
+    robi wyjątek dla dzieła z własnym pracodawcą: kartoteka odmawia go przy zapisie, gdy osoba ma u tego
+    płatnika umowę o pracę, a lista odmawia, gdy wykonawca wskazał własnego pracodawcę
+    (`dzielo_na_rzecz_pracodawcy`). Jej pozycja idzie do PIT-4R i PIT-11, nie do DRA ani RCA. Każdy inny
+    rodzaj bez kodu to odmowa."""
     return umowa.rodzaj == "umowa_o_dzielo"
 
 
@@ -3363,6 +3417,7 @@ def zatwierdz_liste_plac(
         umowa_pozycji = kartoteka.pobierz_umowe(conn, pozycja.umowa_id)
         if umowa_pozycji is not None:
             _sprawdz_zarzad_u_innego_platnika(umowa_pozycji)
+            _sprawdz_dzielo_na_rzecz_pracodawcy(umowa_pozycji)
 
     # Miesiąc DRA i PIT to miesiąc wypłaty (przychód powstaje w dniu wypłaty);
     # złożona DRA za ten miesiąc jest rozliczona i pozycje nie mogą jej zmienić.

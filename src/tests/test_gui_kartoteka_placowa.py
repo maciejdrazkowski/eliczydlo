@@ -201,6 +201,17 @@ _DANE_UMOWY_Z_REZYGNACJA = {
 }
 
 
+def test_dialog_umowy_przekazuje_odpowiedz_o_dziele_tak_nie_i_brak(qtbot):
+    """Pole „Dzieło na rzecz własnego pracodawcy” idzie do usługi jako tak/nie, a brak wyboru jako None."""
+    dialog = modul_ekranu._DodajUmoweDialog()
+    qtbot.addWidget(dialog)
+    assert dialog.dane()["dzielo_na_rzecz_pracodawcy"] is None
+    dialog._dzielo_na_rzecz.setCurrentIndex(dialog._dzielo_na_rzecz.findData("tak"))
+    assert dialog.dane()["dzielo_na_rzecz_pracodawcy"] is True
+    dialog._dzielo_na_rzecz.setCurrentIndex(dialog._dzielo_na_rzecz.findData("nie"))
+    assert dialog.dane()["dzielo_na_rzecz_pracodawcy"] is False
+
+
 def test_dialog_stopy_ma_podpowiedz_zrodla_z_uslugi(qtbot):
     """Podpowiedź źródła stopy w oknie jest ta sama, którą usługa pokazuje w CLI
     (art. 28 ust. 1 ustawy wypadkowej dla płatnika do 9 ubezpieczonych albo

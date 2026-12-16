@@ -17,6 +17,7 @@ PIT-8AR nie wynika z listy płac, więc `pit8ar.py` zapisuje i czyta wpisane prz
 ## Umowa o dzieło i zasiłek płatnika
 
 - Umowa o dzieło bez związku z własnym pracodawcą nie ma kodu tytułu i nie ma składek. Jej pozycja idzie do PIT-4R (zaliczka) i PIT-11, nie do DRA ani RCA. Dzieło z własnym pracodawcą (art. 8 ust. 2a ustawy o systemie ubezpieczeń społecznych) program odmawia przy zapisie, bo kartoteka płatnika zna umowę o pracę tej osoby.
+- Drugi przypadek z art. 8 ust. 2a, czyli dzieło z innym podmiotem wykonywane na rzecz własnego pracodawcy wykonawcy, płatnik nie widzi w swojej kartotece, więc pyta wykonawcę. Pole `dzielo_na_rzecz_pracodawcy` (migracja 0219, tabela `umowa_placowa`) jest wymaganą odpowiedzią przy zapisie i korekcie umowy o dzieło. „Tak” nie blokuje zapisu, ale odmawia pozycji listy i jej zatwierdzeniu z komunikatem, że takie dzieło rozlicza pracodawca jako stosunek pracy. Brak odpowiedzi w umowie sprzed migracji odmawia zatwierdzenia listy z poleceniem `place umowa skoryguj --id N --dzielo-na-rzecz-pracodawcy tak|nie`.
 - Zasiłek płatnika (kody 311, 319, 327 w RSA) wchodzi do przychodu pozycji. Zasiłek macierzyński zwalnia się z art. 21 ust. 1 pkt 148 lit. e (osoba do 26. roku życia) albo z pkt 152–154 lit. d, w tym samym rocznym limicie 85 528 zł co wynagrodzenie; zwolnienie idzie po wynagrodzeniu i wpłacie PPK. Zasiłek chorobowy (313) i pozostałe nie są zwolnione.
 - Pozycja z zasiłkiem płatnika może mieć brutto 0, gdy cała należność za miesiąc to zasiłek.
 
