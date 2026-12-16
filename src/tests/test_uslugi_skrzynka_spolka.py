@@ -65,6 +65,7 @@ from eliczydlo.uslugi import inicjacja
 from eliczydlo.uslugi import ksiegi as uslugi_ksiegi
 from eliczydlo.uslugi import rozliczenie as uslugi_rozliczenie
 from eliczydlo.uslugi import skrzynka as uslugi_skrzynka
+from eliczydlo.uslugi import zdarzenia_podmiotu as uslugi_zdarzenia
 from tests.conftest import NIP_TESTOWY, NIP_TESTOWY_SPOLKA, kontekst_testowy, potwierdz_stawke_cit_testowo
 
 _START = date(2026, 1, 1)
@@ -765,3 +766,87 @@ def test_kalendarz_publikacji_nie_trafia_do_skrzynki_spolki(
     ], u_jdg.bledy_zrodel
     assert [p for p in u_spolki.pozycje if p.zrodlo == "Kalendarz publikacji"] == []
     assert all(nazwa != "Kalendarz publikacji" for nazwa, _ in u_spolki.bledy_zrodel)
+
+
+# --- wykreślenie spółki z KRS: okresy po tym dniu nie rodzą pozycji ----------
+
+_WYKRESLENIE = date(2028, 3, 20)
+
+
+def _spolka_z_okresami(tmp_path: Path) -> Podmiot:
+    """Spółka z VAT miesięcznym i dwoma okresami obrotowymi: 2027 pełnym i 2028,
+    który wykreślenie 20.03.2028 przycina do dnia wykreślenia."""
+    podmiot = _zaloz(tmp_path, "sp_zoo", "spolka-wykreslona", NIP_TESTOWY_SPOLKA)
+    kontekst = kontekst_testowy("przygotowanie ksiąg", nip=NIP_TESTOWY_SPOLKA)
+    uslugi_ksiegi.zasiej_plan_kont(podmiot.conn, kontekst=kontekst, obowiazuje_od=_START)
+    for nazwa, od, do in (
+        ("2027", date(2027, 1, 1), date(2027, 12, 31)),
+        ("2028", date(2028, 1, 1), date(2028, 12, 31)),
+    ):
+        uslugi_ksiegi.otworz_okres_obrotowy(
+            podmiot.conn, kontekst=kontekst, nazwa=nazwa, data_od=od, data_do=do
+        )
+    osoba.ustal(podmiot.conn, nazwa="Anna Testowa", od=_START)
+    _ustal_kartoteke(podmiot, "miesieczna")
+    _profil_vat_spolki(podmiot, "miesieczna")
+    return podmiot
+
+
+def _wykresl(podmiot: Podmiot, data: date) -> None:
+    uslugi_zdarzenia.zapisz_zdarzenie(
+        podmiot.conn,
+        rodzaj="wykreslenie",
+        data=data,
+        kontekst=kontekst_testowy("wykreślenie z KRS", nip=podmiot.nip),
+    )
+
+
+def _terminy(podmiot: Podmiot, dzisiaj: date) -> list[terminarz_model.Termin]:
+    return uslugi_skrzynka.terminy_podmiotu(podmiot.cfg, podmiot.conn, dzisiaj)
+
+
+def test_wykreslona_spolka_zostawia_jpk_za_miesiac_wykreslenia_a_nastepnego_nie_rodzi(
+    tmp_path: Path,
+) -> None:
+    """Wykreślenie 20.03.2028: JPK_V7 za marzec (termin 25.04.2028) zostaje, a JPK
+    za kwiecień (termin 25.05.2028), który przed wykreśleniem był w zestawie, znika."""
+    podmiot = _spolka_z_okresami(tmp_path)
+    assert any("JPK_V7" in t.opis for t in _terminy(podmiot, date(2028, 4, 26)))
+
+    _wykresl(podmiot, _WYKRESLENIE)
+
+    # Zestaw pokazuje najbliższy termin cykliczny. 25.03.2028 to sobota, więc JPK za luty
+    # idzie na 27.03; marcowy (25.04) jest następny dopiero od 28.03.
+    assert any(
+        t.data == date(2028, 4, 25) and "JPK_V7" in t.opis
+        for t in _terminy(podmiot, date(2028, 3, 28))
+    )
+    assert not any("JPK_V7" in t.opis for t in _terminy(podmiot, date(2028, 4, 26)))
+
+
+def test_wykreslona_spolka_ma_cit8_za_okres_do_dnia_wykreslenia(tmp_path: Path) -> None:
+    """Okres 2028 kończy się dniem wykreślenia, więc CIT-8 za niego to koniec trzeciego
+    miesiąca po 20.03.2028 (30.06.2028). CIT-8 za 2027 (termin 31.03.2028) zostaje, bo
+    jeszcze nie minął. Bez wykreślenia okres 2028 nie jest zakończony i CIT-8 za niego nie ma."""
+    podmiot = _spolka_z_okresami(tmp_path)
+    assert not any(
+        t.data == date(2028, 6, 30) and "CIT-8" in t.opis for t in _terminy(podmiot, date(2028, 3, 21))
+    )
+
+    _wykresl(podmiot, _WYKRESLENIE)
+
+    terminy = _terminy(podmiot, date(2028, 3, 21))
+    assert any(t.data == date(2028, 6, 30) and "CIT-8" in t.opis and "2028" in t.opis for t in terminy)
+    assert any(t.data == date(2028, 3, 31) and "CIT-8" in t.opis and "2027" in t.opis for t in terminy)
+
+
+def test_po_wykresleniu_miesiac_po_nim_nie_rodzi_rozliczenia(tmp_path: Path) -> None:
+    """Dekret w kwietniu 2028 daje pozycje rozliczenia miesiąca; po wykreśleniu 20.03.2028
+    kwiecień jest poza istnieniem spółki i źródło milczy."""
+    podmiot = _spolka_z_okresami(tmp_path)
+    _zaksieguj_dekret(podmiot, date(2028, 4, 10))
+    assert uslugi_skrzynka._pozycje_rozliczenia(podmiot.cfg, podmiot.conn, "2028-04")
+
+    _wykresl(podmiot, _WYKRESLENIE)
+
+    assert uslugi_skrzynka._pozycje_rozliczenia(podmiot.cfg, podmiot.conn, "2028-04") == ()

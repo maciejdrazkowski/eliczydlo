@@ -32,6 +32,7 @@ from eliczydlo.core import db
 from eliczydlo.uslugi import inicjacja
 from eliczydlo.uslugi import pulpit as uslugi_pulpit
 from eliczydlo.uslugi import skrzynka as uslugi_skrzynka
+from eliczydlo.uslugi import zdarzenia_podmiotu as uslugi_zdarzenia
 from tests.conftest import NIP_TESTOWY, kontekst_testowy, potwierdz_stawke_cit_testowo
 
 _DZIS = date(2026, 12, 7)
@@ -257,3 +258,18 @@ def test_pulpit_spolki_bez_okresu_wypisuje_powod_niepelnych_terminow(
     assert "Uwaga:" in wyjscie
     assert "okres" in wyjscie.lower()
     assert "Traceback" not in wyjscie
+
+
+def test_zdarzenia_dodaj_wykreslenie_z_cli_zapisuje_date_w_dzienniku(spolka: Path) -> None:
+    """`zdarzenia dodaj --rodzaj wykreslenie` zapisuje datę wykreślenia w dzienniku, tym
+    samym wpisem co okno i strona. Sprawdza skutek w bazie, nie kod wyjścia."""
+    assert main([
+        "--config", str(spolka), "zdarzenia", "dodaj",
+        "--rodzaj", "wykreslenie", "--data", _DZIS.isoformat(),
+    ]) == 0
+    conn = db.polacz(spolka.parent / "dane" / "eliczydlo.db")
+    try:
+        wpisy = uslugi_zdarzenia.odczytaj(conn, "wykreslenie")
+    finally:
+        conn.close()
+    assert [z.data for z in wpisy] == [_DZIS]

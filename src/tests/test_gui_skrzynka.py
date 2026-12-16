@@ -1140,3 +1140,26 @@ def test_formularz_zdarzenia_wola_usluge_z_polami(qtbot, monkeypatch, watek_goto
     qtbot.waitUntil(lambda: not ekran._zajety, timeout=5000)
     ekran._przycisk_zdarzenie.click()
     qtbot.waitUntil(lambda: wywolania == [("wpis_krs", "2027-03-01", None, None)], timeout=5000)
+
+
+def test_formularz_zdarzenia_ma_wykreslenie_i_wola_usluge(qtbot, monkeypatch, watek_gotowy):
+    """Wykreślenie z KRS jest w liście rodzajów okna i idzie tą samą funkcją co CLI
+    i strona, z rodzajem `wykreslenie` i datą, bez kwot."""
+    from PySide6.QtCore import QDate
+
+    cfg, watek, _ = watek_gotowy
+    wywolania: list[tuple[object, ...]] = []
+
+    def zapisz(conn, *, rodzaj, data, kontekst, forma, kapital, udzial, oplaty, bilans):
+        wywolania.append((rodzaj, data.isoformat(), kapital, bilans))
+        return None
+
+    monkeypatch.setattr(polecenia, "zapisz_zdarzenie_podmiotu", zapisz)
+    ekran = _ekran(qtbot, cfg, watek)
+    indeks = ekran._zdarzenie_rodzaj.findData("wykreslenie")
+    assert indeks >= 0
+    ekran._zdarzenie_rodzaj.setCurrentIndex(indeks)
+    ekran._zdarzenie_data.setDate(QDate(2028, 3, 20))
+    qtbot.waitUntil(lambda: not ekran._zajety, timeout=5000)
+    ekran._przycisk_zdarzenie.click()
+    qtbot.waitUntil(lambda: wywolania == [("wykreslenie", "2028-03-20", None, None)], timeout=5000)

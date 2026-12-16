@@ -13556,8 +13556,8 @@ def _uruchom(argv: list[str] | None = None) -> int:
     zdarzenia_dodaj_parser.add_argument(
         "--rodzaj",
         required=True,
-        choices=("wpis_krs", "zbycie_udzialow", "zmiana_krs", "umowa_spolki", "uchwala_zatwierdzenia"),
-        help="wpis_krs, zbycie_udzialow, zmiana_krs, umowa_spolki albo uchwala_zatwierdzenia",
+        choices=("wpis_krs", "zbycie_udzialow", "zmiana_krs", "umowa_spolki", "uchwala_zatwierdzenia", "wykreslenie"),
+        help="wpis_krs, zbycie_udzialow, zmiana_krs, umowa_spolki, uchwala_zatwierdzenia albo wykreslenie",
     )
     zdarzenia_dodaj_parser.add_argument(
         "--data", required=True, metavar="RRRR-MM-DD", help="data zdarzenia (wpisu, zawarcia, zbycia, uchwały)"
