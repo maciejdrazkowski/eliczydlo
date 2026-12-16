@@ -292,6 +292,7 @@ _ZAPISY_PROSTE: tuple[str, ...] = (
     "oznacz_dokumenty_rozne",
     "oznacz_kontrole_zakonczona",
     "otworz_likwidacje",
+    "wpisz_ogloszenie_likwidacji",
     "oznacz_zakup_jako_nie_srodek",
     "oznacz_zakup_jako_reprezentacje",
     "pomin_fakture_zakupu",

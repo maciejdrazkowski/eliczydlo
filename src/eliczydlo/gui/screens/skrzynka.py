@@ -115,6 +115,7 @@ _POL_PKD = "skrzynka_potwierdz_pkd"
 _POL_ZDARZENIE = "skrzynka_zdarzenie_podmiotu"
 _POL_LIKWIDACJA = "skrzynka_otworz_likwidacje"
 _POL_ZAWIESZENIE = "skrzynka_zawieszenie"
+_POL_OGLOSZENIE = "skrzynka_ogloszenie_likwidacji"
 
 
 def _zapisz_zawieszenie_z_ekranu(
@@ -153,6 +154,21 @@ def _otworz_likwidacje_z_ekranu(
         kontekst=kontekst,  # type: ignore[arg-type]
         data_tekst=data_tekst,
         podstawa=podstawa,
+    )
+
+def _wpisz_ogloszenie_z_ekranu(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: object,
+    data_tekst: str,
+) -> object:
+    """Data ogłoszenia o otwarciu likwidacji z ekranu: ta sama funkcja co CLI i strona."""
+    return polecenia.wpisz_ogloszenie_likwidacji(
+        cfg,
+        conn,
+        kontekst=kontekst,  # type: ignore[arg-type]
+        data_tekst=data_tekst,
     )
 
 #: Etykieta zakładki „bez zawężania". Ta sama, którą `Skrzynka.liczniki`
@@ -409,6 +425,7 @@ class EkranSkrzynka(QWidget):
         self._szczegoly = self._zbuduj_szczegoly()
         self._zdarzenia = self._zbuduj_zdarzenia()
         self._likwidacja = self._zbuduj_likwidacje()
+        self._ogloszenie = self._zbuduj_ogloszenie()
         self._zawieszenie = self._zbuduj_zawieszenie()
 
         self._zbuduj_uklad()
@@ -428,6 +445,7 @@ class EkranSkrzynka(QWidget):
         self._watek.router_bledow.zarejestruj(_POL_ZDARZENIE, self._blad_zdarzenia)
         self._watek.router_bledow.zarejestruj(_POL_LIKWIDACJA, self._blad_zdarzenia)
         self._watek.router_bledow.zarejestruj(_POL_ZAWIESZENIE, self._blad_zdarzenia)
+        self._watek.router_bledow.zarejestruj(_POL_OGLOSZENIE, self._blad_zdarzenia)
 
         self._ustaw_szczegoly(None)
         self._ustaw_zajety(False)
@@ -514,6 +532,7 @@ class EkranSkrzynka(QWidget):
         kolumna_lewa.addWidget(self._tabela, 1)
         kolumna_lewa.addWidget(self._zdarzenia)
         kolumna_lewa.addWidget(self._likwidacja)
+        kolumna_lewa.addWidget(self._ogloszenie)
         kolumna_lewa.addWidget(self._zawieszenie)
 
         self._prawa = QScrollArea()
@@ -636,7 +655,14 @@ class EkranSkrzynka(QWidget):
             self._pokaz_skrzynke(wynik)  # type: ignore[arg-type]
         elif id_polecenia == _POL_KALENDARZ:
             self._pokaz_kalendarz(wynik)  # type: ignore[arg-type]
-        elif id_polecenia in (_POL_POTWIERDZ, _POL_PKD, _POL_ZDARZENIE, _POL_LIKWIDACJA, _POL_ZAWIESZENIE):
+        elif id_polecenia in (
+            _POL_POTWIERDZ,
+            _POL_PKD,
+            _POL_ZDARZENIE,
+            _POL_LIKWIDACJA,
+            _POL_ZAWIESZENIE,
+            _POL_OGLOSZENIE,
+        ):
             self._potwierdzono()
 
     def _blad(self, id_polecenia: object, wyjatek: BaseException) -> None:
@@ -1000,6 +1026,29 @@ class EkranSkrzynka(QWidget):
             _otworz_likwidacje_z_ekranu,
             data_tekst=data.isoformat(),
             podstawa=self._likwidacja_podstawa.text(),
+        )
+
+    def _zbuduj_ogloszenie(self) -> QGroupBox:
+        """Data ogłoszenia o otwarciu likwidacji i wezwaniu wierzycieli (KSH art. 279). Od niej liczy się podział majątku."""
+        grupa = QGroupBox("Ogłoszenie o otwarciu likwidacji")
+        formularz = QFormLayout(grupa)
+        self._ogloszenie_data = QDateEdit(QDate.currentDate())
+        self._ogloszenie_data.setCalendarPopup(True)
+        formularz.addRow("Data ogłoszenia", self._ogloszenie_data)
+        self._przycisk_ogloszenie = QPushButton("Wpisz datę ogłoszenia")
+        self._przycisk_ogloszenie.clicked.connect(self._wpisz_ogloszenie)
+        formularz.addRow(self._przycisk_ogloszenie)
+        return grupa
+
+    def _wpisz_ogloszenie(self) -> None:
+        if self._zajety:
+            return
+        self._ustaw_zajety(True)
+        self._kontekst.wyslij(
+            self._watek,
+            _POL_OGLOSZENIE,
+            _wpisz_ogloszenie_z_ekranu,
+            data_tekst=self._ogloszenie_data.date().toPython().isoformat(),
         )
 
     def _zbuduj_zawieszenie(self) -> QGroupBox:

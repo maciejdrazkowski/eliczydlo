@@ -9,10 +9,13 @@ zależał od dnia uruchomienia.
 from __future__ import annotations
 
 from datetime import date
+from decimal import Decimal
 
 import pytest
 
 from eliczydlo.klienci import polecenia
+from eliczydlo.uslugi import ksiegi as uslugi_ksiegi
+from eliczydlo.uslugi import likwidacja as uslugi_likwidacja
 from tests.conftest import kontekst_testowy
 from tests.estonski_pomocnicze import ryczalt_z_podzialem_2027
 from tests.test_place_lista import PESEL_PRACOWNIK
@@ -267,6 +270,58 @@ def test_dywidenda_bez_daty_wyplaty_to_odmowa_bez_wiersza(klient, konto, csrf_se
 
     assert "komunikat-blad" in odp.text, odp.text
     assert "Brak daty wypłaty" in tekst_widoczny(odp.text)
+    assert wiersze(ustawienia, "SELECT count(*) FROM dywidenda") == [(0,)]
+
+
+def _likwidacja_otwarta_30_09_2026(ustawienia, baza_ksiegowa) -> None:
+    """Okres 2026, polityka i otwarcie likwidacji 30.09.2026, wpisane tą samą usługą co CLI."""
+    kontekst = kontekst_testowy("przygotowanie likwidacji")
+    uslugi_ksiegi.otworz_okres_obrotowy(
+        baza_ksiegowa, kontekst=kontekst, nazwa="2026", data_od=date(2026, 1, 1), data_do=date(2026, 12, 31)
+    )
+    uslugi_ksiegi.ustal_polityke_rachunkowosci(
+        baza_ksiegowa,
+        kontekst=kontekst,
+        obowiazuje_od=date(2026, 1, 1),
+        uchwala_data=date(2025, 12, 15),
+        uchwala_oznaczenie="Uchwała nr 1/2025 Zgromadzenia Wspólników",
+        zalacznik_sprawozdania="5",
+        wariant_rzis="porownawczy",
+        odroczony_podatek="pominiety",
+        amortyzacja_bilansowa="wlasna",
+        prog_istotnosci_rmk=Decimal("500.00"),
+        leasing="podatkowy",
+        rachunek_przeplywow="pominiety",
+    )
+    uslugi_likwidacja.otworz(
+        ustawienia.cfg,
+        baza_ksiegowa,
+        kontekst,
+        data_tekst="2026-09-30",
+        podstawa="uchwała 1/2026",
+    )
+
+
+@pokrywa_mutacje("zapisz_dywidende")
+@pytest.mark.parametrize("forma_prawna", ["sp_zoo"])
+def test_dywidenda_w_likwidacji_to_odmowa_bez_wiersza(klient, konto, csrf_sesji, ustawienia, baza_ksiegowa):
+    """Likwidacja otwarta 30.09.2026, wypłata 1.12.2026: odmowa z cytatem KSH art. 275 § 2 i zero wierszy."""
+    _likwidacja_otwarta_30_09_2026(ustawienia, baza_ksiegowa)
+    odp = _post(
+        klient,
+        csrf_sesji,
+        "/dywidenda/zapisz",
+        rodzaj="dywidenda",
+        wspolnik="Wspólnik Pierwszy",
+        rok_obrotowy="2025",
+        uchwala="2026-09-01",
+        dzien_dywidendy="2026-09-10",
+        kwota="10000",
+        wyplata="2026-12-01",
+    )
+
+    assert "komunikat-blad" in odp.text, odp.text
+    assert "art. 275 § 2" in tekst_widoczny(odp.text)
     assert wiersze(ustawienia, "SELECT count(*) FROM dywidenda") == [(0,)]
 
 

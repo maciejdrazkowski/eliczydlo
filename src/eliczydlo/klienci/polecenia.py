@@ -2904,6 +2904,15 @@ def otworz_likwidacje(
     return uslugi_likwidacja.otworz(cfg, conn, kontekst, data_tekst=data_tekst, podstawa=podstawa)
 
 
+def wpisz_ogloszenie_likwidacji(
+    cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst, data_tekst: str
+) -> uslugi_likwidacja.WynikOgloszenia:
+    """„Wpisz datę ogłoszenia” (skrzynka, strona, okno): ta sama funkcja co CLI
+    `ksiegi likwidacja ogloszenie`, `uslugi.likwidacja.wpisz_ogloszenie`. Odmowa przychodzi jako wyjątek
+    z komunikatem dla użytkownika, bez zapisu."""
+    return uslugi_likwidacja.wpisz_ogloszenie(cfg, conn, kontekst, data_tekst=data_tekst)
+
+
 def pobierz_historie_profilu_podatkowego(
     cfg: Konfiguracja, conn: sqlite3.Connection, profil_id: int, *, kontekst: Kontekst
 ) -> tuple[WpisHistorii, ...]:

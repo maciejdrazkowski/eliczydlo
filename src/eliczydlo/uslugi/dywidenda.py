@@ -30,6 +30,7 @@ from eliczydlo.podatki import rejestr_regul
 from eliczydlo.terminarz import model as terminarz_model
 from eliczydlo.uslugi import cit as uslugi_cit
 from eliczydlo.uslugi import estonski as uslugi_estonski
+from eliczydlo.uslugi import likwidacja as uslugi_likwidacja
 from eliczydlo.uslugi.ksiegi_dokumenty import wymagaj_spolki_wspolnika
 from eliczydlo.uslugi.wejscie import operacja
 
@@ -91,6 +92,21 @@ def _udzial_bps(udzial: Decimal) -> int:
             kod="dywidenda.udzial",
         )
     return int(bps)
+
+
+def _wymagaj_poza_likwidacja(conn: sqlite3.Connection, dzien_wyplaty: date) -> None:
+    """KSH art. 275 § 2: w okresie likwidacji nie można, nawet częściowo, wypłacać wspólnikom zysków
+    ani dokonywać podziału majątku przed spłaceniem wszystkich zobowiązań. Program nie wie, czy zobowiązania
+    są spłacone, więc każda wypłata od dnia otwarcia likwidacji jest odmową."""
+    otwarta = uslugi_likwidacja.stan(conn)
+    if otwarta is not None and otwarta.data_otwarcia <= dzien_wyplaty:
+        raise NieprawidloweDaneError(
+            f"Spółka jest w likwidacji od {otwarta.data_otwarcia.isoformat()}, a wypłata przypada na "
+            f"{dzien_wyplaty.isoformat()}. W okresie likwidacji nie można, nawet częściowo, wypłacać "
+            "wspólnikom zysków ani dokonywać podziału majątku przed spłaceniem wszystkich zobowiązań "
+            "(KSH art. 275 § 2). Program nie wpisuje takiej dywidendy ani zaliczki.",
+            kod="dywidenda.likwidacja",
+        )
 
 
 def _pomniejszenie_estonskie(
@@ -230,8 +246,8 @@ def zapisz_dywidende(
     udzial: Decimal | None = None,
 ) -> WynikDywidendy:
     """Wpis dywidendy albo zaliczki wspólnikowi: podatek 19 % przy wypłacie, termin wpłaty i
-    wiersz PIT-8AR. Odmowa, gdy podmiot nie jest spółką z o.o., gdy brakuje daty wypłaty albo gdy wpis
-    łamie KSH art. 193-195. Na ryczałcie od dochodów spółek dywidenda pomniejsza PIT o ryczałt od swojego
+    wiersz PIT-8AR. Odmowa, gdy podmiot nie jest spółką z o.o., gdy brakuje daty wypłaty, gdy wypłata
+    przypada w likwidacji (KSH art. 275 § 2) albo gdy wpis łamie KSH art. 193-195. Na ryczałcie od dochodów spółek dywidenda pomniejsza PIT o ryczałt od swojego
     podziału (art. 30a ust. 19)."""
     wymagaj_spolki_wspolnika(cfg)
     wspolnik_n = _wspolnik(wspolnik)
@@ -245,6 +261,7 @@ def zapisz_dywidende(
         kwota_grosze=kwota_g,
         data_wyplaty=data_wyplaty,
     )
+    _wymagaj_poza_likwidacja(conn, dzien_wyplaty)
     pomniejszenie_g, podzial_n, udzial_bps = _pomniejszenie_estonskie(
         conn,
         rodzaj=rodzaj,

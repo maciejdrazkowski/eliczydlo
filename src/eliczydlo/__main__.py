@@ -1056,6 +1056,29 @@ def _polecenie_ksiegi_likwidacja_otworz(args: argparse.Namespace) -> int:
     return 0
 
 
+def _polecenie_ksiegi_likwidacja_ogloszenie(args: argparse.Namespace) -> int:
+    from eliczydlo.klienci import polecenia as klienci_polecenia
+
+    cfg, conn = _otworz_baze(args)
+    try:
+        wynik = klienci_polecenia.wpisz_ogloszenie_likwidacji(
+            cfg,
+            conn,
+            kontekst=_kontekst(cfg, f"ksiegi likwidacja ogloszenie {args.data}"),
+            data_tekst=args.data,
+        )
+    except (NieprawidloweDaneError, KsiegiError) as e:
+        print(f"BŁĄD: {e}")
+        conn.close()
+        return 1
+    print(
+        f"Ogłoszenie o otwarciu likwidacji z dnia {wynik.data_ogloszenia.isoformat()} wpisane.\n"
+        f"  Najwcześniejszy podział majątku: {wynik.podzial_najwczesniej.isoformat()} (KSH art. 286 § 1)."
+    )
+    conn.close()
+    return 0
+
+
 def _polecenie_ksiegi_okres_lista(args: argparse.Namespace) -> int:
     from eliczydlo.uslugi import ksiegi as uslugi_ksiegi
 
@@ -13472,6 +13495,12 @@ def _uruchom(argv: list[str] | None = None) -> int:
     ksiegi_likwidacja_otworz.add_argument(
         "--podstawa", required=True, help="numer uchwały wspólników albo wpis do KRS"
     )
+    ksiegi_likwidacja_ogloszenie = ksiegi_likwidacja_sub.add_parser(
+        "ogloszenie", help="wpisz datę ogłoszenia o otwarciu likwidacji i wezwaniu wierzycieli (KSH art. 279)"
+    )
+    ksiegi_likwidacja_ogloszenie.add_argument(
+        "--data", required=True, metavar="RRRR-MM-DD", help="dzień ogłoszenia w MSiG"
+    )
 
     ksiegi_konto_parser = ksiegi_sub.add_parser("konto", help="plan kont")
     ksiegi_konto_sub = ksiegi_konto_parser.add_subparsers(dest="ksiegi_konto_polecenie")
@@ -18384,6 +18413,8 @@ def _uruchom(argv: list[str] | None = None) -> int:
         if args.ksiegi_polecenie == "likwidacja":
             if args.ksiegi_likwidacja_polecenie == "otworz":
                 return _polecenie_ksiegi_likwidacja_otworz(args)
+            if args.ksiegi_likwidacja_polecenie == "ogloszenie":
+                return _polecenie_ksiegi_likwidacja_ogloszenie(args)
         if args.ksiegi_polecenie == "konto":
             if args.ksiegi_konto_polecenie == "zasiej":
                 return _polecenie_ksiegi_konto_zasiej(args)

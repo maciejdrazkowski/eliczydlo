@@ -1180,6 +1180,26 @@ def test_otwarcie_likwidacji_bez_potwierdzenia_nic_nie_wola(qtbot, monkeypatch, 
     assert wywolania == []
 
 
+def test_ogloszenie_likwidacji_wola_usluge(qtbot, monkeypatch, watek_gotowy):
+    """„Wpisz datę ogłoszenia” przekazuje dzień do tej samej funkcji co CLI i strona
+    (`klienci.polecenia.wpisz_ogloszenie_likwidacji`)."""
+    from PySide6.QtCore import QDate
+
+    cfg, watek, _ = watek_gotowy
+    wywolania: list[tuple[object, ...]] = []
+
+    def wpisz(cfg_, conn, *, kontekst, data_tekst):
+        wywolania.append((data_tekst,))
+        return None
+
+    monkeypatch.setattr(polecenia, "wpisz_ogloszenie_likwidacji", wpisz)
+    ekran = _ekran(qtbot, cfg, watek)
+    ekran._ogloszenie_data.setDate(QDate(2027, 10, 15))
+    qtbot.waitUntil(lambda: not ekran._zajety, timeout=5000)
+    ekran._przycisk_ogloszenie.click()
+    qtbot.waitUntil(lambda: wywolania == [("2027-10-15",)], timeout=5000)
+
+
 def test_zawieszenie_wola_usluge_z_datami_i_podstawa(qtbot, monkeypatch, watek_gotowy):
     """„Zapisz zawieszenie” przekazuje daty i podstawę do tej samej funkcji co CLI i strona
     (`klienci.polecenia.zapisz_zawieszenie`). Sprawdzenie końca (KRS wymaga go, JDG nie)

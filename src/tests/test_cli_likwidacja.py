@@ -124,3 +124,59 @@ def test_cli_otwarcie_z_przyszlosci_odmawia_bez_zapisu(spolka, capsys: pytest.Ca
         ("2026-12-31", "otwarty")
     ]
     assert _zapytaj(spolka.sciezka_bazy, "SELECT COUNT(*) FROM likwidacja") == [(0,)]
+
+
+def test_cli_ogloszenie_wpisuje_date_i_podzial(spolka, capsys: pytest.CaptureFixture[str]) -> None:
+    """Ogłoszenie 15.10.2026 po otwarciu 30.09.2026: podział majątku najwcześniej 15.04.2027
+    (sześć miesięcy od ogłoszenia, KSH art. 286 § 1). Data idzie do wiersza likwidacji."""
+    main([
+        "--config", str(spolka.plik_config),
+        "ksiegi", "likwidacja", "otworz", "--data", "2026-09-30", "--podstawa", "uchwała 1/2026",
+    ])
+    capsys.readouterr()
+
+    kod = main([
+        "--config", str(spolka.plik_config),
+        "ksiegi", "likwidacja", "ogloszenie", "--data", "2026-10-15",
+    ])
+
+    wydruk = capsys.readouterr().out
+    assert kod == 0
+    assert "Najwcześniejszy podział majątku: 2027-04-15" in wydruk
+    assert _zapytaj(spolka.sciezka_bazy, "SELECT data_ogloszenia FROM likwidacja") == [("2026-10-15",)]
+
+
+def test_cli_ogloszenie_bez_otwarcia_odmawia_bez_zapisu(spolka, capsys: pytest.CaptureFixture[str]) -> None:
+    kod = main([
+        "--config", str(spolka.plik_config),
+        "ksiegi", "likwidacja", "ogloszenie", "--data", "2026-10-15",
+    ])
+
+    wydruk = capsys.readouterr().out
+    assert kod == 1
+    assert "BŁĄD" in wydruk
+    assert "Traceback" not in wydruk
+    assert _zapytaj(spolka.sciezka_bazy, "SELECT COUNT(*) FROM likwidacja") == [(0,)]
+
+
+def test_cli_dywidenda_w_likwidacji_odmawia_bez_wiersza(spolka, capsys: pytest.CaptureFixture[str]) -> None:
+    """Likwidacja otwarta 30.09.2026, dywidenda z wypłatą 1.12.2026: odmowa z cytatem KSH art. 275 § 2."""
+    main([
+        "--config", str(spolka.plik_config),
+        "ksiegi", "likwidacja", "otworz", "--data", "2026-09-30", "--podstawa", "uchwała 1/2026",
+    ])
+    capsys.readouterr()
+
+    kod = main([
+        "--config", str(spolka.plik_config),
+        "place", "dywidenda",
+        "--rodzaj", "dywidenda", "--wspolnik", "Wspólnik Pierwszy", "--rok-obrotowy", "2025",
+        "--uchwala", "2026-09-01", "--dzien-dywidendy", "2026-09-10",
+        "--kwota", "10000", "--wyplata", "2026-12-01",
+    ])
+
+    wydruk = capsys.readouterr().out
+    assert kod == 1
+    assert "art. 275 § 2" in wydruk
+    assert "Traceback" not in wydruk
+    assert _zapytaj(spolka.sciezka_bazy, "SELECT COUNT(*) FROM dywidenda") == [(0,)]

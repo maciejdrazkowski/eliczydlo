@@ -775,6 +775,20 @@ class _BrakTerminu:
     naprawa: str
 
 
+#: Ogłoszenie o otwarciu likwidacji (KSH art. 279) bez daty. Od niej liczy się podział majątku
+#: (art. 286 § 1), więc bez niej program nie wie, kiedy spółka może dzielić majątek.
+_BRAK_OGLOSZENIA_LIKWIDACJI = _BrakTerminu(
+    identyfikator="termin:ogloszenie-likwidacji",
+    tytul="Ogłoszenie o otwarciu likwidacji i wezwanie wierzycieli (art. 279 KSH)",
+    zdanie=(
+        "Likwidatorzy ogłaszają o rozwiązaniu spółki i otwarciu likwidacji, wzywając wierzycieli do zgłoszenia "
+        "wierzytelności w terminie trzech miesięcy od ogłoszenia (art. 279 KSH). Bez daty ogłoszenia program "
+        "nie policzy najwcześniejszego podziału majątku (art. 286 § 1 KSH)."
+    ),
+    cel_nawigacji="",
+    naprawa="python -m eliczydlo ksiegi likwidacja ogloszenie --data RRRR-MM-DD",
+)
+
 #: Baza bez ani jednego okresu obrotowego — jedyny powód, dla którego po
 # termin CIT-8 i termin sprawozdania są niepoliczalne.
 #: Okres OTWARTY, ale jeszcze niezakończony, powodem NIE JEST: obowiązek
@@ -1050,6 +1064,16 @@ def _terminy_spolki(
                     f"Zgłoszenie zmiany do CRBR (likwidatorzy) z {otwarta_likwidacja.data_otwarcia.isoformat()}",
                 )
             )
+        if otwarta_likwidacja.data_ogloszenia is None:
+            braki.append(_BRAK_OGLOSZENIA_LIKWIDACJI)
+        else:
+            # Podział majątku od sześciu miesięcy od ogłoszenia (KSH art. 286 § 1). Po tym dniu
+            # pozycja nie ma już czego pilnować, więc znika.
+            podzial = uslugi_likwidacja.podzial_najwczesniej(otwarta_likwidacja.data_ogloszenia)
+            if dzisiaj <= podzial:
+                nieprzesuwane.append(
+                    (podzial, f"Podział majątku najwcześniej {podzial.strftime('%d.%m.%Y')} (art. 286 § 1 KSH)")
+                )
     przesuwane.extend(_terminy_pit4r(conn))
     przesuwane.extend(_terminy_iwa(conn, dzisiaj))
     nieprzesuwane.extend(_terminy_zawiadomienia_stopy(conn, dzisiaj))

@@ -171,6 +171,7 @@ def skrzynka(request: Request) -> Response:
             "token_kalendarz": operacje.nowy_token(),
             "token_pkd": operacje.nowy_token(),
             "token_zdarzenie": operacje.nowy_token(),
+            "token_ogloszenie": operacje.nowy_token(),
             "kalendarz_od": date(kon.teraz.year, 1, 1).isoformat(),
             "kalendarz_do": date(kon.teraz.year, 12, 31).isoformat(),
         },
@@ -303,6 +304,43 @@ def likwidacja_otworz(
         except (NieprawidloweDaneError, KsiegiError) as blad:
             raise HTTPException(status_code=409, detail=str(blad)) from blad
     return RedirectResponse(EKRAN.sciezka, status_code=303)
+
+
+@router.post(f"{EKRAN.sciezka}/likwidacja/ogloszenie")
+def likwidacja_ogloszenie(
+    request: Request,
+    token_operacji: str = Form(""),
+    data: str = Form(""),
+) -> Response:
+    """Wpisuje datę ogłoszenia o otwarciu likwidacji: TA SAMA usługa co okno i CLI
+    (`klienci.polecenia.wpisz_ogloszenie_likwidacji`). Zły napis daty to 400, odmowa przepisu
+    (brak otwarcia, druga data, data przed otwarciem, z przyszłości) to 409 bez zapisu.
+    Token jednorazowy: powtórka tego samego POST nie zapisuje drugi raz."""
+    operacje.sprawdz_token(token_operacji)
+    try:
+        date.fromisoformat(data)
+    except ValueError as blad:
+        raise HTTPException(status_code=400, detail="Data musi mieć postać RRRR-MM-DD.") from blad
+    with otworz(request, EKRAN) as kon:
+
+        def wykonaj() -> dict[str, str]:
+            wynik = polecenia.wpisz_ogloszenie_likwidacji(
+                kon.cfg,
+                kon.conn,
+                kontekst=kon.kontekst("strona: ogłoszenie o otwarciu likwidacji"),
+                data_tekst=data,
+            )
+            return {
+                "tekst": (
+                    f"Zapisano ogłoszenie z dnia {wynik.data_ogloszenia.isoformat()}. "
+                    f"Podział majątku najwcześniej {wynik.podzial_najwczesniej.isoformat()}."
+                )
+            }
+
+        wynik, _stan = operacje.jednorazowo(
+            kon.ust, "skrzynka_ogloszenie", token_operacji, wykonaj, odmowa_zwalnia_token=True
+        )
+    return _przekierowanie_albo_409(wynik)
 
 
 @router.post(f"{EKRAN.sciezka}/zawieszenie")
