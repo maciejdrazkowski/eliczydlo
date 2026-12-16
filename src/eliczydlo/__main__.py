@@ -6097,13 +6097,21 @@ def _polecenie_zus_dra_kedu(args: argparse.Namespace) -> int:
 def _polecenie_zus_zgloszenie(args: argparse.Namespace) -> int:
     """`zus zgloszenie --rodzaj ZUA|ZZA [--umowa ID]`: plik KEDU 5.7 ze zgłoszeniem do ubezpieczeń właściciela
     (bez `--umowa`) albo osoby z umowy z list płac. Ta sama funkcja co w oknie i na stronie
-    (`uslugi.zus.zgloszenie_do_ubezpieczen`); wysyłkę i wpis w rejestrze robi człowiek."""
+    (`uslugi.zus.zgloszenie_zus`); wysyłkę i wpis w rejestrze robi człowiek."""
     from eliczydlo.uslugi import zus as uslugi_zus
 
     cfg, conn = _otworz_baze(args)
     try:
-        wynik = uslugi_zus.zgloszenie_do_ubezpieczen(
-            cfg, conn, rodzaj=args.rodzaj, umowa_id=args.umowa, dzis=date.today()
+        wynik = uslugi_zus.zgloszenie_zus(
+            cfg,
+            conn,
+            rodzaj=args.rodzaj,
+            umowa_id=args.umowa,
+            kod_przyczyny="",
+            data_wpisu_tekst="",
+            organ="",
+            data_skladek_tekst="",
+            dzis=date.today(),
         )
     except (ValueError, RuntimeError) as e:
         print(f"BŁĄD: {e}")
@@ -6119,13 +6127,21 @@ def _polecenie_zus_zgloszenie(args: argparse.Namespace) -> int:
 
 def _polecenie_zus_wyrejestrowanie(args: argparse.Namespace) -> int:
     """`zus wyrejestrowanie --przyczyna KOD [--umowa ID]`: plik KEDU 5.7 ZWUA z wyrejestrowaniem z ostatniego dnia
-    tytułu z kartoteki. Ta sama funkcja co w oknie i na stronie (`uslugi.zus.wyrejestrowanie_zwua`)."""
+    tytułu z kartoteki. Ta sama funkcja co w oknie i na stronie (`uslugi.zus.zgloszenie_zus`)."""
     from eliczydlo.uslugi import zus as uslugi_zus
 
     cfg, conn = _otworz_baze(args)
     try:
-        wynik = uslugi_zus.wyrejestrowanie_zwua(
-            cfg, conn, umowa_id=args.umowa, kod_przyczyny=args.przyczyna, dzis=date.today()
+        wynik = uslugi_zus.zgloszenie_zus(
+            cfg,
+            conn,
+            rodzaj="ZWUA",
+            umowa_id=args.umowa,
+            kod_przyczyny=args.przyczyna,
+            data_wpisu_tekst="",
+            organ="",
+            data_skladek_tekst="",
+            dzis=date.today(),
         )
     except (ValueError, RuntimeError) as e:
         print(f"BŁĄD: {e}")
@@ -6141,16 +6157,20 @@ def _polecenie_zus_wyrejestrowanie(args: argparse.Namespace) -> int:
 
 def _polecenie_zus_zgloszenie_platnika(args: argparse.Namespace) -> int:
     """`zus zgloszenie-platnika --data-wpisu --organ --data-skladek`: plik KEDU 5.7 ZPA społki z KRS. Nazwa, NIP i KRS
-    z configu, resztę podaje człowiek. Ta sama funkcja co w oknie i na stronie (`uslugi.zus.zgloszenie_platnika_zpa`)."""
+    z configu, resztę podaje człowiek. Ta sama funkcja co w oknie i na stronie (`uslugi.zus.zgloszenie_zus`)."""
     from eliczydlo.uslugi import zus as uslugi_zus
 
     cfg, conn = _otworz_baze(args)
     try:
-        wynik = uslugi_zus.zgloszenie_platnika_zpa(
+        wynik = uslugi_zus.zgloszenie_zus(
             cfg,
-            data_wpisu=date.fromisoformat(args.data_wpisu),
+            conn,
+            rodzaj="ZPA",
+            umowa_id=None,
+            kod_przyczyny="",
+            data_wpisu_tekst=args.data_wpisu,
             organ=args.organ,
-            data_powstania_skladek=date.fromisoformat(args.data_skladek),
+            data_skladek_tekst=args.data_skladek,
             dzis=date.today(),
         )
     except (ValueError, RuntimeError) as e:

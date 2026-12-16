@@ -17,9 +17,16 @@ Ministra Rodziny, Pracy i Polityki Społecznej z 9.04.2026 (Dz.U. 2026 poz. 518)
   `numer_deklaracji_z_xml` czyta go z pliku złożonego; rejestr złożeń zapisuje go w `zlozenie.numer_dokumentu`
   (migracja 0127). Korekta (`zus dra-kedu --korekta`) bierze numer o jeden wyższy niż ostatnia złożona deklaracja.
 - Usługi `uslugi.zus` przy zgłoszeniach: `zgloszenie_do_ubezpieczen` (ZUA, ZZA), `wyrejestrowanie_zwua`,
-  `zgloszenie_platnika_zpa`. Dane osoby i kod tytułu biorą się z kartoteki (okres ubezpieczenia właściciela
-  albo umowa z listy płac), a data urodzenia z PESEL-u. Pliki idą do `dane/eksport/`, bez PESEL-u w nazwie.
+  `zgloszenie_platnika_zpa`, a nad nimi `zgloszenie_zus`, którego wołają okno i strona (rodzaj wybiera jedną z
+  trzech funkcji). Dane osoby i kod tytułu biorą się z kartoteki (okres ubezpieczenia właściciela albo umowa z
+  listy płac), a data urodzenia z PESEL-u. `zgloszenie_do_ubezpieczen` i `wyrejestrowanie_zwua` przyjmują
+  opcjonalnie `kod_tytulu` i `data` podane razem: wtedy tytuł nie jest czytany z kartoteki (ZUA: `data` to
+  początek tytułu, ZWUA: ostatni dzień tytułu). Pliki idą do `dane/eksport/`, bez PESEL-u w nazwie.
   ZPA wymaga `[firma] forma_prawna = "sp_zoo"`; termin nie jest liczony, bo plan nie podaje reguły.
+
+Program modeluje jedną działalność JDG, więc art. 9 ust. 3 ustawy o systemie ubezpieczeń społecznych (wybór
+jednego tytułu, gdy właściciel prowadzi kilka rodzajów działalności) nie ma kroku: okres ubezpieczenia
+właściciela jest jeden, a tytuł z niego.
 
 ## Zgłoszenie osobowe (ZUA, ZZA)
 
@@ -89,6 +96,12 @@ zostaje bez przesunięcia.
 
 ## Klienci
 
-Generator nie ma polecenia CLI, ekranu ani strony. Wołają go kroki, które wypełniają zgłoszenia
-z kartoteki: zgłoszenie współwłaściciela JDG, zgłoszenie przy zmianie tytułu i zgłoszenie przy
-likwidacji spółki.
+Zgłoszenia z kartoteki mają trzy wejścia, każde z tą samą usługą:
+
+- CLI: `zus zgloszenie --rodzaj ZUA|ZZA [--umowa ID]`, `zus wyrejestrowanie --przyczyna KOD [--umowa ID]`,
+  `zus zgloszenie-platnika --data-wpisu --organ --data-skladek`;
+- okno: panel „Zgłoszenia ZUS (KEDU 5.7)” na ekranie Podatki, pod panelem DRA (`gui/dialogi_zgloszenia_zus.py`);
+- strona: formularz na karcie „Składka zdrowotna” ekranu Podatki (`POST /podatki/zgloszenie-zus`).
+
+Okno i strona wołają `klienci/polecenia.zapisz_zgloszenie_zus`, czyli `uslugi.zus.zgloszenie_zus`, który dla
+rodzaju wybiera funkcję z CLI. Wysyłkę i wpis w rejestrze złożeń robi człowiek.

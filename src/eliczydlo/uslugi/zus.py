@@ -1218,6 +1218,10 @@ def _oznacz_nieaktualny(e: BaseException, conn: sqlite3.Connection, okres: str, 
 #: Rodzaje zgłoszenia osoby do ubezpieczeń z kartoteki (ZUA: nowe zgłoszenie, ZZA: zgłoszenie zmiany
 #: tytułu; wybór rodzaju robi człowiek, bo program nie zna przyczyny zgłoszenia).
 RODZAJE_ZGLOSZENIA_OSOBY = kedu.RODZAJE_ZGLOSZEN
+#: Wszystkie rodzaje zgłoszeń ZUS, które wybiera okno i strona. ZPA idzie tylko dla spółki (`zgloszenie_platnika_zpa`).
+RODZAJE_ZGLOSZEN_ZUS = (*RODZAJE_ZGLOSZENIA_OSOBY, "ZWUA", "ZPA")
+#: Kody przyczyny wyrejestrowania (ZWUA) do wyboru na ekranie; generator odmawia kodu spoza tej listy.
+KODY_PRZYCZYN_WYREJESTROWANIA = kedu.KODY_PRZYCZYN_WYREJESTROWANIA
 
 
 @dataclass(frozen=True)
@@ -1245,12 +1249,26 @@ def _osoba_po_id(conn: sqlite3.Connection, ubezpieczony_id: int) -> podatki_ubez
 
 
 def _zgloszona_osoba(
-    conn: sqlite3.Connection, umowa_id: int | None
+    conn: sqlite3.Connection,
+    umowa_id: int | None,
+    kod_tytulu: str | None,
+    data: date | None,
 ) -> tuple[podatki_ubezpieczenie.Ubezpieczony, str, date, date | None, str]:
     """Osoba, kod tytułu, pierwszy i ostatni dzień tytułu oraz klucz nazwy pliku. Bez `umowa_id` to właściciel,
-    z okresu ubezpieczenia najnowszego w kartotece. Z `umowa_id` to osoba umowy z list płac (kod z umowy)."""
+    z okresu ubezpieczenia najnowszego w kartotece. Z `umowa_id` to osoba umowy z list płac (kod z umowy).
+
+    Podane `kod_tytulu` i `data` zastępują kartotekę tytułu. Wtedy `data` jest zarówno pierwszym, jak i ostatnim
+    dniem, a wołający bierze ją tam, gdzie jej potrzebuje (ZUA: początek, ZWUA: ostatni dzień). Osobę nadal
+    wyznacza kartoteka osób, bo PESEL i nazwisko są tylko tam."""
+    if (kod_tytulu is None) != (data is None):
+        raise NieprawidloweDaneError(
+            "Kod tytułu i datę podaje się razem: bez obu zgłoszenie bierze tytuł z kartoteki.",
+            kod="zus.zgloszenie_dane",
+        )
     if umowa_id is None:
         osoba = _platnik(conn)
+        if kod_tytulu is not None and data is not None:
+            return osoba, kod_tytulu, data, data, "wlasciciel"
         okresy = podatki_ubezpieczenie.okresy_osoby(conn, osoba.id)
         if not okresy:
             raise NieprawidloweDaneError(
@@ -1262,13 +1280,16 @@ def _zgloszona_osoba(
     umowa = place_kartoteka.pobierz_umowe(conn, umowa_id)
     if umowa is None:
         raise NieprawidloweDaneError("Nie ma umowy o tym numerze w kartotece płacowej.", kod="zus.zgloszenie_brak_umowy")
+    osoba = _osoba_po_id(conn, umowa.ubezpieczony_id)
+    if kod_tytulu is not None and data is not None:
+        return osoba, kod_tytulu, data, data, f"umowa-{umowa_id}"
     if umowa.kod_tytulu is None:
         raise NieprawidloweDaneError(
             "Ta umowa nie niesie kodu tytułu (nieodpłatne powołanie), więc nie ma czego zgłosić do ubezpieczeń.",
             kod="zus.zgloszenie_brak_tytulu",
         )
     return (
-        _osoba_po_id(conn, umowa.ubezpieczony_id),
+        osoba,
         umowa.kod_tytulu,
         umowa.obowiazuje_od,
         umowa.obowiazuje_do,
@@ -1308,16 +1329,24 @@ def _zapisz_zgloszenie(
 
 
 def zgloszenie_do_ubezpieczen(
-    cfg: Konfiguracja, conn: sqlite3.Connection, *, rodzaj: str, umowa_id: int | None, dzis: date
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    rodzaj: str,
+    umowa_id: int | None,
+    dzis: date,
+    kod_tytulu: str | None = None,
+    data: date | None = None,
 ) -> PlikZgloszeniaKedu:
     """Plik ZUA albo ZZA dla właściciela (bez `umowa_id`) albo osoby z umowy (`umowa_id`). Data powstania
     obowiązku to początek okresu albo umowy; termin 7 dni nie przesuwa się na dzień roboczy (`kedu.termin_zgloszenia`).
-    Odmowa bez pliku: brak kodu tytułu, brak osoby, rodzaj spoza ZUA/ZZA, dane osoby albo kod poza wzorem."""
+    Podane `kod_tytulu` i `data` (razem) zastępują kartotekę tytułu. Odmowa bez pliku: brak kodu tytułu, brak osoby,
+    rodzaj spoza ZUA/ZZA, dane osoby albo kod poza wzorem."""
     if rodzaj not in RODZAJE_ZGLOSZENIA_OSOBY:
         raise NieprawidloweDaneError(
             f"Rodzaj zgłoszenia {rodzaj!r} to nie ZUA ani ZZA.", kod="zus.zgloszenie_dane"
         )
-    osoba, kod, od, _do, klucz = _zgloszona_osoba(conn, umowa_id)
+    osoba, kod, od, _do, klucz = _zgloszona_osoba(conn, umowa_id, kod_tytulu, data)
     xml = kedu.buduj_zgloszenie_xml(
         rodzaj,
         _dane_osoby_zgloszenia(osoba),
@@ -1342,11 +1371,14 @@ def wyrejestrowanie_zwua(
     umowa_id: int | None,
     kod_przyczyny: str,
     dzis: date,
+    kod_tytulu: str | None = None,
+    data: date | None = None,
 ) -> PlikZgloszeniaKedu:
     """Plik ZWUA z wyrejestrowaniem osoby (właściciela albo z umowy) z ostatniego dnia tytułu z kartoteki. Dzień
     wyrejestrowania to dzień następny po ostatnim dniu; termin 7 dni liczy `kedu.termin_wyrejestrowania`. Tytuł bez
-    daty końca to odmowa: program nie zgaduje, kiedy się skończy. Pracownik (grupa 01) odmawia w generatorze."""
-    osoba, kod, _od, do, klucz = _zgloszona_osoba(conn, umowa_id)
+    daty końca to odmowa: program nie zgaduje, kiedy się skończy. Pracownik (grupa 01) odmawia w generatorze.
+    Podane `kod_tytulu` i `data` (razem) to kod i ostatni dzień tytułu zamiast kartoteki."""
+    osoba, kod, _od, do, klucz = _zgloszona_osoba(conn, umowa_id, kod_tytulu, data)
     if do is None:
         raise NieprawidloweDaneError(
             "Tytuł nie ma daty końca w kartotece, więc nie ma ostatniego dnia do wyrejestrowania. "
@@ -1410,6 +1442,48 @@ def zgloszenie_platnika_zpa(
         data=data_powstania_skladek,
         termin=None,
         dzis=dzis,
+    )
+
+
+def data_z_tekstu(tekst: str, pole: str) -> date:
+    """Data z formularza w postaci RRRR-MM-DD. Odmowa domenowa, nie `ValueError`, bo tekst idzie z okna i strony."""
+    try:
+        return date.fromisoformat(tekst.strip())
+    except ValueError as blad:
+        raise NieprawidloweDaneError(
+            f"{pole}: „{tekst}” nie jest datą w postaci RRRR-MM-DD.", kod="zus.zgloszenie_dane"
+        ) from blad
+
+
+def zgloszenie_zus(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    rodzaj: str,
+    umowa_id: int | None,
+    kod_przyczyny: str,
+    data_wpisu_tekst: str,
+    organ: str,
+    data_skladek_tekst: str,
+    dzis: date,
+) -> PlikZgloszeniaKedu:
+    """Jedno wejście dla CLI (`zus zgloszenie`, `zus wyrejestrowanie`, `zus zgloszenie-platnika`), okna i strony:
+    rodzaj wybiera właściwą funkcję zgłoszenia. Daty przychodzą tekstem RRRR-MM-DD. Pola, których rodzaj nie używa,
+    są puste."""
+    if rodzaj in RODZAJE_ZGLOSZENIA_OSOBY:
+        return zgloszenie_do_ubezpieczen(cfg, conn, rodzaj=rodzaj, umowa_id=umowa_id, dzis=dzis)
+    if rodzaj == "ZWUA":
+        return wyrejestrowanie_zwua(cfg, conn, umowa_id=umowa_id, kod_przyczyny=kod_przyczyny, dzis=dzis)
+    if rodzaj == "ZPA":
+        return zgloszenie_platnika_zpa(
+            cfg,
+            data_wpisu=data_z_tekstu(data_wpisu_tekst, "Data wpisu do KRS"),
+            organ=organ,
+            data_powstania_skladek=data_z_tekstu(data_skladek_tekst, "Data powstania obowiązku składek"),
+            dzis=dzis,
+        )
+    raise NieprawidloweDaneError(
+        f"Rodzaj zgłoszenia {rodzaj!r} nie jest ani ZUA, ZZA, ZWUA, ani ZPA.", kod="zus.zgloszenie_dane"
     )
 
 

@@ -179,3 +179,30 @@ def test_wyczysc_przywraca_stan_poczatkowy(qtbot, tmp_path, pomost_zadan, zamkni
 
     assert panel.ostatni_plik is None and panel._wydruk.isHidden()
     assert not panel._przycisk_odnotuj.isEnabled() and panel._sha256.text() == ""
+
+
+def test_korekta_zaznaczona_bez_zmian_danych_odmawia_i_nie_zapisuje_numeru_02(
+    qtbot, tmp_path, pomost_zadan, zamknij_watek, bez_okien
+):
+    """Pole „korekta” idzie z okna do usługi: po złożeniu nr 01 i niezmienionych danych korekta to odmowa,
+    a plik nr 02 nie powstaje."""
+    cfg, watek, ekran, sciezka_bazy = _ekran(qtbot, tmp_path, pomost_zadan)
+    zamknij_watek.append(watek)
+    panel = ekran.panel_dra_kedu
+    panel._pole_okres.setText(OKRES)
+    panel._przycisk.click()
+    qtbot.waitUntil(lambda: panel.ostatni_plik is not None, timeout=10000)
+    panel._przycisk_odnotuj.click()
+    qtbot.waitUntil(lambda: "Odnotowano" in panel._wynik_odnotowania.text(), timeout=10000)
+
+    panel._korekta.setChecked(True)
+    panel._przycisk.click()
+    qtbot.waitUntil(lambda: "Plik DRA nie powstał" in panel._komunikat.text(), timeout=10000)
+
+    assert "nie zmieniły się" in panel._komunikat.text() and "nr 01" in panel._komunikat.text()
+    assert panel.ostatni_plik is None and panel._wydruk.isHidden()
+    assert len(bez_okien) == 1
+    assert not (cfg.sciezka("biezace") / "2026" / "zus" / f"{OKRES}-dra-02-kedu.xml").exists()
+    conn = db.polacz(sciezka_bazy)
+    assert conn.execute("SELECT COUNT(*) FROM zlozenie").fetchone()[0] == 1
+    conn.close()

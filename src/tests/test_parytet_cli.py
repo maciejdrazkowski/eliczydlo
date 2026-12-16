@@ -72,6 +72,10 @@ _HISTORIA = (
     "`dane/eksport/dziennik-zdarzen.jsonl` albo z bazy"
 )
 _TYLKO_OKNO: dict[Klucz, str] = {
+    ("eliczydlo.uslugi.zus", "numer_pliku_do_zlozenia"): (
+        "odczyt skrótu plików DRA na dysku (bez zapisu): numer z wydruku dla odnotowania z okna i strony; "
+        "CLI odnotowuje złożenie przez `zlozenia dodaj --plik-zlozony` ze ścieżką, więc numer wybiera człowiek"
+    ),
     ("eliczydlo.uslugi.kpir", "zakupy_do_ksiegowania"): (
         "odczyt listy zakupów jeszcze niezaksięgowanych z flagą reprezentacji; okno i strona "
         "pokazują z niej wybór faktury. Tylko odczyt, CLI wybiera fakturę po `--faktura-id`."

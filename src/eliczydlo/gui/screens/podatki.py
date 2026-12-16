@@ -84,6 +84,7 @@ from eliczydlo.gui.dialogi_edeklaracje import (
 from eliczydlo.gui.dialogi_dra_kedu import PanelDraKedu
 from eliczydlo.gui.dialogi_dra_rca import PanelDraRcaPlatnika
 from eliczydlo.gui.dialogi_pit36l_xml import PanelXmlPit36l
+from eliczydlo.gui.dialogi_zgloszenia_zus import PanelZgloszeniaZus
 from eliczydlo.gui.pliki_zdalne import PanelPlikowSerwera, opis_pliku
 from eliczydlo.gui.powloka import (
     STAN_INFORMACJA,
@@ -531,6 +532,9 @@ class EkranPodatki(QWidget):
         # --- plik DRA w KEDU 5.7 (panel w osobnym module) ---
         self.panel_dra_kedu = PanelDraKedu(cfg, watek)
         uklad.addWidget(self.panel_dra_kedu)
+        # --- zgłoszenia ZUS (ZUA, ZZA, ZWUA, ZPA) w KEDU 5.7, pod DRA właściciela ---
+        self.panel_zgloszenia_zus = PanelZgloszeniaZus(cfg, watek)
+        uklad.addWidget(self.panel_zgloszenia_zus)
         # --- DRA i RCA płatnika z osobami zgłoszonymi, obok DRA właściciela ---
         self.panel_dra_rca = PanelDraRcaPlatnika(cfg, watek, miejsce="podatki")
         uklad.addWidget(self.panel_dra_rca)

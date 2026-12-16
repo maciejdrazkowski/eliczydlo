@@ -6654,6 +6654,48 @@ def odnotuj_zlozenie_dra_kedu(
     )
 
 
+# --- Zgłoszenia ZUS w KEDU 5.7: ZUA, ZZA, ZWUA, ZPA ---
+
+#: Rodzaje zgłoszeń, które okno i strona pokazują jako wybór (ZPA tylko dla spółki).
+RODZAJE_ZGLOSZEN_ZUS = uslugi_zus.RODZAJE_ZGLOSZEN_ZUS
+#: Kody przyczyny wyrejestrowania (ZWUA) do wyboru na ekranie.
+KODY_PRZYCZYN_WYREJESTROWANIA = uslugi_zus.KODY_PRZYCZYN_WYREJESTROWANIA
+
+
+def zapisz_zgloszenie_zus(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    rodzaj: str,
+    umowa_id: int | None = None,
+    kod_przyczyny: str = "",
+    data_wpisu_tekst: str = "",
+    organ: str = "",
+    data_skladek_tekst: str = "",
+) -> uslugi_zus.PlikZgloszeniaKedu:
+    """Plik KEDU 5.7 ze zgłoszeniem ZUA, ZZA, ZWUA albo ZPA dla okna i strony. Woła tę samą usługę co CLI
+    (`uslugi.zus.zgloszenie_zus`). Zapisuje plik w `dane/eksport/`, waliduje XSD i niczego nie wysyła.
+    Odmowa wychodzi wyjątkiem domenowym bez pliku. Pola, których rodzaj nie używa, przychodzą puste."""
+    return uslugi_zus.zgloszenie_zus(
+        cfg,
+        conn,
+        rodzaj=rodzaj,
+        umowa_id=umowa_id,
+        kod_przyczyny=kod_przyczyny,
+        data_wpisu_tekst=data_wpisu_tekst,
+        organ=organ,
+        data_skladek_tekst=data_skladek_tekst,
+        dzis=date.today(),
+    )
+
+
+def wydruk_kontrolny_zgloszenia_zus(wynik: uslugi_zus.PlikZgloszeniaKedu) -> str:
+    """Wydruk kontrolny zgłoszenia z `zapisz_zgloszenie_zus` (rodzaj, kod tytułu, data, termin, ścieżka,
+    SHA-256). Ten sam tekst co CLI; bez PESEL-u i nazwiska."""
+    return uslugi_zus.opis_zgloszenia(wynik)
+
+
 # --- DRA i RCA płatnika z osobami zgłoszonymi (KEDU 5.7: ZUSDRA + ZUSRCA) ---
 
 #: Rodzaj zobowiązania kroku 6 dla składek płatnika (rachunek składkowy ZUS): to
