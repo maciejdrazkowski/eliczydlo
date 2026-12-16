@@ -134,7 +134,8 @@ def test_nieobecnosc_331_ze_strony_i_z_cli_to_ten_sam_wiersz(
     """Parytet strony i CLI: wynagrodzenie za czas choroby liczy usługa, więc strona i CLI dają ten sam wiersz.
     Anna z formularza strony, Jan z `place lista nieobecnosc`; obie podstawy 6000 z 12 list historii.
     10 dni przy „brak”: 6000 / 30 × 10 × 0,80 = 1600,00."""
-    _umowa(klient, csrf_sesji)
+    # Historia 12 miesięcy zaczyna się od 2025-11, więc umowa Anny obejmuje ten okres jak umowa Jana.
+    _umowa(klient, csrf_sesji, od="2025-01-01")
     _stopa(klient, csrf_sesji)
     kontekst = kontekst_testowy("parytet nieobecności 331")
     jan = _osoba(
