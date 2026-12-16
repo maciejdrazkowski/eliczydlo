@@ -293,13 +293,14 @@ def _zdrowotna_wlasciciela(
     okres: str,
     tryb: podatki_skladki_spoleczne.SkladkiSpoleczne,
     podstawa_minimalna: Decimal,
+    od_dzialalnosci: date,
 ) -> tuple[deklaracja.SkladkaZaMiesiacWgProfilu, Decimal, Decimal | None]:
     """Składka zdrowotna właściciela za `okres` i jej podstawa (dochód, nie mniej
     niż podstawa minimalna). Ta sama dla `dra_kedu` i dla właściciela w DRA
     płatnika, żeby obie deklaracje niosły te same kwoty. Ryczałt liczy składkę z
     przychodów ewidencji (`_zdrowotna_ryczalt`), a nie z dochodu."""
     pierwszy_dzien = date(int(okres[:4]), int(okres[5:7]), 1)
-    if deklaracja.forma_na_dzien(conn, pierwszy_dzien) == "ryczalt":
+    if deklaracja.forma_w_okresie(conn, okres, od_dzialalnosci) == "ryczalt":
         wynik_ryczaltu, podstawa_ryczaltu, przychod_ryczaltu = _zdrowotna_ryczalt(conn, okres)
         # Ta sama zasada co dla liniowego, bez minimum: podstawa ryczałtu to już 60 % i więcej
         # przeciętnego wynagrodzenia (art. 81 ust. 2f), a nie podstawa minimalna.
@@ -314,7 +315,7 @@ def _zdrowotna_wlasciciela(
             )
         return wynik_ryczaltu, podstawa_ryczaltu, przychod_ryczaltu
     wynik = deklaracja.skladka_za_miesiac_wg_profilu(
-        conn, okres, skladki_spoleczne=tryb.odliczenie_pit
+        conn, okres, skladki_spoleczne=tryb.odliczenie_pit, od_dzialalnosci=od_dzialalnosci
     )
     podstawa = max(wynik.dochod_podstawy, podstawa_minimalna)
     # Sprawdzenie niezależne od `deklaracja`: składka = stopa × podstawa, nie
@@ -431,7 +432,9 @@ def _dra_kedu_zapisz(
     tryb = podatki_skladki_spoleczne.tryb_skladek_w_miesiacu(conn, okres)
     # Przed składką: odmowa DRA cz. II dla ryczałtu nie może zależeć od tego, czy składkę da się policzyć.
     dra_cz2 = _dra_cz2(conn, okres, platnik, tryb)
-    wynik, podstawa, przychod_roku = _zdrowotna_wlasciciela(conn, okres, tryb, podstawa_minimalna)
+    wynik, podstawa, przychod_roku = _zdrowotna_wlasciciela(
+        conn, okres, tryb, podstawa_minimalna, cfg.data_rozpoczecia
+    )
     # Kwiecień niesie roczne rozliczenie w bloku XII (poradnik ZUS DRA); ta sama kwota co III.F w RCA.
     roczna = (
         _roczne_rozliczenie_wlasciciela(cfg, conn, okres, dzis, tryb.kod_tytulu)
@@ -820,7 +823,9 @@ def _platnik_jdg(
     minimalna = rejestr_regul.wartosc(
         rejestr_regul.PODSTAWA_MINIMALNA_SKLADKI_ZDROWOTNEJ, pierwszy_dzien
     )
-    wynik, podstawa, _przychod = _zdrowotna_wlasciciela(conn, okres, tryb, minimalna)
+    wynik, podstawa, _przychod = _zdrowotna_wlasciciela(
+        conn, okres, tryb, minimalna, cfg.data_rozpoczecia
+    )
     if tryb.budzet_suma != 0:
         raise NieprawidloweDaneError(
             f"Za {okres} są wakacje składkowe (składki z budżetu, art. 16 ust. 4a). "
