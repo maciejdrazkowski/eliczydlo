@@ -1086,8 +1086,13 @@ def _dane_platnika(
     # Pusty zbiór RCA jest poprawny tylko wtedy, gdy są umowy z obowiązkiem (`_osoby_do_rca`
     # pilnuje, że każda z nich jest cała na zasiłku). Bez żadnej takiej umowy nie ma kogo zgłosić.
     if not zbiory and not _umowy_z_obowiazkiem(conn, miesiac):
+        # Zatwierdzona lista ma pozycje (pusta nie przechodzi zatwierdzenia), a `_zbierz_osoby` pomija tylko
+        # wypłaty bez kodu tytułu, więc zbiór pusty znaczy: same wypłaty bez tytułu.
         raise NieprawidloweDaneError(
-            "Zatwierdzone listy nie mają żadnej pozycji.", kod="zus.dra_rca_brak_pozycji"
+            f"Zatwierdzone listy z wypłatą w {okres} mają tylko wypłaty bez tytułu do ubezpieczeń "
+            "(umowa o dzieło: art. 6 ust. 1 ustawy o systemie ubezpieczeń społecznych jej nie wymienia), "
+            "więc DRA z tych list nie powstaje.",
+            kod="zus.dra_rca_bez_tytulu",
         )
     platnik_osoba: kedu_platnika.PlatnikOsoba | None = None
     nazwa_skrocona: str | None = None
