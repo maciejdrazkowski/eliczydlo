@@ -9,6 +9,9 @@ model okresów przenosi salda netto ruchów sprzed granicy (`ksiegi.model`).
 
 Otwarcie nie wykonuje się samo przez zegar. Wpisuje je człowiek z datą i podstawą
 (CLI, okno, strona), a terminy liczy `uslugi.skrzynka`.
+
+Ogłoszenie o otwarciu i wezwaniu wierzycieli (KSH art. 279) wpisuje się osobno, już po
+otwarciu. Od jego daty liczy się najwcześniejszy podział majątku (KSH art. 286 § 1).
 """
 
 from __future__ import annotations
@@ -26,6 +29,7 @@ from eliczydlo.core.kontekst import Kontekst
 from eliczydlo.core.transakcja import transakcja
 from eliczydlo.ksiegi import model as ksiegi_model
 from eliczydlo.ksiegi import zamkniecie as ksiegi_zamkniecie
+from eliczydlo.podatki.dywidenda import dodaj_miesiace
 from eliczydlo.uslugi import ksiegi_dokumenty as uslugi_ksiegi_dokumenty
 from eliczydlo.uslugi.wejscie import operacja
 
@@ -37,6 +41,8 @@ class Likwidacja:
     podstawa: str
     okres_przed_id: int
     okres_id: int
+    #: Dzień ogłoszenia o otwarciu i wezwaniu wierzycieli; `None`, dopóki go nie wpisano.
+    data_ogloszenia: date | None
 
 
 @dataclass(frozen=True)
@@ -53,10 +59,22 @@ class WynikOtwarcia:
     wynik_finansowy: Decimal | None
 
 
+@dataclass(frozen=True)
+class WynikOgloszenia:
+    likwidacja_id: int
+    data_ogloszenia: date
+    #: Pierwszy dzień, w którym wolno dzielić majątek (KSH art. 286 § 1), czyli dzień po upływie sześciu miesięcy od ogłoszenia.
+    podzial_najwczesniej: date
+
+
+#: Miesiące od ogłoszenia do upływu terminu, po którym wolno dzielić majątek (KSH art. 286 § 1).
+_MIESIECY_DO_PODZIALU = 6
+
+
 def stan(conn: sqlite3.Connection) -> Likwidacja | None:
     """Otwarta likwidacja spółki albo `None`. Czysty odczyt."""
     wiersz = conn.execute(
-        "SELECT id, data_otwarcia, podstawa, okres_przed_id, okres_id FROM likwidacja"
+        "SELECT id, data_otwarcia, podstawa, okres_przed_id, okres_id, data_ogloszenia FROM likwidacja"
     ).fetchone()
     if wiersz is None:
         return None
@@ -66,7 +84,20 @@ def stan(conn: sqlite3.Connection) -> Likwidacja | None:
         podstawa=wiersz[2],
         okres_przed_id=int(wiersz[3]),
         okres_id=int(wiersz[4]),
+        data_ogloszenia=None if wiersz[5] is None else date.fromisoformat(wiersz[5]),
     )
+
+
+def podzial_najwczesniej(data_ogloszenia: date) -> date:
+    """Pierwszy dzień, w którym wolno dzielić majątek między wspólników.
+
+    KSH art. 286 § 1 zakazuje podziału „przed upływem sześciu miesięcy od daty ogłoszenia”. Termin oznaczony
+    w miesiącach, według art. 112 KC, „kończy się z upływem dnia, który nazwą lub datą odpowiada początkowemu
+    dniowi terminu, a gdyby takiego dnia w ostatnim miesiącu nie było - w ostatnim dniu tego miesiąca”. Upływ wypada więc
+    na koniec tego dnia, a podział jest dozwolony od dnia następnego: ogłoszenie 15.10.2027 kończy termin 15.04.2028,
+    a podział wolno od 16.04.2028. Ogłoszenie 31.08.2027 kończy termin 29.02.2028 (rok przestępny), a podział od 1.03.2028."""
+    koniec_terminu = dodaj_miesiace(data_ogloszenia, _MIESIECY_DO_PODZIALU)
+    return koniec_terminu + timedelta(days=1)
 
 
 def _wymagaj_spolki(cfg: Konfiguracja) -> None:
@@ -78,12 +109,12 @@ def _wymagaj_spolki(cfg: Konfiguracja) -> None:
         )
 
 
-def _parsuj_date(tekst: str) -> date:
+def _parsuj_date(tekst: str, czego: str = "otwarcia likwidacji") -> date:
     try:
         return date.fromisoformat(tekst.strip())
     except (ValueError, AttributeError) as blad:
         raise NieprawidloweDaneError(
-            f"„{tekst}” nie jest poprawną datą otwarcia likwidacji, wpisz jako RRRR-MM-DD, "
+            f"„{tekst}” nie jest poprawną datą {czego}, wpisz jako RRRR-MM-DD, "
             "np. 2027-09-30.",
             kod="likwidacja.zla_data",
         ) from blad
@@ -220,3 +251,68 @@ def otworz(
         koniec_okresu_likwidacji=koniec,
         wynik_finansowy=wynik,
     )
+
+
+def _wymagaj_ogloszenie_nie_z_przyszlosci(data: date, dzis: date) -> None:
+    if data > dzis:
+        raise NieprawidloweDaneError(
+            f"Ogłoszenie z {data.isoformat()} jest późniejsze niż dziś ({dzis.isoformat()}). "
+            "Wpisuje się je dopiero po ukazaniu się ogłoszenia.",
+            kod="likwidacja.ogloszenie_z_przyszlosci",
+        )
+
+
+def wpisz_ogloszenie(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    kontekst: Kontekst,
+    *,
+    data_tekst: str,
+    dzis: date | None = None,
+) -> WynikOgloszenia:
+    """Wpisuje datę ogłoszenia o otwarciu likwidacji i wezwaniu wierzycieli (KSH art. 279).
+
+    Wymaga otwartej likwidacji i daty nie wcześniejszej niż dzień otwarcia. Data nie może być
+    późniejsza niż `dzis` (bez niego dzisiejsza). Wpisuje się ją raz: od niej liczy się podział
+    majątku, więc zmiana w wierszu byłaby cichą zmianą terminu."""
+    _wymagaj_spolki(cfg)
+    data = _parsuj_date(data_tekst, "ogłoszenia o otwarciu likwidacji")
+    _wymagaj_ogloszenie_nie_z_przyszlosci(data, dzis if dzis is not None else date.today())
+
+    with operacja(conn, kontekst), transakcja(conn):
+        otwarta = stan(conn)
+        if otwarta is None:
+            raise NieprawidloweDaneError(
+                "Nie ma otwartej likwidacji, do której można wpisać ogłoszenie. Najpierw wpisz otwarcie "
+                "(`ksiegi likwidacja otworz`), a potem datę ogłoszenia.",
+                kod="likwidacja.brak_otwarcia",
+            )
+        if otwarta.data_ogloszenia is not None:
+            raise NieprawidloweDaneError(
+                f"Ogłoszenie o otwarciu likwidacji jest już wpisane z dniem {otwarta.data_ogloszenia.isoformat()}. "
+                "Wpisanej daty nie poprawia się w wierszu, bo ta data wyznacza najwcześniejszy podział majątku.",
+                kod="likwidacja.ogloszenie_wpisane",
+            )
+        if data < otwarta.data_otwarcia:
+            raise NieprawidloweDaneError(
+                f"Ogłoszenie z {data.isoformat()} wypada przed otwarciem likwidacji z "
+                f"{otwarta.data_otwarcia.isoformat()}. Ogłoszenie ukazuje się po otwarciu (KSH art. 279), "
+                "wpisz jego właściwy dzień.",
+                kod="likwidacja.ogloszenie_przed_otwarciem",
+            )
+        podzial = podzial_najwczesniej(data)
+        conn.execute(
+            "UPDATE likwidacja SET data_ogloszenia = ? WHERE id = ?", (data.isoformat(), otwarta.id)
+        )
+        dziennik.zapisz(
+            conn,
+            operacja="ogloszenie_likwidacji",
+            encja="likwidacja",
+            encja_id=otwarta.id,
+            dane_po={
+                "data_ogloszenia": data.isoformat(),
+                "podzial_najwczesniej": podzial.isoformat(),
+            },
+        )
+
+    return WynikOgloszenia(likwidacja_id=otwarta.id, data_ogloszenia=data, podzial_najwczesniej=podzial)

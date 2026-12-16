@@ -775,6 +775,20 @@ class _BrakTerminu:
     naprawa: str
 
 
+#: Ogłoszenie o otwarciu likwidacji (KSH art. 279) bez daty. Od niej liczy się podział majątku
+#: (art. 286 § 1), więc bez niej program nie wie, kiedy spółka może dzielić majątek.
+_BRAK_OGLOSZENIA_LIKWIDACJI = _BrakTerminu(
+    identyfikator="termin:ogloszenie-likwidacji",
+    tytul="Ogłoszenie o otwarciu likwidacji i wezwanie wierzycieli (art. 279 KSH)",
+    zdanie=(
+        "Likwidatorzy ogłaszają o rozwiązaniu spółki i otwarciu likwidacji, wzywając wierzycieli do zgłoszenia "
+        "wierzytelności w terminie trzech miesięcy od ogłoszenia (art. 279 KSH). Bez daty ogłoszenia program "
+        "nie policzy najwcześniejszego podziału majątku (art. 286 § 1 KSH)."
+    ),
+    cel_nawigacji="",
+    naprawa="python -m eliczydlo ksiegi likwidacja ogloszenie --data RRRR-MM-DD",
+)
+
 #: Baza bez ani jednego okresu obrotowego — jedyny powód, dla którego po
 # termin CIT-8 i termin sprawozdania są niepoliczalne.
 #: Okres OTWARTY, ale jeszcze niezakończony, powodem NIE JEST: obowiązek
@@ -1050,6 +1064,33 @@ def _terminy_spolki(
                     f"Zgłoszenie zmiany do CRBR (likwidatorzy) z {otwarta_likwidacja.data_otwarcia.isoformat()}",
                 )
             )
+        # Księgi likwidacji otwiera się w ciągu 15 dni od dnia rozpoczęcia likwidacji (UoR art. 12 ust. 1 pkt 5).
+        # Program otwiera je przy wpisie otwarcia, więc termin pokazuje, do kiedy taki wpis musi nastąpić.
+        nieprzesuwane.append(
+            (
+                otwarta_likwidacja.data_otwarcia + timedelta(days=15),
+                f"Otwarcie ksiąg likwidacji: 15 dni od {otwarta_likwidacja.data_otwarcia.isoformat()} (UoR art. 12 ust. 1 pkt 5)",
+            )
+        )
+        # Księgi zamyka się na dzień przed otwarciem, najpóźniej w 3 miesiące od zdarzenia (UoR art. 12 ust. 2 pkt 6).
+        nieprzesuwane.append(
+            (
+                _o_miesiace(otwarta_likwidacja.data_otwarcia, 3),
+                "Zamknięcie ksiąg na dzień "
+                f"{(otwarta_likwidacja.data_otwarcia - timedelta(days=1)).isoformat()}, najpóźniej 3 miesiące od "
+                f"{otwarta_likwidacja.data_otwarcia.isoformat()} (UoR art. 12 ust. 2 pkt 6)",
+            )
+        )
+        if otwarta_likwidacja.data_ogloszenia is None:
+            braki.append(_BRAK_OGLOSZENIA_LIKWIDACJI)
+        else:
+            # Pierwszy dzień wolnego podziału majątku (KSH art. 286 § 1, termin według art. 112 KC).
+            # Po tym dniu pozycja nie ma już czego pilnować, więc znika.
+            podzial = uslugi_likwidacja.podzial_najwczesniej(otwarta_likwidacja.data_ogloszenia)
+            if dzisiaj <= podzial:
+                nieprzesuwane.append(
+                    (podzial, f"Podział majątku najwcześniej {podzial.strftime('%d.%m.%Y')} (art. 286 § 1 KSH)")
+                )
     przesuwane.extend(_terminy_pit4r(conn))
     przesuwane.extend(_terminy_iwa(conn, dzisiaj))
     nieprzesuwane.extend(_terminy_zawiadomienia_stopy(conn, dzisiaj))
@@ -1802,7 +1843,7 @@ def _pozycje_towarzyszace(
     cfg: Konfiguracja, conn: sqlite3.Connection, dzisiaj: date
 ) -> tuple[PozycjaSkrzynki, ...]:
     """Pozycje, które NIE SĄ terminami: opisy braków (`_BrakTerminu`) obu
-    torów ksiąg.
+    torów ksiąg oraz obowiązki likwidatorów bez terminu w ustawie.
 
     Zostają w Skrzynce, a nie w `terminy_podmiotu`, bo Pulpit pokazuje
     DATY — powód niepełnej listy dostaje osobno, jednym zdaniem z
@@ -1811,7 +1852,100 @@ def _pozycje_towarzyszace(
         brak = _termin_jpk_kpir(cfg, conn, dzisiaj)[1]
         return () if brak is None else (_pozycja_braku_terminu(brak),)
     braki = _terminy_spolki(cfg, conn, dzisiaj)[1]
-    return tuple(_pozycja_braku_terminu(b) for b in braki)
+    pozycje = [_pozycja_braku_terminu(b) for b in braki]
+    otwarta = uslugi_likwidacja.stan(conn)
+    if otwarta is not None:
+        pozycje.extend(_obowiazki_likwidacji_bez_terminu(otwarta))
+    return tuple(pozycje)
+
+
+def _obowiazki_likwidacji_bez_terminu(otwarta: uslugi_likwidacja.Likwidacja) -> tuple[PozycjaSkrzynki, ...]:
+    """Obowiązki likwidatorów, których ustawa nie wiąże z datą. Program nie zna dnia, w którym
+    stają się wymagalne, więc pozycja mówi, czego wymagają, i nie ma terminu. Program nie zapisuje
+    wykonania tych czynności, więc pozycje zostają, dopóki likwidacja jest w bazie."""
+    return (
+        PozycjaSkrzynki(
+            identyfikator="likwidacja:bilans-otwarcia",
+            kategoria="Do zatwierdzenia",
+            waga="Średni",
+            tytul="Bilans otwarcia likwidacji do zatwierdzenia (art. 281 § 1 KSH)",
+            zdanie=(
+                "Likwidatorzy sporządzają bilans otwarcia likwidacji i składają go zgromadzeniu wspólników "
+                "do zatwierdzenia. Ustawa nie podaje terminu."
+            ),
+            termin=None,
+            termin_tekst="",
+            zrodlo="Terminarz",
+            cel_nawigacji="",
+            naprawa="Czynność poza programem: bilans sporządzają likwidatorzy, zatwierdza zgromadzenie wspólników.",
+        ),
+        PozycjaSkrzynki(
+            identyfikator="likwidacja:sprawozdanie-likwidatorow",
+            kategoria="Do zatwierdzenia",
+            waga="Średni",
+            tytul="Sprawozdanie likwidatorów po roku obrotowym (art. 281 § 2 KSH)",
+            zdanie=(
+                "Po upływie każdego roku obrotowego likwidacji likwidatorzy składają zgromadzeniu wspólników "
+                "sprawozdanie ze swojej działalności oraz sprawozdanie finansowe. Ustawa nie podaje terminu; "
+                "terminy sprawozdania finansowego są w pozycjach zakończonego roku obrotowego."
+            ),
+            termin=None,
+            termin_tekst="",
+            zrodlo="Terminarz",
+            cel_nawigacji="",
+            naprawa="Czynność poza programem: sprawozdanie sporządzają likwidatorzy, przyjmuje je zgromadzenie wspólników.",
+        ),
+        PozycjaSkrzynki(
+            identyfikator="likwidacja:sprawozdanie-likwidacyjne",
+            kategoria="Terminy",
+            waga="Średni",
+            tytul="Sprawozdanie likwidacyjne: ogłoszenie i wniosek o wykreślenie (art. 288 § 1 KSH)",
+            zdanie=(
+                "Po zatwierdzeniu przez zgromadzenie wspólników sprawozdania na dzień poprzedzający podział "
+                "majątku i po zakończeniu likwidacji likwidatorzy ogłaszają je w siedzibie spółki i składają sądowi "
+                "rejestrowemu z wnioskiem o wykreślenie spółki. Ustawa nie podaje terminu."
+            ),
+            termin=None,
+            termin_tekst="",
+            zrodlo="Terminarz",
+            cel_nawigacji="",
+            naprawa=(
+                "Czynność poza programem: ogłoszenie w siedzibie spółki, złożenie do sądu rejestrowego "
+                "z wnioskiem o wykreślenie."
+            ),
+        ),
+        PozycjaSkrzynki(
+            identyfikator="likwidacja:przechowanie-ksiag",
+            kategoria="Do decyzji",
+            waga="Średni",
+            tytul="Przechowanie ksiąg i dokumentów (art. 288 § 3 KSH)",
+            zdanie=(
+                "Księgi i dokumenty rozwiązanej spółki oddaje się na przechowanie osobie wskazanej w umowie spółki "
+                "albo w uchwale wspólników. Bez takiego wskazania przechowawcę wyznacza sąd rejestrowy. "
+                "Ustawa nie podaje terminu."
+            ),
+            termin=None,
+            termin_tekst="",
+            zrodlo="Terminarz",
+            cel_nawigacji="",
+            naprawa="Czynność poza programem: przekazać księgi przechowawcy wskazanemu w umowie albo uchwale.",
+        ),
+        PozycjaSkrzynki(
+            identyfikator="likwidacja:zamkniecie-ksiag-koniec",
+            kategoria="Terminy",
+            waga="Średni",
+            tytul="Zamknięcie ksiąg na dzień zakończenia likwidacji (art. 12 ust. 2 pkt 2 UoR)",
+            zdanie=(
+                "Księgi zamyka się na dzień zakończenia likwidacji, najpóźniej w 3 miesiące od tego dnia. "
+                "Dzień zakończenia nie jest programowi znany, więc termin nie jest wpisany."
+            ),
+            termin=None,
+            termin_tekst="",
+            zrodlo="Terminarz",
+            cel_nawigacji="",
+            naprawa="Czynność poza programem: zamknięcie ksiąg na dzień zakończenia likwidacji.",
+        ),
+    )
 
 
 def _pozycje_zaleglosci(

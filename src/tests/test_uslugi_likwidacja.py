@@ -20,7 +20,9 @@ from eliczydlo.core import db
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.ksiegi import dziennik as ksiegi_dziennik
 from eliczydlo.ksiegi import osoba as ksiegi_osoba
+from eliczydlo.ksiegi import zamkniecie as ksiegi_zamkniecie
 from eliczydlo.ksiegi.dziennik import PozycjaDekretu
+from eliczydlo.uslugi import dywidenda as uslugi_dywidenda
 from eliczydlo.uslugi import inicjacja
 from eliczydlo.uslugi import ksiegi as uslugi_ksiegi
 from eliczydlo.uslugi import likwidacja as uslugi_likwidacja
@@ -239,6 +241,59 @@ def test_otwarcie_likwidacji_daje_crbr_zmiany_likwidatorow_14_dni_roboczych(spol
     assert not any("CRBR (likwidatorzy)" in opis for _, opis in _terminy(cfg, conn, date(2027, 10, 21)))
 
 
+def test_ksiegi_likwidacji_i_zamkniecie_maja_terminy_z_art_12(spolka):
+    """Otwarcie 30.09.2027. Księgi likwidacji otwiera się w ciągu 15 dni od dnia otwarcia: 30.09 plus 15 dni,
+    czyli 15.10.2027 (UoR art. 12 ust. 1 pkt 5). Księgi zamyka się na dzień przed otwarciem, najpóźniej w 3 miesiące
+    od zdarzenia: 30.09.2027 plus 3 miesiące, czyli 30.12.2027 (UoR art. 12 ust. 2 pkt 6, termin w miesiącach według
+    art. 112 KC). Przed otwarciem żadnej z tych pozycji nie ma."""
+    cfg, conn = spolka
+    assert not [t for t in _terminy(cfg, conn, date(2027, 10, 1)) if "UoR art. 12 ust. 1 pkt 5" in t[1] or "UoR art. 12 ust. 2 pkt 6" in t[1]]
+    _otworz(cfg, conn)
+    terminy = _terminy(cfg, conn, date(2027, 10, 1))
+    assert (
+        date(2027, 10, 15),
+        "Otwarcie ksiąg likwidacji: 15 dni od 2027-09-30 (UoR art. 12 ust. 1 pkt 5)",
+    ) in terminy
+    assert (
+        date(2027, 12, 30),
+        "Zamknięcie ksiąg na dzień 2027-09-29, najpóźniej 3 miesiące od 2027-09-30 (UoR art. 12 ust. 2 pkt 6)",
+    ) in terminy
+
+
+def test_obowiazki_likwidatorow_bez_terminu_sa_na_skrzynce_bez_daty(spolka):
+    """KSH art. 281 § 1 i § 2, art. 288 § 1 i § 3 oraz UoR art. 12 ust. 2 pkt 2: ustawa nie podaje dnia, więc
+    pozycje nie mają terminu. Kategoria pokazuje, czy to zatwierdzenie zgromadzenia, czy decyzja właściciela."""
+    cfg, conn = spolka
+    assert not [p for p in _pozycje_skrzynki(cfg, conn, date(2027, 10, 1)) if p.identyfikator.startswith("likwidacja:")]
+    _otworz(cfg, conn)
+    obowiazki = {
+        p.identyfikator: (p.kategoria, p.termin)
+        for p in _pozycje_skrzynki(cfg, conn, date(2027, 10, 1))
+        if p.identyfikator.startswith("likwidacja:")
+    }
+    assert obowiazki == {
+        "likwidacja:bilans-otwarcia": ("Do zatwierdzenia", None),
+        "likwidacja:sprawozdanie-likwidatorow": ("Do zatwierdzenia", None),
+        "likwidacja:sprawozdanie-likwidacyjne": ("Terminy", None),
+        "likwidacja:przechowanie-ksiag": ("Do decyzji", None),
+        "likwidacja:zamkniecie-ksiag-koniec": ("Terminy", None),
+    }
+
+
+def test_zamkniety_okres_innej_granicy_odmawia_bez_zmiany(spolka):
+    """Okres 2027 zamknięty na 31.12.2027 nie kończy się dniem przed otwarciem 30.09.2027. Zamkniętego okresu
+    program nie skraca, więc odmawia przed zapisem: granice i wiersz likwidacji zostają bez zmian."""
+    cfg, conn = spolka
+    okres_id = int(conn.execute("SELECT id FROM okres_obrotowy").fetchone()[0])
+    ksiegi_zamkniecie.zamknij_okres(conn, okres_id=okres_id)
+    przed = _okresy(conn)
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        _otworz(cfg, conn)
+    assert blad.value.kod == "likwidacja.okres_zamkniety"
+    assert _okresy(conn) == przed
+    assert uslugi_likwidacja.stan(conn) is None
+
+
 def test_odmowa_dla_jdg_bez_zapisu(jdg):
     """Likwidacja dotyczy spółki. JDG ma zakończenie działalności, a odmowa nie zostawia wiersza."""
     cfg, conn = jdg
@@ -304,3 +359,171 @@ def test_zla_data_odmawia(spolka):
         _otworz(cfg, conn, data="30.09.2027")
     assert blad.value.kod == "likwidacja.zla_data"
     assert _okresy(conn) == [("2027", "2027-01-01", "2027-12-31", "otwarty")]
+
+
+def _ogloszenie(cfg: Konfiguracja, conn: sqlite3.Connection, data: str, dzis: date = date(2027, 10, 20)):
+    return uslugi_likwidacja.wpisz_ogloszenie(cfg, conn, _kontekst(), data_tekst=data, dzis=dzis)
+
+
+def _pozycje_skrzynki(cfg: Konfiguracja, conn: sqlite3.Connection, dzisiaj: date):
+    return uslugi_skrzynka.skrzynka_pracy(cfg, conn, dzisiaj=dzisiaj).pozycje
+
+
+def test_ogloszenie_15_10_2027_daje_podzial_16_04_2028(spolka):
+    """Ogłoszenie 15.10.2027. Podział nie może nastąpić przed upływem sześciu miesięcy od ogłoszenia
+    (KSH art. 286 § 1). Termin w miesiącach kończy się według art. 112 KC z upływem dnia odpowiadającego
+    początkowemu dniowi: 15.10 + 6 miesięcy to 15.04.2028, czyli termin upływa z końcem 15.04.2028.
+    Podział wolno dopiero 16.04.2028."""
+    cfg, conn = spolka
+    _otworz(cfg, conn, data="2027-09-30")
+    wynik = _ogloszenie(cfg, conn, "2027-10-15")
+    assert wynik.data_ogloszenia == date(2027, 10, 15)
+    assert wynik.podzial_najwczesniej == date(2028, 4, 16)
+    assert conn.execute("SELECT data_ogloszenia FROM likwidacja").fetchone()[0] == "2027-10-15"
+    assert uslugi_likwidacja.stan(conn).data_ogloszenia == date(2027, 10, 15)
+
+
+def test_podzial_po_koncu_miesiaca_liczy_sie_z_art_112_kc(spolka):
+    """Ogłoszenie 31.08.2027. W miesiącu docelowym (lutym 2028, rok przestępny) nie ma 31. dnia, więc
+    termin kończy się z upływem ostatniego dnia lutego: 29.02.2028 (art. 112 KC, zdanie drugie). Podział
+    wolno od 1.03.2028. Likwidacja otwarta 1.08.2027, żeby ogłoszenie nie wypadało przed otwarciem."""
+    cfg, conn = spolka
+    _otworz(cfg, conn, data="2027-08-01")
+    wynik = _ogloszenie(cfg, conn, "2027-08-31")
+    assert wynik.podzial_najwczesniej == date(2028, 3, 1)
+    assert uslugi_likwidacja.podzial_najwczesniej(date(2027, 8, 31)) == date(2028, 3, 1)
+
+
+def test_ogloszenie_drugi_raz_odmawia_bez_zmiany_wiersza(spolka):
+    cfg, conn = spolka
+    _otworz(cfg, conn, data="2027-09-30")
+    _ogloszenie(cfg, conn, "2027-10-15")
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        _ogloszenie(cfg, conn, "2027-10-18")
+    assert blad.value.kod == "likwidacja.ogloszenie_wpisane"
+    assert conn.execute("SELECT data_ogloszenia FROM likwidacja").fetchone()[0] == "2027-10-15"
+
+
+def test_ogloszenie_bez_otwarcia_odmawia(spolka):
+    cfg, conn = spolka
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        _ogloszenie(cfg, conn, "2027-10-15")
+    assert blad.value.kod == "likwidacja.brak_otwarcia"
+    assert conn.execute("SELECT COUNT(*) FROM likwidacja").fetchone()[0] == 0
+
+
+def test_ogloszenie_przed_otwarciem_odmawia(spolka):
+    cfg, conn = spolka
+    _otworz(cfg, conn, data="2027-09-30")
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        _ogloszenie(cfg, conn, "2027-09-29")
+    assert blad.value.kod == "likwidacja.ogloszenie_przed_otwarciem"
+    assert uslugi_likwidacja.stan(conn).data_ogloszenia is None
+
+
+def test_ogloszenie_z_przyszlosci_odmawia(spolka):
+    cfg, conn = spolka
+    _otworz(cfg, conn, data="2027-09-30")
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        _ogloszenie(cfg, conn, "2027-10-21", dzis=date(2027, 10, 20))
+    assert blad.value.kod == "likwidacja.ogloszenie_z_przyszlosci"
+    assert uslugi_likwidacja.stan(conn).data_ogloszenia is None
+
+
+def test_trigger_zamraza_otwarcie_takze_po_ogloszeniu(spolka):
+    """Migracja 0202 zachowuje zamrożenie otwarcia z 0197: zmiana podstawy albo daty otwarcia to ABORT."""
+    cfg, conn = spolka
+    _otworz(cfg, conn, data="2027-09-30")
+    _ogloszenie(cfg, conn, "2027-10-15")
+    with pytest.raises(sqlite3.DatabaseError, match="nie zmienia się po zapisie"):
+        conn.execute("UPDATE likwidacja SET podstawa = 'inna uchwała'")
+    with pytest.raises(sqlite3.DatabaseError, match="nie zmienia się po zapisie"):
+        conn.execute("UPDATE likwidacja SET data_otwarcia = '2027-10-01'")
+
+
+def test_trigger_nie_wpisuje_ogloszenia_przed_otwarciem(spolka):
+    cfg, conn = spolka
+    _otworz(cfg, conn, data="2027-09-30")
+    with pytest.raises(sqlite3.DatabaseError, match="nie może być wcześniejsze"):
+        conn.execute("UPDATE likwidacja SET data_ogloszenia = '2027-09-29'")
+    assert conn.execute("SELECT data_ogloszenia FROM likwidacja").fetchone()[0] is None
+
+
+def test_trigger_nie_zmienia_wpisanego_ogloszenia(spolka):
+    cfg, conn = spolka
+    _otworz(cfg, conn, data="2027-09-30")
+    _ogloszenie(cfg, conn, "2027-10-15")
+    with pytest.raises(sqlite3.DatabaseError, match="już wpisana"):
+        conn.execute("UPDATE likwidacja SET data_ogloszenia = '2027-10-16'")
+
+
+def test_skrzynka_pokazuje_brak_ogloszenia_a_po_wpisie_termin_podzialu(spolka):
+    """Bez ogłoszenia skrzynka ma pozycję bez daty (art. 279 KSH). Po wpisie 15.10.2027 jest pozycja
+    „Podział majątku najwcześniej 16.04.2028” (art. 286 § 1 KSH), a po tym dniu znika."""
+    cfg, conn = spolka
+    _otworz(cfg, conn, data="2027-09-30")
+    brak = [p for p in _pozycje_skrzynki(cfg, conn, date(2027, 10, 20)) if p.identyfikator == "termin:ogloszenie-likwidacji"]
+    assert [(p.termin, p.tytul) for p in brak] == [
+        (None, "Ogłoszenie o otwarciu likwidacji i wezwanie wierzycieli (art. 279 KSH)")
+    ]
+
+    _ogloszenie(cfg, conn, "2027-10-15")
+    pozycje = _pozycje_skrzynki(cfg, conn, date(2027, 10, 20))
+    assert not [p for p in pozycje if p.identyfikator == "termin:ogloszenie-likwidacji"]
+    podzial = [p for p in pozycje if p.tytul.startswith("Podział majątku")]
+    assert [(p.termin, p.tytul) for p in podzial] == [
+        (date(2028, 4, 16), "Podział majątku najwcześniej 16.04.2028 (art. 286 § 1 KSH)")
+    ]
+    w_dniu_podzialu = _pozycje_skrzynki(cfg, conn, date(2028, 4, 16))
+    assert [p for p in w_dniu_podzialu if p.tytul.startswith("Podział majątku")]
+    po_terminie = _pozycje_skrzynki(cfg, conn, date(2028, 4, 17))
+    assert not [p for p in po_terminie if p.tytul.startswith("Podział majątku")]
+
+
+def test_dywidenda_w_likwidacji_odmawia_bez_wiersza(spolka):
+    """Likwidacja otwarta 30.09.2027. Dywidenda z wypłatą 1.12.2027 przypada w okresie likwidacji:
+    odmowa z cytatem art. 275 § 2 KSH i zero wierszy."""
+    cfg, conn = spolka
+    _otworz(cfg, conn, data="2027-09-30")
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        _dywidenda(cfg, conn, data_wyplaty=date(2027, 12, 1))
+    assert blad.value.kod == "dywidenda.likwidacja"
+    assert "art. 275 § 2" in str(blad.value)
+    assert conn.execute("SELECT COUNT(*) FROM dywidenda").fetchone()[0] == 0
+
+
+def test_dywidenda_wyplacona_dzien_przed_otwarciem_przechodzi(spolka):
+    """Wypłata 29.09.2027, dzień przed otwarciem 30.09.2027: likwidacji jeszcze nie ma, wiersz powstaje.
+    PIT 19 % od 10 000 zł to 1 900 zł (stawka dywidendy z rejestru reguł, liczona przy wypłacie)."""
+    cfg, conn = spolka
+    _otworz(cfg, conn, data="2027-09-30")
+    wynik = _dywidenda(cfg, conn, data_wyplaty=date(2027, 9, 29))
+    assert wynik.pit == Decimal("1900")
+    assert conn.execute("SELECT COUNT(*) FROM dywidenda").fetchone()[0] == 1
+
+
+def test_dywidenda_wyplacona_w_dniu_otwarcia_likwidacji_odmawia_bez_wiersza(spolka):
+    """Likwidacja otwarta 30.09.2027, wypłata tego samego dnia: od dnia otwarcia likwidacja już trwa,
+    więc odmowa z cytatem art. 275 § 2 KSH i zero wierszy."""
+    cfg, conn = spolka
+    _otworz(cfg, conn, data="2027-09-30")
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        _dywidenda(cfg, conn, data_wyplaty=date(2027, 9, 30))
+    assert blad.value.kod == "dywidenda.likwidacja"
+    assert "art. 275 § 2" in str(blad.value)
+    assert conn.execute("SELECT COUNT(*) FROM dywidenda").fetchone()[0] == 0
+
+
+def _dywidenda(cfg: Konfiguracja, conn: sqlite3.Connection, **zmiany):
+    dane = dict(
+        kontekst=_kontekst(),
+        rodzaj="dywidenda",
+        wspolnik="Wspólnik Pierwszy",
+        rok_obrotowy=2026,
+        uchwala=date(2027, 9, 1),
+        dzien_dywidendy=date(2027, 9, 10),
+        kwota=Decimal("10000"),
+        data_wyplaty=date(2027, 9, 29),
+    )
+    dane.update(zmiany)
+    return uslugi_dywidenda.zapisz_dywidende(cfg, conn, **dane)

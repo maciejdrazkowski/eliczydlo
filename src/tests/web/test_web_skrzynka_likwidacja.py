@@ -20,6 +20,7 @@ from tests.web.mapa_pokrycia import pokrywa_mutacje
 from tests.web.pomocnicze_ekranow import liczba_dziennika, token_formularza, wiersze
 
 _AKCJA_LIKWIDACJA = "/skrzynka/likwidacja"
+_AKCJA_OGLOSZENIE = "/skrzynka/likwidacja/ogloszenie"
 
 
 def _token_likwidacji(klient) -> str:
@@ -140,6 +141,24 @@ def test_likwidacja_powtorka_tokenu_nie_zapisuje_drugi_raz(klient, csrf_sesji, u
 
 @pytest.mark.parametrize("forma_prawna", ["sp_zoo"])
 @pokrywa_mutacje("otworz_likwidacje")
+def test_skrzynka_po_otwarciu_pokazuje_obowiazki_bez_terminu(klient, csrf_sesji, ustawienia, spolka_z_okresem):
+    """Po otwarciu strona skrzynki pokazuje obowiązek bez terminu z KSH art. 281 § 1 (ustawa nie podaje dnia),
+    a odpowiedź na POST pozostaje przekierowaniem na skrzynkę (303)."""
+    odp = klient.post(
+        _AKCJA_LIKWIDACJA,
+        data={"csrf": csrf_sesji, "token_operacji": _token_likwidacji(klient), "data": "2026-09-30", "podstawa": "uchwała 1/2026"},
+        follow_redirects=False,
+    )
+    assert odp.status_code == 303
+    assert liczba_dziennika(ustawienia, "otwarcie_likwidacji") == 1
+
+    strona = klient.get("/skrzynka")
+    assert strona.status_code == 200
+    assert "Bilans otwarcia likwidacji do zatwierdzenia (art. 281 § 1 KSH)" in strona.text
+
+
+@pytest.mark.parametrize("forma_prawna", ["sp_zoo"])
+@pokrywa_mutacje("otworz_likwidacje")
 def test_likwidacja_bez_tokenu_to_400_bez_zapisu(klient, csrf_sesji, ustawienia, spolka_z_okresem):
     odp = klient.post(
         _AKCJA_LIKWIDACJA,
@@ -167,3 +186,45 @@ def test_likwidacja_odmowa_zwalnia_token_do_poprawki(klient, csrf_sesji, ustawie
     assert poprawna.status_code == 303
     assert liczba_dziennika(ustawienia, "otwarcie_likwidacji") == 1
     assert wiersze(ustawienia, "SELECT COUNT(*) FROM likwidacja") == [(1,)]
+
+
+def _token_ogloszenia(klient) -> str:
+    strona = klient.get("/skrzynka")
+    assert strona.status_code == 200
+    return token_formularza(strona.text, _AKCJA_OGLOSZENIE)
+
+
+@pytest.mark.parametrize("forma_prawna", ["sp_zoo"])
+@pokrywa_mutacje("wpisz_ogloszenie_likwidacji")
+def test_ogloszenie_zapisuje_date_i_zostawia_slad(klient, csrf_sesji, ustawienia, spolka_z_okresem):
+    """Po otwarciu 30.09.2026 POST z datą ogłoszenia 15.10.2026 przekierowuje na skrzynkę (303):
+    wiersz likwidacji niesie datę, a dziennik ma jeden wpis `ogloszenie_likwidacji`."""
+    klient.post(
+        _AKCJA_LIKWIDACJA,
+        data={"csrf": csrf_sesji, "token_operacji": _token_likwidacji(klient), "data": "2026-09-30", "podstawa": "uchwała 1/2026"},
+        follow_redirects=False,
+    )
+    odp = klient.post(
+        _AKCJA_OGLOSZENIE,
+        data={"csrf": csrf_sesji, "token_operacji": _token_ogloszenia(klient), "data": "2026-10-15"},
+        follow_redirects=False,
+    )
+
+    assert odp.status_code == 303
+    assert liczba_dziennika(ustawienia, "ogloszenie_likwidacji") == 1
+    assert wiersze(ustawienia, "SELECT data_ogloszenia FROM likwidacja") == [("2026-10-15",)]
+
+
+@pytest.mark.parametrize("forma_prawna", ["sp_zoo"])
+@pokrywa_mutacje("wpisz_ogloszenie_likwidacji")
+def test_ogloszenie_bez_otwarcia_to_odmowa_bez_zapisu(klient, csrf_sesji, ustawienia, spolka_z_okresem):
+    odp = klient.post(
+        _AKCJA_OGLOSZENIE,
+        data={"csrf": csrf_sesji, "token_operacji": _token_ogloszenia(klient), "data": "2026-10-15"},
+        follow_redirects=False,
+    )
+
+    assert odp.status_code == 409
+    assert "Nie ma otwartej likwidacji" in odp.text
+    assert liczba_dziennika(ustawienia, "ogloszenie_likwidacji") == 0
+    assert wiersze(ustawienia, "SELECT COUNT(*) FROM likwidacja") == [(0,)]
